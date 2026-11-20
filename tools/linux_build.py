@@ -1029,7 +1029,7 @@ def generate_linux_build(n: Writer, sln: Any) -> None:
                 # (and the build's own defines, --window-rebase's: the game's
                 # objects it links were compiled with them)
                 variables={"cflags": " ".join([posix_cflags, f"-I{ZLIB_DIR}", *ZLIB_DEFINES, posix_extra,
-                                               *units.extra_flags])},
+                                               *units.extra_flags, *(HALO2_DEFINES if units.halo2 else [])])},
             )
             tool_objects = [tool_object, obj_dir / (game_dir / "tag_validate.o"),
                             *(obj_dir / source.with_suffix(".o") for source in sorted(game_dir.glob("tag_schema*.c"))),

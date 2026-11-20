@@ -94,7 +94,7 @@ parser.add_argument(
     "--halo2",
     action=argparse.BooleanOptionalAction,
     default=True,
-    help="the Linux desktop builds (ninja linux, ninja linux64): Halo 2 mode, an early look (HALO_HALO2; "
+    help="the 32-bit Linux build (ninja linux): Halo 2 mode, an early look (HALO_HALO2; "
     "port/linux/game/halo2_mode.c and port/linux/game/halo2); on unless --no-halo2, which leaves every "
     "unit as it is without the mode",
 )
