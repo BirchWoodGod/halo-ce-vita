@@ -5722,7 +5722,12 @@ static unsigned long rebased(struct rebase_walk const *rebase, unsigned long tag
 
 	if (tag_index == (unsigned long)NONE || local < 0 || local >= rebase->count)
 		return (unsigned long)NONE;
-	return (unsigned long)((((rebase->first_salt + local) & 0x7FFF) << 16) | (rebase->first_index + local));
+	/* (port, Halo 2 mode: a level's kit takes the level's own salts, 0xE174 +
+	index with its high bit, as the level builder's references to the kit name
+	its tags - h2_level.c's tag_id -, so the map's check finds them the same) */
+	unsigned long mask = (rebase->first_salt & 0x8000) ? 0xFFFF : 0x7FFF;
+
+	return (unsigned long)((((rebase->first_salt + local) & mask) << 16) | (rebase->first_index + local));
 }
 
 static void rebase_visit(void *context, struct tag_schema_field const *field, unsigned long address)
