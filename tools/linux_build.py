@@ -189,6 +189,9 @@ JOLT_CXX_FLAGS = ["-std=c++17", OPTIMISATION, "-g", "-fno-rtti", "-fno-exception
 # on for the Linux desktop builds). Without it no unit of the game differs.
 HALO2_DIR = PORT_DIR / "game" / "halo2"
 HALO2_DEFINES = ["-DHALO_HALO2"]
+# (what the mode's units, written for Project Ark's engine, take from this
+# one's in its place: force-included ahead of each of them)
+HALO2_PORT_HEADER = HALO2_DIR / "h2_port.h"
 
 
 def halo2_sources() -> List[Path]:
@@ -742,7 +745,7 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
     # Halo 2 mode's units (port/linux/game/halo2), as port/linux/game's
     if units.halo2:
         for source in halo2_sources():
-            add_object(source, game_cflags)
+            add_object(source, f"{game_cflags} -include {HALO2_PORT_HEADER}")
     # the dedicated server's director, with the game browser (server/)
     if units.game_browser:
         for source in sorted(Path("server/src").glob("*.c")):

@@ -37,6 +37,7 @@ from .linux_build import (
     jolt_sources,
     HALO2_DEFINES,
     HALO2_DIR,
+    HALO2_PORT_HEADER,
     halo2_sources,
     LZMA_DIR,
     MBEDTLS_DIR,
@@ -325,7 +326,7 @@ class Lp64Build:
         # Halo 2 mode's units (port/linux/game/halo2), as port/linux/game's
         if host.halo2:
             for source in halo2_sources():
-                add(lp64(source), game_cflags)
+                add(lp64(source), f"{game_cflags} -include {_quote(lp64(HALO2_PORT_HEADER))}")
         # the dedicated server's director, with the game browser (server/)
         if getattr(sln, "game_browser", False):
             for source in sorted(Path("server/src").glob("*.c")):
