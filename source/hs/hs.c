@@ -3683,6 +3683,9 @@ below are sized for them */
 #define HS_SYNTAX_NODES_CAPACITY MAXIMUM_HS_SYNTAX_NODES_PER_SCENARIO
 #endif
 #include "spv3_mode.h"
+#ifdef HALO_HALO2
+#include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
+#endif
 /* port: the console's stand-in array (hs_allocate) */
 #define HS_SYNTAX_STAND_IN_NODES 2048
 /* port: the size of the "hs globals" array (hs_runtime_initialize), which
@@ -16509,6 +16512,12 @@ boolean hs_scenario_postprocess(
 #ifdef HALO_CUSTOM_EDITION
 		extern boolean cache_file_tags_are_ce(void);
 		short priority = cache_file_tags_are_ce() ? _error_silent : _error_immediate;
+#ifdef HALO_HALO2
+		/* (and a Halo 2 level's, made from its MCC map, the same way for now:
+		port/linux/game/halo2_mode.c) */
+		if (halo2_mode_active())
+			priority = _error_silent;
+#endif
 #else
 		short priority = _error_immediate;
 #endif

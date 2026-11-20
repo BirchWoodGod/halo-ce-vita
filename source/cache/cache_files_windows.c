@@ -465,6 +465,9 @@ through as theirs do (cache_files.c loads its tags into its own tag cache,
 platform.h) */
 #include "halo_map_families.h"
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
+#ifdef HALO_HALO2
+#include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
+#endif
 
 #define CE_MAP_FILE_INDEX NUMBER_OF_CACHED_MAP_FILES
 
@@ -1869,6 +1872,12 @@ static void cache_file_get_map_path(
 		error(_error_silent, "map path for '%.64s' is too long", map_name);
 		path[0] = 0;
 	}
+#ifdef HALO_HALO2
+	/* (Halo 2 mode: a Halo 2 map's level file, made from it if it must be:
+	port/linux/game/halo2_mode.c) */
+	else
+		halo2_mode_map_path(map_name, path, MAXIMUM_MAP_PATH_LENGTH);
+#endif
 
 	return;
 }

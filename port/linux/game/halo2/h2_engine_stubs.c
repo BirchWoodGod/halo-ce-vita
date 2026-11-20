@@ -578,13 +578,13 @@ void tag_validate_reserve_after_bsps(unsigned long offset)
 /* (port/linux/game/tag_validate.c) */
 boolean tag_validate_pack_tags(void *tag_header, long size, unsigned long file_offset, unsigned long file_size, char const *name, long *corrections)
 {
-	(void)tag_header;
-	(void)size;
-	(void)file_offset;
-	(void)file_size;
-	(void)name;
-	(void)corrections;
-	return 0;
+	/* (port, Halo 2 mode for now: a pack the builder made from the player's
+	files is not checked here; the level made from it is, as every map is, as
+	it loads - Ark's pack check is a later hook, PLAN-next) */
+	(void)tag_header; (void)size; (void)file_offset; (void)file_size; (void)name;
+	if (corrections)
+		*corrections = 0;
+	return TRUE;
 }
 
 /* (port/linux/game/tag_validate.c) */
@@ -595,11 +595,8 @@ void tag_validate_extra_buffers_clear(void)
 /* (port/linux/game/tag_validate.c) */
 boolean tag_validate_extra_buffers_add(void *vertex_buffers, long vertex_buffer_count, void *index_buffers, long index_buffer_count)
 {
-	(void)vertex_buffers;
-	(void)vertex_buffer_count;
-	(void)index_buffers;
-	(void)index_buffer_count;
-	return 0;
+	(void)vertex_buffers; (void)vertex_buffer_count; (void)index_buffers; (void)index_buffer_count;
+	return TRUE;
 }
 
 /* (port/linux/game/scene_pack_ce.c) */

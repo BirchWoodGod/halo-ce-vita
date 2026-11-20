@@ -31,6 +31,28 @@ boolean halo2_mode_active(void);
 /* a line in debug.txt, in Halo 2 mode only */
 void halo2_mode_log(char const *format, ...);
 
+/* (cache_files_windows.c) the playable file for map_name in Halo 2 mode: the
+level file made from maps_halo2's map of that name (once, then kept in the
+save folder's cache), into path (size bytes). FALSE, path untouched, for a
+map that is not Halo 2's or outside the mode; TRUE with path empty if it is
+Halo 2's and could not be made (logged) */
+boolean halo2_mode_map_path(char const *map_name, char *path, long size);
+
+/* (physical_memory_map.h) the tag cache's size: Halo 2 mode's 64 MB, else
+halo_size - asked for before the first allocation, the same all run */
+unsigned long halo2_mode_tag_cache_size(unsigned long halo_size);
+
+/* (halo_port_capacity.h) the game state's address: Halo 2 mode's, above its
+tag cache, else halo_base */
+unsigned long halo2_mode_game_state_base(unsigned long halo_base);
+
+/* (cache_files.c) whether map_name (as a game names it, its path or its bare
+name) is a Halo 2 map in maps_halo2: Halo 2 mode only */
+boolean halo2_mode_map_installed(char const *map_name);
+
+/* (cache_files.c) a map was loaded: the mode's per-map answers asked again */
+void halo2_mode_map_loaded(void);
+
 /* whether a game on another machine is not joined: every one in Halo 2
 mode, which plays offline and split screen for now (the player is told) */
 boolean halo2_mode_join_refused(char const *map_name);

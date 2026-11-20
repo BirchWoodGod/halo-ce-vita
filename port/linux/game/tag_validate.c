@@ -88,11 +88,11 @@ enum
 	64-bit desktop, OpenSauce's, 0x02280000: tag_schema_opensauce.c) */
 	CLAIM_BITS = 32,
 #if defined(HALO_CUSTOM_EDITION) && defined(HALO_64BIT) && !defined(HALO_CONSOLE)
-	CLAIM_CACHE_SIZE = TAG_CACHE_SIZE > 0x02280000 ? TAG_CACHE_SIZE : 0x02280000,
+	CLAIM_CACHE_SIZE = TAG_CACHE_MAXIMUM_SIZE > 0x02280000 ? TAG_CACHE_MAXIMUM_SIZE : 0x02280000,
 #elif defined(HALO_CUSTOM_EDITION)
-	CLAIM_CACHE_SIZE = TAG_CACHE_SIZE > 0x01700000 ? TAG_CACHE_SIZE : 0x01700000,
+	CLAIM_CACHE_SIZE = TAG_CACHE_MAXIMUM_SIZE > 0x01700000 ? TAG_CACHE_MAXIMUM_SIZE : 0x01700000,
 #else
-	CLAIM_CACHE_SIZE = TAG_CACHE_SIZE,
+	CLAIM_CACHE_SIZE = TAG_CACHE_MAXIMUM_SIZE,
 #endif
 	CLAIM_WORDS = CLAIM_CACHE_SIZE / CLAIM_BITS,
 
@@ -290,7 +290,7 @@ static struct
 	/* some of them could not be remembered (overlap_walked): nothing more
 	is copied apart (overlap_copied) */
 	boolean overlaps_unremembered;
-} tag_validate_globals = { NULL, &tag_schema_xbox_layout, TAG_CACHE_SIZE };
+} tag_validate_globals = { NULL, &tag_schema_xbox_layout, TAG_CACHE_MAXIMUM_SIZE };
 
 /* the tags' and the loaded bsp's shared extents (shared_extent_claim): on
 the console made with the claims (claims_ready), where without them nothing
@@ -1992,6 +1992,12 @@ static boolean validate_tags_once(
 	tag_validate_globals.layout = layout;
 	/* (no more than the claims hold) */
 	tag_validate_globals.tag_cache_size = MIN(layout->tag_cache_size, (unsigned long)CLAIM_CACHE_SIZE);
+#ifdef HALO_HALO2
+	/* (the Xbox layout's is the largest a mode has, TAG_CACHE_MAXIMUM_SIZE:
+	this run's, physical_memory_map.h) */
+	if (layout == &tag_schema_xbox_layout)
+		tag_validate_globals.tag_cache_size = MIN(tag_validate_globals.tag_cache_size, (unsigned long)TAG_CACHE_SIZE);
+#endif
 #ifdef HALO_XBOX_CONSOLE
 	tag_validate_skipped = !claims_ready();
 	if (tag_validate_skipped)

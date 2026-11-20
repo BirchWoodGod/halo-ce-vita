@@ -78,6 +78,100 @@ void halo2_mode_log(
 	error(_error_silent, "halo2: %s", text);
 }
 
+#ifdef HALO_HALO2
+#include "halo2/map_loaders.h"
+
+extern unsigned long halo_map_generation;
+extern unsigned long halo_scenario_generation;
+#endif
+
+boolean halo2_mode_map_path(
+	char const *map_name,
+	char *path,
+	long size)
+{
+#ifdef HALO_HALO2
+	char source[300], why[MAP_LOADER_WHY_SIZE];
+	short format;
+
+	if (!halo2_mode_active() || !map_name || !map_name[0] || strchr(map_name, '@') ||
+		snprintf(source, sizeof(source), "%s%s.map", HALO2_MODE_MAPS_PATH, map_name) >= (int)sizeof(source))
+	{
+		return FALSE;
+	}
+	format = map_format_of_file(source);
+	if (format != _map_format_halo2_mcc && format != _map_format_halo2_xbox)
+		return FALSE;
+	if (!map_loaders_resolve(HALO2_MODE_MAPS_PATH, map_name, path, size, why, sizeof(why)))
+	{
+		halo2_mode_log("%s could not be made playable: %s", map_name, why);
+		platform_log("halo2: %s could not be made playable: %s", map_name, why);
+		path[0] = 0;
+	}
+	return TRUE;
+#else
+	(void)map_name;
+	(void)path;
+	(void)size;
+	return FALSE;
+#endif
+}
+
+unsigned long halo2_mode_tag_cache_size(
+	unsigned long halo_size)
+{
+#ifdef HALO_HALO2
+	/* (TAG_CACHE_MAXIMUM_SIZE: physical_memory_map.h) */
+	return halo2_mode_active() ? 0x4000000UL : halo_size;
+#else
+	return halo_size;
+#endif
+}
+
+unsigned long halo2_mode_game_state_base(
+	unsigned long halo_base)
+{
+#ifdef HALO_HALO2
+	/* (the tag cache 0x803A6000 to 0x843A6000; Project Ark's place) */
+	return halo2_mode_active() ? 0x84400000UL : halo_base;
+#else
+	return halo_base;
+#endif
+}
+
+boolean halo2_mode_map_installed(
+	char const *map_name)
+{
+#ifdef HALO_HALO2
+	char const *name = map_name;
+	char const *separator;
+	char source[300];
+	short format;
+
+	if (!halo2_mode_active() || !map_name || !map_name[0] || strchr(map_name, '@'))
+		return FALSE;
+	/* (levels\test\zanzibar\zanzibar: its last part) */
+	if ((separator = strrchr(map_name, '\\')) != NULL)
+		name = separator + 1;
+	if (!name[0] || snprintf(source, sizeof(source), "%s%s.map", HALO2_MODE_MAPS_PATH, name) >= (int)sizeof(source))
+		return FALSE;
+	format = map_format_of_file(source);
+	return format == _map_format_halo2_mcc || format == _map_format_halo2_xbox;
+#else
+	(void)map_name;
+	return FALSE;
+#endif
+}
+
+void halo2_mode_map_loaded(
+	void)
+{
+#ifdef HALO_HALO2
+	halo_map_generation++;
+	halo_scenario_generation++;
+#endif
+}
+
 boolean halo2_mode_join_refused(
 	char const *map_name)
 {

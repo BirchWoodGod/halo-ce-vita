@@ -59,7 +59,9 @@ enum
 	for itself which parts it carries - the header's 'h2lt' ranges, 'h2kt'
 	record and BSP room -, so a level made before a flip plays as it was). A
 	part off by default is not yet proven on 1.2.0 (PLAN.md) */
-	H2_LEVEL_WORLD_FROM_MAP_DEFAULT = 1,    /* HALO_H2_WORLD_FROM_MAP: the world (feat/h2-world-direct, merged) */
+	/* (port, Halo 2 mode: 0, the world in the level file - read from the map as
+	the level loads needs the engine's world geometry hooks, PLAN-next) */
+	H2_LEVEL_WORLD_FROM_MAP_DEFAULT = 0,    /* HALO_H2_WORLD_FROM_MAP: the world (feat/h2-world-direct, merged) */
 	/* HALO_H2_MODELS_AT_LOAD: bipeds', weapons', vehicles', objects' models (steps
 	5-7, merged). OFF until proven: on 1.2.0 e48854ad4 the tick-hash A/B of a level
 	with its models at load against one with them built in is IDENTICAL on Lockout
@@ -80,7 +82,10 @@ enum
 	the builder's own writers, the kit's data read from h2kit.pack, the BSP
 	stubs from memory; its bitmaps' pixels from textures.dat and made again
 	on demand (piece J). ON: the level builder is gone (piece I) */
-	H2_LEVEL_DIRECT_DEFAULT = 1,
+	/* (port, Halo 2 mode: a level file made once in the save folder's
+	cache, read as any map is; the direct level, made as it loads, needs
+	cache_files_windows.c hooks of its own - PLAN-next) */
+	H2_LEVEL_DIRECT_DEFAULT = 0,
 	/* the made level's header (CACHE_HEADER_SIZE, 0x800): this builder's
 	fields 0x700-0x734 (0x704 the world's stamp), 0x738 the shared library's
 	identity (feat/h2-globals-direct), and the part table at 0x740: 'h2pt',
@@ -121,7 +126,8 @@ halo2\\maps, the levels this machine (or the install helper) made in
 halo2\\levels. Written only there; read from the old places too, as cards
 set up before (Nov 2026) have them: the levels in t:\\h2 (saves/t/h2), the
 maps in the Halo CE maps folder. Halo 3 gets halo3\\ the same way */
-#define H2_LEVEL_FOLDER "d:\\halo2\\levels"
+/* (port, Halo 2 mode: the save folder's cache, z:, never the data root) */
+#define H2_LEVEL_FOLDER "z:\\halo2"
 #define H2_LEVEL_FOLDER_OLD "t:\\h2"
 /* (a campaign level the Vita does not make, h2_level_cache_path: the
 reason, after the level's title in the message the player sees,
@@ -129,7 +135,8 @@ cache_files.c) */
 #define H2_LEVEL_NOT_SET_UP "isn't set up on this Vita: run Setup on your PC to add it"
 #define H2_LEVEL_NOT_SET_UP_FOR_THIS_VERSION "isn't set up on this Vita for this version of the game: run Setup on " \
 	"your PC again to update it"
-#define H2_MAPS_FOLDER "d:\\halo2\\maps\\"
+/* (port, Halo 2 mode: maps_halo2, or MCC's own folder in its place - halo2_files.c) */
+#define H2_MAPS_FOLDER "d:\\maps_halo2\\"
 /* (a scope's screen, h2_weapons.c's h2w_scope_camera_shader) the stand-in
 bitmap the renderer draws its copy of the screen in place of (its name
 also in rasterizer_xbox_active_camouflage.c: rasterizer_scope_camera_map) */

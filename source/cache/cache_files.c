@@ -214,6 +214,9 @@ Custom Edition's resource maps, port/linux/game/ce_resources.c) */
 /* port: Custom Edition's, or OpenSauce's larger one in SPV3 mode with its
 window mapped (port/linux/game/spv3_mode.c) */
 #include "spv3_mode.h"
+#ifdef HALO_HALO2
+#include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
+#endif
 #include "opensauce.h"
 #define CE_TAG_CACHE_SIZE ((unsigned int)spv3_mode_tag_cache_size(0x01700000UL))
 /* what its load reads, against what was checked when it was opened
@@ -1546,6 +1549,11 @@ boolean cache_files_map_present(
 		return TRUE;
 	if (mcc_level_name(map_name))
 		return mcc_cache_require(map_name, version);
+#ifdef HALO_HALO2
+	/* (Halo 2 mode: a Halo 2 map in maps_halo2, port/linux/game/halo2_mode.c) */
+	if (halo2_mode_map_installed(map_name))
+		return TRUE;
+#endif
 	family = map_family_parse(map_name, file, sizeof(file));
 	/* (a pack's Xbox map: its maps_<pack> folder's file, of the host's
 	fingerprint when the host says which) */
@@ -1769,6 +1777,11 @@ boolean cache_files_map_installed(
 		return FALSE;
 	if (mcc_level_name(map_name))
 		return mcc_cache_available(map_name);
+#ifdef HALO_HALO2
+	/* (Halo 2 mode: a Halo 2 map in maps_halo2, port/linux/game/halo2_mode.c) */
+	if (halo2_mode_map_installed(map_name))
+		return TRUE;
+#endif
 	family = map_family_parse(map_name, file, sizeof(file));
 #ifdef HALO_MAP_LIST
 	if (family == _map_family_pack)
