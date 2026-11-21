@@ -33,8 +33,9 @@ ship: bring your own copy of MCC.
 - Zanzibar, Ascension, Coagulation and the other multiplayer maps with
   vehicles play: the level, its scenery, weapons, items and vehicles, its
   bitmaps read from your `textures.dat`, with Halo CE's HUD.
-- Beaver Creek, Midship and Lockout (no vehicles) are refused for now: Project
-  Ark's level maker doesn't make them yet.
+- Beaver Creek, Midship and Lockout (the maps with no vehicles) are refused
+  for now: their tags come out of the level maker damaged, and the game says
+  so instead of loading them.
 - Campaign levels load (Cairo Station) when the 32-bit game has the memory
   for their make; they play without their AI and scripts.
 - Offline and split screen only. Halo 2 mode joins no online games and hosts
