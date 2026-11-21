@@ -3103,3 +3103,14 @@ static void ai_place_pending_mounted_weapons(
 
 	return;
 }
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: Project Ark's functions its moved code (HALO2 hooks) calls */
+/* port (h2_ai.c): whether the AI runs - ai_enable's */
+boolean ai_globals_ai_active_get(
+	void)
+{
+	return ai_globals && ai_globals->ai_active;
+}
+
+#endif

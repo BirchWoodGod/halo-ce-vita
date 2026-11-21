@@ -2466,7 +2466,7 @@ long scenario_tags_load(
 #ifdef HALO_HALO2
 			/* port: a Halo 2 mode level's sounds and bitmaps' sources
 			(port/linux/game/halo2_mode.c) */
-			halo2_mode_level_loaded(stripped_scenario_name);
+			halo2_mode_level_loaded(stripped_scenario_name, cache_file_globals.tag_header->scenario_tag_index);
 #endif
 			result = cache_file_globals.tag_header->scenario_tag_index;
 		}
@@ -2747,7 +2747,7 @@ void *(tag_get)(
 	long tag_index)
 {
 	char expected_group[16];
-	char returned_group[16];
+	char returned_group[16]; HALO2({ boolean h2_rules_level(void); void *tag_empty_data(void); struct cache_file_tag_instance const *h2_instance; static int h2_logged; if (h2_rules_level() && cache_file_globals.tags_loaded && ((short)tag_index < 0 || (short)tag_index >= cache_file_globals.tag_header->tag_count || !(h2_instance = cache_get_tag_instance(tag_index))->base_address || (h2_instance->group_tag != group_tag && h2_instance->parent_group_tags[0] != group_tag && h2_instance->parent_group_tags[1] != group_tag))) { if (h2_logged++ < 8) error(_error_silent, "tag_get: %08lx is no %.4s tag on this Halo 2 level: the empty data", (unsigned long)tag_index, (char const *)&group_tag); return tag_empty_data(); } })
 
 	struct cache_file_tag_instance *tag_instance = cache_get_tag_instance(tag_index);
 	match_vassert(

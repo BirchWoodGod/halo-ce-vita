@@ -143,12 +143,6 @@ void halo_stall_note(const char *what, unsigned long a, unsigned long b)
 int dual_wield_units_ever;
 
 /* (source/units/units.c) */
-long unit_seat_occupant(long vehicle_index, short seat_index)
-{
-	(void)vehicle_index;
-	(void)seat_index;
-	return 0;
-}
 
 /* (source/rasterizer/xbox/rasterizer_xbox.c) */
 unsigned long rasterizer_stand_in_draws;
@@ -354,10 +348,6 @@ int menu_scene_spartan_show(char const *camera, char const *placement, short col
 long main_test_vehicle;
 
 /* (source/main/main.c) */
-boolean main_checkpoint_pending_immediate(void)
-{
-	return 0;
-}
 
 /* (port/linux/src/xbox_memory.c) */
 int halo_world_geometry_holds(const void *address, unsigned long size)
@@ -744,29 +734,8 @@ unsigned long platform_contiguous_block_size(const void *address)
 }
 
 /* (source/physics/physics.c) */
-void physics_update_with_forces(long object_index, struct mass_point_datum *mass_points, unsigned long passive_mass_points, unsigned long touching_mass_points, real hull_friction, union real_vector3d const *force, union real_vector3d const *torque)
-{
-	(void)object_index;
-	(void)mass_points;
-	(void)passive_mass_points;
-	(void)touching_mass_points;
-	(void)hull_friction;
-	(void)force;
-	(void)torque;
-}
 
 /* (source/physics/physics.c) */
-void physics_hull_state(long object_index, struct mass_point_datum *mass_points, unsigned long passive_mass_points, unsigned long touching_mass_points, union real_vector3d const *last_velocity, union real_vector3d const *last_angular_velocity, union real_vector3d *force, union real_vector3d *torque)
-{
-	(void)object_index;
-	(void)mass_points;
-	(void)passive_mass_points;
-	(void)touching_mass_points;
-	(void)last_velocity;
-	(void)last_angular_velocity;
-	(void)force;
-	(void)torque;
-}
 
 /* (source/objects/objects.c) */
 byte object_region_permutation_get(long object_index, short region_index)
@@ -815,10 +784,6 @@ boolean menu_scene_objects_frozen(long object_index, real *suspension)
 }
 
 /* (source/main/main.c) */
-boolean main_checkpoint_pending(void)
-{
-	return 0;
-}
 
 /* (source/interface/hud_nav_points.c) */
 void hud_port_deactivate_nav_point_with_position(long position_index)
@@ -1061,10 +1026,6 @@ boolean cache_file_is_halo2_level(void)
 }
 
 /* (source/ai/ai.c) */
-boolean ai_globals_ai_active_get(void)
-{
-	return 0;
-}
 
 
 void game_engine_play_h2_announcement(char const *h2_name)

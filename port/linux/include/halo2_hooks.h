@@ -14,6 +14,8 @@ header (halo_linux_prefix.h).
 
 #ifdef HALO_HALO2
 
+#include "halo2_prototypes.h"
+
 /* (main.c, each pass of the main loop) Halo 2's own front end: its main
 menu's level asked for, its lobby's state (port/linux/game/halo2/h2_menu.c) */
 #define HALO2_HOOK_MAIN_LOOP() \
@@ -274,6 +276,9 @@ control, and no idle chatter while a command script runs it */
 /* Project Ark's Halo 2 code moved into an engine file on one of its own
 lines (tools: transplant): the code itself with the mode, nothing without */
 #define HALO2(...) __VA_ARGS__
+/* a value with the mode, another without (hs.c: a Halo 2 level's scripts
+past Halo CE's 512 - Ark's 1024; 08b has 552) */
+#define HALO2_ELSE(with_mode, without) (with_mode)
 /* (hs.c) a Halo 2 level's script node array is its own size (h2_scripts.c
 makes it), as Project Ark reads it */
 #define HALO2_SCRIPTS_LEVEL() __extension__ ({ unsigned char h2_rules_level(void); h2_rules_level(); })
@@ -314,6 +319,12 @@ void h2_item_physics_trace(long object_index);
 #define h2_scripts_level_fast() h2_rules_level()
 #define h2_damage_rules_fast() h2_damage_rules()
 #define h2_player_physics_level_fast() h2_player_physics_level()
+/* (Ark's action_flee.c's own name for it) */
+#define h2_player_physics_level_flee() h2_player_physics_level()
+/* (Ark's test range's statistics, h2_range.c: not the fork's - nothing) */
+#ifndef RANGE_STAT
+#define RANGE_STAT(actor_index, key, value) ((void)0)
+#endif
 #define h2_object_sleep_wake_fast(object_index) (h2_rules_level() ? h2_object_sleep_wake(object_index) : (void)0)
 #define h2_item_physics_trace_fast(object_index) h2_item_physics_trace(object_index)
 #ifndef HALO_ENV_ONCE
@@ -328,6 +339,7 @@ void platform_log(const char *format, ...);
 #else
 
 #define HALO2(...)
+#define HALO2_ELSE(with_mode, without) without
 /* (helpers used only inside HALO2(...) hooks: never expanded without the mode) */
 #define HALO2_AI_ACTIVE() 0
 #define HALO2_COLLIDES_INVISIBLE_MASK(object) 0

@@ -7847,3 +7847,22 @@ void halo2_test_commands_update(
 }
 #endif
 
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: Project Ark's functions its moved code (HALO2 hooks) calls */
+/* port (h2_ai.c): whether a checkpoint asked for is still to be taken */
+boolean main_checkpoint_pending(
+	void)
+{
+	return main_globals.saving_map;
+}
+
+/* port (h2_ai.c): whether that checkpoint is one taken at once (game_save_immediate,
+cinematic_skip_start's), not when safe */
+boolean main_checkpoint_pending_immediate(
+	void)
+{
+	return main_globals.saving_map && !main_globals.save_map_safely;
+}
+
+#endif

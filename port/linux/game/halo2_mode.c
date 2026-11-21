@@ -292,7 +292,8 @@ static boolean halo2_mode_sources_open;
 #endif
 
 void halo2_mode_level_loaded(
-	char const *map_name)
+	char const *map_name,
+	long scenario_tag_index)
 {
 #ifdef HALO_HALO2
 	char file[64];
@@ -331,7 +332,6 @@ void halo2_mode_level_loaded(
 		void h2_bipeds_overshields_map_loaded(void);
 		void h2_bipeds_globals_map_loaded(char const *map_name);
 		void h2_cache_keep_end(void);
-		extern long global_scenario_index;
 
 		h2_bipeds_part_palettes();
 		h2_ai_map_loaded(name);
@@ -340,7 +340,11 @@ void halo2_mode_level_loaded(
 		h2_texture_source_map_loaded(name);
 		h2_texture_stream_map_loaded(name);
 		h2_texture_source_report();
-		h2_player_physics_map_loaded(global_scenario_index != NONE ? tag_get_name(global_scenario_index) : "");
+		/* (the scenario just loaded, as Ark's cache_files.c gives it: the
+		global scenario index is set only once the load returns - it was the
+		menu's, and every Halo 2 level played with Halo CE's gravity and none
+		of the h2_player_physics_level rules) */
+		h2_player_physics_map_loaded(scenario_tag_index != NONE ? tag_get_name(scenario_tag_index) : "");
 		h2_phantoms_map_loaded(name);
 		h2_rules_map_loaded(name);
 		h2_hud_mp_preload();

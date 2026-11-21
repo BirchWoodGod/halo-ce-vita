@@ -76,7 +76,7 @@ boolean halo2_mode_tags_made(void const *header, void *tags, unsigned long *tag_
 
 /* (cache_files.c) a Halo 2 level's tags loaded: its sounds and its bitmaps'
 sources opened (the player's MCC .dat files, read in place) */
-void halo2_mode_level_loaded(char const *map_name);
+void halo2_mode_level_loaded(char const *map_name, long scenario_tag_index);
 
 /* (cache_files.c) a map's tags unloaded: a Halo 2 level's sounds let go,
 before the sound cache closes, then its bitmaps' sources, after the

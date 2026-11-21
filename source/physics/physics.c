@@ -2336,3 +2336,180 @@ void physics_update(
 }
 
 /* ---------- private code */
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: Project Ark's functions its moved code (HALO2 hooks) calls */
+/* port: Halo 2's vehicle force model (port/linux/game/h2_vehicle_physics.c)
+on this engine's body: the vehicle's mass points touch the world as its
+hull (their ground's normal force and friction, water and air) except the
+ones not in passive_mass_points (its wheels' and hover pads', whose work
+the force model's points do), and the force model's force and torque (a
+tick's: mass, world units a tick squared) push it; then it moves as any
+vehicle does (physics_update_new: its velocities, the mass points' sweep).
+The mass points in touching_mass_points and not passive are flagged on the
+ground (the model's points touch it: at rest, airborne); the hull's
+friction on the ground is at most hull_friction times its normal force (0:
+the stand-in's: and with it its air friction, none else). The mass
+points' state is left in mass_points */
+void physics_update_with_forces(
+	long object_index,
+	struct mass_point_datum *mass_points,
+	unsigned long passive_mass_points,
+	unsigned long touching_mass_points,
+	real hull_friction,
+	real_vector3d const *force,
+	real_vector3d const *torque)
+{
+	struct physics_instance instance;
+	real_vector3d total_force;
+	real_vector3d total_torque;
+	short mass_point_index;
+	short mass_point_count;
+
+	physics_instance_new(&instance, object_index);
+	mass_point_count = physics_mass_point_count(instance.physics);
+	physics_compute_new(&instance, NULL, mass_points, &total_force, &total_torque);
+	for (mass_point_index = 0; mass_point_index < mass_point_count && mass_point_index < 32; mass_point_index++)
+	{
+		struct mass_point_datum *mass_point = mass_points + mass_point_index;
+
+		if (TEST_FLAG(passive_mass_points, mass_point_index))
+		{
+			/* (the hull's friction on the ground at most hull_friction
+			times its normal force: a body's contact, not the stand-in's
+			drag) */
+			real limit = hull_friction * magnitude3d(&mass_point->normal_force);
+			real friction = magnitude3d(&mass_point->ground_friction.friction);
+
+			/* (and no air friction: the stand-in's drag; the force model's
+			body has its own damping) */
+			if (hull_friction > 0.0f)
+			{
+				real_vector3d moment;
+
+				subtract_vectors3d(&total_force, &mass_point->air_friction.friction, &total_force);
+				cross_product3d(&mass_point->radius, &mass_point->air_friction.friction, &moment);
+				subtract_vectors3d(&total_torque, &moment, &total_torque);
+				/* (a test's: HALO_H2_VEHICLE_DRY - no water's push or drag on
+				the hull, for measuring on a beach) */
+				if (HALO_ENV_ONCE("HALO_H2_VEHICLE_DRY"))
+				{
+					real_vector3d water;
+
+					add_vectors3d(&mass_point->water_friction.friction, &mass_point->water_pressure, &water);
+					subtract_vectors3d(&total_force, &water, &total_force);
+					cross_product3d(&mass_point->radius, &water, &moment);
+					subtract_vectors3d(&total_torque, &moment, &total_torque);
+				}
+			}
+			if (hull_friction > 0.0f && friction > limit && friction > 0.0f)
+			{
+				real_vector3d change, moment;
+
+				scale_vector3d(&mass_point->ground_friction.friction, limit / friction - 1.0f, &change);
+				add_vectors3d(&mass_point->ground_friction.friction, &change, &mass_point->ground_friction.friction);
+				add_vectors3d(&mass_point->force, &change, &mass_point->force);
+				cross_product3d(&mass_point->radius, &change, &moment);
+				add_vectors3d(&mass_point->torque, &moment, &mass_point->torque);
+				add_vectors3d(&total_force, &change, &total_force);
+				add_vectors3d(&total_torque, &moment, &total_torque);
+			}
+			continue;
+		}
+		total_force.i -= mass_point->force.i;
+		total_force.j -= mass_point->force.j;
+		total_force.k -= mass_point->force.k;
+		total_torque.i -= mass_point->torque.i;
+		total_torque.j -= mass_point->torque.j;
+		total_torque.k -= mass_point->torque.k;
+		SET_FLAG(mass_point->flags, _point_on_ground_bit, TEST_FLAG(touching_mass_points, mass_point_index));
+		SET_FLAG(mass_point->flags, _point_on_volatile_surface_bit, FALSE);
+		SET_FLAG(mass_point->flags, _point_in_water_bit, FALSE);
+	}
+	{
+		struct vehicle_datum *vehicle = vehicle_datum_get(object_index);
+
+		add_vectors3d(&total_force, &vehicle->vehicle.collision_force, &total_force);
+		add_vectors3d(&total_torque, &vehicle->vehicle.collision_torque, &total_torque);
+		set_real_vector3d(&vehicle->vehicle.collision_force, 0.0f, 0.0f, 0.0f);
+		set_real_vector3d(&vehicle->vehicle.collision_torque, 0.0f, 0.0f, 0.0f);
+	}
+	if (force)
+		add_vectors3d(&total_force, force, &total_force);
+	if (torque)
+		add_vectors3d(&total_torque, torque, &total_torque);
+	physics_update_new(&instance, NULL, mass_points, &total_force, &total_torque);
+	physics_compute_unit_collisions(object_index);
+}
+
+/* port: the same vehicle's mass points' state (physics_compute_new's, its
+hull's and wheels' effects read them), the flags physics_update_new gives it,
+the bipeds it runs into; the water's and other vehicles' pushes on it left in
+*force and *torque (as this engine's: mass, world units a tick squared, about
+its position) for its solver's body */
+void physics_hull_state(
+	long object_index,
+	struct mass_point_datum *mass_points,
+	unsigned long passive_mass_points,
+	unsigned long touching_mass_points,
+	real_vector3d const *last_velocity,
+	real_vector3d const *last_angular_velocity,
+	real_vector3d *force,
+	real_vector3d *torque)
+{
+	struct vehicle_datum *vehicle = vehicle_datum_get(object_index);
+	struct physics_instance instance;
+	real_vector3d total_force, total_torque, change;
+	short mass_point_index, mass_point_count;
+	short at_rest_count = 0, on_ground_count = 0, in_water_count = 0;
+	boolean at_rest;
+
+	physics_instance_new(&instance, object_index);
+	mass_point_count = physics_mass_point_count(instance.physics);
+	physics_compute_new(&instance, NULL, mass_points, &total_force, &total_torque);
+	set_real_vector3d(force, 0.0f, 0.0f, 0.0f);
+	set_real_vector3d(torque, 0.0f, 0.0f, 0.0f);
+	for (mass_point_index = 0; mass_point_index < mass_point_count && mass_point_index < 32; mass_point_index++)
+	{
+		struct mass_point_datum *mass_point = mass_points + mass_point_index;
+
+		if (TEST_FLAG(passive_mass_points, mass_point_index))
+		{
+			real_vector3d water, moment;
+
+			add_vectors3d(&mass_point->water_friction.friction, &mass_point->water_pressure, &water);
+			add_vectors3d(force, &water, force);
+			cross_product3d(&mass_point->radius, &water, &moment);
+			add_vectors3d(torque, &moment, torque);
+		}
+		else
+		{
+			SET_FLAG(mass_point->flags, _point_on_ground_bit, TEST_FLAG(touching_mass_points, mass_point_index));
+			SET_FLAG(mass_point->flags, _point_on_volatile_surface_bit, FALSE);
+			SET_FLAG(mass_point->flags, _point_in_water_bit, FALSE);
+		}
+		at_rest_count += TEST_FLAG(mass_point->flags, _point_at_rest_bit);
+		on_ground_count += TEST_FLAG(mass_point->flags, _point_on_ground_bit);
+		in_water_count += TEST_FLAG(mass_point->flags, _point_in_water_bit);
+	}
+	add_vectors3d(force, &vehicle->vehicle.collision_force, force);
+	add_vectors3d(torque, &vehicle->vehicle.collision_torque, torque);
+	set_real_vector3d(&vehicle->vehicle.collision_force, 0.0f, 0.0f, 0.0f);
+	set_real_vector3d(&vehicle->vehicle.collision_torque, 0.0f, 0.0f, 0.0f);
+	at_rest = at_rest_count == mass_point_count && on_ground_count >= 3 &&
+		magnitude_squared3d(&vehicle->object.translational_velocity) <= 0.0011111111f &&
+		magnitude_squared3d(&vehicle->object.angular_velocity) <= 0.0027415568f;
+	subtract_vectors3d(&vehicle->object.translational_velocity, last_velocity, &change);
+	at_rest = at_rest && magnitude_squared3d(&change) <= 0.00000030864197f;
+	subtract_vectors3d(&vehicle->object.angular_velocity, last_angular_velocity, &change);
+	at_rest = at_rest && magnitude_squared3d(&change) <= 0.0000030461742f;
+	SET_FLAG(vehicle->object.flags, _object_at_rest_bit, at_rest);
+	SET_FLAG(vehicle->object.flags, _object_on_ground_bit, on_ground_count > 0);
+	SET_FLAG(vehicle->object.flags, _object_on_media_bit, in_water_count > 0);
+	SET_FLAG(vehicle->object.flags, _object_partially_under_media_bit, in_water_count > 0);
+	SET_FLAG(vehicle->object.flags, _object_wholly_under_media_bit, in_water_count == mass_point_count);
+	vehicle->vehicle.stuck_mass_point_flags = 0;
+	physics_compute_unit_collisions(object_index);
+}
+
+#endif
