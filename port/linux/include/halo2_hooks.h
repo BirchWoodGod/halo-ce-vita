@@ -328,6 +328,10 @@ void platform_log(const char *format, ...);
 #else
 
 #define HALO2(...)
+/* (helpers used only inside HALO2(...) hooks: never expanded without the mode) */
+#define HALO2_AI_ACTIVE() 0
+#define HALO2_COLLIDES_INVISIBLE_MASK(object) 0
+#define HALO2_SCRIPTS_LEVEL() 0
 #define HALO2_AI_PERCEIVED(actor_index)
 #define HALO2_AI_ORDERS(actor_index)
 #define HALO2_AI_OUTPUT(actor_index)

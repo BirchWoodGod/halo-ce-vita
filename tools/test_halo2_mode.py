@@ -53,7 +53,9 @@ def test_every_engine_call_into_the_mode_is_behind_the_define():
         guarded = guarded_lines(text)
         for number, line in enumerate(text.splitlines()):
             if calls.search(line) and not line.lstrip().startswith(("/*", "*")):
-                assert guarded[number], f"{path.relative_to(ROOT)}:{number + 1} calls the mode outside #ifdef HALO_HALO2"
+                # (or inside a same-line HALO2(...) hook: nothing without the mode)
+                hooked = "HALO2(" in line and line.index("HALO2(") < calls.search(line).start()
+                assert guarded[number] or hooked, f"{path.relative_to(ROOT)}:{number + 1} calls the mode outside #ifdef HALO_HALO2"
                 checked += 1
     assert checked >= 5
 
