@@ -2,8 +2,9 @@
 picked, compiled in only with HALO_HALO2, and every call the engine makes into
 it behind that define, so a build without it (configure.py --no-halo2, and
 every build but the 32-bit Linux one for now) compiles as it did. The mode is
-listed in the setup screen's Play list, plays offline only, and writes its
-level files in the save folder's cache, never in the data root.
+listed in the setup screen's Play list and its maps in the menus' map list,
+plays offline only, and writes no file: each Halo 2 level is made in memory
+from the player's own MCC map as it loads (no level file, no cache).
 
 These read the source."""
 import re
@@ -80,12 +81,42 @@ def test_offline_only():
     assert "JOIN_FAILED_TITLE" in text and "platform_show_message" in text
 
 
-def test_level_files_go_to_the_save_folder_cache():
-    text = read(LEVEL_HEADER)
-    folder = re.search(r'#define H2_LEVEL_FOLDER "([^"]+)"', text).group(1)
-    assert folder.lower().startswith("z:")
-    level = read(ROOT / "port" / "linux" / "game" / "halo2" / "h2_level.c")
-    assert 'CreateDirectoryA("d:' not in level
+def test_nothing_is_written():
+    halo2 = ROOT / "port" / "linux" / "game" / "halo2"
+    # (the levels are made as they load, not into files)
+    assert re.search(r"H2_LEVEL_DIRECT_DEFAULT = 1,", read(LEVEL_HEADER))
+    # (what the units write by an Xbox path is kept in memory)
+    port = read(halo2 / "h2_port.h")
+    for name in ("fopen", "remove", "rename"):
+        assert f"#define {name} h2_files_{name}" in port
+    memory = read(halo2 / "h2_memory_files.c")
+    assert "memfd_create(" in memory
+    writes = memory[memory.index("FILE *h2_files_fopen("):]
+    writes = writes[:writes.index("\n}\n")]
+    assert "!xbox_path(path)" in writes and "memory_open(path, mode)" in writes
+    level = read(halo2 / "h2_level.c")
+    folder = level[level.index("void h2_level_folder_create(void)"):]
+    folder = folder[:folder.index("\n}\n")]
+    assert "CreateDirectoryA" not in folder
+
+
+def test_a_level_has_no_file_in_its_cache_slot():
+    text = read(ROOT / "source" / "cache" / "cache_files_windows.c")
+    guarded = guarded_lines(text)
+    lines = text.splitlines()
+    # (its header the mode's, nothing copied, its reads the mode's)
+    for needle in ("halo2_mode_direct_header(cache_map_name", "halo2_mode_direct_read(", "direct_slot_release("):
+        found = [number for number, line in enumerate(lines) if needle in line]
+        assert found and all(guarded[number] for number in found), needle
+
+
+def test_the_map_list_has_its_maps():
+    text = read(ROOT / "port" / "linux" / "game" / "ui_map_list.c")
+    guarded = guarded_lines(text)
+    lines = text.splitlines()
+    found = [number for number, line in enumerate(lines) if "halo2_mode_list_maps(" in line]
+    assert found and all(guarded[number] for number in found)
+    assert '"%s@" HALO2_MODE_PACK_ID' in text
 
 
 def test_the_64_bit_build_leaves_it_out_for_now():
