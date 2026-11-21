@@ -8,6 +8,7 @@ tools/test_air_turn_aim.py
 tools/test_android_asm_convert.py
 tools/test_android_mcc_memory.py
 tools/test_audio_balance.py
+tools/test_audio_levels.py
 tools/test_bgfx_build_patches.py
 tools/test_bgfx_formats.py
 tools/test_bgfx_overlay_textures.py
@@ -143,6 +144,7 @@ tools/test_p2p_public_address.py
 tools/test_p2p_signal_sockets.py
 tools/test_packaged_install.py
 tools/test_party_teams.py
+tools/test_pause_leave.py
 tools/test_picture_check.py
 tools/test_ping.py
 tools/test_platform_names.py
