@@ -3048,6 +3048,26 @@ H2_ALIGN static void nav_point_activate_evaluate(short function_index, long thre
 	hs_return(thread_index, 0);
 }
 
+/* breadcrumbs_activate_team_nav_point_object / _flag: MCC's "improved
+navpoints" (hs_doc: "If the player is not local to the machine or the
+improved navpoints setting is disabled, this will fail"; the scripts' own
+"breadcrumbs improved navpoint triggers" - 03a's breadcrumbs_nav_points_03a,
+08b's on Tartarus). The Halo 2 the port matches has no such setting: nothing
+shown - 03a's breadcrumb on its first gun's balcony and 08b's on Tartarus were
+drawn as floating blue markers (Halo 2's "default" waypoint's on screen image)
+over the enemies. HALO_H2_BREADCRUMBS=1: shown, as before */
+H2_ALIGN static void nav_point_breadcrumbs_evaluate(short function_index, long thread_index, boolean initialize)
+{
+	if (getenv("HALO_H2_BREADCRUMBS"))
+	{
+		nav_point_activate_evaluate(function_index, thread_index, initialize);
+		return;
+	}
+	if (!arguments_get(function_index, thread_index, initialize))
+		return;
+	hs_return(thread_index, 0);
+}
+
 /* deactivate_team_nav_point_object / _flag, and the breadcrumbs_ forms */
 H2_ALIGN static void nav_point_deactivate_evaluate(short function_index, long thread_index, boolean initialize)
 {
@@ -3578,11 +3598,11 @@ static struct native_function const native_functions[] =
 	{ "game_tick_rate", _hs_type_long_integer, thirty_evaluate, 0, { 0 } },
 	{ "activate_team_nav_point_object", _hs_type_void, nav_point_activate_evaluate, 4,
 		{ _hs_type_navpoint, _hs_type_enum_team, _hs_type_object, _hs_type_real } },
-	{ "breadcrumbs_activate_team_nav_point_object", _hs_type_void, nav_point_activate_evaluate, 4,
+	{ "breadcrumbs_activate_team_nav_point_object", _hs_type_void, nav_point_breadcrumbs_evaluate, 4,
 		{ _hs_type_navpoint, _hs_type_enum_team, _hs_type_object, _hs_type_real } },
 	{ "activate_team_nav_point_flag", _hs_type_void, nav_point_activate_evaluate, 4,
 		{ _hs_type_navpoint, _hs_type_enum_team, _hs_type_cutscene_flag, _hs_type_real } },
-	{ "breadcrumbs_activate_team_nav_point_flag", _hs_type_void, nav_point_activate_evaluate, 4,
+	{ "breadcrumbs_activate_team_nav_point_flag", _hs_type_void, nav_point_breadcrumbs_evaluate, 4,
 		{ _hs_type_navpoint, _hs_type_enum_team, _hs_type_cutscene_flag, _hs_type_real } },
 	{ "deactivate_team_nav_point_object", _hs_type_void, nav_point_deactivate_evaluate, 2, { _hs_type_enum_team, _hs_type_object } },
 	{ "breadcrumbs_deactivate_team_nav_point_object", _hs_type_void, nav_point_deactivate_evaluate, 2, { _hs_type_enum_team, _hs_type_object } },

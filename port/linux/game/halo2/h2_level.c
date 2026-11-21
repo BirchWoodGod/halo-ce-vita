@@ -18818,6 +18818,10 @@ static struct
 	{ "sentinel_aggressor_welder", 'weap', "h2\\made only" },
 	{ "beam\\sentinel_aggressor_beam", 'weap', "h2\\made only" },
 	{ "sent_agg_beam_elim", 'weap', "h2\\made only" },
+	/* (Halo 2's gravity hammer, Tartarus's (brute_tartarus's weapon): made by
+	h2_weapons.c as an AI's held weapon - its world model, no first person;
+	not made (HALO_H2_HAMMER_OLD): no weapon, as before) */
+	{ "gravity_hammer", 'weap', "h2\\made only" },
 	/* (S7: the ammunition boxes - before the weapons, whose names theirs
 	hold: "ammo_battle_rifle" spawned a battle rifle -, each its weapon's
 	made box, h2_weapons.c; none made - its weapon not made -: left out) */
@@ -18896,6 +18900,11 @@ static struct
 	{ "scorpion", 'vehi', "vehicles\\scorpion\\scorpion_mp" },
 	{ "spectre", 'vehi', "vehicles\\warthog\\warthog" },
 };
+
+/* (the stand-in arrays' room: one a stand-in) */
+#define NETGAME_STAND_IN_ROOM 96
+typedef char netgame_stand_in_room_assert[
+	sizeof(netgame_stand_ins) / sizeof(netgame_stand_ins[0]) <= NETGAME_STAND_IN_ROOM ? 1 : -1];
 
 /* a Halo 2 placement's game type (its scenario's netgame equipment,
 starting locations and starting equipment, four each) as this engine's
@@ -24184,10 +24193,11 @@ H2_ALIGN static boolean level_make(
 	long haze_index = NONE, sky_tag_count = 1;
 	boolean sky_fog_only = FALSE;
 	long explosion_kit = NONE;   /* (the kit's frag grenade explosion: explosive objects') */
-	long itmc_first, itmc_count = 0, stand_in_itmc[64], stand_in_kit[64];
+	/* (one each a netgame stand-in: NETGAME_STAND_IN_ROOM, at least the table's count) */
+	long itmc_first, itmc_count = 0, stand_in_itmc[NETGAME_STAND_IN_ROOM], stand_in_kit[NETGAME_STAND_IN_ROOM];
 	/* (each stand-in's Halo 2 collection, the first placed: its
 	permutations - Coagulation's random powerup's two) */
-	long stand_in_h2[64];
+	long stand_in_h2[NETGAME_STAND_IN_ROOM];
 	long h2w_first, fx_first, vessel_first;
 	long load_test_index = NONE;
 	/* (h2_models_load.inc: the bipeds' models made at load - their range
@@ -26016,7 +26026,7 @@ H2_ALIGN static boolean level_make(
 					long k = tag != NONE ? netgame_stand_in(h2_cache_tag_name(build->cache, tag)) : NONE;
 
 					stand_in_of[n] = (short)(k != NONE && netgame_stand_ins[k].group == item_kinds[kind].group &&
-						stand_in_kit[k] != NONE && k < 64 ? k : NONE);
+						stand_in_kit[k] != NONE && k < NETGAME_STAND_IN_ROOM ? k : NONE);
 				}
 				for (i = 0; i < count; i++)
 				{

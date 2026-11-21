@@ -162,13 +162,20 @@ static double frame_seconds(void)
 	return (double)system_milliseconds() * 0.001;
 }
 
+static int frame_visr;
+
+void h3_frame_visr_set(int on)
+{
+	frame_visr = on;
+}
+
 void h3_frame_render(void)
 {
 	static long scenario_index = NONE;
 	static boolean level;
 	struct halo_h3_frame_parameters parameters;
 	struct h3_frame_level const *f = &frame_level;
-	float measured[2] = { 0.0f, 0.0f }, bake_stops, least, most;
+	float measured[2] = { 0.0f, 0.0f }, bake_stops, least, most, visr_on[4], visr_color[4];
 	boolean on;
 	int i, k;
 
@@ -191,6 +198,35 @@ void h3_frame_render(void)
 	bake_stops = log2f(f->bake_exposure > 0.0f ? f->bake_exposure : 1.0f);
 	least = f->exposure_minimum;
 	most = f->exposure_maximum;
+	/* (the outline is the kit's hud_camera_nightvision rule - a seven-tap
+	depth Laplacian across and down, over the depth, saturated, times the
+	class's color, faded by exp2(-(distance / radius)^8) - drawn here into the
+	frame's light before the bloom and tone curve, where the kit draws it
+	over the finished frame; HALO_ODST_VISR_SCALE is that difference, a
+	STAND-IN fitted by eye (0.0125: the tag's 40 to 0.5). Every edge takes the
+	environment's color: the classes - allies green, enemies red, items blue -
+	need the kit's stencil marks, which this engine does not write) */
+	/* (ODST's VISR: its outlines, and the level's vision mode camera fx's
+	exposure range while it is on. HALO_ODST_VISR=0: none; HALO_ODST_VISR_ON=1
+	on from the start, for tests) */
+	{
+		boolean visr = f->visr_valid && setting_on("HALO_ODST_VISR", TRUE) && (frame_visr || setting_on("HALO_ODST_VISR_ON", FALSE));
+
+		memset(visr_on, 0, sizeof(visr_on));
+		memset(visr_color, 0, sizeof(visr_color));
+		if (visr)
+		{
+			visr_on[0] = 1.0f;
+			visr_on[1] = f->visr_radius > 1.0f ? f->visr_radius : 30.0f;
+			for (k = 0; k < 3; k++)
+				visr_color[k] = f->visr_color[k] * setting_float("HALO_ODST_VISR_SCALE", 0.0125f);
+			if (f->visr_exposure_valid)
+			{
+				least = f->visr_minimum;
+				most = f->visr_maximum;
+			}
+		}
+	}
 	if (frame_state.generation != halo_map_generation || !frame_state.started)
 	{
 		frame_state.generation = halo_map_generation;
@@ -287,6 +323,8 @@ void h3_frame_render(void)
 	parameters.display_power = frame_state.display_power;
 	parameters.meter_center = frame_state.meter_center;
 	parameters.debug = frame_state.debug;
+	memcpy(parameters.visr, visr_on, sizeof(parameters.visr));
+	memcpy(parameters.visr_color, visr_color, sizeof(parameters.visr_color));
 	halo_h3_frame_pass(&parameters, measured);
 
 	/* the exposure for the next frame: the meter's reading (anti-bloom:

@@ -73,6 +73,15 @@ enum
 	H3_PLAY_SHARED_SIZE = 0x108,
 	H3_WINDOW = 0x10000,
 	H3_STRING_SET_MAXIMUM = 16,
+	/* (a page read where it is used: h3_cache_page_range_read) its access
+	points' spacing in its uncompressed bytes, and a point's window - the
+	deflate stream's dictionary, the 32 KB of output before it */
+	H3_ACCESS_SPAN = 1 << 20,
+	H3_ACCESS_WINDOW = 32768,
+	H3_ACCESS_PAGES_MAXIMUM = 4096,
+	/* (h3_cache_pages_read) the pages it keeps access points of: those of
+	more bytes than this */
+	H3_ACCESS_PAGE_LEAST = 4 << 20,
 };
 
 /* ---------- structures */
@@ -134,9 +143,35 @@ struct h3_cache
 	char shared_names[H3_MAXIMUM_SHARED][64];
 	struct h3_file shared[H3_MAXIMUM_SHARED];
 	boolean shared_tried[H3_MAXIMUM_SHARED];
+
+	/* (h3_cache_page_range_read) each raw deflate page read where it is
+	used: the places its inflating can begin again, in the order of its
+	output (zlib's zran.c, the access points of a deflate stream: a block's
+	end, the bits of its last byte already used, the window before it) */
+	struct h3_access
+	{
+		long page;
+		long count, capacity;
+		struct h3_access_point
+		{
+			unsigned long out;          /* its uncompressed offset */
+			unsigned long in;           /* its compressed offset (the byte its bits are in when bits) */
+			int bits;                   /* bits of the byte before in still to be used */
+			unsigned long window_size;  /* the window's bytes (less than H3_ACCESS_WINDOW near the page's start) */
+			unsigned char *window;
+		} *points;
+	} *access;
+	long access_count;
+	unsigned long access_bytes;         /* (the log) the points' windows */
+	unsigned long long access_inflated; /* (the log) bytes inflated by the range reads */
 };
 
 /* ---------- private code */
+
+struct h3_access;
+H3_ALIGN static struct h3_access *access_of(struct h3_cache *cache, long page);
+H3_ALIGN static void access_add(struct h3_cache *cache, struct h3_access *a, unsigned long out, unsigned long in, int bits,
+	unsigned char const *circle, unsigned long circle_at);
 
 H3_ALIGN static unsigned long le32(unsigned char const *p)
 {
@@ -591,7 +626,36 @@ H3_ALIGN void h3_cache_close(struct h3_cache *cache)
 	free(cache->name_offsets);
 	free(cache->strings);
 	free(cache->string_offsets);
+	for (i = 0; i < cache->access_count; i++)
+	{
+		long k;
+
+		for (k = 0; k < cache->access[i].count; k++)
+			free(cache->access[i].points[k].window);
+		free(cache->access[i].points);
+	}
+	free(cache->access);
 	free(cache);
+}
+
+H3_ALIGN void h3_cache_trim(struct h3_cache *cache)
+{
+	long i;
+
+	if (!cache)
+		return;
+	for (i = 0; i < H3_BLOCK_SLOTS; i++)
+	{
+		free(cache->blocks[i].data);
+		cache->blocks[i].data = NULL;
+		cache->blocks[i].index = 0;
+	}
+	for (i = 0; i < H3_SCRATCH_SLOTS; i++)
+	{
+		free(cache->scratch[i]);
+		cache->scratch[i] = NULL;
+		cache->scratch_size[i] = 0;
+	}
 }
 
 H3_ALIGN char const *h3_cache_name(struct h3_cache const *cache)
@@ -983,13 +1047,55 @@ H3_ALIGN boolean h3_cache_pages_read(struct h3_cache *cache, struct h3_page_requ
 		}
 		else
 		{
-			/* raw deflate: inflated a window at a time up to the last byte wanted */
+			/* raw deflate: inflated a window at a time up to the last byte
+			wanted - from the page's last access point before the first byte
+			wanted (h3_cache_page_range_read's), the points kept as it goes
+			on a page of more than H3_ACCESS_PAGE_LEAST bytes: a page read
+			again (the sandbox reads Guardian's 134 MB bitmap page for model
+			after model) is not inflated again from its start */
 			z_stream stream;
 			unsigned long read = 0, at = 0;
 			int status = Z_OK;
+			struct h3_access *a = size > H3_ACCESS_PAGE_LEAST && !getenv("HALO_H3_PAGE_POINTS_OFF") ? access_of(cache, page) : NULL;
+			struct h3_access_point const *from = NULL;
+			unsigned char *circle = a ? malloc(H3_ACCESS_WINDOW) : NULL;
 
+			if (!circle)
+				a = NULL;
+			for (i = a ? a->count - 1 : -1; i >= 0; i--)
+			{
+				if (a->points[i].out <= sorted[first]->offset)
+				{
+					from = &a->points[i];
+					break;
+				}
+			}
 			memset(&stream, 0, sizeof(stream));
-			if (inflateInit2(&stream, -15) != Z_OK || fseek(file->file, (long)offset, SEEK_SET) != 0)
+			if (inflateInit2(&stream, -15) != Z_OK)
+				ok = FALSE;
+			else if (from)
+			{
+				at = from->out;
+				read = from->in;
+				if (fseek(file->file, (long)(offset + from->in - (from->bits ? 1 : 0)), SEEK_SET) != 0)
+					ok = FALSE;
+				if (ok && from->bits)
+				{
+					int c = fgetc(file->file);
+
+					ok = c != EOF && inflatePrime(&stream, from->bits, c >> (8 - from->bits)) == Z_OK;
+				}
+				if (ok && from->window_size)
+				{
+					unsigned long n = from->window_size, start = (at - n) % H3_ACCESS_WINDOW;
+					unsigned long part = H3_ACCESS_WINDOW - start < n ? H3_ACCESS_WINDOW - start : n;
+
+					ok = inflateSetDictionary(&stream, from->window, (uInt)n) == Z_OK;
+					memcpy(circle + start, from->window, part);
+					memcpy(circle, from->window + part, n - part);
+				}
+			}
+			else if (fseek(file->file, (long)offset, SEEK_SET) != 0)
 				ok = FALSE;
 			while (ok && at < end && status != Z_STREAM_END)
 			{
@@ -1014,7 +1120,7 @@ H3_ALIGN boolean h3_cache_pages_read(struct h3_cache *cache, struct h3_page_requ
 				}
 				stream.next_out = out;
 				stream.avail_out = H3_WINDOW;
-				status = inflate(&stream, Z_NO_FLUSH);
+				status = inflate(&stream, a ? Z_BLOCK : Z_NO_FLUSH);
 				if (status != Z_OK && status != Z_STREAM_END && status != Z_BUF_ERROR)
 				{
 					ok = FALSE;
@@ -1022,16 +1128,38 @@ H3_ALIGN boolean h3_cache_pages_read(struct h3_cache *cache, struct h3_page_requ
 				}
 				if (H3_WINDOW - stream.avail_out)
 				{
-					if (!requests_feed(sorted + 0, last, &next, at, out, H3_WINDOW - stream.avail_out))
+					unsigned long made = H3_WINDOW - stream.avail_out;
+
+					if (!requests_feed(sorted + 0, last, &next, at, out, made))
 					{
 						why_set(why, why_size, "out of memory");
 						ok = FALSE;
 						break;
 					}
-					at += H3_WINDOW - stream.avail_out;
+					if (a)
+					{
+						/* (the circle: the output's last H3_ACCESS_WINDOW bytes) */
+						unsigned long k = made > H3_ACCESS_WINDOW ? made - H3_ACCESS_WINDOW : 0;
+
+						for (; k < made; )
+						{
+							unsigned long place = (at + k) % H3_ACCESS_WINDOW;
+							unsigned long n = H3_ACCESS_WINDOW - place < made - k ? H3_ACCESS_WINDOW - place : made - k;
+
+							memcpy(circle + place, out + k, n);
+							k += n;
+						}
+					}
+					at += made;
+				}
+				if (a && (stream.data_type & 128) && !(stream.data_type & 64) &&
+					at >= (a->count ? a->points[a->count - 1].out : 0) + H3_ACCESS_SPAN)
+				{
+					access_add(cache, a, at, read - stream.avail_in, stream.data_type & 7, circle, at % H3_ACCESS_WINDOW);
 				}
 			}
 			inflateEnd(&stream);
+			free(circle);
 			if (ok && at < end)
 				ok = FALSE;
 			if (!ok)
@@ -1044,4 +1172,237 @@ H3_ALIGN boolean h3_cache_pages_read(struct h3_cache *cache, struct h3_page_requ
 	free(out);
 
 	return ok;
+}
+
+/* ---------- public code: a page read where it is used */
+
+/* the access points of a page, made when first asked for (NULL: out of
+memory, or too many pages) */
+H3_ALIGN static struct h3_access *access_of(struct h3_cache *cache, long page)
+{
+	long i;
+
+	for (i = 0; i < cache->access_count; i++)
+	{
+		if (cache->access[i].page == page)
+			return &cache->access[i];
+	}
+	if (cache->access_count >= H3_ACCESS_PAGES_MAXIMUM)
+		return NULL;
+	if (!(cache->access_count & 63))
+	{
+		struct h3_access *grown = realloc(cache->access, (size_t)(cache->access_count + 64) * sizeof(*grown));
+
+		if (!grown)
+			return NULL;
+		cache->access = grown;
+	}
+	memset(&cache->access[cache->access_count], 0, sizeof(cache->access[0]));
+	cache->access[cache->access_count].page = page;
+	return &cache->access[cache->access_count++];
+}
+
+/* an access point at out (the window the circular buffer's last bytes);
+nothing if there is no memory for it (the reads then begin further back) */
+H3_ALIGN static void access_add(struct h3_cache *cache, struct h3_access *a, unsigned long out, unsigned long in, int bits,
+	unsigned char const *circle, unsigned long circle_at)
+{
+	struct h3_access_point *p;
+	unsigned long size = out < H3_ACCESS_WINDOW ? out : H3_ACCESS_WINDOW;
+	unsigned char *window;
+
+	if (a->count >= a->capacity)
+	{
+		long capacity = a->capacity ? 2 * a->capacity : 16;
+		struct h3_access_point *grown = realloc(a->points, (size_t)capacity * sizeof(*grown));
+
+		if (!grown)
+			return;
+		a->points = grown;
+		a->capacity = capacity;
+	}
+	window = malloc(size ? size : 1);
+	if (!window)
+		return;
+	/* (the circle holds the output's last H3_ACCESS_WINDOW bytes, the
+	newest before circle_at) */
+	if (size == H3_ACCESS_WINDOW)
+	{
+		memcpy(window, circle + circle_at, H3_ACCESS_WINDOW - circle_at);
+		memcpy(window + (H3_ACCESS_WINDOW - circle_at), circle, circle_at);
+	}
+	else
+		memcpy(window, circle, size);
+	p = &a->points[a->count++];
+	p->out = out;
+	p->in = in;
+	p->bits = bits;
+	p->window_size = size;
+	p->window = window;
+	cache->access_bytes += size;
+}
+
+H3_ALIGN boolean h3_cache_page_range_read(struct h3_cache *cache, long page, unsigned long offset, unsigned long size, void *out)
+{
+	struct h3_file *file;
+	unsigned long file_offset, compressed, total;
+	struct h3_access *a;
+	struct h3_access_point const *from = NULL;
+	unsigned char *in, *circle;
+	unsigned long end = offset + size, at, used_in, read_to;
+	z_stream stream;
+	int status = Z_OK;
+	long k;
+	boolean ok = TRUE;
+
+	if (!cache || !out || end < offset || !page_get(cache, page, &file, &file_offset, &compressed, &total) || end > total)
+		return FALSE;
+	if (!size)
+		return TRUE;
+	if (compressed == total)
+		return file_read_at(file->file, file_offset + offset, out, size);
+	a = access_of(cache, page);
+	/* (the last point at or before the offset) */
+	for (k = a ? a->count - 1 : -1; k >= 0; k--)
+	{
+		if (a->points[k].out <= offset)
+		{
+			from = &a->points[k];
+			break;
+		}
+	}
+	in = malloc(H3_WINDOW);
+	circle = malloc(H3_ACCESS_WINDOW);
+	if (!in || !circle)
+	{
+		free(in);
+		free(circle);
+		return FALSE;
+	}
+	memset(&stream, 0, sizeof(stream));
+	if (inflateInit2(&stream, -15) != Z_OK)
+	{
+		free(in);
+		free(circle);
+		return FALSE;
+	}
+	at = from ? from->out : 0;
+	used_in = read_to = from ? from->in : 0;
+	if (fseek(file->file, (long)(file_offset + used_in - (from && from->bits ? 1 : 0)), SEEK_SET) != 0)
+		ok = FALSE;
+	if (ok && from && from->bits)
+	{
+		int c = fgetc(file->file);
+
+		ok = c != EOF && inflatePrime(&stream, from->bits, c >> (8 - from->bits)) == Z_OK;
+	}
+	if (ok && from && from->window_size)
+		ok = inflateSetDictionary(&stream, from->window, (uInt)from->window_size) == Z_OK;
+	/* (the circle: the output, the last H3_ACCESS_WINDOW bytes of it; its
+	place the output's offset modulo its size) */
+	if (ok && from && from->window_size)
+	{
+		unsigned long n = from->window_size, start = (at - n) % H3_ACCESS_WINDOW, first = H3_ACCESS_WINDOW - start < n ? H3_ACCESS_WINDOW - start : n;
+
+		memcpy(circle + start, from->window, first);
+		memcpy(circle, from->window + first, n - first);
+	}
+	while (ok && at < end && status != Z_STREAM_END)
+	{
+		unsigned long place = at % H3_ACCESS_WINDOW, made;
+
+		if (stream.avail_in == 0)
+		{
+			/* (used_in counts what inflate took; the file is read ahead of
+			it, to read_to) */
+			unsigned long left = compressed > read_to ? compressed - read_to : 0, n;
+
+			n = left < H3_WINDOW ? left : H3_WINDOW;
+			if (!n || fread(in, 1, n, file->file) != n)
+			{
+				ok = FALSE;
+				break;
+			}
+			read_to += n;
+			stream.next_in = in;
+			stream.avail_in = (uInt)n;
+		}
+		stream.next_out = circle + place;
+		stream.avail_out = (uInt)(H3_ACCESS_WINDOW - place);
+		{
+			uInt before_in = stream.avail_in;
+
+			status = inflate(&stream, Z_BLOCK);
+			used_in += before_in - stream.avail_in;
+		}
+		if (status != Z_OK && status != Z_STREAM_END && status != Z_BUF_ERROR)
+		{
+			ok = FALSE;
+			break;
+		}
+		made = (H3_ACCESS_WINDOW - place) - stream.avail_out;
+		/* (the wanted bytes among those made) */
+		if (made && at + made > offset && at < end)
+		{
+			unsigned long first = at > offset ? at : offset, last = at + made < end ? at + made : end;
+
+			memcpy((unsigned char *)out + (first - offset), circle + place + (first - at), last - first);
+		}
+		at += made;
+		cache->access_inflated += made;
+		/* (a block's end, not the last: a point there, past the last one by the span) */
+		if (a && (stream.data_type & 128) && !(stream.data_type & 64) &&
+			at >= (a->count ? a->points[a->count - 1].out : 0) + H3_ACCESS_SPAN)
+		{
+			access_add(cache, a, at, used_in, stream.data_type & 7, circle, at % H3_ACCESS_WINDOW);
+		}
+		if (!made && status == Z_BUF_ERROR && stream.avail_in)
+		{
+			ok = FALSE;
+			break;
+		}
+	}
+	inflateEnd(&stream);
+	free(in);
+	free(circle);
+	return ok && at >= end;
+}
+
+H3_ALIGN unsigned long h3_cache_access_bytes(struct h3_cache const *cache)
+{
+	return cache ? cache->access_bytes : 0;
+}
+
+H3_ALIGN unsigned long long h3_cache_access_inflated(struct h3_cache const *cache)
+{
+	return cache ? cache->access_inflated : 0;
+}
+
+H3_ALIGN void h3_cache_access_keep(struct h3_cache *cache, long const *pages, long page_count)
+{
+	long i, kept = 0;
+
+	if (!cache)
+		return;
+	for (i = 0; i < cache->access_count; i++)
+	{
+		struct h3_access *a = &cache->access[i];
+		long k;
+		boolean wanted = FALSE;
+
+		for (k = 0; k < page_count && !wanted; k++)
+			wanted = pages[k] == a->page;
+		if (wanted)
+		{
+			cache->access[kept++] = *a;
+			continue;
+		}
+		for (k = 0; k < a->count; k++)
+		{
+			cache->access_bytes -= a->points[k].window_size;
+			free(a->points[k].window);
+		}
+		free(a->points);
+	}
+	cache->access_count = kept;
 }

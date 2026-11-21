@@ -207,4 +207,32 @@ boolean h3_cache_pages_read(
 	long why_size,
 	struct h3_cache_read_control const *control);
 
+/* (the point of use: the cache file thread's, after the make) size bytes at
+offset of a page's uncompressed data into out. A raw deflate page is begun
+at its last access point at or before offset - the places its inflating can
+begin again, kept every megabyte of its output as it is inflated here: the
+first read of a page inflates it from its start, the later ones a megabyte
+or less before what they want. FALSE if the bytes cannot be read */
+boolean h3_cache_page_range_read(
+	struct h3_cache *cache,
+	long page,
+	unsigned long offset,
+	unsigned long size,
+	void *out);
+/* (the log) the access points' windows' bytes held, and the bytes those
+reads inflated */
+unsigned long h3_cache_access_bytes(
+	struct h3_cache const *cache);
+unsigned long long h3_cache_access_inflated(
+	struct h3_cache const *cache);
+/* every page's access points let go but those of the pages named */
+void h3_cache_access_keep(
+	struct h3_cache *cache,
+	long const *pages,
+	long page_count);
+/* the tag section's blocks and scratch buffers let go (read again when
+wanted): a cache kept for its pages alone */
+void h3_cache_trim(
+	struct h3_cache *cache);
+
 #endif

@@ -198,11 +198,47 @@ static struct
 
 /* ---------- private code: whether */
 
+/* Halo 3: ODST (round 2). An ODST mission's squads go through this same
+path; what differs in its maps (the kit's own layouts, each offset checked
+in sc100.map and sc110.map):
+- the scenario's blocks lie higher (h3_level.c's H3_SCNR: weapon palette
+  0x13C, squads 0x3B8, zones 0x3C4, character palette 0x3E8);
+- a squad is 0x6C bytes: name, team 0x24, parent 0x26, zone 0x28, spawn
+  formations 0x30 (0x6C each: position 0x10, facing 0x20), spawn points
+  0x3C (0x90 each: its cell 0x10, position 0x14, facing 0x24, character
+  0x32, weapon 0x34, vehicle 0x3A), the designer's cells 0x54 and the
+  squad template's 0x60 (0x84 each: count 0x10, character choices 0x14 and
+  weapon choices 0x20 - 0x10 each, the palette index at 0xC -, vehicle
+  0x46). Most squads have one formation and no spawn points: the cells'
+  characters stand in rows behind the formation's place;
+- a zone is 0x3C bytes, its firing positions at 0x24;
+- a biped's camera heights are at 0x310 (standing) and 0x318 (crouching),
+  its pill at 0x3A8; a model's variant is 0x48 bytes, its regions at 0x2C.
+The character, collision model and animation graph tags are as Halo 3's.
+HALO_ODST_AI=0: an ODST map has no characters (as before). */
+boolean h3_level_odst(void);
+
+H2_ALIGN static boolean h3c_odst(void)
+{
+#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+	char const *setting = getenv("HALO_ODST_AI");
+
+	return h3_level_odst() && (!setting || atoi(setting) != 0);
+#else
+	return FALSE;
+#endif
+}
+
+#define H3C_AT(h3) ((unsigned long)(h3) + (!h3c_odst() || (h3) < 0x34 ? 0 : (h3) < 0x168 ? 0x1C : (h3) < 0x39C ? 0x34 : 0x40))
+
 H2_ALIGN static boolean h3c_on(void)
 {
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 	char const *setting = getenv("HALO_H3_AI");
 
+	/* (an ODST map: HALO_ODST_AI=0 leaves it without characters) */
+	if (h3_level_odst() && !h3c_odst())
+		return FALSE;
 	return !setting || atoi(setting) != 0;
 #else
 	return FALSE;
@@ -229,6 +265,22 @@ H2_ALIGN static boolean h3c_unit_wanted(char const *path)
 
 		if (length >= suffix && !strcmp(path + length - suffix, made[k]))
 			return TRUE;
+	}
+	/* (ODST: the units that are a made model's with another role - the
+	jump pack Brute, the chieftain, the flak Hunter - and the ODSTs and
+	police officers, who play the Marine's graph; HALO_ODST_AI_UNITS=0: not these) */
+	if (h3c_odst() && !(getenv("HALO_ODST_AI_UNITS") && !atoi(getenv("HALO_ODST_AI_UNITS"))))
+	{
+		static char const *const odst_made[] = { "\\brute\\brute_jumppack", "\\brute\\brute_chieftain", "\\hunter\\hunter_flak", "\\odst\\odst",
+			"\\civilian_police\\civilian_police" };
+
+		for (k = 0; k < sizeof(odst_made) / sizeof(odst_made[0]); k++)
+		{
+			size_t length = strlen(path), suffix = strlen(odst_made[k]);
+
+			if (length >= suffix && !strcmp(path + length - suffix, odst_made[k]))
+				return TRUE;
+		}
 	}
 	return FALSE;
 }
@@ -281,15 +333,17 @@ H2_ALIGN static void h3c_look(struct h3_cache *cache, unsigned long hlmt_address
 	unsigned long variants;
 
 	look[0] = 0;
-	if (!h3_cache_block(cache, hlmt_address + H3C_HLMT_VARIANTS, H3C_VARIANT_SIZE, &count, &variants))
+	unsigned long variant_size = h3c_odst() ? 0x48 : H3C_VARIANT_SIZE, variant_regions = h3c_odst() ? 0x2C : 0x14;
+
+	if (!h3_cache_block(cache, hlmt_address + H3C_HLMT_VARIANTS, variant_size, &count, &variants))
 		return;
 	for (i = 0; i < count; i++)
 	{
-		unsigned long at = variants + H3C_VARIANT_SIZE * (unsigned long)i, regions;
+		unsigned long at = variants + variant_size * (unsigned long)i, regions;
 		long region_count, r;
 		char const *name = h3_cache_string(cache, h3_cache_read32(cache, at));
 
-		if (!name || strcmp(name, variant) || !h3_cache_block(cache, at + 0x14, H3C_VARIANT_REGION_SIZE, &region_count, &regions))
+		if (!name || strcmp(name, variant) || !h3_cache_block(cache, at + variant_regions, H3C_VARIANT_REGION_SIZE, &region_count, &regions))
 			continue;
 		for (r = 0; r < region_count; r++)
 		{
@@ -454,11 +508,15 @@ H2_ALIGN static short h3c_biped_for(struct build *build, struct h3_cache *cache,
 		species->first_biped = h3c.biped_count;
 	}
 	/* its pill and camera (plausible ones alone: the kit biped's else) */
-	biped->standing = h3_cache_readf(cache, bt.address + H3C_BIPD_PILL);
-	biped->crouching = h3_cache_readf(cache, bt.address + H3C_BIPD_PILL + 4);
-	biped->radius = h3_cache_readf(cache, bt.address + H3C_BIPD_PILL + 8);
-	biped->camera_standing = h3_cache_readf(cache, bt.address + H3C_BIPD_CAMERA);
-	biped->camera_crouching = h3_cache_readf(cache, bt.address + H3C_BIPD_CAMERA + 4);
+	{
+		unsigned long pill = h3c_odst() ? 0x3A8 : H3C_BIPD_PILL, camera = h3c_odst() ? 0x310 : H3C_BIPD_CAMERA;
+
+		biped->standing = h3_cache_readf(cache, bt.address + pill);
+		biped->crouching = h3_cache_readf(cache, bt.address + pill + 4);
+		biped->radius = h3_cache_readf(cache, bt.address + pill + 8);
+		biped->camera_standing = h3_cache_readf(cache, bt.address + camera);
+		biped->camera_crouching = h3_cache_readf(cache, bt.address + camera + (h3c_odst() ? 8 : 4));
+	}
 	platform_log("h3 characters: %s (%s): %ld nodes, %ld markers, look '%s', pill %.2f/%.2f radius %.2f, camera %.2f/%.2f", biped->name,
 		path, biped->model.node_count, biped->model.marker_count, look, biped->standing, biped->crouching, biped->radius,
 		biped->camera_standing, biped->camera_crouching);
@@ -606,7 +664,7 @@ H2_ALIGN static long h3c_palette(struct h3_cache *cache, unsigned long scenario,
 	long count;
 	unsigned long elements;
 
-	if (index < 0 || !h3_cache_block(cache, scenario + field, 0x10, &count, &elements) || index >= count)
+	if (index < 0 || !h3_cache_block(cache, scenario + H3C_AT(field), 0x10, &count, &elements) || index >= count)
 		return NONE;
 	return h3_cache_reference(cache, elements + 0x10 * (unsigned long)index);
 }
@@ -631,7 +689,7 @@ H2_ALIGN static long h3c_weapon_paths(struct h3_cache *cache, struct h3_sandbox_
 	unsigned long elements;
 
 	if (!h3c_on() || !cache || !palettes->scenario ||
-		!h3_cache_block(cache, palettes->scenario + H3C_SCNR_WEAPON_PALETTE, 0x10, &count, &elements))
+		!h3_cache_block(cache, palettes->scenario + H3C_AT(H3C_SCNR_WEAPON_PALETTE), 0x10, &count, &elements))
 	{
 		return 0;
 	}
@@ -646,6 +704,156 @@ H2_ALIGN static long h3c_weapon_paths(struct h3_cache *cache, struct h3_sandbox_
 	return n;
 }
 
+/* (ODST) a starting location of the squad being gathered: its character and
+weapon by the palettes' indices, at a place; whether it was kept */
+H2_ALIGN static boolean h3c_odst_location(struct build *build, struct h3_cache *cache, struct h3_sandbox_palettes const *palettes,
+	struct h3c_squad *s, float const *position, float facing, short character_index, short weapon_index, long *outside)
+{
+	struct h3c_location *o = &s->locations[s->location_count];
+	short character, variant;
+
+	if (s->location_count >= H3C_MAXIMUM_LOCATIONS)
+		return FALSE;
+	memcpy(o->position, position, 12);
+	o->facing = facing;
+	if (palettes->in_level && !palettes->in_level(palettes->context, o->position))
+	{
+		(*outside)++;
+		return FALSE;
+	}
+	character = h3c_character_for(build, cache, h3c_palette(cache, palettes->scenario, H3C_SCNR_CHARACTERS, character_index));
+	if (character == NONE || h3c.characters[character].biped == NONE)
+	{
+		h3c.locations_unmade++;
+		return FALSE;
+	}
+	variant = h3c_variant_for(cache, character, h3c_palette(cache, palettes->scenario, H3C_SCNR_WEAPON_PALETTE, weapon_index));
+	if (variant == NONE)
+		return FALSE;
+	o->variant = variant;
+	if (s->team == NONE)
+		s->team = h3c.characters[character].team;
+	s->location_count++;
+	return TRUE;
+}
+
+/* (ODST) a cell's first choice of a palette (its choices at field, 0x10
+each, the index at 0xC; NONE) */
+H2_ALIGN static short h3c_odst_choice(struct h3_cache *cache, unsigned long cell, unsigned long field)
+{
+	long count;
+	unsigned long choices;
+
+	if (!cell || !h3_cache_block(cache, cell + field, 0x10, &count, &choices) || count < 1)
+		return NONE;
+	return h3_cache_read16(cache, choices + 0xC);
+}
+
+/* (ODST) one squad of the scenario gathered: its spawn points where it has
+them, else its cells' characters in rows behind its first spawn formation */
+H2_ALIGN static void h3c_odst_squad(struct build *build, struct h3_cache *cache, struct h3_sandbox_palettes const *palettes,
+	unsigned long squad, long index)
+{
+	unsigned long cells = 0, points = 0, formations = 0;
+	long cell_count = 0, point_count = 0, formation_count = 0, k, n, outside = 0, vehicle_cells = 0, placed = 0;
+	struct h3c_squad *s;
+	char name[32];
+
+	if (!h3_cache_read(cache, squad, 32, name))
+		return;
+	name[31] = 0;
+	h3c.squads_seen++;
+	if (h3c.squad_count >= H3C_MAXIMUM_SQUADS)
+		return;
+	/* (the designer's cells, else the squad template's) */
+	if (!h3_cache_block(cache, squad + 0x54, 0x84, &cell_count, &cells) || cell_count < 1)
+	{
+		cell_count = 0;
+		if (!h3_cache_block(cache, squad + 0x60, 0x84, &cell_count, &cells))
+			cell_count = 0;
+	}
+	if (!h3_cache_block(cache, squad + 0x3C, 0x90, &point_count, &points))
+		point_count = 0;
+	if (!h3_cache_block(cache, squad + 0x30, 0x6C, &formation_count, &formations))
+		formation_count = 0;
+	s = &h3c.squads[h3c.squad_count];
+	memset(s, 0, sizeof(*s));
+	s->h3_index = index;
+	snprintf(s->name, sizeof(s->name), "%s", name);
+	s->zone = h3_cache_read16(cache, squad + 0x28);
+	s->team = NONE;
+	for (n = 0; n < point_count; n++)
+	{
+		unsigned char const *l = h3_cache_at(cache, points + 0x90UL * (unsigned long)n, 0x90);
+		short cell_index, character_index, weapon_index;
+		unsigned long cell;
+
+		if (!l)
+			continue;
+		cell_index = (short)read16(l + 0x10);
+		cell = cell_index >= 0 && cell_index < cell_count ? cells + 0x84UL * (unsigned long)cell_index : 0;
+		if ((short)read16(l + 0x3A) != NONE || (cell && h3_cache_read16(cache, cell + 0x46) != NONE))
+		{
+			vehicle_cells++;
+			continue;
+		}
+		character_index = (short)read16(l + 0x32);
+		weapon_index = (short)read16(l + 0x34);
+		if (character_index == NONE)
+			character_index = h3c_odst_choice(cache, cell, 0x14);
+		if (weapon_index == NONE)
+			weapon_index = h3c_odst_choice(cache, cell, 0x20);
+		{
+			float position[3], facing;
+
+			memcpy(position, l + 0x14, 12);
+			memcpy(&facing, l + 0x24, 4);
+			h3c_odst_location(build, cache, palettes, s, position, facing, character_index, weapon_index, &outside);
+		}
+	}
+	for (k = 0; !point_count && formation_count > 0 && k < cell_count; k++)
+	{
+		unsigned long cell = cells + 0x84UL * (unsigned long)k;
+		unsigned char const *f = h3_cache_at(cache, formations + 0x6CUL * (unsigned long)(k < formation_count ? k : 0), 0x6C);
+		long wanted = h3_cache_read16(cache, cell + 0x10);
+		short character_index = h3c_odst_choice(cache, cell, 0x14), weapon_index = h3c_odst_choice(cache, cell, 0x20);
+		float origin[3], facing;
+
+		if (!f)
+			continue;
+		if (h3_cache_read16(cache, cell + 0x46) != NONE)
+		{
+			vehicle_cells++;
+			continue;
+		}
+		memcpy(origin, f + 0x10, 12);
+		memcpy(&facing, f + 0x20, 4);
+		if (wanted < 1)
+			wanted = 1;
+		for (n = 0; n < wanted; n++, placed++)
+		{
+			/* (rows of three, 1.2 world units apart, the first at the formation's place) */
+			long row = placed / 3, column = placed % 3;
+			float back = 1.2f * (float)row, side = column == 0 ? 0.0f : column == 1 ? 1.2f : -1.2f;
+			float position[3];
+
+			position[0] = origin[0] - back * cosf(facing) - side * sinf(facing);
+			position[1] = origin[1] - back * sinf(facing) + side * cosf(facing);
+			position[2] = origin[2];
+			h3c_odst_location(build, cache, palettes, s, position, facing, character_index, weapon_index, &outside);
+		}
+	}
+	if (!s->location_count)
+	{
+		if (outside)
+			h3c.squads_elsewhere++;
+		else if (vehicle_cells)
+			h3c.squads_vehicle++;
+		return;
+	}
+	h3c.squad_count++;
+}
+
 /* the mission's squads in the level gathered, their characters' bipeds
 made into the build (their models, shaders and bitmaps the sandbox's) */
 H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, struct h3_sandbox_palettes const *palettes, unsigned char *kit)
@@ -656,7 +864,8 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 
 	h3c_free();
 	if (!h3c_on() || !cache || !palettes->scenario ||
-		!h3_cache_block(cache, palettes->scenario + H3C_SCNR_SQUADS, H3C_SQUAD_SIZE, &squad_count, &squads) || squad_count < 1)
+		!h3_cache_block(cache, palettes->scenario + H3C_AT(H3C_SCNR_SQUADS), h3c_odst() ? 0x6CUL : (unsigned long)H3C_SQUAD_SIZE, &squad_count, &squads) ||
+		squad_count < 1)
 	{
 		h3_campaign_clear();
 		return;
@@ -676,6 +885,11 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 		struct h3c_squad *s;
 		char name[32];
 
+		if (h3c_odst())
+		{
+			h3c_odst_squad(build, cache, palettes, squads + 0x6CUL * (unsigned long)i, i);
+			continue;
+		}
 		if (!h3_cache_read(cache, squad, 32, name) || !h3_cache_block(cache, squad + 0x30, H3C_CELL_SIZE, &cell_count, &cells))
 			continue;
 		name[31] = 0;
@@ -1243,7 +1457,7 @@ H2_ALIGN static long h3c_positions(struct h3c_squad const *s, struct h3_sandbox_
 
 	long zone, zone_first, zone_last;
 
-	if (!h3_cache_block(cache, h3c.scenario + H3C_SCNR_ZONES, H3C_ZONE_SIZE, &zone_count, &zones) || zone_count < 1)
+	if (!h3_cache_block(cache, h3c.scenario + H3C_AT(H3C_SCNR_ZONES), h3c_odst() ? 0x3CUL : (unsigned long)H3C_ZONE_SIZE, &zone_count, &zones) || zone_count < 1)
 		return 0;
 	/* (a squad with no zone of its own - its objective's tasks name its areas -: every zone's positions) */
 	zone_first = s->zone >= 0 && s->zone < zone_count ? s->zone : 0;
@@ -1259,7 +1473,7 @@ H2_ALIGN static long h3c_positions(struct h3c_squad const *s, struct h3_sandbox_
 	/* (the room's nearest: kept sorted, the farthest pushed out) */
 	for (zone = zone_first; zone <= zone_last; zone++)
 	{
-	if (!h3_cache_block(cache, zones + H3C_ZONE_SIZE * (unsigned long)zone + 0x28, H3C_FIRING_POSITION_SIZE, &position_count, &positions))
+	if (!h3_cache_block(cache, zones + (h3c_odst() ? 0x3CUL : (unsigned long)H3C_ZONE_SIZE) * (unsigned long)zone + (h3c_odst() ? 0x24 : 0x28), H3C_FIRING_POSITION_SIZE, &position_count, &positions))
 		continue;
 	for (i = 0; i < position_count; i++)
 	{

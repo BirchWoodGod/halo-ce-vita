@@ -75,30 +75,30 @@ enum
 	/* (the weapon's flags: bit 16 "can be dual wielded" - the SMG, plasma
 	rifle, plasma pistol, spiker, mauler and magnum have it, the needler,
 	carbine and rifles not: Halo 3's dual set) */
-	H3W_WEAP_FLAGS = 0x18C,
+	H3W_WEAP_FLAGS_H3 = 0x18C,
 	H3W_WEAP_DUAL_WIELD_BIT = 16,
 	/* (its heat: seven reals as Halo 2's at 0x150 - recovery threshold 0.1,
 	overheated threshold 1, detonation threshold, detonation fraction, loss
 	a second (plasma rifle 0.8525, plasma pistol 0.6, laser 1, flamethrower
 	0.5), illumination 1, loss a second overheated; 0 on the rest) */
-	H3W_WEAP_HEAT = 0x1C4,
-	H3W_WEAP_MELEE_PYRAMID = 0x240,
-	H3W_WEAP_MELEE_DAMAGE = 0x24C,
-	H3W_WEAP_MELEE_RESPONSE = 0x25C,
+	H3W_WEAP_HEAT_H3 = 0x1C4,
+	H3W_WEAP_MELEE_PYRAMID_H3 = 0x240,
+	H3W_WEAP_MELEE_DAMAGE_H3 = 0x24C,
+	H3W_WEAP_MELEE_RESPONSE_H3 = 0x25C,
 	/* (the seventh melee pair: a melee weapon's lunge - the sword's
 	dash_melee and the hammer's crush_melee with globals\trigger_lunge; the
 	sniper's smash_melee_response sits there too, read on sword kinds only) */
-	H3W_WEAP_LUNGE_DAMAGE = 0x2AC,
-	H3W_WEAP_ZOOM_LEVELS = 0x31E,
-	H3W_WEAP_ZOOM = 0x320,
-	H3W_WEAP_AUTOAIM = 0x328,
-	H3W_WEAP_CLASS = 0x3DC,
-	H3W_WEAP_LABEL = 0x3E0,
-	H3W_WEAP_FIRST_PERSON = 0x3FC,
+	H3W_WEAP_LUNGE_DAMAGE_H3 = 0x2AC,
+	H3W_WEAP_ZOOM_LEVELS_H3 = 0x31E,
+	H3W_WEAP_ZOOM_H3 = 0x320,
+	H3W_WEAP_AUTOAIM_H3 = 0x328,
+	H3W_WEAP_CLASS_H3 = 0x3DC,
+	H3W_WEAP_LABEL_H3 = 0x3E0,
+	H3W_WEAP_FIRST_PERSON_H3 = 0x3FC,
 	H3W_FIRST_PERSON_SIZE = 0x20,
-	H3W_WEAP_MAGAZINES = 0x424,
+	H3W_WEAP_MAGAZINES_H3 = 0x424,
 	H3W_MAGAZINE_SIZE = 0x80,
-	H3W_WEAP_TRIGGERS = 0x430,
+	H3W_WEAP_TRIGGERS_H3 = 0x430,
 	/* (a trigger: 0 flags, 4 input, 6 behavior - 0 spew, 1 latch, 2 the
 	plasma pistol's charge, 4 latch zoom, 6 the laser's charge -, 8 primary
 	barrel, 0xA secondary barrel, 0x10/0x14 autofire time and throw, 0x18
@@ -113,7 +113,7 @@ enum
 	H3W_TRIGGER_OVERCHARGED_ACTION = 0x24,
 	H3W_TRIGGER_CHARGED_ILLUMINATION = 0x28,
 	H3W_TRIGGER_SPEW_TIME = 0x2C,
-	H3W_WEAP_BARRELS = 0x43C,
+	H3W_WEAP_BARRELS_H3 = 0x43C,
 	/* (0x134: its firing effects block - count, address, pad - ends it at
 	0x128 + 12; a second barrel read at 0x130 was four bytes early) */
 	H3W_BARREL_SIZE = 0x134,
@@ -124,32 +124,32 @@ enum
 	H3W_FIRING_EFFECTS = 0x128,
 	H3W_FIRING_EFFECT_SIZE = 0x44,
 
-	H3W_PROJ_FLAGS = 0xF8,
-	H3W_PROJ_TIMER_STARTS = 0xFC,
-	H3W_PROJ_COLLISION_RADIUS = 0x100,
-	H3W_PROJ_ARMING_TIME = 0x104,
-	H3W_PROJ_DANGER_RADIUS = 0x108,
-	H3W_PROJ_TIMER = 0x10C,
-	H3W_PROJ_MINIMUM_VELOCITY = 0x114,
-	H3W_PROJ_MAXIMUM_RANGE = 0x118,
+	H3W_PROJ_FLAGS_H3 = 0xF8,
+	H3W_PROJ_TIMER_STARTS_H3 = 0xFC,
+	H3W_PROJ_COLLISION_RADIUS_H3 = 0x100,
+	H3W_PROJ_ARMING_TIME_H3 = 0x104,
+	H3W_PROJ_DANGER_RADIUS_H3 = 0x108,
+	H3W_PROJ_TIMER_H3 = 0x10C,
+	H3W_PROJ_MINIMUM_VELOCITY_H3 = 0x114,
+	H3W_PROJ_MAXIMUM_RANGE_H3 = 0x118,
 	/* (its damage effects: 0x148 detonation effect, 0x158 detonation damage,
 	0x168 attached detonation damage, 0x178 super detonation effect, 0x188
 	super detonation damage, 0x1AC attached super detonation damage, 0x1F0
 	impact damage - the rocket's explosion at 0x158, the plasma grenade's
 	stuck one at 0x168, the needler's supercombine at 0x188/0x1AC with proj
 	flag bit 3 as Halo 2's) */
-	H3W_PROJ_DETONATION_DAMAGE = 0x158,
-	H3W_PROJ_ATTACHED_DAMAGE = 0x168,
-	H3W_PROJ_SUPER_DAMAGE = 0x188,
-	H3W_PROJ_ATTACHED_SUPER_DAMAGE = 0x1AC,
-	H3W_PROJ_IMPACT_DAMAGE = 0x1F0,
-	H3W_PROJ_AIR_GRAVITY = 0x224,
-	H3W_PROJ_AIR_DAMAGE_RANGE = 0x228,
-	H3W_PROJ_WATER_GRAVITY = 0x230,
-	H3W_PROJ_WATER_DAMAGE_RANGE = 0x234,
-	H3W_PROJ_VELOCITY = 0x23C,
-	H3W_PROJ_GUIDED = 0x244,
-	H3W_PROJ_ACCELERATION_RANGE = 0x24C,
+	H3W_PROJ_DETONATION_DAMAGE_H3 = 0x158,
+	H3W_PROJ_ATTACHED_DAMAGE_H3 = 0x168,
+	H3W_PROJ_SUPER_DAMAGE_H3 = 0x188,
+	H3W_PROJ_ATTACHED_SUPER_DAMAGE_H3 = 0x1AC,
+	H3W_PROJ_IMPACT_DAMAGE_H3 = 0x1F0,
+	H3W_PROJ_AIR_GRAVITY_H3 = 0x224,
+	H3W_PROJ_AIR_DAMAGE_RANGE_H3 = 0x228,
+	H3W_PROJ_WATER_GRAVITY_H3 = 0x230,
+	H3W_PROJ_WATER_DAMAGE_RANGE_H3 = 0x234,
+	H3W_PROJ_VELOCITY_H3 = 0x23C,
+	H3W_PROJ_GUIDED_H3 = 0x244,
+	H3W_PROJ_ACCELERATION_RANGE_H3 = 0x24C,
 
 	/* (a damage effect: 0/4 its radius - falloff, cutoff -, 0x18 its core
 	radius, as Halo 2's and this engine's) */
@@ -173,7 +173,78 @@ enum
 	H3W_MAXIMUM_BITMAPS = 256,
 };
 
-#define H3W_ARMS_MODES { "objects\\characters\\masterchief\\mp_masterchief\\fp\\fp", "objects\\characters\\masterchief\\fp\\fp" }
+/* Halo 3: ODST (round 2). An object tag of an ODST map has 0x10 bytes more
+before its own fields than Halo 3's (the kit: "health packs" and
+"simulation interpolation" added to the object), so every weapon and
+projectile field from 0xF8 on lies 0x10 higher - checked in sc100.map
+against guardian.map's assault rifle, plasma pistol and their projectiles:
+flags 0x19C, melee damage 0x25C, autoaim 0x338, first person 0x40C,
+magazines 0x434, triggers 0x440, barrels 0x44C; a projectile's impact
+damage 0x200, velocity 0x24C. The blocks' own layouts are Halo 3's.
+Whether a map is ODST's is asked of the map read (its tag groups), not of
+the level: a weapon may come from another map. HALO_ODST_WEAPONS=0: read
+as Halo 3's (no weapon of an ODST map is made, as before). */
+H2_ALIGN static unsigned long h3w_object_shift(struct h3_cache *cache)
+{
+#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+	static struct h3_cache *known;
+	static char known_name[64];
+	static unsigned long shift;
+
+	/* (asked once a map: its address and its name, as a later map may lie where an earlier one did) */
+	if (cache != known || (cache && strcmp(known_name, h3_cache_name(cache))))
+	{
+		known = cache;
+		snprintf(known_name, sizeof(known_name), "%s", cache ? h3_cache_name(cache) : "");
+		shift = cache && (h3_cache_find_tag(cache, 'achi', NULL) != NONE || h3_cache_find_tag(cache, 'aigl', NULL) != NONE) &&
+			!(getenv("HALO_ODST_WEAPONS") && !atoi(getenv("HALO_ODST_WEAPONS"))) ? 0x10 : 0;
+	}
+	return shift;
+#else
+	(void)cache;
+	return 0;
+#endif
+}
+#define H3W_WEAP_FLAGS (H3W_WEAP_FLAGS_H3 + h3w_object_shift(cache))
+#define H3W_WEAP_HEAT (H3W_WEAP_HEAT_H3 + h3w_object_shift(cache))
+#define H3W_WEAP_MELEE_PYRAMID (H3W_WEAP_MELEE_PYRAMID_H3 + h3w_object_shift(cache))
+#define H3W_WEAP_MELEE_DAMAGE (H3W_WEAP_MELEE_DAMAGE_H3 + h3w_object_shift(cache))
+#define H3W_WEAP_MELEE_RESPONSE (H3W_WEAP_MELEE_RESPONSE_H3 + h3w_object_shift(cache))
+#define H3W_WEAP_LUNGE_DAMAGE (H3W_WEAP_LUNGE_DAMAGE_H3 + h3w_object_shift(cache))
+#define H3W_WEAP_ZOOM_LEVELS (H3W_WEAP_ZOOM_LEVELS_H3 + h3w_object_shift(cache))
+#define H3W_WEAP_ZOOM (H3W_WEAP_ZOOM_H3 + h3w_object_shift(cache))
+#define H3W_WEAP_AUTOAIM (H3W_WEAP_AUTOAIM_H3 + h3w_object_shift(cache))
+#define H3W_WEAP_CLASS (H3W_WEAP_CLASS_H3 + h3w_object_shift(cache))
+#define H3W_WEAP_LABEL (H3W_WEAP_LABEL_H3 + h3w_object_shift(cache))
+#define H3W_WEAP_FIRST_PERSON (H3W_WEAP_FIRST_PERSON_H3 + h3w_object_shift(cache))
+#define H3W_WEAP_MAGAZINES (H3W_WEAP_MAGAZINES_H3 + h3w_object_shift(cache))
+#define H3W_WEAP_TRIGGERS (H3W_WEAP_TRIGGERS_H3 + h3w_object_shift(cache))
+#define H3W_WEAP_BARRELS (H3W_WEAP_BARRELS_H3 + h3w_object_shift(cache))
+#define H3W_PROJ_FLAGS (H3W_PROJ_FLAGS_H3 + h3w_object_shift(cache))
+#define H3W_PROJ_TIMER_STARTS (H3W_PROJ_TIMER_STARTS_H3 + h3w_object_shift(cache))
+#define H3W_PROJ_COLLISION_RADIUS (H3W_PROJ_COLLISION_RADIUS_H3 + h3w_object_shift(cache))
+#define H3W_PROJ_ARMING_TIME (H3W_PROJ_ARMING_TIME_H3 + h3w_object_shift(cache))
+#define H3W_PROJ_DANGER_RADIUS (H3W_PROJ_DANGER_RADIUS_H3 + h3w_object_shift(cache))
+#define H3W_PROJ_TIMER (H3W_PROJ_TIMER_H3 + h3w_object_shift(cache))
+#define H3W_PROJ_MINIMUM_VELOCITY (H3W_PROJ_MINIMUM_VELOCITY_H3 + h3w_object_shift(cache))
+#define H3W_PROJ_MAXIMUM_RANGE (H3W_PROJ_MAXIMUM_RANGE_H3 + h3w_object_shift(cache))
+#define H3W_PROJ_DETONATION_DAMAGE (H3W_PROJ_DETONATION_DAMAGE_H3 + h3w_object_shift(cache))
+#define H3W_PROJ_ATTACHED_DAMAGE (H3W_PROJ_ATTACHED_DAMAGE_H3 + h3w_object_shift(cache))
+#define H3W_PROJ_SUPER_DAMAGE (H3W_PROJ_SUPER_DAMAGE_H3 + h3w_object_shift(cache))
+#define H3W_PROJ_ATTACHED_SUPER_DAMAGE (H3W_PROJ_ATTACHED_SUPER_DAMAGE_H3 + h3w_object_shift(cache))
+#define H3W_PROJ_IMPACT_DAMAGE (H3W_PROJ_IMPACT_DAMAGE_H3 + h3w_object_shift(cache))
+#define H3W_PROJ_AIR_GRAVITY (H3W_PROJ_AIR_GRAVITY_H3 + h3w_object_shift(cache))
+#define H3W_PROJ_AIR_DAMAGE_RANGE (H3W_PROJ_AIR_DAMAGE_RANGE_H3 + h3w_object_shift(cache))
+#define H3W_PROJ_WATER_GRAVITY (H3W_PROJ_WATER_GRAVITY_H3 + h3w_object_shift(cache))
+#define H3W_PROJ_WATER_DAMAGE_RANGE (H3W_PROJ_WATER_DAMAGE_RANGE_H3 + h3w_object_shift(cache))
+#define H3W_PROJ_VELOCITY (H3W_PROJ_VELOCITY_H3 + h3w_object_shift(cache))
+#define H3W_PROJ_GUIDED (H3W_PROJ_GUIDED_H3 + h3w_object_shift(cache))
+#define H3W_PROJ_ACCELERATION_RANGE (H3W_PROJ_ACCELERATION_RANGE_H3 + h3w_object_shift(cache))
+
+
+/* (the last: the ODST's arms, an ODST map's - it has no Spartan) */
+#define H3W_ARMS_MODES { "objects\\characters\\masterchief\\mp_masterchief\\fp\\fp", "objects\\characters\\masterchief\\fp\\fp", \
+	"objects\\characters\\odst_recon\\fp\\fp" }
 
 /* ---------- structures */
 

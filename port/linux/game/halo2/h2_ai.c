@@ -11059,7 +11059,13 @@ H2_ALIGN void h2_ai_actor_output(
 			if (rt.foot_route_until[absolute] <= game_time_get() + 1)
 				rt.foot_route_free[absolute] = FALSE;
 		}
-		else if (actor->control.moving && actor->control.path.path.valid && v->i * v->i + v->j * v->j < 0.0004f &&
+		/* (pressing and not moving: under 0.004 wu a tick, 0.12 wu/s. It was
+		0.02, 0.6 wu/s - over a slow walk: Tartarus walking his hammer in
+		Halo 2's patrol mode, 0.5 wu/s, counted stuck every second and jumped,
+		hop after hop in the airborne pose, a third of his time off the ground
+		(range, 08b's canyon); HALO_H2_AI_STUCK_SPEED_OLD=1: 0.02, as before) */
+		else if (actor->control.moving && actor->control.path.path.valid &&
+			v->i * v->i + v->j * v->j < (HALO_ENV_ONCE("HALO_H2_AI_STUCK_SPEED_OLD") ? 0.0004f : 0.004f * 0.004f) &&
 			(actor->output.throttle.i != 0.0f || actor->output.throttle.j != 0.0f))
 		{
 			if (++rt.foot_stuck[absolute] >= 30)

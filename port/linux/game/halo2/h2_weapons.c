@@ -90,7 +90,7 @@ enum
 {
 	/* (the made levels' files are made again when it changes: their
 	header's builder version is h2_level.h's plus a thousand times it) */
-	H2_WEAPONS_BUILDER_VERSION = 130,   /* (130 (h2/logic-accuracy): the needler's ammunition overlay frame f Halo 2's frame f - min(rounds, last) -, not the rounds spread over every frame) (129 (fix/h2-campaign-2): a campaign level's scripts' damage effects made - damage_new, damage_players: h2\\<name>) (128 (fix/h2-outskirts-9): a campaign level's ammunition boxes made - its equipment palette's) (127: merge of 126 and the Vita full-detail 125) (125b (perf/h2-vita-textures-full: the Vita's vehicles and weapons their finest level, as the PC's)) (126: merge of 124 and 125) (125 (fix/h2-weapons-audit-2): the strikes' self damage Halo 2's (two more tags a weapon, " melee response", " lunge response"), a melee's damage the weapon's own 0x190 where its strike has none; the bipeds' head materials by Halo 2's headshotable sections) (124 (feat/vita-renderer-parity): the damage flashes' fade functions Halo 2's) (123 (fix/h2-vehicle-fx): a model's markers on every permutation) (122 (fix/h2-rocket-hunter): the armor classes' multipliers in a damage effect; 121 (fix/h2-rocket-hunter): character material types in a damage effect's modifiers; 120 (h2cine): the Scarab's main gun; 119 (fix/h2-vehicle-fx): grenade flashes, marker copies; 118 (feat/h2-campaign-11): skull weapons; 116 (fix/h2-weapons-11): grenades' damage categories Halo 2's, the stuck one flagged; 115 (fix/h2-weapons-11): a damage effect's "lethal to the unsuspecting" kept, melee from behind; 114 (fix/h2-weapons-11): a graph's melee_strike_3 and 4 kept, Halo 2 picks among all four (g_4407f4); 113 (fix/h2-mapfx-11): a weapon's overheated effect Halo 2's (a 19th tag a weapon, " overheated"); 112 (h2bugs): a damage effect's table on Halo 2's thick and thin metal, slots 33, 34 of its material modifiers; 111: fix/h2-weapons-11 - the ready effect's Halo 2 sound parts (the sword's sword_ready), 192 weapon sounds; 110: fix/h2-weapons-11 - a weapon's ready effect Halo 2's (an 18th tag a weapon, " ready"), a burst's sounding firing effect second; 109: fix/h2-weapons-11 - each trigger's rounds between tracers Halo 2's barrel's; 108: fix/h2-weapons-11 - the stand-in's muzzle light taken away where Halo 2's weapon has none (carbine, Brute Shot, beam rifle); 107: fix/h2-hud-11 - a grenade's attached detonation damage flagged (bit 20) for Halo 2's stuck kills; 106: fix/h2-hud-11 - each damage effect keeps Halo 2's damage category (the sniper rifle's and beam rifle's the sniper's), the kill's kind in Halo 2's kill lines; 105: fix/h2-anim-fx - Halo 2's shake radius kept in each damage effect (players past the damage radius shaken), the grenades' camera impulse and shaking Halo 2's; 104: fix/h2-vehicle-deaths - each vehicle's damage definition kept in the level, the second string of its "<name> physics" list (a level read back from its cached file has Halo 2's damage sections), its pieces' markers, speeds, cones and spins, its effects' markers; 103: fix/h2-weapon-look - Halo 2's muzzle lights (radius, colour, marker, illumination recovery) in place of the stand-ins', a detonation damage part where the stand-in's detonation has none (the needler), damage effects' camera impulse and shaking Halo 2's; 102: fix/h2-mp-core2 - the rate of fire's rise and fall times Halo 2's (the plasma rifles' spin), its movement penalties Halo 2's (none); 101: h2ai a5b0c978 - the gravity throne boarding seats in the vehicle table, merged on h2engine/play; 100: h2/characters 59a8df3d - Sentinels' built-in guns, merged on h2engine/play; 99 (r03a r7): the meters' maps their colour, outside black; 98 (r03a r6): the meters' maps their DXT alpha; 97 (r03a r5): the meters made shader_transparent_meter, filled live; 96: play 95 + r03a 95 merged - r03a: the plasma current in bands; 95: fix/h2-vehicle-damage 4d0f35bc 6c420e0b - the Hunter's assault cannon, long bursts, merged on h2engine/play; 94: play 91 + r03a 93 merged - r03a: the plasma currents their noise in their colour, h2cc's plasma noise cards undrawn; 91: fix/h2-vehicle-damage d14065e9 - extra seat cameras, merged on h2engine/play; 90: fix/h2-vehicle-damage 8fc03ccd e47aa1d2 - only the weapons a level starts with, no dead collision copies, merged on h2engine/play; 89: fix/h2-vehicle-damage 7e5b38ea - a campaign level's weapon palette made Halo 2's, Shadow seats, merged on h2engine/play; 88: h2ai/squad-vehicles ae8ac2b9 - the Phantom's turret, merged on h2engine/play; 87: fix/h2-vehicle-damage - the Shadow and the insertion pod, nearest-door seats, merged on h2engine/play; 86: h2ai/squad-vehicles - the Phantom and Pelican rigs and seats, merged on h2engine/play; 85: fix/h2-vehicle-damage b8359040 - the Covenant and gun tower turrets, 12 vehicle kinds, merged on h2engine/play; 84: r03a merged - 83 (r03a): damage effects' screen flashes from Halo 2's player responses; 83: fix/h2-vehicle-damage 2f9fcb27 799a9d9d - h_turret_mp, one burst a pull, merged on h2engine/play; 82: h2mcc/03a-fixes - a campaign starting profile's unloaded rounds Halo 2's total minus loaded; 81: fix/h2-vehicle-damage 0b44cdb6 - the plasma cannon gunner seat c_turret_mp_d, merged on h2engine/play; 80: fix/h2-vehicle-damage - armor, damage sections, collision spheres, death blasts, merged on h2engine/play; 79: fix/h2-props-weapon-physics e0076c82 - first-person animation node flags, merged on h2engine/play; 78: T5 - a campaign level's starting profile Halo 2's weapons, merged on h2engine/play; 77: S2 merged; 74: S2 - the tanks' hull boarding seats, the boarding melee damage (S2); 76: S2 merged; 73: S2 - the Banshee bomb's own damage (S2); 75: S2 merged; 72 (S2): the vehicles' hatches and canopies; 74: T1 merged; 73 (T1): no zoom where Halo 2 has none; 72 (T1): the carbine, beam rifle and Brute plasma rifle made, a trigger's own barrel; 72: S8 - the Pelican and the gravity thrones on campaign levels, merged on h2engine/play; 71: S2 - seat rules, the Banshee bomb tag, boarding seats, merged on h2engine/play; 70: S2 - the vehicles' own rigs and graphs, merged on h2engine/play; 69: S7 - the powerups' plasma orbs and glass shells; 68: S7 - Halo 2's powerups' models; 67: S7 - the Sentinel Beam, battery ages, the random powerup; 62: pitch_and_turn, the first-person sway; 63: the oddball Halo 2's; 64: the weapons' animation labels Halo 2's types; 65: merged with projectiles + scope lens; 66: the vehicles' force model tags, h2_vehicle_physics.h) */
+	H2_WEAPONS_BUILDER_VERSION = 131,   /* (131 (h2/logic-accuracy r6): the gravity hammer made an AI's held weapon (Tartarus's), Halo 2's lighten flashes an opacity of alpha x fade) (130 (h2/logic-accuracy): the needler's ammunition overlay frame f Halo 2's frame f - min(rounds, last) -, not the rounds spread over every frame) (129 (fix/h2-campaign-2): a campaign level's scripts' damage effects made - damage_new, damage_players: h2\\<name>) (128 (fix/h2-outskirts-9): a campaign level's ammunition boxes made - its equipment palette's) (127: merge of 126 and the Vita full-detail 125) (125b (perf/h2-vita-textures-full: the Vita's vehicles and weapons their finest level, as the PC's)) (126: merge of 124 and 125) (125 (fix/h2-weapons-audit-2): the strikes' self damage Halo 2's (two more tags a weapon, " melee response", " lunge response"), a melee's damage the weapon's own 0x190 where its strike has none; the bipeds' head materials by Halo 2's headshotable sections) (124 (feat/vita-renderer-parity): the damage flashes' fade functions Halo 2's) (123 (fix/h2-vehicle-fx): a model's markers on every permutation) (122 (fix/h2-rocket-hunter): the armor classes' multipliers in a damage effect; 121 (fix/h2-rocket-hunter): character material types in a damage effect's modifiers; 120 (h2cine): the Scarab's main gun; 119 (fix/h2-vehicle-fx): grenade flashes, marker copies; 118 (feat/h2-campaign-11): skull weapons; 116 (fix/h2-weapons-11): grenades' damage categories Halo 2's, the stuck one flagged; 115 (fix/h2-weapons-11): a damage effect's "lethal to the unsuspecting" kept, melee from behind; 114 (fix/h2-weapons-11): a graph's melee_strike_3 and 4 kept, Halo 2 picks among all four (g_4407f4); 113 (fix/h2-mapfx-11): a weapon's overheated effect Halo 2's (a 19th tag a weapon, " overheated"); 112 (h2bugs): a damage effect's table on Halo 2's thick and thin metal, slots 33, 34 of its material modifiers; 111: fix/h2-weapons-11 - the ready effect's Halo 2 sound parts (the sword's sword_ready), 192 weapon sounds; 110: fix/h2-weapons-11 - a weapon's ready effect Halo 2's (an 18th tag a weapon, " ready"), a burst's sounding firing effect second; 109: fix/h2-weapons-11 - each trigger's rounds between tracers Halo 2's barrel's; 108: fix/h2-weapons-11 - the stand-in's muzzle light taken away where Halo 2's weapon has none (carbine, Brute Shot, beam rifle); 107: fix/h2-hud-11 - a grenade's attached detonation damage flagged (bit 20) for Halo 2's stuck kills; 106: fix/h2-hud-11 - each damage effect keeps Halo 2's damage category (the sniper rifle's and beam rifle's the sniper's), the kill's kind in Halo 2's kill lines; 105: fix/h2-anim-fx - Halo 2's shake radius kept in each damage effect (players past the damage radius shaken), the grenades' camera impulse and shaking Halo 2's; 104: fix/h2-vehicle-deaths - each vehicle's damage definition kept in the level, the second string of its "<name> physics" list (a level read back from its cached file has Halo 2's damage sections), its pieces' markers, speeds, cones and spins, its effects' markers; 103: fix/h2-weapon-look - Halo 2's muzzle lights (radius, colour, marker, illumination recovery) in place of the stand-ins', a detonation damage part where the stand-in's detonation has none (the needler), damage effects' camera impulse and shaking Halo 2's; 102: fix/h2-mp-core2 - the rate of fire's rise and fall times Halo 2's (the plasma rifles' spin), its movement penalties Halo 2's (none); 101: h2ai a5b0c978 - the gravity throne boarding seats in the vehicle table, merged on h2engine/play; 100: h2/characters 59a8df3d - Sentinels' built-in guns, merged on h2engine/play; 99 (r03a r7): the meters' maps their colour, outside black; 98 (r03a r6): the meters' maps their DXT alpha; 97 (r03a r5): the meters made shader_transparent_meter, filled live; 96: play 95 + r03a 95 merged - r03a: the plasma current in bands; 95: fix/h2-vehicle-damage 4d0f35bc 6c420e0b - the Hunter's assault cannon, long bursts, merged on h2engine/play; 94: play 91 + r03a 93 merged - r03a: the plasma currents their noise in their colour, h2cc's plasma noise cards undrawn; 91: fix/h2-vehicle-damage d14065e9 - extra seat cameras, merged on h2engine/play; 90: fix/h2-vehicle-damage 8fc03ccd e47aa1d2 - only the weapons a level starts with, no dead collision copies, merged on h2engine/play; 89: fix/h2-vehicle-damage 7e5b38ea - a campaign level's weapon palette made Halo 2's, Shadow seats, merged on h2engine/play; 88: h2ai/squad-vehicles ae8ac2b9 - the Phantom's turret, merged on h2engine/play; 87: fix/h2-vehicle-damage - the Shadow and the insertion pod, nearest-door seats, merged on h2engine/play; 86: h2ai/squad-vehicles - the Phantom and Pelican rigs and seats, merged on h2engine/play; 85: fix/h2-vehicle-damage b8359040 - the Covenant and gun tower turrets, 12 vehicle kinds, merged on h2engine/play; 84: r03a merged - 83 (r03a): damage effects' screen flashes from Halo 2's player responses; 83: fix/h2-vehicle-damage 2f9fcb27 799a9d9d - h_turret_mp, one burst a pull, merged on h2engine/play; 82: h2mcc/03a-fixes - a campaign starting profile's unloaded rounds Halo 2's total minus loaded; 81: fix/h2-vehicle-damage 0b44cdb6 - the plasma cannon gunner seat c_turret_mp_d, merged on h2engine/play; 80: fix/h2-vehicle-damage - armor, damage sections, collision spheres, death blasts, merged on h2engine/play; 79: fix/h2-props-weapon-physics e0076c82 - first-person animation node flags, merged on h2engine/play; 78: T5 - a campaign level's starting profile Halo 2's weapons, merged on h2engine/play; 77: S2 merged; 74: S2 - the tanks' hull boarding seats, the boarding melee damage (S2); 76: S2 merged; 73: S2 - the Banshee bomb's own damage (S2); 75: S2 merged; 72 (S2): the vehicles' hatches and canopies; 74: T1 merged; 73 (T1): no zoom where Halo 2 has none; 72 (T1): the carbine, beam rifle and Brute plasma rifle made, a trigger's own barrel; 72: S8 - the Pelican and the gravity thrones on campaign levels, merged on h2engine/play; 71: S2 - seat rules, the Banshee bomb tag, boarding seats, merged on h2engine/play; 70: S2 - the vehicles' own rigs and graphs, merged on h2engine/play; 69: S7 - the powerups' plasma orbs and glass shells; 68: S7 - Halo 2's powerups' models; 67: S7 - the Sentinel Beam, battery ages, the random powerup; 62: pitch_and_turn, the first-person sway; 63: the oddball Halo 2's; 64: the weapons' animation labels Halo 2's types; 65: merged with projectiles + scope lens; 66: the vehicles' force model tags, h2_vehicle_physics.h) */
 
 	H2W_MAXIMUM_NODES = 43,             /* (the renderer's skinned nodes, less one) */
 	H2W_MAXIMUM_MARKERS = 128,           /* (the Warthog has 96 with its turret's and its "left hand" copies) */
@@ -320,6 +320,9 @@ struct h2w_projectile
 };
 
 /* a Halo 2 weapon made */
+/* (Halo 2's weapon flags, 0x12C: "melee only" - the gravity hammer's) */
+#define H2W_MELEE_ONLY_FLAG (1UL << 24)
+
 struct h2w_weapon
 {
 	long kind;                  /* h2w_kinds' */
@@ -332,6 +335,9 @@ struct h2w_weapon
 	NONE, graph NULL if not made */
 	struct h2w_model first_person_elite;
 	struct h2w_graph *graph_elite;
+	/* (an AI's held weapon of no first person: Halo 2's gravity hammer -
+	h2_weapons_gather, H2W_HELD_ONLY) */
+	boolean held_only;
 	/* Halo 2's fields */
 	short rounds_initial, rounds_maximum, rounds_loaded;
 	float rounds_per_second, rounds_per_second_maximum;
@@ -5741,10 +5747,24 @@ H2_ALIGN static void h2_weapons_gather(struct build *build)
 		}
 		w = h2w_weapon_make(build, k);
 
+		/* (an AI's held weapon of no first person - Halo 2's gravity hammer,
+		Tartarus's (brute_tartarus's weapons properties): a "melee only"
+		weapon (weap flags 0x12C bit 24) whose first-person entry has a model
+		and no animations, never a player's in Halo 2. Made as its holder
+		carries it - its world model in his hand, his graph's class of its
+		weapon class ("melee": combat:melee:*, the Brute graph's idles, moves,
+		melee, smashes), no triggers. Not made before - "its models or
+		animations could not be read" -, Tartarus fought unarmed and his
+		hammer was never drawn; HALO_H2_HAMMER_OLD=1: as before) */
+		if (w && !w->h3 && h2w_kinds[k].sword && w->world.model != NONE && !w->graph && (w->h2_flags & H2W_MELEE_ONLY_FLAG) &&
+			!getenv("HALO_H2_HAMMER_OLD"))
+		{
+			w->held_only = TRUE;
+		}
 		/* (one with a world model and its first-person model and animations
 		only: else the stand-in stays) */
 		if (w && ((w->world.model != NONE && w->first_person.model != NONE && w->graph) ||
-			(h2w_kinds[k].ai_only && w->world.model == NONE)))
+			(h2w_kinds[k].ai_only && w->world.model == NONE) || w->held_only))
 		{
 			h2w.weapons[h2w.count++] = w;
 			h2w_loops_read(build->cache, h2w.count - 1);
@@ -6379,6 +6399,30 @@ H2_ALIGN static void h2w_damage_screen_flashes(struct h2_cache *cache, unsigned 
 			for (c = 0; c < 4; c++)
 				writef(region_at(r, to[i] + offsetof(struct screen_flash_definition, screen_flash_color) + 4 * (unsigned long)c),
 					h2w_read_real(cache, e + 0x14 + 4 * (unsigned long)c));
+			/* (a lighten flash as Halo 2 draws it: the colour blended over the
+			view with an opacity of the colour's alpha times the fade - view x
+			(1 - a f) + colour x a f -, f the fade function over the duration
+			from 1 down. This engine's lighten adds colour x i and keeps view x
+			(1 - a i), i = fade(the tag's maximum intensity x time left): for
+			the plasma bolt's shielded response (a 0.25, colour 0 0.5 0.75,
+			maximum 0.5) i peaked at 0.71 and the view kept 82% of its light
+			under +0.36 green +0.55 blue - the cyan wash over the whole screen.
+			Measured in the tag test (damage_players, k x view + c a channel
+			fitted per frame): the plasma bolt's shielded hit k 0.73..0.83, c =
+			colour x (1 - k); the Brute melee's (a 0.75, maximum 0.5, 1.25 s)
+			k 0.33 (an opacity of 0.67, over the maximum intensity), c = colour
+			x (1 - k) again: the opacity is a f, not the maximum. So the colour
+			is written times its alpha, and the maximum 1 (i = f); HALO_H2_
+			FLASH_ALPHA_OLD=1: the tag's colour and maximum, as before) */
+			if (type == 1 && !getenv("HALO_H2_FLASH_ALPHA_OLD"))
+			{
+				real alpha = h2w_read_real(cache, e + 0x14);
+
+				for (c = 1; c < 4; c++)
+					writef(region_at(r, to[i] + offsetof(struct screen_flash_definition, screen_flash_color) + 4 * (unsigned long)c),
+						alpha * h2w_read_real(cache, e + 0x14 + 4 * (unsigned long)c));
+				writef(region_at(r, to[i] + offsetof(struct screen_flash_definition, max_intensity)), 1.0f);
+			}
 		}
 	}
 #undef H2W_READ16
@@ -8638,8 +8682,9 @@ H2_ALIGN static void h2_weapons_write(struct build *build, struct region *r, uns
 		region_reference(r, root + offsetof(struct weapon_definition, weapon.interface_definition.first_person_model), 'mode',
 			w->first_person.model != NONE ? tag_id(model_first + w->first_person.model) : 0xFFFFFFFFUL);
 		/* (an AI's only: gone when its holder dies - no detonation of the
-		stand-in's) */
-		if (h2w_kinds[w->kind].ai_only)
+		stand-in's; an AI's held weapon too, the gravity hammer: no player
+		carries it in Halo 2) */
+		if (h2w_kinds[w->kind].ai_only || w->held_only)
 		{
 			write32(region_at(r, root + offsetof(struct weapon_definition, weapon.flags)),
 				read32(region_at(r, root + offsetof(struct weapon_definition, weapon.flags))) | FLAG(_weapon_detonates_when_dropped_bit));
@@ -8759,6 +8804,15 @@ H2_ALIGN static void h2_weapons_write(struct build *build, struct region *r, uns
 				/* (a Halo 3 melee weapon's its class's - "sword", "hammer") */
 				memcpy(region_at(r, root + offsetof(struct weapon_definition, weapon.label)), h3_weapons_label(w) ? h3_weapons_label(w) : "sword",
 					h3_weapons_label(w) && strlen(h3_weapons_label(w)) < 32 ? strlen(h3_weapons_label(w)) : 5);
+				/* (an AI's held weapon: Halo 2's weapon class, the class its
+				holder's graph plays - the gravity hammer's "melee" (its weap's
+				weapon class; weapon name "gh"), the Brute graph's combat:melee,
+				which has no type: its type the class's name, h2_animation.c) */
+				if (w->held_only)
+				{
+					memset(region_at(r, root + offsetof(struct weapon_definition, weapon.label)), 0, 32);
+					memcpy(region_at(r, root + offsetof(struct weapon_definition, weapon.label)), "melee", 5);
+				}
 			}
 			writef(region_at(r, root + offsetof(struct weapon_definition, weapon.port_lunge_range)), w->lunge_range);
 			writef(region_at(r, root + offsetof(struct weapon_definition, weapon.port_lunge_angle)), w->lunge_angle);
@@ -8770,7 +8824,8 @@ H2_ALIGN static void h2_weapons_write(struct build *build, struct region *r, uns
 			{
 				graph_root = region_alloc(r, sizeof(struct animation_graph));
 				write32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * (weapon_index + 1) + 20), r->link + graph_root);
-				h2w_graph_write(r, graph_root, w->graph, first + h2w_sound_first());
+				if (w->graph)
+					h2w_graph_write(r, graph_root, w->graph, first + h2w_sound_first());
 			}
 			/* (the projectile slot: the stand-in's own projectile, unused) */
 			projectile_root = h2w_tag_copy(r, h2w_root(r, instances, h2w_any_projectile(r, instances, first)), sizeof(struct projectile_definition), 'proj');
@@ -8781,8 +8836,12 @@ H2_ALIGN static void h2_weapons_write(struct build *build, struct region *r, uns
 			damage_root = region_alloc(r, sizeof(struct damage_effect_definition));
 			write32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * (weapon_index + 3) + 20), r->link + damage_root);
 			h2w_slots_fill(r, instances, weapon_index, projectile_root);
-			platform_log("h2 weapons: %s made (a sword: lunges %.1f units, %.0f degrees), %ld animations", w->name, w->lunge_range,
-				w->lunge_angle * 57.29578f, w->graph->animation_count);
+			if (w->held_only)
+				platform_log("h2 weapons: %s made: an AI's held weapon (its world model, no first person), its holder's class \"melee\"",
+					w->name);
+			else
+				platform_log("h2 weapons: %s made (a sword: lunges %.1f units, %.0f degrees), %ld animations", w->name, w->lunge_range,
+					w->lunge_angle * 57.29578f, w->graph->animation_count);
 			continue;
 		}
 		/* the trigger: rate, burst, error, the projectile */

@@ -37,6 +37,11 @@ struct halo_h3_frame_parameters
 	float display_power;            /* the display's encode: the frame's light to this power */
 	float meter_center;             /* the exposure meter's weight toward the view's middle (0 even) */
 	int debug;
+	/* (Halo 3: ODST's VISR, hud_camera_nightvision: on, the radius its
+	outlines fade by (on foot), their color and intensity (the
+	environment's) */
+	float visr[4];                  /* on, radius */
+	float visr_color[4];
 };
 
 /* the pass; measured: the frame's weighted mean log2 intensity and log2 of
@@ -77,7 +82,17 @@ struct h3_frame_level
 	float sensitivity, anti_bloom;
 	float bloom_point, bloom_inherent, bloom_intensity;
 	float bloom_colors[3][3];       /* small, medium, large */
+	/* (ODST: the map's vision mode, vmdx - the environment's outline color
+	times its intensity, the on-foot radius - and the level's vision mode
+	camera fx's exposure range, if it has one) */
+	int visr_valid;
+	float visr_color[3], visr_radius;
+	int visr_exposure_valid;
+	float visr_minimum, visr_maximum;
 };
+/* (ODST) VISR on or off - the HUD sets it from the player's flashlight */
+void h3_frame_visr_set(int on);
+
 struct h3_frame_level *h3_frame_level(void);
 
 #endif

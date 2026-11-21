@@ -40,6 +40,8 @@ struct h3_level_build_result
 	boolean too_big;            /* the tags and BSP more than the room */
 	long tag_bytes;
 	long bitmap_bytes;
+	long native_bitmaps;         /* (HALO_H3_NATIVE_BITMAPS) bitmaps read from the map where they are used */
+	long native_bitmap_bytes;    /* their pixels' bytes as made there (none kept) */
 	long lightmap_bytes;
 	long surfaces;
 	long vertices;
@@ -95,6 +97,14 @@ boolean h3_level_direct_make(char const *name, unsigned char *tags, unsigned lon
 /* (the cache file thread) size bytes at offset of the level's virtual file
 into buffer (zeros where it holds nothing) */
 boolean h3_level_direct_read(unsigned long offset, unsigned long size, void *buffer);
+/* (the cache file thread, a read not blocking) a read of a native bitmap's
+pixels (HALO_H3_NATIVE_BITMAPS) given to the native workers, which make it
+into buffer and set completion as the thread would
+(cache_file_request_finish): TRUE if parked so */
+boolean h3_level_direct_park(unsigned long offset, unsigned long size, void *buffer, void *completion);
+/* (scenario.c, the game thread) a structure BSP of a direct Halo 3 level
+loaded: its native bitmaps asked of the texture cache, not waited for */
+void h3_level_native_bitmaps_warm(void);
 /* the direct level let go if it is the one named (NULL or "": whichever) */
 void h3_level_direct_unload_named(char const *name);
 /* whether the level loaded now is a direct Halo 3 one */

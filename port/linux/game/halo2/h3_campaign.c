@@ -66,6 +66,16 @@ void h3_level_segment_request(char const *name, long bsp, float const *position,
 void h3_level_segment_arrived(void);
 void main_set_map_name(char const *map_name);
 
+/* Halo 3: ODST (round 2): its scenario's blocks lie higher (h3_level.c's
+H3_SCNR), a trigger volume is 0x7C bytes (forward 0x10, up 0x1C, corner
+0x28, extents 0x34), a zone set's trigger volume 0xC, a squad 0x6C (its
+cells at 0x54 and 0x60, 0x84 each, a vehicle at 0x46; spawn points 0x3C,
+0x90 each, a vehicle at 0x3A). Scripts, globals, expressions, groups and
+zone sets are laid out as Halo 3's. HALO_ODST_AI=0: nothing of an ODST map */
+boolean h3_level_odst(void);
+static boolean h3s_odst;
+#define H3S_AT(h3) ((unsigned long)(h3) + (!h3s_odst || (h3) < 0x34 ? 0 : (h3) < 0x168 ? 0x1C : (h3) < 0x39C ? 0x34 : 0x40))
+
 /* ---------- constants */
 
 enum
@@ -1335,13 +1345,16 @@ void h3_campaign_gather(
 	h3_campaign_clear();
 	if (!cache || !scenario || (setting && !atoi(setting)))
 		return;
+	h3s_odst = h3_level_odst();
+	if (h3s_odst && getenv("HALO_ODST_AI") && !atoi(getenv("HALO_ODST_AI")))
+		return;
 	h3s.log = getenv("HALO_H3_AI_DEBUG") != NULL;
 	snprintf(h3s.map, sizeof(h3s.map), "%s", h3_cache_name(cache));
 	snprintf(h3s.scenario_path, sizeof(h3s.scenario_path), "%s", h3_cache_scenario_path(cache));
 	for (i = 0; i < H3S_MAXIMUM_OPCODES; i++)
 		h3s.function_of[i] = NONE;
 	/* the expressions and their text */
-	if (!h3_cache_block(cache, scenario + H3S_SCNR_EXPRESSIONS, H3S_EXPRESSION_SIZE, &count, &elements) || count < 1 ||
+	if (!h3_cache_block(cache, scenario + H3S_AT(H3S_SCNR_EXPRESSIONS), H3S_EXPRESSION_SIZE, &count, &elements) || count < 1 ||
 		count > H3S_MAXIMUM_EXPRESSIONS || !(h3s.expressions = malloc((size_t)count * H3S_EXPRESSION_SIZE)) ||
 		!h3_cache_read(cache, elements, (unsigned long)count * H3S_EXPRESSION_SIZE, h3s.expressions))
 	{
@@ -1349,7 +1362,7 @@ void h3_campaign_gather(
 		return;
 	}
 	h3s.expression_count = count;
-	if (!h3_cache_data(cache, scenario + H3S_SCNR_STRINGS, &size, &bytes) || size < 1 || size > 0x400000 ||
+	if (!h3_cache_data(cache, scenario + H3S_AT(H3S_SCNR_STRINGS), &size, &bytes) || size < 1 || size > 0x400000 ||
 		!(h3s.strings = malloc(size + 1)) || !h3_cache_read(cache, bytes, size, h3s.strings))
 	{
 		h3_campaign_clear();
@@ -1358,7 +1371,7 @@ void h3_campaign_gather(
 	h3s.strings[size] = 0;
 	h3s.strings_size = size;
 	/* the scripts */
-	if (!h3_cache_block(cache, scenario + H3S_SCNR_SCRIPTS, H3S_SCRIPT_SIZE, &count, &elements) || count < 1 ||
+	if (!h3_cache_block(cache, scenario + H3S_AT(H3S_SCNR_SCRIPTS), H3S_SCRIPT_SIZE, &count, &elements) || count < 1 ||
 		count > H3S_MAXIMUM_SCRIPTS || !(h3s.scripts = calloc((size_t)count, sizeof(*h3s.scripts))))
 	{
 		h3_campaign_clear();
@@ -1377,19 +1390,21 @@ void h3_campaign_gather(
 		h3s.scripts[i].first_step = NONE;
 	}
 	/* the trigger volumes */
-	if (h3_cache_block(cache, scenario + H3S_SCNR_TRIGGER_VOLUMES, H3S_VOLUME_SIZE, &count, &elements) && count > 0 &&
+	if (h3_cache_block(cache, scenario + H3S_AT(H3S_SCNR_TRIGGER_VOLUMES), h3s_odst ? 0x7CUL : (unsigned long)H3S_VOLUME_SIZE, &count, &elements) && count > 0 &&
 		count <= H3S_MAXIMUM_VOLUMES && (h3s.volumes = calloc((size_t)count, sizeof(*h3s.volumes))))
 	{
 		h3s.volume_count = count;
 		for (i = 0; i < count; i++)
 		{
-			unsigned char const *v = h3_cache_at(cache, elements + H3S_VOLUME_SIZE * (unsigned long)i, H3S_VOLUME_SIZE);
+			unsigned char const *v = h3_cache_at(cache, elements + (h3s_odst ? 0x7CUL : (unsigned long)H3S_VOLUME_SIZE) * (unsigned long)i, H3S_VOLUME_SIZE);
 			struct h3s_volume *o = &h3s.volumes[i];
 			int k;
 
 			if (!v)
 				continue;
 			snprintf(o->name, sizeof(o->name), "%s", h3_cache_string(cache, get32(v)));
+			if (h3s_odst)
+				v += 4;
 			for (k = 0; k < 3; k++)
 			{
 				o->forward[k] = getf(v + 0xC + 4 * k);
@@ -1405,7 +1420,7 @@ void h3_campaign_gather(
 	}
 	/* the zone sets and the volumes that switch to them (0x270, 8 each: the
 	trigger volume at 4, the set it switches to at 6 - NONE: it only readies one) */
-	if (h3_cache_block(cache, scenario + H3S_SCNR_ZONE_SETS, H3S_ZONE_SET_SIZE, &count, &elements) && count > 0)
+	if (h3_cache_block(cache, scenario + H3S_AT(H3S_SCNR_ZONE_SETS), H3S_ZONE_SET_SIZE, &count, &elements) && count > 0)
 	{
 		h3s.zone_set_count = count < H3S_MAXIMUM_ZONE_SETS ? count : H3S_MAXIMUM_ZONE_SETS;
 		for (i = 0; i < h3s.zone_set_count; i++)
@@ -1415,12 +1430,12 @@ void h3_campaign_gather(
 				h3_cache_string(cache, h3_cache_read32(cache, elements + H3S_ZONE_SET_SIZE * (unsigned long)i)));
 		}
 	}
-	if (h3_cache_block(cache, scenario + H3S_SCNR_ZONE_SET_VOLUMES, 8, &count, &elements) && count > 0)
+	if (h3_cache_block(cache, scenario + H3S_AT(H3S_SCNR_ZONE_SET_VOLUMES), h3s_odst ? 0xCUL : 8UL, &count, &elements) && count > 0)
 	{
 		for (i = 0; i < count && h3s.zone_set_volume_count < H3S_MAXIMUM_ZONE_SET_VOLUMES; i++)
 		{
-			short volume = h3_cache_read16(cache, elements + 8 * (unsigned long)i + 4);
-			short zone_set = h3_cache_read16(cache, elements + 8 * (unsigned long)i + 6);
+			short volume = h3_cache_read16(cache, elements + (h3s_odst ? 0xCUL : 8UL) * (unsigned long)i + 4);
+			short zone_set = h3_cache_read16(cache, elements + (h3s_odst ? 0xCUL : 8UL) * (unsigned long)i + 6);
 
 			if (volume < 0 || zone_set < 0)
 				continue;
@@ -1432,19 +1447,19 @@ void h3_campaign_gather(
 	}
 	h3s.zone_set = NONE;
 	/* the squads and their groups */
-	if (h3_cache_block(cache, scenario + H3S_SCNR_GROUPS, H3S_GROUP_SIZE, &count, &elements) && count > 0)
+	if (h3_cache_block(cache, scenario + H3S_AT(H3S_SCNR_GROUPS), H3S_GROUP_SIZE, &count, &elements) && count > 0)
 	{
 		h3s.group_count = count < H3S_MAXIMUM_GROUPS ? count : H3S_MAXIMUM_GROUPS;
 		for (i = 0; i < h3s.group_count; i++)
 			h3s.group_parent[i] = h3_cache_read16(cache, elements + H3S_GROUP_SIZE * (unsigned long)i + 0x20);
 	}
-	if (h3_cache_block(cache, scenario + H3S_SCNR_SQUADS, H3S_SQUAD_SIZE, &count, &elements) && count > 0 &&
+	if (h3_cache_block(cache, scenario + H3S_AT(H3S_SCNR_SQUADS), h3s_odst ? 0x6CUL : (unsigned long)H3S_SQUAD_SIZE, &count, &elements) && count > 0 &&
 		count <= H3S_MAXIMUM_SQUADS && (h3s.squads = calloc((size_t)count, sizeof(*h3s.squads))))
 	{
 		h3s.squad_count = count;
 		for (i = 0; i < count; i++)
 		{
-			unsigned char const *s = h3_cache_at(cache, elements + H3S_SQUAD_SIZE * (unsigned long)i, H3S_SQUAD_SIZE);
+			unsigned char const *s = h3_cache_at(cache, elements + (h3s_odst ? 0x6CUL : (unsigned long)H3S_SQUAD_SIZE) * (unsigned long)i, H3S_SQUAD_SIZE);
 
 			h3s.squads[i].encounter = NONE;
 			if (!s)
@@ -1452,6 +1467,37 @@ void h3_campaign_gather(
 			memcpy(h3s.squads[i].name, s, 31);
 			h3s.squads[i].parent = (short)get16(s + 0x26);
 			/* (its cells, 0x30, 0x60 each: a vehicle at 0x12) */
+			if (h3s_odst)
+			{
+				unsigned long squad = elements + 0x6CUL * (unsigned long)i, cells = 0, points = 0;
+				long cell_count = 0, point_count = 0, k, riding = 0, on_foot = 0;
+
+				if (!h3_cache_block(cache, squad + 0x54, 0x84, &cell_count, &cells) || cell_count < 1)
+				{
+					cell_count = 0;
+					if (!h3_cache_block(cache, squad + 0x60, 0x84, &cell_count, &cells))
+						cell_count = 0;
+				}
+				for (k = 0; k < cell_count; k++)
+				{
+					if (h3_cache_read16(cache, cells + 0x84UL * (unsigned long)k + 0x46) != NONE)
+						riding++;
+					else
+						on_foot++;
+				}
+				if (h3_cache_block(cache, squad + 0x3C, 0x90, &point_count, &points))
+				{
+					for (k = 0; k < point_count; k++)
+					{
+						if (h3_cache_read16(cache, points + 0x90UL * (unsigned long)k + 0x3A) != NONE)
+							riding++;
+						else if (!cell_count)
+							on_foot++;
+					}
+				}
+				h3s.squads[i].vehicles = riding > 0 && !on_foot;
+			}
+			else
 			{
 				long cell_count = 0, k, riding = 0;
 				unsigned long cells = 0;
@@ -1472,7 +1518,7 @@ void h3_campaign_gather(
 		return;
 	}
 	/* the globals: each one's first value */
-	if (h3_cache_block(cache, scenario + H3S_SCNR_GLOBALS, H3S_GLOBAL_SIZE, &count, &elements) && count > 0 &&
+	if (h3_cache_block(cache, scenario + H3S_AT(H3S_SCNR_GLOBALS), H3S_GLOBAL_SIZE, &count, &elements) && count > 0 &&
 		count <= H3S_MAXIMUM_GLOBALS && (h3s.globals = calloc((size_t)count, sizeof(*h3s.globals))))
 	{
 		h3s.global_count = count;
@@ -1600,7 +1646,12 @@ static void bipeds_debug(void)
 		boolean hit;
 
 		if (iterator.index == player_unit)
+		{
+			/* (what the characters did to the player: read with the deathless cheat off) */
+			platform_log("h3 campaign: the player at %.2f %.2f %.2f: body %.2f, shield %.2f", object->object.position.x, object->object.position.y,
+				object->object.position.z, object->object.body_vitality, object->object.shield_vitality);
 			continue;
+		}
 		from = object->object.position;
 		from.x += 1.5f;
 		from.z += 0.4f;

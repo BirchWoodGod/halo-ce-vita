@@ -117,6 +117,10 @@ extern unsigned long halo_map_generation;
 
 #include "h2_hud_font.inc"
 
+/* (ODST's compass strip, ui\\chud\\bitmaps\\rulers_h: where its "N" lies
+across it, a share of its width - found on the strip itself) */
+#define ODST_COMPASS_PHASE (h3_hud_setting("HALO_ODST_COMPASS_PHASE") ? (float)atof(h3_hud_setting("HALO_ODST_COMPASS_PHASE")) : 0.0f)
+
 /* ---------- constants */
 
 enum
@@ -125,7 +129,15 @@ enum
 	CHUD_BITMAP_WIDGET_SIZE = 0x54,
 	CHUD_TEXT_WIDGET_SIZE = 0x48,
 	CHUD_STATE_SIZE = 0x28,
-	CHUD_STATE_WORDS = 20,
+	CHUD_STATE_WORDS_READ = 20,
+	/* (ODST's state data is 0x38 bytes, 28 words: eight new ones after the
+	tenth - h3_hud.odst below. They are kept after Halo 3's twenty, which
+	stay where Halo 3's are) */
+	CHUD_ODST_STATE_SIZE = 0x38,
+	CHUD_ODST_RENDER_SIZE = 0x48,
+	CHUD_ODST_ATTRIBUTES_SIZE = 0x110,
+	CHUD_ODST_SKIN_SIZE = 0x20C,
+	CHUD_STATE_WORDS = 28,
 	CHUD_PLACEMENT_SIZE = 0x1C,
 	CHUD_ANIMATION_SIZE = 0x78,
 	CHUD_RENDER_SIZE = 0x40,
@@ -162,6 +174,7 @@ enum
 	/* the inputs (MCC's order: Assembly's Halo 3 names two later from 4 on) */
 	CHUD_INPUT_ZERO = 0,
 	CHUD_INPUT_ONE,
+	CHUD_INPUT_BODY = 4,            /* (body vitality: ODST's health bar) */
 	CHUD_INPUT_SHIELD = 6,
 	CHUD_INPUT_SHIELD_PREVIOUS,
 	CHUD_INPUT_CLIP,
@@ -172,6 +185,7 @@ enum
 	CHUD_INPUT_AUTOAIM,
 	CHUD_INPUT_GRENADE,
 	CHUD_INPUT_GRENADE_COUNT,
+	CHUD_INPUT_CAMERA_YAW = 28,     /* (ODST's compass) */
 
 	/* the state words */
 	CHUD_STATE_BIPED = 0x04 / 2,
@@ -185,6 +199,8 @@ enum
 	CHUD_STATE_LOCK = 0x20 / 2,
 	CHUD_STATE_GRENADES = 0x24 / 2,
 	CHUD_STATE_AMMUNITION = 0x26 / 2,
+	/* (ODST's own words, kept after Halo 3's twenty: the map's 0x16..0x24) */
+	CHUD_STATE_ODST_PDA = 20 + (0x20 - 0x16) / 2,
 
 	CHUD_ITEM_BITMAP = 0,
 	CHUD_ITEM_TEXT,
@@ -213,6 +229,11 @@ struct chud_item
 	char name[32];
 	unsigned char kind;
 	boolean hidden;             /* (its resting animation is "invisible", or the sensor's ping: not drawn) */
+	/* (ODST) its resting animation's alpha, and a texture window that slides
+	with its input (the compass: the window's share of the sprite across and down) */
+	float rest_alpha;
+	boolean slides;
+	float window[2];
 	unsigned short state[CHUD_STATE_WORDS];
 	struct chud_placement placement;
 	struct chud_render render;
@@ -235,6 +256,7 @@ struct chud_widget
 {
 	char name[32];
 	short special;
+	unsigned char base_flags;   /* (ODST: bit 0 "die on active" - the start-up lines) */
 	unsigned short state[CHUD_STATE_WORDS];
 	struct chud_placement placement;
 	long first_item, item_count;
@@ -252,6 +274,7 @@ struct chud_values
 {
 	unsigned short state[CHUD_STATE_WORDS];
 	float shield, shield_previous;
+	float body, camera_yaw;     /* (ODST: body vitality 0..1; the view's heading as a share of a turn) */
 	float clip, total, heat, battery;
 	float autoaim;
 	short grenade_counts[4];
@@ -278,6 +301,23 @@ static struct
 	float sensor_offset[2], sensor_radius;
 	float scale[2];
 	float grenade_spacing;
+	/* Halo 3: ODST's (h3_level_direct_odst(); HALO_ODST_HUD=0: its HUD read
+	as Halo 3's, as before - no HUD of its own is found and this engine's is
+	drawn). Its chud tags' layouts, from the ODST kit's own tags (the layout
+	a kit tag file carries) and checked in the MCC maps (sc100, h100): state
+	data 0x38 (Halo 3's first eleven words, then skull, survival round, wave
+	and lives, difficulty, the PDA's - 0x20: bit 0 PDA open, 1 closed, 2 first
+	person - and two more, then Halo 3's from the zoom on, 0x10 later), render
+	data 0x48 (a scissor rectangle added), the globals' skin 0x20C (grenade
+	anchor position 0x1E4, spacing 0x1EC), its curvature block 0x110: nine
+	curvature points, the screen transform basis 0x4C (nine pairs: the
+	coefficients of chud_transform's biquadratic, the ODST kit's
+	chud_util_fx text), the virtual size 0x94, the sensor 0x9C, the safe
+	frame 0xAC */
+	boolean odst;
+	float basis[9][2];
+	float grenade_origin[2];
+	float north;                /* (the scenario's local north, radians) */
 	struct bitmap_data *white;
 	/* the view it is drawn for */
 	float view_scale, view_width, view_height;
@@ -384,12 +424,25 @@ static void state_read(struct h3_cache *cache, unsigned long field, unsigned sho
 	int k;
 
 	memset(state, 0, CHUD_STATE_WORDS * sizeof(*state));
+	if (h3_hud.odst)
+	{
+		if (!h3_cache_block(cache, field, CHUD_ODST_STATE_SIZE, &count, &elements) || count < 1 ||
+			!(p = h3_cache_at(cache, elements, CHUD_ODST_STATE_SIZE)))
+		{
+			return;
+		}
+		/* (ODST's words: Halo 3's first eleven where they are, its own eight
+		after Halo 3's twenty, the rest 0x10 earlier) */
+		for (k = 0; k < CHUD_ODST_STATE_SIZE / 2; k++)
+			state[k < 0x16 / 2 ? k : k < 0x26 / 2 ? 20 + k - 0x16 / 2 : k - 8] = (unsigned short)get16(p + 2 * k);
+		return;
+	}
 	if (!h3_cache_block(cache, field, CHUD_STATE_SIZE, &count, &elements) || count < 1 ||
 		!(p = h3_cache_at(cache, elements, CHUD_STATE_SIZE)))
 	{
 		return;
 	}
-	for (k = 0; k < CHUD_STATE_WORDS; k++)
+	for (k = 0; k < CHUD_STATE_WORDS_READ; k++)
 		state[k] = (unsigned short)get16(p + 2 * k);
 }
 
@@ -424,7 +477,7 @@ static void render_read(struct h3_cache *cache, unsigned long field, struct chud
 	int k;
 
 	memset(render, 0, sizeof(*render));
-	if (!h3_cache_block(cache, field, CHUD_RENDER_SIZE, &count, &elements) || count < 1 ||
+	if (!h3_cache_block(cache, field, h3_hud.odst ? CHUD_ODST_RENDER_SIZE : CHUD_RENDER_SIZE, &count, &elements) || count < 1 ||
 		!(p = h3_cache_at(cache, elements, CHUD_RENDER_SIZE)))
 	{
 		return;
@@ -462,6 +515,48 @@ static boolean animation_hides(struct h3_cache *cache, unsigned long field)
 	tag = h3_cache_reference(cache, elements + 0x14 + 4);
 	name = tag != NONE ? h3_cache_tag_name(cache, tag) : NULL;
 	return name && (strstr(name, "invisible") || strstr(name, "motion_tracker_ping") || strstr(name, "\\vox"));
+}
+
+/* (ODST) an item's resting look from its second animation (chud animation,
+'chad': alpha 0x34 and texture 0x4C blocks, 0x20 each, keyframes first - an
+alpha keyframe 8 bytes, time and value; a texture keyframe 0x14, time,
+scale, offset): the alpha it ends on (the visor's lines rest at a quarter,
+"dim_lines"), and a texture window that slides with the input ("yaw_slide",
+the compass: 0.39 of the strip across, its offset from 0 to 1) */
+static void animation_rest_read(struct h3_cache *cache, unsigned long field, struct chud_item *item)
+{
+	long count, tag, block_count, key_count;
+	unsigned long elements, blocks, keys;
+	struct h3_cache_tag t;
+
+	item->rest_alpha = 1.0f;
+	item->slides = FALSE;
+	if (!h3_cache_block(cache, field, CHUD_ANIMATION_SIZE, &count, &elements) || count < 1)
+		return;
+	tag = h3_cache_reference(cache, elements + 0x14 + 4);
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'chad' || !t.address)
+		return;
+	if (h3_cache_block(cache, t.address + 0x34, 0x20, &block_count, &blocks) && block_count > 0 &&
+		h3_cache_block(cache, blocks, 8, &key_count, &keys) && key_count > 0 && key_count < 64)
+	{
+		float alpha = h3_cache_readf(cache, keys + 8 * (unsigned long)(key_count - 1) + 4);
+
+		if (alpha >= 0.0f && alpha <= 1.0f)
+			item->rest_alpha = alpha;
+	}
+	if (h3_cache_block(cache, t.address + 0x4C, 0x20, &block_count, &blocks) && block_count > 0 &&
+		h3_cache_block(cache, blocks, 0x14, &key_count, &keys) && key_count >= 2 && key_count < 64)
+	{
+		float sx = h3_cache_readf(cache, keys + 4), sy = h3_cache_readf(cache, keys + 8);
+		float o0 = h3_cache_readf(cache, keys + 0xC), o1 = h3_cache_readf(cache, keys + 0x14 * (unsigned long)(key_count - 1) + 0xC);
+
+		if (sx > 0.01f && sx <= 1.0f && sy > 0.01f && sy <= 1.0f && fabsf(o1 - o0) > 0.5f)
+		{
+			item->slides = TRUE;
+			item->window[0] = sx;
+			item->window[1] = sy;
+		}
+	}
 }
 
 static void name_read(struct h3_cache *cache, unsigned long string_id, char *out, unsigned long size)
@@ -506,6 +601,11 @@ static long definition_read(struct h3_cache *cache, long tag)
 		memset(w, 0, sizeof(*w));
 		name_read(cache, h3_cache_read32(cache, at), w->name, sizeof(w->name));
 		w->special = h3_cache_read16(cache, at + 4);
+		{
+			unsigned char const *base = h3_cache_at(cache, at + 6, 1);
+
+			w->base_flags = base ? base[0] : 0;
+		}
 		state_read(cache, at + 8, w->state);
 		placement_read(cache, at + 0x14, &w->placement);
 		w->first_item = h3_hud.item_count;
@@ -526,6 +626,9 @@ static long definition_read(struct h3_cache *cache, long tag)
 				state_read(cache, ia + 8, item->state);
 				placement_read(cache, ia + 0x14, &item->placement);
 				item->hidden = animation_hides(cache, ia + 0x20);
+				item->rest_alpha = 1.0f;
+				if (h3_hud.odst)
+					animation_rest_read(cache, ia + 0x20, item);
 				render_read(cache, ia + 0x2C, &item->render);
 				item->flags = h3_cache_read32(cache, ia + 0x3C);
 				item->bitmap_tag = NONE;
@@ -647,6 +750,20 @@ static void sprites_read(struct h3_cache *cache)
 					continue;
 				for (y = 0; y < item->crop_height; y++)
 					memcpy(item->crop + 4 * y * item->crop_width, pixels[k] + 4 * ((y0 + y) * (long)widths[k] + x0), (size_t)item->crop_width * 4);
+				/* (a test: HALO_H3_HUD_DUMP=folder, each sprite as it was read, a PAM file) */
+				if (h3_hud_setting("HALO_H3_HUD_DUMP"))
+				{
+					char path[512], const *tag_name = h3_cache_tag_name(cache, item->bitmap_tag), *last = strrchr(tag_name, '\\');
+					FILE *file;
+
+					snprintf(path, sizeof(path), "%s/%s_%d.pam", h3_hud_setting("HALO_H3_HUD_DUMP"), last ? last + 1 : tag_name, (int)item->sprite);
+					if ((file = fopen(path, "wb")) != NULL)
+					{
+						fprintf(file, "P7\nWIDTH %ld\nHEIGHT %ld\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n", item->crop_width, item->crop_height);
+						fwrite(item->crop, 4, (size_t)item->crop_width * (size_t)item->crop_height, file);
+						fclose(file);
+					}
+				}
 			}
 		}
 	}
@@ -669,7 +786,8 @@ static void globals_read(struct h3_cache *cache)
 	h3_hud.sensor_radius = 58.0f;
 	for (k = 0; k < 32; k++)
 		h3_hud.colors[k][0] = h3_hud.colors[k][1] = h3_hud.colors[k][2] = 1.0f;
-	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || !h3_cache_block(cache, t.address, 0x1C8, &count, &bipeds) || count < 1)
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) ||
+		!h3_cache_block(cache, t.address, h3_hud.odst ? CHUD_ODST_SKIN_SIZE : 0x1C8, &count, &bipeds) || count < 1)
 	{
 		platform_log("h3 hud: no chud globals: its defaults");
 		return;
@@ -682,6 +800,41 @@ static void globals_read(struct h3_cache *cache)
 			h3_hud.colors[k][1] = (float)p[4 * k + 1] / 255.0f;
 			h3_hud.colors[k][2] = (float)p[4 * k] / 255.0f;
 		}
+	}
+	if (h3_hud.odst)
+	{
+		/* (ODST: the first curvature entry - the whole 720-line screen's) */
+		if (h3_cache_block(cache, bipeds + 0x74, CHUD_ODST_ATTRIBUTES_SIZE, &attribute_count, &attributes) && attribute_count > 0 &&
+			(p = h3_cache_at(cache, attributes, CHUD_ODST_ATTRIBUTES_SIZE)) != NULL)
+		{
+			for (k = 0; k < 9; k++)
+			{
+				h3_hud.basis[k][0] = getf(p + 0x4C + 8 * k);
+				h3_hud.basis[k][1] = getf(p + 0x4C + 8 * k + 4);
+			}
+			if (get32(p + 0x94) >= 320 && get32(p + 0x94) <= 8192 && get32(p + 0x98) >= 240 && get32(p + 0x98) <= 8192)
+			{
+				h3_hud.resolution[0] = (float)get32(p + 0x94);
+				h3_hud.resolution[1] = (float)get32(p + 0x98);
+			}
+			h3_hud.sensor_offset[0] = getf(p + 0x9C);
+			h3_hud.sensor_offset[1] = getf(p + 0xA0);
+			if (getf(p + 0xA4) > 1.0f)
+				h3_hud.sensor_radius = getf(p + 0xA4);
+			if (getf(p + 0xAC) > 0.3f && getf(p + 0xAC) <= 1.0f && getf(p + 0xB0) > 0.3f && getf(p + 0xB0) <= 1.0f)
+			{
+				h3_hud.scale[0] = getf(p + 0xAC);
+				h3_hud.scale[1] = getf(p + 0xB0);
+			}
+		}
+		h3_hud.grenade_origin[0] = h3_cache_readf(cache, bipeds + 0x1E4);
+		h3_hud.grenade_origin[1] = h3_cache_readf(cache, bipeds + 0x1E8);
+		if (h3_cache_readf(cache, bipeds + 0x1EC) > 8.0f && h3_cache_readf(cache, bipeds + 0x1EC) < 400.0f)
+			h3_hud.grenade_spacing = h3_cache_readf(cache, bipeds + 0x1EC);
+		platform_log("h3 hud: ODST globals: %gx%g, safe frame %.2f %.2f, curve middle %.3f %.3f, grenades from %.0f %.0f, %.0f apart",
+			h3_hud.resolution[0], h3_hud.resolution[1], h3_hud.scale[0], h3_hud.scale[1], h3_hud.basis[8][0], h3_hud.basis[8][1],
+			h3_hud.grenade_origin[0], h3_hud.grenade_origin[1], h3_hud.grenade_spacing);
+		return;
 	}
 	if (h3_cache_block(cache, bipeds + 0x74, CHUD_ATTRIBUTES_SIZE, &attribute_count, &attributes) && attribute_count > 0 &&
 		(p = h3_cache_at(cache, attributes, CHUD_ATTRIBUTES_SIZE)) != NULL)
@@ -740,9 +893,18 @@ static void h3_hud_load(void)
 		platform_log("h3 hud: %s: %s: this engine's HUD", scenario + 3, why);
 		return;
 	}
+	h3_hud.odst = h3_level_direct_odst() && !(h3_hud_setting("HALO_ODST_HUD") && !atoi(h3_hud_setting("HALO_ODST_HUD")));
 	globals_read(cache);
-	/* the unit's: the Spartan's */
-	unit_tag = h3_cache_find_tag(cache, 'chdt', "ui\\chud\\spartan");
+	/* the unit's: the Spartan's (ODST: the trooper's, and the scenario's north for its compass) */
+	unit_tag = h3_cache_find_tag(cache, 'chdt', h3_hud.odst ? "ui\\chud\\odst_recon" : "ui\\chud\\spartan");
+	if (h3_hud.odst)
+	{
+		long scenario_tag = h3_cache_find_tag(cache, 'scnr', NULL);
+		struct h3_cache_tag st;
+
+		if (scenario_tag != NONE && h3_cache_tag_get(cache, scenario_tag, &st))
+			h3_hud.north = h3_cache_readf(cache, st.address + 0xC);
+	}
 	h3_hud.unit_definition = unit_tag != NONE ? definition_read(cache, unit_tag) : NONE;
 	/* each weapon's: the HUD its tag names */
 	count = h3_cache_tag_count(cache);
@@ -872,7 +1034,23 @@ static void h3_hud_warp(float x, float y, float *out_x, float *out_y)
 			h3_hud_curve.project[1] = (h3_hud_curve.offset_z + h3_hud_curve.corners[1][2]) / h3_hud_curve.corners[1][1];
 		}
 	}
-	if (h3_hud_curve.flat)
+	if (h3_hud.odst && !((h3_hud_setting("HALO_H3_HUD_WARP") && !atoi(h3_hud_setting("HALO_H3_HUD_WARP")))))
+	{
+		/* (ODST's chud_transform: the canvas's point, -1..1 across and down, a
+		biquadratic of the globals' nine basis pairs - x2y2, x2y, x2, xy2, xy,
+		x, y2, y, 1 -, then the safe frame's share of the view about its middle) */
+		float nx = 2.0f * x / w - 1.0f, ny = 2.0f * y / h - 1.0f, xx = nx * nx, yy = ny * ny, o[2];
+		int k;
+
+		for (k = 0; k < 2; k++)
+		{
+			o[k] = h3_hud.basis[0][k] * xx * yy + h3_hud.basis[1][k] * xx * ny + h3_hud.basis[2][k] * xx + h3_hud.basis[3][k] * nx * yy +
+				h3_hud.basis[4][k] * nx * ny + h3_hud.basis[5][k] * nx + h3_hud.basis[6][k] * yy + h3_hud.basis[7][k] * ny + h3_hud.basis[8][k];
+		}
+		x = 0.5f * w + 0.5f * w * h3_hud.scale[0] * o[0];
+		y = 0.5f * h + 0.5f * h * h3_hud.scale[1] * o[1];
+	}
+	else if (h3_hud_curve.flat)
 	{
 		x = 0.5f * w + (x - 0.5f * w) * h3_hud.scale[0];
 		y = 0.5f * h + (y - 0.5f * h) * h3_hud.scale[1];
@@ -948,6 +1126,9 @@ static boolean anchor_point(short anchor, float *x, float *y)
 		{
 			*x = h3_hud.grenade_spacing * (float)(anchor - CHUD_ANCHOR_GRENADE_A);
 			*y = 0.0f;
+			/* (ODST's globals also hold a "grenade anchor position", 30 -38: the
+			tag test's frame has the grenades where the canvas's corner alone
+			puts them - within 2 pixels -, so it is not added) */
 			break;
 		}
 		return FALSE;
@@ -986,6 +1167,8 @@ static float input_value(short input, struct chud_values const *values)
 	switch (input)
 	{
 	case CHUD_INPUT_ONE: return 1.0f;
+	case CHUD_INPUT_BODY: return h3_hud.odst ? 255.0f * values->body : 0.0f;
+	case CHUD_INPUT_CAMERA_YAW: return h3_hud.odst ? values->camera_yaw : 0.0f;
 	case CHUD_INPUT_SHIELD: return 255.0f * values->shield;
 	case CHUD_INPUT_SHIELD_PREVIOUS: return 255.0f * values->shield_previous;
 	case CHUD_INPUT_CLIP: return values->clip;
@@ -1149,8 +1332,8 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 
 	if (!item->crop || width < 1 || height < 1)
 		return FALSE;
-	if (width > 1024)
-		width = 1024;
+	if (width > (item->slides ? 2048 : 1024))
+		width = item->slides ? 2048 : 1024;
 	if (height > 1024)
 		height = 1024;
 	for (k = 0; k < 6; k++)
@@ -1285,6 +1468,43 @@ static void item_draw_rectangle(struct chud_item const *item, float x0, float y0
 	}
 }
 
+/* (ODST's compass) a rectangle of the canvas drawn with a window of an item's
+texture that wraps: the window's middle at `middle` of the sprite across
+(0..1, wrapped), window[0] of it wide; strips cut where the sprite wraps */
+static void item_draw_window(struct chud_item const *item, float x0, float y0, float x1, float y1, float middle, float alpha)
+{
+	float u_most = (float)item->made_width / (float)item->texture_width, v_most = (float)item->made_height / (float)item->texture_height;
+	pixel32 color = ((pixel32)(255.0f * (alpha < 0.0f ? 0.0f : alpha > 1.0f ? 1.0f : alpha) + 0.5f) << 24) | 0xFFFFFFUL;
+	float start = middle - 0.5f * item->window[0], v0 = 0.5f * (1.0f - item->window[1]) * v_most, v1 = 0.5f * (1.0f + item->window[1]) * v_most;
+	float f = 0.0f;
+	int guard = 0;
+
+	start -= floorf(start);
+	while (f < 1.0f - 1.0e-5f && guard++ < 64)
+	{
+		float u = start + f * item->window[0], whole = floorf(u + 1.0e-6f), f1 = f + 1.0f / 14.0f, ua, ub, xa, xb;
+		float corners[4][2];
+
+		/* (to the sprite's edge at most) */
+		if (start + f1 * item->window[0] > whole + 1.0f)
+			f1 = (whole + 1.0f - start) / item->window[0];
+		if (f1 > 1.0f)
+			f1 = 1.0f;
+		if (f1 <= f + 1.0e-6f)
+			f1 = f + 1.0e-4f;
+		ua = (u - whole) * u_most;
+		ub = (start + f1 * item->window[0] - whole) * u_most;
+		xa = x0 + (x1 - x0) * f;
+		xb = x0 + (x1 - x0) * f1;
+		h3_hud_warp(xa, y0, &corners[0][0], &corners[0][1]);
+		h3_hud_warp(xb, y0, &corners[1][0], &corners[1][1]);
+		h3_hud_warp(xb, y1, &corners[2][0], &corners[2][1]);
+		h3_hud_warp(xa, y1, &corners[3][0], &corners[3][1]);
+		quad_draw(item->texture, (float const (*)[2])corners, ua, v0, ub, v1, color);
+		f = f1;
+	}
+}
+
 /* a line of the stroke font: its cap top at the canvas's (x, y), its cap
 height (canvas units) */
 static void text_draw(char const *text, float x, float y, float height, float const *rgb, float alpha)
@@ -1369,6 +1589,9 @@ static void definition_draw(short local_player_index, long definition, struct ch
 		/* (the HUD's start-up wipe: lines only its animation shows right) */
 		if (!strncmp(widget->name, "init_wipe", 9))
 			continue;
+		/* (ODST: the widgets that "die on active" are its start-up lines) */
+		if (h3_hud.odst && (widget->base_flags & 1))
+			continue;
 		if (!state_holds(widget->state, values->state))
 		{
 			if (log)
@@ -1388,6 +1611,8 @@ static void definition_draw(short local_player_index, long definition, struct ch
 			"dim_lines" animation, here a plain third) */
 			if (values->grenade != NONE && values->grenade_counts[values->grenade] <= 0)
 				alpha = 0.35f;
+			if (h3_hud.odst)
+				alpha *= item->rest_alpha;
 			if (item->kind == CHUD_ITEM_TEXT)
 			{
 				char text[16];
@@ -1410,6 +1635,14 @@ static void definition_draw(short local_player_index, long definition, struct ch
 				float wide = (float)item->crop_width * fabsf(scale[0]), high = (float)item->crop_height * fabsf(scale[1]);
 				float x0 = x - 0.5f * (item->placement.origin[0] + 1.0f) * wide, y0 = y - 0.5f * (item->placement.origin[1] + 1.0f) * high;
 
+				if (h3_hud.odst && item->slides && item->crop)
+				{
+					/* (the compass: the strip's window slid by the heading) */
+					if (!item_bake(item, values, (long)(wide / item->window[0] * h3_hud.view_scale + 0.5f), (long)(high * h3_hud.view_scale + 0.5f)))
+						continue;
+					item_draw_window(item, x0, y0, x0 + wide, y0 + high, input_value(item->render.input, values), alpha);
+					continue;
+				}
 				if (!item->crop || !item_bake(item, values, (long)(wide * h3_hud.view_scale + 0.5f), (long)(high * h3_hud.view_scale + 0.5f)))
 					continue;
 				item_draw_rectangle(item, x0, y0, x0 + wide, y0 + high, scale[0] < 0.0f, scale[1] < 0.0f, alpha);
@@ -1421,7 +1654,7 @@ static void definition_draw(short local_player_index, long definition, struct ch
 					platform_log("h3 hud: %s/%s/%s: shader %d at %.1f %.1f, %.0f x %.0f (sprite %ldx%ld)", d->name, widget->name, item->name,
 						(int)item->render.shader, x0, y0, wide, high, item->crop_width, item->crop_height);
 				/* this engine's blips on Halo 3's motion sensor: its disc's middle */
-				if (widget->special == 6 && i == widget->first_item)
+				if (widget->special == 6 && i == widget->first_item && !h3_hud.odst)
 				{
 					point2d point;
 					float sx, sy;
@@ -1444,6 +1677,28 @@ static long weapon_definition(long definition_index)
 	char token[48];
 	long k, n = 0;
 
+	if (name && h3_hud.odst && !strstr(name, "h3_"))
+	{
+		/* (ODST: its own weapons are not made yet - the player holds the kit's
+		stand-in rifle and pistol -, and a stand-in is shown by the HUD of the
+		ODST weapon of its kind: the assault rifle's, the Automag's, the
+		silenced SMG's. HALO_ODST_HUD_STANDIN=0: this engine's weapon HUD for them) */
+		static char const *const kinds[][2] = { { "assault", "assault_rifle" }, { "magnum", "automag" }, { "pistol", "automag" }, { "smg", "smg_silenced" } };
+
+		if (h3_hud_setting("HALO_ODST_HUD_STANDIN") && !atoi(h3_hud_setting("HALO_ODST_HUD_STANDIN")))
+			return NONE;
+		for (n = 0; n < (long)NUMBEROF(kinds); n++)
+		{
+			if (!strstr(name, kinds[n][0]))
+				continue;
+			for (k = 0; k < h3_hud.weapon_count; k++)
+			{
+				if (!strcmp(h3_hud.weapons[k].name, kinds[n][1]))
+					return h3_hud.weapons[k].definition;
+			}
+		}
+		return NONE;
+	}
 	if (!name || !(at = strstr(name, "h3_")))
 		return NONE;
 	for (at += 3; *at && *at != ' ' && *at != '\\' && n < (long)sizeof(token) - 1; at++)
@@ -1495,6 +1750,13 @@ int h3_hud_draw(
 	boolean campaign = !game_engine_running();
 
 	h3_hud_load();
+	/* (ODST: VISR follows the player's flashlight - the PC's flashlight key,
+	as MCC binds VISR to it - h3_frame.c draws it) */
+	{
+		extern void h3_frame_visr_set(int on);
+
+		h3_frame_visr_set(h3_hud.odst && unit_index != NONE && unit_try_and_get(unit_index) && unit_get_current_flashlight_state(unit_index));
+	}
 	if (!h3_hud.loaded || unit_index == NONE || !(unit = unit_try_and_get(unit_index)))
 		return FALSE;
 	width = (float)(render.camera.viewport_bounds.x1 - render.camera.viewport_bounds.x0);
@@ -1524,6 +1786,14 @@ int h3_hud_draw(
 	if (unit->unit.current_weapon_index != NONE)
 		weapon_index = unit->unit.weapon_object_indices[unit->unit.current_weapon_index];
 
+	values.body = PIN(unit->object.body_vitality, 0.0f, 1.0f);
+	{
+		/* (the compass: the view's heading from the scenario's north, a share
+		of a turn; ODST_COMPASS_PHASE where north lies on the strip) */
+		float yaw = atan2f(render.camera.forward.j, render.camera.forward.i);
+
+		values.camera_yaw = h3_hud.odst ? ODST_COMPASS_PHASE - (yaw - h3_hud.north) / (2.0f * 3.14159265f) : 0.0f;
+	}
 	values.state[CHUD_STATE_BIPED] = 0x0001;
 	values.state[CHUD_STATE_SCREEN] = 0x0001;
 	values.state[CHUD_STATE_SENSOR_RANGE] = 0x0002;
@@ -1546,6 +1816,16 @@ int h3_hud_draw(
 	and the plasma's in the campaign's first missions - the tag test's frames -;
 	and the bit the shield's parts ask) */
 	values.state[CHUD_STATE_GRENADES] = (unsigned short)(campaign ? 0x0302 : 0x0F02);
+	if (h3_hud.odst)
+	{
+		/* (ODST: the PDA closed, first person; the four grenade kinds' places;
+		the health bar's states - "health minor / major / critical", bits 2..4
+		of the same word - once the body is hurt: the globals' health
+		thresholds are all 1, and the bar is not drawn at full health) */
+		values.state[CHUD_STATE_ODST_PDA] = 0x0006;
+		values.state[CHUD_STATE_UNIT] |= 0x0100;
+		values.state[CHUD_STATE_GRENADES] = (unsigned short)(0x0F00 | (values.body < 0.999f ? 0x001C : 0));
+	}
 
 	/* (tests: HALO_H3_HUD_BACKDROP=RRGGBB, the view filled with a colour
 	under the HUD - two of them give the HUD's own colour and alpha a pixel,

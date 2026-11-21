@@ -118,6 +118,13 @@ An ODST map is known by its tag groups (achievements, 'achi'; AI globals,
 'aigl': Halo 3 has neither). HALO_H3_ODST=0: read as Halo 3 (the level
 refused, as before) */
 static boolean h3_odst;
+/* (the lightprobe texture's side: 1024 in every Halo 3 map; ODST's levels
+have smaller ones - Kikowani Station's first structure BSP's is 768 -, which
+read as 1024 came out as bands of rainbow colors. The side is the bitmap
+tag's own; HALO_H3_LIGHTPROBE_SIZE_FIXED=1: 1024 whatever the tag says) */
+static long h3_lightprobe_size = 1024;
+#define H3_LIGHTPROBE_SIZE h3_lightprobe_size
+#define LIGHTPROBE_KEPT h3_lightprobe_size
 
 #define H3_SBSP_FIELD(h3) ((unsigned long)(h3) - (h3_odst ? 0xC : 0))
 #define H3_SBSP_CLUSTER_PORTALS H3_SBSP_FIELD(0x7C)
@@ -216,8 +223,7 @@ enum
 	MAXIMUM_PARTS_PER_GEOMETRY = 32,      /* a model geometry's parts, a model's shaders and regions */
 	/* the H3 lightprobe atlas, kept at its size: 8 slices (two for each of
 	the four spherical harmonics' coefficients), its intensity's 2 */
-	H3_LIGHTPROBE_SIZE = 1024,
-	LIGHTPROBE_KEPT = 1024,
+	H3_LIGHTPROBE_SIZE_STANDARD = 1024,
 	H3_LIGHTPROBE_SLICES = 8,
 	H3_INTENSITY_SLICES = 2,
 	/* the vertices the BSP may hold (the tag cache: about 40 bytes each)
@@ -374,11 +380,20 @@ struct bitmap
 	boolean product;             /* a render method's albedo made one map (bitmap_product_write): sources base, detail, detail 2; source_scales their scales over the base's; product_option its albedo option */
 	short product_option;
 	float product_tint[3];       /* (product options 100, 101: a halogram's self-illumination) its colour times its intensity */
+	boolean sky_illum;           /* (ODST) a sky layer drawn by its self-illumination alone: held, then its light times illum_gain through the sky's atmosphere at the sky's exposure (sky_haze_write) */
+	boolean sky_lit;             /* (ODST) a blended sky layer's albedo made one map: held, then lit by the sky atmosphere's sun (sky_haze_write) */
+	boolean sky_illum_added;     /* (sky_illum) an additive layer: no inscatter */
+	float illum_gain;            /* (sky_illum) what the held texels' light is times: the part of colour x intensity past 1 */
 	boolean hazed;               /* a sky material's map: held (held_rgba) until its haze is known, then written (sky_haze_write) */
 	unsigned char *held_rgba;    /* (hazed) its RGBA at its made size, drawn colours */
 	double haze_sum[7];          /* (hazed) its sky vertices' extinction, inscatter (linear), and their count */
 	boolean cloud;               /* (hazed, mode 5) a sky's cloud held as it is: drawn by its vertices' colours through the atmosphere if they have them (haze_coloured), else brightened as before (sky_haze_write) */
 	boolean haze_coloured;       /* (hazed) its sky vertices have colours: haze_sum's extinction is times them */
+	boolean native;              /* (HALO_H3_NATIVE_BITMAPS) its pixels read from the map where they are used, nothing made or kept at the make (native_bitmap_read) */
+	boolean native_stats;        /* (native) read at the make for its means and alpha alone (bitmap_needs_stats) */
+	boolean stats_known;         /* (native_stats) read: its means and stats_alpha as the whole make has them */
+	boolean stats_alpha;         /* its made texels' alpha under 250 somewhere: made DXT5 (image_encode's choice) */
+	long native_record;          /* (native) its record (native.records) */
 };
 
 struct material
@@ -551,6 +566,8 @@ struct build
 	double sky_extinction_sum;   /* (sky_add, h3/pc-acc) the sky setting's extinction to the sky model's vertices, rgb's mean, summed */
 	long sky_extinction_count;
 	float view_point[3];         /* (the atmosphere's) the level's middle */
+	float start_point[3];        /* (ODST) the player's first starting location: the atmosphere's view point there */
+	boolean start_known;
 	/* (the sky dome as Halo 3 draws it, static_per_vertex_color: its vertices'
 	colour times its albedo through the sky's atmosphere - times the
 	extinction, plus the inscatter -, its triangles drawn into a map
@@ -1772,7 +1789,7 @@ H3_ALIGN static boolean image_decode(unsigned short format, unsigned long w, uns
 
 /* an RGBA image resized (each made texel the average of the source's
 texels it covers, bilinear when it is made larger) */
-H3_ALIGN static void image_resize(unsigned char const *in, unsigned long w, unsigned long h, unsigned char *out,
+H3_ALIGN static void image_resize_reference(unsigned char const *in, unsigned long w, unsigned long h, unsigned char *out,
 	unsigned long nw, unsigned long nh)
 {
 	unsigned long x, y;
@@ -1832,6 +1849,165 @@ H3_ALIGN static void image_resize(unsigned char const *in, unsigned long w, unsi
 			}
 			for (k = 0; k < 4; k++)
 				out[4 * (y * nw + x) + k] = (unsigned char)(total > 0.0f ? sum[k] / total + 0.5f : 0);
+		}
+	}
+}
+
+/* image_resize_reference's texels, its sums made in the same order of the
+same floats - each column's and row's spans and weights worked once, not at
+every texel: the bytes are the same (HALO_H3_RESIZE_CHECK=1 compares the
+two). The same sides and half the sides are copies and fours' means */
+H3_ALIGN static void image_resize_worked(unsigned char const *in, unsigned long w, unsigned long h, unsigned char *out,
+	unsigned long nw, unsigned long nh)
+{
+	struct resize_axis
+	{
+		boolean bilinear;            /* the span under a texel: the middle's two, by a */
+		long at[2];
+		float a;
+		long first, count;           /* (box) its texels from first, their weights in weights[] */
+		long weight_at;
+	};
+	struct resize_axis *xs, *ys;
+	float *weights;
+	long span = (long)(w > nw ? (w + nw - 1) / nw : 1) + 2, spany = (long)(h > nh ? (h + nh - 1) / nh : 1) + 2;
+	unsigned long x, y;
+
+	if (nw == w && nh == h)
+	{
+		/* (one texel of weight 1: v / 1 + 0.5 cut to v) */
+		memcpy(out, in, w * h * 4);
+		return;
+	}
+	if (nw * 2 == w && nh * 2 == h)
+	{
+		/* (four of weight 1: s / 4 + 0.5 cut, exact in floats - (s + 2) / 4) */
+		for (y = 0; y < nh; y++)
+		{
+			unsigned char const *row0 = in + 4 * (2 * y * w), *row1 = row0 + 4 * w;
+			unsigned char *o = out + 4 * y * nw;
+
+			for (x = 0; x < nw; x++, row0 += 8, row1 += 8, o += 4)
+			{
+				int k;
+
+				for (k = 0; k < 4; k++)
+					o[k] = (unsigned char)((row0[k] + row0[4 + k] + row1[k] + row1[4 + k] + 2) >> 2);
+			}
+		}
+		return;
+	}
+	xs = malloc(nw * sizeof(*xs));
+	ys = malloc(nh * sizeof(*ys));
+	weights = malloc(((size_t)nw * span + (size_t)nh * spany) * sizeof(float));
+	if (!xs || !ys || !weights)
+	{
+		free(xs);
+		free(ys);
+		free(weights);
+		image_resize_reference(in, w, h, out, nw, nh);
+		return;
+	}
+	{
+		long next = 0;
+		int axis;
+
+		for (axis = 0; axis < 2; axis++)
+		{
+			unsigned long n = axis ? nh : nw, size = axis ? h : w, i;
+			struct resize_axis *a = axis ? ys : xs;
+
+			for (i = 0; i < n; i++)
+			{
+				float f0 = (float)i * size / n, f1 = (float)(i + 1) * size / n;
+				float c = (i + 0.5f) * size / n - 0.5f;
+				long c0 = (long)floorf(c), s;
+
+				a[i].bilinear = f1 - f0 < 1.0f;
+				a[i].a = c - c0;
+				a[i].at[0] = c0 < 0 ? 0 : c0;
+				a[i].at[1] = c0 + 1 >= (long)size ? (long)size - 1 : c0 + 1;
+				if (a[i].at[0] >= (long)size)
+					a[i].at[0] = (long)size - 1;
+				a[i].first = (long)f0;
+				a[i].count = 0;
+				a[i].weight_at = next;
+				for (s = (long)f0; s < (long)ceilf(f1) && s < (long)size; s++)
+					weights[next + a[i].count++] = fminf(f1, (float)s + 1.0f) - fmaxf(f0, (float)s);
+				next += a[i].count;
+			}
+		}
+	}
+	for (y = 0; y < nh; y++)
+	{
+		struct resize_axis const *ay = &ys[y];
+
+		for (x = 0; x < nw; x++)
+		{
+			struct resize_axis const *ax = &xs[x];
+			float sum[4] = { 0, 0, 0, 0 }, total = 0.0f;
+			int k;
+
+			if (ax->bilinear || ay->bilinear)
+			{
+				int i, j;
+
+				for (j = 0; j < 2; j++)
+				{
+					for (i = 0; i < 2; i++)
+					{
+						float weight = (i ? ax->a : 1.0f - ax->a) * (j ? ay->a : 1.0f - ay->a);
+						unsigned char const *t = in + 4 * (ay->at[j] * w + ax->at[i]);
+
+						for (k = 0; k < 4; k++)
+							sum[k] += weight * t[k];
+						total += weight;
+					}
+				}
+			}
+			else
+			{
+				long sy, sx;
+
+				for (sy = 0; sy < ay->count; sy++)
+				{
+					float wy = weights[ay->weight_at + sy];
+					unsigned char const *row = in + 4 * ((ay->first + sy) * w + ax->first);
+
+					for (sx = 0; sx < ax->count; sx++)
+					{
+						float weight = wy * weights[ax->weight_at + sx];
+
+						if (weight <= 0.0f)
+							continue;
+						for (k = 0; k < 4; k++)
+							sum[k] += weight * row[4 * sx + k];
+						total += weight;
+					}
+				}
+			}
+			for (k = 0; k < 4; k++)
+				out[4 * (y * nw + x) + k] = (unsigned char)(total > 0.0f ? sum[k] / total + 0.5f : 0);
+		}
+	}
+	free(xs);
+	free(ys);
+	free(weights);
+}
+
+H3_ALIGN static void image_resize(unsigned char const *in, unsigned long w, unsigned long h, unsigned char *out,
+	unsigned long nw, unsigned long nh)
+{
+	image_resize_worked(in, w, h, out, nw, nh);
+	if (getenv("HALO_H3_RESIZE_CHECK"))
+	{
+		unsigned char *check = malloc(nw * nh * 4);
+
+		if (check)
+		{
+			image_resize_reference(in, w, h, check, nw, nh);
+			platform_log("h3 level: resize %lux%lu to %lux%lu: %s", w, h, nw, nh, memcmp(check, out, nw * nh * 4) ? "DIFFERENT" : "the same");
+			free(check);
 		}
 	}
 }
@@ -2947,6 +3123,58 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 			}
 		}
 	}
+	/* (ODST) a sky layer that is its self-illumination alone. ODST's skies are
+	stacks of such layers - the fire-lit clouds and flames over Mombasa
+	Streets, the night dome, Tayari Plaza's blue slipspace clouds and horizon
+	band: render methods whose material model is "none" (the kit's
+	material_model_none: diffuse radiance 0) or whose base map is the black
+	stand-in, with self-illumination "simple" (1: map x color x intensity) or
+	"illum_detail" (5: map x detail x 4.59 x color x intensity). They have no
+	base map, so none was drawn. Drawn now as that product, by the render
+	method's blend mode, through the sky's atmosphere at the sky's exposure
+	(sky_haze_write). HALO_ODST_SKY_ILLUM=0: as before */
+	if (h3_odst && t.group_tag == 'rmsh' && strstr(h3_cache_tag_name(cache, tag), "\\sky\\") &&
+		h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0 &&
+		(template_option(build, template_tag, 6) == 5 || template_option(build, template_tag, 6) == 1) &&
+		(template_option(build, template_tag, 4) == 4 || base_tag == NONE || !bitmap_is_real(build, base_tag)) &&
+		env_float("HALO_ODST_SKY_ILLUM", 1.0f) != 0.0f)
+	{
+		float illum_scale[2] = { 1.0f, 1.0f }, illum_detail_scale[2] = { 1.0f, 1.0f }, colour[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		float intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		long illum_tag = shader_texture(build, postprocess, template_tag, "self_illum_map", illum_scale);
+		long illum_detail_tag = shader_texture(build, postprocess, template_tag, "self_illum_detail_map", illum_detail_scale);
+		int option = template_option(build, template_tag, 6) == 5 && bitmap_is_real(build, illum_detail_tag) ? 100 : 101;
+
+		if (illum_tag != NONE && bitmap_is_real(build, illum_tag))
+		{
+			long product = bitmap_product(build, option, illum_tag, illum_scale, illum_detail_tag, illum_detail_scale, NONE, NULL);
+
+			s = &build->shaders[build->shader_count];
+			if (product != NONE)
+			{
+				float gain = 1.0f;
+				int c;
+
+				shader_constant(build, postprocess, template_tag, "self_illum_color", colour);
+				shader_constant(build, postprocess, template_tag, "self_illum_intensity", intensity);
+				for (c = 0; c < 3; c++)
+					gain = fmaxf(gain, colour[c] * intensity[0]);
+				for (c = 0; c < 3; c++)
+					build->bitmaps[product].product_tint[c] = colour[c] * intensity[0] / gain;
+				build->bitmaps[product].sky_illum = TRUE;
+				build->bitmaps[product].sky_illum_added = blend_mode == 1;
+				build->bitmaps[product].illum_gain = gain;
+				s->bitmap = product;
+				base_tag = illum_tag;
+				base_scale[0] = illum_scale[0];
+				base_scale[1] = illum_scale[1];
+				detail_tag = NONE;
+				platform_log("h3 level: %s: a sky layer drawn by its self-illumination (%s%s, color %.3f %.3f %.3f x %.2f, blend %ld, template %s)", name,
+					tag_short_name(h3_cache_tag_name(cache, illum_tag)), option == 100 ? " x its detail" : "", colour[0], colour[1], colour[2],
+					intensity[0], blend_mode, tag_short_name(h3_cache_tag_name(cache, template_tag)));
+			}
+		}
+	}
 	/* (a surface of a colour alone, its bump map its only texture: a lake's
 	bed - not the invisible z_ ones) */
 	if (base_tag == NONE && t.group_tag == 'rmsh' && strncmp(name, "z_", 2) && strstr(name, "lake"))
@@ -2974,7 +3202,7 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 	/* (a blended material of more than one map: its albedo made one map,
 	this engine's transparent shader's - Guardian's canopy, Valhalla's
 	horizon clouds: their masks drawn alone were flat grey and white cards) */
-	if (base_tag != NONE && t.group_tag == 'rmsh' && !s->water && (blend_mode == 1 || blend_mode == 2 || blend_mode == 3 || blend_mode == 5))
+	if (base_tag != NONE && t.group_tag == 'rmsh' && !s->water && s->bitmap == NONE && (blend_mode == 1 || blend_mode == 2 || blend_mode == 3 || blend_mode == 5))
 	{
 		long product = bitmap_product(build, template_option(build, template_tag, 0), base_tag, base_scale, detail_tag, detail_scale,
 			detail2_tag, detail2_scale);
@@ -2984,6 +3212,12 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 			s->bitmap = product;
 			if (getenv("HALO_H3_DEBUG"))
 				platform_log("h3 level: %s: its albedo made one map (option %d)", name, template_option(build, template_tag, 0));
+			/* (ODST: a sky's blended albedo layer - Mombasa Streets' cloud deck -
+			was drawn unlit, at night a bright grey storm. Lit by the sky
+			atmosphere's sun color, at most 1: nothing at night.
+			HALO_ODST_CLOUD_SUN=0: as before) */
+			if (h3_odst && strstr(h3_cache_tag_name(cache, tag), "\\sky\\") && env_float("HALO_ODST_CLOUD_SUN", 1.0f) != 0.0f)
+				build->bitmaps[product].sky_lit = TRUE;
 		}
 	}
 	/* (h3/light-1) the material's tint, the base map made in it: Halo 3's
@@ -6037,7 +6271,8 @@ enum direct_range_kind
 	_direct_range_memory,           /* memory: the C heap's, freed with free */
 	_direct_range_pack,             /* h2kit.pack's data at pack_offset */
 	_direct_range_kept,             /* memory: the kept pieces' (kept_alloc), let go all at once */
-	_direct_range_in_place          /* memory: the tag cache, where the loader reads it to (the BSP): nothing to copy, nothing freed */
+	_direct_range_in_place,         /* memory: the tag cache, where the loader reads it to (the BSP): nothing to copy, nothing freed */
+	_direct_range_native_bitmap     /* a native bitmap's pixels, read from the map when asked (native_bitmap_read): its record at pack_offset */
 };
 
 struct direct_range
@@ -6062,6 +6297,55 @@ static struct
 	FILE *pack;                     /* h2kit.pack, open for the kit's data */
 	unsigned long kept_bytes;       /* (the log) memory kept */
 } direct = { PTHREAD_MUTEX_INITIALIZER };
+
+/* (HALO_H3_NATIVE_BITMAPS) the level's bitmaps read where they are used:
+each one's record - the bitmap as planned, its lit base's scale, what its
+tag says it is - and the map, kept open for their reads (the cache file
+thread's alone once the level is made); let go with the virtual file */
+static struct
+{
+	struct h3_cache *cache;
+	struct native_bitmap
+	{
+		struct bitmap source;
+		float scale_mean;
+		boolean scaled;
+		unsigned long size;
+		unsigned short width, height, format, mipmaps;
+		unsigned long tag_datum;    /* its bitmap tag in the made level (h3_level_native_bitmaps_warm) */
+	} *records;
+	long count, capacity;
+	/* (the log) */
+	long reads, failures, mismatches;
+	unsigned long long read_us, most_us, read_bytes;
+} native;
+
+/* (the cache file thread's texture reads of native bitmaps) made by workers
+beside it, not one after another on it: a read parked (h3_level_direct_park)
+lets its request go, and a worker finishes it - cache_file_request_finish,
+as Halo 2's derived bitmaps' are. Not a blocking read. HALO_H3_NATIVE_WORKERS:
+how many (6; 0: on the cache file thread) */
+enum { NATIVE_WORKERS_MAXIMUM = 16 };
+
+struct native_job
+{
+	long record;
+	unsigned long start, size, zeros;   /* the bitmap's bytes from start, then zeros */
+	unsigned char *out;
+	void *completion;
+	struct native_job *next;
+};
+
+static struct
+{
+	pthread_mutex_t lock;               /* the queue, the counts, native's log counts */
+	pthread_cond_t wake, idle;
+	pthread_mutex_t read_lock;          /* native.cache's reads */
+	int count;
+	boolean started;
+	struct native_job *head, *tail;
+	long queued, running;
+} native_workers = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, PTHREAD_COND_INITIALIZER, PTHREAD_MUTEX_INITIALIZER };
 
 /* (h3vita) what the virtual file keeps in memory for the game - the pixels,
 the lightmaps, the BSP: 30-70 MB - lives in memory blocks of its own
@@ -6162,6 +6446,8 @@ H3_ALIGN static void kept_free_all(void)
 	memset(&kept, 0, sizeof(kept));
 }
 
+H3_ALIGN static void native_workers_drain(void);
+
 /* (under the lock, or before any read) every range let go, the pack closed */
 H3_ALIGN static void direct_ranges_free(void)
 {
@@ -6173,6 +6459,15 @@ H3_ALIGN static void direct_ranges_free(void)
 			free(direct.ranges[i].memory);
 	}
 	kept_free_all();
+	native_workers_drain();
+	if (native.reads || native.failures)
+		platform_log("h3 level: native bitmaps: %ld reads where they were used in %.0f ms (the longest %.1f ms), %llu KB made; the map's "
+			"pages %llu KB inflated, %lu KB of access points; %ld failed, %ld not as their tags said", native.reads, native.read_us / 1e3,
+			native.most_us / 1e3, native.read_bytes / 1024, h3_cache_access_inflated(native.cache) / 1024,
+			h3_cache_access_bytes(native.cache) / 1024, native.failures, native.mismatches);
+	h3_cache_close(native.cache);
+	free(native.records);
+	memset(&native, 0, sizeof(native));
 	free(direct.ranges);
 	direct.ranges = NULL;
 	direct.range_count = direct.range_capacity = 0;
@@ -6289,6 +6584,15 @@ H3_ALIGN static void stream_put_pack(struct stream *s, unsigned long pack_offset
 	s->total += size;
 }
 
+/* size bytes of a native bitmap's pixels (its record) at the stream's end,
+made from the map when asked */
+H3_ALIGN static void stream_put_native(struct stream *s, long record, unsigned long size)
+{
+	if (!s->failed && !direct_range_add(CACHE_HEADER_SIZE + s->total, size, _direct_range_native_bitmap, NULL, (unsigned long)record))
+		s->failed = TRUE;
+	s->total += size;
+}
+
 H3_ALIGN static void stream_pad(struct stream *s, unsigned long alignment)
 {
 	while ((CACHE_HEADER_SIZE + s->total) & (alignment - 1))
@@ -6316,6 +6620,19 @@ static unsigned long heap_in_use(void)
 }
 #endif
 static unsigned long heap_base, heap_peak;
+
+/* (the log) where a make's time goes, microseconds: the level's read (of it
+the pages' reads - their inflating and the requests' work -, the bitmaps'
+pixels made from what was read, and the made albedos and terrains), the
+gather, the lighting, the sky's maps, the sandbox, the tags' writes; and the
+bitmaps' reads at the make, their bytes */
+static struct make_times
+{
+	unsigned long long read, pages, bitmaps, products, gather, light, sky, sandbox, writes;
+	unsigned long long decode, resize;
+	long bitmap_reads;
+	unsigned long long bitmap_read_bytes;
+} make_times;
 /* (h3vita, HALO_H3_HEAP_LOG=1) each sample logged with the builder's heap's
 figures (h2_build_heap.h: the Vita tier's; 0 on the desktop) and its line:
 where the make's peak lies */
@@ -6665,15 +6982,12 @@ H3_ALIGN static unsigned char *bump_p8_make(unsigned char const *rgba, unsigned 
 	return out;
 }
 
-/* a bitmap's pixels read: into the file (uncompressed ones swizzled as
-this engine's Xbox textures are; water's tinted) */
-H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned char *p)
+/* whether a bitmap's alpha is let go (a DXT3/5 whose alpha no shader
+draws: made DXT1, half its bytes - Halo 3 keeps specular masks there;
+HALO_H3_KEEP_ALPHA keeps them), and whether it is made again (b->convert,
+its made sides): a forced alpha, or that DXT1, are made again at its size */
+H3_ALIGN static boolean bitmap_convert_decide(struct bitmap *b)
 {
-	struct stream *stream = build->stream;
-	unsigned long got = b->size;
-	unsigned char *made = NULL;
-	/* (a DXT3/5 whose alpha no shader draws: made DXT1, half its bytes -
-	Halo 3 keeps specular masks there; HALO_H3_KEEP_ALPHA keeps them) */
 	boolean opaque = !b->needs_alpha && !b->tint && b->mode != 4 && b->mode != 5 && !getenv("HALO_H3_KEEP_ALPHA");
 
 	if (b->force_alpha && !b->convert)
@@ -6688,6 +7002,34 @@ H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned 
 		b->made_width = b->width;
 		b->made_height = b->height;
 	}
+	return opaque;
+}
+
+/* a bitmap's pixels made from what was read, p (its b->size bytes, worked
+in place: uncompressed ones swizzled as this engine's Xbox textures are,
+water's tinted): the bytes to write returned (p, made or a stand-in), their
+count in *got_out, what to free after in *made_out. NULL: none to write - a
+sky's map held for its haze, or (stats) the read's means and alpha alone
+wanted: b->mean and b->stats_alpha set, as the whole make would have them,
+nothing encoded. scale_mean: a lit base's (mode 3) detail's mean lightness,
+NULL none. The make's (bitmap_got) and a native bitmap's read where it is
+used (native_bitmap_read) are this one code, so the two are the same bytes */
+H3_ALIGN static unsigned char *bitmap_made(struct bitmap *b, float const *scale_mean, boolean stats, unsigned char *p,
+	unsigned long *got_out, unsigned char **made_out)
+{
+	unsigned long got = b->size;
+	unsigned char *made = NULL;
+	boolean opaque = bitmap_convert_decide(b);
+
+	if (stats && !b->convert)
+	{
+		/* (as it is: no means, its format its own) */
+		b->stats_known = TRUE;
+		b->stats_alpha = FALSE;
+		*got_out = 0;
+		*made_out = NULL;
+		return NULL;
+	}
 	if (b->convert)
 	{
 		unsigned char *rgba = malloc((unsigned long)b->width * b->height * 4);
@@ -6695,13 +7037,19 @@ H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned 
 		unsigned long made_size;
 		unsigned short format, mipmaps;
 
-		if (rgba && resized && (b->mode == 7 && b->format == 33 ? bc5_signed_decode(b->width, b->height, p, got, rgba) :
-			image_decode(b->format, b->width, b->height, p, got, rgba)))
+		unsigned long long at = vita_host_time_us();
+		boolean decoded = rgba && resized && (b->mode == 7 && b->format == 33 ? bc5_signed_decode(b->width, b->height, p, got, rgba) :
+			image_decode(b->format, b->width, b->height, p, got, rgba));
+
+		make_times.decode += vita_host_time_us() - at;
+		if (decoded)
 		{
 			unsigned long n = (unsigned long)b->made_width * b->made_height, i;
 			double sum[4] = { 0, 0, 0, 0 };
 
+			at = vita_host_time_us();
 			image_resize(rgba, b->width, b->height, resized, b->made_width, b->made_height);
+			make_times.resize += vita_host_time_us() - at;
 			{
 				unsigned char tables[3][256];
 
@@ -6794,7 +7142,7 @@ H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned 
 				/* (a detail: its colours over its mean lightness, a half on
 				average; a lit base: times 4.59 times its detail's mean) */
 				float factor = b->mode == 1 ? (b->mean[3] > 0.01f ? 0.5f / b->mean[3] : 1.0f) :
-					b->scale_source != NONE ? detail_multiplier_drawn() * build->bitmaps[b->scale_source].mean[3] : 1.0f;
+					scale_mean ? detail_multiplier_drawn() * *scale_mean : 1.0f;
 
 				for (i = 0; i < n; i++)
 				{
@@ -6810,12 +7158,30 @@ H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned 
 						resized[4 * i + 3] = 255;
 				}
 			}
+			if (stats)
+			{
+				/* (the read's means and alpha alone: image_encode's choice of
+				DXT5 - a texel's alpha under 250 - as it would be made) */
+				unsigned long k;
+
+				b->stats_alpha = FALSE;
+				for (k = 0; resized && k < n && !b->stats_alpha; k++)
+					b->stats_alpha = resized[4 * k + 3] < 250;
+				b->stats_known = TRUE;
+				free(rgba);
+				free(resized);
+				*got_out = 0;
+				*made_out = NULL;
+				return NULL;
+			}
 			if (resized && b->hazed)
 			{
 				/* (held for its haze: sky_haze_write) */
 				b->held_rgba = resized;
 				free(rgba);
-				return;
+				*got_out = 0;
+				*made_out = NULL;
+				return NULL;
 			}
 			if (resized && b->mode == 7)
 			{
@@ -6972,15 +7338,444 @@ H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned 
 			b->mipmaps = 0;
 		}
 	}
+	*got_out = got;
+	*made_out = made;
+	return p;
+}
+
+/* a bitmap's pixels read at the make: made (bitmap_made) into the file */
+H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned char *p)
+{
+	struct stream *stream = build->stream;
+	float scale_mean = b->scale_source != NONE ? build->bitmaps[b->scale_source].mean[3] : 0.0f;
+	unsigned char *made = NULL, *bytes;
+	unsigned long got = 0;
+
+	bytes = bitmap_made(b, b->scale_source != NONE ? &scale_mean : NULL, FALSE, p, &got, &made);
+	if (!bytes)
+		return;
 	stream_pad(stream, 0x80);
 	b->file_offset = stream_offset(stream);
 	b->file_size = got;
-	stream_put(stream, p, got);
+	stream_put(stream, bytes, got);
 	free(made);
 	b->written = TRUE;
 	build->result->bitmap_bytes += got;
 	if (getenv("HALO_H3_DEBUG"))
 		fprintf(stderr, "h3 level: bitmap written %lu %ux%u %s\n", got, b->width, b->height, b->path);
+}
+
+/* ---------- private code: Halo 3's bitmaps read where they are used
+
+(on; HALO_H3_NATIVE_BITMAPS=0: made as before) A level's bitmap is not read, made or kept by
+the make: its tag says the pixels bitmap_made will make of it, the virtual
+file holds a range of that size that names it (_direct_range_native_bitmap),
+and when the texture cache reads that range (the cache file thread,
+h3_level_direct_read) its pixels are read from the map's own page there -
+h3_cache_page_range_read, the map kept open for it - and made by the same
+bitmap_made, so its bytes are the make's. Not these: the made ones (a
+terrain's composite, an albedo product, the sky's hazed maps, the water's
+cube and slope sheet), and the sources and means those are made of (modes
+2 and 6, a detail kept for a terrain). A bitmap whose made format hangs on
+its texels' alpha (DXT1 or DXT5) or whose mean the make uses (a lit base's
+detail, a shader's base map: the level's albedo and so its exposure) is read
+at the make for those alone (native_stats): decoded and measured, not
+encoded, nothing kept */
+
+H3_ALIGN static boolean native_bitmaps_wanted(void)
+{
+	char const *setting = getenv("HALO_H3_NATIVE_BITMAPS");
+
+	return !setting || atoi(setting) != 0;
+}
+
+H3_ALIGN static boolean bitmap_native_eligible(struct bitmap const *b)
+{
+	/* (HALO_H3_NATIVE_MODES: a mask of the modes read so - a test knob) */
+	char const *modes = getenv("HALO_H3_NATIVE_MODES");
+
+	if (modes && !((strtoul(modes, NULL, 0) >> b->mode) & 1))
+		return FALSE;
+	return !b->generated && !b->composite && !b->product && b->mode != 2 && b->mode != 6 && !b->hazed && !b->keep && !b->kept &&
+		!b->held_rgba && b->h3_tag != NONE && b->page != NONE && b->size > 0;
+}
+
+/* the pixels bitmap_made will make of b, set in b as its tag says them -
+its sides, format, levels and bytes (file_size) -, from what is known
+before they are read (stats_alpha once a stats read found it); FALSE: its
+format hangs on its texels, not read yet */
+H3_ALIGN static boolean bitmap_shape(struct bitmap *b)
+{
+	boolean opaque = bitmap_convert_decide(b);
+	unsigned long size;
+
+	if (b->convert)
+	{
+		unsigned long lw, lh, total = 0;
+		short levels = 0;
+
+		if (b->mode == 7)
+		{
+			/* (bump_p8_make: P8, every level down to 1 x 1, swizzled) */
+			for (lw = b->made_width, lh = b->made_height; ; lw = lw > 1 ? lw / 2 : 1, lh = lh > 1 ? lh / 2 : 1)
+			{
+				total += lw * lh;
+				levels++;
+				if (lw == 1 && lh == 1)
+					break;
+			}
+			b->width = b->made_width;
+			b->height = b->made_height;
+			b->format = 17;
+			b->mipmaps = (unsigned short)(levels - 1);
+			b->swizzled = TRUE;
+			size = total;
+		}
+		else if (b->mode == 4)
+		{
+			/* (the water's ripples: A8R8G8B8, 4 levels at most, 16 the least) */
+			if (b->made_width == b->made_height)
+			{
+				for (lw = b->made_width; lw >= 16 && levels < 4; lw /= 2, levels++)
+					total += lw * lw * 4;
+				b->width = b->made_width;
+				b->height = b->made_height;
+				b->format = 11;
+				b->mipmaps = (unsigned short)(levels - 1);
+				b->swizzled = TRUE;
+				size = total;
+			}
+			else
+			{
+				/* (not made: the grey stand-in) */
+				b->width = b->height = 4;
+				b->format = 14;
+				b->mipmaps = 0;
+				size = 8;
+			}
+		}
+		else
+		{
+			unsigned long mw, mh;
+			boolean dxt5;
+
+			/* (image_encode's DXT5 when a texel's alpha is under 250: a
+			detail's alpha is made 255; else a forced alpha; else an opaque
+			one's 255; else its texels') */
+			if (b->mode == 1)
+				dxt5 = FALSE;
+			else if (b->force_alpha)
+				dxt5 = b->force_alpha < 250;
+			else if (opaque)
+				dxt5 = FALSE;
+			else if (b->stats_known)
+				dxt5 = b->stats_alpha;
+			else
+				return FALSE;
+			for (mw = b->made_width, mh = b->made_height; ; mw /= 2, mh /= 2)
+			{
+				total += ((mw + 3) / 4) * ((mh + 3) / 4) * (dxt5 ? 16 : 8);
+				if (mw <= 4 || mh <= 4)
+					break;
+				levels++;
+			}
+			b->width = b->made_width;
+			b->height = b->made_height;
+			b->format = dxt5 ? 16 : 14;
+			b->mipmaps = (unsigned short)levels;
+			size = total;
+		}
+	}
+	else
+		size = b->size;
+	/* (a detail object's sprite: its top level alone) */
+	if (b->sprite && b->mipmaps && b->format >= 14 && b->format <= 16 && !b->swizzled)
+	{
+		unsigned long top = mip_bytes(b->format, b->width, b->height);
+
+		if (top && top < size)
+		{
+			size = top;
+			b->mipmaps = 0;
+		}
+	}
+	b->file_size = size;
+	return TRUE;
+}
+
+/* whether a native bitmap is read at the make for its means and alpha: its
+made format hangs on its texels', or the make uses its mean - a lit base's
+detail (mode 3's scale), a terrain's material (its composite), a shader's
+base map (the level's albedo, level_albedo). Only one made again has means (an as-it-is DXT has none) */
+H3_ALIGN static boolean bitmap_needs_stats(struct build *build, long index)
+{
+	struct bitmap copy = build->bitmaps[index];
+	long i;
+
+	bitmap_convert_decide(&copy);
+	if (!copy.convert)
+		return FALSE;
+	copy.stats_known = FALSE;
+	if (!bitmap_shape(&copy))
+		return TRUE;
+	for (i = 0; i < build->bitmap_count; i++)
+	{
+		struct bitmap const *o = &build->bitmaps[i];
+		int k;
+
+		if (o->scale_source == index)
+			return TRUE;
+		/* (a terrain's material: its composite takes its mean) */
+		for (k = 0; o->composite && k < 6; k++)
+		{
+			if (o->sources[k] == index || (k < 4 && o->detail_sources[k] == index))
+				return TRUE;
+		}
+	}
+	for (i = 0; i < build->shader_count; i++)
+	{
+		if (build->shaders[i].bitmap == index)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* (a native_stats bitmap read at the make) its means and alpha */
+H3_ALIGN static void bitmap_stats_got(struct build *build, struct bitmap *b, unsigned char *p)
+{
+	float scale_mean = b->scale_source != NONE ? build->bitmaps[b->scale_source].mean[3] : 0.0f;
+	unsigned char *made = NULL;
+	unsigned long got = 0;
+
+	bitmap_made(b, b->scale_source != NONE ? &scale_mean : NULL, TRUE, p, &got, &made);
+	free(made);
+}
+
+H3_ALIGN static void stream_put_native(struct stream *s, long record, unsigned long size);
+
+/* the level's native bitmaps put in the virtual file: each one's tag fields
+as bitmap_made will make it, its range naming its record (the bitmap as it
+was planned, before those fields were set). FALSE: out of memory, or one's
+pixels not known (a stats read missing) */
+H3_ALIGN static boolean native_bitmaps_place(struct build *build)
+{
+	long i, placed = 0, stats = 0;
+	unsigned long bytes = 0;
+
+	for (i = 0; i < build->bitmap_count; i++)
+	{
+		struct bitmap *b = &build->bitmaps[i];
+		struct bitmap source;
+		struct native_bitmap *n;
+
+		if (!b->native)
+			continue;
+		source = *b;
+		if (!bitmap_shape(b))
+		{
+			platform_log("h3 level: native bitmap %s: its format not known (no stats read)", b->path);
+			return FALSE;
+		}
+		if (native.count >= native.capacity)
+		{
+			long capacity = native.capacity ? 2 * native.capacity : 256;
+			struct native_bitmap *grown = realloc(native.records, (size_t)capacity * sizeof(*grown));
+
+			if (!grown)
+				return FALSE;
+			native.records = grown;
+			native.capacity = capacity;
+		}
+		n = &native.records[native.count];
+		memset(n, 0, sizeof(*n));
+		n->source = source;
+		n->scaled = source.scale_source != NONE;
+		n->scale_mean = n->scaled ? build->bitmaps[source.scale_source].mean[3] : 0.0f;
+		n->size = b->file_size;
+		n->width = b->width;
+		n->height = b->height;
+		n->format = b->format;
+		n->mipmaps = b->mipmaps;
+		stream_pad(build->stream, 0x80);
+		b->file_offset = stream_offset(build->stream);
+		stream_put_native(build->stream, native.count, b->file_size);
+		b->native_record = native.count;
+		native.count++;
+		b->written = TRUE;
+		placed++;
+		stats += b->native_stats;
+		bytes += b->file_size;
+	}
+	build->result->native_bitmaps = placed;
+	build->result->native_bitmap_bytes = (long)bytes;
+	platform_log("h3 level: native bitmaps: %ld of %ld read from the map where they are used (%lu KB, none of it kept); %ld of them "
+		"read at the make for their means and alpha alone", placed, build->bitmap_count, bytes / 1024, stats);
+	return TRUE;
+}
+
+/* (the cache file thread) size bytes from start of a native bitmap's
+pixels into out: read from the map's page, made by bitmap_made */
+H3_ALIGN static boolean native_bitmap_read(long record, unsigned long start, unsigned long size, unsigned char *out)
+{
+	struct native_bitmap const *n;
+	struct bitmap b;
+	unsigned char *source, *made = NULL, *bytes = NULL;
+	unsigned long got = 0, k;
+	unsigned long long began = vita_host_time_us(), took;
+	boolean ok;
+
+	if (record < 0 || record >= native.count || !native.cache)
+	{
+		memset(out, 0, size);
+		return FALSE;
+	}
+	n = &native.records[record];
+	b = n->source;
+	source = malloc(b.size + 1);
+	/* (the map's reads one at a time - the cache and its access points are
+	one reader's -, the making beside the other workers') */
+	pthread_mutex_lock(&native_workers.read_lock);
+	ok = source && h3_cache_page_range_read(native.cache, b.page, b.offset, b.size, source);
+	pthread_mutex_unlock(&native_workers.read_lock);
+	if (ok)
+		bytes = bitmap_made(&b, n->scaled ? &n->scale_mean : NULL, FALSE, source, &got, &made);
+	if (!ok || !bytes)
+	{
+		pthread_mutex_lock(&native_workers.lock);
+		native.failures++;
+		pthread_mutex_unlock(&native_workers.lock);
+		if (native.failures <= 8)
+			platform_log("h3 level: native bitmap %s: its pixels could not be read from the map", b.path);
+		memset(out, 0, size);
+		free(source);
+		free(made);
+		return FALSE;
+	}
+	if (got != n->size || b.format != n->format || b.width != n->width || b.height != n->height || b.mipmaps != n->mipmaps)
+	{
+		pthread_mutex_lock(&native_workers.lock);
+		native.mismatches++;
+		pthread_mutex_unlock(&native_workers.lock);
+		if (native.mismatches <= 8)
+			platform_log("h3 level: native bitmap %s: made %lu bytes %ux%u format %d, %d levels; its tag says %lu bytes %ux%u format %d, %d levels",
+				b.path, got, b.width, b.height, (int)b.format, (int)b.mipmaps, n->size, n->width, n->height, (int)n->format, (int)n->mipmaps);
+	}
+	for (k = 0; k < size; k++)
+		out[k] = start + k < got ? bytes[start + k] : 0;
+	free(source);
+	free(made);
+	took = vita_host_time_us() - began;
+	pthread_mutex_lock(&native_workers.lock);
+	native.reads++;
+	native.read_us += took;
+	if (took > native.most_us)
+		native.most_us = took;
+	native.read_bytes += got;
+	if (native.reads == 16 || native.reads == 64 || native.reads == 256 || !(native.reads & 1023))
+	{
+		platform_log("h3 level: native bitmaps: %ld reads where they were used in %.0f ms (the longest %.1f ms), %llu KB made; the map's "
+			"pages %llu KB inflated, %lu KB of access points; %ld failed, %ld not as their tags said", native.reads, native.read_us / 1e3,
+			native.most_us / 1e3, native.read_bytes / 1024, h3_cache_access_inflated(native.cache) / 1024,
+			h3_cache_access_bytes(native.cache) / 1024, native.failures, native.mismatches);
+	}
+	pthread_mutex_unlock(&native_workers.lock);
+	if (getenv("HALO_H3_NATIVE_LOG"))
+		platform_log("h3 level: native bitmap read: %s, %lu bytes in %.1f ms", b.path, got, took / 1e3);
+	return TRUE;
+}
+
+void cache_file_request_finish(void *completion_flag, int ok);
+
+H3_ALIGN static void *native_worker(void *unused)
+{
+	(void)unused;
+	for (;;)
+	{
+		struct native_job *job;
+		boolean ok;
+
+		pthread_mutex_lock(&native_workers.lock);
+		while (!native_workers.head)
+			pthread_cond_wait(&native_workers.wake, &native_workers.lock);
+		job = native_workers.head;
+		native_workers.head = job->next;
+		if (!native_workers.head)
+			native_workers.tail = NULL;
+		native_workers.queued--;
+		native_workers.running++;
+		pthread_mutex_unlock(&native_workers.lock);
+		if (getenv("HALO_H3_NATIVE_LOG"))
+			platform_log("h3 level: native worker: record %ld, %lu bytes from %lu", job->record, job->size, job->start);
+		ok = native_bitmap_read(job->record, job->start, job->size, job->out);
+		if (job->zeros)
+			memset(job->out + job->size, 0, job->zeros);
+		cache_file_request_finish(job->completion, ok);
+		free(job);
+		pthread_mutex_lock(&native_workers.lock);
+		native_workers.running--;
+		if (!native_workers.running && !native_workers.head)
+			pthread_cond_broadcast(&native_workers.idle);
+		pthread_mutex_unlock(&native_workers.lock);
+	}
+	return NULL;
+}
+
+H3_ALIGN static int native_workers_wanted(void)
+{
+	char const *setting = getenv("HALO_H3_NATIVE_WORKERS");
+	int count = setting ? atoi(setting) : 6;
+
+	return count < 0 ? 0 : count > NATIVE_WORKERS_MAXIMUM ? NATIVE_WORKERS_MAXIMUM : count;
+}
+
+/* the workers started (once); FALSE: none */
+H3_ALIGN static boolean native_workers_start(void)
+{
+	int i, wanted;
+
+	if (native_workers.started)
+		return native_workers.count > 0;
+	native_workers.started = TRUE;
+	wanted = native_workers_wanted();
+	/* (the curve tables made before there are several makers; the bump
+maker's lookup, made by its first maker, is the same whoever makes it) */
+	curve_table(3);
+	curve_table(5);
+	for (i = 0; i < wanted; i++)
+	{
+		pthread_t thread;
+		pthread_attr_t attributes;
+
+		pthread_attr_init(&attributes);
+		pthread_attr_setstacksize(&attributes, 1 << 20);
+		pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+		if (pthread_create(&thread, &attributes, native_worker, NULL) == 0)
+			native_workers.count++;
+		pthread_attr_destroy(&attributes);
+	}
+	platform_log("h3 level: native bitmaps: %d workers make their reads", native_workers.count);
+	return native_workers.count > 0;
+}
+
+/* (direct_ranges_free, the virtual file let go) the reads not begun failed,
+those begun waited for */
+H3_ALIGN static void native_workers_drain(void)
+{
+	struct native_job *job, *next;
+
+	pthread_mutex_lock(&native_workers.lock);
+	job = native_workers.head;
+	native_workers.head = native_workers.tail = NULL;
+	native_workers.queued = 0;
+	for (; job; job = next)
+	{
+		next = job->next;
+		cache_file_request_finish(job->completion, FALSE);
+		free(job);
+	}
+	while (native_workers.running)
+		pthread_cond_wait(&native_workers.idle, &native_workers.lock);
+	pthread_mutex_unlock(&native_workers.lock);
 }
 
 /* the sky as Halo 3's atmosphere draws it at an elevation (radians): the
@@ -7175,7 +7970,48 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 			extinction[1], extinction[2], inscatter[0], inscatter[1], inscatter[2], b->haze_sum[6],
 			b->cloud ? b->haze_coloured ? ", a cloud by its vertices' colours" : ", a cloud brightened" : "");
 		n = (unsigned long)b->made_width * b->made_height;
-		if (b->cloud && !(b->haze_coloured && b->haze_sum[6] > 0.0))
+		if (b->sky_illum)
+		{
+			/* (ODST: a self-illuminated sky layer - its light through the sky's
+			atmosphere at the sky's exposure; an added layer takes no inscatter) */
+			float exposure = sky_exposure_of(build);
+
+			for (j = 0; j < n; j++)
+			{
+				for (k = 0; k < 3; k++)
+				{
+					float light = b->held_rgba[4 * j + k] / 255.0f;
+					float v = light * light * b->illum_gain * extinction[k] * exposure;
+
+					if (!b->sky_illum_added)
+						v += inscatter[k];
+					v = sqrtf(v);
+					b->held_rgba[4 * j + k] = (unsigned char)(v > 1.0f ? 255.0f : v * 255.0f + 0.5f);
+				}
+			}
+		}
+		else if (b->sky_lit)
+		{
+			float exposure = sky_exposure_of(build);
+
+			for (j = 0; j < n; j++)
+			{
+				for (k = 0; k < 3; k++)
+				{
+					float light = b->held_rgba[4 * j + k] / 255.0f;
+					float sun = build->atmosphere_sky.on ? build->atmosphere_sky.sun_intensity[k] : 1.0f;
+					/* (what lights the sky's layers when the sun is out is not in any
+					tag read: a floor, HALO_ODST_SKY_AMBIENT - a STAND-IN fitted to
+					Mombasa Streets' cloud deck in ODST's own game) */
+					float floor = env_float("HALO_ODST_SKY_AMBIENT", 0.03f);
+					float v = light * light * (sun < floor ? floor : sun > 1.0f ? 1.0f : sun) * extinction[k] * exposure + inscatter[k];
+
+					v = sqrtf(v);
+					b->held_rgba[4 * j + k] = (unsigned char)(v > 1.0f ? 255.0f : v * 255.0f + 0.5f);
+				}
+			}
+		}
+		else if (b->cloud && !(b->haze_coloured && b->haze_sum[6] > 0.0))
 		{
 			/* (a cloud whose vertices have no colours: brightened, as before) */
 			float factor = env_float("HALO_H3_CLOUD_BRIGHTNESS", 2.2f);
@@ -7186,6 +8022,17 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 				{
 					float v = b->white ? 235.0f : b->held_rgba[4 * j + k] * (b->additive ? b->held_rgba[4 * j + 3] / 255.0f *
 						env_float("HALO_H3_CLOUD_ADDITIVE", 0.3f) : factor);
+
+					/* (ODST: a cloud is lit by its sky's sun - none at night: Mombasa
+					Streets' cloud deck was drawn as a bright grey storm. The
+					brightening times the sky atmosphere's sun color, at most 1.
+					HALO_ODST_CLOUD_SUN=0: as before) */
+					if (h3_odst && build->atmosphere_sky.on && env_float("HALO_ODST_CLOUD_SUN", 1.0f) != 0.0f)
+					{
+						float sun = build->atmosphere_sky.sun_intensity[k];
+
+						v *= sqrtf(sun < 0.0f ? 0.0f : sun > 1.0f ? 1.0f : sun);
+					}
 
 					b->held_rgba[4 * j + k] = (unsigned char)(v > 255.0f ? 255.0f : v);
 				}
@@ -8133,10 +8980,20 @@ H3_ALIGN static void request_done(void *context, struct h3_page_request *r)
 			break;
 		}
 		case REQUEST_BITMAP:
-			bitmap_got(build, &build->bitmaps[c->index], r->out);
+		{
+			unsigned long long at = vita_host_time_us();
+
+			if (build->bitmaps[c->index].native)
+				bitmap_stats_got(build, &build->bitmaps[c->index], r->out);
+			else
+				bitmap_got(build, &build->bitmaps[c->index], r->out);
+			make_times.bitmaps += vita_host_time_us() - at;
+			make_times.bitmap_reads++;
+			make_times.bitmap_read_bytes += r->size;
 			free(r->out);
 			r->out = NULL;
 			break;
+		}
 		case REQUEST_LIGHTPROBE:
 		case REQUEST_INTENSITY:
 		{
@@ -8480,7 +9337,20 @@ H3_ALIGN static void props_find(struct build *build)
 			if (!h3_cache_read(cache, placements + blocks[b].size * i, 0x24, e))
 				continue;
 			index = read16(e);
-			if (index < 0 || index >= palette_count || (read32(e + 4) & 0x9))
+			/* (ODST: a machine the mission's script creates at the start - Coastal
+			Highway's start is on the lift that rises from Data Hive, created by
+			its script, not placed automatically: with none the player fell.
+			Such a machine right under the first starting location is placed.
+			HALO_ODST_START_MACHINE=0: as before) */
+			boolean under_start = h3_odst && blocks[b].placements == H3_SCNR_MACHINES && build->start_known &&
+				(read32(e + 4) & 0x9) == 1 && env_float("HALO_ODST_START_MACHINE", 1.0f) != 0.0f &&
+				fabsf(readf(e + 8) - build->start_point[0]) < 1.5f && fabsf(readf(e + 12) - build->start_point[1]) < 1.5f &&
+				readf(e + 16) <= build->start_point[2] + 0.2f && readf(e + 16) > build->start_point[2] - 2.0f;
+
+			if (under_start)
+				platform_log("h3 level: the machine under the player's start (script-created) placed: %s",
+					h3_cache_tag_name(cache, h3_cache_reference(cache, palette + 0x10 * index)));
+			if (index < 0 || index >= palette_count || ((read32(e + 4) & 0x9) && !under_start))
 				continue;
 			object = h3_cache_reference(cache, palette + 0x10 * index);
 			if (!h3_cache_tag_get(cache, object, &t) || !h3_cache_tag_get(cache, h3_cache_reference(cache, t.address + 0x34), &h))
@@ -9081,6 +9951,19 @@ H3_ALIGN static boolean level_read(struct build *build)
 			build->view_point[1] = 0.5f * (readf(bounds + 8) + readf(bounds + 12));
 			build->view_point[2] = 0.5f * (readf(bounds + 16) + readf(bounds + 20));
 		}
+		/* (ODST: the haze between the eye and the sky was worked out from the
+		middle of the structure BSP's bounds - on Uplift Reserve hundreds of
+		units above the ground, over most of the haze, so the sky dome came out
+		at its plain albedo: white. From the player's first starting location
+		now. HALO_ODST_VIEW_MIDDLE=1: as before) */
+		if (h3_odst && build->start_known && !(getenv("HALO_ODST_VIEW_MIDDLE") && atoi(getenv("HALO_ODST_VIEW_MIDDLE"))))
+		{
+			platform_log("h3 level: the atmosphere's view point the player's start %.1f %.1f %.1f (the bounds' middle %.1f %.1f %.1f)",
+				build->start_point[0], build->start_point[1], build->start_point[2] + 0.6f, build->view_point[0], build->view_point[1], build->view_point[2]);
+			build->view_point[0] = build->start_point[0];
+			build->view_point[1] = build->start_point[1];
+			build->view_point[2] = build->start_point[2] + 0.6f;
+		}
 	}
 	/* the BSP's materials' shaders and the collision materials' */
 	if (!h3_cache_block(cache, build->sbsp + H3_SBSP_MATERIALS, H3_MATERIAL_SIZE, &count, &elements))
@@ -9146,6 +10029,9 @@ H3_ALIGN static boolean level_read(struct build *build)
 						}
 					}
 				}
+
+				if (sh && sh->bitmap != NONE && (build->bitmaps[sh->bitmap].sky_illum || build->bitmaps[sh->bitmap].sky_lit))
+					build->bitmaps[sh->bitmap].hazed = TRUE;
 
 				/* (the sky's clouds and sun are blended, sky_add: their alpha kept;
 				and every other blended sky material's - Guardian's canopy and fog
@@ -9334,6 +10220,23 @@ H3_ALIGN static boolean level_read(struct build *build)
 		{
 			continue;
 		}
+		if (!i)
+		{
+			long image_count = 0;
+			unsigned long images = 0;
+			long side = H3_LIGHTPROBE_SIZE_STANDARD;
+
+			if (h3_cache_block(cache, t.address + 0x60, 0x30, &image_count, &images) && image_count >= 1)
+			{
+				long w = (long)(short)h3_cache_read16(cache, images + 4), h = (long)(short)h3_cache_read16(cache, images + 6);
+
+				if (w == h && w >= 64 && w <= 2048 && !(w & 3) && !(getenv("HALO_H3_LIGHTPROBE_SIZE_FIXED") && atoi(getenv("HALO_H3_LIGHTPROBE_SIZE_FIXED"))))
+					side = w;
+			}
+			if (side != H3_LIGHTPROBE_SIZE_STANDARD)
+				platform_log("h3 level: the lightprobe texture is %ld x %ld", side, side);
+			h3_lightprobe_size = side;
+		}
 		if (r.page[0] != NONE && r.size[0] >= (unsigned long)H3_LIGHTPROBE_SIZE * H3_LIGHTPROBE_SIZE * (i ? H3_INTENSITY_SLICES : H3_LIGHTPROBE_SLICES) &&
 			(q = request_add(&requests, &request_count, &request_capacity)) != NULL)
 		{
@@ -9430,6 +10333,14 @@ H3_ALIGN static boolean level_read(struct build *build)
 
 		if (build->bitmaps[i].generated || build->bitmaps[i].composite || build->bitmaps[i].mode == 3)
 			continue;
+		/* (a native bitmap: not read here, but for its means and alpha) */
+		if (native_bitmaps_wanted() && bitmap_native_eligible(&build->bitmaps[i]))
+		{
+			build->bitmaps[i].native = TRUE;
+			build->bitmaps[i].native_stats = bitmap_needs_stats(build, i);
+			if (!build->bitmaps[i].native_stats)
+				continue;
+		}
 		q = request_add(&requests, &request_count, &request_capacity);
 		if (!q)
 			break;
@@ -9506,16 +10417,23 @@ H3_ALIGN static boolean level_read(struct build *build)
 		q->done = request_done;
 	}
 	HEAP_SAMPLE();
-	if (!h3_cache_pages_read(cache, requests, request_count, why, sizeof(why), NULL))
 	{
-		build_fail(build, why);
-		goto done;
+		unsigned long long at = vita_host_time_us();
+		boolean read = h3_cache_pages_read(cache, requests, request_count, why, sizeof(why), NULL);
+
+		make_times.pages += vita_host_time_us() - at;
+		if (!read)
+		{
+			build_fail(build, why);
+			goto done;
+		}
 	}
 	/* (the second pass: the lit bases, their details' means known) */
 	{
 		struct h3_page_request *second = calloc(build->bitmap_count + 1, sizeof(*second));
 		struct request_context *second_contexts = calloc(build->bitmap_count + 1, sizeof(*second_contexts));
 		long n = 0;
+		boolean read_second;
 
 		if (!second || !second_contexts)
 		{
@@ -9528,6 +10446,13 @@ H3_ALIGN static boolean level_read(struct build *build)
 		{
 			if (build->bitmaps[i].mode != 3)
 				continue;
+			if (native_bitmaps_wanted() && bitmap_native_eligible(&build->bitmaps[i]))
+			{
+				build->bitmaps[i].native = TRUE;
+				build->bitmaps[i].native_stats = bitmap_needs_stats(build, i);
+				if (!build->bitmaps[i].native_stats)
+					continue;
+			}
 			second[n].page = build->bitmaps[i].page;
 			second[n].offset = build->bitmaps[i].offset;
 			second[n].size = build->bitmaps[i].size;
@@ -9538,7 +10463,13 @@ H3_ALIGN static boolean level_read(struct build *build)
 			second[n].done = request_done;
 			n++;
 		}
-		if (n && !h3_cache_pages_read(cache, second, n, why, sizeof(why), NULL))
+		{
+			unsigned long long at = vita_host_time_us();
+
+			read_second = !n || h3_cache_pages_read(cache, second, n, why, sizeof(why), NULL);
+			make_times.pages += vita_host_time_us() - at;
+		}
+		if (!read_second)
 		{
 			for (i = 0; i < n; i++)
 			{
@@ -9553,13 +10484,23 @@ H3_ALIGN static boolean level_read(struct build *build)
 		free(second);
 		free(second_contexts);
 	}
-	/* (the made sky's maps once the exposure is known: sky_haze_write) */
-	for (i = 0; i < build->bitmap_count; i++)
+	if (!native_bitmaps_place(build))
 	{
-		if (build->bitmaps[i].product)
-			bitmap_product_write(build, &build->bitmaps[i]);
-		else if (build->bitmaps[i].composite)
-			bitmap_composite_write(build, i);
+		build_fail(build, "out of memory for the native bitmaps");
+		goto done;
+	}
+	/* (the made sky's maps once the exposure is known: sky_haze_write) */
+	{
+		unsigned long long at = vita_host_time_us();
+
+		for (i = 0; i < build->bitmap_count; i++)
+		{
+			if (build->bitmaps[i].product)
+				bitmap_product_write(build, &build->bitmaps[i]);
+			else if (build->bitmaps[i].composite)
+				bitmap_composite_write(build, i);
+		}
+		make_times.products += vita_host_time_us() - at;
 	}
 	HEAP_SAMPLE();
 	ok = TRUE;
@@ -10739,6 +11680,17 @@ H3_ALIGN static boolean level_gather(struct build *build)
 				chosen = n;
 			}
 		}
+		/* (ODST: a level has a second camera fx for its VISR mode - Kikowani
+		Station's sc150_vision_mode, Data Hive's l200_vision_mode - and the
+		rule above took it. The level's own is the one the scenario names
+		(ODST 0x6A0, Halo 3 0x660); HALO_ODST_CAMERA_FX_LAST=1: as before) */
+		if (h3_odst && !(getenv("HALO_ODST_CAMERA_FX_LAST") && atoi(getenv("HALO_ODST_CAMERA_FX_LAST"))))
+		{
+			long named = h3_cache_reference(cache, build->scenario + H3_SCNR(0x660));
+
+			if (named != NONE && h3_cache_tag_get(cache, named, &cfxs) && cfxs.group_tag == 'cfxs')
+				chosen = named;
+		}
 		if (chosen != NONE && h3_cache_tag_get(cache, chosen, &cfxs))
 		{
 			build->exposure_range[0] = h3_cache_readf(cache, cfxs.address + 0x10);
@@ -10795,6 +11747,55 @@ H3_ALIGN static boolean level_gather(struct build *build)
 						f->bloom_colors[c][k] = h3_cache_readf(cache, CFXS_AT(0x80 - 0x10 * c) + 4 + 4 * k);
 #undef CFXS_AT
 				f->valid = TRUE;
+#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+				/* (ODST: its VISR, from the map's vision mode tag - vmdx, the ODST
+				kit's layout: on-foot radius 0x04, five classes 0x38 apart from
+				0x50, each a default color function - its constant color B G R A
+				at the function data's 4 -, a ping color, alpha, intensity 0x2C;
+				class 3 the environment's yellow - and the level's vision mode
+				camera fx's exposure range, if it has one (Kikowani Station,
+				Data Hive). HALO_ODST_VISR=0: none) */
+				if (h3_odst)
+				{
+					long vmdx = h3_cache_find_tag(cache, 'vmdx', NULL);
+					struct h3_cache_tag v;
+
+					f->visr_valid = FALSE;
+					if (vmdx != NONE && h3_cache_tag_get(cache, vmdx, &v))
+					{
+						unsigned long at = v.address + 0x50 + 0x38 * 3;
+						unsigned long size = 0, bytes = 0;
+						unsigned char const *d = h3_cache_data(cache, at, &size, &bytes) && size >= 8 ? h3_cache_at(cache, bytes, 8) : NULL;
+						float intensity = h3_cache_readf(cache, at + 0x2C);
+						int c;
+
+						if (d)
+						{
+							for (c = 0; c < 3; c++)
+								f->visr_color[c] = d[4 + 2 - c] / 255.0f * intensity;
+							f->visr_radius = h3_cache_readf(cache, v.address + 4);
+							f->visr_valid = TRUE;
+							platform_log("h3 level: VISR (%s): the environment's outline %.2f %.2f %.2f, radius %.1f",
+								h3_cache_tag_name(cache, vmdx), f->visr_color[0], f->visr_color[1], f->visr_color[2], f->visr_radius);
+						}
+					}
+					f->visr_exposure_valid = FALSE;
+					for (n = 0; n < h3_cache_tag_count(cache); n++)
+					{
+						struct h3_cache_tag x;
+						char const *xn = h3_cache_tag_name(cache, n);
+
+						if (strstr(xn, "vision_mode") && h3_cache_tag_get(cache, n, &x) && x.group_tag == 'cfxs')
+						{
+							f->visr_minimum = h3_cache_readf(cache, x.address + 0x10);
+							f->visr_maximum = h3_cache_readf(cache, x.address + 0x14);
+							f->visr_exposure_valid = f->visr_minimum <= f->visr_maximum;
+							platform_log("h3 level: VISR camera fx %s: exposure %.2f..%.2f", xn, f->visr_minimum, f->visr_maximum);
+							break;
+						}
+					}
+				}
+#endif
 				if (h3_frame_enabled())
 					build->sky_exposure = exp2f(f->exposure_minimum) * env_float("HALO_H3_SKY_BAKE", 0.5f);
 				platform_log("h3 level: camera fx: exposure flags %x, %.2f stops (%.2f..%.2f, change %.3f, blend %.3f, delay %.3f), sensitivity %.2f, anti-bloom %.2f; bloom point %.2f, inherent %.2f, intensity %.2f, small %.2f %.2f %.2f, medium %.2f %.2f %.2f, large %.2f %.2f %.2f",
@@ -13033,8 +14034,11 @@ H3_ALIGN static boolean level_make(
 	long i;
 	char why[H3_CACHE_WHY_SIZE];
 
+	unsigned long long phase = started;
+
 	memset(result, 0, sizeof(*result));
 	memset(&layout, 0, sizeof(layout));
+	memset(&make_times, 0, sizeof(make_times));
 	heap_base = heap_peak = heap_in_use();
 	if (!build)
 		return FALSE;
@@ -13054,6 +14058,7 @@ H3_ALIGN static boolean level_make(
 		build_fail(build, why);
 		goto done;
 	}
+	h3_lightprobe_size = H3_LIGHTPROBE_SIZE_STANDARD;
 	h3_odst = FALSE;
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 	h3_odst = (h3_cache_find_tag(build->cache, 'achi', NULL) != NONE || h3_cache_find_tag(build->cache, 'aigl', NULL) != NONE) &&
@@ -13099,6 +14104,11 @@ H3_ALIGN static boolean level_make(
 						have = TRUE;
 					}
 				}
+			}
+			if (have)
+			{
+				memcpy(build->start_point, p, sizeof(build->start_point));
+				build->start_known = TRUE;
 			}
 			for (i = 0; (have || wanted != NONE) && i < h3_cache_tag_count(build->cache); i++)
 			{
@@ -13262,8 +14272,10 @@ H3_ALIGN static boolean level_make(
 	build->stream = stream;
 	kit_data_offset = stream_offset(stream);
 	stream_put_pack(stream, kit_info.data_offset, kit_info.data_size);
+	phase = vita_host_time_us();
 	if (!level_read(build))
 		goto done;
+	make_times.read = vita_host_time_us() - phase;
 	HEAP_SAMPLE();
 	for (i = 0; i < build->bitmap_count; i++)
 	{
@@ -13278,8 +14290,10 @@ H3_ALIGN static boolean level_make(
 			goto done;
 		}
 	}
+	phase = vita_host_time_us();
 	if (!level_gather(build))
 		goto done;
+	make_times.gather = vita_host_time_us() - phase;
 	HEAP_SAMPLE();
 	geometry_close(&build->bsp_geometry);
 	geometry_close(&build->sky_geometry);
@@ -13298,11 +14312,15 @@ H3_ALIGN static boolean level_make(
 		geometry_close(&build->decorator_buffers);
 	build->decorator_buffers_open = FALSE;
 	HEAP_SAMPLE();
+	phase = vita_host_time_us();
 	lightprobe_bake(build);
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 	object_light_gather(build);
 #endif
+	make_times.light = vita_host_time_us() - phase;
+	phase = vita_host_time_us();
 	sky_haze_write(build);
+	make_times.sky = vita_host_time_us() - phase;
 	/* (h3/light-1) the frame pass's: the atmospheres and the exposure the
 	light was made at */
 	{
@@ -13428,6 +14446,7 @@ H3_ALIGN static boolean level_make(
 	20 MB on Guardian - no longer lies under the lighting's buffers at the
 	make's peak; its made maps' pixels go to the virtual file at once, so
 	they are not held by the heap until the writes */
+	phase = vita_host_time_us();
 	if (!kit && !(kit = kit_reload(build, &kit_info, kit_file)))
 		goto done;
 	{
@@ -13445,6 +14464,8 @@ H3_ALIGN static boolean level_make(
 		if (sandbox)
 			h3_sandbox_pixels_flush(sandbox, sandbox_pixels_put, stream);
 	}
+	make_times.sandbox = vita_host_time_us() - phase;
+	phase = vita_host_time_us();
 	netgame_resolve(ng, sandbox);
 	HEAP_SAMPLE();
 	/* (the netgame items' collections) */
@@ -14133,6 +15154,8 @@ H3_ALIGN static boolean level_make(
 			unsigned short flags = b->format >= 14 && b->format <= 16 ? 0x83 : b->format == 17 ? 0x8D : 0x89;
 
 			write32(region_at(&tags, instances + XBOX_TAG_INSTANCE_SIZE * (bitmap_first + i) + 20), tags.link + root);
+			if (b->native && b->native_record >= 0 && b->native_record < native.count)
+				native.records[b->native_record].tag_datum = tag_id(bitmap_first + i);
 			/* (a bump map: a vector map, P8 bump palettized) */
 			bitmap_write(&tags, root, tag_id(bitmap_first + i), b->width, b->height, b->format, flags,
 				b->mipmaps, b->file_offset, b->file_size, b->format == 17 ? 5 : 0, b->type);
@@ -14287,6 +15310,7 @@ H3_ALIGN static boolean level_make(
 
 done:
 	result->microseconds = vita_host_time_us() - started;
+	make_times.writes = vita_host_time_us() - phase;
 	/* (the kit's pack kept open for its data's reads) */
 	if (ok)
 		direct.pack = kit_file;
@@ -14330,7 +15354,22 @@ done:
 	free(build->grass_objects);
 	free(build->grass_counts);
 	h3_resource_free(&build->collision_resource);
-	if (build->cache)
+	/* (native bitmaps: the map kept open for their reads, its tag blocks let
+	go; with the virtual file - direct_ranges_free) */
+	if (build->cache && ok && native.count && !native.cache)
+	{
+		long *pages = malloc((size_t)native.count * sizeof(long));
+
+		/* (the access points the make kept of its pages: those of the native
+		bitmaps' pages alone kept for their reads) */
+		for (i = 0; pages && i < native.count; i++)
+			pages[i] = native.records[i].source.page;
+		h3_cache_access_keep(build->cache, pages, pages ? native.count : 0);
+		free(pages);
+		h3_cache_trim(build->cache);
+		native.cache = build->cache;
+	}
+	else if (build->cache)
 		h3_cache_close(build->cache);
 	for (i = 0; i < build->ce_material_count; i++)
 	{
@@ -14374,6 +15413,11 @@ done:
 	result->heap_peak = heap_peak - heap_base;
 	platform_log("h3 level: memory: the build's heap peak about %lu KB (the samples' most less the %lu KB before)",
 		(heap_peak - heap_base) / 1024, heap_base / 1024);
+	platform_log("h3 level: %s: the make's ms: read %.0f (the pages' reads %.0f, of them the bitmaps' pixels made %.0f; the made albedos "
+		"and terrains %.0f; %ld bitmap reads, %llu KB; decoding %.0f, resizing %.0f), gather %.0f, light %.0f, sky %.0f, sandbox %.0f, writes %.0f", name,
+		make_times.read / 1e3, make_times.pages / 1e3, make_times.bitmaps / 1e3, make_times.products / 1e3, make_times.bitmap_reads,
+		make_times.bitmap_read_bytes / 1024, make_times.decode / 1e3, make_times.resize / 1e3, make_times.gather / 1e3, make_times.light / 1e3, make_times.sky / 1e3,
+		make_times.sandbox / 1e3, make_times.writes / 1e3);
 	platform_log("h3 level: %s %s in %.1f s: %ld tags (%ld the globals' pack's), BSP %ld KB, tags %ld KB, "
 		"bitmaps %ld KB, lightmaps %ld KB, %ld surfaces, %ld vertices, %ld materials, %ld clusters, %ld instances "
 		"(%ld left out), %ld placed as objects of %ld models (%ld vertices), %ld object definitions%s%s",
@@ -14707,6 +15751,130 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 	return TRUE;
 }
 
+struct bitmap_data;
+void *_texture_cache_bitmap_get_hardware_format(struct bitmap_data *bitmap, boolean block, boolean load);
+
+/* (scenario.c, the game thread: a structure BSP of a direct Halo 3 level
+loaded) the level's native bitmaps asked of the texture cache, as Halo
+CE's predicted resources are: their reads parked for the workers, made
+beside one another, and waited for while the level still loads - else the
+first frames' own reads block on each texture they draw (on the cache file
+thread, one after another: 2.3 s of waits on Guardian's first frames) and
+the frame pass's exposure is set by frames that lack them.
+HALO_H3_NATIVE_WARM=0: not asked */
+H3_ALIGN void h3_level_native_bitmaps_warm(void)
+{
+	char const *setting = getenv("HALO_H3_NATIVE_WARM");
+	long i, asked = 0;
+
+	if ((setting && !atoi(setting)) || !h3_level_direct_loaded() || !native.count || !native_workers_start())
+		return;
+	for (i = 0; i < native.count; i++)
+	{
+		unsigned char const *group;
+		struct bitmap_data *data;
+
+		if (!native.records[i].tag_datum)
+			continue;
+		group = tag_get('bitm', (long)native.records[i].tag_datum);
+		/* (its bitmaps block: count at 0x60, its first element's address at 0x64 - bitmap_write's) */
+		if (!group || read32(group + 0x60) < 1)
+			continue;
+		data = (struct bitmap_data *)(unsigned long)read32(group + 0x64);
+		if (data)
+		{
+			_texture_cache_bitmap_get_hardware_format(data, FALSE, TRUE);
+			asked++;
+		}
+	}
+	/* (and waited for, the level still loading: its first frames as they
+	were with the bitmaps made at the make - every texture there, the frame
+	pass's automatic exposure not set by frames that lack them. At most 10 s:
+	a texture the cache did not read again is not waited for past it) */
+	{
+		unsigned long long began = vita_host_time_us();
+		long done = 0, target;
+
+		pthread_mutex_lock(&native_workers.lock);
+		target = native.reads + native.failures + asked;
+		pthread_mutex_unlock(&native_workers.lock);
+		while (vita_host_time_us() - began < 10000000ULL)
+		{
+			pthread_mutex_lock(&native_workers.lock);
+			done = native.reads + native.failures;
+			pthread_mutex_unlock(&native_workers.lock);
+			if (done >= target)
+				break;
+			Sleep(1);
+		}
+		platform_log("h3 level: native bitmaps: %ld asked of the texture cache as the level starts, %ld made in %.0f ms", asked,
+			asked - (target - done), (vita_host_time_us() - began) / 1e3);
+	}
+}
+
+H3_ALIGN boolean h3_level_direct_park(unsigned long offset, unsigned long size, void *buffer, void *completion)
+{
+	long lo, hi;
+	boolean parked = FALSE;
+
+	if (!buffer || !completion || !size)
+		return FALSE;
+	pthread_mutex_lock(&direct.lock);
+	if (direct.made && native.count && native_workers_start())
+	{
+		lo = 0;
+		hi = direct.range_count;
+		while (lo < hi)
+		{
+			long mid = (lo + hi) / 2;
+
+			if (direct.ranges[mid].offset + direct.ranges[mid].size <= offset)
+				lo = mid + 1;
+			else
+				hi = mid;
+		}
+		/* (a read that begins in a native bitmap's range and ends there, or
+		in the zeros after it, or less than 512 bytes past it - the texture
+		cache's reads are its pixels rounded up to 512 bytes: what lies past
+		them, the next range's first bytes, is no texel of this texture's;
+		zeros there) */
+		if (lo < direct.range_count && direct.ranges[lo].kind == _direct_range_native_bitmap && direct.ranges[lo].offset <= offset &&
+			(lo + 1 >= direct.range_count || offset + size <= direct.ranges[lo + 1].offset ||
+			offset + size - (direct.ranges[lo].offset + direct.ranges[lo].size) < 512))
+		{
+			struct direct_range const *r = &direct.ranges[lo];
+			struct native_job *job = malloc(sizeof(*job));
+
+			if (job)
+			{
+				unsigned long end = r->offset + r->size;
+
+				job->record = (long)r->pack_offset;
+				job->start = offset - r->offset;
+				job->size = offset + size <= end ? size : end - offset;
+				job->zeros = size - job->size;
+				job->out = buffer;
+				job->completion = completion;
+				job->next = NULL;
+				pthread_mutex_lock(&native_workers.lock);
+				if (native_workers.tail)
+					native_workers.tail->next = job;
+				else
+					native_workers.head = job;
+				native_workers.tail = job;
+				native_workers.queued++;
+				pthread_cond_signal(&native_workers.wake);
+				pthread_mutex_unlock(&native_workers.lock);
+				parked = TRUE;
+				if (getenv("HALO_H3_NATIVE_LOG"))
+					platform_log("h3 level: native read parked: record %ld", job->record);
+			}
+		}
+	}
+	pthread_mutex_unlock(&direct.lock);
+	return parked;
+}
+
 H3_ALIGN boolean h3_level_direct_read(unsigned long offset, unsigned long size, void *buffer)
 {
 	unsigned char *out = buffer;
@@ -14759,6 +15927,15 @@ H3_ALIGN boolean h3_level_direct_read(unsigned long offset, unsigned long size, 
 		}
 		else if (r->kind == _direct_range_memory || r->kind == _direct_range_kept || r->kind == _direct_range_in_place)
 			memcpy(out + (start - offset), r->memory + (start - r->offset), end - start);
+		else if (r->kind == _direct_range_native_bitmap)
+		{
+			unsigned long long began = vita_host_time_us();
+
+			ok = native_bitmap_read((long)r->pack_offset, start - r->offset, end - start, out + (start - offset));
+			if (getenv("HALO_H3_NATIVE_LOG"))
+				platform_log("h3 level: native bitmap read on the cache file thread (blocking): record %lu, %.1f ms", r->pack_offset,
+					(vita_host_time_us() - began) / 1e3);
+		}
 		else
 		{
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
