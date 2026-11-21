@@ -3446,7 +3446,7 @@ void lights_prepare_for_object_static(
 		"c:\\halo\\SOURCE\\objects\\object_lights.c",
 		970,
 		lighting);
-	if (TEST_FLAG(object->object.flags, _object_static_lighting_raycast_sideways_bit))
+	HALO2_HOOK_OBJECT_STATIC_BEGIN(object_index, lighting) if (TEST_FLAG(object->object.flags, _object_static_lighting_raycast_sideways_bit))
 	{
 		SET_FLAG(flags, _distant_lighting_raycast_sideways_bit, TRUE);
 	}
@@ -3556,3 +3556,127 @@ void lights_prepare_for_object_static(
 
 	return;
 }
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: a Halo 2 level's objects lit as Project Ark lights
+them (its object_lights.c lights_prepare_for_object_static): a cinematic's
+lit object by the script's lights, a PRT object (the windmill, the
+flywheels, the Scarab: its model flagged by h2_level.c) by its BSP's
+lighting environment at it - in place of this engine's sample
+(halo2_hooks.h). Not yet: an object with baked light lit by its vertices'
+baked colours (Ark's rasterizer_xbox_models.c, which needs the GL device's
+extra vertex stream), with its mean baked light for the relief and
+specular passes - that mean alone, without the vertices', drew Zanzibar's
+gate darker than Ark's */
+#include "models/model_definitions.h"
+boolean h2_lighting_overbright(void);
+boolean h2_lighting_prt_object(short structure_bsp_index, float const position[3], float lighting[16]);
+boolean halo2_mode_active(void);
+
+boolean halo2_object_static_begin(
+	long object_index,
+	struct render_lighting *lighting)
+{
+	struct object_datum *object = object_get(object_index);
+
+	if (!halo2_mode_active())
+		return FALSE;
+	/* (port) a Halo 2 cinematic's lit object: its lights the script's
+	(h2_scripts.c: cinematic_lighting_set_*), HALO_H2_CINEMATIC_LIGHT_GAIN
+	times them */
+	{
+		extern boolean h2_scripts_cinematic_lighting(long object_index, float ambient[3], float primary_direction[3],
+			float primary[3], float secondary_direction[3], float secondary[3]);
+		float ambient[3], directions[2][3], colours[2][3];
+
+		struct object_definition const *lit_definition = object_definition_get(object->definition_index);
+
+		/* (a PRT model - the Scarab - is lit by its BSP's lighting environment
+		whatever the cutscene's lights: 03a's Scarab stood black against them,
+		grey in MCC, f0130) */
+		if (!(lit_definition->object.model.index != NONE &&
+				(model_definition_get(lit_definition->object.model.index)->flags & 0x80000000UL) && h2_lighting_overbright()) &&
+			h2_scripts_cinematic_lighting(object_index, ambient, directions[0], colours[0], directions[1], colours[1]))
+		{
+			static float gain = -1.0f;
+			int k, c;
+
+			if (gain < 0.0f)
+				gain = getenv("HALO_H2_CINEMATIC_LIGHT_GAIN") ? (float)atof(getenv("HALO_H2_CINEMATIC_LIGHT_GAIN")) : 2.0f;
+			csmemset(lighting, 0, sizeof(struct render_lighting));
+			lighting->distant_light_count = 2;
+			for (c = 0; c < 3; c++)
+				lighting->ambient_color.n[c] = PIN(ambient[c] * gain, 0.0f, 1.0f);
+			for (k = 0; k < 2; k++)
+			{
+				for (c = 0; c < 3; c++)
+				{
+					lighting->distant_lights[k].color.n[c] = PIN(colours[k][c] * gain, 0.0f, 1.0f);
+					lighting->distant_lights[k].direction.n[c] = directions[k][c];
+				}
+			}
+			lighting->shadow_vector = lighting->distant_lights[0].direction;
+			lighting->shadow_color.red = lighting->shadow_color.green = 1.0f;
+			/* (the mark of a cinematic's lights: h2_material_model_pass_program;
+			green, a hull's rather than a body's or what it holds) */
+			lighting->shadow_color.blue = 1.0009765625f;
+			if (!((_object_mask_biped | _object_mask_weapon) & FLAG(object_get(object_index)->object.type)))
+				lighting->shadow_color.green = 1.0009765625f;
+			lighting->reflection_tint_color.alpha = 1.0f;
+			lighting->reflection_tint_color.red = lighting->reflection_tint_color.green = lighting->reflection_tint_color.blue = 1.0f;
+			return TRUE;
+		}
+	}
+	/* (port) a Halo 2 PRT object (its model flagged by h2_level.c - the
+	Scarab, the flywheels, the windmill): lit by its BSP's lighting
+	environment, Halo 2's spherical harmonics as the BSP's default lighting
+	(h2_lighting_prt_environment), times HALO_H2_PRT_LIGHT_GAIN */
+	{
+		struct object_definition const *definition = object_definition_get(object->definition_index);
+		struct structure_bsp *bsp = global_structure_bsp_get();
+
+		if (definition->object.model.index != NONE && bsp && h2_lighting_overbright() &&
+			(model_definition_get(definition->object.model.index)->flags & 0x80000000UL))
+		{
+			static float gain = -1.0f;
+			int k, c;
+
+			if (gain < 0.0f)
+				gain = getenv("HALO_H2_PRT_LIGHT_GAIN") ? (float)atof(getenv("HALO_H2_PRT_LIGHT_GAIN")) : 1.0f;
+			*lighting = bsp->default_lighting;
+			lighting->distant_light_count = 2;
+			/* (Halo 2's: the lighting environment at the object - the nearest
+			of its BSP's samples and the one across from it, blended
+			(h2_lighting_prt_object); the BSP's average only with none) */
+			{
+				float environment[16];
+
+				if (h2_lighting_prt_object(global_structure_bsp_index, object->object.position.n, environment))
+				{
+					for (c = 0; c < 3; c++)
+					{
+						lighting->ambient_color.n[c] = environment[c];
+						lighting->distant_lights[0].color.n[c] = environment[4 + c];
+						lighting->distant_lights[0].direction.n[c] = environment[7 + c];
+						lighting->distant_lights[1].color.n[c] = environment[10 + c];
+						lighting->distant_lights[1].direction.n[c] = environment[13 + c];
+					}
+				}
+			}
+			for (c = 0; c < 3; c++)
+			{
+				lighting->ambient_color.n[c] = PIN(lighting->ambient_color.n[c] * gain, 0.0f, 1.0f);
+				for (k = 0; k < 2; k++)
+					lighting->distant_lights[k].color.n[c] = PIN(lighting->distant_lights[k].color.n[c] * gain, 0.0f, 1.0f);
+			}
+			lighting->shadow_vector = lighting->distant_lights[0].direction;
+			lighting->shadow_color.red = lighting->shadow_color.green = lighting->shadow_color.blue = 1.0f;
+			lighting->reflection_tint_color.alpha = 1.0f;
+			lighting->reflection_tint_color.red = lighting->reflection_tint_color.green = lighting->reflection_tint_color.blue = 1.0f;
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+#endif

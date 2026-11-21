@@ -182,8 +182,21 @@ this engine's reflection pass */
 		short, short, boolean); \
 	if (rasterizer_halo2_water_draw((group), (water), (vertex_type), (permutation_index), (write_depth))) return; }
 
+/* (object_lights.c lights_prepare_for_object_static) a Halo 2 level's
+object: a cinematic's or a PRT object's light in place of the sample */
+#define HALO2_HOOK_OBJECT_STATIC_BEGIN(object_index, lighting) \
+	{ boolean halo2_object_static_begin(long, struct render_lighting *); \
+	if (halo2_object_static_begin((object_index), (lighting))) return; }
+
+/* (scenery.c scenery_place) a Halo 2 level's scenery: its baked light's
+key and its placement's scale */
+#define HALO2_HOOK_SCENERY_PLACE(object_index, scenario_scenery) \
+	{ void halo2_scenery_placed(long, struct scenario_scenery_datum *); halo2_scenery_placed((object_index), (scenario_scenery)); }
+
 #else
 
+#define HALO2_HOOK_SCENERY_PLACE(object_index, scenario_scenery)
+#define HALO2_HOOK_OBJECT_STATIC_BEGIN(object_index, lighting)
 #define HALO2_WATER_DEPTH_WRITE(flags)
 #define HALO2_HOOK_WATER_BEGIN(group, water)
 #define HALO2_HOOK_WATER_DRAW(group, water, vertex_type, permutation_index, write_depth)
