@@ -168,7 +168,7 @@ struct guard_state_data
 	};
 
 	long guard_look_prop_index;
-	boolean guard_look_until_reached_point;
+	boolean guard_look_until_reached_point; HALO2(short h2_cower_forced_ticks; short h2_cower_voice_ticks; boolean h2_cower;)
 };
 
 struct flee_state_data

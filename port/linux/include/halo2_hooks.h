@@ -17,7 +17,8 @@ header (halo_linux_prefix.h).
 /* (main.c, each pass of the main loop) Halo 2's own front end: its main
 menu's level asked for, its lobby's state (port/linux/game/halo2/h2_menu.c) */
 #define HALO2_HOOK_MAIN_LOOP() \
-	{ extern void halo2_mode_menu_update(void); halo2_mode_menu_update(); }
+	{ extern void halo2_mode_menu_update(void); extern void halo2_test_commands_update(void); \
+	halo2_mode_menu_update(); halo2_test_commands_update(); }
 
 /* (main.c main_lost_map) Halo 2's main menu scene has no player to lose */
 #define HALO2_HOOK_LOST_MAP() \
@@ -217,8 +218,114 @@ Project Ark draws it (h2_bloom.c, its pass d3d8_gl.c's) */
 	{ boolean halo2_mode_active(void); void h2_bloom_render(void); \
 	if ((primary) && halo2_mode_active()) h2_bloom_render(); }
 
+/* (tag_validate.c, a block's count) a Halo 2 level's scenario's object
+blocks past Halo CE's maximums kept; (cache_files.c) asked for before a
+mode-made level's tags are checked */
+#define HALO2_LEVEL_BLOCK_LIFTED(validation, field) \
+	&& !__extension__ ({ boolean tag_validate_halo2_block_lifted(struct tag_validation const *, struct tag_schema_field const *); \
+	tag_validate_halo2_block_lifted((validation), (field)); })
+#define HALO2_HOOK_TOOL_MAXIMUMS(header) \
+	{ void tag_validate_allow_tool_maximums(boolean); int h2_caps_level_lifted(void const *); boolean halo2_mode_active(void); \
+	tag_validate_allow_tool_maximums(halo2_mode_active() && h2_caps_level_lifted(header) ? TRUE : FALSE); }
+
+/* (main.c, a frame's elapsed time) HALO_FIXED_TICK=1: one tick a frame */
+#define HALO2_FIXED_TICK_SECONDS(seconds) (__extension__ ({ real halo2_fixed_tick_seconds(real); halo2_fixed_tick_seconds(seconds); }))
+
+/* (hs_runtime.c) a Halo 2 level's scripts as Project Ark's runtime runs
+them: dormant scripts' threads made on demand, the threads walked in Halo
+2's order, an if's branch a tail call (Halo 2's conds are long chains of
+ifs, 20 deep in 01b), a negative sleep a wait for now, and the campaign
+harness's script and call events (HALO_H2_RUN) */
+#define HALO2_HS_ENDED_RESET() { void halo2_hs_ended_reset(void); halo2_hs_ended_reset(); }
+#define HALO2_HS_DORMANT_LATER(script) \
+	&& !__extension__ ({ boolean halo2_hs_dormant_later(short); halo2_hs_dormant_later((script)->script_type); })
+#define HALO2_HS_UPDATE_ORDER(time, running) \
+	if (__extension__ ({ boolean halo2_hs_update_order(long, boolean *); halo2_hs_update_order((time), (running)); })) \
+		thread_index = NONE; else
+#define HALO2_HS_WAKE_MAKE(thread_index, script) \
+	{ long halo2_hs_wake_make(short); if ((thread_index) == NONE) (thread_index) = halo2_hs_wake_make((short)(script)); }
+#define HALO2_HS_IF_TAIL(thread, expression_index) \
+	{ boolean h2_scripts_level(void); \
+	if (h2_scripts_level() && !TEST_FLAG(hs_syntax_get(*(expression_index))->flags, _hs_syntax_node_primitive_bit)) \
+	{ (thread)->stack->expression_index = *(expression_index); (thread)->stack->size = 0; \
+	SET_FLAG((thread)->flags, _hs_thread_in_function_call_bit, TRUE); return; } }
+#define HALO2_HS_SLEEP_NEGATIVE(forever) \
+	(__extension__ ({ boolean h2_scripts_level(void); h2_scripts_level() ? game_time_get() : (forever); }))
+#define HALO2_HS_SCRIPT_START(script) { void halo2_hs_script_start(struct hs_script const *); halo2_hs_script_start(script); }
+#define HALO2_HS_SCRIPT_END(thread_index, script) \
+	{ void halo2_hs_script_end(long, struct hs_script const *); halo2_hs_script_end((thread_index), (script)); }
+#define HALO2_HS_CALL(expression_index) { void halo2_hs_call(long); halo2_hs_call(expression_index); }
+
+/* (actors.c actor_update) a Halo 2 level's actor as Project Ark's AI
+updates it (h2_ai.c): its ai_magically_see marks after its perception, its
+command script's orders (a cs_go_to's point, a face, a shoot) before its
+destination and moves, a scripted driver's output before its unit's
+control, and no idle chatter while a command script runs it */
+#define HALO2_AI_ACTIVE() __extension__ ({ boolean halo2_mode_active(void); halo2_mode_active(); })
+#define HALO2_AI_PERCEIVED(actor_index) \
+	{ void h2_ai_magic_sight_update(long); if (HALO2_AI_ACTIVE()) h2_ai_magic_sight_update(actor_index); }
+#define HALO2_AI_ORDERS(actor_index) \
+	{ void h2_ai_actor_orders(long); if (HALO2_AI_ACTIVE()) h2_ai_actor_orders(actor_index); }
+#define HALO2_AI_OUTPUT(actor_index) \
+	{ void h2_ai_actor_output(long); if (HALO2_AI_ACTIVE()) h2_ai_actor_output(actor_index); }
+#define HALO2_AI_SPEAK_GATE(actor_index) \
+	if (!HALO2_AI_ACTIVE() || __extension__ ({ boolean h2_ai_actor_may_speak(long); h2_ai_actor_may_speak(actor_index); }))
+
+/* Project Ark's Halo 2 code moved into an engine file on one of its own
+lines (tools: transplant): the code itself with the mode, nothing without */
+#define HALO2(...) __VA_ARGS__
+/* (collisions.c) an object with no model of its own but a collision model -
+a Halo 2 level's instanced floors, rocks and slabs, invisible because the
+level's BSP draws them - collides all the same (Project Ark's
+collision_object_carries_collision): its invisible flag masked out of the
+test */
+#define HALO2_COLLIDES_INVISIBLE_MASK(object) (__extension__ ({ boolean halo2_mode_active(void); \
+	struct object_definition const *halo2_definition_ = object_definition_get((object)->definition_index); \
+	halo2_mode_active() && halo2_definition_ && halo2_definition_->object.model.index == NONE && \
+	halo2_definition_->object.collision_model.index != NONE ? ~(unsigned long)FLAG(_object_invisible_bit) : ~0UL; }))
+#ifndef HALO2_UNIT
+/* (an engine file's moved Ark code: the units' inline "is this a Halo 2
+level?" answers - h2_level_fast.h, h2_object_sleep.h, h2_item_physics.h -
+as their plain calls, the same answers) */
+unsigned char h2_rules_level(void);
+unsigned char h2_damage_rules(void);
+unsigned char h2_player_physics_level(void);
+void h2_object_sleep_wake(long object_index);
+void h2_item_physics_trace(long object_index);
+#define h2_rules_level_fast() h2_rules_level()
+#define h2_scripts_level_fast() h2_rules_level()
+#define h2_damage_rules_fast() h2_damage_rules()
+#define h2_player_physics_level_fast() h2_player_physics_level()
+#define h2_object_sleep_wake_fast(object_index) (h2_rules_level() ? h2_object_sleep_wake(object_index) : (void)0)
+#define h2_item_physics_trace_fast(object_index) h2_item_physics_trace(object_index)
+#ifndef HALO_ENV_ONCE
+#define HALO_ENV_ONCE(name) (__extension__ ({ static int halo_env_read_; static char const *halo_env_value_; \
+	if (!halo_env_read_) { halo_env_value_ = getenv(name); halo_env_read_ = 1; } halo_env_value_; }))
+#endif
+#endif
+void platform_log(const char *format, ...);
+/* (weapons.c, Project Ark's private trigger flag: a half tick owed) */
+#define _weapon_trigger_half_tick_owed_bit 7
+
 #else
 
+#define HALO2(...)
+#define HALO2_AI_PERCEIVED(actor_index)
+#define HALO2_AI_ORDERS(actor_index)
+#define HALO2_AI_OUTPUT(actor_index)
+#define HALO2_AI_SPEAK_GATE(actor_index)
+#define HALO2_HS_ENDED_RESET()
+#define HALO2_HS_DORMANT_LATER(script)
+#define HALO2_HS_UPDATE_ORDER(time, running)
+#define HALO2_HS_WAKE_MAKE(thread_index, script)
+#define HALO2_HS_IF_TAIL(thread, expression_index)
+#define HALO2_HS_SLEEP_NEGATIVE(forever) (forever)
+#define HALO2_HS_SCRIPT_START(script)
+#define HALO2_HS_SCRIPT_END(thread_index, script)
+#define HALO2_HS_CALL(expression_index)
+#define HALO2_FIXED_TICK_SECONDS(seconds) (seconds)
+#define HALO2_LEVEL_BLOCK_LIFTED(validation, field)
+#define HALO2_HOOK_TOOL_MAXIMUMS(header)
 #define HALO2_HOOK_BLOOM(primary)
 #define HALO2_HOOK_FP_OFFSET(weapon_definition, node_matrices, node_count)
 #define HALO2_FP_OWN_ARMS_SKIP(weapon_definition, first_person_weapon)

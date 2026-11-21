@@ -241,12 +241,6 @@ void tag_validate_pack_allow_structure(boolean allowed)
 	(void)allowed;
 }
 
-/* (port/linux/game/tag_validate.c) */
-void tag_validate_allow_tool_maximums(boolean allowed)
-{
-	(void)allowed;
-}
-
 /* (source/sound/sound_manager.c) */
 long sound_steal_fade_milliseconds;
 
@@ -840,13 +834,6 @@ void hud_port_activate_nav_point_with_position(short nav_index, long position_in
 	(void)vertical_offset;
 }
 
-/* (source/hs/hs.c) */
-boolean hs_function_allowed_in_map_scripts(short function_index)
-{
-	(void)function_index;
-	return 0;
-}
-
 /* (port/linux/src/xbox_memory.c) */
 void halo_world_geometry_release(void *address)
 {
@@ -896,13 +883,6 @@ void* halo_custom_edition_memory_alloc(unsigned long bytes)
 	return 0;
 }
 
-/* (source/main/main.c) */
-void h2_range_inject(char const *command, long delay)
-{
-	(void)command;
-	(void)delay;
-}
-
 /* (port/linux/game/h2_jolt_hull.c) */
 boolean h2_jolt_hull_touching(long vehicle_index)
 {
@@ -939,13 +919,6 @@ boolean h2_jolt_hull_begin(long vehicle_index, struct h2vp_definition const *d, 
 	(void)d;
 	(void)physics;
 	return 0;
-}
-
-/* (source/units/units.c) */
-real h2_arbiter_camo_energy(long player_index)
-{
-	(void)player_index;
-	return 0.0f;
 }
 
 /* (source/sound/game_sound.c) */

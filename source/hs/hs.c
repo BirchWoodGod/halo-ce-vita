@@ -16897,3 +16897,15 @@ static boolean hs_compile_and_evaluate_command(
 }
 
 /* ---------- private code */
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: whether a map's scripts may call this engine's
+function (hs_function_allowed_in_maps) - a Halo 2 level's scripts are given
+this engine's functions where they may (h2_scripts.c), as Project Ark's */
+boolean hs_function_allowed_in_map_scripts(
+	short function_index)
+{
+	return function_index >= 0 && function_index < (short)NUMBEROF(hs_function_allowed_in_maps) &&
+		hs_function_allowed_in_maps[function_index];
+}
+#endif

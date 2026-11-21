@@ -838,7 +838,7 @@ boolean unit_make_damage_sound(
 					_vocalization_pain_body :
 					_vocalization_pain_shield;
 			}
-		}
+		} HALO2({ boolean h2_spoke = FALSE; if (h2_dialogue_damage(unit_index, died, died_instantly, damage_category, NONE, &h2_spoke)) { spoke = h2_spoke; vocalization_type = NONE; } })
 
 		if (vocalization_type != NONE)
 		{
@@ -1031,7 +1031,7 @@ void unit_dialogue_update(
 					node_index = 0;
 					position = *global_origin3d;
 					forward = *global_forward3d;
-				}
+				} HALO2(if (unit->unit.speech.current.sound_definition_index == NONE && unit->unit.speech.current.vocalization_type >= 1000 /* H2_DIALOGUE_VOCALIZATION_BASE */) { real seconds = 0.0f; unit->unit.speech.impulse_sound_index = h2_dialogue_speech_play(unit_index, unit->unit.speech.current.vocalization_type, &seconds); if (seconds > 0.0f) { short ticks = (short)(seconds * TICKS_PER_SECOND + 0.5f); unit->unit.speech.sound_timer = ticks > 0 ? ticks : 1; } } else)
 
 				if (unit->unit.speech.current.sound_definition_index != NONE)
 				{
@@ -1101,7 +1101,7 @@ void unit_dialogue_update(
 	}
 
 	if (unit->unit.speech.ai_delay_timer == 0 && !unit->unit.speech.notified_ai)
-	{
+	{ HALO2(if (unit->unit.speech.current.vocalization_type >= 1000 /* H2_DIALOGUE_VOCALIZATION_BASE */) { if (unit->unit.speech.current.priority > _unit_speech_none && unit->unit.speech.played) h2_dialogue_speech_notified(unit_index, unit->unit.speech.current.vocalization_type); } else)
 		ai_communication_notify(
 			unit_index,
 			unit->unit.speech.current.priority,

@@ -745,7 +745,7 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
     # Halo 2 mode's units (port/linux/game/halo2), as port/linux/game's
     if units.halo2:
         for source in halo2_sources():
-            add_object(source, f"{game_cflags} -include {HALO2_PORT_HEADER}")
+            add_object(source, f"{game_cflags} -DHALO2_UNIT -include {HALO2_PORT_HEADER}")
     # the dedicated server's director, with the game browser (server/)
     if units.game_browser:
         for source in sorted(Path("server/src").glob("*.c")):

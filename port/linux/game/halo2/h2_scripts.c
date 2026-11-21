@@ -1282,6 +1282,7 @@ H2_ALIGN static void objects_distance_to_flag_evaluate(short function_index, lon
 
 		memcpy(&point, f + 0x24, sizeof(point));
 		d = objects_distance_to_point(a[0], &point);
+		{ static int n; if (n++ < 400) platform_log("XFD flag %d at %.2f %.2f %.2f list %lx d %.2f", flag, point.x, point.y, point.z, a[0], d); }
 	}
 	hs_return(thread_index, return_real(d));
 }

@@ -815,7 +815,9 @@ void halo2_mode_menu_update(void)
 	{
 		char const *test = config_string("debug.network_test");
 
-		testing = test && test[0];
+		/* (and a scripted harness run, HALO_TEST_COMMANDS: it loads its own
+		level) */
+		testing = (test && test[0]) || (getenv("HALO_TEST_COMMANDS") && getenv("HALO_TEST_COMMANDS")[0]);
 	}
 	/* (Halo 2's own front end asked for at once, as the hub asks for it -
 	not after this engine's main menu has stood 2.5 s, which showed it

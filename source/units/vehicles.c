@@ -598,7 +598,7 @@ enum
 	_vehicle_function_unknown444,
 	_vehicle_function_unknown448,
 	_vehicle_function_speed_blend,
-	_vehicle_function_boost,
+	_vehicle_function_boost, HALO2(_vehicle_function_h2_hatch,)
 	NUMBER_OF_VEHICLE_FUNCTIONS
 };
 
@@ -771,7 +771,7 @@ void vehicle_export_function_values(
 					blend = PIN(((real)vehicle->vehicle.airborne_ticks*0.2f+1.0f)*0.5f, 0.0f, 1.0f);
 					result = dot_speed*(1.0f-blend)+forward_value*blend;
 					break;
-				}
+				} HALO2(case _vehicle_function_h2_hatch: { extern real h2_vehicle_hatch_value(long vehicle_index); result = h2_vehicle_hatch_value(vehicle_index); break; })
 
 				case _vehicle_function_boost:
 					result = magnitude3d(&vehicle->object.translational_velocity)/
@@ -2165,10 +2165,10 @@ static void update_alien_scout_physics(
 			if (TEST_FLAG(vehicle->vehicle.flags, 3))
 				maximum_speed *= 0.8f;
 
-			maximum_acceleration = definition->unknown300;
+			maximum_acceleration = definition->unknown300; HALO2({ extern real h2_vehicle_boost_scale(long vehicle_index); real boost = h2_vehicle_boost_scale(vehicle_index); maximum_speed *= boost; maximum_acceleration *= boost; })
 
 			target_velocity.i = maximum_speed*vehicle->unit.throttle.i;
-			target_velocity.j = maximum_speed*vehicle->unit.throttle.j;
+			target_velocity.j = maximum_speed*vehicle->unit.throttle.j; HALO2({ extern boolean h2_damage_rules(void); if (h2_damage_rules_fast() && definition->unknown330 > 0.0f) { target_velocity.j = vehicle->vehicle.slide; if (fabs(target_velocity.i) < fabs(local_velocity.i) && definition->unknown304 > 0.0f) maximum_acceleration = definition->unknown304*(maximum_acceleration/definition->unknown300); } })
 			acceleration.i = target_velocity.i-local_velocity.i;
 			acceleration.j = target_velocity.j-local_velocity.j;
 			acceleration.k = 0.0f;
@@ -2481,7 +2481,7 @@ boolean vehicle_update(
 	}
 
 	SET_FLAG(vehicle->vehicle.flags, 2,
-		TEST_FLAG(vehicle->unit.control_flags, _unit_control_crouch_modifier_bit));
+		TEST_FLAG(vehicle->unit.control_flags, _unit_control_crouch_modifier_bit)); HALO2({ extern boolean h2_vehicle_boost_capable(long vehicle_index); if (h2_vehicle_boost_capable(vehicle_index)) SET_FLAG(vehicle->vehicle.flags, 2, FALSE); })
 
 	SET_FLAG(vehicle->vehicle.flags, 3,
 		TEST_FLAG(vehicle->unit.control_flags, _unit_control_jump_bit) ||
@@ -2643,7 +2643,7 @@ boolean vehicle_update(
 		!TEST_FLAG(vehicle->object.flags, _object_at_rest_bit) &&
 		vehicle_mass_points_fit(vehicle_index, NUMBEROF(mass_points), NUMBEROF(powered_mass_points)))
 	{
-		real_vector3d previous_velocity = vehicle->object.translational_velocity;
+		real_vector3d previous_velocity = vehicle->object.translational_velocity; HALO2(extern boolean h2_vehicle_physics_update(long vehicle_index, real steering_angle, struct mass_point_datum *mass_points); boolean h2_model = h2_vehicle_physics_update(vehicle_index, steering_angle, mass_points); if (h2_model) { if (definition->vehicle_type == _vehicle_type_human_jeep && definition->wheel_circumference > 0.0f) { vehicle->vehicle.wheel = (real)fmod(vehicle->vehicle.wheel + vehicle->vehicle.speed, definition->wheel_circumference); if (vehicle->vehicle.wheel < 0.0f) vehicle->vehicle.wheel += definition->wheel_circumference; } if (definition->vehicle_type == _vehicle_type_alien_scout) create_ghost_effect(vehicle_index); } else)
 
 		switch (definition->vehicle_type)
 		{
@@ -2673,7 +2673,7 @@ boolean vehicle_update(
 		create_slipping_effects(vehicle_index, powered_mass_points, mass_points);
 		if (!update_suspension(vehicle_index))
 			create_crashing_effects(vehicle_index, &previous_velocity, mass_points);
-		compute_airborne_ticks(vehicle_index, mass_points, powered_mass_points);
+		compute_airborne_ticks(vehicle_index, mass_points, powered_mass_points); HALO2(if (h2_model) { extern void h2_vehicle_physics_ground_ticks(long vehicle_index); h2_vehicle_physics_ground_ticks(vehicle_index); })
 
 		if (TEST_FLAG(vehicle->object.flags, _object_at_rest_bit))
 			vehicle->vehicle.stop_time = 15;

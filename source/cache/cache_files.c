@@ -2387,7 +2387,7 @@ long scenario_tags_load(
 			anything reads it (port/linux/game/tag_validate.c): a map whose
 			tags' pointers cannot be trusted is refused; what can be
 			corrected is */
-			if (!tag_validate_tags(
+			HALO2_HOOK_TOOL_MAXIMUMS(&cache_file_globals.header) if (!tag_validate_tags(
 				tag_cache_base_address,
 				cache_file_globals.header.tag_data_size,
 				cache_file_globals.header.file_length,

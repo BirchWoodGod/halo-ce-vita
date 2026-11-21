@@ -1135,7 +1135,7 @@ void objects_initialize_for_new_map(
 	damage_initialize_for_new_map();
 	widgets_initialize_for_new_map();
 	object_types_initialize_for_new_map();
-	lights_initialize_for_new_map();
+	lights_initialize_for_new_map(); HALO2({ void h2_object_sleep_reset(void); h2_object_sleep_reset(); })
 	
 	data_make_valid(object_header_data);
 	object_name_list_clear();
@@ -1257,7 +1257,7 @@ void object_reset(
 	struct object_datum *object = object_get(object_index);
 	object->object.translational_velocity = *global_zero_vector3d;
 	object->object.angular_velocity = *global_zero_vector3d;
-	SET_FLAG(object->object.flags, _object_at_rest_bit, FALSE);
+	SET_FLAG(object->object.flags, _object_at_rest_bit, FALSE); HALO2(h2_object_sleep_wake_fast(object_index);)
 	object_type_reset(object_index);
 
 	return;
@@ -1956,7 +1956,7 @@ void object_reconnect_to_map(
 	struct object_datum *object = header->datum;
 
 	match_assert("c:\\halo\\SOURCE\\objects\\objects.c", 879, DATUM_INDEX_TO_IDENTIFIER(object_index));
-	match_assert("c:\\halo\\SOURCE\\objects\\objects.c", 880, !TEST_FLAG(object->object.flags, _object_connected_to_map_bit));
+	match_assert("c:\\halo\\SOURCE\\objects\\objects.c", 880, !TEST_FLAG(object->object.flags, _object_connected_to_map_bit)); HALO2(h2_object_sleep_wake_fast(object_index);)
 
 	if (object->object.parent_object_index!=NONE)
 	{
@@ -2067,7 +2067,7 @@ real_matrix4x3 *object_get_node_matrix(
 	}
 #endif
 	return &((real_matrix4x3 *)object_header_block_get(object_index, &object_get(object_index)->object.node_matrices))[node_index];
-}
+} HALO2(extern boolean h2_player_physics_level(void);)
 
 short object_get_marker_by_name(
 	long object_index,
@@ -2164,7 +2164,7 @@ void object_detach(
 	real_matrix4x3 *node_matrix;
 
 	struct object_datum *child_object = object_get(child_object_index);
-	struct object_datum *parent_object = object_get(child_object->object.parent_object_index);
+	struct object_datum *parent_object = object_get(child_object->object.parent_object_index); HALO2(h2_object_sleep_wake_fast(child_object->object.parent_object_index);)
 
 	object_disconnect_from_map(child_object_index);
 	node_matrix = object_get_node_matrix(child_object->object.parent_object_index, child_object->object.parent_node_index);
@@ -2531,7 +2531,7 @@ void object_export_function_values(
 			object->object.incoming_function_values[i] = value;
 		}
 		
-	}
+	} HALO2({ extern void h2_scripts_object_function_values(long object_index, long definition_index, real *incoming); extern boolean h2_scripts_object_function_value(long object_index, char const *name, real *value); short function_count = (short)MIN(object_definition->object.functions.count, NUMBER_OF_OUTGOING_OBJECT_FUNCTIONS); extern long const *const h2_scripts_variable_count; if (*h2_scripts_variable_count) { h2_scripts_object_function_values(object_index, object->definition_index, object->object.incoming_function_values); for (i = 0; i < function_count; i++) { struct object_function_definition *function = TAG_BLOCK_GET_ELEMENT( &object_definition->object.functions, i, struct object_function_definition); real value; short slot = function->scale_function_by_function_index - 1; if (function->usage[0] == 'h' && function->usage[1] == '2' && function->usage[2] == ':' && slot >= 0 && slot < (short)NUMBEROF(object->object.incoming_function_values) && h2_scripts_object_function_value(object_index, function->usage + 3, &value)) { object->object.incoming_function_values[slot] = value; } } } })
 
 	return;
 }
@@ -4333,7 +4333,7 @@ void objects_scripting_attach(
 		object_get(child_object_index)->object.parent_object_index==NONE)
 	{
 		network_coop_note_attach(parent_object_index, parent_marker_name, child_object_index, child_marker_name);
-		object_attach_to_marker(parent_object_index, parent_marker_name, child_object_index, child_marker_name);
+		object_attach_to_marker(parent_object_index, parent_marker_name, child_object_index, child_marker_name); HALO2({ boolean h2_scripts_level(void); struct object_datum *child = object_get(child_object_index); if (h2_scripts_level_fast() && child->object.type == _object_type_vehicle && child->object.parent_object_index == parent_object_index) { struct object_definition *definition = object_definition_get(child->definition_index); if (definition->object.physics.index != NONE) { real_point3d const *com = &physics_definition_get(definition->object.physics.index)->center_of_mass; real_vector3d left; cross_product3d(&child->object.up, &child->object.forward, &left); child->object.position.x += child->object.forward.i * com->x + left.i * com->y + child->object.up.i * com->z; child->object.position.y += child->object.forward.j * com->x + left.j * com->y + child->object.up.j * com->z; child->object.position.z += child->object.forward.k * com->x + left.k * com->y + child->object.up.k * com->z; } } } { boolean h2_scripts_level(void); if (h2_scripts_level_fast() && TEST_FLAG(_object_mask_item, object_get(child_object_index)->object.type) && !TEST_FLAG(_object_mask_unit, object_get(parent_object_index)->object.type) && !(parent_marker_name && strstr(parent_marker_name, "trigger")) && object_get(child_object_index)->object.parent_object_index == parent_object_index) { ((struct item_datum *)object_get(child_object_index))->item.flags |= FLAG(_item_port_on_rack_bit); } })
 	}
 
 	return;

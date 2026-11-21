@@ -2292,3 +2292,14 @@ static void player_control_modify_desired_angles(
 
 	return;
 }
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode's campaign harness (Project Ark's player_control.c):
+every action the scripts test for seen, as if the player had pressed
+everything since the last reset - a tutorial's "press X" waits passed */
+void player_control_action_test_pretend(
+	void)
+{
+	player_control_globals->action_flags = 0xFFFFFFFF;
+}
+#endif

@@ -1576,7 +1576,7 @@ void unit_scripting_can_blink(
 	}
 
 	return;
-}
+} HALO2(static struct { real energy; boolean on; boolean seen; long last_tick; } h2_arbiter_camo[4]; real h2_arbiter_camo_energy( long player_index) { boolean h2_scripts_level(void); struct player_datum *player = player_index != NONE ? player_get(player_index) : NULL; short slot = (short)(DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) & 3); if (!player || player->unit_index == NONE || !h2_scripts_level_fast() || !strstr(tag_get_name(object_get(player->unit_index)->definition_index), "\\elite_mp")) { return -1.f; } return h2_arbiter_camo[slot].seen ? h2_arbiter_camo[slot].energy : 1.f; })
 
 void unit_set_desired_flashlight_state(
 	long unit_index,
@@ -3248,10 +3248,10 @@ boolean unit_enter_seat(
 				object_offset_interpolation(unit_index, &offset);
 				object_compute_node_matrices_recursive(unit_index);
 			}
-		}
+		} HALO2(if (unit->unit.player_index != NONE && unit_seat_boarding_target(target_unit_index, seat_index) != NONE) { extern void h2_medals_boarded(long player_index); h2_medals_boarded(unit->unit.player_index); })
 
 		ai_handle_enter_vehicle(unit_index, target_unit_index);
-		unit_unzoom(unit_index);
+		unit_unzoom(unit_index); HALO2({ extern void h2_vehicle_physics_rider_push(long vehicle_index, real_point3d const *at, boolean entering); real_point3d at; h2_vehicle_physics_rider_push(target_unit_index, object_get_origin(unit_index, &at), TRUE); })
 		result = TRUE;
 	}
 
@@ -3262,7 +3262,7 @@ void unit_exit_seat_end(
 	long unit_index)
 {
 	struct unit_datum *unit = unit_get(unit_index);
-	long parent_unit_index = unit->object.parent_object_index;
+	long parent_unit_index = unit->object.parent_object_index; HALO2(if (parent_unit_index!=NONE && unit->unit.parent_seat_index!=NONE) { extern void h2_vehicle_physics_rider_push(long vehicle_index, real_point3d const *at, boolean entering); real_point3d at; h2_vehicle_physics_rider_push(parent_unit_index, object_get_origin(unit_index, &at), FALSE); })
 
 	if (parent_unit_index!=NONE && unit->unit.parent_seat_index!=NONE)
 	{
@@ -8989,7 +8989,7 @@ static void unit_melee_sound(
 	long damage_effect_index)
 {
 	struct material_definition *material_definition =
-		scenario_material_definition_get(material_type);
+		scenario_material_definition_get(material_type); HALO2({ struct unit_datum *unit = unit_get(unit_index); long weapon_index = unit_inventory_get_weapon(unit_index, unit->unit.current_weapon_index); if (weapon_index!=NONE && TEST_FLAG(weapon_definition_get(weapon_get(weapon_index)->definition_index)->weapon.flags, _weapon_melee_lunges_bit)) { extern boolean h2_sound_play_at(char const *h2_name, real_point3d const *position); boolean character = (material_type>=11 && material_type<=26) || material_type==30 || material_type==32; if (h2_sound_play_at(character ? "weapons\\energy_sword\\sword_impact_character" : "weapons\\energy_sword\\sword_impact_env", &unit->object.bounding_sphere_center)) { return; } } })
 
 	if (material_definition->melee_hit_sound.index!=NONE)
 	{
@@ -10365,12 +10365,12 @@ static short unit_animation_update(
 	long animation_graph_index,
 	struct animation_state *animation)
 {
-	long sound_index;
+	long sound_index; HALO2(short h2_index = animation->index; short h2_frame = animation->frame_index;)
 	short result = animation_update_internal(
 		1,
 		animation_graph_index,
 		animation,
-		&sound_index);
+		&sound_index); HALO2({ extern void h2_unit_animation_effect(long unit_index, long animation_graph_index, short animation_index, short frame_index); h2_unit_animation_effect(unit_index, animation_graph_index, h2_index, h2_frame); })
 
 	if (sound_index!=NONE)
 	{
@@ -11940,7 +11940,7 @@ static void unit_drop_item(
 			real_vector3d unit_velocity;
 			object_get_velocities(unit_index, &unit_velocity, NULL);
 			add_vectors3d(&item_velocity, &unit_velocity, &item_velocity);
-		}
+		} HALO2({ extern boolean h2_item_physics_level(void); extern void h2_item_drop_velocity_clamp(real_vector3d *velocity); if (h2_item_physics_level()) h2_item_drop_velocity_clamp(&item_velocity); })
 
 		item->item.ignore_object_index = unit_index;
 		item_accelerate(item_index, &item_velocity, FALSE);
@@ -12437,3 +12437,31 @@ boolean unit_release_item(
 
 	return FALSE;
 }
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: Project Ark's functions its moved code (HALO2 hooks) calls */
+/* port: (Halo 2's boarding, a made Halo 2 level's vehicles: h2_vehicles.c)
+the seat a vehicle's boarding seat boards, NONE if it is no boarding seat */
+short unit_seat_boarding_target(
+	long vehicle_index,
+	short seat_index)
+{
+	struct unit_definition *definition = unit_definition_get(object_get(vehicle_index)->definition_index);
+	short target = NONE;
+
+	if (seat_index >= 0 && seat_index < definition->unit.seats.count)
+	{
+		struct unit_seat *seat = TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, seat_index, struct unit_seat);
+		unsigned long word = (unsigned long)seat->unused[0];
+
+		if (((word & 0xFFFFFF00UL) == UNIT_SEAT_BOARDING_MAGIC || (word & 0xFFFFFF00UL) == UNIT_SEAT_BEATING_MAGIC) &&
+			(short)(word & 0xFF) < definition->unit.seats.count && (short)(word & 0xFF) != seat_index)
+		{
+			target = (short)(word & 0xFF);
+		}
+	}
+
+	return target;
+}
+
+#endif

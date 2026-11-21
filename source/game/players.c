@@ -1316,7 +1316,7 @@ long find_best_starting_location_index(
 	short starting_location_index;
 	short best_starting_location_index;
 	real starting_location_rating;
-	real best_starting_location_rating;
+	real best_starting_location_rating; HALO2({ extern boolean h2_rules_spawn_location(long player_index, long *location_index); long h2_location; if (h2_rules_spawn_location(player_index, &h2_location)) return h2_location; })
 
 	scenario = global_scenario_get();
 	starting_location_count = scenario->players.count;
@@ -2047,7 +2047,7 @@ static boolean player_handle_action(
 	}
 
 	return result;
-}
+} HALO2(extern boolean h2_scripts_level(void);)
 
 /* Matching status is tracked in the Players object log. */
 static boolean player_teleport_internal(

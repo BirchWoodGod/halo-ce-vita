@@ -653,7 +653,7 @@ void device_group_set_actual_value(
 			device->device.flags |= FLAG(_device_position_changed_bit);
 			device->device.position = actual_value;
 			device->device.position_velocity = 0.0f;
-		}
+		} HALO2(if (device->device.power_group_index == group_index || device->device.position_group_index == group_index) h2_object_sleep_wake(iterator.index);)
 	}
 
 	return;
@@ -815,7 +815,7 @@ static boolean device_group_change(
 			while ((device = object_iterator_next(&iterator)) != NULL)
 			{
 				struct device_definition *definition =
-					device_definition_get(device->definition_index);
+					device_definition_get(device->definition_index); HALO2(if (device->device.power_group_index == group_index || device->device.position_group_index == group_index) h2_object_sleep_wake(iterator.index);)
 
 				if (device->device.power_group_index == group_index)
 				{
@@ -830,7 +830,7 @@ static boolean device_group_change(
 	}
 
 	return changed;
-}
+} HALO2(void device_h2_placement_scale( long device_index, void const *scenario_device) { extern boolean h2_rules_level(void); real scale; memcpy(&scale, (byte const *)scenario_device + 0x38, sizeof(scale)); if (h2_rules_level() && scale > 0.05f && scale < 20.f && scale != 1.f) { struct object_datum *object = object_get(device_index); object_disconnect_from_map(device_index); object->object.scale = scale; object_compute_node_matrices(device_index); object_reconnect_to_map(device_index, NULL); } })
 
 void device_one_sided_set(
 	long device_index,
@@ -908,7 +908,7 @@ void device_touched(
 	long device_index,
 	long unit_index)
 {
-	struct device_datum *device = device_get(device_index);
+	struct device_datum *device = device_get(device_index); HALO2(h2_object_sleep_wake(device_index);)
 
 	switch (device->object.type)
 	{
@@ -1008,7 +1008,7 @@ void device_set_actual_position(
 	real position)
 {
 	if (device_index != NONE)
-	{
+	{ HALO2(h2_object_sleep_wake(device_index);)
 		struct device_datum *device = device_get(device_index);
 
 		if (device->device.position_group_index != NONE)
@@ -1025,7 +1025,7 @@ void device_set_actual_position(
 boolean device_set_desired_position(
 	long device_index,
 	real position)
-{
+{ HALO2(h2_object_sleep_wake(device_index);)
 	if (device_index != NONE)
 	{
 		struct device_datum *device = device_get(device_index);
@@ -1035,7 +1035,7 @@ boolean device_set_desired_position(
 			return device_group_set_desired_value(
 				device->device.position_group_index,
 				position);
-		}
+		} HALO2({ boolean h2_scripts_device_move(long device_index, real position); return h2_scripts_device_move(device_index, position); })
 	}
 
 	return FALSE;
@@ -1046,7 +1046,7 @@ void device_set_power(
 	real power)
 {
 	if (device_index != NONE)
-	{
+	{ HALO2(h2_object_sleep_wake(device_index);)
 		struct device_datum *device = device_get(device_index);
 
 		device->device.flags |= FLAG(_device_position_changed_bit);

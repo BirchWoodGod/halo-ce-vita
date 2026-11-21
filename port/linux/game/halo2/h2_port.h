@@ -71,10 +71,6 @@ does not read them yet (PLAN-next: texture streaming) */
 #define levels_dropped mipmap_pad
 #define BITMAP_LEVELS_DROPPED_STREAM 0x100
 
-/* (Ark's devices.h) a machine that never closes by itself: Ark's flag after
-this engine's last machine flag */
-#define _machine_does_not_close_automatically_bit 31
-
 /* (Ark's game_engine.h: Halo 2's Territories, held back: h2_port_stubs.c) */
 #define MAXIMUM_TERRITORIES 8
 unsigned char territories_active(void); /* (boolean) */

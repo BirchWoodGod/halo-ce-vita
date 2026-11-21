@@ -1361,7 +1361,7 @@ static void validate_block_extent(
 	too, but in a layout whose tools went past them: Halo PC's) */
 	if (maximum > 0 && block->count > maximum &&
 		!(TEST_FLAG(field->flags, _tag_schema_tool_maximum_bit) &&
-			TEST_FLAG(tag_validate_globals.layout->flags, _tag_schema_layout_tool_maxima_kept_bit)))
+			TEST_FLAG(tag_validate_globals.layout->flags, _tag_schema_layout_tool_maxima_kept_bit)) HALO2_LEVEL_BLOCK_LIFTED(validation, field))
 	{
 		tag_validate_correct(validation, "has %ld elements, more than the game's %ld: cut to %ld",
 			block->count, maximum, maximum);
@@ -2509,3 +2509,39 @@ void *tag_validate_index_buffer_data(
 		return mcc_validation_callbacks->buffer_data(validation, buffer, TRUE);
 	return buffer_data(validation->index_buffers, validation->index_buffer_count, buffer);
 }
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: a Halo 2 level's scenario may place more objects of
+more kinds than Halo CE's maximums - its scenery, bipeds, equipment,
+weapons, machines and controls and their palettes (Project Ark's
+_tag_schema_level_maximum_bit fields) - when the level is one the mode made
+(cache_files.c asks, as Ark's: h2_caps_level_lifted) */
+static boolean tag_validate_halo2_tool_maximums;
+
+void tag_validate_allow_tool_maximums(
+	boolean allowed)
+{
+	tag_validate_halo2_tool_maximums = allowed;
+}
+
+boolean tag_validate_halo2_block_lifted(
+	struct tag_validation const *validation,
+	struct tag_schema_field const *field)
+{
+	static char const *const names[] = { "scenery", "scenery_palette", "bipeds", "biped_palette", "vehicle_palette",
+		"equipment", "equipment_palette", "weapons", "weapon_palette", "machines", "machine_palette", "controls",
+		"control_palette" };
+	struct tag_validate_instance const *instance;
+	int i;
+
+	if (!tag_validate_halo2_tool_maximums || !field->name || validation->tag_index == NONE)
+		return FALSE;
+	instance = instance_get(validation->tag_index);
+	if (!instance || instance->group_tag != 0x73636E72UL /* 'scnr' */)
+		return FALSE;
+	for (i = 0; i < (int)NUMBEROF(names); i++)
+		if (!strcmp(field->name, names[i]))
+			return TRUE;
+	return FALSE;
+}
+#endif
