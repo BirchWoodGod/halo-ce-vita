@@ -817,6 +817,20 @@ void halo2_mode_menu_update(void)
 
 		testing = test && test[0];
 	}
+	/* (Halo 2's own front end asked for at once, as the hub asks for it -
+	not after this engine's main menu has stood 2.5 s, which showed it
+	first; a scripted pad's run keeps that wait, its presses begin there) */
+	{
+		static boolean asked;
+
+		if (halo2_mode_active() && !testing && !asked && !(getenv("HALO_TEST_PAD") && getenv("HALO_TEST_PAD")[0]))
+		{
+			void h2_menu_hub_request(void);
+
+			asked = TRUE;
+			h2_menu_hub_request();
+		}
+	}
 	if (halo2_mode_active() && !testing)
 		h2_menu_main_menu_update();
 #endif
