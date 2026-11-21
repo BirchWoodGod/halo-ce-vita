@@ -27,6 +27,7 @@ typedef int boolean;
 #define MAP_NAME_LENGTH 64
 #define DISPLAY_NAME_LENGTH 32
 #define _stricmp strcasecmp
+#define UI_MAP_LIST_HALO2_FIRST(row) FALSE /* (halo_ui_map_list.h without Halo 2 mode) */
 enum { _ui_map_list_source_all, _ui_map_list_source_xbox, _ui_map_list_source_ce,
 	_ui_map_list_source_md, _ui_map_list_source_mcc, NUMBER_OF_UI_MAP_LIST_SOURCES };
 enum { _ui_map_list_sort_default, _ui_map_list_sort_name, _ui_map_list_sort_recent,
