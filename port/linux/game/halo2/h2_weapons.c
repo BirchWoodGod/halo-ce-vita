@@ -533,6 +533,12 @@ static struct
 	arm; the kit's rocket launcher it is made on, which Hunters carried) */
 	{ "hunter_particle_cannon", "objects\\characters\\hunter\\hunter_particle_cannon\\hunter_particle_cannon",
 		"weapons\\rocket launcher\\rocket launcher", FALSE, FALSE, "rl", TRUE },
+	/* (h3pc7: Halo 3's Hunter cannon, h3_weapons.c - its own row, made on a
+	Halo 3 level alone: Halo 3's green particle stream on the kit's plasma
+	pistol, whose bolt is the kit's green plasma - not the rocket and its
+	smoke trail; Halo 2's row above keeps its rocket launcher) */
+	{ "h3_hunter_particle_cannon", "objects\\characters\\hunter\\hunter_particle_cannon\\hunter_particle_cannon",
+		"weapons\\plasma pistol\\plasma pistol", FALSE, FALSE, "hfr", TRUE },
 	/* (the Sentinels' guns, built into their bodies as Halo 2 has them: no
 	model of their own a Sentinel holds - the Enforcer's needler, beam and
 	rockets have none; the aggressors' beams' gun model is the multiplayer
@@ -5723,6 +5729,9 @@ H2_ALIGN static void h2_weapons_gather(struct build *build)
 			continue;
 		/* (Halo 3's weapon takes this collection: h3_weapons_gather below) */
 		if (h3_weapons_replaces(k))
+			continue;
+		/* (a Halo 3 weapon's own row, h3pc7: never a Halo 2 level's) */
+		if (!strncmp(h2w_kinds[k].collection, "h3_", 3))
 			continue;
 		if (!h2w_kinds[k].ai_only && !h2w_level_uses(build->cache, h2w_kinds[k].h2) &&
 			strcmp(h2w_kinds[k].collection, "battle_rifle") && strcmp(h2w_kinds[k].collection, "smg") &&

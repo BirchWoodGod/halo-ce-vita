@@ -315,6 +315,23 @@ H2_ALIGN static boolean h3c_unit_wanted(char const *path)
 		if (length >= suffix && !strcmp(path + length - suffix, made[k]))
 			return TRUE;
 	}
+	/* (h3pc7) Halo 3's kinds the missions placed none of: the Brute
+	chieftain and the jump pack Brute (a made model's with another role, as
+	ODST's: their own bipeds, models and graphs), the Drone ("bugger": its
+	graph's flight mode its standing seat, h2_animation.c). HALO_H3_AI_MORE=0:
+	not these, as before */
+	if (!h3c_odst() && !(getenv("HALO_H3_AI_MORE") && !atoi(getenv("HALO_H3_AI_MORE"))))
+	{
+		static char const *const more[] = { "\\brute\\brute_chieftain", "\\brute\\brute_jumppack", "\\bugger\\bugger" };
+
+		for (k = 0; k < sizeof(more) / sizeof(more[0]); k++)
+		{
+			size_t length = strlen(path), suffix = strlen(more[k]);
+
+			if (length >= suffix && !strcmp(path + length - suffix, more[k]))
+				return TRUE;
+		}
+	}
 	/* (ODST: the units that are a made model's with another role - the
 	jump pack Brute, the chieftain, the flak Hunter - and the ODSTs and
 	police officers, who play the Marine's graph; HALO_ODST_AI_UNITS=0: not these) */
@@ -1713,7 +1730,28 @@ H2_ALIGN static boolean h3c_collision_write(struct region *r, unsigned long inst
 				m->body_damage_multiplier = 0.0f;
 			}
 		}
-		write16(region_at(r, root + offsetof(struct collision_model, resistance.indirect_damage_material_index)), 0xFFFF);
+		/* (h3pc7) its indirect damage - an explosion's, a script's damage -
+		on its first body material (not a head's or a shield's), as the kit
+		cyborg's indirect material is its body's: with none, damage.c's
+		default material multiplies by 0, and a grenade or rocket's blast and
+		damage_object did a Halo 3 character no harm. HALO_H3_INDIRECT_DAMAGE=0:
+		none, as before */
+		{
+			short indirect = NONE;
+
+			if (!(getenv("HALO_H3_INDIRECT_DAMAGE") && !atoi(getenv("HALO_H3_INDIRECT_DAMAGE"))))
+			{
+				for (i = 0; i < material_count && indirect == NONE; i++)
+				{
+					char const *name = h3_cache_string(cache, h3_cache_read32(cache, h3_materials + 4 * (unsigned long)i));
+
+					if (!name || (!strstr(name, "head") && !strstr(name, "shield")))
+						indirect = (short)i;
+				}
+			}
+			write16(region_at(r, root + offsetof(struct collision_model, resistance.indirect_damage_material_index)),
+				(unsigned short)indirect);
+		}
 	}
 	else
 		material_count = kit_material_count;

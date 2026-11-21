@@ -468,7 +468,8 @@ struct bitmap
 	float alpha_scale;          /* (DXT5) its alpha times this; 0 as it is */
 	boolean neutral;            /* (a detail map) its colours scaled to average a half */
 	float colour_scale;         /* its colours times this; 0 as they are */
-	short type;                 /* 0 2D, 2 cube */
+	short type;                 /* 0 2D, 1 3D (a volume: depth), 2 cube */
+	unsigned char depth;        /* (a volume's) its depth; 0 a 2D or cube's 1 */
 	unsigned short ce_flags;    /* (made ones) the bitmap's flags, 0 as made */
 	unsigned short usage;       /* this engine's usage (5: a bump map, vector map); 0 default */
 	unsigned char *pixels;      /* (made here, not Halo 2's: written as they are) */
@@ -2897,6 +2898,147 @@ H2_ALIGN static long bitmap_made_at(struct build *build, char const *path, unsig
 	b->derive_heavy = build->making_heavy;
 	build->making_heavy = FALSE;
 	return build->bitmap_count++;
+}
+
+/* (h2/logic-accuracy r8) a Halo 2 3D bitmap (a volume: its first image of
+type 1) made this engine's, its pixels Halo 2's: a monochrome volume (a8, y8,
+ay8, a8y8 - MCC's maps hold it 32-bit, a8r8g8b8) whose sides are powers of two up to 64, every level textures.dat
+holds, each level swizzled as the Xbox's volumes are (xbox_textures.c's
+masks: x, y and z bits taken in turn) - Halo 2's rasterizer\plasma_shield_noise
+(32 a side, a8y8), the noise the plasma_shield pass reads (h2_biped.c: the
+Elite's and the Chief's shield hits; the CE kit's "shield hit" noise volumes
+stood in for it). NONE if it is not one */
+H2_ALIGN static unsigned long volume_spread(unsigned long mask, unsigned long value)
+{
+	unsigned long result = 0, bit;
+
+	for (bit = 1; value && bit; bit <<= 1)
+	{
+		if (mask & bit)
+		{
+			if (value & 1)
+				result |= bit;
+			value >>= 1;
+		}
+	}
+	return result;
+}
+
+H2_ALIGN static long bitmap_volume_for(struct build *build, long tag)
+{
+	struct h2_cache_tag t;
+	long count, i, levels = 0;
+	unsigned long images, got = 0, at = 0, total = 0, w, h, d, bpp;
+	unsigned char const *image;
+	unsigned char *source, *out;
+	unsigned short width, height, depth, format, flags, mipmaps;
+	char path[256];
+	boolean swizzled;
+	long made;
+
+	if (tag == NONE)
+		return NONE;
+	for (i = 0; i < build->bitmap_count; i++)
+	{
+		if (build->bitmaps[i].type == 1 && build->bitmaps[i].h2_tag == tag &&
+			!strncmp(build->bitmaps[i].path, "h2\\volumes\\", 11))
+		{
+			return i;
+		}
+	}
+	if (!h2_cache_tag_get(build->cache, tag, &t) || t.group_tag != 'bitm' ||
+		!h2_cache_block(build->cache, t.address + 0x44, IMAGE_SIZE(build), &count, &images) || count < 1 ||
+		!(image = h2_cache_at(build->cache, images, IMAGE_SIZE(build))))
+	{
+		return NONE;
+	}
+	width = (unsigned short)read16(image + 4);
+	height = (unsigned short)read16(image + 6);
+	depth = image[8];
+	format = (unsigned short)read16(image + 0xC);
+	flags = (unsigned short)read16(image + 0xE);
+	mipmaps = (unsigned short)read16(image + 0x14);
+	if (read16(image + 0xA) != 1 || (format > 3 && format != 10 && format != 11) || !width || !height || !depth || width > 64 ||
+		height > 64 || depth > 64 ||
+		(width & (width - 1)) || (height & (height - 1)) || (depth & (depth - 1)))
+	{
+		return NONE;
+	}
+	bpp = format == 10 || format == 11 ? 4 : format == 3 ? 2 : 1;
+	source = h2_cache_texture_read(build->cache, read32(image + IMAGE_REFERENCE(build)), read32(image + IMAGE_BYTES(build)), &got);
+	if (!source)
+		return NONE;
+	/* (the levels the entry holds, largest first, each depth slices of
+	rows; as many of Halo 2's mipmaps as are there) */
+	for (w = width, h = height, d = depth; levels <= mipmaps; levels++)
+	{
+		unsigned long bytes = w * h * d * bpp;
+
+		if (total + bytes > got)
+			break;
+		total += bytes;
+		if (w == 1 && h == 1 && d == 1)
+		{
+			levels++;
+			break;
+		}
+		w = w > 1 ? w / 2 : 1;
+		h = h > 1 ? h / 2 : 1;
+		d = d > 1 ? d / 2 : 1;
+	}
+	if (!levels || !(out = malloc(total)))
+	{
+		free(source);
+		return NONE;
+	}
+	/* (Halo 2's swizzled flag, 0x8: the Xbox's as they are; else each level
+	swizzled here) */
+	swizzled = (flags & 0x8) != 0;
+	for (i = 0, w = width, h = height, d = depth, at = 0; i < levels; i++)
+	{
+		unsigned long bytes = w * h * d * bpp, x, y, z, b, mx = 0, my = 0, mz = 0, bit = 1, mask_bit = 1;
+		boolean more;
+
+		if (swizzled)
+			memcpy(out + at, source + at, bytes);
+		else
+		{
+			do
+			{
+				more = FALSE;
+				if (bit < w) { mx |= mask_bit; mask_bit <<= 1; more = TRUE; }
+				if (bit < h) { my |= mask_bit; mask_bit <<= 1; more = TRUE; }
+				if (bit < d) { mz |= mask_bit; mask_bit <<= 1; more = TRUE; }
+				bit <<= 1;
+			} while (more);
+			for (z = 0; z < d; z++)
+				for (y = 0; y < h; y++)
+					for (x = 0; x < w; x++)
+					{
+						unsigned long index = volume_spread(mx, x) | volume_spread(my, y) | volume_spread(mz, z);
+
+						for (b = 0; b < bpp; b++)
+							out[at + index * bpp + b] = source[at + ((z * h + y) * w + x) * bpp + b];
+					}
+		}
+		at += bytes;
+		w = w > 1 ? w / 2 : 1;
+		h = h > 1 ? h / 2 : 1;
+		d = d > 1 ? d / 2 : 1;
+	}
+	free(source);
+	snprintf(path, sizeof(path), "h2\\volumes\\%s", tag_short_name(h2_cache_tag_name(build->cache, tag)));
+	made = bitmap_made(build, path, width, height, format, (unsigned short)(levels - 1), 1, out, total);
+	if (made != NONE)
+	{
+		build->bitmaps[made].h2_tag = tag;
+		build->bitmaps[made].depth = (unsigned char)depth;
+		build->bitmaps[made].ce_flags = 0x89;
+		platform_log("h2 level: volume %s made: %ux%ux%u format %u, %ld levels of Halo 2's %u, %lu bytes (Halo 2's flags %04x%s)",
+			h2_cache_tag_name(build->cache, tag), (unsigned)width, (unsigned)height, (unsigned)depth, (unsigned)format, levels,
+			(unsigned)(mipmaps + 1), total, (unsigned)flags, swizzled ? ", swizzled as it is" : ", swizzled here");
+	}
+	return made;
 }
 
 /* ---------- the loading screen's progress (h2_loading.c's sweep)
@@ -14721,7 +14863,7 @@ H2_ALIGN static void texture_camera_shader_write(struct region *r, unsigned long
 /* a bitmap tag of one 2D image whose pixels are in the cache file */
 H2_ALIGN static void bitmap_write(struct region *r, unsigned long root, unsigned long id, unsigned short width,
 	unsigned short height, unsigned short format, unsigned short flags, unsigned short mipmaps,
-	unsigned long file_offset, unsigned long size, unsigned short usage)
+	unsigned long file_offset, unsigned long size, unsigned short usage, unsigned short depth)
 {
 	unsigned long sequence, data;
 	unsigned char *o;
@@ -14738,7 +14880,7 @@ H2_ALIGN static void bitmap_write(struct region *r, unsigned long root, unsigned
 	write32(o, 'bitm');
 	write16(o + 4, width);
 	write16(o + 6, height);
-	write16(o + 8, 1);
+	write16(o + 8, depth ? depth : 1);
 	write16(o + 0xA, usage >> 8);
 	write16(o + 0xC, format);
 	write16(o + 0xE, flags);
@@ -16891,6 +17033,15 @@ H2_ALIGN static unsigned short h2_placement_bsps(unsigned char const *p)
 			return manual;
 		break;
 	}
+	/* (the default policy is Halo 2's "any BSP" (halo2-decomp 0xd5a70: 0)
+	for an editor placement of a biped, vehicle, weapon, equipment, garbage,
+	crate or creature (type 0x2E, mask 0x181f; source 0x2F, 1 the editor):
+	H2_CAMPAIGN_PLACEMENT_STAYS (bit 15), kept at a BSP switch; a structure
+	placement's, or another type's, its origin BSP alone - h2_campaign.c's
+	switch rule, 0xd4e60. Placed as before: bit 15 is no BSP a campaign
+	level has) */
+	if (origin >= 0 && origin < 15 && p[0x2F] == 1 && p[0x2E] < 16 && ((1 << p[0x2E]) & 0x181f))
+		return (unsigned short)((1 << origin) | H2_CAMPAIGN_PLACEMENT_STAYS);
 	return origin >= 0 && origin < 16 ? (unsigned short)(1 << origin) : 0xFFFF;
 }
 
@@ -20995,6 +21146,11 @@ H2_ALIGN static long biped_host_bitmap_for(void *context, long h2_tag)
 	return bitmap_for(((struct biped_host_context *)context)->build, h2_tag);
 }
 
+H2_ALIGN static long biped_host_bitmap_volume_for(void *context, long h2_tag)
+{
+	return bitmap_volume_for(((struct biped_host_context *)context)->build, h2_tag);
+}
+
 H2_ALIGN static long biped_host_bitmap_made(void *context, char const *path, unsigned short width, unsigned short height,
 	unsigned short format, unsigned short mipmaps, unsigned char *pixels, unsigned long size)
 {
@@ -21191,6 +21347,7 @@ H2_ALIGN static void biped_host_make(struct h2_biped_host *host, struct biped_ho
 	host->cache = context->build->cache;
 	host->bitmap_for = biped_host_bitmap_for;
 	host->bitmap_made = biped_host_bitmap_made;
+	host->bitmap_volume_for = biped_host_bitmap_volume_for;
 	host->recipe = biped_host_recipe;
 	host->bitmap_described = context->build && context->build->describe_only ? biped_host_bitmap_described : NULL;
 	host->alpha_base_for = biped_host_alpha_base_for;
@@ -25855,10 +26012,14 @@ H2_ALIGN static boolean level_make(
 		if (multiplayer && !tags.b.failed)
 		{
 			long items = 0, vehicles = 0, vehicle_kinds = 0, done_items = 0, done_vehicles = 0, n;
-			long vehicle_slot[64];
+			/* (one a netgame stand-in, as the stand-in arrays: the table
+			grew past 64 with the gravity hammer, and the palette loop below
+			read a 65th slot never set - a stray palette reference that
+			damaged six multiplayer levels' tags) */
+			long vehicle_slot[NETGAME_STAND_IN_ROOM];
 			unsigned long equipment, vehicle_palette, vehicle_placements;
 
-			for (n = 0; n < 64; n++)
+			for (n = 0; n < NETGAME_STAND_IN_ROOM; n++)
 				vehicle_slot[n] = NONE;
 			for (i = 0; i < netgame_count; i++)
 			{
@@ -26018,7 +26179,7 @@ H2_ALIGN static boolean level_make(
 			{
 				long count = 0, palette_count = 0, n, placed = 0, slots = 0, left_out = 0, done_items = 0;
 				unsigned long h2_placements = 0, h2_palette = 0, out_palette = 0, out = 0;
-				long slot_of[64];
+				long slot_of[NETGAME_STAND_IN_ROOM];   /* (one a netgame stand-in) */
 				short stand_in_of[256];
 
 				if (!h2_cache_block(build->cache, scenario.address + item_kinds[kind].h2_placements, item_kinds[kind].h2_size,
@@ -26029,7 +26190,7 @@ H2_ALIGN static boolean level_make(
 				}
 				if (palette_count > 256)
 					palette_count = 256;
-				for (n = 0; n < 64; n++)
+				for (n = 0; n < NETGAME_STAND_IN_ROOM; n++)
 					slot_of[n] = NONE;
 				for (n = 0; n < palette_count; n++)
 				{
@@ -26069,7 +26230,7 @@ H2_ALIGN static boolean level_make(
 				if (!placed)
 					continue;
 				out_palette = region_block(&tags, scenario_root + item_kinds[kind].ce_palette, slots, 48);
-				for (n = 0; n < 64 && !tags.b.failed; n++)
+				for (n = 0; n < NETGAME_STAND_IN_ROOM && !tags.b.failed; n++)
 				{
 					if (slot_of[n] != NONE)
 						region_reference(&tags, out_palette + 48 * slot_of[n], item_kinds[kind].group,
@@ -27694,7 +27855,7 @@ H2_ALIGN static boolean level_make(
 
 			write32(region_at(&tags, instances + XBOX_TAG_INSTANCE_SIZE * (bitmap_first + i) + 20), tags.link + root);
 			bitmap_write(&tags, root, tag_id(bitmap_first + i), b->width, b->height, b->format, flags,
-				b->mipmaps, b->file_offset, b->size, (unsigned short)((b->type << 8) | b->usage));
+				b->mipmaps, b->file_offset, b->size, (unsigned short)((b->type << 8) | b->usage), b->depth);
 		}
 		h2p_mark("tags: the shaders and bitmaps");
 		/* (the scenario's decals, this engine's decal tags: decals_gather) */

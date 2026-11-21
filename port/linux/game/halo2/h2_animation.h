@@ -186,6 +186,14 @@ void h2_graph_cache_set(
 void h2_graph_free(
 	struct h2_graph *graph);
 
+/* the weapon marker the graph's units hold their weapons by (Halo 2's
+preferred_gun_node of its bipeds, this engine's name: "right hand brute"),
+written as each weapon class's grip marker; units.c holds a weapon by it
+where the weapon has it (else by its origin) */
+void h2_graph_grip_marker_set(
+	struct h2_graph *graph,
+	char const *marker_name);
+
 /* written as an antr tag's root (its offset; 0 if not) */
 unsigned long h2_graph_write(
 	struct h2_graph *graph,

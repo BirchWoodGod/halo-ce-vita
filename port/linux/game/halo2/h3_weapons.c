@@ -283,6 +283,13 @@ static struct
 	{ "gravity_hammer", "objects\\weapons\\melee\\gravity_hammer\\gravity_hammer" },
 	{ "flamethrower", "objects\\weapons\\turret\\flamethrower\\flamethrower" },
 	{ "smg_silenced", "objects\\weapons\\rifle\\smg_silenced\\smg_silenced" },
+	/* (h3pc7) the Hunter's particle cannon, an AI's only (h2w_kinds'
+	ai_only row: Halo 2's Hunter weapon of the same name): no world or
+	first-person model - the cannon is the Hunter's own arm, its bolts fired
+	from the Hunter's markers - Halo 3's rate, burst, projectile and damage
+	on the stand-in. Made on a Halo 3 level whose characters carry it;
+	HALO_H3_HUNTER_CANNON=0: not (the Hunters unarmed, as before) */
+	{ "h3_hunter_particle_cannon", "objects\\characters\\hunter\\hunter_particle_cannon\\hunter_particle_cannon" },
 };
 #define H3W_KIND_COUNT ((long)(sizeof(h3w_kinds) / sizeof(h3w_kinds[0])))
 
@@ -1553,6 +1560,38 @@ H2_ALIGN static void h3w_weapon_values_read(struct h3_cache *cache, unsigned lon
 		w->lunge_hit[0] = w->lunge_hit[1] = w->lunge_hit[2] = w->lunge_hit[3] = 0.0f;
 		h3w_damage_read(cache, h3_cache_reference(cache, address + H3W_WEAP_MELEE_DAMAGE), w->melee_hit, &w->hit_flags[0], category,
 			sizeof(category));
+		/* (h3pc7) an AI's only weapon of no melee of its own - the Hunter's
+		cannon - strikes with its holder's: the biped's unit melee damage
+		(bipd 0x1A8 in the MCC maps, the kit's 0x1D8: the Hunter's
+		hunter_charge_first_melee), the biped the one of its character's
+		folder (objects\characters\hunter\hunter) */
+		if (h2w_kinds[w->kind].ai_only && h3_cache_reference(cache, address + H3W_WEAP_MELEE_DAMAGE) == NONE &&
+			!(getenv("HALO_H3_HUNTER_CANNON") && !atoi(getenv("HALO_H3_HUNTER_CANNON"))))
+		{
+			char biped[160];
+			char const *path = h3w_kinds[w->h3->h3_kind].h3, *folder = strstr(path, "\\characters\\");
+			struct h3_cache_tag b, j;
+			long biped_tag = NONE, jpt = NONE;
+
+			if (folder)
+			{
+				char const *name = folder + strlen("\\characters\\"), *end = strchr(name, '\\');
+
+				if (end)
+				{
+					snprintf(biped, sizeof(biped), "%.*s%.*s", (int)(end + 1 - path), path, (int)(end - name), name);
+					biped_tag = h3_cache_find_tag(cache, 'bipd', biped);
+				}
+			}
+			if (biped_tag != NONE && h3_cache_tag_get(cache, biped_tag, &b) && b.address)
+				jpt = h3_cache_reference(cache, b.address + 0x1A8);
+			if (jpt != NONE && h3_cache_tag_get(cache, jpt, &j) && j.group_tag == 'jpt!')
+			{
+				h3w_damage_read(cache, jpt, w->melee_hit, &w->hit_flags[0], category, sizeof(category));
+				platform_log("h3 weapons: %s: its melee its holder's (%s): %s, %.0f..%.0f", w->h3->h3_name, biped,
+					h3_cache_tag_name(cache, jpt), w->melee_hit[1], w->melee_hit[2]);
+			}
+		}
 		if (h2w_kinds[w->kind].sword)
 		{
 			h3w_damage_read(cache, h3_cache_reference(cache, address + H3W_WEAP_LUNGE_DAMAGE), w->lunge_hit, &w->hit_flags[1], category,
@@ -1836,9 +1875,17 @@ H2_ALIGN static boolean h3_weapons_replaces(long kind)
 
 	if (!h3_weapons_on())
 		return FALSE;
+	/* (an AI's only weapon - the Hunter's cannon - is Halo 3's on a Halo 3
+	level alone: a Halo 2 level keeps its own) */
+	if (h2w_kinds[kind].ai_only && !h3w_level.on)
+		return FALSE;
 	for (i = 0; i < H3W_KIND_COUNT; i++)
 	{
-		if (!strcmp(h3w_kinds[i].collection, h2w_kinds[kind].collection))
+		/* (a row of Halo 3's own, "h3_<collection>": it takes Halo 2's row of
+		that collection's place too) */
+		char const *own = !strncmp(h3w_kinds[i].collection, "h3_", 3) ? h3w_kinds[i].collection + 3 : h3w_kinds[i].collection;
+
+		if (!strcmp(h3w_kinds[i].collection, h2w_kinds[kind].collection) || !strcmp(own, h2w_kinds[kind].collection))
 			return TRUE;
 	}
 	return FALSE;
@@ -1878,12 +1925,20 @@ H2_ALIGN static void h3_weapons_gather(struct build *build)
 			;
 		if (kind >= (long)(sizeof(h2w_kinds) / sizeof(h2w_kinds[0])))
 			continue;
+		/* (an AI's only weapon on a Halo 3 level alone; HALO_H3_HUNTER_CANNON=0
+		none, as before) */
+		if (h2w_kinds[kind].ai_only && (!h3w_level.on ||
+			(getenv("HALO_H3_HUNTER_CANNON") && !atoi(getenv("HALO_H3_HUNTER_CANNON")))))
+			continue;
 		/* (HALO_H3_SMG_SILENCED=0: the silenced SMG left out, as before) */
 		if (!strcmp(h3w_kinds[i].collection, "smg_silenced") && getenv("HALO_H3_SMG_SILENCED") && !atoi(getenv("HALO_H3_SMG_SILENCED")))
 			continue;
 		/* (only the weapons the level can hand out, as h2_weapons_gather; a
 		Halo 3 level's: its palettes' and the start's) */
-		if (h3w_level.on ? !h3w_level_wants(h3w_kinds[i].h3, h2w_kinds[kind].collection) :
+		/* (an AI's only weapon: wanted where the level's own map holds it -
+		its characters' weapon, which no palette names: the Hunters') */
+		if (h3w_level.on ? !(h3w_level_wants(h3w_kinds[i].h3, h2w_kinds[kind].collection) ||
+			(h2w_kinds[kind].ai_only && h3w_level.cache && h3_cache_find_tag(h3w_level.cache, 'weap', h3w_kinds[i].h3) != NONE)) :
 			(!h2w_level_uses(build->cache, h2w_kinds[kind].h2) && strcmp(h2w_kinds[kind].collection, "battle_rifle") &&
 			strcmp(h2w_kinds[kind].collection, "smg") && !getenv("HALO_H2_ALL_WEAPONS")))
 		{
@@ -1899,8 +1954,13 @@ H2_ALIGN static void h3_weapons_gather(struct build *build)
 			h2_build_heap_unit(unit);
 		}
 		w = h3w_weapon_make(build, cache, i, kind);
-		if (w && w->world.model != NONE && w->first_person.model != NONE && w->graph)
+		if (w && ((w->world.model != NONE && w->first_person.model != NONE && w->graph) ||
+			(h2w_kinds[kind].ai_only && w->world.model == NONE)))
+		{
 			h2w.weapons[h2w.count++] = w;
+			if (h2w_kinds[kind].ai_only)
+				platform_log("h3 weapons: %s made: an AI's only (no model: fired from its holder's markers)", h3w_kinds[i].h3);
+		}
 		else if (w)
 		{
 			/* (the flamethrower and the turrets: no first-person set in the
@@ -2102,6 +2162,18 @@ H2_ALIGN static void h3_weapons_triggers_write(struct region *r, unsigned long r
 	}
 	if (h3->fires_nothing[0])
 		region_reference(r, triggers + offsetof(struct weapon_trigger_definition, projectile), 0, 0xFFFFFFFFUL);
+	/* (h3pc7) an AI's only weapon on a stand-in whose first trigger charges
+	(the Hunter's cannon on the kit plasma pistol, which overcharges while
+	held): no charge there and no heat of the stand-in's - Halo 3's cannon
+	has none; held, it streams at its own rate (30 a second, 30 a fire) */
+	if (h2w_kinds[w->kind].ai_only)
+	{
+		writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, charging_time)), 0.0f);
+		writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, charged_time)), 0.0f);
+		write16(region_at(r, triggers + offsetof(struct weapon_trigger_definition, overcharged_action)), 0);
+		if (w->heat_per_round <= 0.0f)
+			writef(region_at(r, triggers + offsetof(struct weapon_trigger_definition, heat_generated_per_round)), 0.0f);
+	}
 	if (trigger_count > 1 && w->second_barrel_index != NONE)
 	{
 		unsigned long second = triggers + sizeof(struct weapon_trigger_definition);

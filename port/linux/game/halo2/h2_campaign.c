@@ -10,8 +10,15 @@ in them (h2_campaign.h).
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
 #include "tag_files/tag_groups.h"
+
+void platform_log(char const *format, ...);
 #include "h2_rules.h"
 #include "h2_campaign.h"
+#include "objects/objects.h"
+#include "objects/object_types.h"
+#include "units/units.h"
+
+#include <stdlib.h>
 
 #include <stdio.h>
 #include <string.h>
@@ -28,6 +35,145 @@ boolean h2_campaign_placement_bsps(
 	memcpy(bsps, bytes + H2_CAMPAIGN_PLACEMENT_BSPS_OFFSET, sizeof(*bsps));
 
 	return TRUE;
+}
+
+/* an object made from a Halo 2 placement carries its placement's BSPs in
+its unused scenery_idx word (game state: kept by checkpoints and saves):
+the mark in the top byte, the BSPs in the low word, bit 16 set while the
+switch rule below has it hidden, bits 17 and 18 its "cannot be activated"
+and its invisibility from before that */
+enum
+{
+	H2_PLACED_MARK = 0xB5000000UL,
+	H2_PLACED_MARK_MASK = 0xFF000000UL,
+	H2_PLACED_HIDDEN = 1UL << 16,
+	H2_PLACED_WAS_INACTIVE = 1UL << 17,
+	H2_PLACED_WAS_INVISIBLE = 1UL << 18,
+};
+
+void h2_campaign_placement_made(
+	struct scenario_object_datum const *placement,
+	long object_index)
+{
+	unsigned short bsps;
+	struct object_datum *object;
+
+	if (object_index == NONE || getenv("HALO_H2_BSP_HIDE_OLD") || !h2_campaign_placement_bsps(placement, &bsps) ||
+		!(object = object_try_and_get(object_index)))
+	{
+		return;
+	}
+	object->object.scenery_idx = (long)(H2_PLACED_MARK | bsps);
+}
+
+/* (Halo 2's 0xbeb30) a unit a player is in, or one of its children's or
+its children's children's */
+static boolean h2_campaign_object_has_player(
+	long object_index,
+	short depth)
+{
+	struct object_datum *object = object_try_and_get(object_index);
+	long child;
+
+	if (!object)
+		return FALSE;
+	if (TEST_FLAG(_object_mask_unit, object->object.type) &&
+		((struct unit_datum *)object)->unit.player_index != NONE)
+	{
+		return TRUE;
+	}
+	for (child = object->object.first_child_object_index; child != NONE && depth < 8; )
+	{
+		struct object_datum *c = object_try_and_get(child);
+
+		if (!c)
+			break;
+		if (h2_campaign_object_has_player(child, (short)(depth + 1)))
+			return TRUE;
+		child = c->object.next_object_index;
+	}
+	return FALSE;
+}
+
+/* Halo 2's structure BSP switch for the placed objects (halo2-decomp
+unknown_0b7300.cpp 0xd4e60): each placed object with no parent stays when
+its BSP policy says so (0xd54e0: "its own" - the origin BSP -, "manual" -
+the manual BSPs -; "any" stays, h2_level.c's bit 15 - its cluster test
+0xd5460 is not made: it always stays here) or a player is in it (0xbeb30);
+else it goes (0xd52b0): one of Halo 2's persistent kinds (0xd5990's mask
+0x199f: bipeds, vehicles, weapons, equipment, garbage, machines, controls,
+crates, creatures) is hidden - deactivated and taken off the map (0xb7300,
+0xb87b0) - and comes back when its BSP is loaded again (0xd4ff0). Hidden
+here as this engine hides an object and keeps it on the map (its moves
+take it off and put it back, object_set_position): invisible (not drawn,
+met by no collision test - collisions.c), deactivated and kept so. This
+engine made them once and kept them in every BSP: 08b's two walkways
+(control_walkway, origin BSP 2, a structure placement) stood over the boss
+room's bridge (BSP 3) 0.37 wu above its floor - Johnson knelt on one and
+his beam met its deck. Halo 2's other kinds (light fixtures, sound
+scenery) it deletes and places again; left as they were here. Scenery is
+this engine's own rule (removed and placed by BSP, object_types.c).
+HALO_H2_BSP_HIDE_OLD=1: none hidden, as before */
+void h2_campaign_bsp_switched(
+	short structure_bsp_index)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+	long hidden = 0, shown = 0;
+
+	if (!h2_rules_level() || structure_bsp_index < 0 || structure_bsp_index >= 15 || getenv("HALO_H2_BSP_HIDE_OLD"))
+		return;
+	object_iterator_new(&iterator, NONE, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		long object_index = iterator.index;
+		unsigned long mark = (unsigned long)object->object.scenery_idx;
+		unsigned short bsps = (unsigned short)(mark & 0xFFFF);
+		boolean stays;
+
+		if ((mark & H2_PLACED_MARK_MASK) != H2_PLACED_MARK || object->object.parent_object_index != NONE ||
+			!TEST_FLAG(FLAG(_object_type_biped) | FLAG(_object_type_vehicle) | FLAG(_object_type_weapon) |
+				FLAG(_object_type_equipment) | FLAG(_object_type_garbage) | FLAG(_object_type_machine) |
+				FLAG(_object_type_control), object->object.type))
+		{
+			continue;
+		}
+		stays = TEST_FLAG(bsps, structure_bsp_index) || (bsps & H2_CAMPAIGN_PLACEMENT_STAYS) ||
+			h2_campaign_object_has_player(object_index, 0);
+		if (mark & H2_PLACED_HIDDEN)
+		{
+			if (!stays)
+				continue;
+			/* (back: Halo 2's 0xd4ff0) */
+			if (!(mark & H2_PLACED_WAS_INACTIVE))
+				SET_FLAG(object->object.flags, _object_cannot_be_activated_bit, FALSE);
+			if (!(mark & H2_PLACED_WAS_INVISIBLE))
+				object_set_visibility(object_index, TRUE);
+			mark &= ~(H2_PLACED_HIDDEN | H2_PLACED_WAS_INACTIVE | H2_PLACED_WAS_INVISIBLE);
+			object->object.scenery_idx = (long)mark;
+			object_activate(object_index);
+			shown++;
+		}
+		else if (!stays)
+		{
+			/* (gone: Halo 2's 0xd52b0, a persistent kind) */
+			if (TEST_FLAG(object->object.flags, _object_cannot_be_activated_bit))
+				mark |= H2_PLACED_WAS_INACTIVE;
+			if (TEST_FLAG(object->object.flags, _object_invisible_bit))
+				mark |= H2_PLACED_WAS_INVISIBLE;
+			object->object.scenery_idx = (long)(mark | H2_PLACED_HIDDEN);
+			object_set_visibility(object_index, FALSE);
+			object_deactivate(object_index);
+			SET_FLAG(object->object.flags, _object_cannot_be_activated_bit, TRUE);
+			hidden++;
+			if (getenv("HALO_H2_DEBUG"))
+				platform_log("h2 placements: bsp %d: %s hidden (its BSPs %x)", (int)structure_bsp_index,
+					tag_get_name(object->definition_index), (unsigned)bsps);
+		}
+	}
+	if (hidden || shown)
+		platform_log("h2 placements: bsp %d: %ld placed objects hidden, %ld back (Halo 2's switch rule)", (int)structure_bsp_index,
+			hidden, shown);
 }
 
 short h2_campaign_structure_bsp_index(

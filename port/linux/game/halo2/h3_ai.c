@@ -258,6 +258,10 @@ H2_ALIGN static void h3a_berserk_update(void)
 			chance = b->shield_chance[0] + (b->shield_chance[1] - b->shield_chance[0]) * (float)difficulty / 3.0f;
 			why = "its shield went down";
 		}
+		/* (test) HALO_H3_BERSERK_CHANCE=<0..1>: every roll's chance (a clip's
+		berserk made certain) */
+		if (getenv("HALO_H3_BERSERK_CHANCE"))
+			chance = (float)atof(getenv("HALO_H3_BERSERK_CHANCE"));
 		if (h3a_random() >= chance)
 		{
 			static long logged;
@@ -283,6 +287,26 @@ H2_ALIGN static void h3a_berserk_update(void)
 			"started %ld / %ld, refused %ld", tick, (unsigned long)iterator.datum_index, b->name, why, chance, berserking, h3b.shield_rolls,
 			h3b.leader_rolls, h3b.shield_starts, h3b.leader_starts, h3b.refused_most);
 	}
+}
+
+/* (units.c, h3pc7) whether a unit's actor is berserking on a Halo 3 level:
+its unit takes its graph's berserk seat. HALO_H3_BERSERK=0: never */
+H2_ALIGN boolean h3_ai_unit_berserk_seat(long unit_index)
+{
+	struct unit_datum *unit;
+	struct actor_datum *actor;
+
+	if (!h3_level_direct_loaded())
+		return FALSE;
+	if (h3b.wanted < 0)
+		h3b.wanted = !(getenv("HALO_H3_BERSERK") && !atoi(getenv("HALO_H3_BERSERK")));
+	if (!h3b.wanted || !(unit = (struct unit_datum *)object_try_and_get(unit_index)) ||
+		!TEST_FLAG(_object_mask_unit, unit->object.type) || unit->unit.actor_index == NONE ||
+		!(actor = (struct actor_datum *)actor_try_and_get(unit->unit.actor_index)))
+	{
+		return FALSE;
+	}
+	return actor->emotions.berserk;
 }
 
 H2_ALIGN void h3_ai_sources_reset(void)
@@ -720,13 +744,15 @@ H2_ALIGN void h3_ai_update(void)
 			if (iterator.index == unit || u->unit.actor_index == NONE)
 				continue;
 			actor = actor_get(u->unit.actor_index);
-			platform_log("h3 range: tick %ld: actor %lx %s at %.2f %.2f %.2f distance %.3f action %d fire %d body %.2f shield %.2f%s", tick,
+			platform_log("h3 range: tick %ld: actor %lx %s at %.2f %.2f %.2f distance %.3f action %d fire %d body %.2f shield %.2f%s"
+				" (combat %d, target prop %lx, weapon %lx)", tick,
 				(unsigned long)u->unit.actor_index,
 				actor->meta.variant_definition_index != NONE ? tag_get_name(actor->meta.variant_definition_index) : "?",
 				other->object.position.x, other->object.position.y, other->object.position.z,
 				(real)sqrt(distance_squared3d(&here, &other->object.position)), (int)actor->state.action, (int)actor->control.fire_state,
 				other->object.body_vitality, other->object.shield_vitality,
-				TEST_FLAG(other->object.damage_flags, _object_dead_bit) ? " dead" : "");
+				TEST_FLAG(other->object.damage_flags, _object_dead_bit) ? " dead" : "", (int)actor->state.combat_status,
+				(unsigned long)actor->target.target_prop_index, (unsigned long)u->unit.weapon_object_indices[u->unit.current_weapon_index < 0 ? 0 : u->unit.current_weapon_index]);
 		}
 	}
 }
@@ -798,6 +824,12 @@ long h3_ai_berserk_add(char const *name, float leader_chance, float const shield
 
 void h3_ai_update(void)
 {
+}
+
+boolean h3_ai_unit_berserk_seat(long unit_index)
+{
+	(void)unit_index;
+	return FALSE;
 }
 
 #endif

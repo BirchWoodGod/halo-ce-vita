@@ -88,6 +88,10 @@ enum
 	CE_CLASS_SIZE = 0xBC,
 	CE_TYPE_SIZE = 0x3C,
 	CE_IK_SIZE = 0x40,
+	MAXIMUM_CLASS_IK = 4,
+	/* (an animation's flags: model_animation_definitions.h's port bit
+	_animation_h2_disable_weapon_ik_bit) */
+	CE_ANIMATION_H2_DISABLE_WEAPON_IK = 1 << 8,
 	CE_SEAT_ANIMATIONS = 30,
 	/* (this engine's 55 and Halo 2's 8 gestures after them: units.h) */
 	CE_CLASS_ANIMATIONS = 63,
@@ -169,6 +173,9 @@ struct ce_animation
 	short left_foot, right_foot;
 	long effect_tag;
 	short effect_frame;
+	/* (Halo 2's playback flag "disable weapon ik": written as this engine's
+	flags' _animation_h2_disable_weapon_ik_bit, units.c's weapon IK) */
+	boolean disable_weapon_ik;
 	short next;
 	float weight;
 	float normalized_weight;
@@ -190,6 +197,11 @@ struct ce_class
 {
 	char label[32];
 	unsigned char aiming[24];
+	/* (Halo 2's "weapon ik" of the class: the unit's marker, the weapon's
+	marker it is put on - the Brute's melee class's left_hand on the
+	gravity hammer's left_hand; this engine's names, spaces) */
+	short ik_count;
+	char ik[MAXIMUM_CLASS_IK][2][32];
 	short animations[CE_CLASS_ANIMATIONS];
 	short type_count;
 	struct ce_type types[MAXIMUM_TYPES];
@@ -240,6 +252,10 @@ struct h2_graph
 
 	struct h2_graph_report report;
 	char why[160];
+	/* (h2_graph_grip_marker_set) the weapon's marker its units hold it by -
+	their bipeds' Halo 2 preferred_gun_node, this engine's name ("right hand
+	brute"); empty: the weapon's origin */
+	char grip_marker[32];
 };
 
 /* a decoded animation: poses frame by frame, node by node (the graph's
@@ -262,6 +278,9 @@ struct decoded
 	float weight;
 	short next_variant;
 	unsigned long name_id;
+	/* (Halo 2's) its playback flags (the entry's word at 0x18: bit 3
+	"disable weapon ik"); 0 for another layout's */
+	unsigned short playback;
 	/* (a window of the frames: poses holds window_count frames from
 	window_first; 0 and 0: all of them) */
 	short window_first, window_count;
@@ -771,6 +790,7 @@ H2_ALIGN static boolean decode(struct h2_graph *graph, short graph_index, long i
 	out->weight = L->a_weight ? readf(e + L->a_weight) : 1.0f;
 	out->loop_frame = read16(e + L->a_loop);
 	out->next_variant = read16(e + L->a_next);
+	out->playback = L == &h2_layout ? read16(e + 0x18) : 0;
 	out->key_frame = out->second_key_frame = out->left_foot = out->right_foot = NONE;
 	out->effect_tag = NONE;
 	out->effect_frame = NONE;
@@ -1680,6 +1700,10 @@ static struct
 	{ "mauler_g_b_l", { "mauler_g_b_l", NULL } },
 	{ "mauler_g_b_r", { "mauler_g_b_r", NULL } },
 	{ "wraith_b_b", { "wraith_b_b", NULL } },
+	/* (h3pc7: a Brute's berserk mode - its berserk run and idle, each class
+	its own -, the seat a berserking unit takes, units.c; a Halo 3 graph's
+	alone as the seats above. HALO_H3_BERSERK=0: none, as before) */
+	{ "berserk", { "berserk", NULL } },
 };
 
 /* the stock weapons' types (their labels: this engine's weapons' label
@@ -1978,6 +2002,35 @@ H2_ALIGN static void class_fill(struct h2_graph *graph, struct ce_seat *seat, ch
 	class = &seat->classes[seat->class_count++];
 	memset(class, 0, sizeof(*class));
 	snprintf(class->label, sizeof(class->label), "%s", class_name);
+	/* (its weapon IK: Halo 2's class's block at 0x0C, 8 bytes an element -
+	the unit's marker, the weapon's marker -; Halo 2's layout only) */
+	if (LAYOUT(graph) == &h2_layout)
+	{
+		long ik_count, p;
+		unsigned long iks;
+
+		if (src_block(graph, class_address + 0x0C, 8, &ik_count, &iks))
+		{
+			for (p = 0; p < ik_count && class->ik_count < MAXIMUM_CLASS_IK; p++)
+			{
+				char *names = class->ik[class->ik_count][0];
+				int k;
+				char *ch;
+
+				for (k = 0; k < 2; k++)
+				{
+					string(graph, src_read32(graph, iks + 8 * p + 4 * k), class->ik[class->ik_count][k], 32);
+					for (ch = class->ik[class->ik_count][k]; *ch; ch++)
+					{
+						if (*ch == '_')
+							*ch = ' ';
+					}
+				}
+				if (names[0] && class->ik[class->ik_count][1][0])
+					class->ik_count++;
+			}
+		}
+	}
 	for (t = 0; t < CE_CLASS_ANIMATIONS; t++)
 		class->animations[t] = NONE;
 	type_any = type_named(graph, class_address, "any");
@@ -2394,6 +2447,23 @@ H2_ALIGN static void graph_tables(struct h2_graph *graph)
 					mode_addresses[i] = modes + LAYOUT(graph)->mode_size * m;
 			}
 		}
+		/* (h3pc7) a Halo 3 graph with no combat mode - the Hunter's: modes
+		any, crouch, patrol, stunned, hoist and the Phantom's - stands in its
+		"any" mode, Halo 3's own fallback mode: with no standing seat its unit
+		could hold no weapon (unit_can_use_weapon: "stand" found in no seat)
+		and took the Hunter's cannon from no one. A Halo 3 graph's alone;
+		HALO_H3_ANY_MODE=0: none, as before */
+		if (!strcmp(mode_labels[i].h2, "combat") && !mode_addresses[i] && LAYOUT(graph)->names_loose &&
+			!(getenv("HALO_H3_ANY_MODE") && !atoi(getenv("HALO_H3_ANY_MODE"))))
+		{
+			for (m = 0; m < mode_count; m++)
+			{
+				char mode_name[64];
+
+				if (!strcmp(string(graph, src_read32(graph, modes + LAYOUT(graph)->mode_size * m), mode_name, sizeof(mode_name)), "any"))
+					mode_addresses[i] = modes + LAYOUT(graph)->mode_size * m;
+			}
+		}
 		if (!strcmp(mode_labels[i].h2, "combat"))
 			combat = mode_addresses[i];
 		/* (boarding's modes: the PC tier's) */
@@ -2643,6 +2713,7 @@ H2_ALIGN static short source_make_one(struct h2_graph *graph, short graph_index,
 	a->right_foot = d.right_foot;
 	a->effect_tag = d.effect_tag;
 	a->effect_frame = d.effect_frame;
+	a->disable_weapon_ik = (d.playback & 8) != 0;
 	if (a->effect_tag != NONE && HALO_ENV_ONCE("HALO_H2_DEBUG"))
 		platform_log("h2 animation: '%s' plays effect %s at frame %d", a->name,
 			graph->source.tag_name(graph->source.context, a->effect_tag), (int)a->effect_frame);
@@ -3036,6 +3107,14 @@ H2_ALIGN static void index_block(struct h2_biped_host const *host, unsigned long
 		write16(host->at(host->context, elements + 2 * i), indices[i]);
 }
 
+H2_ALIGN void h2_graph_grip_marker_set(
+	struct h2_graph *graph,
+	char const *marker_name)
+{
+	if (graph)
+		snprintf(graph->grip_marker, sizeof(graph->grip_marker), "%s", marker_name ? marker_name : "");
+}
+
 H2_ALIGN unsigned long h2_graph_write(
 	struct h2_graph *graph,
 	struct h2_biped_host const *host)
@@ -3090,7 +3169,23 @@ H2_ALIGN unsigned long h2_graph_write(
 					memcpy(host->at(c, w + 0x40), "right hand", 11);
 				memcpy(host->at(c, w + 0x60), class->aiming, 24);
 				index_block(host, w + 0x98, class->animations, CE_CLASS_ANIMATIONS);
-				host->block(c, w + 0xA4, 0, CE_IK_SIZE);
+				/* (Halo 2's grip: the weapon's marker its bipeds name -
+				units.c uses it where the weapon has it and the unit's
+				Halo 2 biped names it; else the weapon's origin, as before) */
+				if (strcmp(class->label, "unarmed") && graph->grip_marker[0])
+					memcpy(host->at(c, w + 0x20), graph->grip_marker, 31);
+				/* (Halo 2's weapon IK: the unit's hand on the weapon's
+				marker - units.c, unit_animation_weapon_ik) */
+				{
+					unsigned long ik = host->block(c, w + 0xA4, class->ik_count, CE_IK_SIZE);
+					short p;
+
+					for (p = 0; p < class->ik_count && !host->failed(c); p++)
+					{
+						memcpy(host->at(c, ik + CE_IK_SIZE * p), class->ik[p][0], 31);
+						memcpy(host->at(c, ik + CE_IK_SIZE * p + 0x20), class->ik[p][1], 31);
+					}
+				}
 				types = host->block(c, w + 0xB0, class->type_count, CE_TYPE_SIZE);
 				for (t = 0; t < class->type_count && !host->failed(c); t++)
 				{
@@ -3152,7 +3247,8 @@ H2_ALIGN unsigned long h2_graph_write(
 		write16(o + 0x34, a->key_frame);
 		write16(o + 0x36, a->second_key_frame);
 		write16(o + 0x38, a->next);
-		write16(o + 0x3A, 1);                  /* compressed */
+		/* (compressed; Halo 2's "disable weapon ik", model_animation_definitions.h) */
+		write16(o + 0x3A, 1 | (a->disable_weapon_ik ? CE_ANIMATION_H2_DISABLE_WEAPON_IK : 0));
 		write16(o + 0x3C, -1);                 /* no sound */
 		write16(o + 0x3E, -1);
 		o[0x40] = (unsigned char)(a->left_foot >= 0 && a->left_foot < 255 ? a->left_foot : 0xFF);

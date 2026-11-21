@@ -80,6 +80,9 @@ enum
 	_h2_plasma_shield_offset_offset_high = 0x54,
 	_h2_plasma_shield_offset_colour_shape = 0x58,    /* 5 bytes: each colour's transition function (periodic_functions.h) */
 	_h2_plasma_shield_offset_offset_shape = 0x5D,
+	/* (a byte) 1: the noise maps are Halo 2's own (h2_biped.c), the noise in
+	their alpha as the pass reads it; 0 the CE kit's, the noise in blue */
+	_h2_plasma_shield_offset_noise_own = 0x5E,
 	_h2_plasma_shield_offset_colour_low = 0x84,
 	_h2_plasma_shield_offset_colour_high = 0x98,
 	_h2_plasma_shield_offset_translation_high = 0xE4,
@@ -109,6 +112,9 @@ struct h2_plasma_shield_pass
 	unsigned char offset_by_input, offset_shape;
 	/* (the build's log) the noise bitmaps' names, the input's name */
 	char input_name[32];
+	/* the two noises' Halo 2 bitmaps (noyze0, noyze1: the shader's
+	postprocess bitmaps 0 and 1 - rasterizer\plasma_shield_noise), NONE */
+	long noise_tag[2];
 };
 
 /* ---------- prototypes */

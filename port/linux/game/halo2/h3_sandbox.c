@@ -378,7 +378,7 @@ boolean h3_sandbox_write(struct h3_sandbox *sandbox, struct region *r, unsigned 
 		}
 		write32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * (first + sandbox->bitmap_first + i) + 20), r->link + root);
 		bitmap_write(r, root, tag_id(first + sandbox->bitmap_first + i), b->width, b->height, b->format, flags, b->mipmaps, b->file_offset,
-			b->size, (unsigned short)((b->type << 8) | b->usage));
+			b->size, (unsigned short)((b->type << 8) | b->usage), b->depth);
 	}
 	if (r->b.failed)
 	{

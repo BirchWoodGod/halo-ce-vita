@@ -119,6 +119,9 @@ struct h2_biped_host
 	long (*bitmap_for)(void *context, long h2_tag);
 	long (*bitmap_made)(void *context, char const *path, unsigned short width, unsigned short height,
 		unsigned short format, unsigned short mipmaps, unsigned char *pixels, unsigned long size);
+	/* (a plasma_shield pass's noise) a Halo 2 3D bitmap (a volume) made this
+	engine's, its pixels Halo 2's, or NONE */
+	long (*bitmap_volume_for)(void *context, long h2_tag);
 	/* a Halo 2 base map with the cut-out of its bump map's alpha in its own
 	alpha, as this engine's model shader tests it, or NONE */
 	long (*alpha_base_for)(void *context, long base_tag, long bump_tag);

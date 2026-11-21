@@ -58,6 +58,7 @@ H2_ALIGN boolean h2_plasma_shield_read(
 	long texture_group_param[2] = { -1, -1 };
 
 	memset(pass, 0, sizeof(*pass));
+	pass->noise_tag[0] = pass->noise_tag[1] = NONE;
 	if (!template_name || !strstr(template_name, "\\plasma_shield"))
 		return FALSE;
 	pass->mode = strstr(template_name, "plasma_shield_change_color") ? _h2_plasma_shield_mode_change_color : _h2_plasma_shield_mode_shield;
@@ -69,6 +70,19 @@ H2_ALIGN boolean h2_plasma_shield_read(
 	}
 	if (!h2_cache_block(cache, definitions + 0xC, 4, &pixel_count, &pixels))
 		pixel_count = 0;
+	/* the noises' bitmaps: the postprocess definition's bitmaps (0x4, 0xC
+	each: the tag's handle first), noyze0 and noyze1 in the template's order */
+	{
+		long bitmap_count, n;
+		unsigned long bitmaps;
+
+		pass->noise_tag[0] = pass->noise_tag[1] = NONE;
+		if (h2_cache_block(cache, definitions + 4, 0xC, &bitmap_count, &bitmaps))
+		{
+			for (n = 0; n < 2 && n < bitmap_count; n++)
+				pass->noise_tag[n] = h2_cache_tag_from_handle(cache, h2_cache_read32(cache, bitmaps + 0xC * (unsigned long)n));
+		}
+	}
 	/* the constants: the colours as the shader has them (black where a
 	function drives them), the scales */
 	for (k = 0; k < NUMBER_OF_H2_PLASMA_SHIELD_COLOURS; k++)

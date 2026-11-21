@@ -194,6 +194,7 @@ struct made_shader
 	the plasma shader's padding for the desktop's program) */
 	boolean shield_pass_read;
 	struct h2_plasma_shield_pass shield_pass;
+	long noise_bitmap[2];       /* (the pass's) Halo 2's own noise volumes made, NONE: the kit's */
 	short level_shader;         /* (plasma_mask_offset - a Jackal's shield -: the level's own shader of it, h2_level.c draws the pass; NONE) */
 	/* (Halo 2's overshield - the model's damage info's overshield shader:
 	a plasma over the whole biped while its shields are overcharged, its
@@ -246,6 +247,14 @@ struct made_biped
 	char h2_biped[128];
 	short overshield_shader;    /* (its overshield's shader, NONE) */
 	short shield_hit_shader;    /* (its shield's hit shader - Halo 2's shield damaged shader -, the object's modifier shader, NONE) */
+	/* (Halo 2's preferred_gun_node, this engine's name: the weapon marker it
+	holds a weapon by where the weapon has one; gun_grip, h2_bipeds_gather:
+	1 its graph's weapon classes carry it as their grip marker, 2 they carry
+	another's - it holds by the weapon's origin -, 0 they carry none) */
+	char gun_marker[32];
+	short gun_grip;
+	/* (a graph's own: the grip marker written in it) */
+	char graph_grip[32];
 	long h2_biped_tag;
 	long h2_model_tag;
 	long h2_coll_tag;
@@ -1689,6 +1698,25 @@ H2_ALIGN static void shader_tint(struct h2_cache *cache, long h2_shader, float t
 	}
 }
 
+
+/* (h2/logic-accuracy r8) a plasma_shield pass's noise maps Halo 2's own:
+its shader's noyze0 and noyze1 (rasterizer\\plasma_shield_noise, a 32-a-side
+a8y8 volume) made this engine's volumes - the CE kit's "shield hit" noise
+volumes stood in for them (an Elite's hit drew the kit's coarse speckle
+under Halo 2's colors). HALO_H2_PLASMA_NOISE_OLD=1: the kit's, as before */
+H2_ALIGN static void shield_noise_make(struct h2_biped_host const *host, struct made_shader *s)
+{
+	int n;
+
+	s->noise_bitmap[0] = s->noise_bitmap[1] = NONE;
+	if (!s->shield_pass_read || !host->bitmap_volume_for || getenv("HALO_H2_PLASMA_NOISE_OLD"))
+		return;
+	for (n = 0; n < 2; n++)
+		s->noise_bitmap[n] = s->shield_pass.noise_tag[n] != NONE ? host->bitmap_volume_for(host->context, s->shield_pass.noise_tag[n]) : NONE;
+	if (s->noise_bitmap[0] == NONE || s->noise_bitmap[1] == NONE)
+		s->noise_bitmap[0] = s->noise_bitmap[1] = NONE;
+}
+
 H2_ALIGN static short shader_make(struct h2_biped_host const *host, struct made_biped *biped, long h2_shader)
 {
 	struct h2_cache *cache = host->cache;
@@ -1826,6 +1854,7 @@ H2_ALIGN static short shader_make(struct h2_biped_host const *host, struct made_
 			/* (the pass itself for the desktop: its colours and the functions
 			of the shield_hit input that drive them) */
 			s->shield_pass_read = h2_plasma_shield_read(cache, h2_shader, template_name, &s->shield_pass);
+			shield_noise_make(host, s);
 			if (s->shield_pass_read && getenv("HALO_H2_DEBUG"))
 			{
 				struct h2_plasma_shield_pass const *p = &s->shield_pass;
@@ -2886,6 +2915,16 @@ H2_ALIGN static void shaders_write(struct h2_biped_host const *host, struct made
 				h2_plasma_shield_write(o, &s->shield_pass, (short)read16(o + 0x2C));
 				for (n = 0; n < 2; n++)
 					writef(o + (n ? 0x118 : 0xD0), s->shield_pass.scale[n]);
+				/* (Halo 2's own noise volumes, when made: the primary and
+				secondary noise maps' references (0xD4, 0x11C), the noise in
+				their alpha - shield_noise_make) */
+				if (s->noise_bitmap[0] != NONE && s->noise_bitmap[1] != NONE)
+				{
+					host->reference(c, root + 0xD4, 'bitm', host->bitmap_tag_id(c, s->noise_bitmap[0]));
+					host->reference(c, root + 0x11C, 'bitm', host->bitmap_tag_id(c, s->noise_bitmap[1]));
+					o = host->at(c, root);
+					o[_h2_plasma_shield_offset_noise_own] = 1;
+				}
 				if (s->shield_pass.mode == _h2_plasma_shield_mode_change_color)
 					write16(o + 0x80, 1);
 				if (getenv("HALO_H2_DEBUG"))
@@ -4364,6 +4403,10 @@ H2_ALIGN static boolean biped_write(struct h2_biped_host const *host, struct mad
 	}
 	o = host->at(c, root);
 	biped_values_write(host->cache, biped, o);
+	/* (Halo 2's grip: h2_bipeds_gather, units.c) */
+	if (biped->gun_grip)
+		write32(o + offsetof(struct biped_definition, unit.unused),
+			biped->gun_grip == 1 ? H2_UNIT_GUN_MARKER_MAGIC : H2_UNIT_GUN_MARKER_ORIGIN_MAGIC);
 	/* (its change colours: A and B white; C and D Halo 2's primary and
 secondary as its tag gives them for each variant - the Chief's olive, the
 Brutes' browns by rank, the Elites' blue, red, white... (h2_materials.h;
@@ -4856,6 +4899,22 @@ H2_ALIGN struct h2_bipeds *h2_bipeds_gather(
 				platform_log("h2 bipeds: %s: no %s", biped->name, biped_sources[b].biped);
 			continue;
 		}
+		/* (the weapon marker it holds its weapons by - Halo 2's
+		preferred_gun_node, the unit's 0x160 (0x158 its right_hand_node, the
+		marker it holds them at: this engine's "right hand" and its aliases
+		above) -: the Brute's and Tartarus's right_hand_brute, on the
+		gravity hammer and the Brute Shot) */
+		{
+			char *ch;
+
+			name_of(host->cache, t.size >= 0x164 ? h2_cache_read32(host->cache, t.address + 0x160) : 0, biped->gun_marker,
+				sizeof(biped->gun_marker));
+			for (ch = biped->gun_marker; *ch; ch++)
+			{
+				if (*ch == '_')
+					*ch = ' ';
+			}
+		}
 		/* (a biped of another's model, that one made: its tag alone, the
 		other's model, graph and collision model in it) */
 		if (biped_sources[b].shares != NONE && (*bipeds->bipeds[biped_sources[b].shares]).made &&
@@ -4993,6 +5052,7 @@ H2_ALIGN struct h2_bipeds *h2_bipeds_gather(
 					s->h2_diffuse = NONE;
 					shader_tint(host->cache, shield, s->plasma_colour);
 					s->shield_pass_read = h2_plasma_shield_read(host->cache, shield, template_name, &s->shield_pass);
+					shield_noise_make(host, s);
 					snprintf(s->name, sizeof(s->name), "shield hit");
 					biped->shield_hit_shader = (short)biped->shader_count++;
 					if (getenv("HALO_H2_DEBUG"))
@@ -5163,6 +5223,44 @@ H2_ALIGN struct h2_bipeds *h2_bipeds_gather(
 				"%ld animations (%ld KB), %ld shaders",
 				biped->name, biped->h2_biped, r->nodes, r->markers, r->regions, r->permutations, r->triangles[0], r->triangles[1], r->triangles[2],
 				r->triangles[3], r->triangles[4], r->animations, r->animation_bytes / 1024, biped->shader_count);
+		}
+	}
+	/* (Halo 2 holds a unit's weapon by the weapon's marker its biped's
+	preferred_gun_node names, where the weapon has it, else by its handle
+	node - empty in every weapon of Halo 2's: its origin (unit_object_type.cpp
+	0xd0870). Each graph's weapon classes carry the marker its bipeds name
+	as their grip; the bipeds sharing a graph agree in Halo 2's tags - the
+	Brute and Tartarus right_hand_brute; the Elite graph's campaign Elite
+	names none, its Arbiter right_hand_elite: that biped's unit is not marked
+	and holds by the origin (units.c)) */
+	if (!getenv("HALO_H2_WEAPON_GRIP_OLD"))
+	{
+		short g, pass;
+
+		for (pass = 0; pass < 2; pass++)
+		{
+			for (g = 0; g < NUMBER_OF_H2_BIPEDS; g++)
+			{
+				struct made_biped *m = &(*bipeds->bipeds[g]);
+				struct made_biped *owner;
+
+				if (!m->made || m->graph_of < 0 || m->graph_of >= NUMBER_OF_H2_BIPEDS)
+					continue;
+				owner = &(*bipeds->bipeds[m->graph_of]);
+				if (!owner->made || !owner->graph)
+					continue;
+				if (pass == 0 && m->gun_marker[0] && !owner->graph_grip[0])
+				{
+					snprintf(owner->graph_grip, sizeof(owner->graph_grip), "%s", m->gun_marker);
+					h2_graph_grip_marker_set(owner->graph, m->gun_marker);
+				}
+				if (pass == 1 && owner->graph_grip[0])
+				{
+					m->gun_grip = m->gun_marker[0] && !strcmp(owner->graph_grip, m->gun_marker) ? 1 : 2;
+					platform_log("h2 bipeds: %s: holds a weapon by its \"%s\" where it has one%s", m->name, owner->graph_grip,
+						m->gun_grip == 1 ? "" : " - not: by its origin (its own names none or another)");
+				}
+			}
 		}
 	}
 	biped_slot_settle(bipeds, NUMBER_OF_H2_BIPEDS - 1);

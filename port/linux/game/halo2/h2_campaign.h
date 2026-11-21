@@ -26,6 +26,9 @@ enum
 	H2_CAMPAIGN_PLACEMENT_MARK_OFFSET = 0x25,
 	H2_CAMPAIGN_PLACEMENT_MARK = 0xB5,
 	H2_CAMPAIGN_PLACEMENT_BSPS_OFFSET = 0x26,
+	/* (a placement's BSP bit 15: Halo 2's "any BSP" policy, kept at every
+	BSP switch - h2_level.c's h2_placement_bsps) */
+	H2_CAMPAIGN_PLACEMENT_STAYS = 0x8000,
 };
 
 struct scenario_object_datum;
@@ -36,6 +39,20 @@ placed as this engine always did) */
 boolean h2_campaign_placement_bsps(
 	struct scenario_object_datum const *placement,
 	unsigned short *bsps);
+
+/* (objects.c's object_new_from_scenario) an object made from a Halo 2
+level's placement: its placement's BSPs kept with it, for the switch rule
+below */
+void h2_campaign_placement_made(
+	struct scenario_object_datum const *placement,
+	long object_index);
+
+/* (object_types.c, a structure BSP switch done) Halo 2's rule for the placed
+objects (halo2-decomp 0xd4e60): one whose placement is not in the new BSP is
+hidden (Halo 2's persistent kinds: units, items, machines, controls), unless
+a player is in it; hidden ones whose BSP it is come back */
+void h2_campaign_bsp_switched(
+	short structure_bsp_index);
 
 /* the loaded scenario's structure BSP whose tag is named name (the last
 part of its tag's name, Halo 2's: "01_bsp_0", "earthcity_3b"), NONE if

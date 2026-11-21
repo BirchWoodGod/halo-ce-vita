@@ -2434,6 +2434,8 @@ H2_ALIGN static void flood_read(struct h2_cache *cache);
 H2_ALIGN static void flood_feign_read(struct h2_cache *cache);
 static void flood_ready(void);
 static void foot_route_search(long actor_index, struct rt_nav *n, struct rt_route *r, real_point3d const *from);
+static void route_jump_launch(long actor_index, real_point3d const *from, real_point3d const *to);
+extern real global_gravity;   /* (physics.c: a tick's fall, per tick; Halo 2's on its levels) */
 static boolean flier_line_blocked(real_point3d const *from, real_vector3d const *line, long ignore);
 
 /* a blocking cs_ function's action (command_script_action_evaluate): the
@@ -2485,6 +2487,7 @@ struct rt_command_script
 	HALO_H2_CS_IN_ACTOR, sleep -3) */
 	struct rt_cs_action action;
 	rt_cs_action_step action_step;
+	long route_tried;     /* (cs_go_to: the go-to's start + 1 whose sector route was looked for, 0 none) */
 };
 
 /* Halo 2's AI scenes (scenario 0x170, 0x18 each: name, flags, triggers 0x08,
@@ -2623,6 +2626,10 @@ static struct
 	real_point3d foot_route_from[RT_MAXIMUM_ACTORS];
 	long foot_route_started[RT_MAXIMUM_ACTORS];
 	long foot_routes, foot_route_failures, foot_hops, foot_hoists;
+	long cs_hop_routes;   /* (cs_go_to_step: go-tos on Halo 2's route for its hop) */
+	long cs_route_until[RT_MAXIMUM_ACTORS];   /* (cs_go_to_step: the tick its go-to's own route runs to; 0 none) */
+	long route_launch[RT_MAXIMUM_ACTORS];   /* (route_jump_launch: the tick + 1 of an actor's launch, 0 none) */
+	long route_launches;
 	long fliers_moved, flier_turns_made;
 	real_vector3d flier_turns[RT_MAXIMUM_ACTORS];
 	long flier_turn_times[RT_MAXIMUM_ACTORS];
@@ -6761,6 +6768,16 @@ static boolean command_script_unit_origin(struct rt_command_script const *c, rea
 	return TRUE;
 }
 
+/* whether an actor's go-to is on its own Halo 2 route (cs_go_to_step's,
+not another foot route's: a stuck actor's, a charge's) and it still runs */
+static boolean cs_route_running(long actor_index)
+{
+	long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index);
+
+	return absolute >= 0 && absolute < RT_MAXIMUM_ACTORS && rt.cs_route_until[absolute] > game_time_get() &&
+		rt.foot_route_until[absolute] > game_time_get();
+}
+
 /* (cs_go_to <point> [<real>]), cs_go_to_and_face, cs_fly_to, cs_fly_by,
 cs_go_to_nearest: the actor goes there; the call waits until it is (or a
 while has passed: a path it does not find, Halo 2's pathfinding failsafe) */
@@ -6847,6 +6864,63 @@ H2_ALIGN static short cs_go_to_step(struct rt_command_script *c, struct rt_cs_ac
 		c->flags &= ~CS_MOVE;
 		return CS_STEP_DONE;
 	}
+	/* (a go-to on foot whose way has a jump or a hoist in it: Halo 2's own
+	route over its sectors, with the hop - this engine's paths run on the
+	BSP's surfaces and know no jump: 08b's Tartarus, cs_boss_tartarus_jump
+	to boss/mid_land, walked off the bridge's end into the gap below (the
+	walkway that spanned it in this engine is not there in Halo 2's boss BSP,
+	h2_campaign.c), fell, and hopped in the platform's well for the rest of
+	the fight; Halo 2's route jumps the gap from the bridge's end (sector
+	link, jump hint: -14.2 196.0 22.7 to -19.9 195.9 21.0; the tag test's
+	Tartarus airborne at -15.1 23.4, on the floor at -19.6 21.0 two seconds
+	later). Looked for once a go-to, on foot, the route driven by the
+	foot-route driver (h2_ai_update: throttle along it, a jump at a jump's
+	top edge) until it ends or 30 s pass. HALO_H2_CS_ROUTE_OLD=1: none, as
+	before) */
+	if (c->route_tried != action->started + 1 && !HALO_ENV_ONCE("HALO_H2_CS_ROUTE_OLD") && strncmp(name, "cs_fly", 6) &&
+		actor_alive(c->actor_index) && actor_get(c->actor_index)->meta.unit_index != NONE && !actor_get(c->actor_index)->state.flying &&
+		object_get(actor_get(c->actor_index)->meta.unit_index)->object.parent_object_index == NONE &&
+		global_structure_bsp_index >= 0 && global_structure_bsp_index < RT_MAXIMUM_FRAME_BSPS && rt.nav[global_structure_bsp_index])
+	{
+		long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(c->actor_index);
+
+		if (absolute >= 0 && absolute < RT_MAXIMUM_ACTORS)
+		{
+			if (!rt.routes[absolute])
+				rt.routes[absolute] = calloc(1, sizeof(struct rt_route));
+			if (rt.routes[absolute] && rt.foot_route_until[absolute] <= game_time_get())
+			{
+				struct rt_route *r = rt.routes[absolute];
+				short q;
+				boolean hop = FALSE;
+
+				r->target = point;
+				foot_route_search(c->actor_index, rt.nav[global_structure_bsp_index], r, &origin);
+				/* (a search refused this tick - the searches a tick are few -: again next) */
+				if (!(r->failed && r->count == 0))
+				{
+					c->route_tried = action->started + 1;
+					for (q = 0; q < r->count && q < 64; q++)
+						hop = hop || r->kinds[q] != 0;
+					if (r->count > 1 && hop)
+					{
+						rt.foot_route_until[absolute] = game_time_get() + 30 * 30;
+						rt.cs_route_until[absolute] = rt.foot_route_until[absolute];
+						rt.foot_route_free[absolute] = TRUE;
+						rt.foot_route_from[absolute] = origin;
+						rt.foot_route_started[absolute] = game_time_get();
+						rt.foot_stuck[absolute] = 0;
+						rt.cs_hop_routes++;
+						if (HALO_ENV_ONCE("HALO_H2_AI_DEBUG") || HALO_ENV_ONCE("HALO_H2_ROUTE_LOG"))
+							platform_log("h2 ai: %s %.2f %.2f %.2f: Halo 2's route over its sectors, %d points with a hop (actor %lx)", name,
+								point.x, point.y, point.z, (int)r->count, c->actor_index);
+					}
+					else
+						r->count = 0;
+				}
+			}
+		}
+	}
 	/* (no path there - a point on a moving machine, the tram's or an
 	elevator's floor, which this engine's pathfinding does not walk; Halo 2
 	paths over a mobile object's own sectors: the actor walks straight to
@@ -6861,6 +6935,7 @@ H2_ALIGN static short cs_go_to_step(struct rt_command_script *c, struct rt_cs_ac
 		calls succeed" - any distance, after ten seconds with no path: what the
 		scripts wait on must arrive) */
 		if (!actor->control.path.path.valid && !actor->control.moving && actor->meta.unit_index != NONE &&
+			!cs_route_running(c->actor_index) &&
 			(distance_squared(&origin, &point) < 10.0f * 10.0f ||
 			((c->flags & CS_FAILSAFE) && game_time_get() - action->started > 10 * 30)))
 		{
@@ -6907,6 +6982,7 @@ H2_ALIGN static short cs_go_to_step(struct rt_command_script *c, struct rt_cs_ac
 		go-tos end on arriving) */
 		if (actor->meta.unit_index != NONE && object_get(actor->meta.unit_index)->object.parent_object_index == NONE &&
 			!actor->state.flying && !actor->control.path.path.valid && !actor->control.moving &&
+			!cs_route_running(c->actor_index) &&
 			distance_squared(&origin, &point) >= 10.0f * 10.0f)
 		{
 			rt.go_to_timed_out++;
@@ -10021,7 +10097,7 @@ H2_ALIGN static void stuck_report(void)
 	if (!HALO_ENV_ONCE("HALO_H2_AI_STUCK"))
 		return;
 	platform_log("h2 ai: routes: %ld searches, %ld us, worst %ld us, worst tick %ld us (%ld searches), %ld refused", rt.route_searches, rt.route_microseconds, rt.route_worst, rt.route_worst_tick, rt.route_worst_tick_count, rt.foot_searches_refused);
-	platform_log("h2 ai: stuck: %ld actor seconds of %ld moving, %d places, %ld positions given up, %ld sector routes, %ld without, %ld jumps, %ld hoists, %ld kerb lifts, %ld advances", rt.stuck_seconds, rt.moving_seconds, (int)rt.stuck_place_count, rt.positions_given_up, rt.foot_routes, rt.foot_route_failures, rt.foot_hops, rt.foot_hoists, rt.foot_jumps, rt.foot_advances);
+	platform_log("h2 ai: stuck: %ld actor seconds of %ld moving, %d places, %ld positions given up, %ld sector routes, %ld without, %ld jumps, %ld hoists, %ld kerb lifts, %ld advances, %ld scripted go-tos on a route with a hop", rt.stuck_seconds, rt.moving_seconds, (int)rt.stuck_place_count, rt.positions_given_up, rt.foot_routes, rt.foot_route_failures, rt.foot_hops, rt.foot_hoists, rt.foot_jumps, rt.foot_advances, rt.cs_hop_routes);
 	for (n = 0; n < 16; n++)
 	{
 		short best = NONE;
@@ -11171,6 +11247,8 @@ H2_ALIGN void h2_ai_actor_output(
 				its hoist animation here - this does not yet) */
 				if (r->kinds[r->index] == RT_HOP_JUMP)
 				{
+					if (r->index + 1 < r->count && !HALO_ENV_ONCE("HALO_H2_JUMP_LAUNCH_OLD"))
+						route_jump_launch(actor_index, &at, &r->points[r->index + 1]);
 					actor_unit_control_jump(actor_index);
 					rt.foot_hops++;
 				}
@@ -14421,6 +14499,70 @@ static boolean actor_path_settings(long actor_index, struct rt_path_settings *se
 	settings->movement_hints = rt.path_characters[c].movement_hints;
 	settings->radius = rt.path_characters[c].radius;
 	return TRUE;
+}
+
+/* a route's jump (its sectors' link, a jump hint): Halo 2 launches the actor
+on a ballistic arc to the landing point - halo2-decomp unknown_1f5560.cpp,
+actor_try_ballistic_launch (retail 0x1f8160 inlines it): the arc at just over
+its least speed (0xfa1a0's minimum + 0.03), the vertical speed at least 1.2,
+stored on the actor (+0x464, +0x468: direction, horizontal, vertical), which
+the unit's jump then takes in place of its own (0xe4770 -> 0x1f5560). This
+engine's targeted jump (actor_control_data.jumping_targeted, actor_aim_jump)
+the same, its clamp to the biped's jump speed passed over for it
+(h2_ai_route_launch). A plain hop - the Brute's jump, 1.8 wu/s along -
+dropped Tartarus into 08b's gap, 5.7 wu from the bridge's end to the floor
+1.7 below; the arc there is 3.4 wu/s along and 2.5 up (the tag test's
+Tartarus rose 0.65 over the bridge and landed two seconds later).
+HALO_H2_JUMP_LAUNCH_OLD=1: the plain hop, as before */
+static void route_jump_launch(long actor_index, real_point3d const *from, real_point3d const *to)
+{
+	struct actor_datum *actor = actor_get(actor_index);
+	long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index);
+	real dx = to->x - from->x, dy = to->y - from->y, h = to->z - from->z;
+	real d = (real)sqrt(dx * dx + dy * dy), g = global_gravity;
+	real least, speed, angle, horizontal, vertical;
+
+	if (d < 0.1f || g <= 0.0f || absolute < 0 || absolute >= RT_MAXIMUM_ACTORS)
+		return;
+	/* (per tick: the least speed reaching (d, h) under g, at its angle,
+	tan = v^2 / (g d)) */
+	least = g * (h + (real)sqrt(h * h + d * d));
+	if (least <= 0.0f)
+		return;
+	speed = (real)sqrt(least) + 0.03f / (real)TICKS_PER_SECOND;
+	angle = (real)atan2(least, g * d);
+	horizontal = speed * (real)cos(angle);
+	vertical = speed * (real)sin(angle);
+	if (vertical < 1.2f / (real)TICKS_PER_SECOND)
+	{
+		real discriminant;
+
+		vertical = 1.2f / (real)TICKS_PER_SECOND;
+		discriminant = vertical * vertical - 2.0f * g * h;
+		if (discriminant >= 0.0f)
+			horizontal = d * g / (vertical + (real)sqrt(discriminant));
+	}
+	actor->control.jumping_targeted = TRUE;
+	actor->control.jump_alignment_vector.i = dx / d;
+	actor->control.jump_alignment_vector.j = dy / d;
+	actor->control.jump_target_horizontal_vel = horizontal;
+	actor->control.jump_target_vertical_vel = vertical;
+	rt.route_launch[absolute] = game_time_get() + 1;
+	rt.route_launches++;
+	if (HALO_ENV_ONCE("HALO_H2_ROUTE_LOG"))
+		platform_log("h2 ai: route jump %x from %.2f %.2f %.2f to %.2f %.2f %.2f: %.2f wu/s along, %.2f up", (unsigned)actor_index,
+			from->x, from->y, from->z, to->x, to->y, to->z, horizontal * TICKS_PER_SECOND, vertical * TICKS_PER_SECOND);
+}
+
+/* (actor_moving.c's actor_aim_jump) whether an actor's targeted jump is a
+route's launch (route_jump_launch: this tick or the last two) - its speed
+not clamped to the biped's jump speed, as Halo 2's launch is not */
+boolean h2_ai_route_launch(long actor_index)
+{
+	long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index);
+
+	return actor_index != NONE && absolute >= 0 && absolute < RT_MAXIMUM_ACTORS && rt.route_launch[absolute] &&
+		game_time_get() + 1 - rt.route_launch[absolute] <= 2;
 }
 
 static void foot_route_search(long actor_index, struct rt_nav *n, struct rt_route *r, real_point3d const *from)

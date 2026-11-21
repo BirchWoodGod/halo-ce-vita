@@ -80,6 +80,7 @@ is used for. No Bungie text is kept here.
 #include "devices/devices.h"
 #include "devices/device_machines.h"
 #include "physics/physics.h"
+#include "effects/effects.h"
 #include "interface/interface.h"
 #include "interface/hud_definitions.h"
 #include "game/players.h"
@@ -2679,6 +2680,27 @@ H2_ALIGN void h2_unit_animation_effect(long unit_index, long animation_graph_ind
 	if (!cache || !object_try_and_get(unit_index))
 		return;
 	animation_effect_damage(unit_index, cache, (long)animation->unused_translation[0]);
+	/* (and the effect itself on the unit: its sounds and particles - the
+	blow's tartarus_hits and distortion ripple at melee_effect, the hammer's
+	head -, made by name by h2_effects.c with no damage part (dealt above).
+	Halo 2 plays the whole effect at the event's frame. HALO_H2_ANIMATION_EFFECT_FX_OLD=1:
+	not made, the damage alone as before) */
+	{
+		char const *effect_name = h2_cache_tag_name(cache, (long)animation->unused_translation[0]);
+		char tag_name[256];
+		long definition;
+
+		if (effect_name && effect_name[0])
+		{
+			snprintf(tag_name, sizeof(tag_name), "h2\\%s", effect_name);
+			definition = tag_loaded('effe', tag_name);
+			if (definition != NONE)
+				effect_new_from_object(definition, unit_index, unit_index, NONE, 1.0f, 1.0f, NULL, NULL);
+			if (HALO_ENV_ONCE("HALO_H2_DAMAGE_LOG"))
+				platform_log("h2 scripts: animation effect %s on %08lx: %s", effect_name, (unsigned long)unit_index,
+					definition != NONE ? "played" : "not made");
+		}
+	}
 }
 
 /* (damage_players <damage>): hs_doc "damages all players with the given damage

@@ -4205,6 +4205,43 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 		if (n->marker)
 			snprintf(seats[i].marker_name, sizeof(seats[i].marker_name), "%s", n->marker);
 	}
+	/* (h3pc7) a Halo 3 vehicle's seat whose marker its model has not - the
+	Hornet's pilot at the Ghost stand-in's "driver", its skid riders and the
+	Prowler's at Halo 3's underscored names, which its model's markers have
+	spaced (h3w_name): the rider sat at the vehicle's origin - takes its Halo
+	3 seat's own marker, spaced, where the model has it.
+	HALO_H3_SEAT_MARKERS=0: as before */
+	if (h2v_kinds[v->kind].h3 && !(getenv("HALO_H3_SEAT_MARKERS") && !atoi(getenv("HALO_H3_SEAT_MARKERS"))))
+	{
+		for (i = 0; i < count; i++)
+		{
+			float place[3];
+
+			if (seats[i].marker_name[0] && h2v_marker_place(&v->model, seats[i].marker_name, place))
+				continue;
+			for (k = 0; k < v->seat_count; k++)
+			{
+				char spaced[sizeof(seats[i].marker_name)];
+				char *c;
+
+				if (strcmp(v->seats[k].label, seats[i].label) || !v->seats[k].marker[0])
+					continue;
+				snprintf(spaced, sizeof(spaced), "%s", v->seats[k].marker);
+				for (c = spaced; *c; c++)
+				{
+					if (*c == '_')
+						*c = ' ';
+				}
+				if (h2v_marker_place(&v->model, spaced, place))
+				{
+					platform_log("h2 vehicles: %s seat %s: its Halo 3 marker '%s' (not '%s')", v->name, seats[i].label, spaced,
+						seats[i].marker_name);
+					snprintf(seats[i].marker_name, sizeof(seats[i].marker_name), "%s", spaced);
+				}
+				break;
+			}
+		}
+	}
 	/* (a campaign vehicle on another's rig - the Phantom, the Pelican -: each Halo 2 seat
 	its stand-in has none for its own, the stand-in's first seat's copy at
 	Halo 2's marker - its troops' and cargo seats, no driver's or gunner's,

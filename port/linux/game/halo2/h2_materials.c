@@ -1107,8 +1107,14 @@ H2_ALIGN boolean h2_change_colours_read(
 			}
 			/* (a variant named by none while the default is: Halo 2 leaves
 			it white - 07a's Tartarus, the Brute biped's "tartarus" variant,
-			white-furred, not a Brute's brown) */
-			if (v && !n && default_count && *count < H2_CHANGE_COLOUR_PERMUTATIONS)
+			white-furred, not a Brute's brown. The default variant itself
+			named by none - brute_tartarus.biped's colours are all for a
+			"tartarus" variant its model does not have, its variants "default"
+			and "skull" -: white too, the same rule; none was read and the
+			biped took this engine's stock olive - 08b's Tartarus a green
+			Brute. HALO_H2_CHANGE_COLOUR_DEFAULT_OLD=1: as before) */
+			if (!n && (v ? default_count : (variant_count > 0 && !getenv("HALO_H2_CHANGE_COLOUR_DEFAULT_OLD"))) &&
+				*count < H2_CHANGE_COLOUR_PERMUTATIONS)
 			{
 				int c;
 
