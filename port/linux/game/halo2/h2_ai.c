@@ -2566,6 +2566,7 @@ static struct
 	/* (h2_ai_actor_output) a driver's ticks pressing on without moving, and
 	its ticks backing off from what stops it */
 	short foot_stuck[RT_MAXIMUM_ACTORS];
+	real_point3d foot_stuck_at[RT_MAXIMUM_ACTORS];   /* (where its stuck window began) */
 	long foot_jumps;
 	short drive_stuck[RT_MAXIMUM_ACTORS], drive_reverse[RT_MAXIMUM_ACTORS];
 	/* (a driver this engine drives: its ticks without a path to its command
@@ -8658,6 +8659,113 @@ H2_ALIGN real const *h2_ai_fire_pattern(
 	return h2f.actors[absolute].pattern;
 }
 
+/* ---------- Halo 2's shield glow (render only)
+
+Halo 2's shield hit pass (plasma_shield: the Elite's, the Chief's change
+colour) reads shield_glow_source, the biped's export of its current shield
+damage: what each hit takes (a share of its shield) added up to 1
+(damage.cpp 0xd8e70: f4 += the shield damage, at most 1), decaying after the
+character's current damage decay delay over its decay time (0xd8b50: the
+character's vitality properties, 0x30 and 0x34 - the Elite's 0.2 s and 0.2 s;
+a unit no actor drives 0 and 2 s). This engine's current shield damage is 1
+after any hit and falls over 2 s: its shield pass drawn at full strength on a
+single battle rifle bullet, the Elite flared white whole (the owner's "blob"),
+where Halo 2's shows its veins over the armor. Kept beside the object (the
+renderer's modifier input alone: render_objects.c), so nothing else moves.
+HALO_H2_SHIELD_GLOW_OLD=1: this engine's */
+enum { H2_GLOW_OBJECTS = 2048 };
+static struct
+{
+	long object_index;
+	real value;          /* at the time below */
+	long time;
+	real delay, decay;   /* seconds */
+} h2_glow[H2_GLOW_OBJECTS];
+
+/* the character's current damage decay (delay, time) of an object's actor,
+FALSE when none drives it */
+static boolean h2_glow_character_decay(long object_index, real *delay, real *decay)
+{
+	struct object_datum *object = object_try_and_get(object_index);
+	struct h2_cache *cache = h2_scripts_cache();
+	struct actor_datum *actor;
+	struct actor_variant_definition const *variant;
+	long at, depth;
+
+	if (!object || !cache || !TEST_FLAG(_object_mask_unit, object->object.type))
+		return FALSE;
+	if (((struct unit_datum *)object)->unit.actor_index == NONE || !rt.loaded)
+		return FALSE;
+	actor = actor_get(((struct unit_datum *)object)->unit.actor_index);
+	if (actor->meta.variant_definition_index == NONE)
+		return FALSE;
+	variant = actor_variant_definition_get(actor->meta.variant_definition_index);
+	if (variant->unused[0] != H2F_MARK)
+		return FALSE;
+	for (at = (long)variant->unused[1], depth = 0; at != NONE && depth < MAXIMUM_INHERITANCE; depth++)
+	{
+		struct h2_cache_tag t;
+		long count;
+		unsigned long elements;
+
+		if (!h2_cache_tag_get(cache, at, &t) || t.group_tag != 'char')
+			break;
+		if (h2_cache_block(cache, t.address + H2C_VITALITY, H2C_VITALITY_SIZE, &count, &elements) && count > 0)
+		{
+			*delay = readf(cache, elements + 0x30);
+			*decay = readf(cache, elements + 0x34);
+			return TRUE;
+		}
+		at = h2_cache_reference(cache, t.address + H2C_PARENT);
+	}
+	return FALSE;
+}
+
+static real h2_glow_now(long slot)
+{
+	real value = h2_glow[slot].value;
+	real past = (real)(game_time_get() - h2_glow[slot].time) / (real)TICKS_PER_SECOND - h2_glow[slot].delay;
+
+	if (past > 0.0f)
+		value = h2_glow[slot].decay > 0.0001f ? value - past / h2_glow[slot].decay : 0.0f;
+	return value > 0.0f ? value : 0.0f;
+}
+
+H2_ALIGN void h2_ai_shield_glow_damage(
+	long object_index,
+	real normalized_damage)
+{
+	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
+	real value;
+
+	if (slot < 0 || slot >= H2_GLOW_OBJECTS || !(normalized_damage > 0.0001f) || !h2_scripts_cache() || HALO_ENV_ONCE("HALO_H2_SHIELD_GLOW_OLD"))
+		return;
+	if (h2_glow[slot].object_index != object_index)
+	{
+		h2_glow[slot].object_index = object_index;
+		h2_glow[slot].value = 0.0f;
+		h2_glow[slot].time = game_time_get();
+		h2_glow[slot].delay = 0.0f;
+		h2_glow[slot].decay = 2.0f;
+		h2_glow_character_decay(object_index, &h2_glow[slot].delay, &h2_glow[slot].decay);
+	}
+	value = h2_glow_now(slot) + normalized_damage;
+	h2_glow[slot].value = value > 1.0f ? 1.0f : value;
+	h2_glow[slot].time = game_time_get();
+}
+
+H2_ALIGN boolean h2_ai_shield_glow(
+	long object_index,
+	real *glow)
+{
+	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
+
+	if (slot < 0 || slot >= H2_GLOW_OBJECTS || !h2_scripts_cache() || HALO_ENV_ONCE("HALO_H2_SHIELD_GLOW_OLD"))
+		return FALSE;
+	*glow = h2_glow[slot].object_index == object_index ? h2_glow_now(slot) : 0.0f;
+	return TRUE;
+}
+
 /* (actor_combat.c, HALO_H2_FIRE_LOG) a burst started */
 H2_ALIGN void h2_ai_fire_log_burst(
 	long actor_index,
@@ -8697,7 +8805,15 @@ H2_ALIGN void h2_ai_fire_log_shot(
 		return;
 	if (h2f.actors[absolute].actor_index == actor_index)
 		h2f.actors[absolute].shots++;
-	platform_log("h2 fire: shot %ld actor %lx", (long)game_time_get(), (unsigned long)actor_index);
+	{
+		struct actor_datum *actor = actor_get(actor_index);
+
+		platform_log("h2 fire: shot %ld actor %lx body %.2f %.2f %.2f head %.2f %.2f %.2f burst target %.2f %.2f %.2f crouch %d", (long)game_time_get(),
+			(unsigned long)actor_index, actor->input.position.body_position.x, actor->input.position.body_position.y,
+			actor->input.position.body_position.z, actor->input.position.head_position.x, actor->input.position.head_position.y,
+			actor->input.position.head_position.z, actor->control.burst_target.x, actor->control.burst_target.y,
+			actor->control.burst_target.z, (int)actor->control.crouching);
+	}
 }
 
 /* (damage.c, HALO_H2_FIRE_LOG) a unit damaged: by whom, how much */
@@ -11063,13 +11179,50 @@ H2_ALIGN void h2_ai_actor_output(
 		0.02, 0.6 wu/s - over a slow walk: Tartarus walking his hammer in
 		Halo 2's patrol mode, 0.5 wu/s, counted stuck every second and jumped,
 		hop after hop in the airborne pose, a third of his time off the ground
-		(range, 08b's canyon); HALO_H2_AI_STUCK_SPEED_OLD=1: 0.02, as before) */
+		(range, 08b's canyon); HALO_H2_AI_STUCK_SPEED_OLD=1: 0.02, as before.
+		And it is the way it went that counts, not the speed of one tick: a
+		second (30 ticks) pressing along its path in which it got less than
+		0.12 wu from where the second began. A biped pressing on an obstacle
+		jitters - 08b's Tartarus against the 1.1 wu ridge (h2\instances\65)
+		between the bridge and the platform, his speed over 0.004 wu a tick
+		one tick in a few, so the count began again and again: no route round
+		it for three minutes (28321 to 33902), Johnson's beam into the walkway
+		at his feet the whole time. Halo 2's own route takes him round its
+		north side in 4 s (tag test). HALO_H2_AI_STUCK_WINDOW_OLD=1: the speed
+		of each tick, as before) */
 		else if (actor->control.moving && actor->control.path.path.valid &&
-			v->i * v->i + v->j * v->j < (HALO_ENV_ONCE("HALO_H2_AI_STUCK_SPEED_OLD") ? 0.0004f : 0.004f * 0.004f) &&
+			(!HALO_ENV_ONCE("HALO_H2_AI_STUCK_WINDOW_OLD") ||
+				v->i * v->i + v->j * v->j < (HALO_ENV_ONCE("HALO_H2_AI_STUCK_SPEED_OLD") ? 0.0004f : 0.004f * 0.004f)) &&
 			(actor->output.throttle.i != 0.0f || actor->output.throttle.j != 0.0f))
 		{
-			if (++rt.foot_stuck[absolute] >= 30)
+			boolean stuck_now;
+
+			if (!HALO_ENV_ONCE("HALO_H2_AI_STUCK_WINDOW_OLD"))
 			{
+				real dx, dy;
+
+				if (rt.foot_stuck[absolute] <= 0)
+					rt.foot_stuck_at[absolute] = unit->object.position;
+				dx = unit->object.position.x - rt.foot_stuck_at[absolute].x;
+				dy = unit->object.position.y - rt.foot_stuck_at[absolute].y;
+				if (dx * dx + dy * dy >= 0.12f * 0.12f)
+				{
+					/* (it got on: a new second from here) */
+					rt.foot_stuck[absolute] = 1;
+					rt.foot_stuck_at[absolute] = unit->object.position;
+				}
+				else
+					rt.foot_stuck[absolute]++;
+				stuck_now = rt.foot_stuck[absolute] >= 30;
+			}
+			else
+				stuck_now = ++rt.foot_stuck[absolute] >= 30;
+			if (stuck_now)
+			{
+				if (HALO_ENV_ONCE("HALO_H2_STUCK_DEBUG"))
+					platform_log("h2 ai: stuck debug %x at %.2f %.2f %.2f: route from %.2f %.2f %.2f %ld ticks ago", (unsigned)actor_index,
+						unit->object.position.x, unit->object.position.y, unit->object.position.z, rt.foot_route_from[absolute].x,
+						rt.foot_route_from[absolute].y, rt.foot_route_from[absolute].z, (long)(game_time_get() - rt.foot_route_started[absolute]));
 				struct rt_nav *n = global_structure_bsp_index >= 0 && global_structure_bsp_index < RT_MAXIMUM_FRAME_BSPS ?
 					rt.nav[global_structure_bsp_index] : NULL;
 
@@ -11150,9 +11303,15 @@ H2_ALIGN void h2_ai_actor_output(
 						on.z += 0.02f;
 						object_set_position(actor->meta.unit_index, &on, NULL, NULL);
 						rt.foot_jumps++;
+						if (HALO_ENV_ONCE("HALO_H2_STUCK_DEBUG"))
+							platform_log("h2 ai: stuck debug %x lifted to %.2f %.2f %.2f", (unsigned)actor_index, on.x, on.y, on.z);
 					}
 					else
+					{
+						if (HALO_ENV_ONCE("HALO_H2_STUCK_DEBUG"))
+							platform_log("h2 ai: stuck debug %x jumps (ahead %.2f, at %.2f)", (unsigned)actor_index, collision.point.z, unit->object.position.z);
 						actor_unit_control_jump(actor_index);
+					}
 				}
 			}
 		}

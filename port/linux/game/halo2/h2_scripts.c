@@ -89,6 +89,7 @@ is used for. No Bungie text is kept here.
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
 #include "tag_files/tag_groups.h"
+#include "models/model_animation_definitions.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -2582,6 +2583,101 @@ H2_ALIGN static void damage_new_evaluate(short function_index, long thread_index
 			damage.origin.x, damage.origin.y, damage.origin.z);
 	}
 	hs_return(thread_index, 0);
+}
+
+/* (units.c's unit_animation_update) a unit's animation at a frame: Halo 2's
+effect event there (h2_animation.c keeps an animation's first in its unused
+translation words: the effect's Halo 2 tag, 'h2' and the frame). Halo 2 plays
+the graph's effect on the unit at the frame; its damage parts are what a
+Brute's gravity hammer deals (the Brute graph's combat:melee:melee and smashes,
+tartarus_hammer_impact: tartarus_hammer_explosion, 100 to 200 within 0.4 to
+0.8 wu, an instantaneous acceleration of 2, at the unit's melee_effect marker -
+the hammer's head; the hammer itself deals no direct melee, its damage pyramid
+0). Dealt here as this engine's effects deal an effect's damage part
+(effects.c): an area of effect at the effect's location's marker, the unit
+its owner, the damage effect h2_vehicles.c made of Halo 2's (h2\<name>).
+HALO_H2_ANIMATION_EFFECTS_OLD=1: none (the animations keep no event then) */
+static void animation_effect_damage(long unit_index, struct h2_cache *cache, long effect_tag)
+{
+	struct h2_cache_tag effect;
+	long location_count = 0, event_count, v;
+	unsigned long locations = 0, events;
+	char marker_name[64] = "";
+	struct object_marker marker;
+	struct object_datum *unit = object_get(unit_index);
+
+	if (!h2_cache_tag_get(cache, effect_tag, &effect) || effect.group_tag != 'effe' ||
+		!h2_cache_block(cache, effect.address + 0x14, 0x38, &event_count, &events))
+	{
+		return;
+	}
+	h2_cache_block(cache, effect.address + 0xC, 4, &location_count, &locations);
+	for (v = 0; v < event_count; v++)
+	{
+		long part_count, q;
+		unsigned long parts;
+
+		if (!h2_cache_block(cache, events + 0x38 * v + 0x18, 0x38, &part_count, &parts))
+			continue;
+		for (q = 0; q < part_count; q++)
+		{
+			unsigned char const *part = h2_cache_at(cache, parts + 0x38 * q, 0x38);
+			long damage_tag = h2_cache_reference(cache, parts + 0x38 * q + 0xC);
+			struct h2_cache_tag d;
+			short location = part ? (short)(part[4] | (part[5] << 8)) : NONE;
+			long found;
+			struct damage_data damage;
+			real_point3d at;
+
+			if (!h2_cache_tag_get(cache, damage_tag, &d) || d.group_tag != 'jpt!')
+				continue;
+			found = damage_tag_loaded((long)d.handle);
+			if (found == NONE)
+				continue;
+			/* (the part's location: a marker of the unit's) */
+			marker_name[0] = 0;
+			if (location >= 0 && location < location_count)
+				h2_cache_string(cache, h2_cache_read32(cache, locations + 4 * (unsigned long)location), marker_name, sizeof(marker_name));
+			if (marker_name[0] && object_get_marker_by_name(unit_index, marker_name, &marker, 1))
+				at = marker.matrix.position;
+			else
+				at = unit->object.bounding_sphere_center;
+			damage_data_new(&damage, found);
+			damage.owner_player_index = unit->object.owner_player_index;
+			damage.owner_object_index = unit_index;
+			damage.owner_team_index = unit->object.owner_team_index;
+			damage.origin = at;
+			damage.epicenter = at;
+			damage.direction = marker_name[0] ? marker.matrix.forward : unit->object.forward;
+			scenario_location_from_point(&damage.location, &at);
+			area_of_effect_cause_damage(&damage, NONE);
+			if (HALO_ENV_ONCE("HALO_H2_DAMAGE_LOG"))
+				platform_log("h2 scripts: animation effect %s on %08lx: %s at '%s' (%.2f %.2f %.2f)", h2_cache_tag_name(cache, effect_tag),
+					(unsigned long)unit_index, tag_get_name(found), marker_name, at.x, at.y, at.z);
+		}
+	}
+}
+
+H2_ALIGN void h2_unit_animation_effect(long unit_index, long animation_graph_index, short animation_index, short frame_index)
+{
+	struct animation_graph const *graph;
+	struct animation const *animation;
+	struct h2_cache *cache;
+	unsigned long event;
+
+	if (animation_graph_index == NONE || animation_index < 0)
+		return;
+	graph = animation_graph_definition_get(animation_graph_index);
+	if (animation_index >= graph->animations.count)
+		return;
+	animation = TAG_BLOCK_GET_ELEMENT(&graph->animations, animation_index, struct animation);
+	event = (unsigned long)animation->unused_translation[1];
+	if ((event >> 16) != 0x6832UL || (short)(event & 0xFFFF) != frame_index)
+		return;
+	cache = h2_scripts_cache();
+	if (!cache || !object_try_and_get(unit_index))
+		return;
+	animation_effect_damage(unit_index, cache, (long)animation->unused_translation[0]);
 }
 
 /* (damage_players <damage>): hs_doc "damages all players with the given damage

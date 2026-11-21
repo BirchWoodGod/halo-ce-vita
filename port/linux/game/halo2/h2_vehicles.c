@@ -777,7 +777,7 @@ static struct
 	glass breaker), made jpt!s before the boarding melee: h2\\<its Halo 2
 	name>, found by it in h2_scripts.c */
 	long script_damage_count;
-	long script_damages[32];
+	long script_damages[48];
 	long kit_blast;             /* (their base: the kit's frag grenade's explosion - an area damage) */
 	float splatter[4];          /* (the players' collision damage limits: the Spartan's obje +0x70..0x7C) */
 } h2v;
@@ -3591,6 +3591,64 @@ H2_ALIGN static void h2_vehicles_gather(struct build *build)
 		{
 			if (h2_cache_tag_get(build->cache, tags[t], &d) && d.group_tag == 'jpt!')
 				h2v.script_damages[h2v.script_damage_count++] = tags[t];
+		}
+		/* (and the damage of the effects the level's animation graphs play at
+		an animation's frame - the Brute graph's tartarus_hammer_impact, the
+		hammer's blow, tartarus_hammer_explosion: h2_scripts.c's
+		h2_unit_animation_effect deals it. Each graph's effect references
+		(0x1C, 0xC each), each effect's events (0x14, 0x38 each), their parts
+		(0x18, 0x38 each: the part's tag at 0xC). HALO_H2_ANIMATION_EFFECTS_OLD=1:
+		none) */
+		if (!getenv("HALO_H2_ANIMATION_EFFECTS_OLD"))
+		{
+			long tag_count = h2_cache_tag_count(build->cache), g, before = h2v.script_damage_count;
+
+			for (g = 0; g < tag_count; g++)
+			{
+				struct h2_cache_tag graph;
+				long reference_count, e;
+				unsigned long references;
+
+				if (!h2_cache_tag_get(build->cache, g, &graph) || graph.group_tag != 'jmad' ||
+					!h2_cache_block(build->cache, graph.address + 0x1C, 0xC, &reference_count, &references))
+				{
+					continue;
+				}
+				for (e = 0; e < reference_count; e++)
+				{
+					struct h2_cache_tag effect;
+					long event_count, v;
+					unsigned long events;
+
+					if (!h2_cache_tag_get(build->cache, h2_cache_reference(build->cache, references + 0xC * e), &effect) ||
+						effect.group_tag != 'effe' || !h2_cache_block(build->cache, effect.address + 0x14, 0x38, &event_count, &events))
+					{
+						continue;
+					}
+					for (v = 0; v < event_count; v++)
+					{
+						long part_count, q;
+						unsigned long parts;
+
+						if (!h2_cache_block(build->cache, events + 0x38 * v + 0x18, 0x38, &part_count, &parts))
+							continue;
+						for (q = 0; q < part_count; q++)
+						{
+							long part = h2_cache_reference(build->cache, parts + 0x38 * q + 0xC);
+							long k;
+
+							if (!h2_cache_tag_get(build->cache, part, &d) || d.group_tag != 'jpt!')
+								continue;
+							for (k = 0; k < h2v.script_damage_count && h2v.script_damages[k] != part; k++)
+								;
+							if (k == h2v.script_damage_count && k < (long)(sizeof(h2v.script_damages) / sizeof(h2v.script_damages[0])))
+								h2v.script_damages[h2v.script_damage_count++] = part;
+						}
+					}
+				}
+			}
+			if (h2v.script_damage_count > before)
+				platform_log("h2 vehicles: %ld damage effects of the animations' effects made", h2v.script_damage_count - before);
 		}
 		if (h2v.script_damage_count)
 			platform_log("h2 vehicles: %ld of the scripts' damage effects made", h2v.script_damage_count);

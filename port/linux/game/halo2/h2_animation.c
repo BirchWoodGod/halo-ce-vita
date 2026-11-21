@@ -167,6 +167,8 @@ struct ce_animation
 	short key_frame;
 	short second_key_frame;
 	short left_foot, right_foot;
+	long effect_tag;
+	short effect_frame;
 	short next;
 	float weight;
 	float normalized_weight;
@@ -253,6 +255,10 @@ struct decoded
 	float *frame_info;          /* 4 a frame: dx dy dz dyaw */
 	short loop_frame;
 	short key_frame, second_key_frame, left_foot, right_foot;
+	/* (Halo 2's) its first effect event: the effect's tag (the graph's
+	effect reference) and its frame, NONE none */
+	long effect_tag;
+	short effect_frame;
 	float weight;
 	short next_variant;
 	unsigned long name_id;
@@ -766,6 +772,8 @@ H2_ALIGN static boolean decode(struct h2_graph *graph, short graph_index, long i
 	out->loop_frame = read16(e + L->a_loop);
 	out->next_variant = read16(e + L->a_next);
 	out->key_frame = out->second_key_frame = out->left_foot = out->right_foot = NONE;
+	out->effect_tag = NONE;
+	out->effect_frame = NONE;
 	out->node_count = graph->node_count;
 	/* (its data: Halo 2's in the tag, Halo 3's in a resource page - the
 	source's) */
@@ -864,6 +872,32 @@ H2_ALIGN static boolean decode(struct h2_graph *graph, short graph_index, long i
 					out->left_foot = frame;
 				else if (type == 3 && out->right_foot == NONE)
 					out->right_foot = frame;
+			}
+		}
+	}
+	/* (Halo 2's) effect events (0x50, 4 bytes: the graph's effect reference,
+	the frame - the graph's effect references at 0x1C, 0xC each: the effect,
+	flags): the first. Halo 2 plays an animation's effect at its frame on the
+	unit (the Brute graph's melee and smashes: tartarus_hammer_impact, whose
+	damage is the hammer's blow). HALO_H2_ANIMATION_EFFECTS_OLD=1: none read */
+	if (L == &h2_layout && !HALO_ENV_ONCE("HALO_H2_ANIMATION_EFFECTS_OLD"))
+	{
+		long count, references, i;
+		unsigned long events, reference_elements;
+
+		if (src_block(graph, entry + 0x50, 4, &count, &events) && count > 0 &&
+			src_block(graph, j->address + 0x1C, 0xC, &references, &reference_elements))
+		{
+			for (i = 0; i < count && i < 8 && out->effect_tag == NONE; i++)
+			{
+				unsigned char const *v = src_at(graph, events + 4 * i, 4);
+				short reference = v ? read16(v) : -1, frame = v ? read16(v + 2) : -1;
+
+				if (reference < 0 || reference >= references || frame < 0 || frame >= out->frame_count)
+					continue;
+				out->effect_tag = graph->source.reference(graph->source.context, reference_elements + 0xC * (unsigned long)reference);
+				if (out->effect_tag != NONE)
+					out->effect_frame = frame;
 			}
 		}
 	}
@@ -2388,6 +2422,8 @@ H2_ALIGN static short ce_animation_new(struct h2_graph *graph)
 		return NONE;
 	graph->animations = grown;
 	memset(&grown[graph->animation_count], 0, sizeof(*grown));
+	grown[graph->animation_count].effect_tag = NONE;
+	grown[graph->animation_count].effect_frame = NONE;
 	return (short)graph->animation_count++;
 }
 
@@ -2494,6 +2530,11 @@ H2_ALIGN static short source_make_one(struct h2_graph *graph, short graph_index,
 	a->second_key_frame = d.second_key_frame;
 	a->left_foot = d.left_foot;
 	a->right_foot = d.right_foot;
+	a->effect_tag = d.effect_tag;
+	a->effect_frame = d.effect_frame;
+	if (a->effect_tag != NONE && HALO_ENV_ONCE("HALO_H2_DEBUG"))
+		platform_log("h2 animation: '%s' plays effect %s at frame %d", a->name,
+			graph->source.tag_name(graph->source.context, a->effect_tag), (int)a->effect_frame);
 	a->next = NONE;
 	a->weight = 1.0f;
 	a->normalized_weight = 1.0f;
@@ -3006,6 +3047,14 @@ H2_ALIGN unsigned long h2_graph_write(
 		o[0x40] = (unsigned char)(a->left_foot >= 0 && a->left_foot < 255 ? a->left_foot : 0xFF);
 		o[0x41] = (unsigned char)(a->right_foot >= 0 && a->right_foot < 255 ? a->right_foot : 0xFF);
 		write16(o + 0x42, parents ? parents[i] : (short)i);
+		/* (Halo 2's effect event, in this engine's unused translation words:
+		the effect's Halo 2 tag, its frame with 'h2' above it - units.c plays
+		it, h2_biped.c's h2_unit_animation_effect) */
+		if (a->effect_tag != NONE)
+		{
+			write32(o + 0x64, (unsigned long)a->effect_tag);
+			write32(o + 0x68, 0x68320000UL | ((unsigned long)a->effect_frame & 0xFFFF));
+		}
 		writef(o + 0x44, a->normalized_weight);
 		for (k = 0; k < 2; k++)
 		{
