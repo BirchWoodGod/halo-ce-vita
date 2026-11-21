@@ -18,10 +18,12 @@ ship: bring your own copy of MCC.
 2. In the setup screen, **Play** lists **HALO 2 (EARLY)** once the files are
    found. `--mode halo2` and `launcher.default_mode = "halo2"` start it too,
    as they start the packs.
-3. In **Multiplayer**, host a game: **Change Map** lists Halo 2's
-   multiplayer maps from your folder first, marked **[H2]** (played as
-   `<file>@halo2`), then the game type and game setup screens as for any
-   map. The pause menu is the game's own.
+3. Halo 2's own menus open: its title, main menu (Campaign, Split Screen,
+   Settings...), campaign options and difficulty, split screen's game type
+   and map select and its pregame lobby, and its pause menu in a game - all
+   read from your own `mainmenu.map`, its scene flown through by its own
+   scripts. This engine's menus are only the setup screen you picked Halo 2
+   in. Live and Network games join nothing: Halo 2 mode plays offline.
 4. Each level is made in memory from your MCC map as it loads (about a
    second for a multiplayer map), and nothing is written: no level file, no
    cache. The kit of Halo 1 effects and sounds a level uses is made from
@@ -31,8 +33,9 @@ ship: bring your own copy of MCC.
 
 - The 32-bit Linux build only, for now (the 64-bit builds leave it out).
 - Zanzibar, Ascension, Coagulation and the other multiplayer maps with
-  vehicles play: the level, its scenery, weapons, items and vehicles, its
-  bitmaps read from your `textures.dat`, with Halo CE's HUD.
+  vehicles play: the level at its lightmaps' full light, its scenery,
+  weapons, items and vehicles by Halo 2's rules, its bitmaps read from your
+  `textures.dat`, with Halo 2's own HUD.
 - Beaver Creek, Midship and Lockout (the maps with no vehicles) are refused
   for now: their tags come out of the level maker damaged, and the game says
   so instead of loading them.
@@ -43,9 +46,9 @@ ship: bring your own copy of MCC.
 
 ## What doesn't yet
 
-Halo 2's lighting and materials, its HUD, Halo 2's own map pictures, physics
-props, ragdolls, Territories, campaign AI and scripts, multiplayer bots, and
-the 64-bit and other desktop builds. They come in the following steps.
+Halo 2's object lighting, materials, bloom, sky and water, physics props,
+ragdolls, Territories, campaign AI, multiplayer bots, and the 64-bit and
+other desktop builds. They come in the following steps.
 
 ## For developers
 

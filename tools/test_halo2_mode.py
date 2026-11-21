@@ -2,8 +2,9 @@
 picked, compiled in only with HALO_HALO2, and every call the engine makes into
 it behind that define, so a build without it (configure.py --no-halo2, and
 every build but the 32-bit Linux one for now) compiles as it did. The mode is
-listed in the setup screen's Play list and its maps in the menus' map list,
-plays offline only, and writes no file: each Halo 2 level is made in memory
+listed in the setup screen's Play list and opens Halo 2's own front end
+(Project Ark's h2_menu.c, from the player's mainmenu.map), plays offline
+only, and writes no file: each Halo 2 level is made in memory
 from the player's own MCC map as it loads (no level file, no cache).
 
 These read the source."""
@@ -117,6 +118,29 @@ def test_the_map_list_has_its_maps():
     found = [number for number, line in enumerate(lines) if "halo2_mode_list_maps(" in line]
     assert found and all(guarded[number] for number in found)
     assert '"%s@" HALO2_MODE_PACK_ID' in text
+
+
+def test_the_hooks_are_nothing_without_the_mode():
+    hooks = read(ROOT / "port" / "linux" / "include" / "halo2_hooks.h")
+    on, off = hooks.split("#else", 1)[0], hooks.split("#else", 1)[1]
+    defined_on = set(re.findall(r"#define (HALO2_\w+)\(", on))
+    defined_off = set(re.findall(r"#define (HALO2_\w+)\(", off))
+    assert defined_on and defined_on == defined_off
+    # (with the mode out each is empty, 0 or FALSE)
+    for line in off.splitlines():
+        if line.startswith("#define HALO2_"):
+            value = line.split(")", 1)[1].strip()
+            assert value in ("", "0", "FALSE"), line
+    assert '#include "halo2_hooks.h"' in read(ROOT / "port" / "linux" / "include" / "halo_linux_prefix.h")
+
+
+def test_halo2_opens_its_own_front_end():
+    menu = read(ROOT / "port" / "linux" / "game" / "halo2" / "h2_menu.c")
+    wanted = menu[menu.index("boolean h2_menu_wanted(void)"):]
+    wanted = wanted[:wanted.index("\n}\n")]
+    assert "halo2_mode_active()" in wanted
+    assert "HALO2_HOOK_MAIN_LOOP()" in read(ROOT / "source" / "main" / "main.c")
+    assert "HALO2_HOOK_HUD_MENU()" in read(ROOT / "source" / "interface" / "hud.c")
 
 
 def test_the_64_bit_build_leaves_it_out_for_now():
