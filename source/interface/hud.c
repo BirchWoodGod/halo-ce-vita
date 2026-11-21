@@ -1540,13 +1540,13 @@ void hud_draw_screen(
 				/* port: Stubbs's weapon HUDs are laid out his own way (the dam's
 				track halted drawing one): his HUD is stubbs_player_hud_draw's
 				(Stubbs mode only: port/linux/game/stubbs_player.c) */
-				if (!stubbs_mode_active())
+				if (!stubbs_mode_active() && !HALO2_HUD_DRAWN(render.local_player_index, player->unit_index))
 					hud_render_weapon_interface(player);
 				hud_show_action_response(player_index);
 				hud_play_unit_sounds(player, hud_scripted_globals->show_hud);
-				hud_render_unit_interface(player);
+				if (!HALO2_HUD_SHOWN()) hud_render_unit_interface(player);
 				hud_render_nav_points(render.local_player_index);
-				hud_render_damage_indicators(render.local_player_index);
+				if (!HALO2_HUD_SHOWN()) hud_render_damage_indicators(render.local_player_index);
 			}
 			else
 			{

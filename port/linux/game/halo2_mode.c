@@ -625,6 +625,31 @@ boolean h2_menu_pause_open(void);
 /* ---------- Halo 2's own front end (port/linux/game/halo2/h2_menu.c), the
 mode's menus: the engine's calls (halo2_hooks.h), nothing outside the mode */
 
+/* (the HUD drawn last: a Halo 2 level's own or not) */
+static int halo2_mode_hud_last;
+
+int halo2_mode_hud_draw(short local_player_index, long unit_index)
+{
+#ifdef HALO_HALO2
+	int h2_hud_draw(short local_player_index, long unit_index);
+	void h2_font_ensure(void);
+
+	halo2_mode_hud_last = halo2_mode_active() && h2_hud_draw(local_player_index, unit_index);
+	if (halo2_mode_hud_last)
+		h2_font_ensure();
+#else
+	(void)local_player_index;
+	(void)unit_index;
+	halo2_mode_hud_last = 0;
+#endif
+	return halo2_mode_hud_last;
+}
+
+int halo2_mode_hud_shown(void)
+{
+	return halo2_mode_hud_last;
+}
+
 int halo2_mode_lighting_overbright(void)
 {
 #ifdef HALO_HALO2

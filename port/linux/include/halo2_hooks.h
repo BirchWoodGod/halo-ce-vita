@@ -94,8 +94,18 @@ source's colour times the destination's added to itself
 	{ extern int halo2_mode_lighting_overbright(void); \
 	if ((normal) && halo2_mode_lighting_overbright()) D3DDevice_SetRenderState(D3DRS_DESTBLEND, D3DBLEND_SRCCOLOR); }
 
+/* (hud.c) a Halo 2 level's own HUD (port/linux/game/halo2/h2_hud.c) drawn
+in place of this engine's weapon and unit HUD and its damage chevrons:
+whether it was, and whether the last one drawn was */
+#define HALO2_HUD_DRAWN(local_player_index, unit_index) \
+	(__extension__ ({ extern int halo2_mode_hud_draw(short, long); halo2_mode_hud_draw((local_player_index), (unit_index)); }))
+#define HALO2_HUD_SHOWN() \
+	(__extension__ ({ extern int halo2_mode_hud_shown(void); halo2_mode_hud_shown(); }))
+
 #else
 
+#define HALO2_HUD_DRAWN(local_player_index, unit_index) 0
+#define HALO2_HUD_SHOWN() 0
 #define HALO2_HOOK_ENVIRONMENT_OVERBRIGHT(normal)
 #define HALO2_HOOK_HS_FUNCTION(function_index)
 #define HALO2_HOOK_HS_POSTPROCESS(scenario, success, restore, saved)
