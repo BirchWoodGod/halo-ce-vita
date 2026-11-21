@@ -119,7 +119,7 @@ def generate_linux64_build(n: Writer, sln: Any) -> None:
         name="linux64",
         compressed_maps=True,
         lua=True,
-        jolt=True,
+        jolt=getattr(sln, "with_ragdolls", True),
         # (Halo 2 mode's units, Project Ark's, are 32-bit code still: they read
         # tag data's Xbox addresses as pointers. The 64-bit build leaves the
         # mode out until they are ported to the 64-bit rewrite, xbox_pointer)
