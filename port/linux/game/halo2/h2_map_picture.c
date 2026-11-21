@@ -40,6 +40,12 @@ enum
 	H2_MAP_PICTURE_KEPT = 24,
 	H2_MAP_PICTURE_SIZE = 256,
 #endif
+	/* (port, Chupathingy's map list: its pictures' texture, and the part
+	of it the picture fills) */
+	H2_MAP_PICTURE_WIDTH = 128,
+	H2_MAP_PICTURE_HEIGHT = 64,
+	H2_MAP_PICTURE_SHOWN_WIDTH = 128,
+	H2_MAP_PICTURE_SHOWN_HEIGHT = 64,
 	H2_MAP_PICTURE_NAME = 64,
 	/* (the bitmap fields' values, as menu_tags.c names them) */
 	H2_MAP_PICTURE_TYPE_2D = 0,
@@ -171,11 +177,22 @@ static void h2_map_picture_read(struct h2_map_picture_slot *slot)
 	slot->height = height;
 	if (pixels)
 	{
-		/* (resampled to the square, bilinear) */
-		cw = ch = H2_MAP_PICTURE_SIZE;
-		canvas = malloc((size_t)(cw * ch * 4));
+		/* (resampled to the square, bilinear; port, Chupathingy's menus: to
+		the 128x64 texture of its map list's pictures, as the Xbox's own
+		are, which the menus stretch over their picture's box) */
+		long dw, dh, dx = 0, dy = 0, cw_full, ch_full;
+
+		cw_full = H2_MAP_PICTURE_WIDTH;
+		ch_full = H2_MAP_PICTURE_HEIGHT;
+		dw = H2_MAP_PICTURE_SHOWN_WIDTH;
+		dh = H2_MAP_PICTURE_SHOWN_HEIGHT;
+		cw = dw;
+		ch = dh;
+		canvas = calloc((size_t)(cw_full * ch_full), 4);
 		if (!canvas)
 			snprintf(slot->why, sizeof(slot->why), "out of memory");
+		for (y = 0; canvas && y < cw_full * ch_full; y++)
+			canvas[4 * y + 3] = 255;
 		for (y = 0; canvas && y < ch; y++)
 		{
 			real sy = ((real)y + 0.5f) * (real)height / (real)ch - 0.5f;
@@ -193,7 +210,7 @@ static void h2_map_picture_read(struct h2_map_picture_slot *slot)
 					real top = (real)pixels[4 * (y0 * width + x0) + c] * (1.0f - fx) + (real)pixels[4 * (y0 * width + x1) + c] * fx;
 					real bottom = (real)pixels[4 * (y1 * width + x0) + c] * (1.0f - fx) + (real)pixels[4 * (y1 * width + x1) + c] * fx;
 
-					canvas[4 * (y * cw + x) + c] = (unsigned char)(top * (1.0f - fy) + bottom * fy + 0.5f);
+					canvas[4 * ((y + dy) * cw_full + x + dx) + c] = (unsigned char)(top * (1.0f - fy) + bottom * fy + 0.5f);
 				}
 			}
 		}
@@ -213,7 +230,7 @@ static void h2_map_picture_read(struct h2_map_picture_slot *slot)
 game's, which draws it) */
 static void h2_map_picture_made(struct h2_map_picture_slot *slot)
 {
-	long cw = H2_MAP_PICTURE_SIZE, ch = H2_MAP_PICTURE_SIZE;
+	long cw = H2_MAP_PICTURE_WIDTH, ch = H2_MAP_PICTURE_HEIGHT;
 	unsigned char *canvas = slot->canvas;
 	struct bitmap_data *bitmap;
 

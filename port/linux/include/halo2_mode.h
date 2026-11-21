@@ -104,6 +104,13 @@ of no known title); how many. None outside the mode. A map's game name is
 long halo2_mode_list_maps(boolean campaign, void (*found)(char const *file, char const *title, void *context),
 	void *context);
 
+/* (ui_map_list.c) a Halo 2 map's own picture (Project Ark's h2_map_picture.c:
+its MCC map's preview, made as it is first shown): the menus' frame for it,
+NONE for none; and the picture of such a frame - TRUE for one of them, the
+bitmap NULL while it is made */
+short halo2_mode_map_picture_frame(char const *file);
+boolean halo2_mode_map_picture(short frame, void **bitmap);
+
 /* Halo 2's own name for the map file (zanzibar: Zanzibar), else file */
 char const *halo2_mode_map_title(char const *file);
 

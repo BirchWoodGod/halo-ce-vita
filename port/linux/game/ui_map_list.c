@@ -1973,7 +1973,7 @@ short ui_map_list_picture_index(
 NULL for any other */
 struct bitmap_data *ui_map_list_picture(
 	short frame_index)
-{
+{ UI_MAP_LIST_HALO2_PICTURE(frame_index);
 #ifdef HALO_GAME_BROWSER
 	if (frame_index >= UI_MAP_LIST_CAMPAIGN_PICTURE_BASE &&
 		frame_index < UI_MAP_LIST_CAMPAIGN_PICTURE_BASE + (short)NUMBEROF(campaign_level_names))
@@ -2239,7 +2239,20 @@ static void add_halo2_entry(
 	wide_append(lobby_name, DISPLAY_NAME_LENGTH, L" [H2]");
 	wide_copy(display_name, DISPLAY_NAME_LENGTH, wide);
 	wide_append(display_name, DISPLAY_NAME_LENGTH, L"\r\n[H2]");
-	add_entry(map_name, display_name, lobby_name, description, NONE, ui_map_list_unknown_picture());
+	/* (its own picture, from the player's MCC map - h2_map_picture.c,
+	made as it is first shown -, else Halo PC's for an unknown level) */
+	add_entry(map_name, display_name, lobby_name, description, NONE,
+		halo2_mode_map_picture_frame(file) != NONE ? halo2_mode_map_picture_frame(file) : ui_map_list_unknown_picture());
+}
+
+struct bitmap_data *ui_map_list_halo2_picture(
+	short frame_index,
+	boolean *mine)
+{
+	void *bitmap = NULL;
+
+	*mine = halo2_mode_map_picture(frame_index, &bitmap);
+	return bitmap;
 }
 
 void ui_map_list_halo2_rows(

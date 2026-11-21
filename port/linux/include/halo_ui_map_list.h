@@ -136,9 +136,15 @@ void ui_map_list_halo2_rows(void *found);
 boolean ui_map_list_halo2_first(void const *row);
 #define UI_MAP_LIST_HALO2_ROWS(found) ui_map_list_halo2_rows(found)
 #define UI_MAP_LIST_HALO2_FIRST(row) ui_map_list_halo2_first(row)
+/* (ui_map_list_picture: a Halo 2 map's own picture, NULL while it is made) */
+struct bitmap_data *ui_map_list_halo2_picture(short frame_index, boolean *mine);
+#define UI_MAP_LIST_HALO2_PICTURE(frame) \
+	{ boolean halo2_mine; struct bitmap_data *halo2_picture = ui_map_list_halo2_picture(frame, &halo2_mine); \
+	if (halo2_mine) return halo2_picture; }
 #else
 #define UI_MAP_LIST_HALO2_ROWS(found) ((void)0)
 #define UI_MAP_LIST_HALO2_FIRST(row) FALSE
+#define UI_MAP_LIST_HALO2_PICTURE(frame) ((void)0)
 #endif
 
 #endif

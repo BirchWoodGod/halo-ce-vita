@@ -571,6 +571,36 @@ long halo2_mode_list_maps(
 #endif
 }
 
+#ifdef HALO_HALO2
+short h2_map_picture_frame(char const *name, boolean campaign);
+boolean h2_map_picture_for_frame(short frame, struct bitmap_data **picture);
+#endif
+
+short halo2_mode_map_picture_frame(
+	char const *file)
+{
+#ifdef HALO_HALO2
+	return halo2_mode_active() ? h2_map_picture_frame(file, FALSE) : NONE;
+#else
+	(void)file;
+	return NONE;
+#endif
+}
+
+boolean halo2_mode_map_picture(
+	short frame,
+	void **bitmap)
+{
+#ifdef HALO_HALO2
+	*bitmap = NULL;
+	return halo2_mode_active() && h2_map_picture_for_frame(frame, (struct bitmap_data **)bitmap);
+#else
+	(void)frame;
+	*bitmap = NULL;
+	return FALSE;
+#endif
+}
+
 boolean halo2_mode_join_refused(
 	char const *map_name)
 {
