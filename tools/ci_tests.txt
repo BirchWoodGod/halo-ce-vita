@@ -35,6 +35,7 @@ tools/test_console_light_limits.py
 tools/test_console_link.py
 tools/test_console_log_view.py
 tools/test_console_meter_stages.py
+tools/test_console_packager.py
 tools/test_console_shell.py
 tools/test_console_structure_culling.py
 tools/test_coop_level_prompt.py
@@ -73,6 +74,7 @@ tools/test_host_evidence.py
 tools/test_host_fuzz.py
 tools/test_http_url_rules.py
 tools/test_hud_mcc_layout.py
+tools/test_hud_safe_zone.py
 tools/test_identity.py
 tools/test_join_reasons.py
 tools/test_kcp_flush.py
