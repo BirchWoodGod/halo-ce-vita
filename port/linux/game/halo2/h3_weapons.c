@@ -555,6 +555,10 @@ H2_ALIGN static short h3w_shader(struct build *build, struct h3_spartan *sp, sho
 	sh->glass_specular_bitmap = NONE;
 	sh->detail_alpha = -1.0f;
 	sh->multipurpose_bitmap = h3w_bitmap(build, sp, m->multipurpose_bitmap);
+	/* (h3pc5: its change color, by the multipurpose map's mask: a Halo 3
+	character's armor, white without. HALO_H3_CHANGE_COLORS=0: none) */
+	sh->h3_change_colour = m->change_colour && sh->multipurpose_bitmap != NONE &&
+		!(getenv("HALO_H3_CHANGE_COLORS") && !atoi(getenv("HALO_H3_CHANGE_COLORS")));
 	sh->detail_bitmap[0] = h3w_bitmap(build, sp, m->detail_bitmap);
 	/* (HALO_H3_WEAPON_NO_BUMP=1: no bump map on a Halo 3 weapon's or arms'
 	material - the red/green world hunt, ~/halo-test-out/h3-sandbox/NOTES.md) */

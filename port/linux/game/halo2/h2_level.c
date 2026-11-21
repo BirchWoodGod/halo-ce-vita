@@ -314,6 +314,7 @@ struct shader
 	boolean in_bsp;     /* (the level's structure draws with it: its bump map made) */
 	long specular_multipurpose; /* (a model's) its base map's alpha as a multipurpose map's red (the reflection's mask), or NONE */
 	boolean change_colour;      /* (a model's) its multipurpose map's blue and alpha Halo 2's change colour masks */
+	boolean h3_change_colour;   /* (h3pc5: a Halo 3 model's, h3_weapons.c) its multipurpose map's blue the change color's mask */
 	/* (schi: a scope's screen, h2w_scope_camera_shader) its bitmap the
 	screen's copy's stand-in (H2_SCOPE_CAMERA_BITMAP), times this one's */
 	boolean scope_camera;
@@ -24105,6 +24106,11 @@ H2_ALIGN static void soso_shader_write(struct build *build, struct region *r, un
 	write16(o + 0x22, 7);
 	write16(o + 0x24, 4);
 	write16(o + 0x28, sh->alpha_tested ? 0 : 1 << 2);
+	/* (h3pc5: a Halo 3 model's change color - a character's armor, the
+	primary of its variant's colors, the actor's change color C (h3_characters.c)
+	- by its multipurpose map's mask, as the players' Spartans' are) */
+	if (sh->h3_change_colour && sh->multipurpose_bitmap != NONE)
+		write16(o + 0x4C, 3);
 	writef(o + 0x74, 1.0f);
 	writef(o + 0x9C, 1.0f);
 	writef(o + 0xA0, 1.0f);

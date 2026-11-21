@@ -46,7 +46,9 @@ Desktop only; HALO_H3_AI=0: none of it (the level as before).
 #ifdef H2_LEVEL_INTERNAL
 
 #include "h3_campaign.h"
+#include "h3_ai.h"
 #include "h3_sandbox.h"
+#include "game/game_globals.h"
 #include "ai/actor_types.h"
 #include "ai/actor_definitions.h"
 #include "ai/ai_scenario_definitions.h"
@@ -80,10 +82,21 @@ enum
 	H3C_CHAR_GENERAL = 0x6C,
 	H3C_CHAR_VITALITY = 0x78,
 	H3C_CHAR_PERCEPTION = 0x90,
+	H3C_CHAR_LOOK = 0x9C,
 	H3C_CHAR_MOVEMENT = 0xA8,
+	H3C_CHAR_ENGAGE = 0xD8,
+	H3C_CHAR_EVASION = 0xF0,
+	H3C_CHAR_COVER = 0xFC,
+	H3C_CHAR_RETREAT = 0x108,
+	H3C_CHAR_SEARCH = 0x114,
+	H3C_CHAR_GRENADES = 0x18C,
 	H3C_CHAR_CHARGE = 0xE4,
 	H3C_CHAR_WEAPONS = 0x174,
 	H3C_CHAR_WEAPON_SIZE = 0xE0,
+	H3C_CHAR_FIRING_PATTERNS = 0x180,       /* firing pattern properties: a weapon (0), its patterns (0x10) */
+	H3C_CHAR_FIRING_PATTERNS_SIZE = 0x1C,
+	H3C_FIRING_PATTERN_SIZE = 0x40,
+	H3C_WEAPON_ACCURACY = 0xA0,             /* normal, heroic, legendary: bounds and seconds */
 
 	H3C_BIPD_HLMT = 0x34,
 	H3C_BIPD_CAMERA = 0x2E8,
@@ -114,6 +127,8 @@ enum
 	H3C_TEAM_PLAYER = 1,
 	H3C_TEAM_HUMAN = 2,
 	H3C_TEAM_COVENANT = 3,
+	H3C_TEAM_FLOOD = 4,
+	H3C_TEAM_SENTINEL = 5,
 	H3C_STATE_GUARDING = 8,
 };
 
@@ -149,6 +164,8 @@ struct h3c_character
 	long chain[H3C_MAXIMUM_CHAIN];
 	short chain_length;
 	unsigned long general, vitality, perception, movement, charge;
+	/* (Halo 3's behaviour blocks, the first up the parents; 0 none) */
+	unsigned long look, engage, evasion, cover, retreat, search, grenades;
 };
 
 struct h3c_variant
@@ -191,6 +208,7 @@ static struct
 	short squad_count;
 	long squads_seen, squads_elsewhere, squads_vehicle, locations_unmade;
 	long kit_biped, kit_collision;  /* the kit's tags the bipeds are written on (NONE) */
+	long kit_globals;               /* the kit's game globals (NONE) */
 	/* (models that could not be made: not tried again) */
 	long failed[H3C_MAXIMUM_SPECIES];
 	short failed_count;
@@ -251,6 +269,12 @@ H2_ALIGN static boolean h3c_unit_wanted(char const *path)
 {
 	static char const *const made[] = { "\\grunt\\grunt", "\\jackal\\jackal", "\\brute\\brute", "\\marine\\marine",
 		"\\marine_female\\marine_female", "\\dervish\\dervish_ai", "\\elite\\elite", "\\hunter\\hunter" };
+	/* (the Flood's and the Sentinels' bipeds, for The Covenant, Cortana and
+	Halo: HALO_H3_AI_FLOOD=0 leaves them out, as before) */
+	static char const *const flood[] = { "\\floodcombat_human\\floodcombat_human", "\\floodcombat_elite\\floodcombat_elite",
+		"\\floodcombat_brute\\floodcombat_brute", "\\floodcarrier\\floodcarrier", "\\flood_infection\\flood_infection",
+		"\\sentinel_aggressor\\sentinel_aggressor", "\\flood_ranged\\flood_ranged", "\\flood_stalker\\flood_stalker",
+		"\\flood_tank\\flood_tank" };
 	char const *setting = getenv("HALO_H3_AI_UNITS");
 	char const *last = path ? strrchr(path, '\\') : NULL;
 	unsigned long k;
@@ -259,6 +283,16 @@ H2_ALIGN static boolean h3c_unit_wanted(char const *path)
 		return FALSE;
 	if (setting && setting[0])
 		return strstr(setting, last + 1) != NULL;
+	if (!getenv("HALO_H3_AI_FLOOD") || atoi(getenv("HALO_H3_AI_FLOOD")))
+	{
+		for (k = 0; k < sizeof(flood) / sizeof(flood[0]); k++)
+		{
+			size_t length = strlen(path), suffix = strlen(flood[k]);
+
+			if (length >= suffix && !strcmp(path + length - suffix, flood[k]))
+				return TRUE;
+		}
+	}
 	for (k = 0; k < sizeof(made) / sizeof(made[0]); k++)
 	{
 		size_t length = strlen(path), suffix = strlen(made[k]);
@@ -579,12 +613,29 @@ H2_ALIGN static short h3c_character_for(struct build *build, struct h3_cache *ca
 	c->perception = h3c_property(cache, c, H3C_CHAR_PERCEPTION, 0x2C);
 	c->movement = h3c_property(cache, c, H3C_CHAR_MOVEMENT, 0x2C);
 	c->charge = h3c_property(cache, c, H3C_CHAR_CHARGE, 0x7C);
+	c->look = h3c_property(cache, c, H3C_CHAR_LOOK, 0x50);
+	c->engage = h3c_property(cache, c, H3C_CHAR_ENGAGE, 0x28);
+	c->evasion = h3c_property(cache, c, H3C_CHAR_EVASION, 0x14);
+	c->cover = h3c_property(cache, c, H3C_CHAR_COVER, 0x54);
+	c->retreat = h3c_property(cache, c, H3C_CHAR_RETREAT, 0x58);
+	c->search = h3c_property(cache, c, H3C_CHAR_SEARCH, 0x20);
+	c->grenades = h3c_property(cache, c, H3C_CHAR_GRENADES, 0x3C);
 	c->h3_type = c->general ? h3_cache_read16(cache, c->general + 4) : 7;
 	c->ce_type = h3c_actor_type(c->h3_type);
 	c->team = c->ce_type == _actor_marine || c->ce_type == _actor_crew ? H3C_TEAM_HUMAN : H3C_TEAM_COVENANT;
 	/* (the Arbiter and his Elites are the player's side in Halo 3) */
 	if (strstr(c->name, "\\dervish\\") || strstr(c->name, "\\elite\\"))
 		c->team = H3C_TEAM_HUMAN;
+	/* (Halo 3's flood types - combat, infection, carrier forms, the pure
+	forms 19..22 - the Flood's team, the Sentinels theirs; HALO_H3_AI_FLOOD=0:
+	the Covenant's, as before) */
+	if (!getenv("HALO_H3_AI_FLOOD") || atoi(getenv("HALO_H3_AI_FLOOD")))
+	{
+		if (c->h3_type == 9 || c->h3_type == 10 || c->h3_type == 11 || (c->h3_type >= 19 && c->h3_type <= 22))
+			c->team = H3C_TEAM_FLOOD;
+		else if (c->h3_type == 13)
+			c->team = H3C_TEAM_SENTINEL;
+	}
 	c->biped = h3c_biped_for(build, cache, unit, variant);
 	if (getenv("HALO_H3_AI_DEBUG"))
 		platform_log("h3 characters: character %s: type %d (this engine's %d), team %d, unit %s variant '%s' -> biped %d", c->name,
@@ -874,6 +925,7 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 	h3c.scenario = palettes->scenario;
 	h3c.kit_biped = scene_pack_find(kit, 'bipd', "characters\\cyborg_mp\\cyborg_mp");
 	h3c.kit_collision = scene_pack_find(kit, 'coll', "characters\\cyborg\\cyborg");
+	h3c.kit_globals = scene_pack_find(kit, 'matg', "globals\\globals");
 	h3c.squads = calloc(H3C_MAXIMUM_SQUADS, sizeof(*h3c.squads));
 	if (!h3c.squads)
 		return;
@@ -1227,6 +1279,115 @@ H2_ALIGN static boolean h3c_collision_write(struct region *r, unsigned long inst
 	return !r->b.failed && kept > 0;
 }
 
+/* an actor's behaviour values that Halo 3's character has a field for (the
+blocks' first elements; the fields this engine's actors read as Halo 2's
+characters' are put on them by h2_ai.c's actor_write - the layouts are the
+same but for the cover block's order). HALO_H3_AI_TAGS_OLD=1: round 3's
+fixed values. */
+H2_ALIGN static void h3c_actor_behaviour(struct h3c_character const *c, struct actor_definition *a)
+{
+	struct h3_cache *cache = h3c.cache;
+	unsigned long p = c->perception, l = c->look, r = c->retreat, v = c->cover, e = c->evasion, s = c->search, g = c->charge;
+	float t;
+
+	/* perception: the time to notice (0x24) */
+	t = h3c_real(cache, p ? p + 0x24 : 0, 0.5f);
+	if (t > 0.0f)
+	{
+		a->perception.combat_awareness_time = t;
+		a->perception.runtime_awareness_delta_combat = 1.0f / (t * 30.0f);
+	}
+	/* looking (the look properties) */
+	if (l)
+	{
+		float yaw = h3c_real(cache, l + 0x00, 0.0f), pitch = h3c_real(cache, l + 0x04, 0.0f);
+
+		if (yaw > 0.0f && pitch > 0.0f)
+		{
+			a->looking.maximum_aiming_deviation.yaw = yaw;
+			a->looking.maximum_aiming_deviation.pitch = pitch;
+		}
+		yaw = h3c_real(cache, l + 0x08, 0.0f);
+		pitch = h3c_real(cache, l + 0x0C, 0.0f);
+		if (yaw > 0.0f && pitch > 0.0f)
+		{
+			a->looking.maximum_looking_deviation.yaw = yaw;
+			a->looking.maximum_looking_deviation.pitch = pitch;
+		}
+		a->looking.noncombat_looking_delta_angles[0] = h3c_real(cache, l + 0x20, 0.52f);
+		a->looking.noncombat_looking_delta_angles[1] = h3c_real(cache, l + 0x24, 0.52f);
+		a->looking.combat_looking_delta_angles[0] = h3c_real(cache, l + 0x28, 0.79f);
+		a->looking.combat_looking_delta_angles[1] = h3c_real(cache, l + 0x2C, 0.79f);
+		a->looking.idle_look_noncombat.idle_look_time_lower_bound = h3c_real(cache, l + 0x30, 1.5f);
+		a->looking.idle_look_noncombat.idle_look_time_upper_bound = h3c_real(cache, l + 0x34, 3.0f);
+		a->looking.idle_look_noncombat.idle_aim_time_lower_bound = h3c_real(cache, l + 0x38, 2.0f);
+		a->looking.idle_look_noncombat.idle_aim_time_upper_bound = h3c_real(cache, l + 0x3C, 4.0f);
+		a->looking.idle_look_guard = a->looking.idle_look_noncombat;
+		a->looking.idle_look_search_combat.idle_look_time_lower_bound = h3c_real(cache, l + 0x40, 0.5f);
+		a->looking.idle_look_search_combat.idle_look_time_upper_bound = h3c_real(cache, l + 0x44, 1.5f);
+		a->looking.idle_look_search_combat.idle_aim_time_lower_bound = h3c_real(cache, l + 0x48, 1.0f);
+		a->looking.idle_look_search_combat.idle_aim_time_upper_bound = h3c_real(cache, l + 0x4C, 2.0f);
+		a->looking.runtime_maximum_aiming_deviation_cosine.yaw = cosf(a->looking.maximum_aiming_deviation.yaw);
+		a->looking.runtime_maximum_aiming_deviation_cosine.pitch = cosf(a->looking.maximum_aiming_deviation.pitch);
+		a->looking.runtime_maximum_looking_deviation_cosine.yaw = cosf(a->looking.maximum_looking_deviation.yaw);
+		a->looking.runtime_maximum_looking_deviation_cosine.pitch = cosf(a->looking.maximum_looking_deviation.pitch);
+	}
+	/* panic (the retreat properties: the forced cower, the dead leader and peers) */
+	if (r)
+	{
+		a->panic.cower_time_lower_bound = h3c_real(cache, r + 0x14, 2.0f);
+		a->panic.cower_time_upper_bound = h3c_real(cache, r + 0x18, 4.0f);
+		a->panic.panic_chance_leader_type_killed = h3c_real(cache, r + 0x2C, 0.0f);
+		a->panic.panic_chance_friend_killed = h3c_real(cache, r + 0x30, 0.0f);
+		/* (a Grunt's leader in Halo 3 is the Brute of its pack) */
+		a->panic.panic_leader_type = c->ce_type == _actor_grunt ? h3c_actor_type(16) : _actor_none;
+	}
+	/* defensive (the cover and evasion properties) */
+	if (v)
+	{
+		a->defensive.hide_time_lower_bound = h3c_real(cache, v + 0x04, 3.0f);
+		a->defensive.hide_time_upper_bound = h3c_real(cache, v + 0x08, 6.0f);
+		/* (a character with no shield never hides for it: -1) */
+		a->defensive.shield_fraction_hide = h3c_real(cache, c->vitality ? c->vitality + 0x08 : 0, 0.0f) > 0.0f ?
+			h3c_real(cache, v + 0x0C, 0.0f) : -1.0f;
+		a->defensive.cover_damage_threshold = h3c_real(cache, v + 0x10, 0.5f);
+		a->defensive.defensive_threshold_attacking = h3c_real(cache, v + 0x18, 4.0f);
+		a->defensive.defensive_threshold_defending = h3c_real(cache, v + 0x1C, 8.0f);
+		t = h3c_real(cache, v + 0x34, 0.0f);
+		a->defensive.shield_fraction_emerge_attack = t > 0.0f ? t : 1.0f;
+	}
+	if (e)
+	{
+		a->defensive.evasion_danger_threshold_attacking = h3c_real(cache, e + 0x00, 4.0f);
+		a->defensive.evasion_danger_threshold_defending = h3c_real(cache, e + 0x00, 4.0f);
+		a->defensive.evasion_delay_timer = h3c_real(cache, e + 0x04, 4.0f);
+		a->defensive.evasion_seek_cover_chance = h3c_real(cache, e + 0x08, 0.5f);
+		a->moving.cover_dive_chance = h3c_real(cache, e + 0x10, 0.3f);
+	}
+	/* pursuit (the search properties' time) */
+	if (s)
+	{
+		float lower = h3c_real(cache, s + 0x04, 10.0f), upper = h3c_real(cache, s + 0x08, 20.0f);
+
+		if (lower > 0.0f && upper >= lower)
+		{
+			a->pursuit.target_location_time_lower_bound = lower;
+			a->pursuit.target_location_time_upper_bound = upper;
+		}
+	}
+	/* berserk (the charge properties: melee) */
+	if (g)
+	{
+		a->berserk.melee_attack_delay_timer = h3c_real(cache, g + 0x18, 1.0f);
+		a->berserk.melee_attack_charge_timer = h3c_real(cache, g + 0x14, 2.0f);
+		a->berserk.melee_leap_range_lower_bound = h3c_real(cache, g + 0x1C, 0.0f);
+		a->berserk.melee_leap_range_upper_bound = h3c_real(cache, g + 0x20, 0.0f);
+		a->berserk.melee_leap_chance = h3c_real(cache, g + 0x24, 0.0f);
+		a->berserk.melee_leap_velocity = h3c_real(cache, g + 0x28, 0.0f) / 30.0f;
+		a->berserk.melee_leap_ballistic = h3c_real(cache, g + 0x30, 0.0f);
+	}
+}
+
 /* an actor (actr) of a character: this engine's, with Halo 3's values where they map */
 H2_ALIGN static void h3c_actor_write(struct h3c_character const *c, struct actor_definition *a)
 {
@@ -1361,6 +1522,51 @@ H2_ALIGN static void h3c_actor_write(struct h3c_character const *c, struct actor
 	a->communication.idle_noncombat_time_upper_bound = 30.0f;
 	a->communication.idle_combat_time_lower_bound = 5.0f;
 	a->communication.idle_combat_time_upper_bound = 15.0f;
+	if (!getenv("HALO_H3_AI_TAGS_OLD"))
+		h3c_actor_behaviour(c, a);
+}
+
+/* a character's firing patterns for a weapon (its firing pattern properties'
+entry for that weapon, the first up its parents): how many read (0 to 2),
+16 reals each */
+H2_ALIGN static short h3c_firing_patterns(struct h3_cache *cache, struct h3c_character const *c, long weapon, float *out)
+{
+	short i;
+
+	if (weapon == NONE)
+		return 0;
+	for (i = 0; i < c->chain_length; i++)
+	{
+		struct h3_cache_tag t;
+		long count, k;
+		unsigned long elements;
+
+		if (!h3_cache_tag_get(cache, c->chain[i], &t) || !t.address ||
+			!h3_cache_block(cache, t.address + H3C_CHAR_FIRING_PATTERNS, H3C_CHAR_FIRING_PATTERNS_SIZE, &count, &elements))
+		{
+			continue;
+		}
+		for (k = 0; k < count; k++)
+		{
+			unsigned long at = elements + H3C_CHAR_FIRING_PATTERNS_SIZE * (unsigned long)k, patterns;
+			long pattern_count, n, f;
+
+			if (h3_cache_reference(cache, at) != weapon ||
+				!h3_cache_block(cache, at + 0x10, H3C_FIRING_PATTERN_SIZE, &pattern_count, &patterns) || pattern_count < 1)
+			{
+				continue;
+			}
+			if (pattern_count > 2)
+				pattern_count = 2;
+			for (n = 0; n < pattern_count; n++)
+			{
+				for (f = 0; f < H3_AI_PATTERN_FIELDS; f++)
+					out[H3_AI_PATTERN_FIELDS * n + f] = h3c_real(cache, patterns + H3C_FIRING_PATTERN_SIZE * (unsigned long)n + 4 * (unsigned long)f, 0.0f);
+			}
+			return (short)pattern_count;
+		}
+	}
+	return 0;
 }
 
 /* whether a Halo 3 weapon fires while its trigger is held */
@@ -1379,6 +1585,7 @@ H2_ALIGN static void h3c_variant_write(struct h3c_character const *c, long weapo
 	char const *path = weapon != NONE ? h3_cache_tag_name(cache, weapon) : NULL;
 
 	v->flags = 0;
+	v->unused[0] = v->unused[1] = 0;
 	v->movement_switching.movement_type = 0;
 	v->movement_switching.initial_crouch_chance = 0.0f;
 	v->movement_switching.crouch_time_lower_bound = 1.0f;
@@ -1433,8 +1640,89 @@ H2_ALIGN static void h3c_variant_write(struct h3c_character const *c, long weapo
 	r->berserk_firing_range_upper_bound = 4.0f;
 	r->berserk_melee_range = r->melee_range;
 	r->berserk_melee_abort_range = r->melee_abort_range;
+	/* Halo 3's firing patterns for this weapon and its accuracy ramps: blended
+	as the actor fires (h3_ai.c); the first pattern the variant's own values */
+	{
+		float patterns[2 * H3_AI_PATTERN_FIELDS], ramps[9];
+		short count = h3c_firing_patterns(cache, c, weapon, patterns), k;
+
+		if (count > 0 && w && !getenv("HALO_H3_FIRE_OLD"))
+		{
+			char name[96];
+			long source;
+
+			for (k = 0; k < 9; k++)
+				ramps[k] = h3c_real(cache, w + H3C_WEAPON_ACCURACY + 4 * (unsigned long)k, 0.0f);
+			snprintf(name, sizeof(name), "%s with %s", strrchr(c->name, '\\') ? strrchr(c->name, '\\') + 1 : c->name,
+				path && strrchr(path, '\\') ? strrchr(path, '\\') + 1 : "-");
+			source = h3_ai_source_add(name, patterns, count, ramps);
+			if (source != NONE)
+			{
+				v->unused[0] = H3_AI_VARIANT_MARK;
+				v->unused[1] = (unsigned long)source;
+			}
+			r->rate_of_fire = patterns[0];
+			r->target_track_fraction = patterns[1];
+			r->target_lead_fraction = patterns[2];
+			r->burst_geometry.burst_origin_radius = patterns[3];
+			r->burst_geometry.burst_origin_angle = patterns[4];
+			r->burst_geometry.burst_return_length_lower_bound = patterns[5];
+			r->burst_geometry.burst_return_length_upper_bound = patterns[6];
+			r->burst_geometry.burst_return_angle = patterns[7];
+			r->burst_geometry.burst_duration_lower_bound = patterns[8];
+			r->burst_geometry.burst_duration_upper_bound = patterns[9];
+			r->burst_geometry.burst_separation_lower_bound = patterns[10];
+			r->burst_geometry.burst_separation_upper_bound = patterns[11];
+			r->projectile_error_angle = patterns[13];
+		}
+	}
 	v->items.weapon_loaded_lower_bound = 0.5f;
 	v->items.weapon_loaded_upper_bound = 1.0f;
+	if (!getenv("HALO_H3_AI_TAGS_OLD"))
+	{
+		unsigned long g = c->grenades;
+		float abort_range = h3c_real(cache, c->charge ? c->charge + 0x10 : 0, 0.0f);
+
+		if (abort_range > r->melee_range)
+			r->melee_abort_range = r->berserk_melee_abort_range = abort_range;
+		if (w)
+		{
+			v->items.weapon_loaded_lower_bound = h3c_real(cache, w + 0x94, 0.5f);
+			v->items.weapon_loaded_upper_bound = h3c_real(cache, w + 0x98, 1.0f);
+		}
+		/* grenades (Halo 3's grenades properties, as Halo 2's are put on this
+		engine's: thrown at a target it sees, the velocity a tick's, each actor
+		its own delay). Halo 3's types: 0 frag, 1 plasma, 2 spike, 3 firebomb -
+		this engine has the first two; the others are thrown as plasma grenades.
+		HALO_H3_AI_GRENADES=0: none thrown (round 3) */
+		if (g && (!getenv("HALO_H3_AI_GRENADES") || atoi(getenv("HALO_H3_AI_GRENADES"))))
+		{
+			struct actor_grenade_combat_properties *n = &v->grenade_combat;
+			short lower = (short)h3_cache_read16(cache, g + 0x34), upper = (short)h3_cache_read16(cache, g + 0x36);
+			short type = (short)h3_cache_read16(cache, g + 0x04);
+
+			if (lower >= 0 && upper >= lower && upper > 0 && upper <= 8 && h3c_real(cache, g + 0x24, 0.0f) > 0.0f)
+			{
+				n->grenade_type = type == 0 ? 0 : 1;
+				n->trajectory_type = (short)h3_cache_read16(cache, g + 0x06);
+				if (n->trajectory_type < 0 || n->trajectory_type > 2)
+					n->trajectory_type = 0;
+				n->stimulus_type = 1;
+				n->minimum_enemy_count = (short)h3_cache_read16(cache, g + 0x0A);
+				n->enemy_radius = h3c_real(cache, g + 0x0C, 4.0f);
+				n->grenade_maximum_velocity = h3c_real(cache, g + 0x14, 4.0f) / 30.0f;
+				n->grenade_range_lower_bound = h3c_real(cache, g + 0x18, 2.0f);
+				n->grenade_range_upper_bound = h3c_real(cache, g + 0x1C, 15.0f);
+				n->collateral_damage_radius = h3c_real(cache, g + 0x20, 0.0f);
+				n->throw_grenade_chance = h3c_real(cache, g + 0x24, 0.3f);
+				n->throw_grenade_delay = h3c_real(cache, g + 0x28, 6.0f);
+				n->encounter_grenade_timeout = 0.0f;
+				v->items.grenades_lower_bound = lower;
+				v->items.grenades_upper_bound = upper;
+				v->items.dont_drop_grenades_chance = h3c_real(cache, g + 0x38, 0.5f);
+			}
+		}
+	}
 	/* its vitality: Halo 3's normal body and shield */
 	v->unit.maximum_body_vitality = h3c_real(cache, c->vitality ? c->vitality + 0x04 : 0, 0.0f);
 	v->unit.maximum_shield_vitality = h3c_real(cache, c->vitality ? c->vitality + 0x08 : 0, 0.0f);
@@ -1442,7 +1730,93 @@ H2_ALIGN static void h3c_variant_write(struct h3c_character const *c, long weapo
 		v->unit.maximum_body_vitality = 0.0f;
 	if (v->unit.maximum_shield_vitality < 0.0f)
 		v->unit.maximum_shield_vitality = 0.0f;
+	/* (h3pc5: a body's energy shield is an Elite's alone - the Arbiter's
+	too - and a Brute's power armor's. A Jackal's character holds 40 for its
+	arm gauntlet, which its collision model's shield material already
+	stops (h3c_collision: what hits it does the body no harm); as a body
+	shield it made every Jackal flare and soak 40 more, as no Jackal does.
+	HALO_H3_BODY_SHIELDS_OLD=1: every character's as read) */
+	if (v->unit.maximum_shield_vitality > 0.0f && !strstr(c->name, "\\elite\\") && !strstr(c->name, "\\dervish\\") &&
+		!strstr(c->name, "\\brute\\") && !(getenv("HALO_H3_BODY_SHIELDS_OLD") && atoi(getenv("HALO_H3_BODY_SHIELDS_OLD"))))
+	{
+		v->unit.maximum_shield_vitality = 0.0f;
+	}
+	if (getenv("HALO_H3_AI_DEBUG"))
+		platform_log("h3 characters: %s: vitality body %.1f shield %.1f (its vitality block %s)", c->name,
+			v->unit.maximum_body_vitality, v->unit.maximum_shield_vitality, c->vitality ? "read" : "none");
 	v->unit.forced_shader_permutation_index = NONE;
+}
+
+/* (h3pc5) a biped's change colors for its variant: the object's change
+colors (obje 0xD4, 0x18 each: its initial permutations a block at 0, 0x20
+each - weight 0, color lower bound 4, upper 0x10, a variant's name 0x1C),
+the primary and the secondary, each the permutations of the variant's name
+(else those of no name), weighted - Halo 3's ranks: a Grunt minor orange, a
+major red, a Brute captain's armor, a Jackal's skin. How many of the two
+were found */
+H2_ALIGN static int h3c_change_colors(struct h3_cache *cache, long bipd, char const *variant, float lower[2][3], float upper[2][3])
+{
+	struct h3_cache_tag bt;
+	long count = 0, k;
+	unsigned long colors = 0;
+	int found = 0, k0, c0;
+
+	/* (both white first: a biped of one change color - a Sentinel's - left
+	the secondary's stack bytes as its color, and the actor's unit halted
+	on them in rgb_colors_interpolate: The Ark at 211 s) */
+	for (k0 = 0; k0 < 2; k0++)
+		for (c0 = 0; c0 < 3; c0++)
+			lower[k0][c0] = upper[k0][c0] = 1.0f;
+	if (bipd == NONE || !h3_cache_tag_get(cache, bipd, &bt) || !bt.address ||
+		!h3_cache_block(cache, bt.address + 0xD4, 0x18, &count, &colors) || count < 1)
+	{
+		return 0;
+	}
+	for (k = 0; k < count && k < 2; k++)
+	{
+		long permutation_count = 0, j, pass;
+		unsigned long permutations = 0;
+		float total = 0.0f;
+		int c;
+
+		lower[k][0] = lower[k][1] = lower[k][2] = upper[k][0] = upper[k][1] = upper[k][2] = 1.0f;
+		if (!h3_cache_block(cache, colors + 0x18 * (unsigned long)k, 0x20, &permutation_count, &permutations) || permutation_count < 1)
+			continue;
+		for (pass = 0; pass < 2 && total <= 0.0f; pass++)
+		{
+			float l[3] = { 0.0f, 0.0f, 0.0f }, u[3] = { 0.0f, 0.0f, 0.0f };
+
+			for (j = 0; j < permutation_count; j++)
+			{
+				unsigned long at = permutations + 0x20 * (unsigned long)j;
+				char const *name = h3_cache_string(cache, h3_cache_read32(cache, at + 0x1C));
+				float weight = h3_cache_readf(cache, at);
+
+				if (pass == 0 ? !(variant && variant[0] && name && !strcmp(name, variant)) : (name && name[0]))
+					continue;
+				if (!(weight > 0.0f))
+					weight = 1.0f;
+				for (c = 0; c < 3; c++)
+				{
+					l[c] += weight * h3_cache_readf(cache, at + 4 + 4 * c);
+					u[c] += weight * h3_cache_readf(cache, at + 0x10 + 4 * c);
+				}
+				total += weight;
+			}
+			for (c = 0; c < 3 && total > 0.0f; c++)
+			{
+				lower[k][c] = l[c] / total;
+				upper[k][c] = u[c] / total;
+				if (!(lower[k][c] >= 0.0f && lower[k][c] <= 1.0f))
+					lower[k][c] = 1.0f;
+				if (!(upper[k][c] >= 0.0f && upper[k][c] <= 1.0f))
+					upper[k][c] = 1.0f;
+			}
+		}
+		if (total > 0.0f)
+			found++;
+	}
+	return found;
 }
 
 /* a squad's zone's firing positions nearest it, in the level: how many written */
@@ -1507,6 +1881,58 @@ H2_ALIGN static long h3c_positions(struct h3c_squad const *s, struct h3_sandbox_
 	return written;
 }
 
+/* a mission's difficulty scales: Halo 3's globals' (block at 0x410, laid
+out as this engine's - enemy damage, vitality, shield, recharge, the
+friends', infection forms, then the AI's rate of fire, errors, delays,
+grenades and upgrades, easy to legendary each: checked value by value
+against the kit's globals tag) over the kit's Halo CE ones, as Halo 2's
+levels take theirs (h2_biped.c globals_write): normal enemy damage 0.775,
+not 1. HALO_H3_DIFFICULTY_OLD=1 keeps the kit's */
+H2_ALIGN static void h3c_difficulty_write(struct region *r, unsigned long instances)
+{
+	struct h3_cache_tag t;
+	long globals_tag, count = 0;
+	unsigned long address = 0, root, field, block;
+	float values[32][4];
+	short v, k;
+
+	if (getenv("HALO_H3_DIFFICULTY_OLD") && atoi(getenv("HALO_H3_DIFFICULTY_OLD")))
+		return;
+	globals_tag = h3_cache_find_tag(h3c.cache, 'matg', NULL);
+	if (h3c.kit_globals == NONE || globals_tag == NONE || !h3_cache_tag_get(h3c.cache, globals_tag, &t) || !t.address ||
+		!h3_cache_block(h3c.cache, t.address + 0x410, sizeof(values), &count, &address) || count < 1 ||
+		!h3_cache_read(h3c.cache, address, sizeof(values), values))
+	{
+		platform_log("h3 difficulty: Halo 3's block not found: the kit's scales stay");
+		return;
+	}
+	/* (taken whole when its first value is enemy damage's: rising from easy
+	to legendary) */
+	if (!(values[0][0] > 0.0f && values[0][0] <= values[0][3] && values[0][3] < 10.0f))
+	{
+		platform_log("h3 difficulty: Halo 3's block not taken (first %.2f..%.2f)", values[0][0], values[0][3]);
+		return;
+	}
+	root = h2w_root(r, instances, h3c.kit_globals);
+	if (!root)
+		return;
+	field = root + offsetof(struct game_globals, difficulty_information);
+	block = read32(region_at(r, field + 4));
+	if ((long)read32(region_at(r, field)) < 1 || block < r->link)
+		return;
+	{
+		struct game_globals_difficulty_information *d =
+			(struct game_globals_difficulty_information *)region_at(r, block - r->link);
+
+		for (v = 0; v < 32 && v < NUMBER_OF_GAME_DIFFICULTY_VALUES; v++)
+			for (k = 0; k < 4; k++)
+				d->values[v][k] = values[v][k];
+	}
+	platform_log("h3 difficulty: Halo 3's scales (enemy damage %.2f/%.2f/%.2f/%.2f, enemy recharge %.2f/%.2f/%.2f/%.2f, "
+		"grenade chance %.2f/%.2f/%.2f/%.2f)", values[0][0], values[0][1], values[0][2], values[0][3], values[3][0], values[3][1],
+		values[3][2], values[3][3], values[23][0], values[23][1], values[23][2], values[23][3]);
+}
+
 /* the characters' tags written (first: their first tag; model_first: the
 sandbox's models'; weapons_first: its weapons'), the scenario's actor
 palette and encounters */
@@ -1527,6 +1953,7 @@ H2_ALIGN static boolean h3c_write(struct build *build, struct region *r, unsigne
 		platform_log("h3 characters: the kit has no multiplayer cyborg biped: no characters written");
 		return TRUE;
 	}
+	h3c_difficulty_write(r, instances);
 	if (kit_collision == NONE)
 	{
 		/* (the kit biped's own collision model) */
@@ -1630,7 +2057,8 @@ H2_ALIGN static boolean h3c_write(struct build *build, struct region *r, unsigne
 		h3c_actor_write(&h3c.characters[i], (struct actor_definition *)region_at(r, root));
 		h3c_set_root(r, instances, first + H3C_TAG_ACTOR(i), root);
 	}
-	/* the actor variants */
+	/* the actor variants (their firing patterns: h3_ai.c's sources, begun again) */
+	h3_ai_sources_reset();
 	for (i = 0; i < h3c.variant_count && !r->b.failed; i++)
 	{
 		struct h3c_variant const *v = &h3c.variants[i];
@@ -1650,6 +2078,39 @@ H2_ALIGN static boolean h3c_write(struct build *build, struct region *r, unsigne
 		region_reference(r, root + offsetof(struct actor_variant_definition, items.equipment_reference), 'eqip', 0xFFFFFFFFUL);
 		if (made == NONE)
 			unarmed++;
+		/* (h3pc5: its biped's change colors for its variant - this
+		engine's C and D, the shaders' primary and secondary, A and B white:
+		the actor's unit takes them as it is made, actors.c. Without them a
+		Grunt's armor and tank drew white, washed over as if shielded.
+		HALO_H3_CHANGE_COLORS=0: none, as before) */
+		if (c->biped != NONE && !(getenv("HALO_H3_CHANGE_COLORS") && !atoi(getenv("HALO_H3_CHANGE_COLORS"))))
+		{
+			float lower[2][3], upper[2][3];
+			struct h3c_biped const *b = h3c.bipeds[c->biped];
+			int found = h3c_change_colors(h3c.cache, b->bipd, b->variant, lower, upper);
+
+			if (found)
+			{
+				unsigned long colors = region_block(r, root + offsetof(struct actor_variant_definition, change_colors), 4,
+					0x20);
+				int k, q;
+
+				for (k = 0; k < 4 && !r->b.failed; k++)
+				{
+					unsigned char *o = region_at(r, colors + 0x20 * (unsigned long)k);
+
+					for (q = 0; q < 3; q++)
+					{
+						writef(o + 4 * q, k < 2 ? 1.0f : lower[k - 2][q]);
+						writef(o + 12 + 4 * q, k < 2 ? 1.0f : upper[k - 2][q]);
+					}
+				}
+				if (getenv("HALO_H3_AI_DEBUG"))
+					platform_log("h3 characters: %s (%s): change colors primary %.2f %.2f %.2f..%.2f %.2f %.2f, secondary %.2f %.2f %.2f..%.2f %.2f %.2f",
+						c->name, b->variant, lower[0][0], lower[0][1], lower[0][2], upper[0][0], upper[0][1], upper[0][2],
+						lower[1][0], lower[1][1], lower[1][2], upper[1][0], upper[1][1], upper[1][2]);
+			}
+		}
 		if (getenv("HALO_H3_AI_DEBUG"))
 			platform_log("h3 characters: variant %ld: %s with %s -> weapon %ld, biped %s", i, c->name,
 				v->weapon != NONE ? h3_cache_tag_name(h3c.cache, v->weapon) : "(none)", made, h3c.bipeds[c->biped]->name);

@@ -38,6 +38,7 @@ struct h3_level_build_result
 	long kit_tag_count;
 	long bsp_bytes;
 	boolean too_big;            /* the tags and BSP more than the room */
+	boolean tags_overflowed;    /* (too big: the tags alone ran past the room) */
 	long tag_bytes;
 	long bitmap_bytes;
 	long native_bitmaps;         /* (HALO_H3_NATIVE_BITMAPS) bitmaps read from the map where they are used */

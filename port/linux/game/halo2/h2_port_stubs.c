@@ -309,3 +309,10 @@ char const *custom_edition_maps_level_title(char const *level_name)
 	file[length] = 0;
 	return halo2_mode_map_title(file);
 }
+
+/* (Ark's player_control.c: the tests' "@aim" - a Halo 3 campaign test's
+aim; this engine's harness has none) */
+void player_control_aim_test_command(char const *arguments)
+{
+	(void)arguments;
+}

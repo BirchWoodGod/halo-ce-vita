@@ -61,4 +61,10 @@ void h3_campaign_clear(void);
 /* a tick of the game (hs_runtime.c) */
 void h3_campaign_update(void);
 
+/* Halo 3's scenario kill triggers: read with the level (h3_level.c), applied
+each tick (hs_runtime.c) */
+struct h3_cache;
+void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario);
+void h3_kill_volumes_update(void);
+
 #endif

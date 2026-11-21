@@ -61,6 +61,7 @@ PC only (HALO_H3_HUD=0: this engine's HUD as before).
 #include "h3_level.h"
 #include "h3_cache.h"
 #include "h3_spartan.h"
+#include "h3_equipment.h"
 #include "render_epoch.h"
 #include "game/game.h"
 #include "game/game_engine.h"
@@ -162,6 +163,8 @@ enum
 	crosshair's point, which Halo 3 keeps under the middle - its lowered
 	reticle; here the middle too, where this engine aims) */
 	CHUD_ANCHOR_MIDDLE = 13,
+	/* (the carried equipment's icon: h3_equipment.c) */
+	CHUD_ANCHOR_EQUIPMENT = 15,
 
 	/* the shaders (the globals' HUD shaders' order) */
 	CHUD_SHADER_SIMPLE = 0,
@@ -654,7 +657,8 @@ static long definition_read(struct h3_cache *cache, long tag)
 and middle, the grenades') */
 static boolean anchor_known(short anchor)
 {
-	return (anchor >= CHUD_ANCHOR_TOP_LEFT && anchor <= CHUD_ANCHOR_GRENADE_D) || anchor == CHUD_ANCHOR_MIDDLE;
+	return (anchor >= CHUD_ANCHOR_TOP_LEFT && anchor <= CHUD_ANCHOR_GRENADE_D) || anchor == CHUD_ANCHOR_MIDDLE ||
+		anchor == CHUD_ANCHOR_EQUIPMENT;
 }
 
 /* whether an item can come to be drawn at all (what its sprite is read for) */
@@ -915,9 +919,11 @@ static void h3_hud_load(void)
 		char const *name, *last;
 		long definition = NONE;
 
-		if (!h3_cache_tag_get(cache, i, &t) || t.group_tag != 'weap' || !t.address)
+		/* (and each equipment pickup's - the icon of what is carried,
+		h3_equipment.c -: its chud interface at 0x21C) */
+		if (!h3_cache_tag_get(cache, i, &t) || (t.group_tag != 'weap' && t.group_tag != 'eqip') || !t.address)
 			continue;
-		for (at = 0; at < 0x580 && definition == NONE; at += 4)
+		for (at = t.group_tag == 'eqip' ? 0x21C : 0; at < (t.group_tag == 'eqip' ? 0x220UL : 0x580UL) && definition == NONE; at += 4)
 		{
 			unsigned char const *p = h3_cache_at(cache, t.address + at, 0x10);
 			long tag;
@@ -1121,6 +1127,11 @@ static boolean anchor_point(short anchor, float *x, float *y)
 		break;
 	case CHUD_ANCHOR_MIDDLE: *x = 0.5f * w, *y = 0.5f * h; break;
 	case CHUD_ANCHOR_TOP_EDGE: *x = 0.5f * w, *y = 0.0f; break;
+	/* (the equipment's point: the grenades' row, its x not in the globals
+	read - fitted to the tag test's bubble shield icon at 1280x720: its left
+	edge 14 px right of the frag grenade's frame, its middle 60 px under
+	the frame's top) */
+	case CHUD_ANCHOR_EQUIPMENT: *x = 37.0f, *y = 0.0f; break;
 	default:
 		if (anchor >= CHUD_ANCHOR_GRENADE_A && anchor <= CHUD_ANCHOR_GRENADE_D)
 		{
@@ -1663,6 +1674,24 @@ static void definition_draw(short local_player_index, long definition, struct ch
 					point.x = (short)(sx + 0.5f);
 					point.y = (short)(sy + 0.5f);
 					motion_sensor_draw_screen(local_player_index, local_player_count() > 1, &point);
+					/* (a radar jammer's false contacts, h3_equipment.c: the
+					disc's own points, the enemy's red) */
+					{
+						float noise[32][2];
+						short n = h3_equipment_sensor_noise(local_player_index, noise, 32), q;
+
+						for (q = 0; q < n && h3_hud.white; q++)
+						{
+							float cx = x0 + 0.5f * wide * (1.0f + 0.85f * noise[q][0]), cy = y0 + 0.5f * high * (1.0f + 0.85f * noise[q][1]);
+							float size = 0.03f * wide, corners[4][2];
+
+							h3_hud_warp(cx - size, cy - size, &corners[0][0], &corners[0][1]);
+							h3_hud_warp(cx + size, cy - size, &corners[1][0], &corners[1][1]);
+							h3_hud_warp(cx + size, cy + size, &corners[2][0], &corners[2][1]);
+							h3_hud_warp(cx - size, cy + size, &corners[3][0], &corners[3][1]);
+							quad_draw(h3_hud.white, (float const (*)[2])corners, 0.5f, 0.5f, 0.5f, 0.5f, 0xE0FF3020UL);
+						}
+					}
 				}
 			}
 		}
@@ -1857,6 +1886,22 @@ int h3_hud_draw(
 			if (holstered != NONE && holstered != weapon_index && holstered != left_weapon_index)
 			{
 				weapon_draw(local_player_index, holstered, &values, 0x0004);
+				break;
+			}
+		}
+	}
+	/* (the equipment carried, h3_equipment.c: its pickup's own HUD - its icon) */
+	{
+		char const *carried = h3_equipment_carried(local_player_index);
+		long k;
+
+		for (k = 0; carried && k < h3_hud.weapon_count; k++)
+		{
+			if (!strcmp(h3_hud.weapons[k].name, carried))
+			{
+				values.state[CHUD_STATE_WEAPON_PLACE] = 0;
+				values.state[CHUD_STATE_AMMUNITION] = 0;
+				definition_draw(local_player_index, h3_hud.weapons[k].definition, &values);
 				break;
 			}
 		}

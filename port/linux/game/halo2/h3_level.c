@@ -67,7 +67,9 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "h3_sandbox.h"
 #include "h3_frame.h"
 #include "h3_object_light.h"
+#include "h3_equipment.h"
 #include "h3_animation.h"
+#include "h3_campaign.h"
 #include "h2_animation.h"
 #include "h2_biped.h"
 #include "h2_lighting.h"
@@ -474,6 +476,7 @@ struct object_key
 	float centre[3];
 	boolean outside;
 	long prop;               /* (a scenario object's: its prop, else NONE) */
+	boolean equipment;       /* (Halo 3 equipment's - h3_equipment.c makes and deletes its objects -: a scenery slot always) */
 };
 
 /* where the tags written by objects_write are */
@@ -647,6 +650,9 @@ struct build
 		long material_count;
 		long placement_count;
 		struct prop_placement { float position[3]; float angles[3]; float scale; } *placements;
+		/* (Halo 3 equipment, h3_equipment.c: its kind there + 1 - 0 none -,
+		and whether this is the pickup, 0, or what it deploys, 1) */
+		short equipment_kind, equipment_role;
 	} *props;
 	long prop_count;
 
@@ -3078,6 +3084,28 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 	and fades it edge-on (edge fade: the edge's tint to the centre's by the
 	view's angle to the surface). Drawn before as its grey base added: large
 	white see-through sheets. HALO_H3_HALOGRAM_ILLUM=0: as before) */
+	/* (h3pc5: HALO_H3_DEBUG logs every halogram's options, maps and colors -
+	the bubble shield's shell: options 0 1 1 0 0 0 1 0, additive, its base and
+	illumination maps the gray stand-in, albedo white, illumination amber
+	0.52 0.35 0.11 at intensity 0 - its look made by functions of the object
+	at run time, which this renderer does not drive) */
+	if (t.group_tag == 'rmhg' && getenv("HALO_H3_DEBUG") && h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0)
+	{
+		float unused[2], albedo[4] = { 0, 0, 0, 0 }, color[4] = { 0, 0, 0, 0 }, intensity[4] = { 0, 0, 0, 0 };
+		long illum = shader_texture(build, postprocess, template_tag, "self_illum_map", unused);
+		long overlay = shader_texture(build, postprocess, template_tag, "overlay_map", unused);
+
+		shader_constant(build, postprocess, template_tag, "albedo_color", albedo);
+		shader_constant(build, postprocess, template_tag, "self_illum_color", color);
+		shader_constant(build, postprocess, template_tag, "self_illum_intensity", intensity);
+		platform_log("h3 level: halogram %s: options %d %d %d %d %d %d %d %d, blend %d, base %s, illum %s, overlay %s, albedo %.2f %.2f %.2f, "
+			"illum color %.2f %.2f %.2f x %.2f", name, template_option(build, template_tag, 0), template_option(build, template_tag, 1),
+			template_option(build, template_tag, 2), template_option(build, template_tag, 3), template_option(build, template_tag, 4),
+			template_option(build, template_tag, 5), template_option(build, template_tag, 6), template_option(build, template_tag, 7), blend_mode,
+			base_tag != NONE ? tag_short_name(h3_cache_tag_name(cache, base_tag)) : "-", illum != NONE ? tag_short_name(h3_cache_tag_name(cache, illum)) : "-",
+			overlay != NONE ? tag_short_name(h3_cache_tag_name(cache, overlay)) : "-", albedo[0], albedo[1], albedo[2], color[0], color[1], color[2],
+			intensity[0]);
+	}
 	if (t.group_tag == 'rmhg' && blend_mode == 1 && (base_tag == NONE || !bitmap_is_real(build, base_tag)) &&
 		h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0 &&
 		(template_option(build, template_tag, 1) == 5 || template_option(build, template_tag, 1) == 1) &&
@@ -5909,6 +5937,22 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		first cluster's having none as a level without them, and then draws no
 		surface - Valhalla's clusters 0 and 1 are empty) */
 		subclusters = region_block(r, field + 104 * i + 0x34, n ? (n + MAXIMUM_SUBCLUSTER_SURFACES - 1) / MAXIMUM_SUBCLUSTER_SURFACES : 1, 36);
+		/* (h3pc5: that empty subcluster's bounds an empty box, which no
+		sphere or frustum test reaches - left zero they were a point at the
+		world's origin, and a light whose sphere took in the origin asked
+		the subcluster's first surface: Sandtrap's Mongoose headlight, Last
+		Resort's, halted in tag_groups.c. HALO_H3_EMPTY_SUBCLUSTER_BOUNDS=0:
+		the zero box again) */
+		if (!n && !r->b.failed && !(getenv("HALO_H3_EMPTY_SUBCLUSTER_BOUNDS") && !atoi(getenv("HALO_H3_EMPTY_SUBCLUSTER_BOUNDS"))))
+		{
+			int c;
+
+			for (c = 0; c < 3; c++)
+			{
+				writef(region_at(r, subclusters + 8 * c), 1e30f);
+				writef(region_at(r, subclusters + 8 * c + 4), -1e30f);
+			}
+		}
 		for (k = 0; k < n && !r->b.failed; k += MAXIMUM_SUBCLUSTER_SURFACES)
 		{
 			long sub = k / MAXIMUM_SUBCLUSTER_SURFACES;
@@ -8712,7 +8756,10 @@ primary detail, 1 the secondary - HALO_H3_TERRAIN_SWAP the other way) */
 H3_ALIGN static void bitmap_composite_write(struct build *build, long index)
 {
 	struct bitmap *b = &build->bitmaps[index];
-	struct bitmap *blend = &build->bitmaps[b->sources[1]];
+	/* (a blend map that could not be named has no record: the record before
+	the first was read as it - Sandbox's rubble -, whatever lay there) */
+	static struct bitmap const no_blend;
+	struct bitmap const *blend = b->sources[1] != NONE ? &build->bitmaps[b->sources[1]] : &no_blend;
 	struct bitmap *overlay = b->sources[0] != NONE ? &build->bitmaps[b->sources[0]] : NULL;
 	unsigned long w = blend->made_width, h = blend->made_height, x, y;
 	unsigned char *rgba;
@@ -9286,6 +9333,21 @@ H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, long
 	}
 }
 
+/* a prop's render model's shaders asked for */
+H3_ALIGN static void prop_shaders_ask(struct build *build, long model)
+{
+	long material_count, k;
+	unsigned long materials;
+	struct h3_cache_tag r;
+
+	if (h3_cache_tag_get(build->cache, model, &r) &&
+		h3_cache_block(build->cache, r.address + H3_MODE_MATERIALS, 0x24, &material_count, &materials))
+	{
+		for (k = 0; k < material_count; k++)
+			shader_index(build, h3_cache_reference(build->cache, materials + 0x24 * k));
+	}
+}
+
 /* the scenario's static objects found (scenery at 0xB4, palette 0xC0, 0xB4
 each; crates at 0x5BC, palette 0x5C8, 0xB0 each; machines and controls as
 gear_find reads them, 0x88 and 0x78 each, but the gear): a placement's
@@ -9313,6 +9375,7 @@ H3_ALIGN static void props_find(struct build *build)
 
 	build->props = NULL;
 	build->prop_count = 0;
+	h3_equipment_clear();
 	if (getenv("HALO_H3_NO_PROPS"))
 		return;
 	for (b = 0; b < sizeof(blocks) / sizeof(blocks[0]); b++)
@@ -9333,6 +9396,8 @@ H3_ALIGN static void props_find(struct build *build)
 			struct h3_cache_tag t, h;
 			struct prop *prop = NULL;
 			struct prop_placement *placement;
+			short equipment_kind = NONE;
+			long equipment_deployed = NONE;
 
 			if (!h3_cache_read(cache, placements + blocks[b].size * i, 0x24, e))
 				continue;
@@ -9363,6 +9428,7 @@ H3_ALIGN static void props_find(struct build *build)
 				if (!path || !strstr(path, "objects\\equipment\\") || (getenv("HALO_H3_EQUIPMENT") && !atoi(getenv("HALO_H3_EQUIPMENT"))))
 					continue;
 				equipment++;
+				equipment_kind = h3_equipment_gather(cache, object, &equipment_deployed);
 			}
 			/* (the gear: gear_find's) */
 			if (blocks[b].placements == H3_SCNR_MACHINES && build->gear.found && h3_cache_read16(cache, t.address + 0x190) == 2)
@@ -9389,16 +9455,60 @@ H3_ALIGN static void props_find(struct build *build)
 				snprintf(prop->name, sizeof(prop->name), "%s", tag_short_name(h3_cache_tag_name(cache, object)));
 				if (blocks[b].placements != H3_SCNR_EQUIPMENT)
 					prop_collision(build, prop, h3_cache_reference(cache, h.address + 0x10), model);
+				prop->equipment_kind = (short)(equipment_kind + 1);
+				prop_shaders_ask(build, model);
+				/* (what the equipment deploys - the map's own deployed
+				object, placed nowhere: a prop of no placements, made a
+				scenery kind h3_equipment.c makes objects of; its collision
+				the object's own where the equipment wants it - the cover's)
+				HALO_H3_EQUIPMENT_USE=0: as before, the pickups only seen */
+				if (equipment_kind != NONE && equipment_deployed != NONE)
 				{
-					long material_count, k;
-					unsigned long materials;
-					struct h3_cache_tag r;
+					struct h3_cache_tag dt, dh;
+					long dm, q;
+					boolean known = FALSE;
 
-					if (h3_cache_tag_get(cache, model, &r) &&
-						h3_cache_block(cache, r.address + H3_MODE_MATERIALS, 0x24, &material_count, &materials))
+					for (q = 0; q < build->prop_count; q++)
 					{
-						for (k = 0; k < material_count; k++)
-							shader_index(build, h3_cache_reference(cache, materials + 0x24 * k));
+						struct prop *placed = &build->props[q];
+
+						if (placed->object_tag != equipment_deployed)
+							continue;
+						known = TRUE;
+						/* (the deployed object placed in the level by itself as
+						well - Crow's Nest's cover -: that kind is the one
+						deployed. HALO_H3_EQUIPMENT_PLACED_DEPLOYED=0: as before,
+						such an equipment cannot be used) */
+						if (!placed->equipment_kind && !(getenv("HALO_H3_EQUIPMENT_PLACED_DEPLOYED") &&
+							!atoi(getenv("HALO_H3_EQUIPMENT_PLACED_DEPLOYED"))) &&
+							h3_cache_tag_get(cache, equipment_deployed, &dt) &&
+							h3_cache_tag_get(cache, h3_cache_reference(cache, dt.address + 0x34), &dh))
+						{
+							dm = h3_cache_reference(cache, dh.address);
+							placed->equipment_kind = (short)(equipment_kind + 1);
+							placed->equipment_role = 1;
+							if (h3_equipment_deployed_collides(equipment_kind) && !placed->collision.counts[0])
+								prop_collision(build, placed, h3_cache_reference(cache, dh.address + 0x10), dm);
+						}
+					}
+					if (!known && h3_cache_tag_get(cache, equipment_deployed, &dt) &&
+						h3_cache_tag_get(cache, h3_cache_reference(cache, dt.address + 0x34), &dh) &&
+						prop_wanted(build, equipment_deployed, dm = h3_cache_reference(cache, dh.address)) &&
+						(grown = realloc(build->props, (build->prop_count + 1) * sizeof(*grown))) != NULL)
+					{
+						struct prop *deployed;
+
+						build->props = grown;
+						prop = &build->props[build->prop_count - 1];
+						deployed = &build->props[build->prop_count++];
+						memset(deployed, 0, sizeof(*deployed));
+						deployed->object_tag = equipment_deployed;
+						snprintf(deployed->name, sizeof(deployed->name), "%s", tag_short_name(h3_cache_tag_name(cache, equipment_deployed)));
+						deployed->equipment_kind = (short)(equipment_kind + 1);
+						deployed->equipment_role = 1;
+						if (h3_equipment_deployed_collides(equipment_kind))
+							prop_collision(build, deployed, h3_cache_reference(cache, dh.address + 0x10), dm);
+						prop_shaders_ask(build, dm);
 					}
 				}
 			}
@@ -9415,6 +9525,8 @@ H3_ALIGN static void props_find(struct build *build)
 			total++;
 		}
 	}
+	/* (h3pc5: the scenario's kill triggers, h3_campaign.c) */
+	h3_kill_volumes_gather(cache, build->scenario);
 	platform_log("h3 level: props: %ld placements of %ld scenario objects (%ld of them Halo 3 equipment, drawn where placed)", total,
 		build->prop_count, equipment);
 	for (i = 0; i < build->prop_count && getenv("HALO_H3_DEBUG"); i++)
@@ -11632,6 +11744,9 @@ H3_ALIGN static void grass_gather(struct build *build)
 tag cache's room after its tags; 0 the defaults - and first the per-vertex
 light averaged an instance, its vertices shared) */
 static long fit_vertex_budget, fit_surface_budget;
+/* (a level made again because its tags alone overran the room: the object
+slots it may hand out; 0 no budget) */
+static long fit_slot_budget;
 static boolean fit_shared_vertex_light;
 
 H3_ALIGN static boolean level_gather(struct build *build)
@@ -12218,6 +12333,7 @@ of Halo 3's angles, which instance_angles gives back) */
 							keys[build->key_count].slot = NONE;
 							keys[build->key_count].model = NONE;
 							keys[build->key_count].prop = p;
+							keys[build->key_count].equipment = prop->equipment_kind != 0;
 							key = build->key_count++;
 						}
 					}
@@ -12228,6 +12344,26 @@ of Halo 3's angles, which instance_angles gives back) */
 				}
 			}
 			build->instance_count = n;
+		}
+		/* (what Halo 3's equipment deploys: placed nowhere, a kind all the same) */
+		for (p = 0; p < build->prop_count; p++)
+		{
+			struct object_key *keys;
+
+			if (!build->props[p].equipment_kind || build->props[p].placement_count ||
+				!(keys = realloc(build->keys, (build->key_count + 1) * sizeof(*keys))))
+			{
+				continue;
+			}
+			build->keys = keys;
+			memset(&keys[build->key_count], 0, sizeof(*keys));
+			keys[build->key_count].definition = NONE;
+			keys[build->key_count].scale = scale_key(1.0f);
+			keys[build->key_count].slot = NONE;
+			keys[build->key_count].model = NONE;
+			keys[build->key_count].prop = p;
+			keys[build->key_count].equipment = TRUE;
+			build->key_count++;
 		}
 	}
 
@@ -12297,7 +12433,8 @@ of Halo 3's angles, which instance_angles gives back) */
 	free(definition_sections);
 	free(definition_read);
 	free(order);
-	while (build->slot_count < 3 * MAXIMUM_OBJECT_PALETTE - (build->gear.found ? 1 : 0))
+	while (build->slot_count < 3 * MAXIMUM_OBJECT_PALETTE - (build->gear.found ? 1 : 0) &&
+		(!fit_slot_budget || build->slot_count < fit_slot_budget))
 	{
 		long best = NONE;
 
@@ -12308,6 +12445,13 @@ of Halo 3's angles, which instance_angles gives back) */
 
 			if (key->slot != NONE || (key->model == NONE && !collides))
 				continue;
+			/* (Halo 3 equipment's first: scenery kinds whatever the level holds) */
+			if (best != NONE && key->equipment != build->keys[best].equipment)
+			{
+				if (key->equipment)
+					best = i;
+				continue;
+			}
 			if (best == NONE || (key->model != NONE) > (build->keys[best].model != NONE) ||
 				((key->model != NONE) == (build->keys[best].model != NONE) &&
 					(key->model != NONE ? key->uses > build->keys[best].uses : key->radius > build->keys[best].radius)))
@@ -12414,6 +12558,8 @@ of Halo 3's angles, which instance_angles gives back) */
 					}
 					for (j = 0; j < MAXIMUM_OBJECT_PALETTE && j < build->slot_count; j++)
 					{
+						if (build->keys[build->slot_key[j]].equipment)
+							continue;
 						if (light == NONE || placed[build->slot_key[j]] < placed[build->slot_key[light]])
 							light = j;
 					}
@@ -12986,6 +13132,14 @@ H3_ALIGN static void objects_write(struct build *build, struct region *tags, uns
 		write16(region_at(tags, root + 0x13C), -1);
 		write16(region_at(tags, root + 0x13E), -1);
 		kind_count[group == 'scen' ? 0 : group == 'lifi' ? 1 : 2]++;
+		if (key->prop != NONE && build->props[key->prop].equipment_kind)
+		{
+			char name[64];
+
+			snprintf(name, sizeof(name), "h3\\instances\\object %ld", i);
+			h3_equipment_made((short)(build->props[key->prop].equipment_kind - 1), build->props[key->prop].equipment_role, group, name,
+				key->radius);
+		}
 	}
 
 	/* palettes and placements */
@@ -14972,6 +15126,14 @@ H3_ALIGN static boolean level_make(
 			build->index_table, build->buffer_next, sandbox_pixels_put, stream))
 		{
 			build_fail(build, "the Halo 3 weapons and vehicles could not be written");
+			/* (the tags ran past the room on their own: too big, made again
+			with fewer object kinds; HALO_H3_FIT_SLOTS=0 as before) */
+			if (tags.b.failed && tags.b.fixed && !(getenv("HALO_H3_FIT_SLOTS") && !atoi(getenv("HALO_H3_FIT_SLOTS"))))
+			{
+				result->too_big = TRUE;
+				result->tags_overflowed = TRUE;
+				result->sceneries = build->slot_count;
+			}
 			goto done;
 		}
 		/* the Spartan's Halo 3 graph: the kit's multiplayer cyborg plays it */
@@ -15614,7 +15776,8 @@ H3_ALIGN static boolean level_make_fitted(char const *maps_directory, char const
 	fit_vertex_budget = fit_surface_budget = 0;
 	fit_shared_vertex_light = FALSE;
 	ok = level_make(maps_directory, name, tags, room, header, result);
-	if (!ok && result->too_big && !getenv("HALO_H3_FIT_SCALE_FIRST"))
+	if (!ok && result->too_big && !result->tags_overflowed && !(result->tag_bytes > (long)(room / 5 * 4) && result->sceneries >= 30) &&
+		!getenv("HALO_H3_FIT_SCALE_FIRST"))
 	{
 		platform_log("h3 level: %s: %ld KB of tags and %ld KB of BSP over %lu KB room: made again, its instances' per-vertex light averaged (STAND-IN)",
 			name, result->tag_bytes / 1024, result->bsp_bytes / 1024, room / 1024);
@@ -15624,7 +15787,38 @@ H3_ALIGN static boolean level_make_fitted(char const *maps_directory, char const
 		pthread_mutex_unlock(&direct.lock);
 		ok = level_make(maps_directory, name, tags, room, header, result);
 	}
-	for (attempt = 0; !ok && result->too_big && attempt < 3; attempt++)
+	/* (the tags alone over the room - the props' models: Tsavo Highway's
+	BSP 2, 300 object kinds - made again with 2/3 of the object kinds, the
+	most placed kept, at most three times) */
+	for (attempt = 0; !ok && result->too_big && result->tags_overflowed && attempt < 3; attempt++)
+	{
+		long slots = result->sceneries;
+
+		if (slots < 30)
+			break;
+		fit_slot_budget = slots * 2 / 3;
+		platform_log("h3 level: %s: its tags over %lu KB room on their own: made again with %ld object kinds of %ld",
+			name, room / 1024, fit_slot_budget, slots);
+		pthread_mutex_lock(&direct.lock);
+		direct_ranges_free();
+		pthread_mutex_unlock(&direct.lock);
+		ok = level_make(maps_directory, name, tags, room, header, result);
+	}
+	/* (tags over 4/5 of the room - Tsavo Highway's fourth BSP: 58 MB of 64 -
+	leave the BSP no room whatever its budgets: fewer object kinds first,
+	as above; HALO_H3_FIT_SLOTS=0 as before) */
+	for (attempt = 0; !ok && result->too_big && !result->tags_overflowed && result->tag_bytes > (long)(room / 5 * 4) &&
+		result->sceneries >= 30 && attempt < 3 && !(getenv("HALO_H3_FIT_SLOTS") && !atoi(getenv("HALO_H3_FIT_SLOTS"))); attempt++)
+	{
+		fit_slot_budget = result->sceneries * 2 / 3;
+		platform_log("h3 level: %s: %ld KB of tags of %lu KB room: made again with %ld object kinds of %ld",
+			name, result->tag_bytes / 1024, room / 1024, fit_slot_budget, result->sceneries);
+		pthread_mutex_lock(&direct.lock);
+		direct_ranges_free();
+		pthread_mutex_unlock(&direct.lock);
+		ok = level_make(maps_directory, name, tags, room, header, result);
+	}
+	for (attempt = 0; !ok && result->too_big && !result->tags_overflowed && attempt < 3; attempt++)
 	{
 		long margin = 256 * 1024;
 		double scale = (double)((long)room - result->tag_bytes - margin) / (double)(result->bsp_bytes > 0 ? result->bsp_bytes : 1);
@@ -15643,6 +15837,7 @@ H3_ALIGN static boolean level_make_fitted(char const *maps_directory, char const
 		ok = level_make(maps_directory, name, tags, room, header, result);
 	}
 	fit_vertex_budget = fit_surface_budget = 0;
+	fit_slot_budget = 0;
 	fit_shared_vertex_light = FALSE;
 	return ok;
 }

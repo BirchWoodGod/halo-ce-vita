@@ -1649,6 +1649,37 @@ static struct
 	{ "creep_p_r02", { "creep_p_l01", "creep_p_l02", "creep_p_l03", "creep_p_l04" } },
 	{ "creep_p_r02", { "creep_p_l05", "creep_p_r01", "creep_p_r02", "creep_p_r03" } },
 	{ "creep_p_r02", { "creep_p_r04", "creep_p_r05", "creep_sc01", NULL } },
+	/* (h3pc5: Halo 3's seats, each its vehicle's seat label - the Mongoose's
+	passenger, the Chopper's, the Hornet's pilot and skid riders, the
+	Mauler's, the Elephant's, the turrets' gunners - and their boarding
+	modes. A Halo 2 graph has none of these modes: inert there.
+	HALO_H3_SEATS_MORE=0: not made, as before) */
+	{ "mongoose_p", { "mongoose_p", NULL } },
+	{ "chopper_d", { "chopper_d", NULL } },
+	{ "hornet_d", { "hornet_d", NULL } },
+	{ "hornet_p_l", { "hornet_p_l", NULL } },
+	{ "hornet_p_r", { "hornet_p_r", NULL } },
+	{ "mauler_d", { "mauler_d", NULL } },
+	{ "mauler_p_l", { "mauler_p_l", NULL } },
+	{ "mauler_p_r", { "mauler_p_r", NULL } },
+	{ "mauler_g", { "mauler_g", NULL } },
+	{ "behemoth_d", { "behemoth_d", NULL } },
+	{ "behemoth_g", { "behemoth_g", NULL } },
+	{ "scorpion_g", { "scorpion_g", NULL } },
+	{ "wraith_g", { "wraith_g", NULL } },
+	{ "turret_g", { "turret_g", NULL } },
+	{ "chopper_b_b", { "chopper_b_b", NULL } },
+	{ "chopper_b_f", { "chopper_b_f", NULL } },
+	{ "hornet_b_d_l", { "hornet_b_d_l", NULL } },
+	{ "hornet_b_d_r", { "hornet_b_d_r", NULL } },
+	{ "hornet_b_p_l", { "hornet_b_p_l", NULL } },
+	{ "hornet_b_p_r", { "hornet_b_p_r", NULL } },
+	{ "mauler_b_d", { "mauler_b_d", NULL } },
+	{ "mauler_b_p_l", { "mauler_b_p_l", NULL } },
+	{ "mauler_b_p_r", { "mauler_b_p_r", NULL } },
+	{ "mauler_g_b_l", { "mauler_g_b_l", NULL } },
+	{ "mauler_g_b_r", { "mauler_g_b_r", NULL } },
+	{ "wraith_b_b", { "wraith_b_b", NULL } },
 };
 
 /* the stock weapons' types (their labels: this engine's weapons' label
@@ -2255,12 +2286,83 @@ H2_ALIGN static void graph_tables(struct h2_graph *graph)
 	}
 	if (!src_block(graph, graph->graphs[0].address + LAYOUT(graph)->modes, LAYOUT(graph)->mode_size, &mode_count, &modes))
 		return;
+	/* (HALO_H2_MODE_DUMP=1: each mode's classes, types and their actions
+	and overlays, by name) */
+	if (getenv("HALO_H2_MODE_DUMP"))
+	{
+		for (m = 0; m < mode_count; m++)
+		{
+			char mode_name[64], class_name[64], type_name[64], list_text[1024];
+			long class_count = 0, c;
+			unsigned long classes = 0, mode = modes + LAYOUT(graph)->mode_size * m;
+
+			string(graph, src_read32(graph, mode), mode_name, sizeof(mode_name));
+			if (!src_block(graph, mode + 4, LAYOUT(graph)->class_size, &class_count, &classes))
+				class_count = 0;
+			for (c = 0; c < class_count; c++)
+			{
+				long type_count = 0, t;
+				unsigned long types = 0, klass = classes + LAYOUT(graph)->class_size * c;
+
+				string(graph, src_read32(graph, klass), class_name, sizeof(class_name));
+				if (!src_block(graph, klass + 4, LAYOUT(graph)->type_size, &type_count, &types))
+					type_count = 0;
+				for (t = 0; t < type_count; t++)
+				{
+					unsigned long type = types + LAYOUT(graph)->type_size * t;
+					int list;
+
+					string(graph, src_read32(graph, type), type_name, sizeof(type_name));
+					for (list = 0; list < 2; list++)
+					{
+						long count = 0, k;
+						unsigned long entries = 0;
+						size_t at = 0;
+
+						list_text[0] = 0;
+						if (!src_block(graph, type + (list ? LAYOUT(graph)->type_overlays : 0x04), 8, &count, &entries))
+							count = 0;
+						for (k = 0; k < count && at < sizeof(list_text) - 80; k++)
+						{
+							char name[64];
+							unsigned char const *e = src_at(graph, entries + 8 * k, 8);
+
+							if (e)
+								at += (size_t)snprintf(list_text + at, sizeof(list_text) - at, " %s", string(graph, read32(e), name, sizeof(name)));
+						}
+						platform_log("h2 animation: mode %s class %s type %s %s:%s", mode_name, class_name, type_name,
+							list ? "overlays" : "actions", list_text);
+					}
+				}
+			}
+		}
+	}
 	damage_fill(graph, modes, mode_count);
 	if (getenv("HALO_H2_DEBUG"))
 		platform_log("h2 animation: deaths and damage: %ld animations", graph->animation_count);
 	for (i = 0; i < (long)(sizeof(mode_labels) / sizeof(mode_labels[0])); i++)
 	{
 		mode_addresses[i] = 0;
+		/* (h3pc5: Halo 3's seats, the table's last, HALO_H3_SEATS_MORE=0: none) */
+		{
+			static long h3_first = -1;
+
+			if (h3_first < 0)
+			{
+				for (h3_first = 0; h3_first < (long)(sizeof(mode_labels) / sizeof(mode_labels[0])) &&
+					strcmp(mode_labels[h3_first].h2, "mongoose_p"); h3_first++)
+					;
+			}
+			/* (a Halo 3 graph's alone - its layout the one that matches node
+			names loosely, h3_animation.c: a Halo 2 graph has some of these
+			modes - Zanzibar's tick hashes moved with them, its graph's seats
+			renumbered) */
+			if (i >= h3_first && (!LAYOUT(graph)->names_loose ||
+				(getenv("HALO_H3_SEATS_MORE") && !atoi(getenv("HALO_H3_SEATS_MORE")))))
+			{
+				continue;
+			}
+		}
 		for (m = 0; m < mode_count; m++)
 		{
 			char mode_name[64];

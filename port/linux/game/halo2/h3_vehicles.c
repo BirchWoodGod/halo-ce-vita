@@ -94,6 +94,7 @@ enum
 	H3V_OBJE_MODEL = 0x34,
 	H3V_UNIT_WEAPONS = 0x24C,
 	H3V_UNIT_SEATS = 0x258,
+	H3V_UNIT_BOOST = 0x288,
 	H3V_SEAT_SIZE = 0xD4,
 	H3V_SEAT_FLAGS = 0x0,
 	H3V_SEAT_LABEL = 0x4,
@@ -654,6 +655,19 @@ H2_ALIGN static void h3v_physics_read(struct h3_cache *cache, struct h2v_vehicle
 		}
 		break;
 	}
+	/* (its boost: the unit's - 0x278 the boost's collision damage, 0x288
+	peak power, 0x28C seconds to rise, 0x290 seconds it may be held, 0x294
+	seconds to fall, 0x298 seconds before the next -, Halo 2's five fields:
+	the Ghost 1.65 / 0.1 / 300000 / 0.2 / 0.1, the Banshee 2.5 / 0.1 / 30000
+	/ 0.2 / 0.1, the Chopper 6 / 0.05 / 0.6 / 0.1 / 3) */
+	p->boost_peak_power = h3_cache_readf(cache, vehicle + H3V_UNIT_BOOST);
+	p->boost_rise_power = h3_cache_readf(cache, vehicle + H3V_UNIT_BOOST + 4);
+	p->boost_peak_time = h3_cache_readf(cache, vehicle + H3V_UNIT_BOOST + 8);
+	p->boost_fall_power = h3_cache_readf(cache, vehicle + H3V_UNIT_BOOST + 0xC);
+	p->boost_dead_time = h3_cache_readf(cache, vehicle + H3V_UNIT_BOOST + 0x10);
+	if (p->boost_peak_power > 1.0f)
+		platform_log("h3 vehicles: %s: boost %.2f times, rise %.2f s, held %.1f s at most, fall %.2f s, %.2f s before the next", v->name,
+			p->boost_peak_power, p->boost_rise_power, p->boost_peak_time, p->boost_fall_power, p->boost_dead_time);
 	p->physics_flags = h3_cache_read32(cache, physics);
 	p->ground_friction = h3_cache_readf(cache, physics + 0x4);
 	p->ground_depth = h3_cache_readf(cache, physics + 0x8);
@@ -1361,6 +1375,11 @@ H2_ALIGN static void h3_vehicles_gather(struct build *build)
 		else the Halo 2 level's netgame collections') */
 		if (getenv("HALO_H3_TURRETS") && !atoi(getenv("HALO_H3_TURRETS")) && (!strcmp(h2v_kinds[k].collection, "machinegun_turret") ||
 			!strcmp(h2v_kinds[k].collection, "plasma_cannon") || !strcmp(h2v_kinds[k].collection, "shade")))
+		{
+			continue;
+		}
+		if (getenv("HALO_H3_VEHICLES_MORE") && !atoi(getenv("HALO_H3_VEHICLES_MORE")) && (!strcmp(h2v_kinds[k].collection, "mauler") ||
+			!strcmp(h2v_kinds[k].collection, "behemoth") || !strcmp(h2v_kinds[k].collection, "warthog_troop")))
 		{
 			continue;
 		}

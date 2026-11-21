@@ -334,6 +334,25 @@ Warthog's stand-in, the Hornet and the Chopper on the Ghost's) */
 static struct h2v_seat_name const h3v_mongoose_seats[] = { { "W-driver", "mongoose_d", NULL }, { "W-passenger", "mongoose_p", NULL }, { NULL, NULL, NULL } };
 static struct h2v_seat_name const h3v_hornet_seats[] = { { "G-driver", "hornet_d", NULL }, { NULL, NULL, NULL } };
 static struct h2v_seat_name const h3v_chopper_seats[] = { { "G-driver", "chopper_d", NULL }, { NULL, NULL, NULL } };
+/* (the Prowler, objects\vehicles\mauler: a driver, two riders at its sides
+and its turret's gunner, on the stand-in Warthog's three seats and a copy;
+the Elephant, objects\levels\multi\shrine\behemoth: its driver; the
+Hornet's two riders on its skids; the troop Warthog's three in the back) */
+static struct h2v_seat_name const h3v_mauler_seats[] =
+{
+	{ "W-driver", "mauler_d", NULL }, { "W-passenger", "mauler_p_l", NULL }, { "W-gunner", "mauler_g", NULL }, { NULL, NULL, NULL },
+};
+static struct h2v_seat_name const h3v_mauler_extra_seats[] = { { "W-passenger", "mauler_p_r", "mauler_p_r" }, { NULL, NULL, NULL } };
+static struct h2v_seat_name const h3v_behemoth_seats[] = { { "scorpion-driver", "behemoth_d", NULL }, { NULL, NULL, NULL } };
+static struct h2v_seat_name const h3v_hornet_extra_seats[] =
+{
+	{ "G-driver", "hornet_p_l", "hornet_p_l" }, { "G-driver", "hornet_p_r", "hornet_p_r" }, { NULL, NULL, NULL },
+};
+static struct h2v_seat_name const h3v_troop_extra_seats[] =
+{
+	{ "W-passenger", "warthog_p_l", "warthog_p_l" }, { "W-passenger", "warthog_p_r", "warthog_p_r" },
+	{ "W-passenger", "warthog_p_b", "warthog_p_b" }, { NULL, NULL, NULL },
+};
 static struct h2v_seat_name const h3v_turret_seats[] = { { "W-gunner", "turret_g", "turret g" }, { NULL, NULL, NULL } };
 static struct h2v_seat_name const h3v_shade_seats[] = { { "W-gunner", "shade_d", "shade d" }, { NULL, NULL, NULL } };
 
@@ -550,7 +569,7 @@ static struct h2v_kind
 	{
 		"hornet", "vehicles\\ghost\\ghost_mp", NULL, 0, NULL,
 		{ { "objects\\vehicles\\hornet\\hornet", { 0.0f, 0.0f, 0.0f } } },
-		NULL, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, h3v_hornet_seats, TRUE, NULL, TRUE,
+		NULL, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, h3v_hornet_seats, TRUE, h3v_hornet_extra_seats, TRUE,
 	},
 	{
 		"brute_chopper", "vehicles\\ghost\\ghost_mp", NULL, 0, NULL,
@@ -566,7 +585,23 @@ static struct h2v_kind
 		"scorpion", "vehicles\\scorpion\\scorpion_mp", NULL, 0, NULL,
 		{ { "objects\\vehicles\\scorpion\\scorpion", { 0.0f, 0.0f, 0.0f } } },
 		NULL, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, h2v_scorpion_seats, TRUE, NULL, TRUE,
-	},	/* (Halo 3's mounted turrets: vehicles of the turret physics type, one
+	},	/* (round 4: the Prowler, the Elephant, the troop Warthog - HALO_H3_VEHICLES_MORE=0: not made) */
+	{
+		"mauler", "vehicles\\warthog\\warthog", NULL, 0, NULL,
+		{ { "objects\\vehicles\\mauler\\mauler", { 0.0f, 0.0f, 0.0f } } },
+		NULL, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, h3v_mauler_seats, TRUE, h3v_mauler_extra_seats, TRUE,
+	},
+	{
+		"behemoth", "vehicles\\scorpion\\scorpion_mp", NULL, 0, NULL,
+		{ { "objects\\levels\\multi\\shrine\\behemoth\\behemoth", { 0.0f, 0.0f, 0.0f } } },
+		NULL, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, h3v_behemoth_seats, TRUE, NULL, TRUE,
+	},
+	{
+		"warthog_troop", "vehicles\\warthog\\warthog", NULL, 0, NULL,
+		{ { "objects\\vehicles\\warthog\\warthog_troop", { 0.0f, 0.0f, 0.0f } } },
+		NULL, FALSE, FALSE, FALSE, TRUE, FALSE, FALSE, TRUE, NULL, TRUE, h3v_troop_extra_seats, TRUE,
+	},
+	/* (Halo 3's mounted turrets: vehicles of the turret physics type, one
 	gunner's seat, an integrated unit weapon - the machine gun turret and the
 	plasma cannon the multiplayer maps place, the Shade - on the stand-in
 	Warthog as Halo 2's mounted guns are; HALO_H3_TURRETS=0: not made) */

@@ -8425,6 +8425,13 @@ static struct
 
 extern unsigned long halo_map_generation;
 
+/* (h3_ai.c) the same hooks for a Halo 3 level's characters: off a Halo 2 level these go there */
+void h3_ai_fire_update(long actor_index, short state, boolean changed);
+real const *h3_ai_fire_pattern(long actor_index);
+void h3_ai_fire_log_burst(long actor_index, real distance, real origin_radius, real return_radius, real error, short ticks);
+void h3_ai_fire_log_shot(long actor_index);
+void h3_ai_fire_log_hit(long object_index, long owner_object_index, long definition_index, real shield_before, real body_before);
+
 H2_ALIGN static void h2f_reset(void)
 {
 	long i;
@@ -8534,6 +8541,11 @@ H2_ALIGN void h2_ai_fire_update(
 	short source = NONE, difficulty;
 	real start, end, seconds, blend;
 
+	if (!rt.loaded)
+	{
+		h3_ai_fire_update(actor_index, state, changed);
+		return;
+	}
 	if (!rt.loaded || absolute < 0 || absolute >= MAXIMUM_ACTORS)
 		return;
 	h2f_reset();
@@ -8651,6 +8663,8 @@ H2_ALIGN real const *h2_ai_fire_pattern(
 {
 	long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index);
 
+	if (!rt.loaded)
+		return h3_ai_fire_pattern(actor_index);
 	if (!rt.loaded || absolute < 0 || absolute >= MAXIMUM_ACTORS || !h2f.actors[absolute].valid ||
 		h2f.actors[absolute].actor_index != actor_index)
 	{
@@ -8779,6 +8793,11 @@ H2_ALIGN void h2_ai_fire_log_burst(
 	long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index);
 	short squad;
 
+	if (!rt.loaded)
+	{
+		h3_ai_fire_log_burst(actor_index, distance, origin_radius, return_radius, error, ticks);
+		return;
+	}
 	h2f_reset();
 	if (!rt.loaded || !h2f.log || absolute < 0 || absolute >= MAXIMUM_ACTORS)
 		return;
@@ -8800,6 +8819,11 @@ H2_ALIGN void h2_ai_fire_log_shot(
 {
 	long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index);
 
+	if (!rt.loaded)
+	{
+		h3_ai_fire_log_shot(actor_index);
+		return;
+	}
 	h2f_reset();
 	if (!rt.loaded || !h2f.log || absolute < 0 || absolute >= MAXIMUM_ACTORS)
 		return;
@@ -8827,6 +8851,11 @@ H2_ALIGN void h2_ai_fire_log_hit(
 	struct object_datum *object, *owner;
 	real_point3d a, b;
 
+	if (!rt.loaded)
+	{
+		h3_ai_fire_log_hit(object_index, owner_object_index, definition_index, shield_before, body_before);
+		return;
+	}
 	h2f_reset();
 	if (!rt.loaded || !h2f.log || !(object = object_try_and_get(object_index)) || object->object.type != _object_type_biped)
 		return;
