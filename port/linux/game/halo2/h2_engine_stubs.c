@@ -299,12 +299,6 @@ void scene_pack_ce_close(struct scene_pack_ce *ce)
 	(void)ce;
 }
 
-/* (source/rasterizer/xbox/rasterizer_xbox_active_camouflage.c) */
-boolean rasterizer_distortion_available(void)
-{
-	return 0;
-}
-
 /* (port/linux/game/ragdolls.c) */
 boolean ragdolls_object_has_pose(long object_index)
 {

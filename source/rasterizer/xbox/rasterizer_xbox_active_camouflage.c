@@ -997,6 +997,19 @@ boolean rasterizer_halo2_copy_screen(
 	return TRUE;
 }
 
+/* whether a Halo 2 pass that reads the scene can draw here: the device
+draws a caller's fragment program and this is the window's own frame
+(Project Ark's rasterizer_distortion_available - Halo 2's bloom, its
+distortion) */
+extern void (*halo_custom_fragment_program)(const char *source, const float *uniforms, int vec4_count);
+
+boolean rasterizer_distortion_available(
+	void)
+{
+	return halo_custom_fragment_program != NULL &&
+		global_window_parameters.rasterizer_target == _rasterizer_target_render_primary;
+}
+
 /* that copy as a stage's texture (Project Ark's rasterizer_distortion_set_texture) */
 void rasterizer_halo2_scene_texture(
 	short stage)

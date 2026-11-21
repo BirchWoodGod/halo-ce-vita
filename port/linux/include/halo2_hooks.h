@@ -210,8 +210,16 @@ made - and the weapon drawn by its own table alone, as Project Ark's */
 	void halo2_first_person_offset(struct weapon_definition const *, struct real_matrix4x3 *, long); \
 	if (halo2_mode_active()) halo2_first_person_offset((weapon_definition), (node_matrices), (long)(node_count)); }
 
+/* (render.c, after the lens flares) Halo 2's bloom over a Halo 2 level's
+frame - the player's window's, between the frame and its interface - as
+Project Ark draws it (h2_bloom.c, its pass d3d8_gl.c's) */
+#define HALO2_HOOK_BLOOM(primary) \
+	{ boolean halo2_mode_active(void); void h2_bloom_render(void); \
+	if ((primary) && halo2_mode_active()) h2_bloom_render(); }
+
 #else
 
+#define HALO2_HOOK_BLOOM(primary)
 #define HALO2_HOOK_FP_OFFSET(weapon_definition, node_matrices, node_count)
 #define HALO2_FP_OWN_ARMS_SKIP(weapon_definition, first_person_weapon)
 #define HALO2_FP_OWN_ARMS(weapon_definition, first_person_weapon)

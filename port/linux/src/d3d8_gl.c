@@ -7782,4 +7782,252 @@ void halo2_custom_uniforms(struct program_entry *entry)
 		halo2_custom_fragment.uniforms[0][1];
 	glUniform4fv(location, halo2_custom_fragment.uniform_count, &halo2_custom_fragment.uniforms[0][0]);
 }
+
+/* (port) Halo 2 mode: Halo 2's bloom over a Halo 2 level's frame (Project
+Ark's d3d8_gl.c bloom_pass; h2_bloom.c asks it with the sky's values) - the
+frame's bright part, blurred at a quarter of 480 lines, laid over the frame
+with Halo 2's screen blend */
+enum
+{
+	BLOOM_HEIGHT = 480,
+	BLOOM_THRESHOLD_PROGRAM = 0,
+	BLOOM_BLUR_PROGRAM,
+	BLOOM_COMPOSITE_PROGRAM,
+	BLOOM_PROGRAMS,
+	BLOOM_DOWNSAMPLED = 0,
+	BLOOM_DOWNSAMPLED2,
+	BLOOM_PRIMARY,
+	BLOOM_SECONDARY,
+	BLOOM_TARGETS
+};
+
+static struct
+{
+	GLuint programs[BLOOM_PROGRAMS], vertex_array, linear;
+	GLuint targets[BLOOM_TARGETS];
+	GLint step[BLOOM_PROGRAMS], value[BLOOM_PROGRAMS];
+	GLsizei width, height;
+	BOOL failed;
+} bloom_pass_state;
+
+static GLuint bloom_program_make(const char *vertex, const char *fragment, const char *what)
+{
+	char vertex_text[1024], fragment_text[1536];
+	GLuint vertex_shader, fragment_shader, program = 0;
+	GLint linked = 0;
+
+	snprintf(vertex_text, sizeof(vertex_text), "#version 450 core\n%s", vertex);
+	snprintf(fragment_text, sizeof(fragment_text), "#version 450 core\n%s", fragment);
+	vertex_shader = xgpu_compile_shader(GL_VERTEX_SHADER, vertex_text, "bloom vertex");
+	fragment_shader = xgpu_compile_shader(GL_FRAGMENT_SHADER, fragment_text, what);
+	if (vertex_shader && fragment_shader)
+	{
+		program = glCreateProgram();
+		glAttachShader(program, vertex_shader);
+		glAttachShader(program, fragment_shader);
+		glLinkProgram(program);
+		glGetProgramiv(program, GL_LINK_STATUS, &linked);
+		if (!linked)
+			program = 0;
+	}
+	if (vertex_shader)
+		glDeleteShader(vertex_shader);
+	if (fragment_shader)
+		glDeleteShader(fragment_shader);
+	return program;
+}
+
+static BOOL bloom_pass_ready(GLsizei width, GLsizei height)
+{
+	static const char *vertex =
+		"out vec2 texcoord;\n"
+		"void main()\n"
+		"{\n"
+		"	vec2 corner = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));\n"
+		"	texcoord = corner;\n"
+		"	gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);\n"
+		"}\n";
+	static const char *threshold =
+		"in vec2 texcoord;\n"
+		"uniform sampler2D picture;\n"
+		"uniform vec2 step_size;\n"
+		"uniform float value;\n"
+		"out vec4 color;\n"
+		"void main()\n"
+		"{\n"
+		"	vec3 sum = texture(picture, texcoord + step_size).rgb;\n"
+		"	sum += texture(picture, texcoord + step_size * vec2(-1.0, 1.0)).rgb;\n"
+		"	sum += texture(picture, texcoord + step_size * vec2(1.0, -1.0)).rgb;\n"
+		"	sum += texture(picture, texcoord - step_size).rgb;\n"
+		"	color = vec4(clamp((sum * 0.25 - vec3(value)) * 4.0, 0.0, 1.0), 0.0);\n"
+		"}\n";
+	static const char *blur =
+		"in vec2 texcoord;\n"
+		"uniform sampler2D picture;\n"
+		"uniform vec2 step_size;\n"
+		"uniform float value;\n"
+		"out vec4 color;\n"
+		"void main()\n"
+		"{\n"
+		"	vec3 sum = texture(picture, texcoord + step_size).rgb;\n"
+		"	sum += texture(picture, texcoord + step_size * vec2(-1.0, 1.0)).rgb;\n"
+		"	sum += texture(picture, texcoord + step_size * vec2(1.0, -1.0)).rgb;\n"
+		"	sum += texture(picture, texcoord - step_size).rgb;\n"
+		"	color = vec4(sum * value, 0.0);\n"
+		"}\n";
+	static const char *composite =
+		"in vec2 texcoord;\n"
+		"uniform sampler2D picture;\n"
+		"uniform vec2 step_size;\n"
+		"uniform float value;\n"
+		"out vec4 color;\n"
+		"void main()\n"
+		"{\n"
+		"	color = vec4(2.0 * value * texture(picture, texcoord).rgb, 0.0);\n"
+		"}\n";
+	int i;
+
+	if (bloom_pass_state.failed)
+		return FALSE;
+	if (!bloom_pass_state.programs[0])
+	{
+		bloom_pass_state.programs[BLOOM_THRESHOLD_PROGRAM] = bloom_program_make(vertex, threshold, "bloom threshold");
+		bloom_pass_state.programs[BLOOM_BLUR_PROGRAM] = bloom_program_make(vertex, blur, "bloom blur");
+		bloom_pass_state.programs[BLOOM_COMPOSITE_PROGRAM] = bloom_program_make(vertex, composite, "bloom composite");
+		for (i = 0; i < BLOOM_PROGRAMS; i++)
+		{
+			if (!bloom_pass_state.programs[i])
+			{
+				bloom_pass_state.programs[0] = 0;
+				bloom_pass_state.failed = TRUE;
+				return FALSE;
+			}
+			bloom_pass_state.step[i] = glGetUniformLocation(bloom_pass_state.programs[i], "step_size");
+			bloom_pass_state.value[i] = glGetUniformLocation(bloom_pass_state.programs[i], "value");
+		}
+		glGenVertexArrays(1, &bloom_pass_state.vertex_array);
+		glGenSamplers(1, &bloom_pass_state.linear);
+		glSamplerParameteri(bloom_pass_state.linear, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		glSamplerParameteri(bloom_pass_state.linear, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+		glSamplerParameteri(bloom_pass_state.linear, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glSamplerParameteri(bloom_pass_state.linear, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		glGenTextures(BLOOM_TARGETS, bloom_pass_state.targets);
+	}
+	if (bloom_pass_state.width != width || bloom_pass_state.height != height)
+	{
+		for (i = 0; i < BLOOM_TARGETS; i++)
+		{
+			int shift = i == BLOOM_DOWNSAMPLED ? 0 : i == BLOOM_DOWNSAMPLED2 ? 1 : 2;
+
+			glBindTexture(GL_TEXTURE_2D, bloom_pass_state.targets[i]);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+			glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width >> shift, height >> shift, 0, GL_BGRA, GL_UNSIGNED_BYTE, NULL);
+		}
+		bloom_pass_state.width = width;
+		bloom_pass_state.height = height;
+	}
+	return TRUE;
+}
+
+static void bloom_draw(int program, GLuint destination, GLsizei width, GLsizei height, GLuint source,
+	float step_x, float step_y, float value)
+{
+	glBindFramebuffer(GL_FRAMEBUFFER, destination);
+	glViewport(0, 0, width, height);
+	glUseProgram(bloom_pass_state.programs[program]);
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_2D, source);
+	glBindSampler(0, bloom_pass_state.linear);
+	if (bloom_pass_state.step[program] >= 0)
+		glUniform2f(bloom_pass_state.step[program], step_x, step_y);
+	glUniform1f(bloom_pass_state.value[program], value);
+	glDrawArrays(GL_TRIANGLES, 0, 3);
+}
+
+
+static void bloom_pass(float threshold, float brightness)
+{
+	static const float blur_amount = 3.992f;   /* (0x407f7cee, the screen effects' call) */
+	static const float box_factor = 0.25f;
+	struct render_target_entry *back_buffer;
+	GLuint *targets = bloom_pass_state.targets;
+	GLsizei frame_width, frame_height, width, height, small_width, small_height, half_width, half_height;
+	int source, destination, pass;
+	float step = 1.0f;
+
+	if (!device.gl_ready || !device.render_target || device.render_target->Data != device.back_buffer.Data)
+		return;
+	back_buffer = render_target_get(&device.back_buffer);
+	if (!back_buffer)
+		return;
+	frame_width = (GLsizei)back_buffer->target.gl_width;
+	frame_height = (GLsizei)back_buffer->target.gl_height;
+	if (frame_width <= 0 || frame_height <= 0)
+		return;
+	/* (a target 480 high at the frame's aspect; widths even, the two
+	stretches halve them exactly) */
+	height = BLOOM_HEIGHT;
+	width = ((GLsizei)((float)BLOOM_HEIGHT * (float)frame_width / (float)frame_height + 0.5f) + 3) & ~3;
+	if (!bloom_pass_ready(width, height))
+		return;
+	half_width = width >> 1, half_height = height >> 1;
+	small_width = width >> 2, small_height = height >> 2;
+	glBindVertexArray(bloom_pass_state.vertex_array);
+	glDisable(GL_SCISSOR_TEST);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_STENCIL_TEST);
+	glDisable(GL_CULL_FACE);
+	glDisable(GL_BLEND);
+	glDepthMask(GL_FALSE);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	/* (the frame into the first target: the taps a quarter of a small
+	target's texel out, by Halo 2's whole ratio of the sizes) */
+	bloom_draw(BLOOM_THRESHOLD_PROGRAM, framebuffer_get(targets[BLOOM_DOWNSAMPLED], 0), width, height,
+		back_buffer->target.texture,
+		0.25f * (float)(frame_width / small_width) / (float)frame_width,
+		0.25f * (float)(frame_height / small_height) / (float)frame_height, threshold);
+	/* (the two stretches) */
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED], 0));
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED2], 0));
+	glBlitFramebuffer(0, 0, width, height, 0, 0, half_width, half_height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED2], 0));
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(targets[BLOOM_PRIMARY], 0));
+	glBlitFramebuffer(0, 0, half_width, half_height, 0, 0, small_width, small_height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+	/* (the blur, back and forth) */
+	source = BLOOM_PRIMARY, destination = BLOOM_SECONDARY;
+	for (pass = 0; (float)pass < blur_amount; pass++)
+	{
+		int swap = source;
+
+		bloom_draw(BLOOM_BLUR_PROGRAM, framebuffer_get(targets[destination], 0), small_width, small_height,
+			targets[source], 0.5f * step / (float)small_width, 0.5f * step / (float)small_height, 0.25f);
+		source = destination, destination = swap;
+		step *= 1.0f + box_factor;
+	}
+	/* (over the frame: Halo 2's silver bullet blend) */
+	/* (a negative brightness: the debug view, the bloom alone) */
+	if (brightness > 0.0f)
+	{
+		glEnable(GL_BLEND);
+		glBlendEquation(GL_FUNC_ADD);
+		glBlendFunc(GL_ONE_MINUS_DST_COLOR, GL_ONE);
+	}
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
+	bloom_draw(BLOOM_COMPOSITE_PROGRAM, framebuffer_get(back_buffer->target.texture, 0), frame_width, frame_height,
+		targets[source], 0.0f, 0.0f, brightness > 0.0f ? brightness : -brightness);
+	glDisable(GL_BLEND);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	glDepthMask(GL_TRUE);
+	glBindVertexArray(device.vertex_array);
+	glBindSampler(0, 0);
+	xgpu_gl_state_invalidate();
+}
+
+
+extern void (*halo_bloom_pass)(float threshold, float brightness);
+
+__attribute__((constructor)) static void halo2_bloom_install(void)
+{
+	halo_bloom_pass = bloom_pass;
+}
 #endif
