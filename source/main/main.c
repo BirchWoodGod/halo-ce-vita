@@ -7841,6 +7841,179 @@ void halo2_test_commands_update(
 
 			hs_runtime_log_threads();
 		}
+		/* (Project Ark's: the commands its campaign harness gives itself - aim, a
+		volume's standing place, boarding, a weapon) */
+		else if (!strncmp(command, "@aim ", 5))
+			player_control_aim_test_command(command + 5);
+		else if (!strncmp(command, "@tvs ", 5))
+			main_test_trigger_volume(command + 5, TRUE);
+		else if (!strncmp(command, "@board ", 7))
+		{
+			long player_absolute_index = NONE;
+			char name[64];
+			int seat = 0;
+			struct data_iterator players;
+			struct player_datum *player;
+
+			name[0] = '\0';
+			if (sscanf(command + 7, "%ld %63s %d", &player_absolute_index, name, &seat) == 3)
+			{
+				data_iterator_new(&players, player_data);
+				while ((player = (struct player_datum *)data_iterator_next(&players)) != NULL)
+				{
+					struct object_datum *unit;
+					struct object_iterator iterator;
+					struct object_datum *object;
+					long best = NONE;
+					float best_distance = 1e30f;
+					real_point3d entrance, seat_point;
+					short found = NONE, state;
+
+					if (DATUM_INDEX_TO_ABSOLUTE_INDEX(players.datum_index) != player_absolute_index ||
+						player->unit_index == NONE || !(unit = object_try_and_get(player->unit_index)) ||
+						unit->object.parent_object_index != NONE)
+					{
+						continue;
+					}
+					object_iterator_new(&iterator, _object_mask_vehicle, 0);
+					while ((object = object_iterator_next(&iterator)) != NULL)
+					{
+						float dx = object->object.position.x - unit->object.position.x;
+						float dy = object->object.position.y - unit->object.position.y;
+						float dz = object->object.position.z - unit->object.position.z;
+						float distance = dx * dx + dy * dy + dz * dz;
+
+						/* (one with someone in that seat first: the rider boarded) */
+						/* (a boarding seat: the seat it boards taken) */
+						if (unit_seat_occupant(iterator.index, unit_seat_boarding_target(iterator.index, (short)seat) != NONE ?
+							unit_seat_boarding_target(iterator.index, (short)seat) : (short)seat) == NONE)
+						{
+							distance += 1e6f;
+						}
+						if (strstr(tag_get_name(object->definition_index), name) && distance < best_distance)
+						{
+							best = iterator.index;
+							best_distance = distance;
+						}
+					}
+					if (best == NONE || !unit_get_seat_entrance_point(player->unit_index, best, (short)seat, &entrance, &seat_point, NULL))
+					{
+						platform_log("board: player %ld: no %s seat %d", player_absolute_index, name, seat);
+						continue;
+					}
+					/* (a little outside the entrance: not into the vehicle) */
+					{
+						struct object_datum *vehicle = object_get(best);
+						real dx = entrance.x - vehicle->object.position.x, dy = entrance.y - vehicle->object.position.y;
+						real length = (real)sqrt(dx * dx + dy * dy);
+
+						if (length > 0.01f)
+						{
+							entrance.x += dx / length * 0.25f;
+							entrance.y += dy / length * 0.25f;
+						}
+						entrance.z += 0.05f;
+					}
+					object_set_position(player->unit_index, &entrance, NULL, NULL);
+					state = unit_find_nearby_seat(player->unit_index, best, &found);
+					platform_log("board: player %ld at seat %d's entrance of %lx: state %d seat %d (boards %d)%s", player_absolute_index, seat,
+						(unsigned long)best, (int)state, (int)found, found != NONE ? (int)unit_seat_boarding_target(best, found) : -1,
+						state == _unit_nearby_seat_occupied && found != NONE && unit_seat_boarding_target(best, found) != NONE &&
+						unit_enter_seat(player->unit_index, best, found) ? ": boarding" : "");
+				}
+			}
+		}
+		else if (!strncmp(command, "@weapon ", 8) || !strncmp(command, "@give ", 6))
+		{
+			long player_absolute_index = NONE;
+			char name[64];
+			long definition_index = NONE;
+			struct tag_iterator tags;
+			long tag_index;
+			struct data_iterator iterator;
+			struct player_datum *player;
+
+			boolean keep = command[1] == 'g';
+
+			name[0] = '\0';
+			if (sscanf(command + (keep ? 6 : 8), "%ld %63[^;]", &player_absolute_index, name) == 2)
+			{
+				char *slash;
+
+				/* ('/' for a backslash: "h2/weapons/needler") */
+				for (slash = name; *slash; slash++)
+				{
+					if (*slash == '/')
+						*slash = '\\';
+				}
+			}
+			if (name[0])
+			{
+				/* (a Halo 2 level's own weapon first - h2\\weapons\\needler -, else
+				the first so named: the kit's stand-in weapons\\needler\\needler has
+				no models there, an empty first person) */
+				tag_iterator_new(&tags, 'weap');
+				while ((tag_index = tag_iterator_next(&tags)) != NONE)
+				{
+					if (strstr(tag_get_name(tag_index), name))
+					{
+						if (!strncmp(tag_get_name(tag_index), "h2\\", 3))
+						{
+							definition_index = tag_index;
+							break;
+						}
+						if (definition_index == NONE)
+							definition_index = tag_index;
+					}
+				}
+				if (definition_index != NONE)
+					platform_log("test command: weapon %s", tag_get_name(definition_index));
+			}
+			data_iterator_new(&iterator, player_data);
+			while (definition_index != NONE && (player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+			{
+				if (DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index) == player_absolute_index &&
+					player->unit_index != NONE)
+				{
+					struct object_placement_data placement;
+					struct unit_datum *unit = unit_get(player->unit_index);
+					long weapon_index;
+					short slot;
+
+					/* (every weapon, the one in its hands too, which
+					unit_delete_all_weapons leaves) */
+					for (slot = 0; !keep && slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+					{
+						if (unit->unit.weapon_object_indices[slot] != NONE)
+						{
+							object_delete(unit->unit.weapon_object_indices[slot]);
+							unit->unit.weapon_object_indices[slot] = NONE;
+						}
+					}
+					if (!keep)
+					{
+						unit->unit.current_weapon_index = NONE;
+						unit->unit.desired_weapon_index = NONE;
+					}
+					object_placement_data_new(&placement, definition_index, NONE);
+					placement.position = object_get(player->unit_index)->object.position;
+					weapon_index = object_new(&placement);
+					platform_log("test command: player %ld (machine %ld) given %s: %s", player_absolute_index,
+						(long)player->network_player_data.machine_index, tag_get_name(definition_index),
+						weapon_index != NONE && unit_add_weapon_to_inventory(player->unit_index, weapon_index,
+							keep ? _unit_add_weapon_normal : _unit_add_weapon_replace) ? "held" : "not taken");
+					/* (why not: the unit, its seat's label and the weapon's) */
+					if (weapon_index != NONE && object_get(weapon_index)->object.parent_object_index != player->unit_index)
+						platform_log("test command: unit %s (parent %lx), weapon label '%s', connected %d, usable %d",
+							tag_get_name(object_get(player->unit_index)->definition_index),
+							(unsigned long)object_get(player->unit_index)->object.parent_object_index, weapon_get_label(weapon_index),
+							TEST_FLAG(object_get(weapon_index)->object.flags, _object_connected_to_map_bit) ? 1 : 0,
+							(int)unit_can_use_weapon(player->unit_index, weapon_index));
+				}
+			}
+			if (definition_index == NONE)
+				platform_log("test command: no weapon named %s", name);
+		}
 		else
 			hs_compile_and_evaluate(command);
 	}
