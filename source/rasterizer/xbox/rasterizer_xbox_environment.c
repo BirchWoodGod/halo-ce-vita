@@ -938,7 +938,7 @@ void _rasterizer_environment_lightmap_draw(
 		}
 		pixel_shader.final_combiner_constant_0 =
 			real_rgb_color_to_pixel32(&shader_environment->environment.diffuse.material_color);
-
+		HALO2_HOOK_MATERIAL_LIGHTMAP(shader_environment, &pixel_shader, !rasterizer_environment_globals.lightmap_missing && rasterizer_globals.lightmap_mode == _rasterizer_lightmap_mode_normal && rasterizer_debug_options.drawing_mode == _rasterizer_drawing_mode_normal);
 		if (rasterizer_globals.lightmap_mode == _rasterizer_lightmap_mode_no_lightmap)
 		{
 			real_vector4d lightmap_mode_constants[4];

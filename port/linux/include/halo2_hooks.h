@@ -114,8 +114,42 @@ by Halo 2's rules, its starting grenades */
 	{ extern void halo2_mode_rules_starting_grenades(int, long *, long *); \
 	halo2_mode_rules_starting_grenades((nine), (fragmentation), (plasma)); }
 
+/* (object_lights.c) a Halo 2 level's object lit as Halo 2 lights it
+(port/linux/game/halo2/h2_lighting.c): the lightmap under it at its full
+light, its cluster sky's ambient, and Halo 2's ambient, sun, bounce and
+shadow from that light */
+#define HALO2_HOOK_OBJECT_LIGHTMAP(color) \
+	{ extern void halo2_mode_object_lightmap_color(float *); halo2_mode_object_lightmap_color(color); }
+#define HALO2_HOOK_OBJECT_SKY(position, structure_bsp) \
+	{ extern int halo2_mode_lighting_overbright(void); extern void halo2_mode_object_sky(float const *); \
+	if (halo2_mode_lighting_overbright()) { struct location halo2_location; float halo2_sky[3] = { 0.0f, 0.0f, 0.0f }; \
+	scenario_location_from_point(&halo2_location, (position)); \
+	if (halo2_location.cluster_index != NONE && VALID_INDEX(halo2_location.cluster_index, (structure_bsp)->clusters.count)) { \
+	short halo2_sky_index = TAG_BLOCK_GET_ELEMENT(&(structure_bsp)->clusters, halo2_location.cluster_index, \
+	struct structure_cluster)->sky_index; struct sky *halo2_s = halo2_sky_index != NONE ? scenario_get_sky(halo2_sky_index) : NULL; \
+	if (halo2_s) memcpy(halo2_sky, (char const *)halo2_s + 0x48, sizeof(halo2_sky)); } halo2_mode_object_sky(halo2_sky); } }
+#define HALO2_HOOK_OBJECT_TERMS(lighting, lightmap_color, accuracy, diffuse_color, radiosity_normal) \
+	{ extern int halo2_mode_object_terms(float const *, float, float const *, float *, float *, float *, float *, \
+	float *, float *); \
+	if (halo2_mode_object_terms((lightmap_color)->n, (accuracy), (diffuse_color)->n, (lighting)->ambient_color.n, \
+	(lighting)->distant_lights[0].color.n, (lighting)->distant_lights[1].color.n, (lighting)->shadow_color.n, \
+	(lighting)->reflection_tint_color.rgb.n, &(lighting)->reflection_tint_color.alpha)) \
+		(lighting)->distant_lights[1].direction = *(radiosity_normal); }
+
+/* (rasterizer_xbox_environment.c, the lightmap pass) a Halo 2 material's
+lightmap as Halo 2's (port/linux/game/halo2/h2_render_port.c) */
+#define HALO2_HOOK_MATERIAL_LIGHTMAP(shader_environment, pixel_shader, lightmap_ok) \
+	{ extern void halo2_mode_material_lightmap(void const *, void *, short, int, int); \
+	halo2_mode_material_lightmap((shader_environment), (pixel_shader), \
+	(shader_environment)->environment.self_illumination.map.index, \
+	TEST_FLAG((shader_environment)->environment.flags, _shader_environment_alpha_tested_bit) ? 1 : 0, (lightmap_ok)); }
+
 #else
 
+#define HALO2_HOOK_MATERIAL_LIGHTMAP(shader_environment, pixel_shader, lightmap_ok)
+#define HALO2_HOOK_OBJECT_LIGHTMAP(color)
+#define HALO2_HOOK_OBJECT_SKY(position, structure_bsp)
+#define HALO2_HOOK_OBJECT_TERMS(lighting, lightmap_color, accuracy, diffuse_color, radiosity_normal)
 #define HALO2_HOOK_VEHICLE_PLACEMENT(placement)
 #define HALO2_HOOK_ITEMS()
 #define HALO2_HOOK_STARTING_GRENADES(nine, fragmentation, plasma)

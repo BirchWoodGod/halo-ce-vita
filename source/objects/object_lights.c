@@ -3228,7 +3228,7 @@ static void build_distant_lights(
 		object_light_ambient_base, 1.0f);
 	lighting->shadow_color.blue = PIN(1.0f - lighting->distant_lights[0].color.blue * 1.3f + ambient,
 		object_light_ambient_base, 1.0f);
-	if (TEST_FLAG(flags, _distant_lighting_brighten_bit))
+	HALO2_HOOK_OBJECT_TERMS(lighting, lightmap_color, radiosity_accuracy, diffuse_color, radiosity_normal); if (TEST_FLAG(flags, _distant_lighting_brighten_bit))
 	{
 		brighten_real_rgb_color(&lighting->ambient_color, 0.2f);
 		brighten_real_rgb_color(&lighting->distant_lights[0].color, 0.3f);
@@ -3263,7 +3263,7 @@ boolean lights_distant_lighting_at_point(
 	short raycast_count;
 	short raycast_index;
 
-	if (structure_bsp->default_lighting.ambient_color.red != 0.0f)
+	HALO2_HOOK_OBJECT_SKY(position, structure_bsp); if (structure_bsp->default_lighting.ambient_color.red != 0.0f)
 	{
 		*lighting = structure_bsp->default_lighting;
 		lighting->distant_light_count = 2;
@@ -3349,7 +3349,7 @@ boolean lights_distant_lighting_at_point(
 							surface,
 							s,
 							t,
-							&lightmap_color);
+							&lightmap_color); HALO2_HOOK_OBJECT_LIGHTMAP(lightmap_color.n);
 						environment_vertex_compressed_get_normal(
 							structure_material_get_vertex(material, surface->vertex_indices[0]),
 							&normals[0]);

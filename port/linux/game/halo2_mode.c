@@ -625,6 +625,61 @@ boolean h2_menu_pause_open(void);
 /* ---------- Halo 2's own front end (port/linux/game/halo2/h2_menu.c), the
 mode's menus: the engine's calls (halo2_hooks.h), nothing outside the mode */
 
+/* ---------- a Halo 2 level's objects' light (port/linux/game/halo2/h2_lighting.c),
+as Project Ark's object_lights.c asks for it */
+
+void halo2_mode_object_lightmap_color(float *color)
+{
+#ifdef HALO_HALO2
+	void h2_lighting_object_lightmap_color(float color[3]);
+
+	if (halo2_mode_active())
+		h2_lighting_object_lightmap_color(color);
+#else
+	(void)color;
+#endif
+}
+
+void halo2_mode_object_sky(float const *sky_ambient)
+{
+#ifdef HALO_HALO2
+	void h2_lighting_object_sky(float const rgb[3]);
+
+	/* (its cluster's sky's outdoor ambient, which h2_level.c writes into
+	this engine's sky at 0x48: object_lights.c reads it) */
+	if (halo2_mode_active())
+		h2_lighting_object_sky(sky_ambient);
+#else
+	(void)sky_ambient;
+#endif
+}
+
+int halo2_mode_object_terms(float const *light, float accuracy, float const *diffuse, float *ambient, float *direct,
+	float *bounce, float *shadow, float *reflection_tint, float *reflection_alpha)
+{
+#ifdef HALO_HALO2
+	boolean h2_lighting_object_terms(float const light[3], float accuracy, float const diffuse[3], float ambient[3],
+		float direct[3], float bounce[3], float shadow[3]);
+	boolean h2_lighting_object_halo2(void);
+	float h2_lighting_object_env(void);
+
+	if (!halo2_mode_active() || !h2_lighting_object_terms(light, accuracy, diffuse, ambient, direct, bounce, shadow))
+		return 0;
+	/* (Halo 2's secondary light from the side away from the primary, and
+	its reflection: its object env brightness doubled by its pass, the map,
+	the shader's tints and the fresnel alone colouring it) */
+	if (!h2_lighting_object_halo2())
+		return 0;
+	*reflection_alpha = 2.0f * h2_lighting_object_env();
+	reflection_tint[0] = reflection_tint[1] = reflection_tint[2] = 1.0f;
+	return 1;
+#else
+	(void)light; (void)accuracy; (void)diffuse; (void)ambient; (void)direct; (void)bounce; (void)shadow;
+	(void)reflection_tint; (void)reflection_alpha;
+	return 0;
+#endif
+}
+
 /* ---------- a Halo 2 level's game rules (port/linux/game/halo2/h2_rules.c) */
 
 int halo2_mode_rules_vehicle_placement(void const *placement, int *allowed)
