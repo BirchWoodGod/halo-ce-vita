@@ -144,8 +144,55 @@ lightmap as Halo 2's (port/linux/game/halo2/h2_render_port.c) */
 	(shader_environment)->environment.self_illumination.map.index, \
 	TEST_FLAG((shader_environment)->environment.flags, _shader_environment_alpha_tested_bit) ? 1 : 0, (lightmap_ok)); }
 
+/* (rasterizer_xbox_environment.c, the texture pass) a Halo 2 material's
+detail maps: scaled along v apart from u, three of them blended */
+#define HALO2_HOOK_DETAIL_ASPECT(shader_environment, constants) \
+	{ extern void halo2_mode_material_detail_aspect(void const *, float *, float *); \
+	halo2_mode_material_detail_aspect((shader_environment), &(constants)[0].j, &(constants)[0].l); }
+#define HALO2_HOOK_TEXTURE_PASS(shader_environment, pixel_shader, normal_mode) \
+	{ extern void halo2_mode_material_texture_pass(void const *, void *, int); \
+	halo2_mode_material_texture_pass((shader_environment), (pixel_shader), (normal_mode)); }
+
+/* (d3d8_gl.c, a sampler's anisotropy) at least a Halo 2 level's own while
+its bitmaps are read full size (h2_texture_sidecar.c: Ark's PC tier, 8) */
+#define HALO2_ANISOTROPY_FLOOR(anisotropy) (__extension__ ({ extern int halo_texture_anisotropy_floor; \
+	__typeof__(anisotropy) halo2_anisotropy_ = (anisotropy); \
+	halo_texture_anisotropy_floor > 0 && (__typeof__(anisotropy))halo_texture_anisotropy_floor > halo2_anisotropy_ ? \
+	(__typeof__(anisotropy))halo_texture_anisotropy_floor : halo2_anisotropy_; }))
+
+/* (d3d8_gl.c, a draw's program) the draw's vertex program with a Halo 2
+pass's own fragment program while one is set (halo_custom_fragment_program:
+the water's, Project Ark's) - NULL otherwise, the translated programs; and
+that program's uniforms (h2u) */
+#define HALO2_CUSTOM_PROGRAM(program, immediate) (__extension__ ({ \
+	struct program_entry *halo2_custom_program_entry(struct vertex_shader_object *, BOOL); \
+	halo2_custom_program_entry((program), (immediate)); }))
+#define HALO2_CUSTOM_UNIFORMS(entry) { void halo2_custom_uniforms(struct program_entry *); halo2_custom_uniforms(entry); }
+
+/* (rasterizer_xbox_water.c) a Halo 2 level's water: no depth written
+(its flag 4, h2_level.c), and drawn by Halo 2's own pass (flag 5) - the
+scene copied before the ripple target is bound, then the pass instead of
+this engine's reflection pass */
+#define HALO2_WATER_DEPTH_WRITE(flags) && !(TEST_FLAG((flags), 4) && __extension__ ({ boolean halo2_mode_active(void); halo2_mode_active(); }))
+#define HALO2_HOOK_WATER_BEGIN(group, water) \
+	{ void rasterizer_halo2_water_begin(struct transparent_geometry_group const *, struct shader_transparent_water_definition const *); \
+	rasterizer_halo2_water_begin((group), (water)); }
+#define HALO2_HOOK_WATER_DRAW(group, water, vertex_type, permutation_index, write_depth) \
+	{ boolean rasterizer_halo2_water_draw(struct transparent_geometry_group const *, struct shader_transparent_water_definition *, \
+		short, short, boolean); \
+	if (rasterizer_halo2_water_draw((group), (water), (vertex_type), (permutation_index), (write_depth))) return; }
+
 #else
 
+#define HALO2_WATER_DEPTH_WRITE(flags)
+#define HALO2_HOOK_WATER_BEGIN(group, water)
+#define HALO2_HOOK_WATER_DRAW(group, water, vertex_type, permutation_index, write_depth)
+#define HALO2_CUSTOM_PROGRAM(program, immediate) NULL
+#define HALO2_CUSTOM_UNIFORMS(entry)
+#define HALO2_ANISOTROPY_FLOOR(anisotropy) (anisotropy)
+
+#define HALO2_HOOK_DETAIL_ASPECT(shader_environment, constants)
+#define HALO2_HOOK_TEXTURE_PASS(shader_environment, pixel_shader, normal_mode)
 #define HALO2_HOOK_MATERIAL_LIGHTMAP(shader_environment, pixel_shader, lightmap_ok)
 #define HALO2_HOOK_OBJECT_LIGHTMAP(color)
 #define HALO2_HOOK_OBJECT_SKY(position, structure_bsp)

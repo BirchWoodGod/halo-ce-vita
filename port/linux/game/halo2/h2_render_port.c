@@ -11,6 +11,7 @@ Halo CE shader carries a Halo 2 material's extension.
 #include "cseries.h"
 #include "h2_materials.h"
 #include "rasterizer/xbox/rasterizer_xbox_pixel_shader.h"
+#include <xdk_d3d8.h>
 
 boolean halo2_mode_active(void);
 
@@ -35,3 +36,91 @@ void halo2_mode_material_lightmap(void const *shader, void *pixel_shader, short 
 	if ((self_illumination_map == NONE || glow_added) && lightmap_ok)
 		h2_material_lightmap_program(extension, ps, ps->final_combiner_constant_0, alpha_tested ? TRUE : FALSE);
 }
+
+/* the environment's texture pass on a Halo 2 level: its detail maps scaled
+along v apart from u (_h2_material_detail_aspect_bit: Halo 2's scales are
+two, the beach's sand 128 x 64) - the detail transform's v terms */
+void halo2_mode_material_detail_aspect(void const *shader, float *detail_v_scale, float *detail_v_offset)
+{
+	struct h2_material_extension const *extension;
+
+	if (!halo2_mode_active() || !(extension = h2_material_extension_get(shader)) ||
+		!(extension->flags & _h2_material_detail_aspect_bit))
+	{
+		return;
+	}
+	*detail_v_scale *= extension->detail_aspect[0];
+	*detail_v_offset *= extension->detail_aspect[1];
+}
+
+/* and its three details blended by the base map's alpha, as Halo 2's PC
+pass does (H2EK lightmap_tex_three_detail_blend: x1 = sat(2 a), x2 = sat(2 a
+- 1); d = lerp(lerp(a, b, x1), c, x2); colour 2 base d; alpha the details'
+alphas so blended - _h2_material_three_detail_bit), in the normal drawing
+mode: Project Ark's own combiners */
+void halo2_mode_material_texture_pass(void const *shader, void *pixel_shader, int normal_mode)
+{
+	struct pixel_shader_definition *ps = pixel_shader;
+	struct h2_material_extension const *extension;
+
+	if (!halo2_mode_active() || !normal_mode || !(extension = h2_material_extension_get(shader)) ||
+		!(extension->flags & _h2_material_three_detail_bit))
+	{
+		return;
+	}
+		ps->combiner_count = 4;
+		/* r0.a = sat(2 a), r1.a = sat(2 (a - 1/2)) */
+		ps->rgb_inputs[0] = 0;
+		ps->rgb_outputs[0] = 0;
+		ps->alpha_inputs[0] = PS_COMBINERINPUTS(
+			PS_REGISTER_T0 | PS_CHANNEL_ALPHA,
+			PS_REGISTER_ONE | PS_CHANNEL_ALPHA,
+			PS_REGISTER_T0 | PS_CHANNEL_ALPHA | PS_INPUTMAPPING_HALFBIAS_NORMAL,
+			PS_REGISTER_ONE | PS_CHANNEL_ALPHA);
+		ps->alpha_outputs[0] = PS_COMBINEROUTPUTS(PS_REGISTER_R0, PS_REGISTER_R1, PS_REGISTER_DISCARD,
+			PS_COMBINEROUTPUT_SHIFTLEFT_1);
+		/* r0 = lerp(a, b, x1) */
+		ps->rgb_inputs[1] = PS_COMBINERINPUTS(
+			PS_REGISTER_T2,
+			PS_REGISTER_R0 | PS_CHANNEL_ALPHA,
+			PS_REGISTER_T1,
+			PS_REGISTER_R0 | PS_CHANNEL_ALPHA | PS_INPUTMAPPING_UNSIGNED_INVERT);
+		ps->rgb_outputs[1] = PS_COMBINEROUTPUTS(PS_REGISTER_DISCARD, PS_REGISTER_DISCARD, PS_REGISTER_R0,
+			PS_COMBINEROUTPUT_IDENTITY);
+		ps->alpha_inputs[1] = PS_COMBINERINPUTS(
+			PS_REGISTER_T2 | PS_CHANNEL_ALPHA,
+			PS_REGISTER_R0 | PS_CHANNEL_ALPHA,
+			PS_REGISTER_T1 | PS_CHANNEL_ALPHA,
+			PS_REGISTER_R0 | PS_CHANNEL_ALPHA | PS_INPUTMAPPING_UNSIGNED_INVERT);
+		ps->alpha_outputs[1] = PS_COMBINEROUTPUTS(PS_REGISTER_DISCARD, PS_REGISTER_DISCARD, PS_REGISTER_R0,
+			PS_COMBINEROUTPUT_IDENTITY);
+		/* r0 = lerp(r0, c, x2) */
+		ps->rgb_inputs[2] = PS_COMBINERINPUTS(
+			PS_REGISTER_T3,
+			PS_REGISTER_R1 | PS_CHANNEL_ALPHA,
+			PS_REGISTER_R0,
+			PS_REGISTER_R1 | PS_CHANNEL_ALPHA | PS_INPUTMAPPING_UNSIGNED_INVERT);
+		ps->rgb_outputs[2] = PS_COMBINEROUTPUTS(PS_REGISTER_DISCARD, PS_REGISTER_DISCARD, PS_REGISTER_R0,
+			PS_COMBINEROUTPUT_IDENTITY);
+		ps->alpha_inputs[2] = PS_COMBINERINPUTS(
+			PS_REGISTER_T3 | PS_CHANNEL_ALPHA,
+			PS_REGISTER_R1 | PS_CHANNEL_ALPHA,
+			PS_REGISTER_R0 | PS_CHANNEL_ALPHA,
+			PS_REGISTER_R1 | PS_CHANNEL_ALPHA | PS_INPUTMAPPING_UNSIGNED_INVERT);
+		ps->alpha_outputs[2] = PS_COMBINEROUTPUTS(PS_REGISTER_DISCARD, PS_REGISTER_DISCARD, PS_REGISTER_R0,
+			PS_COMBINEROUTPUT_IDENTITY);
+		/* r0 = 2 base d (Halo 2's T0 = 2 T0 R0) */
+		ps->rgb_inputs[3] = PS_COMBINERINPUTS(PS_REGISTER_T0, PS_REGISTER_R0, PS_REGISTER_T0, PS_REGISTER_R0);
+		ps->rgb_outputs[3] = PS_COMBINEROUTPUTS(PS_REGISTER_DISCARD, PS_REGISTER_DISCARD, PS_REGISTER_R0,
+			PS_COMBINEROUTPUT_IDENTITY);
+		ps->alpha_inputs[3] = 0;
+		ps->alpha_outputs[3] = 0;
+		ps->final_combiner_inputs_abcd = 0x0000000C;
+		ps->final_combiner_inputs_efg = 0x00001C00;
+}
+
+/* (Ark's d3d8_gl.c) the least anisotropy a level's textures are sampled
+with: h2_texture_sidecar.c sets it as a Halo 2 level's bitmaps are read full
+size (the PC tier, 8; HALO_H2_ANISOTROPY), 0 otherwise; d3d8_gl.c's sampler
+takes the larger of it and the player's own (halo2_hooks.h) */
+int halo_texture_anisotropy_floor;

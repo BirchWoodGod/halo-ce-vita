@@ -1617,7 +1617,7 @@ void _rasterizer_environment_diffuse_texture_draw(
 			texture_transform_constants[2].j = 1.0f;
 			texture_transform_constants[2].k =
 				micro_detail_map_scale.j * shader_environment->environment.diffuse.micro_detail_map_scale;
-			texture_transform_constants[2].l = 0.0f;
+			texture_transform_constants[2].l = 0.0f; HALO2_HOOK_DETAIL_ASPECT(shader_environment, texture_transform_constants);
 			shader_environment_texture_animation_evaluate(
 				shader,
 				global_frame_parameters.game_time_sec,
@@ -1746,7 +1746,7 @@ void _rasterizer_environment_diffuse_texture_draw(
 						"### ERROR unsupported drawing mode in environment texture pass");
 					break;
 			}
-			rasterizer_set_pixel_shader(&pixel_shader);
+			HALO2_HOOK_TEXTURE_PASS(shader_environment, &pixel_shader, rasterizer_debug_options.drawing_mode == _rasterizer_drawing_mode_normal); rasterizer_set_pixel_shader(&pixel_shader);
 
 			rasterizer_draw_dynamic_triangles_static_vertices(
 				dynamic_triangle_buffer_index,

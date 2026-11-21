@@ -16,6 +16,14 @@
 #define HALO_LINUX 1
 #endif
 
+/* (Ark's physical_memory_map.h, a desktop build: the PC texture tier -
+a Halo 2 level's bitmaps read full size and its shaders given their bump
+maps as it loads, h2_texture_sidecar.c) */
+#if !defined(HALO_VITA) && !defined(HALO_ANDROID) && !defined(HALO_DEDICATED_SERVER) && !defined(HALO_GXM_NULL) && \
+	!defined(HALO_PC_TEXTURE_TIER)
+#define HALO_PC_TEXTURE_TIER 1
+#endif
+
 #include <sys/mman.h>
 #ifndef MAP_ANONYMOUS
 #define MAP_ANONYMOUS 0x20

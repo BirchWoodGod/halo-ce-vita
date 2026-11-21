@@ -4219,7 +4219,7 @@ static void configure_sampler(int stage, BOOL mipmapped, BOOL hires, BOOL flat)
 	inputs[10] = hires;
 	if (mipmapped && flat && !hires && inputs[0] != D3DTEXF_POINT && inputs[1] != D3DTEXF_NONE)
 	{
-		DWORD anisotropy = forced_anisotropy();
+		DWORD anisotropy = HALO2_ANISOTROPY_FLOOR(forced_anisotropy());
 
 		if (anisotropy)
 		{
@@ -4971,7 +4971,7 @@ static struct program_entry *prepare_draw(BOOL immediate)
 	key.count_samples = device.visibility_test_active && xgpu_capabilities.atomic_counters;
 #endif
 
-	entry = NULL;
+	entry = HALO2_CUSTOM_PROGRAM(program, immediate);
 	/* the Light effects' lights of the draw (plasma_model_shader.c): drawn
 	by shaders of their own while one lights it, the game's otherwise */
 	plasma_mask = program->plasma_model && !program->plasma_lighting_failed ? plasma_model_lighting_mask() : 0;
@@ -5214,7 +5214,7 @@ static struct program_entry *prepare_draw(BOOL immediate)
 	uniform_vec4(entry->texture_scale, entry->uniforms.texture_scale[0], draw_uniforms.texture_scale[0], 4);
 	uniform_float(entry->screen_offset, &entry->uniforms.screen_offset, draw_uniforms.screen_offset);
 	uniform_vec4(entry->texture_lod_bias, entry->uniforms.texture_lod_bias, draw_uniforms.texture_lod_bias, 1);
-	return entry;
+	HALO2_CUSTOM_UNIFORMS(entry) return entry;
 }
 
 /* ---------- tracing (debug.gpu_trace_frame) */
@@ -7672,4 +7672,114 @@ HRESULT WINAPI D3DDevice_PersistDisplay(void)
 #endif
 #ifdef HALO_SHADER_PREP
 #include "d3d8_shader_prep.inl"
+#endif
+
+#if defined(HALO_HALO2) && !defined(HALO_GL_ES)
+/* (port) Halo 2 mode: a pass's own fragment program (Project Ark's
+d3d8_gl.c custom_fragment) - the draws while one is set keep their
+translated vertex program, its outputs xD0..xT3 and xFog, and use the
+caller's fragment program, its samplers tex0..tex3 and texture_scale as the
+translated programs', and h2u: the caller's uniforms, h2u[0] filled here
+with the viewport in the target's pixels (x y width height, as
+gl_FragCoord counts them). NULL: the translated programs again. Each source
+(a constant of the caller's) compiled once */
+static struct
+{
+	const char *source;
+	GLuint fragment;
+	float uniforms[32][4];
+	int uniform_count;
+} halo2_custom_fragment;
+
+#define HALO2_CUSTOM_SHADERS 32
+static struct
+{
+	const char *source;
+	GLuint shader;
+} halo2_custom_shaders[HALO2_CUSTOM_SHADERS];
+static int halo2_custom_shader_count;
+
+#define HALO2_CUSTOM_PROGRAMS 64
+static struct
+{
+	struct program_entry *entry;
+	GLint uniforms;
+} halo2_custom_programs[HALO2_CUSTOM_PROGRAMS];
+static int halo2_custom_program_count;
+
+static void halo2_custom_fragment_set(const char *source, const float *uniforms, int vec4_count)
+{
+	int i;
+
+	halo2_custom_fragment.source = source;
+	halo2_custom_fragment.fragment = 0;
+	if (vec4_count > 31)
+		vec4_count = 31;
+	halo2_custom_fragment.uniform_count = source ? vec4_count + 1 : 0;
+	if (source && uniforms && vec4_count > 0)
+		memcpy(&halo2_custom_fragment.uniforms[1][0], uniforms, sizeof(float) * 4 * (size_t)vec4_count);
+	if (!source)
+		return;
+	for (i = 0; i < halo2_custom_shader_count; i++)
+	{
+		if (halo2_custom_shaders[i].source == source)
+		{
+			halo2_custom_fragment.fragment = halo2_custom_shaders[i].shader;
+			return;
+		}
+	}
+	halo2_custom_fragment.fragment = xgpu_compile_shader(GL_FRAGMENT_SHADER, source, "Halo 2 pass fragment");
+	if (halo2_custom_shader_count < HALO2_CUSTOM_SHADERS)
+	{
+		halo2_custom_shaders[halo2_custom_shader_count].source = source;
+		halo2_custom_shaders[halo2_custom_shader_count++].shader = halo2_custom_fragment.fragment;
+	}
+}
+
+/* (h2_particle_styles.c's pointer, NULL until a device can draw them: set
+as the game starts, as Ark's device_create sets it) */
+extern void (*halo_custom_fragment_program)(const char *source, const float *uniforms, int vec4_count);
+
+__attribute__((constructor)) static void halo2_custom_fragment_install(void)
+{
+	halo_custom_fragment_program = halo2_custom_fragment_set;
+}
+
+struct program_entry *halo2_custom_program_entry(struct vertex_shader_object *program, BOOL immediate)
+{
+	if (!halo2_custom_fragment.source || !halo2_custom_fragment.fragment)
+		return NULL;
+	return program_get(vertex_shader_get(program, immediate, FALSE, FALSE), halo2_custom_fragment.fragment);
+}
+
+void halo2_custom_uniforms(struct program_entry *entry)
+{
+	GLint location = -1;
+	int i;
+
+	if (!halo2_custom_fragment.source || !entry || entry->fragment_shader != halo2_custom_fragment.fragment)
+		return;
+	for (i = 0; i < halo2_custom_program_count && halo2_custom_programs[i].entry != entry; i++)
+		;
+	if (i < halo2_custom_program_count)
+		location = halo2_custom_programs[i].uniforms;
+	else
+	{
+		location = glGetUniformLocation(entry->program, "h2u");
+		if (halo2_custom_program_count < HALO2_CUSTOM_PROGRAMS)
+		{
+			halo2_custom_programs[halo2_custom_program_count].entry = entry;
+			halo2_custom_programs[halo2_custom_program_count++].uniforms = location;
+		}
+	}
+	if (location < 0)
+		return;
+	halo2_custom_fragment.uniforms[0][0] = (float)target_pixel((float)device.viewport.X, 0);
+	halo2_custom_fragment.uniforms[0][1] = (float)target_pixel((float)device.viewport.Y, 1);
+	halo2_custom_fragment.uniforms[0][2] = (float)target_pixel((float)(device.viewport.X + device.viewport.Width), 0) -
+		halo2_custom_fragment.uniforms[0][0];
+	halo2_custom_fragment.uniforms[0][3] = (float)target_pixel((float)(device.viewport.Y + device.viewport.Height), 1) -
+		halo2_custom_fragment.uniforms[0][1];
+	glUniform4fv(location, halo2_custom_fragment.uniform_count, &halo2_custom_fragment.uniforms[0][0]);
+}
 #endif
