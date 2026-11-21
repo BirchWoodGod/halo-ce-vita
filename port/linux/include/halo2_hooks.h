@@ -86,8 +86,17 @@ by name there, in place of this engine's postprocess */
 #define HALO2_HOOK_HS_UPDATE() \
 	{ extern unsigned char h2_scripts_level(void); extern void h2_scripts_update(void); if (h2_scripts_level()) h2_scripts_update(); }
 
+/* (rasterizer_xbox_environment.c, the diffuse texture pass) a Halo 2
+level's lightmap holds half its light: the texture pass doubles it, the
+source's colour times the destination's added to itself
+(port/linux/game/halo2/h2_lighting.c h2_lighting_overbright) */
+#define HALO2_HOOK_ENVIRONMENT_OVERBRIGHT(normal) \
+	{ extern int halo2_mode_lighting_overbright(void); \
+	if ((normal) && halo2_mode_lighting_overbright()) D3DDevice_SetRenderState(D3DRS_DESTBLEND, D3DBLEND_SRCCOLOR); }
+
 #else
 
+#define HALO2_HOOK_ENVIRONMENT_OVERBRIGHT(normal)
 #define HALO2_HOOK_HS_FUNCTION(function_index)
 #define HALO2_HOOK_HS_POSTPROCESS(scenario, success, restore, saved)
 #define HALO2_HOOK_HS_UPDATE()

@@ -298,6 +298,10 @@ void halo2_mode_level_loaded(
 	char file[64];
 	char const *name;
 
+	/* (a map loaded: the mode's per-map answers asked again - consecutive
+	maps' scenarios can have the same tag index) */
+	if (halo2_mode_active())
+		halo2_mode_map_loaded();
 	if (!halo2_mode_active() || !(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
 		!halo2_mode_map_installed(name))
 	{
@@ -621,10 +625,31 @@ boolean h2_menu_pause_open(void);
 /* ---------- Halo 2's own front end (port/linux/game/halo2/h2_menu.c), the
 mode's menus: the engine's calls (halo2_hooks.h), nothing outside the mode */
 
+int halo2_mode_lighting_overbright(void)
+{
+#ifdef HALO_HALO2
+	boolean h2_lighting_overbright(void);
+
+	return halo2_mode_active() && h2_lighting_overbright();
+#else
+	return 0;
+#endif
+}
+
 void halo2_mode_menu_update(void)
 {
 #ifdef HALO_HALO2
-	if (halo2_mode_active())
+	/* (an automated test's game - debug.network_test, set for the run - is
+	played without the front end: the tests host their own) */
+	static int testing = -1;
+
+	if (testing < 0)
+	{
+		char const *test = config_string("debug.network_test");
+
+		testing = test && test[0];
+	}
+	if (halo2_mode_active() && !testing)
 		h2_menu_main_menu_update();
 #endif
 }

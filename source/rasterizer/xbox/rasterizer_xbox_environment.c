@@ -1468,7 +1468,7 @@ void _rasterizer_environment_diffuse_textures_begin(
 		D3DDevice_SetRenderState(
 			D3DRS_DESTBLEND,
 			rasterizer_debug_options.drawing_mode == _rasterizer_drawing_mode_overdraw);
-		D3DDevice_SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+		HALO2_HOOK_ENVIRONMENT_OVERBRIGHT(rasterizer_debug_options.drawing_mode != _rasterizer_drawing_mode_overdraw); D3DDevice_SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
 		D3DDevice_SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
 		D3DDevice_SetRenderState(
 			D3DRS_ZENABLE,
