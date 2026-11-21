@@ -8451,7 +8451,7 @@ boolean game_engine_vehicle_placement_allowed(
 	short side, type;
 	byte set;
 
-	if (!game_engine || placement->palette_entry_index == NONE)
+	HALO2_HOOK_VEHICLE_PLACEMENT(placement); if (!game_engine || placement->palette_entry_index == NONE)
 		return TRUE;
 	side = global_variant.universal_variant.teams ? game_engine_nearest_team(&placement->position) : 0;
 	set = options->vehicle_set[side];
@@ -9727,7 +9727,7 @@ static void game_engine_update_item_spawn(
 	if (network_game_distributed_client())
 		return;
 
-	for (equipment_index = 0;
+	HALO2_HOOK_ITEMS(); for (equipment_index = 0;
 		equipment_index < scenario->netgame_equipment.count;
 		equipment_index++)
 	{
@@ -10006,7 +10006,7 @@ void game_engine_postspawn_player_update(
 	{
 		long starting_fragmentation_grenade_count =
 			fragmentation_grenade_count;
-		long starting_plasma_grenade_count = 0;
+		long starting_plasma_grenade_count = 0; HALO2_HOOK_STARTING_GRENADES(TEST_FLAG(game_engine_globals.flags, _game_engine_9_or_more_players_bit), &starting_fragmentation_grenade_count, &starting_plasma_grenade_count);
 
 #ifdef HALO_CUSTOM_EDITION
 		/* port: Halo PC spawns a player with each grenade's multiplayer

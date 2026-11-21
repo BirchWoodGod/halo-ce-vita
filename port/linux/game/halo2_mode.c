@@ -625,6 +625,50 @@ boolean h2_menu_pause_open(void);
 /* ---------- Halo 2's own front end (port/linux/game/halo2/h2_menu.c), the
 mode's menus: the engine's calls (halo2_hooks.h), nothing outside the mode */
 
+/* ---------- a Halo 2 level's game rules (port/linux/game/halo2/h2_rules.c) */
+
+int halo2_mode_rules_vehicle_placement(void const *placement, int *allowed)
+{
+#ifdef HALO_HALO2
+	boolean h2_rules_level(void);
+	boolean h2_rules_vehicle_placement_allowed(void const *placement);
+
+	if (!halo2_mode_active() || !h2_rules_level())
+		return 0;
+	*allowed = h2_rules_vehicle_placement_allowed(placement) ? 1 : 0;
+	return 1;
+#else
+	(void)placement;
+	(void)allowed;
+	return 0;
+#endif
+}
+
+int halo2_mode_rules_update_items(void)
+{
+#ifdef HALO_HALO2
+	boolean h2_rules_update_items(void);
+
+	return halo2_mode_active() && h2_rules_update_items();
+#else
+	return 0;
+#endif
+}
+
+void halo2_mode_rules_starting_grenades(int nine_or_more_players, long *fragmentation, long *plasma)
+{
+#ifdef HALO_HALO2
+	boolean h2_rules_starting_grenades(boolean nine_or_more_players, long *fragmentation, long *plasma);
+
+	if (halo2_mode_active())
+		h2_rules_starting_grenades(nine_or_more_players ? TRUE : FALSE, fragmentation, plasma);
+#else
+	(void)nine_or_more_players;
+	(void)fragmentation;
+	(void)plasma;
+#endif
+}
+
 /* (the HUD drawn last: a Halo 2 level's own or not) */
 static int halo2_mode_hud_last;
 

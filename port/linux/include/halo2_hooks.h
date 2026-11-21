@@ -102,8 +102,23 @@ whether it was, and whether the last one drawn was */
 #define HALO2_HUD_SHOWN() \
 	(__extension__ ({ extern int halo2_mode_hud_shown(void); halo2_mode_hud_shown(); }))
 
+/* (game_engine.c) a Halo 2 level's game rules (port/linux/game/halo2/
+h2_rules.c): which vehicles it places, its items and vehicles coming back
+by Halo 2's rules, its starting grenades */
+#define HALO2_HOOK_VEHICLE_PLACEMENT(placement) \
+	{ extern int halo2_mode_rules_vehicle_placement(void const *, int *); int halo2_allowed; \
+	if (halo2_mode_rules_vehicle_placement((placement), &halo2_allowed)) return halo2_allowed; }
+#define HALO2_HOOK_ITEMS() \
+	{ extern int halo2_mode_rules_update_items(void); if (halo2_mode_rules_update_items()) return; }
+#define HALO2_HOOK_STARTING_GRENADES(nine, fragmentation, plasma) \
+	{ extern void halo2_mode_rules_starting_grenades(int, long *, long *); \
+	halo2_mode_rules_starting_grenades((nine), (fragmentation), (plasma)); }
+
 #else
 
+#define HALO2_HOOK_VEHICLE_PLACEMENT(placement)
+#define HALO2_HOOK_ITEMS()
+#define HALO2_HOOK_STARTING_GRENADES(nine, fragmentation, plasma)
 #define HALO2_HUD_DRAWN(local_player_index, unit_index) 0
 #define HALO2_HUD_SHOWN() 0
 #define HALO2_HOOK_ENVIRONMENT_OVERBRIGHT(normal)
