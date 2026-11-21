@@ -126,11 +126,13 @@ def test_the_hooks_are_nothing_without_the_mode():
     defined_on = set(re.findall(r"#define (HALO2_\w+)\(", on))
     defined_off = set(re.findall(r"#define (HALO2_\w+)\(", off))
     assert defined_on and defined_on == defined_off
-    # (with the mode out each is empty, 0 or FALSE)
+    # (with the mode out each is empty, 0, FALSE or NULL - or its argument
+    # unchanged, a value the engine had: the sampler's anisotropy)
     for line in off.splitlines():
         if line.startswith("#define HALO2_"):
+            parameters = line.split("(", 1)[1].split(")", 1)[0]
             value = line.split(")", 1)[1].strip()
-            assert value in ("", "0", "FALSE"), line
+            assert value in ("", "0", "FALSE", "NULL", "(%s)" % parameters), line
     assert '#include "halo2_hooks.h"' in read(ROOT / "port" / "linux" / "include" / "halo_linux_prefix.h")
 
 
