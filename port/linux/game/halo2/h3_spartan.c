@@ -1385,9 +1385,23 @@ H3_ALIGN static short material_for(struct h3_cache *cache, struct h3_spartan *sp
 }
 
 /* a mesh's triangles added to the Spartan's parts by material */
+/* (h3pc6) mesh_add of one part's index range alone (only_part, first,
+count: an instance placement's subpart of the instance mesh), its
+triangles turned over (flip: a mirrored placement) */
+H3_ALIGN static boolean mesh_add_range(struct h3_spartan *spartan, struct buffer_wanted const *b, float const *bounds, short rigid,
+	struct node_map const *maps, short map_count, struct h3_cache *cache, unsigned long parts, long part_count,
+	short const *material_of, short slot, short choice, long only_part, long only_first, long only_count, boolean flip);
+
 H3_ALIGN static boolean mesh_add(struct h3_spartan *spartan, struct buffer_wanted const *b, float const *bounds, short rigid,
 	struct node_map const *maps, short map_count, struct h3_cache *cache, unsigned long parts, long part_count,
 	short const *material_of, short slot, short choice)
+{
+	return mesh_add_range(spartan, b, bounds, rigid, maps, map_count, cache, parts, part_count, material_of, slot, choice, NONE, 0, 0, FALSE);
+}
+
+H3_ALIGN static boolean mesh_add_range(struct h3_spartan *spartan, struct buffer_wanted const *b, float const *bounds, short rigid,
+	struct node_map const *maps, short map_count, struct h3_cache *cache, unsigned long parts, long part_count,
+	short const *material_of, short slot, short choice, long only_part, long only_first, long only_count, boolean flip)
 {
 	struct h3_spartan_vertex *converted = malloc((unsigned long)b->vertex_count * sizeof(*converted));
 	long *remap = malloc((unsigned long)b->vertex_count * sizeof(long));
@@ -1497,18 +1511,21 @@ H3_ALIGN static boolean mesh_add(struct h3_spartan *spartan, struct buffer_wante
 	for (p = 0; p < part_count; p++)
 	{
 		unsigned char const *e = h3_cache_at(cache, parts + MODE_PART_SIZE * (unsigned long)p, MODE_PART_SIZE);
-		long first, count, k, added = 0, used = 0;
+		long first, count, k, added = 0, used = 0, parity;
 		short material;
 		struct h3_spartan_part *part;
 		short q;
 		unsigned short *triangles;
 		struct h3_spartan_vertex *vertices;
 
-		if (!e)
+		if (!e || (only_part != NONE && p != only_part))
 			continue;
 		material = material_of[p];
-		first = (unsigned short)read16(e + 4);
-		count = (unsigned short)read16(e + 6);
+		/* (a subpart's triangles turn as the part's strip does: its parity
+from the part's start) */
+		parity = only_part != NONE ? (long)(only_first - (unsigned short)read16(e + 4)) & 1 : 0;
+		first = only_part != NONE ? only_first : (unsigned short)read16(e + 4);
+		count = only_part != NONE ? only_count : (unsigned short)read16(e + 6);
 		if (material == NONE || first > strip_count || count > strip_count - first || count < 3)
 			continue;
 		for (q = 0, part = NULL; q < spartan->part_count; q++)
@@ -1554,8 +1571,8 @@ H3_ALIGN static boolean mesh_add(struct h3_spartan *spartan, struct buffer_wante
 			if (a == c || c == d || a == d || a >= b->vertex_count || c >= b->vertex_count || d >= b->vertex_count)
 				continue;
 			corners[0] = a;
-			corners[1] = k & 1 ? d : c;
-			corners[2] = k & 1 ? c : d;
+			corners[1] = ((k + parity) & 1) != (flip != 0) ? d : c;
+			corners[2] = ((k + parity) & 1) != (flip != 0) ? c : d;
 			for (q2 = 0; q2 < 3; q2++)
 			{
 				if (remap[corners[q2]] == NONE)
@@ -2192,6 +2209,8 @@ H3_ALIGN static struct h3_spartan *model_read(struct h3_cache *cache, long tag, 
 	boolean armoury = biped && look_value(look, "armoury", flag_text, sizeof(flag_text));
 	struct idle_wanted idle, aim;
 	short slot_count = 1, slot_choices[H3_SPARTAN_MAXIMUM_SLOTS];
+	unsigned long instance_masks[2] = { 0, 0 };
+	long instance_entry = NONE;
 	unsigned long long started = vita_host_time_us(), times[3] = { 0, 0, 0 };
 
 	memset(&geometry, 0, sizeof(geometry));
@@ -2401,6 +2420,31 @@ H3_ALIGN static struct h3_spartan *model_read(struct h3_cache *cache, long tag, 
 			}
 		}
 	}
+	/* (h3pc6) the instance placements the look names ("instances=LOW:HIGH",
+the placements' bits, h3_characters.c's from the variant's instance
+group: a Brute's armor pieces): the render model's instance mesh (0x1C),
+each placement (0x20, 0x3C each: name, node 4, scale 8, forward 0xC, left
+0x18, up 0x24, position 0x30) drawing its subpart of that mesh (the
+mesh's subparts 0xC, 8 each: index start, count, part) on its node */
+	{
+		char text[48];
+		long instance_mesh = (long)h3_cache_read32(cache, mode.address + 0x1C);
+
+		if (look_value(look, "instances", text, sizeof(text)) && sscanf(text, "%lx:%lx", &instance_masks[0], &instance_masks[1]) == 2 &&
+			(instance_masks[0] || instance_masks[1]) && instance_mesh >= 0 && instance_mesh < mesh_count && wanted < MAXIMUM_MESHES)
+		{
+			char slot_text[8];
+
+			mesh_slots[wanted] = look_value(look, "instances_slot", slot_text, sizeof(slot_text)) ? (short)atoi(slot_text) : 0;
+			mesh_choices[wanted] = 0;
+			instance_entry = wanted;
+			mesh_addresses[wanted++] = meshes + MODE_MESH_SIZE * (unsigned long)instance_mesh;
+			log_length += snprintf(log_look + log_length, sizeof(log_look) - (size_t)log_length, "instances=%08lx:%08lx ",
+				instance_masks[0], instance_masks[1]);
+			if (log_length >= (int)sizeof(log_look) - 1)
+				log_length = (int)sizeof(log_look) - 1;
+		}
+	}
 	platform_log("h3 spartan: %s: %s(%ld meshes)", h3_cache_name(cache), log_look, wanted);
 	if (!wanted)
 	{
@@ -2543,6 +2587,125 @@ reads it, for its fingers: fingers_held) */
 
 		if (read_stopped(control, why, why_size))
 			goto done;
+		if (i == instance_entry)
+		{
+			long placement_count = 0, subpart_count = 0, b2;
+			unsigned long placements = 0, subparts = 0;
+
+			if (!h3_cache_read(cache, mesh_addresses[i], MODE_MESH_SIZE, mesh) ||
+				!h3_cache_block(cache, mesh_addresses[i], MODE_PART_SIZE, &part_count, &parts) ||
+				!h3_cache_block(cache, mode.address + 0x20, 0x3C, &placement_count, &placements) ||
+				!h3_cache_block(cache, mesh_addresses[i] + 0xC, 8, &subpart_count, &subparts))
+			{
+				continue;
+			}
+			for (b2 = 0; b2 < 64 && b2 < placement_count && b2 < subpart_count; b2++)
+			{
+				float placement[13], own_inverse[13], rn[9], pn[3], r[9], composed[9], local[3];
+				struct node_map *local_maps;
+				unsigned char const *sub;
+				short node, part;
+				long first, count;
+				int a, c2, k2;
+
+				if (!((instance_masks[b2 / 32] >> (b2 % 32)) & 1))
+					continue;
+				node = (short)h3_cache_read32(cache, placements + 0x3C * (unsigned long)b2 + 4);
+				if (node < 0 || node >= node_count || !h3_cache_read(cache, placements + 0x3C * (unsigned long)b2 + 8, sizeof(placement), placement) ||
+					!h3_cache_read(cache, nodes + MODE_NODE_SIZE * (unsigned long)node + 0x28, sizeof(own_inverse), own_inverse) ||
+					!(sub = h3_cache_at(cache, subparts + 8 * (unsigned long)b2, 8)))
+				{
+					continue;
+				}
+				first = (unsigned short)read16(sub);
+				count = (unsigned short)read16(sub + 2);
+				part = read16(sub + 4);
+				for (a = 0; a < 13; a++)
+				{
+					placement[a] = readf(&placement[a]);
+					own_inverse[a] = readf(&own_inverse[a]);
+				}
+				/* (the piece in the model's bind space: scale (forward, left, up)
+				v + position; then its node's own way to the skeleton) */
+				matrix_columns(own_inverse, rn, pn);
+				for (a = 0; a < 3; a++)
+				{
+					for (c2 = 0; c2 < 3; c2++)
+						r[3 * a + c2] = placement[0] * placement[1 + 3 * c2 + a];
+					local[a] = placement[10 + a] - pn[a];
+				}
+				local_maps = malloc(sizeof(struct node_map) * (unsigned long)node_count);
+				if (!local_maps)
+					continue;
+				memcpy(local_maps, maps, sizeof(struct node_map) * (unsigned long)node_count);
+				{
+					float model_rotation[9], model_offset[3];
+
+					/* model = r v + position (the placement is the model's bind
+					space: each piece's middle lands within a few hundredths of
+					its node - h3pc6's check, HALO_H3_DEBUG), carried by its node */
+					for (a = 0; a < 3; a++)
+					{
+						for (c2 = 0; c2 < 3; c2++)
+							model_rotation[3 * a + c2] = r[3 * a + c2];
+						model_offset[a] = placement[10 + a];
+					}
+					/* then the node's map: M (model) + o */
+					for (a = 0; a < 3; a++)
+					{
+						for (c2 = 0; c2 < 3; c2++)
+						{
+							float sum = 0.0f;
+
+							for (k2 = 0; k2 < 3; k2++)
+								sum += maps[node].rotation[3 * a + k2] * model_rotation[3 * k2 + c2];
+							composed[3 * a + c2] = sum;
+						}
+						local_maps[node].offset[a] = maps[node].offset[a] + maps[node].rotation[3 * a] * model_offset[0] +
+							maps[node].rotation[3 * a + 1] * model_offset[1] + maps[node].rotation[3 * a + 2] * model_offset[2];
+					}
+					memcpy(local_maps[node].rotation, composed, sizeof(composed));
+				}
+				if (getenv("HALO_H3_DEBUG"))
+				{
+					/* (its vertices' middle as read, and where each way of placing
+					it puts that middle against its node's origin, the model's) */
+					double sum[3] = { 0, 0, 0 };
+					long used = 0, q;
+					float v[3], o[3], h1[3], h2[3];
+					unsigned short const *strip = (unsigned short const *)buffers[i].indices;
+
+					for (q = first; q < first + count && (unsigned long)q < buffers[i].index_size / 2; q++)
+					{
+						unsigned char const *in = buffers[i].vertices + (unsigned long)buffers[i].stride * strip[q];
+
+						if (strip[q] >= buffers[i].vertex_count)
+							continue;
+						for (a = 0; a < 3; a++)
+							sum[a] += bounds[2 * a] + (float)(unsigned short)read16(in + 2 * a) / 65535.0f * (bounds[2 * a + 1] - bounds[2 * a]);
+						used++;
+					}
+					for (a = 0; a < 3; a++)
+					{
+						v[a] = used ? (float)(sum[a] / used) : 0.0f;
+						o[a] = -(rn[a] * pn[0] + rn[3 + a] * pn[1] + rn[6 + a] * pn[2]);
+					}
+					/* h1: node-local scale R v + P; h2: model scale R v + P */
+					for (a = 0; a < 3; a++)
+						h2[a] = r[3 * a] * v[0] + r[3 * a + 1] * v[1] + r[3 * a + 2] * v[2] + placement[10 + a];
+					for (a = 0; a < 3; a++)
+						h1[a] = rn[a] * (h2[0] - pn[0]) + rn[3 + a] * (h2[1] - pn[1]) + rn[6 + a] * (h2[2] - pn[2]);
+					platform_log("h3 spartan: instance %ld on node %d: subpart %ld+%ld of part %d, scale %.2f; middle as read %.3f %.3f %.3f, "
+						"node at %.3f %.3f %.3f; node-local placing %.3f %.3f %.3f, model placing %.3f %.3f %.3f",
+						b2, (int)node, first, count, (int)part, placement[0], v[0], v[1], v[2], o[0], o[1], o[2], h1[0], h1[1], h1[2], h2[0], h2[1], h2[2]);
+				}
+				if (part >= 0 && part < part_count)
+					mesh_add_range(spartan, &buffers[i], bounds, node, local_maps, (short)node_count, cache, parts, part_count, part_materials[i],
+						mesh_slots[i], mesh_choices[i], part, first, count, placement[0] < 0.0f);
+				free(local_maps);
+			}
+			continue;
+		}
 		if (!h3_cache_read(cache, mesh_addresses[i], MODE_MESH_SIZE, mesh) ||
 			!h3_cache_block(cache, mesh_addresses[i], MODE_PART_SIZE, &part_count, &parts) ||
 			!mesh_add(spartan, &buffers[i], bounds, (short)(signed char)mesh[0x2D], maps, (short)node_count, cache, parts, part_count, part_materials[i],

@@ -136,12 +136,26 @@ enum
 
 /* a Halo 3 model with its graph and collision model: every biped of it
 shares them */
+enum { H3C_DAMAGE_REGIONS = 4 };
+
 struct h3c_species
 {
 	long hlmt, mode, coll, jmad;
 	char name[32];
 	struct h2_graph *graph;
 	short first_biped;          /* (the biped whose model's nodes the graph and collision model are made on) */
+	boolean dumped;             /* (HALO_H3_DUMP_HLMT: its model dumped) */
+	/* (h3pc6) its damage regions: the regions of its model a damage section's
+	response takes to a state its variants draw nothing for - a Brute's
+	helmet and power armor - each this engine's region (0 the body, the
+	rest of the model): h3c_damage_regions_read */
+	short region_count;
+	char region_names[H3C_DAMAGE_REGIONS][32];
+	float region_threshold[H3C_DAMAGE_REGIONS];     /* (its section's vitality, of the body's; 0 none) */
+	boolean region_with_shield[H3C_DAMAGE_REGIONS]; /* (its section takes full damage when the shield is depleted) */
+	boolean region_head[H3C_DAMAGE_REGIONS];        /* (its section headshotable: the head node's region) */
+	unsigned long region_pieces[H3C_DAMAGE_REGIONS][2]; /* (the instance placements its response's instance group takes with it) */
+	char section_names[H3C_DAMAGE_REGIONS][32];
 };
 
 /* a unit in a model variant */
@@ -166,6 +180,7 @@ struct h3c_character
 	unsigned long general, vitality, perception, movement, charge;
 	/* (Halo 3's behaviour blocks, the first up the parents; 0 none) */
 	unsigned long look, engage, evasion, cover, retreat, search, grenades;
+	long berserk_plus1;         /* (h3pc6) its berserk record (h3_ai_berserk_add) + 1, 0 not made yet */
 };
 
 struct h3c_variant
@@ -448,6 +463,474 @@ H2_ALIGN static boolean h3c_graph_make(struct h3_cache *cache, struct h3c_specie
 	return TRUE;
 }
 
+/* (HALO_H3_DUMP_HLMT=1, a debug knob) a unit's model's words, its render
+model's regions and permutations, its variants' regions, permutations and
+their states, its damage info's words - read to find Halo 3's layouts */
+H2_ALIGN static void h3c_dump_words(struct h3_cache *cache, char const *what, unsigned long address, unsigned long size)
+{
+	unsigned long o;
+
+	for (o = 0; o < size; o += 4)
+	{
+		unsigned long w = h3_cache_read32(cache, address + o);
+		char const *text = h3_cache_string(cache, w);
+		float f = h3_cache_readf(cache, address + o);
+
+		platform_log("h3 dump: %s +%03lx: %08lx %g %s", what, o, w, f == f && fabsf(f) < 1e7f && fabsf(f) > 1e-6f ? f : 0.0f,
+			text && text[0] && w ? text : "");
+	}
+}
+
+H2_ALIGN static void h3c_dump_hlmt(struct h3_cache *cache, unsigned long hlmt, long mode_tag)
+{
+	struct h3_cache_tag mode;
+	long count, i, j, k;
+	unsigned long block;
+
+	if (mode_tag != NONE && h3_cache_tag_get(cache, mode_tag, &mode) && h3_cache_block(cache, mode.address + 0xC, 0x10, &count, &block))
+	{
+		for (i = 0; i < count; i++)
+		{
+			long pc;
+			unsigned long pb;
+
+			platform_log("h3 dump: mode region %ld %s", i, h3_cache_string(cache, h3_cache_read32(cache, block + 0x10 * i)));
+			if (h3_cache_block(cache, block + 0x10 * i + 4, 0x18, &pc, &pb))
+			{
+				for (j = 0; j < pc; j++)
+					platform_log("h3 dump:   permutation %ld %s mesh %d count %d", j, h3_cache_string(cache, h3_cache_read32(cache, pb + 0x18 * j)),
+						h3_cache_read16(cache, pb + 0x18 * j + 4), h3_cache_read16(cache, pb + 0x18 * j + 6));
+			}
+		}
+	}
+	if (h3_cache_block(cache, hlmt + 0x64, 0x30, &count, &block))
+	{
+		for (i = 0; i < count; i++)
+		{
+			long rc;
+			unsigned long rb;
+
+			platform_log("h3 dump: variant %ld %s", i, h3_cache_string(cache, h3_cache_read32(cache, block + 0x30 * i)));
+			if (!h3_cache_block(cache, block + 0x30 * i + 0x14, 0x14, &rc, &rb))
+				continue;
+			for (j = 0; j < rc; j++)
+			{
+				long pc;
+				unsigned long pb;
+
+				platform_log("h3 dump:   region %s (model region %d)", h3_cache_string(cache, h3_cache_read32(cache, rb + 0x14 * j)),
+					((unsigned char const *)h3_cache_at(cache, rb + 0x14 * j + 4, 1))[0]);
+				if (!h3_cache_block(cache, rb + 0x14 * j + 8, 0x18, &pc, &pb))
+					continue;
+				for (k = 0; k < pc; k++)
+				{
+					long sc, m;
+					unsigned long sb;
+					unsigned char const *p = h3_cache_at(cache, pb + 0x18 * k, 0x18);
+
+					platform_log("h3 dump:     permutation %s (model %d flags %x) probability %.3f", h3_cache_string(cache, h3_cache_read32(cache, pb + 0x18 * k)),
+						p ? p[4] : -1, p ? p[5] : 0, h3_cache_readf(cache, pb + 0x18 * k + 8));
+					if (!h3_cache_block(cache, pb + 0x18 * k + 0xC, 0x20, &sc, &sb))
+						continue;
+					for (m = 0; m < sc; m++)
+					{
+						unsigned char const *q = h3_cache_at(cache, sb + 0x20 * m, 0x20);
+
+						platform_log("h3 dump:       state %s model permutation %d flags %x state %d probability %.3f",
+							h3_cache_string(cache, h3_cache_read32(cache, sb + 0x20 * m)), q ? (signed char)q[4] : -1, q ? q[5] : 0,
+							h3_cache_read16(cache, sb + 0x20 * m + 6), h3_cache_readf(cache, sb + 0x20 * m + 0x1C));
+					}
+				}
+			}
+		}
+	}
+	if (mode_tag != NONE && h3_cache_tag_get(cache, mode_tag, &mode))
+	{
+		platform_log("h3 dump: mode instance mesh %ld", (long)h3_cache_read32(cache, mode.address + 0x1C));
+		if (h3_cache_block(cache, mode.address + 0x20, 0x3C, &count, &block))
+		{
+			for (i = 0; i < count; i++)
+				platform_log("h3 dump: mode instance %ld %s node %ld scale %.2f at %.3f %.3f %.3f", i,
+					h3_cache_string(cache, h3_cache_read32(cache, block + 0x3C * i)), (long)h3_cache_read32(cache, block + 0x3C * i + 4),
+					h3_cache_readf(cache, block + 0x3C * i + 8), h3_cache_readf(cache, block + 0x3C * i + 0x30),
+					h3_cache_readf(cache, block + 0x3C * i + 0x34), h3_cache_readf(cache, block + 0x3C * i + 0x38));
+		}
+	}
+	if (h3_cache_block(cache, hlmt + 0x70, 0x18, &count, &block))
+	{
+		for (i = 0; i < count; i++)
+		{
+			long mc;
+			unsigned long mb;
+
+			platform_log("h3 dump: hlmt instance group %ld %s choice %ld", i, h3_cache_string(cache, h3_cache_read32(cache, block + 0x18 * i)),
+				(long)h3_cache_read32(cache, block + 0x18 * i + 4));
+			if (h3_cache_block(cache, block + 0x18 * i + 8, 0x14, &mc, &mb))
+			{
+				for (j = 0; j < mc; j++)
+					platform_log("h3 dump:   member subgroup %ld instances %s probability %.2f masks %08lx %08lx", (long)h3_cache_read32(cache, mb + 0x14 * j),
+						h3_cache_string(cache, h3_cache_read32(cache, mb + 0x14 * j + 4)), h3_cache_readf(cache, mb + 0x14 * j + 8),
+						h3_cache_read32(cache, mb + 0x14 * j + 0xC), h3_cache_read32(cache, mb + 0x14 * j + 0x10));
+			}
+		}
+	}
+	if (h3_cache_block(cache, hlmt + 0x7C, 0x14, &count, &block))
+	{
+		for (i = 0; i < count; i++)
+			platform_log("h3 dump: hlmt material %ld %s section %d material %s", i, h3_cache_string(cache, h3_cache_read32(cache, block + 0x14 * i)),
+				h3_cache_read16(cache, block + 0x14 * i + 6), h3_cache_string(cache, h3_cache_read32(cache, block + 0x14 * i + 0xC)));
+	}
+	if (h3_cache_block(cache, hlmt + 0x88, 4, &count, &block) && count > 0)
+	{
+		long sc;
+		unsigned long sb;
+
+		h3c_dump_words(cache, "damage info", block, 0xA4);
+		if (h3_cache_block(cache, block + 0x68, 4, &sc, &sb))
+		{
+			unsigned long section_size = (unsigned long)(getenv("HALO_H3_DUMP_SECTION") ? atoi(getenv("HALO_H3_DUMP_SECTION")) : 0x2C);
+
+			h3c_dump_words(cache, "damage sections", sb, section_size * (unsigned long)sc);
+			for (i = 0; i < sc; i++)
+			{
+				long rc;
+				unsigned long rb;
+
+				if (h3_cache_block(cache, sb + section_size * (unsigned long)i + 0xC, 4, &rc, &rb) && rc > 0)
+				{
+					char what[64];
+
+					snprintf(what, sizeof(what), "section %ld (%s) responses %ld", i, h3_cache_string(cache, h3_cache_read32(cache, sb + section_size * (unsigned long)i)), rc);
+					h3c_dump_words(cache, what, rb, 0x88 * (unsigned long)rc);
+				}
+			}
+		}
+	}
+}
+
+/* ---------- private code: damage regions (h3pc6)
+
+A Halo 3 character's armor that comes off - a Brute's helmet and power
+armor - read from its model (hlmt), as Halo 3 draws and takes it:
+- its damage info (0x88, 0xA4 each): sections 0x68 (0x2C each: name, flags
+  4 - bit 7 headshotable, bit 9 takes full damage when the shield is
+  depleted -, vitality 8, instant responses 0xC, 0x88 each: region 0x40 and
+  its new state 0x44, a second region 0x48 / 0x4C, the instance group it
+  destroys 0x50);
+- its variants (0x64, 0x30 each): regions 0x14 (0x14 each: name,
+  permutations 8 - 0x18 each: name, states 0xC, 0x20 each: model
+  permutation 4 (-1 none drawn), state 6), instance group 0x2C;
+- its instance groups (0x70, 0x18 each: name, choice 4 - 0 one member by
+  probability, 1 all -, members 8, 0x1C each: subgroup 0, probability 8,
+  placement masks 0xC): the render model's instance placements drawn - a
+  Brute's shoulder, thigh, knee and shin guards, gauntlets, hand guards.
+Made as this engine's: each region a response takes to a state its
+variants draw nothing for is a region of the biped's model (0 the body)
+with a "~damaged" permutation that draws nothing, the pieces its response's
+instance group destroys in it; the collision model's region of that name,
+its threshold the section's vitality (of the body's), the head node's when
+the section is headshotable, flagged when the section takes full damage
+as the shield is depleted (damage.c: destroyed with it - a Brute's armor
+and helmet as its power armor goes). The one-of instance groups are chosen
+once a variant. HALO_H3_DAMAGE_REGIONS=0: one region, no pieces, nothing
+popped (as before). */
+
+/* a look's ("region=permutation,...") value for key, the last one named */
+H2_ALIGN static boolean h3c_look_value(char const *look, char const *key, char *out, unsigned long size)
+{
+	char const *at = look;
+	unsigned long length = (unsigned long)strlen(key);
+	boolean found = FALSE;
+
+	while (at && *at)
+	{
+		char const *comma = strchr(at, ',');
+		unsigned long item = comma ? (unsigned long)(comma - at) : (unsigned long)strlen(at);
+
+		if (item > length + 1 && at[length] == '=' && !strncmp(at, key, length) && item - length - 1 < size)
+		{
+			memcpy(out, at + length + 1, item - length - 1);
+			out[item - length - 1] = 0;
+			found = TRUE;
+		}
+		at = comma ? comma + 1 : NULL;
+	}
+	return found;
+}
+
+H2_ALIGN static boolean h3c_damage_regions_wanted(void)
+{
+	char const *setting = getenv("HALO_H3_DAMAGE_REGIONS");
+
+	return !h3c_odst() && (!setting || atoi(setting) != 0);
+}
+
+/* an instance group's placements into mask (all: every member, whatever
+its choice; seed: the one-of choices') */
+H2_ALIGN static void h3c_group_mask(struct h3_cache *cache, unsigned long hlmt, long group, boolean all, unsigned long *seed,
+	unsigned long mask[2], int depth)
+{
+	long count, member_count, k, chosen = NONE;
+	unsigned long groups, members, at;
+
+	if (depth > 8 || group < 0 || !h3_cache_block(cache, hlmt + 0x70, 0x18, &count, &groups) || group >= count)
+		return;
+	at = groups + 0x18 * (unsigned long)group;
+	if (!h3_cache_block(cache, at + 8, 0x1C, &member_count, &members) || member_count < 1)
+		return;
+	if (!all && h3_cache_read32(cache, at + 4) == 0)
+	{
+		float total = 0.0f, roll;
+
+		for (k = 0; k < member_count; k++)
+			total += h3c_real(cache, members + 0x1C * (unsigned long)k + 8, 0.0f);
+		*seed = *seed * 1103515245UL + 12345UL;
+		roll = (float)((*seed >> 8) & 0xFFFF) / 65536.0f * (total > 1.0f ? total : 1.0f);
+		for (k = 0; k < member_count && chosen == NONE; k++)
+		{
+			float probability = h3c_real(cache, members + 0x1C * (unsigned long)k + 8, 0.0f);
+
+			if (roll < probability)
+				chosen = k;
+			roll -= probability;
+		}
+		/* (the probabilities short of one: none of them, that often) */
+		if (chosen == NONE)
+			return;
+	}
+	for (k = 0; k < member_count; k++)
+	{
+		unsigned long member = members + 0x1C * (unsigned long)k;
+		long subgroup = (long)h3_cache_read32(cache, member);
+
+		if (chosen != NONE && k != chosen)
+			continue;
+		if (subgroup >= 0)
+			h3c_group_mask(cache, hlmt, subgroup, all, seed, mask, depth + 1);
+		else
+		{
+			mask[0] |= h3_cache_read32(cache, member + 0xC);
+			mask[1] |= h3_cache_read32(cache, member + 0x10);
+		}
+	}
+}
+
+/* a model variant's address (0: none of that name) */
+H2_ALIGN static unsigned long h3c_variant_at(struct h3_cache *cache, unsigned long hlmt, char const *variant)
+{
+	long count, i;
+	unsigned long variants;
+
+	if (!h3_cache_block(cache, hlmt + H3C_HLMT_VARIANTS, H3C_VARIANT_SIZE, &count, &variants))
+		return 0;
+	for (i = 0; i < count; i++)
+	{
+		char const *name = h3_cache_string(cache, h3_cache_read32(cache, variants + H3C_VARIANT_SIZE * (unsigned long)i));
+
+		if (name && !strcmp(name, variant))
+			return variants + H3C_VARIANT_SIZE * (unsigned long)i;
+	}
+	return 0;
+}
+
+/* whether a variant's region (its first permutation) draws nothing in a
+damage state (a state of its with no model permutation) */
+H2_ALIGN static boolean h3c_variant_region_gone(struct h3_cache *cache, unsigned long variant, char const *region)
+{
+	long count, i, permutation_count, state_count, k;
+	unsigned long regions, permutations, states;
+
+	if (!variant || !h3_cache_block(cache, variant + 0x14, H3C_VARIANT_REGION_SIZE, &count, &regions))
+		return FALSE;
+	for (i = 0; i < count; i++)
+	{
+		unsigned long at = regions + H3C_VARIANT_REGION_SIZE * (unsigned long)i;
+		char const *name = h3_cache_string(cache, h3_cache_read32(cache, at));
+
+		if (!name || strcmp(name, region) || !h3_cache_block(cache, at + 8, H3C_VARIANT_PERMUTATION_SIZE, &permutation_count, &permutations) ||
+			permutation_count < 1 || !h3_cache_block(cache, permutations + 0xC, 0x20, &state_count, &states))
+		{
+			continue;
+		}
+		for (k = 0; k < state_count; k++)
+		{
+			unsigned char const *state = h3_cache_at(cache, states + 0x20 * (unsigned long)k, 8);
+
+			if (state && (signed char)state[4] < 0 && read16(state + 6) >= 1)
+				return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+/* a species' damage regions from its model's damage sections */
+H2_ALIGN static void h3c_damage_regions_read(struct h3_cache *cache, struct h3c_species *species, unsigned long hlmt)
+{
+	long info_count, section_count, i, k, response_count;
+	unsigned long info, sections, responses;
+	int side;
+
+	species->region_count = 1;
+	snprintf(species->region_names[0], 32, "body");
+	if (!h3c_damage_regions_wanted() || !h3_cache_block(cache, hlmt + 0x88, 0xA4, &info_count, &info) || info_count < 1 ||
+		!h3_cache_block(cache, info + 0x68, 0x2C, &section_count, &sections))
+	{
+		return;
+	}
+	for (i = 0; i < section_count; i++)
+	{
+		unsigned long section = sections + 0x2C * (unsigned long)i;
+		unsigned long flags = h3_cache_read32(cache, section + 4);
+		float vitality = h3c_real(cache, section + 8, 0.0f);
+
+		if (!h3_cache_block(cache, section + 0xC, 0x88, &response_count, &responses))
+			continue;
+		for (k = 0; k < response_count; k++)
+		{
+			unsigned long response = responses + 0x88 * (unsigned long)k;
+			short group = h3_cache_read16(cache, response + 0x50);
+
+			for (side = 0; side < 2; side++)
+			{
+				char const *name = h3_cache_string(cache, h3_cache_read32(cache, response + (side ? 0x48 : 0x40)));
+				short state = h3_cache_read16(cache, response + (side ? 0x4C : 0x44)), r;
+
+				/* (a section that goes with the shield, or takes an instance
+				group of pieces with it: a Brute's power armor and helmet. A
+				Marine's and a Grunt's helmet sections are left as they were -
+				made a region, a Marine's helmet went undrawn in Sierra 117's
+				opening views, cause not found) */
+				if (!name || !name[0] || state < 1 || (!(flags & (1UL << 9)) && group < 0))
+					continue;
+				for (r = 1; r < species->region_count && strcmp(species->region_names[r], name); r++)
+					;
+				if (r == species->region_count)
+				{
+					if (species->region_count >= H3C_DAMAGE_REGIONS)
+						continue;
+					species->region_count++;
+					snprintf(species->region_names[r], 32, "%s", name);
+					snprintf(species->section_names[r], 32, "%s", h3_cache_string(cache, h3_cache_read32(cache, section)));
+					species->region_threshold[r] = vitality > 0.0f && vitality < 1.0f ? vitality : 0.0f;
+				}
+				species->region_with_shield[r] |= (flags & (1UL << 9)) != 0;
+				species->region_head[r] |= (flags & (1UL << 7)) != 0;
+				if (!side && group >= 0)
+				{
+					unsigned long seed = 0;
+
+					h3c_group_mask(cache, hlmt, group, TRUE, &seed, species->region_pieces[r], 0);
+				}
+			}
+		}
+	}
+	for (i = 1; i < species->region_count; i++)
+		platform_log("h3 characters: %s: damage region %ld %s (section %s): threshold %.2f%s%s, pieces %08lx:%08lx", species->name, i,
+			species->region_names[i], species->section_names[i], species->region_threshold[i],
+			species->region_with_shield[i] ? ", gone with the shield" : "", species->region_head[i] ? ", the head's" : "",
+			species->region_pieces[i][0], species->region_pieces[i][1]);
+}
+
+/* the biped's model in its species' damage regions: region 0 the body and
+what no damage takes, each other region its mesh and pieces - in its
+"base" permutation alone where the variant draws nothing once it is
+damaged, its "~damaged" none. FALSE: not made so */
+H2_ALIGN static boolean h3c_biped_regions_add(struct build *build, struct h3_cache *cache, struct h3c_species const *species,
+	struct h3c_biped *biped, unsigned long hlmt, char const *look)
+{
+	struct h3_cache_tag mode;
+	unsigned long variant = h3c_variant_at(cache, hlmt, biped->variant), mode_regions, mask[2] = { 0, 0 }, taken[2] = { 0, 0 };
+	unsigned long seed = 2166136261UL;
+	long mode_region_count = 0, i, k, before;
+	char names[16][32];
+	short r;
+	boolean any = FALSE;
+
+	if (!h3_cache_tag_get(cache, species->mode, &mode) || !h3_cache_block(cache, mode.address + 0xC, 0x10, &mode_region_count, &mode_regions))
+		return FALSE;
+	if (mode_region_count > 16)
+		mode_region_count = 16;
+	for (i = 0; i < mode_region_count; i++)
+		snprintf(names[i], 32, "%s", h3_cache_string(cache, h3_cache_read32(cache, mode_regions + 0x10 * (unsigned long)i)));
+	/* (the variant's pieces: its one-of choices by its name) */
+	for (k = 0; biped->variant[k]; k++)
+		seed = (seed ^ (unsigned char)biped->variant[k]) * 16777619UL;
+	if (variant)
+		h3c_group_mask(cache, hlmt, (long)h3_cache_read32(cache, variant + 0x2C), FALSE, &seed, mask, 0);
+	for (r = 1; r < species->region_count; r++)
+	{
+		taken[0] |= species->region_pieces[r][0];
+		taken[1] |= species->region_pieces[r][1];
+	}
+	for (r = 0; r < species->region_count; r++)
+	{
+		char region_look[640], wanted[48];
+		long length = 0, made_region;
+		boolean gone = r > 0 && h3c_variant_region_gone(cache, variant, species->region_names[r]);
+		unsigned long pieces[2];
+		int pass;
+
+		made_region = h2w_model_region(&biped->model, species->region_names[r]);
+		if (made_region == NONE)
+			return FALSE;
+		if (r > 0)
+			h2w_model_permutation(&biped->model, made_region, "~damaged");
+		for (pass = 0; pass < 2; pass++)
+		{
+			long markers = biped->model.marker_count;
+
+			/* (pass 0: its regions' meshes and, in region 0, the pieces no
+			damage takes; pass 1: the pieces its response takes) */
+			length = 0;
+			region_look[0] = 0;
+			if (r == 0 && pass == 0)
+			{
+				length = snprintf(region_look, sizeof(region_look), "%s", look);
+				for (k = 1; k < species->region_count; k++)
+					length += snprintf(region_look + length, sizeof(region_look) - (size_t)length, "%s%s=-", length ? "," : "",
+						species->region_names[k]);
+				pieces[0] = mask[0] & ~taken[0];
+				pieces[1] = mask[1] & ~taken[1];
+			}
+			else if (r == 0)
+				continue;
+			else
+			{
+				for (k = 0; k < mode_region_count; k++)
+				{
+					if (pass == 0 && !strcmp(names[k], species->region_names[r]) && h3c_look_value(look, names[k], wanted, sizeof(wanted)))
+						length += snprintf(region_look + length, sizeof(region_look) - (size_t)length, "%s%s=%s", length ? "," : "", names[k], wanted);
+					else
+						length += snprintf(region_look + length, sizeof(region_look) - (size_t)length, "%s%s=-", length ? "," : "", names[k]);
+				}
+				pieces[0] = pass ? mask[0] & species->region_pieces[r][0] : 0;
+				pieces[1] = pass ? mask[1] & species->region_pieces[r][1] : 0;
+				if (pass == 0 && !h3c_look_value(look, species->region_names[r], wanted, sizeof(wanted)))
+					continue;
+				if (pass == 1 && !pieces[0] && !pieces[1])
+					continue;
+			}
+			if (pieces[0] || pieces[1])
+				length += snprintf(region_look + length, sizeof(region_look) - (size_t)length, ",instances=%08lx:%08lx", pieces[0], pieces[1]);
+			before = biped->model.made.part_count;
+			if (h3w_model_add_look(build, &biped->model, cache, species->mode, NULL, NULL, region_look, H2W_MAXIMUM_NODES))
+				any = TRUE;
+			/* (the markers once, the first read's) */
+			if (r > 0 || pass > 0)
+				biped->model.marker_count = markers;
+			for (k = before; k < biped->model.made.part_count; k++)
+			{
+				biped->model.made.parts[k].region = (unsigned char)made_region;
+				biped->model.made.parts[k].permutation = (unsigned char)(r == 0 ? 0 : pass == 1 || gone ? 0 : MODEL_PERMUTATION_ALL);
+			}
+			if (getenv("HALO_H3_AI_DEBUG"))
+				platform_log("h3 characters: %s: region %d %s pass %d: look '%s': %ld parts%s", biped->name, (int)r, species->region_names[r], pass,
+					region_look, biped->model.made.part_count - before, gone ? " (gone when damaged)" : "");
+		}
+	}
+	return any;
+}
+
 /* the biped of a Halo 3 unit in a model variant (made the first time);
 NONE if it cannot be */
 H2_ALIGN static short h3c_biped_for(struct build *build, struct h3_cache *cache, long bipd, char const *variant)
@@ -515,6 +998,12 @@ H2_ALIGN static short h3c_biped_for(struct build *build, struct h3_cache *cache,
 	snprintf(biped->variant, sizeof(biped->variant), "%s", variant);
 	snprintf(biped->name, sizeof(biped->name), "%s %s", species->name, variant[0] ? variant : "default");
 	h3c_look(cache, ht.address, variant, look, sizeof(look));
+	if (getenv("HALO_H3_DUMP_HLMT") && species->first_biped == NONE && !species->dumped)
+	{
+		species->dumped = TRUE;
+		platform_log("h3 dump: %s (%s)", species->name, path);
+		h3c_dump_hlmt(cache, ht.address, species->mode);
+	}
 	h2w_model_begin(&biped->model);
 	biped->model.regioned = FALSE;
 	{
@@ -523,7 +1012,10 @@ H2_ALIGN static short h3c_biped_for(struct build *build, struct h3_cache *cache,
 		snprintf(unit, sizeof(unit), "the Halo 3 character %s (its model and graph)", biped->name);
 		h2_build_heap_unit(unit);
 	}
-	if (!h3w_model_add_look(build, &biped->model, cache, species->mode, NULL, NULL, look[0] ? look : NULL, H2W_MAXIMUM_NODES) ||
+	if (!species->region_count)
+		h3c_damage_regions_read(cache, species, ht.address);
+	if (!(species->region_count > 1 ? h3c_biped_regions_add(build, cache, species, biped, ht.address, look) :
+		h3w_model_add_look(build, &biped->model, cache, species->mode, NULL, NULL, look[0] ? look : NULL, H2W_MAXIMUM_NODES)) ||
 		!h2w_model_finish(build, &biped->model))
 	{
 		platform_log("h3 characters: %s: its model could not be read: not made", biped->name);
@@ -1019,6 +1511,43 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 		}
 		h3c.squad_count++;
 	}
+	/* (a test knob, HALO_H3_AI_ALL_VARIANTS=1 or a model's name: every variant of each model (or that one)
+made, each biped tag there for @biped - h3\\characters\\<model> <variant>:
+the ranks' shots) */
+	if (getenv("HALO_H3_AI_ALL_VARIANTS") && getenv("HALO_H3_AI_ALL_VARIANTS")[0])
+	{
+		char const *only = getenv("HALO_H3_AI_ALL_VARIANTS");
+		short species_count = h3c.species_count, k;
+
+		for (k = 0; k < species_count; k++)
+		{
+			struct h3_cache_tag ht;
+			long count, v;
+			unsigned long variants;
+			short b, bipd_from = NONE;
+
+			for (b = 0; b < h3c.biped_count && bipd_from == NONE; b++)
+			{
+				if (h3c.bipeds[b]->species == k)
+					bipd_from = b;
+			}
+			/* (a name: that model's alone - "brute") */
+			if (strcmp(only, "1") && strcmp(h3c.species[k].name, only))
+				continue;
+			if (bipd_from == NONE || !h3_cache_tag_get(cache, h3c.species[k].hlmt, &ht) ||
+				!h3_cache_block(cache, ht.address + H3C_HLMT_VARIANTS, H3C_VARIANT_SIZE, &count, &variants))
+			{
+				continue;
+			}
+			for (v = 0; v < count; v++)
+			{
+				char const *name = h3_cache_string(cache, h3_cache_read32(cache, variants + H3C_VARIANT_SIZE * (unsigned long)v));
+
+				if (name && name[0])
+					h3c_biped_for(build, cache, h3c.bipeds[bipd_from]->bipd, name);
+			}
+		}
+	}
 	h3c.gathered = h3c.squad_count > 0;
 	platform_log("h3 characters: %s: %d of %ld squads in this level (%ld in other BSPs, %ld vehicles' crews, %ld starting locations of "
 		"characters not made), %d characters, %d actor variants, %d bipeds of %d models, %.0f ms", h3_cache_name(cache), (int)h3c.squad_count,
@@ -1250,6 +1779,33 @@ H2_ALIGN static boolean h3c_collision_write(struct region *r, unsigned long inst
 				}
 				write16(region_at(r, node + 0x20), 0);
 				kept++;
+			}
+		}
+	}
+	/* (h3pc6) its damage regions (h3c_damage_regions_read): the body's,
+then each region a damage section's response takes, its threshold the
+section's vitality, flagged (bit 16, damage.c) when it goes with the
+shield; a headshotable section's region the head node's */
+	if (species->region_count > 1)
+	{
+		unsigned long out = region_block(r, root + offsetof(struct collision_model, resistance.regions), species->region_count, 0x54);
+		short k;
+
+		for (k = 0; k < species->region_count && !r->b.failed; k++)
+		{
+			unsigned char *o = region_at(r, out + 0x54 * (unsigned long)k);
+
+			snprintf((char *)o, 32, "%s", species->region_names[k]);
+			write32(o + 0x20, species->region_with_shield[k] ? 1UL << 16 : 0);
+			writef(o + 0x28, species->region_threshold[k]);
+			region_reference(r, out + 0x54 * (unsigned long)k + 0x38, 'effe', 0xFFFFFFFFUL);
+			if (species->region_head[k])
+			{
+				for (i = 0; i < model->node_count; i++)
+				{
+					if (!strcmp(model->nodes[i].name, "head") && (short)read16(region_at(r, nodes + 64 * (unsigned long)i + 0x20)) >= 0)
+						write16(region_at(r, nodes + 64 * (unsigned long)i + 0x20), (unsigned short)k);
+				}
 			}
 		}
 	}
@@ -1586,6 +2142,35 @@ H2_ALIGN static void h3c_variant_write(struct h3c_character const *c, long weapo
 
 	v->flags = 0;
 	v->unused[0] = v->unused[1] = 0;
+	/* (h3pc6) its berserk values, the character's charge properties (h3_ai.c's
+	rules; HALO_H3_BERSERK=0: none) */
+	v->unused[2] = 0;
+	if (c->charge && !(getenv("HALO_H3_BERSERK") && !atoi(getenv("HALO_H3_BERSERK"))))
+	{
+		struct h3c_character *character = (struct h3c_character *)c;
+
+		if (!character->berserk_plus1)
+		{
+			float shield_chance[2], shield_range[2];
+			short most[4] = { 0, 0, 0, 0 }, k;
+			long limit_count = 0;
+			unsigned long limits = 0;
+
+			shield_chance[0] = h3c_real(cache, c->charge + 0x3C, 0.0f);
+			shield_chance[1] = h3c_real(cache, c->charge + 0x40, 0.0f);
+			shield_range[0] = h3c_real(cache, c->charge + 0x44, 0.0f);
+			shield_range[1] = h3c_real(cache, c->charge + 0x48, 0.0f);
+			if (h3_cache_block(cache, c->charge + 0x70, 6, &limit_count, &limits))
+			{
+				for (k = 0; k < 4 && k < limit_count; k++)
+					most[k] = h3_cache_read16(cache, limits + 6 * (unsigned long)k + 2);
+			}
+			character->berserk_plus1 = 1 + h3_ai_berserk_add(tag_short_name(c->name), h3c_real(cache, c->charge + 0x38, 0.0f), shield_chance,
+				shield_range, h3c_real(cache, c->charge + 0x5C, 0.0f), most, h3c_real(cache, c->vitality ? c->vitality + 4 : 0, 0.0f));
+		}
+		if (character->berserk_plus1 > 0)
+			v->unused[2] = H3_AI_BERSERK_MARK | (unsigned long)(character->berserk_plus1 - 1);
+	}
 	v->movement_switching.movement_type = 0;
 	v->movement_switching.initial_crouch_chance = 0.0f;
 	v->movement_switching.crouch_time_lower_bound = 1.0f;

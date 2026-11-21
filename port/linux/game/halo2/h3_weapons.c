@@ -744,6 +744,18 @@ H2_ALIGN static boolean h3w_model_add_look(struct build *build, struct h2w_model
 
 			parents[i] = c ? read16(c + 4) : NONE;
 			dropped[i] = FALSE;
+			/* (h3pc6: a node m has already - a model read again for another of
+			its regions, h3_characters.c - is no new one: counted, it let the
+			read's head and hands go to their parents, a Marine's helmet left
+			on his neck) */
+			if (c && !(getenv("HALO_H3_DAMAGE_REGIONS") && !atoi(getenv("HALO_H3_DAMAGE_REGIONS"))))
+			{
+				char name[32];
+
+				h3w_name(cache, read32(c), name, sizeof(name));
+				if (h2w_model_node(m, name) != NONE)
+					kept--;
+			}
 		}
 		while (node_limit > 0 && kept > node_limit)
 		{

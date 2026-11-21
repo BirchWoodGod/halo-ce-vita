@@ -16,6 +16,7 @@ Halo 3's own AI data at run time (see h3_ai.h).
 #include "physics/collisions.h"
 #include "ai/ai.h"
 #include "ai/actors.h"
+#include "ai/props.h"
 #include "ai/actor_definitions.h"
 #include "ai/ai_scenario_definitions.h"
 #include "scenario/scenario.h"
@@ -67,6 +68,43 @@ static struct
 	short old;
 } h3a = { .log = -1, .old = -1 };
 
+/* (h3pc6) Halo 3's berserking, from its characters' charge properties
+(h3_characters.c h3_ai_berserk_add): an actor goes berserk - this
+engine's berserk, actor_berserk: its roar (a Halo 3 graph's go_berserk,
+h2_animation.c) and its charge - when
+- its shield goes down (a Brute's power armor) with its target within the
+  shield-down ranges: by the shield-down chance, its bounds' lower on
+  easy to the upper on legendary;
+- its squad's leader dies: by the leader-abandoned chance, once (the
+  leader: the living actor of its encounter with the most body vitality,
+  more than its own - a captain or chieftain over minors; a stand-in for
+  Halo 3's squad leader, which is its own data);
+no more berserking at once than the difficulty's most, and none sooner
+than the cooldown after the last one began. HALO_H3_BERSERK=0: none of it
+(this engine's own berserk rules alone, as before) */
+enum { H3A_MAXIMUM_BERSERKS = 48 };
+
+static struct
+{
+	struct h3a_berserk
+	{
+		char name[64];
+		float leader_chance, shield_chance[2], shield_range[2], cooldown, body_vitality;
+		short most[4];
+	} records[H3A_MAXIMUM_BERSERKS];
+	short count;
+	struct
+	{
+		long actor_index;
+		boolean shield_was_down, leader_seen, leader_rolled;
+		long encounter;
+	} actors[MAXIMUM_ACTORS];
+	long last_start_tick;
+	unsigned long seed;
+	long shield_rolls, shield_starts, leader_rolls, leader_starts, refused_most;
+	short wanted;   /* -1 not asked */
+} h3b = { .wanted = -1, .last_start_tick = -100000, .seed = 0x1234567UL };
+
 static boolean h3a_log(void)
 {
 	if (h3a.log < 0)
@@ -76,9 +114,185 @@ static boolean h3a_log(void)
 
 /* ---------- the sources */
 
+H2_ALIGN long h3_ai_berserk_add(char const *name, float leader_chance, float const shield_chance[2], float const shield_range[2], float cooldown,
+	short const most[4], float body_vitality)
+{
+	struct h3a_berserk *b;
+
+	if (h3b.count >= H3A_MAXIMUM_BERSERKS)
+		return NONE;
+	b = &h3b.records[h3b.count];
+	memset(b, 0, sizeof(*b));
+	snprintf(b->name, sizeof(b->name), "%s", name ? name : "?");
+	b->leader_chance = leader_chance;
+	memcpy(b->shield_chance, shield_chance, sizeof(b->shield_chance));
+	memcpy(b->shield_range, shield_range, sizeof(b->shield_range));
+	b->cooldown = cooldown;
+	memcpy(b->most, most, sizeof(b->most));
+	b->body_vitality = body_vitality;
+	platform_log("h3 berserk: %d %s: leader abandoned %.2f, shield down %.2f..%.2f within %.1f..%.1f wu, cooldown %.1f s, most %d %d %d %d",
+		(int)h3b.count, b->name, b->leader_chance, b->shield_chance[0], b->shield_chance[1], b->shield_range[0], b->shield_range[1],
+		b->cooldown, (int)most[0], (int)most[1], (int)most[2], (int)most[3]);
+	return h3b.count++;
+}
+
+/* the berserk record of an actor's variant (NULL none) */
+H2_ALIGN static struct h3a_berserk const *h3a_berserk_of(struct actor_datum const *actor)
+{
+	struct actor_variant_definition const *variant;
+	unsigned long mark;
+
+	if (actor->meta.variant_definition_index == NONE)
+		return NULL;
+	variant = actor_variant_definition_get(actor->meta.variant_definition_index);
+	mark = variant->unused[2];
+	if ((mark & 0xFF000000UL) != H3_AI_BERSERK_MARK || (long)(mark & 0xFFFF) >= h3b.count)
+		return NULL;
+	return &h3b.records[mark & 0xFFFF];
+}
+
+H2_ALIGN static float h3a_random(void)
+{
+	h3b.seed = h3b.seed * 1103515245UL + 12345UL;
+	return (float)((h3b.seed >> 8) & 0xFFFF) / 65536.0f;
+}
+
+H2_ALIGN static void h3a_berserk_update(void)
+{
+	struct data_iterator iterator;
+	struct actor_datum *actor;
+	long tick = (long)game_time_get(), berserking = 0;
+	short difficulty = game_difficulty_level_get();
+
+	if (h3b.wanted < 0)
+		h3b.wanted = !(getenv("HALO_H3_BERSERK") && !atoi(getenv("HALO_H3_BERSERK")));
+	if (!h3b.wanted || !h3b.count || !h3_level_direct_loaded())
+		return;
+	if (difficulty < 0)
+		difficulty = 0;
+	if (difficulty > 3)
+		difficulty = 3;
+	data_iterator_new(&iterator, actor_data);
+	while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (actor->emotions.berserk)
+			berserking++;
+	}
+	data_iterator_new(&iterator, actor_data);
+	while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index);
+		struct h3a_berserk const *b = h3a_berserk_of(actor);
+		struct object_datum *unit;
+		boolean shield_down, leader_alive = FALSE, roll_leader = FALSE, roll_shield = FALSE;
+		float chance = 0.0f;
+		char const *why = NULL;
+
+		if (absolute < 0 || absolute >= MAXIMUM_ACTORS || !b || actor->meta.unit_index == NONE ||
+			!(unit = object_try_and_get(actor->meta.unit_index)) || TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+		{
+			continue;
+		}
+		if (h3b.actors[absolute].actor_index != iterator.datum_index)
+		{
+			memset(&h3b.actors[absolute], 0, sizeof(h3b.actors[absolute]));
+			h3b.actors[absolute].actor_index = iterator.datum_index;
+			h3b.actors[absolute].shield_was_down = TRUE;
+		}
+		/* its shield down now, up before (a unit with none never) */
+		shield_down = unit->object.maximum_shield_vitality > 0.0f && TEST_FLAG(unit->object.damage_flags, _object_shield_depleted_bit);
+		if (shield_down && !h3b.actors[absolute].shield_was_down && b->shield_chance[1] > 0.0f)
+			roll_shield = TRUE;
+		h3b.actors[absolute].shield_was_down = shield_down || unit->object.maximum_shield_vitality <= 0.0f;
+		/* its leader: a living actor of its encounter of more body vitality */
+		if (b->leader_chance > 0.0f && actor->meta.encounter_index != NONE && !h3b.actors[absolute].leader_rolled)
+		{
+			struct data_iterator others;
+			struct actor_datum *other;
+
+			data_iterator_new(&others, actor_data);
+			while ((other = (struct actor_datum *)data_iterator_next(&others)) != NULL && !leader_alive)
+			{
+				struct h3a_berserk const *ob;
+				struct object_datum *other_unit;
+
+				if (other == actor || other->meta.encounter_index != actor->meta.encounter_index || other->meta.unit_index == NONE ||
+					!(other_unit = object_try_and_get(other->meta.unit_index)) || TEST_FLAG(other_unit->object.damage_flags, _object_dead_bit))
+				{
+					continue;
+				}
+				ob = h3a_berserk_of(other);
+				if (other_unit->object.maximum_body_vitality > unit->object.maximum_body_vitality + 1.0f || (ob && ob->body_vitality > b->body_vitality + 1.0f))
+					leader_alive = TRUE;
+			}
+			if (leader_alive)
+				h3b.actors[absolute].leader_seen = TRUE;
+			else if (h3b.actors[absolute].leader_seen)
+				roll_leader = TRUE;
+		}
+		if (actor->emotions.berserk || (!roll_shield && !roll_leader))
+			continue;
+		if (roll_leader)
+		{
+			h3b.actors[absolute].leader_rolled = TRUE;
+			h3b.leader_rolls++;
+			chance = b->leader_chance;
+			why = "its leader died";
+		}
+		else
+		{
+			real distance = -1.0f;
+
+			if (actor->target.target_prop_index != NONE)
+				distance = prop_get(actor->target.target_prop_index)->distance;
+			if (distance < b->shield_range[0] || distance > b->shield_range[1])
+			{
+				static long logged;
+
+				if (logged++ < 16)
+					platform_log("h3 berserk: tick %ld: actor %08lx (%s): its shield went down, its target at %.1f wu (not within %.1f..%.1f)",
+						tick, (unsigned long)iterator.datum_index, b->name, distance, b->shield_range[0], b->shield_range[1]);
+				continue;
+			}
+			h3b.shield_rolls++;
+			chance = b->shield_chance[0] + (b->shield_chance[1] - b->shield_chance[0]) * (float)difficulty / 3.0f;
+			why = "its shield went down";
+		}
+		if (h3a_random() >= chance)
+		{
+			static long logged;
+
+			if (logged++ < 16)
+				platform_log("h3 berserk: tick %ld: actor %08lx (%s): %s, not this time (chance %.2f)", tick, (unsigned long)iterator.datum_index,
+					b->name, why, chance);
+			continue;
+		}
+		if (berserking >= b->most[difficulty] || tick - h3b.last_start_tick < (long)(b->cooldown * TICKS_PER_SECOND))
+		{
+			h3b.refused_most++;
+			continue;
+		}
+		actor_berserk(iterator.datum_index, TRUE);
+		berserking++;
+		h3b.last_start_tick = tick;
+		if (roll_leader)
+			h3b.leader_starts++;
+		else
+			h3b.shield_starts++;
+		platform_log("h3 berserk: tick %ld: actor %08lx (%s) goes berserk: %s (chance %.2f); %ld berserking; rolls shield %ld leader %ld, "
+			"started %ld / %ld, refused %ld", tick, (unsigned long)iterator.datum_index, b->name, why, chance, berserking, h3b.shield_rolls,
+			h3b.leader_rolls, h3b.shield_starts, h3b.leader_starts, h3b.refused_most);
+	}
+}
+
 H2_ALIGN void h3_ai_sources_reset(void)
 {
 	long i;
+
+	h3b.count = 0;
+	h3b.last_start_tick = -100000;
+	for (i = 0; i < MAXIMUM_ACTORS; i++)
+		h3b.actors[i].actor_index = NONE;
 
 	h3a.source_count = 0;
 	for (i = 0; i < MAXIMUM_ACTORS; i++)
@@ -382,6 +596,8 @@ H2_ALIGN void h3_ai_update(void)
 	struct object_datum *object;
 	static real last_shield = -1.0f, last_body = -1.0f;
 
+	h3a_berserk_update();
+
 	if (h3r.asked < 0)
 	{
 		char const *setting = getenv("HALO_H3_AI_RANGE");
@@ -565,6 +781,19 @@ void h3_ai_fire_log_hit(long object_index, long owner_object_index, long definit
 	(void)definition_index;
 	(void)shield_before;
 	(void)body_before;
+}
+
+long h3_ai_berserk_add(char const *name, float leader_chance, float const shield_chance[2], float const shield_range[2], float cooldown,
+	short const most[4], float body_vitality)
+{
+	(void)name;
+	(void)leader_chance;
+	(void)shield_chance;
+	(void)shield_range;
+	(void)cooldown;
+	(void)most;
+	(void)body_vitality;
+	return NONE;
 }
 
 void h3_ai_update(void)

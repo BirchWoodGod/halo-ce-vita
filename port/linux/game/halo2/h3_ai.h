@@ -33,6 +33,7 @@ enum
 {
 	H3_AI_PATTERN_FIELDS = 16,
 	H3_AI_VARIANT_MARK = 0x68336670,  /* 'h3fp': an actor variant's unused[0], its source in unused[1] */
+	H3_AI_BERSERK_MARK = 0x62000000,  /* (h3pc6) an actor variant's unused[2]: the mark, its berserk record in the low bits */
 };
 
 /* (the characters' write) no sources */
@@ -46,6 +47,20 @@ long h3_ai_source_add(
 	float const *patterns,
 	short pattern_count,
 	float const *ramps);
+
+/* (h3pc6, the characters' write) a character's berserk values, its charge
+properties' (0xE4: leader abandoned berserk chance 0x38, shield-down
+berserk chance 0x3C (bounds), shield-down berserk ranges 0x44, cooldown
+0x5C, the difficulty limits' most berserking 0x70 - easy to legendary);
+its index (NONE: no room) */
+long h3_ai_berserk_add(
+	char const *name,
+	float leader_chance,
+	float const shield_chance[2],
+	float const shield_range[2],
+	float cooldown,
+	short const most[4],
+	float body_vitality);
 
 /* (h2_ai.c's hooks, off a Halo 2 level) */
 void h3_ai_fire_update(long actor_index, short state, boolean changed);

@@ -2014,6 +2014,15 @@ H2_ALIGN static void class_fill(struct h2_graph *graph, struct ce_seat *seat, ch
 	}
 	slots_fill(graph, type_any, 0, class->animations, CE_CLASS_ANIMATIONS, class_names,
 		(long)(sizeof(class_names) / sizeof(class_names[0])), idle_graph, idle_index);
+	/* (h3pc6) a Halo 3 graph's "go_berserk" - a Brute's roar as it goes
+	berserk, its "armored" mode's - its berserk slot, as Halo 2's "berserk"
+	is (a Halo 3 graph's alone; HALO_H3_BERSERK=0: none, as before) */
+	if (LAYOUT(graph)->names_loose && !(getenv("HALO_H3_BERSERK") && !atoi(getenv("HALO_H3_BERSERK"))))
+	{
+		static struct { short slot; char const *h2; short make; } const h3_berserk[] = { { 29, "go_berserk", _make_base } };
+
+		slots_fill(graph, type_any, 0, class->animations, CE_CLASS_ANIMATIONS, h3_berserk, 1, idle_graph, idle_index);
+	}
 	for (t = 0; t < CE_CLASS_ANIMATIONS; t++)
 	{
 		/* (the fixes, h2_caps_seat_fixes: a vehicle seat's aiming - 25 still,

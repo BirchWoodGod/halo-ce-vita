@@ -6391,6 +6391,34 @@ static struct
 	long queued, running;
 } native_workers = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, PTHREAD_COND_INITIALIZER, PTHREAD_MUTEX_INITIALIZER };
 
+/* (h3pc6, the desktop) the native bitmaps' made bytes kept for their next
+read, up to a budget, the least recently read let go first. The texture
+cache holds the Xbox's 22 MB; a level's native bitmaps are 30-90 MB made,
+so a match evicts and asks for the same ones again and again (Last Resort
+with vehicles made: 2,048 reads, 460 MB made, 1.1 GB of the map's pages
+inflated in 70 s). Each such read took a worker 5-60 ms, and the texture
+cache draws its default - the red and green 4 x 4 - in the frames a texture
+is not there (rasterizer_get_bitmap_default_hardware_format): the red and
+green ground and walls. With the bytes kept, a read asked again is a copy
+on the cache file thread, as a made level's (HALO_H3_NATIVE_BITMAPS=0) is.
+HALO_H3_NATIVE_KEEP_MB: the budget (the desktop 192, the Vita's tiers 0);
+0: none kept, every read made again, as before */
+static struct
+{
+	struct native_kept_entry
+	{
+		unsigned char *bytes;
+		unsigned long size;
+		unsigned long long used;    /* (the last read's serial: the least let go first) */
+	} *entries;                     /* (native.count of them, from the first read) */
+	long count;
+	unsigned long bytes, budget;
+	unsigned long long serial;
+	boolean budget_known;
+	/* (the log) */
+	long hits, kept_count, let_go;
+} native_kept;
+
 /* (h3vita) what the virtual file keeps in memory for the game - the pixels,
 the lightmaps, the BSP: 30-70 MB - lives in memory blocks of its own
 (h2_build_heap.h: on the Vita sceKernel blocks of the physically contiguous
@@ -6491,6 +6519,7 @@ H3_ALIGN static void kept_free_all(void)
 }
 
 H3_ALIGN static void native_workers_drain(void);
+H3_ALIGN static void native_kept_free(void);
 
 /* (under the lock, or before any read) every range let go, the pack closed */
 H3_ALIGN static void direct_ranges_free(void)
@@ -6509,6 +6538,7 @@ H3_ALIGN static void direct_ranges_free(void)
 			"pages %llu KB inflated, %lu KB of access points; %ld failed, %ld not as their tags said", native.reads, native.read_us / 1e3,
 			native.most_us / 1e3, native.read_bytes / 1024, h3_cache_access_inflated(native.cache) / 1024,
 			h3_cache_access_bytes(native.cache) / 1024, native.failures, native.mismatches);
+	native_kept_free();
 	h3_cache_close(native.cache);
 	free(native.records);
 	memset(&native, 0, sizeof(native));
@@ -7657,6 +7687,105 @@ H3_ALIGN static boolean native_bitmaps_place(struct build *build)
 	return TRUE;
 }
 
+H3_ALIGN static unsigned long native_kept_budget(void)
+{
+	if (!native_kept.budget_known)
+	{
+		char const *setting = getenv("HALO_H3_NATIVE_KEEP_MB");
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+		long mb = setting ? atol(setting) : 0;
+#else
+		long mb = setting ? atol(setting) : 192;
+#endif
+
+		native_kept.budget = mb > 0 ? (unsigned long)mb << 20 : 0;
+		native_kept.budget_known = TRUE;
+	}
+	return native_kept.budget;
+}
+
+/* (under native_workers.lock) whether a record's made bytes are kept */
+H3_ALIGN static boolean native_kept_has(long record)
+{
+	return native_kept.entries && record >= 0 && record < native_kept.count && native_kept.entries[record].bytes;
+}
+
+/* (under native_workers.lock) a record's made bytes from start into out,
+if kept: TRUE so */
+H3_ALIGN static boolean native_kept_copy(long record, unsigned long start, unsigned long size, unsigned char *out)
+{
+	struct native_kept_entry *e;
+	unsigned long k;
+
+	if (!native_kept_has(record))
+		return FALSE;
+	e = &native_kept.entries[record];
+	for (k = 0; k < size; k++)
+		out[k] = start + k < e->size ? e->bytes[start + k] : 0;
+	e->used = ++native_kept.serial;
+	native_kept.hits++;
+	return TRUE;
+}
+
+/* (under native_workers.lock) a record's made bytes kept (a copy), the
+least recently read let go until they fit the budget */
+H3_ALIGN static void native_kept_add(long record, unsigned char const *bytes, unsigned long size)
+{
+	unsigned long budget = native_kept_budget();
+	unsigned char *copy;
+
+	if (!budget || size > budget / 4 || record < 0 || record >= native.count || native_kept_has(record))
+		return;
+	if (!native_kept.entries)
+	{
+		native_kept.entries = calloc((size_t)native.count, sizeof(*native_kept.entries));
+		if (!native_kept.entries)
+			return;
+		native_kept.count = native.count;
+	}
+	while (native_kept.bytes + size > budget)
+	{
+		long i, oldest = NONE;
+
+		for (i = 0; i < native_kept.count; i++)
+		{
+			if (native_kept.entries[i].bytes && (oldest == NONE || native_kept.entries[i].used < native_kept.entries[oldest].used))
+				oldest = i;
+		}
+		if (oldest == NONE)
+			return;
+		free(native_kept.entries[oldest].bytes);
+		native_kept.bytes -= native_kept.entries[oldest].size;
+		native_kept.entries[oldest].bytes = NULL;
+		native_kept.entries[oldest].size = 0;
+		native_kept.kept_count--;
+		native_kept.let_go++;
+	}
+	copy = malloc(size);
+	if (!copy)
+		return;
+	memcpy(copy, bytes, size);
+	native_kept.entries[record].bytes = copy;
+	native_kept.entries[record].size = size;
+	native_kept.entries[record].used = ++native_kept.serial;
+	native_kept.bytes += size;
+	native_kept.kept_count++;
+}
+
+/* (with the virtual file) every kept byte let go */
+H3_ALIGN static void native_kept_free(void)
+{
+	long i;
+
+	if (native_kept.hits || native_kept.kept_count)
+		platform_log("h3 level: native bitmaps: %ld reads served from %ld kept (%lu KB, %ld let go for the budget's %lu MB)",
+			native_kept.hits, native_kept.kept_count, native_kept.bytes / 1024, native_kept.let_go, native_kept.budget >> 20);
+	for (i = 0; native_kept.entries && i < native_kept.count; i++)
+		free(native_kept.entries[i].bytes);
+	free(native_kept.entries);
+	memset(&native_kept, 0, sizeof(native_kept));
+}
+
 /* (the cache file thread) size bytes from start of a native bitmap's
 pixels into out: read from the map's page, made by bitmap_made */
 H3_ALIGN static boolean native_bitmap_read(long record, unsigned long start, unsigned long size, unsigned char *out)
@@ -7675,6 +7804,14 @@ H3_ALIGN static boolean native_bitmap_read(long record, unsigned long start, uns
 	}
 	n = &native.records[record];
 	b = n->source;
+	/* (its bytes kept from an earlier read: copied, nothing made) */
+	pthread_mutex_lock(&native_workers.lock);
+	if (native_kept_copy(record, start, size, out))
+	{
+		pthread_mutex_unlock(&native_workers.lock);
+		return TRUE;
+	}
+	pthread_mutex_unlock(&native_workers.lock);
 	source = malloc(b.size + 1);
 	/* (the map's reads one at a time - the cache and its access points are
 	one reader's -, the making beside the other workers') */
@@ -7706,6 +7843,9 @@ H3_ALIGN static boolean native_bitmap_read(long record, unsigned long start, uns
 	}
 	for (k = 0; k < size; k++)
 		out[k] = start + k < got ? bytes[start + k] : 0;
+	pthread_mutex_lock(&native_workers.lock);
+	native_kept_add(record, bytes, got);
+	pthread_mutex_unlock(&native_workers.lock);
 	free(source);
 	free(made);
 	took = vita_host_time_us() - began;
@@ -16038,8 +16178,15 @@ H3_ALIGN boolean h3_level_direct_park(unsigned long offset, unsigned long size, 
 			offset + size - (direct.ranges[lo].offset + direct.ranges[lo].size) < 512))
 		{
 			struct direct_range const *r = &direct.ranges[lo];
-			struct native_job *job = malloc(sizeof(*job));
+			struct native_job *job;
+			boolean kept_already;
 
+			/* (its bytes kept: copied on the cache file thread at once, not
+			parked - native_kept) */
+			pthread_mutex_lock(&native_workers.lock);
+			kept_already = native_kept_has((long)r->pack_offset);
+			pthread_mutex_unlock(&native_workers.lock);
+			job = kept_already ? NULL : malloc(sizeof(*job));
 			if (job)
 			{
 				unsigned long end = r->offset + r->size;
