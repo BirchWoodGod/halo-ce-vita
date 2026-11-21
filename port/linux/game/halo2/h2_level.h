@@ -82,10 +82,10 @@ enum
 	the builder's own writers, the kit's data read from h2kit.pack, the BSP
 	stubs from memory; its bitmaps' pixels from textures.dat and made again
 	on demand (piece J). ON: the level builder is gone (piece I) */
-	/* (port, Halo 2 mode: a level file made once in the save folder's
-	cache, read as any map is; the direct level, made as it loads, needs
-	cache_files_windows.c hooks of its own - PLAN-next) */
-	H2_LEVEL_DIRECT_DEFAULT = 0,
+	/* (port, Halo 2 mode: on, as Project Ark's - no level file: the level made
+	in memory as it loads from the player's MCC map, cache_files_windows.c's
+	direct slots) */
+	H2_LEVEL_DIRECT_DEFAULT = 1,
 	/* the made level's header (CACHE_HEADER_SIZE, 0x800): this builder's
 	fields 0x700-0x734 (0x704 the world's stamp), 0x738 the shared library's
 	identity (feat/h2-globals-direct), and the part table at 0x740: 'h2pt',
@@ -126,7 +126,7 @@ halo2\\maps, the levels this machine (or the install helper) made in
 halo2\\levels. Written only there; read from the old places too, as cards
 set up before (Nov 2026) have them: the levels in t:\\h2 (saves/t/h2), the
 maps in the Halo CE maps folder. Halo 3 gets halo3\\ the same way */
-/* (port, Halo 2 mode: the save folder's cache, z:, never the data root) */
+/* (port, Halo 2 mode: a folder in memory, never on disk - h2_memory_files.c) */
 #define H2_LEVEL_FOLDER "z:\\halo2"
 #define H2_LEVEL_FOLDER_OLD "t:\\h2"
 /* (a campaign level the Vita does not make, h2_level_cache_path: the

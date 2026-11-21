@@ -33,6 +33,9 @@ Offline and split screen only for now, as Stubbs mode is.
 
 char const *config_string(char const *name);
 int halo2_files_folder(char *path, unsigned long size);
+void *posix_directory_open(const char *path);
+int posix_directory_next(void *directory, char *name, unsigned long name_size);
+void posix_directory_close(void *directory);
 void platform_log(char const *format, ...);
 void platform_show_message(char const *title, char const *text);
 
@@ -79,6 +82,58 @@ void halo2_mode_log(
 }
 
 #ifdef HALO_HALO2
+/* the map's file name in the mode's folder: the last part of a level's
+path (levels\test\zanzibar\zanzibar), less "@halo2" (the pack notation
+the menus' rows use); NULL for another pack's or family's map */
+static char const *halo2_mode_file_name(
+	char const *map_name,
+	char *buffer,
+	size_t size)
+{
+	char const *name = map_name;
+	char const *separator;
+	char const *at;
+	size_t length;
+
+	if (!map_name || !map_name[0])
+		return NULL;
+	if ((separator = strrchr(map_name, '\\')) != NULL)
+		name = separator + 1;
+	at = strchr(name, '@');
+	if (!at)
+		length = strlen(name);
+	else if (!_stricmp(at + 1, HALO2_MODE_PACK_ID))
+		length = (size_t)(at - name);
+	else
+		return NULL;
+	if (!length || length >= size)
+		return NULL;
+	memcpy(buffer, name, length);
+	buffer[length] = 0;
+	return buffer;
+}
+
+/* a cache header's name (0x20, 32 bytes) the map's as the game names it:
+<file>@halo2 for a menus' row (its slot found by that name,
+cached_map_files_find_map); a bare name's as made */
+static void halo2_mode_header_name(
+	void *header,
+	char const *map_name)
+{
+	char const *name = map_name;
+	char const *separator;
+
+	if ((separator = strrchr(map_name, '\\')) != NULL)
+		name = separator + 1;
+	if (strchr(name, '@') && strlen(name) < 32)
+	{
+		memset((char *)header + 0x20, 0, 32);
+		memcpy((char *)header + 0x20, name, strlen(name));
+	}
+}
+#endif
+
+#ifdef HALO_HALO2
 #include "halo2/map_loaders.h"
 
 extern unsigned long halo_map_generation;
@@ -91,10 +146,10 @@ boolean halo2_mode_map_path(
 	long size)
 {
 #ifdef HALO_HALO2
-	char source[300], why[MAP_LOADER_WHY_SIZE];
+	char source[300], why[MAP_LOADER_WHY_SIZE], file[64];
 	short format;
 
-	if (!halo2_mode_active() || !map_name || !map_name[0] || strchr(map_name, '@') ||
+	if (!halo2_mode_active() || !(map_name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
 		snprintf(source, sizeof(source), "%s%s.map", HALO2_MODE_MAPS_PATH, map_name) >= (int)sizeof(source))
 	{
 		return FALSE;
@@ -114,6 +169,239 @@ boolean halo2_mode_map_path(
 	(void)path;
 	(void)size;
 	return FALSE;
+#endif
+}
+
+#ifdef HALO_HALO2
+boolean h2_level_direct_header(char const *name, void *header);
+boolean h2_level_direct_read(unsigned long offset, unsigned long size, void *buffer);
+void h2_level_direct_unload_named(char const *name);
+boolean h2_level_direct_make(char const *name, unsigned char *tags, unsigned long room, void *header, char *why,
+	long why_size);
+void h2_level_direct_room_remember(char const *name, unsigned long room);
+boolean h2_load_tags_make(unsigned char const *file_header, unsigned char *tags, unsigned long *tag_data_size,
+	unsigned long tag_cache_size, char const *map_name);
+void h2_files_memory_usage(unsigned long *bytes, unsigned long *peak);
+#endif
+
+boolean halo2_mode_direct_header(
+	char const *map_name,
+	void *header)
+{
+#ifdef HALO_HALO2
+	char const *name;
+	char file[64];
+
+	if (!halo2_mode_active() || !(name = halo2_mode_file_name(map_name, file, sizeof(file))))
+		return FALSE;
+	return h2_level_direct_header(name, header);
+#else
+	(void)map_name;
+	(void)header;
+	return FALSE;
+#endif
+}
+
+boolean halo2_mode_direct_read(
+	unsigned long offset,
+	unsigned long size,
+	void *buffer)
+{
+#ifdef HALO_HALO2
+	return h2_level_direct_read(offset, size, buffer);
+#else
+	(void)offset;
+	(void)size;
+	(void)buffer;
+	return FALSE;
+#endif
+}
+
+void halo2_mode_direct_unload(
+	char const *map_name)
+{
+#ifdef HALO_HALO2
+	char file[64];
+	char const *name = halo2_mode_file_name(map_name, file, sizeof(file));
+
+	if (name)
+		h2_level_direct_unload_named(name);
+#else
+	(void)map_name;
+#endif
+}
+
+boolean halo2_mode_direct_make(
+	char const *map_name,
+	void *tags,
+	unsigned long room,
+	void *header,
+	char *why,
+	long why_size)
+{
+#ifdef HALO_HALO2
+	unsigned long held = 0, peak = 0;
+	char file[64];
+	char const *name = halo2_mode_file_name(map_name, file, sizeof(file));
+	boolean made;
+
+	if (!name)
+	{
+		snprintf(why, (size_t)why_size, "%s is no Halo 2 map's name", map_name ? map_name : "?");
+		return FALSE;
+	}
+	made = h2_level_direct_make(name, tags, room, header, why, why_size);
+	if (made)
+	{
+		halo2_mode_header_name(header, map_name);
+		unsigned long came_to;
+
+		/* (the room it came to, for its next make this run: header 0x730) */
+		memcpy(&came_to, (unsigned char const *)header + 0x730, sizeof(came_to));
+		h2_level_direct_room_remember(name, came_to);
+	}
+	h2_files_memory_usage(&held, &peak);
+	platform_log("halo2: %s %s in memory from the player's MCC map, nothing written (the mode's files in memory: "
+		"%lu KB, %lu KB at most)", map_name, made ? "made" : "not made", held / 1024, peak / 1024);
+	return made;
+#else
+	(void)map_name;
+	(void)tags;
+	(void)room;
+	(void)header;
+	(void)why;
+	(void)why_size;
+	return FALSE;
+#endif
+}
+
+#ifdef HALO_HALO2
+void h2_sounds_map_loaded(char const *map_name);
+void h2_sounds_unloaded(void);
+void h2_texture_sidecar_map_loaded(char const *map_name);
+void h2_texture_sidecar_unloaded(void);
+void h2_texture_source_map_loaded(char const *map_name);
+void h2_texture_source_unloaded(void);
+int h2_texture_source_owns(long tag_index, long offset);
+int h2_texture_source_read(long tag_index, long offset, long size, void *buffer);
+int h2_texture_sidecar_owns(long tag_index);
+int h2_texture_sidecar_read(long tag_index, long offset, long size, void *buffer);
+
+/* (a Halo 2 level's sources open: its sounds, its bitmaps' pixels) */
+static boolean halo2_mode_sources_open;
+#endif
+
+void halo2_mode_level_loaded(
+	char const *map_name)
+{
+#ifdef HALO_HALO2
+	char file[64];
+	char const *name;
+
+	if (!halo2_mode_active() || !(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
+		!halo2_mode_map_installed(name))
+	{
+		return;
+	}
+	/* (as Project Ark's cache_files.c: the sounds, then the bitmaps full
+	size made again on demand - the PC's -, then those left in the
+	player's textures.dat, read from there) */
+	h2_sounds_map_loaded(name);
+	h2_texture_sidecar_map_loaded(name);
+	h2_texture_source_map_loaded(name);
+	halo2_mode_sources_open = TRUE;
+#else
+	(void)map_name;
+#endif
+}
+
+void halo2_mode_level_sounds_unloaded(
+	void)
+{
+#ifdef HALO_HALO2
+	if (halo2_mode_sources_open)
+		h2_sounds_unloaded();
+#endif
+}
+
+void halo2_mode_level_unloaded(
+	void)
+{
+#ifdef HALO_HALO2
+	if (!halo2_mode_sources_open)
+		return;
+	h2_texture_sidecar_unloaded();
+	h2_texture_source_unloaded();
+	halo2_mode_sources_open = FALSE;
+#endif
+}
+
+boolean halo2_mode_bitmap_read(
+	long tag_index,
+	long offset,
+	long size,
+	void *buffer,
+	boolean *read)
+{
+#ifdef HALO_HALO2
+	if (!halo2_mode_sources_open || tag_index == NONE)
+		return FALSE;
+	if (h2_texture_sidecar_owns(tag_index))
+	{
+		*read = h2_texture_sidecar_read(tag_index, offset, size, buffer) ? TRUE : FALSE;
+		return TRUE;
+	}
+	if (h2_texture_source_owns(tag_index, offset))
+	{
+		*read = h2_texture_source_read(tag_index, offset, size, buffer) ? TRUE : FALSE;
+		return TRUE;
+	}
+	return FALSE;
+#else
+	(void)tag_index;
+	(void)offset;
+	(void)size;
+	(void)buffer;
+	(void)read;
+	return FALSE;
+#endif
+}
+
+boolean halo2_mode_pixels_range_contains(
+	long offset,
+	long size)
+{
+#ifdef HALO_HALO2
+	extern boolean cache_file_open_is_direct(void);
+	unsigned long base = 0x40000000UL, range = 0x30000000UL; /* (h2_texture_source.h) */
+
+	return halo2_mode_active() && cache_file_open_is_direct() && size >= 0 && (unsigned long)offset >= base &&
+		(unsigned long)offset - base < range && (unsigned long)size <= range - ((unsigned long)offset - base);
+#else
+	(void)offset;
+	(void)size;
+	return FALSE;
+#endif
+}
+
+boolean halo2_mode_tags_made(
+	void const *header,
+	void *tags,
+	unsigned long *tag_data_size,
+	unsigned long room,
+	char const *map_name)
+{
+#ifdef HALO_HALO2
+	if (!halo2_mode_active())
+		return TRUE;
+	return h2_load_tags_make(header, tags, tag_data_size, room, map_name);
+#else
+	(void)header;
+	(void)tags;
+	(void)tag_data_size;
+	(void)room;
+	(void)map_name;
+	return TRUE;
 #endif
 }
 
@@ -143,17 +431,13 @@ boolean halo2_mode_map_installed(
 	char const *map_name)
 {
 #ifdef HALO_HALO2
-	char const *name = map_name;
-	char const *separator;
-	char source[300];
+	char const *name;
+	char source[300], file[64];
 	short format;
 
-	if (!halo2_mode_active() || !map_name || !map_name[0] || strchr(map_name, '@'))
+	if (!halo2_mode_active() || !(name = halo2_mode_file_name(map_name, file, sizeof(file))))
 		return FALSE;
-	/* (levels\test\zanzibar\zanzibar: its last part) */
-	if ((separator = strrchr(map_name, '\\')) != NULL)
-		name = separator + 1;
-	if (!name[0] || snprintf(source, sizeof(source), "%s%s.map", HALO2_MODE_MAPS_PATH, name) >= (int)sizeof(source))
+	if (snprintf(source, sizeof(source), "%s%s.map", HALO2_MODE_MAPS_PATH, name) >= (int)sizeof(source))
 		return FALSE;
 	format = map_format_of_file(source);
 	return format == _map_format_halo2_mcc || format == _map_format_halo2_xbox;
@@ -169,6 +453,121 @@ void halo2_mode_map_loaded(
 #ifdef HALO_HALO2
 	halo_map_generation++;
 	halo_scenario_generation++;
+#endif
+}
+
+/* Halo 2's multiplayer and campaign levels as its menus name them, by file;
+a map not here is named by its file */
+static struct
+{
+	char const *file;
+	char const *title;
+} const halo2_mode_titles[] =
+{
+	{ "ascension", "Ascension" }, { "backwash", "Backwash" }, { "beavercreek", "Beaver Creek" },
+	{ "burial_mounds", "Burial Mounds" }, { "coagulation", "Coagulation" }, { "colossus", "Colossus" },
+	{ "containment", "Containment" }, { "cyclotron", "Ivory Tower" }, { "deltatap", "Sanctuary" },
+	{ "derelict", "Desolation" }, { "dune", "Relic" }, { "elongation", "Elongation" }, { "foundation", "Foundation" },
+	{ "gemini", "Gemini" }, { "headlong", "Headlong" }, { "highplains", "Tombstone" }, { "lockout", "Lockout" },
+	{ "midship", "Midship" }, { "needle", "Uplift" }, { "street_sweeper", "District" }, { "triplicate", "Terminal" },
+	{ "turf", "Turf" }, { "warlock", "Warlock" }, { "waterworks", "Waterworks" }, { "zanzibar", "Zanzibar" },
+	{ "00a_introduction", "The Heretic" }, { "01a_tutorial", "The Armory" }, { "01b_spacestation", "Cairo Station" },
+	{ "03a_oldmombasa", "Outskirts" }, { "03b_newmombasa", "Metropolis" }, { "04a_gasgiant", "The Arbiter" },
+	{ "04b_floodlab", "The Oracle" }, { "05a_deltaapproach", "Delta Halo" }, { "05b_deltatowers", "Regret" },
+	{ "06a_sentinelwalls", "Sacred Icon" }, { "06b_floodzone", "Quarantine Zone" }, { "07a_highcharity", "Gravemind" },
+	{ "07b_forerunnership", "High Charity" }, { "08a_deltacliffs", "Uprising" }, { "08b_deltacontrol", "The Great Journey" },
+};
+
+char const *halo2_mode_map_title(
+	char const *file)
+{
+	size_t index;
+
+	for (index = 0; file && index < sizeof(halo2_mode_titles) / sizeof(*halo2_mode_titles); index++)
+		if (!_stricmp(halo2_mode_titles[index].file, file))
+			return halo2_mode_titles[index].title;
+	return file;
+}
+
+#ifdef HALO_HALO2
+struct halo2_mode_list
+{
+	boolean campaign;
+	void (*found)(char const *file, char const *title, void *context);
+	void *context;
+	long count;
+};
+
+static void halo2_mode_list_found(
+	struct map_loader_entry const *entry,
+	char const *name,
+	struct halo2_mode_list *list)
+{
+	char file[64];
+	size_t length = strlen(name);
+	boolean campaign;
+
+	if (entry->format != _map_format_halo2_mcc && entry->format != _map_format_halo2_xbox)
+		return;
+	if (length < 5 || length - 4 >= sizeof(file))
+		return;
+	memcpy(file, name, length - 4);
+	file[length - 4] = 0;
+	/* (a campaign level's scenario is under scenarios\solo) */
+	campaign = strstr(entry->scenario, "\\solo\\") != NULL;
+	if (campaign != list->campaign)
+		return;
+	list->found(file, halo2_mode_map_title(file), list->context);
+	list->count++;
+}
+#endif
+
+long halo2_mode_list_maps(
+	boolean campaign,
+	void (*found)(char const *file, char const *title, void *context),
+	void *context)
+{
+#ifdef HALO_HALO2
+	char folder[1024], name[256], path[1300];
+	struct halo2_mode_list list;
+	void *directory;
+
+	if (!halo2_mode_active() || !halo2_files_folder(folder, sizeof(folder) - 1))
+		return 0;
+	strcat(folder, "/");
+	list.campaign = campaign;
+	list.found = found;
+	list.context = context;
+	list.count = 0;
+	/* (the folder read by its own path - the port's directory reads: a
+	32-bit readdir fails on a folder of 64-bit inode numbers -, each map by
+	its Xbox path, as the game opens it) */
+	if ((directory = posix_directory_open(folder)) != NULL)
+	{
+		while (posix_directory_next(directory, name, sizeof(name)))
+		{
+			struct map_loader_entry entry;
+			size_t length = strlen(name);
+
+			/* (the shared maps hold no scenario of their own) */
+			if (length < 5 || _stricmp(name + length - 4, ".map") || !_stricmp(name, "shared.map") ||
+				!_stricmp(name, "single_player_shared.map") || !_stricmp(name, "mainmenu.map") ||
+				!_stricmp(name, "campaign.map") ||
+				snprintf(path, sizeof(path), "%s%s", HALO2_MODE_MAPS_PATH, name) >= (int)sizeof(path))
+			{
+				continue;
+			}
+			if (map_loader_for_file(path, &entry))
+				halo2_mode_list_found(&entry, name, &list);
+		}
+		posix_directory_close(directory);
+	}
+	return list.count;
+#else
+	(void)campaign;
+	(void)found;
+	(void)context;
+	return 0;
 #endif
 }
 

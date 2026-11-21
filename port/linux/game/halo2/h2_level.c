@@ -18793,7 +18793,12 @@ static char const h2_kit_recipe[] =
 	"tag eqip powerups\\over shield\n"
 	"tag eqip powerups\\rocket launcher ammo\\rocket launcher ammo\n"
 	"tag vehi vehicles\\warthog\\warthog\n"
-	"tag vehi vehicles\\ghost\\ghost_mp\n";
+	"tag vehi vehicles\\ghost\\ghost_mp\n"
+	/* (port, Halo 2 mode: the player's Halo map's own in-game pause menus,
+	which Chupathingy's menus open in a multiplayer game - Project Ark
+	draws its own) */
+	"tag DeLa ui\\shell\\multiplayer_game\\pause_game\\1p_pause_game\n"
+	"tag DeLa ui\\shell\\multiplayer_game\\pause_game\\2p_pause_game\n";
 
 /* Halo 2's netgame items (its item and vehicle collections, by their
 names) as this engine's: the player's Halo's multiplayer weapons, powerups
@@ -28662,9 +28667,8 @@ boolean h2_level_textures_missing(void)
 
 void h2_level_folder_create(void)
 {
-	/* (port, Halo 2 mode: the save folder's cache alone, z:\\halo2; nothing is
-	written in the data root) */
-	CreateDirectoryA(H2_LEVEL_FOLDER, NULL);
+	/* (port, Halo 2 mode: the levels folder is in memory, h2_memory_files.c:
+	no folder is made on disk) */
 }
 
 void h2_level_folder_file(char const *file, char *path, long path_size)

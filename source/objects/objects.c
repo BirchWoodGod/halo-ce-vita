@@ -5,6 +5,9 @@ OBJECTS.C
 /* ---------- headers */
 
 #include "cseries.h"
+#ifdef HALO_HALO2
+#include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
+#endif
 #include "objects.h"
 #include "mcc_object_names.h" /* port: port/linux/game/mcc_object_names.c */
 #include "mcc_objects.h" /* port: port/linux/game/mcc_objects.c */
@@ -1546,7 +1549,18 @@ void object_start_interpolation(
 {
 	struct object_datum *object = object_get(object_index);
 	struct object_definition *object_definition = object_definition_get(object->definition_index);
-	short node_count = model_definition_get(object_definition->object.model.index)->nodes.count;
+	short node_count;
+
+#ifdef HALO_HALO2
+	/* port: a Halo 2 mode object with no model of this engine's (a level's
+	made vehicle, drawn from Halo 2's own: port/linux/game/halo2_mode.c) has
+	no nodes to interpolate */
+	if (object_definition->object.model.index == NONE && halo2_mode_active())
+	{
+		return;
+	}
+#endif
+	node_count = model_definition_get(object_definition->object.model.index)->nodes.count;
 
 	match_assert("c:\\halo\\SOURCE\\objects\\objects.c", 1523, !TEST_FLAG(_object_mask_cannot_interpolate, object->object.type));
 

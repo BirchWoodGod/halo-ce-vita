@@ -12,6 +12,9 @@ of its group: each shader group's check makes the type its group's.
 /* ---------- headers */
 
 #include "cseries.h"
+#ifdef HALO_HALO2
+#include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
+#endif
 #include "tag_schema.h"
 #include "bitmaps/bitmap_group.h"
 #include "bitmaps/color_table_group.h"
@@ -1157,6 +1160,13 @@ static boolean file_contains(
 {
 	long file_length = tag_validate_file_length(validation);
 
+#ifdef HALO_HALO2
+	/* (a Halo 2 mode level's bitmaps left in the player's textures.dat:
+	their pixels in a range of their own above any file's length, read from
+	there - port/linux/game/halo2_mode.c) */
+	if (halo2_mode_pixels_range_contains(offset, size))
+		return TRUE;
+#endif
 	return size >= 0 && offset >= 0 && offset <= file_length && size <= file_length - offset;
 }
 

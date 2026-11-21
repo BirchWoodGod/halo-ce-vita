@@ -21,6 +21,19 @@
 #define MAP_ANONYMOUS 0x20
 #endif
 
+/* (port) Halo 2 mode writes no file: what the units write by an Xbox path is
+kept in memory for the run and read back from there (h2_memory_files.c) */
+#include <stdio.h>
+#undef fopen
+#undef remove
+#undef rename
+FILE *h2_files_fopen(char const *path, char const *mode);
+int h2_files_remove(char const *path);
+int h2_files_rename(char const *old_path, char const *new_path);
+#define fopen h2_files_fopen
+#define remove h2_files_remove
+#define rename h2_files_rename
+
 /* (Ark's render_epoch.h) a switch's value, read from the environment once a run */
 #include <stdlib.h>
 #define HALO_ENV_ONCE(name) (__extension__ ({ \
