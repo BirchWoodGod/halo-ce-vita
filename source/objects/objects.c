@@ -2095,7 +2095,7 @@ short object_get_marker_by_name(
 		matrices,
 		TEST_FLAG(object->object.flags, _object_mirrored_bit),
 		markers,
-		maximum_marker_count);
+		maximum_marker_count); HALO2(if (marker==0 && name && strchr(name, '_') && strlen(name) < 64 && h2_player_physics_level_fast()) { char spaced[64]; char *c; csstrcpy(spaced, name); for (c = spaced; *c; c++) { if (*c=='_') *c = ' '; } marker = model_get_marker_by_name( object_definition->object.model.index, spaced, object_get_region_permutations(object_index, &region_count), FALSE, NONE, matrices, TEST_FLAG(object->object.flags, _object_mirrored_bit), markers, maximum_marker_count); })
 
 	if (marker==0)
 	{
@@ -3088,7 +3088,7 @@ void object_compute_node_matrices(
 		object_nodes[0].up = object->object.up;
 		cross_product3d(&object_nodes[0].up, &object_nodes[0].forward, &object_nodes[0].left);
 		object_nodes[0].position = object->object.position;
-	}
+	} HALO2({ struct h2_render_nodes_compute; extern void h2_cinematics_node_matrices(long object_index, real_matrix4x3 *matrices, short matrix_count, struct h2_render_nodes_compute *render_nodes); extern boolean h2_cinematics_ever; if (h2_cinematics_ever) h2_cinematics_node_matrices(object_index, object_nodes, (short)(object->object.node_matrices.size / (short)sizeof(real_matrix4x3)), NULL); })
 
 	matrix4x3_transform_point(object_nodes, &object_definition->object.bounding_offset, &object->object.bounding_sphere_center);
 	object->object.bounding_sphere_radius = object_definition->object.bounding_radius;
@@ -4096,7 +4096,7 @@ static boolean object_update(
 
 		/* port: an elevator's node, before the machine moves it (machine_elevator_carry_riders) */
 		elevator_sampled = object->object.type == _object_type_machine &&
-			machine_elevator_sample(object_index, &elevator_sample);
+			machine_elevator_sample(object_index, &elevator_sample); HALO2(if (object->object.type == _object_type_machine) { void h2_machine_riders_begin(long machine_index); h2_machine_riders_begin(object_index); })
 
 		HALO_PERF_COUNT(_halo_perf_objects_updated, 1);
 		HALO_PERF_BEGIN(OBJECT_UPDATE_PERF_PHASE(object->object.type));
@@ -4120,7 +4120,7 @@ static boolean object_update(
 		{
 			HALO_PERF_BEGIN(_halo_perf_objects_nodes);
 			object_compute_node_matrices(object_index);
-			HALO_PERF_END(_halo_perf_objects_nodes);
+			HALO_PERF_END(_halo_perf_objects_nodes); HALO2(if (object->object.type == _object_type_machine) { void h2_machine_riders_end(long machine_index); h2_machine_riders_end(object_index); })
 		}
 
 		if (elevator_sampled)

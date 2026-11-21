@@ -117,7 +117,7 @@ void machine_place(
 	if (TEST_FLAG(scenario_machine->flags, _machine_opened_by_melee_attack_bit))
 	{
 		machine->machine.flags |= FLAG(_machine_opened_by_melee_attack_bit);
-	}
+	} HALO2({ void device_h2_placement_scale(long device_index, void const *scenario_device); if (TEST_FLAG(scenario_machine->flags, _machine_does_not_close_automatically_bit)) machine->machine.flags |= FLAG(_machine_does_not_close_automatically_bit); if (TEST_FLAG(scenario_machine->flags, _machine_one_sided_for_player_bit)) machine->machine.flags |= FLAG(_machine_one_sided_for_player_bit); device_h2_placement_scale(machine_index, scenario_machine); })
 
 	return;
 }
@@ -204,7 +204,7 @@ boolean machine_update(
 		}
 		machine->device.position_velocity = 0.0f;
 		machine->device.flags |= FLAG(_device_position_changed_bit);
-		if (machine->device.position_group_index != NONE)
+		if (machine->device.position_group_index != NONE HALO2(&& !(h2_rules_level() && machine->device.power == 1.0f && definition->device.runtime_maximum_powered_position_velocity > 0.0f && !getenv("HALO_H2_GEAR_POSITION_OLD"))))
 		{
 			struct device_group_datum *group = (struct device_group_datum *)datum_get(
 				device_groups_data,
@@ -287,7 +287,7 @@ boolean machine_update(
 		{
 			machine->machine.door_open_ticks++;
 			if (machine->machine.door_open_ticks > definition->machine.runtime_door_open_ticks &&
-				machine->device.position_group_index != NONE)
+				machine->device.position_group_index != NONE HALO2(&& !TEST_FLAG(machine->machine.flags, _machine_does_not_close_automatically_bit)))
 			{
 				device_group_set_desired_value(machine->device.position_group_index, 0.0f);
 			}
@@ -393,7 +393,7 @@ void machine_elevator_carry_riders(
 				long biped_index = *elevator_object_index;
 				struct biped_datum *biped = biped_get(biped_index);
 
-				if (biped->biped.elevator_object_index == machine_index)
+				if (biped->biped.elevator_object_index == machine_index HALO2(&& !__extension__ ({ boolean h2_machine_rider_carries(long biped_index, long machine_index); h2_machine_rider_carries(biped_index, machine_index); })))
 				{
 					real_point3d new_position;
 
@@ -410,3 +410,35 @@ void machine_elevator_carry_riders(
 }
 
 /* ---------- private code */
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: Project Ark's (device_machines.c, logic round 9) - a
+Halo 2 level's gear: its position is what its scripts set (its position
+group's value), device_get_position reads it; its turn is its own
+(device.position, the model's pose). This engine wrote the turn into the
+group each tick, so 08b's boss script, waiting for e13_rotors out of four
+position windows before Tartarus's jump, waited on the blades' turn.
+HALO_H2_GEAR_POSITION_OLD=1: the turn, as before */
+boolean machine_port_gear_position(
+	long device_index,
+	real *position)
+{
+	struct machine_datum *machine;
+	struct machine_definition *definition;
+
+	if (device_index == NONE || !h2_rules_level() || getenv("HALO_H2_GEAR_POSITION_OLD") ||
+		!(machine = (struct machine_datum *)object_try_and_get_and_verify_type(device_index, _object_mask_machine)))
+	{
+		return FALSE;
+	}
+	definition = machine_definition_get(machine->definition_index);
+	if (definition->machine.type != _machine_type_platform ||
+		!(definition->device.runtime_maximum_powered_position_velocity > 0.0f) ||
+		machine->device.position_group_index == NONE || machine->device.power != 1.0f)
+	{
+		return FALSE;
+	}
+	*position = ((struct device_group_datum *)datum_get(device_groups_data, machine->device.position_group_index))->actual_value;
+	return TRUE;
+}
+#endif

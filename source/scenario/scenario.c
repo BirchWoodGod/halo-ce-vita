@@ -979,7 +979,7 @@ boolean scenario_trigger_volume_test_point(
 	short trigger_volume_index,
 	const real_point3d *position)
 {
-	struct scenario_trigger_volume *trigger_volume;
+	struct scenario_trigger_volume *trigger_volume; HALO2(real_point3d h2_local;)
 
 	/* port: a trigger volume that isn't the scenario's (a script's or a
 	tag's index) holds nothing */
@@ -1002,7 +1002,7 @@ boolean scenario_trigger_volume_test_point(
 	trigger_volume = TAG_BLOCK_GET_ELEMENT(
 		&global_scenario_get()->trigger_volumes,
 		trigger_volume_index,
-		struct scenario_trigger_volume);
+		struct scenario_trigger_volume); HALO2({ real_matrix4x3 const *h2_trigger_volume_node_matrix(short trigger_volume_index); real_matrix4x3 inverse; real_matrix4x3 const *node_matrix; if (*(unsigned short const *)(trigger_volume->unused + 0) == 0xB7B7) { if (!(node_matrix = h2_trigger_volume_node_matrix(trigger_volume_index))) return FALSE; matrix4x3_inverse(node_matrix, &inverse); matrix4x3_transform_point(&inverse, position, &h2_local); position = &h2_local; } })
 
 	switch (trigger_volume->type)
 	{

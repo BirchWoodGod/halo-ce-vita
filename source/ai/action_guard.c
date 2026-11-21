@@ -288,7 +288,7 @@ action_guard_setup_from_fleeing(
 		state_data->cower_panicked = flee_state->panic_type > 0;
 		state_data->cower_from_retreat =
 			action_guard_cower_retreat_timer(actor) > 0 &&
-			!state_data->cower_panicked;
+			!state_data->cower_panicked; HALO2(if (flee_state->h2_retreat && h2_player_physics_level_fast()) { real forced = real_seed_random_range(get_global_random_seed_address(), definition->panic.cower_time_lower_bound, definition->panic.cower_time_upper_bound); real timeout = real_seed_random_range(get_global_random_seed_address(), *(real const *)&definition->panic.unused[0], *(real const *)&definition->panic.unused[1]); if (timeout < forced) timeout = forced; state_data->cower_ticks = (short)(timeout * 30.0f) > 0 ? (short)(timeout * 30.0f) : 1; state_data->h2_cower = TRUE; state_data->h2_cower_forced_ticks = (short)(forced * 30.0f); state_data->h2_cower_voice_ticks = 0; RANGE_STAT(actor_index, "cower_begin", state_data->cower_ticks); } else)
 
 		if (!state_data->cower_from_retreat)
 		{

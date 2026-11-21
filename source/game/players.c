@@ -2255,7 +2255,7 @@ static boolean player_teleport_internal(
 					NULL);
 			}
 		}
-	}
+	} HALO2(else if (h2_rules_level()) { biped->object.translational_velocity = *global_zero_vector3d; object_set_position(player->unit_index, position, NULL, NULL); result = TRUE; })
 	else
 	{
 		error(2, "couldn't teleport player into a valid location");
@@ -5006,7 +5006,7 @@ void players_update_after_game(
 			/* port: a co-op client only switches BSP when the host does
 			(network_distributed.c), and the host not again until everyone
 			has the new one */
-			if (!TEST_FLAG(root_object->object.flags, _object_outside_of_map_bit) &&
+			if (!(TEST_FLAG(root_object->object.flags, _object_outside_of_map_bit) HALO2(&& !h2_rules_level())) &&
 				!(network_coop_active() && (network_game_distributed_client() || !players_coop_bsp_switch_ready())))
 			{
 				scenario = global_scenario_get();

@@ -65,7 +65,7 @@ enum
 struct scenario_globals
 {
 	short structure_bsp_index;
-	word pad;
+	word HALO2_ELSE(h2_bsps_placed, pad);
 	struct atmospheric_fog_state
 	{
 		boolean valid;

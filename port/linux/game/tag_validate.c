@@ -2530,7 +2530,7 @@ boolean tag_validate_halo2_block_lifted(
 {
 	static char const *const names[] = { "scenery", "scenery_palette", "bipeds", "biped_palette", "vehicle_palette",
 		"equipment", "equipment_palette", "weapons", "weapon_palette", "machines", "machine_palette", "controls",
-		"control_palette" };
+		"control_palette", "hs_scripts" };
 	struct tag_validate_instance const *instance;
 	int i;
 

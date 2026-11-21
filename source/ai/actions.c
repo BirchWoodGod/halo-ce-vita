@@ -2706,7 +2706,7 @@ boolean actor_action_handle_lost_contact(
 				controlling_group_pursuit,
 				controlled_by_group_pursuit,
 				should_return_to_idle,
-				actor->emotions.forced_to_charge,
+				actor->emotions.forced_to_charge HALO2(|| actor->meta.swarm),
 				&allow_target_uncover,
 				&allow_indefinite_target_uncover,
 				&allow_target_search,
@@ -4772,7 +4772,7 @@ try_avoid_action:
 	if (!result && within_escape_radius &&
 		(actor_path_at_destination(actor_index) ||
 			!actor->control.moving || path_re_enters_danger) &&
-		!actor->emotions.forced_to_charge)
+		!actor->emotions.forced_to_charge HALO2(&& !actor->meta.swarm))
 	{
 		struct action_state_data action_data;
 		short action_class = actor_action_class(actor_index);

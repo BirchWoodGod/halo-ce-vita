@@ -3692,7 +3692,7 @@ below are sized for them */
 holds the external globals and the map's */
 #define MAXIMUM_HS_GLOBALS 0x400
 /* port: the scripts block's maximum (hs_scripts_block) */
-#define MAXIMUM_HS_SCRIPTS_PER_SCENARIO 512
+#define MAXIMUM_HS_SCRIPTS_PER_SCENARIO HALO2_ELSE(1024, 512)
 
 /* port: a script node's flags (as hs_compile.c and hs_runtime.c have them) */
 enum

@@ -630,7 +630,7 @@ boolean actor_aim_jump(
 				actor->state.action_data.charge.goal == _charge_goal_melee_leaping)
 			{
 				leap = TRUE;
-			}
+			} HALO2({ extern boolean h2_ai_route_launch(long actor_index); if (h2_ai_route_launch(actor_index)) leap = TRUE; })
 
 			set_real_vector3d(
 				jump_velocity,

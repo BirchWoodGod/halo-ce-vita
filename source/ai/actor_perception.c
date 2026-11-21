@@ -1045,7 +1045,7 @@ struct actor_perception_definition_view
 	byte __unknown024[4];
 	real peripheral_distance;
 	real maximum_peripheral_distance;
-};
+}; HALO2(extern real const *h2_ai_perception(long actor_index);)
 
 /* ---------- prototypes */
 
@@ -1363,7 +1363,7 @@ void actor_get_vision_distances(
 		(struct actor_perception_definition_view const *)
 			actor_definition_get(actor->meta.definition_index);
 	real full_distance;
-	real partial_distance;
+	real partial_distance; HALO2(extern real const *h2_ai_perception(long actor_index); real const *h2_perception = h2_ai_perception(actor_index); struct actor_perception_definition_view h2_view; if (h2_perception) { h2_view = *definition; h2_view.maximum_vision_angle = h2_perception[1]; h2_view.central_vision_angle = h2_perception[2]; h2_view.peripheral_distance = h2_perception[3]; h2_view.maximum_peripheral_distance = h2_perception[4]; definition = &h2_view; })
 
 	if (horizontal_angle > definition->peripheral_distance)
 	{
@@ -2423,7 +2423,7 @@ short actor_visibility_at_point(
 		real_vector3d direction;
 		real distance_squared;
 		real full_distance;
-		real partial_distance;
+		real partial_distance; HALO2(extern real const *h2_ai_perception(long actor_index); real const *h2_perception = h2_ai_perception(actor_index); if (h2_perception) { maximum_distance = h2_perception[0]; })
 
 		if (firing_variant->ranged_combat.modified_vision_range > 0.0f)
 		{
@@ -2632,7 +2632,7 @@ short actor_audibility_at_point(
 		real encoded_distance = -1.0f;
 		real audible_distance = -1.0f;
 		real_vector3d direction;
-		real distance_squared;
+		real distance_squared; HALO2({ extern boolean h2_skull_on(short skull); if (h2_skull_on(14)) maximum_distance *= 2.0f; })
 
 		vector_from_points3d(
 			&position->head_position,
@@ -3408,7 +3408,7 @@ void actor_emotion_update(
 	else if (priority >= _actor_threat_visible_aiming_at_me)
 		actor->emotions.instantaneous_danger = 0.7f;
 	else
-		actor->emotions.instantaneous_danger = 0.0f;
+		actor->emotions.instantaneous_danger = 0.0f; HALO2({ extern boolean h2_ai_danger_values(real *dangers); real dangers[8]; if (h2_ai_danger_values(dangers)) { real target = 0.0f; real half_life_ticks; if (priority >= _actor_threat_damaging_me) { if (actor->input.recent_body_damage > 0.25f) target = dangers[7]; else if (actor->input.recent_body_damage > 0.0f) target = dangers[6]; else if (actor->input.recent_shield_damage > 0.25f) target = dangers[5]; else target = dangers[4]; } else if (priority >= _actor_threat_extremely_close_to_me) target = dangers[3]; else if (priority >= _actor_threat_shooting_at_me) target = dangers[2]; else if (priority >= _actor_threat_shooting_near_me) target = dangers[1]; else if (priority >= _actor_threat_visible_facing_me) target = dangers[0]; actor->emotions.instantaneous_danger = target; half_life_ticks = target > actor->emotions.perceived_danger ? 0.25f * 30.0f : 30.0f; actor->emotions.perceived_danger += (target - actor->emotions.perceived_danger) * (1.0f - (real)exp(-0.6931472f / half_life_ticks)); goto danger_done; } })
 
 	{
 		real interpolation =
@@ -3420,7 +3420,7 @@ void actor_emotion_update(
 				actor->emotions.perceived_danger) *
 				interpolation +
 			actor->emotions.perceived_danger;
-	}
+	} HALO2(danger_done:)
 
 	if (actor->external_orders.stand_down)
 	{
@@ -4238,7 +4238,7 @@ void prop_status_refresh(
 							prop->line_of_sight,
 							use_maximum_distance,
 							prop->player,
-							actor_get_perception_knowledge(actor_index, prop_index));
+							actor_get_perception_knowledge(actor_index, prop_index)); HALO2({ extern boolean h2_ai_running(void); extern boolean h2_ai_loaded; if (prop->unit_effect == _ai_unit_effect_magic_sight && h2_ai_loaded && visibility == _actor_perception_none) visibility = _actor_perception_partial; })
 					prop->just_became_visible =
 						prop->visibility == _actor_perception_none &&
 						visibility > _actor_perception_none;
@@ -4248,7 +4248,7 @@ void prop_status_refresh(
 						prop->last_visible_head_position = prop->head_position;
 						prop->last_visible_time = game_time;
 					}
-				}
+				} HALO2({ static int debug_ticks = -1; if (debug_ticks < 0) debug_ticks = getenv("HALO_H2_AI_DEBUG_LOS") ? atoi(getenv("HALO_H2_AI_DEBUG_LOS")) : 0; if (debug_ticks > 0 && prop->enemy && game_time_get() < debug_ticks) { extern void h2_ai_debug_los(long actor_index, long unit_index, real_point3d const *from, real_point3d const *to, long ignore_object_index, short result, short visibility, real awareness); h2_ai_debug_los(actor_index, prop->unit_index, &position->head_position, &prop->head_position, prop->vehicle_index, prop->line_of_sight, prop->visibility, prop->awareness); } })
 
 				if ((game_connection() == _game_connection_local && ai_debug.deaf) ||
 					(encounter != NULL && encounter->deaf))
@@ -6179,7 +6179,7 @@ static boolean actor_perception_assess_suicide_danger(
 	}
 
 	return result;
-}
+} HALO2(boolean actor_perception_h2_prop_timer( void) { extern boolean h2_ai_running(void); extern boolean h2_ai_loaded; static int on = -1; if (on < 0) on = !(getenv("HALO_H2_PROP_TIMER") && atoi(getenv("HALO_H2_PROP_TIMER")) == 0); return on && h2_ai_loaded; })
 
 void actor_perception_update(
 	long actor_index)
@@ -6238,11 +6238,11 @@ void actor_perception_update(
 				switch (actor->danger_zone.danger_type)
 				{
 				case _actor_danger_zone_vehicle:
-					notice_chance = definition->perception.notice_vehicle_chance;
+					notice_chance = definition->perception.notice_vehicle_chance; HALO2(if (h2_ai_perception(actor_index)) notice_chance = h2_ai_perception(actor_index)[7];)
 					goto test_notice_chance;
 
 				case _actor_danger_zone_projectile:
-					notice_chance = definition->perception.notice_projectile_chance;
+					notice_chance = definition->perception.notice_projectile_chance; HALO2(if (h2_ai_perception(actor_index)) notice_chance = h2_ai_perception(actor_index)[6];)
 				test_notice_chance:
 					if (notice_chance > 0.0f &&
 						real_seed_random(get_global_random_seed_address()) < notice_chance)
@@ -6539,15 +6539,15 @@ void actor_perception_update(
 						break;
 
 					case _awareness_speed_noncombat:
-						awareness_delta = definition->perception.runtime_awareness_delta_non_combat;
+						awareness_delta = definition->perception.runtime_awareness_delta_non_combat; HALO2(if (h2_ai_perception(actor_index)) awareness_delta = h2_ai_perception(actor_index)[HALO_ENV_ONCE("HALO_H2_PERCEPTION_TIMES_OLD") ? 10 : 8];)
 						break;
 
 					case _awareness_speed_guard:
-						awareness_delta = definition->perception.runtime_awareness_delta_guard;
+						awareness_delta = definition->perception.runtime_awareness_delta_guard; HALO2(if (h2_ai_perception(actor_index)) awareness_delta = h2_ai_perception(actor_index)[9];)
 						break;
 
 					case _awareness_speed_combat:
-						awareness_delta = definition->perception.runtime_awareness_delta_combat;
+						awareness_delta = definition->perception.runtime_awareness_delta_combat; HALO2(if (h2_ai_perception(actor_index)) awareness_delta = h2_ai_perception(actor_index)[HALO_ENV_ONCE("HALO_H2_PERCEPTION_TIMES_OLD") ? 8 : 10];)
 						break;
 
 					case _awareness_speed_instant:
@@ -6611,7 +6611,7 @@ void actor_perception_update(
 									(1.0f - prop->awareness) / (awareness_delta * TICKS_PER_SECOND));
 							}
 						}
-					}
+					} HALO2(if (HALO_ENV_ONCE("HALO_H2_NOTICE_LOG")) platform_log("h2 notice: tick %ld actor %08lx prop %08lx knowledge %d perception %d speed %d delta %.3f awareness %.3f h2 %d", (long)game_time_get(), (unsigned long)actor_index, (unsigned long)iterator.index, (int)knowledge_type, (int)prop->perception, (int)awareness_speed, awareness_delta, prop->awareness, h2_ai_perception(actor_index) != NULL); if (h2_ai_perception(actor_index) && knowledge_type <= 1 && awareness_delta > 1.0f / 20.0f && !HALO_ENV_ONCE("HALO_H2_AI_NOTICE_INSTANT")) { if (prop->awareness == 0.0f && real_seed_random(get_global_random_seed_address()) < 0.34f) prop->awareness = -0.79f; awareness_delta = 1.0f / 20.0f; })
 
 					prop->awareness += awareness_delta;
 					if (prop->awareness >= 1.0f)

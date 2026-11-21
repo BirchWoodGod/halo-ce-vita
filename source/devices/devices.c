@@ -576,7 +576,7 @@ real device_get_position(
 {
 	if (device_index != NONE)
 	{
-		struct device_datum *device = device_get(device_index);
+		struct device_datum *device = device_get(device_index); HALO2({ boolean machine_port_gear_position(long device_index, real *position); real gear_position; if (machine_port_gear_position(device_index, &gear_position)) return gear_position; })
 
 		return device->device.position;
 	}

@@ -3886,7 +3886,7 @@ void unit_detach_from_parent(
 		real_point3d unit_origin;
 		real_vector3d velocity;
 
-		unit_get(unit->object.parent_object_index);
+		HALO2_ELSE((void)0, unit_get(unit->object.parent_object_index));
 		object_get_origin(
 			unit->object.parent_object_index,
 			&parent_origin);
@@ -12440,6 +12440,55 @@ boolean unit_release_item(
 
 #ifdef HALO_HALO2
 /* (port) Halo 2 mode: Project Ark's functions its moved code (HALO2 hooks) calls */
+/* port: (a Halo 2 level) Halo 2's test, halo2-decompiled unit_object_type.cpp
+0xcc010: a biped whose definition is not "never unsuspecting" is unsuspecting
+of damage along DIRECTION when it plays its asleep animation, else when its
+look (+0x18c) and the damage's direction point the same way across the
+ground - the sign of their i, j dot product; not where the damage came from
+nor how high (this engine's test below: the epicenter to the unit's sphere
+centre in three dimensions - a melee's epicenter is its attacker's sphere
+centre, so a unit looking down at a taller attacker in front of it was
+taken from behind once the bipeds' centres were Halo 2's, the pelvis: 06a
+hall_c's Flood killed the deathless harness player through its cheat) */
+boolean unit_unsuspecting_h2(
+	long unit_index,
+	real_vector3d const *direction)
+{
+	struct unit_datum *unit = unit_try_and_get(unit_index);
+
+	if (unit != NULL && unit->object.type == _object_type_biped)
+	{
+		struct unit_definition *unit_definition = unit_definition_get(unit->definition_index);
+
+		if (!TEST_FLAG(unit_definition->unit.flags, _unit_never_unsuspecting_bit))
+		{
+			if (csstrcmp(base_seat_labels[_unit_base_seat_asleep], unit_get_seat_label(unit_index)) == 0)
+				return TRUE;
+			return unit->unit.looking_vector.j * direction->j + direction->i * unit->unit.looking_vector.i > 0.0f;
+		}
+	}
+	return FALSE;
+}
+
+/* port: the unit riding a vehicle's seat, NONE for none */
+long unit_seat_occupant(
+	long vehicle_index,
+	short seat_index)
+{
+	long child_index = object_get(vehicle_index)->object.first_child_object_index;
+
+	while (child_index != NONE)
+	{
+		struct object_datum *child = object_get(child_index);
+
+		if (TEST_FLAG(_object_mask_unit, child->object.type) && unit_get(child_index)->unit.parent_seat_index == seat_index)
+			return child_index;
+		child_index = child->object.next_object_index;
+	}
+
+	return NONE;
+}
+
 /* port: (Halo 2's boarding, a made Halo 2 level's vehicles: h2_vehicles.c)
 the seat a vehicle's boarding seat boards, NONE if it is no boarding seat */
 short unit_seat_boarding_target(
