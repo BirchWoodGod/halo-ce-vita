@@ -1583,7 +1583,7 @@ static void first_person_weapon_build_node_matrices(
 			first_person_weapon->node_orientations,
 			&render.camera.position,
 			&render.camera.forward,
-			&render.camera.up);
+			&render.camera.up); HALO2_HOOK_FP_OFFSET(weapon_definition, first_person_weapon->node_matrices, animation_graph->nodes.count);
 #ifdef HALO_GAME_BROWSER
 		/* (port: the unseen fists' arms dropping out of sight after the
 		swing) */
@@ -1807,7 +1807,7 @@ static void first_person_weapon_switch_weapons(
 							&scenario_get_game_globals()->first_person_interface,
 							0,
 							struct game_globals_first_person_interface);
-						if (first_person_interface->hands.index!=NONE)
+						if (HALO2_FP_OWN_ARMS_SKIP(weapon_definition, first_person_weapon) first_person_interface->hands.index!=NONE)
 						{
 							first_person_weapon->hands_node_remapping_table_valid=
 								model_build_remapping_table_for_animation_graph(
@@ -1822,7 +1822,7 @@ static void first_person_weapon_switch_weapons(
 								first_person_weapon->weapon_node_remapping_table);
 
 						if (first_person_weapon->weapon_node_remapping_table_valid &&
-							first_person_weapon->hands_node_remapping_table_valid)
+							first_person_weapon->hands_node_remapping_table_valid HALO2_FP_OWN_ARMS(weapon_definition, first_person_weapon))
 						{
 							first_person_weapon->weapon_index= weapon_index;
 							first_person_weapon->state= NONE;
@@ -2575,3 +2575,31 @@ static short first_person_weapon_index_from_unit_index(
 
 	return NONE;
 }
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: a Halo 2 weapon's first-person weapon offset -
+forward, left and up of the view (Halo 2's "first person weapon offset",
+h2_weapons.c writes it in what were unused words; a Halo CE weapon's none) -
+as Project Ark's first_person_weapons.c places it */
+void halo2_first_person_offset(
+	struct weapon_definition const *weapon_definition,
+	struct real_matrix4x3 *node_matrices,
+	long node_count)
+{
+	real const *o= weapon_definition->weapon.port_first_person_offset;
+	real_vector3d left;
+	short node_index;
+
+	if (o[0]==0.0f && o[1]==0.0f && o[2]==0.0f)
+		return;
+	cross_product3d(&render.camera.up, &render.camera.forward, &left);
+	for (node_index= 0; node_index<MIN(node_count, MAXIMUM_NODES_PER_ANIMATION); node_index++)
+	{
+		struct real_matrix4x3 *matrix= &node_matrices[node_index];
+
+		matrix->position.x+= o[0]*render.camera.forward.i+o[1]*left.i+o[2]*render.camera.up.i;
+		matrix->position.y+= o[0]*render.camera.forward.j+o[1]*left.j+o[2]*render.camera.up.j;
+		matrix->position.z+= o[0]*render.camera.forward.k+o[1]*left.k+o[2]*render.camera.up.k;
+	}
+}
+#endif

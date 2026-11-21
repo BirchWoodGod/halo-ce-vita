@@ -193,8 +193,28 @@ key and its placement's scale */
 #define HALO2_HOOK_SCENERY_PLACE(object_index, scenario_scenery) \
 	{ void halo2_scenery_placed(long, struct scenario_scenery_datum *); halo2_scenery_placed((object_index), (scenario_scenery)); }
 
+/* (first_person_weapons.c) a Halo 2 weapon's first-person model has its
+own arms (h2_weapons.c flags it): no hands drawn with it - their table not
+made - and the weapon drawn by its own table alone, as Project Ark's */
+#define HALO2_FP_OWN_ARMS_SKIP(weapon_definition, first_person_weapon) \
+	(__extension__ ({ boolean halo2_mode_active(void); \
+	!(halo2_mode_active() && TEST_FLAG((weapon_definition)->weapon.flags, _weapon_first_person_model_has_hands_bit)) || \
+	((first_person_weapon)->hands_node_remapping_table_valid = FALSE); })) &&
+#define HALO2_FP_OWN_ARMS(weapon_definition, first_person_weapon) \
+	|| ((first_person_weapon)->weapon_node_remapping_table_valid && __extension__ ({ boolean halo2_mode_active(void); \
+	halo2_mode_active() && TEST_FLAG((weapon_definition)->weapon.flags, _weapon_first_person_model_has_hands_bit); }))
+
+/* (first_person_weapons.c) a Halo 2 weapon's first-person offset */
+#define HALO2_HOOK_FP_OFFSET(weapon_definition, node_matrices, node_count) \
+	{ boolean halo2_mode_active(void); \
+	void halo2_first_person_offset(struct weapon_definition const *, struct real_matrix4x3 *, long); \
+	if (halo2_mode_active()) halo2_first_person_offset((weapon_definition), (node_matrices), (long)(node_count)); }
+
 #else
 
+#define HALO2_HOOK_FP_OFFSET(weapon_definition, node_matrices, node_count)
+#define HALO2_FP_OWN_ARMS_SKIP(weapon_definition, first_person_weapon)
+#define HALO2_FP_OWN_ARMS(weapon_definition, first_person_weapon)
 #define HALO2_HOOK_SCENERY_PLACE(object_index, scenario_scenery)
 #define HALO2_HOOK_OBJECT_STATIC_BEGIN(object_index, lighting)
 #define HALO2_WATER_DEPTH_WRITE(flags)

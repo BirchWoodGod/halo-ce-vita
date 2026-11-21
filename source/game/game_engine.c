@@ -10006,7 +10006,7 @@ void game_engine_postspawn_player_update(
 	{
 		long starting_fragmentation_grenade_count =
 			fragmentation_grenade_count;
-		long starting_plasma_grenade_count = 0; HALO2_HOOK_STARTING_GRENADES(TEST_FLAG(game_engine_globals.flags, _game_engine_9_or_more_players_bit), &starting_fragmentation_grenade_count, &starting_plasma_grenade_count);
+		long starting_plasma_grenade_count = 0;
 
 #ifdef HALO_CUSTOM_EDITION
 		/* port: Halo PC spawns a player with each grenade's multiplayer
@@ -10022,7 +10022,7 @@ void game_engine_postspawn_player_update(
 #endif
 
 		/* port: a custom loadout's weapons (game_variant_options) */
-		if (game_variant_options_get()->loadout == _loadout_custom)
+		HALO2_HOOK_STARTING_GRENADES(TEST_FLAG(game_engine_globals.flags, _game_engine_9_or_more_players_bit), &starting_fragmentation_grenade_count, &starting_plasma_grenade_count) if (game_variant_options_get()->loadout == _loadout_custom)
 		{
 			game_engine_give_loadout(unit_index);
 #ifdef HALO_GAME_BROWSER
@@ -10691,5 +10691,16 @@ void game_engine_network_state_byte_swap(
 	case game_engine_bomb: game_engine_bomb_network_state_byte_swap(buffer, size); break;
 #endif
 	}
+}
+#endif
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: an item collection's random choice for the mode's
+rules (h2_rules.c: a netgame item's respawn - Coagulation's random
+powerup), as Project Ark's game_engine.c gives it */
+long game_engine_random_item(
+	long item_collection_index)
+{
+	return random_item(item_collection_index);
 }
 #endif

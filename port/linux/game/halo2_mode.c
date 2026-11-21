@@ -310,9 +310,45 @@ void halo2_mode_level_loaded(
 	/* (as Project Ark's cache_files.c: the sounds, then the bitmaps full
 	size made again on demand - the PC's -, then those left in the
 	player's textures.dat, read from there) */
-	h2_sounds_map_loaded(name);
-	h2_texture_sidecar_map_loaded(name);
-	h2_texture_source_map_loaded(name);
+	/* (and, as Ark's cache_files.c, in its order: the characters' part
+	palettes; the level's AI, before its sounds, which carry its dialogue;
+	the large textures' bases; Halo 2's gravity; the gravity lifts; the
+	multiplayer rules - spawn influences, zones, starting grenades - and the
+	HUD's multiplayer images; the weapons' dual wielding, recoil and heat;
+	the overshields; the globals' player values; then the shared open of the
+	MCC map let go. Not its crates' physics: Ark's ragdolls_props.c, on its
+	Jolt, is not moved) */
+	{
+		void h2_bipeds_part_palettes(void);
+		void h2_ai_map_loaded(char const *map_name);
+		void h2_texture_stream_map_loaded(char const *map_name);
+		void h2_texture_source_report(void);
+		void h2_player_physics_map_loaded(char const *scenario_name);
+		void h2_phantoms_map_loaded(char const *map_name);
+		void h2_rules_map_loaded(char const *map_name);
+		void h2_hud_mp_preload(void);
+		void h2_weapon_fields_map_loaded(char const *map_name);
+		void h2_bipeds_overshields_map_loaded(void);
+		void h2_bipeds_globals_map_loaded(char const *map_name);
+		void h2_cache_keep_end(void);
+		extern long global_scenario_index;
+
+		h2_bipeds_part_palettes();
+		h2_ai_map_loaded(name);
+		h2_sounds_map_loaded(name);
+		h2_texture_sidecar_map_loaded(name);
+		h2_texture_source_map_loaded(name);
+		h2_texture_stream_map_loaded(name);
+		h2_texture_source_report();
+		h2_player_physics_map_loaded(global_scenario_index != NONE ? tag_get_name(global_scenario_index) : "");
+		h2_phantoms_map_loaded(name);
+		h2_rules_map_loaded(name);
+		h2_hud_mp_preload();
+		h2_weapon_fields_map_loaded(name);
+		h2_bipeds_overshields_map_loaded();
+		h2_bipeds_globals_map_loaded(name);
+		h2_cache_keep_end();
+	}
 	halo2_mode_sources_open = TRUE;
 #else
 	(void)map_name;
@@ -341,6 +377,14 @@ void halo2_mode_level_unloaded(
 	}
 	if (!halo2_mode_sources_open)
 		return;
+	{
+		void h2_dialogue_dispose(void);
+		void h2_cache_keep_end(void);
+
+		/* (the AI's dialogue with the level, as Ark's) */
+		h2_dialogue_dispose();
+		h2_cache_keep_end();
+	}
 	h2_texture_sidecar_unloaded();
 	h2_texture_source_unloaded();
 	halo2_mode_sources_open = FALSE;
