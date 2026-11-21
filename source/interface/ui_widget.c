@@ -9642,7 +9642,7 @@ void render_ui_widgets(
 			ui_mouse_widen_values();
 			ui_mouse_targets_settled = TRUE;
 			ui_debug_log_targets();
-		}
+		} HALO2(if (local_player_index == 0) { extern int h2_menu_lobby_draw(rectangle2d const *bounds); extern int h2_menu_lobby_shown(void); rectangle2d whole; whole.x0 = (short)(-(halo_screen_width() - 640) / 2); whole.x1 = (short)(640 + (halo_screen_width() - 640) / 2); whole.y0 = 0; whole.y1 = 480; if (h2_menu_lobby_shown()) { draw_quad(&whole, 0xFF070C18); h2_menu_lobby_draw(&whole); } })
 #endif
 		if (widget_globals.fade_to_black >= 0.0f &&
 			widget_globals.fade_to_black <= 1.0f)

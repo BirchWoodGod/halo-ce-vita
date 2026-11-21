@@ -426,7 +426,7 @@ void action_flee_update(
 	if (state_data->forced_flee_ticks > 0)
 	{
 		state_data->forced_flee_ticks -= 1;
-	}
+	} HALO2(if (state_data->h2_retreat && h2_player_physics_level_fast()) { if (state_data->h2_retreat_forced_ticks > 0) state_data->h2_retreat_forced_ticks -= 1; if (state_data->h2_retreat_timeout_ticks > 0) state_data->h2_retreat_timeout_ticks -= 1; if (state_data->h2_retreat_timeout_ticks == 0) state_data->done_fleeing = TRUE; })
 
 	if (state_data->flee_stationary_ticks > 0)
 	{

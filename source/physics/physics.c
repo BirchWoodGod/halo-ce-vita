@@ -868,7 +868,7 @@ void physics_compute_new(
 			if (material->physics_ground_damp_fraction_scale > 0.0f)
 				ground_damp_fraction *= material->physics_ground_damp_fraction_scale;
 
-			normal_velocity = dot_product3d(&mass_point->velocity, &mass_point->ground_plane.n);
+			normal_velocity = dot_product3d(&mass_point->velocity, &mass_point->ground_plane.n); HALO2(h2_collision_damage_ground(instance->object_index, mass_point_index, normal_velocity, &mass_point->radius, &mass_point->ground_plane.n);)
 			mass_point->normal_force_magnitude = physics->mass*
 				(global_gravity/ground_depth*mass_point->ground_depth - normal_velocity*ground_damp_fraction);
 			scale_vector3d(&mass_point->ground_plane.n, mass_point->normal_force_magnitude, &mass_point->normal_force);
@@ -1148,7 +1148,7 @@ static boolean physics_compute_biped_collision(
 			struct game_globals_falling_damage *falling_damage = TAG_BLOCK_GET_ELEMENT(
 				&scenario_get_game_globals()->falling_damage,
 				0,
-				struct game_globals_falling_damage);
+				struct game_globals_falling_damage); HALO2(real h2_scale = -1.f; { extern boolean h2_damage_rules(void); unsigned char const *vehicle_definition = (unsigned char const *)object_definition_get(vehicle->definition_index); unsigned long magic; csmemcpy(&magic, vehicle_definition + 0x348, sizeof(magic)); if (h2_damage_rules_fast() && magic == H2_VEHICLE_SPLATTER_MAGIC) { real limits[5]; real_vector3d closing; real body_speed = 30.f * vehicle_speed; real collision_speed, fastest, force; csmemcpy(limits, vehicle_definition + 0x34C, sizeof(limits)); vector_from_points3d((real_point3d const *)&biped->object.translational_velocity, (real_point3d const *)&vehicle->object.translational_velocity, &closing); collision_speed = 30.f * magnitude3d(&closing); fastest = MAX(collision_speed, body_speed); force = fastest >= 0.001f ? body_speed / fastest * limits[0] * collision_speed : 0.f; h2_scale = 0.f; if (fastest >= 1.5f && force > limits[1] && limits[2] - limits[1] >= 0.001f) { h2_scale = (force - limits[1]) * (limits[4] - limits[3]) / (limits[2] - limits[1]) + limits[3]; h2_scale = PIN(h2_scale, limits[3], limits[4]); } if (HALO_ENV_ONCE("HALO_H2_DAMAGE_LOG")) platform_log("h2 damage: %08lx runs %08lx down at %.2f wu/s (closing %.2f): force %.2f, scale %.2f", (unsigned long)instance->object_index, (unsigned long)biped_index, body_speed, collision_speed, force, h2_scale); } } if (h2_scale == 0.f) { } else)
 
 			if (falling_damage->vehicle_collision_damage.index != NONE)
 			{
@@ -1211,12 +1211,12 @@ static boolean physics_compute_vehicle_collision(
 	real_vector3d torque1;
 	short mass_point0_index;
 	short mass_point0_count;
-	short mass_point1_count;
+	short mass_point1_count; HALO2(real h2_closing = 0.0f;)
 
 	set_real_vector3d(&force0, 0.0f, 0.0f, 0.0f);
 	set_real_vector3d(&force1, 0.0f, 0.0f, 0.0f);
 	set_real_vector3d(&torque0, 0.0f, 0.0f, 0.0f);
-	set_real_vector3d(&torque1, 0.0f, 0.0f, 0.0f);
+	set_real_vector3d(&torque1, 0.0f, 0.0f, 0.0f); HALO2({ extern boolean h2_jolt_hull_of(long object_index); if (h2_jolt_hull_of(instance0->object_index) && h2_jolt_hull_of(instance1->object_index)) return FALSE; })
 
 	/* port: (physics_mass_point_count) */
 	mass_point0_count = physics_mass_point_count(instance0->physics);
@@ -1281,7 +1281,7 @@ static boolean physics_compute_vehicle_collision(
 	}
 
 	if (collision)
-	{
+	{ HALO2(if (h2_closing > 0.0f) { h2_collision_damage_pair(instance0->object_index, instance0->physics->mass, instance1->object_index, instance1->physics->mass, h2_closing); h2_collision_damage_pair(instance1->object_index, instance1->physics->mass, instance0->object_index, instance0->physics->mass, h2_closing); })
 		add_vectors3d(&object0->vehicle.collision_force, &force0, &object0->vehicle.collision_force);
 		add_vectors3d(&object0->vehicle.collision_torque, &torque0, &object0->vehicle.collision_torque);
 		SET_FLAG(object0->object.flags, _object_at_rest_bit, FALSE);
@@ -1598,7 +1598,7 @@ void physics_update_new(
 				real normal_dot_velocity = dot_product3d(&worst_collision.plane.n, &linear_velocity);
 
 				if (normal_dot_velocity < 0.0f)
-				{
+				{ HALO2(h2_collision_damage_sweep(instance->object_index, worst_collision.type == _collision_result_object ? worst_collision.object_index : NONE, (t - 1.0f)*normal_dot_velocity, &worst_collision.point, &worst_collision.plane.n);)
 					PHYSICS_POINT_FROM_LINE3D(
 						&linear_velocity,
 						&worst_collision.plane.n,

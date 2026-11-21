@@ -3694,7 +3694,7 @@ boolean actor_action_try_to_panic(
 	boolean force_flee_transition)
 {
 	struct action_state_data state;
-	boolean result = FALSE;
+	boolean result = FALSE; HALO2({ extern boolean h2_ai_actor_style_no_cover(long actor_index); if (h2_ai_actor_style_no_cover(actor_index)) return FALSE; })
 
 	if (action_flee_setup(
 		actor_index,

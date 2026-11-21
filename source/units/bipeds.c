@@ -2427,7 +2427,7 @@ static void biped_update_physics(
 	short collision_count;
 	unsigned long collision_flags;
 
-	match_assert_valid_real_point3d("c:\\halo\\SOURCE\\units\\bipeds.c", 0xBCC, &physics->position);
+	match_assert_valid_real_point3d("c:\\halo\\SOURCE\\units\\bipeds.c", 0xBCC, &physics->position); HALO2(if (__extension__ ({ boolean halo2_mode_active(void); halo2_mode_active(); }) && (physics->velocity.i != physics->velocity.i || physics->velocity.j != physics->velocity.j || physics->velocity.k != physics->velocity.k)) { static long halo2_nan_count; if (halo2_nan_count++ < 8) platform_log("h2 bipeds: biped %08lx moved with no velocity (not a number): stopped", (unsigned long)physics->biped_index); physics->velocity.i = physics->velocity.j = physics->velocity.k = 0.0f; })
 	match_assert_valid_real_vector3d("c:\\halo\\SOURCE\\units\\bipeds.c", 0xBCD, &physics->velocity);
 
 	in_flags = physics->in_flags;

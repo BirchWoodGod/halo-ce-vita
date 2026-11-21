@@ -3169,7 +3169,7 @@ void actor_move_update(
 	}
 	actor->output.movement_type = movement_type;
 
-	override_facing = actor->orders.move.override_movement_facing;
+	override_facing = actor->orders.move.override_movement_facing; HALO2({ extern boolean h2_ai_danger_crouch(long actor_index); extern boolean h2_ai_loaded; if (h2_ai_loaded && h2_ai_danger_crouch(actor_index)) { actor->orders.move.stationary_crouch = TRUE; actor->orders.move.moving_crouch = TRUE; } })
 	if (actor_path_has_path(actor_index) &&
 		actor->control.path.destination_original_distance >=
 			definition->moving.stationary_moving_distance)
@@ -3434,7 +3434,7 @@ void actor_move_update(
 			_actor_definition_cannot_move_crouching_bit))
 	{
 		crouch = FALSE;
-	}
+	} HALO2({ extern boolean h2_ai_crouch_disallowed(long actor_index); if (crouch && h2_ai_crouch_disallowed(actor_index)) crouch = FALSE; })
 
 	if (game_connection() == _game_connection_local && ai_debug.force_crouch)
 		crouch = TRUE;

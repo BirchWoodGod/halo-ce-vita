@@ -225,7 +225,7 @@ static void scenery_animation_start_private(
 
 	if (object_index != NONE && animation_graph_index != NONE)
 	{
-		scenery = scenery_get(object_index);
+		scenery = scenery_get(object_index); HALO2(h2_object_sleep_wake(object_index);)
 		animation_graph = animation_graph_definition_get(animation_graph_index);
 		animation_index = animation_graph_get_animation_by_name(animation_graph_index, animation_name);
 		if (animation_index != NONE)

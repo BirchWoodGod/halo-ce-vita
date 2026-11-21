@@ -274,6 +274,9 @@ control, and no idle chatter while a command script runs it */
 /* Project Ark's Halo 2 code moved into an engine file on one of its own
 lines (tools: transplant): the code itself with the mode, nothing without */
 #define HALO2(...) __VA_ARGS__
+/* (hs.c) a Halo 2 level's script node array is its own size (h2_scripts.c
+makes it), as Project Ark reads it */
+#define HALO2_SCRIPTS_LEVEL() __extension__ ({ unsigned char h2_rules_level(void); h2_rules_level(); })
 /* (collisions.c) an object with no model of its own but a collision model -
 a Halo 2 level's instanced floors, rocks and slabs, invisible because the
 level's BSP draws them - collides all the same (Project Ark's
@@ -290,9 +293,24 @@ as their plain calls, the same answers) */
 unsigned char h2_rules_level(void);
 unsigned char h2_damage_rules(void);
 unsigned char h2_player_physics_level(void);
+unsigned char h2_lighting_overbright(void);
 void h2_object_sleep_wake(long object_index);
 void h2_item_physics_trace(long object_index);
 #define h2_rules_level_fast() h2_rules_level()
+/* (h2_particle_styles.h's, for effects.c's moved code) */
+#define H2_EFFECT_SHAPE_MARK (('h' << 24) | ('2' << 16) | ('s' << 8) | 'h')
+#define H2_EFFECT_ACCELERATION_MARK (('h' << 24) | ('2' << 16) | ('a' << 8) | 'c')
+#define H2_EMISSION_SHAPE_SPRAYER 0
+#define H2_EMISSION_SHAPE_DISC 1
+#define H2_EMISSION_SHAPE_GLOBE 2
+#define H2_EMISSION_SHAPE_IMPLODE 3
+#define H2_EMISSION_SHAPE_TUBE 4
+#define H2_EMISSION_SHAPE_HALO 5
+#define H2_EMISSION_SHAPE_IMPACT_CONTOUR 6
+#define H2_EMISSION_SHAPE_IMPACT_AREA 7
+#define H2_EMISSION_SHAPE_DEBRIS 8
+#define H2_EMISSION_SHAPE_LINE 9
+#define H2_EMISSION_SHAPE_CUSTOM_POINTS 10
 #define h2_scripts_level_fast() h2_rules_level()
 #define h2_damage_rules_fast() h2_damage_rules()
 #define h2_player_physics_level_fast() h2_player_physics_level()

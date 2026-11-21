@@ -994,7 +994,7 @@ boolean game_state_image_accept(
 		struct data_array const *globals = game_state_image_pointer(image, hs_global_data);
 		/* (and OpenSauce's after the map's, on an OpenSauce map:
 		port/linux/game/opensauce_scripts.c) */
-		long scenario_count = global_scenario_get()->hs_globals.count + opensauce_script_global_count();
+		long scenario_count = global_scenario_get()->hs_globals.count + opensauce_script_global_count(); HALO2({ boolean halo2_hs_threads_on_demand(void); if (halo2_hs_threads_on_demand()) scenario_count = 0x400 - hs_external_global_count; })
 
 		if (!game_state_image_hs_globals_valid(globals->count, hs_external_global_count, scenario_count))
 		{

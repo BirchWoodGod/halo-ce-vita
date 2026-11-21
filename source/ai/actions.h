@@ -188,7 +188,7 @@ struct flee_state_data
 	long flee_timer;
 	long flee_prop_index;
 	boolean has_approach_point;
-	real_point3d approach_point;
+	real_point3d approach_point; HALO2(boolean h2_retreat; short h2_retreat_forced_ticks; short h2_retreat_timeout_ticks;)
 };
 
 struct pursuit_location

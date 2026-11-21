@@ -958,12 +958,6 @@ long game_engine_time_left_seconds(void)
 	return 0;
 }
 
-/* (source/game/game_engine_multiplayer_sounds.c) */
-void game_engine_play_h2_announcement(char const *h2_name)
-{
-	(void)h2_name;
-}
-
 /* (source/game/game_engine.c) */
 long game_engine_in_game_ranking(long *player_indices, long *places, boolean *tied, long maximum)
 {
@@ -1072,3 +1066,8 @@ boolean ai_globals_ai_active_get(void)
 	return 0;
 }
 
+
+void game_engine_play_h2_announcement(char const *h2_name)
+{
+	(void)h2_name;
+}

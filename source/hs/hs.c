@@ -13411,7 +13411,7 @@ static char const *hs_scenario_syntax_data_problem(
 	byte const *address = (byte const *)xbox_pointer(scenario->hs_syntax_data.address);
 	struct data_array *data = (struct data_array *)address;
 
-	if (scenario->hs_syntax_data.size != syntax_data_size)
+	if (scenario->hs_syntax_data.size != syntax_data_size HALO2(&& !HALO2_SCRIPTS_LEVEL()))
 		return "its size isn't a script node array's";
 	if (!tag_cache ||
 		!scenario->hs_syntax_data.address ||
@@ -13455,7 +13455,7 @@ static char const *hs_scenario_syntax_data_problem(
 	as a Custom Edition map's is above: other builds' tools (Halo 1: NHE's
 	maps, for one) left it so, and the Xbox's game ran them */
 	if (data->signature != 'd@t@' ||
-		data->maximum_count != MAXIMUM_HS_SYNTAX_NODES_PER_SCENARIO ||
+		(data->maximum_count != MAXIMUM_HS_SYNTAX_NODES_PER_SCENARIO HALO2(&& !HALO2_SCRIPTS_LEVEL())) ||
 		data->size != sizeof(struct hs_syntax_node))
 	{
 		return "its header isn't a script node array's";

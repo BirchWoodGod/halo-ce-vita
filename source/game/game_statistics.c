@@ -42,7 +42,7 @@ static boolean game_statistics_active = FALSE;
 void game_statistics_start(
 	void)
 {
-	game_statistics_active = TRUE;
+	game_statistics_active = TRUE; HALO2({ extern void h2_medals_game_start(void); h2_medals_game_start(); })
 
 	return;
 }

@@ -561,7 +561,7 @@ action_guard_update(
 	long actor_index)
 {
 	struct actor_datum *actor = actor_get(actor_index);
-	struct guard_state_data *state_data = &actor->state.action_data.guard;
+	struct guard_state_data *state_data = &actor->state.action_data.guard; HALO2(void action_guard_h2_cower_update(long, struct guard_state_data *); if (state_data->h2_cower && h2_player_physics_level_fast()) { action_guard_h2_cower_update(actor_index, state_data); if (state_data->cower) return; })
 
 	if (!actor->meta.dormant &&
 		action_guard_actor_is_moving(actor) &&
@@ -934,3 +934,43 @@ action_guard_control(
 
 	return;
 }
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: Project Ark's functions its moved code (HALO2 hooks) calls */
+/* port: Halo 2's cower (retail 0x1adff0) counts its time down wherever the
+actor is (this engine's cower waits for the guard's path), and while it
+cowers the actor says "cower" each 2-3 s (its vocalization 13, 0x114b60) */
+void action_guard_h2_cower_update(
+	long actor_index,
+	struct guard_state_data *state_data)
+{
+	struct actor_datum *actor = actor_get(actor_index);
+
+	if (!state_data->h2_cower || !state_data->cower)
+	{
+		state_data->h2_cower = FALSE;
+		return;
+	}
+	if (state_data->h2_cower_forced_ticks > 0)
+		state_data->h2_cower_forced_ticks--;
+	if (state_data->h2_cower_voice_ticks > 0)
+		state_data->h2_cower_voice_ticks--;
+	else if (actor->meta.unit_index != NONE)
+	{
+		h2_ai_behaviour_voice(actor->meta.unit_index, "cower");
+		state_data->h2_cower_voice_ticks = (short)((real_seed_random(get_global_random_seed_address()) + 2.0f) * 30.0f);
+	}
+	if (state_data->cower_ticks > 0)
+		state_data->cower_ticks--;
+	if (state_data->cower_ticks == 0)
+	{
+		actor_set_dormant(actor_index, FALSE);
+		state_data->cower = FALSE;
+		state_data->cower_panicked = FALSE;
+		state_data->cower_from_retreat = FALSE;
+		state_data->h2_cower = FALSE;
+		state_data->find_new_guard_position = TRUE;
+	}
+}
+
+#endif

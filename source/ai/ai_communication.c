@@ -5830,7 +5830,7 @@ void ai_communication_event(
 	boolean any_protagonist_considered = FALSE;
 	short team_index;
 	short priority;
-	short distance_group;
+	short distance_group; HALO2(if (h2_dialogue_communication(communication_type, subject_unit_index, cause_unit_index, hostility, damage_type)) return;)
 
 	match_assert(
 		"c:\\halo\\SOURCE\\ai\\ai_communication.c",

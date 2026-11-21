@@ -614,7 +614,7 @@ static void hud_show_action_response(
 
 	default:
 	{
-		wchar_t state_message[1024];
+		wchar_t state_message[1024]; HALO2(extern boolean h2_rules_level(void);)
 
 		if (game_engine_get_state_message(
 			player_index,
@@ -1565,7 +1565,7 @@ void hud_draw_screen(
 			stubbs_player_hud_draw(render.local_player_index, player->unit_index);
 		}
 
-		hud_messaging_update(render.local_player_index);
+		hud_messaging_update(render.local_player_index); HALO2({ extern void h2_script_text_draw(short local_player_index); h2_script_text_draw(render.local_player_index); })
 	}
 
 	rasterizer_hud_end();

@@ -1818,7 +1818,7 @@ void lights_queue_lens_flare(
 	}
 
 	return;
-}
+} HALO2(static boolean light_particle_halo2( real_point3d const *position, real_rgb_color *light, boolean block) { short lightmap_index; short material_index; long surface_index; real s; real t; real_point3d collision_point; struct structure_bsp *structure; struct structure_lightmap *lightmap; struct structure_material *material; struct bitmap_data *lightmap_bitmap; char const *scenario = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL; float c[3]; short k; if (!scenario || scenario[0] != 'h' || strncmp(scenario, "h2\\", 3) || HALO_ENV_ONCE("HALO_H2_PARTICLE_LIGHT_OLD")) return FALSE; light->red = light->green = light->blue = 0.6f; structure = global_structure_bsp_get(); if (!h2_lighting_overbright() || !structure_test_vector(position, &lightmap_sample_raycast_down, &collision_point, &lightmap_index, &material_index, &surface_index, &s, &t) || structure->lightmap_group.index == NONE || lightmap_index < 0 || lightmap_index >= structure->lightmaps.count) { return TRUE; } lightmap = TAG_BLOCK_GET_ELEMENT(&structure->lightmaps, lightmap_index, struct structure_lightmap); if (lightmap->bitmap_index == NONE || material_index < 0 || material_index >= lightmap->materials.count || surface_index < 0 || surface_index >= structure->surfaces.count) { return TRUE; } material = TAG_BLOCK_GET_ELEMENT(&lightmap->materials, material_index, struct structure_material); lightmap_bitmap = bitmap_group_try_and_get_bitmap(structure->lightmap_group.index, lightmap->bitmap_index); if (!lightmap_bitmap || !((block && texture_cache_bitmap_load(lightmap_bitmap)) || _texture_cache_bitmap_get_hardware_format(lightmap_bitmap, FALSE, FALSE))) { return TRUE; } sample_lightmap(material, lightmap_bitmap, TAG_BLOCK_GET_ELEMENT(&structure->surfaces, surface_index, struct structure_surface), s, t, light); c[0] = light->red, c[1] = light->green, c[2] = light->blue; h2_lighting_object_lightmap_color(c); for (k = 0; k < 3; k++) c[k] = PIN(2.0f * c[k], 0.0f, 1.0f); light->red = c[0], light->green = c[1], light->blue = c[2]; return TRUE; })
 
 void light_particle(
 	real_point3d const *position,
@@ -3414,7 +3414,7 @@ boolean lights_distant_lighting_at_point(
 							radiosity_accuracy,
 							&lightmap_color,
 							lighting);
-						result = TRUE;
+						result = TRUE; HALO2(if (h2_lighting_object_reject(lightmap_color.n)) { *lighting = structure_bsp->default_lighting; lighting->distant_light_count = 2; result = FALSE; })
 					}
 				}
 			}
@@ -3459,7 +3459,7 @@ void lights_prepare_for_object_static(
 	{
 		stubbs_looks_object_body_point(object_index, &body_point);
 		center = &body_point;
-	}
+	} HALO2(h2_lighting_object_type(object->object.type);)
 	sampled = lights_distant_lighting_at_point(
 		flags,
 		center,

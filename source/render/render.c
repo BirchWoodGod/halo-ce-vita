@@ -161,7 +161,7 @@ void render_sky(
 
 /* ---------- globals */
 
-struct render_globals render;
+struct render_globals render; HALO2(boolean h2_loading_active(void); void h2_loading_draw(real progress);)
 
 static boolean render_invalid_fog_warning_displayed;
 

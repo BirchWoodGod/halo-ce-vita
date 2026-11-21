@@ -1076,7 +1076,7 @@ boolean scenario_switch_structure_bsp(
 	boolean loaded;
 	struct scenario_structure_bsp_reference *reference;
 	/* port: (the bsp loaded before, loaded again if the new one is refused) */
-	short old_structure_bsp_index = NONE;
+	short old_structure_bsp_index = NONE; HALO2(short asked_structure_bsp_index = structure_bsp_index; boolean test_memory_short = FALSE; boolean h2_world_memory_short(void);)
 
 	/* port: and one the per-bsp arrays hold (MAXIMUM_STRUCTURE_BSPS_PER_SCENARIO:
 	breakable_surfaces.c's; a map's count. The retail scenarios have at most
