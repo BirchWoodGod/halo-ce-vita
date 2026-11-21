@@ -318,7 +318,7 @@ static void weather_particle_system_render(
 
 real const one_over_char_max = 1.f/255.f;
 
-boolean weather = TRUE; HALO2(real h2_scripts_weather_scale(void);)
+boolean weather = TRUE;
 
 static struct weather_particle_system_globals weather_particle_system_globals = { 0 };
 struct data_array *weather_particle_data;
@@ -538,7 +538,7 @@ static void weather_particle_system_update(
 		struct weather_particle *particle;
 		real height = render.camera.position.z;
 		real scale = system->scale;
-		long particle_index; HALO2(scale*= h2_scripts_weather_scale();)
+		long particle_index;
 
 		scale*= PIN(
 			(height - type_definition->height_fadein_start)/(type_definition->height_fadein_end - type_definition->height_fadein_start),
