@@ -191,7 +191,7 @@ void cinematic_start(
 {
 	player_input_enable(FALSE);
 	ai_globals_dialogue_triggers_enabled(FALSE);
-	cinematic_globals->show_letterbox = TRUE;
+	cinematic_globals->show_letterbox = TRUE; HALO2_HOOK_CINEMATIC_LETTERBOX(cinematic_globals->show_letterbox);
 	cinematic_globals->letterbox_last_game_time = game_time_get();
 	cinematic_globals->in_progress = TRUE;
 	projectiles_delete_all();

@@ -183,3 +183,129 @@ void vita_host_pin_current_thread(int core)
 {
 	(void)core;
 }
+
+/* (Halo 2's front end, h2_menu.c, offline: halo2_menu_port.h) no online
+game to give a code for, list or join */
+#include "halo2_menu_port.h"
+int h2_menu_offline_code(char *code, int size)
+{
+	if (code && size > 0)
+		code[0] = 0;
+	return 0;
+}
+
+int h2_menu_offline_zero(void)
+{
+	return 0;
+}
+
+void h2_menu_offline_browse(int on)
+{
+	(void)on;
+}
+
+int h2_menu_offline_entry(int index, struct p2p_lobby_entry *entry)
+{
+	(void)index;
+	(void)entry;
+	return 0;
+}
+
+int h2_menu_offline_status(char *text, int size)
+{
+	if (text && size > 0)
+		snprintf(text, (size_t)size, "Halo 2 mode plays offline and split screen for now");
+	return 0;
+}
+
+int h2_menu_offline_join(char const *id, char const *password)
+{
+	(void)id;
+	(void)password;
+	return 0;
+}
+
+/* (Ark's carnage_report.c: its postgame statistics, which this engine
+keeps otherwise; Halo 2's own report reads none yet - PLAN-next) */
+#include "carnage_report.h"
+boolean carnage_report_read(struct carnage_report *report)
+{
+	(void)report;
+	return FALSE;
+}
+
+void carnage_report_log(struct carnage_report const *report, char const *why)
+{
+	(void)report;
+	(void)why;
+}
+
+/* (Ark's port_config.c, as Halo 2's settings screen asks: this engine's
+config_set for the run and config_write for config.toml) */
+int config_set(const char *name, const char *value);
+int config_write(const char *name, const char *value);
+
+int config_set_override(const char *name, const char *text)
+{
+	return config_set(name, text);
+}
+
+int config_write_string(const char *name, const char *value)
+{
+	return config_write(name, value);
+}
+
+int config_write_real(const char *name, double value)
+{
+	char text[32];
+
+	snprintf(text, sizeof(text), "%g", value);
+	return config_write(name, text);
+}
+
+/* (Ark's settings panel: its game hub asked for from Halo 2's menu; this
+engine's setup screen is the hub - none asked from here yet) */
+volatile int halo_hub_request;
+
+/* (Ark's menus.c: a profile for a campaign started from Halo 2's menu; this
+engine's default profile plays it) */
+boolean menus_campaign_profile_ensure(void)
+{
+	return TRUE;
+}
+
+/* (Ark's bots.c: no multiplayer bots on this engine yet) */
+int bots_machine_is_bot(long machine_index)
+{
+	(void)machine_index;
+	return 0;
+}
+
+/* (Ark's test pad: none here - the main menu is ready at once) */
+int test_input_main_menu_ready(void)
+{
+	return 1;
+}
+
+/* (Ark's custom_edition_maps.c) a level's title as the menus show it: a Halo
+2 map's, Halo 2's own name for it (halo2_mode.c's table), else its file's
+name; NULL for none */
+char const *halo2_mode_map_title(char const *file);
+char const *custom_edition_maps_level_title(char const *level_name)
+{
+	static char file[64];
+	char const *name = level_name;
+	char const *separator;
+	size_t length;
+
+	if (!level_name || !level_name[0])
+		return NULL;
+	if ((separator = strrchr(level_name, '\\')) != NULL)
+		name = separator + 1;
+	length = strcspn(name, "@");
+	if (length >= sizeof(file))
+		length = sizeof(file) - 1;
+	memcpy(file, name, length);
+	file[length] = 0;
+	return halo2_mode_map_title(file);
+}

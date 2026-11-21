@@ -1995,14 +1995,19 @@ handed to texture under path: FALSE if not */
 H2_ALIGN boolean h2_menu_image_make(struct h2_cache *cache, long bitmap_tag, short image, boolean halve, char const *path,
 	h2_menu_texture_proc texture, void *context)
 {
-	struct build build;
+	/* (port: the level builder's state, megabytes - on the heap, not the
+	game thread's stack, which it ran past at the main menu's first draw) */
+	struct build *build = calloc(1, sizeof(*build));
 	unsigned long w, h, cw, ch, hw, hh;
 	unsigned char *canvas = NULL, *halved = NULL;
 	boolean ok;
 
-	memset(&build, 0, sizeof(build));
-	build.cache = cache;
-	if (!cache || !h2m_canvas(&build, bitmap_tag, image, &w, &h, &cw, &ch, &canvas))
+	if (!build)
+		return FALSE;
+	build->cache = cache;
+	ok = cache && h2m_canvas(build, bitmap_tag, image, &w, &h, &cw, &ch, &canvas);
+	free(build);
+	if (!ok)
 		return FALSE;
 	if (halve && !(halved = h2m_halved(canvas, cw, ch, &hw, &hh)))
 	{

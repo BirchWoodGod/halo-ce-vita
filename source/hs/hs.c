@@ -14594,7 +14594,7 @@ long hs_function_count(
 
 struct hs_function_definition *hs_function_get(
 	short function_index)
-{
+{ HALO2_HOOK_HS_FUNCTION(function_index);
 	{
 		struct hs_function_definition *mcc_function = mcc_script_function(function_index);
 		if (mcc_function)
@@ -16486,7 +16486,7 @@ boolean hs_scenario_postprocess(
 	hs_syntax_data->data = xbox_address((char *)hs_syntax_data+sizeof(struct data_array));
 #else
 	hs_syntax_data = (struct data_array *)scenario->hs_syntax_data.address;
-	hs_syntax_data->data = (char *)hs_syntax_data+sizeof(struct data_array);
+	hs_syntax_data->data = (char *)hs_syntax_data+sizeof(struct data_array); HALO2_HOOK_HS_POSTPROCESS(scenario, success, restore_syntax_data, saved_syntax_data);
 #endif
 	if (!recompile && hs_compile_postprocess(&error_message, &error_source))
 	{

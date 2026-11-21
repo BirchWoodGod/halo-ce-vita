@@ -1327,7 +1327,7 @@ void hs_runtime_update(
 				hs_thread_main(thread_index);
 		}
 
-		object_list_gc();
+		object_list_gc(); HALO2_HOOK_HS_UPDATE();
 		if (!console_command_running && game_time_get()%16==0)
 			hs_node_gc();
 	}
@@ -3058,7 +3058,7 @@ static void hs_thread_main(
 			hs_function_count();
 		{
 			if (!TEST_FLAG(expression->flags, _hs_syntax_node_script_bit) &&
-				(mcc_script_function(expression->index) || lua_scripting_hs_function(expression->index)))
+				(mcc_script_function(expression->index) || lua_scripting_hs_function(expression->index) || HALO2_HS_FUNCTION_VALID(expression->index)))
 			{
 				index_count = expression->index + 1;
 			}
@@ -3830,3 +3830,301 @@ static boolean script_error(
 
 	return FALSE;
 }
+
+#ifdef HALO_HALO2
+/* ---------- Halo 2 mode's scripts (port/linux/game/halo2/h2_scripts.c, h2_ai.c)
+
+Project Ark's runtime entry points for a Halo 2 level's own functions and
+command scripts (Ark's hs_runtime.c), last in the file so that a build
+without the mode compiles it line for line as before */
+
+#define HS_THREAD_SLEEP_COMMAND_SCRIPT (-3) /* (Halo 2's k_hs_thread_sleep_command_script) */
+
+long *hs_runtime_arguments_evaluate_all(
+	long thread_index,
+	short maximum,
+	short *count,
+	boolean initialize)
+{
+	struct hs_thread_datum *thread = hs_thread_get(thread_index);
+	long *values = hs_stack_allocate(thread_index, (MAX(maximum, 1))*sizeof(long));
+	long *scratch = hs_stack_allocate(thread_index, sizeof(long));
+	short *argument_index = hs_stack_allocate(thread_index, sizeof(short));
+	long *expression_index = hs_stack_allocate(thread_index, sizeof(long));
+
+	*count = 0;
+	if (!values || !scratch || !argument_index || !expression_index)
+		return NULL;
+
+	if (initialize)
+	{
+		*argument_index = 0;
+		*expression_index = hs_syntax_get(hs_syntax_get(
+			thread->stack->expression_index)->data)->next_node_index;
+	}
+
+	if (*expression_index!=NONE)
+	{
+		long *destination = *argument_index<maximum ? &values[*argument_index] : scratch;
+
+		hs_evaluate(thread_index, *expression_index, destination);
+		*expression_index = hs_syntax_get(*expression_index)->next_node_index;
+		*argument_index += 1;
+
+		return NULL;
+	}
+
+	*count = *argument_index;
+
+	return values;
+}
+
+void hs_runtime_frame_rewind(
+	long thread_index)
+{
+	hs_thread_get(thread_index)->stack->size = 0;
+}
+
+short hs_runtime_call_type(
+	long thread_index)
+{
+	return hs_syntax_get(hs_thread_get(thread_index)->stack->expression_index)->type;
+}
+
+long hs_runtime_type_default(
+	short type)
+{
+	return hs_type_default_value(type);
+}
+
+long hs_runtime_command_script_new(
+	short script_index)
+{
+	struct hs_script *script;
+	long thread_index;
+	struct hs_thread_datum *thread;
+
+	if (!hs_runtime_globals.initialized || script_index<0 ||
+		script_index>=global_scenario_get()->hs_scripts.count)
+	{
+		return NONE;
+	}
+	script = TAG_BLOCK_GET_ELEMENT(&global_scenario_get()->hs_scripts, script_index, struct hs_script);
+	thread_index = datum_new(hs_thread_data);
+	if (thread_index==NONE)
+		return NONE;
+	thread = hs_thread_get(thread_index);
+	thread->stack = (struct hs_stack_frame *)thread->stack_data;
+	thread->stack->previous = NULL;
+	thread->stack->size = 0;
+	thread->stack->expression_index = NONE;
+	thread->type = _hs_thread_type_console_command;
+	thread->script_index = NONE;
+	thread->flags = 0;
+	thread->sleep_until = 0;
+	hs_evaluate(thread_index, script->root_expression_index, &thread->result);
+	/* (a script of a constant: done already) */
+	if (thread->stack==(struct hs_stack_frame *)thread->stack_data)
+	{
+		hs_thread_delete(thread_index);
+		return NONE;
+	}
+
+	return thread_index;
+}
+
+long hs_runtime_executing_thread_index(
+	void)
+{
+	return hs_runtime_globals.executing_thread_index;
+}
+
+boolean hs_runtime_thread_alive(
+	long thread_index)
+{
+	return thread_index!=NONE && datum_try_and_get(hs_thread_data, thread_index)!=NULL;
+}
+
+void hs_runtime_thread_end(
+	long thread_index)
+{
+	struct hs_thread_datum *thread;
+
+	if (!hs_runtime_thread_alive(thread_index) ||
+		(long)hs_runtime_globals.executing_thread_index==DATUM_INDEX_TO_ABSOLUTE_INDEX(thread_index))
+	{
+		return;
+	}
+	thread = hs_thread_get(thread_index);
+	if (thread->type!=_hs_thread_type_console_command)
+		return;
+	thread->stack = (struct hs_stack_frame *)thread->stack_data;
+	hs_thread_delete(thread_index);
+
+	return;
+}
+
+void *hs_runtime_stack_allocate(
+	long thread_index,
+	long size)
+{
+	return hs_stack_allocate(thread_index, size);
+}
+
+short hs_runtime_thread_run_if_due(
+	long thread_index)
+{
+	struct hs_thread_datum *thread;
+	short result = 2;
+
+	if (!hs_runtime_globals.initialized || !hs_runtime_thread_alive(thread_index))
+		return 0;
+	thread = hs_thread_get(thread_index);
+	if (thread->sleep_until==HS_THREAD_SLEEP_COMMAND_SCRIPT)
+		thread->sleep_until = 0;
+	if (thread->sleep_until>=0 && thread->sleep_until<=game_time_get())
+	{
+		hs_thread_main(thread_index);
+		if (!hs_runtime_thread_alive(thread_index))
+			result = 0;
+		else
+		{
+			thread = hs_thread_get(thread_index);
+			result = thread->sleep_until==HS_THREAD_SLEEP_COMMAND_SCRIPT ? 1 : 2;
+		}
+	}
+
+	return result;
+}
+
+void hs_runtime_thread_sleep_command_script(
+	long thread_index)
+{
+	hs_thread_get(thread_index)->sleep_until = HS_THREAD_SLEEP_COMMAND_SCRIPT;
+
+	return;
+}
+
+boolean hs_runtime_thread_waits_on_command_script(
+	long thread_index)
+{
+	return hs_runtime_thread_alive(thread_index) &&
+		hs_thread_get(thread_index)->sleep_until==HS_THREAD_SLEEP_COMMAND_SCRIPT;
+}
+
+boolean hs_runtime_thread_due(
+	long thread_index)
+{
+	struct hs_thread_datum *thread;
+
+	if (!hs_runtime_thread_alive(thread_index))
+		return FALSE;
+	thread = hs_thread_get(thread_index);
+
+	return thread->sleep_until>=0 && thread->sleep_until<=game_time_get();
+}
+
+void hs_runtime_thread_sleep(
+	long thread_index,
+	long ticks)
+{
+	hs_thread_get(thread_index)->sleep_until = game_time_get()+ticks;
+
+	return;
+}
+
+void hs_runtime_end_script(
+	char const *name)
+{
+	long thread_index, next;
+
+	for (thread_index = data_next_index(hs_thread_data, NONE);
+		hs_runtime_globals.initialized && thread_index != NONE;
+		thread_index = next)
+	{
+		struct hs_thread_datum *thread = hs_thread_get(thread_index);
+
+		next = data_next_index(hs_thread_data, thread_index);
+		if (thread->script_index >= 0 && thread->script_index < global_scenario_get()->hs_scripts.count &&
+			!strcmp(TAG_BLOCK_GET_ELEMENT(&global_scenario_get()->hs_scripts, thread->script_index, struct hs_script)->name, name))
+		{
+			hs_runtime_thread_end(thread_index);
+		}
+	}
+}
+
+long hs_runtime_end_all_threads(
+	void)
+{
+	long thread_index, next, count = 0;
+
+	for (thread_index = data_next_index(hs_thread_data, NONE);
+		hs_runtime_globals.initialized && thread_index != NONE;
+		thread_index = next)
+	{
+		struct hs_thread_datum *thread = hs_thread_get(thread_index);
+
+		next = data_next_index(hs_thread_data, thread_index);
+		if (thread->type == _hs_thread_type_console_command)
+		{
+			/* (a console command's: let go, as hs_runtime_thread_end does) */
+			hs_runtime_thread_end(thread_index);
+			count++;
+			continue;
+		}
+		/* (a script's thread - startup, dormant, continuous: never deleted
+		by the engine, which hs_runtime_thread_end honours - made dormant,
+		as sleep_forever does (sleep NONE-1: the scheduler never runs it,
+		and nothing is left to wake it): counted when it could still run) */
+		if (thread->sleep_until >= 0 || TEST_FLAG(thread->flags, _hs_thread_sleeping_bit))
+			count++;
+		SET_FLAG(thread->flags, _hs_thread_sleeping_bit, FALSE);
+		thread->sleep_until = NONE-1;
+	}
+	return count;
+}
+
+long hs_runtime_sleep_all_script_threads(
+	void)
+{
+	long thread_index, count = 0;
+
+	for (thread_index = data_next_index(hs_thread_data, NONE);
+		hs_runtime_globals.initialized && thread_index != NONE;
+		thread_index = data_next_index(hs_thread_data, thread_index))
+	{
+		struct hs_thread_datum *thread = hs_thread_get(thread_index);
+
+		if (thread->type != _hs_thread_type_script ||
+			(long)hs_runtime_globals.executing_thread_index == DATUM_INDEX_TO_ABSOLUTE_INDEX(thread_index))
+		{
+			continue;
+		}
+		if (TEST_FLAG(thread->flags, _hs_thread_sleeping_bit))
+			SET_FLAG(thread->flags, _hs_thread_sleeping_bit, FALSE);
+		thread->sleep_until = NONE - 1;
+		count++;
+	}
+	return count;
+}
+
+void hs_runtime_sleep_forever(
+	long thread_index,
+	short script_index)
+{
+	long sleep_thread_index = script_index!=NONE ? hs_find_thread_by_script(script_index) : thread_index;
+
+	/* Halo 2's sleep_forever: the thread's sleep set to dormant whatever it
+	was, its sleeping flag let go (a later wake runs it on from where it is) */
+	if (sleep_thread_index!=NONE)
+	{
+		struct hs_thread_datum *sleep_thread = hs_thread_get(sleep_thread_index);
+
+		if (sleep_thread_index!=thread_index && TEST_FLAG(sleep_thread->flags, _hs_thread_sleeping_bit))
+			SET_FLAG(sleep_thread->flags, _hs_thread_sleeping_bit, FALSE);
+		sleep_thread->sleep_until = NONE-1;
+	}
+
+	return;
+}
+#endif

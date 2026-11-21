@@ -1025,7 +1025,7 @@ void main_won_map(
 
 void main_lost_map(
 	void)
-{
+{ HALO2_HOOK_LOST_MAP();
 	if (!main_globals.lost_map)
 	{
 		main_globals.loss_timer = 0;
@@ -4351,7 +4351,7 @@ void main_loop(
 	main_initialize_time();
 
 	while (TRUE)
-	{
+	{ HALO2_HOOK_MAIN_LOOP();
 #ifdef HALO_CONSOLE_BRINGUP_LOG
 		/* port: the loop's pulse in the port's log (the console developer
 		tools) */
@@ -4844,3 +4844,20 @@ void main_loop(
 }
 
 /* ---------- private code */
+
+#ifdef HALO_HALO2
+/* port: Halo 2 mode's own front end (port/linux/game/halo2/h2_menu.c) asks
+for a level - its main menu's, a campaign level - from this engine's main
+menu: the change made at the next pass of the loop, as this engine's
+menus' are once its main menu's game runs. Last in the file, so that a
+build without the mode compiles it line for line as before */
+void main_halo2_map_change(
+	char const *map_name)
+{
+	main_set_map_name(map_name);
+	main_globals.defer_map_change = TRUE;
+	/* (the main menu's own reading of the profile's last level, once at its
+	start, which would put that level's name in this one's place) */
+	main_globals.load_last_solo_level = FALSE;
+}
+#endif

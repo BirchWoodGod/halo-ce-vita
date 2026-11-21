@@ -1480,7 +1480,7 @@ void hud_draw_screen(
 	long player_index = local_player_get_player_index(render.local_player_index);
 	director_perspective perspective = director_get_perspective(render.local_player_index);
 
-	rasterizer_hud_begin();
+	rasterizer_hud_begin(); HALO2_HOOK_HUD_MENU();
 	if (player_index != NONE)
 	{
 		struct player_datum *player = player_get(player_index);

@@ -14,16 +14,6 @@
 #define BOOL int
 #endif
 
-/* (source/hs/hs_runtime.c) */
-long* hs_runtime_arguments_evaluate_all(long thread_index, short maximum, short *count, boolean initialize)
-{
-	(void)thread_index;
-	(void)maximum;
-	(void)count;
-	(void)initialize;
-	return 0;
-}
-
 /* (port/linux/src/xbox_kernel.c) */
 void platform_heap_usage(unsigned long *in_use, unsigned long *capacity)
 {
@@ -77,13 +67,6 @@ char halo_screenshot_name[64];
 /* (port/linux/game/custom_edition_cache.c) */
 boolean custom_edition_cache_tags_loaded(void)
 {
-	return 0;
-}
-
-/* (source/hs/hs_runtime.c) */
-long hs_runtime_type_default(short type)
-{
-	(void)type;
 	return 0;
 }
 
@@ -148,12 +131,6 @@ int network_wire_crossplay(void)
 	return 0;
 }
 
-/* (source/hs/hs_runtime.c) */
-void hs_runtime_thread_end(long thread_index)
-{
-	(void)thread_index;
-}
-
 /* (port/linux/src/stall_trace.c) */
 void halo_stall_note(const char *what, unsigned long a, unsigned long b)
 {
@@ -202,19 +179,6 @@ void object_region_permutation_set(long object_index, short region_index, byte p
 
 /* (source/objects/objects.c) */
 unsigned long object_node_compute_census[2];
-
-/* (source/hs/hs_runtime.c) */
-boolean hs_runtime_thread_due(long thread_index)
-{
-	(void)thread_index;
-	return 0;
-}
-
-/* (source/hs/hs_runtime.c) */
-long hs_runtime_executing_thread_index(void)
-{
-	return 0;
-}
 
 /* (source/game/game.c) */
 void game_loading_screen_frame(real progress)
@@ -404,20 +368,6 @@ long main_test_vehicle;
 /* (source/main/main.c) */
 boolean main_checkpoint_pending_immediate(void)
 {
-	return 0;
-}
-
-/* (source/hs/hs_runtime.c) */
-boolean hs_runtime_thread_alive(long thread_index)
-{
-	(void)thread_index;
-	return 0;
-}
-
-/* (source/hs/hs_runtime.c) */
-long hs_runtime_command_script_new(short script_index)
-{
-	(void)script_index;
 	return 0;
 }
 
@@ -896,79 +846,6 @@ void hud_port_activate_nav_point_with_position(short nav_index, long position_in
 	(void)vertical_offset;
 }
 
-/* (source/hs/hs_runtime.c) */
-boolean hs_runtime_thread_waits_on_command_script(long thread_index)
-{
-	(void)thread_index;
-	return 0;
-}
-
-/* (source/hs/hs_runtime.c) */
-void hs_runtime_thread_sleep_command_script(long thread_index)
-{
-	(void)thread_index;
-}
-
-/* (source/hs/hs_runtime.c) */
-void hs_runtime_thread_sleep(long thread_index, long ticks)
-{
-	(void)thread_index;
-	(void)ticks;
-}
-
-/* (source/hs/hs_runtime.c) */
-short hs_runtime_thread_run_if_due(long thread_index)
-{
-	(void)thread_index;
-	return 0;
-}
-
-/* (source/hs/hs_runtime.c) */
-void* hs_runtime_stack_allocate(long thread_index, long size)
-{
-	(void)thread_index;
-	(void)size;
-	return 0;
-}
-
-/* (source/hs/hs_runtime.c) */
-void hs_runtime_sleep_forever(long thread_index, short script_index)
-{
-	(void)thread_index;
-	(void)script_index;
-}
-
-/* (source/hs/hs_runtime.c) */
-long hs_runtime_sleep_all_script_threads(void)
-{
-	return 0;
-}
-
-/* (source/hs/hs_runtime.c) */
-void hs_runtime_frame_rewind(long thread_index)
-{
-	(void)thread_index;
-}
-
-/* (source/hs/hs_runtime.c) */
-void hs_runtime_end_script(char const *name)
-{
-	(void)name;
-}
-
-/* (source/hs/hs_runtime.c) */
-long hs_runtime_end_all_threads(void)
-{
-	return 0;
-}
-
-/* (source/hs/hs_runtime.c) */
-short hs_runtime_call_type(long thread_index)
-{
-	(void)thread_index;
-	return 0;
-}
-
 /* (source/hs/hs.c) */
 boolean hs_function_allowed_in_map_scripts(short function_index)
 {
@@ -1030,43 +907,6 @@ void h2_range_inject(char const *command, long delay)
 {
 	(void)command;
 	(void)delay;
-}
-
-/* (port/linux/game/h2_menu.c) */
-long h2_menu_sound_names(char const **names, long maximum)
-{
-	(void)names;
-	(void)maximum;
-	return 0;
-}
-
-/* (port/linux/game/h2_menu.c) */
-boolean h2_menu_scene(void)
-{
-	return 0;
-}
-
-/* (port/linux/game/h2_menu.c) */
-boolean h2_menu_level_textures_release(void)
-{
-	return 0;
-}
-
-/* (port/linux/game/h2_menu.c) */
-boolean h2_menu_hud_text(short custom_font, char const *text, real x0, real x1, real bottom, short justification, real red, real green, real blue, real alpha, real scale)
-{
-	(void)custom_font;
-	(void)text;
-	(void)x0;
-	(void)x1;
-	(void)bottom;
-	(void)justification;
-	(void)red;
-	(void)green;
-	(void)blue;
-	(void)alpha;
-	(void)scale;
-	return 0;
 }
 
 /* (port/linux/game/h2_jolt_hull.c) */
@@ -1215,13 +1055,6 @@ void custom_edition_sounds_stop(void)
 /* (port/linux/game/custom_edition_sounds.c) */
 void custom_edition_sounds_h2_loaded(void)
 {
-}
-
-/* (port/linux/game/custom_edition_maps.c) */
-char const* custom_edition_maps_level_title(char const *level_name)
-{
-	(void)level_name;
-	return 0;
 }
 
 /* (port/linux/game/custom_edition_maps.c) */

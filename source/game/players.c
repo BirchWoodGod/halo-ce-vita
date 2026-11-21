@@ -1410,7 +1410,7 @@ static void player_spawn(
 	long starting_equipment_count;
 	short starting_location_index;
 
-	player = player_get(player_index);
+	HALO2_HOOK_PLAYER_SPAWN(); player = player_get(player_index);
 	saved_unit_index = NONE;
 	if (!game_engine_running() && player->local_player_index != NONE)
 	{

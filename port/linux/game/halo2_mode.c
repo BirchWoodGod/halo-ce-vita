@@ -328,6 +328,13 @@ void halo2_mode_level_unloaded(
 	void)
 {
 #ifdef HALO_HALO2
+	{
+		void h2_menu_map_unloaded(void);
+
+		/* (the level's menu textures go with it) */
+		if (halo2_mode_active())
+			h2_menu_map_unloaded();
+	}
 	if (!halo2_mode_sources_open)
 		return;
 	h2_texture_sidecar_unloaded();
@@ -598,6 +605,82 @@ boolean halo2_mode_map_picture(
 	(void)frame;
 	*bitmap = NULL;
 	return FALSE;
+#endif
+}
+
+#ifdef HALO_HALO2
+boolean h2_menu_scene(void);
+int h2_menu_draw(void);
+void h2_menu_main_menu_update(void);
+int h2_menu_lobby_shown(void);
+int h2_menu_lobby_draw(void const *bounds);
+int h2_menu_lobby_holds_input(void);
+boolean h2_menu_pause_open(void);
+#endif
+
+/* ---------- Halo 2's own front end (port/linux/game/halo2/h2_menu.c), the
+mode's menus: the engine's calls (halo2_hooks.h), nothing outside the mode */
+
+void halo2_mode_menu_update(void)
+{
+#ifdef HALO_HALO2
+	if (halo2_mode_active())
+		h2_menu_main_menu_update();
+#endif
+}
+
+int halo2_mode_menu_scene(void)
+{
+#ifdef HALO_HALO2
+	return halo2_mode_active() && h2_menu_scene();
+#else
+	return 0;
+#endif
+}
+
+int halo2_mode_menu_draw(void)
+{
+#ifdef HALO_HALO2
+	return halo2_mode_active() && h2_menu_draw();
+#else
+	return 0;
+#endif
+}
+
+int halo2_mode_menu_lobby_shown(void)
+{
+#ifdef HALO_HALO2
+	return halo2_mode_active() && h2_menu_lobby_shown();
+#else
+	return 0;
+#endif
+}
+
+int halo2_mode_menu_lobby_draw(void const *bounds)
+{
+#ifdef HALO_HALO2
+	return halo2_mode_active() && h2_menu_lobby_draw(bounds);
+#else
+	(void)bounds;
+	return 0;
+#endif
+}
+
+int halo2_mode_menu_lobby_holds_input(void)
+{
+#ifdef HALO_HALO2
+	return halo2_mode_active() && h2_menu_lobby_holds_input();
+#else
+	return 0;
+#endif
+}
+
+int halo2_mode_menu_pause_open(void)
+{
+#ifdef HALO_HALO2
+	return halo2_mode_active() && h2_menu_pause_open();
+#else
+	return 0;
 #endif
 }
 
