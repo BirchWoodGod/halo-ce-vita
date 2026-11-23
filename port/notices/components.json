@@ -927,6 +927,24 @@
       "covers": [
         "port/third_party/tlsf"
       ]
+    },
+    {
+      "name": "The Halo 2 decompilation",
+      "use": "Halo 2 mode's own Halo 2 game rules from Halo 2's decompiled code (libh2d: 32-bit Linux builds).",
+      "source": "https://github.com/kirklandsig/halo2-decompiled (commit 84bef2f184228e9f4a228c83578b4b48c61f9e9b)",
+      "copyright": [
+        "Copyright (C) 2026 the halo2-decompiled contributors"
+      ],
+      "license": "GPL-3.0-or-later",
+      "files": [
+        "port/third_party/halo2-decompiled/LICENSE"
+      ],
+      "packages": [
+        "game"
+      ],
+      "covers": [
+        "port/third_party/halo2-decompiled"
+      ]
     }
   ]
 }

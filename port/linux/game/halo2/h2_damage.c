@@ -241,6 +241,17 @@ H2_ALIGN static float h2d_table(struct h2_cache *cache, unsigned long globals, u
 	return result;
 }
 
+#if defined(HALO_H2_DECOMP)
+/* (the decompilation's oracle, h2d_oracle.c) the damage table's multiplier
+as h2d_table gives it, for the map's globals */
+H2_ALIGN float h2_damage_oracle_table(struct h2_cache *cache, unsigned long const groups[2], unsigned long const armor[2])
+{
+	unsigned long globals = h2d_globals(cache);
+
+	return globals ? h2d_table(cache, globals, groups, armor) : 1.0f;
+}
+#endif
+
 /* ---------- public code (the builder) */
 
 char const *h2_damage_species_biped(short species)
