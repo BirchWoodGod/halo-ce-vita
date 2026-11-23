@@ -2530,7 +2530,8 @@ the PC tools' 2048 animations) */
 boolean tag_validate_halo3_graph_animations_allowed(
 	void)
 {
-	return tag_validate_halo3_graph_animations;
+	/* (a Halo 2 level's with its tool maximums too: tag_validate_halo2_block_lifted) */
+	return tag_validate_halo3_graph_animations || tag_validate_halo2_tool_maximums;
 }
 
 /* (a Halo 3 mission made in parts: its tags checked with its first part's
@@ -2569,6 +2570,15 @@ boolean tag_validate_halo2_block_lifted(
 	}
 	if (!tag_validate_halo2_tool_maximums || !field->name || validation->tag_index == NONE)
 		return FALSE;
+	/* (and, as Project Ark's tool maximums - h2_caps.h: a Halo 2 level made
+	at the PC tier has the tools' block maximums -, a graph's unit seats and
+	animations past the game's 32 and 256: a Halo 2 player's graph holds 338
+	animations, 05b's gravity throne's boarding among those past the 256th) */
+	if (TEST_FLAG(field->flags, _tag_schema_tool_maximum_bit) &&
+		(!strcmp(field->name, "unit_seats") || !strcmp(field->name, "animations")))
+	{
+		return TRUE;
+	}
 	instance = instance_get(validation->tag_index);
 	if (!instance || instance->group_tag != 0x73636E72UL /* 'scnr' */)
 		return FALSE;

@@ -24,7 +24,10 @@ menu's level asked for, its lobby's state (port/linux/game/halo2/h2_menu.c) */
 
 /* (main.c main_lost_map) Halo 2's main menu scene has no player to lose */
 #define HALO2_HOOK_LOST_MAP() \
-	{ extern int halo2_mode_menu_scene(void); if (halo2_mode_menu_scene()) return; }
+	{ extern int halo2_mode_menu_scene(void); if (halo2_mode_menu_scene()) return; \
+	if (halo2_mode_active() && local_player_get_player_index(0) != NONE) { long halo2_unit = player_get(local_player_get_player_index(0))->unit_index; \
+	platform_log("main: the game lost: the first player's unit %08lx%s", (unsigned long)halo2_unit, \
+	halo2_unit != NONE && !object_try_and_get(halo2_unit) ? " (no longer an object)" : ""); } }
 
 /* (players.c player_spawn) nor any to spawn: its camera is its own */
 #define HALO2_HOOK_PLAYER_SPAWN() \

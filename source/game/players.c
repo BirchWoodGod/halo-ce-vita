@@ -845,7 +845,7 @@ void player_died(
 	struct player_datum *other_player;
 	struct data_iterator iterator;
 
-	player = player_get(player_index);
+	player = player_get(player_index); HALO2(if (halo2_mode_active() && player->unit_index != NONE && object_try_and_get(player->unit_index)) { struct object_datum *h2_dead = object_get(player->unit_index); platform_log("players: player %ld died at %.1f %.1f %.1f (body %.2f shield %.2f, deathless %d, parent %08lx)", (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index), h2_dead->object.position.x, h2_dead->object.position.y, h2_dead->object.position.z, h2_dead->object.body_vitality, h2_dead->object.shield_vitality, (int)__extension__ ({ extern unsigned char halo2_cheat_deathless(void); halo2_cheat_deathless(); }), (unsigned long)h2_dead->object.parent_object_index); })
 	player->dead_unit_index = player->unit_index;
 	player->unit_index = NONE;
 	if (player->local_player_index != NONE)
@@ -4017,7 +4017,7 @@ static void player_examine_nearby_vehicle(
 		{
 			if (!unit_overcharged(player->unit_index))
 			{
-				unit = unit_get(player->unit_index);
+				unit = unit_get(player->unit_index); HALO2(if (h2_boarding_rules() && (magnitude_squared3d(&unit->object.translational_velocity) >= 0.01f || magnitude_squared3d(&((struct players_vehicle_datum *)vehicle_get(vehicle_index))->object.angular_velocity) >= 0.01f)) { short h2_seat_index = NONE; if (unit_find_nearby_seat(player->unit_index, vehicle_index, &h2_seat_index) == _unit_nearby_seat_occupied && h2_seat_index != NONE && unit_seat_boarding_target(vehicle_index, h2_seat_index) != NONE) player_set_action_result(player_index, _player_action_result_evict_from_vehicle, vehicle_index, h2_seat_index); })
 				if (magnitude_squared3d(&unit->object.translational_velocity) < 0.01f)
 				{
 					if (magnitude_squared3d(

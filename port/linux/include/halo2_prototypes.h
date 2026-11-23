@@ -116,5 +116,12 @@ unsigned char scenario_structure_bsp_load_halo3(struct scenario_structure_bsp_re
 void scenario_structure_bsp_leaving_halo3(short to);
 void scenario_structure_bsp_loaded_halo3(void);
 unsigned char halo3_mode_active(void);
+/* (units.c's end: Halo 2's boarding) */
+struct unit_seat;
+unsigned char h2_boarding_rules(void);
+float unit_seat_entry_radius_h2(struct unit_seat const *seat);
+short unit_seat_boarding_seat_nearest(long unit_index, long vehicle_index, short seat_index);
+long unit_seat_occupant(long vehicle_index, short seat_index);
+unsigned char halo2_mode_active(void);
 
 #endif

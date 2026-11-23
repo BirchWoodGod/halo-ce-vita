@@ -1118,3 +1118,14 @@ unread) */
 char halo_screenshot_burst_prefix[48];
 volatile long halo_screenshot_burst_left, halo_screenshot_burst_index;
 #endif
+
+#ifdef HALO_HALO2
+#include "game/cheats.h"
+
+/* (players.c's death log in the mode) whether the deathless cheat is on */
+boolean halo2_cheat_deathless(
+	void)
+{
+	return cheat.deathless_player;
+}
+#endif

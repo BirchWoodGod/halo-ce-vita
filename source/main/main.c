@@ -1069,7 +1069,7 @@ void main_start_time(
 
 void main_reset_map(
 	void)
-{
+{ HALO2(if (halo2_mode_active()) platform_log("main: the map's reset asked for (game tick %ld, %s)", game_in_progress() ? game_time_get() : -1L, main_globals.soloplayer_map_name);)
 	main_globals.switch_to_structure_bsp_index = NONE;
 	main_globals.saving_map = FALSE;
 	main_globals.reset_map = TRUE;
@@ -1079,7 +1079,7 @@ void main_reset_map(
 
 void main_revert_map(
 	void)
-{
+{ HALO2(if (halo2_mode_active()) platform_log("main: the map's revert asked for (game tick %ld, %s)", game_in_progress() ? game_time_get() : -1L, main_globals.soloplayer_map_name);)
 	main_globals.switch_to_structure_bsp_index = NONE;
 	main_globals.saving_map = FALSE;
 	main_globals.revert_map = TRUE;
@@ -2786,7 +2786,7 @@ static void main_lost_map_private(
 		if (mcc_skulls_restart_on_death())
 			main_reset_map();
 		else if (game_connection() != _game_connection_network_server)
-			game_state_revert();
+			HALO2_ELSE((void)(halo2_mode_active() && (platform_log("main: the game lost (game tick %ld): reverted to its saved state", game_time_get()), 0)), (void)0), game_state_revert();
 		else if (players_are_all_dead() || !main_coop_host_revert())
 			players_respawn_at_checkpoint();
 	}

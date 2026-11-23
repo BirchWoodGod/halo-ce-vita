@@ -403,7 +403,7 @@ void game_tick(
 		hs_update();
 	recorded_animations_update();
 	HALO_PERF_BEGIN(_halo_perf_tick_objects);
-	objects_update();
+	objects_update(); HALO2({ void units_boarding_update(void); if (h2_boarding_rules()) units_boarding_update(); })
 	HALO_PERF_END(_halo_perf_tick_objects);
 	HALO_PERF_BEGIN(_halo_perf_tick_units);
 	players_update_after_game();

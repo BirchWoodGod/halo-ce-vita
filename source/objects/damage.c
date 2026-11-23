@@ -1899,7 +1899,7 @@ void object_cause_damage(
 				behind, an instant kill) where the gametype's friendly fire
 				spares the body; a killing blow the host dealt (a client's
 				replay of it) is dealt as the host dealt it */
-				if (force_kill &&
+				if (HALO2_ELSE(force_kill && !__extension__ ({ boolean h2_ai_object_cannot_die(long object_index); h2_ai_object_cannot_die(current_object_index); }), force_kill) &&
 					(friendly_damage == _friendly_damage_all || distributed_damage_authorized) &&
 					!TEST_FLAG(current_object->object.damage_flags, _object_dead_bit))
 				{

@@ -7529,7 +7529,7 @@ H2_ALIGN boolean h2_ai_object_cannot_die(
 H2_ALIGN static void cannot_die_evaluate(short function_index, long thread_index, boolean initialize)
 {
 	struct hs_function_definition const *function = h2_scripts_function_get(function_index);
-	short count, k, actor_count;
+	short count, k, actor_count = 0;
 	long *a = arguments(thread_index, 2, &count, initialize);
 	long actors[RT_MAXIMUM_ACTORS];
 
@@ -7549,6 +7549,11 @@ H2_ALIGN static void cannot_die_evaluate(short function_index, long thread_index
 				cannot_die_set(actor_get(actors[k])->meta.unit_index, argument_boolean(a[1]));
 		}
 	}
+	/* (the fork: which, for the boss fights' traces - 08b's Tartarus) */
+	platform_log("h2 ai: %s %08lx %s: %d actors (count %d), %d held alive now", function ? function->name : "?",
+		(unsigned long)(count > 0 ? a[0] : NONE), count > 1 && argument_boolean(a[1]) ? "on" : "off",
+		count > 1 && !(function && !strncmp(function->name, "object", 6)) ? (int)actor_count : -1, (int)count,
+		(int)rt.cannot_die_count);
 	hs_return(thread_index, 0);
 }
 

@@ -1555,6 +1555,9 @@ static struct
 } h3r;
 
 static boolean run_thread_counts(struct h3s_script const *t);
+/* (the fork: the falls from the last move's place rescued so far) */
+static long h3r_rescue_volume = NONE;
+static int h3r_rescues_here;
 
 /* a line of the run's timeline (the game's log: "h3 run: <seconds> <kind>: ..") */
 static void run_event(char const *kind, char const *format, ...)
@@ -3353,6 +3356,11 @@ static void run_update(void)
 		return;
 	}
 	/* (fallen out of the level: back where the last move put him) */
+	if (h3r.target_volume != h3r_rescue_volume)
+	{
+		h3r_rescue_volume = h3r.target_volume;
+		h3r_rescues_here = 0;
+	}
 	if (h3r.target_volume != NONE && here.z < h3r.target.z - 40.0f)
 	{
 		real_point3d place = h3r.target;
@@ -3360,7 +3368,14 @@ static void run_update(void)
 		volume_ground(h3r.target_volume, &place);
 		object_set_position(unit, &place, NULL, NULL);
 		h3r.rescues++;
-		h3r.target_volume = NONE;
+		/* (the fork: the target kept for two more falls from it - 070's
+		stairway dropped the player again after the first, to z -2000 and
+		his death, and the level began again from the start) */
+		if (++h3r_rescues_here >= 3)
+		{
+			h3r.target_volume = NONE;
+			h3r_rescues_here = 0;
+		}
 		run_event("rescue", "the player fell to %.1f %.1f %.1f: put back at %.1f %.1f %.1f", here.x, here.y, here.z, place.x, place.y, place.z);
 		return;
 	}
