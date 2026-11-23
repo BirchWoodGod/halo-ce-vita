@@ -351,6 +351,15 @@ void halo2_mode_level_loaded(
 		h2_weapon_fields_map_loaded(name);
 		h2_bipeds_overshields_map_loaded();
 		h2_bipeds_globals_map_loaded(name);
+#if defined(HALO_H2_DECOMP)
+		/* (HALO_H2_DECOMP_LEAVES=1: the decompilation's own leaf rules,
+		halo2/h2d_leaves.c, the level's map in the tag window) */
+		{
+			void h2d_leaves_map_loaded(char const *map_name);
+
+			h2d_leaves_map_loaded(name);
+		}
+#endif
 		h2_cache_keep_end();
 	}
 	halo2_mode_sources_open = TRUE;
@@ -389,6 +398,14 @@ void halo2_mode_level_unloaded(
 		h2_dialogue_dispose();
 		h2_cache_keep_end();
 	}
+#if defined(HALO_H2_DECOMP)
+	{
+		void h2d_leaves_level_unloaded(void);
+
+		/* (the decompilation's rules' tag window goes with the level) */
+		h2d_leaves_level_unloaded();
+	}
+#endif
 	h2_texture_sidecar_unloaded();
 	h2_texture_source_unloaded();
 	halo2_mode_sources_open = FALSE;
@@ -811,6 +828,16 @@ int halo2_mode_lighting_overbright(void)
 void halo2_mode_menu_update(void)
 {
 #ifdef HALO_HALO2
+#if defined(HALO_H2_DECOMP)
+	/* (test builds: HALO_H2_DECOMP_ORACLE, the decompilation's oracle,
+	halo2/h2d_oracle.c; once, at the first frame) */
+	{
+		extern void h2d_oracle_update(void);
+
+		if (halo2_mode_active())
+			h2d_oracle_update();
+	}
+#endif
 	/* (an automated test's game - debug.network_test, set for the run - is
 	played without the front end: the tests host their own) */
 	static int testing = -1;

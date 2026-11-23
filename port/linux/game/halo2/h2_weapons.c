@@ -4447,6 +4447,25 @@ H2_ALIGN static short const *h2w_material_stand_ins(struct h2_cache *cache, unsi
 	return stand_in;
 }
 
+/* the response (an element of in's, H2W_RESPONSE_NONE: none) a global
+material gets: the material's own, else its parent's, and so on up
+(projectiles.cpp's projectile_get_material_response) */
+H2_ALIGN static signed char h2w_response_of_material(struct h2_cache *cache, struct h2w_responses const *in,
+	unsigned long materials, long material_count, short material)
+{
+	long depth, i;
+
+	for (depth = 0; depth < 32 && material >= 0 && material < material_count; depth++)
+	{
+		for (i = 0; i < in->count && in->responses[i].material != material; i++)
+			;
+		if (i < in->count)
+			return (signed char)i;
+		material = h2w_read_short(cache, materials + 0xB4 * (unsigned long)material + 8);
+	}
+	return H2W_RESPONSE_NONE;
+}
+
 /* a Halo 2 projectile's (its proj at address) material responses read, and
 the one each of this engine's material types gets: Halo 2's for the global
 material standing for it (h2w_material_stand_ins), found as projectiles.cpp's
@@ -4494,25 +4513,49 @@ H2_ALIGN static void h2w_responses_read(struct h2_cache *cache, unsigned long ad
 		return;
 	for (type = 0; type < H2W_MATERIAL_TYPES; type++)
 	{
-		short material = stand_in[type];
-		long depth;
-
-		if (material == NONE)
-			continue;
-		out->of_type[type] = H2W_RESPONSE_NONE;
-		for (depth = 0; depth < 32 && material >= 0 && material < material_count; depth++)
-		{
-			for (i = 0; i < out->count && out->responses[i].material != material; i++)
-				;
-			if (i < out->count)
-			{
-				out->of_type[type] = (signed char)i;
-				break;
-			}
-			material = h2w_read_short(cache, materials + 0xB4 * (unsigned long)material + 8);
-		}
+		if (stand_in[type] != NONE)
+			out->of_type[type] = h2w_response_of_material(cache, out, materials, material_count, stand_in[type]);
 	}
 }
+
+#if defined(HALO_H2_DECOMP)
+H2_ALIGN static void h2w_barrels_read(struct h2_cache *cache, unsigned long address, struct h2w_weapon *w);
+
+/* (the decompilation's oracle, h2d_oracle.c) a projectile's (its proj at
+address) response for a global material, as h2w_responses_read finds it: the
+element of its responses (H2W_RESPONSE_NONE: the zero response;
+H2W_RESPONSE_STAND_IN: no globals) */
+H2_ALIGN short h2_weapons_oracle_response(struct h2_cache *cache, unsigned long address, short material)
+{
+	static struct h2w_responses responses;
+	unsigned long materials;
+	long material_count;
+
+	h2w_responses_read(cache, address, &responses);
+	if (!h2w_material_stand_ins(cache, &materials, &material_count))
+		return H2W_RESPONSE_STAND_IN;
+	return h2w_response_of_material(cache, &responses, materials, material_count, material);
+}
+
+/* (the oracle) the barrel a weapon's (its weap at address) fields are read
+from (h2w_barrels_read: its primary trigger's) and that barrel's fire
+recovery time (@20), which items/weapons.c's rules read as the barrel's
+recovery (h2_weapon_fields.fire_recovery_time); FALSE: no barrel */
+H2_ALIGN boolean h2_weapons_oracle_barrel(struct h2_cache *cache, unsigned long address, short *barrel_index,
+	float *recovery, float *soft_fraction)
+{
+	static struct h2w_weapon w;
+
+	memset(&w, 0, sizeof(w));
+	h2w_barrels_read(cache, address, &w);
+	if (!w.barrel)
+		return FALSE;
+	*barrel_index = w.barrel_index;
+	*recovery = h2w_read_real(cache, w.barrel + 0x20);
+	*soft_fraction = h2w_read_real(cache, w.barrel + 0x24);
+	return TRUE;
+}
+#endif
 
 /* Halo 2's response (impact, fizzle, overpenetrate, attach, bounce, bounce
 as a dud, fizzle with a ricochet - projectiles.cpp's switch on it) as this

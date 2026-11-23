@@ -594,6 +594,61 @@ H2_ALIGN static short character_gather(struct h2_ai *ai, long tag)
 	return ai->character_count++;
 }
 
+#if defined(HALO_H2_DECOMP)
+H2_ALIGN static unsigned long character_weapon_properties(struct h2_ai const *ai, struct character const *c, long weapon);
+
+/* (the decompilation's oracle, h2d_oracle.c) a character's (its char tag)
+chain as character_gather makes it, then: its block at field of
+element_size (property_find: the first element of the first non-empty one up
+the chain), or with weapon != NONE its weapons' entry for the weapon
+(character_weapon_properties) and its firing patterns' entry for it
+(character_firing_pattern's first pass; *fallback its second's: the first
+entry with patterns, of any weapon); 0 none */
+H2_ALIGN unsigned long h2_ai_oracle_character(struct h2_cache *cache, long tag, unsigned long field, unsigned long element_size,
+	long weapon, unsigned long *pattern, unsigned long *fallback)
+{
+	static struct h2_ai ai;
+	short c;
+
+	ai.cache = cache;
+	ai.character_count = 0;
+	if ((c = character_gather(&ai, tag)) == NONE)
+		return 0;
+	if (weapon == NONE)
+		return property_find(cache, ai.characters[c].chain, ai.characters[c].chain_length, field, element_size);
+	if (pattern)
+	{
+		short i, pass;
+		long k;
+
+		*pattern = *fallback = 0;
+		for (pass = 0; pass < 2; pass++)
+		{
+			for (i = 0; i < ai.characters[c].chain_length; i++)
+			{
+				for (k = 0; k < ai.characters[c].pattern_counts[i]; k++)
+				{
+					unsigned long properties = ai.characters[c].patterns[i] + H2C_FIRING_PATTERN_PROPERTIES_SIZE * k;
+					long count;
+					unsigned long patterns;
+
+					if (pass == 0 && h2_cache_reference(cache, properties) != weapon)
+						continue;
+					if (h2_cache_block(cache, properties + 8, H2C_FIRING_PATTERN_SIZE, &count, &patterns) && count > 0)
+					{
+						if (pass == 0 && !*pattern)
+							*pattern = properties;
+						if (pass == 1 && !*fallback)
+							*fallback = properties;
+					}
+				}
+			}
+		}
+	}
+	return character_weapon_properties(&ai, &ai.characters[c], weapon);
+}
+#endif
+
 /* a character's weapons properties for a weapon (that weapon's entry up the
 chain; 0 none: function_1e5280 has no fallback. A sniper's beam rifle has no
 entry anywhere: given a plasma pistol's, it backed away from a player 5 wu off
@@ -2027,6 +2082,7 @@ H2_ALIGN boolean h2_ai_write(
 
 /* (the runtime half sees the game's state: these after the builder's) */
 #include "h2_scripts.h"
+#include "h2d_leaves.h"
 #include "h2_level.h"
 #include "ai/ai.h"
 #include "ai/actors.h"
@@ -8726,6 +8782,38 @@ H2_ALIGN real const *h2_ai_perception(
 		entry = 2;
 	else if (count > 3 && status <= 1)
 		entry = 3;
+#if defined(HALO_H2_DECOMP)
+	/* (HALO_H2_DECOMP_LEAVES=1: 0x1e51a0 itself chooses - its second entry,
+	the H2EK's "vehicle", for an actor in a vehicle, not one with a target;
+	h2d_leaves.c) */
+	if (h2d_leaves_active())
+	{
+		static long definitions[64], characters[64];
+		static unsigned long generation = 0xFFFFFFFFUL;
+		long k, character = NONE, unit = actor->meta.unit_index, parent;
+		boolean in_vehicle = FALSE;
+
+		if (generation != halo_map_generation)
+		{
+			for (k = 0; k < 64; k++)
+				definitions[k] = NONE;
+			generation = halo_map_generation;
+		}
+		k = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.definition_index) & 63;
+		if (definitions[k] != actor->meta.definition_index)
+		{
+			definitions[k] = actor->meta.definition_index;
+			characters[k] = h2d_leaves_character(tag_get_name(actor->meta.definition_index));
+		}
+		character = characters[k];
+		if (unit != NONE && object_try_and_get(unit) && (parent = object_get(unit)->object.parent_object_index) != NONE &&
+			object_try_and_get(parent))
+		{
+			in_vehicle = object_get(parent)->object.type == _object_type_vehicle;
+		}
+		entry = h2d_leaves_perception_entry(character, in_vehicle, status, (short)count, entry);
+	}
+#endif
 	return (real const *)&definition->unused_ranged[2] + H2_PERCEPTION_FIELDS * entry;
 }
 
