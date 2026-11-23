@@ -50,9 +50,42 @@ Halo 2's object lighting, materials, bloom, sky and water, physics props,
 ragdolls, Territories, campaign AI, multiplayer bots, and the 64-bit and
 other desktop builds. They come in the following steps.
 
+## Halo 3 (early)
+
+Halo 3 is a mode the same way, from the same units:
+
+1. Have Halo 3 in MCC on Steam, or copy MCC's `halo3/maps` folder (with its
+   `info` folder) beside `maps` and name it `maps_halo3`.
+2. **Play** lists **HALO 3 (EARLY)** once the files are found (`--mode
+   halo3`, `launcher.default_mode = "halo3"`).
+3. Halo 3's own front end is not read yet (its main menu is the Halo 3
+   Editing Kit's; MCC does not ship one), and no other is shown in its
+   place: the mode opens Halo 3's campaign at its first mission.
+   `HALO_H3_START_MISSION=010_jungle` opens another of your missions.
+4. Each mission is made in memory from your MCC map as it loads, in parts
+   (one for each structure BSP, made on a worker thread as you near it):
+   nothing is written. The campaign's scripts are walked by Project Ark's
+   `h3_campaign.c`; its squads, allies, cinematics' cameras, equipment and
+   kill volumes are Ark's Halo 3 code.
+
+The headless test (`HALO_H3_RUN=fast`, Ark's `tools/h3run.sh`) plays every
+mission to its scripts' `game_won`.
+
+## Credits
+
+- Project Ark's Halo 2 and Halo 3 code (BirchWoodGod).
+- The Halo 2 decompilation,
+  [kirklandsig/halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled),
+  by kirklandsig and its contributors (GPL-3.0-or-later since 2026-10-27,
+  CC0 before): many of the mode's Halo 2 game rules (AI, scripts, units,
+  vehicles, damage, weapons) were written from what it shows Halo 2 does,
+  and its own leaf rules are built in (`port/third_party/halo2-decompiled`,
+  opt-in with `HALO_H2_DECOMP_LEAVES=1`).
+
 ## For developers
 
-- `port/linux/game/halo2_mode.c`: whether the mode is on, a level's direct
+- `port/linux/game/halo2_mode.c`: whether the mode is on (Halo 2's or
+  Halo 3's: `halo2_mode_game()`), a level's direct
   make (its header for the cache slot, its tags, its reads), its maps for the
   menus' map list, the mode's memory layout (a 64 MB tag cache, the game state above
   it at 0x84400000, both only with the mode on) and its offline rules.
