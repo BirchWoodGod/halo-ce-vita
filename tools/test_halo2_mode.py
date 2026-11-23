@@ -54,7 +54,8 @@ def test_every_engine_call_into_the_mode_is_behind_the_define():
         for number, line in enumerate(text.splitlines()):
             if calls.search(line) and not line.lstrip().startswith(("/*", "*")):
                 # (or inside a same-line HALO2(...) hook: nothing without the mode)
-                hooked = "HALO2(" in line and line.index("HALO2(") < calls.search(line).start()
+                hooked = any(hook in line and line.index(hook) < calls.search(line).start()
+                             for hook in ("HALO2(", "HALO2_ELSE("))
                 assert guarded[number] or hooked, f"{path.relative_to(ROOT)}:{number + 1} calls the mode outside #ifdef HALO_HALO2"
                 checked += 1
     assert checked >= 5
@@ -62,10 +63,31 @@ def test_every_engine_call_into_the_mode_is_behind_the_define():
 
 def test_the_mode_is_off_without_the_define_and_unless_picked():
     text = read(MODE)
+    game = text[text.index("int halo2_mode_game("):]
+    game = game[:game.index("\n}\n")]
+    assert "#if !defined(HALO_HALO2)" in game and "return 0;" in game
+    assert 'config_string("game.pack_menus")' in game
+    # (Halo 2's mode or Halo 3's, each only with the player's own files)
+    assert "halo2_files_folder(NULL" in game and "halo3_files_folder(NULL" in game
     active = text[text.index("boolean halo2_mode_active("):]
     active = active[:active.index("\n}\n")]
-    assert "#if !defined(HALO_HALO2)" in active and "return FALSE;" in active
-    assert 'config_string("game.pack_menus")' in active
+    assert "halo2_mode_game() != 0" in active
+
+
+def test_halo3_is_a_mode_beside_halo2():
+    text = read(LAUNCHER)
+    guarded = guarded_lines(text)
+    lines = text.splitlines()
+    entry = [number for number, line in enumerate(lines) if '"Halo 3 (early)"' in line]
+    assert entry and all(guarded[number] for number in entry)
+    assert "halo3_files_folder(NULL" in lines[entry[0]]
+    mode = read(MODE)
+    # (Halo 2's front end, rules and lighting stay Halo 2 mode's own)
+    for gate in ("halo2_mode_game() == 2 && h2_menu_draw()", "halo2_mode_game() == 2 && !testing)\n\t\th2_menu_main_menu_update()",
+                 "halo2_mode_game() == 2 && h2_rules_update_items()"):
+        assert gate in mode, gate
+    # (a Halo 3 level made as Halo 2's are: in memory, from the player's map)
+    assert "h3_level_direct_make(name, tags, room, header, why, why_size)" in mode
 
 
 def test_the_play_list_has_it_by_its_files():

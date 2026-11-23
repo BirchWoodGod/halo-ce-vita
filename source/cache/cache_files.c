@@ -1054,7 +1054,7 @@ boolean cache_file_header_verify(
 	if (header->header_signature != CACHE_FILE_HEADER_SIGNATURE ||
 		header->footer_signature != CACHE_FILE_FOOTER_SIGNATURE ||
 		header->file_length < 0 ||
-		(header->file_length > 0x11600000
+		(header->file_length > HALO2_ELSE(halo2_mode_file_length_limit(header), 0x11600000)
 #ifdef HALO_CUSTOM_EDITION
 			/* port: but a Halo PC map, which is read where it is, every
 			offset in it checked against its file (ce_map_checks.c): it may
@@ -2389,7 +2389,7 @@ long scenario_tags_load(
 			corrected is */
 			HALO2_HOOK_TOOL_MAXIMUMS(&cache_file_globals.header) if (!tag_validate_tags(
 				tag_cache_base_address,
-				cache_file_globals.header.tag_data_size,
+				HALO2_ELSE(halo2_mode_tags_check_size(cache_file_globals.header.tag_data_size), cache_file_globals.header.tag_data_size),
 				cache_file_globals.header.file_length,
 				scenario_name))
 			{
@@ -2399,7 +2399,7 @@ long scenario_tags_load(
 			}
 #endif
 
-			cache_file_globals.tag_header = tag_cache_base_address;
+			cache_file_globals.tag_header = tag_cache_base_address; HALO2(halo2_mode_tags_checked(cache_file_globals.header.tag_data_size);)
 			match_vassert(
 				"c:\\halo\\SOURCE\\cache\\cache_files.c",
 				0x94,
@@ -2845,3 +2845,17 @@ unsigned long tag_get_group_tag(
 {
 	return cache_get_tag_instance(tag_index)->group_tag;
 }
+
+#ifdef HALO_HALO2
+/* (port, Halo 3 mode) the loaded tag header's vertex and index buffers from
+first, count of them, registered again: a Halo 3 mission's part's models'
+buffers, written over the part's before (Project Ark's h3_level_parts.inc) */
+void halo_tags_header_register_buffers_in(struct cache_file_tag_header *header, long first, long count);
+
+void halo_tags_header_register_buffers(
+	long first,
+	long count)
+{
+	halo_tags_header_register_buffers_in(cache_file_globals.tag_header, first, count);
+}
+#endif

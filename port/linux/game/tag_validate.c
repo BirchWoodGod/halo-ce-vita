@@ -2517,6 +2517,30 @@ weapons, machines and controls and their palettes (Project Ark's
 _tag_schema_level_maximum_bit fields) - when the level is one the mode made
 (cache_files.c asks, as Ark's: h2_caps_level_lifted) */
 static boolean tag_validate_halo2_tool_maximums;
+static boolean tag_validate_halo3_graph_animations;
+
+void tag_validate_allow_graph_animations(
+	boolean allowed)
+{
+	tag_validate_halo3_graph_animations = allowed;
+}
+
+/* (tag_schema_models.c's graph check: a Halo 3 level's graph may hold up to
+the PC tools' 2048 animations) */
+boolean tag_validate_halo3_graph_animations_allowed(
+	void)
+{
+	return tag_validate_halo3_graph_animations;
+}
+
+/* (a Halo 3 mission made in parts: its tags checked with its first part's
+image after them, then the size the structure BSPs' checks take set back -
+Project Ark's h3_level_parts.inc) */
+void tag_validate_tag_data_size_set(
+	long tag_data_size)
+{
+	tag_validate_globals.tag_data_size = tag_data_size;
+}
 
 void tag_validate_allow_tool_maximums(
 	boolean allowed)
@@ -2534,6 +2558,15 @@ boolean tag_validate_halo2_block_lifted(
 	struct tag_validate_instance const *instance;
 	int i;
 
+	/* (Halo 3 mode: a Halo 3 level's animation graphs may hold more than the
+	Xbox's 256 animations - its player graph has 591-599 - as Project Ark
+	lets them: tag_validate_allow_graph_animations) */
+	if (tag_validate_halo3_graph_animations && field->definition &&
+		((struct tag_schema_definition const *)field->definition)->name &&
+		!strcmp(((struct tag_schema_definition const *)field->definition)->name, "animation"))
+	{
+		return TRUE;
+	}
 	if (!tag_validate_halo2_tool_maximums || !field->name || validation->tag_index == NONE)
 		return FALSE;
 	instance = instance_get(validation->tag_index);

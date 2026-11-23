@@ -109,4 +109,12 @@ long unspatialized_impulse_sound_new_gain(long definition_index, float scale, fl
 /* (h2_rules.c: the engine's hooks ask it) */
 unsigned char h2_rules_level(void);
 
+/* (Halo 3 mode: the engine's hooks into Project Ark's Halo 3 units, at the
+ends of scenario.c and the like) */
+struct scenario_structure_bsp_reference;
+unsigned char scenario_structure_bsp_load_halo3(struct scenario_structure_bsp_reference *reference);
+void scenario_structure_bsp_leaving_halo3(short to);
+void scenario_structure_bsp_loaded_halo3(void);
+unsigned char halo3_mode_active(void);
+
 #endif

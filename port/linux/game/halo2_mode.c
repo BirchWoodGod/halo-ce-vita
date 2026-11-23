@@ -25,6 +25,7 @@ Offline and split screen only for now, as Stubbs mode is.
 #include "halo2_mode.h"
 
 #include <stdarg.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -39,31 +40,61 @@ void posix_directory_close(void *directory);
 void platform_log(char const *format, ...);
 void platform_show_message(char const *title, char const *text);
 
-boolean halo2_mode_active(
+int halo3_files_folder(char *path, unsigned long size);
+
+int halo2_mode_game(
 	void)
 {
 #if !defined(HALO_HALO2)
-	return FALSE;
+	return 0;
 #else
-	static int active = -1;
+	static int game = -1;
 
-	if (active < 0)
+	if (game < 0)
 	{
 		char const *value = config_string("game.pack_menus");
 
 		/* (the id, or its folder's name) */
-		active = value && (!_stricmp(value, HALO2_MODE_PACK_ID) || !_stricmp(value, HALO2_MODE_FOLDER));
-		if (active && !halo2_files_folder(NULL, 1024))
+		game = 0;
+		if (value && (!_stricmp(value, HALO2_MODE_PACK_ID) || !_stricmp(value, HALO2_MODE_FOLDER)))
 		{
-			platform_log("halo2: the mode is picked, but no Halo 2 files are here (a " HALO2_MODE_FOLDER
-				" folder, or MCC's install): playing Halo");
-			active = 0;
+			game = 2;
+			if (!halo2_files_folder(NULL, 1024))
+			{
+				platform_log("halo2: the mode is picked, but no Halo 2 files are here (a " HALO2_MODE_FOLDER
+					" folder, or MCC's install): playing Halo");
+				game = 0;
+			}
+			else
+				platform_log("halo2: Halo 2 mode is on (an early look: offline and split screen)");
 		}
-		if (active)
-			platform_log("halo2: Halo 2 mode is on (an early look: offline and split screen)");
+		else if (value && (!_stricmp(value, HALO3_MODE_PACK_ID) || !_stricmp(value, HALO3_MODE_FOLDER)))
+		{
+			game = 3;
+			if (!halo3_files_folder(NULL, 1024))
+			{
+				platform_log("halo3: the mode is picked, but no Halo 3 files are here (a " HALO3_MODE_FOLDER
+					" folder, or MCC's install): playing Halo");
+				game = 0;
+			}
+			else
+				platform_log("halo3: Halo 3 mode is on (an early look: offline)");
+		}
 	}
-	return active ? TRUE : FALSE;
+	return game;
 #endif
+}
+
+boolean halo2_mode_active(
+	void)
+{
+	return halo2_mode_game() != 0;
+}
+
+boolean halo3_mode_active(
+	void)
+{
+	return halo2_mode_game() == 3;
 }
 
 void halo2_mode_log(
@@ -102,7 +133,7 @@ static char const *halo2_mode_file_name(
 	at = strchr(name, '@');
 	if (!at)
 		length = strlen(name);
-	else if (!_stricmp(at + 1, HALO2_MODE_PACK_ID))
+	else if (!_stricmp(at + 1, halo2_mode_game() == 3 ? HALO3_MODE_PACK_ID : HALO2_MODE_PACK_ID))
 		length = (size_t)(at - name);
 	else
 		return NULL;
@@ -149,15 +180,20 @@ boolean halo2_mode_map_path(
 	char source[300], why[MAP_LOADER_WHY_SIZE], file[64];
 	short format;
 
+	char const *folder = halo2_mode_game() == 3 ? HALO3_MODE_MAPS_PATH : HALO2_MODE_MAPS_PATH;
+
 	if (!halo2_mode_active() || !(map_name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
-		snprintf(source, sizeof(source), "%s%s.map", HALO2_MODE_MAPS_PATH, map_name) >= (int)sizeof(source))
+		snprintf(source, sizeof(source), "%s%s.map", folder, map_name) >= (int)sizeof(source))
 	{
 		return FALSE;
 	}
 	format = map_format_of_file(source);
-	if (format != _map_format_halo2_mcc && format != _map_format_halo2_xbox)
+	if (halo2_mode_game() == 3 ? format != _map_format_halo3_mcc :
+		(format != _map_format_halo2_mcc && format != _map_format_halo2_xbox))
+	{
 		return FALSE;
-	if (!map_loaders_resolve(HALO2_MODE_MAPS_PATH, map_name, path, size, why, sizeof(why)))
+	}
+	if (!map_loaders_resolve(folder, map_name, path, size, why, sizeof(why)))
 	{
 		halo2_mode_log("%s could not be made playable: %s", map_name, why);
 		platform_log("halo2: %s could not be made playable: %s", map_name, why);
@@ -182,6 +218,13 @@ void h2_level_direct_room_remember(char const *name, unsigned long room);
 boolean h2_load_tags_make(unsigned char const *file_header, unsigned char *tags, unsigned long *tag_data_size,
 	unsigned long tag_cache_size, char const *map_name);
 void h2_files_memory_usage(unsigned long *bytes, unsigned long *peak);
+/* (Halo 3 mode's levels the same way: Project Ark's h3_level.c) */
+boolean h3_level_direct_header(char const *name, void *header);
+boolean h3_level_direct_read(unsigned long offset, unsigned long size, void *buffer);
+void h3_level_direct_unload_named(char const *name);
+boolean h3_level_direct_make(char const *name, unsigned char *tags, unsigned long room, void *header, char *why,
+	long why_size);
+void h3_level_direct_room_remember(char const *name, unsigned long room);
 #endif
 
 boolean halo2_mode_direct_header(
@@ -194,7 +237,7 @@ boolean halo2_mode_direct_header(
 
 	if (!halo2_mode_active() || !(name = halo2_mode_file_name(map_name, file, sizeof(file))))
 		return FALSE;
-	return h2_level_direct_header(name, header);
+	return halo3_mode_active() ? h3_level_direct_header(name, header) : h2_level_direct_header(name, header);
 #else
 	(void)map_name;
 	(void)header;
@@ -208,7 +251,7 @@ boolean halo2_mode_direct_read(
 	void *buffer)
 {
 #ifdef HALO_HALO2
-	return h2_level_direct_read(offset, size, buffer);
+	return halo3_mode_active() ? h3_level_direct_read(offset, size, buffer) : h2_level_direct_read(offset, size, buffer);
 #else
 	(void)offset;
 	(void)size;
@@ -224,7 +267,9 @@ void halo2_mode_direct_unload(
 	char file[64];
 	char const *name = halo2_mode_file_name(map_name, file, sizeof(file));
 
-	if (name)
+	if (name && halo3_mode_active())
+		h3_level_direct_unload_named(name);
+	else if (name)
 		h2_level_direct_unload_named(name);
 #else
 	(void)map_name;
@@ -250,7 +295,8 @@ boolean halo2_mode_direct_make(
 		snprintf(why, (size_t)why_size, "%s is no Halo 2 map's name", map_name ? map_name : "?");
 		return FALSE;
 	}
-	made = h2_level_direct_make(name, tags, room, header, why, why_size);
+	made = halo3_mode_active() ? h3_level_direct_make(name, tags, room, header, why, why_size) :
+		h2_level_direct_make(name, tags, room, header, why, why_size);
 	if (made)
 	{
 		halo2_mode_header_name(header, map_name);
@@ -258,11 +304,15 @@ boolean halo2_mode_direct_make(
 
 		/* (the room it came to, for its next make this run: header 0x730) */
 		memcpy(&came_to, (unsigned char const *)header + 0x730, sizeof(came_to));
-		h2_level_direct_room_remember(name, came_to);
+		if (halo3_mode_active())
+			h3_level_direct_room_remember(name, came_to);
+		else
+			h2_level_direct_room_remember(name, came_to);
 	}
 	h2_files_memory_usage(&held, &peak);
-	platform_log("halo2: %s %s in memory from the player's MCC map, nothing written (the mode's files in memory: "
-		"%lu KB, %lu KB at most)", map_name, made ? "made" : "not made", held / 1024, peak / 1024);
+	platform_log("%s: %s %s in memory from the player's MCC map, nothing written (the mode's files in memory: "
+		"%lu KB, %lu KB at most)", halo3_mode_active() ? "halo3" : "halo2", map_name, made ? "made" : "not made",
+		held / 1024, peak / 1024);
 	return made;
 #else
 	(void)map_name;
@@ -303,7 +353,8 @@ void halo2_mode_level_loaded(
 	maps' scenarios can have the same tag index) */
 	if (halo2_mode_active())
 		halo2_mode_map_loaded();
-	if (!halo2_mode_active() || !(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
+	/* (a Halo 3 level's sounds and pixels are its make's: h3_level.c) */
+	if (halo3_mode_active() || !(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
 		!halo2_mode_map_installed(name))
 	{
 		return;
@@ -385,7 +436,7 @@ void halo2_mode_level_unloaded(
 		void h2_menu_map_unloaded(void);
 
 		/* (the level's menu textures go with it) */
-		if (halo2_mode_active())
+		if (halo2_mode_game() == 2)
 			h2_menu_map_unloaded();
 	}
 	if (!halo2_mode_sources_open)
@@ -481,6 +532,61 @@ boolean halo2_mode_tags_made(
 #endif
 }
 
+long halo2_mode_file_length_limit(
+	void const *header)
+{
+	unsigned long marker;
+
+	memcpy(&marker, (unsigned char const *)header + 0x700, sizeof(marker));
+	return halo3_mode_active() && marker == 0x68336C76UL /* 'h3lv' */ ? 0x7F000000L : 0x11600000L;
+}
+
+void halo2_mode_tags_check_begin(
+	void)
+{
+#ifdef HALO_HALO2
+	void tag_validate_allow_graph_animations(boolean allowed);
+	boolean h3_level_direct_loaded(void);
+
+	/* (Project Ark's cache_files.c: a Halo 3 level's animation graphs past
+	the Xbox's 256 animations - its player graph's 591-599 -, the rest of its
+	blocks at the game's maximums; HALO_H3_TOOL_MAXIMUMS=0 cuts them) */
+	{
+		char const *setting = getenv("HALO_H3_TOOL_MAXIMUMS");
+
+		tag_validate_allow_graph_animations(halo3_mode_active() && h3_level_direct_loaded() &&
+			!(setting && !atoi(setting)) ? TRUE : FALSE);
+	}
+#endif
+}
+
+long halo2_mode_tags_check_size(
+	long tag_data_size)
+{
+#ifdef HALO_HALO2
+	long h3_level_parts_check_size(long tag_data_size);
+
+	if (halo3_mode_active())
+		return h3_level_parts_check_size(tag_data_size);
+#endif
+	return tag_data_size;
+}
+
+void halo2_mode_tags_checked(
+	long tag_data_size)
+{
+#ifdef HALO_HALO2
+	void tag_validate_tag_data_size_set(long tag_data_size);
+	void tag_validate_allow_graph_animations(boolean allowed);
+
+	if (halo3_mode_active())
+		tag_validate_tag_data_size_set(tag_data_size);
+	tag_validate_allow_graph_animations(FALSE);
+#else
+	(void)tag_data_size;
+#endif
+}
+
 unsigned long halo2_mode_tag_cache_size(
 	unsigned long halo_size)
 {
@@ -513,9 +619,14 @@ boolean halo2_mode_map_installed(
 
 	if (!halo2_mode_active() || !(name = halo2_mode_file_name(map_name, file, sizeof(file))))
 		return FALSE;
-	if (snprintf(source, sizeof(source), "%s%s.map", HALO2_MODE_MAPS_PATH, name) >= (int)sizeof(source))
+	if (snprintf(source, sizeof(source), "%s%s.map", halo3_mode_active() ? HALO3_MODE_MAPS_PATH : HALO2_MODE_MAPS_PATH,
+		name) >= (int)sizeof(source))
+	{
 		return FALSE;
+	}
 	format = map_format_of_file(source);
+	if (halo3_mode_active())
+		return format == _map_format_halo3_mcc;
 	return format == _map_format_halo2_mcc || format == _map_format_halo2_xbox;
 #else
 	(void)map_name;
@@ -608,7 +719,7 @@ long halo2_mode_list_maps(
 	struct halo2_mode_list list;
 	void *directory;
 
-	if (!halo2_mode_active() || !halo2_files_folder(folder, sizeof(folder) - 1))
+	if (halo2_mode_game() != 2 || !halo2_files_folder(folder, sizeof(folder) - 1))
 		return 0;
 	strcat(folder, "/");
 	list.campaign = campaign;
@@ -656,7 +767,7 @@ short halo2_mode_map_picture_frame(
 	char const *file)
 {
 #ifdef HALO_HALO2
-	return halo2_mode_active() ? h2_map_picture_frame(file, FALSE) : NONE;
+	return halo2_mode_game() == 2 ? h2_map_picture_frame(file, FALSE) : NONE;
 #else
 	(void)file;
 	return NONE;
@@ -669,7 +780,7 @@ boolean halo2_mode_map_picture(
 {
 #ifdef HALO_HALO2
 	*bitmap = NULL;
-	return halo2_mode_active() && h2_map_picture_for_frame(frame, (struct bitmap_data **)bitmap);
+	return halo2_mode_game() == 2 && h2_map_picture_for_frame(frame, (struct bitmap_data **)bitmap);
 #else
 	(void)frame;
 	*bitmap = NULL;
@@ -698,7 +809,7 @@ void halo2_mode_object_lightmap_color(float *color)
 #ifdef HALO_HALO2
 	void h2_lighting_object_lightmap_color(float color[3]);
 
-	if (halo2_mode_active())
+	if (halo2_mode_game() == 2)
 		h2_lighting_object_lightmap_color(color);
 #else
 	(void)color;
@@ -712,7 +823,7 @@ void halo2_mode_object_sky(float const *sky_ambient)
 
 	/* (its cluster's sky's outdoor ambient, which h2_level.c writes into
 	this engine's sky at 0x48: object_lights.c reads it) */
-	if (halo2_mode_active())
+	if (halo2_mode_game() == 2)
 		h2_lighting_object_sky(sky_ambient);
 #else
 	(void)sky_ambient;
@@ -728,7 +839,7 @@ int halo2_mode_object_terms(float const *light, float accuracy, float const *dif
 	boolean h2_lighting_object_halo2(void);
 	float h2_lighting_object_env(void);
 
-	if (!halo2_mode_active() || !h2_lighting_object_terms(light, accuracy, diffuse, ambient, direct, bounce, shadow))
+	if (halo2_mode_game() != 2 || !h2_lighting_object_terms(light, accuracy, diffuse, ambient, direct, bounce, shadow))
 		return 0;
 	/* (Halo 2's secondary light from the side away from the primary, and
 	its reflection: its object env brightness doubled by its pass, the map,
@@ -753,7 +864,7 @@ int halo2_mode_rules_vehicle_placement(void const *placement, int *allowed)
 	boolean h2_rules_level(void);
 	boolean h2_rules_vehicle_placement_allowed(void const *placement);
 
-	if (!halo2_mode_active() || !h2_rules_level())
+	if (halo2_mode_game() != 2 || !h2_rules_level())
 		return 0;
 	*allowed = h2_rules_vehicle_placement_allowed(placement) ? 1 : 0;
 	return 1;
@@ -769,7 +880,7 @@ int halo2_mode_rules_update_items(void)
 #ifdef HALO_HALO2
 	boolean h2_rules_update_items(void);
 
-	return halo2_mode_active() && h2_rules_update_items();
+	return halo2_mode_game() == 2 && h2_rules_update_items();
 #else
 	return 0;
 #endif
@@ -780,7 +891,7 @@ void halo2_mode_rules_starting_grenades(int nine_or_more_players, long *fragment
 #ifdef HALO_HALO2
 	boolean h2_rules_starting_grenades(boolean nine_or_more_players, long *fragmentation, long *plasma);
 
-	if (halo2_mode_active())
+	if (halo2_mode_game() == 2)
 		h2_rules_starting_grenades(nine_or_more_players ? TRUE : FALSE, fragmentation, plasma);
 #else
 	(void)nine_or_more_players;
@@ -796,11 +907,18 @@ int halo2_mode_hud_draw(short local_player_index, long unit_index)
 {
 #ifdef HALO_HALO2
 	int h2_hud_draw(short local_player_index, long unit_index);
+	int h3_hud_draw(short local_player_index, long unit_index);
 	void h2_font_ensure(void);
 
-	halo2_mode_hud_last = halo2_mode_active() && h2_hud_draw(local_player_index, unit_index);
-	if (halo2_mode_hud_last)
-		h2_font_ensure();
+	/* (a Halo 3 level's own HUD: Project Ark's h3_hud.c) */
+	if (halo3_mode_active())
+		halo2_mode_hud_last = h3_hud_draw(local_player_index, unit_index);
+	else
+	{
+		halo2_mode_hud_last = halo2_mode_active() && h2_hud_draw(local_player_index, unit_index);
+		if (halo2_mode_hud_last)
+			h2_font_ensure();
+	}
 #else
 	(void)local_player_index;
 	(void)unit_index;
@@ -819,7 +937,7 @@ int halo2_mode_lighting_overbright(void)
 #ifdef HALO_HALO2
 	boolean h2_lighting_overbright(void);
 
-	return halo2_mode_active() && h2_lighting_overbright();
+	return halo2_mode_game() == 2 && h2_lighting_overbright();
 #else
 	return 0;
 #endif
@@ -834,7 +952,7 @@ void halo2_mode_menu_update(void)
 	{
 		extern void h2d_oracle_update(void);
 
-		if (halo2_mode_active())
+		if (halo2_mode_game() == 2)
 			h2d_oracle_update();
 	}
 #endif
@@ -856,7 +974,7 @@ void halo2_mode_menu_update(void)
 	{
 		static boolean asked;
 
-		if (halo2_mode_active() && !testing && !asked && !(getenv("HALO_TEST_PAD") && getenv("HALO_TEST_PAD")[0]))
+		if (halo2_mode_game() == 2 && !testing && !asked && !(getenv("HALO_TEST_PAD") && getenv("HALO_TEST_PAD")[0]))
 		{
 			void h2_menu_hub_request(void);
 
@@ -864,15 +982,40 @@ void halo2_mode_menu_update(void)
 			h2_menu_hub_request();
 		}
 	}
-	if (halo2_mode_active() && !testing)
+	if (halo2_mode_game() == 2 && !testing)
 		h2_menu_main_menu_update();
+	/* (Halo 3 mode: Halo 3's own front end is not read yet - its main menu
+	is the Halo 3 Editing Kit's, which MCC does not ship -, and none other is
+	shown in its place: the mode opens Halo 3's campaign at its first mission
+	once this engine's main menu has come up, as Halo 3 begins a new campaign
+	there. HALO_H3_START_MISSION=<mission> another of the player's missions) */
+	if (halo2_mode_game() == 3 && !testing)
+	{
+		extern boolean main_menu_is_active(void);
+		extern boolean game_in_progress(void);
+		extern void main_set_map_name(char const *map_name);
+		static boolean started;
+
+		if (!started && main_menu_is_active() && game_in_progress())
+		{
+			char const *mission = getenv("HALO_H3_START_MISSION");
+			char level[128];
+
+			if (!mission || !mission[0] || strchr(mission, '\\') || strchr(mission, '/') || strlen(mission) > 40)
+				mission = "005_intro";
+			snprintf(level, sizeof(level), "levels\\solo\\%s\\%s", mission, mission);
+			started = TRUE;
+			platform_log("halo3: Halo 3's campaign from %s (its own front end is not read yet)", mission);
+			main_set_map_name(level);
+		}
+	}
 #endif
 }
 
 int halo2_mode_menu_scene(void)
 {
 #ifdef HALO_HALO2
-	return halo2_mode_active() && h2_menu_scene();
+	return halo2_mode_game() == 2 && h2_menu_scene();
 #else
 	return 0;
 #endif
@@ -881,7 +1024,7 @@ int halo2_mode_menu_scene(void)
 int halo2_mode_menu_draw(void)
 {
 #ifdef HALO_HALO2
-	return halo2_mode_active() && h2_menu_draw();
+	return halo2_mode_game() == 2 && h2_menu_draw();
 #else
 	return 0;
 #endif
@@ -890,7 +1033,7 @@ int halo2_mode_menu_draw(void)
 int halo2_mode_menu_lobby_shown(void)
 {
 #ifdef HALO_HALO2
-	return halo2_mode_active() && h2_menu_lobby_shown();
+	return halo2_mode_game() == 2 && h2_menu_lobby_shown();
 #else
 	return 0;
 #endif
@@ -899,7 +1042,7 @@ int halo2_mode_menu_lobby_shown(void)
 int halo2_mode_menu_lobby_draw(void const *bounds)
 {
 #ifdef HALO_HALO2
-	return halo2_mode_active() && h2_menu_lobby_draw(bounds);
+	return halo2_mode_game() == 2 && h2_menu_lobby_draw(bounds);
 #else
 	(void)bounds;
 	return 0;
@@ -909,7 +1052,7 @@ int halo2_mode_menu_lobby_draw(void const *bounds)
 int halo2_mode_menu_lobby_holds_input(void)
 {
 #ifdef HALO_HALO2
-	return halo2_mode_active() && h2_menu_lobby_holds_input();
+	return halo2_mode_game() == 2 && h2_menu_lobby_holds_input();
 #else
 	return 0;
 #endif
@@ -918,7 +1061,7 @@ int halo2_mode_menu_lobby_holds_input(void)
 int halo2_mode_menu_pause_open(void)
 {
 #ifdef HALO_HALO2
-	return halo2_mode_active() && h2_menu_pause_open();
+	return halo2_mode_game() == 2 && h2_menu_pause_open();
 #else
 	return 0;
 #endif
@@ -942,3 +1085,36 @@ boolean halo2_mode_remote_machine_refused(
 	platform_log("halo2: refusing a machine from elsewhere: Halo 2 mode hosts no online games yet");
 	return TRUE;
 }
+
+/* ---------- Halo 3 mode: Project Ark's Halo 3 units' updates */
+
+/* (hs_runtime.c, each tick after the scripts: halo2_hooks.h) a Halo 3
+mission's squads placed as its scripts place them and the playthrough
+harness (h3_campaign.c), its allies (h3_ai.c), Halo 3's equipment
+(h3_equipment.c) and the scenario's kill triggers, as Project Ark's
+hs_runtime.c runs them */
+void halo3_mode_update(
+	void)
+{
+#ifdef HALO_HALO2
+	void h3_campaign_update(void);
+	void h3_ai_update(void);
+	void h3_equipment_update(void);
+	void h3_kill_volumes_update(void);
+
+	if (!halo3_mode_active())
+		return;
+	h3_campaign_update();
+	h3_ai_update();
+	h3_equipment_update();
+	h3_kill_volumes_update();
+#endif
+}
+
+#ifdef HALO_HALO2
+/* (h3_campaign.c's cinematic frame bursts, HALO_H3_CINEMATIC_BURST: Ark's
+main.c's "@shots"; this engine's screenshots take no burst, so they stay
+unread) */
+char halo_screenshot_burst_prefix[48];
+volatile long halo_screenshot_burst_left, halo_screenshot_burst_index;
+#endif

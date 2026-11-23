@@ -686,7 +686,7 @@ void object_deplete_shield(
 
 		object->object.current_shield_damage = 0.f;
 		SET_FLAG(object->object.damage_flags, _object_shield_depleted_bit, TRUE);
-		object_permutation_shield_regions(object_index, FALSE);
+		object_permutation_shield_regions(object_index, FALSE); HALO2({ void object_deplete_shield_halo3_regions(long, long); object_deplete_shield_halo3_regions(object_index, collision_model_index); })
 	}
 
 	return;
@@ -2107,7 +2107,7 @@ void area_of_effect_cause_damage(
 		short object_number;
 
 		for (object_number = 0; object_number < object_count; object_number++)
-		{
+		{ HALO2(if (__extension__ ({ boolean h3_equipment_shields(real_point3d const *, long); boolean halo3_mode_active(void); halo3_mode_active() && h3_equipment_shields(&damage->epicenter, object_indices[object_number]); })) continue;)
 			area_of_effect_cause_damage_to_object(
 				damage,
 				object_indices[object_number],
@@ -3007,3 +3007,41 @@ void damage_kill_object_no_statistics(
 	SET_FLAG(damage.flags, _damage_no_statistics_bit, TRUE);
 	object_cause_damage(&damage, object_index, NONE, NONE, NONE, NULL);
 }
+
+#ifdef HALO_HALO2
+/* (port, Halo 3 mode: Project Ark's damage.c) a Halo 3 character's regions
+whose damage sections take full damage when its shield is depleted
+(h3_characters.c flags them, bit 16): destroyed with it - a Brute's power
+armor and helmet come off as the armor's shield goes. Only a Halo 3 level's
+tags have the bit */
+void object_deplete_shield_halo3_regions(
+	long object_index,
+	long collision_model_index)
+{
+	boolean h3_level_direct_loaded(void);
+	void platform_log(char const *format, ...);
+	struct object_datum *object = object_get(object_index);
+	struct collision_model *collision_model;
+	short region_index;
+
+	if (collision_model_index == NONE || !h3_level_direct_loaded())
+		return;
+	collision_model = collision_model_definition_get(collision_model_index);
+	for (region_index = 0; region_index < MIN(collision_model->resistance.regions.count, OBJECT_REGIONS_WITH_STATE);
+		region_index++)
+	{
+		struct damage_region *region = TAG_BLOCK_GET_ELEMENT(&collision_model->resistance.regions, region_index,
+			struct damage_region);
+
+		if (TEST_FLAG(region->flags, 16) && !TEST_FLAG(object->object.regions_destroyed_flags, region_index))
+		{
+			static unsigned long logged;
+
+			object_destroy_region(object_index, region_index);
+			if (logged++ < 64)
+				platform_log("h3 armor: %s %08lx: its %s gone with its shield", tag_get_name(object->definition_index),
+					(unsigned long)object_index, region->name);
+		}
+	}
+}
+#endif

@@ -932,7 +932,7 @@ boolean projectile_update(
 		if (collision_count != MAXIMUM_PROJECTILE_COLLISIONS_PER_UPDATE &&
 			projectile->projectile.action != _projectile_action_disappear &&
 			(moved = TRUE) &&
-			projectile_collision_test_line(projectile_index, &new_position, &collision))
+			HALO2_ELSE(__extension__ ({ boolean projectile_collision_test_line_halo3(long, real_point3d const *, struct collision_result *); projectile_collision_test_line_halo3(projectile_index, &new_position, &collision); }), projectile_collision_test_line(projectile_index, &new_position, &collision)))
 		{
 			time_remaining = 1.0f - collision.t;
 			new_velocity.k += gravity_acceleration * time_remaining;
@@ -2169,6 +2169,26 @@ void projectile_attached_detonation_damage(
 		damage.owner_team_index = projectile->object.owner_team_index;
 		object_cause_damage(&damage, projectile->object.parent_object_index, NONE, NONE, NONE, NULL);
 	}
+}
+
+/* (Halo 3 mode: Project Ark's projectiles.c) a Halo 3 level's deployed
+bubble shield is a surface to projectiles alone (h3_equipment.c: FALSE at
+once where none stands): met before whatever else the line meets, it is
+what the projectile hits */
+boolean projectile_collision_test_line_halo3(
+	long projectile_index,
+	real_point3d const *new_position,
+	struct collision_result *collision)
+{
+	extern boolean h3_equipment_projectile_line(real_point3d const *from, real_point3d const *to, boolean hit,
+		struct collision_result *collision);
+	boolean halo3_mode_active(void);
+	boolean hit = projectile_collision_test_line(projectile_index, new_position, collision);
+
+	if (!halo3_mode_active())
+		return hit;
+	return h3_equipment_projectile_line(&projectile_get(projectile_index)->object.position, new_position, hit, collision) ||
+		hit;
 }
 
 #endif

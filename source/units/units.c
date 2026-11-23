@@ -7946,7 +7946,7 @@ boolean unit_drop_weapon(
 
 /* ---------- private code */
 
-char const *base_seat_labels[NUMBER_OF_UNIT_BASE_SEATS] = {"asleep", "alert", "stand", "crouch", "flee", "flaming"};
+char const *base_seat_labels[NUMBER_OF_UNIT_BASE_SEATS] = {"asleep", "alert", "stand", "crouch", "flee", "flaming" HALO2(, "berserk")};
 
 static char const *base_seat_label_get(
 	short base_seat_index)
@@ -8337,7 +8337,7 @@ static boolean unit_set_or_test_seat_and_weapon_label(
 	char const *seat_label,
 	char const *weapon_label,
 	boolean change_flag)
-{
+{ HALO2(static int h3_any_inner; if (!h3_any_inner && __extension__ ({ boolean h3_level_direct_loaded(void); h3_level_direct_loaded(); })) { boolean h3_found; h3_any_inner = 1; h3_found = unit_set_or_test_seat_and_weapon_label(object_index, seat_label, weapon_label, change_flag); if (!h3_found && weapon_label && _stricmp(weapon_label, "any") && !(getenv("HALO_H3_WEAPON_ANY") && !atoi(getenv("HALO_H3_WEAPON_ANY")))) h3_found = unit_set_or_test_seat_and_weapon_label(object_index, seat_label, "any", change_flag); h3_any_inner = 0; return h3_found; })
 	short seat_index;
 
 	struct unit_datum *unit = unit_get(object_index);
@@ -10505,7 +10505,7 @@ short unit_update_animation(
 		if (unit->unit.flaming_death_delay>0)
 		{
 			desired_base_seat_index = _unit_base_seat_flaming;
-		}
+		} HALO2(if ((desired_base_seat_index == _unit_base_seat_stand || desired_base_seat_index == _unit_base_seat_crouch || desired_base_seat_index == _unit_base_seat_berserk) && __extension__ ({ boolean h3_ai_unit_berserk_seat(long); boolean halo3_mode_active(void); halo3_mode_active() && h3_ai_unit_berserk_seat(unit_index); }) && unit_set_or_test_seat_and_weapon_label(unit_index, base_seat_label_get(_unit_base_seat_berserk), unit_get_current_weapon_label(unit_index), FALSE)) desired_base_seat_index = _unit_base_seat_berserk;)
 
 		if (unit->unit.animation.base_seat_index!=desired_base_seat_index)
 		{
@@ -10727,7 +10727,7 @@ short unit_update_animation(
 static boolean unit_animation_set_state(
 	long unit_index,
 	short new_state)
-{
+{ HALO2(if (__extension__ ({ boolean unit_animation_state_halo3_unset(long); unit_animation_state_halo3_unset(unit_index); })) return FALSE;)
 	struct unit_datum *unit = unit_get(unit_index);
 	struct unit_definition *unit_definition =
 		unit_definition_get(unit->definition_index);
@@ -12513,4 +12513,35 @@ short unit_seat_boarding_target(
 	return target;
 }
 
+#endif
+
+#ifdef HALO_HALO2
+/* (port, Halo 3 mode: Project Ark's units.c) a unit whose graph holds no
+seat or weapon class for it - a Halo 3 Hunter's graph has no class of the
+weapon it is given - keeps its state instead of halting on the -1 index
+(HALO_H3_ANIMATION_GUARD=0: as before) */
+boolean unit_animation_state_halo3_unset(
+	long unit_index)
+{
+	boolean h3_level_direct_loaded(void);
+	static int guard = -1;
+	struct unit_datum *unit;
+	struct unit_definition *unit_definition;
+	struct animation_graph *graph;
+	struct animation_graph_unit_seat *seat;
+
+	if (guard < 0)
+		guard = !(getenv("HALO_H3_ANIMATION_GUARD") && !atoi(getenv("HALO_H3_ANIMATION_GUARD")));
+	if (!guard || !h3_level_direct_loaded())
+		return FALSE;
+	unit = unit_get(unit_index);
+	unit_definition = unit_definition_get(unit->definition_index);
+	if (unit_definition->object.animation_graph.index == NONE)
+		return TRUE;
+	graph = animation_graph_definition_get(unit_definition->object.animation_graph.index);
+	if (!VALID_INDEX(unit->unit.animation.seat_index, graph->unit_seats.count))
+		return TRUE;
+	seat = TAG_BLOCK_GET_ELEMENT(&graph->unit_seats, unit->unit.animation.seat_index, struct animation_graph_unit_seat);
+	return !VALID_INDEX(unit->unit.animation.weapon_index, seat->weapon_classes.count);
+}
 #endif

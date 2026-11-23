@@ -25,8 +25,18 @@ engine's calls into the mode compile away.
 when the data root has none) */
 #define HALO2_MODE_MAPS_PATH "d:\\" HALO2_MODE_FOLDER "\\"
 
-/* whether Halo 2 mode is on: picked, in this build, with the files here */
+/* Halo 3 mode the same way (game.pack_menus = "halo3", --mode halo3): Halo
+3's maps from MCC's halo3/maps, or a maps_halo3 folder beside maps */
+#define HALO3_MODE_PACK_ID "halo3"
+#define HALO3_MODE_FOLDER "maps_halo3"
+#define HALO3_MODE_MAPS_PATH "d:\\" HALO3_MODE_FOLDER "\\"
+/* which of Project Ark's games' modes is on: 2 Halo 2's, 3 Halo 3's, 0 none
+(picked, in this build, with the player's files here) */
+int halo2_mode_game(void);
+/* whether one of them is on (the two share the mode's memory layout, its
+offline rules and its fixed tick); halo3_mode_active: Halo 3's */
 boolean halo2_mode_active(void);
+boolean halo3_mode_active(void);
 
 /* a line in debug.txt, in Halo 2 mode only */
 void halo2_mode_log(char const *format, ...);
@@ -74,6 +84,17 @@ them, *tag_data_size grown by them; TRUE for a map with none */
 boolean halo2_mode_tags_made(void const *header, void *tags, unsigned long *tag_data_size, unsigned long room,
 	char const *map_name);
 
+/* (cache_files.c) the largest file a map's header may give: a Halo 3 mode
+mission made in parts ('h3lv' at 0x700) names its parts' windows of its
+virtual file past the Xbox's 0x11600000 */
+long halo2_mode_file_length_limit(void const *header);
+/* (cache_files.c, the tag check) the size of the tags checked - a Halo 3
+mission made in parts: with its first part's image after them -, the check's
+graph rules set first (halo2_hooks.h), and the tags' own size set back after
+it */
+void halo2_mode_tags_check_begin(void);
+long halo2_mode_tags_check_size(long tag_data_size);
+void halo2_mode_tags_checked(long tag_data_size);
 /* (cache_files.c) a Halo 2 level's tags loaded: its sounds and its bitmaps'
 sources opened (the player's MCC .dat files, read in place) */
 void halo2_mode_level_loaded(char const *map_name, long scenario_tag_index);

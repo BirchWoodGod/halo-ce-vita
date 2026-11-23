@@ -87,7 +87,8 @@ by name there, in place of this engine's postprocess */
 
 /* (hs_runtime.c, each tick's scripts run) a Halo 2 level's script state */
 #define HALO2_HOOK_HS_UPDATE() \
-	{ extern unsigned char h2_scripts_level(void); extern void h2_scripts_update(void); if (h2_scripts_level()) h2_scripts_update(); }
+	{ extern unsigned char h2_scripts_level(void); extern void h2_scripts_update(void); extern void halo3_mode_update(void); \
+	if (h2_scripts_level()) h2_scripts_update(); halo3_mode_update(); }
 
 /* (rasterizer_xbox_environment.c, the diffuse texture pass) a Halo 2
 level's lightmap holds half its light: the texture pass doubles it, the
@@ -188,8 +189,8 @@ this engine's reflection pass */
 /* (object_lights.c lights_prepare_for_object_static) a Halo 2 level's
 object: a cinematic's or a PRT object's light in place of the sample */
 #define HALO2_HOOK_OBJECT_STATIC_BEGIN(object_index, lighting) \
-	{ boolean halo2_object_static_begin(long, struct render_lighting *); \
-	if (halo2_object_static_begin((object_index), (lighting))) return; }
+	{ boolean halo2_object_static_begin(long, struct render_lighting *); void halo3_object_light_reset(void); \
+	halo3_object_light_reset(); if (halo2_object_static_begin((object_index), (lighting))) return; }
 
 /* (scenery.c scenery_place) a Halo 2 level's scenery: its baked light's
 key and its placement's scale */
@@ -217,8 +218,8 @@ made - and the weapon drawn by its own table alone, as Project Ark's */
 frame - the player's window's, between the frame and its interface - as
 Project Ark draws it (h2_bloom.c, its pass d3d8_gl.c's) */
 #define HALO2_HOOK_BLOOM(primary) \
-	{ boolean halo2_mode_active(void); void h2_bloom_render(void); \
-	if ((primary) && halo2_mode_active()) h2_bloom_render(); }
+	{ boolean halo2_mode_active(void); boolean halo3_mode_active(void); void h2_bloom_render(void); void h3_frame_render(void); \
+	if ((primary) && halo3_mode_active()) h3_frame_render(); else if ((primary) && halo2_mode_active()) h2_bloom_render(); }
 
 /* (tag_validate.c, a block's count) a Halo 2 level's scenario's object
 blocks past Halo CE's maximums kept; (cache_files.c) asked for before a
@@ -228,7 +229,9 @@ mode-made level's tags are checked */
 	tag_validate_halo2_block_lifted((validation), (field)); })
 #define HALO2_HOOK_TOOL_MAXIMUMS(header) \
 	{ void tag_validate_allow_tool_maximums(boolean); int h2_caps_level_lifted(void const *); boolean halo2_mode_active(void); \
-	tag_validate_allow_tool_maximums(halo2_mode_active() && h2_caps_level_lifted(header) ? TRUE : FALSE); }
+	void halo2_mode_tags_check_begin(void); \
+	tag_validate_allow_tool_maximums(halo2_mode_active() && h2_caps_level_lifted(header) ? TRUE : FALSE); \
+	halo2_mode_tags_check_begin(); }
 
 /* (main.c, a frame's elapsed time) HALO_FIXED_TICK=1: one tick a frame */
 #define HALO2_FIXED_TICK_SECONDS(seconds) (__extension__ ({ real halo2_fixed_tick_seconds(real); halo2_fixed_tick_seconds(seconds); }))
@@ -267,7 +270,8 @@ control, and no idle chatter while a command script runs it */
 #define HALO2_AI_PERCEIVED(actor_index) \
 	{ void h2_ai_magic_sight_update(long); if (HALO2_AI_ACTIVE()) h2_ai_magic_sight_update(actor_index); }
 #define HALO2_AI_ORDERS(actor_index) \
-	{ void h2_ai_actor_orders(long); if (HALO2_AI_ACTIVE()) h2_ai_actor_orders(actor_index); }
+	{ void h2_ai_actor_orders(long); void h3_ai_actor_orders(long); boolean halo3_mode_active(void); \
+	if (HALO2_AI_ACTIVE()) h2_ai_actor_orders(actor_index); if (halo3_mode_active()) h3_ai_actor_orders(actor_index); }
 #define HALO2_AI_OUTPUT(actor_index) \
 	{ void h2_ai_actor_output(long); if (HALO2_AI_ACTIVE()) h2_ai_actor_output(actor_index); }
 #define HALO2_AI_SPEAK_GATE(actor_index) \

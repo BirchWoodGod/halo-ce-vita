@@ -26,4 +26,13 @@ int halo2_files_folder(char *path, unsigned long size);
 /* whether that folder is the data root's own (0: MCC's, or none) */
 int halo2_files_local(void);
 
+/* Halo 3's the same way (Halo 3 mode, the halo3 id): the data root's
+maps_halo3 (a copy of, or links to, MCC's halo3/maps with its info folder),
+else MCC's own halo3/maps; a folder counts once it holds shared.map */
+#define HALO3_FILES_MODE_ID "halo3"
+#define HALO3_FILES_FOLDER "maps_halo3"
+#define HALO3_FILES_MCC_FOLDER "halo3/maps"
+int halo3_files_folder(char *path, unsigned long size);
+int halo3_files_local(void);
+
 #endif

@@ -406,7 +406,7 @@ enum
 	_unit_base_seat_stand,
 	_unit_base_seat_crouch,
 	_unit_base_seat_flee,
-	_unit_base_seat_flaming,
+	_unit_base_seat_flaming, HALO2(_unit_base_seat_berserk,)
 	NUMBER_OF_UNIT_BASE_SEATS,
 };
 

@@ -1092,7 +1092,7 @@ boolean scenario_switch_structure_bsp(
 			struct scenario_structure_bsp_reference);
 		had_old_structure_bsp = FALSE;
 
-		match_assert("c:\\halo\\SOURCE\\scenario\\scenario.c", 0x2B7, global_scenario);
+		match_assert("c:\\halo\\SOURCE\\scenario\\scenario.c", 0x2B7, global_scenario); HALO2(if (global_structure_bsp_index != NONE) scenario_structure_bsp_leaving_halo3(structure_bsp_index);)
 #ifdef HALO_CONSOLE_BRINGUP_LOG
 		/* port: bring-up (the console developer tools), which bsp is loaded when */
 		error(_error_silent, "structure bsp switch: %d -> %d", global_structure_bsp_index, structure_bsp_index);
@@ -1117,7 +1117,7 @@ boolean scenario_switch_structure_bsp(
 		/* port: and a bsp whose counts the game's fixed arrays can't hold
 		(its clusters above all: structure_bsp_port_verify) is refused, as
 		one that didn't load */
-		loaded = scenario_structure_bsp_load(reference);
+		loaded = HALO2_ELSE(scenario_structure_bsp_load_halo3(reference), scenario_structure_bsp_load(reference));
 		if (loaded &&
 			!structure_bsp_port_verify(structure_bsp_definition_get(reference->structure_bsp.index)))
 		{
@@ -1156,7 +1156,7 @@ boolean scenario_switch_structure_bsp(
 					&global_scenario->structure_bsp_references,
 					structure_bsp_index,
 					struct scenario_structure_bsp_reference);
-				loaded = scenario_structure_bsp_load(reference);
+				loaded = HALO2_ELSE(scenario_structure_bsp_load_halo3(reference), scenario_structure_bsp_load(reference));
 				if (loaded &&
 					!structure_bsp_port_verify(structure_bsp_definition_get(reference->structure_bsp.index)))
 				{
@@ -1180,7 +1180,7 @@ boolean scenario_switch_structure_bsp(
 				0,
 				struct collision_bsp);
 			scenario_globals->structure_bsp_index = structure_bsp_index;
-			global_structure_bsp_index = structure_bsp_index;
+			global_structure_bsp_index = structure_bsp_index; HALO2(scenario_structure_bsp_loaded_halo3();)
 			/* port: cache buckets while the newly current bsp's tags are loaded */
 			structure_culling_load_settings();
 			structure_culling_structure_bsp_loaded();
@@ -1635,3 +1635,52 @@ void scenario_get_atmospheric_fog(
 }
 
 /* ---------- private code */
+
+#ifdef HALO_HALO2
+/* (port, Halo 3 mode: Project Ark's scenario.c) a structure BSP loaded by
+the switch: a Halo 3 mission's part put in first - its tags' instances, its
+buffers; the image's own tags are checked as it loads, against them
+(h3_level_parts.inc) -, whichever BSP is loaded (the one asked for, or the
+old one again) */
+boolean scenario_structure_bsp_load_halo3(
+	struct scenario_structure_bsp_reference *reference)
+{
+	void h3_level_structure_bsp_entered(short index);
+	boolean halo3_mode_active(void);
+
+	if (halo3_mode_active())
+	{
+		struct scenario_structure_bsp_reference *first = TAG_BLOCK_GET_ELEMENT(
+			&global_scenario->structure_bsp_references,
+			0,
+			struct scenario_structure_bsp_reference);
+
+		h3_level_structure_bsp_entered((short)(reference - first));
+	}
+	return scenario_structure_bsp_load(reference);
+}
+
+/* (a Halo 3 mission's part going out: its objects and its bitmaps in the
+texture cache - h3_level_parts.inc) */
+void scenario_structure_bsp_leaving_halo3(
+	short to)
+{
+	void h3_level_structure_bsp_leaving(short to);
+	boolean halo3_mode_active(void);
+
+	if (halo3_mode_active())
+		h3_level_structure_bsp_leaving(to);
+}
+
+/* (a Halo 3 level's bitmaps read where they are used asked of the texture
+cache - h3_level.h) */
+void scenario_structure_bsp_loaded_halo3(
+	void)
+{
+	void h3_level_native_bitmaps_warm(void);
+	boolean halo3_mode_active(void);
+
+	if (halo3_mode_active())
+		h3_level_native_bitmaps_warm();
+}
+#endif

@@ -645,7 +645,7 @@ void sample_lightmap(
 		&texcoord);
 	pixel32_to_real_rgb_color(
 		bitmap_2d_get_pixel(bitmap, &texcoord, 1.0f),
-		color);
+		color); HALO2({ void halo3_lightmap_sample_at(real u, real v); halo3_lightmap_sample_at(texcoord.x, texcoord.y); })
 
 	return;
 }
@@ -3349,7 +3349,7 @@ boolean lights_distant_lighting_at_point(
 							surface,
 							s,
 							t,
-							&lightmap_color); HALO2_HOOK_OBJECT_LIGHTMAP(lightmap_color.n);
+							&lightmap_color); HALO2_HOOK_OBJECT_LIGHTMAP(lightmap_color.n); HALO2({ void halo3_lightmap_sample_mark(short bitmap); halo3_lightmap_sample_mark(lightmap->bitmap_index); })
 						environment_vertex_compressed_get_normal(
 							structure_material_get_vertex(material, surface->vertex_indices[0]),
 							&normals[0]);
@@ -3552,7 +3552,7 @@ void lights_prepare_for_object_static(
 	else if (sample_count == 0)
 	{
 		*lighting = sample;
-	}
+	} HALO2({ void halo3_object_light_after(long, struct render_lighting *); halo3_object_light_after(object_index, lighting); })
 
 	return;
 }
@@ -3677,6 +3677,53 @@ boolean halo2_object_static_begin(
 		}
 	}
 	return FALSE;
+}
+
+
+/* (port, Halo 3 mode: Project Ark's object_lights.c) the last lightmap
+sample under an object: its lightmap's bitmap and coordinate, where Project
+Ark's h3_object_light.c reads Halo 3's lightprobe; a Halo 3 level's object
+then lit from Halo 3's own probes (HALO_H3_OBJECT_LIGHT=0: as sampled) */
+static struct
+{
+	boolean valid;
+	short bitmap;
+	float u, v;
+} halo3_lightmap_sample;
+
+void halo3_lightmap_sample_at(
+	real u,
+	real v)
+{
+	halo3_lightmap_sample.u = u;
+	halo3_lightmap_sample.v = v;
+}
+
+void halo3_lightmap_sample_mark(
+	short bitmap)
+{
+	halo3_lightmap_sample.valid = TRUE;
+	halo3_lightmap_sample.bitmap = bitmap;
+}
+
+void halo3_object_light_reset(
+	void)
+{
+	halo3_lightmap_sample.valid = FALSE;
+}
+
+void halo3_object_light_after(
+	long object_index,
+	struct render_lighting *lighting)
+{
+	boolean h3_level_direct_loaded(void);
+	boolean h3_object_light(long object_index, struct render_lighting *lighting, boolean sampled, short lightmap_bitmap,
+		float u, float v);
+
+	if (h3_level_direct_loaded())
+		h3_object_light(object_index, lighting, halo3_lightmap_sample.valid, halo3_lightmap_sample.bitmap,
+			halo3_lightmap_sample.u, halo3_lightmap_sample.v);
+	halo3_lightmap_sample.valid = FALSE;
 }
 
 #endif

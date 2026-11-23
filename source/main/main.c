@@ -1099,7 +1099,7 @@ void main_coop_restart_level(
 
 void main_skip_cinematic(
 	void)
-{
+{ HALO2(if (__extension__ ({ boolean h3_cinematic_skip(void); halo3_mode_active() && h3_cinematic_skip(); })) return;)
 	main_globals.switch_to_structure_bsp_index = NONE;
 	main_globals.saving_map = FALSE;
 	main_globals.skip_cinematic = TRUE;
@@ -7898,7 +7898,18 @@ void halo2_test_commands_update(
 					}
 					if (best == NONE || !unit_get_seat_entrance_point(player->unit_index, best, (short)seat, &entrance, &seat_point, NULL))
 					{
-						platform_log("board: player %ld: no %s seat %d", player_absolute_index, name, seat);
+						/* (which: none of that name, or its seat's entrance not found) */
+						if (best != NONE)
+						{
+							struct unit_definition const *vehicle_definition = unit_definition_get(object_get(best)->definition_index);
+
+							platform_log("board: player %ld: %s %lx (%s) has %d seats: seat %d's entrance not found (%s)",
+								player_absolute_index, name, (unsigned long)best, tag_get_name(object_get(best)->definition_index),
+								(int)vehicle_definition->unit.seats.count, seat,
+								seat < vehicle_definition->unit.seats.count ? TAG_BLOCK_GET_ELEMENT(&vehicle_definition->unit.seats, seat, struct unit_seat)->label : "no such seat");
+						}
+						else
+							platform_log("board: player %ld: no %s seat %d", player_absolute_index, name, seat);
 						continue;
 					}
 					/* (a little outside the entrance: not into the vehicle) */

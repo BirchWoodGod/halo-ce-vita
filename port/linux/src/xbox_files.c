@@ -536,21 +536,30 @@ static int translate_workshop(const char *cursor, char *resolved, unsigned long 
 
 #ifdef HALO_HALO2
 /* maps_halo2\... where the data root has no such folder with Halo 2's maps: MCC's own folder of them in the
-player's Steam library (halo2_files.h), read in place. The rest of the path after the folder in rest */
-static void translate_halo2(const char *cursor, char *resolved, unsigned long size, const char **rest)
+player's Steam library (halo2_files.h), read in place. The rest of the path after the folder in rest. Halo 3
+mode's maps_halo3\... the same way */
+static void translate_game_folder(const char *cursor, char *resolved, unsigned long size, const char **rest,
+	const char *folder, int (*local)(void), int (*found_folder)(char *, unsigned long))
 {
-	static const char folder[] = HALO2_FILES_FOLDER;
 	char found[1024];
-	unsigned long length = sizeof(folder) - 1;
+	unsigned long length = (unsigned long)strlen(folder);
 
 	while (*cursor == '\\' || *cursor == '/')
 		cursor++;
 	if (strncasecmp(cursor, folder, length) || (cursor[length] && cursor[length] != '\\' && cursor[length] != '/'))
 		return;
-	if (halo2_files_local() || !halo2_files_folder(found, sizeof(found)) || strlen(found) >= size)
+	if (local() || !found_folder(found, sizeof(found)) || strlen(found) >= size)
 		return;
 	snprintf(resolved, size, "%s", found);
 	*rest = cursor + length;
+}
+
+static void translate_halo2(const char *cursor, char *resolved, unsigned long size, const char **rest)
+{
+	translate_game_folder(cursor, resolved, size, rest, HALO2_FILES_FOLDER, halo2_files_local, halo2_files_folder);
+	if (*rest != cursor)
+		return;
+	translate_game_folder(cursor, resolved, size, rest, HALO3_FILES_FOLDER, halo3_files_local, halo3_files_folder);
 }
 #endif
 
