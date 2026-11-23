@@ -72,7 +72,7 @@ player's MCC Halo 3 maps with their shared.map and info\ - Halo 2's MCC maps
 have a shared.map of their own, so the two games' maps cannot share the maps
 folder. The maps folder is looked at when a map is not here (a desktop set up
 before). Looked at only with HALO_H3_LEVELS on */
-#define H3_MAPS_FOLDER "d:\\halo3\\maps\\"
+#define H3_MAPS_FOLDER "d:\\maps_halo3\\" /* (the fork: Halo 3 mode's folder, halo2_mode.h) */
 /* the folder Halo 3's map `name` is in: H3_MAPS_FOLDER if it is there, else
 the maps folder */
 char const *h3_maps_directory_of(char const *name);

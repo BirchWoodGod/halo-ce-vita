@@ -19,6 +19,9 @@ Halo 3's own AI data at run time (see h3_ai.h).
 #include "ai/props.h"
 #include "ai/actor_definitions.h"
 #include "ai/ai_scenario_definitions.h"
+#include "ai/actions.h"
+#include "game/game_engine.h"
+#include "game/game_allegiance.h"
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
 #include "tag_files/tag_groups.h"
@@ -612,6 +615,222 @@ static boolean h3r_place_find(struct encounter_definition *encounter, real_point
 	return TRUE;
 }
 
+
+/* ---------- Halo 3's allies (h3/pc-acc8): Marines and the Arbiter keep
+with the player and ride with him
+
+Halo 3 moves its allies by its objectives' tasks - most of a mission's
+ally squads sit in tasks that follow the player (their areas the ones near
+him) - which this engine's actors do not run: placed, they stood at their
+starting locations or the few firing positions near them while the player
+walked on (the owner's playtest: "the marines and arbiter wasn't doing
+anything"). Now an actor of the player's side, on foot, with no vehicle to
+see to:
+- farther than H3A_FOLLOW_FAR from the player (H3A_FOLLOW_FAR_COMBAT while
+  it fights) walks - runs past H3A_FOLLOW_RUN - to its place beside him: a
+  ring of places H3A_FOLLOW_RING about him, behind first, its own by its
+  actor index, until within H3A_FOLLOW_NEAR; nearer, the engine's own combat
+  (cover, firing, its firing positions) has it;
+- one left H3A_FOLLOW_LOST behind (another structure BSP's ground, a fall),
+  or come no nearer for 8 s while following (no way there), is put behind
+  the player, where he does not see it;
+- with the player in a vehicle that stands, those within 12 units take its
+  free seats (the engine's own entering, as Halo 2's allies do).
+HALO_H3_ALLY_FOLLOW=0: none of it (as before); HALO_H3_ALLY_LOG=1: each
+follow and boarding logged */
+enum
+{
+	H3A_ALLIES_MAXIMUM = 1024
+};
+#define H3A_FOLLOW_FAR 7.0f
+#define H3A_FOLLOW_FAR_COMBAT 14.0f
+#define H3A_FOLLOW_NEAR 3.5f
+#define H3A_FOLLOW_RUN 10.0f
+#define H3A_FOLLOW_RING 2.6f
+#define H3A_FOLLOW_LOST 45.0f
+
+static struct
+{
+	boolean following[H3A_ALLIES_MAXIMUM];
+	long since[H3A_ALLIES_MAXIMUM];
+	float best[H3A_ALLIES_MAXIMUM];         /* (its nearest to the player since it began to follow) */
+	long best_time[H3A_ALLIES_MAXIMUM];     /* (when it came that near) */
+	long follows, arrivals, teleports, boardings;
+} h3a_allies;
+
+H2_ALIGN static boolean h3a_allies_on(void)
+{
+	char const *setting = getenv("HALO_H3_ALLY_FOLLOW");
+
+	return h3_level_direct_loaded() && !game_engine_running() && !(setting && !atoi(setting));
+}
+
+H2_ALIGN static boolean h3a_ally_log(void)
+{
+	static int known = -1;
+
+	if (known < 0)
+		known = getenv("HALO_H3_ALLY_LOG") && atoi(getenv("HALO_H3_ALLY_LOG"));
+	return known > 0;
+}
+
+/* (actors.c, each actor's update beside Halo 2's orders) */
+H2_ALIGN void h3_ai_actor_orders(long actor_index)
+{
+	struct actor_datum *actor;
+	long player, player_unit, absolute;
+	real_point3d at, origin, place;
+	float dx, dy, distance, angle, facing;
+	boolean fighting;
+	short cluster;
+	long surface;
+	struct object_datum *unit, *player_object;
+
+	if (!h3a_allies_on())
+		return;
+	actor = actor_get(actor_index);
+	absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index);
+	if (absolute < 0 || absolute >= H3A_ALLIES_MAXIMUM)
+		return;
+	player = local_player_get_player_index(0);
+	player_unit = player != NONE ? player_get(player)->unit_index : NONE;
+	if (player_unit == NONE || actor->meta.swarm || actor->meta.unit_index == NONE || actor->meta.unit_index == player_unit ||
+		!(unit = object_try_and_get(actor->meta.unit_index)) || !(player_object = object_try_and_get(player_unit)))
+	{
+		h3a_allies.following[absolute] = FALSE;
+		return;
+	}
+	if (unit->object.parent_object_index != NONE || actor->state.action == _actor_action_vehicle ||
+		game_team_is_enemy(unit->object.owner_team_index, player_object->object.owner_team_index) ||
+		TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+	{
+		h3a_allies.following[absolute] = FALSE;
+		return;
+	}
+	object_get_origin(player_unit, &at);
+	object_get_origin(actor->meta.unit_index, &origin);
+	/* (the player in a vehicle: its middle) */
+	if (player_object->object.parent_object_index != NONE)
+		object_get_origin(player_object->object.parent_object_index, &at);
+	dx = origin.x - at.x;
+	dy = origin.y - at.y;
+	distance = sqrtf(dx * dx + dy * dy + (origin.z - at.z) * (origin.z - at.z));
+	fighting = actor->state.action == _actor_action_fight || actor->state.action == _actor_action_charge;
+	/* (left far behind - another BSP's ground, a fall -: beside the player,
+	behind him) */
+	facing = atan2f(player_object->object.forward.j, player_object->object.forward.i);
+	angle = facing + 3.14159265f + 0.9f * (float)((absolute % 5) - 2);
+	place.x = at.x + H3A_FOLLOW_RING * cosf(angle);
+	place.y = at.y + H3A_FOLLOW_RING * sinf(angle);
+	place.z = at.z;
+	/* (following and come no nearer for 8 s - no way there from where it
+	stands: a ledge, a gap, another BSP's ground -: put behind him too) */
+	if (h3a_allies.following[absolute] && distance < h3a_allies.best[absolute] - 1.0f)
+	{
+		h3a_allies.best[absolute] = distance;
+		h3a_allies.best_time[absolute] = game_time_get();
+	}
+	if ((distance > H3A_FOLLOW_LOST || (h3a_allies.following[absolute] && game_time_get() - h3a_allies.best_time[absolute] > 240)) &&
+		game_time_get() - h3a_allies.since[absolute] > 150)
+	{
+		real_point3d put = place;
+
+		h3r_point_resolve(&put, &cluster, &surface);
+		if (cluster != NONE)
+		{
+			put.z += 0.2f;
+			object_set_position(actor->meta.unit_index, &put, NULL, NULL);
+			h3a_allies.teleports++;
+			h3a_allies.since[absolute] = game_time_get();
+			h3a_allies.following[absolute] = FALSE;
+			actor_move_halt(actor_index);
+			if (h3a_ally_log())
+				platform_log("h3 allies: actor %lx %.1f behind the player: put beside him at %.1f %.1f %.1f", (unsigned long)actor_index,
+					distance, put.x, put.y, put.z);
+			return;
+		}
+	}
+	if (h3a_ally_log() && (game_time_get() % 300) == (absolute % 300))
+		platform_log("h3 allies: actor %lx (%s) %.1f from the player, action %d, %s", (unsigned long)actor_index,
+			tag_get_name(unit->definition_index), distance, (int)actor->state.action, h3a_allies.following[absolute] ? "following" : "with him");
+	if (!h3a_allies.following[absolute] && distance > (fighting ? H3A_FOLLOW_FAR_COMBAT : H3A_FOLLOW_FAR))
+	{
+		h3a_allies.following[absolute] = TRUE;
+		h3a_allies.follows++;
+		h3a_allies.since[absolute] = game_time_get();
+		h3a_allies.best[absolute] = distance;
+		h3a_allies.best_time[absolute] = game_time_get();
+		if (h3a_ally_log())
+			platform_log("h3 allies: actor %lx (%s) %.1f from the player: follows", (unsigned long)actor_index,
+				tag_get_name(unit->definition_index), distance);
+	}
+	if (!h3a_allies.following[absolute])
+		return;
+	if (distance < H3A_FOLLOW_NEAR)
+	{
+		h3a_allies.following[absolute] = FALSE;
+		h3a_allies.arrivals++;
+		actor_move_halt(actor_index);
+		return;
+	}
+	h3r_point_resolve(&place, &cluster, &surface);
+	if (cluster == NONE || surface == NONE)
+	{
+		place = at;
+		h3r_point_resolve(&place, &cluster, &surface);
+	}
+	actor_move_to_point(actor_index, &place, surface, NONE);
+	actor->orders.move.override_movement_type = distance > H3A_FOLLOW_RUN || fighting ? _actor_movement_type_combat :
+		_actor_movement_type_alert;
+}
+
+/* (each tick) the player's vehicle standing: the allies near it take its seats */
+H2_ALIGN static void h3a_boarding_update(void)
+{
+	long player = local_player_get_player_index(0), unit, vehicle, parent;
+	struct data_iterator iterator;
+	struct actor_datum *actor;
+	struct object_datum *object;
+	real_point3d at;
+	real_vector3d const *v;
+
+	if (!h3a_allies_on() || (game_time_get() % 15) != 0 || player == NONE || (unit = player_get(player)->unit_index) == NONE ||
+		!object_try_and_get(unit) || (vehicle = object_get(unit)->object.parent_object_index) == NONE)
+	{
+		return;
+	}
+	while ((parent = object_get(vehicle)->object.parent_object_index) != NONE)
+		vehicle = parent;
+	object = object_get(vehicle);
+	if (object->object.type != _object_type_vehicle || object->object.body_vitality < 0.5f)
+		return;
+	v = &object->object.translational_velocity;
+	if (v->i * v->i + v->j * v->j + v->k * v->k > 0.25f)
+		return;
+	object_get_origin(vehicle, &at);
+	data_iterator_new(&iterator, actor_data);
+	while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		real_point3d origin;
+
+		if (actor->meta.unit_index == NONE || !object_try_and_get(actor->meta.unit_index) || actor->meta.swarm ||
+			object_get(actor->meta.unit_index)->object.parent_object_index != NONE || actor->state.action == _actor_action_vehicle ||
+			game_team_is_enemy(object_get(actor->meta.unit_index)->object.owner_team_index, object_get(unit)->object.owner_team_index))
+		{
+			continue;
+		}
+		object_get_origin(actor->meta.unit_index, &origin);
+		if (distance_squared3d(&origin, &at) >= 12.0f * 12.0f)
+			continue;
+		if (actor_action_try_to_enter_vehicle(iterator.datum_index, vehicle, "", NONE, 0, NULL))
+		{
+			h3a_allies.boardings++;
+			if (h3a_ally_log())
+				platform_log("h3 allies: actor %lx boards the player's %s", (unsigned long)iterator.datum_index, tag_get_name(object->definition_index));
+		}
+	}
+}
+
 H2_ALIGN void h3_ai_update(void)
 {
 	struct scenario *scenario;
@@ -621,6 +840,10 @@ H2_ALIGN void h3_ai_update(void)
 	static real last_shield = -1.0f, last_body = -1.0f;
 
 	h3a_berserk_update();
+	h3a_boarding_update();
+	if (h3a_ally_log() && h3a_allies_on() && game_time_get() > 0 && (game_time_get() % 900) == 0)
+		platform_log("h3 allies: %ld follows, %ld arrivals, %ld put beside the player, %ld boardings", h3a_allies.follows, h3a_allies.arrivals,
+			h3a_allies.teleports, h3a_allies.boardings);
 
 	if (h3r.asked < 0)
 	{
@@ -824,6 +1047,11 @@ long h3_ai_berserk_add(char const *name, float leader_chance, float const shield
 
 void h3_ai_update(void)
 {
+}
+
+void h3_ai_actor_orders(long actor_index)
+{
+	(void)actor_index;
 }
 
 boolean h3_ai_unit_berserk_seat(long unit_index)

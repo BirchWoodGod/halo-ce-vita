@@ -65,6 +65,9 @@ int h2_files_rename(char const *old_path, char const *new_path);
 /* changes with every map loaded (halo2_mode.c) */
 extern unsigned long halo_map_generation;
 
+/* (Ark's cache_files.c) the loaded map's tag instances: tag_groups.h's */
+extern struct cache_file_tag_instance *global_tag_instances;
+
 /* (Ark's halo_port_capacity.h, the desktop tier) the surfaces of one
 structure BSP Ark's renderer has room for; this engine's MAXIMUM_SURFACES_PER_STRUCTURE */
 #define HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE 0x20000

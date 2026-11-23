@@ -47,6 +47,9 @@ a starting location of the squad in bits 16..28), the index below.
 #include "hs/hs.h"
 #include "game/cheats.h"
 #include "structures/structure_bsp_definitions.h"
+#include "cutscene/cinematics.h"
+#include "devices/devices.h"
+#include "math/real_math.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -274,6 +277,7 @@ struct h3s_squad
 	short encounter;        /* this engine's (NONE: not made in this level) */
 	boolean vehicles;       /* (every cell of it rides a vehicle - a dropship, its crew: never made here) */
 	boolean wanted;         /* the scripts placed it */
+	boolean deferred;       /* (a mission made in parts: placed by the scripts, its places in a BSP not in yet - placed as it comes in) */
 	boolean placed;         /* its encounter was created */
 	short spawned;          /* how many it was placed with */
 	short objective;        /* Halo 3's objective it is under (NONE), as the scripts last set it */
@@ -321,6 +325,7 @@ static struct
 	} arrival;
 	float outside_point[3];
 	long segments;
+	long parts_trimmed_for;         /* (the zone set + 1 the parts were last let go for) */
 	unsigned char *expressions;
 	long expression_count;
 	char *strings;
@@ -822,6 +827,465 @@ static boolean player_position(real_point3d *point)
 }
 
 /* an expression's value: FALSE if it is not known here */
+
+/* ---------- Halo 3's cinematics (h3/pc-acc8)
+
+A mission's cutscenes are its scenario's cinematics (scnr 0x708 in MCC's
+maps: the kit's 0x6F0 and the 0x18 MCC adds before it), each a 'cine' tag
+naming its scenes ('cisc', 0x7C: references) and, per scene, the shots it
+plays (0x04: a long's flags each). A scene has its anchor (0x04: a cutscene
+flag's name - scnr 0x428, 0x1C each in MCC's maps: name, position, facing), its objects
+and its shots (0x48, 0xA4 each): a shot's frames (0x94 its count, 0x98 the
+block: 0x44 each - camera position, forward, up in the anchor's space, the
+horizontal field of view in radians) and its dialogue (0x38, 0x24 each: the
+sound, its frame, the subtitle's string id). The mission's script calls the
+cinematic by its name (the 'cine' tag's string id at 0x24: 070la_waypoint_
+arrival, 010la_jungle_intro_01) where its cinematic_skip_start answers yes.
+Played here: the camera along every shot's frames, a frame a tick (Halo 3's
+30 a second), the letterbox and the HUD hidden (cinematic_start), the
+subtitles as each line's frame comes, skip (the accept button or START, as
+the engine's own cutscenes - cinematic_skip_start): the calling script waits
+until it ends. Not played yet: the scene's objects and their animations, the
+dialogue's and music's sounds, the effects. HALO_H3_CINEMATICS=0: none (the
+scripts told the cutscene is skipped, as before); the harness skips them
+unless HALO_H3_RUN_CINEMATICS=1 */
+
+enum
+{
+	H3CIN_SCNR_CUTSCENE_FLAGS = 0x428,
+	H3CIN_SCNR_CINEMATICS = 0x708,
+	H3CIN_MAXIMUM = 32,
+	H3CIN_SCENES = 24,
+	H3CIN_SHOTS = 48
+};
+
+struct h3cin_frame
+{
+	float position[3], forward[3], up[3], fov;
+};
+
+struct h3cin_line
+{
+	long frame;
+	char subtitle[64];
+};
+
+struct h3cin_shot
+{
+	long frame_count;
+	struct h3cin_frame *frames;
+	long line_count;
+	struct h3cin_line *lines;
+};
+
+struct h3cin_scene
+{
+	char name[64];
+	float anchor[3], anchor_yaw;
+	boolean anchored;
+	long bsp;                       /* (the structure BSP its anchor is in: switched to as it plays; NONE not known yet, -2 none) */
+	long shot_count;
+	struct h3cin_shot shots[H3CIN_SHOTS];
+	unsigned long shots_played;     /* (the cinematic's flags for this scene's shots) */
+};
+
+struct h3cin_cinematic
+{
+	char name[64];
+	long scene_count;
+	struct h3cin_scene *scenes[H3CIN_SCENES];
+	long frames;                    /* (every played shot's) */
+};
+
+static struct
+{
+	long count;
+	struct h3cin_cinematic list[H3CIN_MAXIMUM];
+	long playing;                   /* NONE */
+	long started, thread;
+	long return_bsp;                /* (the structure BSP in as it began: switched back to at its end; NONE) */
+	long frame;                     /* (the frame shown) */
+	char subtitle[64];
+	long subtitle_until;
+	long played, skipped;
+} h3cin = { 0, { { { 0 } } }, NONE };
+
+boolean h3_level_parts_on(void);
+int h3_level_part_request(long bsp);
+int h3_level_part_request_urgent(long bsp);
+long h3_level_part_scenario_index(long bsp);
+long h3_level_parts_installed(void);
+unsigned long long vita_host_time_us(void);
+long h3_level_point_bsp(float const *point, unsigned long mask);
+void __stdcall Sleep(unsigned long milliseconds);
+
+static boolean h3cin_enabled(void)
+{
+	char const *setting = getenv("HALO_H3_CINEMATICS"), *run = getenv("HALO_H3_RUN"), *run_cinematics = getenv("HALO_H3_RUN_CINEMATICS");
+
+	if (setting && !atoi(setting))
+		return FALSE;
+	if (run && !strncmp(run, "fast", 4) && !(run_cinematics && atoi(run_cinematics)))
+		return FALSE;
+	return h3cin.count > 0;
+}
+
+static void h3cin_clear(void)
+{
+	long c, k, n;
+
+	for (c = 0; c < h3cin.count; c++)
+	{
+		for (k = 0; k < h3cin.list[c].scene_count; k++)
+		{
+			struct h3cin_scene *scene = h3cin.list[c].scenes[k];
+
+			for (n = 0; scene && n < scene->shot_count; n++)
+			{
+				free(scene->shots[n].frames);
+				free(scene->shots[n].lines);
+			}
+			free(scene);
+		}
+	}
+	memset(&h3cin, 0, sizeof(h3cin));
+	h3cin.playing = NONE;
+}
+
+/* (h3_campaign_gather) the scenario's cinematics read */
+static void h3cin_gather(struct h3_cache *cache, unsigned long scenario)
+{
+	long count = 0, flag_count = 0, i;
+	unsigned long elements = 0, flags = 0;
+
+	h3cin_clear();
+	if (!h3_cache_block(cache, scenario + H3CIN_SCNR_CINEMATICS, 0x10, &count, &elements) || count < 1)
+		return;
+	h3_cache_block(cache, scenario + H3CIN_SCNR_CUTSCENE_FLAGS, 0x1C, &flag_count, &flags);
+	for (i = 0; i < count && h3cin.count < H3CIN_MAXIMUM; i++)
+	{
+		long tag = h3_cache_reference(cache, elements + 0x10 * i), scene_count = 0, shot_count = 0, k;
+		struct h3_cache_tag t;
+		struct h3cin_cinematic *c;
+		unsigned long scenes = 0, shot_flags = 0;
+		char const *name;
+
+		if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'cine' || !t.address)
+			continue;
+		c = &h3cin.list[h3cin.count];
+		memset(c, 0, sizeof(*c));
+		name = h3_cache_string(cache, h3_cache_read32(cache, t.address + 0x24));
+		snprintf(c->name, sizeof(c->name), "%s", name ? name : "");
+		h3_cache_block(cache, t.address + 0x04, 4, &shot_count, &shot_flags);
+		if (!h3_cache_block(cache, t.address + 0x7C, 0x10, &scene_count, &scenes))
+			scene_count = 0;
+		for (k = 0; k < scene_count && c->scene_count < H3CIN_SCENES; k++)
+		{
+			long scene_tag = h3_cache_reference(cache, scenes + 0x10 * k), shots_n = 0, f, n;
+			struct h3_cache_tag st;
+			struct h3cin_scene *scene;
+			unsigned long shots = 0;
+			char anchor[33];
+
+			if (scene_tag == NONE || !h3_cache_tag_get(cache, scene_tag, &st) || st.group_tag != 'cisc' || !st.address)
+				continue;
+			scene = calloc(1, sizeof(*scene));
+			if (!scene)
+				break;
+			scene->bsp = NONE;
+			snprintf(scene->name, sizeof(scene->name), "%s", h3_cache_tag_name(cache, scene_tag));
+			memset(anchor, 0, sizeof(anchor));
+			h3_cache_read(cache, st.address + 0x04, 32, anchor);
+			for (f = 0; anchor[0] && f < flag_count; f++)
+			{
+				char const *flag_name = h3_cache_string(cache, h3_cache_read32(cache, flags + 0x1C * f));
+
+				if (flag_name && !strcmp(flag_name, anchor))
+				{
+					h3_cache_read(cache, flags + 0x1C * f + 4, 12, scene->anchor);
+					scene->anchor_yaw = h3_cache_readf(cache, flags + 0x1C * f + 0x10);
+					scene->anchored = TRUE;
+					break;
+				}
+			}
+			scene->shots_played = k < shot_count ? h3_cache_read32(cache, shot_flags + 4 * k) : 0xFFFFFFFFUL;
+			if (!h3_cache_block(cache, st.address + 0x48, 0xA4, &shots_n, &shots))
+				shots_n = 0;
+			for (n = 0; n < shots_n && scene->shot_count < H3CIN_SHOTS; n++)
+			{
+				struct h3cin_shot *shot = &scene->shots[scene->shot_count];
+				long frame_count = 0, line_count = 0, j;
+				unsigned long frames = 0, lines = 0;
+
+				if (!h3_cache_block(cache, shots + 0xA4 * n + 0x98, 0x44, &frame_count, &frames) || frame_count < 1 || frame_count > 20000)
+				{
+					scene->shot_count++;
+					continue;
+				}
+				shot->frames = calloc((size_t)frame_count, sizeof(*shot->frames));
+				if (!shot->frames)
+					break;
+				for (j = 0; j < frame_count; j++)
+				{
+					unsigned char e[0x28];
+
+					if (!h3_cache_read(cache, frames + 0x44 * j, sizeof(e), e))
+						break;
+					memcpy(shot->frames[j].position, e, 12);
+					memcpy(shot->frames[j].forward, e + 0x0C, 12);
+					memcpy(shot->frames[j].up, e + 0x18, 12);
+					memcpy(&shot->frames[j].fov, e + 0x24, 4);
+				}
+				shot->frame_count = j;
+				if (h3_cache_block(cache, shots + 0xA4 * n + 0x38, 0x24, &line_count, &lines) && line_count > 0 && line_count < 512)
+				{
+					shot->lines = calloc((size_t)line_count, sizeof(*shot->lines));
+					for (j = 0; shot->lines && j < line_count; j++)
+					{
+						/* (its subtitle's text is the map's language pack's, under the
+						string id at 0x20: not read yet - nothing shown) */
+						shot->lines[j].frame = (long)h3_cache_read32(cache, lines + 0x24 * j + 0x10);
+						shot->lines[j].subtitle[0] = 0;
+					}
+					shot->line_count = shot->lines ? line_count : 0;
+				}
+				if (scene->shots_played & (1UL << scene->shot_count))
+					c->frames += shot->frame_count;
+				scene->shot_count++;
+			}
+			c->scenes[c->scene_count++] = scene;
+		}
+		platform_log("h3 cinematics: %s: %ld scenes, %ld frames (%.1f s)%s", c->name, c->scene_count, c->frames, c->frames / 30.0f,
+			c->scene_count && !c->scenes[0]->anchored ? ", its first scene's anchor not found" : "");
+		h3cin.count++;
+	}
+}
+
+/* the cinematic a script's call names (NONE) */
+static long h3cin_named(char const *name)
+{
+	long c;
+
+	for (c = 0; name && c < h3cin.count; c++)
+		if (h3cin.list[c].name[0] && !strcmp(h3cin.list[c].name, name))
+			return c;
+	return NONE;
+}
+
+static void h3cin_end(boolean skipped)
+{
+	if (h3cin.playing == NONE)
+		return;
+	platform_log("h3 cinematics: %s %s at its frame %ld of %ld", h3cin.list[h3cin.playing].name, skipped ? "skipped" : "ended", h3cin.frame,
+		h3cin.list[h3cin.playing].frames);
+	if (skipped)
+		h3cin.skipped++;
+	if (h3cin.thread >= 0 && h3cin.thread < h3s.script_count)
+		h3s.scripts[h3cin.thread].wake_tick = h3s.clock;
+	h3cin.playing = NONE;
+	h3cin.subtitle[0] = 0;
+	cinematic_skip_stop();
+	hs_compile_and_evaluate("camera_control 0");
+	hs_compile_and_evaluate("cinematic_stop");
+	hs_compile_and_evaluate("cinematic_show_letterbox 0");
+	/* (its scenes' structure BSP left: the one it began in, back - its part
+	waited for if it had been let go) */
+	if (h3cin.return_bsp >= 0 && h3cin.return_bsp != h3_level_parts_installed())
+	{
+		unsigned long long began = vita_host_time_us();
+		int state;
+
+		while ((state = h3_level_part_request(h3cin.return_bsp)) != 2 && state != 3 && vita_host_time_us() - began < 60000000ULL)
+			Sleep(5);
+		if (state == 2)
+			scenario_switch_structure_bsp((short)h3_level_part_scenario_index(h3cin.return_bsp));
+		platform_log("h3 cinematics: back in structure BSP %ld (%.0f ms)", h3cin.return_bsp, (vita_host_time_us() - began) / 1e3);
+	}
+	h3cin.return_bsp = NONE;
+}
+
+/* (a script's call of a cinematic) played: the calling thread sleeps until it ends */
+static boolean h3cin_start(long c, long thread)
+{
+	if (!h3cin_enabled() || c < 0 || c >= h3cin.count || !h3cin.list[c].frames || h3cin.playing != NONE)
+		return FALSE;
+	h3cin.playing = c;
+	h3cin.started = h3s.clock;
+	h3cin.return_bsp = h3_level_parts_installed();
+	h3cin.thread = thread;
+	h3cin.frame = 0;
+	h3cin.played++;
+	hs_compile_and_evaluate("cinematic_start");
+	hs_compile_and_evaluate("cinematic_show_letterbox 1");
+	hs_compile_and_evaluate("camera_control 1");
+	cinematic_skip_start();
+	platform_log("h3 cinematics: %s plays: %ld scenes, %ld frames (tick %ld)", h3cin.list[c].name, h3cin.list[c].scene_count, h3cin.list[c].frames,
+		(long)game_time_get());
+	return TRUE;
+}
+
+/* the frame now: its shot's frame (NULL: none), its scene */
+static struct h3cin_frame const *h3cin_frame_now(struct h3cin_scene const **scene_out)
+{
+	struct h3cin_cinematic const *c;
+	long left, k, n;
+
+	if (h3cin.playing == NONE)
+		return NULL;
+	c = &h3cin.list[h3cin.playing];
+	left = h3cin.frame;
+	for (k = 0; k < c->scene_count; k++)
+	{
+		struct h3cin_scene const *scene = c->scenes[k];
+
+		for (n = 0; n < scene->shot_count; n++)
+		{
+			struct h3cin_shot const *shot = &scene->shots[n];
+
+			if (!(scene->shots_played & (1UL << n)) || !shot->frame_count)
+				continue;
+			if (left < shot->frame_count)
+			{
+				long j;
+
+				*scene_out = scene;
+				/* (its subtitle as its line's frame comes) */
+				for (j = 0; j < shot->line_count; j++)
+				{
+					if (shot->lines[j].frame == left && shot->lines[j].subtitle[0])
+					{
+						snprintf(h3cin.subtitle, sizeof(h3cin.subtitle), "%s", shot->lines[j].subtitle);
+						h3cin.subtitle_until = h3s.clock + 90;
+					}
+				}
+				return &shot->frames[left];
+			}
+			left -= shot->frame_count;
+		}
+	}
+	return NULL;
+}
+
+/* (each tick) the playing cinematic's frame, its end; a scene set in
+another structure BSP of the map (a frigate's bridge, the sky over the
+level) switched to as it comes - in a mission made in parts -, the
+cinematic's clock held while that BSP's part is made */
+static void h3cin_update(void)
+{
+	struct h3cin_scene const *scene = NULL;
+
+	if (h3cin.playing == NONE)
+		return;
+	h3cin.frame = h3s.clock - h3cin.started;
+	if (!h3cin_frame_now(&scene))
+	{
+		h3cin_end(FALSE);
+		return;
+	}
+	/* (a test's: HALO_H3_CINEMATIC_BURST=frame:count - a frame burst, main.c's
+	@shots, from that frame of the first cinematic played) */
+	{
+		char const *burst = getenv("HALO_H3_CINEMATIC_BURST");
+		static boolean burst_done;
+
+		if (burst && !burst_done && h3cin.played == 1 && h3cin.frame >= atol(burst) && strchr(burst, ':'))
+		{
+			extern char halo_screenshot_burst_prefix[48];
+			extern volatile long halo_screenshot_burst_left, halo_screenshot_burst_index;
+
+			burst_done = TRUE;
+			snprintf(halo_screenshot_burst_prefix, sizeof(halo_screenshot_burst_prefix), "burst");
+			halo_screenshot_burst_index = 0;
+			halo_screenshot_burst_left = atol(strchr(burst, ':') + 1);
+		}
+	}
+	if (scene && h3_level_parts_on() && !(getenv("HALO_H3_CINEMATIC_BSP") && !atoi(getenv("HALO_H3_CINEMATIC_BSP"))))
+	{
+		struct h3cin_scene *s = (struct h3cin_scene *)scene;
+
+		if (s->bsp == NONE)
+		{
+			float p[3];
+
+			memcpy(p, s->anchor, sizeof(p));
+			s->bsp = s->anchored ? h3_level_point_bsp(p, 0xFFFFFFFFUL) : -2;
+			if (s->bsp == NONE)
+				s->bsp = -2;
+			platform_log("h3 cinematics: scene %s: its anchor %.1f %.1f %.1f in structure BSP %ld", s->name, s->anchor[0], s->anchor[1],
+				s->anchor[2], s->bsp);
+		}
+		if (s->bsp >= 0 && s->bsp != h3_level_parts_installed())
+		{
+			int state = h3_level_part_request_urgent(s->bsp);
+
+			if (state == 2)
+			{
+				unsigned long long began = vita_host_time_us();
+
+				scenario_switch_structure_bsp((short)h3_level_part_scenario_index(s->bsp));
+				platform_log("h3 cinematics: scene %s: switched to its structure BSP %ld in %.0f ms (tick %ld, the cinematic's frame %ld)", s->name, s->bsp,
+					(vita_host_time_us() - began) / 1e3, (long)game_time_get(), h3cin.frame);
+			}
+			else if (state != 3)
+			{
+				/* (its part being made: the frame held) */
+				h3cin.started++;
+				h3cin.frame = h3s.clock - h3cin.started;
+				if (h3s.scripts[h3cin.thread].wake_tick <= h3s.clock + 1)
+					h3s.scripts[h3cin.thread].wake_tick = h3s.clock + 2;
+				h3s.scripts[h3cin.thread].wake_tick++;
+			}
+		}
+	}
+}
+
+/* (camera_scripting.c, the scripted camera each frame) the cinematic's
+camera: its shot's frame from its anchor's place and facing */
+boolean h3_cinematics_camera_frame(real_point3d *position, real_vector3d *forward, real_vector3d *up, real *field_of_view)
+{
+	struct h3cin_scene const *scene = NULL;
+	struct h3cin_frame const *f = h3cin_frame_now(&scene);
+	float c, s, ox = 0.0f, oy = 0.0f, oz = 0.0f;
+
+	if (!f || !scene)
+		return FALSE;
+	c = scene->anchored ? cosf(scene->anchor_yaw) : 1.0f;
+	s = scene->anchored ? sinf(scene->anchor_yaw) : 0.0f;
+	if (scene->anchored)
+	{
+		ox = scene->anchor[0];
+		oy = scene->anchor[1];
+		oz = scene->anchor[2];
+	}
+	position->x = ox + c * f->position[0] - s * f->position[1];
+	position->y = oy + s * f->position[0] + c * f->position[1];
+	position->z = oz + f->position[2];
+	forward->i = c * f->forward[0] - s * f->forward[1];
+	forward->j = s * f->forward[0] + c * f->forward[1];
+	forward->k = f->forward[2];
+	up->i = c * f->up[0] - s * f->up[1];
+	up->j = s * f->up[0] + c * f->up[1];
+	up->k = f->up[2];
+	*field_of_view = f->fov > 0.05f && f->fov < 3.0f ? f->fov : 70.0f * 3.14159265f / 180.0f;
+	return fabsf(position->x) < 5000.0f && fabsf(position->y) < 5000.0f && fabsf(position->z) < 5000.0f;
+}
+
+/* (main.c's cutscene skip: the accept button, START) the cinematic ended
+there, not the engine's revert to its checkpoint: TRUE if one played */
+boolean h3_cinematic_skip(void)
+{
+	if (h3cin.playing == NONE)
+		return FALSE;
+	h3cin_end(TRUE);
+	return TRUE;
+}
+
+/* (the HUD) the cinematic's subtitle now, NULL none */
+char const *h3_cinematic_subtitle(void)
+{
+	return h3cin.playing != NONE && h3cin.subtitle[0] && h3s.clock < h3cin.subtitle_until ? h3cin.subtitle : NULL;
+}
+
 static boolean evaluate(unsigned long datum, float *value, int depth)
 {
 	unsigned char const *e = expression_at(datum);
@@ -858,7 +1322,8 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		if (script != NONE && (!strcmp(h3s.scripts[script].name, "cinematic_skip_start") ||
 			!strcmp(h3s.scripts[script].name, "perspective_skip_start")))
 		{
-			*value = 0.0f;
+			/* (a mission's cinematics played here: the cutscene "is to be played") */
+			*value = !strcmp(h3s.scripts[script].name, "cinematic_skip_start") && h3cin_enabled() ? 1.0f : 0.0f;
 			return TRUE;
 		}
 		return script != NONE && evaluate(h3s.scripts[script].root, value, depth + 1);
@@ -1313,8 +1778,25 @@ static void flatten(unsigned long datum, int depth)
 		unsigned char const *second = first ? expression_at(expression_next(first)) : NULL;
 		float a, b;
 
+		/* (h3/pc-acc8: Halo 3's covenant team is the Elites' - the Arbiter's -,
+		its prophet team the Brutes' Covenant; this engine has the Arbiter and
+		his Elites on the human team and the Brutes' on the covenant team
+		(h3_characters.c): a script's covenant the human team, its prophet the
+		covenant. Sierra 117's "ai_allegiance covenant player" made the Brutes'
+		Covenant the player's allies, hidden until now by the level made again
+		on each BSP, which let it go. HALO_H3_ALLEGIANCE_MAP=0: by number, as before) */
 		if (first && second && literal_number(first, &a) && literal_number(second, &b) && a >= 0.0f && a < 10.0f && b >= 0.0f && b < 10.0f)
-			step_add(_step_allegiance, (long)a, (long)b);
+		{
+			long ta = (long)a, tb = (long)b;
+
+			if (!(getenv("HALO_H3_ALLEGIANCE_MAP") && !atoi(getenv("HALO_H3_ALLEGIANCE_MAP"))))
+			{
+				ta = ta == 3 ? 2 : ta == 7 ? 3 : ta;
+				tb = tb == 3 ? 2 : tb == 7 ? 3 : tb;
+			}
+			if (ta != tb)
+				step_add(_step_allegiance, ta, tb);
+		}
 		break;
 	}
 	case _h3s_switch_zone_set:
@@ -1399,6 +1881,110 @@ static void script_start(long script)
 	s->waiting_since = NONE;
 }
 
+
+long h3_level_parts_installed(void);
+long h3_level_point_bsp(float const *point, unsigned long mask);
+boolean h3_level_parts_on(void);
+
+/* (a mission made in parts) the structure BSP a squad's encounter's first
+starting location is in: NONE not known */
+static long squad_bsp(struct h3s_squad const *s)
+{
+	struct scenario *scenario = global_scenario_get();
+	struct encounter_definition *encounter;
+	struct squad_definition *squad;
+	struct actor_starting_location *location;
+	float p[3];
+
+	if (!scenario || s->encounter == NONE || s->encounter >= scenario->ai_encounters.count)
+		return NONE;
+	encounter = TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, s->encounter, struct encounter_definition);
+	if (encounter->squads.count < 1)
+		return NONE;
+	squad = TAG_BLOCK_GET_ELEMENT(&encounter->squads, 0, struct squad_definition);
+	if (squad->starting_locations.count < 1)
+		return NONE;
+	location = TAG_BLOCK_GET_ELEMENT(&squad->starting_locations, 0, struct actor_starting_location);
+	p[0] = location->position.x;
+	p[1] = location->position.y;
+	p[2] = location->position.z + 0.3f;
+	return h3_level_point_bsp(p, 0xFFFFFFFFUL);
+}
+
+/* (a mission made in parts) whether the BSP loaded holds a squad's first
+starting location in one of its clusters */
+static boolean squad_location_loaded(struct h3s_squad const *s)
+{
+	struct scenario *scenario = global_scenario_get();
+	struct encounter_definition *encounter;
+	struct squad_definition *squad;
+	struct actor_starting_location *location;
+	struct location where;
+	real_point3d p;
+
+	if (!scenario || s->encounter == NONE || s->encounter >= scenario->ai_encounters.count)
+		return FALSE;
+	encounter = TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, s->encounter, struct encounter_definition);
+	if (encounter->squads.count < 1)
+		return FALSE;
+	squad = TAG_BLOCK_GET_ELEMENT(&encounter->squads, 0, struct squad_definition);
+	if (squad->starting_locations.count < 1)
+		return FALSE;
+	location = TAG_BLOCK_GET_ELEMENT(&squad->starting_locations, 0, struct actor_starting_location);
+	p = location->position;
+	p.z += 0.3f;
+	scenario_location_from_point(&where, &p);
+	return where.cluster_index != NONE;
+}
+
+/* (a mission made in parts) a squad the scripts place whose places are in a
+structure BSP not in: its actors would be made outside the BSP loaded and
+lost - it waits, placed as its BSP's part comes in (parts_deferred_place).
+HALO_H3_DEFERRED_PLACE=0: placed at once, as before */
+static boolean squad_deferred(struct h3s_squad *s)
+{
+	long bsp, installed;
+
+	if (!h3_level_parts_on() || (getenv("HALO_H3_DEFERRED_PLACE") && !atoi(getenv("HALO_H3_DEFERRED_PLACE"))))
+		return FALSE;
+	installed = h3_level_parts_installed();
+	bsp = squad_bsp(s);
+	/* (its places held by the BSP loaded - in its clusters -: placed now;
+	Halo 3's BSPs overlap, a squad of the next one's may stand on this one's ground) */
+	return bsp != NONE && installed != NONE && bsp != installed && !squad_location_loaded(s);
+}
+
+/* (each tick, a mission made in parts) the squads that waited for the BSP
+now in, placed */
+static void parts_deferred_place(void)
+{
+	static long last_installed = -100;
+	long installed = h3_level_parts_installed(), i;
+
+	/* (on each BSP put in, and once a second: a squad's places come into the
+	BSP loaded's clusters) */
+	if (installed == last_installed && (h3s.clock % 30) != 0)
+		return;
+	last_installed = installed;
+	for (i = 0; installed != NONE && i < h3s.squad_count; i++)
+	{
+		struct h3s_squad *s = &h3s.squads[i];
+
+		if (!s->deferred || !s->wanted || s->encounter == NONE || s->placed || (squad_bsp(s) != installed && !squad_location_loaded(s)))
+			continue;
+		encounter_prepare(s->encounter);
+		ai_scripting_place((long)s->encounter);
+		s->placed = TRUE;
+		s->created = TRUE;
+		s->deferred = FALSE;
+		s->spawned = ai_scripting_living_count((long)s->encounter);
+		h3s.placed_total += s->spawned;
+		run_event("place", "%s (placed before) is in this BSP: %d", s->name, (int)s->spawned);
+		platform_log("h3 campaign: %s, placed by the scripts before its BSP %ld came in, placed: %d of them (encounter %d)", s->name,
+			installed, (int)s->spawned, (int)s->encounter);
+	}
+}
+
 static void ai_act(short kind, unsigned long value, char const *script_name)
 {
 	long squad;
@@ -1414,6 +2000,16 @@ static void ai_act(short kind, unsigned long value, char const *script_name)
 			s->wanted = TRUE;
 			if (s->encounter == NONE || s->placed)
 				continue;
+			if (squad_deferred(s))
+			{
+				if (!s->deferred)
+				{
+					s->deferred = TRUE;
+					h3s.progress++;
+					run_event("place", "%s places %s: its BSP %ld not in yet - placed as it comes in", script_name, s->name, squad_bsp(s));
+				}
+				continue;
+			}
 			encounter_prepare(s->encounter);
 			ai_scripting_place((long)s->encounter);
 			s->placed = TRUE;
@@ -1585,6 +2181,14 @@ static void script_run(long script, long tick)
 			s->pc++;
 			break;
 		case _step_call:
+			/* (a mission's cinematic: played, the thread waits for its end) */
+			if (step->a >= 0 && step->a < h3s.script_count && h3cin_named(h3s.scripts[step->a].name) != NONE &&
+				h3cin_start(h3cin_named(h3s.scripts[step->a].name), script))
+			{
+				s->pc++;
+				s->wake_tick = tick + h3cin.list[h3cin.playing].frames + 2;
+				return;
+			}
 			if (s->depth < H3S_CALL_DEPTH && step->a >= 0 && step->a < h3s.script_count)
 			{
 				script_flatten(step->a);
@@ -1811,6 +2415,7 @@ static void totals_gather(void)
 
 void h3_campaign_clear(void)
 {
+	h3cin_clear();
 	arrival_free();
 	free(h3s.expressions);
 	free(h3s.strings);
@@ -2061,6 +2666,7 @@ void h3_campaign_gather(
 	totals_gather();
 	h3s.gathered = TRUE;
 	scripts_dump(cache, scenario);
+	h3cin_gather(cache, scenario);
 	platform_log("h3 campaign: %s: %ld scripts, %ld expressions, %ld globals, %ld trigger volumes, %ld squads in %ld groups read",
 		h3_cache_name(cache), h3s.script_count, h3s.expression_count, h3s.global_count, h3s.volume_count, h3s.squad_count, h3s.group_count);
 }
@@ -2071,6 +2677,123 @@ void h3_campaign_squad_encounter(
 {
 	if (h3s.gathered && h3_squad >= 0 && h3_squad < h3s.squad_count)
 		h3s.squads[h3_squad].encounter = encounter;
+}
+
+boolean h3_level_parts_on(void);
+int h3_level_part_request(long bsp);
+long h3_level_part_scenario_index(long bsp);
+void h3_level_parts_trim(unsigned long keep_mask);
+void h3_level_parts_stop(void);
+long h3_level_parts_installed(void);
+void __stdcall Sleep(unsigned long milliseconds);
+unsigned long long vita_host_time_us(void);
+
+/* (a mission made in parts, h3_level_parts.inc) its zone set's structure
+BSPs' parts made ahead on the worker - as the zone set comes, from the
+nearest of them -, and the part of the BSP the player is in switched to with
+the engine's own switch: the objects, squads, actors, scripts and the player
+go on. A part not made yet as he gets there is waited for (the worker
+finishes it); one that cannot be made: the level made again on that BSP, as
+before (HALO_H3_BSP_SWITCH=0 always so) */
+static void parts_switch_check(real_point3d const *point)
+{
+	enum { PART_READY_STATE = 2, PART_FAILED_STATE = 3 };
+	unsigned long mask = h3s.zone_set_bsps[h3s.zone_set];
+	long installed = h3_level_parts_installed(), bsp, k;
+	float p[3];
+	int state;
+
+	/* (a cinematic playing switches to its scenes' BSPs itself: h3cin_update) */
+	if (h3cin.playing != NONE)
+		return;
+	/* (the zone set's parts asked for, and those made published: each tick;
+	as the zone set changes, the parts none of its BSPs is let go) */
+	for (k = 0; k < 32; k++)
+		if (mask & (1UL << k))
+			h3_level_part_request(k);
+	if (h3s.parts_trimmed_for != h3s.zone_set + 1)
+	{
+		h3s.parts_trimmed_for = h3s.zone_set + 1;
+		h3_level_parts_trim(mask);
+	}
+	p[0] = point->x;
+	p[1] = point->y;
+	p[2] = point->z + 0.3f;
+	bsp = h3_level_point_bsp(p, mask);
+	if (bsp == NONE || bsp == installed || (h3s.outside_checks > 0 && bsp != h3s.outside_bsp))
+	{
+		h3s.outside_checks = 0;
+		return;
+	}
+	/* (the seam: another BSP's clusters' bounds reach over the loaded one's
+	ground - Sierra 117's crater edge -, where Halo 3 has both loaded: the
+	loaded one is kept while it still holds the player in a cluster with
+	its floor under him, and left once he steps past it. HALO_H3_SEAM_FLOOR=0:
+	at the other's bounds, as first) */
+	if (!(getenv("HALO_H3_SEAM_FLOOR") && !atoi(getenv("HALO_H3_SEAM_FLOOR"))))
+	{
+		struct location location;
+		struct collision_result collision;
+		real_point3d from = *point;
+		real_vector3d down = { 0.0f, 0.0f, -4.0f };
+
+		from.z += 0.5f;
+		scenario_location_from_point(&location, &from);
+		if (location.cluster_index != NONE &&
+			collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &from, &down, NONE, &collision))
+		{
+			h3s.outside_checks = 0;
+			return;
+		}
+	}
+	if (!h3s.outside_checks)
+		h3s.outside_bsp = bsp;
+	if (++h3s.outside_checks < 3)
+		return;
+	h3s.outside_checks = 0;
+	state = h3_level_part_request(bsp);
+	if (state != PART_READY_STATE && state != PART_FAILED_STATE)
+	{
+		/* (not made yet: the worker's finish waited for - the game stops for it) */
+		unsigned long long began = vita_host_time_us() / 1000ULL;
+
+		platform_log("h3 parts: the player at %.2f %.2f %.2f is in structure BSP %ld, its part not made yet: waited for", point->x, point->y,
+			point->z, bsp);
+		while ((state = h3_level_part_request(bsp)) != PART_READY_STATE && state != PART_FAILED_STATE &&
+			vita_host_time_us() / 1000ULL - began < 120000)
+		{
+			Sleep(5);
+		}
+		platform_log("h3 parts: structure BSP %ld's part waited for %lu ms: %s (state %d)", bsp,
+			(unsigned long)(vita_host_time_us() / 1000ULL - began), state == PART_READY_STATE ? "ready" : "not made", state);
+	}
+	if (state == PART_READY_STATE)
+	{
+		unsigned long long began = vita_host_time_us() / 1000ULL;
+		short index = (short)h3_level_part_scenario_index(bsp);
+
+		run_event("zone", "structure BSP %ld switched to (from %ld) by the player at %.1f %.1f %.1f", bsp, installed, point->x, point->y, point->z);
+		scenario_switch_structure_bsp(index);
+		h3s.segments++;
+		platform_log("h3 parts: the player at %.2f %.2f %.2f in structure BSP %ld: switched to it from %ld in %lu ms", point->x, point->y,
+			point->z, bsp, installed, (unsigned long)(vita_host_time_us() / 1000ULL - began));
+		return;
+	}
+	/* (it cannot be made: the level made again on it, as before) */
+	{
+		long player = local_player_get_player_index(0);
+		long unit = player != NONE ? player_get(player)->unit_index : NONE;
+		struct object_datum *object = unit != NONE ? object_try_and_get(unit) : NULL;
+		float facing = object ? atan2f(object->object.forward.j, object->object.forward.i) : 0.0f;
+
+		platform_log("h3 campaign: the player at %.2f %.2f %.2f is in structure BSP %ld (its part not made): the level made again on it",
+			point->x, point->y, point->z, bsp);
+		h3_level_parts_stop();
+		h3_level_segment_request(h3s.map, bsp, p, facing);
+		h3s.switching = TRUE;
+		h3s.segments++;
+		main_set_map_name(h3s.scenario_path);
+	}
 }
 
 /* the player has walked into another structure BSP of the mission: the
@@ -2094,6 +2817,12 @@ static void segment_check(real_point3d const *point)
 	}
 	if ((setting && !atoi(setting)) || made == NONE || h3s.switching || h3s.zone_set == NONE)
 		return;
+	/* (a mission made in parts switches its structure BSPs in play: parts_switch_check) */
+	if (h3_level_parts_on())
+	{
+		parts_switch_check(point);
+		return;
+	}
 	p[0] = point->x;
 	p[1] = point->y;
 	p[2] = point->z + 0.3f;
@@ -2821,11 +3550,97 @@ static void run_update(void)
 	}
 }
 
+
+/* ---------- a mission made in parts (h3_level_parts.inc): its structure
+BSPs' objects, made as a part is put in and deleted as it goes out */
+
+boolean h3_level_part_object(long definition_index);
+void h3_level_part_left(long deleted);
+long h3_level_part_placements_pending(void);
+boolean h3_level_part_placement(long i, long *definition, float position[3], float angles[3], boolean *device);
+long h3_level_parts_installed(void);
+
+/* (scenario.c, before the old structure BSP is let go) its part's objects -
+their kinds are its tags - deleted */
+void h3_level_structure_bsp_leaving(short to)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+	long deleted = 0;
+
+	(void)to;
+	if (h3_level_parts_installed() == NONE)
+		return;
+	object_iterator_new(&iterator, _object_mask_all, 0);
+	while ((object = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
+	{
+		/* (at once: a deletion waits for the tick's end, by which the next
+		part's tags lie where their kinds were) */
+		if (h3_level_part_object(object->definition_index))
+		{
+			object_delete_immediately(iterator.index);
+			deleted++;
+		}
+	}
+	h3_level_part_left(deleted);
+}
+
+/* (each tick) the part put in: its objects made */
+static void parts_objects_make(void)
+{
+	long count = h3_level_part_placements_pending(), i, made = 0, refused = 0;
+	unsigned long long began = 0;
+
+	if (!count)
+		return;
+	began = vita_host_time_us() / 1000ULL;
+	for (i = 0; i < count; i++)
+	{
+		struct object_placement_data placement;
+		real_euler_angles3d angles;
+		long definition, object;
+		float position[3], a[3];
+		boolean device;
+
+		if (!h3_level_part_placement(i, &definition, position, a, &device))
+			continue;
+		object_placement_data_new(&placement, definition, NONE);
+		placement.position.x = position[0];
+		placement.position.y = position[1];
+		placement.position.z = position[2];
+		angles.yaw = a[0];
+		angles.pitch = a[1];
+		angles.roll = a[2];
+		vectors3d_from_euler_angles3d(&placement.forward, &placement.up, &angles);
+		object = object_new(&placement);
+		if (object == NONE)
+		{
+			refused++;
+			continue;
+		}
+		/* (a light fixture's or machine's: a device - its two groups its own,
+		on and shut, as the made static geometry's) */
+		if (device)
+		{
+			struct scenario_device_datum scenario_device;
+
+			scenario_device.power_group_index = NONE;
+			scenario_device.position_group_index = NONE;
+			scenario_device.flags = 0;
+			device_add_scenario_information(object, &scenario_device);
+		}
+		made++;
+	}
+	platform_log("h3 parts: structure BSP %ld's objects made: %ld of %ld (%ld refused) in %lu ms", h3_level_parts_installed(), made, count,
+		refused, (unsigned long)(vita_host_time_us() / 1000ULL - began));
+}
+
 void h3_campaign_update(void)
 {
 	long tick, i;
 	real_point3d point;
 
+	parts_objects_make();
 	if (!h3s.gathered)
 	{
 		/* (the harness on a mission with no squads - 130_epilogue, a
@@ -2876,6 +3691,8 @@ void h3_campaign_update(void)
 			script_run(i, h3s.clock);
 	}
 	segment_check(&point);
+	parts_deferred_place();
+	h3cin_update();
 	autowalk();
 	run_update();
 	if (h3s.log && getenv("HALO_H3_AI_DEBUG") && atoi(getenv("HALO_H3_AI_DEBUG")) >= 2 && (h3s.clock % 150) == 0)
@@ -3153,6 +3970,30 @@ void h3_campaign_clear(void)
 
 void h3_campaign_update(void)
 {
+}
+
+void h3_level_structure_bsp_leaving(short to)
+{
+	(void)to;
+}
+
+boolean h3_cinematics_camera_frame(void *position, void *forward, void *up, void *field_of_view)
+{
+	(void)position;
+	(void)forward;
+	(void)up;
+	(void)field_of_view;
+	return FALSE;
+}
+
+boolean h3_cinematic_skip(void)
+{
+	return FALSE;
+}
+
+char const *h3_cinematic_subtitle(void)
+{
+	return NULL;
 }
 
 void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario)
