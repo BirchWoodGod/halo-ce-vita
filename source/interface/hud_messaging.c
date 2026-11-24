@@ -527,7 +527,7 @@ static boolean hud_message_after_icon = FALSE;
 for another picture (input.hud_buttons: hud_buttons.c) */
 static short hud_message_button_index = NONE;
 static real hud_message_icon_x1 = 0.0f;
-static real hud_message_icon_gap = 0.0f;
+static real hud_message_icon_gap = 0.0f; HALO2(/* port: Halo 2's font (h2_font.c) gives back no pixels after a run of text - Halo CE's font's 3 ate its narrow spaces, "Press[E]to enterdriverseat ofGhost" (Ark 1.2.0's hud_message_run_tuck) -, its icons not tucked under the words about them; a Halo 2 vehicle's prompt in Halo 2's words (its seat's enter string after the button, h2_vehicle_seat_prompt), for its message alone */ boolean h2_font_is_halo2(long font_index); long hud_get_font_index(void); static wchar_t const *hud_h2_prompt_tail[MAXIMUM_LOCAL_PLAYERS]; static void const *hud_h2_prompt_message[MAXIMUM_LOCAL_PLAYERS]; void hud_h2_prompt_tail_set(short local_player_index, wchar_t const *tail) { if (local_player_index >= 0 && local_player_index < MAXIMUM_LOCAL_PLAYERS) { hud_h2_prompt_tail[local_player_index] = tail; hud_h2_prompt_message[local_player_index] = tail ? hud_messaging_globals->message_data[local_player_index].state_message.state_message : NULL; } })
 
 static short hud_message_round(
 	real value)
@@ -787,7 +787,7 @@ static void render_state_text(
 	rectangle2d text_bounds;
 
 	hud_message_text_place(bounds, cursor_bounds, text, &text_bounds);
-	cursor_bounds->x0 -= 3;
+	cursor_bounds->x0 -= HALO2_ELSE(h2_font_is_halo2(hud_get_font_index()) ? 0 : 3, 3);
 	text_bounds.x0 = bounds->x0;
 	if (custom && game_engine_running())
 		draw_string_and_hack_in_icons(&text_bounds, NULL, NULL, 0, text, TRUE);
@@ -836,7 +836,7 @@ static void render_state_bitmap(
 			bitmap_scale = hud_bitmap_group_scale(bitmap_group_index);
 #endif
 		scale = local_player_count() > 1 ? 0.75f : 1.0f;
-		point.x = (short)(icon->offset.x * scale + cursor_bounds->x0 + hud_message_icon_shift);
+		point.x = (short)(HALO2_ELSE(h2_font_is_halo2(hud_get_font_index()) && icon->offset.x < 0 ? 0 : icon->offset.x, icon->offset.x) * scale + cursor_bounds->x0 + hud_message_icon_shift);
 		point.y = (short)(cursor_bounds->y1 - icon->offset.y * scale);
 #ifdef HALO_HD_BUTTONS
 		/* port: a button in HD where the map's picture goes, at its size
@@ -2043,7 +2043,7 @@ void hud_messaging_update(
 					struct hud_state_message_element *element = TAG_BLOCK_GET_ELEMENT(
 						&hud_messages->elements,
 						message->element_start_index + element_index,
-						struct hud_state_message_element);
+						struct hud_state_message_element); HALO2(if (state_active && !objective_active && !help_active && hud_h2_prompt_tail[local_player_index] && hud_h2_prompt_message[local_player_index] == (void const *)message && element_index > 0 && TAG_BLOCK_GET_ELEMENT(&hud_messages->elements, message->element_start_index + element_index - 1, struct hud_state_message_element)->type == _hud_message_type_icon) { render_state_text(&line_bounds, &line_cursor, hud_h2_prompt_tail[local_player_index], FALSE); break; })
 
 					switch (element->type)
 					{
@@ -2080,7 +2080,7 @@ void hud_messaging_update(
 								}
 							}
 							hud_message_text_place(&line_bounds, &line_cursor, text, &text_bounds);
-							line_cursor.x0 -= 3;
+							line_cursor.x0 -= HALO2_ELSE(h2_font_is_halo2(hud_get_font_index()) ? 0 : 3, 3);
 							text_bounds.x0 = line_bounds.x0;
 							rasterizer_draw_unicode_string(
 								&text_bounds,
@@ -2273,7 +2273,7 @@ void hud_messaging_update(
 										icon_text,
 										&text_bounds,
 										&line_cursor);
-									line_cursor.x0 -= 3;
+									line_cursor.x0 -= HALO2_ELSE(h2_font_is_halo2(hud_get_font_index()) ? 0 : 3, 3);
 									text_bounds.x0 = line_bounds.x0;
 									rasterizer_draw_unicode_string(
 										&text_bounds,
@@ -2311,7 +2311,7 @@ void hud_messaging_update(
 									L"<no button icon>",
 									&text_bounds,
 									&line_cursor);
-								line_cursor.x0 -= 3;
+								line_cursor.x0 -= HALO2_ELSE(h2_font_is_halo2(hud_get_font_index()) ? 0 : 3, 3);
 								text_bounds.x0 = line_bounds.x0;
 								rasterizer_draw_unicode_string(
 									&text_bounds,

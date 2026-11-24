@@ -354,7 +354,7 @@ static void hud_show_action_response(
 {
 	struct player_datum *player = player_get(player_index);
 	short respawn_failure = players_get_respawn_failure();
-	short item_name_index;
+	short item_name_index; HALO2(extern void hud_h2_prompt_tail_set(short local_player_index, wchar_t const *tail); extern wchar_t const *h2_vehicle_seat_prompt(long vehicle_index, short seat_index, boolean evict); hud_h2_prompt_tail_set(render.local_player_index, NULL);)
 
 #ifndef HALO_CONSOLE_NO_FORGE
 	/* port: Forge's monitor (port/linux/game/forge.c): its hidden unit's
@@ -597,7 +597,7 @@ static void hud_show_action_response(
 			render.local_player_index,
 			1,
 			item_name_index,
-			FALSE);
+			FALSE); HALO2(hud_h2_prompt_tail_set(render.local_player_index, h2_vehicle_seat_prompt(player->action_object_index, player->action_seat_index, player->action_result == _player_action_result_evict_from_vehicle));)
 		return;
 	}
 
