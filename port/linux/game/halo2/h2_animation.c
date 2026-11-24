@@ -573,7 +573,7 @@ H2_ALIGN static long flag_nodes(unsigned char const *flags, long node_count, sho
 the nodes the flags (rotation, translation, scale: flag_size bytes each -
 8, or 4 for a graph of 32 nodes or fewer: the Grunt's, the Hunter's) name: the
 graph's nodes (mapped to out's by map); FALSE if it is not one this reads */
-H2_ALIGN static boolean codec_decode(struct decoded *out, unsigned char const *d, unsigned long size,
+H2_ALIGN static boolean codec_decode_port(struct decoded *out, unsigned char const *d, unsigned long size,
 	unsigned char const *flags, unsigned long flag_size, long graph_nodes, short const *map, long *codec_counts)
 {
 	short rotated[H2_ANIMATION_MAXIMUM_NODES], translated[H2_ANIMATION_MAXIMUM_NODES], scaled[H2_ANIMATION_MAXIMUM_NODES];
@@ -740,6 +740,109 @@ H2_ALIGN static boolean codec_decode(struct decoded *out, unsigned char const *d
 		return TRUE;
 	}
 	return FALSE;
+}
+
+/* (M2) the decompilation's decoders' samples so far and those not this
+port's (h2_animation_decomp_report) */
+static unsigned long h2_animation_decomp_samples, h2_animation_decomp_changed;
+
+void h2_animation_decomp_report(unsigned long *samples, unsigned long *changed);
+void h2_animation_decomp_report(unsigned long *samples, unsigned long *changed)
+{
+	*samples = h2_animation_decomp_samples;
+	*changed = h2_animation_decomp_changed;
+}
+
+#if defined(HALO_H2_DECOMP)
+#include "h2d_api.h"
+int halo2_mode_game(void);
+#endif
+
+/* (M2, HALO_H2_DECOMP_LEAVES=1) the block's channels decoded again by the
+decompilation's own channel decoders (0x28c470..0x28d840, 0x2c4d60..: the
+oracle's 115.8 million samples of every graph of the 43 MCC maps agree with
+this port's but for its shortest-arc rotation blend, which Halo 2's keyframe
+decoders do not take - 201 samples, three cinematic graphs' spinning parts),
+over the frames this port decoded; a channel they have no decoder for keeps
+this port's. The switch is read once */
+H2_ALIGN static boolean codec_decode(struct decoded *out, unsigned char const *d, unsigned long size,
+	unsigned char const *flags, unsigned long flag_size, long graph_nodes, short const *map, long *codec_counts)
+{
+	if (!codec_decode_port(out, d, size, flags, flag_size, graph_nodes, map, codec_counts))
+		return FALSE;
+#if defined(HALO_H2_DECOMP)
+	{
+		static int setting = -1;
+
+		if (setting < 0)
+		{
+			char const *value = getenv("HALO_H2_DECOMP_LEAVES");
+
+			setting = value && atoi(value) != 0;
+		}
+		/* (Halo 2's graphs alone: Halo 3's codecs are numbered their own way) */
+		if (setting && size >= 12 && graph_nodes <= H2_ANIMATION_MAXIMUM_NODES && halo2_mode_game() == 2)
+		{
+			static unsigned long samples, changed;
+			static unsigned char *aligned;
+			static unsigned long aligned_size;
+			short nodes[H2_ANIMATION_MAXIMUM_NODES];
+			long wf = out->window_first, we = out->window_count > 0 ? wf + out->window_count : out->frame_count;
+			unsigned char const *block = d;
+			long c;
+
+			/* (16-byte aligned, as the retail decoders' movaps of a blend
+			screen's quaternions want) */
+			if ((unsigned long)d & 15)
+			{
+				if (aligned_size < size)
+				{
+					free(aligned);
+					aligned = aligned_alloc(16, (size + 15) & ~15UL);
+					aligned_size = aligned ? (size + 15) & ~15UL : 0;
+				}
+				if (!aligned)
+					return TRUE;
+				memcpy(aligned, d, size);
+				block = aligned;
+			}
+			for (c = 0; c < 3; c++)
+			{
+				long count = flag_nodes(flags + c * flag_size, graph_nodes, nodes), k, f;
+
+				for (k = 0; k < count; k++)
+				{
+					short node = map[nodes[k]];
+
+					for (f = wf; f < we && node != NONE; f++)
+					{
+						struct h2_animation_pose *pose = &out->poses[(f - wf) * out->node_count + node];
+						float value[4];
+						float *into = c == 0 ? pose->rotation : c == 1 ? pose->translation : &pose->scale;
+						int n, components = c == 0 ? 4 : c == 1 ? 3 : 1;
+
+						if (h2d_animation_channel_sample(block, 0, f, f, 0.0f, k, (int)c, value) != H2D_OK)
+							break;
+						samples++;
+						for (n = 0; n < components; n++)
+						{
+							if (fabs((double)(into[n] - value[n])) > (c == 0 ? 2e-3 : 1e-3 * (1.0 + fabs((double)into[n]))))
+							{
+								changed++;
+								break;
+							}
+						}
+						for (n = 0; n < components; n++)
+							into[n] = value[n];
+					}
+				}
+			}
+			h2_animation_decomp_samples = samples;
+			h2_animation_decomp_changed = changed;
+		}
+	}
+#endif
+	return TRUE;
 }
 
 H2_ALIGN boolean h2_animation_blocks_decode(struct h2_animation_pose *poses, unsigned char *sets, short node_count, short frame_count,
@@ -3481,3 +3584,158 @@ void h2_animation_compressed_sample_unused(void)
 {
 	(void)animation_compressed_sample;
 }
+
+#if defined(HALO_H2_DECOMP) && !defined(HALO_RELEASE)
+/* (the decompilation's oracle, h2d_oracle.c; M2) every animation of a jmad
+tag: each codec block (the static, the animated) decoded by this port
+(codec_decode, every node at its own index) and, for every node its flags
+name in each channel and every frame, sampled by the decompilation's channel
+decoder for the codec (h2d_animation_channel_sample, at the frame: the
+samplers' non-interpolating set); the results compared within the precision
+of the retail decoders' SSE approximations (rsqrtps, rcpss: 2^-11 relative).
+out: [0] animations, [1] blocks compared, [2] channel samples compared, [3]
+those that differ, [4] blocks this port cannot read (its FALSE), [5] those
+the decompilation has no decoder for; worst: the largest difference seen;
+first: the first difference (empty: none) */
+void h2_animation_oracle(
+	struct h2_cache *cache,
+	long tag,
+	long out[6],
+	float *worst,
+	char *first,
+	long first_size)
+{
+	struct h2_cache_tag t;
+	long node_count = 0, animation_count = 0, a;
+	unsigned long nodes, animations;
+
+	memset(out, 0, 6 * sizeof(long));
+	*worst = 0.0f;
+	if (first_size > 0)
+		first[0] = 0;
+	if (!h2_cache_tag_get(cache, tag, &t) || t.group_tag != 'jmad' ||
+		!h2_cache_block(cache, t.address + h2_layout.nodes, h2_layout.node_size, &node_count, &nodes) ||
+		!h2_cache_block(cache, t.address + h2_layout.animations, h2_layout.animation_size, &animation_count, &animations) ||
+		node_count < 1 || node_count > H2_ANIMATION_MAXIMUM_NODES)
+	{
+		return;
+	}
+	for (a = 0; a < animation_count; a++)
+	{
+		unsigned long entry = animations + h2_layout.animation_size * (unsigned long)a;
+		unsigned char const *e = h2_cache_at(cache, entry, h2_layout.animation_size);
+		struct h2_animation_data data;
+		unsigned char *copy;
+		long frames, block;
+		short map[H2_ANIMATION_MAXIMUM_NODES];
+		short i;
+
+		if (!e || !h2_source_animation_data(cache, entry, &data) || !data.bytes)
+			continue;
+		frames = (unsigned short)read16(e + h2_layout.a_frames);
+		if (frames < 1 || frames > MAXIMUM_FRAMES || !data.animated_flags || (data.animated_flags % 3) || (data.static_flags % 3))
+			continue;
+		/* (a copy of its own: the bytes are good until the next read; 16-byte
+		aligned, as the retail decoders' movaps of a blend screen's
+		quaternions want) */
+		copy = aligned_alloc(16, (data.static_size + data.animated_size + data.static_flags + data.animated_flags + 15) & ~15UL);
+		if (!copy)
+			continue;
+		memcpy(copy, data.bytes, data.static_size + data.animated_size + data.static_flags + data.animated_flags);
+		out[0]++;
+		for (i = 0; i < node_count; i++)
+			map[i] = i;
+		for (block = 0; block < 2; block++)
+		{
+			unsigned char const *d = copy + (block ? data.static_size : 0);
+			unsigned long size = block ? data.animated_size : data.static_size;
+			unsigned long flag_size = block || !data.static_flags ? data.animated_flags / 3 : data.static_flags / 3;
+			unsigned char const *flags = copy + data.static_size + data.animated_size + (block ? data.static_flags : 0);
+			struct decoded mine;
+			short lists[3][H2_ANIMATION_MAXIMUM_NODES];
+			long counts[3], c, f;
+
+			if (size < 12)
+				continue;
+			memset(&mine, 0, sizeof(mine));
+			mine.frame_count = (short)frames;
+			mine.node_count = (short)node_count;
+			mine.poses = calloc((unsigned long)frames * (unsigned long)node_count, sizeof(*mine.poses));
+			mine.sets = calloc((unsigned long)node_count + 1, 1);
+			if (!mine.poses || !mine.sets)
+			{
+				free(mine.poses), free(mine.sets);
+				continue;
+			}
+			out[1]++;
+			if (!codec_decode_port(&mine, d, size, flags, flag_size, node_count, map, NULL))
+			{
+				out[4]++;
+				if (first_size > 0 && !first[0])
+					snprintf(first, (size_t)first_size, "%s animation %ld block %ld: codec %d not read by this port",
+						h2_cache_tag_name(cache, tag), a, block, (int)d[0]);
+				free(mine.poses), free(mine.sets);
+				continue;
+			}
+			for (c = 0; c < 3; c++)
+				counts[c] = flag_nodes(flags + c * flag_size, node_count, lists[c]);
+			for (c = 0; c < 3; c++)
+			{
+				long k;
+
+				for (k = 0; k < counts[c]; k++)
+				{
+					for (f = 0; f < frames; f++)
+					{
+						struct h2_animation_pose const *p = &mine.poses[f * node_count + lists[c][k]];
+						float value[4], mine_value[4], difference = 0.0f, tolerance;
+						int result = h2d_animation_channel_sample(d, 0, f, f, 0.0f, k, (int)c, value), n, components;
+
+						if (result != H2D_OK)
+						{
+							out[5]++;
+							break;
+						}
+						components = c == 0 ? 4 : c == 1 ? 3 : 1;
+						for (n = 0; n < components; n++)
+						{
+							float v = c == 0 ? p->rotation[n] : c == 1 ? p->translation[n] : p->scale;
+							float delta = (float)fabs((double)(v - value[n]));
+
+							mine_value[n] = v;
+							if (delta > difference)
+								difference = delta;
+						}
+						tolerance = c == 0 ? 2e-3f : 1e-3f * (1.0f + (float)fabs((double)mine_value[0]) +
+							(components > 1 ? (float)fabs((double)mine_value[1]) + (float)fabs((double)mine_value[2]) : 0.0f));
+						out[2]++;
+						if (difference > *worst)
+							*worst = difference;
+						if (difference > tolerance)
+						{
+							static int logged;
+
+							/* (HALO_H2_DECOMP_ORACLE_LOG: the first 400 differences logged) */
+							if (getenv("HALO_H2_DECOMP_ORACLE_LOG") && logged++ < 400)
+								platform_log("h2 animation oracle: %s animation %ld block %ld codec %d channel %ld node %d frame %ld of %ld: port %.5f %.5f %.5f %.5f, decomp %.5f %.5f %.5f %.5f",
+									h2_cache_tag_name(cache, tag), a, block, (int)d[0], c, (int)lists[c][k], f, frames, mine_value[0],
+									components > 1 ? mine_value[1] : 0.0f, components > 2 ? mine_value[2] : 0.0f,
+									components > 3 ? mine_value[3] : 0.0f, value[0], value[1], value[2], value[3]);
+							out[3]++;
+							if (first_size > 0 && !first[0])
+								snprintf(first, (size_t)first_size,
+									"%s animation %ld block %ld codec %d channel %ld node %d frame %ld: port %.5f %.5f %.5f %.5f, decomp %.5f %.5f %.5f %.5f",
+									h2_cache_tag_name(cache, tag), a, block, (int)d[0], c, (int)lists[c][k], f, mine_value[0],
+									components > 1 ? mine_value[1] : 0.0f, components > 2 ? mine_value[2] : 0.0f,
+									components > 3 ? mine_value[3] : 0.0f, value[0], value[1], value[2], value[3]);
+						}
+					}
+				}
+			}
+			free(mine.poses);
+			free(mine.sets);
+		}
+		free(copy);
+	}
+}
+#endif
