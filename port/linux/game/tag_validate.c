@@ -2531,7 +2531,8 @@ boolean tag_validate_halo3_graph_animations_allowed(
 	void)
 {
 	/* (a Halo 2 level's with its tool maximums too: tag_validate_halo2_block_lifted) */
-	return tag_validate_halo3_graph_animations || tag_validate_halo2_tool_maximums;
+	return tag_validate_halo3_graph_animations ||
+		(tag_validate_halo2_tool_maximums && !(getenv("HALO_H2_GRAPH_LIFT") && !atoi(getenv("HALO_H2_GRAPH_LIFT"))));
 }
 
 /* (a Halo 3 mission made in parts: its tags checked with its first part's
@@ -2575,7 +2576,8 @@ boolean tag_validate_halo2_block_lifted(
 	animations past the game's 32 and 256: a Halo 2 player's graph holds 338
 	animations, 05b's gravity throne's boarding among those past the 256th) */
 	if (TEST_FLAG(field->flags, _tag_schema_tool_maximum_bit) &&
-		(!strcmp(field->name, "unit_seats") || !strcmp(field->name, "animations")))
+		(!strcmp(field->name, "unit_seats") || !strcmp(field->name, "animations")) &&
+		!(getenv("HALO_H2_GRAPH_LIFT") && !atoi(getenv("HALO_H2_GRAPH_LIFT"))))
 	{
 		return TRUE;
 	}

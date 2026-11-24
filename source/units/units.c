@@ -12558,7 +12558,8 @@ boolean h2_boarding_rules(
 {
 	boolean h2_damage_rules(void);
 
-	return h2_damage_rules_fast();
+	/* (HALO_H2_BOARDING=0: none, as before) */
+	return h2_damage_rules_fast() && !(HALO_ENV_ONCE("HALO_H2_BOARDING") && !atoi(HALO_ENV_ONCE("HALO_H2_BOARDING")));
 }
 
 /* (unit_find_nearby_seat) a made Halo 2 vehicle's seat is entered within

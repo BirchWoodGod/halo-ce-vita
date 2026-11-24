@@ -2327,6 +2327,10 @@ void player_control_aim_test_command(
 {
 	char word[16] = "";
 
+	/* (HALO_H2_RUN_AIM=0: the harnesses' aim and presses left out, as before
+	this engine had them) */
+	if (getenv("HALO_H2_RUN_AIM") && !atoi(getenv("HALO_H2_RUN_AIM")))
+		return;
 	sscanf(arguments, " %15s", word);
 	/* (a scripted fight's turns and trigger pulls wait out a cutscene, as
 	a player watching it would: a press there skips it) */
