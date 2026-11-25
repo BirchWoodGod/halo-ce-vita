@@ -1915,7 +1915,7 @@ void object_cause_damage(
 						TRUE);
 				}
 
-				if (friendly_damage != _friendly_damage_none &&
+				HALO2(h2_shield_before = current_object->object.shield_vitality; h2_body_before = current_object->object.body_vitality;) if (friendly_damage != _friendly_damage_none &&
 					!TEST_FLAG(damage->flags, _damage_bypasses_shields_bit) &&
 					!TEST_FLAG(damage_definition->flags, _damage_skips_shields_bit) &&
 					current_object->object.maximum_shield_vitality > 0.f &&
@@ -2053,7 +2053,7 @@ void object_cause_damage(
 				current_object_index == object_index ? node_index : NONE,
 				current_object_index == object_index ? region_index : NONE,
 				current_object_index == object_index ? material_index : NONE,
-				victim_player_index);
+				victim_player_index); HALO2({ void h2_damage_log(long object_index, long definition_index, real shield_before, real body_before); extern void h2_ai_fire_log_hit(long object_index, long owner_object_index, long definition_index, real shield_before, real body_before); h2_damage_log(current_object_index, damage->definition_index, h2_shield_before, h2_body_before); h2_ai_fire_log_hit(current_object_index, damage->owner_object_index, damage->definition_index, h2_shield_before, h2_body_before); }) HALO2_RANGE({ extern void h2_range_damage(long object_index, struct damage_data const *damage, real shield_before, real body_before, short node_index, short region_index, short material_index, boolean direct); h2_range_damage(current_object_index, damage, h2_shield_before, h2_body_before, node_index, region_index, material_index, current_object_index == object_index); })
 			if (TEST_FLAG(
 				being_damaged_flags,
 				_object_being_damaged_body_destroyed_bit))

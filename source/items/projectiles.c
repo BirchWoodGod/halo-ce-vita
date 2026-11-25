@@ -531,7 +531,7 @@ boolean projectile_new(
 	boolean underwater;
 
 	projectile = projectile_get(projectile_index);
-	definition = projectile_definition_get(projectile->definition_index);
+	definition = projectile_definition_get(projectile->definition_index); HALO2_RANGE({ extern void h2_range_projectile_new(long projectile_index); h2_range_projectile_new(projectile_index); })
 
 	SET_FLAG(projectile->object.flags, _object_dynamic_lighting_recompute_bit, TRUE);
 	projectile->projectile.flags = FLAG(_projectile_tracer_bit);
@@ -947,7 +947,7 @@ boolean projectile_update(
 			if (collision.plane.n.k > 0.3f)
 				SET_FLAG(projectile->projectile.flags, _projectile_collided_once_bit, TRUE);
 
-			projectile->projectile.ignore_object_index = NONE;
+			projectile->projectile.ignore_object_index = NONE; HALO2_RANGE({ extern void h2_range_shot(long projectile_index, struct collision_result const *collision); h2_range_shot(projectile_index, &collision); })
 			projectile_collision(
 				projectile_index,
 				&collision,

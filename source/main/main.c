@@ -7648,6 +7648,15 @@ void halo2_test_commands_update(
 		main_test_maps_loaded++;
 	}
 	main_test_h2run_update();
+#if !defined(HALO_RELEASE) && !defined(HALO_VITA)
+	/* (the Halo 2 test range, port/linux/game/halo2/h2_range.c: its layout
+	spawned, its script run - Project Ark's main.c) */
+	{
+		extern void h2_range_update(void);
+
+		h2_range_update();
+	}
+#endif
 	if (!game_in_progress())
 		return;
 	if (main_test_autoplay_every > 0 && !main_globals.main_menu_scenario_loaded)
@@ -7788,6 +7797,15 @@ void halo2_test_commands_update(
 			main_test_autoplay_every = atol(command + 15);
 		else if (!strncmp(command, "@difficulty ", 12))
 			global_difficulty_level = (short)atoi(command + 12);
+#if !defined(HALO_RELEASE) && !defined(HALO_VITA)
+		/* ("@range_xxx": the Halo 2 test range, h2_range.c) */
+		else if (!strncmp(command, "@range_", 7))
+		{
+			extern void h2_range_command(char const *text);
+
+			h2_range_command(command + 7);
+		}
+#endif
 		/* ("@near x y z r": every object within r of the point logged - its
 		tag, type and place) */
 		else if (!strncmp(command, "@near ", 6))

@@ -1,0 +1,21 @@
+# Audit round 2, the Flood on 04b_floodlab, both engines: the level's own squads with their own orders and zones, the player
+# (deathless, still) at a flag. Carriers walk to the player and burst (speed, time to burst, infection forms out); infection
+# forms (speed, leaps, attack); combat forms (speed, leaps, melee); combat forms shot dead with and without infection forms
+# around (feign death, the elite form's death spawn, reanimation). BSPs as the mission's teleport scripts: lab 3, control 0. `count` rows: living actors per squad + a census.
+log on
+load audit_campaign
+wait 30
+hs (switch_bsp 3)
+wait 30
+hs (object_teleport (list_get (players) 0) lab_player0)
+wait 15
+watch @lab_carriers_01 40 see=2
+watch @lab_infection_01 30 see=2
+hs (switch_bsp 0)
+wait 30
+hs (object_teleport (list_get (players) 0) player0_control)
+wait 15
+watch @control_flood_wave_02_combat 30 see=2
+watch @control_flood_wave_03_combat 30 shoot=3
+watch @control_infection 40 other=control_flood_wave_02_combat shoot2=3
+exit

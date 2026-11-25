@@ -1,0 +1,10 @@
+# the audit's Marines on 05a's landing zone, both engines: the ledge Marines fight the ledge Grunts (30 s), the ridge
+# Marines the ridge Jackals (30 s): their moves, speeds and voices
+log on
+load audit_campaign
+wait 30
+hs (object_teleport (list_get (players) 0) lz_start_player0)
+wait 15
+watch @allies_lz_ledge 30 other=LZ_grunts_ledge kill2=28
+watch @allies_lz_ridge 30 other=LZ_jackals_ridge kill2=28
+exit

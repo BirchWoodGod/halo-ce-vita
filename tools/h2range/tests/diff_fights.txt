@@ -1,0 +1,11 @@
+# audit4 difficulty: the 05a landing-zone fights once each (a squad places once a tag-test boot), the level's difficulty
+# set at boot (real: DIFF=, ours: CMDS @difficulty) - squad counts placed, Marines and Covenant alive every 5 s, lines
+log on
+load audit_campaign
+wait 30
+hs (object_teleport (list_get (players) 0) lz_start_player0)
+wait 15
+hs (game_difficulty_get)
+fight 40 allies_lz_ledge LZ_grunts_ledge LZ_elites_ledge
+fight 40 allies_lz_ridge LZ_jackals_ridge LZ_grunts_ridge
+exit
