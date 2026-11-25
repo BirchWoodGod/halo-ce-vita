@@ -1056,9 +1056,96 @@ static struct
 } h2vd_prompt_names[H2VD_MAXIMUM_DEFINITIONS];
 static long h2vd_prompt_name_count;
 
+/* each vehicle's seat prompts in Halo 2's words, h2_vehicle_seat_prompt_define */
+static struct
+{
+	char vehicle[48];
+	wchar_t text[NUMBER_OF_H2_SEAT_PROMPTS][64];
+} h2vd_seat_prompts[H2VD_MAXIMUM_DEFINITIONS];
+static long h2vd_seat_prompt_count;
+
 void h2_vehicle_prompt_names_clear(void)
 {
 	h2vd_prompt_name_count = 0;
+	h2vd_seat_prompt_count = 0;
+}
+
+void h2_vehicle_seat_prompt_define(char const *vehicle, long role, char const *words)
+{
+	unsigned char const *in = (unsigned char const *)words;
+	wchar_t text[64];
+	long length = 0, i;
+
+	if (role < 0 || role >= NUMBER_OF_H2_SEAT_PROMPTS)
+		return;
+	/* (UTF-8 to the game's 16-bit characters; the words after the last of
+	the string's own characters - Halo 2's and MCC's verb and button, U+E000..
+	U+F8FF -, the engine drawing its own verb and button before them) */
+	for (; *in && length < (long)NUMBEROF(text) - 1; in++)
+	{
+		unsigned long c = *in;
+
+		if (c >= 0xE0 && in[1] && in[2])
+			c = (c & 0x0F) << 12 | (in[1] & 0x3F) << 6 | (in[2] & 0x3F), in += 2;
+		else if (c >= 0xC0 && in[1])
+			c = (c & 0x1F) << 6 | (in[1] & 0x3F), in++;
+		if (c >= 0xE000 && c <= 0xF8FF)
+		{
+			length = 0;
+			continue;
+		}
+		text[length++] = (wchar_t)c;
+	}
+	text[length] = 0;
+	if (!length)
+		return;
+	for (i = 0; i < h2vd_seat_prompt_count && strcmp(h2vd_seat_prompts[i].vehicle, vehicle); i++)
+		;
+	if (i == h2vd_seat_prompt_count)
+	{
+		if (h2vd_seat_prompt_count >= H2VD_MAXIMUM_DEFINITIONS)
+			return;
+		memset(&h2vd_seat_prompts[i], 0, sizeof(h2vd_seat_prompts[i]));
+		snprintf(h2vd_seat_prompts[i].vehicle, sizeof(h2vd_seat_prompts[i].vehicle), "%s", vehicle);
+		h2vd_seat_prompt_count++;
+	}
+	/* (the first seat of the role's: the driver's own over a second's) */
+	if (!h2vd_seat_prompts[i].text[role][0])
+		csmemcpy(h2vd_seat_prompts[i].text[role], text, sizeof(wchar_t) * (unsigned long)(length + 1));
+}
+
+wchar_t const *h2_vehicle_seat_prompt(long vehicle_index, short seat_index, boolean evict)
+{
+	struct object_datum *vehicle = vehicle_index != NONE ? object_try_and_get(vehicle_index) : NULL;
+	struct unit_definition *definition;
+	struct unit_seat const *seat;
+	char const *name;
+	long i, role;
+
+	if (!vehicle || vehicle->object.type != _object_type_vehicle || seat_index < 0)
+		return NULL;
+	h2vd_level();
+	if (!h2vd.halo2)
+		return NULL;
+	definition = unit_definition_get(vehicle->definition_index);
+	if (seat_index >= definition->unit.seats.count)
+		return NULL;
+	seat = TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, seat_index, struct unit_seat);
+	if (evict || unit_seat_boarding_target(vehicle_index, seat_index) != NONE)
+		role = H2_SEAT_PROMPT_BOARD;
+	else if (TEST_FLAG(seat->flags, _unit_seat_driver_bit))
+		role = H2_SEAT_PROMPT_DRIVER;
+	else if (TEST_FLAG(seat->flags, _unit_seat_gunner_bit))
+		role = H2_SEAT_PROMPT_GUNNER;
+	else
+		role = H2_SEAT_PROMPT_PASSENGER;
+	name = tag_get_name(vehicle->definition_index);
+	for (i = 0; i < h2vd_seat_prompt_count; i++)
+	{
+		if (!strcmp(h2vd_seat_prompts[i].vehicle, name))
+			return h2vd_seat_prompts[i].text[role][0] ? h2vd_seat_prompts[i].text[role] : NULL;
+	}
+	return NULL;
 }
 
 void h2_vehicle_prompt_name_define(char const *vehicle, char const *name)

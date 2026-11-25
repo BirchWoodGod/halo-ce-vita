@@ -97,3 +97,17 @@ mission to its scripts' `game_won`.
   they write to `h2_memory_files.c`, which keeps it in memory.
 - The engine's calls into the mode are each behind `#ifdef HALO_HALO2`
   (`tools/test_halo2_mode.py`).
+- Switches for checking a rule against the one before it:
+  `HALO_H2_OUTSIDE_COLLISION=0` (objects outside the level's BSP leaves -
+  03b's Scarab at the end of its walk - collide only through clusters, as
+  before), `HALO_H2_BOARDING=0`, `HALO_H2_RUN_AIM=0`, `HALO_H2_GRAPH_LIFT=0`.
+- The decompilation's rules (`HALO_H2_DECOMP_LEAVES=1`, `h2d_leaves.c`):
+  the perception entry (0x1e51a0) and the animation codecs' channel
+  decoders (0x28c470..0x28d840). Its oracle,
+  `HALO_H2_DECOMP_ORACLE=<file.tsv>` (`h2d_oracle.c`; with
+  `HALO_H2_DECOMP_ORACLE_JMAD=all` every graph), compares this port's rules
+  with the decompilation's on every MCC map; the tag window
+  (`h2_tag_window.c`) relocates a tag below the lowest mappable address
+  alone (`HALO_H2_TAG_WINDOW_RELOCATE=0` refuses such maps, `=all` relocates
+  every map's globals, a test of the rewrite).
+- The test range (`h2_range.c`, `tools/h2range`): test builds only.

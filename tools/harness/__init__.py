@@ -89,6 +89,10 @@ def build(test, generated):
     executable = work / test
     command = [os.environ.get("CC", "clang"), "-m32", "-std=gnu99", "-O2", "-Wall", "-Werror", "-Wno-unused-function",
                "-Wno-unused-variable", "-I", str(HARNESS / "include"), "-I", str(work),
+               # (the engine's Halo 2 mode hooks, force-included as the game's
+               # build does, here without the mode: the functions taken from the
+               # engine's files keep their HALO2(...) lines, which are nothing)
+               "-include", str(ROOT / "port" / "linux" / "include" / "halo2_hooks.h"),
                str(HARNESS / "tests" / f"{test}.c"), "-o", str(executable), "-lm"]
     result = subprocess.run(command, capture_output=True, text=True)
     if result.returncode:

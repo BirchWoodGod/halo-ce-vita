@@ -1,0 +1,12 @@
+# audit4: the Hunter pair on 05b (BSP 1, the sunk chamber - no scripted wall): sunk_chamber_hunters with its own order, the
+# player (deathless, still) at tunnel_02_ally2 near them, made known at 2 s; one Hunter killed at 12 s (real: unit_kill,
+# SHOOT_EXPR; ours: shoot= depletes) - does the survivor go berserk (brsrk, berserk behaviour), when, how it moves
+log on
+load audit_campaign
+wait 30
+hs (switch_bsp 1)
+wait 30
+hs (object_teleport (list_get (players) 0) tunnel_02_ally2)
+wait 15
+watch @sunk_chamber_hunters 40 see=2 shoot=12 shootn=1
+exit

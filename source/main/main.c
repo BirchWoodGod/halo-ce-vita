@@ -5030,6 +5030,73 @@ static boolean main_test_trigger_volume(
 			matrix4x3_from_point_and_vectors(&matrix, &volume->position, &volume->forward, &volume->up);
 			matrix4x3_transform_point(&matrix, &middle, &centre);
 			matrix4x3_transform_point(node, &centre, &centre);
+			/* (with no structure under its middle within 100 wu - the level's
+			floor -: stood on its object, the first of its surfaces facing up
+			under the nearest of a grid of the volume's points, as a player who
+			jumps onto it lands. 03b's Scarab ends its walk over the city's open
+			pit: tv_scarab's and tv_scarab_stairwell's middles are in the air
+			over its deck, at whatever pose its twisting has) */
+			{
+				short name_index = *(short const *)(volume->unused + 2);
+				long object_index = name_index >= 0 && name_index < scenario->object_names.count ?
+					object_index_from_name_index(name_index) : NONE;
+				int i, j, k;
+				real best = 1e30f;
+				real_point3d found = centre;
+				real_vector3d below = { 0.f, 0.f, -100.f };
+				struct collision_result ground;
+
+				if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &centre,
+						&below, NONE, &ground))
+				{
+					object_index = NONE;
+				}
+				for (k = 0; k < 3 && object_index != NONE; k++)
+				{
+					for (i = 0; i <= 4; i++)
+					{
+						for (j = 0; j <= 4; j++)
+						{
+							real_point3d local = { volume->extents.i * (i ? i / 5.0f : 0.5f), volume->extents.j * (j ? j / 5.0f : 0.5f),
+								volume->extents.k * (k == 0 ? 0.5f : k == 1 ? 0.9f : 0.1f) };
+							real_point3d world, start;
+							real_vector3d down = { 0.f, 0.f, -4.f };
+							struct collision_result collision;
+							real d;
+
+							matrix4x3_transform_point(&matrix, &local, &world);
+							matrix4x3_transform_point(node, &world, &world);
+							start = world;
+							start.z += 0.5f;
+							if (!collision_test_vector(FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_machines_bit) |
+									FLAG(_collision_test_front_facing_surfaces_bit), &start, &down, NONE, &collision) ||
+								collision.type != _collision_result_object || collision.plane.n.k < 0.5f ||
+								(collision.object_index != object_index && object_get(collision.object_index)->object.parent_object_index != object_index))
+							{
+								continue;
+							}
+							d = (collision.point.x - centre.x) * (collision.point.x - centre.x) + (collision.point.y - centre.y) * (collision.point.y - centre.y);
+							if (d < best)
+							{
+								best = d;
+								found = collision.point;
+								found.z += 0.05f;
+							}
+						}
+					}
+					if (best < 1e29f)
+						break;
+				}
+				if (best < 1e29f)
+				{
+					platform_log("test command: %s's middle %.2f %.2f %.2f: stood on its object's surface %.2f wu from it", name,
+						centre.x, centre.y, centre.z, (real)sqrt(best));
+					centre = found;
+				}
+				else if (object_index != NONE)
+					platform_log("test command: %s's middle %.2f %.2f %.2f: no surface of its object under the volume", name,
+						centre.x, centre.y, centre.z);
+			}
 			platform_log("test command: %s (on its object) at %.2f %.2f %.2f", name, centre.x, centre.y, centre.z);
 			data_iterator_new(&iterator, player_data);
 			while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
@@ -7460,6 +7527,12 @@ threads and what they wait on logged, and the run ends) */
 		exit(3);
 	}
 }
+#else
+/* (a release build has no auto-run harness) */
+static void main_test_h2run_update(
+	void)
+{
+}
 #endif
 
 static void main_test_goto(
@@ -7648,6 +7721,15 @@ void halo2_test_commands_update(
 		main_test_maps_loaded++;
 	}
 	main_test_h2run_update();
+#if !defined(HALO_RELEASE) && !defined(HALO_VITA)
+	/* (the Halo 2 test range, port/linux/game/halo2/h2_range.c: its layout
+	spawned, its script run - Project Ark's main.c) */
+	{
+		extern void h2_range_update(void);
+
+		h2_range_update();
+	}
+#endif
 	if (!game_in_progress())
 		return;
 	if (main_test_autoplay_every > 0 && !main_globals.main_menu_scenario_loaded)
@@ -7788,6 +7870,15 @@ void halo2_test_commands_update(
 			main_test_autoplay_every = atol(command + 15);
 		else if (!strncmp(command, "@difficulty ", 12))
 			global_difficulty_level = (short)atoi(command + 12);
+#if !defined(HALO_RELEASE) && !defined(HALO_VITA)
+		/* ("@range_xxx": the Halo 2 test range, h2_range.c) */
+		else if (!strncmp(command, "@range_", 7))
+		{
+			extern void h2_range_command(char const *text);
+
+			h2_range_command(command + 7);
+		}
+#endif
 		/* ("@near x y z r": every object within r of the point logged - its
 		tag, type and place) */
 		else if (!strncmp(command, "@near ", 6))
@@ -7813,6 +7904,19 @@ void halo2_test_commands_update(
 							coll != NONE ? tag_get_name(coll) : "none", (unsigned long)object->object.flags);
 					}
 				}
+			}
+		}
+		/* ("@leaf x y z": the loaded BSP's leaf and cluster at a point) */
+		else if (!strncmp(command, "@leaf ", 6))
+		{
+			real_point3d at;
+			struct location location;
+
+			if (sscanf(command + 6, "%f %f %f", &at.x, &at.y, &at.z) == 3)
+			{
+				scenario_location_from_point(&location, &at);
+				platform_log("leaf at %.2f %.2f %.2f: leaf %ld cluster %d", at.x, at.y, at.z, (long)location.leaf_index,
+					(int)location.cluster_index);
 			}
 		}
 		/* ("@probe x y z dx dy dz": what a vector meets first, the structure or

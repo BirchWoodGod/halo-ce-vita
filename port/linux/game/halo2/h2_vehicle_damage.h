@@ -135,6 +135,23 @@ void h2_vehicle_damage_define(struct h2vd_definition const *definition);
 /* (the builder) a vehicle's (its tag's) name in Halo 2's words */
 void h2_vehicle_prompt_name_define(char const *vehicle, char const *name);
 void h2_vehicle_prompt_names_clear(void);
+/* (the builder) a vehicle's (its tag's) seat prompt in Halo 2's words: the
+text of its Halo 2 seat's "enter seat string" (seat +0x84, a string of
+ui\hud\hud_messages: "<hold> <enter> to drive Scorpion") after its button,
+for the seats of a role (H2_SEAT_PROMPT_*) */
+enum
+{
+	H2_SEAT_PROMPT_DRIVER,
+	H2_SEAT_PROMPT_GUNNER,
+	H2_SEAT_PROMPT_PASSENGER,
+	H2_SEAT_PROMPT_BOARD,
+	NUMBER_OF_H2_SEAT_PROMPTS
+};
+void h2_vehicle_seat_prompt_define(char const *vehicle, long role, char const *words);
+/* (hud.c) the words after the button of the prompt to enter a Halo 2
+level's vehicle's seat (" to drive Scorpion"); NULL none (not a Halo 2
+level, or no such string: the engine's own prompt) */
+wchar_t const *h2_vehicle_seat_prompt(long vehicle_index, short seat_index, boolean evict);
 /* (the builder) a definition packed to be kept in the level (the second
 string of the vehicle's "<name> physics" list): its bytes in out; 0 if
 size is too small */

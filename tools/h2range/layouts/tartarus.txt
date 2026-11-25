@@ -1,0 +1,10 @@
+# Tartarus (brute_tartarus with his gravity hammer) placed alone in front of the standing player, one at a time
+# (`watch NAME SECONDS`): his walk, his hammer, his blows. A level that carries him: 08b_deltacontrol, its first canyon
+# (open ground toward tv_e1_advance1). The real side: the same actors on Zanzibar's beach (make_layout.py; 5, 9, 14 wu).
+# team=prophet: the Arbiter's enemies on 08b. bp9: a Brute with his plasma rifle beside him, for the pace.
+origin 165.66 -11.19 12.41 256    # 08b_deltacontrol: the canyon (tv_e1_canyon_entry, toward tv_e1_advance1)
+actor ta5 brute_tartarus gravity_hammer 5 0 team=prophet
+actor ta9 brute_tartarus gravity_hammer 9 0 team=prophet
+actor ta14 brute_tartarus gravity_hammer 14 0 team=prophet
+actor e5 elite plasma_rifle 5 0
+actor bp9 brute brute_plasma_rifle 9 0 team=prophet

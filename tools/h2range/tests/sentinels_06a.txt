@@ -1,0 +1,15 @@
+# Audit round 2, Sentinels on 06a_sentinelwalls (BSP 0): aggressors (insertion_sen) at the start, the Enforcer at the plug
+# landing (plug_launch_enforcer), each with its own order, the player (deathless, still) at a flag, made known at 2 s -
+# flight speed, heights, beams (the player's shield/health), voices
+log on
+load audit_campaign
+wait 30
+hs (switch_bsp 0)
+wait 30
+hs (object_teleport (list_get (players) 0) player0_start)
+wait 15
+watch @insertion_sen 30 see=2
+hs (object_teleport (list_get (players) 0) plug_landing_a)
+wait 15
+watch @plug_launch_enforcer 30 see=2
+exit

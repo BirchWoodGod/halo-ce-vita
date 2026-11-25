@@ -1,0 +1,17 @@
+# the AI / animation / sound audit: one actor of each character 15 wu out (Marines 6 wu), placed one at a time by the
+# `watch` test (both engines). Real beach: bearings >= 0, distances <= 30.
+origin -274.2 -597.9 22.69 90       # 05a_deltaapproach
+actor el elite plasma_rifle 15 20 team=covenant
+actor gr grunt plasma_pistol 15 20 team=covenant
+actor ja jackal plasma_pistol 15 20 team=covenant
+actor bu bugger * 15 20 team=covenant
+actor ma marine battle_rifle 6 20 team=human
+actor od marine_odst * 6 20 team=human
+actor hu hunter * 15 20 team=covenant
+actor br brute * 15 20 team=covenant
+actor fc floodcombat_elite * 15 20 team=flood
+actor fh flood_combat_human * 15 20 team=flood
+actor fk flood_carrier * 15 20 team=flood
+actor fi flood_infection * 15 20 team=flood
+actor se sentinel_aggressor * 15 20 team=sentinel
+actor jo marine_johnson * 6 20 team=human

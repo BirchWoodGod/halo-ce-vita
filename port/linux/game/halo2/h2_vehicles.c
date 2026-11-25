@@ -683,6 +683,7 @@ struct h2v_vehicle
 		long camera_point_count;
 		float camera_points[16][7];
 		long track_slot;
+		unsigned long enter_string;  /* (0x84) its prompt, a string of ui\hud\hud_messages ("ghost_enter") */
 	} seats[16];
 	/* (its child objects' seats - the Warthog's gunner on its turret -: for
 	their cameras alone, h2v_seat_track_tag; their slots after the seats') */
@@ -2894,7 +2895,8 @@ H2_ALIGN static void h2v_seat_track_read(struct h2_cache *cache, unsigned long a
 
 /* a Halo 2 seat (at: its 0xB0 bytes) read: its label at 4, marker 8,
 flags 0, entry radius 0x98, camera marker 0x60, pitch range 0x6C..0x70, its
-camera track (0x74), maximum relative velocity 0xA4; FALSE with no label */
+camera track (0x74), its prompt's string 0x84, maximum relative velocity 0xA4;
+FALSE with no label */
 H2_ALIGN static boolean h2v_seat_read(struct h2_cache *cache, unsigned long at, struct h2v_seat *seat)
 {
 	char none[4];
@@ -2916,6 +2918,7 @@ H2_ALIGN static boolean h2v_seat_read(struct h2_cache *cache, unsigned long at, 
 	seat->camera_pitch[1] = h2w_read_real(cache, at + 0x70);
 	h2v_seat_track_read(cache, at, &seat->camera_point_count, seat->camera_points);
 	seat->maximum_relative_velocity = h2w_read_real(cache, at + 0xA4);
+	seat->enter_string = h2_cache_read32(cache, at + 0x84);
 	return TRUE;
 }
 
@@ -3565,10 +3568,43 @@ H2_ALIGN static void h2_vehicles_gather(struct build *build)
 			char const *at;
 
 			if (!h2_cache_localized_string(build->cache, 0, first + q, &id, words, sizeof(words)) ||
-				!h2_cache_string(build->cache, id, name, sizeof(name)) || !(at = strstr(words, "to flip ")))
+				!h2_cache_string(build->cache, id, name, sizeof(name)))
 			{
 				continue;
 			}
+			/* (a seat's prompt, its "enter seat string": "ghost_enter", "to
+			drive Ghost"; its role by its seat's label - "_b_" Halo 2's
+			boarding seats, "_d" the driver's, "_g" the gunner's) */
+			for (i = 0; i < h2v.count; i++)
+			{
+				struct h2v_vehicle const *v = h2v.vehicles[i];
+				long s;
+
+				for (s = 0; s < v->seat_count + v->child_seat_count; s++)
+				{
+					struct h2v_seat const *seat = s < v->seat_count ? &v->seats[s] : &v->child_seats[s - v->seat_count];
+					size_t label_length = strlen(seat->label);
+					char tag[64];
+					long role;
+
+					if (seat->enter_string != id || !label_length)
+						continue;
+					if (strstr(seat->label, "_b_"))
+						role = H2_SEAT_PROMPT_BOARD;
+					else if (label_length > 2 && !strcmp(seat->label + label_length - 2, "_d"))
+						role = H2_SEAT_PROMPT_DRIVER;
+					else if (label_length > 2 && !strcmp(seat->label + label_length - 2, "_g"))
+						role = H2_SEAT_PROMPT_GUNNER;
+					else
+						role = H2_SEAT_PROMPT_PASSENGER;
+					snprintf(tag, sizeof(tag), "h2\\vehicles\\%s", v->name);
+					h2_vehicle_seat_prompt_define(tag, role, words);
+					if (getenv("HALO_H2_DEBUG"))
+						platform_log("h2 vehicles: %s seat %s: prompt %s (role %ld)", v->name, seat->label, name, role);
+				}
+			}
+			if (!(at = strstr(words, "to flip ")))
+				continue;
 			for (f = 0; f < (long)(sizeof(flips) / sizeof(flips[0])); f++)
 			{
 				if (strcmp(name, flips[f][1]))

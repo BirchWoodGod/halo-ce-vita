@@ -283,6 +283,14 @@ control, and no idle chatter while a command script runs it */
 /* Project Ark's Halo 2 code moved into an engine file on one of its own
 lines (tools: transplant): the code itself with the mode, nothing without */
 #define HALO2(...) __VA_ARGS__
+/* the Halo 2 test range's hooks (h2_range.c: test builds only - not release,
+not the Vita), on an engine file's own line as HALO2's */
+#if !defined(HALO_RELEASE) && !defined(HALO_VITA)
+#define HALO2_RANGE(...) __VA_ARGS__
+#endif
+#ifndef HALO2_RANGE
+#define HALO2_RANGE(...)
+#endif
 /* a value with the mode, another without (hs.c: a Halo 2 level's scripts
 past Halo CE's 512 - Ark's 1024; 08b has 552) */
 #define HALO2_ELSE(with_mode, without) (with_mode)
@@ -346,6 +354,7 @@ void platform_log(const char *format, ...);
 #else
 
 #define HALO2(...)
+#define HALO2_RANGE(...)
 #define HALO2_ELSE(with_mode, without) without
 /* (helpers used only inside HALO2(...) hooks: never expanded without the mode) */
 #define HALO2_AI_ACTIVE() 0

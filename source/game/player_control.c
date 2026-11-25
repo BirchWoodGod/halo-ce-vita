@@ -862,7 +862,7 @@ static void handle_one_player_input(
 		}
 	}
 
-	player->control_flags = input.unit_control_flags;
+	HALO2_RANGE({ extern real h2_range_trigger_override(void); real range_trigger = h2_range_trigger_override(); if (range_trigger >= 0.0f && local_player_index == 0) { input.primary_trigger = range_trigger; SET_FLAG(input.unit_control_flags, _unit_control_weapon_primary_trigger_bit, range_trigger > 0.0f); } }) player->control_flags = input.unit_control_flags;
 	player->throttle = input.throttle;
 	player->primary_trigger = input.primary_trigger;
 	match_assert_valid_real(

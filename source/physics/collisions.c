@@ -653,7 +653,7 @@ boolean collision_test_vector(
 			}
 		}
 
-		if (test_objects && bsp_result.leaf_count > 0)
+		if (test_objects && (bsp_result.leaf_count > 0 HALO2(|| __extension__ ({ short h2_machine_outside_count(void); h2_machine_outside_count(); }) > 0)))
 		{
 			long leaf_index;
 
@@ -700,7 +700,7 @@ boolean collision_test_vector(
 					}
 				}
 			}
-			object_marker_end();
+			HALO2({ short h2_machine_outside_count(void); long h2_machine_outside_get(short index, boolean leafless); short h2_outside; for (h2_outside = 0; h2_outside < h2_machine_outside_count(); h2_outside++) { long h2_object_index = h2_machine_outside_get(h2_outside, bsp_result.leaf_count == 0); if (h2_object_index != NONE && !object_bounds_cache_missed_by_vector(h2_object_index, point, vector) && object_mark_function(h2_object_index) && object_test_vector(h2_object_index, flags, bsp_flags, point, vector, ignore_object_index, collision)) hit = TRUE; } }) object_marker_end();
 			structure_cluster_marker_end();
 			collision_log_end_time(
 				_collision_function_vector_objects,
@@ -941,7 +941,7 @@ boolean collision_get_features_in_sphere(
 				features);
 		}
 
-		if (objects && result.leaf_count > 0)
+		if (objects && (result.leaf_count > 0 HALO2(|| __extension__ ({ short h2_machine_outside_count(void); h2_machine_outside_count(); }) > 0)))
 		{
 			short leaf_reference_index;
 
@@ -991,7 +991,7 @@ boolean collision_get_features_in_sphere(
 					}
 				}
 			}
-			object_marker_end();
+			HALO2({ short h2_machine_outside_count(void); long h2_machine_outside_get(short index, boolean leafless); short h2_outside; for (h2_outside = 0; h2_outside < h2_machine_outside_count(); h2_outside++) { long h2_object_index = h2_machine_outside_get(h2_outside, result.leaf_count == 0); struct object_datum const *h2_object = h2_object_index != NONE ? object_get(h2_object_index) : NULL; if (h2_object && distance_squared3d(center, &h2_object->object.bounding_sphere_center) <= (radius + h2_object->object.bounding_sphere_radius) * (radius + h2_object->object.bounding_sphere_radius) && object_mark_function(h2_object_index)) object_get_features_in_sphere(flags, h2_object_index, center, radius, height, width, ignore_object_index, features); } }) object_marker_end();
 			structure_cluster_marker_end();
 		}
 

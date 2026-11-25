@@ -4363,6 +4363,11 @@ H2_ALIGN static short const *h2w_material_stand_ins(struct h2_cache *cache, unsi
 {
 	static struct h2_cache *key_cache;
 	static unsigned long key_address, key_first, materials;
+	/* (and the map's name: 00a's and 01a's globals are both at 0xF000, their
+	materials block at one address, and a cache freed and made again for the
+	next map may be at the old one's address - 01a read after 00a, in the
+	oracle or in a campaign played through, kept 00a's table) */
+	static char key_name[64];
 	static long count;
 	static short stand_in[H2W_MATERIAL_TYPES];
 	long matg = h2_cache_tag_find(cache, 'matg', "globals\\globals");
@@ -4375,11 +4380,12 @@ H2_ALIGN static short const *h2w_material_stand_ins(struct h2_cache *cache, unsi
 	if (matg == NONE || !h2_cache_tag_get(cache, matg, &t))
 		return NULL;
 	first = h2_cache_read32(cache, t.address + 0x150 + 4);
-	if (key_cache != cache || key_address != t.address || key_first != first)
+	if (key_cache != cache || key_address != t.address || key_first != first || strncmp(key_name, h2_cache_name(cache), sizeof(key_name) - 1))
 	{
 		key_cache = cache;
 		key_address = t.address;
 		key_first = first;
+		snprintf(key_name, sizeof(key_name), "%s", h2_cache_name(cache));
 		if (!h2_cache_block(cache, t.address + 0x150, 0xB4, &count, &materials))
 			count = 0, materials = 0;
 		for (type = 0; type < H2W_MATERIAL_TYPES; type++)

@@ -461,3 +461,102 @@ void h2_machine_riders_end(
 		object_translate(riders[k].biped_index, &moved, NULL);
 	}
 }
+
+/* ---------- the machines outside the map */
+
+/* A Halo 2 machine can stand where the level's BSP has no leaf: 03b's
+Scarab ends its walk over the city's open pit (leaf -1 from its deck to the
+world's floor, earthcity_4), where Halo 2's Havok still collides with it and
+with everyone on it - Cortana's "Chief, you're going to have to board the
+Scarab". This engine finds the objects a collision test meets through the
+clusters of the BSP leaves the test passes through: a test wholly outside
+the leaves (a player put on that deck, his feet's sphere) met no object at
+all - he fell through the Scarab to the world's floor, the game reverted,
+and the mission never ended - and no test met an object outside the leaves
+(the Grunts on the deck took no shot). So the level's machines with a
+collision model, and every object with one that is put in the map outside
+its leaves, are noted (objects.c), and collisions.c tests them by themselves:
+an object outside the leaves by any test, a machine inside them by a test
+that touches no leaf. A converted Halo 2 level only;
+HALO_H2_OUTSIDE_COLLISION=0 turns it off. */
+
+enum { MAXIMUM_OUTSIDE = 64 };
+static long outside_machines[MAXIMUM_OUTSIDE];
+static long outside_machine_count;
+
+static boolean outside_enabled(
+	void)
+{
+	static int setting = -1;
+
+	if (setting < 0)
+	{
+		char const *value = getenv("HALO_H2_OUTSIDE_COLLISION");
+
+		setting = !value || atoi(value) != 0;
+	}
+	return setting && h2_shadows_level();
+}
+
+/* (the noted object is still a machine, or outside the leaves, with its
+collision) */
+static boolean outside_machine_valid(
+	long object_index)
+{
+	struct object_datum *object = object_index != NONE ? object_try_and_get(object_index) : NULL;
+
+	return object && (object->object.type == _object_type_machine || TEST_FLAG(object->object.flags, _object_outside_of_map_bit)) &&
+		TEST_FLAG(object->object.flags, _object_has_collision_model_bit) && object->object.parent_object_index == NONE;
+}
+
+void h2_machine_outside_note(
+	long object_index)
+{
+	long count = __atomic_load_n(&outside_machine_count, __ATOMIC_ACQUIRE), k, free_slot = NONE;
+
+	if (!outside_enabled() || !outside_machine_valid(object_index))
+		return;
+	for (k = 0; k < count; k++)
+	{
+		long noted = __atomic_load_n(&outside_machines[k], __ATOMIC_ACQUIRE);
+
+		if (noted == object_index)
+			return;
+		if (free_slot == NONE && !outside_machine_valid(noted))
+			free_slot = k;
+	}
+	if (free_slot == NONE)
+	{
+		if (count >= MAXIMUM_OUTSIDE)
+			return;
+		free_slot = count;
+		__atomic_store_n(&outside_machines[free_slot], object_index, __ATOMIC_RELEASE);
+		__atomic_store_n(&outside_machine_count, count + 1, __ATOMIC_RELEASE);
+		return;
+	}
+	__atomic_store_n(&outside_machines[free_slot], object_index, __ATOMIC_RELEASE);
+}
+
+short h2_machine_outside_count(
+	void)
+{
+	return outside_enabled() ? (short)__atomic_load_n(&outside_machine_count, __ATOMIC_ACQUIRE) : 0;
+}
+
+long h2_machine_outside_get(
+	short index,
+	boolean leafless)
+{
+	long object_index;
+
+	if (index < 0 || index >= MAXIMUM_OUTSIDE)
+		return NONE;
+	object_index = __atomic_load_n(&outside_machines[index], __ATOMIC_ACQUIRE);
+	if (!outside_machine_valid(object_index))
+		return NONE;
+	/* (one inside the leaves is the clusters' to find, but by a test that
+	touches none) */
+	if (!leafless && !TEST_FLAG(object_get(object_index)->object.flags, _object_outside_of_map_bit))
+		return NONE;
+	return object_index;
+}
