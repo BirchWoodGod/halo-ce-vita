@@ -1997,7 +1997,7 @@ void object_reconnect_to_map(
 			SET_FLAG(object->object.flags, _object_outside_of_map_bit, TRUE);
 		}
 
-		SET_FLAG(header->flags, _object_header_child_bit, FALSE);
+		SET_FLAG(header->flags, _object_header_child_bit, FALSE); HALO2({ void h2_machine_outside_note(long object_index); h2_machine_outside_note(object_index); })
 
 		cluster_partition_reconnect(
 			(TEST_FLAG(object_get(object_index)->object.flags, _object_has_collision_model_bit) ?
