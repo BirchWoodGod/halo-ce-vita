@@ -194,6 +194,15 @@ unsigned long halo2_mode_tag_cache_size(unsigned long halo_size)
 {
 	return halo_size;
 }
+
+/* (nor any of Halo 2 mode's pixels above the file's length,
+port/linux/game/halo2_mode.c: none with no mode on) */
+unsigned char halo2_mode_pixels_range_contains(long offset, long size)
+{
+	(void)offset;
+	(void)size;
+	return 0;
+}
 #endif
 
 unsigned char stubbs_mode_owns_data(void const *address, long size)

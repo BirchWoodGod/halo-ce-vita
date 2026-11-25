@@ -7527,6 +7527,12 @@ threads and what they wait on logged, and the run ends) */
 		exit(3);
 	}
 }
+#else
+/* (a release build has no auto-run harness) */
+static void main_test_h2run_update(
+	void)
+{
+}
 #endif
 
 static void main_test_goto(

@@ -5415,6 +5415,22 @@ H2_ALIGN short h2_ai_harness_named(char const *name, boolean kill)
 	}
 	return living;
 }
+#else
+/* (a release build has no harness: main.c's autoplay and its @clear and
+@waitsquad, compiled in every build, find nothing) */
+H2_ALIGN long h2_ai_harness_location_vehicle(char const *squad_name, char const *location_name)
+{
+	(void)squad_name;
+	(void)location_name;
+	return NONE;
+}
+
+H2_ALIGN short h2_ai_harness_named(char const *name, boolean kill)
+{
+	(void)name;
+	(void)kill;
+	return -1;
+}
 #endif
 
 /* (the harness's @autoplay) an ai value's squads killed - an encounter a

@@ -267,6 +267,9 @@ boolean h2_run_level(
 
 #else
 
+/* (main.c's harness commands, compiled in every build: nothing to wait for) */
+char h2_run_wait_text[96];
+boolean h2_run_wait_seen;
 boolean h2_run_level(void) { return FALSE; }
 boolean h2_run_enabled(void) { return FALSE; }
 char const *h2_run_watched_kind(char const *function_name) { (void)function_name; return NULL; }
