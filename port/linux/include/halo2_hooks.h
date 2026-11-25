@@ -287,7 +287,8 @@ lines (tools: transplant): the code itself with the mode, nothing without */
 not the Vita), on an engine file's own line as HALO2's */
 #if !defined(HALO_RELEASE) && !defined(HALO_VITA)
 #define HALO2_RANGE(...) __VA_ARGS__
-#else
+#endif
+#ifndef HALO2_RANGE
 #define HALO2_RANGE(...)
 #endif
 /* a value with the mode, another without (hs.c: a Halo 2 level's scripts
