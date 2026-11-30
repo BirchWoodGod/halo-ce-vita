@@ -234,6 +234,10 @@ static struct
 	/* SEARCH's text box: typing into it (enter keeps, escape drops) */
 	boolean searching;
 	char search[64];
+#ifdef HALO_CONSOLE_SYSTEM_KEYBOARD
+	/* (typed in the system's keyboard: search_type) */
+	boolean system_keyboard;
+#endif
 	unsigned long debug_search_time;
 	/* a controller's search: the game's on-screen keyboard (as the map
 	choosers' Search has it), the Guide closed under it and opened again
@@ -583,12 +587,26 @@ static void search_start(void)
 	snprintf(workshop_view.search, sizeof(workshop_view.search), "%s", workshop_browser_search());
 	while (input_get_key(&key))
 		;
+#ifdef HALO_CONSOLE_SYSTEM_KEYBOARD
+	workshop_view.system_keyboard = system_keyboard_open_ascii(L"Search", workshop_view.search,
+		sizeof(workshop_view.search) - 1, FALSE);
+	if (workshop_view.system_keyboard)
+		return;
+#endif
 	platform_text_field(TRUE);
 }
 
 static void search_end(boolean keep)
 {
 	workshop_view.searching = FALSE;
+#ifdef HALO_CONSOLE_SYSTEM_KEYBOARD
+	if (workshop_view.system_keyboard)
+	{
+		workshop_view.system_keyboard = FALSE;
+		console_system_keyboard_close();
+	}
+	else
+#endif
 	platform_text_field(FALSE);
 	if (keep)
 	{
@@ -606,6 +624,23 @@ static void search_type(void)
 {
 	struct key_stroke key;
 
+#ifdef HALO_CONSOLE_SYSTEM_KEYBOARD
+	/* (the system's keyboard: what it entered searched, as enter does; a
+	cancel as escape) */
+	if (workshop_view.system_keyboard)
+	{
+		char text[sizeof(workshop_view.search)];
+		long result = system_keyboard_poll_ascii(text, sizeof(text));
+
+		if (!result)
+			return;
+		workshop_view.system_keyboard = FALSE;
+		if (result > 0)
+			snprintf(workshop_view.search, sizeof(workshop_view.search), "%s", text);
+		search_end(result > 0);
+		return;
+	}
+#endif
 	while (input_get_key(&key))
 	{
 		size_t length = strlen(workshop_view.search);

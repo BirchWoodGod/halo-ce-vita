@@ -1353,6 +1353,10 @@ static boolean map_view_update(struct map_view *view, short chosen)
 		}
 	}
 	typing = chosen == MAP_VIEW_SEARCH_ROW && !virtual_keyboard_active() && !text_field_editing(NULL);
+#ifdef HALO_CONSOLE_SYSTEM_KEYBOARD
+	/* (no keys to type with: Search's A opens the system's keyboard) */
+	typing = FALSE;
+#endif
 	if (typing != view->typing)
 	{
 		view->typing = typing;
@@ -4341,6 +4345,11 @@ static struct
 	void (*done)(char const *text);
 	/* a password's: shown as stars (text_field_begin_masked) */
 	boolean masked;
+#ifdef HALO_CONSOLE_SYSTEM_KEYBOARD
+	/* the system's keyboard: 0 to be opened (once the field is shown, by
+	then masked or not), 1 open, 2 answered or not to be had */
+	short system;
+#endif
 } text_field;
 
 /* when the field was last shown (a field not shown for a while is let go
@@ -4366,7 +4375,11 @@ static void text_field_begin(struct widget_instance *row, char const *text, shor
 	text_field_shown_time = system_milliseconds();
 	while (input_get_key(&key))
 		;
+#ifdef HALO_CONSOLE_SYSTEM_KEYBOARD
+	text_field.system = 0;
+#else
 	platform_text_field(TRUE);
+#endif
 }
 
 /* a password's field: as text_field_begin, its text shown as stars */
@@ -4381,7 +4394,13 @@ static void text_field_end(boolean keep)
 {
 	void (*done)(char const *text) = text_field.done;
 
+#ifdef HALO_CONSOLE_SYSTEM_KEYBOARD
+	if (text_field.system == 1)
+		console_system_keyboard_close();
+	text_field.system = 2;
+#else
 	platform_text_field(FALSE);
+#endif
 	text_field.row = NULL;
 	text_field.done = NULL;
 	if (!keep)
@@ -4402,6 +4421,40 @@ static void text_field_insert(char const *text)
 	text_field.text[length] = 0;
 }
 
+#ifdef HALO_CONSOLE_SYSTEM_KEYBOARD
+/* port: the field typed in the system's keyboard (halo_console_features.h):
+what is entered replaces its text and is the row's A, as the keyboard's
+Enter is (the field done, or a password's game joined); a cancel is its B */
+static void text_field_system_keyboard(void)
+{
+	char text[TEXT_FIELD_LENGTH];
+	long result;
+
+	if (text_field.system == 0)
+	{
+		text_field.system = system_keyboard_open_ascii(text_field.masked ? L"Password" : L"Name",
+			text_field.text, text_field.maximum, text_field.masked) ? 1 : 2;
+		return;
+	}
+	if (text_field.system != 1)
+		return;
+	result = system_keyboard_poll_ascii(text, sizeof(text));
+	if (!result)
+		return;
+	text_field.system = 2;
+	if (result < 0)
+	{
+		text_field_end(FALSE);
+		return;
+	}
+	text_field.text[0] = 0;
+	text_field_insert(text);
+	csmemset(text, 0, sizeof(text));
+	/* (the console's one player's controller) */
+	ui_widget_port_post_button(0, BUTTON_A);
+}
+#endif
+
 /* the keys typed since the last frame, and the field shown (a caret
 blinking while it is edited) */
 
@@ -4415,6 +4468,9 @@ static void text_field_show(struct widget_instance *value, char const *text, boo
 		text_field_shown_time = system_milliseconds();
 		struct key_stroke key;
 
+#ifdef HALO_CONSOLE_SYSTEM_KEYBOARD
+		text_field_system_keyboard();
+#endif
 		while (input_get_key(&key))
 		{
 			size_t length = strlen(text_field.text);

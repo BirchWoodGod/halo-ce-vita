@@ -65,6 +65,36 @@ long virtual_keyboard_target_rectangles(
 	rectangle2d *rectangles,
 	long maximum);
 
+#ifdef HALO_CONSOLE_SYSTEM_KEYBOARD
+/* port: the system's keyboard (halo_console_features.h), defined by the
+port. open: shown over the game with a caption, the text it starts with and
+at most maximum characters (masked: a password's, its characters hidden);
+TRUE if it opened. poll, once a frame while it is open: 0 while it is up, 1
+once entered (text holds what was, size characters with its terminator at
+most), -1 once cancelled, or if it was not open. close: put away unanswered */
+long console_system_keyboard_open(
+	wchar_t const *caption,
+	wchar_t const *text,
+	long maximum,
+	long masked);
+long console_system_keyboard_poll(
+	wchar_t *text,
+	long size);
+void console_system_keyboard_close(
+	void);
+
+/* the same for a line of ASCII (the menus' text fields): what is entered
+comes back as its printable ASCII alone (virtual_keyboard.c) */
+boolean system_keyboard_open_ascii(
+	wchar_t const *caption,
+	char const *text,
+	long maximum,
+	boolean masked);
+long system_keyboard_poll_ascii(
+	char *text,
+	long size);
+#endif
+
 /* ---------- globals */
 
 /* ---------- public code */

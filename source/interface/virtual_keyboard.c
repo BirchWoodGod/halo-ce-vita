@@ -357,12 +357,31 @@ static boolean virtual_keyboard_plain;
 static wchar_t const *virtual_keyboard_plain_caption;
 #endif
 
+#ifdef HALO_CONSOLE_SYSTEM_KEYBOARD
+/* port: the system's keyboard over this one (virtual_keyboard_system_process):
+asked for by a launch, opened by the next frame's process (by then a
+search's caption is known), up until it answers */
+enum
+{
+	_virtual_keyboard_system_none,
+	_virtual_keyboard_system_pending,
+	_virtual_keyboard_system_open,
+};
+static short virtual_keyboard_system;
+#endif
+
 static void virtual_keyboard_set_active(boolean active)
 {
 	extern void platform_text_typing(int typing);
 
 	virtual_keyboard_globals.active = active;
 	platform_text_typing(active);
+#ifdef HALO_CONSOLE_SYSTEM_KEYBOARD
+	/* (closed, whatever closed it: the system's put away too) */
+	if (!active && virtual_keyboard_system == _virtual_keyboard_system_open)
+		console_system_keyboard_close();
+	virtual_keyboard_system = active ? _virtual_keyboard_system_pending : _virtual_keyboard_system_none;
+#endif
 }
 
 /* ---------- public code */
@@ -1440,6 +1459,101 @@ static void virtual_keyboard_port_type(
 	return;
 }
 
+#ifdef HALO_CONSOLE_SYSTEM_KEYBOARD
+/* port: the system's keyboard, while it stands in for this one: opened with
+the caption and the text this one shows, the buttons meanwhile not this
+one's; what is entered replaces the text and is done as Done is (a name's
+checks and all), a cancel cancels. TRUE while it has the keyboard's input */
+static boolean virtual_keyboard_system_process(
+	void)
+{
+	wchar_t text[MAXIMUM_VIRTUAL_KEYBOARD_BUFFER_SIZE / sizeof(wchar_t)];
+	long size = MIN((long)NUMBEROF(text), (long)(virtual_keyboard_globals.buffer_size / sizeof(wchar_t)));
+	struct event_record event;
+	long result;
+
+	if (virtual_keyboard_system == _virtual_keyboard_system_pending)
+	{
+		wchar_t const *caption = NULL;
+
+		virtual_keyboard_system = _virtual_keyboard_system_none;
+		if (virtual_keyboard_globals.keyboard->special_key_labels_string_list_tag.index != NONE)
+		{
+			caption = unicode_string_list_get_string(
+				virtual_keyboard_globals.keyboard->special_key_labels_string_list_tag.index,
+				virtual_keyboard_globals.caption_index);
+		}
+#if defined(HALO_CONSOLE_MAP_BROWSER) || defined(HALO_MAP_LIST)
+		if (virtual_keyboard_plain && virtual_keyboard_plain_caption)
+			caption = virtual_keyboard_plain_caption;
+#endif
+		if (!console_system_keyboard_open(caption, virtual_keyboard_globals.text_buffer, size - 1, FALSE))
+			return FALSE;
+		virtual_keyboard_system = _virtual_keyboard_system_open;
+	}
+	if (virtual_keyboard_system != _virtual_keyboard_system_open)
+		return FALSE;
+	while (get_next_event(&event, NONE))
+		;
+	result = console_system_keyboard_poll(text, size);
+	if (!result)
+		return TRUE;
+	virtual_keyboard_system = _virtual_keyboard_system_none;
+	if (result < 0)
+	{
+		virtual_keyboard_cancel();
+		return TRUE;
+	}
+	text[size - 1] = 0;
+	csmemset(virtual_keyboard_globals.text_buffer, 0, virtual_keyboard_globals.buffer_size);
+	ustrcpy(virtual_keyboard_globals.text_buffer, text);
+	virtual_keyboard_globals.cursor = virtual_keyboard_globals.text_buffer + ustrlen(text);
+	virtual_keyboard_globals.first_key_replaces_buffer = FALSE;
+	/* (Done: the first row's first key, as Start presses it) */
+	virtual_keyboard_globals.row = 0;
+	virtual_keyboard_globals.column = 0;
+	virtual_keyboard_select();
+	return TRUE;
+}
+
+/* (the menus' text fields' own: their text ASCII) */
+boolean system_keyboard_open_ascii(
+	wchar_t const *caption,
+	char const *text,
+	long maximum,
+	boolean masked)
+{
+	wchar_t wide[256];
+	long index;
+
+	for (index = 0; text && text[index] && index < (long)NUMBEROF(wide) - 1; index++)
+		wide[index] = (wchar_t)(unsigned char)text[index];
+	wide[index] = 0;
+	return console_system_keyboard_open(caption, wide, MIN(maximum, (long)NUMBEROF(wide) - 1), masked) != 0;
+}
+
+long system_keyboard_poll_ascii(
+	char *text,
+	long size)
+{
+	wchar_t wide[256];
+	long result = console_system_keyboard_poll(wide, NUMBEROF(wide));
+	long index, length = 0;
+
+	if (result > 0)
+	{
+		for (index = 0; wide[index] && length < size - 1; index++)
+		{
+			if (wide[index] >= ' ' && wide[index] <= '~')
+				text[length++] = (char)wide[index];
+		}
+		text[length] = 0;
+		csmemset(wide, 0, sizeof(wide));
+	}
+	return result;
+}
+#endif
+
 static void virtual_keyboard_process_internal(
 	void)
 {
@@ -1449,6 +1563,10 @@ static void virtual_keyboard_process_internal(
 	long action = NONE;
 	boolean handled = FALSE;
 
+#ifdef HALO_CONSOLE_SYSTEM_KEYBOARD
+	if (virtual_keyboard_system_process())
+		return;
+#endif
 	virtual_keyboard_port_type();
 
 	while (get_next_event(&event, NONE))

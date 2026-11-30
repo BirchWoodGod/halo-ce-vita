@@ -358,6 +358,15 @@ HALO_CONSOLE_WAIT_POLL
 	called by every wait that thread makes in the platform layer and the
 	game's cache files, and console_trace puts a line in the port's log for
 	the steps of a cache file's making (cache_files_windows.c)
+HALO_CONSOLE_SYSTEM_KEYBOARD
+	a console whose system has its own keyboard for typing a line (the
+	Vita's IME dialog): the game's on-screen keyboard (a profile's name, a
+	search), the menus' text fields (a game's name, a password) and the
+	Guide's search open it in place of their own typing, and take back
+	what was entered as their Done or A, a cancel as their B
+	(console_system_keyboard_open, _poll and _close, defined by the port:
+	interface/virtual_keyboard.h). One the system cannot open leaves the
+	game's own keyboard, or the field's typing, as they were
 HALO_CONSOLE_BRINGUP_LOG
 	a console's developer tools (HALO_CONSOLE_DEBUG_TOOLS) for its
 	bring-up: the main loop's stages in its profile log
