@@ -5360,7 +5360,12 @@ short ui_widget_port_list_index(
 void ui_widget_port_go_back(
 	struct widget_instance *widget)
 {
-	widget_instance_go_back_to_previous(widget);
+	/* (port: NULL is the active screen - Halo 2 mode's lobby asks for that,
+	h2_menu.c; with none, nothing to go back from) */
+	if (!widget && widget_globals.initialized)
+		widget = widget_globals.active_widgets[0];
+	if (widget)
+		widget_instance_go_back_to_previous(widget);
 }
 
 struct widget_instance *ui_widget_load_by_name_or_tag(
