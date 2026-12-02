@@ -718,6 +718,9 @@ void scenario_tags_unload(
 		developer_flames_tags_unloaded();
 	}
 #endif
+#ifdef HALO_HALO2
+	halo2_mode_level_sounds_unloaded();
+#endif
 	sound_cache_close();
 	texture_cache_close();
 #ifndef HALO_CONSOLE_NO_FORGE
@@ -729,11 +732,6 @@ void scenario_tags_unload(
 		forge_ai_tags_map_unloaded();
 	}
 #endif
-#ifdef HALO_HALO2
-	halo2_mode_level_sounds_unloaded();
-#endif
-	sound_cache_close();
-	texture_cache_close();
 #ifdef HALO_HALO2
 	halo2_mode_level_unloaded();
 #endif
