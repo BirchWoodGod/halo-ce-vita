@@ -29,7 +29,18 @@ What a bot does each tick, in a player's terms:
   that player): the flag to take or the base to bring it to, the hill, the
   ball or its carrier, the race's next point (game_engine_port_player_goals);
   in Slayer, where an enemy was last seen, else about the map (the player
-  starting locations, the weapon and item spawns).
+  starting locations, the weapon and item spawns), now and then picking up
+  a weapon it walks onto (the action button, as a player holds X).
+- Powerups (port): hurt - its body below its skill's mark, lower in a fight
+  (where an easy bot never leaves it) - it goes for a health pack lying on
+  the map (45 units at most, 15 in a fight, backing to it as it fights),
+  before the game's goals but for the flag or the ball it carries; an
+  overshield or camouflage near (12 units in a game with an objective) the
+  same. A pack is an object only while it has spawned, so a bot never goes
+  for one the game has yet to bring back; one another bot nearer goes for
+  is that bot's; one it finds no way to, or stood at and did not get, it
+  leaves be a while (a few remembered at once). The map's powerups are
+  found once a second for every bot.
 - It walks the paths the campaign's AI finds: the engine's own pathfinding
   over the level's walkable surfaces (source/ai/path.c), which every stock
   multiplayer map carries (tool builds it with the structure BSP: Blood
@@ -43,8 +54,8 @@ What a bot does each tick, in a player's terms:
   avoidance once found no way past (Sidewinder's blast door between the
   bases) closed from then on. A goal on ground the walkable surfaces do not
   reach is gone to through a teleporter (Chiron TL34's rooms), else as near
-  as they go and on with jumps. Bots in each other's way give way by their
-  order.
+  as they go and on with jumps; an item on a ledge is left be. Bots in each
+  other's way give way by their order.
 - Ladders (port): Halo has climbable surfaces (collision_bsp's flag; a
   biped that jumps onto one it faces goes up it: bipeds.c) - Boarding
   Action has sixteen ladders, Wizard four, Longest two - and the walkable
@@ -67,7 +78,7 @@ What a bot does each tick, in a player's terms:
   falls unharmed. A goal in another region is gone to by the hops (a search
   over them), each taken at its entrance (a jump pressed at the edge, the
   feet tucked; a drop walked off); one no hop reaches is given up a while
-  (the game's goals, an enemy's place, a roaming place - none
+  (an item, the game's goals, an enemy's place, a roaming place - none
   chosen again while it has no way), where a bot once walked as near as its
   search came and on into the wall between. Within a region a jump or a
   drop is taken as a shortcut when it is much shorter than the walk. A bot
@@ -78,10 +89,24 @@ What a bot does each tick, in a player's terms:
   goal dropped). debug.txt's play line has the goals with no way, the
   strafes blocked, the walls jumped and the shortcuts; the nav line the
   routes asked and the hops taken and failed.
-- Weapons (port: mpbots_bot_weapons). A bot keeps the weapons it spawned
-  with, and in a fight changes to the one of its two whose range suits
+- Item spawns and weapons (port: mpbots_spawn_goal). The bots know the map's
+  item spawns in the gametype (its netgame equipment: what each gives, from
+  its item collection) and when each next gives an item (the game puts one
+  there at every multiple of its period, taken or not: known to the tick),
+  and go for them as players do: a power weapon (the rocket launcher, the
+  sniper rifle, the shotgun), an overshield or camouflage from across the
+  map in Slayer, a better weapon near; in Slayer a power weapon or powerup
+  due within a few seconds of the walk there is gone to and waited for. In
+  a game with an objective the attackers go for it alone (with the spawns,
+  the bots that stopped at the weapons by their base took Blood Gulch's
+  flag half as often), the others for a power weapon or powerup they lack
+  near (10 units, a defender 6). One bot of a team a spawn
+  (two in a free-for-all), the nearer; the other team's contest it. A spawn
+  given up three times and never taken is left be two minutes. With both
+  hands full a bot changes to the weapon it keeps the less before the swap
+  drops it, and in a fight changes to the one of its two whose range suits
   the distance (a shotgun close, a sniper rifle far, rockets not close up).
-  debug.txt's items line has the weapons changed for the range.
+  debug.txt's items line has the spawns gone for and taken by kind.
 - Grenades and jumps in a fight (port: mpbots_grenade_update). A grenade is
   thrown by the fight's situation, weighed every half second, a few seconds
   apart by skill: at an enemy just gone behind cover or round a corner
@@ -128,7 +153,7 @@ one (with HALO_FIXED_TICK, for a hash run, they run in the tick instead, so
 the bots stay the same from run to run). debug.txt has each minute of play's
 bot line: their ticks' time (us/tick), the searches and how many failed;
 port: and its moves line: the times a bot stood stuck and what was before
-it, the ladders and
+it, the powerups gone for and taken, the bodies restored, the ladders and
 their climbs, the bots the teleporters sent as the last way or by chance,
 with its teleporters line (each teleporter's bots sent). The map's
 teleporters are logged once.
@@ -148,9 +173,13 @@ teleporters are logged once.
 #include "units/unit_definitions.h"
 #include "game/game_globals.h"
 #include "physics/physics.h"
+#include "items/items.h"
+#include "items/item_definitions.h"
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
 #include "items/projectile_definitions.h"
+#include "items/equipment.h"
+#include "items/equipment_definitions.h"
 #include "physics/collisions.h"
 #include "physics/breakable_surfaces.h"
 #include "scenario/scenario.h"
@@ -240,6 +269,10 @@ the Master Chief stands 0.7), the heights a stuck bot looks for a wall at;
 a wall below the chest is one a jump clears */
 #define MPBOTS_KNEE_HEIGHT 0.15f
 #define MPBOTS_CHEST_HEIGHT 0.4f
+/* port: the items a bot remembers it found no way to, at once (one before:
+a weapon set aside put back the powerup set aside before it, gone for again
+every second - Sidewinder's overshield and camouflage under the bridge) */
+#define MPBOTS_UNREACHABLE_ITEMS 8
 
 enum
 {
@@ -257,6 +290,8 @@ enum
 	_mpbots_goal_objective,
 	_mpbots_goal_enemy,
 	_mpbots_goal_roam,
+	/* a better weapon, or a powerup, to pick up */
+	_mpbots_goal_item,
 };
 
 /* port: what stands before a stuck bot (mpbots_stuck_obstacle) */
@@ -267,12 +302,36 @@ enum
 	_mpbots_obstacle_tall,
 };
 
+/* port: the powerups a bot goes for (a goal _mpbots_goal_item's), and those
+it took (debug.txt's moves line) */
+enum
+{
+	_mpbots_powerup_none = 0,
+	_mpbots_powerup_health,
+	_mpbots_powerup_overshield,
+	_mpbots_powerup_camouflage,
+	NUMBER_OF_BOTS_POWERUPS,
+};
+
 /* port: where on its target a bot aims (mpbots_aim_spot) */
 enum
 {
 	_mpbots_aim_middle = 0,
 	_mpbots_aim_head,
 	_mpbots_aim_feet,
+};
+
+/* port: what an item spawn gives (mpbots_spawns) */
+enum
+{
+	_mpbots_spawn_none = 0,
+	_mpbots_spawn_weapon,
+	_mpbots_spawn_power,
+	_mpbots_spawn_overshield,
+	_mpbots_spawn_camouflage,
+	_mpbots_spawn_health,
+	_mpbots_spawn_grenades,
+	NUMBER_OF_BOTS_SPAWNS,
 };
 
 /* a path search's state (the helper thread's hand-off) */
@@ -329,6 +388,12 @@ struct mpbots_skill_definition
 	/* the ticks of a burst, and of a pause between bursts */
 	short burst_ticks;
 	short pause_ticks;
+	/* port: the body's vitality (0 to 1) below which it goes for a health
+	pack, out of a fight and in one (0: never); and how far it goes for an
+	overshield or camouflage */
+	real heal_below;
+	real heal_below_fighting;
+	real powerup_reach;
 	/* port (Nov 15 2026, Halo CE's difficulty table: mpbots_skill_normal's
 	note): the aim's tremble (x), a tap weapon's press interval (x, 1 or
 	more), the chance a grenade's situation is taken, the seconds between
@@ -394,7 +459,7 @@ Nov 15 easy, heroic and legendary were tables of their own: easy 0.90 s,
 static char const *const mpbots_skill_names[NUMBER_OF_BOTS_SKILLS] = { "easy", "normal", "heroic", "legendary" };
 
 static struct mpbots_skill_definition const mpbots_skill_normal =
-	{ "normal", 0.60f, 30.0f, 110.0f, 9.5f, 1.3f, 11.0f, 2.0f, 0.5f, 0.08f, 0.12f, 7, 12,
+	{ "normal", 0.60f, 30.0f, 110.0f, 9.5f, 1.3f, 11.0f, 2.0f, 0.5f, 0.08f, 0.12f, 7, 12, 0.50f, 0.25f, 25.0f,
 	1.0f, 1.0f, 0.55f, 5.0f, 1.0f, 0.35f, 0.5f, 1.0f, 1.0f };
 
 /* Halo CE's difficulty values the bots take (game_globals.h's), and the
@@ -573,6 +638,24 @@ struct mpbots_bot
 	short roam_index;
 	/* the roaming place is towards an enemy (looked at again sooner) */
 	boolean hunting;
+	/* the item it fetches (_mpbots_goal_item), and when it last pressed the
+	action button for it */
+	long item_index;
+	long item_press_tick;
+	/* when it first pressed it for this item */
+	long item_first_press_tick;
+	/* port: the item a powerup (_mpbots_powerup_none for a weapon), given up
+	on at this tick; when the bot first stood at it, and how far it was from
+	it last tick (a powerup gone while it stood there: taken); the powerup it
+	went for last (NONE once done with); when it next
+	looks for one; its body's vitality last tick (a health pack's: up) */
+	short item_powerup;
+	long powerup_index;
+	long item_deadline_tick;
+	long item_arrived_tick;
+	real item_last_distance;
+	long powerup_check_tick;
+	real last_body_vitality;
 	/* the path there (steps of the engine's path), and when it was found */
 	struct path_result path;
 	long path_tick;
@@ -609,6 +692,10 @@ struct mpbots_bot
 	long objective_rest_until_tick;
 	/* where it was last tick (a teleporter's jump) */
 	real_point3d last_position;
+	/* an item it found no way to (on a ledge), not fetched again until then */
+	long unreachable_item_indices[MPBOTS_UNREACHABLE_ITEMS];
+	long unreachable_item_until_ticks[MPBOTS_UNREACHABLE_ITEMS];
+	long unreachable_item_next;
 	/* whether it moves, checked once a second */
 	real_point3d stuck_position;
 	long stuck_tick;
@@ -626,6 +713,7 @@ struct mpbots_bot
 	long pause_until_tick;
 	long grenade_tick;
 	long melee_tick;
+	long item_check_tick;
 
 	/* the buttons held last tick (a press is a tick held, then released) */
 	unsigned long previous_control_flags;
@@ -658,6 +746,15 @@ struct mpbots_bot
 	long hop_via;
 	/* port: the goal it last weighed the jumps and drops for, as shortcuts */
 	long jump_weighed_serial;
+	/* port: the item spawn it goes for (mpbots_spawn_goal), NONE for none: for
+	which goal (its serial), given up then; when it next weighs them; a spawn
+	it gave up on, left be until then */
+	long plan_spawn;
+	long plan_serial;
+	long plan_deadline_tick;
+	long plan_check_tick;
+	long plan_avoid_spawn;
+	long plan_avoid_until_tick;
 	/* port: when it last changed weapons for the range (mpbots_weapon_for_range) */
 	long weapon_switch_tick;
 	/* port: fighting as a player: a moment still or crouched in its strafe;
@@ -791,6 +888,11 @@ static struct
 	/* port: the bots the teleporters sent through, by how they came (the
 	last way to a goal the walkable surfaces do not reach, by chance) */
 	long shortcut_through[NUMBER_OF_BOTS_THROUGH];
+	/* port: the powerups bots went for and took (by kind), and the times a
+	bot's body was restored (a health pack, gone for or walked over) */
+	long powerups_sought[NUMBER_OF_BOTS_POWERUPS];
+	long powerups_taken[NUMBER_OF_BOTS_POWERUPS];
+	long bodies_restored;
 	/* port: the bots' play (debug.txt's play line, each minute): the times
 	stuck while fighting and while walking with no path; grenades thrown,
 	jumps (fighting, and otherwise: getting unstuck, a ledge, a ladder);
@@ -816,8 +918,14 @@ static struct
 		long walk_jumps;
 		/* port: jumps and drops taken as shortcuts (mpbots_jump_shortcut) */
 		long jump_shortcuts;
-		/* port: weapons switched for the range */
+		/* port: item spawns gone for (by kind), waited at for the next
+		item, and taken; weapons switched for the range, and the weapon
+		dropped chosen at a swap */
+		long spawns_sought[NUMBER_OF_BOTS_SPAWNS];
+		long spawns_taken[NUMBER_OF_BOTS_SPAWNS];
+		long spawn_waits;
 		long range_switches;
+		long drop_choices;
 		/* port: grenades thrown by why (mpbots_grenade_update), and those held
 		back for a teammate near where they would land */
 		long grenades_by_reason[8];
@@ -842,6 +950,65 @@ static struct
 		real player_damage_to_bots;
 	} play;
 } mpbots_globals;
+
+/* port: the powerups lying on the map - health packs, overshields, active
+camouflage - found once a second for every bot (a walk of the equipment; a
+bot walked every item each second for one before), in the objects' order;
+an item is there only while it has spawned (taken, it is gone until the
+game spawns it again), so a bot never goes for one that is not there */
+#define MPBOTS_MAXIMUM_POWERUPS 32
+static struct
+{
+	unsigned long map_generation;
+	long found_tick;
+	long count;
+	struct
+	{
+		long object_index;
+		short kind;
+		real_point3d position;
+		/* port: the walkable surface under it (ai_nav.c: whether a bot
+		can get there), NONE for none */
+		long surface_index;
+	} items[MPBOTS_MAXIMUM_POWERUPS];
+} mpbots_powerups;
+
+/* port: the map's item spawns (its netgame equipment in this gametype):
+where, what (a power weapon, another weapon, an overshield, camouflage, a
+health pack, grenades: from its item collection), how often the game puts
+an item there (game_engine.c's game_engine_update_item_spawn: at every
+multiple of the period, whether the last was taken or not - so the next is
+known to the tick, as a player who counts knows it) and the item lying
+there now, found once a second with the powerups; and the bots going for
+each (mpbots_spawn_goal) */
+#define MPBOTS_MAXIMUM_SPAWNS 64
+#define MPBOTS_SPAWN_DEFINITIONS 4
+static struct
+{
+	unsigned long map_generation;
+	boolean prepared;
+	long count;
+	struct
+	{
+		real_point3d position;
+		real_point3d ground;
+		long surface_index;
+		long period_ticks;
+		short kind;
+		long definitions[MPBOTS_SPAWN_DEFINITIONS];
+		long definition_count;
+		/* the item lying there (NONE for none), and since when */
+		long object_index;
+		long present_tick;
+		/* the times bots went for it and took it (debug.txt); port: and gave
+		it up (no way there, stuck, too long): one given up three times and
+		never taken is left be by every bot two minutes */
+		long sought;
+		long taken;
+		long failures;
+		long rest_until_tick;
+	} spawns[MPBOTS_MAXIMUM_SPAWNS];
+} mpbots_spawns;
 
 /* what the bots learnt is in the way, its walkable surfaces closed to the
 searches (mpbots_paths_learn: ai_nav_close_object) */
@@ -1597,10 +1764,376 @@ static boolean mpbots_weapon_power(long definition_index)
 	return mpbots_weapon_kind(definition_index)->power;
 }
 
+/* port: how much the bot keeps a weapon it holds (its value, a power
+weapon's the more; an empty one nothing) */
+static real mpbots_weapon_keep(long weapon_index)
+{
+	struct weapon_datum *weapon;
+
+	if (weapon_index == NONE)
+		return -10.0f;
+	weapon = weapon_get(weapon_index);
+	if (mpbots_weapon_value(weapon->definition_index) < 0)
+		return 100.0f;
+	if (mpbots_weapon_empty(weapon_index))
+		return -5.0f;
+	return (real)mpbots_weapon_value(weapon->definition_index) + (mpbots_weapon_power(weapon->definition_index) ? 3.0f : 0.0f);
+}
+
 static short mpbots_weapon_precision(long weapon_index)
 {
 	return weapon_index != NONE ? mpbots_weapon_kind(weapon_get(weapon_index)->definition_index)->precision :
 		_mpbots_precision_none;
+}
+
+/* port: whether the bot found no way to the item a while ago (left be
+thirty seconds), and the item so remembered (the oldest of those kept
+forgotten) */
+static boolean mpbots_item_unreachable(struct mpbots_bot const *bot, long item_index)
+{
+	long index;
+
+	for (index = 0; index < MPBOTS_UNREACHABLE_ITEMS; index++)
+	{
+		if (bot->unreachable_item_indices[index] == item_index && game_time_get() < bot->unreachable_item_until_ticks[index])
+			return TRUE;
+	}
+	return FALSE;
+}
+
+static void mpbots_item_set_unreachable(struct mpbots_bot *bot, long item_index)
+{
+	long slot;
+
+	/* (one remembered already: kept longer) */
+	for (slot = 0; slot < MPBOTS_UNREACHABLE_ITEMS; slot++)
+	{
+		if (bot->unreachable_item_indices[slot] == item_index && game_time_get() < bot->unreachable_item_until_ticks[slot])
+		{
+			bot->unreachable_item_until_ticks[slot] = game_time_get() + TICKS_PER_SECOND * 30;
+			return;
+		}
+	}
+	slot = bot->unreachable_item_next;
+
+	bot->unreachable_item_indices[slot] = item_index;
+	bot->unreachable_item_until_ticks[slot] = game_time_get() + TICKS_PER_SECOND * 30;
+	bot->unreachable_item_next = (slot + 1) % MPBOTS_UNREACHABLE_ITEMS;	if (getenv("HALO_MPBOT_TRACE"))
+	{
+		struct object_datum *item = object_try_and_get(item_index);
+
+		platform_log("mpbots: trace bot %ld leaves %s be", (long)(bot - mpbots_globals.bots) + 1,
+			item ? tag_get_name(item->definition_index) : "?");
+	}
+}
+
+/* an item on the ground worth fetching near the bot: a weapon better than
+the one it holds; NONE for none (port: the powerups are mpbots_powerup_goal's) */
+static long mpbots_find_item(struct mpbots_bot *bot, struct unit_datum *unit, real_point3d const *position,
+	real maximum_distance)
+{
+	struct object_iterator iterator;
+	long best_index = NONE;
+	real best_score = REAL_MAX;
+	/* port: (against the weapon it would drop: the worse it holds, or none
+	with a hand free; a power weapon the more wanted) */
+	real current_value = REAL_MAX;
+	long held_count = 0;
+	short held_slot;
+
+	for (held_slot = 0; held_slot < MAXIMUM_WEAPONS_PER_UNIT; held_slot++)
+	{
+		if (unit->unit.weapon_object_indices[held_slot] != NONE)
+		{
+			held_count++;
+			current_value = MIN(current_value, mpbots_weapon_keep(unit->unit.weapon_object_indices[held_slot]));
+		}
+	}
+	if (held_count < 2)
+		current_value = MIN(current_value, 4.0f);
+
+	object_iterator_new(&iterator, _object_mask_weapon, 0);
+	while (object_iterator_next(&iterator))
+	{
+		struct item_datum *item = item_get(iterator.index);
+		real distance, score;
+		short value;
+		short slot;
+		boolean held = FALSE;
+
+		if (item->object.parent_object_index != NONE ||
+			mpbots_item_unreachable(bot, iterator.index) ||
+			!TEST_FLAG(item->object.flags, _object_connected_to_map_bit) ||
+			TEST_FLAG(item->item.flags, _item_attached_to_unit_bit))
+		{
+			continue;
+		}
+		distance = mpbots_distance3d(&item->object.position, position);
+		if (distance > maximum_distance)
+			continue;
+		value = mpbots_weapon_value(item->definition_index) + (mpbots_weapon_power(item->definition_index) ? 3 : 0);
+		/* (one it holds already: only its ammunition, which walking over
+		takes) */
+		for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+		{
+			long other = unit->unit.weapon_object_indices[slot];
+
+			if (other != NONE && weapon_get(other)->definition_index == item->definition_index)
+				held = TRUE;
+		}
+		if (held || (real)value <= current_value + 0.5f)
+			continue;
+		score = distance - ((real)value - current_value) * 3.0f;
+		if (score < best_score)
+		{
+			best_score = score;
+			best_index = iterator.index;
+		}
+	}
+	return best_index;
+}
+
+/* port: the bots' kind of an equipment item's powerup, _mpbots_powerup_none
+for one they do not go for (a grenade, double speed) */
+static short mpbots_powerup_kind(long definition_index)
+{
+	switch (equipment_definition_get(definition_index)->equipment.powerup_type)
+	{
+	case _equipment_powerup_health: return _mpbots_powerup_health;
+	case _equipment_powerup_overshield: return _mpbots_powerup_overshield;
+	case _equipment_powerup_active_camouflage: return _mpbots_powerup_camouflage;
+	}
+	return _mpbots_powerup_none;
+}
+
+/* port: the powerups lying on the map found again, once a
+second (at a bots' tick's start, from the game state alone: the same in two
+runs) */
+/* port: the map's item spawns in this gametype (once a map, as the bots'
+first tick runs) */
+static void mpbots_spawns_prepare(void)
+{
+	struct scenario *scenario = global_scenario_get();
+	long index;
+
+	mpbots_spawns.map_generation = mpbots_map_generation;
+	mpbots_spawns.prepared = TRUE;
+	mpbots_spawns.count = 0;
+	if (!scenario)
+		return;
+	for (index = 0; index < scenario->netgame_equipment.count && mpbots_spawns.count < MPBOTS_MAXIMUM_SPAWNS; index++)
+	{
+		struct scenario_netgame_equipment *equipment =
+			TAG_BLOCK_GET_ELEMENT(&scenario->netgame_equipment, index, struct scenario_netgame_equipment);
+		struct item_collection_definition *collection;
+		long spawn = mpbots_spawns.count, permutation;
+		short respawn_time = equipment->spawn_time;
+		short kind = _mpbots_spawn_none;
+
+		if (equipment->item_collection.index == NONE ||
+			!match_game_type(game_engine_get_variant()->game_engine_index, NUMBEROF(equipment->game_type), equipment->game_type))
+		{
+			continue;
+		}
+		collection = (struct item_collection_definition *)tag_get(ITEM_COLLECTION_DEFINITION_TAG, equipment->item_collection.index);
+		csmemset(&mpbots_spawns.spawns[spawn], 0, sizeof(mpbots_spawns.spawns[spawn]));
+		for (permutation = 0; permutation < collection->permutations.count; permutation++)
+		{
+			struct item_permutation_definition *item =
+				TAG_BLOCK_GET_ELEMENT(&collection->permutations, permutation, struct item_permutation_definition);
+			short item_kind = _mpbots_spawn_none;
+
+			if (item->item.index == NONE || item->weight <= 0.0f)
+				continue;
+			if (item->item.group_tag == WEAPON_DEFINITION_TAG)
+			{
+				char const *name = tag_get_name(item->item.index);
+
+				if (mpbots_weapon_value(item->item.index) < 0)
+					continue;
+				/* (a grenade lying is a weapon tag, walked over for grenades) */
+				item_kind = name && strstr(name, "grenade") ? _mpbots_spawn_grenades :
+					mpbots_weapon_power(item->item.index) ? _mpbots_spawn_power : _mpbots_spawn_weapon;
+			}
+			else if (item->item.group_tag == EQUIPMENT_DEFINITION_TAG)
+			{
+				switch (equipment_definition_get(item->item.index)->equipment.powerup_type)
+				{
+				case _equipment_powerup_overshield: item_kind = _mpbots_spawn_overshield; break;
+				case _equipment_powerup_active_camouflage: item_kind = _mpbots_spawn_camouflage; break;
+				case _equipment_powerup_health: item_kind = _mpbots_spawn_health; break;
+				case _equipment_powerup_grenade: item_kind = _mpbots_spawn_grenades; break;
+				default: break;
+				}
+			}
+			if (item_kind == _mpbots_spawn_none)
+				continue;
+			/* (a collection of several: its best) */
+			if (item_kind == _mpbots_spawn_power || item_kind == _mpbots_spawn_overshield ||
+				(kind != _mpbots_spawn_power && kind != _mpbots_spawn_overshield && item_kind > kind))
+			{
+				kind = item_kind;
+			}
+			if (mpbots_spawns.spawns[spawn].definition_count < MPBOTS_SPAWN_DEFINITIONS)
+				mpbots_spawns.spawns[spawn].definitions[mpbots_spawns.spawns[spawn].definition_count++] = item->item.index;
+		}
+		if (kind == _mpbots_spawn_none)
+			continue;
+		if (respawn_time == 0)
+			respawn_time = collection->spawn_time;
+		mpbots_spawns.spawns[spawn].period_ticks = (respawn_time > 0 ? respawn_time : 30) * TICKS_PER_SECOND;
+		mpbots_spawns.spawns[spawn].position = equipment->position;
+		mpbots_spawns.spawns[spawn].kind = kind;
+		mpbots_spawns.spawns[spawn].object_index = NONE;
+		mpbots_spawns.spawns[spawn].surface_index = mpbots_surface_below(&equipment->position, &mpbots_spawns.spawns[spawn].ground);
+		/* (one lying on something that is not the level - scenery, a
+		walkway the level's surfaces do not have, Rat Race's overshield over
+		the lower way - is on ground no bot walks to) */
+		if (mpbots_spawns.spawns[spawn].surface_index == NONE ||
+			equipment->position.z - mpbots_spawns.spawns[spawn].ground.z > 0.6f)
+		{
+			platform_log("mpbots: spawn of %s at (%.1f %.1f %.1f) on no ground of the level: left out",
+				tag_get_name(mpbots_spawns.spawns[spawn].definitions[0]), equipment->position.x, equipment->position.y,
+				equipment->position.z);
+			continue;
+		}
+		mpbots_spawns.count++;
+		if (getenv("HALO_MPBOT_NAV_LOG"))
+		{
+			struct collision_result collision;
+			real_point3d from = mpbots_spawns.spawns[spawn].ground;
+			real_vector3d up = { 0.0f, 0.0f, 2.0f };
+			long surface_index = mpbots_spawns.spawns[spawn].surface_index;
+
+			from.z += 0.05f;
+			platform_log("mpbots: spawn at (%.2f %.2f %.2f) ground z %.2f surface %ld walkable %d region %ld, room above %.2f",
+				equipment->position.x, equipment->position.y, equipment->position.z, mpbots_spawns.spawns[spawn].ground.z,
+				surface_index, surface_index < global_structure_bsp_get()->pathfinding_surfaces.count ?
+					(int)TEST_FLAG(((byte *)xbox_pointer(global_structure_bsp_get()->pathfinding_surfaces.address))[surface_index], MPBOTS_PATHFINDING_WALKABLE_BIT) : -1,
+				ai_nav_region(surface_index),
+				collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+					FLAG(_collision_test_back_facing_surfaces_bit), &from, &up, NONE, &collision) ? collision.point.z - from.z : 2.0f);
+		}
+		platform_log("mpbots: spawn %ld: %s%s at (%.1f %.1f %.1f) every %ld s", spawn + 1,
+			tag_get_name(mpbots_spawns.spawns[spawn].definitions[0]), mpbots_spawns.spawns[spawn].definition_count > 1 ? " (and others)" : "",
+			equipment->position.x, equipment->position.y, equipment->position.z,
+			mpbots_spawns.spawns[spawn].period_ticks / TICKS_PER_SECOND);
+	}
+}
+
+/* port: the item lying at each spawn found again (once a second, with the
+powerups): one of its collection's, on the map (no one's), within a unit */
+static void mpbots_spawns_find(void)
+{
+	struct object_iterator iterator;
+	long spawn, now = game_time_get();
+
+	if (!mpbots_spawns.prepared || mpbots_spawns.map_generation != mpbots_map_generation)
+		mpbots_spawns_prepare();
+	for (spawn = 0; spawn < mpbots_spawns.count; spawn++)
+	{
+		long object_index = mpbots_spawns.spawns[spawn].object_index;
+		struct object_datum *object = object_index != NONE ?
+			object_try_and_get_and_verify_type(object_index, _object_mask_weapon | _object_mask_equipment) : NULL;
+
+		if (!object || object->object.parent_object_index != NONE ||
+			mpbots_distance3d(&object->object.position, &mpbots_spawns.spawns[spawn].position) > 1.0f)
+		{
+			mpbots_spawns.spawns[spawn].object_index = NONE;
+		}
+	}
+	object_iterator_new(&iterator, _object_mask_weapon | _object_mask_equipment, 0);
+	while (object_iterator_next(&iterator))
+	{
+		struct item_datum *item = item_get(iterator.index);
+
+		if (item->object.parent_object_index != NONE || TEST_FLAG(item->item.flags, _item_attached_to_unit_bit))
+			continue;
+		for (spawn = 0; spawn < mpbots_spawns.count; spawn++)
+		{
+			long definition;
+
+			if (mpbots_spawns.spawns[spawn].object_index != NONE ||
+				mpbots_distance3d(&item->object.position, &mpbots_spawns.spawns[spawn].position) > 1.0f)
+			{
+				continue;
+			}
+			for (definition = 0; definition < mpbots_spawns.spawns[spawn].definition_count; definition++)
+			{
+				if (mpbots_spawns.spawns[spawn].definitions[definition] == item->definition_index)
+					break;
+			}
+			if (definition < mpbots_spawns.spawns[spawn].definition_count)
+			{
+				mpbots_spawns.spawns[spawn].object_index = iterator.index;
+				mpbots_spawns.spawns[spawn].present_tick = now;
+				break;
+			}
+		}
+	}
+}
+
+/* port: the item lying at a spawn now (the one found this second, still
+there: no one's, not moved off; NONE for none) */
+static long mpbots_spawn_object(long spawn)
+{
+	long object_index = mpbots_spawns.spawns[spawn].object_index;
+	struct object_datum *object;
+
+	if (object_index == NONE)
+		return NONE;
+	object = object_try_and_get_and_verify_type(object_index, _object_mask_weapon | _object_mask_equipment);
+	if (!object || object->object.parent_object_index != NONE ||
+		mpbots_distance3d(&object->object.position, &mpbots_spawns.spawns[spawn].position) > 1.0f)
+	{
+		mpbots_spawns.spawns[spawn].object_index = NONE;
+		return NONE;
+	}
+	return object_index;
+}
+
+/* port: the tick a spawn's next item comes (game_engine_update_item_spawn:
+the next multiple of its period) */
+static long mpbots_spawn_next_tick(long spawn, long now)
+{
+	long period = mpbots_spawns.spawns[spawn].period_ticks;
+
+	return (now / period + 1) * period;
+}
+
+static void mpbots_powerups_find(void)
+{
+	struct object_iterator iterator;
+	long now = game_time_get();
+
+	if (mpbots_powerups.map_generation == mpbots_map_generation && mpbots_powerups.found_tick != NONE &&
+		now >= mpbots_powerups.found_tick && now - mpbots_powerups.found_tick < TICKS_PER_SECOND)
+	{
+		return;
+	}
+	mpbots_powerups.map_generation = mpbots_map_generation;
+	mpbots_powerups.found_tick = now;
+	mpbots_powerups.count = 0;
+	object_iterator_new(&iterator, _object_mask_equipment, 0);
+	while (object_iterator_next(&iterator) && mpbots_powerups.count < MPBOTS_MAXIMUM_POWERUPS)
+	{
+		struct item_datum *item = item_get(iterator.index);
+		short kind;
+
+		if (item->object.parent_object_index != NONE || !TEST_FLAG(item->object.flags, _object_connected_to_map_bit) ||
+			TEST_FLAG(item->item.flags, _item_attached_to_unit_bit))
+		{
+			continue;
+		}
+		kind = mpbots_powerup_kind(item->definition_index);
+		if (kind == _mpbots_powerup_none)
+			continue;
+		mpbots_powerups.items[mpbots_powerups.count].object_index = iterator.index;
+		mpbots_powerups.items[mpbots_powerups.count].kind = kind;
+		mpbots_powerups.items[mpbots_powerups.count].position = item->object.position;
+		mpbots_powerups.items[mpbots_powerups.count].surface_index = mpbots_surface_below(&item->object.position, NULL);
+		mpbots_powerups.count++;
+	}
 }
 
 /* ---------- the map */
@@ -2251,9 +2784,16 @@ void mpbots_initialize_for_new_map(void)
 	mpbots_globals.ladder_climbs = 0;
 	mpbots_globals.ladder_tries = 0;
 	csmemset(mpbots_globals.shortcut_through, 0, sizeof(mpbots_globals.shortcut_through));
+	csmemset(mpbots_globals.powerups_sought, 0, sizeof(mpbots_globals.powerups_sought));
+	csmemset(mpbots_globals.powerups_taken, 0, sizeof(mpbots_globals.powerups_taken));
+	mpbots_globals.bodies_restored = 0;
 	csmemset(&mpbots_globals.play, 0, sizeof(mpbots_globals.play));
 	/* (the skills from this level's difficulty table) */
 	mpbots_skills_built = FALSE;
+	mpbots_powerups.count = 0;
+	mpbots_powerups.found_tick = NONE;
+	mpbots_spawns.prepared = FALSE;
+	mpbots_spawns.count = 0;
 	mpbots_helper.helper_us = 0;
 	/* port: (the regions and hops: ai_nav.c) */
 	ai_nav_reset();
@@ -2393,9 +2933,9 @@ static void mpbots_helper_start(void)
 /* asks for a path from where the bot's unit is to its goal */
 
 /* port: a goal the bot finds no way to (ai_nav.c: no hop joins its
-region to the bot's): given up, and not gone for again a while - the
-game's goals rested from, an enemy's place, a roaming place (nor any near
-it) avoided */
+region to the bot's): given up, and not gone for again a while - an item
+left be, the game's goals rested from, an enemy's place, a roaming place
+(nor any near it) avoided */
 static void mpbots_goal_unreachable(struct mpbots_bot *bot, long now)
 {
 	mpbots_globals.play.goals_unreachable++;
@@ -2406,6 +2946,9 @@ static void mpbots_goal_unreachable(struct mpbots_bot *bot, long now)
 			ai_nav_region(mpbots_surface_below(&bot->last_position, NULL)));
 	switch (bot->goal_kind)
 	{
+	case _mpbots_goal_item:
+		mpbots_item_set_unreachable(bot, bot->item_index);
+		break;
 	case _mpbots_goal_objective:
 		bot->objective_rest_until_tick = now + TICKS_PER_SECOND * 10;
 		break;
@@ -2692,7 +3235,8 @@ static void mpbots_jump_shortcut(struct mpbots_bot *bot, struct mpbots_search *s
 	if (bot->jump_weighed_serial == bot->goal_serial || region == NONE || bot->hop_index != NONE ||
 		search->purpose != _mpbots_search_for_path ||
 		mpbots_distance3d(&search->goal_point, &bot->goal_point) > 0.5f ||
-		(bot->goal_kind != _mpbots_goal_objective && bot->goal_kind != _mpbots_goal_roam && bot->goal_kind != _mpbots_goal_enemy))
+		(bot->goal_kind != _mpbots_goal_objective && bot->goal_kind != _mpbots_goal_roam && bot->goal_kind != _mpbots_goal_enemy &&
+			bot->goal_kind != _mpbots_goal_item))
 	{
 		return;
 	}
@@ -3002,6 +3546,13 @@ static void mpbots_search_take(struct mpbots_bot *bot, boolean alive)
 			if (getenv("HALO_MPBOT_PATH_LOG"))
 				mpbots_search_log_failure(bot, search, reached);
 		}
+		/* (an item it finds no way to: another, and not this one a while) */
+		if (bot->goal_kind == _mpbots_goal_item && !reached && !bot->via_teleporter)
+		{
+			mpbots_item_set_unreachable(bot, bot->item_index);
+			bot->goal_kind = _mpbots_goal_none;
+			bot->path.valid = FALSE;
+		}
 		bot->path_tick = game_time_get();
 		/* port: the jumps and drops as shortcuts */
 		if (bot->path.valid && reached)
@@ -3217,6 +3768,7 @@ static void mpbots_set_goal(struct mpbots_bot *bot, short kind, real_point3d con
 	bot->goal_point = *point;
 	bot->goal_surface_index = surface_index;
 	bot->goal_tick = game_time_get();
+	bot->item_powerup = _mpbots_powerup_none;
 	bot->goal_serial++;
 	bot->path.valid = FALSE;
 	bot->path_failures = 0;
@@ -3479,8 +4031,446 @@ static boolean mpbots_ctf_goal(struct mpbots_bot *bot, struct player_datum *play
 	return FALSE;
 }
 
+/* port: a powerup to go for - a health pack when the bot's body is hurt
+(below its skill's mark: lower in a fight, where only the less hurt of the
+skilled leave it for one near; never for an easy bot in a fight), the most
+hurt going furthest; an overshield or camouflage near (nearer in a fight,
+and in a game with an objective) - the best of those lying on the map
+(mpbots_powerups), on ground below it, that no other bot nearer to it goes
+for, nor one it found no way to. The one it goes for kept while it lies
+there, the bot still wants it (a body not whole for a health pack) and its
+time is not up (the walk there and a little); one it stood at two seconds
+and did not get (its body whole by then, a pack another took first) left
+be a while, as one it finds no way to (mpbots_search_take). TRUE while it
+goes for one */
+static boolean mpbots_powerup_goal(struct mpbots_bot *bot, struct unit_datum *unit, real_point3d const *position, boolean fighting)
+{
+	struct mpbots_skill_definition const *skill = mpbots_skill_get(mpbots_globals.skill);
+	long now = game_time_get();
+	real body = unit->object.body_vitality;
+	real heal_below, best_score = REAL_MAX;
+	boolean objective_game, holding;
+	long index, best = NONE;
+	real_point3d ground;
+	long surface_index;
+
+	/* (the goal changed under it - a path's end short of it, three times
+	stuck, a teleporter's way that went nowhere - the powerup left be a
+	while, as one it found no way to: it was gone for every second before) */
+	if (bot->powerup_index != NONE &&
+		(bot->goal_kind != _mpbots_goal_item || bot->item_index != bot->powerup_index || bot->item_powerup == _mpbots_powerup_none))
+	{
+		struct object_datum *item = object_try_and_get_and_verify_type(bot->powerup_index, _object_mask_equipment);
+
+		if (item && item->object.parent_object_index == NONE && mpbots_distance3d(&item->object.position, position) > 1.5f)
+			mpbots_item_set_unreachable(bot, bot->powerup_index);
+		bot->powerup_index = NONE;
+	}
+	if (bot->goal_kind == _mpbots_goal_item && bot->item_powerup != _mpbots_powerup_none)
+	{
+		struct item_datum *item = (struct item_datum *)object_try_and_get_and_verify_type(bot->item_index, _object_mask_equipment);
+		real distance;
+
+		if (!item || item->object.parent_object_index != NONE)
+		{
+			/* (gone as the bot stood at it: taken) */
+			if (bot->item_last_distance < 1.5f)
+				mpbots_globals.powerups_taken[bot->item_powerup]++;
+			if (getenv("HALO_MPBOT_TRACE"))
+				platform_log("mpbots: trace bot %ld powerup %d gone, %.1f away, body %.2f", (long)(bot - mpbots_globals.bots) + 1,
+					(int)bot->item_powerup, bot->item_last_distance, body);
+			bot->goal_kind = _mpbots_goal_none;
+			bot->item_powerup = _mpbots_powerup_none;
+			return FALSE;
+		}
+		distance = mpbots_distance3d(&item->object.position, position);
+		bot->item_last_distance = distance;
+		if (getenv("HALO_MPBOT_POWERUP_LOG") && distance < 2.5f && !(now % 5))
+			platform_log("mpbots: powerup bot %ld kind %d at (%.2f %.2f %.2f) item (%.2f %.2f %.2f) %.2f away, goal %d path %d %d/%d",
+				(long)(bot - mpbots_globals.bots) + 1, (int)bot->item_powerup, position->x, position->y, position->z,
+				item->object.position.x, item->object.position.y, item->object.position.z, distance, (int)bot->goal_kind,
+				(int)bot->path.valid, (int)bot->path.step_index, (int)bot->path.step_count);
+		if (distance < 0.8f && !bot->item_arrived_tick)
+			bot->item_arrived_tick = now;
+		if (now < bot->item_deadline_tick && (!bot->item_arrived_tick || now - bot->item_arrived_tick < TICKS_PER_SECOND * 2) &&
+			(bot->item_powerup != _mpbots_powerup_health || body < 1.0f))
+		{
+			return TRUE;
+		}
+		/* (a health pack's body whole as it stood at it: taken, the pack
+		gone the tick after) */
+		if (bot->item_powerup == _mpbots_powerup_health && body >= 1.0f && distance < 1.5f)
+		{
+			mpbots_globals.powerups_taken[_mpbots_powerup_health]++;
+			bot->goal_kind = _mpbots_goal_none;
+			bot->item_powerup = _mpbots_powerup_none;
+			return FALSE;
+		}
+		if (getenv("HALO_MPBOT_TRACE"))
+			platform_log("mpbots: trace bot %ld powerup %d given up, %.1f away, body %.2f, %s", (long)(bot - mpbots_globals.bots) + 1,
+				(int)bot->item_powerup, distance, body, now >= bot->item_deadline_tick ? "late" :
+				bot->item_arrived_tick ? "stood at it" : "whole");
+		mpbots_item_set_unreachable(bot, bot->item_index);
+		bot->goal_kind = _mpbots_goal_none;
+		bot->item_powerup = _mpbots_powerup_none;
+		return FALSE;
+	}
+	if (now < bot->powerup_check_tick || mpbots_powerups.count <= 0)
+		return FALSE;
+	bot->powerup_check_tick = now + TICKS_PER_SECOND;
+	heal_below = fighting ? skill->heal_below_fighting : skill->heal_below;
+	objective_game = game_engine_get_variant()->game_engine_index != game_engine_slayer;
+	holding = FALSE;
+	for (index = 0; index < mpbots_powerups.count; index++)
+	{
+		long object_index = mpbots_powerups.items[index].object_index;
+		short kind = mpbots_powerups.items[index].kind;
+		real distance = mpbots_distance3d(&mpbots_powerups.items[index].position, position);
+		real reach, score;
+		long other_index;
+
+		if (mpbots_item_unreachable(bot, object_index))
+			continue;
+		/* port: (where the bot cannot get: Wizard's middle, Damnation's
+		ledges, before their jumps were known) */
+		if (!ai_nav_reachable(mpbots_surface_below(position, NULL), mpbots_powerups.items[index].surface_index, now))
+			continue;
+		/* (taken since the list was made) */
+		if (!object_try_and_get_and_verify_type(object_index, _object_mask_equipment) ||
+			object_get(object_index)->object.parent_object_index != NONE)
+		{
+			continue;
+		}
+		if (kind == _mpbots_powerup_health)
+		{
+			if (body >= heal_below)
+				continue;
+			/* (the more hurt, the further: 15 units in a fight, 45 out of
+			one, scored nearer by how hurt it is) */
+			reach = fighting ? 15.0f : 45.0f;
+			score = distance - (heal_below - body) * 40.0f;
+		}
+		else
+		{
+			/* port: (an overshield or camouflage at a spawn: the spawns' to
+			go for, mpbots_spawn_goal) */
+			if (mpbots_spawns.count > 0)
+				continue;
+			reach = fighting ? 10.0f : objective_game ? MIN(skill->powerup_reach, 12.0f) : skill->powerup_reach;
+			if (holding)
+				reach = MIN(reach, 6.0f);
+			score = distance - 6.0f;
+		}
+		if (distance > reach || score >= best_score)
+			continue;
+		/* (another bot going for it from nearer: its) */
+		for (other_index = 0; other_index < MPBOTS_MAXIMUM; other_index++)
+		{
+			struct mpbots_bot const *other = &mpbots_globals.bots[other_index];
+
+			if (other != bot && other->player_index != NONE && other->goal_kind == _mpbots_goal_item &&
+				other->item_index == object_index && other->item_last_distance < distance)
+			{
+				break;
+			}
+		}
+		if (other_index < MPBOTS_MAXIMUM)
+			continue;
+		best_score = score;
+		best = index;
+	}
+	if (best == NONE)
+		return FALSE;
+	surface_index = mpbots_surface_below(&mpbots_powerups.items[best].position, &ground);
+	if (surface_index == NONE)
+		return FALSE;
+	mpbots_set_goal(bot, _mpbots_goal_item, &ground, surface_index);
+	bot->item_index = mpbots_powerups.items[best].object_index;
+	bot->item_powerup = mpbots_powerups.items[best].kind;
+	bot->powerup_index = bot->item_index;
+	bot->item_last_distance = mpbots_distance3d(&mpbots_powerups.items[best].position, position);
+	bot->item_arrived_tick = 0;
+	mpbots_globals.powerups_sought[bot->item_powerup]++;
+	if (getenv("HALO_MPBOT_TRACE"))
+		platform_log("mpbots: trace bot %ld goes for powerup %d at (%.1f %.1f %.1f), %.1f away, body %.2f%s",
+			(long)(bot - mpbots_globals.bots) + 1, (int)bot->item_powerup, mpbots_powerups.items[best].position.x,
+			mpbots_powerups.items[best].position.y, mpbots_powerups.items[best].position.z, bot->item_last_distance, body,
+			fighting ? ", fighting" : "");
+	/* (the walk there - two units a second, the way half as long again -
+	and ten seconds more) */
+	bot->item_deadline_tick = now + TICKS_PER_SECOND * 10 + (long)(bot->item_last_distance * 0.75f * TICKS_PER_SECOND);
+	return TRUE;
+}
+
+/* port: what an item spawn's item is worth to the bot now (0: nothing): a
+weapon it does not hold, by how much better it is than the one it would
+drop (or none, a free hand); one it holds, its ammunition when low; an
+overshield or camouflage it has not on; a health pack hurt; grenades when
+it has none */
+static real mpbots_spawn_worth(struct mpbots_bot *bot, struct unit_datum *unit, long spawn)
+{
+	short kind = mpbots_spawns.spawns[spawn].kind;
+	long object_index = mpbots_spawn_object(spawn);
+	long definition = object_index != NONE ? object_get(object_index)->definition_index : mpbots_spawns.spawns[spawn].definitions[0];
+	short slot;
+
+	(void)bot;
+	switch (kind)
+	{
+	case _mpbots_spawn_overshield:
+		return unit->object.shield_vitality > 1.05f ? 0.0f : 10.0f;
+	case _mpbots_spawn_camouflage:
+		return TEST_FLAG(unit->unit.flags, _unit_active_camouflaged_bit) ? 0.0f : 7.0f;
+	case _mpbots_spawn_health:
+		return unit->object.body_vitality < 0.6f ? 6.0f * (1.0f - unit->object.body_vitality) : 0.0f;
+	case _mpbots_spawn_grenades:
+		return unit->unit.grenade_counts[0] + unit->unit.grenade_counts[1] <= 0 ? 2.0f : 0.0f;
+	case _mpbots_spawn_weapon:
+	case _mpbots_spawn_power:
+	{
+		real worst = REAL_MAX, value;
+		long held = 0;
+
+		for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+		{
+			long weapon_index = unit->unit.weapon_object_indices[slot];
+
+			if (weapon_index == NONE)
+				continue;
+			held++;
+			if (weapon_get(weapon_index)->definition_index == definition)
+				return mpbots_weapon_loaded(weapon_index) < 0.5f && kind == _mpbots_spawn_power ? 2.0f : 0.0f;
+			worst = MIN(worst, mpbots_weapon_keep(weapon_index));
+		}
+		value = (real)mpbots_weapon_value(definition) + (kind == _mpbots_spawn_power ? 3.0f : 0.0f);
+		/* (a free hand: the weapon over none) */
+		if (held < 2)
+			worst = MIN(worst, 4.0f);
+		return MAX(0.0f, value - worst);
+	}
+	}
+	return 0.0f;
+}
+
+/* port: the item spawns as players play them: a power weapon (rockets, the
+sniper rifle, the shotgun), an overshield or camouflage gone for across the
+map, a better weapon near, the spawn's next item timed - gone to when it
+comes (game_engine_update_item_spawn's period: known to the tick) and
+waited at (Slayer alone) - one bot of a team to a spawn (the nearer; two in
+a game without teams), contested by the other team's as players do. Weighed
+once a second, not while the bot carries the flag or the ball; in a game
+with an objective not by the attackers, and by the others only near (10
+units; a defender 6), in Slayer from across the map; the
+walk there straight, a quarter longer, at a run. TRUE when the bot goes for
+one (its goal set: the item, or the spawn's ground to wait at) */
+#define MPBOTS_SPAWN_RUN 2.2f
+static boolean mpbots_spawn_goal(struct mpbots_bot *bot, struct unit_datum *unit, real_point3d const *position, boolean fighting)
+{
+	long now = game_time_get(), spawn, best = NONE;
+	long bot_index = (long)(bot - mpbots_globals.bots);
+	struct player_datum *player = player_get(bot->player_index);
+	boolean teams = game_engine_has_teams();
+	boolean objective_game = game_engine_get_variant()->game_engine_index != game_engine_slayer;
+	real best_score = 0.0f, reach;
+	long start_surface_index;
+
+	if (bot->held_objective || !mpbots_spawns.count)
+	{
+		bot->plan_spawn = NONE;
+		return FALSE;
+	}
+	/* (the spawn it goes for: the item come, gone for; not yet, its ground,
+	waited at; taken, by it or another, done) */
+	if (bot->plan_spawn != NONE)
+	{
+		long spawn_index = bot->plan_spawn;
+		long object_index = mpbots_spawn_object(spawn_index);
+
+		/* (its goal given up meanwhile - no way there, stuck, an item it
+		finds no way to - or another goal: the plan dropped; given up, the
+		spawn left be a while) */
+		if (bot->goal_serial != bot->plan_serial || now > bot->plan_deadline_tick || bot->goal_kind == _mpbots_goal_none ||
+			(object_index != NONE && mpbots_item_unreachable(bot, object_index)))
+		{
+			if (now > bot->plan_deadline_tick || bot->goal_kind == _mpbots_goal_none ||
+				(object_index != NONE && mpbots_item_unreachable(bot, object_index)))
+			{
+				bot->plan_avoid_spawn = spawn_index;
+				bot->plan_avoid_until_tick = now + TICKS_PER_SECOND * 30;
+				if (++mpbots_spawns.spawns[spawn_index].failures >= 3 && !mpbots_spawns.spawns[spawn_index].taken)
+				{
+					mpbots_spawns.spawns[spawn_index].failures = 0;
+					mpbots_spawns.spawns[spawn_index].rest_until_tick = now + TICKS_PER_SECOND * 120;
+				}
+			}
+			bot->plan_spawn = NONE;
+		}
+		else if (object_index != NONE && bot->goal_kind == _mpbots_goal_item && bot->item_index == object_index &&
+			bot->item_first_press_tick >= bot->goal_tick && now - bot->item_first_press_tick > TICKS_PER_SECOND * 3)
+		{
+			/* (pressed for three seconds at it and not got: left be, as the
+			bots' look about for a weapon leaves one) */
+			mpbots_item_set_unreachable(bot, object_index);
+			bot->plan_avoid_spawn = spawn_index;
+			bot->plan_avoid_until_tick = now + TICKS_PER_SECOND * 30;
+			bot->plan_spawn = NONE;
+			bot->goal_kind = _mpbots_goal_none;
+			return FALSE;
+		}
+		else if (object_index != NONE)
+		{
+			if (bot->goal_kind != _mpbots_goal_item || bot->item_index != object_index)
+			{
+				mpbots_set_goal(bot, _mpbots_goal_item, &mpbots_spawns.spawns[spawn_index].ground, mpbots_spawns.spawns[spawn_index].surface_index);
+				bot->item_index = object_index;
+				bot->plan_serial = bot->goal_serial;
+			}
+			return TRUE;
+		}
+		else if (bot->goal_kind == _mpbots_goal_item && mpbots_distance3d(&mpbots_spawns.spawns[spawn_index].ground, position) < 1.5f)
+		{
+			/* (gone as the bot stood at it: taken) */
+			mpbots_spawns.spawns[spawn_index].taken++;
+			mpbots_globals.play.spawns_taken[mpbots_spawns.spawns[spawn_index].kind]++;
+			if (mpbots_spawns.spawns[spawn_index].kind == _mpbots_spawn_overshield)
+				mpbots_globals.powerups_taken[_mpbots_powerup_overshield]++;
+			else if (mpbots_spawns.spawns[spawn_index].kind == _mpbots_spawn_camouflage)
+				mpbots_globals.powerups_taken[_mpbots_powerup_camouflage]++;
+			bot->plan_spawn = NONE;
+			bot->goal_kind = _mpbots_goal_none;
+			return FALSE;
+		}
+		else if (bot->goal_kind == _mpbots_goal_item)
+		{
+			/* (taken by another before it came: done) */
+			bot->plan_spawn = NONE;
+			bot->goal_kind = _mpbots_goal_none;
+			return FALSE;
+		}
+		else
+		{
+			/* (waiting: at the spawn's ground until the next comes) */
+			if (bot->goal_kind != _mpbots_goal_roam)
+				bot->plan_spawn = NONE;
+			else
+				return TRUE;
+		}
+	}
+	if (now < bot->plan_check_tick)
+		return FALSE;
+	bot->plan_check_tick = now + TICKS_PER_SECOND + (bot_index % 5);
+	/* (a game with an objective: the bots go for it: with the spawns, the
+	bots that stopped for the weapons by their base took Blood Gulch's flag
+	half as often) */
+	if (objective_game)
+		return FALSE;
+	reach = 70.0f;
+	if (fighting)
+		reach = MIN(reach, 10.0f);
+	start_surface_index = mpbots_surface_below(position, NULL);
+	for (spawn = 0; spawn < mpbots_spawns.count; spawn++)
+	{
+		real worth, distance, eta, wait = 0.0f, score, spawn_reach = reach;
+		boolean present = mpbots_spawn_object(spawn) != NONE;
+		short kind = mpbots_spawns.spawns[spawn].kind;
+		long other_index;
+
+		if ((spawn == bot->plan_avoid_spawn && now < bot->plan_avoid_until_tick) || now < mpbots_spawns.spawns[spawn].rest_until_tick)
+			continue;
+		/* (by a goal given up a while ago) */
+		if (now < bot->avoid_until_tick && mpbots_distance3d(&mpbots_spawns.spawns[spawn].ground, &bot->avoid_point) < 3.0f)
+			continue;
+		/* (a better weapon of no power, a health pack, grenades: near; in a
+		game with an objective none - the bots' old look about for a better
+		weapon has them - and a power weapon only when it holds none) */
+		if (kind == _mpbots_spawn_weapon || kind == _mpbots_spawn_health || kind == _mpbots_spawn_grenades)
+		{
+			if (objective_game)
+				continue;
+			spawn_reach = MIN(spawn_reach, 15.0f);
+		}
+		distance = mpbots_distance3d(&mpbots_spawns.spawns[spawn].ground, position);
+		if (distance > spawn_reach)
+			continue;
+		worth = mpbots_spawn_worth(bot, unit, spawn);
+		if (worth <= (objective_game ? 3.0f : 0.5f))
+			continue;
+		if (present && mpbots_item_unreachable(bot, mpbots_spawns.spawns[spawn].object_index))
+			continue;
+		eta = distance * 1.25f / MPBOTS_SPAWN_RUN;
+		if (!present)
+		{
+			/* (timed: power weapons and powerups alone, coming before the bot
+			would have waited more than a few seconds there) */
+			wait = (real)(mpbots_spawn_next_tick(spawn, now) - now) / TICKS_PER_SECOND - eta;
+			if ((kind != _mpbots_spawn_power && kind != _mpbots_spawn_overshield && kind != _mpbots_spawn_camouflage) || wait > 6.0f ||
+				fighting || objective_game)
+			{
+				continue;
+			}
+			wait = MAX(wait, 0.0f);
+		}
+		score = worth * 4.0f - eta - wait * 0.7f;
+		if (score <= best_score)
+			continue;
+		if (!ai_nav_reachable(start_surface_index, mpbots_spawns.spawns[spawn].surface_index, now))
+			continue;
+		/* (one of a team a spawn, the nearer; two in a free-for-all) */
+		{
+			long others = 0;
+
+			for (other_index = 0; other_index < MPBOTS_MAXIMUM; other_index++)
+			{
+				struct mpbots_bot const *other = &mpbots_globals.bots[other_index];
+				struct player_datum *other_player;
+
+				if (other == bot || other->player_index == NONE || other->plan_spawn != spawn || other->unit_index == NONE)
+					continue;
+				other_player = player_try_and_get(other->player_index);
+				if (!other_player || (teams && other_player->team_index != player->team_index))
+					continue;
+				if (teams && mpbots_distance3d(&object_get(other->unit_index)->object.position, &mpbots_spawns.spawns[spawn].ground) < distance)
+					break;
+				others++;
+			}
+			if (other_index < MPBOTS_MAXIMUM || others >= (teams ? 1 : 2))
+				continue;
+		}
+		best_score = score;
+		best = spawn;
+	}
+	if (best == NONE)
+		return FALSE;
+	if (mpbots_spawn_object(best) != NONE)
+	{
+		mpbots_set_goal(bot, _mpbots_goal_item, &mpbots_spawns.spawns[best].ground, mpbots_spawns.spawns[best].surface_index);
+		bot->item_index = mpbots_spawns.spawns[best].object_index;
+	}
+	else
+	{
+		mpbots_set_goal(bot, _mpbots_goal_roam, &mpbots_spawns.spawns[best].ground, mpbots_spawns.spawns[best].surface_index);
+		mpbots_globals.play.spawn_waits++;
+	}
+	bot->plan_spawn = best;
+	bot->plan_serial = bot->goal_serial;
+	bot->plan_deadline_tick = now + TICKS_PER_SECOND * 12 +
+		(long)(mpbots_distance3d(&mpbots_spawns.spawns[best].ground, position) * 1.25f / MPBOTS_SPAWN_RUN * TICKS_PER_SECOND) +
+		(mpbots_spawns.spawns[best].object_index == NONE ? mpbots_spawn_next_tick(best, now) - now : 0);
+	mpbots_spawns.spawns[best].sought++;
+	mpbots_globals.play.spawns_sought[mpbots_spawns.spawns[best].kind]++;
+	if (mpbots_spawns.spawns[best].kind == _mpbots_spawn_overshield)
+		mpbots_globals.powerups_sought[_mpbots_powerup_overshield]++;
+	else if (mpbots_spawns.spawns[best].kind == _mpbots_spawn_camouflage)
+		mpbots_globals.powerups_sought[_mpbots_powerup_camouflage]++;
+	if (getenv("HALO_MPBOT_TRACE"))
+		platform_log("mpbots: trace bot %ld goes for spawn %ld (%s)%s, %.1f away, score %.1f", bot_index + 1, best + 1,
+			tag_get_name(mpbots_spawns.spawns[best].definitions[0]), mpbots_spawns.spawns[best].object_index == NONE ? ", to wait" : "",
+			(double)mpbots_distance3d(&mpbots_spawns.spawns[best].ground, position), (double)best_score);
+	return TRUE;
+}
+
 /* where the bot goes: the game's nav points for it, the enemy last seen, or
-about the map */
+about the map (port: or a powerup) */
 static void mpbots_choose_goal(struct mpbots_bot *bot, long player_index, real_point3d const *position, boolean fighting)
 {
 	real_point3d goals[8];
@@ -3488,6 +4478,16 @@ static void mpbots_choose_goal(struct mpbots_bot *bot, long player_index, real_p
 	long now = game_time_get();
 
 	bot->goal_exact = FALSE;
+	/* port: a health pack when hurt, an overshield or camouflage near: before
+	the game's goals, but for the flag or the ball it carries */
+	if (!bot->held_objective && mpbots_powerup_goal(bot, unit_get(player_get(player_index)->unit_index), position, fighting))
+		return;
+	/* port: the map's item spawns: a power weapon, an overshield, camouflage
+	(across the map in Slayer), a better weapon near; their next items timed */
+	if (mpbots_spawn_goal(bot, unit_get(player_get(player_index)->unit_index), position, fighting))
+	{
+		return;
+	}
 	/* (a while from the game's goals, which it found no way to) */
 	if (now < bot->objective_rest_until_tick)
 		goal_count = 0;
@@ -3530,6 +4530,45 @@ static void mpbots_choose_goal(struct mpbots_bot *bot, long player_index, real_p
 	{
 		mpbots_set_goal(bot, _mpbots_goal_enemy, &bot->target_last_position, bot->target_last_surface_index);
 		return;
+	}
+	/* a better weapon or a powerup near (looked for once a second; given up
+	after a while) */
+	if (bot->goal_kind == _mpbots_goal_item)
+	{
+		struct item_datum *item = (struct item_datum *)object_try_and_get_and_verify_type(bot->item_index,
+			_object_mask_weapon | _object_mask_equipment);
+
+		if (item && item->object.parent_object_index == NONE && now - bot->goal_tick < TICKS_PER_SECOND * 15 &&
+			(bot->item_first_press_tick < bot->goal_tick || now - bot->item_first_press_tick < TICKS_PER_SECOND * 3))
+		{
+			return;
+		}
+		/* (one it did not get, standing on it or not: left be a while, Rat
+		Race's team's bots stood on one a whole game) */
+		if (item && item->object.parent_object_index == NONE)
+		{
+			mpbots_item_set_unreachable(bot, bot->item_index);
+		}
+		bot->goal_kind = _mpbots_goal_none;
+		bot->item_check_tick = now + TICKS_PER_SECOND * 2;
+	}
+	if (now >= bot->item_check_tick)
+	{
+		long item_index = mpbots_find_item(bot, unit_get(player_get(player_index)->unit_index), position, fighting ? 8.0f : 20.0f);
+
+		bot->item_check_tick = now + TICKS_PER_SECOND;
+		if (item_index != NONE)
+		{
+			real_point3d ground;
+			long surface_index = mpbots_surface_below(&object_get(item_index)->object.position, &ground);
+
+			if (surface_index != NONE)
+			{
+				mpbots_set_goal(bot, _mpbots_goal_item, &ground, surface_index);
+				bot->item_index = item_index;
+				return;
+			}
+		}
 	}
 	if (bot->goal_kind != _mpbots_goal_roam || mpbots_distance2d(&bot->goal_point, position) < 1.5f ||
 		now - bot->goal_tick > TICKS_PER_SECOND * (bot->hunting ? 12 : 40))
@@ -3932,8 +4971,11 @@ static void mpbots_bot_reset(struct mpbots_bot *bot, long player_index, long bot
 	if (getenv("HALO_MPBOT_SEED"))
 		bot->random ^= (unsigned long)atol(getenv("HALO_MPBOT_SEED")) * 0x9E3779B9UL;
 	bot->strafe_sign = 1.0f;
+	bot->powerup_index = NONE;
 	bot->hop_index = NONE;
 	bot->hop_via = NONE;
+	bot->plan_spawn = NONE;
+	bot->plan_avoid_spawn = NONE;
 }
 
 /* a bot's tick: what it knows of itself, and the controls it builds */
@@ -4491,7 +5533,7 @@ static void mpbots_grenade_update(struct mpbots_bot *bot, struct mpbots_tick *ti
 }
 
 /* walking to the goal, looking where it goes; there, a look about (and the
-last bit straight onto a spot); a reload when no one is about */
+last bit straight onto a spot or an item); a reload when no one is about */
 static void mpbots_bot_walk(struct mpbots_bot *bot, struct mpbots_tick *tick)
 {
 	real direction;
@@ -4516,7 +5558,8 @@ static void mpbots_bot_walk(struct mpbots_bot *bot, struct mpbots_tick *tick)
 	else
 	{
 		bot->yaw += 2.0f * MPBOTS_DEGREES;
-		if (bot->goal_kind == _mpbots_goal_roam || bot->goal_kind == _mpbots_goal_enemy)
+		/* (port: not at a spawn it waits at for its next item) */
+		if ((bot->goal_kind == _mpbots_goal_roam && bot->plan_spawn == NONE) || bot->goal_kind == _mpbots_goal_enemy)
 			bot->goal_kind = _mpbots_goal_none;
 		/* (on to a spot that must be stood on) */
 		if (bot->goal_kind == _mpbots_goal_objective && bot->goal_exact &&
@@ -4525,6 +5568,19 @@ static void mpbots_bot_walk(struct mpbots_bot *bot, struct mpbots_tick *tick)
 			tick->move_direction = (real)atan2(bot->goal_point.y - tick->position.y, bot->goal_point.x - tick->position.x);
 			tick->moving = TRUE;
 			tick->throttle_scale = 0.5f;
+		}
+		/* (at an item: on to it) */
+		if (bot->goal_kind == _mpbots_goal_item)
+		{
+			struct object_datum *item = object_try_and_get_and_verify_type(bot->item_index, _object_mask_item);
+
+			if (item && mpbots_distance2d(&item->object.position, &tick->position) > 0.3f)
+			{
+				tick->move_direction = (real)atan2(item->object.position.y - tick->position.y,
+					item->object.position.x - tick->position.x);
+				tick->moving = TRUE;
+				tick->throttle_scale = 0.6f;
+			}
 		}
 	}
 	if (tick->weapon_index != NONE && mpbots_weapon_loaded(tick->weapon_index) < 0.4f &&
@@ -4593,12 +5649,19 @@ static real mpbots_weapon_for_range(long weapon_index, real distance)
 	return (real)kind->value * 0.1f + (kind->power ? 0.3f : 0.0f) + fit;
 }
 
-/* weapons: the other one when this one is empty. Port: in a fight, the one
+/* weapons: the other one when this one is empty; at the weapon it fetches,
+the action button (X) held, as a player holds it to swap a weapon (the swap:
+players_update_before_game's player_handle_weapon_swap), let go now and
+then, so that a second swap can follow a first. Port: in a fight, the one
 of its two that suits the distance (a shotgun close, a sniper rifle far, the
-rocket launcher not close up), a second and a half at least between changes */
+rocket launcher not close up), a second and a half at least between changes;
+at a weapon to pick up with both hands full, the one it keeps the less in
+hand first, so that the swap drops it (a player drops the assault rifle, not
+the rocket launcher) */
 static void mpbots_bot_weapons(struct mpbots_bot *bot, struct mpbots_tick *tick)
 {
 	short current_slot = tick->unit->unit.current_weapon_index;
+	boolean switching = FALSE;
 
 	if (tick->weapon_index != NONE && mpbots_weapon_empty(tick->weapon_index))
 	{
@@ -4611,6 +5674,7 @@ static void mpbots_bot_weapons(struct mpbots_bot *bot, struct mpbots_tick *tick)
 			if (slot != current_slot && other != NONE && !mpbots_weapon_empty(other))
 			{
 				tick->action->desired_weapon_index = slot;
+				switching = TRUE;
 				break;
 			}
 		}
@@ -4649,6 +5713,50 @@ static void mpbots_bot_weapons(struct mpbots_bot *bot, struct mpbots_tick *tick)
 			tick->action->desired_weapon_index = best_slot;
 			bot->weapon_switch_tick = tick->now;
 			mpbots_globals.play.range_switches++;
+			switching = TRUE;
+		}
+	}
+	if (bot->goal_kind == _mpbots_goal_item && !switching)
+	{
+		struct object_datum *item = object_try_and_get_and_verify_type(bot->item_index, _object_mask_weapon);
+
+		if (item && item->object.parent_object_index == NONE &&
+			mpbots_distance2d(&item->object.position, &tick->position) < 0.8f &&
+			fabs(item->object.position.z - tick->position.z) < 1.2f)
+		{
+			short slot, held = 0, drop_slot = NONE;
+			real drop_keep = REAL_MAX;
+
+			/* port: (both hands full: the one kept the less in hand first) */
+			for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+			{
+				long weapon_index = tick->unit->unit.weapon_object_indices[slot];
+
+				if (weapon_index == NONE)
+					continue;
+				held++;
+				if (mpbots_weapon_keep(weapon_index) < drop_keep)
+				{
+					drop_keep = mpbots_weapon_keep(weapon_index);
+					drop_slot = slot;
+				}
+			}
+			if (held >= 2 && drop_slot != NONE && drop_slot != current_slot)
+			{
+				tick->action->desired_weapon_index = drop_slot;
+				if (bot->item_press_tick != -1)
+					mpbots_globals.play.drop_choices++;
+				bot->item_press_tick = -1;
+				return;
+			}
+			if (bot->item_press_tick == -1)
+				bot->item_press_tick = 0;
+			if (tick->now - bot->item_press_tick > TICKS_PER_SECOND)
+				bot->item_press_tick = tick->now;
+			if (bot->item_first_press_tick < bot->goal_tick)
+				bot->item_first_press_tick = tick->now;
+			if (tick->now - bot->item_press_tick < TICKS_PER_SECOND / 2)
+				tick->flags |= FLAG(_unit_control_swap_weapons_bit);
 		}
 	}
 }
@@ -4698,6 +5806,9 @@ static void mpbots_goal_give_up(struct mpbots_bot *bot, struct mpbots_tick *tick
 	mpbots_globals.stuck_giveups++;
 	switch (bot->goal_kind)
 	{
+	case _mpbots_goal_item:
+		mpbots_item_set_unreachable(bot, bot->item_index);
+		break;
 	case _mpbots_goal_objective:
 		bot->objective_rest_until_tick = now + TICKS_PER_SECOND * 5;
 		break;
@@ -4896,6 +6007,13 @@ static void mpbots_bot_trace(struct mpbots_bot *bot, long bot_index, struct mpbo
 				bot->path.steps[step].point.x, bot->path.steps[step].point.y, bot->path.steps[step].point.z);
 		platform_log("mpbots: trace path%s%s", steps, bot->via_teleporter ? " to a teleporter" : "");
 	}
+	if (bot->goal_kind == _mpbots_goal_item && object_try_and_get(bot->item_index))
+	{
+		struct object_datum *item = object_get(bot->item_index);
+
+		platform_log("mpbots: trace item %s at (%.2f %.2f %.2f)", tag_get_name(item->definition_index),
+			item->object.position.x, item->object.position.y, item->object.position.z);
+	}
 	if (tick->weapon_index != NONE)
 	{
 		struct weapon_datum *weapon = weapon_get(tick->weapon_index);
@@ -5034,6 +6152,10 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 		bot->hop_index = NONE;
 		bot->hop_via = NONE;
 		bot->slow_ticks = 0;
+		bot->plan_spawn = NONE;
+		bot->last_body_vitality = tick.object->object.body_vitality;
+		bot->item_powerup = _mpbots_powerup_none;
+		bot->powerup_index = NONE;
 	}
 	/* port: (in a vehicle all the same - it gets into none itself - it is
 	where its unit is, and builds no controls but its look) */
@@ -5058,6 +6180,10 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 	if (vitality < bot->last_vitality - 0.01f)
 		bot->hurt_tick = tick.now;
 	bot->last_vitality = vitality;
+	/* port: its body restored (a body heals no other way: a health pack) */
+	if (tick.object->object.body_vitality > bot->last_body_vitality + 0.2f)
+		mpbots_globals.bodies_restored++;
+	bot->last_body_vitality = tick.object->object.body_vitality;
 
 	mpbots_profile_part(_mpbots_part_rest, &started);
 	mpbots_bot_look(bot, &tick);
@@ -5102,11 +6228,15 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 		mpbots_profile_part(_mpbots_part_fight, &started);
 
 		/* the goal, and the path to it (while fighting, only the game's
-		objective: towards it, still facing the enemy) */
-		if (!tick.fighting || bot->goal_kind == _mpbots_goal_objective)
+		objective or a weapon close by: towards it, still facing the enemy) */
+		if (!tick.fighting || bot->goal_kind == _mpbots_goal_objective || bot->goal_kind == _mpbots_goal_item)
 		{
 			mpbots_choose_goal(bot, bot->player_index, &tick.position, tick.fighting);
 		}
+		/* port: hurt in a fight: a health pack near, backed towards as it
+		fights */
+		else if (!bot->held_objective)
+			mpbots_powerup_goal(bot, tick.unit, &tick.position, TRUE);
 		mpbots_profile_part(_mpbots_part_goal, &started);
 		mpbots_search_take(bot, TRUE);
 		mpbots_profile_part(_mpbots_part_take, &started);
@@ -5115,12 +6245,22 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 			mpbots_bot_walk(bot, &tick);
 			mpbots_bot_yield(bot, bot_index, &tick);
 		}
-		else if (bot->goal_kind == _mpbots_goal_objective)
+		else if (bot->goal_kind == _mpbots_goal_objective || bot->goal_kind == _mpbots_goal_item)
 		{
 			real direction;
+			struct object_datum *item;
 
 			if (mpbots_follow_path(bot, tick.player->unit_index, &tick.position, &direction))
 				tick.move_direction = direction;
+			/* port: (at a powerup: on to it, still fighting) */
+			else if (bot->goal_kind == _mpbots_goal_item &&
+				(item = object_try_and_get_and_verify_type(bot->item_index, _object_mask_item)) != NULL &&
+				mpbots_distance2d(&item->object.position, &tick.position) > 0.3f)
+			{
+				tick.move_direction = (real)atan2(item->object.position.y - tick.position.y,
+					item->object.position.x - tick.position.x);
+				tick.moving = TRUE;
+			}
 		}
 		mpbots_profile_part(_mpbots_part_walk, &started);
 		mpbots_bot_weapons(bot, &tick);
@@ -5242,9 +6382,13 @@ static void mpbots_report(void)
 		(double)mpbots_helper.helper_us / (double)mpbots_globals.ticks, fired, hit, mpbots_globals.flag_grabs,
 		mpbots_globals.stand_visits, mpbots_globals.ball_grabs, line);
 	platform_log("mpbots: moves at tick %ld: stuck %ld (a low wall %ld, a tall one %ld, nothing %ld), goals given up %ld; "
+		"powerups gone for/taken: health %ld/%ld, overshield %ld/%ld, camouflage %ld/%ld; bodies restored %ld; "
 		"ladders %ld, gone to %ld, climbed %ld; teleporters %ld (through as the last way %ld, by chance %ld)",
 		now, mpbots_globals.stuck_events, mpbots_globals.stuck_low, mpbots_globals.stuck_tall, mpbots_globals.stuck_clear,
-		mpbots_globals.stuck_giveups, mpbots_globals.ladder_count,
+		mpbots_globals.stuck_giveups, mpbots_globals.powerups_sought[_mpbots_powerup_health],
+		mpbots_globals.powerups_taken[_mpbots_powerup_health], mpbots_globals.powerups_sought[_mpbots_powerup_overshield],
+		mpbots_globals.powerups_taken[_mpbots_powerup_overshield], mpbots_globals.powerups_sought[_mpbots_powerup_camouflage],
+		mpbots_globals.powerups_taken[_mpbots_powerup_camouflage], mpbots_globals.bodies_restored, mpbots_globals.ladder_count,
 		mpbots_globals.ladder_tries, mpbots_globals.ladder_climbs, mpbots_globals.teleporter_count - mpbots_globals.ladder_count,
 		mpbots_globals.shortcut_through[_mpbots_through_last_way],
 		mpbots_globals.shortcut_through[_mpbots_through_by_chance]);
@@ -5288,9 +6432,17 @@ static void mpbots_report(void)
 		mpbots_globals.play.trigger_ticks, mpbots_globals.play.hits_on_bots, (double)mpbots_globals.play.damage_to_bots,
 		mpbots_globals.play.hits_on_players, (double)mpbots_globals.play.damage_to_players,
 		mpbots_globals.play.player_hits_on_bots, (double)mpbots_globals.play.player_damage_to_bots);
-	platform_log("mpbots: items at tick %ld: weapons changed for the range %ld; "
-		"grenades: behind cover %ld, a group %ld, a vehicle %ld, a carrier %ld, a stick %ld, "
-		"middle range %ld, held back for a teammate %ld", now, mpbots_globals.play.range_switches,
+	platform_log("mpbots: items at tick %ld: spawns %ld; gone for/taken: power weapons %ld/%ld, weapons %ld/%ld, overshield %ld/%ld, "
+		"camouflage %ld/%ld, health %ld/%ld, grenades %ld/%ld; waited for the next %ld; weapons changed for the range %ld, "
+		"the one to drop chosen %ld; grenades: behind cover %ld, a group %ld, a vehicle %ld, a carrier %ld, a stick %ld, "
+		"middle range %ld, held back for a teammate %ld", now, mpbots_spawns.count,
+		mpbots_globals.play.spawns_sought[_mpbots_spawn_power], mpbots_globals.play.spawns_taken[_mpbots_spawn_power],
+		mpbots_globals.play.spawns_sought[_mpbots_spawn_weapon], mpbots_globals.play.spawns_taken[_mpbots_spawn_weapon],
+		mpbots_globals.play.spawns_sought[_mpbots_spawn_overshield], mpbots_globals.play.spawns_taken[_mpbots_spawn_overshield],
+		mpbots_globals.play.spawns_sought[_mpbots_spawn_camouflage], mpbots_globals.play.spawns_taken[_mpbots_spawn_camouflage],
+		mpbots_globals.play.spawns_sought[_mpbots_spawn_health], mpbots_globals.play.spawns_taken[_mpbots_spawn_health],
+		mpbots_globals.play.spawns_sought[_mpbots_spawn_grenades], mpbots_globals.play.spawns_taken[_mpbots_spawn_grenades],
+		mpbots_globals.play.spawn_waits, mpbots_globals.play.range_switches, mpbots_globals.play.drop_choices,
 		mpbots_globals.play.grenades_by_reason[_mpbots_grenade_reason_cover], mpbots_globals.play.grenades_by_reason[_mpbots_grenade_reason_group],
 		mpbots_globals.play.grenades_by_reason[_mpbots_grenade_reason_vehicle], mpbots_globals.play.grenades_by_reason[_mpbots_grenade_reason_carrier],
 		mpbots_globals.play.grenades_by_reason[_mpbots_grenade_reason_stick], mpbots_globals.play.grenades_by_reason[_mpbots_grenade_reason_range],
@@ -5350,6 +6502,10 @@ void mpbots_update_actions(struct player_action *actions)
 			unsigned long long scan_started = mpbots_profile.enabled > 0 ? mpbots_time_us() : 0;
 
 			mpbots_ground_memo_begin();
+			mpbots_powerups_find();
+			/* port: (once a second too: the found tick is the powerups') */
+			if (mpbots_powerups.found_tick == game_time_get())
+				mpbots_spawns_find();
 			/* port: the map's navigation (ai_nav.c: the walkable copy, the
 			regions and the jumps, a bounded step a tick, the ramps opened to
 			the searches) */
