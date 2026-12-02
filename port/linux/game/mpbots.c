@@ -113,6 +113,23 @@ What a bot does each tick, in a player's terms:
   climbable pipes) is left be. There is no other climbing: a stuck bot
   jumps and sidesteps as before (debug.txt's moves line counted what stood
   before stuck bots: low walls a jump clears were a few in a hundred).
+- Teleporters as shortcuts (port; mpbots_shortcut_weigh): a bot on foot whose
+  goal the walkable surfaces do reach walked there before, through no
+  teleporter however much shorter (Blood Gulch's, from beside each base's
+  flag out to the middle of the canyon; Battle Creek's between the bases).
+  Now, as a search to its goal answers, it weighs the map's teleporters
+  (each source flag with the first target of its channel, the one the game
+  sends a player to): the walk to an entrance and on from its exit against
+  the walk the search found; the best, 80% of the walk at most and 15 units
+  shorter, is weighed again with the walk from its exit measured by a search
+  of its own, and taken: the bot goes onto the entrance and on from where
+  it comes out. Never driving, never a defender, nor a bot on a side lane;
+  to the objective, a roaming place or an enemy last seen alone (items,
+  powerups and vehicles come first - a bot fresh from its base with a
+  vehicle near weighs none for its first ten seconds - a fight stops its
+  clock); two bots to a teleporter at most at once. One that fails a bot (not sent from its
+  entrance, or not come to in time) is left be thirty seconds, for the map
+  after three failures and none sent.
 - Regions, jumps and getting unstuck (port: ai_nav.c). The searches walk
   the AI's walkable surfaces alone; the bots know the level's regions (those
   surfaces joined across their edges, with the ramps and sills a biped walks
@@ -200,8 +217,9 @@ the bots stay the same from run to run). debug.txt has each minute of play's
 bot line: their ticks' time (us/tick), the searches and how many failed;
 port: and its moves line: the times a bot stood stuck and what was before
 it, the powerups gone for and taken, the bodies restored, the ladders and
-their climbs, the bots the teleporters sent as the last way or by chance,
-with its teleporters line (each teleporter's bots sent). The map's
+their climbs, the teleporters' shortcuts weighed, taken, gone through, failed
+and dropped (and the bots sent as the last way or by chance), with its
+teleporters line (each teleporter's bots sent and failures). The map's
 teleporters are logged once.
 */
 
@@ -347,6 +365,19 @@ saw no further from the turret than this; and the most turrets kept */
 #define MPBOTS_TURRET_REACH 12.0f
 #define MPBOTS_TURRET_RANGE 60.0f
 #define MPBOTS_MAXIMUM_TURRETS 16
+/* port: teleporters as shortcuts (mpbots_shortcut_weigh): taken when the way
+through (the walk to the entrance, and from the exit to the goal) is no more
+than this share of the walk, and this many units shorter at least; a bot
+weighs them again no sooner than this after (and not for the same goal);
+at most this many bots go for one teleporter at once */
+#define MPBOTS_SHORTCUT_SHARE 0.8f
+#define MPBOTS_SHORTCUT_GAIN 15.0f
+#define MPBOTS_SHORTCUT_WEIGH_SECONDS 5
+#define MPBOTS_SHORTCUT_BOTS 2
+/* port: a teleporter that failed a bot (it stood on the entrance and was
+not sent, or did not come to it in time) left be this long; one that
+failed three times and never sent a bot, left be for the map */
+#define MPBOTS_SHORTCUT_REST_SECONDS 30
 
 enum
 {
@@ -455,20 +486,34 @@ enum
 	_mpbots_search_done,
 };
 
-/* port: what a path search is for: the bot's path */
+/* port: what a path search is for: the bot's path, the walk from a
+teleporter's exit to the bot's goal (measured, not walked: mpbots_shortcut_
+weigh), or the bot's path to the teleporter's entrance it takes */
 enum
 {
 	_mpbots_search_for_path = 0,
+	_mpbots_search_for_exit,
+	_mpbots_search_for_entrance,
 	/* port: the bot's path to a hop's entrance (ai_nav.c: a jump, a drop,
 	a teleporter or a ladder on the way to a region its search does not
 	walk to) */
 	_mpbots_search_for_hop,
 };
 
+/* port: a bot's teleporter shortcut (mpbots_shortcut_weigh): none, the walk
+from its exit being measured, or on the way to its entrance */
+enum
+{
+	_mpbots_shortcut_none = 0,
+	_mpbots_shortcut_measuring,
+	_mpbots_shortcut_going,
+};
+
 /* port: how a bot came to go through a teleporter (debug.txt's census) */
 enum
 {
-	_mpbots_through_last_way = 0,
+	_mpbots_through_shortcut = 0,
+	_mpbots_through_last_way,
 	_mpbots_through_by_chance,
 	NUMBER_OF_BOTS_THROUGH,
 };
@@ -812,6 +857,29 @@ struct mpbots_bot
 	long via_step_off_until_tick;
 	real via_step_off_direction;
 	boolean ladder_jump;
+	/* port: a teleporter as a shortcut to a goal it could walk to
+	(mpbots_shortcut_weigh): how far along (_mpbots_shortcut_none ...), which
+	teleporter, for which goal (its serial, and where it was), the walk it
+	was weighed against (as little as it is, for a search that stopped
+	short), the way to its entrance as weighed (and whether a search to it
+	has said how far it is: taken once it has) and the walk from its exit,
+	measured; when it gives up going there, since when it stands on the
+	entrance (0 off it); and when it next weighs the teleporters, the goal it
+	last weighed them for */
+	short shortcut_phase;
+	long shortcut_index;
+	long shortcut_serial;
+	real_point3d shortcut_goal;
+	real shortcut_walk;
+	boolean shortcut_walk_short;
+	real shortcut_entrance;
+	boolean shortcut_entrance_known;
+	real shortcut_beyond;
+	long shortcut_tick;
+	long shortcut_deadline_tick;
+	long shortcut_on_tick;
+	long shortcut_weigh_tick;
+	long shortcut_weighed_serial;
 	/* its path ends short of the goal (the search found no way there: a
 	platform the walkable surfaces do not reach, Wizard's flags'); at its
 	end, straight on with jumps until then, and the game's goals left a
@@ -1004,15 +1072,19 @@ static struct
 		real climb_direction;
 		real top_z;
 		/* the times bots climbed it, and failed to (a climbable surface no
-		biped goes up, Damnation's: left be after three, none up it) */
+		biped goes up, Damnation's: left be after three, none up it); port: a
+		teleporter's, the times bots went for it as a shortcut and it failed
+		them (mpbots_shortcut_fail) */
 		long climbs;
 		long failures;
 		/* port: a teleporter's channel (its source flag's team index), the
-		exit's ground and surface (the hop's exit: ai_nav.c), and the times it
-		sent a bot, by how the bot came to it (debug.txt) */
+		exit's ground and surface (where a search measures the walk on from:
+		mpbots_shortcut_weigh), when it is gone for again after a failure, and
+		the times it sent a bot, by how the bot came to it (debug.txt) */
 		short channel;
 		real_point3d exit_ground;
 		long exit_surface_index;
+		long rest_until_tick;
 		long through[NUMBER_OF_BOTS_THROUGH];
 	} teleporters[MPBOTS_MAXIMUM_TELEPORTERS];
 	struct mpbots_bot bots[MPBOTS_MAXIMUM];
@@ -1096,9 +1168,18 @@ static struct
 	long ladder_count;
 	long ladder_tries;
 	long ladder_climbs;
-	/* port: the bots the teleporters sent through, by how they came (the
-	last way to a goal the walkable surfaces do not reach, by chance) */
+	/* port: the teleporters as shortcuts (mpbots_shortcut_weigh): the map's
+	teleporters (not the ladders), the walks from an exit measured, the
+	shortcuts taken, the bots sent through by how they came (a shortcut, the
+	last way to a goal the walkable surfaces do not reach, by chance), those
+	that failed (mpbots_shortcut_fail), and those dropped on the way (another
+	goal, a vehicle, the entrance further than it was weighed) */
+	long teleporter_shortcuts;
+	long shortcut_measures;
+	long shortcut_takes;
 	long shortcut_through[NUMBER_OF_BOTS_THROUGH];
+	long shortcut_failures;
+	long shortcut_drops;
 	/* port: the powerups bots went for and took (by kind), and the times a
 	bot's body was restored (a health pack, gone for or walked over) */
 	long powerups_sought[NUMBER_OF_BOTS_POWERUPS];
@@ -2885,6 +2966,7 @@ static void mpbots_prepare_ladders(struct collision_bsp const *bsp)
 		}
 		if (foot_surface == NONE || landing_surface == NONE)
 			continue;
+		/* (no shortcut: mpbots_shortcut_weigh takes teleporters alone) */
 		csmemset(&mpbots_globals.teleporters[teleporter], 0, sizeof(mpbots_globals.teleporters[teleporter]));
 		mpbots_globals.teleporters[teleporter].exit_surface_index = NONE;
 		mpbots_globals.teleporters[teleporter].entrance = foot;
@@ -2943,9 +3025,10 @@ static void mpbots_prepare_map(void)
 	first find_netgame_flags finds - so a channel with more exits than one
 	sends every player to its first, and so the bots know it. A two-way
 	teleporter is two sources, each with the other's channel; a one-way one
-	a source alone, its target no entrance. Each logged, its exit's ground
-	with it) */
+	a source alone, its target no entrance. Each logged, a shortcut's
+	exit's ground with it) */
 	mpbots_globals.teleporter_count = 0;
+	mpbots_globals.teleporter_shortcuts = 0;
 	for (index = 0; index < scenario->netgame_flags.count && mpbots_globals.teleporter_count < MPBOTS_MAXIMUM_TELEPORTERS; index++)
 	{
 		struct scenario_netgame_flag *source =
@@ -2983,13 +3066,15 @@ static void mpbots_prepare_map(void)
 			continue;
 		}
 		mpbots_globals.teleporter_count++;
+		if (mpbots_globals.teleporters[teleporter].exit_surface_index != NONE)
+			mpbots_globals.teleporter_shortcuts++;
 		platform_log("mpbots: teleporter %ld at (%.1f %.1f %.1f) to (%.1f %.1f %.1f) channel %d, %.0f units%s%s",
 			teleporter + 1, source->position.x, source->position.y, source->position.z,
 			mpbots_globals.teleporters[teleporter].exit.x, mpbots_globals.teleporters[teleporter].exit.y,
 			mpbots_globals.teleporters[teleporter].exit.z, (int)source->team_index,
 			(double)mpbots_distance3d(&source->position, &mpbots_globals.teleporters[teleporter].exit),
 			exits > 1 ? " (the first of the channel's exits, as the game sends a player)" : "",
-			mpbots_globals.teleporters[teleporter].exit_surface_index == NONE ? " (its exit on no ground)" : "");
+			mpbots_globals.teleporters[teleporter].exit_surface_index == NONE ? " (its exit on no ground: no shortcut)" : "");
 	}
 	for (index = 0; index < scenario->players.count; index += 2)
 	{
@@ -3180,7 +3265,12 @@ void mpbots_initialize_for_new_map(void)
 	mpbots_globals.ladder_count = 0;
 	mpbots_globals.ladder_climbs = 0;
 	mpbots_globals.ladder_tries = 0;
+	mpbots_globals.teleporter_shortcuts = 0;
+	mpbots_globals.shortcut_measures = 0;
+	mpbots_globals.shortcut_takes = 0;
 	csmemset(mpbots_globals.shortcut_through, 0, sizeof(mpbots_globals.shortcut_through));
+	mpbots_globals.shortcut_failures = 0;
+	mpbots_globals.shortcut_drops = 0;
 	csmemset(mpbots_globals.powerups_sought, 0, sizeof(mpbots_globals.powerups_sought));
 	csmemset(mpbots_globals.powerups_taken, 0, sizeof(mpbots_globals.powerups_taken));
 	mpbots_globals.bodies_restored = 0;
@@ -3340,6 +3430,10 @@ static void mpbots_helper_start(void)
 	platform_log("mpbots: path searches %s", mpbots_helper.synchronous ? "in the tick" : "on a helper thread");
 }
 
+/* port: (teleporters as shortcuts, below) */
+static boolean mpbots_shortcut_same_goal(struct mpbots_bot *bot, real_point3d const *position);
+static void mpbots_shortcut_drop(struct mpbots_bot *bot, char const *why);
+
 /* asks for a path from where the bot's unit is to its goal */
 static void mpbots_vehicle_forget(struct mpbots_bot *bot);
 static void mpbots_vehicle_avoid(struct mpbots_bot *bot, long vehicle_index, long ticks);
@@ -3460,8 +3554,9 @@ static void mpbots_search_ask(struct mpbots_bot *bot, long unit_index)
 		return;
 	}
 	/* port: a goal in another region: the way there by the hops, the first
-	hop's entrance searched for (none: the goal given up) */
-	if (vehicle_index == NONE && !bot->via_teleporter &&
+	hop's entrance searched for (none: the goal given up); not while a
+	teleporter shortcut is under way (its goal is in the bot's region) */
+	if (vehicle_index == NONE && bot->shortcut_phase == _mpbots_shortcut_none && !bot->via_teleporter &&
 		!mpbots_hop_choose(bot, start_surface_index, &start))
 	{
 		return;
@@ -3478,8 +3573,28 @@ static void mpbots_search_ask(struct mpbots_bot *bot, long unit_index)
 	search->goal_point = bot->goal_point;
 	search->goal_surface_index = bot->goal_surface_index;
 	search->purpose = _mpbots_search_for_path;
+	/* port: a teleporter as a shortcut (mpbots_shortcut_weigh), for this goal
+	on foot alone: the walk from its exit to the goal measured (the bot
+	walks its path meanwhile), then the bot's path to its entrance */
+	if (bot->shortcut_phase != _mpbots_shortcut_none &&
+		(vehicle_index != NONE || !mpbots_shortcut_same_goal(bot, &start)))
+	{
+		mpbots_shortcut_drop(bot, vehicle_index != NONE ? "riding" : "another goal");
+	}
+	if (bot->shortcut_phase == _mpbots_shortcut_measuring)
+	{
+		search->purpose = _mpbots_search_for_exit;
+		search->start_point = mpbots_globals.teleporters[bot->shortcut_index].exit_ground;
+		search->start_surface_index = mpbots_globals.teleporters[bot->shortcut_index].exit_surface_index;
+	}
+	else if (bot->shortcut_phase == _mpbots_shortcut_going)
+	{
+		search->purpose = _mpbots_search_for_entrance;
+		search->goal_point = mpbots_globals.teleporters[bot->shortcut_index].entrance;
+		search->goal_surface_index = mpbots_globals.teleporters[bot->shortcut_index].entrance_surface_index;
+	}
 	/* port: to the hop's entrance (ai_nav.c) */
-	if (bot->hop_index != NONE && ai_nav_hop_get(bot->hop_index))
+	else if (bot->hop_index != NONE && ai_nav_hop_get(bot->hop_index))
 	{
 		search->purpose = _mpbots_search_for_hop;
 		search->goal_point = ai_nav_hop_get(bot->hop_index)->entrance;
@@ -3576,9 +3691,18 @@ static boolean mpbots_search_teleporter(struct mpbots_bot *bot, struct mpbots_se
 		real beyond = mpbots_distance3d(&mpbots_globals.teleporters[index].exit, &search->goal_point);
 		real cost;
 
-		/* port: (a ladder no bot got up, tried three times: none) */
+		/* port: (a ladder no bot got up, tried three times: none; and a
+		teleporter that failed bots three times as a shortcut and never sent
+		one: mpbots_shortcut_fail) */
 		if (mpbots_globals.teleporters[index].ladder && mpbots_globals.teleporters[index].failures >= 3 &&
 			!mpbots_globals.teleporters[index].climbs)
+		{
+			continue;
+		}
+		if (!mpbots_globals.teleporters[index].ladder && mpbots_globals.teleporters[index].failures >= 3 &&
+			!mpbots_globals.teleporters[index].through[_mpbots_through_shortcut] &&
+			!mpbots_globals.teleporters[index].through[_mpbots_through_last_way] &&
+			!mpbots_globals.teleporters[index].through[_mpbots_through_by_chance])
 		{
 			continue;
 		}
@@ -3621,6 +3745,110 @@ static boolean mpbots_search_teleporter(struct mpbots_bot *bot, struct mpbots_se
 	return TRUE;
 }
 
+/* ---------- port: teleporters as shortcuts
+
+A goal the walkable surfaces reach was walked to the whole way, through no
+teleporter however much shorter it was (Blood Gulch's, from beside each
+base's flag out to the middle of the canyon, half the way to the other base;
+Battle Creek's between the bases). Now a bot on foot weighs the map's
+teleporters as a search to its goal answers: the walk (the search's own, the
+surfaces' entry points apart; as near as it came and on in a straight line,
+for a search that stopped short) against the way through one - the walk to
+its entrance (the same search's, when it came to it; else a straight line,
+as short as it can be) and from its exit on to the goal (a straight line
+first). The one whose way through is least, 80% of the walk at most and 15
+units shorter at least, is weighed again with the walk from its exit
+measured: a search from the exit's ground to the goal (the bot walks its
+path meanwhile; nothing of it is walked). Still as short, the bot takes it
+(an entrance weighed by a straight line, once its first search there says
+how far it is, and it is still short enough): its searches go to the
+entrance, it walks onto it as onto the last way's (mpbots_search_teleporter:
+the path's end, then onto the flag), and goes on from where it comes out
+with a new search (no teleporter weighed again for that goal). Not for every
+bot, nor every goal: on foot alone (a vehicle does not go through: a driver
+drives on, and getting out is the vehicle's to weigh); to the game's
+objective, a roaming place or an enemy last seen (an item or a vehicle is
+near, and comes first; a fight goes on first, its clock stopped; a bot fresh
+from its base with a vehicle near weighs them once its ten fresh seconds are
+over, its base's vehicles weighed first); never a defender (mpbots_roles.c: it
+keeps about its flag, or its hill), nor a bot on a side lane (mpbots_routes.c:
+the lanes spread a team out, the teleporter would gather it again); two bots
+at most go for one teleporter at once, and a bot weighs them once a goal,
+five seconds apart at least. A teleporter that fails a bot - it stood on the
+entrance two seconds and was not sent (another player on the exit blocks it:
+game_engine.c), or did not come to it in time (the walk there at a slow
+pace, and eight seconds), or its search finds no way to the entrance
+(Damnation's upper one, from below) - is left be thirty seconds by every
+bot, and one that failed three times and never sent a bot, for the map (the
+last way too, as a ladder no bot got up). debug.txt has the map's
+teleporters, each shortcut taken, each bot sent and each failure, and each
+minute's census in the moves line and the teleporters line (each
+teleporter's bots sent, by how they came to it: a shortcut, the last way, or
+by chance) */
+
+/* whether bots take teleporters as shortcuts (HALO_MPBOT_SHORTCUTS=0: never,
+the bots as before, for a comparison) */
+static boolean mpbots_shortcuts_enabled(void)
+{
+	static int enabled = -1;
+
+	if (enabled < 0)
+	{
+		char const *setting = getenv("HALO_MPBOT_SHORTCUTS");
+
+		enabled = setting && setting[0] && !atoi(setting) ? 0 : 1;
+	}
+	return enabled != 0;
+}
+
+/* the goals a shortcut is taken to: the game's objective (a vantage point
+too), a roaming place, an enemy last seen */
+static boolean mpbots_shortcut_goal_kind(struct mpbots_bot const *bot)
+{
+	return bot->goal_kind == _mpbots_goal_objective || bot->goal_kind == _mpbots_goal_roam ||
+		bot->goal_kind == _mpbots_goal_enemy;
+}
+
+/* whether the way through (to the entrance and from the exit) is short
+enough against the walk */
+static boolean mpbots_shortcut_pays(real walk, real through)
+{
+	return through <= walk * MPBOTS_SHORTCUT_SHARE && walk - through >= MPBOTS_SHORTCUT_GAIN;
+}
+
+/* whether the bot's goal is still the one its shortcut was taken for: the
+same, or one of the kinds a shortcut is taken to that moved a little (an
+enemy last seen further on, the ball's carrier, another roaming place
+beside it), or moved further and the teleporter still clearly short of the
+way there in straight lines (the walk there as short as it can be: the
+enemy chased on through it); the shortcut then for it */
+static boolean mpbots_shortcut_same_goal(struct mpbots_bot *bot, real_point3d const *position)
+{
+	real_point3d const *entrance = &mpbots_globals.teleporters[bot->shortcut_index].entrance;
+	real_point3d const *exit = &mpbots_globals.teleporters[bot->shortcut_index].exit_ground;
+
+	if (!mpbots_shortcut_goal_kind(bot))
+		return FALSE;
+	if (bot->goal_serial == bot->shortcut_serial)
+		return TRUE;
+	if (mpbots_distance3d(&bot->goal_point, &bot->shortcut_goal) > 8.0f &&
+		!mpbots_shortcut_pays(mpbots_distance3d(position, &bot->goal_point),
+			mpbots_distance3d(position, entrance) + mpbots_distance3d(exit, &bot->goal_point)))
+	{
+		return FALSE;
+	}
+	bot->shortcut_serial = bot->goal_serial;
+	bot->shortcut_goal = bot->goal_point;
+	return TRUE;
+}
+
+/* (debug: HALO_MPBOT_SHORTCUT_LOG) a goal's kind */
+static char const *mpbots_goal_kind_name(short kind)
+{
+	return kind == _mpbots_goal_objective ? " (objective)" : kind == _mpbots_goal_roam ? " (roaming)" :
+		kind == _mpbots_goal_enemy ? " (an enemy)" : "";
+}
+
 /* the times a teleporter sent a bot, however it came to it */
 static long mpbots_teleporter_sent(long index)
 {
@@ -3629,6 +3857,33 @@ static long mpbots_teleporter_sent(long index)
 	for (kind = 0; kind < NUMBER_OF_BOTS_THROUGH; kind++)
 		sent += mpbots_globals.teleporters[index].through[kind];
 	return sent;
+}
+
+/* whether a teleporter is one to go for as a shortcut now: a teleporter
+(not a ladder) whose exit is on the level's ground, not left be */
+static boolean mpbots_shortcut_usable(long index, long now)
+{
+	return !mpbots_globals.teleporters[index].ladder && mpbots_globals.teleporters[index].exit_surface_index != NONE &&
+		now >= mpbots_globals.teleporters[index].rest_until_tick &&
+		!(mpbots_globals.teleporters[index].failures >= 3 && !mpbots_teleporter_sent(index));
+}
+
+/* the bots going for a teleporter as a shortcut (or weighing it), but one */
+static long mpbots_shortcut_claimers(long index, struct mpbots_bot const *except)
+{
+	long bot_index, count = 0;
+
+	for (bot_index = 0; bot_index < MPBOTS_MAXIMUM; bot_index++)
+	{
+		struct mpbots_bot const *other = &mpbots_globals.bots[bot_index];
+
+		if (other != except && other->player_index != NONE && other->shortcut_phase != _mpbots_shortcut_none &&
+			other->shortcut_index == index)
+		{
+			count++;
+		}
+	}
+	return count;
 }
 
 /* how far a search walked to a surface it came to, and on to the point on
@@ -3643,6 +3898,73 @@ static real mpbots_search_walk(struct path_state const *state, long surface_inde
 		return -1.0f;
 	return state->node_list[node_index].path_distance_from_origin +
 		mpbots_distance3d(&state->node_list[node_index].entry_point, point);
+}
+
+/* the shortcut let go (another goal, riding, another teleporter, its
+searches to the entrance unanswered): the bot's path to its goal again, the
+teleporters not weighed again for this goal */
+static void mpbots_shortcut_drop(struct mpbots_bot *bot, char const *why)
+{
+	if (bot->shortcut_phase == _mpbots_shortcut_none)
+		return;
+	if (bot->shortcut_phase == _mpbots_shortcut_going && bot->shortcut_entrance_known)
+	{
+		mpbots_globals.shortcut_drops++;
+		platform_log("mpbots: bot %ld off teleporter %ld (%s) after %.0f s", (long)(bot - mpbots_globals.bots) + 1,
+			bot->shortcut_index + 1, why, (double)(game_time_get() - bot->shortcut_tick) / TICKS_PER_SECOND);
+	}
+	if (bot->shortcut_phase == _mpbots_shortcut_going)
+	{
+		if (bot->via_teleporter && bot->via_index == bot->shortcut_index)
+			bot->via_teleporter = FALSE;
+		bot->path.valid = FALSE;
+	}
+	bot->shortcut_phase = _mpbots_shortcut_none;
+	bot->shortcut_weighed_serial = bot->goal_serial;
+}
+
+/* the teleporter failed the bot (not sent from its entrance, or not come to
+in time): left be a while by every bot (for the map after three failures,
+none sent), the bot on to its goal on foot */
+static void mpbots_shortcut_fail(struct mpbots_bot *bot, char const *why, long now)
+{
+	long index = bot->shortcut_index;
+
+	mpbots_globals.teleporters[index].failures++;
+	mpbots_globals.teleporters[index].rest_until_tick = now + TICKS_PER_SECOND * MPBOTS_SHORTCUT_REST_SECONDS;
+	mpbots_globals.shortcut_failures++;
+	platform_log("mpbots: teleporter %ld failed bot %ld (%s) after %.0f s: left be %s", index + 1,
+		(long)(bot - mpbots_globals.bots) + 1, why, (double)(now - bot->shortcut_tick) / TICKS_PER_SECOND,
+		mpbots_shortcut_usable(index, mpbots_globals.teleporters[index].rest_until_tick) ? "a while" : "for the map");
+	if (bot->via_teleporter && bot->via_index == index)
+		bot->via_teleporter = FALSE;
+	bot->shortcut_phase = _mpbots_shortcut_none;
+	bot->shortcut_weighed_serial = bot->goal_serial;
+	bot->path.valid = FALSE;
+	bot->path_tick = now - TICKS_PER_SECOND;
+}
+
+/* whether bots take vehicles and one a bot may drive is near (25 units:
+its base's), not destroyed nor closed to players */
+static boolean mpbots_shortcut_vehicle_near(real_point3d const *position)
+{
+	struct object_iterator iterator;
+
+	if (!mpbots_vehicles_enabled())
+		return FALSE;
+	object_iterator_new(&iterator, _object_mask_vehicle, 0);
+	while (object_iterator_next(&iterator))
+	{
+		struct unit_datum *vehicle = unit_get(iterator.index);
+
+		if (!TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) &&
+			!TEST_FLAG(vehicle->unit.flags, _unit_not_enterable_by_player_bit) && mpbots_vehicle_drivable(iterator.index) &&
+			mpbots_distance2d(&vehicle->object.position, position) < 25.0f)
+		{
+			return TRUE;
+		}
+	}
+	return FALSE;
 }
 
 /* port: a search for the bot's path answered, the goal reached in it: the
@@ -3703,9 +4025,194 @@ static void mpbots_jump_shortcut(struct mpbots_bot *bot, struct mpbots_search *s
 	bot->path_tick = now - TICKS_PER_SECOND * 4 - 1;
 }
 
+/* a search for the bot's path answered: the teleporters weighed against the
+walk it found (above), the best one's exit measured next. Its path stands
+meanwhile */
+static void mpbots_shortcut_weigh(struct mpbots_bot *bot, struct mpbots_search *search, boolean reached)
+{
+	struct path_state const *state = &search->state_memory;
+	long bot_index = (long)(bot - mpbots_globals.bots);
+	long now = game_time_get(), index, best = NONE;
+	real walk, best_through = REAL_MAX, best_entrance = 0.0f;
+	boolean best_known = FALSE;
+
+	if (!mpbots_globals.teleporter_shortcuts || !mpbots_shortcuts_enabled() || bot->shortcut_phase != _mpbots_shortcut_none ||
+		search->purpose != _mpbots_search_for_path || search->radius > MPBOTS_PATH_RADIUS || !mpbots_shortcut_goal_kind(bot) ||
+		bot->goal_serial == bot->shortcut_weighed_serial || now < bot->shortcut_weigh_tick)
+	{
+		return;
+	}
+	/* (the search went to the goal itself; a bot fresh from its base with a
+	vehicle about weighs them once the vehicles are weighed, its base's
+	first: mpbots_vehicle_consider, a teleporter beside its flag taken at once
+	would leave them all behind - Blood Gulch's) */
+	if (mpbots_distance3d(&search->goal_point, &bot->goal_point) > 0.5f ||
+		(now - bot->spawn_tick < TICKS_PER_SECOND * MPBOTS_VEHICLE_FRESH_SECONDS && mpbots_shortcut_vehicle_near(&search->start_point)))
+	{
+		return;
+	}
+	bot->shortcut_weigh_tick = now + TICKS_PER_SECOND * MPBOTS_SHORTCUT_WEIGH_SECONDS;
+	bot->shortcut_weighed_serial = bot->goal_serial;
+	/* (the walk: to the goal, else as near as the search came and on in a
+	straight line - one stopped short, or out of nodes: Blood Gulch's from
+	base to base takes more surfaces than a search holds; a search spent,
+	the goal on ground it does not walk to, is the last way's, mpbots_search_
+	teleporter) */
+	if (reached)
+		walk = mpbots_search_walk(state, search->goal_surface_index, &search->goal_point);
+	else if ((state->heap_count > 1 || state->node_count >= PATH_NODE_LIST_SIZE) && state->closest_node_index >= 0 &&
+		state->closest_node_index < state->node_count)
+		walk = state->node_list[state->closest_node_index].path_distance_from_origin + state->closest_distance;
+	else
+		return;
+	if (walk < MPBOTS_SHORTCUT_GAIN * 2.0f)
+		return;
+	for (index = 0; index < mpbots_globals.teleporter_count; index++)
+	{
+		real entrance, through;
+		boolean known;
+
+		if (!mpbots_shortcut_usable(index, now) || mpbots_shortcut_claimers(index, bot) >= MPBOTS_SHORTCUT_BOTS)
+			continue;
+		/* (an exit where the bot is: no way on) */
+		if (mpbots_distance3d(&mpbots_globals.teleporters[index].exit_ground, &search->start_point) < 8.0f)
+			continue;
+		entrance = mpbots_search_walk(state, mpbots_globals.teleporters[index].entrance_surface_index,
+			&mpbots_globals.teleporters[index].entrance);
+		known = entrance >= 0.0f;
+		if (!known)
+			entrance = mpbots_distance3d(&search->start_point, &mpbots_globals.teleporters[index].entrance);
+		through = entrance + mpbots_distance3d(&mpbots_globals.teleporters[index].exit_ground, &search->goal_point);
+		/* (debug) HALO_MPBOT_SHORTCUT_LOG=1: each teleporter weighed */
+		if (getenv("HALO_MPBOT_SHORTCUT_LOG"))
+		{
+			platform_log("mpbots: shortcut bot %ld from (%.1f %.1f %.1f) to (%.1f %.1f %.1f)%s: the walk %.0f%s, teleporter %ld "
+				"%.0f to it%s and %.0f on: %s", bot_index + 1, search->start_point.x, search->start_point.y,
+				search->start_point.z, search->goal_point.x, search->goal_point.y, search->goal_point.z,
+				mpbots_goal_kind_name(bot->goal_kind), (double)walk, reached ? "" : " (short)", index + 1, (double)entrance,
+				known ? "" : " (straight)", (double)(through - entrance), mpbots_shortcut_pays(walk, through) ? "pays" : "no");
+		}
+		if (mpbots_shortcut_pays(walk, through) && through < best_through)
+		{
+			best = index;
+			best_through = through;
+			best_entrance = entrance;
+			best_known = known;
+		}
+	}
+	if (best == NONE)
+		return;
+	bot->shortcut_phase = _mpbots_shortcut_measuring;
+	bot->shortcut_index = best;
+	bot->shortcut_serial = bot->goal_serial;
+	bot->shortcut_goal = bot->goal_point;
+	bot->shortcut_walk = walk;
+	bot->shortcut_walk_short = !reached;
+	bot->shortcut_entrance = best_entrance;
+	bot->shortcut_entrance_known = best_known;
+	bot->shortcut_tick = now;
+	/* (the measuring search asked next tick; given up if not answered in
+	ten seconds) */
+	bot->shortcut_deadline_tick = now + TICKS_PER_SECOND * 10;
+	bot->path_tick = now - TICKS_PER_SECOND * 4 - 1;
+}
+
+/* the shortcut taken: debug.txt's line, and the time it has to come to the
+entrance (the walk there at a slow pace, a unit and a half a second, and
+eight seconds) */
+static void mpbots_shortcut_take(struct mpbots_bot *bot, long now)
+{
+	bot->shortcut_tick = now;
+	bot->shortcut_deadline_tick = now + (long)(TICKS_PER_SECOND * (8.0f + bot->shortcut_entrance / 1.5f));
+	mpbots_globals.shortcut_takes++;
+	platform_log("mpbots: bot %ld to teleporter %ld for (%.1f %.1f %.1f): %.0f units to it and %.0f from its exit, the walk %.0f%s",
+		(long)(bot - mpbots_globals.bots) + 1, bot->shortcut_index + 1, bot->goal_point.x, bot->goal_point.y,
+		bot->goal_point.z, (double)bot->shortcut_entrance, (double)bot->shortcut_beyond, (double)bot->shortcut_walk,
+		bot->shortcut_walk_short ? " at least" : "");
+}
+
+/* the walk from the teleporter's exit to the goal measured: the shortcut
+taken when the way through is still short enough */
+static void mpbots_shortcut_measured(struct mpbots_bot *bot, struct mpbots_search *search)
+{
+	struct path_state const *state = &search->state_memory;
+	long now = game_time_get();
+	real beyond;
+
+	if (bot->shortcut_phase != _mpbots_shortcut_measuring || search->goal_serial != bot->shortcut_serial)
+		return;
+	mpbots_globals.shortcut_measures++;
+	/* (to the goal; a search out of nodes, as near as it came and on in a
+	straight line, as the walk it is weighed against was) */
+	beyond = state->node_count > 0 ? mpbots_search_walk(state, search->goal_surface_index, &search->goal_point) : -1.0f;
+	if (beyond < 0.0f && state->node_count >= PATH_NODE_LIST_SIZE && state->closest_node_index >= 0 &&
+		state->closest_node_index < state->node_count)
+	{
+		beyond = state->node_list[state->closest_node_index].path_distance_from_origin + state->closest_distance;
+	}
+	/* (debug) HALO_MPBOT_SHORTCUT_LOG=1: the walk from the exit */
+	if (getenv("HALO_MPBOT_SHORTCUT_LOG"))
+	{
+		platform_log("mpbots: shortcut bot %ld from teleporter %ld's exit (%.1f %.1f %.1f) s%ld: %.0f on (nodes %d heap %d closest %.1f)",
+			(long)(bot - mpbots_globals.bots) + 1, bot->shortcut_index + 1, search->start_point.x, search->start_point.y,
+			search->start_point.z, search->start_surface_index, (double)beyond, (int)state->node_count,
+			(int)state->heap_count, (double)state->closest_distance);
+	}
+	if (beyond < 0.0f || !mpbots_shortcut_pays(bot->shortcut_walk, bot->shortcut_entrance + beyond))
+	{
+		bot->shortcut_phase = _mpbots_shortcut_none;
+		return;
+	}
+	/* (its searches to the entrance next: the shortcut taken now, or once
+	the first says how far the entrance is, when weighed by a straight line) */
+	bot->shortcut_phase = _mpbots_shortcut_going;
+	bot->shortcut_beyond = beyond;
+	bot->shortcut_on_tick = 0;
+	bot->path_tick = now - TICKS_PER_SECOND * 4 - 1;
+	if (bot->shortcut_entrance_known)
+		mpbots_shortcut_take(bot, now);
+	else
+		bot->shortcut_deadline_tick = now + TICKS_PER_SECOND * 10;
+}
+
+/* a search to the teleporter's entrance answered: the walk there, weighed
+by a straight line, checked (no longer short enough, the shortcut not taken
+after all); TRUE when the path to it (or towards it) stands */
+static boolean mpbots_shortcut_entrance_answer(struct mpbots_bot *bot, struct mpbots_search *search, boolean reached)
+{
+	if (bot->shortcut_phase != _mpbots_shortcut_going || search->goal_serial != bot->shortcut_serial)
+		return FALSE;
+	/* (the search spent, the entrance not among the surfaces the bot walks
+	to: a failure, Damnation's upper one from below; a search that stopped
+	short is a way towards it, the next from nearer) */
+	if (!reached && search->state_memory.heap_count <= 1 && search->state_memory.node_count < PATH_NODE_LIST_SIZE)
+	{
+		mpbots_shortcut_fail(bot, "no way to its entrance", game_time_get());
+		return FALSE;
+	}
+	if (!reached)
+		return TRUE;
+	if (!bot->shortcut_entrance_known)
+	{
+		real entrance = mpbots_search_walk(&search->state_memory, search->goal_surface_index, &search->goal_point);
+
+		/* (further than the straight line said, and no longer short enough:
+		not taken after all) */
+		if (!mpbots_shortcut_pays(bot->shortcut_walk, entrance + bot->shortcut_beyond))
+		{
+			bot->shortcut_phase = _mpbots_shortcut_none;
+			return FALSE;
+		}
+		bot->shortcut_entrance_known = TRUE;
+		bot->shortcut_entrance = entrance;
+		mpbots_shortcut_take(bot, game_time_get());
+	}
+	return TRUE;
+}
+
 /* the bot moved further than a step at once: sent by a teleporter when it
 was at one's entrance and is at its exit (debug.txt's census, by how it came
-to it) */
+to it); its shortcut done, or dropped for another teleporter */
 static void mpbots_teleporter_landed(struct mpbots_bot *bot, real_point3d const *from, real_point3d const *to, long now)
 {
 	long index, kind;
@@ -3731,12 +4238,24 @@ static void mpbots_teleporter_landed(struct mpbots_bot *bot, real_point3d const 
 	}
 	if (index >= mpbots_globals.teleporter_count)
 		return;
-	if (bot->via_teleporter && bot->via_index == index)
+	if (bot->shortcut_phase == _mpbots_shortcut_going && bot->shortcut_index == index)
+		kind = _mpbots_through_shortcut;
+	else if (bot->via_teleporter && bot->via_index == index)
 		kind = _mpbots_through_last_way;
 	else
 		kind = _mpbots_through_by_chance;
 	mpbots_globals.teleporters[index].through[kind]++;
 	mpbots_globals.shortcut_through[kind]++;
+	if (kind == _mpbots_through_shortcut)
+	{
+		platform_log("mpbots: bot %ld through teleporter %ld after %.0f s, to (%.1f %.1f %.1f)", (long)(bot - mpbots_globals.bots) + 1,
+			index + 1, (double)(now - bot->shortcut_tick) / TICKS_PER_SECOND, bot->goal_point.x, bot->goal_point.y,
+			bot->goal_point.z);
+		bot->shortcut_phase = _mpbots_shortcut_none;
+		bot->shortcut_weighed_serial = bot->goal_serial;
+	}
+	else
+		mpbots_shortcut_drop(bot, "another teleporter");
 }
 
 /* the search's way to its destination (or as near as it came): each
@@ -3909,13 +4428,26 @@ static void mpbots_search_take(struct mpbots_bot *bot, boolean alive)
 	search = &mpbots_globals.search_slots[bot->search_slot];
 	if (mpbots_search_state(search) != _mpbots_search_done)
 		return;
-	if (alive && search->goal_serial == bot->goal_serial)
+	/* port: the walk from a teleporter's exit measured (no path of the
+	bot's: mpbots_shortcut_measured) */
+	if (alive && search->goal_serial == bot->goal_serial && search->purpose == _mpbots_search_for_exit)
+		mpbots_shortcut_measured(bot, search);
+	/* port: a path to a teleporter's entrance, the shortcut since dropped:
+	none, a new search soon */
+	else if (alive && search->goal_serial == bot->goal_serial && search->purpose == _mpbots_search_for_entrance &&
+		bot->shortcut_phase != _mpbots_shortcut_going)
+	{
+		bot->path.valid = FALSE;
+		bot->path_tick = game_time_get() - TICKS_PER_SECOND;
+	}
+	else if (alive && search->goal_serial == bot->goal_serial)
 	{
 		struct path_state *state = &search->state_memory;
 		struct path_result path;
 		unsigned long long started = mpbots_time_us();
 		boolean reached = state->node_count > 0 &&
 			path_node_from_hash_table(state, search->goal_surface_index) != NONE;
+		boolean entrance = search->purpose == _mpbots_search_for_entrance;
 		boolean to_hop = search->purpose == _mpbots_search_for_hop;
 
 		/* port: (no way to the hop's entrance after all - its surface closed
@@ -3937,6 +4469,16 @@ static void mpbots_search_take(struct mpbots_bot *bot, boolean alive)
 			return;
 		}
 
+		/* port: (to a teleporter's entrance, the shortcut: the walk there
+		checked, or the shortcut dropped and a new search soon) */
+		if (entrance && !mpbots_shortcut_entrance_answer(bot, search, reached))
+		{
+			bot->path.valid = FALSE;
+			bot->path_tick = game_time_get() - TICKS_PER_SECOND;
+			bot->search_slot = NONE;
+			mpbots_search_set_state(search, _mpbots_search_idle);
+			return;
+		}
 		if (state->node_count >= PATH_NODE_LIST_SIZE)
 			mpbots_globals.search_overflows++;
 		if (!reached)
@@ -3952,19 +4494,34 @@ static void mpbots_search_take(struct mpbots_bot *bot, boolean alive)
 		}
 		csmemset(&path, 0, sizeof(path));
 		bot->via_teleporter = FALSE;
-		if (mpbots_search_build(bot, search, reached, &path))
+		if (mpbots_search_build(bot, search, reached, &path) ||
+			(entrance && mpbots_distance2d(&search->start_point, &search->goal_point) < 1.0f))
 		{
 			if (mpbots_path_stalls(&path, &search->start_point) &&
 				mpbots_path_unsmoothed(&search->state_memory, &search->start_point, &path))
 			{
 				mpbots_globals.search_unsmoothed++;
 			}
+			/* port: (to a teleporter's entrance, the shortcut: onto it at
+			the path's end, as onto the last way's; on it already, onto it) */
+			if (entrance && reached)
+			{
+				bot->via_teleporter = TRUE;
+				bot->via_point = search->goal_point;
+				bot->via_tick = game_time_get();
+				bot->via_index = bot->shortcut_index;
+				bot->via_climb_tick = 0;
+				bot->via_top_tick = 0;
+				bot->via_on_tick = 0;
+				bot->via_stepped_off = FALSE;
+				bot->via_step_off_until_tick = 0;
+			}
 			bot->path = path;
 			bot->path.step_index = 0;
 			bot->path_failures = 0;
 			/* (port: towards a teleporter's entrance it has yet to come to,
 			no climbing on to the goal: the next search from nearer) */
-			bot->path_short = !reached && !bot->via_teleporter && !to_hop;
+			bot->path_short = !reached && !bot->via_teleporter && !entrance && !to_hop;
 			if (!bot->path_short)
 				bot->climb_until_tick = 0;
 		}
@@ -3984,8 +4541,12 @@ static void mpbots_search_take(struct mpbots_bot *bot, boolean alive)
 			bot->path.valid = FALSE;
 		}
 		bot->path_tick = game_time_get();
-		/* port: the jumps and drops as shortcuts */
-		if (bot->path.valid && reached)
+		/* port: the teleporters weighed against the walk found (a path's
+		search alone) */
+		if (bot->path.valid)
+			mpbots_shortcut_weigh(bot, search, reached);
+		/* port: the jumps and drops as shortcuts (no teleporter taken) */
+		if (bot->path.valid && reached && bot->shortcut_phase == _mpbots_shortcut_none)
 			mpbots_jump_shortcut(bot, search);
 		mpbots_globals.search_us += mpbots_time_us() - started;
 	}
@@ -6484,11 +7045,11 @@ static void mpbots_bot_unstick(struct mpbots_bot *bot, struct mpbots_tick *tick)
 					bot->via_teleporter ? " via" : "", bot->climb_until_tick ? " climbing" : "",
 					(int)obstacle, (int)bot->stuck_count);
 			if (getenv("HALO_MPBOT_STUCK_LOG") && bot->path.valid)
-				platform_log("mpbots: stuck bot %ld: hop %ld (kind %d)%s, step (%.1f %.1f %.1f), path tick %ld ago",
+				platform_log("mpbots: stuck bot %ld: hop %ld (kind %d)%s, step (%.1f %.1f %.1f), path tick %ld ago, shortcut %d",
 					(long)(bot - mpbots_globals.bots) + 1, bot->hop_index,
 					bot->hop_index != NONE ? (int)ai_nav_hop_get(bot->hop_index)->kind : -1, bot->via_teleporter ? " via" : "",
 					bot->path.steps[(long)bot->path.step_index].point.x, bot->path.steps[(long)bot->path.step_index].point.y,
-					bot->path.steps[(long)bot->path.step_index].point.z, now - bot->path_tick);
+					bot->path.steps[(long)bot->path.step_index].point.z, now - bot->path_tick, (int)bot->shortcut_phase);
 			bot->path.valid = FALSE;
 			bot->unstick_jump = FALSE;
 			if (bot->stuck_count >= 3)
@@ -7646,6 +8207,45 @@ static void mpbots_bot_trace(struct mpbots_bot *bot, long bot_index, struct mpbo
 	}
 }
 
+/* port: (teleporters as shortcuts) each tick on foot: a shortcut given up
+on in time (the measure never answered, the entrance not come to), and the
+teleporter failed when the bot stands on its entrance and is not sent; a
+fight stops the clock */
+static void mpbots_shortcut_update(struct mpbots_bot *bot, struct mpbots_tick *tick)
+{
+	real_point3d const *entrance;
+
+	if (bot->shortcut_phase == _mpbots_shortcut_none)
+		return;
+	if (tick->fighting)
+		bot->shortcut_deadline_tick++;
+	if (bot->shortcut_phase == _mpbots_shortcut_measuring)
+	{
+		if (tick->now > bot->shortcut_deadline_tick)
+			bot->shortcut_phase = _mpbots_shortcut_none;
+		return;
+	}
+	entrance = &mpbots_globals.teleporters[bot->shortcut_index].entrance;
+	if (mpbots_distance2d(entrance, &tick->position) < 0.6f && fabs(entrance->z - tick->position.z) < 1.5f)
+	{
+		if (!bot->shortcut_on_tick)
+			bot->shortcut_on_tick = tick->now;
+		else if (tick->now - bot->shortcut_on_tick > TICKS_PER_SECOND * 2)
+		{
+			mpbots_shortcut_fail(bot, "stood on it, not sent", tick->now);
+			return;
+		}
+	}
+	else
+		bot->shortcut_on_tick = 0;
+	/* (not taken yet, its searches to the entrance yet to say how far it
+	is: let go, no failure of the teleporter's) */
+	if (tick->now > bot->shortcut_deadline_tick && !bot->shortcut_entrance_known)
+		mpbots_shortcut_drop(bot, "no answer");
+	else if (tick->now > bot->shortcut_deadline_tick)
+		mpbots_shortcut_fail(bot, "not come to in time", tick->now);
+}
+
 /* port: the bot's play this tick counted (debug.txt's play line): the
 grenade and the jump pressed, the weapons it holds - one it did not hold
 last tick picked up (not as it spawns: what it spawns with) - and whether
@@ -7736,7 +8336,8 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 		and its lane's waypoints) */
 		mpbots_vehicle_forget(bot);
 		bot->ride_vehicle_index = NONE;
-		/* port: (and its hop) */
+		/* port: (and its teleporter shortcut, its hop) */
+		bot->shortcut_phase = _mpbots_shortcut_none;
 		bot->hop_index = NONE;
 		bot->hop_via = NONE;
 		bot->crouch_until_tick = 0;
@@ -7759,6 +8360,7 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 		bot->climb_until_tick = 0;
 		bot->path_short = FALSE;
 		bot->via_teleporter = FALSE;
+		bot->shortcut_phase = _mpbots_shortcut_none;
 		bot->escape_until_tick = 0;
 		bot->last_position = tick.object->object.position;
 		mpbots_vehicle_forget(bot);
@@ -7855,7 +8457,11 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 	/* port: riding a vehicle: driving, gunning or riding along, and out
 	(the lines profile's walk) */
 	if (vehicle_index != NONE)
+	{
+		/* port: (a teleporter shortcut is on foot alone) */
+		mpbots_shortcut_drop(bot, "riding");
 		mpbots_bot_ride(bot, &tick, vehicle_index);
+	}
 	else
 	{
 		if (bot->target_player_index != NONE && tick.now - bot->target_seen_tick <= TICKS_PER_SECOND / 2)
@@ -7879,6 +8485,8 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 		mpbots_turret_consider(bot, &tick);
 		mpbots_profile_part(_mpbots_part_goal, &started);
 		mpbots_search_take(bot, TRUE);
+		/* port: (its teleporter shortcut: in time, or failed) */
+		mpbots_shortcut_update(bot, &tick);
 		mpbots_profile_part(_mpbots_part_take, &started);
 		if (!tick.fighting)
 		{
@@ -8026,18 +8634,20 @@ static void mpbots_report(void)
 		mpbots_globals.stand_visits, mpbots_globals.ball_grabs, line);
 	platform_log("mpbots: moves at tick %ld: stuck %ld (a low wall %ld, a tall one %ld, nothing %ld), goals given up %ld; "
 		"powerups gone for/taken: health %ld/%ld, overshield %ld/%ld, camouflage %ld/%ld; bodies restored %ld; "
-		"ladders %ld, gone to %ld, climbed %ld; teleporters %ld (through as the last way %ld, by chance %ld)",
+		"ladders %ld, gone to %ld, climbed %ld; teleporters %ld (shortcuts: weighed %ld, taken %ld, through %ld, "
+		"failed %ld, dropped %ld; through as the last way %ld, by chance %ld)",
 		now, mpbots_globals.stuck_events, mpbots_globals.stuck_low, mpbots_globals.stuck_tall, mpbots_globals.stuck_clear,
 		mpbots_globals.stuck_giveups, mpbots_globals.powerups_sought[_mpbots_powerup_health],
 		mpbots_globals.powerups_taken[_mpbots_powerup_health], mpbots_globals.powerups_sought[_mpbots_powerup_overshield],
 		mpbots_globals.powerups_taken[_mpbots_powerup_overshield], mpbots_globals.powerups_sought[_mpbots_powerup_camouflage],
 		mpbots_globals.powerups_taken[_mpbots_powerup_camouflage], mpbots_globals.bodies_restored, mpbots_globals.ladder_count,
 		mpbots_globals.ladder_tries, mpbots_globals.ladder_climbs, mpbots_globals.teleporter_count - mpbots_globals.ladder_count,
-		mpbots_globals.shortcut_through[_mpbots_through_last_way],
+		mpbots_globals.shortcut_measures, mpbots_globals.shortcut_takes, mpbots_globals.shortcut_through[_mpbots_through_shortcut],
+		mpbots_globals.shortcut_failures, mpbots_globals.shortcut_drops, mpbots_globals.shortcut_through[_mpbots_through_last_way],
 		mpbots_globals.shortcut_through[_mpbots_through_by_chance]);
-	/* port: (each teleporter's bots sent, by how they came to it: the map's
-	teleporters' census; a line more for every ten or so - Chiron TL34's
-	thirty) */
+	/* port: (each teleporter's bots sent, by how they came to it, and its
+	failures as a shortcut: the map's teleporters' census; a line more for
+	every ten or so - Chiron TL34's thirty) */
 	if (mpbots_globals.teleporter_count > mpbots_globals.ladder_count)
 	{
 		length = 0;
@@ -8046,10 +8656,10 @@ static void mpbots_report(void)
 			if (!mpbots_globals.teleporters[index].ladder)
 			{
 				length += snprintf(line + length, sizeof(line) - (size_t)length,
-					"%s %ld sent %ld (last way %ld, chance %ld)", length ? ";" : "", index + 1,
-					mpbots_teleporter_sent(index),
+					"%s %ld sent %ld (shortcut %ld, last way %ld, chance %ld) failed %ld", length ? ";" : "", index + 1,
+					mpbots_teleporter_sent(index), mpbots_globals.teleporters[index].through[_mpbots_through_shortcut],
 					mpbots_globals.teleporters[index].through[_mpbots_through_last_way],
-					mpbots_globals.teleporters[index].through[_mpbots_through_by_chance]);
+					mpbots_globals.teleporters[index].through[_mpbots_through_by_chance], mpbots_globals.teleporters[index].failures);
 			}
 			if (length > 0 && (length > (int)sizeof(line) - 100 || index + 1 >= mpbots_globals.teleporter_count))
 			{
