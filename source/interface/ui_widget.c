@@ -2229,6 +2229,23 @@ static boolean xbox_map_select_list(struct widget_instance *widget)
 		!strcmp(tag_get_name(widget->definition_tag_index), XBOX_MAP_SELECT_LIST);
 }
 
+/* the list, or a widget it is in (its screen, which takes a button before
+the list does: a B the screen has no handler for goes back before the list
+sees it) */
+static boolean xbox_map_select_list_within(struct widget_instance *widget)
+{
+	struct widget_instance *child;
+
+	if (xbox_map_select_list(widget))
+		return TRUE;
+	for (child = widget ? widget->child : NULL; child; child = child->next)
+	{
+		if (xbox_map_select_list_within(child))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* the list opened: all its maps again (another chooser's view let go of) */
 void ui_widget_port_xbox_map_search_reset(void)
 {
@@ -2251,13 +2268,13 @@ void ui_widget_port_xbox_map_search_reset(void)
 	ui_map_list_view_set(_ui_map_list_source_all, _ui_map_list_sort_default, xbox_map_search.search);
 }
 
-/* Y and B on the list; TRUE when taken */
+/* Y and B on the list's screen; TRUE when taken */
 static boolean xbox_map_search_event(struct widget_instance *widget, struct event_record *event)
 {
 	short index;
 
-	if (event->type != _event_type_button || event->data.button.value != 1 || !xbox_map_select_list(widget) ||
-		virtual_keyboard_active())
+	if (event->type != _event_type_button || event->data.button.value != 1 || virtual_keyboard_active() ||
+		!xbox_map_select_list_within(widget))
 	{
 		return FALSE;
 	}
@@ -2280,8 +2297,28 @@ static boolean xbox_map_search_event(struct widget_instance *widget, struct even
 	return FALSE;
 }
 
+#ifdef HALO_GAME_BROWSER
+/* port/linux/game/menu_functions.c */
+boolean pc_menus_host_cooperative_shown(void);
+#endif
+
+/* the rows the list shows: the view's maps, and when this machine hosts
+network co-op, the campaign's levels the search matches after them (as
+ui_widget_event_handler_functions.c's list had them when it opened) */
+static long xbox_map_list_rows(void)
+{
+	/* (a co-op game's list: its levels) */
+	if (ui_map_list_coop_only_shown())
+		return ui_map_list_count_with_campaign();
+#ifdef HALO_GAME_BROWSER
+	if (pc_menus_host_cooperative_shown())
+		return ui_map_list_count_with_campaign();
+#endif
+	return ui_map_list_count();
+}
+
 /* each frame the list shows (its cards' update): the keyboard's words
-taken, and the list's maps the view's (a search that matches none is not
+taken, and the list's rows the view's (a search that matches none is not
 kept: the cards need one) */
 void ui_widget_port_xbox_map_list_sync(struct widget_instance *list_widget)
 {
@@ -2302,8 +2339,7 @@ void ui_widget_port_xbox_map_list_sync(struct widget_instance *list_widget)
 			}
 			xbox_map_search.search[index] = 0;
 			ui_map_list_view_set(_ui_map_list_source_all, _ui_map_list_sort_default, xbox_map_search.search);
-			/* (a co-op game's list: its levels) */
-			if (!(ui_map_list_coop_only_shown() ? ui_map_list_count_with_campaign() : ui_map_list_count()))
+			if (!xbox_map_list_rows())
 			{
 				snprintf(xbox_map_search.search, sizeof(xbox_map_search.search), "%s", before);
 				ui_map_list_view_set(_ui_map_list_source_all, _ui_map_list_sort_default, xbox_map_search.search);
@@ -2313,12 +2349,9 @@ void ui_widget_port_xbox_map_list_sync(struct widget_instance *list_widget)
 	}
 	if (xbox_map_search.serial != ui_map_list_view_serial() && xbox_map_select_list(list_widget))
 	{
-		boolean with_campaign = list_widget->parameters.list.number_of_items > ui_map_list_count();
-
 		xbox_map_search.serial = ui_map_list_view_serial();
 		list_widget->parameters.list.list_items = ui_map_list_names();
-		list_widget->parameters.list.number_of_items = (short)(with_campaign ?
-			ui_map_list_count_with_campaign() : ui_map_list_count());
+		list_widget->parameters.list.number_of_items = (short)xbox_map_list_rows();
 		if (list_widget->parameters.list.selected_index >= list_widget->parameters.list.number_of_items)
 			list_widget->parameters.list.selected_index = 0;
 	}
