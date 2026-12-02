@@ -114,6 +114,9 @@ symbols in this file:
 #include "game/game_globals.h"
 #include "game/game_statistics_internal.h"
 #include "game/players.h"
+#if HALO_MPBOTS
+#include "mpbots.h" /* port: port/linux/game/mpbots.c */
+#endif
 #include "hs/object_lists.h"
 #include "input/input.h"
 #include "interface/hud_unit.h"
@@ -1662,6 +1665,17 @@ void object_cause_damage(
 		total_damage *= game_engine_get_damage_multiplier(
 			get_player_index_from_object_or_parents(damage->owner_object_index),
 			get_player_index_from_object_or_parents(object_index));
+#if HALO_MPBOTS
+		/* port: the multiplayer bots (port/linux/game/mpbots.c): a bot's damage
+		to an enemy player and a player's to an enemy bot scaled by the bots'
+		skill, as Halo CE's difficulty scales an enemy's damage to the player
+		and its vitality (Normal: x1) */
+		mpbots_damage_dealt(
+			damage->owner_player_index != NONE ? damage->owner_player_index :
+				get_player_index_from_object_or_parents(damage->owner_object_index),
+			get_player_index_from_object_or_parents(object_index),
+			&total_damage);
+#endif
 	}
 	else if (damage->owner_team_index != NONE &&
 		game_team_is_enemy(damage->owner_team_index, _game_team_player))

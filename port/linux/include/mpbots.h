@@ -27,8 +27,9 @@ enum
 };
 
 /* the settings, read each time they are asked for: mpbots.count (a split
-screen game's), mpbots.teams */
+screen game's), mpbots.skill, mpbots.teams */
 long mpbots_wanted_count(void);
+short mpbots_skill(void);
 short mpbots_teams(void);
 
 /* the virtual machine bot number `bot_index` (0 up) plays on, NONE when it
@@ -47,6 +48,11 @@ int mpbots_game_has_bots(void);
 /* the network player for bot number `bot_index`: its name, its machine
 (mpbots_machine), controller 0, no team or colour yet */
 void mpbots_network_player(long bot_index, struct network_player *player);
+
+/* damage one player's unit deals another's (damage.c): a bot's to an enemy
+player and a player's to an enemy bot scaled by the bots' skill (Halo CE's
+enemy damage and vitality) */
+void mpbots_damage_dealt(long owner_player_index, long victim_player_index, float *damage);
 
 /* the game tick (players_update_before_game): every bot's controls this
 tick, into the actions of the players by their index */

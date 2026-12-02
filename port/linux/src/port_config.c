@@ -1675,6 +1675,11 @@ static const struct config_setting config_settings[] =
 		"In a split screen team game: \"even\" puts the bots on both teams,\n"
 		"evening them with the players; \"against\" puts them all on the team\n"
 		"the players are not on." },
+	{ "mpbots.skill", _config_string, "\"normal\"", "HALO_MPBOTS_SKILL", _environment_value, _platform_all,
+		"How well the bots play: \"easy\", \"normal\", \"heroic\" or \"legendary\",\n"
+		"scaled as Halo CE's difficulty scales its AI: how soon they react, how\n"
+		"well they aim and fire, their grenades and blows, their damage to\n"
+		"players and how much players' damage hurts them." },
 #endif
 #ifdef HALO_PORT_VOICE
 	/* ---- voice chat in games you host (port/linux/game/voice_game.c) */
@@ -5189,6 +5194,7 @@ static const struct
 	/* (the log line for another word is config_look_apply's, which uses the default) */
 	{ "display.look", { "chupathingy", "xbox", NULL }, NULL },
 #if HALO_MPBOTS
+	{ "mpbots.skill", { "easy", "normal", "heroic", "legendary", NULL }, "\"normal\"" },
 	{ "mpbots.teams", { "even", "against", NULL }, "\"even\"" },
 #endif
 	/* (the log line for another word is config_tuning_apply's, which uses the default) */
