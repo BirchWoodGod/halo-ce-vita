@@ -7738,6 +7738,7 @@ HRESULT WINAPI D3DDevice_PersistDisplay(void)
 #include "opensauce_postprocess_gl.inl"
 #ifndef HALO_CONSOLE_NO_DRAW_HASH
 #include "d3d8_draw_hash.inl"
+#endif
 
 #if defined(HALO_HALO2) && !defined(HALO_GL_ES)
 /* (port) Halo 2 mode: a pass's own fragment program (Project Ark's
