@@ -5,18 +5,31 @@ Computer players (bots) for multiplayer games: a local (split screen)
 game's lobby takes as many as the settings ask for (mpbots.count, 0 by
 default; mpbots_lobby.c adds and removes them, each the one player of a
 virtual machine of the game's server), and each plays as a player does -
-spawns, respawns, scores, is in the scores and the game's rules (Slayer, CTF, King of the Hill, Oddball, Race) - with its
+spawns, respawns, scores, is in the scores and the game's rules (Slayer,
+CTF, King of the Hill, Oddball, Race) - with its
 controls from here instead of a controller: the game tick takes every bot's
 action from mpbots_update_actions (players_update_before_game), where a
 player's comes from its pad. A bot has no view: nothing is drawn for it.
 
 What a bot does each tick, in a player's terms:
 
-- It goes where the game's nav points show its team (and only
+- It looks for enemies (every few ticks, bots in turn): the nearest player
+  of the other team (anyone in a game without teams) within its sight's
+  reach and field of view whom a line of sight reaches (the AI's own sight
+  test: the level, vehicles, scenery and machines block it), nearer for one
+  in active camouflage; and it notices who shot it.
+- It reacts after a moment (its skill's reaction time), then turns towards
+  the target at a limited speed, with an aim error that settles while it
+  keeps the target in sight (and leads a moving target by its weapon's
+  projectile speed), and fires in bursts while its aim is on the target
+  (released between bursts, so semi-automatic weapons fire too); it throws
+  a grenade now and then at middle range and strikes with its weapon close
+  up. It strafes while fighting, jumps now and then, and keeps its distance.
+- Otherwise it goes where the game's nav points show its team (and only
   that player): the flag to take or the base to bring it to, the hill, the
   ball or its carrier, the race's next point (game_engine_port_player_goals);
-  in Slayer, about the map (the player starting locations, the weapon and
-  item spawns).
+  in Slayer, where an enemy was last seen, else about the map (the player
+  starting locations, the weapon and item spawns).
 - It walks the paths the campaign's AI finds: the engine's own pathfinding
   over the level's walkable surfaces (source/ai/path.c), which every stock
   multiplayer map carries (tool builds it with the structure BSP: Blood
@@ -54,18 +67,46 @@ What a bot does each tick, in a player's terms:
   falls unharmed. A goal in another region is gone to by the hops (a search
   over them), each taken at its entrance (a jump pressed at the edge, the
   feet tucked; a drop walked off); one no hop reaches is given up a while
-  (the game's goals, a roaming place - none
+  (the game's goals, an enemy's place, a roaming place - none
   chosen again while it has no way), where a bot once walked as near as its
   search came and on into the wall between. Within a region a jump or a
   drop is taken as a shortcut when it is much shorter than the walk. A bot
   barely moving at a low wall jumps it at once; stuck a second, it jumps a
   low wall, walks round a tall one to the open side, then backs off aslant
-  the other way, and gives its goal up a while the third time.
-  debug.txt's play line has the goals with no way, the
-  walls jumped and the shortcuts; the nav line the
+  the other way, and gives its goal up a while the third time. In a fight
+  its strafe blocked turns the other way (it was stuck before, its path and
+  goal dropped). debug.txt's play line has the goals with no way, the
+  strafes blocked, the walls jumped and the shortcuts; the nav line the
   routes asked and the hops taken and failed.
 - Weapons (port: mpbots_bot_weapons). A bot keeps the weapons it spawned
-  with, and changes to the other when the one it holds is empty.
+  with, and in a fight changes to the one of its two whose range suits
+  the distance (a shotgun close, a sniper rifle far, rockets not close up).
+  debug.txt's items line has the weapons changed for the range.
+- Grenades and jumps in a fight (port: mpbots_grenade_update). A grenade is
+  thrown by the fight's situation, weighed every half second, a few seconds
+  apart by skill: at an enemy just gone behind cover or round a corner
+  (where it was last seen), at a group, at one in a vehicle or carrying the
+  flag or the ball, a plasma grenade stuck on one close up, and now and then
+  at middle range. Never where a teammate would be caught, nor close enough
+  to catch the bot itself; the bot turns to it first, its aim raised for the
+  throw's arc (the unit's grenade velocity, the projectile's gravity), the
+  enemy's motion led by its skill's lead, its aim error making it less true.
+  Every skill jumps in a fight now (easy a little), more just hurt (a
+  dodge). debug.txt's items line has the grenades by why.
+- Fighting as a player (port): it strafes from side to side mostly (the
+  other way four times in five), the sooner the more skilled, now and then
+  a moment still or (heroic and up) crouched; its shields down and the
+  enemy's not, it backs off a few seconds to recharge, crouched behind a low
+  wall between them when there is one; the enemy's shields down, it pushes
+  in. debug.txt's play line has the times it backed off, the seconds behind
+  cover and pushing.
+
+Skill (mpbots.skill): easy, normal, heroic, legendary - Normal's own numbers
+scaled by the level's difficulty table as Halo CE's campaign scales its
+actors (mpbots_skill_normal's note): how soon it reacts, how large its aim
+error is and how fast that settles, how fast it turns, how tight its shots
+must be before it fires, its bursts and pauses, grenades and blows, and its
+damage to players and how much players' damage hurts it.
 
 The simulation: a bot decides from the game state at the tick and its own
 random numbers (seeded per bot and game), so the bots do the same in two
@@ -105,9 +146,11 @@ teleporters are logged once.
 #include "units/units.h"
 #include "units/bipeds.h"
 #include "units/unit_definitions.h"
+#include "game/game_globals.h"
 #include "physics/physics.h"
 #include "items/weapons.h"
 #include "items/weapon_definitions.h"
+#include "items/projectile_definitions.h"
 #include "physics/collisions.h"
 #include "physics/breakable_surfaces.h"
 #include "scenario/scenario.h"
@@ -161,6 +204,19 @@ long game_engine_port_player_goals(long player_index, real_point3d *positions, l
 
 /* ---------- constants */
 
+/* what kind of a precision weapon the bot holds (mpbots_weapon_precision,
+from the weapon's tag) */
+enum
+{
+	_mpbots_precision_none = 0,
+	/* a zoom and a bullet (the pistol) */
+	_mpbots_precision_mid,
+	/* a scope and a bullet (the sniper rifle) */
+	_mpbots_precision_long,
+	/* a zoom and one slow projectile (the rocket launcher) */
+	_mpbots_precision_heavy,
+};
+
 #define MPBOTS_PI 3.14159265f
 #define MPBOTS_DEGREES (MPBOTS_PI / 180.0f)
 /* the most places a bot roams to (player starting locations, item spawns) */
@@ -185,11 +241,21 @@ a wall below the chest is one a jump clears */
 #define MPBOTS_KNEE_HEIGHT 0.15f
 #define MPBOTS_CHEST_HEIGHT 0.4f
 
+enum
+{
+	_mpbots_skill_easy = 0,
+	_mpbots_skill_normal,
+	_mpbots_skill_heroic,
+	_mpbots_skill_legendary,
+	NUMBER_OF_BOTS_SKILLS,
+};
+
 /* where a bot is going */
 enum
 {
 	_mpbots_goal_none = 0,
 	_mpbots_goal_objective,
+	_mpbots_goal_enemy,
 	_mpbots_goal_roam,
 };
 
@@ -199,6 +265,14 @@ enum
 	_mpbots_obstacle_none = 0,
 	_mpbots_obstacle_low,
 	_mpbots_obstacle_tall,
+};
+
+/* port: where on its target a bot aims (mpbots_aim_spot) */
+enum
+{
+	_mpbots_aim_middle = 0,
+	_mpbots_aim_head,
+	_mpbots_aim_feet,
 };
 
 /* a path search's state (the helper thread's hand-off) */
@@ -229,6 +303,215 @@ enum
 };
 
 /* ---------- structures */
+
+struct mpbots_skill_definition
+{
+	char const *name;
+	/* seconds from first seeing an enemy to firing */
+	real reaction_seconds;
+	/* how far it sees an enemy (world units), and how wide (degrees) */
+	real sight_distance;
+	real field_of_view_degrees;
+	/* the aim error on taking a target (degrees), and the seconds it takes
+	to settle to a third */
+	real aim_error_degrees;
+	real aim_settle_seconds;
+	/* the most it turns a tick (degrees) */
+	real turn_degrees_per_tick;
+	/* fires while the aim is within this many times the target's size */
+	real fire_cone;
+	/* how much of a moving target's lead it takes (0 none, 1 all) */
+	real lead;
+	/* the chance a second of throwing a grenade at middle range, and of
+	jumping while fighting */
+	real grenade_chance;
+	real jump_chance;
+	/* the ticks of a burst, and of a pause between bursts */
+	short burst_ticks;
+	short pause_ticks;
+	/* port (Nov 15 2026, Halo CE's difficulty table: mpbots_skill_normal's
+	note): the aim's tremble (x), a tap weapon's press interval (x, 1 or
+	more), the chance a grenade's situation is taken, the seconds between
+	throws, the seconds between blows (a soldier's),
+	the chance of the head with a precision weapon and of the feet with a
+	splash one, a bot's damage to a player (x) and a player's to a bot (/) */
+	real tremble_scale;
+	real tap_scale;
+	real grenade_situation_chance;
+	real grenade_rest_seconds;
+	real melee_rest_seconds;
+	real head_chance;
+	real feet_chance;
+	real damage_to_players;
+	real vitality;
+};
+
+/* port (players found Easy too tough): the skills scale as Halo CE's own difficulty scales its AI. Normal is the bots'
+own (as tuned on Oct 17 and 25); Easy, Heroic and Legendary are Normal
+scaled by the difficulty table of the level's globals tag (globals\globals'
+difficulty block, game_globals.c; the campaign's actors read the same
+values: actor_combat.c, actions.c, damage.c), each value as the actors
+take it:
+- new target delay (actor_combat.c: the time before an actor fires at a
+  new target): the reaction time, x
+- burst error (the burst's origin off the target): the aim's error on
+  taking a target and how far off it still fires, x
+- projectile error (each shot's error angle): the aim's tremble, x
+- target tracking (+ the fraction of the target's motion a burst follows):
+  the turn speed x (1 + it), the aim settling / (1 + it)
+- target leading (+ the fraction of the lead taken): the lead, +
+- rate of fire: a burst's length x, a tap weapon's presses no faster than
+  the weapon and / it below 1
+- burst separation: the pause between bursts x
+- grenade chance scale and grenade timer scale (actions.c): the grenades'
+  chances x, the rest between throws x
+- melee delay scale and base (actions.c: scale x the delay + base): the
+  rest between blows
+- enemy damage, enemy vitality (damage.c: an enemy's damage to the player,
+  its body's and shield's size): a bot's damage to a player x, a player's
+  damage to a bot / (mpbots_damage_dealt; between bots nothing changes, as
+  the multiplayer game's rules are the same for everyone)
+What Halo CE does not change with its difficulty - how far and how wide an
+actor sees, how it moves, takes cover, jumps, goes for health - is Normal's
+at every skill. The stock globals' values (easy/normal/heroic/legendary):
+enemy damage 0.3/1/1.4/1.8, enemy vitality 0.6/1/1.2/1.4, rate of fire
+0.8/1/1.2/1.5, projectile error 0.75/1/0.8/0.5, burst error 1.25/1/0.8/0.5,
+new target delay 1.4/1/0.6/0.3, burst separation 1.2/1/0.8/0.5, target
+tracking and leading 0/0/0.2/0.4, melee delay base 1.5/0/0/0 and scale
+2/1/0.8/0.5, grenade chance scale 0.2/1/1.5/2, grenade timer scale
+1.2/1/0.8/0.5 (a map with no difficulty block takes these).
+(port, Oct 25 2026: jumps in a fight at every skill, a few a minute at
+easy - none before - and three times as often just hurt, a dodge; the
+grenades' chance is now the middle-range throw's alone, the situations'
+mpbots_grenade_update's. Aim and reactions as on Oct 17.)
+(port: toned down Oct 17 2026, the owner finding them too strong: each
+reacts later, its aim further off and slower to settle, leads less, fires
+looser, shorter bursts; easy, normal, heroic, legendary were 0.75/0.45/
+0.30/0.18 s, 12/7/4/2.2 degrees settling in 1.4/0.9/0.6/0.35 s. Until
+Nov 15 easy, heroic and legendary were tables of their own: easy 0.90 s,
+14 degrees, sight 20 units; heroic 0.42 s, 6 degrees; legendary 0.28 s,
+3.5 degrees, sight 48 units - with every bot's damage the same) */
+static char const *const mpbots_skill_names[NUMBER_OF_BOTS_SKILLS] = { "easy", "normal", "heroic", "legendary" };
+
+static struct mpbots_skill_definition const mpbots_skill_normal =
+	{ "normal", 0.60f, 30.0f, 110.0f, 9.5f, 1.3f, 11.0f, 2.0f, 0.5f, 0.08f, 0.12f, 7, 12,
+	1.0f, 1.0f, 0.55f, 5.0f, 1.0f, 0.35f, 0.5f, 1.0f, 1.0f };
+
+/* Halo CE's difficulty values the bots take (game_globals.h's), and the
+stock globals tag's, for a map whose globals has no difficulty block */
+enum
+{
+	_mpbots_difficulty_enemy_damage = 0,
+	_mpbots_difficulty_enemy_vitality,
+	_mpbots_difficulty_rate_of_fire,
+	_mpbots_difficulty_projectile_error,
+	_mpbots_difficulty_burst_error,
+	_mpbots_difficulty_new_target_delay,
+	_mpbots_difficulty_burst_separation,
+	_mpbots_difficulty_target_tracking,
+	_mpbots_difficulty_target_leading,
+	_mpbots_difficulty_melee_delay_base,
+	_mpbots_difficulty_melee_delay_scale,
+	_mpbots_difficulty_grenade_chance_scale,
+	_mpbots_difficulty_grenade_timer_scale,
+	NUMBER_OF_BOTS_DIFFICULTY_VALUES
+};
+
+static short const mpbots_difficulty_value_types[NUMBER_OF_BOTS_DIFFICULTY_VALUES] =
+{
+	_game_difficulty_value_enemy_damage, _game_difficulty_value_enemy_vitality, _game_difficulty_value_rate_of_fire,
+	_game_difficulty_value_projectile_error, _game_difficulty_value_burst_error, _game_difficulty_value_new_target_delay,
+	_game_difficulty_value_burst_separation, _game_difficulty_value_target_tracking, _game_difficulty_value_target_leading,
+	_game_difficulty_value_melee_delay_base, _game_difficulty_value_melee_delay_scale,
+	_game_difficulty_value_grenade_chance_scale, _game_difficulty_value_grenade_timer_scale,
+};
+
+static real const mpbots_difficulty_stock[NUMBER_OF_BOTS_DIFFICULTY_VALUES][NUMBER_OF_BOTS_SKILLS] =
+{
+	{ 0.3f, 1.0f, 1.4f, 1.8f }, { 0.6f, 1.0f, 1.2f, 1.4f }, { 0.8f, 1.0f, 1.2f, 1.5f }, { 0.75f, 1.0f, 0.8f, 0.5f },
+	{ 1.25f, 1.0f, 0.8f, 0.5f }, { 1.4f, 1.0f, 0.6f, 0.3f }, { 1.2f, 1.0f, 0.8f, 0.5f }, { 0.0f, 0.0f, 0.2f, 0.4f },
+	{ 0.0f, 0.0f, 0.2f, 0.4f }, { 1.5f, 0.0f, 0.0f, 0.0f }, { 2.0f, 1.0f, 0.8f, 0.5f }, { 0.2f, 1.0f, 1.5f, 2.0f },
+	{ 1.2f, 1.0f, 0.8f, 0.5f },
+};
+
+/* the skills, built from Normal and the level's table (mpbots_skills_build:
+a level's first use) */
+static struct mpbots_skill_definition mpbots_skills[NUMBER_OF_BOTS_SKILLS];
+static boolean mpbots_skills_built;
+
+/* a difficulty value of Halo CE's table: the level's globals tag's, else the
+stock one's */
+static real mpbots_difficulty_value(short value, short skill)
+{
+	struct game_globals *globals = scenario_get_game_globals();
+	struct game_globals_difficulty_information *information = globals && globals->difficulty_information.count > 0 ?
+		TAG_BLOCK_GET_ELEMENT(&globals->difficulty_information, 0, struct game_globals_difficulty_information) : NULL;
+
+	if (information)
+		return information->values[mpbots_difficulty_value_types[value]][PIN(skill, 0, NUMBER_OF_BOTS_SKILLS - 1)];
+	return mpbots_difficulty_stock[value][skill];
+}
+
+static void mpbots_skills_build(void)
+{
+	short skill;
+
+	for (skill = 0; skill < NUMBER_OF_BOTS_SKILLS; skill++)
+	{
+		struct mpbots_skill_definition *definition = &mpbots_skills[skill];
+		struct mpbots_skill_definition const *normal = &mpbots_skill_normal;
+		real tracking = MAX(mpbots_difficulty_value(_mpbots_difficulty_target_tracking, skill), 0.0f);
+		real rate_of_fire = mpbots_difficulty_value(_mpbots_difficulty_rate_of_fire, skill);
+		real burst_error = mpbots_difficulty_value(_mpbots_difficulty_burst_error, skill);
+		real vitality = mpbots_difficulty_value(_mpbots_difficulty_enemy_vitality, skill);
+
+		*definition = *normal;
+		definition->name = mpbots_skill_names[skill];
+		definition->reaction_seconds = normal->reaction_seconds * mpbots_difficulty_value(_mpbots_difficulty_new_target_delay, skill);
+		definition->aim_error_degrees = normal->aim_error_degrees * burst_error;
+		definition->fire_cone = normal->fire_cone * burst_error;
+		definition->tremble_scale = mpbots_difficulty_value(_mpbots_difficulty_projectile_error, skill);
+		definition->turn_degrees_per_tick = normal->turn_degrees_per_tick * (1.0f + tracking);
+		definition->aim_settle_seconds = normal->aim_settle_seconds / (1.0f + tracking);
+		definition->lead = PIN(normal->lead + mpbots_difficulty_value(_mpbots_difficulty_target_leading, skill), 0.0f, 1.0f);
+		definition->burst_ticks = (short)MAX(1, (long)(normal->burst_ticks * rate_of_fire + 0.5f));
+		definition->tap_scale = rate_of_fire > 0.0f && rate_of_fire < 1.0f ? 1.0f / rate_of_fire : 1.0f;
+		definition->pause_ticks = (short)(normal->pause_ticks * mpbots_difficulty_value(_mpbots_difficulty_burst_separation, skill) + 0.5f);
+		definition->grenade_chance = normal->grenade_chance * mpbots_difficulty_value(_mpbots_difficulty_grenade_chance_scale, skill);
+		definition->grenade_situation_chance = MIN(normal->grenade_situation_chance *
+			mpbots_difficulty_value(_mpbots_difficulty_grenade_chance_scale, skill), 1.0f);
+		definition->grenade_rest_seconds = normal->grenade_rest_seconds * mpbots_difficulty_value(_mpbots_difficulty_grenade_timer_scale, skill);
+		definition->melee_rest_seconds = normal->melee_rest_seconds * mpbots_difficulty_value(_mpbots_difficulty_melee_delay_scale, skill) +
+			mpbots_difficulty_value(_mpbots_difficulty_melee_delay_base, skill);
+		definition->head_chance = burst_error > 0.0f ? MIN(normal->head_chance / burst_error, 1.0f) : 1.0f;
+		definition->feet_chance = burst_error > 0.0f ? MIN(normal->feet_chance / burst_error, 1.0f) : 1.0f;
+		definition->damage_to_players = mpbots_difficulty_value(_mpbots_difficulty_enemy_damage, skill);
+		definition->vitality = vitality > 0.0f ? vitality : 1.0f;
+	}
+	mpbots_skills_built = TRUE;
+	platform_log("mpbots: skills from the level's difficulty table: %s",
+		scenario_get_game_globals() && scenario_get_game_globals()->difficulty_information.count > 0 ? "the globals tag's" : "the stock values");
+	for (skill = 0; skill < NUMBER_OF_BOTS_SKILLS; skill++)
+	{
+		struct mpbots_skill_definition const *definition = &mpbots_skills[skill];
+
+		platform_log("mpbots: skill %s: reaction %.2f s, aim error %.2f deg (tremble x%.2f, settles %.2f s), turn %.1f deg/tick, "
+			"fire cone %.2f, lead %.2f, burst %d ticks, pause %d ticks, taps x%.2f, grenades %.3f/s (situations %.2f, rest %.1f s), "
+			"blows %.2f s apart, head %.2f feet %.2f, damage to players x%.2f, players' damage to bots /%.2f",
+			definition->name, definition->reaction_seconds, definition->aim_error_degrees, definition->tremble_scale,
+			definition->aim_settle_seconds, definition->turn_degrees_per_tick, definition->fire_cone, definition->lead,
+			(int)definition->burst_ticks, (int)definition->pause_ticks, definition->tap_scale, definition->grenade_chance,
+			definition->grenade_situation_chance, definition->grenade_rest_seconds, definition->melee_rest_seconds,
+			definition->head_chance, definition->feet_chance, definition->damage_to_players, definition->vitality);
+	}
+}
+
+static struct mpbots_skill_definition const *mpbots_skill_get(short skill)
+{
+	if (!mpbots_skills_built)
+		mpbots_skills_build();
+	return &mpbots_skills[PIN(skill, 0, NUMBER_OF_BOTS_SKILLS - 1)];
+}
 
 /* a path search, for the helper thread (or the tick) */
 struct mpbots_search
@@ -264,6 +547,19 @@ struct mpbots_bot
 	/* where it looks (radians) */
 	real yaw;
 	real pitch;
+
+	/* its target */
+	long target_player_index;
+	long target_seen_tick;
+	long target_first_seen_tick;
+	real_point3d target_last_position;
+	long target_last_surface_index;
+	real aim_error_yaw;
+	real aim_error_pitch;
+	long next_look_tick;
+	/* the last time it was hurt, and its vitality then */
+	real last_vitality;
+	long hurt_tick;
 
 	/* where it is going */
 	short goal_kind;
@@ -323,6 +619,14 @@ struct mpbots_bot
 	long unstick_from_tick;
 	boolean unstick_jump;
 
+	/* fighting: the side it strafes to and until when; bursts */
+	real strafe_sign;
+	long strafe_until_tick;
+	long burst_until_tick;
+	long pause_until_tick;
+	long grenade_tick;
+	long melee_tick;
+
 	/* the buttons held last tick (a press is a tick held, then released) */
 	unsigned long previous_control_flags;
 
@@ -354,9 +658,36 @@ struct mpbots_bot
 	long hop_via;
 	/* port: the goal it last weighed the jumps and drops for, as shortcuts */
 	long jump_weighed_serial;
+	/* port: when it last changed weapons for the range (mpbots_weapon_for_range) */
+	long weapon_switch_tick;
+	/* port: fighting as a player: a moment still or crouched in its strafe;
+	backing off (to recharge its shields) until then, not again until then;
+	crouched behind a low wall meanwhile; pushing in on a weakened enemy */
+	boolean strafe_still;
+	boolean strafe_crouched;
+	long retreat_until_tick;
+	long retreat_rest_tick;
+	boolean cover_crouch;
+	boolean pushing;
+	/* port: where on its target it aims (mpbots_aim_spot), until when */
+	short aim_spot;
+	long aim_spot_tick;
+	/* port: a grenade it throws (mpbots_grenade_update): where at, which kind
+	(0 frag, 1 plasma), since when it turns to throw it (0 for none), when it
+	pressed the throw (0 before), and why (debug.txt); when it next weighs
+	one */
+	real_point3d grenade_point;
+	short grenade_type;
+	long grenade_aim_tick;
+	long grenade_press_tick;
+	short grenade_reason;
+	long grenade_check_tick;
+	real grenade_yaw;
+	real grenade_pitch;
 	/* port: a goal it found no way to (the hops' regions: none joins them),
-	not gone for again until then: a roaming place (nor
+	not gone for again until then: an enemy's place, a roaming place (nor
 	any near it) */
+	long hunt_rest_until_tick;
 	real_point3d avoid_point;
 	long avoid_until_tick;
 	/* port: how long it has stood still while it walks (ticks), and when it
@@ -366,6 +697,8 @@ struct mpbots_bot
 	long probe_tick;
 	long crouch_from_tick;
 	long crouch_until_tick;
+	long fight_block_tick;
+	real_point3d fight_block_position;
 };
 
 /* ---------- globals */
@@ -402,6 +735,10 @@ static struct
 		long through[NUMBER_OF_BOTS_THROUGH];
 	} teleporters[MPBOTS_MAXIMUM_TELEPORTERS];
 	struct mpbots_bot bots[MPBOTS_MAXIMUM];
+	/* the skill setting, read once a tick (mpbots_update_actions) for every
+	bot (a lookup of the environment and the settings, twice a bot a tick
+	before) */
+	short skill;
 	/* CTF: the flags (weapon_is_flag) among the weapons, in the objects'
 	order, found once a tick when a bot first asks (every bot walked every
 	weapon for them every tick before); nothing a bot does in its tick makes
@@ -455,12 +792,16 @@ static struct
 	last way to a goal the walkable surfaces do not reach, by chance) */
 	long shortcut_through[NUMBER_OF_BOTS_THROUGH];
 	/* port: the bots' play (debug.txt's play line, each minute): the times
-	stuck while walking with no path; jumps (getting unstuck, a ledge, a
-	ladder); weapons picked up, and of them power weapons (mpbots_weapon_power); the
+	stuck while fighting and while walking with no path; grenades thrown,
+	jumps (fighting, and otherwise: getting unstuck, a ledge, a ladder);
+	weapons picked up, and of them power weapons (mpbots_weapon_power); the
 	bot-ticks alive, holding a power weapon, and holding two weapons */
 	struct
 	{
+		long stuck_fighting;
 		long stuck_pathless;
+		long grenades_thrown;
+		long jumps_fighting;
 		long jumps_moving;
 		long weapon_pickups;
 		long power_pickups;
@@ -468,11 +809,37 @@ static struct
 		long power_ticks;
 		long two_weapon_ticks;
 		/* port: goals found to have no way to them (no hop joins their
-		region to the bot's), a low wall jumped as it came to it */
+		region to the bot's), the walk blocked in a fight (the strafe
+		turned), a low wall jumped as it came to it */
 		long goals_unreachable;
+		long fight_blocks;
 		long walk_jumps;
 		/* port: jumps and drops taken as shortcuts (mpbots_jump_shortcut) */
 		long jump_shortcuts;
+		/* port: weapons switched for the range */
+		long range_switches;
+		/* port: grenades thrown by why (mpbots_grenade_update), and those held
+		back for a teammate near where they would land */
+		long grenades_by_reason[8];
+		long grenades_held_back;
+		/* port: backing off to recharge, seconds crouched behind cover, and
+		seconds pushing in on a weakened enemy */
+		long retreats;
+		long cover_crouch_seconds;
+		long push_seconds;
+		/* port: seconds of aim at the head, and at the feet */
+		long aim_spots[3];
+		/* port: the fights in numbers (mpbots_damage_dealt): ticks the bots
+		held the trigger, their hits (damage events) on other bots and on
+		players, and the damage those dealt (before shields), and the
+		players' hits and damage on bots */
+		long trigger_ticks;
+		long hits_on_bots;
+		long hits_on_players;
+		real damage_to_bots;
+		real damage_to_players;
+		long player_hits_on_bots;
+		real player_damage_to_bots;
 	} play;
 } mpbots_globals;
 
@@ -501,7 +868,9 @@ static struct
 debug.txt's bots line */
 enum
 {
-	_mpbots_part_goal = 0,
+	_mpbots_part_look = 0,
+	_mpbots_part_fight,
+	_mpbots_part_goal,
 	_mpbots_part_take,
 	_mpbots_part_walk,
 	_mpbots_part_rest,
@@ -513,14 +882,16 @@ static struct
 {
 	int enabled;
 	unsigned long long part_us[NUMBER_OF_BOTS_PARTS];
-	/* rays down to the ground: cast, and their time */
+	/* rays down to the ground and lines of sight: cast, and their time */
 	long below_rays;
+	long sight_rays;
 	/* port: the longest step of the regions and the jumps (ai_nav.c) */
 	unsigned long long nav_us_most;
 	long nav_steps;
 	long nav_steps_over_100;
 	long nav_steps_over_200;
 	unsigned long long below_us;
+	unsigned long long sight_us;
 } mpbots_profile = { -1 };
 
 static int mpbots_profile_enabled(void)
@@ -553,6 +924,71 @@ long mpbots_wanted_count(void)
 	long count = config_integer("mpbots.count");
 
 	return count < 0 ? 0 : count > MPBOTS_MAXIMUM ? MPBOTS_MAXIMUM : count;
+}
+
+static boolean mpbots_is_enemy(struct player_datum *player, struct player_datum *other);
+
+/* port: damage one player's unit deals another's (damage.c's
+object_cause_damage, a multiplayer game's, on the host: the damage before
+the shields take it): a bot's to an enemy player and a player's to an enemy
+bot scaled by the skill, and counted for the fights' numbers */
+void mpbots_damage_dealt(long owner_player_index, long victim_player_index, real *damage)
+{
+	boolean owner_bot, victim_bot;
+
+	if (owner_player_index == NONE || victim_player_index == NONE || owner_player_index == victim_player_index)
+		return;
+	owner_bot = mpbots_player_is_bot(owner_player_index) != 0;
+	victim_bot = mpbots_player_is_bot(victim_player_index) != 0;
+	/* (a skill's damage to a player and a player's to a bot, enemies', as
+	Halo CE's difficulty takes an enemy's damage to the player and its
+	vitality: mpbots_skill_normal's note; Normal's 1 and 1) */
+	if (owner_bot != victim_bot)
+	{
+		struct player_datum *owner = player_try_and_get(owner_player_index);
+		struct player_datum *victim = player_try_and_get(victim_player_index);
+
+		if (owner && victim && victim->unit_index != NONE && mpbots_is_enemy(owner, victim))
+		{
+			struct mpbots_skill_definition const *skill = mpbots_skill_get(mpbots_skill());
+
+			if (owner_bot)
+				*damage *= skill->damage_to_players;
+			else
+				*damage /= skill->vitality;
+		}
+	}
+	if (owner_bot && victim_bot)
+	{
+		mpbots_globals.play.hits_on_bots++;
+		mpbots_globals.play.damage_to_bots += *damage;
+	}
+	else if (owner_bot)
+	{
+		mpbots_globals.play.hits_on_players++;
+		mpbots_globals.play.damage_to_players += *damage;
+	}
+	else if (victim_bot)
+	{
+		mpbots_globals.play.player_hits_on_bots++;
+		mpbots_globals.play.player_damage_to_bots += *damage;
+	}
+}
+
+short mpbots_skill(void)
+{
+	char const *name = config_string("mpbots.skill");
+	short skill;
+
+	for (skill = 0; skill < NUMBER_OF_BOTS_SKILLS; skill++)
+	{
+		if (!strcmp(name, mpbots_skill_names[skill]))
+			return skill;
+	}
+	/* (a number, 0 to 3) */
+	if (name[0] >= '0' && name[0] <= '3' && !name[1])
+		return (short)(name[0] - '0');
+	return _mpbots_skill_normal;
 }
 
 short mpbots_teams(void)
@@ -658,6 +1094,26 @@ void mpbots_network_player(long bot_index, struct network_player *player)
 
 /* ---------- small helpers */
 
+static boolean mpbots_peaceful(void)
+{
+	static int peaceful = -1;
+
+	if (peaceful < 0)
+	{
+		char const *setting = getenv("HALO_MPBOT_PEACEFUL");
+
+		peaceful = setting && atoi(setting) ? 1 : 0;
+	}
+	return peaceful != 0;
+}
+
+/* whether the bot of this player fights no one (HALO_MPBOT_PEACEFUL) */
+static boolean mpbots_peaceful_player(long player_index)
+{
+	(void)player_index;
+	return mpbots_peaceful();
+}
+
 static unsigned long mpbots_random(struct mpbots_bot *bot)
 {
 	/* (xorshift32) */
@@ -675,6 +1131,12 @@ static unsigned long mpbots_random(struct mpbots_bot *bot)
 static real mpbots_random_real(struct mpbots_bot *bot)
 {
 	return (real)(mpbots_random(bot) & 0xFFFFFF) / (real)0x1000000;
+}
+
+/* -1 to 1 */
+static real mpbots_random_signed(struct mpbots_bot *bot)
+{
+	return mpbots_random_real(bot) * 2.0f - 1.0f;
 }
 
 static real mpbots_angle_difference(real a, real b)
@@ -871,6 +1333,27 @@ static real mpbots_weapon_loaded(long weapon_index)
 	return (real)weapon->weapon.magazines[0].rounds_loaded / (real)magazine->rounds_loaded_maximum;
 }
 
+/* the speed of the weapon's projectile (world units a tick; 0 for one
+that hits at once or none) */
+static real mpbots_projectile_speed_compute(long definition_index)
+{
+	struct weapon_definition *definition = weapon_definition_get(definition_index);
+
+	if (definition->weapon.triggers.count > 0)
+	{
+		struct weapon_trigger_definition *trigger =
+			TAG_BLOCK_GET_ELEMENT(&definition->weapon.triggers, 0, struct weapon_trigger_definition);
+
+		if (trigger->projectile.index != NONE)
+		{
+			struct projectile_definition *projectile = projectile_definition_get(trigger->projectile.index);
+
+			return 0.5f * (projectile->projectile.initial_velocity + projectile->projectile.final_velocity);
+		}
+	}
+	return 0.0f;
+}
+
 /* how much a bot wants a weapon (the stock weapons, by their tags' names),
 -1 for the game's own (a flag, a ball) */
 static short mpbots_weapon_value_compute(long definition_index)
@@ -898,7 +1381,98 @@ static short mpbots_weapon_value_compute(long definition_index)
 	return 4;
 }
 
-/* what the bots know of a weapon definition (its value), made once a map: the
+/* how a bot fires the weapon: the ticks between presses of a weapon fired a
+press at a time (a latched trigger: the pistols, the sniper rifle, the
+rocket launcher; or one that charges while held: the plasma pistol), 0 for
+one held down in bursts */
+static short mpbots_weapon_tap_ticks_compute(long definition_index)
+{
+	struct weapon_definition *definition = weapon_definition_get(definition_index);
+	struct weapon_trigger_definition *trigger;
+	real rate;
+
+	if (definition->weapon.triggers.count <= 0)
+		return 0;
+	trigger = TAG_BLOCK_GET_ELEMENT(&definition->weapon.triggers, 0, struct weapon_trigger_definition);
+	if (!TEST_FLAG(trigger->flags, _weapon_trigger_latched_bit) && trigger->charging_time <= 0.0f)
+		return 0;
+	rate = trigger->initial_rate_of_fire > 0.0f ? trigger->initial_rate_of_fire : 3.0f;
+	return (short)PIN((long)((real)TICKS_PER_SECOND / rate + 0.5f), 2, TICKS_PER_SECOND * 2);
+}
+
+/* the distance a bot keeps from its enemy with the weapon */
+static real mpbots_weapon_range_compute(long definition_index)
+{
+	char const *name = tag_get_name(definition_index);
+
+	if (!name)
+		return 6.0f;
+	if (strstr(name, "shotgun") || strstr(name, "flamethrower"))
+		return 2.0f;
+	if (strstr(name, "sniper"))
+		return 18.0f;
+	if (strstr(name, "rocket") || strstr(name, "fuel rod") || strstr(name, "plasma_cannon"))
+		return 12.0f;
+	if (strstr(name, "plasma pistol") || strstr(name, "needler"))
+		return 5.0f;
+	if (strstr(name, "pistol"))
+		return 9.0f;
+	return 7.0f;
+}
+
+/* port: what kind of a precision weapon it is, from its tag alone (not its
+name: a Custom Edition map's own rifles too), mpbots_tactics.h's
+_mpbots_precision_...: it zooms, its first trigger fires one projectile a
+shot (no spread of pellets), and
+- its projectile is a bullet, MPBOTS_PRECISION_SPEED or faster (world units
+  a tick: the stock pistol's 10, the sniper rifle's 33; the plasma bolts'
+  0.7 to 1.3), aimed true, its least error MPBOTS_PRECISION_ERROR at most (a
+  degree: the pistol's 0.2, the sniper rifle's 0.5; the assault rifle's 2):
+  a scope of two zoom levels or more, or MPBOTS_PRECISION_SCOPE times and up,
+  makes a long one (the sniper rifle: two levels, 2x and 8x), a zoom alone
+  a middle one (the pistol: 2x);
+- or it is slower than MPBOTS_HEAVY_SPEED (the rocket's 0.37): a heavy one
+  (the rocket launcher), which the bots holding it took to the vantage
+  points before too.
+The plasma pistol, the needler, the plasma and assault rifles and the
+flamethrower (none zooms) and the shotgun (fifteen pellets) are none.
+(Blood Gulch's, HALO_MPBOT_TRACE: each weapon's numbers in debug.txt.) */
+#define MPBOTS_PRECISION_SPEED 6.0f
+#define MPBOTS_PRECISION_ERROR 0.0175f
+#define MPBOTS_PRECISION_SCOPE 4.0f
+#define MPBOTS_HEAVY_SPEED 1.0f
+static short mpbots_weapon_precision_compute(long definition_index)
+{
+	struct weapon_definition *definition = weapon_definition_get(definition_index);
+	struct weapon_trigger_definition *trigger;
+	struct projectile_definition *projectile;
+	real speed;
+
+	if (definition->weapon.triggers.count <= 0)
+		return _mpbots_precision_none;
+	trigger = TAG_BLOCK_GET_ELEMENT(&definition->weapon.triggers, 0, struct weapon_trigger_definition);
+	if (trigger->projectile.index == NONE)
+		return _mpbots_precision_none;
+	projectile = projectile_definition_get(trigger->projectile.index);
+	speed = 0.5f * (projectile->projectile.initial_velocity + projectile->projectile.final_velocity);
+	if (getenv("HALO_MPBOT_TRACE"))
+		platform_log("mpbots: trace weapon %s: zoom %d x%.1f-%.1f, %d a shot, projectile %s speed %.2f, error %.3f-%.3f",
+			tag_get_name(definition_index), (int)definition->weapon.zoom_level_count,
+			definition->weapon.zoom_magnification_minimum, definition->weapon.zoom_magnification_maximum,
+			(int)trigger->projectiles_per_shot, tag_get_name(trigger->projectile.index), speed,
+			trigger->projectile_error_angle_lower_bound, trigger->projectile_error_angle_upper_bound);
+	if (definition->weapon.zoom_level_count < 1 || trigger->projectiles_per_shot > 1)
+		return _mpbots_precision_none;
+	if (speed >= MPBOTS_PRECISION_SPEED && trigger->projectile_error_angle_lower_bound <= MPBOTS_PRECISION_ERROR)
+	{
+		return definition->weapon.zoom_level_count >= 2 ||
+			definition->weapon.zoom_magnification_maximum >= MPBOTS_PRECISION_SCOPE ? _mpbots_precision_long : _mpbots_precision_mid;
+	}
+	return speed > 0.0f && speed < MPBOTS_HEAVY_SPEED ? _mpbots_precision_heavy : _mpbots_precision_none;
+}
+
+/* what the bots know of a weapon definition (its value, the distance kept
+with it, how it fires, its projectile's speed), made once a map: the
 functions above read only its tag, its name and its trigger, which a map
 never changes, and each answers the same for it every time (a bot asked them
 of its weapon every tick: a dozen name searches and a few tag lookups) */
@@ -907,9 +1481,20 @@ struct mpbots_weapon_kind
 {
 	long definition_index;
 	short value;
+	short tap_ticks;
+	real range;
+	real projectile_speed;
+	/* port: what kind of a precision weapon (mpbots_tactics.h) */
+	short precision;
 	/* port: a power weapon (a rocket launcher, a sniper rifle, a shotgun, a
 	fuel rod gun: mpbots_weapon_power) */
 	boolean power;
+	/* port: its projectile bursts (the rocket launcher, the fuel rod gun,
+	a map's plasma cannon: by name, as their values are) */
+	boolean splash;
+	/* port: the distances it fights best at (mpbots_weapon_for_range) */
+	real band_near;
+	real band_far;
 };
 
 static struct
@@ -943,11 +1528,44 @@ static struct mpbots_weapon_kind const *mpbots_weapon_kind(long definition_index
 		&mpbots_weapon_kinds.spare;
 	kind->definition_index = definition_index;
 	kind->value = mpbots_weapon_value_compute(definition_index);
+	kind->tap_ticks = mpbots_weapon_tap_ticks_compute(definition_index);
+	kind->range = mpbots_weapon_range_compute(definition_index);
+	kind->projectile_speed = mpbots_projectile_speed_compute(definition_index);
+	kind->precision = mpbots_weapon_precision_compute(definition_index);
+	if (kind->precision != _mpbots_precision_none && kind != &mpbots_weapon_kinds.spare)
+		platform_log("mpbots: weapon %s: %s", tag_get_name(definition_index), kind->precision == _mpbots_precision_long ?
+			"precision, long (a vantage point)" : kind->precision == _mpbots_precision_mid ? "precision, middle range" :
+			"heavy (a vantage point)");
 	{
 		char const *name = tag_get_name(definition_index);
 
+		kind->splash = name && (strstr(name, "rocket") || strstr(name, "fuel rod") || strstr(name, "plasma_cannon"));
 		kind->power = name && (strstr(name, "rocket") || strstr(name, "sniper") || strstr(name, "shotgun") ||
 			strstr(name, "fuel rod") || strstr(name, "plasma_cannon"));
+		/* (the distances it fights best at: a shotgun's and a flamethrower's
+		close, a sniper rifle's far, a rocket's not close up; by its
+		precision for a map's own) */
+		kind->band_near = 0.0f;
+		kind->band_far = 14.0f;
+		if (name && (strstr(name, "shotgun") || strstr(name, "flamethrower")))
+			kind->band_far = 5.0f;
+		else if (kind->precision == _mpbots_precision_long)
+		{
+			kind->band_near = 8.0f;
+			kind->band_far = 80.0f;
+		}
+		else if (kind->precision == _mpbots_precision_heavy || (name && strstr(name, "fuel rod")))
+		{
+			kind->band_near = 5.0f;
+			kind->band_far = 30.0f;
+		}
+		else if (kind->precision == _mpbots_precision_mid)
+		{
+			kind->band_near = 3.0f;
+			kind->band_far = 30.0f;
+		}
+		else if (name && (strstr(name, "plasma pistol") || strstr(name, "needler")))
+			kind->band_far = 11.0f;
 	}
 	return kind;
 }
@@ -957,11 +1575,32 @@ static short mpbots_weapon_value(long definition_index)
 	return mpbots_weapon_kind(definition_index)->value;
 }
 
+static real mpbots_projectile_speed(long weapon_index)
+{
+	return mpbots_weapon_kind(weapon_get(weapon_index)->definition_index)->projectile_speed;
+}
+
+static short mpbots_weapon_tap_ticks(long weapon_index)
+{
+	return mpbots_weapon_kind(weapon_get(weapon_index)->definition_index)->tap_ticks;
+}
+
+static real mpbots_weapon_range(long weapon_index)
+{
+	return weapon_index != NONE ? mpbots_weapon_kind(weapon_get(weapon_index)->definition_index)->range : 6.0f;
+}
+
 /* port: whether a weapon definition is a power weapon (one players go for:
 the rocket launcher, the sniper rifle, the shotgun, the fuel rod gun) */
 static boolean mpbots_weapon_power(long definition_index)
 {
 	return mpbots_weapon_kind(definition_index)->power;
+}
+
+static short mpbots_weapon_precision(long weapon_index)
+{
+	return weapon_index != NONE ? mpbots_weapon_kind(weapon_get(weapon_index)->definition_index)->precision :
+		_mpbots_precision_none;
 }
 
 /* ---------- the map */
@@ -1362,8 +2001,9 @@ static void mpbots_prepare_map(void)
 	mpbots_globals.roam_point_count = 0;
 	mpbots_paths_release();
 	mpbots_paths.learned_count = 0;
-	/* port: the map's weapons known at once, half the table at most (a
-	vehicle's gun is a weapon too) */
+	/* port: the map's weapons known at once (debug.txt names its precision
+	weapons: mpbots_weapon_precision), half the table at most (a vehicle's gun
+	is a weapon too) */
 	{
 		struct tag_iterator tags;
 		long tag_index;
@@ -1594,7 +2234,9 @@ void mpbots_initialize_for_new_map(void)
 	mpbots_globals.stand_visits = 0;
 	csmemset(mpbots_profile.part_us, 0, sizeof(mpbots_profile.part_us));
 	mpbots_profile.below_rays = 0;
+	mpbots_profile.sight_rays = 0;
 	mpbots_profile.below_us = 0;
+	mpbots_profile.sight_us = 0;
 	mpbots_profile.nav_us_most = 0;
 	mpbots_profile.nav_steps = mpbots_profile.nav_steps_over_100 = mpbots_profile.nav_steps_over_200 = 0;
 	/* (the first line a minute into the game) */
@@ -1610,6 +2252,8 @@ void mpbots_initialize_for_new_map(void)
 	mpbots_globals.ladder_tries = 0;
 	csmemset(mpbots_globals.shortcut_through, 0, sizeof(mpbots_globals.shortcut_through));
 	csmemset(&mpbots_globals.play, 0, sizeof(mpbots_globals.play));
+	/* (the skills from this level's difficulty table) */
+	mpbots_skills_built = FALSE;
 	mpbots_helper.helper_us = 0;
 	/* port: (the regions and hops: ai_nav.c) */
 	ai_nav_reset();
@@ -1750,7 +2394,7 @@ static void mpbots_helper_start(void)
 
 /* port: a goal the bot finds no way to (ai_nav.c: no hop joins its
 region to the bot's): given up, and not gone for again a while - the
-game's goals rested from, a roaming place (nor any near
+game's goals rested from, an enemy's place, a roaming place (nor any near
 it) avoided */
 static void mpbots_goal_unreachable(struct mpbots_bot *bot, long now)
 {
@@ -1764,6 +2408,9 @@ static void mpbots_goal_unreachable(struct mpbots_bot *bot, long now)
 	{
 	case _mpbots_goal_objective:
 		bot->objective_rest_until_tick = now + TICKS_PER_SECOND * 10;
+		break;
+	case _mpbots_goal_enemy:
+		bot->hunt_rest_until_tick = now + TICKS_PER_SECOND * 4;
 		break;
 	default:
 		break;
@@ -2045,7 +2692,7 @@ static void mpbots_jump_shortcut(struct mpbots_bot *bot, struct mpbots_search *s
 	if (bot->jump_weighed_serial == bot->goal_serial || region == NONE || bot->hop_index != NONE ||
 		search->purpose != _mpbots_search_for_path ||
 		mpbots_distance3d(&search->goal_point, &bot->goal_point) > 0.5f ||
-		(bot->goal_kind != _mpbots_goal_objective && bot->goal_kind != _mpbots_goal_roam))
+		(bot->goal_kind != _mpbots_goal_objective && bot->goal_kind != _mpbots_goal_roam && bot->goal_kind != _mpbots_goal_enemy))
 	{
 		return;
 	}
@@ -2385,6 +3032,40 @@ static void mpbots_search_drop(struct mpbots_search *search)
 
 /* ---------- perception */
 
+/* whether the bot sees the point from its eyes (the AI's sight test) */
+static boolean mpbots_line_of_sight(long unit_index, real_point3d const *eye, real_point3d const *point, long target_unit_index)
+{
+	struct collision_result collision;
+	real_vector3d vector;
+	unsigned long long started = mpbots_profile.enabled > 0 ? mpbots_time_us() : 0;
+	boolean hit;
+	long vehicle_index = mpbots_unit_vehicle(unit_index);
+
+	vector.i = point->x - eye->x;
+	vector.j = point->y - eye->y;
+	vector.k = point->z - eye->z;
+	/* port: riding, its own vehicle (a Warthog's gun before its gunner's
+	eyes) and the riders in it are no wall: the ray ignores the vehicle, and
+	with it everything riding it (object_test_vector) */
+	hit = collision_test_vector(_collision_test_for_line_of_sight_flags, eye, &vector,
+		vehicle_index != NONE ? vehicle_index : unit_index, &collision);
+	if (started)
+	{
+		mpbots_profile.sight_rays++;
+		mpbots_profile.sight_us += mpbots_time_us() - started;
+	}
+	if (!hit)
+		return TRUE;
+	/* (the target's vehicle: seen) */
+	if (collision.type == _collision_result_object && target_unit_index != NONE &&
+		(collision.object_index == target_unit_index ||
+			collision.object_index == object_get(target_unit_index)->object.parent_object_index))
+	{
+		return TRUE;
+	}
+	return FALSE;
+}
+
 static boolean mpbots_is_enemy(struct player_datum *player, struct player_datum *other)
 {
 	if (player == other || other->unit_index == NONE)
@@ -2392,6 +3073,134 @@ static boolean mpbots_is_enemy(struct player_datum *player, struct player_datum 
 	if (game_engine_has_teams() && player->team_index == other->team_index)
 		return FALSE;
 	return TRUE;
+}
+
+/* the enemy the bot sees best now, NONE for none: of the enemies in its
+sight's reach and view, the one of the least score (nearest, most ahead, the
+one it fights favoured) a line of sight reaches, the first in the players'
+order of those of that score. The enemies are scored first and their lines
+of sight cast from the least score up, until one reaches its enemy, which is
+the answer: cast in the players' order, as before, every enemy scoring less
+than the best seen so far had its line cast, and the best was the same one
+(the lines of sight change nothing in the game but the collision tests'
+marker stamps). A score that is not a number (none is: the players'
+positions are) is compared as before, in the players' order */
+struct mpbots_target_candidate
+{
+	long player_index;
+	long unit_index;
+	real score;
+	real_point3d point;
+};
+
+/* an enemy's score as a target (its point the bounding sphere's centre);
+FALSE for one out of reach or view, or not an enemy */
+static boolean mpbots_target_score(struct mpbots_bot *bot, struct player_datum *player, struct player_datum *other,
+	long player_index, real_point3d const *eye, struct mpbots_skill_definition const *skill, boolean hurt,
+	struct mpbots_target_candidate *candidate)
+{
+	struct object_datum *object;
+	struct unit_datum *other_unit;
+	real distance, reach, bearing;
+	real half_view = 0.5f * skill->field_of_view_degrees * MPBOTS_DEGREES;
+
+	if (!mpbots_is_enemy(player, other))
+		return FALSE;
+	object = object_get(other->unit_index);
+	other_unit = unit_get(other->unit_index);
+	if (TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+		return FALSE;
+	candidate->point = object->object.bounding_sphere_center;
+	distance = mpbots_distance3d(eye, &candidate->point);
+	/* (port: further through a scope at a vantage point: mpbots_tactics.h) */
+	reach = skill->sight_distance;
+	/* (active camouflage: seen only close) */
+	if (TEST_FLAG(other_unit->unit.flags, _unit_active_camouflaged_bit))
+		reach *= 0.3f;
+	/* (the one it fights: a little further) */
+	if (player_index == bot->target_player_index)
+		reach *= 1.25f;
+	if (distance > reach)
+		return FALSE;
+	bearing = (real)fabs(mpbots_angle_difference((real)atan2(candidate->point.y - eye->y, candidate->point.x - eye->x),
+		bot->yaw));
+	/* (out of view: unless close by, it shot the bot, or it is the one
+	the bot fights) */
+	if (bearing > half_view && distance > 3.0f && !hurt && player_index != bot->target_player_index)
+		return FALSE;
+	candidate->player_index = player_index;
+	candidate->unit_index = other->unit_index;
+	candidate->score = distance + bearing * 4.0f - (player_index == bot->target_player_index ? 6.0f : 0.0f);
+	return TRUE;
+}
+
+static long mpbots_find_target(struct mpbots_bot *bot, struct player_datum *player, struct unit_datum *unit,
+	real_point3d const *eye)
+{
+	struct mpbots_skill_definition const *skill = mpbots_skill_get(mpbots_globals.skill);
+	struct data_iterator iterator;
+	struct player_datum *other;
+	boolean hurt = game_time_get() - bot->hurt_tick < TICKS_PER_SECOND * 2;
+	struct mpbots_target_candidate candidates[MPBOTS_MAXIMUM + MAXIMUM_LOCAL_PLAYERS];
+	long candidate_count = 0, index;
+	boolean ordered = TRUE;
+
+	(void)unit;
+	data_iterator_new(&iterator, player_data);
+	while ((other = (struct player_datum *)data_iterator_next(&iterator)) != NULL && ordered)
+	{
+		if (candidate_count >= (long)NUMBEROF(candidates))
+			ordered = FALSE;
+		else if (mpbots_target_score(bot, player, other, iterator.datum_index, eye, skill, hurt, &candidates[candidate_count]))
+		{
+			real score = candidates[candidate_count].score;
+
+			if (score != score)
+				ordered = FALSE;
+			else if (score < REAL_MAX)
+				candidate_count++;
+		}
+	}
+	if (!ordered)
+	{
+		/* (more enemies than kept, or a score not a number: the players'
+		order, each scoring less than the best so far) */
+		struct mpbots_target_candidate candidate;
+		long best_index = NONE;
+		real best_score = REAL_MAX;
+
+		data_iterator_new(&iterator, player_data);
+		while ((other = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			if (!mpbots_target_score(bot, player, other, iterator.datum_index, eye, skill, hurt, &candidate) ||
+				candidate.score >= best_score ||
+				!mpbots_line_of_sight(player->unit_index, eye, &candidate.point, candidate.unit_index))
+			{
+				continue;
+			}
+			best_score = candidate.score;
+			best_index = candidate.player_index;
+		}
+		return best_index;
+	}
+	while (candidate_count > 0)
+	{
+		long least = 0;
+
+		/* (the least score, the first of it in the players' order) */
+		for (index = 1; index < candidate_count; index++)
+		{
+			if (candidates[index].score < candidates[least].score)
+				least = index;
+		}
+		if (mpbots_line_of_sight(player->unit_index, eye, &candidates[least].point, candidates[least].unit_index))
+			return candidates[least].player_index;
+		/* (out, the others kept in their order) */
+		candidate_count--;
+		for (index = least; index < candidate_count; index++)
+			candidates[index] = candidates[index + 1];
+	}
+	return NONE;
 }
 
 /* ---------- moving */
@@ -2670,9 +3479,9 @@ static boolean mpbots_ctf_goal(struct mpbots_bot *bot, struct player_datum *play
 	return FALSE;
 }
 
-/* where the bot goes: the game's nav points for it, or
+/* where the bot goes: the game's nav points for it, the enemy last seen, or
 about the map */
-static void mpbots_choose_goal(struct mpbots_bot *bot, long player_index, real_point3d const *position)
+static void mpbots_choose_goal(struct mpbots_bot *bot, long player_index, real_point3d const *position, boolean fighting)
 {
 	real_point3d goals[8];
 	long goal_count;
@@ -2715,6 +3524,12 @@ static void mpbots_choose_goal(struct mpbots_bot *bot, long player_index, real_p
 			bot->goal_exact = game_engine_get_variant()->game_engine_index == game_engine_king;
 			return;
 		}
+	}
+	if (!fighting && bot->target_player_index != NONE && bot->target_last_surface_index != NONE &&
+		now - bot->target_seen_tick < TICKS_PER_SECOND * 8 && now >= bot->hunt_rest_until_tick)
+	{
+		mpbots_set_goal(bot, _mpbots_goal_enemy, &bot->target_last_position, bot->target_last_surface_index);
+		return;
 	}
 	if (bot->goal_kind != _mpbots_goal_roam || mpbots_distance2d(&bot->goal_point, position) < 1.5f ||
 		now - bot->goal_tick > TICKS_PER_SECOND * (bot->hunting ? 12 : 40))
@@ -3107,6 +3922,8 @@ static void mpbots_bot_reset(struct mpbots_bot *bot, long player_index, long bot
 	bot->search_slot = NONE;
 	bot->player_index = player_index;
 	bot->unit_index = NONE;
+	bot->target_player_index = NONE;
+	bot->target_last_surface_index = NONE;
 	bot->goal_surface_index = NONE;
 	bot->goal_serial = serial + 1;
 	bot->random = 0x2545F491UL * (unsigned long)(bot_index + 1) ^ (unsigned long)network_game_get_random_seed();
@@ -3114,6 +3931,7 @@ static void mpbots_bot_reset(struct mpbots_bot *bot, long player_index, long bot
 	of the same input that differ (their statistics' spread) */
 	if (getenv("HALO_MPBOT_SEED"))
 		bot->random ^= (unsigned long)atol(getenv("HALO_MPBOT_SEED")) * 0x9E3779B9UL;
+	bot->strafe_sign = 1.0f;
 	bot->hop_index = NONE;
 	bot->hop_via = NONE;
 }
@@ -3121,10 +3939,15 @@ static void mpbots_bot_reset(struct mpbots_bot *bot, long player_index, long bot
 /* a bot's tick: what it knows of itself, and the controls it builds */
 struct mpbots_tick
 {
+	struct mpbots_skill_definition const *skill;
 	struct player_datum *player;
 	struct unit_datum *unit;
 	struct object_datum *object;
 	long now;
+	/* the unit's eyes (its head marker), found when first needed: the look
+	(every third tick) and the fight (mpbots_tick_eye) */
+	boolean eye_found;
+	real_point3d eye;
 	real_point3d position;
 	long weapon_index;
 	/* the controls: buttons, where it walks, how hard */
@@ -3132,11 +3955,543 @@ struct mpbots_tick
 	boolean moving;
 	real move_direction;
 	real throttle_scale;
+	/* it has a target in sight, this far away */
+	boolean fighting;
+	real target_distance;
 	struct player_action *action;
 };
 
+/* the unit's eyes: its head marker, as unit_get_head_position finds it
+(the marker's matrix from the object's node matrices, which nothing in the
+bot's tick changes, so it is the same found now or at the tick's start) */
+static real_point3d const *mpbots_tick_eye(struct mpbots_tick *tick)
+{
+	if (!tick->eye_found)
+	{
+		unit_get_head_position(tick->player->unit_index, &tick->eye);
+		tick->eye_found = TRUE;
+	}
+	return &tick->eye;
+}
+
+/* looking for enemies (every third tick, the bots in turn; (debug)
+HALO_MPBOT_PEACEFUL=1: never, for the moving alone), and forgetting the one
+gone a while */
+static void mpbots_bot_look(struct mpbots_bot *bot, struct mpbots_tick *tick)
+{
+	if (tick->now >= bot->next_look_tick && !mpbots_peaceful_player(bot->player_index))
+	{
+		long target = mpbots_find_target(bot, tick->player, tick->unit, mpbots_tick_eye(tick));
+
+		bot->next_look_tick = tick->now + 3;
+		if (target != NONE)
+		{
+			struct player_datum *target_player = player_get(target);
+			struct object_datum *target_object = object_get(target_player->unit_index);
+			real_point3d ground;
+			long surface_index;
+
+			/* (a new target: the aim's error as it first turns to it) */
+			if (target != bot->target_player_index || tick->now - bot->target_seen_tick > TICKS_PER_SECOND * 2)
+			{
+				real error = tick->skill->aim_error_degrees * MPBOTS_DEGREES;
+
+				bot->target_first_seen_tick = tick->now;
+				bot->aim_error_yaw = mpbots_random_signed(bot) * error;
+				bot->aim_error_pitch = mpbots_random_signed(bot) * error * 0.6f;
+			}
+			bot->target_player_index = target;
+			bot->target_seen_tick = tick->now;
+			bot->target_last_position = target_object->object.position;
+			surface_index = mpbots_unit_surface(target_player->unit_index, &ground);
+			if (surface_index != NONE)
+				bot->target_last_surface_index = surface_index;
+		}
+	}
+	if (bot->target_player_index != NONE)
+	{
+		struct player_datum *target_player = player_try_and_get(bot->target_player_index);
+
+		if (!target_player || target_player->unit_index == NONE ||
+			tick->now - bot->target_seen_tick > TICKS_PER_SECOND * 10)
+		{
+			bot->target_player_index = NONE;
+		}
+	}
+}
+
+/* port: whether a low wall stands between the bot and its enemy a step on
+(the way to it): a ray at its knees meets the level within a unit and a
+half, one at its eyes does not (crouched, it is hidden; standing, it sees
+over) */
+static boolean mpbots_low_cover(struct mpbots_tick *tick, real to_target)
+{
+	unsigned long flags = FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+		FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit);
+	real_vector3d vector = { (real)cos(to_target) * 1.5f, (real)sin(to_target) * 1.5f, 0.0f };
+	struct collision_result collision;
+	real_point3d knee = tick->position, eye = tick->position;
+
+	knee.z += 0.2f;
+	eye.z += 0.62f;
+	return collision_test_vector(flags, &knee, &vector, tick->player->unit_index, &collision) &&
+		!collision_test_vector(flags, &eye, &vector, tick->player->unit_index, &collision);
+}
+
+/* port: where on its target a bot aims, by its weapon, as a player does:
+with a precision weapon (the pistol, the sniper rifle) at the head once the
+target's shields are down; with a splash weapon (the rocket launcher, the
+fuel rod gun: a heavy projectile, mpbots_weapon_precision) at the ground at
+its feet, which a miss still hurts; else the middle as before. Chosen once a
+second, and only now and then at the lower skills (easy a seventh of the
+time at the head and a quarter at the feet, legendary three times in four
+and five in six): the bots were found too strong on Oct 17, and a head shot
+is a kill */
+static void mpbots_aim_spot(struct mpbots_bot *bot, struct mpbots_tick *tick, long target_unit_index, real_point3d *aim_point)
+{
+	struct object_datum *target = object_get(target_unit_index);
+	short precision;
+
+	if (tick->weapon_index == NONE)
+		return;
+	if (tick->now >= bot->aim_spot_tick)
+	{
+		bot->aim_spot_tick = tick->now + TICKS_PER_SECOND;
+		bot->aim_spot = _mpbots_aim_middle;
+		precision = mpbots_weapon_precision(tick->weapon_index);
+		if ((precision == _mpbots_precision_mid || precision == _mpbots_precision_long) && target->object.shield_vitality <= 0.05f &&
+			mpbots_random_real(bot) < tick->skill->head_chance)
+		{
+			bot->aim_spot = _mpbots_aim_head;
+		}
+		else if ((precision == _mpbots_precision_heavy || mpbots_weapon_kind(weapon_get(tick->weapon_index)->definition_index)->splash) &&
+			target->object.parent_object_index == NONE &&
+			tick->target_distance > 5.0f && mpbots_random_real(bot) < tick->skill->feet_chance)
+		{
+			/* (its feet seen: a ray, once a second) */
+			real_point3d feet = target->object.position;
+
+			feet.z += 0.1f;
+			if (mpbots_line_of_sight(tick->player->unit_index, &tick->eye, &feet, target_unit_index))
+				bot->aim_spot = _mpbots_aim_feet;
+		}
+		if (bot->aim_spot != _mpbots_aim_middle)
+			mpbots_globals.play.aim_spots[bot->aim_spot]++;
+	}
+	if (bot->aim_spot == _mpbots_aim_head)
+	{
+		/* (the head's shields down and still so: else the middle again) */
+		if (target->object.shield_vitality > 0.05f)
+			bot->aim_spot = _mpbots_aim_middle;
+		else
+			unit_get_head_position(target_unit_index, aim_point);
+	}
+	else if (bot->aim_spot == _mpbots_aim_feet)
+	{
+		if (target->object.parent_object_index != NONE)
+			bot->aim_spot = _mpbots_aim_middle;
+		else
+		{
+			*aim_point = target->object.position;
+			aim_point->z += 0.05f;
+		}
+	}
+}
+
+/* fighting the target seen in the last half second: aim (turning at its
+speed, leading, an error that settles), fire, a grenade, a blow, strafing */
+static void mpbots_bot_fight(struct mpbots_bot *bot, struct mpbots_tick *tick)
+{
+	struct mpbots_skill_definition const *skill = tick->skill;
+	struct player_datum *target_player = player_get(bot->target_player_index);
+	struct object_datum *target_object = object_get(target_player->unit_index);
+	real_point3d aim_point = target_object->object.bounding_sphere_center;
+	long reaction_ticks = (long)(skill->reaction_seconds * TICKS_PER_SECOND);
+	long now = tick->now;
+	real desired_yaw, desired_pitch, dx, dy, dz, horizontal, turn, yaw_off, pitch_off, cone;
+	real settle = (real)exp(-1.0f / (skill->aim_settle_seconds * TICKS_PER_SECOND) * 1.1f);
+
+	tick->fighting = TRUE;
+	mpbots_tick_eye(tick);
+	tick->target_distance = mpbots_distance3d(&tick->eye, &aim_point);
+	/* port: where on the target it aims (mpbots_aim_spot): the head, the feet,
+	the middle */
+	mpbots_aim_spot(bot, tick, target_player->unit_index, &aim_point);
+	/* (leading a moving target by the projectile's flight) */
+	if (tick->weapon_index != NONE && skill->lead > 0.0f)
+	{
+		real speed = mpbots_projectile_speed(tick->weapon_index);
+
+		if (speed > 0.01f)
+		{
+			real ticks = MIN(tick->target_distance / speed, 30.0f);
+
+			aim_point.x += target_object->object.translational_velocity.i * ticks * skill->lead;
+			aim_point.y += target_object->object.translational_velocity.j * ticks * skill->lead;
+			aim_point.z += target_object->object.translational_velocity.k * ticks * skill->lead;
+		}
+	}
+	dx = aim_point.x - tick->eye.x;
+	dy = aim_point.y - tick->eye.y;
+	dz = aim_point.z - tick->eye.z;
+	horizontal = (real)sqrt(dx * dx + dy * dy);
+	/* the aim error settles while the target stays in sight, with a tremble */
+	bot->aim_error_yaw = bot->aim_error_yaw * settle +
+		mpbots_random_signed(bot) * skill->aim_error_degrees * skill->tremble_scale * 0.04f * MPBOTS_DEGREES;
+	bot->aim_error_pitch = bot->aim_error_pitch * settle +
+		mpbots_random_signed(bot) * skill->aim_error_degrees * skill->tremble_scale * 0.03f * MPBOTS_DEGREES;
+	desired_yaw = (real)atan2(dy, dx) + bot->aim_error_yaw;
+	desired_pitch = (real)atan2(dz, horizontal) + bot->aim_error_pitch;
+	turn = skill->turn_degrees_per_tick * MPBOTS_DEGREES;
+	yaw_off = mpbots_angle_difference(desired_yaw, bot->yaw);
+	pitch_off = desired_pitch - bot->pitch;
+	bot->yaw += PIN(yaw_off, -turn, turn);
+	bot->pitch += PIN(pitch_off, -turn, turn);
+
+	/* fire: once it has reacted, while its aim is on the target (its size
+	at that distance) */
+	yaw_off = (real)fabs(mpbots_angle_difference((real)atan2(dy, dx), bot->yaw));
+	pitch_off = (real)fabs((real)atan2(dz, horizontal) - bot->pitch);
+	cone = (real)atan(0.35f / MAX(tick->target_distance, 0.5f)) * skill->fire_cone + 0.01f;
+	if (now - bot->target_first_seen_tick >= reaction_ticks && now - bot->target_seen_tick <= 3 &&
+		yaw_off < cone && pitch_off < cone * 1.5f && tick->weapon_index != NONE)
+	{
+		short tap_ticks = mpbots_weapon_tap_ticks(tick->weapon_index);
+
+		if (tap_ticks > 0)
+		{
+			/* (a press a shot, released between: as fast as the weapon fires,
+			a little slower for the less skilled) */
+			if (now >= bot->burst_until_tick)
+			{
+				tick->flags |= FLAG(_unit_control_weapon_primary_trigger_bit);
+				bot->burst_until_tick = now + (long)(tap_ticks * skill->tap_scale + 0.5f) +
+					(long)(mpbots_random(bot) % (1 + skill->pause_ticks / 3));
+			}
+		}
+		else if (now < bot->burst_until_tick)
+			tick->flags |= FLAG(_unit_control_weapon_primary_trigger_bit);
+		else if (now >= bot->pause_until_tick)
+		{
+			/* (bursts, with pauses between) */
+			bot->burst_until_tick = now + skill->burst_ticks + (long)(mpbots_random(bot) % 4);
+			bot->pause_until_tick = bot->burst_until_tick + skill->pause_ticks + (long)(mpbots_random(bot) % 4);
+			tick->flags |= FLAG(_unit_control_weapon_primary_trigger_bit);
+		}
+	}
+	/* a blow close up */
+if (tick->target_distance < 1.1f && now >= bot->melee_tick)
+	{
+		tick->flags |= FLAG(_unit_control_use_equipment_bit);
+		bot->melee_tick = now + (long)(TICKS_PER_SECOND * skill->melee_rest_seconds + 0.5f);
+	}
+	/* (port: grenades are mpbots_grenade_update's, by the fight's situation) */
+	/* strafing, to a side for a while; nearer or further to keep its
+	weapon's distance; a jump now and then. Port: as a player strafes - from
+	side to side mostly (the other way four times in five), the sooner the
+	more skilled, now and then a moment still or (heroic and up) crouched;
+	shields down and the enemy's not, back off a few seconds (to recharge,
+	out of its sight), crouched behind a low wall between when there is one;
+	the enemy's shields down, pushed in on */
+	if (now >= bot->strafe_until_tick)
+	{
+		/* (Normal's at every skill: Halo CE's difficulty does not change how
+		an actor moves - mpbots_skill_normal's note; until Nov 15 easy to
+		legendary turned after 15/12/9/7 ticks and more 21/18/15/13, heroic
+		and up crouched an eighth of the time) */
+		long const shortest = 12, spread = 18;
+		real roll = mpbots_random_real(bot);
+
+		bot->strafe_sign = roll < 0.8f ? -bot->strafe_sign : bot->strafe_sign;
+		if (bot->strafe_sign == 0.0f)
+			bot->strafe_sign = 1.0f;
+		bot->strafe_until_tick = now + shortest + (long)(mpbots_random(bot) % spread);
+		bot->strafe_still = mpbots_random_real(bot) < 0.08f;
+		bot->strafe_crouched = FALSE;
+	}
+	{
+		struct object_datum *self = tick->object;
+		real target_shield = target_object->object.shield_vitality;
+
+		/* (shields down, the enemy's up: backing off; not again soon) */
+		if (now >= bot->retreat_until_tick && now >= bot->retreat_rest_tick && self->object.shield_vitality < 0.25f &&
+			now - bot->hurt_tick < TICKS_PER_SECOND && target_shield > 0.5f && !bot->held_objective)
+		{
+			bot->retreat_until_tick = now + TICKS_PER_SECOND * 2 + (long)(mpbots_random(bot) % TICKS_PER_SECOND);
+			bot->retreat_rest_tick = bot->retreat_until_tick + TICKS_PER_SECOND * 6;
+			mpbots_globals.play.retreats++;
+		}
+		bot->pushing = target_shield < 0.15f && self->object.shield_vitality > 0.3f;
+		if (bot->pushing && (now % TICKS_PER_SECOND) == 0)
+			mpbots_globals.play.push_seconds++;
+	}
+	{
+		real to_target = (real)atan2(dy, dx);
+		real range = mpbots_weapon_range(tick->weapon_index);
+		real forward = tick->target_distance > range * 1.3f ? 0.8f : tick->target_distance < range * 0.6f ? -0.5f : 0.0f;
+		real side = bot->strafe_still ? 0.0f : bot->strafe_sign;
+
+		/* port: (backing off, aslant; pushing, straight in) */
+		if (now < bot->retreat_until_tick)
+		{
+			forward = -1.0f;
+			side *= 0.6f;
+			/* (a low wall between it and the enemy, a step on: crouched
+			behind it, still) */
+			if (!(now % 10))
+				bot->cover_crouch = mpbots_low_cover(tick, to_target);
+			if (bot->cover_crouch)
+			{
+				forward = 0.0f;
+				side = 0.0f;
+				tick->flags |= FLAG(_unit_control_crouch_modifier_bit);
+				if (!(now % TICKS_PER_SECOND))
+					mpbots_globals.play.cover_crouch_seconds++;
+			}
+		}
+		else
+		{
+			bot->cover_crouch = FALSE;
+			if (bot->pushing)
+			{
+				forward = 1.0f;
+				side *= 0.5f;
+			}
+			else if (bot->strafe_crouched && tick->target_distance > 4.0f)
+				tick->flags |= FLAG(_unit_control_crouch_modifier_bit);
+		}
+
+		tick->move_direction = (real)atan2((real)sin(to_target) * forward + (real)sin(to_target + MPBOTS_PI * 0.5f) * side,
+			(real)cos(to_target) * forward + (real)cos(to_target + MPBOTS_PI * 0.5f) * side);
+		tick->moving = TRUE;
+		tick->throttle_scale = 1.0f;
+	}
+	if (mpbots_random_real(bot) < skill->jump_chance * (now - bot->hurt_tick < 10 ? 3.0f : 1.0f) / TICKS_PER_SECOND)
+		tick->flags |= FLAG(_unit_control_jump_bit);
+}
+
+/* ---------- port: grenades
+
+A grenade thrown as a player throws one, by the fight's situation (weighed
+every half second, a few seconds apart by skill): at an enemy just gone
+behind cover or round a corner, where it was last seen; at a group of them;
+at one in a vehicle or carrying the flag or the ball; a plasma grenade stuck
+on one close up; and now and then at middle range, as before. Never where a
+teammate would be caught (within four units of where it lands, or near the
+throw), nor close enough to catch itself. The bot turns to it first, its aim
+raised for the throw's arc (the unit's grenade velocity against the
+projectile's gravity, the target's motion led by the skill's lead), held
+through the wind-up to the release; its skill's aim error makes it less
+true. */
+
+enum
+{
+	_mpbots_grenade_reason_cover = 0,
+	_mpbots_grenade_reason_group,
+	_mpbots_grenade_reason_vehicle,
+	_mpbots_grenade_reason_carrier,
+	_mpbots_grenade_reason_stick,
+	_mpbots_grenade_reason_range,
+	NUMBER_OF_BOTS_GRENADE_REASONS,
+};
+
+/* the aim for a grenade from a point to another: its pitch for the lower of
+the two arcs that reach it (the highest throw, 45 degrees, for one out of
+reach) */
+static real mpbots_grenade_pitch(long unit_index, short grenade_type, real_point3d const *from, real_point3d const *to)
+{
+	struct game_globals *globals = scenario_get_game_globals();
+	struct unit_datum *unit = unit_get(unit_index);
+	real speed, gravity = global_gravity, distance, rise, root;
+
+	speed = unit_definition_get(unit->definition_index)->unit.grenade_velocity / TICKS_PER_SECOND;
+	if (globals && grenade_type >= 0 && grenade_type < globals->grenades.count)
+	{
+		struct game_globals_grenade *grenade = TAG_BLOCK_GET_ELEMENT(&globals->grenades, grenade_type, struct game_globals_grenade);
+
+		if (grenade->projectile.index != NONE)
+			gravity *= projectile_definition_get(grenade->projectile.index)->projectile.air_gravity_scale;
+	}
+	distance = mpbots_distance2d(from, to);
+	rise = to->z - from->z;
+	if (speed <= 0.0f || gravity <= 0.0f || distance < 0.1f)
+		return (real)atan2(rise, MAX(distance, 0.1f));
+	root = speed * speed * speed * speed - gravity * (gravity * distance * distance + 2.0f * rise * speed * speed);
+	if (root < 0.0f)
+		return MPBOTS_PI * 0.25f;
+	return (real)atan((speed * speed - (real)sqrt(root)) / (gravity * distance));
+}
+
+/* whether a teammate would be caught: within four units of where it lands,
+or within two of the throw's first four units */
+static boolean mpbots_grenade_friendly(struct player_datum *player, real_point3d const *eye, real_point3d const *point)
+{
+	struct data_iterator iterator;
+	struct player_datum *other;
+
+	if (!game_engine_has_teams())
+		return FALSE;
+	data_iterator_new(&iterator, player_data);
+	while ((other = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		struct object_datum *object;
+		real_vector3d to, along;
+		real length, t;
+
+		if (other == player || other->unit_index == NONE || other->team_index != player->team_index)
+			continue;
+		object = object_get(other->unit_index);
+		if (mpbots_distance3d(&object->object.position, point) < 4.0f)
+			return TRUE;
+		to.i = point->x - eye->x;
+		to.j = point->y - eye->y;
+		to.k = 0.0f;
+		length = (real)sqrt(to.i * to.i + to.j * to.j);
+		if (length < 0.1f)
+			continue;
+		along.i = object->object.position.x - eye->x;
+		along.j = object->object.position.y - eye->y;
+		t = (along.i * to.i + along.j * to.j) / length;
+		if (t > 0.0f && t < 4.0f && (real)fabs(along.i * to.j - along.j * to.i) / length < 2.0f)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* the enemies within this distance of a point, but one */
+static long mpbots_enemies_near(struct player_datum *player, long except_player_index, real_point3d const *point, real distance)
+{
+	struct data_iterator iterator;
+	struct player_datum *other;
+	long count = 0;
+
+	data_iterator_new(&iterator, player_data);
+	while ((other = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (iterator.datum_index == except_player_index || !mpbots_is_enemy(player, other) || other->unit_index == NONE)
+			continue;
+		if (mpbots_distance3d(&object_get(other->unit_index)->object.position, point) < distance)
+			count++;
+	}
+	return count;
+}
+
+/* a grenade weighed (every half second) and, decided, thrown: turned to,
+the throw pressed once aimed, the aim held to the release */
+static void mpbots_grenade_update(struct mpbots_bot *bot, struct mpbots_tick *tick)
+{
+	long now = tick->now;
+	struct unit_datum *unit = tick->unit;
+	boolean frags = unit->unit.grenade_counts[0] > 0, plasmas = unit->unit.grenade_counts[1] > 0;
+
+	/* (throwing: turned to it, pressed once aimed, held to the release) */
+	if (bot->grenade_aim_tick)
+	{
+		real turn = tick->skill->turn_degrees_per_tick * MPBOTS_DEGREES;
+		real yaw_off = mpbots_angle_difference(bot->grenade_yaw, bot->yaw), pitch_off = bot->grenade_pitch - bot->pitch;
+
+		bot->yaw += PIN(yaw_off, -turn, turn);
+		bot->pitch += PIN(pitch_off, -turn, turn);
+		tick->action->desired_grenade_index = bot->grenade_type;
+		/* (no firing meanwhile: the aim is the throw's) */
+		tick->flags &= ~FLAG(_unit_control_weapon_primary_trigger_bit);
+		if (!bot->grenade_press_tick && fabs(yaw_off) < 5.0f * MPBOTS_DEGREES && fabs(pitch_off) < 5.0f * MPBOTS_DEGREES &&
+			now - bot->grenade_aim_tick >= 3)
+		{
+			tick->flags |= FLAG(_unit_control_throw_grenade_bit);
+			bot->grenade_press_tick = now;
+			mpbots_globals.play.grenades_by_reason[bot->grenade_reason]++;
+			if (getenv("HALO_MPBOT_TRACE"))
+				platform_log("mpbots: trace bot %ld throws a grenade (%d, why %d) at tick %ld from (%.2f %.2f %.2f) to (%.2f %.2f %.2f) "
+					"pitch %.0f", (long)(bot - mpbots_globals.bots) + 1, (int)bot->grenade_type, (int)bot->grenade_reason, now,
+					tick->position.x, tick->position.y, tick->position.z, bot->grenade_point.x, bot->grenade_point.y,
+					bot->grenade_point.z, bot->grenade_pitch / MPBOTS_DEGREES);
+		}
+		if ((bot->grenade_press_tick && now - bot->grenade_press_tick > 14) || now - bot->grenade_aim_tick > TICKS_PER_SECOND * 3 / 2)
+			bot->grenade_aim_tick = 0;
+		return;
+	}
+	if (now < bot->grenade_check_tick || now < bot->grenade_tick || (!frags && !plasmas) || bot->held_objective ||
+		bot->target_player_index == NONE)
+	{
+		return;
+	}
+	bot->grenade_check_tick = now + TICKS_PER_SECOND / 2;
+	{
+		struct player_datum *target = player_try_and_get(bot->target_player_index);
+		struct object_datum *target_object;
+		boolean visible = now - bot->target_seen_tick <= 3;
+		real_point3d point, const *eye;
+		real distance;
+		short reason = NONE, type;
+		long target_weapon;
+
+		if (!target || target->unit_index == NONE || now - bot->target_seen_tick > TICKS_PER_SECOND * 5 / 2 ||
+			now - bot->target_first_seen_tick < (long)(tick->skill->reaction_seconds * TICKS_PER_SECOND))
+		{
+			return;
+		}
+		target_object = object_get(target->unit_index);
+		point = visible ? target_object->object.position : bot->target_last_position;
+		eye = mpbots_tick_eye(tick);
+		distance = mpbots_distance3d(eye, &point);
+		target_weapon = mpbots_current_weapon(unit_get(target->unit_index));
+		if (!visible && distance > 5.0f && distance < 18.0f)
+			reason = _mpbots_grenade_reason_cover;
+		else if (!visible)
+			return;
+		else if (target_object->object.parent_object_index != NONE && distance > 4.0f && distance < 22.0f)
+			reason = _mpbots_grenade_reason_vehicle;
+		else if (target_weapon != NONE && (weapon_is_flag(target_weapon) ||
+			mpbots_weapon_value(weapon_get(target_weapon)->definition_index) < 0) && distance > 5.0f && distance < 20.0f)
+		{
+			reason = _mpbots_grenade_reason_carrier;
+		}
+		else if (distance > 6.0f && distance < 22.0f &&
+			mpbots_enemies_near(tick->player, bot->target_player_index, &point, 3.5f) >= 1)
+		{
+			reason = _mpbots_grenade_reason_group;
+		}
+		else if (plasmas && distance > 3.0f && distance < 8.0f)
+			reason = _mpbots_grenade_reason_stick;
+		else if (distance > 7.0f && distance < 20.0f && mpbots_random_real(bot) < tick->skill->grenade_chance * 1.5f)
+			reason = _mpbots_grenade_reason_range;
+		if (reason == NONE)
+			return;
+		if (reason != _mpbots_grenade_reason_range && mpbots_random_real(bot) >= tick->skill->grenade_situation_chance)
+			return;
+		/* (a plasma for a stick and at a vehicle, else a frag first) */
+		type = (reason == _mpbots_grenade_reason_stick || reason == _mpbots_grenade_reason_vehicle) ?
+			(plasmas ? 1 : 0) : (frags ? 0 : 1);
+		if (mpbots_grenade_friendly(tick->player, eye, &point))
+		{
+			mpbots_globals.play.grenades_held_back++;
+			return;
+		}
+		/* (the target's motion led, by the skill's lead, over the flight) */
+		if (visible)
+		{
+			real flight = MIN(distance / 0.6f, 45.0f) * tick->skill->lead;
+
+			point.x += target_object->object.translational_velocity.i * flight;
+			point.y += target_object->object.translational_velocity.j * flight;
+		}
+		point.z += 0.2f;
+		bot->grenade_point = point;
+		bot->grenade_type = type;
+		bot->grenade_reason = reason;
+		bot->grenade_aim_tick = now;
+		bot->grenade_press_tick = 0;
+		bot->grenade_yaw = (real)atan2(point.y - eye->y, point.x - eye->x) +
+			mpbots_random_signed(bot) * tick->skill->aim_error_degrees * 0.4f * MPBOTS_DEGREES;
+		bot->grenade_pitch = mpbots_grenade_pitch(tick->player->unit_index, type, eye, &point) +
+			mpbots_random_signed(bot) * tick->skill->aim_error_degrees * 0.3f * MPBOTS_DEGREES;
+		bot->grenade_tick = now + (long)(TICKS_PER_SECOND * tick->skill->grenade_rest_seconds + 0.5f);
+	}
+}
+
 /* walking to the goal, looking where it goes; there, a look about (and the
-last bit straight onto a spot); a reload */
+last bit straight onto a spot); a reload when no one is about */
 static void mpbots_bot_walk(struct mpbots_bot *bot, struct mpbots_tick *tick)
 {
 	real direction;
@@ -3161,7 +4516,7 @@ static void mpbots_bot_walk(struct mpbots_bot *bot, struct mpbots_tick *tick)
 	else
 	{
 		bot->yaw += 2.0f * MPBOTS_DEGREES;
-		if (bot->goal_kind == _mpbots_goal_roam)
+		if (bot->goal_kind == _mpbots_goal_roam || bot->goal_kind == _mpbots_goal_enemy)
 			bot->goal_kind = _mpbots_goal_none;
 		/* (on to a spot that must be stood on) */
 		if (bot->goal_kind == _mpbots_goal_objective && bot->goal_exact &&
@@ -3172,7 +4527,8 @@ static void mpbots_bot_walk(struct mpbots_bot *bot, struct mpbots_tick *tick)
 			tick->throttle_scale = 0.5f;
 		}
 	}
-	if (tick->weapon_index != NONE && mpbots_weapon_loaded(tick->weapon_index) < 0.4f)
+	if (tick->weapon_index != NONE && mpbots_weapon_loaded(tick->weapon_index) < 0.4f &&
+		tick->now - bot->target_seen_tick > TICKS_PER_SECOND * 2)
 	{
 		tick->flags |= FLAG(_unit_control_weapon_reload_bit);
 	}
@@ -3186,7 +4542,7 @@ static void mpbots_bot_yield(struct mpbots_bot *bot, long bot_index, struct mpbo
 {
 	long index;
 
-	if (!tick->moving || tick->object->object.parent_object_index != NONE)
+	if (!tick->moving || tick->fighting || tick->object->object.parent_object_index != NONE)
 		return;
 	for (index = 0; index < bot_index; index++)
 	{
@@ -3216,7 +4572,30 @@ static void mpbots_bot_yield(struct mpbots_bot *bot, long bot_index, struct mpbo
 	}
 }
 
-/* weapons: the other one when this one is empty */
+/* port: how well a weapon suits a fight at this distance: its value (a
+power weapon's the more), less the further the distance is out of the band
+it fights best in (a shotgun's within 5, a sniper rifle's from 8, a
+rocket's from 5: close up it hurts its holder); an empty one none */
+static real mpbots_weapon_for_range(long weapon_index, real distance)
+{
+	struct mpbots_weapon_kind const *kind;
+	real fit = 1.0f;
+
+	if (weapon_index == NONE || mpbots_weapon_empty(weapon_index))
+		return -10.0f;
+	kind = mpbots_weapon_kind(weapon_get(weapon_index)->definition_index);
+	if (kind->value < 0)
+		return -10.0f;
+	if (distance < kind->band_near)
+		fit -= MIN((kind->band_near - distance) / 3.0f, 2.0f);
+	else if (distance > kind->band_far)
+		fit -= MIN((distance - kind->band_far) / 6.0f, 2.0f);
+	return (real)kind->value * 0.1f + (kind->power ? 0.3f : 0.0f) + fit;
+}
+
+/* weapons: the other one when this one is empty. Port: in a fight, the one
+of its two that suits the distance (a shotgun close, a sniper rifle far, the
+rocket launcher not close up), a second and a half at least between changes */
 static void mpbots_bot_weapons(struct mpbots_bot *bot, struct mpbots_tick *tick)
 {
 	short current_slot = tick->unit->unit.current_weapon_index;
@@ -3234,6 +4613,42 @@ static void mpbots_bot_weapons(struct mpbots_bot *bot, struct mpbots_tick *tick)
 				tick->action->desired_weapon_index = slot;
 				break;
 			}
+		}
+	}
+	/* port: (the weapon for the range; not the game's flag or ball, which
+	it does not put away) */
+	else if (tick->fighting && tick->weapon_index != NONE && tick->now - bot->weapon_switch_tick > TICKS_PER_SECOND * 3 / 2 &&
+		mpbots_weapon_value(weapon_get(tick->weapon_index)->definition_index) >= 0 && tick->now >= bot->burst_until_tick)
+	{
+		real here = mpbots_weapon_for_range(tick->weapon_index, tick->target_distance);
+		short slot, best_slot = NONE;
+		real best = here + 0.3f;
+
+		for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+		{
+			long other = tick->unit->unit.weapon_object_indices[slot];
+			real suit;
+
+			if (slot == current_slot || other == NONE)
+				continue;
+			suit = mpbots_weapon_for_range(other, tick->target_distance);
+			if (suit > best)
+			{
+				best = suit;
+				best_slot = slot;
+			}
+		}
+		if (getenv("HALO_MPBOT_WEAPON_LOG") && !(tick->now % 15))
+			platform_log("mpbots: weapon bot %ld dist %.1f current %s %.2f other %s best %d", (long)(bot - mpbots_globals.bots) + 1,
+				tick->target_distance, tag_get_name(weapon_get(tick->weapon_index)->definition_index), here,
+				tick->unit->unit.weapon_object_indices[!current_slot] != NONE ?
+					tag_get_name(object_get(tick->unit->unit.weapon_object_indices[!current_slot])->definition_index) : "none",
+				(int)best_slot);
+		if (best_slot != NONE)
+		{
+			tick->action->desired_weapon_index = best_slot;
+			bot->weapon_switch_tick = tick->now;
+			mpbots_globals.play.range_switches++;
 		}
 	}
 }
@@ -3286,6 +4701,9 @@ static void mpbots_goal_give_up(struct mpbots_bot *bot, struct mpbots_tick *tick
 	case _mpbots_goal_objective:
 		bot->objective_rest_until_tick = now + TICKS_PER_SECOND * 5;
 		break;
+	case _mpbots_goal_enemy:
+		bot->hunt_rest_until_tick = now + TICKS_PER_SECOND * 3;
+		break;
 	default:
 		break;
 	}
@@ -3303,7 +4721,9 @@ it looked at, and got past as a player does: a low wall (a crate, a step, a
 railing) jumped, the feet tucked; a tall one walked round, to the side that
 is open; again, backed off and round the other way, jumping; the third
 time the goal given up a while. A low wall met as it walks is jumped at
-once (five ticks barely moving, a look ahead), before it is stuck */
+once (five ticks barely moving, a look ahead), before it is stuck. In a
+fight the walk is the strafe's: blocked half a second, the strafe turns
+the other way (it was stuck there, its goal and path dropped, before) */
 static void mpbots_bot_unstick(struct mpbots_bot *bot, struct mpbots_tick *tick)
 {
 	long now = tick->now;
@@ -3318,6 +4738,27 @@ static void mpbots_bot_unstick(struct mpbots_bot *bot, struct mpbots_tick *tick)
 	real speed = (real)sqrt(tick->object->object.translational_velocity.i * tick->object->object.translational_velocity.i +
 		tick->object->object.translational_velocity.j * tick->object->object.translational_velocity.j);
 
+	if (tick->fighting)
+	{
+		if (now - bot->fight_block_tick >= TICKS_PER_SECOND / 2)
+		{
+			if (tick->moving && !airborne && mpbots_distance2d(&tick->position, &bot->fight_block_position) < 0.25f)
+			{
+				mpbots_globals.play.fight_blocks++;
+				bot->strafe_sign = -bot->strafe_sign;
+				bot->strafe_until_tick = now + TICKS_PER_SECOND / 2 + (long)(mpbots_random(bot) % (TICKS_PER_SECOND / 2));
+			}
+			bot->fight_block_tick = now;
+			bot->fight_block_position = tick->position;
+		}
+		/* (the walk's clock from the fight's end) */
+		bot->stuck_position = tick->position;
+		bot->stuck_tick = now;
+		bot->stuck_count = 0;
+		bot->slow_ticks = 0;
+		bot->unstick_until_tick = 0;
+		return;
+	}
 	if (tick->moving && !airborne && !ladder && !hop && now >= bot->unstick_until_tick &&
 		tick->object->object.parent_object_index == NONE)
 	{
@@ -3435,11 +4876,13 @@ static void mpbots_bot_trace(struct mpbots_bot *bot, long bot_index, struct mpbo
 	if (trace <= 0 || now % trace != bot_index)
 		return;
 	platform_log("mpbots: trace %ld bot %ld at (%.1f %.1f %.1f) goal %d (%.1f %.1f %.1f) s%ld path %s %d/%d%s "
-		"stuck %d yaw %.0f thr %.2f/%.2f flags %lx search %ld fail %ld",
+		"target %ld seen %ld ago%s stuck %d yaw %.0f thr %.2f/%.2f flags %lx search %ld fail %ld",
 		now, bot_index + 1, tick->position.x, tick->position.y, tick->position.z, (int)bot->goal_kind,
 		bot->goal_point.x, bot->goal_point.y, bot->goal_point.z, bot->goal_surface_index,
 		bot->path.valid ? "yes" : "no", (int)bot->path.step_index, (int)bot->path.step_count,
-		bot->path.steps_finish_path ? " (all)" : "", (int)bot->stuck_count,
+		bot->path.steps_finish_path ? " (all)" : "",
+		bot->target_player_index == NONE ? -1L : (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(bot->target_player_index),
+		now - bot->target_seen_tick, tick->fighting ? " fighting" : "", (int)bot->stuck_count,
 		bot->yaw / MPBOTS_DEGREES, tick->action->throttle.i, tick->action->throttle.j, tick->action->control_flags,
 		bot->search_slot, bot->path_failures);
 	if (bot->path.valid)
@@ -3465,15 +4908,16 @@ static void mpbots_bot_trace(struct mpbots_bot *bot, long bot_index, struct mpbo
 			if (slot != tick->unit->unit.current_weapon_index && other != NONE)
 				platform_log("mpbots: trace other weapon %s", tag_get_name(object_get(other)->definition_index));
 		}
-		platform_log("mpbots: trace weapon %s slot %d loaded %d total %d fired %ld ago",
+		platform_log("mpbots: trace weapon %s slot %d loaded %d total %d fired %ld ago, aim off %.1f/%.1f deg dist %.1f",
 			tag_get_name(weapon->definition_index), (int)tick->unit->unit.current_weapon_index,
 			(int)weapon->weapon.magazines[0].rounds_loaded, (int)weapon->weapon.magazines[0].rounds_total,
-			now - weapon->weapon.game_time_last_fired);
+			now - weapon->weapon.game_time_last_fired, bot->aim_error_yaw / MPBOTS_DEGREES,
+			bot->aim_error_pitch / MPBOTS_DEGREES, tick->target_distance);
 	}
 }
 
 /* port: the bot's play this tick counted (debug.txt's play line): the
-jump pressed, the weapons it holds - one it did not hold
+grenade and the jump pressed, the weapons it holds - one it did not hold
 last tick picked up (not as it spawns: what it spawns with) - and whether
 one is a power weapon, and two held */
 static void mpbots_play_count(struct mpbots_bot *bot, struct mpbots_tick *tick)
@@ -3481,8 +4925,15 @@ static void mpbots_play_count(struct mpbots_bot *bot, struct mpbots_tick *tick)
 	short slot, held = 0;
 	boolean power = FALSE;
 
+	if (TEST_FLAG(tick->flags, _unit_control_throw_grenade_bit))
+		mpbots_globals.play.grenades_thrown++;
 	if (TEST_FLAG(tick->flags, _unit_control_jump_bit))
-		mpbots_globals.play.jumps_moving++;
+	{
+		if (tick->fighting)
+			mpbots_globals.play.jumps_fighting++;
+		else
+			mpbots_globals.play.jumps_moving++;
+	}
 	mpbots_globals.play.alive_ticks++;
 	for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
 	{
@@ -3524,10 +4975,12 @@ static void mpbots_play_count(struct mpbots_bot *bot, struct mpbots_tick *tick)
 static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct player_action *action)
 {
 	struct mpbots_tick tick;
+	real vitality;
 	unsigned long long started = mpbots_profile.enabled > 0 ? mpbots_time_us() : 0;
 	long vehicle_index;
 
 	csmemset(&tick, 0, sizeof(tick));
+	tick.skill = mpbots_skill_get(mpbots_globals.skill);
 	tick.player = player_get(bot->player_index);
 	tick.now = game_time_get();
 	tick.throttle_scale = 1.0f;
@@ -3541,10 +4994,11 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 
 	if (tick.player->unit_index == NONE)
 	{
-		/* (dead: it forgets its path and its search; the game
+		/* (dead: it forgets its fight, its path and its search; the game
 		respawns it) */
 		mpbots_search_take(bot, FALSE);
 		bot->unit_index = NONE;
+		bot->target_player_index = NONE;
 		bot->path.valid = FALSE;
 		bot->goal_kind = _mpbots_goal_none;
 		bot->previous_control_flags = 0;
@@ -3562,10 +5016,12 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 		bot->unit_index = tick.player->unit_index;
 		bot->yaw = (real)atan2(tick.object->object.forward.j, tick.object->object.forward.i);
 		bot->pitch = 0.0f;
+		bot->last_vitality = tick.object->object.body_vitality + tick.object->object.shield_vitality;
 		bot->stuck_position = tick.object->object.position;
 		bot->stuck_tick = tick.now;
 		bot->stuck_count = 0;
 		bot->goal_kind = _mpbots_goal_none;
+		bot->next_look_tick = tick.now + (bot_index % 3);
 		bot->climb_until_tick = 0;
 		bot->path_short = FALSE;
 		bot->via_teleporter = FALSE;
@@ -3597,6 +5053,15 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 	}
 	bot->last_position = tick.position;
 
+	/* hurt: it turns to look for who did it */
+	vitality = tick.object->object.body_vitality + tick.object->object.shield_vitality;
+	if (vitality < bot->last_vitality - 0.01f)
+		bot->hurt_tick = tick.now;
+	bot->last_vitality = vitality;
+
+	mpbots_profile_part(_mpbots_part_rest, &started);
+	mpbots_bot_look(bot, &tick);
+	mpbots_profile_part(_mpbots_part_look, &started);
 	tick.weapon_index = mpbots_current_weapon(tick.unit);
 	/* (the flag or the ball taken: debug.txt's count) */
 	{
@@ -3632,13 +5097,31 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 	/* port: (on foot alone) */
 	if (vehicle_index == NONE)
 	{
-		/* the goal, and the path to it */
-		mpbots_choose_goal(bot, bot->player_index, &tick.position);
+		if (bot->target_player_index != NONE && tick.now - bot->target_seen_tick <= TICKS_PER_SECOND / 2)
+			mpbots_bot_fight(bot, &tick);
+		mpbots_profile_part(_mpbots_part_fight, &started);
+
+		/* the goal, and the path to it (while fighting, only the game's
+		objective: towards it, still facing the enemy) */
+		if (!tick.fighting || bot->goal_kind == _mpbots_goal_objective)
+		{
+			mpbots_choose_goal(bot, bot->player_index, &tick.position, tick.fighting);
+		}
 		mpbots_profile_part(_mpbots_part_goal, &started);
 		mpbots_search_take(bot, TRUE);
 		mpbots_profile_part(_mpbots_part_take, &started);
-		mpbots_bot_walk(bot, &tick);
-		mpbots_bot_yield(bot, bot_index, &tick);
+		if (!tick.fighting)
+		{
+			mpbots_bot_walk(bot, &tick);
+			mpbots_bot_yield(bot, bot_index, &tick);
+		}
+		else if (bot->goal_kind == _mpbots_goal_objective)
+		{
+			real direction;
+
+			if (mpbots_follow_path(bot, tick.player->unit_index, &tick.position, &direction))
+				tick.move_direction = direction;
+		}
 		mpbots_profile_part(_mpbots_part_walk, &started);
 		mpbots_bot_weapons(bot, &tick);
 		mpbots_bot_unstick(bot, &tick);
@@ -3657,6 +5140,9 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 	action->desired_facing.yaw = bot->yaw;
 	action->desired_facing.pitch = bot->pitch;
 
+	/* port: grenades, by the fight's situation (on foot) */
+	if (vehicle_index == NONE)
+		mpbots_grenade_update(bot, &tick);
 	/* port: a hop's jump, and the feet tucked in the air (a crouch jump: a
 	hop's, or over a low wall); a teleporter or ladder hop come to its end,
 	told (ai_nav.c) */
@@ -3697,17 +5183,21 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 		}
 		bot->hop_via = NONE;
 	}
-	/* a press is one tick held and the next released (the jump, the reload,
-	the action button), as a player's buttons are; the swap button may be
-	held */
+	/* a press is one tick held and the next released (the jump, the grenade,
+	the blow, the reload, the action button), as a player's buttons are; the
+	trigger and the swap button may be held */
 	{
-		unsigned long pressed = FLAG(_unit_control_jump_bit) | FLAG(_unit_control_weapon_reload_bit) |
+		unsigned long pressed = FLAG(_unit_control_jump_bit) | FLAG(_unit_control_throw_grenade_bit) |
+			FLAG(_unit_control_use_equipment_bit) | FLAG(_unit_control_weapon_reload_bit) |
 			FLAG(_unit_control_action_bit);
 
 		tick.flags &= ~(bot->previous_control_flags & pressed);
 		bot->previous_control_flags = tick.flags;
 	}
 	action->control_flags = tick.flags;
+	action->primary_trigger = TEST_FLAG(tick.flags, _unit_control_weapon_primary_trigger_bit) ? 1.0f : 0.0f;
+	if (TEST_FLAG(tick.flags, _unit_control_weapon_primary_trigger_bit))
+		mpbots_globals.play.trigger_ticks++;
 	mpbots_play_count(bot, &tick);
 	mpbots_bot_trace(bot, bot_index, &tick);
 	mpbots_profile_part(_mpbots_part_rest, &started);
@@ -3717,6 +5207,7 @@ static void mpbots_report(void)
 {
 	long now = game_time_get();
 	long count = 0, index;
+	long fired = 0, hit = 0;
 	char line[600];
 	int length = 0;
 
@@ -3731,6 +5222,8 @@ static void mpbots_report(void)
 		if (!player)
 			continue;
 		count++;
+		fired += player->statistics.shots_fired;
+		hit += player->statistics.shots_hit;
 		if (length < (int)sizeof(line) - 40)
 			length += snprintf(line + length, sizeof(line) - (size_t)length, " %ld:%d/%d", index + 1,
 				(int)player->statistics.kills[0], (int)player->statistics.deaths);
@@ -3738,14 +5231,15 @@ static void mpbots_report(void)
 	line[length] = 0;
 	if (!count || !mpbots_globals.ticks)
 		return;
-	platform_log("mpbots: tick %ld, %ld bots: %.0f us/tick (%.1f a bot), searches %ld (%ld failed, %ld short, %ld full, %ld unavoided, %ld unsmoothed, tick %.0f us, "
-		"helper %.0f us), flag taken %ld (enemy stand reached %ld), ball taken %ld, kills/deaths%s", now, count,
+	platform_log("mpbots: tick %ld, %ld bots (%s): %.0f us/tick (%.1f a bot), searches %ld (%ld failed, %ld short, %ld full, %ld unavoided, %ld unsmoothed, tick %.0f us, "
+		"helper %.0f us), shots %ld hit %ld, flag taken %ld (enemy stand reached %ld), ball taken %ld, kills/deaths%s", now, count,
+		mpbots_skill_names[mpbots_skill()],
 		(double)mpbots_globals.tick_us / (double)mpbots_globals.ticks,
 		mpbots_globals.bot_ticks ? (double)mpbots_globals.tick_us / (double)mpbots_globals.bot_ticks : 0.0,
 		mpbots_globals.searches, mpbots_globals.search_failures, mpbots_globals.search_partials, mpbots_globals.search_overflows,
 		mpbots_globals.search_unavoided, mpbots_globals.search_unsmoothed,
 		(double)mpbots_globals.search_us / (double)mpbots_globals.ticks,
-		(double)mpbots_helper.helper_us / (double)mpbots_globals.ticks, mpbots_globals.flag_grabs,
+		(double)mpbots_helper.helper_us / (double)mpbots_globals.ticks, fired, hit, mpbots_globals.flag_grabs,
 		mpbots_globals.stand_visits, mpbots_globals.ball_grabs, line);
 	platform_log("mpbots: moves at tick %ld: stuck %ld (a low wall %ld, a tall one %ld, nothing %ld), goals given up %ld; "
 		"ladders %ld, gone to %ld, climbed %ld; teleporters %ld (through as the last way %ld, by chance %ld)",
@@ -3778,26 +5272,41 @@ static void mpbots_report(void)
 			}
 		}
 	}
-	platform_log("mpbots: play at tick %ld: stuck walking with no path %ld; jumps "
+	platform_log("mpbots: play at tick %ld: stuck fighting %ld, walking with no path %ld; grenades %ld; jumps fighting %ld, "
 		"moving %ld; weapons picked up %ld (power %ld); power weapon held %.1f%%, two weapons %.1f%% of the time; "
-		"goals with no way %ld, low walls jumped %ld, jump shortcuts %ld",
-		now, mpbots_globals.play.stuck_pathless,
-		mpbots_globals.play.jumps_moving, mpbots_globals.play.weapon_pickups, mpbots_globals.play.power_pickups,
+		"goals with no way %ld, strafes blocked %ld, low walls jumped %ld, jump shortcuts %ld; backed off to recharge %ld, "
+		"crouched behind cover %ld s, pushed in on a weakened enemy %ld s; aimed at the head %ld s, at the feet %ld s",
+		now, mpbots_globals.play.stuck_fighting, mpbots_globals.play.stuck_pathless, mpbots_globals.play.grenades_thrown,
+		mpbots_globals.play.jumps_fighting, mpbots_globals.play.jumps_moving, mpbots_globals.play.weapon_pickups, mpbots_globals.play.power_pickups,
 		mpbots_globals.play.alive_ticks ? 100.0 * mpbots_globals.play.power_ticks / mpbots_globals.play.alive_ticks : 0.0,
 		mpbots_globals.play.alive_ticks ? 100.0 * mpbots_globals.play.two_weapon_ticks / mpbots_globals.play.alive_ticks : 0.0,
-		mpbots_globals.play.goals_unreachable, mpbots_globals.play.walk_jumps,
-		mpbots_globals.play.jump_shortcuts);
+		mpbots_globals.play.goals_unreachable, mpbots_globals.play.fight_blocks, mpbots_globals.play.walk_jumps,
+		mpbots_globals.play.jump_shortcuts, mpbots_globals.play.retreats, mpbots_globals.play.cover_crouch_seconds,
+		mpbots_globals.play.push_seconds, mpbots_globals.play.aim_spots[_mpbots_aim_head], mpbots_globals.play.aim_spots[_mpbots_aim_feet]);
+	platform_log("mpbots: fights at tick %ld (%s): trigger held %ld ticks; hits on bots %ld (damage %.1f), on players %ld "
+		"(damage %.1f); players' hits on bots %ld (damage %.1f)", now, mpbots_skill_names[mpbots_skill()],
+		mpbots_globals.play.trigger_ticks, mpbots_globals.play.hits_on_bots, (double)mpbots_globals.play.damage_to_bots,
+		mpbots_globals.play.hits_on_players, (double)mpbots_globals.play.damage_to_players,
+		mpbots_globals.play.player_hits_on_bots, (double)mpbots_globals.play.player_damage_to_bots);
+	platform_log("mpbots: items at tick %ld: weapons changed for the range %ld; "
+		"grenades: behind cover %ld, a group %ld, a vehicle %ld, a carrier %ld, a stick %ld, "
+		"middle range %ld, held back for a teammate %ld", now, mpbots_globals.play.range_switches,
+		mpbots_globals.play.grenades_by_reason[_mpbots_grenade_reason_cover], mpbots_globals.play.grenades_by_reason[_mpbots_grenade_reason_group],
+		mpbots_globals.play.grenades_by_reason[_mpbots_grenade_reason_vehicle], mpbots_globals.play.grenades_by_reason[_mpbots_grenade_reason_carrier],
+		mpbots_globals.play.grenades_by_reason[_mpbots_grenade_reason_stick], mpbots_globals.play.grenades_by_reason[_mpbots_grenade_reason_range],
+		mpbots_globals.play.grenades_held_back);
 	ai_nav_report(now);
 	if (mpbots_profile.enabled > 0)
 	{
 		double ticks = (double)mpbots_globals.ticks;
 
-		platform_log("mpbots: tick %ld split (us/tick): goal %.1f take %.1f walk %.1f rest %.1f scan %.1f | "
-			"rays a tick: down %.2f (%.1f us)", now,
+		platform_log("mpbots: tick %ld split (us/tick): look %.1f fight %.1f goal %.1f take %.1f walk %.1f rest %.1f scan %.1f | "
+			"rays a tick: down %.2f (%.1f us) sight %.2f (%.1f us)", now,
+			mpbots_profile.part_us[_mpbots_part_look] / ticks, mpbots_profile.part_us[_mpbots_part_fight] / ticks,
 			mpbots_profile.part_us[_mpbots_part_goal] / ticks, mpbots_profile.part_us[_mpbots_part_take] / ticks,
 			mpbots_profile.part_us[_mpbots_part_walk] / ticks, mpbots_profile.part_us[_mpbots_part_rest] / ticks,
 			mpbots_profile.part_us[_mpbots_part_scan] / ticks, mpbots_profile.below_rays / ticks,
-			mpbots_profile.below_us / ticks);
+			mpbots_profile.below_us / ticks, mpbots_profile.sight_rays / ticks, mpbots_profile.sight_us / ticks);
 	}
 }
 
@@ -3820,6 +5329,7 @@ void mpbots_update_actions(struct player_action *actions)
 		return;
 	started = mpbots_time_us();
 	mpbots_profile_enabled();
+	mpbots_globals.skill = mpbots_skill();
 	mpbots_globals.flags_found = FALSE;
 	data_iterator_new(&iterator, player_data);
 	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
