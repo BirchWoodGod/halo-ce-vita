@@ -212,10 +212,6 @@ int identity_signout_message(const char *audience, const unsigned char *nonce, c
 /* the code a device shows (ABCD-EFGH) for its key and the site's code
 nonce: IDENTITY_CODE_TEXT bytes into code */
 void identity_device_code(const unsigned char *public_key, const unsigned char *code_nonce, char *code);
-/* a code as typed (any case, a dash or spaces or not): its 8 characters in
-the code alphabet into code (IDENTITY_CODE_TEXT, shown with the dash): 1,
-or 0 for one that isn't */
-int identity_clean_code(const char *typed, char *code);
 /* a code another device approves (Link a device): a device's or console's
 (8 characters) or an older copy's Link Profile code (6), as typed; its
 characters without the dash into code (IDENTITY_CODE_LENGTH + 1): 1, or 0

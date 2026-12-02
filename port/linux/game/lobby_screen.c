@@ -120,6 +120,7 @@ int p2p_hosting_status(char *text, int size);
 know it */
 void browser_screen_map_picture(char const *map, float x, float y, float width, float height);
 char const *browser_screen_map_name(char const *map, char *text, long size);
+char const *browser_screen_game_map_name(struct browser_game const *game, char *text, long size);
 boolean browser_screen_active(void);
 #ifndef HALO_CONSOLE_NO_CONTROLS
 boolean controls_screen_active(void);
@@ -220,6 +221,8 @@ enum
 	PROMPTS_RIGHT_EDGE = 32,
 };
 
+/* the rows' corners, as round as the Xbox menus' boxes (#1353) */
+#define ROW_RADIUS 6.0f
 #define NAME_SIZE 10.0f
 #define SUB_SIZE 7.5f
 #define RIGHT_SIZE 7.5f
@@ -263,7 +266,6 @@ enum
 	COLOR_SHADE = 0x02081AA0,
 	COLOR_PANEL = 0x061430F0,
 	COLOR_PANEL_EDGE = 0x3D8BFFA0,
-	COLOR_HALO = 0x000814FF,
 	COLOR_CARD_SHADE = 0x000021C8,
 	COLOR_BADGE = 0xE8C766FF,
 };
@@ -1270,7 +1272,9 @@ static void read_preview(void)
 	lobby.teams = game->teams != 0;
 	lobby.maximum_players = game->maximum_players;
 	copy_text(lobby.map, sizeof(lobby.map), game->map);
-	browser_screen_map_name(game->map, lobby.map_name, sizeof(lobby.map_name));
+	/* (with the host's word on a map this machine hasn't got: an MCC
+	Workshop map's name) */
+	browser_screen_game_map_name(game, lobby.map_name, sizeof(lobby.map_name));
 	upper_text(lobby.map_name);
 	network_rules_engine_name(game->engine, game->teams, lobby.type_name, sizeof(lobby.type_name));
 	if (!lobby.type_name[0])
@@ -2187,7 +2191,7 @@ static float prompt(int button, char const *words, float x, float y, float butto
 
 	x += ui_overlay_button(button, button_size, x, y, on ? 0xFFFFFFFF : COLOR_BUTTON_OFF) + 3.0f;
 	x += ui_overlay_text_glow(UI_FONT_MENU, text_size, x, y + (button_size - text_size) * 0.5f + 0.5f, UI_ALIGN_LEFT,
-		on ? COLOR_PROMPT : COLOR_PROMPT_OFF, on ? 0x3D8BFF80 : 0x00000000, words);
+		on ? COLOR_PROMPT : COLOR_PROMPT_OFF, 0, words);
 	add_target(left - 6.0f, top, x + 6.0f, bottom, glyph_buttons[button], NONE, NONE);
 	return x;
 }
@@ -2236,16 +2240,16 @@ static void draw_voice(float x, float y, float size, unsigned int color)
 static void draw_band(void)
 {
 	struct lobby_layout const *layout = &lobby.layout;
-	float right = 640 + layout->margin - PROMPTS_RIGHT_EDGE, x, y, left;
+	float right = 640 - PROMPTS_RIGHT_EDGE, x, y, left;
 	char text[80];
 
 	ui_overlay_band(layout->band.x, layout->band.x + layout->band.width, LOBBY_LAYOUT_BAND_BOTTOM, LOBBY_LAYOUT_BAR_TOP);
 	/* (the kicker and the title lined up with the players' column, the
 	title in the Xbox screens' size, cut to its room) */
 	left = layout->list_head.x + 2;
-	ui_overlay_text_glow(UI_FONT_MENU, 8.0f, left, KICKER_Y, UI_ALIGN_LEFT, COLOR_KICKER, COLOR_HALO, lobby.kicker);
+	ui_overlay_text_glow(UI_FONT_MENU, 8.0f, left, KICKER_Y, UI_ALIGN_LEFT, COLOR_KICKER, 0, lobby.kicker);
 	fitted(lobby.title, right - left - 220, 13.5f, text, sizeof(text));
-	ui_overlay_text_glow(UI_FONT_TITLE, 13.5f, left, TITLE_Y, UI_ALIGN_LEFT, COLOR_TITLE, COLOR_TITLE, text);
+	ui_overlay_text_glow(UI_FONT_TITLE, 13.5f, left, TITLE_Y, UI_ALIGN_LEFT, COLOR_TITLE, 0, text);
 	/* the host or the server's badge at the right (the crown is the host's
 	row's alone), and the chip (a preview's ping) */
 	x = right;
@@ -2254,18 +2258,18 @@ static void draw_band(void)
 	{
 		ui_overlay_outline(x - ui_overlay_text_width(UI_FONT_MENU, 8.0f, lobby.chip) - 12, y - 4,
 			ui_overlay_text_width(UI_FONT_MENU, 8.0f, lobby.chip) + 12, 16, 2, 1.0f, 0x7CC0FF80);
-		ui_overlay_text_glow(UI_FONT_MENU, 8.0f, x - 6, y, UI_ALIGN_RIGHT, COLOR_KICKER, COLOR_HALO, lobby.chip);
+		ui_overlay_text_glow(UI_FONT_MENU, 8.0f, x - 6, y, UI_ALIGN_RIGHT, COLOR_KICKER, 0, lobby.chip);
 	}
 	y = 36;
 	if (lobby.badge[0])
-		ui_overlay_text_glow(UI_FONT_MENU, 8.5f, x, y, UI_ALIGN_RIGHT, COLOR_BADGE, COLOR_HALO, lobby.badge);
+		ui_overlay_text_glow(UI_FONT_MENU, 8.5f, x, y, UI_ALIGN_RIGHT, COLOR_BADGE, 0, lobby.badge);
 	else if (lobby.host_name[0])
 	{
 		char name[48];
 
 		snprintf(text, sizeof(text), "HOST: %s", fitted(lobby.host_name, 120, 8.5f, name, sizeof(name)));
 		upper_text(text);
-		ui_overlay_text_glow(UI_FONT_MENU, 8.5f, x, y, UI_ALIGN_RIGHT, COLOR_TEXT, COLOR_HALO, text);
+		ui_overlay_text_glow(UI_FONT_MENU, 8.5f, x, y, UI_ALIGN_RIGHT, COLOR_TEXT, 0, text);
 	}
 }
 
@@ -2287,22 +2291,22 @@ static void draw_row(struct lobby_row const *row, short order, int column, int v
 	unsigned int right_color;
 	char const *right_text = NULL;
 
-	ui_overlay_rect(x, y, r.width, height, 3, COLOR_ROW_FILL);
+	ui_overlay_rect(x, y, r.width, height, ROW_RADIUS, COLOR_ROW_FILL);
 	if (picked)
 	{
-		ui_overlay_rect(x, y, r.width, height, 3, COLOR_SELECTION_FILL);
-		ui_overlay_outline(x, y, r.width, height, 3, 1.25f, COLOR_SELECTION_EDGE);
+		ui_overlay_rect(x, y, r.width, height, ROW_RADIUS, COLOR_SELECTION_FILL);
+		ui_overlay_outline(x, y, r.width, height, ROW_RADIUS, 1.25f, COLOR_SELECTION_EDGE);
 	}
 	add_target(x, y, x + r.width, y + height, NONE, order, NONE);
 	/* the team's stripe */
 	if (lobby.teams)
-		ui_overlay_rect(x, y, layout->stripe_width, height, 1, row->team ? COLOR_BLUE_TEAM : COLOR_RED_TEAM);
+		ui_overlay_rect(x, y, layout->stripe_width, height, layout->stripe_width * 0.5f, row->team ? COLOR_BLUE_TEAM : COLOR_RED_TEAM);
 	/* the name, with the Delta mark and the crown after it while they fit */
 	text_x = x + layout->name_x;
 	width = layout->name_width - (row->verified ? 12 : 0) - (row->host ? 13 : 0);
 	fitted(row->name, width, NAME_SIZE, text, sizeof(text));
 	text_x += ui_overlay_text_glow(UI_FONT_MENU, NAME_SIZE, text_x, name_y, UI_ALIGN_LEFT, COLOR_TEXT,
-		picked ? 0x6FB2FF80 : 0, text) + 4;
+		0, text) + 4;
 	if (row->verified)
 	{
 		draw_delta_mark(text_x, name_y + 1.5f, 7.5f, COLOR_DELTA);
@@ -2341,7 +2345,7 @@ static void draw_row(struct lobby_row const *row, short order, int column, int v
 	if (right_text)
 	{
 		ui_overlay_text_glow(UI_FONT_MENU, RIGHT_SIZE, x + layout->right_x, y + (height - RIGHT_SIZE) * 0.5f + 0.5f,
-			UI_ALIGN_RIGHT, right_color, picked ? 0x6FB2FF60 : 0, right_text);
+			UI_ALIGN_RIGHT, right_color, 0, right_text);
 	}
 }
 
@@ -2351,7 +2355,7 @@ static void draw_open_slot(int column, int visible_row, boolean join)
 	struct lobby_rect r = lobby_layout_row(&lobby.layout, column, visible_row);
 	float text_y = r.y + (r.height - 7.0f) * 0.5f + 0.5f;
 
-	ui_overlay_outline(r.x, r.y + 1, r.width, r.height - 2, 3, 0.75f, COLOR_OPEN);
+	ui_overlay_outline(r.x, r.y + 1, r.width, r.height - 2, ROW_RADIUS, 0.75f, COLOR_OPEN);
 	/* (in words: the key the keyboard last used would name the wrong
 	button, and it is a gamepad's START) */
 	if (join)
@@ -2381,22 +2385,22 @@ static void draw_list(void)
 
 	/* the head: PLAYERS and the count; the teams' counts in two columns */
 	ui_overlay_text_glow(UI_FONT_MENU, HEAD_SIZE, layout->list_head.x + 2, layout->list_head.y + 2, UI_ALIGN_LEFT,
-		COLOR_TITLE, COLOR_HALO, lobby.state == _lobby_preview ? "IN THE GAME" : "PLAYERS");
+		COLOR_TITLE, 0, lobby.state == _lobby_preview ? "IN THE GAME" : "PLAYERS");
 	if (layout->columns == 2)
 	{
 		snprintf(text, sizeof(text), "RED %d", lobby.red);
 		ui_overlay_text_glow(UI_FONT_MENU, HEAD_SIZE, layout->column[0].x + layout->column[0].width - 2,
-			layout->list_head.y + 2, UI_ALIGN_RIGHT, COLOR_RED_TEAM, COLOR_HALO, text);
+			layout->list_head.y + 2, UI_ALIGN_RIGHT, COLOR_RED_TEAM, 0, text);
 		snprintf(text, sizeof(text), "BLUE %d", lobby.blue);
 		ui_overlay_text_glow(UI_FONT_MENU, HEAD_SIZE, layout->column[1].x + layout->column[1].width - 2,
-			layout->list_head.y + 2, UI_ALIGN_RIGHT, COLOR_BLUE_TEAM, COLOR_HALO, text);
+			layout->list_head.y + 2, UI_ALIGN_RIGHT, COLOR_BLUE_TEAM, 0, text);
 	}
 	else
 	{
 		snprintf(text, sizeof(text), lobby.state == _lobby_preview && lobby.count && lobby.rows[0].has_score ? "SCORE" : "%d OF %d",
 			lobby.count, lobby.maximum_players);
 		ui_overlay_text_glow(UI_FONT_MENU, HEAD_SIZE, layout->list_head.x + layout->list_head.width - 2,
-			layout->list_head.y + 2, UI_ALIGN_RIGHT, COLOR_KICKER, COLOR_HALO, text);
+			layout->list_head.y + 2, UI_ALIGN_RIGHT, COLOR_KICKER, 0, text);
 	}
 	for (index = 0; index < lobby.count; index++)
 	{
@@ -2423,7 +2427,7 @@ static void draw_list(void)
 
 			snprintf(text, sizeof(text), "+ %d MORE", layout->count[column] - layout->first[column] - layout->rows);
 			ui_overlay_text_glow(UI_FONT_MENU, 7.0f, c.x + c.width - 6, c.y + c.height + 1, UI_ALIGN_RIGHT, COLOR_KICKER,
-				COLOR_HALO, text);
+				0, text);
 		}
 		else if (layout->first[column] > 0)
 		{
@@ -2431,7 +2435,7 @@ static void draw_list(void)
 
 			snprintf(text, sizeof(text), "%d ABOVE", layout->first[column]);
 			ui_overlay_text_glow(UI_FONT_MENU, 7.0f, c.x + c.width - 6, c.y + c.height + 1, UI_ALIGN_RIGHT, COLOR_KICKER,
-				COLOR_HALO, text);
+				0, text);
 		}
 		/* (open slots past the ones shown) */
 		else if (open_past(column) > 0)
@@ -2440,7 +2444,7 @@ static void draw_list(void)
 
 			snprintf(text, sizeof(text), "+%d OPEN", open_past(column));
 			ui_overlay_text_glow(UI_FONT_MENU, 7.0f, c.x + c.width - 6, c.y + c.height + 1, UI_ALIGN_RIGHT, COLOR_KICKER,
-				COLOR_HALO, text);
+				0, text);
 		}
 	}
 }
@@ -2455,8 +2459,8 @@ static void draw_card(void)
 	float text_x, text_width, y;
 	char text[80];
 
-	ui_overlay_rect(c.x, c.y, c.width, c.height, 0, COLOR_CARD_SHADE);
-	ui_overlay_outline(c.x - 1, c.y - 1, c.width + 2, c.height + 2, 2, 1.0f, 0x4F9DFFC0);
+	ui_overlay_rect(c.x, c.y, c.width, c.height, ROW_RADIUS, COLOR_CARD_SHADE);
+	ui_overlay_outline(c.x - 1, c.y - 1, c.width + 2, c.height + 2, ROW_RADIUS, 1.0f, 0x4F9DFFC0);
 	if (picture_width > c.width * 0.6f)
 	{
 		picture_width = c.width * 0.6f;
@@ -2473,17 +2477,17 @@ static void draw_card(void)
 		lobby.state == _lobby_preview ? "NOW PLAYING" : lobby.state == _lobby_server ? "NEXT GAME" : "MAP");
 	y += 10;
 	fitted(lobby.map_name, text_width, 12.0f, text, sizeof(text));
-	ui_overlay_text_glow(UI_FONT_MENU, 12.0f, text_x, y, UI_ALIGN_LEFT, COLOR_TEXT, COLOR_HALO, text);
+	ui_overlay_text_glow(UI_FONT_MENU, 12.0f, text_x, y, UI_ALIGN_LEFT, COLOR_TEXT, 0, text);
 	y += 16;
 	fitted(lobby.type_name, text_width, 9.0f, text, sizeof(text));
-	ui_overlay_text_glow(UI_FONT_MENU, 9.0f, text_x, y, UI_ALIGN_LEFT, COLOR_TITLE, COLOR_HALO, text);
+	ui_overlay_text_glow(UI_FONT_MENU, 9.0f, text_x, y, UI_ALIGN_LEFT, COLOR_TITLE, 0, text);
 	/* the countdown, under them */
 	if (lobby.seconds > 0)
 	{
 		y = c.y + c.height - 48;
-		ui_overlay_text_glow(UI_FONT_MENU, 7.5f, text_x, y, UI_ALIGN_LEFT, COLOR_KICKER, COLOR_HALO, "GAME STARTS IN");
+		ui_overlay_text_glow(UI_FONT_MENU, 7.5f, text_x, y, UI_ALIGN_LEFT, COLOR_KICKER, 0, "GAME STARTS IN");
 		snprintf(text, sizeof(text), "%d", lobby.seconds);
-		ui_overlay_text_glow(UI_FONT_MENU, 28.0f, text_x, y + 10, UI_ALIGN_LEFT, COLOR_TEXT, COLOR_TITLE, text);
+		ui_overlay_text_glow(UI_FONT_MENU, 28.0f, text_x, y + 10, UI_ALIGN_LEFT, COLOR_TEXT, 0, text);
 	}
 }
 
@@ -2521,12 +2525,11 @@ static void draw_menu(void)
 		float y = r.y + 1, height = r.height - 2, note_width = 0;
 		unsigned int color = !row->on ? COLOR_MENU_OFF : picked ? COLOR_TEXT : COLOR_MENU;
 
-		ui_overlay_rect(r.x, y, r.width, height, 3, COLOR_ROW_FILL);
+		ui_overlay_rect(r.x, y, r.width, height, ROW_RADIUS, COLOR_ROW_FILL);
 		if (picked)
 		{
-			ui_overlay_rect(r.x, y, r.width, height, 3, COLOR_SELECTION_FILL);
-			ui_overlay_outline(r.x, y, r.width, height, 3, 1.25f, COLOR_SELECTION_EDGE);
-			ui_overlay_rect(r.x, y, 3, height, 1, COLOR_TITLE);
+			ui_overlay_rect(r.x, y, r.width, height, ROW_RADIUS, COLOR_SELECTION_FILL);
+			ui_overlay_outline(r.x, y, r.width, height, ROW_RADIUS, 1.25f, COLOR_SELECTION_EDGE);
 		}
 		add_target(r.x, y, r.x + r.width, y + height, NONE, NONE, index);
 		if (row->note[0])
@@ -2537,14 +2540,14 @@ static void draw_menu(void)
 		}
 		fitted(row->label, r.width - 20 - note_width, MENU_SIZE, text, sizeof(text));
 		ui_overlay_text_glow(UI_FONT_MENU, MENU_SIZE, r.x + 10, y + (height - MENU_SIZE) * 0.5f + 0.5f, UI_ALIGN_LEFT,
-			color, picked ? 0x6FB2FF80 : 0, text);
+			color, 0, text);
 	}
 }
 
 static void draw_bar(void)
 {
 	struct lobby_layout const *layout = &lobby.layout;
-	float right = 640 + layout->margin - PROMPTS_RIGHT_EDGE;
+	float right = 640 - PROMPTS_RIGHT_EDGE;
 	float y = LOBBY_LAYOUT_BAR_TOP + (LOBBY_LAYOUT_HEIGHT - LOBBY_LAYOUT_BAR_TOP - PROMPT_BUTTON) / 2;
 	int buttons[4];
 	char const *words[4];
@@ -2574,10 +2577,10 @@ static void draw_bar(void)
 		width += prompt_width(buttons[index], words[index], PROMPT_BUTTON, PROMPT_TEXT) + (index ? PROMPT_GAP : 0);
 	x = right - width;
 	/* the status line, in the room left of the prompts */
-	fitted(lobby.status, x - (layout->bar.x + PROMPTS_RIGHT_EDGE) - 16, STATUS_SIZE, text, sizeof(text));
-	ui_overlay_text_glow(UI_FONT_MENU, STATUS_SIZE, layout->bar.x + PROMPTS_RIGHT_EDGE,
+	fitted(lobby.status, x - PROMPTS_RIGHT_EDGE - 16, STATUS_SIZE, text, sizeof(text));
+	ui_overlay_text_glow(UI_FONT_MENU, STATUS_SIZE, PROMPTS_RIGHT_EDGE,
 		LOBBY_LAYOUT_BAR_TOP + (LOBBY_LAYOUT_HEIGHT - LOBBY_LAYOUT_BAR_TOP - STATUS_SIZE) / 2 + 0.5f, UI_ALIGN_LEFT,
-		COLOR_DIM, COLOR_HALO, text);
+		COLOR_DIM, 0, text);
 	for (index = 0; index < count; index++)
 	{
 		x = prompt(buttons[index], words[index], x, y, PROMPT_BUTTON, PROMPT_TEXT, on[index], LOBBY_LAYOUT_BAR_TOP,
@@ -2612,7 +2615,7 @@ static void draw_dialog(void)
 		if (!row)
 			break;
 		fitted(row->name, width - 60, 12.0f, name, sizeof(name));
-		ui_overlay_text_glow(UI_FONT_MENU, 12.0f, x + 16, line_y, UI_ALIGN_LEFT, COLOR_TEXT, COLOR_HALO, name);
+		ui_overlay_text_glow(UI_FONT_MENU, 12.0f, x + 16, line_y, UI_ALIGN_LEFT, COLOR_TEXT, 0, name);
 		draw_emblem(row, x + width - 16 - 16, line_y - 2, 16);
 		line_y += 18;
 		if (row->verified)
@@ -2640,11 +2643,11 @@ static void draw_dialog(void)
 
 			if (picked)
 			{
-				ui_overlay_rect(x + 12, line_y - 3, width - 24, 16, 3, COLOR_SELECTION_FILL);
-				ui_overlay_outline(x + 12, line_y - 3, width - 24, 16, 3, 1.0f, COLOR_SELECTION_EDGE);
+				ui_overlay_rect(x + 12, line_y - 3, width - 24, 16, ROW_RADIUS, COLOR_SELECTION_FILL);
+				ui_overlay_outline(x + 12, line_y - 3, width - 24, 16, ROW_RADIUS, 1.0f, COLOR_SELECTION_EDGE);
 			}
 			ui_overlay_text_glow(UI_FONT_MENU, 10.0f, x + 20, line_y, UI_ALIGN_LEFT, picked ? COLOR_TEXT : COLOR_MENU,
-				picked ? 0x6FB2FF80 : 0, label);
+				0, label);
 			line_y += 17;
 		}
 		if (!count)
@@ -2653,7 +2656,7 @@ static void draw_dialog(void)
 	}
 	case _dialog_details:
 		snprintf(text, sizeof(text), "%s", lobby.map_name);
-		ui_overlay_text_glow(UI_FONT_MENU, 12.0f, x + 16, line_y, UI_ALIGN_LEFT, COLOR_TEXT, COLOR_HALO,
+		ui_overlay_text_glow(UI_FONT_MENU, 12.0f, x + 16, line_y, UI_ALIGN_LEFT, COLOR_TEXT, 0,
 			fitted(text, width - 32, 12.0f, name, sizeof(name)));
 		line_y += 16;
 		ui_overlay_text(UI_FONT_MENU, DIALOG_SIZE, x + 16, line_y, UI_ALIGN_LEFT, COLOR_TITLE, lobby.type_name);
@@ -2673,7 +2676,7 @@ static void draw_dialog(void)
 		words[1] = "=OK";
 		break;
 	case _dialog_leave:
-		ui_overlay_text_glow(UI_FONT_MENU, 12.0f, x + 16, line_y, UI_ALIGN_LEFT, COLOR_TEXT, COLOR_HALO, "END THE GAME?");
+		ui_overlay_text_glow(UI_FONT_MENU, 12.0f, x + 16, line_y, UI_ALIGN_LEFT, COLOR_TEXT, 0, "END THE GAME?");
 		line_y += 18;
 		snprintf(text, sizeof(text), "%d players are in your lobby.", lobby.count);
 		ui_overlay_text(UI_FONT_MENU, DIALOG_SIZE, x + 16, line_y, UI_ALIGN_LEFT, COLOR_DIM, text);

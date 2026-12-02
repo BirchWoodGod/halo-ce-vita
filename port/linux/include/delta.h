@@ -238,6 +238,13 @@ enum delta_capability
 	without it (OpenCE's, an older build) counts as ready. A player host
 	offers it while its lobby is up; a dedicated server never does */
 	_delta_capability_lobby_ready = 26,
+	/* a game's third and fourth grenade counts (docs/delta/peer.md, Grenade
+	counts): an OpenSauce map's globals may list four grenade types (SPV3's
+	cluster and anti-matter grenades), and the game's messages carry two
+	counts a unit. The host sends every unit's third and fourth counts
+	(GRENADE_COUNTS) to each client that agreed to it; a machine without it
+	plays as it always did, and its third and fourth counts stay its own */
+	_delta_capability_grenade_counts = 27,
 
 	NUMBER_OF_DELTA_CAPABILITIES
 };

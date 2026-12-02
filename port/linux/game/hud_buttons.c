@@ -21,10 +21,29 @@ halo_console_features.h) keep them all.
 
 #include "hud_buttons.h"
 
-#ifdef HALO_HD_BUTTONS
-
 #include "rasterizer/rasterizer.h"
 #include "render/render.h"
+
+/* the overlay draws on the window's 480 lines, the menus in the view being
+drawn: a split screen player's menu's prompts are moved by as much as the
+view is from the window's corner, in the overlay's units */
+void hud_buttons_view_origin(
+	float *x,
+	float *y)
+{
+	struct rasterizer_globals_reserved04 const *screen = &rasterizer_globals.reserved04;
+	real screen_height = (real)(screen->screen_bounds.y1 - screen->screen_bounds.y0);
+	real scale;
+
+	if (screen_height <= 0.0f)
+		return;
+	scale = 480.0f / screen_height;
+	*x += (float)(render.camera.viewport_bounds.x0 * scale);
+	*y += (float)(render.camera.viewport_bounds.y0 * scale);
+}
+
+#ifdef HALO_HD_BUTTONS
+
 #include "../src/ui_overlay.h"
 
 #include <string.h>

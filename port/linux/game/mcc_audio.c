@@ -32,8 +32,10 @@ struct mcc_audio_tags {
 struct mcc_pcm { short *samples; uint32_t frames, rate; int channels, vorbis_owned; };
 struct mcc_ima { int value, step; };
 
-/* (the IMA ADPCM step and its tables, part of the public codec format:
-content_audio.c) */
+/* (the IMA ADPCM step, its tables and its quantizer, part of the public codec
+format: content_audio.c). MCC's block decoder starts each channel from its
+header and takes all 64 nibbles as samples, not the mixer's (the header's
+sample first): it stays MCC's own. */
 static int mcc_ima_advance(struct mcc_ima *state, unsigned code)
 {
     return content_ima_expand((int)(code&15),&state->value,&state->step);
@@ -41,14 +43,7 @@ static int mcc_ima_advance(struct mcc_ima *state, unsigned code)
 
 static unsigned mcc_ima_quantize(struct mcc_ima *state, int sample)
 {
-    int error=sample-state->value, divisor=content_ima_steps[state->step];
-    unsigned code=error<0 ? 8 : 0, bit;
-    if (error<0) error=-error;
-    for (bit=4; bit; bit>>=1,divisor>>=1) {
-        if (error>=divisor) {code|=bit; error-=divisor;}
-    }
-    mcc_ima_advance(state,code);
-    return code;
+    return content_ima_quantize(sample,&state->value,&state->step);
 }
 
 static int mcc_pcm_open(unsigned char const *bytes, uint32_t size, int compression,

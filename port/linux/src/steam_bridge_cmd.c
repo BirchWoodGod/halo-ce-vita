@@ -24,9 +24,6 @@ MCC itself (steam_bridge_install_mcc): only its Halo CE multiplayer depot,
 steamcmd's depot folder into <folder>/steamapps/common/Halo The Master
 Chief Collection, where the game looks for MCC's shared maps.
 
-The text reading at the top has no files or processes: its tests run
-anywhere (port/linux/tests/steam_bridge_test.c).
-
 SPDX-FileCopyrightText: Milenko x Horrible Dev
 SPDX-License-Identifier: MIT
 */

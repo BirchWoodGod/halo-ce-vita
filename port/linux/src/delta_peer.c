@@ -2221,6 +2221,56 @@ delta_u32 delta_peer_client_report_result(const struct delta_peer *peer, struct 
 	return peer->report_results;
 }
 
+/* ---------- grenade counts */
+
+/* (whether a client's session takes grenade counts) */
+static int host_grenades_client(const struct delta_peer *peer, const struct delta_peer_host_peer *client)
+{
+	return peer->mode == _mode_host && client->used &&
+		(client->agreed & offered(peer) & CAPABILITY(_delta_capability_grenade_counts));
+}
+
+int delta_peer_grenades_clients(const struct delta_peer *peer)
+{
+	int count = 0;
+	int index;
+
+	for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+	{
+		if (host_grenades_client(peer, &peer->peers[index]))
+			count++;
+	}
+	return count;
+}
+
+int delta_peer_send_grenade_counts(struct delta_peer *peer, int machine_index,
+	const struct delta_wire_grenade_counts *counts)
+{
+	unsigned char data[DELTA_WIRE_MAXIMUM_DATAGRAM];
+	int sent = 0;
+	int index;
+
+	for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+	{
+		struct delta_peer_host_peer *client = &peer->peers[index];
+		int size;
+
+		if ((machine_index >= 0 && index != machine_index) || !host_grenades_client(peer, client))
+			continue;
+		size = delta_wire_write_grenade_counts(data, client->session, counts);
+		if (!size)
+			return sent;
+		peer_send(peer, client->ipv4, client->port, data, size);
+		sent++;
+	}
+	return sent;
+}
+
+void delta_peer_set_grenades_client(struct delta_peer *peer, const struct delta_peer_grenades_client *client)
+{
+	peer->grenades_client = client;
+}
+
 /* ---------- object sync */
 
 /* (whether a client's session takes object sync) */
@@ -3796,6 +3846,21 @@ static void client_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv
 		}
 		break;
 	}
+	case _delta_message_grenade_counts:
+	{
+		static struct delta_wire_grenade_counts counts;
+
+		if (peer->client_state != _delta_peer_client_delta || !peer->grenades_client ||
+			!(peer->agreed & offered(peer) & CAPABILITY(_delta_capability_grenade_counts)) ||
+			!delta_wire_read_grenade_counts(payload, header.length, &counts))
+		{
+			peer->dropped++;
+			break;
+		}
+		if (peer->grenades_client->counts)
+			peer->grenades_client->counts(peer->grenades_client->context, &counts);
+		break;
+	}
 	case _delta_message_traits:
 	{
 		struct delta_wire_traits traits;
@@ -4583,17 +4648,6 @@ int delta_peer_machine(const struct delta_peer *peer, int machine_index, struct 
 	if (machine)
 		*machine = peer->machines[machine_index];
 	return 1;
-}
-
-int delta_peer_room_has(const struct delta_peer *peer, int capability)
-{
-	if (capability < 0 || capability >= 32)
-		return 0;
-	if (peer->mode == _mode_client && peer->client_state != _delta_peer_client_delta)
-		return 0;
-	if (peer->mode == _mode_off)
-		return 0;
-	return (peer->room_capabilities & CAPABILITY(capability)) != 0;
 }
 
 int delta_peer_room_coop(const struct delta_peer *peer)

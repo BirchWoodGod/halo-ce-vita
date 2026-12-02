@@ -149,10 +149,16 @@ color's alpha dims it (a prompt that does nothing now) */
 float ui_overlay_button(int button, float size, float x, float y, unsigned int color);
 float ui_overlay_button_width(int button, float size);
 /* the size of a screen's prompts' buttons ("A =SELECT"), the same on every
-screen: Online Games', the lobby's and Profiles' bars, the Xbox's menus'
-footers, the Chupathingy menus' and the virtual keyboard's (menu_tags.c),
-which drew theirs at their pictures' heights, three sizes smaller (#1872) */
+full screen: Online Games', the lobby's and Profiles' bars, the Xbox's
+menus' footers, the Chupathingy menus' and the virtual keyboard's
+(menu_tags.c), which drew theirs at their pictures' heights, three sizes
+smaller (#1872) */
 #define UI_PROMPT_BUTTON_SIZE 18.0f
+/* the smaller size of the pause menu's and the questions' prompts (ui.map's
+"a_butn_sm" pictures: "B =CANCEL A =OK"), as the Xbox draws them: on a
+1080-line screen its _sm buttons are 43 pixels high where the full
+screens' are 55 (0.78) */
+#define UI_PROMPT_BUTTON_SIZE_SMALL 14.0f
 /* while set, ui_overlay_button draws A as the pad's right face button and
 B as its bottom one (the Guide's CONFIRM BUTTON: RIGHT, delta.confirm_button,
 while the Guide draws; the game's menus and HUD never) */

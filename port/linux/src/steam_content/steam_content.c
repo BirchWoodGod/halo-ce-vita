@@ -1593,17 +1593,6 @@ static void *revoke_thread(void *context)
 	return NULL;
 }
 
-const char *steam_content_store(void)
-{
-	int in_store;
-
-	pthread_mutex_lock(&client_lock);
-	in_store = client.linked ? client.token_in_store : !sc_host.file_only && sc_secret_store_name();
-	pthread_mutex_unlock(&client_lock);
-	return in_store && sc_secret_store_name() ? sc_secret_store_name() :
-		"a private file in the data folder (not encrypted)";
-}
-
 int steam_content_store_secure(void)
 {
 	int secure;

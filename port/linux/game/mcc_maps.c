@@ -116,6 +116,7 @@ static char const *mcc_map_register(char const *name, char const **detail)
 	char const *display;
 	unsigned char header[MCC_CACHE_HEADER_BYTES];
 	struct mcc_cache_identity identity;
+	char cache_name[sizeof(identity.name) + 1];
 	struct mcc_menu_map *map;
 	struct mcc_workshop_item item;
 	FILE *file;
@@ -184,6 +185,22 @@ static char const *mcc_map_register(char const *name, char const **detail)
 	map->campaign = identity.scenario_type == 0;
 	display = strrchr(name, '\\');
 	display = display ? display + 1 : name;
+	/* (a file that is just a number, as a Workshop item may name its map,
+	20.map: the cache's own name for the level, when it has a printable one
+	that is more than a number) */
+	if (!display[strspn(display, "0123456789")])
+	{
+		size_t length = 0;
+
+		while (length < sizeof(identity.name) && identity.name[length] >= 32 && identity.name[length] < 127)
+		{
+			cache_name[length] = identity.name[length];
+			length++;
+		}
+		cache_name[length] = 0;
+		if ((length == sizeof(identity.name) || !identity.name[length]) && cache_name[strspn(cache_name, "0123456789 ")])
+			display = cache_name;
+	}
 	for (index = 0; display[index]; index++)
 	{
 		unsigned char character = (unsigned char)display[index];

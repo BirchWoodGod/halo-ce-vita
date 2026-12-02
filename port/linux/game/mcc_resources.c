@@ -498,11 +498,6 @@ int mcc_resources_probe_explain(char const *name,struct mcc_cache_source const *
     return mcc_resources_inspect(name,source,checksum,NULL,reason,size);
 }
 
-int mcc_resources_fingerprint_probe(char const *name,struct mcc_cache_source const *source,unsigned char digest[32])
-{
-    return mcc_resources_inspect(name,source,NULL,digest,NULL,0);
-}
-
 /* chester (GulchCE): the host's SHA-256 decides between this machine's base
 resource sets. Every distinct usable combination is fingerprinted, the
 loader's own order first; paths gets the one that matches. 1 for a match,

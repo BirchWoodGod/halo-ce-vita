@@ -16,9 +16,22 @@ is used for a map without an OpenSauce header.
 /* (no OpenSauce maps without Custom Edition's: as it is) */
 #define opensauce_map_drawn_camouflage(amount) (amount)
 #define opensauce_map_sound_gain(music) ((void)(music), 1.0f)
+#define opensauce_map_hud_hidden_when_zoomed(local_player_index) ((void)(local_player_index), 0L)
+#define opensauce_map_stun_jumping_penalty() FALSE
 #endif
 
 /* ---------- constants */
+
+/* the game state's unused tail (game_state_port_cpu_region), past every
+allocation, as an OpenSauce map uses it: from its first 16-byte boundary,
+the lightmap and sky sets' choices (opensauce_bsp_sets.c), then the
+scripts' runtime values (opensauce_scripts.c) */
+enum
+{
+	OPENSAUCE_GAME_STATE_BSP_SETS_OFFSET = 0,
+	OPENSAUCE_GAME_STATE_BSP_SETS_BYTES = 80,
+	OPENSAUCE_GAME_STATE_RUNTIME_OFFSET = 128,
+};
 
 enum
 {
@@ -105,6 +118,26 @@ the unit keeping its value. Any other map's as it is */
 #ifdef HALO_CUSTOM_EDITION
 float opensauce_map_drawn_camouflage(
 	float amount);
+#endif
+
+/* what an OpenSauce map's project_yellow_globals flags ask of the game
+(OpenSauce's project_yellow_globals_flags). The HUD's health, shield and
+motion sensor hidden while a local player zooms, as OpenSauce's GameUI.cpp
+hides them: which, as _opensauce_hud_hidden_* bits (none for any other map,
+or a player not zoomed). And a player's jump cut by the globals' stun
+jumping penalty, where Halo's own code takes the stun turning penalty, as
+OpenSauce's ObjectsYelo.cpp has it when the flag is set */
+enum
+{
+	_opensauce_hud_hidden_health_bit = 0,
+	_opensauce_hud_hidden_shield_bit,
+	_opensauce_hud_hidden_motion_sensor_bit,
+};
+#ifdef HALO_CUSTOM_EDITION
+long opensauce_map_hud_hidden_when_zoomed(
+	short local_player_index);
+boolean opensauce_map_stun_jumping_penalty(
+	void);
 #endif
 
 /* the ui_widget_definition a map's scripts open by name

@@ -130,5 +130,7 @@ void host_touch_look_read(float *delta);
 void host_touch_rumble(unsigned int low, unsigned int high);
 /* tells the overlay when to show: _touch_scene_* bits (touch_input.c) */
 void host_touch_scene(int scene);
+/* 1 while the overlay's Options or layout editor is open: the game pauses */
+int host_touch_overlay_open(void);
 
 #endif

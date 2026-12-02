@@ -38,8 +38,6 @@ int mcc_content_match(char const *name, unsigned char const digest[32], char pat
 loader's own choice */
 int mcc_identity_resources(char const *name, char paths[2][128]);
 int mcc_resources_fingerprint(struct mcc_runtime *runtime, unsigned char digest[32]);
-int mcc_resources_fingerprint_probe(char const *name, struct mcc_cache_source const *source,
-    unsigned char digest[32]);
 #if defined(HALO_MCC) && !HALO_MCC
 /* no MCC maps in this build (HALO_MCC, halo_port_features.h): the hooks
 the shared code calls do nothing, their arguments unevaluated */

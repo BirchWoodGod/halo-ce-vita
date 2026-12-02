@@ -46,7 +46,7 @@ enum mcc_cache_status mcc_cache_identify(void const *header, size_t header_bytes
     memcpy(v.build, h+0x40, 32);
     v.scenario_type = content_u16le(h+0x60);
     if (v.scenario_type > 1) return MCC_CACHE_BAD_SCENARIO_TYPE;
-    v.flags = content_u16le(h+0x68);
+    v.flags = content_u32le(h+0x68);
     v.checksum = content_u32le(h+0x64);
     v.tag_data_offset = content_u32le(h+0x10);
     v.tag_data_size = content_u32le(h+0x14);

@@ -20,12 +20,7 @@ load on.
 #ifndef __HALO_LINUX_XGPU_SHADER_KEYS_H
 #define __HALO_LINUX_XGPU_SHADER_KEYS_H
 
-#ifdef XGPU_SHADER_KEYS_TEST
-/* (port/linux/tests/shader_keys_test.c: the key's types alone) */
-#include "nv2a_pixel_key.h"
-#else
 #include "xgpu.h"
-#endif
 
 #include <stdio.h>
 
@@ -76,10 +71,8 @@ void xgpu_shader_key_writer_add(struct xgpu_shader_key_writer *writer, const str
 void xgpu_shader_key_writer_flush(struct xgpu_shader_key_writer *writer);
 void xgpu_shader_key_writer_close(struct xgpu_shader_key_writer *writer);
 
-#ifndef XGPU_SHADER_KEYS_TEST
 /* the stock maps' list (port/assets/shaders/stock.keys), embedded in the
 game by tools/embed_assets.py: its text, or NULL with *size 0 */
 const char *xgpu_shader_keys_stock(unsigned long *size);
-#endif
 
 #endif

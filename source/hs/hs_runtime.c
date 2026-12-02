@@ -1738,6 +1738,18 @@ static long hs_find_thread_by_name(
 	return NONE;
 }
 
+/* port: whether a map's script has started (H1A's script_started, hs.c): its
+thread there and, a dormant script's, woken (a dormant one's sleeps until
+NONE-1 until it is: hs_runtime_initialize_for_new_map); a finished one has
+started too */
+boolean hs_script_started(
+	short script_index)
+{
+	long thread_index = script_index != NONE ? hs_find_thread_by_script(script_index) : NONE;
+
+	return thread_index != NONE && hs_thread_get(thread_index)->sleep_until != NONE-1;
+}
+
 static long hs_find_thread_by_script(
 	short script_index)
 {

@@ -240,12 +240,16 @@ static void perf_second_log(perf_time now)
 			perf.phase_total[_halo_perf_bipeds_animation];
 
 		error(_error_log,
-			"perf: bipeds detail: %.1f updated a tick (%.1f local players, %.1f remote players); "
+			"perf: bipeds detail: %.1f updated a tick (%.1f local players, %.1f remote players; "
+			"%.1f dead, %.1f at rest, %.1f relaxing); "
 			"local %.1f remote %.1f others %.1f; unit %.1f movement %.1f (physics %.1f) animation %.1f "
 			"other %.1f; collision tests %.1f",
 			(double)halo_perf_counters[_halo_perf_bipeds_updated] / ticks,
 			(double)halo_perf_counters[_halo_perf_bipeds_local_updated] / ticks,
 			(double)halo_perf_counters[_halo_perf_bipeds_remote_updated] / ticks,
+			(double)halo_perf_counters[_halo_perf_bipeds_dead_updated] / ticks,
+			(double)halo_perf_counters[_halo_perf_bipeds_dead_at_rest_updated] / ticks,
+			(double)halo_perf_counters[_halo_perf_bipeds_limp_relaxing] / ticks,
 			perf_milliseconds(perf.phase_total[_halo_perf_bipeds_local], frames),
 			perf_milliseconds(perf.phase_total[_halo_perf_bipeds_remote], frames),
 			perf_milliseconds(others, frames),

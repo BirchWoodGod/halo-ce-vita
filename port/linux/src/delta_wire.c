@@ -1775,6 +1775,61 @@ int delta_wire_write_voice_config(unsigned char *data, delta_u32 session, const 
 	return DELTA_WIRE_HEADER_SIZE + DELTA_WIRE_VOICE_CONFIG_SIZE;
 }
 
+/* ---------- grenade counts */
+
+int delta_wire_read_grenade_counts(const unsigned char *payload, int size, struct delta_wire_grenade_counts *counts)
+{
+	int index;
+
+	counts->count = 0;
+	if (!payload || size < DELTA_WIRE_GRENADE_COUNTS_SIZE || size > DELTA_WIRE_MAXIMUM_PAYLOAD ||
+		payload[0] > DELTA_WIRE_MAXIMUM_GRENADE_COUNTS ||
+		size < DELTA_WIRE_GRENADE_COUNTS_SIZE + payload[0] * DELTA_WIRE_GRENADE_COUNTS_ENTRY_SIZE)
+	{
+		return 0;
+	}
+	for (index = 0; index < payload[0]; index++)
+	{
+		const unsigned char *entry = payload + DELTA_WIRE_GRENADE_COUNTS_SIZE +
+			index * DELTA_WIRE_GRENADE_COUNTS_ENTRY_SIZE;
+		struct delta_wire_grenade_count *count = &counts->entries[index];
+
+		count->object = content_u32le(entry);
+		count->counts[0] = entry[4];
+		count->counts[1] = entry[5];
+		if (count->counts[0] > DELTA_WIRE_MAXIMUM_GRENADE_COUNT || count->counts[1] > DELTA_WIRE_MAXIMUM_GRENADE_COUNT)
+			return 0;
+	}
+	counts->count = payload[0];
+	return 1;
+}
+
+int delta_wire_write_grenade_counts(unsigned char *data, delta_u32 session, const struct delta_wire_grenade_counts *counts)
+{
+	unsigned char *payload = data + DELTA_WIRE_HEADER_SIZE;
+	int length;
+	int index;
+
+	if (counts->count < 0 || counts->count > DELTA_WIRE_MAXIMUM_GRENADE_COUNTS)
+		return 0;
+	length = DELTA_WIRE_GRENADE_COUNTS_SIZE + counts->count * DELTA_WIRE_GRENADE_COUNTS_ENTRY_SIZE;
+	clear(payload, length);
+	payload[0] = (unsigned char)counts->count;
+	for (index = 0; index < counts->count; index++)
+	{
+		unsigned char *entry = payload + DELTA_WIRE_GRENADE_COUNTS_SIZE + index * DELTA_WIRE_GRENADE_COUNTS_ENTRY_SIZE;
+		const struct delta_wire_grenade_count *count = &counts->entries[index];
+
+		if (count->counts[0] > DELTA_WIRE_MAXIMUM_GRENADE_COUNT || count->counts[1] > DELTA_WIRE_MAXIMUM_GRENADE_COUNT)
+			return 0;
+		write_u32(entry, count->object);
+		entry[4] = count->counts[0];
+		entry[5] = count->counts[1];
+	}
+	delta_wire_write_header(data, DELTA_MAJOR, _delta_message_grenade_counts, length, session);
+	return DELTA_WIRE_HEADER_SIZE + length;
+}
+
 /* ---------- object sync */
 
 int delta_wire_read_unit_vitals(const unsigned char *payload, int size, struct delta_wire_unit_vitals *vitals)

@@ -480,6 +480,17 @@ int LLVMFuzzerTestOneInput(const unsigned char *data, size_t size)
 				__builtin_trap();
 		}
 		{
+			static struct delta_wire_grenade_counts counts;
+
+			if (delta_wire_read_grenade_counts(data + DELTA_WIRE_HEADER_SIZE, header.length, &counts) &&
+				(counts.count > DELTA_WIRE_MAXIMUM_GRENADE_COUNTS ||
+					(counts.count && (counts.entries[counts.count - 1].counts[0] > DELTA_WIRE_MAXIMUM_GRENADE_COUNT ||
+						counts.entries[counts.count - 1].counts[1] > DELTA_WIRE_MAXIMUM_GRENADE_COUNT))))
+			{
+				__builtin_trap();
+			}
+		}
+		{
 			static struct delta_wire_unit_vitals vitals;
 			static struct delta_wire_object_names names;
 			const unsigned char *payload = data + DELTA_WIRE_HEADER_SIZE;

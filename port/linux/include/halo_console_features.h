@@ -227,6 +227,16 @@ HALO_CONSOLE_LIGHT_AUDIO
 	(audio.resampling, audio.reverb), on a console with one slow core (the
 	Steam Link's, where the sinc resampler and the reverb took two fifths of
 	the processor)
+HALO_CONSOLE_DECODE_IN_MIXER
+	the game's Xbox ADPCM stream packets decoded by the mixer, a 64-sample
+	block at a time as it plays them, not on the game's thread when it
+	queues them (port/linux/src/dsound_sdl.c, voice_packet_decode), with
+	IMA ADPCM's step from tables made once: the same samples, so the same
+	sound. The packets' memory is the sound cache's, which the game keeps
+	until a packet completes. For the consoles on the SDL mixer, not the
+	original Xbox, whose DirectSound is its own. The desktop builds decode
+	each packet whole as it is queued until they opt in. From Lord
+	BirchWood's Vita port
 HALO_CONSOLE_NO_STRUCTURE_CULLING
 	the level's surfaces walked as the original game walks them by default
 	(debug.structure_culling false, port/linux/game/structure_culling.c):
@@ -372,8 +382,34 @@ HALO_CONSOLE_COLLISION_CACHES
 	bsp (scenario_get_current, source/scenario/wind.c, #1620); the sound
 	obstruction rays stop at the first thing they meet and keep a repeated
 	ray's structure test (collision_test_vector_obstructed,
-	source/physics/collisions.c, #1624; its memo 21 KB of statics). The
-	desktop builds read the tags and test every ray in full until they opt
+	source/physics/collisions.c, #1624; its memo 21 KB of statics). A
+	collision test's walk of a cluster's objects (#1557) takes the
+	cluster's list as last read while the lists are as they were (16 lists
+	of 256, 16 KB of statics; the original Xbox's 8 of 128, 4 KB:
+	cluster_partitions.c), a vector's walk the objects' types from a table
+	by cluster (32 tables of 256, 41 KB; the original Xbox's 16 of 128,
+	10 KB: collisions.c), and passes over an object of a type the test
+	leaves out, or one it would pass over at its first test, without
+	reading it again. HALO_COLLISION_CACHES_VERIFY=1 reads each list and
+	table found again and logs a difference (debug.txt). The desktop
+	builds read the tags, test every ray in full and walk the lists until
+	they opt in. From Lord BirchWood's Vita port
+HALO_CONSOLE_RENDER_CACHES
+	what the renderer made again every frame from a map's own data, kept
+	once made, with the same results: a BSP lens flare marker's direction,
+	up vector and definition (lens_flare_marker_cache, source/rasterizer/
+	rasterizer_lights.c, #1561; 64 KB of statics on 32 bits), forgotten with
+	the BSP. The desktop builds make them every frame until they opt in.
+	From Lord BirchWood's Vita port
+HALO_CONSOLE_FILL_SAVERS
+	fewer pixels shaded for the same picture, on a GPU whose fill sets the
+	frame rate: the dynamic lights' and the object shadows' passes over the
+	structure clipped to the screen rectangle of the volume they can change
+	(rasterizer_screen_box, source/rasterizer/xbox/
+	rasterizer_xbox_environment.c and rasterizer_xbox_shadows.c, #1556).
+	The renderer clips them (halo_d3d_scissor: the OpenGL renderer's in
+	port/linux/src/d3d8_gl.c, or the port's own). The consoles on the
+	OpenGL layer; the desktop builds draw the passes whole until they opt
 	in. From Lord BirchWood's Vita port
 HALO_CONSOLE_XBOX_MAP_SIZES
 	a console that plays the Xbox's own maps only (no Custom Edition or
@@ -430,6 +466,14 @@ HALO_CONSOLE_HOST_PLAYERS
 	Xbox hosts 16, on LAN or online, and joins games of up to 32 in its
 	builds of 32 (network_server_manager.c's hosted maximum; docs/delta/peer.md,
 	"Platform policy"). Without it a host takes as many as its tables hold
+HALO_CONSOLE_CLIENT_GUARD_TICKS
+	the most ticks a client's frame runs once the spiral guard is on
+	(game_time_client_guard_cap, source/game/game_time.c; 5 without it),
+	which is also how far ahead the host's clock may get before the client
+	takes it. The original Xbox's is 2: a tick that stays over its 33 ms
+	(dead bodies settling, a join into a busy game) runs two a frame and the
+	game jumps to the host's clock, instead of five a frame at three frames
+	a second. Hosts, local games and films never have the guard
 HALO_CONSOLE_SERVER_CLOSE_GRACE
 	the original game's one-second wait when a hosted game ends, before the
 	host's transport closes (network_game_server_dispose, source/
@@ -500,6 +544,8 @@ compile lines: source/cseries/xbox_address.h).
 #define HALO_CONSOLE_STATUS_LINE 1
 #define HALO_CONSOLE_LOG_THROTTLE 1
 #define HALO_CONSOLE_LIGHT_LIMITS 1
+#define HALO_CONSOLE_DECODE_IN_MIXER 1
+#define HALO_CONSOLE_RENDER_CACHES 1
 #endif
 
 #ifdef HALO_WIIU_CONSOLE
@@ -514,6 +560,7 @@ compile lines: source/cseries/xbox_address.h).
 #define HALO_CONSOLE_ONLINE_GAMES 1
 #define HALO_CONSOLE_WAIT_POLL 1
 #define HALO_CONSOLE_GL_LAYER 1
+#define HALO_CONSOLE_FILL_SAVERS 1
 #define HALO_CONSOLE_LIGHT_LIMITS 1
 #define HALO_CONSOLE_OVERSIZED_MAPS 1
 #define HALO_CONSOLE_MENU_PLATFORM "wiiu"
@@ -521,6 +568,8 @@ compile lines: source/cseries/xbox_address.h).
 #define HALO_CONSOLE_FEWER_WALKS 1
 #define HALO_CONSOLE_MARKER_LOOKUPS 1
 #define HALO_CONSOLE_COLLISION_CACHES 1
+#define HALO_CONSOLE_DECODE_IN_MIXER 1
+#define HALO_CONSOLE_RENDER_CACHES 1
 #endif
 
 /* (xbox_address.h read first, with the window at its default: the units
@@ -544,6 +593,7 @@ would disagree about where the heap starts) */
 #define HALO_CONSOLE_NO_HALOMD_MAPS "the Xbox"
 #define HALO_CONSOLE_SERVER_CLOSE_GRACE 1
 #define HALO_CONSOLE_HOST_PLAYERS 16
+#define HALO_CONSOLE_CLIENT_GUARD_TICKS 2
 #define HALO_CONSOLE_ANAMORPHIC_SCREEN 1
 #define HALO_CONSOLE_FRAME_RATE 1
 #define HALO_CONSOLE_VIEW_INTERPOLATION 1
@@ -553,6 +603,7 @@ would disagree about where the heap starts) */
 #define HALO_CONSOLE_FEWER_WALKS 1
 #define HALO_CONSOLE_MARKER_LOOKUPS 1
 #define HALO_CONSOLE_COLLISION_CACHES 1
+#define HALO_CONSOLE_RENDER_CACHES 1
 #endif
 
 #if !defined(HALO_XBOX_CONSOLE) || defined(HALO_CONSOLE_ANAMORPHIC_SCREEN)
@@ -591,6 +642,7 @@ larger maps take a campaign map's there as well) */
 #define HALO_CONSOLE_DEBUG_CHANNEL 1
 #define HALO_CONSOLE_HALT_TO_LAUNCHER 1
 #define HALO_CONSOLE_GL_LAYER 1
+#define HALO_CONSOLE_FILL_SAVERS 1
 #define HALO_CONSOLE_XBOX_RENDER_SIZES 1
 #define HALO_CONSOLE_RENDER_TIMING 1
 #define HALO_CONSOLE_NATIVE_RENDERER 1
@@ -603,6 +655,8 @@ larger maps take a campaign map's there as well) */
 #define HALO_CONSOLE_FEWER_WALKS 1
 #define HALO_CONSOLE_MARKER_LOOKUPS 1
 #define HALO_CONSOLE_COLLISION_CACHES 1
+#define HALO_CONSOLE_DECODE_IN_MIXER 1
+#define HALO_CONSOLE_RENDER_CACHES 1
 /* (its shadow maps: 512x512 at most, beside the screen in its 10 MB of EDRAM;
 d3d8_gl.c) */
 #define HALO_CONSOLE_SHADOW_MAP_MAXIMUM 512

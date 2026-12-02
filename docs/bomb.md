@@ -1,6 +1,6 @@
 # Bomb: the cut game type, and Grifball
 
-Status (October 14, 2026): built (branch `grifball`). Bomb is the game type
+Status: shipped in 0.8.0e. Bomb is the game type
 Bungie cut from Halo, finished here. Grifball and Open Pitch are presets of
 it, with player traits. Nothing here changes the game protocol OpenCE
 defines: Bomb is played only between Chupathingy machines that agree on

@@ -385,6 +385,35 @@ enum
 static struct lens_flare_occlusion_test_results local_lens_flare_occlusion_test_results[MAXIMUM_LIGHTS_PER_MAP] = {0};
 static byte local_lens_flare_occlusion_test_results2[LENS_FLARE_OCCLUSION_RESULT_ROWS][MAXIMUM_WINDOWS];
 static struct rasterizer_lens_flare_submit_parameters local_lens_flare_parameters[MAXIMUM_LENS_FLARES_PER_FRAME] = {0};
+
+#ifdef HALO_CONSOLE_RENDER_CACHES
+/* port: a BSP lens flare marker's compressed direction and up vectors and its
+definition, the structure's own data, kept by marker index once made
+(rasterizer_lens_flare_submit_for_cluster) instead of made again every frame
+for every marker in view: a perpendicular, two normalizations, two
+compressions (six floors) and a tag lookup each, about 900 markers a frame in
+a10's corridors. 4,096 rows by the index's low bits (a map with more markers
+than that shares rows; a row holds the index it was made for), forgotten
+with the BSP (rasterizer_lights_reset_for_new_structure_bsp): 64 KB on a
+32-bit console, 96 KB on 64 bits. HALO_LENS_FLARE_MARKER_VERIFY=1 makes every
+marker's anew and compares (platform_log). From Lord BirchWood's Vita port */
+enum
+{
+	LENS_FLARE_MARKER_CACHE_ROWS = 4096,
+};
+
+struct lens_flare_marker_cache_row
+{
+	/* the marker's index plus one, 0 for none */
+	unsigned int key;
+	/* (compress_real_vector3d_to_int32_clamp's 32 bits) */
+	unsigned int compressed_direction;
+	unsigned int compressed_up;
+	struct lens_flare_definition *definition;
+};
+
+static struct lens_flare_marker_cache_row lens_flare_marker_cache[LENS_FLARE_MARKER_CACHE_ROWS];
+#endif
 static long local_lens_flare_count = 0;
 extern short global_screenshot_count;
 
@@ -774,6 +803,9 @@ by chestahh (granted 2026-11-26) */
 void rasterizer_lights_reset_for_new_structure_bsp(
 	void)
 {
+#ifdef HALO_CONSOLE_RENDER_CACHES
+	memset(lens_flare_marker_cache, 0, sizeof(lens_flare_marker_cache));
+#endif
 #if !(defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
 	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE) || defined(HALO_CONSOLE_GL_LAYER))
 	memset(local_lens_flare_occlusion_test_results2, 0, sizeof(local_lens_flare_occlusion_test_results2));
@@ -1090,6 +1122,63 @@ void rasterizer_lights_end(
 	return;
 }
 
+#ifdef HALO_CONSOLE_RENDER_CACHES
+void platform_log(const char *format, ...);
+
+/* port: HALO_LENS_FLARE_MARKER_VERIFY=1, every marker's vectors and
+definition made anew and compared with its row (lens_flare_marker_cache);
+desktop only: a console has no environment */
+static boolean lens_flare_marker_cache_verifying(
+	void)
+{
+#if !defined(HALO_CONSOLE) && !defined(HALO_XBOX_CONSOLE)
+	static int verify= -1;
+
+	if (verify<0)
+	{
+		char const *setting= getenv("HALO_LENS_FLARE_MARKER_VERIFY");
+
+		verify= setting && atoi(setting)!=0;
+	}
+
+	return verify>0;
+#else
+	return FALSE;
+#endif
+}
+
+static void lens_flare_marker_cache_verify(
+	struct lens_flare_marker_cache_row const *row,
+	long marker_index,
+	struct rasterizer_lens_flare_submit_parameters const *parameters)
+{
+	static unsigned long made= 0, found= 0, mismatches= 0;
+
+	made++;
+	if (row->key==(unsigned int)marker_index+1)
+	{
+		found++;
+		if (row->compressed_direction!=parameters->compressed_direction ||
+			row->compressed_up!=parameters->compressed_up ||
+			row->definition!=parameters->definition)
+		{
+			mismatches++;
+			platform_log("lens-flare-marker-cache: marker %ld mismatch: kept %08x %08x %p, made %08lx %08lx %p",
+				marker_index, row->compressed_direction, row->compressed_up, (void *)row->definition,
+				(unsigned long)parameters->compressed_direction, (unsigned long)parameters->compressed_up,
+				(void *)parameters->definition);
+		}
+	}
+	if (!(made%10000))
+	{
+		platform_log("lens-flare-marker-cache: %lu of %lu markers found in the cache, %lu mismatches", found, made, mismatches);
+	}
+
+	return;
+}
+
+#endif
+
 void rasterizer_lens_flare_submit_for_cluster(
 	short cluster_index)
 {
@@ -1106,6 +1195,9 @@ void rasterizer_lens_flare_submit_for_cluster(
 		long marker_count= MIN(
 			structure_bsp->lens_flare_markers.count,
 			LENS_FLARE_OCCLUSION_RESULT_ROWS-MAXIMUM_QUEUED_LENS_FLARES);
+#ifdef HALO_CONSOLE_RENDER_CACHES
+		boolean marker_cache_verify= lens_flare_marker_cache_verifying();
+#endif
 
 		for (lens_flare_marker_index= 0; lens_flare_marker_index<cluster->lens_flare_marker_count; lens_flare_marker_index++)
 		{
@@ -1113,6 +1205,9 @@ void rasterizer_lens_flare_submit_for_cluster(
 			struct structure_lens_flare_marker *marker;
 			struct structure_lens_flare *structure_lens_flare;
 			struct rasterizer_lens_flare_submit_parameters parameters;
+#ifdef HALO_CONSOLE_RENDER_CACHES
+			struct lens_flare_marker_cache_row *cache_row;
+#endif
 
 			if (structure_lens_flare_marker_index>=marker_count)
 			{
@@ -1128,6 +1223,17 @@ void rasterizer_lens_flare_submit_for_cluster(
 			}
 			structure_lens_flare= TAG_BLOCK_GET_ELEMENT(&structure_bsp->lens_flares, marker->lens_flare_index, struct structure_lens_flare);
 
+#ifdef HALO_CONSOLE_RENDER_CACHES
+			cache_row= &lens_flare_marker_cache[structure_lens_flare_marker_index & (LENS_FLARE_MARKER_CACHE_ROWS-1)];
+			if (cache_row->key==(unsigned int)structure_lens_flare_marker_index+1 && !marker_cache_verify)
+			{
+				parameters.compressed_direction= cache_row->compressed_direction;
+				parameters.compressed_up= cache_row->compressed_up;
+				parameters.definition= cache_row->definition;
+			}
+			else
+#endif
+			{
 			{
 				real_vector3d direction;
 				real_vector3d up;
@@ -1147,6 +1253,15 @@ void rasterizer_lens_flare_submit_for_cluster(
 			}
 
 			parameters.definition= lens_flare_definition_get(structure_lens_flare->lens_flare.index);
+#ifdef HALO_CONSOLE_RENDER_CACHES
+			if (marker_cache_verify)
+				lens_flare_marker_cache_verify(cache_row, structure_lens_flare_marker_index, &parameters);
+			cache_row->key= (unsigned int)structure_lens_flare_marker_index+1;
+			cache_row->compressed_direction= (unsigned int)parameters.compressed_direction;
+			cache_row->compressed_up= (unsigned int)parameters.compressed_up;
+			cache_row->definition= parameters.definition;
+#endif
+			}
 			parameters.position= marker->position;
 			parameters.compressed_light_color= NONE;
 			parameters.light_identifier= NONE;

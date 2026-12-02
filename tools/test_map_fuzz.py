@@ -78,6 +78,8 @@ CUSTOM_EDITION = [
     "port/linux/game/ce_hud.c",
     "port/linux/game/ce_repairs.c",
     "port/linux/game/ce_functions.c",
+    # (Chimera's list of maps made for Halo PC's look: ce_hud.c)
+    "port/linux/game/ce_gearbox_maps.c",
     # (an OpenSauce map's mod data set: its name, ce_map_checks.c)
     "port/linux/game/opensauce_mod_sets.c",
     # (Halo PC's tag schema, which the tags go through as they load)

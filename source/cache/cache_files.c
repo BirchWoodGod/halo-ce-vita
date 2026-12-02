@@ -225,6 +225,7 @@ memory upgrades (port/linux/game/opensauce_maps.c) */
 #include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
 #endif
 #include "opensauce.h"
+#include "ce_gearbox_maps.h" /* port: port/linux/game/ce_gearbox_maps.c */
 #include "opensauce_maps.h"
 #define CE_TAG_CACHE_STOCK_SIZE 0x01700000UL
 #define CE_TAG_CACHE_SIZE ((unsigned int)opensauce_maps_tag_cache_size(CE_TAG_CACHE_STOCK_SIZE))
@@ -2028,6 +2029,9 @@ long scenario_tags_load(
 #ifdef HALO_CUSTOM_EDITION
 		/* port: a Custom Edition map's tags, in their own tag cache */
 		cache_file_is_ce = CACHE_FILE_VERSION_IS_PC(cache_file_globals.header.version);
+		/* port: on Chimera's list of maps made for Halo PC's look, or not
+		(port/linux/game/ce_gearbox_maps.c): found once its tags are read */
+		ce_gearbox_maps_clear();
 		if (cache_file_is_ce && cache_file_header_verify(&cache_file_globals.header, scenario_name, TRUE))
 		{
 			struct cache_file_ce_tag_header *ce_header;
@@ -2102,6 +2106,10 @@ long scenario_tags_load(
 			}
 			cache_file_globals.tag_header = tag_cache_base_address;
 			global_tag_instances = xbox_pointer(ce_header->tag_instances);
+			/* port: by its name and its tag header's checksum, before its
+			tags are converted (port/linux/game/ce_gearbox_maps.c) */
+			ce_gearbox_maps_select(cache_file_globals.header.name, cache_file_globals.header.version,
+				ce_header->checksum);
 			cache_file_globals.tags_loaded = TRUE;
 			CACHE_FILE_TAG_COUNT_FOLLOW(TRUE);
 			error(_error_silent, "Custom Edition map %s: %ld tags, %ld model parts (%ld bytes of model data)",

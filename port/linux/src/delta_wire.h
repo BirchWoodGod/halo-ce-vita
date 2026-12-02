@@ -189,6 +189,16 @@ enum
 	DELTA_WIRE_HOST_TEAM_CHANGE_ALLOW = 2,
 	DELTA_WIRE_HOST_TEAM_CHANGE_MAXIMUM_MARGIN = 16,
 
+	/* grenade counts (docs/delta/peer.md, Grenade counts): GRENADE_COUNTS's
+	count and reserved bytes, then 8-byte entries, as many as a datagram
+	holds; a count is at most 127 (a unit's grenade count is a signed byte) */
+	DELTA_WIRE_GRENADE_COUNTS_SIZE = 4,
+	DELTA_WIRE_GRENADE_COUNTS_ENTRY_SIZE = 8,
+	/* (148) */
+	DELTA_WIRE_MAXIMUM_GRENADE_COUNTS =
+		(DELTA_WIRE_MAXIMUM_PAYLOAD - DELTA_WIRE_GRENADE_COUNTS_SIZE) / DELTA_WIRE_GRENADE_COUNTS_ENTRY_SIZE,
+	DELTA_WIRE_MAXIMUM_GRENADE_COUNT = 127,
+
 	/* object sync (docs/delta/peer.md, Object sync): UNIT_VITALS's count and
 	reserved bytes, then 12-byte entries, as many as a datagram holds */
 	DELTA_WIRE_UNIT_VITALS_SIZE = 4,
@@ -545,7 +555,10 @@ enum delta_message_type
 	_delta_message_lobby_ready = 40,
 	/* host to client: who is ready, and whether the host started the
 	countdown, whenever it changes and every few seconds */
-	_delta_message_lobby_state = 41
+	_delta_message_lobby_state = 41,
+	/* host to client, if both agreed to grenade_counts: units' third and
+	fourth grenade counts, as they change and every second */
+	_delta_message_grenade_counts = 42
 };
 
 /* voice's channels: who a player talks to (VOICE_UP, VOICE_DOWN); a number
@@ -1117,6 +1130,21 @@ struct delta_wire_report_result
 	unsigned char clip_token[DELTA_WIRE_REPORT_CLIP_TOKEN_SIZE];
 };
 
+/* a unit's third and fourth grenade counts (GRENADE_COUNTS) */
+struct delta_wire_grenade_count
+{
+	/* the host's object (its datum index: a client's copy has the same) */
+	delta_u32 object;
+	/* the third and fourth grenade types' counts, 0 to 127 */
+	unsigned char counts[2];
+};
+
+struct delta_wire_grenade_counts
+{
+	int count;
+	struct delta_wire_grenade_count entries[DELTA_WIRE_MAXIMUM_GRENADE_COUNTS];
+};
+
 /* a unit's shield and health (UNIT_VITALS) */
 struct delta_wire_unit_vital
 {
@@ -1333,6 +1361,11 @@ int delta_wire_write_voice_config(unsigned char *data, delta_u32 session, const 
 /* the most bytes a frame may be at a quality (kbps): twice a 20 ms frame's
 average share, and 16 more, never past DELTA_WIRE_VOICE_PACKET_SIZE */
 int delta_wire_voice_packet_cap(int kbps);
+/* GRENADE_COUNTS. A count of entries past what the datagram holds, or a
+grenade count past 127, is refused; the reserved bytes are ignored */
+int delta_wire_read_grenade_counts(const unsigned char *payload, int size, struct delta_wire_grenade_counts *counts);
+/* (0 for what the reader would refuse) */
+int delta_wire_write_grenade_counts(unsigned char *data, delta_u32 session, const struct delta_wire_grenade_counts *counts);
 /* object sync's messages. A count past what the datagram holds, unknown
 flags, or names past DELTA_WIRE_MAXIMUM_OBJECT_NAMES are refused */
 int delta_wire_read_unit_vitals(const unsigned char *payload, int size, struct delta_wire_unit_vitals *vitals);

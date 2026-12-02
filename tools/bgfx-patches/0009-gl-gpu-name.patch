@@ -1,0 +1,20 @@
+diff --git a/src/renderer_gl.cpp b/src/renderer_gl.cpp
+--- a/src/renderer_gl.cpp
++++ b/src/renderer_gl.cpp
+@@ -5,6 +5,8 @@
+ 
+ #include "bgfx_p.h"
+ 
++extern "C" char bgfx_gpu_name[256];
++
+ #if (BGFX_CONFIG_RENDERER_OPENGLES || BGFX_CONFIG_RENDERER_OPENGL)
+ #	include "renderer_gl.h"
+ #	include <bx/pixelformat.h>
+@@ -2360,6 +2362,7 @@ namespace bgfx { namespace gl
+ 
+ 			m_vendor      = getGLString(GL_VENDOR);
+ 			m_renderer    = getGLString(GL_RENDERER);
++			bx::strCopy(bgfx_gpu_name, sizeof(bgfx_gpu_name), m_renderer);
+ 			m_version     = getGLString(GL_VERSION);
+ 			m_glslVersion = getGLString(GL_SHADING_LANGUAGE_VERSION);
+ 

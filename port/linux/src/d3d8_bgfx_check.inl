@@ -22,7 +22,8 @@ What it compiles, through the very functions a draw's shaders go through
 
 The backends: Vulkan (SPIR-V in bgfx's container) everywhere but macOS;
 Direct3D 11 on Windows (SPIRV-Cross's HLSL compiled by d3dcompiler_47.dll);
-Metal on macOS (SPIRV-Cross's Metal source, compiled by the system's Metal
+bgfx's own OpenGL on Windows and Linux (GLSL 4.10, checked by glslang as the
+renderer checks it: no driver compiles it here); Metal on macOS (SPIRV-Cross's Metal source, compiled by the system's Metal
 device as bgfx's Metal renderer compiles it). Nothing is drawn and no window
 is made: it runs as the device is made (d3d8_gl.c), before the video starts.
 
@@ -194,7 +195,7 @@ static struct xgpu_program_key *bg_check_stock_keys(unsigned long *count)
 	return keys;
 }
 
-/* everything, on the backend now set (bg_vulkan, bg_d3d11) */
+/* everything, on the backend now set (bg_vulkan, bg_d3d11, bg_gl) */
 static void bg_check_backend(const char *backend, const struct xgpu_program_key *keys, unsigned long key_count)
 {
 	unsigned long index, before = bg_check.failed, total_before = bg_check.compiled + bg_check.failed;
@@ -304,6 +305,12 @@ static void bg_shader_check_if_asked(void)
 		fprintf(bg_check.report, "d3d11: d3dcompiler_47.dll %s\n", bg_d3d_compiler_identity);
 		bg_check_backend("d3d11", keys, key_count);
 	}
+#endif
+#if BG_HAS_GL
+	bg_vulkan = bg_d3d11 = FALSE;
+	bg_gl = TRUE;
+	bg_check_backend("gl", keys, key_count);
+	bg_gl = FALSE;
 #endif
 #endif
 	glslang_finalize_process();

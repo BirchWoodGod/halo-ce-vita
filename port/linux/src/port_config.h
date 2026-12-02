@@ -69,9 +69,10 @@ void config_menus_retired_seen(void);
 /* the Mac's one question about Metal (#2028): 0.9.1's setup screen offered
 it as METAL, with no testing mark, so players who chose it are still on
 display.renderer = "bgfx". They are asked once whether to go back to
-OpenGL; display.metal_asked keeps the answer, so it is never asked again */
+OpenGL; display.metal_asked keeps the answer, so it is never asked again.
+A bgfx tester build (tools/version.py), on Metal by default, never asks */
 #if defined(HALO_BGFX) && defined(__APPLE__) && !defined(HALO_IOS) && !defined(HALO_ANDROID) && \
-	!defined(HALO_METAL_ASK)
+	!defined(HALO_BGFX_TESTER) && !defined(HALO_METAL_ASK)
 #define HALO_METAL_ASK
 #endif
 #ifdef HALO_METAL_ASK
@@ -84,9 +85,6 @@ void config_metal_ask_answer(int use_opengl);
 /* how many times config_write has changed a setting: what keeps one reads
 it again when this moves */
 unsigned long config_changes(void);
-/* (the tests') the first setting or environment variable named twice: 1
-and its name, else 0 */
-int config_duplicate_setting(char *name, size_t size);
 
 /* ---------- [tuning]: performance presets and knobs that change only what
 is drawn (port_config.c's config_tuning_apply) */

@@ -291,6 +291,21 @@ long cluster_get_next_collideable_object(
 		reference_index);
 }
 
+#ifdef HALO_CONSOLE_COLLISION_CACHES
+/* port: (collisions.c's object walks: cluster_partitions.c) */
+long cluster_get_collideable_objects(
+	short cluster_index,
+	long *object_indices,
+	long maximum)
+{
+	return cluster_partition_get_cluster_datums(
+		&collideable_object_cluster_partition,
+		cluster_index,
+		object_indices,
+		maximum);
+}
+#endif
+
 #ifdef HALO_PORT_CLUSTER_OBJECT_LISTS
 /* port: (object_bounds_cache.c's lists of a cluster's objects) */
 unsigned long cluster_port_collideable_object_changes(
@@ -4080,6 +4095,12 @@ static int object_update_perf_driver_begin(
 		return NONE;
 	HALO_PERF_COUNT(_halo_perf_bipeds_updated, 1);
 	unit = unit_get(object_index);
+	if (TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+	{
+		HALO_PERF_COUNT(_halo_perf_bipeds_dead_updated, 1);
+		if (TEST_FLAG(unit->object.flags, _object_at_rest_bit))
+			HALO_PERF_COUNT(_halo_perf_bipeds_dead_at_rest_updated, 1);
+	}
 	player = unit->unit.player_index != NONE ? player_try_and_get(unit->unit.player_index) : NULL;
 	if (!player)
 		return NONE;

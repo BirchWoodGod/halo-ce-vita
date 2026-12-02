@@ -350,16 +350,6 @@ BOOL xbox_heap_reserve_window(unsigned int address, unsigned int size)
 }
 
 #endif
-BOOL xbox_heap_contains(const void *pointer)
-{
-#ifdef HALO_WINDOW_TRANSLATED
-	unsigned int offset = (unsigned int)(uintptr_t)pointer - xbox_address_space_base;
-#else
-	unsigned long long offset = (unsigned long long)(uintptr_t)pointer - XBOX_ADDRESS_SPACE_BASE;
-#endif
-
-	return offset >= heap_base && offset < XBOX_HEAP_END;
-}
 
 void *xbox_heap_allocate(size_t size, BOOL zero)
 {

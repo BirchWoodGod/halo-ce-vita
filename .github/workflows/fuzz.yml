@@ -1,10 +1,11 @@
-# The random half of the fuzz targets: every night, and by hand. A pull
-# request's tests only replay each target's saved regressions and seeds
+# The fuzz targets, every night and by hand. A pull request's tests only
+# replay the host's targets' saved regressions and seeds
 # (tools/fuzz_support.py), so a crash that fuzzing turns up fails here, on
 # main, and never someone else's change. The host's targets
 # (tools/test_host_fuzz.py) and the Steam content and Workshop readers
 # (tools/test_steam_content.py, tools/test_workshop_list.py) each fuzz for
-# the seconds given. A target that fails leaves its input (crash-*,
+# the seconds given; the map loader's targets (tools/test_map_fuzz.py) run
+# their regressions and a bounded fuzz. A target that fails leaves its input (crash-*,
 # timeout-*) as an artifact, to fix and then keep in its regressions folder.
 # (Tier C's nightly half: docs/ci.md.)
 name: Fuzz
@@ -52,6 +53,10 @@ jobs:
       - name: Fuzz the Steam content and Workshop readers
         if: ${{ !cancelled() }}
         run: python3 -m pytest -q -rs tools/test_steam_content.py tools/test_workshop_list.py -k fuzz --basetemp=fuzz-out/pytest
+
+      - name: Fuzz the map loader
+        if: ${{ !cancelled() }}
+        run: python3 -m pytest -q -rs tools/test_map_fuzz.py --basetemp=fuzz-out/map
 
       - uses: actions/upload-artifact@v4
         if: failure()

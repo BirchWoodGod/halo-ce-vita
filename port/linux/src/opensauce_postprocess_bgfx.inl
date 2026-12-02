@@ -815,7 +815,7 @@ static void bgpp_gbuffer_make(void)
 		return;
 	ppgl.gbuffer_serial = ppgl.frame.frame_serial;
 	depth = bg_target_get(&device.depth_buffer);
-	if (depth && depth->depth && depth->samples > 1 && !depth->readable && !bg_vulkan && !bg_d3d11 &&
+	if (depth && depth->depth && depth->samples > 1 && !depth->readable && !bg_vulkan && !bg_d3d11 && !bg_gl &&
 		!bg_depth_readable)
 	{
 		/* (a multisampled depth buffer is write-only on bgfx, bg_samples_flags:

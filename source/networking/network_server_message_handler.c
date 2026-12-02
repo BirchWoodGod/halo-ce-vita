@@ -860,7 +860,8 @@ machine takes the record of its own newest version (its HELLO's) or the
 host's, whichever is older: a build before 35 the old record whatever this
 host announces. Which machine is which is known only once its HELLO has
 come, so while this host speaks Delta and announces 35 or later a machine is
-sent no record until its HELLO or the handshake's window (4 s) is over; then
+sent no record until its HELLO or the handshake's window (4 s; 1.5 s for a
+machine whose join had no mark) is over; then
 the size is the machine's for as long as it is connected. Under 35 every
 machine takes the old record at once, as before. The further options are
 the defaults: this host plays none of OpenCE's own game types. A version
@@ -900,6 +901,14 @@ enum
 	/* how long a machine's record waits for its HELLO (delta_peer.h's
 	DELTA_PEER_HANDSHAKE_TIME) */
 	NETWORK_GAME_SERVER_SETTINGS_HELLO_WAIT = 4000,
+	/* ... and an unmarked machine's (a Delta build from before the join
+	mark, or OpenCE's, which never says HELLO): such a build says HELLO the
+	first frame after the host's acceptance reaches it, and again every
+	DELTA_PEER_HELLO_INTERVAL (500 ms), so its HELLO comes a round trip and
+	a frame or two after the record was first asked for. 1.5 s still hears
+	it with one HELLO lost on a link of up to about 900 ms round trip, or
+	two lost up to about 400 ms, and holds an OpenCE player no longer */
+	NETWORK_GAME_SERVER_SETTINGS_UNMARKED_WAIT = 1500,
 };
 
 typedef char network_game_server_settings_size_assert[
@@ -1041,11 +1050,13 @@ static long network_game_server_settings_layout(
 		is OpenCE's, or a Delta build from before the mark, waited for only
 		if a HELLO it may say could change its record: the oldest version a
 		Delta build reading this host's advertisement says, from the tag
-		on, takes the host's record unless the host announces newer) */
+		on, takes the host's record unless the host announces newer; the
+		unmarked wait is the shorter one) */
 		waiting = delta_peer_hosting_delta() &&
-			now - entry->since < NETWORK_GAME_SERVER_SETTINGS_HELLO_WAIT &&
-			(entry->marked || network_rules_host_hello_matters(announce,
-				delta_peer_advertised_old_layout() ? 0 : DELTA_TAG_OLDEST_LEGACY));
+			(entry->marked ? now - entry->since < NETWORK_GAME_SERVER_SETTINGS_HELLO_WAIT :
+				now - entry->since < NETWORK_GAME_SERVER_SETTINGS_UNMARKED_WAIT &&
+				network_rules_host_hello_matters(announce,
+					delta_peer_advertised_old_layout() ? 0 : DELTA_TAG_OLDEST_LEGACY));
 #endif
 	}
 	entry->size = network_rules_host_settings_size(announce, delta_version, waiting);

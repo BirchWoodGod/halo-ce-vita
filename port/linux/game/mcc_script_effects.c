@@ -42,14 +42,6 @@ static void mcc_effects_set_native(unsigned long flags)
     for (i=0;i<MCC_EFFECT_COUNT;i++) *mcc_effects[i].value=(flags&(1u<<i))!=0;
 }
 
-boolean mcc_script_effect_global(char const *name)
-{
-    short i;
-    if (!mcc_cache_tags_loaded() || !name) return FALSE;
-    for (i=0;i<MCC_EFFECT_COUNT;i++) if (!csstrcasecmp(name,mcc_effects[i].name)) return TRUE;
-    return FALSE;
-}
-
 void mcc_script_effects_begin(void)
 {
     if (!mcc_effects_owned) mcc_effects_original=mcc_effects_native();

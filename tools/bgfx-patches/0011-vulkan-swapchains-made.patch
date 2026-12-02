@@ -1,0 +1,40 @@
+diff --git a/src/bgfx.cpp b/src/bgfx.cpp
+--- a/src/bgfx.cpp
++++ b/src/bgfx.cpp
+@@ -51,6 +51,14 @@
+ // swapchain again (it declares the same variable).
+ extern "C" int bgfx_vsync_relaxed;
+ int bgfx_vsync_relaxed = 0;
++
++// The swapchains the Vulkan renderer has made, the first one and each one
++// made again (a resize, a reset's new format, or a driver that answered
++// OUT_OF_DATE or SUBOPTIMAL): read by the application, which tells a start
++// whose swapchain never settles from one that only resized (it declares the
++// same variable).
++extern "C" int bgfx_vk_swapchains_made;
++int bgfx_vk_swapchains_made = 0;
+ 
+ namespace bgfx
+ {
+diff --git a/src/renderer_vk.cpp b/src/renderer_vk.cpp
+--- a/src/renderer_vk.cpp
++++ b/src/renderer_vk.cpp
+@@ -143,6 +143,9 @@
+ 		VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER,
+ 	};
+ 
++	// (the game's, tools/bgfx-patches/0011: each swapchain made, counted)
++	extern "C" int bgfx_vk_swapchains_made;
++
+ 	struct PresentMode
+ 	{
+ 		VkPresentModeKHR mode;
+@@ -9998,6 +10001,8 @@
+ 			return result;
+ 		}
+ 
++		++bgfx_vk_swapchains_made;
++
+ 		m_sci.oldSwapchain = m_swapChain;
+ 
+ 		result = vkGetSwapchainImagesKHR(device, m_swapChain, &m_numSwapChainImages, NULL);

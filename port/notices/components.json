@@ -343,7 +343,7 @@
     {
       "name": "FFmpeg",
       "use": "Playing the Bink movies (the intro, the attract movies, the credits and a map pack's own), and encoding clips (F10) where the build has them.",
-      "source": "https://ffmpeg.org (release 7.1, built from its release tarball by tools/ffmpeg_build.py and tools/android_ffmpeg.py: the Bink demuxer and decoders, the file protocol, swscale, swresample, and for clips the MP4 muxer, the AAC and MPEG-4 Part 2 encoders and, on macOS, VideoToolbox's H.264; nothing else)",
+      "source": "https://ffmpeg.org (release 7.1, built from its release tarball by tools/ffmpeg_build.py and tools/android_ffmpeg.py: the Bink demuxer and decoders, the file protocol, swscale, swresample, and for clips the MP4 muxer, the AAC and MPEG-4 Part 2 encoders, VideoToolbox's H.264 on macOS and Media Foundation's H.264 on Windows; nothing else)",
       "copyright": [
         "Copyright (c) 2000-2024 the FFmpeg developers"
       ],
@@ -422,7 +422,7 @@
     },
     {
       "name": "bgfx, bx and bimg",
-      "use": "The bgfx renderer (display.renderer = \"bgfx\") of the 64-bit desktop builds.",
+      "use": "The bgfx renderer (display.renderer = \"bgfx\") of the 64-bit desktop builds and Android.",
       "source": "https://github.com/bkaradzic/bgfx, https://github.com/bkaradzic/bx, https://github.com/bkaradzic/bimg (tools/bgfx_build.py)",
       "copyright": [
         "Copyright 2010-2026 Branimir Karadzic"
@@ -510,7 +510,7 @@
     },
     {
       "name": "Vulkan headers",
-      "use": "The bgfx renderer's Vulkan back end (Linux and Windows): the Khronos Vulkan headers bgfx carries, compiled in.",
+      "use": "The bgfx renderer's Vulkan back end (Linux, FreeBSD and Windows): the Khronos Vulkan headers bgfx carries, compiled in.",
       "source": "https://github.com/KhronosGroup/Vulkan-Headers (as bgfx carries them, 3rdparty/khronos/vulkan-local)",
       "copyright": [
         "Copyright 2014-2026 The Khronos Group Inc."
@@ -522,6 +522,22 @@
       ],
       "requires": "vulkan",
       "covers": []
+    },
+    {
+      "name": "Vulkan headers (ray tracing)",
+      "use": "display.ray_tracing's Vulkan side path (64-bit Linux): the Khronos Vulkan headers, compiled in.",
+      "source": "https://github.com/KhronosGroup/Vulkan-Headers (header version 361)",
+      "copyright": [
+        "Copyright 2015-2026 The Khronos Group Inc."
+      ],
+      "license": "Apache-2.0 (the headers are offered under Apache-2.0 or MIT; this build takes Apache-2.0)",
+      "shared": "Apache-2.0",
+      "packages": [
+        "game"
+      ],
+      "covers": [
+        "port/third_party/vulkan-headers"
+      ]
     },
     {
       "name": "SPIR-V headers",

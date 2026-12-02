@@ -510,6 +510,9 @@ void ce_resources_sound_read_finished(long read);
 boolean ce_map_check(HANDLE file, char const *map_name, long file_length, long tag_data_offset,
 	long tag_data_size);
 boolean ce_map_check_stale(void);
+/* the map open's checksum as Halo PC computes it (port/linux/game/ce_map_checks.c) */
+boolean ce_map_checked_crc32(unsigned long *crc);
+void ce_map_checked_crc32_forget(void);
 /* the version of the map checked or loaded (port/linux/game/ce_resources.c) */
 extern long ce_map_cache_version;
 /* the last map refused (ce_map_check), its size and checksum */
@@ -655,7 +658,7 @@ static boolean ce_map_open(
 	which the menus' map is in until then */
 	else if ((ce_map_cache_version = header.version,
 #ifdef HALO_CONSOLE_CE_SHARED_TAG_CACHE
-		(platform_ce_alias && (ce_map_unchecked = TRUE)) ||
+		(platform_ce_alias && (ce_map_unchecked = TRUE) && (ce_map_checked_crc32_forget(), TRUE)) ||
 #endif
 		ce_map_check(file, map_name, header.file_length, header.tag_data_offset, header.tag_data_size)))
 	{
@@ -668,6 +671,20 @@ static boolean ce_map_open(
 		strncpy(ce_map_name, map_name, sizeof(ce_map_name) - 1);
 		error(_error_silent, "%s map %s: %s, build %.32s", map_family_kind(family), map_name, path,
 			ce_map_file.header.build);
+		/* (its checksum as Halo PC computes it, against the one its header
+		gives, which a map tool can set to anything: said when they differ.
+		HaloMD's maps mostly give none, 0. The header's is still the one sent
+		and compared online) */
+		{
+			unsigned long crc;
+
+			if (ce_map_checked_crc32(&crc) && ce_map_file.header.checksum &&
+				crc != (unsigned long)(unsigned int)ce_map_file.header.checksum)
+			{
+				error(_error_silent, "%s map %s: its checksum is %08lx; its header says %08lx",
+					map_family_kind(family), map_name, crc, (unsigned long)(unsigned int)ce_map_file.header.checksum);
+			}
+		}
 		/* (SPV3's ui: whether it is its own file, spv3_mode.c) */
 		spv3_mode_note_map_opened(map_name, path);
 		return TRUE;

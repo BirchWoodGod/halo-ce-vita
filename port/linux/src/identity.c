@@ -476,29 +476,6 @@ void identity_device_code(const unsigned char *public_key, const unsigned char *
 	code[at] = 0;
 }
 
-int identity_clean_code(const char *typed, char *code)
-{
-	int count = 0, at = 0;
-
-	for (; typed && *typed; typed++)
-	{
-		char c = *typed;
-
-		if (c == '-' || c == ' ')
-			continue;
-		if (c >= 'a' && c <= 'z')
-			c = (char)(c - 'a' + 'A');
-		if (!strchr(code_alphabet, c) || !c || count == IDENTITY_CODE_LENGTH)
-			return code[0] = 0, 0;
-		if (count == IDENTITY_CODE_LENGTH / 2)
-			code[at++] = '-';
-		code[at++] = c;
-		count++;
-	}
-	code[at] = 0;
-	return count == IDENTITY_CODE_LENGTH || (code[0] = 0, 0);
-}
-
 int identity_approval_code(const char *typed, char *code)
 {
 	int length = 0;

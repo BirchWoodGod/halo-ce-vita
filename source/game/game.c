@@ -197,6 +197,8 @@ struct game_options;
 #include "lua_scripting.h" /* port: mods' Lua scripts (port/linux/game/lua_scripting.c) */
 #include "ragdolls.h" /* port: display.ragdolls (port/linux/game/ragdolls.c) */
 #include "opensauce_transforms.h" /* port: port/linux/game/opensauce_transforms.c */
+#include "opensauce_bsp_sets.h" /* port: port/linux/game/opensauce_bsp_sets.c */
+#include "opensauce_scripts.h" /* port: port/linux/game/opensauce_scripts.c */
 
 /* network_game_globals.c's */
 boolean network_game_distributed_client(void);
@@ -735,6 +737,12 @@ void game_initialize_for_new_map(
 	real_math_reset_precision();
 	rasterizer_initialize_for_new_map();
 	game_state_initialize_for_new_map();
+	/* port: an OpenSauce map's scripts' runtime values and its BSPs' sets
+	start over with each new game of it, as OpenSauce's do, before the
+	scenario loads a BSP or the scripts run (port/linux/game/opensauce_scripts.c,
+	opensauce_bsp_sets.c); nothing for any other map */
+	opensauce_scripts_initialize_for_new_map();
+	opensauce_bsp_sets_initialize_for_new_map();
 	game_time_initialize_for_new_map();
 	interface_initialize_for_new_map();
 	game_allegiance_initialize_for_new_map();

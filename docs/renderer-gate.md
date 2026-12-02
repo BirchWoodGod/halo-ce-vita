@@ -33,8 +33,8 @@ python3 tools/renderer_gate.py --binary build/linux64/chupathingy --xvfb :93 \
 from a software renderer are fine for the looks half; its frame times say
 nothing about a real GPU.
 
-Windows: `--second d3d11` checks Direct3D 11 instead of Vulkan; run it once
-for each. `HALO_DATA_ROOT_SCRIPT` is run with `bash`, so use Git Bash's, or a
+Windows: `--second d3d11` checks Direct3D 11 instead of Vulkan, and
+`--second d3d12` Direct3D 12; run it once for each. `HALO_DATA_ROOT_SCRIPT` is run with `bash`, so use Git Bash's, or a
 script of your own that makes the same links.
 
 It needs Python 3 with numpy and Pillow, and a build from after the

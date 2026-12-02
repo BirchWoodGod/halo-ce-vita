@@ -100,8 +100,9 @@ boolean opensauce_maps_accepts_header(
 			if (!opensauce_maps_window_mapped())
 			{
 				opensauce_survey_log("%s: OpenSauce's memory upgrades need the larger tag window, which is not "
-					"mapped (a 64-bit desktop build with maps_spv3 in the data folder at start): "
-					"refused", map_name);
+					"mapped (a 64-bit desktop build, with maps_spv3, a mod's maps_<name> folder holding its "
+					"ui.yelo, or maps_os holding a map, in the data folder when the game started): refused",
+					map_name);
 				accepted = FALSE;
 			}
 			else

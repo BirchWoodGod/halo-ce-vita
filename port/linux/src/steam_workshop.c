@@ -780,39 +780,6 @@ int steam_workshop_scan(void)
 	return catalog.count;
 }
 
-/* the maps folders of the Workshop items found (steam_workshop_scan's,
-scanned now if not yet), each once, with its item's id: their count, at
-most maximum; 0 when game.workshop_maps is off. For the map lists and their
-folder watcher: these are the folders to watch */
-int steam_workshop_map_folders(char (*folders)[STEAM_WORKSHOP_PATH_SIZE],
-	char (*item_ids)[STEAM_WORKSHOP_ID_SIZE], int maximum)
-{
-	int index, count = 0, other;
-
-	if (!catalog.scanned)
-		steam_workshop_scan();
-	for (index = 0; index < catalog.count && count < maximum; index++)
-	{
-		char folder[STEAM_WORKSHOP_PATH_SIZE], *separator;
-
-		snprintf(folder, sizeof(folder), "%s", catalog.maps[index].path);
-		slashes(folder);
-		separator = strrchr(folder, '/');
-		if (!separator)
-			continue;
-		*separator = 0;
-		for (other = 0; other < count && strcmp(folders[other], folder); other++)
-			;
-		if (other < count)
-			continue;
-		snprintf(folders[count], STEAM_WORKSHOP_PATH_SIZE, "%s", folder);
-		if (item_ids)
-			snprintf(item_ids[count], STEAM_WORKSHOP_ID_SIZE, "%s", catalog.maps[index].item_id);
-		count++;
-	}
-	return count;
-}
-
 int steam_workshop_count(void)
 {
 	if (!catalog.scanned || catalog.enabled != discovery_enabled())

@@ -86,6 +86,16 @@ def log(text):
 
 # ---------- views
 
+
+def bgfx_start_line(line):
+    """whether a log line is bgfx's start line ("bgfx: Metal on Apple M4 ...,
+    window ..."), its OpenGL's too ("bgfx: OpenGL 4.3 on ..."), which the
+    OpenGL renderer's own lines don't start with"""
+    if "bgfx: " not in line or " on " not in line:
+        return False
+    rest = line.split("bgfx: ", 1)[1]
+    return "Metal" in line or "Vulkan" in line or "Direct3D" in line or (rest.startswith("OpenGL ") and ", window " in line)
+
 class View:
     """A line of the view list: `map name player`, `map name spawn <turn>
     [pitch]` or `map name camera x y z yaw pitch`; a map's own options go on
@@ -446,7 +456,7 @@ class Game:
         """what drew: 'OpenGL', or bgfx's own line ('Metal on Apple M4 ...')"""
         text = (self.folder / "out.log").read_text(errors="replace")
         for line in text.splitlines():
-            if "bgfx: " in line and " on " in line and ("Metal" in line or "Vulkan" in line or "Direct3D" in line):
+            if bgfx_start_line(line):
                 return line.split("bgfx: ", 1)[1].split(",")[0].strip()
         return "OpenGL"
 
@@ -637,7 +647,7 @@ GAP_MARKS = ("is not in the bgfx renderer yet", "(not drawn yet)")
 def gap_lines(folder, game_map):
     """what the renderer's log says it left out on a map: a setting it has
     no pass for ("anti-aliasing: fxaa is not in the bgfx renderer yet, so
-    msaa2x"), a kind of draw it skips ("bgfx: wireframe (not drawn yet)")"""
+    msaa2x"), a kind of draw it skips ("bgfx: more views than a frame has (not drawn yet)")"""
     path = folder / f"{safe(game_map)}.log"
     if not path.exists():
         return []
@@ -661,7 +671,7 @@ def kept_pictures(views, folder):
         backend = "OpenGL"
         if log_path.exists():
             for line in log_path.read_text(errors="replace").splitlines():
-                if "bgfx: " in line and " on " in line and ("Metal" in line or "Vulkan" in line or "Direct3D" in line):
+                if bgfx_start_line(line):
                     backend = line.split("bgfx: ", 1)[1].split(",")[0].strip()
                     break
             backends[game_map] = backend
@@ -909,7 +919,7 @@ def main():
     parser.add_argument("--out", required=True, type=Path, help="where the pictures and the report go")
     parser.add_argument("--first", default="gl", help="the renderer that is the reference (default gl)")
     parser.add_argument("--second", default="bgfx", help="the renderer checked against it (default bgfx; "
-                        "d3d11 on Windows)")
+                        "d3d11 or d3d12 on Windows)")
     parser.add_argument("--views", default=str(VIEWS), help="the view list (default tools/renderer_gate_views.txt)")
     parser.add_argument("--map", action="append", dest="maps_wanted", help="only this map's views (repeatable)")
     parser.add_argument("--maps", default=os.path.expanduser("~/halo-maps/maps"),

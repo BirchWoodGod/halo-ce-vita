@@ -98,11 +98,6 @@ void social_list_clear(struct social_list *list);
 /* a row added at the end: its index, or -1 when the list is full. The
 row's texts are cut to fit, never past a character */
 int social_list_add(struct social_list *list, const struct social_row *row);
-/* the row with a key, or -1 */
-int social_list_find(const struct social_list *list, int key);
-/* the rows sorted: in a game first, then online, then the rest, each by
-tag (ASCII letters' case ignored) */
-void social_list_sort(struct social_list *list);
 /* fresh's rows into the cache, its serial raised if they differ: 1 if they
 did */
 int social_list_commit(struct social_list *cache, const struct social_list *fresh);
@@ -514,12 +509,10 @@ and the party's QR code holds (the page opens halo://party/CODE in the game) */
 page's https://stats.chupathingy.org/party/ABCDEF) in its 6 capitals into
 code (SOCIAL_PARTY_CODE_SIZE): 1, or 0 if it can't be one */
 int social_party_code_clean(const char *text, char *code);
-/* a code as shown ("ABC-DEF"); its link to share, the party page
-(SOCIAL_PARTY_PAGE "ABCDEF"); and the game's own link ("halo://party/ABCDEF"),
-which the page opens */
+/* a code as shown ("ABC-DEF"); and its link to share, the party page
+(SOCIAL_PARTY_PAGE "ABCDEF") */
 void social_party_code_shown(const char *code, char *text, int size);
 int social_party_link(const char *code, char *link, int size);
-int social_party_app_link(const char *code, char *link, int size);
 /* whether a 16-digit tag (Delta Peer's party_teams) reads as 8 bytes */
 int social_party_tag_bytes(const char *tag, unsigned char *bytes);
 /* the party's leader (NULL: none) */
@@ -732,7 +725,6 @@ enum
 	SOCIAL_PRESENCE_NO_ANSWER,
 };
 
-void social_presence_reset(struct social_presence *presence);
 /* whether one is sent now; with 1, the request is counted as out (the
 answer comes to social_presence_answer). The wait the site's last answer
 asked for holds across gaps in the game (a map loading, the next game), so

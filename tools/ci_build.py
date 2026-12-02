@@ -231,14 +231,14 @@ def game_features(platform: str) -> list:
     SDL3 library (every build but FreeBSD's, whose SDL3 is the system's
     package), the movies' FFmpeg when the build made it (all but one
     configured --without-ffmpeg: tools/ffmpeg_build.py), the bgfx renderer of
-    the 64-bit desktop builds when built, its Vulkan back end on Linux and
-    Windows, and its SPIRV-Cross on macOS and 64-bit Windows"""
+    the 64-bit desktop builds when built, its Vulkan back end on Linux,
+    FreeBSD and Windows, and its SPIRV-Cross on macOS and 64-bit Windows"""
     features = [] if platform == "freebsd64" else ["sdl3"]
     if ffmpeg_built(platform):
         features.append("ffmpeg")
     if (ROOT / "build" / platform / "bgfx").is_dir():
         features.append("bgfx")
-        if platform in ("linux64", "windows64"):
+        if platform in ("linux64", "windows64", "freebsd64"):
             features.append("vulkan")
         if platform in ("macos", "windows64"):
             features.append("spirv-cross")

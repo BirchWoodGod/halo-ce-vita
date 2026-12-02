@@ -68,6 +68,7 @@ hud_definitions.hpp agrees).
 #include "cseries_windows.h"
 #include "errors.h"
 #include "ce_map_checks.h"
+#include "ce_gearbox_maps.h"
 #include "bitmaps/bitmap_group.h"
 #include "bitmaps/bitmaps.h"
 #include "interface/hud_definitions.h"
@@ -905,6 +906,39 @@ static void ce_hud_button_icons(
 	ce_write_long(hud + HUD_GLOBALS_BUTTON_ICONS_OFFSET + TAG_BLOCK_ADDRESS_OFFSET, new_icons);
 }
 
+/* a map on Chimera's list whose bitmaps' HUD scale flags were set by
+mistake (ce_gearbox_maps.c): cleared on its own bitmaps (not those of the
+resource maps), as Chimera clears them (fix/jason_jones_hacks.cpp,
+SnowyMouse; GPL-3.0), before the placements below are scaled by them */
+static void ce_hud_bitmap_scale_flags_clear(
+	void *tag_instances,
+	long tag_count)
+{
+	long index, cleared = 0;
+
+	for (index = 0; index < tag_count; index++)
+	{
+		struct ce_tag_instance const *instance = (struct ce_tag_instance const *)((byte const *)tag_instances +
+			index * CE_TAG_INSTANCE_SIZE);
+		byte *group;
+		unsigned short *flags;
+
+		if (instance->group_tag != 'bitm' || instance->indexed || !instance->base_address)
+			continue;
+		group = ce_loaded_pointer(instance->base_address, BITMAP_GROUP_SIZE);
+		if (!group || !ce_tags_writable(group + BITMAP_GROUP_FLAGS_OFFSET, sizeof(*flags)))
+			continue;
+		flags = (unsigned short *)(group + BITMAP_GROUP_FLAGS_OFFSET);
+		if (*flags & (BITMAP_GROUP_HALF_HUD_SCALE_FLAG | BITMAP_GROUP_FORCE_HIGH_RESOLUTION_SCALE_FLAG))
+		{
+			*flags &= (unsigned short)~(BITMAP_GROUP_HALF_HUD_SCALE_FLAG | BITMAP_GROUP_FORCE_HIGH_RESOLUTION_SCALE_FLAG);
+			cleared++;
+		}
+	}
+	error(_error_silent, "Custom Edition maps: HUD scale flags cleared on %ld bitmaps, as Chimera does for this map",
+		cleared);
+}
+
 /* ---------- public code */
 
 /* a Custom Edition map's HUD interfaces made the Xbox's (cache_files.c),
@@ -921,6 +955,8 @@ void ce_hud_tags_loaded(
 	ce_hud_tag_count = tag_count;
 	ce_hud_placements_halved = 0;
 	ce_tags_guard_begin_loaded(tag_instances, tag_count);
+	if (ce_gearbox_map_relies_on(_ce_look_disable_bitmap_hud_scale_flags))
+		ce_hud_bitmap_scale_flags_clear(tag_instances, tag_count);
 	ce_hud_meter_bitmap_count = 0;
 	/* (the button icons first: a message icons bitmap's bitmaps are moved,
 	and the meters' are listed by where they are) */

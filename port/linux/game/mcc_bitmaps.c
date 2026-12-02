@@ -24,6 +24,7 @@
 #include "../../third_party/bcdec/bcdec.h"
 #include "../../third_party/zlib/zlib_prefixed.h"
 #include "mcc_host_memory.h"
+#include "content_bitmap_format.h"
 
 /* port: GulchCE's dedicated server switch (config_server_mode_enabled); ours
 is HALO_DEDICATED, which runs no renderer */
@@ -284,14 +285,10 @@ static int mcc_bitmap_usages(struct mcc_runtime *runtime,struct mcc_textures *te
     return 1;
 }
 
+/* (an uncompressed format's bytes per pixel: content_bitmap_format.h) */
 static int mcc_bitmap_bytes(short format)
 {
-    switch (format) {
-        case 0: case 1: case 2: case 17: return 1;
-        case 3: case 6: case 8: case 9: return 2;
-        case 10: case 11: return 4;
-        default: return 0;
-    }
+    return content_bitmap_format_bytes(format);
 }
 
 static uint32_t mcc_pixel(unsigned char const *source,int format)
@@ -330,17 +327,26 @@ static void mcc_bitmap_decode(unsigned char const *input,uint32_t *output,
     if (format>=14 && format!=17) {
         unsigned step=format==14 ? 8 : 16;
         for (y=0;y<height;y+=4) for (x=0;x<width;x+=4) {
-            unsigned char rgba[64];
+            uint32_t texels[16];
             unsigned dx,dy;
             if (!x && !(y & 63u)) mcc_loading_pulse();
-            if (format==14) bcdec_bc1(input,rgba,16);
-            else if (format==15) bcdec_bc2(input,rgba,16);
-            else if (format==16) bcdec_bc3(input,rgba,16);
-            else bcdec_bc7(input,rgba,16);
+            /* (DXT by bcdec's decoder, which rounds its mixed colors otherwise
+             * than the renderer's; BC7 by the game's one, content_bitmap_format.c,
+             * which gives the texels bcdec_bc7 gave) */
+            if (format<=16) {
+                unsigned char rgba[64];
+                unsigned n;
+                if (format==14) bcdec_bc1(input,rgba,16);
+                else if (format==15) bcdec_bc2(input,rgba,16);
+                else bcdec_bc3(input,rgba,16);
+                for (n=0;n<16;n++) {
+                    unsigned char const *p=rgba+n*4;
+                    texels[n]=p[2]|((uint32_t)p[1]<<8)|((uint32_t)p[0]<<16)|((uint32_t)p[3]<<24);
+                }
+            } else content_bc7_decode_block(input,texels);
             input+=step;
             for (dy=0;dy<4 && y+dy<height;dy++) for (dx=0;dx<4 && x+dx<width;dx++) {
-                unsigned char const *p=rgba+(dy*4+dx)*4;
-                uint32_t color=p[2]|((uint32_t)p[1]<<8)|((uint32_t)p[0]<<16)|((uint32_t)p[3]<<24);
+                uint32_t color=texels[dy*4+dx];
                 output[(y+dy)*width+x+dx]=mcc_channels(color,usage);
             }
         }

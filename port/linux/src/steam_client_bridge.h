@@ -47,8 +47,7 @@ Two backends, behind the same calls, one or both in a session:
 
 The core (steam_client_bridge.c), the client backend and steamcmd's text
 reading need only the steam_bridge_platform_* functions below
-(posix_steam_bridge.c, port/windows/src/win32_steam_bridge.c), so their
-tests run with a fake library (port/linux/tests/steam_bridge_test.c).
+(posix_steam_bridge.c, port/windows/src/win32_steam_bridge.c).
 
 SPDX-FileCopyrightText: Milenko x Horrible Dev
 SPDX-License-Identifier: MIT
@@ -284,8 +283,6 @@ void steam_link_start(void);
 /* STEAM_LINK_*, the QR's text while WAITING or SCANNED, the error's word when FAILED */
 int steam_link_poll(char *qr_text, int size, char *error, int error_size);
 void steam_link_cancel(void);
-/* where the link's token is kept, in words ("the macOS Keychain", "a private file in the data folder") */
-const char *steam_link_store(void);
 /* 0 when the link's token is only in the private file (not encrypted) */
 int steam_link_store_secure(void);
 /* a dedicated server's (sv_workshop_get): an item downloaded into the

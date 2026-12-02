@@ -463,16 +463,8 @@ short map_family_from_wire_name(
 }
 
 /* Halo: The Master Chief Collection's Halo CE maps are cache files of
-version 13, the header of Custom Edition's with a 16-bit flags field at 0x68.
-Whether the first dwords of a file (at least two) are such a header; the
-game plays none of them yet, and says so (MAP_REASON_MCC_UNSUPPORTED) */
+version 13, the header of Custom Edition's with a 16-bit flags field at 0x68 */
 #define MCC_CACHE_VERSION 13UL
-
-boolean map_family_header_is_mcc(
-	unsigned long const *header)
-{
-	return header[0] == (unsigned long)'head' && header[1] == MCC_CACHE_VERSION;
-}
 
 #ifdef HALO_CUSTOM_EDITION
 
@@ -653,7 +645,7 @@ static boolean cache_file_local_only(
 }
 #endif
 
-/* whether a file is an MCC map's (map_family_header_is_mcc) */
+/* whether a file is an MCC map's (MCC_CACHE_VERSION) */
 static boolean mcc_cache_file(
 	char const *path)
 {

@@ -32,6 +32,12 @@ place for it */
 void opensauce_bsp_sets_structure_bsp_loaded(
 	short structure_bsp_index);
 
+/* a new game of the map (game_initialize_for_new_map: its start, Restart
+Level, a revert with no checkpoint, a playlist's next game): set 0 chosen
+for every BSP again, as OpenSauce's InitializeForNewMap resets its state */
+void opensauce_bsp_sets_initialize_for_new_map(
+	void);
+
 /* a game state loaded (a checkpoint's revert, a saved game): the current
 BSP's sets put back as they were saved */
 void opensauce_bsp_sets_game_state_loaded(
@@ -55,6 +61,7 @@ boolean opensauce_bsp_sets_set_sky_set(
 #else
 
 #define opensauce_bsp_sets_structure_bsp_loaded(structure_bsp_index) ((void)(structure_bsp_index))
+static __inline void opensauce_bsp_sets_initialize_for_new_map(void) { }
 static __inline void opensauce_bsp_sets_game_state_loaded(void) { }
 #define opensauce_bsp_sets_sky(sky_index, definition_index) ((void)(sky_index), (definition_index))
 

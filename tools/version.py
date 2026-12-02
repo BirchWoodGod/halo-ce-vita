@@ -81,6 +81,18 @@ def channel() -> str:
     return "custom"
 
 
+# a bgfx tester build's version: <VERSION>-bgfx.<n>, made by hand from the
+# bgfx-testing branch for the bgfx testers (0.9.3-bgfx.1). It is a custom
+# build (no update channel), and it draws with bgfx by default and logs the
+# renderer's numbers (HALO_BGFX_TESTER: port/linux/src/port_config.c)
+BGFX_TESTER_VERSION = re.compile(r"^\d{1,9}\.\d{1,9}\.\d{1,9}[a-z]{0,15}-bgfx\.\d{1,9}$")
+
+
+def bgfx_tester() -> bool:
+    """whether this build is a bgfx tester build (never a release's)"""
+    return not release_build() and BGFX_TESTER_VERSION.match(version()) is not None
+
+
 def _git(*arguments: str) -> str:
     try:
         return subprocess.run(["git", "-C", str(ROOT), *arguments], capture_output=True, text=True,

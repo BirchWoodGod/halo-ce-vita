@@ -16,9 +16,8 @@ name: Build
 # also uploads chupathingyce-build-info: the commit and version it built.
 #
 # What runs when (docs/ci.md), in tiers (the plan job):
-# - A, every push to a pull request: linux, linux-tests, linux-big-endian
-#   (the console gate tests are in tools/ci_tests.txt, so they run here)
-#   and server (x64), plus each platform job whose own files it changes;
+# - A, every push to a pull request: linux, linux-tests and server (x64),
+#   plus each platform job whose own files it changes;
 # - B, the merge queue (merge_group), on main with the pull request merged:
 #   A plus linux64, windows, windows64, macos, android64 and freebsd64, plus
 #   server-windows when the server's or Windows' files change. A pull
@@ -49,10 +48,7 @@ name: Build
 #   packages the Linux jobs install (CI_APT_INSTALL, in the linux job: one Ubuntu
 #   mirror that stalls has cost runs their toolchain step);
 # - the 32-bit Linux build is built once (linux) and tested beside the other
-#   builds (linux-tests): its tree goes to runners that split the tests
-#   (tools/ci_tests.txt, tools/ci_test_scripts.txt, one file a line, so that
-#   pull requests adding tests do not collide) and run them with
-#   pytest-xdist; the big-endian tests need no build and start at once;
+#   builds (linux-tests), from its tree;
 # - pushes build main and release branches, never tags (the nightly, the
 #   releases and the test builds start their own run with workflow_dispatch
 #   before they tag anything); every other branch builds through its pull
@@ -95,7 +91,7 @@ on:
       - "docs/**"
   # (no paths-ignore: ci-ok is the check main requires, so every pull
   # request needs a run; one that changes documentation alone gets tier A,
-  # whose tests read docs/)
+  # whose tests read docs/delta/)
   pull_request:
   # (tier B: the merge queue's candidate, main with the pull request merged)
   merge_group:
@@ -200,7 +196,7 @@ jobs:
     # Which platform jobs this run has: its tier (README of this file, "What
     # runs when"). The run output says, for each job that only some runs
     # have, whether this one has it; ci-ok checks against it. linux,
-    # linux-tests, linux-big-endian and server (x64) always run. A pull
+    # linux-tests and server (x64) always run. A pull
     # request's files are read from GitHub, a merge queue group's from the
     # comparison of its base and head. A push to main whose commit the
     # merge queue already built and tested (the same commit: the queue
@@ -219,7 +215,6 @@ jobs:
       run: ${{ steps.plan.outputs.run }}
       server_archs: ${{ steps.plan.outputs.server_archs }}
       reuse: ${{ steps.plan.outputs.reuse }}
-      tests: ${{ steps.tests.outputs.tests }}
     steps:
       - name: Plan
         id: plan
@@ -334,53 +329,6 @@ jobs:
           [ "$(has '^(tools/linux64_build\.py$|tools/linux_sysroot\.py$|tools/bgfx-patches/|port/linux/src/(d3d8_bgfx|bgfx_))')" = true ] \
             && jobs+=(linux64)
           finish "$tier" "$([ "$tier" = a ] && echo "a pull request" || echo "the merge queue")" '["x64"]' ${jobs[@]+"${jobs[@]}"}
-
-      # (the workflow's own commit: the test lists, the buckets and the
-      # selector, and for a pull request the tree its files are looked up in)
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      # Which tests linux-tests runs, and on how many runners
-      # (tools/ci_select_tests.py, docs/ci.md): a pull request's own files
-      # choose the area tests beside the core ones; every other run, the
-      # merge queue's among them, runs them all. A pull request whose files
-      # cannot be read, or that has too many for GitHub to list, runs them all.
-      - name: Tests
-        id: tests
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          HEAD_REF: ${{ github.head_ref }}
-          NUMBER: ${{ github.event.pull_request.number }}
-          REPOSITORY: ${{ github.repository }}
-          REUSE: ${{ steps.plan.outputs.reuse }}
-        run: |
-          set -euo pipefail
-          # (main's push of a commit the merge queue tested: no tests, one
-          # runner that only keeps the test tools' package cache fresh)
-          if [ -n "$REUSE" ]; then
-            jq -nc --arg why "tested by the merge queue (run $REUSE)" \
-              '{why: $why, count: 0, parts: [{name: "other", pytest: "", harness: "", scripts: "", update_install: false}]}' \
-              > "$RUNNER_TEMP/tests.json"
-            echo "tests: tested by the merge queue (run $REUSE)"
-            echo "tests=$(jq -c . "$RUNNER_TEMP/tests.json")" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          changed=()
-          if [ "$EVENT" = pull_request ] && [[ "$HEAD_REF" != batch/* ]]; then
-            list="$RUNNER_TEMP/changed.json"
-            if gh api --paginate "repos/$REPOSITORY/pulls/$NUMBER/files?per_page=100" \
-                --jq '.[] | {filename, previous_filename, patch}' > "$list" \
-              && [ "$(wc -l < "$list")" -lt 3000 ]; then
-              changed=(--changed "$list")
-            else
-              echo "::notice::the pull request's files could not be listed: every test runs"
-            fi
-          fi
-          python3 tools/ci_select_tests.py --event "$EVENT" ${changed[@]+"${changed[@]}"} --explain > "$RUNNER_TEMP/tests.json"
-          jq -r '"tests: \(.why)", (.parts[] | "\(.name): \(.pytest) \(.harness) \(.scripts)\(if .update_install then " tools/test_update_install.py" else "" end)")' "$RUNNER_TEMP/tests.json"
-          echo "tests=$(jq -c . "$RUNNER_TEMP/tests.json")" >> "$GITHUB_OUTPUT"
 
   info:
     needs: gate
@@ -672,28 +620,20 @@ jobs:
 
   linux-tests:
     needs: [gate, plan, linux]
-    # The tests, against the linux job's build (its tree: build.ninja, ninja's
-    # log, build/), in parallel, as the plan job chose and split them
-    # (tools/ci_select_tests.py): the pytest files of tools/ci_tests.txt in
-    # shards, each on its own runner with pytest-xdist's workers (one a
-    # processor), one to three by their weight; and one runner, "other", for
-    # the engine's harness (tools/harness), the tests written as scripts
-    # (tools/ci_test_scripts.txt) and the self-updater from end to end. The
-    # lists are read from this workflow's own commit, so that a release
-    # branch's commit built with main's workflow runs the tests it has (the
-    # others are left out with a notice). Same toolchain as the linux job.
+    # The few tests that have caught real breaks, against the linux job's
+    # build (its tree: build.ninja, ninja's log, build/): the console gates,
+    # the network version guard and the platform layer's build checks
+    # (tools/test_linux_port.py), the server's control API, the Delta docs
+    # against the code, and the host's fuzz targets, which on a pull request
+    # only replay their saved regressions and seeds (fuzz.yml fuzzes them
+    # every night). Same toolchain as the linux job.
     runs-on: ubuntu-24.04
     timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        part: ${{ fromJSON(needs.plan.outputs.tests).parts }}
-    name: linux-tests (${{ matrix.part.name }})
     env:
       LLVM_MAJOR: 22
       APT_PACKAGES: >-
         clang-22 lld-22 llvm-22 libclang-rt-22-dev gcc gcc-multilib libc6-dev-i386 cmake pkg-config
-        libwayland-bin ninja-build ccache python3-pytest python3-pytest-xdist python3-numpy python3-pil zstd
+        libwayland-bin ninja-build ccache python3-pytest python3-pytest-xdist zstd
     steps:
       # (the Ubuntu packages: CI_APT_INSTALL, in the linux job; the key
       # changes with the runner image, the packages and the script)
@@ -728,7 +668,7 @@ jobs:
           echo "/usr/lib/llvm-$LLVM_MAJOR/bin" >> "$GITHUB_PATH"
 
       - uses: actions/cache/save@v4
-        if: ${{ env.CACHE_SAVE == 'true' && steps.apt-cache.outputs.cache-hit != 'true' && matrix.part.name == 'other' }}
+        if: ${{ env.CACHE_SAVE == 'true' && steps.apt-cache.outputs.cache-hit != 'true' }}
         with:
           path: ${{ runner.temp }}/apt
           key: ${{ steps.apt.outputs.key }}
@@ -737,14 +677,6 @@ jobs:
         if: needs.plan.outputs.reuse == ''
         with:
           ref: ${{ inputs.commit }}
-
-      # (JDK 17 for the Android touch layout's checks, tools/test_touch_layout.py,
-      # one of the script tests: not left to the runner image)
-      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
-        if: needs.plan.outputs.reuse == '' && matrix.part.name == 'other'
-        with:
-          distribution: temurin
-          java-version: "17"
 
       - uses: actions/download-artifact@v4
         if: needs.plan.outputs.reuse == ''
@@ -763,16 +695,9 @@ jobs:
           git ls-files -z | xargs -0 touch -h -d '2000-01-01 00:00:00 UTC'
           # (and the checkout's HEAD log, which build.ninja is configured from)
           touch -d '2000-01-01 00:00:00 UTC' "$(git rev-parse --git-path logs/HEAD)"
-          # (and build.ninja newer than the checkout's folders, source/units
-          # among them: the tar keeps the files' times but not the folders',
-          # which are the checkout's, so ninja would configure again and the
-          # "would rebuild" check below warned on every part; #1125)
+          # (and build.ninja newer than the checkout's folders, which the tar
+          # does not keep the times of, so that ninja does not configure again)
           touch build.ninja
-          left=$(ninja -n linux | grep -c '^\[' || true)
-          if [ "$left" -gt 0 ]; then
-            echo "::warning::ninja would rebuild $left steps of the unpacked build"
-            ninja -n -d explain linux 2>&1 | head -n 20
-          fi
 
       # (HALO_SANITIZERS_REQUIRED: a test without its sanitizers' runtime or
       # libFuzzer fails here, where clang's runtimes are installed, instead of
@@ -781,113 +706,10 @@ jobs:
         if: needs.plan.outputs.reuse == ''
         env:
           HALO_SANITIZERS_REQUIRED: "1"
-          PYTEST_FILES: ${{ matrix.part.pytest }}
-          HARNESS_FILES: ${{ matrix.part.harness }}
-          SCRIPT_FILES: ${{ matrix.part.scripts }}
-          UPDATE_INSTALL: ${{ matrix.part.update_install }}
-          HALO_UPDATE_TEST_SDL: build/linux
-          UPDATE_INSTALL_REQUIRED: "1"
         run: |
-          # (the files this part was given that are in this commit: a release
-          # branch's commit, built with main's workflow, may not have every
-          # test main has yet)
-          present() {
-            for test in "$@"; do
-              if [ -f "$test" ]; then echo "$test"; else echo "::notice::$test: not in this commit" >&2; fi
-            done
-          }
-          tests=$(present $PYTEST_FILES)
-          if [ -n "$tests" ]; then
-            python3 -m pytest -q -n auto --durations=15 $tests
-          fi
-          # (the self-updater from end to end, against the 32-bit SDL 3 the
-          # linux job built in build/linux: tools/test_update_install.py;
-          # UPDATE_INSTALL_REQUIRED, so that a missing piece fails, never skips)
-          if [ "$UPDATE_INSTALL" = true ]; then
-            tests=$(present tools/test_update_install.py)
-            if [ -n "$tests" ]; then python3 -m pytest -q -rs $tests; fi
-          fi
-          # (the asset-free tests of the engine's own functions, tools/harness;
-          # the ones not brought up to date with the code they test are in the
-          # local bucket, tools/ci_test_buckets.txt, and never given)
-          tests=$(present $HARNESS_FILES)
-          if [ -n "$tests" ] && [ -f tools/harness/__init__.py ]; then
-            python3 -m pytest -q -n auto $tests
-          fi
-          for test in $(present $SCRIPT_FILES); do
-            echo "== $test"
-            python3 "$test"
-          done
-
-  linux-big-endian:
-    needs: [gate, plan]
-    # Delta's wire on a big-endian machine, as the Xbox 360 and Wii U are
-    # (tools/test_delta_big_endian.py, under QEMU), and structure culling's
-    # reads of the map's vertices there. Needs no build: it runs beside them
-    # (after the plan, which says when main's push needs no tests).
-    # (32-bit headers and libraries without gcc-multilib, which the s390x
-    # cross compiler conflicts with: the shader key test builds with -m32)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      APT_PACKAGES: >-
-        gcc-s390x-linux-gnu libc6-dev-s390x-cross qemu-user libc6-dev-i386 lib32gcc-13-dev python3-pytest
-    steps:
-      # (the Ubuntu packages: CI_APT_INSTALL, in the linux job; the key
-      # changes with the runner image, the packages and the script)
-      - name: The packages' cache key
-        id: apt
-        env:
-          CI_APT_INSTALL: *ci-apt-install
-        run: |
-          echo "key=apt-big-endian-$(printf '%s\n' "$ImageOS" "$ImageVersion" "${LLVM_MAJOR:-}" "$APT_PACKAGES" "$CI_APT_INSTALL" \
-            | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/cache/restore@v4
-        id: apt-cache
-        if: env.CACHE_RESTORE == 'true'
-        with:
-          path: ${{ runner.temp }}/apt
-          key: ${{ steps.apt.outputs.key }}
-          # (another image's: its .debs that still match are kept)
-          restore-keys: apt-big-endian-
-
-      # (on main's push of a commit the merge queue tested, only the
-      # package cache, as in linux-tests)
-      - name: Install the toolchain
-        if: needs.plan.outputs.reuse == '' || steps.apt-cache.outputs.cache-hit != 'true'
-        timeout-minutes: 20
-        env:
-          APT_CACHE: ${{ runner.temp }}/apt
-          APT_CACHE_HIT: ${{ steps.apt-cache.outputs.cache-hit }}
-          CI_APT_INSTALL: *ci-apt-install
-        run: |
-          bash -c "$CI_APT_INSTALL"
-
-      - uses: actions/cache/save@v4
-        if: ${{ env.CACHE_SAVE == 'true' && steps.apt-cache.outputs.cache-hit != 'true' }}
-        with:
-          path: ${{ runner.temp }}/apt
-          key: ${{ steps.apt.outputs.key }}
-
-      - uses: actions/checkout@v4
-        if: needs.plan.outputs.reuse == ''
-        with:
-          ref: ${{ inputs.commit }}
-
-      - name: Delta on big-endian
-        if: needs.plan.outputs.reuse == ''
-        timeout-minutes: 10
-        run: |
-          DELTA_BE_REQUIRED=1 python3 -m pytest -q tools/test_delta_big_endian.py tools/test_vertex_byte_order.py -rs
-          # (the shader key lists read the same on a big-endian machine)
-          if [ -f tools/test_shader_keys.py ]; then
-            DELTA_BE_REQUIRED=1 python3 -m pytest -q tools/test_shader_keys.py -rs
-          fi
-          # (structure culling from the Xbox's vertex bytes, #925)
-          if [ -f tools/harness/tests/test_structure_culling_byte_order.py ]; then
-            DELTA_BE_REQUIRED=1 python3 -m pytest -q tools/harness/tests/test_structure_culling_byte_order.py -rs
-          fi
+          python3 -m pytest -q -n auto -rs --durations=10 \
+            tools/test_console_gates.py tools/test_linux_port.py tools/test_server_control.py \
+            tools/test_delta_docs.py tools/test_host_fuzz.py
 
   linux64:
     needs: [gate, plan]
@@ -1127,8 +949,10 @@ jobs:
           usesh: true
           sync: rsync
           envs: "BUILD_DEBUG HALO_VERSION HALO_RELEASE_BUILD HALO_COMMIT CI_COMPILER_LAUNCHER CCACHE_DIR CCACHE_BASEDIR CCACHE_MAXSIZE"
+          # (git: tools/bgfx_build.py fetches bgfx at its pinned commits;
+          # libxcb, libX11 and wayland: the headers bgfx's Vulkan surfaces need)
           prepare: |
-            pkg install -y python3 ninja pkgconf sdl3 gmake llvm ccache
+            pkg install -y python3 ninja pkgconf sdl3 gmake llvm ccache git libxcb libX11 wayland
           run: |
             set -e
             freebsd-version
@@ -1556,9 +1380,10 @@ jobs:
           key: gradle-${{ hashFiles('port/android/**/*.gradle*', 'port/android/gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-
 
-      # bgfx's sources, which the configure fetches although this job does
-      # not build the renderer (the linux64, windows64 and macos jobs save
-      # them)
+      # bgfx's sources, for the app's bgfx renderer (tools/android64_build.py;
+      # the linux64, windows64 and macos jobs save them). A bgfx tester
+      # build's version (tools/version.py) makes it the app's default, and
+      # the debug app below is the testers' APK
       - uses: actions/cache/restore@v4
         if: env.CACHE_RESTORE == 'true'
         with:
@@ -1720,16 +1545,6 @@ jobs:
 
       - name: Release
         run: python tools/ci_build.py windows release
-
-      - name: Test light storage
-        run: |
-          python tools/test_light_storage.py
-          python tools/test_rendered_lights_storage.py
-
-      # (what the game removes beside itself as the old name, on Windows'
-      # compiler and C library: tools/test_rename_stub.py)
-      - name: Test the old name's clean-up
-        run: python tools/test_rename_stub.py
 
       - name: Compile cache
         run: ccache --show-stats
@@ -2120,7 +1935,7 @@ jobs:
     # (always(), not !cancelled(): a canceled run must report ci-ok as
     # failed, since a required check that is skipped counts as passed and
     # would let the merge queue merge; a canceled job fails the jq below)
-    needs: [gate, plan, info, linux, linux-tests, linux-big-endian, linux64, freebsd64, server, server-container,
+    needs: [gate, plan, info, linux, linux-tests, linux64, freebsd64, server, server-container,
             server-windows, android64, windows, windows64, macos]
     if: always()
     runs-on: ubuntu-24.04

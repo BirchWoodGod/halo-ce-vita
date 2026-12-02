@@ -149,9 +149,6 @@ int map_index_check(const char *document, size_t size, const char *signature, si
 whose blacklist outlives it: map_repo.c) */
 int map_index_verify(const char *document, size_t size, const char *signature, size_t signature_length,
 	struct map_index_info *info, char *why, int why_size);
-/* the index alone read (its signature and expiry not checked: the tests'
-and map_index_check's) */
-int map_index_parse(const char *document, size_t size, struct map_index_info *info, char *why, int why_size);
 
 /* a map of kind in a checked index: the one named name (its name or one of
 its aliases, any case) whose version (or header checksum, an older host's)

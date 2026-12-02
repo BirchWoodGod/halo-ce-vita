@@ -1,0 +1,74 @@
+diff --git a/src/bgfx.cpp b/src/bgfx.cpp
+--- a/src/bgfx.cpp
++++ b/src/bgfx.cpp
+@@ -3840,7 +3840,7 @@
+ 					score += RendererType::Direct3D12 == renderer ? 20 : 0;
+ 					score += RendererType::Direct3D11 == renderer ? 10 : 0;
+ 				}
+-				else if constexpr (BX_ENABLED(BX_PLATFORM_LINUX) )
++				else if constexpr (BX_ENABLED(BX_PLATFORM_LINUX || BX_PLATFORM_BSD) )
+ 				{
+ 					score += RendererType::Vulkan     == renderer ? 50 : 0;
+ 					score += RendererType::OpenGL     == renderer ? 40 : 0;
+diff --color -ru a/src/renderer_vk.cpp b/src/renderer_vk.cpp
+diff --git a/src/renderer_vk.cpp b/src/renderer_vk.cpp
+--- a/src/renderer_vk.cpp
++++ b/src/renderer_vk.cpp
+@@ -418,7 +418,7 @@
+ 
+ #	if BX_PLATFORM_ANDROID
+ 			KHR_android_surface,
+-#	elif BX_PLATFORM_LINUX
++#	elif BX_PLATFORM_LINUX || BX_PLATFORM_BSD
+ 			KHR_wayland_surface,
+ 			KHR_xlib_surface,
+ 			KHR_xcb_surface,
+@@ -471,7 +471,7 @@
+ 		{ "VK_NV_low_latency2",                     2, false, false, false,                                                         Layer::Count },
+ #	if BX_PLATFORM_ANDROID
+ 		{ VK_KHR_ANDROID_SURFACE_EXTENSION_NAME,    1, false, false, true,                                                          Layer::Count },
+-#	elif BX_PLATFORM_LINUX
++#	elif BX_PLATFORM_LINUX || BX_PLATFORM_BSD
+ 		{ VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME,    1, false, false, true,                                                          Layer::Count },
+ 		{ VK_KHR_XLIB_SURFACE_EXTENSION_NAME,       1, false, false, true,                                                          Layer::Count },
+ 		{ VK_KHR_XCB_SURFACE_EXTENSION_NAME,        1, false, false, true,                                                          Layer::Count },
+@@ -524,7 +524,7 @@
+ 		return s_extension[Extension::KHR_win32_surface].m_supported;
+ #elif BX_PLATFORM_ANDROID
+ 		return s_extension[Extension::KHR_android_surface].m_supported;
+-#elif BX_PLATFORM_LINUX
++#elif BX_PLATFORM_LINUX || BX_PLATFORM_BSD
+ 		return false
+ 			|| s_extension[Extension::KHR_wayland_surface].m_supported
+ 			|| s_extension[Extension::KHR_xlib_surface   ].m_supported
+@@ -1776,7 +1776,7 @@
+ 				VkSurfaceKHR surface = VK_NULL_HANDLE;
+ 
+ 				if (!headless
+-				&&  BX_ENABLED(BX_PLATFORM_WINDOWS || BX_PLATFORM_LINUX) )
++				&&  BX_ENABLED(BX_PLATFORM_WINDOWS || BX_PLATFORM_LINUX || BX_PLATFORM_BSD) )
+ 				{
+ 					const VkResult surfaceResult = createSurface(m_instance
+ 						, m_allocatorCb
+@@ -9540,7 +9540,7 @@
+ 				BX_WARN(VK_SUCCESS == result, "vkCreateAndroidSurfaceKHR failed %d: %s.", result, getName(result) );
+ 			}
+ 		}
+-#elif BX_PLATFORM_LINUX
++#elif BX_PLATFORM_LINUX || BX_PLATFORM_BSD
+ 		{
+ 			if (g_platformData.type == bgfx::NativeWindowHandleType::Wayland)
+ 			{
+diff --color -ru a/src/renderer_vk.h b/src/renderer_vk.h
+diff --git a/src/renderer_vk.h b/src/renderer_vk.h
+--- a/src/renderer_vk.h
++++ b/src/renderer_vk.h
+@@ -9,7 +9,7 @@
+ #if BX_PLATFORM_ANDROID
+ #	define VK_USE_PLATFORM_ANDROID_KHR
+ #	define VK_IMPORT_INSTANCE_PLATFORM VK_IMPORT_INSTANCE_ANDROID
+-#elif BX_PLATFORM_LINUX
++#elif BX_PLATFORM_LINUX || BX_PLATFORM_BSD
+ #	define VK_USE_PLATFORM_WAYLAND_KHR
+ #	define VK_USE_PLATFORM_XLIB_KHR
+ #	define VK_USE_PLATFORM_XCB_KHR

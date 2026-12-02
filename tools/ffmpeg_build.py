@@ -19,9 +19,11 @@ the libraries cannot open anything but a Bink file on disk. No assembly, no
 network, no programs, and no threads: the movies decode synchronously.
 
 Clips (port/linux/src/capture_clips.c) add the MP4 muxer and two encoders,
-AAC and MPEG-4 Part 2 (FFmpeg's own, LGPL), and on macOS the hardware H.264
-encoder through VideoToolbox, which needs FFmpeg's threads there. Nothing
-GPL: no x264.
+AAC and MPEG-4 Part 2 (FFmpeg's own, LGPL); on macOS the hardware H.264
+encoder through VideoToolbox, which needs FFmpeg's threads there, and on
+Windows the system's H.264 encoder through Media Foundation (mfplat.dll is
+loaded when a clip encoder opens, so a Windows without it, an N edition,
+still starts). Nothing GPL: no x264.
 
 The libraries are called from the game's own units, so they are built with the
 same ABI those units have (the build passes them with --flags): on 32-bit x86
@@ -166,6 +168,10 @@ def main():
                  # (macOS: the hardware's H.264 through VideoToolbox, which needs
                  # FFmpeg's threads; the movies still decode on the caller's)
                  *(["--enable-videotoolbox", "--enable-encoder=h264_videotoolbox"] if target_os == "darwin" else []),
+                 # (Windows: the system's H.264 through Media Foundation, which
+                 # browsers and Discord play where they don't play MPEG-4 Part 2;
+                 # the link takes mfuuid, ole32 and strmiids, port/windows/port.json)
+                 *(["--enable-mediafoundation", "--enable-encoder=h264_mf"] if windows else []),
                  # (a shared library's, the 64-bit Android app's: position independent)
                  *(["--enable-pic"] if "-fPIC" in target else [])]
     stamp = root / "configure.stamp"

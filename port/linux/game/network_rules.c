@@ -171,12 +171,6 @@ int network_rules_settings_size_taken(unsigned version, unsigned total_size)
 	return total_size == NETWORK_RULES_SETTINGS_SIZE || total_size == NETWORK_RULES_SETTINGS_EXTENDED_SIZE;
 }
 
-void network_rules_settings_fold_options(uint8_t *record, uint8_t *extended)
-{
-	network_rules_settings_fold(record, NETWORK_RULES_SETTINGS_EXTENDED_SIZE, NETWORK_RULES_OPTIONS_EXTENDED_SIZE,
-		extended);
-}
-
 void network_rules_settings_fold(uint8_t *record, int total_size, int options_size, uint8_t *extended)
 {
 	/* (the older record's last 4 bytes are its local data, after the
@@ -536,12 +530,6 @@ int network_rules_host_static_damage_reported(unsigned announce, unsigned delta_
 		return !(delta_version >= NETWORK_RULES_EXTENDED_OPTIONS_VERSION &&
 			announce >= NETWORK_RULES_EXTENDED_OPTIONS_VERSION);
 	return announce < NETWORK_RULES_STATIC_SHIELDS_VERSION;
-}
-
-void network_rules_settings_extended_copy(uint8_t const *record, uint8_t const *extended, int offset, int length,
-	uint8_t *out)
-{
-	network_rules_settings_layout_copy(record, extended, NETWORK_RULES_OPTIONS_EXTENDED_SIZE, offset, length, out);
 }
 
 void network_rules_settings_layout_copy(uint8_t const *record, uint8_t const *extended, int options_size,
@@ -1252,11 +1240,6 @@ int network_rules_revert_boundary_to(int client, int local, int ready)
 unsigned network_rules_client_settings_version(unsigned joined, int hosting, unsigned announce)
 {
 	return hosting ? announce : joined;
-}
-
-unsigned network_rules_client_noted_version(unsigned joined, int hosting, unsigned at_least)
-{
-	return !hosting && joined == NETWORK_RULES_VERSION_UNKNOWN ? at_least : joined;
 }
 
 unsigned network_rules_join_retry_version(unsigned joined, int hosting, unsigned long waited)

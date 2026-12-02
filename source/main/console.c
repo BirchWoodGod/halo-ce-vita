@@ -63,6 +63,7 @@ symbols in this file:
 #include "interface/terminal.h"
 #include "math/real_math.h"
 #include "lua_scripting.h"
+#include "spv3_mode.h" /* port: SPV3's initc.txt (port/linux/game/spv3_mode.c) */
 #ifdef HALO_GAME_BROWSER
 /* port: connect (port/linux/game/direct_join.c) */
 void direct_join_console(char const *arguments);
@@ -846,21 +847,14 @@ static boolean console_read_init_line(
 	return TRUE;
 }
 
-void console_startup(
-	void)
+/* port: a file of console commands, one a line, run as init.txt's are
+(console_startup; SPV3's initc.txt, spv3_mode.c). No file, nothing run */
+void console_execute_initial_commands(
+	char const *path)
 {
 	char buffer[200];
-	FILE *file;
+	FILE *file = fopen(path, "r");
 	short newest_previous_command_index;
-
-	if (!game_in_editor())
-	{
-		file = fopen("d:\\init.txt", "r");
-	}
-	else
-	{
-		file = fopen("editor_d:\\init.txt", "r");
-	}
 
 	if (file)
 	{
@@ -909,6 +903,19 @@ void console_startup(
 
 		fclose(file);
 	}
+
+	return;
+}
+
+void console_startup(
+	void)
+{
+	console_execute_initial_commands(!game_in_editor() ? "d:\\init.txt" : "editor_d:\\init.txt");
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE)
+	/* port: in SPV3 mode, SPV3's initc.txt after it, with its launcher's
+	resume (spv3_mode.c) */
+	spv3_mode_run_initc();
+#endif
 
 	return;
 }

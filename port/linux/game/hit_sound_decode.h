@@ -52,9 +52,9 @@ enum
 	HIT_SOUND_PERMUTATION_COMPRESSION_OFFSET = 0x28,
 	HIT_SOUND_PERMUTATION_SAMPLES_OFFSET = 0x40,
 
-	/* (dsound_sdl.c's Xbox ADPCM block: 36 bytes a channel, 64 samples) */
-	HIT_SOUND_ADPCM_BLOCK_BYTES = 36,
-	HIT_SOUND_ADPCM_BLOCK_SAMPLES = 64,
+	/* (content_audio.h's Xbox ADPCM block: 36 bytes a channel, 64 samples) */
+	HIT_SOUND_ADPCM_BLOCK_BYTES = CONTENT_XBOX_ADPCM_BLOCK_BYTES,
+	HIT_SOUND_ADPCM_BLOCK_SAMPLES = CONTENT_XBOX_ADPCM_BLOCK_SAMPLES,
 };
 
 /* where a sound's samples are, and how they are kept */
@@ -208,28 +208,7 @@ static inline long hit_sound_mono(const unsigned char *data, unsigned long size,
 			int channel, sample;
 
 			for (channel = 0; channel < channels; channel++)
-			{
-				const unsigned char *header = at + channel * 4;
-				int predictor = (short)hit_sound_u16(header);
-				int index = header[2] > 88 ? 88 : header[2];
-				int group, byte;
-
-				decoded[channel][0] = (short)predictor;
-				for (group = 0; group < 8; group++)
-				{
-					const unsigned char *nibbles = at + 4 * channels + (group * channels + channel) * 4;
-
-					for (byte = 0; byte < 4; byte++)
-					{
-						/* (nibble n codes sample n + 1) */
-						sample = group * 8 + byte * 2 + 1;
-						decoded[channel][sample] = (short)content_ima_expand(nibbles[byte] & 0xf, &predictor, &index);
-						if (sample + 1 < HIT_SOUND_ADPCM_BLOCK_SAMPLES)
-							decoded[channel][sample + 1] =
-								(short)content_ima_expand(nibbles[byte] >> 4, &predictor, &index);
-					}
-				}
-			}
+				content_xbox_adpcm_decode(at, channels, channel, decoded[channel], 1);
 			for (sample = 0; sample < HIT_SOUND_ADPCM_BLOCK_SAMPLES && frames < maximum; sample++)
 				out[frames++] = (short)(channels == 2 ? (decoded[0][sample] + decoded[1][sample]) / 2 : decoded[0][sample]);
 		}

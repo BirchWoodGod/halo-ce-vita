@@ -95,7 +95,7 @@ enum
 	/* the choices' place in the game state: a mark, then a lightmap set and
 	a sky set for each BSP (0 to start, as OpenSauce's) */
 	GAME_STATE_MARK = 0x6F736273, /* 'osbs' */
-	GAME_STATE_BYTES = 80,
+	GAME_STATE_BYTES = OPENSAUCE_GAME_STATE_BSP_SETS_BYTES,
 };
 
 struct bsp_sets_game_state
@@ -238,7 +238,7 @@ static void bsp_sets_state_claim(
 	unsigned long used = 0, capacity = 0, offset;
 	byte *image = game_state_port_cpu_region(&used, &capacity);
 
-	offset = (used + 15) & ~15UL;
+	offset = ((used + 15) & ~15UL) + OPENSAUCE_GAME_STATE_BSP_SETS_OFFSET;
 	if (image && offset + GAME_STATE_BYTES <= capacity)
 	{
 		bsp_sets.state = (struct bsp_sets_game_state *)(image + offset);
@@ -419,6 +419,27 @@ void opensauce_bsp_sets_structure_bsp_loaded(
 	}
 	bsp_sets_apply_lightmap(modifier);
 	bsp_sets_apply_skies(modifier);
+}
+
+void opensauce_bsp_sets_initialize_for_new_map(
+	void)
+{
+	short structure_bsp_index;
+
+	if (!bsp_sets.modifier_count || !bsp_sets.state)
+		return;
+	memset(bsp_sets.state, 0, sizeof(*bsp_sets.state));
+	bsp_sets.state->mark = GAME_STATE_MARK;
+	/* (a BSP still loaded from the game before, as Restart Level keeps it:
+	set 0 put back for it; one loaded later takes its sets as it loads) */
+	structure_bsp_index = global_structure_bsp_index_get();
+	if (structure_bsp_index != NONE)
+	{
+		struct bsp_modifier const *modifier = bsp_sets_modifier(structure_bsp_index);
+
+		bsp_sets_apply_lightmap(modifier);
+		bsp_sets_apply_skies(modifier);
+	}
 }
 
 void opensauce_bsp_sets_game_state_loaded(

@@ -159,9 +159,6 @@ int steam_content_get_item(unsigned long long id, const char *library);
 int steam_content_progress(unsigned long long id, struct steam_content_progress *progress);
 /* stop the item's download (or take it off the queue); files kept for a resume */
 void steam_content_cancel(unsigned long long id);
-/* where the sign-in's token is kept, for the player ("the macOS Keychain",
-"a private file in the data folder") */
-const char *steam_content_store(void);
 /* 0 when the stored token is linked but only in the private file (no
 secret store took it), so the program can say so; 1 otherwise */
 int steam_content_store_secure(void);

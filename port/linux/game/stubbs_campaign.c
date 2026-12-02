@@ -123,13 +123,6 @@ short stubbs_campaign_level_from_name(
 	return NONE;
 }
 
-boolean stubbs_campaign_map_name_allowed(
-	void)
-{
-	/* (a Stubbs level's own scripts, which name only Stubbs's levels) */
-	return stubbs_campaign_level_from_name(cache_file_loaded_map_name(), NONE) != NONE;
-}
-
 /* ---------- the profiles' finished levels */
 
 static struct

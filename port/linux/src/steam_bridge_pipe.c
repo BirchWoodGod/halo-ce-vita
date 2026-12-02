@@ -655,12 +655,6 @@ int steam_link_armed(void)
 	return armed;
 }
 
-const char *steam_link_store(void)
-{
-	pipe_init();
-	return steam_content_store();
-}
-
 int steam_link_store_secure(void)
 {
 	pipe_init();
@@ -739,7 +733,6 @@ int steam_link_poll(char *qr_text, int size, char *error, int error_size)
 void steam_link_cancel(void) {}
 void steam_link_cancel_get(const char *id_text) { (void)id_text; }
 void steam_link_discard_follow(void) {}
-const char *steam_link_store(void) { return ""; }
 int steam_link_store_secure(void) { return 1; }
 void steam_link_set_armed(int value) { (void)value; }
 int steam_link_armed(void) { return 0; }

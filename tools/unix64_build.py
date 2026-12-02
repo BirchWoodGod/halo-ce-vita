@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, List, Optional
 
+from .bgfx_build import BgfxTarget, bgfx_available, bgfx_build, bgfx_include_flags
 from .embed_assets import hud_assets_build, hud_configure_inputs, ui_fonts_build
 from .linux_build import OPTIMISATION, ffmpeg_build, lto_flags, march_flag
 from .lp64_build import (
@@ -226,6 +227,15 @@ def generate_unix64_build(n: Writer, sln: Any) -> None:
         rspfile="$out.rsp",
         rspfile_content="$in_newline",
     )
+    # the bgfx renderer (display.renderer = "bgfx": Vulkan, as on Linux;
+    # tools/bgfx_build.py, game issue #1798)
+    use_bgfx = bgfx_available(sln)
+    bgfx_libraries = bgfx_build(n, BgfxTarget(
+        # (the window systems' headers Vulkan's surfaces name, X11's and
+        # Wayland's, from the ports, as SDL3's are)
+        name=name, platform="freebsd", cc=cc, target_flags=[target, march_flag(sln), f"-idirafter {include_directory}"],
+        build_dir=build_dir / "bgfx", archive_command="rm -f $out && ar crs $out $in",
+    )) if use_bgfx else []
     generated_sources = (hud_assets_build(n, name, build_dir / "generated" / "hud_hires_assets.c")
                          + ui_fonts_build(n, name, build_dir / "generated" / "ui_fonts.c", sln))
     lp64_host = Lp64Host(
@@ -239,7 +249,7 @@ def generate_unix64_build(n: Writer, sln: Any) -> None:
                         f"-DHALO_UNIX_DELTA_PLATFORM={host.delta_platform}"],
         posix_flags=[*UNIX_POSIX_FLAGS, "-include", str(UNIX_HOST_HEADER),
                      f'-DHALO_UNIX_PLATFORM_NAME=\\"{host.platform_name}\\"'],
-        host_include=f"-idirafter {include_directory}",
+        host_include=" ".join([*(bgfx_include_flags() if use_bgfx else []), f"-idirafter {include_directory}"]),
         # (no loop in them turned into libc's wcslen, which
         # linux_link_check.py rejects: the game's wchar_t is 16-bit)
         third_party_flags=["-fno-builtin-wcslen"],
@@ -267,9 +277,10 @@ def generate_unix64_build(n: Writer, sln: Any) -> None:
             # a crash report's calls, in debug.txt, are the executable's own,
             # the same from run to run)
             "ldflags": " ".join([target, "-g", f"-L{library_directory}", *lto_ldflags]),
-            "libs": " ".join([*ffmpeg_libs, *(f"-l{library}" for library in libraries)]),
+            "libs": " ".join([*(str(library) for library in bgfx_libraries), *ffmpeg_libs,
+                              *(f"-l{library}" for library in libraries)]),
         },
-        implicit=[Path("tools/linux_link_check.py"), *ffmpeg_inputs],
+        implicit=[Path("tools/linux_link_check.py"), *ffmpeg_inputs, *bgfx_libraries],
     )
     # internet play's MQTT brokers, a file beside the game (network.brokers_file)
     brokers = build_dir / "brokers.txt"

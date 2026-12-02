@@ -284,13 +284,6 @@ static const char *const kind_titles[CONTROLLER_KIND_COUNT] =
 	"DualShock 4", "Nintendo Switch Pro Controller", "Wii U Pro Controller", "Steam Deck", "Controller",
 };
 
-const char *controller_layout_button_glyph(int kind, int button)
-{
-	if (kind < 0 || kind >= CONTROLLER_KIND_COUNT)
-		kind = CONTROLLER_KIND_GENERIC;
-	return button >= 0 && button < CONTROLLER_BUTTON_COUNT ? glyphs[kind][0][button] : "";
-}
-
 const char *controller_layout_button_name(int kind, int button)
 {
 	if (kind < 0 || kind >= CONTROLLER_KIND_COUNT)

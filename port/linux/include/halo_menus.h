@@ -23,6 +23,9 @@ them.
 numbered from here, clear of the Xbox's (0 to 101 and 0 to 40) and the PC's
 (to 189 and 58) */
 #define PC_MENU_FUNCTION_BASE 256
+/* the PC version's "main menu quit game", by the PC's own number, as a Custom
+Edition map's widgets name it (ui_widget_event_handler_functions.c) */
+#define PC_MAIN_MENU_QUIT_GAME_FUNCTION 107
 
 /* a frame: a PNG drawn at width by height, or the map's bitmap's frame
 (map: its bitmap group tag, index: the bitmap's number in it), drawn as the

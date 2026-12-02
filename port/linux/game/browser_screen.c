@@ -87,6 +87,7 @@ the right button is B.
 #include "halo_map_families.h"
 #include "mcc_cache.h"
 #include "mcc_maps.h"
+#include "mcc_workshop.h"
 #include "input/input.h"
 #include "interface/event_manager.h"
 #include "interface/interface.h"
@@ -459,6 +460,8 @@ static char const *campaign_name(
 	return level >= 0 ? campaign_names[level] : NULL;
 }
 
+static boolean mcc_map_item(char const *map, char *id, long size);
+
 /* a game's map as players name it: an Xbox map's name in the menus, or a
 Custom Edition map's as the menus' map list names it */
 static char const *map_display_name(
@@ -470,26 +473,40 @@ static char const *map_display_name(
 	long index;
 	short family = map_file(path, file, sizeof(file));
 
-	/* (an MCC map, mcc_maps\<package>\<map>: as the map list names it with
-	its [MCC] mark, or its file's name with the mark when this machine has
-	not got it) */
+	/* (an MCC map, mcc_maps\<package>\<map>: this machine's catalog's name
+	for it (a Workshop item's title, "Blood Gulch" for 20.map) or its Steam
+	item's, else as the map list names it, or its file's name with the [MCC]
+	mark when this machine has not got it; a file that is just a number, "20"
+	for mcc_maps\3477809506\20, names nothing, so it says what it is) */
 	if (mcc_level_name(path))
 	{
 		wchar_t name[48];
 		unsigned short characters[48];
 		char const *last = path;
+		char item_id[24], item_title[64] = "";
+		short catalog = mcc_maps_find(path);
 		long length;
 
+		if (mcc_map_item(path, item_id, sizeof(item_id)) &&
+			!mcc_maps_workshop_title(item_id, item_title, sizeof(item_title)))
+		{
+			item_title[0] = 0;
+		}
+		if (mcc_workshop_map_title(path, catalog != NONE ? mcc_maps_name(catalog) : NULL, item_title, text,
+			(unsigned)size))
+		{
+			return text;
+		}
 		ui_map_list_map_name(path, name, NUMBEROF(name));
 		for (length = 0; length < NUMBEROF(name) && name[length]; length++)
 			characters[length] = (unsigned short)name[length];
 		utf8_text(characters, length, text, size);
-		if (!text[0])
-		{
-			while (strpbrk(last, "\\/"))
-				last = strpbrk(last, "\\/") + 1;
+		while (strpbrk(last, "\\/"))
+			last = strpbrk(last, "\\/") + 1;
+		if (text[0] ? !text[strspn(text, "0123456789")] : last[0] && !last[strspn(last, "0123456789")])
+			snprintf(text, (size_t)size, "Workshop map");
+		else if (!text[0])
 			snprintf(text, (size_t)size, "%s [MCC]", last);
-		}
 		return text;
 	}
 	if (family != _map_family_xbox)
@@ -533,25 +550,12 @@ static char const *game_map_display_name(
 		return text;
 	}
 	/* (an MCC map this machine hasn't got: its name as the host or the
-	list says it, "Blood Gulch", in place of its file's; a file that is
-	just a number, "20" for mcc_maps\3477809506\20, names nothing, so it
-	says what it is. Its MCC badge shows beside it) */
-	if (mcc_level_name(game->map) && mcc_maps_find(game->map) == NONE)
+	list says it, "Blood Gulch", in place of its file's. Its MCC badge
+	shows beside it) */
+	if (mcc_level_name(game->map) && mcc_maps_find(game->map) == NONE && game->map_title[0])
 	{
-		char const *last = game->map;
-
-		while (strpbrk(last, "\\/"))
-			last = strpbrk(last, "\\/") + 1;
-		if (game->map_title[0])
-		{
-			snprintf(text, (size_t)size, "%s", game->map_title);
-			return text;
-		}
-		if (last[0] && !last[strspn(last, "0123456789")])
-		{
-			snprintf(text, (size_t)size, "Workshop map");
-			return text;
-		}
+		snprintf(text, (size_t)size, "%s", game->map_title);
+		return text;
 	}
 	return map_display_name(game->map, text, size);
 }
@@ -732,7 +736,6 @@ static boolean ce_map_stock(
 		ce_map_state(game, FALSE) == _ce_map_missing && map_archive_stock_name(file);
 }
 
-static boolean mcc_map_item(char const *map, char *id, long size);
 
 /* whether a game's missing MCC map is a Steam Workshop item this machine can
 get through the player's own Steam (network.workshop_downloads): the list
@@ -5125,10 +5128,12 @@ static void draw_map_picture(
 				drawn = TRUE;
 			}
 		}
+		/* (an MCC map's card says MCC, as its badge does, not its family's
+		word) */
 		if (!drawn)
 		{
-			draw_card(map_label, map_family_kind(family), map_family_color(family), x, y,
-				width, height);
+			draw_card(map_label, mcc_level_name(map) ? MAP_FAMILY_TAG_MCC : map_family_kind(family),
+				map_family_color(family), x, y, width, height);
 		}
 	}
 	ui_overlay_outline(x - 1, y - 1, width + 2, height + 2, 2, 1.0f, 0x4F9DFFC0);
@@ -5144,6 +5149,21 @@ void browser_screen_map_picture(
 	char map_name[64];
 
 	draw_map_picture(map, map_display_name(map, map_name, sizeof(map_name)), x, y, width, height);
+}
+
+/* a listed game's map's name as players know it (game_map_display_name:
+the host's word on a map this machine hasn't got), for the game lobby's
+preview */
+char const *browser_screen_game_map_name(
+	struct browser_game const *game,
+	char *text,
+	long size)
+{
+	char const *name = game_map_display_name(game, text, size);
+
+	if (name != text && size > 0)
+		snprintf(text, (size_t)size, "%s", name);
+	return text;
 }
 
 /* a map's name as players know it (map_display_name), for the game lobby */

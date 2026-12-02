@@ -66,6 +66,9 @@ give Xbox addresses) is poisoned between allocations for AddressSanitizer.
 
 #include "cseries.h"
 #include "cseries_windows.h"
+#ifdef MAP_FUZZ_CE
+#include "ce_gearbox_maps.h"
+#endif
 
 #include <setjmp.h>
 #include <stdarg.h>
@@ -1355,6 +1358,22 @@ static void fuzz_ce_load(unsigned char const *data, struct map_header const *hea
 	memset(tag_cache + header->tag_data_size, 0, tags_tail);
 	instances = xbox_pointer(tag_instances);
 	fuzz_tags_are_ce = TRUE;
+	/* (Chimera's list of maps made for Halo PC's look, ce_gearbox_maps.c:
+	the map looked for by its own name and tag checksum, as the game does;
+	then, so that what a listed map's flags do is reached with every input,
+	a listed name without its brackets, and a listed map whose bitmaps' HUD
+	scale flags are cleared, ce_hud.c) */
+	{
+		unsigned long tags_checksum;
+
+		memcpy(&tags_checksum, tag_cache + 8, 4);
+		ce_gearbox_maps_select(header->name, header->version, tags_checksum);
+		if (!ce_gearbox_map_relies_on(_ce_look_disable_bitmap_hud_scale_flags))
+		{
+			ce_gearbox_maps_select("cexice_land", 609, 4053519473UL);
+			ce_gearbox_maps_select("frogfoot v1.1", 609, 4231359426UL);
+		}
+	}
 
 	scenario = xbox_pointer(instances[scenario_tag_index & 0xFFFF].base_address);
 	memcpy(&bsp_count, scenario + SCENARIO_BSPS_OFFSET, 4);

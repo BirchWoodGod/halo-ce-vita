@@ -31,11 +31,16 @@ headers (and in `unix_host.c`) for what its C library does differently.
 ### Requirements
 
 - FreeBSD 14 or later, amd64. The base system's clang and lld.
-- `pkg install python3 ninja pkgconf sdl3 gmake` (`gmake` builds FFmpeg).
+- `pkg install python3 ninja pkgconf sdl3 gmake git libxcb libX11 wayland`
+  (`gmake` builds FFmpeg; `git` fetches bgfx, and its Vulkan code needs the
+  X11 and Wayland headers; `--without-bgfx` leaves it out).
 - `llvm` for `llvm-nm` (also found as `llvm-nm19` and the like), which the
   link check needs: configure.py stops without it (`--lto=off` leaves objects
   any `nm` reads).
 - OpenGL 4.5 (core) from the driver (Mesa or NVIDIA); the game needs it.
+  For bgfx (`renderer = "bgfx"`, to test), Vulkan: Mesa's drivers and
+  `pkg install vulkan-loader`. As on Linux, a driver the Vulkan blocklist
+  names, or no Vulkan, goes to OpenGL.
 
 ### Build
 

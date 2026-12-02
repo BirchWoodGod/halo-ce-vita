@@ -72,6 +72,7 @@ with the check as they load.
 #include "tag_files/tag_groups.h"
 #include "ce_map_checks.h"
 #include "content_sha256.h"
+#include "../../port/third_party/zlib/zlib_prefixed.h"
 #include "opensauce.h"
 #include "opensauce_maps.h"
 #include "opensauce_mod_sets.h"
@@ -241,6 +242,13 @@ struct ce_map_digests
 	/* and the room it leaves free past what its models and BSP buffers
 	need (ce_map_checked_spare_room) */
 	unsigned long spare_room;
+	/* and its checksum as Halo PC computes it (ce_map_crc32_add): the CRC
+	of its structure BSPs and then its model data, that of its tag data
+	(read first, and repaired in place after), and the two joined */
+	unsigned long crc32_bsps_models;
+	unsigned long crc32_tags;
+	unsigned long crc32;
+	boolean crc32_known;
 };
 static struct ce_map_digests ce_checked_digests;
 static struct ce_map_digests ce_checking_digests;
@@ -644,7 +652,11 @@ static boolean ce_bsps_check(
 		if (valid)
 		{
 			if (CE_MAP_HASHED)
+			{
 				ce_digest(bsp.data, reference.file_size, ce_checking_digests.bsps[ce_checking_bsp_count]);
+				ce_checking_digests.crc32_bsps_models = ce_map_crc32_add(ce_checking_digests.crc32_bsps_models,
+					bsp.data, reference.file_size);
+			}
 			valid = ce_bsp_check(&bsp, &bytes);
 		}
 		if (bsp.data)
@@ -720,7 +732,10 @@ static boolean ce_map_check_tags(
 		goto done;
 	}
 	if (CE_MAP_HASHED)
+	{
 		ce_digest(image.data, tag_data_size, ce_checking_digests.tags);
+		ce_checking_digests.crc32_tags = ce_map_crc32_add(0, image.data, tag_data_size);
+	}
 	memcpy(&header, image.data, sizeof(header));
 	if (header.signature != CE_TAG_HEADER_SIGNATURE)
 	{
@@ -826,7 +841,8 @@ static boolean ce_map_check_tags(
 		ce_refuse("no memory to read its model data (%lu bytes), even in parts", header.model_data_size);
 		goto done;
 	}
-	if (CE_MAP_HASHED && !ce_model_data_digest(&models, ce_checking_digests.model_data))
+	if (CE_MAP_HASHED && !ce_model_data_digest(&models, ce_checking_digests.model_data,
+		&ce_checking_digests.crc32_bsps_models))
 	{
 		ce_refuse("its model data (%lu bytes) could not be read", header.model_data_size);
 		goto done;
@@ -840,8 +856,15 @@ static boolean ce_map_check_tags(
 	}
 	models.whole = model_data;
 	if (CE_MAP_HASHED)
-		ce_model_data_digest(&models, ce_checking_digests.model_data);
+		ce_model_data_digest(&models, ce_checking_digests.model_data, &ce_checking_digests.crc32_bsps_models);
 #endif
+	if (CE_MAP_HASHED)
+	{
+		/* (Halo's tools keep the CRC without its final inversion) */
+		ce_checking_digests.crc32 = ~z_crc32_combine(ce_checking_digests.crc32_bsps_models,
+			ce_checking_digests.crc32_tags, (z_off_t)tag_data_size) & 0xffffffffUL;
+		ce_checking_digests.crc32_known = TRUE;
+	}
 	if (!ce_models_check(&tags, instances, tag_count, &models, &model_bytes))
 		goto done;
 	/* (the room left: the models' parts, strips and buffers, then the
@@ -1289,6 +1312,38 @@ static int ce_map_file_name_length(
 	size_t length = at ? (size_t)(at - map_name) : strlen(map_name);
 
 	return (int)(length < 63 ? length : 63);
+}
+
+unsigned long ce_map_crc32_add(
+	unsigned long crc,
+	void const *data,
+	unsigned long size)
+{
+	byte const *at = (byte const *)data;
+
+	/* (zlib's, the port's own: what a call takes is a uInt) */
+	while (size)
+	{
+		unsigned long chunk = size < 0x40000000UL ? size : 0x40000000UL;
+
+		crc = z_crc32(crc, at, (uInt)chunk);
+		at += chunk;
+		size -= chunk;
+	}
+	return crc & 0xffffffffUL;
+}
+
+boolean ce_map_checked_crc32(
+	unsigned long *crc)
+{
+	*crc = ce_checked_digests.crc32;
+	return ce_checked_digests.crc32_known;
+}
+
+void ce_map_checked_crc32_forget(
+	void)
+{
+	ce_checked_digests.crc32_known = FALSE;
 }
 
 /* a Custom Edition map, its header read and verified (cache_files_windows.c),

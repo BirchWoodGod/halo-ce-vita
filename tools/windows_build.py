@@ -564,6 +564,9 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
     libs = " ".join(
         ([] if target.server else [_quote(sdl_lib / "SDL3.lib")])
         + [str(library) for library in bgfx_libraries]
+        # (bgfx's OpenGL renderer sets the window's pixel format and swaps
+        # its buffers with GDI's functions)
+        + (["-lgdi32"] if use_bgfx else [])
         + ffmpeg_libs
         + [f"-l{lib}" for lib in config.get("libraries", [])]
     )

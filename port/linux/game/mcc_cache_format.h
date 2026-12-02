@@ -41,7 +41,8 @@ enum mcc_cache_status {
 struct mcc_cache_identity {
     uint64_t file_size;
     uint32_t file_length, tag_data_offset, tag_data_size, checksum;
-    uint16_t scenario_type, flags;
+    uint32_t flags; /* H1A flags: only the low three bits are defined */
+    uint16_t scenario_type;
     char name[32], build[32];
 };
 

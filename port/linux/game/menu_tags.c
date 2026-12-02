@@ -49,6 +49,11 @@ or Custom Edition map has (MCC's or Halo PC's own, a keyboard and a mouse).
 #include "halo_map_packs.h"
 #ifdef HALO_GAME_BROWSER
 #include "../src/ui_overlay.h"
+#include "hud_buttons.h" /* port: hud_buttons_view_origin */
+#include "halo_port_features.h"
+#ifdef HALO_PORT_MODERN_LIGHTING
+#include "../src/modern_lighting.h"
+#endif
 #ifdef HALO_GAME_BROWSER
 #include "gametype_files.h"
 #endif
@@ -894,6 +899,22 @@ static long spinner_split(struct halo_menu_widget const *widget, boolean values,
 	long widths[MAXIMUM_STRINGS], heights[MAXIMUM_STRINGS];
 	long added, index;
 
+#ifdef HALO_PORT_MODERN_LIGHTING
+	/* (Video Setup's MODERN LIGHTING rows while bgfx draws: one choice,
+	UNAVAILABLE, whose value is the setting's own, so that it keeps it for
+	OpenGL; the help line says why, modern_lighting.c) */
+	if (widget->setting && halo_ml_setting_is_lighting(widget->setting) && halo_ml_unavailable())
+	{
+		char const *own = values ? config_string(widget->setting) : "UNAVAILABLE";
+		char *piece = allocate((long)strlen(own) + 1);
+
+		if (!piece)
+			return count;
+		strcpy(piece, own);
+		pieces[0] = piece;
+		return 1;
+	}
+#endif
 	if (widget->setting && !strcmp(widget->setting, "audio.device"))
 	{
 		char const *names[MAXIMUM_STRINGS];
@@ -2004,6 +2025,14 @@ static boolean pause_coop_joined;
 /* (a screen whose list only loses those rows, gaining none of the menus':
 two players' split screen pause screen in a joined co-op game) */
 static boolean pause_rows_only;
+/* (a multiplayer game's pause screens with this machine's players in split
+screen: their lists are for a view half the screen high or less, and
+SETTINGS and CONTROLS open screens made for the whole screen, which would be
+cut to the player's view; those rows are left out, #1419) */
+static boolean pause_split_views;
+
+/* (menu_functions.c's) */
+unsigned char pc_menu_split_players(void);
 
 /* whether the button is one of the campaign's pause rows that restart:
 REVERT TO SAVED and RESTART LEVEL, one player's or two players' (split
@@ -2100,7 +2129,7 @@ static boolean pause_list_patch(struct cache_file_tag_instance *instances, struc
 	boolean moderation = !pause_rows_only && pause_moderation_offered(end_game);
 	struct ui_widget_child_reference *children = xbox_pointer(list->child_widgets.address);
 	long count = list->child_widgets.count, child;
-	boolean controls = !pause_rows_only && pause_controls_offered();
+	boolean controls = !pause_rows_only && !pause_split_views && pause_controls_offered();
 	/* (the Xbox's menus have none of ours: the Controls screen, by code) */
 	long controls_widget = !controls || !build.menus ? NONE :
 		widget_named(menus_chosen() == _menus_chupathingy ? PAUSE_CONTROLS_SCREEN_CHUPATHINGY : PAUSE_CONTROLS_SCREEN);
@@ -2571,6 +2600,9 @@ static void pause_patch(struct cache_file_tag_instance *instances, boolean setti
 		struct tag_block const *screens = tag_get('Soul', collection);
 		long screen;
 
+		pause_split_views = pc_menu_split_players() != 0;
+		if (pause_split_views)
+			settings = FALSE;
 		for (screen = 0; screen < screens->count; screen++)
 		{
 			long screen_tag = XBOX_POINTER(struct tag_reference const, screens->address)[screen].index;
@@ -2581,11 +2613,13 @@ static void pause_patch(struct cache_file_tag_instance *instances, boolean setti
 					&box_grown);
 			}
 		}
+		pause_split_views = FALSE;
 	}
 	if (patched_list != NONE)
 	{
 		platform_log("menus: the pause menu has%s%s%s%s%s%s", change_teams ? " CHANGE TEAMS" : "",
-			settings ? " SETTINGS" : "", pause_controls_offered() ? " CONTROLS" : "",
+			settings ? " SETTINGS" : "",
+			pause_controls_offered() && (solo_screen != NONE || !pc_menu_split_players()) ? " CONTROLS" : "",
 			pause_guide_offered() ? " DELTA" : "",
 			solo_screen == NONE && pause_moderation_offered(host) ? " MODERATION" : "",
 			host && solo_screen == NONE ? " END GAME" : "");
@@ -3706,9 +3740,12 @@ where the picture ends, so that the words after it stay clear. */
 
 #ifdef HALO_GAME_BROWSER
 /* the button (UI_BUTTON_A...) a prompt's picture is drawn as a key cap
-for, or -1 when it is drawn as it is */
+for, or -1 when it is drawn as it is; size (when not NULL) the cap's size:
+UI_PROMPT_BUTTON_SIZE_SMALL for the smaller pictures (the pause menu's and
+the questions', "a_butn_sm"), UI_PROMPT_BUTTON_SIZE for the rest */
 static int pc_menu_key_cap_button(
-	long bitmap_tag_index)
+	long bitmap_tag_index,
+	float *size)
 {
 	static struct
 	{
@@ -3750,7 +3787,11 @@ static int pc_menu_key_cap_button(
 		size_t length = strlen(buttons[index].name);
 
 		if (!strncmp(last, buttons[index].name, length) && (!last[length] || !strcmp(last + length, "_sm")))
+		{
+			if (size)
+				*size = last[length] ? UI_PROMPT_BUTTON_SIZE_SMALL : UI_PROMPT_BUTTON_SIZE;
 			return buttons[index].button;
+		}
 	}
 	return -1;
 }
@@ -3766,7 +3807,8 @@ boolean pc_menu_button_key_cap(
 {
 #ifdef HALO_GAME_BROWSER
 	extern boolean moderation_screen_active(void);
-	int button = pc_menu_key_cap_button(bitmap_tag_index);
+	float size = UI_PROMPT_BUTTON_SIZE;
+	int button = pc_menu_key_cap_button(bitmap_tag_index, &size);
 
 	(void)x0;
 	/* (the Moderation screen over the menu: the menu's key caps hidden with
@@ -3775,12 +3817,13 @@ boolean pc_menu_button_key_cap(
 		return TRUE;
 	if (button >= 0)
 	{
-		float size = UI_PROMPT_BUTTON_SIZE;
 		float width = ui_overlay_button_width(button, size);
 		unsigned int shade = (unsigned int)(alpha < 0.f ? 0.f : alpha > 1.f ? 255.f : alpha * 255.f);
+		float x = (float)x1 - width, y = (float)y0 + ((float)(y1 - y0) - size) * 0.5f;
 
-		ui_overlay_button(button, size, (float)x1 - width,
-			(float)y0 + ((float)(y1 - y0) - size) * 0.5f, 0xFFFFFF00 | shade);
+		/* (in the player's own view: split screen) */
+		hud_buttons_view_origin(&x, &y);
+		ui_overlay_button(button, size, x, y, 0xFFFFFF00 | shade);
 		return TRUE;
 	}
 #else
@@ -3821,7 +3864,12 @@ boolean pc_menu_keyboard_prompt(
 		return TRUE;
 	size = UI_PROMPT_BUTTON_SIZE;
 	width = ui_overlay_button_width(button, size);
-	ui_overlay_button(button, size, (float)x1 - width, (float)y0 + ((float)(y1 - y0) - size) * 0.5f, 0xFFFFFFFF);
+	{
+		float x = (float)x1 - width, y = (float)y0 + ((float)(y1 - y0) - size) * 0.5f;
+
+		hud_buttons_view_origin(&x, &y);
+		ui_overlay_button(button, size, x, y, 0xFFFFFFFF);
+	}
 	return TRUE;
 #else
 	(void)which;
@@ -3891,7 +3939,12 @@ short pc_menu_text_key_cap(
 	if (moderation_screen_active())
 		return (short)ceilf(width);
 	shade = (unsigned int)(alpha < 0.f ? 0.f : alpha > 1.f ? 255.f : alpha * 255.f);
-	ui_overlay_key(label, size, (float)x, (float)y0 + height * 0.47f - size * 0.5f, 0xFFFFFF00 | shade);
+	{
+		float key_x = (float)x, key_y = (float)y0 + height * 0.47f - size * 0.5f;
+
+		hud_buttons_view_origin(&key_x, &key_y);
+		ui_overlay_key(label, size, key_x, key_y, 0xFFFFFF00 | shade);
+	}
 	return (short)ceilf(width);
 #else
 	(void)key_text;
@@ -3914,11 +3967,12 @@ short pc_menu_button_key_cap_left(
 	short y1)
 {
 #ifdef HALO_GAME_BROWSER
-	int button = pc_menu_key_cap_button(bitmap_tag_index);
+	float size = UI_PROMPT_BUTTON_SIZE;
+	int button = pc_menu_key_cap_button(bitmap_tag_index, &size);
 
 	if (button >= 0)
 	{
-		float left = (float)x1 - ui_overlay_button_width(button, UI_PROMPT_BUTTON_SIZE);
+		float left = (float)x1 - ui_overlay_button_width(button, size);
 
 		return (short)floorf(left);
 	}

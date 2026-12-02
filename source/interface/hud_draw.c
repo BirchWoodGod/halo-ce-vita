@@ -684,6 +684,7 @@ static short hud_multitexture_blend_code(
 
 #ifdef HALO_CUSTOM_EDITION
 #include "opensauce.h"
+#include "ce_gearbox_maps.h" /* port/linux/game/ce_gearbox_maps.c */
 
 /* port: Halo PC picks the pixel shader of a three map overlay from a list of
 its 25 pairs of blending functions (add, dot, multiply, multiply 2x, subtract
@@ -1103,6 +1104,11 @@ static void hud_draw_multitexture_overlay(
 			}
 		}
 	}
+	/* port: a map on Chimera's list that relies on Halo PC not drawing its
+	multitexture overlays draws none, as Chimera does
+	(port/linux/game/ce_gearbox_maps.c) */
+	if (ce_gearbox_map_relies_on(_ce_look_block_multitexture_overlays))
+		parameters.map[0] = NULL;
 #endif
 	if (parameters.map[0])
 		rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);

@@ -39,16 +39,6 @@ static const struct
 		"More: " DOCS "#opensauce-maps\n" },
 };
 
-const char *map_pack_folder_name(int index)
-{
-	return index >= 0 && index < MAP_PACK_FOLDER_COUNT ? folders[index].folder : NULL;
-}
-
-const char *map_pack_folder_readme(int index)
-{
-	return index >= 0 && index < MAP_PACK_FOLDER_COUNT ? folders[index].readme : NULL;
-}
-
 static int is_there(const char *root, const char *name, char *on_disk, posix_ulong size)
 {
 	return posix_find_entry_case_insensitive(root, name, on_disk, size) != 0;

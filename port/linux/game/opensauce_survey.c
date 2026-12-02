@@ -94,10 +94,12 @@ static struct
 	{ "yelo", "project_yellow", "checked; read: gravity honored, the rest logged (opensauce_map.c)" },
 	{ "gelo", "project_yellow_globals", "checked; read and logged (opensauce_map.c)" },
 	{ "gelc", "project_yellow_globals_cv", "not supported, not read" },
-	{ "shpp", "shader_postprocess", "not supported, no post-processing" },
+	{ "shpp", "shader_postprocess", "the base of shader_postprocess_generic, its only kind: drawn as one "
+		"(opensauce_postprocess.c)" },
 	{ "shpg", "shader_postprocess_generic", "checked; drawn (its compiled effects translated: opensauce_postprocess.c)" },
 	{ "sppg", "shader_postprocess_globals", "checked; its bloom drawn (opensauce_postprocess.c)" },
-	{ "efpp", "effect_postprocess", "not supported, no post-processing" },
+	{ "efpp", "effect_postprocess", "the base of effect_postprocess_generic, its only kind: drawn as one "
+		"(opensauce_postprocess.c)" },
 	{ "efpc", "effect_postprocess_collection", "checked; drawn (opensauce_postprocess.c)" },
 	{ "efpg", "effect_postprocess_generic", "checked; drawn (opensauce_postprocess.c)" },
 	{ "avtc", "actor_variant_transform_collection", "checked; actors transform (opensauce_transforms.c)" },

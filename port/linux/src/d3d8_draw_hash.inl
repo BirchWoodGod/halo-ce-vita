@@ -51,9 +51,12 @@ the setting is on. From Lord BirchWood's Vita port, with his permission.
 unsigned char game_time_initialized(void);
 long game_time_get(void);
 
+/* (all zeros to start, so that it sits in bss: a starting value here
+would put its 96 KB in every build's executable) */
 static struct
 {
-	int on; /* -1 until read */
+	BOOL read; /* the settings read */
+	int on;
 	/* debug.draw_hash_trace: the tick whose first frame is traced (-1:
 	none), and whether this frame is (-1 until its first operation) */
 	long trace_tick;
@@ -68,12 +71,13 @@ static struct
 		unsigned long data, format, size, frame;
 		uint64_t hash;
 	} textures[4096];
-} draw_hash = { -1 };
+} draw_hash;
 
 static int draw_hash_enabled(void)
 {
-	if (draw_hash.on < 0)
+	if (!draw_hash.read)
 	{
+		draw_hash.read = TRUE;
 		draw_hash.on = config_boolean("debug.draw_hash") ? 1 : 0;
 		draw_hash.trace_tick = config_integer("debug.draw_hash_trace");
 		draw_hash.tracing = -1;

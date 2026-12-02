@@ -1692,6 +1692,17 @@ the text waiting for its dialog, then the dialog's text box showing it */
 static wchar_t const *ui_widget_port_error_pending_text = NULL;
 static wchar_t const *ui_widget_port_error_text = NULL;
 static struct widget_instance *ui_widget_port_error_text_box = NULL;
+/* port: a text box shown in the port's words for now in place of its string
+list's (a settings list's help line: port/linux/game/menu_functions.c,
+ui_widget_port_text_override_set) */
+static wchar_t const *ui_widget_port_override_text = NULL;
+static struct widget_instance *ui_widget_port_override_box = NULL;
+
+void ui_widget_port_text_override_set(struct widget_instance *box, wchar_t const *text)
+{
+	ui_widget_port_override_box = text ? box : NULL;
+	ui_widget_port_override_text = box ? text : NULL;
+}
 
 static struct ui_widget_bss_prefix ui_widget_globals_storage;
 
@@ -1708,6 +1719,13 @@ static boolean draw_string_icons_for_menus = FALSE;
 box's text: widget_instance_render_text_box) */
 static boolean draw_string_key_caps = FALSE;
 short draw_string_and_hack_in_icons_end_x = 0;
+#ifndef HALO_XBOX_CONSOLE
+/* port: the text box being drawn whose own gap holds a key cap, and how much
+wider than the picture it stands for the cap is
+(ui_widget_port_key_cap_shift, widget_instance_render_text_box) */
+static struct widget_instance *ui_widget_port_key_cap_gap_widget = NULL;
+static short ui_widget_port_key_cap_gap = 0;
+#endif
 
 /* port: draw_string_and_hack_in_icons draws the menus' keys for the buttons
 from here on (the carnage report's prompt, which takes the buttons as the
@@ -2280,7 +2298,8 @@ void ui_widget_port_xbox_map_list_sync(struct widget_instance *list_widget)
 			}
 			xbox_map_search.search[index] = 0;
 			ui_map_list_view_set(_ui_map_list_source_all, _ui_map_list_sort_default, xbox_map_search.search);
-			if (!ui_map_list_count())
+			/* (a co-op game's list: its levels) */
+			if (!(ui_map_list_coop_only_shown() ? ui_map_list_count_with_campaign() : ui_map_list_count()))
 			{
 				snprintf(xbox_map_search.search, sizeof(xbox_map_search.search), "%s", before);
 				ui_map_list_view_set(_ui_map_list_source_all, _ui_map_list_sort_default, xbox_map_search.search);
@@ -2615,9 +2634,10 @@ boolean ui_widgets_take_input(
 	return ui_widgets_active() || virtual_keyboard_active() || ui_widget_screens_of_code_active();
 }
 
-#ifdef HALO_GUIDE
+#if defined(HALO_GUIDE) || defined(HALO_ANDROID)
 /* port: the game paused (or let go) as a menu that pauses it does, for the
-Guide over a game on this machine alone (port/linux/game/guide.c) */
+Guide over a game on this machine alone (port/linux/game/guide.c) and the
+Android touch controls' Options (port/linux/game/touch_game.c) */
 void ui_widgets_port_pause_game(
 	boolean pause)
 {
@@ -2923,6 +2943,11 @@ void ui_widget_delete(
 			ui_widget_port_error_text_box = NULL;
 			ui_widget_port_error_text = NULL;
 		}
+		if (widget == ui_widget_port_override_box)
+		{
+			ui_widget_port_override_box = NULL;
+			ui_widget_port_override_text = NULL;
+		}
 		break;
 	case _ui_widget_type_spinner_list:
 	case _ui_widget_type_column_list:
@@ -2942,6 +2967,15 @@ void ui_widget_delete(
 #ifndef HALO_XBOX_CONSOLE
 	/* port: the pointer's targets must not keep it (#1498) */
 	ui_mouse_forget_widget(widget);
+#endif
+#if defined(HALO_MAP_LIST) && defined(HALO_GAME_BROWSER)
+	/* port: a co-op game's Select Map list closing takes its view, the
+	campaign's levels alone, with it (ui_widget_event_handler_functions.c) */
+	{
+		extern void ui_widget_port_level_list_deleted(struct widget_instance *widget);
+
+		ui_widget_port_level_list_deleted(widget);
+	}
 #endif
 	dispose_pointer(widget_memory_pool, widget);
 	for (widget_index = 0;
@@ -4504,6 +4538,19 @@ boolean ui_widget_online_games_create_coop_game(
 	void)
 {
 	return ui_widget_online_games_create_game_at(online_games.coop ? COOP_ITEM_POSITION : ONLINE_GAMES_POSITION);
+}
+
+/* whether the map select opening is ONLINE CO-OP's: the screen under it in
+the first player's history is the Multiplayer menu on ONLINE CO-OP, as on
+the way in and back from GAME SETUP */
+boolean ui_widget_port_map_select_over_coop(
+	void)
+{
+	struct widget_stack_node *under = widget_globals.widget_stack[0];
+
+	return online_games.coop && under && under->data.previous_widget_tag != NONE &&
+		under->data.previous_widget_tag == tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_SCREEN) &&
+		under->data.focused_child_index == COOP_ITEM_POSITION;
 }
 #endif
 
@@ -6891,6 +6938,45 @@ static boolean ui_widget_port_text_wrap(
 	return fits;
 }
 
+#ifndef HALO_XBOX_CONSOLE
+/* port: text with its first gap (two spaces or more, where a picture sits)
+wider by at least `width` in the font drawn with, in buffer; the text as it
+is when it has no gap or the buffer is too small */
+static wchar_t const *ui_widget_port_text_widen_gap(
+	wchar_t const *text,
+	rectangle2d const *bounds,
+	short width,
+	wchar_t *buffer,
+	long count)
+{
+	rectangle2d text_bounds;
+	rectangle2d one;
+	rectangle2d two;
+	long start;
+	long length = ustrlen(text);
+	long spaces;
+	long index;
+	short space_width;
+
+	for (start = 0; text[start] && !(text[start] == L' ' && text[start + 1] == L' '); start++)
+		;
+	if (!text[start])
+		return text;
+	draw_unicode_string_compute_bounds(bounds, L" ", &text_bounds, &one);
+	draw_unicode_string_compute_bounds(bounds, L"  ", &text_bounds, &two);
+	space_width = (short)(two.x0 - one.x0);
+	if (space_width <= 0)
+		return text;
+	spaces = (width + space_width - 1) / space_width;
+	if (length + spaces >= count)
+		return text;
+	csmemcpy(buffer, text, start * sizeof(wchar_t));
+	for (index = 0; index < spaces; index++)
+		buffer[start + index] = L' ';
+	csmemcpy(buffer + start + spaces, text + start, (length - start + 1) * sizeof(wchar_t));
+	return buffer;
+}
+#endif
 
 /* a text box's text, in its own block of the widget pool, made as big as
 the string needs. port: when the pool can't give it a bigger block, the text
@@ -6928,6 +7014,10 @@ static void widget_instance_render_text_box(
 	boolean focus)
 {
 	wchar_t **text;
+	wchar_t const *drawn;
+#ifndef HALO_XBOX_CONSOLE
+	wchar_t gapped[256];
+#endif
 	long search_index;
 	long font_index;
 	short justification;
@@ -7033,6 +7123,8 @@ static void widget_instance_render_text_box(
 			if (item < spinner_extras[extra].count)
 				string = (wchar_t *)spinner_extras[extra].descriptions[item];
 		}
+		if (widget == ui_widget_port_override_box && ui_widget_port_override_text)
+			string = (wchar_t *)ui_widget_port_override_text;
 		length = ustrlen(string);
 		widget_instance_text_box_text_set(widget, string, length);
 	}
@@ -7173,16 +7265,29 @@ static void widget_instance_render_text_box(
 			clip.y1 = MIN(clip.y1, bounds.y1);
 		}
 	}
-	if (string_has_icons_to_draw(*text))
+	drawn = *text;
+#ifndef HALO_XBOX_CONSOLE
+	/* port: a key cap wider than the picture it stands for, set in a gap of
+	this text (the help screens' "PRESS       TO CONTINUE"): the text moved
+	left by as much for its words before the cap
+	(ui_widget_port_key_cap_shift), and its gap is made that much wider, so
+	the words after the cap stay where they were, clear of it */
+	if (widget == ui_widget_port_key_cap_gap_widget && ui_widget_port_key_cap_gap > 0 &&
+		justification == _text_justification_left)
+	{
+		drawn = ui_widget_port_text_widen_gap(*text, &bounds, ui_widget_port_key_cap_gap, gapped, NUMBEROF(gapped));
+	}
+#endif
+	if (string_has_icons_to_draw(drawn))
 	{
 		draw_string_icons_for_menus = TRUE;
 		draw_string_key_caps = TRUE;
-		draw_string_and_hack_in_icons(&bounds, &clip, NULL, 0, *text, FALSE);
+		draw_string_and_hack_in_icons(&bounds, &clip, NULL, 0, drawn, FALSE);
 		draw_string_key_caps = FALSE;
 		draw_string_icons_for_menus = FALSE;
 	}
 	else
-		rasterizer_draw_unicode_string(&bounds, &clip, NULL, 0, *text);
+		rasterizer_draw_unicode_string(&bounds, &clip, NULL, 0, drawn);
 
 	return;
 }
@@ -9231,22 +9336,29 @@ every piece of a footer's line before it moves left by as much, the room
 between them as the Xbox's pictures had it. A piece moves by the sum of the
 key caps after it on its line, its siblings' and their children's (the
 Xbox's footers keep BACK and SELECT in a group of their own, button_key,
-after a screen's "=DELETE") */
+after a screen's "=DELETE"). within: only the key caps that start inside
+the piece's own box, a picture set in a gap of its text (the help screens'
+"PRESS       TO CONTINUE") */
 static short ui_widget_port_key_cap_shift(
 	struct widget_instance *parent,
-	struct widget_instance *child)
+	struct widget_instance *child,
+	boolean within)
 {
 	struct ui_widget_definition *child_definition = ui_widget_definition_get(child->definition_tag_index);
 	struct widget_instance *sibling;
 	short child_x0 = (short)(child_definition->bounds.x0 + child->horizontal_offset);
+	short child_x1 = (short)(child_definition->bounds.x1 + child->horizontal_offset);
 	short child_y0 = (short)(child_definition->bounds.y0 + child->vertical_offset);
 	short child_y1 = (short)(child_definition->bounds.y1 + child->vertical_offset);
 	short shift = 0;
 
 	for (sibling = parent->child; sibling; sibling = sibling->next)
 	{
-		if (sibling != child)
-			shift = (short)(shift + ui_widget_port_key_cap_overflow(sibling, 0, 0, child_x0, child_y0, child_y1));
+		if (sibling == child)
+			continue;
+		shift = (short)(shift + ui_widget_port_key_cap_overflow(sibling, 0, 0, child_x0, child_y0, child_y1));
+		if (within)
+			shift = (short)(shift - ui_widget_port_key_cap_overflow(sibling, 0, 0, child_x1, child_y0, child_y1));
 	}
 	return shift;
 }
@@ -9383,10 +9495,12 @@ static void widget_instance_render_recursive(
 		 * widened symmetrically below, before the centering offset is
 		 * added. Only flat fills (the dims, and the menus' vertical
 		 * gradient, at most 16 texels wide): a picture is drawn texel for
-		 * texel, so wider bounds would shift it (the loading screen). */
+		 * texel, so wider bounds would shift it (the loading screen). A
+		 * two player split screen's view is 240 high, and its pause
+		 * menu's dim covers that (#1419). */
 		boolean widen_to_screen =
 			bounds.x0 <= 0 && bounds.y0 <= 0 &&
-			bounds.x1 >= 640 && bounds.y1 >= 480 &&
+			bounds.x1 >= 640 && (bounds.y1 >= 480 || (local_player_count() > 1 && bounds.y1 >= 240)) &&
 			bitmap->width <= 16 &&
 			halo_screen_width() > 640;
 
@@ -9551,7 +9665,12 @@ static void widget_instance_render_recursive(
 				(widget->type == _ui_widget_type_spinner_list ||
 				widget->type == _ui_widget_type_column_list);
 #ifndef HALO_XBOX_CONSOLE
-			child_offset.x = (short)(child_offset.x - ui_widget_port_key_cap_shift(widget, child));
+			child_offset.x = (short)(child_offset.x - ui_widget_port_key_cap_shift(widget, child, FALSE));
+			/* (a text with a key cap in a gap of its own: the gap widened
+			by as much, widget_instance_render_text_box) */
+			ui_widget_port_key_cap_gap_widget = child;
+			ui_widget_port_key_cap_gap = child->type == _ui_widget_type_text_box ?
+				ui_widget_port_key_cap_shift(widget, child, TRUE) : 0;
 #endif
 			widget_instance_render_recursive(
 				child,
@@ -9559,6 +9678,10 @@ static void widget_instance_render_recursive(
 				child_offset,
 				focus,
 				use_nifty_plasma_fx);
+#ifndef HALO_XBOX_CONSOLE
+			ui_widget_port_key_cap_gap_widget = NULL;
+			ui_widget_port_key_cap_gap = 0;
+#endif
 		}
 	}
 

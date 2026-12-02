@@ -26,7 +26,8 @@ many of their shaders and programs as PREP_LOADING_BUDGET allows:
   shader cache (xgpu_shader_cache.c) as a draw's would.
 - bgfx: each shader handed to the compiler threads (bg_shader_get), and each
   pair made a program once both are made (bg_program_get); what they make is
-  kept in bgfx's cache folder as before.
+  kept in bgfx's cache folder as before. A shader a draw in play waits for
+  goes ahead of those still queued (bg_shader_hurry).
 
 bgfx's backends make a pipeline (the pair with a draw's blend, depth and
 target) only at a draw: the map's first frame is drawn first, unseen, through
@@ -274,21 +275,37 @@ static void prep_vertex_program_made(struct vertex_shader_object *object)
 	prep.objects[prep.object_count++] = object;
 }
 
-static struct vertex_shader_object *prep_vertex_program(unsigned long long code_hash)
+/* whether a game program is a key's: its code, and on OpenGL its packed
+normals, which its shader unpacks (two programs of the same code read from
+different vertex formats are two shaders there; bgfx unpacks them as it
+stages the vertices, bg_vertex_element) */
+static BOOL prep_vertex_program_is(const struct vertex_shader_object *object, const struct xgpu_program_key *recorded)
+{
+	if (object->code_hash != recorded->vertex_code)
+		return FALSE;
+#ifdef HALO_BGFX
+	if (bg_active())
+		return TRUE;
+#endif
+	return (recorded->flags & _xgpu_key_immediate_bit) || object->packed_mask == recorded->packed_mask;
+}
+
+static struct vertex_shader_object *prep_vertex_program(const struct xgpu_program_key *recorded)
 {
 	static unsigned long last;
 	unsigned long index;
 
-	if (last < prep.object_count && prep.objects[last]->code_hash == code_hash)
+	if (last < prep.object_count && prep_vertex_program_is(prep.objects[last], recorded))
 		return prep.objects[last];
 	for (index = 0; index < prep.object_count; index++)
 	{
-		if (prep.objects[index]->code_hash == code_hash)
+		if (prep_vertex_program_is(prep.objects[index], recorded))
 		{
 			last = index;
 			return prep.objects[index];
 		}
 	}
+	/* (none of this machine's: its draws make it) */
 	return NULL;
 }
 
@@ -409,7 +426,7 @@ static void prep_gl_take(struct prep_pending *pending, BOOL linked)
 /* a key's shaders and program started; FALSE if it has none to make */
 static BOOL prep_start(const struct xgpu_program_key *recorded)
 {
-	struct vertex_shader_object *object = prep_vertex_program(recorded->vertex_code);
+	struct vertex_shader_object *object = prep_vertex_program(recorded);
 	struct nv2a_pixel_shader_key key = recorded->pixel;
 	BOOL immediate = (recorded->flags & _xgpu_key_immediate_bit) != 0;
 	BOOL lit = (recorded->flags & _xgpu_key_lit_bit) != 0;
@@ -429,8 +446,9 @@ static BOOL prep_start(const struct xgpu_program_key *recorded)
 #endif
 	memset(&pending, 0, sizeof(pending));
 	/* (as prepare_draw draws it here: the Light effects' form only of a
-	program they light, per-pixel lighting only where it is on) */
-	if (plasma && (!object->plasma_model || object->plasma_lighting_failed))
+	program they light while one of their settings is on, per-pixel
+	lighting only where it is on) */
+	if (plasma && (!object->plasma_model || object->plasma_lighting_failed || !plasma_model_lighting_on()))
 	{
 		plasma = FALSE;
 		key.plasma_model = 0;

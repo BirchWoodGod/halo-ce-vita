@@ -575,7 +575,6 @@ void xgpu_shader_key_writer_close(struct xgpu_shader_key_writer *writer)
 
 /* ---------- the stock maps' list */
 
-#ifndef XGPU_SHADER_KEYS_TEST
 #include "zlib_prefixed.h"
 
 /* (tools/embed_assets.py's: the list deflated, and its size inflated) */
@@ -612,7 +611,5 @@ const char *xgpu_shader_keys_stock(unsigned long *size)
 	*size = text_size;
 	return text;
 }
-
-#endif
 
 #endif

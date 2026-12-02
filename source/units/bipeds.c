@@ -282,6 +282,7 @@ symbols in this file:
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_player.h" /* port: port/linux/game/stubbs_player.c */
 #include "halo_perf_log.h" /* port: console.perf_log */
+#include "opensauce.h" /* port: port/linux/game/opensauce_map.c */
 
 /* port: port/linux/game/network_objects.c's (a client deletes the host's
 objects on the host's word alone) */
@@ -1909,8 +1910,12 @@ static boolean biped_jump(
 					0,
 					struct game_globals_player_information);
 
+			/* port: an OpenSauce map may ask for the stun jumping penalty
+			Halo's own code passes over for the turning one (opensauce_map.c);
+			any other map's jump is cut by the turning one, as Halo's is */
 			jump_magnitude *=
-				1.f - biped->unit.body_stun*player_information->stun_turning_penalty;
+				1.f - biped->unit.body_stun*(opensauce_map_stun_jumping_penalty() ?
+					player_information->stun_jumping_penalty : player_information->stun_turning_penalty);
 		}
 		/* port: MCC's host-approved jump also applies to client prediction. */
 		if ((cheat.super_jump || mcc_script_effect_enabled(MCC_EFFECT_SUPER_JUMP)) && biped->unit.player_index!=NONE)
@@ -1979,6 +1984,8 @@ static void biped_update_dead(
 		biped->biped.limp_body_current_relaxation_iterations <
 			biped->biped.limp_body_max_relaxation_iterations)
 	{
+		/* port: counted for the perf log (halo_perf_log.h) */
+		HALO_PERF_COUNT(_halo_perf_bipeds_limp_relaxing, 1);
 		if (!debug_biped_limp_body_disable)
 			biped_limp_noodle_relax_nodes_onto_environment(biped_index);
 		biped_verify_object_vectors(biped_index, "post-limp-noodle");

@@ -78,6 +78,11 @@ void host_touch_scene(int scene)
 	(void)scene;
 }
 
+int host_touch_overlay_open(void)
+{
+	return 0;
+}
+
 void host_gesture_insets(int *insets)
 {
 	insets[0] = insets[1] = insets[2] = insets[3] = 0;
@@ -1050,6 +1055,13 @@ void host_touch_scene(int scene)
 	touch_scene = scene;
 	/* (a controller connecting changes it too) */
 	[overlay sceneChanged];
+}
+
+/* whether the overlay's Options or layout editor is open, to pause the
+game: never, this overlay has neither */
+int host_touch_overlay_open(void)
+{
+	return 0;
 }
 
 /* the system's gesture insets (left, top, right, bottom) for the menus'

@@ -265,6 +265,23 @@ boolean ce_map_loaded_unchanged(void);
 hashed (ce_resources.c) */
 void ce_resources_digest(byte const digest[CE_DIGEST_SIZE]);
 
+/* A map's checksum as Halo PC computes it: the CRC-32 of its structure BSPs
+(in the scenario's order), its model data and its tag data, as the map
+file holds them (c20's map checksum; Invader's calculate_map_crc and MEK's
+map_crc32_calculator.py, GPL-3.0, describe the same rule). The header's
+own value is whatever the tool that wrote the map put there, and map tools
+can set it to anything. ce_map_crc32_add adds size bytes to a CRC begun at
+0 (zlib's crc32 rule: the result of each call is the CRC-32 of everything
+added so far; zlib's own, the port's copy). ce_map_checked_crc32 gives the computed one of the map open in the form
+Halo's tools write it in the header (the CRC-32 without its final
+inversion: zlib's, every bit flipped), FALSE when it was not computed (the
+original Xbox, CE_MAP_HASHED) */
+unsigned long ce_map_crc32_add(unsigned long crc, void const *data, unsigned long size);
+boolean ce_map_checked_crc32(unsigned long *crc);
+/* (a map opened unchecked, on a 64 MB console: cache_files_windows.c) the
+map open's checksum not known, rather than the last checked map's */
+void ce_map_checked_crc32_forget(void);
+
 /* whether the map open changed since it was checked (a load found so): it
 is opened, and checked, again (cache_files_windows.c) */
 boolean ce_map_check_stale(void);
@@ -326,8 +343,9 @@ void ce_model_data_end(struct ce_model_data *data);
 
 /* the model data's SHA-256: of it whole, or read through its first window
 (begun: ce_model_data_begin), which is then moved on; FALSE if it could
-not all be read */
-boolean ce_model_data_digest(struct ce_model_data *data, byte digest[CE_DIGEST_SIZE]);
+not all be read. With crc, the bytes are also added to *crc
+(ce_map_crc32_add) */
+boolean ce_model_data_digest(struct ce_model_data *data, byte digest[CE_DIGEST_SIZE], unsigned long *crc);
 
 #endif
 

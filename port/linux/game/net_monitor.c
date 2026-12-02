@@ -554,12 +554,6 @@ static void monitor_window_write(
 
 /* ---------- the hooks */
 
-int net_monitor_active(
-	void)
-{
-	return monitor.state != _monitor_off;
-}
-
 /* (counting from the join on: what the host sends as the machine joins
 too) */
 static boolean monitor_counting(

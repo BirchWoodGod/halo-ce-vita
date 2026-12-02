@@ -18,6 +18,7 @@ it). Only those files are written, and only where the game reads them:
 
   maps\*.yelo, bitmaps.map, sounds.map, loc.map  ->  maps_spv3\
   attract.bik, credits.bik, credits_xbox.bik     ->  maps_spv3\bink\
+  initc.txt, spv33.xml                           ->  maps_spv3\
   chimera\lua\global\init.lua                    ->  lua\spv3\scripts\global\init.lua
   lua\CMT, lua\halo_classes, lua\class, JSON.lua ->  lua\spv3\modules\
 
@@ -239,8 +240,10 @@ static const struct spv3_file spv3_files[] =
 	{ "d8096b06-7088-4cd6-b0c3-e55d2dadb692", "maps_spv3/bink/credits.bik", 110617348UL, 0x67f2c12fUL },
 	{ "710456fb-f49c-4945-b03f-7936e40964b8", "maps_spv3/bink/credits_xbox.bik", 200614260UL, 0xf102124eUL },
 	{ "180dc0b9-2089-442e-a12c-8595099adaa9", "maps_spv3/bitmaps.map", 2061280753UL, 0x07236f48UL },
+	{ "40f670b0-6b8c-4160-819c-48c0fa560012", "maps_spv3/initc.txt", 1342UL, 0x04daa6acUL },
 	{ "ccd0cc64-9d05-422c-b887-0d38689fe2ad", "maps_spv3/loc.map", 923240UL, 0x88201ed7UL },
 	{ "424e27ae-8a3a-4b9c-91f9-14811964f2d0", "maps_spv3/sounds.map", 628546085UL, 0x17cd2b7fUL },
+	{ "a6894342-48ff-406b-9d73-c8c0eeaa2270", "maps_spv3/spv33.xml", 5224UL, 0x53cc011cUL },
 	{ "b9d69ff1-47f7-492f-8c51-888ef33d6816", "maps_spv3/spv3_engine_flood.yelo", 490048803UL, 0x814262b1UL },
 	{ "24165bea-0b06-4805-9d8b-36a92986b88a", "maps_spv3/spv3_engine_spartan.yelo", 455158528UL, 0xe69c3400UL },
 	{ "14c353db-20e9-44f1-a9cb-1f20d50cedaf", "maps_spv3/spv3_lumoria_a.yelo", 489565132UL, 0x44f7c6f8UL },

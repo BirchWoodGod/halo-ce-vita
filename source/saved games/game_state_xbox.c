@@ -922,12 +922,31 @@ boolean game_state_read_persistent_storage_header(
 	long header_size)
 {
 	char path[256];
-	HANDLE file;
-	unsigned long bytes_read;
-	boolean result = FALSE;
 
 	if (!game_state_get_persistent_storage_path(path))
 		return FALSE;
+	return game_state_read_persistent_storage_header_in(path, header, header_size);
+}
+
+/* port: as game_state_read_persistent_storage_header, the saved game in a
+profile's folder given (its path, ending in a backslash or not), not player
+1's active profile's (SPV3's launcher's resume, spv3_mode.c) */
+boolean game_state_read_persistent_storage_header_in(
+	char const *directory,
+	void *header,
+	long header_size)
+{
+	char path[256];
+	HANDLE file;
+	unsigned long bytes_read;
+	boolean result = FALSE;
+	size_t length = directory ? strlen(directory) : 0;
+
+	if (!length || length + sizeof("\\savegame.bin") > sizeof(path))
+		return FALSE;
+	strcpy(path, directory);
+	if (path[length - 1] != '\\')
+		strcat(path, "\\");
 	strcat(path, "savegame.bin");
 	file = CreateFileA(path, GENERIC_READ, 0, NULL, OPEN_EXISTING, 0, NULL);
 	if (file == INVALID_HANDLE_VALUE)

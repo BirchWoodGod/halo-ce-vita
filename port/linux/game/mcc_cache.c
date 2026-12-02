@@ -410,6 +410,9 @@ struct cache_file_tag_header *mcc_cache_tags_load(char const *name, void *header
         runtime->failure,sizeof(runtime->failure));
     if (!mcc_stream) goto failed;
     if (!mcc_package_name(mcc_identity_local_name(name), runtime->level_name)) goto failed;
+    if (identity.flags & ~0x7u)
+        error(_error_silent, "mcc: %s: header flags %08lx have bits this game doesn't know",
+            name ? name : "(unnamed)", (unsigned long)identity.flags);
     /* The virtual streams are disjoint from the on-disk file. */
     problem = "Its file is larger than the MCC loader supports.";
     if (identity.file_length >= 0x50000000u) goto failed;

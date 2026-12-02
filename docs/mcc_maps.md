@@ -1,13 +1,15 @@
 # Halo 1 MCC custom maps
 
-> **In Chupathingy (work in progress).** This work is chester's (and
-> PeterRichardsonGolf's Workshop and sharing parts), from GulchCE. Here MCC
-> maps go in `maps_mcc` beside `maps`, `maps_ce`, `maps_pc` and `maps_md`
-> (GulchCE's `mcc_maps` is read when there is no `maps_mcc`). The MCC menus,
-> MCC pause menus and Steam Workshop listing below are not in Chupathingy
-> yet, and MCC maps play offline only: their network messages and settings
-> are off until they go over Delta. The rest of this page describes the
-> GulchCE work.
+> **Most of this page is GulchCE history.** This work is chester's (and
+> PeterRichardsonGolf's Workshop and sharing parts), from GulchCE, and the
+> rest of the page describes it as it was there. In Chupathingy, MCC maps go
+> in `maps_mcc` beside `maps`, `maps_ce`, `maps_pc` and `maps_md` (GulchCE's
+> `mcc_maps` is read when there is no `maps_mcc`). Since 0.9.1 (in beta),
+> once the player links their Steam account, the Delta Guide's Workshop tab
+> lists, searches and gets Halo 1 maps through our own downloader, and MCC
+> maps play online: hosted and joined from the menus, in split screen,
+> System Link, internet play and on dedicated servers. See
+> [release-notes/0.9.1.md](release-notes/0.9.1.md).
 
 This branch adds an independent loader for modern Halo 1 MCC version-13
 caches and **MCC SINGLEPLAYER** / **MCC MULTIPLAYER** choices in the map
@@ -679,7 +681,8 @@ No Custom Edition implementation was copied or renamed. Generic engine
 operations, including vertex compression and GPU buffer construction, are
 shared. MCC compiles a private namespaced instance of the unchanged generic
 `stb_vorbis` library to decode Ogg; Xbox/CE retain their existing instance. The
-MIT-licensed `port/third_party/bcdec` dependency decodes BC7 and DXT blocks;
+MIT-licensed `port/third_party/bcdec` dependency decodes DXT blocks, and BC7
+blocks go through the renderer's shared decoder (`content_bitmap_format.c`);
 its accompanying license and provenance are retained. This statement does
 not claim the legal two-team meaning of formal clean-room reverse
 engineering.
@@ -2689,8 +2692,8 @@ every skull at false and refused an enable, would not load it.
 
 `port/linux/game/mcc_skulls.c` appends the same 29 globals (28 skulls and
 `force_coop`) to the engine's external global table (after every existing
-entry, so no index a map was compiled with moves), lets an MCC map's scripts set them
-(`mcc_campaign_global_settable`), clears them when a level starts and turns
+entry, so no index a map was compiled with moves), which an MCC map's scripts
+may set as they may any external global, clears them when a level starts and turns
 on the ones `game.mcc_skulls` names (`HALO_MCC_SKULLS`, a comma-separated
 list; the stand-in for MCC's skull menu), and carries them in the campaign
 snapshot (version 7, 776 bytes; older snapshots still restore) so

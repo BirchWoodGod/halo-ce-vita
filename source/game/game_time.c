@@ -92,8 +92,13 @@ enum
 {
 	SOME_LARGE_NUMBER_OF_TICKS = 1000, // 0x03E8
 	/* port: the most ticks a client's frame runs once it has fallen behind
-	(game_time_client_guard_cap) */
+	(game_time_client_guard_cap); a console may run fewer
+	(HALO_CONSOLE_CLIENT_GUARD_TICKS) */
+#ifndef HALO_CONSOLE_CLIENT_GUARD_TICKS
 	GAME_TIME_CLIENT_GUARD_TICKS = 5,
+#else
+	GAME_TIME_CLIENT_GUARD_TICKS = HALO_CONSOLE_CLIENT_GUARD_TICKS,
+#endif
 };
 
 /* ---------- macros */
@@ -479,7 +484,11 @@ Hosts, local games and films never have it. A faster game (an MCC map's
 game speed) is due more ticks a frame at the same frame rate, so the few
 grow with the speed. Five: a client keeps every tick while a tick costs up
 to about 30 ms on the Xbox (five a frame, with the drawing), and a spiral's
-frame of a second becomes about a fifth of one */
+frame of a second becomes about a fifth of one. The original Xbox runs two
+(HALO_CONSOLE_CLIENT_GUARD_TICKS): there a tick that stays over its 33 ms
+(64 ms in a busy second online, #2012) made five a frame a third of a
+second; two make it about a seventh, the world jumping ahead on the host's
+clock in between rather than playing on at a few frames a second */
 static long game_time_client_guard_cap(
 	long ticks_due,
 	long cap,

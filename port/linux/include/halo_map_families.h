@@ -190,9 +190,6 @@ void map_downloaded_mark(char const *map_name);
 map downloader's maps: port/linux/src/map_download.c) */
 void map_downloaded_remember(char const *map_name);
 
-/* whether the first two dwords of a file are an MCC Halo CE map's header
-(cache version 13; every build) */
-boolean map_family_header_is_mcc(unsigned long const *header);
 
 #ifdef HALO_CUSTOM_EDITION
 /* a family's cache version: 609 for Custom Edition's, 7 for HaloMD's and

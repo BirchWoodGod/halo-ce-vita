@@ -43,6 +43,16 @@ for the frames both have, or their last held lines (--settled):
 
     python3 tools/draw_hash.py compare a.log b.log --settled
 
+lists: two draw lists (debug.gpu_draw_list's draw_list command, or
+debug.gpu_trace_frame: a frame's draws a line each, with what the renderer
+did with each), from two renderers or two builds at one camera spot: the
+first draw they differ on, part by part, and how many more do:
+
+    python3 tools/draw_hash.py lists draw-list-opengl.txt draw-list-bgfx.txt
+
+(lines starting with # are a renderer's own notes and are not compared;
+--outcome compares only what each renderer did with each draw).
+
 Like tools/renderer_gate.py, run needs HALO_DATA_ROOT_SCRIPT (a script that
 makes a data root of links to your maps) and Xvfb on Linux; it never needs
 numpy. Documented in docs/renderer-gate.md (Draw hashes).
@@ -247,6 +257,49 @@ def command_compare(arguments):
     return 0 if not counts.get("different") and counts else 1
 
 
+def read_draw_list(path):
+    """a draw list's operations (its # notes left out)"""
+    lines = Path(path).read_text(errors="replace").splitlines()
+    return [line for line in lines if line.strip() and not line.startswith("#")]
+
+
+def split_outcome(line):
+    """a draw list line's description and what the renderer did"""
+    description, _, outcome = line.partition(" -> ")
+    return description, outcome
+
+
+def command_lists(arguments):
+    first, second = read_draw_list(arguments.first), read_draw_list(arguments.second)
+    print(f"{arguments.first}: {len(first)} operations, {sum('-> skipped' in line for line in first)} left out")
+    print(f"{arguments.second}: {len(second)} operations, {sum('-> skipped' in line for line in second)} left out")
+
+    def key(line):
+        return split_outcome(line)[1] if arguments.outcome else line
+
+    differing = [index for index in range(min(len(first), len(second))) if key(first[index]) != key(second[index])]
+    if not differing and len(first) == len(second):
+        print("the same draws, drawn the same way")
+        return 0
+    if differing:
+        index = differing[0]
+        print(f"first difference: operation {index}")
+        print(f"  < {first[index]}")
+        print(f"  > {second[index]}")
+        words_first, words_second = split_outcome(first[index])[0].split(), split_outcome(second[index])[0].split()
+        parts = [f"{a} / {b}" for a, b in zip(words_first, words_second) if a != b]
+        if len(words_first) != len(words_second):
+            parts.append(f"{len(words_first)} / {len(words_second)} words")
+        outcomes = split_outcome(first[index])[1], split_outcome(second[index])[1]
+        if outcomes[0] != outcomes[1]:
+            parts.append(f"{outcomes[0]} / {outcomes[1]}")
+        print("  differs in: " + "; ".join(parts))
+        print(f"{len(differing)} operations differ in all")
+    if len(first) != len(second):
+        print(f"one list is longer: {len(first)} against {len(second)} operations")
+    return 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -273,9 +326,15 @@ def main():
     compare.add_argument("--settled", action="store_true", help="each log's last held line, not frame by frame")
     compare.add_argument("--still", type=int, default=6)
     compare.add_argument("--verbose", action="store_true")
+    lists = commands.add_parser("lists", help="the first draw two draw lists differ on")
+    lists.add_argument("first")
+    lists.add_argument("second")
+    lists.add_argument("--outcome", action="store_true", help="compare only what each renderer did with each draw")
     arguments = parser.parse_args()
     if arguments.command == "run":
         return command_run(arguments)
+    if arguments.command == "lists":
+        return command_lists(arguments)
     return command_compare(arguments)
 
 

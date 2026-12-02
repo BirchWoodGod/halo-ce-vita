@@ -213,3 +213,4 @@ void spv3_mode_note_correction(
 	if (spv3_mode_active())
 		opensauce_survey_note_correction(what);
 }
+

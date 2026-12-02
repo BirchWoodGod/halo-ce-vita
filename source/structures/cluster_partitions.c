@@ -515,6 +515,168 @@ long cluster_partition_get_first_datum(
 	return reference_list_get_next_datum_index(partition->data_reference_data, reference_index);
 }
 
+#ifdef HALO_CONSOLE_COLLISION_CACHES
+/* port: A cluster's list of datums, as cluster_partition_get_cluster_datums
+last read it, kept until a list of its partition changes (a connect, a
+disconnect, the lists forgotten, made again or copied, a game state loaded:
+port_modification_count). A vehicle's mass points ask for the same few
+clusters again and again between two moves (a Banshee's 22, some 110 times a
+tick in b30's fight), and a line of sight or a projectile for the clusters
+it passes through, each walk a reference at a time through the cluster's
+list. The copy is the list in its order. On the tick's thread only
+(collision_caches_tick_thread). 16 lists of up to 256 datums (16 KB of
+statics); on the original Xbox 8 of 128 (4 KB). From Lord BirchWood's Vita
+port (halo-ce-vita fc56313c) */
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef HALO_XBOX_CONSOLE
+#define CLUSTER_DATUMS_CACHE_ENTRIES 8
+#define CLUSTER_DATUMS_CACHE_LENGTH 128
+#else
+#define CLUSTER_DATUMS_CACHE_ENTRIES 16
+#define CLUSTER_DATUMS_CACHE_LENGTH 256
+#endif
+
+static struct
+{
+	struct cluster_partition const *partition;
+	unsigned long changes;
+	short cluster_index;
+	long count;
+	long datums[CLUSTER_DATUMS_CACHE_LENGTH];
+} cluster_datums_cache[CLUSTER_DATUMS_CACHE_ENTRIES];
+static unsigned long cluster_datums_cache_next;
+
+boolean (*collision_caches_tick_thread)(void) = NULL;
+
+static long cluster_partition_walk_cluster_datums(
+	struct cluster_partition const *partition,
+	short cluster_index,
+	long *indices,
+	long maximum)
+{
+	long reference_index = *cluster_partition_get_first_reference((struct cluster_partition *)partition, cluster_index);
+	long count = 0;
+
+	while (reference_index != NONE)
+	{
+		long datum_index = reference_list_get_next_datum_index(partition->data_reference_data, &reference_index);
+
+		if (datum_index == NONE)
+			break;
+		if (count >= maximum)
+			return NONE;
+		indices[count++] = datum_index;
+	}
+
+	return count;
+}
+
+long cluster_partition_get_cluster_datums(
+	struct cluster_partition const *partition,
+	short cluster_index,
+	long *indices,
+	long maximum)
+{
+	boolean usable = !collision_caches_tick_thread || collision_caches_tick_thread();
+	unsigned long slot;
+	long count;
+
+	if (usable)
+	{
+		for (slot = 0; slot < CLUSTER_DATUMS_CACHE_ENTRIES; slot++)
+		{
+			if (cluster_datums_cache[slot].partition == partition &&
+				cluster_datums_cache[slot].cluster_index == cluster_index &&
+				cluster_datums_cache[slot].changes == partition->port_modification_count)
+			{
+				count = cluster_datums_cache[slot].count;
+				if (count > maximum)
+					return NONE;
+				csmemcpy(indices, cluster_datums_cache[slot].datums, count * sizeof(*indices));
+				if (collision_caches_verify())
+				{
+					static long walked[CLUSTER_DATUMS_CACHE_LENGTH];
+
+					collision_caches_verify_count(0, TRUE,
+						cluster_partition_walk_cluster_datums(partition, cluster_index, walked, NUMBEROF(walked)) == count &&
+						!memcmp(walked, indices, count * sizeof(*indices)));
+				}
+				return count;
+			}
+		}
+	}
+	count = cluster_partition_walk_cluster_datums(partition, cluster_index, indices, maximum);
+	if (usable && collision_caches_verify())
+	{
+		collision_caches_verify_count(0, FALSE, TRUE);
+	}
+	if (usable && count != NONE && count <= CLUSTER_DATUMS_CACHE_LENGTH)
+	{
+		slot = cluster_datums_cache_next++ % CLUSTER_DATUMS_CACHE_ENTRIES;
+		cluster_datums_cache[slot].partition = partition;
+		cluster_datums_cache[slot].cluster_index = cluster_index;
+		cluster_datums_cache[slot].changes = partition->port_modification_count;
+		cluster_datums_cache[slot].count = count;
+		csmemcpy(cluster_datums_cache[slot].datums, indices, count * sizeof(*indices));
+	}
+
+	return count;
+}
+
+/* (HALO_COLLISION_CACHES_VERIFY: off on the original Xbox, which has no
+environment) */
+static struct
+{
+	unsigned long asked;
+	unsigned long found;
+	unsigned long differed;
+} collision_caches_counts[2];
+
+boolean collision_caches_verify(
+	void)
+{
+#ifdef HALO_XBOX_CONSOLE
+	return FALSE;
+#else
+	static int verify = -1;
+
+	if (verify < 0)
+	{
+		char const *setting = getenv("HALO_COLLISION_CACHES_VERIFY");
+
+		verify = setting && atoi(setting) != 0;
+	}
+	return verify > 0;
+#endif
+}
+
+void collision_caches_verify_count(
+	short cache,
+	boolean found,
+	boolean same)
+{
+	collision_caches_counts[cache].asked++;
+	if (found)
+	{
+		collision_caches_counts[cache].found++;
+	}
+	if (!same)
+	{
+		collision_caches_counts[cache].differed++;
+		error(_error_silent, "collision caches: a kept %s differs from the one read now",
+			cache ? "table of a cluster's objects" : "list of a cluster's datums");
+	}
+	if (!(collision_caches_counts[cache].asked & 0xFFFF))
+	{
+		error(_error_silent, "collision caches: %s %lu asked for, %lu found kept and read again, %lu differed",
+			cache ? "tables" : "lists", collision_caches_counts[cache].asked, collision_caches_counts[cache].found,
+			collision_caches_counts[cache].differed);
+	}
+}
+#endif
+
 /* ---------- private code */
 
 /* port: Where each reference is in its cluster's list, so a datum leaving

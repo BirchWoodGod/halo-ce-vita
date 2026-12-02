@@ -1007,7 +1007,6 @@ boolean mcc_validation_owns(struct tag_validation *validation)
 {
     return validation && validation == (struct tag_validation *)mcc_validation.active;
 }
-boolean mcc_validation_callback_active(void) { return mcc_validation.active != NULL; }
 void mcc_validation_message(struct tag_validation *validation, boolean refuse, char const *format, va_list arguments)
 {
     char text[384]; vsnprintf(text, sizeof(text), format, arguments);

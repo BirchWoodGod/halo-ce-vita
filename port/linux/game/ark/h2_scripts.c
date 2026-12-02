@@ -117,9 +117,9 @@ long player_index_from_unit_index(long unit_index);
 void device_set_power(long device_index, real power);
 unsigned long long vita_host_time_us(void);
 boolean scripted_show_hud(boolean show);
-void director_script_camera(boolean scripted);
+void scripted_camera_control_from_script(boolean scripted);
 boolean device_set_desired_position(long device_index, real position);
-void scripted_camera_set(short camera_point_index, word transition_time, long relative_object_index);
+void scripted_camera_set_from_script(short camera_point_index, word transition_time, long relative_object_index);
 short scripted_camera_time(void);
 void hs_effect_new(long effect_definition_index, short cutscene_flag_index);
 void hs_effect_new_from_object_marker(long effect_definition_index, long object_index, char const *marker_name);
@@ -2910,7 +2910,7 @@ H2_ALIGN static void camera_control_evaluate(short function_index, long thread_i
 		return;
 	if (!argument_boolean(a, 0))
 		h2_cinematics_camera_stop();
-	director_script_camera(argument_boolean(a, 0));
+	scripted_camera_control_from_script(argument_boolean(a, 0));
 	hs_return(thread_index, 0);
 }
 
@@ -2923,7 +2923,7 @@ H2_ALIGN static void camera_set_evaluate(short function_index, long thread_index
 		return;
 	h2_cinematics_camera_stop();
 	if (argument_short(a, 0) >= 0 && argument_short(a, 0) < global_scenario_get()->cutscene_camera_points.count)
-		scripted_camera_set(argument_short(a, 0), (word)argument_short(a, 1), NONE);
+		scripted_camera_set_from_script(argument_short(a, 0), (word)argument_short(a, 1), NONE);
 	hs_return(thread_index, 0);
 }
 

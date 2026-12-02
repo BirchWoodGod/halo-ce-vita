@@ -5,7 +5,8 @@
     {
       "source": "port/linux/src/xbox_textures.c",
       "append": "tools/tests/host_fuzz/texture_decode/texture_decode_unit.c"
-    }
+    },
+    "port/linux/game/content_bitmap_format.c"
   ],
   "flags": [
     "-std=gnu11"

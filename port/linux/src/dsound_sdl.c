@@ -8,7 +8,9 @@ The game plays nearly everything through DirectSound streams: 16-bit stereo
 PCM (music and other uncompressed sounds) and Xbox ADPCM, mono or stereo, at
 22 or 44 kHz; the loading screen's tones are buffers, played as streams of
 one looping packet (buffers). A packet is decoded to 16-bit PCM when the game submits it, since
-the sound cache may reuse its memory once the packet completes. The mixer
+the sound cache may reuse its memory once the packet completes (with
+HALO_CONSOLE_DECODE_IN_MIXER, an ADPCM stream packet is decoded by the mixer
+a block at a time as it plays it, before it completes: voice_packet_decode). The mixer
 runs on SDL's audio thread; for every voice it resamples to the output rate
 through the Xbox's own low pass (which is how SetFrequency changes pitch;
 resampling) and applies:
@@ -92,8 +94,8 @@ sound - at 1024, up to 2.7 ms of the Switch's game thread for each such call
 in a busy firefight) */
 #define MIX_CHUNK_FRAMES 256
 
-#define XBOX_ADPCM_BLOCK_BYTES 36
-#define XBOX_ADPCM_BLOCK_SAMPLES 64
+#define XBOX_ADPCM_BLOCK_BYTES CONTENT_XBOX_ADPCM_BLOCK_BYTES
+#define XBOX_ADPCM_BLOCK_SAMPLES CONTENT_XBOX_ADPCM_BLOCK_SAMPLES
 
 /* the resampler (resampling) */
 #define RESAMPLER_ZERO_CROSSINGS 16
@@ -147,6 +149,13 @@ struct voice_packet
 	short *samples;           /* interleaved, source channel count */
 	unsigned long frames;
 	BOOL finished;            /* played out by the mixer, not yet completed */
+#ifdef HALO_CONSOLE_DECODE_IN_MIXER
+	/* the frames of samples decoded so far: an ADPCM stream packet's are
+	decoded by the mixer a block at a time as it reaches them, samples
+	NULL until its first (voice_packet_decode); every other packet's are
+	all its frames */
+	unsigned long decoded_frames;
+#endif
 };
 
 struct sdl_stream
@@ -415,21 +424,65 @@ between channels; 64 samples per channel. The header's sample is the block's
 first, and the nibbles code the 63 after it: the 64th nibble only pads the
 block (the maps' sounds always have 0 there), and decoding it in place of the
 header's sample put a wrong sample in every 64, a buzz at 344 Hz in 22 kHz
-sounds. */
-static short *decode_adpcm(const unsigned char *source, unsigned long size, unsigned long channels,
-	unsigned long *frame_count)
+sounds. The block decoder is content_audio.c's (content_xbox_adpcm_decode),
+the hit tone's too; the consoles' below is the same loop from tables. */
+#ifdef HALO_CONSOLE_DECODE_IN_MIXER
+/* IMA ADPCM's expansion from tables (HALO_CONSOLE_DECODE_IN_MIXER): the
+difference each nibble makes at each step index and the step index it leads
+to, worked out once with content_ima_expand's own integer arithmetic
+(content_audio.c), so the samples are the same. From Lord BirchWood's Vita
+port, where it halved a packet's decode on a Pi 4 */
+static int ima_difference_table[89][16];
+static unsigned char ima_next_index_table[89][16];
+static BOOL ima_tables_built;
+
+static void ima_build_tables(void)
+{
+	int index, nibble;
+
+	if (ima_tables_built)
+		return;
+	for (index = 0; index < 89; index++)
+	{
+		for (nibble = 0; nibble < 16; nibble++)
+		{
+			int step = content_ima_steps[index];
+			int difference = step >> 3;
+			int next = index + content_ima_changes[nibble];
+
+			if (nibble & 1) difference += step >> 2;
+			if (nibble & 2) difference += step >> 1;
+			if (nibble & 4) difference += step;
+			if (nibble & 8) difference = -difference;
+			if (next < 0) next = 0;
+			if (next > 88) next = 88;
+			ima_difference_table[index][nibble] = difference;
+			ima_next_index_table[index][nibble] = (unsigned char)next;
+		}
+	}
+	ima_tables_built = TRUE;
+}
+
+static inline int ima_expand_table(int nibble, int *predictor, int *index)
+{
+	int value = *predictor + ima_difference_table[*index][nibble];
+
+	if (value > 32767) value = 32767;
+	if (value < -32768) value = -32768;
+	*predictor = value;
+	*index = ima_next_index_table[*index][nibble];
+	return value;
+}
+
+/* blocks [first, end) of an Xbox ADPCM packet into samples, which hold the
+whole packet's (a block is decoded from its own header alone) */
+static void decode_adpcm_blocks(const unsigned char *source, unsigned long channels, short *samples,
+	unsigned long first, unsigned long end)
 {
 	unsigned long block_bytes = XBOX_ADPCM_BLOCK_BYTES * channels;
-	unsigned long blocks = size / block_bytes;
-	short *samples = malloc((blocks ? blocks : 1) * XBOX_ADPCM_BLOCK_SAMPLES * channels * sizeof(short));
 	unsigned long block, channel;
 
-	if (!samples)
-	{
-		*frame_count = 0;
-		return NULL;
-	}
-	for (block = 0; block < blocks; block++)
+	for (block = first; block < end; block++)
 	{
 		const unsigned char *data = source + block * block_bytes;
 		short *output = samples + block * XBOX_ADPCM_BLOCK_SAMPLES * channels;
@@ -451,13 +504,44 @@ static short *decode_adpcm(const unsigned char *source, unsigned long size, unsi
 					/* nibble n codes sample n + 1 */
 					unsigned long sample = group * 8 + byte * 2 + 1;
 
-					output[sample * channels + channel] = (short)content_ima_expand(nibbles[byte] & 0xf, &predictor, &index);
+					output[sample * channels + channel] = (short)ima_expand_table(nibbles[byte] & 0xf, &predictor, &index);
 					if (sample + 1 < XBOX_ADPCM_BLOCK_SAMPLES)
-						output[(sample + 1) * channels + channel] = (short)content_ima_expand(nibbles[byte] >> 4, &predictor, &index);
+						output[(sample + 1) * channels + channel] = (short)ima_expand_table(nibbles[byte] >> 4, &predictor, &index);
 				}
 			}
 		}
 	}
+}
+#endif
+
+static short *decode_adpcm(const unsigned char *source, unsigned long size, unsigned long channels,
+	unsigned long *frame_count)
+{
+	unsigned long block_bytes = XBOX_ADPCM_BLOCK_BYTES * channels;
+	unsigned long blocks = size / block_bytes;
+	short *samples = malloc((blocks ? blocks : 1) * XBOX_ADPCM_BLOCK_SAMPLES * channels * sizeof(short));
+#ifndef HALO_CONSOLE_DECODE_IN_MIXER
+	unsigned long block, channel;
+#endif
+
+	if (!samples)
+	{
+		*frame_count = 0;
+		return NULL;
+	}
+#ifdef HALO_CONSOLE_DECODE_IN_MIXER
+	ima_build_tables();
+	decode_adpcm_blocks(source, channels, samples, 0, blocks);
+#else
+	for (block = 0; block < blocks; block++)
+	{
+		for (channel = 0; channel < channels; channel++)
+		{
+			content_xbox_adpcm_decode(source + block * block_bytes, (int)channels, (int)channel,
+				samples + block * XBOX_ADPCM_BLOCK_SAMPLES * channels + channel, (long)channels);
+		}
+	}
+#endif
 	*frame_count = blocks * XBOX_ADPCM_BLOCK_SAMPLES;
 	return samples;
 }
@@ -1227,6 +1311,35 @@ static float packet_sample(const struct voice_packet *packet, unsigned long fram
 	return packet->samples[frame * channels + channel] * (1.0f / 32768.0f);
 }
 
+#ifdef HALO_CONSOLE_DECODE_IN_MIXER
+/* an ADPCM stream packet decoded through frame end at least, a whole block
+at a time from where it got to, on the mixer's thread with the lock held
+(take_frame): its samples made at its first. stream_process left it to the
+mixer, as the game's thread (on a console, the tick's) queued tens of
+packets a frame in a fight; its memory is the sound cache's, which the game
+keeps until the packet completes, after the mixer has played it. A packet
+whose samples can't be had has no frames, as stream_process gave it */
+static void voice_packet_decode(const struct sdl_stream *stream, struct voice_packet *packet, unsigned long end)
+{
+	unsigned long first, last;
+
+	if (!packet->samples)
+	{
+		ima_build_tables();
+		packet->samples = malloc(packet->frames * stream->channels * sizeof(short));
+		if (!packet->samples)
+		{
+			packet->frames = 0;
+			return;
+		}
+	}
+	first = packet->decoded_frames / XBOX_ADPCM_BLOCK_SAMPLES;
+	last = (end + XBOX_ADPCM_BLOCK_SAMPLES - 1) / XBOX_ADPCM_BLOCK_SAMPLES;
+	decode_adpcm_blocks((const unsigned char *)packet->packet.pvBuffer, stream->channels, packet->samples, first, last);
+	packet->decoded_frames = last * XBOX_ADPCM_BLOCK_SAMPLES;
+}
+#endif
+
 /* the voice's next frame, finishing the packets it passes; FALSE once they
 run out */
 static BOOL take_frame(struct sdl_stream *stream, float *frame)
@@ -1248,6 +1361,10 @@ static BOOL take_frame(struct sdl_stream *stream, float *frame)
 		}
 		if (!packet)
 			return FALSE;
+#ifdef HALO_CONSOLE_DECODE_IN_MIXER
+		if (stream->cursor < packet->frames && stream->cursor >= packet->decoded_frames)
+			voice_packet_decode(stream, packet, stream->cursor + 1);
+#endif
 		if (stream->cursor < packet->frames)
 		{
 			frame[0] = packet_sample(packet, stream->cursor, 0, stream->channels);
@@ -2382,6 +2499,9 @@ static void audio_start(void)
 	if (audio_started)
 		return;
 	audio_started = TRUE;
+#ifdef HALO_CONSOLE_DECODE_IN_MIXER
+	ima_build_tables();
+#endif
 	master_volume = (float)config_real("audio.volume");
 	output_loudness_read();
 	reverb_enabled = config_boolean("audio.reverb");
@@ -2569,10 +2689,24 @@ static HRESULT STDMETHODCALLTYPE stream_process(IDirectSoundStream *object, LPCX
 	(void)output;
 	if (!input)
 		return E_INVALIDARG;
+#ifdef HALO_CONSOLE_DECODE_IN_MIXER
+	/* (an ADPCM packet's samples are made by the mixer as it plays it:
+	voice_packet_decode. Its frames are counted from its size as the
+	decoder counts them. A PCM packet is copied here as before: a proximity
+	voice's (dsound_voice_submit) is the caller's, gone once it returns) */
+	if (stream->adpcm)
+	{
+		samples = NULL;
+		frames = input->dwMaxSize / (XBOX_ADPCM_BLOCK_BYTES * stream->channels) * XBOX_ADPCM_BLOCK_SAMPLES;
+	}
+	else
+		samples = decode_pcm(input->pvBuffer, input->dwMaxSize, stream->channels, &frames);
+#else
 	/* decode outside the lock */
 	samples = stream->adpcm ?
 		decode_adpcm(input->pvBuffer, input->dwMaxSize, stream->channels, &frames) :
 		decode_pcm(input->pvBuffer, input->dwMaxSize, stream->channels, &frames);
+#endif
 	mixer_lock_take();
 	if (stream->packet_count == MAXIMUM_STREAM_PACKETS)
 	{
@@ -2583,7 +2717,12 @@ static HRESULT STDMETHODCALLTYPE stream_process(IDirectSoundStream *object, LPCX
 	entry = &stream->packets[(stream->packet_head + stream->packet_count) % MAXIMUM_STREAM_PACKETS];
 	entry->packet = *input;
 	entry->samples = samples;
+#ifdef HALO_CONSOLE_DECODE_IN_MIXER
+	entry->frames = samples || stream->adpcm ? frames : 0;
+	entry->decoded_frames = samples ? entry->frames : 0;
+#else
 	entry->frames = samples ? frames : 0;
+#endif
 	entry->finished = FALSE;
 	if (input->pdwStatus)
 		*input->pdwStatus = XMEDIAPACKET_STATUS_PENDING;
@@ -3149,6 +3288,11 @@ HRESULT WINAPI IDirectSoundBuffer_SetBufferData(LPDIRECTSOUNDBUFFER buffer, LPVO
 	memset(entry, 0, sizeof(*entry));
 	entry->samples = samples;
 	entry->frames = samples ? frames : 0;
+#ifdef HALO_CONSOLE_DECODE_IN_MIXER
+	/* (a buffer's data is decoded whole here, as before: the game may let
+	its memory go) */
+	entry->decoded_frames = entry->frames;
+#endif
 	record->packet_head = 0;
 	record->packet_count = samples ? 1 : 0;
 	record->cursor = 0;

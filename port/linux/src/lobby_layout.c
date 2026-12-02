@@ -43,17 +43,6 @@ static int clamp(int value, int low, int high)
 	return value < low ? low : value > high ? high : value;
 }
 
-int lobby_rect_overlap(struct lobby_rect a, struct lobby_rect b)
-{
-	return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-}
-
-int lobby_rect_inside(struct lobby_rect inner, struct lobby_rect outer)
-{
-	return inner.x >= outer.x && inner.y >= outer.y && inner.x + inner.width <= outer.x + outer.width &&
-		inner.y + inner.height <= outer.y + outer.height;
-}
-
 static struct lobby_rect rect(float x, float y, float width, float height)
 {
 	struct lobby_rect r;
@@ -95,8 +84,10 @@ int lobby_layout_compute(const struct lobby_layout_inputs *inputs, struct lobby_
 
 	memset(layout, 0, sizeof(*layout));
 	layout->margin = (width - 640) * 0.5f;
-	left = -layout->margin + EDGE;
-	right = 640 + layout->margin - EDGE;
+	/* (the pieces in the middle 640, as every other menu has them; the band
+	and the bar alone reach the widescreen margins, #1353) */
+	left = EDGE;
+	right = 640 - EDGE;
 	content = right - left;
 	layout->band = rect(-layout->margin, 0, width, LOBBY_LAYOUT_BAND_BOTTOM);
 	/* (the bar to the screen's bottom) */
