@@ -1683,6 +1683,10 @@ static const struct config_setting config_settings[] =
 	{ "mpbots.vehicles", _config_boolean, "true", "HALO_MPBOTS_VEHICLES", _environment_value, _platform_all,
 		"The bots drive and ride the map's vehicles (Warthogs, Ghosts and\n"
 		"Scorpions) to goals a long way off; false keeps them on foot." },
+	{ "mpbots.routes", _config_string, "\"direct\"", "HALO_MPBOTS_ROUTES", _environment_value, _platform_all,
+		"The ways the bots go to their goals: \"direct\" (the shortest way),\n"
+		"\"lanes\" (the attackers spread over the map's side lanes, flanking) or\n"
+		"\"mixed\" (most direct, a few on the side lanes)." },
 #endif
 #ifdef HALO_PORT_VOICE
 	/* ---- voice chat in games you host (port/linux/game/voice_game.c) */
@@ -5199,6 +5203,7 @@ static const struct
 #if HALO_MPBOTS
 	{ "mpbots.skill", { "easy", "normal", "heroic", "legendary", NULL }, "\"normal\"" },
 	{ "mpbots.teams", { "even", "against", NULL }, "\"even\"" },
+	{ "mpbots.routes", { "direct", "lanes", "mixed", NULL }, "\"direct\"" },
 #endif
 	/* (the log line for another word is config_tuning_apply's, which uses the default) */
 	{ "tuning.preset", { "retail", "lan-party", "potato", NULL }, NULL },

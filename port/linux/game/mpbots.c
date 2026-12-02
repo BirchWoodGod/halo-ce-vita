@@ -188,6 +188,29 @@ What a bot does each tick, in a player's terms:
   wall between them when there is one; the enemy's shields down, it pushes
   in. debug.txt's play line has the times it backed off, the seconds behind
   cover and pushing.
+- Roles, routes and vantage points (port: mpbots_roles.c, mpbots_routes.c
+  and mpbots_vantage.c, steering the bot through mpbots_tactics.h's hooks
+  here: its goal, its searches' goal, its look and its fight). Each team's
+  bots have roles by gametype and team size: in CTF with four or more every
+  third a defender, about its own flag stand (its posts in turn: the stand,
+  a spot near it that sees it, the way out), and a sniper; in King of the
+  Hill likewise a defender over the hill from a vantage point; a sniper in
+  Oddball and Slayer (roamers there); the rest attackers. Bot routes
+  (mpbots.routes): Direct, the default, is the bots as before - everyone the
+  shortest way, down the middle; Lanes spreads each team's attackers over
+  the direct route and the map's two side lanes in turn, Mixed every third
+  of them on a side lane: such a bot on foot to a goal a long way off
+  searches its way to its lane's next waypoint first, and gives the lane up
+  when it finds no way there. Vantage points: a sniper, a bot holding a
+  precision weapon (mpbots_weapon_precision, from the weapon's tag: a sniper
+  rifle; a pistol, a lighter liking, one near; a rocket launcher), and
+  King's defenders hold one a while (a third of a team at once, half with
+  sniper rifles), looking from one place it sees to another, and leave it
+  when an enemy comes near, when out of ammunition, hurt, when the weapon is
+  dropped or swapped, when the flag or the ball comes first, or after a
+  while. The lanes and the vantage points are found as each game's bots
+  first tick, a bounded step a tick (the map's walkable surfaces as a graph,
+  the AI's sight test), and logged.
 
 Skill (mpbots.skill): easy, normal, heroic, legendary - Normal's own numbers
 scaled by the level's difficulty table as Halo CE's campaign scales its
@@ -195,6 +218,13 @@ actors (mpbots_skill_normal's note): how soon it reacts, how large its aim
 error is and how fast that settles, how fast it turns, how tight its shots
 must be before it fires, its bursts and pauses, grenades and blows, and its
 damage to players and how much players' damage hurts it.
+
+Squads (port, team games: mpbots_squads.c): two attackers or roamers to a
+squad, on one lane; in CTF an attacker ahead of its partner holds for it
+before the enemy base, so the two go in together; in Slayer the second
+follows its leader; the enemies a bot sees are called out to its team,
+drawing their fire (and Slayer's roamers near); and only the flag carrier's
+partner and the two bots nearest it escort it.
 
 The simulation: a bot decides from the game state at the tick and its own
 random numbers (seeded per bot and game), so the bots do the same in two
@@ -219,8 +249,9 @@ port: and its moves line: the times a bot stood stuck and what was before
 it, the powerups gone for and taken, the bodies restored, the ladders and
 their climbs, the teleporters' shortcuts weighed, taken, gone through, failed
 and dropped (and the bots sent as the last way or by chance), with its
-teleporters line (each teleporter's bots sent and failures). The map's
-teleporters are logged once.
+teleporters line (each teleporter's bots sent and failures); and its tactics
+line (mpbots_roles.c): the lanes taken and given up, the vantage points held
+and left, the defenders' posts. The map's teleporters are logged once.
 */
 
 #include "halo_port_features.h"
@@ -263,7 +294,7 @@ teleporters are logged once.
 #include "cache/cache_files.h"
 
 #include "mpbots.h"
-
+#include "mpbots_tactics.h"
 #include "ai_nav.h"
 
 #include <math.h>
@@ -305,19 +336,6 @@ boolean unit_get_seat_entrance_point(long unit_index, long target_unit_index, sh
 	real_point3d *entry_position, real_point3d *exit_position, real_point3d *seat_transform);
 
 /* ---------- constants */
-
-/* what kind of a precision weapon the bot holds (mpbots_weapon_precision,
-from the weapon's tag) */
-enum
-{
-	_mpbots_precision_none = 0,
-	/* a zoom and a bullet (the pistol) */
-	_mpbots_precision_mid,
-	/* a scope and a bullet (the sniper rifle) */
-	_mpbots_precision_long,
-	/* a zoom and one slow projectile (the rocket launcher) */
-	_mpbots_precision_heavy,
-};
 
 #define MPBOTS_PI 3.14159265f
 #define MPBOTS_DEGREES (MPBOTS_PI / 180.0f)
@@ -2221,7 +2239,8 @@ static real mpbots_weapon_keep(long weapon_index)
 	return (real)mpbots_weapon_value(weapon->definition_index) + (mpbots_weapon_power(weapon->definition_index) ? 3.0f : 0.0f);
 }
 
-static short mpbots_weapon_precision(long weapon_index)
+/* port: (mpbots_tactics.h) */
+short mpbots_weapon_precision(long weapon_index)
 {
 	return weapon_index != NONE ? mpbots_weapon_kind(weapon_get(weapon_index)->definition_index)->precision :
 		_mpbots_precision_none;
@@ -3292,6 +3311,8 @@ void mpbots_initialize_for_new_map(void)
 		mpbots_globals.bots[index].ride_vehicle_index = NONE;
 	}
 	mpbots_helper.helper_us = 0;
+	/* port: (the routes, vantage points and roles: mpbots_tactics.h) */
+	mpbots_tactics_initialize_for_new_map();
 	/* port: (the regions and hops: ai_nav.c) */
 	ai_nav_reset();
 	for (index = 0; index < MPBOTS_MAXIMUM; index++)
@@ -3309,6 +3330,7 @@ void mpbots_dispose_from_old_map(void)
 	mpbots_paths.learned_count = 0;
 	mpbots_globals.map_ready = FALSE;
 	mpbots_map_generation++;
+	mpbots_tactics_dispose_from_old_map();
 	ai_nav_map_reset();
 }
 
@@ -3599,6 +3621,13 @@ static void mpbots_search_ask(struct mpbots_bot *bot, long unit_index)
 		search->purpose = _mpbots_search_for_hop;
 		search->goal_point = ai_nav_hop_get(bot->hop_index)->entrance;
 		search->goal_surface_index = ai_nav_hop_get(bot->hop_index)->entrance_surface_index;
+	}
+	/* port: Bot routes Lanes or Mixed (mpbots_routes.c): on foot, to the
+	waypoint of the bot's lane on its way */
+	else if (vehicle_index == NONE && (bot->goal_kind == _mpbots_goal_objective || bot->goal_kind == _mpbots_goal_roam ||
+		bot->goal_kind == _mpbots_goal_enemy))
+	{
+		mpbots_routes_search_goal(search->bot_index, &start, &search->goal_point, &search->goal_surface_index);
 	}
 	search->asked_tick = game_time_get();
 	search->goal_serial = bot->goal_serial;
@@ -4032,6 +4061,7 @@ static void mpbots_shortcut_weigh(struct mpbots_bot *bot, struct mpbots_search *
 {
 	struct path_state const *state = &search->state_memory;
 	long bot_index = (long)(bot - mpbots_globals.bots);
+	struct mpbots_tactics_bot const *tactics = &mpbots_tactics_bots[bot_index];
 	long now = game_time_get(), index, best = NONE;
 	real walk, best_through = REAL_MAX, best_entrance = 0.0f;
 	boolean best_known = FALSE;
@@ -4042,11 +4072,13 @@ static void mpbots_shortcut_weigh(struct mpbots_bot *bot, struct mpbots_search *
 	{
 		return;
 	}
-	/* (the search went to the goal itself; a bot fresh from its base with a
+	/* (the search went to the goal itself, not a lane's waypoint; never a
+	defender, nor a bot on a side lane; a bot fresh from its base with a
 	vehicle about weighs them once the vehicles are weighed, its base's
 	first: mpbots_vehicle_consider, a teleporter beside its flag taken at once
 	would leave them all behind - Blood Gulch's) */
-	if (mpbots_distance3d(&search->goal_point, &bot->goal_point) > 0.5f ||
+	if (mpbots_distance3d(&search->goal_point, &bot->goal_point) > 0.5f || tactics->role == _mpbots_role_defender ||
+		(tactics->lane != 0 && !tactics->lane_given_up) ||
 		(now - bot->spawn_tick < TICKS_PER_SECOND * MPBOTS_VEHICLE_FRESH_SECONDS && mpbots_shortcut_vehicle_near(&search->start_point)))
 	{
 		return;
@@ -4533,6 +4565,10 @@ static void mpbots_search_take(struct mpbots_bot *bot, boolean alive)
 			if (getenv("HALO_MPBOT_PATH_LOG"))
 				mpbots_search_log_failure(bot, search, reached);
 		}
+		/* port: (a lane's waypoint or a vantage point it finds no way to:
+		given up, a new search) */
+		if (mpbots_tactics_search_answer(search->bot_index, &search->goal_point, reached, state->heap_count <= 1))
+			bot->path.valid = FALSE;
 		/* (an item it finds no way to: another, and not this one a while) */
 		if (bot->goal_kind == _mpbots_goal_item && !reached && !bot->via_teleporter)
 		{
@@ -4639,7 +4675,7 @@ struct mpbots_target_candidate
 FALSE for one out of reach or view, or not an enemy */
 static boolean mpbots_target_score(struct mpbots_bot *bot, struct player_datum *player, struct player_datum *other,
 	long player_index, real_point3d const *eye, struct mpbots_skill_definition const *skill, boolean hurt,
-	struct mpbots_target_candidate *candidate)
+	real sight_scale, struct mpbots_target_candidate *candidate)
 {
 	struct object_datum *object;
 	struct unit_datum *other_unit;
@@ -4655,7 +4691,7 @@ static boolean mpbots_target_score(struct mpbots_bot *bot, struct player_datum *
 	candidate->point = object->object.bounding_sphere_center;
 	distance = mpbots_distance3d(eye, &candidate->point);
 	/* (port: further through a scope at a vantage point: mpbots_tactics.h) */
-	reach = skill->sight_distance;
+	reach = skill->sight_distance * sight_scale;
 	/* (active camouflage: seen only close) */
 	if (TEST_FLAG(other_unit->unit.flags, _unit_active_camouflaged_bit))
 		reach *= 0.3f;
@@ -4673,6 +4709,10 @@ static boolean mpbots_target_score(struct mpbots_bot *bot, struct player_datum *
 	candidate->player_index = player_index;
 	candidate->unit_index = other->unit_index;
 	candidate->score = distance + bearing * 4.0f - (player_index == bot->target_player_index ? 6.0f : 0.0f);
+	/* port: (the enemy a teammate called out just now: the squad fights
+	the same one, mpbots_squads.c) */
+	if (mpbots_squads_focus((long)(bot - mpbots_globals.bots), player_index))
+		candidate->score -= 3.0f;
 	return TRUE;
 }
 
@@ -4683,6 +4723,7 @@ static long mpbots_find_target(struct mpbots_bot *bot, struct player_datum *play
 	struct data_iterator iterator;
 	struct player_datum *other;
 	boolean hurt = game_time_get() - bot->hurt_tick < TICKS_PER_SECOND * 2;
+	real sight_scale = mpbots_tactics_sight_scale((long)(bot - mpbots_globals.bots));
 	struct mpbots_target_candidate candidates[MPBOTS_MAXIMUM + MAXIMUM_LOCAL_PLAYERS];
 	long candidate_count = 0, index;
 	boolean ordered = TRUE;
@@ -4693,7 +4734,7 @@ static long mpbots_find_target(struct mpbots_bot *bot, struct player_datum *play
 	{
 		if (candidate_count >= (long)NUMBEROF(candidates))
 			ordered = FALSE;
-		else if (mpbots_target_score(bot, player, other, iterator.datum_index, eye, skill, hurt, &candidates[candidate_count]))
+		else if (mpbots_target_score(bot, player, other, iterator.datum_index, eye, skill, hurt, sight_scale, &candidates[candidate_count]))
 		{
 			real score = candidates[candidate_count].score;
 
@@ -4714,7 +4755,7 @@ static long mpbots_find_target(struct mpbots_bot *bot, struct player_datum *play
 		data_iterator_new(&iterator, player_data);
 		while ((other = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
 		{
-			if (!mpbots_target_score(bot, player, other, iterator.datum_index, eye, skill, hurt, &candidate) ||
+			if (!mpbots_target_score(bot, player, other, iterator.datum_index, eye, skill, hurt, sight_scale, &candidate) ||
 				candidate.score >= best_score ||
 				!mpbots_line_of_sight(player->unit_index, eye, &candidate.point, candidate.unit_index))
 			{
@@ -4912,6 +4953,45 @@ static long mpbots_ctf_next_flag(struct object_iterator *iterator, long *positio
 	return *position < mpbots_globals.flag_count ? mpbots_globals.flag_indices[(*position)++] : NONE;
 }
 
+/* port: whether the bot goes along with its team's carrier of the enemy
+flag (its unit): its squad partner, or one of the two bots of its team on
+foot nearest it (mpbots_squads.c; all of them without squads) */
+static boolean mpbots_ctf_escorts(struct mpbots_bot *bot, long carrier_unit_index, real_point3d const *position)
+{
+	struct object_datum *carrier = object_get(carrier_unit_index);
+	struct player_datum *player = player_get(bot->player_index);
+	real distance = mpbots_distance3d(&carrier->object.position, position);
+	long index, nearer = 0;
+
+	if (!game_engine_has_teams() || !mpbots_squads_escorts_limited() ||
+		mpbots_squads_partner_of((long)(bot - mpbots_globals.bots), unit_get(carrier_unit_index)->unit.player_index))
+	{
+		return TRUE;
+	}
+	for (index = 0; index < MPBOTS_MAXIMUM; index++)
+	{
+		struct mpbots_bot const *other = &mpbots_globals.bots[index];
+		struct player_datum *other_player;
+		struct object_datum *object;
+
+		if (other == bot || other->player_index == NONE)
+			continue;
+		other_player = player_try_and_get(other->player_index);
+		if (!other_player || other_player->unit_index == NONE || other_player->unit_index == carrier_unit_index ||
+			other_player->team_index != player->team_index)
+		{
+			continue;
+		}
+		object = object_get(other_player->unit_index);
+		if (object->object.parent_object_index == NONE && !TEST_FLAG(object->object.damage_flags, _object_dead_bit) &&
+			mpbots_distance3d(&carrier->object.position, &object->object.position) < distance)
+		{
+			nearer++;
+		}
+	}
+	return nearer < 2;
+}
+
 /* CTF's own goals: carrying the enemy flag, its team's stand (mpbots_ctf_stand:
 the HUD's nav point is beside it, and a capture needs the carrier on it),
 or, where a capture needs its own flag home (the variant's flag at home to
@@ -5003,6 +5083,17 @@ static boolean mpbots_ctf_goal(struct mpbots_bot *bot, struct player_datum *play
 			continue;
 		mpbots_set_goal(bot, _mpbots_goal_objective, &flag->object.position, surface_index);
 		bot->goal_exact = TRUE;
+		return TRUE;
+	}
+	/* port: the enemy flag carried by a teammate: its squad partner and the
+	two bots nearest it go along; the others to their own stand, where the
+	capture is made (mpbots_squads.c) */
+	if (chase_index == NONE && escort_index != NONE && !mpbots_ctf_escorts(bot, escort_index, position))
+	{
+		surface_index = mpbots_surface_below(&stand, &ground);
+		if (surface_index == NONE)
+			return FALSE;
+		mpbots_set_goal(bot, _mpbots_goal_objective, &ground, surface_index);
 		return TRUE;
 	}
 	if (chase_index == NONE)
@@ -5244,7 +5335,9 @@ static boolean mpbots_powerup_goal(struct mpbots_bot *bot, struct unit_datum *un
 	bot->powerup_check_tick = now + TICKS_PER_SECOND;
 	heal_below = fighting ? skill->heal_below_fighting : skill->heal_below;
 	objective_game = game_engine_get_variant()->game_engine_index != game_engine_slayer;
-	holding = FALSE;
+	/* port: (holding a vantage point, an overshield or camouflage only
+	beside it: mpbots_tactics.h) */
+	holding = mpbots_tactics_holding((long)(bot - mpbots_globals.bots));
 	for (index = 0; index < mpbots_powerups.count; index++)
 	{
 		long object_index = mpbots_powerups.items[index].object_index;
@@ -5483,12 +5576,14 @@ static boolean mpbots_spawn_goal(struct mpbots_bot *bot, struct unit_datum *unit
 	if (now < bot->plan_check_tick)
 		return FALSE;
 	bot->plan_check_tick = now + TICKS_PER_SECOND + (bot_index % 5);
-	/* (a game with an objective: the bots go for it: with the spawns, the
+	/* (an attacker in a game with an objective goes for it: with one, the
 	bots that stopped for the weapons by their base took Blood Gulch's flag
 	half as often) */
-	if (objective_game)
+	if (objective_game && mpbots_tactics_bots[bot_index].role == _mpbots_role_attacker)
 		return FALSE;
-	reach = 70.0f;
+	/* (a game with an objective: one near alone, a power weapon or a
+	powerup it lacks, not waited for) */
+	reach = objective_game ? (mpbots_tactics_bots[bot_index].role == _mpbots_role_defender ? 6.0f : 10.0f) : 70.0f;
 	if (fighting)
 		reach = MIN(reach, 10.0f);
 	start_surface_index = mpbots_surface_below(position, NULL);
@@ -5602,6 +5697,9 @@ static void mpbots_choose_goal(struct mpbots_bot *bot, long player_index, real_p
 	long now = game_time_get();
 
 	bot->goal_exact = FALSE;
+	/* port: off its vantage point when it is time, whatever it goes for
+	(mpbots_tactics.h) */
+	mpbots_tactics_check((long)(bot - mpbots_globals.bots), player_index);
 	if (bot->vehicle_index != NONE && mpbots_vehicle_goal(bot, player_get(player_index)->unit_index))
 		return;
 	/* port: a health pack when hurt, an overshield or camouflage near: before
@@ -5619,8 +5717,33 @@ static void mpbots_choose_goal(struct mpbots_bot *bot, long player_index, real_p
 		goal_count = 0;
 	else
 	{
+		real_point3d post;
+		long post_surface_index;
+
 		if (mpbots_ctf_goal(bot, player_get(player_index), position))
+		{
+			/* port: (off its vantage point: the flag first) */
+			mpbots_tactics_objective((long)(bot - mpbots_globals.bots));
 			return;
+		}
+		/* port: a roamer: a teammate's call near, or the squad's leader
+		away (mpbots_squads.c): there, as to an enemy last seen */
+		if (!bot->held_objective && now >= bot->hunt_rest_until_tick &&
+			(mpbots_squads_help_goal((long)(bot - mpbots_globals.bots), position, &post, &post_surface_index) ||
+			mpbots_squads_follow_goal((long)(bot - mpbots_globals.bots), position, &post, &post_surface_index)))
+		{
+			mpbots_set_goal(bot, _mpbots_goal_enemy, &post, post_surface_index);
+			return;
+		}
+		/* port: a vantage point to hold, a defender's post (mpbots_tactics.h:
+		the bot's role, its weapon); the ball carried, off it */
+		if (bot->held_objective)
+			mpbots_tactics_objective((long)(bot - mpbots_globals.bots));
+		else if (mpbots_tactics_goal((long)(bot - mpbots_globals.bots), player_index, position, &post, &post_surface_index))
+		{
+			mpbots_set_goal(bot, _mpbots_goal_objective, &post, post_surface_index);
+			return;
+		}
 		goal_count = game_engine_port_player_goals(player_index, goals, NUMBEROF(goals));
 	}
 	if (goal_count > 0)
@@ -5639,6 +5762,13 @@ static void mpbots_choose_goal(struct mpbots_bot *bot, long player_index, real_p
 				nearest_distance = distance;
 				nearest = index;
 			}
+		}
+		/* port: CTF, the enemy flag at home: held for its squad partner
+		coming up behind (mpbots_squads.c) */
+		if (mpbots_squads_pace_goal((long)(bot - mpbots_globals.bots), position, &goals[nearest], &ground, &surface_index))
+		{
+			mpbots_set_goal(bot, _mpbots_goal_objective, &ground, surface_index);
+			return;
 		}
 		/* (a nav point floats above its place) */
 		surface_index = mpbots_surface_below(&goals[nearest], &ground);
@@ -5834,6 +5964,14 @@ static boolean mpbots_follow_path(struct mpbots_bot *bot, long unit_index, real_
 
 	if (bot->goal_kind == _mpbots_goal_none)
 		return FALSE;
+	/* port: at its lane's waypoint (mpbots_routes.c): a new path, on to the
+	goal (the search asked for the waypoint dropped) */
+	if (mpbots_routes_waypoint_reached((long)(bot - mpbots_globals.bots), position))
+	{
+		bot->goal_serial++;
+		bot->path.valid = FALSE;
+		bot->path_tick = now - TICKS_PER_SECOND;
+	}
 	if (now < bot->escape_until_tick)
 	{
 		*direction = bot->escape_direction;
@@ -6106,6 +6244,7 @@ static void mpbots_bot_reset(struct mpbots_bot *bot, long player_index, long bot
 	bot->hop_via = NONE;
 	bot->plan_spawn = NONE;
 	bot->plan_avoid_spawn = NONE;
+	mpbots_tactics_bot_reset(bot_index, player_index);
 }
 
 /* a bot's tick: what it knows of itself, and the controls it builds */
@@ -6718,6 +6857,10 @@ static void mpbots_bot_walk(struct mpbots_bot *bot, struct mpbots_tick *tick)
 	{
 		tick->flags |= FLAG(_unit_control_weapon_reload_bit);
 	}
+	/* port: standing at a vantage point or a defender's post: looking from
+	one place it watches to another (mpbots_tactics.h) */
+	if (!tick->moving)
+		mpbots_tactics_look((long)(bot - mpbots_globals.bots), &tick->position, tick->now, &bot->yaw, &bot->pitch);
 }
 
 /* the bots in each other's way (a team's bots leaving their base by the same
@@ -8336,6 +8479,7 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 		and its lane's waypoints) */
 		mpbots_vehicle_forget(bot);
 		bot->ride_vehicle_index = NONE;
+		mpbots_tactics_bot_dead(bot_index);
 		/* port: (and its teleporter shortcut, its hop) */
 		bot->shortcut_phase = _mpbots_shortcut_none;
 		bot->hop_index = NONE;
@@ -8422,6 +8566,18 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 	mpbots_profile_part(_mpbots_part_rest, &started);
 	mpbots_bot_look(bot, &tick);
 	mpbots_profile_part(_mpbots_part_look, &started);
+	/* port: the enemy it sees called out to its team, or, hurt with none
+	seen, where it is (mpbots_squads.c) */
+	if (bot->target_player_index != NONE && tick.now - bot->target_seen_tick <= 1)
+		mpbots_squads_callout(bot_index, bot->target_player_index, &bot->target_last_position, bot->target_last_surface_index);
+	else if (tick.now - bot->hurt_tick <= 1 && vehicle_index == NONE)
+	{
+		real_point3d ground;
+		long surface_index = mpbots_surface_below(&tick.position, &ground);
+
+		if (surface_index != NONE)
+			mpbots_squads_callout(bot_index, NONE, &ground, surface_index);
+	}
 	tick.weapon_index = mpbots_current_weapon(tick.unit);
 	/* (the flag or the ball taken: debug.txt's count) */
 	{
@@ -8510,6 +8666,13 @@ static void mpbots_bot_update(struct mpbots_bot *bot, long bot_index, struct pla
 					item->object.position.x - tick.position.x);
 				tick.moving = TRUE;
 			}
+		}
+		/* port: fighting at its vantage point: there still, or off it with
+		the enemy near (mpbots_tactics.h) */
+		if (tick.fighting)
+		{
+			mpbots_tactics_fight(bot_index, &tick.position, tick.target_distance, &tick.moving, &tick.move_direction,
+				&tick.throttle_scale);
 		}
 		mpbots_vehicle_approach(bot, &tick);
 		mpbots_profile_part(_mpbots_part_walk, &started);
@@ -8701,6 +8864,8 @@ static void mpbots_report(void)
 		mpbots_globals.play.grenades_by_reason[_mpbots_grenade_reason_stick], mpbots_globals.play.grenades_by_reason[_mpbots_grenade_reason_range],
 		mpbots_globals.play.grenades_held_back);
 	ai_nav_report(now);
+	/* port: (the lanes, vantage points and posts: mpbots_tactics.h) */
+	mpbots_tactics_report(now);
 	if (mpbots_profile.enabled > 0)
 	{
 		double ticks = (double)mpbots_globals.ticks;
@@ -8759,6 +8924,9 @@ void mpbots_update_actions(struct player_action *actions)
 			/* port: (once a second too: the found tick is the powerups') */
 			if (mpbots_powerups.found_tick == game_time_get())
 				mpbots_spawns_find();
+			/* port: the map's lanes and vantage points (a bounded step a
+			tick), the roles (mpbots_tactics.h) */
+			mpbots_tactics_update();
 			/* port: the map's navigation (ai_nav.c: the walkable copy, the
 			regions and the jumps, a bounded step a tick, the ramps opened to
 			the searches) */
