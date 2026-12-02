@@ -44,9 +44,18 @@ Here, once a map (a bounded step a tick, the same from run to run):
 A hop that fails a user (it does not come out where the hop goes) is left be
 a while, and for the map after three failures with none taken.
 
+What a user learns as it plays closes more of the copies, for the map: the
+surfaces under scenery or a machine its path's obstacle avoidance found no
+way past (ai_nav_close_object: Sidewinder's blast door is scenery, which the
+level's surfaces run under), and those before a vehicle that stuck there,
+to the vehicles' copy alone (ai_nav_close_for_vehicles: a bank a biped
+walks up). A user whose searches run on another thread is told before the
+copies are let go (ai_nav_set_release), and stops them.
+
 Kept with no caller yet: ai_nav_route, ai_nav_reachable,
 ai_nav_add_teleporter, ai_nav_hop_result, ai_nav_next_jump_from,
-ai_nav_jump_height and ai_nav_report. Forge's characters (#1809) and the
+ai_nav_jump_height, ai_nav_report, ai_nav_walkable, ai_nav_close_object,
+ai_nav_close_for_vehicles and ai_nav_set_release. Forge's characters (#1809) and the
 bots' own searches are meant to move onto them; Forge uses
 ai_nav_route_kinds today (forge_ai_move.inc).
 */
@@ -1620,7 +1629,13 @@ static struct
 	/* the tick the knowledge was last stepped at (once a tick) */
 	long stepped_tick;
 	boolean ready_logged;
+	/* the surfaces closed to the vehicles' copy alone (a vehicle stuck before
+	them: ai_nav_close_for_vehicles) */
+	long vehicle_closed_count;
 } ai_nav_paths;
+
+/* the user's: its searches that read the copies stopped (ai_nav_set_release) */
+static void (*ai_nav_paths_release)(void);
 
 static real ai_nav_paths_distance3d(real_point3d const *a, real_point3d const *b)
 {
@@ -1631,6 +1646,9 @@ static real ai_nav_paths_distance3d(real_point3d const *a, real_point3d const *b
 
 static void ai_nav_paths_free(void)
 {
+	/* (a user's searches on another thread read the copies: stopped first) */
+	if (ai_nav_paths.walkable && ai_nav_paths_release)
+		ai_nav_paths_release();
 	/* (the port's free halts on NULL) */
 	if (ai_nav_paths.walkable)
 		free(ai_nav_paths.walkable);
@@ -1786,7 +1804,7 @@ static boolean ai_nav_paths_surface_blocked(long object_index, real_point3d cons
 }
 
 /* the walkable surfaces an object stands across closed, in both copies */
-static void ai_nav_paths_close_object(long object_index)
+static void ai_nav_paths_close_object(long object_index, char const *why)
 {
 	struct object_datum *object = object_get(object_index);
 	struct collision_bsp const *bsp = TAG_BLOCK_GET_ELEMENT(&ai_nav_paths.structure.collision_bsp, 0, struct collision_bsp);
@@ -1809,7 +1827,7 @@ static void ai_nav_paths_close_object(long object_index)
 		}
 	}
 	ai_nav_paths.closed_count += closed;
-	platform_log("ai nav: a machine in the way: %s at (%.1f %.1f %.1f): %ld walkable surfaces closed",
+	platform_log("ai nav: %s: %s at (%.1f %.1f %.1f): %ld walkable surfaces closed", why,
 		tag_get_name(object->definition_index), object->object.bounding_sphere_center.x,
 		object->object.bounding_sphere_center.y, object->object.bounding_sphere_center.z, closed);
 }
@@ -1835,7 +1853,7 @@ static void ai_nav_paths_close_machines(void)
 		{
 			continue;
 		}
-		ai_nav_paths_close_object(iterator.index);
+		ai_nav_paths_close_object(iterator.index, "a machine in the way");
 		closed++;
 	}
 }
@@ -1933,6 +1951,76 @@ static void ai_nav_paths_open_ramps(void)
 }
 
 /* ---------- the walkable copy: public code */
+
+void ai_nav_set_release(void (*release)(void))
+{
+	ai_nav_paths_release = release;
+}
+
+boolean ai_nav_walkable(long surface_index, boolean vehicle)
+{
+	byte const *walkable = vehicle ? ai_nav_paths.vehicle_walkable : ai_nav_paths.walkable;
+
+	if (!walkable || surface_index < 0 || surface_index >= ai_nav_paths.structure.pathfinding_surfaces.count)
+		return FALSE;
+	return TEST_FLAG(walkable[surface_index], AI_NAV_WALKABLE_FLAG_BIT) ? TRUE : FALSE;
+}
+
+void ai_nav_close_object(long object_index, char const *why)
+{
+	if (!ai_nav_paths.walkable || ai_nav_paths.source != global_structure_bsp_get() || !object_try_and_get(object_index))
+		return;
+	ai_nav_paths_close_object(object_index, why);
+}
+
+void ai_nav_close_for_vehicles(real_point3d const *point, real_point3d const *vehicle_point,
+	real_point3d const *goal_point, real vehicle_radius)
+{
+	struct collision_bsp const *bsp;
+	long surface_index, closed = 0;
+	real about = MAX(1.5f, vehicle_radius);
+
+	if (!ai_nav_paths.walkable || ai_nav_paths.source != global_structure_bsp_get())
+		return;
+	bsp = TAG_BLOCK_GET_ELEMENT(&ai_nav_paths.vehicle_structure.collision_bsp, 0, struct collision_bsp);
+	for (surface_index = 0; surface_index < bsp->surfaces.count; surface_index++)
+	{
+		real_point3d corners[AI_NAV_SURFACE_CORNERS], middle;
+		real reach;
+		long corner_count;
+		struct collision_surface const *surface = TAG_BLOCK_GET_ELEMENT(&bsp->surfaces, surface_index, struct collision_surface);
+		struct collision_edge const *edge;
+		struct collision_vertex const *vertex;
+
+		if (surface_index >= ai_nav_paths.vehicle_structure.pathfinding_surfaces.count ||
+			!TEST_FLAG(ai_nav_paths.vehicle_walkable[surface_index], AI_NAV_WALKABLE_FLAG_BIT) ||
+			!VALID_INDEX(surface->first_edge_index, bsp->edges.count))
+		{
+			continue;
+		}
+		/* (a corner far off: the surface is, the corners of the near ones
+		alone worked out) */
+		edge = TAG_BLOCK_GET_ELEMENT(&bsp->edges, surface->first_edge_index, struct collision_edge);
+		if (!VALID_INDEX(edge->vertex_indices[0], bsp->vertices.count))
+			continue;
+		vertex = TAG_BLOCK_GET_ELEMENT(&bsp->vertices, edge->vertex_indices[0], struct collision_vertex);
+		if ((real)hypot(vertex->point.x - point->x, vertex->point.y - point->y) > 8.0f ||
+			!ai_nav_paths_walkable_surface(bsp, surface_index, corners, &corner_count, &middle, &reach))
+		{
+			continue;
+		}
+		if ((real)hypot(middle.x - point->x, middle.y - point->y) < about && fabs(middle.z - point->z) < 2.5f &&
+			(real)hypot(middle.x - vehicle_point->x, middle.y - vehicle_point->y) > 1.2f &&
+			(real)hypot(middle.x - goal_point->x, middle.y - goal_point->y) > 3.0f)
+		{
+			ai_nav_paths.vehicle_walkable[surface_index] &= (byte)~FLAG(AI_NAV_WALKABLE_FLAG_BIT);
+			closed++;
+		}
+	}
+	ai_nav_paths.vehicle_closed_count += closed;
+	platform_log("ai nav: a vehicle stuck at (%.1f %.1f %.1f): %ld walkable surfaces before it closed to vehicles (%ld in all)",
+		vehicle_point->x, vehicle_point->y, vehicle_point->z, closed, ai_nav_paths.vehicle_closed_count);
+}
 
 void ai_nav_map_reset(void)
 {
