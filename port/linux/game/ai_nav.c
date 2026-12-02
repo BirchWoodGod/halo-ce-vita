@@ -52,12 +52,10 @@ to the vehicles' copy alone (ai_nav_close_for_vehicles: a bank a biped
 walks up). A user whose searches run on another thread is told before the
 copies are let go (ai_nav_set_release), and stops them.
 
-Kept with no caller yet: ai_nav_route, ai_nav_reachable,
-ai_nav_add_teleporter, ai_nav_hop_result, ai_nav_next_jump_from,
-ai_nav_jump_height, ai_nav_report, ai_nav_walkable, ai_nav_close_object,
-ai_nav_close_for_vehicles and ai_nav_set_release. Forge's characters (#1809) and the
-bots' own searches are meant to move onto them; Forge uses
-ai_nav_route_kinds today (forge_ai_move.inc).
+Kept with no caller yet: ai_nav_jump_height and ai_nav_close_for_vehicles.
+The multiplayer bots (mpbots.c) search over the walkable copy and take the
+hops; Forge's characters (#1809) use ai_nav_route_kinds
+(forge_ai_move.inc).
 */
 
 #include "halo_port_features.h"
