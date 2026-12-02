@@ -1,0 +1,2 @@
+# the audit's campaign lab: no actors of its own - the level's squads are placed by "watch @SQUAD" (their own orders and zones);
+# "load" ends the level's scripts, erases its AI and makes the player deathless where it stands

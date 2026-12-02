@@ -128,4 +128,23 @@ void ui_map_list_map_name(char const *map, wchar_t *name, long size);
 boolean ui_map_list_map_present(char const *map);
 void ui_map_list_map_tag(char const *map, char *tag, long tag_size, char *title, long title_size);
 
+/* (ui_map_list.c) Halo 2 mode's maps among the menus' (port/linux/game/
+halo2_mode.c): the refresh's rows of them, and whether a row is one, shown
+first; nothing without the mode */
+#ifdef HALO_HALO2
+void ui_map_list_halo2_rows(void *found);
+boolean ui_map_list_halo2_first(void const *row);
+#define UI_MAP_LIST_HALO2_ROWS(found) ui_map_list_halo2_rows(found)
+#define UI_MAP_LIST_HALO2_FIRST(row) ui_map_list_halo2_first(row)
+/* (ui_map_list_picture: a Halo 2 map's own picture, NULL while it is made) */
+struct bitmap_data *ui_map_list_halo2_picture(short frame_index, boolean *mine);
+#define UI_MAP_LIST_HALO2_PICTURE(frame) \
+	{ boolean halo2_mine; struct bitmap_data *halo2_picture = ui_map_list_halo2_picture(frame, &halo2_mine); \
+	if (halo2_mine) return halo2_picture; }
+#else
+#define UI_MAP_LIST_HALO2_ROWS(found) ((void)0)
+#define UI_MAP_LIST_HALO2_FIRST(row) FALSE
+#define UI_MAP_LIST_HALO2_PICTURE(frame) ((void)0)
+#endif
+
 #endif

@@ -221,6 +221,9 @@ Custom Edition's resource maps, port/linux/game/ce_resources.c) */
 /* port: Custom Edition's, or OpenSauce's larger one for a map read with its
 memory upgrades (port/linux/game/opensauce_maps.c) */
 #include "spv3_mode.h"
+#ifdef HALO_HALO2
+#include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
+#endif
 #include "opensauce.h"
 #include "opensauce_maps.h"
 #define CE_TAG_CACHE_STOCK_SIZE 0x01700000UL
@@ -725,6 +728,14 @@ void scenario_tags_unload(
 		forge_ai_tags_map_unloaded();
 	}
 #endif
+#ifdef HALO_HALO2
+	halo2_mode_level_sounds_unloaded();
+#endif
+	sound_cache_close();
+	texture_cache_close();
+#ifdef HALO_HALO2
+	halo2_mode_level_unloaded();
+#endif
 #ifdef HALO_CONSOLE_MARKER_LOOKUPS
 	/* port: model_find_marker's remembered answers were this map's */
 	model_marker_lookups_forget();
@@ -1121,7 +1132,7 @@ boolean cache_file_header_verify(
 	if (header->header_signature != CACHE_FILE_HEADER_SIGNATURE ||
 		header->footer_signature != CACHE_FILE_FOOTER_SIGNATURE ||
 		header->file_length < 0 ||
-		(header->file_length > 0x11600000
+		(header->file_length > HALO2_ELSE(halo2_mode_file_length_limit(header), 0x11600000)
 #ifdef HALO_CUSTOM_EDITION
 			/* port: but a Halo PC map, which is read where it is, every
 			offset in it checked against its file (ce_map_checks.c): it may
@@ -1628,6 +1639,11 @@ boolean cache_files_map_present(
 		return TRUE;
 	if (mcc_level_name(map_name))
 		return mcc_cache_require(map_name, version);
+#ifdef HALO_HALO2
+	/* (Halo 2 mode: a Halo 2 map in maps_halo2, port/linux/game/halo2_mode.c) */
+	if (halo2_mode_map_installed(map_name))
+		return TRUE;
+#endif
 	family = map_family_parse(map_name, file, sizeof(file));
 	/* (a pack's Xbox map: its maps_<pack> folder's file, of the host's
 	fingerprint when the host says which) */
@@ -1851,6 +1867,11 @@ boolean cache_files_map_installed(
 		return FALSE;
 	if (mcc_level_name(map_name))
 		return mcc_cache_available(map_name);
+#ifdef HALO_HALO2
+	/* (Halo 2 mode: a Halo 2 map in maps_halo2, port/linux/game/halo2_mode.c) */
+	if (halo2_mode_map_installed(map_name))
+		return TRUE;
+#endif
 	family = map_family_parse(map_name, file, sizeof(file));
 #ifdef HALO_MAP_LIST
 	if (family == _map_family_pack)
@@ -2337,6 +2358,32 @@ long scenario_tags_load(
 #endif
 		if (cache_file_header_verify(&cache_file_globals.header, scenario_name, TRUE))
 		{
+#ifdef HALO_HALO2
+			/* port: a Halo 2 mode level, made into the tag cache from the
+			player's MCC map as it loads - no level file, nothing read from
+			a cache file (port/linux/game/halo2_mode.c) */
+			extern boolean cache_file_open_is_direct(void);
+			extern void cache_file_open_direct_header_set(struct cache_file_header const *header);
+
+			if (cache_file_open_is_direct())
+			{
+				char why[192];
+
+				csmemset(tag_cache_base_address, 0xCD, TAG_CACHE_SIZE);
+				if (!halo2_mode_direct_make(stripped_scenario_name, tag_cache_base_address, (unsigned long)TAG_CACHE_SIZE,
+					&cache_file_globals.header, why, sizeof(why)))
+				{
+					error(_error_silent, "the Halo 2 level '%s' could not be made: %s", scenario_name, why);
+					cache_file_close();
+
+					return NONE;
+				}
+				cache_file_open_direct_header_set(&cache_file_globals.header);
+				read_complete = TRUE;
+			}
+			else
+#endif
+			{
 			csmemset(tag_cache_base_address, 0xCD, 0x01600000);
 			cache_file_read(
 				NONE,
@@ -2350,6 +2397,7 @@ long scenario_tags_load(
 				SwitchToThread();
 			}
 			CACHE_FILE_READ_SEEN();
+			}
 
 			/* port: tags that did not all read, or whose header cannot be
 			trusted, are not loaded: the map is refused, as one whose header
@@ -2361,6 +2409,23 @@ long scenario_tags_load(
 
 				return NONE;
 			}
+#ifdef HALO_HALO2
+			/* port: a Halo 2 mode level's tags made after the level's own
+			(its header says which), before any is checked */
+			{
+				unsigned long made_size = (unsigned long)cache_file_globals.header.tag_data_size;
+
+				if (!halo2_mode_tags_made(&cache_file_globals.header, tag_cache_base_address, &made_size,
+					(unsigned long)TAG_CACHE_SIZE, stripped_scenario_name))
+				{
+					error(_error_silent, "the Halo 2 level '%s': its tags made at load could not be made", scenario_name);
+					cache_file_close();
+
+					return NONE;
+				}
+				cache_file_globals.header.tag_data_size = (long)made_size;
+			}
+#endif
 #ifdef HALO_BIG_ENDIAN
 			/* port: the tag header and index in the console's byte order */
 			cache_file_tags_byte_swap(
@@ -2401,9 +2466,9 @@ long scenario_tags_load(
 			anything reads it (port/linux/game/tag_validate.c): a map whose
 			tags' pointers cannot be trusted is refused; what can be
 			corrected is */
-			if (!tag_validate_tags(
+			HALO2_HOOK_TOOL_MAXIMUMS(&cache_file_globals.header) if (!tag_validate_tags(
 				tag_cache_base_address,
-				cache_file_globals.header.tag_data_size,
+				HALO2_ELSE(halo2_mode_tags_check_size(cache_file_globals.header.tag_data_size), cache_file_globals.header.tag_data_size),
 				cache_file_globals.header.file_length,
 				scenario_name))
 			{
@@ -2413,7 +2478,7 @@ long scenario_tags_load(
 			}
 #endif
 
-			cache_file_globals.tag_header = tag_cache_base_address;
+			cache_file_globals.tag_header = tag_cache_base_address; HALO2(halo2_mode_tags_checked(cache_file_globals.header.tag_data_size);)
 			match_vassert(
 				"c:\\halo\\SOURCE\\cache\\cache_files.c",
 				0x94,
@@ -2495,6 +2560,11 @@ long scenario_tags_load(
 				forge_ai_tags_loaded(scenario_name);
 			}
 #endif
+#ifdef HALO_HALO2
+			/* port: a Halo 2 mode level's sounds and bitmaps' sources
+			(port/linux/game/halo2_mode.c) */
+			halo2_mode_level_loaded(stripped_scenario_name, cache_file_globals.tag_header->scenario_tag_index);
+#endif
 			result = cache_file_globals.tag_header->scenario_tag_index;
 		}
 		/* port: a map refused is closed for the next to open */
@@ -2563,6 +2633,16 @@ boolean scenario_structure_bsp_load(
 	/* port: (not a Custom Edition map's: its tags are in a tag cache of their
 	own, and may be more than the Xbox's holds) */
 	if (!cache_file_is_ce)
+#endif
+#ifdef HALO_HALO2
+	/* port: (a Halo 2 mode level's tags may be more than the Xbox's 22 MB:
+	the rest of its tag cache, port/linux/game/halo2_mode.c) */
+	if (halo2_mode_active())
+		csmemset(
+			tag_cache_base_address + cache_file_globals.header.tag_data_size,
+			0xCD,
+			TAG_CACHE_SIZE - cache_file_globals.header.tag_data_size);
+	else
 #endif
 	csmemset(
 		tag_cache_base_address + cache_file_globals.header.tag_data_size + CACHE_FILES_RESERVED_AFTER_TAGS,
@@ -2764,7 +2844,7 @@ void *(tag_get)(
 	long tag_index)
 {
 	char expected_group[16];
-	char returned_group[16];
+	char returned_group[16]; HALO2({ boolean h2_rules_level(void); void *tag_empty_data(void); struct cache_file_tag_instance const *h2_instance; static int h2_logged; if (h2_rules_level() && cache_file_globals.tags_loaded && ((short)tag_index < 0 || (short)tag_index >= cache_file_globals.tag_header->tag_count || !(h2_instance = cache_get_tag_instance(tag_index))->base_address || (h2_instance->group_tag != group_tag && h2_instance->parent_group_tags[0] != group_tag && h2_instance->parent_group_tags[1] != group_tag))) { if (h2_logged++ < 8) error(_error_silent, "tag_get: %08lx is no %.4s tag on this Halo 2 level: the empty data", (unsigned long)tag_index, (char const *)&group_tag); return tag_empty_data(); } })
 
 	struct cache_file_tag_instance *tag_instance = cache_get_tag_instance(tag_index);
 	match_vassert(
@@ -2862,3 +2942,17 @@ unsigned long tag_get_group_tag(
 {
 	return cache_get_tag_instance(tag_index)->group_tag;
 }
+
+#ifdef HALO_HALO2
+/* (port, Halo 3 mode) the loaded tag header's vertex and index buffers from
+first, count of them, registered again: a Halo 3 mission's part's models'
+buffers, written over the part's before (Project Ark's h3_level_parts.inc) */
+void halo_tags_header_register_buffers_in(struct cache_file_tag_header *header, long first, long count);
+
+void halo_tags_header_register_buffers(
+	long first,
+	long count)
+{
+	halo_tags_header_register_buffers_in(cache_file_globals.tag_header, first, count);
+}
+#endif

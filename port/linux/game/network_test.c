@@ -2276,3 +2276,60 @@ void network_test_update(
 }
 
 #endif /* HALO_CONSOLE_NO_NETWORK_TEST */
+
+#ifdef HALO_HALO2
+/* ---------- Halo 2 mode's own front end (port/linux/game/halo2/h2_menu.c)
+
+Last in the file, so that a build without the mode compiles it line for
+line as before. Halo 2's menu starts its games through this test's host:
+a game on `map` with `variant` hosted at once, its lobby left to the
+player - Halo 2's lobby drawn over this engine's, its START GAME starting
+it, none before. Split screen and system link games both host one here
+(Halo 2 mode plays offline: no game is joined from elsewhere) */
+void network_test_request(char const *map, char const *variant, int local)
+{
+	network_test.checked = TRUE;
+	network_test.mode = _network_test_host;
+	network_test.set_up = FALSE;
+	network_test.menu_seconds = 0.0f;
+	network_test.setup_seconds = 0.0f;
+	network_test.started = FALSE;
+	network_test.map_set = FALSE;
+	network_test.player_added = FALSE;
+	network_test.game_over = FALSE;
+	network_test.start_delay = 1.0e9f;
+	network_test.variant_index = 0;
+	network_test.map_entry = 0;
+	if (network_test.local_players < 1)
+		network_test.local_players = 1;
+	snprintf(network_test.map_name, sizeof(network_test.map_name), "%s", map);
+	snprintf(network_test.variant_name, sizeof(network_test.variant_name), "%s", variant && variant[0] ? variant : "slayer");
+	platform_log("network test: %s:%s:%s asked for (Halo 2's menu)", local ? "local" : "host", map, network_test.variant_name);
+}
+
+/* (Halo 2's Xbox Live and its game browser) no game joined: Halo 2 mode
+plays offline */
+void network_test_request_join_public(void)
+{
+	platform_log("network test: Halo 2's Xbox Live: Halo 2 mode plays offline");
+}
+
+void network_test_request_join_code(char const *code)
+{
+	(void)code;
+	network_test_request_join_public();
+}
+
+void network_test_request_join_lobby(char const *id, char const *name)
+{
+	(void)id;
+	(void)name;
+	network_test_request_join_public();
+}
+
+void network_test_request_cancel(void)
+{
+	network_test.mode = _network_test_off;
+	platform_log("network test: Halo 2's menu gave up its game");
+}
+#endif

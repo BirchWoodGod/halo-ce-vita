@@ -2062,7 +2062,7 @@ static boolean weapon_trigger_can_fire_again(
 		? weapon->weapon.primary_trigger
 		: trigger->rate_of_fire;
 	rate_of_fire = (trigger_definition->final_rate_of_fire - trigger_definition->initial_rate_of_fire) *
-		fraction + trigger_definition->initial_rate_of_fire;
+		fraction + trigger_definition->initial_rate_of_fire; HALO2({ extern boolean h2_skulls_anger_weapon(long weapon_index); if (h2_skulls_anger_weapon(weapon_index)) rate_of_fire *= 2.f; })
 	required_ticks = rate_of_fire > 0.0001f ? TICKS_PER_SECOND / rate_of_fire : 0.0f;
 
 	if (weapon_definition->weapon.age_rate_of_fire_penalty > 0.0f)
@@ -2587,7 +2587,7 @@ static void trigger_create_projectiles(
 			}
 			else if (actor_index!=NONE)
 			{
-				target_object_index= actor_aim_projectile(actor_index, &origin, &forward, &error);
+				target_object_index= actor_aim_projectile(actor_index, &origin, &forward, &error); HALO2({ extern void h2_ai_fire_log_shot(long actor_index); h2_ai_fire_log_shot(actor_index); })
 			}
 		}
 
@@ -3005,7 +3005,7 @@ static void weapon_trigger_fire(
 		}
 	}
 
-	SET_FLAG(trigger->flags, _weapon_trigger_released_since_last_shot_bit, FALSE);
+	SET_FLAG(trigger->flags, _weapon_trigger_released_since_last_shot_bit, FALSE); HALO2(if (h2_weapon_fields_get(weapon->definition_index)) trigger->flags ^= FLAG(_weapon_trigger_half_tick_owed_bit);)
 	weapon_effect_new(weapon_index, effect_index, effect_scale, effect_error);
 
 	return;

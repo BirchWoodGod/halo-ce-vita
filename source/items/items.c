@@ -446,7 +446,7 @@ void item_accelerate(
 	else
 	{
 		item->object.flags &= ~FLAG(_object_at_rest_bit);
-	}
+	} HALO2(h2_object_sleep_wake(item_index);)
 
 	add_vectors3d(
 		&item->object.translational_velocity,
@@ -471,7 +471,7 @@ void item_accelerate(
 			rotation_axis = *global_up3d;
 		}
 
-		rotation_magnitude = real_random_range(-1.5707964f, 1.5707964f);
+		rotation_magnitude = real_random_range(-1.5707964f, 1.5707964f); HALO2(if (h2_item_physics_level()) rotation_magnitude = h2_item_spin_per_tick(rotation_magnitude);)
 		scale_vector3d(
 			&rotation_axis,
 			rotation_magnitude,
@@ -490,7 +490,7 @@ void item_accelerate(
 		if (acceleration_magnitude < 0.0001f)
 		{
 			acceleration_magnitude =
-				real_seed_random(get_global_random_seed_address());
+				real_seed_random(get_global_random_seed_address()); HALO2(if (h2_item_physics_level()) acceleration_magnitude = h2_item_spin_per_tick(acceleration_magnitude);)
 		}
 
 		cross_product3d(global_up3d, acceleration, &rotation_axis);
@@ -603,7 +603,7 @@ boolean item_update(
 
 	item = item_get(item_index);
 	definition = item_definition_get(item->definition_index);
-	profile_enter(item_update_section);
+	profile_enter(item_update_section); HALO2(h2_item_physics_trace_fast(item_index);)
 
 	match_assert(
 		"c:\\halo\\SOURCE\\items\\items.c",

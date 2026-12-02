@@ -3101,7 +3101,7 @@ DWORD WINAPI XInputGetState(HANDLE device, PXINPUT_STATE state)
 			guide_key_a = guide_key_b = 0;
 		}
 #endif
-		test_input_gamepad(&state->Gamepad);
+		test_input_gamepad(&state->Gamepad); HALO2({ void halo2_test_pad_apply(XINPUT_GAMEPAD *pad); halo2_test_pad_apply(&state->Gamepad); })
 		touch_input_gamepad(&state->Gamepad);
 #ifdef HALO_ANDROID
 		touch_input_controls(&state->Gamepad, input.menus);
@@ -3257,3 +3257,63 @@ DWORD WINAPI XInputDebugGetKeystroke(PXINPUT_DEBUG_KEYSTROKE keystroke)
 	}
 	return ERROR_HANDLE_EOF;
 }
+
+#ifdef HALO_HALO2
+/* (port, Halo 2 and Halo 3 modes: Project Ark's xinput_sdl.c) the campaign
+harnesses' "@aim pad lx ly rx ry buttons reads" (player_control.c): the
+sticks (-1 to 1) and buttons held for that many pad reads - buttons 1 the
+right trigger, 2 the left, 4 the left stick's click, 8 A, 16 B, 32 the
+right stick's click, 64 Y, 128 X, 256 white, 512 black -, let go in a
+cutscene (a press there skips it) */
+static struct
+{
+	float sticks[4];
+	int trigger;
+	int reads;
+} halo2_test_pad_hold;
+
+void test_input_hold_pad(float lx, float ly, float rx, float ry, int trigger, int reads)
+{
+	halo2_test_pad_hold.sticks[0] = lx;
+	halo2_test_pad_hold.sticks[1] = ly;
+	halo2_test_pad_hold.sticks[2] = rx;
+	halo2_test_pad_hold.sticks[3] = ry;
+	halo2_test_pad_hold.trigger = trigger;
+	halo2_test_pad_hold.reads = reads;
+}
+
+void halo2_test_pad_apply(XINPUT_GAMEPAD *pad)
+{
+	extern unsigned char cinematic_in_progress(void);
+
+	if (halo2_test_pad_hold.reads > 0 && cinematic_in_progress())
+		halo2_test_pad_hold.reads = 0;
+	if (halo2_test_pad_hold.reads <= 0)
+		return;
+	halo2_test_pad_hold.reads--;
+	pad->sThumbLX = (SHORT)(halo2_test_pad_hold.sticks[0] * 32767.0f);
+	pad->sThumbLY = (SHORT)(halo2_test_pad_hold.sticks[1] * 32767.0f);
+	pad->sThumbRX = (SHORT)(halo2_test_pad_hold.sticks[2] * 32767.0f);
+	pad->sThumbRY = (SHORT)(halo2_test_pad_hold.sticks[3] * 32767.0f);
+	if (halo2_test_pad_hold.trigger & 1)
+		pad->bAnalogButtons[XINPUT_GAMEPAD_RIGHT_TRIGGER] = 255;
+	if (halo2_test_pad_hold.trigger & 2)
+		pad->bAnalogButtons[XINPUT_GAMEPAD_LEFT_TRIGGER] = 255;
+	if (halo2_test_pad_hold.trigger & 4)
+		pad->wButtons |= XINPUT_GAMEPAD_LEFT_THUMB;
+	if (halo2_test_pad_hold.trigger & 8)
+		pad->bAnalogButtons[XINPUT_GAMEPAD_A] = 255;
+	if (halo2_test_pad_hold.trigger & 16)
+		pad->bAnalogButtons[XINPUT_GAMEPAD_B] = 255;
+	if (halo2_test_pad_hold.trigger & 32)
+		pad->wButtons |= XINPUT_GAMEPAD_RIGHT_THUMB;
+	if (halo2_test_pad_hold.trigger & 64)
+		pad->bAnalogButtons[XINPUT_GAMEPAD_Y] = 255;
+	if (halo2_test_pad_hold.trigger & 128)
+		pad->bAnalogButtons[XINPUT_GAMEPAD_X] = 255;
+	if (halo2_test_pad_hold.trigger & 256)
+		pad->bAnalogButtons[XINPUT_GAMEPAD_WHITE] = 255;
+	if (halo2_test_pad_hold.trigger & 512)
+		pad->bAnalogButtons[XINPUT_GAMEPAD_BLACK] = 255;
+}
+#endif

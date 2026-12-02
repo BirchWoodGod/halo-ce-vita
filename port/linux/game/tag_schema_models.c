@@ -978,7 +978,7 @@ static boolean animation_graph_check(
 	Invader's, which the game takes: _tag_schema_layout_tool_maxima_kept_bit) */
 #ifdef HALO_CUSTOM_EDITION
 	static byte states[MAXIMUM_PC_ANIMATIONS_PER_GRAPH];
-	long maximum_count = TEST_FLAG(tag_validate_layout_flags(validation), _tag_schema_layout_tool_maxima_kept_bit) ?
+	long maximum_count = TEST_FLAG(tag_validate_layout_flags(validation), _tag_schema_layout_tool_maxima_kept_bit) HALO2(|| __extension__ ({ boolean tag_validate_halo3_graph_animations_allowed(void); tag_validate_halo3_graph_animations_allowed(); })) ?
 		MAXIMUM_PC_ANIMATIONS_PER_GRAPH : MAXIMUM_ANIMATIONS_PER_GRAPH;
 #else
 	byte states[MAXIMUM_ANIMATIONS_PER_GRAPH];

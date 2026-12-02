@@ -926,3 +926,99 @@ void rasterizer_active_camouflage_draw(
 }
 
 /* ---------- private code */
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: the screen drawn so far copied into the secondary
+target - the active camouflage's copy, alone (Project Ark's
+rasterizer_active_camouflage_copy_screen) - for a Halo 2 pass that reads
+the scene behind it (the water's); FALSE where there is no window's primary
+target to copy. The target the window's again after it, its depth range
+kept */
+boolean rasterizer_halo2_copy_screen(
+	void)
+{
+	real screen_projection[5][4];
+	real depth_range[2];
+
+	if (global_window_parameters.rasterizer_target != _rasterizer_target_render_primary)
+		return FALSE;
+	rasterizer_set_target_as_texture(0, _rasterizer_target_render_primary, 0);
+	IDirect3DDevice8_SetTextureStageState(global_d3d_device, 0, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP);
+	IDirect3DDevice8_SetTextureStageState(global_d3d_device, 0, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
+	IDirect3DDevice8_SetTextureStageState(global_d3d_device, 0, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+	IDirect3DDevice8_SetTextureStageState(global_d3d_device, 0, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+	IDirect3DDevice8_SetTextureStageState(global_d3d_device, 0, D3DTSS_MIPFILTER, D3DTEXF_POINT);
+	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_CULLMODE, D3DCULL_CCW);
+	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_COLORWRITEENABLE,
+		D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
+	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ALPHABLENDENABLE, FALSE);
+	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ALPHATESTENABLE, FALSE);
+	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ZENABLE, FALSE);
+	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_ZBIAS, 0);
+	rasterizer_set_vertex_shader_permutation(4, _rasterizer_vertex_type_dynamic_screen, FALSE);
+	csmemset(screen_projection, 0, sizeof(screen_projection));
+	screen_projection[0][0] = 2.0f / (real)ACTIVE_CAMOUFLAGE_SCREEN_WIDTH;
+	screen_projection[0][3] = -1.0f - 1.0f / (real)ACTIVE_CAMOUFLAGE_SCREEN_WIDTH;
+	screen_projection[1][1] = -2.0f / (real)ACTIVE_CAMOUFLAGE_SCREEN_HEIGHT;
+	screen_projection[1][3] = 1.0f + 1.0f / (real)ACTIVE_CAMOUFLAGE_SCREEN_HEIGHT;
+	screen_projection[2][3] = 0.5f;
+	screen_projection[3][3] = 1.0f;
+	screen_projection[4][0] = 1.0f;
+	screen_projection[4][1] = 1.0f;
+	screen_projection[4][3] = 1.0f;
+	IDirect3DDevice8_SetVertexShaderConstant(global_d3d_device, -68, screen_projection, 5);
+	csmemset(&pixel_shader, 0, sizeof(pixel_shader));
+	pixel_shader.texture_modes = PS_TEXTUREMODES(PS_TEXTUREMODES_PROJECT2D, PS_TEXTUREMODES_NONE, PS_TEXTUREMODES_NONE,
+		PS_TEXTUREMODES_NONE);
+	pixel_shader.combiner_count = PS_COMBINERCOUNT(1, 0);
+	pixel_shader.final_combiner_inputs_abcd = PS_COMBINERINPUTS(PS_REGISTER_ZERO, PS_REGISTER_ZERO, PS_REGISTER_ZERO,
+		PS_REGISTER_T0);
+	rasterizer_set_pixel_shader(&pixel_shader);
+	rasterizer_get_depth_range(&depth_range[0], &depth_range[1]);
+	rasterizer_set_target(_rasterizer_target_render_secondary, 0, 0, FALSE, FALSE);
+	rasterizer_set_stencil_mode(RASTERIZER_STENCIL_MODE_NONE);
+	IDirect3DDevice8_Begin(global_d3d_device, D3DPT_TRIANGLEFAN);
+	IDirect3DDevice8_SetVertexData2s(global_d3d_device, 4, global_window_parameters.camera.viewport_bounds.x0,
+		global_window_parameters.camera.viewport_bounds.y1);
+	IDirect3DDevice8_SetVertexData2s(global_d3d_device, 0, 0, 0);
+	IDirect3DDevice8_SetVertexData2s(global_d3d_device, 4, global_window_parameters.camera.viewport_bounds.x1,
+		global_window_parameters.camera.viewport_bounds.y1);
+	IDirect3DDevice8_SetVertexData2s(global_d3d_device, 0, ACTIVE_CAMOUFLAGE_SCREEN_WIDTH, 0);
+	IDirect3DDevice8_SetVertexData2s(global_d3d_device, 4, global_window_parameters.camera.viewport_bounds.x1,
+		global_window_parameters.camera.viewport_bounds.y0);
+	IDirect3DDevice8_SetVertexData2s(global_d3d_device, 0, ACTIVE_CAMOUFLAGE_SCREEN_WIDTH, ACTIVE_CAMOUFLAGE_SCREEN_HEIGHT);
+	IDirect3DDevice8_SetVertexData2s(global_d3d_device, 4, global_window_parameters.camera.viewport_bounds.x0,
+		global_window_parameters.camera.viewport_bounds.y0);
+	IDirect3DDevice8_SetVertexData2s(global_d3d_device, 0, 0, ACTIVE_CAMOUFLAGE_SCREEN_HEIGHT);
+	IDirect3DDevice8_End(global_d3d_device);
+	rasterizer_set_target(global_window_parameters.rasterizer_target, 0, 0, FALSE, TRUE);
+	if (depth_range[0] != 0.0f || depth_range[1] != 1.0f)
+		rasterizer_set_depth_range(depth_range[0], depth_range[1]);
+	return TRUE;
+}
+
+/* whether a Halo 2 pass that reads the scene can draw here: the device
+draws a caller's fragment program and this is the window's own frame
+(Project Ark's rasterizer_distortion_available - Halo 2's bloom, its
+distortion) */
+extern void (*halo_custom_fragment_program)(const char *source, const float *uniforms, int vec4_count);
+
+boolean rasterizer_distortion_available(
+	void)
+{
+	return halo_custom_fragment_program != NULL &&
+		global_window_parameters.rasterizer_target == _rasterizer_target_render_primary;
+}
+
+/* that copy as a stage's texture (Project Ark's rasterizer_distortion_set_texture) */
+void rasterizer_halo2_scene_texture(
+	short stage)
+{
+	rasterizer_set_target_as_texture(stage, _rasterizer_target_render_secondary, 0);
+	IDirect3DDevice8_SetTextureStageState(global_d3d_device, stage, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP);
+	IDirect3DDevice8_SetTextureStageState(global_d3d_device, stage, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP);
+	IDirect3DDevice8_SetTextureStageState(global_d3d_device, stage, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+	IDirect3DDevice8_SetTextureStageState(global_d3d_device, stage, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+	IDirect3DDevice8_SetTextureStageState(global_d3d_device, stage, D3DTSS_MIPFILTER, D3DTEXF_POINT);
+}
+#endif

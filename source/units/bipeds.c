@@ -721,7 +721,7 @@ void biped_start_limp_body_physics(
 		TEST_FLAG(biped->object.flags, _object_at_rest_bit) &&
 		!TEST_FLAG(biped->biped.flags, _biped_airborne_bit) &&
 		!TEST_FLAG(biped->biped.flags, _biped_limp_body_physics_active_bit))
-	{
+	{ HALO2({ extern void h2_render_nodes_complete(long object_index); h2_render_nodes_complete(biped_index); })
 		biped->biped.limp_body_current_relaxation_iterations = 0;
 		biped->biped.limp_body_max_relaxation_iterations =
 			(byte)biped_limp_noodle_get_max_relaxation_iterations(biped_index);
@@ -940,7 +940,7 @@ static void biped_start_landing(
 		landing_type = 1;
 	}
 
-	recovery_time *= TICKS_PER_SECOND;
+	recovery_time *= TICKS_PER_SECOND; HALO2(if (h2_player_physics_level_fast()) { if (velocity_range > 0.f) { long ticks = (long)floorf(recovery_time * PIN(velocity / velocity_range, 0.f, 1.f) + 0.5f); if (ticks > 0) { biped->biped.landing = landing_type; biped->biped.landing_recovery_counter = 0; biped->biped.landing_recovery_time = (char)MIN(ticks, SCHAR_MAX); } } return; })
 	if (velocity_range > 0.f)
 	{
 		velocity /= velocity_range;
@@ -1607,7 +1607,7 @@ long biped_find_pathfinding_surface_index(
 			}
 
 			if (biped->biped.pathfinding_surface_index==NONE)
-				biped->biped.pathfinding_surface_index = biped_find_ground_surface(biped_index, global_down3d, 2.f, &point, NULL);
+				biped->biped.pathfinding_surface_index = biped_find_ground_surface(biped_index, global_down3d, 2.f, &point, NULL); HALO2(if (biped->biped.pathfinding_surface_index==NONE && h2_player_physics_level_fast()) biped->biped.pathfinding_surface_index = biped_find_ground_surface(biped_index, global_down3d, 4.f, &point, NULL);)
 
 			if (biped->biped.pathfinding_surface_index!=NONE)
 			{
@@ -2214,7 +2214,7 @@ static void biped_update_landing(
 	biped_definition_get(biped->definition_index);
 
 	if (++biped->biped.landing_recovery_counter>=biped->biped.landing_recovery_time)
-		biped->biped.landing = NONE;
+		biped->biped.landing = NONE; HALO2(if (h2_player_physics_level_fast() && biped->biped.landing == 0 && animation->state_desired >= _unit_state_move_front && animation->state_desired <= _unit_state_move_right && biped->biped.landing_recovery_counter >= (biped->biped.landing_recovery_time >> 1)) { biped->biped.landing = NONE; })
 
 	if (!cinematic_in_progress() &&
 		(biped->biped.landing_recovery_counter==2 ||
@@ -2422,12 +2422,12 @@ static void biped_update_physics(
 	real_point3d position;
 	real_vector3d velocity;
 	real_point3d clipped_position;
-	real_vector3d clipped_velocity;
+	real_vector3d clipped_velocity; HALO2(real_vector3d machine_left_velocity = { 0.0f, 0.0f, 0.0f };)
 	struct collision_plane collisions[16];
 	short collision_count;
 	unsigned long collision_flags;
 
-	match_assert_valid_real_point3d("c:\\halo\\SOURCE\\units\\bipeds.c", 0xBCC, &physics->position);
+	match_assert_valid_real_point3d("c:\\halo\\SOURCE\\units\\bipeds.c", 0xBCC, &physics->position); HALO2(if (__extension__ ({ boolean halo2_mode_active(void); halo2_mode_active(); }) && (physics->velocity.i != physics->velocity.i || physics->velocity.j != physics->velocity.j || physics->velocity.k != physics->velocity.k)) { static long halo2_nan_count; if (halo2_nan_count++ < 8) platform_log("h2 bipeds: biped %08lx moved with no velocity (not a number): stopped", (unsigned long)physics->biped_index); physics->velocity.i = physics->velocity.j = physics->velocity.k = 0.0f; })
 	match_assert_valid_real_vector3d("c:\\halo\\SOURCE\\units\\bipeds.c", 0xBCD, &physics->velocity);
 
 	in_flags = physics->in_flags;
@@ -3128,7 +3128,7 @@ static void biped_update_physics(
 				}
 			}
 		}
-	}
+	} HALO2({ extern void h2_machine_rider_contact(long biped_index, long machine_index, real_point3d const *point, real_vector3d const *normal); extern void h2_machine_rider_no_contact(long biped_index, real_vector3d *velocity); short collision_index; boolean riding = FALSE; for (collision_index = 0; collision_index < collision_count && !riding; collision_index++) { long object_index = collisions[collision_index].object_index; if (object_index != NONE && collisions[collision_index].plane.n.k > 0.5f && object_try_and_get_and_verify_type(object_index, _object_mask_machine)) { h2_machine_rider_contact(physics->biped_index, object_index, &collisions[collision_index].point, &collisions[collision_index].plane.n); riding = TRUE; } } set_real_vector3d(&machine_left_velocity, 0.0f, 0.0f, 0.0f); if (!riding) h2_machine_rider_no_contact(physics->biped_index, &machine_left_velocity); })
 
 	physics->new_position = clipped_position;
 	physics->new_velocity = clipped_velocity;
@@ -3140,7 +3140,7 @@ static void biped_update_physics(
 		velocity_delta.k = clipped_velocity.k - velocity.k;
 		physics->collision_velocity = magnitude3d(&velocity_delta);
 	}
-	physics->new_velocity.k -= physics->crouch_velocity;
+	HALO2(physics->new_velocity.i += machine_left_velocity.i; physics->new_velocity.j += machine_left_velocity.j; physics->new_velocity.k += machine_left_velocity.k;) physics->new_velocity.k -= physics->crouch_velocity;
 
 	if (TEST_FLAG(physics->in_flags, _biped_physics_in_crouched_bit) &&
 		TEST_FLAG(physics->in_flags, _biped_physics_in_trying_to_stand_bit))

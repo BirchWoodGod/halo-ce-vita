@@ -166,7 +166,7 @@ void render_sky(
 
 /* ---------- globals */
 
-struct render_globals render;
+struct render_globals render; HALO2(boolean h2_loading_active(void); void h2_loading_draw(real progress);)
 
 static boolean render_invalid_fog_warning_displayed;
 
@@ -929,7 +929,7 @@ static void render_window(
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
 		structure_render_fog_screen();
 		HALO_PERF_RENDER_PART(_halo_perf_render_lens_flares);
-		rasterizer_lens_flares_draw();
+		rasterizer_lens_flares_draw(); HALO2_HOOK_BLOOM(rasterizer_target == _render_target_primary);
 		HALO_PERF_RENDER_PART(_halo_perf_render_world);
 		/* port: Stubbs mode's image effect over the 3D view
 		(port/linux/game/stubbs_image_effects.c) */

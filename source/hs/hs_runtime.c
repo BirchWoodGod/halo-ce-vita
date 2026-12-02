@@ -936,7 +936,7 @@ void hs_runtime_initialize_for_new_map(
 			hs_global_reconcile_write(global_index);
 		}
 
-		hs_thread_delete(internal_thread_index);
+		hs_thread_delete(internal_thread_index); HALO2_HS_ENDED_RESET();
 
 		/* port: OpenSauce's and Halo PC's globals an OpenSauce map's scripts
 		use, after the scenario's, at their starting values (none on any
@@ -962,7 +962,7 @@ void hs_runtime_initialize_for_new_map(
 			scripts may not (hs_scenario_functions_check) */
 			if (script->script_type!=_hs_script_static &&
 				script->script_type!=_hs_script_stub &&
-				!hs_scenario_script_disabled(script_index))
+				!hs_scenario_script_disabled(script_index) HALO2_HS_DORMANT_LATER(script))
 			{
 				if (hs_thread_new(_hs_thread_type_script, script_index)==NONE)
 					error(_error_immediate, "ran out of script threads.");
@@ -987,7 +987,7 @@ void hs_runtime_dispose(
 void hs_runtime_dispose_from_old_map(
 	void)
 {
-	short global_index;
+	short global_index; HALO2({ void h2_scripts_dispose_from_old_map(void); h2_scripts_dispose_from_old_map(); })
 
 	data_make_invalid(hs_thread_data);
 	for (global_index = hs_external_global_count;
@@ -1357,7 +1357,7 @@ void hs_runtime_update(
 		boolean console_command_running = FALSE;
 		long thread_index;
 
-		for (thread_index = data_next_index(hs_thread_data, NONE);
+		HALO2_HS_UPDATE_ORDER(time, &console_command_running) for (thread_index = data_next_index(hs_thread_data, NONE);
 			hs_runtime_globals.initialized && thread_index!=NONE;
 			thread_index = data_next_index(hs_thread_data, thread_index))
 		{
@@ -1381,7 +1381,7 @@ void hs_runtime_update(
 				hs_thread_main(thread_index);
 		}
 
-		object_list_gc();
+		object_list_gc(); HALO2_HOOK_HS_UPDATE();
 		if (!console_command_running && game_time_get()%16==0)
 			hs_node_gc();
 	}
@@ -1463,7 +1463,7 @@ void hs_evaluate_wake(
 	match_assert("c:\\halo\\source\\hs\\hs_library_internal_runtime.h", 0x22e,
 		script_name_node->type==_hs_type_script);
 
-	wake_thread_index = hs_find_thread_by_script((short)script_name_node->data);
+	wake_thread_index = hs_find_thread_by_script((short)script_name_node->data); HALO2_HS_WAKE_MAKE(wake_thread_index, script_name_node->data)
 	if (wake_thread_index != NONE)
 		hs_wake(wake_thread_index);
 	hs_return(thread_index, 0);
@@ -2408,7 +2408,7 @@ void hs_evaluate_if(
 			}
 		}
 
-		hs_evaluate(thread_index, *expression_index, result);
+		HALO2_HS_IF_TAIL(thread, expression_index) hs_evaluate(thread_index, *expression_index, result);
 	}
 	else
 	{
@@ -2945,7 +2945,7 @@ void hs_evaluate_sleep(
 					long sleep_until;
 
 					if (sleep_ticks<0)
-						sleep_until = NONE-1;
+						sleep_until = HALO2_HS_SLEEP_NEGATIVE(NONE-1);
 					else
 						sleep_until = game_time_get()+sleep_ticks;
 
@@ -3110,7 +3110,7 @@ static void hs_thread_main(
 	{
 		match_assert("c:\\halo\\SOURCE\\hs\\hs_runtime.c", 0x2c3, script);
 
-		thread->stack->size = 0;
+		thread->stack->size = 0; HALO2_HS_SCRIPT_START(script);
 		/* port: (the base frame, just emptied, has room) */
 		root_result = hs_stack_allocate(thread_index, sizeof(long));
 		if (root_result)
@@ -3137,7 +3137,7 @@ static void hs_thread_main(
 			hs_function_count();
 		{
 			if (!TEST_FLAG(expression->flags, _hs_syntax_node_script_bit) &&
-				(mcc_script_function(expression->index) || lua_scripting_hs_function(expression->index)))
+				(mcc_script_function(expression->index) || lua_scripting_hs_function(expression->index) || HALO2_HS_FUNCTION_VALID(expression->index)))
 			{
 				index_count = expression->index + 1;
 			}
@@ -3192,7 +3192,7 @@ static void hs_thread_main(
 			if (script->script_type==_hs_script_startup ||
 				script->script_type==_hs_script_dormant)
 			{
-				thread->sleep_until = NONE;
+				thread->sleep_until = NONE; HALO2_HS_SCRIPT_END(thread_index, script);
 			}
 		}
 		else if (thread->type==_hs_thread_type_console_command)
@@ -3395,7 +3395,7 @@ static void hs_evaluate(
 		if (hs_stack_push(thread_index))
 		{
 			SET_FLAG(thread->flags, _hs_thread_in_function_call_bit, TRUE);
-			thread->stack->expression_index = expression_index;
+			thread->stack->expression_index = expression_index; HALO2_HS_CALL(expression_index);
 		}
 	}
 
@@ -3908,3 +3908,1478 @@ static boolean script_error(
 
 	return FALSE;
 }
+
+#ifdef HALO_HALO2
+/* ---------- Halo 2 mode's scripts (port/linux/game/halo2/h2_scripts.c, h2_ai.c)
+
+Project Ark's runtime entry points for a Halo 2 level's own functions and
+command scripts (Ark's hs_runtime.c), last in the file so that a build
+without the mode compiles it line for line as before */
+
+#define HS_THREAD_SLEEP_COMMAND_SCRIPT (-3) /* (Halo 2's k_hs_thread_sleep_command_script) */
+
+long *hs_runtime_arguments_evaluate_all(
+	long thread_index,
+	short maximum,
+	short *count,
+	boolean initialize)
+{
+	struct hs_thread_datum *thread = hs_thread_get(thread_index);
+	long *values = hs_stack_allocate(thread_index, (MAX(maximum, 1))*sizeof(long));
+	long *scratch = hs_stack_allocate(thread_index, sizeof(long));
+	short *argument_index = hs_stack_allocate(thread_index, sizeof(short));
+	long *expression_index = hs_stack_allocate(thread_index, sizeof(long));
+
+	*count = 0;
+	if (!values || !scratch || !argument_index || !expression_index)
+		return NULL;
+
+	if (initialize)
+	{
+		*argument_index = 0;
+		*expression_index = hs_syntax_get(hs_syntax_get(
+			thread->stack->expression_index)->data)->next_node_index;
+	}
+
+	if (*expression_index!=NONE)
+	{
+		long *destination = *argument_index<maximum ? &values[*argument_index] : scratch;
+
+		hs_evaluate(thread_index, *expression_index, destination);
+		*expression_index = hs_syntax_get(*expression_index)->next_node_index;
+		*argument_index += 1;
+
+		return NULL;
+	}
+
+	*count = *argument_index;
+
+	return values;
+}
+
+void hs_runtime_frame_rewind(
+	long thread_index)
+{
+	hs_thread_get(thread_index)->stack->size = 0;
+}
+
+short hs_runtime_call_type(
+	long thread_index)
+{
+	return hs_syntax_get(hs_thread_get(thread_index)->stack->expression_index)->type;
+}
+
+long hs_runtime_type_default(
+	short type)
+{
+	return hs_type_default_value(type);
+}
+
+long hs_runtime_command_script_new(
+	short script_index)
+{
+	struct hs_script *script;
+	long thread_index;
+	struct hs_thread_datum *thread;
+
+	if (!hs_runtime_globals.initialized || script_index<0 ||
+		script_index>=global_scenario_get()->hs_scripts.count)
+	{
+		return NONE;
+	}
+	script = TAG_BLOCK_GET_ELEMENT(&global_scenario_get()->hs_scripts, script_index, struct hs_script);
+	thread_index = datum_new(hs_thread_data);
+	if (thread_index==NONE)
+		return NONE;
+	thread = hs_thread_get(thread_index);
+	thread->stack = (struct hs_stack_frame *)thread->stack_data;
+	thread->stack->previous = NULL;
+	thread->stack->size = 0;
+	thread->stack->expression_index = NONE;
+	thread->type = _hs_thread_type_console_command;
+	thread->script_index = NONE;
+	thread->flags = 0;
+	thread->sleep_until = 0;
+	hs_evaluate(thread_index, script->root_expression_index, &thread->result);
+	/* (a script of a constant: done already) */
+	if (thread->stack==(struct hs_stack_frame *)thread->stack_data)
+	{
+		hs_thread_delete(thread_index);
+		return NONE;
+	}
+
+	return thread_index;
+}
+
+long hs_runtime_executing_thread_index(
+	void)
+{
+	return hs_runtime_globals.executing_thread_index;
+}
+
+boolean hs_runtime_thread_alive(
+	long thread_index)
+{
+	return thread_index!=NONE && datum_try_and_get(hs_thread_data, thread_index)!=NULL;
+}
+
+void hs_runtime_thread_end(
+	long thread_index)
+{
+	struct hs_thread_datum *thread;
+
+	if (!hs_runtime_thread_alive(thread_index) ||
+		(long)hs_runtime_globals.executing_thread_index==DATUM_INDEX_TO_ABSOLUTE_INDEX(thread_index))
+	{
+		return;
+	}
+	thread = hs_thread_get(thread_index);
+	if (thread->type!=_hs_thread_type_console_command)
+		return;
+	thread->stack = (struct hs_stack_frame *)thread->stack_data;
+	hs_thread_delete(thread_index);
+
+	return;
+}
+
+void *hs_runtime_stack_allocate(
+	long thread_index,
+	long size)
+{
+	return hs_stack_allocate(thread_index, size);
+}
+
+short hs_runtime_thread_run_if_due(
+	long thread_index)
+{
+	struct hs_thread_datum *thread;
+	short result = 2;
+
+	if (!hs_runtime_globals.initialized || !hs_runtime_thread_alive(thread_index))
+		return 0;
+	thread = hs_thread_get(thread_index);
+	if (thread->sleep_until==HS_THREAD_SLEEP_COMMAND_SCRIPT)
+		thread->sleep_until = 0;
+	if (thread->sleep_until>=0 && thread->sleep_until<=game_time_get())
+	{
+		hs_thread_main(thread_index);
+		if (!hs_runtime_thread_alive(thread_index))
+			result = 0;
+		else
+		{
+			thread = hs_thread_get(thread_index);
+			result = thread->sleep_until==HS_THREAD_SLEEP_COMMAND_SCRIPT ? 1 : 2;
+		}
+	}
+
+	return result;
+}
+
+void hs_runtime_thread_sleep_command_script(
+	long thread_index)
+{
+	hs_thread_get(thread_index)->sleep_until = HS_THREAD_SLEEP_COMMAND_SCRIPT;
+
+	return;
+}
+
+boolean hs_runtime_thread_waits_on_command_script(
+	long thread_index)
+{
+	return hs_runtime_thread_alive(thread_index) &&
+		hs_thread_get(thread_index)->sleep_until==HS_THREAD_SLEEP_COMMAND_SCRIPT;
+}
+
+boolean hs_runtime_thread_due(
+	long thread_index)
+{
+	struct hs_thread_datum *thread;
+
+	if (!hs_runtime_thread_alive(thread_index))
+		return FALSE;
+	thread = hs_thread_get(thread_index);
+
+	return thread->sleep_until>=0 && thread->sleep_until<=game_time_get();
+}
+
+void hs_runtime_thread_sleep(
+	long thread_index,
+	long ticks)
+{
+	hs_thread_get(thread_index)->sleep_until = game_time_get()+ticks;
+
+	return;
+}
+
+void hs_runtime_end_script(
+	char const *name)
+{
+	long thread_index, next;
+
+	for (thread_index = data_next_index(hs_thread_data, NONE);
+		hs_runtime_globals.initialized && thread_index != NONE;
+		thread_index = next)
+	{
+		struct hs_thread_datum *thread = hs_thread_get(thread_index);
+
+		next = data_next_index(hs_thread_data, thread_index);
+		if (thread->script_index >= 0 && thread->script_index < global_scenario_get()->hs_scripts.count &&
+			!strcmp(TAG_BLOCK_GET_ELEMENT(&global_scenario_get()->hs_scripts, thread->script_index, struct hs_script)->name, name))
+		{
+			hs_runtime_thread_end(thread_index);
+		}
+	}
+}
+
+long hs_runtime_end_all_threads(
+	void)
+{
+	long thread_index, next, count = 0;
+
+	for (thread_index = data_next_index(hs_thread_data, NONE);
+		hs_runtime_globals.initialized && thread_index != NONE;
+		thread_index = next)
+	{
+		struct hs_thread_datum *thread = hs_thread_get(thread_index);
+
+		next = data_next_index(hs_thread_data, thread_index);
+		if (thread->type == _hs_thread_type_console_command)
+		{
+			/* (a console command's: let go, as hs_runtime_thread_end does) */
+			hs_runtime_thread_end(thread_index);
+			count++;
+			continue;
+		}
+		/* (a script's thread - startup, dormant, continuous: never deleted
+		by the engine, which hs_runtime_thread_end honours - made dormant,
+		as sleep_forever does (sleep NONE-1: the scheduler never runs it,
+		and nothing is left to wake it): counted when it could still run) */
+		if (thread->sleep_until >= 0 || TEST_FLAG(thread->flags, _hs_thread_sleeping_bit))
+			count++;
+		SET_FLAG(thread->flags, _hs_thread_sleeping_bit, FALSE);
+		thread->sleep_until = NONE-1;
+	}
+	return count;
+}
+
+long hs_runtime_sleep_all_script_threads(
+	void)
+{
+	long thread_index, count = 0;
+
+	for (thread_index = data_next_index(hs_thread_data, NONE);
+		hs_runtime_globals.initialized && thread_index != NONE;
+		thread_index = data_next_index(hs_thread_data, thread_index))
+	{
+		struct hs_thread_datum *thread = hs_thread_get(thread_index);
+
+		if (thread->type != _hs_thread_type_script ||
+			(long)hs_runtime_globals.executing_thread_index == DATUM_INDEX_TO_ABSOLUTE_INDEX(thread_index))
+		{
+			continue;
+		}
+		if (TEST_FLAG(thread->flags, _hs_thread_sleeping_bit))
+			SET_FLAG(thread->flags, _hs_thread_sleeping_bit, FALSE);
+		thread->sleep_until = NONE - 1;
+		count++;
+	}
+	return count;
+}
+
+boolean halo2_hs_threads_on_demand(void);
+boolean halo2_hs_script_ended(short script_index, short mode);
+
+void hs_runtime_sleep_forever(
+	long thread_index,
+	short script_index)
+{
+	long sleep_thread_index = script_index!=NONE ? hs_find_thread_by_script(script_index) : thread_index;
+
+	/* Halo 2's sleep_forever: the thread's sleep set to dormant whatever it
+	was, its sleeping flag let go (a later wake runs it on from where it is) */
+	if (sleep_thread_index!=NONE)
+	{
+		struct hs_thread_datum *sleep_thread = hs_thread_get(sleep_thread_index);
+
+		if (sleep_thread_index!=thread_index && TEST_FLAG(sleep_thread->flags, _hs_thread_sleeping_bit))
+			SET_FLAG(sleep_thread->flags, _hs_thread_sleeping_bit, FALSE);
+		sleep_thread->sleep_until = NONE-1;
+	}
+	/* (an ended startup or dormant script, its thread let go: dormant
+	again, a wake makes it a new thread - Project Ark's) */
+	else if (script_index!=NONE && halo2_hs_threads_on_demand() && script_index>=0 &&
+		script_index<global_scenario_get()->hs_scripts.count)
+	{
+		halo2_hs_script_ended(script_index, -1);
+	}
+
+	return;
+}
+#endif
+
+#ifdef HALO_HALO2
+void platform_log(const char *format, ...);
+/* (a Halo 2 level's walk: its threads in Halo 2's order - hs_runtime_update) */
+static long hs_h2_thread_key(
+	long thread_index)
+{
+	struct hs_thread_datum *thread = hs_thread_get(thread_index);
+
+	return thread->type==_hs_thread_type_script && thread->script_index>=0 ?
+		thread->script_index : 0x10000+DATUM_INDEX_TO_ABSOLUTE_INDEX(thread_index);
+}
+
+/* (the log: threads run, runs out of slot order - what the slot walk ran in
+another order - and walks during which a thread was made) */
+
+extern boolean h2_ai_command_scripts_in_actor(void);
+extern boolean h2_ai_thread_is_command_script(long thread_index);
+extern boolean h2_ai_thread_command_script_describe(long thread_index, short *script, long *actor_index);
+
+static long hs_h2_order_runs, hs_h2_order_swaps, hs_h2_order_made_ran, hs_h2_order_cs_runs;
+boolean halo2_hs_threads_on_demand(void);
+boolean h2_ai_command_scripts_in_actor(void);
+boolean h2_ai_thread_is_command_script(long thread_index);
+boolean h2_ai_thread_command_script_describe(long thread_index, short *script, long *actor_index);
+boolean hs_runtime_thread_alive(long thread_index);
+
+/* (HALO_H2_THREAD_TRACE=<ticks>, Halo 2 levels: each thread run of the
+first ticks logged in run order - "hs trace <tick> S <script>" for a
+scenario script's thread, "C <script> <actor>" for a command script's, "E"
+for another - for A/B of the run order, HALO_H2_CS_IN_ACTOR off/on) */
+void platform_log(const char *format, ...);
+boolean hs_runtime_thread_alive(long thread_index);
+
+static void hs_h2_thread_trace(
+	long thread_index)
+{
+	static long trace_ticks = -1;
+	struct hs_thread_datum *thread;
+	short script;
+	long actor_index;
+
+	if (trace_ticks<0)
+		trace_ticks = getenv("HALO_H2_THREAD_TRACE") ? atol(getenv("HALO_H2_THREAD_TRACE")) : 0;
+	if (game_time_get()>=trace_ticks || !hs_runtime_thread_alive(thread_index))
+		return;
+	thread = hs_thread_get(thread_index);
+	if (thread->type==_hs_thread_type_script && thread->script_index>=0 &&
+		thread->script_index<global_scenario_get()->hs_scripts.count)
+	{
+		platform_log("hs trace %ld S %s", (long)game_time_get(),
+			TAG_BLOCK_GET_ELEMENT(&global_scenario_get()->hs_scripts, thread->script_index, struct hs_script)->name);
+	}
+	else if (h2_ai_thread_command_script_describe(thread_index, &script, &actor_index))
+	{
+		platform_log("hs trace %ld C %s %lx", (long)game_time_get(), script>=0 && script<global_scenario_get()->hs_scripts.count ?
+			TAG_BLOCK_GET_ELEMENT(&global_scenario_get()->hs_scripts, script, struct hs_script)->name : "?", actor_index);
+	}
+	else
+		platform_log("hs trace %ld E", (long)game_time_get());
+
+	return;
+}
+
+static void hs_runtime_update_h2_order(
+	long time,
+	boolean *console_command_running)
+{
+	long order[0x100], keys[0x100];
+	long count = 0, position, last_key = -1, last_slot = -1, first_identifier = hs_thread_data->next_identifier;
+	short identifier = NONE, actual = NONE;
+
+	while (hs_runtime_globals.initialized)
+	{
+		long thread_index;
+		struct hs_thread_datum *thread;
+
+		/* (the threads sorted by key again when one was made or deleted;
+		the walk goes on after the last one run) */
+		if (hs_thread_data->next_identifier!=identifier || hs_thread_data->actual_count!=actual)
+		{
+			long index, i;
+
+			identifier = hs_thread_data->next_identifier;
+			actual = hs_thread_data->actual_count;
+			count = 0;
+			for (index = data_next_index(hs_thread_data, NONE); index!=NONE && count<0x100;
+				index = data_next_index(hs_thread_data, index))
+			{
+				long key = hs_h2_thread_key(index);
+
+				for (i = count; i>0 && keys[i-1]>key; i--)
+				{
+					keys[i] = keys[i-1];
+					order[i] = order[i-1];
+				}
+				keys[i] = key;
+				order[i] = index;
+				count++;
+			}
+		}
+		for (position = 0; position<count && keys[position]<=last_key; position++)
+			;
+		if (position>=count)
+			break;
+		thread_index = order[position];
+		last_key = keys[position];
+		if (!datum_try_and_get(hs_thread_data, thread_index))
+			continue;
+		thread = hs_thread_get(thread_index);
+		if (thread->type==_hs_thread_type_console_command)
+			*console_command_running = TRUE;
+		/* (HALO_H2_CS_IN_ACTOR: a command script's thread is run by its
+		actor's update - halo2-decompiled hs_scheduler.cpp 0x209310 skips the
+		static-script threads, unknown_257d00.cpp 0x258660 runs them) */
+		if (h2_ai_command_scripts_in_actor() && h2_ai_thread_is_command_script(thread_index))
+			continue;
+		if (thread->sleep_until>=0 && thread->sleep_until<=time)
+		{
+			long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(thread_index);
+
+			hs_h2_order_runs++;
+			hs_h2_order_cs_runs += h2_ai_thread_is_command_script(thread_index);
+			hs_h2_thread_trace(thread_index);
+			hs_h2_order_swaps += slot<last_slot;
+			last_slot = slot;
+			hs_thread_main(thread_index);
+		}
+	}
+	if (identifier!=first_identifier)
+		hs_h2_order_made_ran++;
+
+	return;
+}
+
+boolean halo2_hs_update_order(
+	long time,
+	boolean *console_command_running)
+{
+	if (!halo2_hs_threads_on_demand())
+		return FALSE;
+	hs_runtime_update_h2_order(time, console_command_running);
+	return TRUE;
+}
+
+/* (port) Halo 2 mode: the campaign harness's questions of the scripts (Project Ark's hs_runtime.c) */
+static char const *hs_runtime_node_function_name(long expression_index);
+static void hs_runtime_dump_expression(FILE *file, long expression_index, int depth);
+/* (port, test: the campaign harness on a Halo CE level - tools/h2run.sh's
+expected timelines, tools/h2run/expected.py) an expression written out as
+the Halo 2 dump has it (h2_scripts.c): " ( function argument ...)", each
+constant as the script's source wrote it (the scenario's string constants) */
+static void hs_runtime_dump_expression(
+	FILE *file,
+	long expression_index,
+	int depth)
+{
+	struct scenario *scenario = global_scenario_get();
+	char const *strings = (char const *)scenario->hs_string_constants.address;
+	long string_bytes = scenario->hs_string_constants.size;
+	struct hs_syntax_node *node;
+	char const *name;
+	long child;
+
+	if (expression_index == NONE || depth > 64)
+		return;
+	node = hs_syntax_get(expression_index);
+	if (TEST_FLAG(node->flags, _hs_syntax_node_primitive_bit))
+	{
+		if (TEST_FLAG(node->flags, _hs_syntax_node_global_bit) && node->short_value >= 0 &&
+			node->short_value < scenario->hs_globals.count)
+			name = TAG_BLOCK_GET_ELEMENT(&scenario->hs_globals, node->short_value, struct hs_global)->name;
+		/* (numbers and booleans by value: their source text is not kept) */
+		else if (node->type == _hs_type_real)
+		{
+			fprintf(file, " %g", (double)node->real_value);
+			return;
+		}
+		else if (node->type == _hs_type_short_integer)
+		{
+			fprintf(file, " %d", (int)node->short_value);
+			return;
+		}
+		else if (node->type == _hs_type_long_integer)
+		{
+			fprintf(file, " %ld", (long)node->data);
+			return;
+		}
+		else if (node->type == _hs_type_boolean)
+		{
+			fprintf(file, " %s", node->boolean_value ? "true" : "false");
+			return;
+		}
+		else if (strings && node->string_offset >= 0 && node->string_offset < string_bytes &&
+			memchr(strings + node->string_offset, 0, string_bytes - node->string_offset) && strings[node->string_offset])
+			name = strings + node->string_offset;
+		else
+			name = NULL;
+		if (name)
+			fprintf(file, " %.120s", name);
+		else
+			fprintf(file, " %ld", (long)node->data);
+		return;
+	}
+	if (TEST_FLAG(node->flags, _hs_syntax_node_script_bit))
+	{
+		fprintf(file, " ( %s)", node->index >= 0 && node->index < scenario->hs_scripts.count ?
+			TAG_BLOCK_GET_ELEMENT(&scenario->hs_scripts, node->index, struct hs_script)->name : "?");
+		return;
+	}
+	child = node->data;
+	if (child == NONE)
+		return;
+	fprintf(file, " (");
+	/* (a call: its function's name, then its arguments) */
+	name = hs_runtime_node_function_name(expression_index);
+	if (name)
+	{
+		fprintf(file, " %s", name);
+		child = hs_syntax_get(child)->next_node_index;
+	}
+	for (; child != NONE; child = hs_syntax_get(child)->next_node_index)
+		hs_runtime_dump_expression(file, child, depth + 1);
+	fprintf(file, ")");
+}
+
+/* (port, debug: main.c's "@autoplay") the trigger volumes that sleeping
+script threads' sleep_until conditions test the players against (not under a
+"not"): where a scripted playthrough goes next. Each found is written with
+its thread's script name (or "" for a command script); returns how many */
+static char const *hs_runtime_node_function_name(
+	long expression_index)
+{
+	struct hs_syntax_node *node = hs_syntax_get(expression_index);
+
+	if (TEST_FLAG(node->flags, _hs_syntax_node_primitive_bit) || TEST_FLAG(node->flags, _hs_syntax_node_script_bit))
+		return NULL;
+	if ((word)node->index < hs_function_table_count || h2_scripts_function_index_valid(node->index))
+		return hs_function_get((word)node->index)->name;
+	return NULL;
+}
+
+static void hs_runtime_collect_volumes(
+	long expression_index,
+	boolean negated,
+	short *volumes,
+	long *count,
+	long maximum,
+	int depth)
+{
+	struct hs_syntax_node *node;
+	char const *name;
+	long child;
+
+	if (expression_index == NONE || depth > 24 || *count >= maximum)
+		return;
+	node = hs_syntax_get(expression_index);
+	name = hs_runtime_node_function_name(expression_index);
+	if (!name)
+		return;
+	child = hs_syntax_get(node->data)->next_node_index;
+	if (!strncmp(name, "volume_test_object", 18) && child != NONE)
+	{
+		struct hs_syntax_node *volume = hs_syntax_get(child);
+		long who = volume->next_node_index;
+		char const *who_name = who != NONE ? hs_runtime_node_function_name(who) : NULL;
+
+		if (!negated && TEST_FLAG(volume->flags, _hs_syntax_node_primitive_bit) && volume->type == _hs_type_trigger_volume &&
+			who_name && (!strcmp(who_name, "players") || !strncmp(who_name, "player", 6) || !strcmp(who_name, "unit")))
+		{
+			volumes[(*count)++] = volume->short_value;
+		}
+		return;
+	}
+	/* (a structure BSP waited for: -2 - its index; a vehicle the players
+	are waited for in: -1) */
+	if (!negated && !strcmp(name, "=") && child != NONE && hs_syntax_get(child)->next_node_index != NONE)
+	{
+		long other = hs_syntax_get(child)->next_node_index;
+		char const *a = hs_runtime_node_function_name(child), *b = hs_runtime_node_function_name(other);
+		struct hs_syntax_node *constant = a && !strcmp(a, "structure_bsp_index") ? hs_syntax_get(other) :
+			b && !strcmp(b, "structure_bsp_index") ? hs_syntax_get(child) : NULL;
+
+		if (constant && TEST_FLAG(constant->flags, _hs_syntax_node_primitive_bit) && constant->short_value >= 0 &&
+			constant->short_value < 32)
+		{
+			volumes[(*count)++] = (short)(-2 - constant->short_value);
+			return;
+		}
+	}
+	if (!negated && (!strncmp(name, "vehicle_test_seat", 17) || !strcmp(name, "unit_in_vehicle")))
+	{
+		/* (a vehicle named first - Halo CE's (vehicle_test_seat_list
+		banshee_1 "B-driver" (players)), c40's end -: -100 - its name's
+		index; else -1, any vehicle) */
+		struct hs_syntax_node *vehicle = child != NONE ? hs_syntax_get(child) : NULL;
+
+		if (!strncmp(name, "vehicle_test_seat", 17) && vehicle && TEST_FLAG(vehicle->flags, _hs_syntax_node_primitive_bit) &&
+			!TEST_FLAG(vehicle->flags, _hs_syntax_node_global_bit) && HS_TYPE_IS_OBJECT_NAME(vehicle->type) &&
+			vehicle->short_value >= 0 && vehicle->short_value < 30000)
+			volumes[(*count)++] = (short)(-100 - vehicle->short_value);
+		else
+			volumes[(*count)++] = -1;
+		return;
+	}
+	if (!strcmp(name, "not"))
+		negated = !negated;
+	/* (a wait written as a choice - 01a's elevator: (sleep_until (if (volume_
+	test_objects_all tv (players)) (begin true) (if (> timer 0) ...))) -: the
+	first if's condition, the sleep_until's own only) */
+	if (depth == 0 && !strcmp(name, "if") && child != NONE)
+	{
+		hs_runtime_collect_volumes(child, negated, volumes, count, maximum, depth + 1);
+		return;
+	}
+	/* (a polling loop's body - (begin (if ...) false), orders by where the
+	players are - is no wait for them to be anywhere) */
+	if (!strcmp(name, "if") || !strcmp(name, "cond") || !strcmp(name, "begin") || !strcmp(name, "begin_random") ||
+		!strcmp(name, "set") || !strcmp(name, "sleep_until") || !strcmp(name, "sleep"))
+	{
+		return;
+	}
+	for (; child != NONE; child = hs_syntax_get(child)->next_node_index)
+		hs_runtime_collect_volumes(child, negated, volumes, count, maximum, depth + 1);
+}
+
+/* (@autoplay, the campaign harness's look-at input) what a sleeping
+script waits for the player to see: (objects_can_see_object (player0)
+(ai_actors <ai>) ...) - kind 0, an ai reference - or an object by name -
+kind 1, its name index */
+static void hs_runtime_collect_looks(
+	long expression_index,
+	long *targets,
+	char *kinds,
+	long *count,
+	long maximum,
+	int depth,
+	boolean inside)
+{
+	struct hs_syntax_node *node;
+	char const *name;
+	long child;
+
+	if (expression_index == NONE || depth > 24 || *count >= maximum)
+		return;
+	node = hs_syntax_get(expression_index);
+	if (TEST_FLAG(node->flags, _hs_syntax_node_primitive_bit))
+	{
+		if (inside && !TEST_FLAG(node->flags, _hs_syntax_node_global_bit) && HS_TYPE_IS_OBJECT_NAME(node->type) &&
+			node->short_value >= 0)
+		{
+			targets[*count] = node->short_value;
+			kinds[(*count)++] = 1;
+		}
+		/* (a cutscene flag - objects_can_see_flag: kind 2, its index) */
+		else if (inside && !TEST_FLAG(node->flags, _hs_syntax_node_global_bit) && node->type == _hs_type_cutscene_flag &&
+			node->short_value >= 0 && node->short_value < global_scenario_get()->cutscene_flags.count)
+		{
+			targets[*count] = node->short_value;
+			kinds[(*count)++] = 2;
+		}
+		return;
+	}
+	if (TEST_FLAG(node->flags, _hs_syntax_node_script_bit))
+		return;
+	name = hs_runtime_node_function_name(expression_index);
+	child = node->data != NONE ? hs_syntax_get(node->data)->next_node_index : NONE;
+	if (!name)
+		return;
+	if (inside && !strcmp(name, "ai_actors") && child != NONE)
+	{
+		struct hs_syntax_node *ai = hs_syntax_get(child);
+
+		if (TEST_FLAG(ai->flags, _hs_syntax_node_primitive_bit) && !TEST_FLAG(ai->flags, _hs_syntax_node_global_bit))
+		{
+			targets[*count] = ai->data;
+			kinds[(*count)++] = 0;
+		}
+		return;
+	}
+	/* (its first argument - the players - is not what is looked at) */
+	if (!strcmp(name, "objects_can_see_object") || !strcmp(name, "objects_can_see_flag"))
+	{
+		if (child != NONE)
+			child = hs_syntax_get(child)->next_node_index;
+		inside = TRUE;
+	}
+	for (; child != NONE; child = hs_syntax_get(child)->next_node_index)
+		hs_runtime_collect_looks(child, targets, kinds, count, maximum, depth + 1, inside);
+}
+
+/* (@autoplay) the ai values a sleeping script waits to be few: (<=
+(ai_living_count squad) n), (<= (ai_strength squad) x) - an encounter to be
+cleared */
+static void hs_runtime_collect_ai(
+	long expression_index,
+	long *ai,
+	long *count,
+	long maximum,
+	int depth)
+{
+	char const *name;
+	long child;
+
+	if (expression_index == NONE || depth > 24 || *count >= maximum)
+		return;
+	name = hs_runtime_node_function_name(expression_index);
+	if (!name || !strcmp(name, "not") || !strcmp(name, "if") || !strcmp(name, "cond") || !strcmp(name, "begin") ||
+		!strcmp(name, "set") || !strcmp(name, "sleep"))
+	{
+		return;
+	}
+	child = hs_syntax_get(hs_syntax_get(expression_index)->data)->next_node_index;
+	/* (Halo CE: the constant first - (> 2 (ai_living_count x)), (= 0
+	(ai_living_count x)) -: turned round; = also a wait to be few) */
+	if (child != NONE && hs_syntax_get(child)->next_node_index != NONE &&
+		TEST_FLAG(hs_syntax_get(child)->flags, _hs_syntax_node_primitive_bit) &&
+		(!strcmp(name, ">") || !strcmp(name, ">=") || !strcmp(name, "=")))
+	{
+		child = hs_syntax_get(child)->next_node_index;
+		name = "<=";
+	}
+	else if (child != NONE && !strcmp(name, "="))
+		name = "<=";
+	if ((!strcmp(name, "<=") || !strcmp(name, "<")) && child != NONE)
+	{
+		char const *what = hs_runtime_node_function_name(child);
+
+		if (what && (!strcmp(what, "ai_living_count") || !strcmp(what, "ai_strength") || !strcmp(what, "ai_living_fraction")))
+		{
+			long argument = hs_syntax_get(hs_syntax_get(child)->data)->next_node_index;
+			struct hs_syntax_node *squad = argument != NONE ? hs_syntax_get(argument) : NULL;
+
+			if (squad && TEST_FLAG(squad->flags, _hs_syntax_node_primitive_bit) &&
+				!TEST_FLAG(squad->flags, _hs_syntax_node_global_bit))
+			{
+				ai[(*count)++] = squad->data;
+			}
+			return;
+		}
+	}
+	for (; child != NONE; child = hs_syntax_get(child)->next_node_index)
+		hs_runtime_collect_ai(child, ai, count, maximum, depth + 1);
+}
+
+/* (@autoplay) an object value a sleeping script waits for: (<= (object_get_health
+cable) 0), (= (device_get_position gondola) 1), (> (device_group_get g) 0): the
+object's name index (a device group's index), 0 health, 1 a device's position or
+2 a device group's value, and a value that meets the wait */
+static void hs_runtime_collect_object_values(
+	long expression_index,
+	short *names,
+	char *kinds,
+	real *values,
+	long *count,
+	long maximum,
+	int depth)
+{
+	char const *name;
+	long child, other;
+
+	if (expression_index == NONE || depth > 24 || *count >= maximum)
+		return;
+	name = hs_runtime_node_function_name(expression_index);
+	/* (a loop's condition, its begin's last value: 05a's bridge waits
+	(begin (set bridge_state (device_get_position da_bridge)) (sleep 15)
+	(< (device_get_position da_bridge) bridge_state)) - the bridge lowered) */
+	if (name && !strcmp(name, "begin"))
+	{
+		long last = NONE;
+
+		for (child = hs_syntax_get(hs_syntax_get(expression_index)->data)->next_node_index; child != NONE;
+			child = hs_syntax_get(child)->next_node_index)
+		{
+			last = child;
+		}
+		if (last != NONE && hs_runtime_node_function_name(last) &&
+			(!strcmp(hs_runtime_node_function_name(last), "<") || !strcmp(hs_runtime_node_function_name(last), ">")))
+		{
+			hs_runtime_collect_object_values(last, names, kinds, values, count, maximum, depth + 1);
+		}
+		/* (a begin of ifs - 01a's training waits (begin (if (< (objects_
+		distance_to_flag (players) zapper_flag) 2.5) true) (if ...)) -: the
+		first if's condition) */
+		else if (last != NONE)
+		{
+			for (child = hs_syntax_get(hs_syntax_get(expression_index)->data)->next_node_index; child != NONE;
+				child = hs_syntax_get(child)->next_node_index)
+			{
+				char const *child_name = hs_runtime_node_function_name(child);
+
+				if (child_name && !strcmp(child_name, "if"))
+				{
+					long condition = hs_syntax_get(hs_syntax_get(child)->data)->next_node_index;
+
+					if (condition != NONE)
+						hs_runtime_collect_object_values(condition, names, kinds, values, count, maximum, depth + 1);
+					break;
+				}
+			}
+		}
+		return;
+	}
+	if (!name || !strcmp(name, "not") || !strcmp(name, "if") || !strcmp(name, "cond") ||
+		!strcmp(name, "set") || !strcmp(name, "sleep"))
+	{
+		return;
+	}
+	child = hs_syntax_get(hs_syntax_get(expression_index)->data)->next_node_index;
+	other = child != NONE ? hs_syntax_get(child)->next_node_index : NONE;
+	/* (the constant first - Halo CE's (< 0 (device_group_get g)), a30's
+	cave -: the comparison turned round) */
+	if (other != NONE && TEST_FLAG(hs_syntax_get(child)->flags, _hs_syntax_node_primitive_bit) &&
+		!TEST_FLAG(hs_syntax_get(other)->flags, _hs_syntax_node_primitive_bit) &&
+		(!strcmp(name, "<=") || !strcmp(name, "<") || !strcmp(name, "=") || !strcmp(name, ">") || !strcmp(name, ">=")))
+	{
+		long swap = child;
+
+		child = other;
+		other = swap;
+		name = !strcmp(name, "<") ? ">" : !strcmp(name, "<=") ? ">=" : !strcmp(name, ">") ? "<" : !strcmp(name, ">=") ? "<=" : "=";
+	}
+	if (other != NONE && (!strcmp(name, "<=") || !strcmp(name, "<") || !strcmp(name, "=") || !strcmp(name, ">") ||
+		!strcmp(name, ">=")))
+	{
+		char const *what = hs_runtime_node_function_name(child);
+		struct hs_syntax_node *constant = hs_syntax_get(other);
+
+		/* (the players near an object: (< (objects_distance_to_object
+		(players) holo) 7), 07a's end) */
+		if (what && !strcmp(what, "objects_distance_to_object") && name[0] == '<' &&
+			TEST_FLAG(constant->flags, _hs_syntax_node_primitive_bit) && constant->type == _hs_type_real)
+		{
+			long list = hs_syntax_get(hs_syntax_get(child)->data)->next_node_index;
+			long argument = list != NONE ? hs_syntax_get(list)->next_node_index : NONE;
+			char const *list_name = list != NONE ? hs_runtime_node_function_name(list) : NULL;
+			struct hs_syntax_node *object = argument != NONE ? hs_syntax_get(argument) : NULL;
+
+			if (list_name && (!strcmp(list_name, "players") || !strncmp(list_name, "player", 6)) && object &&
+				TEST_FLAG(object->flags, _hs_syntax_node_primitive_bit) && !TEST_FLAG(object->flags, _hs_syntax_node_global_bit) &&
+				object->short_value >= 0 && object->short_value < global_scenario_get()->object_names.count)
+			{
+				names[*count] = object->short_value;
+				kinds[*count] = 3;
+				values[*count] = constant->real_value;
+				(*count)++;
+			}
+			return;
+		}
+		/* (the players near a cutscene flag: (< (objects_distance_to_flag
+		(players) zapper_flag) 2.5), 01a's training; kind 4, the flag's index) */
+		if (what && !strcmp(what, "objects_distance_to_flag") && name[0] == '<' &&
+			TEST_FLAG(constant->flags, _hs_syntax_node_primitive_bit) && constant->type == _hs_type_real)
+		{
+			long list = hs_syntax_get(hs_syntax_get(child)->data)->next_node_index;
+			long argument = list != NONE ? hs_syntax_get(list)->next_node_index : NONE;
+			char const *list_name = list != NONE ? hs_runtime_node_function_name(list) : NULL;
+			struct hs_syntax_node *flag = argument != NONE ? hs_syntax_get(argument) : NULL;
+
+			if (list_name && (!strcmp(list_name, "players") || !strncmp(list_name, "player", 6)) && flag &&
+				TEST_FLAG(flag->flags, _hs_syntax_node_primitive_bit) && !TEST_FLAG(flag->flags, _hs_syntax_node_global_bit) &&
+				flag->short_value >= 0 && flag->short_value < global_scenario_get()->cutscene_flags.count)
+			{
+				names[*count] = flag->short_value;
+				kinds[*count] = 4;
+				values[*count] = constant->real_value;
+				(*count)++;
+			}
+			return;
+		}
+		/* (a device's position against a global - the bridge's last
+		position -: below it, all the way down; above, all the way up) */
+		boolean against_global = what && !strcmp(what, "device_get_position") && (name[0] == '<' || name[0] == '>') &&
+			TEST_FLAG(constant->flags, _hs_syntax_node_primitive_bit) && TEST_FLAG(constant->flags, _hs_syntax_node_global_bit);
+
+		if (what && (!strcmp(what, "object_get_health") || !strcmp(what, "device_get_position") ||
+			!strcmp(what, "device_group_get")) &&
+			(against_global || (TEST_FLAG(constant->flags, _hs_syntax_node_primitive_bit) &&
+			!TEST_FLAG(constant->flags, _hs_syntax_node_global_bit) && constant->type == _hs_type_real)))
+		{
+			long argument = hs_syntax_get(hs_syntax_get(child)->data)->next_node_index;
+			struct hs_syntax_node *object = argument != NONE ? hs_syntax_get(argument) : NULL;
+			real value = against_global ? (name[0] == '<' ? 0.02f : 0.98f) : constant->real_value;
+
+			if (object && TEST_FLAG(object->flags, _hs_syntax_node_primitive_bit) &&
+				!TEST_FLAG(object->flags, _hs_syntax_node_global_bit) && object->short_value >= 0 &&
+				(!strcmp(what, "device_group_get") || object->short_value < global_scenario_get()->object_names.count))
+			{
+				if (name[0] == '<')
+					value = name[1] == '=' ? value : value - 0.02f;
+				else if (name[0] == '>')
+					value = name[1] == '=' ? value : value + 0.02f;
+				names[*count] = object->short_value;
+				kinds[*count] = (char)(!strcmp(what, "device_group_get") ? 2 : !strcmp(what, "device_get_position"));
+				values[*count] = PIN(value, 0.f, 1.f);
+				(*count)++;
+			}
+			return;
+		}
+	}
+	for (; child != NONE; child = hs_syntax_get(child)->next_node_index)
+		hs_runtime_collect_object_values(child, names, kinds, values, count, maximum, depth + 1);
+}
+
+/* (debug) an expression written out, Lisp-like, into text (names of
+functions and scripts, trigger volumes', objects' and globals' names where
+known, numbers) */
+static void hs_runtime_expression_text(
+	long expression_index,
+	char *text,
+	long size,
+	int depth)
+{
+	struct hs_syntax_node *node;
+	long used = (long)strlen(text);
+	char const *name;
+
+	if (expression_index == NONE || used >= size - 8 || depth > 12)
+		return;
+	node = hs_syntax_get(expression_index);
+	if (TEST_FLAG(node->flags, _hs_syntax_node_primitive_bit))
+	{
+		if (TEST_FLAG(node->flags, _hs_syntax_node_global_bit))
+		{
+			short g = node->short_value;
+
+			if (g >= 0 && g < global_scenario_get()->hs_globals.count)
+				snprintf(text + used, size - used, "%s ", TAG_BLOCK_GET_ELEMENT(&global_scenario_get()->hs_globals, g,
+					struct hs_global)->name);
+			else
+				snprintf(text + used, size - used, "g%d ", (int)g);
+		}
+		else if (node->type == _hs_type_trigger_volume && node->short_value >= 0 &&
+			node->short_value < global_scenario_get()->trigger_volumes.count)
+			snprintf(text + used, size - used, "%s ", TAG_BLOCK_GET_ELEMENT(&global_scenario_get()->trigger_volumes,
+				node->short_value, struct scenario_trigger_volume)->name);
+		else if (node->type == _hs_type_real)
+			snprintf(text + used, size - used, "%.2f ", (double)node->real_value);
+		else if (node->type == _hs_type_boolean)
+			snprintf(text + used, size - used, "%s ", node->boolean_value ? "true" : "false");
+		else
+			snprintf(text + used, size - used, "%ld ", (long)node->data);
+		return;
+	}
+	if (TEST_FLAG(node->flags, _hs_syntax_node_script_bit))
+	{
+		name = node->index >= 0 && node->index < global_scenario_get()->hs_scripts.count ?
+			TAG_BLOCK_GET_ELEMENT(&global_scenario_get()->hs_scripts, node->index, struct hs_script)->name : "?";
+		snprintf(text + used, size - used, "(%s) ", name);
+		return;
+	}
+	name = hs_runtime_node_function_name(expression_index);
+	snprintf(text + used, size - used, "(%s ", name ? name : "?");
+	{
+		long child;
+
+		for (child = hs_syntax_get(node->data)->next_node_index; child != NONE; child = hs_syntax_get(child)->next_node_index)
+			hs_runtime_expression_text(child, text, size, depth + 1);
+	}
+	used = (long)strlen(text);
+	if (used < size - 2)
+		snprintf(text + used, size - used, ") ");
+}
+
+/* (port) Halo 2 mode: a Halo 2 level's script threads as Project Ark's
+runtime keeps them (its hs_runtime.c): Halo 2 makes every startup, dormant
+and continuous script's thread at map start and runs the scenario's scripts
+in script order; its 320 threads are more than the 256 here, so a Halo 2
+level's dormant scripts' threads are made as they are first woken and let
+go when they end, an ended one remembered in globals past the scenario's
+(HS_H2_ENDED_*), and the threads walked in Halo 2's order */
+boolean h2_scripts_level(void);
+enum
+{
+	HS_H2_ENDED_FIRST_GLOBAL = 0x3E0,
+	HS_H2_ENDED_GLOBALS = 0x20
+};
+
+
+boolean halo2_hs_threads_on_demand(
+	void)
+{
+	return h2_scripts_level() && global_scenario_get()->hs_globals.count + hs_external_global_count < HS_H2_ENDED_FIRST_GLOBAL;
+}
+#define hs_h2_threads_on_demand halo2_hs_threads_on_demand
+
+/* (mode 1: remembered as ended; -1: forgotten - a later wake makes the
+thread again; 0: asked) */
+boolean halo2_hs_script_ended(
+	short script_index,
+	short mode)
+{
+	struct hs_global_datum *datum;
+	long global_index = HS_H2_ENDED_FIRST_GLOBAL + script_index / 32;
+
+	if (script_index < 0 || script_index >= 32 * HS_H2_ENDED_GLOBALS ||
+		!(datum = datum_try_and_get(hs_global_data, DATUM_INDEX_NEW(global_index, 0xaced))))
+	{
+		return FALSE;
+	}
+	if (mode > 0)
+		datum->value |= (long)(1UL << (script_index % 32));
+	else if (mode < 0)
+		datum->value &= ~(long)(1UL << (script_index % 32));
+	return (datum->value >> (script_index % 32)) & 1;
+}
+#define hs_h2_script_ended halo2_hs_script_ended
+
+/* (the scripts' start: no script ended yet) */
+void halo2_hs_ended_reset(
+	void)
+{
+	long k;
+
+	if (!hs_h2_threads_on_demand())
+		return;
+	for (k = 0; k < HS_H2_ENDED_GLOBALS; k++)
+	{
+		long datum_index = datum_new_at_index(hs_global_data, DATUM_INDEX_NEW(HS_H2_ENDED_FIRST_GLOBAL + k, 0xaced));
+
+		if (datum_index != NONE)
+			((struct hs_global_datum *)datum_get(hs_global_data, datum_index))->value = 0;
+	}
+}
+
+boolean halo2_hs_dormant_later(
+	short script_type)
+{
+	return script_type==_hs_script_dormant && hs_h2_threads_on_demand();
+}
+
+/* (wake) a dormant script's thread made as it is first woken, not again
+once it has ended; a startup script's too once a sleep_forever of it made it
+dormant again */
+long halo2_hs_wake_make(
+	short script)
+{
+	struct scenario *scenario = global_scenario_get();
+	long thread_index = NONE;
+
+	if (hs_h2_threads_on_demand() && script >= 0 && script < scenario->hs_scripts.count &&
+		(TAG_BLOCK_GET_ELEMENT(&scenario->hs_scripts, script, struct hs_script)->script_type == _hs_script_dormant ||
+		TAG_BLOCK_GET_ELEMENT(&scenario->hs_scripts, script, struct hs_script)->script_type == _hs_script_startup) &&
+		!hs_h2_script_ended(script, 0))
+	{
+		thread_index = hs_thread_new(_hs_thread_type_script, script);
+		if (thread_index == NONE)
+			error(_error_silent, "ran out of script threads waking %s",
+				TAG_BLOCK_GET_ELEMENT(&scenario->hs_scripts, script, struct hs_script)->name);
+	}
+	return thread_index;
+}
+
+void hs_runtime_dump_scripts_file(
+	char const *path)
+{
+	struct scenario *scenario = global_scenario_get();
+	FILE *h2_run_host_fopen(char const *path, char const *mode);
+	FILE *file = h2_run_host_fopen(path, "w");
+	long index;
+
+	for (index = 0; file && index < scenario->hs_scripts.count; index++)
+	{
+		struct hs_script *script = TAG_BLOCK_GET_ELEMENT(&scenario->hs_scripts, index, struct hs_script);
+
+		fprintf(file, "%s\t%d\t", script->name, (int)script->script_type);
+		hs_runtime_dump_expression(file, script->root_expression_index, 0);
+		fprintf(file, "\n");
+	}
+	platform_log("h2run script dump: %ld scripts to %s%s", (long)scenario->hs_scripts.count, path, file ? "" : " (not opened)");
+	if (file)
+		fclose(file);
+}
+
+int hs_runtime_script_ended_by_name(
+	char const *name)
+{
+	struct scenario *scenario = global_scenario_get();
+	short script_index;
+	long thread_index;
+
+	for (script_index = 0; script_index < scenario->hs_scripts.count; script_index++)
+	{
+		if (!strcmp(TAG_BLOCK_GET_ELEMENT(&scenario->hs_scripts, script_index, struct hs_script)->name, name))
+			break;
+	}
+	if (script_index >= scenario->hs_scripts.count)
+		return -1;
+	if (hs_h2_threads_on_demand())
+		return hs_h2_script_ended(script_index, FALSE) ? 1 : 0;
+	for (thread_index = data_next_index(hs_thread_data, NONE); thread_index != NONE;
+		thread_index = data_next_index(hs_thread_data, thread_index))
+	{
+		struct hs_thread_datum *thread = hs_thread_get(thread_index);
+
+		if (thread->type == _hs_thread_type_script && thread->script_index == script_index)
+			return thread->sleep_until == NONE ? 1 : 0;
+	}
+	return 0;
+}
+
+long hs_runtime_waited_volumes(
+	short *volumes,
+	char const **scripts,
+	long maximum)
+{
+	long thread_index;
+	long count = 0;
+
+	for (thread_index = data_next_index(hs_thread_data, NONE);
+		hs_runtime_globals.initialized && thread_index != NONE && count < maximum;
+		thread_index = data_next_index(hs_thread_data, thread_index))
+	{
+		struct hs_thread_datum *thread = hs_thread_get(thread_index);
+		struct hs_stack_frame *frame;
+		int depth = 0;
+
+		if (thread->sleep_until <= 0)
+			continue;
+		for (frame = thread->stack;
+			frame && frame != (struct hs_stack_frame *)thread->stack_data && depth < 16;
+			frame = frame->previous, depth++)
+		{
+			char const *name;
+
+			if (frame->expression_index == NONE)
+				continue;
+			name = hs_runtime_node_function_name(frame->expression_index);
+			if (name && !strcmp(name, "sleep_until"))
+			{
+				long before = count, k;
+				long condition = hs_syntax_get(hs_syntax_get(frame->expression_index)->data)->next_node_index;
+
+				hs_runtime_collect_volumes(condition, FALSE, volumes, &count, maximum, 0);
+				for (k = before; k < count; k++)
+					scripts[k] = thread->type == _hs_thread_type_script ? hs_thread_format(thread_index) : "";
+				break;
+			}
+		}
+	}
+	return count;
+}
+
+long hs_runtime_waited_looks(
+	long *targets,
+	char *kinds,
+	long maximum)
+{
+	long thread_index;
+	long count = 0;
+
+	for (thread_index = data_next_index(hs_thread_data, NONE);
+		hs_runtime_globals.initialized && thread_index != NONE && count < maximum;
+		thread_index = data_next_index(hs_thread_data, thread_index))
+	{
+		struct hs_thread_datum *thread = hs_thread_get(thread_index);
+		struct hs_stack_frame *frame;
+		int depth = 0;
+
+		if (thread->sleep_until <= 0)
+			continue;
+		for (frame = thread->stack;
+			frame && frame != (struct hs_stack_frame *)thread->stack_data && depth < 16;
+			frame = frame->previous, depth++)
+		{
+			char const *name;
+
+			if (frame->expression_index == NONE)
+				continue;
+			name = hs_runtime_node_function_name(frame->expression_index);
+			if (name && !strcmp(name, "sleep_until"))
+			{
+				long condition = hs_syntax_get(hs_syntax_get(frame->expression_index)->data)->next_node_index;
+
+				hs_runtime_collect_looks(condition, targets, kinds, &count, maximum, 0, FALSE);
+				break;
+			}
+		}
+	}
+	return count;
+}
+
+long hs_runtime_waited_ai(
+	long *ai,
+	char const **scripts,
+	long maximum)
+{
+	long thread_index;
+	long count = 0;
+
+	for (thread_index = data_next_index(hs_thread_data, NONE);
+		hs_runtime_globals.initialized && thread_index != NONE && count < maximum;
+		thread_index = data_next_index(hs_thread_data, thread_index))
+	{
+		struct hs_thread_datum *thread = hs_thread_get(thread_index);
+		struct hs_stack_frame *frame;
+		int depth = 0;
+
+		if (thread->sleep_until <= 0)
+			continue;
+		for (frame = thread->stack;
+			frame && frame != (struct hs_stack_frame *)thread->stack_data && depth < 16;
+			frame = frame->previous, depth++)
+		{
+			char const *name;
+
+			if (frame->expression_index == NONE)
+				continue;
+			name = hs_runtime_node_function_name(frame->expression_index);
+			if (name && !strcmp(name, "sleep_until"))
+			{
+				long before = count, k;
+				long condition = hs_syntax_get(hs_syntax_get(frame->expression_index)->data)->next_node_index;
+
+				hs_runtime_collect_ai(condition, ai, &count, maximum, 0);
+				for (k = before; k < count; k++)
+					scripts[k] = thread->type == _hs_thread_type_script ? hs_thread_format(thread_index) : "";
+				break;
+			}
+		}
+	}
+	return count;
+}
+
+long hs_runtime_waited_object_values(
+	short *names,
+	char *kinds,
+	real *values,
+	char const **scripts,
+	long maximum)
+{
+	long thread_index;
+	long count = 0;
+
+	for (thread_index = data_next_index(hs_thread_data, NONE);
+		hs_runtime_globals.initialized && thread_index != NONE && count < maximum;
+		thread_index = data_next_index(hs_thread_data, thread_index))
+	{
+		struct hs_thread_datum *thread = hs_thread_get(thread_index);
+		struct hs_stack_frame *frame;
+		int depth = 0;
+
+		if (thread->sleep_until <= 0)
+			continue;
+		for (frame = thread->stack;
+			frame && frame != (struct hs_stack_frame *)thread->stack_data && depth < 16;
+			frame = frame->previous, depth++)
+		{
+			char const *name;
+
+			if (frame->expression_index == NONE)
+				continue;
+			name = hs_runtime_node_function_name(frame->expression_index);
+			if (name && !strcmp(name, "sleep_until"))
+			{
+				long before = count, k;
+				long condition = hs_syntax_get(hs_syntax_get(frame->expression_index)->data)->next_node_index;
+
+				hs_runtime_collect_object_values(condition, names, kinds, values, &count, maximum, 0);
+				{ static int n; char text[300]; if (n++ < 6) { hs_runtime_expression_text(condition, text, sizeof(text), 0); platform_log("XOV %s: %ld found in %s", hs_thread_format(thread_index), count - before, text); } }
+				for (k = before; k < count; k++)
+					scripts[k] = thread->type == _hs_thread_type_script ? hs_thread_format(thread_index) : "";
+				break;
+			}
+		}
+	}
+	return count;
+}
+
+long hs_runtime_waits_for_text(
+	char const *needle)
+{
+	long thread_index, count = 0;
+
+	for (thread_index = data_next_index(hs_thread_data, NONE);
+		hs_runtime_globals.initialized && thread_index != NONE;
+		thread_index = data_next_index(hs_thread_data, thread_index))
+	{
+		struct hs_thread_datum *thread = hs_thread_get(thread_index);
+		struct hs_stack_frame *frame;
+		int depth;
+
+		if (thread->sleep_until <= 0)
+			continue;
+		for (frame = thread->stack, depth = 0;
+			frame && frame != (struct hs_stack_frame *)thread->stack_data && depth < 16;
+			frame = frame->previous, depth++)
+		{
+			char const *name = frame->expression_index != NONE ? hs_runtime_node_function_name(frame->expression_index) : NULL;
+
+			if (name && !strcmp(name, "sleep_until"))
+			{
+				char text[600];
+
+				text[0] = 0;
+				hs_runtime_expression_text(hs_syntax_get(hs_syntax_get(frame->expression_index)->data)->next_node_index, text,
+					sizeof(text), 0);
+				if (strstr(text, needle))
+					count++;
+				break;
+			}
+		}
+	}
+	return count;
+}
+
+void hs_runtime_log_threads(
+	void)
+{
+	long thread_index;
+	void platform_log(const char *format, ...);
+
+	for (thread_index = data_next_index(hs_thread_data, NONE);
+		hs_runtime_globals.initialized && thread_index != NONE;
+		thread_index = data_next_index(hs_thread_data, thread_index))
+	{
+		struct hs_thread_datum *thread = hs_thread_get(thread_index);
+		struct hs_stack_frame *frame;
+		char calls[512];
+		int used = 0;
+		int depth = 0;
+
+		calls[0] = 0;
+		if (thread->sleep_until == -1)
+			continue;
+		for (frame = thread->stack;
+			frame && frame != (struct hs_stack_frame *)thread->stack_data && depth < 12 && used < (int)sizeof(calls) - 64;
+			frame = frame->previous, depth++)
+		{
+			struct hs_syntax_node *node;
+			char const *name = "?";
+
+			if (frame->expression_index == NONE)
+				continue;
+			node = hs_syntax_get(frame->expression_index);
+			if (TEST_FLAG(node->flags, _hs_syntax_node_script_bit))
+			{
+				if (node->index >= 0 && node->index < global_scenario_get()->hs_scripts.count)
+					name = TAG_BLOCK_GET_ELEMENT(&global_scenario_get()->hs_scripts, node->index, struct hs_script)->name;
+			}
+			else if (TEST_FLAG(node->flags, _hs_syntax_node_primitive_bit))
+				name = "(value)";
+			else if ((word)node->index < hs_function_table_count || h2_scripts_function_index_valid(node->index))
+				name = hs_function_get((word)node->index)->name;
+			used += snprintf(calls + used, sizeof(calls) - used, "%s%s", depth ? " < " : "", name);
+		}
+		platform_log("hs thread %s: sleep %ld (now %ld) stack: %s", hs_thread_format(thread_index),
+			(long)thread->sleep_until, (long)game_time_get(), calls);
+		/* (what its sleep_until waits for) */
+		for (frame = thread->stack, depth = 0;
+			frame && frame != (struct hs_stack_frame *)thread->stack_data && depth < 16;
+			frame = frame->previous, depth++)
+		{
+			char const *name = frame->expression_index != NONE ? hs_runtime_node_function_name(frame->expression_index) : NULL;
+
+			if (name && !strcmp(name, "sleep_until"))
+			{
+				char text[600];
+
+				text[0] = 0;
+				hs_runtime_expression_text(hs_syntax_get(hs_syntax_get(frame->expression_index)->data)->next_node_index, text,
+					sizeof(text), 0);
+				platform_log("hs thread %s:   waits for %s", hs_thread_format(thread_index), text);
+				break;
+			}
+		}
+	}
+}
+
+
+/* (HALO_H2_RUN, the campaign harness) a watched call logged - Project Ark's */
+boolean h2_run_enabled(void);
+boolean h2_run_level(void);
+char const *h2_run_watched_kind(char const *function_name);
+void h2_run_log(char const *kind, char const *format, ...);
+static void hs_runtime_h2_run_call(
+	long expression_index)
+{
+	struct scenario *scenario = global_scenario_get();
+	struct hs_syntax_node *node = hs_syntax_get(expression_index);
+	char const *name = hs_runtime_node_function_name(expression_index);
+	char const *kind = h2_run_watched_kind(name);
+	char const *strings = (char const *)scenario->hs_string_constants.address;
+	long string_bytes = scenario->hs_string_constants.size;
+	char text[300];
+	long used = 0, child;
+	char const *thread = hs_runtime_get_executing_thread_name();
+
+	if (!kind)
+		return;
+	text[0] = 0;
+	for (child = hs_syntax_get(node->data)->next_node_index; child != NONE && used < (long)sizeof(text) - 64;
+		child = hs_syntax_get(child)->next_node_index)
+	{
+		struct hs_syntax_node *argument = hs_syntax_get(child);
+
+		if (TEST_FLAG(argument->flags, _hs_syntax_node_primitive_bit))
+		{
+			if (TEST_FLAG(argument->flags, _hs_syntax_node_global_bit) && argument->short_value >= 0 &&
+				argument->short_value < scenario->hs_globals.count)
+				used += snprintf(text + used, sizeof(text) - used, " %s", TAG_BLOCK_GET_ELEMENT(&scenario->hs_globals,
+					argument->short_value, struct hs_global)->name);
+			else if (argument->type == _hs_type_real || argument->constant_type == _hs_type_real)
+				used += snprintf(text + used, sizeof(text) - used, " %.2f", (double)argument->real_value);
+			else if (argument->type == _hs_type_short_integer || argument->constant_type == _hs_type_short_integer)
+				used += snprintf(text + used, sizeof(text) - used, " %d", (int)argument->short_value);
+			else if (argument->type == _hs_type_long_integer || argument->constant_type == _hs_type_long_integer)
+				used += snprintf(text + used, sizeof(text) - used, " %ld", (long)argument->data);
+			else if (argument->type == _hs_type_boolean || argument->constant_type == _hs_type_boolean)
+				used += snprintf(text + used, sizeof(text) - used, " %s", argument->boolean_value ? "true" : "false");
+			else if (strings && argument->string_offset >= 0 && argument->string_offset < string_bytes &&
+				memchr(strings + argument->string_offset, 0, string_bytes - argument->string_offset) &&
+				strings[argument->string_offset])
+				used += snprintf(text + used, sizeof(text) - used, " %.80s", strings + argument->string_offset);
+			else if (argument->type == _hs_type_real)
+				used += snprintf(text + used, sizeof(text) - used, " %.2f", (double)argument->real_value);
+			else
+				used += snprintf(text + used, sizeof(text) - used, " %ld", (long)argument->data);
+		}
+		else if (TEST_FLAG(argument->flags, _hs_syntax_node_script_bit))
+			used += snprintf(text + used, sizeof(text) - used, " (%s)", argument->index >= 0 &&
+				argument->index < scenario->hs_scripts.count ?
+				TAG_BLOCK_GET_ELEMENT(&scenario->hs_scripts, argument->index, struct hs_script)->name : "?");
+		else
+		{
+			char const *inner = hs_runtime_node_function_name(child);
+
+			used += snprintf(text + used, sizeof(text) - used, " (%s)", inner ? inner : "?");
+		}
+		if (used >= (long)sizeof(text))
+			used = (long)sizeof(text) - 1;
+	}
+	h2_run_log(kind, "%s%s [%s]", name, text, thread ? thread : "?");
+}
+
+void halo2_hs_call(
+	long expression_index)
+{
+	if (h2_run_enabled() && h2_run_level())
+		hs_runtime_h2_run_call(expression_index);
+}
+
+void halo2_hs_script_start(
+	struct hs_script const *script)
+{
+	if (h2_run_enabled() && h2_run_level() && (script->script_type==_hs_script_startup ||
+		script->script_type==_hs_script_dormant))
+	{
+		h2_run_log("script", "start %s", script->name);
+	}
+}
+
+/* (a startup or dormant script ended: logged; a Halo 2 level's thread let
+go, the script remembered as ended - hs_thread_delete keeps script threads) */
+void halo2_hs_script_end(
+	long thread_index,
+	struct hs_script const *script)
+{
+	if (h2_run_enabled() && h2_run_level())
+		h2_run_log("script", "end %s", script->name);
+	if (halo2_hs_threads_on_demand())
+	{
+		halo2_hs_script_ended((short)hs_thread_get(thread_index)->script_index, 1);
+		datum_delete(hs_thread_data, thread_index);
+	}
+}
+#endif

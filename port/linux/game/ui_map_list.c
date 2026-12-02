@@ -1745,7 +1745,7 @@ static void view_apply(void)
 		{
 			short kept = ui_map_list_view[row];
 
-			if (view_item_entry(&ui_map_list[kept]))
+			if (view_item_entry(&ui_map_list[kept]) || UI_MAP_LIST_HALO2_FIRST(&ui_map_list[kept]))
 			{
 				memmove(&ui_map_list_view[first + 1], &ui_map_list_view[first], (size_t)(row - first) * sizeof(ui_map_list_view[0]));
 				ui_map_list_view[first++] = kept;
@@ -1983,7 +1983,7 @@ void ui_map_list_refresh(
 		if (index == XBOX_MAP_COUNT)
 			add_pack_entry(found->names[file], NONE);
 	}
-	counts[_map_family_pack] = found->count;
+	counts[_map_family_pack] = found->count; UI_MAP_LIST_HALO2_ROWS(found);
 	(void)family;
 	ui_map_list_found_multiplayer = ui_map_list_count_value;
 	add_campaign_entries();
@@ -2116,7 +2116,7 @@ short ui_map_list_picture_index(
 NULL for any other */
 struct bitmap_data *ui_map_list_picture(
 	short frame_index)
-{
+{ UI_MAP_LIST_HALO2_PICTURE(frame_index);
 #ifdef HALO_GAME_BROWSER
 	if (frame_index >= UI_MAP_LIST_CAMPAIGN_PICTURE_BASE &&
 		frame_index < UI_MAP_LIST_CAMPAIGN_PICTURE_BASE + (short)NUMBEROF(campaign_level_names))
@@ -2330,5 +2330,105 @@ void ui_map_list_map_tag(
 	}
 	snprintf(tag, (size_t)tag_size, "%s", map_family_tag(family));
 	snprintf(title, (size_t)title_size, "%s", map_family_title(family));
+}
+#endif
+
+#ifdef HALO_HALO2
+/* ---------- Halo 2 mode's maps (port/linux/game/halo2_mode.c)
+
+Last in the file, reached by the two hooks above on lines of their own
+(halo_ui_map_list.h's UI_MAP_LIST_HALO2_ROWS and _FIRST), so that a build
+without the mode compiles this file as it was, line for line */
+#include "halo2_mode.h"
+
+/* a Halo 2 map of the player's folder: by its file, the row's name
+<file>@halo2 */
+static void halo2_map_found(
+	char const *file,
+	char const *title,
+	void *context)
+{
+	struct found_files *found = context;
+
+	(void)title;
+	if (found->count < MAXIMUM_MAP_LIST && strlen(file) + 7 < MAP_NAME_LENGTH)
+		snprintf(found->names[found->count++], MAP_NAME_LENGTH, "%s@" HALO2_MODE_PACK_ID, file);
+	else if (!ui_map_list_left_out++)
+		snprintf(ui_map_list_first_left_out, sizeof(ui_map_list_first_left_out), "%s@" HALO2_MODE_PACK_ID, file);
+}
+
+/* a Halo 2 map's row: named as Halo 2 names it, marked [H2], with Halo PC's
+picture for an unknown level (Halo 2's own pictures are not read yet) */
+static void add_halo2_entry(
+	char const *map_name)
+{
+	char file[MAP_NAME_LENGTH], text[DESCRIPTION_LENGTH];
+	wchar_t wide[DISPLAY_NAME_LENGTH];
+	wchar_t display_name[DISPLAY_NAME_LENGTH];
+	wchar_t lobby_name[DISPLAY_NAME_LENGTH];
+	wchar_t description[DESCRIPTION_LENGTH];
+	char const *at = strchr(map_name, '@');
+	size_t length = at ? (size_t)(at - map_name) : strlen(map_name);
+
+	if (length >= sizeof(file))
+		return;
+	memcpy(file, map_name, length);
+	file[length] = 0;
+	snprintf(text, sizeof(text), "Halo 2's %s\r\n\r\n%s.map, read from your own Halo 2 files (MCC)",
+		halo2_mode_map_title(file), file);
+	wide_from_text(wide, NUMBEROF(wide), halo2_mode_map_title(file));
+	wide_from_text(description, NUMBEROF(description), text);
+	wide_copy(lobby_name, DISPLAY_NAME_LENGTH, wide);
+	wide_append(lobby_name, DISPLAY_NAME_LENGTH, L" [H2]");
+	wide_copy(display_name, DISPLAY_NAME_LENGTH, wide);
+	wide_append(display_name, DISPLAY_NAME_LENGTH, L"\r\n[H2]");
+	/* (its own picture, from the player's MCC map - h2_map_picture.c,
+	made as it is first shown -, else Halo PC's for an unknown level) */
+	add_entry(map_name, display_name, lobby_name, description, NONE,
+		halo2_mode_map_picture_frame(file) != NONE ? halo2_mode_map_picture_frame(file) : ui_map_list_unknown_picture());
+}
+
+struct bitmap_data *ui_map_list_halo2_picture(
+	short frame_index,
+	boolean *mine)
+{
+	void *bitmap = NULL;
+
+	*mine = halo2_mode_map_picture(frame_index, &bitmap);
+	return bitmap;
+}
+
+void ui_map_list_halo2_rows(
+	void *context)
+{
+	/* (the count last logged) */
+	static long logged = -1;
+	struct found_files *found = context;
+	long file;
+
+	/* (Halo 2 mode: Halo 2's multiplayer maps, from the player's own folder,
+	in the order of their files, as the Xbox's in the source the menus show
+	them in) */
+	found->count = 0;
+	ui_map_list_adding_source = _ui_map_list_source_xbox;
+	halo2_mode_list_maps(FALSE, halo2_map_found, found);
+	qsort(found->names, found->count, MAP_NAME_LENGTH, (int (*)(void const *, void const *))_stricmp);
+	for (file = 0; file < found->count; file++)
+		add_halo2_entry(found->names[file]);
+	if (found->count != logged)
+	{
+		logged = found->count;
+		error(_error_silent, "the menus' map list: %ld Halo 2 maps (Halo 2 mode)", found->count);
+	}
+}
+
+boolean ui_map_list_halo2_first(
+	void const *row)
+{
+	struct ui_map_entry const *entry = row;
+	char const *at = entry->map_name ? strchr(entry->map_name, '@') : NULL;
+
+	/* (Halo 2 mode: its own maps first) */
+	return at && !_stricmp(at + 1, HALO2_MODE_PACK_ID);
 }
 #endif

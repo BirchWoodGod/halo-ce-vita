@@ -510,7 +510,7 @@ static void effect_generate_part(
 
 // effect_generate_parts: effect is passed in ebx
 static void effect_generate_parts(
-	struct effect_datum *effect);
+	struct effect_datum *effect); HALO2(static boolean h2_effect_emission_shape( short shape, real_vector3d const *direction, real radius, real_vector3d *offset) { real_vector3d forward = *direction, side, up; real angle, along, across; if (shape != H2_EMISSION_SHAPE_LINE && shape != H2_EMISSION_SHAPE_DISC && shape != H2_EMISSION_SHAPE_TUBE && shape != H2_EMISSION_SHAPE_HALO) { return FALSE; } if (normalize3d(&forward) < 0.0001f) set_real_vector3d(&forward, 1.0f, 0.0f, 0.0f); if (shape == H2_EMISSION_SHAPE_LINE) { along = real_seed_random_range(get_global_local_random_seed_address(), -radius, radius); scale_vector3d(&forward, along, offset); return TRUE; } perpendicular3d(&forward, &side); normalize3d(&side); cross_product3d(&forward, &side, &up); angle = real_seed_random_range(get_global_local_random_seed_address(), 0.0f, 2.0f * _pi); across = shape == H2_EMISSION_SHAPE_HALO ? radius : radius * square_root(real_seed_random_range(get_global_local_random_seed_address(), 0.0f, 1.0f)); offset->i = (side.i * cosine(angle) + up.i * sine(angle)) * across; offset->j = (side.j * cosine(angle) + up.j * sine(angle)) * across; offset->k = (side.k * cosine(angle) + up.k * sine(angle)) * across; return TRUE; })
 
 // effect_generate_particles: effect is passed in edi
 static void effect_generate_particles(
@@ -1820,7 +1820,7 @@ static void effect_generate_part(
 	}
 
 	return;
-}
+} HALO2(static void effect_h2_acceleration( struct effect_datum *effect, struct effect_event_definition *event) { extern void h2_vehicle_effect_push(long object_index, real_point3d const *point, real_vector3d const *forward, real acceleration, real inner_cone, real outer_cone); short const *locations = (short const *)&event->unused018[4]; short i; if (*(unsigned long const *)&event->unused018[0] != H2_EFFECT_ACCELERATION_MARK || effect->object_index == NONE || effect->event_duration < 0.1f) { return; } for (i = 0; i < 2; i++) { long location_datum_index; struct effect_location_datum *instance; if (locations[i] < 0 || locations[i] >= (short)NUMBEROF(effect->location_datum_indices)) continue; location_datum_index = effect->location_datum_indices[locations[i]]; if ((instance = effect_location_get_next_instance( effect, &location_datum_index, _effect_camera_mode_independent_of_camera_mode)) != NULL) { real_point3d point = instance->matrix.position; real_vector3d forward = instance->matrix.forward; if (instance->node_designator != NONE) { real_matrix4x3 *node_matrix = effect_get_node_matrix(effect, instance->node_designator); matrix4x3_transform_point(node_matrix, &instance->matrix.position, &point); matrix4x3_transform_vector(node_matrix, &instance->matrix.forward, &forward); } h2_vehicle_effect_push(effect->object_index, &point, &forward, event->unused018[1], event->unused018[2], event->unused018[3]); } } })
 
 static void effect_generate_parts(
 	struct effect_datum *effect)

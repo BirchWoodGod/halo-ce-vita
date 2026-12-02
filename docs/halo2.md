@@ -1,0 +1,113 @@
+# Halo 2 (early)
+
+An early look at Halo 2's multiplayer maps on this engine, played as a mode
+beside Vanilla Halo, the packs, Stubbs the Zombie and SPV3. It is off unless
+you pick it, and nothing in Halo changes with it off.
+
+It comes from Project Ark, which plays the Halo 2 and Halo 3 maps of Halo:
+The Master Chief Collection on the Halo CE engine. None of Halo 2's files
+ship: bring your own copy of MCC.
+
+## Playing it
+
+1. Have Halo 2 in MCC on Steam, or copy MCC's
+   `halo2/h2_maps_win64_dx11` folder beside `maps` and name it
+   `maps_halo2`. The game reads the files where they are and never copies or
+   changes them. It needs `shared.map`, `textures.dat` and the sound banks
+   beside the maps.
+2. In the setup screen, **Play** lists **HALO 2 (EARLY)** once the files are
+   found. `--mode halo2` and `launcher.default_mode = "halo2"` start it too,
+   as they start the packs.
+3. Halo 2's own menus open: its title, main menu (Campaign, Split Screen,
+   Settings...), campaign options and difficulty, split screen's game type
+   and map select and its pregame lobby, and its pause menu in a game - all
+   read from your own `mainmenu.map`, its scene flown through by its own
+   scripts. This engine's menus are only the setup screen you picked Halo 2
+   in. Live and Network games join nothing: Halo 2 mode plays offline.
+4. Each level is made in memory from your MCC map as it loads (about a
+   second for a multiplayer map), and nothing is written: no level file, no
+   cache. The kit of Halo 1 effects and sounds a level uses is made from
+   your own `bloodgulch.map` once a run, in memory too.
+
+## What works
+
+- The 32-bit Linux build only, for now (the 64-bit builds leave it out).
+- Zanzibar, Ascension, Coagulation and the other multiplayer maps with
+  vehicles play: the level at its lightmaps' full light, its scenery,
+  weapons, items and vehicles by Halo 2's rules, its bitmaps read from your
+  `textures.dat`, with Halo 2's own HUD.
+- Beaver Creek, Midship and Lockout (the maps with no vehicles) are refused
+  for now: their tags come out of the level maker damaged, and the game says
+  so instead of loading them.
+- Campaign levels load (Cairo Station) when the 32-bit game has the memory
+  for their make; they play without their AI and scripts.
+- Offline and split screen only. Halo 2 mode joins no online games and hosts
+  none for other machines: a join is refused with a message.
+
+## What doesn't yet
+
+Halo 2's object lighting, materials, bloom, sky and water, physics props,
+ragdolls, Territories, campaign AI, multiplayer bots, and the 64-bit and
+other desktop builds. They come in the following steps.
+
+## Halo 3 (early)
+
+Halo 3 is a mode the same way, from the same units:
+
+1. Have Halo 3 in MCC on Steam, or copy MCC's `halo3/maps` folder (with its
+   `info` folder) beside `maps` and name it `maps_halo3`.
+2. **Play** lists **HALO 3 (EARLY)** once the files are found (`--mode
+   halo3`, `launcher.default_mode = "halo3"`).
+3. Halo 3's own front end is not read yet (its main menu is the Halo 3
+   Editing Kit's; MCC does not ship one), and no other is shown in its
+   place: the mode opens Halo 3's campaign at its first mission.
+   `HALO_H3_START_MISSION=010_jungle` opens another of your missions.
+4. Each mission is made in memory from your MCC map as it loads, in parts
+   (one for each structure BSP, made on a worker thread as you near it):
+   nothing is written. The campaign's scripts are walked by Project Ark's
+   `h3_campaign.c`; its squads, allies, cinematics' cameras, equipment and
+   kill volumes are Ark's Halo 3 code.
+
+The headless test (`HALO_H3_RUN=fast`, Ark's `tools/h3run.sh`) plays every
+mission to its scripts' `game_won`.
+
+## Credits
+
+- Project Ark's Halo 2 and Halo 3 code (BirchWoodGod).
+- The Halo 2 decompilation,
+  [kirklandsig/halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled),
+  by kirklandsig and its contributors (GPL-3.0-or-later since 2026-10-27,
+  CC0 before): many of the mode's Halo 2 game rules (AI, scripts, units,
+  vehicles, damage, weapons) were written from what it shows Halo 2 does,
+  and its own leaf rules are built in (`port/third_party/halo2-decompiled`,
+  opt-in with `HALO_H2_DECOMP_LEAVES=1`).
+
+## For developers
+
+- `port/linux/game/halo2_mode.c`: whether the mode is on (Halo 2's or
+  Halo 3's: `halo2_mode_game()`), a level's direct
+  make (its header for the cache slot, its tags, its reads), its maps for the
+  menus' map list, the mode's memory layout (a 64 MB tag cache, the game state above
+  it at 0x84400000, both only with the mode on) and its offline rules.
+- `port/linux/src/halo2_files.c`: where the player's files are.
+- `port/linux/game/halo2/`: Project Ark's Halo 2 units, as they are, built
+  only with `HALO_HALO2` (`configure.py --halo2`, the default; `--no-halo2`
+  leaves every unit of the game as it was). `h2_port.h` is force-included
+  ahead of each and gives what they took from Ark's engine; it routes what
+  they write to `h2_memory_files.c`, which keeps it in memory.
+- The engine's calls into the mode are each behind `#ifdef HALO_HALO2`
+  (`tools/test_halo2_mode.py`).
+- Switches for checking a rule against the one before it:
+  `HALO_H2_OUTSIDE_COLLISION=0` (objects outside the level's BSP leaves -
+  03b's Scarab at the end of its walk - collide only through clusters, as
+  before), `HALO_H2_BOARDING=0`, `HALO_H2_RUN_AIM=0`, `HALO_H2_GRAPH_LIFT=0`.
+- The decompilation's rules (`HALO_H2_DECOMP_LEAVES=1`, `h2d_leaves.c`):
+  the perception entry (0x1e51a0) and the animation codecs' channel
+  decoders (0x28c470..0x28d840). Its oracle,
+  `HALO_H2_DECOMP_ORACLE=<file.tsv>` (`h2d_oracle.c`; with
+  `HALO_H2_DECOMP_ORACLE_JMAD=all` every graph), compares this port's rules
+  with the decompilation's on every MCC map; the tag window
+  (`h2_tag_window.c`) relocates a tag below the lowest mappable address
+  alone (`HALO_H2_TAG_WINDOW_RELOCATE=0` refuses such maps, `=all` relocates
+  every map's globals, a test of the rewrite).
+- The test range (`h2_range.c`, `tools/h2range`): test builds only.

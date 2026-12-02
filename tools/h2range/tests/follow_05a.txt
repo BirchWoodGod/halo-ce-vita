@@ -1,0 +1,14 @@
+# (audit13) allies following the player, both engines: 05a's LZ Marines on allies_overlook_follow ("follow closest player",
+# follow radius 4) while the player stands at five ground points along it in turn (squad starting locations and flags near areas 8, 6, 1, 17, 18 - 15 s each); a "player" row a second
+log on
+load audit_campaign
+wait 30
+hs (object_teleport (list_get (players) 0) lz_start_player0)
+hs (sleep_forever mission)
+hs (ai_erase_all)
+wait 15
+watch @allies_lz_ledge 75 orders=allies_overlook_follow moves=0:-282.95,-259.11,39.42;15:-273.08,-245.07,41.34;30:-260.49,-212.10,41.99;45:-244.04,-216.22,42.06;60:-238.37,-213.09,41.42
+hs (ai_erase_all)
+wait 15
+watch @allies_lz_ridge 75 orders=allies_overlook_follow moves=0:-282.95,-259.11,39.42;15:-273.08,-245.07,41.34;30:-260.49,-212.10,41.99;45:-244.04,-216.22,42.06;60:-238.37,-213.09,41.42
+exit

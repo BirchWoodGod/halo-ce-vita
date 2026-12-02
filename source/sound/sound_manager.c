@@ -3198,7 +3198,7 @@ static void update_channel_for_looping_sound(
 					short permutation_index = sound_definition_next_permutation(
 						definition,
 						sound->pitch_range_index,
-						sound->permutation_index);
+						sound->permutation_index); HALO2({ extern boolean h2_scripts_level(void); if (permutation_index != NONE && sound->type == _sound_loop_track && TEST_FLAG(looping_definition->flags, _looping_sound_fake_impulse_sound_bit) && !TEST_FLAG(definition->flags, _sound_definition_linked_permutations_bit) && h2_scripts_level_fast()) { permutation_index = NONE; sound->type = _sound_stop_track; looping_sound->ordered_sounds_finished = TRUE; } } if (permutation_index == NONE && sound->type == _sound_stop_track) ; else)
 
 					if (permutation_index == NONE)
 					{

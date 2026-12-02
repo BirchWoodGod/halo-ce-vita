@@ -693,7 +693,7 @@ void actor_stimulus_damage(
 		&direction);
 
 	return;
-}
+} HALO2(extern boolean h2_ai_leader_killed(long actor_index, long dead_unit_index); extern boolean h2_ai_peer_deaths_own(void);)
 
 void actor_stimulus_prop_just_killed(
 	long actor_index,

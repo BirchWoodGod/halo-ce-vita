@@ -911,7 +911,7 @@ void particle_new(
 	struct particle_datum *particle;
 	struct location location;
 	real_point3d position;
-	long particle_index;
+	long particle_index; HALO2(if (__extension__ ({ boolean halo2_mode_active(void); halo2_mode_active(); }) && (data->velocity.i != data->velocity.i || data->velocity.j != data->velocity.j || data->velocity.k != data->velocity.k || data->position.x != data->position.x)) return;)
 
 	match_assert_valid_real_vector3d(
 		"c:\\halo\\SOURCE\\effects\\particles.c",

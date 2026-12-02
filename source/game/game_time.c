@@ -693,7 +693,7 @@ void game_time_update(
 						none of the game's) */
 						ragdolls_tick();
 #endif
-						render_interpolation_tick();
+						HALO2({ void h2_phantoms_tick(void); void h2_explosives_tick(void); h2_phantoms_tick(); h2_explosives_tick(); }) render_interpolation_tick();
 						game_time_globals->server_time++;
 						game_time_globals->local_time++;
 						/* the distributed netcode's per-tick state */

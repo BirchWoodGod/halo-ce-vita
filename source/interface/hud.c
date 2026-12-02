@@ -373,7 +373,7 @@ static void hud_show_action_response(
 {
 	struct player_datum *player = player_get(player_index);
 	short respawn_failure = players_get_respawn_failure();
-	short item_name_index;
+	short item_name_index; HALO2(extern void hud_h2_prompt_tail_set(short local_player_index, wchar_t const *tail); extern wchar_t const *h2_vehicle_seat_prompt(long vehicle_index, short seat_index, boolean evict); hud_h2_prompt_tail_set(render.local_player_index, NULL);)
 
 #ifndef HALO_CONSOLE_NO_FORGE
 	/* port: Forge's monitor (port/linux/game/forge.c): its hidden unit's
@@ -620,7 +620,7 @@ static void hud_show_action_response(
 			render.local_player_index,
 			1,
 			hud_vehicle_name_index(player->action_object_index),
-			FALSE);
+			FALSE); HALO2(hud_h2_prompt_tail_set(render.local_player_index, h2_vehicle_seat_prompt(player->action_object_index, player->action_seat_index, player->action_result == _player_action_result_evict_from_vehicle));)
 		return;
 	}
 
@@ -637,7 +637,7 @@ static void hud_show_action_response(
 
 	default:
 	{
-		wchar_t state_message[1024];
+		wchar_t state_message[1024]; HALO2(extern boolean h2_rules_level(void);)
 
 		if (game_engine_get_state_message(
 			player_index,
@@ -1503,7 +1503,7 @@ void hud_draw_screen(
 	long player_index = local_player_get_player_index(render.local_player_index);
 	director_perspective perspective = director_get_perspective(render.local_player_index);
 
-	rasterizer_hud_begin();
+	rasterizer_hud_begin(); HALO2_HOOK_HUD_MENU();
 	if (player_index != NONE)
 	{
 		struct player_datum *player = player_get(player_index);
@@ -1563,13 +1563,13 @@ void hud_draw_screen(
 				/* port: Stubbs's weapon HUDs are laid out his own way (the dam's
 				track halted drawing one): his HUD is stubbs_player_hud_draw's
 				(Stubbs mode only: port/linux/game/stubbs_player.c) */
-				if (!stubbs_mode_active())
+				if (!stubbs_mode_active() && !HALO2_HUD_DRAWN(render.local_player_index, player->unit_index))
 					hud_render_weapon_interface(player);
 				hud_show_action_response(player_index);
 				hud_play_unit_sounds(player, hud_scripted_globals->show_hud);
-				hud_render_unit_interface(player);
+				if (!HALO2_HUD_SHOWN()) hud_render_unit_interface(player);
 				hud_render_nav_points(render.local_player_index);
-				hud_render_damage_indicators(render.local_player_index);
+				if (!HALO2_HUD_SHOWN()) hud_render_damage_indicators(render.local_player_index);
 			}
 			else
 			{
@@ -1588,7 +1588,7 @@ void hud_draw_screen(
 			stubbs_player_hud_draw(render.local_player_index, player->unit_index);
 		}
 
-		hud_messaging_update(render.local_player_index);
+		hud_messaging_update(render.local_player_index); HALO2({ extern void h2_script_text_draw(short local_player_index); h2_script_text_draw(render.local_player_index); })
 	}
 
 	rasterizer_hud_end();

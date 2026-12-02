@@ -1,0 +1,75 @@
+/*
+H3_AI.H
+
+Halo 3's own AI data at run time, on a Halo 3 level (h3_level.c) whose
+characters h3_characters.c made on this engine's actors:
+
+- firing: a Halo 3 character's weapon has two firing patterns (its "firing
+  pattern properties" for that weapon, up its parents) and its weapons
+  properties' accuracy ramp per difficulty (start, end, seconds). An actor's
+  blend between the two goes back to the ramp's start when its fire target
+  changes or it is not firing, else climbs toward the end; the pattern used
+  is the two blended. The layout and the rule are Halo 2's (h2_ai.c's
+  h2_ai_fire_update), read from the Halo 3 map as the level is made.
+  HALO_H3_FIRE_OLD=1: this engine's own pattern (round 3's).
+- HALO_H3_FIRE_LOG=1: bursts, shots and hits in the log ("h3 fire: ...").
+- HALO_H3_AI_RANGE=squad[:distance[:seconds]]: a test range. The squad is
+  placed alone, the player stood that far from it on ground with a clear
+  line to it (HALO_H3_AI_RANGE_AT=x,y,z: there), with a vitality that
+  outlasts the test; the squad sees him after `seconds` (default 3, as the
+  tag test's ai_magically_see_object typed after ai_place). Use with
+  HALO_H3_SCRIPTS=0 and HALO_H3_BSP=n. Logs "h3 range: ...".
+
+Desktop only (PC, not the Vita, not the null renderer build): elsewhere
+the calls do nothing.
+*/
+
+#ifndef __H3_AI_H
+#define __H3_AI_H
+
+#include "cseries.h"
+
+enum
+{
+	H3_AI_PATTERN_FIELDS = 16,
+	H3_AI_VARIANT_MARK = 0x68336670,  /* 'h3fp': an actor variant's unused[0], its source in unused[1] */
+	H3_AI_BERSERK_MARK = 0x62000000,  /* (h3pc6) an actor variant's unused[2]: the mark, its berserk record in the low bits */
+};
+
+/* (the characters' write) no sources */
+void h3_ai_sources_reset(void);
+
+/* (the characters' write) a character's weapon's firing patterns (count 0
+to 2, 16 reals each in the tag's order) and accuracy ramps (normal, heroic,
+legendary: start, end, seconds); its index (NONE: no room) */
+long h3_ai_source_add(
+	char const *name,
+	float const *patterns,
+	short pattern_count,
+	float const *ramps);
+
+/* (h3pc6, the characters' write) a character's berserk values, its charge
+properties' (0xE4: leader abandoned berserk chance 0x38, shield-down
+berserk chance 0x3C (bounds), shield-down berserk ranges 0x44, cooldown
+0x5C, the difficulty limits' most berserking 0x70 - easy to legendary);
+its index (NONE: no room) */
+long h3_ai_berserk_add(
+	char const *name,
+	float leader_chance,
+	float const shield_chance[2],
+	float const shield_range[2],
+	float cooldown,
+	short const most[4],
+	float body_vitality);
+
+/* (h2_ai.c's hooks, off a Halo 2 level) */
+void h3_ai_fire_update(long actor_index, short state, boolean changed);
+real const *h3_ai_fire_pattern(long actor_index);
+void h3_ai_fire_log_burst(long actor_index, real distance, real origin_radius, real return_radius, real error, short ticks);
+void h3_ai_fire_log_shot(long actor_index);
+void h3_ai_fire_log_hit(long object_index, long owner_object_index, long definition_index, real shield_before, real body_before);
+
+/* a tick of the game (hs_runtime.c): the test range */
+void h3_ai_update(void);
+
+#endif

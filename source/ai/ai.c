@@ -2347,7 +2347,7 @@ short ai_test_line_of_sight(
 	if (test_line_of_fire)
 		SET_FLAG(collision_flags, _collision_test_ignore_breakable_surfaces_bit, TRUE);
 	else
-		SET_FLAG(collision_flags, _collision_test_ignore_two_sided_surfaces_bit, TRUE);
+		SET_FLAG(collision_flags, _collision_test_ignore_two_sided_surfaces_bit, TRUE); HALO2({ extern boolean h2_rules_level(void); static int h2_surfaces = -1; if (h2_surfaces < 0) h2_surfaces = getenv("HALO_H2_AI_LOS_SURFACES") && atoi(getenv("HALO_H2_AI_LOS_SURFACES")) != 0; if (h2_surfaces && h2_rules_level_fast() && !(game_connection() == _game_connection_local && ai_debug.fast_los)) { SET_FLAG(collision_flags, _collision_test_ignore_two_sided_surfaces_bit, FALSE); SET_FLAG(collision_flags, _collision_test_ignore_invisible_surfaces_bit, TRUE); SET_FLAG(collision_flags, _collision_test_media_bit, TRUE); } })
 
 	if (ignore_vehicles)
 		SET_FLAG(collision_flags, _collision_test_objects_vehicles_bit, FALSE);
@@ -3103,3 +3103,14 @@ static void ai_place_pending_mounted_weapons(
 
 	return;
 }
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: Project Ark's functions its moved code (HALO2 hooks) calls */
+/* port (h2_ai.c): whether the AI runs - ai_enable's */
+boolean ai_globals_ai_active_get(
+	void)
+{
+	return ai_globals && ai_globals->ai_active;
+}
+
+#endif

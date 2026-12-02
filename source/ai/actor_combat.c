@@ -616,7 +616,7 @@ static void actor_start_pause(
 	if (actor->external_orders.playfighting)
 	{
 		burst_separation *= 1.7f;
-	}
+	} HALO2({ extern real const *h2_ai_fire_pattern(long actor_index); real const *h2_pattern = h2_ai_fire_pattern(actor_index); if (h2_pattern) { burst_separation = actor_combat_real_random_range_inline(h2_pattern[10], h2_pattern[11])* game_difficulty_get_team_value( _game_difficulty_value_burst_separation, actor->meta.team_index); } })
 
 	actor->control.fire_state_timer = (short)(burst_separation*TICKS_PER_SECOND);
 
@@ -993,7 +993,7 @@ boolean actor_combat_check_collateral_damage(
 				break;
 			}
 		}
-	}
+	} HALO2(if (result && h2_player_physics_level_fast()) { real radius = enemy_radius > collateral_damage_radius ? enemy_radius : collateral_damage_radius; struct data_iterator iterator; struct actor_datum *other; data_iterator_new(&iterator, actor_data); while (result && (other = (struct actor_datum *)data_iterator_next(&iterator)) != NULL) { if (other->meta.unit_index != NONE && !game_team_is_enemy(actor->meta.team_index, other->meta.team_index) && actor_combat_distance_squared3d_inline(&other->input.position.body_position, test_point) < radius * radius) { result = FALSE; } } if (result && !game_team_is_enemy(actor->meta.team_index, _game_team_player)) { struct player_datum const *player; data_iterator_new(&iterator, player_data); while (result && (player = (struct player_datum const *)data_iterator_next(&iterator)) != NULL) { real_point3d at; if (player->unit_index != NONE) { object_get_origin(player->unit_index, &at); if (actor_combat_distance_squared3d_inline(&at, test_point) < radius * radius) result = FALSE; } } } })
 
 	if (threat_count)
 	{
@@ -1209,7 +1209,7 @@ static void actor_start_burst(
 	boolean use_nearby_target = FALSE;
 	struct actor_burst_geometry *burst_geometry;
 	struct actor_firing_pattern *firing_pattern;
-	real new_target_time;
+	real new_target_time; HALO2(extern real const *h2_ai_fire_pattern(long actor_index); real const *h2_pattern = h2_ai_fire_pattern(actor_index);)
 
 	if (actor->control.next_burst_secondary &&
 		!actor_combat_allow_special_fire_situation(
@@ -1474,7 +1474,7 @@ static void actor_start_burst(
 		add_vectors3d(
 			&actor->control.burst_initial_position,
 			&actor->control.burst_relative_position,
-			&actor->control.burst_target);
+			&actor->control.burst_target); HALO2({ extern void h2_ai_fire_log_burst(long actor_index, real distance, real origin_radius, real return_radius, real error, short ticks); h2_ai_fire_log_burst(actor_index, (real)sqrt(distance_squared3d(&actor->input.position.head_position, &target)), origin_radius, return_radius, actor->control.burst_error, actor->control.fire_state_timer); })
 	}
 
 	if (actor->state.combat_status >= _actor_combat_status_visible)
@@ -2377,7 +2377,7 @@ void actor_combat_update(
 
 			if (fire_primary)
 			{
-				real rate_of_fire = firing_variant_definition->ranged_combat.rate_of_fire;
+				real rate_of_fire = firing_variant_definition->ranged_combat.rate_of_fire; HALO2(extern real const *h2_ai_fire_pattern(long actor_index); real const *h2_pattern = h2_ai_fire_pattern(actor_index); if (h2_pattern) { rate_of_fire = h2_pattern[0] < 0.0001f ? 0.0f : h2_pattern[0]; })
 
 				if (actor->control.overcharging_weapon)
 				{

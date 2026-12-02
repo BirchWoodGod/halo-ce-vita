@@ -117,7 +117,7 @@ void machine_place(
 	if (TEST_FLAG(scenario_machine->flags, _machine_opened_by_melee_attack_bit))
 	{
 		machine->machine.flags |= FLAG(_machine_opened_by_melee_attack_bit);
-	}
+	} HALO2({ void device_h2_placement_scale(long device_index, void const *scenario_device); if (TEST_FLAG(scenario_machine->flags, _machine_does_not_close_automatically_bit)) machine->machine.flags |= FLAG(_machine_does_not_close_automatically_bit); if (TEST_FLAG(scenario_machine->flags, _machine_one_sided_for_player_bit)) machine->machine.flags |= FLAG(_machine_one_sided_for_player_bit); device_h2_placement_scale(machine_index, scenario_machine); })
 
 	return;
 }
@@ -179,7 +179,7 @@ void machine_try_to_open_with_damage(
 	}
 
 	return;
-}
+} HALO2(unsigned long h2_vehicle_physics_definition_flags(long definition_index); static boolean machine_door_h2_opener( long machine_index, long unit_index) { struct machine_datum *machine = machine_get(machine_index); struct unit_datum *unit = unit_get(unit_index); struct unit_definition *unit_definition = unit_definition_get(unit->definition_index); if (unit->object.type == _object_type_vehicle && !TEST_FLAG(h2_vehicle_physics_definition_flags(unit->definition_index), 20)) { return FALSE; } if (TEST_FLAG(*((byte *)unit + 0xb6), _object_function2_active_bit) || TEST_FLAG(*(unsigned long *)((byte *)unit_definition + 0x17c), _object_runtime_unit_cannot_open_doors_automatically_bit)) { return FALSE; } if ((TEST_FLAG(machine->machine.flags, _machine_one_sided_bit) || (TEST_FLAG(machine->machine.flags, _machine_one_sided_for_player_bit) && unit->unit.player_index != NONE)) && machine->device.position == 0.0f) { struct object_marker marker; real_point3d at; real_vector3d forward, to_unit; if (object_get_marker_by_name(machine_index, "one_way", &marker, 1) > 0) { at = marker.matrix.position; forward = marker.matrix.forward; } else { at = machine->object.bounding_sphere_center; forward = machine->object.forward; } vector_from_points3d(&at, &unit->object.bounding_sphere_center, &to_unit); if (dot_product3d(&forward, &to_unit) > 0.0f) return FALSE; } return TRUE; })
 
 boolean machine_update(
 	long machine_index)
@@ -204,7 +204,7 @@ boolean machine_update(
 		}
 		machine->device.position_velocity = 0.0f;
 		machine->device.flags |= FLAG(_device_position_changed_bit);
-		if (machine->device.position_group_index != NONE)
+		if (machine->device.position_group_index != NONE HALO2(&& !(h2_rules_level() && machine->device.power == 1.0f && definition->device.runtime_maximum_powered_position_velocity > 0.0f && !getenv("HALO_H2_GEAR_POSITION_OLD"))))
 		{
 			struct device_group_datum *group = (struct device_group_datum *)datum_get(
 				device_groups_data,
@@ -223,7 +223,7 @@ boolean machine_update(
 		activate = FALSE;
 		automatic_activation_radius = definition->device.automatic_activation_radius < _real_epsilon
 			? machine->object.bounding_sphere_radius
-			: definition->device.automatic_activation_radius;
+			: definition->device.automatic_activation_radius; HALO2(if (h2_rules_level_fast()) { real_point3d center = machine->object.bounding_sphere_center; if (definition->machine.h2_bounding_radius > 0.0f) { real_vector3d const *offset = &definition->machine.h2_bounding_offset; real_vector3d left; real scale = machine->object.scale > 0.0f ? machine->object.scale : 1.0f; cross_product3d(&machine->object.up, &machine->object.forward, &left); center.x = machine->object.position.x + scale * (machine->object.forward.i * offset->i + left.i * offset->j + machine->object.up.i * offset->k); center.y = machine->object.position.y + scale * (machine->object.forward.j * offset->i + left.j * offset->j + machine->object.up.j * offset->k); center.z = machine->object.position.z + scale * (machine->object.forward.k * offset->i + left.k * offset->j + machine->object.up.k * offset->k); if (definition->device.automatic_activation_radius < _real_epsilon) automatic_activation_radius = scale * definition->machine.h2_bounding_radius; } object_count = objects_in_sphere( _object_mask_biped, _object_mask_biped | _object_mask_vehicle, &machine->object.location, &center, automatic_activation_radius, object_indices, NUMBEROF(object_indices)); for (object_index = object_indices; object_index < object_indices + object_count; object_index++) { if (machine_door_h2_opener(machine_index, *object_index)) activate = TRUE; } object_count = 0; } else)
 		object_count = objects_in_sphere(
 			_object_mask_biped,
 			_object_mask_biped,
@@ -287,7 +287,7 @@ boolean machine_update(
 		{
 			machine->machine.door_open_ticks++;
 			if (machine->machine.door_open_ticks > definition->machine.runtime_door_open_ticks &&
-				machine->device.position_group_index != NONE)
+				machine->device.position_group_index != NONE HALO2(&& !TEST_FLAG(machine->machine.flags, _machine_does_not_close_automatically_bit)))
 			{
 				device_group_set_desired_value(machine->device.position_group_index, 0.0f);
 			}
@@ -393,7 +393,7 @@ void machine_elevator_carry_riders(
 				long biped_index = *elevator_object_index;
 				struct biped_datum *biped = biped_get(biped_index);
 
-				if (biped->biped.elevator_object_index == machine_index)
+				if (biped->biped.elevator_object_index == machine_index HALO2(&& !__extension__ ({ boolean h2_machine_rider_carries(long biped_index, long machine_index); h2_machine_rider_carries(biped_index, machine_index); })))
 				{
 					real_point3d new_position;
 
@@ -410,3 +410,35 @@ void machine_elevator_carry_riders(
 }
 
 /* ---------- private code */
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: Project Ark's (device_machines.c, logic round 9) - a
+Halo 2 level's gear: its position is what its scripts set (its position
+group's value), device_get_position reads it; its turn is its own
+(device.position, the model's pose). This engine wrote the turn into the
+group each tick, so 08b's boss script, waiting for e13_rotors out of four
+position windows before Tartarus's jump, waited on the blades' turn.
+HALO_H2_GEAR_POSITION_OLD=1: the turn, as before */
+boolean machine_port_gear_position(
+	long device_index,
+	real *position)
+{
+	struct machine_datum *machine;
+	struct machine_definition *definition;
+
+	if (device_index == NONE || !h2_rules_level() || getenv("HALO_H2_GEAR_POSITION_OLD") ||
+		!(machine = (struct machine_datum *)object_try_and_get_and_verify_type(device_index, _object_mask_machine)))
+	{
+		return FALSE;
+	}
+	definition = machine_definition_get(machine->definition_index);
+	if (definition->machine.type != _machine_type_platform ||
+		!(definition->device.runtime_maximum_powered_position_velocity > 0.0f) ||
+		machine->device.position_group_index == NONE || machine->device.power != 1.0f)
+	{
+		return FALSE;
+	}
+	*position = ((struct device_group_datum *)datum_get(device_groups_data, machine->device.position_group_index))->actual_value;
+	return TRUE;
+}
+#endif

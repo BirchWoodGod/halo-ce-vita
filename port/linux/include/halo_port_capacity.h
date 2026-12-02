@@ -131,7 +131,14 @@ indices are the console's */
 #define HALO_PORT_MAXIMUM_GAME_LOOPING_SOUNDS 1024
 
 #else
+#ifdef HALO_HALO2
+/* (Halo 2 mode's game state above its larger tag cache, 0x803A6000 + 64 MB:
+port/linux/game/halo2_mode.c; elsewhere the address below) */
+unsigned long halo2_mode_game_state_base(unsigned long halo_base);
+#define HALO_PORT_GAME_STATE_BASE_ADDRESS (halo2_mode_game_state_base(0x81A00000UL))
+#else
 #define HALO_PORT_GAME_STATE_BASE_ADDRESS 0x81A00000 /* (0x80061000) */
+#endif
 #define HALO_PORT_GAME_STATE_CPU_SIZE 0x13C0000 /* (0x305000) */
 #define HALO_PORT_GAME_STATE_GPU_SIZE 0x40000 /* (0x40000) */
 #define HALO_PORT_GAME_STATE_SIZE (HALO_PORT_GAME_STATE_CPU_SIZE+HALO_PORT_GAME_STATE_GPU_SIZE)

@@ -1,0 +1,11 @@
+# Audit round 2, Brutes on 08a_deltacliffs (the start BSP, where the mission places e1): a lone Brute (e1_pro_inf0_0) and a
+# Brute pair (e1_pro_inf0_2), each with its own order, the player (deathless, still) at player0_start, made known at 2 s;
+# one of the pair SHOT dead at 12 s - berserk, pack reaction, speeds, voices
+log on
+load audit_campaign
+wait 30
+hs (object_teleport (list_get (players) 0) player0_start)
+wait 15
+watch @e1_pro_inf0_0 30 see=2
+watch @e1_pro_inf0_2 40 see=2 shoot=12 shootn=1
+exit

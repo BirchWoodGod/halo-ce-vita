@@ -845,7 +845,7 @@ void player_died(
 	struct player_datum *other_player;
 	struct data_iterator iterator;
 
-	player = player_get(player_index);
+	player = player_get(player_index); HALO2(if (halo2_mode_active() && player->unit_index != NONE && object_try_and_get(player->unit_index)) { struct object_datum *h2_dead = object_get(player->unit_index); platform_log("players: player %ld died at %.1f %.1f %.1f (body %.2f shield %.2f, deathless %d, parent %08lx)", (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index), h2_dead->object.position.x, h2_dead->object.position.y, h2_dead->object.position.z, h2_dead->object.body_vitality, h2_dead->object.shield_vitality, (int)__extension__ ({ extern unsigned char halo2_cheat_deathless(void); halo2_cheat_deathless(); }), (unsigned long)h2_dead->object.parent_object_index); })
 	player->dead_unit_index = player->unit_index;
 	player->unit_index = NONE;
 	if (player->local_player_index != NONE)
@@ -1331,7 +1331,7 @@ long find_best_starting_location_index(
 	short starting_location_index;
 	short best_starting_location_index;
 	real starting_location_rating;
-	real best_starting_location_rating;
+	real best_starting_location_rating; HALO2({ extern boolean h2_rules_spawn_location(long player_index, long *location_index); long h2_location; if (h2_rules_spawn_location(player_index, &h2_location)) return h2_location; })
 
 	scenario = global_scenario_get();
 	starting_location_count = scenario->players.count;
@@ -1425,7 +1425,7 @@ static void player_spawn(
 	long starting_equipment_count;
 	short starting_location_index;
 
-	player = player_get(player_index);
+	HALO2_HOOK_PLAYER_SPAWN(); player = player_get(player_index);
 	saved_unit_index = NONE;
 	if (!game_engine_running() && player->local_player_index != NONE)
 	{
@@ -2069,7 +2069,7 @@ static boolean player_handle_action(
 	}
 
 	return result;
-}
+} HALO2(extern boolean h2_scripts_level(void);)
 
 /* Matching status is tracked in the Players object log. */
 static boolean player_teleport_internal(
@@ -2277,7 +2277,7 @@ static boolean player_teleport_internal(
 					NULL);
 			}
 		}
-	}
+	} HALO2(else if (h2_rules_level()) { biped->object.translational_velocity = *global_zero_vector3d; object_set_position(player->unit_index, position, NULL, NULL); result = TRUE; })
 	else
 	{
 		error(2, "couldn't teleport player into a valid location");
@@ -4039,7 +4039,7 @@ static void player_examine_nearby_vehicle(
 		{
 			if (!unit_overcharged(player->unit_index))
 			{
-				unit = unit_get(player->unit_index);
+				unit = unit_get(player->unit_index); HALO2(if (h2_boarding_rules() && (magnitude_squared3d(&unit->object.translational_velocity) >= 0.01f || magnitude_squared3d(&((struct players_vehicle_datum *)vehicle_get(vehicle_index))->object.angular_velocity) >= 0.01f)) { short h2_seat_index = NONE; if (unit_find_nearby_seat(player->unit_index, vehicle_index, &h2_seat_index) == _unit_nearby_seat_occupied && h2_seat_index != NONE && unit_seat_boarding_target(vehicle_index, h2_seat_index) != NONE) player_set_action_result(player_index, _player_action_result_evict_from_vehicle, vehicle_index, h2_seat_index); })
 				if (magnitude_squared3d(&unit->object.translational_velocity) < 0.01f)
 				{
 					if (magnitude_squared3d(
@@ -5029,7 +5029,7 @@ void players_update_after_game(
 			/* port: a co-op client only switches BSP when the host does
 			(network_distributed.c), and the host not again until everyone
 			has the new one */
-			if (!TEST_FLAG(root_object->object.flags, _object_outside_of_map_bit) &&
+			if (!(TEST_FLAG(root_object->object.flags, _object_outside_of_map_bit) HALO2(&& !h2_rules_level())) &&
 				!(network_coop_active() && (network_game_distributed_client() || !players_coop_bsp_switch_ready())))
 			{
 				scenario = global_scenario_get();

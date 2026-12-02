@@ -315,7 +315,7 @@ enum
 	NUMBER_OF_UNIT_WEAPON_CLASS_ANIMATIONS,
 };
 
-#ifdef HALO_ARK
+#ifdef HALO_HALO2
 /* port: Halo 2's gestures, which its vocalizations play (the dialogue
 globals' vocalization "animation impulse": shakefist, cheer, taunt, point,
 hold, wave, advance, fallback) - slots after this engine's, which only a
@@ -406,7 +406,7 @@ enum
 	_unit_base_seat_stand,
 	_unit_base_seat_crouch,
 	_unit_base_seat_flee,
-	_unit_base_seat_flaming,
+	_unit_base_seat_flaming, HALO2(_unit_base_seat_berserk,)
 	NUMBER_OF_UNIT_BASE_SEATS,
 };
 

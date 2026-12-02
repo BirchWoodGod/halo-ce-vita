@@ -1657,7 +1657,7 @@ static boolean structure_bsp_check(
 	for (index = 0; index < structure_bsp->breakable_surfaces.count; index++)
 	{
 		struct structure_breakable_surface *breakable_surface =
-			(struct structure_breakable_surface *)xbox_pointer(structure_bsp->breakable_surfaces.address) + index;
+			(struct structure_breakable_surface *)xbox_pointer(structure_bsp->breakable_surfaces.address) + index; HALO2(if (breakable_surface->unused[0] == 0x696E7374 /* a Halo 2 instance's pane, Ark's BREAKABLE_SURFACE_PORT_INSTANCE_MARK: no surface of the structure seeds it, kept NONE */ && breakable_surface->collision_surface_index == NONE) continue;)
 
 		if (breakable_surface->collision_surface_index < 0 || breakable_surface->collision_surface_index >= surface_count)
 		{

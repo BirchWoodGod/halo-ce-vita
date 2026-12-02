@@ -9779,7 +9779,7 @@ void render_ui_widgets(
 			ui_mouse_widen_values();
 			ui_mouse_targets_settled = TRUE;
 			ui_debug_log_targets();
-		}
+		} HALO2(if (local_player_index == 0) { extern int h2_menu_lobby_draw(rectangle2d const *bounds); extern int h2_menu_lobby_shown(void); rectangle2d whole; whole.x0 = (short)(-(halo_screen_width() - 640) / 2); whole.x1 = (short)(640 + (halo_screen_width() - 640) / 2); whole.y0 = 0; whole.y1 = 480; if (h2_menu_lobby_shown()) { draw_quad(&whole, 0xFF070C18); h2_menu_lobby_draw(&whole); } })
 #endif
 		if (widget_globals.fade_to_black >= 0.0f &&
 			widget_globals.fade_to_black <= 1.0f)
@@ -9810,13 +9810,13 @@ void render_ui_widgets(
 	if (browser_screen_active())
 		browser_screen_render();
 #ifdef HALO_GAME_BROWSER
-	else if (lobby_screen_active())
+	else if (lobby_screen_active() && !HALO2_LOBBY_SHOWN())
 		lobby_screen_render();
 #endif
 #ifndef HALO_CONSOLE_NO_DELTA_PROFILE
 	profile_screen_render();
 #endif
-	if (first_players_render)
+	HALO2_HOOK_UI_LOBBY(first_players_render); if (first_players_render)
 	{
 #ifndef HALO_CONSOLE_NO_CONTROLS
 		controls_screen_render();
@@ -10781,7 +10781,7 @@ static boolean ui_check_for_pause_game(
 		/* MCC selects its owned stock-style pause tree; embedded map menus
 		 * remain available to custom scripts but are never the pause entry. */
 		{
-			if (mcc_pause_runtime_active())
+			HALO2_HOOK_PAUSE(controller_index, pause_pressed); if (mcc_pause_runtime_active())
 			{
 				if ((!network_game || game_engine_allow_pause()) &&
 					pressing_local_player_index == controller_index)
@@ -11262,7 +11262,7 @@ void process_ui_widgets(
 				ui_widget_definition_get(widget->definition_tag_index);
 			struct event_record event = {0};
 
-			if (widget_globals.processing_inhibited ||
+			HALO2_HOOK_UI_HOLD(widget_index, event, widget_event_controller(widget)); if (widget_globals.processing_inhibited ||
 				!get_next_event(&event, widget_event_controller(widget)))
 			{
 				/* the widget still gets one empty event so that its animation,
@@ -11647,5 +11647,20 @@ boolean ui_widget_port_open_screen(
 	while (widget->focused_child)
 		widget = widget->focused_child;
 	return ui_widget_port_open(widget, name, &deleted);
+}
+#endif
+
+#ifdef HALO_HALO2
+/* port: the screen open on the first stack, by its tag's name ("" for
+none): Halo 2 mode's front end (port/linux/game/halo2/h2_menu.c) draws its
+lobby over this engine's. Last in the file, so that a build without the
+mode compiles it line for line as before */
+char const *ui_widget_port_active_screen_name(
+	void)
+{
+	struct widget_instance *screen = widget_globals.initialized ? widget_globals.active_widgets[0] : NULL;
+	char const *name = screen ? tag_get_name(screen->definition_tag_index) : NULL;
+
+	return name ? name : "";
 }
 #endif

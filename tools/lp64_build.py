@@ -36,6 +36,10 @@ from .linux_build import (
     LUA_INCLUDE,
     jolt_cflags,
     jolt_sources,
+    HALO2_DEFINES,
+    HALO2_DIR,
+    HALO2_PORT_HEADER,
+    halo2_sources,
     LZMA_DIR,
     MBEDTLS_DIR,
     MINIUPNPC_DEFINES,
@@ -176,6 +180,9 @@ class Lp64Host:
     # the ragdolls' Jolt Physics (linux_build.py, JOLT_DIR): the desktop
     # builds'; the build links its C++ library
     jolt: bool = False
+    # Halo 2 mode (linux_build.py, HALO2_DIR): the Linux desktop build's,
+    # unless configure.py --no-halo2
+    halo2: bool = False
 
 
 @dataclass
@@ -288,7 +295,8 @@ class Lp64Build:
         compressed_maps = [*COMPRESSED_MAP_DEFINES, "-DHALO_STEAM_CONTENT"] if host.compressed_maps else []
         lua = [*LUA_DEFINES, LUA_INCLUDE] if host.lua else []
         abi = " ".join([*host.target_flags, *LP64_ABI_FLAGS, *release, *game_browser_defines(sln),
-                        *compressed_maps, *lua, *(["-DHALO_JOLT"] if host.jolt else [])])
+                        *compressed_maps, *lua, *(["-DHALO_JOLT"] if host.jolt else []),
+                        *(HALO2_DEFINES if host.halo2 else [])])
         prefix_header = lp64(LINUX_PORT_DIR / "include" / "halo_linux_prefix.h")
         port_include = lp64(LINUX_PORT_DIR / "include")
         xdk = _quote(lp64(XDK_INCLUDE))
@@ -310,6 +318,7 @@ class Lp64Build:
             # the headers of the port's own game units (port/linux/game), for
             # the game sources that call them
             f"-iquote {_quote(lp64(Path(linux_config['game_sources'])))}",
+            *([f"-iquote {_quote(lp64(HALO2_DIR))}"] if host.halo2 else []),
             includes, f"-idirafter {xdk}",
         ])
         for source in game_sources(linux_config):
@@ -319,6 +328,10 @@ class Lp64Build:
         for source in sorted(Path(linux_config["game_sources"]).glob("*.c")):
             if source.as_posix() not in excluded:
                 add(lp64(source), game_cflags)
+        # Halo 2 mode's units (port/linux/game/halo2), as port/linux/game's
+        if host.halo2:
+            for source in halo2_sources():
+                add(lp64(source), f"{game_cflags} -include {_quote(lp64(HALO2_PORT_HEADER))}")
         # the dedicated server's director, with the game browser (server/)
         if getattr(sln, "game_browser", False):
             for source in sorted(Path("server/src").glob("*.c")):

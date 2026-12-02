@@ -717,7 +717,7 @@ static void structure_render_pass(
 	match_vassert(
 		"c:\\halo\\SOURCE\\structures\\structure_render.c",
 		599,
-		surface_index_cursor >= surface_index_end,
+		surface_index_cursor >= surface_index_end HALO2(|| HALO2_SCRIPTS_LEVEL()),
 		"there are more surfaces than materials that reference them, stupid.");
 
 	return;

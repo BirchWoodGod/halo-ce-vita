@@ -938,7 +938,7 @@ void _rasterizer_environment_lightmap_draw(
 		}
 		pixel_shader.final_combiner_constant_0 =
 			real_rgb_color_to_pixel32(&shader_environment->environment.diffuse.material_color);
-
+		HALO2_HOOK_MATERIAL_LIGHTMAP(shader_environment, &pixel_shader, !rasterizer_environment_globals.lightmap_missing && rasterizer_globals.lightmap_mode == _rasterizer_lightmap_mode_normal && rasterizer_debug_options.drawing_mode == _rasterizer_drawing_mode_normal);
 		if (rasterizer_globals.lightmap_mode == _rasterizer_lightmap_mode_no_lightmap)
 		{
 			real_vector4d lightmap_mode_constants[4];
@@ -1468,7 +1468,7 @@ void _rasterizer_environment_diffuse_textures_begin(
 		D3DDevice_SetRenderState(
 			D3DRS_DESTBLEND,
 			rasterizer_debug_options.drawing_mode == _rasterizer_drawing_mode_overdraw);
-		D3DDevice_SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+		HALO2_HOOK_ENVIRONMENT_OVERBRIGHT(rasterizer_debug_options.drawing_mode != _rasterizer_drawing_mode_overdraw); D3DDevice_SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
 		D3DDevice_SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
 		D3DDevice_SetRenderState(
 			D3DRS_ZENABLE,
@@ -1617,7 +1617,7 @@ void _rasterizer_environment_diffuse_texture_draw(
 			texture_transform_constants[2].j = 1.0f;
 			texture_transform_constants[2].k =
 				micro_detail_map_scale.j * shader_environment->environment.diffuse.micro_detail_map_scale;
-			texture_transform_constants[2].l = 0.0f;
+			texture_transform_constants[2].l = 0.0f; HALO2_HOOK_DETAIL_ASPECT(shader_environment, texture_transform_constants);
 			shader_environment_texture_animation_evaluate(
 				shader,
 				global_frame_parameters.game_time_sec,
@@ -1746,7 +1746,7 @@ void _rasterizer_environment_diffuse_texture_draw(
 						"### ERROR unsupported drawing mode in environment texture pass");
 					break;
 			}
-			rasterizer_set_pixel_shader(&pixel_shader);
+			HALO2_HOOK_TEXTURE_PASS(shader_environment, &pixel_shader, rasterizer_debug_options.drawing_mode == _rasterizer_drawing_mode_normal); rasterizer_set_pixel_shader(&pixel_shader);
 
 			rasterizer_draw_dynamic_triangles_static_vertices(
 				dynamic_triangle_buffer_index,

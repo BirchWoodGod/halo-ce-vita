@@ -454,6 +454,30 @@ static short cached_map_files_find_map(
 
 static struct cache_file_runtime_globals cache_file_globals;
 
+#ifdef HALO_HALO2
+/* port: a Halo 2 mode level is made in memory as it loads, from the player's
+MCC map read in place (port/linux/game/halo2_mode.c): its slot holds the
+header the mode made, and no file of it - nothing is copied into the slot's
+cache file, nor read from it. Its reads are the mode's (the level's virtual
+file); its tags are made into the tag cache (cache_files.c) */
+#include "halo2_mode.h"
+
+static boolean direct_slots[NUMBER_OF_CACHED_MAP_FILES];
+/* (a precache that took a direct level: over at once, nothing copied) */
+static boolean direct_precache;
+
+/* the slot no longer holds a direct level (another map is copied into it) */
+static void direct_slot_release(
+	short map_file_index)
+{
+	if (map_file_index < 0 || map_file_index >= NUMBER_OF_CACHED_MAP_FILES || !direct_slots[map_file_index])
+		return;
+	halo2_mode_direct_unload(cached_map_file_get(map_file_index)->header.name);
+	direct_slots[map_file_index] = FALSE;
+	memset(&cached_map_file_get(map_file_index)->header, 0, sizeof(struct cache_file_header));
+}
+#endif
+
 #ifdef HALO_CUSTOM_EDITION
 /* port: the maps past the Xbox's (halo_map_families.h): Halo PC's Custom
 Edition maps (version 609), played as <name>@ce, HaloMD's (Halo PC
@@ -467,6 +491,9 @@ platform.h) */
 #include "halo_map_families.h"
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
 #include "opensauce_maps.h" /* port: port/linux/game/opensauce_maps.c */
+#ifdef HALO_HALO2
+#include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
+#endif
 
 #define CE_MAP_FILE_INDEX NUMBER_OF_CACHED_MAP_FILES
 
@@ -1067,6 +1094,38 @@ boolean cache_files_precache_map_begin(
 
 				return FALSE;
 			}
+#ifdef HALO_HALO2
+			/* (a Halo 2 mode level: its header in the slot, nothing copied) */
+			direct_slot_release(map_file_index);
+			if (halo2_mode_direct_header(cache_map_name, &header))
+			{
+				SYSTEMTIME system_time;
+
+				map_file = cached_map_file_get(map_file_index);
+				memcpy(&map_file->header, &header, sizeof(struct cache_file_header));
+				/* (named in memory as the game names it - <file>@halo2 for a
+				menus' row - so that it is found by that name: its file is
+				never written, cached_map_file_name_family) */
+				if (strlen(cache_map_name) < sizeof(map_file->header.name))
+				{
+					memset(map_file->header.name, 0, sizeof(map_file->header.name));
+					strncpy(map_file->header.name, cache_map_name, sizeof(map_file->header.name) - 1);
+				}
+				GetSystemTime(&system_time);
+				SystemTimeToFileTime(&system_time, &map_file->last_modification_date);
+				direct_slots[map_file_index] = TRUE;
+				direct_precache = TRUE;
+				cache_file_globals.copy_in_progress = TRUE;
+				cache_file_globals.copying_to_map_file_index = map_file_index;
+				strncpy(cache_file_globals.copying_to_map_file_name, cache_map_name,
+					sizeof(cache_file_globals.copying_to_map_file_name) - 1);
+				cache_file_globals.copying_to_map_file_name[sizeof(cache_file_globals.copying_to_map_file_name) - 1] = 0;
+				platform_log("map cache: %s is a Halo 2 level made as it loads (cache file %d: no file, no copy)",
+					cache_map_name, (int)map_file_index);
+
+				return TRUE;
+			}
+#endif
 			/* port: one taker of the texture cache's memory at a time: a
 			movie holding it (the intro, still playing as a game starts) is
 			stopped first (bink_playback_stop_for_texture_cache) */
@@ -1162,6 +1221,16 @@ void cache_files_precache_map_end(
 		error(_error_silent, "cache file: no map was being precached; nothing to finish");
 		return;
 	}
+#ifdef HALO_HALO2
+	/* (a direct level's: nothing was copied, its header is the slot's) */
+	if (direct_precache)
+	{
+		direct_precache = FALSE;
+		cache_file_globals.copy_in_progress = FALSE;
+		cache_file_globals.copying_to_map_file_index = NONE;
+		return;
+	}
+#endif
 	cache_copy_end();
 	texture_cache_return_memory();
 	cached_map_file_set_modification_date(cache_file_globals.copying_to_map_file_index);
@@ -1189,6 +1258,9 @@ void cache_files_precache_map_abandon(
 	{
 		struct cached_map_file *map_file = cached_map_file_get(map_file_index);
 
+#ifdef HALO_HALO2
+		direct_slot_release(map_file_index);
+#endif
 		memset(&map_file->header, 0, sizeof(struct cache_file_header));
 		memset(&map_file->last_modification_date, 0, sizeof(FILETIME));
 	}
@@ -1203,6 +1275,10 @@ void cache_files_precache_map_queue_end(
 		"c:\\halo\\SOURCE\\cache\\cache_files_windows.c",
 		1022,
 		cache_file_globals.copy_in_progress);
+#ifdef HALO_HALO2
+	if (direct_precache)
+		return;
+#endif
 	cache_copy_queue_end();
 
 	return;
@@ -1260,6 +1336,28 @@ void cache_file_close(
 
 	return;
 }
+
+#ifdef HALO_HALO2
+/* (port, cache_files.c) whether the open map is a Halo 2 mode level made as
+it loads: its tags are made, not read */
+boolean cache_file_open_is_direct(
+	void)
+{
+	return cache_file_globals.open_map_file_index >= 0 &&
+		cache_file_globals.open_map_file_index < NUMBER_OF_CACHED_MAP_FILES &&
+		direct_slots[cache_file_globals.open_map_file_index];
+}
+
+/* (port, cache_files.c) the open direct level's header, made whole by its
+make: its slot's too */
+void cache_file_open_direct_header_set(
+	struct cache_file_header const *header)
+{
+	if (cache_file_open_is_direct())
+		memcpy(&cached_map_file_get(cache_file_globals.open_map_file_index)->header, header,
+			sizeof(struct cache_file_header));
+}
+#endif
 
 boolean cache_file_open(
 	const char *scenario_name,
@@ -1333,6 +1431,20 @@ short cache_file_read(
 		boolean read;
 
 		if (forge_ai_tags_read(tag_index, offset, size, buffer, &read))
+		{
+			*completion_flag_reference = read ? TRUE : (boolean)_cache_file_read_failed;
+			return 0;
+		}
+	}
+#endif
+#ifdef HALO_HALO2
+	/* port: a Halo 2 mode level's bitmap left in the player's textures.dat,
+	or made full size on demand: served at once, as an MCC map's reads are
+	(port/linux/game/halo2_mode.c) */
+	{
+		boolean read;
+
+		if (halo2_mode_bitmap_read(tag_index, offset, size, buffer, &read))
 		{
 			*completion_flag_reference = read ? TRUE : (boolean)_cache_file_read_failed;
 			return 0;
@@ -1421,6 +1533,14 @@ short cache_files_precache_map_status(
 		"c:\\halo\\SOURCE\\cache\\cache_files_windows.c",
 		984,
 		cache_file_globals.copy_in_progress);
+#ifdef HALO_HALO2
+	if (direct_precache)
+	{
+		if (progress)
+			*progress = 1.0f;
+		return _cached_map_file_success;
+	}
+#endif
 	switch (cache_copy_get_status(progress))
 	{
 		case _cache_copy_bad_file_failure:
@@ -1863,6 +1983,23 @@ static void cache_file_windows_thread_proc(
 				break;
 			}
 
+#ifdef HALO_HALO2
+			/* (a direct level's: from its virtual file, here, and done) */
+			if (cache_file_globals.open_map_file_index >= 0 &&
+				cache_file_globals.open_map_file_index < NUMBER_OF_CACHED_MAP_FILES &&
+				direct_slots[cache_file_globals.open_map_file_index])
+			{
+				boolean read;
+
+				best_request->running = TRUE;
+				read = halo2_mode_direct_read((unsigned long)best_request->overlapped.Offset,
+					(unsigned long)best_request->size, best_request->buffer);
+				*(volatile boolean *)best_request->overlapped.hEvent = read ? TRUE : _cache_file_read_failed;
+				best_request->running = FALSE;
+				best_request->pending = FALSE;
+				continue;
+			}
+#endif
 			file = cached_map_file_get_handle(cache_file_globals.open_map_file_index);
 #ifdef HALO_CUSTOM_EDITION
 			/* (a Custom Edition map's indexed tag's pixels or samples: its
@@ -1936,6 +2073,12 @@ static void cache_file_get_map_path(
 		error(_error_silent, "map path for '%.64s' is too long", map_name);
 		path[0] = 0;
 	}
+#ifdef HALO_HALO2
+	/* (Halo 2 mode: a Halo 2 map's level file, made from it if it must be:
+	port/linux/game/halo2_mode.c) */
+	else
+		halo2_mode_map_path(map_name, path, MAXIMUM_MAP_PATH_LENGTH);
+#endif
 
 	return;
 }
@@ -1952,6 +2095,13 @@ static boolean cache_file_read_header_checked(
 	HANDLE file;
 
 	cache_file_get_map_path(map_name, path);
+#ifdef HALO_HALO2
+	/* (a Halo 2 mode level: its header made by the mode, read from no file) */
+	if (halo2_mode_direct_header(map_name, header))
+	{
+		return TRUE;
+	}
+#endif
 	file = CreateFileA(
 		path,
 		GENERIC_READ,
@@ -2512,3 +2662,39 @@ static short cached_map_files_find_map(
 
 	return NONE;
 }
+
+#ifdef HALO_HALO2
+/* (port, Halo 3 mode: cache_files.c's halo_tags_header_register_buffers) a
+tag header's vertex and index buffers from first, count of them, registered
+again - a Halo 3 mission's part's models' buffers, written over those of the
+part before (Project Ark's h3_level_parts.inc) */
+void halo_tags_header_register_buffers_in(
+	struct cache_file_tag_header *header,
+	long first,
+	long count)
+{
+	long index;
+
+	if (!header || first < 0 || count <= 0)
+		return;
+	for (index = first; index < first + count && index < header->vertex_buffer_count; index++)
+	{
+#ifdef HALO_ADDRESS_TRANSLATED
+		D3DVertexBuffer *vertex_buffer = &XBOX_POINTER(D3DVertexBuffer, header->vertex_buffers)[index];
+#else
+		D3DVertexBuffer *vertex_buffer = &header->vertex_buffers[index];
+#endif
+
+		vertex_buffer->Common = D3DCOMMON_TYPE_VERTEXBUFFER | 1;
+		IDirect3DVertexBuffer8_Register(vertex_buffer, NULL);
+	}
+	for (index = first; index < first + count && index < header->index_buffer_count; index++)
+	{
+#ifdef HALO_ADDRESS_TRANSLATED
+		XBOX_POINTER(D3DIndexBuffer, header->index_buffers)[index].Common = D3DCOMMON_TYPE_INDEXBUFFER | 1;
+#else
+		header->index_buffers[index].Common = D3DCOMMON_TYPE_INDEXBUFFER | 1;
+#endif
+	}
+}
+#endif

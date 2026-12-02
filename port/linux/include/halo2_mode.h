@@ -1,0 +1,146 @@
+/*
+HALO2_MODE.H
+
+Halo 2's maps as an early mode (port/linux/game/halo2_mode.c): whether it is
+on, and where the player's own Halo 2 files are. The mode is picked as the
+packs' menus are (game.pack_menus = "halo2", the setup screen's Play list,
+--mode halo2), but it has no ui.map: the menus stay the game's own.
+
+A build has the mode only with HALO_HALO2 (configure.py --halo2, on for the
+Linux desktop builds); without it every function here is constant and the
+engine's calls into the mode compile away.
+*/
+
+#ifndef HALO2_MODE_H
+#define HALO2_MODE_H
+
+/* the mode's id: game.pack_menus = "halo2", --mode halo2 */
+#define HALO2_MODE_PACK_ID "halo2"
+
+/* the folder beside maps for a copy of MCC's halo2/h2_maps_win64_dx11 */
+#define HALO2_MODE_FOLDER "maps_halo2"
+
+/* the folder's Xbox path, with its separator: Halo 2's map files and its
+.dat files are read from here (xbox_files.c gives MCC's own folder for it
+when the data root has none) */
+#define HALO2_MODE_MAPS_PATH "d:\\" HALO2_MODE_FOLDER "\\"
+
+/* Halo 3 mode the same way (game.pack_menus = "halo3", --mode halo3): Halo
+3's maps from MCC's halo3/maps, or a maps_halo3 folder beside maps */
+#define HALO3_MODE_PACK_ID "halo3"
+#define HALO3_MODE_FOLDER "maps_halo3"
+#define HALO3_MODE_MAPS_PATH "d:\\" HALO3_MODE_FOLDER "\\"
+/* which of Project Ark's games' modes is on: 2 Halo 2's, 3 Halo 3's, 0 none
+(picked, in this build, with the player's files here) */
+int halo2_mode_game(void);
+/* whether one of them is on (the two share the mode's memory layout, its
+offline rules and its fixed tick); halo3_mode_active: Halo 3's */
+boolean halo2_mode_active(void);
+boolean halo3_mode_active(void);
+
+/* a line in debug.txt, in Halo 2 mode only */
+void halo2_mode_log(char const *format, ...);
+
+/* (cache_files_windows.c) the file for map_name in Halo 2 mode: the player's
+MCC map itself (maps_halo2's, or MCC's own folder), read in place, its level
+prepared to be made in memory as it loads (halo2_mode_direct_header) - no
+level file is made. FALSE, path untouched, for a map that is not Halo 2's or
+outside the mode; TRUE with path empty if it is Halo 2's and could not be
+prepared (logged) */
+boolean halo2_mode_map_path(char const *map_name, char *path, long size);
+
+/* (physical_memory_map.h) the tag cache's size: Halo 2 mode's 64 MB, else
+halo_size - asked for before the first allocation, the same all run */
+unsigned long halo2_mode_tag_cache_size(unsigned long halo_size);
+
+/* (halo_port_capacity.h) the game state's address: Halo 2 mode's, above its
+tag cache, else halo_base */
+unsigned long halo2_mode_game_state_base(unsigned long halo_base);
+
+/* (cache_files.c) whether map_name (as a game names it, its path or its bare
+name) is a Halo 2 map in maps_halo2: Halo 2 mode only */
+boolean halo2_mode_map_installed(char const *map_name);
+
+/* (cache_files_windows.c) the header of the Halo 2 level map_name, prepared
+by its resolve (halo2_mode_map_path) and made in memory as it loads: no
+file holds it. FALSE outside the mode or for any other map */
+boolean halo2_mode_direct_header(char const *map_name, void *header);
+
+/* (cache_files_windows.c) size bytes at offset of the loading level's
+virtual file (its kit's data, BSP stubs, pixels), into buffer */
+boolean halo2_mode_direct_read(unsigned long offset, unsigned long size, void *buffer);
+
+/* (cache_files_windows.c) the level map_name's slot holds another map now:
+what was made for it let go */
+void halo2_mode_direct_unload(char const *map_name);
+
+/* (cache_files.c) the level map_name's tags made into tags (room bytes), its
+header made whole; FALSE, why said, if it could not be made */
+boolean halo2_mode_direct_make(char const *map_name, void *tags, unsigned long room, void *header, char *why,
+	long why_size);
+
+/* (cache_files.c) a level's tags made after its own as its header names
+them, *tag_data_size grown by them; TRUE for a map with none */
+boolean halo2_mode_tags_made(void const *header, void *tags, unsigned long *tag_data_size, unsigned long room,
+	char const *map_name);
+
+/* (cache_files.c) the largest file a map's header may give: a Halo 3 mode
+mission made in parts ('h3lv' at 0x700) names its parts' windows of its
+virtual file past the Xbox's 0x11600000 */
+long halo2_mode_file_length_limit(void const *header);
+/* (cache_files.c, the tag check) the size of the tags checked - a Halo 3
+mission made in parts: with its first part's image after them -, the check's
+graph rules set first (halo2_hooks.h), and the tags' own size set back after
+it */
+void halo2_mode_tags_check_begin(void);
+long halo2_mode_tags_check_size(long tag_data_size);
+void halo2_mode_tags_checked(long tag_data_size);
+/* (cache_files.c) a Halo 2 level's tags loaded: its sounds and its bitmaps'
+sources opened (the player's MCC .dat files, read in place) */
+void halo2_mode_level_loaded(char const *map_name, long scenario_tag_index);
+
+/* (cache_files.c) a map's tags unloaded: a Halo 2 level's sounds let go,
+before the sound cache closes, then its bitmaps' sources, after the
+texture cache */
+void halo2_mode_level_sounds_unloaded(void);
+void halo2_mode_level_unloaded(void);
+
+/* (cache_files_windows.c) a read of a Halo 2 level's bitmap pixels that its
+sources serve (a bitmap left in textures.dat, or made full size on demand):
+TRUE with *read set, served; FALSE for any other read */
+boolean halo2_mode_bitmap_read(long tag_index, long offset, long size, void *buffer, boolean *read);
+
+/* (tag_schema_render.c) whether size bytes of pixels at offset are a Halo 2
+mode level's left in the player's textures.dat (h2_texture_source.h's
+range, above any file's length), which the level's reads serve */
+boolean halo2_mode_pixels_range_contains(long offset, long size);
+
+/* (cache_files.c) a map was loaded: the mode's per-map answers asked again */
+void halo2_mode_map_loaded(void);
+
+/* (ui_map_list.c) the Halo 2 maps of the player's folder, multiplayer or
+campaign ones, each given to found with its title (its file's name for one
+of no known title); how many. None outside the mode. A map's game name is
+<file>@halo2 (Chupathingy's pack notation), or its bare file name */
+long halo2_mode_list_maps(boolean campaign, void (*found)(char const *file, char const *title, void *context),
+	void *context);
+
+/* (ui_map_list.c) a Halo 2 map's own picture (Project Ark's h2_map_picture.c:
+its MCC map's preview, made as it is first shown): the menus' frame for it,
+NONE for none; and the picture of such a frame - TRUE for one of them, the
+bitmap NULL while it is made */
+short halo2_mode_map_picture_frame(char const *file);
+boolean halo2_mode_map_picture(short frame, void **bitmap);
+
+/* Halo 2's own name for the map file (zanzibar: Zanzibar), else file */
+char const *halo2_mode_map_title(char const *file);
+
+/* whether a game on another machine is not joined: every one in Halo 2
+mode, which plays offline and split screen for now (the player is told) */
+boolean halo2_mode_join_refused(char const *map_name);
+
+/* whether a machine from elsewhere is kept out of this one's game: every
+one in Halo 2 mode */
+boolean halo2_mode_remote_machine_refused(void);
+
+#endif

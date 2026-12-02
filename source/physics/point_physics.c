@@ -74,7 +74,7 @@ unsigned long point_physics_update(
 	real radius,
 	real dt)
 {
-	unsigned long result = 0;
+	unsigned long result = 0; HALO2(if (__extension__ ({ boolean halo2_mode_active(void); halo2_mode_active(); }) && (position->x != position->x || position->y != position->y || position->z != position->z || translational_velocity->i != translational_velocity->i || translational_velocity->j != translational_velocity->j || translational_velocity->k != translational_velocity->k)) { static long halo2_nan_points; if (halo2_nan_points++ < 4) platform_log("h2 point physics: a point not a number let go (%ld)", halo2_nan_points); return 0; })
 
 	match_assert_valid_real_point3d("c:\\halo\\SOURCE\\physics\\point_physics.c", 185, position);
 	match_assert_valid_real_vector3d("c:\\halo\\SOURCE\\physics\\point_physics.c", 186, translational_velocity);

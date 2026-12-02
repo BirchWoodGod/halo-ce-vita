@@ -32,7 +32,7 @@ struct tag_schema_layout const tag_schema_xbox_layout =
 	"Xbox",
 	tag_schema_group_lists,
 	NULL,
-	TAG_CACHE_SIZE,
+	TAG_CACHE_MAXIMUM_SIZE,
 	0
 };
 

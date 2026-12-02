@@ -1590,7 +1590,7 @@ void unit_scripting_can_blink(
 	}
 
 	return;
-}
+} HALO2(static struct { real energy; boolean on; boolean seen; long last_tick; } h2_arbiter_camo[4]; real h2_arbiter_camo_energy( long player_index) { boolean h2_scripts_level(void); struct player_datum *player = player_index != NONE ? player_get(player_index) : NULL; short slot = (short)(DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index) & 3); if (!player || player->unit_index == NONE || !h2_scripts_level_fast() || !strstr(tag_get_name(object_get(player->unit_index)->definition_index), "\\elite_mp")) { return -1.f; } return h2_arbiter_camo[slot].seen ? h2_arbiter_camo[slot].energy : 1.f; })
 
 void unit_set_desired_flashlight_state(
 	long unit_index,
@@ -3134,7 +3134,7 @@ boolean unit_can_enter_seat(
 			else if (unit->unit.player_index!=NONE &&
 				game_team_is_enemy(
 					unit->object.owner_team_index,
-					child_object->object.owner_team_index))
+					child_object->object.owner_team_index) HALO2(&& !__extension__ ({ boolean unit_boarding_seat_beside_enemies(long, short); unit_boarding_seat_beside_enemies(target_unit_index, seat_index); })))
 			{
 				result = FALSE;
 			}
@@ -3280,10 +3280,10 @@ boolean unit_enter_seat(
 				object_offset_interpolation(unit_index, &offset);
 				object_compute_node_matrices_recursive(unit_index);
 			}
-		}
+		} HALO2(if (unit->unit.player_index != NONE && unit_seat_boarding_target(target_unit_index, seat_index) != NONE) { extern void h2_medals_boarded(long player_index); h2_medals_boarded(unit->unit.player_index); })
 
 		ai_handle_enter_vehicle(unit_index, target_unit_index);
-		unit_unzoom(unit_index);
+		unit_unzoom(unit_index); HALO2({ extern void h2_vehicle_physics_rider_push(long vehicle_index, real_point3d const *at, boolean entering); real_point3d at; h2_vehicle_physics_rider_push(target_unit_index, object_get_origin(unit_index, &at), TRUE); })
 		result = TRUE;
 	}
 
@@ -3294,7 +3294,7 @@ void unit_exit_seat_end(
 	long unit_index)
 {
 	struct unit_datum *unit = unit_get(unit_index);
-	long parent_unit_index = unit->object.parent_object_index;
+	long parent_unit_index = unit->object.parent_object_index; HALO2(if (parent_unit_index!=NONE && unit->unit.parent_seat_index!=NONE) { extern void h2_vehicle_physics_rider_push(long vehicle_index, real_point3d const *at, boolean entering); real_point3d at; h2_vehicle_physics_rider_push(parent_unit_index, object_get_origin(unit_index, &at), FALSE); })
 
 	if (parent_unit_index!=NONE && unit->unit.parent_seat_index!=NONE)
 	{
@@ -3919,7 +3919,7 @@ void unit_detach_from_parent(
 		real_point3d unit_origin;
 		real_vector3d velocity;
 
-		unit_get(unit->object.parent_object_index);
+		HALO2_ELSE((void)0, unit_get(unit->object.parent_object_index));
 		object_get_origin(
 			unit->object.parent_object_index,
 			&parent_origin);
@@ -5330,7 +5330,7 @@ short unit_find_nearby_seat(
 				seat_index,
 				struct unit_seat);
 			real_point3d unit_entrance_position;
-			real_point3d seat_position;
+			real_point3d seat_position; HALO2(short h2_found_seat_index = seat_index; if (h2_boarding_rules() && unit_seat_boarding_target(target_unit_index, seat_index) != NONE) continue;)
 
 			if (unit_get_seat_entrance_point(
 				unit_index,
@@ -5338,7 +5338,7 @@ short unit_find_nearby_seat(
 				seat_index,
 				&unit_entrance_position,
 				&seat_position,
-				NULL))
+				NULL) HALO2(|| (h2_boarding_rules() && unit_seat_occupant(target_unit_index, seat_index) != NONE && unit_seat_boarding_seat_nearest(unit_index, target_unit_index, seat_index) != NONE && unit_get_seat_entrance_point(unit_index, target_unit_index, unit_seat_boarding_seat_nearest(unit_index, target_unit_index, seat_index), &unit_entrance_position, &seat_position, NULL))))
 			{
 				real entrance_distance = distance3d(
 					&unit_entrance_position,
@@ -5346,17 +5346,17 @@ short unit_find_nearby_seat(
 				real seat_distance = distance3d(
 					&seat_position,
 					&unit->object.bounding_sphere_center);
-				real distance = MIN(entrance_distance, seat_distance);
+				real distance = MIN(entrance_distance, seat_distance); HALO2(if (h2_boarding_rules() && unit_seat_occupant(target_unit_index, seat_index) != NONE) { short h2_boarding_index = unit_seat_boarding_seat_nearest(unit_index, target_unit_index, seat_index); real_point3d h2_boarding_entrance, h2_boarding_seat_position; if (h2_boarding_index != NONE && unit_get_seat_entrance_point(unit_index, target_unit_index, h2_boarding_index, &h2_boarding_entrance, &h2_boarding_seat_position, NULL)) distance = MIN(distance, distance3d(&h2_boarding_entrance, &unit->object.bounding_sphere_center)); })
 
-				if (distance < 1.f &&
+				if (distance < HALO2_ELSE(unit_seat_entry_radius_h2(seat), 1.f) &&
 					(!TEST_FLAG(seat->flags, _unit_seat_requires_driver_bit) ||
 						target_unit->unit.driver_object_index != NONE) &&
 					seat->label[0] != 0 &&
-					unit_set_or_test_seat_and_weapon_label(
+					(unit_set_or_test_seat_and_weapon_label(
 						unit_index,
 						seat->label,
 						NULL,
-						FALSE))
+						FALSE) HALO2(|| (h2_boarding_rules() && unit_seat_occupant(target_unit_index, seat_index) != NONE && unit_seat_boarding_seat_nearest(unit_index, target_unit_index, seat_index) != NONE && unit_set_or_test_seat_and_weapon_label(unit_index, TAG_BLOCK_GET_ELEMENT(&target_unit_definition->unit.seats, unit_seat_boarding_seat_nearest(unit_index, target_unit_index, seat_index), struct unit_seat)->label, NULL, FALSE)))))
 				{
 					long occupant_unit_index = NONE;
 					short seat_state = _unit_nearby_seat_none;
@@ -5380,7 +5380,7 @@ short unit_find_nearby_seat(
 								FALSE))
 						{
 							seat_state = _unit_nearby_seat_occupied;
-						}
+						} HALO2(else if (h2_boarding_rules()) { short h2_boarding_seat_index = unit_seat_boarding_seat_nearest(unit_index, target_unit_index, seat_index); if (h2_boarding_seat_index != NONE && unit_boarding_allowed(unit_index, occupant_unit_index) && unit_has_animation_to_enter_seat(unit_index, target_unit_index, h2_boarding_seat_index) && unit_can_enter_seat(unit_index, target_unit_index, h2_boarding_seat_index, NULL)) { seat_state = _unit_nearby_seat_occupied; h2_found_seat_index = h2_boarding_seat_index; } })
 					}
 
 					if (seat_state != _unit_nearby_seat_none)
@@ -5394,11 +5394,11 @@ short unit_find_nearby_seat(
 							distance_scale = 1.5f;
 
 						if (best_seat_index == NONE ||
-							seat_state > best_state ||
+							HALO2_ELSE(!h2_damage_rules_fast() && seat_state > best_state, seat_state > best_state) ||
 							distance * distance_scale < best_distance)
 						{
 							best_state = seat_state;
-							best_seat_index = seat_index;
+							best_seat_index = HALO2_ELSE(h2_found_seat_index, seat_index);
 							best_seat_is_driver = seat_is_driver;
 							best_distance = distance;
 						}
@@ -8014,7 +8014,7 @@ boolean unit_drop_weapon(
 
 /* ---------- private code */
 
-char const *base_seat_labels[NUMBER_OF_UNIT_BASE_SEATS] = {"asleep", "alert", "stand", "crouch", "flee", "flaming"};
+char const *base_seat_labels[NUMBER_OF_UNIT_BASE_SEATS] = {"asleep", "alert", "stand", "crouch", "flee", "flaming" HALO2(, "berserk")};
 
 static char const *base_seat_label_get(
 	short base_seat_index)
@@ -8405,7 +8405,7 @@ static boolean unit_set_or_test_seat_and_weapon_label(
 	char const *seat_label,
 	char const *weapon_label,
 	boolean change_flag)
-{
+{ HALO2(static int h3_any_inner; if (!h3_any_inner && __extension__ ({ boolean h3_level_direct_loaded(void); h3_level_direct_loaded(); })) { boolean h3_found; h3_any_inner = 1; h3_found = unit_set_or_test_seat_and_weapon_label(object_index, seat_label, weapon_label, change_flag); if (!h3_found && weapon_label && _stricmp(weapon_label, "any") && !(getenv("HALO_H3_WEAPON_ANY") && !atoi(getenv("HALO_H3_WEAPON_ANY")))) h3_found = unit_set_or_test_seat_and_weapon_label(object_index, seat_label, "any", change_flag); h3_any_inner = 0; return h3_found; })
 	short seat_index;
 
 	struct unit_datum *unit = unit_get(object_index);
@@ -9057,7 +9057,7 @@ static void unit_melee_sound(
 	long damage_effect_index)
 {
 	struct material_definition *material_definition =
-		scenario_material_definition_get(material_type);
+		scenario_material_definition_get(material_type); HALO2({ struct unit_datum *unit = unit_get(unit_index); long weapon_index = unit_inventory_get_weapon(unit_index, unit->unit.current_weapon_index); if (weapon_index!=NONE && TEST_FLAG(weapon_definition_get(weapon_get(weapon_index)->definition_index)->weapon.flags, _weapon_melee_lunges_bit)) { extern boolean h2_sound_play_at(char const *h2_name, real_point3d const *position); boolean character = (material_type>=11 && material_type<=26) || material_type==30 || material_type==32; if (h2_sound_play_at(character ? "weapons\\energy_sword\\sword_impact_character" : "weapons\\energy_sword\\sword_impact_env", &unit->object.bounding_sphere_center)) { return; } } })
 
 	if (material_definition->melee_hit_sound.index!=NONE)
 	{
@@ -10433,7 +10433,7 @@ static short unit_animation_update(
 	long animation_graph_index,
 	struct animation_state *animation)
 {
-	long sound_index;
+	long sound_index; HALO2(short h2_index = animation->index; short h2_frame = animation->frame_index;)
 	short result;
 
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
@@ -10445,7 +10445,7 @@ static short unit_animation_update(
 		1,
 		animation_graph_index,
 		animation,
-		&sound_index);
+		&sound_index); HALO2({ extern void h2_unit_animation_effect(long unit_index, long animation_graph_index, short animation_index, short frame_index); h2_unit_animation_effect(unit_index, animation_graph_index, h2_index, h2_frame); })
 
 	if (sound_index!=NONE)
 	{
@@ -10580,7 +10580,7 @@ short unit_update_animation(
 		if (unit->unit.flaming_death_delay>0)
 		{
 			desired_base_seat_index = _unit_base_seat_flaming;
-		}
+		} HALO2(if ((desired_base_seat_index == _unit_base_seat_stand || desired_base_seat_index == _unit_base_seat_crouch || desired_base_seat_index == _unit_base_seat_berserk) && __extension__ ({ boolean h3_ai_unit_berserk_seat(long); boolean halo3_mode_active(void); halo3_mode_active() && h3_ai_unit_berserk_seat(unit_index); }) && unit_set_or_test_seat_and_weapon_label(unit_index, base_seat_label_get(_unit_base_seat_berserk), unit_get_current_weapon_label(unit_index), FALSE)) desired_base_seat_index = _unit_base_seat_berserk;)
 
 		if (unit->unit.animation.base_seat_index!=desired_base_seat_index)
 		{
@@ -10813,7 +10813,7 @@ short unit_update_animation(
 static boolean unit_animation_set_state(
 	long unit_index,
 	short new_state)
-{
+{ HALO2(if (__extension__ ({ boolean unit_animation_state_halo3_unset(long); unit_animation_state_halo3_unset(unit_index); })) return FALSE;)
 	struct unit_datum *unit = unit_get(unit_index);
 	struct unit_definition *unit_definition =
 		unit_definition_get(unit->definition_index);
@@ -12026,7 +12026,7 @@ static void unit_drop_item(
 			real_vector3d unit_velocity;
 			object_get_velocities(unit_index, &unit_velocity, NULL);
 			add_vectors3d(&item_velocity, &unit_velocity, &item_velocity);
-		}
+		} HALO2({ extern boolean h2_item_physics_level(void); extern void h2_item_drop_velocity_clamp(real_vector3d *velocity); if (h2_item_physics_level()) h2_item_drop_velocity_clamp(&item_velocity); })
 
 		item->item.ignore_object_index = unit_index;
 		item_accelerate(item_index, &item_velocity, FALSE);
@@ -12523,3 +12523,585 @@ boolean unit_release_item(
 
 	return FALSE;
 }
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: Project Ark's functions its moved code (HALO2 hooks) calls */
+/* port: (a Halo 2 level) Halo 2's test, halo2-decompiled unit_object_type.cpp
+0xcc010: a biped whose definition is not "never unsuspecting" is unsuspecting
+of damage along DIRECTION when it plays its asleep animation, else when its
+look (+0x18c) and the damage's direction point the same way across the
+ground - the sign of their i, j dot product; not where the damage came from
+nor how high (this engine's test below: the epicenter to the unit's sphere
+centre in three dimensions - a melee's epicenter is its attacker's sphere
+centre, so a unit looking down at a taller attacker in front of it was
+taken from behind once the bipeds' centres were Halo 2's, the pelvis: 06a
+hall_c's Flood killed the deathless harness player through its cheat) */
+boolean unit_unsuspecting_h2(
+	long unit_index,
+	real_vector3d const *direction)
+{
+	struct unit_datum *unit = unit_try_and_get(unit_index);
+
+	if (unit != NULL && unit->object.type == _object_type_biped)
+	{
+		struct unit_definition *unit_definition = unit_definition_get(unit->definition_index);
+
+		if (!TEST_FLAG(unit_definition->unit.flags, _unit_never_unsuspecting_bit))
+		{
+			if (csstrcmp(base_seat_labels[_unit_base_seat_asleep], unit_get_seat_label(unit_index)) == 0)
+				return TRUE;
+			return unit->unit.looking_vector.j * direction->j + direction->i * unit->unit.looking_vector.i > 0.0f;
+		}
+	}
+	return FALSE;
+}
+
+/* port: the unit riding a vehicle's seat, NONE for none */
+long unit_seat_occupant(
+	long vehicle_index,
+	short seat_index)
+{
+	long child_index = object_get(vehicle_index)->object.first_child_object_index;
+
+	while (child_index != NONE)
+	{
+		struct object_datum *child = object_get(child_index);
+
+		if (TEST_FLAG(_object_mask_unit, child->object.type) && unit_get(child_index)->unit.parent_seat_index == seat_index)
+			return child_index;
+		child_index = child->object.next_object_index;
+	}
+
+	return NONE;
+}
+
+/* port: (Halo 2's boarding, a made Halo 2 level's vehicles: h2_vehicles.c)
+the seat a vehicle's boarding seat boards, NONE if it is no boarding seat */
+short unit_seat_boarding_target(
+	long vehicle_index,
+	short seat_index)
+{
+	struct unit_definition *definition = unit_definition_get(object_get(vehicle_index)->definition_index);
+	short target = NONE;
+
+	if (seat_index >= 0 && seat_index < definition->unit.seats.count)
+	{
+		struct unit_seat *seat = TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, seat_index, struct unit_seat);
+		unsigned long word = (unsigned long)seat->unused[0];
+
+		if (((word & 0xFFFFFF00UL) == UNIT_SEAT_BOARDING_MAGIC || (word & 0xFFFFFF00UL) == UNIT_SEAT_BEATING_MAGIC) &&
+			(short)(word & 0xFF) < definition->unit.seats.count && (short)(word & 0xFF) != seat_index)
+		{
+			target = (short)(word & 0xFF);
+		}
+	}
+
+	return target;
+}
+
+#endif
+
+#ifdef HALO_HALO2
+/* (port, Halo 3 mode: Project Ark's units.c) a unit whose graph holds no
+seat or weapon class for it - a Halo 3 Hunter's graph has no class of the
+weapon it is given - keeps its state instead of halting on the -1 index
+(HALO_H3_ANIMATION_GUARD=0: as before) */
+boolean unit_animation_state_halo3_unset(
+	long unit_index)
+{
+	boolean h3_level_direct_loaded(void);
+	static int guard = -1;
+	struct unit_datum *unit;
+	struct unit_definition *unit_definition;
+	struct animation_graph *graph;
+	struct animation_graph_unit_seat *seat;
+
+	if (guard < 0)
+		guard = !(getenv("HALO_H3_ANIMATION_GUARD") && !atoi(getenv("HALO_H3_ANIMATION_GUARD")));
+	if (!guard || !h3_level_direct_loaded())
+		return FALSE;
+	unit = unit_get(unit_index);
+	unit_definition = unit_definition_get(unit->definition_index);
+	if (unit_definition->object.animation_graph.index == NONE)
+		return TRUE;
+	graph = animation_graph_definition_get(unit_definition->object.animation_graph.index);
+	if (!VALID_INDEX(unit->unit.animation.seat_index, graph->unit_seats.count))
+		return TRUE;
+	seat = TAG_BLOCK_GET_ELEMENT(&graph->unit_seats, unit->unit.animation.seat_index, struct animation_graph_unit_seat);
+	return !VALID_INDEX(unit->unit.animation.weapon_index, seat->weapon_classes.count);
+}
+#endif
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: Halo 2's boarding, as Project Ark's units.c has it -
+an enemy's seat boarded through its boarding seat (h2_vehicles.c writes
+them into a made Halo 2 level's vehicles): unit_find_nearby_seat gives the
+boarding seat, the boarder sits there, then units_boarding_update throws
+the rider out (or, on a tank's hull or a Prophet's throne, beats on him:
+h2_vehicle_damage.c) and moves it into the seat. On a Halo 2 level only */
+boolean h2_boarding_rules(
+	void)
+{
+	boolean h2_damage_rules(void);
+
+	/* (HALO_H2_BOARDING=0: none, as before) */
+	return h2_damage_rules_fast() && !(HALO_ENV_ONCE("HALO_H2_BOARDING") && !atoi(HALO_ENV_ONCE("HALO_H2_BOARDING")));
+}
+
+/* (unit_find_nearby_seat) a made Halo 2 vehicle's seat is entered within
+its own entry radius (Halo 2's 1.25 to 2 world units; 1 here) */
+real unit_seat_entry_radius_h2(
+	struct unit_seat const *seat)
+{
+	real entry_radius = 1.f;
+
+	if ((unsigned long)seat->unused[2] == UNIT_SEAT_H2_FLAGS_MAGIC)
+	{
+		real h2_radius;
+
+		memcpy(&h2_radius, &seat->unused[3], sizeof(h2_radius));
+		if (h2_radius > 0.5f && h2_radius < 5.0f)
+			entry_radius = h2_radius;
+	}
+	return entry_radius;
+}
+
+/* (set while a unit enters a seat whatever enemies ride the vehicle:
+unit_enter_seat_ignoring_enemies) */
+static boolean unit_entering_ignores_enemies = FALSE;
+
+/* (unit_can_enter_seat) a boarding seat is taken beside an enemy - that is
+what it is for - and a boarder moves into the seat it boarded beside the
+vehicle's other riders */
+boolean unit_boarding_seat_beside_enemies(
+	long target_unit_index,
+	short seat_index)
+{
+	return h2_boarding_rules() && (unit_entering_ignores_enemies || unit_seat_boarding_target(target_unit_index, seat_index) != NONE);
+}
+
+/* port: (a made Halo 2 level's tank) whether a boarding seat is one on its
+hull, whose boarder beats on the hatch (UNIT_SEAT_BEATING_MAGIC) */
+boolean unit_seat_boarding_beats(
+	long vehicle_index,
+	short seat_index)
+{
+	struct unit_definition *definition = unit_definition_get(object_get(vehicle_index)->definition_index);
+
+	return seat_index >= 0 && seat_index < definition->unit.seats.count &&
+		((unsigned long)TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, seat_index, struct unit_seat)->unused[0] & 0xFFFFFF00UL) ==
+		UNIT_SEAT_BEATING_MAGIC;
+}
+
+/* port: the boarding seat that boards a vehicle's seat, NONE for none */
+short unit_seat_boarding_seat(
+	long vehicle_index,
+	short seat_index)
+{
+	struct unit_definition *definition = unit_definition_get(object_get(vehicle_index)->definition_index);
+	short index;
+
+	for (index = 0; index < definition->unit.seats.count; index++)
+	{
+		if (unit_seat_boarding_target(vehicle_index, index) == seat_index)
+			return index;
+	}
+
+	return NONE;
+}
+
+/* port: of the boarding seats that board a vehicle's seat, the one whose
+entrance is nearest the unit (Halo 2's Ghost: from behind, ghost_b_b, or
+from the side, ghost_b_l), NONE for none */
+short unit_seat_boarding_seat_nearest(
+	long unit_index,
+	long vehicle_index,
+	short seat_index)
+{
+	struct unit_definition *definition = unit_definition_get(object_get(vehicle_index)->definition_index);
+	struct object_datum *unit = object_get(unit_index);
+	short index, best = NONE;
+	real best_distance = REAL_MAX;
+
+	for (index = 0; index < definition->unit.seats.count; index++)
+	{
+		real_point3d entrance, seat_point;
+
+		if (unit_seat_boarding_target(vehicle_index, index) != seat_index)
+			continue;
+		if (best == NONE)
+			best = index;
+		if (unit_get_seat_entrance_point(unit_index, vehicle_index, index, &entrance, &seat_point, NULL))
+		{
+			real distance = distance3d(&entrance, &unit->object.bounding_sphere_center);
+
+			if (distance < best_distance)
+			{
+				best_distance = distance;
+				best = index;
+			}
+		}
+	}
+
+	return best;
+}
+
+boolean unit_enter_seat_ignoring_enemies(
+	long unit_index,
+	long target_unit_index,
+	short seat_index)
+{
+	boolean entered;
+
+	unit_entering_ignores_enemies = TRUE;
+	entered = unit_enter_seat(unit_index, target_unit_index, seat_index);
+	unit_entering_ignores_enemies = FALSE;
+
+	return entered;
+}
+
+/* port: (Halo 2's boarding) whether a unit may board the seat an occupant
+rides: a player's unit on foot, alive, the occupant alive and an enemy, the
+vehicle not going faster than a boarder could jump on (Halo 2 boards a
+vehicle on the move) */
+#define UNIT_BOARDING_MAXIMUM_SPEED 0.2f
+/* (how long a boarder may take, in ticks, before it is moved in anyway: its
+board animation is shorter) */
+#define UNIT_BOARDING_MAXIMUM_TICKS 90
+
+boolean unit_boarding_allowed(
+	long unit_index,
+	long occupant_index)
+{
+	struct unit_datum *unit = unit_get(unit_index);
+	struct unit_datum *occupant;
+	struct object_datum *vehicle;
+
+	if (occupant_index == NONE || unit->unit.player_index == NONE || unit->object.parent_object_index != NONE ||
+		TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+	{
+		return FALSE;
+	}
+	occupant = unit_get(occupant_index);
+	if (TEST_FLAG(occupant->object.damage_flags, _object_dead_bit) || occupant->object.parent_object_index == NONE ||
+		!game_team_is_enemy(unit->object.owner_team_index, occupant->object.owner_team_index))
+	{
+		return FALSE;
+	}
+	vehicle = object_get(occupant->object.parent_object_index);
+	/* (Halo 2's own rule, its boarding seat's: the boarder's velocity no
+	more than its maximum relative velocity from the vehicle's -
+	unit_object_type.cpp's seat test; h2_vehicles.c writes it) */
+	{
+		short boarding_seat_index = unit_seat_boarding_seat(occupant->object.parent_object_index, occupant->unit.parent_seat_index);
+		struct unit_definition *vehicle_definition = unit_definition_get(vehicle->definition_index);
+
+		if (boarding_seat_index >= 0 && boarding_seat_index < vehicle_definition->unit.seats.count)
+		{
+			struct unit_seat const *seat = TAG_BLOCK_GET_ELEMENT(&vehicle_definition->unit.seats, boarding_seat_index, struct unit_seat);
+
+			if ((unsigned long)seat->unused2[1] == UNIT_SEAT_BOARDING_SPEED_MAGIC)
+			{
+				real maximum;
+				real_vector3d relative;
+
+				csmemcpy(&maximum, &seat->unused2[0], sizeof(maximum));
+				vector_from_points3d((real_point3d const *)&vehicle->object.translational_velocity,
+					(real_point3d const *)&unit->object.translational_velocity, &relative);
+				return magnitude3d(&relative) <= maximum;
+			}
+		}
+	}
+
+	return magnitude3d(&vehicle->object.translational_velocity) < UNIT_BOARDING_MAXIMUM_SPEED;
+}
+
+/* (each boarder's start: the absolute object index's, with the unit) */
+static struct
+{
+	long unit_index;
+	long since;
+	boolean struck;     /* (the rider thrown out already) */
+} unit_boarders[MAXIMUM_OBJECTS_PER_MAP];
+
+/* port: (Halo 2's boarding) a boarder now riding the seat it boarded faces
+the way the vehicle does: a Ghost turns to where its driver looks, and the
+boarder's look was wherever it had been before it jumped on - the Ghost spun
+round under it. A local player's view is turned (the machine whose player it
+is: the host's own, a client's as the host's seats reach it,
+network_objects_set_seat) */
+void player_control_set_facing(short local_player_index, real_vector3d const *facing_direction);
+
+void unit_boarding_face_vehicle(
+	long unit_index,
+	long vehicle_index)
+{
+	struct unit_datum *unit = unit_get(unit_index);
+	struct object_datum *vehicle = object_get(vehicle_index);
+	real_vector3d forward = vehicle->object.forward;
+
+	unit->unit.aiming_vector = forward;
+	unit->unit.looking_vector = forward;
+	if (unit->unit.player_index != NONE)
+	{
+		struct player_datum *player = player_try_and_get(unit->unit.player_index);
+
+		if (player && player->local_player_index != NONE)
+			player_control_set_facing(player->local_player_index, &forward);
+	}
+}
+
+/* port: the riders being thrown out (Halo 2's ejection played in the seat,
+then out of it: unit_boarding_victims_update) */
+enum { UNIT_BOARDING_MAXIMUM_VICTIMS = 16 };
+static struct
+{
+	long unit_index;
+	long vehicle_index;
+	long out_tick;
+} unit_boarding_victims[UNIT_BOARDING_MAXIMUM_VICTIMS];
+
+/* port: a thrown-out rider out of its seat, pushed a little away from the
+vehicle's side and up, with the vehicle's speed: it lands on its feet beside
+the vehicle (no push on the vehicle: the rider leaves it, as any exit does) */
+static void unit_boarding_victim_out(
+	long occupant_index,
+	long vehicle_index)
+{
+	struct unit_datum *occupant;
+	struct object_datum *vehicle = object_get(vehicle_index);
+	real_vector3d away;
+
+	unit_exit_seat_end(occupant_index);
+	occupant = unit_get(occupant_index);
+	vector_from_points3d(&vehicle->object.position, &occupant->object.position, &away);
+	away.k = 0.f;
+	if (normalize3d(&away) == 0.f)
+		away = vehicle->object.forward;
+	occupant->object.translational_velocity.i = vehicle->object.translational_velocity.i + away.i * 0.04f;
+	occupant->object.translational_velocity.j = vehicle->object.translational_velocity.j + away.j * 0.04f;
+	occupant->object.translational_velocity.k = vehicle->object.translational_velocity.k + 0.02f;
+	platform_log("boarding: unit %08lx out of %08lx", (unsigned long)occupant_index, (unsigned long)vehicle_index);
+}
+
+/* port: the rider of a seat thrown out by a boarder: Halo 2's ejection of its
+seat (in the seat's user0: h2_animation.c) played where it sits, then out
+(unit_boarding_victims_update); without one, out at once */
+static void unit_boarding_eject(
+	long occupant_index,
+	long vehicle_index,
+	char const *seat_label)
+{
+	struct unit_datum *occupant = unit_get(occupant_index);
+	long graph_index = unit_definition_get(occupant->definition_index)->object.animation_graph.index;
+	char ejection[TAG_STRING_LENGTH + 1];
+	short frames = 0;
+	long k;
+
+	ejection[0] = 0;
+	if (graph_index != NONE)
+	{
+		struct animation_graph *graph = animation_graph_definition_get(graph_index);
+		short seat_index;
+
+		for (seat_index = 0; seat_index < graph->unit_seats.count; seat_index++)
+		{
+			struct animation_graph_unit_seat *seat = TAG_BLOCK_GET_ELEMENT(&graph->unit_seats, seat_index, struct animation_graph_unit_seat);
+
+			if (!_stricmp(seat->label, seat_label))
+			{
+				if (seat->animations.count > _unit_seat_animation_user0)
+				{
+					short animation_index = animation_graph_animation_index_get(&seat->animations)[_unit_seat_animation_user0].animation_index;
+
+					if (VALID_INDEX(animation_index, graph->animations.count))
+					{
+						struct animation *animation = TAG_BLOCK_GET_ELEMENT(&graph->animations, animation_index, struct animation);
+
+						csstrncpy(ejection, animation->name, TAG_STRING_LENGTH);
+						frames = animation->frame_count;
+					}
+					ejection[TAG_STRING_LENGTH] = 0;
+				}
+				break;
+			}
+		}
+	}
+	for (k = 0; k < UNIT_BOARDING_MAXIMUM_VICTIMS && unit_boarding_victims[k].unit_index != NONE &&
+		unit_boarding_victims[k].unit_index != occupant_index && unit_boarding_victims[k].unit_index != 0; k++)
+		;
+	if (ejection[0] && k < UNIT_BOARDING_MAXIMUM_VICTIMS && unit_start_user_animation(occupant_index, graph_index, ejection, FALSE))
+	{
+		unit_boarding_victims[k].unit_index = occupant_index;
+		unit_boarding_victims[k].vehicle_index = vehicle_index;
+		unit_boarding_victims[k].out_tick = game_time_get() + frames;
+	}
+	else
+		unit_boarding_victim_out(occupant_index, vehicle_index);
+	platform_log("boarding: unit %08lx thrown out of '%s' of %08lx%s%s", (unsigned long)occupant_index, seat_label,
+		(unsigned long)vehicle_index, ejection[0] ? ", playing " : "", ejection);
+}
+
+/* port: the riders whose ejection has played: out of their seats */
+static void unit_boarding_victims_update(
+	void)
+{
+	long k, now = game_time_get();
+
+	for (k = 0; k < UNIT_BOARDING_MAXIMUM_VICTIMS; k++)
+	{
+		long unit_index = unit_boarding_victims[k].unit_index;
+		struct unit_datum *unit;
+
+		if (unit_index == NONE || unit_index == 0)
+			continue;
+		unit = (struct unit_datum *)object_try_and_get_and_verify_type(unit_index, _object_mask_unit);
+		if (!unit || unit->object.parent_object_index != unit_boarding_victims[k].vehicle_index || unit->unit.parent_seat_index == NONE)
+		{
+			unit_boarding_victims[k].unit_index = NONE;
+			continue;
+		}
+		if (now >= unit_boarding_victims[k].out_tick)
+		{
+			unit_boarding_victims[k].unit_index = NONE;
+			unit_boarding_victim_out(unit_index, unit_boarding_victims[k].vehicle_index);
+		}
+	}
+}
+
+/* port: (Halo 2's boarding, the host's) each boarder in a boarding seat,
+once its board has struck (its board animation's key frame, or its end, or
+UNIT_BOARDING_MAXIMUM_TICKS), throws the seat's enemy rider out
+(unit_boarding_eject) and moves into the seat; an ally in the seat by then
+sends it back out. A client is told the seats by the host
+(network_distributed.c) */
+void units_boarding_update(
+	void)
+{
+	struct object_iterator iterator;
+	struct unit_datum *unit;
+	long now = game_time_get();
+
+	if (network_game_distributed_client())
+		return;
+	unit_boarding_victims_update();
+	object_iterator_new(&iterator, _object_mask_biped, 0);
+	while ((unit = (struct unit_datum *)object_iterator_next(&iterator)) != NULL)
+	{
+		long unit_index = iterator.index;
+		long vehicle_index = unit->object.parent_object_index;
+		long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index) % MAXIMUM_OBJECTS_PER_MAP;
+		short target;
+		boolean struck = FALSE;
+
+		if (vehicle_index == NONE || unit->unit.parent_seat_index == NONE ||
+			(target = unit_seat_boarding_target(vehicle_index, unit->unit.parent_seat_index)) == NONE)
+		{
+			continue;
+		}
+		/* (a tank's hull: its boarder stays, beating on the hatch -
+		h2_vehicle_damage.c) */
+		if (unit_seat_boarding_beats(vehicle_index, unit->unit.parent_seat_index))
+		{
+			extern void h2_vehicle_hull_boarder(long unit_index, long vehicle_index, short seat_index, short target_seat_index);
+
+			if (unit->unit.animation.state != _unit_state_entering_seat)
+				h2_vehicle_hull_boarder(unit_index, vehicle_index, unit->unit.parent_seat_index, target);
+			continue;
+		}
+		if (unit_boarders[absolute].unit_index != unit_index)
+		{
+			unit_boarders[absolute].unit_index = unit_index;
+			unit_boarders[absolute].since = now;
+			unit_boarders[absolute].struck = FALSE;
+		}
+		if (unit->unit.animation.state != _unit_state_entering_seat)
+		{
+			struct animation *animation = NULL;
+
+			if (unit->object.animation.animation_graph_index != NONE)
+			{
+				struct animation_graph *graph = animation_graph_definition_get(unit->object.animation.animation_graph_index);
+
+				if (VALID_INDEX(unit->object.animation.state.index, graph->animations.count))
+					animation = TAG_BLOCK_GET_ELEMENT(&graph->animations, unit->object.animation.state.index, struct animation);
+			}
+
+			/* (the rider thrown out at the board's key frame, the boarder
+			in the seat at its end) */
+			if (animation && !unit_boarders[absolute].struck && animation->private_key_frame_index > 0 &&
+				unit->object.animation.state.frame_index >= animation->private_key_frame_index)
+			{
+				long occupant_index = unit_seat_occupant(vehicle_index, target);
+
+				unit_boarders[absolute].struck = TRUE;
+				if (occupant_index != NONE &&
+					game_team_is_enemy(unit->object.owner_team_index, object_get(occupant_index)->object.owner_team_index))
+				{
+					struct unit_seat *seat = TAG_BLOCK_GET_ELEMENT(&unit_definition_get(object_get(vehicle_index)->definition_index)->unit.seats,
+						target, struct unit_seat);
+					char seat_label[TAG_STRING_LENGTH + 1];
+
+					csstrncpy(seat_label, seat->label, TAG_STRING_LENGTH);
+					seat_label[TAG_STRING_LENGTH] = 0;
+					unit_boarding_eject(occupant_index, vehicle_index, seat_label);
+				}
+			}
+			struck = !animation || unit->object.animation.state.frame_index + 1 >= animation->frame_count;
+		}
+		if (!struck && now - unit_boarders[absolute].since < UNIT_BOARDING_MAXIMUM_TICKS)
+			continue;
+		{
+			struct unit_definition *definition = unit_definition_get(object_get(vehicle_index)->definition_index);
+			struct unit_seat *seat = TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, target, struct unit_seat);
+			long occupant_index = unit_seat_occupant(vehicle_index, target);
+			char seat_label[TAG_STRING_LENGTH + 1];
+
+			csstrncpy(seat_label, seat->label, TAG_STRING_LENGTH);
+			seat_label[TAG_STRING_LENGTH] = 0;
+			unit_boarders[absolute].unit_index = NONE;
+			if (occupant_index != NONE &&
+				!game_team_is_enemy(unit->object.owner_team_index, object_get(occupant_index)->object.owner_team_index))
+			{
+				unit_exit_seat_end(unit_index);
+				platform_log("boarding: unit %08lx gives up '%s' of %08lx (an ally took it)", (unsigned long)unit_index, seat_label,
+					(unsigned long)vehicle_index);
+				continue;
+			}
+			/* (no key frame struck: the rider thrown out now) */
+			if (occupant_index != NONE && !unit_boarders[absolute].struck)
+			{
+				unit_boarders[absolute].struck = TRUE;
+				unit_boarding_eject(occupant_index, vehicle_index, seat_label);
+				occupant_index = unit_seat_occupant(vehicle_index, target);
+			}
+			/* (a rider still playing its ejection: the boarder waits for the
+			seat, a little) */
+			if (occupant_index != NONE && now - unit_boarders[absolute].since < UNIT_BOARDING_MAXIMUM_TICKS + 30)
+			{
+				long k;
+				boolean ejecting = FALSE;
+
+				for (k = 0; k < UNIT_BOARDING_MAXIMUM_VICTIMS; k++)
+					ejecting |= unit_boarding_victims[k].unit_index == occupant_index;
+				if (ejecting)
+				{
+					unit_boarders[absolute].unit_index = unit_index;
+					continue;
+				}
+			}
+			if (occupant_index != NONE)
+				unit_boarding_victim_out(occupant_index, vehicle_index);
+			unit_exit_seat_end(unit_index);
+			if (unit_enter_seat_ignoring_enemies(unit_index, vehicle_index, target))
+			{
+				unit_boarding_face_vehicle(unit_index, vehicle_index);
+				/* (the seat's enter played from there: Halo 2's board ends
+				with the boarder standing at the seat's door) */
+				platform_log("boarding: unit %08lx boards '%s' of %08lx", (unsigned long)unit_index, seat_label, (unsigned long)vehicle_index);
+			}
+		}
+	}
+}
+
+#endif

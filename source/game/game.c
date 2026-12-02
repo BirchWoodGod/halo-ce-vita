@@ -427,7 +427,7 @@ void game_tick(
 	other map, nothing */
 	opensauce_transforms_update();
 	HALO_PERF_BEGIN(_halo_perf_tick_objects);
-	objects_update();
+	objects_update(); HALO2({ void units_boarding_update(void); if (h2_boarding_rules()) units_boarding_update(); })
 	HALO_PERF_END(_halo_perf_tick_objects);
 	HALO_PERF_BEGIN(_halo_perf_tick_units);
 	players_update_after_game();
@@ -608,7 +608,7 @@ static void game_save_unsafe(
 #ifdef HALO_CONSOLE_CHECKPOINT_TRACE
 	game_save_unsafe_check = check;
 #endif
-}
+} HALO2(long game_state_port_checkpoint_tick(void); boolean main_port_map_lost(void); static char const *game_h2_unsafe_to_save( void) { long last; if (!h2_rules_level()) return NULL; last = game_state_port_checkpoint_tick(); if (last != NONE && game_time_get() <= last + 10 * TICKS_PER_SECOND) return "not_enough_time_since_last_save"; if (main_port_map_lost()) return "game_is_lost"; if (cinematic_can_be_skipped()) return "cinematic_can_be_skipped"; return NULL; })
 
 boolean game_safe_to_save(
 	void)
@@ -679,7 +679,7 @@ boolean game_is_cooperative(
 	void)
 {
 	return player_spawn_count > 1;
-}
+} HALO2(void game_loading_screen_end(void); boolean h2_loading_begin(void); void h2_loading_end(void); boolean h2_loading_reveal_begin(void); static boolean game_loading_screen_level_in; void h2_loading_prepare(char const *map_name); boolean game_loading_screen_h2_begin(char const *map_name); static void game_loading_screen_shaders_wait(void); void game_loading_screen_h2_hooks(boolean on); void game_loading_screen_h2_wait(void);)
 
 boolean game_load(
 	struct game_options *options)

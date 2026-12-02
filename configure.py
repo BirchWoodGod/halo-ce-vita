@@ -98,6 +98,14 @@ parser.add_argument(
     "is as it is without the mode",
 )
 parser.add_argument(
+    "--halo2",
+    action=argparse.BooleanOptionalAction,
+    default=True,
+    help="the 32-bit Linux build (ninja linux): Halo 2 mode, an early look (HALO_HALO2; "
+    "port/linux/game/halo2_mode.c and port/linux/game/halo2); on unless --no-halo2, which leaves every "
+    "unit as it is without the mode",
+)
+parser.add_argument(
     "--packaged",
     action="store_true",
     help="desktop builds: a package manager's build (HALO_PACKAGED; port/linux/src/packaged_install.h): "
@@ -191,7 +199,7 @@ sln = SimpleNamespace(
     game_browser=args.game_browser,
     console_limits=args.console_limits,
     window_rebase=args.window_rebase,
-    ark=args.ark,
+    halo2=args.halo2,
     packaged=args.packaged,
     port_lto=args.lto,
     with_bgfx=args.with_bgfx,

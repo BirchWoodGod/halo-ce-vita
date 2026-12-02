@@ -3691,13 +3691,16 @@ for them */
 #include "input/input_abstraction.h"
 #include "opensauce.h"
 #endif
+#ifdef HALO_HALO2
+#include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c */
+#endif
 /* port: the console's stand-in array (hs_allocate) */
 #define HS_SYNTAX_STAND_IN_NODES 2048
 /* port: the size of the "hs globals" array (hs_runtime_initialize), which
 holds the external globals and the map's */
 #define MAXIMUM_HS_GLOBALS 0x400
 /* port: the scripts block's maximum (hs_scripts_block) */
-#define MAXIMUM_HS_SCRIPTS_PER_SCENARIO 512
+#define MAXIMUM_HS_SCRIPTS_PER_SCENARIO HALO2_ELSE(1024, 512)
 
 /* port: a script node's flags (as hs_compile.c and hs_runtime.c have them) */
 enum
@@ -14515,7 +14518,7 @@ static char const *hs_scenario_syntax_data_problem(
 	byte const *address = (byte const *)xbox_pointer(scenario->hs_syntax_data.address);
 	struct data_array *data = (struct data_array *)address;
 
-	if (scenario->hs_syntax_data.size != syntax_data_size)
+	if (scenario->hs_syntax_data.size != syntax_data_size HALO2(&& !HALO2_SCRIPTS_LEVEL()))
 		return "its size isn't a script node array's";
 	if (!tag_cache ||
 		!scenario->hs_syntax_data.address ||
@@ -14560,7 +14563,7 @@ static char const *hs_scenario_syntax_data_problem(
 	as a Custom Edition map's is above: other builds' tools (Halo 1: NHE's
 	maps, for one) left it so, and the Xbox's game ran them */
 	if (data->signature != 'd@t@' ||
-		data->maximum_count != MAXIMUM_HS_SYNTAX_NODES_PER_SCENARIO ||
+		(data->maximum_count != MAXIMUM_HS_SYNTAX_NODES_PER_SCENARIO HALO2(&& !HALO2_SCRIPTS_LEVEL())) ||
 		data->size != sizeof(struct hs_syntax_node))
 	{
 		return "its header isn't a script node array's";
@@ -15743,7 +15746,7 @@ long hs_function_count(
 
 struct hs_function_definition *hs_function_get(
 	short function_index)
-{
+{ HALO2_HOOK_HS_FUNCTION(function_index);
 	{
 		struct hs_function_definition *mcc_function = mcc_script_function(function_index);
 		if (mcc_function)
@@ -17803,7 +17806,7 @@ boolean hs_scenario_postprocess(
 	hs_syntax_data->data = xbox_address((char *)hs_syntax_data+sizeof(struct data_array));
 #else
 	hs_syntax_data = (struct data_array *)scenario->hs_syntax_data.address;
-	hs_syntax_data->data = (char *)hs_syntax_data+sizeof(struct data_array);
+	hs_syntax_data->data = (char *)hs_syntax_data+sizeof(struct data_array); HALO2_HOOK_HS_POSTPROCESS(scenario, success, restore_syntax_data, saved_syntax_data);
 #endif
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 	/* port: the Halo PC globals the map's scripts name, as they load, while
@@ -17840,6 +17843,12 @@ boolean hs_scenario_postprocess(
 #ifdef HALO_CUSTOM_EDITION
 		extern boolean cache_file_tags_are_ce(void);
 		short priority = cache_file_tags_are_ce() ? _error_silent : _error_immediate;
+#ifdef HALO_HALO2
+		/* (and a Halo 2 level's, made from its MCC map, the same way for now:
+		port/linux/game/halo2_mode.c) */
+		if (halo2_mode_active())
+			priority = _error_silent;
+#endif
 #else
 		short priority = _error_immediate;
 #endif
@@ -18248,3 +18257,15 @@ static boolean hs_compile_and_evaluate_command(
 }
 
 /* ---------- private code */
+
+#ifdef HALO_HALO2
+/* (port) Halo 2 mode: whether a map's scripts may call this engine's
+function (hs_function_allowed_in_maps) - a Halo 2 level's scripts are given
+this engine's functions where they may (h2_scripts.c), as Project Ark's */
+boolean hs_function_allowed_in_map_scripts(
+	short function_index)
+{
+	return function_index >= 0 && function_index < (short)NUMBEROF(hs_function_allowed_in_maps) &&
+		hs_function_allowed_in_maps[function_index];
+}
+#endif

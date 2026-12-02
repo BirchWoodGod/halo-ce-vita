@@ -188,4 +188,7 @@ platform layer includes the XDK headers itself, via platform.h. */
 
 #include <stddef.h>
 
+/* port: the engine's calls into Halo 2 mode, nothing without it */
+#include "halo2_hooks.h"
+
 #endif /* __HALO_LINUX_PREFIX_H */

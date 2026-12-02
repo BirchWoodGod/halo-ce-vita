@@ -12,7 +12,17 @@ header included in hcex build.
 
 /* port: the tag cache's size, which the loader checks a map's tag data and
 structure bsps against (cache_files.c) */
+#ifdef HALO_HALO2
+/* (Halo 2 mode's levels, tags and structure bsp together, need a larger one,
+64 MB, decided before the first allocation: port/linux/game/halo2_mode.c.
+TAG_CACHE_MAXIMUM_SIZE sizes what is sized once, for any mode) */
+unsigned long halo2_mode_tag_cache_size(unsigned long halo_size);
+#define TAG_CACHE_SIZE (halo2_mode_tag_cache_size(0x1600000UL))
+#define TAG_CACHE_MAXIMUM_SIZE 0x4000000
+#else
 #define TAG_CACHE_SIZE 0x1600000
+#define TAG_CACHE_MAXIMUM_SIZE TAG_CACHE_SIZE
+#endif
 
 /* port: the sound cache's size (the Xbox's 4 MB); a platform may define its
 own, and the cache's pages follow it (xbox_sound_cache.c). A console that

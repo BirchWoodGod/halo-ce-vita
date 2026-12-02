@@ -70,6 +70,7 @@ tools/test_gamespy_listing.py
 tools/test_gametype_folder.py
 tools/test_guide_layout.py
 tools/test_gyro_aim.py
+tools/test_halo2_mode.py
 tools/test_halt_facts.py
 tools/test_hdr_hooks.py
 tools/test_host_cheats.py

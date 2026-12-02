@@ -1,0 +1,28 @@
+# The first uses of the range (same script in both engines: ours via HALO_H2_RANGE_SCRIPT, the real one via
+# ~/halo-test-out/h2range/tools/real.py run). `fire WEAPON TARGET PULLS` taps the trigger PULLS times at the
+# named layout actor from the layout's origin; the target is topped up when its shield or body runs low.
+log on
+load hit_test
+
+# (a) hit registration on a sniper Jackal: BR, SMG and carbine at 10 / 20 / 30 wu
+fire battle_rifle jsn10 12
+fire battle_rifle jsn20 12
+fire battle_rifle jsn30 12
+fire smg jsn10 12
+fire smg jsn20 12
+fire smg jsn30 12
+fire covenant_carbine jsn10 12
+fire covenant_carbine jsn20 12
+fire covenant_carbine jsn30 12
+
+# (b) BR damage on an Elite's shield (and the time to kill it from full)
+fire battle_rifle elite10 6
+fire battle_rifle elite20 6
+fire battle_rifle elite10 20 ttk
+
+# (c) a Ghost's crash: dropped from 5 wu at 10 and 20 wu/s, and driven into the nearest wall at 10 and 20 wu/s
+crash ghost 10 down
+crash ghost 20 down
+crash ghost 10 fwd
+crash ghost 20 fwd
+exit
