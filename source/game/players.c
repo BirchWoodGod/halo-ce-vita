@@ -287,6 +287,9 @@ symbols in this file:
 #include "networking/network_messages.h"
 #endif
 #include "mcc_seats.h" /* port: port/linux/game/mcc_seats.c */
+#if HALO_MPBOTS
+#include "mpbots.h" /* port: port/linux/game/mpbots.c */
+#endif
 
 /* network_game_globals.c's */
 boolean network_game_distributed_client(void);
@@ -617,6 +620,10 @@ void players_initialize_for_new_map(
 		machine_to_player_table,
 		NONE,
 		sizeof(machine_to_player_table));
+#if HALO_MPBOTS
+	/* port: the multiplayer bots' map (port/linux/game/mpbots.c) */
+	mpbots_initialize_for_new_map();
+#endif
 
 	return;
 }
@@ -624,6 +631,9 @@ void players_initialize_for_new_map(
 void players_dispose_from_old_map(
 	void)
 {
+#if HALO_MPBOTS
+	mpbots_dispose_from_old_map();
+#endif
 	data_make_invalid(player_data);
 	data_make_invalid(team_data);
 
@@ -4697,6 +4707,11 @@ void players_update_before_game(
 	if (update_client_dequeue(actions))
 #endif
 	{
+#if HALO_MPBOTS
+		/* port: the multiplayer bots' controls this tick
+		(port/linux/game/mpbots.c), in place of what their queues held */
+		mpbots_update_actions(actions);
+#endif
 		data_iterator_new(&iterator, player_data);
 		while (player = data_iterator_next(&iterator))
 		{

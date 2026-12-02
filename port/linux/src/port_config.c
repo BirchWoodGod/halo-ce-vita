@@ -1637,6 +1637,17 @@ static const struct config_setting config_settings[] =
 		"In games you host (and games you play alone), a shot fired while\n"
 		"turned around in mid-air goes where you aim (the \"180 glitch\" fixed).\n"
 		"Off plays as the Xbox did: the shot leaves at an angle." },
+#if HALO_MPBOTS
+	/* ---- the multiplayer bots (port/linux/game/mpbots.c, mpbots_lobby.c) */
+	{ "mpbots.count", _config_integer, "0", "HALO_MPBOTS_COUNT", _environment_value, _platform_all,
+		"Computer players (bots) in a split screen multiplayer game: 0 (the\n"
+		"default) to 15 join its lobby with the players, as far as the game\n"
+		"has room." },
+	{ "mpbots.teams", _config_string, "\"even\"", "HALO_MPBOTS_TEAMS", _environment_value, _platform_all,
+		"In a split screen team game: \"even\" puts the bots on both teams,\n"
+		"evening them with the players; \"against\" puts them all on the team\n"
+		"the players are not on." },
+#endif
 #ifdef HALO_PORT_VOICE
 	/* ---- voice chat in games you host (port/linux/game/voice_game.c) */
 	{ "network.voice", _config_boolean, "true", "HALO_NET_VOICE", _environment_value, _platform_all,
@@ -2778,6 +2789,10 @@ static const struct
 	{ "game", 0,
 		"How games play. The bomb settings are for Bomb and Grifball games you\n"
 		"host." },
+#if HALO_MPBOTS
+	{ "mpbots", 0,
+		"Computer players (bots) in split screen games. Off by default." },
+#endif
 #ifdef HALO_LUA
 	{ "lua", 0,
 		"Mods' Lua scripts made for Chimera." },
@@ -5083,6 +5098,9 @@ static const struct
 	/* (two numbers, "24 18", are taken too: the log line for anything else
 	is hud_draw.c's hud_safe_zone_margins) */
 	{ "display.hud_safe_zone", { "xbox", "pc", "auto", NULL }, NULL },
+#if HALO_MPBOTS
+	{ "mpbots.teams", { "even", "against", NULL }, "\"even\"" },
+#endif
 	/* (the log line for another word is config_tuning_apply's, which uses the default) */
 	{ "tuning.preset", { "retail", "lan-party", "potato", NULL }, NULL },
 	{ "tuning.present_mode", { "vblank", "adaptive", NULL }, NULL },

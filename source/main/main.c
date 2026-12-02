@@ -723,6 +723,10 @@ void network_test_update(boolean main_menu_loaded, real seconds);
 void audio_probe_update(unsigned char main_menu_loaded, float seconds);
 void team_change_update(void);
 #endif
+#if HALO_MPBOTS
+/* port/linux/game/mpbots_lobby.c */
+void mpbots_lobby_update(void);
+#endif
 #ifdef HALO_GAME_BROWSER
 void host_rules_update(void);
 void party_teams_update(void);
@@ -4688,6 +4692,12 @@ void main_loop(
 			network_test_update(main_globals.main_menu_scenario_loaded, main_globals.seconds_elapsed);
 			/* changing teams during a game (port/linux/game/team_change.c) */
 			team_change_update();
+#endif
+#if HALO_MPBOTS
+			/* the multiplayer bots joining and leaving a split screen game's
+			lobby (port/linux/game/mpbots_lobby.c) */
+			MAIN_STAGE("mpbots_lobby_update");
+			mpbots_lobby_update();
 #endif
 #ifdef HALO_GAME_BROWSER
 			/* the host's rules for its players' extras (port/linux/game/host_rules.c) */

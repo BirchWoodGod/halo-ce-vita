@@ -633,6 +633,9 @@ boolean cache_file_tags_are_ce(void);
 #ifndef HALO_CONSOLE_NO_FORGE
 #include "forge.h" /* port: port/linux/game/forge.c */
 #endif
+#if HALO_MPBOTS
+#include "mpbots.h" /* port: port/linux/game/mpbots.c */
+#endif
 
 /* network_game_globals.c's */
 boolean network_game_distributed_client(void);
@@ -6308,6 +6311,17 @@ static void game_engine_report_game(
 	/* (a game everyone left, the dedicated server's to end: no report) */
 	if (count == 0)
 		return;
+#if HALO_MPBOTS
+	/* port: nor a game the multiplayer bots played in (port/linux/game/
+	mpbots.c): the game list keeps the scores of people */
+	if (mpbots_game_has_bots())
+	{
+		void platform_log(char const *format, ...);
+
+		platform_log("Game list: no report of the game (bots played in it)");
+		return;
+	}
+#endif
 	game_stats_game_extra(TRUE, extra, sizeof(extra));
 	browser_report_game(
 		teams,
