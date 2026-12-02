@@ -1680,6 +1680,9 @@ static const struct config_setting config_settings[] =
 		"scaled as Halo CE's difficulty scales its AI: how soon they react, how\n"
 		"well they aim and fire, their grenades and blows, their damage to\n"
 		"players and how much players' damage hurts them." },
+	{ "mpbots.vehicles", _config_boolean, "true", "HALO_MPBOTS_VEHICLES", _environment_value, _platform_all,
+		"The bots drive and ride the map's vehicles (Warthogs, Ghosts and\n"
+		"Scorpions) to goals a long way off; false keeps them on foot." },
 #endif
 #ifdef HALO_PORT_VOICE
 	/* ---- voice chat in games you host (port/linux/game/voice_game.c) */
