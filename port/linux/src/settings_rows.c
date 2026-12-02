@@ -150,6 +150,14 @@ static const char *const guide_key_choices[] = { "F3, Backslash", "Backslash", "
 #else
 static const char *const guide_key_choices[] = { "F3", "F4", "F5", "F6", "F7", "F8", NULL };
 #endif
+#if HALO_MPBOTS
+/* the multiplayer bots' (port/linux/game/mpbots.c): a split screen game's
+count */
+static const char *const mpbots_count_choices[] = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
+	"13", "14", "15", NULL };
+static const char *const mpbots_count_names[] = { "OFF", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
+	"13", "14", "15", NULL };
+#endif
 /* display.theme's: the Guide's and the setup screen's colors (ui_style_theme) */
 /* (in the order the row shows them; the words, not the order, are saved) */
 static const char *const theme_choices[] = { "blue", "green", "orange", "live", "red", NULL };
@@ -285,6 +293,15 @@ static const struct settings_row settings_rows[] =
 	{ _in_network, "HOSTED GAME STATS", "network.report_hosted_games", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_network, "JOINED GAME STATS", "network.report_joined_games", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_network, "DELTA STATS", "network.report_events", _kind_toggle, NULL, NULL, 0, 0 },
+#if HALO_MPBOTS
+	/* (the multiplayer bots: mpbots.c, mpbots_lobby.c) */
+	{ _in_network | _in_guide, "SPLIT SCREEN BOTS", "mpbots.count", _kind_choices, mpbots_count_choices, mpbots_count_names,
+	  0, 0 },
+	{ _in_network | _in_guide, "BOT SKILL", "mpbots.skill", _kind_words, NULL, NULL, 0, 0 },
+	{ _in_network | _in_guide, "BOT TEAMS", "mpbots.teams", _kind_words, NULL, NULL, 0, 0 },
+	{ _in_network | _in_guide, "BOT VEHICLES", "mpbots.vehicles", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_network | _in_guide, "BOT ROUTES", "mpbots.routes", _kind_words, NULL, NULL, 0, 0 },
+#endif
 	/* (the Guide's own, then the one it shares with Network) */
 	{ _in_guide, "OPEN KEY", "controls.delta", _kind_choices, guide_key_choices, NULL, 0, 0 },
 	/* (the Workshop's: Steam's link, where items go, a join's missing map) */
@@ -653,6 +670,10 @@ static const char *const game_lines[] =
 	"#CAPTURE", "clips.enabled", "clips.seconds",
 	"#WORKSHOP", "game.workshop_steam", "paths.steam_downloads", "game.workshop_maps", "network.workshop_downloads",
 	"game.mcc_campaigns",
+#if HALO_MPBOTS
+	/* (the multiplayer bots: mpbots.c) */
+	"#BOTS", "mpbots.count", "mpbots.skill", "mpbots.teams", "mpbots.vehicles", "mpbots.routes",
+#endif
 	NULL
 };
 static const char *const guide_lines[] =
