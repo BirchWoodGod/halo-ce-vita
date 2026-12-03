@@ -113,6 +113,9 @@ enum
 	_split_physics,
 	_split_collision_vector,
 	_split_node_matrices,
+	_split_pool_compact,
+	_split_head_position,
+	_split_combined_pvs,
 	_split_guide_update,
 	_split_guide_process,
 	_split_guide_render,
@@ -125,6 +128,12 @@ enum
 	_split_style_panel,
 	_split_style_card,
 	_split_config_string,
+	/* inside the render's passes (inclusive, a line of their own) */
+	_split_find_objects,
+	_split_render_model,
+	_split_model_draw,
+	_split_first_person_draw,
+	_split_widgets,
 	NUMBER_OF_SPLITS
 };
 
@@ -139,9 +148,10 @@ static const char *const split_names[NUMBER_OF_SPLITS] = {
 	"particles", "particle_systems", "weather", "contrails", "transparent", "decals", "detail_objects", "flares",
 	"interface", "ui_widgets", "frame_begin", "frame_end",
 	"type_update", "damage", "unit", "biped", "vehicle", "weapon", "item", "projectile", "device", "garbage",
-	"physics", "collision_vector", "node_matrices",
+	"physics", "collision_vector", "node_matrices", "pool_compact", "head_position", "combined_pvs",
 	"guide_update", "guide_process", "guide_render", "overlay_present", "font_glyph", "font_advance",
 	"overlay_text", "overlay_text_glow", "overlay_text_width", "style_panel", "style_card", "config_string",
+	"find_objects", "render_model", "model_draw", "first_person_draw", "widgets",
 };
 
 static int split_enabled = -1;
@@ -319,6 +329,18 @@ WRAP_VOID(interface_draw_screen, _split_interface, (void), ())
 WRAP_VOID(render_ui_widgets, _split_ui_widgets, (short player, void const *bounds), (player, bounds))
 WRAP_VOID(rasterizer_frame_begin, _split_frame_begin, (void const *parameters), (parameters))
 WRAP_VOID(rasterizer_frame_end, _split_frame_end, (void), ())
+/* inside the passes */
+WRAP_RESULT(short, structure_visibility_find_objects, _split_find_objects, (long *results, short maximum,
+	void *first, void *next, void *sphere, void *unmarked, void *mark), (results, maximum, first, next, sphere, unmarked, mark))
+WRAP_VOID(render_model, _split_render_model, (long model, real pixels, void const *nodes, char const *regions,
+	void const *colors, real const *values, void const *lighting, void const *centroid, real radius, void const *effect,
+	long unique, short permutation, unsigned long flags), (model, pixels, nodes, regions, colors, values, lighting, centroid,
+	radius, effect, unique, permutation, flags))
+WRAP_VOID(rasterizer_model_draw, _split_model_draw, (void *shader, short permutation, void const *triangles,
+	long dynamic_triangles, long triangle_count, void const *vertices, long dynamic_vertices), (shader, permutation,
+	triangles, dynamic_triangles, triangle_count, vertices, dynamic_vertices))
+WRAP_VOID(first_person_weapon_draw, _split_first_person_draw, (void), ())
+WRAP_VOID(widgets_render, _split_widgets, (long index, void const *lighting, void const *animation), (index, lighting, animation))
 
 #ifdef VITA_FRAME_SPLIT_OBJECTS
 /* what the tick's objects_update calls (objects.c, object_types.c and the
@@ -338,6 +360,9 @@ WRAP_VOID(physics_update, _split_physics, (long index, void *powered, void *mass
 WRAP_RESULT(boolean, collision_test_vector, _split_collision_vector, (unsigned long flags, void const *point,
 	void const *vector, long ignore, void *collision), (flags, point, vector, ignore, collision))
 WRAP_VOID(object_compute_node_matrices, _split_node_matrices, (long index), (index))
+WRAP_VOID(memory_pool_compact, _split_pool_compact, (void *pool), (pool))
+WRAP_VOID(unit_get_head_position, _split_head_position, (long index, void *position), (index, position))
+WRAP_RESULT(unsigned long const *, players_get_combined_pvs, _split_combined_pvs, (void), ())
 #endif
 
 static void split_report(void)
@@ -400,7 +425,7 @@ static void split_report(void)
 		if (split_calls[_split_object_type_update] || split_calls[_split_collision_vector])
 		{
 			n = snprintf(line, sizeof(line), "frame-split objects (ms/tick, inclusive; calls/tick):");
-			for (index = _split_object_type_update; index < NUMBER_OF_SPLITS; index++)
+			for (index = _split_object_type_update; index <= _split_combined_pvs; index++)
 				n += snprintf(line + n, sizeof(line) - n, " | %s %.2f (%.0f)", split_names[index],
 					(double)split_us[index] * per_tick, ticks ? (double)split_calls[index] / (double)ticks : 0.0);
 			vita_host_log(line);
@@ -431,6 +456,15 @@ static void split_report(void)
 			(double)d3d_us_split[_split_render] * per);
 		vita_host_log(line);
 	}
+
+	/* inside the passes: inclusive, calls a frame, [the device's part not
+	inside a deeper one] */
+	n = snprintf(line, sizeof(line), "frame-split render inner (ms/frame inclusive, calls/frame, [device]):");
+	for (index = _split_find_objects; index < NUMBER_OF_SPLITS; index++)
+		n += snprintf(line + n, sizeof(line) - n, " | %s %.2f (%.0f) [%.2f]", split_names[index],
+			(double)split_us[index] * per, frames ? (double)split_calls[index] / (double)frames : 0.0,
+			(double)d3d_us_split[index] * per);
+	vita_host_log(line);
 
 	/* the device's time on the game thread, by the step it was called in */
 	n = snprintf(line, sizeof(line), "frame-split d3d (ms/frame on the game thread, %.0f calls/frame): all %.2f",

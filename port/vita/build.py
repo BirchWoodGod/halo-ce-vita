@@ -193,6 +193,10 @@ CONSOLE_FEATURES = [
     # frame there, the worker waiting on it (15 frames a second, 19 without);
     # Halo CE Vita 1.1.3 mixed this way, without reverb
     "-DHALO_CONSOLE_LIGHT_AUDIO",
+    # the decals drawn in batches, their colours a stream of their own
+    # (platform/d3d8_gxm.c's halo_d3d_stream_attribute), as Halo CE Vita
+    # 1.1.3 drew them: ~750 draws a frame of a b30 fight were decals
+    "-DHALO_CONSOLE_DECAL_BATCHES",
     # the Xbox's own particle limit (1024: its pool holds no more)
     "'-DHALO_CONSOLE_PARTICLE_LIMIT=\"1024\"'",
     # a model's parts share what they can, and set the states every part
@@ -329,7 +333,8 @@ VITA_ALIGNED_EXCEPTIONS = {"source/physics/breakable_surfaces.c", "source/ai/act
 FRAME_SPLIT_OBJECTS_WRAPPED = (
     "object_type_update", "object_damage_update", "unit_update", "biped_update", "vehicle_update", "weapon_update",
     "item_update", "projectile_update", "device_update", "objects_garbage_collection", "physics_update",
-    "collision_test_vector", "object_compute_node_matrices",
+    "collision_test_vector", "object_compute_node_matrices", "memory_pool_compact", "unit_get_head_position",
+    "players_get_combined_pvs",
 )
 
 # --vita-frame-split: the game's functions timed from outside it
@@ -352,6 +357,8 @@ FRAME_SPLIT_WRAPPED = (
     "rasterizer_transparent_geometry_draw", "rasterizer_decals_draw", "structure_render_detail_objects",
     "rasterizer_lens_flares_draw", "interface_draw_screen", "render_ui_widgets", "rasterizer_frame_begin",
     "rasterizer_frame_end",
+    "structure_visibility_find_objects", "render_model", "rasterizer_model_draw", "first_person_weapon_draw",
+    "widgets_render",
     # (the Delta Guide's and the overlay's)
     "guide_update", "guide_process", "guide_render", "vita_ui_overlay_present", "posix_ui_font_advance",
     "ui_overlay_text", "ui_overlay_text_glow", "ui_overlay_text_width", "ui_style_panel", "ui_style_card", "config_string",
