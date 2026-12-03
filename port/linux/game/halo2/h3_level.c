@@ -6112,9 +6112,9 @@ level's leaf child (a node's child word at child_at): its nodes copied, its
 leaves new ones of its own 2D references then the level's leaf's; its
 leaves' cluster the leaf's */
 H3_ALIGN static boolean merge_put(struct merged_bsp *m, long base[8], long node_count, long leaf_count, unsigned long child_at,
-	unsigned long level_leaf, short cluster)
+	unsigned long level_leaf, short cluster, long box_plane)
 {
-	long first_node = m->bsp.counts[0], first_leaf = m->bsp.counts[2], i;
+	long first_node, first_leaf = m->bsp.counts[2], i, box_node = NONE;
 	unsigned char *o, *leaves;
 	unsigned long level_ref_count, level_first_ref;
 
@@ -6122,6 +6122,21 @@ H3_ALIGN static boolean merge_put(struct merged_bsp *m, long base[8], long node_
 		return FALSE;
 	level_ref_count = (unsigned short)read16(m->bsp.arrays[2] + 8 * level_leaf + 2);
 	level_first_ref = read32(m->bsp.arrays[2] + 8 * level_leaf + 4);
+	/* (the piece's box first: six nodes, outside each face the level's
+	leaf as it was, inside the next face, then the piece) */
+	if (box_plane != NONE)
+	{
+		box_node = m->bsp.counts[0];
+		if (!(o = merge_add(m, 0, 6)))
+			return FALSE;
+		for (i = 0; i < 6; i++)
+		{
+			write32(o + 12 * i, (unsigned long)(box_plane + i));
+			write32(o + 12 * i + 4, (unsigned long)(box_node + i + 1));
+			write32(o + 12 * i + 8, 0x80000000UL | level_leaf);
+		}
+	}
+	first_node = m->bsp.counts[0];
 	if (!(o = merge_add(m, 0, node_count)))
 		return FALSE;
 	for (i = 0; i < node_count; i++)
@@ -6173,9 +6188,62 @@ H3_ALIGN static boolean merge_put(struct merged_bsp *m, long base[8], long node_
 	}
 	for (i = 0; i < leaf_count; i++)
 		m->leaf_cluster[first_leaf + i] = cluster;
-	/* (the level's node now leads to the piece's root) */
-	write32(m->bsp.arrays[0] + child_at, (unsigned long)first_node);
+	/* (the level's node now leads to the piece's box, or root) */
+	write32(m->bsp.arrays[0] + child_at, (unsigned long)(box_node != NONE ? box_node : first_node));
 	return TRUE;
+}
+
+/* A piece's BSP calls the space behind its open faces outside (none), and
+the merge makes that solid (the engine meets a surface going from a leaf
+into solid only). Past the piece's own body that solid reached as far as
+its bounding sphere: Valhalla's base A deck (merged, z 9-10) made the
+level's leaves under it solid down to the base's floor, so the floor, the
+flag stand and the players there were outside the level (no leaf at z
+1.5-5; the 360 BSP has leaves 38906, 38889 there) and fell through. So a
+piece is boxed: its vertices' bounds and a quarter unit; outside them the
+level's leaf stands. HALO_H3_MERGE_BOX=0: not (the old merge). These are
+the box's six planes, appended; NONE: none */
+H3_ALIGN static long merge_box_planes(struct merged_bsp *m, long first_vertex, long vertex_count)
+{
+	float low[3] = { 1e30f, 1e30f, 1e30f }, high[3] = { -1e30f, -1e30f, -1e30f };
+	char const *setting = getenv("HALO_H3_MERGE_BOX");
+	unsigned char *o;
+	long i, first;
+	int k;
+
+	if ((setting && !atoi(setting)) || vertex_count <= 0)
+		return NONE;
+	for (i = 0; i < vertex_count; i++)
+	{
+		unsigned char const *v = m->bsp.arrays[7] + 20 * (first_vertex + i);
+
+		for (k = 0; k < 3; k++)
+		{
+			float c = readf(v + 4 * k);
+
+			if (c < low[k])
+				low[k] = c;
+			if (c > high[k])
+				high[k] = c;
+		}
+	}
+	first = m->bsp.counts[1];
+	if (!(o = merge_add(m, 1, 6)))
+		return NONE;
+	/* (each plane's front the outside: x >= high, then -x >= -low, ...) */
+	for (k = 0; k < 3; k++)
+	{
+		int j;
+
+		for (j = 0; j < 3; j++)
+		{
+			writef(o + 32 * k + 4 * j, j == k ? 1.0f : 0.0f);
+			writef(o + 32 * k + 16 + 4 * j, j == k ? -1.0f : 0.0f);
+		}
+		writef(o + 32 * k + 12, high[k] + 0.25f);
+		writef(o + 32 * k + 16 + 12, -(low[k] - 0.25f));
+	}
+	return first;
 }
 
 /* the level's leaves a sphere reaches: each one's parent's child word */
@@ -6254,12 +6322,13 @@ H3_ALIGN static boolean collision_merge(struct build *build, struct merged_bsp *
 		struct collision_bsp const *piece;
 		float const *x = instance->matrix;
 		float centre[3], radius;
-		long count = 0, k;
+		long count = 0, k, box_plane;
 
 		if (!key || key->definition < 0 || key->slot == NONE || slot_group(key->slot) != 'lifi' || !(piece = key_collision(build, key)))
 			continue;
 		if (!merge_append(m, piece, x, base))
 			goto failed;
+		box_plane = merge_box_planes(m, base[7], piece->counts[7]);
 		merge_point(x, build->definition_centre + 3 * key->definition, centre);
 		radius = build->definition_radius[key->definition] * (x[12] > 0.0f ? x[12] : 1.0f) + 0.5f;
 		merge_reach(m, 0, centre, radius, children, &count, 4096, 0);
@@ -6279,7 +6348,7 @@ H3_ALIGN static boolean collision_merge(struct build *build, struct merged_bsp *
 			unsigned long leaf = read32(m->bsp.arrays[0] + children[k]) & 0x7FFFFFFFUL;
 
 			if (!merge_put(m, base, piece->counts[0], piece->counts[2], children[k], leaf,
-				leaf < (unsigned long)m->leaf_cluster_capacity ? m->leaf_cluster[leaf] : 0))
+				leaf < (unsigned long)m->leaf_cluster_capacity ? m->leaf_cluster[leaf] : 0, box_plane))
 			{
 				goto failed;
 			}
@@ -13689,6 +13758,19 @@ of Halo 3's angles, which instance_angles gives back) */
 				i, build->keys[i].definition, build->keys[i].scale, build->keys[i].uses, build->keys[i].slot, build->keys[i].model,
 				build->keys[i].outside, c ? c->counts[0] : 0L, c ? c->counts[5] : 0L,
 				build->keys[i].centre[0], build->keys[i].centre[1], build->keys[i].centre[2], build->keys[i].radius);
+			{
+				long j, shown = 0;
+
+				for (j = 0; j < build->instance_count && shown < 4; j++)
+				{
+					if (build->instances[j].key == i)
+					{
+						platform_log("h3 key %ld: placement %ld at %.2f %.2f %.2f%s", i, j, build->instances[j].matrix[9],
+							build->instances[j].matrix[10], build->instances[j].matrix[11], build->instances[j].placed ? "" : " (not placed)");
+						shown++;
+					}
+				}
+			}
 		}
 	}
 	for (i = 0; i < build->key_count; i++)
@@ -14940,6 +15022,9 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 					f->yaw = p.yaw;
 					f->type = flag_type;
 					f->team = flag_type == 0 ? (short)(team >= 0 && team < 8 ? team & 1 : 0) : team;
+					if (flag_type == 0)
+						platform_log("h3 level: netgame: CTF flag of team %d (the placement's %d) at %.1f %.1f %.1f",
+							(int)f->team, (int)team, p.position[0], p.position[1], p.position[2]);
 				}
 				continue;
 			}

@@ -57,6 +57,8 @@ kill). HALO_H2_MACHINE_DAMAGE=0 turns it off.
 #include "units/units.h"
 #include "h2_machine_riders.h"
 #include "h2_shadows.h"
+#include "scenario/scenario.h"
+#include "tag_files/tag_groups.h"
 #include "ptick.h"
 
 #include <math.h>
@@ -477,10 +479,33 @@ and the mission never ended - and no test met an object outside the leaves
 collision model, and every object with one that is put in the map outside
 its leaves, are noted (objects.c), and collisions.c tests them by themselves:
 an object outside the leaves by any test, a machine inside them by a test
-that touches no leaf. A converted Halo 2 level only;
+that touches no leaf. A converted Halo 2 level, and a Halo 3 one: Valhalla's
+props and instanced geometry outside the structure's leaves (35 placements
+on Valhalla, more on others) collided with nothing;
 HALO_H2_OUTSIDE_COLLISION=0 turns it off. */
 
-enum { MAXIMUM_OUTSIDE = 64 };
+enum { MAXIMUM_OUTSIDE = 256 };
+
+extern unsigned long halo_map_generation;
+
+/* (a Halo 3 level's scenario: h3\<map>, h3_level.c) */
+static boolean h3_scenario_level(
+	void)
+{
+	static long seen_index = NONE;
+	static unsigned long seen_generation;
+	static boolean answer;
+
+	if (seen_index != global_scenario_index || seen_generation != halo_map_generation)
+	{
+		char const *name = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
+
+		answer = name && !strncmp(name, "h3\\", 3);
+		seen_index = global_scenario_index;
+		seen_generation = halo_map_generation;
+	}
+	return answer;
+}
 static long outside_machines[MAXIMUM_OUTSIDE];
 static long outside_machine_count;
 
@@ -495,7 +520,7 @@ static boolean outside_enabled(
 
 		setting = !value || atoi(value) != 0;
 	}
-	return setting && h2_shadows_level();
+	return setting && (h2_shadows_level() || h3_scenario_level());
 }
 
 /* (the noted object is still a machine, or outside the leaves, with its
@@ -530,6 +555,14 @@ void h2_machine_outside_note(
 		if (count >= MAXIMUM_OUTSIDE)
 			return;
 		free_slot = count;
+		if (getenv("HALO_H2_OUTSIDE_LOG"))
+		{
+			struct object_datum const *noted = object_get(object_index);
+
+			platform_log("outside collision: noted %08lx %s at %.2f %.2f %.2f (flags %08lx), %ld noted",
+				(unsigned long)object_index, tag_get_name(noted->definition_index), noted->object.position.x,
+				noted->object.position.y, noted->object.position.z, (unsigned long)noted->object.flags, count + 1);
+		}
 		__atomic_store_n(&outside_machines[free_slot], object_index, __ATOMIC_RELEASE);
 		__atomic_store_n(&outside_machine_count, count + 1, __ATOMIC_RELEASE);
 		return;
