@@ -476,7 +476,7 @@ unsigned char *h2_map_source_bitmap_top(
 	struct h2_map_bitmap_image const *image,
 	unsigned long *bytes)
 {
-	unsigned long got = 0, top, texel = source_texel_bytes(image->format), w = image->width, h = image->height;
+	unsigned long got = 0, top, texel = source_texel_bytes(image->format), w = image->width, h = image->height, y;
 	unsigned char *pixels = h2_cache_texture_read(cache, image->reference, image->size, &got), *out;
 	boolean dxt = image->format == 14 || image->format == 15 || image->format == 16;
 
@@ -492,7 +492,7 @@ unsigned char *h2_map_source_bitmap_top(
 	/* (the Xbox's uncompressed texels swizzled - flags bit 3 -: made linear) */
 	if (!dxt && h2_map_source_kind(cache) == _h2_map_source_xbox && (image->flags & 8))
 	{
-		unsigned long m = w < h ? w : h, x, y;
+		unsigned long m = w < h ? w : h, x;
 
 		if (!(out = malloc(top)))
 		{
@@ -510,6 +510,19 @@ unsigned char *h2_map_source_bitmap_top(
 		}
 		free(pixels);
 		pixels = out;
+	}
+	/* (the Xbox's linear texels - not a power of two, flags bit 3 clear -
+	rows 64 bytes aligned: its 83x83 motion sensor's rows 384 bytes apart)
+	made rows of their own width */
+	else if (!dxt && h2_map_source_kind(cache) == _h2_map_source_xbox && !(image->flags & 8))
+	{
+		unsigned long pitch = (w * texel + 63) & ~63UL;
+
+		if (pitch != w * texel && got >= pitch * h)
+		{
+			for (y = 1; y < h; y++)
+				memmove(pixels + y * w * texel, pixels + y * pitch, w * texel);
+		}
 	}
 	*bytes = top;
 	return pixels;
