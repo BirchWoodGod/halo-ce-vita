@@ -3084,6 +3084,9 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 				s->blended = TRUE;
 				s->rendered = TRUE;
 				snprintf(s->path, sizeof(s->path), "h3\\shaders\\%s", name);
+				if (getenv("HALO_H3_SHADER_AUDIT"))
+					platform_log("h3 audit: rmtr %s terrain blend %ld %s", tag_short_name(h3_cache_tag_name(cache, template_tag)), blend_mode,
+						h3_cache_tag_name(cache, tag));
 				build->shader_count++;
 				return (short)(build->shader_count - 1);
 			}
@@ -3571,6 +3574,21 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 	written, bitmap_got) */
 	if (s->bitmap != NONE && (s->alpha_tested || s->group == 'schi' || s->water || s->blended || s->blend || s->dome))
 		build->bitmaps[s->bitmap].needs_alpha = TRUE;
+	/* (HALO_H3_SHADER_AUDIT=1: one line a render method - its group, its
+	template (the options of each category, Halo 3's render_method_definition
+	order) and how this engine draws it; tools/shader_audit.py adds them up) */
+	if (getenv("HALO_H3_SHADER_AUDIT"))
+	{
+		struct bitmap const *b = s->bitmap != NONE ? &build->bitmaps[s->bitmap] : NULL;
+		char const *kind = s->group == 'swat' || s->h3_water ? "water" : s->water ? "water-blended" : s->dome ? "dome" :
+			flat_colour ? "flat" : !b ? "NOT-DRAWN" : b->generated_kind == 5 && b->h3_tag == NONE ? "glow" :
+			b->product && b->product_option >= 100 ? "illum" : b->product ? "albedo-product" :
+			s->detail != NONE ? "base+detail" : "base";
+
+		platform_log("h3 audit: %c%c%c%c %s %s blend %ld %s%s", (char)(t.group_tag >> 24), (char)(t.group_tag >> 16),
+			(char)(t.group_tag >> 8), (char)t.group_tag, template_tag != NONE ? tag_short_name(h3_cache_tag_name(cache, template_tag)) : "-",
+			kind, blend_mode, h3_cache_tag_name(cache, tag), base_tag != NONE && !bitmap_is_real(build, base_tag) ? " (stand-in base)" : "");
+	}
 	build->shader_count++;
 
 	return (short)(build->shader_count - 1);
@@ -4456,6 +4474,21 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 
 			for (k = 0; k < 3; k++)
 				atlas->rgb[3 * e->index + k] = light_texel(e->light[k] * exposure + ambient);
+		}
+		/* (tests: HALO_H3_ATLAS_PPM=1 - each lightmap atlas as baked, PPM,
+		in the working directory) */
+		if (getenv("HALO_H3_ATLAS_PPM") && atlas->rgb)
+		{
+			char file[32];
+			FILE *f;
+
+			snprintf(file, sizeof(file), "atlas-%ld.ppm", a);
+			if ((f = fopen(file, "wb")) != NULL)
+			{
+				fprintf(f, "P6 %d %d 255\n", (int)LIGHTMAP_ATLAS, (int)LIGHTMAP_ATLAS);
+				fwrite(atlas->rgb, 3, (size_t)LIGHTMAP_ATLAS * LIGHTMAP_ATLAS, f);
+				fclose(f);
+			}
 		}
 		if (atlas->pending && getenv("HALO_H3_HEAP_LOG"))
 			platform_log("h3 level: lighting: atlas %ld: %ld texels of per-vertex light held (%lu KB)", a, atlas->pending_count,
@@ -7929,6 +7962,29 @@ H3_ALIGN static unsigned char *bitmap_made(struct bitmap *b, float const *scale_
 			image_decode(b->format, b->width, b->height, p, got, rgba));
 
 		make_times.decode += vita_host_time_us() - at;
+		/* (tests: HALO_H3_BITMAP_PPM=part-of-a-path - each such bitmap's
+		decoded top level written as it was read, PPM, in the working
+		directory, its format logged) */
+		if (decoded && getenv("HALO_H3_BITMAP_PPM") && strstr(b->path, getenv("HALO_H3_BITMAP_PPM")))
+		{
+			char file[96];
+			FILE *f;
+			unsigned long i;
+
+			snprintf(file, sizeof(file), "bitmap-%s-m%d-f%d.ppm", tag_short_name(b->path), (int)b->mode, (int)b->format);
+			for (i = 0; file[i]; i++)
+				if (file[i] == ' ' || file[i] == '\\')
+					file[i] = '_';
+			if ((f = fopen(file, "wb")) != NULL)
+			{
+				fprintf(f, "P6 %lu %lu 255\n", (unsigned long)b->width, (unsigned long)b->height);
+				for (i = 0; i < (unsigned long)b->width * b->height; i++)
+					fwrite(rgba + 4 * i, 1, 3, f);
+				fclose(f);
+			}
+			platform_log("h3 level: bitmap %s mode %d format %d %ux%u dumped", b->path, (int)b->mode, (int)b->format,
+				(unsigned)b->width, (unsigned)b->height);
+		}
 		if (decoded)
 		{
 			unsigned long n = (unsigned long)b->made_width * b->made_height, i;
@@ -9810,8 +9866,11 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 /* a terrain's base map made: each texel its materials' mean colours
 weighed by its blend map (times its overlay over the overlay's mean, when
 the materials share one), its alpha the second most used material's share
-of the two most used (this engine's blended environment shader: alpha 0 the
-primary detail, 1 the secondary - HALO_H3_TERRAIN_SWAP the other way) */
+of the two most used (this engine's blended environment shader: alpha 1
+the primary detail, 0 the secondary - rasterizer_xbox_environment.c's
+blended combiner, primary x base alpha + secondary x (1 - base alpha). It
+was the other way round: Guardian's trees, 84% bark, were drawn as their
+16% of leaves - bright green trunks. HALO_H3_TERRAIN_SWAP=1: as before) */
 H3_ALIGN static void bitmap_composite_write(struct build *build, long index)
 {
 	struct bitmap *b = &build->bitmaps[index];
@@ -9973,9 +10032,10 @@ H3_ALIGN static void bitmap_composite_write(struct build *build, long index)
 
 				rgba[4 * (y * w + x) + k] = (unsigned char)(v > 255.0f ? 255.0f : v);
 			}
-			a = second == NONE ? 0.0f : (float)weights[second] / (float)(weights[first] + weights[second] + 1);
+			a = second == NONE || weights[first] + weights[second] == 0 ? 1.0f :
+				(float)weights[first] / (float)(weights[first] + weights[second]);
 			if (swap)
-				a = 1.0f - a;
+				a = second == NONE ? 0.0f : 1.0f - a;
 			rgba[4 * (y * w + x) + 3] = (unsigned char)(a * 255.0f + 0.5f);
 		}
 	}
@@ -10147,7 +10207,30 @@ H3_ALIGN static void request_done(void *context, struct h3_page_request *r)
 			and in the other order (R G B where MCC's are B G R: read as
 			MCC's, High Ground's olive paint, hb_metal_painted_olive, came out
 			teal): made MCC's */
-			if (h3_x360)
+			/* (round 10: not so. Each word is one big-endian 32-bit value -
+			MCC's four bytes reversed, the exponent first -, and all four
+			bytes are signed, the exponent too: the first byte is the one
+			that hardly changes along a buffer (-3..-9, MCC's 0x77..0x7D),
+			a buffer of no light reads E -127 and colours 0, and every
+			vertex's dominant light comes out positive in all three channels
+			(the old reading gave it mixed signs: saturated yellow and purple
+			per-vertex light, Narrows' outlines and Isolation's pillar
+			stripe). HALO_H3_VERTEX_LIGHT_OLD=1: the old reading) */
+			if (h3_x360 && !getenv("HALO_H3_VERTEX_LIGHT_OLD"))
+			{
+				unsigned long b;
+
+				for (b = 0; b + 3 < r->size; b += 4)
+				{
+					unsigned char f0 = r->out[b], f1 = r->out[b + 1];
+
+					r->out[b] = (unsigned char)(r->out[b + 3] ^ 0x80);
+					r->out[b + 1] = (unsigned char)(r->out[b + 2] ^ 0x80);
+					r->out[b + 2] = (unsigned char)(f1 ^ 0x80);
+					r->out[b + 3] = (unsigned char)(f0 ^ 0x80);
+				}
+			}
+			else if (h3_x360)
 			{
 				unsigned long b;
 
