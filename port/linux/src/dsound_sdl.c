@@ -1416,6 +1416,79 @@ static BOOL take_frame(struct sdl_stream *stream, float *frame)
 	}
 }
 
+/* the block mix's take_frame: count frames into the voice's history (each
+slot written twice, as take_frame's callers write it), a run of a packet at
+a time; after the last packet, silence. The same frames as count calls of
+take_frame (the game adds no packet while the mixer holds the lock, so once
+the packets run out they stay out for the voice's mix) */
+static void history_fill(struct sdl_stream *stream, unsigned long count, unsigned long *history_count,
+	unsigned long *silence)
+{
+	unsigned long taken = *history_count;
+
+	while (count)
+	{
+		struct voice_packet *packet = NULL;
+		unsigned long position, run, channels = stream->channels, last = channels - 1, index;
+		const short *samples;
+
+		for (position = 0; position < stream->packet_count; position++)
+		{
+			struct voice_packet *candidate = &stream->packets[(stream->packet_head + position) % MAXIMUM_STREAM_PACKETS];
+
+			if (!candidate->finished)
+			{
+				packet = candidate;
+				break;
+			}
+		}
+		if (!packet)
+		{
+			for (; count; count--, taken++)
+			{
+				unsigned long slot = taken % RESAMPLER_HISTORY;
+
+				stream->history[0][slot] = stream->history[0][slot + RESAMPLER_HISTORY] = 0.0f;
+				stream->history[1][slot] = stream->history[1][slot + RESAMPLER_HISTORY] = 0.0f;
+				(*silence)++;
+			}
+			break;
+		}
+		if (stream->cursor >= packet->frames)
+		{
+			stream->cursor = 0;
+			if (!(stream->looping && packet->frames))
+				packet->finished = TRUE;
+			continue;
+		}
+		run = packet->frames - stream->cursor;
+		if (run > count)
+			run = count;
+#ifdef HALO_CONSOLE_DECODE_IN_MIXER
+		if (stream->cursor + run > packet->decoded_frames)
+			voice_packet_decode(stream, packet, stream->cursor + run);
+		/* (a packet whose samples could not be had has no frames) */
+		if (stream->cursor >= packet->frames)
+			continue;
+		if (stream->cursor + run > packet->frames)
+			run = packet->frames - stream->cursor;
+#endif
+		samples = packet->samples + stream->cursor * channels;
+		for (index = 0; index < run; index++, taken++, samples += channels)
+		{
+			unsigned long slot = taken % RESAMPLER_HISTORY;
+			float left = samples[0] * (1.0f / 32768.0f), right = samples[last] * (1.0f / 32768.0f);
+
+			stream->history[0][slot] = stream->history[0][slot + RESAMPLER_HISTORY] = left;
+			stream->history[1][slot] = stream->history[1][slot + RESAMPLER_HISTORY] = right;
+		}
+		stream->cursor += run;
+		count -= run;
+		*silence = 0;
+	}
+	*history_count = taken;
+}
+
 /* whether the voice has a frame to take; the packets with none left are
 marked finished on the way, as take_frame marks them */
 static BOOL voice_has_frames(struct sdl_stream *stream)
@@ -1650,24 +1723,10 @@ static void mix_voice(struct sdl_stream *stream, float *output, float *send, uns
 			silence, until what was taken has played out */
 			for (mixed = 0; mixed < planned; mixed++)
 			{
-				while ((long)(voice_history_count - centers[mixed]) <= width)
-				{
-					unsigned long slot = voice_history_count % RESAMPLER_HISTORY;
-					float taken[2];
+				long wanted = (long)(centers[mixed] + (unsigned long)width + 1 - voice_history_count);
 
-					if (take_frame(stream, taken))
-					{
-						voice_silence = 0;
-					}
-					else
-					{
-						taken[0] = taken[1] = 0.0f;
-						voice_silence++;
-					}
-					stream->history[0][slot] = stream->history[0][slot + RESAMPLER_HISTORY] = taken[0];
-					stream->history[1][slot] = stream->history[1][slot + RESAMPLER_HISTORY] = taken[1];
-					voice_history_count++;
-				}
+				if (wanted > 0)
+					history_fill(stream, (unsigned long)wanted, &voice_history_count, &voice_silence);
 				if (voice_silence > (unsigned long)(2 * width))
 					break;
 			}
