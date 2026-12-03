@@ -1608,6 +1608,111 @@ static void text_draw(char const *text, float x, float y, float height, float co
 	}
 }
 
+boolean team_has_players(long team_index);   /* (game_engine.c) */
+extern struct game_variant global_variant;   /* (game_engine.c) */
+
+/* a rectangle of the canvas filled with one colour, through the curve */
+static void rectangle_draw(float x0, float y0, float x1, float y1, pixel32 color)
+{
+	float corners[4][2];
+
+	if (!h3_hud.white || x1 <= x0 || y1 <= y0)
+		return;
+	h3_hud_warp(x0, y0, &corners[0][0], &corners[0][1]);
+	h3_hud_warp(x1, y0, &corners[1][0], &corners[1][1]);
+	h3_hud_warp(x1, y1, &corners[2][0], &corners[2][1]);
+	h3_hud_warp(x0, y1, &corners[3][0], &corners[3][1]);
+	quad_draw(h3_hud.white, (float const (*)[2])corners, 0.5f, 0.5f, 0.5f, 0.5f, color);
+}
+
+/* the score meter (multiplayer: Slayer, CTF and the others): Halo 3's sits
+in the bottom right corner, two bars - the player's (or his team's) score
+under the leader's (or, when he leads, the next best's) -, each filled to
+its share of the score to win and its number beside it. The map's own
+score widgets are not read yet: this is drawn with this HUD's stroke font
+and flat bars, in the team's colour (red, blue) in team games, the player's
+own white over the leader's grey otherwise. HALO_H3_HUD_SCORE=0: none */
+static void score_meter_draw(short local_player_index)
+{
+	long player_index = local_player_get_player_index(local_player_index);
+	struct player_datum *me = player_index != NONE ? player_try_and_get(player_index) : NULL;
+	long goal = global_variant.universal_variant.score_to_win, scores[2], best_other = NONE, most;
+	boolean teams = global_variant.universal_variant.teams;
+	float colors[2][3] = { { 1.0f, 1.0f, 1.0f }, { 0.55f, 0.55f, 0.55f } };
+	float right = h3_hud.view_width - 30.0f, bottom = h3_hud.resolution[1] - 40.0f, bar = 150.0f, tall = 14.0f;
+	int row;
+
+	if (!me || !game_engine || !game_engine->get_player_score)
+		return;
+	{
+		char const *off = h3_hud_setting("HALO_H3_HUD_SCORE");
+
+		if (off && !atoi(off))
+			return;
+	}
+	if (teams)
+	{
+		long team;
+		static float const team_colors[8][3] = {
+			{ 0.85f, 0.15f, 0.12f }, { 0.20f, 0.40f, 0.95f }, { 0.25f, 0.8f, 0.25f }, { 0.95f, 0.85f, 0.2f },
+			{ 0.6f, 0.3f, 0.9f }, { 0.95f, 0.55f, 0.15f }, { 0.6f, 0.4f, 0.2f }, { 0.95f, 0.5f, 0.7f } };
+
+		scores[0] = game_engine_get_team_score(me->team_index);
+		for (team = 0; team < 8; team++)
+		{
+			long s;
+
+			if (team == me->team_index || !team_has_players(team))
+				continue;
+			s = game_engine_get_team_score(team);
+			if (best_other == NONE || s > scores[1])
+				scores[1] = s, best_other = team;
+		}
+		if (me->team_index >= 0 && me->team_index < 8)
+			memcpy(colors[0], team_colors[me->team_index], sizeof(colors[0]));
+		if (best_other != NONE)
+			memcpy(colors[1], team_colors[best_other], sizeof(colors[1]));
+	}
+	else
+	{
+		struct data_iterator iterator;
+		struct player_datum *other;
+
+		scores[0] = game_engine->get_player_score(player_index, _get_score_individual);
+		data_iterator_new(&iterator, player_data);
+		while ((other = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			long s;
+
+			if (iterator.datum_index == player_index)
+				continue;
+			s = game_engine->get_player_score(iterator.datum_index, _get_score_individual);
+			if (best_other == NONE || s > scores[1])
+				scores[1] = s, best_other = iterator.datum_index;
+		}
+	}
+	if (best_other == NONE)
+		scores[1] = 0;
+	most = goal > 0 ? goal : MAX(MAX(scores[0], scores[1]), 1);
+	/* (the top row the other's, the bottom row the player's) */
+	for (row = 0; row < 2; row++)
+	{
+		long score = scores[row ? 0 : 1];
+		float const *rgb = colors[row ? 0 : 1];
+		float y1 = bottom - (row ? 0.0f : tall + 7.0f), y0 = y1 - tall, share = PIN((float)score / (float)most, 0.0f, 1.0f);
+		pixel32 fill = 0xD0000000UL | ((pixel32)(255.0f * rgb[0]) << 16) | ((pixel32)(255.0f * rgb[1]) << 8) | (pixel32)(255.0f * rgb[2]);
+		char text[16];
+
+		if (!row && best_other == NONE)
+			continue;
+		rectangle_draw(right - bar - 1.5f, y0 - 1.5f, right + 1.5f, y1 + 1.5f, 0x90A0A0A0UL);
+		rectangle_draw(right - bar, y0, right, y1, 0xB0101418UL);
+		rectangle_draw(right - bar, y0, right - bar + bar * share, y1, fill);
+		snprintf(text, sizeof(text), "%ld", score);
+		text_draw(text, right - bar - 10.0f - 0.75f * tall * (float)strlen(text), y0 + 1.0f, tall - 2.0f, rgb, 1.0f);
+	}
+}
+
 static boolean state_holds(unsigned short const *wanted, unsigned short const *state)
 {
 	int k;
@@ -1934,6 +2039,8 @@ int h3_hud_draw(
 			}
 		}
 	}
+	if (!campaign && !h3_hud.odst)
+		score_meter_draw(local_player_index);
 	/* (the equipment carried, h3_equipment.c: its pickup's own HUD - its icon) */
 	{
 		char const *carried = h3_equipment_carried(local_player_index);
