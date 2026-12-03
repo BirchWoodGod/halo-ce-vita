@@ -1528,8 +1528,9 @@ file's name, in one step (posix_replace_file). Whenever the game stops,
 the file is the old one or the new one, never a part of either; a .tmp left
 by a stop is written over by the next write. A debug build stops itself at
 one of the steps for the tests, as a crash or a power cut would there
-(HALO_TEST_SAVE_CRASH = written, verified or replaced; or step:name, the
-step of the file of that name alone, such as verified:blam.sav) */
+(HALO_TEST_SAVE_CRASH = written, verified or replaced, and removed on a
+console whose rename never replaces; or step:name, the step of the file of
+that name alone, such as verified:blam.sav) */
 
 static void write_whole_step(const char *step, const char *path)
 {
@@ -1629,6 +1630,24 @@ int halo_file_write_whole(const char *xbox_path, const void *data, unsigned long
 	write_whole_step("verified", path);
 	if (written && posix_replace_file(temporary, path) != 0)
 	{
+#ifdef HALO_CONSOLE_SAFE_SAVES
+		/* (a console's file layer whose rename never replaces a file, as the
+		Vita's: the old file goes, then the new one takes its name. A stop
+		between leaves no file but the whole, verified .tmp, which the
+		profiles' listing takes back: saved_game_file_restore_backup) */
+		if (unlink(path) == 0)
+		{
+			write_whole_step("removed", path);
+			if (posix_replace_file(temporary, path) == 0)
+			{
+				write_whole_step("replaced", path);
+				return TRUE;
+			}
+			/* (the .tmp is the only whole file now: kept) */
+			platform_set_last_error_from_errno(errno);
+			return FALSE;
+		}
+#endif
 		platform_set_last_error_from_errno(errno);
 		written = FALSE;
 	}

@@ -120,6 +120,14 @@ void enumerate_memory_units_test(
 
 /* ---------- globals */
 
+#ifdef HALO_CONSOLE_SAFE_SAVES
+/* port: one more each time the saved game files' list changes (an entry set,
+removed or added, the memory units listed again): a profile index read
+before it may name another file after (player_profile.c's profiles held in
+memory) */
+extern volatile long saved_game_files_generation;
+#endif
+
 /* ---------- public code */
 
 #endif // __SAVED_GAME_FILES_H

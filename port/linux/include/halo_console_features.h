@@ -437,6 +437,26 @@ HALO_CONSOLE_COLLISION_CACHES
 	table found again and logs a difference (debug.txt). The desktop
 	builds read the tags, test every ray in full and walk the lists until
 	they opt in. From Lord BirchWood's Vita port
+HALO_CONSOLE_SAFE_SAVES
+	the saves quicker and safer (#1563): crc_checksum_buffer takes
+	eight bytes a step through eight tables (slicing-by-8 of the same
+	CRC-32, with the same results: source/memory/crc.c, 8 KB of tables),
+	for a campaign save's checksum over the whole game state at every
+	resume and every Save and Quit (about 5 times faster). And a profile
+	written whole or not at all, as on the desktop (HALO_PORT_SAFE_SAVES,
+	halo_port_features.h), on a console with the shared file layer (not
+	the original Xbox, whose files are the XDK's): where a rename never
+	replaces a file (the Vita's), the old file goes first and a stop
+	between leaves the new one's whole .tmp, which the profiles' listing
+	puts back (port/linux/src/xbox_files.c, saved_game_files.c). And the
+	profiles held in memory as last read or written, 8 of them, forgotten
+	when the saved game files' list changes or a write fails, with the
+	menus' z:\lastprof.txt, lastmpvr.txt and lastmpmp.txt: a look at a
+	profile was an open, a read and a close of its file on the game
+	thread, behind any other write to the card (source/saved games/
+	player_profile.c, saved_game_files.c). The desktop builds keep the
+	byte at a time and read the files each time until they opt in. From
+	Lord BirchWood's Vita port
 HALO_CONSOLE_RENDER_CACHES
 	what the renderer made again every frame from a map's own data, kept
 	once made, with the same results: a BSP lens flare marker's direction,
@@ -607,6 +627,7 @@ compile lines: source/cseries/xbox_address.h).
 #define HALO_CONSOLE_LIGHT_LIMITS 1
 #define HALO_CONSOLE_DECODE_IN_MIXER 1
 #define HALO_CONSOLE_RENDER_CACHES 1
+#define HALO_CONSOLE_SAFE_SAVES 1
 #endif
 
 #ifdef HALO_WIIU_CONSOLE
@@ -631,6 +652,7 @@ compile lines: source/cseries/xbox_address.h).
 #define HALO_CONSOLE_COLLISION_CACHES 1
 #define HALO_CONSOLE_DECODE_IN_MIXER 1
 #define HALO_CONSOLE_RENDER_CACHES 1
+#define HALO_CONSOLE_SAFE_SAVES 1
 #endif
 
 /* (xbox_address.h read first, with the window at its default: the units
@@ -665,6 +687,7 @@ would disagree about where the heap starts) */
 #define HALO_CONSOLE_MARKER_LOOKUPS 1
 #define HALO_CONSOLE_COLLISION_CACHES 1
 #define HALO_CONSOLE_RENDER_CACHES 1
+#define HALO_CONSOLE_SAFE_SAVES 1
 #endif
 
 /* a tick beside the render (above): the frames keep no snapshots between
@@ -735,6 +758,7 @@ larger maps take a campaign map's there as well) */
 #define HALO_CONSOLE_COLLISION_CACHES 1
 #define HALO_CONSOLE_DECODE_IN_MIXER 1
 #define HALO_CONSOLE_RENDER_CACHES 1
+#define HALO_CONSOLE_SAFE_SAVES 1
 /* (its shadow maps: 512x512 at most, beside the screen in its 10 MB of EDRAM;
 d3d8_gl.c) */
 #define HALO_CONSOLE_SHADOW_MAP_MAXIMUM 512
