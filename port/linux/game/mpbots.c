@@ -1690,7 +1690,7 @@ static void *mpbots_helper_main(void *argument)
 			pthread_cond_wait(&mpbots_helper.wake, &mpbots_helper.lock);
 		mpbots_helper.pending = 0;
 		pthread_mutex_unlock(&mpbots_helper.lock);
-		for (index = 0; index < MPBOTS_SEARCH_SLOTS; index++)
+		for (index = 0; mpbots_globals.search_slots && index < MPBOTS_SEARCH_SLOTS; index++)
 		{
 			struct mpbots_search *search = &mpbots_globals.search_slots[index];
 			boolean mine = FALSE;
@@ -1722,6 +1722,14 @@ static void mpbots_helper_start(void)
 	searches reading it are stopped) */
 	ai_nav_set_release(mpbots_paths_release);
 	mpbots_globals.search_slots = (struct mpbots_search *)calloc(MPBOTS_SEARCH_SLOTS, sizeof(struct mpbots_search));
+	/* (no memory for the searches: the bots stand where they are, no path
+	is asked for (mpbots_search_ask) and no helper thread starts) */
+	if (!mpbots_globals.search_slots)
+	{
+		mpbots_helper.synchronous = TRUE;
+		platform_log("mpbots: no memory for the path searches, the bots won't move");
+		return;
+	}
 	/* (HALO_FIXED_TICK: the same bots in every run, the searches in the tick;
 	HALO_MPBOT_THREAD=0 likewise, to compare) */
 	mpbots_helper.synchronous = (fixed && atoi(fixed)) || (threaded && !atoi(threaded));
