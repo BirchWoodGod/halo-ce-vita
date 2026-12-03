@@ -2214,6 +2214,7 @@ H2_ALIGN static void class_fill(struct h2_graph *graph, struct ce_seat *seat, ch
 	struct ce_class *class, *stand;
 	long type_count, t, k;
 	short idle_graph = NONE, idle_index = NONE;
+	boolean seat_idle_from_mode = FALSE;
 
 	/* (a boarding mode with no classes - the Elite's: its board in the mode's
 	"any" - its "unarmed" made from that) */
@@ -2264,6 +2265,22 @@ H2_ALIGN static void class_fill(struct h2_graph *graph, struct ce_seat *seat, ch
 	type_any = type_named(graph, class_address, "any");
 	if (type_any)
 		type_find(graph, type_any, "idle", &idle_graph, &idle_index);
+	/* (a Halo 3 vehicle seat's class with no idle of its own - Halo 3's
+	warthog_d:unarmed holds only its aim overlay, the seated idle is the
+	mode's any:any -: the mode's, so the driver sits, not the standing
+	seat's idle stood up through the Warthog's bed. HALO_H3_SEAT_IDLE=0: as
+	before) */
+	if (idle_index == NONE && LAYOUT(graph)->names_loose && strcmp(mode_labels[seat->mode_label].h2, "combat") &&
+		strcmp(mode_labels[seat->mode_label].h2, "crouch") && strcmp(class_name, "any") &&
+		!(getenv("HALO_H3_SEAT_IDLE") && !atoi(getenv("HALO_H3_SEAT_IDLE"))))
+	{
+		unsigned long mode_any = class_named(graph, seat->mode, "any");
+		unsigned long mode_any_type = mode_any ? type_named(graph, mode_any, "any") : 0;
+
+		if (mode_any_type)
+			type_find(graph, mode_any_type, "idle", &idle_graph, &idle_index);
+		seat_idle_from_mode = idle_index != NONE;
+	}
 	/* (a seat but the standing one: its own stance - idle, moving,
 	airborne, aiming - and the standing seat's same class's others, made
 	there: this engine's 256 animations a graph hold every weapon's class
@@ -2304,6 +2321,8 @@ H2_ALIGN static void class_fill(struct h2_graph *graph, struct ce_seat *seat, ch
 
 		slots_fill(graph, type_any, 0, class->animations, CE_CLASS_ANIMATIONS, h3_berserk, 1, idle_graph, idle_index);
 	}
+	if (seat_idle_from_mode && (class->animations[0] == NONE || class->animations[0] == SLOT_SKIPPED))
+		class->animations[0] = source_make(graph, idle_graph, idle_index, _make_base, NONE, NONE);
 	for (t = 0; t < CE_CLASS_ANIMATIONS; t++)
 	{
 		/* (the fixes, h2_caps_seat_fixes: a vehicle seat's aiming - 25 still,
