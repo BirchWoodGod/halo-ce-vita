@@ -25,6 +25,7 @@ Nothing of Halo 2's text is kept in the code: it is read at run time.
 
 #include "cseries.h"
 #include "h2_scripts.h"
+#include "h2_map_source.h"
 #include "h2_cache.h"
 #include "game/game.h"
 #include "render/render.h"
@@ -308,7 +309,7 @@ H2_ALIGN void h2_script_text_load(struct h2_cache *cache)
 	void const *bytes;
 
 	h2_script_text_unload();
-	if (!cache || !h2_cache_is_mcc(cache))
+	if (!cache || !h2_map_source_supports(cache, _h2_map_subsystem_script_text))
 		return;
 	matg = h2_cache_tag_find(cache, 'matg', "globals\\globals");
 	if (matg == NONE || !h2_cache_tag_get(cache, matg, &tag) ||

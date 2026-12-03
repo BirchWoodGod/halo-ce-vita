@@ -57,6 +57,7 @@ Halo 2's quaternions turn the other way to this engine's
 
 /* (the engine's headers' tag_id is not h2_level.c's) */
 #define tag_id h2w_engine_tag_id
+#include "h2_map_source.h"
 #include "game/game_globals.h"
 #include "items/projectile_definitions.h"
 #include "items/weapon_definitions.h"
@@ -889,7 +890,7 @@ H2_ALIGN static boolean h2w_section_read(struct build *build, unsigned long mode
 	rigid = read16((unsigned char const *)h2_cache_at(cache, section + 0x2C, 2));
 	reference = read32(g + 0x28);
 	size = read32(g + 0x2C);
-	if (h2_cache_is_mcc(cache) && reference != 0xFFFFFFFFUL && !(reference >> 30))
+	if (h2_map_source_has(cache, _h2_map_feature_resource_file_by_tag) && reference != 0xFFFFFFFFUL && !(reference >> 30))
 		reference |= (unsigned long)h2_cache_address_source(cache, geometry) << 30;
 	section_size = read32(g + 0x30);
 	if (!size || reference == 0xFFFFFFFFUL || size > H2_SECTION_MAXIMUM_BYTES || section_size > size ||
@@ -5764,7 +5765,7 @@ H2_ALIGN static void h2_weapons_gather(struct build *build)
 	h2w.loop_count = 0;
 	h2w.ammo_count = 0;
 	h2w.light_count = 0;
-	if (getenv("HALO_H2_NO_WEAPONS") || !h2_cache_is_mcc(build->cache))
+	if (getenv("HALO_H2_NO_WEAPONS") || !h2_map_source_supports(build->cache, _h2_map_subsystem_weapons))
 		return;
 	for (k = 0; k < (long)(sizeof(h2w_kinds) / sizeof(h2w_kinds[0])) && h2w.count < H2W_MAXIMUM_WEAPONS; k++)
 	{

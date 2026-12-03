@@ -25,6 +25,7 @@ checked against the owner's shared.map). A bitmap's sequences at 0x3C
 
 #ifdef H2_LEVEL_INTERNAL
 
+#include "h2_map_source.h"
 #include "h2_hud.h"
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
@@ -927,7 +928,7 @@ H2_ALIGN static void h2h_make(struct build *build, struct h2h_sink *sink)
 	h2h.count = 0;
 	h2h.hud_count = 0;
 	h2h.cell_count = 0;
-	if (getenv("HALO_H2_NO_HUD") || !h2_cache_is_mcc(cache))
+	if (getenv("HALO_H2_NO_HUD") || !h2_map_source_supports(cache, _h2_map_subsystem_hud))
 		return;
 	unit_hud = h2v_tag_named(cache, 'nhdt', "ui\\hud\\masterchief");
 	if (unit_hud == NONE)

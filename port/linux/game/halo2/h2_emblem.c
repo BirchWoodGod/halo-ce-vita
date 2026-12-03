@@ -24,6 +24,7 @@ the decompilation (halo2-decomp, GPL-3.0-or-later):
 #include "cseries_windows.h"
 #include "h2_emblem.h"
 #include "emblem_net.h"
+#include "h2_map_source.h"
 #include "h2_cache.h"
 #include "h2_level.h"
 #include "player_cosmetics.h"
@@ -332,7 +333,7 @@ H2_ALIGN void h2_emblem_pack_make(char const *maps_directory)
 		h2_emblem.file = NULL;
 	}
 	h2_emblem.loaded = FALSE;
-	if (!(cache = h2_cache_open(maps_directory, "shared", why, sizeof(why))) || !h2_cache_is_mcc(cache))
+	if (!(cache = h2_cache_open(maps_directory, "shared", why, sizeof(why))) || !h2_map_source_supports(cache, _h2_map_subsystem_emblems))
 	{
 		platform_log("h2 emblems: NOT MADE (made again as the next Halo 2 level is resolved): shared.map cannot be read (%s)",
 			cache ? "not MCC's" : why);

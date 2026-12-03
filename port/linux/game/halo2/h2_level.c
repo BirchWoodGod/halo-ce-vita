@@ -48,6 +48,7 @@ lightmap scale below (HALO_H2_LIGHTMAP_SCALE, 4: lightmaps_begin).
 const char *cache_files_map_directory(void);
 #include "h2_bloom.h"
 #include "h2_scripts.h"
+#include "h2_map_source.h"
 #include "h2_cache.h"
 #include "h2_loading.h"
 #include "h2_biped.h"
@@ -1781,7 +1782,7 @@ H2_ALIGN static float *prt_read(struct build *build, unsigned long model, long s
 	reference = h2_cache_read32(cache, info + 0x34);
 	size = h2_cache_read32(cache, info + 0x38);
 	section_size = h2_cache_read32(cache, info + 0x3C);
-	if (h2_cache_is_mcc(cache) && reference != 0xFFFFFFFFUL && !(reference >> 30))
+	if (h2_map_source_has(cache, _h2_map_feature_resource_file_by_tag) && reference != 0xFFFFFFFFUL && !(reference >> 30))
 		reference |= (unsigned long)h2_cache_address_source(cache, info) << 30;
 	if (!size || reference == 0xFFFFFFFFUL || size > H2_SECTION_MAXIMUM_BYTES || section_size > size ||
 		!h2_cache_block(cache, info + 0x44, 16, &resource_count, &resources) || resource_count < 1)
@@ -1926,7 +1927,7 @@ H2_ALIGN static boolean section_read_made(struct build *build, unsigned long geo
 	reference = read32(g + 0x28);
 	size = read32(g + 0x2C);
 	/* (a shared map's tag's raw data is in that map) */
-	if (h2_cache_is_mcc(cache) && reference != 0xFFFFFFFFUL && !(reference >> 30))
+	if (h2_map_source_has(cache, _h2_map_feature_resource_file_by_tag) && reference != 0xFFFFFFFFUL && !(reference >> 30))
 		reference |= (unsigned long)h2_cache_address_source(cache, geometry) << 30;
 	section_size = read32(g + 0x30);
 	if (!size || reference == 0xFFFFFFFFUL || size > H2_SECTION_MAXIMUM_BYTES || section_size > size ||
@@ -2470,7 +2471,7 @@ H2_ALIGN static void world_ahead_begin(struct build *build, long bsp_count)
 	int made;
 
 	world_ahead_end();
-	if (bsp_count < 2 || !h2_cache_is_mcc(build->cache) || build->world_loading || getenv("HALO_H2_WORLD_INVENTORY") ||
+	if (bsp_count < 2 || !h2_map_source_supports(build->cache, _h2_map_subsystem_world_ahead) || build->world_loading || getenv("HALO_H2_WORLD_INVENTORY") ||
 		!h2_level_switch("HALO_H2_WORLD_AHEAD", TRUE))
 	{
 		return;
@@ -2591,9 +2592,9 @@ H2_ALIGN static void world_ahead_end(void)
 /* a bitmap tag's image (its block at 0x44): the Xbox's are 0x74 bytes,
 the pixels' reference at 0x1C and size at 0x34; MCC's 0xA8, at 0x38 and
 0x50 (textures.dat's) */
-#define IMAGE_SIZE(build) (h2_cache_is_mcc((build)->cache) ? 0xA8 : 0x74)
-#define IMAGE_REFERENCE(build) (h2_cache_is_mcc((build)->cache) ? 0x38 : 0x1C)
-#define IMAGE_BYTES(build) (h2_cache_is_mcc((build)->cache) ? 0x50 : 0x34)
+#define IMAGE_SIZE(build) (h2_map_source_layout((build)->cache)->bitmap_data_size)
+#define IMAGE_REFERENCE(build) (h2_map_source_layout((build)->cache)->bitmap_data_reference)
+#define IMAGE_BYTES(build) (h2_map_source_layout((build)->cache)->bitmap_data_bytes)
 
 H2_ALIGN static char const *tag_short_name(char const *path)
 {
@@ -2753,7 +2754,7 @@ H2_ALIGN static boolean bitmap_describe(struct build *build, long tag, struct bi
 	(cube_texel_expand): Triplicate's cubemap_triplicate_metal is y8, its
 	walls' and ladder's reflection left out without it, 0.6-0.7x the tag
 	test - cube_monochrome_wanted) */
-	if (read16(image + 0xA) == 2 && h2_cache_is_mcc(build->cache) &&
+	if (read16(image + 0xA) == 2 && h2_map_source_has(build->cache, _h2_map_feature_textures_dat) &&
 		(b->format == 14 || b->format == 15 || b->format == 16 || b->format == 10 || b->format == 11 ||
 			(b->format <= 3 && cube_monochrome_wanted())))
 	{
@@ -3521,7 +3522,7 @@ H2_ALIGN static unsigned char *image_pixels_top(struct build *build, long tag, u
 	unsigned long images;
 	unsigned char const *image;
 
-	if (tag == NONE || !h2_cache_is_mcc(build->cache) || !h2_cache_tag_get(build->cache, tag, &t) ||
+	if (tag == NONE || !h2_map_source_has(build->cache, _h2_map_feature_textures_dat) || !h2_cache_tag_get(build->cache, tag, &t) ||
 		!h2_cache_block(build->cache, t.address + 0x44, IMAGE_SIZE(build), &count, &images) || count < 1 ||
 		!(image = h2_cache_at(build->cache, images + IMAGE_SIZE(build) * (unsigned long)image_of(build, count), IMAGE_SIZE(build))))
 	{
@@ -5954,7 +5955,7 @@ H2_ALIGN static long bump_bitmap_make(struct build *build, long tag)
 	same, with or without the sidecar - its pixels the Halo 2 bump map's,
 	full size, as the PC tier's sidecar gives them (h2_texture_sidecar.c);
 	HALO_H2_BUMP_IN_FILE: P8 in the file at its size limit, as before) */
-	if ((build->multiplayer || build->bump_placeholder_models) && h2_cache_is_mcc(build->cache) && !getenv("HALO_H2_BUMP_IN_FILE") &&
+	if ((build->multiplayer || build->bump_placeholder_models) && h2_map_source_supports(build->cache, _h2_map_subsystem_bump_sidecar) && !getenv("HALO_H2_BUMP_IN_FILE") &&
 		h2_texture_sidecar_enabled())
 	{
 		unsigned char *flat;
@@ -9391,7 +9392,7 @@ plasma_done:;
 						the Vita's drawing unchanged - its pixels the PC tier's sidecar's
 						and its shader given it as the level loads there:
 						h2_texture_sidecar.c) */
-						else if (build->multiplayer && h2_cache_is_mcc(build->cache) && !getenv("HALO_H2_NO_BUMP") &&
+						else if (build->multiplayer && h2_map_source_supports(build->cache, _h2_map_subsystem_bump_sidecar) && !getenv("HALO_H2_NO_BUMP") &&
 							!getenv("HALO_H2_NO_SIDECAR_BUMP"))
 						{
 							unsigned char *flat = malloc(4 * 4 * 4);
@@ -9646,14 +9647,14 @@ H2_ALIGN static boolean lightmaps_begin(struct build *build)
 	PC's Halo 2 tier; 2.4 the nearest of 2.2-3 over ten maps' four spots
 	(mean abs diff 8.1 -> 5.5). HALO_H2_LIGHTMAP_SCALE/_GAMMA/_SATURATION/
 	_SHIFT set any) */
-	if (!scale && h2_cache_is_mcc(build->cache))
-		build->lightmap_scale = 2.4f;
+	if (!scale)
+		build->lightmap_scale = h2_map_source_layout(build->cache)->lightmap_scale;
 	build->lightmap_shift = getenv("HALO_H2_LIGHTMAP_SHIFT") ? atol(getenv("HALO_H2_LIGHTMAP_SHIFT")) :
 		h2_lighting_lightmap_shift();
 	build->lightmap_gamma = getenv("HALO_H2_LIGHTMAP_GAMMA") ? (float)atof(getenv("HALO_H2_LIGHTMAP_GAMMA")) :
-		h2_cache_is_mcc(build->cache) ? 1.6f : 1.0f;
+		h2_map_source_layout(build->cache)->lightmap_gamma;
 	build->lightmap_saturation = getenv("HALO_H2_LIGHTMAP_SATURATION") ?
-		(float)atof(getenv("HALO_H2_LIGHTMAP_SATURATION")) : h2_cache_is_mcc(build->cache) ? 1.3f : 1.0f;
+		(float)atof(getenv("HALO_H2_LIGHTMAP_SATURATION")) : h2_map_source_layout(build->cache)->lightmap_saturation;
 	if (build->lightmap_shift < 0 || build->lightmap_shift > 3)
 		build->lightmap_shift = 1;
 	if (!build->lightmap ||
@@ -10023,7 +10024,7 @@ matter. 03a spilled 24.6 MB of them to the card on the Vita.
 HALO_H2_ATLAS_TEXELS=1 keeps them */
 H2_ALIGN static boolean atlas_texels_kept(struct build *build)
 {
-	return build->world_loading || !world_from_map() || !h2_cache_is_mcc(build->cache) || getenv("HALO_H2_ATLAS_TEXELS");
+	return build->world_loading || !world_from_map() || !h2_map_source_supports(build->cache, _h2_map_subsystem_world_ahead) || getenv("HALO_H2_ATLAS_TEXELS");
 }
 
 /* a small page of that light, for an instance with no page of its own */
@@ -10671,7 +10672,7 @@ H2_ALIGN static struct placed_page *page_place(struct build *build, long page, l
 	h = (unsigned short)read16(image + 6);
 	if (w <= 0 || h <= 0 || w > LIGHTMAP_ATLAS || h > LIGHTMAP_ATLAS || (w & (w - 1)) || (h & (h - 1)))
 		return page_neutral(build);
-	if (h2_cache_is_mcc(build->cache))
+	if (h2_map_source_has(build->cache, _h2_map_feature_textures_dat))
 	{
 		/* (MCC: the page is 32-bit, linear, its colours themselves, BGRA:
 		decoded ahead at the atlas's size, with the next pages, on the
@@ -17727,7 +17728,7 @@ H2_ALIGN static void decorators_add(struct build *build)
 	short *saved_shaders = build->material_shader;
 	long saved_count = build->material_count;
 
-	if (getenv("HALO_H2_NO_DECORATORS") || !h2_cache_is_mcc(cache) ||
+	if (getenv("HALO_H2_NO_DECORATORS") || !h2_map_source_supports(cache, _h2_map_subsystem_decorators) ||
 		!h2_cache_tag_get(cache, h2_cache_scenario_tag(cache), &scenario) ||
 		!h2_cache_block(cache, build->sbsp + 0x234, 0x30, &grid_count, &grids) ||
 		!h2_cache_block(cache, scenario.address + 0x378, 8, &palette_count, &palette))
@@ -20671,7 +20672,7 @@ H2_ALIGN static boolean derived_band_shape(struct h2_cache *cache, struct derive
 	boolean reduced = FALSE;
 	struct build *build;
 
-	if (!cache || !h2_cache_is_mcc(cache) || recipe->kind_plus1 != _derived_recipe_plain + 1 || getenv("HALO_H2_NO_BANDS"))
+	if (!cache || !h2_map_source_supports(cache, _h2_map_subsystem_bands) || recipe->kind_plus1 != _derived_recipe_plain + 1 || getenv("HALO_H2_NO_BANDS"))
 		return FALSE;
 	derived_plain_bitmap(recipe, &b, &limit);
 	if (b.type != 0 || (b.format != 10 && b.format != 11) || b.width != b.height || b.width < 2 * DERIVED_BAND_TILE ||
@@ -21877,7 +21878,7 @@ H2_ALIGN static void bitmap_limit_dimensions(struct build const *build, struct b
 	}
 	if (reduced)
 		*reduced = FALSE;
-	if (h2_cache_is_mcc(build->cache) && b->type != 2 && !HALO_ENV_ONCE("HALO_H2_NO_PRESKIP"))
+	if (h2_map_source_has(build->cache, _h2_map_feature_textures_dat) && b->type != 2 && !HALO_ENV_ONCE("HALO_H2_NO_PRESKIP"))
 	{
 
 		while ((b->width > limit || b->height > limit) && b->width > 4 && b->height > 4 && b->mipmaps > 0)
@@ -21943,7 +21944,7 @@ H2_ALIGN static boolean bitmap_pixels_made(struct build *build, struct bitmap *b
 		bitmap_limit_dimensions(build, b, limit, &options, &reduced);
 		p = h2_cache_texture_read_window(build->cache, b->reference, b->size, &options, &got);
 		b->dat_skip = options.skip;
-		b->dat_straight = h2_cache_is_mcc(build->cache) && b->type != 2 && !reduced && b->format >= 14 && b->format <= 16;
+		b->dat_straight = h2_map_source_has(build->cache, _h2_map_feature_textures_dat) && b->type != 2 && !reduced && b->format >= 14 && b->format <= 16;
 	}
 	if (!p)
 	{
@@ -21951,7 +21952,7 @@ H2_ALIGN static boolean bitmap_pixels_made(struct build *build, struct bitmap *b
 			b->path, (unsigned)b->width, (unsigned)b->height, (int)b->format, (unsigned long)b->size, bytes_window_in_use / 1024);
 		return FALSE;
 	}
-	if (h2_cache_is_mcc(build->cache) && b->type == 2)
+	if (h2_map_source_has(build->cache, _h2_map_feature_textures_dat) && b->type == 2)
 	{
 		/* (an MCC cube: its levels largest first, each level the six
 		faces; this engine's: each face its levels, 128 bytes aligned) */
@@ -22026,7 +22027,7 @@ H2_ALIGN static boolean bitmap_pixels_made(struct build *build, struct bitmap *b
 		}
 		(void)k;
 	}
-	else if (h2_cache_is_mcc(build->cache))
+	else if (h2_map_source_has(build->cache, _h2_map_feature_textures_dat))
 	{
 		/* (MCC: its mips from the first that fits 512 a side (the entry
 		holds them largest first) - linear: the uncompressed ones swizzled
@@ -22542,7 +22543,7 @@ H2_ALIGN static boolean dat_any_predict(struct build *build, struct bitmap *b, u
 	unsigned long total = 0, got, skip = 0;
 
 	*bytes = 0;
-	if (!h2_cache_is_mcc(build->cache) || getenv("HALO_H2_NO_MIPS") || getenv("HALO_H2_NO_PRESKIP") || getenv("HALO_H2_FORCE_ALPHA"))
+	if (!h2_map_source_has(build->cache, _h2_map_feature_textures_dat) || getenv("HALO_H2_NO_MIPS") || getenv("HALO_H2_NO_PRESKIP") || getenv("HALO_H2_FORCE_ALPHA"))
 		return FALSE;
 	memset(&options, 0, sizeof(options));
 	bitmap_limit_dimensions(build, &c, limit, &options, &reduced);
@@ -22810,7 +22811,7 @@ H2_ALIGN static void sidecar_add(struct build *build, struct bitmap const *origi
 	unsigned char *p;
 	unsigned long got;
 
-	if ((!build->sidecar && !build->sidecar_direct) || original->pixels || !h2_cache_is_mcc(build->cache) || original->type == 2 ||
+	if ((!build->sidecar && !build->sidecar_direct) || original->pixels || !h2_map_source_supports(build->cache, _h2_map_subsystem_texture_sidecar) || original->type == 2 ||
 		(original->width <= limit && original->height <= limit) || maximum <= limit)
 	{
 		return;
@@ -22924,7 +22925,7 @@ H2_ALIGN static void sidecar_begin(struct build *build, char const *output_path)
 	char path[600];
 	unsigned char header[H2_TEXTURE_SIDECAR_HEADER_SIZE];
 
-	if (!h2_texture_sidecar_enabled() || !h2_cache_is_mcc(build->cache))
+	if (!h2_texture_sidecar_enabled() || !h2_map_source_supports(build->cache, _h2_map_subsystem_texture_sidecar))
 		return;
 	h2_texture_sidecar_path(output_path, path, sizeof(path) - 4);
 	strcat(path, ".tmp");
@@ -24034,7 +24035,7 @@ H2_ALIGN static long derived_pixels_let_go(struct build *build, struct level_sin
 	if (!from)
 		tails_held_bytes = 0;
 	if (sink->kind != _level_sink_direct || !build->direct_unverified ||
-		(at_load && !atoi(at_load)) || !h2_cache_is_mcc(build->cache) || build->multiplayer ||
+		(at_load && !atoi(at_load)) || !h2_map_source_has(build->cache, _h2_map_feature_textures_dat) || build->multiplayer ||
 		h2_caps_tier() != _h2_caps_tier_vita || getenv("HALO_H2_DERIVED_PIXELS_HELD"))
 		return build->bitmap_count;
 	for (i = from; i < build->bitmap_count; i++)
@@ -24467,6 +24468,7 @@ H2_ALIGN static boolean level_make(
 		build_fail(build, why);
 		goto done;
 	}
+	h2_map_source_log(build->cache);
 	/* (a direct level: no checks at every load unless verifying, and its
 	derived bitmaps described, not made, where their makers can) */
 	if (sink->kind == _level_sink_direct)
@@ -24478,7 +24480,7 @@ H2_ALIGN static boolean level_make(
 		without its checks - its tags compared with the file level's) */
 		build->direct_unverified = !(verify && atoi(verify) != 0) &&
 			!(check && !strcmp(check, "1") && !getenv("HALO_H2_CHECK_UNVERIFIED"));
-		build->describe_only = build->direct_unverified && (!derived || atoi(derived) != 0) && h2_cache_is_mcc(build->cache) &&
+		build->describe_only = build->direct_unverified && (!derived || atoi(derived) != 0) && h2_map_source_supports(build->cache, _h2_map_subsystem_described) &&
 			!getenv("HALO_H2_DESCRIBE_OFF");
 		/* (a make before that never loaded: its held tails not this one's) */
 		h2_texture_source_tails_drop_pending();
@@ -24542,7 +24544,7 @@ H2_ALIGN static boolean level_make(
 	}
 	/* (a campaign level: its other structure BSPs, gathered one by one - an
 	MCC map's, whose BSPs are tags as any; the Xbox's loads one at a time) */
-	if (campaign && h2_cache_is_mcc(build->cache) && !getenv("HALO_H2_FIRST_BSP_ONLY"))
+	if (campaign && h2_map_source_supports(build->cache, _h2_map_subsystem_campaign_bsps) && !getenv("HALO_H2_FIRST_BSP_ONLY"))
 	{
 		bsps_gather(build);
 		if (build->result->why[0])
@@ -24658,7 +24660,7 @@ H2_ALIGN static boolean level_make(
 	pixels the texture source's, made again at full size on demand) */
 	if (sink->kind == _level_sink_file)
 		;
-	else if (h2_texture_sidecar_enabled() && h2_cache_is_mcc(build->cache))
+	else if (h2_texture_sidecar_enabled() && h2_map_source_supports(build->cache, _h2_map_subsystem_texture_sidecar))
 	{
 		build->sidecar_direct = &dl;
 		build->sidecar_direct_refused = 0;
@@ -24745,9 +24747,9 @@ H2_ALIGN static boolean level_make(
 	/* (the direct level: both on unless set to 0 - its bitmaps' pixels then
 	served from textures.dat and made again on demand, not held) */
 	textures_from_dat = (getenv("HALO_H2_TEXTURES_FROM_DAT") ? atoi(getenv("HALO_H2_TEXTURES_FROM_DAT")) != 0 :
-		sink->kind == _level_sink_direct) && h2_cache_is_mcc(build->cache);
+		sink->kind == _level_sink_direct) && h2_map_source_has(build->cache, _h2_map_feature_textures_dat);
 	derived_at_load = (getenv("HALO_H2_DERIVED_AT_LOAD") ? atoi(getenv("HALO_H2_DERIVED_AT_LOAD")) != 0 :
-		sink->kind == _level_sink_direct) && h2_cache_is_mcc(build->cache);
+		sink->kind == _level_sink_direct) && h2_map_source_has(build->cache, _h2_map_feature_textures_dat);
 	/* (bigger ones stay in the level: made at a miss during play, their
 	making's own memory - a 2.7 MB water ripple atlas - is more than the
 	Vita's C heap has to spare then; HALO_H2_DERIVED_MAXIMUM_KB) */

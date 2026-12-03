@@ -29,6 +29,7 @@ Vita's shaders.pak lacks.
 #include "cseries.h"
 #include "h2_loading.h"
 #include "h2_level.h"
+#include "h2_map_source.h"
 #include "h2_cache.h"
 #include "math/real_math.h"
 #include "h2_campaign.h"
@@ -280,7 +281,7 @@ static unsigned char *h2l_image(struct h2_cache *cache, char const *name, long i
 	unsigned char const *header;
 	unsigned char *pixels, *decoded;
 
-	if (tag == NONE || !h2_cache_is_mcc(cache) || !h2_cache_tag_get(cache, tag, &t) ||
+	if (tag == NONE || !h2_map_source_supports(cache, _h2_map_subsystem_loading) || !h2_cache_tag_get(cache, tag, &t) ||
 		!h2_cache_block(cache, t.address + 0x44, 0xA8, &count, &images) || image >= count ||
 		!(header = h2_cache_at(cache, images + 0xA8 * (unsigned long)image, 0xA8)))
 	{

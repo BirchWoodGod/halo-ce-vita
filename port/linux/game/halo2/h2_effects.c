@@ -81,6 +81,7 @@ HALO_H2_EFFECTS_DEBUG=1 logs each one, and each emitter left out and why.
 
 #ifdef H2_LEVEL_INTERNAL
 
+#include "h2_map_source.h"
 #include "h2_particle_styles.h"
 #include "h2_lighting.h"
 #include <errno.h>
@@ -4531,7 +4532,7 @@ H2_ALIGN static void h2_effects_gather(struct build *build)
 	memset(&h2fx, 0, sizeof(h2fx));
 	h2fx.tier = h2_particle_style_tier();
 	h2fx_weather_tag_count = 0;
-	if (getenv("HALO_H2_NO_EFFECTS") || (setting && !strcmp(setting, "off")) || !h2_cache_is_mcc(build->cache))
+	if (getenv("HALO_H2_NO_EFFECTS") || (setting && !strcmp(setting, "off")) || !h2_map_source_supports(build->cache, _h2_map_subsystem_effects))
 		return;
 	h2fx.enabled = TRUE;
 	h2fx_purposes_gather(build);

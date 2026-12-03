@@ -39,6 +39,7 @@ the owner's shared.map; Assembly's Halo 2 plugins as a guide):
 #include "cseries.h"
 #include "h2_biped.h"
 #include "h2_animation.h"
+#include "h2_map_source.h"
 #include "h2_cache.h"
 #include "h3_animation.h"
 #include "h2_damage.h"
@@ -576,7 +577,7 @@ H2_ALIGN static unsigned char *bitmap_rgba(struct h2_cache *cache, long tag, uns
 	unsigned char *pixels, *out;
 	unsigned short format;
 
-	if (tag == NONE || !h2_cache_tag_get(cache, tag, &t) || !h2_cache_is_mcc(cache) ||
+	if (tag == NONE || !h2_cache_tag_get(cache, tag, &t) || !h2_map_source_has(cache, _h2_map_feature_textures_dat) ||
 		!h2_cache_block(cache, t.address + 0x44, 0xA8, &count, &images) || count < 1 ||
 		!(image = h2_cache_at(cache, images, 0xA8)))
 	{
@@ -779,7 +780,7 @@ H2_ALIGN static boolean bitmap_rgba_ok(struct h2_cache *cache, long tag, unsigne
 	unsigned short format;
 
 	*w = *h = 0;
-	if (tag == NONE || !h2_cache_tag_get(cache, tag, &t) || !h2_cache_is_mcc(cache) ||
+	if (tag == NONE || !h2_cache_tag_get(cache, tag, &t) || !h2_map_source_has(cache, _h2_map_feature_textures_dat) ||
 		!h2_cache_block(cache, t.address + 0x44, 0xA8, &count, &images) || count < 1 ||
 		!(image = h2_cache_at(cache, images, 0xA8)))
 	{
@@ -1089,7 +1090,7 @@ H2_ALIGN static boolean section_raw_read(struct h2_cache *cache, unsigned long s
 	reference = read32(g + 0x38);
 	size = read32(g + 0x3C);
 	section_size = read32(g + 0x40);
-	if (h2_cache_is_mcc(cache) && reference != 0xFFFFFFFFUL && !(reference >> 30))
+	if (h2_map_source_has(cache, _h2_map_feature_resource_file_by_tag) && reference != 0xFFFFFFFFUL && !(reference >> 30))
 		reference |= (unsigned long)h2_cache_address_source(cache, section) << 30;
 	if (!size || reference == 0xFFFFFFFFUL || size > H2_SECTION_MAXIMUM_BYTES || section_size > size ||
 		!h2_cache_block(cache, section + 0x48, 16, &resource_count, &resources))
@@ -4717,7 +4718,7 @@ H2_ALIGN void h2_bipeds_graphs_ahead_begin(
 	int made;
 
 	h2_bipeds_graphs_ahead_end();
-	if (!cache || !h2_cache_is_mcc(cache) || getenv("HALO_H2_NO_BIPEDS") || !h2_level_switch("HALO_H2_GRAPHS_AHEAD", TRUE))
+	if (!cache || !h2_map_source_supports(cache, _h2_map_subsystem_bipeds) || getenv("HALO_H2_NO_BIPEDS") || !h2_level_switch("HALO_H2_GRAPHS_AHEAD", TRUE))
 		return;
 	/* (only with room for them besides the make's: the graphs a mission's
 	bipeds have are 10 MB and more - made ahead into a heap with no room they
@@ -4839,7 +4840,7 @@ H2_ALIGN struct h2_bipeds *h2_bipeds_gather(
 	long tags = 0;
 	unsigned long heap_before = heap_in_use();
 
-	if (getenv("HALO_H2_NO_BIPEDS") || !h2_cache_is_mcc(host->cache))
+	if (getenv("HALO_H2_NO_BIPEDS") || !h2_map_source_supports(host->cache, _h2_map_subsystem_bipeds))
 		return NULL;
 	bipeds = calloc(1, sizeof(*bipeds));
 	if (!bipeds)

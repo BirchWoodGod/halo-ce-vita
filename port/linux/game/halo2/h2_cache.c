@@ -126,6 +126,9 @@ struct h2_cache
 	the shared maps' tags, which this map's table lists without data;
 	textures.dat, where the bitmaps' pixels are) */
 	boolean mcc;
+	/* (the Xbox's) its string ids: count, text bytes, the file offsets of
+	their offsets and of their text (header 0x164..0x170) */
+	unsigned long xbox_string_count, xbox_string_size, xbox_string_offsets, xbox_string_data;
 	unsigned char *whole;
 	unsigned long whole_size;
 	struct h2_cache *shared[H2_RESOURCE_FILES];
@@ -1409,6 +1412,10 @@ H2_ALIGN static struct h2_cache *cache_open_fresh(
 		goto failed;
 	}
 	memcpy(cache->name, header + 0x198, sizeof(cache->name) - 1);
+	cache->xbox_string_count = read_le32(header + 0x164);
+	cache->xbox_string_size = read_le32(header + 0x168);
+	cache->xbox_string_offsets = read_le32(header + 0x16C);
+	cache->xbox_string_data = read_le32(header + 0x170);
 	memcpy(cache->scenario, header + 0x1BC, sizeof(cache->scenario) - 1);
 	index_offset = read_le32(header + 0x10);
 	cache->index_size = read_le32(header + 0x14);
@@ -2875,8 +2882,31 @@ H2_ALIGN boolean h2_cache_string(
 	if (out_size < 1)
 		return FALSE;
 	out[0] = 0;
-	if (!cache->mcc || !id || id == 0xFFFFFFFFUL)
+	if (!id || id == 0xFFFFFFFFUL)
 		return FALSE;
+	if (!cache->mcc)
+	{
+		/* (the Xbox's: the table and the text read from the file - each
+		string ends with a 0, the last at the text's end) */
+		unsigned char word[4];
+
+		if (index >= cache->xbox_string_count || !cache->files[0] ||
+			cache->xbox_string_offsets > cache->file_sizes[0] - 4 * index - 4 ||
+			!file_read_at(cache->files[0], cache->xbox_string_offsets + 4 * index, word, 4))
+		{
+			return FALSE;
+		}
+		at = read_le32(word);
+		if (at >= cache->xbox_string_size || cache->xbox_string_data + at >= cache->file_sizes[0])
+			return FALSE;
+		n = cache->xbox_string_size - at < (unsigned long)out_size - 1 ? cache->xbox_string_size - at : (unsigned long)out_size - 1;
+		if (n > cache->file_sizes[0] - cache->xbox_string_data - at)
+			n = cache->file_sizes[0] - cache->xbox_string_data - at;
+		if (!file_read_at(cache->files[0], cache->xbox_string_data + at, (unsigned char *)out, n))
+			return FALSE;
+		out[n] = 0;
+		return out[0] != 0;
+	}
 	count = read_le32(cache->header_bytes + 0x30);
 	data = read_le32(cache->header_bytes + 0x34);
 	size = read_le32(cache->header_bytes + 0x38);

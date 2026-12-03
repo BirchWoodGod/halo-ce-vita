@@ -8,6 +8,7 @@ Halo 2's lighting on a converted Halo 2 level (h2_lighting.h).
 
 #include "cseries.h"
 #include "h2_lighting.h"
+#include "h2_map_source.h"
 #include "h2_cache.h"
 #include "math/real_math.h"
 #include "scenario/scenario.h"
@@ -297,7 +298,7 @@ static float *bucket_read(struct h2_cache *cache, unsigned long bucket, long *ve
 	reference = le32(g + 0x0C);
 	size = le32(g + 0x10);
 	section_size = le32(g + 0x14);
-	if (h2_cache_is_mcc(cache) && reference != 0xFFFFFFFFUL && !(reference >> 30))
+	if (h2_map_source_has(cache, _h2_map_feature_resource_file_by_tag) && reference != 0xFFFFFFFFUL && !(reference >> 30))
 		reference |= (unsigned long)h2_cache_address_source(cache, bucket) << 30;
 	if (!size || reference == 0xFFFFFFFFUL || size > 16 * 1024 * 1024 || section_size > size ||
 		!h2_cache_block(cache, bucket + 0x1C, 16, &resource_count, &resources))

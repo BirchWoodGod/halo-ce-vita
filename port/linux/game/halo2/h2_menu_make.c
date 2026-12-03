@@ -40,6 +40,7 @@ same tags):
 
 #ifdef H2_LEVEL_INTERNAL
 
+#include "h2_map_source.h"
 #include "h2_menu.h"
 
 void h2_level_folder_create(void);
@@ -2154,9 +2155,9 @@ H2_ALIGN unsigned char *h2_level_map_picture_read(char const *maps_directory, ch
 
 		h2m_multiplayer_level(level, words, sizeof(words), description, sizeof(description), &picture, &sort_order);
 	}
-	image_size = h2_cache_is_mcc(level) ? 0xA8 : 0x74;
-	image_reference = h2_cache_is_mcc(level) ? 0x38 : 0x1C;
-	image_bytes = h2_cache_is_mcc(level) ? 0x50 : 0x34;
+	image_size = h2_map_source_layout(level)->bitmap_data_size;
+	image_reference = h2_map_source_layout(level)->bitmap_data_reference;
+	image_bytes = h2_map_source_layout(level)->bitmap_data_bytes;
 	if (picture == NONE || !h2_cache_tag_get(level, picture, &t) || !h2_cache_block(level, t.address + 0x44, image_size, &count, &images) ||
 		count < 1 || !(header = h2_cache_at(level, images, image_size)))
 	{
