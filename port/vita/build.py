@@ -171,10 +171,22 @@ CONSOLE_FEATURES = [
     # made from changed: the same matrices (overrides/source/objects/objects.c
     # until upstream has it)
     "-DHALO_CONSOLE_STATIC_SCENERY",
-    # the collision tests' caches (#1620, #1624: overrides until merged): a
+    # the collision tests' caches (upstream: #1620, #1624, #1557, #2136): a
     # location's weather and water from a table by cluster, sound
-    # obstruction rays that stop at the first hit and reuse a repeated ray
+    # obstruction rays that stop at the first hit and reuse a repeated ray,
+    # a cluster's object lists and types kept, the particles' point leaf cache
     "-DHALO_CONSOLE_COLLISION_CACHES",
+    # a BSP lens flare marker's direction and definition kept once made (#2139)
+    "-DHALO_CONSOLE_RENDER_CACHES",
+    # an ADPCM stream decoded by the mixer as it plays (#2138)
+    "-DHALO_CONSOLE_DECODE_IN_MIXER",
+    # the saves' CRC by slices of 8, profiles written whole and held in
+    # memory (#2140)
+    "-DHALO_CONSOLE_SAFE_SAVES",
+    # the dynamic lights' and shadows' passes scissored to their screen box
+    # (#2171: platform/d3d8_gxm.c's halo_d3d_scissor); the late sky (#2180)
+    # is not carried out by this device yet, so the sky is drawn first
+    "-DHALO_CONSOLE_FILL_SAVERS",
     # the Xbox's own particle limit (1024: its pool holds no more)
     "'-DHALO_CONSOLE_PARTICLE_LIMIT=\"1024\"'",
     # a model's parts share what they can, and set the states every part

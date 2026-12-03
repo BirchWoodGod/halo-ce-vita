@@ -804,9 +804,25 @@ void halo_d3d_sky_depth(int on)
 	device_sky_depth = on != 0;
 }
 
+/* (the game's HALO_CONSOLE_FILL_SAVERS late sky, render.c: the scene's
+draws mark the pixels they colour in a stencil bit and the sky colours the
+others. Not carried out here yet - this device's sky-depth draws above are
+the older depth test, which far terrain at the far plane defeats - so the
+game draws the sky first, as before; the gate's light and shadow scissors
+are this device's, halo_d3d_scissor) */
 int halo_d3d_sky_late_supported(void)
 {
-	return 1;
+	return 0;
+}
+
+void halo_d3d_sky_late(int phase)
+{
+	(void)phase;
+}
+
+void halo_d3d_sky_box(const float *rectangle)
+{
+	(void)rectangle;
 }
 
 void halo_d3d_scissor(const float *rectangle)

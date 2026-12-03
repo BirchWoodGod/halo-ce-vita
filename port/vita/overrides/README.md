@@ -1,13 +1,11 @@
 # Overrides of the game's files
 
-**The submodule's pin.** Until ChupathingyCE/chupathingyce#1549
-(`HALO_CONSOLE_WINDOW_LOW`, the Vita's block in `halo_console_features.h`) is
-merged, `chupathingyce` is pinned to a local merge of that pull request's
-branch, `console-window-low`, with `main` (branch `vita-perf2-base`: main of
-Nov 21, dd64ad420), which only a local clone has. Once it merges, repin to
-`main` (`git -C chupathingyce checkout <main's commit>`, then commit the new
-pin). That change is not kept here as an override: the translated layout
-needs it in every unit.
+**The submodule's pin.** `chupathingyce` is pinned to a local branch,
+`birchwood-vita-perf-sub-chupathingy`: upstream main (94a78833e, Dec 2) with
+the Vita's console commits not yet upstream (the tick beside the render, the
+Guide and overlay on consoles, the consoles' HTTPS game list, the model
+parts, the mixer's blocks, the system keyboard, the map search) and the open
+pull requests #2140 and #2180 merged in.
 
 Fixes the Vita needs in the game itself (the `chupathingyce` submodule), each
 kept here as a whole copy of the fixed file until upstream has it, laid out
@@ -45,16 +43,6 @@ objects step 1-2 ms a tick less. Upstream PR candidate, prepared:
 "Consoles: a still prop's node matrices kept when nothing they are made from
 changed" (branch `birchwood-console-static-scenery`).
 
-## source/physics/collisions.c, collisions.h, source/scenario/scenario.c, scenario.h, wind.c, source/sound/game_sound.c, source/units/units.c, source/structures/structure_render.c
-
-Four pull requests open upstream, from Halo CE Vita's work, merged together
-as they will be: #1624 (sound obstruction rays stop at the first hit and
-reuse a repeated ray) and #1620 (a location's weather and water from a table
-by cluster), both `HALO_CONSOLE_COLLISION_CACHES`, on in `build.py`; #1626 (a
-unit's illumination refreshed only for its debug line); #1583 (the structure
-render's surface lists sorted inline, the visible bits walked by set bit).
-Each file goes when its pull request is merged.
-
 ## port/linux/src/port_config.c
 
 The Vita's own settings (a `HALO_VITA_CONSOLE` block: the lines drawn,
@@ -63,7 +51,8 @@ its default for `tuning.object_cull_pixels` (8, Halo CE Vita's). Its rows are
 the port's (`tools/vita_menus.py`). Upstream PR candidate, prepared:
 "Settings: the Vita's own, for its port's rows" (branch
 `birchwood-vita-settings-rows`). The structure culling default this file
-held before is upstream now (#1572).
+held before is upstream now (#1572). The collision overrides (#1620, #1624),
+#1626 and #1583 went when upstream merged them.
 
 ## port/linux/src/xiso.c, xiso.h
 
