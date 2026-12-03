@@ -323,6 +323,7 @@ struct h3s_squad
 	short first_objective;  /* (the scenario's) */
 	boolean named;          /* (some script's ai_place names it) */
 	boolean created;        /* its encounter was created at least once in the mission */
+	boolean migrate_pending; /* (its objective's places not on the loaded BSP's ground: tried again as another comes in) */
 };
 
 enum
@@ -837,7 +838,10 @@ static void squad_migrate(long squad, short objective, char const *who)
 		}
 		if (on_ground < 1)
 		{
-			run_event("migrate", "%s to %s (%s): none of its %ld places in this BSP", q->name, h3s.objective_names[objective], who, count);
+			if (!q->migrate_pending)
+				run_event("migrate", "%s to %s (%s): none of its %ld places in this BSP (tried again as another comes in)", q->name,
+					h3s.objective_names[objective], who, count);
+			q->migrate_pending = TRUE;
 			return;
 		}
 		step = on_ground > room ? on_ground / room : 1;
@@ -869,6 +873,7 @@ static void squad_migrate(long squad, short objective, char const *who)
 	}
 	if (written < 1)
 		return;
+	q->migrate_pending = FALSE;
 	h3s.migrations++;
 	run_event("migrate", "%s to %s (%s): %ld firing positions about %.1f %.1f %.1f", q->name, h3s.objective_names[objective], who, written,
 		centre[0] / written, centre[1] / written, centre[2] / written);
@@ -2482,6 +2487,11 @@ static void parts_deferred_place(void)
 	if (installed == last_installed && (h3s.clock % 30) != 0)
 		return;
 	last_installed = installed;
+	for (i = 0; installed != NONE && i < h3s.squad_count; i++)
+	{
+		if (h3s.squads[i].migrate_pending && h3s.squads[i].placed)
+			squad_migrate(i, h3s.squads[i].objective, "its places came in");
+	}
 	for (i = 0; installed != NONE && i < h3s.squad_count; i++)
 	{
 		struct h3s_squad *s = &h3s.squads[i];
