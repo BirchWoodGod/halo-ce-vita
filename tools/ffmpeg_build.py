@@ -160,6 +160,9 @@ def main():
                  # codec id)
                  "--enable-demuxer=bink",
                  "--enable-decoder=bink,binkaudio_dct,binkaudio_rdft",
+                 # (Halo 3 mode: the Xbox 360's sounds are XMA2 - wmapro's
+                 # decoders, LGPL; halo3 branch only, droppable)
+                 "--enable-decoder=xma1,xma2",
                  "--enable-protocol=file", "--enable-swscale", "--enable-swresample",
                  # (clips, port/linux/src/capture_clips.c: the MP4 muxer, AAC for
                  # the sound and MPEG-4 Part 2 for the picture where the system
