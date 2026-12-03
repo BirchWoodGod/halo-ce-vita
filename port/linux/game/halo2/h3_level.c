@@ -5731,9 +5731,526 @@ H3_ALIGN static void pathfinding_write(struct region *r, unsigned long root, uns
 	platform_log("h3 level: pathfinding: %ld of %ld surfaces walkable (%ld steps' risers)", walkable, surface_count, risers);
 }
 
+
+/* ---------- private code: instanced collision merged into the level's BSP
+
+The instanced geometry kinds with collision that no scenery or machine slot
+holds (the engine's palettes keep 100 kinds each, and its bipeds pass
+through light fixtures) have their collision merged into the level's own
+collision BSP: each placement's BSP (translated: those turned or scaled are
+left as they are) is put in the place of every empty leaf of the level's
+that its bounding sphere reaches, its leaves given that leaf's 2D
+references after their own and that leaf's cluster - solid where either is
+solid. Built in ODST's large layout (32-bit indices: collision_convert's
+large path), the level's arrays first. HALO_H3_COLLISION_MERGE=0: not. */
+
+struct object_key;
+H3_ALIGN static struct collision_bsp const *key_collision(struct build const *build, struct object_key const *key);
+H3_ALIGN static unsigned long slot_group(long slot);
+
+struct merged_bsp
+{
+	struct collision_bsp bsp;   /* large */
+	long level_nodes;           /* the level's own nodes: the first ones */
+	long capacity[8];
+	short *leaf_cluster;
+	long leaf_cluster_capacity;
+};
+
+static unsigned long const merge_sizes[8] = { 12, 16, 8, 8, 20, 16, 24, 20 };
+
+H3_ALIGN static unsigned char *merge_add(struct merged_bsp *m, int k, long count)
+{
+	unsigned char *at;
+
+	if (m->bsp.counts[k] + count > m->capacity[k])
+	{
+		long want = m->capacity[k] ? m->capacity[k] : 1024;
+		unsigned char *grown;
+
+		while (want < m->bsp.counts[k] + count)
+			want *= 2;
+		grown = realloc(m->bsp.arrays[k], (size_t)want * merge_sizes[k]);
+		if (!grown)
+			return NULL;
+		m->bsp.arrays[k] = grown;
+		m->capacity[k] = want;
+	}
+	at = m->bsp.arrays[k] + merge_sizes[k] * (unsigned long)m->bsp.counts[k];
+	memset(at, 0, (size_t)count * merge_sizes[k]);
+	m->bsp.counts[k] += count;
+	return at;
+}
+
+#define MERGE_FLAG16(v) (((unsigned long)(v) & 0x8000) ? (0x80000000UL | ((unsigned long)(v) & 0x7FFF)) : ((unsigned long)(v) & 0x7FFF))
+#define MERGE_INDEX16(v) ((unsigned short)(v) == 0xFFFF ? 0xFFFFFFFFUL : (unsigned long)(unsigned short)(v))
+#define MERGE_CHILD24(v) ((v) == 0xFFFFFFUL ? 0xFFFFFFFFUL : ((v) & 0x800000UL) ? (0x80000000UL | ((v) & 0x7FFFFFUL)) : (v))
+/* an index of the large layout moved by base (none and flags kept) */
+#define MERGE_MOVE(v, flagged_base, base) ((v) == 0xFFFFFFFFUL ? (v) : ((v) & 0x80000000UL) ? \
+	(0x80000000UL | (((v) & 0x7FFFFFFFUL) + (flagged_base))) : (v) + (base))
+
+/* a point of a placement's (matrix: forward, left, up, position, scale - an
+instance's) in the world */
+H3_ALIGN static void merge_point(float const *x, float const p[3], float out[3])
+{
+	int j;
+
+	for (j = 0; j < 3; j++)
+		out[j] = x[9 + j] + x[12] * (p[0] * x[j] + p[1] * x[3 + j] + p[2] * x[6 + j]);
+}
+
+/* a BSP (normal or large) appended to m in the large layout, placed by
+matrix (an instance's; NULL: as it is): its planes, vertices and 2D nodes
+(each 2D tree through the affine map its plane's projection takes before
+and after the placing); its index bases into base[8]. Its leaves and 3D
+nodes appended too (the level's, as they are; a piece's are copied again
+for each leaf it is put in: merge_put) */
+H3_ALIGN static boolean merge_append(struct merged_bsp *m, struct collision_bsp const *b, float const *matrix, long base[8])
+{
+	static short const mappings[3][2][2] = { { { 2, 1 }, { 1, 2 } }, { { 0, 2 }, { 2, 0 } }, { { 1, 0 }, { 0, 1 } } };
+	long i, k;
+	unsigned char *o;
+	float *map2d = NULL;   /* each 2D node's: a b c d (the inverse transpose), e f (the origin) */
+	unsigned char *mapped = NULL;
+
+	for (k = 0; k < 8; k++)
+		base[k] = m->bsp.counts[k];
+	/* (a large one - the level's, ODST's - as it is) */
+	if (b->large)
+	{
+		for (k = 0; k < 8; k++)
+		{
+			if (b->counts[k] && !(o = merge_add(m, (int)k, b->counts[k])))
+				return FALSE;
+			if (b->counts[k])
+				memcpy(o, b->arrays[k], (size_t)b->counts[k] * merge_sizes[k]);
+		}
+		return TRUE;
+	}
+	/* (the 2D nodes' maps, by the reference that reaches them) */
+	if (matrix && b->counts[4])
+	{
+		map2d = calloc((size_t)b->counts[4] * 6 + 6, sizeof(float));
+		mapped = calloc((size_t)b->counts[4] + 1, 1);
+		for (i = 0; map2d && mapped && i < b->counts[3]; i++)
+		{
+			unsigned char const *reference = b->arrays[3] + 4 * i;
+			unsigned short designator = (unsigned short)read16(reference), root = (unsigned short)read16(reference + 2), stack[256];
+			unsigned char const *plane;
+			float n[3], nn[3], d, q[3][3], w[3][3], uv[3][2], a[4], det, inverse[4];
+			int axis, sign, axis2, sign2, depth = 0, c, j;
+			short const *m0, *m1;
+
+			if ((designator & 0x7FFF) >= b->counts[1] || (root & 0x8000))
+				continue;
+			plane = b->arrays[1] + 16 * (designator & 0x7FFF);
+			for (k = 0; k < 3; k++)
+				n[k] = readf(plane + 4 * k);
+			d = readf(plane + 12);
+			axis = fabsf(n[2]) >= fabsf(n[1]) && fabsf(n[2]) >= fabsf(n[0]) ? 2 : fabsf(n[1]) >= fabsf(n[0]) ? 1 : 0;
+			sign = (n[axis] > 0.0f) != ((designator & 0x8000) != 0);
+			m0 = mappings[axis][sign];
+			for (j = 0; j < 3; j++)
+				nn[j] = n[0] * matrix[j] + n[1] * matrix[3 + j] + n[2] * matrix[6 + j];
+			axis2 = fabsf(nn[2]) >= fabsf(nn[1]) && fabsf(nn[2]) >= fabsf(nn[0]) ? 2 : fabsf(nn[1]) >= fabsf(nn[0]) ? 1 : 0;
+			sign2 = (nn[axis2] > 0.0f) != ((designator & 0x8000) != 0);
+			m1 = mappings[axis2][sign2];
+			/* three points of the plane: (u, v) = (0, 0), (1, 0), (0, 1) */
+			for (c = 0; c < 3; c++)
+			{
+				float u = c == 1 ? 1.0f : 0.0f, v = c == 2 ? 1.0f : 0.0f;
+
+				q[c][m0[0]] = u;
+				q[c][m0[1]] = v;
+				q[c][axis] = (d - n[m0[0]] * u - n[m0[1]] * v) / n[axis];
+				merge_point(matrix, q[c], w[c]);
+				uv[c][0] = w[c][m1[0]];
+				uv[c][1] = w[c][m1[1]];
+			}
+			/* (u', v') = A (u, v) + o */
+			a[0] = uv[1][0] - uv[0][0];
+			a[1] = uv[2][0] - uv[0][0];
+			a[2] = uv[1][1] - uv[0][1];
+			a[3] = uv[2][1] - uv[0][1];
+			det = a[0] * a[3] - a[1] * a[2];
+			if (fabsf(det) < 1e-12f)
+				continue;
+			/* a line (i j) . x = c becomes (A^-T (i j)) . x' = c + (A^-T (i j)) . o */
+			inverse[0] = a[3] / det;
+			inverse[1] = -a[2] / det;
+			inverse[2] = -a[1] / det;
+			inverse[3] = a[0] / det;
+			stack[depth++] = root;
+			while (depth > 0)
+			{
+				unsigned short node = stack[--depth];
+				unsigned char const *n2;
+
+				if ((node & 0x8000) || node >= b->counts[4] || mapped[node])
+					continue;
+				mapped[node] = 1;
+				for (c = 0; c < 4; c++)
+					map2d[6 * node + c] = inverse[c];
+				map2d[6 * node + 4] = uv[0][0];
+				map2d[6 * node + 5] = uv[0][1];
+				n2 = b->arrays[4] + 16 * node;
+				for (c = 0; c < 2; c++)
+				{
+					unsigned short child = (unsigned short)read16(n2 + 12 + 2 * c);
+
+					if (!(child & 0x8000) && depth < 256)
+						stack[depth++] = child;
+				}
+			}
+		}
+	}
+	/* 3D nodes (the level's: as they are; a piece's are copied per leaf) */
+	if (b->counts[0] && !(o = merge_add(m, 0, b->counts[0])))
+		goto failed;
+	for (i = 0; i < b->counts[0]; i++)
+	{
+		unsigned char const *n = b->arrays[0] + 8 * i;
+		unsigned long back = n[2] | (n[3] << 8) | ((unsigned long)n[4] << 16), front = n[5] | (n[6] << 8) | ((unsigned long)n[7] << 16);
+
+		write32(o + 12 * i, (unsigned long)(unsigned short)read16(n) + base[1]);
+		write32(o + 12 * i + 4, MERGE_MOVE(MERGE_CHILD24(back), base[2], base[0]));
+		write32(o + 12 * i + 8, MERGE_MOVE(MERGE_CHILD24(front), base[2], base[0]));
+	}
+	if (b->counts[1] && !(o = merge_add(m, 1, b->counts[1])))
+		goto failed;
+	for (i = 0; i < b->counts[1]; i++)
+	{
+		unsigned char const *p = b->arrays[1] + 16 * i;
+
+		memcpy(o + 16 * i, p, 16);
+		if (matrix)
+		{
+			float n[3], nn[3], length;
+			int j;
+
+			for (k = 0; k < 3; k++)
+				n[k] = readf(p + 4 * k);
+			for (j = 0; j < 3; j++)
+				nn[j] = n[0] * matrix[j] + n[1] * matrix[3 + j] + n[2] * matrix[6 + j];
+			length = sqrtf(nn[0] * nn[0] + nn[1] * nn[1] + nn[2] * nn[2]);
+			if (length > 1e-6f)
+			{
+				for (j = 0; j < 3; j++)
+					nn[j] /= length;
+			}
+			for (j = 0; j < 3; j++)
+				writef(o + 16 * i + 4 * j, nn[j]);
+			writef(o + 16 * i + 12, readf(p + 12) * matrix[12] + nn[0] * matrix[9] + nn[1] * matrix[10] + nn[2] * matrix[11]);
+		}
+	}
+	if (b->counts[2] && !(o = merge_add(m, 2, b->counts[2])))
+		goto failed;
+	for (i = 0; i < b->counts[2]; i++)
+	{
+		unsigned char const *l = b->arrays[2] + 8 * i;
+
+		write16(o + 8 * i, read16(l) & 1);
+		write16(o + 8 * i + 2, read16(l + 2));
+		write32(o + 8 * i + 4, read32(l + 4) + base[3]);
+	}
+	if (b->counts[3] && !(o = merge_add(m, 3, b->counts[3])))
+		goto failed;
+	for (i = 0; i < b->counts[3]; i++)
+	{
+		unsigned char const *f = b->arrays[3] + 4 * i;
+		unsigned long plane = MERGE_FLAG16(read16(f)), node = MERGE_FLAG16(read16(f + 2));
+
+		write32(o + 8 * i, (plane & 0x80000000UL) | ((plane & 0x7FFFFFFFUL) + base[1]));
+		write32(o + 8 * i + 4, MERGE_MOVE(node, base[5], base[4]));
+	}
+	if (b->counts[4] && !(o = merge_add(m, 4, b->counts[4])))
+		goto failed;
+	for (i = 0; i < b->counts[4]; i++)
+	{
+		unsigned char const *n = b->arrays[4] + 16 * i;
+
+		memcpy(o + 20 * i, n, 12);
+		if (map2d && mapped[i])
+		{
+			float const *t = map2d + 6 * i;
+			float a = readf(n), b2 = readf(n + 4), c = readf(n + 8);
+			float a2 = t[0] * a + t[1] * b2, b3 = t[2] * a + t[3] * b2, length = sqrtf(a2 * a2 + b3 * b3);
+			float c2 = c + a2 * t[4] + b3 * t[5];
+
+			if (length > 1e-9f)
+			{
+				writef(o + 20 * i, a2 / length);
+				writef(o + 20 * i + 4, b3 / length);
+				writef(o + 20 * i + 8, c2 / length);
+			}
+		}
+		write32(o + 20 * i + 12, MERGE_MOVE(MERGE_FLAG16(read16(n + 12)), base[5], base[4]));
+		write32(o + 20 * i + 16, MERGE_MOVE(MERGE_FLAG16(read16(n + 14)), base[5], base[4]));
+	}
+	if (b->counts[5] && !(o = merge_add(m, 5, b->counts[5])))
+		goto failed;
+	for (i = 0; i < b->counts[5]; i++)
+	{
+		unsigned char const *f = b->arrays[5] + 12 * i;
+		unsigned long plane = MERGE_FLAG16(read16(f));
+
+		write32(o + 16 * i, (plane & 0x80000000UL) | ((plane & 0x7FFFFFFFUL) + base[1]));
+		write32(o + 16 * i + 4, MERGE_MOVE(MERGE_INDEX16(read16(f + 2)), 0, base[6]));
+		write16(o + 16 * i + 8, read16(f + 4));
+		write16(o + 16 * i + 10, read16(f + 6));
+		write16(o + 16 * i + 12, read16(f + 8));
+		o[16 * i + 14] = f[10];
+	}
+	if (b->counts[6] && !(o = merge_add(m, 6, b->counts[6])))
+		goto failed;
+	for (i = 0; i < b->counts[6]; i++)
+	{
+		unsigned char const *e = b->arrays[6] + 12 * i;
+
+		for (k = 0; k < 6; k++)
+		{
+			unsigned long v = MERGE_INDEX16(read16(e + 2 * k));
+
+			write32(o + 24 * i + 4 * k, v == 0xFFFFFFFFUL ? v : v + (k < 2 ? base[7] : k < 4 ? base[6] : base[5]));
+		}
+	}
+	if (b->counts[7] && !(o = merge_add(m, 7, b->counts[7])))
+		goto failed;
+	for (i = 0; i < b->counts[7]; i++)
+	{
+		unsigned char const *v = b->arrays[7] + 16 * i;
+		unsigned long first = MERGE_INDEX16(read16(v + 12)), sink = MERGE_INDEX16(read16(v + 14));
+
+		if (matrix)
+		{
+			float p[3], w[3];
+
+			for (k = 0; k < 3; k++)
+				p[k] = readf(v + 4 * k);
+			merge_point(matrix, p, w);
+			for (k = 0; k < 3; k++)
+				writef(o + 20 * i + 4 * k, w[k]);
+		}
+		else
+		{
+			for (k = 0; k < 3; k++)
+				writef(o + 20 * i + 4 * k, readf(v + 4 * k));
+		}
+		write32(o + 20 * i + 12, first == 0xFFFFFFFFUL ? first : first + base[6]);
+		write32(o + 20 * i + 16, sink == 0xFFFFFFFFUL ? sink : sink + base[7]);
+	}
+	free(map2d);
+	free(mapped);
+	return TRUE;
+
+failed:
+	free(map2d);
+	free(mapped);
+	return FALSE;
+}
+
+/* a piece (appended at base, its root node there) put in the place of the
+level's leaf child (a node's child word at child_at): its nodes copied, its
+leaves new ones of its own 2D references then the level's leaf's; its
+leaves' cluster the leaf's */
+H3_ALIGN static boolean merge_put(struct merged_bsp *m, long base[8], long node_count, long leaf_count, unsigned long child_at,
+	unsigned long level_leaf, short cluster)
+{
+	long first_node = m->bsp.counts[0], first_leaf = m->bsp.counts[2], i;
+	unsigned char *o, *leaves;
+	unsigned long level_ref_count, level_first_ref;
+
+	if (!node_count || level_leaf >= (unsigned long)m->bsp.counts[2])
+		return FALSE;
+	level_ref_count = (unsigned short)read16(m->bsp.arrays[2] + 8 * level_leaf + 2);
+	level_first_ref = read32(m->bsp.arrays[2] + 8 * level_leaf + 4);
+	if (!(o = merge_add(m, 0, node_count)))
+		return FALSE;
+	for (i = 0; i < node_count; i++)
+	{
+		unsigned char const *n = m->bsp.arrays[0] + 12 * (base[0] + i);
+		int c;
+
+		write32(o + 12 * i, read32(n));
+		for (c = 0; c < 2; c++)
+		{
+			unsigned long child = read32(n + 4 + 4 * c);
+
+			if (child != 0xFFFFFFFFUL && (child & 0x80000000UL))
+				child = 0x80000000UL | ((child & 0x7FFFFFFFUL) - base[2] + first_leaf);
+			else if (child != 0xFFFFFFFFUL)
+				child = child - base[0] + first_node;
+			write32(o + 12 * i + 4 + 4 * c, child);
+		}
+	}
+	if (!(leaves = merge_add(m, 2, leaf_count)))
+		return FALSE;
+	for (i = 0; i < leaf_count; i++)
+	{
+		unsigned char const *piece = m->bsp.arrays[2] + 8 * (base[2] + i);
+		unsigned long count = (unsigned short)read16(piece + 2), first = read32(piece + 4), k;
+		unsigned char *refs, *l = m->bsp.arrays[2] + 8 * (first_leaf + i);
+
+		if (!(refs = merge_add(m, 3, (long)(count + level_ref_count))))
+			return FALSE;
+		l = m->bsp.arrays[2] + 8 * (first_leaf + i);
+		piece = m->bsp.arrays[2] + 8 * (base[2] + i);
+		for (k = 0; k < count; k++)
+			memcpy(refs + 8 * k, m->bsp.arrays[3] + 8 * (first + k), 8);
+		for (k = 0; k < level_ref_count; k++)
+			memcpy(refs + 8 * (count + k), m->bsp.arrays[3] + 8 * (level_first_ref + k), 8);
+		write16(l, (read16(piece) | read16(m->bsp.arrays[2] + 8 * level_leaf)) & 1);
+		write16(l + 2, (short)(count + level_ref_count));
+		write32(l + 4, (unsigned long)(m->bsp.counts[3] - (long)(count + level_ref_count)));
+	}
+	if (m->bsp.counts[2] > m->leaf_cluster_capacity)
+	{
+		long want = m->bsp.counts[2] * 2;
+		short *grown = realloc(m->leaf_cluster, (size_t)want * sizeof(short));
+
+		if (!grown)
+			return FALSE;
+		m->leaf_cluster = grown;
+		m->leaf_cluster_capacity = want;
+	}
+	for (i = 0; i < leaf_count; i++)
+		m->leaf_cluster[first_leaf + i] = cluster;
+	/* (the level's node now leads to the piece's root) */
+	write32(m->bsp.arrays[0] + child_at, (unsigned long)first_node);
+	return TRUE;
+}
+
+/* the level's leaves a sphere reaches: each one's parent's child word */
+H3_ALIGN static void merge_reach(struct merged_bsp const *m, unsigned long node, float const centre[3], float radius,
+	unsigned long *children, long *count, long most, int depth)
+{
+	unsigned char const *n;
+	unsigned char const *plane;
+	float d;
+	int c;
+
+	if (depth > 256 || node >= (unsigned long)m->bsp.counts[0] || *count >= most)
+		return;
+	n = m->bsp.arrays[0] + 12 * node;
+	plane = m->bsp.arrays[1] + 16 * (read32(n) & 0x7FFFFFFFUL);
+	d = readf(plane) * centre[0] + readf(plane + 4) * centre[1] + readf(plane + 8) * centre[2] - readf(plane + 12);
+	for (c = 0; c < 2; c++)
+	{
+		unsigned long child = read32(n + 4 + 4 * c);
+
+		/* (back 0, front 1) */
+		if ((c == 0 && d > radius) || (c == 1 && d < -radius))
+			continue;
+		if (child == 0xFFFFFFFFUL)
+			continue;
+		if (child & 0x80000000UL)
+		{
+			if (*count < most)
+				children[(*count)++] = 12 * node + 4 + 4 * (unsigned long)c;
+		}
+		/* (the level's own nodes alone: a piece is not put into another's
+		leaves - where two overlap, the first one's stands - so that the
+		pieces' copies add up, not multiply) */
+		else if (child < (unsigned long)m->level_nodes)
+			merge_reach(m, child, centre, radius, children, count, most, depth + 1);
+	}
+}
+
+/* the merged BSP made (FALSE: none - nothing to merge, or the switch off) */
+H3_ALIGN static boolean collision_merge(struct build *build, struct merged_bsp *m)
+{
+	long i, merged = 0, places = 0;
+	long base[8];
+	char const *setting = getenv("HALO_H3_COLLISION_MERGE");
+	unsigned long *children = NULL;
+
+	memset(m, 0, sizeof(*m));
+	if ((setting && !atoi(setting)) || !build->collision.counts[0])
+		return FALSE;
+	for (i = 0; i < build->instance_count; i++)
+	{
+		struct instance const *instance = &build->instances[i];
+
+		if (instance->key != NONE && build->keys[instance->key].definition >= 0 && build->keys[instance->key].slot != NONE &&
+			slot_group(build->keys[instance->key].slot) == 'lifi' && key_collision(build, &build->keys[instance->key]))
+		{
+			break;
+		}
+	}
+	if (i == build->instance_count)
+		return FALSE;
+	if (!merge_append(m, &build->collision, NULL, base))
+		goto failed;
+	m->level_nodes = m->bsp.counts[0];
+	m->leaf_cluster_capacity = m->bsp.counts[2] + 1024;
+	m->leaf_cluster = calloc((size_t)m->leaf_cluster_capacity, sizeof(short));
+	children = malloc(4096 * sizeof(*children));
+	if (!m->leaf_cluster || !children)
+		goto failed;
+	for (i = 0; i < m->bsp.counts[2]; i++)
+		m->leaf_cluster[i] = i < build->leaf_count ? build->leaf_cluster[i] : 0;
+	for (i = 0; i < build->instance_count; i++)
+	{
+		struct instance const *instance = &build->instances[i];
+		struct object_key const *key = instance->key != NONE ? &build->keys[instance->key] : NULL;
+		struct collision_bsp const *piece;
+		float const *x = instance->matrix;
+		float centre[3], radius;
+		long count = 0, k;
+
+		if (!key || key->definition < 0 || key->slot == NONE || slot_group(key->slot) != 'lifi' || !(piece = key_collision(build, key)))
+			continue;
+		if (!merge_append(m, piece, x, base))
+			goto failed;
+		merge_point(x, build->definition_centre + 3 * key->definition, centre);
+		radius = build->definition_radius[key->definition] * (x[12] > 0.0f ? x[12] : 1.0f) + 0.5f;
+		merge_reach(m, 0, centre, radius, children, &count, 4096, 0);
+		/* (a piece copied into more leaves than this costs: left out, logged) */
+		if (count * piece->counts[0] > 60000L || m->bsp.counts[0] + count * piece->counts[0] > 3 * m->level_nodes + 100000L)
+		{
+			platform_log("h3 level: collision: definition %d at %.1f %.1f %.1f reaches %ld leaves (%ld nodes each): not merged",
+				key->definition, x[9], x[10], x[11], count, piece->counts[0]);
+			continue;
+		}
+		for (k = 0; k < count; k++)
+		{
+			unsigned long leaf = read32(m->bsp.arrays[0] + children[k]) & 0x7FFFFFFFUL;
+
+			if (!merge_put(m, base, piece->counts[0], piece->counts[2], children[k], leaf,
+				leaf < (unsigned long)m->leaf_cluster_capacity ? m->leaf_cluster[leaf] : 0))
+			{
+				goto failed;
+			}
+		}
+		places += count;
+		merged++;
+	}
+	m->bsp.large = TRUE;
+	free(children);
+	platform_log("h3 level: collision: %ld placements of light fixtures' kinds merged into the level's BSP (%ld leaves reached): "
+		"%ld nodes, %ld leaves, %ld surfaces", merged, places, m->bsp.counts[0], m->bsp.counts[2], m->bsp.counts[5]);
+	return merged > 0;
+
+failed:
+	free(children);
+	return FALSE;
+}
+
+H3_ALIGN static void collision_merge_free(struct merged_bsp *m)
+{
+	int k;
+
+	for (k = 0; k < 8; k++)
+		free(m->bsp.arrays[k]);
+	free(m->leaf_cluster);
+	memset(m, 0, sizeof(*m));
+}
+
 H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct tag_ids const *ids)
 {
 	struct h3_cache *cache = build->cache;
+	struct merged_bsp merged;
+	boolean have_merged = FALSE;
 	unsigned long header = region_alloc(r, 0x18);
 	unsigned long root = region_alloc(r, 0x288);
 	unsigned long field;
@@ -5820,11 +6337,15 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 
 	/* the collision BSP */
 	field = region_block(r, root + 0xB0, 1, 0x60);
-	if (r->b.failed || !collision_convert(r, field, &build->collision, NONE, collision_material_count, 1.0f))
+	have_merged = collision_merge(build, &merged);
+	if (r->b.failed || !collision_convert(r, field, have_merged ? &merged.bsp : &build->collision, NONE, collision_material_count, 1.0f))
+	{
+		collision_merge_free(&merged);
 		return build_fail(build, "its collision BSP is damaged"), FALSE;
+	}
 	pathfinding_write(r, root, field);
 	{
-		long node_count = build->collision.counts[0];
+		long node_count = have_merged ? merged.bsp.counts[0] : build->collision.counts[0];
 
 		field = region_block(r, root + 0xBC, node_count, 6);
 		for (i = 0; i < node_count; i++)
@@ -5836,14 +6357,15 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 	}
 
 	/* leaves: each one's cluster */
-	field = region_block(r, root + 0xE0, build->collision.counts[2], 16);
-	for (i = 0; i < build->collision.counts[2]; i++)
+	field = region_block(r, root + 0xE0, have_merged ? merged.bsp.counts[2] : build->collision.counts[2], 16);
+	for (i = 0; i < (have_merged ? merged.bsp.counts[2] : build->collision.counts[2]); i++)
 	{
 		unsigned char *l = region_at(r, field + 16 * i);
 
 		l[1] = l[3] = l[5] = 255;
-		write16(l + 8, i < build->leaf_count ? build->leaf_cluster[i] : 0);
+		write16(l + 8, have_merged ? merged.leaf_cluster[i] : i < build->leaf_count ? build->leaf_cluster[i] : 0);
 	}
+	collision_merge_free(&merged);
 
 	/* surfaces and lightmaps: the materials in atlas order */
 	qsort(build->materials, build->ce_material_count, sizeof(*build->materials), material_compare);
@@ -12974,12 +13496,32 @@ of Halo 3's angles, which instance_angles gives back) */
 	{
 		long traded = 0, stuck = 0, j;
 
+		/* (the largest first: those left are merged into the level's BSP,
+		collision_merge, and a small one there costs little) */
+		long order[MAXIMUM_OBJECT_PALETTE], n = 0, q;
+
 		for (i = MAXIMUM_OBJECT_PALETTE; i < 2 * MAXIMUM_OBJECT_PALETTE && i < build->slot_count; i++)
 		{
-			long key = build->slot_key[i], other = NONE;
+			if (key_collision(build, &build->keys[build->slot_key[i]]))
+				order[n++] = i;
+		}
+		for (q = 1; q < n; q++)
+		{
+			long v = order[q], w = q;
 
-			if (!key_collision(build, &build->keys[key]))
-				continue;
+			while (w > 0 && build->keys[build->slot_key[order[w - 1]]].radius < build->keys[build->slot_key[v]].radius)
+			{
+				order[w] = order[w - 1];
+				w--;
+			}
+			order[w] = v;
+		}
+		for (q = 0; q < n; q++)
+		{
+			long key, other = NONE;
+
+			i = order[q];
+			key = build->slot_key[i];
 			for (j = 0; j < build->slot_count && other == NONE; j++)
 			{
 				struct object_key const *k2 = &build->keys[build->slot_key[j]];
