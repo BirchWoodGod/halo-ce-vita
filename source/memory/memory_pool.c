@@ -114,6 +114,28 @@ static struct memory_pool_block *memory_pool_last_kept_block(
 }
 #endif
 
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+/* port: a compaction the tick asks for while the render reads the pool is
+put off (tick_overlap.h halo_epoch_compaction_pend) until the pool is next
+used or the tick ends, and carried out then, exactly as it would have been:
+every use that depends on where the blocks lie (an allocation, a free, a
+reallocation, the used size) settles it first */
+static void memory_pool_compact_now(
+	struct memory_pool *pool);
+
+static __inline__ void memory_pool_settle(
+	struct memory_pool *pool)
+{
+	if (halo_epoch_compaction_pending(pool))
+		memory_pool_compact_now(pool);
+}
+
+void halo_epoch_pool_compact_now(struct memory_pool *pool)
+{
+	memory_pool_compact_now(pool);
+}
+#endif
+
 /* ---------- public code */
 
 long memory_pool_allocation_size(
@@ -170,6 +192,9 @@ boolean memory_pool_block_allocate(
 {
 	long actual_size;
 	struct memory_pool_block *block;
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+	memory_pool_settle(pool);
+#endif
 
 	actual_size = size+sizeof(*block);
 	if (actual_size&3)
@@ -225,6 +250,9 @@ void memory_pool_block_free(
 	void **reference)
 {
 	struct memory_pool_block *block;
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+	memory_pool_settle(pool);
+#endif
 
 	block = memory_pool_block_get(pool, reference);
 	pool->free_size += block->size;
@@ -261,6 +289,17 @@ void memory_pool_block_release(
 void memory_pool_compact(
 	struct memory_pool *pool)
 {
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+	/* port: (put off while the render reads the pool: above) */
+	if (halo_epoch_compaction_pend(pool))
+		return;
+	memory_pool_compact_now(pool);
+}
+
+static void memory_pool_compact_now(
+	struct memory_pool *pool)
+{
+#endif
 	byte *destination;
 	struct memory_pool_block *block;
 	struct memory_pool_block *previous_block;
@@ -307,6 +346,9 @@ boolean memory_pool_block_reallocate(
 	long actual_new_size;
 	struct memory_pool_block *block;
 	byte *next_block_address;
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+	memory_pool_settle(pool);
+#endif
 
 	block = memory_pool_block_get(pool, reference);
 	actual_new_size = memory_pool_block_compute_actual_size(new_size);
@@ -352,7 +394,10 @@ long memory_pool_get_used_size(
 	struct memory_pool *pool)
 {
 #ifdef HALO_CONSOLE_TICK_OVERLAP
-	struct memory_pool_block *kept = memory_pool_last_kept_block(pool);
+	struct memory_pool_block *kept;
+
+	memory_pool_settle(pool);
+	kept = memory_pool_last_kept_block(pool);
 
 	return !kept ? 0 : (long)((byte *)kept + kept->size - (byte *)pool->base_address);
 #elif defined(HALO_64BIT)

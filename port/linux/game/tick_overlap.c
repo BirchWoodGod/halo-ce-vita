@@ -572,6 +572,59 @@ int halo_epoch_compaction_defer(struct memory_pool *pool)
 	return 0;
 }
 
+/* memory_pool.c: compactions put off while the render reads (the tick's,
+HALO_TICK_COMPACT_LATE=0 does each at once, waiting for the render, as
+before). The garbage collection compacts the object pool every tick in a
+fight with bodies in view; waiting for the render there ran the rest of the
+tick after it, alone (b30: 14 ms a tick) */
+enum { PENDING_COMPACTIONS = 4 };
+static struct memory_pool *pending_compactions[PENDING_COMPACTIONS];
+static unsigned long pending_compaction_count;
+
+int halo_epoch_compaction_pend(struct memory_pool *pool)
+{
+	static int late = -1;
+	unsigned long index;
+
+	if (late < 0)
+	{
+		const char *setting = getenv("HALO_TICK_COMPACT_LATE");
+
+		late = !setting || atoi(setting) != 0;
+	}
+	if (!late || !epoch_open_on_mutator())
+		return 0;
+	for (index = 0; index < pending_compaction_count; index++)
+		if (pending_compactions[index] == pool)
+			return 1;
+	if (pending_compaction_count >= PENDING_COMPACTIONS)
+		return 0;
+	pending_compactions[pending_compaction_count++] = pool;
+	return 1;
+}
+
+int halo_epoch_compaction_pending(struct memory_pool *pool)
+{
+	unsigned long index;
+
+	/* (only the update settles: the render never compacts) */
+	if (!pending_compaction_count || (halo_epoch_active && !halo_epoch_on_mutator()))
+		return 0;
+	for (index = 0; index < pending_compaction_count; index++)
+		if (pending_compactions[index] == pool)
+		{
+			pending_compactions[index] = pending_compactions[--pending_compaction_count];
+			return 1;
+		}
+	return 0;
+}
+
+void halo_epoch_compactions_settle(void)
+{
+	while (pending_compaction_count)
+		halo_epoch_pool_compact_now(pending_compactions[--pending_compaction_count]);
+}
+
 /* memory_pool.c, an allocation that fits only where kept blocks are */
 void halo_epoch_pool_needs_room(void)
 {
@@ -606,6 +659,7 @@ void halo_epoch_discard(void)
 	graveyard_entry_count = 0;
 	graveyard_used = 0;
 	deferred_free_count = 0;
+	pending_compaction_count = 0;
 }
 
 /* ---------- assertions (cseries.h) */
@@ -932,6 +986,9 @@ static void tick_thread_body(void)
 		delta = overlap.delta;
 		began = tick_overlap_now_us();
 		game_time_update(delta);
+		/* (a compaction put off is done before anything else reads the
+		pool) */
+		halo_epoch_compactions_settle();
 		overlap.elapsed = game_time_get_elapsed();
 		overlap.fraction = game_time_get_tick_fraction();
 		overlap.game_time = game_time_get();

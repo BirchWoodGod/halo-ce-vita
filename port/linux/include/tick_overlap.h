@@ -201,6 +201,14 @@ static __inline__ int halo_epoch_slot_unmarked(const void *data, long absolute_i
 int halo_epoch_pool_free(struct memory_pool *pool, void *block);
 /* the tick compacts a memory pool during an epoch: done at the join (1) */
 int halo_epoch_compaction_defer(struct memory_pool *pool);
+/* (memory_pool.c) a compaction the tick asks for while the render runs:
+put off (1) until the pool's next use or the tick's end (0: do it now);
+whether one is put off for the pool (and forgets it: the caller does it
+now); every one put off, done (the tick thread, as its update ends) */
+int halo_epoch_compaction_pend(struct memory_pool *pool);
+int halo_epoch_compaction_pending(struct memory_pool *pool);
+void halo_epoch_compactions_settle(void);
+void halo_epoch_pool_compact_now(struct memory_pool *pool);
 /* memory_pool.c: a block released by its header (the join's deferred frees) */
 void memory_pool_block_release(struct memory_pool *pool, void *block);
 
