@@ -153,6 +153,19 @@ static struct
 	{ NULL, NULL }
 };
 
+/* the main menu level's: the front end's cursor, accept and back (h3_menu.c plays the stand-ins) */
+static struct
+{
+	char const *stand_in;
+	char const *h3;
+} const h3_menu_sound_rows[] =
+{
+	{ "sound\\sfx\\weapons\\pistol\\dryfire", "game_sfx\\ui\\button_based_ui_sounds\\cursor_vertical" },
+	{ "sound\\sfx\\weapons\\pistol\\eject", "game_sfx\\ui\\button_based_ui_sounds\\a_button" },
+	{ "sound\\sfx\\weapons\\weapon_pickup_ammo\\pistol_ammo", "game_sfx\\ui\\button_based_ui_sounds\\b_button" },
+	{ NULL, NULL }
+};
+
 /* ---------- structures */
 
 struct h3_sound_permutation
@@ -236,7 +249,7 @@ static long sound_permutations_read(struct h3_cache *cache, char const *name, lo
 	return count;
 }
 
-static void row_apply(long row)
+static void row_apply(char const *stand_in, char const *h3)
 {
 	char names[512], *name, *next;
 	long found[H3_SOUND_RANGE_PERMUTATIONS], count = 0, tag_index, k;
@@ -245,10 +258,10 @@ static void row_apply(long row)
 	struct sound_pitch_range *range;
 	struct sound_permutation *permutations;
 
-	tag_index = tag_loaded(SOUND_DEFINITION_TAG, h3_sound_rows[row].stand_in);
+	tag_index = tag_loaded(SOUND_DEFINITION_TAG, stand_in);
 	if (tag_index == NONE || !(d = (struct sound_definition *)tag_get(SOUND_DEFINITION_TAG, tag_index)))
 		return;
-	snprintf(names, sizeof(names), "%s", h3_sound_rows[row].h3);
+	snprintf(names, sizeof(names), "%s", h3);
 	for (name = names; name && count < H3_SOUND_RANGE_PERMUTATIONS; name = next)
 	{
 		next = strchr(name, '|');
@@ -341,8 +354,19 @@ void h3_sounds_map_loaded(char const *map_name)
 	for (row = 0; h3_sound_rows[row].stand_in; row++)
 	{
 		before = h3_sound.count;
-		row_apply(row);
+		row_apply(h3_sound_rows[row].stand_in, h3_sound_rows[row].h3);
 		sounds += h3_sound.count > before;
+	}
+	/* (the main menu's level: the front end's sounds, h3_menu.c's, carried by kit sounds no
+	one plays there - the kit has no interface sounds of its own) */
+	if (!strcmp(map_name, "mainmenu"))
+	{
+		for (row = 0; h3_menu_sound_rows[row].stand_in; row++)
+		{
+			before = h3_sound.count;
+			row_apply(h3_menu_sound_rows[row].stand_in, h3_menu_sound_rows[row].h3);
+			sounds += h3_sound.count > before;
+		}
 	}
 	platform_log("h3 sound: %s: %ld stand-in sounds given Halo 3's (%ld permutations, XMA2 made Xbox ADPCM as they load)", map_name,
 		sounds, h3_sound.count);
