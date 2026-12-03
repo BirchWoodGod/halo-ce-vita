@@ -108,4 +108,15 @@ boolean h3x_untile(
 	unsigned long block_bytes,
 	int word);
 
+/* a model's vertices (the 360's rigid, 24 bytes, or skinned, 32 bytes:
+compressed position and texture coordinates, packed normal, tangent and
+binormal, then nodes and weights) in MCC's layout (36 / 44 bytes: the
+frame as 16-bit fractions); NULL if the stride is no 360's. The caller
+frees it */
+unsigned char *h3x_model_vertices(
+	unsigned char const *in,
+	long count,
+	short stride,
+	short *mcc_stride);
+
 #endif

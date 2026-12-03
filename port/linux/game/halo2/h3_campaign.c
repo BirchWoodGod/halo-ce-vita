@@ -3604,7 +3604,7 @@ void h3_level_structure_bsp_leaving(short to)
 static void parts_objects_make(void)
 {
 	long count = h3_level_part_placements_pending(), i, made = 0, refused = 0;
-	long shared_power = NONE, shared_position = NONE;
+	long ungrouped = 0;
 	unsigned long long began = 0;
 
 	if (!count)
@@ -3634,29 +3634,27 @@ static void parts_objects_make(void)
 			refused++;
 			continue;
 		}
-		/* (a light fixture's or machine's: a device - on and shut, as the
-		made static geometry's. Its groups are the first such device's of
-		this part: one pair for all of them. A pair each ran out of the
-		engine's 1024 device groups on The Storm, 040_voi - 1124
-		placements -: "no more free device groups") */
-		if (device)
+		/* (a light fixture's or machine's: a device - its two groups its own,
+		on and shut, as the made static geometry's - while the engine's 1024
+		device groups have room: past that, none (a device without groups is
+		off and still; their deletion frees nothing). A pair each ran out of
+		them on The Storm, 040_voi, whose first part places 1124:
+		"no more free device groups") */
+		if (device && device_groups_data && device_groups_data->actual_count < device_groups_data->maximum_count - 64)
 		{
 			struct scenario_device_datum scenario_device;
 
-			scenario_device.power_group_index = shared_power;
-			scenario_device.position_group_index = shared_position;
+			scenario_device.power_group_index = NONE;
+			scenario_device.position_group_index = NONE;
 			scenario_device.flags = 0;
 			device_add_scenario_information(object, &scenario_device);
-			if (shared_power == NONE)
-			{
-				shared_power = device_get(object)->device.power_group_index;
-				shared_position = device_get(object)->device.position_group_index;
-			}
 		}
+		else if (device)
+			ungrouped++;
 		made++;
 	}
-	platform_log("h3 parts: structure BSP %ld's objects made: %ld of %ld (%ld refused) in %lu ms", h3_level_parts_installed(), made, count,
-		refused, (unsigned long)(vita_host_time_us() / 1000ULL - began));
+	platform_log("h3 parts: structure BSP %ld's objects made: %ld of %ld (%ld refused, %ld devices without groups) in %lu ms",
+		h3_level_parts_installed(), made, count, refused, ungrouped, (unsigned long)(vita_host_time_us() / 1000ULL - began));
 }
 
 void h3_campaign_update(void)

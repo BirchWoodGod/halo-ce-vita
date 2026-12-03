@@ -656,7 +656,9 @@ H3_ALIGN static boolean buffer_find(struct h3_resource const *r, short vertex_bu
 	}
 	b->index_size = h3_resource_read32(r, definition + 4);
 	b->index_offset = data;
-	return b->vertex_count > 0 && b->vertex_count <= 0xFFFF && (b->stride == 36 || b->stride == 44) &&
+	/* (24 and 32: an Xbox 360 map's rigid and skinned vertices, made MCC's
+	36 and 44 once read - h3x_model_vertices) */
+	return b->vertex_count > 0 && b->vertex_count <= 0xFFFF && (b->stride == 36 || b->stride == 44 || b->stride == 24 || b->stride == 32) &&
 		(unsigned long)b->vertex_count * (unsigned long)b->stride <= b->vertex_size &&
 		b->vertex_offset <= r->size[0] && b->vertex_size <= r->size[0] - b->vertex_offset &&
 		b->index_offset <= r->size[0] && b->index_size <= r->size[0] - b->index_offset;
@@ -2561,6 +2563,27 @@ reads it, for its fingers: fingers_held) */
 	times[1] = vita_host_time_us();
 	for (i = 0; i < request_count; i++)
 		spartan->source_bytes += requests[i].size;
+	/* (an Xbox 360 map's: its meshes' vertices made MCC's, its indices
+	little-endian) */
+	if (h3_cache_is_x360(cache))
+	{
+		for (i = 0; i < wanted; i++)
+		{
+			short stride = 0;
+			unsigned char *made = buffers[i].vertices ? h3x_model_vertices(buffers[i].vertices, buffers[i].vertex_count,
+				buffers[i].stride, &stride) : NULL;
+
+			if (made)
+			{
+				free(buffers[i].vertices);
+				buffers[i].vertices = made;
+				buffers[i].stride = stride;
+				buffers[i].vertex_size = (unsigned long)buffers[i].vertex_count * (unsigned long)stride;
+			}
+			if (buffers[i].indices)
+				h3x_swap16(buffers[i].indices, buffers[i].index_size);
+		}
+	}
 	/* (HALO_H2_DEBUG: the idle's bytes hashed, beside h3_animation.c's read
 	of the same animation for the biped's graph: the two must agree) */
 	if (idle.data && getenv("HALO_H2_DEBUG"))

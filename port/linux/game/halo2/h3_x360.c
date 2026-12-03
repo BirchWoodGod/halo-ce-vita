@@ -706,3 +706,64 @@ H3X_ALIGN boolean h3x_untile(unsigned char const *in, unsigned long in_size, uns
 	}
 	return TRUE;
 }
+
+/* ---------- models (h3_spartan.c's reader) */
+
+/* a packed unit vector of the 360's (a 32-bit word, little-endian once
+swapped: x 11 bits, y 11, z 10, each signed) as three signed 16-bit
+fractions, MCC's */
+H3X_ALIGN static void packed_to_shorts(unsigned long v, unsigned char *out)
+{
+	long x = (long)(v & 0x7FF), y = (long)((v >> 11) & 0x7FF), z = (long)((v >> 22) & 0x3FF);
+	long c[3];
+	int k;
+
+	if (x & 0x400)
+		x -= 0x800;
+	if (y & 0x400)
+		y -= 0x800;
+	if (z & 0x200)
+		z -= 0x400;
+	c[0] = x * 32767 / 1023;
+	c[1] = y * 32767 / 1023;
+	c[2] = z * 32767 / 511;
+	for (k = 0; k < 3; k++)
+	{
+		short s = (short)(c[k] > 32767 ? 32767 : c[k] < -32767 ? -32767 : c[k]);
+
+		out[2 * k] = (unsigned char)s;
+		out[2 * k + 1] = (unsigned char)((unsigned short)s >> 8);
+	}
+	out[6] = out[7] = 0;
+}
+
+H3X_ALIGN unsigned char *h3x_model_vertices(unsigned char const *in, long count, short stride, short *mcc_stride)
+{
+	short out_stride = stride == 32 ? 44 : 36;
+	unsigned char *out;
+	long n;
+
+	if ((stride != 24 && stride != 32) || count <= 0)
+		return NULL;
+	out = calloc((size_t)count, (size_t)out_stride);
+	if (!out)
+		return NULL;
+	for (n = 0; n < count; n++)
+	{
+		unsigned char const *v = in + (unsigned long)stride * n;
+		unsigned char *o = out + (unsigned long)out_stride * n;
+		int k;
+
+		/* position (4 x 16 bits), texture coordinates (2 x 16) */
+		memcpy(o, v, 12);
+		h3x_swap16(o, 12);
+		/* normal, tangent, binormal: a packed word each */
+		for (k = 0; k < 3; k++)
+			packed_to_shorts(be32(v + 12 + 4 * k), o + 12 + 8 * k);
+		/* (skinned) the nodes' indices and weights, four bytes each */
+		if (stride == 32)
+			memcpy(o + 36, v + 24, 8);
+	}
+	*mcc_stride = out_stride;
+	return out;
+}
