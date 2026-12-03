@@ -793,6 +793,25 @@ static long cap_index(long i, long count)
 
 static char const *source_why;
 
+/* whether the map is an Xbox one (a v8 cache file: 'head', version 8) */
+static boolean xbox_map_file(char const *directory, char const *map_name)
+{
+	char path[DAT_NAME_BYTES];
+	unsigned char header[8];
+	FILE *file;
+	boolean is_xbox = FALSE;
+
+	snprintf(path, sizeof(path), "%s%s.map", directory, map_name);
+	file = fopen(path, "rb");
+	if (file)
+	{
+		is_xbox = fread(header, 1, sizeof(header), file) == sizeof(header) && !memcmp(header, "daeh", 4) &&
+			header[4] == 8 && !header[5] && !header[6] && !header[7];
+		fclose(file);
+	}
+	return is_xbox;
+}
+
 /* the made format a sound row keeps its candidates in: stereo when asked for
 and every candidate is, at 44.1 kHz when every one is Xbox ADPCM at that rate
 (copied as it lies), else 22.05 kHz */
@@ -875,8 +894,31 @@ static long source_add(
 			first_bytes = chunk.bytes;
 		}
 	}
+	/* (an Xbox map's chunk says its file: every chunk of the permutation in it) */
+	if (h2_gestalt_is_xbox(gestalt))
+	{
+		dat = DAT_COUNT;
+		if (h2_gestalt_chunk(gestalt, 0, permutation->first_chunk, &chunk) && chunk.file >= 0 && chunk.file < DAT_COUNT &&
+			h2_sound_globals.dats[chunk.file])
+		{
+			dat = (unsigned long)chunk.file;
+			for (k = 1; dat < DAT_COUNT && k < permutation->chunk_count; k++)
+			{
+				if (!h2_gestalt_chunk(gestalt, 0, permutation->first_chunk + k, &chunk) || chunk.file != (short)dat)
+					dat = DAT_COUNT;
+			}
+			for (k = 0; dat < DAT_COUNT && k < permutation->chunk_count; k++)
+			{
+				if (pool[*pool_count + k].offset > h2_sound_globals.dat_sizes[dat] ||
+					pool[*pool_count + k].bytes > h2_sound_globals.dat_sizes[dat] - pool[*pool_count + k].offset)
+				{
+					dat = DAT_COUNT;
+				}
+			}
+		}
+	}
 	/* (the dat whose chunk looks like the codec's) */
-	for (dat = 0; dat < DAT_COUNT; dat++)
+	else for (dat = 0; dat < DAT_COUNT; dat++)
 	{
 		boolean fits = h2_sound_globals.dats[dat] != NULL;
 
@@ -2464,6 +2506,33 @@ void h2_sounds_map_loaded(
 			h2_sound_globals.dat_bytes += h2_sound_globals.dat_sizes[dat];
 		}
 	}
+	/* (an Xbox map's sounds are in the maps: its chunks' files - the map
+	itself, mainmenu.map, shared.map, single_player_shared.map - are the
+	dats, by the two top bits of a chunk's pointer: h2_gestalt.c) */
+	if (!h2_sound_globals.dats[0] && xbox_map_file(directory, map_name))
+	{
+		static char const *const xbox_files[] = { NULL, "mainmenu", "shared", "single_player_shared" };
+
+		for (dat = 0; dat < (long)NUMBEROF(xbox_files); dat++)
+		{
+			FILE *file;
+
+			snprintf(path, sizeof(path), "%s%s.map", directory, xbox_files[dat] ? xbox_files[dat] : map_name);
+			file = fopen(path, "rb");
+			if (file)
+			{
+				void h2_file_unbuffered(FILE *file);
+
+				h2_file_unbuffered(file);
+				fseek(file, 0, SEEK_END);
+				h2_sound_globals.dat_sizes[dat] = (unsigned long)ftell(file);
+				h2_sound_globals.dats[dat] = file;
+			}
+		}
+		platform_log("h2 sound: %s is an Xbox map: its sounds read from it, mainmenu.map, shared.map and single_player_shared.map (%s%s%s)",
+			map_name, h2_sound_globals.dats[1] ? "" : "no mainmenu.map ", h2_sound_globals.dats[2] ? "" : "no shared.map ",
+			h2_sound_globals.dats[3] ? "" : "no single_player_shared.map");
+	}
 	if (!h2_sound_globals.dats[0])
 	{
 		platform_log("h2 sound: %s%s is not beside the map; the level keeps its stand-in sounds", directory, dat_names[0]);
@@ -3171,7 +3240,12 @@ void h2_sounds_map_loaded(
 		(unsigned long)pending_count * sizeof(struct sound_pitch_range) +
 		(unsigned long)pending_permutation_count * sizeof(struct sound_permutation) +
 		(unsigned long)loop_plan_count * LOOP_TRACKS * sizeof(struct looping_sound_track) + 64;
-	h2_sound_globals.arena = (byte *)halo_custom_edition_memory_alloc(arena_bytes + H2_SOUND_CODEC_WORK_BYTES + 16);
+	/* (port: the level's memory window when it has room, else the C heap -
+	h2_level.c's, as the sound loader's map pieces are; this tree has no
+	Custom Edition memory of its own for it. Upstream's #2161, ark/h2_sound.c) */
+	h2_sound_globals.arena = (byte *)h2_level_window_alloc(arena_bytes + H2_SOUND_CODEC_WORK_BYTES + 16);
+	if (!h2_sound_globals.arena)
+		h2_sound_globals.arena = (byte *)malloc(arena_bytes + H2_SOUND_CODEC_WORK_BYTES + 16);
 	if (!h2_sound_globals.arena)
 	{
 		platform_log("h2 sound: no room for the sound tables; the level keeps its stand-in sounds");
@@ -3592,7 +3666,7 @@ done:
 	{
 		if (h2_sound_globals.arena)
 		{
-			halo_custom_edition_memory_free(h2_sound_globals.arena);
+			h2_level_window_free(h2_sound_globals.arena, h2_sound_globals.arena_bytes);
 			h2_sound_globals.arena = NULL;
 		}
 		h2_sound_globals.sources = NULL;
@@ -3723,7 +3797,7 @@ void h2_sounds_unloaded(void)
 		h2_gestalt_close(h2_voice.gestalt);
 	memset(&h2_voice, 0, sizeof(h2_voice));
 	if (h2_sound_globals.arena)
-		halo_custom_edition_memory_free(h2_sound_globals.arena);
+		h2_level_window_free(h2_sound_globals.arena, h2_sound_globals.arena_bytes);
 	h2_sound_globals.arena = NULL;
 	h2_sound_globals.arena_bytes = 0;
 	h2_sound_globals.sources = NULL;
@@ -4677,4 +4751,82 @@ void *h2_sound_work(
 {
 	*bytes = h2_sound_globals.work_bytes;
 	return h2_sound_globals.work;
+}
+
+/* ---------- the sound cache's (source/cache/xbox_sound_cache.c) */
+
+/* the bytes a permutation takes in the sound cache: a Halo 2 one's, the Xbox
+ADPCM it is made into; any other's, its samples as the map has them */
+long h2_sound_cache_bytes(
+	struct sound_permutation const *permutation)
+{
+	return h2_sound_permutation_is_h2(permutation) ? permutation->sample_buffer_size : permutation->samples.size;
+}
+
+struct cache_sink
+{
+	uint8_t *buffer;
+	uint32_t bytes;
+};
+
+static int cache_sink_put(void *context, uint8_t const *bytes, uint32_t size, uint32_t offset)
+{
+	struct cache_sink *sink = (struct cache_sink *)context;
+
+	if (offset > sink->bytes || size > sink->bytes - offset)
+		return 0;
+	memcpy(sink->buffer + offset, bytes, size);
+	return 1;
+}
+
+static int cache_dat_read(void *context, uint32_t offset, uint32_t size, void *buffer)
+{
+	return dat_read((unsigned long)context, offset, size, buffer);
+}
+
+/* a Halo 2 permutation's samples made into the sound cache's block (its
+sample_buffer_size bytes): its stream read from its dat - sounds_neutral.dat
+and the languages', or an Xbox map's own maps - and made Xbox ADPCM at its
+made rate and channels, here, as the block is taken; silence when it cannot
+be. FALSE for a permutation that is not Halo 2's (the map's read, as
+before). The sound cache's loads are the main thread's: one working memory */
+boolean h2_sound_cache_load(
+	struct sound_permutation *permutation,
+	void *buffer,
+	boolean *loaded)
+{
+	static unsigned long made, failed;
+	struct h2_sound_codec_stream stream;
+	struct h2_sound_codec_result result;
+	struct cache_sink sink;
+	uint8_t staging[4096];
+	unsigned long pad, dat;
+	enum h2_sound_codec_status status = _h2_sound_codec_read_failed;
+
+	if (!h2_sound_permutation_is_h2(permutation))
+		return FALSE;
+	pad = (unsigned long)permutation->samples.pad;
+	dat = pad & 0xFF;
+	sink.buffer = (uint8_t *)buffer;
+	sink.bytes = (uint32_t)permutation->sample_buffer_size;
+	memset(buffer, 0, sink.bytes);
+	memset(&result, 0, sizeof(result));
+	if (h2_sound_globals.work && h2_sound_stream(permutation, &stream))
+	{
+		status = h2_sound_codec_transcode_from(&stream, cache_dat_read, (void *)dat, h2_sound_globals.work,
+			h2_sound_globals.work_bytes, pad & (1UL << 12) ? 44100 : H2_SOUND_OUTPUT_RATE, (int)((pad >> 8) & 0xF),
+			staging, sizeof(staging), sink.bytes, stream.first_frame, cache_sink_put, &sink, &result);
+	}
+	if (status == _h2_sound_codec_ok)
+		made++;
+	else if (!(failed++ & (failed - 1)) || failed % 1000 == 0)
+	{
+		platform_log("h2 sound: %.32s not made for the sound cache: %s (%lu made, %lu not)", permutation->name,
+			h2_sound_codec_status_describe(status), made, failed);
+	}
+	if ((made & (made - 1)) == 0 && status == _h2_sound_codec_ok)
+		platform_log("h2 sound: %lu Halo 2 sounds made for the sound cache (%.32s: %lu bytes)", made, permutation->name,
+			(unsigned long)sink.bytes);
+	*loaded = TRUE;
+	return TRUE;
 }
