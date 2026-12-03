@@ -148,6 +148,7 @@ struct image_wanted
 	short index;                 /* which of the bitmap's images */
 	unsigned short width, height, format, levels;
 	short level;                 /* the first level kept */
+	unsigned char interleave_x, interleave_y; /* (the 360's second of a pair: its blocks' place in the tiles) */
 	unsigned char *top;          /* the kept first level, if in the optional page */
 	unsigned long top_size;
 	unsigned char *chain;        /* the rest (or everything) from the required page */
@@ -751,6 +752,8 @@ H3_ALIGN static boolean image_plan_index(struct h3_cache *cache, long tag, long 
 	unsigned char data[0x30];
 	struct h3_resource *r;
 	long m, first_request = *request_count;
+	unsigned long interleave_skip = 0;
+	unsigned char interleave_x = 0, interleave_y = 0;
 
 	memset(image, 0, sizeof(*image));
 	image->tag = tag;
@@ -758,9 +761,58 @@ H3_ALIGN static boolean image_plan_index(struct h3_cache *cache, long tag, long 
 	if (!h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'bitm' ||
 		!h3_cache_block(cache, t.address + 0x60, 0x30, &count, &images) || count < 1 || index < 0 || index >= count ||
 		!h3_cache_read(cache, images + 0x38 * (unsigned long)index, 0x30, data) ||
-		!h3_cache_block(cache, t.address + 0x8C, 8, &resources_count, &resource_list) || resources_count <= index)
+		!h3_cache_block(cache, t.address + 0x8C, 8, &resources_count, &resource_list))
 	{
 		return FALSE;
+	}
+	/* (an image of an interleaved pair - the 360's small images two to a
+	resource, the bitmap's interleaved hardware textures at 0x98: the pair's
+	index at the image's 0x16, which of the two at 0x17, each its pixels'
+	size at 0x1C on from the resource's start; the counters' numbers_plate,
+	ten 32 x 32 digits in five) */
+	if (resources_count <= index)
+	{
+		long interleaved_count;
+		unsigned long interleaved;
+
+		if (!h3_cache_is_x360(cache) || !h3_cache_block(cache, t.address + 0x98, 8, &interleaved_count, &interleaved) ||
+			data[0x16] >= interleaved_count)
+		{
+			return FALSE;
+		}
+		resource_list = interleaved + 8 * (unsigned long)data[0x16];
+		/* (the second of a pair: its pixels' offset less the first's - the
+		last image's size field is not to be trusted: numbers_plate's 9's) */
+		if (data[0x17] && index > 0)
+		{
+			unsigned char before[0x30];
+
+			if (!h3_cache_read(cache, images + 0x38 * (unsigned long)(index - 1), 0x30, before) ||
+				read32(data + 0x18) <= read32(before + 0x18))
+			{
+				return FALSE;
+			}
+			interleave_skip = read32(data + 0x18) - read32(before + 0x18);
+			/* (HALO_H3X_INTERLEAVE: x / y - its blocks beside the first's in
+			the same tiles, the resource read from its start; else its own
+			bytes after the first's) */
+			{
+				char const *mode = getenv("HALO_H3X_INTERLEAVE");
+
+				if (mode && (mode[0] == 'x' || mode[0] == 'y'))
+				{
+					unsigned long side = mip_bytes((unsigned short)read16(data + 0xC), 4, 4) == mip_bytes((unsigned short)read16(data + 0xC), 1, 1) ? 4 : 1;
+					unsigned long blocks = ((unsigned short)read16(data + (mode[0] == 'x' ? 4 : 6)) + side - 1) / side;
+
+					interleave_skip = 0;
+					if (mode[0] == 'x')
+						interleave_x = (unsigned char)blocks;
+					else
+						interleave_y = (unsigned char)blocks;
+				}
+			}
+		}
+		index = 0;
 	}
 	image->width = (unsigned short)read16(data + 4);
 	image->height = (unsigned short)read16(data + 6);
@@ -778,6 +830,16 @@ H3_ALIGN static boolean image_plan_index(struct h3_cache *cache, long tag, long 
 	r = &resources[*resource_kept];
 	if (!h3_cache_resource_get(cache, (long)(h3_cache_read32(cache, resource_list + 8 * (unsigned long)index) & 0xFFFF), r))
 		return FALSE;
+	if (interleave_skip)
+	{
+		int k;
+
+		for (k = 0; k < 2; k++)
+		{
+			r->offset[k] += interleave_skip;
+			r->size[k] = r->size[k] > interleave_skip ? r->size[k] - interleave_skip : 0;
+		}
+	}
 	(*resource_kept)++;
 	/* (an Xbox 360 map's: its top level alone, as its tiles - the optional
 	page's when it has one -, untiled once read: models_images_untile) */
@@ -791,6 +853,11 @@ H3_ALIGN static boolean image_plan_index(struct h3_cache *cache, long tag, long 
 		if (which < 0 || !(image->top = malloc(tiled)))
 			return FALSE;
 		image->level = 0;
+		image->interleave_x = interleave_x;
+		image->interleave_y = interleave_y;
+		if (interleave_x || interleave_y)
+			tiled = h3x_tiled_size((image->width + side - 1) / side + interleave_x, (image->height + side - 1) / side + interleave_y,
+				mip_bytes(image->format, side, side));
 		image->top_size = tiled;
 		requests[*request_count].page = r->page[which];
 		requests[*request_count].offset = r->offset[which];
@@ -2598,8 +2665,8 @@ reads it, for its fingers: fingers_held) */
 			unsigned long block = mip_bytes(image->format, side, side), linear = mip_bytes(image->format, image->width, image->height);
 			unsigned char *untiled = image->top ? malloc(linear) : NULL;
 
-			if (untiled && h3x_untile(image->top, image->top_size, untiled, (image->width + side - 1) / side,
-				(image->height + side - 1) / side, block, block == 4 && side == 1 ? 4 : 2))
+			if (untiled && h3x_untile_at(image->top, image->top_size, untiled, (image->width + side - 1) / side,
+				(image->height + side - 1) / side, block, block == 4 && side == 1 ? 4 : 2, image->interleave_x, image->interleave_y))
 			{
 				free(image->top);
 				image->top = untiled;

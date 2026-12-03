@@ -129,4 +129,17 @@ void h3x_swap_animation(
 	unsigned long animated_flags,
 	unsigned long movement);
 
+/* the same, the level's blocks from (x0, y0) of the tiled surface: the
+second of an interleaved pair of small images */
+boolean h3x_untile_at(
+	unsigned char const *in,
+	unsigned long in_size,
+	unsigned char *out,
+	unsigned long blocks_wide,
+	unsigned long blocks_high,
+	unsigned long block_bytes,
+	int word,
+	unsigned long x0,
+	unsigned long y0);
+
 #endif

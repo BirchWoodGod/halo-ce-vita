@@ -355,7 +355,7 @@ static void render_model_parts(
 							&model->shaders,
 							part->shader_index,
 							struct model_shader_reference);
-						shader = shader_definition_get(shader_reference->shader.index);
+						shader = shader_definition_get(HALO2_ELSE(__extension__ ({ extern long h2_weapon_counter_shader(long, long); h2_weapon_counter_shader(object_index, shader_reference->shader.index); }), shader_reference->shader.index));
 
 						if (shader_type_is_valid_for_model(shader->base.type) &&
 							!TEST_FLAG(part->flags, _model_geometry_part_stripped_bit))

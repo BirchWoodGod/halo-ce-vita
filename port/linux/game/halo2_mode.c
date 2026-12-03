@@ -880,6 +880,18 @@ int halo2_mode_rules_vehicle_placement(void const *placement, int *allowed)
 	boolean h2_rules_level(void);
 	boolean h2_rules_vehicle_placement_allowed(void const *placement);
 
+	/* (a Halo 3 level: its map's own vehicles, every one, whatever the
+	variant's vehicle set - as Halo 3's game types place a map's vehicles;
+	HALO_H3_VARIANT_VEHICLES=1: the variant's set, as before) */
+	if (halo2_mode_game() == 3)
+	{
+		char const *setting = getenv("HALO_H3_VARIANT_VEHICLES");
+
+		if (setting && atoi(setting))
+			return 0;
+		*allowed = 1;
+		return 1;
+	}
 	if (halo2_mode_game() != 2 || !h2_rules_level())
 		return 0;
 	*allowed = h2_rules_vehicle_placement_allowed(placement) ? 1 : 0;

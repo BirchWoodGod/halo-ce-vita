@@ -701,6 +701,34 @@ H3X_ALIGN unsigned long h3x_tiled_size(unsigned long blocks_wide, unsigned long 
 	return ((blocks_wide + 31) & ~31UL) * ((blocks_high + 31) & ~31UL) * block_bytes;
 }
 
+H3X_ALIGN boolean h3x_untile_at(unsigned char const *in, unsigned long in_size, unsigned char *out, unsigned long blocks_wide,
+	unsigned long blocks_high, unsigned long block_bytes, int word, unsigned long x0, unsigned long y0)
+{
+	unsigned long pitch = (blocks_wide + x0 + 31) & ~31UL, log_bytes = 0, x, y;
+
+	while ((1UL << log_bytes) < block_bytes)
+		log_bytes++;
+	if ((1UL << log_bytes) != block_bytes)
+		return FALSE;
+	for (y = 0; y < blocks_high; y++)
+	{
+		for (x = 0; x < blocks_wide; x++)
+		{
+			unsigned long from = tiled_offset(x + x0, y + y0, pitch, log_bytes);
+			unsigned char *o = out + (y * blocks_wide + x) * block_bytes;
+
+			if (from + block_bytes > in_size)
+				return FALSE;
+			memcpy(o, in + from, block_bytes);
+			if (word == 2)
+				h3x_swap16(o, block_bytes);
+			else if (word == 4)
+				h3x_swap32(o, block_bytes);
+		}
+	}
+	return TRUE;
+}
+
 H3X_ALIGN boolean h3x_untile(unsigned char const *in, unsigned long in_size, unsigned char *out, unsigned long blocks_wide,
 	unsigned long blocks_high, unsigned long block_bytes, int word)
 {

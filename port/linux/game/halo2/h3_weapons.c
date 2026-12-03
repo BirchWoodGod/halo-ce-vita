@@ -617,7 +617,11 @@ H2_ALIGN static short h3w_digit_shader(struct build *build, struct h3_spartan *s
 	for (d = 0; d < 10; d++)
 	{
 		if (sp->digit_bitmaps[d] == NONE)
+		{
+			if (getenv("HALO_H3_DISPLAY_LOG"))
+				platform_log("h3 weapons: the counter's digit %ld has no bitmap", d);
 			return NONE;
+		}
 	}
 	build->h2w_digit_tried = TRUE;
 	build->h2w_digit_first = NONE;
