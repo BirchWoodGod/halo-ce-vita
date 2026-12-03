@@ -1416,6 +1416,9 @@ H2_ALIGN static void h3c_odst_squad(struct build *build, struct h3_cache *cache,
 
 /* the mission's squads in the level gathered, their characters' bipeds
 made into the build (their models, shaders and bitmaps the sandbox's) */
+static struct h3_cache *h3c_falling_cache;
+static long h3c_falling_kit = NONE;
+
 H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, struct h3_sandbox_palettes const *palettes, unsigned char *kit)
 {
 	long squad_count, i;
@@ -1423,6 +1426,9 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 	unsigned long long started = vita_host_time_us();
 
 	h3c_free();
+	/* (the falling damage's, every level's: h3c_falling_write) */
+	h3c_falling_cache = cache;
+	h3c_falling_kit = scene_pack_find(kit, 'matg', "globals\\globals");
 	if (!h3c_on() || !cache || !palettes->scenario ||
 		!h3_cache_block(cache, palettes->scenario + H3C_AT(H3C_SCNR_SQUADS), h3c_odst() ? 0x6CUL : (unsigned long)H3C_SQUAD_SIZE, &squad_count, &squads) ||
 		squad_count < 1)
@@ -2556,6 +2562,83 @@ H2_ALIGN static void h3c_difficulty_write(struct region *r, unsigned long instan
 		values[3][2], values[3][3], values[23][0], values[23][1], values[23][2], values[23][3]);
 }
 
+/* port: Halo 3's falling damage over the kit's Halo CE one, as Halo 2's levels
+take theirs (h2_biped.c globals_write). Halo 3's globals (Assembly's Halo3MCC
+matg plugin: falling damage 0x458, 0x78 each: harmful distance 0x0..0x4,
+maximum distance 0x58, maximum falling velocity 0x6C, damage velocity bounds
+0x70/0x74, all a second) - the owner's disc: harmful 6..10, deadly at 14, speeds
+6.2/8.0/9.5. With the kit's, a short drop on Construct (the bot stepping off
+its spawn ledge) killed the player outright. HALO_H3_FALLING_OLD=1 keeps the kit's */
+struct h3c_ce_falling_damage
+{
+	long unused0[2];
+	real falling_distance_lower_bound;
+	real falling_distance_upper_bound;
+	struct tag_reference falling_damage;
+	long terminal_velocity_unused[2];
+	real maximum_distance;
+	struct tag_reference references[5];
+	long unused7c[4];
+	real runtime_maximum_falling_velocity;
+	real runtime_minimum_damage_velocity;
+	real runtime_maximum_damage_velocity;
+};
+
+typedef char verify_h3c_ce_falling_damage_size[sizeof(struct h3c_ce_falling_damage) == 0x98 ? 1 : -1];
+
+H2_ALIGN static void h3c_falling_write(struct region *r, unsigned long instances)
+{
+	struct h3_cache_tag t;
+	long globals_tag, count = 0;
+	unsigned long address = 0, root, field, block;
+	float lower, upper, deadly, most, low_speed, high_speed;
+
+	if ((getenv("HALO_H3_FALLING_OLD") && atoi(getenv("HALO_H3_FALLING_OLD"))) || !h3c_falling_cache)
+		return;
+	globals_tag = h3_cache_find_tag(h3c_falling_cache, 'matg', NULL);
+	if (h3c_falling_kit == NONE || globals_tag == NONE || !h3_cache_tag_get(h3c_falling_cache, globals_tag, &t) || !t.address ||
+		!h3_cache_block(h3c_falling_cache, t.address + 0x458, 0x78, &count, &address) || count < 1)
+	{
+		platform_log("h3 falling damage: Halo 3's block not found: the kit's stays");
+		return;
+	}
+	lower = h3_cache_readf(h3c_falling_cache, address);
+	upper = h3_cache_readf(h3c_falling_cache, address + 0x4);
+	deadly = h3_cache_readf(h3c_falling_cache, address + 0x58);
+	most = h3_cache_readf(h3c_falling_cache, address + 0x6C);
+	low_speed = h3_cache_readf(h3c_falling_cache, address + 0x70);
+	high_speed = h3_cache_readf(h3c_falling_cache, address + 0x74);
+	if (!(lower > 0.0f && upper > lower && deadly > upper && low_speed > 0.0f && high_speed > low_speed && most > high_speed && most < 100.0f))
+	{
+		platform_log("h3 falling damage: Halo 3's block not taken (%.2f..%.2f, %.2f; speeds %.2f %.2f %.2f)", lower, upper, deadly,
+			low_speed, high_speed, most);
+		return;
+	}
+	root = h2w_root(r, instances, h3c_falling_kit);
+	if (!root)
+		return;
+	field = root + offsetof(struct game_globals, falling_damage);
+	block = read32(region_at(r, field + 4));
+	if ((long)read32(region_at(r, field)) < 1 || block < r->link)
+		return;
+	{
+		struct h3c_ce_falling_damage *f = (struct h3c_ce_falling_damage *)region_at(r, block - r->link);
+
+		platform_log("h3 falling damage: Halo 3's: harmful %.1f..%.1f, deadly %.1f, speeds %.2f/%.2f/%.2f wu/s "
+			"(the kit's %.1f..%.1f, %.1f, %.2f/%.2f/%.2f)", lower, upper, deadly, low_speed, high_speed, most,
+			f->falling_distance_lower_bound, f->falling_distance_upper_bound, f->maximum_distance,
+			f->runtime_minimum_damage_velocity * 30.0f, f->runtime_maximum_damage_velocity * 30.0f,
+			f->runtime_maximum_falling_velocity * 30.0f);
+		f->falling_distance_lower_bound = lower;
+		f->falling_distance_upper_bound = upper;
+		f->maximum_distance = deadly;
+		/* (this engine keeps them a tick's) */
+		f->runtime_minimum_damage_velocity = low_speed / 30.0f;
+		f->runtime_maximum_damage_velocity = high_speed / 30.0f;
+		f->runtime_maximum_falling_velocity = most / 30.0f;
+	}
+}
+
 /* the characters' tags written (first: their first tag; model_first: the
 sandbox's models'; weapons_first: its weapons'), the scenario's actor
 palette and encounters */
@@ -2569,6 +2652,8 @@ H2_ALIGN static boolean h3c_write(struct build *build, struct region *r, unsigne
 	unsigned long encounters;
 
 	(void)build;
+	/* (every level's, multiplayer's too: before the characters' gathering is asked) */
+	h3c_falling_write(r, instances);
 	if (!h3c.gathered)
 		return TRUE;
 	if (kit_biped == NONE || !h2w_root(r, instances, kit_biped))
