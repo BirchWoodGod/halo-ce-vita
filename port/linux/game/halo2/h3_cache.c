@@ -35,6 +35,7 @@ tag fields 0): they are opened for their pages only.
 /* ---------- headers */
 
 #include "h3_cache.h"
+#include "h3_x360.h"
 #include "../../../third_party/zlib/zlib_prefixed.h"
 
 #include <stdio.h>
@@ -53,6 +54,8 @@ make's: h2_build_heap.h; the desktop's PC tier as before) */
 #include "h2_build_heap.h"
 
 #define H3_ALIGN __attribute__((force_align_arg_pointer))
+
+void platform_log(char const *format, ...);
 
 /* ---------- constants */
 
@@ -90,6 +93,7 @@ enum
 struct h3_file
 {
 	FILE *file;
+	boolean x360;               /* the Xbox 360's (version 11, big-endian: h3_x360.h) */
 	unsigned long file_size;
 	unsigned long section_offset[4];
 	unsigned long section_size[4];
@@ -103,6 +107,11 @@ struct h3_cache
 	char scenario[H3_CACHE_NAME_SIZE];
 	struct h3_file map;
 	unsigned long long virtual_base;
+	/* (an Xbox 360 map: its tag section rebuilt in MCC's layout, in memory) */
+	boolean x360;
+	struct h3x_section x;
+	long resource_type_count;
+	char resource_types[16][64];
 
 	long tag_count;
 	unsigned long *tag_groups;      /* each tag's group tag */
@@ -178,6 +187,11 @@ H3_ALIGN static unsigned long le32(unsigned char const *p)
 	return (unsigned long)p[0] | ((unsigned long)p[1] << 8) | ((unsigned long)p[2] << 16) | ((unsigned long)p[3] << 24);
 }
 
+H3_ALIGN static unsigned long be32(unsigned char const *p)
+{
+	return ((unsigned long)p[0] << 24) | ((unsigned long)p[1] << 16) | ((unsigned long)p[2] << 8) | (unsigned long)p[3];
+}
+
 H3_ALIGN static unsigned long long le64(unsigned char const *p)
 {
 	return (unsigned long long)le32(p) | ((unsigned long long)le32(p + 4) << 32);
@@ -209,7 +223,28 @@ H3_ALIGN static boolean file_open(struct h3_file *f, char const *path, unsigned 
 	if (fseek(f->file, 0, SEEK_END) != 0)
 		goto failed;
 	f->file_size = (unsigned long)ftell(f->file);
-	if (!file_read_at(f->file, 0, header, H3_CACHE_HEADER_SIZE) || le32(header) != H3_HEADER_SIGNATURE ||
+	if (f->file_size < H3_CACHE_HEADER_SIZE || !file_read_at(f->file, 0, header, H3_CACHE_HEADER_SIZE))
+		goto failed;
+	/* (the Xbox 360's: 'head' big-endian, version 11, 'foot' at 0x2FFC; its
+	sections' masks at 0x46C, addresses and sizes at 0x47C) */
+	if (be32(header) == H3_HEADER_SIGNATURE && be32(header + 4) == H3X_VERSION &&
+		be32(header + H3X_HEADER_SIZE - 4) == H3_FOOTER_SIGNATURE)
+	{
+		f->x360 = TRUE;
+		for (i = 0; i < 4; i++)
+		{
+			f->masks[i] = be32(header + 0x46C + 4 * i);
+			f->section_size[i] = be32(header + 0x480 + 8 * i);
+			f->section_offset[i] = (be32(header + 0x47C + 8 * i) + f->masks[i]) & 0xFFFFFFFFUL;
+			if (f->section_size[i] && (f->section_offset[i] > f->file_size ||
+				f->section_size[i] > f->file_size - f->section_offset[i]))
+			{
+				goto failed;
+			}
+		}
+		return TRUE;
+	}
+	if (le32(header) != H3_HEADER_SIGNATURE ||
 		le32(header + 4) != H3_CACHE_VERSION || le32(header + 0x3FFC) != H3_FOOTER_SIGNATURE)
 	{
 		goto failed;
@@ -375,6 +410,101 @@ H3_ALIGN static boolean requests_feed(struct h3_page_request **requests, long co
 	return TRUE;
 }
 
+/* an Xbox 360 map's names, string ids and tags (h3_x360.h): its tag section
+read whole and rebuilt in MCC's layout; FALSE and why if not */
+H3_ALIGN static boolean open_x360(struct h3_cache *cache, unsigned char const *header, char *why, long why_size)
+{
+	unsigned long debug_mask = cache->map.masks[0];
+	unsigned char *tags;
+	boolean translated;
+	long i;
+
+	cache->x360 = TRUE;
+	memcpy(cache->name, header + 0x18C, 31);
+	memcpy(cache->scenario, header + 0x1B0, sizeof(cache->scenario) - 1);
+	cache->virtual_base = 0;
+	if (cache->map.section_size[2] > 0x10000000UL || !(tags = malloc(cache->map.section_size[2] + 16)))
+	{
+		why_set(why, why_size, "out of memory for its tags");
+		return FALSE;
+	}
+	if (!file_read_at(cache->map.file, cache->map.section_offset[2], tags, cache->map.section_size[2]))
+	{
+		free(tags);
+		why_set(why, why_size, "its tag section cannot be read");
+		return FALSE;
+	}
+	translated = h3x_translate(tags, cache->map.section_size[2], be32(header + 0x2E8), be32(header + 0x10), &cache->x,
+		why, why_size);
+	free(tags);
+	if (!translated)
+		return FALSE;
+	cache->tag_count = cache->x.tag_count;
+	cache->tag_groups = cache->x.tag_groups;
+	cache->tag_addresses = cache->x.tag_addresses;
+	cache->x.tag_groups = NULL;
+	cache->x.tag_addresses = NULL;
+	/* (the tag section's bounds are the translation's from here) */
+	cache->map.section_size[2] = cache->x.size;
+
+	/* the names (count, data, size, offsets at 0x2B4) */
+	{
+		long count = (long)be32(header + 0x2B4);
+		unsigned long data = (be32(header + 0x2B8) + debug_mask) & 0xFFFFFFFFUL;
+		unsigned long size = be32(header + 0x2BC);
+		unsigned long offsets = (be32(header + 0x2C0) + debug_mask) & 0xFFFFFFFFUL;
+
+		if (count < 0 || count > H3_MAXIMUM_TAGS || size > H3_MAXIMUM_NAME_BYTES ||
+			!(cache->names = malloc(size + 1)) || !(cache->name_offsets = malloc((cache->tag_count + count + 1) * sizeof(long))) ||
+			!file_read_at(cache->map.file, data, cache->names, size) ||
+			!file_read_at(cache->map.file, offsets, cache->name_offsets, 4 * count))
+		{
+			why_set(why, why_size, "its tag names are damaged");
+			return FALSE;
+		}
+		cache->names[size] = 0;
+		cache->names_size = size;
+		for (i = 0; i < count; i++)
+		{
+			long o = (long)be32((unsigned char const *)&cache->name_offsets[i]);
+
+			cache->name_offsets[i] = o < 0 || (unsigned long)o >= size ? -1 : o;
+		}
+		for (i = count; i < cache->tag_count; i++)
+			cache->name_offsets[i] = -1;
+	}
+
+	/* the string ids (count, data size, offsets' and data's offsets at 0x158) */
+	{
+		long count = (long)be32(header + 0x158);
+		unsigned long size = be32(header + 0x15C);
+		unsigned long offsets = (be32(header + 0x160) + debug_mask) & 0xFFFFFFFFUL;
+		unsigned long data = (be32(header + 0x164) + debug_mask) & 0xFFFFFFFFUL;
+
+		if (count < 0 || count > H3_MAXIMUM_STRINGS || size > H3_MAXIMUM_NAME_BYTES ||
+			!(cache->strings = malloc(size + 1)) || !(cache->string_offsets = malloc((count + 1) * sizeof(long))) ||
+			!file_read_at(cache->map.file, data, cache->strings, size) ||
+			!file_read_at(cache->map.file, offsets, cache->string_offsets, 4 * count))
+		{
+			why_set(why, why_size, "its string ids are damaged");
+			return FALSE;
+		}
+		cache->strings[size] = 0;
+		cache->strings_size = size;
+		cache->string_count = count;
+		for (i = 0; i < count; i++)
+		{
+			long o = (long)be32((unsigned char const *)&cache->string_offsets[i]);
+
+			cache->string_offsets[i] = o < 0 || (unsigned long)o >= size ? -1 : o;
+		}
+	}
+	platform_log("h3 cache: %s: an Xbox 360 map (version 11): %ld tags (%ld of them its lightmap BSPs), %ld with no table; "
+		"its tags %lu KB in MCC's layout", cache->name, cache->tag_count, cache->tag_count - cache->x.map_tag_count,
+		cache->x.untranslated, cache->x.size / 1024);
+	return TRUE;
+}
+
 /* ---------- public code */
 
 H3_ALIGN boolean h3_cache_file_is_halo3(char const *path)
@@ -413,8 +543,14 @@ H3_ALIGN struct h3_cache *h3_cache_open(char const *maps_directory, char const *
 	snprintf(path, sizeof(path), "%s%s.map", maps_directory, name);
 	if (!file_open(&cache->map, path, header))
 	{
-		why_set(why, why_size, "it is not a Halo 3 map this engine reads (MCC's, version 13)");
+		why_set(why, why_size, "it is not a Halo 3 map this engine reads (MCC's, version 13, or the Xbox 360's, version 11)");
 		goto failed;
+	}
+	if (cache->map.x360)
+	{
+		if (!open_x360(cache, header, why, why_size))
+			goto failed;
+		goto resources;
 	}
 	memcpy(cache->name, header + 0xC0, 31);
 	memcpy(cache->scenario, header + 0xE0, sizeof(cache->scenario) - 1);
@@ -548,6 +684,7 @@ H3_ALIGN struct h3_cache *h3_cache_open(char const *maps_directory, char const *
 	}
 
 	/* the resources: zone and play */
+resources:
 	{
 		long zone = h3_cache_find_tag(cache, 'zone', NULL);
 		long play = h3_cache_find_tag(cache, 'play', NULL);
@@ -594,6 +731,21 @@ H3_ALIGN struct h3_cache *h3_cache_open(char const *maps_directory, char const *
 			snprintf(cache->shared_names[i], sizeof(cache->shared_names[i]), "%s", base);
 		}
 	}
+	/* (the resource types' names: the zone's first block, a string id at 0x18) */
+	{
+		long zone = h3_cache_find_tag(cache, 'zone', NULL), count;
+		unsigned long types;
+
+		if (zone != NONE && h3_cache_block(cache, cache->tag_addresses[zone] + 4, 0x1C, &count, &types))
+		{
+			for (i = 0; i < count && i < 16; i++)
+			{
+				snprintf(cache->resource_types[i], sizeof(cache->resource_types[i]), "%s",
+					h3_cache_string(cache, h3_cache_read32(cache, types + 0x1C * i + 0x18)));
+			}
+			cache->resource_type_count = count < 16 ? count : 16;
+		}
+	}
 	free(group_tags);
 	free(header);
 
@@ -622,6 +774,7 @@ H3_ALIGN void h3_cache_close(struct h3_cache *cache)
 		free(cache->scratch[i]);
 	free(cache->tag_groups);
 	free(cache->tag_addresses);
+	h3x_section_free(&cache->x);
 	free(cache->names);
 	free(cache->name_offsets);
 	free(cache->strings);
@@ -656,6 +809,11 @@ H3_ALIGN void h3_cache_trim(struct h3_cache *cache)
 		cache->scratch[i] = NULL;
 		cache->scratch_size[i] = 0;
 	}
+}
+
+H3_ALIGN boolean h3_cache_is_x360(struct h3_cache const *cache)
+{
+	return cache && cache->x360;
 }
 
 H3_ALIGN char const *h3_cache_name(struct h3_cache const *cache)
@@ -719,6 +877,11 @@ H3_ALIGN boolean h3_cache_read(struct h3_cache *cache, unsigned long address, un
 
 	if (address > cache->map.section_size[2] || size > cache->map.section_size[2] - address)
 		return FALSE;
+	if (cache->x360)
+	{
+		memcpy(o, cache->x.data + address, size);
+		return TRUE;
+	}
 	while (size)
 	{
 		unsigned long block = address / H3_BLOCK_SIZE, within = address % H3_BLOCK_SIZE;
@@ -839,6 +1002,13 @@ H3_ALIGN char const *h3_cache_string(struct h3_cache const *cache, unsigned long
 	unsigned long raw = string_id & 0x7FFFFUL, set = (string_id >> 19) & 0xFF, first = 0, all = 0;
 	long index, i;
 
+	if (cache->x360)
+	{
+		index = h3x_string_index(string_id);
+		if (index < 0 || index >= cache->string_count || cache->string_offsets[index] < 0)
+			return "";
+		return cache->strings + cache->string_offsets[index];
+	}
 	for (i = 0; i < cache->string_set_count; i++)
 	{
 		if ((unsigned long)i < set)
@@ -888,6 +1058,8 @@ H3_ALIGN boolean h3_cache_resource_get(struct h3_cache *cache, long index, struc
 		h3_resource_free(resource);
 		return FALSE;
 	}
+	if (cache->x360)
+		h3x_swap32(resource->control, resource->control_size);
 	for (i = 0; i < fixup_count; i++)
 	{
 		unsigned char const *f = h3_cache_at(cache, fixups + 8 * i, 8);
@@ -895,6 +1067,11 @@ H3_ALIGN boolean h3_cache_resource_get(struct h3_cache *cache, long index, struc
 
 		if (at <= resource->control_size - 4 && resource->control_size >= 4)
 			memcpy(resource->control + at, f + 4, 4);
+	}
+	if (cache->x360)
+	{
+		h3x_swap_control(resource->type < cache->resource_type_count ? cache->resource_types[resource->type] : NULL,
+			resource->control, resource->control_size, resource->root);
 	}
 	if (location >= 0 && location < cache->location_count)
 	{

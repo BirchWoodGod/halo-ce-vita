@@ -188,7 +188,7 @@ boolean halo2_mode_map_path(
 		return FALSE;
 	}
 	format = map_format_of_file(source);
-	if (halo2_mode_game() == 3 ? format != _map_format_halo3_mcc :
+	if (halo2_mode_game() == 3 ? (format != _map_format_halo3_mcc && format != _map_format_halo3_xbox360) :
 		(format != _map_format_halo2_mcc && format != _map_format_halo2_xbox))
 	{
 		return FALSE;
@@ -626,7 +626,7 @@ boolean halo2_mode_map_installed(
 	}
 	format = map_format_of_file(source);
 	if (halo3_mode_active())
-		return format == _map_format_halo3_mcc;
+		return format == _map_format_halo3_mcc || format == _map_format_halo3_xbox360;
 	return format == _map_format_halo2_mcc || format == _map_format_halo2_xbox;
 #else
 	(void)map_name;
@@ -1003,7 +1003,9 @@ void halo2_mode_menu_update(void)
 
 			if (!mission || !mission[0] || strchr(mission, '\\') || strchr(mission, '/') || strlen(mission) > 40)
 				mission = "005_intro";
-			snprintf(level, sizeof(level), "levels\\solo\\%s\\%s", mission, mission);
+			/* (a multiplayer map's name has no mission number: levels\multi) */
+			snprintf(level, sizeof(level), "levels\\%s\\%s\\%s", mission[0] >= '0' && mission[0] <= '9' ? "solo" : "multi",
+				mission, mission);
 			started = TRUE;
 			platform_log("halo3: Halo 3's campaign from %s (its own front end is not read yet)", mission);
 			main_set_map_name(level);

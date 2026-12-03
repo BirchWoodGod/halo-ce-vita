@@ -103,6 +103,10 @@ void h3_cache_close(
 
 char const *h3_cache_name(
 	struct h3_cache const *cache);
+/* whether it is an Xbox 360 map (h3_x360.h): its tags read as MCC's, its
+resources' page data big-endian (the makers swap it: h3x_swap_*) */
+boolean h3_cache_is_x360(
+	struct h3_cache const *cache);
 char const *h3_cache_scenario_path(
 	struct h3_cache const *cache);
 

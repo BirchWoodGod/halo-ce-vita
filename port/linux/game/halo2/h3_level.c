@@ -63,6 +63,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "cseries_windows.h"
 #include "h3_level.h"
 #include "h3_cache.h"
+#include "h3_x360.h"
 #include "h2_level.h"
 #include "h3_sandbox.h"
 #include "h3_frame.h"
@@ -120,6 +121,9 @@ An ODST map is known by its tag groups (achievements, 'achi'; AI globals,
 'aigl': Halo 3 has neither). HALO_H3_ODST=0: read as Halo 3 (the level
 refused, as before) */
 static boolean h3_odst;
+/* (an Xbox 360 map, h3_x360.h: its resources' page data big-endian, swapped
+as it arrives) */
+static boolean h3_x360;
 /* (the lightprobe texture's side: 1024 in every Halo 3 map; ODST's levels
 have smaller ones - Kikowani Station's first structure BSP's is 768 -, which
 read as 1024 came out as bands of rainbow colors. The side is the bitmap
@@ -141,7 +145,10 @@ static long h3_lightprobe_size = 1024;
 /* (an instanced geometry definition: ODST's 0xB8 bytes - the kit's
 structure_bsp_instanced_geometry_definition_block -, MCC Halo 3's 0xC4;
 the same through the collision BSP at 0x14) */
-#define H3_DEFINITION_SIZE (h3_odst ? 0xB8UL : 0xC4UL)
+/* (an Xbox 360 map's are ODST's size, 0xB8, and its structure BSP
+resource's root two blocks: the collision BSPs, the definitions) */
+#define H3_DEFINITION_SIZE ((h3_odst || h3_x360) ? 0xB8UL : 0xC4UL)
+#define H3_DEFINITIONS_FIELD (h3_x360 ? 0xCUL : 0x18UL)
 
 /* (a scenario root field: ODST's scenario has blocks Halo 3's has not - its
 PDA definitions and campaign players before the skies, ARG devices before
@@ -355,6 +362,7 @@ struct bitmap
 	unsigned char alpha;         /* (water's) its alpha this one; 0 its own */
 	boolean written;
 	boolean convert;             /* made again: decoded, resized, encoded */
+	boolean x360_tiled;          /* (an Xbox 360 map's: its top level as the 360 tiles it, h3_x360.h) */
 	boolean generated;           /* made here (the sky's gradient) */
 	short mode;                  /* 0 as it is; 1 a detail (grey, its mean a half); 2 read and kept, not written */
 	unsigned long tint_key;      /* (h3/light-1) 0 none; its material's tint (bitmap_tint_wanted): a map a tint */
@@ -1034,9 +1042,17 @@ H3_ALIGN static void geometry_request(struct build *build, struct geometry *g, s
 H3_ALIGN static void geometry_got(struct geometry *g, struct h3_page_request *r)
 {
 	if (r->tag >= 0 && r->tag < g->vertex_buffer_count)
+	{
 		g->vertex_buffers[r->tag].data = r->out;
+		if (h3_x360)
+			h3x_swap_vertices(g->vertex_buffers[r->tag].declaration, g->vertex_buffers[r->tag].stride, r->out, r->size);
+	}
 	else if (r->tag < 0 && -1 - r->tag < g->index_buffer_count)
+	{
 		g->index_buffers[-1 - r->tag].data = r->out;
+		if (h3_x360)
+			h3x_swap16(r->out, r->size);
+	}
 	else
 		free(r->out);
 	r->out = NULL;
@@ -1491,8 +1507,56 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 	if (mode == 7 && limit > 512)
 		limit = 512;
 	convert = !(format >= 14 && format <= 16) || !is_power_of_two(top_w) || !is_power_of_two(top_h) || mode != 0;
-	/* the mip read: the first not more than the limit a side (made: the
-	smallest not less than the side it is made at) */
+	/* (an Xbox 360 map: its top level alone, tiled - the 360 packs its
+	smaller levels in its own way -, untiled as it arrives, made again at the
+	limit's side when it is more) */
+	if (h3_x360)
+	{
+		unsigned long side = mip_bytes(format, 4, 4) == mip_bytes(format, 1, 1) ? 4 : 1;
+		unsigned long block = mip_bytes(format, side, side);
+		unsigned long tiled = h3x_tiled_size((top_w + side - 1) / side, (top_h + side - 1) / side, block);
+
+		if (top_w > limit || top_h > limit)
+			convert = TRUE;
+		level = 0;
+		if (optional && tiled <= r.size[1])
+		{
+			page = r.page[1];
+			offset = r.offset[1];
+		}
+		else if (r.page[0] != NONE && tiled <= r.size[0])
+		{
+			page = r.page[0];
+			offset = r.offset[0];
+		}
+		else
+		{
+			h3_resource_free(&r);
+			return NONE;
+		}
+		h3_resource_free(&r);
+		b = realloc(build->bitmaps, (build->bitmap_count + 1) * sizeof(*b));
+		if (!b)
+			return NONE;
+		build->bitmaps = b;
+		b = &build->bitmaps[build->bitmap_count];
+		memset(b, 0, sizeof(*b));
+		b->h3_tag = tag;
+		b->format = format;
+		b->width = (unsigned short)top_w;
+		b->height = (unsigned short)top_h;
+		b->page = page;
+		b->offset = offset;
+		b->size = tiled;
+		b->x360_tiled = TRUE;
+		b->convert = convert;
+		if (convert)
+		{
+			b->made_width = (unsigned short)side_made(top_w, limit);
+			b->made_height = (unsigned short)side_made(top_h, limit);
+		}
+		goto planned;
+	}
 	if (convert)
 	{
 		unsigned long made_w = side_made(top_w, limit), made_h = side_made(top_h, limit);
@@ -1586,6 +1650,7 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 		}
 		b->size += more;
 	}
+planned:
 	b->mode = mode;
 	if ((mode == 0 || mode == 3) && bitmap_tint_key)
 	{
@@ -7430,12 +7495,37 @@ H3_ALIGN static unsigned char *bitmap_made(struct bitmap *b, float const *scale_
 }
 
 /* a bitmap's pixels read at the make: made (bitmap_made) into the file */
+/* (an Xbox 360 map's texture: its top level untiled in place, h3_x360.h) */
+H3_ALIGN static void bitmap_untile(struct bitmap const *b, unsigned char *p)
+{
+	unsigned long side, block, linear;
+	unsigned char *tiled;
+
+	if (!b->x360_tiled || !p)
+		return;
+	side = mip_bytes(b->format, 4, 4) == mip_bytes(b->format, 1, 1) ? 4 : 1;
+	block = mip_bytes(b->format, side, side);
+	linear = mip_bytes(b->format, b->width, b->height);
+	tiled = malloc(b->size);
+	if (!tiled)
+		return;
+	memcpy(tiled, p, b->size);
+	if (!h3x_untile(tiled, b->size, p, (b->width + side - 1) / side, (b->height + side - 1) / side, block,
+		block == 4 && side == 1 ? 4 : 2))
+	{
+		memset(p, 0, linear);
+	}
+	free(tiled);
+}
+
 H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned char *p)
 {
 	struct stream *stream = build->stream;
 	float scale_mean = b->scale_source != NONE ? build->bitmaps[b->scale_source].mean[3] : 0.0f;
 	unsigned char *made = NULL, *bytes;
 	unsigned long got = 0;
+
+	bitmap_untile(b, p);
 
 	bytes = bitmap_made(b, b->scale_source != NONE ? &scale_mean : NULL, FALSE, p, &got, &made);
 	if (!bytes)
@@ -7472,6 +7562,9 @@ H3_ALIGN static boolean native_bitmaps_wanted(void)
 {
 	char const *setting = getenv("HALO_H3_NATIVE_BITMAPS");
 
+	/* (an Xbox 360 map's are untiled whole as they arrive: read at the make) */
+	if (h3_x360)
+		return FALSE;
 	return !setting || atoi(setting) != 0;
 }
 
@@ -7633,6 +7726,7 @@ H3_ALIGN static void bitmap_stats_got(struct build *build, struct bitmap *b, uns
 	unsigned char *made = NULL;
 	unsigned long got = 0;
 
+	bitmap_untile(b, p);
 	bitmap_made(b, b->scale_source != NONE ? &scale_mean : NULL, TRUE, p, &got, &made);
 	free(made);
 }
@@ -9218,7 +9312,12 @@ H3_ALIGN static void request_done(void *context, struct h3_page_request *r)
 			struct collision_bsp *bsp = c->kind == REQUEST_COLLISION ? &build->collision : &build->definition_collision[c->index];
 
 			if (r->tag >= 1000 && r->tag < 1008)
+			{
 				bsp->arrays[r->tag - 1000] = r->out;
+				/* (an Xbox 360 map's: big-endian, h3_x360.h; ODST's large BSP is never a 360's here) */
+				if (h3_cache_is_x360(build->cache) && !bsp->large)
+					h3x_swap_collision((int)(r->tag - 1000), r->out, (long)(r->size / h3_collision_sizes[r->tag - 1000]));
+			}
 			else
 				free(r->out);
 			r->out = NULL;
@@ -9244,6 +9343,20 @@ H3_ALIGN static void request_done(void *context, struct h3_page_request *r)
 		{
 			unsigned char **target = c->kind == REQUEST_LIGHTPROBE ? &build->lightprobe_slices : &build->intensity_slices;
 
+			/* (an Xbox 360 map's: each slice a tiled DXT5 texture of its own, h3_x360.h) */
+			if (h3_x360)
+			{
+				unsigned long slice = (unsigned long)H3_LIGHTPROBE_SIZE * H3_LIGHTPROBE_SIZE, k;
+				unsigned char *tiled = malloc(slice);
+
+				for (k = 0; tiled && (k + 1) * slice <= r->size; k++)
+				{
+					memcpy(tiled, r->out + k * slice, slice);
+					if (!h3x_untile(tiled, slice, r->out + k * slice, H3_LIGHTPROBE_SIZE / 4, H3_LIGHTPROBE_SIZE / 4, 16, 2))
+						break;
+				}
+				free(tiled);
+			}
 			*target = r->out;
 			r->out = NULL;
 			break;
@@ -9259,6 +9372,8 @@ H3_ALIGN static void request_done(void *context, struct h3_page_request *r)
 			double sum[3] = { 0.0, 0.0, 0.0 };
 			long n, count = (long)(r->size / 20);
 
+			if (h3_x360)
+				h3x_swap32(r->out, r->size);
 			free(v->sh);
 			v->sh = malloc((unsigned long)count * 15 * sizeof(float));
 			for (n = 0; n < count; n++)
@@ -10590,9 +10705,9 @@ H3_ALIGN static boolean level_read(struct build *build)
 		}
 		for (i = first; i < request_count; i++)
 			requests[i].tag = 1000 + (requests[i].tag - 1000), requests[i].context = (void *)-1L;
-		build->definition_count = (long)h3_resource_read32(r, r->root + 0x18);
+		build->definition_count = (long)h3_resource_read32(r, r->root + H3_DEFINITIONS_FIELD);
 		if (build->definition_count < 0 || build->definition_count > 0x4000 ||
-			(build->definition_count && (!h3_resource_pointer(r, r->root + 0x1C, &kind, &definitions) || kind != 2 ||
+			(build->definition_count && (!h3_resource_pointer(r, r->root + H3_DEFINITIONS_FIELD + 4, &kind, &definitions) || kind != 2 ||
 				definitions > r->control_size || (unsigned long)build->definition_count * H3_DEFINITION_SIZE > r->control_size - definitions)))
 		{
 			build->definition_count = 0;
@@ -14976,6 +15091,7 @@ H3_ALIGN static boolean level_make(
 	}
 	h3_lightprobe_size = H3_LIGHTPROBE_SIZE_STANDARD;
 	h3_odst = FALSE;
+	h3_x360 = h3_cache_is_x360(build->cache);
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 	h3_odst = (h3_cache_find_tag(build->cache, 'achi', NULL) != NONE || h3_cache_find_tag(build->cache, 'aigl', NULL) != NONE) &&
 		!(getenv("HALO_H3_ODST") && !atoi(getenv("HALO_H3_ODST")));

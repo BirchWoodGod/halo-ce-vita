@@ -1,0 +1,111 @@
+/*
+H3_X360.H
+
+The Xbox 360's Halo 3 maps (the retail disc's, build 11855: cache version
+11, big-endian), read by h3_cache.c as if they were MCC's: this unit is the
+360 map source's adapter, as h2_map_source.h / h2_xbox_tags.c are Halo 2's
+Xbox one.
+
+- The tag section is rebuilt in memory in MCC's layout, little-endian
+  (h3x_translate): each tag group's fields lined up with MCC's by the
+  tables of h3_x360_tags.inc (written by tools/h3_x360_tables.py
+  from the public Assembly plugins' Halo3 and Halo3MCC layouts: offsets and
+  sizes, no code). The 360's lightmap BSPs, which are elements of its
+  scenario lightmap tag's block, become MCC's lightmap BSP tags ('Lbsp'),
+  appended to the tag index.
+- A string id's set is its bits 16..23 (MCC: 19..26), each set's place in
+  the table a constant of the build (Assembly's H3_StringIDs.xml).
+- Resources: the zone and play tags come out of the translation in MCC's
+  layout; their pages are raw deflate as MCC's (codec 0, none when -1).
+  Their controls (the resources' definitions) are big-endian:
+  h3x_swap_control. Their pages' data (vertices, indices, collision) are
+  too: the makers that read them call h3x_swap_* when the map is a 360's.
+*/
+
+#ifndef __H3_X360_H
+#define __H3_X360_H
+
+#include "cseries.h"
+
+enum
+{
+	H3X_HEADER_SIZE = 0x3000,
+	H3X_VERSION = 11,
+};
+
+/* the translated tag section */
+struct h3x_section
+{
+	unsigned char *data;        /* MCC's layout, little-endian; an address is an offset in it */
+	unsigned long size;
+	long tag_count;             /* the map's tags, then the lightmap BSPs made from its sLdT */
+	long map_tag_count;
+	unsigned long *tag_groups;
+	unsigned long *tag_addresses; /* 0: no data (a group the tables do not know) */
+	long untranslated;          /* (the log) tags of groups with no table */
+};
+
+/* the 360 tag section (big-endian, as in the file; its virtual base and the
+index's virtual address from the header) translated; FALSE and why if it
+cannot be. A translated pointer is written as MCC writes one: the address
+over four (h3_cache.c's address_of_pointer with a virtual base of 0) */
+boolean h3x_translate(
+	unsigned char const *tags,
+	unsigned long tags_size,
+	unsigned long virtual_base,
+	unsigned long index_address,
+	struct h3x_section *section,
+	char *why,
+	long why_size);
+void h3x_section_free(
+	struct h3x_section *section);
+
+/* a 360 string id's place in the string table (NONE: none) */
+long h3x_string_index(
+	unsigned long string_id);
+
+/* a resource's control (big-endian, as read) made little-endian, by the
+resource type's name: every word swapped, and the 16-bit pairs of the
+types that have them; before the fixups are applied */
+void h3x_swap_control(
+	char const *type_name,
+	unsigned char *control,
+	unsigned long size,
+	unsigned long root);
+
+/* a vertex buffer's bytes (of declaration and stride) made little-endian */
+void h3x_swap_vertices(
+	short declaration,
+	short stride,
+	unsigned char *data,
+	unsigned long size);
+/* 16-bit indices made little-endian */
+void h3x_swap16(
+	unsigned char *data,
+	unsigned long size);
+void h3x_swap_collision(
+	int k,
+	unsigned char *data,
+	long count);
+void h3x_swap32(
+	unsigned char *data,
+	unsigned long size);
+
+/* a tiled texture's level's bytes (its sides in blocks, its blocks' bytes) */
+unsigned long h3x_tiled_size(
+	unsigned long blocks_wide,
+	unsigned long blocks_high,
+	unsigned long block_bytes);
+/* a 360 texture's level untiled (in: its tiled bytes) into out (linear),
+each word of word bytes (2, 4; 1: none) made little-endian; FALSE if in is
+short of the tiles */
+boolean h3x_untile(
+	unsigned char const *in,
+	unsigned long in_size,
+	unsigned char *out,
+	unsigned long blocks_wide,
+	unsigned long blocks_high,
+	unsigned long block_bytes,
+	int word);
+
+#endif

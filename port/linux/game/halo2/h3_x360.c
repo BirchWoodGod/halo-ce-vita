@@ -1,0 +1,675 @@
+/*
+H3_X360.C
+
+The Xbox 360's Halo 3 maps read as MCC's (h3_x360.h).
+
+What the 360 file is (the owner's retail disc, build 11855, read with
+a local inspector of the file, and Assembly's Halo 3 layouts, a reference):
+- the header (0x3000 bytes, big-endian): 'head', version 11, the file's size
+  at 8, the index's address at 0x10, the build at 0x11C, the string ids'
+  count, data size, offsets' and data's offsets at 0x158..0x164, the name at
+  0x18C, the scenario's path at 0x1B0, the tag names' count, data offset,
+  size and offsets' offset at 0x2B4..0x2C0, the tag section's virtual base
+  at 0x2E8; the sections' (debug, resource, tag, localization) masks at
+  0x46C and addresses and sizes at 0x47C (a section's file offset its
+  address plus its mask, as MCC's); 'foot' at 0x2FFC;
+- the index: the group count, the groups' address, the tag count, the tags'
+  address (32-bit each); a group 16 bytes, a tag 8 (group index, salt,
+  its virtual address: the tag section's base plus its offset).
+
+Each tag reachable from the index is rebuilt in MCC's layout by its group's
+table, its blocks and data with it; a tag of a group the tables do not know
+(the abstract ones, and the few no plugin describes) has no data.
+*/
+
+/* ---------- headers */
+
+#include "h3_x360.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#undef malloc
+#undef free
+#undef realloc
+#undef calloc
+
+#define H3X_ALIGN __attribute__((force_align_arg_pointer))
+
+/* ---------- tables */
+
+enum
+{
+	K_COPY,
+	K_SWAP2,
+	K_SWAP4,
+	K_REF,
+	K_DATA,
+	K_BLOCK,
+	K_DATUM,
+	K_SWAP8,
+};
+
+struct h3x_field
+{
+	unsigned short mcc, x360;
+	unsigned char kind;
+	unsigned short size;
+	short child;
+};
+
+struct h3x_struct
+{
+	unsigned short mcc_size, x360_size;
+	long first, count;
+};
+
+struct h3x_group
+{
+	unsigned long tag;
+	long structure;
+};
+
+#include "h3_x360_tags.inc"
+
+enum
+{
+	H3X_MAXIMUM_TAGS = 0xFFF0,
+	H3X_MAXIMUM_ELEMENTS = 0x400000,
+	H3X_MAXIMUM_DATA = 0x4000000,
+	/* (MCC's sLdT: the per-pixel lightmap BSPs, tag references) */
+	MCC_SLDT_LIGHTMAP_BSPS = 0x4,
+	MCC_TAG_REFERENCE_SIZE = 0x10,
+};
+
+/* ---------- private code */
+
+struct translation
+{
+	unsigned char const *in;
+	unsigned long in_size;
+	unsigned long base;
+	unsigned char *out;
+	unsigned long out_size, out_capacity;
+	boolean failed;
+	long depth;
+};
+
+H3X_ALIGN static unsigned long be32(unsigned char const *p)
+{
+	return ((unsigned long)p[0] << 24) | ((unsigned long)p[1] << 16) | ((unsigned long)p[2] << 8) | (unsigned long)p[3];
+}
+
+H3X_ALIGN static void le32_put(unsigned char *p, unsigned long v)
+{
+	p[0] = (unsigned char)v;
+	p[1] = (unsigned char)(v >> 8);
+	p[2] = (unsigned char)(v >> 16);
+	p[3] = (unsigned char)(v >> 24);
+}
+
+H3X_ALIGN static void swap2_copy(unsigned char *o, unsigned char const *i, unsigned long n)
+{
+	unsigned long k;
+
+	for (k = 0; k + 1 < n; k += 2)
+	{
+		o[k] = i[k + 1];
+		o[k + 1] = i[k];
+	}
+}
+
+H3X_ALIGN static void swap4_copy(unsigned char *o, unsigned char const *i, unsigned long n)
+{
+	unsigned long k;
+
+	for (k = 0; k + 3 < n; k += 4)
+	{
+		o[k] = i[k + 3];
+		o[k + 1] = i[k + 2];
+		o[k + 2] = i[k + 1];
+		o[k + 3] = i[k];
+	}
+}
+
+/* a collision BSP's 3D node: one 64-bit value - its plane the low 16 bits,
+its back child the 24 above, its front child the top 24 -, stored whole,
+big-endian on the 360 (its bytes: front, back, plane), little-endian in MCC
+(plane, back, front; h3_level.c). Checked on the owner's Guardian: the
+scenario's spawn points land in the BSP's leaves read this way, in solid
+read with the children the other way round.
+Assembly's Halo 3 plugin names the first three bytes the back child */
+H3X_ALIGN static void h3x_collision_node(unsigned char *o, unsigned char const *e)
+{
+	unsigned char t[8];
+	int b;
+
+	for (b = 0; b < 8; b++)
+		t[b] = e[7 - b];
+	memcpy(o, t, 8);
+}
+
+/* size bytes of the output, 16-aligned, zeroed: their offset (0: failed) */
+H3X_ALIGN static unsigned long out_alloc(struct translation *t, unsigned long size)
+{
+	unsigned long at = (t->out_size + 15) & ~15UL;
+
+	if (size > H3X_MAXIMUM_DATA * 4UL || at + size > 0x7FFFFFF0UL)
+	{
+		t->failed = TRUE;
+		return 0;
+	}
+	if (at + size > t->out_capacity)
+	{
+		unsigned long want = t->out_capacity ? t->out_capacity : (1UL << 20);
+		unsigned char *grown;
+
+		while (want < at + size)
+			want += want / 2;
+		grown = realloc(t->out, want);
+		if (!grown)
+		{
+			t->failed = TRUE;
+			return 0;
+		}
+		memset(grown + t->out_capacity, 0, want - t->out_capacity);
+		t->out = grown;
+		t->out_capacity = want;
+	}
+	t->out_size = at + size;
+	return at;
+}
+
+/* a 360 virtual address as an offset of the input (NONE: not in it, or
+not room for size bytes there) */
+H3X_ALIGN static unsigned long in_offset(struct translation const *t, unsigned long address, unsigned long size)
+{
+	unsigned long at = address - t->base;
+
+	if (address < t->base || at > t->in_size || size > t->in_size - at)
+		return 0xFFFFFFFFUL;
+	return at;
+}
+
+H3X_ALIGN static unsigned long translate_elements(struct translation *t, long structure, unsigned long in_at, long count);
+
+/* one element of structure: at in_at of the input to out_at of the output */
+H3X_ALIGN static void translate_element(struct translation *t, long structure, unsigned long in_at, unsigned long out_at)
+{
+	struct h3x_struct const *s = &h3x_structs[structure];
+	long i;
+
+	for (i = 0; i < s->count && !t->failed; i++)
+	{
+		struct h3x_field const *f = &h3x_fields[s->first + i];
+		unsigned char const *in = t->in + in_at + f->x360;
+
+		if (f->x360 + (unsigned long)f->size > s->x360_size || f->mcc + (unsigned long)f->size > s->mcc_size)
+		{
+			if (f->kind != K_BLOCK)
+				continue;
+		}
+		switch (f->kind)
+		{
+		case K_COPY:
+			memcpy(t->out + out_at + f->mcc, in, f->size);
+			break;
+		case K_SWAP2:
+			swap2_copy(t->out + out_at + f->mcc, in, f->size);
+			break;
+		case K_SWAP4:
+		case K_DATUM:
+			swap4_copy(t->out + out_at + f->mcc, in, f->size);
+			break;
+		case K_SWAP8:
+		{
+			unsigned long k;
+
+			for (k = 0; k + 7 < f->size; k += 8)
+				h3x_collision_node(t->out + out_at + f->mcc + k, in + k);
+			break;
+		}
+		case K_REF:
+			swap4_copy(t->out + out_at + f->mcc, in, 4);
+			swap4_copy(t->out + out_at + f->mcc + 0xC, in + 0xC, 4);
+			break;
+		case K_DATA:
+		{
+			unsigned long size = be32(in), from = in_offset(t, be32(in + 0xC), size), to;
+
+			if (!size || size > H3X_MAXIMUM_DATA || from == 0xFFFFFFFFUL)
+				break;
+			to = out_alloc(t, size);
+			if (!to)
+				break;
+			memcpy(t->out + to, t->in + from, size);
+			le32_put(t->out + out_at + f->mcc, size);
+			swap4_copy(t->out + out_at + f->mcc + 4, in + 4, 8);
+			le32_put(t->out + out_at + f->mcc + 0xC, to >> 2);
+			break;
+		}
+		case K_BLOCK:
+		{
+			long count = (long)be32(in);
+			unsigned long address = be32(in + 4), to;
+
+			if (count <= 0 || count > H3X_MAXIMUM_ELEMENTS || f->child < 0)
+				break;
+			to = translate_elements(t, f->child, address, count);
+			if (!to)
+				break;
+			le32_put(t->out + out_at + f->mcc, (unsigned long)count);
+			le32_put(t->out + out_at + f->mcc + 4, to >> 2);
+			break;
+		}
+		}
+	}
+}
+
+/* count elements of structure at the 360 address: their offset in the
+output (0: none, or not in the input) */
+H3X_ALIGN static unsigned long translate_elements(struct translation *t, long structure, unsigned long address, long count)
+{
+	struct h3x_struct const *s = &h3x_structs[structure];
+	unsigned long from, to;
+	long i;
+
+	if (t->depth > 16)
+		return 0;
+	from = in_offset(t, address, (unsigned long)count * s->x360_size);
+	if (from == 0xFFFFFFFFUL || !s->mcc_size)
+		return 0;
+	to = out_alloc(t, (unsigned long)count * s->mcc_size);
+	if (!to)
+		return 0;
+	t->depth++;
+	for (i = 0; i < count && !t->failed; i++)
+		translate_element(t, structure, from + (unsigned long)s->x360_size * i, to + (unsigned long)s->mcc_size * i);
+	t->depth--;
+
+	return to;
+}
+
+H3X_ALIGN static long group_structure(unsigned long tag)
+{
+	long i;
+
+	for (i = 0; i < (long)(sizeof(h3x_groups) / sizeof(h3x_groups[0])); i++)
+	{
+		if (h3x_groups[i].tag == tag)
+			return h3x_groups[i].structure;
+	}
+	return NONE;
+}
+
+/* ---------- public code */
+
+H3X_ALIGN boolean h3x_translate(unsigned char const *tags, unsigned long tags_size, unsigned long virtual_base,
+	unsigned long index_address, struct h3x_section *section, char *why, long why_size)
+{
+	struct translation t;
+	unsigned long index, groups, tag_table;
+	long group_count, tag_count, i, extra = 0, lbsp_structure = group_structure('Lbsp');
+	unsigned long *group_tags = NULL;
+
+	memset(section, 0, sizeof(*section));
+	memset(&t, 0, sizeof(t));
+	t.in = tags;
+	t.in_size = tags_size;
+	t.base = virtual_base;
+	index = in_offset(&t, index_address, 0x28);
+	if (index == 0xFFFFFFFFUL)
+	{
+		snprintf(why, (size_t)why_size, "its tag index is not in its tag section");
+		return FALSE;
+	}
+	group_count = (long)be32(tags + index);
+	groups = in_offset(&t, be32(tags + index + 4), 16UL * (unsigned long)(group_count > 0 ? group_count : 0));
+	tag_count = (long)be32(tags + index + 8);
+	tag_table = in_offset(&t, be32(tags + index + 0xC), 8UL * (unsigned long)(tag_count > 0 ? tag_count : 0));
+	if (group_count <= 0 || group_count > 0x400 || tag_count <= 0 || tag_count > H3X_MAXIMUM_TAGS ||
+		groups == 0xFFFFFFFFUL || tag_table == 0xFFFFFFFFUL)
+	{
+		snprintf(why, (size_t)why_size, "its tag index is damaged");
+		return FALSE;
+	}
+	/* (room for the lightmap BSPs made from the sLdT tags: counted first) */
+	group_tags = malloc(group_count * sizeof(*group_tags));
+	if (!group_tags)
+		goto no_memory;
+	for (i = 0; i < group_count; i++)
+		group_tags[i] = be32(tags + groups + 16 * i);
+	for (i = 0; i < tag_count; i++)
+	{
+		unsigned char const *e = tags + tag_table + 8 * i;
+		unsigned short g = (unsigned short)((e[0] << 8) | e[1]);
+		unsigned long at;
+
+		if (g < group_count && group_tags[g] == 'sLdT' &&
+			(at = in_offset(&t, be32(e + 4), H3X_SLDT_LIGHTMAP_BSPS + 8)) != 0xFFFFFFFFUL)
+		{
+			long n = (long)be32(tags + at + H3X_SLDT_LIGHTMAP_BSPS);
+
+			if (n > 0 && n < 64)
+				extra += n;
+		}
+	}
+	section->map_tag_count = tag_count;
+	section->tag_count = tag_count + extra;
+	section->tag_groups = calloc(section->tag_count + 1, sizeof(unsigned long));
+	section->tag_addresses = calloc(section->tag_count + 1, sizeof(unsigned long));
+	if (!section->tag_groups || !section->tag_addresses)
+		goto no_memory;
+	/* (the output a little larger than the input: MCC's structures are) */
+	t.out_capacity = tags_size + tags_size / 4 + (1UL << 20);
+	t.out = calloc(1, t.out_capacity);
+	if (!t.out)
+		goto no_memory;
+	t.out_size = 16;
+	extra = tag_count;
+	for (i = 0; i < tag_count && !t.failed; i++)
+	{
+		unsigned char const *e = tags + tag_table + 8 * i;
+		unsigned short g = (unsigned short)((e[0] << 8) | e[1]);
+		long structure;
+
+		if (g >= group_count)
+			continue;
+		section->tag_groups[i] = group_tags[g];
+		structure = group_structure(group_tags[g]);
+		if (structure == NONE)
+		{
+			section->untranslated++;
+			continue;
+		}
+		section->tag_addresses[i] = translate_elements(&t, structure, be32(e + 4), 1);
+		/* the sLdT's lightmap BSPs as Lbsp tags, and MCC's references to them */
+		if (group_tags[g] == 'sLdT' && section->tag_addresses[i] && lbsp_structure != NONE)
+		{
+			unsigned long at = in_offset(&t, be32(e + 4), H3X_SLDT_LIGHTMAP_BSPS + 8);
+			long n = at == 0xFFFFFFFFUL ? 0 : (long)be32(tags + at + H3X_SLDT_LIGHTMAP_BSPS), k;
+			unsigned long elements = at == 0xFFFFFFFFUL ? 0 : be32(tags + at + H3X_SLDT_LIGHTMAP_BSPS + 4), refs;
+
+			if (n <= 0 || n >= 64 || extra + n > section->tag_count)
+				continue;
+			refs = out_alloc(&t, MCC_TAG_REFERENCE_SIZE * (unsigned long)n);
+			if (!refs)
+				break;
+			le32_put(t.out + section->tag_addresses[i] + MCC_SLDT_LIGHTMAP_BSPS, (unsigned long)n);
+			le32_put(t.out + section->tag_addresses[i] + MCC_SLDT_LIGHTMAP_BSPS + 4, refs >> 2);
+			for (k = 0; k < n; k++)
+			{
+				long tag = extra++;
+
+				section->tag_groups[tag] = 'Lbsp';
+				section->tag_addresses[tag] = translate_elements(&t, lbsp_structure,
+					elements + H3X_SLDT_LIGHTMAP_BSP_SIZE * (unsigned long)k, 1);
+				le32_put(t.out + refs + MCC_TAG_REFERENCE_SIZE * k, 'Lbsp');
+				le32_put(t.out + refs + MCC_TAG_REFERENCE_SIZE * k + 0xC, (unsigned long)tag);
+			}
+		}
+	}
+	free(group_tags);
+	group_tags = NULL;
+	if (t.failed)
+		goto no_memory;
+	section->data = t.out;
+	section->size = t.out_size;
+
+	return TRUE;
+
+no_memory:
+	free(group_tags);
+	free(t.out);
+	h3x_section_free(section);
+	snprintf(why, (size_t)why_size, "out of memory for its tags");
+	return FALSE;
+}
+
+H3X_ALIGN void h3x_section_free(struct h3x_section *section)
+{
+	free(section->data);
+	free(section->tag_groups);
+	free(section->tag_addresses);
+	memset(section, 0, sizeof(*section));
+}
+
+/* the string table's sets (Assembly's Formats/Halo3/H3_StringIDs.xml, for
+build 11855: set n's first string's place; set 0's strings from 0x4B7 on
+come after every other set's) */
+H3X_ALIGN long h3x_string_index(unsigned long string_id)
+{
+	static unsigned long const set_start[] = { 0xC11, 0x4B7, 0xA7D, 0xB0F, 0xBAF, 0xB63, 0xBBF, 0xBF0, 0xC04 };
+	unsigned long set = (string_id >> 16) & 0xFF, index = string_id & 0xFFFF;
+
+	if (!string_id)
+		return 0;
+	if (set == 0)
+		return (long)(index < 0x4B7 ? index : index - 0x4B7 + set_start[0]);
+	if (set >= sizeof(set_start) / sizeof(set_start[0]))
+		return NONE;
+	return (long)(index + set_start[set]);
+}
+
+H3X_ALIGN void h3x_swap16(unsigned char *data, unsigned long size)
+{
+	unsigned long k;
+
+	for (k = 0; k + 1 < size; k += 2)
+	{
+		unsigned char a = data[k];
+
+		data[k] = data[k + 1];
+		data[k + 1] = a;
+	}
+}
+
+H3X_ALIGN void h3x_swap32(unsigned char *data, unsigned long size)
+{
+	unsigned long k;
+
+	for (k = 0; k + 3 < size; k += 4)
+	{
+		unsigned char a = data[k], b = data[k + 1];
+
+		data[k] = data[k + 3];
+		data[k + 1] = data[k + 2];
+		data[k + 2] = b;
+		data[k + 3] = a;
+	}
+}
+
+/* a word swapped as one that is two 16-bit fields: its halves exchanged */
+H3X_ALIGN static void halves(unsigned char *p)
+{
+	unsigned char a = p[0], b = p[1];
+
+	p[0] = p[2];
+	p[1] = p[3];
+	p[2] = a;
+	p[3] = b;
+}
+
+H3X_ALIGN static unsigned long le32_at(unsigned char const *p)
+{
+	return (unsigned long)p[0] | ((unsigned long)p[1] << 8) | ((unsigned long)p[2] << 16) | ((unsigned long)p[3] << 24);
+}
+
+H3X_ALIGN void h3x_swap_control(char const *type_name, unsigned char *control, unsigned long size, unsigned long root)
+{
+	/* (called with the control's words swapped and its fixups applied) */
+	if (!type_name || !control)
+		return;
+	if (!strcmp(type_name, "render_geometry_api_resource_definition") && root + 0x24 <= size)
+	{
+		/* the vertex buffers' definitions: count, then declaration and
+		stride (16-bit each), size; the list at the root's 0x18 */
+		unsigned long count = le32_at(control + root + 0x18), list = le32_at(control + root + 0x1C), k;
+
+		if ((list >> 28) != 2 || count > 0x10000)
+			return;
+		list &= 0x0FFFFFFFUL;
+		for (k = 0; k < count && list + 12 * k + 4 <= size; k++)
+		{
+			unsigned long d = le32_at(control + list + 12 * k);
+
+			if ((d >> 28) != 2)
+				continue;
+			d &= 0x0FFFFFFFUL;
+			if (d + 8 <= size)
+				halves(control + d + 4);
+		}
+	}
+}
+
+H3X_ALIGN void h3x_swap_vertices(short declaration, short stride, unsigned char *data, unsigned long size)
+{
+	unsigned long n, count;
+
+	if (stride <= 0 || !data)
+		return;
+	count = size / (unsigned long)stride;
+	for (n = 0; n < count; n++)
+	{
+		unsigned char *v = data + (unsigned long)stride * n;
+
+		switch (declaration)
+		{
+		case 2: /* rigid, compressed: position (4 x 16 bits), texture coordinates (2 x 16) */
+		case 3: /* skinned: the same, then its nodes and weights */
+			if (stride >= 12)
+			{
+				int k;
+
+				h3x_swap16(v, 12);
+				h3x_swap32(v + 12, (unsigned long)stride - 12);
+				/* (the 360's position and texture coordinates are signed
+				16-bit fractions of the mesh's bounds, -1..1; MCC's, which
+				h3_level.c reads, unsigned, 0..1) */
+				for (k = 0; k < 6; k++)
+				{
+					if (k == 3)
+						continue;
+					{
+						long value = (short)(v[2 * k] | (v[2 * k + 1] << 8)) + 32768L;
+
+						if (value > 65535)
+							value = 65535;
+						if (value < 0)
+							value = 0;
+						v[2 * k] = (unsigned char)value;
+						v[2 * k + 1] = (unsigned char)(value >> 8);
+					}
+				}
+			}
+			break;
+		case 4: /* lightmap coordinates: 2 x 16 bits */
+			h3x_swap16(v, (unsigned long)stride);
+			break;
+		default: /* floats and packed words */
+			h3x_swap32(v, (unsigned long)stride);
+			break;
+		}
+	}
+}
+
+/* a collision BSP's array k (Halo 3's normal BSP: 3D nodes, planes, leaves,
+2D references, 2D nodes, surfaces, edges, vertices) of count elements made
+little-endian, in MCC's order (Assembly's Halo 3 collision layouts; MCC's as
+h3_level.c reads it) */
+H3X_ALIGN void h3x_swap_collision(int k, unsigned char *data, long count)
+{
+	long i;
+
+	if (!data || count <= 0)
+		return;
+	for (i = 0; i < count; i++)
+	{
+		switch (k)
+		{
+		case 0:
+		{
+			h3x_collision_node(data + 8 * i, data + 8 * i);
+			break;
+		}
+		case 1: /* plane: 4 floats */
+			h3x_swap32(data + 16 * i, 16);
+			break;
+		case 2: /* leaf: flags, -, 2D reference count (16), first 2D reference (32) */
+			h3x_swap16(data + 8 * i + 2, 2);
+			h3x_swap32(data + 8 * i + 4, 4);
+			break;
+		case 3: /* 2D reference: plane, node (16 each) */
+			h3x_swap16(data + 4 * i, 4);
+			break;
+		case 4: /* 2D node: a 2D plane (3 floats), left and right child (16) */
+			h3x_swap32(data + 16 * i, 12);
+			h3x_swap16(data + 16 * i + 12, 4);
+			break;
+		case 5: /* surface: plane, first edge, material, breakable set, breakable surface (16), flags, best vertex */
+			h3x_swap16(data + 12 * i, 10);
+			break;
+		case 6: /* edge: six 16-bit indices */
+			h3x_swap16(data + 12 * i, 12);
+			break;
+		case 7: /* vertex: a point, first edge, sink */
+			h3x_swap32(data + 16 * i, 12);
+			h3x_swap16(data + 16 * i + 12, 4);
+			break;
+		}
+	}
+}
+
+/* ---------- textures */
+
+/* The 360's textures are tiled: a texture's blocks (4x4 texels of a DXT
+format, a texel of the others) lie in 32 x 32 block tiles, each tile's
+blocks in a fixed order, its pitch aligned to 32 blocks; and each 16-bit
+word (32-bit for the 32-bit formats) is big-endian. A block's byte offset,
+after the public description of the 360's tiled layout in Xenia
+(xenia/gpu/texture_util.cc GetTiledOffset2D, BSD-3-Clause; itself after
+UModel's UnTexture.cpp): x and y in blocks, pitch in blocks, the block's
+bytes 1 << log_bytes */
+H3X_ALIGN static unsigned long tiled_offset(unsigned long x, unsigned long y, unsigned long pitch, unsigned long log_bytes)
+{
+	unsigned long macro = ((x >> 5) + (y >> 5) * (pitch >> 5)) << (log_bytes + 7);
+	unsigned long micro = ((x & 7) + ((y & 0xE) << 2)) << log_bytes;
+	unsigned long offset = macro + ((micro & ~0xFUL) << 1) + (micro & 0xF) + ((y & 1) << 4);
+
+	return ((offset & ~0x1FFUL) << 3) + ((y & 16) << 7) + ((offset & 0x1C0) << 2) +
+		(((((y & 8) >> 2) + (x >> 3)) & 3) << 6) + (offset & 0x3F);
+}
+
+H3X_ALIGN unsigned long h3x_tiled_size(unsigned long blocks_wide, unsigned long blocks_high, unsigned long block_bytes)
+{
+	return ((blocks_wide + 31) & ~31UL) * ((blocks_high + 31) & ~31UL) * block_bytes;
+}
+
+H3X_ALIGN boolean h3x_untile(unsigned char const *in, unsigned long in_size, unsigned char *out, unsigned long blocks_wide,
+	unsigned long blocks_high, unsigned long block_bytes, int word)
+{
+	unsigned long pitch = (blocks_wide + 31) & ~31UL, log_bytes = 0, x, y;
+
+	while ((1UL << log_bytes) < block_bytes)
+		log_bytes++;
+	if ((1UL << log_bytes) != block_bytes || in_size < h3x_tiled_size(blocks_wide, blocks_high, block_bytes))
+		return FALSE;
+	for (y = 0; y < blocks_high; y++)
+	{
+		for (x = 0; x < blocks_wide; x++)
+		{
+			unsigned long from = tiled_offset(x, y, pitch, log_bytes);
+			unsigned char *o = out + (y * blocks_wide + x) * block_bytes;
+
+			if (from + block_bytes > in_size)
+				return FALSE;
+			memcpy(o, in + from, block_bytes);
+			if (word == 2)
+				h3x_swap16(o, block_bytes);
+			else if (word == 4)
+				h3x_swap32(o, block_bytes);
+		}
+	}
+	return TRUE;
+}
