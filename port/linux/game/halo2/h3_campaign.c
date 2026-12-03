@@ -208,6 +208,7 @@ enum
 	_h3s_vehicle_test_seat, /* (its unit, the third argument: as unit_in_vehicle) */
 	_h3s_device_set_position, /* (device_set_position(_immediate): the device's position as the scripts set it, kept here) */
 	_h3s_device_get_position, /* (a device's position the scripts set: known; one they never set - the player's switch -: not known) */
+	_h3s_script_finished,   /* (script_finished, script_started: a dormant script woken - and ended -) */
 	_h3s_objects_distance,  /* (objects_distance_to_object of the player and an AI's object - ai_get_object/ai_get_unit -, or of two such) */
 	NUMBER_OF_H3S_FUNCTIONS,
 };
@@ -250,6 +251,7 @@ static struct
 	{ "device_set_position", _h3s_device_set_position }, { "device_set_position_immediate", _h3s_device_set_position },
 	{ "device_get_position", _h3s_device_get_position },
 	{ "objects_distance_to_object", _h3s_objects_distance },
+	{ "script_finished", _h3s_script_finished }, { "script_started", _h3s_script_finished },
 };
 
 /* a script's steps */
@@ -1874,6 +1876,17 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		if (!volume || !object || !expression_is_player(object, 0))
 			return FALSE;
 		*value = player_position(&point) && volume_holds((long)(short)(get32(volume + 0x10) & 0xFFFF), &point) ? 1.0f : 0.0f;
+		return TRUE;
+	}
+	case _h3s_script_finished:
+	{
+		unsigned char const *script = expression_at(argument);
+		unsigned char const *name = expression_is_group(e) ? expression_at(get32(e + 0x10)) : NULL;
+		unsigned long index = script ? get32(script + 0x10) & 0xFFFF : 0xFFFF;
+
+		if (!script || !name || index >= (unsigned long)h3s.script_count)
+			return FALSE;
+		*value = h3s.scripts[index].ever && (strcmp(expression_text(name), "script_finished") || !h3s.scripts[index].running) ? 1.0f : 0.0f;
 		return TRUE;
 	}
 	case _h3s_objects_distance:
