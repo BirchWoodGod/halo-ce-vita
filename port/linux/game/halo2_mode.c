@@ -889,6 +889,8 @@ int halo2_mode_rules_vehicle_placement(void const *placement, int *allowed)
 
 		if (setting && atoi(setting))
 			return 0;
+		if (getenv("HALO_H3_VEHICLE_LOG"))
+			platform_log("halo3: vehicle placement %p allowed", placement);
 		*allowed = 1;
 		return 1;
 	}
