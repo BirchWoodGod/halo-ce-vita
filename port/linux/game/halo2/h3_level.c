@@ -1361,9 +1361,9 @@ H3_ALIGN static unsigned long mip_bytes(unsigned short format, unsigned long w, 
 		h = 1;
 	switch (format)
 	{
-		case 14: case 31: case 35: case 36: case 37: case 38:
+		case 14: case 31: case 34: case 35: case 36: case 37: case 38:
 			return ((w + 3) / 4) * ((h + 3) / 4) * 8;
-		case 15: case 16: case 33:
+		case 15: case 16: case 33: case 39:
 			return ((w + 3) / 4) * ((h + 3) / 4) * 16;
 		case 10: case 11: return w * h * 4;
 		case 3: case 6: case 8: case 9: return w * h * 2;
@@ -1472,9 +1472,14 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 	top_w = (unsigned short)read16(image + 4);
 	top_h = (unsigned short)read16(image + 6);
 	levels = 1 + image[0x14];
+	/* (HALO_H3_CTX1_DXNMA=0: CTX1 and DXN mono+alpha refused, as before -
+	before/after shots) */
 	if (read16(image + 0xA) != 0 || image[8] > 1 || !mip_bytes(format, 4, 4) || top_w < 1 || top_h < 1 ||
-		top_w > 4096 || top_h > 4096)
+		top_w > 4096 || top_h > 4096 || ((format == 34 || format == 39) && getenv("HALO_H3_CTX1_DXNMA") && !atoi(getenv("HALO_H3_CTX1_DXNMA"))))
 	{
+		/* (logged: a refused bitmap leaves its shader undrawn) */
+		platform_log("h3 level: bitmap %s REFUSED: format 0x%x, %lux%lu, type %d, depth %d", h3_cache_tag_name(cache, tag), (unsigned)format,
+			top_w, top_h, (int)image[8], (int)read16(image + 0xA));
 		return NONE;
 	}
 	if (!h3_cache_resource_get(cache, (long)(h3_cache_read32(cache, resources) & 0xFFFF), &r))
@@ -1535,6 +1540,9 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 		}
 		else
 		{
+			platform_log("h3 level: bitmap %s REFUSED: its %s top level (%lu bytes, format 0x%x, %lux%lu) is not in its pages (%lu, %lu)",
+				h3_cache_tag_name(cache, tag), stored_linear ? "linear" : "tiled", tiled, (unsigned)format, top_w, top_h,
+				(unsigned long)r.size[0], (unsigned long)r.size[1]);
 			h3_resource_free(&r);
 			return NONE;
 		}
@@ -1751,10 +1759,10 @@ H3_ALIGN static boolean image_decode(unsigned short format, unsigned long w, uns
 
 	if (size < mip_bytes(format, w, h))
 		return FALSE;
-	if (format == 14 || format == 15 || format == 16 || format == 31 || format == 33 || (format >= 35 && format <= 38))
+	if (format == 14 || format == 15 || format == 16 || format == 31 || (format >= 33 && format <= 39))
 	{
 		unsigned long bw = (w + 3) / 4, bh = (h + 3) / 4, bx, by;
-		unsigned long block_size = format == 15 || format == 16 || format == 33 ? 16 : 8;
+		unsigned long block_size = format == 15 || format == 16 || format == 33 || format == 39 ? 16 : 8;
 
 		for (by = 0; by < bh; by++)
 		{
@@ -1776,6 +1784,51 @@ H3_ALIGN static boolean image_decode(unsigned short format, unsigned long w, uns
 						texels[i][0] = nx[i];
 						texels[i][1] = ny[i];
 						texels[i][2] = 255;
+						texels[i][3] = 255;
+					}
+				}
+				else if (format == 39)
+				{
+					/* (DXN mono+alpha: a BC4 block of grey, then one of alpha -
+					Construct's, Epitaph's panels' diffuse maps; refused before,
+					their shaders undrawn) */
+					unsigned char grey[16];
+
+					bc4_decode(block, grey);
+					bc4_decode(block + 8, alpha);
+					for (i = 0; i < 16; i++)
+					{
+						texels[i][0] = texels[i][1] = texels[i][2] = grey[i];
+						texels[i][3] = alpha[i];
+					}
+				}
+				else if (format == 34)
+				{
+					/* (CTX1, the 360's two-channel normal map: two x y end
+					points, a byte each, then two bits a texel - the end points
+					and the thirds between -; z made from x and y. Layout after
+					Xenia's texture conversion (BSD-3), on the word-swapped
+					bytes) */
+					unsigned char points[4][2];
+					unsigned long bits = (unsigned long)block[4] | ((unsigned long)block[5] << 8) | ((unsigned long)block[6] << 16) |
+						((unsigned long)block[7] << 24);
+					int c;
+
+					for (c = 0; c < 2; c++)
+					{
+						points[0][c] = block[c];
+						points[1][c] = block[2 + c];
+						points[2][c] = (unsigned char)((2 * block[c] + block[2 + c] + 1) / 3);
+						points[3][c] = (unsigned char)((block[c] + 2 * block[2 + c] + 1) / 3);
+					}
+					for (i = 0; i < 16; i++)
+					{
+						unsigned char const *q = points[(bits >> (2 * i)) & 3];
+						float nx = q[0] / 127.5f - 1.0f, ny = q[1] / 127.5f - 1.0f, zz = 1.0f - nx * nx - ny * ny;
+
+						texels[i][0] = q[0];
+						texels[i][1] = q[1];
+						texels[i][2] = (unsigned char)(127.5f + 127.5f * (zz > 0.0f ? sqrtf(zz) : 0.0f));
 						texels[i][3] = 255;
 					}
 				}
@@ -13316,9 +13369,30 @@ of Halo 3's angles, which instance_angles gives back) */
 		scenery whose origin is in solid when that centre is in the level) */
 		for (k = 0; k < 3; k++)
 			key->centre[k] = key->definition < build->definition_count ? build->definition_centre[3 * key->definition + k] * scale : 0.0f;
-		if (!modelled[key->definition] || !s->vertex_count)
+		if (!modelled[key->definition])
 			continue;
-		if (model_make(build, s, scale, &build->models[build->model_count], 0.0f))
+		/* (a placed-twice definition that gets no model is drawn nowhere -
+		its collision alone stands: logged with why) */
+		if (!s->vertex_count)
+		{
+			platform_log("h3 level: instance definition %d (%ld uses) NOT DRAWN: no vertices read (%ld parts)", key->definition, key->uses,
+				(long)s->part_count);
+			continue;
+		}
+		if (!model_make(build, s, scale, &build->models[build->model_count], 0.0f))
+		{
+			long p, no_shader = 0;
+
+			for (p = 0; p < s->part_count; p++)
+			{
+				if (!(s->parts[p].material >= 0 && s->parts[p].material < build->material_count &&
+					build->material_shader[s->parts[p].material] != NONE))
+					no_shader++;
+			}
+			platform_log("h3 level: instance definition %d (%ld uses) NOT DRAWN: model refused (%ld vertices, %ld parts, %ld of them no shader, first material %d)",
+				key->definition, key->uses, s->vertex_count, (long)s->part_count, no_shader, s->part_count ? s->parts[0].material : -1);
+		}
+		else
 		{
 			long v;
 			float most = 0.0f;
