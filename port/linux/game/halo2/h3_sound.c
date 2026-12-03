@@ -126,6 +126,30 @@ static struct
 	{ "sound\\sfx\\impulse\\footsteps\\cyborg\\grating\\run", "characters\\footsteps\\chief\\grating\\run" },
 	{ "sound\\sfx\\impulse\\footsteps\\cyborg\\wood\\walk", "characters\\footsteps\\chief\\organic_wood\\run" },
 	{ "sound\\sfx\\impulse\\footsteps\\cyborg\\wood\\run", "characters\\footsteps\\chief\\organic_wood\\run" },
+	/* vehicles' engines (the first pitch range: the engine loops' ranges are speeds) */
+	{ "sound\\sfx\\vehicles\\warthog_engine_start", "vehicles\\warthog\\new_warthog_left\\track1\\in" },
+	{ "sound\\sfx\\vehicles\\warthog_engine", "vehicles\\warthog\\new_warthog_left\\track1\\loop" },
+	{ "sound\\sfx\\vehicles\\warthog_engine_stop", "vehicles\\warthog\\new_warthog_left\\track1\\out" },
+	{ "sound\\sfx\\vehicles\\warthog_7_in", "vehicles\\warthog\\new_warthog_right\\track1\\in" },
+	{ "sound\\sfx\\vehicles\\warthog_7_engine", "vehicles\\warthog\\new_warthog_right\\track1\\loop" },
+	{ "sound\\sfx\\vehicles\\warthog_7_out", "vehicles\\warthog\\new_warthog_right\\track1\\out" },
+	{ "sound\\sfx\\vehicles\\warthog_engine5", "vehicles\\warthog\\new_warthog_left\\track1\\loop" },
+	{ "sound\\sfx\\vehicles\\ghost_in", "vehicles\\ghost\\ghost_left\\track1\\in" },
+	{ "sound\\sfx\\vehicles\\ghost_lp", "vehicles\\ghost\\ghost_left\\track1\\loop" },
+	{ "sound\\sfx\\vehicles\\ghost_out", "vehicles\\ghost\\ghost_left\\track1\\out" },
+	/* the interface: shields, pickups, the multiplayer game's */
+	{ "sound\\sfx\\ui\\shield_hit", "game_sfx\\ui\\shield_hit" },
+	{ "sound\\sfx\\ui\\shield_charge", "game_sfx\\ui\\shield_charge\\charge\\loop" },
+	{ "sound\\sfx\\ui\\shield_low", "game_sfx\\ui\\shield_low\\low\\loop" },
+	{ "sound\\sfx\\ui\\shield_depleted", "game_sfx\\ui\\shield_depleted\\deplete\\loop" },
+	{ "sound\\sfx\\ui\\pickup_health", "game_sfx\\multiplayer\\pickup_health" },
+	{ "sound\\sfx\\ui\\pickup_invis", "game_sfx\\multiplayer\\pickup_invis" },
+	{ "sound\\sfx\\ui\\countdown_for_respawn", "game_sfx\\multiplayer\\countdown_for_respawn" },
+	{ "sound\\sfx\\ui\\player_respawn", "game_sfx\\multiplayer\\player_respawn" },
+	{ "sound\\sfx\\ui\\teleporter_activate", "game_sfx\\multiplayer\\teleporter_activate" },
+	{ "sound\\sfx\\ui\\cursor", "game_sfx\\ui\\button_based_ui_sounds\\cursor_vertical" },
+	{ "sound\\sfx\\ui\\forward", "game_sfx\\ui\\button_based_ui_sounds\\a_button" },
+	{ "sound\\sfx\\ui\\back", "game_sfx\\ui\\button_based_ui_sounds\\b_button" },
 	{ NULL, NULL }
 };
 

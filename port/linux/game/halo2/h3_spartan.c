@@ -1337,6 +1337,10 @@ H3_ALIGN static short material_for(struct h3_cache *cache, struct h3_spartan *sp
 		/* (a material of its self-illumination alone, added - a weapon's display,
 		its counter's digits: a sandbox read's; HALO_H3_WEAPON_DISPLAYS=0 none) */
 		method_argument(cache, method, "albedo_color", albedo);
+		if (getenv("HALO_H3_DISPLAY_LOG"))
+			platform_log("h3 spartan: material %s: no base map; illum %ld, options 6=%d 7=%d, albedo %.2f %.2f %.2f, sandbox %d", name,
+				texture_tags[i][_material_illum], (int)method_option(cache, method, 6), (int)method_option(cache, method, 7),
+				albedo[0], albedo[1], albedo[2], (int)model_read_sandbox);
 		if (!model_read_sandbox || texture_tags[i][_material_illum] == NONE || method_option(cache, method, 7) != 1 ||
 			(method_option(cache, method, 6) != 1 && method_option(cache, method, 6) != 8) || albedo[0] + albedo[1] + albedo[2] > 0.05f ||
 			(getenv("HALO_H3_WEAPON_DISPLAYS") && !atoi(getenv("HALO_H3_WEAPON_DISPLAYS"))))
