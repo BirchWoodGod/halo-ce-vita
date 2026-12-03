@@ -87,6 +87,7 @@ enum h2_map_subsystem
 	_h2_map_subsystem_texture_sidecar,/* the PC tier's big textures beside the level */
 	_h2_map_subsystem_bands,          /* derived band bitmaps */
 	_h2_map_subsystem_described,      /* derived bitmaps described at make, made at load */
+	_h2_map_subsystem_front_end,      /* Halo 2's own main menu and lobby (h2_menu.c) from mainmenu.map */
 	k_h2_map_subsystem_count
 };
 
@@ -107,6 +108,9 @@ struct h2_map_layout
 	float lightmap_gamma;
 	/* an animation graph's (jmad +0x2C) entry */
 	unsigned long animation_size;
+	/* the HUD's units (nhdt offsets, its images' size) to MCC's: the Xbox's
+	half (640x480 to 1280x960) */
+	short hud_units;
 };
 
 /* ---------- prototypes/H2_MAP_SOURCE.C */
@@ -179,6 +183,11 @@ unsigned char *h2_map_source_bitmap_top(
 	struct h2_cache *cache,
 	struct h2_map_bitmap_image const *image,
 	unsigned long *bytes);
+
+/* as h2_map_source_supports, for a map file not open (its header read) */
+boolean h2_map_source_file_supports(
+	char const *path,
+	enum h2_map_subsystem subsystem);
 
 /* (logs) the subsystems on and off for a source, once per source a process */
 void h2_map_source_log(

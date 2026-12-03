@@ -30,6 +30,7 @@ skin's words' height below the one before.
 /* ---------- headers */
 
 #include "cseries.h"
+#include "h2_map_source.h"
 #include "h2_menu.h"
 #include "h2_emblem.h"
 #include "game/game.h"
@@ -234,8 +235,9 @@ boolean h2_menu_wanted(void)
 
 		wanted = value && *value && strcmp(value, "0") != 0;
 	}
-	/* (port: Halo 2 mode's front end is Halo 2's own - halo2_mode.c) */
-	return wanted != 0 || h2_menu.hub || halo2_mode_active();
+	/* (port: Halo 2 mode's front end is Halo 2's own - halo2_mode.c -, where
+	its map source's is read: else this engine's menus) */
+	return (wanted != 0 || h2_menu.hub || halo2_mode_active()) && h2_menu_available();
 }
 
 boolean h2_menu_dev_switch(void)
@@ -263,6 +265,14 @@ boolean h2_menu_available(void)
 		snprintf(path, sizeof(path), "%sshared.map", directory);
 		shared = h2_cache_file_is_halo2(path);
 		available = menu && shared;
+		/* (a map source whose front end is not read yet - the Xbox's -:
+		this engine's menus, Halo 2's maps in their list) */
+		snprintf(path, sizeof(path), "%smainmenu.map", directory);
+		if (available && !h2_map_source_file_supports(path, _h2_map_subsystem_front_end))
+		{
+			platform_log("h2 menu: Halo 2's main menu in %s is not read for its map source yet: this engine's menus", directory);
+			available = 0;
+		}
 		platform_log("h2 menu: Halo 2's main menu %s in %s (mainmenu.map %s, shared.map %s)",
 			available ? "found" : "not found", directory, menu ? "Halo 2's" : "none", shared ? "Halo 2's" : "none");
 	}

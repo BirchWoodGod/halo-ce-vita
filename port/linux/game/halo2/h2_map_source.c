@@ -18,6 +18,15 @@ made and played from them (DUMP/H2-CHUPATHINGY.md's table).
 #include <stdlib.h>
 #include <string.h>
 
+/* (its buffers the level builder's allocator's, as h2_cache.c's - the
+texture reads it frees and the images it gives the makers, who free them:
+h2_build_heap.h) */
+#undef malloc
+#undef free
+#undef realloc
+#define H2_BUILD_HEAP_WRAP
+#include "h2_build_heap.h"
+
 void platform_log(const char *format, ...);
 
 /* ---------- constants */
@@ -27,7 +36,7 @@ static char const *const source_names[k_h2_map_source_kind_count] = {"Xbox", "MC
 static char const *const subsystem_names[k_h2_map_subsystem_count] =
 {
 	"campaign_bsps", "world_ahead", "hud", "bipeds", "weapons", "effects", "decorators", "loading",
-	"script_text", "tag_window", "emblems", "bump_sidecar", "texture_sidecar", "bands", "described",
+	"script_text", "tag_window", "emblems", "bump_sidecar", "texture_sidecar", "bands", "described", "front_end",
 };
 
 static boolean const source_features[k_h2_map_source_kind_count][k_h2_map_feature_count] =
@@ -72,10 +81,11 @@ static boolean const source_subsystems[k_h2_map_source_kind_count][k_h2_map_subs
 		FALSE, /* texture_sidecar (textures.dat's) */
 		FALSE, /* bands */
 		FALSE, /* described (made again from textures.dat at load) */
+		FALSE, /* front_end (its fonts, strings and widgets not read yet: this engine's menus) */
 	},
 	/* MCC's */
 	{
-		TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE,
+		TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE,
 	},
 };
 
@@ -83,9 +93,9 @@ static struct h2_map_layout const source_layouts[k_h2_map_source_kind_count] =
 {
 	/* the Xbox's: a bitmap data element of 0x74 bytes, its resource at 0x1C
 	and its size at 0x34; the lightmaps' palettes as they are */
-	{0x74, 0x1C, 0x34, 4.0f, 1.0f, 1.0f, 0x6C},
+	{0x74, 0x1C, 0x34, 4.0f, 1.0f, 1.0f, 0x6C, 2},
 	/* MCC's: 0xA8, 0x38 and 0x50; its 32-bit pages toned down (h2_level.c) */
-	{0xA8, 0x38, 0x50, 2.4f, 1.3f, 1.6f, 0x60},
+	{0xA8, 0x38, 0x50, 2.4f, 1.3f, 1.6f, 0x60, 1},
 };
 
 /* ---------- globals */
@@ -203,6 +213,23 @@ boolean h2_map_source_supports(
 	if (overrides.forced_all >= 0)
 		return overrides.forced_all != 0;
 	return source_subsystems[h2_map_source_kind(cache)][subsystem];
+}
+
+boolean h2_map_source_file_supports(
+	char const *path,
+	enum h2_map_subsystem subsystem)
+{
+	enum h2_map_source_kind kind = h2_cache_file_is_mcc(path) ? _h2_map_source_mcc : _h2_map_source_xbox;
+
+	if (subsystem < 0 || subsystem >= k_h2_map_subsystem_count)
+		return FALSE;
+	if (!overrides.read)
+		overrides_read();
+	if (overrides.forced[subsystem] >= 0)
+		return overrides.forced[subsystem] != 0;
+	if (overrides.forced_all >= 0)
+		return overrides.forced_all != 0;
+	return source_subsystems[kind][subsystem];
 }
 
 void h2_map_source_log(

@@ -325,9 +325,23 @@ H2_ALIGN static long h2h_image(struct build *build, long bitmap_tag, short image
 	format = (unsigned short)read16(header + 0xC);
 	reference = read32(header + IMAGE_REFERENCE(build));
 	size = read32(header + IMAGE_BYTES(build));
-	if (!w || !h || w > 1024 || h > 1024 || !(format == 10 || format == 11) ||
-		!(pixels = h2_cache_texture_read(cache, reference, size, &got)) || got < w * h * 4)
+	/* (its top level linear, either map source's: h2_map_source.h - the
+	Xbox's swizzled) */
 	{
+		struct h2_map_bitmap_image source;
+
+		(void)reference;
+		(void)size;
+		pixels = NULL;
+		if (w && h && w <= 1024 && h <= 1024 && (format == 10 || format == 11) &&
+			h2_map_source_bitmap_image(cache, t.address, image, &source))
+		{
+			pixels = h2_map_source_bitmap_top(cache, &source, &got);
+		}
+	}
+	if (!pixels || got < (unsigned long)w * h * 4)
+	{
+		free(pixels);
 		return NONE;
 	}
 	/* (a meter's rounds, before its channels are made the colour drawn;
@@ -701,6 +715,22 @@ H2_ALIGN static void h2h_write_hud(struct build *build, struct h2h_sink *sink, l
 						}
 					}
 				}
+			}
+		}
+		/* (a map source whose HUD is laid out at half MCC's units - the
+		Xbox's, 640x480 to MCC's 1280x960, its images half the size -: its
+		offsets twice, its images drawn twice as big) */
+		{
+			short units = h2_map_source_layout(cache)->hud_units;
+
+			if (units > 1)
+			{
+				wd.offset[0] = (short)(wd.offset[0] * units);
+				wd.offset[1] = (short)(wd.offset[1] * units);
+				if (wd.bitmap[0] && wd.unused[0] < 3)
+					wd.unused[0]++;
+				if (wd.bitmap_alt[0] && wd.alt_shift < 3)
+					wd.alt_shift++;
 			}
 		}
 		h2h_put(sink, &wd, sizeof(wd));
