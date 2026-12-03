@@ -8646,7 +8646,7 @@ long game_engine_remap_vehicle(
 {
 	long result = vehicle_definition_index;
 
-	if (mcc_vehicle_placement_rules())
+	HALO2(HALO2_HOOK_VEHICLE_REMAP(result)) if (mcc_vehicle_placement_rules())
 		return result;
 
 #ifdef HALO_CUSTOM_EDITION

@@ -874,6 +874,20 @@ int halo2_mode_object_terms(float const *light, float accuracy, float const *dif
 
 /* ---------- a Halo 2 level's game rules (port/linux/game/halo2/h2_rules.c) */
 
+/* a Halo 3 level's vehicles are made as placed, not remapped to the kit's
+multiplayer vehicles (game_engine_remap_vehicle made every one NONE: the
+placements were allowed, then no vehicle was made) */
+int halo2_mode_rules_vehicle_remap(void)
+{
+#ifdef HALO_HALO2
+	char const *setting = getenv("HALO_H3_VARIANT_VEHICLES");
+
+	return halo2_mode_game() == 3 && !(setting && atoi(setting));
+#else
+	return 0;
+#endif
+}
+
 int halo2_mode_rules_vehicle_placement(void const *placement, int *allowed)
 {
 #ifdef HALO_HALO2

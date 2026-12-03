@@ -115,6 +115,10 @@ by Halo 2's rules, its starting grenades */
 #define HALO2_HOOK_VEHICLE_PLACEMENT(placement) \
 	{ extern int halo2_mode_rules_vehicle_placement(void const *, int *); int halo2_allowed; \
 	if (halo2_mode_rules_vehicle_placement((placement), &halo2_allowed)) return halo2_allowed; }
+/* (game_engine.c) a Halo 3 level's vehicle kept as it is: its tags are
+not the kit's globals' multiplayer vehicles the remap knows */
+#define HALO2_HOOK_VEHICLE_REMAP(definition_index) \
+	{ extern int halo2_mode_rules_vehicle_remap(void); if (halo2_mode_rules_vehicle_remap()) return (definition_index); }
 #define HALO2_HOOK_ITEMS() \
 	{ extern int halo2_mode_rules_update_items(void); if (halo2_mode_rules_update_items()) return; }
 #define HALO2_HOOK_STARTING_GRENADES(nine, fragmentation, plasma) \
