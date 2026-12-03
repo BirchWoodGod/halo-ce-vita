@@ -289,6 +289,15 @@ static void render_contrail(
 						}
 						else
 						{
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+							/* port: a contrail the tick (beside the render) cut to this one point:
+							nothing past it to draw to (without the tick's thread never so) */
+							if (point->next_contrail_point_index == NONE)
+							{
+								point_index = NONE;
+								continue;
+							}
+#endif
 							next_point = datum_get(contrail_point_data, point->next_contrail_point_index);
 							orientation.i = point->position.y - next_point->position.y;
 							orientation.j = next_point->position.x - point->position.x;
@@ -310,6 +319,15 @@ static void render_contrail(
 					}
 					else
 					{
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+						/* port: a contrail the tick (beside the render) cut to this one point:
+						nothing past it to draw to (without the tick's thread never so) */
+						if (point->next_contrail_point_index == NONE)
+						{
+							point_index = NONE;
+							continue;
+						}
+#endif
 						next_point = datum_get(contrail_point_data, point->next_contrail_point_index);
 						perpendicular.i = point->position.y - next_point->position.y;
 						perpendicular.j = next_point->position.x - point->position.x;
@@ -344,6 +362,15 @@ static void render_contrail(
 					}
 					else
 					{
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+						/* port: a contrail the tick (beside the render) cut to this one point:
+						nothing past it to draw to (without the tick's thread never so) */
+						if (point->next_contrail_point_index == NONE)
+						{
+							point_index = NONE;
+							continue;
+						}
+#endif
 						next_point = datum_get(contrail_point_data, point->next_contrail_point_index);
 						eye_i = render.camera.position.x - point->position.x;
 						eye_j = render.camera.position.y - point->position.y;
