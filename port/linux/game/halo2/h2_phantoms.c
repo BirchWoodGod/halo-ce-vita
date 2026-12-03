@@ -51,6 +51,8 @@ HALO_H2_PHANTOM_LOG=1 logs the phantoms found and each object entering one;
 #include "h2_cache.h"
 #include "h2_level.h"
 #include "h2_phantoms.h"
+#include "h3_cache.h"
+#include "h3_level.h"
 #include "native_switch.h"
 
 #include <math.h>
@@ -780,6 +782,318 @@ static boolean h2_phantoms_was_riding(long object_index)
 }
 
 /* ---------- public code */
+
+/* port: a Halo 3 level's phantoms (Guardian's man cannons and minilift,
+the gravity lifts), read from its own Xbox 360 or MCC map in MCC's layout
+(the 360's tags translated: h3_x360.c), after Assembly's Halo3MCC phmo
+plugin (offsets only): an object's model (hlmt) 0x34; the model's render
+model 0x00, physics model 0x30; phantom types 0x34 (0x68 each, as Halo 2's
+from the flags on: marker 8, hooke 0x18, dead radius 0x1C, centre, axis and
+direction 0x20..0x34), materials 0x64 (0x0C each: the phantom type 8),
+pills 0x88 (0x70: material 4, phantom type 0x1E, radius 0x40, bottom 0x50,
+top 0x60), boxes 0x94 (0xE0: half extents 0x50, rotation 0xA0, translation
+0xD0), polyhedra 0xAC (0xA0: box half 0x50, centre 0x60, planes' count
+0x90) and their planes 0xC4 (0x10 each); the render model's marker groups
+0x3C (0x10 each: name, markers at 4 - 0x24 each: translation 4, rotation
+0x10). The scenario's placements - scenery 0xB4 (0xB4 each), crates 0x5BC
+(0xB0), machines 0x138 (0x88) - are fixed volumes (the level's objects are
+the made level's, not named after the tags). The phantom type's flags are
+Halo 2's bits (2 negates gravity, 3..8 what it leaves alone, 27 dead bipeds).
+HALO_H3_PHANTOMS=1: on (off by default, unfinished) */
+static short h3_cache_read8_(struct h3_cache *cache, unsigned long address)
+{
+	unsigned char byte = 0xFF;
+
+	h3_cache_read(cache, address, 1, &byte);
+	return byte;
+}
+
+static short h3_phantoms_kind_read(struct h3_cache *cache, long tag)
+{
+	struct h3_cache_tag object, model, physics, render;
+	struct phantom_kind *kind;
+	unsigned long types = 0, materials = 0, block = 0, planes = 0;
+	long type_count = 0, material_count = 0, count = 0, plane_count_all = 0, k, plane_next = 0;
+	char const *name = h3_cache_tag_name(cache, tag);
+
+	if (!h3_cache_tag_get(cache, tag, &object) || !object.address ||
+		!h3_cache_tag_get(cache, h3_cache_reference(cache, object.address + 0x34), &model) || !model.address ||
+		!h3_cache_tag_get(cache, h3_cache_reference(cache, model.address + 0x30), &physics) || !physics.address ||
+		!h3_cache_block(cache, physics.address + 0x34, 0x68, &type_count, &types) || type_count < 1)
+	{
+		return NONE;
+	}
+	for (k = 0; k < h2_phantoms.kind_count; k++)
+	{
+		if (name && !strcmp(h2_phantoms.kinds[k].name, name))
+			return (short)k;
+	}
+	if (h2_phantoms.kind_count >= PHANTOM_KINDS_MAXIMUM)
+		return NONE;
+	kind = &h2_phantoms.kinds[h2_phantoms.kind_count];
+	memset(kind, 0, sizeof(*kind));
+	snprintf(kind->name, sizeof(kind->name), "%s", name ? name : "?");
+	if (!h3_cache_tag_get(cache, h3_cache_reference(cache, model.address), &render))
+		render.address = 0;
+	for (k = 0; k < type_count && kind->type_count < PHANTOM_TYPES_MAXIMUM; k++)
+	{
+		unsigned long at = types + 0x68 * (unsigned long)k;
+		struct phantom_type *type = &kind->types[kind->type_count++];
+		char const *marker = h3_cache_string(cache, h3_cache_read32(cache, at + 8));
+		unsigned long groups = 0, markers = 0;
+		long group_count = 0, marker_count = 0, g;
+
+		type->flags = h3_cache_read32(cache, at);
+		snprintf(type->marker, sizeof(type->marker), "%s", marker ? marker : "");
+		type->hookes_law = h3_cache_readf(cache, at + 0x18);
+		type->dead_radius = h3_cache_readf(cache, at + 0x1C);
+		type->center_acceleration = h3_cache_readf(cache, at + 0x20);
+		type->center_maximum = h3_cache_readf(cache, at + 0x24);
+		type->axis_acceleration = h3_cache_readf(cache, at + 0x28);
+		type->axis_maximum = h3_cache_readf(cache, at + 0x2C);
+		type->direction_acceleration = h3_cache_readf(cache, at + 0x30);
+		type->direction_maximum = h3_cache_readf(cache, at + 0x34);
+		type->marker_forward.k = 1.f;
+		if (render.address && type->marker[0] &&
+			h3_cache_block(cache, render.address + 0x3C, 0x10, &group_count, &groups))
+		{
+			for (g = 0; g < group_count && !type->marker_found; g++)
+			{
+				char const *text = h3_cache_string(cache, h3_cache_read32(cache, groups + 0x10 * (unsigned long)g));
+
+				if (text && !strcmp(text, type->marker) &&
+					h3_cache_block(cache, groups + 0x10 * (unsigned long)g + 4, 0x24, &marker_count, &markers) && marker_count > 0)
+				{
+					real x = h3_cache_readf(cache, markers + 0x10), y = h3_cache_readf(cache, markers + 0x14);
+					real z = h3_cache_readf(cache, markers + 0x18), w = h3_cache_readf(cache, markers + 0x1C);
+
+					type->marker_position.x = h3_cache_readf(cache, markers + 4);
+					type->marker_position.y = h3_cache_readf(cache, markers + 8);
+					type->marker_position.z = h3_cache_readf(cache, markers + 0xC);
+					type->marker_forward.i = 1.f - 2.f * (y * y + z * z);
+					type->marker_forward.j = 2.f * (x * y + w * z);
+					type->marker_forward.k = 2.f * (x * z - w * y);
+					normalize3d(&type->marker_forward);
+					type->marker_found = TRUE;
+				}
+			}
+		}
+	}
+	if (!h3_cache_block(cache, physics.address + 0x64, 0x0C, &material_count, &materials))
+		material_count = 0;
+	/* (a shape's phantom type: its own, else its material's) */
+#define H3_SHAPE_TYPE(at) __extension__ ({ short own_ = (short)(signed char)h3_cache_read8_(cache, (at) + 0x1E); \
+	short material_ = h3_cache_read16(cache, (at) + 4); \
+	own_ >= 0 ? own_ : material_ >= 0 && material_ < material_count ? h3_cache_read16(cache, materials + 0x0C * (unsigned long)material_ + 8) : NONE; })
+	if (h3_cache_block(cache, physics.address + 0x88, 0x70, &count, &block))
+	{
+		for (k = 0; k < count && kind->shape_count < PHANTOM_SHAPES_MAXIMUM; k++)
+		{
+			unsigned long at = block + 0x70 * (unsigned long)k;
+			short type = H3_SHAPE_TYPE(at);
+			struct phantom_shape *shape;
+
+			if (type < 0 || type >= kind->type_count)
+				continue;
+			shape = &kind->shapes[kind->shape_count++];
+			memset(shape, 0, sizeof(*shape));
+			shape->type = type;
+			shape->radius = h3_cache_readf(cache, at + 0x40);
+			shape->bottom.x = h3_cache_readf(cache, at + 0x50);
+			shape->bottom.y = h3_cache_readf(cache, at + 0x54);
+			shape->bottom.z = h3_cache_readf(cache, at + 0x58);
+			shape->top.x = h3_cache_readf(cache, at + 0x60);
+			shape->top.y = h3_cache_readf(cache, at + 0x64);
+			shape->top.z = h3_cache_readf(cache, at + 0x68);
+		}
+	}
+	if (h3_cache_block(cache, physics.address + 0x94, 0xE0, &count, &block))
+	{
+		for (k = 0; k < count && kind->shape_count < PHANTOM_SHAPES_MAXIMUM; k++)
+		{
+			unsigned long at = block + 0xE0 * (unsigned long)k;
+			short type = H3_SHAPE_TYPE(at);
+			struct phantom_shape *shape;
+			int c;
+
+			if (type < 0 || type >= kind->type_count)
+				continue;
+			shape = &kind->shapes[kind->shape_count++];
+			memset(shape, 0, sizeof(*shape));
+			shape->box = TRUE;
+			shape->type = type;
+			for (c = 0; c < 3; c++)
+			{
+				shape->half_extents[c] = h3_cache_readf(cache, at + 0x50 + 4 * (unsigned long)c);
+				shape->axes[c].i = h3_cache_readf(cache, at + 0xA0 + 0x10 * (unsigned long)c);
+				shape->axes[c].j = h3_cache_readf(cache, at + 0xA4 + 0x10 * (unsigned long)c);
+				shape->axes[c].k = h3_cache_readf(cache, at + 0xA8 + 0x10 * (unsigned long)c);
+			}
+			shape->middle.x = h3_cache_readf(cache, at + 0xD0);
+			shape->middle.y = h3_cache_readf(cache, at + 0xD4);
+			shape->middle.z = h3_cache_readf(cache, at + 0xD8);
+		}
+	}
+	if (h3_cache_block(cache, physics.address + 0xAC, 0xA0, &count, &block) &&
+		h3_cache_block(cache, physics.address + 0xC4, 0x10, &plane_count_all, &planes))
+	{
+		for (k = 0; k < count; k++)
+		{
+			unsigned long at = block + 0xA0 * (unsigned long)k;
+			short type = H3_SHAPE_TYPE(at);
+			long n = (long)h3_cache_read32(cache, at + 0x90), q;
+			struct phantom_shape *shape;
+
+			if (type < 0 || type >= kind->type_count || n <= 0 || plane_next + n > plane_count_all ||
+				kind->shape_count >= PHANTOM_SHAPES_MAXIMUM || kind->plane_count + n > PHANTOM_PLANES_MAXIMUM)
+			{
+				plane_next += n > 0 ? n : 0;
+				continue;
+			}
+			shape = &kind->shapes[kind->shape_count++];
+			memset(shape, 0, sizeof(*shape));
+			shape->polyhedron = TRUE;
+			shape->type = type;
+			shape->plane_first = kind->plane_count;
+			shape->plane_count = (short)n;
+			for (q = 0; q < n; q++)
+			{
+				int c;
+
+				for (c = 0; c < 4; c++)
+					kind->planes[kind->plane_count][c] = h3_cache_readf(cache, planes + 0x10 * (unsigned long)(plane_next + q) + 4 * (unsigned long)c);
+				kind->plane_count++;
+			}
+			plane_next += n;
+			shape->half_extents[0] = h3_cache_readf(cache, at + 0x50);
+			shape->half_extents[1] = h3_cache_readf(cache, at + 0x54);
+			shape->half_extents[2] = h3_cache_readf(cache, at + 0x58);
+			shape->middle.x = h3_cache_readf(cache, at + 0x60);
+			shape->middle.y = h3_cache_readf(cache, at + 0x64);
+			shape->middle.z = h3_cache_readf(cache, at + 0x68);
+		}
+	}
+#undef H3_SHAPE_TYPE
+	if (!kind->shape_count)
+		return NONE;
+	h2_phantoms.kind_count++;
+	if (h2_phantoms_log_level())
+	{
+		for (k = 0; k < kind->type_count; k++)
+		{
+			struct phantom_type const *type = &kind->types[k];
+
+			platform_log("h3 phantoms: %s type %ld: flags %lX, marker %s%s at %.2f %.2f %.2f forward %.2f %.2f %.2f; "
+				"centre %.1f/%.1f, axis %.1f/%.1f, direction %.1f/%.1f", kind->name, k, type->flags, type->marker,
+				type->marker_found ? "" : " (not found)", (double)type->marker_position.x, (double)type->marker_position.y,
+				(double)type->marker_position.z, (double)type->marker_forward.i, (double)type->marker_forward.j,
+				(double)type->marker_forward.k, (double)type->center_acceleration, (double)type->center_maximum,
+				(double)type->axis_acceleration, (double)type->axis_maximum, (double)type->direction_acceleration,
+				(double)type->direction_maximum);
+		}
+		for (k = 0; k < kind->shape_count; k++)
+		{
+			platform_log("h3 phantoms: %s shape %ld (type %d): %s at %.2f %.2f %.2f / %.2f %.2f %.2f, half %.2f %.2f %.2f radius %.2f",
+				kind->name, k, (int)kind->shapes[k].type, kind->shapes[k].polyhedron ? "polyhedron" : kind->shapes[k].box ? "box" : "pill",
+				(double)kind->shapes[k].middle.x, (double)kind->shapes[k].middle.y, (double)kind->shapes[k].middle.z,
+				(double)kind->shapes[k].bottom.z, (double)kind->shapes[k].top.z, (double)kind->shapes[k].radius,
+				(double)kind->shapes[k].half_extents[0], (double)kind->shapes[k].half_extents[1], (double)kind->shapes[k].half_extents[2],
+				(double)kind->shapes[k].radius);
+		}
+	}
+	return (short)(h2_phantoms.kind_count - 1);
+}
+
+static void h3_phantoms_map_loaded(char const *map_name)
+{
+	static struct { unsigned long placements, palette, size; } const blocks[] = {
+		{ 0xB4, 0xC0, 0xB4 }, { 0x5BC, 0x5C8, 0xB0 }, { 0x138, 0x144, 0x88 } };
+	char why[160];
+	struct h3_cache *cache = h3_cache_open(h3_maps_directory_of(map_name), map_name, why, sizeof(why));
+	struct h3_cache_tag scenario;
+	unsigned b;
+
+	if (!cache)
+		return;
+	if (h3_cache_tag_get(cache, h3_cache_find_tag(cache, 'scnr', h3_cache_scenario_path(cache)), &scenario) && scenario.address)
+	{
+		for (b = 0; b < NUMBEROF(blocks); b++)
+		{
+			unsigned long palette, placements;
+			long palette_count = 0, placed = 0, index;
+			short palette_kinds[256];
+
+			if (!h3_cache_block(cache, scenario.address + blocks[b].palette, 0x10, &palette_count, &palette) ||
+				!h3_cache_block(cache, scenario.address + blocks[b].placements, blocks[b].size, &placed, &placements))
+			{
+				continue;
+			}
+			for (index = 0; index < palette_count && index < (long)NUMBEROF(palette_kinds); index++)
+			{
+				long tag = h3_cache_reference(cache, palette + 0x10 * (unsigned long)index);
+
+				palette_kinds[index] = tag != NONE ? h3_phantoms_kind_read(cache, tag) : NONE;
+			}
+			for (index = 0; index < placed && h2_phantoms.placement_count < PHANTOM_PLACEMENTS_MAXIMUM; index++)
+			{
+				unsigned long at = placements + blocks[b].size * (unsigned long)index;
+				short entry = h3_cache_read16(cache, at);
+				struct phantom_frame *frame = &h2_phantoms.placements[h2_phantoms.placement_count];
+				real yaw, pitch, roll, scale;
+				real_vector3d left0, up0, left;
+
+				if (entry < 0 || entry >= palette_count || entry >= (short)NUMBEROF(palette_kinds) || palette_kinds[entry] == NONE ||
+					(h3_cache_read32(cache, at + 4) & 0x9))
+				{
+					continue;
+				}
+				frame->position.x = h3_cache_readf(cache, at + 8);
+				frame->position.y = h3_cache_readf(cache, at + 0xC);
+				frame->position.z = h3_cache_readf(cache, at + 0x10);
+				yaw = h3_cache_readf(cache, at + 0x14);
+				pitch = h3_cache_readf(cache, at + 0x18);
+				roll = h3_cache_readf(cache, at + 0x1C);
+				scale = h3_cache_readf(cache, at + 0x20);
+				frame->scale = scale > 0.001f && scale < 100.f ? scale : 1.f;
+				frame->forward.i = cosf(yaw) * cosf(pitch);
+				frame->forward.j = sinf(yaw) * cosf(pitch);
+				frame->forward.k = sinf(pitch);
+				left0.i = -sinf(yaw);
+				left0.j = cosf(yaw);
+				left0.k = 0.f;
+				cross_product3d(&frame->forward, &left0, &up0);
+				left.i = cosf(roll) * left0.i + sinf(roll) * up0.i;
+				left.j = cosf(roll) * left0.j + sinf(roll) * up0.j;
+				left.k = cosf(roll) * left0.k + sinf(roll) * up0.k;
+				cross_product3d(&frame->forward, &left, &frame->up);
+				frame->middle = frame->position;
+				frame->radius = frame->scale * h2_phantoms_kind_reach(&h2_phantoms.kinds[palette_kinds[entry]]);
+				h2_phantoms.placement_kinds[h2_phantoms.placement_count] = palette_kinds[entry];
+				h2_phantoms.placement_static[h2_phantoms.placement_count] = TRUE;
+				h2_phantoms.placement_count++;
+				if (h2_phantoms_log_level())
+					platform_log("h3 phantoms: %s placed at %.2f %.2f %.2f (yaw %.2f)", h2_phantoms.kinds[palette_kinds[entry]].name,
+						(double)frame->position.x, (double)frame->position.y, (double)frame->position.z, (double)yaw);
+			}
+		}
+	}
+	platform_log("h3 phantoms: %s: %d kinds, %d placements", map_name, (int)h2_phantoms.kind_count, (int)h2_phantoms.placement_count);
+	h3_cache_close(cache);
+}
+
+/* (halo2_mode.c) a Halo 3 level loaded: its phantoms */
+void h3_phantoms_level_loaded(
+	char const *map_name)
+{
+	memset(&h2_phantoms, 0, sizeof(h2_phantoms));
+	h2_phantoms.objects_found_at = NONE;
+	/* (off until a rider is pushed: Guardian's lifts read, placed - a
+	player stood in the holy light lift was not lifted, no phantom entered
+	logged; HALO_H3_PHANTOMS=1 on) */
+	if (!map_name || !(getenv("HALO_H3_PHANTOMS") && atoi(getenv("HALO_H3_PHANTOMS"))))
+		return;
+	h3_phantoms_map_loaded(map_name);
+}
 
 void h2_phantoms_map_loaded(
 	char const *map_name)

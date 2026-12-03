@@ -358,9 +358,12 @@ void halo2_mode_level_loaded(
 	if (halo3_mode_active())
 	{
 		void h3_sounds_map_loaded(char const *map_name);
+		void h3_phantoms_level_loaded(char const *map_name);
 
 		if ((name = halo2_mode_file_name(map_name, file, sizeof(file))) != NULL)
 			h3_sounds_map_loaded(name);
+		/* (and its gravity lifts and man cannons: h2_phantoms.c) */
+		h3_phantoms_level_loaded(name);
 		return;
 	}
 	if (!(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
