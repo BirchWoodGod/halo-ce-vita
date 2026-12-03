@@ -799,7 +799,7 @@ top 0x60), boxes 0x94 (0xE0: half extents 0x50, rotation 0xA0, translation
 (0xB0), machines 0x138 (0x88) - are fixed volumes (the level's objects are
 the made level's, not named after the tags). The phantom type's flags are
 Halo 2's bits (2 negates gravity, 3..8 what it leaves alone, 27 dead bipeds).
-HALO_H3_PHANTOMS=1: on (off by default, unfinished) */
+HALO_H3_PHANTOMS=0: off. A shape's phantom type is its material's (0x64 +8). */
 static short h3_cache_read8_(struct h3_cache *cache, unsigned long address)
 {
 	unsigned char byte = 0xFF;
@@ -807,6 +807,9 @@ static short h3_cache_read8_(struct h3_cache *cache, unsigned long address)
 	h3_cache_read(cache, address, 1, &byte);
 	return byte;
 }
+
+/* (HALO_H3_PHANTOM_OWN_TYPE=1: a shape's own byte first, as before) */
+static int h3_phantoms_own_type;
 
 static short h3_phantoms_kind_read(struct h3_cache *cache, long tag)
 {
@@ -881,10 +884,16 @@ static short h3_phantoms_kind_read(struct h3_cache *cache, long tag)
 	}
 	if (!h3_cache_block(cache, physics.address + 0x64, 0x0C, &material_count, &materials))
 		material_count = 0;
-	/* (a shape's phantom type: its own, else its material's) */
+	/* (a shape's phantom type: its material's, else its own byte at 0x1E.
+	On Halo 3 the material's is the one: Guardian's holy light lift has its
+	lower polyhedron's byte 1 ("out") and its material's 0 ("up"), the upper
+	one's the other way round - read by the byte, a player stood in the beam
+	was pushed sideways out of it and never lifted; the man cannons' boxes
+	likewise) */
 #define H3_SHAPE_TYPE(at) __extension__ ({ short own_ = (short)(signed char)h3_cache_read8_(cache, (at) + 0x1E); \
 	short material_ = h3_cache_read16(cache, (at) + 4); \
-	own_ >= 0 ? own_ : material_ >= 0 && material_ < material_count ? h3_cache_read16(cache, materials + 0x0C * (unsigned long)material_ + 8) : NONE; })
+	short of_material_ = material_ >= 0 && material_ < material_count ? h3_cache_read16(cache, materials + 0x0C * (unsigned long)material_ + 8) : NONE; \
+	of_material_ >= 0 && !h3_phantoms_own_type ? of_material_ : own_ >= 0 ? own_ : of_material_; })
 	if (h3_cache_block(cache, physics.address + 0x88, 0x70, &count, &block))
 	{
 		for (k = 0; k < count && kind->shape_count < PHANTOM_SHAPES_MAXIMUM; k++)
@@ -1087,11 +1096,11 @@ void h3_phantoms_level_loaded(
 {
 	memset(&h2_phantoms, 0, sizeof(h2_phantoms));
 	h2_phantoms.objects_found_at = NONE;
-	/* (off until a rider is pushed: Guardian's lifts read, placed - a
-	player stood in the holy light lift was not lifted, no phantom entered
-	logged; HALO_H3_PHANTOMS=1 on) */
-	if (!map_name || !(getenv("HALO_H3_PHANTOMS") && atoi(getenv("HALO_H3_PHANTOMS"))))
+	/* (on: Guardian's holy light lift, man cannons and minilift;
+	HALO_H3_PHANTOMS=0 off) */
+	if (!map_name || (getenv("HALO_H3_PHANTOMS") && !atoi(getenv("HALO_H3_PHANTOMS"))))
 		return;
+	h3_phantoms_own_type = getenv("HALO_H3_PHANTOM_OWN_TYPE") && atoi(getenv("HALO_H3_PHANTOM_OWN_TYPE"));
 	h3_phantoms_map_loaded(map_name);
 }
 
