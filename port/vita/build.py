@@ -187,6 +187,12 @@ CONSOLE_FEATURES = [
     # (#2171: platform/d3d8_gxm.c's halo_d3d_scissor); the late sky (#2180)
     # is not carried out by this device yet, so the sky is drawn first
     "-DHALO_CONSOLE_FILL_SAVERS",
+    # the cheaper sound by default (audio.resampling "linear", audio.reverb
+    # off; both still settings): the mixer shares the render worker's core,
+    # and the Xbox's low pass and reverb took 35-44 ms of every b30 fight
+    # frame there, the worker waiting on it (15 frames a second, 19 without);
+    # Halo CE Vita 1.1.3 mixed this way, without reverb
+    "-DHALO_CONSOLE_LIGHT_AUDIO",
     # the Xbox's own particle limit (1024: its pool holds no more)
     "'-DHALO_CONSOLE_PARTICLE_LIMIT=\"1024\"'",
     # a model's parts share what they can, and set the states every part
