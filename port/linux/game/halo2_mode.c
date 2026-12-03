@@ -1031,11 +1031,11 @@ void halo2_mode_menu_update(void)
 	}
 	if (halo2_mode_game() == 2 && !testing)
 		h2_menu_main_menu_update();
-	/* (Halo 3 mode: Halo 3's own front end is not read yet - its main menu
-	is the Halo 3 Editing Kit's, which MCC does not ship -, and none other is
-	shown in its place: the mode opens Halo 3's campaign at its first mission
-	once this engine's main menu has come up, as Halo 3 begins a new campaign
-	there. HALO_H3_START_MISSION=<mission> another of the player's missions) */
+	/* (Halo 3 mode: Halo 3's own front end - the Xbox 360 mainmenu.map's,
+	h3_menu.c - once this engine's main menu has stood 2.5 s, unless a
+	mission is asked for: HALO_H3_START_MISSION=<mission or map> opens that
+	instead, as before (005_intro when the front end is off and none is
+	asked for)) */
 	if (halo2_mode_game() == 3 && !testing)
 	{
 		extern boolean main_menu_is_active(void);
@@ -1080,7 +1080,7 @@ void halo2_mode_menu_update(void)
 			snprintf(level, sizeof(level), "levels\\%s\\%s\\%s", mission[0] >= '0' && mission[0] <= '9' ? "solo" : "multi",
 				mission, mission);
 			started = TRUE;
-			platform_log("halo3: Halo 3's campaign from %s (its own front end is not read yet)", mission);
+			platform_log("halo3: Halo 3's %s, asked for (no front end)", mission);
 			main_set_map_name(level);
 		}
 	}
