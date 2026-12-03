@@ -3378,6 +3378,17 @@ void h3_campaign_gather(
 		h3_cache_name(cache), h3s.script_count, h3s.expression_count, h3s.global_count, h3s.volume_count, h3s.squad_count, h3s.group_count);
 }
 
+/* (the level's make) whether the mission's scripts ever place Halo 3's
+squad h3_squad (an ai_place naming it, its group or a parent group);
+TRUE when nothing was gathered */
+boolean h3_campaign_squad_named(
+	long h3_squad)
+{
+	if (!h3s.gathered || h3_squad < 0 || h3_squad >= h3s.squad_count)
+		return TRUE;
+	return h3s.squads[h3_squad].named;
+}
+
 void h3_campaign_squad_encounter(
 	long h3_squad,
 	short encounter)
@@ -4731,6 +4742,12 @@ void h3_campaign_gather(struct h3_cache *cache, unsigned long scenario)
 {
 	(void)cache;
 	(void)scenario;
+}
+
+boolean h3_campaign_squad_named(long h3_squad)
+{
+	(void)h3_squad;
+	return TRUE;
 }
 
 void h3_campaign_squad_encounter(long h3_squad, short encounter)

@@ -221,7 +221,7 @@ static struct
 	short variant_count;
 	struct h3c_squad *squads;
 	short squad_count;
-	long squads_seen, squads_elsewhere, squads_vehicle, locations_unmade;
+	long squads_seen, squads_elsewhere, squads_vehicle, locations_unmade, squads_unnamed;
 	long kit_biped, kit_collision;  /* the kit's tags the bipeds are written on (NONE) */
 	long kit_globals;               /* the kit's game globals (NONE) */
 	/* (models that could not be made: not tried again) */
@@ -1461,6 +1461,17 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 			continue;
 		name[31] = 0;
 		h3c.squads_seen++;
+		/* (h3 campaign: a mission with more squads than this engine has
+		encounters for - 128, game state - makes only those its scripts
+		place: Sierra 117's first 120 of 136 were made and the dam's fight,
+		last in the list, never came. HALO_H3_SQUADS_NAMED=0: in order, as
+		before) */
+		if (squad_count > H3C_MAXIMUM_SQUADS && !h3_campaign_squad_named(i) &&
+			!(getenv("HALO_H3_SQUADS_NAMED") && !atoi(getenv("HALO_H3_SQUADS_NAMED"))))
+		{
+			h3c.squads_unnamed++;
+			continue;
+		}
 		if (h3c.squad_count >= H3C_MAXIMUM_SQUADS)
 			break;
 		s = &h3c.squads[h3c.squad_count];
@@ -1572,9 +1583,9 @@ the ranks' shots) */
 		}
 	}
 	h3c.gathered = h3c.squad_count > 0;
-	platform_log("h3 characters: %s: %d of %ld squads in this level (%ld in other BSPs, %ld vehicles' crews, %ld starting locations of "
+	platform_log("h3 characters: %s: %d of %ld squads in this level (%ld in other BSPs, %ld vehicles' crews, %ld no script places, %ld starting locations of "
 		"characters not made), %d characters, %d actor variants, %d bipeds of %d models, %.0f ms", h3_cache_name(cache), (int)h3c.squad_count,
-		h3c.squads_seen, h3c.squads_elsewhere, h3c.squads_vehicle, h3c.locations_unmade, (int)h3c.character_count, (int)h3c.variant_count,
+		h3c.squads_seen, h3c.squads_elsewhere, h3c.squads_vehicle, h3c.squads_unnamed, h3c.locations_unmade, (int)h3c.character_count, (int)h3c.variant_count,
 		(int)h3c.biped_count, (int)h3c.species_count, (double)(vita_host_time_us() - started) / 1000.0);
 }
 

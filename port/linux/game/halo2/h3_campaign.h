@@ -54,6 +54,11 @@ void h3_campaign_squad_encounter(
 	long h3_squad,
 	short encounter);
 
+/* (the level's make) whether the mission's scripts ever place Halo 3's
+squad h3_squad (TRUE when no scripts were gathered) */
+boolean h3_campaign_squad_named(
+	long h3_squad);
+
 /* (the level's make) nothing gathered, no squads: a level that is not a
 mission's */
 void h3_campaign_clear(void);
