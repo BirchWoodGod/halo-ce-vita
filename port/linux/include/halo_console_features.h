@@ -466,14 +466,24 @@ HALO_CONSOLE_RENDER_CACHES
 	From Lord BirchWood's Vita port
 HALO_CONSOLE_FILL_SAVERS
 	fewer pixels shaded for the same picture, on a GPU whose fill sets the
-	frame rate: the dynamic lights' and the object shadows' passes over the
+	frame rate. The dynamic lights' and the object shadows' passes over the
 	structure clipped to the screen rectangle of the volume they can change
 	(rasterizer_screen_box, source/rasterizer/xbox/
-	rasterizer_xbox_environment.c and rasterizer_xbox_shadows.c, #1556).
-	The renderer clips them (halo_d3d_scissor: the OpenGL renderer's in
-	port/linux/src/d3d8_gl.c, or the port's own). The consoles on the
-	OpenGL layer; the desktop builds draw the passes whole until they opt
-	in. From Lord BirchWood's Vita port
+	rasterizer_xbox_environment.c and rasterizer_xbox_shadows.c, #1556): the
+	renderer clips them (halo_d3d_scissor). And the sky drawn right after
+	the opaque scene, only on the pixels the scene left uncoloured (a
+	stencil bit the game doesn't use marks the ones it colours), so only the
+	pixels nothing covers are shaded (render_window, source/render/render.c,
+	#1555): the renderer draws it so (halo_d3d_sky_late and
+	halo_d3d_sky_late_supported); without it, and in mirrors, the sky is
+	drawn first as before. Inside the first-person weapon's screen box (its
+	transparent parts, blended over the sky among the opaque scene:
+	first_person_weapon_screen_box) the sky is still drawn first (a map
+	without compressed vertices: the whole screen while the weapon is
+	shown). Both in the OpenGL renderer's port/linux/src/d3d8_gl.c, or the
+	port's own. The consoles on the OpenGL layer; the desktop builds draw
+	the passes whole and the sky first until they opt in. From Lord
+	BirchWood's Vita port
 HALO_CONSOLE_XBOX_MAP_SIZES
 	a console that plays the Xbox's own maps only (no Custom Edition or
 	Halo PC maps): tables the desktop builds size for those maps are sized

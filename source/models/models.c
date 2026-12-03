@@ -1117,6 +1117,103 @@ static boolean full_model_detail(
 	return full;
 }
 
+#ifdef HALO_CONSOLE_FILL_SAVERS
+/* port: render_window's late sky (render.c, #1555): box (x0, y0, x1, y1,
+the viewport's -1 to 1, y down) grown by the screen box of a model's parts
+as node_matrices skin them (every geometry, whichever detail level is
+drawn), seen through frustum at the first-person weapon's view width
+(scale: first_person_weapon_projection_scale); its transparent parts only,
+unless all_parts. Each vertex as the skinning draws it: its two nodes'
+points, weighted. FALSE: no box can be told (a vertex at or behind the
+eye, a part without compressed vertices, a node the matrices lack): the
+caller takes the whole screen */
+boolean model_screen_box_grow(
+	long model_definition_index,
+	real_matrix4x3 const *node_matrices,
+	short node_count,
+	struct render_frustum const *frustum,
+	real scale,
+	boolean all_parts,
+	real *box)
+{
+	struct model *model = model_definition_get(model_definition_index);
+	short geometry_index;
+
+	for (geometry_index = 0; geometry_index<model->geometries.count; geometry_index++)
+	{
+		struct model_geometry *geometry = TAG_BLOCK_GET_ELEMENT(&model->geometries, geometry_index, struct model_geometry);
+		short part_index;
+
+		for (part_index = 0; part_index<geometry->parts.count; part_index++)
+		{
+			struct model_geometry_part *part = TAG_BLOCK_GET_ELEMENT(&geometry->parts, part_index, struct model_geometry_part);
+			struct model_vertex_compressed const *vertices;
+			long vertex_index;
+
+			if (TEST_FLAG(part->flags, _model_geometry_part_stripped_bit) ||
+				!VALID_INDEX(part->shader_index, model->shaders.count))
+			{
+				continue;
+			}
+			if (!all_parts)
+			{
+				struct model_shader_reference *shader_reference = TAG_BLOCK_GET_ELEMENT(
+					&model->shaders, part->shader_index, struct model_shader_reference);
+				struct shader *shader = shader_definition_get(shader_reference->shader.index);
+
+				if (!shader_type_is_transparent(shader->base.type))
+				{
+					continue;
+				}
+			}
+			if (part->compressed_vertices.count<=0)
+			{
+				return FALSE;
+			}
+			vertices = (struct model_vertex_compressed const *)xbox_pointer(part->compressed_vertices.address);
+			for (vertex_index = 0; vertex_index<part->compressed_vertices.count; vertex_index++)
+			{
+				struct model_vertex_compressed const *vertex = &vertices[vertex_index];
+				short node_index0 = (short)(vertex->nodes[0] / 3);
+				short node_index1 = (short)(vertex->nodes[1] / 3);
+				real weight0 = (real)vertex->node_weight * (1.f / 32767.f);
+				real weight1 = 1.f - weight0;
+				real_point3d point0 = { 0.f, 0.f, 0.f };
+				real_point3d point1 = { 0.f, 0.f, 0.f };
+				real_point3d point;
+				real_point3d view_point;
+				real x, y;
+
+				if (node_index0>=node_count || node_index1>=node_count)
+				{
+					return FALSE;
+				}
+				matrix4x3_transform_point(&node_matrices[node_index0], &vertex->position, &point0);
+				matrix4x3_transform_point(&node_matrices[node_index1], &vertex->position, &point1);
+				point.x = point0.x * weight0 + point1.x * weight1;
+				point.y = point0.y * weight0 + point1.y * weight1;
+				point.z = point0.z * weight0 + point1.z * weight1;
+				matrix4x3_transform_point(&frustum->world_to_view, &point, &view_point);
+				if (view_point.z > -0.001f)
+				{
+					return FALSE;
+				}
+				x = (frustum->projection_matrix[0][0] * view_point.x + frustum->projection_matrix[2][0] * view_point.z) / -view_point.z;
+				y = (frustum->projection_matrix[1][1] * view_point.y + frustum->projection_matrix[2][1] * view_point.z) / -view_point.z;
+				x = x * scale - (1.f - scale) * frustum->projection_matrix[2][0];
+				y = -(y * scale - (1.f - scale) * frustum->projection_matrix[2][1]);
+				if (x<box[0]) box[0] = x;
+				if (y<box[1]) box[1] = y;
+				if (x>box[2]) box[2] = x;
+				if (y>box[3]) box[3] = y;
+			}
+		}
+	}
+
+	return TRUE;
+}
+
+#endif
 void render_model(
 	long model_index,
 	real level_of_detail_pixels,
