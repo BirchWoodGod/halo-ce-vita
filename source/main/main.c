@@ -8238,6 +8238,19 @@ void halo2_test_commands_update(
 			if (definition_index == NONE)
 				platform_log("test command: no weapon named %s", name);
 		}
+		/* (port: "@goto x y z [yaw [local|remote]]" from the list too - a
+		scripted flag capture -, as the harness's input uses it) */
+		else if (!strncmp(command, "@goto ", 6))
+			main_test_goto(command);
+#ifdef HALO_HALO2
+		/* (port: Halo 3 equipment's tests, h3_equipment.h - lost in a merge) */
+		else if (!strncmp(command, "@equip", 6))
+		{
+			extern boolean h3_equipment_test_command(char const *command);
+
+			h3_equipment_test_command(command);
+		}
+#endif
 		else
 			hs_compile_and_evaluate(command);
 	}

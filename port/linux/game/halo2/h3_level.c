@@ -10109,7 +10109,12 @@ H3_ALIGN static boolean prop_wanted(struct build *build, long object_tag, long m
 
 	for (k = 0; k < sizeof(markers) / sizeof(markers[0]); k++)
 	{
-		if (strstr(name, markers[k]))
+		/* (but CTF's flag spawn point: it is the flag's stand, drawn and
+		solid - Valhalla's stands are holes in the level without it, and the
+		flags fell through them out of the world. HALO_H3_FLAG_STAND=0: left
+		out, as before; HALO_H3_PROP_KEEP=name: another marker kept, tests) */
+		if (strstr(name, markers[k]) && !(getenv("HALO_H3_PROP_KEEP") && strstr(name, getenv("HALO_H3_PROP_KEEP"))) &&
+			!(!strcmp(name, "ctf_flag_spawn_point") && !(getenv("HALO_H3_FLAG_STAND") && !atoi(getenv("HALO_H3_FLAG_STAND")))))
 			return FALSE;
 	}
 	if (!h3_cache_tag_get(build->cache, model, &t) ||
