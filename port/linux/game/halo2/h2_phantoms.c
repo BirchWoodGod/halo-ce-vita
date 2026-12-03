@@ -858,6 +858,16 @@ static short h3_phantoms_kind_read(struct h3_cache *cache, long tag)
 		type->axis_maximum = h3_cache_readf(cache, at + 0x2C);
 		type->direction_acceleration = h3_cache_readf(cache, at + 0x30);
 		type->direction_maximum = h3_cache_readf(cache, at + 0x34);
+		/* (tests: HALO_H3_PHANTOM_ACCEL=k - a Halo 3 phantom type's three
+		accelerations times k) */
+		if (getenv("HALO_H3_PHANTOM_ACCEL"))
+		{
+			real k = (real)atof(getenv("HALO_H3_PHANTOM_ACCEL"));
+
+			type->center_acceleration *= k;
+			type->axis_acceleration *= k;
+			type->direction_acceleration *= k;
+		}
 		type->marker_forward.k = 1.f;
 		if (render.address && type->marker[0] &&
 			h3_cache_block(cache, render.address + 0x3C, 0x10, &group_count, &groups))

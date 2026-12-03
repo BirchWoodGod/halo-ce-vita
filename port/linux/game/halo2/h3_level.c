@@ -3362,6 +3362,79 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 			}
 		}
 	}
+	/* An added (blend 1) render method of no base map, its look its
+	self-illumination - constant colour albedo, the most used of the
+	templates this engine left undrawn (audit, round 10): Narrows' and
+	Isolation's plasma walls, Narrows' light bridge, the lifts' plasma
+	(Guardian's minilift, Construct's and Guardian's orange lifts), the
+	fusion coils' glow. "simple" (1) and "illum detail" (5): the
+	illumination map (times its detail) times its colour and intensity.
+	"plasma" (3) is bands where two scrolling noise maps meet, each colour
+	sharper by its thinness (self_illumination.fx, H3EK): drawn still, its
+	alpha mask (else its first noise) times its intensity times each
+	colour over its thinness - the bands' mean. Sky layers are left as they
+	are (lightning flashes by functions). HALO_H3_ADDED_ILLUM=0: not drawn */
+	if (t.group_tag == 'rmsh' && blend_mode == 1 && base_tag == NONE && s->bitmap == NONE && !s->water && !h3_odst &&
+		!strstr(h3_cache_tag_name(cache, tag), "\\sky\\") && h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) &&
+		count > 0 && env_float("HALO_H3_ADDED_ILLUM", 1.0f) != 0.0f)
+	{
+		int illum = template_option(build, template_tag, 6), c;
+		float map_scale[2] = { 1.0f, 1.0f }, detail_scale[2] = { 1.0f, 1.0f }, tint[3] = { 0.0f, 0.0f, 0.0f };
+		float intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		long map = NONE, detail = NONE;
+
+		shader_constant(build, postprocess, template_tag, "self_illum_intensity", intensity);
+		if (illum == 1 || illum == 5)
+		{
+			float colour[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+			map = shader_texture(build, postprocess, template_tag, "self_illum_map", map_scale);
+			if (illum == 5)
+				detail = shader_texture(build, postprocess, template_tag, "self_illum_detail_map", detail_scale);
+			shader_constant(build, postprocess, template_tag, "self_illum_color", colour);
+			for (c = 0; c < 3; c++)
+				tint[c] = colour[c] * intensity[0];
+		}
+		else if (illum == 3)
+		{
+			static char const *const colours[3] = { "color_medium", "color_wide", "color_sharp" };
+			static char const *const thinness[3] = { "thinness_medium", "thinness_wide", "thinness_sharp" };
+			int j;
+
+			map = shader_texture(build, postprocess, template_tag, "alpha_mask_map", map_scale);
+			if (map == NONE || !bitmap_is_real(build, map))
+				map = shader_texture(build, postprocess, template_tag, "noise_map_a", map_scale);
+			for (j = 0; j < 3; j++)
+			{
+				float colour[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, thin[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+				shader_constant(build, postprocess, template_tag, colours[j], colour);
+				shader_constant(build, postprocess, template_tag, thinness[j], thin);
+				for (c = 0; c < 3; c++)
+					tint[c] += colour[c] * intensity[0] / (thin[0] > 1.0f ? thin[0] : 1.0f);
+			}
+		}
+		if (map != NONE && bitmap_is_real(build, map) && tint[0] + tint[1] + tint[2] > 0.01f)
+		{
+			int option = illum == 5 && bitmap_is_real(build, detail) ? 100 : 101;
+			long product = bitmap_product(build, option, map, map_scale, detail, detail_scale, NONE, NULL);
+
+			s = &build->shaders[build->shader_count];
+			if (product != NONE)
+			{
+				for (c = 0; c < 3; c++)
+					build->bitmaps[product].product_tint[c] = tint[c] > 1.0f ? 1.0f : tint[c];
+				s->bitmap = product;
+				base_tag = map;
+				base_scale[0] = map_scale[0];
+				base_scale[1] = map_scale[1];
+				detail_tag = NONE;
+				platform_log("h3 level: %s: added, no base map: drawn by its %s self-illumination (%s, %.2f %.2f %.2f)", name,
+					illum == 3 ? "plasma" : illum == 5 ? "detail" : "simple", tag_short_name(h3_cache_tag_name(cache, map)), tint[0], tint[1],
+					tint[2]);
+			}
+		}
+	}
 	/* (ODST) a sky layer that is its self-illumination alone. ODST's skies are
 	stacks of such layers - the fire-lit clouds and flames over Mombasa
 	Streets, the night dome, Tayari Plaza's blue slipspace clouds and horizon
