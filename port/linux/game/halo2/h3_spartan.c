@@ -32,6 +32,7 @@ Every count and offset is checked: the file is anyone's.
 
 #include "h3_spartan.h"
 #include "h3_cache.h"
+#include "h3_x360.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -3197,6 +3198,14 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 		h = (unsigned short)read16(data + 6);
 		format = (unsigned short)read16(data + 0xC);
 		bytes = format == 10 || format == 11 ? w * h * 4 : mip_bytes(format, w, h);
+		/* (an Xbox 360 map's: its top level tiled, h3_x360.h - its tiles read,
+		untiled below) */
+		if (h3_cache_is_x360(cache) && bytes)
+		{
+			unsigned long side = format == 10 || format == 11 ? 1 : 4;
+
+			bytes = h3x_tiled_size((w + side - 1) / side, (h + side - 1) / side, side == 1 ? 4 : mip_bytes(format, 4, 4));
+		}
 		if (!bytes || w < 1 || h < 1 || w > 4096 || h > 4096 || format == H3_FORMAT_V8U8 || format == H3_FORMAT_DXN ||
 			!h3_cache_resource_get(cache, (long)(h3_cache_read32(cache, resource_list) & 0xFFFF), &r))
 		{
@@ -3230,6 +3239,26 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 		long k = owner[i];
 		unsigned long w = widths[k], h = heights[k], n;
 
+		if (requests[i].got && requests[i].out && h3_cache_is_x360(cache))
+		{
+			unsigned long side = formats[k] == 10 || formats[k] == 11 ? 1 : 4;
+			unsigned long block = side == 1 ? 4 : mip_bytes(formats[k], 4, 4);
+			unsigned char *linear = malloc(((w + side - 1) / side) * ((h + side - 1) / side) * block);
+
+			if (linear && h3x_untile(requests[i].out, requests[i].size, linear, (w + side - 1) / side, (h + side - 1) / side, block,
+				side == 1 ? 4 : 2))
+			{
+				free(requests[i].out);
+				requests[i].out = linear;
+				requests[i].size = ((w + side - 1) / side) * ((h + side - 1) / side) * block;
+			}
+			else
+			{
+				free(linear);
+				free(requests[i].out);
+				requests[i].out = NULL;
+			}
+		}
 		if (requests[i].got && requests[i].out)
 		{
 			if (formats[k] == 10 || formats[k] == 11)

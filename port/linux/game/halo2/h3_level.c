@@ -2381,6 +2381,16 @@ H3_ALIGN static unsigned char *bitmap_bytes_now(struct build *build, long tag, u
 	request.size = h3_resource_read32(&r, 0);
 	if (request.size > r.size[0])
 		request.size = r.size[0];
+	/* (an Xbox 360 map's top levels are in the optional page when it has one:
+	read from there, tiled - the caller untiles) */
+	if (h3_x360 && r.page[1] != NONE && h3_resource_read32(&r, 0x14) > 0)
+	{
+		request.page = r.page[1];
+		request.offset = r.offset[1];
+		request.size = h3_resource_read32(&r, 0x14);
+		if (request.size > r.size[1])
+			request.size = r.size[1];
+	}
 	h3_resource_free(&r);
 	if (request.page == NONE || !request.size || request.size > (64UL << 20) ||
 		!h3_cache_pages_read(cache, &request, 1, why, sizeof(why), NULL) || !request.got)
@@ -8579,7 +8589,8 @@ H3_ALIGN static void bitmap_slope_sheet_write(struct build *build, struct bitmap
 	if (!bytes || !sheet || !made || read16(image + 4) != CELL || read16(image + 6) != CELL || slices != ACROSS * ACROSS ||
 		read16(image + 0xC) != 22 || size < (unsigned long)slices * chain)
 	{
-		platform_log("h3 level: water: the wave slope array %s is not 16 slices of 128 (V8U8): none made", b->path);
+		platform_log("h3 level: water: the wave slope array %s is not 16 slices of 128 (V8U8): none made (%dx%d, %ld slices, format %d, %lu bytes)",
+			b->path, bytes ? (int)read16(image + 4) : 0, bytes ? (int)read16(image + 6) : 0, slices, bytes ? (int)read16(image + 0xC) : -1, size);
 		free(bytes);
 		free(sheet);
 		free(made);
