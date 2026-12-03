@@ -1118,6 +1118,13 @@ boolean halo2_mode_join_refused(
 {
 	if (!halo2_mode_active())
 		return FALSE;
+	/* (HALO_H3_TEST_JOIN=1: a Halo 3 mode test's second copy on this
+	machine joins - the other player's third-person Spartan seen; the host
+	takes only a loopback or local machine: halo2_mode_remote_machine_refused) */
+#ifdef HALO_HALO2
+	if (halo2_mode_game() == 3 && getenv("HALO_H3_TEST_JOIN") && atoi(getenv("HALO_H3_TEST_JOIN")))
+		return FALSE;
+#endif
 	platform_log("halo2: not joining the game on %s: Halo 2 mode joins no online games yet", map_name ? map_name : "?");
 	platform_show_message(JOIN_FAILED_TITLE, HALO2_JOIN_FROM_HALO2_MODE);
 	return TRUE;
