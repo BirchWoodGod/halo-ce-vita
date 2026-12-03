@@ -108,6 +108,7 @@ enum
 	/* (one or two BC4 blocks, unsigned: the HUD's grenade, waypoint and
 	tracker sheets are DXN_mono_alpha - the first block grey, the second
 	alpha -; Assembly's bitm format list names them) */
+	H3_FORMAT_ABGRFP16 = 25,      /* (four half floats a texel: the menus' gradients) */
 	H3_FORMAT_DXT5A_ALPHA = 37,
 	H3_FORMAT_DXT5A_MONO = 38,
 	H3_FORMAT_DXN_MONO_ALPHA = 39,
@@ -286,6 +287,8 @@ H3_ALIGN static unsigned long mip_bytes(unsigned short format, unsigned long w, 
 		return ((w + 3) / 4) * ((h + 3) / 4) * 16;
 	if (format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A_MONO)
 		return ((w + 3) / 4) * ((h + 3) / 4) * 8;
+	if (format == H3_FORMAT_ABGRFP16)
+		return w * h * 8;
 	if (format == H3_FORMAT_V8U8)
 		return w * h * 2;
 	/* (Halo 3's uncompressed maps - an assault rifle's lights' illumination map:
@@ -449,7 +452,8 @@ H3_ALIGN static unsigned char *dxt_rgba(unsigned char const *data, unsigned long
 					dxt_alpha(b + 8, second);
 				for (i = 0; i < 16; i++)
 				{
-					unsigned char grey = format == H3_FORMAT_DXT5A_ALPHA ? 255 : first[i][3];
+					/* (an alpha-only texture samples black, as A8 does) */
+					unsigned char grey = format == H3_FORMAT_DXT5A_ALPHA ? 0 : first[i][3];
 
 					texels[i][0] = texels[i][1] = texels[i][2] = grey;
 					texels[i][3] = format == H3_FORMAT_DXT5A_ALPHA ? first[i][3] : format == H3_FORMAT_DXN_MONO_ALPHA ? second[i][3] : 255;
@@ -3363,6 +3367,7 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 		h = (unsigned short)read16(data + 6);
 		format = (unsigned short)read16(data + 0xC);
 		bytes = format == 10 || format == 11 ? w * h * 4 : mip_bytes(format, w, h);
+		/* (a format of texels, not blocks: its texel's bytes a block) */
 		/* (an Xbox 360 map's: its top level tiled, h3_x360.h - its tiles read,
 		untiled below) */
 		if (!bytes || w < 1 || h < 1 || w > 4096 || h > 4096 || format == H3_FORMAT_V8U8 || format == H3_FORMAT_DXN ||
@@ -3375,7 +3380,8 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 		sheets) */
 		if (h3_cache_is_x360(cache))
 		{
-			unsigned long side = format == 10 || format == 11 ? 1 : 4, block = side == 1 ? 4 : mip_bytes(format, 4, 4);
+			unsigned long side = format == 10 || format == 11 || format == H3_FORMAT_ABGRFP16 ? 1 : 4;
+			unsigned long block = side == 1 ? (format == H3_FORMAT_ABGRFP16 ? 8 : 4) : mip_bytes(format, 4, 4);
 
 			linear[i] = !(h3_resource_read32(&r, H3X_TEXTURE_TILED_WORD) & H3X_TEXTURE_TILED_BIT);
 			bytes = linear[i] ? h3x_linear_size((w + side - 1) / side, (h + side - 1) / side, block) :
@@ -3411,12 +3417,12 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 
 		if (requests[i].got && requests[i].out && h3_cache_is_x360(cache))
 		{
-			unsigned long side = formats[k] == 10 || formats[k] == 11 ? 1 : 4;
-			unsigned long block = side == 1 ? 4 : mip_bytes(formats[k], 4, 4);
+			unsigned long side = formats[k] == 10 || formats[k] == 11 || formats[k] == H3_FORMAT_ABGRFP16 ? 1 : 4;
+			unsigned long block = side == 1 ? (formats[k] == H3_FORMAT_ABGRFP16 ? 8 : 4) : mip_bytes(formats[k], 4, 4);
 			unsigned char *made = malloc(((w + side - 1) / side) * ((h + side - 1) / side) * block);
 
 			if (made && (linear[k] ? h3x_unlinear : h3x_untile)(requests[i].out, requests[i].size, made, (w + side - 1) / side,
-				(h + side - 1) / side, block, side == 1 ? 4 : 2))
+				(h + side - 1) / side, block, side == 1 && block == 4 ? 4 : 2))
 			{
 				free(requests[i].out);
 				requests[i].out = made;
@@ -3431,7 +3437,24 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 		}
 		if (requests[i].got && requests[i].out)
 		{
-			if (formats[k] == 10 || formats[k] == 11)
+			if (formats[k] == H3_FORMAT_ABGRFP16)
+			{
+				/* (half floats, red green blue alpha, clamped to bytes) */
+				unsigned char *out = requests[i].size >= w * h * 8 ? malloc(w * h * 4) : NULL;
+
+				for (n = 0; out && n < w * h * 4; n++)
+				{
+					unsigned short half = (unsigned short)(requests[i].out[2 * n] | (requests[i].out[2 * n + 1] << 8));
+					long exponent = (half >> 10) & 0x1F, mantissa = half & 0x3FF;
+					float value = exponent == 0 ? (float)mantissa / 16777216.0f : exponent == 31 ? 1.0f :
+						ldexpf(1.0f + (float)mantissa / 1024.0f, (int)exponent - 15);
+
+					value = (half & 0x8000) ? 0.0f : value > 1.0f ? 1.0f : value;
+					out[n] = (unsigned char)(255.0f * value + 0.5f);
+				}
+				pixels[k] = out;
+			}
+			else if (formats[k] == 10 || formats[k] == 11)
 			{
 				unsigned char *out = malloc(w * h * 4);
 

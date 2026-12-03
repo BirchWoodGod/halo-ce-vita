@@ -1041,11 +1041,37 @@ void halo2_mode_menu_update(void)
 		extern boolean main_menu_is_active(void);
 		extern boolean game_in_progress(void);
 		extern void main_set_map_name(char const *map_name);
-		static boolean started;
+		void h3_menu_update(void);
+		boolean h3_menu_wanted(void);
+		unsigned long system_milliseconds(void);
+		static boolean started, menu_asked;
+		static unsigned long menu_since;
+		char const *asked_mission = getenv("HALO_H3_START_MISSION");
+		boolean menu_ready;
 
-		if (!started && main_menu_is_active() && game_in_progress())
+		/* (Halo 3's own front end, h3_menu.c, when no mission is asked for:
+		its main menu's level each time this engine's main menu comes up -
+		until B on it chose this engine's menus) */
+		h3_menu_update();
+		/* (this engine's main menu up for 2.5 s first, as Halo 2's front end
+		waits: a level asked for as it comes up was not loaded) */
+		if (!main_menu_is_active() || !game_in_progress())
+			menu_since = 0;
+		else if (!menu_since)
+			menu_since = system_milliseconds();
+		menu_ready = menu_since && system_milliseconds() - menu_since >= 2500;
+		if (!main_menu_is_active())
+			menu_asked = FALSE;
+		else if (!menu_asked && menu_ready && (!asked_mission || !asked_mission[0]) && h3_menu_wanted())
 		{
-			char const *mission = getenv("HALO_H3_START_MISSION");
+			menu_asked = TRUE;
+			started = TRUE;
+			platform_log("halo3: Halo 3's front end (mainmenu.map)");
+			main_set_map_name("levels\\ui\\mainmenu\\mainmenu");
+		}
+		if (!started && menu_ready)
+		{
+			char const *mission = asked_mission;
 			char level[128];
 
 			if (!mission || !mission[0] || strchr(mission, '\\') || strchr(mission, '/') || strlen(mission) > 40)
@@ -1064,6 +1090,11 @@ void halo2_mode_menu_update(void)
 int halo2_mode_menu_scene(void)
 {
 #ifdef HALO_HALO2
+	boolean h3_menu_scene(void);
+
+	/* (Halo 3's main menu scene: h3_menu.c) */
+	if (halo2_mode_game() == 3)
+		return h3_menu_scene();
 	return halo2_mode_game() == 2 && h2_menu_scene();
 #else
 	return 0;
@@ -1073,6 +1104,10 @@ int halo2_mode_menu_scene(void)
 int halo2_mode_menu_draw(void)
 {
 #ifdef HALO_HALO2
+	int h3_menu_draw(void);
+
+	if (halo2_mode_game() == 3)
+		return h3_menu_draw();
 	return halo2_mode_game() == 2 && h2_menu_draw();
 #else
 	return 0;

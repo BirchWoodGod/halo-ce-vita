@@ -1,0 +1,1670 @@
+/*
+H3_MENU.C
+
+Halo 3's front end from the player's Xbox 360 mainmenu.map: with Halo 3 mode
+on and no mission asked for (HALO_H3_START_MISSION), this engine's main menu
+asks for the main menu's level (levels\ui\mainmenu\mainmenu, made by
+h3_level.c), whose camera is put at the scene's own camera points - the one
+of the main menu's focused item (campaign, custom_games, editor, theater) -
+and over it, in the HUD's place, Halo 3's own screens are drawn from the
+map's gui tags:
+
+- main menu (ui\halox\main_menu\main_menu): CAMPAIGN, CUSTOM GAMES, FORGE,
+  THEATER (the last two shown, not offered yet);
+- campaign: select difficulty, then select mission (the missions' names and
+  descriptions from the disc's maps\info\*.mapinfo), then the level is
+  started at that difficulty;
+- custom games: the multiplayer lobby (GAME, MAP, START GAME), the game
+  and the map picked on a selection screen; START GAME sets the variant
+  (this engine's of that name) and starts the map.
+
+What is read, with h3_cache.c's translation (MCC's layout; the gui groups'
+layouts are the same on both, Assembly's public plugins: scn3, grup, lst3,
+skn3, dsrc, bmp3, wigl): a screen's groups (and their parent grup's and the
+screen template's), each group's bitmaps, texts and lists (their widescreen
+bounds: top, left, bottom, right of a 1152 x 640 frame), a list's skin (its
+own or its lst3's) and datasource (dsrc: string id values), the wigl's text
+colour presets. Strings are read from the map file itself (the locale
+section h3_cache does not read): matg's English locale (+0x1BC: its string
+count, data size, index and data addresses) and each unic's English range
+(+0x20) - read on the owner's disc, offsets as Assembly's plugins give them.
+
+Not Halo 3's (stated): the text is this engine's interface font (Halo 3's
+fonts are in maps\fonts\font_package.bin, not read yet); the widgets'
+animations (fades, slides) are not played - the focused list item shows its
+skin's bar, its text the "hilite" colour; no sounds; the lobby's roster,
+the map and level pictures (maps\images\*.blf) are not drawn; the custom game
+is started on this machine as a level with the variant (no lobby on the
+network).
+
+B on the main menu: this engine's main menu (its menus the fallback); the
+front end is not asked for again until the game is restarted.
+HALO_H3_MENU=0: no front end (Halo 3 mode starts 005_intro as before).
+HALO_TEST_H3_MENU="u,d,a,b,w,...": scripted presses (w: none), one each 1.5 s
+(HALO_TEST_H3_MENU_STEP_MS) from the menu's fourth second (tests: these go to
+this front end alone, never to this engine's menus or its Guide).
+*/
+
+#include "cseries.h"
+#include "h3_cache.h"
+#include "h3_level.h"
+#include "game/game.h"
+#include "game/game_engine.h"
+#include "input/input.h"
+#include "interface/interface.h"
+#include "main/main.h"
+#include "rasterizer/rasterizer.h"
+#include "rasterizer/xbox/rasterizer_xbox_hardware_bitmaps.h"
+#include "render/render.h"
+#include "scenario/scenario.h"
+#include "tag_files/tag_groups.h"
+#include "bitmaps/bitmap_group.h"
+#include "text/draw_string.h"
+#include "text/font_group.h"
+#include "camera/director.h"
+#include "math/real_math.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+boolean h3_menu_scene(void);
+int h3_menu_draw(void);
+void h3_menu_update(void);
+boolean h3_menu_wanted(void);
+void h3_menu_declined_reset(void);
+
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+
+boolean h3_menu_scene(void) { return FALSE; }
+int h3_menu_draw(void) { return FALSE; }
+void h3_menu_update(void) {}
+boolean h3_menu_wanted(void) { return FALSE; }
+void h3_menu_declined_reset(void) {}
+
+#else
+
+#undef malloc
+#undef free
+#undef calloc
+#undef realloc
+
+void platform_log(char const *format, ...);
+void platform_contiguous_side_begin(void);
+void platform_contiguous_side_end(void);
+unsigned long system_milliseconds(void);
+char const *h3_maps_directory_of(char const *name);
+void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, long count, unsigned char **pixels, unsigned long *widths,
+	unsigned long *heights);
+void h3_bitmap_free(unsigned char *pixels);
+void director_script_camera(boolean scripted);
+void scripted_camera_set_camera_point_absolute(real_point3d const *position, real_vector3d const *forward, real_vector3d const *up,
+	real field_of_view, word transition_time);
+void main_goto_main_menu(void);
+long halo_screen_width(void);
+
+/* ---------- constants */
+
+enum
+{
+	H3M_FRAME_WIDTH = 1152,
+	H3M_FRAME_HEIGHT = 640,
+	H3M_MAXIMUM_BITMAPS = 40,
+	H3M_MAXIMUM_TEXTS = 24,
+	H3M_MAXIMUM_LISTS = 3,
+	H3M_MAXIMUM_ROWS = 16,
+	H3M_MAXIMUM_TEXTURES = 48,
+	H3M_MAXIMUM_SEQUENCES = 12,
+	H3M_MAXIMUM_STRINGS = 4400,
+	H3M_MAXIMUM_CAMERAS = 32,
+	H3M_TEXT = 128,
+	H3M_REPEAT_FIRST_MS = 400,
+	H3M_REPEAT_MS = 150,
+	H3M_STICK_PUSH = 20000,
+};
+
+enum
+{
+	_h3m_screen_main,
+	_h3m_screen_difficulty,
+	_h3m_screen_level,
+	_h3m_screen_lobby,
+	_h3m_screen_selection,
+	NUMBER_OF_H3M_SCREENS
+};
+
+static char const *const h3m_screen_tags[NUMBER_OF_H3M_SCREENS] =
+{
+	"ui\\halox\\main_menu\\main_menu",
+	"ui\\halox\\campaign\\campaign_select_difficulty",
+	"ui\\halox\\campaign\\campaign_select_level",
+	"ui\\halox\\pregame_lobby\\pregame_lobby_multiplayer",
+	"ui\\halox\\campaign\\campaign_select_difficulty",
+};
+
+enum
+{
+	_h3m_up,
+	_h3m_down,
+	_h3m_accept,
+	_h3m_back,
+	NUMBER_OF_H3M_INPUTS
+};
+
+/* the campaign's missions, the multiplayer maps (the disc's maps\info names
+them), the game types offered (this engine's variants of these names) */
+static char const *const h3m_missions[] =
+{
+	"005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc",
+	"120_halo", "130_epilogue",
+};
+static char const *const h3m_maps[] =
+{
+	"construct", "riverworld", "deadlock", "guardian", "isolation", "salvation", "shrine", "snowbound", "zanzibar", "chill", "cyberdyne",
+};
+static char const *const h3m_games[][2] =
+{
+	{ "Slayer", "slayer" }, { "Capture the Flag", "ctf" }, { "Oddball", "oddball" }, { "King of the Hill", "king" },
+};
+/* the main menu's items (the offline menu's: datasource main_menu) */
+static char const *const h3m_main_items[] = { "campaign", "multiplayer", "mapeditor", "theater" };
+static short const h3m_main_rows[] = { 1, 2, 3, 4 };
+
+/* draw_string's justifications (as ui_widget.c has them) */
+enum { _h3m_justification_left };
+
+static char const *const h3m_difficulties[] = { "Easy", "Normal", "Heroic", "Legendary" };
+static char const *const h3m_difficulty_descriptions[] =
+{
+	"Your foes cower at your approach.",
+	"Strong foes, the way the campaign was meant to be played.",
+	"A battle-hardened foe that will test you.",
+	"Only the most skilled will survive.",
+};
+
+/* ---------- definitions */
+
+struct h3m_texture
+{
+	long tag;
+	struct bitmap_data *bitmap;
+	long width, height;          /* the image's */
+	long texture_width, texture_height;
+	short sequence_count;
+	float sequences[H3M_MAXIMUM_SEQUENCES][4]; /* (left, right, top, bottom: 0..1 of the image) */
+	/* (the first sequence's sprites: the difficulty sheet's four) */
+	short frame_count;
+	float frames[8][4];
+};
+
+struct h3m_bitmap
+{
+	short bounds[4];             /* (top, left, bottom, right: the frame's) */
+	short depth;
+	short sequence;
+	long tag;
+	boolean shader;              /* (a custom pixel shader: a blur, not drawn) */
+	char name[48];
+};
+
+struct h3m_text
+{
+	short bounds[4];
+	short depth;
+	unsigned long value;         /* (its string id) */
+	char value_name[48];
+	char name[48];
+	float color[3];
+};
+
+struct h3m_list
+{
+	short point[2];              /* (top, left) */
+	short rows;
+	short row_top[H3M_MAXIMUM_ROWS];
+	char datasource[48];
+	long datasource_tag;
+	/* the skin's: its first text and its first bitmap (the focus bar) */
+	boolean skin_text_present, skin_bar_present;
+	struct h3m_text skin_text;
+	struct h3m_bitmap skin_bar;
+};
+
+struct h3m_screen
+{
+	boolean read;
+	short bitmap_count, text_count, list_count;
+	struct h3m_bitmap bitmaps[H3M_MAXIMUM_BITMAPS];
+	struct h3m_text texts[H3M_MAXIMUM_TEXTS];
+	struct h3m_list lists[H3M_MAXIMUM_LISTS];
+	/* (its strings: the unic's English range) */
+	long string_first, string_count;
+};
+
+struct h3m_string
+{
+	unsigned long id;
+	unsigned long offset;        /* (in the data) */
+};
+
+struct h3m_camera
+{
+	char name[32];
+	real_point3d position;
+	real_euler_angles3d orientation;
+};
+
+static struct
+{
+	boolean tried, loaded, declined, asked;
+	long scenario_index;
+	unsigned long generation;
+	struct h3m_screen screens[NUMBER_OF_H3M_SCREENS];
+	struct h3m_texture textures[H3M_MAXIMUM_TEXTURES];
+	long texture_count;
+	/* the English strings */
+	struct h3m_string *strings;
+	long string_count;
+	char *string_data;
+	unsigned long string_data_size;
+	/* the text colours (wigl) */
+	long color_count;
+	unsigned long color_ids[32];
+	float colors[32][3];
+	float default_color[3];
+	/* the scene's camera points */
+	struct h3m_camera cameras[H3M_MAXIMUM_CAMERAS];
+	long camera_count;
+	short camera_shown;
+	/* the screens open and each one's focus */
+	short stack[6];
+	short focus[6];
+	short depth;
+	/* what is chosen */
+	short difficulty;
+	short game;
+	short map;
+	short selecting;             /* (the selection screen: 0 the game, 1 the map) */
+	/* the missions' and maps' names and descriptions (maps\info) */
+	wchar_t mission_names[NUMBEROF(h3m_missions)][48];
+	wchar_t mission_descriptions[NUMBEROF(h3m_missions)][128];
+	wchar_t map_names[NUMBEROF(h3m_maps)][48];
+	wchar_t map_descriptions[NUMBEROF(h3m_maps)][128];
+	wchar_t main_texts[4][32];
+	boolean held[NUMBER_OF_H3M_INPUTS];
+	unsigned long next_repeat[NUMBER_OF_H3M_INPUTS];
+	unsigned long shown_at;
+	struct bitmap_data *white;
+} h3m;
+
+extern unsigned long halo_map_generation;
+
+/* ---------- private code: the map file itself (its strings, its camera points) */
+
+static unsigned long be32(unsigned char const *p)
+{
+	return ((unsigned long)p[0] << 24) | ((unsigned long)p[1] << 16) | ((unsigned long)p[2] << 8) | p[3];
+}
+
+static unsigned short be16(unsigned char const *p)
+{
+	return (unsigned short)((p[0] << 8) | p[1]);
+}
+
+static float bef(unsigned char const *p)
+{
+	unsigned long v = be32(p);
+	float f;
+
+	memcpy(&f, &v, 4);
+	return f;
+}
+
+struct h3m_raw
+{
+	FILE *file;
+	unsigned long masks[4], section_address[4], section_size[4];
+	unsigned long virtual_base, tag_file;
+	long tag_count, group_count;
+	unsigned char *tags, *groups, *debug;
+	unsigned long debug_file, debug_size;
+	long name_count;
+	unsigned long names_data, names_index; /* (in debug) */
+};
+
+static boolean raw_at(struct h3m_raw *raw, unsigned long offset, unsigned long size, void *out)
+{
+	return fseek(raw->file, (long)offset, SEEK_SET) == 0 && fread(out, 1, size, raw->file) == size;
+}
+
+static unsigned long raw_v2f(struct h3m_raw const *raw, unsigned long address)
+{
+	return address - raw->virtual_base + raw->tag_file;
+}
+
+static void raw_close(struct h3m_raw *raw)
+{
+	if (raw->file)
+		fclose(raw->file);
+	free(raw->tags);
+	free(raw->groups);
+	free(raw->debug);
+	memset(raw, 0, sizeof(*raw));
+}
+
+static boolean raw_open(struct h3m_raw *raw, char const *name)
+{
+	unsigned char header[0x500], index[16];
+	char path[512];
+	int k;
+
+	memset(raw, 0, sizeof(*raw));
+	snprintf(path, sizeof(path), "%s%s.map", h3_maps_directory_of(name), name);
+	if (!(raw->file = fopen(path, "rb")) || !raw_at(raw, 0, sizeof(header), header) || memcmp(header, "head", 4) || be32(header + 4) != 11)
+	{
+		raw_close(raw);
+		return FALSE;
+	}
+	for (k = 0; k < 4; k++)
+	{
+		raw->masks[k] = be32(header + 0x46C + 4 * k);
+		raw->section_address[k] = be32(header + 0x47C + 8 * k);
+		raw->section_size[k] = be32(header + 0x480 + 8 * k);
+	}
+	raw->virtual_base = be32(header + 0x2E8);
+	raw->tag_file = raw->section_address[2] + raw->masks[2];
+	raw->debug_file = raw->section_address[0] + raw->masks[0];
+	raw->debug_size = raw->section_size[0];
+	raw->name_count = (long)be32(header + 0x2B4);
+	raw->names_data = be32(header + 0x2B8) + raw->masks[0] - raw->debug_file;
+	raw->names_index = be32(header + 0x2C0) + raw->masks[0] - raw->debug_file;
+	if (!raw_at(raw, raw_v2f(raw, be32(header + 0x10)), 16, index))
+	{
+		raw_close(raw);
+		return FALSE;
+	}
+	raw->group_count = (long)be32(index);
+	raw->tag_count = (long)be32(index + 8);
+	if (raw->group_count < 1 || raw->group_count > 1024 || raw->tag_count < 1 || raw->tag_count > 65536 || raw->debug_size > (64UL << 20) ||
+		!(raw->groups = malloc((size_t)raw->group_count * 16)) || !(raw->tags = malloc((size_t)raw->tag_count * 8)) ||
+		!(raw->debug = malloc(raw->debug_size)) ||
+		!raw_at(raw, raw_v2f(raw, be32(index + 4)), (unsigned long)raw->group_count * 16, raw->groups) ||
+		!raw_at(raw, raw_v2f(raw, be32(index + 12)), (unsigned long)raw->tag_count * 8, raw->tags) ||
+		!raw_at(raw, raw->debug_file, raw->debug_size, raw->debug))
+	{
+		raw_close(raw);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/* a tag of group (NULL name: the first) its file offset; 0 none */
+static unsigned long raw_find(struct h3m_raw const *raw, unsigned long group, char const *name)
+{
+	long i;
+
+	for (i = 0; i < raw->tag_count; i++)
+	{
+		unsigned short g = be16(raw->tags + 8 * i);
+		unsigned long at;
+
+		if (g == 0xFFFF || g >= raw->group_count || be32(raw->groups + 16 * g) != group)
+			continue;
+		if (name)
+		{
+			if (i >= raw->name_count || raw->names_index + 4 * (unsigned long)i + 4 > raw->debug_size)
+				continue;
+			at = raw->names_data + be32(raw->debug + raw->names_index + 4 * i);
+			/* (the name and its end: within the debug section) */
+			if (at + strlen(name) + 1 > raw->debug_size || memcmp(raw->debug + at, name, strlen(name) + 1) != 0)
+				continue;
+		}
+		return raw_v2f(raw, be32(raw->tags + 8 * i + 4));
+	}
+	return 0;
+}
+
+/* the English strings: matg's locale (its index and data in the locale section) */
+static void strings_read(struct h3m_raw *raw)
+{
+	unsigned long matg = raw_find(raw, 'matg', NULL);
+	unsigned char locale[16], *index = NULL;
+	unsigned long count, size;
+	long i;
+
+	if (!matg || !raw_at(raw, matg + 0x1C4, 16, locale))
+		return;
+	count = be32(locale);
+	size = be32(locale + 4);
+	if (count < 1 || count > H3M_MAXIMUM_STRINGS || size < 1 || size > (4UL << 20) || !(index = malloc(count * 8)) ||
+		!(h3m.string_data = malloc(size + 1)) || !(h3m.strings = calloc(count, sizeof(*h3m.strings))) ||
+		!raw_at(raw, be32(locale + 8) + raw->masks[3], count * 8, index) ||
+		!raw_at(raw, be32(locale + 12) + raw->masks[3], size, h3m.string_data))
+	{
+		free(index);
+		free(h3m.string_data);
+		free(h3m.strings);
+		h3m.string_data = NULL;
+		h3m.strings = NULL;
+		return;
+	}
+	h3m.string_data[size] = 0;
+	h3m.string_data_size = size;
+	for (i = 0; i < (long)count; i++)
+	{
+		h3m.strings[i].id = be32(index + 8 * i);
+		h3m.strings[i].offset = be32(index + 8 * i + 4) < size ? be32(index + 8 * i + 4) : size;
+	}
+	h3m.string_count = (long)count;
+	free(index);
+	platform_log("h3 menu: %ld English strings (%lu bytes)", h3m.string_count, size);
+}
+
+/* a unic's English range */
+static void unic_range(struct h3m_raw *raw, char const *name, long *first, long *count)
+{
+	unsigned long at = name ? raw_find(raw, 'unic', name) : 0;
+	unsigned char range[4];
+
+	*first = *count = 0;
+	if (at && raw_at(raw, at + 0x20, 4, range))
+	{
+		*first = be16(range);
+		*count = be16(range + 2);
+	}
+}
+
+/* the scene's camera points (scnr 0x43C, 0x40 each: name 4, position 0x28, orientation 0x34) */
+static void cameras_read(struct h3m_raw *raw)
+{
+	unsigned long scenario = raw_find(raw, 'scnr', NULL);
+	unsigned char block[8], point[0x40];
+	long count, i;
+
+	if (!scenario || !raw_at(raw, scenario + 0x43C, 8, block))
+		return;
+	count = (long)be32(block);
+	for (i = 0; i < count && h3m.camera_count < H3M_MAXIMUM_CAMERAS; i++)
+	{
+		struct h3m_camera *camera = &h3m.cameras[h3m.camera_count];
+
+		if (!raw_at(raw, raw_v2f(raw, be32(block + 4)) + 0x40 * (unsigned long)i, 0x40, point))
+			break;
+		snprintf(camera->name, sizeof(camera->name), "%.31s", (char const *)point + 4);
+		camera->position.x = bef(point + 0x28);
+		camera->position.y = bef(point + 0x2C);
+		camera->position.z = bef(point + 0x30);
+		camera->orientation.yaw = bef(point + 0x34);
+		camera->orientation.pitch = bef(point + 0x38);
+		camera->orientation.roll = bef(point + 0x3C);
+		h3m.camera_count++;
+	}
+}
+
+/* (UTF-8 to the engine's wide text, Halo 3's markup - <color ...>, <build_number/> - left out) */
+static void wide_from_utf8(wchar_t *out, long size, char const *in)
+{
+	long n = 0;
+	unsigned char const *p = (unsigned char const *)in;
+
+	while (*p && n < size - 1)
+	{
+		unsigned long c = *p++;
+
+		if (c == '<')
+		{
+			while (*p && *p != '>')
+				p++;
+			if (*p)
+				p++;
+			continue;
+		}
+		if (c >= 0xC0 && c < 0xE0 && (p[0] & 0xC0) == 0x80)
+			c = ((c & 0x1F) << 6) | (p[0] & 0x3F), p += 1;
+		else if (c >= 0xE0 && c < 0xF0 && (p[0] & 0xC0) == 0x80 && (p[1] & 0xC0) == 0x80)
+			c = ((c & 0x0F) << 12) | ((unsigned long)(p[0] & 0x3F) << 6) | (p[1] & 0x3F), p += 2;
+		else if (c >= 0x80)
+			continue;
+		if (c == '\r' || c == '\n')
+			c = ' ';
+		out[n++] = (wchar_t)c;
+	}
+	out[n] = 0;
+	/* (no leading spaces) */
+	while (out[0] == ' ')
+		memmove(out, out + 1, sizeof(wchar_t) * (size_t)n--);
+}
+
+static void wide_from_ascii(wchar_t *out, long size, char const *in)
+{
+	long n = 0;
+
+	while (in[n] && n < size - 1)
+	{
+		out[n] = (wchar_t)(unsigned char)in[n];
+		n++;
+	}
+	out[n] = 0;
+}
+
+/* (a string with a token this does not fill - <lobby-network/>, <solo-date/> -: not shown) */
+static boolean string_has_token(char const *text)
+{
+	char const *p = text;
+
+	while ((p = strchr(p, '<')) != NULL)
+	{
+		char const *end = strchr(p, '>');
+
+		if (!end)
+			return FALSE;
+		if (end > p && end[-1] == '/')
+			return TRUE;
+		p = end;
+	}
+	return FALSE;
+}
+
+/* a string id's English text: in the screen's range first, else anywhere */
+static boolean string_text(struct h3m_screen const *screen, unsigned long id, wchar_t *out, long size)
+{
+	long i;
+
+	out[0] = 0;
+	if (!id || !h3m.strings)
+		return FALSE;
+	if (screen)
+	{
+		for (i = screen->string_first; i < screen->string_first + screen->string_count && i < h3m.string_count; i++)
+		{
+			if (h3m.strings[i].id == id)
+			{
+				if (string_has_token(h3m.string_data + h3m.strings[i].offset))
+					return FALSE;
+				wide_from_utf8(out, size, h3m.string_data + h3m.strings[i].offset);
+				return TRUE;
+			}
+		}
+	}
+	for (i = 0; i < h3m.string_count; i++)
+	{
+		if (h3m.strings[i].id == id)
+		{
+			if (string_has_token(h3m.string_data + h3m.strings[i].offset))
+				return FALSE;
+			wide_from_utf8(out, size, h3m.string_data + h3m.strings[i].offset);
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+/* the disc's maps\info\<name>.mapinfo: its English name (0x44) and description (0x344), UTF-16 big-endian */
+static void mapinfo_read(char const *name, wchar_t *title, long title_size, wchar_t *description, long description_size)
+{
+	char path[512];
+	unsigned char data[0x444];
+	FILE *file;
+	long k;
+
+	wide_from_ascii(title, title_size, name);
+	description[0] = 0;
+	snprintf(path, sizeof(path), "%sinfo\\%s.mapinfo", H3_MAPS_FOLDER, name);
+	if (!(file = fopen(path, "rb")))
+		return;
+	if (fread(data, 1, sizeof(data), file) == sizeof(data) && !memcmp(data + 0x30, "levl", 4))
+	{
+		for (k = 0; k < title_size - 1 && k < 0x20 && be16(data + 0x44 + 2 * k); k++)
+			title[k] = (wchar_t)be16(data + 0x44 + 2 * k);
+		title[k] = 0;
+		for (k = 0; k < description_size - 1 && k < 0x80 && be16(data + 0x344 + 2 * k); k++)
+			description[k] = (wchar_t)be16(data + 0x344 + 2 * k);
+		description[k] = 0;
+	}
+	fclose(file);
+}
+
+/* ---------- private code: the gui tags (h3_cache.c's, MCC's layout) */
+
+static void rect_read(struct h3_cache *cache, unsigned long at, short *bounds)
+{
+	int k;
+
+	for (k = 0; k < 4; k++)
+		bounds[k] = h3_cache_read16(cache, at + 2 * k);
+}
+
+static void name_of(struct h3_cache *cache, unsigned long id, char *out, unsigned long size)
+{
+	char const *text = id ? h3_cache_string(cache, id) : NULL;
+
+	snprintf(out, size, "%s", text ? text : "");
+}
+
+static void color_of(struct h3_cache *cache, unsigned long id, float *rgb)
+{
+	long k;
+
+	memcpy(rgb, h3m.default_color, sizeof(h3m.default_color));
+	for (k = 0; k < h3m.color_count; k++)
+	{
+		if (h3m.color_ids[k] == id)
+		{
+			memcpy(rgb, h3m.colors[k], sizeof(h3m.colors[k]));
+			return;
+		}
+	}
+	(void)cache;
+}
+
+/* a text widget (0x4C: name 0x14, depth 0x1A, bounds 0x1C, value 0x40, colour 0x44) */
+static void text_widget_read(struct h3_cache *cache, unsigned long at, short const *offset, struct h3m_text *text)
+{
+	memset(text, 0, sizeof(*text));
+	name_of(cache, h3_cache_read32(cache, at + 0x14), text->name, sizeof(text->name));
+	text->depth = h3_cache_read16(cache, at + 0x1A);
+	rect_read(cache, at + 0x1C, text->bounds);
+	text->value = h3_cache_read32(cache, at + 0x40);
+	name_of(cache, text->value, text->value_name, sizeof(text->value_name));
+	color_of(cache, h3_cache_read32(cache, at + 0x44), text->color);
+	text->bounds[0] += offset[0], text->bounds[2] += offset[0];
+	text->bounds[1] += offset[1], text->bounds[3] += offset[1];
+}
+
+/* a bitmap widget (0x6C: name 0x14, depth 0x1A, bounds 0x1C, bitmap 0x3C, sequence 0x5E) */
+static void bitmap_widget_read(struct h3_cache *cache, unsigned long at, short const *offset, struct h3m_bitmap *bitmap)
+{
+	memset(bitmap, 0, sizeof(*bitmap));
+	name_of(cache, h3_cache_read32(cache, at + 0x14), bitmap->name, sizeof(bitmap->name));
+	bitmap->depth = h3_cache_read16(cache, at + 0x1A);
+	rect_read(cache, at + 0x1C, bitmap->bounds);
+	bitmap->tag = h3_cache_reference(cache, at + 0x3C);
+	bitmap->shader = h3_cache_reference(cache, at + 0x4C) != NONE;
+	bitmap->sequence = h3_cache_read16(cache, at + 0x5E);
+	bitmap->bounds[0] += offset[0], bitmap->bounds[2] += offset[0];
+	bitmap->bounds[1] += offset[1], bitmap->bounds[3] += offset[1];
+}
+
+/* a skin (skn3: texts 0x4, bitmaps 0x10) */
+static void skin_read(struct h3_cache *cache, long tag, struct h3m_list *list)
+{
+	struct h3_cache_tag t;
+	long count;
+	unsigned long elements;
+	static short const zero[2] = { 0, 0 };
+
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'skn3')
+		return;
+	if (h3_cache_block(cache, t.address + 0x4, 0x4C, &count, &elements) && count > 0)
+	{
+		text_widget_read(cache, elements, zero, &list->skin_text);
+		list->skin_text_present = TRUE;
+	}
+	if (h3_cache_block(cache, t.address + 0x10, 0x6C, &count, &elements) && count > 0)
+	{
+		bitmap_widget_read(cache, elements, zero, &list->skin_bar);
+		list->skin_bar_present = list->skin_bar.tag != NONE;
+	}
+}
+
+/* a list widget (0x80: parent lst3 0, bounds 0x1C, datasource 0x3C, skin 0x40, items 0x54 of 0x30 - bounds 0xC) */
+static void list_widget_read(struct h3_cache *cache, unsigned long at, short const *offset, struct h3m_screen *screen)
+{
+	struct h3m_list *list;
+	short bounds[4];
+	long count, k, skin;
+	unsigned long items;
+	struct h3_cache_tag t;
+
+	if (screen->list_count >= H3M_MAXIMUM_LISTS)
+		return;
+	list = &screen->lists[screen->list_count++];
+	memset(list, 0, sizeof(*list));
+	rect_read(cache, at + 0x1C, bounds);
+	list->point[0] = (short)(bounds[0] + offset[0]);
+	list->point[1] = (short)(bounds[1] + offset[1]);
+	name_of(cache, h3_cache_read32(cache, at + 0x3C), list->datasource, sizeof(list->datasource));
+	skin = h3_cache_reference(cache, at + 0x40);
+	/* (no skin of its own: its parent list's, lst3 0x30) */
+	if (skin == NONE)
+	{
+		long parent = h3_cache_reference(cache, at);
+
+		if (parent != NONE && h3_cache_tag_get(cache, parent, &t) && t.group_tag == 'lst3')
+			skin = h3_cache_reference(cache, t.address + 0x30);
+	}
+	skin_read(cache, skin, list);
+	if (h3_cache_block(cache, at + 0x54, 0x30, &count, &items))
+	{
+		for (k = 0; k < count && list->rows < H3M_MAXIMUM_ROWS; k++)
+			list->row_top[list->rows++] = h3_cache_read16(cache, items + 0x30 * (unsigned long)k + 0xC);
+	}
+}
+
+/* a group's lists, texts and bitmaps (at its blocks: lists, texts, bitmaps) */
+static void group_contents_read(struct h3_cache *cache, unsigned long lists, unsigned long texts, unsigned long bitmaps, short const *offset,
+	struct h3m_screen *screen)
+{
+	long count, k;
+	unsigned long elements;
+
+	if (h3_cache_block(cache, lists, 0x80, &count, &elements))
+	{
+		for (k = 0; k < count; k++)
+			list_widget_read(cache, elements + 0x80 * (unsigned long)k, offset, screen);
+	}
+	if (h3_cache_block(cache, texts, 0x4C, &count, &elements))
+	{
+		for (k = 0; k < count && screen->text_count < H3M_MAXIMUM_TEXTS; k++)
+			text_widget_read(cache, elements + 0x4C * (unsigned long)k, offset, &screen->texts[screen->text_count++]);
+	}
+	if (h3_cache_block(cache, bitmaps, 0x6C, &count, &elements))
+	{
+		for (k = 0; k < count && screen->bitmap_count < H3M_MAXIMUM_BITMAPS; k++)
+			bitmap_widget_read(cache, elements + 0x6C * (unsigned long)k, offset, &screen->bitmaps[screen->bitmap_count++]);
+	}
+}
+
+/* a screen (scn3: strings 0x2C, template 0x3C, groups 0x5C of 0x6C - parent grup 0, bounds 0x1C,
+lists 0x3C, texts 0x48, bitmaps 0x54; a grup: bounds 0xC, lists 0x2C, texts 0x38, bitmaps 0x44) */
+static void screen_read(struct h3_cache *cache, struct h3m_raw *raw, long tag, struct h3m_screen *screen, int depth)
+{
+	struct h3_cache_tag t;
+	long count, k, strings, template_tag;
+	unsigned long groups;
+
+	if (tag == NONE || depth > 2 || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'scn3')
+		return;
+	/* (its template's first: the lobby's) */
+	template_tag = h3_cache_reference(cache, t.address + 0x3C);
+	if (template_tag != NONE)
+		screen_read(cache, raw, template_tag, screen, depth + 1);
+	strings = h3_cache_reference(cache, t.address + 0x2C);
+	if (strings != NONE && !screen->string_count)
+		unic_range(raw, h3_cache_tag_name(cache, strings), &screen->string_first, &screen->string_count);
+	if (h3_cache_block(cache, t.address + 0x5C, 0x6C, &count, &groups))
+	{
+		for (k = 0; k < count; k++)
+		{
+			unsigned long at = groups + 0x6C * (unsigned long)k;
+			short bounds[4];
+			long parent = h3_cache_reference(cache, at);
+			struct h3_cache_tag pt;
+
+			rect_read(cache, at + 0x1C, bounds);
+			group_contents_read(cache, at + 0x3C, at + 0x48, at + 0x54, bounds, screen);
+			if (parent != NONE && h3_cache_tag_get(cache, parent, &pt) && pt.group_tag == 'grup')
+			{
+				short parent_bounds[4], offset[2];
+
+				rect_read(cache, pt.address + 0xC, parent_bounds);
+				offset[0] = (short)(bounds[0] + parent_bounds[0]);
+				offset[1] = (short)(bounds[1] + parent_bounds[1]);
+				group_contents_read(cache, pt.address + 0x2C, pt.address + 0x38, pt.address + 0x44, offset, screen);
+			}
+		}
+	}
+	screen->read = TRUE;
+}
+
+/* ---------- private code: textures */
+
+static struct bitmap_data *texture_new(long width, long height, unsigned char const *bgra)
+{
+	struct bitmap_data *bitmap = malloc(sizeof(*bitmap));
+	boolean made;
+
+	if (!bitmap)
+		return NULL;
+	memset(bitmap, 0, sizeof(*bitmap));
+	bitmap->signature = BITMAP_GROUP_TAG;
+	bitmap->width = (short)width;
+	bitmap->height = (short)height;
+	bitmap->depth = 1;
+	bitmap->format = 11;   /* (A8R8G8B8) */
+	bitmap->flags = FLAG(0);
+	bitmap->tag_index = NONE;
+	bitmap->cache_block_index = NONE;
+	bitmap->base_address = (void *)bgra;
+	platform_contiguous_side_begin();
+	made = rasterizer_bitmap_new(bitmap) && bitmap->hardware_format;
+	if (made)
+		rasterizer_bitmap_changed(bitmap);
+	platform_contiguous_side_end();
+	bitmap->base_address = NULL;
+	if (!made)
+	{
+		free(bitmap);
+		return NULL;
+	}
+	return bitmap;
+}
+
+static long power_of_two(long n)
+{
+	long p = 1;
+
+	while (p < n && p < 4096)
+		p <<= 1;
+	return p;
+}
+
+static struct h3m_texture *texture_of(long tag)
+{
+	long k;
+
+	for (k = 0; k < h3m.texture_count; k++)
+	{
+		if (h3m.textures[k].tag == tag)
+			return h3m.textures[k].bitmap ? &h3m.textures[k] : NULL;
+	}
+	return NULL;
+}
+
+static void texture_want(long tag)
+{
+	long k;
+
+	if (tag == NONE)
+		return;
+	for (k = 0; k < h3m.texture_count; k++)
+	{
+		if (h3m.textures[k].tag == tag)
+			return;
+	}
+	if (h3m.texture_count < H3M_MAXIMUM_TEXTURES)
+	{
+		memset(&h3m.textures[h3m.texture_count], 0, sizeof(h3m.textures[0]));
+		h3m.textures[h3m.texture_count++].tag = tag;
+	}
+}
+
+/* every bitmap wanted read (h3_spartan.c's reader: the first image), made a texture its
+sides' powers of two, its sequences' first sprites' rectangles (bitm 0x54 of 0x40: sprites
+0x34 of 0x20 - left 8, right 0xC, top 0x10, bottom 0x14) */
+static void textures_read(struct h3_cache *cache)
+{
+	long tags[H3M_MAXIMUM_TEXTURES], k;
+	unsigned char *pixels[H3M_MAXIMUM_TEXTURES];
+	unsigned long widths[H3M_MAXIMUM_TEXTURES], heights[H3M_MAXIMUM_TEXTURES];
+
+	for (k = 0; k < h3m.texture_count; k++)
+		tags[k] = h3m.textures[k].tag;
+	h3_bitmaps_read_rgba(cache, tags, h3m.texture_count, pixels, widths, heights);
+	for (k = 0; k < h3m.texture_count; k++)
+	{
+		struct h3m_texture *texture = &h3m.textures[k];
+		struct h3_cache_tag t;
+		long count, s, x, y, tw, th;
+		unsigned long sequences;
+		unsigned char *bgra;
+
+		if (!pixels[k])
+			continue;
+		texture->width = (long)widths[k];
+		texture->height = (long)heights[k];
+		tw = power_of_two(texture->width);
+		th = power_of_two(texture->height);
+		if ((bgra = calloc((size_t)(tw * th), 4)) != NULL)
+		{
+			for (y = 0; y < texture->height; y++)
+			{
+				for (x = 0; x < texture->width; x++)
+				{
+					unsigned char const *in = pixels[k] + 4 * (y * texture->width + x);
+					unsigned char *out = bgra + 4 * (y * tw + x);
+
+					out[0] = in[2], out[1] = in[1], out[2] = in[0], out[3] = in[3];
+				}
+			}
+			texture->bitmap = texture_new(tw, th, bgra);
+			texture->texture_width = tw;
+			texture->texture_height = th;
+			free(bgra);
+		}
+		h3_bitmap_free(pixels[k]);
+		if (h3_cache_tag_get(cache, texture->tag, &t) && h3_cache_block(cache, t.address + 0x54, 0x40, &count, &sequences))
+		{
+			for (s = 0; s < count && s < H3M_MAXIMUM_SEQUENCES; s++)
+			{
+				long sprite_count;
+				unsigned long sprites;
+
+				texture->sequences[s][0] = 0.0f, texture->sequences[s][1] = 1.0f;
+				texture->sequences[s][2] = 0.0f, texture->sequences[s][3] = 1.0f;
+				if (h3_cache_block(cache, sequences + 0x40 * (unsigned long)s + 0x34, 0x20, &sprite_count, &sprites) && sprite_count > 0)
+				{
+					long f;
+
+					for (f = 0; s == 0 && f < sprite_count && f < 8; f++)
+					{
+						texture->frames[f][0] = h3_cache_readf(cache, sprites + 0x20 * (unsigned long)f + 8);
+						texture->frames[f][1] = h3_cache_readf(cache, sprites + 0x20 * (unsigned long)f + 0xC);
+						texture->frames[f][2] = h3_cache_readf(cache, sprites + 0x20 * (unsigned long)f + 0x10);
+						texture->frames[f][3] = h3_cache_readf(cache, sprites + 0x20 * (unsigned long)f + 0x14);
+						texture->frame_count = (short)(f + 1);
+					}
+					texture->sequences[s][0] = h3_cache_readf(cache, sprites + 8);
+					texture->sequences[s][1] = h3_cache_readf(cache, sprites + 0xC);
+					texture->sequences[s][2] = h3_cache_readf(cache, sprites + 0x10);
+					texture->sequences[s][3] = h3_cache_readf(cache, sprites + 0x14);
+				}
+			}
+			texture->sequence_count = (short)(count < H3M_MAXIMUM_SEQUENCES ? count : H3M_MAXIMUM_SEQUENCES);
+		}
+	}
+}
+
+/* ---------- private code: the load */
+
+static void h3m_discard(void)
+{
+	long k;
+
+	for (k = 0; k < h3m.texture_count; k++)
+	{
+		if (h3m.textures[k].bitmap)
+		{
+			if (h3m.textures[k].bitmap->hardware_format)
+				rasterizer_bitmap_delete(h3m.textures[k].bitmap);
+			free(h3m.textures[k].bitmap);
+		}
+	}
+	if (h3m.white)
+	{
+		if (h3m.white->hardware_format)
+			rasterizer_bitmap_delete(h3m.white);
+		free(h3m.white);
+	}
+	free(h3m.strings);
+	free(h3m.string_data);
+	h3m.white = NULL;
+	h3m.strings = NULL;
+	h3m.string_data = NULL;
+	h3m.string_count = 0;
+	h3m.texture_count = 0;
+	h3m.camera_count = 0;
+	h3m.color_count = 0;
+	h3m.loaded = FALSE;
+	memset(h3m.screens, 0, sizeof(h3m.screens));
+}
+
+/* the wigl's text colours (MCC's layout: 0x54 the default, presets 0x74 of 0x14: name 0, colour 4 - alpha, red,
+green, blue; the 360's 0x44 and 0x64) */
+static void colors_read(struct h3_cache *cache)
+{
+	long tag = h3_cache_find_tag(cache, 'wigl', NULL), count, k;
+	struct h3_cache_tag t;
+	unsigned long presets;
+
+	h3m.default_color[0] = h3m.default_color[1] = h3m.default_color[2] = 1.0f;
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t))
+		return;
+	for (k = 0; k < 3; k++)
+		h3m.default_color[k] = h3_cache_readf(cache, t.address + 0x54 + 4 + 4 * k);
+	if (h3_cache_block(cache, t.address + 0x74, 0x14, &count, &presets))
+	{
+		for (k = 0; k < count && h3m.color_count < 32; k++)
+		{
+			unsigned long at = presets + 0x14 * (unsigned long)k;
+			int c;
+
+			h3m.color_ids[h3m.color_count] = h3_cache_read32(cache, at);
+			for (c = 0; c < 3; c++)
+				h3m.colors[h3m.color_count][c] = h3_cache_readf(cache, at + 8 + 4 * c);
+			h3m.color_count++;
+		}
+	}
+}
+
+static void h3m_load(void)
+{
+	struct h3_cache *cache;
+	struct h3m_raw raw;
+	char why[H3_CACHE_WHY_SIZE];
+	long s, k;
+
+	if (h3m.tried && h3m.scenario_index == global_scenario_index && h3m.generation == halo_map_generation)
+		return;
+	h3m_discard();
+	h3m.tried = TRUE;
+	h3m.scenario_index = global_scenario_index;
+	h3m.generation = halo_map_generation;
+	why[0] = 0;
+	if (!(cache = h3_cache_open(h3_maps_directory_of("mainmenu"), "mainmenu", why, sizeof(why))))
+	{
+		platform_log("h3 menu: mainmenu: %s", why);
+		return;
+	}
+	if (!raw_open(&raw, "mainmenu"))
+	{
+		platform_log("h3 menu: mainmenu: not the Xbox 360's (its strings are read from the 360's file)");
+		h3_cache_close(cache);
+		return;
+	}
+	strings_read(&raw);
+	cameras_read(&raw);
+	colors_read(cache);
+	for (s = 0; s < NUMBER_OF_H3M_SCREENS; s++)
+	{
+		struct h3m_screen *screen = &h3m.screens[s];
+
+		screen_read(cache, &raw, h3_cache_find_tag(cache, 'scn3', h3m_screen_tags[s]), screen, 0);
+		for (k = 0; k < screen->bitmap_count; k++)
+			texture_want(screen->bitmaps[k].tag);
+		for (k = 0; k < screen->list_count; k++)
+		{
+			if (screen->lists[k].skin_bar_present)
+				texture_want(screen->lists[k].skin_bar.tag);
+		}
+		platform_log("h3 menu: %s: %d bitmaps, %d texts, %d lists, strings %ld+%ld", h3m_screen_tags[s], (int)screen->bitmap_count,
+			(int)screen->text_count, (int)screen->list_count, screen->string_first, screen->string_count);
+	}
+	textures_read(cache);
+	{
+		struct h3m_screen const *main_screen = &h3m.screens[_h3m_screen_main];
+		long r, i;
+
+		for (r = 0; r < (long)NUMBEROF(h3m_main_items); r++)
+		{
+			wide_from_ascii(h3m.main_texts[r], 32, h3m_main_items[r]);
+			for (i = main_screen->string_first; i < main_screen->string_first + main_screen->string_count && i < h3m.string_count; i++)
+			{
+				char const *name = h3_cache_string(cache, h3m.strings[i].id);
+
+				if (name && !strcmp(name, h3m_main_items[r]))
+				{
+					wide_from_utf8(h3m.main_texts[r], 32, h3m.string_data + h3m.strings[i].offset);
+					break;
+				}
+			}
+		}
+	}
+	raw_close(&raw);
+	h3_cache_close(cache);
+	for (k = 0; k < (long)NUMBEROF(h3m_missions); k++)
+		mapinfo_read(h3m_missions[k], h3m.mission_names[k], 48, h3m.mission_descriptions[k], 128);
+	for (k = 0; k < (long)NUMBEROF(h3m_maps); k++)
+		mapinfo_read(h3m_maps[k], h3m.map_names[k], 48, h3m.map_descriptions[k], 128);
+	{
+		static unsigned char const white[4 * 4 * 4] =
+		{
+			255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+			255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+		};
+
+		h3m.white = texture_new(4, 4, white);
+	}
+	h3m.loaded = h3m.screens[_h3m_screen_main].read && h3m.string_count > 0;
+	h3m.depth = 1;
+	h3m.stack[0] = _h3m_screen_main;
+	h3m.focus[0] = 0;
+	h3m.camera_shown = NONE;
+	h3m.shown_at = system_milliseconds();
+	platform_log("h3 menu: %s: %ld textures, %ld camera points, %ld text colours", h3m.loaded ? "Halo 3's front end" : "not read: this engine's menus",
+		h3m.texture_count, h3m.camera_count, h3m.color_count);
+}
+
+/* ---------- private code: what each screen lists */
+
+
+static short screen_row_count(short screen)
+{
+	switch (screen)
+	{
+	case _h3m_screen_main: return (short)NUMBEROF(h3m_main_items);
+	case _h3m_screen_difficulty: return (short)NUMBEROF(h3m_difficulties);
+	case _h3m_screen_level: return (short)NUMBEROF(h3m_missions);
+	case _h3m_screen_lobby: return 3;
+	case _h3m_screen_selection: return h3m.selecting ? (short)NUMBEROF(h3m_maps) : (short)NUMBEROF(h3m_games);
+	}
+	return 0;
+}
+
+/* a row's text */
+static void row_text(short screen, short row, wchar_t *out, long size)
+{
+	out[0] = 0;
+	switch (screen)
+	{
+	case _h3m_screen_main:
+		/* (the main menu's strings, ui\halox\main_menu\strings, by the datasource's names) */
+		memcpy(out, h3m.main_texts[row], sizeof(wchar_t) * (size_t)MIN(size, 32));
+		out[size - 1] = 0;
+		break;
+	case _h3m_screen_difficulty:
+		wide_from_ascii(out, size, h3m_difficulties[row]);
+		break;
+	case _h3m_screen_level:
+		memcpy(out, h3m.mission_names[row], sizeof(wchar_t) * (size_t)MIN(size, 48));
+		out[size - 1] = 0;
+		break;
+	case _h3m_screen_lobby:
+	{
+		wchar_t value[64];
+		char line[128];
+		long k, n;
+
+		if (row == 0)
+			snprintf(line, sizeof(line), "GAME: %s", h3m_games[h3m.game][0]);
+		else if (row == 1)
+			snprintf(line, sizeof(line), "MAP: ");
+		else
+			snprintf(line, sizeof(line), "START GAME");
+		wide_from_ascii(out, size, line);
+		if (row == 1)
+		{
+			memcpy(value, h3m.map_names[h3m.map], sizeof(value) < sizeof(h3m.map_names[0]) ? sizeof(value) : sizeof(h3m.map_names[0]));
+			value[63] = 0;
+			for (n = 0; out[n]; n++)
+				;
+			for (k = 0; value[k] && n < size - 1; k++)
+				out[n++] = value[k];
+			out[n] = 0;
+		}
+		break;
+	}
+	case _h3m_screen_selection:
+		if (h3m.selecting)
+		{
+			memcpy(out, h3m.map_names[row], sizeof(wchar_t) * (size_t)MIN(size, 48));
+			out[size - 1] = 0;
+		}
+		else
+			wide_from_ascii(out, size, h3m_games[row][0]);
+		break;
+	}
+}
+
+/* ---------- private code: drawing */
+
+static float h3m_scale, h3m_left, h3m_top;   /* (the frame on the view: pixels a unit, its corner) */
+
+static void quad_draw(struct bitmap_data *bitmap, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, pixel32 color)
+{
+	struct dynamic_screen_vertex vertices[4];
+	struct rasterizer_dynamic_screen_geometry_parameters parameters;
+	float const xs[4] = { x0, x1, x1, x0 }, ys[4] = { y0, y0, y1, y1 };
+	short k;
+
+	for (k = 0; k < 4; k++)
+	{
+		vertices[k].position.x = xs[k];
+		vertices[k].position.y = ys[k];
+		vertices[k].texture_coordinates.x = k == 1 || k == 2 ? u1 : u0;
+		vertices[k].texture_coordinates.y = k >= 2 ? v1 : v0;
+		vertices[k].color = color;
+	}
+	csmemset(&parameters, 0, sizeof(parameters));
+	parameters.map_texture_scale[0].i = parameters.map_texture_scale[0].j = 1.0f;
+	parameters.map_scale[0].i = parameters.map_scale[0].j = 1.0f;
+	parameters.framebuffer_blend_function = 0;
+	parameters.map[0] = bitmap;
+	rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
+}
+
+/* a bitmap widget at the frame's (top, left), its size its bounds' or its sprite's (frame: a
+sprite of the first sequence, NONE the sequence's first) */
+static void bitmap_draw(struct h3m_bitmap const *b, short top, short left, short sequence, short frame)
+{
+	struct h3m_texture const *texture = texture_of(b->tag);
+	float rect[4] = { 0.0f, 1.0f, 0.0f, 1.0f }, wide, high, x0, y0;
+
+	if (!texture)
+		return;
+	if (sequence < 0)
+		sequence = b->sequence;
+	if (texture->sequence_count > 0 && sequence >= 0 && sequence < texture->sequence_count)
+		memcpy(rect, texture->sequences[sequence], sizeof(rect));
+	if (frame >= 0 && frame < texture->frame_count)
+		memcpy(rect, texture->frames[frame], sizeof(rect));
+	wide = (rect[1] - rect[0]) * (float)texture->width;
+	high = (rect[3] - rect[2]) * (float)texture->height;
+	if (b->bounds[3] > b->bounds[1] && b->bounds[2] > b->bounds[0])
+	{
+		wide = (float)(b->bounds[3] - b->bounds[1]);
+		high = (float)(b->bounds[2] - b->bounds[0]);
+	}
+	x0 = h3m_left + h3m_scale * (float)left;
+	y0 = h3m_top + h3m_scale * (float)top;
+	quad_draw(texture->bitmap, x0, y0, x0 + h3m_scale * wide, y0 + h3m_scale * high,
+		rect[0] * (float)texture->width / (float)texture->texture_width, rect[2] * (float)texture->height / (float)texture->texture_height,
+		rect[1] * (float)texture->width / (float)texture->texture_width, rect[3] * (float)texture->height / (float)texture->texture_height,
+		0xFFFFFFFFUL);
+}
+
+/* a line of text in the frame's bounds (top, left, bottom, right), this engine's font */
+static void text_draw(wchar_t const *text, short const *bounds, float const *rgb, float alpha, short justification)
+{
+	long font = interface_get_tag_index(_interface_font_terminal);
+	long system_font = interface_get_tag_index(_interface_font_system);
+	real_argb_color color;
+	rectangle2d r;
+	float screen_width = (float)halo_screen_width(), unit = 480.0f / (float)render.camera.viewport_bounds.y1;
+	short right = bounds[3] > bounds[1] ? bounds[3] : (short)(bounds[1] + 600), bottom = bounds[2] > bounds[0] ? bounds[2] : (short)(bounds[0] + 40);
+
+	if (system_font != NONE)
+		font = system_font;
+	if (font == NONE || !text[0])
+		return;
+	(void)screen_width;
+	color.alpha = alpha;
+	color.red = rgb[0];
+	color.green = rgb[1];
+	color.blue = rgb[2];
+	/* (the interface's units: 480 the view's height, x from the wide screen's left) */
+	r.x0 = (short)((h3m_left + h3m_scale * (float)bounds[1]) * unit);
+	r.x1 = (short)((h3m_left + h3m_scale * (float)right) * unit);
+	r.y0 = (short)((h3m_top + h3m_scale * (float)bounds[0]) * unit);
+	r.y1 = (short)((h3m_top + h3m_scale * (float)bottom) * unit);
+	draw_string_set_draw_mode(font, NONE, justification, 0, &color);
+	rasterizer_draw_unicode_string(&r, NULL, NULL, 0, text);
+}
+
+static boolean bitmap_skipped(struct h3m_bitmap const *b)
+{
+	/* (the widgets an animation fades away or a blur: their resting state is none) */
+	return b->tag == NONE || b->shader || strstr(b->name, "blur") != NULL || strstr(b->name, "fade") != NULL || !strcmp(b->name, "level_locked") || !strncmp(b->name, "solo_", 5) ||
+		!strncmp(b->name, "coop_", 5) || !strcmp(b->name, "solo_slots");
+}
+
+static int depth_compare(void const *a, void const *b)
+{
+	short da = (*(struct h3m_bitmap const *const *)a)->depth, db = (*(struct h3m_bitmap const *const *)b)->depth;
+
+	return (int)da - (int)db;
+}
+
+static void screen_texts_draw(short which, struct h3m_screen const *screen)
+{
+	long k;
+	short focus = h3m.focus[h3m.depth - 1];
+
+	for (k = 0; k < screen->text_count; k++)
+	{
+		struct h3m_text const *t = &screen->texts[k];
+		wchar_t text[H3M_TEXT];
+
+		text[0] = 0;
+		if (!strcmp(t->value_name, "description"))
+		{
+			if (which == _h3m_screen_level)
+				memcpy(text, h3m.mission_descriptions[focus], sizeof(h3m.mission_descriptions[0]));
+			else if (which == _h3m_screen_difficulty)
+				wide_from_ascii(text, H3M_TEXT, h3m_difficulty_descriptions[focus]);
+			else if (which == _h3m_screen_selection && h3m.selecting)
+				memcpy(text, h3m.map_descriptions[focus], sizeof(h3m.map_descriptions[0]));
+		}
+		else if (which == _h3m_screen_selection && !strcmp(t->value_name, "title"))
+			wide_from_ascii(text, H3M_TEXT, h3m.selecting ? "SELECT MAP" : "SELECT GAME TYPE");
+		else if (!strcmp(t->value_name, "multiplayer_game_name"))
+			wide_from_ascii(text, H3M_TEXT, h3m_games[h3m.game][0]);
+		else if (!strcmp(t->value_name, "header"))
+			wide_from_ascii(text, H3M_TEXT, which == _h3m_screen_lobby || which == _h3m_screen_selection ? "CUSTOM GAMES LOBBY" : "");
+		else if (!strcmp(t->name, "lobby_status"))
+			continue;
+		else if (!strcmp(t->value_name, "build_number") || !strcmp(t->value_name, "version_number"))
+			continue;
+		else if (!string_text(screen, t->value, text, H3M_TEXT))
+			continue;
+		{
+			short bounds[4];
+
+			memcpy(bounds, t->bounds, sizeof(bounds));
+			/* (this engine's font is wider than Halo 3's: a description to the frame's right) */
+			if (!strcmp(t->value_name, "description"))
+				bounds[3] = H3M_FRAME_WIDTH;
+			text_draw(text, bounds, t->color, 1.0f, _h3m_justification_left);
+		}
+	}
+}
+
+static void screen_draw(short which)
+{
+	struct h3m_screen const *screen = &h3m.screens[which];
+	struct h3m_bitmap const *order[H3M_MAXIMUM_BITMAPS];
+	long count = 0, k;
+	short focus = h3m.focus[h3m.depth - 1];
+	short rows = screen_row_count(which);
+
+	for (k = 0; k < screen->bitmap_count; k++)
+	{
+		long j;
+
+		if (bitmap_skipped(&screen->bitmaps[k]))
+			continue;
+		/* (a widget listed twice, the same bitmap at the same bounds - the lobby's
+		channel, the second for its animation -: drawn once) */
+		for (j = 0; j < count; j++)
+		{
+			if (order[j]->tag == screen->bitmaps[k].tag && !memcmp(order[j]->bounds, screen->bitmaps[k].bounds, sizeof(order[j]->bounds)))
+				break;
+		}
+		if (j == count)
+			order[count++] = &screen->bitmaps[k];
+	}
+	qsort(order, (size_t)count, sizeof(order[0]), depth_compare);
+	for (k = 0; k < count; k++)
+	{
+		short frame = NONE;
+
+		/* (the difficulty's picture: its sprite the difficulty's; none on the game and map selection) */
+		if (!strcmp(order[k]->name, "difficulty_image"))
+		{
+			if (which != _h3m_screen_difficulty)
+				continue;
+			frame = focus;
+		}
+		if (!strcmp(order[k]->name, "gametype_image"))
+			continue;
+		bitmap_draw(order[k], order[k]->bounds[0], order[k]->bounds[1], -1, frame);
+	}
+	/* the list's rows: the focused one's bar, every one's text */
+	if (screen->list_count > 0)
+	{
+		struct h3m_list const *list = &screen->lists[0];
+		static float const hilite[3] = { 1.0f, 1.0f, 1.0f }, dim[3] = { 0.55f, 0.65f, 0.75f };
+		short first = 0, visible = list->rows;
+
+		if (visible > rows)
+			visible = rows;
+		if (focus >= visible)
+			first = (short)(focus - visible + 1);
+		for (k = 0; k < visible; k++)
+		{
+			short row = (short)(first + k), slot = which == _h3m_screen_main ? h3m_main_rows[row] : (short)k;
+			short top, left, bounds[4];
+			wchar_t text[H3M_TEXT];
+			boolean offered = which != _h3m_screen_main || row < 2;
+
+			if (slot >= list->rows || row >= rows)
+				continue;
+			top = (short)(list->point[0] + list->row_top[slot]);
+			left = list->point[1];
+			if (row == focus && list->skin_bar_present)
+				bitmap_draw(&list->skin_bar, (short)(top + list->skin_bar.bounds[0]), (short)(left + list->skin_bar.bounds[1]), -1, NONE);
+			row_text(which, row, text, H3M_TEXT);
+			if (list->skin_text_present)
+			{
+				bounds[0] = (short)(top + list->skin_text.bounds[0]);
+				bounds[1] = (short)(left + list->skin_text.bounds[1] + 8);
+				bounds[2] = (short)(top + list->skin_text.bounds[2]);
+				bounds[3] = (short)(left + list->skin_text.bounds[3]);
+			}
+			else
+			{
+				bounds[0] = top, bounds[1] = (short)(left + 8), bounds[2] = (short)(top + 30), bounds[3] = (short)(left + 400);
+			}
+			text_draw(text, bounds, row == focus ? hilite : dim, offered ? 1.0f : 0.45f, _h3m_justification_left);
+		}
+	}
+	screen_texts_draw(which, screen);
+}
+
+/* ---------- private code: the camera */
+
+static void camera_show(char const *name)
+{
+	long k;
+	real_vector3d forward, up;
+
+	for (k = 0; k < h3m.camera_count; k++)
+	{
+		if (!strcmp(h3m.cameras[k].name, name))
+			break;
+	}
+	if (k == h3m.camera_count || h3m.camera_shown == (short)k)
+		return;
+	h3m.camera_shown = (short)k;
+	vectors3d_from_euler_angles3d(&forward, &up, &h3m.cameras[k].orientation);
+	director_script_camera(TRUE);
+	scripted_camera_set_camera_point_absolute(&h3m.cameras[k].position, &forward, &up, 0.0f, 0);
+	platform_log("h3 menu: camera %s at %.2f %.2f %.2f", name, h3m.cameras[k].position.x, h3m.cameras[k].position.y, h3m.cameras[k].position.z);
+}
+
+/* ---------- private code: the controller */
+
+static short test_press(void)
+{
+	char const *script = getenv("HALO_TEST_H3_MENU");
+	static long done;
+	long due, k;
+	char const *p;
+
+	if (!script || !script[0] || !h3m.shown_at)
+		return NONE;
+	due = ((long)(system_milliseconds() - h3m.shown_at) - 4000) /
+		(getenv("HALO_TEST_H3_MENU_STEP_MS") && atol(getenv("HALO_TEST_H3_MENU_STEP_MS")) > 100 ? atol(getenv("HALO_TEST_H3_MENU_STEP_MS")) : 1500);
+	if (due < done)
+		return NONE;
+	for (p = script, k = 0; *p && k < done; p++)
+	{
+		if (*p == ',')
+			k++;
+	}
+	if (!*p)
+		return NONE;
+	done++;
+	platform_log("h3 menu: test press %c", *p);
+	switch (*p)
+	{
+	case 'u': return _h3m_up;
+	case 'd': return _h3m_down;
+	case 'a': return _h3m_accept;
+	case 'b': return _h3m_back;
+	}
+	return NONE;
+}
+
+static boolean input_down(short input)
+{
+	struct gamepad_state const *pad = input_has_gamepad(0) ? input_get_gamepad_state(0) : NULL;
+
+	switch (input)
+	{
+	case _h3m_up:
+		return (pad && (pad->buttons[_gamepad_binary_button_dpad_up] || pad->sticks[_gamepad_stick_left].y > H3M_STICK_PUSH)) ||
+			input_key_is_down(_key_up_arrow);
+	case _h3m_down:
+		return (pad && (pad->buttons[_gamepad_binary_button_dpad_down] || pad->sticks[_gamepad_stick_left].y < -H3M_STICK_PUSH)) ||
+			input_key_is_down(_key_down_arrow);
+	case _h3m_accept:
+		return (pad && (pad->buttons[_gamepad_analog_button_a] || pad->buttons[_gamepad_binary_button_start])) || input_key_is_down(_key_return);
+	case _h3m_back:
+		return (pad && (pad->buttons[_gamepad_analog_button_b] || pad->buttons[_gamepad_binary_button_back])) || input_key_is_down(_key_escape);
+	}
+	return FALSE;
+}
+
+static boolean pressed(short input, unsigned long now)
+{
+	boolean down = input_down(input), result = FALSE;
+
+	if (down && !h3m.held[input])
+	{
+		result = TRUE;
+		h3m.next_repeat[input] = now + H3M_REPEAT_FIRST_MS;
+	}
+	else if (down && (input == _h3m_up || input == _h3m_down) && (long)(now - h3m.next_repeat[input]) >= 0)
+	{
+		result = TRUE;
+		h3m.next_repeat[input] = now + H3M_REPEAT_MS;
+	}
+	h3m.held[input] = down;
+	return result;
+}
+
+static void screen_open(short screen, short focus)
+{
+	if (h3m.depth < (short)NUMBEROF(h3m.stack))
+	{
+		h3m.stack[h3m.depth] = screen;
+		h3m.focus[h3m.depth] = focus;
+		h3m.depth++;
+	}
+}
+
+static void accept(void)
+{
+	short screen = h3m.stack[h3m.depth - 1], focus = h3m.focus[h3m.depth - 1];
+
+	switch (screen)
+	{
+	case _h3m_screen_main:
+		if (focus == 0)
+			screen_open(_h3m_screen_difficulty, 1);
+		else if (focus == 1)
+			screen_open(_h3m_screen_lobby, 2);
+		else
+			platform_log("h3 menu: %s is not offered yet", h3m_main_items[focus]);
+		break;
+	case _h3m_screen_difficulty:
+		h3m.difficulty = focus;
+		screen_open(_h3m_screen_level, 0);
+		break;
+	case _h3m_screen_level:
+	{
+		char level[128];
+
+		snprintf(level, sizeof(level), "levels\\solo\\%s\\%s", h3m_missions[focus], h3m_missions[focus]);
+		platform_log("h3 menu: campaign: %s on %s", level, h3m_difficulties[h3m.difficulty]);
+		main_set_difficulty(h3m.difficulty);
+		main_set_map_name(level);
+		break;
+	}
+	case _h3m_screen_lobby:
+		if (focus < 2)
+		{
+			h3m.selecting = focus;
+			screen_open(_h3m_screen_selection, focus ? h3m.map : h3m.game);
+		}
+		else
+		{
+			char level[128];
+
+			snprintf(level, sizeof(level), "levels\\multi\\%s\\%s", h3m_maps[h3m.map], h3m_maps[h3m.map]);
+			platform_log("h3 menu: custom game: %s on %s", h3m_games[h3m.game][1], level);
+			game_set_game_variant_from_name(h3m_games[h3m.game][1]);
+			main_set_map_name(level);
+		}
+		break;
+	case _h3m_screen_selection:
+		if (h3m.selecting)
+			h3m.map = focus;
+		else
+			h3m.game = focus;
+		h3m.depth--;
+		break;
+	}
+}
+
+static void back(void)
+{
+	if (h3m.depth > 1)
+	{
+		h3m.depth--;
+		return;
+	}
+	platform_log("h3 menu: back to this engine's main menu");
+	h3m.declined = TRUE;
+	director_script_camera(FALSE);
+	main_goto_main_menu();
+}
+
+/* ---------- public code */
+
+boolean h3_menu_scene(void)
+{
+	char const *name = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
+	static char logged[128];
+
+	if (name && strncmp(logged, name, sizeof(logged) - 1) && getenv("HALO_H3_MENU_LOG"))
+	{
+		snprintf(logged, sizeof(logged), "%s", name);
+		platform_log("h3 menu: the scenario is %s", name);
+	}
+	/* (the main menu's level: h3_level.c names its scenario "h3\\" and the map's) */
+	return name && !strncmp(name, "h3\\", 3) && strstr(name, "mainmenu") != NULL;
+}
+
+boolean h3_menu_wanted(void)
+{
+	char const *setting = getenv("HALO_H3_MENU");
+
+	return !h3m.declined && !(setting && !atoi(setting));
+}
+
+void h3_menu_declined_reset(void)
+{
+	h3m.declined = FALSE;
+}
+
+void h3_menu_update(void)
+{
+	unsigned long now = system_milliseconds();
+	short screen, rows, scripted;
+	int input;
+
+	if (!h3_menu_scene())
+		return;
+	h3m_load();
+	if (!h3m.loaded)
+		return;
+	screen = h3m.stack[h3m.depth - 1];
+	if (screen == _h3m_screen_main)
+	{
+		static char const *const cameras[] = { "campaign", "custom_games", "editor", "theater" };
+
+		camera_show(cameras[h3m.focus[0]]);
+	}
+	rows = screen_row_count(screen);
+	scripted = test_press();
+	for (input = 0; input < NUMBER_OF_H3M_INPUTS; input++)
+	{
+		if (!pressed((short)input, now) && scripted != input)
+			continue;
+		switch (input)
+		{
+		case _h3m_up:
+			h3m.focus[h3m.depth - 1] = (short)((h3m.focus[h3m.depth - 1] + rows - 1) % rows);
+			break;
+		case _h3m_down:
+			h3m.focus[h3m.depth - 1] = (short)((h3m.focus[h3m.depth - 1] + 1) % rows);
+			break;
+		case _h3m_accept:
+			accept();
+			return;
+		case _h3m_back:
+			back();
+			return;
+		}
+	}
+}
+
+int h3_menu_draw(void)
+{
+	float width, height;
+	short screen;
+
+	if (!h3_menu_scene())
+		return FALSE;
+	h3m_load();
+	if (!h3m.loaded)
+		return FALSE;
+	width = (float)(render.camera.viewport_bounds.x1 - render.camera.viewport_bounds.x0);
+	height = (float)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
+	if (width < 16.0f || height < 16.0f)
+		return FALSE;
+	h3m_scale = width / (float)H3M_FRAME_WIDTH < height / (float)H3M_FRAME_HEIGHT ? width / (float)H3M_FRAME_WIDTH : height / (float)H3M_FRAME_HEIGHT;
+	h3m_left = 0.5f * (width - h3m_scale * (float)H3M_FRAME_WIDTH);
+	h3m_top = 0.5f * (height - h3m_scale * (float)H3M_FRAME_HEIGHT);
+	screen = h3m.stack[h3m.depth - 1];
+	/* (a screen over the main menu: the main menu's own art under it, as Halo 3 keeps it) */
+	if (screen == _h3m_screen_selection)
+		screen_draw(_h3m_screen_lobby);
+	screen_draw(screen);
+	return TRUE;
+}
+
+#endif
