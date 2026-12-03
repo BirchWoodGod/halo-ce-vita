@@ -21,6 +21,7 @@ the left and its middle 190 down.
 */
 
 #include "cseries.h"
+#include "h2_map_source.h"
 #include "h2_font.h"
 #include "h2_level.h"
 #include "text/font_group.h"
@@ -235,6 +236,9 @@ static boolean h2f_fonts_directory(char *out, long out_size)
 	if (!(slash = strrchr(resolved, '/')) && !(slash = strrchr(resolved, '\\')))
 		return FALSE;
 	*slash = 0;
+	/* (the Xbox's: the disc's fonts folder in the maps folder - h2_map_source.h) */
+	if (h2_map_source_fonts_folder(resolved, out, out_size))
+		return TRUE;
 	if (!(slash = strrchr(resolved, '/')) && !(slash = strrchr(resolved, '\\')))
 		return FALSE;
 	*slash = 0;
@@ -250,29 +254,8 @@ static boolean h2f_fonts_directory(char *out, long out_size)
 /* the font file the table names for a font index */
 static boolean h2f_font_file(char const *directory, long custom_font, char *name, long name_size)
 {
-	char path[1100], line[128];
-	FILE *file;
-	long k = 0;
-	boolean found = FALSE;
-
-	snprintf(path, sizeof(path), "%s/font_table.txt", directory);
-	if (!(file = fopen(path, "rb")))
-		return FALSE;
-	while (fgets(line, sizeof(line), file))
-	{
-		size_t n = strlen(line);
-
-		while (n && (line[n - 1] == '\n' || line[n - 1] == '\r' || line[n - 1] == ' '))
-			line[--n] = 0;
-		if (k++ == custom_font && n)
-		{
-			snprintf(name, (size_t)name_size, "%s", line);
-			found = strchr(line, '/') == NULL && strchr(line, '\\') == NULL && strstr(line, "..") == NULL;
-			break;
-		}
-	}
-	fclose(file);
-	return found;
+	/* (either map source's folder: h2_map_source.h) */
+	return h2_map_source_font_file(directory, (long)custom_font, name, name_size);
 }
 
 

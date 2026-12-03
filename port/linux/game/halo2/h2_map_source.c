@@ -68,11 +68,11 @@ static boolean const source_subsystems[k_h2_map_source_kind_count][k_h2_map_subs
 	{
 		TRUE,  /* campaign_bsps */
 		FALSE, /* world_ahead (reads BSPs as tags: MCC's) */
-		FALSE, /* hud */
-		FALSE, /* bipeds */
-		FALSE, /* weapons */
-		FALSE, /* effects */
-		FALSE, /* decorators */
+		TRUE,  /* hud */
+		TRUE,  /* bipeds */
+		TRUE,  /* weapons */
+		TRUE,  /* effects */
+		TRUE,  /* decorators */
 		FALSE, /* loading */
 		FALSE, /* script_text */
 		FALSE, /* tag_window */
@@ -81,7 +81,7 @@ static boolean const source_subsystems[k_h2_map_source_kind_count][k_h2_map_subs
 		FALSE, /* texture_sidecar (textures.dat's) */
 		FALSE, /* bands */
 		FALSE, /* described (made again from textures.dat at load) */
-		FALSE, /* front_end (its fonts, strings and widgets not read yet: this engine's menus) */
+		TRUE,  /* front_end (mainmenu.map; the disc's fonts folder in the maps folder) */
 	},
 	/* MCC's */
 	{
@@ -513,4 +513,236 @@ unsigned char *h2_map_source_bitmap_top(
 	}
 	*bytes = top;
 	return pixels;
+}
+
+/* a 5:6:5 colour's B G R */
+static void source_565(unsigned int c, unsigned char *bgr)
+{
+	bgr[2] = (unsigned char)((c >> 11) * 255 / 31);
+	bgr[1] = (unsigned char)(((c >> 5) & 63) * 255 / 63);
+	bgr[0] = (unsigned char)((c & 31) * 255 / 31);
+}
+
+static void source_dxt_block(unsigned short format, unsigned char const *block, unsigned char out[16][4])
+{
+	unsigned char const *colour = format == 14 ? block : block + 8;
+	unsigned int c0 = colour[0] | (colour[1] << 8), c1 = colour[2] | (colour[3] << 8);
+	unsigned long bits = (unsigned long)colour[4] | ((unsigned long)colour[5] << 8) | ((unsigned long)colour[6] << 16) |
+		((unsigned long)colour[7] << 24);
+	unsigned char palette[4][4];
+	int i, k;
+
+	source_565(c0, palette[0]);
+	source_565(c1, palette[1]);
+	palette[0][3] = palette[1][3] = palette[2][3] = 255;
+	palette[3][3] = 255;
+	for (k = 0; k < 3; k++)
+	{
+		if (c0 > c1 || format != 14)
+		{
+			palette[2][k] = (unsigned char)((2 * palette[0][k] + palette[1][k]) / 3);
+			palette[3][k] = (unsigned char)((palette[0][k] + 2 * palette[1][k]) / 3);
+		}
+		else
+		{
+			palette[2][k] = (unsigned char)((palette[0][k] + palette[1][k]) / 2);
+			palette[3][k] = 0;
+		}
+	}
+	if (format == 14 && c0 <= c1)
+		palette[3][3] = 0;
+	for (i = 0; i < 16; i++)
+		memcpy(out[i], palette[(bits >> (2 * i)) & 3], 4);
+	if (format == 15)
+	{
+		for (i = 0; i < 16; i++)
+			out[i][3] = (unsigned char)(((block[i / 2] >> (4 * (i & 1))) & 15) * 17);
+	}
+	else if (format == 16)
+	{
+		unsigned char a[8];
+		unsigned long long indices = 0;
+
+		a[0] = block[0];
+		a[1] = block[1];
+		for (k = 0; k < 6; k++)
+			indices |= (unsigned long long)block[2 + k] << (8 * k);
+		if (a[0] > a[1])
+		{
+			for (k = 1; k < 7; k++)
+				a[k + 1] = (unsigned char)((a[0] * (7 - k) + a[1] * k) / 7);
+		}
+		else
+		{
+			for (k = 1; k < 5; k++)
+				a[k + 1] = (unsigned char)((a[0] * (5 - k) + a[1] * k) / 5);
+			a[6] = 0;
+			a[7] = 255;
+		}
+		for (i = 0; i < 16; i++)
+			out[i][3] = a[(indices >> (3 * i)) & 7];
+	}
+}
+
+unsigned char *h2_map_source_bitmap_bgra(
+	struct h2_cache *cache,
+	struct h2_map_bitmap_image const *image)
+{
+	unsigned long bytes = 0, w = image->width, h = image->height, x, y;
+	unsigned short format = image->format;
+	unsigned char *top, *out;
+
+	if (!(format == 0 || format == 1 || format == 3 || format == 6 || format == 8 || format == 9 || format == 10 ||
+			format == 11 || format == 14 || format == 15 || format == 16) ||
+		!(top = h2_map_source_bitmap_top(cache, image, &bytes)))
+	{
+		return NULL;
+	}
+	if (!(out = malloc(w * h * 4)))
+	{
+		free(top);
+		return NULL;
+	}
+	if (format == 14 || format == 15 || format == 16)
+	{
+		unsigned long block_size = format == 14 ? 8 : 16, wide = (w + 3) / 4;
+
+		for (y = 0; y < (h + 3) / 4; y++)
+		{
+			for (x = 0; x < wide; x++)
+			{
+				unsigned char texels[16][4];
+				int i;
+
+				source_dxt_block(format, top + block_size * (y * wide + x), texels);
+				for (i = 0; i < 16; i++)
+				{
+					unsigned long px = 4 * x + (i & 3), py = 4 * y + (i >> 2);
+
+					if (px < w && py < h)
+						memcpy(out + 4 * (py * w + px), texels[i], 4);
+				}
+			}
+		}
+	}
+	else
+	{
+		unsigned long i, n = w * h;
+
+		for (i = 0; i < n; i++)
+		{
+			unsigned char *o = out + 4 * i;
+			unsigned char const *p;
+			unsigned int v;
+
+			switch (format)
+			{
+			case 10: case 11:
+				memcpy(o, top + 4 * i, 4);
+				if (format == 10)
+					o[3] = 255;
+				break;
+			case 0:   /* a8 */
+				o[0] = o[1] = o[2] = 255, o[3] = top[i];
+				break;
+			case 1:   /* y8 */
+				o[0] = o[1] = o[2] = top[i], o[3] = 255;
+				break;
+			case 3:   /* a8y8 */
+				p = top + 2 * i;
+				o[0] = o[1] = o[2] = p[0], o[3] = p[1];
+				break;
+			case 6:   /* r5g6b5 */
+				v = top[2 * i] | (top[2 * i + 1] << 8);
+				source_565(v, o);
+				o[3] = 255;
+				break;
+			case 8:   /* a1r5g5b5 */
+				v = top[2 * i] | (top[2 * i + 1] << 8);
+				o[2] = (unsigned char)(((v >> 10) & 31) * 255 / 31);
+				o[1] = (unsigned char)(((v >> 5) & 31) * 255 / 31);
+				o[0] = (unsigned char)((v & 31) * 255 / 31);
+				o[3] = (v & 0x8000) ? 255 : 0;
+				break;
+			default:  /* a4r4g4b4 */
+				v = top[2 * i] | (top[2 * i + 1] << 8);
+				o[0] = (unsigned char)((v & 15) * 17);
+				o[1] = (unsigned char)(((v >> 4) & 15) * 17);
+				o[2] = (unsigned char)(((v >> 8) & 15) * 17);
+				o[3] = (unsigned char)(((v >> 12) & 15) * 17);
+				break;
+			}
+		}
+	}
+	free(top);
+	return out;
+}
+
+/* ---------- public code: fonts */
+
+/* (the fonts' files are the host's: the C library's fopen, not the game's
+path-translating one) */
+#undef fopen
+
+static boolean source_file_exists(char const *folder, char const *file)
+{
+	char path[1200];
+	FILE *f;
+
+	snprintf(path, sizeof(path), "%s/%s", folder, file);
+	if (!(f = fopen(path, "rb")))
+		return FALSE;
+	fclose(f);
+	return TRUE;
+}
+
+boolean h2_map_source_fonts_folder(
+	char const *maps_folder,
+	char *out,
+	long out_size)
+{
+	char folder[1100];
+
+	snprintf(folder, sizeof(folder), "%s/fonts", maps_folder);
+	if (!source_file_exists(folder, "font_table.txt"))
+		return FALSE;
+	snprintf(out, (size_t)out_size, "%s", folder);
+	return TRUE;
+}
+
+/* a table's line index (FALSE: none) */
+static boolean source_table_line(char const *folder, char const *table, long index, char *name, long name_size)
+{
+	char path[1200], line[128];
+	FILE *file;
+	long k = 0;
+	boolean found = FALSE;
+
+	snprintf(path, sizeof(path), "%s/%s", folder, table);
+	if (!(file = fopen(path, "rb")))
+		return FALSE;
+	while (fgets(line, sizeof(line), file))
+	{
+		size_t n = strlen(line);
+
+		while (n && (line[n - 1] == '\n' || line[n - 1] == '\r' || line[n - 1] == ' '))
+			line[--n] = 0;
+		if (k++ == index && n)
+		{
+			snprintf(name, (size_t)name_size, "%s", line);
+			found = strchr(line, '/') == NULL && strchr(line, '\\') == NULL && strstr(line, "..") == NULL;
+			break;
+		}
+	}
+	fclose(file);
+	return found;
+}
+
+boolean h2_map_source_font_file(
+	char const *folder,
+	long index,
+	char *name,
+	long name_size)
+{
+	return source_table_line(folder, "font_table.txt", index, name, name_size);
 }

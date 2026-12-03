@@ -3044,7 +3044,7 @@ H2_ALIGN boolean h2_cache_localized_string(
 	if (out_size < 1)
 		return FALSE;
 	out[0] = 0;
-	if (!cache->mcc || language < 0 || language >= 9 || index < 0)
+	if (language < 0 || language >= 9 || index < 0)
 		return FALSE;
 	/* (the scan's answer kept: a walk over the strings asks each time) */
 	i = cache->globals_found ? cache->globals_index : 0;
@@ -3062,6 +3062,32 @@ H2_ALIGN boolean h2_cache_localized_string(
 	}
 	count = read_le32(pack);
 	size = read_le32(pack + 4);
+	/* (the Xbox's: the same pack, its offsets the map file's own) */
+	if (!cache->mcc)
+	{
+		unsigned char entry[8];
+
+		offsets = read_le32(pack + 8);
+		data = read_le32(pack + 12);
+		if ((unsigned long)index >= count || !cache->files[0] || offsets > cache->file_sizes[0] ||
+			8 * (unsigned long)index + 8 > cache->file_sizes[0] - offsets ||
+			!file_read_at(cache->files[0], offsets + 8 * (unsigned long)index, entry, 8))
+		{
+			return FALSE;
+		}
+		at = read_le32(entry + 4);
+		if (string_id)
+			*string_id = read_le32(entry);
+		if (at >= size || data > cache->file_sizes[0] || at >= cache->file_sizes[0] - data)
+			return FALSE;
+		n = size - at < (unsigned long)out_size - 1 ? size - at : (unsigned long)out_size - 1;
+		if (n > cache->file_sizes[0] - data - at)
+			n = cache->file_sizes[0] - data - at;
+		if (!file_read_at(cache->files[0], data + at, (unsigned char *)out, n))
+			return FALSE;
+		out[n] = 0;
+		return out[0] != 0;
+	}
 	/* (shared.map's - a multiplayer map's - have their top bit set: the
 	offset is the rest) */
 	offsets = read_le32(pack + 8) & 0x7FFFFFFFUL;

@@ -184,6 +184,28 @@ unsigned char *h2_map_source_bitmap_top(
 	struct h2_map_bitmap_image const *image,
 	unsigned long *bytes);
 
+/* (as h2_map_source_bitmap_top) its top level as B G R A bytes, width x
+height of them - DXT1/3/5, 32-bit, 16-bit and 8-bit formats decoded -; NULL
+if not one of those */
+unsigned char *h2_map_source_bitmap_bgra(
+	struct h2_cache *cache,
+	struct h2_map_bitmap_image const *image);
+
+/* (the fonts: Halo 2's font files and font_table.txt, which names each font
+index's file - MCC's h2_fonts folder beside its maps folder, the Xbox disc's
+fonts folder inside its maps folder; the same files) */
+/* the Xbox's fonts folder in a maps folder (a host path): FALSE if none */
+boolean h2_map_source_fonts_folder(
+	char const *maps_folder,
+	char *out,
+	long out_size);
+/* a font index's file in a fonts folder (either source's) */
+boolean h2_map_source_font_file(
+	char const *folder,
+	long index,
+	char *name,
+	long name_size);
+
 /* as h2_map_source_supports, for a map file not open (its header read) */
 boolean h2_map_source_file_supports(
 	char const *path,

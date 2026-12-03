@@ -213,6 +213,7 @@ H2_ALIGN static boolean h2m_canvas(struct build *build, long bitmap_tag, short i
 	unsigned char const *header;
 	unsigned short format;
 	unsigned char *pixels, *made;
+	boolean decoded;
 
 	if (bitmap_tag == NONE || !h2_cache_tag_get(cache, bitmap_tag, &t) ||
 		!h2_cache_block(cache, t.address + 0x44, IMAGE_SIZE(build), &count, &images) || image < 0 || image >= count ||
@@ -225,7 +226,10 @@ H2_ALIGN static boolean h2m_canvas(struct build *build, long bitmap_tag, short i
 	format = (unsigned short)read16(header + 0xC);
 	reference = read32(header + IMAGE_REFERENCE(build));
 	size = read32(header + IMAGE_BYTES(build));
-	if (!w || !h || w > H2M_MAXIMUM_IMAGE || h > H2M_MAXIMUM_IMAGE || !(format == 10 || format == 11))
+	/* (another format - the Xbox's menus' DXT -: decoded to 32-bit by the map
+	source, h2_map_source_bitmap_bgra) */
+	decoded = !(format == 10 || format == 11) && !h2_map_source_has(cache, _h2_map_feature_textures_dat);
+	if (!w || !h || w > H2M_MAXIMUM_IMAGE || h > H2M_MAXIMUM_IMAGE || (!(format == 10 || format == 11) && !decoded))
 	{
 		platform_log("h2 menu: %s: image %d %lux%lu format %d not made", h2_cache_tag_name(cache, bitmap_tag), image, w, h, format);
 		return FALSE;
@@ -237,7 +241,18 @@ H2_ALIGN static boolean h2m_canvas(struct build *build, long bitmap_tag, short i
 	*width = w, *height = h, *canvas_width = cw, *canvas_height = ch;
 	if (!canvas)
 		return TRUE;
-	if (!(pixels = h2_cache_texture_read(cache, reference, size, &got)) || got < w * h * 4)
+	if (decoded)
+	{
+		struct h2_map_bitmap_image source;
+
+		pixels = h2_map_source_bitmap_image(cache, t.address, image, &source) ? h2_map_source_bitmap_bgra(cache, &source) : NULL;
+		got = pixels ? w * h * 4 : 0;
+		/* (made 32-bit with its alpha) */
+		format = 11;
+	}
+	else
+		pixels = h2_cache_texture_read(cache, reference, size, &got);
+	if (!pixels || got < w * h * 4)
 	{
 		free(pixels);
 		return FALSE;
@@ -434,6 +449,9 @@ H2_ALIGN static boolean h2m_fonts_directory(struct build *build, char *out, long
 	if (!(slash = strrchr(resolved, '/')) && !(slash = strrchr(resolved, '\\')))
 		return FALSE;
 	*slash = 0;
+	/* (the Xbox's: the disc's fonts folder in the maps folder - h2_map_source.h) */
+	if (h2_map_source_fonts_folder(resolved, out, out_size))
+		return TRUE;
 	if (!(slash = strrchr(resolved, '/')) && !(slash = strrchr(resolved, '\\')))
 		return FALSE;
 	*slash = 0;
@@ -449,29 +467,8 @@ H2_ALIGN static boolean h2m_fonts_directory(struct build *build, char *out, long
 /* the font file font_table.txt names for a font (its line, the first 0) */
 H2_ALIGN static boolean h2m_font_file(char const *directory, short custom_font, char *name, long name_size)
 {
-	char path[1100], line[128];
-	FILE *file;
-	long k = 0;
-	boolean found = FALSE;
-
-	snprintf(path, sizeof(path), "%s/font_table.txt", directory);
-	if (!(file = fopen(path, "rb")))
-		return FALSE;
-	while (fgets(line, sizeof(line), file))
-	{
-		size_t n = strlen(line);
-
-		while (n && (line[n - 1] == '\n' || line[n - 1] == '\r' || line[n - 1] == ' '))
-			line[--n] = 0;
-		if (k++ == custom_font && n)
-		{
-			snprintf(name, (size_t)name_size, "%s", line);
-			found = strchr(line, '/') == NULL && strchr(line, '\\') == NULL && strstr(line, "..") == NULL;
-			break;
-		}
-	}
-	fclose(file);
-	return found;
+	/* (either map source's folder: h2_map_source.h) */
+	return h2_map_source_font_file(directory, (long)custom_font, name, name_size);
 }
 
 /* a glyph's run-length coded pixels to A4R4G4B4 (count of them; out NULL:
