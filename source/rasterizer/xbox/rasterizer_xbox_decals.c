@@ -892,7 +892,7 @@ static void decal_batch_flush(void)
 	decal_batch_quads = 0;
 }
 
-/* the scratch streams, in the game's heap (inside the Xbox window, as the
+/* the scratch streams, in contiguous memory (inside the Xbox window, as the
 device takes a stream's data by its Xbox address); the device copies a
 draw's vertices into its frame as it records it, so one scratch serves the
 whole frame */
@@ -920,8 +920,9 @@ static boolean decal_batch_ensure(void)
 
 	if (!tried)
 	{
-		void *vertices = match_malloc(__FILE__, __LINE__, DECAL_BATCH_VERTICES * sizeof(struct decal_vertex));
-		void *colors = match_malloc(__FILE__, __LINE__, DECAL_BATCH_VERTICES * sizeof(decal_batch_colors[0]));
+		/* (contiguous memory, inside the Xbox window: the C heap's is not) */
+		void *vertices = XPhysicalAlloc(DECAL_BATCH_VERTICES * sizeof(struct decal_vertex), (ULONG_PTR)-1, 0, PAGE_READWRITE);
+		void *colors = XPhysicalAlloc(DECAL_BATCH_VERTICES * sizeof(decal_batch_colors[0]), (ULONG_PTR)-1, 0, PAGE_READWRITE);
 
 		tried = TRUE;
 		if (vertices && colors)
