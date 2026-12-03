@@ -658,7 +658,7 @@ static void sound_cache_start_loading_sound(
 
 	cache_block_index = lruv_block_new(
 		xbox_sound_cache_globals.cache,
-		sound->samples.size);
+		HALO2_ELSE(__extension__ ({ extern long h2_sound_cache_bytes(struct sound_permutation const *); h2_sound_cache_bytes(sound); }), sound->samples.size));
 	if (cache_block_index != NONE)
 	{
 		byte *cache_address;
@@ -689,7 +689,7 @@ static void sound_cache_start_loading_sound(
 #else
 		sound->cache_base_address = (unsigned long)cache_address;
 #endif
-		cache_sound->sound = sound;
+		cache_sound->sound = sound; HALO2({ extern boolean h2_sound_cache_load(struct sound_permutation *, void *, boolean *); if (h2_sound_cache_load(sound, cache_address, &cache_sound->loaded)) return; })
 #ifdef HALO_MODS
 		/* port: or, the sound of a mod played over the map's, from memory,
 		at once (port/linux/game/mod_sounds.c) */

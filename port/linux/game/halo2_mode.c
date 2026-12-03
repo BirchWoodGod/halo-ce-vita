@@ -432,6 +432,13 @@ void halo2_mode_level_unloaded(
 	void)
 {
 #ifdef HALO_HALO2
+	/* (the sound tables, now that the sound cache has let go of their
+	permutations: h2_sound.c) */
+	{
+		void h2_sounds_released(void);
+
+		h2_sounds_released();
+	}
 	{
 		void h2_menu_map_unloaded(void);
 

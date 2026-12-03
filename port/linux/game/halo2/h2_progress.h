@@ -42,6 +42,14 @@ short h2_progress_difficulty(
 void h2_progress_difficulty_set(
 	short difficulty);
 
+/* (main.c main_won_map) a campaign level won while Halo 2 mode plays: kept
+in the profile, then the next level in Halo 2's order is started on the
+same difficulty (as Halo 2 does: 00a_introduction's game_won is The
+Armory's start), or after the last Halo 2's main menu. FALSE for a map not
+in Halo 2's campaign: this engine's won map, as before */
+boolean h2_progress_campaign_won(
+	char const *map_name);
+
 /* a level begun from the menu's New Campaign or Select Level: the saved
 game is let go (Halo 2 warns that the saved progress is lost) */
 void h2_progress_level_begun(

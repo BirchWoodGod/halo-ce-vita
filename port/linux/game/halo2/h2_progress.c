@@ -19,6 +19,8 @@ port: Halo 2's campaign progress for the profile (h2_progress.h).
 boolean game_state_port_profile_directory(char *path);
 void game_state_port_discard_h2_save(void);
 boolean game_state_set_persistent_storage_custom(boolean custom);
+void platform_log(char const *format, ...);
+#include "halo2_mode.h"
 
 static struct
 {
@@ -202,4 +204,31 @@ void h2_progress_level_begun(
 	h2_progress_save();
 	game_state_port_discard_h2_save();
 	platform_log("h2 progress: %s begun on difficulty %d: the saved game is let go", map_name ? map_name : "?", (int)difficulty);
+}
+
+boolean h2_progress_campaign_won(
+	char const *map_name)
+{
+	char const *next;
+	short difficulty;
+
+	if (!halo2_mode_active() || h2_campaign_level_index(map_name) == NONE)
+		return FALSE;
+	h2_progress_level_won(map_name);
+	next = h2_campaign_next_level(map_name);
+	if (!next)
+	{
+		platform_log("h2 campaign: %s won: the campaign's end, back to Halo 2's main menu", map_name);
+		main_goto_main_menu();
+		return TRUE;
+	}
+	difficulty = main_get_difficulty();
+	platform_log("h2 campaign: %s won: the next level, %s, on difficulty %d", map_name, next, (int)difficulty);
+	/* (one player's: the next level begun is the one Resume finds) */
+	if (player_spawn_count == 1)
+		h2_progress_level_begun(next, difficulty);
+	main_set_difficulty(difficulty);
+	main_set_map_name(next);
+	main_disallow_persistent_storage();
+	return TRUE;
 }

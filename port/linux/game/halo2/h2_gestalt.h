@@ -47,6 +47,9 @@ enum
 	/* (WMA version 2: MCC's main menu music - 2 channels, 44.1 kHz, as its
 	WAVEFORMATEX has them: h2_sound_codec.c checks it) */
 	H2_SOUND_CODEC_WMA = 0x40,
+	/* (the Xbox's mono Xbox ADPCM at 32 kHz - its sample rate 2: the
+	campaign's dialogue and many of its effects) */
+	H2_SOUND_CODEC_ADPCM_MONO_32 = 0x41,
 
 	/* the most chunks and permutations a sound may have for this port */
 	H2_SOUND_MAXIMUM_PERMUTATIONS = 256,
@@ -118,6 +121,9 @@ struct h2_snd_permutation
 
 struct h2_snd_chunk
 {
+	/* (the Xbox's: the file the chunk is in - 0 the map, 1 mainmenu.map, 2
+	shared.map, 3 single_player_shared.map; NONE for MCC's, in a dat) */
+	short file;
 	unsigned long offset;
 	unsigned long bytes;
 	unsigned long flags;
@@ -164,6 +170,9 @@ boolean h2_gestalt_permutation(
 	long index,
 	long language,
 	struct h2_snd_permutation *permutation);
+/* whether the gestalt is an Xbox map's (its chunks in the maps) */
+boolean h2_gestalt_is_xbox(
+	struct h2_gestalt const *gestalt);
 boolean h2_gestalt_chunk(
 	struct h2_gestalt const *gestalt,
 	long language,
