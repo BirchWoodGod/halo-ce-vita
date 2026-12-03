@@ -1958,8 +1958,6 @@ static struct
 	long moves, kills, squad_kills, forced, forced_unknown, zone_assists, rescues, fights, shot_count;
 	long pending_volume, pending_made;  /* (a move into another structure BSP: stood on its ground on arrival) */
 	boolean chained_for_won;            /* (HALO_H3_RUN_CHAIN: this mission's summary written, the next to come) */
-	long beat_shot_at;
-	char beat_shot[56];
 	char chained_map[64];
 	real_point3d target;
 	long target_volume;
@@ -2584,12 +2582,6 @@ static void script_run(long script, long tick)
 					h3s.beats++;
 					h3s.progress++;
 					run_event("beat", "%s wakes %s (%ld of %ld)", s->name, h3s.scripts[step->a].name, h3s.beats, h3s.beats_total);
-					/* (HALO_H3_RUN_SHOTS=1: a screenshot of each encounter's beginning, 2 s on) */
-					if (h3r.shots && !strncmp(h3s.scripts[step->a].name, "enc_", 4))
-					{
-						h3r.beat_shot_at = h3s.clock + 60;
-						snprintf(h3r.beat_shot, sizeof(h3r.beat_shot), "%.20s-%.30s", h3s.map, h3s.scripts[step->a].name);
-					}
 				}
 				script_start(step->a);
 			}
@@ -3945,11 +3937,6 @@ static void run_update(void)
 	}
 	if (unit == NONE || h3s.switching || !object_try_and_get(unit))
 		return;
-	if (h3r.beat_shot[0] && h3s.clock >= h3r.beat_shot_at && !halo_screenshot_name[0])
-	{
-		snprintf(halo_screenshot_name, sizeof(halo_screenshot_name), "%s", h3r.beat_shot);
-		h3r.beat_shot[0] = 0;
-	}
 	/* (again in each structure BSP's level: the player there is a new one) */
 	if (h3s.clock - h3r.last_cheat >= 300 || h3s.clock < h3r.last_cheat)
 	{
