@@ -363,6 +363,7 @@ struct bitmap
 	boolean written;
 	boolean convert;             /* made again: decoded, resized, encoded */
 	boolean x360_tiled;          /* (an Xbox 360 map's: its top level as the 360 tiles it, h3_x360.h) */
+	boolean x360_linear;         /* (and stored linear, not tiled) */
 	boolean generated;           /* made here (the sky's gradient) */
 	short mode;                  /* 0 as it is; 1 a detail (grey, its mean a half); 2 read and kept, not written */
 	unsigned long tint_key;      /* (h3/light-1) 0 none; its material's tint (bitmap_tint_wanted): a map a tint */
@@ -1514,7 +1515,10 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 	{
 		unsigned long side = mip_bytes(format, 4, 4) == mip_bytes(format, 1, 1) ? 4 : 1;
 		unsigned long block = mip_bytes(format, side, side);
-		unsigned long tiled = h3x_tiled_size((top_w + side - 1) / side, (top_h + side - 1) / side, block);
+		/* (or linear, where its resource says so: h3_x360.h) */
+		boolean stored_linear = !(h3_resource_read32(&r, H3X_TEXTURE_TILED_WORD) & H3X_TEXTURE_TILED_BIT);
+		unsigned long tiled = stored_linear ? h3x_linear_size((top_w + side - 1) / side, (top_h + side - 1) / side, block) :
+			h3x_tiled_size((top_w + side - 1) / side, (top_h + side - 1) / side, block);
 
 		if (top_w > limit || top_h > limit)
 			convert = TRUE;
@@ -1549,6 +1553,7 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 		b->offset = offset;
 		b->size = tiled;
 		b->x360_tiled = TRUE;
+		b->x360_linear = stored_linear;
 		b->convert = convert;
 		if (convert)
 		{
@@ -8046,8 +8051,8 @@ H3_ALIGN static void bitmap_untile(struct bitmap const *b, unsigned char *p)
 	if (!tiled)
 		return;
 	memcpy(tiled, p, b->size);
-	if (!h3x_untile(tiled, b->size, p, (b->width + side - 1) / side, (b->height + side - 1) / side, block,
-		block == 4 && side == 1 ? 4 : 2))
+	if (!(b->x360_linear ? h3x_unlinear : h3x_untile)(tiled, b->size, p, (b->width + side - 1) / side, (b->height + side - 1) / side,
+		block, block == 4 && side == 1 ? 4 : 2))
 	{
 		platform_log("h3 level: %s: its 360 tiles could not be untiled (%ux%u format %u, %lu bytes): black", b->path, b->width,
 			b->height, b->format, b->size);

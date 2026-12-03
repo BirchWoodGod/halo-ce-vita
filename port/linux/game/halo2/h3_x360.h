@@ -108,6 +108,26 @@ boolean h3x_untile(
 	unsigned long block_bytes,
 	int word);
 
+/* a 360 texture's level stored linear - not tiled: its bitmap resource's
+word 0x30 without bit 0x100 (the owner's disc: the small HUD sheets, the
+shield meter 311x28, the divider 2x24) - into out: rows of blocks a pitch
+of 32 blocks apart (the last row only as wide as the level), each word of
+word bytes made little-endian; FALSE if in is short */
+#define H3X_TEXTURE_TILED_WORD 0x30
+#define H3X_TEXTURE_TILED_BIT 0x100UL
+unsigned long h3x_linear_size(
+	unsigned long blocks_wide,
+	unsigned long blocks_high,
+	unsigned long block_bytes);
+boolean h3x_unlinear(
+	unsigned char const *in,
+	unsigned long in_size,
+	unsigned char *out,
+	unsigned long blocks_wide,
+	unsigned long blocks_high,
+	unsigned long block_bytes,
+	int word);
+
 /* a model's vertices (the 360's rigid, 24 bytes, or skinned, 32 bytes:
 compressed position and texture coordinates, packed normal, tangent and
 binormal, then nodes and weights) in MCC's layout (36 / 44 bytes: the

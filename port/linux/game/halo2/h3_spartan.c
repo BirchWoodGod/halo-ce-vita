@@ -105,6 +105,12 @@ enum
 	H3_FORMAT_A8R8G8B8 = 11,
 	H3_FORMAT_V8U8 = 22,
 	H3_FORMAT_DXN = 33,
+	/* (one or two BC4 blocks, unsigned: the HUD's grenade, waypoint and
+	tracker sheets are DXN_mono_alpha - the first block grey, the second
+	alpha -; Assembly's bitm format list names them) */
+	H3_FORMAT_DXT5A_ALPHA = 37,
+	H3_FORMAT_DXT5A_MONO = 38,
+	H3_FORMAT_DXN_MONO_ALPHA = 39,
 	/* (4096 a side, down to one texel) */
 	MAXIMUM_IMAGE_LEVELS = 13,
 };
@@ -276,8 +282,10 @@ H3_ALIGN static unsigned long mip_bytes(unsigned short format, unsigned long w, 
 	h = h ? h : 1;
 	if (format == 14)
 		return ((w + 3) / 4) * ((h + 3) / 4) * 8;
-	if (format == 15 || format == 16 || format == H3_FORMAT_DXN)
+	if (format == 15 || format == 16 || format == H3_FORMAT_DXN || format == H3_FORMAT_DXN_MONO_ALPHA)
 		return ((w + 3) / 4) * ((h + 3) / 4) * 16;
+	if (format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A_MONO)
+		return ((w + 3) / 4) * ((h + 3) / 4) * 8;
 	if (format == H3_FORMAT_V8U8)
 		return w * h * 2;
 	/* (Halo 3's uncompressed maps - an assault rifle's lights' illumination map:
@@ -383,7 +391,9 @@ H3_ALIGN static void dxn_channel(unsigned char const *b, unsigned char out[16][4
 H3_ALIGN static unsigned char *dxt_rgba(unsigned char const *data, unsigned long size, unsigned long w, unsigned long h,
 	unsigned short format)
 {
-	unsigned long bw = (w + 3) / 4, bh = (h + 3) / 4, block = format == 14 ? 8 : 16, x, y;
+	unsigned long bw = (w + 3) / 4, bh = (h + 3) / 4, x, y;
+	unsigned long block = format == 14 || format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A_MONO ? 8 : 16;
+	boolean single = format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A_MONO || format == H3_FORMAT_DXN_MONO_ALPHA;
 	unsigned char *out;
 
 	if (format_plain(format))
@@ -416,7 +426,7 @@ H3_ALIGN static unsigned char *dxt_rgba(unsigned char const *data, unsigned long
 		return out;
 	}
 	/* (block formats alone: mip_bytes sizes V8U8 by the texel, this reads blocks) */
-	if ((format != 14 && format != 15 && format != 16 && format != H3_FORMAT_DXN) ||
+	if ((format != 14 && format != 15 && format != 16 && format != H3_FORMAT_DXN && !single) ||
 		mip_bytes(format, w, h) == 0 || mip_bytes(format, w, h) > size || !(out = malloc(w * h * 4)))
 	{
 		return NULL;
@@ -429,7 +439,24 @@ H3_ALIGN static unsigned char *dxt_rgba(unsigned char const *data, unsigned long
 			unsigned char texels[16][4];
 			unsigned long i;
 
-			dxt_block(block == 8 ? b : b + 8, block == 8, texels);
+			if (single)
+			{
+				/* (BC4: grey and/or alpha) */
+				unsigned char first[16][4], second[16][4];
+
+				dxt_alpha(b, first);
+				if (format == H3_FORMAT_DXN_MONO_ALPHA)
+					dxt_alpha(b + 8, second);
+				for (i = 0; i < 16; i++)
+				{
+					unsigned char grey = format == H3_FORMAT_DXT5A_ALPHA ? 255 : first[i][3];
+
+					texels[i][0] = texels[i][1] = texels[i][2] = grey;
+					texels[i][3] = format == H3_FORMAT_DXT5A_ALPHA ? first[i][3] : format == H3_FORMAT_DXN_MONO_ALPHA ? second[i][3] : 255;
+				}
+			}
+			else
+				dxt_block(block == 8 ? b : b + 8, block == 8, texels);
 			if (format == 16)
 				dxt_alpha(b, texels);
 			for (i = 0; i < 16; i++)
@@ -3307,12 +3334,13 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 	struct h3_page_request *requests = calloc((size_t)count + 1, sizeof(*requests));
 	unsigned short *formats = calloc((size_t)count + 1, sizeof(*formats));
 	long *owner = calloc((size_t)count + 1, sizeof(*owner));
+	boolean *linear = calloc((size_t)count + 1, sizeof(*linear));
 	long i, request_count = 0;
 	char why[H3_CACHE_WHY_SIZE];
 
 	for (i = 0; i < count; i++)
 		pixels[i] = NULL, widths[i] = heights[i] = 0;
-	if (!requests || !formats || !owner)
+	if (!requests || !formats || !owner || !linear)
 		goto done;
 	for (i = 0; i < count; i++)
 	{
@@ -3337,16 +3365,21 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 		bytes = format == 10 || format == 11 ? w * h * 4 : mip_bytes(format, w, h);
 		/* (an Xbox 360 map's: its top level tiled, h3_x360.h - its tiles read,
 		untiled below) */
-		if (h3_cache_is_x360(cache) && bytes)
-		{
-			unsigned long side = format == 10 || format == 11 ? 1 : 4;
-
-			bytes = h3x_tiled_size((w + side - 1) / side, (h + side - 1) / side, side == 1 ? 4 : mip_bytes(format, 4, 4));
-		}
 		if (!bytes || w < 1 || h < 1 || w > 4096 || h > 4096 || format == H3_FORMAT_V8U8 || format == H3_FORMAT_DXN ||
 			!h3_cache_resource_get(cache, (long)(h3_cache_read32(cache, resource_list) & 0xFFFF), &r))
 		{
 			continue;
+		}
+		/* (an Xbox 360 map's: its top level tiled, h3_x360.h - its tiles read,
+		untiled below -, or linear where its resource says so: the small HUD
+		sheets) */
+		if (h3_cache_is_x360(cache))
+		{
+			unsigned long side = format == 10 || format == 11 ? 1 : 4, block = side == 1 ? 4 : mip_bytes(format, 4, 4);
+
+			linear[i] = !(h3_resource_read32(&r, H3X_TEXTURE_TILED_WORD) & H3X_TEXTURE_TILED_BIT);
+			bytes = linear[i] ? h3x_linear_size((w + side - 1) / side, (h + side - 1) / side, block) :
+				h3x_tiled_size((w + side - 1) / side, (h + side - 1) / side, block);
 		}
 		/* (the top level: the optional page's first bytes when it has one that
 		holds it, else the required page's) */
@@ -3380,18 +3413,18 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 		{
 			unsigned long side = formats[k] == 10 || formats[k] == 11 ? 1 : 4;
 			unsigned long block = side == 1 ? 4 : mip_bytes(formats[k], 4, 4);
-			unsigned char *linear = malloc(((w + side - 1) / side) * ((h + side - 1) / side) * block);
+			unsigned char *made = malloc(((w + side - 1) / side) * ((h + side - 1) / side) * block);
 
-			if (linear && h3x_untile(requests[i].out, requests[i].size, linear, (w + side - 1) / side, (h + side - 1) / side, block,
-				side == 1 ? 4 : 2))
+			if (made && (linear[k] ? h3x_unlinear : h3x_untile)(requests[i].out, requests[i].size, made, (w + side - 1) / side,
+				(h + side - 1) / side, block, side == 1 ? 4 : 2))
 			{
 				free(requests[i].out);
-				requests[i].out = linear;
+				requests[i].out = made;
 				requests[i].size = ((w + side - 1) / side) * ((h + side - 1) / side) * block;
 			}
 			else
 			{
-				free(linear);
+				free(made);
 				free(requests[i].out);
 				requests[i].out = NULL;
 			}
@@ -3421,6 +3454,7 @@ done:
 	free(requests);
 	free(formats);
 	free(owner);
+	free(linear);
 }
 
 H3_ALIGN void h3_bitmap_free(unsigned char *pixels)

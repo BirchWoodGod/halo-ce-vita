@@ -318,6 +318,13 @@ static struct
 	chud_util_fx text), the virtual size 0x94, the sensor 0x9C, the safe
 	frame 0xAC */
 	boolean odst;
+	/* (an Xbox 360 map's chud tags: h3_cache.c gives them in MCC's layout,
+	but three things differ in their values - the inputs from 4 on are two
+	lower (shield 4, clip 6, autoaim 11), the sensor range's word is not
+	carried over (a 16-bit field on the 360, 32-bit on MCC), and the grenade
+	kinds are bits 2..5 of their word, not 8..11 - read from the owner's
+	construct.map and guardian.map) */
+	boolean x360;
 	float basis[9][2];
 	float grenade_origin[2];
 	float north;                /* (the scenario's local north, radians) */
@@ -447,6 +454,15 @@ static void state_read(struct h3_cache *cache, unsigned long field, unsigned sho
 	}
 	for (k = 0; k < CHUD_STATE_WORDS_READ; k++)
 		state[k] = (unsigned short)get16(p + 2 * k);
+	if (h3_hud_setting("HALO_H3_HUD_STATE_LOG"))
+	{
+		char words[160];
+		int at = 0;
+
+		for (k = 0; k < 0x2C / 2 && at < 150; k++)
+			at += snprintf(words + at, sizeof(words) - (size_t)at, " %04x", (unsigned)(unsigned short)get16(p + 2 * k));
+		platform_log("h3 hud: state%s", words);
+	}
 }
 
 static void placement_read(struct h3_cache *cache, unsigned long field, struct chud_placement *placement)
@@ -489,6 +505,11 @@ static void render_read(struct h3_cache *cache, unsigned long field, struct chud
 	render->shader = get16(p);
 	render->input = get16(p + 4);
 	render->range_input = get16(p + 6);
+	if (h3_hud.x360)
+	{
+		render->input += render->input >= 4 ? 2 : 0;
+		render->range_input += render->range_input >= 4 ? 2 : 0;
+	}
 	for (k = 0; k < 4; k++)
 	{
 		render->local_color[k][0] = (float)p[8 + 4 * k + 2] / 255.0f;
@@ -627,6 +648,18 @@ static long definition_read(struct h3_cache *cache, long tag)
 				item->kind = pass ? CHUD_ITEM_TEXT : CHUD_ITEM_BITMAP;
 				name_read(cache, h3_cache_read32(cache, ia), item->name, sizeof(item->name));
 				state_read(cache, ia + 8, item->state);
+				if (h3_hud_setting("HALO_H3_HUD_STATE_LOG"))
+					platform_log("h3 hud: item %s/%s", w->name, item->name);
+				/* (the 360's: the motion sensor's range labels by their names -
+				motion_tracker_10m, _25m, _75m, _150m: bits 0..3 of the range word,
+				as the 360's own word has them) */
+				if (h3_hud.x360 && !item->state[CHUD_STATE_SENSOR_RANGE] && !strncmp(item->name, "motion_tracker_", 15))
+				{
+					long metres = atol(item->name + 15);
+
+					item->state[CHUD_STATE_SENSOR_RANGE] = (unsigned short)(metres == 10 ? 1 : metres == 25 ? 2 : metres == 75 ? 4 :
+						metres == 150 ? 8 : 0);
+				}
 				placement_read(cache, ia + 0x14, &item->placement);
 				item->hidden = animation_hides(cache, ia + 0x20);
 				item->rest_alpha = 1.0f;
@@ -897,6 +930,7 @@ static void h3_hud_load(void)
 		platform_log("h3 hud: %s: %s: this engine's HUD", scenario + 3, why);
 		return;
 	}
+	h3_hud.x360 = h3_cache_is_x360(cache);
 	h3_hud.odst = h3_level_direct_odst() && !(h3_hud_setting("HALO_ODST_HUD") && !atoi(h3_hud_setting("HALO_ODST_HUD")));
 	globals_read(cache);
 	/* the unit's: the Spartan's (ODST: the trooper's, and the scenario's north for its compass) */
@@ -1662,8 +1696,11 @@ static void definition_draw(short local_player_index, long definition, struct ch
 				if (item->flags & 1)
 					item_draw_rectangle(item, 2.0f * x - x0 - wide, y0, 2.0f * x - x0, y0 + high, !(scale[0] < 0.0f), scale[1] < 0.0f, alpha);
 				if (log)
-					platform_log("h3 hud: %s/%s/%s: shader %d at %.1f %.1f, %.0f x %.0f (sprite %ldx%ld)", d->name, widget->name, item->name,
-						(int)item->render.shader, x0, y0, wide, high, item->crop_width, item->crop_height);
+					platform_log("h3 hud: %s/%s/%s: shader %d at %.1f %.1f, %.0f x %.0f (sprite %ldx%ld), input %d range %d scalars %d %d %d %d %d %d",
+						d->name, widget->name, item->name, (int)item->render.shader, x0, y0, wide, high, item->crop_width, item->crop_height,
+						(int)item->render.input, (int)item->render.range_input, (int)item->render.output_scalar[0], (int)item->render.output_scalar[1],
+						(int)item->render.output_scalar[2], (int)item->render.output_scalar[3], (int)item->render.output_scalar[4],
+						(int)item->render.output_scalar[5]);
 				/* this engine's blips on Halo 3's motion sensor: its disc's middle */
 				if (widget->special == 6 && i == widget->first_item && !h3_hud.odst)
 				{
@@ -1845,6 +1882,9 @@ int h3_hud_draw(
 	and the plasma's in the campaign's first missions - the tag test's frames -;
 	and the bit the shield's parts ask) */
 	values.state[CHUD_STATE_GRENADES] = (unsigned short)(campaign ? 0x0302 : 0x0F02);
+	/* (the 360's grenade kinds: bits 2..5) */
+	if (h3_hud.x360)
+		values.state[CHUD_STATE_GRENADES] = (unsigned short)(campaign ? 0x000E : 0x003E);
 	if (h3_hud.odst)
 	{
 		/* (ODST: the PDA closed, first person; the four grenade kinds' places;
@@ -1871,6 +1911,10 @@ int h3_hud_draw(
 			quad_draw(h3_hud.white, (float const (*)[2])corners, 0.5f, 0.5f, 0.5f, 0.5f, 0xFF000000UL | (strtoul(backdrop, NULL, 16) & 0xFFFFFFUL));
 		}
 	}
+	if (h3_hud_setting("HALO_H3_HUD_LOG") && (game_time_get() % 60) == 0)
+		platform_log("h3 hud: values: shield %.2f (was %.2f) body %.2f grenades %d %d (chosen %d) unit state %04x grenades state %04x",
+			values.shield, values.shield_previous, values.body, (int)values.grenade_counts[0], (int)values.grenade_counts[1],
+			(int)unit->unit.current_grenade_index, values.state[CHUD_STATE_UNIT], values.state[CHUD_STATE_GRENADES]);
 	definition_draw(local_player_index, h3_hud.unit_definition, &values);
 	weapon_drawn = weapon_draw(local_player_index, weapon_index, &values, 0x0001);
 	if (left_weapon_index != NONE)

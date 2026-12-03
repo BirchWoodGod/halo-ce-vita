@@ -757,6 +757,31 @@ H3X_ALIGN boolean h3x_untile(unsigned char const *in, unsigned long in_size, uns
 	return TRUE;
 }
 
+H3X_ALIGN unsigned long h3x_linear_size(unsigned long blocks_wide, unsigned long blocks_high, unsigned long block_bytes)
+{
+	if (!blocks_wide || !blocks_high)
+		return 0;
+	return (((blocks_wide + 31) & ~31UL) * (blocks_high - 1) + blocks_wide) * block_bytes;
+}
+
+H3X_ALIGN boolean h3x_unlinear(unsigned char const *in, unsigned long in_size, unsigned char *out, unsigned long blocks_wide,
+	unsigned long blocks_high, unsigned long block_bytes, int word)
+{
+	unsigned long pitch = ((blocks_wide + 31) & ~31UL) * block_bytes, row = blocks_wide * block_bytes, y;
+
+	if (in_size < h3x_linear_size(blocks_wide, blocks_high, block_bytes))
+		return FALSE;
+	for (y = 0; y < blocks_high; y++)
+	{
+		memcpy(out + y * row, in + y * pitch, row);
+		if (word == 2)
+			h3x_swap16(out + y * row, row);
+		else if (word == 4)
+			h3x_swap32(out + y * row, row);
+	}
+	return TRUE;
+}
+
 /* ---------- models (h3_spartan.c's reader) */
 
 /* a packed unit vector of the 360's (a 32-bit word, little-endian once
