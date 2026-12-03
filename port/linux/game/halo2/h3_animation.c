@@ -17,6 +17,7 @@ and the compression are h2_animation.c's through its source.
 #include "h3_animation.h"
 #include "h2_animation.h"
 #include "h3_cache.h"
+#include "h3_x360.h"
 #include "h3_spartan.h"
 
 #include <stdio.h>
@@ -329,6 +330,11 @@ H3_ALIGN static boolean animations_read(struct h3_graph *g, char *why, long why_
 	{
 		if (requests[i].got)
 		{
+			struct animation_data const *d = &g->data[requests[i].tag];
+
+			/* (an Xbox 360 map's: big-endian, h3_x360.h) */
+			if (h3_cache_is_x360(cache))
+				h3x_swap_animation(requests[i].out, d->static_size, d->animated_size, d->static_flags, d->animated_flags, d->movement);
 			g->data[requests[i].tag].got = TRUE;
 			g->got++;
 		}

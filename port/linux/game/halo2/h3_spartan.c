@@ -779,6 +779,26 @@ H3_ALIGN static boolean image_plan_index(struct h3_cache *cache, long tag, long 
 	if (!h3_cache_resource_get(cache, (long)(h3_cache_read32(cache, resource_list + 8 * (unsigned long)index) & 0xFFFF), r))
 		return FALSE;
 	(*resource_kept)++;
+	/* (an Xbox 360 map's: its top level alone, as its tiles - the optional
+	page's when it has one -, untiled once read: models_images_untile) */
+	if (h3_cache_is_x360(cache))
+	{
+		unsigned long side = mip_bytes(image->format, 4, 4) == mip_bytes(image->format, 1, 1) ? 4 : 1;
+		unsigned long tiled = h3x_tiled_size((image->width + side - 1) / side, (image->height + side - 1) / side,
+			mip_bytes(image->format, side, side));
+		int which = r->page[1] != NONE && tiled <= r->size[1] ? 1 : r->page[0] != NONE && tiled <= r->size[0] ? 0 : -1;
+
+		if (which < 0 || !(image->top = malloc(tiled)))
+			return FALSE;
+		image->level = 0;
+		image->top_size = tiled;
+		requests[*request_count].page = r->page[which];
+		requests[*request_count].offset = r->offset[which];
+		requests[*request_count].size = tiled;
+		requests[*request_count].out = image->top;
+		(*request_count)++;
+		return TRUE;
+	}
 	req_size = h3_resource_read32(r, 0);
 	opt_size = h3_resource_read32(r, 0x14);
 	if ((image->width & (image->width - 1)) || (image->height & (image->height - 1)))
@@ -2567,6 +2587,23 @@ reads it, for its fingers: fingers_held) */
 	little-endian) */
 	if (h3_cache_is_x360(cache))
 	{
+		for (i = 0; i < image_count; i++)
+		{
+			struct image_wanted *image = &images[i];
+			unsigned long side = mip_bytes(image->format, 4, 4) == mip_bytes(image->format, 1, 1) ? 4 : 1;
+			unsigned long block = mip_bytes(image->format, side, side), linear = mip_bytes(image->format, image->width, image->height);
+			unsigned char *untiled = image->top ? malloc(linear) : NULL;
+
+			if (untiled && h3x_untile(image->top, image->top_size, untiled, (image->width + side - 1) / side,
+				(image->height + side - 1) / side, block, block == 4 && side == 1 ? 4 : 2))
+			{
+				free(image->top);
+				image->top = untiled;
+				image->top_size = linear;
+			}
+			else
+				free(untiled);
+		}
 		for (i = 0; i < wanted; i++)
 		{
 			short stride = 0;

@@ -549,6 +549,28 @@ H3X_ALIGN void h3x_swap_control(char const *type_name, unsigned char *control, u
 	/* (called with the control's words swapped and its fixups applied) */
 	if (!type_name || !control)
 		return;
+	if (!strcmp(type_name, "model_animation_tag_resource") && root + 8 <= size)
+	{
+		/* the members (0x30 each, the list at the root's 4): flags' sizes
+		(two bytes) and the movement's (16 bits) at 0xC, two 16-bit sizes
+		at 0x10 (the static block's the second) */
+		unsigned long count = le32_at(control + root), list = le32_at(control + root + 4), k;
+
+		if ((list >> 28) != 2 || count > 0x10000)
+			return;
+		list &= 0x0FFFFFFFUL;
+		for (k = 0; k < count && list + 0x30 * k + 0x14 <= size; k++)
+		{
+			unsigned char *m = control + list + 0x30 * k, t;
+
+			halves(m + 0xC);
+			t = m[0xC];
+			m[0xC] = m[0xD];
+			m[0xD] = t;
+			halves(m + 0x10);
+		}
+		return;
+	}
 	if (!strcmp(type_name, "render_geometry_api_resource_definition") && root + 0x24 <= size)
 	{
 		/* the vertex buffers' definitions: count, then declaration and
@@ -766,4 +788,76 @@ H3X_ALIGN unsigned char *h3x_model_vertices(unsigned char const *in, long count,
 	}
 	*mcc_stride = out_stride;
 	return out;
+}
+
+/* ---------- animations (h3_animation.c) */
+
+H3X_ALIGN static unsigned long le32_get(unsigned char const *p)
+{
+	return (unsigned long)p[0] | ((unsigned long)p[1] << 8) | ((unsigned long)p[2] << 16) | ((unsigned long)p[3] << 24);
+}
+
+/* one codec block (Halo 2's codecs, h2_animation.c codec_decode_port: its
+header's codec and node counts bytes, its offsets and the regions between
+them by kind - 16-bit quaternions, float translations and scales, 32-bit
+key frame definitions, 8- or 16-bit key frames) made little-endian */
+H3X_ALIGN static void codec_swap(unsigned char *d, unsigned long size)
+{
+	unsigned char codec;
+
+	if (size < 12)
+		return;
+	codec = d[0];
+	h3x_swap32(d + 4, 8);
+	if ((codec == 1 || codec == 3 || codec == 8) && size >= 32)
+	{
+		unsigned long toff, soff;
+
+		h3x_swap32(d + 12, 20);
+		toff = le32_get(d + 12);
+		soff = le32_get(d + 16);
+		if (toff < 32 || toff > size || soff < toff || soff > size)
+			return;
+		if (codec == 8)
+			h3x_swap32(d + 32, toff - 32);
+		else
+			h3x_swap16(d + 32, toff - 32);
+		h3x_swap32(d + toff, soff - toff);
+		h3x_swap32(d + soff, size - soff);
+	}
+	else if (codec >= 4 && codec <= 7 && size >= 48)
+	{
+		unsigned long o[8], key_size = codec == 4 || codec == 6 ? 1 : 2;
+		int i;
+
+		h3x_swap32(d + 12, 36);
+		for (i = 0; i < 8; i++)
+		{
+			o[i] = le32_get(d + 12 + 4 * i);
+			if (o[i] < 48 || o[i] > size || (i && o[i] < o[i - 1]))
+				return;
+		}
+		h3x_swap32(d + 48, o[2] - 48);              /* the three channels' key frame definitions */
+		if (key_size == 2)
+			h3x_swap16(d + o[2], o[5] - o[2]);      /* their key frames */
+		h3x_swap16(d + o[5], o[6] - o[5]);          /* rotations: 16-bit quaternions */
+		h3x_swap32(d + o[6], size - o[6]);          /* translations, scales: floats */
+	}
+}
+
+H3X_ALIGN void h3x_swap_animation(unsigned char *data, unsigned long static_size, unsigned long animated_size,
+	unsigned long static_flags, unsigned long animated_flags, unsigned long movement)
+{
+	unsigned char *flags = data + static_size + animated_size;
+
+	/* (the node flags: three arrays a block of 32-bit words, node n's bit
+	n % 32 of word n / 32 - big-endian words on the 360: read as bytes the
+	nodes past 24 of a word came out of the wrong byte, and a block's
+	flagged nodes no longer matched its header's counts) */
+	h3x_swap32(flags, static_flags + animated_flags);
+	if (static_size)
+		codec_swap(data, static_size);
+	codec_swap(data + static_size, animated_size);
+	/* (the movement data after the flags: floats) */
+	h3x_swap32(flags + static_flags + animated_flags, movement);
 }

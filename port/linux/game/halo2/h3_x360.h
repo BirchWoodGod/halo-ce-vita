@@ -119,4 +119,14 @@ unsigned char *h3x_model_vertices(
 	short stride,
 	short *mcc_stride);
 
+/* an animation's data (its static and animated codec blocks, their node
+flags, its movement data) made little-endian */
+void h3x_swap_animation(
+	unsigned char *data,
+	unsigned long static_size,
+	unsigned long animated_size,
+	unsigned long static_flags,
+	unsigned long animated_flags,
+	unsigned long movement);
+
 #endif
