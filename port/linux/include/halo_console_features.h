@@ -261,6 +261,15 @@ HALO_CONSOLE_LIGHT_AUDIO
 	(audio.resampling, audio.reverb), on a console with one slow core (the
 	Steam Link's, where the sinc resampler and the reverb took two fifths of
 	the processor)
+HALO_CONSOLE_DECAL_BATCHES
+	the environment's decals drawn in batches (rasterizer_xbox_decals.c):
+	consecutive decals with the same blend function and bitmap are one
+	draw, each vertex's colour in a stream the draw takes input register 9
+	from, which the port's device provides (halo_d3d_stream_attribute), and
+	a cluster's decals grouped by blend function, bitmap, colour and fade
+	before they are drawn. Only the order of overlapping decals of
+	different kinds can change: the picture only, never the game. From
+	Halo CE Vita 1.1.3 (Lord BirchWood's Vita port)
 HALO_CONSOLE_DECODE_IN_MIXER
 	the game's Xbox ADPCM stream packets decoded by the mixer, a 64-sample
 	block at a time as it plays them, not on the game's thread when it

@@ -510,6 +510,10 @@ void _rasterizer_decal_vertices_delete(
 	return;
 }
 
+#ifdef HALO_CONSOLE_DECAL_BATCHES
+static void decal_stats_layer(short layer);
+#endif
+
 void _rasterizer_decals_begin(
 	short layer)
 {
@@ -533,6 +537,9 @@ void _rasterizer_decals_begin(
 	}
 
 	local_layer = layer;
+#ifdef HALO_CONSOLE_DECAL_BATCHES
+	decal_stats_layer(layer);
+#endif
 	if (rasterizer_debug_options.drawing_mode != _rasterizer_drawing_mode_normal)
 		return;
 	if (!rasterizer_debug_options.draw_environment_decals)
@@ -660,6 +667,280 @@ void _rasterizer_decals_begin(
 	return;
 }
 
+#ifdef HALO_CONSOLE_DECAL_BATCHES
+/* port: decals drawn in batches (Halo CE Vita 1.1.3's, from Lord
+BirchWood's Vita port). Each decal was a draw of its own, with its colour as
+input register 9's value (SetVertexData4ub): ~750 draws a frame in a long
+b30 fight, over half the frame's, each recorded on the game's thread and
+carried out by the Vita's render worker, and the GPU's scenes split every
+300 draws. Consecutive decals with the same blend function and bitmap are
+one draw: their quads gathered in order into a scratch stream, and each
+vertex's colour (the register's value its decal's own draw gave it) in a
+stream of its own that the draw takes register 9 from (the port's
+halo_d3d_stream_attribute). Same quads, same order, same values: the same
+picture. A cluster's decals are also drawn grouped by blend function,
+bitmap, colour and fade, otherwise in their list order (a decal type picks
+among its bitmaps at random, so neighbours alternate: 780 decals went out as
+467 draws unsorted, 25 sorted): only overlapping decals of different kinds
+can come out in another order. HALO_DECAL_SORT=0 keeps the list order,
+HALO_DECAL_COLOR_STREAM=0 a draw per colour, HALO_DECAL_STATS=1 logs the
+decals and draws a frame. Only the picture can change: decals are this
+machine's own, never sent */
+enum
+{
+	DECAL_BATCH_VERTICES = 4096,
+	DECAL_COLOR_STREAM = 15,
+	DECAL_SORT_MAXIMUM = 2048
+};
+static D3DVertexBuffer *decal_batch_buffer;
+static struct decal_vertex *decal_batch_vertices;
+static D3DVertexBuffer *decal_color_buffer;
+static float (*decal_batch_colors)[4];
+static long decal_batch_quads;
+static boolean decal_batch_open;
+static long decal_batch_key[4];
+static long decal_batch_material[3];
+static float decal_batch_last_color[4];
+/* (the batch's quads so far all have one colour: drawn with it as the
+register's value, the colour stream filled only once another joins) */
+static boolean decal_batch_one_color;
+static float decal_batch_first_color[4];
+static unsigned long decal_stats_decals, decal_stats_draws, decal_stats_frames;
+
+void halo_d3d_stream_attribute(long reg, long stream);
+void platform_log(const char *format, ...);
+extern char *getenv(const char *name);
+extern int atoi(const char *text);
+
+static int decal_setting(const char *name, int *value)
+{
+	if (*value < 0)
+	{
+		const char *setting = getenv(name);
+
+		*value = !setting || atoi(setting) != 0;
+	}
+	return *value;
+}
+
+static int decal_color_stream_enabled(void)
+{
+	static int enabled = -1;
+
+	return decal_setting("HALO_DECAL_COLOR_STREAM", &enabled) && decal_batch_colors;
+}
+
+/* (from _rasterizer_decals_begin, once a layer: the frames counted at the
+first) */
+static void decal_stats_layer(short layer)
+{
+	static int enabled = -1;
+
+	if (enabled < 0)
+	{
+		const char *setting = getenv("HALO_DECAL_STATS");
+
+		enabled = setting && atoi(setting) != 0;
+	}
+	if (enabled && layer == 0 && ++decal_stats_frames % 300 == 0)
+	{
+		platform_log("decals: %.1f decals and %.1f draws a frame", decal_stats_decals / 300.0,
+			decal_stats_draws / 300.0);
+		decal_stats_decals = decal_stats_draws = 0;
+	}
+}
+
+struct decal_sort_entry
+{
+	long key[4];
+	long order;
+	long decal_index;
+	struct decal_datum *decal;
+	struct decal_definition *definition;
+};
+static struct decal_sort_entry decal_sorted[DECAL_SORT_MAXIMUM];
+static struct decal_sort_entry decal_sort_scratch[DECAL_SORT_MAXIMUM];
+static long decal_sorted_count, decal_sorted_cursor;
+
+/* the batch order: by key, then by list order */
+static int decal_sort_before(const struct decal_sort_entry *left, const struct decal_sort_entry *right)
+{
+	int index;
+
+	for (index = 0; index < 4; index++)
+		if (left->key[index] != right->key[index])
+			return left->key[index] < right->key[index];
+	return left->order < right->order;
+}
+
+/* (insertion sort in runs of 16, then bottom-up merges: stable) */
+static void decal_sort_entries(struct decal_sort_entry *entries, long count)
+{
+	enum { RUN = 16 };
+	struct decal_sort_entry *from = entries, *to = decal_sort_scratch;
+	long start, width;
+
+	for (start = 0; start < count; start += RUN)
+	{
+		long end = start + RUN < count ? start + RUN : count, i;
+
+		for (i = start + 1; i < end; i++)
+		{
+			struct decal_sort_entry value = entries[i];
+			long place = i;
+
+			while (place > start && decal_sort_before(&value, &entries[place - 1]))
+			{
+				entries[place] = entries[place - 1];
+				place--;
+			}
+			entries[place] = value;
+		}
+	}
+	for (width = RUN; width < count; width *= 2)
+	{
+		struct decal_sort_entry *swap;
+
+		for (start = 0; start < count; start += 2 * width)
+		{
+			long middle = start + width < count ? start + width : count;
+			long end = start + 2 * width < count ? start + 2 * width : count;
+			long left = start, right = middle, out = start;
+
+			while (left < middle && right < end)
+				to[out++] = decal_sort_before(&from[right], &from[left]) ? from[right++] : from[left++];
+			while (left < middle)
+				to[out++] = from[left++];
+			while (right < end)
+				to[out++] = from[right++];
+		}
+		swap = from;
+		from = to;
+		to = swap;
+	}
+	if (from != entries)
+		csmemcpy(entries, from, count * sizeof(entries[0]));
+}
+
+static void decal_batch_key_make(struct decal_datum const *decal, struct decal_definition const *definition, long key[4])
+{
+	pixel32 color = decal->color;
+
+	key[0] = definition->shader.framebuffer_blend_function;
+	key[1] = definition->shader.map.index;
+	key[2] = ((long)(char)decal->bitmap_index << 8) ^ (long)(color & 0x00ffffff) * 512;
+	key[3] = (long)((decal->intensity * (color >> 24) + 127) >> 8);
+}
+
+/* a cluster's decals in batch order; 0 to draw them in list order */
+static long decal_sort_cluster(long decal_index)
+{
+	static int enabled = -1;
+	long count = 0;
+
+	if (!decal_setting("HALO_DECAL_SORT", &enabled))
+		return 0;
+	while (decal_index != NONE)
+	{
+		struct decal_datum *decal = DECAL_GET(decal_index);
+		struct decal_sort_entry *entry;
+
+		if (count == DECAL_SORT_MAXIMUM)
+			return 0;
+		entry = &decal_sorted[count];
+		entry->decal = decal;
+		entry->definition = decal_definition_get(decal->definition_index);
+		decal_batch_key_make(decal, entry->definition, entry->key);
+		entry->order = count;
+		entry->decal_index = decal_index;
+		count++;
+		decal_index = decal->next_decal_index;
+	}
+	if (count > 1)
+		decal_sort_entries(decal_sorted, count);
+	return count;
+}
+
+static void decal_batch_flush(void)
+{
+	if (decal_batch_quads > 0)
+	{
+		decal_stats_draws++;
+		IDirect3DDevice8_SetStreamSource(global_d3d_device, 0, decal_batch_buffer, sizeof(struct decal_vertex));
+		if (decal_color_stream_enabled() && decal_batch_one_color)
+		{
+			IDirect3DDevice8_SetVertexData4f(global_d3d_device, 9, decal_batch_first_color[0], decal_batch_first_color[1],
+				decal_batch_first_color[2], decal_batch_first_color[3]);
+			IDirect3DDevice8_DrawPrimitive(global_d3d_device, D3DPT_QUADLIST, 0, decal_batch_quads);
+		}
+		else if (decal_color_stream_enabled())
+		{
+			IDirect3DDevice8_SetStreamSource(global_d3d_device, DECAL_COLOR_STREAM, decal_color_buffer,
+				sizeof(decal_batch_colors[0]));
+			halo_d3d_stream_attribute(9, DECAL_COLOR_STREAM);
+			IDirect3DDevice8_DrawPrimitive(global_d3d_device, D3DPT_QUADLIST, 0, decal_batch_quads);
+			halo_d3d_stream_attribute(-1, 0);
+			/* (register 9 left as the last decal's draw left it) */
+			IDirect3DDevice8_SetVertexData4f(global_d3d_device, 9, decal_batch_last_color[0], decal_batch_last_color[1],
+				decal_batch_last_color[2], decal_batch_last_color[3]);
+		}
+		else
+			IDirect3DDevice8_DrawPrimitive(global_d3d_device, D3DPT_QUADLIST, 0, decal_batch_quads);
+		if (rasterizer_debug_options.statistics_mode == _rasterizer_statistics_mode_geometry)
+			rasterizer_frame_statistics.decal_draw_count++;
+	}
+	decal_batch_quads = 0;
+}
+
+/* the scratch streams, in the game's heap (inside the Xbox window, as the
+device takes a stream's data by its Xbox address); the device copies a
+draw's vertices into its frame as it records it, so one scratch serves the
+whole frame */
+static D3DVertexBuffer *decal_scratch_buffer(void *data)
+{
+	D3DVertexBuffer *buffer = match_malloc(__FILE__, __LINE__, sizeof(D3DVertexBuffer));
+
+	if (!buffer)
+		return NULL;
+	csmemset(buffer, 0, sizeof(*buffer));
+	buffer->Common = 1;
+#ifdef HALO_64BIT
+	buffer->Data = xbox_address(data);
+#else
+	buffer->Data = (unsigned long)data;
+#endif
+	buffer->Lock = 0;
+	IDirect3DVertexBuffer8_Register(buffer, NULL);
+	return buffer;
+}
+
+static boolean decal_batch_ensure(void)
+{
+	static boolean tried;
+
+	if (!tried)
+	{
+		void *vertices = match_malloc(__FILE__, __LINE__, DECAL_BATCH_VERTICES * sizeof(struct decal_vertex));
+		void *colors = match_malloc(__FILE__, __LINE__, DECAL_BATCH_VERTICES * sizeof(decal_batch_colors[0]));
+
+		tried = TRUE;
+		if (vertices && colors)
+		{
+			decal_batch_buffer = decal_scratch_buffer(vertices);
+			decal_color_buffer = decal_scratch_buffer(colors);
+		}
+		if (decal_batch_buffer && decal_color_buffer)
+		{
+			decal_batch_vertices = vertices;
+			decal_batch_colors = colors;
+		}
+		else
+			platform_log("decals: no memory for the batches' streams: a draw a decal");
+	}
+	return decal_batch_vertices != NULL;
+}
+#endif
+
 void _rasterizer_decals_draw(
 	short cluster_index)
 {
@@ -675,15 +956,71 @@ void _rasterizer_decals_draw(
 		return;
 
 	decal_index = decal_get_first_decal_index(cluster_index, local_layer);
+#ifdef HALO_CONSOLE_DECAL_BATCHES
+	/* port: the cluster's decals in batch order (decal_sort_cluster) */
+	if (decal_batch_ensure())
+	{
+		decal_sorted_count = decal_sort_cluster(decal_index);
+		decal_sorted_cursor = 0;
+		if (decal_sorted_count > 0)
+			decal_index = decal_sorted[0].decal_index;
+	}
+	else
+		decal_sorted_count = 0;
+#endif
 	while (decal_index != NONE)
 	{
+#ifdef HALO_CONSOLE_DECAL_BATCHES
+		struct decal_datum *decal = decal_sorted_count > 0 ? decal_sorted[decal_sorted_cursor].decal : DECAL_GET(decal_index);
+		struct decal_definition *definition = decal_sorted_count > 0 ? decal_sorted[decal_sorted_cursor].definition :
+			decal_definition_get(decal->definition_index);
+#else
 		struct decal_datum *decal = DECAL_GET(decal_index);
 		struct decal_definition *definition = decal_definition_get(decal->definition_index);
+#endif
 		struct decal_shader_definition *shader = &definition->shader;
 		short framebuffer_blend_function = shader->framebuffer_blend_function;
 		unsigned long vertex_data_offset;
 		pixel32 color;
 		unsigned long intensity;
+#ifdef HALO_CONSOLE_DECAL_BATCHES
+		boolean batched = decal_batch_vertices != NULL;
+
+		if (batched)
+		{
+			decal_stats_decals++;
+			if (decal_color_stream_enabled())
+			{
+				/* (what the decal's draw state is made of: the blend
+				function and the bitmap; the colour goes with the vertices) */
+				long material[3];
+
+				material[0] = framebuffer_blend_function;
+				material[1] = shader->map.index;
+				material[2] = (char)decal->bitmap_index;
+				if (decal_batch_open && csmemcmp(material, decal_batch_material, sizeof(material)) != 0)
+				{
+					decal_batch_flush();
+					decal_batch_open = FALSE;
+				}
+				if (!decal_batch_open)
+					csmemcpy(decal_batch_material, material, sizeof(material));
+			}
+			else
+			{
+				long key[4];
+
+				decal_batch_key_make(decal, definition, key);
+				if (decal_batch_open && csmemcmp(key, decal_batch_key, sizeof(key)) != 0)
+				{
+					decal_batch_flush();
+					decal_batch_open = FALSE;
+				}
+				if (!decal_batch_open)
+					csmemcpy(decal_batch_key, key, sizeof(key));
+			}
+		}
+#endif
 
 		if (local_framebuffer_blend_function != framebuffer_blend_function)
 		{
@@ -781,6 +1118,75 @@ void _rasterizer_decals_draw(
 			"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_decals.c",
 			511,
 			vertex_data_offset%sizeof(struct decal_vertex)==0);
+#ifdef HALO_CONSOLE_DECAL_BATCHES
+		if (batched)
+		{
+			/* (the values SetVertexData4ub gives the register) */
+			decal_batch_last_color[0] = (BYTE)(color >> 16) / 255.0f;
+			decal_batch_last_color[1] = (BYTE)(color >> 8) / 255.0f;
+			decal_batch_last_color[2] = (BYTE)color / 255.0f;
+			decal_batch_last_color[3] = (BYTE)(PIXEL32_COMPONENT_MASK - intensity) / 255.0f;
+			if (!decal_color_stream_enabled() && !decal_batch_open)
+			{
+				IDirect3DDevice8_SetVertexData4ub(
+					global_d3d_device,
+					9,
+					color >> 16,
+					color >> 8,
+					color,
+					PIXEL32_COMPONENT_MASK - intensity);
+			}
+			decal_batch_open = TRUE;
+			/* (a block with no pages - right after a structure bsp switch -
+			has an offset outside the buffer: no vertices there to copy) */
+			if (decal->quad_count > 0 && decal->quad_count * 4 <= DECAL_BATCH_VERTICES &&
+				vertex_data_offset < DECAL_VERTEX_CACHE_SIZE &&
+				vertex_data_offset + decal->quad_count * 4 * sizeof(struct decal_vertex) <= DECAL_VERTEX_CACHE_SIZE)
+			{
+#ifdef HALO_64BIT
+				byte const *base = xbox_pointer(local_d3d_vertex_buffer->Data);
+#else
+				byte const *base = (byte const *)local_d3d_vertex_buffer->Data;
+#endif
+				struct decal_vertex const *source = (struct decal_vertex const *)(base + vertex_data_offset);
+
+				HALO_PERF_COUNT(_halo_perf_draws, 1);
+				if ((decal_batch_quads + decal->quad_count) * 4 > DECAL_BATCH_VERTICES)
+					decal_batch_flush();
+				csmemcpy(decal_batch_vertices + decal_batch_quads * 4, source,
+					decal->quad_count * 4 * sizeof(struct decal_vertex));
+				if (decal_color_stream_enabled())
+				{
+					long vertex;
+
+					if (!decal_batch_quads)
+					{
+						csmemcpy(decal_batch_first_color, decal_batch_last_color, sizeof(decal_batch_first_color));
+						decal_batch_one_color = TRUE;
+					}
+					else if (decal_batch_one_color &&
+						csmemcmp(decal_batch_first_color, decal_batch_last_color, sizeof(decal_batch_last_color)))
+					{
+						/* (another colour: the quads so far get theirs) */
+						for (vertex = 0; vertex < decal_batch_quads * 4; vertex++)
+							csmemcpy(decal_batch_colors[vertex], decal_batch_first_color, sizeof(decal_batch_first_color));
+						decal_batch_one_color = FALSE;
+					}
+					if (!decal_batch_one_color)
+						for (vertex = decal_batch_quads * 4; vertex < (decal_batch_quads + decal->quad_count) * 4; vertex++)
+							csmemcpy(decal_batch_colors[vertex], decal_batch_last_color, sizeof(decal_batch_last_color));
+				}
+				decal_batch_quads += decal->quad_count;
+			}
+			if (rasterizer_debug_options.statistics_mode == _rasterizer_statistics_mode_geometry)
+			{
+				rasterizer_frame_statistics.decal_triangle_count += 2*decal->quad_count;
+				rasterizer_frame_statistics.decal_vertex_count += 4*decal->quad_count;
+			}
+		}
+		else
+#endif
+		{
 		IDirect3DDevice8_SetVertexData4ub(
 			global_d3d_device,
 			9,
@@ -800,9 +1206,22 @@ void _rasterizer_decals_draw(
 			rasterizer_frame_statistics.decal_triangle_count += 2*decal->quad_count;
 			rasterizer_frame_statistics.decal_vertex_count += 4*decal->quad_count;
 		}
+		}
 
+#ifdef HALO_CONSOLE_DECAL_BATCHES
+		if (decal_sorted_count > 0)
+			decal_index = ++decal_sorted_cursor < decal_sorted_count ? decal_sorted[decal_sorted_cursor].decal_index : NONE;
+		else
+#endif
 		decal_index = decal->next_decal_index;
 	}
+#ifdef HALO_CONSOLE_DECAL_BATCHES
+	decal_batch_flush();
+	decal_batch_open = FALSE;
+	/* (the decals' own vertices are stream 0 again for anything after) */
+	if (decal_batch_vertices)
+		IDirect3DDevice8_SetStreamSource(global_d3d_device, 0, local_d3d_vertex_buffer, sizeof(struct decal_vertex));
+#endif
 
 	return;
 }
