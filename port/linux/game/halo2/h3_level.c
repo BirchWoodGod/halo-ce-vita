@@ -10313,6 +10313,10 @@ H3_ALIGN static void props_find(struct build *build)
 			if (under_start)
 				platform_log("h3 level: the machine under the player's start (script-created) placed: %s",
 					h3_cache_tag_name(cache, h3_cache_reference(cache, palette + 0x10 * index)));
+			if (getenv("HALO_H3_PROP_LOG") && index >= 0 && index < palette_count)
+				platform_log("h3 level: prop placement %lx[%ld] %s flags %lx at %.1f %.1f %.1f", blocks[b].placements, i,
+					h3_cache_tag_name(cache, h3_cache_reference(cache, palette + 0x10 * index)), (unsigned long)read32(e + 4),
+					readf(e + 8), readf(e + 12), readf(e + 16));
 			if (index < 0 || index >= palette_count || ((read32(e + 4) & 0x9) && !under_start))
 				continue;
 			object = h3_cache_reference(cache, palette + 0x10 * index);
@@ -14638,6 +14642,7 @@ struct netgame
 	a teleporter's channel), from Halo 3's multiplayer objects */
 	struct netgame_flag { float position[3]; float yaw; short type; short team; } flags[NETGAME_MAXIMUM_STARTS];
 	long flag_count;
+	short hill_count;
 	short start_team[NETGAME_MAXIMUM_STARTS];
 	struct netgame_placement items[NETGAME_MAXIMUM_ITEMS];
 	struct netgame_placement vehicles[NETGAME_MAXIMUM_ITEMS];
@@ -14772,12 +14777,60 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 			{
 				/* (a scenery placement's multiplayer properties: its team at
 				0x86, a teleporter's channel at 0x92 - Assembly's Halo 3 scnr) */
-				unsigned char mp[0x10];
+				unsigned char mp[0x2C];
 				short team = 0, flag_type = NONE;
 
 				memset(mp, 0, sizeof(mp));
 				if (blocks[b].size >= 0x94 && h3_cache_read(cache, placements + blocks[b].size * i + blocks[b].size - 0x30, sizeof(mp), mp))
 					team = read16(mp + 2);
+				/* (King of the Hill's hills: koth_hill_static, its boundary - its
+				shape at +0xD: sphere 1, cylinder 2, box 3; width or radius +0x1C,
+				box length +0x20, heights above and below +0x24, +0x28, Assembly's
+				Halo 3 scnr - as this engine's hill: flags of type 8 (hill), their
+				team the hill's number, around its edge at its bottom and top, the
+				polygon king's game makes of them. HALO_H3_KOTH=0: none, as before) */
+				if (path && strstr(path, "\\multi\\koth\\koth_hill") && !(getenv("HALO_H3_KOTH") && !atoi(getenv("HALO_H3_KOTH"))))
+				{
+					float width = readf(mp + 0x1C), length = readf(mp + 0x20), above = readf(mp + 0x24), below = readf(mp + 0x28);
+					unsigned char shape = mp[0xD];
+					float c = cosf(p.yaw), sn = sinf(p.yaw);
+					int corners = shape == 3 ? 4 : 8, k;
+
+					if (!(width > 0.1f && width < 100.0f))
+						width = 2.5f;
+					if (!(length > 0.1f && length < 100.0f))
+						length = width;
+					if (!(above >= 0.0f && above < 100.0f))
+						above = 0.0f;
+					if (!(below >= 0.0f && below < 100.0f))
+						below = 0.0f;
+					for (k = 0; k < corners && ng->flag_count < NETGAME_MAXIMUM_STARTS; k++)
+					{
+						struct netgame_flag *f = &ng->flags[ng->flag_count++];
+						float dx, dy;
+
+						if (shape == 3)
+						{
+							dx = (k == 0 || k == 3 ? 0.5f : -0.5f) * length;
+							dy = (k < 2 ? 0.5f : -0.5f) * width;
+						}
+						else
+						{
+							dx = width * cosf(6.2831853f * (float)k / (float)corners);
+							dy = width * sinf(6.2831853f * (float)k / (float)corners);
+						}
+						f->position[0] = p.position[0] + dx * c - dy * sn;
+						f->position[1] = p.position[1] + dx * sn + dy * c;
+						f->position[2] = p.position[2] + (k & 1 ? above : -below);
+						f->yaw = 0.0f;
+						f->type = 8;
+						f->team = ng->hill_count;
+					}
+					platform_log("h3 level: netgame: hill %d at %.1f %.1f %.1f: shape %d, %.1f x %.1f, %.1f up, %.1f down",
+						(int)ng->hill_count, p.position[0], p.position[1], p.position[2], (int)shape, width, length, above, below);
+					ng->hill_count++;
+					continue;
+				}
 				p.stand_in = h3_spawn_game_type(path);
 				if (p.stand_in != NONE && ng->start_count < NETGAME_MAXIMUM_STARTS)
 				{
