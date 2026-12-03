@@ -6205,8 +6205,12 @@ H3_ALIGN static boolean collision_merge(struct build *build, struct merged_bsp *
 		merge_point(x, build->definition_centre + 3 * key->definition, centre);
 		radius = build->definition_radius[key->definition] * (x[12] > 0.0f ? x[12] : 1.0f) + 0.5f;
 		merge_reach(m, 0, centre, radius, children, &count, 4096, 0);
-		/* (a piece copied into more leaves than this costs: left out, logged) */
-		if (count * piece->counts[0] > 60000L || m->bsp.counts[0] + count * piece->counts[0] > 3 * m->level_nodes + 100000L)
+		/* (a piece copied into more leaves than this costs: left out, logged;
+		a cheap one - 20000 nodes copied at most - past the whole's limit,
+		which the large ones merged first had used up: Guardian's three small
+		pieces, its bot's falls near the first spawn) */
+		if (count * piece->counts[0] > 60000L ||
+			(count * piece->counts[0] > 20000L && m->bsp.counts[0] + count * piece->counts[0] > 3 * m->level_nodes + 100000L))
 		{
 			platform_log("h3 level: collision: definition %d at %.1f %.1f %.1f reaches %ld leaves (%ld nodes each): not merged",
 				key->definition, x[9], x[10], x[11], count, piece->counts[0]);
