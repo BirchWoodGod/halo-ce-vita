@@ -1761,6 +1761,18 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		b_known = evaluate(expression_next(first), &b, depth + 1);
 		if (!a_known || !b_known)
 			return FALSE;
+		/* ((= (current_zone_set_fully_active) n): also true when the zone set
+		now loads every structure BSP set n loads - 020's hangar waited for
+		set 2 for ever, the player standing in set 2's and set 10's trigger
+		volumes at once and set 10 the one taken) */
+		if (function == _h3s_equal && b >= 0.0f && b < (float)h3s.zone_set_count && h3s.zone_set >= 0 && h3s.zone_set < h3s.zone_set_count &&
+			expression_is_group(first))
+		{
+			unsigned long inner;
+
+			if (group_function(first, &inner) == _h3s_current_zone_set && (h3s.zone_set_bsps[(long)b] & ~h3s.zone_set_bsps[h3s.zone_set]) == 0)
+				a = b;
+		}
 		switch (function)
 		{
 		case _h3s_equal: *value = a == b ? 1.0f : 0.0f; break;
@@ -3723,10 +3735,12 @@ static boolean run_thread_counts(struct h3s_script const *t)
 	/* (the encounters' own scripts: not the dialogue's, music's, markers', objectives' and housekeeping's) */
 	/* (h3 campaign: nor the missions' housekeeping - 020's base_cleanup and
 	base_disposable_ai, forced past by the harness in 020's first seconds,
-	erased squads before their fights) */
+	erased squads before their fights -, music, rumbles, nav points,
+	reminders and easter eggs (020's own names: 020_music_01..)) */
 	return strncmp(t->name, "md_", 3) && strncmp(t->name, "music", 5) && strncmp(t->name, "nav_", 4) && strncmp(t->name, "obj_", 4) &&
 		strncmp(t->name, "gs_", 3) && !strstr(t->name, "cleanup") && !strstr(t->name, "disposable") && !strstr(t->name, "recycl") &&
-		!strstr(t->name, "_management") && !strstr(t->name, "award") && !strstr(t->name, "skull");
+		!strstr(t->name, "_management") && !strstr(t->name, "award") && !strstr(t->name, "skull") && !strstr(t->name, "music") &&
+		!strstr(t->name, "rumble") && !strstr(t->name, "navpoint") && !strstr(t->name, "easter") && !strstr(t->name, "reminder");
 }
 
 /* the AI values an expression counts the living of */
