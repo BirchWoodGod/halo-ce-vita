@@ -1587,9 +1587,10 @@ static void mix_voice(struct sdl_stream *stream, float *output, float *send, uns
 	voice_history_count = stream->history_count;
 	voice_silence = stream->silence;
 	voice_channels = stream->channels;
-	if (MIXER_BLOCKS && !surround && !binaural && resampling_mode == RESAMPLING_XBOX)
+	if (MIXER_BLOCKS && !surround && !binaural &&
+		(resampling_mode == RESAMPLING_XBOX || resampling_mode == RESAMPLING_LINEAR))
 	{
-		/* the default mix (stereo, the Xbox's low pass, no HRTF), in blocks:
+		/* the default mix (stereo, the Xbox's low pass or linear, no HRTF), in blocks:
 		the same arithmetic as a frame at a time (below), in the same
 		order, in three passes over up to MIX_BLOCK_FRAMES frames. First
 		each frame's place in the voice's frames (its center, and the row
@@ -1599,6 +1600,8 @@ static void mix_voice(struct sdl_stream *stream, float *output, float *send, uns
 		for all of its frames: none of the float compares, and only one
 		float-to-integer move, a frame (on a Cortex-A9 each waits for the
 		float instructions before it) */
+		BOOL linear = resampling_mode == RESAMPLING_LINEAR;
+
 		frame = 0;
 		while (frame < frames)
 		{
@@ -1685,7 +1688,21 @@ static void mix_voice(struct sdl_stream *stream, float *output, float *send, uns
 
 				/* (a voice turned all the way down, and not sending to the
 				reverb, only moves on) */
-				if (!quiet)
+				if (quiet)
+				{
+				}
+				else if (linear)
+				{
+					/* (audio.resampling "linear": between the frames either
+					side, as the frame at a time mix below) */
+					unsigned long a = centers[index] % RESAMPLER_HISTORY;
+					const float *left_frames = stream->history[0] + a, *right_frames = stream->history[1] + a;
+					float fraction = (float)phases[index];
+
+					sample_left = left_frames[0] + (left_frames[1] - left_frames[0]) * fraction;
+					sample_right = right_frames[0] + (right_frames[1] - right_frames[0]) * fraction;
+				}
+				else
 				{
 					unsigned long first = (centers[index] + 1 - XBOX_RESAMPLER_ZERO_CROSSINGS) % RESAMPLER_HISTORY;
 					const float *weights = xbox_phases[rows[index]], *deltas = xbox_deltas[rows[index]];
