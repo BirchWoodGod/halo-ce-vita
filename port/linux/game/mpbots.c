@@ -3801,12 +3801,12 @@ static void mpbots_report(void)
 	}
 }
 
-/* where bots play: a local (split screen) game's, and a network game's
-host's (mpbots_lobby.c): the host alone runs them; its clients see players
-driven by the input and the units the host sends, as any other machine's */
+/* where bots play: a local (split screen) game's only, the one game
+mpbots_lobby.c adds them to. A hosted game has none, so it skips the walk
+over its players every tick */
 static boolean mpbots_play_here(void)
 {
-	return network_game_is_splitscreen_local() || global_network_game_server_get() != NULL;
+	return network_game_is_splitscreen_local();
 }
 
 void mpbots_update_actions(struct player_action *actions)
