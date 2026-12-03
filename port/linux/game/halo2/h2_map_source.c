@@ -39,9 +39,11 @@ static boolean const source_features[k_h2_map_source_kind_count][k_h2_map_featur
 		FALSE, /* bsps_as_tags */
 		TRUE,  /* string_ids */
 		TRUE,  /* localized_strings */
+		FALSE, /* animation_data_in_tag */
 	},
 	/* MCC's */
 	{
+		TRUE,
 		TRUE,
 		TRUE,
 		TRUE,
@@ -81,9 +83,9 @@ static struct h2_map_layout const source_layouts[k_h2_map_source_kind_count] =
 {
 	/* the Xbox's: a bitmap data element of 0x74 bytes, its resource at 0x1C
 	and its size at 0x34; the lightmaps' palettes as they are */
-	{0x74, 0x1C, 0x34, 4.0f, 1.0f, 1.0f},
+	{0x74, 0x1C, 0x34, 4.0f, 1.0f, 1.0f, 0x6C},
 	/* MCC's: 0xA8, 0x38 and 0x50; its 32-bit pages toned down (h2_level.c) */
-	{0xA8, 0x38, 0x50, 2.4f, 1.3f, 1.6f},
+	{0xA8, 0x38, 0x50, 2.4f, 1.3f, 1.6f, 0x60},
 };
 
 /* ---------- globals */
@@ -170,6 +172,24 @@ struct h2_map_layout const *h2_map_source_layout(
 	return &source_layouts[h2_map_source_kind(cache)];
 }
 
+unsigned long h2_map_source_animation_field(
+	struct h2_cache const *cache,
+	unsigned long mcc_offset)
+{
+	/* (the Xbox's entry: MCC's to 0x1F; MCC's loop frame 0x20, 0x22 and next
+	variant 0x24 at 0x2E, 0x30 and 0x32 - between them its data's resource
+	group and offset, where MCC has its data's size and address at 0x28 and
+	0x2C -; MCC's 0x30 on 12 bytes on. Matched field by field on the same
+	graphs of the owner's Xbox and MCC maps) */
+	if (h2_map_source_kind(cache) != _h2_map_source_xbox || mcc_offset < 0x20)
+		return mcc_offset;
+	if (mcc_offset < 0x26)
+		return mcc_offset + 0x0E;
+	if (mcc_offset < 0x30)
+		return 0xFFFFFFFFUL;
+	return mcc_offset + 0x0C;
+}
+
 boolean h2_map_source_supports(
 	struct h2_cache const *cache,
 	enum h2_map_subsystem subsystem)
@@ -209,4 +229,138 @@ void h2_map_source_log(
 	}
 	platform_log("h2 map source: %s's map - subsystems on: %s; off: %s", h2_map_source_name(kind), on[0] ? on : "none",
 		off[0] ? off : "none");
+}
+
+/* ---------- public code: vertex buffers */
+
+static short source_read16(unsigned char const *p)
+{
+	return (short)(p[0] | (p[1] << 8));
+}
+
+static void source_write_float(unsigned char *p, float f)
+{
+	memcpy(p, &f, 4);
+}
+
+/* a buffer's format the Xbox's alone: its MCC format and stride (0 none) */
+static unsigned char xbox_format_made(unsigned char type, unsigned long stride, unsigned long *made_stride)
+{
+	if ((type == 0x02 && stride == 6) || (type == 0x04 && stride == 8))
+		return *made_stride = 16, 0x02;
+	if ((type == 0x06 && stride == 12) || (type == 0x08 && stride == 12) || (type == 0x0A && stride == 16))
+		return *made_stride = 20, 0x04;
+	if (type == 0x19 && stride == 4)
+		return *made_stride = 8, 0x17;
+	return *made_stride = 0, 0;
+}
+
+static void xbox_buffer_convert(unsigned char type, unsigned long stride, unsigned char const *in, unsigned long n,
+	unsigned char *out)
+{
+	unsigned long v;
+
+	if (type == 0x02 || type == 0x04)
+	{
+		/* (a rigid section's position - its node 0, the section's node
+		map's first -, or a rigid boned one's, its node at 6) */
+		memset(out, 0, n * 16);
+		for (v = 0; v < n; v++)
+		{
+			unsigned char const *p = in + stride * v;
+			int a;
+
+			for (a = 0; a < 3; a++)
+				source_write_float(out + 16 * v + 4 * a, (float)source_read16(p + 2 * a) / 32767.0f);
+			out[16 * v + 12] = type == 0x04 ? p[6] : 0;
+		}
+	}
+	else if (type == 0x06 || type == 0x08 || type == 0x0A)
+	{
+		/* (a skinned one's: 2 nodes and 2 weights after 2 bytes, 3 and 3
+		right after it, or 4 and 4 after 2) */
+		int nodes = type == 0x06 ? 2 : type == 0x08 ? 3 : 4;
+		unsigned long node_at = type == 0x08 ? 6 : 8;
+
+		memset(out, 0, n * 20);
+		for (v = 0; v < n; v++)
+		{
+			unsigned char const *p = in + stride * v;
+			int a;
+
+			for (a = 0; a < 3; a++)
+				source_write_float(out + 20 * v + 4 * a, (float)source_read16(p + 2 * a) / 32767.0f);
+			for (a = 0; a < nodes; a++)
+			{
+				out[20 * v + 12 + a] = p[node_at + a];
+				out[20 * v + 16 + a] = p[node_at + nodes + a];
+			}
+		}
+	}
+	else if (type == 0x19)
+	{
+		for (v = 0; v < n; v++)
+		{
+			source_write_float(out + 8 * v, (float)source_read16(in + 4 * v) / 32767.0f);
+			source_write_float(out + 8 * v + 4, (float)source_read16(in + 4 * v + 2) / 32767.0f);
+		}
+	}
+}
+
+unsigned char *h2_map_source_section_vertices(
+	struct h2_cache const *cache,
+	unsigned char const *raw,
+	unsigned long size,
+	unsigned char const *descriptors,
+	long count,
+	unsigned char const **buffers,
+	unsigned long *sizes,
+	void *(*alloc)(unsigned long size))
+{
+	unsigned long extra = 0, at, made_stride;
+	unsigned char *made;
+	long k;
+
+	if (h2_map_source_kind(cache) != _h2_map_source_xbox || !raw || !descriptors ||
+		descriptors < raw || (unsigned long)(descriptors - raw) + 32UL * (unsigned long)count > size)
+	{
+		return NULL;
+	}
+	if (count > 8)
+		count = 8;
+	for (k = 0; k < count; k++)
+	{
+		unsigned long stride = descriptors[32 * k + 1];
+
+		if (buffers[k] && stride && xbox_format_made(descriptors[32 * k], stride, &made_stride))
+			extra += (sizes[k] / stride) * made_stride + 16;
+	}
+	if (!extra || !(made = alloc(size + extra)))
+		return NULL;
+	memcpy(made, raw, size);
+	at = (size + 15) & ~15UL;
+	for (k = 0; k < 8; k++)
+	{
+		if (buffers[k] && buffers[k] >= raw && buffers[k] < raw + size)
+			buffers[k] = made + (buffers[k] - raw);
+	}
+	for (k = 0; k < count; k++)
+	{
+		unsigned char *d = made + (descriptors - raw) + 32 * k;
+		unsigned long stride = d[1], n;
+		unsigned char made_type;
+
+		if (!buffers[k] || !stride || !(made_type = xbox_format_made(d[0], stride, &made_stride)))
+			continue;
+		n = sizes[k] / stride;
+		if (at + n * made_stride > size + extra)
+			break;
+		xbox_buffer_convert(d[0], stride, buffers[k], n, made + at);
+		buffers[k] = made + at;
+		sizes[k] = n * made_stride;
+		d[0] = made_type;
+		d[1] = (unsigned char)made_stride;
+		at += n * made_stride;
+	}
+	return made;
 }

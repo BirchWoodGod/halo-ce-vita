@@ -352,6 +352,25 @@ read of the card each (h2_cache.c) */
 void h2_file_unbuffered(
 	FILE *file);
 
+/* (port, the Xbox's: h2_xbox_tags.c) size bytes of the overlay - zeroed,
+at *address, valid as long as the cache is open - for a tag made again in
+MCC's layout; NULL if not (MCC's, or no memory) */
+unsigned char *h2_cache_overlay_alloc(
+	struct h2_cache *cache,
+	unsigned long size,
+	unsigned long *address);
+/* (port, the Xbox's) the tag at index read from address (the overlay's) from
+now on: h2_cache_tag_get gives it */
+boolean h2_cache_tag_replace(
+	struct h2_cache *cache,
+	long index,
+	unsigned long address,
+	unsigned long size);
+/* (h2_xbox_tags.c) an Xbox map's tags whose layout differs from MCC's made
+again in MCC's (HALO_H2_XBOX_TRANSLATE=0: not) */
+void h2_xbox_tags_translate(
+	struct h2_cache *cache);
+
 void h2_cache_io_read_noted(
 	unsigned long bytes,
 	unsigned long microseconds);

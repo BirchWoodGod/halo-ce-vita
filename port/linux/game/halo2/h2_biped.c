@@ -1078,6 +1078,13 @@ struct section_raw
 	unsigned long buffer_sizes[8];
 };
 
+/* (h2_map_source_section_vertices' block: this file's allocator, whose
+free lets it go) */
+static void *section_vertices_alloc(unsigned long size)
+{
+	return malloc(size);
+}
+
 H2_ALIGN static boolean section_raw_read(struct h2_cache *cache, unsigned long section, struct section_raw *s)
 {
 	unsigned char const *g = h2_cache_at(cache, section, H2_MODE_SECTION_SIZE);
@@ -1127,6 +1134,23 @@ H2_ALIGN static boolean section_raw_read(struct h2_cache *cache, unsigned long s
 			s->node_map = p, s->node_map_size = rsize;
 		else if (type == 2 && element >= 0 && element < 8)
 			s->buffers[element] = p, s->buffer_sizes[element] = rsize;
+	}
+	/* (the source's vertex formats made MCC's: h2_map_source.h) */
+	if (s->parts && s->strips && s->descriptors)
+	{
+		unsigned char *made = h2_map_source_section_vertices(cache, s->raw, size, s->descriptors, (long)(s->descriptors_size / 32),
+			s->buffers, s->buffer_sizes, section_vertices_alloc);
+
+		if (made)
+		{
+			s->parts = made + (s->parts - s->raw);
+			s->strips = made + (s->strips - s->raw);
+			s->descriptors = made + (s->descriptors - s->raw);
+			if (s->node_map)
+				s->node_map = made + (s->node_map - s->raw);
+			free(s->raw);
+			s->raw = made;
+		}
 	}
 	return s->parts && s->strips && s->descriptors;
 }

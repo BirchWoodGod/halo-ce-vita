@@ -1,0 +1,69 @@
+/*
+H2_XBOX_TAGS.INC
+
+The Xbox-to-MCC tag tables (h2_xbox_tags.c). Each span: { MCC offset, Xbox
+offset, bytes }. Found by comparing the same tags of the owner's retail Xbox
+maps (build 02.09.27.09809) and MCC maps (work/h2-xbox/tools/spans.py and
+hexcmp.py); where MCC's havok shapes carry a 32-byte header (a 64-bit
+pointer and its padding) the Xbox's carry 16, and where MCC pads a vector to
+16 bytes the Xbox's may not.
+*/
+
+/* ---------- phmo: the physics model */
+
+/* a rigid body (MCC 0xA0, the Xbox's 0x90): to the shape's type and index
+alike; the mass at 0x3C (MCC 0x40, then 12 bytes of padding); the centre
+of mass and the inertia rows from 0x40 (MCC 0x50) */
+static struct h2x_span const h2x_phmo_rigid_body_spans[] =
+{
+	{ 0x00, 0x00, 0x3C },
+	{ 0x40, 0x3C, 0x04 },
+	{ 0x50, 0x40, 0x50 },
+};
+static struct h2x_struct const h2x_phmo_rigid_body = H2X_STRUCT_SPANS(0xA0, 0x90, h2x_phmo_rigid_body_spans);
+
+/* a box (MCC 0xB0, the Xbox's 0x90): name, material and the rest to 0x20;
+two havok headers of 16 bytes where MCC's are 32 - the half extents after
+the first (MCC 0x40), the rotation and translation after the second (MCC
+0x70, 0xA0) */
+static struct h2x_span const h2x_phmo_box_spans[] =
+{
+	{ 0x00, 0x00, 0x20 },
+	{ 0x40, 0x30, 0x10 },
+	{ 0x70, 0x50, 0x40 },
+};
+static struct h2x_struct const h2x_phmo_box = H2X_STRUCT_SPANS(0xB0, 0x90, h2x_phmo_box_spans);
+
+/* a polyhedron (MCC 0x120, the Xbox's 0x100): its havok header 16 bytes
+(MCC 32); the box around it (MCC 0x40); its four-vectors' count (MCC 0x68)
+and the three rows inside it (MCC 0x70); its vertices' count (MCC 0x100)
+and its planes' (MCC 0x110) */
+static struct h2x_span const h2x_phmo_polyhedron_spans[] =
+{
+	{ 0x000, 0x00, 0x20 },
+	{ 0x040, 0x30, 0x20 },
+	{ 0x068, 0x54, 0x08 },
+	{ 0x070, 0x60, 0x90 },
+	{ 0x100, 0xF0, 0x04 },
+	{ 0x110, 0xF8, 0x08 },
+};
+static struct h2x_struct const h2x_phmo_polyhedron = H2X_STRUCT_SPANS(0x120, 0x100, h2x_phmo_polyhedron_spans);
+
+static struct h2x_span const h2x_phmo_spans[] =
+{
+	{ 0x000, 0x000, 0x110 },
+};
+static struct h2x_block const h2x_phmo_blocks[] =
+{
+	{ 0x38, 0x38, &h2x_phmo_rigid_body },
+	{ 0x60, 0x60, &h2x_phmo_box },
+	{ 0x70, 0x70, &h2x_phmo_polyhedron },
+};
+static struct h2x_struct const h2x_phmo = H2X_STRUCT(0x110, 0x110, h2x_phmo_spans, h2x_phmo_blocks);
+
+/* ---------- the groups */
+
+static struct h2x_group const h2x_groups[] =
+{
+	{ 'phmo', &h2x_phmo },
+};

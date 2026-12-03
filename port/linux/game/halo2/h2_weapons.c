@@ -58,6 +58,12 @@ Halo 2's quaternions turn the other way to this engine's
 /* (the engine's headers' tag_id is not h2_level.c's) */
 #define tag_id h2w_engine_tag_id
 #include "h2_map_source.h"
+#include "h2_animation.h"
+
+/* (an animation graph's entry, either map source's: its size, and a field at
+MCC's offset where this source has it - h2_map_source.h) */
+#define H2W_JMAD_ENTRY(cache) (h2_map_source_layout(cache)->animation_size)
+#define H2W_JMAD_FIELD(cache, offset) (h2_map_source_animation_field(cache, offset))
 #include "game/game_globals.h"
 #include "items/projectile_definitions.h"
 #include "items/weapon_definitions.h"
@@ -864,6 +870,13 @@ H2_ALIGN static void h2w_section_free(struct h2w_section *s)
 positions and coordinates decompressed, every vertex's nodes and weights
 (a rigid section's its node's, placed in the model as section_read's
 callers place it), its strips made lists; FALSE if it cannot be read */
+/* (h2_map_source_section_vertices' block: this file's allocator, whose
+free lets it go - h2_level.c includes this file: its own named apart) */
+static void *h2w_section_vertices_alloc(unsigned long size)
+{
+	return malloc(size);
+}
+
 H2_ALIGN static boolean h2w_section_read(struct build *build, unsigned long model, unsigned long section, struct h2w_section *s)
 {
 	struct h2_cache *cache = build->cache;
@@ -932,6 +945,22 @@ H2_ALIGN static boolean h2w_section_read(struct build *build, unsigned long mode
 	{
 		free(raw);
 		return FALSE;
+	}
+	/* (the source's vertex formats made MCC's: h2_map_source.h) */
+	{
+		unsigned char *made = h2_map_source_section_vertices(cache, raw, size, descriptors, (long)(descriptors_size / 32),
+			buffers, buffer_sizes, h2w_section_vertices_alloc);
+
+		if (made)
+		{
+			parts = made + (parts - raw);
+			strips = made + (strips - raw);
+			descriptors = made + (descriptors - raw);
+			if (node_map)
+				node_map = made + (node_map - raw);
+			free(raw);
+			raw = made;
+		}
 	}
 	for (i = 0; i < (long)(descriptors_size / 32) && i < 8; i++)
 	{
@@ -3524,25 +3553,28 @@ H2_ALIGN static boolean h2w_codec_read(unsigned char const *d, unsigned long siz
 H2_ALIGN static boolean h2w_animation_decode(struct build *build, unsigned long entry, long node_count, struct h2w_samples *s)
 {
 	struct h2_cache *cache = build->cache;
-	unsigned char const *e = h2_cache_at(cache, entry, 0x60);
-	unsigned long size, address, static_size, animated_size;
+	unsigned char const *e = h2_cache_at(cache, entry, H2W_JMAD_ENTRY(cache));
+	unsigned long size, static_size, animated_size;
 	unsigned char const *d;
 	long static_flag_bytes, animated_flag_bytes;
+	struct h2_animation_data data;
 
 	memset(s, 0, sizeof(*s));
 	if (!e)
 		return FALSE;
 	s->frames = read16(e + 0x14);
-	size = read32(e + 0x28);
-	address = read32(e + 0x2C);
-	static_flag_bytes = e[0x30];
-	animated_flag_bytes = e[0x31];
-	static_size = (unsigned short)read16(e + 0x36);
-	/* (read before the data's h2_cache_at, which may let e's piece go) */
-	animated_size = read32(e + 0x3C);
+	/* (its data, either map source's: h2_animation.c) */
+	if (!h2_animation_entry_data(cache, entry, &data))
+		return FALSE;
+	d = data.bytes;
+	static_flag_bytes = (long)data.static_flags;
+	animated_flag_bytes = (long)data.animated_flags;
+	static_size = data.static_size;
+	animated_size = data.animated_size;
+	size = static_size + animated_size + data.static_flags + data.animated_flags + data.movement;
 	if (s->frames < 1 || s->frames > 2048 || !size || size > 4 * 1024 * 1024 || node_count > H2W_MAXIMUM_GRAPH_NODES ||
 		(static_flag_bytes % 3) || (animated_flag_bytes % 3) || (unsigned long)(static_flag_bytes + animated_flag_bytes) > size ||
-		static_size > size || !(d = h2_cache_at(cache, address, size)))
+		static_size > size || !d)
 	{
 		return FALSE;
 	}
@@ -3914,7 +3946,7 @@ H2_ALIGN static struct h2w_graph *h2w_graph_make(struct build *build, long jmad,
 
 	if (!h2_cache_tag_get(cache, jmad, &t) ||
 		!h2_cache_block(cache, t.address + 0xC, 0x20, &node_count, &nodes) ||
-		!h2_cache_block(cache, t.address + 0x2C, 0x60, &animation_count, &animations) ||
+		!h2_cache_block(cache, t.address + 0x2C, H2W_JMAD_ENTRY(cache), &animation_count, &animations) ||
 		node_count < 1 || node_count > H2W_MAXIMUM_GRAPH_NODES || !(graph = calloc(1, sizeof(*graph))))
 	{
 		return NULL;
@@ -3986,7 +4018,7 @@ H2_ALIGN static struct h2w_graph *h2w_graph_make(struct build *build, long jmad,
 		memset(ammunition_nodes, 0, sizeof(ammunition_nodes));
 		for (i = 0; i < animation_count; i++)
 		{
-			unsigned char const *e = h2_cache_at(cache, animations + 0x60 * i, 0x60);
+			unsigned char const *e = h2_cache_at(cache, animations + H2W_JMAD_ENTRY(cache) * i, H2W_JMAD_ENTRY(cache));
 			char name[64];
 			struct h2w_samples s;
 			int set;
@@ -4000,7 +4032,7 @@ H2_ALIGN static struct h2w_graph *h2w_graph_make(struct build *build, long jmad,
 				set = 1;
 			else
 				continue;
-			if (!h2w_animation_decode(build, animations + 0x60 * i, node_count, &s))
+			if (!h2w_animation_decode(build, animations + H2W_JMAD_ENTRY(cache) * i, node_count, &s))
 				continue;
 			for (n = 0; n < graph->node_count; n++)
 			{
@@ -4014,7 +4046,7 @@ H2_ALIGN static struct h2w_graph *h2w_graph_make(struct build *build, long jmad,
 	}
 	for (i = 0; i < animation_count && graph->animation_count < H2W_MAXIMUM_ANIMATIONS; i++)
 	{
-		unsigned char const *e = h2_cache_at(cache, animations + 0x60 * i, 0x60);
+		unsigned char const *e = h2_cache_at(cache, animations + H2W_JMAD_ENTRY(cache) * i, H2W_JMAD_ENTRY(cache));
 		char name[64], state[64];
 		char const *colon;
 		short slot = NONE, type;
@@ -4030,7 +4062,7 @@ H2_ALIGN static struct h2w_graph *h2w_graph_make(struct build *build, long jmad,
 		/* (HALO_H2_DEBUG=3: every animation of the graph, made or not) */
 		if (getenv("HALO_H2_DEBUG") && atoi(getenv("HALO_H2_DEBUG")) >= 3)
 			fprintf(stderr, "h2 weapons: all %s %ld '%s' type %d frames %d\n", h2_cache_tag_name(cache, jmad), i, name, (int)type,
-				(int)h2w_read_short(cache, animations + 0x60 * i + 0x14));
+				(int)h2w_read_short(cache, animations + H2W_JMAD_ENTRY(cache) * i + 0x14));
 		/* first_person:[dual:]<state>[:var<n>] */
 		if (strncmp(name, "first_person:", 13) || type < 0 || type > 2)
 			continue;
@@ -4077,7 +4109,7 @@ H2_ALIGN static struct h2w_graph *h2w_graph_make(struct build *build, long jmad,
 			graph->pitch_and_turn_screen[set][2] = readf(b + 16);
 			graph->pitch_and_turn_screen[set][3] = readf(b + 20);
 		}
-		if (!h2w_animation_decode(build, animations + 0x60 * i, node_count, &s))
+		if (!h2w_animation_decode(build, animations + H2W_JMAD_ENTRY(cache) * i, node_count, &s))
 		{
 			if (getenv("HALO_H2_DEBUG"))
 				fprintf(stderr, "h2 weapons: animation %s not decoded\n", name);
@@ -4145,7 +4177,7 @@ H2_ALIGN static struct h2w_graph *h2w_graph_make(struct build *build, long jmad,
 			long event_count, sound_count;
 			unsigned long events, sound_references;
 
-			if (h2_cache_block(cache, animations + 0x60 * i + 0x48, 8, &event_count, &events) && event_count > 0 &&
+			if (h2_cache_block(cache, animations + H2W_JMAD_ENTRY(cache) * i + H2W_JMAD_FIELD(cache, 0x48), 8, &event_count, &events) && event_count > 0 &&
 				h2_cache_block(cache, t.address + 0x14, 0xC, &sound_count, &sound_references))
 			{
 				short reference = h2w_read_short(cache, events);
@@ -4174,7 +4206,7 @@ H2_ALIGN static struct h2w_graph *h2w_graph_make(struct build *build, long jmad,
 			unsigned long events;
 
 			a->second_key_frame = NONE;
-			if (h2_cache_block(cache, animations + 0x60 * i + 0x40, 4, &event_count, &events))
+			if (h2_cache_block(cache, animations + H2W_JMAD_ENTRY(cache) * i + H2W_JMAD_FIELD(cache, 0x40), 4, &event_count, &events))
 			{
 				for (e = event_count - 1; e >= 0; e--)
 				{
@@ -5832,8 +5864,9 @@ H2_ALIGN static void h2_weapons_gather(struct build *build)
 		}
 		else if (w)
 		{
-			platform_log("h2 weapons: %s not made (its models or animations could not be read): the stand-in stays",
-				h2w_kinds[k].h2);
+			platform_log("h2 weapons: %s not made (its models or animations could not be read - world model %s, first person %s, "
+				"graph %s): the stand-in stays", h2w_kinds[k].h2, w->world.model != NONE ? "read" : "not read",
+				w->first_person.model != NONE ? "read" : "not read", w->graph ? "made" : "not made");
 			h2w_graph_free(w->graph);
 			free(w);
 		}
@@ -7518,7 +7551,7 @@ static long h2w_loop_frames_patch_graph(struct h2_cache *cache, long jmad, long 
 	short i;
 
 	if (jmad == NONE || graph_index == NONE || graph_index == 0 || !h2_cache_tag_get(cache, jmad, &jt) ||
-		!h2_cache_block(cache, jt.address + 0x2C, 0x60, &animation_count, &animations) || !tag_get('antr', graph_index))
+		!h2_cache_block(cache, jt.address + 0x2C, H2W_JMAD_ENTRY(cache), &animation_count, &animations) || !tag_get('antr', graph_index))
 	{
 		return 0;
 	}
@@ -7531,13 +7564,13 @@ static long h2w_loop_frames_patch_graph(struct h2_cache *cache, long jmad, long 
 			continue;
 		for (k = 0; k < animation_count; k++)
 		{
-			unsigned char const *e = h2_cache_at(cache, animations + 0x60 * k, 0x60);
+			unsigned char const *e = h2_cache_at(cache, animations + H2W_JMAD_ENTRY(cache) * k, H2W_JMAD_ENTRY(cache));
 			char name[64];
 			short loop, frames;
 
 			if (!e || !h2_cache_string(cache, read32(e), name, sizeof(name)) || strcmp(name, a->name) != 0)
 				continue;
-			loop = (short)read16(e + 0x20);
+			loop = (short)read16(e + H2W_JMAD_FIELD(cache, 0x20));
 			frames = (short)read16(e + 0x14);
 			if (loop > 0 && loop < a->frame_count && frames == a->frame_count)
 			{

@@ -61,6 +61,7 @@ this file's SSE moves want 16: every function realigns its own) */
 
 enum
 {
+	H2_CACHE_MAXIMUM_BSPS = 32,
 	H2_HEADER_SIGNATURE = 0x68656164, /* 'head' */
 	H2_FOOTER_SIGNATURE = 0x666f6f74, /* 'foot' */
 	H2_TAGS_SIGNATURE = 0x74616773,   /* 'tags' */
@@ -85,7 +86,14 @@ enum
 	H2_CACHE_CHUNKS_KEPT = 8,         /* (the most; chunks_kept_count: 2 on a small C heap) */
 	H2_MCC_MAXIMUM_BYTES = 256 * 1024 * 1024,
 	H2_MCC_SEGMENTS_KEPT = 8,
+	H2_OVERLAY_PAGE_BITS = 20,
+	H2_OVERLAY_PAGE = 1 << H2_OVERLAY_PAGE_BITS,
+	H2_OVERLAY_MAXIMUM_PAGES = 256,
 };
+
+/* (the Xbox's overlay: far from the tag data's, the index's and the
+structure BSPs' addresses) */
+#define H2_OVERLAY_BASE 0xA0000000UL
 
 /* ---------- structures */
 
@@ -121,6 +129,14 @@ struct h2_cache
 	unsigned char *bsp;
 	unsigned long bsp_size;
 	unsigned long bsp_address;
+	/* (the Xbox's) every structure BSP block read so far, kept: a mission's
+	make goes back to each (h2_cache_structure_select), and all of them are
+	loaded at the same address, one at a time the one h2_cache_at reads */
+	struct
+	{
+		unsigned char *data;
+		unsigned long size, address;
+	} bsps[H2_CACHE_MAXIMUM_BSPS];
 
 	/* (MCC's Halo 2: the map decompressed whole, its index and tags in it;
 	the shared maps' tags, which this map's table lists without data;
@@ -129,6 +145,15 @@ struct h2_cache
 	/* (the Xbox's) its string ids: count, text bytes, the file offsets of
 	their offsets and of their text (header 0x164..0x170) */
 	unsigned long xbox_string_count, xbox_string_size, xbox_string_offsets, xbox_string_data;
+	/* (the Xbox's) the overlay: tags a map source's translator made again in
+	MCC's layout (h2_xbox_tags.c), at addresses from H2_OVERLAY_BASE - pages
+	of H2_OVERLAY_PAGE bytes of address, each its memory and the bytes valid
+	from its start; and each tag's replacement (0: none) */
+	unsigned char **overlay_pages;
+	unsigned long *overlay_valid;
+	long overlay_page_count, overlay_page_capacity;
+	unsigned long overlay_used;     /* (in the last page) */
+	unsigned long *overlay_tag_address, *overlay_tag_size;
 	unsigned char *whole;
 	unsigned long whole_size;
 	struct h2_cache *shared[H2_RESOURCE_FILES];
@@ -1489,6 +1514,10 @@ H2_ALIGN static struct h2_cache *cache_open_fresh(
 		why_set(why, why_size, "it names no scenario");
 		goto failed;
 	}
+	/* (its tags whose layout is not MCC's made again in MCC's, which the
+	makers read: h2_xbox_tags.c) */
+	if (!getenv("HALO_H2_XBOX_TRANSLATE") || atoi(getenv("HALO_H2_XBOX_TRANSLATE")) != 0)
+		h2_xbox_tags_translate(cache);
 
 	return cache;
 
@@ -1558,7 +1587,33 @@ H2_ALIGN static void cache_close_real(
 	/* (a view's names index is its own, made at its first find) */
 	free(cache->name_heads);
 	free(cache->name_next);
-	free(cache->bsp);
+	{
+		short k;
+		boolean kept = FALSE;
+
+		for (k = 0; k < H2_CACHE_MAXIMUM_BSPS; k++)
+		{
+			kept = kept || cache->bsps[k].data == cache->bsp;
+			free(cache->bsps[k].data);
+		}
+		if (!kept)
+			free(cache->bsp);
+	}
+	{
+		long k;
+
+		for (k = 0; k < cache->overlay_page_count; k++)
+		{
+			/* (a page of a span is freed with the span's first: its own
+			pointer is inside it) */
+			if (k == 0 || cache->overlay_pages[k] != cache->overlay_pages[k - 1] + H2_OVERLAY_PAGE)
+				free(cache->overlay_pages[k]);
+		}
+		free(cache->overlay_pages);
+		free(cache->overlay_valid);
+		free(cache->overlay_tag_address);
+		free(cache->overlay_tag_size);
+	}
 	free(cache);
 }
 
@@ -1847,6 +1902,12 @@ H2_ALIGN boolean h2_cache_tag_get(
 	tag->handle = read_le32(entry + 4);
 	tag->address = read_le32(entry + 8);
 	tag->size = read_le32(entry + 12);
+	/* (the Xbox's: a tag its translator made again in MCC's layout) */
+	if (cache->overlay_tag_address && cache->overlay_tag_address[index])
+	{
+		tag->address = cache->overlay_tag_address[index];
+		tag->size = cache->overlay_tag_size[index];
+	}
 	/* (MCC: a tag listed here and kept in a shared map: the shared map's
 	entry for it, the same index and handle) */
 	if (cache->mcc && !tag->address)
@@ -1903,6 +1964,19 @@ H2_ALIGN void const *h2_cache_at(
 	unsigned long address,
 	unsigned long size)
 {
+	/* (the Xbox's tags made again in MCC's layout: h2_cache_overlay_alloc) */
+	if (cache->overlay_page_count && address >= H2_OVERLAY_BASE)
+	{
+		unsigned long page = (address - H2_OVERLAY_BASE) >> H2_OVERLAY_PAGE_BITS;
+		unsigned long within = (address - H2_OVERLAY_BASE) & (H2_OVERLAY_PAGE - 1);
+
+		if (page < (unsigned long)cache->overlay_page_count && within <= cache->overlay_valid[page] &&
+			size <= cache->overlay_valid[page] - within)
+		{
+			return cache->overlay_pages[page] + within;
+		}
+		return NULL;
+	}
 	if (cache->bsp && address >= cache->bsp_address && address - cache->bsp_address <= cache->bsp_size &&
 		size <= cache->bsp_size - (address - cache->bsp_address))
 	{
@@ -2053,7 +2127,27 @@ H2_ALIGN boolean h2_cache_structure_load(
 	unsigned char const *descriptor;
 	unsigned long offset, size, address;
 
-	free(cache->bsp);
+	/* (the Xbox's: one read before is kept, made the one read again) */
+	if (!cache->mcc && index >= 0 && index < H2_CACHE_MAXIMUM_BSPS && cache->bsps[index].data)
+	{
+		cache->bsp = cache->bsps[index].data;
+		cache->bsp_size = cache->bsps[index].size;
+		cache->bsp_address = cache->bsps[index].address;
+		*structure_bsp = read_le32(cache->bsp + 4);
+		*lightmap = read_le32(cache->bsp + 8);
+		if (*lightmap && !h2_cache_at(cache, *lightmap, 0x104))
+			*lightmap = 0;
+		return TRUE;
+	}
+	{
+		short k;
+		boolean kept = FALSE;
+
+		for (k = 0; k < H2_CACHE_MAXIMUM_BSPS; k++)
+			kept = kept || (cache->bsp && cache->bsps[k].data == cache->bsp);
+		if (!kept)
+			free(cache->bsp);
+	}
 	cache->bsp = NULL;
 	cache->bsp_size = 0;
 	if (!h2_cache_tag_get(cache, h2_cache_scenario_tag(cache), &scenario) ||
@@ -2107,6 +2201,12 @@ H2_ALIGN boolean h2_cache_structure_load(
 	}
 	cache->bsp_size = size;
 	cache->bsp_address = address;
+	if (index < H2_CACHE_MAXIMUM_BSPS)
+	{
+		cache->bsps[index].data = cache->bsp;
+		cache->bsps[index].size = size;
+		cache->bsps[index].address = address;
+	}
 	*structure_bsp = read_le32(cache->bsp + 4);
 	*lightmap = read_le32(cache->bsp + 8);
 	if (!h2_cache_at(cache, *structure_bsp, 0x23C))
@@ -3261,4 +3361,88 @@ boolean h2_cache_texture_inflated_size(
 	free(head);
 	free(last);
 	return ok;
+}
+
+/* ---------- public code: the overlay (the Xbox's translated tags) */
+
+H2_ALIGN unsigned char *h2_cache_overlay_alloc(
+	struct h2_cache *cache,
+	unsigned long size,
+	unsigned long *address)
+{
+	unsigned long aligned = (size + 15) & ~15UL;
+	unsigned char *p;
+
+	*address = 0;
+	if (cache->mcc || !aligned)
+		return NULL;
+	/* (in the last page, if it has room and is not a span's) */
+	if (cache->overlay_page_count && aligned <= H2_OVERLAY_PAGE - cache->overlay_used &&
+		cache->overlay_valid[cache->overlay_page_count - 1] == cache->overlay_used)
+	{
+		long page = cache->overlay_page_count - 1;
+
+		p = cache->overlay_pages[page] + cache->overlay_used;
+		*address = H2_OVERLAY_BASE + ((unsigned long)page << H2_OVERLAY_PAGE_BITS) + cache->overlay_used;
+		cache->overlay_used += aligned;
+		cache->overlay_valid[page] = cache->overlay_used;
+		memset(p, 0, aligned);
+		return p;
+	}
+	/* (new pages: one, or a span of them for a bigger piece) */
+	{
+		long pages = (long)((aligned + H2_OVERLAY_PAGE - 1) >> H2_OVERLAY_PAGE_BITS), k;
+		unsigned char *block;
+
+		if (cache->overlay_page_count + pages > H2_OVERLAY_MAXIMUM_PAGES)
+			return NULL;
+		if (cache->overlay_page_count + pages > cache->overlay_page_capacity)
+		{
+			long capacity = cache->overlay_page_count + pages + 16;
+			unsigned char **grown_pages = realloc(cache->overlay_pages, capacity * sizeof(*grown_pages));
+			unsigned long *grown_valid;
+
+			if (!grown_pages)
+				return NULL;
+			cache->overlay_pages = grown_pages;
+			grown_valid = realloc(cache->overlay_valid, capacity * sizeof(*grown_valid));
+			if (!grown_valid)
+				return NULL;
+			cache->overlay_valid = grown_valid;
+			cache->overlay_page_capacity = capacity;
+		}
+		block = calloc((size_t)pages, H2_OVERLAY_PAGE);
+		if (!block)
+			return NULL;
+		for (k = 0; k < pages; k++)
+		{
+			cache->overlay_pages[cache->overlay_page_count + k] = block + (unsigned long)k * H2_OVERLAY_PAGE;
+			cache->overlay_valid[cache->overlay_page_count + k] = aligned - (unsigned long)k * H2_OVERLAY_PAGE;
+		}
+		*address = H2_OVERLAY_BASE + ((unsigned long)cache->overlay_page_count << H2_OVERLAY_PAGE_BITS);
+		cache->overlay_page_count += pages;
+		/* (a span's last page is not shared: no room left in it) */
+		cache->overlay_used = pages == 1 ? aligned : H2_OVERLAY_PAGE;
+		return block;
+	}
+}
+
+H2_ALIGN boolean h2_cache_tag_replace(
+	struct h2_cache *cache,
+	long index,
+	unsigned long address,
+	unsigned long size)
+{
+	if (cache->mcc || index < 0 || index >= cache->tag_count)
+		return FALSE;
+	if (!cache->overlay_tag_address)
+	{
+		cache->overlay_tag_address = calloc((size_t)cache->tag_count, sizeof(unsigned long));
+		cache->overlay_tag_size = calloc((size_t)cache->tag_count, sizeof(unsigned long));
+		if (!cache->overlay_tag_address || !cache->overlay_tag_size)
+			return FALSE;
+	}
+	cache->overlay_tag_address[index] = address;
+	cache->overlay_tag_size[index] = size;
+	return TRUE;
 }

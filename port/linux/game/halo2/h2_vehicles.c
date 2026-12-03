@@ -1373,7 +1373,7 @@ H2_ALIGN static struct h2w_graph *h2v_graph_make(struct build *build, struct h2v
 		struct h2_cache_tag t;
 
 		if (jmad == NONE || !h2_cache_tag_get(cache, jmad, &t) || !h2_cache_block(cache, t.address + 0xC, 0x20, &node_count, &nodes) ||
-			!h2_cache_block(cache, t.address + 0x2C, 0x60, &animation_count, &animations) || node_count < 1 || node_count > H2W_MAXIMUM_GRAPH_NODES)
+			!h2_cache_block(cache, t.address + 0x2C, H2W_JMAD_ENTRY(cache), &animation_count, &animations) || node_count < 1 || node_count > H2W_MAXIMUM_GRAPH_NODES)
 		{
 			continue;
 		}
@@ -1388,8 +1388,8 @@ H2_ALIGN static struct h2w_graph *h2v_graph_make(struct build *build, struct h2v
 		}
 		for (i = 0; i < animation_count && graph->animation_count < H2W_MAXIMUM_ANIMATIONS; i++)
 		{
-			unsigned long entry = animations + 0x60 * (unsigned long)i;
-			unsigned char const *e = h2_cache_at(cache, entry, 0x60);
+			unsigned long entry = animations + H2W_JMAD_ENTRY(cache) * (unsigned long)i;
+			unsigned char const *e = h2_cache_at(cache, entry, H2W_JMAD_ENTRY(cache));
 			struct h2w_samples s, kept;
 			char h2_name[48], name[48];
 			int type, screen;
@@ -1929,13 +1929,13 @@ H2_ALIGN static boolean h2v_turret_aim_limits(struct h2_cache *cache, unsigned l
 
 	if (hlmt == NONE || !h2_cache_tag_get(cache, hlmt, &model) || (jmad = h2_cache_reference(cache, model.address + 0x10)) == NONE ||
 		!h2_cache_tag_get(cache, jmad, &graph) || !h2_cache_block(cache, graph.address + 0x24, 0x1C, &screen_count, &screens) ||
-		!h2_cache_block(cache, graph.address + 0x2C, 0x60, &animation_count, &animations))
+		!h2_cache_block(cache, graph.address + 0x2C, H2W_JMAD_ENTRY(cache), &animation_count, &animations))
 	{
 		return FALSE;
 	}
 	for (i = 0; i < animation_count; i++)
 	{
-		unsigned char const *e = h2_cache_at(cache, animations + 0x60 * (unsigned long)i, 0x60);
+		unsigned char const *e = h2_cache_at(cache, animations + H2W_JMAD_ENTRY(cache) * (unsigned long)i, H2W_JMAD_ENTRY(cache));
 		unsigned char const *b;
 		char name[48];
 		int screen;

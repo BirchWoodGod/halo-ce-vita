@@ -28,6 +28,7 @@ Variants (Halo 2's next variant sibling) are this engine's permutations.
 #include "h2_animation.h"
 #include "h2_biped.h"
 #include "h2_cache.h"
+#include "h2_map_source.h"
 #include "h2_caps.h"
 
 #include <ctype.h>
@@ -70,6 +71,41 @@ static struct h2_graph_layout const h2_layout =
 	loop frame, next variant, frame events block */
 	0x10, 0x11, 0x12, 0x14, 0x1C, 0x20, 0x24, 0x40,
 	FALSE,
+};
+
+/* (port) Halo 2's jmad on the Xbox (cache version 8): MCC's root as it is
+(its two blocks more at 0xAC, the data's resource groups, 0x14 each: their
+raw data's size at 4 and its resource reference at 8; and at 0xB4), an
+animation entry 0x6C - the same to 0x1F, then its data's resource group at
+0x24 and offset in it at 0x28, the loop frame at 0x2E, the next variant at
+0x32, the data's sizes MCC's 12 bytes on (0x3C...), the frame events at
+0x4C and the effect events at 0x5C. Read from the owner's own retail maps,
+each field matched against MCC's for the same graph's same animations
+(h2_map_source.h) */
+static struct h2_graph_layout const h2_xbox_layout =
+{
+	0x0C, 0x20,
+	0x24, 0x1C,
+	0x2C, 0x6C,
+	0x34, 0x14,
+	0x14,
+	0x34, 0x0C, 0x14,
+	0x0C, 0x08,
+	0x4C, 0x20,
+	0x10, 0x11, 0x12, 0x14, 0x1C, 0x2E, 0x32, 0x4C,
+	FALSE,
+};
+
+/* (Halo 2's, either source's: not Halo 3's) */
+#define H2_LAYOUT(layout) ((layout) == &h2_layout || (layout) == &h2_xbox_layout)
+/* an entry's effect events block (Halo 2's) */
+#define H2_EFFECT_EVENTS(layout) ((layout) == &h2_xbox_layout ? 0x5CUL : 0x50UL)
+
+enum
+{
+	H2_XBOX_GRAPH_RESOURCE_GROUPS = 0xAC,
+	H2_XBOX_GRAPH_RESOURCE_GROUP_SIZE = 0x14,
+	H2_XBOX_DATA_DELTA = 0x0C,
 };
 
 /* a graph's layout (its source's) */
@@ -366,11 +402,15 @@ block's at 0x36, the animated block's at 0x3C) */
 static unsigned long read32(void const *p);
 static short read16(void const *p);
 static char *string(struct h2_graph *graph, unsigned long id, char *out, long size);
+H2_ALIGN static boolean h2_xbox_animation_data(void *context, unsigned long entry, struct h2_animation_data *out);
 H2_ALIGN static boolean h2_source_animation_data(void *context, unsigned long entry, struct h2_animation_data *out)
 {
-	unsigned char const *e = h2_cache_at(context, entry, 0x60);
+	unsigned char const *e;
 	unsigned long size, address;
 
+	if (!h2_map_source_has(context, _h2_map_feature_animation_data_in_tag))
+		return h2_xbox_animation_data(context, entry, out);
+	e = h2_cache_at(context, entry, 0x60);
 	memset(out, 0, sizeof(*out));
 	if (!e)
 		return FALSE;
@@ -390,11 +430,96 @@ H2_ALIGN static boolean h2_source_animation_data(void *context, unsigned long en
 	return out->bytes != NULL;
 }
 
+/* (port, the Xbox's) the graph an entry is in: the jmad tag whose data holds
+its address (the last found kept: a graph's entries are read together) */
+H2_ALIGN static unsigned long h2_xbox_graph_of(struct h2_cache *cache, unsigned long entry)
+{
+	static __thread struct h2_cache *last_cache;
+	static __thread unsigned long last_address, last_size;
+	long i, count;
+	struct h2_cache_tag t;
+
+	if (last_cache == cache && entry >= last_address && entry - last_address < last_size)
+		return last_address;
+	count = h2_cache_tag_count(cache);
+	for (i = 0; i < count; i++)
+	{
+		if (h2_cache_tag_get(cache, i, &t) && t.group_tag == 'jmad' && entry >= t.address && entry - t.address < t.size)
+		{
+			last_cache = cache;
+			last_address = t.address;
+			last_size = t.size;
+			return t.address;
+		}
+	}
+	return 0;
+}
+
+/* (port, the Xbox's) an entry's data: its sizes MCC's 12 bytes on, its
+bytes at an offset in a resource group's raw data (in this map or a shared
+one: the reference's top bits), read into a buffer of this thread's kept to
+the next read */
+H2_ALIGN static boolean h2_xbox_animation_data(void *context, unsigned long entry, struct h2_animation_data *out)
+{
+	static __thread unsigned char *buffer;
+	static __thread unsigned long buffer_size;
+	unsigned char const *e = h2_cache_at(context, entry, 0x6C), *group;
+	unsigned long graph, size, reference, offset, group_size, groups;
+	long group_count, group_index;
+
+	memset(out, 0, sizeof(*out));
+	if (!e || !(graph = h2_xbox_graph_of(context, entry)))
+		return FALSE;
+	out->static_flags = e[0x30 + H2_XBOX_DATA_DELTA];
+	out->animated_flags = e[0x31 + H2_XBOX_DATA_DELTA];
+	out->movement = (unsigned short)read16(e + 0x32 + H2_XBOX_DATA_DELTA);
+	out->static_size = (unsigned short)read16(e + 0x36 + H2_XBOX_DATA_DELTA);
+	out->animated_size = read32(e + 0x3C + H2_XBOX_DATA_DELTA);
+	size = out->static_size + out->animated_size + out->static_flags + out->animated_flags + out->movement;
+	group_index = (long)read32(e + 0x24);
+	offset = read32(e + 0x28);
+	if (size > MAXIMUM_ANIMATION_BYTES || !size ||
+		!h2_cache_block(context, graph + H2_XBOX_GRAPH_RESOURCE_GROUPS, H2_XBOX_GRAPH_RESOURCE_GROUP_SIZE, &group_count, &groups) ||
+		group_index < 0 || group_index >= group_count ||
+		!(group = h2_cache_at(context, groups + H2_XBOX_GRAPH_RESOURCE_GROUP_SIZE * (unsigned long)group_index, H2_XBOX_GRAPH_RESOURCE_GROUP_SIZE)))
+	{
+		return FALSE;
+	}
+	group_size = read32(group + 4);
+	reference = read32(group + 8);
+	if (reference == 0xFFFFFFFFUL || offset > group_size || size > group_size - offset ||
+		(reference & 0x3FFFFFFFUL) + offset > 0x3FFFFFFFUL)
+	{
+		return FALSE;
+	}
+	if (buffer_size < size)
+	{
+		unsigned char *grown = (realloc)(buffer, size + 16);   /* (the C library's: kept past a build) */
+
+		if (!grown)
+			return FALSE;
+		buffer = grown;
+		buffer_size = size;
+	}
+	if (!h2_cache_resource_read(context, reference + offset, buffer, size))
+		return FALSE;
+	out->bytes = buffer;
+	return TRUE;
+}
+
+H2_ALIGN boolean h2_animation_entry_data(
+	struct h2_cache *cache,
+	unsigned long entry,
+	struct h2_animation_data *out)
+{
+	return h2_source_animation_data(cache, entry, out);
+}
+
 H2_ALIGN static void h2_source_make(struct h2_graph_source *source, struct h2_cache *cache)
 {
 	memset(source, 0, sizeof(*source));
 	source->context = cache;
-	source->layout = &h2_layout;
+	source->layout = h2_map_source_has(cache, _h2_map_feature_animation_data_in_tag) ? &h2_layout : &h2_xbox_layout;
 	source->tag_get = h2_source_tag_get;
 	source->tag_name = h2_source_tag_name;
 	source->block = h2_source_block;
@@ -893,7 +1018,7 @@ H2_ALIGN static boolean decode(struct h2_graph *graph, short graph_index, long i
 	out->weight = L->a_weight ? readf(e + L->a_weight) : 1.0f;
 	out->loop_frame = read16(e + L->a_loop);
 	out->next_variant = read16(e + L->a_next);
-	out->playback = L == &h2_layout ? read16(e + 0x18) : 0;
+	out->playback = H2_LAYOUT(L) ? read16(e + 0x18) : 0;
 	out->key_frame = out->second_key_frame = out->left_foot = out->right_foot = NONE;
 	out->effect_tag = NONE;
 	out->effect_frame = NONE;
@@ -1003,12 +1128,12 @@ H2_ALIGN static boolean decode(struct h2_graph *graph, short graph_index, long i
 	flags): the first. Halo 2 plays an animation's effect at its frame on the
 	unit (the Brute graph's melee and smashes: tartarus_hammer_impact, whose
 	damage is the hammer's blow). HALO_H2_ANIMATION_EFFECTS_OLD=1: none read */
-	if (L == &h2_layout && !HALO_ENV_ONCE("HALO_H2_ANIMATION_EFFECTS_OLD"))
+	if (H2_LAYOUT(L) && !HALO_ENV_ONCE("HALO_H2_ANIMATION_EFFECTS_OLD"))
 	{
 		long count, references, i;
 		unsigned long events, reference_elements;
 
-		if (src_block(graph, entry + 0x50, 4, &count, &events) && count > 0 &&
+		if (src_block(graph, entry + H2_EFFECT_EVENTS(L), 4, &count, &events) && count > 0 &&
 			src_block(graph, j->address + 0x1C, 0xC, &references, &reference_elements))
 		{
 			for (i = 0; i < count && i < 8 && out->effect_tag == NONE; i++)
@@ -2107,7 +2232,7 @@ H2_ALIGN static void class_fill(struct h2_graph *graph, struct ce_seat *seat, ch
 	snprintf(class->label, sizeof(class->label), "%s", class_name);
 	/* (its weapon IK: Halo 2's class's block at 0x0C, 8 bytes an element -
 	the unit's marker, the weapon's marker -; Halo 2's layout only) */
-	if (LAYOUT(graph) == &h2_layout)
+	if (H2_LAYOUT(LAYOUT(graph)))
 	{
 		long ik_count, p;
 		unsigned long iks;
@@ -3070,7 +3195,7 @@ H2_ALIGN struct h2_graph *h2_graph_make_from(
 		return NULL;
 	}
 	graph->source = *source;
-	graph->cache = source->layout == &h2_layout ? source->context : NULL;
+	graph->cache = H2_LAYOUT(source->layout) ? source->context : NULL;
 	graph->node_count = node_count;
 	graph->node_names = calloc((unsigned long)node_count, 32);
 	graph->node_defaults = calloc((unsigned long)node_count, sizeof(*graph->node_defaults));
@@ -3159,7 +3284,7 @@ H2_ALIGN void h2_graph_cache_set(
 	struct h2_graph *graph,
 	struct h2_cache *cache)
 {
-	if (graph && graph->source.layout == &h2_layout)
+	if (graph && H2_LAYOUT(graph->source.layout))
 	{
 		graph->cache = cache;
 		graph->source.context = cache;

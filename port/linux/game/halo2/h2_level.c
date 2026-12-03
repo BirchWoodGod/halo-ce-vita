@@ -1078,6 +1078,16 @@ static void bsp_select(struct build *build, long k)
 		bsp_state_put(build, &build->bsps[build->bsp_selected]);
 	bsp_state_take(build, &build->bsps[k]);
 	build->bsp_selected = k;
+	/* (a source whose BSPs are loaded one at a time - the Xbox's -: this
+	one's the cache's again, its addresses its) */
+	if (build->cache && !h2_map_source_has(build->cache, _h2_map_feature_bsps_as_tags))
+	{
+		char why[H2_CACHE_WHY_SIZE];
+		unsigned long sbsp, lightmap;
+
+		if (!h2_cache_structure_load(build->cache, k, &sbsp, &lightmap, why, sizeof(why)))
+			platform_log("h2 level: structure bsp %ld not selected again: %s", k, why);
+	}
 }
 
 /* ---------- private code: buffers */
@@ -1905,6 +1915,13 @@ H2_ALIGN static boolean section_read(struct build *build, unsigned long geometry
 
 /* (bytes: the section's data's size in the map - what made ahead holds of
 it, near enough; inventory: HALO_H2_WORLD_INVENTORY's counts kept) */
+/* (h2_map_source_section_vertices' block: this file's allocator, whose
+free lets it go) */
+static void *section_vertices_alloc(unsigned long size)
+{
+	return malloc(size);
+}
+
 H2_ALIGN static boolean section_read_made(struct build *build, unsigned long geometry, struct section *s, unsigned long *bytes,
 	boolean inventory)
 {
@@ -1974,6 +1991,22 @@ H2_ALIGN static boolean section_read_made(struct build *build, unsigned long geo
 	{
 		free(raw);
 		return FALSE;
+	}
+	/* (the source's vertex formats made MCC's: h2_map_source.h) */
+	{
+		unsigned char *made = h2_map_source_section_vertices(cache, raw, size, descriptors, (long)(descriptors_size / 32),
+			buffers, buffer_sizes, section_vertices_alloc);
+
+		if (made)
+		{
+			parts = made + (parts - raw);
+			strips = made + (strips - raw);
+			descriptors = made + (descriptors - raw);
+			if (node_map)
+				node_map = made + (node_map - raw);
+			free(raw);
+			raw = made;
+		}
 	}
 	if (bytes)
 		*bytes = size;
@@ -28524,6 +28557,8 @@ done:
 	bytes_free(&bsp.b);
 	if (build->cache)
 		h2_cache_close(build->cache);
+	/* (closed: bsp_select below no longer has a map to select a BSP in) */
+	build->cache = NULL;
 	h2_cache_chunks_end();
 	/* (a campaign level's other BSPs' states, each let go of as the selected one) */
 	for (i = 0; build->bsps && i < build->bsp_count; i++)

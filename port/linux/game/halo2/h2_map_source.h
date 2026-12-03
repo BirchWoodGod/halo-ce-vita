@@ -63,6 +63,9 @@ enum h2_map_feature
 	_h2_map_feature_string_ids,
 	/* the globals' language packs (the unicode string lists' text) */
 	_h2_map_feature_localized_strings,
+	/* an animation graph's data in the tag, its entries 0x60 bytes (MCC);
+	the Xbox's in resource groups' raw data, its entries 0x6C */
+	_h2_map_feature_animation_data_in_tag,
 	k_h2_map_feature_count
 };
 
@@ -102,6 +105,8 @@ struct h2_map_layout
 	float lightmap_scale;
 	float lightmap_saturation;
 	float lightmap_gamma;
+	/* an animation graph's (jmad +0x2C) entry */
+	unsigned long animation_size;
 };
 
 /* ---------- prototypes/H2_MAP_SOURCE.C */
@@ -118,11 +123,42 @@ boolean h2_map_source_has(
 struct h2_map_layout const *h2_map_source_layout(
 	struct h2_cache const *cache);
 
+/* an animation entry's field (MCC's offset: what the makers read) in this
+map's source's entry; 0xFFFFFFFF where the source has none (the Xbox's data
+reference: h2_animation_entry_data reads either's data) */
+unsigned long h2_map_source_animation_field(
+	struct h2_cache const *cache,
+	unsigned long mcc_offset);
+
 /* whether a maker works on this map's source (HALO_H2_SUBSYSTEMS may say
 otherwise for a run) */
 boolean h2_map_source_supports(
 	struct h2_cache const *cache,
 	enum h2_map_subsystem subsystem);
+
+/* a render section's vertex buffers made MCC's formats, which the section
+readers decode (h2_level.c, h2_weapons.c, h2_biped.c). raw (size bytes)
+holds the section's data, descriptors (count, 32 bytes each: the format at
+0, the stride at 1) and buffers[k] (sizes[k] bytes) in it. NULL: nothing
+to change (MCC's always); else a new block (malloc's: raw's bytes and the
+converted buffers after them) with its descriptors changed and buffers[] and
+sizes[] its; the caller moves its other pointers into raw to it and frees
+raw; alloc makes the block (the caller's allocator, whose free lets raw
+go). The Xbox's formats: 0x02 3 shorts (a compressed position, 6 bytes),
+0x04 those and a node (8), 0x06 / 0x08 / 0x0A those and 2 / 3 / 4 nodes and
+weights (12, 12, 16), 0x19 2 shorts (texture coordinates, 4); made 0x02 (a
+position as 3 floats and its node, 16), 0x04 (3 floats, 4 nodes, 4
+weights, 20) and 0x17 (2 floats, 8). The packed normals (0x1B) and the
+float buffers are both sources' alike. */
+unsigned char *h2_map_source_section_vertices(
+	struct h2_cache const *cache,
+	unsigned char const *raw,
+	unsigned long size,
+	unsigned char const *descriptors,
+	long count,
+	unsigned char const **buffers,
+	unsigned long *sizes,
+	void *(*alloc)(unsigned long size));
 
 /* (logs) the subsystems on and off for a source, once per source a process */
 void h2_map_source_log(

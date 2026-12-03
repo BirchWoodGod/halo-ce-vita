@@ -133,6 +133,15 @@ struct h2_graph_source
 
 /* ---------- prototypes/H2_ANIMATION.C */
 
+/* (port) an animation entry's data, either map source's (the Xbox's from its
+graph's resource groups, MCC's in the tag): its bytes good until this
+thread's next call */
+struct h2_cache;
+boolean h2_animation_entry_data(
+	struct h2_cache *cache,
+	unsigned long entry,
+	struct h2_animation_data *out);
+
 /* the graph of a jmad tag read through a source (h2_graph_make's arguments
 otherwise). The source is copied; its context must outlive the make (the
 graph reads nothing after it) */
