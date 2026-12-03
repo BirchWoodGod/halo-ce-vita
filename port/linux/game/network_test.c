@@ -927,12 +927,17 @@ static void network_test_vehicle(
 		real_point3d const *position = &object_get(last->unit_index)->object.position;
 		short seat_index;
 
+		/* (HALO_NETWORK_TEST_VEHICLE_NAME: the nearest whose tag's name has it) */
+		char const *name = getenv("HALO_NETWORK_TEST_VEHICLE_NAME");
+
 		object_iterator_new(&vehicles, _object_mask_vehicle, 0);
 		while (object_iterator_next(&vehicles))
 		{
 			real_point3d const *vehicle_position = &object_get(vehicles.index)->object.position;
 			real distance = distance_squared3d(position, vehicle_position);
 
+			if (name && *name && !strstr(tag_get_name(object_get(vehicles.index)->definition_index), name))
+				continue;
 			if (nearest_index == NONE || distance < nearest_distance)
 			{
 				nearest_index = vehicles.index;
@@ -949,7 +954,10 @@ static void network_test_vehicle(
 			if (unit_seat_is_driver(nearest_index, seat_index) &&
 				unit_enter_seat(last->unit_index, nearest_index, seat_index))
 			{
-				platform_log("network test: the last player drives vehicle %lx", nearest_index);
+				platform_log("network test: the last player drives vehicle %lx (%s, seat %d %s)", nearest_index,
+					tag_get_name(object_get(nearest_index)->definition_index), (int)seat_index,
+					TAG_BLOCK_GET_ELEMENT(&unit_definition_get(object_get(nearest_index)->definition_index)->unit.seats, seat_index,
+						struct unit_seat)->label);
 				return;
 			}
 		}

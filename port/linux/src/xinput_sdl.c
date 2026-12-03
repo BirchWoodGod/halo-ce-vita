@@ -1806,7 +1806,9 @@ script's pad<n>:<button> (pad2:a) presses a button of virtual gamepad n (from
 1) through SDL, as a real one would, for its 150 ms: a, b, x, y, lb, rb, up,
 down, left, right, start, back, a stick pushed all the way (ls_up, rs_left
 and so on) or a trigger pulled (lt, rt); pad<n>:unplug and pad<n>:plug take
-it out and put it back (as a new controller, as SDL sees a real one) */
+it out and put it back (as a new controller, as SDL sees a real one);
+pad<n>:hold:<what>[+<what>..] holds those buttons, sticks and triggers all
+its second (pad1:hold:ls_up+rt: a vehicle driven forward, firing) */
 static int test_virtual_pad_count;
 static SDL_JoystickID test_virtual_pads[PORT_COUNT];
 
@@ -1899,12 +1901,45 @@ static void test_virtual_pads_update(void)
 	int pad = 0, index;
 	SDL_GamepadButton pressed = SDL_GAMEPAD_BUTTON_INVALID;
 	int stick = -1;
+	unsigned held_buttons = 0, held_sticks = 0;
 
 	test_virtual_pads_attach();
 	if (!test_virtual_pad_count)
 		return;
 	token = test_input_menu_token(&length);
-	if (token && length > 5 && !strncmp(token, "pad", 3) && token[3] >= '1' &&
+	/* (a hold: token, all its second) */
+	if (!token && (token = test_input_menu_current(&length)) != NULL &&
+		!(length > 10 && !strncmp(token, "pad", 3) && !strncmp(token + 4, ":hold:", 6)))
+	{
+		token = NULL;
+	}
+	if (token && length > 10 && !strncmp(token, "pad", 3) && token[3] >= '1' &&
+		token[3] < '1' + test_virtual_pad_count && !strncmp(token + 4, ":hold:", 6))
+	{
+		const char *part = token + 10;
+		const char *end = token + length;
+
+		pad = token[3] - '0';
+		while (part < end)
+		{
+			size_t part_length = strcspn(part, "+");
+
+			if (part + part_length > end)
+				part_length = (size_t)(end - part);
+			for (index = 0; index < (int)(sizeof(buttons) / sizeof(buttons[0])); index++)
+			{
+				if (strlen(buttons[index].name) == part_length && !strncmp(part, buttons[index].name, part_length))
+					held_buttons |= 1u << buttons[index].button;
+			}
+			for (index = 0; index < (int)(sizeof(sticks) / sizeof(sticks[0])); index++)
+			{
+				if (strlen(sticks[index].name) == part_length && !strncmp(part, sticks[index].name, part_length))
+					held_sticks |= 1u << index;
+			}
+			part += part_length + 1;
+		}
+	}
+	else if (token && length > 5 && !strncmp(token, "pad", 3) && token[3] >= '1' &&
 		token[3] < '1' + test_virtual_pad_count && token[4] == ':')
 	{
 		pad = token[3] - '0';
@@ -1939,13 +1974,20 @@ static void test_virtual_pads_update(void)
 		for (button = 0; button < SDL_GAMEPAD_BUTTON_COUNT; button++)
 		{
 			SDL_SetJoystickVirtualButton(joystick, button,
-				index + 1 == pad && button == (int)pressed);
+				index + 1 == pad && (button == (int)pressed || (held_buttons >> button & 1)));
 		}
 		for (button = 0; button < SDL_GAMEPAD_AXIS_COUNT; button++)
 		{
-			SDL_SetJoystickVirtualAxis(joystick, button,
-				index + 1 == pad && stick >= 0 && (int)sticks[stick].axis == button ? sticks[stick].value :
-				(button == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || button == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER ? -32768 : 0));
+			int held, value = (button == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || button == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER ? -32768 : 0);
+
+			if (index + 1 == pad && stick >= 0 && (int)sticks[stick].axis == button)
+				value = sticks[stick].value;
+			for (held = 0; index + 1 == pad && held < (int)(sizeof(sticks) / sizeof(sticks[0])); held++)
+			{
+				if ((held_sticks >> held & 1) && (int)sticks[held].axis == button)
+					value = sticks[held].value;
+			}
+			SDL_SetJoystickVirtualAxis(joystick, button, (Sint16)value);
 		}
 	}
 	/* (in force for this poll's read) */
