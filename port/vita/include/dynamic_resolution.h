@@ -75,6 +75,9 @@ for, and the one a step up has to fit within */
 that fit taking it back) before the scale goes under the floor, to the
 fight floor */
 #define DYNRES_FIGHT_MS 500.0f
+/* the lowest fight floor, in 32nds (44%): the screen-sized targets' width
+848 drawn as 371 columns */
+#define DYNRES_FIGHT_LOWEST 14
 
 /* starts at the ceiling */
 void dynres_controller_init(struct dynres_controller *controller, int floor, int ceiling, float budget_ms);
