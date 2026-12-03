@@ -16221,7 +16221,9 @@ part_sandbox_done:
 			goto done;
 		}
 	}
-	else if (!getenv("HALO_H3_BSP_IN_PLACE") || atoi(getenv("HALO_H3_BSP_IN_PLACE")))
+	/* (an Xbox 360 map's BSP is kept and read from memory: read in place its
+	header fails the loader's check - open, h3_x360.h) */
+	else if (!h3_x360 && (!getenv("HALO_H3_BSP_IN_PLACE") || atoi(getenv("HALO_H3_BSP_IN_PLACE"))))
 	{
 		unsigned char *home = tags_base + (bsp.link - tags.link);
 
