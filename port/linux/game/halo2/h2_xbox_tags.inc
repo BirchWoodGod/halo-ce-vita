@@ -87,9 +87,22 @@ static struct h2x_block const h2x_phmo_blocks[] =
 };
 static struct h2x_struct const h2x_phmo = H2X_STRUCT(0x110, 0x110, h2x_phmo_spans, h2x_phmo_blocks);
 
+/* ---------- lsnd: the looping sound */
+
+/* (MCC 0x34, the Xbox's 0x2C): MCC's begins with an 8-byte tag reference
+the Xbox's has not; the rest - flags, the times, the continuous damage
+effect, the tracks (MCC 0x24) and the detail sounds (MCC 0x2C) - the same,
+8 bytes on. The tracks' and details' elements are alike */
+static struct h2x_span const h2x_lsnd_spans[] =
+{
+	{ 0x08, 0x00, 0x2C },
+};
+static struct h2x_struct const h2x_lsnd = H2X_STRUCT_SPANS(0x34, 0x2C, h2x_lsnd_spans);
+
 /* ---------- the groups */
 
 static struct h2x_group const h2x_groups[] =
 {
 	{ 'phmo', &h2x_phmo },
+	{ 'lsnd', &h2x_lsnd },
 };
