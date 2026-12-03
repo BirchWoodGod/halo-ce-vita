@@ -8551,6 +8551,31 @@ H3_ALIGN static void bitmap_slope_sheet_write(struct build *build, struct bitmap
 	for (lw = SIDE, k = 0; k < LEVELS; lw /= 2, k++)
 		total += lw * lw * 4;
 	made = malloc(total);
+	/* (an Xbox 360 map's array: each slice's top level a tiled texture of
+	its own, the slices one after another, h3_x360.h - made the layout read
+	below: each slice at its chain's place) */
+	if (h3_x360 && bytes && slices == ACROSS * ACROSS && read16(image + 4) == CELL && read16(image + 6) == CELL)
+	{
+		unsigned long tiled = h3x_tiled_size(CELL, CELL, 2);
+		unsigned char *linear = calloc((unsigned long)slices, chain);
+
+		for (k = 0; linear && k < slices; k++)
+		{
+			if ((unsigned long)(k + 1) * tiled > size ||
+				!h3x_untile(bytes + (unsigned long)k * tiled, tiled, linear + (unsigned long)k * chain, CELL, CELL, 2, 2))
+			{
+				break;
+			}
+		}
+		if (linear && k == slices)
+		{
+			free(bytes);
+			bytes = linear;
+			size = (unsigned long)slices * chain;
+		}
+		else
+			free(linear);
+	}
 	if (!bytes || !sheet || !made || read16(image + 4) != CELL || read16(image + 6) != CELL || slices != ACROSS * ACROSS ||
 		read16(image + 0xC) != 22 || size < (unsigned long)slices * chain)
 	{
