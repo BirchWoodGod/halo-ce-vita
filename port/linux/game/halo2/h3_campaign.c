@@ -124,6 +124,14 @@ enum
 	H3S_MAXIMUM_EXPRESSIONS = 120000,
 	H3S_MAXIMUM_STEPS = 60000,
 	H3S_MAXIMUM_DEVICES = 2048,
+	H3S_MAXIMUM_PLACES = 16384,
+	H3S_SCNR_ZONES = 0x390,         /* (0x40: firing positions 0x28 - 0x28 each, the position first, its area 0x14 -) */
+	H3S_ZONE_SIZE = 0x40,
+	H3S_FIRING_POSITION_SIZE = 0x28,
+	H3S_SCNR_OBJECTIVES = 0x6D8,    /* (0x14: name 0, zone 4, tasks 8 - 0xCC each, their areas 0xB4: 0xA each, zone 6, area 8 -) */
+	H3S_OBJECTIVE_SIZE = 0x14,
+	H3S_TASK_SIZE = 0xCC,
+	H3S_TASK_AREA_SIZE = 0xA,
 	H3S_MAXIMUM_OPCODES = 2048,
 	H3S_CALL_DEPTH = 8,
 	H3S_EVALUATE_DEPTH = 24,
@@ -395,6 +403,13 @@ static struct
 	boolean won;
 	long won_at;
 	boolean next_asked;     /* (the next mission's load asked for) */
+	/* (Halo 3's objectives' places: each objective's tasks' areas' firing
+	positions - a squad the scripts put under another objective migrates to
+	them) */
+	struct { long first, count; } objective_places[H3S_MAXIMUM_OBJECTIVES];
+	float (*places)[3];
+	long place_count;
+	long migrations;
 	/* (the scripts' devices: this engine does not name Halo 3's objects, so a
 	device's position is the one the scripts last set - a door they open, a
 	lift they send -, by its object name's index) */
@@ -707,6 +722,153 @@ static void scripts_dump(struct h3_cache *cache, unsigned long scenario)
 		fputs(")\n", file);
 	}
 	fclose(file);
+}
+
+static void point_resolve(real_point3d const *point, short *cluster_index, long *surface_index);
+static void run_event(char const *kind, char const *format, ...);
+
+/* ---------- private code: objectives' places (migration)
+
+Halo 3 moves a squad by its objective: the scripts' ai_set_objective puts
+it under another objective, whose tasks' areas are where it fights. Here a
+squad is this engine's encounter with firing positions of its own (made
+near its starting locations, h3_characters.c); when the scripts put it
+under another objective its encounter's firing positions are written again
+from that objective's areas' (as many as it has, the nearest to the
+objective's middle first), so its actors move there. Read from the
+scenario (MCC's layout, Assembly's Halo3MCC scnr plugin names the fields:
+AI Objectives 0x6D8, their Tasks and the tasks' Areas, Zones 0x390 and
+their Firing Positions' area index). HALO_H3_MIGRATE=0: none (as before) */
+
+static void objective_places_gather(struct h3_cache *cache, unsigned long scenario)
+{
+	long objective_count = 0, zone_count = 0, o, t, a, f;
+	unsigned long objectives = 0, zones = 0;
+
+	if (h3s_odst || (getenv("HALO_H3_MIGRATE") && !atoi(getenv("HALO_H3_MIGRATE"))))
+		return;
+	if (!h3_cache_block(cache, scenario + H3S_SCNR_OBJECTIVES, H3S_OBJECTIVE_SIZE, &objective_count, &objectives) || objective_count < 1 ||
+		!h3_cache_block(cache, scenario + H3S_SCNR_ZONES, H3S_ZONE_SIZE, &zone_count, &zones) || zone_count < 1 ||
+		!(h3s.places = malloc(sizeof(*h3s.places) * H3S_MAXIMUM_PLACES)))
+	{
+		return;
+	}
+	for (o = 0; o < objective_count && o < H3S_MAXIMUM_OBJECTIVES; o++)
+	{
+		unsigned long objective = objectives + H3S_OBJECTIVE_SIZE * (unsigned long)o, tasks = 0;
+		long task_count = 0;
+
+		h3s.objective_places[o].first = h3s.place_count;
+		snprintf(h3s.objective_names[o], sizeof(h3s.objective_names[o]), "%s", h3_cache_string(cache, h3_cache_read32(cache, objective)));
+		if (!h3_cache_block(cache, objective + 8, H3S_TASK_SIZE, &task_count, &tasks))
+			continue;
+		for (t = 0; t < task_count; t++)
+		{
+			unsigned long areas = 0;
+			long area_count = 0;
+
+			if (!h3_cache_block(cache, tasks + H3S_TASK_SIZE * (unsigned long)t + 0xB4, H3S_TASK_AREA_SIZE, &area_count, &areas))
+				continue;
+			for (a = 0; a < area_count; a++)
+			{
+				short zone = h3_cache_read16(cache, areas + H3S_TASK_AREA_SIZE * (unsigned long)a + 6);
+				short area = h3_cache_read16(cache, areas + H3S_TASK_AREA_SIZE * (unsigned long)a + 8);
+				unsigned long positions = 0;
+				long position_count = 0;
+
+				if (zone < 0 || zone >= zone_count || area < 0 ||
+					!h3_cache_block(cache, zones + H3S_ZONE_SIZE * (unsigned long)zone + 0x28, H3S_FIRING_POSITION_SIZE, &position_count, &positions))
+				{
+					continue;
+				}
+				for (f = 0; f < position_count && h3s.place_count < H3S_MAXIMUM_PLACES; f++)
+				{
+					unsigned long position = positions + H3S_FIRING_POSITION_SIZE * (unsigned long)f;
+
+					if (h3_cache_read16(cache, position + 0x14) == area && h3_cache_read(cache, position, 12, h3s.places[h3s.place_count]))
+						h3s.place_count++;
+				}
+			}
+		}
+		h3s.objective_places[o].count = h3s.place_count - h3s.objective_places[o].first;
+	}
+	if (h3s.log)
+		platform_log("h3 campaign: %ld objectives' places read: %ld firing positions", objective_count, h3s.place_count);
+}
+
+/* a squad put under another objective: its encounter's firing positions
+written again from the objective's places in this BSP */
+static void squad_migrate(long squad, short objective, char const *who)
+{
+	struct h3s_squad *q = &h3s.squads[squad];
+	struct scenario *scenario = global_scenario_get();
+	struct encounter_definition *encounter;
+	long first, count, k, written = 0, i;
+	float centre[3] = { 0.0f, 0.0f, 0.0f };
+
+	if (!h3s.places || objective < 0 || objective >= H3S_MAXIMUM_OBJECTIVES || !q->placed || q->encounter == NONE || !scenario ||
+		q->encounter >= scenario->ai_encounters.count)
+	{
+		return;
+	}
+	first = h3s.objective_places[objective].first;
+	count = h3s.objective_places[objective].count;
+	encounter = TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, q->encounter, struct encounter_definition);
+	if (count < 1 || encounter->firing_positions.count < 1)
+		return;
+	/* (the places on this BSP's ground; spread over them: every n-th) */
+	{
+		long room = encounter->firing_positions.count, on_ground = 0, step;
+
+		for (i = 0; i < count; i++)
+		{
+			struct location where;
+			real_point3d p;
+
+			p.x = h3s.places[first + i][0], p.y = h3s.places[first + i][1], p.z = h3s.places[first + i][2] + 0.3f;
+			scenario_location_from_point(&where, &p);
+			on_ground += where.cluster_index != NONE;
+		}
+		if (on_ground < 1)
+		{
+			run_event("migrate", "%s to %s (%s): none of its %ld places in this BSP", q->name, h3s.objective_names[objective], who, count);
+			return;
+		}
+		step = on_ground > room ? on_ground / room : 1;
+		for (i = 0, k = 0; i < count && written < room; i++)
+		{
+			struct location where;
+			real_point3d p;
+			struct firing_position_definition *fp;
+
+			p.x = h3s.places[first + i][0], p.y = h3s.places[first + i][1], p.z = h3s.places[first + i][2] + 0.3f;
+			scenario_location_from_point(&where, &p);
+			if (where.cluster_index == NONE || (k++ % step) != 0)
+				continue;
+			fp = TAG_BLOCK_GET_ELEMENT(&encounter->firing_positions, written, struct firing_position_definition);
+			fp->position.x = h3s.places[first + i][0];
+			fp->position.y = h3s.places[first + i][1];
+			fp->position.z = h3s.places[first + i][2];
+			point_resolve(&fp->position, &fp->cluster_index, &fp->surface_index);
+			centre[0] += fp->position.x, centre[1] += fp->position.y, centre[2] += fp->position.z;
+			written++;
+		}
+		/* (the rest: the first ones again) */
+		for (i = written; i < room && written > 0; i++)
+		{
+			struct firing_position_definition *to = TAG_BLOCK_GET_ELEMENT(&encounter->firing_positions, i, struct firing_position_definition);
+
+			*to = *TAG_BLOCK_GET_ELEMENT(&encounter->firing_positions, i % written, struct firing_position_definition);
+		}
+	}
+	if (written < 1)
+		return;
+	h3s.migrations++;
+	run_event("migrate", "%s to %s (%s): %ld firing positions about %.1f %.1f %.1f", q->name, h3s.objective_names[objective], who, written,
+		centre[0] / written, centre[1] / written, centre[2] / written);
+	if (h3s.log)
+		platform_log("h3 campaign: %s migrates to %s (%s): %ld of its %ld places, about %.1f %.1f %.1f", q->name, h3s.objective_names[objective], who,
+			written, count, centre[0] / written, centre[1] / written, centre[2] / written);
 }
 
 /* ---------- private code: the to-do list of a mission's script functions
@@ -1796,6 +1958,8 @@ static struct
 	long moves, kills, squad_kills, forced, forced_unknown, zone_assists, rescues, fights, shot_count;
 	long pending_volume, pending_made;  /* (a move into another structure BSP: stood on its ground on arrival) */
 	boolean chained_for_won;            /* (HALO_H3_RUN_CHAIN: this mission's summary written, the next to come) */
+	long beat_shot_at;
+	char beat_shot[56];
 	char chained_map[64];
 	real_point3d target;
 	long target_volume;
@@ -2420,6 +2584,12 @@ static void script_run(long script, long tick)
 					h3s.beats++;
 					h3s.progress++;
 					run_event("beat", "%s wakes %s (%ld of %ld)", s->name, h3s.scripts[step->a].name, h3s.beats, h3s.beats_total);
+					/* (HALO_H3_RUN_SHOTS=1: a screenshot of each encounter's beginning, 2 s on) */
+					if (h3r.shots && !strncmp(h3s.scripts[step->a].name, "enc_", 4))
+					{
+						h3r.beat_shot_at = h3s.clock + 60;
+						snprintf(h3r.beat_shot, sizeof(h3r.beat_shot), "%.20s-%.30s", h3s.map, h3s.scripts[step->a].name);
+					}
 				}
 				script_start(step->a);
 			}
@@ -2432,7 +2602,13 @@ static void script_run(long script, long tick)
 			for (squad = 0; squad < h3s.squad_count; squad++)
 			{
 				if (ai_value_names((unsigned long)step->a, squad))
+				{
+					boolean changed = h3s.squads[squad].objective != (short)step->b;
+
 					h3s.squads[squad].objective = (short)step->b;
+					if (changed)
+						squad_migrate(squad, (short)step->b, s->name);
+				}
 			}
 			s->pc++;
 			break;
@@ -2658,8 +2834,12 @@ static void test_death(void)
 		return;
 	for (at = setting; at && *at; at = strchr(at, ','), at = at ? at + 1 : NULL)
 	{
-		if (atol(at) * 30 == h3s.clock)
+		/* (each once: after the revert the clock passes it again) */
+		static long fired_through = -1;
+
+		if (atol(at) * 30 == h3s.clock && h3s.clock > fired_through)
 		{
+			fired_through = h3s.clock;
 			platform_log("h3 campaign: test: the player killed at %ld s (last checkpoint: tick %ld)", h3s.clock / 30, h3s.checkpoint.tick);
 			run_event("test", "the player killed");
 			hs_compile_and_evaluate("cheat_deathless_player 0");
@@ -2854,6 +3034,7 @@ void h3_campaign_clear(void)
 	free(h3s.volumes);
 	free(h3s.squads);
 	free(h3s.steps);
+	free(h3s.places);
 	memset(&h3s, 0, sizeof(h3s));
 }
 
@@ -3094,6 +3275,7 @@ void h3_campaign_gather(
 		free(by_others);
 	}
 	totals_gather();
+	objective_places_gather(cache, scenario);
 	h3s.gathered = TRUE;
 	functions_inventory();
 	scripts_dump(cache, scenario);
@@ -3547,8 +3729,12 @@ static boolean volume_ground(long volume, real_point3d *place)
 static boolean run_thread_counts(struct h3s_script const *t)
 {
 	/* (the encounters' own scripts: not the dialogue's, music's, markers', objectives' and housekeeping's) */
+	/* (h3 campaign: nor the missions' housekeeping - 020's base_cleanup and
+	base_disposable_ai, forced past by the harness in 020's first seconds,
+	erased squads before their fights) */
 	return strncmp(t->name, "md_", 3) && strncmp(t->name, "music", 5) && strncmp(t->name, "nav_", 4) && strncmp(t->name, "obj_", 4) &&
-		strncmp(t->name, "gs_", 3);
+		strncmp(t->name, "gs_", 3) && !strstr(t->name, "cleanup") && !strstr(t->name, "disposable") && !strstr(t->name, "recycl") &&
+		!strstr(t->name, "_management") && !strstr(t->name, "award") && !strstr(t->name, "skull");
 }
 
 /* the AI values an expression counts the living of */
@@ -3759,6 +3945,11 @@ static void run_update(void)
 	}
 	if (unit == NONE || h3s.switching || !object_try_and_get(unit))
 		return;
+	if (h3r.beat_shot[0] && h3s.clock >= h3r.beat_shot_at && !halo_screenshot_name[0])
+	{
+		snprintf(halo_screenshot_name, sizeof(halo_screenshot_name), "%s", h3r.beat_shot);
+		h3r.beat_shot[0] = 0;
+	}
 	/* (again in each structure BSP's level: the player there is a new one) */
 	if (h3s.clock - h3r.last_cheat >= 300 || h3s.clock < h3r.last_cheat)
 	{
