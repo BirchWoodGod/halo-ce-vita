@@ -3106,7 +3106,7 @@ static void main_won_map_private(
 			main_goto_main_menu();
 		return;
 	}
-	level = main_get_solo_level_from_name(main_globals.soloplayer_map_name);
+	HALO2({ extern boolean h2_progress_campaign_won(char const *); if (h2_progress_campaign_won(main_globals.soloplayer_map_name)) return; }) level = main_get_solo_level_from_name(main_globals.soloplayer_map_name);
 	/* port: a level not in the campaign (a Halo PC map's) has no next one,
 	rather than the first */
 	level = level == NONE ? NONE : level + 1;
