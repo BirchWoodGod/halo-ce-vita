@@ -706,6 +706,9 @@ register's value, the colour stream filled only once another joins) */
 static boolean decal_batch_one_color;
 static float decal_batch_first_color[4];
 static unsigned long decal_stats_decals, decal_stats_draws, decal_stats_frames;
+/* the decals' own vertices, where the processor reads them (a registered
+buffer's Data is its physical address: the game reads it through Lock) */
+static byte const *decal_vertices_base;
 
 void halo_d3d_stream_attribute(long reg, long stream);
 void platform_log(const char *format, ...);
@@ -930,7 +933,15 @@ static boolean decal_batch_ensure(void)
 			decal_batch_buffer = decal_scratch_buffer(vertices);
 			decal_color_buffer = decal_scratch_buffer(colors);
 		}
-		if (decal_batch_buffer && decal_color_buffer)
+		if (local_d3d_vertex_buffer)
+		{
+			byte *base = NULL;
+
+			IDirect3DVertexBuffer8_Lock(local_d3d_vertex_buffer, 0, 0, &base, D3DLOCK_READONLY);
+			IDirect3DVertexBuffer8_Unlock(local_d3d_vertex_buffer);
+			decal_vertices_base = base;
+		}
+		if (decal_batch_buffer && decal_color_buffer && decal_vertices_base)
 		{
 			decal_batch_vertices = vertices;
 			decal_batch_colors = colors;
@@ -1144,12 +1155,7 @@ void _rasterizer_decals_draw(
 				vertex_data_offset < DECAL_VERTEX_CACHE_SIZE &&
 				vertex_data_offset + decal->quad_count * 4 * sizeof(struct decal_vertex) <= DECAL_VERTEX_CACHE_SIZE)
 			{
-#ifdef HALO_64BIT
-				byte const *base = xbox_pointer(local_d3d_vertex_buffer->Data);
-#else
-				byte const *base = (byte const *)local_d3d_vertex_buffer->Data;
-#endif
-				struct decal_vertex const *source = (struct decal_vertex const *)(base + vertex_data_offset);
+				struct decal_vertex const *source = (struct decal_vertex const *)(decal_vertices_base + vertex_data_offset);
 
 				HALO_PERF_COUNT(_halo_perf_draws, 1);
 				if ((decal_batch_quads + decal->quad_count) * 4 > DECAL_BATCH_VERTICES)
