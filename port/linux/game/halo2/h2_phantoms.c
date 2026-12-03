@@ -754,7 +754,9 @@ static boolean h2_phantoms_shape_contains(struct phantom_kind const *kind, struc
 		for (a = 0; a < 3 && inside; a++)
 		{
 			h2_phantoms_direction_to_world(owner, &shape->axes[a], &axis);
-			inside = fabsf(dot_product3d(&to, &axis)) <= shape->half_extents[a] + reach;
+			/* (its half extents the placement's scale's, as the polyhedra's
+			planes and the box's middle are) */
+			inside = fabsf(dot_product3d(&to, &axis)) <= shape->half_extents[a] * owner->scale + reach;
 		}
 		if (!inside)
 			return FALSE;
@@ -1081,8 +1083,8 @@ static void h3_phantoms_map_loaded(char const *map_name)
 				h2_phantoms.placement_static[h2_phantoms.placement_count] = TRUE;
 				h2_phantoms.placement_count++;
 				if (h2_phantoms_log_level())
-					platform_log("h3 phantoms: %s placed at %.2f %.2f %.2f (yaw %.2f)", h2_phantoms.kinds[palette_kinds[entry]].name,
-						(double)frame->position.x, (double)frame->position.y, (double)frame->position.z, (double)yaw);
+					platform_log("h3 phantoms: %s placed at %.2f %.2f %.2f (yaw %.2f, scale %.2f)", h2_phantoms.kinds[palette_kinds[entry]].name,
+						(double)frame->position.x, (double)frame->position.y, (double)frame->position.z, (double)yaw, (double)frame->scale);
 			}
 		}
 	}
