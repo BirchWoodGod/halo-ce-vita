@@ -78,6 +78,9 @@ enum
 	H3X_MAXIMUM_TAGS = 0xFFF0,
 	H3X_MAXIMUM_ELEMENTS = 0x400000,
 	H3X_MAXIMUM_DATA = 0x4000000,
+	/* (MCC's scenario: its script expressions, 0x18 each) */
+	MCC_SCNR_EXPRESSIONS = 0x49C,
+	H3X_EXPRESSION_SIZE = 0x18,
 	/* (MCC's sLdT: the per-pixel lightmap BSPs, tag references) */
 	MCC_SLDT_LIGHTMAP_BSPS = 0x4,
 	MCC_TAG_REFERENCE_SIZE = 0x10,
@@ -291,6 +294,49 @@ H3X_ALIGN static unsigned long translate_elements(struct translation *t, long st
 	return to;
 }
 
+/* a scenario's script expressions' values made little-endian: the value
+(0x10, four bytes the plugins copy as they are) is a 32-bit datum or index
+for a function call, a script call and a global, and a value of its type's
+size for a constant (two bytes: a short at 0x10; four: a word; one: a
+byte) - H3_Scripting.xml's sizes */
+H3X_ALIGN static void expressions_fix(struct translation *t, unsigned long scenario)
+{
+	unsigned long count = 0, at, i;
+
+	if (scenario + MCC_SCNR_EXPRESSIONS + 8 > t->out_size)
+		return;
+	count = (unsigned long)t->out[scenario + MCC_SCNR_EXPRESSIONS] | ((unsigned long)t->out[scenario + MCC_SCNR_EXPRESSIONS + 1] << 8) |
+		((unsigned long)t->out[scenario + MCC_SCNR_EXPRESSIONS + 2] << 16) | ((unsigned long)t->out[scenario + MCC_SCNR_EXPRESSIONS + 3] << 24);
+	at = ((unsigned long)t->out[scenario + MCC_SCNR_EXPRESSIONS + 4] | ((unsigned long)t->out[scenario + MCC_SCNR_EXPRESSIONS + 5] << 8) |
+		((unsigned long)t->out[scenario + MCC_SCNR_EXPRESSIONS + 6] << 16) | ((unsigned long)t->out[scenario + MCC_SCNR_EXPRESSIONS + 7] << 24)) << 2;
+	if (!count || at + count * H3X_EXPRESSION_SIZE > t->out_size)
+		return;
+	for (i = 0; i < count; i++)
+	{
+		unsigned char *e = t->out + at + H3X_EXPRESSION_SIZE * i, v[4];
+		unsigned short type = (unsigned short)(e[4] | (e[5] << 8));
+		unsigned char kind = e[6];
+		int size = 4;
+
+		/* (9: a constant, of its type's size) */
+		if (kind == 9)
+			size = type < sizeof(h3x_script_type_sizes) ? h3x_script_type_sizes[type] : 4;
+		memcpy(v, e + 0x10, 4);
+		if (size == 2)
+		{
+			e[0x10] = v[1];
+			e[0x11] = v[0];
+		}
+		else if (size != 1 && size != 0)
+		{
+			e[0x10] = v[3];
+			e[0x11] = v[2];
+			e[0x12] = v[1];
+			e[0x13] = v[0];
+		}
+	}
+}
+
 H3X_ALIGN static long group_structure(unsigned long tag)
 {
 	long i;
@@ -384,6 +430,8 @@ H3X_ALIGN boolean h3x_translate(unsigned char const *tags, unsigned long tags_si
 			continue;
 		}
 		section->tag_addresses[i] = translate_elements(&t, structure, be32(e + 4), 1);
+		if (group_tags[g] == 'scnr' && section->tag_addresses[i])
+			expressions_fix(&t, section->tag_addresses[i]);
 		/* the sLdT's lightmap BSPs as Lbsp tags, and MCC's references to them */
 		if (group_tags[g] == 'sLdT' && section->tag_addresses[i] && lbsp_structure != NONE)
 		{

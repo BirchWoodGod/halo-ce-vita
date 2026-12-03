@@ -3604,6 +3604,7 @@ void h3_level_structure_bsp_leaving(short to)
 static void parts_objects_make(void)
 {
 	long count = h3_level_part_placements_pending(), i, made = 0, refused = 0;
+	long shared_power = NONE, shared_position = NONE;
 	unsigned long long began = 0;
 
 	if (!count)
@@ -3633,16 +3634,24 @@ static void parts_objects_make(void)
 			refused++;
 			continue;
 		}
-		/* (a light fixture's or machine's: a device - its two groups its own,
-		on and shut, as the made static geometry's) */
+		/* (a light fixture's or machine's: a device - on and shut, as the
+		made static geometry's. Its groups are the first such device's of
+		this part: one pair for all of them. A pair each ran out of the
+		engine's 1024 device groups on The Storm, 040_voi - 1124
+		placements -: "no more free device groups") */
 		if (device)
 		{
 			struct scenario_device_datum scenario_device;
 
-			scenario_device.power_group_index = NONE;
-			scenario_device.position_group_index = NONE;
+			scenario_device.power_group_index = shared_power;
+			scenario_device.position_group_index = shared_position;
 			scenario_device.flags = 0;
 			device_add_scenario_information(object, &scenario_device);
+			if (shared_power == NONE)
+			{
+				shared_power = device_get(object)->device.power_group_index;
+				shared_position = device_get(object)->device.position_group_index;
+			}
 		}
 		made++;
 	}

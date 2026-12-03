@@ -5,6 +5,12 @@ retail layout, and Plugins/Halo3MCC, MCC's), offsets and sizes only. Do not edit
 #define H3X_SLDT_LIGHTMAP_BSPS 0x4
 #define H3X_SLDT_LIGHTMAP_BSP_SIZE 0x1B4
 
+/* the script value types' sizes (H3_Scripting.xml) */
+static unsigned char const h3x_script_type_sizes[83] =
+{
+	0, 0, 0, 0, 0, 1, 4, 2, 4, 4, 2, 4, 4, 2, 2, 2, 2, 2, 4, 4, 2, 2, 2, 2, 4, 2, 2, 2, 2, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 4, 4, 4, 4, 4, 4, 4, 2, 2, 2, 2, 2, 2, 2, 4, 4, 4, 4
+};
+
 static struct h3x_field const h3x_fields[] =
 {
 	{0x0, 0x0, 2, 0x4, -1},

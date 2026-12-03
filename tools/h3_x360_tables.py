@@ -204,6 +204,16 @@ def main():
     m_size, m_fields = load(os.path.join(m_dir, 'Lbsp.xml'))
     groups.append(('Lbsp', t.pair(lb.children, lb.element_size, m_fields, m_size, 'Lbsp<-sLdT/' + lb.name)))
     lbsp_block = lb.offset
+    # the script value types' sizes (Blamite's Formats/Halo3/H3_Scripting.xml):
+    # an expression's 4-byte value holds one of them, big-endian on the 360
+    formats = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(plugins))), 'Blamite', 'Formats', 'Halo3',
+                           'H3_Scripting.xml')
+    script_sizes = {}
+    if os.path.exists(formats):
+        text = open(formats, encoding='utf-8-sig').read()
+        text = text[text.index('<valueTypes'):text.index('</valueTypes>')]
+        for op, size in re.findall(r'<type opcode="(0x[0-9A-Fa-f]+)" name="[^"]+" size="(\d+)"', text):
+            script_sizes[int(op, 16)] = int(size)
 
     with open(out, 'w') as f:
         f.write('/* h3_x360_tags.inc: written by tools/h3_x360_tables.py from the\n'
@@ -211,6 +221,9 @@ def main():
                 'retail layout, and Plugins/Halo3MCC, MCC\'s), offsets and sizes only. Do not edit. */\n\n'
                 % os.environ.get('ASSEMBLY_COMMIT', ''))
         f.write('#define H3X_SLDT_LIGHTMAP_BSPS 0x%X\n#define H3X_SLDT_LIGHTMAP_BSP_SIZE 0x%X\n\n' % (lbsp_block, lb.element_size))
+        n = max(script_sizes) + 1 if script_sizes else 1
+        f.write('/* the script value types\' sizes (H3_Scripting.xml) */\nstatic unsigned char const h3x_script_type_sizes[%d] =\n{\n\t%s\n};\n\n'
+                % (n, ', '.join(str(script_sizes.get(i, 4)) for i in range(n))))
         f.write('static struct h3x_field const h3x_fields[] =\n{\n')
         for r in t.fields:
             f.write('\t{0x%X, 0x%X, %d, 0x%X, %d},\n' % r)
