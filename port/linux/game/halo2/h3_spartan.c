@@ -781,35 +781,41 @@ H3_ALIGN static boolean image_plan_index(struct h3_cache *cache, long tag, long 
 			return FALSE;
 		}
 		resource_list = interleaved + 8 * (unsigned long)data[0x16];
-		/* (the second of a pair: its pixels' offset less the first's - the
-		last image's size field is not to be trusted: numbers_plate's 9's) */
+		/* (the second of a pair: its top level one 4 KB page on from the
+		first's - the pair's resource is the first's top level, the second's,
+		then the first's and the second's smaller levels, each its tiles (32
+		blocks a row) rounded up to 4 KB: numbers_plate's 32 x 32 DXT1 digits
+		at 0 and 0x1000, their small levels at 0x2000 and 0x3000; read from
+		the owner's construct.map). HALO_H3X_INTERLEAVE=offset: its offset
+		less the first's, as before (wrong for numbers_plate); x / y: its
+		blocks beside the first's in the same tiles */
 		if (data[0x17] && index > 0)
 		{
-			unsigned char before[0x30];
+			char const *mode = getenv("HALO_H3X_INTERLEAVE");
+			unsigned long side = mip_bytes((unsigned short)read16(data + 0xC), 4, 4) == mip_bytes((unsigned short)read16(data + 0xC), 1, 1) ? 4 : 1;
+			unsigned long block_bytes = mip_bytes((unsigned short)read16(data + 0xC), side, side);
+			unsigned long blocks_high = ((unsigned short)read16(data + 6) + side - 1) / side;
+			unsigned long blocks_wide = ((unsigned short)read16(data + 4) + side - 1) / side;
 
-			if (!h3_cache_read(cache, images + 0x38 * (unsigned long)(index - 1), 0x30, before) ||
-				read32(data + 0x18) <= read32(before + 0x18))
+			interleave_skip = ((((blocks_wide + 31) & ~31UL) * blocks_high * block_bytes) + 0xFFF) & ~0xFFFUL;
+			if (mode && !strcmp(mode, "offset"))
 			{
-				return FALSE;
-			}
-			interleave_skip = read32(data + 0x18) - read32(before + 0x18);
-			/* (HALO_H3X_INTERLEAVE: x / y - its blocks beside the first's in
-			the same tiles, the resource read from its start; else its own
-			bytes after the first's) */
-			{
-				char const *mode = getenv("HALO_H3X_INTERLEAVE");
+				unsigned char before[0x30];
 
-				if (mode && (mode[0] == 'x' || mode[0] == 'y'))
+				if (!h3_cache_read(cache, images + 0x38 * (unsigned long)(index - 1), 0x30, before) ||
+					read32(data + 0x18) <= read32(before + 0x18))
 				{
-					unsigned long side = mip_bytes((unsigned short)read16(data + 0xC), 4, 4) == mip_bytes((unsigned short)read16(data + 0xC), 1, 1) ? 4 : 1;
-					unsigned long blocks = ((unsigned short)read16(data + (mode[0] == 'x' ? 4 : 6)) + side - 1) / side;
-
-					interleave_skip = 0;
-					if (mode[0] == 'x')
-						interleave_x = (unsigned char)blocks;
-					else
-						interleave_y = (unsigned char)blocks;
+					return FALSE;
 				}
+				interleave_skip = read32(data + 0x18) - read32(before + 0x18);
+			}
+			else if (mode && (mode[0] == 'x' || mode[0] == 'y'))
+			{
+				interleave_skip = 0;
+				if (mode[0] == 'x')
+					interleave_x = (unsigned char)blocks_wide;
+				else
+					interleave_y = (unsigned char)blocks_high;
 			}
 		}
 		index = 0;
