@@ -313,12 +313,13 @@ static long view_between_tick_by_thread[2] = { -2, -2 };
 #define interpolation_rendering interpolation_rendering_by_thread[halo_epoch_on_mutator()]
 #define interpolation_fraction interpolation_fraction_by_thread[halo_epoch_on_mutator()]
 #define view_between_tick view_between_tick_by_thread[halo_epoch_on_mutator()]
+#ifdef HALO_PORT_RAGDOLLS
+static boolean frame_ragdolls_by_thread[2];
+#define frame_ragdolls frame_ragdolls_by_thread[halo_epoch_on_mutator()]
+#endif
 #else
 static long interpolation_frame;
 static boolean interpolation_rendering;
-/* a cut the game made since each local player's camera's last snapshot
-(render_interpolation_camera_cut) */
-static boolean camera_cuts_pending[MAXIMUM_LOCAL_PLAYERS];
 #ifdef HALO_PORT_RAGDOLLS
 /* between render_interpolation_frame_begin and _end, whether between ticks or
 not: a ragdoll is kept, and dead bodies may be drawn as their ragdolls lie */
@@ -331,6 +332,9 @@ at 60, not one frame a tick) */
 static long view_between_tick = -2;
 #endif
 #endif
+/* a cut the game made since each local player's camera's last snapshot
+(render_interpolation_camera_cut) */
+static boolean camera_cuts_pending[MAXIMUM_LOCAL_PLAYERS];
 
 /* ---------- blending */
 
