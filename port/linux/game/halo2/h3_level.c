@@ -7523,6 +7523,8 @@ H3_ALIGN static void bitmap_untile(struct bitmap const *b, unsigned char *p)
 	if (!h3x_untile(tiled, b->size, p, (b->width + side - 1) / side, (b->height + side - 1) / side, block,
 		block == 4 && side == 1 ? 4 : 2))
 	{
+		platform_log("h3 level: %s: its 360 tiles could not be untiled (%ux%u format %u, %lu bytes): black", b->path, b->width,
+			b->height, b->format, b->size);
 		memset(p, 0, linear);
 	}
 	free(tiled);
@@ -9408,8 +9410,29 @@ H3_ALIGN static void request_done(void *context, struct h3_page_request *r)
 			double sum[3] = { 0.0, 0.0, 0.0 };
 			long n, count = (long)(r->size / 20);
 
+			/* (an Xbox 360 map's are in this order already - four bytes a
+			word, the exponent last, not a big-endian word -, but their
+			three colour bytes are signed, -127..127 (MCC's 0..255 for -1..1:
+			read as MCC's, the 360's first coefficient came out negative and
+			the instances drawn as objects black, High Ground's bunkers),
+			and in the other order (R G B where MCC's are B G R: read as
+			MCC's, High Ground's olive paint, hb_metal_painted_olive, came out
+			teal): made MCC's */
 			if (h3_x360)
-				h3x_swap32(r->out, r->size);
+			{
+				unsigned long b;
+
+				for (b = 0; b + 3 < r->size; b += 4)
+				{
+					unsigned char first = r->out[b];
+
+					r->out[b] = r->out[b + 2];
+					r->out[b + 2] = first;
+					r->out[b] ^= 0x80;
+					r->out[b + 1] ^= 0x80;
+					r->out[b + 2] ^= 0x80;
+				}
+			}
 			free(v->sh);
 			v->sh = malloc((unsigned long)count * 15 * sizeof(float));
 			for (n = 0; n < count; n++)

@@ -546,6 +546,9 @@ H3X_ALIGN void h3x_swap_vertices(short declaration, short stride, unsigned char 
 				on Guardian each axis of a mesh's positions spans 0..65535) */
 			}
 			break;
+		case 6: /* per-vertex light: five words of four bytes, the
+			exponent last, in the same byte order on both */
+			break;
 		case 4: /* lightmap coordinates: 2 x 16 bits */
 			h3x_swap16(v, (unsigned long)stride);
 			break;
