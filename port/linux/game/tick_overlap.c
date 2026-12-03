@@ -619,6 +619,42 @@ int halo_epoch_compaction_pending(struct memory_pool *pool)
 	return 0;
 }
 
+static struct
+{
+	int on;
+	unsigned long count;
+	unsigned long long began, move_us, bytes;
+} compaction_stats = { -1 };
+
+void halo_epoch_compaction_stats_begin(struct memory_pool *pool, void *first_moved)
+{
+	if (compaction_stats.on < 0)
+	{
+		const char *setting = getenv("HALO_COMPACT_STATS");
+
+		compaction_stats.on = setting && atoi(setting) != 0;
+	}
+	if (!compaction_stats.on)
+		return;
+	compaction_stats.began = tick_overlap_now_us();
+	compaction_stats.bytes += (unsigned long long)((char *)pool->base_address + pool->size - (char *)first_moved) -
+		(unsigned long long)pool->free_size;
+}
+
+void halo_epoch_compaction_stats_end(struct memory_pool *pool)
+{
+	(void)pool;
+	if (compaction_stats.on <= 0)
+		return;
+	compaction_stats.move_us += tick_overlap_now_us() - compaction_stats.began;
+	if (++compaction_stats.count % 300 == 0)
+	{
+		platform_log("pool compactions (300 that moved): %.2f ms each, about %.0f KB from the first moved block on",
+			compaction_stats.move_us / 300000.0, compaction_stats.bytes / 300.0 / 1024.0);
+		compaction_stats.move_us = compaction_stats.bytes = 0;
+	}
+}
+
 void halo_epoch_compactions_settle(void)
 {
 	while (pending_compaction_count)

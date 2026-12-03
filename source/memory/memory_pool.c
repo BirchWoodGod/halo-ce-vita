@@ -306,8 +306,21 @@ static void memory_pool_compact_now(
 
 #ifdef HALO_CONSOLE_TICK_OVERLAP
 	/* port: (it moves what the render reads: once the render is done,
-	tick_overlap.h) */
+	tick_overlap.h) - when a block is to move: a pool with no gaps moves
+	nothing, and nothing then waits */
+	for (block = pool->first_block, destination = pool->base_address; block; block = block->next_block)
+	{
+		if ((byte *)block != destination)
+			break;
+		destination = (byte *)block+block->size;
+	}
+	if (!block)
+	{
+		memory_pool_verify(pool);
+		return;
+	}
 	halo_epoch_compaction_defer(pool);
+	halo_epoch_compaction_stats_begin(pool, block);
 #endif
 	block = pool->first_block;
 	if (block)
@@ -334,6 +347,9 @@ static void memory_pool_compact_now(
 		previous_block->next_block = NULL;
 		pool->last_block = previous_block;
 	}
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+	halo_epoch_compaction_stats_end(pool);
+#endif
 	memory_pool_verify(pool);
 	return;
 }

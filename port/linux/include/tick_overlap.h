@@ -209,6 +209,10 @@ int halo_epoch_compaction_pend(struct memory_pool *pool);
 int halo_epoch_compaction_pending(struct memory_pool *pool);
 void halo_epoch_compactions_settle(void);
 void halo_epoch_pool_compact_now(struct memory_pool *pool);
+/* (memory_pool.c, debug HALO_COMPACT_STATS=1) a compaction's moves timed:
+ from its first block that moves */
+void halo_epoch_compaction_stats_begin(struct memory_pool *pool, void *first_moved);
+void halo_epoch_compaction_stats_end(struct memory_pool *pool);
 /* memory_pool.c: a block released by its header (the join's deferred frees) */
 void memory_pool_block_release(struct memory_pool *pool, void *block);
 
