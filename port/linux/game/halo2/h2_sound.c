@@ -2477,6 +2477,7 @@ void h2_sounds_map_loaded(
 
 	if (h2_sound_globals.loaded || h2_sound_globals.arena)
 		h2_sounds_unloaded();
+	h2_sounds_released();
 	memset(&caches, 0, sizeof(caches));
 	if (!map_name || !directory || !setting("HALO_H2_SOUND", 1) || !config_boolean("audio.enabled") ||
 		!h2_level_is_halo2_map(directory, map_name))
@@ -3786,6 +3787,23 @@ static void h2_sound_classes_halo2(boolean halo2)
 	}
 }
 
+/* (the tables a level that went had: kept until the sound cache has let go
+of their permutations - sound_cache_close, after h2_sounds_unloaded, reads
+each cached permutation it deletes -, then freed by h2_sounds_released) */
+static struct
+{
+	byte *arena;
+	unsigned long bytes;
+} h2_sound_retired;
+
+void h2_sounds_released(void)
+{
+	if (h2_sound_retired.arena)
+		h2_level_window_free(h2_sound_retired.arena, h2_sound_retired.bytes);
+	h2_sound_retired.arena = NULL;
+	h2_sound_retired.bytes = 0;
+}
+
 void h2_sounds_unloaded(void)
 {
 	if (!h2_sound_globals.loaded && !h2_sound_globals.arena)
@@ -3796,8 +3814,9 @@ void h2_sounds_unloaded(void)
 	if (h2_voice.gestalt)
 		h2_gestalt_close(h2_voice.gestalt);
 	memset(&h2_voice, 0, sizeof(h2_voice));
-	if (h2_sound_globals.arena)
-		h2_level_window_free(h2_sound_globals.arena, h2_sound_globals.arena_bytes);
+	h2_sounds_released();
+	h2_sound_retired.arena = h2_sound_globals.arena;
+	h2_sound_retired.bytes = h2_sound_globals.arena_bytes;
 	h2_sound_globals.arena = NULL;
 	h2_sound_globals.arena_bytes = 0;
 	h2_sound_globals.sources = NULL;

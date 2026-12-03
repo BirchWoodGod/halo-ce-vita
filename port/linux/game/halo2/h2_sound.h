@@ -83,6 +83,9 @@ void h2_sounds_map_loaded(
 	char const *map_name);
 /* The level goes: the sound decoding stopped, the tables freed. */
 void h2_sounds_unloaded(void);
+/* the tables of the level that went, freed once the sound cache has let go
+of their permutations (halo2_mode.c, after sound_cache_close) */
+void h2_sounds_released(void);
 
 /* ---------- the hooks: Halo 2's ambience, machines and announcer lines */
 
