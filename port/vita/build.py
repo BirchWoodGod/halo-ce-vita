@@ -371,6 +371,9 @@ FRAME_SPLIT_WRAPPED = (
 # A9. Its arithmetic is the same either way; the sound the game hands it is
 # its own buffers' and the game's structures, naturally aligned
 ALIGNED_PLATFORM_SOURCES = {"dsound_sdl.c"}
+# --vita-frame-split funcs: the game's directories timed function by function
+FRAME_SPLIT_FUNCS_DIRS = ("source/render/", "source/rasterizer/", "source/models/", "source/structures/",
+                          "source/interface/", "source/effects/", "source/objects/", "source/math/")
 DEVICE_SOURCES = {
     "d3d8_gxm.c", "vita_textures.c", "nv2a_psh_cg.c", "nv2a_vsh_cg.c", "blend_constant.c", "dynamic_resolution.c",
     "fill_stats.c",
@@ -410,7 +413,7 @@ def add_arguments(parser: Any) -> None:
     parser.add_argument("--vita-aligned", choices=["none", "hot"], default="none",
                         help="hot: the game's hot directories compiled without -fmax-type-align=1 (VITA_ALIGNED_DIRS); "
                              "none (the default): every game unit assumes nothing aligned")
-    parser.add_argument("--vita-frame-split", nargs="?", const="device", choices=["steps", "device", "objects"],
+    parser.add_argument("--vita-frame-split", nargs="?", const="device", choices=["steps", "device", "objects", "funcs"],
                         help="a test build that times the game thread's steps (steps), and the Direct3D device's "
                              "part of them (device, the default; its timing slows the device), or the steps and what "
                              "the tick's objects_update calls (objects; its timing slows the tick) "
@@ -623,6 +626,10 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         if (getattr(sln.args, "vita_aligned", "none") == "hot" and name.startswith(VITA_ALIGNED_DIRS) and
                 name not in VITA_ALIGNED_EXCEPTIONS):
             cflags = cflags.replace(" -fmax-type-align=1 ", " ")
+        # (--vita-frame-split funcs: the render's units timed function by
+        # function on the game thread, platform/vita_frame_split.c)
+        if getattr(sln.args, "vita_frame_split", None) == "funcs" and name.startswith(FRAME_SPLIT_FUNCS_DIRS):
+            cflags += " -finstrument-functions-after-inlining"
         add(override_of(source), "vita_cc", cflags)
     for source in sorted((game / LINUX_GAME).glob("*.c")):
         add(override_of(source), "vita_cc", game_cflags)
@@ -703,9 +710,12 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         if source.name == "vita_frame_split.c" and not frame_split:
             continue
         instrument = (" -finstrument-functions-after-inlining"
-                      if getattr(sln.args, "vita_frame_split", None) == "device" and source.name in DEVICE_SOURCES else "")
+                      if getattr(sln.args, "vita_frame_split", None) in ("device", "funcs") and source.name in DEVICE_SOURCES
+                      else "")
         if source.name == "vita_frame_split.c" and getattr(sln.args, "vita_frame_split", None) == "objects":
             instrument += " -DVITA_FRAME_SPLIT_OBJECTS"
+        if source.name == "vita_frame_split.c" and getattr(sln.args, "vita_frame_split", None) == "funcs":
+            instrument += " -DVITA_FRAME_SPLIT_FUNCS"
         add(source, "vita_cc", f"{platform_cflags} -I{_quote(port_dir / 'host')} "
                                f"-include {_quote(port_dir / 'include' / 'vita_xgpu_game.h')} "
                                f"-include {_quote(port_dir / 'include' / 'vita_glue.h')}{instrument}")

@@ -154,6 +154,9 @@ static const char *const split_names[NUMBER_OF_SPLITS] = {
 	"find_objects", "render_model", "model_draw", "first_person_draw", "widgets",
 };
 
+#ifdef VITA_FRAME_SPLIT_FUNCS
+static void vita_frame_split_funcs_report(unsigned long frames) __attribute__((no_instrument_function));
+#endif
 static int split_enabled = -1;
 static unsigned long split_period;
 static unsigned long game_thread;
@@ -476,6 +479,9 @@ static void split_report(void)
 
 	vita_host_threads_report(frames);
 	vita_host_thread_times_report(frames);
+#ifdef VITA_FRAME_SPLIT_FUNCS
+	vita_frame_split_funcs_report(frames);
+#endif
 
 	memset(split_us_by_thread, 0, sizeof(split_us_by_thread));
 	memset(split_calls_by_thread, 0, sizeof(split_calls_by_thread));
@@ -535,12 +541,79 @@ void __wrap_render_frame_present(void const *index, void *bitmap)
 void __cyg_profile_func_enter(void *function, void *site) __attribute__((no_instrument_function));
 void __cyg_profile_func_exit(void *function, void *site) __attribute__((no_instrument_function));
 
+#ifdef VITA_FRAME_SPLIT_FUNCS
+/* (--vita-frame-split funcs) every instrumented function's own time on the
+game thread (its time less its instrumented callees'), by address; the top
+40 logged with each report ("funcs:"), with this function's own address to
+place the program's text (vita_frame_split_funcs_report) */
+#define FUNC_SLOTS 4096
+#define FUNC_DEPTH 256
+static struct { void *function; unsigned long long self_us; unsigned long calls; } func_table[FUNC_SLOTS];
+static struct { void *function; unsigned long long entered, children; } func_stack[FUNC_DEPTH];
+static int func_depth;
+
+static void func_add(void *function, unsigned long long self) __attribute__((no_instrument_function));
+static void func_add(void *function, unsigned long long self)
+{
+	unsigned long slot = ((unsigned long)function >> 1) % FUNC_SLOTS, probe;
+
+	for (probe = 0; probe < FUNC_SLOTS; probe++, slot = (slot + 1) % FUNC_SLOTS)
+		if (func_table[slot].function == function || !func_table[slot].function)
+		{
+			func_table[slot].function = function;
+			func_table[slot].self_us += self;
+			func_table[slot].calls++;
+			return;
+		}
+}
+
+static void vita_frame_split_funcs_report(unsigned long frames) __attribute__((no_instrument_function));
+static void vita_frame_split_funcs_report(unsigned long frames)
+{
+	char line[1600];
+	int n, shown;
+	unsigned long index;
+	static int taken[FUNC_SLOTS];
+
+	n = snprintf(line, sizeof(line), "funcs: base %p, us/frame self (calls/frame):", (void *)vita_frame_split_funcs_report);
+	memset(taken, 0, sizeof(taken));
+	for (shown = 0; shown < 40; shown++)
+	{
+		unsigned long best = FUNC_SLOTS;
+
+		for (index = 0; index < FUNC_SLOTS; index++)
+			if (func_table[index].function && !taken[index] &&
+				(best == FUNC_SLOTS || func_table[index].self_us > func_table[best].self_us))
+				best = index;
+		if (best == FUNC_SLOTS)
+			break;
+		taken[best] = 1;
+		n += snprintf(line + n, sizeof(line) - n, " %p:%.0f(%.0f)", func_table[best].function,
+			(double)func_table[best].self_us / frames, (double)func_table[best].calls / frames);
+		if (n > (int)sizeof(line) - 40)
+			break;
+	}
+	vita_host_log(line);
+	memset(func_table, 0, sizeof(func_table));
+}
+#endif
+
 void __cyg_profile_func_enter(void *function, void *site)
 {
 	(void)function;
 	(void)site;
 	if (split_enabled <= 0 || vita_host_thread_id() != game_thread)
 		return;
+#ifdef VITA_FRAME_SPLIT_FUNCS
+	if (func_depth < FUNC_DEPTH)
+	{
+		func_stack[func_depth].function = function;
+		func_stack[func_depth].entered = vita_host_time_us();
+		func_stack[func_depth].children = 0;
+	}
+	func_depth++;
+	return;
+#endif
 	if (d3d_depth++ == 0)
 	{
 		d3d_entered = vita_host_time_us();
@@ -552,6 +625,19 @@ void __cyg_profile_func_exit(void *function, void *site)
 {
 	(void)function;
 	(void)site;
+#ifdef VITA_FRAME_SPLIT_FUNCS
+	if (split_enabled <= 0 || vita_host_thread_id() != game_thread || func_depth <= 0)
+		return;
+	if (--func_depth < FUNC_DEPTH)
+	{
+		unsigned long long spent = vita_host_time_us() - func_stack[func_depth].entered;
+
+		func_add(func_stack[func_depth].function, spent - func_stack[func_depth].children);
+		if (func_depth > 0 && func_depth - 1 < FUNC_DEPTH)
+			func_stack[func_depth - 1].children += spent;
+	}
+	return;
+#endif
 	if (split_enabled <= 0 || vita_host_thread_id() != game_thread || d3d_depth <= 0)
 		return;
 	if (--d3d_depth == 0)
