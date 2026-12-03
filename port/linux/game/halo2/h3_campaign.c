@@ -2496,6 +2496,8 @@ static void parts_deferred_place(void)
 		s->spawned = ai_scripting_living_count((long)s->encounter);
 		h3s.placed_total += s->spawned;
 		run_event("place", "%s (placed before) is in this BSP: %d", s->name, (int)s->spawned);
+		if (s->objective != s->first_objective)
+			squad_migrate(s - h3s.squads, s->objective, "placed under it");
 		platform_log("h3 campaign: %s, placed by the scripts before its BSP %ld came in, placed: %d of them (encounter %d)", s->name,
 			installed, (int)s->spawned, (int)s->encounter);
 	}
@@ -2534,6 +2536,8 @@ static void ai_act(short kind, unsigned long value, char const *script_name)
 			s->spawned = ai_scripting_living_count((long)s->encounter);
 			h3s.placed_total += s->spawned;
 			run_event("place", "%s places %s: %d", script_name, s->name, (int)s->spawned);
+			if (s->objective != s->first_objective)
+				squad_migrate(s - h3s.squads, s->objective, "placed under it");
 			platform_log("h3 campaign: %s places %s: %d of them (encounter %d) at tick %ld", script_name, s->name, (int)s->spawned,
 				(int)s->encounter, h3s.clock);
 		}
@@ -2828,6 +2832,8 @@ static void arrival_place(void)
 			s->created = TRUE;
 			s->spawned = ai_scripting_living_count((long)s->encounter);
 			run_event("place", "%s (placed before) is in this BSP: %d", s->name, (int)s->spawned);
+			if (s->objective != s->first_objective)
+				squad_migrate(s - h3s.squads, s->objective, "placed under it");
 			platform_log("h3 campaign: %s, placed by the scripts before, is in this BSP: %d of them (encounter %d)", s->name,
 				(int)s->spawned, (int)s->encounter);
 		}
