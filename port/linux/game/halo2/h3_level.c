@@ -12938,6 +12938,75 @@ of Halo 3's angles, which instance_angles gives back) */
 			free(placed);
 		}
 	}
+	/* the kinds with collision out of the light fixtures' palette: this
+	engine's bipeds pass through light fixtures (collisions.h's
+	_collision_test_for_bipeds_living_flags: scenery and machines, no light
+	fixtures), so an instanced floor placed as one does not hold the player -
+	Guardian's first spawn stands on instance 11's slab, a light fixture's
+	kind, and fell through it. Each light fixture's kind with collision is
+	traded for a scenery or machine kind without (not an equipment's, nor an
+	outside kind into the scenery palette); HALO_H3_LIGHT_FIXTURE_COLLISION=0
+	as before */
+	if (!(getenv("HALO_H3_LIGHT_FIXTURE_COLLISION") && !atoi(getenv("HALO_H3_LIGHT_FIXTURE_COLLISION"))))
+	{
+		long traded = 0, stuck = 0, j;
+
+		for (i = MAXIMUM_OBJECT_PALETTE; i < 2 * MAXIMUM_OBJECT_PALETTE && i < build->slot_count; i++)
+		{
+			long key = build->slot_key[i], other = NONE;
+
+			if (!key_collision(build, &build->keys[key]))
+				continue;
+			for (j = 0; j < build->slot_count && other == NONE; j++)
+			{
+				struct object_key const *k2 = &build->keys[build->slot_key[j]];
+
+				if (j >= MAXIMUM_OBJECT_PALETTE && j < 2 * MAXIMUM_OBJECT_PALETTE)
+					continue;
+				if (key_collision(build, k2) || k2->equipment || (j < MAXIMUM_OBJECT_PALETTE && build->keys[key].outside))
+					continue;
+				other = j;
+			}
+			/* (none to trade: a new machine's slot, while the machines'
+			palette has room, a kind of nothing - no model, no collision, never
+			placed - holding its light fixture's slot) */
+			if (other == NONE && build->slot_count < 3 * MAXIMUM_OBJECT_PALETTE)
+			{
+				struct object_key *grown = realloc(build->keys, (build->key_count + 1) * sizeof(*grown));
+
+				if (grown)
+				{
+					long empty = build->key_count++;
+
+					build->keys = grown;
+					memset(&build->keys[empty], 0, sizeof(*grown));
+					build->keys[empty].definition = NONE;
+					build->keys[empty].scale = scale_key(1.0f);
+					build->keys[empty].model = NONE;
+					build->keys[empty].prop = NONE;
+					build->keys[empty].slot = i;
+					build->slot_key[i] = empty;
+					build->slot_key[build->slot_count] = key;
+					build->keys[key].slot = build->slot_count++;
+					traded++;
+					continue;
+				}
+			}
+			if (other == NONE)
+			{
+				stuck++;
+				continue;
+			}
+			j = build->slot_key[other];
+			build->slot_key[other] = key;
+			build->slot_key[i] = j;
+			build->keys[key].slot = other;
+			build->keys[j].slot = i;
+			traded++;
+		}
+		platform_log("h3 level: objects: %ld kinds with collision moved out of the light fixtures' palette (%ld left there: no room)",
+			traded, stuck);
+	}
 	{
 		long collision_only = 0, collision_placements = 0;
 
@@ -12948,6 +13017,22 @@ of Halo 3's angles, which instance_angles gives back) */
 		}
 		platform_log("h3 level: objects: %ld slots of %d; %ld collision-only kinds (%ld placements) without one",
 			build->slot_count, 3 * MAXIMUM_OBJECT_PALETTE, collision_only, collision_placements);
+	}
+	/* (HALO_H3_KEY_LOG=1: each instanced geometry definition's object - its
+	slot, model, collision and whether it lies outside the leaves) */
+	if (getenv("HALO_H3_KEY_LOG"))
+	{
+		for (i = 0; i < build->key_count; i++)
+		{
+			struct collision_bsp const *c = key_collision(build, &build->keys[i]);
+
+			if (build->keys[i].definition < 0)
+				continue;
+			platform_log("h3 key %ld: definition %d scale %ld uses %ld slot %ld model %ld outside %d collision %ld nodes %ld surfaces centre %.1f %.1f %.1f radius %.1f",
+				i, build->keys[i].definition, build->keys[i].scale, build->keys[i].uses, build->keys[i].slot, build->keys[i].model,
+				build->keys[i].outside, c ? c->counts[0] : 0L, c ? c->counts[5] : 0L,
+				build->keys[i].centre[0], build->keys[i].centre[1], build->keys[i].centre[2], build->keys[i].radius);
+		}
 	}
 	for (i = 0; i < build->key_count; i++)
 	{

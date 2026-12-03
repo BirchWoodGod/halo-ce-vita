@@ -540,28 +540,10 @@ H3X_ALIGN void h3x_swap_vertices(short declaration, short stride, unsigned char 
 		case 3: /* skinned: the same, then its nodes and weights */
 			if (stride >= 12)
 			{
-				int k;
-
 				h3x_swap16(v, 12);
 				h3x_swap32(v + 12, (unsigned long)stride - 12);
-				/* (the 360's position and texture coordinates are signed
-				16-bit fractions of the mesh's bounds, -1..1; MCC's, which
-				h3_level.c reads, unsigned, 0..1) */
-				for (k = 0; k < 6; k++)
-				{
-					if (k == 3)
-						continue;
-					{
-						long value = (short)(v[2 * k] | (v[2 * k + 1] << 8)) + 32768L;
-
-						if (value > 65535)
-							value = 65535;
-						if (value < 0)
-							value = 0;
-						v[2 * k] = (unsigned char)value;
-						v[2 * k + 1] = (unsigned char)(value >> 8);
-					}
-				}
+				/* (unsigned 16-bit fractions of the mesh's bounds, as MCC's:
+				on Guardian each axis of a mesh's positions spans 0..65535) */
 			}
 			break;
 		case 4: /* lightmap coordinates: 2 x 16 bits */
