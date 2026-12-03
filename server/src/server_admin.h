@@ -69,6 +69,14 @@ changed (0: not yet, or not a Custom Edition player) */
 boolean server_ce_player(long machine_index, long controller_index, unsigned long *address);
 boolean server_ce_tell(long machine_index, long controller_index, char const *text);
 unsigned long server_ce_input_time(long machine_index, long controller_index);
+/* a game type's settings as Custom Edition 1.0.10's servers report them
+for its server list's Rules panel (the status keys player_flags and
+game_flags), as Custom Edition players are shown the game: a game type they
+aren't shown as it is, as Slayer (server_ce.c) */
+struct game_variant;
+struct game_variant_options;
+void server_ce_status_flags(struct game_variant const *variant, struct game_variant_options const *options,
+	char *player_flags, int size, unsigned long *game_flags);
 /* whether any Custom Edition player has a seat (server_ce.c) */
 boolean server_ce_players_present(void);
 /* Halo Custom Edition 1.0.10's join wire answered on the same port */

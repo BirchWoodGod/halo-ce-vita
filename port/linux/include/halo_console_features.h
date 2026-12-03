@@ -394,6 +394,26 @@ HALO_CONSOLE_COLLISION_CACHES
 	table found again and logs a difference (debug.txt). The desktop
 	builds read the tags, test every ray in full and walk the lists until
 	they opt in. From Lord BirchWood's Vita port
+HALO_CONSOLE_SAFE_SAVES
+	the saves quicker and safer (#1563): crc_checksum_buffer takes
+	eight bytes a step through eight tables (slicing-by-8 of the same
+	CRC-32, with the same results: source/memory/crc.c, 8 KB of tables),
+	for a campaign save's checksum over the whole game state at every
+	resume and every Save and Quit (about 5 times faster). And a profile
+	written whole or not at all, as on the desktop (HALO_PORT_SAFE_SAVES,
+	halo_port_features.h), on a console with the shared file layer (not
+	the original Xbox, whose files are the XDK's): where a rename never
+	replaces a file (the Vita's), the old file goes first and a stop
+	between leaves the new one's whole .tmp, which the profiles' listing
+	puts back (port/linux/src/xbox_files.c, saved_game_files.c). And the
+	profiles held in memory as last read or written, 8 of them, forgotten
+	when the saved game files' list changes or a write fails, with the
+	menus' z:\lastprof.txt, lastmpvr.txt and lastmpmp.txt: a look at a
+	profile was an open, a read and a close of its file on the game
+	thread, behind any other write to the card (source/saved games/
+	player_profile.c, saved_game_files.c). The desktop builds keep the
+	byte at a time and read the files each time until they opt in. From
+	Lord BirchWood's Vita port
 HALO_CONSOLE_RENDER_CACHES
 	what the renderer made again every frame from a map's own data, kept
 	once made, with the same results: a BSP lens flare marker's direction,
@@ -403,14 +423,24 @@ HALO_CONSOLE_RENDER_CACHES
 	From Lord BirchWood's Vita port
 HALO_CONSOLE_FILL_SAVERS
 	fewer pixels shaded for the same picture, on a GPU whose fill sets the
-	frame rate: the dynamic lights' and the object shadows' passes over the
+	frame rate. The dynamic lights' and the object shadows' passes over the
 	structure clipped to the screen rectangle of the volume they can change
 	(rasterizer_screen_box, source/rasterizer/xbox/
-	rasterizer_xbox_environment.c and rasterizer_xbox_shadows.c, #1556).
-	The renderer clips them (halo_d3d_scissor: the OpenGL renderer's in
-	port/linux/src/d3d8_gl.c, or the port's own). The consoles on the
-	OpenGL layer; the desktop builds draw the passes whole until they opt
-	in. From Lord BirchWood's Vita port
+	rasterizer_xbox_environment.c and rasterizer_xbox_shadows.c, #1556): the
+	renderer clips them (halo_d3d_scissor). And the sky drawn right after
+	the opaque scene, only on the pixels the scene left uncoloured (a
+	stencil bit the game doesn't use marks the ones it colours), so only the
+	pixels nothing covers are shaded (render_window, source/render/render.c,
+	#1555): the renderer draws it so (halo_d3d_sky_late and
+	halo_d3d_sky_late_supported); without it, and in mirrors, the sky is
+	drawn first as before. Inside the first-person weapon's screen box (its
+	transparent parts, blended over the sky among the opaque scene:
+	first_person_weapon_screen_box) the sky is still drawn first (a map
+	without compressed vertices: the whole screen while the weapon is
+	shown). Both in the OpenGL renderer's port/linux/src/d3d8_gl.c, or the
+	port's own. The consoles on the OpenGL layer; the desktop builds draw
+	the passes whole and the sky first until they opt in. From Lord
+	BirchWood's Vita port
 HALO_CONSOLE_XBOX_MAP_SIZES
 	a console that plays the Xbox's own maps only (no Custom Edition or
 	Halo PC maps): tables the desktop builds size for those maps are sized
@@ -546,6 +576,7 @@ compile lines: source/cseries/xbox_address.h).
 #define HALO_CONSOLE_LIGHT_LIMITS 1
 #define HALO_CONSOLE_DECODE_IN_MIXER 1
 #define HALO_CONSOLE_RENDER_CACHES 1
+#define HALO_CONSOLE_SAFE_SAVES 1
 #endif
 
 #ifdef HALO_WIIU_CONSOLE
@@ -570,6 +601,7 @@ compile lines: source/cseries/xbox_address.h).
 #define HALO_CONSOLE_COLLISION_CACHES 1
 #define HALO_CONSOLE_DECODE_IN_MIXER 1
 #define HALO_CONSOLE_RENDER_CACHES 1
+#define HALO_CONSOLE_SAFE_SAVES 1
 #endif
 
 /* (xbox_address.h read first, with the window at its default: the units
@@ -604,6 +636,7 @@ would disagree about where the heap starts) */
 #define HALO_CONSOLE_MARKER_LOOKUPS 1
 #define HALO_CONSOLE_COLLISION_CACHES 1
 #define HALO_CONSOLE_RENDER_CACHES 1
+#define HALO_CONSOLE_SAFE_SAVES 1
 #endif
 
 #if !defined(HALO_XBOX_CONSOLE) || defined(HALO_CONSOLE_ANAMORPHIC_SCREEN)
@@ -657,6 +690,7 @@ larger maps take a campaign map's there as well) */
 #define HALO_CONSOLE_COLLISION_CACHES 1
 #define HALO_CONSOLE_DECODE_IN_MIXER 1
 #define HALO_CONSOLE_RENDER_CACHES 1
+#define HALO_CONSOLE_SAFE_SAVES 1
 /* (its shadow maps: 512x512 at most, beside the screen in its 10 MB of EDRAM;
 d3d8_gl.c) */
 #define HALO_CONSOLE_SHADOW_MAP_MAXIMUM 512

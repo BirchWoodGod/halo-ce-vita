@@ -317,9 +317,10 @@ extern long timeout_for_endgame_sound;
 
 static struct race_globals race_globals = { 0 };
 
-#ifdef HALO_SERVER
+#if defined(HALO_SERVER) || defined(HALO_LUA)
 /* port: Race's state as Custom Edition's clients are told it
-(server/src/server_ce.c): each player's first flag and laps' flags (by
+(server/src/server_ce.c), and as mods' Lua scripts read Halo PC's
+(port/linux/game/lua_twiddlings.c): each player's first flag and laps' flags (by
 absolute player index), each team's laps, the flags of a whole lap and
 the rally flag */
 void game_engine_race_get_state(

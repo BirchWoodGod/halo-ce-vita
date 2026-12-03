@@ -16,6 +16,9 @@
 # that image yourself.
 # --no-restart installs the image and the service without restarting it, to
 # restart once nobody is playing (sudo systemctl restart halo-dedicated).
+# The halo-dedicated service is enabled only the first time it is installed:
+# once it is disabled on the host (a retired server), an update leaves it
+# disabled and never starts it.
 set -eu
 image=halo-dedicated
 restart=true
@@ -70,6 +73,12 @@ if [ "$image" != halo-dedicated ]; then
 fi
 # (the settings are kept once there: edit them on the host)
 ssh "$host" 'test -f /opt/halo-dedicated/dedicated.env' || scp "$here/dedicated.env" "$host:/opt/halo-dedicated/"
+# (enabled only on a host that has no service yet: a disabled one stays so)
+if ssh "$host" 'test -f /etc/systemd/system/halo-dedicated.service'; then
+	first=false
+else
+	first=true
+fi
 # (and the further servers' template, deploy-instance.sh's, which runs the
 # same image: its servers take it as they restart)
 # (through a folder of this run's own on the host, made by mktemp: no name
@@ -81,8 +90,17 @@ esac
 scp "$here/halo-dedicated.service" "$here/halo-dedicated@.service" "$host:$remote_folder/"
 ssh "$host" 'sudo install -o root -g root -m 644 '"$remote_folder"'/halo-dedicated.service '"$remote_folder"'/halo-dedicated@.service /etc/systemd/system/ \
 	&& rm -rf '"$remote_folder"' \
-	&& sudo systemctl daemon-reload \
-	&& sudo systemctl enable halo-dedicated'
+	&& sudo systemctl daemon-reload'
+if [ "$first" = true ]; then
+	ssh "$host" 'sudo systemctl enable halo-dedicated'
+fi
+case "$(ssh "$host" 'systemctl is-enabled halo-dedicated' || true)" in
+enabled | enabled-runtime) ;;
+*)
+	echo "deploy.sh: skipped disabled halo-dedicated"
+	exit 0
+	;;
+esac
 if [ "$restart" = true ]; then
 	ssh "$host" 'sudo systemctl restart halo-dedicated'
 else

@@ -21,7 +21,7 @@ object's memory does) and moves the Halo PC offset onto this game's:
     its part on both, so they move by the difference of the two sizes, and
     the block offsets an object holds are given as Halo PC's;
   - a player is the Xbox's up to its statistics, which Halo PC has 4 bytes
-    later.
+    later; its ping (0xDC) is the network's measure of it, read alone.
 A Halo PC field this game does not have (the network state, Halo PC's own
 additions) reads 0 and is not written, logged once by object type and offset.
 
@@ -63,6 +63,7 @@ SPDX-License-Identifier: GPL-3.0-only
 
 #include "lua_internal.h"
 #include "lua_twiddlings.h"
+#include "network_distributed.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -90,6 +91,8 @@ address; in the others, their pointer) */
 pointer, and the pointer */
 #define PC_OBJECT_TABLE_POINTER_OPERAND 0x00401194u
 #define PC_OBJECT_TABLE_POINTER 0x007FB710u
+/* a Halo PC player's ping */
+#define PC_PLAYER_PING_OFFSET 0xDC
 /* its header (a data array, as this game's) and its elements: 0x0C bytes,
 the object's address at 0x8 */
 #define PC_DATA_ARRAY_HEADER_SIZE 0x38u
@@ -389,6 +392,19 @@ static boolean twiddlings_player_access(
 				((byte *)value)[offset - pc_offset] = 0xFF;
 			}
 		}
+		return TRUE;
+	}
+	/* Halo PC's ping (milliseconds, Chimera's player.hpp): the network's
+	measure of this player, 0 for none (the host's own, a game that isn't a
+	network game's). Read alone */
+	if (pc_offset >= PC_PLAYER_PING_OFFSET && pc_offset + size <= PC_PLAYER_PING_OFFSET + sizeof(unsigned int))
+	{
+		long ping = distributed_player_ping((short)absolute_index);
+		unsigned int milliseconds = ping == NONE ? 0 : (unsigned int)ping;
+
+		if (write)
+			return FALSE;
+		memcpy(value, (byte const *)&milliseconds + (pc_offset - PC_PLAYER_PING_OFFSET), size);
 		return TRUE;
 	}
 	range = twiddlings_range_at(twiddlings_player_ranges, (short)NUMBEROF(twiddlings_player_ranges), 0, pc_offset,

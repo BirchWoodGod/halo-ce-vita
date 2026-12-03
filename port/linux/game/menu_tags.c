@@ -2854,10 +2854,12 @@ System Link's list ends with a DIRECT IP row, and X opens it too: the
 Custom Edition menus' DIRECT IP screen, a game joined by its address
 (port/linux/game/direct_join.c). X's prompt, "X =DIRECT IP"
 (chupathingy/prompts.xml), sits left of CREATE GAME's in the screen's
-button bar. A handler and a child are added to the Xbox's screen as it
-loads; the Xbox menus keep it as it is (display.menus "xbox"). The handler
-goes where the screen's Y (CREATE GAME) is handled. The row is the list's
-code, for the list pc_menus_direct_ip_list names: its text and place
+button bar where the list has no DIRECT IP row (where it has, the row says
+it, and a fourth prompt ran off a 4:3 screen with the keyboard's key caps).
+A handler, and that child, are added to the Xbox's screen as it loads; the
+Xbox menus keep it as it is (display.menus "xbox"). The handler goes where
+the screen's Y (CREATE GAME) is handled. The row is the list's code, for
+the list pc_menus_direct_ip_list names: its text and place
 (ui_widget_game_data_input_functions.c, server_list_menu_update) and its A
 (ui_widget_event_handler_functions.c). */
 
@@ -2883,6 +2885,20 @@ static boolean handles_event(struct ui_widget_definition const *definition, shor
 	for (index = 0; index < definition->event_handlers.count; index++)
 	{
 		if (handlers[index].event_type == event_type)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* definition's handler of event_type opens the widget widget_tag */
+static boolean handler_opens(struct ui_widget_definition const *definition, short event_type, long widget_tag)
+{
+	struct ui_widget_event_handler_reference const *handlers = xbox_pointer(definition->event_handlers.address);
+	long index;
+
+	for (index = 0; index < definition->event_handlers.count; index++)
+	{
+		if (handlers[index].event_type == event_type && handlers[index].widget_tag.index == widget_tag)
 			return TRUE;
 	}
 	return FALSE;
@@ -2934,11 +2950,8 @@ static void system_link_direct_ip_patch(void)
 		menu_tags.system_link_direct_ip_screen = direct_ip;
 	}
 	/* (added already: this map's tags were patched) */
-	for (index = 0; index < screen->child_widgets.count; index++)
-	{
-		if (children[index].widget_tag.index == prompt)
-			return;
-	}
+	if (handler_opens(handler_owner, SYSTEM_LINK_EVENT_X, direct_ip))
+		return;
 	/* "Looking for games..." a row lower, under the DIRECT IP row, which is
 	the list's first while no game is found */
 	if (menu_tags.system_link_direct_ip && handler_owner->extended_description_widget.index != NONE)
@@ -2962,8 +2975,7 @@ static void system_link_direct_ip_patch(void)
 	}
 	handlers = xbox_pointer(handler_owner->event_handlers.address);
 	grown_handlers = allocate((handler_owner->event_handlers.count + 1) * (long)sizeof(*grown_handlers));
-	grown_children = allocate((screen->child_widgets.count + 1) * (long)sizeof(*grown_children));
-	if (!grown_handlers || !grown_children)
+	if (!grown_handlers)
 		return;
 	if (handler_owner->event_handlers.count)
 		memcpy(grown_handlers, handlers, handler_owner->event_handlers.count * sizeof(*grown_handlers));
@@ -2978,6 +2990,15 @@ static void system_link_direct_ip_patch(void)
 	}
 	handler_owner->event_handlers.address = XBOX_ADDRESS(grown_handlers);
 	handler_owner->event_handlers.count++;
+	/* (the prompt: only without the row) */
+	if (menu_tags.system_link_direct_ip)
+	{
+		platform_log("menus: System Link has DIRECT IP (its row and X)");
+		return;
+	}
+	grown_children = allocate((screen->child_widgets.count + 1) * (long)sizeof(*grown_children));
+	if (!grown_children)
+		return;
 	memcpy(grown_children, children, screen->child_widgets.count * sizeof(*grown_children));
 	{
 		struct ui_widget_child_reference *added = &grown_children[screen->child_widgets.count];
@@ -2990,7 +3011,7 @@ static void system_link_direct_ip_patch(void)
 	}
 	screen->child_widgets.address = XBOX_ADDRESS(grown_children);
 	screen->child_widgets.count++;
-	platform_log("menus: System Link has DIRECT IP (%s)", menu_tags.system_link_direct_ip ? "its row and X" : "X");
+	platform_log("menus: System Link has DIRECT IP (X and its prompt)");
 }
 
 /* System Link's list that ends with a DIRECT IP row (the Chupathingy menus'),
@@ -3953,6 +3974,22 @@ short pc_menu_text_key_cap(
 	(void)y1;
 	(void)alpha;
 	return 0;
+#endif
+}
+
+/* whether the key cap pc_menu_button_key_cap draws for a prompt's picture
+is the smaller one (the pause menu's and the questions', which sit in a
+panel: ui_widget.c keeps their line inside it) */
+boolean pc_menu_button_key_cap_small(
+	long bitmap_tag_index)
+{
+#ifdef HALO_GAME_BROWSER
+	float size = UI_PROMPT_BUTTON_SIZE;
+
+	return pc_menu_key_cap_button(bitmap_tag_index, &size) >= 0 && size == UI_PROMPT_BUTTON_SIZE_SMALL;
+#else
+	(void)bitmap_tag_index;
+	return FALSE;
 #endif
 }
 

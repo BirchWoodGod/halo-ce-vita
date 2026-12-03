@@ -1042,6 +1042,32 @@ int control_link_shared_bans_cache_open(const char *text, size_t length,
 	return 1;
 }
 
+int control_link_command_bans(const char *command)
+{
+	return !strncmp(command, "sv_ban", 6) && (command[6] == 0 || command[6] == ' ' || !strncmp(command + 6, "_account", 8));
+}
+
+int control_link_ban_allowed(struct control_link_ban_budget *budget, int64_t now)
+{
+	if (!budget->started || now < budget->time)
+	{
+		budget->started = 1;
+		budget->left = CONTROL_LINK_BANS_AT_ONCE;
+		budget->time = now;
+	}
+	while (budget->left < CONTROL_LINK_BANS_AT_ONCE && now - budget->time >= CONTROL_LINK_BAN_SECONDS)
+	{
+		budget->left++;
+		budget->time += CONTROL_LINK_BAN_SECONDS;
+	}
+	if (budget->left == CONTROL_LINK_BANS_AT_ONCE)
+		budget->time = now;
+	if (budget->left <= 0)
+		return 0;
+	budget->left--;
+	return 1;
+}
+
 int control_link_roles_fresh(int64_t heard, int64_t now, int hours)
 {
 	if (hours < 1)

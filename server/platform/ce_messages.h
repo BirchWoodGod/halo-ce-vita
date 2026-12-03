@@ -424,5 +424,10 @@ int ce_payload_end(struct ce_payload *payload);
 /* a free-for-all Slayer game's settings, as Custom Edition's own server
 sends them (name, map and players to fill in) */
 void ce_game_settings_slayer(struct ce_game_settings *settings);
+/* a game's settings as Custom Edition 1.0.10's servers put them in their
+status replies, for its server list's Rules panel: player_flags ("<n>,<n>":
+the universal settings, packed) and game_flags (the game type, 1 CTF to 5
+Race, and its own settings, packed) */
+void ce_status_flags(const struct ce_game_settings *settings, char *player_flags, int size, unsigned int *game_flags);
 
 #endif

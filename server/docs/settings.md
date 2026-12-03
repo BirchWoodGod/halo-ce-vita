@@ -59,7 +59,7 @@ the file.
 | `HALO_DEDICATED_LINK` | `true` | `false` turns the [link to the Chupathingy site](moderation.md#the-link-to-the-chupathingy-site-optional) off for good. Until `sv_link`, it does nothing either way. |
 | `HALO_DEDICATED_LINK_URL` | `HALO_NET_BROWSER` if set, else `https://stats.chupathingy.org` | The site the server links to (HTTPS). |
 | `HALO_DEDICATED_LINK_ROLE` | `admin` | The most a role from the site may be on this server: `admin` or `moderator`. |
-| `HALO_DEDICATED_LINK_ROLE_HOURS` | `24` | How long the site's roles hold without the site answering (1 to 720 hours), kept in `delta_roles.cache` across restarts ([moderation.md](moderation.md#who-can-moderate)). |
+| `HALO_DEDICATED_LINK_ROLE_HOURS` | `24` | How long the site's roles hold without the site answering (1 to 72 hours; more is taken as 72), kept in `delta_roles.cache` across restarts ([moderation.md](moderation.md#who-can-moderate)). |
 
 The settings file's keys (`sv_settings` lists them, with where each value
 comes from): `name`, `maximum_players`, `minimum_players`, `idle_limit`,
@@ -205,7 +205,8 @@ What works:
   Custom Edition client's game holds). Each of them is a machine of its own
   in the game, so the other players see them as any other player.
 - Weapon and grenade switching and zoom.
-- Weapons and equipment on the ground, picking them up and dropping them.
+- Weapons and equipment on the ground, picking them up and dropping them,
+  and their coming back on their spawns: an item no one took stays put.
 - Vehicles: getting in and out of seats, and driving.
 - A welcome line in their chat a minute into their first game (`ce_welcome`), and `sv_say`.
 - The end of a game and the next one: the scores come up on their screen,
@@ -213,6 +214,11 @@ What works:
   client reconnects, as it does on Custom Edition's own servers) and keep
   their place. They are let go when the next map is not a Custom Edition
   map, or when they don't come back within 45 seconds.
+- A join between games (the scores showing, the next map loading) is
+  answered as Custom Edition's own server answers it: their game shows
+  "Waiting for new game..." and the connection closes a few seconds later,
+  so they join again once the next game plays. On an empty server, their
+  player goes into the lobby and a game starts after a short countdown.
 - `sv_kick` and `sv_ban` (a ban is by their address). The bans, the limit
   on players from one address (`max_machines_per_address`) and the
   betrayal and AFK limits apply to them too: warnings go in their chat. The
@@ -226,10 +232,6 @@ Not yet:
   Edition client on our server (their messages are checked against
   captures of Custom Edition's own server).
 - Every player's ping shows as 0 on their scoreboard.
-- A join between games waits up to 12 seconds for the next one. On an
-  empty server, their player goes into the lobby and a game starts after a
-  short countdown.
-- Weapons and equipment coming back (respawning) on the ground.
 - Checked live only in part: a Chupathingy player in a vehicle as Custom
   Edition players see it, and swapping weapons.
 

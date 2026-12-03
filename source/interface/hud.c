@@ -127,6 +127,7 @@ symbols in this file:
 #include "units/unit_definitions.h"
 #include "units/units.h"
 #include "mcc_skulls.h" /* port: MCC's skulls on MCC maps */
+#include "lua_scripting.h" /* port: mods' Lua scripts (port/linux/game/lua_scripting.c) */
 
 /* ---------- constants */
 
@@ -1589,6 +1590,8 @@ void hud_draw_screen(
 		}
 
 		hud_messaging_update(render.local_player_index); HALO2({ extern void h2_script_text_draw(short local_player_index); h2_script_text_draw(render.local_player_index); })
+		/* port: mods' Lua scripts' draw_text (port/linux/game/lua_chimera_text.c) */
+		lua_scripting_draw_text(render.local_player_index);
 	}
 
 	rasterizer_hud_end();

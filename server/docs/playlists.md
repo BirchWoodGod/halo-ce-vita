@@ -74,7 +74,7 @@ so installing a map, `sv_playlist_use` or `sv_map` gets it going.
 
 **Xbox map packs** (community packs of Xbox maps, such as Halo CE+ X), each
 in its own `maps_<pack>/` folder beside `maps/`, go in as `<name>@<pack>`:
-Halo CE+'s maps are in `maps_cex/` and its Gothra is `wizard@cex`, whatever
+Halo CE+ Xbox's maps are in `maps_cex/` and its Gothra is `wizard@cex`, whatever
 retail map shares the file name:
 
 ```
@@ -85,7 +85,7 @@ bloodgulch@cex   ctf
 Copy the pack's `maps` folder (its `maplist.txt` too) into `maps_<pack>/`;
 the retail maps stay in `maps/`. Pack maps are Xbox maps, so any server
 plays them (32-bit or 64-bit, no Custom Edition files needed). The server's
-listing names each by its pack's name ("Gothra", Halo CE+), from the
+listing names each by its pack's name ("Gothra", Halo CE+ Xbox), from the
 library of known packs (`port/assets/maps`) or the pack's `maplist.txt`.
 Desktop players and Xbox consoles (Warthog) of a build with map packs join
 with the same version of the pack in their own `maps_<pack>`; a player

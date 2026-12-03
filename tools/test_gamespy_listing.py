@@ -141,6 +141,7 @@ def test_classic_query(server, query):
     assert keys["teamplay"] == "1"
     assert keys["gamevariant"] == "Team Slayer"
     assert keys["fraglimit"] == "50"
+    assert keys["player_flags"] == "1128271876,2" and keys["game_flags"] == "26"
     assert keys["bridge"] == "chupathingy"
     assert keys["bridge_version"] == "0.0.0-test"
     assert keys["chimera"] == "optional"
@@ -170,8 +171,29 @@ def test_qr2_query(server):
 
 
 def test_qr2_listed_keys_and_echo(server):
-    # (keys asked for by number: the header alone, as the stock server answers)
-    assert server.query(b"\xfe\xfd\x00ABCD\x04hostname\x00\x00\x00") == b"\x00ABCD"
+    # (keys asked for by number, as Custom Edition's server browser asks: the
+    # values alone, in the query's order, as a Custom Edition 1.0.10 server
+    # answers; an unknown key's value is empty)
+    keys = bytes([1, 3, 4, 5, 6, 8, 10, 11, 19, 51, 54, 99])
+    reply = server.query(b"\xfe\xfd\x00ABCD" + bytes([len(keys)]) + keys + b"\x00\x00")
+    assert reply[:5] == b"\x00ABCD"
+    assert reply[5:].split(b"\x00")[:-1] == [
+        b"[C] Test Server", b"0.0.0-test", b"", b"xbox_bloodgulch", b"Slayer", b"3", b"16",
+        b"openplaying", b"0", b"1", b"0", b""]
+    # (the query a real Custom Edition 1.0.10 client's INTERNET list sent, byte
+    # for byte: hostname, gamever, numplayers, maxplayers, mapname, gametype,
+    # password, dedicated, game_classic, teamplay)
+    reply = server.query(bytes.fromhex("fefd00c907b9010a0103080a05061333360c0000"))
+    assert reply == (b"\x00\xc9\x07\xb9\x01[C] Test Server\x000.0.0-test\x003\x0016\x00xbox_bloodgulch\x00Slayer\x00"
+                     b"0\x001\x000\x001\x00")
+    # (and the players' numbers, a 2-byte count first; the teams' count: none)
+    reply = server.query(b"\xfe\xfd\x00ABCD\x01\x08\x02\x15\x18\x01\x1c")
+    assert reply == b"\x00ABCD3\x00\x00\x03Player1\x00\x00Player2\x0021\x00Player3\x0022\x00\x00\x00"
+    # (the Rules panel's keys by number: player_flags, game_flags)
+    assert server.query(b"\xfe\xfd\x00ABCD\x02\x34\x35\x00\x00") == b"\x00ABCD1128271876,2\x0026\x00"
+    # (a list cut short: no answer)
+    with pytest.raises(socket.timeout):
+        server.query(b"\xfe\xfd\x00ABCD\x04hostname\x00\x00\x00", timeout=0.3)
     # (the echo a LAN browser broadcasts)
     assert server.query(b"\xfe\xfd\x02\x00\x00\x00\x00\x00") == b"\x05\x00\x00\x00\x00\x00"
 
@@ -282,3 +304,13 @@ def test_encipher_matches_capture():
     # (a challenge from the real master (Custom Edition's, 20 characters):
     # its last group short, zero-filled and written whole, no '=')
     assert challenge_response(b"xSG7Cm6qc0632b5a08fe") == b"7yDP+7El21rL4jMZbxpiOCJ9sZ4A"
+
+
+def test_rules_panel_flags_match_capture(harness):
+    # (Custom Edition 1.0.10's own server, its built-in Slayer, answered a
+    # status query with player_flags 1128271876,2 and game_flags 26)
+    out = subprocess.run([str(harness), "statusflags"], capture_output=True, text=True, check=True).stdout.split("\n")
+    assert out[0] == "1128271876,2 26"
+    first = int(out[1].split(",")[0])
+    # (friendly fire off clears bits 25 and 26; team balance sets bit 29)
+    assert first == (1128271876 & ~(3 << 25)) | (1 << 29)

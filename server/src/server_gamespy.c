@@ -26,6 +26,7 @@ server's own.
 #include "cseries.h"
 #include "cseries/cseries_windows.h"
 #include "cseries/errors.h"
+#include "game/game.h"
 #include "game/game_engine.h"
 #include "networking/network_game_globals.h"
 #include "networking/network_game_manager.h"
@@ -144,6 +145,8 @@ static void gather(
 	struct network_game_server *server = global_network_game_server_get();
 	struct network_game *game = server ? network_game_server_get_game(server) : NULL;
 	struct game_variant const *variant;
+	static struct game_variant resolved;
+	static struct game_variant_options options;
 	long count;
 	long index;
 
@@ -157,8 +160,6 @@ static void gather(
 	/* (the game type of the entry played, or next in the lobby; else the
 	network game's) */
 	{
-		static struct game_variant resolved;
-		static struct game_variant_options options;
 		char problem[160];
 
 		variant = NULL;
@@ -186,6 +187,14 @@ static void gather(
 			snprintf(status->gamevariant, sizeof(status->gamevariant), "%s", server_status.variant);
 		status->teamplay = variant->universal_variant.teams ? 1 : 0;
 		status->fraglimit = (int)variant->universal_variant.score_to_win;
+		/* (the settings, packed for Custom Edition's Rules panel) */
+		{
+			unsigned long game_flags;
+
+			server_ce_status_flags(variant, variant == &resolved ? &options : game_variant_options_get(),
+				status->player_flags, sizeof(status->player_flags), &game_flags);
+			status->game_flags = (int)game_flags;
+		}
 	}
 	if (game)
 	{

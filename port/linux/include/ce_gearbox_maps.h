@@ -47,6 +47,7 @@ enum ce_look
 #define ce_gearbox_maps_clear() ((void)0)
 #define ce_gearbox_maps_select(map_name, cache_version, tags_checksum) ((void)0)
 #define ce_gearbox_map_relies_on(look) ((void)(look), FALSE)
+#define ce_gearbox_maps_loads() 0UL
 #else
 
 /* The map being loaded: none on the list until ce_gearbox_maps_select
@@ -61,6 +62,10 @@ void ce_gearbox_maps_select(char const *map_name, long cache_version, unsigned l
 /* whether the map loaded relies on Halo PC's behavior `look` (enum
 ce_look): FALSE for any map not on the list */
 boolean ce_gearbox_map_relies_on(short look);
+
+/* the maps loaded so far (each ce_gearbox_maps_clear counts one, from 1):
+for something said once for each map */
+unsigned long ce_gearbox_maps_loads(void);
 #endif
 
 #endif

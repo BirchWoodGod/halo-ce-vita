@@ -945,6 +945,7 @@ void lua_scripting_map_load(
 void lua_scripting_map_unload(
 	void)
 {
+	lua_chimera_text_clear();
 	if (lua_script_count)
 		lua_close_kind(_lua_script_map);
 }
@@ -976,6 +977,8 @@ void lua_scripting_tick(
 void lua_scripting_preframe(
 	void)
 {
+	/* (draw_text's texts last a frame: the scripts ask again in this one) */
+	lua_chimera_text_clear();
 	if (lua_script_count)
 		lua_chimera_api_call(_lua_callback_preframe);
 }

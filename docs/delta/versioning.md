@@ -817,8 +817,9 @@ the newest version a Delta client's
 HELLO says it reads (the table's newest fact past 38), so that our hosts send
 it that version's record, the largest shield effects value a client takes,
 and which unknown kinds are expected (a kind neither the build nor the table
-knows is dropped too, and said in the log once a game, as the sign of a
-change the table has not caught up with). The table only adds: nothing in it
+knows is dropped too, and said in the log, once a game from a client and
+once a run from a host, as the sign of a change the table has not caught up
+with). The table only adds: nothing in it
 can make a build read past a buffer, shrink what it reads, or handle a kind
 it handles differently, and a layout the host doesn't actually have ends the
 join cleanly rather than playing on.

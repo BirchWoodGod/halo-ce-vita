@@ -2144,13 +2144,32 @@ static void test_roles_cache(int rounds)
 	CHECK(control_link_roles_cache_open(text, (size_t)length, secret, &back, &heard));
 	CHECK(!control_link_roles_cache_open(text, (size_t)length - 3, secret, &back, &heard));
 	CHECK(control_link_roles_cache_text(&poll, 1791168674, secret, text, 400) < 0);
-	/* (fresh for the hours given, 1 to 30 days; a time to come is not) */
+	/* (fresh for the hours given, 1 to 3 days; a time to come is not) */
+	/* (the site's bans: a few at once, then one a minute) */
+	{
+		struct control_link_ban_budget budget;
+		int count;
+
+		memset(&budget, 0, sizeof(budget));
+		for (count = 0; count < CONTROL_LINK_BANS_AT_ONCE; count++)
+			CHECK(control_link_ban_allowed(&budget, 5000));
+		CHECK(!control_link_ban_allowed(&budget, 5000));
+		CHECK(!control_link_ban_allowed(&budget, 5059));
+		CHECK(control_link_ban_allowed(&budget, 5060));
+		CHECK(!control_link_ban_allowed(&budget, 5061));
+		CHECK(control_link_ban_allowed(&budget, 5000 + 60 * 30));
+		CHECK(control_link_command_bans("sv_ban 3 1d"));
+		CHECK(control_link_command_bans("sv_ban_account abc"));
+		CHECK(!control_link_command_bans("sv_banlist"));
+		CHECK(!control_link_command_bans("sv_kick 3"));
+	}
 	CHECK(control_link_roles_fresh(1000000, 1000000 + 23 * 3600, 24));
 	CHECK(!control_link_roles_fresh(1000000, 1000000 + 24 * 3600, 24));
 	CHECK(!control_link_roles_fresh(1000000, 1000000 + 3600, 0));
 	CHECK(control_link_roles_fresh(1000000, 1000000 + 3599, 0));
-	CHECK(control_link_roles_fresh(1000000, 1000000 + 40 * 86400 - 3600, 100000) == 0);
-	CHECK(control_link_roles_fresh(1000000, 1000000 + 29 * 86400, 100000));
+	CHECK(control_link_roles_fresh(1000000, 1000000 + 4 * 86400, 100000) == 0);
+	CHECK(control_link_roles_fresh(1000000, 1000000 + 3 * 86400, 100000) == 0);
+	CHECK(control_link_roles_fresh(1000000, 1000000 + 3 * 86400 - 3600, 100000));
 	CHECK(!control_link_roles_fresh(1000000 + 3600, 1000000, 24));
 	CHECK(!control_link_roles_fresh(0, 1000000, 24));
 	for (index = 0; index < rounds; index++)

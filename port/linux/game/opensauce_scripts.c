@@ -88,6 +88,7 @@ blur ones, of the types Halo PC's and OpenSauce's scripts give them
 #include "stubbs_functions.h"
 #include "network_coop.h"
 #include "networking/network_game_globals.h"
+#include "hs/hs_scenario_definitions.h"
 #include "game/game_engine.h"
 #include "physics/physics.h"
 #include "saved games/game_state.h"
@@ -335,7 +336,14 @@ static struct opensauce_script_function opensauce_script_functions[] =
 };
 
 /* (Halo PC's network globals, at haloce.exe 1.0.10's starting values, and
-OpenSauce's motion blur's) */
+OpenSauce's own at its starting values: ScriptLibrary.inl and
+ScriptLibrary.Fixups.inl. Two are honored, read with
+opensauce_script_global_boolean: ai_transforms_enabled, by the actor
+variant transforms a unit's damage starts (opensauce_transforms.c), and
+pp_internal_post_processes_enabled, by the map's post-processing effects
+(opensauce_postprocess.c). The rest keep what a script sets: the effects,
+shader extensions and G-buffer they turn on or off aren't drawn here, and
+the radiosity ones are OpenSauce's editor's) */
 static struct opensauce_script_global const opensauce_script_globals[] =
 {
 	{ "speed_hack_log_level", _hs_type_long_integer, 0 },
@@ -355,6 +363,23 @@ static struct opensauce_script_global const opensauce_script_globals[] =
 	{ "use_super_remote_players_action_update", _hs_type_boolean, 1 },
 	{ "pp_motion_blur_enabled", _hs_type_boolean, 0 },
 	{ "pp_motion_blur_amount", _hs_type_real, 0 },
+	{ "ai_transforms_enabled", _hs_type_boolean, 1 },
+	{ "pp_external_post_processes_enabled", _hs_type_boolean, 1 },
+	{ "pp_internal_post_processes_enabled", _hs_type_boolean, 1 },
+	{ "pp_fxaa_enabled", _hs_type_boolean, 0 },
+	{ "rasterizer_rt_display", _hs_type_short_integer, 0 },
+	{ "rasterizer_gbuffer_enabled", _hs_type_boolean, 1 },
+	{ "rasterizer_model_normal_mapping", _hs_type_boolean, 1 },
+	{ "rasterizer_model_detail_normal_mapping", _hs_type_boolean, 1 },
+	{ "rasterizer_model_specular_lights", _hs_type_boolean, 1 },
+	{ "rasterizer_model_specular_map", _hs_type_boolean, 1 },
+	{ "rasterizer_environment_dlm_diffuse", _hs_type_boolean, 1 },
+	{ "rasterizer_environment_dlm_specular", _hs_type_boolean, 1 },
+	{ "rasterizer_effect_depth_fade", _hs_type_boolean, 1 },
+	{ "radiosity_quality", _hs_type_short_integer, 0 },
+	{ "radiosity_step_count", _hs_type_short_integer, 0 },
+	{ "radiosity_lines", _hs_type_boolean, 0 },
+	{ "radiosity_normals", _hs_type_boolean, 0 },
 };
 
 /* port: Halo PC's script globals the Xbox's engine has none of, which any
@@ -2051,6 +2076,33 @@ short opensauce_script_global_find(
 		}
 	}
 	return NONE;
+}
+
+/* (hs_runtime.c's: its globals' values, the external ones' first, then the
+scenario's, then these) */
+extern struct data_array *hs_global_data;
+extern short const hs_external_global_count;
+
+boolean opensauce_script_global_boolean(
+	char const *name,
+	boolean otherwise)
+{
+	struct hs_global_datum_value
+	{
+		short identifier;
+		short unused;
+		long value;
+	} *datum;
+	struct scenario *scenario;
+	short index = opensauce_script_global_find(name);
+
+	if (index == NONE || index >= opensauce_script_global_count_own() || !hs_global_data ||
+		global_scenario_index == NONE || !(scenario = global_scenario_get()) || scenario->hs_globals.count < 0)
+	{
+		return otherwise;
+	}
+	datum = datum_try_and_get(hs_global_data, hs_external_global_count + scenario->hs_globals.count + index);
+	return datum ? *HS_SLOT(boolean, &datum->value) != FALSE : otherwise;
 }
 
 short opensauce_script_global_type(

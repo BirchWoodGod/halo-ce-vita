@@ -5,7 +5,9 @@ audio.hit_sounds' tone where the map's globals have no "ting" (the Xbox's
 maps' end before it: game_engine_multiplayer_sounds.c). In order:
 1. the ting of the player's own Custom Edition sounds.map (where this map's
    family finds it: map_family_resource), its resource
-   sound\sfx\impulse\ting\ting;
+   sound\sfx\impulse\ting\ting, else of Halo PC retail's own sounds.map
+   in maps_pc (map_family_halo_pc_resource), its samples
+   sound\sfx\impulse\ting\ting__0__0;
 2. the sound file audio.hit_sound_file names (a WAV of 16-bit PCM, or Ogg
    Vorbis; a name alone is a file in data/sounds beside the maps folder) of
    any length: its first 2 seconds, and no more of the file read than they
@@ -116,10 +118,10 @@ static boolean tone_make(const unsigned char *data, struct hit_sound_samples con
 	return FALSE;
 }
 
-/* the ting of Custom Edition's sounds.map, if the player has it */
-static boolean ting_load(void)
+/* the ting of the sounds.map at path: Custom Edition's (the tag's resource,
+then its samples) or Halo PC retail's (its samples alone) */
+static boolean ting_load_from(const char *path)
 {
-	char path[256];
 	unsigned char header_bytes[CONTENT_RESOURCE_HEADER_SIZE];
 	struct content_resource_header header;
 	struct content_resource_entry *entries = NULL;
@@ -129,8 +131,6 @@ static boolean ting_load(void)
 	boolean made = FALSE;
 	HANDLE file;
 
-	if (!map_family_resource("sounds", path, sizeof(path)))
-		return FALSE;
 	file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
 	if (file == INVALID_HANDLE_VALUE)
 		return FALSE;
@@ -161,8 +161,14 @@ static boolean ting_load(void)
 		unsigned char resource[HIT_SOUND_SOUND_SIZE + 4 * HIT_SOUND_PITCH_RANGE_SIZE + HIT_SOUND_PERMUTATION_SIZE];
 		unsigned long length = entry->size < sizeof(resource) ? entry->size : (unsigned long)sizeof(resource);
 
-		if (entry->path_offset >= paths_size || !hit_sound_ting_path(paths + entry->path_offset) ||
-			entry->offset > file_size || entry->size > file_size - entry->offset ||
+		if (entry->path_offset >= paths_size || entry->offset > file_size || entry->size > file_size - entry->offset)
+			continue;
+		if (hit_sound_halo_pc_ting_path(paths + entry->path_offset))
+		{
+			if (!hit_sound_halo_pc_samples(entry->offset, entry->size, &samples))
+				continue;
+		}
+		else if (!hit_sound_ting_path(paths + entry->path_offset) ||
 			!file_read(file, entry->offset, resource, length) || !hit_sound_ce_samples(resource, length, &samples) ||
 			samples.offset > file_size || samples.size > file_size - samples.offset)
 		{
@@ -182,6 +188,17 @@ done:
 	memory_release(paths);
 	CloseHandle(file);
 	return made;
+}
+
+/* the ting of the player's own Custom Edition sounds.map, else of Halo PC
+retail's (maps_pc) */
+static boolean ting_load(void)
+{
+	char path[256];
+
+	if (map_family_resource("sounds", path, sizeof(path)) && ting_load_from(path))
+		return TRUE;
+	return map_family_halo_pc_resource("sounds", path, sizeof(path)) && ting_load_from(path);
 }
 
 /* the player's own sound file (audio.hit_sound_file) */

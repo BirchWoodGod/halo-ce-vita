@@ -157,6 +157,8 @@ static struct
 	/* the commands for the main thread */
 	struct control_link_command commands[MAXIMUM_PENDING];
 	int command_count;
+	/* the bans the site may still send now */
+	struct control_link_ban_budget ban_budget;
 	/* their answers, for the next poll */
 	struct
 	{
@@ -1012,10 +1014,16 @@ void server_link_begin(void)
 		char *end;
 		long value = strtol(hours, &end, 10);
 
-		if (*end || value < 1 || value > CONTROL_LINK_ROLES_HOURS_MAXIMUM)
+		if (*end || value < 1)
 		{
 			platform_log("Delta Control: HALO_DEDICATED_LINK_ROLE_HOURS is a number of hours from 1 to %d; %d it is",
 				(int)CONTROL_LINK_ROLES_HOURS_MAXIMUM, (int)CONTROL_LINK_ROLES_HOURS_DEFAULT);
+		}
+		else if (value > CONTROL_LINK_ROLES_HOURS_MAXIMUM)
+		{
+			link_state.roles_hours = CONTROL_LINK_ROLES_HOURS_MAXIMUM;
+			platform_log("Delta Control: HALO_DEDICATED_LINK_ROLE_HOURS is at most %d hours; %d it is",
+				(int)CONTROL_LINK_ROLES_HOURS_MAXIMUM, (int)CONTROL_LINK_ROLES_HOURS_MAXIMUM);
 		}
 		else
 			link_state.roles_hours = (int)value;
@@ -1183,7 +1191,10 @@ int server_link_next_command(char *line, int line_size, char *handle, int handle
 		memmove(&link_state.commands[0], &link_state.commands[1],
 			(size_t)(link_state.command_count - 1) * sizeof(link_state.commands[0]));
 		link_state.command_count--;
-		if (!control_link_command_line(command.command, command.reason, line, (size_t)line_size, &why))
+		if (!control_link_command_line(command.command, command.reason, line, (size_t)line_size, &why) ||
+			(control_link_command_bans(command.command) &&
+			!control_link_ban_allowed(&link_state.ban_budget, now_seconds()) &&
+			(why = "too many bans from the site at once; try again in a minute")))
 		{
 			/* (refused here: answered so, and audited) */
 			if (link_state.result_count < MAXIMUM_PENDING)

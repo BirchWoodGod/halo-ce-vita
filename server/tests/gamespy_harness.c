@@ -8,6 +8,8 @@ the masters the last heartbeat). Its notices go to standard output.
 
   gamespy_harness <port> <masters> <gamever> <players> [joins]
   gamespy_harness map <map>     (the map's name as Custom Edition has it)
+  gamespy_harness statusflags   (the Rules panel's status keys for Custom
+                                 Edition's built-in Slayer, and a team one)
   gamespy_harness spawn         (a player's first spawn, as hex)
   gamespy_harness keepalive     (the server's keep-alive payload, as hex)
   gamespy_harness settings      (a game settings payload, as hex: the one
@@ -101,6 +103,24 @@ int main(int argc, char **argv)
 				update.update_id, update.ticks, update.control_flags, update.yaw, update.pitch, update.throttle,
 				update.primary_trigger, update.weapon, update.grenade, update.zoom);
 		}
+		return 0;
+	}
+	if (argc == 2 && !strcmp(argv[1], "statusflags"))
+	{
+		struct ce_game_settings settings;
+		char flags[32];
+		unsigned int game_flags;
+
+		/* (Custom Edition's built-in Slayer, as its server sends it) */
+		ce_game_settings_slayer(&settings);
+		ce_status_flags(&settings, flags, sizeof(flags), &game_flags);
+		printf("%s %u\n", flags, game_flags);
+		/* (and its Team Slayer: teams, team balance on, friendly fire off) */
+		settings.universal[0] = 1;
+		settings.universal[20] = 0;
+		settings.universal[22] = 1;
+		ce_status_flags(&settings, flags, sizeof(flags), &game_flags);
+		printf("%s %u\n", flags, game_flags);
 		return 0;
 	}
 	if (argc == 2 && !strcmp(argv[1], "direction"))
@@ -480,6 +500,8 @@ int main(int argc, char **argv)
 	status.maxplayers = 16;
 	status.teamplay = 1;
 	status.fraglimit = 50;
+	snprintf(status.player_flags, sizeof(status.player_flags), "1128271876,2");
+	status.game_flags = 26;
 	status.playing = 1;
 	players = atoi(argv[4]);
 	if (players > GAMESPY_MAXIMUM_PLAYERS + 4)

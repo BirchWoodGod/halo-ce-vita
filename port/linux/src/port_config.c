@@ -1460,7 +1460,7 @@ static const struct config_setting config_settings[] =
 		"debug.txt always has every line." },
 	{ "game.pack_menus", _config_string, "\"\"", "HALO_PACK_MENUS", _environment_value, _platform_all | _platform_xbox,
 		"Play with a map pack's own menus, named by the pack's folder. \"cex\"\n"
-		"uses maps_cex/ui.map, the menus of Halo CE+. Leave it empty for the\n"
+		"uses maps_cex/ui.map, the menus of Halo CE+ Xbox. Leave it empty for the\n"
 		"game's own menus. Restart Chupathingy after a change." },
 	{ "game.downloaded_maps", _config_string, "\"\"", "HALO_DOWNLOADED_MAPS", _environment_value,
 		_platform_all | _platform_server,
@@ -1869,7 +1869,7 @@ static const struct config_setting config_settings[] =
 	{ "launcher.default_mode", _config_string, "\"vanilla\"", "HALO_LAUNCHER_DEFAULT_MODE", _environment_value,
 		_platform_desktop,
 		"The way to play when launcher.mode_choice is \"default\": \"vanilla\",\n"
-		"or a pack's id like \"cex\" for Halo CE+." },
+		"or a pack's id like \"cex\" for Halo CE+ Xbox." },
 
 #ifndef HALO_CONSOLE_NO_UPDATER
 	/* ---- update */

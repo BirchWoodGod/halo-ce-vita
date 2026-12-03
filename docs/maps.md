@@ -37,7 +37,7 @@ each time whether to send your `config.toml` too. Addresses are taken out first.
 Discord with your report.
 
 **Play** lists the ways you can play: Vanilla Halo, and each map pack that has its own menus (a `maps_<pack>` folder
-with its `ui.map`, such as Halo CE+ in `maps_cex`). Stubbs the Zombie is there too, as an early test, if you put
+with its `ui.map`, such as Halo CE+ Xbox in `maps_cex`). Stubbs the Zombie is there too, as an early test, if you put
 your own Stubbs Xbox maps in `maps_stubbs`. Once you have more than one, the game asks once whether to pick
 each time or always play the one you have. **Start in this mode** changes that later, and X makes the selected mode
 the default. `--play` starts the default mode without asking, and `--mode cex` (or `--mode vanilla`) starts that one.
@@ -329,22 +329,22 @@ confused with the retail ones:
 
 | Folder | Pack | Played online as |
 | --- | --- | --- |
-| `maps_cex` (also `maps_ceplus`, `maps_ce+`) | Halo CE+ | `<name>@cex` (`bloodgulch@cex`) |
+| `maps_cex` (also `maps_ceplus`, `maps_ce+`) | Halo CE+ Xbox | `<name>@cex` (`bloodgulch@cex`) |
 | `maps_<name>` | any other pack | `<file>@<name>` |
 
 To install a pack, copy the contents of the pack's `maps` folder, its
-`maplist.txt` included, into its folder: for Halo CE+, into `maps_cex`. Leave
+`maplist.txt` included, into its folder: for Halo CE+ Xbox, into `maps_cex`. Leave
 your retail maps in `maps`. Chupathingy doesn't host or ship pack files: get
 the pack from its release page. A pack isn't its folder's name: a map the
 library knows is its pack's in any `maps_*` folder, so players whose folders
 are called differently still play together.
 
 The pack's maps appear in the multiplayer map lists after the others, marked
-with the pack's tag ([CE+]) and named by the library of known packs
+with the pack's tag ([CE+X]) and named by the library of known packs
 ([port/assets/maps](../port/assets/maps/README.md)), by the pack's `maplist.txt`, or by their file names.
-Online they show as "Abyss" with a CE+ badge, and a player joins only with
+Online they show as "Abyss" with a CE+X badge, and a player joins only with
 the same version of the pack's map: one without it is told which pack and
-folder it needs ("This game uses Halo CE+'s Abyss (bloodgulch.map in
+folder it needs ("This game uses Halo CE+ Xbox's Abyss (bloodgulch.map in
 maps_cex)"). OpenCE and older Chupathingy builds can't join these games.
 
 Some packs' maps were built by another build of the Xbox's tools than the

@@ -38,6 +38,7 @@ collection or globals tag; every other map's stages return at once.
 #include "errors.h"
 #include "opensauce.h"
 #include "opensauce_postprocess.h"
+#include "opensauce_scripts.h"
 
 #ifdef OPENSAUCE_POSTPROCESS
 
@@ -1110,8 +1111,12 @@ void opensauce_postprocess_render_stage(int stage, struct render_frustum const *
 		int current = stages[index];
 		short instance_index;
 		boolean begun = FALSE;
+		/* (a script may turn the map's effects off, as OpenSauce's
+		pp_internal_post_processes_enabled does: the bloom stays) */
+		short instance_count = opensauce_script_global_boolean("pp_internal_post_processes_enabled", TRUE) ?
+			pp.instance_count : 0;
 
-		for (instance_index = 0; instance_index < pp.instance_count; instance_index++)
+		for (instance_index = 0; instance_index < instance_count; instance_index++)
 		{
 			struct pp_instance const *instance = &pp.instances[instance_index];
 

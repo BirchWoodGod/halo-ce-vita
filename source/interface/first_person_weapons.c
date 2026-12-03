@@ -691,6 +691,89 @@ void first_person_weapon_draw(
 	return;
 }
 
+#ifdef HALO_CONSOLE_FILL_SAVERS
+boolean model_screen_box_grow(long model_definition_index, real_matrix4x3 const *node_matrices, short node_count,
+	struct render_frustum const *frustum, real scale, boolean all_parts, real *box);
+real first_person_weapon_projection_scale(void);
+
+/* port: render_window's late sky (render.c, #1555): the screen box (x0, y0,
+x1, y1, the viewport's -1 to 1, y down) the first-person weapon's and hands'
+transparent parts (every part, while camouflaged) can be drawn in this
+frame, as first_person_weapon_draw draws them. Those parts are drawn among
+the opaque scene and blend over what is under them, the sky where nothing
+else is: render_window draws the sky first inside this box. FALSE: none
+drawn; the whole screen when it can't be told */
+boolean first_person_weapon_screen_box(
+	struct render_frustum const *frustum,
+	real *box)
+{
+	boolean any = FALSE;
+
+	box[0] = box[1] = 1.f;
+	box[2] = box[3] = -1.f;
+	if (render.local_player_index!=NONE && first_person_weapon_shown() &&
+		local_player_get_player_index(render.local_player_index)!=NONE)
+	{
+		struct first_person_weapon *first_person_weapon= first_person_weapon_get(render.local_player_index);
+		long unit_index= player_get(local_player_get_player_index(render.local_player_index))->unit_index;
+
+		if (unit_index!=NONE &&
+			first_person_weapon->visible &&
+			first_person_weapon->unit_index!=NONE &&
+			first_person_weapon->weapon_index!=NONE)
+		{
+			struct unit_datum *unit= unit_get(unit_index);
+			struct weapon_datum *weapon= weapon_get(first_person_weapon->weapon_index);
+			struct weapon_definition *weapon_definition= weapon_definition_get(weapon->definition_index);
+			long animations= weapon_definition->weapon.interface_definition.first_person_animations.index;
+
+			if (animations!=NONE)
+			{
+				struct real_matrix4x3 model_node_matrices[MAXIMUM_NODES_PER_ANIMATION];
+				struct game_globals_first_person_interface *first_person_interface=
+					TAG_BLOCK_GET_ELEMENT(&scenario_get_game_globals()->first_person_interface, 0,
+						struct game_globals_first_person_interface);
+				real camouflage_super_amount;
+				boolean all_parts= TEST_FLAG(unit->unit.flags, _unit_active_camouflaged_bit) ||
+					unit_get_drawn_camouflage(unit_index, &camouflage_super_amount)>0.0f;
+				real scale= first_person_weapon_projection_scale();
+				boolean known= TRUE;
+
+				if (first_person_weapon->weapon_node_remapping_table_valid &&
+					weapon_definition->weapon.interface_definition.first_person_model.index!=NONE)
+				{
+					model_remap_node_matrices_to_match_animation_graph(
+						weapon_definition->weapon.interface_definition.first_person_model.index,
+						model_node_matrices, animations, first_person_weapon->node_matrices,
+						first_person_weapon->weapon_node_remapping_table);
+					known&= model_screen_box_grow(weapon_definition->weapon.interface_definition.first_person_model.index,
+						model_node_matrices, MAXIMUM_NODES_PER_ANIMATION, frustum, scale, all_parts, box);
+					any= TRUE;
+				}
+				if (first_person_weapon->hands_node_remapping_table_valid &&
+					first_person_interface->hands.index!=NONE)
+				{
+					model_remap_node_matrices_to_match_animation_graph(
+						first_person_interface->hands.index,
+						model_node_matrices, animations, first_person_weapon->node_matrices,
+						first_person_weapon->hands_node_remapping_table);
+					known&= model_screen_box_grow(first_person_interface->hands.index,
+						model_node_matrices, MAXIMUM_NODES_PER_ANIMATION, frustum, scale, all_parts, box);
+					any= TRUE;
+				}
+				if (any && !known)
+				{
+					box[0] = box[1] = -1.f;
+					box[2] = box[3] = 1.f;
+				}
+			}
+		}
+	}
+
+	return any && box[0]<=box[2] && box[1]<=box[3];
+}
+
+#endif
 short first_person_weapon_get_marker_by_name(
 	long weapon_index,
 	char const *name,

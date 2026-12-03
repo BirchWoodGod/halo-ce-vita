@@ -36,6 +36,11 @@ short opensauce_script_global_type(short index);
 char const *opensauce_script_global_name(short index);
 long opensauce_script_global_initial(short index);
 
+/* one of OpenSauce's boolean globals, as the map's scripts last set it
+(otherwise, where the map has none: not an OpenSauce map, or its scripts
+don't run) */
+boolean opensauce_script_global_boolean(char const *name, boolean otherwise);
+
 /* Halo PC's globals a map's scripts name (opensauce_scripts.c), counted
 with OpenSauce's: none taken, then while the map's scripts load, up to room
 of them taken as they are named (opensauce_script_global_find), then no more */
@@ -65,6 +70,11 @@ static __inline short opensauce_script_global_find(char const *name) { (void)nam
 static __inline short opensauce_script_global_type(short index) { (void)index; return 0; }
 static __inline char const *opensauce_script_global_name(short index) { (void)index; return ""; }
 static __inline long opensauce_script_global_initial(short index) { (void)index; return 0; }
+static __inline boolean opensauce_script_global_boolean(char const *name, boolean otherwise)
+{
+	(void)name;
+	return otherwise;
+}
 static __inline void opensauce_script_globals_reset(void) { }
 static __inline void opensauce_script_globals_collect(short room) { (void)room; }
 static __inline void opensauce_scripts_map_loaded(void) { }

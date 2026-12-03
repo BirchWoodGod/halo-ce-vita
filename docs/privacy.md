@@ -19,7 +19,7 @@ The full list of what the site keeps is on [stats.chupathingy.org/delta#tracked]
 
 ## Your internet address
 
-In an internet game, players' computers connect straight to each other, so they have to learn each other's addresses. Anyone who has a game's invite can find out the host's internet address. Games you host are public by default, and a public game's invite is listed for everyone, so anyone can find a public host's address. When you join a public game, anyone watching that game's invite can see your addresses too: your internet address and your address on your home network.
+In an internet game, players' computers connect straight to each other, so they have to learn each other's addresses. Anyone who has a game's invite can find out the host's internet address. Games you host are public by default, and a public game's invite is listed for everyone, so anyone can find a public host's address. When you join a public game, anyone watching that game's invite can see your internet address too. Your address on your home network goes only to a host on the same network (behind the same internet address). Older builds send it to every host they join.
 
 To keep your address private, set `host_public = false` under `[network]` in `config.toml`, send your invites only to people you trust, and join games hosted by people you trust.
 

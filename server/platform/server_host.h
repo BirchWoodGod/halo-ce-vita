@@ -128,6 +128,8 @@ static inline int host_socket_errno(void)
 		return EACCES;
 	case WSAECONNRESET:
 		return ECONNRESET;
+	case WSAEMSGSIZE:
+		return EMSGSIZE;
 	case WSAENOTCONN:
 		return ENOTCONN;
 	case WSAEMFILE:

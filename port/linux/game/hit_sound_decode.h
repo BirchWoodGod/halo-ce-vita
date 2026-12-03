@@ -5,7 +5,8 @@ The hit tone's samples (hit_sound.c), whole in this header so that its test
 (port/linux/tests/hit_sound_test.c) builds it alone: Custom Edition's ting
 found in its sounds.map (the resource sound\sfx\impulse\ting\ting: the
 sound, its pitch ranges and its permutations, laid out as ce_resources.c
-reads them, the samples at the file offset the first permutation gives), a
+reads them, the samples at the file offset the first permutation gives) or
+Halo PC retail's (the samples alone, as Halo PC's maps' tag says they are), a
 WAV file's 16-bit PCM (its start: a long file is read only as far as the
 tone needs), Xbox ADPCM decoded, and any of them made one channel at the
 mixer's rate. Everything read is anyone's file: every size and offset is
@@ -93,6 +94,47 @@ static inline int hit_sound_ting_path(const char *path)
 			return 0;
 	}
 	return !path[index];
+}
+
+/* whether a resource's path is the ting's samples in Halo PC retail's own
+sounds.map (maps_pc), which holds samples alone, named
+<path>__<range>__<permutation>: sound\sfx\impulse\ting\ting__0__0, any
+case */
+static inline int hit_sound_halo_pc_ting_path(const char *path)
+{
+	static const char ending[] = "__0__0";
+	char name[64];
+	size_t length;
+
+	if (!path)
+		return 0;
+	length = strlen(path);
+	if (length < sizeof(ending) - 1 || length - (sizeof(ending) - 1) >= sizeof(name) ||
+		strcmp(path + length - (sizeof(ending) - 1), ending))
+	{
+		return 0;
+	}
+	memcpy(name, path, length - (sizeof(ending) - 1));
+	name[length - (sizeof(ending) - 1)] = 0;
+	return hit_sound_ting_path(name);
+}
+
+/* the ting's samples in Halo PC retail's sounds.map (a resource of size
+bytes at offset): as every Halo PC map's tag gives them, one channel of Xbox
+ADPCM at 22050 Hz (the map's sound\sfx\impulse\ting\ting: 3276 bytes,
+91 blocks). 0 if they are not whole blocks of it */
+static inline int hit_sound_halo_pc_samples(unsigned long offset, unsigned long size,
+	struct hit_sound_samples *samples)
+{
+	memset(samples, 0, sizeof(*samples));
+	if (!size || size > HIT_SOUND_MAXIMUM_BYTES || size % HIT_SOUND_ADPCM_BLOCK_BYTES)
+		return 0;
+	samples->compression = HIT_SOUND_COMPRESSION_XBOX_ADPCM;
+	samples->channels = 1;
+	samples->rate = 22050;
+	samples->offset = offset;
+	samples->size = size;
+	return 1;
 }
 
 /* a Custom Edition sound resource's first permutation's samples (offset:

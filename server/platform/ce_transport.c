@@ -70,6 +70,9 @@ enum
 
 	MESSAGE_NEW_CLIENT_CHALLENGE = 4,
 	MESSAGE_MACHINE_REJECTED = 6,
+	/* "the game is ending: hold up", Custom Edition's own server's answer
+	to a join while its game's end shows */
+	MESSAGE_GAME_IS_ENDING_HOLDUP = 7,
 	MESSAGE_JOIN_GAME_REQUEST = 14,
 	MESSAGE_MAP_IS_PRECACHED = 21,
 	MESSAGE_VERSION = 1,
@@ -95,6 +98,10 @@ enum
 	IDLE_MILLISECONDS = 30000,
 	/* and a refused one this long after the refusal */
 	REFUSED_MILLISECONDS = 5000,
+	/* and one told to hold up this long after (Custom Edition's own server
+	closes it about 6.6 seconds after; its client shows "Waiting for new
+	game..." meanwhile) */
+	HOLD_UP_MILLISECONDS = 6600,
 };
 
 enum
@@ -142,6 +149,8 @@ struct peer
 	unsigned int out_sequence;
 	unsigned int in_sequence;
 	struct outgoing outgoing[OUTGOING];
+	/* told to hold up (between games): closed HOLD_UP_MILLISECONDS later */
+	int held;
 	int joined;
 	int precached;
 	int loaded;
@@ -169,6 +178,12 @@ static struct
 	char name[CE_TEXT_SIZE];
 	int maximum_players;
 	int accept;
+	/* between games: a connection is told to hold up (ce_transport_set_hold_up) */
+	int hold_up;
+	/* the addresses (host byte order) of clients told to reconnect for the
+	next game: never held up */
+	unsigned int returning[CE_MAXIMUM_PEERS];
+	int returning_count;
 	unsigned int random;
 	struct ce_event events[CE_EVENTS];
 	int event_first;
@@ -796,6 +811,19 @@ static void refuse(struct peer *peer, int reason, unsigned int now)
 	peer->refused_time = now;
 }
 
+/* a join answered "the game is ending, hold up" (its data four zero bytes,
+as Custom Edition's own server sends it), the connection closed once that
+is acknowledged, as a refusal's */
+static void hold_up(struct peer *peer, unsigned int now)
+{
+	static const unsigned char message[] = { MESSAGE_VERSION, 0, 0, 0, 0, MESSAGE_GAME_IS_ENDING_HOLDUP };
+
+	send_message(peer, message, (int)sizeof(message), now);
+	peer->state = PEER_REFUSED;
+	peer->refused_time = now;
+	peer->held = 1;
+}
+
 static void message_received(void *context, const unsigned char *message, int length)
 {
 	struct peer *peer = context;
@@ -890,6 +918,19 @@ static void client_challenge(const unsigned char *packet, int length, const stru
 	say("ce: a Custom Edition client is connecting%s", "");
 }
 
+/* whether an address (host byte order) is a client's told to reconnect */
+static int returning(unsigned int address)
+{
+	int index;
+
+	for (index = 0; index < transport.returning_count; index++)
+	{
+		if (transport.returning[index] == address)
+			return 1;
+	}
+	return 0;
+}
+
 static void client_response(struct peer *peer, const unsigned char *packet, int length, unsigned int now)
 {
 	unsigned char challenge_message[200];
@@ -955,6 +996,14 @@ static void client_response(struct peer *peer, const unsigned char *packet, int 
 	peer->state = PEER_CONNECTED;
 	send_raw(peer, reply, peer->handshake_length);
 
+	/* (between games: "hold up" in its place, as Custom Edition's own server
+	answers a connection while its game's end shows or it waits for the next) */
+	if (transport.hold_up && !returning(ntohl(peer->address.sin_addr.s_addr)))
+	{
+		hold_up(peer, now);
+		say("ce: a Custom Edition client connecting between games was told to hold up%s", "");
+		return;
+	}
 	/* (the challenge: 7 lowercase letters) */
 	for (index = 0; index < 7; index++)
 		challenge_text[index] = (char)('a' + next_random() % 26);
@@ -1141,8 +1190,9 @@ static void ce_transport_update_locked(unsigned int now_milliseconds)
 		if (peer->state == PEER_FREE)
 			continue;
 		if (now_milliseconds - peer->heard_time > IDLE_MILLISECONDS ||
-			(peer->state == PEER_REFUSED && (all_acknowledged(peer) ||
-			now_milliseconds - peer->refused_time > REFUSED_MILLISECONDS)))
+			(peer->state == PEER_REFUSED && !peer->held && (all_acknowledged(peer) ||
+			now_milliseconds - peer->refused_time > REFUSED_MILLISECONDS)) ||
+			(peer->state == PEER_REFUSED && peer->held && now_milliseconds - peer->refused_time > HOLD_UP_MILLISECONDS))
 		{
 			send_control(peer, TYPE_CLOSED);
 			forget(peer);
@@ -1189,6 +1239,22 @@ void ce_transport_set_game(const char *name, const char *map, int maximum_player
 {
 	pthread_mutex_lock(&transport_mutex);
 	ce_transport_set_game_locked(name, map, maximum_players);
+	pthread_mutex_unlock(&transport_mutex);
+}
+
+void ce_transport_set_hold_up(int hold_up, const unsigned long *returning_addresses, int count)
+{
+	int index;
+
+	if (count < 0 || !returning_addresses)
+		count = 0;
+	if (count > CE_MAXIMUM_PEERS)
+		count = CE_MAXIMUM_PEERS;
+	pthread_mutex_lock(&transport_mutex);
+	transport.hold_up = hold_up ? 1 : 0;
+	for (index = 0; index < count; index++)
+		transport.returning[index] = (unsigned int)returning_addresses[index];
+	transport.returning_count = count;
 	pthread_mutex_unlock(&transport_mutex);
 }
 
@@ -1288,6 +1354,20 @@ void ce_transport_refuse(int peer, int reason)
 	{
 		refused->awaiting = 0;
 		refuse(refused, reason, transport.now);
+	}
+	pthread_mutex_unlock(&transport_mutex);
+}
+
+void ce_transport_hold_up(int peer)
+{
+	struct peer *held;
+
+	pthread_mutex_lock(&transport_mutex);
+	held = game_peer(peer);
+	if (held && held->awaiting)
+	{
+		held->awaiting = 0;
+		hold_up(held, transport.now);
 	}
 	pthread_mutex_unlock(&transport_mutex);
 }

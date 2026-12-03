@@ -175,11 +175,74 @@ static struct scripted_camera_globals camera_script_globals =
 	0
 };
 
+/* port: camera_time counted in game ticks (#2263). The camera's timer
+counts down in the director's update, by each drawn frame's time, and
+camera_time read it. On the Xbox a frame was a tick. With frames drawn
+between ticks, frame times that vary from run to run, or a network game
+whose ticks follow the clock, the frames' times added up to a tick more or
+less on one run than on another: a script's (sleep (camera_time)) woke a
+tick apart, and the level played out two ways from there (a30 from tick
+315). The scripts now read a copy of the timer counted down by a thirtieth
+of a second each game tick, as the Xbox's was at a frame a tick (the same
+float steps), while the scripted camera is on (the director counts it down
+only then). The camera itself still moves by the frames' timer, as before. */
+static struct
+{
+	real timer;
+	/* the game tick it has been counted down to, or NONE while the
+	scripted camera is off */
+	long counted_to;
+} camera_script_ticks = { 0.f, NONE };
+
+static long scripted_camera_ticks_now(
+	void)
+{
+	return game_time_initialized() ? game_time_get() : NONE;
+}
+
+/* (the ticks run since it was last counted; none before the tick it
+counted to: a checkpoint reverted to before it, or a new map's game time) */
+static void scripted_camera_ticks_count(
+	void)
+{
+	long now = scripted_camera_ticks_now();
+
+	if (camera_script_ticks.counted_to == NONE || now == NONE)
+		return;
+	while (camera_script_ticks.counted_to < now && camera_script_ticks.timer > 0.f)
+	{
+		camera_script_ticks.timer = MAX(0.f, camera_script_ticks.timer - 1.f / 30.f);
+		camera_script_ticks.counted_to++;
+	}
+	camera_script_ticks.counted_to = now;
+	return;
+}
+
+static void scripted_camera_timer_set(
+	real seconds)
+{
+	camera_script_globals.timer = seconds;
+	camera_script_ticks.timer = seconds;
+	camera_script_ticks.counted_to = camera_script_globals.enabled ? scripted_camera_ticks_now() : NONE;
+	return;
+}
+
 /* ---------- public code */
 
 void scripted_camera_enable(
 	boolean enabled)
 {
+	/* port: (camera_script_ticks; director_script_camera calls this once
+	for each local player) */
+	if (enabled && camera_script_ticks.counted_to == NONE)
+	{
+		camera_script_ticks.counted_to = scripted_camera_ticks_now();
+	}
+	else if (!enabled && camera_script_ticks.counted_to != NONE)
+	{
+		scripted_camera_ticks_count();
+		camera_script_ticks.counted_to = NONE;
+	}
 	camera_script_globals.enabled = enabled;
 	camera_script_globals.first_update = TRUE;
 	return;
@@ -214,8 +277,7 @@ void scripted_camera_set_animation(
 					camera_script_globals.animation_index = animation_index;
 					camera_script_globals.animation_graph_index = animation_graph_index;
 					camera_script_globals.field_of_view = 1.22173047f;
-					camera_script_globals.timer =
-						(real)(animation->frame_count / TICKS_PER_SECOND);
+					scripted_camera_timer_set((real)(animation->frame_count / TICKS_PER_SECOND));
 					break;
 				}
 
@@ -316,7 +378,7 @@ void scripted_camera_set(
 		camera_script_globals.field_of_view = _pi / 2.f;
 	}
 	camera_script_globals.relative_object_index = relative_object_index;
-	camera_script_globals.timer = (real)camera_time;
+	scripted_camera_timer_set((real)camera_time);
 
 	director_update(0.f);
 	observer_update(0.0001f);
@@ -348,8 +410,7 @@ void scripted_camera_set_camera_point_relative(
 		camera_script_globals.field_of_view = field_of_view;
 	else
 		camera_script_globals.field_of_view = 1.22173047f;
-	camera_script_globals.timer =
-		(real)((short)transition_time / TICKS_PER_SECOND);
+	scripted_camera_timer_set((real)((short)transition_time / TICKS_PER_SECOND));
 	camera_script_globals.relative_object_index = relative_object_index;
 
 	director_update(0.f);
@@ -389,7 +450,9 @@ long scripted_camera_object_relative_to(
 short scripted_camera_time(
 	void)
 {
-	return (short)(camera_script_globals.timer * 30.f);
+	/* port: counted in game ticks (camera_script_ticks) */
+	scripted_camera_ticks_count();
+	return (short)(camera_script_ticks.timer * 30.f);
 }
 
 /* port: the cuts a script's camera commands make, marked for the frames

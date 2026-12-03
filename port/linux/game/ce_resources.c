@@ -4016,7 +4016,7 @@ void ce_resources_update(
 		/* (the newest line is the HUD's top one: the second first) */
 		for (line = 1; line >= 0; line--)
 		{
-			wchar_t text[64];
+			wchar_t text[HUD_MESSAGE_MAXIMUM_LENGTH + 1];
 			short index;
 
 			for (index = 0; ce_halo_pc_note[line][index] && index < (short)NUMBEROF(text) - 1; index++)

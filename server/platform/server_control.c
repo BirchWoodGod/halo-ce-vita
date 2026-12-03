@@ -1488,8 +1488,10 @@ static int start_listener(const char *setting)
 		snprintf(control.listen_setting, sizeof(control.listen_setting), "<this server's address>:%s", setting + 5);
 	else
 		snprintf(control.listen_setting, sizeof(control.listen_setting), "%s", setting);
-	notice("the control API and web admin page listen on %s (%s; server/docs/admin.md)", setting,
-		control.tls ? "HTTPS" : "HTTP");
+	/* (on by default: said so, with how to turn it off) */
+	notice("the control API and web admin page listen on %s (%s; server/docs/admin.md)%s", setting,
+		control.tls ? "HTTPS" : "HTTP", getenv("HALO_DEDICATED_CONTROL") ? "" :
+		", as they do by default: HALO_DEDICATED_CONTROL=off turns them off");
 	if (control.tls)
 	{
 		/* (on the console too, for the operator to compare with what the

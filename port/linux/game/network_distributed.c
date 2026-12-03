@@ -4033,9 +4033,12 @@ static boolean distributed_shield_effects_heard = FALSE;
 sends and drops unread */
 #define DISTRIBUTED_CLIENT_BUILD_KIND 92
 
-/* the distributed message kinds this game has seen that this build does not
-know, a bit a kind (each said in the log once a game) */
+/* the distributed message kinds this game has seen from a client that this
+build does not know, a bit a kind (each said in the log once a game) */
 static byte distributed_unknown_kinds_seen[32];
+/* ... and from a host, a bit a kind: each said in the log once a run, however
+many games a host sends it in */
+static byte distributed_host_unknown_kinds_seen[32];
 /* (the host) the client machines whose OpenCE vote this game has dropped, a
 bit a machine: each told once, and logged once */
 static byte distributed_vote_machines_told[(HALO_PORT_MAXIMUM_NETWORK_MACHINES + 7) / 8];
@@ -4074,8 +4077,8 @@ static boolean distributed_kind_known(
 NONE) or a client: dropped, as ever. A kind the layout of the sender's
 version lists (network_rules.h: built in, or a signed legacy table's facts)
 is one such a machine sends that a machine without it drops; another is said
-in the log, once a game, as the sign of a newer host's change this build and
-its table do not know. */
+in the log, as the sign of a newer host's change this build and its table do
+not know: once a game from a client, once a run from a host. */
 static void distributed_unknown_kind(
 	long machine_index,
 	byte type)
@@ -4083,6 +4086,7 @@ static void distributed_unknown_kind(
 	struct network_rules_layout layout;
 	unsigned int version = machine_index == NONE ? network_game_client_host_network_version() :
 		(unsigned int)delta_legacy_announce();
+	byte *seen;
 
 	/* (OpenCE's client_build, a player's build, repository and mods: dropped
 	unread and unlogged, and never sent: docs/delta/versioning.md, "Never send message
@@ -4112,9 +4116,10 @@ static void distributed_unknown_kind(
 	network_rules.h, "other projects' hosts") */
 	if (machine_index == NONE && network_rules_fork_drops(network_game_client_host_fork_get(), type))
 		return;
-	if (distributed_unknown_kinds_seen[type >> 3] & (1 << (type & 7)))
+	seen = machine_index == NONE ? distributed_host_unknown_kinds_seen : distributed_unknown_kinds_seen;
+	if (seen[type >> 3] & (1 << (type & 7)))
 		return;
-	distributed_unknown_kinds_seen[type >> 3] |= (byte)(1 << (type & 7));
+	seen[type >> 3] |= (byte)(1 << (type & 7));
 	network_rules_layout(version, &layout);
 	if (!network_rules_layout_drops(&layout, type))
 	{

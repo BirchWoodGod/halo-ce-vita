@@ -647,7 +647,7 @@ plays, with `ce_maps` agreed by both:
   Custom Edition (`<file>@ce`, `maps_ce/`, with Custom Edition's
   `bitmaps.map`, `sounds.map` and `loc.map`), 2 HaloMD (`<file>@md`,
   `maps_md/`), 3 Halo PC retail (`<file>@pc`, `maps_pc/`), 4 an Xbox map
-  pack's (`<file>@<pack>`, `maps_<pack>/`: Halo CE+'s `bloodgulch@cex` in
+  pack's (`<file>@<pack>`, `maps_<pack>/`: Halo CE+ Xbox's `bloodgulch@cex` in
   `maps_cex/`; named `<file>.<pack>` in a MAP, since a name has no `@`, and
   hashed as a Halo PC map is). A family number a build does not know is
   carried as it is, and its client checks nothing.

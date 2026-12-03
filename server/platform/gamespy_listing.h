@@ -51,6 +51,10 @@ struct gamespy_status
 	int maxplayers;
 	int teamplay;
 	int fraglimit;
+	/* the settings as Custom Edition's Rules panel reads them ("<n>,<n>",
+	and a number; empty: neither key sent) */
+	char player_flags[GAMESPY_SHORT_TEXT_SIZE];
+	int game_flags;
 	int password;
 	/* a game is being played (else the lobby or the carnage report) */
 	int playing;

@@ -49,7 +49,7 @@ small VPS will do.
    maps go in folders beside `maps`: Custom Edition maps (with Custom
    Edition's `bitmaps.map`, `sounds.map` and `loc.map`) in `maps_ce`,
    HaloMD maps in `maps_md`, Halo PC retail maps in `maps_pc`, an Xbox map
-   pack's maps (Halo CE+'s) in its own folder (`maps_cex`)
+   pack's maps (Halo CE+ Xbox's) in its own folder (`maps_cex`)
    ([Playlists](docs/playlists.md)).
 3. Put a playlist in the data folder's `playlists` folder (the download's,
    or your own), and start the server:

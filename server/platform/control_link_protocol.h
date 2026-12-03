@@ -199,10 +199,33 @@ int control_link_roles_cache_open(const char *text, size_t length, const uint8_t
 now, for hours (1 to CONTROL_LINK_ROLES_HOURS_MAXIMUM): 1, else 0 */
 int control_link_roles_fresh(int64_t heard, int64_t now, int hours);
 
+/* the bans the site may send (sv_ban, sv_ban_account): a few at once, then
+one a minute; a site that sends more has the rest refused */
+struct control_link_ban_budget
+{
+	int left;
+	int64_t time;
+	int started;
+};
+
+enum
+{
+	CONTROL_LINK_BANS_AT_ONCE = 10,
+	CONTROL_LINK_BAN_SECONDS = 60,
+};
+
+/* whether a command from the site is one the budget counts (a ban) */
+int control_link_command_bans(const char *command);
+/* whether a ban from the site at now (seconds) is within the budget (and
+spent from it): 1, else 0 */
+int control_link_ban_allowed(struct control_link_ban_budget *budget, int64_t now);
+
 enum
 {
 	CONTROL_LINK_ROLES_HOURS_DEFAULT = 24,
-	CONTROL_LINK_ROLES_HOURS_MAXIMUM = 30 * 24,
+	/* (three days: a role taken away on the site, while the site cannot
+	be reached, holds no longer than this) */
+	CONTROL_LINK_ROLES_HOURS_MAXIMUM = 3 * 24,
 };
 
 /* a command the site relays as the server's command line: one of those the

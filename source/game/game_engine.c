@@ -2865,14 +2865,32 @@ void game_engine_post_rasterize_post_game(
 				interface_get_tag_index(_interface_hud_globals));
 		rectangle2d bounds;
 
+		struct bitmap_data *bitmap = bitmap_group_try_and_get_bitmap(hud_definition->carnage_report_bitmap.index, 0);
+#ifdef HALO_PORT_WIDE_INTERFACE
+		/* port: on a wide screen an Xbox map's picture is carried on to the
+		screen's edges, as the other screens' bands are, rather than ending
+		at the 640 columns with black beside it (#2278): a column near each
+		of its edges, the band's and its lines' alone, stretched over that
+		side, as the name entry's picture is (virtual_keyboard.c). The
+		picture ends a column short of 640: its last column drawn to the
+		edge blends with the bitmap's empty columns past it, a dark line. A
+		Halo PC map's picture is stretched to the edges instead, as Chimera
+		draws it (draw_bitmap_in_rect) */
+		boolean wide = bitmap && halo_screen_width() > 640 && bitmap->width > 16 && !CACHE_FILE_TAGS_ARE_CE();
+#endif
+
 		bounds.x0 = 0;
 		bounds.y0 = 0;
 		bounds.x1 = 640;
 		bounds.y1 = 480;
-		if (bitmap_group_try_and_get_bitmap(hud_definition->carnage_report_bitmap.index, 0))
+#ifdef HALO_PORT_WIDE_INTERFACE
+		if (wide)
+			bounds.x1 = 639;
+#endif
+		if (bitmap)
 		{
 			draw_bitmap_in_rect(
-				bitmap_group_try_and_get_bitmap(hud_definition->carnage_report_bitmap.index, 0),
+				bitmap,
 				&bounds,
 				&bounds,
 				NULL,
@@ -2880,6 +2898,31 @@ void game_engine_post_rasterize_post_game(
 				NULL,
 				TRUE);
 		}
+#ifdef HALO_PORT_WIDE_INTERFACE
+		if (wide)
+		{
+			short extra = (short)((halo_screen_width() - 640) / 2);
+			short side;
+
+			for (side = 0; side < 2; side++)
+			{
+				rectangle2d side_bounds = bounds;
+				rectangle2d texels;
+
+				side_bounds.x0 = side ? bounds.x1 : (short)-extra;
+				side_bounds.x1 = side ? (short)(640 + extra) : 0;
+				texels.x0 = 0;
+				texels.y0 = 0;
+				texels.x1 = 1;
+				texels.y1 = bounds.y1 - bounds.y0;
+				/* (the picture is the bitmap's first 640 columns, of a power
+				of two wider) */
+				draw_bitmap_texel_x = side ? (short)(MIN(bitmap->width, 640) - 9) : 8;
+				draw_bitmap_in_rect(bitmap, &side_bounds, &texels, NULL, NONE, NULL, TRUE);
+				draw_bitmap_texel_x = 0;
+			}
+		}
+#endif
 	}
 
 	if (global_variant.universal_variant.teams)

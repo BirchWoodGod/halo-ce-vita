@@ -28,6 +28,8 @@ numbers (the random seed, games played, a local flag).
 
 #include "ce_messages.h"
 
+#include <stdio.h>
+
 #include <math.h>
 #include <string.h>
 
@@ -901,5 +903,113 @@ void ce_game_settings_slayer(struct ce_game_settings *settings)
 		player->controller = 0xff;
 		player->team = 0xff;
 		player->list_index = 0xff;
+	}
+}
+
+/* ---------- the Rules panel's status keys */
+
+/* (a number of ticks among a few: its code, else 0) */
+static unsigned int ticks_code(unsigned int ticks, const unsigned int *choices, int count)
+{
+	int index;
+
+	for (index = 0; index < count; index++)
+	{
+		if (ticks == choices[index])
+			return (unsigned int)index + 1;
+	}
+	return 0;
+}
+
+static unsigned int variant_long(const struct ce_game_settings *settings, int offset)
+{
+	const unsigned char *bytes = settings->engine_variant + offset;
+
+	return (unsigned int)bytes[0] | (unsigned int)bytes[1] << 8 | (unsigned int)bytes[2] << 16 |
+		(unsigned int)bytes[3] << 24;
+}
+
+/* the packing Custom Edition 1.0.10 uses for its status keys (read from its
+own game: what its server list unpacks), over the universal settings in the
+wire's order (ce_messages.c: universal[4] the flags, [5] the objective
+indicator, [6] odd man out, [10] respawn growth, [11] respawn time, [12]
+suicide penalty, [13] lives, [14] health, [16] weapons, [17] and [18] each
+team's vehicles, [19] vehicle respawn, [20] friendly fire, [21] its
+penalty, [22] team balance) and the game type's own settings */
+void ce_status_flags(const struct ce_game_settings *settings, char *player_flags, int size, unsigned int *game_flags)
+{
+	static const unsigned int penalties[] = { 150, 300, 450 };
+	static const unsigned int vehicle_respawns[] = { 900, 1800, 2700, 3600, 5400, 9000 };
+	static const unsigned int flag_times[] = { 1800, 3600, 5400, 9000, 18000 };
+	static const unsigned int healths[] = { 0x3f800000u, 0x3fc00000u, 0x40000000u, 0x40400000u, 0x40800000u };
+	const unsigned int *universal = settings->universal;
+	unsigned int flags = universal[4];
+	unsigned int first = 0x40000000u, second;
+	const unsigned char *variant = settings->engine_variant;
+
+	/* (lives: 1, 3 or 5; health: 50% to 400%; the respawn times, the suicide
+	penalty and the friendly fire penalty: 5, 10 or 15 seconds) */
+	if (universal[13] == 1)
+		first |= 1;
+	else if (universal[13] == 3)
+		first |= 2;
+	else if (universal[13] == 5)
+		first |= 3;
+	first |= ticks_code(universal[14], healths, 5) << 2;
+	first ^= (flags << 2) & 0x20;
+	first |= ticks_code(universal[11], penalties, 3) << 6;
+	first |= ticks_code(universal[10], penalties, 3) << 8;
+	first |= ((universal[6] ? 8u : 0u) | (flags & 0x10)) << 7;
+	first |= ticks_code(universal[12], penalties, 3) << 12;
+	first ^= (flags & 4) << 12;
+	if ((int)universal[16] < 14)
+		first ^= (universal[16] & 0xf) << 15;
+	first ^= (flags & 0x20) << 14;
+	if ((int)universal[5] < 3)
+		first ^= (universal[5] & 3) << 20;
+	first |= (((flags & 2) << 1 | (flags & 1)) << 5 | (flags & 0x40)) << 17;
+	if ((universal[20] & 0xff) < 4)
+		first ^= (universal[20] & 3) << 25;
+	first |= ticks_code(universal[21], penalties, 3) << 27;
+	if (universal[22])
+		first ^= 1u << 29;
+	second = ticks_code(universal[19], vehicle_respawns, 6);
+	if ((universal[17] & 0xf) < 9)
+		second |= (universal[17] & 0xf) << 3;
+	if ((universal[18] & 0xf) < 9)
+		second |= (universal[18] & 0xf) << 7;
+	snprintf(player_flags, (size_t)size, "%d,%d", (int)first, (int)second);
+
+	switch (settings->engine)
+	{
+	case 1:
+		/* (Capture the Flag: its four switches, and the single flag time) */
+		*game_flags = ((unsigned int)(variant[0] != 0) | (unsigned int)(variant[1] != 0) << 1 |
+			(unsigned int)(variant[2] != 0) << 2 | (unsigned int)(variant[3] != 0) << 3) << 3 | 1;
+		*game_flags |= ticks_code(variant_long(settings, 4), flag_times, 5) << 7;
+		break;
+	case 2:
+		*game_flags = ((unsigned int)(variant[0] != 0) | (unsigned int)(variant[1] != 0) << 1 |
+			(unsigned int)(variant[2] != 0) << 2) << 3 | 2;
+		break;
+	case 3:
+		*game_flags = ((((((variant_long(settings, 0x14) & 0x1f) << 2 | (variant_long(settings, 0x10) & 3)) << 2 |
+			(variant_long(settings, 0xc) & 3)) << 2 | (variant_long(settings, 8) & 3)) << 2 |
+			(variant_long(settings, 4) & 3)) << 1 | (unsigned int)(variant[1] != 0)) << 1 | (unsigned int)(variant[0] != 0);
+		*game_flags = *game_flags << 3 | 3;
+		break;
+	case 4:
+		*game_flags = (unsigned int)(variant[0] != 0) << 3 | 4;
+		break;
+	case 5:
+		*game_flags = 5;
+		if ((int)variant_long(settings, 0) < 3)
+			*game_flags |= (variant_long(settings, 0) & 3) << 3;
+		if ((int)variant_long(settings, 4) < 3)
+			*game_flags ^= (variant_long(settings, 4) & 3) << 5;
+		break;
+	default:
+		*game_flags = 0;
+		break;
 	}
 }

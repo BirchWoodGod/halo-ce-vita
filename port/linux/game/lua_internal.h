@@ -157,6 +157,13 @@ them at each tick and each frame) */
 void lua_chimera_api_timers(void);
 /* the loaded scripts (lua_scripting.c) */
 extern struct lua_script lua_scripts[LUA_MAXIMUM_SCRIPTS];
+
+/* ---------- lua_chimera_text.c */
+
+/* draw_text: the script's text, drawn this frame */
+int lua_chimera_draw_text(lua_State *state);
+/* the frame's texts dropped (a frame's start, a map's end) */
+void lua_chimera_text_clear(void);
 extern int lua_script_count;
 
 #endif

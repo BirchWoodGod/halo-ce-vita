@@ -114,6 +114,7 @@ network_test_update, which does nothing there */
 #include "bink/bink_playback.h"
 #include "interface/player_ui.h"
 #include "interface/ui_widget.h"
+#include "interface/ui_widget_definitions.h"
 #include "networking/network_game_globals.h"
 #include "networking/network_client_manager.h"
 #include "networking/network_server_manager.h"
@@ -1549,6 +1550,29 @@ static void network_test_split_update(
 	}
 }
 
+/* the server and client the fast setup makes (player_ui.c), without the
+lobby screen it opens first: for menus that have none */
+static boolean network_test_server_without_lobby(
+	void)
+{
+	ui_widgets_close_all();
+	dispose_global_network_game_server();
+	dispose_global_network_game_client();
+	game_connection_set(_game_connection_local);
+	game_engine_playlist_initialize();
+	network_game_accept_remote_connections(TRUE);
+	if (create_global_network_game_server() && create_global_network_game_client())
+	{
+		game_engine_playlist_begin();
+		game_connection_set(_game_connection_network_server);
+		return TRUE;
+	}
+	dispose_global_network_game_server();
+	dispose_global_network_game_client();
+	network_game_accept_remote_connections(FALSE);
+	return FALSE;
+}
+
 void network_test_update(
 	boolean main_menu_loaded,
 	real seconds)
@@ -2053,7 +2077,19 @@ void network_test_update(
 				exit(2);
 			}
 			main_set_multiplayer_map_name(map);
-			player_ui_fast_setup_network_server();
+			/* (a map pack's own menus, SPV3's, have no lobby screen for the
+			fast setup to open, and it went back to the main menu without a
+			server: the server is made as it makes it, without the screen,
+			which the test doesn't need) */
+			if (tag_loaded(UI_WIDGET_DEFINITION_TAG, pc_menus_screen(
+				"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen")) != NONE)
+			{
+				player_ui_fast_setup_network_server();
+			}
+			else if (network_test_server_without_lobby())
+			{
+				platform_log("network test: these menus have no lobby screen; hosted without one");
+			}
 			platform_log("network test: hosting %s", map);
 			/* (a server that could not be made, its port taken by another
 			copy or program: said, and the test stopped. Waiting left the
@@ -2094,7 +2130,12 @@ void network_test_update(
 					if (!(mcc_level_name(path) ?
 						ui_widget_port_mcc_cooperative_level_choose(path, _game_difficulty_level_normal) :
 						ui_widget_port_cooperative_level_choose(path, _game_difficulty_level_normal)))
-						platform_log("network test: %s is not a campaign level, for co-op", path);
+					{
+						/* (and the test stopped: started, the game had no map
+						set, and loading none halted) */
+						platform_log("network test: not hosted: %s is not a campaign level, for co-op", path);
+						exit(2);
+					}
 					platform_log("network test: game %d, co-op", network_test.variant_index + 1);
 				}
 				else

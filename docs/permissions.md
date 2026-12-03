@@ -49,6 +49,9 @@ authors.
   startupfoundry's and pastudan's pieces came from OpenCE before its change:
   the resampler and limiter (pull request 221, merged 2026-10-09) and the
   scope zoom (pull request 392, its 2026-10-17 commit only).
+- **The menu redraws** (`port/assets/menus/svg`), CC0 1.0: added by MrBruh
+  on 2026-10-04, before the license change. Who drew them is not confirmed
+  yet ([NOTICE](../port/assets/menus/NOTICE.md)).
 - **mastercheese-dev/OpenCE.** Commits by that fork's own authors before
   2026-10-28 21:18 UTC, while the fork was CC0.
 - **Chimera** (SnowyMouse and contributors) and **Demon** and **Invader**
