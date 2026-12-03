@@ -50,6 +50,8 @@ a starting location of the squad in bits 16..28), the index below.
 #include "cutscene/cinematics.h"
 #include "devices/devices.h"
 #include "math/real_math.h"
+#include "ai/ai.h"
+#include "ai/actors.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -206,6 +208,7 @@ enum
 	_h3s_vehicle_test_seat, /* (its unit, the third argument: as unit_in_vehicle) */
 	_h3s_device_set_position, /* (device_set_position(_immediate): the device's position as the scripts set it, kept here) */
 	_h3s_device_get_position, /* (a device's position the scripts set: known; one they never set - the player's switch -: not known) */
+	_h3s_objects_distance,  /* (objects_distance_to_object of the player and an AI's object - ai_get_object/ai_get_unit -, or of two such) */
 	NUMBER_OF_H3S_FUNCTIONS,
 };
 
@@ -246,6 +249,7 @@ static struct
 	{ "vehicle_test_seat_list", _h3s_vehicle_test_seat },
 	{ "device_set_position", _h3s_device_set_position }, { "device_set_position_immediate", _h3s_device_set_position },
 	{ "device_get_position", _h3s_device_get_position },
+	{ "objects_distance_to_object", _h3s_objects_distance },
 };
 
 /* a script's steps */
@@ -1639,6 +1643,53 @@ static boolean expression_is_player(unsigned char const *e, int depth)
 	return FALSE;
 }
 
+static long squad_living(long squad);
+
+/* where an object expression stands: the player's (expression_is_player),
+or an AI's - (ai_get_object ai), (ai_get_unit ai): the first living actor
+of the squads the AI value names - FALSE if not known */
+static boolean expression_object_position(unsigned char const *e, real_point3d *point)
+{
+	unsigned char const *name, *ai;
+	char const *text;
+	struct scenario *scenario = global_scenario_get();
+	long squad;
+
+	if (!e)
+		return FALSE;
+	if (expression_is_player(e, 0))
+		return player_position(point);
+	if (!expression_is_group(e) || !(name = expression_at(get32(e + 0x10))))
+		return FALSE;
+	text = expression_text(name);
+	ai = expression_at(expression_next(name));
+	if ((strcmp(text, "ai_get_object") && strcmp(text, "ai_get_unit")) || !ai || (get16(ai + 6) & 0xFF) != H3S_EXPRESSION_VALUE || !scenario)
+		return FALSE;
+	for (squad = 0; squad < h3s.squad_count; squad++)
+	{
+		struct h3s_squad const *q = &h3s.squads[squad];
+		struct data_iterator iterator;
+		struct actor_datum *actor;
+
+		if (!ai_value_names(get32(ai + 0x10), squad) || !q->placed || q->encounter == NONE)
+			continue;
+		data_iterator_new(&iterator, actor_data);
+		while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			struct object_datum *unit;
+
+			if (actor->meta.encounter_index != q->encounter || actor->meta.unit_index == NONE ||
+				!(unit = object_try_and_get(actor->meta.unit_index)) || TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+			{
+				continue;
+			}
+			object_get_origin(actor->meta.unit_index, point);
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 static boolean evaluate(unsigned long datum, float *value, int depth)
 {
 	unsigned char const *e = expression_at(datum);
@@ -1823,6 +1874,16 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		if (!volume || !object || !expression_is_player(object, 0))
 			return FALSE;
 		*value = player_position(&point) && volume_holds((long)(short)(get32(volume + 0x10) & 0xFFFF), &point) ? 1.0f : 0.0f;
+		return TRUE;
+	}
+	case _h3s_objects_distance:
+	{
+		unsigned char const *first = expression_at(argument);
+		real_point3d p, q;
+
+		if (!first || !expression_object_position(first, &p) || !expression_object_position(expression_at(expression_next(first)), &q))
+			return FALSE;
+		*value = (float)sqrt((p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y) + (p.z - q.z) * (p.z - q.z));
 		return TRUE;
 	}
 	case _h3s_device_get_position:
