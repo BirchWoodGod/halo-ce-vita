@@ -252,7 +252,20 @@ static unsigned char xbox_format_made(unsigned char type, unsigned long stride, 
 		return *made_stride = 20, 0x04;
 	if (type == 0x19 && stride == 4)
 		return *made_stride = 8, 0x17;
+	if (type == 0x1B && stride == 12)
+		return *made_stride = 36, 0x19;
 	return *made_stride = 0, 0;
+}
+
+/* a packed unit vector's component (bits wide, its top bit the sign: the
+rest over the mask, less 1 when the sign is set - the Xbox's packed normals,
+as this engine packs its own) */
+static float packed_component(unsigned long raw, int bits)
+{
+	unsigned long sign = 1UL << (bits - 1), mask = sign - 1;
+	float f = (float)(raw & mask) / (float)mask;
+
+	return (raw & sign) ? f - 1.0f : f;
 }
 
 static void xbox_buffer_convert(unsigned char type, unsigned long stride, unsigned char const *in, unsigned long n,
@@ -295,6 +308,20 @@ static void xbox_buffer_convert(unsigned char type, unsigned long stride, unsign
 				out[20 * v + 12 + a] = p[node_at + a];
 				out[20 * v + 16 + a] = p[node_at + nodes + a];
 			}
+		}
+	}
+	else if (type == 0x1B)
+	{
+		/* (the normal, binormal and tangent packed 11:11:10 each, made 3
+		floats each) */
+		for (v = 0; v < 3 * n; v++)
+		{
+			unsigned long raw = (unsigned long)in[4 * v] | ((unsigned long)in[4 * v + 1] << 8) |
+				((unsigned long)in[4 * v + 2] << 16) | ((unsigned long)in[4 * v + 3] << 24);
+
+			source_write_float(out + 12 * v, packed_component(raw & 0x7FF, 11));
+			source_write_float(out + 12 * v + 4, packed_component((raw >> 11) & 0x7FF, 11));
+			source_write_float(out + 12 * v + 8, packed_component((raw >> 22) & 0x3FF, 10));
 		}
 	}
 	else if (type == 0x19)
@@ -363,4 +390,100 @@ unsigned char *h2_map_source_section_vertices(
 		at += n * made_stride;
 	}
 	return made;
+}
+
+/* ---------- public code: bitmaps */
+
+boolean h2_map_source_bitmap_image(
+	struct h2_cache *cache,
+	unsigned long bitmap_address,
+	long index,
+	struct h2_map_bitmap_image *image)
+{
+	struct h2_map_layout const *layout = h2_map_source_layout(cache);
+	long count;
+	unsigned long images;
+	unsigned char const *e;
+
+	memset(image, 0, sizeof(*image));
+	if (!h2_cache_block(cache, bitmap_address + 0x44, layout->bitmap_data_size, &count, &images) || index < 0 || index >= count ||
+		!(e = h2_cache_at(cache, images + layout->bitmap_data_size * (unsigned long)index, layout->bitmap_data_size)))
+	{
+		return FALSE;
+	}
+	image->width = (unsigned short)source_read16(e + 4);
+	image->height = (unsigned short)source_read16(e + 6);
+	image->depth = (unsigned short)source_read16(e + 8);
+	image->type = (unsigned short)source_read16(e + 0xA);
+	image->format = (unsigned short)source_read16(e + 0xC);
+	image->flags = (unsigned short)source_read16(e + 0xE);
+	image->mipmaps = (unsigned short)source_read16(e + 0x12);
+	memcpy(&image->reference, e + layout->bitmap_data_reference, 4);
+	memcpy(&image->size, e + layout->bitmap_data_bytes, 4);
+	return image->width && image->height;
+}
+
+/* (the Xbox's swizzle: square tiles of the smaller side, Morton order) */
+static unsigned long source_morton(unsigned long x, unsigned long y)
+{
+	unsigned long m = 0, bit;
+
+	for (bit = 0; bit < 16; bit++)
+		m |= ((x >> bit) & 1) << (2 * bit) | ((y >> bit) & 1) << (2 * bit + 1);
+	return m;
+}
+
+static unsigned long source_texel_bytes(unsigned short format)
+{
+	switch (format)
+	{
+	case 10: case 11: return 4;     /* x8r8g8b8, a8r8g8b8 */
+	case 3: case 6: case 8: case 9: case 22: return 2;   /* a8y8, r5g6b5, a1r5g5b5, a4r4g4b4, v8u8 */
+	case 0: case 1: case 2: case 17: return 1;   /* a8, y8, ay8, p8 */
+	default: return 0;
+	}
+}
+
+unsigned char *h2_map_source_bitmap_top(
+	struct h2_cache *cache,
+	struct h2_map_bitmap_image const *image,
+	unsigned long *bytes)
+{
+	unsigned long got = 0, top, texel = source_texel_bytes(image->format), w = image->width, h = image->height;
+	unsigned char *pixels = h2_cache_texture_read(cache, image->reference, image->size, &got), *out;
+	boolean dxt = image->format == 14 || image->format == 15 || image->format == 16;
+
+	*bytes = 0;
+	if (!pixels)
+		return NULL;
+	top = dxt ? ((w + 3) / 4) * ((h + 3) / 4) * (image->format == 14 ? 8UL : 16UL) : w * h * texel;
+	if (!top || got < top)
+	{
+		free(pixels);
+		return NULL;
+	}
+	/* (the Xbox's uncompressed texels swizzled - flags bit 3 -: made linear) */
+	if (!dxt && h2_map_source_kind(cache) == _h2_map_source_xbox && (image->flags & 8))
+	{
+		unsigned long m = w < h ? w : h, x, y;
+
+		if (!(out = malloc(top)))
+		{
+			free(pixels);
+			return NULL;
+		}
+		for (y = 0; y < h; y++)
+		{
+			for (x = 0; x < w; x++)
+			{
+				unsigned long from = (x / m + (y / m) * (w / m)) * m * m + source_morton(x % m, y % m);
+
+				memcpy(out + texel * (y * w + x), pixels + texel * from, texel);
+			}
+		}
+		free(pixels);
+		pixels = out;
+	}
+	*bytes = top;
+	return pixels;
 }

@@ -49,6 +49,30 @@ static struct h2x_span const h2x_phmo_polyhedron_spans[] =
 };
 static struct h2x_struct const h2x_phmo_polyhedron = H2X_STRUCT_SPANS(0x120, 0x100, h2x_phmo_polyhedron_spans);
 
+/* a pill (MCC 0x60, the Xbox's 0x50): to 0x20 alike; its havok header 12
+bytes and the radius after it (MCC 0x38, after 24); its bottom and top,
+four floats each, from 0x30 (MCC 0x40) */
+static struct h2x_span const h2x_phmo_pill_spans[] =
+{
+	{ 0x00, 0x00, 0x20 },
+	{ 0x38, 0x2C, 0x04 },
+	{ 0x40, 0x30, 0x20 },
+};
+static struct h2x_struct const h2x_phmo_pill = H2X_STRUCT_SPANS(0x60, 0x50, h2x_phmo_pill_spans);
+
+/* a list (MCC 0x68, the Xbox's 0x38): its havok header 16 bytes (MCC
+32); its count (MCC 0x20) and its children's type and index, 8 bytes each
+(MCC 16 apart from 0x28) */
+static struct h2x_span const h2x_phmo_list_spans[] =
+{
+	{ 0x20, 0x10, 0x08 },
+	{ 0x28, 0x18, 0x08 },
+	{ 0x38, 0x20, 0x08 },
+	{ 0x48, 0x28, 0x08 },
+	{ 0x58, 0x30, 0x08 },
+};
+static struct h2x_struct const h2x_phmo_list = H2X_STRUCT_SPANS(0x68, 0x38, h2x_phmo_list_spans);
+
 static struct h2x_span const h2x_phmo_spans[] =
 {
 	{ 0x000, 0x000, 0x110 },
@@ -56,8 +80,10 @@ static struct h2x_span const h2x_phmo_spans[] =
 static struct h2x_block const h2x_phmo_blocks[] =
 {
 	{ 0x38, 0x38, &h2x_phmo_rigid_body },
+	{ 0x58, 0x58, &h2x_phmo_pill },
 	{ 0x60, 0x60, &h2x_phmo_box },
 	{ 0x70, 0x70, &h2x_phmo_polyhedron },
+	{ 0x90, 0x90, &h2x_phmo_list },
 };
 static struct h2x_struct const h2x_phmo = H2X_STRUCT(0x110, 0x110, h2x_phmo_spans, h2x_phmo_blocks);
 

@@ -146,10 +146,11 @@ sizes[] its; the caller moves its other pointers into raw to it and frees
 raw; alloc makes the block (the caller's allocator, whose free lets raw
 go). The Xbox's formats: 0x02 3 shorts (a compressed position, 6 bytes),
 0x04 those and a node (8), 0x06 / 0x08 / 0x0A those and 2 / 3 / 4 nodes and
-weights (12, 12, 16), 0x19 2 shorts (texture coordinates, 4); made 0x02 (a
+weights (12, 12, 16), 0x19 2 shorts (texture coordinates, 4), 0x1B the
+normal, binormal and tangent packed (12); made 0x02 (a
 position as 3 floats and its node, 16), 0x04 (3 floats, 4 nodes, 4
-weights, 20) and 0x17 (2 floats, 8). The packed normals (0x1B) and the
-float buffers are both sources' alike. */
+weights, 20), 0x17 (2 floats, 8) and 0x19 (9 floats, 36). The float
+buffers are both sources' alike. */
 unsigned char *h2_map_source_section_vertices(
 	struct h2_cache const *cache,
 	unsigned char const *raw,
@@ -159,6 +160,25 @@ unsigned char *h2_map_source_section_vertices(
 	unsigned char const **buffers,
 	unsigned long *sizes,
 	void *(*alloc)(unsigned long size));
+
+/* a bitmap tag's image (its bitmap data element index): its size, type,
+format and flags, and its top level's pixels linear - DXT blocks, or the
+texels unswizzled where the source keeps them swizzled (the Xbox's; MCC's
+are linear, in textures.dat): malloc's, *bytes their size; NULL if not */
+struct h2_map_bitmap_image
+{
+	unsigned short width, height, depth, type, format, flags, mipmaps;
+	unsigned long reference, size;
+};
+boolean h2_map_source_bitmap_image(
+	struct h2_cache *cache,
+	unsigned long bitmap_address,
+	long index,
+	struct h2_map_bitmap_image *image);
+unsigned char *h2_map_source_bitmap_top(
+	struct h2_cache *cache,
+	struct h2_map_bitmap_image const *image,
+	unsigned long *bytes);
 
 /* (logs) the subsystems on and off for a source, once per source a process */
 void h2_map_source_log(

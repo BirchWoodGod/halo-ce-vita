@@ -577,18 +577,20 @@ H2_ALIGN static unsigned char *bitmap_rgba(struct h2_cache *cache, long tag, uns
 	unsigned char *pixels, *out;
 	unsigned short format;
 
-	if (tag == NONE || !h2_cache_tag_get(cache, tag, &t) || !h2_map_source_has(cache, _h2_map_feature_textures_dat) ||
-		!h2_cache_block(cache, t.address + 0x44, 0xA8, &count, &images) || count < 1 ||
-		!(image = h2_cache_at(cache, images, 0xA8)))
-	{
+	/* (either map source's image: h2_map_source.h) */
+	struct h2_map_bitmap_image source;
+
+	(void)count;
+	(void)images;
+	(void)image;
+	if (tag == NONE || !h2_cache_tag_get(cache, tag, &t) || !h2_map_source_bitmap_image(cache, t.address, 0, &source))
 		return NULL;
-	}
-	*w = (unsigned short)read16(image + 4);
-	*h = (unsigned short)read16(image + 6);
-	format = (unsigned short)read16(image + 0xC);
-	if (!*w || !*h || *w > 2048 || *h > 2048 || read16(image + 0xA) != 0)
+	*w = source.width;
+	*h = source.height;
+	format = source.format;
+	if (!*w || !*h || *w > 2048 || *h > 2048 || source.type != 0)
 		return NULL;
-	pixels = h2_cache_texture_read(cache, read32(image + 0x38), read32(image + 0x50), &got);
+	pixels = h2_map_source_bitmap_top(cache, &source, &got);
 	if (!pixels)
 		return NULL;
 	out = malloc(*w * *h * 4);
@@ -780,7 +782,26 @@ H2_ALIGN static boolean bitmap_rgba_ok(struct h2_cache *cache, long tag, unsigne
 	unsigned short format;
 
 	*w = *h = 0;
-	if (tag == NONE || !h2_cache_tag_get(cache, tag, &t) || !h2_map_source_has(cache, _h2_map_feature_textures_dat) ||
+	/* (the Xbox's: its pixels in the map, as big as its description says) */
+	if (!h2_map_source_has(cache, _h2_map_feature_textures_dat))
+	{
+		struct h2_map_bitmap_image source;
+
+		(void)count;
+		(void)images;
+		(void)image;
+		(void)got;
+		(void)format;
+		if (tag == NONE || !h2_cache_tag_get(cache, tag, &t) || !h2_map_source_bitmap_image(cache, t.address, 0, &source) ||
+			source.type != 0 || source.width > 2048 || source.height > 2048)
+		{
+			return FALSE;
+		}
+		*w = source.width;
+		*h = source.height;
+		return source.format == 14 || source.format == 15 || source.format == 16 || source.format == 10 || source.format == 11;
+	}
+	if (tag == NONE || !h2_cache_tag_get(cache, tag, &t) ||
 		!h2_cache_block(cache, t.address + 0x44, 0xA8, &count, &images) || count < 1 ||
 		!(image = h2_cache_at(cache, images, 0xA8)))
 	{
