@@ -14630,6 +14630,11 @@ struct netgame
 	boolean multiplayer;
 	long start_count, item_count, vehicle_count, left_out;
 	struct netgame_placement starts[NETGAME_MAXIMUM_STARTS];
+	/* the game types' flags (this engine's netgame flags: type, team -
+	a teleporter's channel), from Halo 3's multiplayer objects */
+	struct netgame_flag { float position[3]; float yaw; short type; short team; } flags[NETGAME_MAXIMUM_STARTS];
+	long flag_count;
+	short start_team[NETGAME_MAXIMUM_STARTS];
 	struct netgame_placement items[NETGAME_MAXIMUM_ITEMS];
 	struct netgame_placement vehicles[NETGAME_MAXIMUM_ITEMS];
 	long kit[H3_STAND_IN_COUNT];     /* the kit's tag index of each stand-in (NONE: not in the kit) */
@@ -14704,6 +14709,9 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 		{ H3_SCNR_WEAPONS, H3_SCNR_WEAPON_PALETTE, 0xA8, 1 },
 		{ H3_SCNR_EQUIPMENT, H3_SCNR_EQUIPMENT_PALETTE, 0x8C, 1 },
 		{ H3_SCNR_VEHICLES, H3_SCNR_VEHICLE_PALETTE, 0xA8, 2 },
+		/* (the crates: Halo 3's game types' objects - CTF's flag spawn points,
+		teleporters - lie here as well as in the scenery) */
+		{ 0x5BC, 0x5C8, 0xB0, 0 },
 	};
 	struct h3_cache *cache = build->cache;
 	unsigned b;
@@ -14722,6 +14730,8 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 
 		if (b == 3)
 			ng->weapon_path_count = ng->path_count;
+		if (blocks[b].kind == 0)
+			continue;
 		if (!h3_cache_block(cache, build->scenario + H3_SCNR(blocks[b].palette), 0x10, &palette_count, &palette))
 			continue;
 		for (i = 0; i < palette_count; i++)
@@ -14756,9 +14766,40 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 			p.path = NONE;
 			if (blocks[b].kind == 0)
 			{
+				/* (a scenery placement's multiplayer properties: its team at
+				0x86, a teleporter's channel at 0x92 - Assembly's Halo 3 scnr) */
+				unsigned char mp[0x10];
+				short team = 0, flag_type = NONE;
+
+				memset(mp, 0, sizeof(mp));
+				if (blocks[b].size >= 0x94 && h3_cache_read(cache, placements + blocks[b].size * i + blocks[b].size - 0x30, sizeof(mp), mp))
+					team = read16(mp + 2);
 				p.stand_in = h3_spawn_game_type(path);
 				if (p.stand_in != NONE && ng->start_count < NETGAME_MAXIMUM_STARTS)
+				{
+					ng->start_team[ng->start_count] = (short)(team >= 0 && team < 8 ? team & 1 : 0);
 					ng->starts[ng->start_count++] = p;
+					continue;
+				}
+				/* CTF's flags 0, oddball's balls 2, teleporters' senders 6 and
+				receivers 7 (by channel) */
+				if (path && strstr(path, "\\multi\\ctf\\ctf_flag_spawn_point"))
+					flag_type = 0;
+				else if (path && strstr(path, "\\multi\\oddball\\oddball_ball_spawn_point"))
+					flag_type = 2;
+				else if (path && strstr(path, "\\multi\\teleporter") && strstr(path, "sender"))
+					flag_type = 6, team = mp[0xE];
+				else if (path && strstr(path, "\\multi\\teleporter") && (strstr(path, "reciever") || strstr(path, "receiver")))
+					flag_type = 7, team = mp[0xE];
+				if (flag_type != NONE && ng->flag_count < NETGAME_MAXIMUM_STARTS)
+				{
+					struct netgame_flag *f = &ng->flags[ng->flag_count++];
+
+					memcpy(f->position, p.position, sizeof(f->position));
+					f->yaw = p.yaw;
+					f->type = flag_type;
+					f->team = flag_type == 0 ? (short)(team >= 0 && team < 8 ? team & 1 : 0) : team;
+				}
 				continue;
 			}
 			p.stand_in = (short)h3_stand_in(path);
@@ -14950,7 +14991,22 @@ H3_ALIGN static void netgame_write(struct region *tags, struct netgame const *ng
 
 		memcpy(o, ng->starts[i].position, 12);
 		writef(o + 12, ng->starts[i].yaw);
+		write16(o + 0x10, ng->start_team[i]);
 		write16(o + 0x14, ng->starts[i].stand_in);
+	}
+	/* the netgame flags (148 bytes: position, facing, type, team) */
+	{
+		unsigned long flags = region_block(tags, scenario_root + 0x378, ng->flag_count, 148);
+
+		for (i = 0; i < ng->flag_count && !tags->b.failed; i++)
+		{
+			unsigned char *o = region_at(tags, flags + 148 * i);
+
+			memcpy(o, ng->flags[i].position, 12);
+			writef(o + 12, ng->flags[i].yaw);
+			write16(o + 0x10, ng->flags[i].type);
+			write16(o + 0x12, ng->flags[i].team);
+		}
 	}
 	equipment = region_block(tags, scenario_root + 0x384, ng->item_count, 144);
 	for (i = 0; i < ng->item_count && !tags->b.failed; i++)

@@ -611,6 +611,10 @@ static boolean ctf_engine_initialize_for_new_map(
 				starting_location_index,
 				starting_location->team_index);
 		}
+		/* port: a map with no flag of a team (a level made with no netgame
+		flags: create_the_flag found none) has no distances to measure */
+		else if (!ctf_globals.flags[0] || !ctf_globals.flags[1])
+			continue;
 		else if (match_game_type(game_engine_ctf, 4, starting_location->game_types))
 		{
 			boolean assault = game_engine_get_variant()->game_engine_variant.ctf.assault > 0;
