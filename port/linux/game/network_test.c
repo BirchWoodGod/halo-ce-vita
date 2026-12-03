@@ -961,6 +961,19 @@ static void network_test_vehicle(
 				return;
 			}
 		}
+		/* (no driver's seat to take - a turret's one seat is its gunner's,
+		Halo 3's machine gun turret -: the first seat that takes him) */
+		for (seat_index = 0; seat_index < unit_definition_get(object_get(nearest_index)->definition_index)->unit.seats.count; seat_index++)
+		{
+			if (unit_enter_seat(last->unit_index, nearest_index, seat_index))
+			{
+				platform_log("network test: the last player drives vehicle %lx (%s, seat %d %s, not a driver's)", nearest_index,
+					tag_get_name(object_get(nearest_index)->definition_index), (int)seat_index,
+					TAG_BLOCK_GET_ELEMENT(&unit_definition_get(object_get(nearest_index)->definition_index)->unit.seats, seat_index,
+						struct unit_seat)->label);
+				return;
+			}
+		}
 		platform_log("network test: the last player cannot drive vehicle %lx", nearest_index);
 	}
 }

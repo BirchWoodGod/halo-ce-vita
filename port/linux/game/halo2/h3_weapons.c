@@ -282,6 +282,7 @@ static struct
 	{ "energy_sword", "objects\\weapons\\melee\\energy_blade\\energy_blade" },
 	{ "gravity_hammer", "objects\\weapons\\melee\\gravity_hammer\\gravity_hammer" },
 	{ "flamethrower", "objects\\weapons\\turret\\flamethrower\\flamethrower" },
+	{ "missile_pod", "objects\\weapons\\turret\\missile_pod\\missile_pod" },
 	{ "smg_silenced", "objects\\weapons\\rifle\\smg_silenced\\smg_silenced" },
 	/* (h3pc7) the Hunter's particle cannon, an AI's only (h2w_kinds'
 	ai_only row: Halo 2's Hunter weapon of the same name): no world or
@@ -1958,9 +1959,18 @@ H2_ALIGN static void h3_weapons_gather(struct build *build)
 			h2_build_heap_unit(unit);
 		}
 		w = h3w_weapon_make(build, cache, i, kind);
+		/* (a turret carried in third person - the missile pod, the
+		flamethrower: no first-person set in the maps - made with its world
+		model alone: no first-person model drawn, an empty graph.
+		HALO_H3_TURRET_WEAPONS=0: not made, as before) */
+		boolean carried_turret = w && w->world.model != NONE && w->first_person.model == NONE && w->h3 &&
+			!strcmp(w->h3->class_name, "turret") && !(getenv("HALO_H3_TURRET_WEAPONS") && !atoi(getenv("HALO_H3_TURRET_WEAPONS")));
+
 		if (w && ((w->world.model != NONE && w->first_person.model != NONE && w->graph) ||
-			(h2w_kinds[kind].ai_only && w->world.model == NONE)))
+			(h2w_kinds[kind].ai_only && w->world.model == NONE) || carried_turret))
 		{
+			if (carried_turret)
+				platform_log("h3 weapons: %s made: a turret carried in third person (its world model alone, no first-person set)", h3w_kinds[i].h3);
 			h2w.weapons[h2w.count++] = w;
 			if (h2w_kinds[kind].ai_only)
 				platform_log("h3 weapons: %s made: an AI's only (no model: fired from its holder's markers)", h3w_kinds[i].h3);

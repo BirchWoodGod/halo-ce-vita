@@ -580,6 +580,9 @@ static struct
 	{ "spartan_laser", "objects\\weapons\\support_high\\spartan_laser\\spartan_laser", "weapons\\plasma pistol\\plasma pistol", FALSE, FALSE, "sl" },
 	{ "gravity_hammer", "objects\\weapons\\melee\\gravity_hammer\\gravity_hammer", "weapons\\plasma pistol\\plasma pistol", FALSE, TRUE, "hammer" },
 	{ "flamethrower", "objects\\weapons\\turret\\flamethrower\\flamethrower", "weapons\\plasma rifle\\plasma rifle", FALSE, FALSE, "ftt" },
+	/* (Halo 3's missile pod, a turret carried in third person: its world
+	model on the kit's rocket launcher, no first-person set - h3_weapons.c) */
+	{ "missile_pod", "objects\\weapons\\turret\\missile_pod\\missile_pod", "weapons\\rocket launcher\\rocket launcher", FALSE, FALSE, "mp" },
 	/* (the silenced SMG every Halo 3 map holds and some place: the SMG's
 	type - its weap's label is "smg" -, its own model, values and graph) */
 	{ "smg_silenced", "objects\\weapons\\rifle\\smg_silenced\\smg_silenced", "weapons\\assault rifle\\assault rifle", FALSE, FALSE, "smg" },
@@ -9076,6 +9079,10 @@ H2_ALIGN static void h2_weapons_write(struct build *build, struct region *r, uns
 		h2w_slots_fill(r, instances, weapon_index, projectile_root);
 		if (h2w_kinds[w->kind].ai_only)
 			platform_log("h2 weapons: %s made: an AI's only, of no model (its holder's markers fire it)", w->name);
+		/* (a Halo 3 turret carried in third person: no first-person set) */
+		else if (w->first_person.model == NONE || !w->graph)
+			platform_log("h2 weapons: %s made: world model %ld parts, no first-person set", w->name,
+				w->world.model != NONE ? build->models[w->world.model].part_count : 0L);
 		else
 			platform_log("h2 weapons: %s made: world model %ld parts, first person %ld nodes %ld parts, %ld animations",
 				w->name, build->models[w->world.model].part_count, w->first_person.node_count,
