@@ -375,7 +375,7 @@ struct bitmap
 	long scale_source;           /* (mode 3) the detail whose mean lightness scales it */
 	short type;                  /* 0 2D, 2 a cube (the water's reflection) */
 	boolean swizzled;            /* its pixels swizzled already */
-	short generated_kind;        /* (generated) 0 the sky's gradient, 1 the water's reflection cube */
+	short generated_kind;        /* (generated) 0 the sky's gradient, 1 the water's reflection cube, 2 a flat colour, 3/4 the water's slopes and cube, 5 a halogram's glow */
 	float source_scales[4];
 	long detail_sources[4];
 	boolean needs_alpha;         /* a shader of it draws its alpha (alpha tested, transparent, water, blended) */
@@ -3283,6 +3283,79 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 				platform_log("h3 level: %s: a halogram drawn by its self-illumination (%s%s, colour %.3f %.3f %.3f x %.2f%s)", name,
 					tag_short_name(h3_cache_tag_name(cache, illum_tag)), option == 100 ? " x its detail" : "", colour[0], colour[1], colour[2],
 					intensity[0], s->edge_fade ? ", faded edge-on" : "");
+			}
+		}
+	}
+	/* An additive halogram with no texture of its own (its base and
+	self-illumination maps the grey stand-in) whose look Halo 3 makes at run
+	time from the object's functions: the bubble shield's sphere
+	(bubbleshield_physical: self-illumination 0.52 0.35 0.11 at intensity 0,
+	edge fade tints 0 and 0.004 - near black as stored). Its stand-in base was
+	added whole, 50% grey through the level's exposure: a solid white dome.
+	Drawn now as its self-illumination colour at HALO_H3_HALOGRAM_GLOW (0.25;
+	0: the old look), added: a faint gold sphere one sees through */
+	if (t.group_tag == 'rmhg' && blend_mode == 1 && s->bitmap == NONE && (base_tag == NONE || !bitmap_is_real(build, base_tag)) &&
+		h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0 && env_float("HALO_H3_HALOGRAM_GLOW", 0.25f) > 0.0f)
+	{
+		float unused[2], colour[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, k = env_float("HALO_H3_HALOGRAM_GLOW", 0.25f);
+		long illum_tag = shader_texture(build, postprocess, template_tag, "self_illum_map", unused);
+
+		if ((illum_tag == NONE || !bitmap_is_real(build, illum_tag)) &&
+			shader_constant(build, postprocess, template_tag, "self_illum_color", colour) && colour[0] + colour[1] + colour[2] > 0.05f)
+		{
+			char path[64];
+			long glow;
+			int c;
+
+			snprintf(path, sizeof(path), "h3\\bitmaps\\glow %02x%02x%02x", (int)(colour[0] * 255.0f) & 0xFF, (int)(colour[1] * 255.0f) & 0xFF,
+				(int)(colour[2] * 255.0f) & 0xFF);
+			glow = bitmap_generated(build, path, 5);
+			s = &build->shaders[build->shader_count];
+			if (glow != NONE)
+			{
+				for (c = 0; c < 3; c++)
+					build->bitmaps[glow].product_tint[c] = colour[c] * k > 1.0f ? 1.0f : colour[c] * k;
+				s->bitmap = glow;
+				base_tag = detail_tag = NONE;
+				platform_log("h3 level: %s: an additive halogram of no texture drawn as its glow (%.2f %.2f %.2f x %.2f)", name,
+					colour[0], colour[1], colour[2], k);
+			}
+		}
+	}
+	/* An object's render method with no base map whose look is its
+	self-illumination alone (the regenerator's gem, regenerator_gem: albedo
+	and diffuse 0, its illumination map times its detail, green): no base, so
+	it was not drawn. Drawn now as that product, as the halograms' above.
+	HALO_H3_ILLUM_ONLY=0: not */
+	if (t.group_tag == 'rmsh' && blend_mode == 0 && base_tag == NONE && s->bitmap == NONE && !s->water && !h3_odst &&
+		!strstr(h3_cache_tag_name(cache, tag), "\\sky\\") && h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) &&
+		count > 0 && env_float("HALO_H3_ILLUM_ONLY", 1.0f) != 0.0f)
+	{
+		float illum_scale[2] = { 1.0f, 1.0f }, illum_detail_scale[2] = { 1.0f, 1.0f }, colour[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		float intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		long illum_tag = shader_texture(build, postprocess, template_tag, "self_illum_map", illum_scale);
+		long illum_detail_tag = shader_texture(build, postprocess, template_tag, "self_illum_detail_map", illum_detail_scale);
+
+		if (illum_tag != NONE && bitmap_is_real(build, illum_tag))
+		{
+			int option = bitmap_is_real(build, illum_detail_tag) ? 100 : 101, c;
+			long product = bitmap_product(build, option, illum_tag, illum_scale, illum_detail_tag, illum_detail_scale, NONE, NULL);
+
+			s = &build->shaders[build->shader_count];
+			if (product != NONE)
+			{
+				shader_constant(build, postprocess, template_tag, "self_illum_color", colour);
+				shader_constant(build, postprocess, template_tag, "self_illum_intensity", intensity);
+				for (c = 0; c < 3; c++)
+					build->bitmaps[product].product_tint[c] = colour[c] * intensity[0];
+				s->bitmap = product;
+				base_tag = illum_tag;
+				base_scale[0] = illum_scale[0];
+				base_scale[1] = illum_scale[1];
+				detail_tag = NONE;
+				platform_log("h3 level: %s: no base map, drawn by its self-illumination (%s%s, colour %.3f %.3f %.3f x %.2f)", name,
+					tag_short_name(h3_cache_tag_name(cache, illum_tag)), option == 100 ? " x its detail" : "", colour[0], colour[1], colour[2],
+					intensity[0]);
 			}
 		}
 	}
@@ -9572,6 +9645,9 @@ H3_ALIGN static void bitmap_generated_write(struct build *build, struct bitmap *
 		{
 			if (b->generated_kind == 2)
 				c[k] = 0.14f + 0.03f * k;
+			/* (5: a halogram's glow, its colour: shader_index) */
+			else if (b->generated_kind == 5)
+				c[k] = b->product_tint[k];
 			else if (t < 0.8f)
 			{
 				float a = t / 0.8f;
@@ -10599,7 +10675,12 @@ H3_ALIGN static boolean prop_model(struct build *build, struct prop *prop, float
 	if (!shaders)
 		return FALSE;
 	for (i = 0; i < material_count; i++)
+	{
 		shaders[i] = shader_for(build, h3_cache_reference(cache, materials + 0x24 * i));
+		if (prop->equipment_kind && getenv("HALO_H3_PROP_LOG"))
+			platform_log("h3 level: equipment prop %s: material %ld %s -> shader %d", prop->name, i,
+				h3_cache_tag_name(cache, h3_cache_reference(cache, materials + 0x24 * i)), (int)shaders[i]);
+	}
 	saved_shaders = build->material_shader;
 	saved_count = build->material_count;
 	build->material_shader = shaders;
@@ -13420,6 +13501,11 @@ of Halo 3's angles, which instance_angles gives back) */
 		{
 			if (prop_model(build, &build->props[key->prop], scale, &build->models[build->model_count], key))
 				key->model = build->model_count++;
+			if (build->props[key->prop].equipment_kind && getenv("HALO_H3_PROP_LOG"))
+				platform_log("h3 level: equipment prop %s (role %d): %s, %ld meshes, %ld parts, radius %.2f", build->props[key->prop].name,
+					(int)build->props[key->prop].equipment_role, key->model != NONE ? "model made" : "NO MODEL",
+					build->props[key->prop].geometry_open ? (long)build->props[key->prop].geometry.mesh_count : -1L,
+					key->model != NONE ? (long)build->models[key->model].part_count : 0L, key->radius);
 			/* (h3vita: the keys come in prop order - the placements' loop
 			above -: a prop's buffers as read are let go after its last key's
 			model, not after every prop's: the gather's peak, Guardian 11 MB) */
