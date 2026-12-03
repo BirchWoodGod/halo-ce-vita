@@ -226,9 +226,10 @@ H2_ALIGN static boolean h2m_canvas(struct build *build, long bitmap_tag, short i
 	format = (unsigned short)read16(header + 0xC);
 	reference = read32(header + IMAGE_REFERENCE(build));
 	size = read32(header + IMAGE_BYTES(build));
-	/* (another format - the Xbox's menus' DXT -: decoded to 32-bit by the map
-	source, h2_map_source_bitmap_bgra) */
-	decoded = !(format == 10 || format == 11) && !h2_map_source_has(cache, _h2_map_feature_textures_dat);
+	/* (an Xbox map's image - its menus' DXT, and its 32-bit ones too, whose
+	texels are swizzled or whose rows are 64 bytes apart -: decoded to 32-bit
+	by the map source, h2_map_source_bitmap_bgra) */
+	decoded = !h2_map_source_has(cache, _h2_map_feature_textures_dat);
 	if (!w || !h || w > H2M_MAXIMUM_IMAGE || h > H2M_MAXIMUM_IMAGE || (!(format == 10 || format == 11) && !decoded))
 	{
 		platform_log("h2 menu: %s: image %d %lux%lu format %d not made", h2_cache_tag_name(cache, bitmap_tag), image, w, h, format);
@@ -2173,7 +2174,17 @@ H2_ALIGN unsigned char *h2_level_map_picture_read(char const *maps_directory, ch
 		h2_cache_close(level);
 		return NULL;
 	}
-	pixels = h2_cache_texture_read(level, reference, size, &got);
+	/* (an Xbox map's picture: its texels' rows 64 bytes apart - 220 wide -
+	or swizzled, made linear by the map source) */
+	if (!h2_map_source_has(level, _h2_map_feature_textures_dat))
+	{
+		struct h2_map_bitmap_image source;
+
+		pixels = h2_map_source_bitmap_image(level, t.address, 0, &source) ? h2_map_source_bitmap_bgra(level, &source) : NULL;
+		got = pixels ? w * h * 4 : 0;
+	}
+	else
+		pixels = h2_cache_texture_read(level, reference, size, &got);
 	h2_cache_close(level);
 	if (!pixels || got < w * h * 4)
 	{
