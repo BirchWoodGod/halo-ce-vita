@@ -1095,7 +1095,7 @@ static void network_test_log_items(
 		long parent = object->object.parent_object_index;
 
 		platform_log("network test: item %ld %ld %.2f %.2f %.2f %ld %d %s", time,
-			(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.index), (double)object->object.position.x,
+			(long)iterator.absolute_index, (double)object->object.position.x,
 			(double)object->object.position.y, (double)object->object.position.z,
 			parent != NONE ? (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(parent) : -1L,
 			TEST_FLAG(object->object.flags, _object_at_rest_bit) ? 1 : 0, tag_get_name(object->definition_index));
@@ -1277,7 +1277,44 @@ first local player put there, facing that way, that many seconds in (1 if not
 given), once: pictures of one place (a camouflaged weapon against a wall,
 OpenH1 #875). More places after it, split by ";", put the next local players
 (split screen) there, at the first's time: several players posed for a
-picture (developer flames side by side) */
+picture (developer flames side by side). With a "!" anywhere, everyone is
+put there again whenever they respawn. Places after a "|" are the host's
+for the other machines' players, in player order (their facing stays their
+own machine's: give each its own debug.network_test_place for that): two
+copies stood face to face for pictures from both sides */
+static short network_test_place_others(
+	char const *text)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+	short placed = 0;
+
+	if (game_connection() != _game_connection_network_server)
+		return 1;
+	data_iterator_new(&iterator, player_data);
+	while (text && (player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		float x, y, z;
+		real_point3d position;
+
+		if (player->local_player_index != NONE || player->unit_index == NONE)
+			continue;
+		if (sscanf(text, "%f %f %f", &x, &y, &z) != 3)
+			break;
+		text = strchr(text, ';');
+		if (text)
+			text++;
+		position.x = x;
+		position.y = y;
+		position.z = z;
+		object_set_position(player->unit_index, &position, NULL, NULL);
+		platform_log("network test: place: the host put player %ld at (%.2f %.2f %.2f)",
+			(long)iterator.absolute_index, x, y, z);
+		placed++;
+	}
+	return placed;
+}
+
 static void network_test_place(
 	void)
 {
@@ -1286,8 +1323,33 @@ static void network_test_place(
 	char const *text = network_test.place;
 	short local_player_index;
 
-	if (network_test.placed || !network_test.place[0])
+	if (!network_test.place[0])
 		return;
+	/* (a "!" in it: everyone put there again each time they come back in -
+	a new unit -, to fight on in the same place for a score) */
+	if (network_test.placed)
+	{
+		static long units[64];
+		struct data_iterator iterator;
+		struct player_datum *player;
+		boolean again = FALSE;
+
+		if (!strchr(network_test.place, '!'))
+			return;
+		data_iterator_new(&iterator, player_data);
+		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			short index = iterator.absolute_index & 63;
+
+			if (player->unit_index != NONE && player->unit_index != units[index])
+			{
+				again = units[index] != 0;
+				units[index] = player->unit_index;
+			}
+		}
+		if (!again)
+			return;
+	}
 	at = strchr(network_test.place, '@');
 	if (at)
 		seconds = (float)atof(at + 1);
@@ -1327,6 +1389,9 @@ static void network_test_place(
 		platform_log("network test: place: local player %d put at (%.2f %.2f %.2f), facing %.1f %.1f",
 			local_player_index, x, y, z, yaw, pitch);
 	}
+	/* (the host: again each tick until another machine's player is in) */
+	if (strchr(network_test.place, '|') && !network_test_place_others(strchr(network_test.place, '|') + 1))
+		return;
 	network_test.placed = TRUE;
 }
 
