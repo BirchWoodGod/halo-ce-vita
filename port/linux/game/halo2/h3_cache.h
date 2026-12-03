@@ -59,6 +59,7 @@ struct h3_resource
 	long page[2];               /* required, optional (NONE: none) */
 	unsigned long offset[2];    /* the data's offset in each page */
 	unsigned long size[2];      /* each page's bytes from there to its end */
+	unsigned long part_size[2]; /* the resource's own bytes in each page (0: not known) */
 };
 
 /* a range of a page wanted: size bytes at offset (of the page's
@@ -194,6 +195,14 @@ boolean h3_resource_pointer(
 unsigned long h3_resource_read32(
 	struct h3_resource const *resource,
 	unsigned long offset);
+/* size bytes at offset of a resource's data - its required part's, then
+its optional part's after it (part_size) - into out; FALSE if not there */
+boolean h3_resource_data_read(
+	struct h3_cache *cache,
+	struct h3_resource const *resource,
+	unsigned long offset,
+	unsigned long size,
+	void *out);
 /* a page's uncompressed size (0: no such page) */
 unsigned long h3_cache_page_size(
 	struct h3_cache *cache,

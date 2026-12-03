@@ -1,0 +1,468 @@
+/*
+H3_SOUND.C
+
+Halo 3's own sounds in a Halo 3 level played by this engine, from the
+player's Xbox 360 maps (h3_x360.h): as Halo 2's (h2_sound.c), the level's
+stand-in sounds - the Custom Edition ones of the kit the level carries - named
+in the table below are given Halo 3's permutations, and the sound cache makes
+their Xbox ADPCM as it loads them (source/cache/xbox_sound_cache.c's two
+HALO2() lines: h2_sound_cache_bytes and h2_sound_cache_load, which hand a
+Halo 3 permutation to h3_sound_cache_load).
+
+What is reused: h2_sound.c's way in (a permutation marked with
+H2_SOUND_PERMUTATION_COMPRESSION, its made bytes in sample_buffer_size) and
+its sound cache hooks; xbox_adpcm_encoder.c (Ark's) for the rate and the
+encoding; h3_cache.c's resources and page reads.
+
+What the 360's sound is (the owner's maps, a local extractor checked with
+FFmpeg; Assembly's Halo 3 ugh! plugin and Blamite's SoundPitchRange.cs for
+the names and the packed counts): every codec of the gestalt is XMA v2
+(compression 7) at 44.1 kHz, mono or stereo. A snd! tag (MCC's layout, as
+translated): its pitch range count at 3, its codec at 4, its first pitch
+range at 6, its resource at 0x18. The gestalt (MCC's layout): codecs at 4
+(3 bytes: rate, encoding, compression), pitch ranges at 0x40 (0xC: at 8 the
+first permutation in the low 20 bits, the count in the 6 above), permutations
+at 0x4C (0x14: the sample count at 4, the first chunk at 8, the chunk count
+at 0xC), chunks at 0xA4 (0x20: the offset in the sound's resource data at 0,
+the size in the low 26 bits of 4). A permutation's chunks are XMA2 packets
+of 2048 bytes, one stream (mono or two channels) - decoded by FFmpeg's xma2
+decoder (wmapro), given the XMA2WAVEFORMATEX it wants.
+
+HALO_H3_SOUND=0: the stand-ins as before.
+*/
+
+#include "cseries.h"
+#include "tag_files/tag_groups.h"
+#include "sound/sound_definitions.h"
+#include "h3_cache.h"
+#include "h3_sound.h"
+#include "h2_sound.h"
+#include "xbox_adpcm_encoder.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#if defined(HALO_BINK_FFMPEG)
+#include <libavcodec/avcodec.h>
+#include <libavutil/channel_layout.h>
+#endif
+
+#undef malloc
+#undef free
+#undef realloc
+#undef calloc
+
+void platform_log(char const *format, ...);
+char const *h3_maps_directory_of(char const *name);
+
+/* ---------- constants */
+
+enum
+{
+	H3_SOUND_MAGIC = 0x68337370,          /* 'h3sp': a permutation's samples.pad */
+	H3_SOUND_MAXIMUM = 4096,
+	H3_SOUND_RANGE_PERMUTATIONS = 32,
+	H3_SOUND_OUTPUT_RATE = 22050,
+	UGH_CODECS = 0x4,
+	UGH_PITCH_RANGES = 0x40,
+	UGH_PERMUTATIONS = 0x4C,
+	UGH_CHUNKS = 0xA4,
+	XMA_PACKET = 2048,
+};
+
+/* the stand-ins and the Halo 3 sounds that replace them ('|' apart: their
+first pitch ranges' permutations taken together) */
+static struct
+{
+	char const *stand_in;
+	char const *h3;
+} const h3_sound_rows[] =
+{
+	{ "sound\\sfx\\weapons\\assault rifle\\fire", "weapons\\assault_rifle\\ar_fire" },
+	{ "sound\\sfx\\weapons\\weapon_anims\\ar_reload", "weapons\\assault_rifle\\ar_reload" },
+	{ "sound\\sfx\\weapons\\assault rifle\\weapon ready", "weapons\\assault_rifle\\ar_ready" },
+	{ "sound\\sfx\\weapons\\weapon_anims\\ar_melee", "weapons\\assault_rifle\\ar_melee1|weapons\\assault_rifle\\ar_melee2" },
+	{ "sound\\sfx\\weapons\\pistol\\fire", "weapons\\magnum\\magnum_fire" },
+	{ "sound\\sfx\\weapons\\pistol\\dryfire", "weapons\\magnum\\magnum_dryfire" },
+	{ "sound\\sfx\\weapons\\pistol\\eject", "weapons\\magnum\\magnum_eject" },
+	{ "sound\\sfx\\weapons\\weapon_pickup_ammo\\pistol_ammo", "weapons\\magnum\\magnum_ammo" },
+	{ "sound\\sfx\\weapons\\shotgun\\fire", "weapons\\shotgun\\fire" },
+	{ "sound\\sfx\\weapons\\weapon_pickup_ammo\\shotgun_ammo", "weapons\\shotgun\\shotgun_ammo" },
+	{ "sound\\sfx\\weapons\\sniper rifle\\fire", "weapons\\sniper_rifle\\sniper_fire_h3" },
+	{ "sound\\sfx\\weapons\\sniper rifle\\sniper_2x_zoom", "weapons\\sniper_rifle\\zoom_in" },
+	{ "sound\\sfx\\weapons\\sniper rifle\\sniper_10x_zoom", "weapons\\sniper_rifle\\zoom_in" },
+	{ "sound\\sfx\\weapons\\weapon_pickup_ammo\\sniper_ammo", "weapons\\sniper_rifle\\sniper_ammo" },
+	{ "sound\\sfx\\weapons\\rocket launcher\\fire", "weapons\\rocket_launcher\\rocket_fire_h3" },
+	{ "sound\\sfx\\weapons\\weapon_anims\\rocket_reload_f", "weapons\\rocket_launcher\\rocket_reload" },
+	{ "sound\\sfx\\weapons\\weapon_anims\\rocket_reload_e", "weapons\\rocket_launcher\\rocket_reload" },
+	{ "sound\\sfx\\weapons\\weapon_pickup_ammo\\rocket_ammo", "weapons\\rocket_launcher\\rocket_ammo" },
+	{ "sound\\sfx\\weapons\\needler\\fire", "weapons\\needler\\fire" },
+	{ "sound\\sfx\\weapons\\needler\\dryfire", "weapons\\needler\\dryfire" },
+	{ "sound\\sfx\\weapons\\needler\\expl", "weapons\\needler\\expl" },
+	{ "sound\\sfx\\impulse\\impacts\\needler_super_expl", "weapons\\needler\\needler_super_expl" },
+	{ "sound\\sfx\\weapons\\plasma rifle\\fire", "weapons\\plasma_rifle\\plas_rifle_fire" },
+	{ "sound\\sfx\\weapons\\plasma rifle\\overheat", "weapons\\plasma_rifle\\plasrifle_overheat" },
+	{ "sound\\sfx\\weapons\\plasma rifle\\chargefire", "weapons\\plasma_pistol\\chargefire" },
+	{ "sound\\sfx\\weapons\\frag grenade\\throwgren", "weapons\\frag_grenade\\frag_throw" },
+	{ "sound\\sfx\\weapons\\frag grenade\\expl", "weapons\\frag_grenade\\frag_expl" },
+	{ "sound\\sfx\\weapons\\frag grenade\\bouncedirt", "weapons\\frag_grenade\\frag_bnc_dirt" },
+	{ "sound\\sfx\\weapons\\frag grenade\\bouncemetal", "weapons\\frag_grenade\\frag_bnc_metal" },
+	{ "sound\\sfx\\weapons\\weapon_pickup_ammo\\grenade_ammo", "weapons\\frag_grenade\\frag_ammo" },
+	{ "sound\\sfx\\weapons\\plasma grenade\\plasmagrenexpl", "weapons\\plasma_grenade\\plasma_expl_h3" },
+	{ "sound\\sfx\\weapons\\weapon_pickup_ammo\\grenade_plas_ammo", "weapons\\plasma_grenade\\grenade_plas_ammo" },
+	{ "sound\\sfx\\impulse\\footsteps\\cyborg\\dirt\\walk", "characters\\footsteps\\chief\\dirt\\walk" },
+	{ "sound\\sfx\\impulse\\footsteps\\cyborg\\dirt\\run", "characters\\footsteps\\chief\\dirt\\run" },
+	{ "sound\\sfx\\impulse\\footsteps\\cyborg\\dirt\\shuffle", "characters\\footsteps\\chief\\dirt\\shuffle" },
+	{ "sound\\sfx\\impulse\\footsteps\\cyborg\\dirt\\jump", "characters\\footsteps\\chief\\dirt\\jump" },
+	{ "sound\\sfx\\impulse\\footsteps\\cyborg\\gravel\\walk", "characters\\footsteps\\chief\\gravel\\walk" },
+	{ "sound\\sfx\\impulse\\footsteps\\cyborg\\gravel\\run", "characters\\footsteps\\chief\\gravel\\run" },
+	{ "sound\\sfx\\impulse\\footsteps\\cyborg\\gravel\\jump", "characters\\footsteps\\chief\\gravel\\jump" },
+	{ "sound\\sfx\\impulse\\footsteps\\cyborg\\grtcement\\walk", "characters\\footsteps\\chief\\concrete_h3\\run" },
+	{ "sound\\sfx\\impulse\\footsteps\\cyborg\\grtcement\\run", "characters\\footsteps\\chief\\concrete_h3\\run" },
+	{ "sound\\sfx\\impulse\\footsteps\\cyborg\\grtcement\\shuffle", "characters\\footsteps\\chief\\concrete_h3\\shuf" },
+	{ "sound\\sfx\\impulse\\footsteps\\cyborg\\grtcement\\jump", "characters\\footsteps\\chief\\concrete_h3\\jump" },
+	{ "sound\\sfx\\impulse\\footsteps\\cyborg\\grating\\walk", "characters\\footsteps\\chief\\grating\\walk" },
+	{ "sound\\sfx\\impulse\\footsteps\\cyborg\\grating\\run", "characters\\footsteps\\chief\\grating\\run" },
+	{ "sound\\sfx\\impulse\\footsteps\\cyborg\\wood\\walk", "characters\\footsteps\\chief\\organic_wood\\run" },
+	{ "sound\\sfx\\impulse\\footsteps\\cyborg\\wood\\run", "characters\\footsteps\\chief\\organic_wood\\run" },
+	{ NULL, NULL }
+};
+
+/* ---------- structures */
+
+struct h3_sound_permutation
+{
+	long resource;          /* the snd! tag's resource (a datum's index) */
+	unsigned long offset;   /* the stream's place in the resource's data */
+	unsigned long size;
+	unsigned long frames;   /* at the source's rate */
+	int channels;
+	long rate;
+};
+
+static struct
+{
+	struct h3_cache *cache;
+	struct h3_sound_permutation permutations[H3_SOUND_MAXIMUM];
+	long count;
+	unsigned long made, failed;
+} h3_sound;
+
+/* ---------- private code */
+
+static unsigned long field32(struct h3_cache *cache, unsigned long address)
+{
+	return h3_cache_read32(cache, address);
+}
+
+/* a Halo 3 sound's first pitch range's permutations added to out (at most
+room): FALSE if the sound is not in the map */
+static long sound_permutations_read(struct h3_cache *cache, char const *name, long *out, long room)
+{
+	char path[256];
+	long tag, gestalt, count = 0, range_count, codecs_count, ranges_count, permutations_count, chunks_count, k;
+	unsigned long codecs, ranges, permutations, chunks;
+	struct h3_cache_tag t, g;
+	unsigned char codec[3];
+	short first_range, codec_index;
+	unsigned long encoded, resource;
+
+	snprintf(path, sizeof(path), "sound\\%s", name);
+	tag = h3_cache_find_tag(cache, 'snd!', path);
+	gestalt = h3_cache_find_tag(cache, 'ugh!', NULL);
+	if (tag == NONE || gestalt == NONE || !h3_cache_tag_get(cache, tag, &t) || !h3_cache_tag_get(cache, gestalt, &g))
+		return 0;
+	range_count = ((unsigned char const *)h3_cache_at(cache, t.address, 4))[3];
+	codec_index = h3_cache_read16(cache, t.address + 4);
+	first_range = h3_cache_read16(cache, t.address + 6);
+	resource = field32(cache, t.address + 0x18);
+	if (range_count < 1 || resource == 0xFFFFFFFFUL ||
+		!h3_cache_block(cache, g.address + UGH_CODECS, 3, &codecs_count, &codecs) || codec_index < 0 || codec_index >= codecs_count ||
+		!h3_cache_block(cache, g.address + UGH_PITCH_RANGES, 0xC, &ranges_count, &ranges) || first_range < 0 || first_range >= ranges_count ||
+		!h3_cache_block(cache, g.address + UGH_PERMUTATIONS, 0x14, &permutations_count, &permutations) ||
+		!h3_cache_block(cache, g.address + UGH_CHUNKS, 0x20, &chunks_count, &chunks) ||
+		!h3_cache_read(cache, codecs + 3 * (unsigned long)codec_index, 3, codec) || codec[2] != 7)
+	{
+		return 0;
+	}
+	encoded = field32(cache, ranges + 0xC * (unsigned long)first_range + 8);
+	for (k = 0; k < (long)((encoded >> 20) & 0x3F) && count < room && h3_sound.count < H3_SOUND_MAXIMUM; k++)
+	{
+		long p = (long)(encoded & 0xFFFFF) + k, first_chunk, chunk_count;
+		struct h3_sound_permutation *s = &h3_sound.permutations[h3_sound.count];
+
+		if (p < 0 || p >= permutations_count)
+			break;
+		first_chunk = (long)field32(cache, permutations + 0x14 * (unsigned long)p + 8);
+		chunk_count = h3_cache_read16(cache, permutations + 0x14 * (unsigned long)p + 0xC);
+		/* (one chunk: a stream whole - the sounds this table names) */
+		if (chunk_count != 1 || first_chunk < 0 || first_chunk >= chunks_count)
+			continue;
+		s->resource = (long)(resource & 0xFFFF);
+		s->offset = field32(cache, chunks + 0x20 * (unsigned long)first_chunk);
+		s->size = field32(cache, chunks + 0x20 * (unsigned long)first_chunk + 4) & 0x3FFFFFFUL;
+		s->frames = field32(cache, permutations + 0x14 * (unsigned long)p + 4);
+		s->channels = codec[1] == 1 ? 2 : 1;
+		s->rate = codec[0] == 1 ? 44100 : codec[0] == 2 ? 32000 : codec[0] == 3 ? 48000 : 22050;
+		if (!s->size || !s->frames || s->size % XMA_PACKET)
+			continue;
+		out[count++] = h3_sound.count++;
+	}
+	return count;
+}
+
+static void row_apply(long row)
+{
+	char names[512], *name, *next;
+	long found[H3_SOUND_RANGE_PERMUTATIONS], count = 0, tag_index, k;
+	unsigned long cache_tag_index = 0;
+	struct sound_definition *d;
+	struct sound_pitch_range *range;
+	struct sound_permutation *permutations;
+
+	tag_index = tag_loaded(SOUND_DEFINITION_TAG, h3_sound_rows[row].stand_in);
+	if (tag_index == NONE || !(d = (struct sound_definition *)tag_get(SOUND_DEFINITION_TAG, tag_index)))
+		return;
+	snprintf(names, sizeof(names), "%s", h3_sound_rows[row].h3);
+	for (name = names; name && count < H3_SOUND_RANGE_PERMUTATIONS; name = next)
+	{
+		next = strchr(name, '|');
+		if (next)
+			*next++ = 0;
+		count += sound_permutations_read(h3_sound.cache, name, found + count, H3_SOUND_RANGE_PERMUTATIONS - count);
+	}
+	if (!count)
+		return;
+	range = calloc(1, sizeof(*range));
+	permutations = calloc((size_t)count, sizeof(*permutations));
+	if (!range || !permutations)
+	{
+		free(range);
+		free(permutations);
+		return;
+	}
+	/* (the sound cache's fields of a permutation of the stand-in's - its
+	cache tag index, unknown2, which the cache asserts is set, and its
+	runtime tag index, unknown3: xbox_sound_cache.c's names - kept) */
+	if (d->pitch_ranges.count > 0)
+	{
+		struct sound_pitch_range const *old = TAG_BLOCK_GET_ELEMENT(&d->pitch_ranges, 0, struct sound_pitch_range);
+
+		memcpy(range, old, sizeof(*range));
+		if (old->permutations.count > 0)
+		{
+			struct sound_permutation const *q = TAG_BLOCK_GET_ELEMENT(&old->permutations, 0, struct sound_permutation);
+
+			cache_tag_index = q->unknown2;
+		}
+	}
+	else
+		range->natural_pitch = 1.0f;
+	for (k = 0; k < count; k++)
+	{
+		struct h3_sound_permutation const *s = &h3_sound.permutations[found[k]];
+		struct sound_permutation *p = &permutations[k];
+		uint32_t frames = xbox_adpcm_rate_frames(s->frames, s->rate, H3_SOUND_OUTPUT_RATE);
+
+		snprintf(p->name, sizeof(p->name), "h3 %ld", found[k]);
+		p->gain = 1.0f;
+		p->compression = H2_SOUND_PERMUTATION_COMPRESSION;
+		p->next_permutation_index = NONE;
+		p->unknown0 = NONE;
+		p->unknown2 = cache_tag_index ? cache_tag_index : (unsigned long)tag_index;
+		p->unknown3 = (unsigned long)tag_index;
+		p->sample_buffer_size = xbox_adpcm_bytes(frames ? frames : 1, 1);
+		p->samples.size = (long)s->size;
+		p->samples.file_offset = found[k];
+		p->samples.pad = H3_SOUND_MAGIC;
+	}
+	range->permutations.count = count;
+	range->permutations.address = permutations;
+	range->actual_permutation_count = (short)count;
+	range->played_permutation_mask = 0;
+	range->previous_permutation_index = NONE;
+	range->forced_permutation_index = NONE;
+	d->pitch_ranges.count = 1;
+	d->pitch_ranges.address = range;
+	d->sample_rate = 0;
+	d->encoding = 0;
+	d->compression = 1;
+	SET_FLAG(d->flags, _sound_definition_linked_permutations_bit, FALSE);
+}
+
+/* ---------- public code */
+
+void h3_sounds_map_loaded(char const *map_name)
+{
+	char why[160];
+	char const *setting = getenv("HALO_H3_SOUND");
+	long row, before = 0, sounds = 0;
+
+	h3_sounds_unloaded();
+	if (!map_name || (setting && !atoi(setting)))
+		return;
+	h3_sound.cache = h3_cache_open(h3_maps_directory_of(map_name), map_name, why, sizeof(why));
+	if (!h3_sound.cache)
+	{
+		platform_log("h3 sound: %s: %s", map_name, why);
+		return;
+	}
+	if (!h3_cache_is_x360(h3_sound.cache))
+	{
+		/* (MCC's maps' sounds are FMOD banks: not read here) */
+		h3_sounds_unloaded();
+		return;
+	}
+	for (row = 0; h3_sound_rows[row].stand_in; row++)
+	{
+		before = h3_sound.count;
+		row_apply(row);
+		sounds += h3_sound.count > before;
+	}
+	platform_log("h3 sound: %s: %ld stand-in sounds given Halo 3's (%ld permutations, XMA2 made Xbox ADPCM as they load)", map_name,
+		sounds, h3_sound.count);
+}
+
+void h3_sounds_unloaded(void)
+{
+	if (h3_sound.cache)
+		h3_cache_close(h3_sound.cache);
+	h3_sound.cache = NULL;
+	h3_sound.count = 0;
+}
+
+boolean h3_sound_permutation(struct sound_permutation const *permutation)
+{
+	return h3_sound.cache && (unsigned long)permutation->samples.pad == H3_SOUND_MAGIC &&
+		permutation->compression == H2_SOUND_PERMUTATION_COMPRESSION &&
+		permutation->samples.file_offset >= 0 && permutation->samples.file_offset < h3_sound.count;
+}
+
+#if defined(HALO_BINK_FFMPEG)
+/* a permutation's XMA2 stream decoded and made Xbox ADPCM, mono, at the
+output rate, into buffer (bytes) */
+static boolean decode(struct h3_sound_permutation const *s, unsigned char *buffer, unsigned long bytes)
+{
+	struct h3_resource r;
+	unsigned char *stream = NULL;
+	AVCodecContext *context = NULL;
+	AVPacket *packet = NULL;
+	AVFrame *frame = NULL;
+	struct xbox_adpcm_encoder encoder;
+	struct xbox_adpcm_rate rate;
+	boolean ok = FALSE;
+	unsigned long at;
+	uint8_t extra[34];
+	unsigned long mask = s->channels == 2 ? 3 : 4;
+	const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_XMA2);
+
+	if (!codec || !h3_cache_resource_get(h3_sound.cache, s->resource, &r))
+		return FALSE;
+	if (getenv("HALO_H3_SOUND_LOG"))
+		platform_log("h3 sound: decoding resource %ld page %ld at %lu+%lu (%lu bytes)", s->resource, r.page[0], r.offset[0], s->offset, s->size);
+	/* (a sound's data its required part's, then its optional part's: The
+	assault rifle's first permutation in the first, the next two in the
+	second) */
+	if (!(stream = malloc(s->size)) || !h3_resource_data_read(h3_sound.cache, &r, s->offset, s->size, stream))
+	{
+		goto done;
+	}
+	/* XMA2WAVEFORMATEX's extension: one stream, its channel mask, its samples,
+	the block's bytes, play and loop ranges none, encoder version 4, blocks */
+	memset(extra, 0, sizeof(extra));
+	extra[0] = 1;
+	extra[2] = (uint8_t)mask;
+	extra[6] = (uint8_t)s->frames, extra[7] = (uint8_t)(s->frames >> 8), extra[8] = (uint8_t)(s->frames >> 16), extra[9] = (uint8_t)(s->frames >> 24);
+	extra[12] = 1;   /* 0x10000 a block */
+	extra[31] = 4;
+	extra[32] = 1;
+	context = avcodec_alloc_context3(codec);
+	packet = av_packet_alloc();
+	frame = av_frame_alloc();
+	if (!context || !packet || !frame)
+		goto done;
+	context->sample_rate = (int)s->rate;
+	av_channel_layout_default(&context->ch_layout, s->channels);
+	context->block_align = XMA_PACKET;
+	context->extradata = av_mallocz(sizeof(extra) + AV_INPUT_BUFFER_PADDING_SIZE);
+	if (!context->extradata)
+		goto done;
+	memcpy(context->extradata, extra, sizeof(extra));
+	context->extradata_size = sizeof(extra);
+	if (avcodec_open2(context, codec, NULL) < 0)
+		goto done;
+	if (!xbox_adpcm_encoder_begin(&encoder, buffer, (uint32_t)bytes, 1) ||
+		!xbox_adpcm_rate_begin(&rate, &encoder, s->rate, H3_SOUND_OUTPUT_RATE))
+	{
+		goto done;
+	}
+	for (at = 0; at <= s->size; at += XMA_PACKET)
+	{
+		int status;
+
+		if (at < s->size)
+		{
+			if (av_new_packet(packet, XMA_PACKET) < 0)
+				break;
+			memcpy(packet->data, stream + at, XMA_PACKET);
+			status = avcodec_send_packet(context, packet);
+			av_packet_unref(packet);
+		}
+		else
+			status = avcodec_send_packet(context, NULL);
+		(void)status;
+		while (avcodec_receive_frame(context, frame) == 0)
+		{
+			int n, c, channels = frame->ch_layout.nb_channels;
+
+			for (n = 0; n < frame->nb_samples; n++)
+			{
+				float sum = 0.0f;
+				int mono;
+
+				/* (wmapro's: planar floats) */
+				for (c = 0; c < channels && c < 8; c++)
+					sum += ((float const *)frame->extended_data[c])[n];
+				sum /= (float)(channels > 0 ? channels : 1);
+				mono = (int)(sum * 32767.0f);
+				mono = mono > 32767 ? 32767 : mono < -32768 ? -32768 : mono;
+				xbox_adpcm_rate_frame(&rate, &mono);
+			}
+			av_frame_unref(frame);
+		}
+	}
+	xbox_adpcm_rate_finish(&rate);
+	xbox_adpcm_encoder_finish(&encoder);
+	ok = TRUE;
+done:
+	if (context)
+		avcodec_free_context(&context);
+	av_packet_free(&packet);
+	av_frame_free(&frame);
+	free(stream);
+	h3_resource_free(&r);
+	return ok;
+}
+#endif
+
+boolean h3_sound_cache_load(struct sound_permutation *permutation, void *buffer, boolean *loaded)
+{
+	boolean ok = FALSE;
+
+	if (!h3_sound_permutation(permutation))
+		return FALSE;
+	memset(buffer, 0, permutation->sample_buffer_size);
+#if defined(HALO_BINK_FFMPEG)
+	ok = decode(&h3_sound.permutations[permutation->samples.file_offset], buffer, permutation->sample_buffer_size);
+#endif
+	if (ok)
+		h3_sound.made++;
+	else
+		h3_sound.failed++;
+	if (!ok || !(h3_sound.made & (h3_sound.made - 1)))
+		platform_log("h3 sound: permutation %ld %s (%lu made, %lu not)", (long)permutation->samples.file_offset, ok ? "made" : "not made",
+			h3_sound.made, h3_sound.failed);
+	*loaded = TRUE;
+	return TRUE;
+}

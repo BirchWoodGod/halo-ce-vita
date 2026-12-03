@@ -93,6 +93,7 @@ tag of the level (name, class, permutations, rate) and each row's outcome.
 #include "sound/sound_manager.h"
 #include "camera/observer.h"
 #include "h2_sound.h"
+#include "h3_sound.h"
 #include "h2_gestalt.h"
 #include "h2_cache.h"
 #include "h2_level.h"
@@ -4635,7 +4636,9 @@ boolean h2_sound_table_replaces(
 boolean h2_sound_permutation_is_h2(
 	struct sound_permutation const *permutation)
 {
-	return h2_sound_globals.loaded && permutation->compression == H2_SOUND_PERMUTATION_COMPRESSION;
+	/* (or a Halo 3 level's: h3_sound.c gives its stand-ins Halo 3's sounds
+	the same way) */
+	return (h2_sound_globals.loaded && permutation->compression == H2_SOUND_PERMUTATION_COMPRESSION) || h3_sound_permutation(permutation);
 }
 
 unsigned long h2_sound_permutation_dat(
@@ -4822,6 +4825,8 @@ boolean h2_sound_cache_load(
 	unsigned long pad, dat;
 	enum h2_sound_codec_status status = _h2_sound_codec_read_failed;
 
+	if (h3_sound_cache_load(permutation, buffer, loaded))
+		return TRUE;
 	if (!h2_sound_permutation_is_h2(permutation))
 		return FALSE;
 	pad = (unsigned long)permutation->samples.pad;

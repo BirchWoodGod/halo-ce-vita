@@ -148,6 +148,8 @@ struct h3_cache
 	long page_count;
 	unsigned long locations;
 	long location_count;
+	unsigned long sizes;            /* (the play tag's part sizes: 0x24, 0x10 each) */
+	long size_count;
 	long shared_count;
 	char shared_names[H3_MAXIMUM_SHARED][64];
 	struct h3_file shared[H3_MAXIMUM_SHARED];
@@ -697,7 +699,8 @@ resources:
 			!h3_cache_block(cache, cache->tag_addresses[play] + 0x18, H3_PLAY_PAGE_SIZE, &cache->page_count, &cache->pages) ||
 			!h3_cache_block(cache, cache->tag_addresses[play] + 0x3C, H3_PLAY_LOCATION_SIZE, &cache->location_count,
 				&cache->locations) ||
-			!h3_cache_block(cache, cache->tag_addresses[play] + 0x0C, H3_PLAY_SHARED_SIZE, &shared_count, &shared))
+			!h3_cache_block(cache, cache->tag_addresses[play] + 0x0C, H3_PLAY_SHARED_SIZE, &shared_count, &shared) ||
+			!h3_cache_block(cache, cache->tag_addresses[play] + 0x24, 0x10, &cache->size_count, &cache->sizes))
 		{
 			why_set(why, why_size, "its resources are damaged");
 			goto failed;
@@ -1078,6 +1081,15 @@ H3_ALIGN boolean h3_cache_resource_get(struct h3_cache *cache, long index, struc
 		unsigned char const *l = h3_cache_at(cache, cache->locations + H3_PLAY_LOCATION_SIZE * location, H3_PLAY_LOCATION_SIZE);
 		int k;
 
+		/* (each part's own size: its size index at 0xC / 0xE, the play
+		tag's sizes at 0x24 - 0x10 each, the overall size first) */
+		for (k = 0; l && k < 2 && cache->sizes; k++)
+		{
+			short index = (short)(l[0xC + 2 * k] | (l[0xD + 2 * k] << 8));
+
+			if (index >= 0 && index < cache->size_count)
+				resource->part_size[k] = h3_cache_read32(cache, cache->sizes + 0x10 * (unsigned long)index);
+		}
 		for (k = 0; l && k < 2; k++)
 		{
 			short page = (short)(l[2 * k] | (l[2 * k + 1] << 8));
@@ -1094,6 +1106,32 @@ H3_ALIGN boolean h3_cache_resource_get(struct h3_cache *cache, long index, struc
 	}
 
 	return TRUE;
+}
+
+H3_ALIGN boolean h3_resource_data_read(struct h3_cache *cache, struct h3_resource const *resource, unsigned long offset,
+	unsigned long size, void *out)
+{
+	unsigned char *o = out;
+	unsigned long first = resource->part_size[0] ? resource->part_size[0] : resource->size[0];
+
+	if (offset < first)
+	{
+		unsigned long n = first - offset < size ? first - offset : size;
+
+		if (resource->page[0] == NONE || offset + n > resource->size[0] ||
+			!h3_cache_page_range_read(cache, resource->page[0], resource->offset[0] + offset, n, o))
+		{
+			return FALSE;
+		}
+		o += n;
+		offset += n;
+		size -= n;
+	}
+	if (!size)
+		return TRUE;
+	offset -= first;
+	return resource->page[1] != NONE && offset + size <= resource->size[1] &&
+		h3_cache_page_range_read(cache, resource->page[1], resource->offset[1] + offset, size, o);
 }
 
 H3_ALIGN void h3_resource_free(struct h3_resource *resource)

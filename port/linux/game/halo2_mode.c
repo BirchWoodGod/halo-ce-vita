@@ -353,8 +353,17 @@ void halo2_mode_level_loaded(
 	maps' scenarios can have the same tag index) */
 	if (halo2_mode_active())
 		halo2_mode_map_loaded();
-	/* (a Halo 3 level's sounds and pixels are its make's: h3_level.c) */
-	if (halo3_mode_active() || !(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
+	/* (a Halo 3 level's pixels are its make's, h3_level.c; its sounds are
+	given Halo 3's here, h3_sound.c) */
+	if (halo3_mode_active())
+	{
+		void h3_sounds_map_loaded(char const *map_name);
+
+		if ((name = halo2_mode_file_name(map_name, file, sizeof(file))) != NULL)
+			h3_sounds_map_loaded(name);
+		return;
+	}
+	if (!(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
 		!halo2_mode_map_installed(name))
 	{
 		return;
