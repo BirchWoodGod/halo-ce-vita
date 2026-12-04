@@ -202,6 +202,10 @@ CONSOLE_FEATURES = [
     # (display.object_shadows), with 4 lights (port_config.c's
     # DEFAULT_DYNAMIC_LIGHT_LIMIT); all three still settings
     "-DHALO_CONSOLE_HANDHELD_DETAIL",
+    # the render's hottest math in NEON and done once where the game did it
+    # twice, the same bytes either way, each off unless env.txt's
+    # HALO_FAST_PATHS turns it on (platform/vita_fast_paths.c)
+    "-DHALO_CONSOLE_FAST_PATHS",
     # the Xbox's own particle limit (1024: its pool holds no more)
     "'-DHALO_CONSOLE_PARTICLE_LIMIT=\"1024\"'",
     # a model's parts share what they can, and set the states every part

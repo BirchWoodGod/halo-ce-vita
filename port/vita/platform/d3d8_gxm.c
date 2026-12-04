@@ -5228,9 +5228,9 @@ static void worker_hash_frame(const struct render_record *present)
 		all = hash_add(all, &worker_hash[slot], sizeof(worker_hash[slot]));
 		draws += worker_hash_draws[slot];
 	}
-	platform_log("worker hash: frame %lu record-thread %d memo %d draws %lu hash %08lx | models %lu %08lx | level %lu %08lx | "
-		"decals %lu %08lx | transparents %lu %08lx | other %lu %08lx", present->present.frame, present->reserved[0],
-		texture_memo_on > 0 && texture_memo_frame_on, draws, all,
+	platform_log("worker hash: frame %lu record-thread %d memo %d fast %d draws %lu hash %08lx | models %lu %08lx | "
+		"level %lu %08lx | decals %lu %08lx | transparents %lu %08lx | other %lu %08lx", present->present.frame,
+		present->reserved[0], texture_memo_on > 0 && texture_memo_frame_on, present->reserved[1], draws, all,
 		worker_hash_draws[0], worker_hash[0], worker_hash_draws[1], worker_hash[1], worker_hash_draws[2], worker_hash[2],
 		worker_hash_draws[3], worker_hash[3], worker_hash_draws[4], worker_hash[4]);
 	platform_log("worker batching census: frame %lu draws that could join the one before (lists+strips): models %lu+%lu, "
@@ -10994,6 +10994,12 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 			/* (the worker's draw hash names the frames the record thread
 			recorded passes of) */
 			command->reserved[0] = (unsigned char)(a2_frame_mode() != 0);
+			/* (and the game's fast paths this frame used: vita_fast_paths.c) */
+			{
+				unsigned long vita_fast_paths_frame_end(unsigned long frame);
+
+				command->reserved[1] = (unsigned char)vita_fast_paths_frame_end(device.frame);
+			}
 			frames_requested++;
 			command_commit(command);
 			wait_stats_report();
