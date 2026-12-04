@@ -1089,6 +1089,7 @@ static void model_data_error(
 
 /* port_config.c's */
 int config_boolean(const char *name);
+double config_real(const char *name);
 unsigned long config_changes(void);
 
 #ifdef HALO_CONSOLE_PERFORMANCE_MODE
@@ -1116,6 +1117,208 @@ static boolean full_model_detail(
 
 	return full;
 }
+
+#ifdef HALO_CONSOLE_HANDHELD_DETAIL
+/* port: display.model_detail (halo_console_features.h), Halo CE Vita's
+"Model detail" (its HALO_MODEL_LOD_SCALE): a model's detail level is chosen
+as if it covered that fraction of its pixels on the screen (0.75, Medium,
+picks a coarser level a little sooner; 1 is the game's own). Which models
+are drawn at all is the game's choice still (the scale is applied after the
+cutoff), a model around the camera keeps the game's level, and a level is
+raised again until no region loses a transparent part the game's level has
+(a visor, a canopy, a shield). Drawing only: the game's state never reads it */
+static real handheld_model_detail(
+	void)
+{
+	static unsigned long read_at = (unsigned long)-1;
+	static real scale = 1.0f;
+
+	if (read_at != config_changes())
+	{
+		double value = config_real("display.model_detail");
+
+		read_at = config_changes();
+		scale = value > 0.05 && value < 1.0 ? (real)value : 1.0f;
+	}
+
+	return scale;
+}
+
+/* each geometry's count of transparent parts, four bits each for the first
+64, worked out once per model tag and kept in a small table (the render's
+alone) */
+#define MODEL_TRANSPARENCY_COUNTED_GEOMETRIES 64
+
+enum
+{
+	_model_transparency_lost_bit = 0
+};
+
+struct model_transparency
+{
+	long model_index;
+	struct model const *model;
+	unsigned long flags;
+	unsigned char counts[MODEL_TRANSPARENCY_COUNTED_GEOMETRIES / 2];
+};
+
+static short model_geometry_transparent_part_count(
+	struct model const *model,
+	short geometry_index)
+{
+	struct model_geometry *geometry;
+	short part_index, count = 0;
+
+	if (geometry_index < 0 || geometry_index >= model->geometries.count)
+		return 0;
+	geometry = TAG_BLOCK_GET_ELEMENT(&model->geometries, geometry_index, struct model_geometry);
+	for (part_index = 0; part_index < geometry->parts.count; part_index++)
+	{
+		struct model_geometry_part *part = TAG_BLOCK_GET_ELEMENT(&geometry->parts, part_index, struct model_geometry_part);
+		struct model_shader_reference *shader_reference;
+		struct shader *shader;
+
+		if (!VALID_INDEX(part->shader_index, model->shaders.count) ||
+			TEST_FLAG(part->flags, _model_geometry_part_stripped_bit))
+			continue;
+		shader_reference = TAG_BLOCK_GET_ELEMENT(&model->shaders, part->shader_index, struct model_shader_reference);
+		if (shader_reference->shader.index == NONE)
+			continue;
+		shader = shader_definition_get(shader_reference->shader.index);
+		if (shader_type_is_valid_for_model(shader->base.type) && shader_type_is_transparent(shader->base.type))
+			count++;
+	}
+	return count;
+}
+
+static short model_transparent_part_count(
+	struct model_transparency const *entry,
+	short geometry_index)
+{
+	if (geometry_index < 0)
+		return 0;
+	if (geometry_index < MODEL_TRANSPARENCY_COUNTED_GEOMETRIES)
+		return (entry->counts[geometry_index / 2] >> (4 * (geometry_index & 1))) & 15;
+	return MIN(model_geometry_transparent_part_count(entry->model, geometry_index), 15);
+}
+
+static struct model_transparency const *model_transparency_get(
+	long model_index,
+	struct model const *model)
+{
+	static struct model_transparency cache[256];
+	struct model_transparency *entry = &cache[(unsigned long)model_index & (NUMBEROF(cache) - 1)];
+	short geometry_index, region_index, level;
+
+	if (entry->model_index == model_index && entry->model == model)
+		return entry;
+	csmemset(entry, 0, sizeof(*entry));
+	entry->model = model;
+	for (geometry_index = 0;
+		geometry_index < model->geometries.count && geometry_index < MODEL_TRANSPARENCY_COUNTED_GEOMETRIES;
+		geometry_index++)
+	{
+		short count = model_geometry_transparent_part_count(model, geometry_index);
+
+		entry->counts[geometry_index / 2] |= (unsigned char)(MIN(count, 15) << (4 * (geometry_index & 1)));
+	}
+	for (region_index = 0; region_index < model->regions.count; region_index++)
+	{
+		struct model_region *region = TAG_BLOCK_GET_ELEMENT(&model->regions, region_index, struct model_region);
+		short permutation_index;
+
+		for (permutation_index = 0; permutation_index < region->permutations.count; permutation_index++)
+		{
+			struct model_region_permutation *permutation = TAG_BLOCK_GET_ELEMENT(
+				&region->permutations, permutation_index, struct model_region_permutation);
+			short highest = model_transparent_part_count(entry,
+				permutation->geometry_indices[NUMBER_OF_DETAIL_LEVELS_PER_MODEL-1]);
+
+			for (level = 0; level < NUMBER_OF_DETAIL_LEVELS_PER_MODEL; level++)
+			{
+				if (model_transparent_part_count(entry, permutation->geometry_indices[level]) < highest)
+					entry->flags |= FLAG(_model_transparency_lost_bit);
+			}
+		}
+	}
+	entry->model_index = model_index;
+	return entry;
+}
+
+/* the lowered level raised again (to at most the game's) until no region of
+the drawn permutations has fewer transparent parts than at the game's level */
+static short model_detail_level_keeping_transparency(
+	struct model_transparency const *entry,
+	struct model const *model,
+	char const *region_permutation_indices,
+	short region_permutation_count,
+	short level,
+	short game_level)
+{
+	for (; level < game_level; level++)
+	{
+		short region_index;
+		boolean lost = FALSE;
+
+		for (region_index = 0; region_index < model->regions.count && region_index < region_permutation_count && !lost;
+			region_index++)
+		{
+			struct model_region *region = TAG_BLOCK_GET_ELEMENT(&model->regions, region_index, struct model_region);
+			char permutation_index = region_permutation_indices[region_index];
+			struct model_region_permutation *permutation;
+
+			if (permutation_index < 0 || permutation_index >= region->permutations.count)
+				continue;
+			permutation = TAG_BLOCK_GET_ELEMENT(&region->permutations, permutation_index, struct model_region_permutation);
+			lost = model_transparent_part_count(entry, permutation->geometry_indices[level]) <
+				model_transparent_part_count(entry, permutation->geometry_indices[game_level]);
+		}
+		if (!lost)
+			break;
+	}
+	return level;
+}
+
+/* the level display.model_detail gives a model the game draws at game_level:
+the game's own for a model whose bounding sphere holds the camera (it fills
+the view at any level, and its highest level can carry what the lower ones
+leave out for the view from inside: a10's cryotube, Halo CE Vita's #29) */
+static short handheld_model_detail_level(
+	long model_index,
+	struct model const *model,
+	real level_of_detail_pixels,
+	char const *region_permutation_indices,
+	short region_permutation_count,
+	real_point3d const *centroid,
+	real radius,
+	short game_level)
+{
+	real scale = handheld_model_detail();
+	short level = game_level;
+
+	if (scale >= 1.0f || game_level <= 0 ||
+		(centroid && radius > 0.0f && distance_squared3d(centroid, &render.camera.position) < radius * radius))
+	{
+		return game_level;
+	}
+	level_of_detail_pixels *= scale;
+	while (level>0 && level_of_detail_pixels<model->detail_cutoff_pixels[level])
+	{
+		level--;
+	}
+	if (level < game_level)
+	{
+		struct model_transparency const *entry = model_transparency_get(model_index, model);
+
+		if (TEST_FLAG(entry->flags, _model_transparency_lost_bit))
+		{
+			level = model_detail_level_keeping_transparency(entry, model, region_permutation_indices,
+				region_permutation_count, level, game_level);
+		}
+	}
+	return level;
+}
+#endif
 
 #ifdef HALO_CONSOLE_FILL_SAVERS
 /* port: render_window's late sky (render.c, #1555): box (x0, y0, x1, y1,
@@ -1312,6 +1515,10 @@ void render_model(
 		{
 			geometry_detail_level_index--;
 		}
+#ifdef HALO_CONSOLE_HANDHELD_DETAIL
+		geometry_detail_level_index = handheld_model_detail_level(model_index, model, level_of_detail_pixels,
+			region_permutation_indices, region_permutation_count, centroid, radius, geometry_detail_level_index);
+#endif
 		if (full_model_detail())
 		{
 			/* port: the most detailed level a model gets when it is drawn

@@ -798,6 +798,27 @@ static const struct config_setting config_settings[] =
 	{ "display.full_model_detail", _config_boolean, "false", "HALO_FULL_MODEL_DETAIL", _environment_value,
 		_platform_all,
 		"Draw every model at full detail at any distance." },
+#ifdef HALO_CONSOLE_HANDHELD_DETAIL
+	/* (halo_console_features.h; the Vita's defaults are Halo CE Vita 1.1.3's
+	Balanced: Medium models, no object shadows) */
+#ifdef HALO_VITA_CONSOLE
+#define HANDHELD_MODEL_DETAIL_DEFAULT "0.75"
+#define HANDHELD_OBJECT_SHADOWS_DEFAULT "false"
+#else
+#define HANDHELD_MODEL_DETAIL_DEFAULT "1.0"
+#define HANDHELD_OBJECT_SHADOWS_DEFAULT "true"
+#endif
+	{ "display.model_detail", _config_real, HANDHELD_MODEL_DETAIL_DEFAULT, "HALO_MODEL_DETAIL", _environment_value,
+		_platform_all,
+		"How detailed characters and vehicles are drawn: what a model's size on\n"
+		"the screen counts as when its level of detail is chosen. 1 is the\n"
+		"game's own (High), 0.75 Medium, 0.5 Low. Models are never left out\n"
+		"for it. Changes at once." },
+	{ "display.object_shadows", _config_boolean, HANDHELD_OBJECT_SHADOWS_DEFAULT, "HALO_OBJECT_SHADOWS",
+		_environment_value, _platform_all,
+		"Draw the shadows characters, vehicles and objects cast on the level.\n"
+		"Changes at once." },
+#endif
 	{ "display.per_pixel_lighting", _config_boolean, "false", "HALO_PER_PIXEL_LIGHTING", _environment_value,
 		_platform_all,
 		"Light models for each pixel instead of each vertex." },

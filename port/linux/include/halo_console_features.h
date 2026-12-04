@@ -287,6 +287,14 @@ HALO_CONSOLE_NO_STRUCTURE_CULLING
 	culling's tests of each surface and triangle cost more than the GPU
 	work they spare (the Vita's b30 beach: 9 of a frame's 100 ms in the
 	visibility walk with them, 4.7 without, the GPU idle either way)
+HALO_CONSOLE_HANDHELD_DETAIL
+	a handheld's two drawing settings from Halo CE Vita: display.model_detail,
+	what a model's size on the screen is multiplied by when its detail level
+	is chosen (0.75 is Halo CE Vita's Medium; models the game draws are still
+	drawn, a model around the camera keeps the game's level and no region
+	loses a transparent part: models.c), and display.object_shadows, the
+	objects' shadows on the level (render_objects.c). Drawing only; the port
+	declares both settings and their defaults (port_config.c)
 HALO_CONSOLE_HUD_ON_DEMAND
 	the high-res HUD's pictures decoded each when first drawn, as Android's
 	are, rather than a map's all at its load (hud_hires.c): about 40 MB less

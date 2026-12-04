@@ -411,12 +411,39 @@ void render_objects(
 	return;
 }
 
+#ifdef HALO_CONSOLE_HANDHELD_DETAIL
+/* port: display.object_shadows (halo_console_features.h), Halo CE Vita's
+"Shadows" row: the objects' shadows on the level drawn, or not. Off is the
+render_shadows global at 0; drawing only */
+int config_boolean(const char *name);
+unsigned long config_changes(void);
+
+static boolean handheld_object_shadows(
+	void)
+{
+	static unsigned long read_at = (unsigned long)-1;
+	static boolean shadows = TRUE;
+
+	if (read_at != config_changes())
+	{
+		read_at = config_changes();
+		shadows = config_boolean("display.object_shadows") != 0;
+	}
+
+	return shadows;
+}
+#endif
+
 void render_object_shadows(
 	void)
 {
 	profile_enter(render_object_shadows_section);
 
+#ifdef HALO_CONSOLE_HANDHELD_DETAIL
+	if (render_shadows && handheld_object_shadows())
+#else
 	if (render_shadows)
+#endif
 	{
 		struct object_render_data data;
 
