@@ -72,6 +72,7 @@ this front end alone, never to this engine's menus or its Guide).
 #include "interface/player_ui.h"
 #include "saved games/player_profile.h"
 #include "h3_font.h"
+#include "h3_frame.h"
 #include "sound/game_sound.h"
 #include "sound/sound_definitions.h"
 #include "camera/director.h"
@@ -297,6 +298,9 @@ static char const *const h3m_main_cameras[][3] =
 	{ "custom_games", "custom_in", "custom_path" }, { "editor", "editor_in", "editor_path" }, { "theater", "theater_in", "theater_path" },
 };
 enum { _h3m_main_campaign, _h3m_main_matchmaking, _h3m_main_custom_games, _h3m_main_forge, _h3m_main_theater };
+/* the custom games lobby's rows (lobby_list_multiplayer, as a 360 shows it offline: SWITCH LOBBY and
+NETWORK: LOCAL shown, not offered here; GAME, MAP, START GAME) */
+enum { _h3m_lobby_switch, _h3m_lobby_network, _h3m_lobby_game, _h3m_lobby_map, _h3m_lobby_start, H3M_LOBBY_ROWS };
 
 /* draw_string's justifications (as ui_widget.c has them) */
 enum { _h3m_justification_left };
@@ -450,6 +454,10 @@ static struct
 	struct h3m_camera cameras[H3M_MAXIMUM_CAMERAS];
 	long camera_count;
 	short camera_shown;
+	/* the scenario's global screen effect (scnr 0x6C0: the main menu's levels\ui\mainmenu\sky\ui):
+	desaturation, gamma reduce, gamma enhance, filter, floor (h3_frame_screen_effect_set's) */
+	boolean screen_effect_read;
+	float screen_effect[9];
 	/* the screens open and each one's focus */
 	short stack[6];
 	short focus[6];
@@ -695,6 +703,40 @@ static void cameras_read(struct h3m_raw *raw)
 		camera->orientation.roll = bef(point + 0x3C);
 		h3m.camera_count++;
 	}
+}
+
+/* the scenario's global screen effect (scnr 0x6C0, a sefc reference: its first effect, 0x84 each -
+desaturation at 0x5C, gamma enhance 0x64, gamma reduce 0x68, color filter 0x6C, floor 0x78: Assembly's
+sefc plugin's fields). The main menu's ("ui") desaturates the scene wholly and filters it dark blue
+(0.067 0.106 0.271): the front end's look on a 360 (the reference lobby capture's blue is that
+filter's ratio, 0.21 : 0.35 : 1 decoded) */
+static void screen_effect_read(struct h3m_raw *raw)
+{
+	unsigned long scenario = raw_find(raw, 'scnr', NULL), effect;
+	unsigned char reference[16], block[8], e[0x84];
+	unsigned short index;
+
+	h3m.screen_effect_read = FALSE;
+	if (!scenario || !raw_at(raw, scenario + 0x6C0, 16, reference) || be32(reference) != 'sefc' || be32(reference + 12) == 0xFFFFFFFFUL)
+		return;
+	index = (unsigned short)(be32(reference + 12) & 0xFFFF);
+	if ((long)index >= raw->tag_count || !(effect = raw_v2f(raw, be32(raw->tags + 8 * index + 4))) || !raw_at(raw, effect, 8, block) ||
+		be32(block) < 1 || !raw_at(raw, raw_v2f(raw, be32(block + 4)), 0x84, e))
+	{
+		return;
+	}
+	h3m.screen_effect[0] = bef(e + 0x5C);
+	h3m.screen_effect[1] = bef(e + 0x68);
+	h3m.screen_effect[2] = bef(e + 0x64);
+	for (index = 0; index < 3; index++)
+	{
+		h3m.screen_effect[3 + index] = bef(e + 0x6C + 4 * index);
+		h3m.screen_effect[6 + index] = bef(e + 0x78 + 4 * index);
+	}
+	h3m.screen_effect_read = TRUE;
+	platform_log("h3 menu: screen effect: desaturation %.2f, gamma reduce %.2f enhance %.2f, filter %.3f %.3f %.3f, floor %.3f %.3f %.3f",
+		h3m.screen_effect[0], h3m.screen_effect[1], h3m.screen_effect[2], h3m.screen_effect[3], h3m.screen_effect[4], h3m.screen_effect[5],
+		h3m.screen_effect[6], h3m.screen_effect[7], h3m.screen_effect[8]);
 }
 
 /* (UTF-8 to the engine's wide text, Halo 3's markup - <color ...>, <build_number/> - left out) */
@@ -1595,6 +1637,7 @@ static void h3m_load(void)
 	}
 	strings_read(&raw);
 	cameras_read(&raw);
+	screen_effect_read(&raw);
 	/* (tests: HALO_H3_EMBLEM_SHEET=bitmap - its images side by side, 16 across, emblem-sheet.ppm) */
 	if (getenv("HALO_H3_EMBLEM_SHEET"))
 	{
@@ -1745,7 +1788,7 @@ static short screen_row_count(short screen)
 	case _h3m_screen_main: return (short)NUMBEROF(h3m_main_items);
 	case _h3m_screen_difficulty: return (short)NUMBEROF(h3m_difficulties);
 	case _h3m_screen_level: return (short)NUMBEROF(h3m_missions);
-	case _h3m_screen_lobby: return 3;
+	case _h3m_screen_lobby: return H3M_LOBBY_ROWS;
 	case _h3m_screen_lobby_forge: return 2;
 	case _h3m_screen_lobby_theater: return 2;
 	case _h3m_screen_selection: return (short)NUMBEROF(h3m_games);
@@ -1784,14 +1827,18 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 		char line[128];
 		long k, n;
 
-		if (row == 0)
+		if (row == _h3m_lobby_switch)
+			snprintf(line, sizeof(line), "Switch Lobby");
+		else if (row == _h3m_lobby_network)
+			snprintf(line, sizeof(line), "Network: Local");
+		else if (row == _h3m_lobby_game)
 			snprintf(line, sizeof(line), "Game: %s", h3m_games[h3m.game][0]);
-		else if (row == 1)
+		else if (row == _h3m_lobby_map)
 			snprintf(line, sizeof(line), "Map: ");
 		else
 			snprintf(line, sizeof(line), "Start Game");
 		wide_from_ascii(out, size, line);
-		if (row == 1)
+		if (row == _h3m_lobby_map)
 		{
 			memcpy(value, h3m.map_names[h3m.map], sizeof(value) < sizeof(h3m.map_names[0]) ? sizeof(value) : sizeof(h3m.map_names[0]));
 			value[63] = 0;
@@ -2310,7 +2357,7 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen)
 				wide_from_ascii(text, H3M_TEXT, h3m_games[focus][2]);
 		}
 		else if ((which == _h3m_screen_selection || which == _h3m_screen_selection_map) && !strcmp(t->name, "title"))
-			wide_from_ascii(text, H3M_TEXT, which == _h3m_screen_selection_map ? "Select Map" : "Select Game Type");
+			wide_from_ascii(text, H3M_TEXT, which == _h3m_screen_selection_map ? "SELECT MAP" : "SELECT GAME TYPE");
 		else if (!strcmp(t->value_name, "multiplayer_game_name"))
 			wide_from_ascii(text, H3M_TEXT, h3m_games[h3m.game][0]);
 		else if (!strcmp(t->value_name, "mapeditor_map_name"))
@@ -2321,8 +2368,9 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen)
 		else if (!strcmp(t->name, "game_name") || !strcmp(t->name, "theater_invalid_film"))
 			continue;
 		else if (!strcmp(t->value_name, "header"))
-			wide_from_ascii(text, H3M_TEXT, which == _h3m_screen_lobby ? "Custom Games Lobby" : which == _h3m_screen_lobby_forge ? "Forge Lobby" :
-				which == _h3m_screen_lobby_theater ? "Theater Lobby" : "");
+			/* (in capitals, as a 360 shows its lobbies' headers: the reference capture's "CUSTOM GAMES LOBBY") */
+			wide_from_ascii(text, H3M_TEXT, which == _h3m_screen_lobby ? "CUSTOM GAMES LOBBY" : which == _h3m_screen_lobby_forge ? "FORGE LOBBY" :
+				which == _h3m_screen_lobby_theater ? "THEATER LOBBY" : "");
 		else if (!strcmp(t->name, "player_name"))
 			local_profile_name(text, H3M_TEXT);
 		else if (!strcmp(t->name, "players_in_game"))
@@ -2442,7 +2490,8 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 		float top, left, color[4], offset[2], argb[4];
 		short bounds[4];
 		wchar_t text[H3M_TEXT];
-		boolean offered = which != _h3m_screen_main || h3m_main_offered[row], focused = row == focus;
+		boolean offered = (which != _h3m_screen_main || h3m_main_offered[row]) &&
+			(which != _h3m_screen_lobby || (row != _h3m_lobby_switch && row != _h3m_lobby_network)), focused = row == focus;
 
 		if (slot >= list->rows || row >= rows)
 			continue;
@@ -2947,7 +2996,7 @@ static void accept(void)
 		if (focus == _h3m_main_campaign)
 			screen_open(_h3m_screen_difficulty, 1);
 		else if (focus == _h3m_main_custom_games)
-			screen_open(_h3m_screen_lobby, 2);
+			screen_open(_h3m_screen_lobby, _h3m_lobby_start);
 		else if (focus == _h3m_main_forge)
 			screen_open(_h3m_screen_lobby_forge, 1);
 		else if (focus == _h3m_main_theater)
@@ -2970,10 +3019,12 @@ static void accept(void)
 		break;
 	}
 	case _h3m_screen_lobby:
-		if (focus < 2)
+		if (focus == _h3m_lobby_switch || focus == _h3m_lobby_network)
+			platform_log("h3 menu: lobby: %s is not offered yet", focus == _h3m_lobby_switch ? "switch lobby" : "network");
+		else if (focus == _h3m_lobby_game || focus == _h3m_lobby_map)
 		{
-			h3m.selecting = focus;
-			screen_open(focus ? _h3m_screen_selection_map : _h3m_screen_selection, focus ? h3m.map : h3m.game);
+			h3m.selecting = focus == _h3m_lobby_map;
+			screen_open(h3m.selecting ? _h3m_screen_selection_map : _h3m_screen_selection, h3m.selecting ? h3m.map : h3m.game);
 		}
 		else
 		{
@@ -3151,13 +3202,40 @@ void h3_menu_update(void)
 	int input;
 
 	if (!h3_menu_scene())
+	{
+		h3_frame_screen_effect_set(NULL);
 		return;
+	}
 	h3m_load();
 	if (!h3m.loaded)
 		return;
 	music_update(now);
 	screen = h3m.stack[h3m.depth - 1];
 	camera_update(screen == _h3m_screen_main ? h3m.focus[0] : NONE, now);
+	/* (the scenario's global screen effect, on the whole front end: the scnr's own "global screen
+	effect" ignores falloff and time, so Halo 3 draws its menu scene through it always - its main
+	menu and lobbies desaturated and filtered blue (the reference lobby capture; the Mythic main
+	menu's capture is the same look). Before, the scene was drawn in its own colours.
+	HALO_H3_MENU_SCREEN_EFFECT=0: none; =2 the lobbies alone) */
+	{
+		boolean on = TRUE;
+		short k;
+		char const *setting = getenv("HALO_H3_MENU_SCREEN_EFFECT");
+
+		if (setting && atoi(setting) == 2)
+		{
+			on = FALSE;
+			for (k = 0; k < h3m.depth; k++)
+			{
+				short at = h3m.stack[k];
+
+				on |= at == _h3m_screen_lobby || at == _h3m_screen_lobby_forge || at == _h3m_screen_lobby_theater;
+			}
+		}
+		else if (setting && !atoi(setting))
+			on = FALSE;
+		h3_frame_screen_effect_set(on && h3m.screen_effect_read ? h3m.screen_effect : NULL);
+	}
 	rows = screen_row_count(screen);
 	scripted = test_press();
 	for (input = 0; input < NUMBER_OF_H3M_INPUTS; input++)

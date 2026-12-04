@@ -9064,6 +9064,7 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"uniform vec4 tone;\n"
 		"uniform vec2 display;\n"           /* the encode's power, the bloom intensity */
 		"uniform int debug;\n"
+		"uniform vec4 screen_effect, screen_filter, screen_floor;\n"   /* (a screen effect: on, desaturation, gamma reduce, enhance; filter; floor) */
 		"out vec4 color;\n"
 		"void main()\n"
 		"{\n"
@@ -9076,6 +9077,12 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"		c = min(max(c, vec3(0.0)), tone.xxx);\n"
 		"		c = ((c * tone.w + tone.z) * c + tone.y) * c;\n"
 		"		c = max(c, vec3(0.0));\n"
+		"		if (screen_effect.x > 0.0)\n"
+		"		{\n"
+		"			c = mix(c, vec3(dot(c, vec3(0.299, 0.587, 0.114))), screen_effect.y);\n"
+		"			c = max(c * screen_filter.rgb - screen_floor.rgb, vec3(0.0));\n"
+		"			c = pow(c, vec3((1.0 + screen_effect.z) / (1.0 + screen_effect.w)));\n"
+		"		}\n"
 		"		if (display.x > 0.0) c = pow(c, vec3(display.x));\n"
 		"		else c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));\n"
 		/* (the encoded picture dithered by a triangular half step of the 8-bit
@@ -9356,6 +9363,9 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	}
 	glUniform4fv(glGetUniformLocation(program, "tone"), 1, parameters->tone);
 	glUniform2f(glGetUniformLocation(program, "display"), parameters->display_power, parameters->bloom_intensity);
+	glUniform4fv(glGetUniformLocation(program, "screen_effect"), 1, parameters->screen_effect);
+	glUniform4fv(glGetUniformLocation(program, "screen_filter"), 1, parameters->screen_filter);
+	glUniform4fv(glGetUniformLocation(program, "screen_floor"), 1, parameters->screen_floor);
 	glUniform1i(glGetUniformLocation(program, "debug"), parameters->debug);
 	glDrawArrays(GL_TRIANGLES, 0, 3);
 

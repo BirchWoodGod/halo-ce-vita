@@ -165,10 +165,19 @@ static double frame_seconds(void)
 }
 
 static int frame_visr;
+static int frame_screen_effect_on;
+static float frame_screen_effect[9];
 
 void h3_frame_visr_set(int on)
 {
 	frame_visr = on;
+}
+
+void h3_frame_screen_effect_set(float const *values)
+{
+	frame_screen_effect_on = values != NULL;
+	if (values)
+		memcpy(frame_screen_effect, values, sizeof(frame_screen_effect));
 }
 
 void h3_frame_render(void)
@@ -270,6 +279,16 @@ void h3_frame_render(void)
 	}
 	parameters.z_near = render.camera.z_near;
 	parameters.z_far = render.camera.z_far;
+	if (frame_screen_effect_on && setting_on("HALO_H3_SCREEN_EFFECT", TRUE))
+	{
+		parameters.screen_effect[0] = 1.0f;
+		for (k = 0; k < 3; k++)
+		{
+			parameters.screen_effect[1 + k] = frame_screen_effect[k];
+			parameters.screen_filter[k] = frame_screen_effect[3 + k];
+			parameters.screen_floor[k] = frame_screen_effect[6 + k];
+		}
+	}
 	parameters.level = f->level;
 	parameters.sky = f->sky;
 	/* (the atmosphere of the cluster the eye is in, as Halo 3's frame is

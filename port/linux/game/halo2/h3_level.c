@@ -10399,6 +10399,19 @@ H3_ALIGN static boolean sky_dome_write(struct build *build, struct bitmap *b)
 		}
 		rgba[4 * i + 3] = 255;
 	}
+	/* (tests: HALO_H3_SKY_DOME_PPM=1 - the made map written, sky-dome.ppm in the working directory) */
+	if (getenv("HALO_H3_SKY_DOME_PPM"))
+	{
+		FILE *f = fopen("sky-dome.ppm", "wb");
+
+		if (f)
+		{
+			fprintf(f, "P6 %d %d 255\n", (int)SKY_DOME_SIDE, (int)SKY_DOME_SIDE);
+			for (i = 0; i < n; i++)
+				fwrite(rgba + 4 * i, 1, 3, f);
+			fclose(f);
+		}
+	}
 	if (image_encode_sky(build, rgba, SKY_DOME_SIDE, SKY_DOME_SIDE, &made, &made_size, &format, &mipmaps))
 	{
 		b->width = b->made_width = SKY_DOME_SIDE;
@@ -13150,6 +13163,32 @@ H3_ALIGN static void sky_dome_coordinates(float const *q, float *uv)
 	uv[1] = 0.5f + 0.48f * r * (flat > 1e-3f ? q[1] / flat : 0.0f);
 }
 
+/* a dome texel's light from its triangle's corners (weights w): their lit
+colours mixed (texel_atmosphere off), or their albedo and positions mixed
+and that point put through the sky's atmosphere (sky_dome_draw) */
+H3_ALIGN static void sky_dome_texel(struct build *build, struct section const *s, long const corner[3], float const w[3],
+	float const *lit, float const *albedo, boolean texel_atmosphere, float *o)
+{
+	int k;
+
+	if (!texel_atmosphere)
+	{
+		for (k = 0; k < 3; k++)
+			o[k] = w[0] * lit[3 * corner[0] + k] + w[1] * lit[3 * corner[1] + k] + w[2] * lit[3 * corner[2] + k];
+		return;
+	}
+	{
+		float point[3], extinction[3], inscatter[3];
+
+		for (k = 0; k < 3; k++)
+			point[k] = w[0] * s->positions[3 * corner[0] + k] + w[1] * s->positions[3 * corner[1] + k] + w[2] * s->positions[3 * corner[2] + k];
+		atmosphere_scatter(&build->atmosphere_sky, build->view_point, point, extinction, inscatter);
+		for (k = 0; k < 3; k++)
+			o[k] = (w[0] * albedo[3 * corner[0] + k] + w[1] * albedo[3 * corner[1] + k] + w[2] * albedo[3 * corner[2] + k]) * extinction[k] +
+				inscatter[k];
+	}
+}
+
 /* the sky dome's triangles (count indices from first of the section's) drawn
 into the dome's map as Halo 3 draws them (static_per_vertex_color: the
 vertex's colour times the albedo, times the atmosphere's extinction, plus its
@@ -13158,17 +13197,29 @@ coordinates. FALSE: it has no vertex colours or the sky no atmosphere (the
 made gradient, as before), or HALO_H3_SKY_DOME=0 */
 H3_ALIGN static boolean sky_dome_draw(struct build *build, struct section *s, long first, long count)
 {
-	float *lit;
+	float *lit, *albedo;
 	long t, v;
+	/* (the atmosphere at each texel: Halo 3 draws the dome's own triangles
+	on the screen, this engine a map of it; with the atmosphere worked at
+	the 526 vertices and drawn straight between them, the sun's Mie glow -
+	sharp around the sun (g 0.6) - came out as flat facets and streaks
+	between the dome's long triangles, the "bands" of the matchmaking sky.
+	Now each texel's point on its triangle (its corners' positions mixed as
+	its colour is) is put through the atmosphere, the colour times albedo
+	alone mixed between corners. HALO_H3_SKY_DOME_TEXEL_ATMOSPHERE=0: as
+	before) */
+	boolean texel_atmosphere = env_float("HALO_H3_SKY_DOME_TEXEL_ATMOSPHERE", 1.0f) != 0.0f;
 
 	if (!s->colours || !build->atmosphere_sky.on || env_float("HALO_H3_SKY_DOME", 1.0f) == 0.0f || count < 3)
 		return FALSE;
 	if (!build->sky_dome_image)
 		build->sky_dome_image = calloc((size_t)SKY_DOME_SIDE * SKY_DOME_SIDE, 4 * sizeof(float));
 	lit = malloc((size_t)s->vertex_count * 3 * sizeof(float));
-	if (!build->sky_dome_image || !lit)
+	albedo = malloc((size_t)s->vertex_count * 3 * sizeof(float));
+	if (!build->sky_dome_image || !lit || !albedo)
 	{
 		free(lit);
+		free(albedo);
 		return FALSE;
 	}
 	for (v = 0; v < s->vertex_count; v++)
@@ -13178,7 +13229,10 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, struct section *s, lo
 
 		atmosphere_scatter(&build->atmosphere_sky, build->view_point, s->positions + 3 * v, extinction, inscatter);
 		for (k = 0; k < 3; k++)
-			lit[3 * v + k] = s->colours[3 * v + k] * build->sky_dome_albedo[k] * extinction[k] + inscatter[k];
+		{
+			albedo[3 * v + k] = s->colours[3 * v + k] * build->sky_dome_albedo[k];
+			lit[3 * v + k] = albedo[3 * v + k] * extinction[k] + inscatter[k];
+		}
 		if (getenv("HALO_H3_SKY_DEBUG") && v % 61 == 0)
 		{
 			float const *q = s->positions + 3 * v;
@@ -13234,13 +13288,11 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, struct section *s, lo
 						for (k = 0; k < 3; k++)
 							w[k] /= sum > 0.0f ? sum : 1.0f;
 					}
-					for (k = 0; k < 3; k++)
-						o[k] = w[0] * lit[3 * corner[0] + k] + w[1] * lit[3 * corner[1] + k] + w[2] * lit[3 * corner[2] + k];
+					sky_dome_texel(build, s, corner, w, lit, albedo, texel_atmosphere, o);
 					o[3] = 0.5f;
 					continue;
 				}
-				for (k = 0; k < 3; k++)
-					o[k] = w[0] * lit[3 * corner[0] + k] + w[1] * lit[3 * corner[1] + k] + w[2] * lit[3 * corner[2] + k];
+				sky_dome_texel(build, s, corner, w, lit, albedo, texel_atmosphere, o);
 				o[3] = 1.0f;
 			}
 		}
@@ -13248,6 +13300,7 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, struct section *s, lo
 	for (t = 0; t < count; t++)
 		sky_dome_coordinates(s->positions + 3 * s->indices[first + t], s->coordinates + 2 * s->indices[first + t]);
 	free(lit);
+	free(albedo);
 	return TRUE;
 }
 
