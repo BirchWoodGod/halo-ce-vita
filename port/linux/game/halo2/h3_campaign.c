@@ -2881,7 +2881,7 @@ static void h3s_player_teleport(long flag, char const *who)
 		return;
 	p[0] = h3s.flags[flag][0], p[1] = h3s.flags[flag][1], p[2] = h3s.flags[flag][2];
 	bsp = h3_level_point_bsp(p, 0xFFFFFFFFUL);
-	if (bsp == NONE || bsp != h3_level_made_bsp())
+	if (bsp == NONE || bsp != (h3_level_parts_on() ? h3_level_parts_installed() : h3_level_made_bsp()))
 	{
 		run_event("teleport", "%s: the flag (%.1f %.1f %.1f) is in structure BSP %ld, not the one made (%ld): the player stays", who,
 			p[0], p[1], p[2], bsp, h3_level_made_bsp());
@@ -4701,10 +4701,17 @@ static void run_update(void)
 				continue;
 			walked[device] = TRUE;
 			memcpy(p, h3s.objects[device].position, sizeof(p));
-			if (h3_level_point_bsp(p, 0xFFFFFFFFUL) != h3_level_made_bsp())
+			/* (in a structure BSP of the level - a mission made in parts
+			switches to its part as the player gets there, parts_switch_check -;
+			one made whole: the made one) */
 			{
-				run_event("move", "%s (which %s waits for) is not in the structure BSP made now: not gone to", h3s.objects[device].name, t->name);
-				continue;
+				long at = h3_level_point_bsp(p, 0xFFFFFFFFUL);
+
+				if (at == NONE || (!h3_level_parts_on() && at != h3_level_made_bsp()))
+				{
+					run_event("move", "%s (which %s waits for) is not in the structure BSP made now: not gone to", h3s.objects[device].name, t->name);
+					continue;
+				}
 			}
 			{
 				real_point3d place;
