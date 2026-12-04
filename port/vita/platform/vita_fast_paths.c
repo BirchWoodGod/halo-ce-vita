@@ -6,9 +6,13 @@ the game's port/linux/include/console_fast_paths.h): which are on, and the
 checks' counts. All off unless env.txt says otherwise:
 
 HALO_FAST_PATHS=<mask>   1 the node matrices composed in NEON (render_model),
-                         2 the skinning constants built in NEON, 8 a model's
-                         parts kept from its first walk of the tag data;
-                         11 = all (4 is no longer used)
+                         2 the skinning constants built in NEON, 4 an
+                         object's level of detail pixels found once a frame
+                         (only with the render's view of the objects drawn,
+                         HALO_RENDER_VIEW, or no tick beside the render), 8 a
+                         model's parts kept from its first walk of the tag
+                         data, 16 a bitmap's texture cache entry kept for the
+                         render's next asks of it; 31 = all
 HALO_FAST_PATHS_VERIFY=1 each is also done the game's way and compared (a
                          check, never for play): "fast paths: checked" lines
 HALO_FAST_PATHS_AB=n     on for n frames, off for n (a check: the worker's draw
@@ -24,7 +28,7 @@ inside a frame.
 void platform_log(const char *format, ...);
 
 #define FAST_PATHS_VERIFY 0x100
-#define FAST_PATHS_COUNTED 4
+#define FAST_PATHS_COUNTED 5
 
 static int fast_paths_read;
 static unsigned long fast_paths_mask, fast_paths_now;
@@ -58,7 +62,7 @@ unsigned long console_fast_paths(void)
 
 void console_fast_paths_checked(unsigned long path, int same)
 {
-	int slot = path == 1 ? 0 : path == 2 ? 1 : path == 4 ? 2 : 3;
+	int slot = path == 1 ? 0 : path == 2 ? 1 : path == 4 ? 2 : path == 8 ? 3 : 4;
 
 	checked[slot]++;
 	if (!same)
@@ -76,9 +80,19 @@ unsigned long vita_fast_paths_frame_end(unsigned long frame)
 	used = fast_paths_now & 0xFF;
 	if (fast_paths_ab > 0)
 		fast_paths_now = ((frame + 1) / (unsigned long)fast_paths_ab) & 1 ? 0 : fast_paths_mask;
+	if ((fast_paths_mask & 0x10) && frame % 300 == 299)
+	{
+		/* (xbox_texture_cache.c) */
+		extern unsigned long texture_cache_kept_asks, texture_cache_kept_taken;
+
+		platform_log("fast paths: texture lookups %lu asked, %lu (%.1f%%) from the kept entries", texture_cache_kept_asks,
+			texture_cache_kept_taken, texture_cache_kept_asks ? 100.0 * texture_cache_kept_taken / texture_cache_kept_asks : 0.0);
+		texture_cache_kept_asks = texture_cache_kept_taken = 0;
+	}
 	if ((fast_paths_mask & FAST_PATHS_VERIFY) && frame % 300 == 299)
 		platform_log("fast paths: checked node compose %lu (%lu different), skinning %lu (%lu different), "
-			"model parts %lu (%lu different)", checked[0], different[0], checked[1], different[1], checked[3],
-			different[3]);
+			"model parts %lu (%lu different), lod pixels %lu (%lu different), texture lookups %lu (%lu different)",
+			checked[0], different[0], checked[1], different[1], checked[3], different[3], checked[2], different[2],
+			checked[4], different[4]);
 	return used;
 }

@@ -222,6 +222,11 @@ CONSOLE_FEATURES = [
     # platform/vita_platform.c), its stack as the game thread's
     "-DHALO_CONSOLE_TICK_OVERLAP",
     "-DHALO_CONSOLE_TICK_OVERLAP_STACK_SIZE=0x800000UL",
+    # the render reads the objects the tick moves as the last update left
+    # them, copied by the tick thread when it is done, not live as the next
+    # update writes them (halo_console_features.h; HALO_RENDER_VIEW=0 in
+    # env.txt reads them live, _VERIFY=1 checks, _AB=n alternates)
+    "-DHALO_CONSOLE_RENDER_VIEW",
 ]
 
 # the game list and the Delta Guide (the desktop's game browser, its Online

@@ -542,6 +542,44 @@ static __inline__ void *object_get_and_verify_type_fast(
 	object_get_and_verify_type_fast((object_index), (valid_type_flags))
 #endif
 
+#if defined(HALO_CONSOLE_RENDER_VIEW) && defined(OBJECTS_RENDER_VIEW_UNIT)
+/* port: a unit of the render's that reads the objects as the render's view
+holds them while a tick runs beside it (HALO_CONSOLE_RENDER_VIEW,
+port/linux/include/tick_overlap.h: render_objects.c defines
+OBJECTS_RENDER_VIEW_UNIT): its object_get, object_try_and_get and the inline
+functions below give the view's datum for an object the tick moves, the
+live one otherwise (no update beside the render, an object the tick does
+not move, the tick itself) */
+static __inline__ void *object_render_view_or_live(
+	long object_index,
+	void *live)
+{
+	void *view;
+
+	if (live && halo_epoch_active && (view = halo_render_view_object(object_index)) != NULL)
+		return view;
+	return live;
+}
+
+static __inline__ struct object_datum *object_render_view_get(
+	long object_index)
+{
+	return (struct object_datum *)object_render_view_or_live(object_index,
+		object_get_and_verify_type(object_index, _object_mask_all));
+}
+
+static __inline__ struct object_datum *object_render_view_try_and_get(
+	long object_index)
+{
+	return (struct object_datum *)object_render_view_or_live(object_index,
+		object_try_and_get_and_verify_type(object_index, _object_mask_all));
+}
+#undef object_get
+#undef object_try_and_get
+#define object_get(index) object_render_view_get(index)
+#define object_try_and_get(index) object_render_view_try_and_get(index)
+#endif
+
 extern boolean debug_objects_position_velocity;
 extern boolean debug_objects_bounding_spheres;
 extern boolean debug_objects_collision_models;
