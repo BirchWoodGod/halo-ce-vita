@@ -10,8 +10,13 @@ the masters the last heartbeat). Its notices go to standard output.
   gamespy_harness map <map>     (the map's name as Custom Edition has it)
   gamespy_harness statusflags   (the Rules panel's status keys for Custom
                                  Edition's built-in Slayer, and a team one)
+  gamespy_harness places        (when another player's place is told, tick
+                                 by tick, through a run, a teleport, a
+                                 vehicle, a seat change and a respawn)
   gamespy_harness spawn         (a player's first spawn, as hex)
-  gamespy_harness keepalive     (the server's keep-alive payload, as hex)
+  gamespy_harness keepalive [<player> <ping>]...
+                                (the server's keep-alive payload, as hex:
+                                 those players' pings, or none)
   gamespy_harness settings      (a game settings payload, as hex: the one
                                  our capture of Custom Edition's server has)
   gamespy_harness chat <kind> <player> <text>
@@ -123,6 +128,40 @@ int main(int argc, char **argv)
 		printf("%s %u\n", flags, game_flags);
 		return 0;
 	}
+	if (argc == 2 && !strcmp(argv[1], "places"))
+	{
+		/* (another player's place on a client's wire, tick by tick: it runs
+		on foot, is moved 20 units at tick 70 (a teleporter), drives a
+		vehicle from tick 100 (which a teleporter moves 30 units at 110),
+		moves to its passenger seat at 130, gets out at 160, and has a new
+		unit (a respawn) at 175. One line per place
+		told: the tick and its sequence number) */
+		struct ce_place_state state;
+		long tick;
+
+		ce_place_reset(&state);
+		for (tick = 0; tick < 240; tick++)
+		{
+			float position[3] = { 0.07f * (float)tick, 0.0f, 0.0f };
+			long unit = tick < 175 ? 1 : 2;
+			long parent = tick >= 100 && tick < 160 ? 9 : -1;
+			int seat = parent == -1 ? -1 : tick < 130 ? 0 : 1;
+			int driving = parent != -1 && seat == 0;
+
+			if (tick >= 70)
+				position[0] += 20.0f;
+			/* (and the vehicle it drives goes through a teleporter at 110:
+			its place in the world jumps too) */
+			if (tick >= 110)
+				position[1] += 30.0f;
+			if (ce_place_due(&state, tick, unit, parent, seat, position, driving) && (parent == -1 || driving))
+			{
+				printf("%ld %d\n", tick, state.sequence);
+				ce_place_told(&state, tick);
+			}
+		}
+		return 0;
+	}
 	if (argc == 2 && !strcmp(argv[1], "direction"))
 	{
 		static const float vectors[3][3] = { { 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f }, { 0.0f, 1.0f, 0.0f } };
@@ -201,14 +240,22 @@ int main(int argc, char **argv)
 		printf("\n");
 		return 0;
 	}
-	if (argc == 2 && !strcmp(argv[1], "keepalive"))
+	if (argc >= 2 && !strcmp(argv[1], "keepalive") && argc % 2 == 0)
 	{
 		struct ce_payload payload;
-		unsigned char out[32];
+		struct ce_ping pings[CE_PING_ENTRIES];
+		unsigned char out[128];
 		int length;
+		int count = 0;
 
+		/* (keepalive [player ping]...: those entries; none: the first one) */
+		for (index = 2; index + 1 < argc && count < CE_PING_ENTRIES; index += 2, count++)
+		{
+			pings[count].player = atoi(argv[index]);
+			pings[count].ping = (unsigned int)strtoul(argv[index + 1], NULL, 10);
+		}
 		ce_payload_begin(&payload, out, sizeof(out));
-		ce_payload_put_server_keep_alive(&payload, 0, 0);
+		ce_payload_put_server_keep_alive(&payload, count ? pings : NULL, count);
 		length = ce_payload_end(&payload);
 		for (index = 0; index < length; index++)
 			printf("%02x", out[index]);

@@ -288,6 +288,13 @@ wrong textures in their busiest views. See [port/android/README.md](../port/andr
 
 Where the game keeps its logs, cache and your own fonts: [docs/install.md](install.md#where-your-files-go).
 
+### Map scripts
+
+Some Custom Edition maps carry a Lua script made for Chimera inside the map
+(Bigass is one). It runs by default, sandboxed, like your own Chimera
+scripts. CHIMERA SCRIPTS (`lua.scripts`) turns them all off. See
+[chimera-lua.md](chimera-lua.md).
+
 ## HaloMD maps
 
 Chupathingy also plays HaloMD's multiplayer maps (the Mac Halo community's

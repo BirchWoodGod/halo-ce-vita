@@ -583,6 +583,11 @@ static long get_players(
 				}
 				player->team_index = datum->team_index;
 				player->ping = distributed_player_ping((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index));
+#ifdef HALO_SERVER
+				/* (a Custom Edition player's: their client's round trip) */
+				if (server_ce_player_ping(iterator.datum_index) != NONE)
+					player->ping = server_ce_player_ping(iterator.datum_index);
+#endif
 				break;
 			}
 		}

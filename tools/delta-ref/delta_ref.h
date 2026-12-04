@@ -28,7 +28,7 @@ is read, and nothing is written past a buffer's size.
 
 #include <stdint.h>
 
-/* ---------- numbers from docs/delta/peer.md and registry.md */
+/* ---------- numbers from docs/delta/peer.md and docs/delta/registry.md */
 
 enum
 {
@@ -95,7 +95,8 @@ enum
 	DREF_CAP_VOICE = 22,
 	DREF_CAP_REPORTS = 23,
 	DREF_CAP_MCC_MAPS = 24,
-	DREF_CAP_GAME_MODES = 25
+	DREF_CAP_GAME_MODES = 25,
+	DREF_CAP_LOBBY_READY = 26
 };
 
 /* the bits a HELLO or WELCOME never carries (retired, or the list's alone) */
@@ -296,9 +297,9 @@ enum
 	DREF_MODDED_VERSION = 0xFF00
 };
 
-/* project numbers (docs/delta/registry.md, "Projects"): whose game code a
-host runs. 1 writes layout 1 alone, so a layout 2 tag names 2 or later. Ask
-for one before your host writes a tag; never pick a free one yourself. */
+/* project numbers (docs/delta/registry.md, "Projects"): whose game code a host runs.
+1 writes layout 1 alone, so a layout 2 tag names 2 or later. Ask for one
+before your host writes a tag; never pick a free one yourself. */
 enum
 {
 	DREF_PROJECT_NONE = 0,
@@ -367,6 +368,11 @@ enum
 	DREF_JOIN_MARK_SECOND = 0x0001
 };
 int dref_join_mark(uint16_t *name, int count);
+/* a host's side: whether a join request's machine name (count 16-bit
+characters) has the mark, 1 if so; everything past the name's end is
+cleared either way, so no other machine sees it (a name not ended within
+count is left as it is) */
+int dref_join_mark_read(uint16_t *name, int count);
 
 /* ---------- the game list (Delta List) */
 

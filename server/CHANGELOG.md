@@ -11,6 +11,23 @@ gets "No server changes listed." Each version with release notes in
 
 ## Unreleased
 
+## 0.9.2c
+
+- Custom Edition 1.0.10 players: the internet list shows the server with
+  its Rules, the scoreboard shows everyone's ping, other players move at
+  Custom Edition's rates, items no one took stay put, and a join between
+  games is held the way Custom Edition's own server holds it. The server
+  handles their disconnects and handshakes more carefully.
+- `bans.txt` and `cheaters.txt` keep addresses as a keyed hash, with the
+  key in `ban_addresses.key`. Lines with a plain address still work.
+- The control panel's second-factor secrets are sealed with a key in
+  `control_totp.key` (`HALO_DEDICATED_CONTROL_TOTP_KEY_FILE` can put it
+  elsewhere). Older files are sealed at the next start.
+- A linked site's roles hold for 72 hours at most without the site
+  answering, and bans sent through the link are limited to 10 at once,
+  then one a minute.
+- The start-up line says the control panel is on by default, and how to
+  turn it off.
 - OpenSauce multiplayer maps can be hosted (`opensauce_maps`, off by
   default): maps in `maps_os` that ask for OpenSauce's memory upgrades
   play online, for Chupathingy players whose copy of the map is the

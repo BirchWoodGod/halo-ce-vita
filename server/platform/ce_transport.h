@@ -19,16 +19,15 @@ cross here.
 #ifndef CE_TRANSPORT_H
 #define CE_TRANSPORT_H
 
+/* (the wire's pieces our client shares: the challenge, the key agreement,
+the cipher, a payload's messages) */
+#include "../../port/linux/src/ce_wire.h"
+
 enum
 {
 	/* Custom Edition clients at once, at most (Custom Edition's own game
 	holds 16 players) */
 	CE_MAXIMUM_PEERS = 16,
-	CE_CHALLENGE_SIZE = 32,
-	/* the 1.0.10 client's version, in its connect message */
-	CE_CLIENT_VERSION = 616999,
-	/* a payload, at most */
-	CE_PACKET_SIZE = 1400,
 	CE_TEXT_SIZE = 80,
 };
 
@@ -131,6 +130,14 @@ it left out filled in): 1, else 0 */
 int ce_transport_next_update(int peer, struct ce_client_update *update);
 /* how many of the client's updates wait to be played */
 int ce_transport_pending_updates(int peer);
+/* the round trip to a client in the game, in milliseconds (smoothed, from
+its acknowledgements): -1 when none is known yet */
+int ce_transport_ping(int peer);
+/* the players' pings its keep-alives carry from now on (struct ce_ping,
+ce_messages.h; at most CE_PING_ENTRIES; none: one entry of 0, as before
+the game says) */
+struct ce_ping;
+void ce_transport_set_pings(int peer, const struct ce_ping *pings, int count);
 /* the client told it's closed (a kick or the game leaving it) */
 void ce_transport_drop(int peer);
 /* a client in the game sent away with a reason (CE_REJECT_*: its game
@@ -139,31 +146,9 @@ void ce_transport_kick(int peer, int reason);
 
 /* ---------- the parts the tests use */
 
-/* a challenge meets the transport's rule (its characters' parities) */
-int ce_challenge_valid(const unsigned char challenge[CE_CHALLENGE_SIZE]);
-/* the answer to a challenge; positions 0 and 13 are any character */
+/* the answer to a challenge (ce_challenge_answer), its free characters
+from the transport's own numbers */
 void ce_challenge_response(const unsigned char challenge[CE_CHALLENGE_SIZE], unsigned char response[CE_CHALLENGE_SIZE]);
-/* a response matches the expected one (positions 0 and 13 not compared) */
-int ce_response_matches(const unsigned char expected[CE_CHALLENGE_SIZE], const unsigned char response[CE_CHALLENGE_SIZE]);
-/* base to the power exponent, modulo 65537 */
-unsigned int ce_power(unsigned int base, unsigned int exponent);
-/* the cipher's key from the agreed secret */
-void ce_key_from_secret(unsigned int secret, unsigned int key[4]);
-/* the CRC added to each payload */
-unsigned int ce_crc32(const unsigned char *data, int length);
-/* a payload with its CRC, enciphered (length + 4 bytes into out): its
-length, or 0 */
-int ce_seal(const unsigned int key[4], const unsigned char *payload, int length, unsigned char *out, int size);
-/* the payload of a sealed packet (its CRC checked and dropped): its
-length, or -1 */
-int ce_open(const unsigned int key[4], const unsigned char *data, int length, unsigned char *out, int size);
-/* the messages of a payload (its game messages, not its object updates):
-each message's bytes (version first, type last) to visit; the count, or -1
-when the payload is malformed */
-int ce_payload_messages(const unsigned char *payload, int length,
-	void (*visit)(void *context, const unsigned char *message, int message_length), void *context);
-/* one message as a payload: its length, or 0 */
-int ce_payload_from_message(const unsigned char *message, int message_length, unsigned char *out, int size);
 /* the server's first message (the challenge, the client's machine number
 in the game settings' roster, and the map's name): its length, or 0 */
 int ce_message_new_client_challenge(const char *challenge, int machine, const char *map, unsigned char *out, int size);

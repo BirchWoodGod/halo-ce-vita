@@ -26,13 +26,23 @@ enum
 };
 
 /* the absolute indices with a cell: the whole pool on a console (1024 particles
-and 1024 contrail points: 64 KB of statics on the Xbox), the first 2048 and 1024
-of a desktop build's larger pools (96 KB); later ones walk */
+and 1024 contrail points: 64 KB of statics), the first 2048 and 1024 of a
+desktop build's larger pools (96 KB), or the first HALO_CONSOLE_POINT_LEAF_CELLS
+of each where the console says (the original Xbox's 256: 16 KB); later ones
+walk */
 #define POINT_LEAF_CELLS_UP_TO(pool, most) ((pool) < (most) ? (pool) : (most))
+#ifdef HALO_CONSOLE_POINT_LEAF_CELLS
+#define POINT_LEAF_PARTICLE_CELLS_MOST HALO_CONSOLE_POINT_LEAF_CELLS
+#define POINT_LEAF_CONTRAIL_POINT_CELLS_MOST HALO_CONSOLE_POINT_LEAF_CELLS
+#else
+#define POINT_LEAF_PARTICLE_CELLS_MOST 2048
+#define POINT_LEAF_CONTRAIL_POINT_CELLS_MOST 1024
+#endif
 enum
 {
-	POINT_LEAF_PARTICLE_CELLS = POINT_LEAF_CELLS_UP_TO(HALO_PORT_MAXIMUM_PARTICLES, 2048),
-	POINT_LEAF_CONTRAIL_POINT_CELLS = POINT_LEAF_CELLS_UP_TO(HALO_PORT_MAXIMUM_CONTRAIL_POINTS, 1024),
+	POINT_LEAF_PARTICLE_CELLS = POINT_LEAF_CELLS_UP_TO(HALO_PORT_MAXIMUM_PARTICLES, POINT_LEAF_PARTICLE_CELLS_MOST),
+	POINT_LEAF_CONTRAIL_POINT_CELLS =
+		POINT_LEAF_CELLS_UP_TO(HALO_PORT_MAXIMUM_CONTRAIL_POINTS, POINT_LEAF_CONTRAIL_POINT_CELLS_MOST),
 };
 
 #define POINT_LEAF_KEY(kind, datum_index) (((long)(kind) << 16) | ((datum_index) & 0xFFFF))

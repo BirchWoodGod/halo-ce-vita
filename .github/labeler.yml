@@ -1,6 +1,6 @@
-# Area labels from the changed files, applied by pr-areas.yml. The names are
-# the repository's existing labels; a pull request touching several areas
-# gets each.
+# Area labels from the changed files, applied by board-status.yml when a
+# pull request is opened or reopened. The names are the repository's
+# existing labels; a pull request touching several areas gets each.
 
 rendering:
   - changed-files:

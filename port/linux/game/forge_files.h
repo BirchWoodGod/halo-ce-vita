@@ -31,8 +31,15 @@ A layout is <stem>.hmv in the Forge folder's folder of its map
 	  checksum     u32      CRC-32 (IEEE) of those bytes
 	packs   pack count x 32 bytes: recipe u32[2], name char[24] ([a-z0-9_ -],
 	        zeros after it). A list of extra object packs the layout was
-	        made with; this build has none, validates the list and
-	        ignores it (records whose tags the map lacks are skipped)
+	        made with. One whose recipe[0] is FORGE_FILE_PACK_RECIPE_MAP
+	        ("omap") is another map of the maps folder, by its short name
+	        (recipe[1] zero): the layout places objects Forge brought in
+	        from it (OTHER MAPS, game.forge_full_list), and a path the map
+	        lacks is brought in from the first such map that has it. Any
+	        other pack this build has not: the list is validated and
+	        ignored (records whose tags the map lacks are skipped). A build
+	        from before reads the map packs as packs it has not, and skips
+	        those objects alone
 	paths   path count x { group tag u32, length u8, path char[length] }:
 	        the tags the records place, by path, never by index
 	records record count x 48 bytes:
@@ -377,6 +384,10 @@ enum
 	FORGE_FILE_EFFECT_PARAM_REPEAT = 0,
 	FORGE_FILE_DECAL_PARAM_SIZE = 0,
 };
+
+/* a pack that is another map of the maps folder, by its short name: the
+layout's objects of it are brought in from it (above) */
+#define FORGE_FILE_PACK_RECIPE_MAP 0x6F6D6170
 
 /* a record's path index when its kind names no object */
 #define FORGE_FILE_NO_PATH 0xFFFF

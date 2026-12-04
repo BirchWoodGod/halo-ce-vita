@@ -58,6 +58,7 @@ same datum index (identifier and all), so that any message can name one:
 #include "units/units.h"
 #include "units/bipeds.h"
 #include "mcc_seats.h"
+#include "opensauce_units.h"
 #include "units/biped_definitions.h"
 #include "units/vehicle_definitions.h"
 #include "units/vehicle_datum.h"
@@ -4297,6 +4298,10 @@ void network_objects_set_seat(
 		if (!vehicle)
 		{
 			vehicle = mcc_seat_parent(vehicle_index);
+			/* (and on an OpenSauce map a biped's seats, OpenSauce's:
+			opensauce_units.c) */
+			if (!vehicle)
+				vehicle = opensauce_units_seat_parent(vehicle_index);
 			if (vehicle && (TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) ||
 				!unit_has_animation_to_enter_seat(unit_index, vehicle_index, seat_index)))
 				return;
@@ -4636,6 +4641,91 @@ void network_objects_new_game(
 		}
 	}
 }
+
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+/* ---------- a Custom Edition server's objects (ce_objects.c) */
+
+/* A Custom Edition server numbers its objects on the wire, not by our
+datum indices: its objects are made here in the client's own half, and kept
+as the host's (objects_client_has) so the game itself deletes none of them;
+the map's own of the kinds the server has go (network_objects_foreign_tick) */
+
+long network_objects_foreign_new(
+	struct object_placement_data *placement)
+{
+	long object_index;
+	long absolute_index;
+
+	objects_client_creating_index = NONE;
+	objects_client_creating = TRUE;
+	object_index = object_new(placement);
+	objects_client_creating = FALSE;
+	if (object_index == NONE)
+	{
+		objects_statistics.create_failures++;
+		return NONE;
+	}
+	objects_statistics.creates++;
+	absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
+	if (absolute_index >= 0 && absolute_index < MAXIMUM_TRACKED_OBJECTS)
+		objects_client_has[absolute_index] = object_index;
+	/* (a unit's grenades are the server's, which its messages bring) */
+	if (TEST_FLAG(_object_mask_unit, object_get(object_index)->object.type))
+		csmemset(unit_get(object_index)->unit.grenade_counts, 0, sizeof(unit_get(object_index)->unit.grenade_counts));
+	return object_index;
+}
+
+void network_objects_foreign_delete(
+	long object_index)
+{
+	long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
+
+	if (!object_try_and_get(object_index))
+		return;
+	objects_statistics.deletes++;
+	distributed_client_delete(object_index);
+	if (absolute_index >= 0 && absolute_index < MAXIMUM_TRACKED_OBJECTS && objects_client_has[absolute_index] == object_index)
+		objects_client_has[absolute_index] = NONE;
+}
+
+/* the unit's weapon slot holds weapon_index (NONE: none), as the server
+says: the one there dropped, the new one out of the world into its hand */
+void network_objects_foreign_set_weapon(
+	long unit_index,
+	short weapon_slot,
+	long weapon_index)
+{
+	struct unit_datum *unit = (struct unit_datum *)object_try_and_get_and_verify_type(unit_index, _object_mask_unit);
+
+	if (!unit || weapon_slot < 0 || weapon_slot >= MAXIMUM_WEAPONS_PER_UNIT ||
+		unit->unit.weapon_object_indices[weapon_slot] == weapon_index)
+	{
+		return;
+	}
+	if (weapon_index != NONE &&
+		(!network_objects_client_has(weapon_index) || !object_try_and_get_and_verify_type(weapon_index, _object_mask_weapon)))
+	{
+		return;
+	}
+	if (unit->unit.weapon_object_indices[weapon_slot] != NONE)
+		unit_network_drop_weapon(unit_index, weapon_slot);
+	if (weapon_index != NONE)
+	{
+		distributed_client_release_item(weapon_index, FALSE);
+		unit_network_add_weapon(unit_index, weapon_index, weapon_slot);
+	}
+}
+
+/* each tick: the objects of the server's kinds the server didn't make (the
+map's own, and any this machine made) go */
+void network_objects_foreign_tick(
+	void)
+{
+	if (objects_client_new_object_count >= MAXIMUM_CLIENT_NEW_OBJECTS)
+		objects_client_check_all = TRUE;
+	distributed_client_remove_own_objects();
+}
+#endif
 
 /* (effects.c's) */
 extern struct data_array *effect_data;

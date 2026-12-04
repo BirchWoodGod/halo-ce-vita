@@ -9,13 +9,16 @@
 # GITHUB_TOKEN can't write an organization's project, so this uses the
 # PROJECT_TOKEN secret (a fine-grained token with the organization's
 # Projects: read and write). Without it, the job does nothing.
+# And a new pull request's area labels, from the files it changes
+# (.github/labeler.yml), once when it is opened or reopened.
 name: board status
 
 on:
   issues:
     types: [opened, reopened, closed, assigned, unassigned, milestoned]
-  # (pull_request_target: secrets are there for forks' pull requests too;
-  # nothing from the pull request is checked out or run)
+  # (pull_request_target: secrets are there for forks' pull requests too,
+  # and it can label them; nothing from the pull request is checked out or
+  # run: the labeler reads the file list through the API)
   pull_request_target:
     types: [opened, reopened, ready_for_review, edited]
 
@@ -26,8 +29,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  labels:
+    if: github.event_name == 'pull_request_target' && (github.event.action == 'opened' || github.event.action == 'reopened')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
+
   status:
-    runs-on: ubuntu-latest
+    # (a pull request's edit matters only when its text changed: "Fixes #N")
+    if: github.event.action != 'edited' || github.event.changes.body != null
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Update the board

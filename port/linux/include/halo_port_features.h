@@ -347,6 +347,20 @@ at 0 its source builds to nothing */
 #endif
 #endif
 
+/* the multiplayer bots (port/linux/game/mpbots*.c, port/linux/include/
+mpbots.h): the desktop builds' and Android's, on no console (any console's
+build, whichever switches it sets on its own). HALO_MPBOTS is 1 or 0; at 0
+the bots' sources build to nothing and the shared code's hooks are left
+out */
+#ifndef HALO_MPBOTS
+#if defined(HALO_CONSOLE) || defined(HALO_SWITCH_CONSOLE) || defined(HALO_WIIU_CONSOLE) || \
+	defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE) || defined(HALO_CONSOLE_GL_LAYER)
+#define HALO_MPBOTS 0
+#else
+#define HALO_MPBOTS 1
+#endif
+#endif
+
 /* Halo MCC maps (port/linux/game/mcc_*.c, docs/mcc_maps.md): the desktop
 builds' and Android's, by a list of their systems, and on no console (any
 console's build, whichever switches it sets on its own: the original Xbox

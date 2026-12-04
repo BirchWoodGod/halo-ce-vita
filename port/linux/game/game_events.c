@@ -64,6 +64,9 @@ Called each frame from game_stats_update (main.c).
 #include "delta.h"
 #include "../src/map_report.h"
 #include "../src/posix.h"
+#if HALO_MPBOTS
+#include "mpbots.h"
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -165,6 +168,10 @@ struct kill_context
 static struct
 {
 	boolean recording;
+#if HALO_MPBOTS
+	/* (the log told this game has bots, and is not recorded) */
+	boolean bots_said;
+#endif
 	long last_tick;
 	long started_tick;
 	unsigned long part_time;
@@ -692,7 +699,12 @@ static void track_player(struct tracked *tracked, struct player_datum *player, l
 		EVENT_LOG_CLIENT_OTHER;
 	snprintf(identity.platform, sizeof(identity.platform), "%s", stats_platform(platform));
 	identity.team = (int)player->team_index;
+#if HALO_MPBOTS
+	/* (never a bot: their games are not recorded; said all the same) */
+	identity.bot = mpbots_player_is_bot(player_index) ? TRUE : FALSE;
+#else
 	identity.bot = FALSE;
+#endif
 	identity.color = player->network_player_data.primary_color_index;
 	tracked->slot = event_log_player((int)tick, &identity);
 	tracked->present = TRUE;
@@ -1253,6 +1265,32 @@ void game_events_update(
 		return;
 	}
 	tick = game_time_get();
+#if HALO_MPBOTS
+	/* (a game with the multiplayer bots in it, or one they were in, is never
+	recorded: bots are no players of Delta Stats. One recording when a bot
+	joins is let go unsent: port/linux/game/mpbots.c) */
+	if (mpbots_game_has_bots())
+	{
+		if (game_events.recording)
+		{
+			struct event_log_end end;
+			size_t length;
+			char *json;
+
+			csmemset(&end, 0, sizeof(end));
+			json = event_log_finish(&end, "", TRUE, &length);
+			event_log_free(json);
+			game_events.recording = FALSE;
+		}
+		if (!game_events.bots_said)
+		{
+			game_events.bots_said = TRUE;
+			platform_log("Delta Stats: bots are in this game: not recorded");
+		}
+		return;
+	}
+	game_events.bots_said = FALSE;
+#endif
 	/* (a new game: the game's time went back) */
 	if (game_events.recording && tick < game_events.last_tick)
 		send_game(TRUE, EVENT_LOG_END_OTHER), game_events.recording = FALSE;

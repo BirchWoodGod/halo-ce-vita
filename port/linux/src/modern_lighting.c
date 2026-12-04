@@ -80,9 +80,12 @@ int halo_ml_setting_is_lighting(const char *key)
 		!strcmp(key, "display.glow") || !strcmp(key, "display.glow_intensity");
 }
 
-int halo_ml_unavailable(void)
+/* (bgfx draws the glow, d3d8_bgfx.inl's bg_glow; the ray tracing is
+OpenGL's alone) */
+int halo_ml_setting_unavailable(const char *key)
 {
-	return halo_ml_renderer_bgfx();
+	return (!strcmp(key, "display.ray_tracing") || !strcmp(key, "display.ray_tracing_quality")) &&
+		halo_ml_renderer_bgfx();
 }
 
 const char *halo_ml_setting_note(const char *key)
@@ -93,9 +96,9 @@ const char *halo_ml_setting_note(const char *key)
 
 	if (!halo_ml_setting_is_lighting(key))
 		return NULL;
-	/* (bgfx draws: none of them yet; OpenGL's from the next start, when
+	/* (bgfx draws: the ray tracing OpenGL's from the next start, when
 	Video Setup's RENDERER chooses it) */
-	if (halo_ml_unavailable())
+	if (halo_ml_setting_unavailable(key))
 		reason = "NEEDS THE OPENGL RENDERER";
 	else if (traced)
 		reason = halo_ml_ray_tracing_reason();
@@ -111,7 +114,10 @@ const char *halo_ml_setting_note(const char *key)
 	return note;
 }
 
-#if !defined(HALO_GL_ES) && !defined(__APPLE__)
+/* (the stubs below on the consoles whose OpenGL is the port's own layer,
+HALO_CONSOLE_GL_LAYER, too: no Vulkan for the rays, no glCopyImageSubData for
+the glow, and their settings are the desktop's alone) */
+#if !defined(HALO_GL_ES) && !defined(__APPLE__) && !defined(HALO_CONSOLE_GL_LAYER)
 
 #ifndef GL_DEVICE_UUID_EXT
 #define GL_DEVICE_UUID_EXT 0x9597
@@ -2245,7 +2251,10 @@ int halo_ml_glow_support(void)
 	static int logged;
 	int support;
 
-	if (!halo_ml_renderer_ready() || halo_ml_renderer_bgfx())
+	/* (bgfx's: its passes need nothing more than bgfx itself) */
+	if (halo_ml_renderer_bgfx())
+		return 1;
+	if (!halo_ml_renderer_ready())
 		return -1;
 	ext_load();
 	/* (halo_ml_bloom's own check) */
@@ -2968,6 +2977,14 @@ int halo_ml_glow_on(void)
 	return lab.glow >= 0 ? lab.glow > 0 : ml.glow;
 }
 
+void halo_ml_glow_parameters(float *threshold, float *knee, float *intensity)
+{
+	(void)halo_ml_ray_tracing_mode();
+	*threshold = ml.glow_threshold > 0.05f ? ml.glow_threshold : 0.05f;
+	*knee = *threshold * 0.5f;
+	*intensity = lab.glow_intensity > 0.0f ? lab.glow_intensity : ml.glow_intensity;
+}
+
 #else
 
 int halo_ml_ray_tracing_mode(void)
@@ -3064,6 +3081,13 @@ void halo_ml_glow_sdr(short x0, short y0, short x1, short y1)
 int halo_ml_glow_on(void)
 {
 	return 0;
+}
+
+void halo_ml_glow_parameters(float *threshold, float *knee, float *intensity)
+{
+	*threshold = 1.0f;
+	*knee = 0.5f;
+	*intensity = 0.0f;
 }
 
 unsigned int halo_ml_lab_generation(void)

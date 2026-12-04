@@ -121,6 +121,8 @@ struct game_options;
 #include "cseries/cseries.h"
 #include "game/game.h"
 #include "stubbs_horde.h" /* port: port/linux/game/stubbs_horde.c */
+#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#include "stubbs_functions.h" /* port: port/linux/game/stubbs_functions.c */
 #include "ai/ai.h"
 #include "bink/bink_playback.h"
 #include "bungie_net/network/transport.h"
@@ -197,6 +199,7 @@ struct game_options;
 #include "lua_scripting.h" /* port: mods' Lua scripts (port/linux/game/lua_scripting.c) */
 #include "ragdolls.h" /* port: display.ragdolls (port/linux/game/ragdolls.c) */
 #include "opensauce_transforms.h" /* port: port/linux/game/opensauce_transforms.c */
+#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 #include "opensauce_bsp_sets.h" /* port: port/linux/game/opensauce_bsp_sets.c */
 #include "opensauce_scripts.h" /* port: port/linux/game/opensauce_scripts.c */
 
@@ -327,6 +330,10 @@ void game_initialize(
 	player_ui_initialize();
 	bink_playback_initialize();
 	progress_bar_initialize();
+	/* port: the Stubbs scripts' activation list, in the game state, in
+	Stubbs mode only (port/linux/game/stubbs_functions.c) */
+	if (stubbs_mode_active())
+		stubbs_functions_activation_initialize();
 
 	return;
 }
@@ -428,6 +435,10 @@ void game_tick(
 	objects, as OpenSauce's do (port/linux/game/opensauce_transforms.c); any
 	other map, nothing */
 	opensauce_transforms_update();
+	/* port: OpenSauce's seat boarding and mounted states, before the
+	objects, as OpenSauce's (port/linux/game/opensauce_units.c); any other
+	map, nothing */
+	opensauce_units_update();
 	HALO_PERF_BEGIN(_halo_perf_tick_objects);
 	objects_update(); HALO2({ void units_boarding_update(void); if (h2_boarding_rules()) units_boarding_update(); })
 	HALO_PERF_END(_halo_perf_tick_objects);
@@ -749,6 +760,9 @@ void game_initialize_for_new_map(
 	players_initialize_for_new_map();
 	scenario_initialize_for_new_map();
 	objects_initialize_for_new_map();
+	/* port: (Stubbs mode only: port/linux/game/stubbs_functions.c) */
+	if (stubbs_mode_active())
+		stubbs_functions_activation_initialize_for_new_map();
 	/* nothing of the distributed netcode's carried into the new game
 	(port/linux/game/network_distributed.c), before anything of the map
 	makes an object: a client makes the map's objects, and the game type's
@@ -811,12 +825,14 @@ void game_initialize_for_new_map(
 	/* port: mods' Lua scripts: the map's load, and their "map load"
 	(port/linux/game/lua_scripting.c) */
 	lua_scripting_map_load();
-	/* port: the [tuning] knobs the map is drawn with, a line in the log for
-	each game (port/linux/src/port_config.c) */
+	/* port: the [tuning] knobs and the look (display.look) the map is drawn
+	with, a line in the log for each game (port/linux/src/port_config.c) */
 	{
 		void config_tuning_log(const char *where);
+		void config_look_log(const char *where);
 
 		config_tuning_log("map");
+		config_look_log("map");
 	}
 #ifdef HALO_XBOX_CONSOLE
 	/* port: a test build of more than 16 players logs its memory at each

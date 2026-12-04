@@ -124,7 +124,8 @@ void host_gesture_insets(int *insets);
 /* the overlay's controller: the SDL axes (left x, y, right x, y, left
 trigger, right trigger) and the SDL button bits, into state[7] */
 void host_touch_read(int *state);
-/* the overlay's view swipe since the last read, into delta[2] */
+/* the overlay's view swipe since the last read, into delta[0..1], and the
+phone gyroscope's turn (yaw, pitch; radians) into delta[2..3] */
 void host_touch_look_read(float *delta);
 /* port 0's motors, for the phone's vibration */
 void host_touch_rumble(unsigned int low, unsigned int high);

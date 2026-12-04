@@ -8,7 +8,7 @@ DELTA_REF_TEST.C
 The reference client's tests: its bytes against golden.h (bytes the game's
 own Delta code wrote), its readers on those bytes, the handshake's timing
 and answers, and every reader fed random and cut-short input. Needs only the
-C library: `make test` in tools/delta-ref.
+C library: `make test` in reference/.
 */
 
 #include "delta_ref.h"
@@ -193,7 +193,7 @@ static void test_advert(void)
 	}
 }
 
-/* peer.md's example of a port host's tag (layout 2): Content Evolved (2),
+/* docs/delta/peer.md's example of a port host's tag (layout 2): Content Evolved (2),
 its version 3, announcing 44 */
 static const uint8_t example_advert_project[26] = {
 	0x2c, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -266,6 +266,29 @@ static void test_advert_project(void)
 	memcpy(reserved, golden_advert_tag, sizeof(reserved));
 	reserved[1] = 0xFF;
 	CHECK(dref_advert_read(reserved, (int)sizeof(reserved), &advert) && advert.modded && !advert.has_tag);
+}
+
+static void test_join_mark_read(void)
+{
+	uint16_t name[32];
+	int index, clear;
+
+	memset(name, 0, sizeof(name));
+	name[0] = 'N';
+	name[1] = '6';
+	CHECK(dref_join_mark(name, 32));
+	CHECK(dref_join_mark_read(name, 32));
+	for (index = 2, clear = 1; index < 32; index++)
+		clear &= name[index] == 0;
+	CHECK(clear && name[0] == 'N');
+	/* (unmarked: 0, and stray characters past the end cleared too) */
+	name[20] = 0x1234;
+	CHECK(!dref_join_mark_read(name, 32) && name[20] == 0);
+	/* (a name with no end is left alone) */
+	for (index = 0; index < 32; index++)
+		name[index] = 'a';
+	CHECK(!dref_join_mark_read(name, 32) && name[31] == 'a');
+	CHECK(!dref_join_mark_read(NULL, 32) && !dref_join_mark_read(name, 3));
 }
 
 static void test_roster_write(void)
@@ -510,6 +533,7 @@ int main(int argc, char **argv)
 	test_advert();
 	test_advert_project();
 	test_roster_write();
+	test_join_mark_read();
 	test_join_mark();
 	test_announce();
 	test_handshake();

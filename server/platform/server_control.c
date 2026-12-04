@@ -159,6 +159,10 @@ enum
 
 #define CREDENTIALS_FILE "control_credentials.txt"
 #define ACCOUNTS_FILE "control_accounts.txt"
+/* the key the accounts' second factors are sealed with in ACCOUNTS_FILE: in
+the data folder, or where HALO_DEDICATED_CONTROL_TOTP_KEY_FILE says (a
+secrets mount, say, kept out of the data folder's backups) */
+#define TOTP_KEY_FILE "control_totp.key"
 /* the setup code, for an owner who cannot see the console (a container's
 volume, a service): written while there is no owner, deleted once there is */
 #define SETUP_CODE_FILE "control_setup_code.txt"
@@ -286,6 +290,9 @@ static struct
 	/* the file's lines that were nothing it takes (it is then not written:
 	changes refuse) */
 	int skipped;
+	/* the second factors' key could not be read where one must be
+	(load_totp_key): changes refuse */
+	int totp_key_missing;
 	/* the first owner's setup code (while there is no owner): its hash, and
 	until when it is good */
 	int setup_active;
@@ -690,6 +697,114 @@ static void forget_expired_invites(void)
 	}
 }
 
+static int write_accounts(char *problem, size_t problem_size);
+
+/* whether the accounts file has a second factor sealed (a line of an
+account whose TOTP word begins "s") */
+static int accounts_have_sealed(void)
+{
+	char path[1024];
+	char line[CONTROL_ACCOUNT_LINE + 2];
+	FILE *file;
+	int found = 0;
+
+	accounts_path(path, sizeof(path));
+	file = fopen(path, "r");
+	if (!file)
+		return 0;
+	while (!found && fgets(line, sizeof(line), file))
+	{
+		const char *word = line;
+		int index;
+
+		if (strncmp(line, "v1 account ", 11))
+			continue;
+		/* (the tenth word) */
+		for (index = 0; index < 9 && word; index++)
+		{
+			word = strchr(word, ' ');
+			if (word)
+				word++;
+		}
+		found = word && word[0] == 's';
+	}
+	crypto_wipe(line, sizeof(line));
+	fclose(file);
+	return found;
+}
+
+/* the key the second factors are sealed with (TOTP_KEY_FILE): read, or
+made (random, readable by the server's user only) where there is none;
+1, else 0 (they are kept in clear, as before). None is made where the
+key's file was set (HALO_DEDICATED_CONTROL_TOTP_KEY_FILE), or the accounts
+file has secrets sealed already: a key missing there is a mount or a
+backup gone, and a new one opens nothing. Then account changes refuse
+(panel.totp_key_missing) until it is back */
+static int load_totp_key(void)
+{
+	const char *setting = getenv("HALO_DEDICATED_CONTROL_TOTP_KEY_FILE");
+	const char *root = platform_data_root();
+	uint8_t key[CONTROL_TOTP_KEY_BYTES];
+	char text[2 * CONTROL_TOTP_KEY_BYTES + 2];
+	char path[1024];
+	struct stat information;
+	FILE *file;
+	int ok = 0;
+
+	if (setting && setting[0])
+		snprintf(path, sizeof(path), "%s", setting);
+	else
+		snprintf(path, sizeof(path), "%s/%s", root && root[0] ? root : ".", TOTP_KEY_FILE);
+	file = fopen(path, "r");
+	if (file)
+	{
+		size_t index;
+
+		if (!fstat(fileno(file), &information) && host_file_shared(&information))
+			notice("%s can be read by others than its owner (chmod 600 it)", path);
+		ok = fgets(text, sizeof(text), file) && strlen(text) >= 2 * CONTROL_TOTP_KEY_BYTES;
+		for (index = 0; ok && index < CONTROL_TOTP_KEY_BYTES; index++)
+		{
+			unsigned int value;
+
+			ok = sscanf(text + 2 * index, "%2x", &value) == 1;
+			key[index] = (uint8_t)value;
+		}
+		fclose(file);
+		if (!ok)
+			notice("%s is not a key (64 hex digits): second factors are kept in clear", path);
+	}
+	else if ((setting && setting[0]) || accounts_have_sealed())
+	{
+		panel.totp_key_missing = 1;
+		notice("ERROR: %s, the key the control panel's second factors are sealed with, cannot be read (%s). "
+			"No new key is made: put the key back and restart. Accounts with a second factor are left out, and "
+			"account changes refuse until then", path, strerror(errno));
+	}
+	else if (random_bytes(key, sizeof(key)))
+	{
+		int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+
+		control_hex_text(key, sizeof(key), text);
+		ok = fd >= 0 && write(fd, text, 2 * CONTROL_TOTP_KEY_BYTES) == 2 * CONTROL_TOTP_KEY_BYTES &&
+			write(fd, "\n", 1) == 1 && !fsync(fd);
+		if (fd >= 0)
+			close(fd);
+		if (ok)
+			notice("made %s, the key the control panel's second factors are sealed with: back it up with %s",
+				path, ACCOUNTS_FILE);
+		else
+		{
+			unlink(path);
+			notice("cannot write %s: second factors are kept in clear", path);
+		}
+	}
+	control_account_totp_key(ok ? key : NULL);
+	crypto_wipe(key, sizeof(key));
+	crypto_wipe(text, sizeof(text));
+	return ok;
+}
+
 static void load_accounts(void)
 {
 	char path[1024];
@@ -697,8 +812,11 @@ static void load_accounts(void)
 	FILE *file;
 	struct stat information;
 	int line_number = 0;
+	int clear = 0;
+	int sealing;
 
 	panel.loaded = 1;
+	sealing = load_totp_key();
 	accounts_path(path, sizeof(path));
 	file = fopen(path, "r");
 	if (!file)
@@ -722,6 +840,7 @@ static void load_accounts(void)
 				notice("line %d of %s is an account already there; it is left out", line_number, ACCOUNTS_FILE);
 				continue;
 			}
+			clear += panel.accounts[panel.count].totp_clear;
 			panel.count++;
 		}
 		else if (panel.invite_count < MAXIMUM_INVITES && control_invite_parse(line, &panel.invites[panel.invite_count]))
@@ -739,6 +858,17 @@ static void load_accounts(void)
 	fclose(file);
 	forget_expired_invites();
 	notice("the control panel's accounts: %d (%d owners), from %s", panel.count, owner_count(), ACCOUNTS_FILE);
+	/* (an older file's second factors in clear: sealed now) */
+	if (clear && sealing)
+	{
+		char problem[256];
+
+		if (write_accounts(problem, sizeof(problem)))
+			notice("%d second factor%s in %s sealed with %s", clear, clear == 1 ? "" : "s", ACCOUNTS_FILE,
+				TOTP_KEY_FILE);
+		else
+			notice("%s", problem);
+	}
 }
 
 /* the accounts file written again, whole (a new file, then renamed over
@@ -752,6 +882,12 @@ static int write_accounts(char *problem, size_t problem_size)
 	int fd;
 	FILE *out;
 
+	if (panel.totp_key_missing)
+	{
+		snprintf(problem, problem_size, "the second factors' key (%s) is missing: put it back, and restart the "
+			"server, before accounts are changed", TOTP_KEY_FILE);
+		return 0;
+	}
 	if (panel.skipped)
 	{
 		snprintf(problem, problem_size, "%s has lines it does not take (the log says which): fix them, and restart "
@@ -774,8 +910,8 @@ static int write_accounts(char *problem, size_t problem_size)
 	}
 	fprintf(out,
 		"# The ChupathingyCE Dedicated Server's control panel accounts (server/docs/moderation.md).\n"
-		"# Passwords are kept as Argon2id hashes; second factors' secrets are kept as they are, so\n"
-		"# keep this file private (and back it up with the rest of the data folder).\n"
+		"# Passwords are kept as Argon2id hashes; second factors' secrets are sealed with the key in\n"
+		"# " TOTP_KEY_FILE " (where there is one). Keep this file private, and back it up with that key.\n"
 		"v1 require_2fa %d\n", panel.require_2fa ? 1 : 0);
 	for (index = 0; index < panel.count; index++)
 	{

@@ -1,0 +1,94 @@
+name: PR
+
+# The quick checks every pull request gets, on every push (docs/ci.md): the
+# 32-bit Linux build and the tests against it, and the 64-bit Linux
+# dedicated server (-DHALO_SERVER) and its start checks. ci-ok sums them up;
+# main requires it. Only GitHub's Linux runners, so a run never waits on a
+# macOS, Windows or console runner, and ci-ok always reports, failed or
+# canceled included. Every platform is built by the nightly (build.yml,
+# started by ChupathingyCE/command), and on any branch by hand
+# (gh workflow run build.yml --ref <branch>). Release builds only; the
+# caches are main's, restored and never saved here.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  BUILD_DEBUG: "false"
+  CACHE_RESTORE: "true"
+  CACHE_SAVE: "false"
+  CI_COMPILER_LAUNCHER: ccache
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  CCACHE_MAXSIZE: 1G
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/apt
+        with:
+          preset: linux32
+      - uses: ./.github/actions/caches
+        with:
+          name: linux-ubuntu-clang22
+          downloads: |
+            build/downloads
+            build/linux/third_party
+            build/bgfx
+          downloads-key: ${{ hashFiles('tools/ffmpeg_build.py', 'tools/linux_sysroot.py', 'tools/bgfx_build.py', 'tools/bgfx-patches/**') }}
+      - name: Build
+        run: python3 tools/ci_build.py linux release
+      # (nothing that needs a newer glibc than Debian 11's 2.31)
+      - name: glibc 2.31
+        run: python3 tools/linux_glibc_check.py dist/chupathingyce-linux-release
+      - uses: ./.github/actions/linux-tests
+      - uses: ./.github/actions/upload
+        with:
+          name: linux
+
+  server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/caches
+        with:
+          name: server-x64
+          downloads: build/server/third_party
+          downloads-key: ${{ hashFiles('tools/server_build.py', 'tools/sdl_headers.py') }}
+      - name: Build
+        run: python3 tools/ci_build.py server-x64 release --alpine
+      - name: glibc 2.31
+        run: python3 tools/linux_glibc_check.py --static dist/chupathingyce-server-linux-x64
+      - uses: ./.github/actions/server-start
+        with:
+          arch: x64
+      - uses: ./.github/actions/upload
+        with:
+          name: server-linux-x64
+          release-artifact: chupathingyce-server-linux-x64
+          release-path: dist/chupathingyce-server-linux-x64
+
+  # (always(), not !cancelled(): a required check that is skipped counts as
+  # passed, so a canceled run must report ci-ok as failed)
+  ci-ok:
+    needs: [linux, server]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          LINUX: ${{ needs.linux.result }}
+          SERVER: ${{ needs.server.result }}
+        run: |
+          echo "linux: $LINUX; server: $SERVER"
+          [ "$LINUX" = success ] && [ "$SERVER" = success ]

@@ -151,13 +151,16 @@ def build(target, directory, cc):
 # ---------- maps made here: whole and small, of no game's data
 
 TAG_CACHE = {"xbox": 0x803A6000, "ce": 0x40440000}
+# the Xbox tag cache's size by the map's build (cache_files.c,
+# cache_files_build_tag_cache_size): the Japanese release's is 288 KB larger
+XBOX_TAG_CACHE_SIZE = {b"01.10.12.2276": 0x1600000, b"01.03.14.0009": 0x1648000}
 
 
-def header(version, file_length, tag_data_offset, tag_data_size, name=b"fuzz"):
+def header(version, file_length, tag_data_offset, tag_data_size, name=b"fuzz", build=b"01.10.12.2276"):
     data = bytearray(0x800)
     struct.pack_into("<4sii I ii", data, 0, b"daeh", version, file_length, 0, tag_data_offset, tag_data_size)
     data[0x20:0x20 + len(name)] = name
-    data[0x40:0x40 + 12] = b"01.10.12.2276"[:12]
+    data[0x40:0x40 + len(build)] = build
     struct.pack_into("<4s", data, 0x7FC, b"toof")
     return data
 
@@ -174,6 +177,36 @@ def xbox_map(name=b"fuzz"):
     struct.pack_into("<4s4s4sIIIII", tags, 0x24, b"rncs", b"\xff\xff\xff\xff", b"\xff\xff\xff\xff", 0xE1740000,
                      base + 0x44, base + root, 0, 0)
     data = header(5, 0x800 + len(tags), 0x800, len(tags)) + tags
+    return bytes(data)
+
+
+def xbox_map_with_bsp(build, load_top):
+    """an Xbox map of build build: a scenario tag naming one structure bsp
+    of 0x800 bytes, linked to end at load_top (the top of the build's tag
+    cache, as a retail map's bsps do)"""
+    base = TAG_CACHE["xbox"]
+    scenario_size = 0x5B0 + 0x200
+    tags = bytearray(0x24 + 2 * 0x20)
+    names = len(tags)
+    tags += b"fuzz\0\0\0\0fuzz_bsp\0\0\0\0\0\0\0\0"
+    root = len(tags)
+    tags += bytes(scenario_size)
+    reference = len(tags)
+    tags += bytes(0x20)
+    bsp_size = 0x800
+    load = load_top - bsp_size
+    file_offset = 0x800 + len(tags)
+    struct.pack_into("<IIIiiIiI4s", tags, 0, base + 0x24, 0xE1740000, 0, 2, 0, 0, 0, 0, b"sgat")
+    struct.pack_into("<4s4s4sIIIII", tags, 0x24, b"rncs", b"\xff\xff\xff\xff", b"\xff\xff\xff\xff", 0xE1740000,
+                     base + names, base + root, 0, 0)
+    struct.pack_into("<4s4s4sIIIII", tags, 0x44, b"psbs", b"\xff\xff\xff\xff", b"\xff\xff\xff\xff", 0xE1750001,
+                     base + names + 8, 0, 0, 0)
+    struct.pack_into("<iII", tags, root + 0x5A4, 1, base + reference, 0)
+    struct.pack_into("<iiII4sIiI", tags, reference, file_offset, bsp_size, load, 0, b"psbs", base + names + 8, 8,
+                     0xE1750001)
+    bsp = bytearray(bsp_size)
+    struct.pack_into("<IiIiI4s", bsp, 0, load + 0x18, 0, load + 0x18, 0, load + 0x18, b"psbs")
+    data = header(5, file_offset + bsp_size, 0x800, len(tags), build=build) + tags + bsp
     return bytes(data)
 
 
@@ -367,7 +400,11 @@ def with_mod_set(data, name=b"fuzz_set", flags=2):
 
 def seeds(target):
     if target == "xbox":
-        return {"minimal_xbox.map": xbox_map()}
+        # (and a Japanese release's map, its bsp at the top of its larger
+        # tag cache)
+        build = b"01.03.14.0009"
+        return {"minimal_xbox.map": xbox_map(),
+                "japanese_bsp_xbox.map": xbox_map_with_bsp(build, TAG_CACHE["xbox"] + XBOX_TAG_CACHE_SIZE[build])}
     if target == "ce":
         # (and maps that name a mod data set, for its header's and its name's
         # bytes: one of a name that can be one, one that can't)
@@ -431,6 +468,28 @@ def test_minimal_maps_are_accepted(built, tmp_path):
         result = run(binaries[target], [path], environment={"MAP_FUZZ_VERBOSE": "1"})
         assert result.returncode == 0, result.stderr[-4000:]
         assert "refused" not in result.stderr and "damaged" not in result.stderr, result.stderr[-4000:]
+
+
+def test_japanese_build_bsp_at_the_top_of_its_tag_cache(built, tmp_path):
+    """a structure bsp linked to the top of the Japanese release's tag cache
+    (01.03.14.0009, 288 KB past the Xbox's 22 MB) loads there and is checked
+    on a map of that build (whatever its made-up contents get: it has no
+    collision), and is outside the tag cache on a map of another"""
+    binaries, _ = built
+    japanese = b"01.03.14.0009"
+    top = TAG_CACHE["xbox"] + XBOX_TAG_CACHE_SIZE[japanese]
+    for build, loads in ((japanese, True), (b"01.10.12.2276", False)):
+        path = tmp_path / f"bsp_{build.decode()}.map"
+        path.write_bytes(xbox_map_with_bsp(build, top))
+        result = run(binaries["xbox"], [path], environment={"MAP_FUZZ_VERBOSE": "1"})
+        assert result.returncode == 0, result.stderr[-4000:]
+        if loads:
+            assert "structure bsp 0 is not loaded" not in result.stderr, result.stderr[-4000:]
+            assert "outside the tag cache" not in result.stderr, result.stderr[-4000:]
+            assert ("structure bsp 0 checked" in result.stderr or
+                    "structure bsp 0 refused" in result.stderr), result.stderr[-4000:]
+        else:
+            assert "structure bsp 0 is not loaded" in result.stderr, result.stderr[-4000:]
 
 
 def test_long_tag_names(built, tmp_path):

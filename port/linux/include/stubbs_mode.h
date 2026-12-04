@@ -33,6 +33,12 @@ void stubbs_mode_log(char const *format, ...);
 the schema check: nothing outside Stubbs mode */
 void stubbs_mode_convert_tags(void *tag_cache, unsigned long tag_data_size);
 
+/* whether the map just read still has its script nodes in Stubbs's
+numbering: TRUE once after each stubbs_mode_convert_tags in Stubbs mode
+(hs_compile.c renumbers them as the scripts are first postprocessed, and
+not again when the same map is reset or reverted) */
+boolean stubbs_mode_script_types_pending(void);
+
 /* how stubbs_mode_convert_tags reads the open map's file (cache_files.c):
 TRUE once size bytes at offset are in buffer */
 void stubbs_mode_set_file_reader(boolean (*read)(long offset, long size, void *buffer));
@@ -44,5 +50,15 @@ boolean stubbs_mode_owns_data(void const *address, long size);
 /* a Stubbs structure BSP just read (its header at bsp_base, size bytes)
 rewritten where Halo's differs, before its schema check */
 void stubbs_mode_convert_structure_bsp(void *bsp_base, unsigned long size);
+
+/* Stubbs's scripted flee's panic types (ai_begin_flee and
+ai_begin_flee_with_cower_chance, source/ai/action_flee.c): past Halo's own,
+the first the retail game's number for it, the second ours for a flee told
+to cower (one that never looks for a place to run to) */
+enum
+{
+	STUBBS_PANIC_SCRIPTED = 19,
+	STUBBS_PANIC_SCRIPTED_COWER,
+};
 
 #endif

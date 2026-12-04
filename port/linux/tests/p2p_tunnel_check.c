@@ -108,10 +108,94 @@ static void check_home_address_stays_home(void)
 	local_ipv4 = 0x0100007F;
 }
 
+/* a machine that asks to join with someone else's addresses has this one
+send them a few rounds of pings, not half a minute's; and an address
+inside a network is reached only for a machine behind the same public
+address */
+static void check_pings_to_unanswered_addresses(void)
+{
+	/* (network byte order on a little-endian machine: 203.0.113.7, and
+	198.51.100.9 to .12, 192.168.1.30, 127.0.0.1) */
+	const unsigned long public_address = 0x077100CB, inside = 0x1E01A8C0, loopback = 0x0100007F;
+	static const unsigned char joiner[P2P_IDENTIFIER_SIZE] = { 0x21, 0x22, 0x23 };
+	static const unsigned char joiner2[P2P_IDENTIFIER_SIZE] = { 0x31, 0x32, 0x33 };
+	unsigned char secret[P2P_SHA256_SIZE];
+	struct p2p_candidate others[4];
+	struct peer *peer;
+	int index;
+
+	set_up(0);
+	p2p.peers[0].used = 0;
+	p2p.stun_count = 1;
+	p2p.stun[0].has_mapped = 1;
+	p2p.stun[0].mapped.address = public_address;
+	p2p.stun[0].mapped.port = 0x2222;
+	for (index = 0; index < 4; index++)
+	{
+		others[index].address = 0x096433C6 + ((unsigned long)index << 24);
+		others[index].port = 0x4444;
+	}
+	memset(secret, 0x77, sizeof(secret));
+	check(p2p_peer_offered(joiner, secret, others, 4, 0), "a joiner is taken");
+	peer = find_peer(joiner);
+	check(peer && peer->candidate_count == 4, "a joiner's public addresses are kept");
+	sent_datagrams = 0;
+	for (index = 0; index < 3500 && peer->used; index++)
+	{
+		update_peers();
+		clock_now += 10;
+	}
+	check(sent_datagrams >= 4 * PUNCH_FAST_ROUNDS, "the first rounds of pings go out");
+	check(sent_datagrams <= 4 * MAXIMUM_PUNCH_ROUNDS, "pings to addresses that never answer stay few");
+
+	set_up(0);
+	p2p.peers[0].used = 0;
+	p2p.stun_count = 1;
+	p2p.stun[0].has_mapped = 1;
+	p2p.stun[0].mapped.address = public_address;
+	p2p.stun[0].mapped.port = 0x2222;
+	others[0].address = inside;
+	others[2].address = loopback;
+	p2p_peer_offered(joiner, secret, others, 3, 0);
+	peer = find_peer(joiner);
+	check(peer && peer->candidate_count == 1 && peer->candidates[0].address == others[1].address,
+		"a machine on another network is reached at its public address alone");
+	others[1].address = public_address;
+	memset(secret, 0x78, sizeof(secret));
+	p2p_peer_offered(joiner2, secret, others, 2, 0);
+	peer = find_peer(joiner2);
+	check(peer && peer->candidate_count == 2, "a machine behind the same public address is reached inside it too");
+
+	/* (one that knows no public address of its own gives only its home
+	address: it is reached there, as two machines on one network whose
+	router does not loop back need) */
+	{
+		static const unsigned char joiner3[P2P_IDENTIFIER_SIZE] = { 0x41, 0x42, 0x43 };
+		struct p2p_candidate home = { 0, 0x4444 };
+		struct p2p_candidate late = { 0, 0x5555 };
+
+		home.address = inside;
+		memset(secret, 0x79, sizeof(secret));
+		p2p_peer_offered(joiner3, secret, &home, 1, 0);
+		peer = find_peer(joiner3);
+		check(peer && peer->candidate_count == 1 && peer->candidates[0].address == inside,
+			"a machine with no public address is reached at its home address");
+		/* (an address that comes late gets the fast rounds again) */
+		if (peer)
+		{
+			peer->punch_rounds = MAXIMUM_PUNCH_ROUNDS;
+			late.address = 0x0D6433C6;
+			p2p_peer_reoffered(joiner3, secret, &late, 1);
+			check(peer->punch_rounds == 0, "a new address starts the rounds of pings again");
+		}
+	}
+}
+
 int main(void)
 {
 	check_reads_pass_bad_datagrams();
 	check_home_address_stays_home();
+	check_pings_to_unanswered_addresses();
 	if (failures)
 		return 1;
 	printf("PASS\n");

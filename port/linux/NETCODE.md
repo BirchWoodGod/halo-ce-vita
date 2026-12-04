@@ -401,7 +401,8 @@ as hex only. A player dropped for cheating (on its stream's word, as
 above), and one the host bans with the
 console's `ban <player name>` (Tab completes the name; the host's alone), is
 added to `bans.txt` beside `debug.txt` (a line each, as in `cheaters.txt`,
-with `ip=` and `hwid=`): the host refuses a machine joining whose address or
+with `ip=`, the address as a keyed hash on a computer, and `hwid=`): the
+host refuses a machine joining whose address or
 hardware id is in it (a line taken out unbans). Both are as the player's
 machine tells them: anyone with administrator or root access can change
 them, and players behind one address share it. The console's `kick <player

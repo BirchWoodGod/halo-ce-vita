@@ -7081,3 +7081,36 @@ void network_game_server_port_remove_virtual_machine(
 	network_game_server_client_machine_addresses[machine_index] = 0;
 	network_game_server_kick_pending[machine_index] = _kick_none;
 }
+
+/* port: how many machines in the game this machine hosts lack a Delta
+capability (a machine without Delta lacks them all): 0 when it hosts no
+game. OpenSauce's biped seats ask it (port/linux/game/opensauce_units.c) */
+long network_game_server_machines_lacking(
+	short capability)
+{
+	struct network_game_server *server = global_network_game_server_get();
+	long index, count = 0;
+
+	if (!server)
+		return 0;
+	for (index = 0; index < MAXIMUM_NETWORK_MACHINE_COUNT; index++)
+	{
+		struct network_game_server_client_machine *machine = &server->client_machines[index];
+
+		if (!network_game_server_client_machine_is_joined_to_game(server, machine) ||
+			network_game_server_client_machine_is_local(server, machine) ||
+			machine->machine_index < 0 || machine->machine_index >= MAXIMUM_NETWORK_MACHINE_COUNT)
+		{
+			continue;
+		}
+#if defined(HALO_MCC) && HALO_MCC
+		if (!delta_peer_game_machine_lacks(machine->machine_index, capability))
+			continue;
+#else
+		/* (a build without Delta's game hooks: no machine agreed to anything) */
+		(void)capability;
+#endif
+		count++;
+	}
+	return count;
+}

@@ -63,7 +63,7 @@ symbols in this file:
 #include "shaders/shader_definitions.h"
 #include "shaders/shaders.h"
 
-#include <xtl.h>
+#include "rasterizer/render_device_d3d8.h"
 
 #include "rasterizer/xbox/rasterizer_xbox.h"
 #include "rasterizer/xbox/rasterizer_xbox_internal.h"
@@ -260,6 +260,25 @@ typedef char verify_transparent_geometry_group_animation_offset[
 static boolean local_active_camouflage_visibility_flag = FALSE;
 static boolean local_active_camouflage_debug_cached_flag = FALSE;
 static short local_active_camouflage_debug_cache_count = 0;
+#define ACTIVE_CAMOUFLAGE_SAMPLER_PARTS (_rd_sampler_address_u_bit | _rd_sampler_address_v_bit | \
+	_rd_sampler_magnify_bit | _rd_sampler_minify_bit | _rd_sampler_mip_bit)
+/* (stage samplers: clamped with a point mip filter (the targets), wrapped,
+and clamped; linear) */
+static struct rd_sampler const active_camouflage_clamp_point_mip =
+{
+	RD_SIZE(struct rd_sampler), { 0 }, { _rd_address_clamp, _rd_address_clamp, 0 },
+	_rd_filter_linear, _rd_filter_linear, _rd_filter_point, 0, 0, 0, 0.0f, 0
+};
+static struct rd_sampler const active_camouflage_wrap_linear =
+{
+	RD_SIZE(struct rd_sampler), { 0 }, { _rd_address_wrap, _rd_address_wrap, 0 },
+	_rd_filter_linear, _rd_filter_linear, _rd_filter_linear, 0, 0, 0, 0.0f, 0
+};
+static struct rd_sampler const active_camouflage_clamp_linear =
+{
+	RD_SIZE(struct rd_sampler), { 0 }, { _rd_address_clamp, _rd_address_clamp, 0 },
+	_rd_filter_linear, _rd_filter_linear, _rd_filter_linear, 0, 0, 0, 0.0f, 0
+};
 
 /* ---------- public code */
 
@@ -277,6 +296,10 @@ void rasterizer_active_camouflage_set_visibility(
 	return;
 }
 
+/* (the screen copied into the secondary target through rasterizer_xbox.c's
+target helpers: when the targets move (group 7, docs/renderer/DESIGN.md),
+this becomes the interface's end and resolve of the pass, a new pass
+without loading, and the primary resumed; this is its test case) */
 void rasterizer_active_camouflage_cache_primary_render_target(
 	void)
 {
@@ -304,58 +327,14 @@ void rasterizer_active_camouflage_cache_primary_render_target(
 			0,
 			_rasterizer_target_render_primary,
 			0);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			0,
-			D3DTSS_ADDRESSU,
-			D3DTADDRESS_CLAMP);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			0,
-			D3DTSS_ADDRESSV,
-			D3DTADDRESS_CLAMP);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			0,
-			D3DTSS_MAGFILTER,
-			D3DTEXF_LINEAR);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			0,
-			D3DTSS_MINFILTER,
-			D3DTEXF_LINEAR);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			0,
-			D3DTSS_MIPFILTER,
-			D3DTEXF_POINT);
+		rd_set_sampler_parts(0, ACTIVE_CAMOUFLAGE_SAMPLER_PARTS, &active_camouflage_clamp_point_mip);
 
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_CULLMODE,
-			D3DCULL_CCW);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_COLORWRITEENABLE,
-			D3DCOLORWRITEENABLE_RED |
-			D3DCOLORWRITEENABLE_GREEN |
-			D3DCOLORWRITEENABLE_BLUE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ALPHABLENDENABLE,
-			FALSE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ALPHATESTENABLE,
-			FALSE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ZENABLE,
-			FALSE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ZBIAS,
-			0);
+		rd_set_cull_parts(_rd_cull_mode_bit, _rd_cull_counterclockwise, 0);
+		rd_set_color_write(0x7);
+		rd_set_blend_parts(_rd_blend_enable_bit, FALSE, 0, 0, 0);
+		rd_set_alpha_test_parts(_rd_alpha_test_enable_bit, FALSE, 0, 0);
+		rd_set_depth_parts(_rd_depth_test_bit, FALSE, FALSE, 0);
+		rd_set_z_bias(0);
 
 		rasterizer_set_vertex_shader_permutation(
 			4,
@@ -386,11 +365,7 @@ void rasterizer_active_camouflage_cache_primary_render_target(
 		screen_projection[4][1] = 1.0f;
 		screen_projection[4][2] = 0.0f;
 		screen_projection[4][3] = 1.0f;
-		IDirect3DDevice8_SetVertexShaderConstant(
-			global_d3d_device,
-			-68,
-			screen_projection,
-			5);
+		rd_set_constants(-68, (float const *)screen_projection, 5);
 
 		csmemset(&pixel_shader, 0, sizeof(pixel_shader));
 		pixel_shader.texture_modes = PS_TEXTUREMODES(
@@ -416,48 +391,45 @@ void rasterizer_active_camouflage_cache_primary_render_target(
 			FALSE);
 		rasterizer_set_stencil_mode(RASTERIZER_STENCIL_MODE_NONE);
 
-		IDirect3DDevice8_Begin(global_d3d_device, D3DPT_TRIANGLEFAN);
-		IDirect3DDevice8_SetVertexData2s(
-			global_d3d_device,
-			4,
-			global_window_parameters.camera.viewport_bounds.x0,
-			global_window_parameters.camera.viewport_bounds.y1);
-		IDirect3DDevice8_SetVertexData2s(
-			global_d3d_device,
-			0,
-			0,
-			0);
-		IDirect3DDevice8_SetVertexData2s(
-			global_d3d_device,
-			4,
-			global_window_parameters.camera.viewport_bounds.x1,
-			global_window_parameters.camera.viewport_bounds.y1);
-		IDirect3DDevice8_SetVertexData2s(
-			global_d3d_device,
-			0,
-			ACTIVE_CAMOUFLAGE_SCREEN_WIDTH,
-			0);
-		IDirect3DDevice8_SetVertexData2s(
-			global_d3d_device,
-			4,
-			global_window_parameters.camera.viewport_bounds.x1,
-			global_window_parameters.camera.viewport_bounds.y0);
-		IDirect3DDevice8_SetVertexData2s(
-			global_d3d_device,
-			0,
-			ACTIVE_CAMOUFLAGE_SCREEN_WIDTH,
-			ACTIVE_CAMOUFLAGE_SCREEN_HEIGHT);
-		IDirect3DDevice8_SetVertexData2s(
-			global_d3d_device,
-			4,
-			global_window_parameters.camera.viewport_bounds.x0,
-			global_window_parameters.camera.viewport_bounds.y0);
-		IDirect3DDevice8_SetVertexData2s(
-			global_d3d_device,
-			0,
-			0,
-			ACTIVE_CAMOUFLAGE_SCREEN_HEIGHT);
-		IDirect3DDevice8_End(global_d3d_device);
+		{
+			/* (the screen copied as a fan of its four corners, as immediate
+			mode: Begin, each corner's texture coordinates (register 4) and
+			position (register 0) as two shorts, End) */
+			static struct rd_vertex_element const elements[2] =
+			{
+				{ 4, 0, _rd_vertex_short2, 0, 0, 0 },
+				{ 0, 0, _rd_vertex_short2, 0, 2 * sizeof(short), 0 },
+			};
+			static rd_layout layout;
+			rectangle2d const *viewport = &global_window_parameters.camera.viewport_bounds;
+			short const corners[4][4] =
+			{
+				{ viewport->x0, viewport->y1, 0, 0 },
+				{ viewport->x1, viewport->y1, ACTIVE_CAMOUFLAGE_SCREEN_WIDTH, 0 },
+				{ viewport->x1, viewport->y0, ACTIVE_CAMOUFLAGE_SCREEN_WIDTH, ACTIVE_CAMOUFLAGE_SCREEN_HEIGHT },
+				{ viewport->x0, viewport->y0, 0, ACTIVE_CAMOUFLAGE_SCREEN_HEIGHT },
+			};
+			struct rd_stream stream;
+			uint32_t offset;
+			void *memory = rd_frame_alloc(sizeof(corners), &offset);
+
+			if (!layout.id)
+			{
+				layout = rd_layout_make(elements, NUMBEROF(elements));
+			}
+			if (memory)
+			{
+				csmemcpy(memory, corners, sizeof(corners));
+				stream.buffer.id = RD_FRAME_MEMORY;
+				stream.offset = offset;
+				stream.stride = sizeof(corners[0]);
+				stream.byte_order = 0;
+				stream.pad = 0;
+				rd_set_layout(layout);
+				rd_set_streams(&stream, 1);
+				rd_draw(_rd_primitive_triangle_fan, 0, NUMBEROF(corners));
+			}
+		}
 
 		rasterizer_set_target(
 			global_window_parameters.rasterizer_target,
@@ -551,69 +523,16 @@ void rasterizer_active_camouflage_draw(
 				1,
 				model->model.base_map.index,
 				group->shader_permutation_index);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				0,
-				D3DTSS_ADDRESSU,
-				D3DTADDRESS_WRAP);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				0,
-				D3DTSS_ADDRESSV,
-				D3DTADDRESS_WRAP);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				0,
-				D3DTSS_MAGFILTER,
-				D3DTEXF_LINEAR);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				0,
-				D3DTSS_MINFILTER,
-				D3DTEXF_LINEAR);
-			IDirect3DDevice8_SetTextureStageState(
-				global_d3d_device,
-				0,
-				D3DTSS_MIPFILTER,
-				D3DTEXF_LINEAR);
+			rd_set_sampler_parts(0, ACTIVE_CAMOUFLAGE_SAMPLER_PARTS, &active_camouflage_wrap_linear);
 
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_CULLMODE,
-				TEST_FLAG(model->model.flags, _shader_model_two_sided_bit) ?
-					D3DCULL_NONE : D3DCULL_CCW);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_COLORWRITEENABLE,
-				0);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ALPHABLENDENABLE,
-				FALSE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ALPHATESTENABLE,
-				TRUE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ALPHAREF,
-				127);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ZENABLE,
-				TRUE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ZWRITEENABLE,
-				TRUE);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ZFUNC,
-				D3DCMP_LESSEQUAL);
-			IDirect3DDevice8_SetRenderState(
-				global_d3d_device,
-				D3DRS_ZBIAS,
-				0);
+			rd_set_cull_parts(_rd_cull_mode_bit,
+			TEST_FLAG(model->model.flags, _shader_model_two_sided_bit) ? _rd_cull_none : _rd_cull_counterclockwise, 0);
+			rd_set_color_write(0);
+			rd_set_blend_parts(_rd_blend_enable_bit, FALSE, 0, 0, 0);
+			rd_set_alpha_test_parts(_rd_alpha_test_enable_bit | _rd_alpha_test_reference_bit, TRUE, 0, 127);
+			rd_set_depth_parts(_rd_depth_test_bit | _rd_depth_write_bit | _rd_depth_compare_bit, TRUE, TRUE,
+				_rd_compare_less_equal);
+			rd_set_z_bias(0);
 
 			rasterizer_set_vertex_shader_permutation(
 				_rasterizer_vertex_shader_active_camouflage_model,
@@ -639,11 +558,7 @@ void rasterizer_active_camouflage_draw(
 					global_frame_parameters.game_time_sec,
 					&vertex_constants[1],
 					&vertex_constants[2]);
-				IDirect3DDevice8_SetVertexShaderConstant(
-					global_d3d_device,
-					-84,
-					vertex_constants,
-					NUMBEROF(vertex_constants));
+				rd_set_constants(-84, (float const *)vertex_constants, NUMBEROF(vertex_constants));
 			}
 
 			csmemset(&pixel_shader, 0, sizeof(pixel_shader));
@@ -713,98 +628,24 @@ void rasterizer_active_camouflage_draw(
 			0,
 			global_rasterizer_data->active_camouflage_distortion.index,
 			0);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			0,
-			D3DTSS_ADDRESSU,
-			D3DTADDRESS_CLAMP);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			0,
-			D3DTSS_ADDRESSV,
-			D3DTADDRESS_CLAMP);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			0,
-			D3DTSS_ADDRESSV,
-			D3DTADDRESS_CLAMP);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			0,
-			D3DTSS_MAGFILTER,
-			D3DTEXF_LINEAR);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			0,
-			D3DTSS_MINFILTER,
-			D3DTEXF_LINEAR);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			0,
-			D3DTSS_MIPFILTER,
-			D3DTEXF_LINEAR);
+		/* (v's addressing twice, as before) */
+		rd_set_sampler_parts(0, _rd_sampler_address_u_bit | _rd_sampler_address_v_bit, &active_camouflage_clamp_linear);
+		rd_set_sampler_parts(0, _rd_sampler_address_v_bit | _rd_sampler_magnify_bit | _rd_sampler_minify_bit |
+			_rd_sampler_mip_bit, &active_camouflage_clamp_linear);
 
 		rasterizer_set_target_as_texture(
 			2,
 			_rasterizer_target_render_secondary,
 			0);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			2,
-			D3DTSS_ADDRESSU,
-			D3DTADDRESS_CLAMP);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			2,
-			D3DTSS_ADDRESSV,
-			D3DTADDRESS_CLAMP);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			2,
-			D3DTSS_MAGFILTER,
-			D3DTEXF_LINEAR);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			2,
-			D3DTSS_MINFILTER,
-			D3DTEXF_LINEAR);
-		IDirect3DDevice8_SetTextureStageState(
-			global_d3d_device,
-			2,
-			D3DTSS_MIPFILTER,
-			D3DTEXF_POINT);
+		rd_set_sampler_parts(2, ACTIVE_CAMOUFLAGE_SAMPLER_PARTS, &active_camouflage_clamp_point_mip);
 
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_CULLMODE,
-			TEST_FLAG(model->model.flags, _shader_model_two_sided_bit) ?
-				D3DCULL_NONE : D3DCULL_CCW);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_COLORWRITEENABLE,
-			D3DCOLORWRITEENABLE_RED |
-			D3DCOLORWRITEENABLE_GREEN |
-			D3DCOLORWRITEENABLE_BLUE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ALPHATESTENABLE,
-			FALSE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ZENABLE,
-			TRUE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ZWRITEENABLE,
-			FALSE);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ZFUNC,
-			D3DCMP_EQUAL);
-		IDirect3DDevice8_SetRenderState(
-			global_d3d_device,
-			D3DRS_ZBIAS,
-			0);
+		rd_set_cull_parts(_rd_cull_mode_bit,
+			TEST_FLAG(model->model.flags, _shader_model_two_sided_bit) ? _rd_cull_none : _rd_cull_counterclockwise, 0);
+		rd_set_color_write(0x7);
+		rd_set_alpha_test_parts(_rd_alpha_test_enable_bit, FALSE, 0, 0);
+		rd_set_depth_parts(_rd_depth_test_bit | _rd_depth_write_bit | _rd_depth_compare_bit, TRUE, FALSE,
+			_rd_compare_equal);
+		rd_set_z_bias(0);
 
 		if (group->effect.intensity<1.0f)
 		{
@@ -853,11 +694,7 @@ void rasterizer_active_camouflage_draw(
 			vertex_constants[2].j = tint_color.green;
 			vertex_constants[2].k = tint_color.blue;
 			vertex_constants[2].l = 0.0f;
-			IDirect3DDevice8_SetVertexShaderConstant(
-				global_d3d_device,
-				-84,
-				vertex_constants,
-				NUMBEROF(vertex_constants));
+			rd_set_constants(-84, (float const *)vertex_constants, NUMBEROF(vertex_constants));
 		}
 
 		csmemset(&pixel_shader, 0, sizeof(pixel_shader));

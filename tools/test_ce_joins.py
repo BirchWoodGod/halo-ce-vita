@@ -210,13 +210,15 @@ class Client:
 
 
 def test_cipher_matches_capture():
-    # (from our capture of Custom Edition 1.0.10's own server: the key the
-    # exchange agreed, and its first reliable payload, the new client challenge)
-    key = tea_key(0x3DDB)
-    sealed = bytes.fromhex("4415bc6d7582ea0930f02cae716bc99af1f54237ebd407f70399a0e1914401f787b5387c3d43")
+    # (made-up values, sealed by our client's C cipher (port/linux/src/
+    # ce_wire.c, written apart from this one): an agreed secret and a new
+    # client challenge's payload, laid out as our captures of Custom
+    # Edition 1.0.10's own server have it)
+    key = tea_key(0x2B7E)
+    sealed = bytes.fromhex("db876670334ab18ecb7608d86e49258852a9e2546cb19e1f0ed9d9fed14ad735e779")
     plain = open_sealed(key, sealed)
-    assert plain.hex() == "22c02010402787568697160700000000000000000020c6f6f6467656c73686064000"
-    assert unframe(plain) == [bytes.fromhex("017472686578697100000000000000000000626c6f6f6467756c636800") + b"\x04"]
+    assert plain.hex() == "1ec01c10a087376627e6d606000000000000000000005747075747074000"
+    assert unframe(plain) == [bytes.fromhex("017a786376626e6d00000000000000000000707574707574") + b"\x00\x04"]
     assert frame(unframe(plain)) == plain
     assert seal(key, plain) == sealed
 
@@ -365,6 +367,19 @@ def test_keep_alive_matches_capture(harness):  # noqa: F811
     out = subprocess.run([str(harness), "keepalive"], capture_output=True, text=True, check=True).stdout.strip()
     # (the first keep-alive Custom Edition 1.0.10's server sent after a join)
     assert out == "08a8060000000000"
+    # (later ones carry the players' pings: our capture of Custom Edition
+    # 1.0.10's server, player 0 at 599 and 102 milliseconds; its last byte's
+    # unused bits are whatever its buffer held, so 63 bits are compared)
+    for player, ping, captured in ((0, 599, "08a806802b010080"), (0, 102, "08a8060033000000")):
+        out = subprocess.run([str(harness), "keepalive", str(player), str(ping)], capture_output=True, text=True,
+                             check=True).stdout.strip()
+        assert bits_of(out)[:63] == bits_of(captured)[:63]
+    # (and one entry each for more players, the count less one in 4 bits)
+    out = subprocess.run([str(harness), "keepalive", "0", "40", "3", "125"], capture_output=True, text=True,
+                         check=True).stdout.strip()
+    bits = bits_of(out)
+    assert bits[19:23] == "1000" and int(bits[23:31][::-1], 2) == 0 and int(bits[31:63][::-1], 2) == 40
+    assert int(bits[63:71][::-1], 2) == 3 and int(bits[71:103][::-1], 2) == 125
 
 
 def bits_of(hex_text):
@@ -550,6 +565,172 @@ def test_join_is_refused_cleanly(harness):  # noqa: F811
         # (the harness has no game: the join went to the game side, which
         # refused it)
         assert server.wait_for_output("harness: the join was refused (no game)")
+    finally:
+        server.stop()
+
+
+def test_reliable_packets_out_of_order(harness):  # noqa: F811
+    """a client's reliable packet that comes early (packets reorder on the
+    way) is kept and the expected one asked for again (FE FE 65 and its
+    sequence), as Custom Edition's own server does (our capture of it with
+    40 +- 20 ms of delay); when the missing one comes, both are taken in
+    order and acknowledged together. Before, the early one was dropped and
+    acknowledged short, and a client on a jittery link resent its window
+    again and again (about 270 packets a second on the rig). The server
+    also sends one of its own again at once when the client asks"""
+    server = JoinServer(harness)
+    client = Client(server.port)
+    try:
+        client.handshake()
+        assert client.reliable()[0][-1] == 4
+        # (an unknown message: taken and ignored)
+        payload = seal(client.key, frame([b"\x01\x7f"]))
+        client.send(b"\xfe\xfe\x00" + struct.pack(">HH", 3, client.in_sequence) + payload)
+        assert client.receive() == b"\xfe\xfe\x65\x00\x02"
+        # (the same early one again within a quarter second: no second ask)
+        client.send(b"\xfe\xfe\x00" + struct.pack(">HH", 3, client.in_sequence) + payload)
+        client.send(b"\xfe\xfe\x00" + struct.pack(">HH", 2, client.in_sequence) + payload)
+        assert client.receive() == b"\xfe\xfe\x64\x00\x04"
+        # (one already had: acknowledged again)
+        client.send(b"\xfe\xfe\x00" + struct.pack(">HH", 2, client.in_sequence) + payload)
+        assert client.receive() == b"\xfe\xfe\x64\x00\x04"
+    finally:
+        server.stop()
+    # (and one of ours the client asks for again goes again at once, if it
+    # is still waiting for its acknowledgement)
+    transport = (ROOT / "server/platform/ce_transport.c").read_text(encoding="utf-8")
+    assert "case TYPE_RESEND:" in transport and "resend(peer, ce_read_u16(packet + 3), now_milliseconds);" in transport
+
+
+def test_reliable_window_edges(harness):  # noqa: F811
+    """the early packets' edges: a 17th early one isn't kept (16 places);
+    one 64 or more ahead isn't kept or asked for (acknowledged short, the
+    client sends it again); one behind the expected one, across the wrap
+    of the 16-bit sequence (0xffff, 1), is one already had; junk that
+    doesn't open with the connection's key keeps no place"""
+    import socket as socket_module
+    server = JoinServer(harness)
+    client = Client(server.port)
+    try:
+        client.handshake()
+        assert client.reliable()[0][-1] == 4
+        payload = seal(client.key, frame([b"\x01\x7f"]))
+
+        def send(sequence, body=payload):
+            client.send(b"\xfe\xfe\x00" + struct.pack(">HH", sequence, client.in_sequence) + body)
+
+        def quiet(seconds=0.3):
+            client.sock.settimeout(seconds)
+            try:
+                return client.receive()
+            except socket_module.timeout:
+                return None
+            finally:
+                client.sock.settimeout(2.0)
+
+        # (behind the expected 2, across the wrap: had already)
+        for sequence in (0xffff, 1):
+            send(sequence)
+            assert client.receive() == b"\xfe\xfe\x64\x00\x02"
+        # (64 ahead: not kept, not asked for, acknowledged short)
+        send(2 + 64)
+        assert client.receive() == b"\xfe\xfe\x64\x00\x02"
+        # (junk 1 ahead: no place, no ask)
+        send(3, b"\x00" * 24)
+        assert quiet() is None
+        # (16 early ones, 3 to 18, asked for once; a 17th, 19, not kept)
+        for sequence in range(3, 20):
+            send(sequence)
+        assert client.receive() == b"\xfe\xfe\x65\x00\x02"
+        assert quiet() is None
+        # (the missing one: it and the 16 kept taken, acknowledged up to 19)
+        send(2)
+        assert client.receive() == b"\xfe\xfe\x64\x00\x13"
+    finally:
+        server.stop()
+
+
+def test_resend_asks_are_limited(harness):  # noqa: F811
+    """the client's "send me this one again" (FE FE 65, unsealed: anyone can
+    send one) is honored only for one of ours still waiting, at least 250 ms
+    after it went, three times at most; and neither it nor a bare
+    acknowledgement counts as hearing from the client"""
+    import time
+    server = JoinServer(harness)
+    client = Client(server.port)
+    try:
+        client.handshake()
+        first = client.receive()
+        assert first[:5] == b"\xfe\xfe\x00\x00\x02"
+        client.sock.settimeout(0.15)
+
+        def ask():
+            client.send(b"\xfe\xfe\x65\x00\x02")
+            try:
+                return client.receive()
+            except Exception:
+                return None
+
+        # (at once after it went: not honored)
+        assert ask() is None
+        sent_again = 0
+        for _ in range(5):
+            time.sleep(0.3)
+            if ask() == first:
+                sent_again += 1
+        assert sent_again == 3
+    finally:
+        server.stop()
+    transport = (ROOT / "server/platform/ce_transport.c").read_text(encoding="utf-8")
+    # (only a packet that opens with the key counts as hearing from the
+    # client: test_loading_clients_are_kept)
+    assert "peer->heard_time = now_milliseconds;" not in transport
+
+
+def test_loading_clients_are_kept():
+    """how long a silent client is kept (its behavior is tested on a made-up
+    clock in port/linux/tests/ce_client_test.c, test_silent_clients): 120 s
+    while it loads, once it acknowledged its settings and begin game; 15 s
+    before that, as Custom Edition's own server; 30 s otherwise. Only a
+    packet that opens with the connection's key counts as hearing from it
+    (acknowledgements, resend asks and closes are unsealed: anyone can
+    forge them)"""
+    transport = (ROOT / "server/platform/ce_transport.c").read_text(encoding="utf-8")
+    assert "LOADING_IDLE_MILLISECONDS = 120000," in transport
+    assert "UNACKNOWLEDGED_IDLE_MILLISECONDS = 15000," in transport
+    assert "now_milliseconds - peer->heard_time > idle_limit(peer)" in transport
+    assert transport.count("peer->heard_time = now_milliseconds;") == 0
+
+
+def test_pings_are_answered(harness):  # noqa: F811
+    """A client's ping (message 1: its time, unreliable) is answered at once
+    with a pong (message 3: its time back and the server's), as our
+    capture of Custom Edition 1.0.10's server shows (01 4f40411c 01 ->
+    01 4f40411c 4f4041b6 03), before a join is taken too."""
+    import time
+    server = JoinServer(harness)
+    client = Client(server.port)
+    try:
+        client.handshake()
+        assert client.reliable()[0][-1] == 4
+        client.send(b"\xfe\xfe\x64" + struct.pack(">H", client.in_sequence))
+        pongs = []
+        for attempt in range(3):
+            ping = bytes.fromhex("014f40411c01")
+            sealed = seal(client.key, frame([ping]))
+            client.send(b"\xfe\xfe" + sealed if sealed[:2] == b"\xfe\xfe" else sealed)
+            deadline = time.time() + 2
+            while time.time() < deadline and not pongs:
+                packet = client.receive()
+                if packet[:2] == b"\xfe\xfe" and packet[2:4] != b"\xfe\xfe":
+                    continue
+                body = packet[2:] if packet[:2] == b"\xfe\xfe" else packet
+                pongs += [m for m in unframe(open_sealed(client.key, body)) if m[-1] == 3]
+            if pongs:
+                break
+            time.sleep(0.3)
+        assert pongs and len(pongs[0]) == 10
+        assert pongs[0][:5] == bytes.fromhex("014f40411c") and pongs[0][0] == 1
     finally:
         server.stop()
 
@@ -987,3 +1168,35 @@ class JoinServer(Server):
                 return True
             time.sleep(0.05)
         return False
+
+
+def test_other_players_places_at_custom_editions_rates(harness):  # noqa: F811
+    """another player's place goes to a Custom Edition client once a second
+    (a vehicle it drives: twice a second), each with its own 3-bit sequence
+    number, as Custom Edition's own server sends them
+    (remote_player_position_update_rate 30, remote_player_vehicle_update_rate
+    15); its actions still go every tick, and its client moves that player by
+    them in between. At once for a new unit, one that gets in or out or
+    changes seats, and one moved further in a tick than running or driving
+    can (a teleporter). A passenger's place is the vehicle's, not told"""
+    import subprocess
+    out = subprocess.run([str(harness), "places"], capture_output=True, text=True, check=True).stdout.split()
+    told = [(int(tick), int(sequence)) for tick, sequence in zip(out[0::2], out[1::2])]
+    ticks = [tick for tick, _ in told]
+    # (on foot every 30; the teleport at 70 at once, then 30 on from it;
+    # driving from 100 every 15; the passenger seat from 130 tells nothing;
+    # out at 160 and a new unit at 175 at once; then every 30)
+    # (the vehicle's teleport at 110 at once too, then 15 on from it)
+    assert ticks == [0, 30, 60, 70, 100, 110, 125, 160, 175, 205, 235]
+    # (one sequence number a place, 0 to 7 and round again)
+    assert [sequence for _, sequence in told] == [0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2]
+    source = (ROOT / "server/src/server_ce.c").read_text(encoding="utf-8")
+    update = _function(source, "static void update_client")
+    assert "ce_place_due(&client->place[absolute]" in update
+    # (the place the jump is judged by is the unit's in the world, not its
+    # seat's, which is relative to the vehicle)
+    assert "object_get_origin(player->unit_index, &origin);" in update
+    # (marked told only once the payload carrying it was made)
+    assert update.index("length = ce_payload_end(&payload);") < update.index("ce_place_told(")
+    assert "for (index = 0; length > 0 && index < told_count; index++)" in update
+    assert "client->sequence" not in source

@@ -73,8 +73,10 @@ symbols in this file:
 
 #include "cseries.h"
 
+#include "actions.h"
 #include "actors.h"
 #include "actor_types.h"
+#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 
 /* ---------- constants */
 
@@ -216,6 +218,43 @@ void actor_type_decide_action(
 
 	match_assert("c:\\halo\\SOURCE\\ai\\actor_types.c", 129, actor_type_definition->decide_action);
 	actor_type_definition->decide_action(actor_index);
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+	/* port: Stubbs's actor types are its own list, read as Halo's by their
+	numbers (actors.c), and some of its drivers land on a Halo type that
+	never rides: a50's rage vehicles' beat cops are Halo's hunters, whose
+	choice of action has no case for the vehicle action. Once in or turned
+	away, the action never ended: "actor-type hunter vehicle internal logic
+	error" and the AI's recovery each time (#1928). Such an actor now leaves
+	the vehicle action as every Halo type that rides does, and as the retail
+	game's beat cop does: by its combat status once it is in or turned away
+	(Stubbs mode only: port/linux/game/stubbs_mode.c) */
+	if (stubbs_mode_active())
+	{
+		struct actor_datum *actor = actor_get(actor_index);
+
+		if (actor->state.action == _actor_action_vehicle &&
+			(actor->state.action_data.vehicle.vehicle_entry_done ||
+				actor->state.action_data.vehicle.vehicle_entry_failed))
+		{
+			switch (actor->meta.type)
+			{
+			case _actor_elite:
+			case _actor_grunt:
+			case _actor_engineer:
+			case _actor_assassin:
+			case _actor_marine:
+			case _actor_player:
+			case _actor_crew:
+			case _actor_none:
+				/* (their own choice handles it) */
+				break;
+			default:
+				actor_action_handle_combat_status(actor_index, TRUE, TRUE);
+				break;
+			}
+		}
+	}
+#endif
 
 	return;
 }

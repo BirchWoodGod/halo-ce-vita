@@ -2251,9 +2251,9 @@ static void set_textbox_to_build_number(
 	instead (main.c's main_version_watermark_render), while this box is (the
 	main menu's alone), and the box stays empty */
 	{
-		extern unsigned long main_version_box_shown;
+		extern void main_version_box_drawn(void);
 
-		main_version_box_shown = system_milliseconds();
+		main_version_box_drawn();
 	}
 
 	if (!widget->parameters.text_box.text)

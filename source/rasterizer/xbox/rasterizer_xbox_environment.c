@@ -170,6 +170,7 @@ symbols in this file:
 #include "rasterizer_xbox_internal.h"
 
 #include "plasma_lighting.h" /* port: port/linux/game/plasma_falloff.c */
+#include "opensauce_shader_extensions.h" /* port: port/linux/game/opensauce_shader_extensions.c */
 
 /* ---------- constants */
 
@@ -1018,12 +1019,20 @@ void _rasterizer_environment_lightmap_draw(
 
 		/* port: scope MCC's tag-selected attenuation to this lightmap draw. */
 		mcc_environment_shader_begin(shader_environment->environment.flags);
+		/* port: an OpenSauce map's directional lightmaps for this draw (bgfx) */
+		if (rasterizer_debug_options.drawing_mode == _rasterizer_drawing_mode_normal &&
+			rasterizer_globals.lightmap_mode == _rasterizer_lightmap_mode_normal &&
+			!rasterizer_environment_globals.lightmap_missing)
+		{
+			opensauce_shader_extensions_lightmap_begin(shader);
+		}
 		rasterizer_draw_dynamic_triangles_static_vertices2(
 			dynamic_triangle_buffer_index,
 			first_triangle_index,
 			triangle_count,
 			vertex_buffer,
 			vertex_buffer + !rasterizer_environment_globals.lightmap_missing);
+		opensauce_shader_extensions_lightmap_end();
 		mcc_environment_shader_end(); /* port: no state inherited by later draws */
 		if (rasterizer_debug_options.statistics_mode == _rasterizer_statistics_mode_enabled)
 		{
@@ -1109,6 +1118,9 @@ void _rasterizer_environment_lightmap_begin(
 		rasterizer_debug_options.drawing_mode == _rasterizer_drawing_mode_diffuse_texture_times_bump_edge) &&
 		rasterizer_debug_options.draw_environment_lightmaps)
 	{
+		/* port: the lightmap page an OpenSauce map's directional lightmaps
+		are read from for this group's draws */
+		opensauce_shader_extensions_lightmap_page(lightmap_bitmap);
 		if (lightmap_bitmap)
 		{
 			rasterizer_set_texture_bitmap_data(2, lightmap_bitmap);

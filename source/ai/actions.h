@@ -624,6 +624,20 @@ void action_flee_replace_prop(
 	long replacement_prop_index);
 boolean action_flee_blind_panic(
 	short panic_type);
+#if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+/* port: Stubbs's scripted flee (action_flee.c), Stubbs mode only */
+boolean action_flee_setup_stubbs_scripted(
+	long actor_index,
+	boolean cower,
+	boolean chance_given,
+	real chance,
+	struct flee_state_data *state_data,
+	real *chance_used);
+/* (the flee begun: its chance kept with it) */
+void action_flee_stubbs_scripted_begun(
+	long actor_index,
+	real chance);
+#endif
 
 /* ---------- prototypes/ACTION_CONVERSE.C */
 

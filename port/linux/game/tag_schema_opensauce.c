@@ -27,6 +27,7 @@ groups are checked as their tags load and not used yet.
 #include "cseries.h"
 #include "tag_schema.h"
 #include "cache/predicted_resources.h"
+#include "units/units.h"
 #include "opensauce.h"
 #include "opensauce_postprocess_tags.h"
 #include "opensauce_transform_tags.h"
@@ -88,6 +89,11 @@ enum
 	/* (cache_files.c's CE_TAG_CACHE_SIZE, as OpenSauce's memory upgrades
 	make it) */
 	OPENSAUCE_SCHEMA_TAG_CACHE_SIZE = OPENSAUCE_TAG_CACHE_SIZE,
+
+	/* model_animation_definitions.hpp: a unit seat's animations, the game's
+	(NUMBER_OF_UNIT_SEAT_ANIMATIONS) and its yelo boarding, ejecting and
+	mounted after them */
+	OPENSAUCE_NUMBER_OF_SEAT_ANIMATIONS = NUMBER_OF_UNIT_SEAT_ANIMATIONS + 3,
 };
 
 /* ---------- structures: project_yellow (yelo) and its globals (gelo) */
@@ -735,8 +741,10 @@ scripts' syntax is for 28501 nodes (scenario_check_scripts checks it as such
 in this layout), its object placements are as many as there are, and its
 grenade types are four (the globals' grenades, a unit's and an equipment's
 grenade type: OpenSauce's grenade type upgrade, game_globals_definitions
-and units_grenade_count_upgrade); any other field keeps the one the checks
-take (maximum) */
+and units_grenade_count_upgrade), and a unit seat's animations are 33 (its
+boarding, ejecting and mounted animations after the game's 30:
+model_animation_definitions.hpp, which opensauce_units.c plays); any other
+field keeps the one the checks take (maximum) */
 static long tag_schema_opensauce_field_maximum(
 	struct tag_schema_field const *field,
 	long maximum)
@@ -749,6 +757,12 @@ static long tag_schema_opensauce_field_maximum(
 		(field->type == _tag_schema_block && !strcmp(field->name, "grenades"))))
 	{
 		return OPENSAUCE_NUMBER_OF_GRENADE_TYPES;
+	}
+	/* (the only block of animations whose most is a unit seat's) */
+	if (maximum == NUMBER_OF_UNIT_SEAT_ANIMATIONS && field->type == _tag_schema_block &&
+		!strcmp(field->name, "animations"))
+	{
+		return OPENSAUCE_NUMBER_OF_SEAT_ANIMATIONS;
 	}
 	if (field->type == _tag_schema_block && field->definition)
 	{

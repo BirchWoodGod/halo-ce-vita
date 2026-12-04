@@ -850,3 +850,23 @@ void game_engine_slayer_network_state_byte_swap(
 	GAME_ENGINE_NETWORK_STATE_SWAP(state, speeds, speeds, sizeof(word));
 }
 #endif
+
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+/* port: a Custom Edition server's scores (port/linux/game/ce_game.c): by
+team and by absolute player index (a roster slot), count of each */
+void game_engine_slayer_set_scores(
+	long const *team_scores,
+	long const *individual_scores,
+	long count)
+{
+	long index;
+
+	for (index = 0; index < count && index < (long)NUMBEROF(slayer_globals.team_score); index++)
+	{
+		if (team_scores)
+			slayer_globals.team_score[index] = team_scores[index];
+		if (individual_scores)
+			slayer_globals.individual_score[index] = individual_scores[index];
+	}
+}
+#endif

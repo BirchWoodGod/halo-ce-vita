@@ -342,9 +342,13 @@ int posix_socket_send(int socket, const void *buffer, int length, int flags)
 	return length;
 }
 
+/* (p2p_tunnel_check.c's: the datagrams sent) */
+static unsigned long sent_datagrams;
+
 int posix_socket_sendto(int socket, const void *buffer, int length, int flags, const void *address,
 	int address_length)
 {
+	sent_datagrams++;
 	(void)socket;
 	(void)buffer;
 	(void)flags;

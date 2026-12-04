@@ -16,7 +16,7 @@ from Chimera (fix/map_hacks/map_hacks.cpp), Copyright SnowyMouse; the list
 by Aerocatia and Cambidd. GPL-3.0-only.
 */
 
-#ifdef HALO_CUSTOM_EDITION
+#if defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE_NO_CE_GEARBOX_MAPS) /* (halo_console_features.h) */
 
 #include "cseries.h"
 #include "errors.h"

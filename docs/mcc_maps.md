@@ -680,10 +680,11 @@ informed by reading the existing engine's public interfaces and schemas.
 No Custom Edition implementation was copied or renamed. Generic engine
 operations, including vertex compression and GPU buffer construction, are
 shared. MCC compiles a private namespaced instance of the unchanged generic
-`stb_vorbis` library to decode Ogg; Xbox/CE retain their existing instance. The
-MIT-licensed `port/third_party/bcdec` dependency decodes DXT blocks, and BC7
-blocks go through the renderer's shared decoder (`content_bitmap_format.c`);
-its accompanying license and provenance are retained. This statement does
+`stb_vorbis` library to decode Ogg; Xbox/CE retain their existing instance. DXT
+and BC7 blocks go through the renderer's shared decoders
+(`content_bitmap_format.c`), with DXT rounded as a PC's GPU rounds it. That
+gives the same texels as the MIT-licensed `port/third_party/bcdec`, which
+decoded MCC's DXT blocks before. This statement does
 not claim the legal two-team meaning of formal clean-room reverse
 engineering.
 

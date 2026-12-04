@@ -42,7 +42,8 @@ input.touch_controls, and adds their stick and buttons to port 0's state */
 void touch_input_controls(XINPUT_GAMEPAD *pad, int menus);
 
 /* adds the touch controls' view swipe since the last call to yaw and
-pitch, in radians at `scale` radians per pixel */
+pitch, in radians at `scale` radians per pixel, and the phone gyroscope's
+turn with input.gyro_sensitivity_* and input.gyro_invert_* */
 void touch_input_look(float scale, float *yaw, float *pitch);
 
 /* port 0's motors, for the phone's vibration while the touch controls show */

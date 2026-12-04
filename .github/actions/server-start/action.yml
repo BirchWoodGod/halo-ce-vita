@@ -1,0 +1,35 @@
+name: Start the server
+description: >-
+  The dedicated server (Linux) prints its version, refuses to start without
+  a playlist, and stops with a clear error without maps.
+inputs:
+  arch:
+    description: x86, x64 or arm64
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        ARCH: ${{ inputs.arch }}
+      run: |
+        smoke="$RUNNER_TEMP/smoke"
+        server="$smoke/chupathingyce-server"
+        mkdir -p "$smoke/data/playlists"
+        cp dist/chupathingyce-server-linux-$ARCH/chupathingyce-server "$server"
+        file "$server"
+        # (a release's download is without its debug information)
+        if file "$server" | grep -q "with debug_info"; then echo "not stripped"; exit 1; fi
+        "$server" --version
+        # no playlist: how to start one, and status 2
+        status=0; "$server" || status=$?
+        test "$status" = 2
+        # a playlist, but no maps: a clear error, and status 1
+        echo "bloodgulch slayer" > "$smoke/data/playlists/test.txt"
+        status=0
+        HALO_DATA_ROOT="$smoke/data" HALO_SAVE_ROOT="$smoke/saves" HALO_DEDICATED=playlists/test.txt \
+          HALO_NET_ONLINE=false HALO_NET_LIST_GAMES=false \
+          timeout 60 "$server" 2> "$smoke/error.txt" || status=$?
+        cat "$smoke/error.txt"
+        test "$status" = 1
+        grep -q "no maps" "$smoke/error.txt"

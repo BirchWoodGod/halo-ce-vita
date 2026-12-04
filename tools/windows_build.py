@@ -622,7 +622,12 @@ def generate_windows_target(n: Writer, sln: Any, target: WindowsTarget) -> None:
             if source.as_posix() not in excluded:
                 add_object(source, game_cflags)
         for source in sorted(Path(linux_config["game_sources"]).glob("*.c")):
-            add_object(source, game_cflags)
+            if source.name == "mpbots.c":
+                # (the bots' path searches on a thread of their own: the
+                # pthreads the platform layer has, win32_posix.c)
+                add_object(source, f"{game_cflags} -I{posix_include}")
+            else:
+                add_object(source, game_cflags)
         # the dedicated server's director, with the game browser (server/)
         if getattr(sln, "game_browser", False):
             for source in sorted(Path("server/src").glob("*.c")):

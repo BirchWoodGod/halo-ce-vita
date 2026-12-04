@@ -2,7 +2,7 @@
 MODERN_LIGHTING.H
 
 Optional lighting passes over the 3D view of the OpenGL renderer (off by
-default; bgfx has none of them yet), after the opaque surfaces are drawn and
+default; bgfx has the glow alone, d3d8_bgfx.inl's bg_glow), after the opaque surfaces are drawn and
 before the shine, the reflections, the transparent surfaces and the fog
 (source/render/render.c). Drawing only: nothing here is read by the game's
 simulation.
@@ -108,18 +108,18 @@ const char *halo_ml_ray_tracing_reason(void);
 /* whether the menus show RAY TRACING and RT QUALITY: not where ray tracing
 can't run at all (no Vulkan side path on the platform, no ray queries on
 the GPU, no GL-Vulkan sharing in the driver); shown, UNAVAILABLE, while
-bgfx draws (halo_ml_unavailable) */
+bgfx draws (halo_ml_setting_unavailable) */
 int halo_ml_ray_tracing_shown(void);
 /* whether the glow can be drawn: OpenGL 4.3's immutable textures and image
 copies (glTexStorage2D, glCopyImageSubData), 1; 0 on an older OpenGL (a 3.3
 driver), whose GLOW and GLOW STRENGTH rows say so in their help line
 (halo_ml_setting_note: GLOW: NEEDS OPENGL 4.3); -1 not known yet (no
-renderer) or bgfx's (halo_ml_unavailable says that) */
+renderer); 1 while bgfx draws (d3d8_bgfx.inl's bg_glow) */
 int halo_ml_glow_support(void);
-/* whether the MODERN LIGHTING settings (ray tracing and glow) are
-UNAVAILABLE now: bgfx draws, which has none of their passes yet. Their rows
+/* whether a MODERN LIGHTING setting is UNAVAILABLE now: the ray tracing's
+while bgfx draws, which has none of its passes (the glow it has). Their rows
 show it and can't be changed; the setting keeps its value for OpenGL */
-int halo_ml_unavailable(void);
+int halo_ml_setting_unavailable(const char *key);
 /* whether key is one of the MODERN LIGHTING settings the menus show */
 int halo_ml_setting_is_lighting(const char *key);
 /* the menus' line for a MODERN LIGHTING setting that can't be on now
@@ -155,6 +155,10 @@ int halo_ml_lab_hdr(int configured);
 unsigned int halo_ml_lab_generation(void);
 /* display.glow: on, and its bloom over an 8-bit view (no display.hdr) */
 int halo_ml_glow_on(void);
+/* display.glow's threshold (linear), the knee under it where the light
+starts, softly, and its intensity, as halo_ml_bloom draws them (for bgfx's
+bloom, d3d8_bgfx.inl) */
+void halo_ml_glow_parameters(float *threshold, float *knee, float *intensity);
 void halo_ml_glow_sdr(short x0, short y0, short x1, short y1);
 
 /* posix_modern_lighting_rt.c (the host's ABI) */

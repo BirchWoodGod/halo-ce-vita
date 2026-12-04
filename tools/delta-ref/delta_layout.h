@@ -8,7 +8,7 @@ DELTA_LAYOUT.H
 Layout facts by network version, and a converter for the game settings
 record between them, for a client that plays a range of OpenCE/legacy
 network versions (docs/delta/versioning.md, "Layout facts by network version" and
-"Playing a range"). layouts.json says the same facts as data.
+"Playing a range"). docs/delta/layouts.json says the same facts as data.
 
 The record is the game settings record at the network's 128 machines and
 128 players. Its first 0x3320 bytes never move. Then come the gametype's

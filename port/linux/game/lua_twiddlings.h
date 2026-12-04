@@ -36,6 +36,19 @@ unsigned int twiddlings_tag_instance_address(long tag_index);
 /* the same, by group and path (the path's case ignored); 0 for none */
 unsigned int twiddlings_tag_instance_address_by_name(unsigned long group_tag, char const *path);
 
+/* the loaded Custom Edition map's tag index as Halo PC has it, for the
+game's own checks of it (lua.twiddlings does not apply): its count (the
+map's own tags, not the menus' the game added after them), the
+scenario's handle, and the tag at index's group (Halo PC's: a gbxmodel's,
+not the model this game made of it), data address and path (NULL when its
+path is not in the tag data, or does not end there). FALSE without a
+Custom Edition map, or past the last tag */
+boolean twiddlings_tag_index_count(unsigned int *count, long *scenario_tag_index);
+boolean twiddlings_tag_entry(unsigned int index, unsigned long *group, unsigned int *data, char const **path);
+/* size bytes of the tag data at a Halo PC address, for the same checks
+(lua.twiddlings does not apply); 0 and FALSE outside it */
+boolean twiddlings_tag_data_read(unsigned int address, void *value, unsigned int size);
+
 /* the stand-in address a script is given for an object (get_object), by
 its handle or its index alone: 0 for none (lua_twiddlings_objects.c) */
 unsigned int twiddlings_object_address(long object_index);

@@ -82,6 +82,7 @@ symbols in this file:
 #include "units/units.h"
 #include "units/vehicle_definitions.h"
 #include "units/vehicles.h"
+#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 
 /* ---------- constants */
 
@@ -362,7 +363,10 @@ static boolean action_vehicle_evaluate_seat(
 
 			if (result)
 			{
-				struct unit_datum *vehicle = vehicle_get(vehicle_index);
+				/* port: on an OpenSauce map a biped's seats too
+				(port/linux/game/opensauce_units.c) */
+				struct unit_datum *vehicle = opensauce_units_seat_parent(vehicle_index) ?
+					opensauce_units_seat_parent(vehicle_index) : vehicle_get(vehicle_index);
 				real_vector2d to_seat_direction;
 				real facing_dot;
 				boolean within_range;
@@ -370,7 +374,7 @@ static boolean action_vehicle_evaluate_seat(
 				boolean could_potentially_fake;
 				real seat_weight;
 
-				if (!allow_any_seat)
+				if (!allow_any_seat && vehicle->object.type == _object_type_vehicle)
 				{
 					vehicle_specific_definition_get(vehicle->definition_index);
 					unit_seat_is_driver(vehicle_index, seat_index);
@@ -784,7 +788,13 @@ boolean action_vehicle_perform(
 		161,
 		!actor->meta.swarm);
 
-	if (actor->input.vehicle_index != NONE)
+	/* port: on an OpenSauce map a biped's seats too, and the actor is in
+	once it rides the biped it went for (port/linux/game/opensauce_units.c) */
+	if (!vehicle)
+		vehicle = opensauce_units_seat_parent(state_data->vehicle_index);
+	if (actor->input.vehicle_index != NONE ||
+		(opensauce_units_rides_biped(actor->meta.unit_index) &&
+			object_get(actor->meta.unit_index)->object.parent_object_index == state_data->vehicle_index))
 	{
 		state_data->vehicle_entry_done = TRUE;
 	}

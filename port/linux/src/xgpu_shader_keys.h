@@ -71,6 +71,32 @@ void xgpu_shader_key_writer_add(struct xgpu_shader_key_writer *writer, const str
 void xgpu_shader_key_writer_flush(struct xgpu_shader_key_writer *writer);
 void xgpu_shader_key_writer_close(struct xgpu_shader_key_writer *writer);
 
+/* a pipeline a key was drawn with (bgfx's Metal and Vulkan make one for each
+program, blend, depth, stencil and kind of target, at the draw that first
+needs it): made at the loading screen too (d3d8_shader_prep.inl). "s" lines
+of the same lists, which a build without them skips */
+struct xgpu_pipeline_key
+{
+	struct xgpu_program_key program;
+	/* bgfx's draw state (without BGFX_STATE_MSAA, which follows the target),
+	and its front and back stencil (the back's in the high 32 bits) */
+	unsigned long long state, stencil;
+	/* the kinds of target (d3d8_bgfx.inl's bg_target_kinds) */
+	unsigned long target;
+};
+
+struct xgpu_pipeline_key_list
+{
+	struct xgpu_pipeline_key *keys;
+	unsigned long count, capacity;
+};
+
+/* as xgpu_shader_keys_parse, the list's pipelines */
+BOOL xgpu_pipeline_keys_parse(const char *text, unsigned long size, const char *map, struct xgpu_pipeline_key_list *list);
+void xgpu_pipeline_key_list_free(struct xgpu_pipeline_key_list *list);
+/* a pipeline into a map's own list, if it has not had it */
+void xgpu_shader_key_writer_add_pipeline(struct xgpu_shader_key_writer *writer, const struct xgpu_pipeline_key *key);
+
 /* the stock maps' list (port/assets/shaders/stock.keys), embedded in the
 game by tools/embed_assets.py: its text, or NULL with *size 0 */
 const char *xgpu_shader_keys_stock(unsigned long *size);

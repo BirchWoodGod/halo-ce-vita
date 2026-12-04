@@ -19,7 +19,7 @@ Contributors are credited in the release notes.
 - One change per pull request, with how you tested it (which platforms you built and ran).
 - The shared game protocol stays as it is, so cross-play keeps working: don't change how games are joined or what's sent on the wire. New networked features go on Delta, Chupathingy's own channel, falling back silently when the other side doesn't speak it.
 - The 32-bit builds must stay byte-identical unless the change is meant for them: `tools/port_neutrality_check.py` checks it.
-- Every pull request gets a quick check: the Linux build, a few tests and the 64-bit Linux server, plus each platform whose own files it changes. `ci-ok` must pass to merge. Merging goes through the merge queue, which builds the desktop platforms and Android on the merge result first. Every platform builds on `main` and before anything ships. See [docs/ci.md](docs/ci.md).
+- Every pull request gets a quick check: the Linux build, a few tests and the 64-bit Linux server. `ci-ok` must pass to merge. Every platform builds on `main` a few times a day (once for however many merges landed) and before anything ships. See [docs/ci.md](docs/ci.md).
 - Commit messages, pull requests and issues are public, and they're posted to the Chupathingy Discord.
 
 ## License

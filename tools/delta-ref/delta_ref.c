@@ -6,7 +6,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 DELTA_REF.C
 
 The reference client of delta_ref.h. Layouts are docs/delta/peer.md's ("Wire
-format", "The advertisement"); tools/delta-ref/golden.h holds bytes the
+format", "The advertisement"); reference/golden.h holds bytes the
 game's own code wrote, which the tests compare these with.
 */
 
@@ -555,6 +555,23 @@ int dref_join_mark(uint16_t *name, int count)
 	name[count - 3] = DREF_JOIN_MARK_FIRST;
 	name[count - 2] = DREF_JOIN_MARK_SECOND;
 	return 1;
+}
+
+int dref_join_mark_read(uint16_t *name, int count)
+{
+	int end = 0, marked, index;
+
+	if (!name || count < 4)
+		return 0;
+	while (end < count && name[end])
+		end++;
+	if (end >= count)
+		return 0;
+	marked = end <= count - 4 && name[count - 3] == DREF_JOIN_MARK_FIRST && name[count - 2] == DREF_JOIN_MARK_SECOND &&
+		!name[count - 1];
+	for (index = end; index < count; index++)
+		name[index] = 0;
+	return marked;
 }
 
 /* ---------- the game list */

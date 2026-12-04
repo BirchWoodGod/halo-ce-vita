@@ -947,6 +947,10 @@ boolean playlist_profile_get_mode_options(long playlist_profile_index, byte *mod
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
 #include "stubbs_multiplayer.h" /* port: port/linux/game/stubbs_multiplayer.c */
+#include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
+#ifdef HALO_GAME_BROWSER
+#include "lobby_screen.h" /* port: port/linux/game/lobby_screen.c */
+#endif
 #ifdef HALO_GAME_BROWSER
 /* port: network co-op from the Chupathingy menus' Select Map
 (port/linux/game/menu_functions.c) */
@@ -2192,8 +2196,9 @@ static boolean pause_game_quit_to_main_menu(
 		return TRUE;
 	}
 	/* port: a multiplayer map played alone (New Game's MULTIPLAYER maps) is
-	not saved, so it never takes the place of the campaign's saved game */
-	if (main_get_current_solo_level() != NONE)
+	not saved, so it never takes the place of the campaign's saved game; an
+	OpenSauce map's campaign (SPV3's missions) is, as Halo PC keeps it */
+	if (main_current_map_is_campaign())
 		game_state_save_to_persistent_storage();
 	main_goto_main_menu();
 	return TRUE;
@@ -2218,9 +2223,13 @@ static boolean multiplayer_type_menu_initialize(
 	/* port: the Multiplayer menu ends a network game left behind, as System
 	Link's list does when it opens (network_game_server_list_initialize):
 	Online Games' joins and games (browser_screen.c) have no such list to
-	come back to */
-	network_game_cancel(widget, event, widget_deleted);
-	network_game_accept_remote_connections(FALSE);
+	come back to; not back from the preview's SELECT PROFILE, whose game is
+	still to be joined (lobby_screen.c) */
+	if (!lobby_screen_adding_players())
+	{
+		network_game_cancel(widget, event, widget_deleted);
+		network_game_accept_remote_connections(FALSE);
+	}
 #endif
 	/* port: and no co-op player's controller, which one player with one
 	gamepad gives back to the keyboard's (xinput_sdl.c's port_gamepad): its
@@ -2270,6 +2279,15 @@ static boolean clear_multiplayer_player_joins(
 	struct event_record *event,
 	boolean *widget_deleted)
 {
+#ifdef HALO_GAME_BROWSER
+	/* port: SELECT PROFILE over a game's preview (lobby_screen.c's ADD
+	PLAYERS): the joins alone, not the game being joined */
+	if (lobby_screen_adding_players())
+	{
+		player_ui_clear_multiplayer_joins();
+		return TRUE;
+	}
+#endif
 	dispose_global_network_game_client();
 	dispose_global_network_game_server();
 	player_ui_clear_multiplayer_joins();
@@ -2506,11 +2524,19 @@ static boolean main_menu_initialize(
 	struct event_record *event,
 	boolean *widget_deleted)
 {
-	player_ui_clear_multiplayer_joins();
-	player_ui_clear_multiplayer_variant();
-	dispose_global_network_game_client();
-	dispose_global_network_game_server();
-	network_game_accept_remote_connections(FALSE);
+#ifdef HALO_GAME_BROWSER
+	/* port: back from the preview's SELECT PROFILE over the main menu
+	(Online Games opened by an invite, Discord's Join or a party:
+	lobby_screen.c): the players picked and the game being joined stay */
+	if (!lobby_screen_adding_players())
+#endif
+	{
+		player_ui_clear_multiplayer_joins();
+		player_ui_clear_multiplayer_variant();
+		dispose_global_network_game_client();
+		dispose_global_network_game_server();
+		network_game_accept_remote_connections(FALSE);
+	}
 	player_spawn_count = 1;
 	/* port: as multiplayer_type_menu_initialize */
 	player_ui_reset_single_player_local_player_controllers();
@@ -3781,6 +3807,42 @@ boolean ui_widget_event_handler_function_invoke(
 			return pc_menu_event_function_invoke(widget, event, 0, widget_deleted);
 		}
 	}
+	/* port: and the PC version's functions that only press a button for the
+	mouse, by the PC's own numbers: SPV3's menus' BACK buttons run "mouse
+	emit back event" (109), and their rows "mouse emit accept event" (108)
+	on a click. They run as the port's menus' own of the same names, which
+	press the button. SPV3's own menus only (SPV3 mode) */
+#if !defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE)
+	if (spv3_mode_own_ui_open(cache_file_loaded_map_name()))
+	{
+		static struct
+		{
+			word pc_function_index;
+			char const *name;
+		} const pc_button_functions[] =
+		{
+			{ 108, "mouse emit accept event" },
+			{ 109, "mouse emit back event" },
+		};
+		extern char const *pc_menu_function_name(long function_index);
+		extern boolean pc_menu_event_function_invoke(struct widget_instance *widget, struct event_record *event,
+			long function_index, boolean *widget_deleted);
+		long button_function;
+		long port_index;
+		char const *name;
+
+		for (button_function = 0; button_function < (long)NUMBEROF(pc_button_functions); button_function++)
+		{
+			if (pc_button_functions[button_function].pc_function_index != function_index)
+				continue;
+			for (port_index = 0; (name = pc_menu_function_name(port_index)) != NULL; port_index++)
+			{
+				if (!strcmp(name, pc_button_functions[button_function].name))
+					return pc_menu_event_function_invoke(widget, event, port_index, widget_deleted);
+			}
+		}
+	}
+#endif
 	error(2, "invalid event_handler_function");
 	return FALSE;
 }

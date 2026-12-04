@@ -29,6 +29,14 @@ OpenSauce's map log (opensauce_survey.c), which logs any OpenSauce map: the
 survey, the scripts the game lacks, resource misses and the loader's
 corrections.
 
+SPV3 mode keeps its profiles and saved games apart from Halo's campaign, as
+Stubbs mode does: the Xbox drives (u:\, z:\ ...) are <save root>/spv3/ while
+it is on (platform_save_drive_folder). A profile has a single savegame.bin,
+so with one folder an SPV3 checkpoint would take the place of a Halo
+campaign game in progress, and the other way round. A first start in SPV3
+mode finds no profiles there and SPV3's menus make one; Halo's own profiles
+stay where they are, untouched.
+
 OpenSauce's formats and limits are read from its source (GPL-3.0) as facts
 (cache_files_structures_yelo.hpp, blam_memory_upgrades.hpp); no code of it
 is here.
@@ -66,6 +74,20 @@ consoles, the original Xbox among them, have map packs but never this) */
 		active = pack && !_stricmp(pack, SPV3_MODE_PACK_ID);
 	}
 	return active ? TRUE : FALSE;
+#endif
+}
+
+void spv3_mode_initialize_saves(
+	void)
+{
+#if defined(HALO_MAP_LIST) && defined(HALO_64BIT) && !defined(HALO_WINDOW_TRANSLATED) && \
+	!defined(HALO_XBOX_CONSOLE) && !defined(HALO_CONSOLE)
+	void platform_save_drive_folder(char const *folder);
+
+	if (!spv3_mode_active())
+		return;
+	/* (said in the log by spv3_mode_run_initc, once the log is up) */
+	platform_save_drive_folder(SPV3_MODE_SAVE_FOLDER);
 #endif
 }
 

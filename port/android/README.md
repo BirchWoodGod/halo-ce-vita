@@ -233,14 +233,17 @@ The buttons at the top of the screen:
     vibration setting of the game's profile), aiming with the phone's
     gyroscope (off by default; its motion goes through the same filter as
     a controller's gyro aim, `port/linux/src/gyro_aim.c`, with the
-    default deadzone of 0.75 degrees a second: `input.gyro_deadzone` and
-    the other `input.gyro_*` settings are the controllers'), "Hide or add
+    default deadzone of 0.75 degrees a second, and turns the view by
+    `input.gyro_sensitivity_*` and `input.gyro_invert_*` as a controller's
+    does; `input.gyro_aim`, `input.gyro_horizontal_axis` and
+    `input.gyro_deadzone` are the controllers' only), "Hide or add
     buttons" (hide a button, add a copy of a button) and "Edit buttons
     size".
   - "Edit buttons layout": drag the controls to new positions, then push
     "Save and exit". "Export" and "Import" write and read a layout file
     with the file picker of the system.
-  - "Look sensitivity".
+  - "Look sensitivity": the swipe's. The gyroscope has its own
+    (`input.gyro_sensitivity_*`).
 
 The app keeps the layout in its own preferences, not in `config.toml`.
 Removing the app's data or the app removes the layout.

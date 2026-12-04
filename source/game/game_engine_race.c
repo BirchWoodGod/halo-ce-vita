@@ -1766,3 +1766,35 @@ void game_engine_race_network_state_byte_swap(
 	GAME_ENGINE_NETWORK_STATE_SWAP(state, last_lap_times, laps_completed, sizeof(short));
 }
 #endif
+
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+/* port: a Custom Edition server's Race state (port/linux/game/ce_game.c):
+laps by team, and by absolute player index the first flag and the flags
+touched this lap (NULL: as they are), count of each; the lap's value and
+the rally flag */
+void game_engine_race_set_state(
+	long const *team_laps,
+	long const *first_flags,
+	long const *lap_flags,
+	long count,
+	unsigned long lap_completed_value,
+	long rally_flag)
+{
+	long index;
+
+	for (index = 0; index < count && index < (long)NUMBEROF(race_globals.team_laps); index++)
+	{
+		if (team_laps)
+			race_globals.team_laps[index] = team_laps[index];
+		if (first_flags)
+			race_globals.first_flag[index] = first_flags[index];
+		if (lap_flags)
+			race_globals.lap_bit_vector[index] = lap_flags[index];
+	}
+	if (first_flags)
+	{
+		race_globals.lap_completed_value = lap_completed_value;
+		race_globals.rally_flag = rally_flag;
+	}
+}
+#endif

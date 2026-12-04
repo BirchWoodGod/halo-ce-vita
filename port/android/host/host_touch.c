@@ -12,10 +12,12 @@ activity for the system's gesture insets (host_gesture_insets). While the
 overlay's Options or its layout editor is open, the game is told so
 (host_touch_overlay_open) and pauses as its pause menu does.
 
-The phone's gyroscope, with the touch controls' "Gyroscope aim", is a view
-swipe too: each sample goes through gyro aiming's filter (the bias learnt
-while still, smoothing, a deadzone: port/linux/src/gyro_aim.c, Lord
-BirchWood's from his Vita port) before it is added to the swipe.
+The phone's gyroscope, with the touch controls' "Gyroscope aim", is read
+with the swipe: each sample goes through gyro aiming's filter (the bias
+learnt while still, smoothing, a deadzone: port/linux/src/gyro_aim.c, Lord
+BirchWood's from his Vita port) and is added up as a turn of its own, to
+which the game applies input.gyro_sensitivity_* and input.gyro_invert_*
+(touch_input.c), as it does to a controller's.
 
 The native 64-bit build (tools/android64_build.py) links this file too: the
 game calls these functions directly there.
@@ -61,6 +63,9 @@ static volatile int touch_scene;
 /* the phone's gyroscope (nativeGyro) */
 static struct gyro_filter phone_gyro;
 static int64_t phone_gyro_ns;
+/* its turn since the last read: yaw (left) and pitch (up), radians */
+static float gyro_turn[2];
+static int64_t gyro_turn_ns;
 /* the overlay's Options or layout editor (nativeOverlayOpen) */
 static int overlay_open;
 static int64_t overlay_closed_ns;
@@ -142,20 +147,20 @@ JNIEXPORT void JNICALL Java_com_halo_decomp_TouchControls_nativeLookReset(JNIEnv
 	(void)cls;
 	pthread_mutex_lock(&touch_lock);
 	look_delta[0] = look_delta[1] = 0.0f;
+	gyro_turn[0] = gyro_turn[1] = 0.0f;
 	pthread_mutex_unlock(&touch_lock);
 }
 
 /* a gyroscope sample from the overlay, in the display's axes (x right, y
 up, z out of it; radians a second; GyroscopeAim.java), at time (the
-sensor's nanoseconds); scale is the overlay's logical pixels a radian, its
-sensitivity applied. restart (GyroscopeAim's): 1 after a gap or a pause,
+sensor's nanoseconds). restart (GyroscopeAim's): 1 after a gap or a pause,
 the time starts over and the bias learnt is kept; 2 after a rotation (or
 the first sample), the filter starts over. The accelerometer's latest
 reading (metres a second squared), when has_accel, tells the filter
 whether the phone lies still. The deadzone is gyro aiming's default:
 input.gyro_deadzone is the controllers' */
 JNIEXPORT void JNICALL Java_com_halo_decomp_TouchControls_nativeGyro(
-	JNIEnv *env, jclass cls, jlong time, jfloat x, jfloat y, jfloat z, jfloat scale, jint restart,
+	JNIEnv *env, jclass cls, jlong time, jfloat x, jfloat y, jfloat z, jint restart,
 	jboolean has_accel, jfloat ax, jfloat ay, jfloat az)
 {
 	float rate[3];
@@ -183,17 +188,20 @@ JNIEXPORT void JNICALL Java_com_halo_decomp_TouchControls_nativeGyro(
 		angle);
 	if (angle[0] != 0.0f || angle[1] != 0.0f)
 	{
-		/* (the turn about the display's y swipes across, about its x up
-		and down: the directions the overlay's gyroscope aim had before) */
-		look_delta[0] += angle[1] * scale;
-		look_delta[1] += angle[0] * scale;
-		look_ns = now_ns();
+		/* (the turn about the display's y turns the view across, about its
+		x up and down: the directions the overlay's gyroscope aim had
+		when it was a swipe) */
+		gyro_turn[0] -= angle[1];
+		gyro_turn[1] -= angle[0];
+		gyro_turn_ns = now_ns();
 	}
 	pthread_mutex_unlock(&touch_lock);
 }
 
 /* the guest's: the view swipe since the last read, in the overlay's
-logical pixels with its sensitivity applied */
+logical pixels with its sensitivity applied (delta[0], delta[1]), then the
+phone gyroscope's turn since the last read, yaw (left) and pitch (up) in
+radians, before the input.gyro_* settings (delta[2], delta[3]) */
 void host_touch_look_read(float *delta)
 {
 	int64_t now = now_ns();
@@ -203,6 +211,11 @@ void host_touch_look_read(float *delta)
 	if (now - look_ns > TOUCH_STALE_NS)
 		delta[0] = delta[1] = 0.0f;
 	look_delta[0] = look_delta[1] = 0.0f;
+	delta[2] = gyro_turn[0];
+	delta[3] = gyro_turn[1];
+	if (now - gyro_turn_ns > TOUCH_STALE_NS)
+		delta[2] = delta[3] = 0.0f;
+	gyro_turn[0] = gyro_turn[1] = 0.0f;
 	pthread_mutex_unlock(&touch_lock);
 }
 

@@ -80,6 +80,9 @@ enum
 	SETTINGS_PAGE_DISPLAY,
 	SETTINGS_PAGE_SOUND,
 	SETTINGS_PAGE_GAME,
+	/* (the mods' switches: Chimera's scripts, the mods folder, OpenSauce's
+	looks) */
+	SETTINGS_PAGE_MODS,
 	SETTINGS_PAGE_GUIDE,
 	SETTINGS_PAGE_ABOUT,
 	NUMBER_OF_SETTINGS_PAGES,

@@ -13,9 +13,16 @@ its files ship.
 /* the pack id: maps_spv3, game.pack_menus = "spv3" */
 #define SPV3_MODE_PACK_ID "spv3"
 #define SPV3_MODE_FOLDER "maps_spv3"
+/* the save root's folder its profiles and saved games are in */
+#define SPV3_MODE_SAVE_FOLDER "spv3"
 
 /* whether SPV3 mode is on: with the spv3 pack's menus (maps_spv3\ui.yelo) */
 boolean spv3_mode_active(void);
+
+/* at the start, in SPV3 mode: its profiles and saved games in a folder of
+their own, <save root>/spv3/, apart from Halo's campaign (as Stubbs mode's
+are), before the game opens any of its files on those drives */
+void spv3_mode_initialize_saves(void);
 
 /* whether the folder of a pack is SPV3's and has its ui.yelo */
 boolean spv3_mode_pack_present(char const *pack);

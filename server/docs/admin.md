@@ -110,13 +110,18 @@ A ban is a line in `bans.txt` in the data folder, the same file the game's
 own host ban command and its cheat detection write. Each line has the
 machine's hardware id (`hwid=`, a hash the game makes from the machine's
 own id; not a serial, and the same on every server) and its address
-(`ip=`); a machine with either is refused when it joins. A ban for a while
+(`ip=`); a machine with either is refused when it joins. The address is
+kept as a keyed hash (`ip=h1:...`), with the key in `ban_addresses.key`
+beside it (made the first time a ban needs it, readable by the server's user only), so
+the file names no one's address. A line you write by hand with a plain
+address (`ip=203.0.113.7`) still bans it. `cheaters.txt` keeps addresses
+the same way. A ban for a while
 has `until=` (seconds since 1970, UTC) and is ignored once that has passed.
 
 The file is read on every join, so editing it by hand takes effect at once,
 without a restart: delete a line to lift a ban, or add `#` before it.
-Keep the file private: it holds the banned players' addresses, which no
-command ever shows.
+Keep the file and the key private: with both, anyone could check guesses
+of a banned player's address.
 
 A machine that tells no hardware id (macOS builds have none today) is
 banned by its address alone; `sv_ban` says so.

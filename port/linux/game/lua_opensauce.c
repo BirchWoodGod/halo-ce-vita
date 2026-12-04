@@ -31,12 +31,16 @@ only while execute_script runs, lua_scripting.h):
     instances, c_effect_instance.cpp): the effect instances' active flags
     and fades (fading in seconds, as OpenSauce's do), bloom's values and the
     post-processing globals (pp_motion_blur_enabled and the rest) are kept
-    as OpenSauce keeps them, so what a script sets it reads back. None is
-    drawn: OpenSauce's effects are Direct3D 9 shaders in its own tags, and
-    this game's renderers have no bloom or motion blur; each is logged once
-    as kept, not drawn. A name (an effect's, a shader variable's) finds none.
+    as OpenSauce keeps them, so what a script sets it reads back. What is
+    kept here is never drawn (the module's state is: opensauce_postprocess.c),
+    and each is logged once as kept here, not drawn. A name (an effect's, a
+    shader variable's) finds none.
 The rest (its weapon and object data, runtime values, physics) are not here
-yet: execute_script's use of one is logged once by name.
+yet: execute_script's use of one is logged once by name. And none of these
+is used where the OpenSauce module (opensauce_scripts.c) has the function:
+there a script's execute_script calls the module's, as the map's own
+scripts do, so both change the one post-processing that is drawn
+(docs/map-kinds.md, who wins where two families meet).
 
 OpenSauce: Kornner Studios, GPL-3.0-or-later (github.com/HaloMods/OpenSauce).
 
@@ -58,17 +62,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "lua_internal.h"
 #include "lua_opensauce.h"
+#include "opensauce_scripts.h"
+#include "map_kind.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 /* ---------- constants */
-
-/* OpenSauce's header in a Custom Edition cache's padding (as
-ce_map_checks.c reads it) */
-#define OPENSAUCE_HEADER_OFFSET 0x70
-#define OPENSAUCE_HEADER_SIGNATURE 'yelo'
 
 /* the rasterizer's debug options in haloce.exe 1.0.10, and the fields of
 them Twiddlings answers, at OpenSauce's offsets */
@@ -307,13 +308,8 @@ static struct opensauce_field const *opensauce_field_at(
 boolean lua_opensauce_map(
 	void)
 {
-	byte const *header = (byte const *)cache_file_loaded_header();
-	unsigned int signature;
-
-	if (!header)
-		return FALSE;
-	memcpy(&signature, header + OPENSAUCE_HEADER_OFFSET, sizeof(signature));
-	return signature == (unsigned int)OPENSAUCE_HEADER_SIGNATURE;
+	/* (the map's kind, decided as it opened: map_kind.h) */
+	return map_kind_is(MAP_KIND_OPENSAUCE);
 }
 
 int twiddlings_opensauce_access(
@@ -512,8 +508,8 @@ static void opensauce_pp_evaluate(
 		return;
 	result.bits = 0;
 	snprintf(key, sizeof(key), "opensauce pp drawn %s", name);
-	lua_log_once(key, "execute_script: OpenSauce's %s is kept, not drawn: this game has no OpenSauce post "
-		"processing", name);
+	lua_log_once(key, "execute_script: OpenSauce's %s is kept by the Lua layer, not drawn: the map's "
+		"OpenSauce post-processing has no such function", name);
 	if (!strcmp(name, "pp_load"))
 	{
 		opensauce_pp.loaded = TRUE;
@@ -639,8 +635,8 @@ static void opensauce_pp_global_command(
 	while (*rest == ' ' || *rest == '\t')
 		rest++;
 	snprintf(key, sizeof(key), "opensauce pp global %s", global->name);
-	lua_log_once(key, "%s: execute_script: OpenSauce's %s is kept, not drawn: this game has no OpenSauce post "
-		"processing", script, global->name);
+	lua_log_once(key, "%s: execute_script: OpenSauce's %s is kept by the Lua layer, not drawn: the map's "
+		"OpenSauce post-processing has no such global", script, global->name);
 	if (!*rest || *rest == ')')
 	{
 		real_argb_color const white = { 1.f, 1.f, 1.f, 1.f };
@@ -682,6 +678,12 @@ short lua_opensauce_hs_function_find(
 	short index;
 
 	if (!lua_opensauce_map())
+		return NONE;
+	/* (one the OpenSauce module has is its own, which the map's scripts
+	call too: a script's execute_script and the map's scripts change the
+	same post-processing, the one drawn. These are only for what it lacks:
+	docs/map-kinds.md) */
+	if (opensauce_script_function_find(name) != NONE)
 		return NONE;
 	for (index = 0; index < (short)NUMBEROF(opensauce_functions); index++)
 	{
