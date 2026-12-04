@@ -130,6 +130,16 @@ worth) in order, as xbox_adpcm_encoder_begin_sink's. `work` is
 H2_SOUND_CODEC_WORK_BYTES at least, aligned to 16 bytes. One call at a time
 per working memory. Any input is safe: reads stay within the chunks, every
 write within the output and the working memory. */
+/* (an Xbox map's WMA permutation: its chunk a whole ASF file) its length
+in frames from the first `bytes` bytes of it (its header, the data object's
+start), and its channels and rate; 0 if it is not an ASF file of WMA
+version 1 or 2 with one audio stream */
+uint32_t h2_sound_codec_asf_frames(
+	void const *header,
+	uint32_t bytes,
+	int *channels,
+	long *rate);
+
 enum h2_sound_codec_status h2_sound_codec_transcode(
 	struct h2_sound_codec_stream const *stream,
 	h2_sound_codec_read_proc read,

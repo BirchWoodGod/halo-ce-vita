@@ -917,6 +917,23 @@ static long source_add(
 				}
 			}
 		}
+		/* (WMA - the announcer, the main menu music: one chunk, a whole ASF
+		file; its length the play duration its header gives) */
+		if (dat < DAT_COUNT && snd->codec == H2_SOUND_CODEC_WMA)
+		{
+			static unsigned char header[4096];
+			unsigned long bytes = first_bytes < sizeof(header) ? first_bytes : sizeof(header);
+			int asf_channels = 0;
+			long asf_rate = 0;
+
+			if (permutation->chunk_count != 1 || !dat_read(dat, first_offset, bytes, header) ||
+				!(wma_frames = h2_sound_codec_asf_frames(header, (uint32_t)bytes, &asf_channels, &asf_rate)) ||
+				asf_channels != channels || asf_rate != rate)
+			{
+				wma_frames = 0;
+				dat = DAT_COUNT;
+			}
+		}
 	}
 	/* (the dat whose chunk looks like the codec's) */
 	else for (dat = 0; dat < DAT_COUNT; dat++)

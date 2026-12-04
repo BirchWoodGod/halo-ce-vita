@@ -196,6 +196,11 @@ JOLT_CXX_FLAGS = ["-std=c++17", OPTIMISATION, "-g", "-fno-rtti", "-fno-exception
 # on for the Linux desktop builds). Without it no unit of the game differs.
 HALO2_DIR = PORT_DIR / "game" / "halo2"
 HALO2_DEFINES = ["-DHALO_HALO2"]
+# (and its WMA sounds' decoder: FFmpeg's WMA v1/v2 decoder, trimmed,
+# LGPL-2.1-or-later, port/third_party/ffmpeg-wma - the Xbox maps' announcer
+# and menu music, MCC's main menu music; Halo 2 mode's units only)
+WMA_DIR = Path("port/third_party/ffmpeg-wma")
+HALO2_WMA_FLAGS = ["-DHALO_H2_WMA", f"-I{WMA_DIR}"]
 # (what the mode's units, written for Project Ark's engine, take from this
 # one's in its place: force-included ahead of each of them)
 HALO2_PORT_HEADER = HALO2_DIR / "h2_port.h"
@@ -783,7 +788,8 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
     # Halo 2 mode's units (port/linux/game/halo2), as port/linux/game's
     if units.halo2:
         for source in halo2_sources():
-            add_object(source, f"{game_cflags} -DHALO2_UNIT -include {HALO2_PORT_HEADER}")
+            add_object(source, f"{game_cflags} -DHALO2_UNIT {' '.join(HALO2_WMA_FLAGS)} -include {HALO2_PORT_HEADER}")
+        add_object(WMA_DIR / "wma_decoder.c", " ".join([abi, "-std=gnu11", "-O2", "-w"]))
     # libh2d (H2D_DIR), joined into one object (linux_h2d_join) after the units
     if units.halo2:
         h2d_flags = h2d_cflags([*units.target_flags, *target])
