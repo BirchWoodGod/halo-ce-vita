@@ -223,6 +223,7 @@ static struct
 	short squad_count;
 	long squads_seen, squads_elsewhere, squads_vehicle, locations_unmade, squads_unnamed;
 	long crews;                 /* (round 4: vehicle cells whose crews are made) */
+	long spares;                /* (round 4: named squads past the limit kept for a finished squad's encounter) */
 	long kit_biped, kit_collision;  /* the kit's tags the bipeds are written on (NONE) */
 	long kit_globals;               /* the kit's game globals (NONE) */
 	/* (models that could not be made: not tried again) */
@@ -1483,9 +1484,20 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 			h3c.squads_unnamed++;
 			continue;
 		}
+		/* (round 4: past the encounters' limit, a named squad is gathered as
+		a spare - its starting locations and variants kept by h3_campaign.c,
+		which places it in a finished squad's encounter when the scripts
+		place it: 100's trickled Elites. HALO_H3_SPARE_SQUADS=0: none) */
 		if (h3c.squad_count >= H3C_MAXIMUM_SQUADS)
-			break;
-		s = &h3c.squads[h3c.squad_count];
+		{
+			static struct h3c_squad spare;
+
+			if (getenv("HALO_H3_SPARE_SQUADS") && !atoi(getenv("HALO_H3_SPARE_SQUADS")))
+				break;
+			s = &spare;
+		}
+		else
+			s = &h3c.squads[h3c.squad_count];
 		memset(s, 0, sizeof(*s));
 		s->h3_index = i;
 		snprintf(s->name, sizeof(s->name), "%s", name);
@@ -1563,6 +1575,22 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 				h3c.squads_vehicle++;
 			continue;
 		}
+		if (h3c.squad_count >= H3C_MAXIMUM_SQUADS)
+		{
+			float positions[H3C_MAXIMUM_LOCATIONS][4];
+			short variants[H3C_MAXIMUM_LOCATIONS];
+			long n;
+
+			for (n = 0; n < s->location_count; n++)
+			{
+				memcpy(positions[n], s->locations[n].position, 12);
+				positions[n][3] = s->locations[n].facing;
+				variants[n] = s->locations[n].variant;
+			}
+			h3_campaign_spare_squad(s->h3_index, s->team != NONE ? s->team : H3C_TEAM_COVENANT, s->location_count, positions, variants);
+			h3c.spares++;
+			continue;
+		}
 		h3c.squad_count++;
 	}
 	/* (a test knob, HALO_H3_AI_ALL_VARIANTS=1 or a model's name: every variant of each model (or that one)
@@ -1604,8 +1632,8 @@ the ranks' shots) */
 	}
 	h3c.gathered = h3c.squad_count > 0;
 	platform_log("h3 characters: %s: %d of %ld squads in this level (%ld in other BSPs, %ld vehicles' crews, %ld no script places, %ld starting locations of "
-		"characters not made; %ld crews' cells made), %d characters, %d actor variants, %d bipeds of %d models, %.0f ms", h3_cache_name(cache), (int)h3c.squad_count,
-		h3c.squads_seen, h3c.squads_elsewhere, h3c.squads_vehicle, h3c.squads_unnamed, h3c.locations_unmade, h3c.crews, (int)h3c.character_count, (int)h3c.variant_count,
+		"characters not made; %ld crews' cells made; %ld spare squads), %d characters, %d actor variants, %d bipeds of %d models, %.0f ms", h3_cache_name(cache), (int)h3c.squad_count,
+		h3c.squads_seen, h3c.squads_elsewhere, h3c.squads_vehicle, h3c.squads_unnamed, h3c.locations_unmade, h3c.crews, h3c.spares, (int)h3c.character_count, (int)h3c.variant_count,
 		(int)h3c.biped_count, (int)h3c.species_count, (double)(vita_host_time_us() - started) / 1000.0);
 }
 

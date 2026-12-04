@@ -59,6 +59,17 @@ squad h3_squad (TRUE when no scripts were gathered) */
 boolean h3_campaign_squad_named(
 	long h3_squad);
 
+/* (the level's make, round 4) a named squad past the encounters' limit:
+its team, starting locations (x, y, z, facing) and actor variants (the
+level's actor palette's), placed in a finished squad's encounter when the
+scripts place it */
+void h3_campaign_spare_squad(
+	long h3_squad,
+	short team,
+	long count,
+	float const (*positions)[4],
+	short const *variants);
+
 /* (the level's make) nothing gathered, no squads: a level that is not a
 mission's */
 void h3_campaign_clear(void);

@@ -869,6 +869,8 @@ static void vehicle_unload(long vehicle, char const *seat, char const *who)
 			continue;
 		s->riding = 0;
 		s->riding_seat[0] = 0;
+		if (s->encounter == NONE && s->spare)
+			spare_encounter(squad, who);
 		if (s->encounter == NONE)
 			continue;
 		encounter_prepare(s->encounter);
