@@ -2595,11 +2595,20 @@ static void textures_read(struct h3_cache *cache)
 					float m[3] = { q[0] / 255.0f, q[1] / 255.0f, q[2] / 255.0f }, o[3] = { 0.0f, 0.0f, 0.0f };
 					int j;
 
+					float cover = m[0] > m[1] ? (m[0] > m[2] ? m[0] : m[2]) : (m[1] > m[2] ? m[1] : m[2]);
+
 					for (j = 0; j < 3; j++)
 						for (c = 0; c < 3; c++)
 							o[c] += m[j] * (float)((colours[j] >> (16 - 8 * c)) & 0xFF);
+					/* (the emblem's field, where the icon is not: its background colour - the 360's emblem
+					is its icon on a background shape; the shape is taken as the whole field, "Blank", for
+					every background - a STAND-IN: the backgrounds' sheet is not composed. Before: black) */
+					for (c = 0; c < 3; c++)
+						o[c] += (1.0f - cover) * (float)((colours[2] >> (16 - 8 * c)) & 0xFF);
 					for (c = 0; c < 3; c++)
 						q[c] = (unsigned char)(o[c] > 255.0f ? 255 : o[c]);
+					if (!(getenv("HALO_H3_MENU_EMBLEM_FIELD") && !atoi(getenv("HALO_H3_MENU_EMBLEM_FIELD"))))
+						q[3] = 255;
 				}
 			}
 		}
