@@ -111,7 +111,12 @@ static struct
 	struct { short character; char name[32]; } giants[H3SV_MAXIMUM_GIANTS];
 	long giant_count;
 	long boarded_since;             /* (the player near a giant's back since, NONE not) */
-	boolean giant_destroyed;        /* (object_model_target_destroyed: the player was on its back 5 s) */
+	boolean giant_destroyed;        /* (object_model_target_destroyed: its engine destroyed - by the player's shots, giants_update) */
+	/* (round 4: the player's projectiles seen last tick - each's datum and
+	place and whether it is explosive -, the damage they did by a giant) */
+	struct { long object; float position[3]; boolean explosive; } shots[64];
+	long shot_count;
+	float giant_damage;
 	/* (round 4: the Phantoms' guns' bolt - a projectile tag of the level's, NONE
 	none - looked for once a level) */
 	long crews_seated, vignettes;
@@ -1253,8 +1258,9 @@ from inside; the giant stays) */
 static void giants_update(void)
 {
 	real_point3d here;
-	long i;
+	long i, k, player = local_player_get_player_index(0);
 	boolean near = FALSE;
+	float wanted = getenv("HALO_H3_GIANT_ENGINE") ? (float)atof(getenv("HALO_H3_GIANT_ENGINE")) : 40.0f;
 
 	if (!h3sv.giant_count || h3sv.giant_destroyed || !player_position(&here))
 		return;
@@ -1265,15 +1271,85 @@ static void giants_update(void)
 
 		near = v->live && v->palette >= H3SV_GIANT_FIRST && dx * dx + dy * dy < 12.0f * 12.0f;
 	}
-	if (!near)
-		h3sv.boarded_since = NONE;
-	else if (h3sv.boarded_since == NONE)
-		h3sv.boarded_since = h3s.clock;
-	else if (h3s.clock - h3sv.boarded_since >= 150)
+	/* (round 4: its engine destroyed by damage - the player's projectiles
+	that end (hit, detonate) within 8 units of a giant's middle, raised 4
+	units to its deck, or 12 across of it: a round 1, an explosive one 8;
+	its engine is gone at HALO_H3_GIANT_ENGINE, 40. Halo 3 has the player
+	board it and shoot its core: the same in the end) */
+	{
+		struct object_iterator iterator;
+		struct object_datum *object;
+		long count = 0;
+		long seen[64];
+		float positions[64][3];
+		boolean explosive[64];
+
+		object_iterator_new(&iterator, _object_mask_projectile, 0);
+		while ((object = object_iterator_next(&iterator)) != NULL && count < 64)
+		{
+			if (player == NONE || object->object.owner_player_index != player)
+				continue;
+			seen[count] = iterator.index;
+			positions[count][0] = object->object.position.x;
+			positions[count][1] = object->object.position.y;
+			positions[count][2] = object->object.position.z;
+			{
+				struct projectile_definition const *definition = (struct projectile_definition const *)tag_get('proj', object->definition_index);
+
+				explosive[count] = definition->projectile.danger_radius > 0.5f;
+			}
+			count++;
+		}
+		/* (those of last tick gone now: where they ended) */
+		for (k = 0; k < h3sv.shot_count; k++)
+		{
+			long n;
+			boolean alive = FALSE;
+
+			for (n = 0; n < count && !alive; n++)
+				alive = seen[n] == h3sv.shots[k].object;
+			if (alive)
+				continue;
+			for (i = 0; i < h3sv.vehicle_count; i++)
+			{
+				struct h3sv_vehicle const *v = &h3sv.vehicles[i];
+				float dx = h3sv.shots[k].position[0] - v->position[0], dy = h3sv.shots[k].position[1] - v->position[1],
+					dz = h3sv.shots[k].position[2] - (v->position[2] + 4.0f);
+
+				if (v->live && v->palette >= H3SV_GIANT_FIRST && dx * dx + dy * dy < 12.0f * 12.0f && dz * dz < 8.0f * 8.0f)
+				{
+					h3sv.giant_damage += h3sv.shots[k].explosive ? 8.0f : 1.0f;
+					break;
+				}
+			}
+		}
+		h3sv.shot_count = count;
+		for (k = 0; k < count; k++)
+		{
+			h3sv.shots[k].object = seen[k];
+			memcpy(h3sv.shots[k].position, positions[k], sizeof(positions[k]));
+			h3sv.shots[k].explosive = explosive[k];
+		}
+	}
+	if (h3sv.giant_damage >= wanted)
 	{
 		h3sv.giant_destroyed = TRUE;
 		h3s.progress++;
-		run_event("vehicle", "the giant's engine destroyed (the player on its back 5 s)");
+		run_event("vehicle", "the giant's engine destroyed (%.0f of the player's damage on it)", (double)h3sv.giant_damage);
+		return;
+	}
+	/* (the harness, which does not shoot: the player on its back 20 s
+	does it - HALO_H3_RUN's assist, logged as one) */
+	if (!near || !h3r.mode)
+		h3sv.boarded_since = NONE;
+	else if (h3sv.boarded_since == NONE)
+		h3sv.boarded_since = h3s.clock;
+	else if (h3s.clock - h3sv.boarded_since >= 600)
+	{
+		h3sv.giant_destroyed = TRUE;
+		h3s.progress++;
+		run_event("vehicle", "the giant's engine destroyed by the harness (the player on its back 20 s, %.0f damage of his)",
+			(double)h3sv.giant_damage);
 	}
 }
 
