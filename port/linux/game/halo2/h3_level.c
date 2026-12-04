@@ -9339,7 +9339,7 @@ H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned 
 	b->written = TRUE;
 	build->result->bitmap_bytes += got;
 	if (getenv("HALO_H3_DEBUG"))
-		fprintf(stderr, "h3 level: bitmap written %lu %ux%u %s\n", got, b->width, b->height, b->path);
+		fprintf(stderr, "h3 level: bitmap written %lu %ux%u %s (format %d mode %d convert %d)\n", got, b->width, b->height, b->path, (int)b->format, (int)b->mode, (int)b->convert);
 }
 
 /* ---------- private code: Halo 3's bitmaps read where they are used
@@ -12809,8 +12809,23 @@ H3_ALIGN static void decorators_find(struct build *build)
 			if (!strcmp(name, decorator_wanted[w].name))
 				share = decorator_wanted[w].share;
 		}
+		/* (the main menu's level - its lobbies' ground: Halo 3's own grass models and stones kept,
+		each set's share of the menu's own budget, HALO_H3_MENU_DECORATOR_TRIANGLES (the level is
+		small: its tag room is nearly all free). HALO_H3_MENU_GRASS=0: none, as before) */
+		if (build->menu_level && env_float("HALO_H3_MENU_GRASS", 1.0f) != 0.0f)
+		{
+			static struct { char const *name; float share; } const menu_wanted[] = {
+				{ "tall_grass", 0.45f }, { "outskirts_thick_grass_cheap", 0.45f }, { "rocks_sm_grey_base", 0.05f }, { "zanzibar_pebbles", 0.05f },
+			};
+
+			for (w = 0; w < sizeof(menu_wanted) / sizeof(menu_wanted[0]); w++)
+			{
+				if (!strcmp(name, menu_wanted[w].name))
+					share = menu_wanted[w].share * env_float("HALO_H3_MENU_DECORATOR_TRIANGLES", 200000.0f) / (float)total;
+			}
+		}
 		/* (the grass: detail objects, grass_gather) */
-		if ((!strcmp(name, "thick_grass_green") || !strcmp(name, "tall_grass")) && build->grass_set_count < 4 &&
+		if (share <= 0.0f && (!strcmp(name, "thick_grass_green") || !strcmp(name, "tall_grass")) && build->grass_set_count < 4 &&
 			getenv("HALO_H3_GRASS") && atol(getenv("HALO_H3_GRASS")) > 0)
 		{
 			long texture_tag = h3_cache_reference(cache, t.address + 0x20);
@@ -12856,12 +12871,38 @@ H3_ALIGN static void decorators_find(struct build *build)
 
 			memset(sh, 0, sizeof(*sh));
 			sh->h3_tag = NONE;
+			if (build->menu_level && share > 0.0f)
+			{
+				/* (drawn unlit, its map cut out by its alpha - below -: made in the menu's light, the
+				fake lightmap's one warm light (0.83 0.70 0.55), times HALO_H3_MENU_GRASS_LIGHT - a
+				STAND-IN fitted by eye to the ground it stands on. HALO_H3_MENU_GRASS_TINT "r g b": the tint itself) */
+				float k = env_float("HALO_H3_MENU_GRASS_LIGHT", 1.0f), tint[3] = { 0.83f * k, 0.70f * k, 0.55f * k };
+
+				if (getenv("HALO_H3_MENU_GRASS_TINT"))
+					sscanf(getenv("HALO_H3_MENU_GRASS_TINT"), "%f %f %f", &tint[0], &tint[1], &tint[2]);
+				bitmap_tint_set(tint, 0.0f);
+			}
 			sh->bitmap = bitmap_for(build, texture);
+			bitmap_tint_set(NULL, 0.0f);
+			if (build->menu_level && share > 0.0f && sh->bitmap != NONE && !build->bitmaps[sh->bitmap].convert)
+			{
+				build->bitmaps[sh->bitmap].convert = TRUE;
+				build->bitmaps[sh->bitmap].made_width = build->bitmaps[sh->bitmap].width;
+				build->bitmaps[sh->bitmap].made_height = build->bitmaps[sh->bitmap].height;
+			}
 			sh->detail = sh->detail2 = sh->ripple = sh->reflection = NONE;
 			sh->base_scale[0] = sh->base_scale[1] = 1.0f;
 			sh->detail_scale = sh->detail2_scale = 1.0f;
 			sh->group = 'senv';
-			sh->alpha_tested = TRUE;
+			sh->alpha_tested = !getenv("HALO_H3_DECORATOR_OPAQUE");
+			/* (the main menu's: this engine's environment shader cuts out by its bump map's alpha,
+			and these have none - the grass was solid slabs. A transparent shader of the one map,
+			alpha tested and two-sided; unlit, so its map is made in the menu's light above) */
+			if (build->menu_level && share > 0.0f && env_float("HALO_H3_MENU_GRASS_SHADER", 1.0f) != 0.0f)
+			{
+				sh->group = 'schi';
+				sh->blend = 0x100;
+			}
 			sh->rendered = sh->bitmap != NONE;
 			snprintf(sh->path, sizeof(sh->path), "h3\\shaders\\decorator %s", name);
 			if (!sh->rendered)
@@ -14753,6 +14794,7 @@ H3_ALIGN static void decorators_add(struct build *build)
 		short *saved_shaders = build->material_shader;
 		long saved_count = build->material_count;
 		short shader = set->shader;
+		boolean x360_layout = h3_cache_is_x360(cache) && (getenv("HALO_H3_DECORATOR_X360") ? atoi(getenv("HALO_H3_DECORATOR_X360")) != 0 : build->menu_level);
 
 		memset(variants, 0, sizeof(variants));
 		if (!g->mesh_count || !h3_cache_read(cache, g->meshes, H3_MESH_SIZE, mesh) ||
@@ -14767,6 +14809,33 @@ H3_ALIGN static void decorators_add(struct build *build)
 			bounds[i] = h3_cache_readf(cache, g->compression + 4 + 4 * i);
 		if (!h3_cache_block(cache, g->meshes + 0xC, 8, &subpart_count, &subparts))
 			subpart_count = 0;
+		if (getenv("HALO_H3_DECORATOR_LOG"))
+		{
+			char hex[200] = "";
+			long k;
+
+			for (k = 0; k < 0x30; k++)
+				snprintf(hex + 3 * k, 4, "%02x ", mesh[k]);
+			platform_log("h3 level: decorator %s model: %ld meshes, mesh %s; vertex buffer %d: stride %d count %ld declaration %d; %ld index buffers; %ld subparts",
+				set->name, (long)g->mesh_count, hex, (int)read16(mesh + 0x18), (int)vb->stride, (long)vb->count, (int)vb->declaration, (long)g->index_buffer_count, subpart_count);
+			for (k = 0; k < 6 && k < vb->count; k++)
+			{
+				unsigned char const *x = vb->data + (unsigned long)vb->stride * k;
+				char v[100] = "";
+				long j;
+
+				for (j = 0; j < vb->stride && j < 32; j++)
+					snprintf(v + 3 * j, 4, "%02x ", x[j]);
+				platform_log("h3 level: decorator %s vertex %ld: %s", set->name, k, v);
+			}
+			for (k = 0; k < subpart_count && k < 6; k++)
+			{
+				unsigned char const *sp = h3_cache_at(cache, subparts + 8 * k, 8);
+
+				if (sp)
+					platform_log("h3 level: decorator %s subpart %ld: %02x %02x %02x %02x %02x %02x %02x %02x", set->name, k, sp[0], sp[1], sp[2], sp[3], sp[4], sp[5], sp[6], sp[7]);
+			}
+		}
 		/* the variants: a subpart's strip each */
 		for (i = 0; i < subpart_count && variant_count < 16; i++)
 		{
@@ -14792,10 +14861,16 @@ H3_ALIGN static void decorators_add(struct build *build)
 				unsigned char const *x = vb->data + (unsigned long)vb->stride * (first + k);
 				int c;
 
+				/* (the 360's: four 16-bit position words and two of texture coordinates, big-endian,
+				their 32-bit words turned by h3_x360.c - x at 2, y at 0, z at 6; u at 10, v at 8.
+				Read as MCC's every model lay flat (z its fourth word, 0) with u 0) */
+				static unsigned char const mcc_at[5] = { 0, 2, 4, 8, 10 }, x360_at[5] = { 2, 0, 6, 10, 8 };
+				unsigned char const *at = x360_layout ? x360_at : mcc_at;
+
 				for (c = 0; c < 3; c++)
-					s->positions[3 * k + c] = bounds[2 * c] + (unsigned short)read16(x + 2 * c) / 65535.0f * (bounds[2 * c + 1] - bounds[2 * c]);
+					s->positions[3 * k + c] = bounds[2 * c] + (unsigned short)read16(x + at[c]) / 65535.0f * (bounds[2 * c + 1] - bounds[2 * c]);
 				for (c = 0; c < 2; c++)
-					s->coordinates[2 * k + c] = bounds[6 + 2 * c] + (unsigned short)read16(x + 8 + 2 * c) / 65535.0f * (bounds[7 + 2 * c] - bounds[6 + 2 * c]);
+					s->coordinates[2 * k + c] = bounds[6 + 2 * c] + (unsigned short)read16(x + at[3 + c]) / 65535.0f * (bounds[7 + 2 * c] - bounds[6 + 2 * c]);
 			}
 			for (k = 0; k + 2 < count; k++)
 			{
@@ -14807,6 +14882,10 @@ H3_ALIGN static void decorators_add(struct build *build)
 				s->indices[used++] = (unsigned short)((k & 1) ? k + 2 : k + 1);
 				s->indices[used++] = (unsigned short)((k & 1) ? k + 1 : k + 2);
 			}
+			if (getenv("HALO_H3_DECORATOR_LOG"))
+				platform_log("h3 level: decorator %s variant %ld: %ld vertices, uv bounds %.3f..%.3f %.3f..%.3f; uv %.3f %.3f, %.3f %.3f, %.3f %.3f, %.3f %.3f; z %.2f %.2f %.2f %.2f", set->name, i, count,
+					bounds[6], bounds[7], bounds[8], bounds[9], s->coordinates[0], s->coordinates[1], s->coordinates[6], s->coordinates[7], s->coordinates[8], s->coordinates[9],
+					s->coordinates[10], s->coordinates[11], s->positions[2], s->positions[11], s->positions[14], s->positions[17]);
 			s->index_count = used;
 			s->part_count = 1;
 			s->parts[0].material = 0;
@@ -14864,6 +14943,33 @@ H3_ALIGN static void decorators_add(struct build *build)
 							set->total++;
 							for (c = 0; c < 3; c++)
 								position[c] = readf(e + 8 + 4 * c) + (unsigned short)read16(x + 2 * c) * readf(e + 0x18 + 4 * c);
+							/* (the 360's placements: the buffer is big-endian x, y, z (16 bits), variant, a byte;
+							a quaternion of four signed bytes; a colour - and h3_x360.c turns its 32-bit words,
+							so x is at 2, y at 0, z at 6, the variant at 5, the quaternion's bytes signed. Read
+							as MCC's, x and y changed places and z was the group's floor. The main menu's level
+							alone by default; HALO_H3_DECORATOR_X360=1 every level, 0 none) */
+							if (x360_layout)
+							{
+								position[0] = readf(e + 8) + (unsigned short)read16(x + 2) * readf(e + 0x18);
+								position[1] = readf(e + 12) + (unsigned short)read16(x) * readf(e + 0x1C);
+								position[2] = readf(e + 16) + (unsigned short)read16(x + 6) * readf(e + 0x20);
+							}
+							if (pass == 1 && getenv("HALO_H3_DECORATOR_LOG"))
+							{
+								static float box[6]; static long near_count; static struct decorator_set *of;
+								if (of != set) { of = set; box[0] = box[2] = box[4] = 1e9f; box[1] = box[3] = box[5] = -1e9f; near_count = 0; }
+								for (c = 0; c < 3; c++) { if (position[c] < box[2 * c]) box[2 * c] = position[c]; if (position[c] > box[2 * c + 1]) box[2 * c + 1] = position[c]; }
+								if (fabsf(position[0] + 7.4f) < 5.0f && fabsf(position[1] + 1.1f) < 5.0f) near_count++;
+								if (fabsf(position[0] + 7.4f) < 1.5f && fabsf(position[1] + 1.1f) < 1.5f)
+									platform_log("h3 level: decorator %s near the Spartan: %.2f %.2f %.2f (group floor %.2f step %.6f, bytes %02x %02x %02x %02x %02x %02x %02x %02x q %d %d %d %d)", set->name, position[0], position[1], position[2],
+										readf(e + 16), readf(e + 0x20), x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], (int)(signed char)x[8], (int)(signed char)x[9], (int)(signed char)x[10], (int)(signed char)x[11]);
+								if (!(set->total % 200) || set->total < 3)
+									platform_log("h3 level: decorator %s: %ld so far, box %.1f..%.1f %.1f..%.1f %.1f..%.1f, %ld near the custom lobby", set->name, set->total, box[0], box[1], box[2], box[3], box[4], box[5], near_count);
+							}
+							if (pass == 1 && set->total <= 4 && getenv("HALO_H3_DECORATOR_LOG"))
+								platform_log("h3 level: decorator %s placement at %.2f %.2f %.2f: %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x (model x %.2f..%.2f y %.2f..%.2f z %.2f..%.2f, %ld variants)",
+									set->name, position[0], position[1], position[2], x[0], x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8], x[9], x[10],
+									x[11], x[12], x[13], x[14], x[15], bounds[0], bounds[1], bounds[2], bounds[3], bounds[4], bounds[5], variant_count);
 							key = ((long)floorf(position[0] / cell) * 73856093L) ^ ((long)floorf(position[1] / cell) * 19349663L) ^
 								((long)floorf(position[2] / cell) * 83492791L);
 							for (t = 0; t < taken_count && !seen; t++)
@@ -14886,7 +14992,7 @@ H3_ALIGN static void decorators_add(struct build *build)
 							/* placed: its quaternion's frame, its scale */
 							for (c = 0; c < 4; c++)
 							{
-								q[c] = (x[8 + c] - 128.0f) / 127.5f;
+								q[c] = x360_layout ? (float)(signed char)x[8 + c] / 127.0f : (x[8 + c] - 128.0f) / 127.5f;
 								length += q[c] * q[c];
 							}
 							length = sqrtf(length);
@@ -14899,7 +15005,7 @@ H3_ALIGN static void decorators_add(struct build *build)
 								scale = 1.0f;
 							{
 								float matrix[13];
-								struct section const *s = &variants[x[7] % variant_count];
+								struct section const *s = &variants[x[x360_layout ? 5 : 7] % variant_count];
 								float qx = q[0], qy = q[1], qz = q[2], qw = q[3];
 
 								/* forward, left, up: the rotation's columns */
@@ -18202,6 +18308,9 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 		if (s->group == 'schi')
 		{
 			transparent_shader_write(wr->pt, root, bitmap, s->blend, s->water, s->water ? s->base_scale[0] : 1.0f, s->slide_period);
+			/* (alpha tested, shader_transparent_chicago's flag 0: the main menu's decorators) */
+			if (s->alpha_tested && !wr->pt->b.failed)
+				write16(region_at(wr->pt, root + 0x28), (s->blend & 0x100 ? 1 << 2 : 0) | 1);
 			continue;
 		}
 		shader_write(wr->pt, root, bitmap, s->detail != NONE ? tag_id(bitmap_first + s->detail) : 0xFFFFFFFFUL, s->detail_scale,
