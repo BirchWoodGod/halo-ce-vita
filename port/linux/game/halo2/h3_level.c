@@ -6698,7 +6698,11 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		unsigned char *l = region_at(r, field + 16 * i);
 
 		l[1] = l[3] = l[5] = 255;
-		write16(l + 8, have_merged ? merged.leaf_cluster[i] : i < build->leaf_count ? build->leaf_cluster[i] : 0);
+		/* (h3/campaign round 4: a merged leaf past the cluster table's room
+		reads 0 - 070's BSP 3, light fixtures merged, 226362 leaves, faulted
+		here on its make) */
+		write16(l + 8, have_merged ? (i < merged.leaf_cluster_capacity && merged.leaf_cluster ? merged.leaf_cluster[i] : 0) :
+			i < build->leaf_count ? build->leaf_cluster[i] : 0);
 	}
 	collision_merge_free(&merged);
 
