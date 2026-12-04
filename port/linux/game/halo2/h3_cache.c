@@ -41,6 +41,7 @@ tag fields 0): they are opened for their pages only.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
 
 #undef malloc
 #undef free
@@ -110,6 +111,7 @@ struct h3_cache
 	/* (an Xbox 360 map: its tag section rebuilt in MCC's layout, in memory) */
 	boolean x360;
 	struct h3x_section x;
+	boolean x_shared;       /* (x.data is the shared translation's: x360_shared) */
 	long resource_type_count;
 	char resource_types[16][64];
 
@@ -412,6 +414,135 @@ H3_ALIGN static boolean requests_feed(struct h3_page_request **requests, long co
 	return TRUE;
 }
 
+/* one translation of a 360 map's tag section shared by the caches open on
+it at once: the level keeps one open for its native bitmaps' reads while a
+structure BSP's part is made on the worker with another. Each made its own
+(the section read whole, ~50 MB, and its translation, ~52 MB): 020_base's
+parts past the fifth failed "out of memory for its tags" in the 32-bit
+process, and the mission went back to the menu. The translation is read
+only once made. HALO_H3_SHARED_TAGS=0: each its own, as before */
+static struct
+{
+	char name[32];
+	unsigned long section_size, section_offset;
+	unsigned char *data;
+	unsigned long size;
+	long tag_count, map_tag_count, untranslated;
+	unsigned long *tag_groups, *tag_addresses;
+	long references;
+} x360_shared;
+static pthread_mutex_t x360_shared_lock = PTHREAD_MUTEX_INITIALIZER;
+
+H3_ALIGN static boolean x360_shared_wanted(void)
+{
+	char const *setting = getenv("HALO_H3_SHARED_TAGS");
+
+	return !(setting && !atoi(setting));
+}
+
+/* (open_x360) the shared translation of this map taken, if there is one */
+H3_ALIGN static boolean x360_shared_take(struct h3_cache *cache)
+{
+	boolean taken = FALSE;
+
+	if (!x360_shared_wanted())
+		return FALSE;
+	pthread_mutex_lock(&x360_shared_lock);
+	if (x360_shared.references > 0 && !strcmp(x360_shared.name, cache->name) &&
+		x360_shared.section_size == cache->map.section_size[2] && x360_shared.section_offset == cache->map.section_offset[2])
+	{
+		unsigned long *groups = malloc((size_t)x360_shared.tag_count * sizeof(unsigned long) + 4);
+		unsigned long *addresses = malloc((size_t)x360_shared.tag_count * sizeof(unsigned long) + 4);
+
+		if (groups && addresses)
+		{
+			memcpy(groups, x360_shared.tag_groups, (size_t)x360_shared.tag_count * sizeof(unsigned long));
+			memcpy(addresses, x360_shared.tag_addresses, (size_t)x360_shared.tag_count * sizeof(unsigned long));
+			cache->x.data = x360_shared.data;
+			cache->x.size = x360_shared.size;
+			cache->x.tag_count = x360_shared.tag_count;
+			cache->x.map_tag_count = x360_shared.map_tag_count;
+			cache->x.untranslated = x360_shared.untranslated;
+			cache->x.tag_groups = groups;
+			cache->x.tag_addresses = addresses;
+			cache->x_shared = TRUE;
+			x360_shared.references++;
+			taken = TRUE;
+		}
+		else
+		{
+			free(groups);
+			free(addresses);
+		}
+	}
+	pthread_mutex_unlock(&x360_shared_lock);
+	if (taken)
+		platform_log("h3 cache: %s: the tag section's translation shared with the cache already open (%lu KB not made again)", cache->name,
+			cache->x.size / 1024);
+	return taken;
+}
+
+/* (open_x360, a translation just made) kept to share, when none is */
+H3_ALIGN static void x360_shared_offer(struct h3_cache *cache, unsigned long section_size, unsigned long section_offset)
+{
+	if (!x360_shared_wanted())
+		return;
+	pthread_mutex_lock(&x360_shared_lock);
+	if (x360_shared.references == 0)
+	{
+		unsigned long *groups = malloc((size_t)cache->x.tag_count * sizeof(unsigned long) + 4);
+		unsigned long *addresses = malloc((size_t)cache->x.tag_count * sizeof(unsigned long) + 4);
+
+		if (groups && addresses)
+		{
+			memcpy(groups, cache->x.tag_groups, (size_t)cache->x.tag_count * sizeof(unsigned long));
+			memcpy(addresses, cache->x.tag_addresses, (size_t)cache->x.tag_count * sizeof(unsigned long));
+			memcpy(x360_shared.name, cache->name, sizeof(x360_shared.name));
+			x360_shared.section_size = section_size;
+			x360_shared.section_offset = section_offset;
+			x360_shared.data = cache->x.data;
+			x360_shared.size = cache->x.size;
+			x360_shared.tag_count = cache->x.tag_count;
+			x360_shared.map_tag_count = cache->x.map_tag_count;
+			x360_shared.untranslated = cache->x.untranslated;
+			x360_shared.tag_groups = groups;
+			x360_shared.tag_addresses = addresses;
+			x360_shared.references = 1;
+			cache->x_shared = TRUE;
+		}
+		else
+		{
+			free(groups);
+			free(addresses);
+		}
+	}
+	pthread_mutex_unlock(&x360_shared_lock);
+}
+
+/* (h3_cache_close) a cache's hold on the shared translation let go: the last frees it */
+H3_ALIGN static void x360_shared_release(struct h3_cache *cache)
+{
+	unsigned char *data = NULL;
+	unsigned long *groups = NULL, *addresses = NULL;
+
+	if (!cache->x_shared)
+		return;
+	pthread_mutex_lock(&x360_shared_lock);
+	if (--x360_shared.references <= 0)
+	{
+		data = x360_shared.data;
+		groups = x360_shared.tag_groups;
+		addresses = x360_shared.tag_addresses;
+		memset(&x360_shared, 0, sizeof(x360_shared));
+	}
+	pthread_mutex_unlock(&x360_shared_lock);
+	free(data);
+	free(groups);
+	free(addresses);
+	cache->x.data = NULL;
+	cache->x_shared = FALSE;
+}
+
 /* an Xbox 360 map's names, string ids and tags (h3_x360.h): its tag section
 read whole and rebuilt in MCC's layout; FALSE and why if not */
 H3_ALIGN static boolean open_x360(struct h3_cache *cache, unsigned char const *header, char *why, long why_size)
@@ -425,22 +556,26 @@ H3_ALIGN static boolean open_x360(struct h3_cache *cache, unsigned char const *h
 	memcpy(cache->name, header + 0x18C, 31);
 	memcpy(cache->scenario, header + 0x1B0, sizeof(cache->scenario) - 1);
 	cache->virtual_base = 0;
-	if (cache->map.section_size[2] > 0x10000000UL || !(tags = malloc(cache->map.section_size[2] + 16)))
+	if (!x360_shared_take(cache))
 	{
-		why_set(why, why_size, "out of memory for its tags");
-		return FALSE;
-	}
-	if (!file_read_at(cache->map.file, cache->map.section_offset[2], tags, cache->map.section_size[2]))
-	{
+		if (cache->map.section_size[2] > 0x10000000UL || !(tags = malloc(cache->map.section_size[2] + 16)))
+		{
+			why_set(why, why_size, "out of memory for its tags");
+			return FALSE;
+		}
+		if (!file_read_at(cache->map.file, cache->map.section_offset[2], tags, cache->map.section_size[2]))
+		{
+			free(tags);
+			why_set(why, why_size, "its tag section cannot be read");
+			return FALSE;
+		}
+		translated = h3x_translate(tags, cache->map.section_size[2], be32(header + 0x2E8), be32(header + 0x10), &cache->x,
+			why, why_size);
 		free(tags);
-		why_set(why, why_size, "its tag section cannot be read");
-		return FALSE;
+		if (!translated)
+			return FALSE;
+		x360_shared_offer(cache, cache->map.section_size[2], cache->map.section_offset[2]);
 	}
-	translated = h3x_translate(tags, cache->map.section_size[2], be32(header + 0x2E8), be32(header + 0x10), &cache->x,
-		why, why_size);
-	free(tags);
-	if (!translated)
-		return FALSE;
 	cache->tag_count = cache->x.tag_count;
 	cache->tag_groups = cache->x.tag_groups;
 	cache->tag_addresses = cache->x.tag_addresses;
@@ -777,6 +912,7 @@ H3_ALIGN void h3_cache_close(struct h3_cache *cache)
 		free(cache->scratch[i]);
 	free(cache->tag_groups);
 	free(cache->tag_addresses);
+	x360_shared_release(cache);
 	h3x_section_free(&cache->x);
 	free(cache->names);
 	free(cache->name_offsets);
