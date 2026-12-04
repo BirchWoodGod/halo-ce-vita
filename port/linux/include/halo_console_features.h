@@ -290,8 +290,9 @@ HALO_CONSOLE_NO_STRUCTURE_CULLING
 HALO_CONSOLE_FAST_PATHS
 	faster forms of the render's hottest math, the same bytes as the game's
 	own (console_fast_paths.h): an object's node matrices composed and its
-	skinning constants built in NEON (models.c, rasterizer_xbox.c), its level
-	of detail pixels found once a frame (render_objects.c). Each is off until
+	skinning constants built in NEON (models.c, rasterizer_xbox.c), and the
+	parts a model draws kept from its first walk of the tag data (models.c,
+	forgotten at each new map: render_objects.c). Each is off until
 	the port's console_fast_paths() turns it on, and can be checked against
 	the game's code as it runs. Drawing only
 HALO_CONSOLE_HANDHELD_DETAIL

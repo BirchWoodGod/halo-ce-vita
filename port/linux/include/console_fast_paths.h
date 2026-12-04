@@ -29,9 +29,10 @@ enum
 	(scaled 3x3, transposed, with the position) built in NEON
 	(rasterizer_xbox.c) */
 	CONSOLE_FAST_PATHS_SKINNING = 0x2,
-	/* render_objects: an object's level of detail pixels found once a frame,
-	not three or four times (render_objects.c) */
-	CONSOLE_FAST_PATHS_LOD_PIXELS = 0x4,
+	/* (0x4: an object's level of detail pixels found once in render_object
+	and taken again by render_object_list. Tried and taken out: on the Vita
+	the tick thread can move the object between the two reads, 6 of 20904
+	checks differed) */
 	/* render_model_parts: the parts a model draws at a detail level and
 	permutations, kept from its first walk of the tag data until the next
 	map, each pass drawing them from the list (models.c) */

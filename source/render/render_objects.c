@@ -117,7 +117,6 @@ symbols in this file:
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_looks.h" /* port: port/linux/game/stubbs_looks.c */
 #include "ragdolls.h" /* port: display.ragdolls (port/linux/game/ragdolls.c) */
-#include "console_fast_paths.h" /* port: HALO_CONSOLE_FAST_PATHS */
 
 /* ---------- constants */
 
@@ -420,14 +419,6 @@ void render_objects(
 	return;
 }
 
-#ifdef HALO_CONSOLE_FAST_PATHS
-/* port: (console_fast_paths.h's CONSOLE_FAST_PATHS_LOD_PIXELS) the object
-render_object found the level of detail pixels of, while it draws it: NONE
-otherwise */
-static long fast_lod_object_index = NONE;
-static real fast_lod_pixels;
-#endif
-
 #ifdef HALO_CONSOLE_HANDHELD_DETAIL
 /* port: display.object_shadows (halo_console_features.h), Halo CE Vita's
 "Shadows" row: the objects' shadows on the level drawn, or not. Off is the
@@ -705,23 +696,7 @@ static void render_object_list(
 			{
 				struct object_definition *definition =
 					object_definition_get(object->definition_index);
-#ifdef HALO_CONSOLE_FAST_PATHS
-				/* port: the value render_object found for this object a moment
-				ago, nothing it depends on changed since (console_fast_paths.h) */
-				real level_of_detail_pixels = object_index == fast_lod_object_index ?
-					fast_lod_pixels : object_get_level_of_detail_pixels(object_index);
-
-				if (object_index == fast_lod_object_index &&
-					(console_fast_paths() & CONSOLE_FAST_PATHS_VERIFY))
-				{
-					real checked = object_get_level_of_detail_pixels(object_index);
-
-					console_fast_paths_checked(CONSOLE_FAST_PATHS_LOD_PIXELS,
-						!csmemcmp(&checked, &level_of_detail_pixels, sizeof(checked)));
-				}
-#else
 				real level_of_detail_pixels = object_get_level_of_detail_pixels(object_index);
-#endif
 
 				match_assert(
 					"c:\\halo\\SOURCE\\render\\render_objects.c",
@@ -1411,22 +1386,9 @@ static void render_object(
 
 			if (needs_lighting)
 			{
-#ifdef HALO_CONSOLE_FAST_PATHS
-				real level_of_detail_pixels = object_get_level_of_detail_pixels(data->object_index);
-
-				if (console_fast_paths() & CONSOLE_FAST_PATHS_LOD_PIXELS)
-				{
-					fast_lod_object_index = data->object_index;
-					fast_lod_pixels = level_of_detail_pixels;
-				}
-				data->lighting = object_get_cached_render_lighting(
-					data->object_index,
-					level_of_detail_pixels);
-#else
 				data->lighting = object_get_cached_render_lighting(
 					data->object_index,
 					object_get_level_of_detail_pixels(data->object_index));
-#endif
 			}
 			else
 			{
@@ -1451,9 +1413,6 @@ static void render_object(
 
 				render_object_list(data, &model_effect, data->object_index);
 			}
-#ifdef HALO_CONSOLE_FAST_PATHS
-			fast_lod_object_index = NONE;
-#endif
 		}
 	}
 
