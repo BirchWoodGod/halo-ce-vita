@@ -10616,6 +10616,12 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 					float light = b->white ? 1.0f : b->held_rgba[4 * j + k] / 255.0f;
 					float v = light * light * cell_extinction[k] * exposure;
 
+					/* (tests: the main menu's smoke over the tether's wreck, smoke_a, times
+					HALO_H3_MENU_SMOKE_LIGHT - 1, as it is: the pale bank the camera passes is the
+					horizon's cloud wrap, and the captures' own clouds are that bright over their sky) */
+					if (build->menu_level && strstr(b->path, "smoke_a"))
+						v *= env_float("HALO_H3_MENU_SMOKE_LIGHT", 1.0f);
+
 					if (b->additive)
 						v *= b->held_rgba[4 * j + 3] / 255.0f;
 					else
