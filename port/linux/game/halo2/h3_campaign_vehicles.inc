@@ -752,8 +752,13 @@ static void vehicle_load(long vehicle, unsigned long ai, char const *seat, char 
 				seat ? seat : "", seated);
 			continue;
 		}
+		/* (aboard already in another seat - 100's beach marines, one actor a
+		seat -: any of the vehicle's unloads sets it down) */
+		if (s->riding == vehicle + 1 && strcmp(s->riding_seat, seat ? seat : ""))
+			s->riding_seat[0] = 0;
+		else
+			snprintf(s->riding_seat, sizeof(s->riding_seat), "%s", seat ? seat : "");
 		s->riding = (short)(vehicle + 1);
-		snprintf(s->riding_seat, sizeof(s->riding_seat), "%s", seat ? seat : "");
 		if (s->placed && s->encounter != NONE)
 		{
 			ai_scripting_erase((long)s->encounter);
