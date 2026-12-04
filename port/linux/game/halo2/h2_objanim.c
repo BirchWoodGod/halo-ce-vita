@@ -39,6 +39,8 @@ How each piece becomes this engine's:
 #include "h2_objanim.h"
 #include "devices/device_definitions.h"
 #include "h2_cache.h"
+#include "h2_map_source.h"
+#include "h2_animation.h"
 #include "h2_sound.h"
 #include "objects/objects.h"
 #include "tag_files/tag_groups.h"
@@ -103,7 +105,7 @@ enum
 	JMAD_NODES = 0x0C,
 	JMAD_NODE_SIZE = 0x20,
 	JMAD_ANIMATIONS = 0x2C,
-	JMAD_ANIMATION_SIZE = 0x60,
+	JMAD_ANIMATION_SIZE_MCC = 0x60,
 
 	COLL_REGIONS = 0x1C,
 	COLL_REGION_SIZE = 0x0C,
@@ -326,6 +328,11 @@ H2_ALIGN static short compress_component(float v)
 	v = v < -1.0f ? -1.0f : v > 1.0f ? 1.0f : v;
 	return (short)(long)floorf(v * 32767.0f + 0.5f);
 }
+
+/* (an animation entry's size: MCC's 0x60, the Xbox's 0x6C - h2_map_source.h;
+the fields read here, 0x00..0x1F, are at the same offsets in both, and the
+data comes through h2_animation_entry_data, either source's) */
+#define JMAD_ANIMATION_SIZE (h2_map_source_layout(cache)->animation_size)
 
 /* ---------- private code: strings */
 
@@ -648,14 +655,21 @@ H2_ALIGN static boolean animation_make(struct h2_objanim *anim, struct h2_cache 
 		return FALSE;
 	type = e[0x10];
 	frames = read16(e + 0x14);
-	size = read32(e + 0x28);
-	address = read32(e + 0x2C);
-	sf = e[0x30];
-	af = e[0x31];
-	dd = (unsigned short)read16(e + 0x36);
-	comp = read32(e + 0x3C);
-	if (frames < 1 || frames > MAXIMUM_FRAMES || type > 2 || size > MAXIMUM_ANIMATION_BYTES || dd + comp + sf + af > size ||
-		(sf != 0 && sf != 12 && sf != 24) || (af != 12 && af != 24) || !(d = h2_cache_at(cache, address, size)))
+	{
+		struct h2_animation_data data;
+
+		if (!h2_animation_entry_data(cache, animations + JMAD_ANIMATION_SIZE * index, &data))
+			memset(&data, 0, sizeof(data));
+		sf = data.static_flags;
+		af = data.animated_flags;
+		dd = data.static_size;
+		comp = data.animated_size;
+		size = dd + comp + sf + af + data.movement;
+		d = data.bytes;
+		(void)address;
+	}
+	if (frames < 1 || frames > MAXIMUM_FRAMES || type > 2 || size > MAXIMUM_ANIMATION_BYTES ||
+		(sf != 0 && sf != 12 && sf != 24) || (af != 12 && af != 24) || !d)
 	{
 		snprintf(why, (size_t)why_size, "its position animation is not one this reads (frames %d, flags %lu/%lu)", frames, sf, af);
 		return FALSE;
