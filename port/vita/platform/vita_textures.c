@@ -2619,6 +2619,54 @@ static unsigned char *hud_texels(struct texture_entry *entry)
 }
 #endif
 
+/* (the 60 fps plan's C1: d3d8_gxm.c's per-stage memo, HALO_TEXTURE_MEMO)
+The entry the last vita_texture_get gave from its fast path with nothing
+else to it - no decode in the background, no palette, no checksum, not the
+text atlas - or NULL; and a count of the times entries were freed. A stage
+whose texture words are the last draw's takes its entry back through
+vita_texture_memo_take, which makes the fast path's own tests again (the
+entry valid and current, the pool and the memory watch unchanged, and
+already used this frame, so the fast path's marks are made) without the
+bucket's hash and walk. */
+static struct texture_entry *memo_candidate;
+static unsigned long entries_freed_serial;
+
+void *vita_texture_memo_candidate(unsigned long *freed)
+{
+	*freed = entries_freed_serial;
+	return memo_candidate;
+}
+
+const struct vgxm_texture *vita_texture_memo_take(void *handle, unsigned long freed,
+	struct xgpu_texture_description *description)
+{
+	struct texture_entry *entry = (struct texture_entry *)handle;
+
+	if (!entry || freed != entries_freed_serial)
+		return NULL;
+	if (!entry->valid || !entry->generation || entry->pool_serial != pool_serial || entry->job || entry->dynamic ||
+		entry->checked_serial != memory_watch_serial() || entry->last_used_frame != texture_frame
+#ifdef HALO_CONSOLE_HOST_ART
+		|| entry->art_serial != menu_art_serial() || entry->hud_settings != hud_hires_settings()
+#endif
+		)
+	{
+		return NULL;
+	}
+#ifdef HALO_CONSOLE_HOST_ART
+	{
+		extern volatile unsigned long vita_text_atlas_data;
+
+		if (entry->data == __atomic_load_n(&vita_text_atlas_data, __ATOMIC_ACQUIRE))
+			return NULL;
+	}
+#endif
+	*description = entry->description;
+	if (entry->segment >= 0)
+		pool_segment_frames[entry->segment] = texture_frame;
+	return &entry->texture;
+}
+
 const struct vgxm_texture *vita_texture_get(const DWORD *resource, const D3DCOLOR *palette,
 	struct xgpu_texture_description *description, int streamed)
 {
@@ -2628,6 +2676,8 @@ const struct vgxm_texture *vita_texture_get(const DWORD *resource, const D3DCOLO
 	unsigned long generation, variant_count = 0, drop;
 	BOOL palettized = ((format_word & D3DFORMAT_FORMAT_MASK) >> D3DFORMAT_FORMAT_SHIFT) == 0x0b;
 	unsigned long hash = palettized ? palette_hash(palette) : 0;
+
+	memo_candidate = NULL;
 #if defined(HALO_MCC) && HALO_MCC
 	/* (an MCC map's texture: its own description and texels, as the bgfx
 	renderer takes them; known by the texels' address, never the header's
@@ -2747,6 +2797,14 @@ const struct vgxm_texture *vita_texture_get(const DWORD *resource, const D3DCOLO
 			stream_stand_in_draws++;
 			if (entry->job->segment >= 0)
 				pool_segment_frames[entry->job->segment] = texture_frame;
+		}
+		else if (!palettized && !entry->dynamic
+#if defined(HALO_MCC) && HALO_MCC
+			&& !entry->mcc
+#endif
+			)
+		{
+			memo_candidate = entry;
 		}
 		return &entry->texture;
 	}
@@ -3014,6 +3072,7 @@ static unsigned long texture_entries_free(void)
 			*link = entry->next;
 			free(entry);
 			count++;
+			entries_freed_serial++;
 		}
 	}
 	return count;

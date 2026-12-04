@@ -398,6 +398,8 @@ static struct
 	cell of it: scene_cell is that cell) */
 	int in_scene;
 	unsigned int scene_draws;
+	/* (HALO_GXM_SCENE_INDICES) the scene's indices drawn so far */
+	unsigned long scene_indices;
 	unsigned long scene_color, scene_depth, scene_cell;
 	unsigned long wanted_color, wanted_depth;
 	/* a draw samples a cell of the open atlas scene that another cell's
@@ -3225,6 +3227,7 @@ static int display_scene_begin(int wait)
 	}
 	gxm.in_scene = 1;
 	gxm.scene_draws = 0;
+	gxm.scene_indices = 0;
 	gxm.scene_serial++;
 	if (wait)
 	{
@@ -3262,6 +3265,7 @@ static int interface_scene_begin(int wait)
 	}
 	gxm.in_scene = 1;
 	gxm.scene_draws = 0;
+	gxm.scene_indices = 0;
 	gxm.scene_serial++;
 	if (wait)
 	{
@@ -3301,13 +3305,29 @@ static int scene_ensure(void)
 		renders (~75 ms/frame in a fight at 848x480, 1-4 ms when it fits).
 		The depth is kept across scenes (force load/store), the colour is */
 		static int scene_draw_limit = -1;
+		/* HALO_GXM_SCENE_INDICES=n (the 60 fps plan's B1, a measurement;
+		0, the default, off): the scene is ended at n indices drawn - the
+		parameter buffer fills with the primitives, not the draws - instead
+		of at HALO_GXM_SCENE_DRAWS draws, so the main scene of a frame of
+		many small draws is not split in two for nothing */
+		static long scene_index_limit = -1;
 
 		if (scene_draw_limit < 0)
 		{
 			const char *setting = getenv("HALO_GXM_SCENE_DRAWS");
+			const char *indices = getenv("HALO_GXM_SCENE_INDICES");
+
 			scene_draw_limit = setting ? atoi(setting) : 300;
+			scene_index_limit = indices ? atol(indices) : 0;
+			if (scene_index_limit > 0)
+			{
+				log_line("gxm: scenes split at %ld indices instead of %d draws (HALO_GXM_SCENE_INDICES)", scene_index_limit,
+					scene_draw_limit);
+				scene_draw_limit = 0;
+			}
 		}
-		if (scene_draw_limit <= 0 || gxm.scene_draws < (unsigned int)scene_draw_limit)
+		if ((scene_draw_limit <= 0 || gxm.scene_draws < (unsigned int)scene_draw_limit) &&
+			(scene_index_limit <= 0 || gxm.scene_indices < (unsigned long)scene_index_limit))
 		{
 			unsigned long cell = wanted_scene_color != gxm.wanted_color ? gxm.wanted_color : 0;
 
@@ -3406,6 +3426,7 @@ static int scene_ensure(void)
 	}
 	gxm.in_scene = 1;
 	gxm.scene_draws = 0;
+	gxm.scene_indices = 0;
 	gxm_scene_count++;
 	gxm.scene_serial++;
 	if (scene_flags & SCE_GXM_SCENE_VERTEX_WAIT_FOR_DEPENDENCY)
@@ -3990,6 +4011,7 @@ void vgxm_draw(const struct vgxm_draw *draw)
 	sceGxmDraw(gxm.context, primitive_type(draw->primitive), SCE_GXM_INDEX_FORMAT_U16, draw->indices,
 		(unsigned int)draw->index_count);
 	gxm.scene_draws++;
+	gxm.scene_indices += draw->index_count;
 }
 
 void vgxm_clear(unsigned long flags, unsigned long color, float depth, unsigned long stencil, const long clip[4])

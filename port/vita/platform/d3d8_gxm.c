@@ -41,6 +41,10 @@ the game gave their surface, as in the OpenGL device.
 #include "vita_controls.h"
 #include "frame_timing.h"
 
+/* (the record thread's wait, below: before the game's thread works on the
+recorder's state itself) */
+static void a2_sync(void);
+
 /* (debug: the named display screenshots, below: write_display_screenshot) */
 static char shot_names[4][64];
 static unsigned long shot_frames[4];
@@ -121,6 +125,7 @@ float halo_ui_pixel_scale(void)
 
 void halo_screen_ui_offset(unsigned char centered)
 {
+	a2_sync();
 	ui_offset = centered ? (halo_screen_width() - 640) / 2 : 0;
 }
 
@@ -262,6 +267,7 @@ static void clocks_governor(void)
 
 long halo_screen_commit(void)
 {
+	a2_sync();
 	extern volatile unsigned long halo_settings_generation;
 	static unsigned long settings_seen;
 	static int dynres_configured;
@@ -317,6 +323,7 @@ of a screen's key it is on); not while the settings panel is open. The
 menus' state also picks the D-pad's meaning (port/vita/platform/vita_pad.c) */
 int halo_ui_pointer_update(int menus_active, struct halo_ui_pointer *pointer)
 {
+	a2_sync();
 	static struct vita_touch_pointer touch;
 	struct vita_touch_contact contacts[8];
 	int count, tap, moved;
@@ -389,9 +396,96 @@ int halo_ui_pointer_update(int menus_active, struct halo_ui_pointer *pointer)
 	return 1;
 }
 
-/* ---------- state the XDK header's inline functions read and write */
+/* ---------- state the XDK header's inline functions read and write
+
+The render and texture stage states are kept twice: the game's copy (the
+exported D3D__RenderState and D3D__TextureState, which the XDK header's
+inline setters write and its getters read, and halo_d3d_state_serial counts
+the changes of) and the recorder's (rec_render_state, rec_texture_state:
+what the records are made from, with the dirty bits and the material log).
+The setters keep the two the same; while the record thread records a pass
+(HALO_RECORD_THREAD, below) the game's thread updates its copy and the
+thread the recorder's, each in the game's order, so the game reads the
+states it set and the records are made from the states as they were at each
+draw. From here on in this file the names are the recorder's. */
 
 DWORD D3D__RenderState[D3DRS_MAX];
+DWORD D3D__TextureState[D3DTSS_MAXSTAGES][D3DTSS_MAX];
+static DWORD *const game_render_state = D3D__RenderState;
+static DWORD (*const game_texture_state)[D3DTSS_MAX] = D3D__TextureState;
+static DWORD rec_render_state[D3DRS_MAX];
+static DWORD rec_texture_state[D3DTSS_MAXSTAGES][D3DTSS_MAX];
+#define D3D__RenderState rec_render_state
+#define D3D__TextureState rec_texture_state
+
+/* (the record thread, below) whether the game's thread hands this call to
+the record thread (a pass HALO_RECORD_THREAD names, the thread running);
+and the wait until the thread has done everything handed to it, before the
+game's thread works on the recorder's state itself */
+static int a2_mask_now;
+static int direct_group(int phase);
+static inline int a2_logging(void)
+{
+	return a2_mask_now && (a2_mask_now & direct_group(halo_render_phase));
+}
+static void a2_configure(void);
+/* an operation handed to the record thread: room for its words (written
+before the next call), and the operations */
+static DWORD *a2_reserve(unsigned long op, unsigned long words);
+enum
+{
+	A2_OP_WRAP,
+	A2_OP_SIMPLE,
+	A2_OP_RENDER_STATE,
+	A2_OP_ZBIAS,
+	A2_OP_TEXTURE_STATE,
+	A2_OP_TEXTURE,
+	A2_OP_PALETTE,
+	A2_OP_PIXEL_SHADER,
+	A2_OP_VERTEX_SHADER,
+	A2_OP_LOAD_VERTEX_SHADER,
+	A2_OP_SELECT_VERTEX_SHADER,
+	A2_OP_CONSTANTS,
+	A2_OP_STREAM,
+	A2_OP_INDICES,
+	A2_OP_ATTRIBUTE,
+	A2_OP_VIEWPORT,
+	A2_OP_DRAW_INDEXED,
+	A2_OP_DRAW,
+	A2_OP_DRAW_INDEXED_COPY,
+	A2_OP_SKY_DEPTH,
+	A2_OP_SCISSOR,
+	A2_OP_INDICES_TRACKED,
+	A2_OP_INDICES_WRITTEN,
+	A2_OP_COUNT
+};
+/* the game's copies of what its draws are checked against before they are
+handed over (their vertices and indices must be memory the game never
+rewrites) and the textures whose headers go with them: set with the
+recorder's by the setters */
+struct vertex_shader_object;
+static D3DBaseTexture *game_textures[D3DTSS_MAXSTAGES];
+static D3DPalette *game_palettes[D3DTSS_MAXSTAGES];
+static struct
+{
+	DWORD data;
+	UINT stride;
+	BOOL in_place;
+} game_streams[16];
+static struct vertex_shader_object *game_vertex_shader;
+static UINT game_base_vertex_index;
+/* (the record thread) a draw handed over, if its data allows (FALSE: the
+game's thread records it itself); the pass a draw being recorded by the
+thread was given in (-1: none, halo_render_phase is); the frame's mode for
+the worker's draw hash; the thread's frame's end (at the present) */
+static BOOL a2_draw_handed(unsigned long kind, D3DPRIMITIVETYPE type, UINT start, UINT count, const WORD *indices);
+static int a2_replay_phase = -1;
+/* (the thread) the indices a draw reads, copied when it was handed over,
+in place of the game's buffer, which is then known by its address only (the
+index reuse); NULL: the game's */
+static const WORD *a2_index_source;
+static int a2_frame_mode(void);
+static void a2_frame_end(void);
 /* set by the render and texture stage state setters when they change a
 value: the split records' render and stage states are compared only when
 something changed since the last draw (the textures are compared at every
@@ -491,12 +585,32 @@ static void render_state_changed(unsigned long state)
 {
 	int bit = render_state_dirty_bit(state);
 
-	d3d_state_serial++;
 	device_state_dirty |= bit;
 	if (bit == STATE_DIRTY_MATERIAL)
 		material_log_note(state, D3D__RenderState[state]);
 }
-DWORD D3D__TextureState[D3DTSS_MAXSTAGES][D3DTSS_MAX];
+
+/* the game's copies of a render and a texture stage state set: a change
+counted (halo_d3d_state_serial: the game's own, so the serial it reads
+counts the states it set) */
+static void game_render_state_store(unsigned long state, DWORD value)
+{
+	if (game_render_state[state] != value)
+	{
+		d3d_state_serial++;
+		game_render_state[state] = value;
+	}
+}
+
+static void game_texture_state_store(DWORD stage, unsigned long type, DWORD value)
+{
+	if (stage < D3DTSS_MAXSTAGES && type < D3DTSS_MAX && game_texture_state[stage][type] != value)
+	{
+		d3d_state_serial++;
+		game_texture_state[stage][type] = value;
+	}
+}
+
 WORD *D3D__IndexData;
 BYTE D3D__StateBlockDirty[1024];
 
@@ -614,6 +728,10 @@ struct render_target_entry
 
 static struct render_target_entry *render_target_buckets[RENDER_TARGET_BUCKET_COUNT];
 static struct render_target_entry *render_targets;
+
+/* (the texture memo, bind_recorded_textures) bumped by every entry put into
+the table: an address no entry had is not a target until it is */
+static unsigned long render_target_table_serial __attribute__((aligned(4)));
 
 static struct render_target_entry **render_target_bucket(unsigned long data)
 {
@@ -802,6 +920,12 @@ static int device_sky_depth;
 
 void halo_d3d_sky_depth(int on)
 {
+	if (a2_logging())
+	{
+		*a2_reserve(A2_OP_SKY_DEPTH, 1) = on != 0;
+		return;
+	}
+	a2_sync();
 	device_sky_depth = on != 0;
 }
 
@@ -828,6 +952,16 @@ void halo_d3d_sky_box(const float *rectangle)
 
 void halo_d3d_scissor(const float *rectangle)
 {
+	if (a2_logging())
+	{
+		DWORD *op = a2_reserve(A2_OP_SCISSOR, 5);
+
+		op[0] = rectangle != NULL;
+		if (rectangle)
+			memcpy(op + 1, rectangle, 4 * sizeof(float));
+		return;
+	}
+	a2_sync();
 	device_scissor_on = rectangle != NULL;
 	if (rectangle)
 		memcpy(device_scissor, rectangle, sizeof(device_scissor));
@@ -938,6 +1072,7 @@ static unsigned long static_indices_base, static_indices_bytes;
 
 void halo_d3d_static_indices(const void *base, unsigned long bytes)
 {
+	a2_sync();
 	static_indices_base = base ? (unsigned long)base : 0;
 	static_indices_bytes = base ? bytes : 0;
 }
@@ -1409,6 +1544,7 @@ static struct render_target_entry *render_target_get_version(const D3DSurface *s
 	entry->last_used = device.frame + 1;
 	entry->next_in_bucket = *render_target_bucket(entry->target.data);
 	*render_target_bucket(entry->target.data) = entry;
+	__atomic_add_fetch(&render_target_table_serial, 1, __ATOMIC_RELEASE);
 	if (entry->id)
 		vgxm_debug_name_target(entry->id, render_target_name(surface->Data, version, width, height, depth));
 	return entry->id ? entry : NULL;
@@ -1525,6 +1661,7 @@ static void render_target_chain(struct render_target_entry *base, const struct x
 			render_targets = entry;
 			entry->next_in_bucket = *render_target_bucket(level_data);
 			*render_target_bucket(level_data) = entry;
+			__atomic_add_fetch(&render_target_table_serial, 1, __ATOMIC_RELEASE);
 		}
 		entry->id = ids[level];
 		entry->chain_levels = level ? -1 : (long)levels;
@@ -1816,6 +1953,14 @@ HRESULT WINAPI Direct3D_CreateDevice(UINT adapter, D3DDEVTYPE device_type, void 
 			D3D__TextureState[index][D3DTSS_MAXANISOTROPY] = 1;
 		}
 		viewport_update_constants();
+		/* (the game's copies as the recorder's) */
+		memcpy(game_render_state, D3D__RenderState, sizeof(D3D__RenderState));
+		memcpy(game_texture_state, D3D__TextureState, sizeof(D3D__TextureState));
+		memset(game_textures, 0, sizeof(game_textures));
+		memset(game_palettes, 0, sizeof(game_palettes));
+		memset(game_streams, 0, sizeof(game_streams));
+		game_vertex_shader = NULL;
+		game_base_vertex_index = 0;
 
 		if (!config_boolean("debug.null_renderer") && platform_video_initialize(width, height))
 			gpu_initialize();
@@ -1823,6 +1968,7 @@ HRESULT WINAPI Direct3D_CreateDevice(UINT adapter, D3DDEVTYPE device_type, void 
 			platform_log("Direct3D: running without the GPU (nothing is displayed)");
 		device.created = TRUE;
 		platform_renderer_map_unloaded = renderer_map_unloaded;
+		a2_configure();
 	}
 	*returned_device = device_pointer();
 	return S_OK;
@@ -1860,6 +2006,7 @@ void WINAPI D3DDevice_GetDeviceCaps(D3DCAPS8 *caps)
 
 void WINAPI D3DDevice_GetBackBuffer(INT back_buffer, D3DBACKBUFFER_TYPE type, D3DSurface **result)
 {
+	a2_sync();
 	(void)back_buffer;
 	(void)type;
 	device.back_buffer.Common++;
@@ -1868,6 +2015,7 @@ void WINAPI D3DDevice_GetBackBuffer(INT back_buffer, D3DBACKBUFFER_TYPE type, D3
 
 HRESULT WINAPI D3DDevice_GetDepthStencilSurface(D3DSurface **result)
 {
+	a2_sync();
 	*result = device.depth_stencil;
 	if (!*result)
 		return D3DERR_NOTFOUND;
@@ -1877,6 +2025,7 @@ HRESULT WINAPI D3DDevice_GetDepthStencilSurface(D3DSurface **result)
 
 void WINAPI D3DDevice_SetRenderTarget(D3DSurface *render_target, D3DSurface *depth_stencil)
 {
+	a2_sync();
 	if (trace_frame())
 		platform_log("set render target %08lx depth %08lx", render_target ? (unsigned long)render_target->Data : 0,
 			depth_stencil ? (unsigned long)depth_stencil->Data : 0);
@@ -1902,18 +2051,26 @@ void WINAPI D3DDevice_SetRenderTarget(D3DSurface *render_target, D3DSurface *dep
 
 void WINAPI D3DDevice_SetViewport(CONST D3DVIEWPORT8 *viewport)
 {
+	if (a2_logging())
+	{
+		memcpy(a2_reserve(A2_OP_VIEWPORT, (sizeof(*viewport) + 3) / 4), viewport, sizeof(*viewport));
+		return;
+	}
+	a2_sync();
 	device.viewport = *viewport;
 	viewport_update_constants();
 }
 
 void WINAPI D3DDevice_SetTransform(D3DTRANSFORMSTATETYPE state, CONST D3DMATRIX *matrix)
 {
+	a2_sync();
 	if ((unsigned long)state < D3DTS_MAX)
 		device.transforms[state] = *matrix;
 }
 
 void WINAPI D3DDevice_GetTransform(D3DTRANSFORMSTATETYPE state, D3DMATRIX *matrix)
 {
+	a2_sync();
 	if ((unsigned long)state < D3DTS_MAX)
 		*matrix = device.transforms[state];
 }
@@ -1923,6 +2080,7 @@ void WINAPI D3DDevice_SetSoftDisplayFilter(BOOL enable) { (void)enable; }
 
 void WINAPI D3DDevice_SetShaderConstantMode(D3DSHADERCONSTANTMODE mode)
 {
+	a2_sync();
 	device.shader_constant_mode = mode;
 	viewport_update_constants();
 }
@@ -1940,6 +2098,7 @@ void WINAPI D3DDevice_KickPushBuffer(void)
 
 void WINAPI D3DDevice_InsertCallback(D3DCALLBACKTYPE type, D3DCALLBACK callback, DWORD context)
 {
+	a2_sync();
 	(void)type;
 	if (callback)
 		callback(context);
@@ -1965,6 +2124,7 @@ which the tutorial script turns from red to green. */
 
 void WINAPI D3DDevice_BeginVisibilityTest(void)
 {
+	a2_sync();
 	if (device.visibility_test_active)
 		return;
 	device.visibility_test_active = TRUE;
@@ -1984,6 +2144,7 @@ unsigned long d3d8_visibility_test_number(void)
 
 HRESULT WINAPI D3DDevice_EndVisibilityTest(DWORD index)
 {
+	a2_sync();
 	if (!device.visibility_test_active)
 		return S_OK;
 	device.visibility_test_active = FALSE;
@@ -2009,6 +2170,7 @@ HRESULT WINAPI D3DDevice_EndVisibilityTest(DWORD index)
 
 HRESULT WINAPI D3DDevice_GetVisibilityTestResult(DWORD index, UINT *result, ULONGLONG *time_stamp)
 {
+	a2_sync();
 	unsigned long frame_number, slot, tried;
 	int ring;
 
@@ -2060,75 +2222,78 @@ simple states a frame on b30, each through this call) */
 static unsigned char simple_dirty_bit_of_method[0x800];
 static int simple_state_tables_made;
 
-void D3DFASTCALL D3DDevice_SetRenderState_Simple(DWORD method, DWORD value)
+static void simple_state_tables_make(void)
 {
-	/* (the inline D3DDevice_SetRenderState stores the value after this
-	call: what the table holds is still the old value) */
+	unsigned long state;
+
+	for (state = 0; state < D3DRS_SIMPLE_MAX; state++)
+	{
+		simple_state_of_method[(D3DSIMPLERENDERSTATEENCODE[state] - 0x40000UL) >> 2] = (unsigned char)(state + 1);
+		simple_dirty_bit_of_method[(D3DSIMPLERENDERSTATEENCODE[state] - 0x40000UL) >> 2] =
+			(unsigned char)render_state_dirty_bit(state);
+	}
+	simple_state_tables_made = 1;
+}
+
+/* (the recorder's part of D3DDevice_SetRenderState_Simple; the tables are
+made by then) */
+static void simple_state_record(DWORD method, DWORD value)
+{
 	unsigned long slot = (method - 0x40000UL) >> 2;
 
-	if (!simple_state_tables_made)
-	{
-		unsigned long state;
-
-		for (state = 0; state < D3DRS_SIMPLE_MAX; state++)
-		{
-			simple_state_of_method[(D3DSIMPLERENDERSTATEENCODE[state] - 0x40000UL) >> 2] = (unsigned char)(state + 1);
-			simple_dirty_bit_of_method[(D3DSIMPLERENDERSTATEENCODE[state] - 0x40000UL) >> 2] =
-				(unsigned char)render_state_dirty_bit(state);
-		}
-		simple_state_tables_made = 1;
-	}
 	if ((method & 3) || slot >= sizeof(simple_state_of_method) || !simple_state_of_method[slot])
 	{
-		d3d_state_serial++;
 		device_state_dirty = STATE_DIRTY_MATERIAL | STATE_DIRTY_VALUES;
 		material_log_overflow();
 	}
 	else if (D3D__RenderState[simple_state_of_method[slot] - 1] != value)
 	{
-		d3d_state_serial++;
 		device_state_dirty |= simple_dirty_bit_of_method[slot];
 		if (simple_dirty_bit_of_method[slot] == STATE_DIRTY_MATERIAL)
 			material_log_note(simple_state_of_method[slot] - 1UL, D3D__RenderState[simple_state_of_method[slot] - 1]);
+		/* (the recorder's copy: the inline setter's store after this call
+		is into the game's) */
+		D3D__RenderState[simple_state_of_method[slot] - 1] = value;
 	}
 }
 
-void D3DFASTCALL D3DDevice_SetRenderState_SimpleIndex(DWORD state, DWORD value)
+void D3DFASTCALL D3DDevice_SetRenderState_Simple(DWORD method, DWORD value)
 {
-	/* (D3DDevice_SetRenderState_Simple and the caller's store: the state
-	is a simple one, below D3DRS_SIMPLE_MAX) */
-	if (state < D3DRS_MAX && D3D__RenderState[state] != value)
+	/* (the inline D3DDevice_SetRenderState stores the value into the
+	game's copy after this call: what it holds is still the old value) */
+	unsigned long slot = (method - 0x40000UL) >> 2;
+
+	int logging = a2_logging();
+
+	if (!simple_state_tables_made)
+		simple_state_tables_make();
+	/* (a wait for the record thread first, should this call not be
+	handed over: the game's copies and the recorder's are then the same) */
+	if (!logging)
+		a2_sync();
+	if ((method & 3) || slot >= sizeof(simple_state_of_method) || !simple_state_of_method[slot])
+		d3d_state_serial++;
+	else if (game_render_state[simple_state_of_method[slot] - 1] != value)
+		d3d_state_serial++;
+	else if (logging)
 	{
-		render_state_changed(state);
-		D3D__RenderState[state] = value;
+		/* (no change: the recorder's copy, the same as the game's at this
+		point of the order, would not change either) */
+		return;
 	}
+	if (logging)
+	{
+		DWORD *op = a2_reserve(A2_OP_SIMPLE, 2);
+
+		op[0] = method;
+		op[1] = value;
+		return;
+	}
+	simple_state_record(method, value);
 }
 
-void D3DFASTCALL D3DDevice_SetRenderState_Deferred(D3DRENDERSTATETYPE state, DWORD value)
-{
-	if ((unsigned long)state < D3DRS_MAX)
-	{
-		if (D3D__RenderState[state] != value)
-			render_state_changed(state);
-		D3D__RenderState[state] = value;
-	}
-}
-
-void WINAPI D3DDevice_SetRenderState_ZBias(DWORD value);
-
-void WINAPI D3DDevice_SetRenderStateNotInline(D3DRENDERSTATETYPE state, DWORD value)
-{
-	if (state == D3DRS_ZBIAS)
-		D3DDevice_SetRenderState_ZBias(value);
-	else if ((unsigned long)state < D3DRS_MAX)
-	{
-		if (D3D__RenderState[state] != value)
-			render_state_changed(state);
-		D3D__RenderState[state] = value;
-	}
-}
-
-/* stores a render state, marking the state dirty if it changes */
+/* the recorder's copy of a render state set, marking the state dirty if it
+changes */
 static void render_state_store(unsigned long state, DWORD value)
 {
 	if (D3D__RenderState[state] != value)
@@ -2138,7 +2303,54 @@ static void render_state_store(unsigned long state, DWORD value)
 	}
 }
 
-void WINAPI D3DDevice_SetRenderState_ZBias(DWORD value)
+/* a render state set by the game: its copy, then the recorder's (here, or
+by the record thread) */
+static void render_state_set(unsigned long state, DWORD value)
+{
+	if (a2_logging())
+	{
+		DWORD *op;
+
+		/* (no change: none for the recorder's copy either, in order) */
+		if (game_render_state[state] == value)
+			return;
+		game_render_state_store(state, value);
+		op = a2_reserve(A2_OP_RENDER_STATE, 2);
+		op[0] = state;
+		op[1] = value;
+		return;
+	}
+	a2_sync();
+	game_render_state_store(state, value);
+	render_state_store(state, value);
+}
+
+void D3DFASTCALL D3DDevice_SetRenderState_SimpleIndex(DWORD state, DWORD value)
+{
+	/* (D3DDevice_SetRenderState_Simple and the caller's store: the state
+	is a simple one, below D3DRS_SIMPLE_MAX) */
+	if (state < D3DRS_MAX)
+		render_state_set(state, value);
+}
+
+void D3DFASTCALL D3DDevice_SetRenderState_Deferred(D3DRENDERSTATETYPE state, DWORD value)
+{
+	if ((unsigned long)state < D3DRS_MAX)
+		render_state_set(state, value);
+}
+
+void WINAPI D3DDevice_SetRenderState_ZBias(DWORD value);
+
+void WINAPI D3DDevice_SetRenderStateNotInline(D3DRENDERSTATETYPE state, DWORD value)
+{
+	if (state == D3DRS_ZBIAS)
+		D3DDevice_SetRenderState_ZBias(value);
+	else if ((unsigned long)state < D3DRS_MAX)
+		render_state_set(state, value);
+}
+
+/* the states D3DRS_ZBIAS stands for, into one copy or the other */
+static void zbias_store(DWORD value, void (*store)(unsigned long state, DWORD value))
 {
 	float offset = -(float)value;
 	float slope = offset * 0.25f;
@@ -2147,16 +2359,29 @@ void WINAPI D3DDevice_SetRenderState_ZBias(DWORD value)
 
 	memcpy(&slope_bits, &slope, sizeof(slope));
 	memcpy(&offset_bits, &offset, sizeof(offset));
-	render_state_store(D3DRS_POLYGONOFFSETZSLOPESCALE, slope_bits);
-	render_state_store(D3DRS_POLYGONOFFSETZOFFSET, offset_bits);
-	render_state_store(D3DRS_POINTOFFSETENABLE, enable);
-	render_state_store(D3DRS_WIREFRAMEOFFSETENABLE, enable);
-	render_state_store(D3DRS_SOLIDOFFSETENABLE, enable);
-	render_state_store(D3DRS_ZBIAS, value);
+	store(D3DRS_POLYGONOFFSETZSLOPESCALE, slope_bits);
+	store(D3DRS_POLYGONOFFSETZOFFSET, offset_bits);
+	store(D3DRS_POINTOFFSETENABLE, enable);
+	store(D3DRS_WIREFRAMEOFFSETENABLE, enable);
+	store(D3DRS_SOLIDOFFSETENABLE, enable);
+	store(D3DRS_ZBIAS, value);
+}
+
+void WINAPI D3DDevice_SetRenderState_ZBias(DWORD value)
+{
+	if (a2_logging())
+	{
+		zbias_store(value, game_render_state_store);
+		*a2_reserve(A2_OP_ZBIAS, 1) = value;
+		return;
+	}
+	a2_sync();
+	zbias_store(value, game_render_state_store);
+	zbias_store(value, render_state_store);
 }
 
 #define COMPLEX_RENDER_STATE(name, state) \
-	void WINAPI D3DDevice_SetRenderState_##name(DWORD value) { render_state_store(state, value); }
+	void WINAPI D3DDevice_SetRenderState_##name(DWORD value) { render_state_set(state, value); }
 
 COMPLEX_RENDER_STATE(PSTextureModes, D3DRS_PSTEXTUREMODES)
 COMPLEX_RENDER_STATE(VertexBlend, D3DRS_VERTEXBLEND)
@@ -2218,7 +2443,7 @@ static BOOL coordinates_wrapped(const DWORD *stage_state)
 		stage_state[D3DTSS_ADDRESSU] == D3DTADDRESS_WRAP && stage_state[D3DTSS_ADDRESSV] == D3DTADDRESS_WRAP;
 }
 
-static void texture_state_store(DWORD stage, unsigned long type, DWORD value);
+static void texture_state_set(DWORD stage, unsigned long type, DWORD value);
 
 void halo_d3d_texcoord_extent(long stage, float texels_per_unit)
 {
@@ -2234,18 +2459,18 @@ void halo_d3d_texcoord_extent(long stage, float texels_per_unit)
 	}
 	if (stage < 0 || stage >= D3DTSS_MAXSTAGES)
 		return;
-	texture_state_store((DWORD)stage, HALO_TSS_WRAP_COORDINATES,
+	texture_state_set((DWORD)stage, HALO_TSS_WRAP_COORDINATES,
 		threshold > 0.0f && texels_per_unit >= threshold && !wrap_coordinates_refused);
 }
 
-/* stores a texture stage state, marking the state dirty if it changes */
+/* the recorder's copy of a texture stage state set, marking the state
+dirty if it changes */
 static void texture_state_store(DWORD stage, unsigned long type, DWORD value)
 {
 	if (stage < D3DTSS_MAXSTAGES && type < D3DTSS_MAX && D3D__TextureState[stage][type] != value)
 	{
 		int bit = texture_state_dirty_bit(type);
 
-		d3d_state_serial++;
 		device_state_dirty |= bit;
 		if (bit == STATE_DIRTY_MATERIAL)
 			material_log_note(D3DRS_MAX + stage * D3DTSS_MAX + type, D3D__TextureState[stage][type]);
@@ -2253,29 +2478,50 @@ static void texture_state_store(DWORD stage, unsigned long type, DWORD value)
 	}
 }
 
+/* a texture stage state set by the game: its copy, then the recorder's */
+static void texture_state_set(DWORD stage, unsigned long type, DWORD value)
+{
+	if (a2_logging())
+	{
+		DWORD *op;
+
+		if (stage >= D3DTSS_MAXSTAGES || type >= D3DTSS_MAX || game_texture_state[stage][type] == value)
+			return;
+		game_texture_state_store(stage, type, value);
+		op = a2_reserve(A2_OP_TEXTURE_STATE, 3);
+		op[0] = stage;
+		op[1] = type;
+		op[2] = value;
+		return;
+	}
+	a2_sync();
+	game_texture_state_store(stage, type, value);
+	texture_state_store(stage, type, value);
+}
+
 void D3DFASTCALL D3DDevice_SetTextureState_Deferred(DWORD stage, D3DTEXTURESTAGESTATETYPE type, DWORD value)
 {
-	texture_state_store(stage, (unsigned long)type, value);
+	texture_state_set(stage, (unsigned long)type, value);
 }
 
 void WINAPI D3DDevice_SetTextureState_TexCoordIndex(DWORD stage, DWORD value)
 {
-	texture_state_store(stage, D3DTSS_TEXCOORDINDEX, value);
+	texture_state_set(stage, D3DTSS_TEXCOORDINDEX, value);
 }
 
 void WINAPI D3DDevice_SetTextureState_BorderColor(DWORD stage, DWORD value)
 {
-	texture_state_store(stage, D3DTSS_BORDERCOLOR, value);
+	texture_state_set(stage, D3DTSS_BORDERCOLOR, value);
 }
 
 void WINAPI D3DDevice_SetTextureState_ColorKeyColor(DWORD stage, DWORD value)
 {
-	texture_state_store(stage, D3DTSS_COLORKEYCOLOR, value);
+	texture_state_set(stage, D3DTSS_COLORKEYCOLOR, value);
 }
 
 void WINAPI D3DDevice_SetTextureState_BumpEnv(DWORD stage, D3DTEXTURESTAGESTATETYPE type, DWORD value)
 {
-	texture_state_store(stage, (unsigned long)type, value);
+	texture_state_set(stage, (unsigned long)type, value);
 }
 
 #ifdef HALO_CONSOLE_HOST_ART
@@ -2332,8 +2578,29 @@ void WINAPI D3DDevice_SetTexture(DWORD stage, D3DBaseTexture *texture)
 	/* (no dirty mark: the textures and their headers are compared at each
 	draw, so a texture whose header the game rewrites in place is seen) */
 	if (stage < D3DTSS_MAXSTAGES)
-		device.textures[stage] = texture;
+	{
+		if (a2_logging())
+		{
+			if (game_textures[stage] != texture)
+			{
+				DWORD *op;
+
+				game_textures[stage] = texture;
+				op = a2_reserve(A2_OP_TEXTURE, 2);
+				op[0] = stage;
+				op[1] = (DWORD)(size_t)texture;
+			}
+		}
+		else
+		{
+			a2_sync();
+			game_textures[stage] = texture;
+			device.textures[stage] = texture;
+		}
+	}
 #ifdef HALO_CONSOLE_HOST_ART
+	/* (the game's thread's work, in either case: the rows the game wrote
+	copied now) */
 	if (texture && texture->Data)
 		text_atlas_bound(texture->Data);
 #endif
@@ -2343,36 +2610,67 @@ void WINAPI D3DDevice_SetPalette(DWORD stage, D3DPalette *palette)
 {
 	/* (compared at each draw, as the textures) */
 	if (stage < D3DTSS_MAXSTAGES)
+	{
+		if (a2_logging())
+		{
+			DWORD *op;
+
+			if (game_palettes[stage] == palette)
+				return;
+			game_palettes[stage] = palette;
+			op = a2_reserve(A2_OP_PALETTE, 2);
+			op[0] = stage;
+			op[1] = (DWORD)(size_t)palette;
+			return;
+		}
+		a2_sync();
+		game_palettes[stage] = palette;
 		device.palettes[stage] = palette;
+	}
+}
+
+/* a pixel shader definition's states, into one copy or the other: a
+definition the same as what the states hold, field by field, is no change
+(the dirty flag is kept as it is); each state it changes is marked as its
+setter would */
+static void pixel_shader_store(const D3DPIXELSHADERDEF *definition, void (*store)(unsigned long state, DWORD value))
+{
+	unsigned long index;
+
+	for (index = 0; index < 8; index++)
+	{
+		store(D3DRS_PSALPHAINPUTS0 + index, definition->PSAlphaInputs[index]);
+		store(D3DRS_PSCONSTANT0_0 + index, definition->PSConstant0[index]);
+		store(D3DRS_PSCONSTANT1_0 + index, definition->PSConstant1[index]);
+		store(D3DRS_PSALPHAOUTPUTS0 + index, definition->PSAlphaOutputs[index]);
+		store(D3DRS_PSRGBINPUTS0 + index, definition->PSRGBInputs[index]);
+		store(D3DRS_PSRGBOUTPUTS0 + index, definition->PSRGBOutputs[index]);
+	}
+	store(D3DRS_PSFINALCOMBINERINPUTSABCD, definition->PSFinalCombinerInputsABCD);
+	store(D3DRS_PSFINALCOMBINERINPUTSEFG, definition->PSFinalCombinerInputsEFG);
+	store(D3DRS_PSCOMPAREMODE, definition->PSCompareMode);
+	store(D3DRS_PSFINALCOMBINERCONSTANT0, definition->PSFinalCombinerConstant0);
+	store(D3DRS_PSFINALCOMBINERCONSTANT1, definition->PSFinalCombinerConstant1);
+	store(D3DRS_PSCOMBINERCOUNT, definition->PSCombinerCount);
+	store(D3DRS_PSTEXTUREMODES, definition->PSTextureModes);
+	store(D3DRS_PSDOTMAPPING, definition->PSDotMapping);
+	store(D3DRS_PSINPUTTEXTURE, definition->PSInputTexture);
 }
 
 void WINAPI D3DDevice_SetPixelShaderProgram(D3DPIXELSHADERDEF *definition)
 {
-	/* (a definition the same as what the states hold, field by field, is
-	no change: the dirty flag is kept as it is; each state it changes is
-	marked as its setter would) */
-	unsigned long index;
-
 	if (!definition)
 		return;
-	for (index = 0; index < 8; index++)
+	if (a2_logging())
 	{
-		render_state_store(D3DRS_PSALPHAINPUTS0 + index, definition->PSAlphaInputs[index]);
-		render_state_store(D3DRS_PSCONSTANT0_0 + index, definition->PSConstant0[index]);
-		render_state_store(D3DRS_PSCONSTANT1_0 + index, definition->PSConstant1[index]);
-		render_state_store(D3DRS_PSALPHAOUTPUTS0 + index, definition->PSAlphaOutputs[index]);
-		render_state_store(D3DRS_PSRGBINPUTS0 + index, definition->PSRGBInputs[index]);
-		render_state_store(D3DRS_PSRGBOUTPUTS0 + index, definition->PSRGBOutputs[index]);
+		pixel_shader_store(definition, game_render_state_store);
+		/* (a copy: the game may change its definition after this call) */
+		memcpy(a2_reserve(A2_OP_PIXEL_SHADER, (sizeof(*definition) + 3) / 4), definition, sizeof(*definition));
+		return;
 	}
-	render_state_store(D3DRS_PSFINALCOMBINERINPUTSABCD, definition->PSFinalCombinerInputsABCD);
-	render_state_store(D3DRS_PSFINALCOMBINERINPUTSEFG, definition->PSFinalCombinerInputsEFG);
-	render_state_store(D3DRS_PSCOMPAREMODE, definition->PSCompareMode);
-	render_state_store(D3DRS_PSFINALCOMBINERCONSTANT0, definition->PSFinalCombinerConstant0);
-	render_state_store(D3DRS_PSFINALCOMBINERCONSTANT1, definition->PSFinalCombinerConstant1);
-	render_state_store(D3DRS_PSCOMBINERCOUNT, definition->PSCombinerCount);
-	render_state_store(D3DRS_PSTEXTUREMODES, definition->PSTextureModes);
-	render_state_store(D3DRS_PSDOTMAPPING, definition->PSDotMapping);
-	render_state_store(D3DRS_PSINPUTTEXTURE, definition->PSInputTexture);
+	a2_sync();
+	pixel_shader_store(definition, game_render_state_store);
+	pixel_shader_store(definition, render_state_store);
 }
 
 /* ---------- vertex shaders */
@@ -2465,9 +2763,11 @@ static void declaration_masks(const struct vertex_shader_object *declaration, un
 
 HRESULT WINAPI D3DDevice_CreateVertexShader(CONST DWORD *declaration, CONST DWORD *function, DWORD *handle, DWORD usage)
 {
-	struct vertex_shader_object *object = calloc(1, sizeof(*object));
+	struct vertex_shader_object *object;
 
 	(void)usage;
+	a2_sync();
+	object = calloc(1, sizeof(*object));
 	if (!object)
 		return E_OUTOFMEMORY;
 	object->signature = VERTEX_SHADER_SIGNATURE;
@@ -2521,7 +2821,8 @@ void WINAPI D3DDevice_DeleteVertexShader(DWORD handle)
 	(void)handle;
 }
 
-void WINAPI D3DDevice_SetVertexShader(DWORD handle)
+/* (the recorder's parts of the three below) */
+static void vertex_shader_set(DWORD handle)
 {
 	struct vertex_shader_object *object = vertex_shader_from_handle(handle);
 
@@ -2533,13 +2834,13 @@ void WINAPI D3DDevice_SetVertexShader(DWORD handle)
 	}
 }
 
-void WINAPI D3DDevice_LoadVertexShader(DWORD handle, DWORD address)
+static void vertex_shader_load(DWORD handle, DWORD address)
 {
 	if (address < VERTEX_PROGRAM_SLOTS)
 		device.program_slots[address] = vertex_shader_from_handle(handle);
 }
 
-void WINAPI D3DDevice_SelectVertexShader(DWORD handle, DWORD address)
+static void vertex_shader_select(DWORD handle, DWORD address)
 {
 	struct vertex_shader_object *object = vertex_shader_from_handle(handle);
 
@@ -2547,6 +2848,61 @@ void WINAPI D3DDevice_SelectVertexShader(DWORD handle, DWORD address)
 		device.vertex_shader = object;
 	if (address < VERTEX_PROGRAM_SLOTS)
 		device.program_address = address;
+}
+
+/* (a handle is an object made once and kept: vertex_shader_from_handle
+reads nothing that changes) */
+static void a2_vertex_shader_op(unsigned long kind, DWORD handle, DWORD address)
+{
+	DWORD *op = a2_reserve(kind, 2);
+
+	op[0] = handle;
+	op[1] = address;
+}
+
+void WINAPI D3DDevice_SetVertexShader(DWORD handle)
+{
+	struct vertex_shader_object *object = vertex_shader_from_handle(handle);
+	int logging = a2_logging();
+
+	if (!logging)
+		a2_sync();
+	if (object)
+		game_vertex_shader = object;
+	if (logging)
+	{
+		a2_vertex_shader_op(A2_OP_VERTEX_SHADER, handle, 0);
+		return;
+	}
+	vertex_shader_set(handle);
+}
+
+void WINAPI D3DDevice_LoadVertexShader(DWORD handle, DWORD address)
+{
+	if (a2_logging())
+	{
+		a2_vertex_shader_op(A2_OP_LOAD_VERTEX_SHADER, handle, address);
+		return;
+	}
+	a2_sync();
+	vertex_shader_load(handle, address);
+}
+
+void WINAPI D3DDevice_SelectVertexShader(DWORD handle, DWORD address)
+{
+	struct vertex_shader_object *object = vertex_shader_from_handle(handle);
+	int logging = a2_logging();
+
+	if (!logging)
+		a2_sync();
+	if (object)
+		game_vertex_shader = object;
+	if (logging)
+	{
+		a2_vertex_shader_op(A2_OP_SELECT_VERTEX_SHADER, handle, address);
+		return;
+	}
+	vertex_shader_select(handle, address);
 }
 
 void WINAPI D3DDevice_GetVertexShaderSize(DWORD handle, UINT *size)
@@ -2564,6 +2920,18 @@ void WINAPI D3DDevice_SetVertexShaderConstant(INT reg, CONST void *constant_data
 		return;
 	if (first + (long)constant_count > XGPU_VERTEX_CONSTANT_COUNT)
 		constant_count = XGPU_VERTEX_CONSTANT_COUNT - first;
+	if (a2_logging())
+	{
+		/* (the values copied: the game writes its arrays again for the
+		next object) */
+		DWORD *op = a2_reserve(A2_OP_CONSTANTS, 2 + constant_count * 4);
+
+		op[0] = (DWORD)first;
+		op[1] = constant_count;
+		memcpy(op + 2, constant_data, constant_count * 4 * sizeof(DWORD));
+		return;
+	}
+	a2_sync();
 	constants_store((unsigned long)first, constant_data, constant_count);
 }
 
@@ -3486,6 +3854,37 @@ static BOOL bind_recorded_targets(const struct record_targets *targets, unsigned
 
 /* the stages' textures, with their sampler state, and the texture scale the
 fragment uniforms need */
+/* The 60 fps plan's C1 (HALO_TEXTURE_MEMO=1, off by default): a stage
+whose texture words, palette, target copy and streaming are the last
+draw's on that stage, while no render target entry was added since, is not
+looked up again - neither in the render targets (it was none) nor in the
+texture cache's buckets: the cache's entry is taken back by
+vita_texture_memo_take, which makes the cache's own tests of it again.
+HALO_TEXTURE_MEMO_VERIFY=1 looks each one up as before as well, and counts
+any difference (logged with the frame statistics). */
+const struct vgxm_texture *vita_texture_memo_take(void *handle, unsigned long freed,
+	struct xgpu_texture_description *description);
+void *vita_texture_memo_candidate(unsigned long *freed);
+static int texture_memo_on = -1, texture_memo_verify, texture_memo_ab, texture_memo_frame_on = 1;
+/* (HALO_DRAW_PROFILE's sampled draws) the textures' time split: the render
+target lookups (or the memo), the texture cache's, the samplers' and the
+rest, per stage bound; the stages timed */
+static unsigned long long texture_fine_us[4];
+static unsigned long texture_fine_stages;
+static int worker_sampled;
+unsigned long long vita_host_time_us(void);
+#define TEXTURE_FINE(slot) do { if (worker_sampled) { unsigned long long now_ = vita_host_time_us(); \
+	texture_fine_us[slot] += now_ - fine_from; fine_from = now_; } } while (0)
+static unsigned long texture_memo_hits, texture_memo_lookups, texture_memo_mismatches;
+static struct
+{
+	DWORD header[5];
+	const D3DCOLOR *palette;
+	unsigned long version, target_serial, freed;
+	int streamed;
+	void *entry;
+} texture_memo[D3DTSS_MAXSTAGES];
+
 static void bind_recorded_textures(struct render_command *command, float texture_scale[4][4])
 {
 	/* per stage: the texture with its sampler state applied, reused while
@@ -3510,8 +3909,9 @@ static void bind_recorded_textures(struct render_command *command, float texture
 		const struct vgxm_texture *source = NULL;
 		struct xgpu_texture_description description;
 		struct render_target_entry *target;
-		unsigned long sampled_levels;
+		unsigned long sampled_levels, target_serial = 0;
 		DWORD *state = command->sampler_state[stage];
+		unsigned long long fine_from = 0;
 
 		texture_scale[stage][0] = texture_scale[stage][1] = 1.0f;
 		texture_scale[stage][2] = texture_scale[stage][3] = 1.0f;
@@ -3520,7 +3920,59 @@ static void bind_recorded_textures(struct render_command *command, float texture
 		command->key.volume_slices_log2[stage] = command->key.volume_width_log2[stage] = 0;
 		if (!command->texture_present[stage] || !header[1] || mode == 0 || mode == 0x04 || mode == 0x05 || mode == 0x11)
 			continue;
+		if (worker_sampled)
+		{
+			fine_from = vita_host_time_us();
+			texture_fine_stages++;
+		}
+		if (texture_memo_on < 0)
+		{
+			texture_memo_on = getenv("HALO_TEXTURE_MEMO") && atoi(getenv("HALO_TEXTURE_MEMO")) != 0;
+			texture_memo_verify = texture_memo_on && getenv("HALO_TEXTURE_MEMO_VERIFY") &&
+				atoi(getenv("HALO_TEXTURE_MEMO_VERIFY")) != 0;
+			/* (HALO_TEXTURE_MEMO_AB=n, a check: the memo used n frames, then
+			not for n, the worker's draw hash saying which) */
+			texture_memo_ab = texture_memo_on && getenv("HALO_TEXTURE_MEMO_AB") ? atoi(getenv("HALO_TEXTURE_MEMO_AB")) : 0;
+			if (texture_memo_on)
+				platform_log("texture memo: on%s (HALO_TEXTURE_MEMO)", texture_memo_verify ? ", each checked (VERIFY)" : "");
+		}
+		if (texture_memo_on && texture_memo_frame_on)
+		{
+			/* (the table's serial before the lookups below: an entry added
+			after them leaves the memo behind) */
+			target_serial = __atomic_load_n(&render_target_table_serial, __ATOMIC_ACQUIRE);
+			texture_memo_lookups++;
+			if (texture_memo[stage].entry && !memcmp(texture_memo[stage].header, header, sizeof(texture_memo[stage].header)) &&
+				texture_memo[stage].palette == command->palette[stage] &&
+				texture_memo[stage].version == command->texture_version[stage] &&
+				texture_memo[stage].streamed == !command->immediate &&
+				texture_memo[stage].target_serial == target_serial &&
+				(source = vita_texture_memo_take(texture_memo[stage].entry, texture_memo[stage].freed, &description)) != NULL)
+			{
+				texture_memo_hits++;
+				if (texture_memo_verify)
+				{
+					struct xgpu_texture_description checked;
+					const struct vgxm_texture *looked_up = NULL;
+
+					if (render_target_entry_find_version(header[1], command->texture_version[stage]) ||
+						render_target_entry_known(header[1]) ||
+						(looked_up = vita_texture_get(header, command->palette[stage], &checked, !command->immediate)) != source ||
+						memcmp(&checked, &description, sizeof(checked)))
+					{
+						if (texture_memo_mismatches++ < 16)
+							platform_log("texture memo verify: stage %d texture %08lx differs (memo %p, lookup %p)", stage,
+								(unsigned long)header[1], (const void *)source, (const void *)looked_up);
+					}
+				}
+				target = NULL;
+				TEXTURE_FINE(0);
+				goto memo_taken;
+			}
+			source = NULL;
+		}
 		target = render_target_entry_find_version(header[1], command->texture_version[stage]);
+		TEXTURE_FINE(0);
 		if (target && !target->drawn && !target->chain_levels)
 		{
 			/* a target nothing has been drawn into yet: its memory is the
@@ -3629,6 +4081,17 @@ static void bind_recorded_textures(struct render_command *command, float texture
 			effects - is whole at once, as the texture streaming waits for
 			theirs: a lower level stood in as blocks) */
 			source = vita_texture_get(header, command->palette[stage], &description, !command->immediate);
+			TEXTURE_FINE(1);
+			if (texture_memo_on && texture_memo_frame_on)
+			{
+				texture_memo[stage].entry = source ? vita_texture_memo_candidate(&texture_memo[stage].freed) : NULL;
+				memcpy(texture_memo[stage].header, header, sizeof(texture_memo[stage].header));
+				texture_memo[stage].palette = command->palette[stage];
+				texture_memo[stage].version = command->texture_version[stage];
+				texture_memo[stage].streamed = !command->immediate;
+				texture_memo[stage].target_serial = target_serial;
+			}
+memo_taken:
 			{
 				/* (experiment) HALO_LINEAR_SCALE_OFF=1: no 1/size scale for
 				linear textures that are not render targets */
@@ -3674,6 +4137,7 @@ static void bind_recorded_textures(struct render_command *command, float texture
 			memcpy(sampled_key[stage].state, state, sizeof(sampled_key[stage].state));
 			sampled_key[stage].levels = sampled_levels;
 		}
+		TEXTURE_FINE(2);
 		command->draw.textures[stage] = &sampled[stage];
 		command->key.sampler_type[stage] = description.cube_map ? _xgpu_sampler_cube :
 			description.depth > 1 ? _xgpu_sampler_3d : _xgpu_sampler_2d;
@@ -3692,8 +4156,13 @@ static void bind_recorded_textures(struct render_command *command, float texture
 		}
 	}
 	if (!command->skip)
+	{
+		unsigned long long fine_from = worker_sampled ? vita_host_time_us() : 0;
+
 		for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
 			vgxm_note_sampled_target(sampled_targets[stage]);
+		TEXTURE_FINE(3);
+	}
 }
 
 /* HALO_DRAW_PROFILE=1: where a draw's CPU goes, on the game thread (the
@@ -3708,7 +4177,7 @@ static unsigned long draw_profile_draws;
 
 /* HALO_DRAW_PROFILE=N: one draw in N is timed (each probe is a 0.7 us
 system call on the Vita: timing every draw doubled the record) */
-static int draw_sampled, worker_sampled;
+static int draw_sampled;
 static unsigned long draw_counter, worker_counter, worker_profile_draws;
 
 static int draw_profile_on(void)
@@ -4635,11 +5104,153 @@ static void fill_stats_draw(const struct render_command *command, const struct v
 		worker_color_entry ? worker_color_entry->id : 0, worker_depth_id);
 }
 
+/* ---------- the worker's draw hash (HALO_WORKER_HASH=1: a check, never for play)
+
+Each frame, a line with a hash of every draw the worker gives GXM, in its
+order, of what the GPU is given: the primitive, the indices (their values),
+the vertex streams (the address of memory the game never rewrites, else the
+bytes the indices reach), the vertex layout, the vertex uniforms and
+constant chunks and the fragment uniforms (their values), the textures
+(their GXM words), the programs and every render state; per pass group too
+(the models, the level, the decals, the transparents, the rest). Two
+settings that give the same hashes on the same frozen view gave the GPU the
+same frames. The record thread's mode of the frame is in the line
+(HALO_RECORD_THREAD_AB). */
+static int worker_hash_on = -1;
+static unsigned long worker_hash[5], worker_hash_draws[5];
+/* (the batching census, with the hash) draws whose every input but their
+indices is the draw's before them, into the same targets with no clear
+between (worker_hash_epoch): one draw of both index lists would draw the
+same, in the same order. Triangle lists, and strips (joined by degenerate
+triangles); per pass group */
+static unsigned long worker_hash_epoch, worker_merge_list[5], worker_merge_strip[5];
+static unsigned long worker_last_state, worker_last_epoch = ~0UL, worker_last_primitive, worker_last_slot;
+
+static unsigned long hash_add(unsigned long hash, const void *data, unsigned long bytes)
+{
+	const unsigned char *byte = (const unsigned char *)data;
+
+	while (bytes--)
+		hash = (hash ^ *byte++) * 16777619UL;
+	return hash;
+}
+
+#define HASH_FIELD(hash, field) hash_add(hash, &(field), sizeof(field))
+
+static void worker_hash_draw(const struct render_command *command, const struct vgxm_draw *draw)
+{
+	int group = direct_group(command->phase), slot = group ? direct_group_index(group) : 4;
+	unsigned long hash = 2166136261UL, index, low = 0xffff, high = 0, stream, chunk, indices_hash, state;
+	unsigned long color_id = worker_color_entry ? worker_color_entry->id : 0;
+
+	hash = HASH_FIELD(hash, draw->attribute_count);
+	hash = HASH_FIELD(hash, draw->stream_count);
+	hash = HASH_FIELD(hash, draw->primitive);
+	hash = HASH_FIELD(hash, draw->visibility_index);
+	hash = HASH_FIELD(hash, color_id);
+	hash = HASH_FIELD(hash, worker_depth_id);
+	indices_hash = 2166136261UL;
+	indices_hash = HASH_FIELD(indices_hash, draw->index_count);
+	if (draw->indices)
+	{
+		indices_hash = hash_add(indices_hash, draw->indices, draw->index_count * sizeof(unsigned short));
+		for (index = 0; index < draw->index_count; index++)
+		{
+			if (draw->indices[index] < low)
+				low = draw->indices[index];
+			if (draw->indices[index] > high)
+				high = draw->indices[index];
+		}
+	}
+	for (stream = 0; stream < draw->stream_count && stream < VGXM_STREAM_COUNT; stream++)
+	{
+		const unsigned char *data = (const unsigned char *)draw->streams[stream];
+
+		hash = HASH_FIELD(hash, draw->strides[stream]);
+		if (!data || memory_is_static(data, 1))
+			hash = HASH_FIELD(hash, data);
+		else if (low <= high)
+			hash = hash_add(hash, data + low * draw->strides[stream], (high - low + 1) * (draw->strides[stream] ? draw->strides[stream] : 16));
+	}
+	hash = hash_add(hash, draw->attributes, draw->attribute_count * sizeof(draw->attributes[0]));
+	if (draw->vertex_uniforms)
+		hash = hash_add(hash, draw->vertex_uniforms, VITA_VM_COUNT * 16);
+	for (chunk = 0; chunk < VITA_VC_CHUNKS; chunk++)
+	{
+		if (!draw->vertex_chunks[chunk])
+			continue;
+		hash = HASH_FIELD(hash, chunk);
+		hash = hash_add(hash, draw->vertex_chunks[chunk],
+			(chunk == VITA_VC_D ? draw->vertex_chunk_d_registers : chunk_end[chunk] - chunk_first[chunk]) * 16);
+	}
+	hash = hash_add(hash, draw->viewport_offset, sizeof(draw->viewport_offset));
+	hash = hash_add(hash, draw->viewport_scale, sizeof(draw->viewport_scale));
+	hash = hash_add(hash, draw->clip, sizeof(draw->clip));
+	hash = HASH_FIELD(hash, draw->vertex_shader);
+	hash = HASH_FIELD(hash, draw->fragment_shader);
+	if (draw->fragment_uniforms[0])
+		hash = hash_add(hash, draw->fragment_uniforms[0], VITA_FU_A_COUNT * 16);
+	if (draw->fragment_uniforms[1])
+		hash = hash_add(hash, draw->fragment_uniforms[1], (VITA_FU_COUNT - VITA_FU_A_COUNT) * 16);
+	for (index = 0; index < 4; index++)
+		if (draw->textures[index])
+			hash = hash_add(hash, draw->textures[index]->control, sizeof(draw->textures[index]->control));
+	hash = hash_add(hash, &draw->depth_test, offsetof(struct vgxm_draw, vertex_program_hash) + sizeof(draw->vertex_program_hash) -
+		offsetof(struct vgxm_draw, depth_test));
+	/* (the state: everything but the indices, and the vertices they reach
+	when the streams are copies) */
+	state = hash_add(hash, draw->streams, (draw->stream_count < VGXM_STREAM_COUNT ? draw->stream_count : VGXM_STREAM_COUNT) *
+		sizeof(draw->streams[0]));
+	if (worker_last_epoch == worker_hash_epoch && worker_last_state == state && worker_last_slot == (unsigned long)slot &&
+		worker_last_primitive == draw->primitive && !draw->visibility_index && command->segment_count <= 1)
+	{
+		if (draw->primitive == D3DPT_TRIANGLELIST)
+			worker_merge_list[slot]++;
+		else if (draw->primitive == D3DPT_TRIANGLESTRIP)
+			worker_merge_strip[slot]++;
+	}
+	worker_last_epoch = worker_hash_epoch;
+	worker_last_state = state;
+	worker_last_primitive = draw->primitive;
+	worker_last_slot = (unsigned long)slot;
+	hash = hash_add(hash, &indices_hash, sizeof(indices_hash));
+	worker_hash[slot] = (worker_hash[slot] ^ hash) * 16777619UL + hash;
+	worker_hash_draws[slot]++;
+}
+
+static void worker_hash_frame(const struct render_record *present)
+{
+	unsigned long all = 2166136261UL, draws = 0;
+	int slot;
+
+	for (slot = 0; slot < 5; slot++)
+	{
+		all = hash_add(all, &worker_hash[slot], sizeof(worker_hash[slot]));
+		draws += worker_hash_draws[slot];
+	}
+	platform_log("worker hash: frame %lu record-thread %d memo %d draws %lu hash %08lx | models %lu %08lx | level %lu %08lx | "
+		"decals %lu %08lx | transparents %lu %08lx | other %lu %08lx", present->present.frame, present->reserved[0],
+		texture_memo_on > 0 && texture_memo_frame_on, draws, all,
+		worker_hash_draws[0], worker_hash[0], worker_hash_draws[1], worker_hash[1], worker_hash_draws[2], worker_hash[2],
+		worker_hash_draws[3], worker_hash[3], worker_hash_draws[4], worker_hash[4]);
+	platform_log("worker batching census: frame %lu draws that could join the one before (lists+strips): models %lu+%lu, "
+		"level %lu+%lu, decals %lu+%lu, transparents %lu+%lu, other %lu+%lu", present->present.frame,
+		worker_merge_list[0], worker_merge_strip[0], worker_merge_list[1], worker_merge_strip[1], worker_merge_list[2],
+		worker_merge_strip[2], worker_merge_list[3], worker_merge_strip[3], worker_merge_list[4], worker_merge_strip[4]);
+	memset(worker_hash, 0, sizeof(worker_hash));
+	memset(worker_hash_draws, 0, sizeof(worker_hash_draws));
+	memset(worker_merge_list, 0, sizeof(worker_merge_list));
+	memset(worker_merge_strip, 0, sizeof(worker_merge_strip));
+	worker_hash_epoch++;
+}
+
 /* a draw to GXM, once per visibility test segment as recorded; without
 count_visibility the draw counts for no test (the first of a blend's two
 passes: blend_constant.h) */
 static void issue_draw(const struct render_command *command, struct vgxm_draw *draw, int count_visibility)
 {
+	if (worker_hash_on < 0)
+		worker_hash_on = getenv("HALO_WORKER_HASH") && atoi(getenv("HALO_WORKER_HASH")) != 0;
 	if (!count_visibility)
 		draw->visibility_index = 0;
 	if (command->segment_count > 1)
@@ -4656,6 +5267,8 @@ static void issue_draw(const struct render_command *command, struct vgxm_draw *d
 			draw->visibility_index = count_visibility ? command->segments[segment].visibility_index : 0;
 			if (halo_fill_stats_sampled())
 				fill_stats_draw(command, draw);
+			if (worker_hash_on)
+				worker_hash_draw(command, draw);
 			vgxm_draw(draw);
 		}
 		draw->indices = indices;
@@ -4666,6 +5279,8 @@ static void issue_draw(const struct render_command *command, struct vgxm_draw *d
 	{
 		if (halo_fill_stats_sampled())
 			fill_stats_draw(command, draw);
+		if (worker_hash_on)
+			worker_hash_draw(command, draw);
 		vgxm_draw(draw);
 	}
 }
@@ -5295,6 +5910,7 @@ static void execute_command(struct render_record *command)
 		break;
 	}
 	case _command_clear:
+		worker_hash_epoch++;
 		if (bind_recorded_targets(command->targets, command->color_version, &has_depth))
 		{
 			unsigned long flags = command->clear.flags;
@@ -5323,6 +5939,23 @@ static void execute_command(struct render_record *command)
 	case _command_present:
 	{
 		struct render_target_entry *back_buffer = command->targets->color_valid ? render_target_get(&command->targets->color_surface) : NULL;
+
+		if (worker_hash_on > 0)
+			worker_hash_frame(command);
+		if (texture_memo_ab > 0)
+		{
+			/* (the next frame's) */
+			texture_memo_frame_on = !(((command->present.frame + 1) / (unsigned long)texture_memo_ab) & 1);
+			if (!texture_memo_frame_on)
+				memset(texture_memo, 0, sizeof(texture_memo));
+		}
+		if (texture_memo_on > 0 && command->present.frame % 300 == 0 && texture_memo_lookups)
+		{
+			platform_log("texture memo (300 frames): %lu of %lu stage lookups taken from the memo (%.0f%%)%s%lu differences",
+				texture_memo_hits, texture_memo_lookups, 100.0 * texture_memo_hits / texture_memo_lookups,
+				texture_memo_verify ? ", verify: " : ", ", texture_memo_mismatches);
+			texture_memo_hits = texture_memo_lookups = 0;
+		}
 
 		if (halo_trace_active())
 			platform_log("trace: worker present %lu", command->present.frame);
@@ -5492,6 +6125,7 @@ command: exiting"). The worker is parked between two records (bounded wait:
 a draw takes well under a second), then the GPU is waited idle. */
 void vita_render_quiesce_for_exit(void)
 {
+	a2_sync();
 	unsigned long long from = vita_host_time_us();
 
 	if (!device.created)
@@ -6356,6 +6990,7 @@ level's geometry gone: a black screen on every section change on the
 hardware (#20), where the GPU is the frame's bottleneck. */
 void halo_render_wait_for_gpu(void)
 {
+	a2_sync();
 	unsigned long long started = vita_host_time_us();
 
 	if (worker_enabled > 0)
@@ -8384,7 +9019,7 @@ static struct render_record *record_draw(BOOL immediate)
 	record = command_begin(_command_draw);
 	if (!record)
 		return NULL;
-	record->phase = (signed char)halo_render_phase;
+	record->phase = (signed char)(a2_replay_phase >= 0 ? a2_replay_phase : halo_render_phase);
 	record->sky_depth = (unsigned char)device_sky_depth;
 	DRAW_FINE_ADD(0, profile_from);
 	/* (every field is set before it is read: the attribute and stream
@@ -9043,6 +9678,7 @@ static BOOL buffer_in_place(const void *buffer)
 
 void halo_d3d_buffer_in_place(const void *buffer, int in_place)
 {
+	a2_sync();
 	unsigned long slot, probe;
 
 	if (!buffer)
@@ -9079,17 +9715,54 @@ void halo_d3d_buffer_in_place(const void *buffer, int in_place)
 	}
 	/* (the current streams are copied until set again) */
 	for (slot = 0; slot < 16; slot++)
+	{
 		device.streams[slot].in_place = FALSE;
+		game_streams[slot].in_place = FALSE;
+	}
 	layer_leave();
 }
 
 void WINAPI D3DDevice_SetStreamSource(UINT stream_number, D3DVertexBuffer *stream_data, UINT stride)
 {
+	int logging = a2_logging();
+	DWORD data;
+	BOOL in_place;
+
 	if (stream_number >= 16)
 		return;
-	device.streams[stream_number].data = stream_data ? stream_data->Data : 0;
+	if (!logging)
+		a2_sync();
+	/* (the buffer's data address and in-place mark taken now: the table of
+	in-place buffers changes only between handed-over passes,
+	halo_d3d_buffer_in_place waiting for the record thread) */
+	data = stream_data ? stream_data->Data : 0;
+	in_place = buffer_in_place(stream_data);
+	if (logging)
+	{
+		DWORD *op;
+
+		/* (no change: none for the recorder's either, in order) */
+		if (game_streams[stream_number].data == data && game_streams[stream_number].stride == stride &&
+			game_streams[stream_number].in_place == in_place)
+		{
+			return;
+		}
+		game_streams[stream_number].data = data;
+		game_streams[stream_number].stride = stride;
+		game_streams[stream_number].in_place = in_place;
+		op = a2_reserve(A2_OP_STREAM, 4);
+		op[0] = stream_number;
+		op[1] = data;
+		op[2] = stride;
+		op[3] = (DWORD)in_place;
+		return;
+	}
+	game_streams[stream_number].data = data;
+	game_streams[stream_number].stride = stride;
+	game_streams[stream_number].in_place = in_place;
+	device.streams[stream_number].data = data;
 	device.streams[stream_number].stride = stride;
-	device.streams[stream_number].in_place = buffer_in_place(stream_data);
+	device.streams[stream_number].in_place = in_place;
 }
 
 /* (port) the stream draws that follow take input register reg from stream
@@ -9099,6 +9772,7 @@ each decal's colour per vertex this way (rasterizer_xbox_decals.c). The
 program reads the same values, from its vertices instead of its uniforms */
 void halo_d3d_stream_attribute(long reg, long stream)
 {
+	a2_sync();
 	if (reg < 0 || reg >= XGPU_VERTEX_ATTRIBUTE_COUNT || stream < 0 || stream >= 16)
 		reg = -1;
 	device.extra_attribute_reg = reg;
@@ -9121,7 +9795,17 @@ static void declaration_masks(const struct vertex_shader_object *declaration, un
 
 void WINAPI D3DDevice_SetIndices(D3DIndexBuffer *index_data, UINT base_vertex_index)
 {
-	device.base_vertex_index = base_vertex_index;
+	if (a2_logging())
+	{
+		game_base_vertex_index = base_vertex_index;
+		*a2_reserve(A2_OP_INDICES, 1) = base_vertex_index;
+	}
+	else
+	{
+		a2_sync();
+		game_base_vertex_index = base_vertex_index;
+		device.base_vertex_index = base_vertex_index;
+	}
 	/* (Warthog) the buffer's data as the game linked it, moved to where the
 	window is (HALO_WINDOW_REBASE) */
 	D3D__IndexData = index_data ? (WORD *)xbox_pointer(index_data->Data) : NULL;
@@ -9158,6 +9842,9 @@ static void draw_vertices(D3DPRIMITIVETYPE primitive_type, UINT start_vertex, UI
 
 void WINAPI D3DDevice_DrawVertices(D3DPRIMITIVETYPE primitive_type, UINT start_vertex, UINT vertex_count)
 {
+	if (a2_logging() && a2_draw_handed(A2_OP_DRAW, primitive_type, start_vertex, vertex_count, NULL))
+		return;
+	a2_sync();
 	layer_enter();
 	draw_vertices(primitive_type, start_vertex, vertex_count);
 	layer_leave();
@@ -9218,13 +9905,23 @@ static unsigned long index_reuse_mismatches;
 
 void halo_d3d_indices_tracked(const void *base, unsigned long bytes)
 {
+	if (a2_logging())
+	{
+		DWORD *op = a2_reserve(A2_OP_INDICES_TRACKED, 2);
+
+		op[0] = (DWORD)(size_t)base;
+		op[1] = bytes;
+		return;
+	}
+	a2_sync();
 	index_tracked_base = (const unsigned char *)base;
 	index_tracked_bytes = base ? bytes : 0;
 	index_reuse_used = 0;
 	index_reuse_epoch++;
 }
 
-void halo_d3d_indices_written(const void *data, unsigned long bytes)
+/* (the recorder's part of halo_d3d_indices_written) */
+static void indices_written_record(const void *data, unsigned long bytes)
 {
 	const unsigned char *from = (const unsigned char *)data, *to = from + bytes;
 	unsigned long index;
@@ -9236,6 +9933,20 @@ void halo_d3d_indices_written(const void *data, unsigned long bytes)
 		if (index_reuse_entries[index].copy && start < to && start + index_reuse_entries[index].count * sizeof(WORD) > from)
 			index_reuse_entries[index].copy = NULL;
 	}
+}
+
+void halo_d3d_indices_written(const void *data, unsigned long bytes)
+{
+	if (a2_logging())
+	{
+		DWORD *op = a2_reserve(A2_OP_INDICES_WRITTEN, 2);
+
+		op[0] = (DWORD)(size_t)data;
+		op[1] = bytes;
+		return;
+	}
+	a2_sync();
+	indices_written_record(data, bytes);
 }
 
 /* the frame's next ring: the copies are forgotten */
@@ -9276,7 +9987,8 @@ static const unsigned short *index_reuse_find(const WORD *indices, unsigned long
 	{
 		return NULL;
 	}
-	if (index_reuse_verify && memcmp(index_reuse_entries[entry].copy, indices, count * sizeof(WORD)))
+	if (index_reuse_verify && memcmp(index_reuse_entries[entry].copy, a2_index_source ? a2_index_source : indices,
+		count * sizeof(WORD)))
 	{
 		if (index_reuse_mismatches++ < 16)
 			platform_log("index reuse: the copy of %lu indices at %p differs from them (frame %lu)", count, (const void *)indices,
@@ -9340,6 +10052,8 @@ static void draw_indexed_vertices(D3DPRIMITIVETYPE primitive_type, UINT vertex_c
 	unsigned long minimum, maximum, stream;
 	BOOL streams_static = TRUE;
 	struct vertex_shader_object *declaration;
+	/* (the indices' values: the record thread's copy, or the game's) */
+	const WORD *index_source = a2_index_source ? a2_index_source : index_data;
 
 	unsigned long long profile_from;
 
@@ -9372,7 +10086,7 @@ static void draw_indexed_vertices(D3DPRIMITIVETYPE primitive_type, UINT vertex_c
 	}
 	else
 	{
-		index_extent(index_data, vertex_count, &minimum, &maximum);
+		index_extent(index_source, vertex_count, &minimum, &maximum);
 		if (!setup_streams(command, device.base_vertex_index + minimum, maximum - minimum + 1))
 			return;
 		for (stream = 0; stream < command->stream_count; stream++)
@@ -9382,7 +10096,7 @@ static void draw_indexed_vertices(D3DPRIMITIVETYPE primitive_type, UINT vertex_c
 	{
 		unsigned long primitive;
 
-		command->draw.indices = converted_indices(primitive_type, index_data, vertex_count, &command->draw.index_count, &primitive);
+		command->draw.indices = converted_indices(primitive_type, index_source, vertex_count, &command->draw.index_count, &primitive);
 		if (!command->draw.indices)
 			return;
 		command->primitive = (unsigned char)primitive;
@@ -9401,7 +10115,7 @@ static void draw_indexed_vertices(D3DPRIMITIVETYPE primitive_type, UINT vertex_c
 		}
 		else
 		{
-			command->draw.indices = ring_copy(index_data, vertex_count * sizeof(WORD));
+			command->draw.indices = ring_copy(index_source, vertex_count * sizeof(WORD));
 			stats.copied_indices += vertex_count * sizeof(WORD);
 			if (gpu_stats_on > 0)
 				index_census(index_data, vertex_count);
@@ -9417,6 +10131,9 @@ static void draw_indexed_vertices(D3DPRIMITIVETYPE primitive_type, UINT vertex_c
 
 void WINAPI D3DDevice_DrawIndexedVertices(D3DPRIMITIVETYPE primitive_type, UINT vertex_count, CONST WORD *index_data)
 {
+	if (a2_logging() && a2_draw_handed(A2_OP_DRAW_INDEXED, primitive_type, 0, vertex_count, index_data))
+		return;
+	a2_sync();
 	layer_enter();
 	draw_indexed_vertices(primitive_type, vertex_count, index_data);
 	layer_leave();
@@ -9445,6 +10162,7 @@ static unsigned long immediate_input_mask(const struct vertex_shader_object *pro
 
 void WINAPI D3DDevice_Begin(D3DPRIMITIVETYPE primitive_type)
 {
+	a2_sync();
 	unsigned long mask, count = 0;
 
 	device.immediate_active = TRUE;
@@ -9681,6 +10399,7 @@ static void immediate_end(void)
 
 void WINAPI D3DDevice_End(void)
 {
+	a2_sync();
 	layer_enter();
 	immediate_end();
 	layer_leave();
@@ -9711,24 +10430,43 @@ static void set_attribute(INT reg, float a, float b, float c, float d)
 		immediate_emit();
 }
 
+/* an input register's value set by the game: handed over outside Begin and
+End (an immediate draw's vertices are made here, Begin having waited) */
+static void attribute_set(INT reg, float a, float b, float c, float d)
+{
+	if (!device.immediate_active && a2_logging())
+	{
+		DWORD *op = a2_reserve(A2_OP_ATTRIBUTE, 5);
+
+		op[0] = (DWORD)reg;
+		memcpy(&op[1], &a, sizeof(a));
+		memcpy(&op[2], &b, sizeof(b));
+		memcpy(&op[3], &c, sizeof(c));
+		memcpy(&op[4], &d, sizeof(d));
+		return;
+	}
+	a2_sync();
+	set_attribute(reg, a, b, c, d);
+}
+
 void WINAPI D3DDevice_SetVertexData2f(INT reg, FLOAT a, FLOAT b)
 {
-	set_attribute(reg, a, b, 0.0f, 1.0f);
+	attribute_set(reg, a, b, 0.0f, 1.0f);
 }
 
 void WINAPI D3DDevice_SetVertexData4f(INT reg, FLOAT a, FLOAT b, FLOAT c, FLOAT d)
 {
-	set_attribute(reg, a, b, c, d);
+	attribute_set(reg, a, b, c, d);
 }
 
 void WINAPI D3DDevice_SetVertexData2s(INT reg, SHORT a, SHORT b)
 {
-	set_attribute(reg, (float)a, (float)b, 0.0f, 1.0f);
+	attribute_set(reg, (float)a, (float)b, 0.0f, 1.0f);
 }
 
 void WINAPI D3DDevice_SetVertexData4ub(INT reg, BYTE a, BYTE b, BYTE c, BYTE d)
 {
-	set_attribute(reg, a / 255.0f, b / 255.0f, c / 255.0f, d / 255.0f);
+	attribute_set(reg, a / 255.0f, b / 255.0f, c / 255.0f, d / 255.0f);
 }
 
 void WINAPI D3DDevice_SetVertexDataColor(INT reg, D3DCOLOR color)
@@ -9736,7 +10474,7 @@ void WINAPI D3DDevice_SetVertexDataColor(INT reg, D3DCOLOR color)
 	float value[4];
 
 	color_to_vec4(color, value);
-	set_attribute(reg, value[0], value[1], value[2], value[3]);
+	attribute_set(reg, value[0], value[1], value[2], value[3]);
 }
 
 /* ---------- the movies
@@ -9777,6 +10515,7 @@ static void movie_wait_idle(void)
 
 void halo_d3d_movie_release(void)
 {
+	a2_sync();
 	movie.draw_pending = 0;
 	if (!movie.base)
 		return;
@@ -9791,6 +10530,7 @@ void halo_d3d_movie_release(void)
 
 void *halo_d3d_movie_buffer(unsigned long width, unsigned long height, long *pitch, int cdram_first)
 {
+	a2_sync();
 	if (!device.gpu_ready || !width || !height || width > 2048 || height > 2048)
 		return NULL;
 	if (!movie.base || movie.width != width || movie.height != height || movie.cdram_first != cdram_first)
@@ -9832,6 +10572,7 @@ void *halo_d3d_movie_buffer(unsigned long width, unsigned long height, long *pit
 
 void halo_d3d_movie_buffer_done(void)
 {
+	a2_sync();
 	if (!movie.base || movie.writing < 0)
 		return;
 	movie.latest = movie.writing;
@@ -9841,6 +10582,7 @@ void halo_d3d_movie_buffer_done(void)
 
 int halo_d3d_movie_draw(float left, float top, float right, float bottom)
 {
+	a2_sync();
 	if (!device.gpu_ready || !movie.base || movie.latest < 0)
 		return 0;
 	movie.rect[0] = left;
@@ -9917,6 +10659,7 @@ static unsigned long interface_frame = (unsigned long)-1;
 
 void halo_d3d_interface_begin(void)
 {
+	a2_sync();
 	struct render_record *command;
 
 	if (!device.gpu_ready || interface_frame == device.frame || !sharp_interface_enabled())
@@ -9985,6 +10728,7 @@ static void clear(DWORD count, CONST D3DRECT *rectangles, DWORD flags, D3DCOLOR 
 
 void WINAPI D3DDevice_Clear(DWORD count, CONST D3DRECT *rectangles, DWORD flags, D3DCOLOR color, float z, DWORD stencil)
 {
+	a2_sync();
 	layer_enter();
 	clear(count, rectangles, flags, color, z, stencil);
 	layer_leave();
@@ -10127,6 +10871,7 @@ int halo_trace_active(void)
 void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destination_rectangle,
 	void *unused, void *unused2)
 {
+	a2_sync();
 	static long screenshot_every = -1;
 
 	(void)source_rectangle;
@@ -10246,6 +10991,9 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 				command->present.still = menu_still_present_wanted();
 			}
 			command->present.frame = device.frame;
+			/* (the worker's draw hash names the frames the record thread
+			recorded passes of) */
+			command->reserved[0] = (unsigned char)(a2_frame_mode() != 0);
 			frames_requested++;
 			command_commit(command);
 			wait_stats_report();
@@ -10273,6 +11021,7 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 		last_recorded_target = 0;
 	}
 	device.frame++;
+	a2_frame_end();
 	/* (Warthog) the host's watchdog counts the presents (vita_main.c) */
 	{
 		extern volatile unsigned long vita_presented_frames;
@@ -10359,6 +11108,11 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 		worker_profile_draws = 0;
 		platform_log("record fine (us/draw): begin %.1f key-clear %.1f stages %.1f fu-gather %.1f fu-build %.1f",
 			draw_fine_us[0] * per, draw_fine_us[1] * per, draw_fine_us[2] * per, draw_fine_us[3] * per, draw_fine_us[4] * per);
+		platform_log("texture fine (us/draw, timed draws): targets/memo %.2f texture cache %.2f sampler %.2f scene waits %.2f; "
+			"%.2f stages a draw", texture_fine_us[0] * worker_per, texture_fine_us[1] * worker_per,
+			texture_fine_us[2] * worker_per, texture_fine_us[3] * worker_per, texture_fine_stages * worker_per);
+		memset(texture_fine_us, 0, sizeof(texture_fine_us));
+		texture_fine_stages = 0;
 		memset(draw_fine_us, 0, sizeof(draw_fine_us));
 		memset(draw_profile_us, 0, sizeof(draw_profile_us));
 		draw_profile_draws = 0;
@@ -10478,5 +11232,559 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 
 HRESULT WINAPI D3DDevice_PersistDisplay(void)
 {
+	a2_sync();
 	return S_OK;
+}
+
+/* ---------- the record thread (the 60 fps plan's A2: HALO_RECORD_THREAD)
+
+The game's thread spends about 16 us of each draw in this device making its
+record (the state blocks, the constants' snapshots, the streams, the target
+versions, the ring entry), ~5 ms of the b30 fight's ~300 model draws a
+frame, while the third core (the tick's) has room at 60 frames a second. A
+pass HALO_RECORD_THREAD names is recorded there instead: the game's thread
+hands each call over as it comes - a few words into a log, the vertex
+constants and pixel shader definitions copied, a draw with its textures'
+headers as they are now - and the record thread replays them in the same
+order through the same code (the recorder's half of each setter, then the
+draw), so the records, and so the frames, are the ones the game's thread
+would have made. The game's thread keeps its own copies of what it reads
+back (the render and texture stage states and their change serial: the
+game's thread's half of each setter) and of what it checks a draw against.
+
+Anything else that touches the recorder's state - a target, a clear, a
+visibility test, Begin and End, the present, any call outside the named
+passes - first waits for the thread to finish what it was handed
+(a2_sync), then runs on the game's thread as before. A draw whose vertices
+or indices are not memory the game never rewrites (the tag cache, in-place
+buffers) is not handed over either (the thread would read them later, after
+the game may have written them): it waits and records itself, as do the
+draws of halo_d3d_stream_attribute's extra register (the decals' batches).
+A texture header the game rewrote between a draw and its recording (the
+texture cache reusing a slot) is put back as it was for that draw; a
+palette's is counted.
+
+HALO_RECORD_THREAD=<mask> names the passes as HALO_DIRECT does: 1 the
+models (render_objects), 2 the level, 4 the decals, 8 the transparents; 0,
+the default, none. HALO_RECORD_THREAD_CORE (0-2, default 2: the tick's) and
+HALO_RECORD_THREAD_PRIORITY (64-191, default 150: before the tick's 160,
+so the thread's short bursts are not held behind a whole tick) place it.
+HALO_RECORD_THREAD_AB=n (a check, not for play): the passes are handed over
+for n frames, then recorded on the game's thread for n, and so on, the
+worker's draw hash (HALO_WORKER_HASH) saying which frames were which: on a
+frozen view (HALO_FREEZE_AT_TICK) every frame's hash is the same if the
+thread records what the game's thread did. HALO_RECORD_THREAD_VERIFY=1:
+after each wait for the thread, the game's copies of the states, textures,
+palettes, streams and vertex shader are compared with the recorder's
+(equal once the thread is done) and any difference counted and logged. */
+#define A2_LOG_WORDS (256UL * 1024)
+#define A2_WAKE_DRAWS 8
+#define A2_DRAW_WORDS (5 + D3DTSS_MAXSTAGES * 6)
+/* (the most indices a draw's copy in the log may have) */
+#define A2_COPIED_INDICES_MAXIMUM 16384
+#define A2_REPORT_FRAMES 300
+
+static int a2_mask = -1, a2_ab_frames, a2_verify;
+static DWORD *a2_log;
+/* the words written (the game's thread's), published to the thread, and
+done (the thread's): positions that only grow */
+static unsigned long a2_written;
+static waiter_aligned_ulong a2_head, a2_tail;
+static unsigned long a2_draws_since_wake;
+static unsigned long a2_published_ops(void)
+{
+	return __atomic_load_n(&a2_head, __ATOMIC_SEQ_CST);
+}
+static unsigned long a2_done_ops(void)
+{
+	return __atomic_load_n(&a2_tail, __ATOMIC_SEQ_CST);
+}
+static struct worker_waiter a2_thread_waiter = { 0, -1, "the record thread", a2_published_ops, 0, 0, 0, 0, 0 };
+static struct worker_waiter a2_game_waiter = { 0, -1, "the game's thread (record thread)", a2_done_ops, 0, 0, 0, 0, 0 };
+/* (the game's thread's, reported every A2_REPORT_FRAMES presents) */
+static struct
+{
+	unsigned long ops, draws, syncs, sync_waits, sync_wait_us, room_waits, room_wait_us, frames;
+	unsigned long refused_declaration, refused_extra, refused_indices, refused_streams, refused_count, copied_indices;
+	unsigned long verify_checks, verify_mismatches;
+} a2_stats;
+/* (the thread's) */
+static unsigned long a2_header_restores, a2_palette_changes, a2_thread_draws;
+
+static void a2_thread_main(void *unused);
+
+static void a2_configure(void)
+{
+	const char *setting = getenv("HALO_RECORD_THREAD"), *ab = getenv("HALO_RECORD_THREAD_AB");
+	const char *verify = getenv("HALO_RECORD_THREAD_VERIFY"), *core_setting = getenv("HALO_RECORD_THREAD_CORE");
+	const char *priority_setting = getenv("HALO_RECORD_THREAD_PRIORITY");
+	int core = core_setting ? atoi(core_setting) : 2, priority = priority_setting ? atoi(priority_setting) : 150;
+
+	a2_mask = setting ? (int)strtol(setting, NULL, 0) & 15 : 0;
+	a2_ab_frames = ab ? atoi(ab) : 0;
+	a2_verify = verify && atoi(verify) != 0;
+	if (!a2_mask)
+		return;
+	if (core < 0 || core > 2)
+		core = 2;
+	if (priority < 64 || priority > 191)
+		priority = 150;
+	a2_log = lasting_alloc(A2_LOG_WORDS * sizeof(DWORD), "record thread log");
+	if (!a2_log)
+	{
+		platform_log("record thread: no memory for its log: off");
+		a2_mask = 0;
+		return;
+	}
+	waiter_initialize(&a2_thread_waiter, "halo record thread");
+	waiter_initialize(&a2_game_waiter, "halo record game");
+	if (vita_host_thread_start_priority("halo record thread", a2_thread_main, NULL, core, priority) < 0)
+	{
+		platform_log("record thread: cannot start it: off");
+		a2_mask = 0;
+		return;
+	}
+	a2_mask_now = a2_mask;
+	platform_log("record thread: on for%s%s%s%s (HALO_RECORD_THREAD=%d), core %d, priority %d, log %lu KB%s%s",
+		(a2_mask & DIRECT_MODELS) ? " models" : "", (a2_mask & DIRECT_STRUCTURE) ? " level" : "",
+		(a2_mask & DIRECT_DECALS) ? " decals" : "", (a2_mask & DIRECT_TRANSPARENTS) ? " transparents" : "", a2_mask,
+		core, priority, A2_LOG_WORDS * sizeof(DWORD) / 1024, a2_ab_frames ? ", alternating with the game's thread (AB)" : "",
+		a2_verify ? ", copies verified" : "");
+}
+
+static int a2_frame_mode(void)
+{
+	return a2_mask_now;
+}
+
+static void a2_publish(void)
+{
+	if (__atomic_load_n(&a2_head, __ATOMIC_RELAXED) != a2_written)
+		__atomic_store_n(&a2_head, a2_written, __ATOMIC_RELEASE);
+}
+
+static void a2_wake_thread(void)
+{
+	a2_draws_since_wake = 0;
+	waiter_wake(&a2_thread_waiter);
+}
+
+/* the thread has done everything up to `position` (the game's waits) */
+static int a2_done_to(unsigned long position)
+{
+	return (long)(__atomic_load_n(&a2_tail, __ATOMIC_SEQ_CST) - position) >= 0;
+}
+
+/* until the thread has done `position`: a short spin, then asleep; the
+waited time counted (us) */
+static unsigned long a2_wait_done(unsigned long position)
+{
+	unsigned long long from;
+	unsigned long spins = 0;
+
+	if (a2_done_to(position))
+		return 0;
+	from = vita_host_time_us();
+	a2_publish();
+	a2_wake_thread();
+	while (!a2_done_to(position))
+	{
+		if (++spins < 400)
+			continue;
+		waiter_sleep(&a2_game_waiter, a2_done_to, position);
+	}
+	return (unsigned long)(vita_host_time_us() - from);
+}
+
+static void a2_verify_copies(void)
+{
+	int stage, mismatch = 0;
+
+	a2_stats.verify_checks++;
+	if (memcmp(game_render_state, D3D__RenderState, sizeof(D3D__RenderState)))
+		mismatch |= 1;
+	if (memcmp(game_texture_state, D3D__TextureState, sizeof(D3D__TextureState)))
+		mismatch |= 2;
+	for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
+	{
+		if (game_textures[stage] != device.textures[stage])
+			mismatch |= 4;
+		if (game_palettes[stage] != device.palettes[stage])
+			mismatch |= 8;
+	}
+	for (stage = 0; stage < 16; stage++)
+	{
+		if (game_streams[stage].data != device.streams[stage].data || game_streams[stage].stride != device.streams[stage].stride ||
+			game_streams[stage].in_place != device.streams[stage].in_place)
+		{
+			mismatch |= 16;
+		}
+	}
+	if (game_vertex_shader && game_vertex_shader != device.vertex_shader)
+		mismatch |= 32;
+	if (game_base_vertex_index != device.base_vertex_index)
+		mismatch |= 64;
+	if (mismatch && a2_stats.verify_mismatches++ < 16)
+	{
+		unsigned long index;
+
+		for (index = 0; index < D3DRS_MAX; index++)
+			if (game_render_state[index] != D3D__RenderState[index])
+			{
+				platform_log("record thread verify: render state %lu game %08lx recorder %08lx", index,
+					(unsigned long)game_render_state[index], (unsigned long)D3D__RenderState[index]);
+				break;
+			}
+		platform_log("record thread verify: the game's copies differ from the recorder's (mask %02x) at frame %lu, phase %d",
+			mismatch, device.frame, halo_render_phase);
+	}
+}
+
+static void a2_sync(void)
+{
+	if (a2_written == __atomic_load_n(&a2_tail, __ATOMIC_ACQUIRE))
+		return;
+	a2_stats.syncs++;
+	{
+		unsigned long waited = a2_wait_done(a2_written);
+
+		if (waited)
+		{
+			a2_stats.sync_waits++;
+			a2_stats.sync_wait_us += waited;
+		}
+	}
+	/* (what the thread wrote seen: its release of the position, acquired) */
+	__atomic_thread_fence(__ATOMIC_ACQUIRE);
+	if (a2_verify)
+		a2_verify_copies();
+}
+
+/* room for an operation of `words` words after its header, made by waiting
+for the thread when the log is full, and the earlier operations published */
+static DWORD *a2_reserve(unsigned long op, unsigned long words)
+{
+	unsigned long total = words + 1, position = a2_written % A2_LOG_WORDS, skip = 0;
+	DWORD *entry;
+
+	a2_publish();
+	if (position + total > A2_LOG_WORDS)
+		skip = A2_LOG_WORDS - position;
+	if (a2_written + skip + total - __atomic_load_n(&a2_tail, __ATOMIC_ACQUIRE) > A2_LOG_WORDS)
+	{
+		unsigned long waited = a2_wait_done(a2_written + skip + total - A2_LOG_WORDS);
+
+		a2_stats.room_waits++;
+		a2_stats.room_wait_us += waited;
+	}
+	if (skip)
+	{
+		a2_log[position] = A2_OP_WRAP;
+		a2_written += skip;
+		position = 0;
+	}
+	entry = &a2_log[position];
+	entry[0] = (DWORD)(op | (words << 8));
+	a2_written += total;
+	a2_stats.ops++;
+	return entry + 1;
+}
+
+/* the game's thread's check of a draw: its vertices (as setup_streams
+reads them) and indices memory the game never rewrites; then handed over
+with the pass and the textures' headers and palettes as they are now */
+static BOOL a2_draw_handed(unsigned long kind, D3DPRIMITIVETYPE type, UINT start, UINT count, const WORD *indices)
+{
+	const struct vertex_shader_object *declaration = game_vertex_shader;
+	unsigned long first, vertices, index;
+	int stage;
+	DWORD *op;
+
+	if (!declaration)
+	{
+		a2_stats.refused_declaration++;
+		return FALSE;
+	}
+	/* (written only by halo_d3d_stream_attribute, which waits: read here
+	safely) */
+	if (device.extra_attribute_reg >= 0)
+	{
+		a2_stats.refused_extra++;
+		return FALSE;
+	}
+	if (!count || count > 65536)
+	{
+		a2_stats.refused_count++;
+		return FALSE;
+	}
+	if (kind == A2_OP_DRAW_INDEXED)
+	{
+		if (!indices)
+		{
+			a2_stats.refused_indices++;
+			return FALSE;
+		}
+		/* (indices the game rewrites - the structure's dynamic triangles -
+		go over as a copy) */
+		if (!memory_is_static(indices, count * sizeof(WORD)))
+		{
+			if (count > A2_COPIED_INDICES_MAXIMUM)
+			{
+				a2_stats.refused_indices++;
+				return FALSE;
+			}
+			kind = A2_OP_DRAW_INDEXED_COPY;
+		}
+		first = game_base_vertex_index;
+		vertices = 1;
+	}
+	else
+	{
+		first = start;
+		vertices = count;
+	}
+	for (index = 0; index < declaration->element_count; index++)
+	{
+		const struct vertex_element *element = &declaration->elements[index];
+		unsigned long stream = element->stream, stride = game_streams[stream].stride, bytes;
+		const unsigned char *base;
+
+		if (element->type == D3DVSDT_NONE || !game_streams[stream].data || game_streams[stream].in_place)
+			continue;
+		base = (const unsigned char *)PLATFORM_PHYSICAL_TO_VIRTUAL(game_streams[stream].data);
+		bytes = stride ? stride * vertices : 64;
+		if (!memory_is_static(base, 1) || !memory_is_static(base + first * stride, bytes))
+		{
+			a2_stats.refused_streams++;
+			return FALSE;
+		}
+	}
+	op = a2_reserve(kind, A2_DRAW_WORDS + (kind == A2_OP_DRAW_INDEXED_COPY ? (count + 1) / 2 : 0));
+	op[0] = (DWORD)halo_render_phase;
+	op[1] = (DWORD)type;
+	op[2] = start;
+	op[3] = count;
+	op[4] = (DWORD)(size_t)indices;
+	for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
+	{
+		DWORD *snapshot = &op[5 + stage * 6];
+
+		if (game_textures[stage])
+			memcpy(snapshot, game_textures[stage], 5 * sizeof(DWORD));
+		else
+			memset(snapshot, 0, 5 * sizeof(DWORD));
+		snapshot[5] = game_palettes[stage] ? game_palettes[stage]->Data : 0;
+	}
+	if (kind == A2_OP_DRAW_INDEXED_COPY)
+	{
+		memcpy(op + A2_DRAW_WORDS, indices, count * sizeof(WORD));
+		a2_stats.copied_indices += count;
+	}
+	a2_stats.draws++;
+	a2_publish();
+	if (++a2_draws_since_wake >= A2_WAKE_DRAWS)
+		a2_wake_thread();
+	return TRUE;
+}
+
+/* (the thread) a draw replayed: the textures' headers as the game's thread
+saw them, the pass it was given in */
+static void a2_replay_draw(unsigned long kind, const DWORD *op)
+{
+	static DWORD restored[D3DTSS_MAXSTAGES][8] __attribute__((aligned(16)));
+	D3DBaseTexture *original[D3DTSS_MAXSTAGES];
+	int stage;
+
+	for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
+	{
+		const DWORD *snapshot = &op[5 + stage * 6];
+
+		original[stage] = device.textures[stage];
+		if (original[stage] && memcmp(original[stage], snapshot, 5 * sizeof(DWORD)))
+		{
+			memcpy(restored[stage], snapshot, 5 * sizeof(DWORD));
+			device.textures[stage] = (D3DBaseTexture *)restored[stage];
+			if (a2_header_restores++ < 8)
+				platform_log("record thread: stage %d's texture header changed after its draw was handed over (%08lx -> %08lx): "
+					"recorded as it was", stage, (unsigned long)snapshot[1], (unsigned long)original[stage]->Data);
+		}
+		if (device.palettes[stage] && device.palettes[stage]->Data != snapshot[5] && a2_palette_changes++ < 8)
+			platform_log("record thread: stage %d's palette data changed after its draw was handed over", stage);
+	}
+	a2_replay_phase = (int)op[0];
+	if (kind == A2_OP_DRAW_INDEXED_COPY)
+	{
+		a2_index_source = (const WORD *)(op + A2_DRAW_WORDS);
+		draw_indexed_vertices((D3DPRIMITIVETYPE)op[1], op[3], (const WORD *)(size_t)op[4]);
+		a2_index_source = NULL;
+	}
+	else if (kind == A2_OP_DRAW_INDEXED)
+		draw_indexed_vertices((D3DPRIMITIVETYPE)op[1], op[3], (const WORD *)(size_t)op[4]);
+	else
+		draw_vertices((D3DPRIMITIVETYPE)op[1], op[2], op[3]);
+	a2_replay_phase = -1;
+	for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
+		device.textures[stage] = original[stage];
+	a2_thread_draws++;
+}
+
+/* (the thread) one operation at `position`; the next one's position */
+static unsigned long a2_replay(unsigned long position)
+{
+	const DWORD *entry = &a2_log[position % A2_LOG_WORDS];
+	unsigned long kind = entry[0] & 0xff, words = entry[0] >> 8;
+	const DWORD *op = entry + 1;
+
+	switch (kind)
+	{
+	case A2_OP_WRAP:
+		return position + (A2_LOG_WORDS - position % A2_LOG_WORDS);
+	case A2_OP_SIMPLE:
+		simple_state_record(op[0], op[1]);
+		break;
+	case A2_OP_RENDER_STATE:
+		render_state_store(op[0], op[1]);
+		break;
+	case A2_OP_ZBIAS:
+		zbias_store(op[0], render_state_store);
+		break;
+	case A2_OP_TEXTURE_STATE:
+		texture_state_store(op[0], op[1], op[2]);
+		break;
+	case A2_OP_TEXTURE:
+		device.textures[op[0]] = (D3DBaseTexture *)(size_t)op[1];
+		break;
+	case A2_OP_PALETTE:
+		device.palettes[op[0]] = (D3DPalette *)(size_t)op[1];
+		break;
+	case A2_OP_PIXEL_SHADER:
+		pixel_shader_store((const D3DPIXELSHADERDEF *)op, render_state_store);
+		break;
+	case A2_OP_VERTEX_SHADER:
+		vertex_shader_set(op[0]);
+		break;
+	case A2_OP_LOAD_VERTEX_SHADER:
+		vertex_shader_load(op[0], op[1]);
+		break;
+	case A2_OP_SELECT_VERTEX_SHADER:
+		vertex_shader_select(op[0], op[1]);
+		break;
+	case A2_OP_CONSTANTS:
+		constants_store(op[0], op + 2, op[1]);
+		break;
+	case A2_OP_STREAM:
+		device.streams[op[0]].data = op[1];
+		device.streams[op[0]].stride = op[2];
+		device.streams[op[0]].in_place = (BOOL)op[3];
+		break;
+	case A2_OP_INDICES:
+		device.base_vertex_index = op[0];
+		break;
+	case A2_OP_ATTRIBUTE:
+	{
+		float value[4];
+
+		memcpy(value, op + 1, sizeof(value));
+		set_attribute((INT)op[0], value[0], value[1], value[2], value[3]);
+		break;
+	}
+	case A2_OP_VIEWPORT:
+		memcpy(&device.viewport, op, sizeof(device.viewport));
+		viewport_update_constants();
+		break;
+	case A2_OP_DRAW_INDEXED:
+	case A2_OP_DRAW_INDEXED_COPY:
+	case A2_OP_DRAW:
+		a2_replay_draw(kind, op);
+		break;
+	case A2_OP_SKY_DEPTH:
+		device_sky_depth = (int)op[0];
+		break;
+	case A2_OP_SCISSOR:
+		device_scissor_on = (int)op[0];
+		if (device_scissor_on)
+			memcpy(device_scissor, op + 1, sizeof(device_scissor));
+		break;
+	case A2_OP_INDICES_TRACKED:
+		index_tracked_base = (const unsigned char *)(size_t)op[0];
+		index_tracked_bytes = op[0] ? op[1] : 0;
+		index_reuse_used = 0;
+		index_reuse_epoch++;
+		break;
+	case A2_OP_INDICES_WRITTEN:
+		indices_written_record((const void *)(size_t)op[0], op[1]);
+		break;
+	default:
+		platform_log("record thread: unknown operation %lu at %lu", kind, position);
+		break;
+	}
+	return position + 1 + words;
+}
+
+static int a2_ops_waiting(unsigned long position)
+{
+	return __atomic_load_n(&a2_head, __ATOMIC_SEQ_CST) != position;
+}
+
+static void a2_thread_main(void *unused)
+{
+	unsigned long position = 0;
+
+	(void)unused;
+#ifdef HALO_VITA
+	vita_host_thread_watch("record thread");
+#endif
+	for (;;)
+	{
+		unsigned long head = __atomic_load_n(&a2_head, __ATOMIC_ACQUIRE), spins = 0;
+
+		while (head == position)
+		{
+			if (++spins >= 400)
+			{
+				waiter_sleep(&a2_thread_waiter, a2_ops_waiting, position);
+				spins = 0;
+			}
+			head = __atomic_load_n(&a2_head, __ATOMIC_ACQUIRE);
+		}
+		while (position != head)
+			position = a2_replay(position);
+		__atomic_store_n(&a2_tail, position, __ATOMIC_RELEASE);
+		waiter_wake(&a2_game_waiter);
+	}
+}
+
+/* (the present, after its wait for the thread) the next frame's mode, and
+the report */
+static void a2_frame_end(void)
+{
+	if (a2_mask <= 0)
+		return;
+	a2_sync();
+	if (a2_verify)
+		a2_verify_copies();
+	if (a2_ab_frames > 0)
+		a2_mask_now = (device.frame / (unsigned long)a2_ab_frames) & 1 ? 0 : a2_mask;
+	if (++a2_stats.frames >= A2_REPORT_FRAMES)
+	{
+		unsigned long frames = a2_stats.frames;
+
+		platform_log("record thread (per frame, %lu frames): %lu draws handed over (%lu recorded by the thread, %lu indices "
+			"copied), %lu operations; recorded on the game's thread: %lu for their vertices, %lu indices, %lu extra register, "
+			"%lu no declaration, %lu counts; %lu waits for the thread (%lu not done yet, %.2f ms), %lu for log room "
+			"(%.2f ms); headers put back %lu, palettes changed %lu; verify %lu checks, %lu differences",
+			frames, a2_stats.draws / frames, a2_thread_draws / frames, a2_stats.copied_indices / frames, a2_stats.ops / frames, a2_stats.refused_streams / frames,
+			a2_stats.refused_indices / frames, a2_stats.refused_extra / frames, a2_stats.refused_declaration / frames,
+			a2_stats.refused_count / frames, a2_stats.syncs / frames, a2_stats.sync_waits / frames,
+			a2_stats.sync_wait_us / 1000.0 / frames, a2_stats.room_waits / frames, a2_stats.room_wait_us / 1000.0 / frames,
+			a2_header_restores, a2_palette_changes, a2_stats.verify_checks, a2_stats.verify_mismatches);
+		{
+			unsigned long checks = a2_stats.verify_checks, mismatches = a2_stats.verify_mismatches;
+
+			memset(&a2_stats, 0, sizeof(a2_stats));
+			a2_stats.verify_checks = checks;
+			a2_stats.verify_mismatches = mismatches;
+		}
+		a2_thread_draws = 0;
+	}
 }
