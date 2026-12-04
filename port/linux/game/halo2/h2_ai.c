@@ -3494,6 +3494,48 @@ BSP's pathfinding data: scenario machines 0xA8 (0x48: palette 0, position
 8), machine palette 0xB0 (0x28: reference 0), a machine tag's pathfinding
 policy 0x130 (1 sectors); a structure BSP's pathfinding data 0xC4, its
 object refs 0x30 (0x1C: flags 0, nodes 0x14 - 4 each: frame index 0) */
+/* a structure BSP read for the AI: MCC's BSPs are tags; the Xbox's are each
+read from their own range of the map to the same addresses
+(h2_cache_structure_load), so the readers load each in turn and the one
+selected before is selected again at the end (as h2_sound.c's). Read as
+tags alone, the Xbox's BSPs gave the AI no reference frames - 01a's
+Johnson, placed in the tram elevator's frame, stood at its offset from the
+world's origin, fell into the shaft and out of the world - and no sectors.
+HALO_H2_XBOX_NO_BSP_AI=1: as before (none on the Xbox) */
+#include "h2_map_source.h"
+
+static long ai_structure_bsps_begin(struct h2_cache *cache)
+{
+	return h2_map_source_has(cache, _h2_map_feature_bsps_as_tags) ? NONE : h2_cache_structure_selected(cache);
+}
+
+static boolean ai_structure_bsp(struct h2_cache *cache, long index, struct h2_cache_tag *bsp)
+{
+	if (!h2_map_source_has(cache, _h2_map_feature_bsps_as_tags))
+	{
+		unsigned long address = 0, lightmap;
+		char why[H2_CACHE_WHY_SIZE];
+
+		if (getenv("HALO_H2_XBOX_NO_BSP_AI") || !h2_cache_structure_load(cache, index, &address, &lightmap, why, sizeof(why)) || !address)
+			return FALSE;
+		memset(bsp, 0, sizeof(*bsp));
+		bsp->address = address;
+		return TRUE;
+	}
+	return h2_cache_tag_get(cache, h2_cache_structure_tag(cache, index), bsp);
+}
+
+static void ai_structure_bsps_end(struct h2_cache *cache, long selected)
+{
+	if (selected != NONE && !h2_map_source_has(cache, _h2_map_feature_bsps_as_tags))
+	{
+		unsigned long address, lightmap;
+		char why[H2_CACHE_WHY_SIZE];
+
+		h2_cache_structure_load(cache, selected, &address, &lightmap, why, sizeof(why));
+	}
+}
+
 H2_ALIGN static void frames_read(struct h2_cache *cache, unsigned long scenario)
 {
 	enum { MAXIMUM_MOBILE = 64 };
@@ -3531,7 +3573,7 @@ H2_ALIGN static void frames_read(struct h2_cache *cache, unsigned long scenario)
 		unsigned long data, refs;
 		short m = 0;
 
-		if (!h2_cache_tag_get(cache, h2_cache_structure_tag(cache, b), &bsp) ||
+		if (!ai_structure_bsp(cache, b, &bsp) ||
 			!h2_cache_block(cache, bsp.address + 0xC4, 0x38, &data_count, &data) || data_count < 1 ||
 			!h2_cache_block(cache, data + 0x30, 0x1C, &ref_count, &refs))
 		{
@@ -4144,7 +4186,12 @@ H2_ALIGN void h2_ai_map_loaded(
 	}
 	variants_read(cache);
 	dialogue_read(cache);
-	frames_read(cache, scenario.address);
+	{
+		long selected = ai_structure_bsps_begin(cache);
+
+		frames_read(cache, scenario.address);
+		ai_structure_bsps_end(cache, selected);
+	}
 	deck_read(cache, scenario.address);
 	zone_positions_read(cache, scenario.address);
 	/* (each weapon's AI scariness: h2_ai_scary_target_retreat) */
@@ -4182,7 +4229,12 @@ H2_ALIGN void h2_ai_map_loaded(
 		platform_log("h2 ai: %s: player scariness %.2f, berserking actor %.2f, %d weapons' AI scariness", map_name,
 			rt.player_scariness, rt.berserk_scariness, (int)rt.weapon_scariness_count);
 	}
-	nav_read(cache);
+	{
+		long selected = ai_structure_bsps_begin(cache);
+
+		nav_read(cache);
+		ai_structure_bsps_end(cache, selected);
+	}
 	flood_read(cache);
 	flood_feign_read(cache);
 	/* the styles (Halo 2's behaviour switches): the scenario's style palette (0x150, tag references) for the orders'
@@ -13921,7 +13973,7 @@ H2_ALIGN static void nav_read(struct h2_cache *cache)
 		unsigned long data, sectors, links, vertices;
 		struct rt_nav *n;
 
-		if (!h2_cache_tag_get(cache, h2_cache_structure_tag(cache, b), &bsp) ||
+		if (!ai_structure_bsp(cache, b, &bsp) ||
 			!h2_cache_block(cache, bsp.address + 0xC4, 0x38, &data_count, &data) || data_count < 1 ||
 			!h2_cache_block(cache, data, 8, &sector_count, &sectors) ||
 			!h2_cache_block(cache, data + 8, 0x10, &link_count, &links) ||
