@@ -144,14 +144,14 @@ enum
 	H3M_FRAME_WIDTH = 1152,
 	H3M_FRAME_HEIGHT = 640,
 	H3M_MAXIMUM_BITMAPS = 40,
-	H3M_MAXIMUM_TEXTS = 24,
+	H3M_MAXIMUM_TEXTS = 64,
 	H3M_MAXIMUM_LISTS = 3,
 	H3M_MAXIMUM_ROWS = 16,
-	H3M_MAXIMUM_TEXTURES = 48,
+	H3M_MAXIMUM_TEXTURES = 96,
 	H3M_MAXIMUM_SEQUENCES = 12,
 	H3M_MAXIMUM_STRINGS = 4400,
 	H3M_MAXIMUM_CAMERAS = 32,
-	H3M_MAXIMUM_ANIMATIONS = 96,
+	H3M_MAXIMUM_ANIMATIONS = 320,
 	H3M_MAXIMUM_COLLECTIONS = 64,
 	H3M_MAXIMUM_KEYS = 8,
 	H3M_MAXIMUM_PICTURES = 24,
@@ -160,6 +160,10 @@ enum
 	H3M_REPEAT_MS = 150,
 	H3M_STICK_PUSH = 20000,
 	H3M_CAMERA_IN_MS = 1500,
+	/* (a screen left is drawn this long, its transition out: the black curtain's - black_fade's -
+	"transition from" ends at 360 ms; the scene is changed under it, at its darkest) */
+	H3M_LEAVE_MS = 360,
+	H3M_SCENE_SWAP_MS = 240,
 	H3M_CAMERA_LEG_MS = 14000,
 };
 
@@ -186,6 +190,9 @@ enum
 	_h3m_screen_lobby_campaign,
 	/* (the matchmaking lobby: shown - its Earth, its rows -, matchmaking itself not offered) */
 	_h3m_screen_lobby_matchmaking,
+	/* (the game controls' BUTTON LAYOUT and STICK LAYOUT: the controller's picture and its labels) */
+	_h3m_screen_settings_button,
+	_h3m_screen_settings_stick,
 	NUMBER_OF_H3M_SCREENS
 };
 
@@ -207,6 +214,8 @@ static char const *const h3m_screen_tags[NUMBER_OF_H3M_SCREENS] =
 	"ui\\halox\\pregame_lobby\\pregame_lobby_theater",
 	"ui\\halox\\pregame_lobby\\pregame_lobby_campaign",
 	"ui\\halox\\pregame_lobby\\pregame_lobby_matchmaking",
+	"ui\\halox\\start_menu\\panes\\settings_controls_button\\start_menu_settings_controls_button",
+	"ui\\halox\\start_menu\\panes\\settings_controls_thumbstick\\start_menu_settings_controls_thumbstick",
 };
 
 /* the settings pane's sidebar (its datasource sidebar_items: each row's name, its description's) */
@@ -246,6 +255,18 @@ enum
 	H3M_PANE_ROWS = 8,
 };
 
+/* each sub-pane's rows' values as a new profile has them (the strings' names in the pane's own
+strings; NULL: a row without one). This port keeps none of Halo 3's settings: the defaults are
+shown, as the 360's pane shows them in its second column - a STAND-IN for the profile's */
+static char const *const h3m_settings_values[H3M_PANES][H3M_PANE_ROWS] =
+{
+	{ NULL },
+	{ "look_inversion_normal", "2", "button_layout_standard", "joystick_layout_standard", "look_centering_off", "crouch_lock_on", NULL },
+	{ NULL },
+	{ "voice_mute_off", "voice_matchmaking_all", "voice_proximity_speaker", NULL },
+	{ "display_subtitles_auto", NULL },
+};
+
 /* a settings pane's rows (the pane: its screen less _h3m_screen_settings), NULL if not one */
 static char const *const (*pane_rows(short screen, short *count))[2]
 {
@@ -263,15 +284,21 @@ static char const *const (*pane_rows(short screen, short *count))[2]
 
 /* each screen's group shown of those initially hidden (group flag 3), and its legend (bkey) */
 static char const *const h3m_screen_groups[NUMBER_OF_H3M_SCREENS] = { NULL, NULL, NULL, NULL, "gametype_image", "map_image", "*", "*", "*",
-	"*", "*", NULL, NULL, NULL, NULL, NULL };
+	"*", "*", NULL, NULL, NULL, NULL, NULL, "*", "*" };
 static char const *const h3m_screen_legends[NUMBER_OF_H3M_SCREENS] =
 {
-	"main_menu_offline", "a_select_b_back", "a_select_b_back", "pregame_lobby_offline", "a_select_b_cancel", "a_select_b_cancel",
-	"a_select_b_back", "a_select_b_back", "a_select_b_back", "a_select_b_back", "a_select_b_back", NULL,
+	"main_menu_online", "a_select_b_back", "a_select_b_back", "pregame_lobby_offline", "a_select_b_cancel", "a_select_b_cancel",
+	"a_select_b_back", "a_select_b_done", "a_select_b_done", "a_select_b_done", "a_select_b_done", NULL,
 	"pregame_lobby_offline", "pregame_lobby_offline", "pregame_lobby_offline", "pregame_lobby_offline",
+	"a_confirm_b_cancel", "a_confirm_b_cancel",
 };
 
 /* (a lobby: its header, status, roster and the scene's screen effect) */
+/* (a screen drawn over the one under it, which stays: the lobbies' selections) */
+#define H3M_IS_PANE(s) (((s) >= _h3m_screen_settings && (s) < _h3m_screen_settings + H3M_PANES) || (s) == _h3m_screen_settings_button || \
+	(s) == _h3m_screen_settings_stick)
+#define H3M_IS_OVERLAY(s) ((s) == _h3m_screen_selection || (s) == _h3m_screen_selection_map || (s) == _h3m_screen_difficulty || \
+	(s) == _h3m_screen_level)
 #define H3M_IS_LOBBY(s) ((s) == _h3m_screen_lobby || (s) == _h3m_screen_lobby_forge || (s) == _h3m_screen_lobby_theater || \
 	(s) == _h3m_screen_lobby_campaign || (s) == _h3m_screen_lobby_matchmaking)
 
@@ -306,9 +333,13 @@ static char const *const h3m_games[][4] =
 shows it without Xbox LIVE, not offered), whether each is offered here, and each one's scene
 camera points (scnr 0x43C: the item's own, "<name>_in" it flies in from, "<path>_02".."_04" it
 drifts through) */
-static char const *const h3m_main_items[] = { "campaign", "matchmaking", "multiplayer", "mapeditor", "theater" };
-static short const h3m_main_rows[] = { 1, 2, 3, 4, 5 };
-static boolean const h3m_main_offered[] = { TRUE, TRUE, TRUE, TRUE, TRUE };
+static char const *const h3m_main_items[] = { "start_new_campaign", "campaign", "matchmaking", "multiplayer", "mapeditor", "theater" };
+static short const h3m_main_rows[] = { 0, 1, 2, 3, 4, 5 };
+static boolean const h3m_main_offered[] = { TRUE, TRUE, TRUE, TRUE, TRUE, TRUE };
+/* (the list's first row, START SOLO GAME - RESUME SOLO GAME once a campaign is saved, which this
+port's Halo 3 mode does not keep yet -: the campaign's chosen mission at once, alone. The rows
+after it are the scenes', H3M_MAIN_FIRST on: the focus starts on CAMPAIGN, as the 360 captures) */
+enum { H3M_MAIN_FIRST = 1 };
 static char const *const h3m_main_cameras[][3] =
 {
 	{ "campaign", "campaign_in", "campaign_path" }, { "matchmaking", "matchmaking_in", "mm_path" },
@@ -337,6 +368,8 @@ struct h3m_texture
 {
 	long tag;
 	struct bitmap_data *bitmap;
+	/* (a lit glass's - the lists' selection bar -: its light, drawn added over its darkening: textures_read) */
+	struct bitmap_data *glow;
 	long width, height;          /* the image's */
 	long texture_width, texture_height;
 	short sequence_count;
@@ -428,6 +461,9 @@ struct h3m_collection
 {
 	long tag;
 	short focused, unfocused, transition;
+	/* (its screen left: transition from 0x60; back: from 0x80, to 0x90; a display group shown
+	0xE0; a list's item taking the focus 0x100, losing it 0x110) */
+	short from, back_from, back_to, group_in, focus_gained, focus_lost;
 };
 
 /* a picture of the disc's maps\images (a level's, a map's) */
@@ -496,6 +532,8 @@ static struct
 	wchar_t main_texts[NUMBEROF(h3m_main_items)][32];
 	wchar_t settings_texts[H3M_PANES][H3M_PANE_ROWS][48];
 	wchar_t settings_descriptions[H3M_PANES][H3M_PANE_ROWS][H3M_TEXT];
+	wchar_t settings_values[H3M_PANES][H3M_PANE_ROWS][48];
+	wchar_t settings_layouts[2][48];
 	boolean held[NUMBER_OF_H3M_INPUTS];
 	unsigned long next_repeat[NUMBER_OF_H3M_INPUTS];
 	unsigned long shown_at;
@@ -506,6 +544,19 @@ static struct
 	struct h3m_collection collections[H3M_MAXIMUM_COLLECTIONS];
 	long collection_count;
 	unsigned long screen_at;     /* (when the screen on top was shown: its transition's start) */
+	/* when each open screen was shown (its transition in's start) and whether by a screen over
+	it closing (its "back to" animations then); the screen leaving - closed, or covered by
+	one that is no overlay -, drawn with its transition out for H3M_LEAVE_MS: its focus, when
+	it was shown, when it left, whether backwards, whether it was an overlay (the screen under
+	it stood all along), the scene it showed (held till the curtain is drawn) */
+	unsigned long at[6];
+	boolean revealed[6];
+	short leaving, leaving_focus, leaving_scene;
+	unsigned long leaving_at, leaving_shown;
+	boolean leaving_back, leaving_over;
+	/* (the top list's focus: when it moved and from which row) */
+	unsigned long focus_at;
+	short focus_before;
 	/* the levels' and maps' pictures */
 	struct h3m_picture pictures[H3M_MAXIMUM_PICTURES];
 	long picture_count;
@@ -649,6 +700,7 @@ static unsigned long raw_find(struct h3m_raw const *raw, unsigned long group, ch
 /* the English strings: matg's locale (its index and data in the locale section) */
 static boolean ui_linear(void);
 static void ui_linear_texel(unsigned char *t);
+static void local_profile_name(wchar_t *out, long size);
 
 static void strings_read(struct h3m_raw *raw)
 {
@@ -1276,6 +1328,12 @@ static short collection_of(struct h3_cache *cache, long tag)
 	c->focused = animation_of(cache, h3_cache_reference(cache, t.address + 0x0));
 	c->unfocused = animation_of(cache, h3_cache_reference(cache, t.address + 0x10));
 	c->transition = animation_of(cache, h3_cache_reference(cache, t.address + 0x70));
+	c->from = animation_of(cache, h3_cache_reference(cache, t.address + 0x60));
+	c->back_from = animation_of(cache, h3_cache_reference(cache, t.address + 0x80));
+	c->back_to = animation_of(cache, h3_cache_reference(cache, t.address + 0x90));
+	c->group_in = animation_of(cache, h3_cache_reference(cache, t.address + 0xE0));
+	c->focus_gained = animation_of(cache, h3_cache_reference(cache, t.address + 0x100));
+	c->focus_lost = animation_of(cache, h3_cache_reference(cache, t.address + 0x110));
 	return (short)h3m.collection_count++;
 }
 
@@ -1329,19 +1387,89 @@ static boolean keys_at(struct h3m_keys const *keys, long time, short values, flo
 /* a widget's state now: its colour (alpha, red, green, blue: a multiplier) and its offset
 (x, y, in the frame's units) - its collection's transition in while it plays, then its
 ambient (focused or not) */
+/* (the screen being drawn: when it was shown and the time now; out: it is leaving - at: when it
+left -; back: the transition is backwards; wait: another screen is leaving over it; top: it
+holds the focus) */
+static struct
+{
+	unsigned long at, shown, now;
+	boolean out, back, wait, top;
+} h3m_phase;
+
+/* the interface's clock: milliseconds (tests: HALO_H3_MENU_TIME_SCALE - the transitions slowed,
+0.1 a tenth of their speed, to capture them frame by frame) */
+static unsigned long ui_now(void)
+{
+	static float scale = -1.0f;
+	static unsigned long base;
+	unsigned long now = system_milliseconds();
+
+	if (scale < 0.0f)
+	{
+		scale = getenv("HALO_H3_MENU_TIME_SCALE") ? (float)atof(getenv("HALO_H3_MENU_TIME_SCALE")) : 1.0f;
+		base = now;
+	}
+	return scale == 1.0f || scale <= 0.0f ? now : base + (unsigned long)((float)(now - base) * scale);
+}
+
+static boolean animations_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = !(getenv("HALO_H3_MENU_ANIMATIONS") && !atoi(getenv("HALO_H3_MENU_ANIMATIONS")));
+	return on != 0;
+}
+
+/* Halo 3's transitions between screens, from the widgets' animation collections: a screen
+left plays each widget's "transition from" (backwards: its "transition back from", else the
+same) while the one shown plays its "transition to" ("back to") - the main menu's list
+slides down 280 in a third of a second and the lobby's parts come in after that third from
+the sides, under the black curtain's (black_fade) blink. A widget with none stays as it
+is till its screen is gone (H3M_LEAVE_MS), one of the screen coming in appears then.
+Before: the screen on top was replaced at once, its transition in alone played.
+HALO_H3_MENU_ANIMATIONS=0: no animations at all */
 static void widget_state(short collection, boolean focused, float *color, float *offset)
 {
 	struct h3m_collection const *c = collection != NONE ? &h3m.collections[collection] : NULL;
-	long time = (long)(system_milliseconds() - h3m.screen_at), length;
-	short animation;
+	long time = (long)(h3m_phase.now - h3m_phase.at), length;
+	short animation, in;
 
 	color[0] = color[1] = color[2] = color[3] = 1.0f;
 	offset[0] = offset[1] = 0.0f;
-	if (!c || getenv("HALO_H3_MENU_ANIMATIONS") && !atoi(getenv("HALO_H3_MENU_ANIMATIONS")))
+	if (!animations_on())
 		return;
-	length = animation_length(c->transition);
-	if (c->transition != NONE && time < length)
-		animation = c->transition;
+	if (h3m_phase.out)
+	{
+		animation = c ? (h3m_phase.back && c->back_from != NONE ? c->back_from : c->from) : NONE;
+		if (animation != NONE)
+		{
+			keys_at(&h3m.animations[animation].color, time, 4, color);
+			keys_at(&h3m.animations[animation].position, time, 2, offset);
+			return;
+		}
+		if (!c)
+			return;
+		/* (none: as it stood - its ambient, the time its screen's own) */
+		animation = focused ? c->focused : c->unfocused;
+		if (animation == NONE)
+			return;
+		time = (long)(h3m_phase.now - h3m_phase.shown);
+		keys_at(&h3m.animations[animation].color, time, 4, color);
+		keys_at(&h3m.animations[animation].position, time, 2, offset);
+		return;
+	}
+	in = c ? (h3m_phase.back && c->back_to != NONE ? c->back_to : c->transition) : NONE;
+	if (h3m_phase.wait && in == NONE)
+	{
+		color[0] = 0.0f;
+		return;
+	}
+	if (!c)
+		return;
+	length = animation_length(in);
+	if (in != NONE && time < length)
+		animation = in;
 	else
 	{
 		animation = focused ? c->focused : c->unfocused;
@@ -1349,7 +1477,7 @@ static void widget_state(short collection, boolean focused, float *color, float 
 		/* (no ambient: the transition's end stays) */
 		if (animation == NONE)
 		{
-			animation = c->transition;
+			animation = in;
 			time = length;
 		}
 	}
@@ -1357,6 +1485,39 @@ static void widget_state(short collection, boolean focused, float *color, float 
 		return;
 	keys_at(&h3m.animations[animation].color, time, 4, color);
 	keys_at(&h3m.animations[animation].position, time, 2, offset);
+}
+
+/* a list item's bar or text as the focus moves: the row that lost it plays its "control lost
+focus" (the bar fades in 120 ms), the one that took it its "control received focus" - over
+the widget's state, the top screen's alone */
+static void focus_event(short collection, boolean focused, short row, float *color, float *offset)
+{
+	struct h3m_collection const *c = collection != NONE ? &h3m.collections[collection] : NULL;
+	long since = (long)(h3m_phase.now - h3m.focus_at);
+	short animation;
+
+	if (!c || !h3m.focus_at || !h3m_phase.top || h3m_phase.out || !animations_on())
+		return;
+	animation = focused ? c->focus_gained : row == h3m.focus_before ? c->focus_lost : NONE;
+	if (animation == NONE || since < 0 || since >= animation_length(animation))
+		return;
+	keys_at(&h3m.animations[animation].color, since, 4, color);
+	keys_at(&h3m.animations[animation].position, since, 2, offset);
+}
+
+/* a display group's widget (a settings row's picture, its description) as its row takes the
+focus: its "display group transition in" (a fade of an eighth of a second) */
+static void group_event(short collection, float *color)
+{
+	struct h3m_collection const *c = collection != NONE ? &h3m.collections[collection] : NULL;
+	long since = (long)(h3m_phase.now - h3m.focus_at);
+	float in[4];
+
+	if (!c || !h3m.focus_at || !h3m_phase.top || h3m_phase.out || !animations_on() || c->group_in == NONE || since < 0 ||
+		since >= animation_length(c->group_in))
+		return;
+	if (keys_at(&h3m.animations[c->group_in].color, since, 4, in))
+		color[0] *= in[0];
 }
 
 /* ---------- private code: the gui tags (h3_cache.c's, MCC's layout) */
@@ -1803,15 +1964,69 @@ static void textures_read(struct h3_cache *cache)
 				}
 			}
 		}
-		if (ui_linear())
+		tw = power_of_two(texture->width);
+		th = power_of_two(texture->height);
+		/* A lit glass - a bitmap bright and see-through all over: the lists' selection bar,
+		black_bar, orange 255 174 0 at alpha 0.1..0.3 - cannot be one alpha-blended layer in the
+		encoded picture: blending light, it hides sqrt(1 - a) of what is behind (0.93) and adds
+		its own light; ui_linear_texel's one layer must take alpha = its brightness (0.4) to be
+		as bright, hiding the panel behind it - the bar came out yellow and opaque (lobby: 101 86
+		70 against a 360's 95 76 91 over the same 30 46 80; the blue behind was lost). Such a
+		bitmap is drawn twice: its darkening (black at alpha 1 - sqrt(1 - a)), then its light
+		added, sqrt(b + colour x a) - sqrt(b) with b the light of a panel behind it
+		(HALO_H3_MENU_GLASS_BACKGROUND, 0.02 - a STAND-IN for blending in light, which the
+		encoded target cannot do). HALO_H3_MENU_GLASS=0: one layer, as before */
+		if (ui_linear() && !(getenv("HALO_H3_MENU_GLASS") && !atoi(getenv("HALO_H3_MENU_GLASS"))))
+		{
+			unsigned long n = (unsigned long)(texture->width * texture->height), i, seen = 0, glass = 0;
+			float behind = getenv("HALO_H3_MENU_GLASS_BACKGROUND") ? (float)atof(getenv("HALO_H3_MENU_GLASS_BACKGROUND")) : 0.02f;
+			unsigned char *glow;
+
+			for (i = 0; i < n; i++)
+			{
+				unsigned char const *q = pixels[k] + 4 * i;
+				float a = q[3] / 255.0f, c = (q[0] > q[1] ? (q[0] > q[2] ? q[0] : q[2]) : (q[1] > q[2] ? q[1] : q[2])) / 255.0f;
+
+				if (q[3] < 4)
+					continue;
+				seen++;
+				if (q[3] < 160 && c * sqrtf(a) > 2.0f * (1.0f - sqrtf(1.0f - a)))
+					glass++;
+			}
+			if (seen > 16 && glass * 10 >= seen * 9 && (glow = calloc((size_t)(tw * th), 4)) != NULL)
+			{
+				for (y = 0; y < texture->height; y++)
+				{
+					for (x = 0; x < texture->width; x++)
+					{
+						unsigned char *q = pixels[k] + 4 * (y * texture->width + x), *o = glow + 4 * (y * tw + x);
+						float a = q[3] / 255.0f;
+						int c;
+
+						for (c = 0; c < 3; c++)
+						{
+							float light = (q[c] / 255.0f) * (q[c] / 255.0f) * a;
+
+							o[2 - c] = (unsigned char)(255.0f * (sqrtf(behind + light) - sqrtf(behind)) + 0.5f);
+							q[c] = 0;
+						}
+						o[3] = 255;
+						q[3] = (unsigned char)(255.0f * (1.0f - sqrtf(1.0f - a)) + 0.5f);
+					}
+				}
+				texture->glow = texture_new(tw, th, glow);
+				free(glow);
+				platform_log("h3 menu: %s: a lit glass (%lu of %lu texels), drawn as its darkening and its light", h3_cache_tag_name(cache, texture->tag),
+					glass, seen);
+			}
+		}
+		if (ui_linear() && !texture->glow)
 		{
 			unsigned long n = (unsigned long)(texture->width * texture->height), i;
 
 			for (i = 0; i < n; i++)
 				ui_linear_texel(pixels[k] + 4 * i);
 		}
-		tw = power_of_two(texture->width);
-		th = power_of_two(texture->height);
 		if ((bgra = calloc((size_t)(tw * th), 4)) != NULL)
 		{
 			for (y = 0; y < texture->height; y++)
@@ -1876,6 +2091,13 @@ static void h3m_discard(void)
 				rasterizer_bitmap_delete(h3m.textures[k].bitmap);
 			free(h3m.textures[k].bitmap);
 		}
+		if (h3m.textures[k].glow)
+		{
+			if (h3m.textures[k].glow->hardware_format)
+				rasterizer_bitmap_delete(h3m.textures[k].glow);
+			free(h3m.textures[k].glow);
+		}
+		h3m.textures[k].bitmap = h3m.textures[k].glow = NULL;
 	}
 	if (h3m.white)
 	{
@@ -2075,8 +2297,72 @@ static void h3m_load(void)
 
 		for (k = 0; rows && k < count && k < H3M_PANE_ROWS; k++)
 		{
-			named_string(cache, &h3m.screens[s], rows[k][0], h3m.settings_texts[s - _h3m_screen_settings][k], 48);
-			named_string(cache, &h3m.screens[s], rows[k][1], h3m.settings_descriptions[s - _h3m_screen_settings][k], H3M_TEXT);
+			wchar_t *row_text_ = h3m.settings_texts[s - _h3m_screen_settings][k], *description = h3m.settings_descriptions[s - _h3m_screen_settings][k];
+			wchar_t *value = h3m.settings_values[s - _h3m_screen_settings][k], made[64];
+			char const *value_name = h3m_settings_values[s - _h3m_screen_settings][k];
+			char name[96];
+			long n, j;
+
+			named_string(cache, &h3m.screens[s], rows[k][0], row_text_, 48);
+			named_string(cache, &h3m.screens[s], rows[k][1], description, H3M_TEXT);
+			value[0] = 0;
+			if (value_name)
+				named_string(cache, &h3m.screens[s], value_name, value, 48);
+			/* (a row's own tokens: "Service Tag: <service-tag/>" - the roster's stand-in tag -,
+			"GENDER: <gender/>" - a new profile's) */
+			for (n = 0; row_text_[n] && row_text_[n] != L'<'; n++)
+				;
+			if (row_text_[n] == L'<')
+			{
+				if (!strcmp(rows[k][0], "service_tag"))
+				{
+					wchar_t player[16];
+					char tag[8];
+
+					local_profile_name(player, NUMBEROF(player));
+					if (getenv("HALO_H3_SERVICE_TAG"))
+						snprintf(tag, sizeof(tag), "%.4s", getenv("HALO_H3_SERVICE_TAG"));
+					else
+						snprintf(tag, sizeof(tag), "%c117", player[0] >= L'a' && player[0] <= L'z' ? (char)(player[0] - 32) :
+							player[0] > 32 && player[0] < 127 ? (char)player[0] : 'X');
+					wide_from_ascii(made, NUMBEROF(made), tag);
+				}
+				else
+					wide_from_ascii(made, NUMBEROF(made), !strcmp(rows[k][0], "gender") ? "MALE" : "");
+				for (j = 0; made[j] && n < 47; j++)
+					row_text_[n++] = made[j];
+				row_text_[n] = 0;
+			}
+			/* (a description with a token - "Current Setting: <button-layout-description />", or
+			all of it "<display_setting_description/>" -: the value's own description, its help) */
+			for (n = 0; description[n] && description[n] != L'<'; n++)
+				;
+			if (description[n] == L'<')
+			{
+				static char const *const forms[] = { "%s_description", "%s_help" };
+				wchar_t found[H3M_TEXT], unfound[H3M_TEXT];
+				int f, w;
+
+				description[n] = 0;
+				for (f = 0; f < 4; f++)
+				{
+					char const *of = f < 2 ? value_name : rows[k][0];
+
+					if (!of)
+						continue;
+					snprintf(name, sizeof(name), forms[f & 1], of);
+					named_string(cache, &h3m.screens[s], name, found, H3M_TEXT);
+					wide_from_ascii(unfound, H3M_TEXT, name);
+					for (w = 0; found[w] && found[w] == unfound[w]; w++)
+						;
+					if (!found[w] && !unfound[w])
+						continue;
+					for (j = 0; found[j] && n < H3M_TEXT - 1; j++)
+						description[n++] = found[j];
+					description[n] = 0;
+					break;
+				}
+			}
 		}
 	}
 	{
@@ -2098,6 +2384,8 @@ static void h3m_load(void)
 			}
 		}
 	}
+	named_string(cache, &h3m.screens[_h3m_screen_settings_button], "button_layout_standard", h3m.settings_layouts[0], 48);
+	named_string(cache, &h3m.screens[_h3m_screen_settings_stick], "joystick_layout_standard", h3m.settings_layouts[1], 48);
 	raw_close(&raw);
 	h3_cache_close(cache);
 	for (k = 0; k < (long)NUMBEROF(h3m_missions); k++)
@@ -2118,9 +2406,13 @@ static void h3m_load(void)
 	h3m.difficulty = 1;
 	h3m.mission = 0;
 	h3m.stack[0] = _h3m_screen_main;
-	h3m.focus[0] = 0;
+	h3m.focus[0] = H3M_MAIN_FIRST;
 	h3m.camera_shown = NONE;
 	h3m.shown_at = h3m.screen_at = system_milliseconds();
+	h3m.at[0] = ui_now();
+	h3m.revealed[0] = FALSE;
+	h3m.leaving = NONE;
+	h3m.focus_at = 0;
 	platform_log("h3 menu: %ld animations, %ld collections", h3m.animation_count, h3m.collection_count);
 	platform_log("h3 menu: %s: %ld textures, %ld camera points, %ld text colours", h3m.loaded ? "Halo 3's front end" : "not read: this engine's menus",
 		h3m.texture_count, h3m.camera_count, h3m.color_count);
@@ -2142,6 +2434,7 @@ static short screen_row_count(short screen)
 	case _h3m_screen_lobby_campaign: return H3M_LOBBY_ROWS;
 	case _h3m_screen_lobby_matchmaking: return 4;
 	case _h3m_screen_selection: return (short)NUMBEROF(h3m_games);
+	case _h3m_screen_settings_button: case _h3m_screen_settings_stick: return 1;
 	case _h3m_screen_selection_map: return (short)NUMBEROF(h3m_maps);
 	}
 	{
@@ -2258,6 +2551,20 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 	case _h3m_screen_selection:
 		wide_from_ascii(out, size, h3m_games[row][0]);
 		break;
+	case _h3m_screen_settings_button:
+	case _h3m_screen_settings_stick:
+	{
+		/* (the layout's spinner: the one layout, between its arrows - U+25C4, U+25BA as the
+		fonts have them, else none) */
+		long n;
+
+		memcpy(out, h3m.settings_layouts[screen - _h3m_screen_settings_button], sizeof(wchar_t) * (size_t)MIN(size, 48));
+		out[size - 1] = 0;
+		for (n = 0; out[n]; n++)
+			if (out[n] >= L'a' && out[n] <= L'z')
+				out[n] = (wchar_t)(out[n] - L'a' + L'A');
+		break;
+	}
 	case _h3m_screen_settings:
 	case _h3m_screen_settings_controls:
 	case _h3m_screen_settings_appearance:
@@ -2452,6 +2759,16 @@ static void bitmap_draw(struct h3m_bitmap const *b, float top, float left, short
 		rect[0] * (float)texture->width / (float)texture->texture_width, rect[2] * (float)texture->height / (float)texture->texture_height,
 		rect[1] * (float)texture->width / (float)texture->texture_width, rect[3] * (float)texture->height / (float)texture->texture_height,
 		argb_of(argb), blend_function_of(b->blend));
+	if (texture->glow)
+	{
+		/* (a lit glass's light, added: its fade in the colour - adding takes no alpha) */
+		float lit[4] = { 1.0f, argb[1] * argb[0] * argb[0], argb[2] * argb[0] * argb[0], argb[3] * argb[0] * argb[0] };
+
+		quad_draw(texture->glow, x0, y0, x0 + h3m_scale * wide, y0 + h3m_scale * high,
+			rect[0] * (float)texture->width / (float)texture->texture_width, rect[2] * (float)texture->height / (float)texture->texture_height,
+			rect[1] * (float)texture->width / (float)texture->texture_width, rect[3] * (float)texture->height / (float)texture->texture_height,
+			argb_of(lit), 3);
+	}
 }
 
 /* ---------- private code: the levels' and maps' pictures (maps\images\NAME.blf: a JPEG in
@@ -2673,6 +2990,11 @@ static boolean group_shown(short which, short focus, char const *group)
 
 	if (!group[0])
 		return TRUE;
+	/* (the layouts' screens: the default layout's labels and description - one group a layout) */
+	if (which == _h3m_screen_settings_button)
+		return !strcmp(group, "button_layout_standard");
+	if (which == _h3m_screen_settings_stick)
+		return !strcmp(group, "joystick_layout_standard");
 	if (!rows || focus < 0 || focus >= count)
 		return FALSE;
 	name = rows[focus][0];
@@ -2732,10 +3054,9 @@ static void local_profile_name(wchar_t *out, long size)
 	}
 }
 
-static void screen_texts_draw(short which, struct h3m_screen const *screen)
+static void screen_texts_draw(short which, struct h3m_screen const *screen, short focus)
 {
 	long k;
-	short focus = h3m.focus[h3m.depth - 1];
 
 	static unsigned long logged_screens;
 
@@ -2793,6 +3114,12 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen)
 		}
 		else if (!strcmp(t->name, "game_name") || !strcmp(t->name, "theater_invalid_film"))
 			continue;
+		else if (!strcmp(t->value_name, "header") && !H3M_IS_LOBBY(which))
+		{
+			/* (a settings sub-pane's title: GAME CONTROLS, APPEARANCE... - its own string) */
+			if (!string_text(screen, t->value, text, H3M_TEXT))
+				continue;
+		}
 		else if (!strcmp(t->value_name, "header"))
 			/* (in capitals, as a 360 shows its lobbies' headers: the reference capture's "CUSTOM GAMES LOBBY") */
 			wide_from_ascii(text, H3M_TEXT, which == _h3m_screen_lobby ? "CUSTOM GAMES LOBBY" : which == _h3m_screen_lobby_forge ? "FORGE LOBBY" :
@@ -2857,7 +3184,23 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen)
 		/* (the custom games lobby's "LB Change Teams RB" under the roster, as the 360's) */
 		else if (!strcmp(t->name, "change_teams") && (which != _h3m_screen_lobby || !string_text(screen, t->value, text, H3M_TEXT)))
 			continue;
-		else if (!strcmp(t->value_name, "build_number") || !strcmp(t->value_name, "version_number"))
+		else if (!strcmp(t->value_name, "version_number"))
+		{
+			/* (the main menu's small number over its legend, "<version_number/>": a 360 shows its
+			title update's there - 1.2 on the captures. This is the disc's own game, no update:
+			1.0; HALO_H3_MENU_VERSION another, empty none. Dim, as the captures) */
+			char const *version = getenv("HALO_H3_MENU_VERSION") ? getenv("HALO_H3_MENU_VERSION") : "1.0";
+
+			if (!version[0])
+				continue;
+			wide_from_ascii(text, H3M_TEXT, version);
+			widget_state(t->animation, FALSE, animation, offset);
+			text_color(t, animation, argb);
+			argb[0] *= 0.35f;
+			text_draw(text, t->bounds, offset, argb, t->flags, t->font);
+			continue;
+		}
+		else if (!strcmp(t->value_name, "build_number"))
 			continue;
 		else if (!string_text(screen, t->value, text, H3M_TEXT))
 			continue;
@@ -2938,6 +3281,7 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 		if (list->skin_bar_present)
 		{
 			widget_state(list->skin_bar.animation, focused, color, offset);
+			focus_event(list->skin_bar.animation, focused, row, color, offset);
 			/* (without an animation, the bar is the focused row's) */
 			if (list->skin_bar.animation == NONE && !focused)
 				color[0] = 0.0f;
@@ -2966,15 +3310,24 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 		argb[0] *= list_color[0] * (offered ? 1.0f : 0.45f);
 		text_draw(text, bounds, offset, argb, list->skin_text_present ? list->skin_text.flags | FLAG(18) : FLAG(3), list->skin_text_present ?
 			list->skin_text.font : 1);
+		/* (a settings sub-pane's row: its value in the second column, in capitals - the
+		reference's 609 across, 363 right of the row's text) */
+		if (which > _h3m_screen_settings && which < _h3m_screen_settings + H3M_PANES && row < H3M_PANE_ROWS &&
+			h3m.settings_values[which - _h3m_screen_settings][row][0])
+		{
+			bounds[1] = (short)(bounds[1] + 363);
+			bounds[3] = (short)(bounds[1] + 380);
+			text_draw(h3m.settings_values[which - _h3m_screen_settings][row], bounds, offset, argb, (list->skin_text_present ? list->skin_text.flags : FLAG(3)) |
+				FLAG(18) | FLAG(6), list->skin_text_present ? list->skin_text.font : 1);
+		}
 	}
 }
 
-static void screen_draw(short which)
+static void screen_draw(short which, short focus)
 {
 	struct h3m_screen const *screen = &h3m.screens[which];
 	struct h3m_bitmap const *order[H3M_MAXIMUM_BITMAPS];
 	long count = 0, k;
-	short focus = h3m.focus[h3m.depth - 1];
 	short rows = screen_row_count(which);
 
 	for (k = 0; k < screen->bitmap_count; k++)
@@ -3010,6 +3363,8 @@ static void screen_draw(short which)
 		float color[4], offset[2];
 
 		widget_state(b->animation, FALSE, color, offset);
+		if (b->group[0])
+			group_event(b->animation, color);
 		/* (the Forge lobby: no game type's picture; the Theater's: the unknown film's alone) */
 		if ((which == _h3m_screen_lobby_forge || which == _h3m_screen_lobby_theater || which == _h3m_screen_lobby_matchmaking) &&
 			(!strcmp(b->name, "gametype_image") || !strcmp(b->name, "difficulty_image") ||
@@ -3035,6 +3390,9 @@ static void screen_draw(short which)
 		/* (the difficulty's picture: its sprite the difficulty's) */
 		if (!strcmp(b->name, "difficulty_image"))
 			frame = which == _h3m_screen_lobby_campaign ? h3m.difficulty : focus;
+		/* (the stick layout's arrows: each one's sprite its widget's) */
+		if (which == _h3m_screen_settings_stick && b->frame > 0)
+			frame = b->frame;
 		if (which == _h3m_screen_lobby_campaign && !strcmp(b->name, "gametype_image"))
 			continue;
 		/* (the films' category picture: theater's, not the map's) */
@@ -3050,7 +3408,8 @@ static void screen_draw(short which)
 		/* (a settings row's picture: its group's bitmap has no bounds of its own - the pane's
 		template places it; on the 360 reference at 169..358 x 519..995 of the frame, which is
 		70 down and 323 across from the pane's corner. Its sprite the widget's own) */
-		if (b->group[0] && b->bounds[2] <= b->bounds[0] && b->bounds[3] <= b->bounds[1])
+		if (b->group[0] && b->bounds[2] <= b->bounds[0] && b->bounds[3] <= b->bounds[1] && which >= _h3m_screen_settings &&
+			which < _h3m_screen_settings + H3M_PANES)
 		{
 			bitmap_draw(b, (float)b->bounds[0] + 70.0f + offset[1], (float)b->bounds[1] + 323.0f + offset[0], -1, b->frame > 0 ? b->frame : NONE, color);
 			continue;
@@ -3086,12 +3445,21 @@ static void screen_draw(short which)
 		{
 			short r;
 
-			list.point[0] = (short)(screen->origin[0] + 74);
-			list.point[1] = screen->origin[1];
+			/* (fitted to the 360 references, the frame's own 1152 x 640: the game controls' rows'
+			text at 246 across, 181 206 231... down - 25 apart -, their bar from 230; the settings
+			pane's sidebar the same. Before: 30 apart from 173, 45 further left) */
+			list.point[0] = (short)(screen->origin[0] + 70);
+			list.point[1] = (short)(screen->origin[1] + 44);
 			if (list.rows < rows)
 				list.rows = rows;
 			for (r = 0; r < list.rows; r++)
-				list.row_top[r] = (short)(30 * r);
+				list.row_top[r] = (short)(25 * r);
+		}
+		/* (a layout's spinner: one item, the layout's name) */
+		if ((which == _h3m_screen_settings_button || which == _h3m_screen_settings_stick) && list.rows < 1)
+		{
+			list.rows = 1;
+			list.row_top[0] = 0;
 		}
 		list_draw(which, &list, rows, focus);
 	}
@@ -3106,9 +3474,10 @@ static void screen_draw(short which)
 		boolean pictured = k < screen->bitmap_count;
 		/* (a sub-pane's - no picture -: under its rows, clear of their bars and of the pane's own art) */
 		boolean under = !pictured && which != _h3m_screen_settings;
-		short const bounds[4] = { (short)(screen->origin[0] + (pictured ? 279 : under ? 330 : 84)),
-			(short)(screen->origin[1] + (pictured ? 330 : under ? 24 : 343)), (short)(screen->origin[0] + (pictured ? 480 : under ? 450 : 300)),
-			(short)(screen->origin[1] + (under ? 440 : 785)) };
+		/* (a sub-pane's: 18 under its last row, as the reference's - 362 down for seven rows, 240 across) */
+		short const bounds[4] = { (short)(screen->origin[0] + (pictured ? 279 : under ? 70 + 25 * rows + 18 : 84)),
+			(short)(screen->origin[1] + (pictured ? 330 : under ? 44 : 343)), (short)(screen->origin[0] + (pictured ? 480 : under ? 70 + 25 * rows + 140 : 300)),
+			(short)(screen->origin[1] + (under ? 540 : 785)) };
 		static float const zero[2] = { 0.0f, 0.0f };
 		float argb[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
 
@@ -3203,7 +3572,7 @@ static void screen_draw(short which)
 			text_draw(text, bounds, offset, argb, t->flags | FLAG(18), t->font);
 		}
 	}
-	screen_texts_draw(which, screen);
+	screen_texts_draw(which, screen, focus);
 }
 
 /* ---------- private code: the camera */
@@ -3438,6 +3807,9 @@ static short scene_of_stack(void)
 {
 	short k, scene = NONE;
 
+	/* (a screen is leaving: its scene till the curtain is drawn) */
+	if (h3m.leaving != NONE && !h3m.leaving_over && animations_on() && (long)(ui_now() - h3m.leaving_at) < H3M_SCENE_SWAP_MS)
+		return h3m.leaving_scene;
 	for (k = 0; k < h3m.depth; k++)
 	{
 		switch (h3m.stack[k])
@@ -3458,62 +3830,93 @@ cursor_vertical, a_button and b_button: its h3_menu_sound_rows) */
 static void sound_play(char const *name)
 {
 	long tag = tag_loaded(SOUND_DEFINITION_TAG, name);
-	static char logged[3];
+	static int logged;
 
 	if (tag != NONE)
 		scripted_sound_new(tag, NONE, 1.0f);
-	else if (!logged[name[strlen(name) - 1] % 3]++)
+	else if (logged++ < 8)
 		platform_log("h3 menu: %s not in the level (no sound)", name);
 }
 
-/* the main menu's music (main_menu_music: its track's in, then its loop
-again and again - h3_sound.c gives two stand-ins of the level those sounds),
-from the front end's first update; the level's sounds stop with the level.
-HALO_H3_MENU_MUSIC=0: none */
-static void music_update(unsigned long now)
+/* (a sound played again and again: its in once - "" none -, then its loop each time it ends) */
+struct h3m_loop
 {
-	static unsigned long next;
-	static int state = -1;   /* -1 not started, 0 in playing, 1 loop playing, 2 none */
+	char const *name, *in, *loop;
+	float gain;
+	unsigned long next;
+	int state;               /* -1 not started, 0 in playing, 1 loop playing, 2 none */
+};
+
+static void loop_update(struct h3m_loop *l, unsigned long now)
+{
 	float seconds;
 	long tag;
 
-	if (state == -1)
+	if (l->state == -1)
 	{
-		state = getenv("HALO_H3_MENU_MUSIC") && !atoi(getenv("HALO_H3_MENU_MUSIC")) ? 2 : 0;
-		if (state == 2)
-			return;
-		seconds = h3_sound_stand_in_seconds(H3_MENU_MUSIC_IN);
-		tag = tag_loaded(SOUND_DEFINITION_TAG, H3_MENU_MUSIC_IN);
+		l->state = 0;
+		seconds = l->in ? h3_sound_stand_in_seconds(l->in) : 0.0f;
+		tag = l->in ? tag_loaded(SOUND_DEFINITION_TAG, l->in) : NONE;
 		if (seconds <= 0.0f || tag == NONE)
 		{
 			/* (no in: the loop at once) */
-			next = now;
-			platform_log("h3 menu: music: no in (%.1f s)", seconds);
+			l->next = now;
+			if (l->in)
+				platform_log("h3 menu: %s: no in (%.1f s)", l->name, seconds);
+		}
+		else
+		{
+			scripted_sound_new(tag, NONE, l->gain);
+			l->next = now + (unsigned long)(seconds * 1000.0f);
+			platform_log("h3 menu: %s: in, %.1f s", l->name, seconds);
 			return;
 		}
-		scripted_sound_new(tag, NONE, 1.0f);
-		next = now + (unsigned long)(seconds * 1000.0f);
-		platform_log("h3 menu: music: in, %.1f s", seconds);
-		return;
 	}
-	if (state == 2 || (long)(now - next) < 0)
+	if (l->state == 2 || (long)(now - l->next) < 0)
 		return;
-	seconds = h3_sound_stand_in_seconds(H3_MENU_MUSIC_LOOP);
-	tag = tag_loaded(SOUND_DEFINITION_TAG, H3_MENU_MUSIC_LOOP);
+	seconds = h3_sound_stand_in_seconds(l->loop);
+	tag = tag_loaded(SOUND_DEFINITION_TAG, l->loop);
 	if (seconds < 1.0f || tag == NONE)
 	{
-		platform_log("h3 menu: music: no loop (%.1f s)", seconds);
-		state = 2;
+		platform_log("h3 menu: %s: no loop (%.1f s)", l->name, seconds);
+		l->state = 2;
 		return;
 	}
-	scripted_sound_new(tag, NONE, 1.0f);
-	if (state == 0)
-		platform_log("h3 menu: music: loop, %.1f s", seconds);
-	state = 1;
-	next += (unsigned long)(seconds * 1000.0f);
+	scripted_sound_new(tag, NONE, l->gain);
+	if (l->state == 0)
+		platform_log("h3 menu: %s: loop, %.1f s", l->name, seconds);
+	l->state = 1;
+	l->next += (unsigned long)(seconds * 1000.0f);
 	/* (fell behind - a long stall: from now) */
-	if ((long)(now - next) > 0)
-		next = now + (unsigned long)(seconds * 1000.0f);
+	if ((long)(now - l->next) > 0)
+		l->next = now + (unsigned long)(seconds * 1000.0f);
+}
+
+/* The front end's music and the scene's air. The music runs on through every screen - the
+main menu, the lobbies, the settings: one track, never restarted by a screen - and starts
+anew (its in again) only when the menu's level is loaded again, after a game: its sounds
+stopped with the level, and before the loop was waited for, silent, till its old end.
+The air: the menu level's own ambience (sound\levels\main_menu\voi_exterior: wind and the
+far battle), looped under the music at HALO_H3_MENU_AMBIENCE (0.5; 0 none) - a STAND-IN for
+the level's background sound, whose palette this port does not play.
+HALO_H3_MENU_MUSIC=0: no music */
+static void music_update(unsigned long now)
+{
+	static struct h3m_loop music = { "music", H3_MENU_MUSIC_IN, H3_MENU_MUSIC_LOOP, 1.0f, 0, -1 };
+	static struct h3m_loop air = { "ambience", NULL, H3_MENU_SOUND_AMBIENCE, 0.5f, 0, -1 };
+	static unsigned long generation;
+	static boolean started;
+
+	if (!started || generation != h3m.generation)
+	{
+		started = TRUE;
+		generation = h3m.generation;
+		music.state = getenv("HALO_H3_MENU_MUSIC") && !atoi(getenv("HALO_H3_MENU_MUSIC")) ? 2 : -1;
+		air.gain = getenv("HALO_H3_MENU_AMBIENCE") ? (float)atof(getenv("HALO_H3_MENU_AMBIENCE")) : 0.5f;
+		air.state = air.gain > 0.0f ? -1 : 2;
+	}
+	loop_update(&music, now);
+	loop_update(&air, now);
 }
 
 /* ---------- private code: the controller */
@@ -3591,24 +3994,84 @@ static boolean pressed(short input, unsigned long now)
 	return result;
 }
 
+static short scene_of_stack(void);
+
 static void screen_open(short screen, short focus)
 {
+	unsigned long now = ui_now();
+
 	if (h3m.depth < (short)NUMBEROF(h3m.stack))
 	{
+		/* (the screen it covers leaves, unless this one is drawn over it) */
+		if (!H3M_IS_OVERLAY(screen))
+		{
+			h3m.leaving_scene = h3m.leaving != NONE && !h3m.leaving_over ? h3m.leaving_scene : scene_of_stack();
+			h3m.leaving = h3m.stack[h3m.depth - 1];
+			h3m.leaving_focus = h3m.focus[h3m.depth - 1];
+			h3m.leaving_shown = h3m.at[h3m.depth - 1];
+			h3m.leaving_at = now;
+			h3m.leaving_back = FALSE;
+			h3m.leaving_over = FALSE;
+		}
 		h3m.stack[h3m.depth] = screen;
 		h3m.focus[h3m.depth] = focus;
+		h3m.at[h3m.depth] = now;
+		h3m.revealed[h3m.depth] = FALSE;
 		h3m.depth++;
-		h3m.screen_at = system_milliseconds();
+		h3m.screen_at = now;
+		h3m.focus_at = 0;
 	}
 }
 
-static void accept(void)
+/* the screen on top closed: it leaves backwards; the one under it is shown again (it stood all
+along under an overlay) */
+static void screen_close(void)
+{
+	unsigned long now = ui_now();
+	short screen;
+
+	if (h3m.depth < 2)
+		return;
+	screen = h3m.stack[h3m.depth - 1];
+	h3m.leaving_scene = h3m.leaving != NONE && !h3m.leaving_over ? h3m.leaving_scene : scene_of_stack();
+	h3m.leaving = screen;
+	h3m.leaving_focus = h3m.focus[h3m.depth - 1];
+	h3m.leaving_shown = h3m.at[h3m.depth - 1];
+	h3m.leaving_at = now;
+	h3m.leaving_back = TRUE;
+	h3m.leaving_over = H3M_IS_OVERLAY(screen);
+	h3m.depth--;
+	if (!h3m.leaving_over)
+	{
+		h3m.at[h3m.depth - 1] = now;
+		h3m.revealed[h3m.depth - 1] = TRUE;
+	}
+	h3m.screen_at = now;
+	h3m.focus_at = 0;
+}
+
+/* (FALSE: nothing to accept there - the error's sound) */
+static boolean accept(void)
 {
 	short screen = h3m.stack[h3m.depth - 1], focus = h3m.focus[h3m.depth - 1];
+	boolean accepted = TRUE;
 
 	switch (screen)
 	{
 	case _h3m_screen_main:
+		if (focus < H3M_MAIN_FIRST)
+		{
+			/* (START SOLO GAME: the campaign from its chosen mission - the first - at the chosen
+			difficulty, without the lobby) */
+			char level[128];
+
+			snprintf(level, sizeof(level), "levels\\solo\\%s\\%s", h3m_missions[h3m.mission], h3m_missions[h3m.mission]);
+			platform_log("h3 menu: solo game: %s on %s", level, h3m_difficulties[h3m.difficulty]);
+			main_set_difficulty(h3m.difficulty);
+			main_set_map_name(level);
+			break;
+		}
+		focus = (short)(focus - H3M_MAIN_FIRST);
 		if (focus == _h3m_main_campaign)
 			screen_open(_h3m_screen_lobby_campaign, _h3m_lobby_start);
 		else if (focus == _h3m_main_custom_games)
@@ -3620,23 +4083,21 @@ static void accept(void)
 		else if (focus == _h3m_main_theater)
 			screen_open(_h3m_screen_lobby_theater, 0);
 		else
-			platform_log("h3 menu: %s is not offered yet", h3m_main_items[focus]);
+			platform_log("h3 menu: %s is not offered yet", h3m_main_items[focus + H3M_MAIN_FIRST]), accepted = FALSE;
 		break;
 	case _h3m_screen_difficulty:
 		h3m.difficulty = focus;
-		h3m.depth--;
-		h3m.screen_at = system_milliseconds();
+		screen_close();
 		break;
 	case _h3m_screen_level:
 		h3m.mission = focus;
-		h3m.depth--;
-		h3m.screen_at = system_milliseconds();
+		screen_close();
 		break;
 	case _h3m_screen_lobby_campaign:
 		/* (the campaign lobby, as a 360's: the mission and the difficulty picked from its rows,
 		START GAME starts the mission) */
 		if (focus == _h3m_lobby_switch || focus == _h3m_lobby_network)
-			platform_log("h3 menu: lobby: %s is not offered yet", focus == _h3m_lobby_switch ? "switch lobby" : "network");
+			platform_log("h3 menu: lobby: %s is not offered yet", focus == _h3m_lobby_switch ? "switch lobby" : "network"), accepted = FALSE;
 		else if (focus == _h3m_lobby_game)
 			screen_open(_h3m_screen_level, h3m.mission);
 		else if (focus == _h3m_lobby_map)
@@ -3653,7 +4114,7 @@ static void accept(void)
 		break;
 	case _h3m_screen_lobby:
 		if (focus == _h3m_lobby_switch || focus == _h3m_lobby_network)
-			platform_log("h3 menu: lobby: %s is not offered yet", focus == _h3m_lobby_switch ? "switch lobby" : "network");
+			platform_log("h3 menu: lobby: %s is not offered yet", focus == _h3m_lobby_switch ? "switch lobby" : "network"), accepted = FALSE;
 		else if (focus == _h3m_lobby_game || focus == _h3m_lobby_map)
 		{
 			h3m.selecting = focus == _h3m_lobby_map;
@@ -3687,15 +4148,16 @@ static void accept(void)
 		break;
 	case _h3m_screen_lobby_matchmaking:
 		platform_log("h3 menu: matchmaking: no Xbox LIVE playlists on this machine - nothing starts");
+		accepted = FALSE;
 		break;
 	case _h3m_screen_lobby_theater:
 		/* (no films: this engine records none of Halo 3's - the lobby is shown, nothing starts) */
 		platform_log("h3 menu: theater: no films to choose or play");
+		accepted = FALSE;
 		break;
 	case _h3m_screen_selection_map:
 		h3m.map = focus;
-		h3m.depth--;
-		h3m.screen_at = system_milliseconds();
+		screen_close();
 		break;
 	case _h3m_screen_settings:
 		/* (its rows open the sub-panes, read-only) */
@@ -3710,23 +4172,45 @@ static void accept(void)
 		short count;
 		char const *const (*rows)[2] = pane_rows(screen, &count);
 
+		/* (the game controls' BUTTON LAYOUT and STICK LAYOUT: their screens - the controller's
+		picture; the layout itself is this port's own controls') */
+		if (screen == _h3m_screen_settings_controls && rows && focus < count && !strcmp(rows[focus][0], "button_layout") &&
+			h3m.screens[_h3m_screen_settings_button].read)
+		{
+			screen_open(_h3m_screen_settings_button, 0);
+			break;
+		}
+		/* (the stick layout's screen is read, but its picture's sprites - two controllers and the
+		arrows, several sequences of one sheet - are not laid out yet: opened by
+		HALO_H3_MENU_STICK_SCREEN=1 alone) */
+		if (screen == _h3m_screen_settings_controls && rows && focus < count && !strcmp(rows[focus][0], "joystick_layout") &&
+			h3m.screens[_h3m_screen_settings_stick].read && getenv("HALO_H3_MENU_STICK_SCREEN") && atoi(getenv("HALO_H3_MENU_STICK_SCREEN")))
+		{
+			screen_open(_h3m_screen_settings_stick, 0);
+			break;
+		}
 		platform_log("h3 menu: %s: not offered yet", rows && focus < count ? rows[focus][0] : "?");
+		accepted = FALSE;
 		break;
 	}
+	case _h3m_screen_settings_button:
+	case _h3m_screen_settings_stick:
+		/* (A: confirmed - nothing changed, the one layout) */
+		screen_close();
+		break;
 	case _h3m_screen_selection:
 		h3m.game = focus;
-		h3m.depth--;
-		h3m.screen_at = system_milliseconds();
+		screen_close();
 		break;
 	}
+	return accepted;
 }
 
 static void back(void)
 {
 	if (h3m.depth > 1)
 	{
-		h3m.depth--;
-		h3m.screen_at = system_milliseconds();
+		screen_close();
 		return;
 	}
 	platform_log("h3 menu: back to this engine's main menu");
@@ -3902,29 +4386,38 @@ void h3_menu_update(void)
 			continue;
 		switch (input)
 		{
+		/* (Halo 3's interface sounds, one for every action: the cursor's, A, B, Start, and the
+		error's for what is not offered - h3_sound.c's stand-ins) */
 		case _h3m_up:
-			h3m.focus[h3m.depth - 1] = (short)((h3m.focus[h3m.depth - 1] + rows - 1) % rows);
-			sound_play("sound\\sfx\\weapons\\pistol\\dryfire");
-			break;
 		case _h3m_down:
-			h3m.focus[h3m.depth - 1] = (short)((h3m.focus[h3m.depth - 1] + 1) % rows);
-			sound_play("sound\\sfx\\weapons\\pistol\\dryfire");
+			if (rows < 2)
+				break;
+			h3m.focus_before = h3m.focus[h3m.depth - 1];
+			h3m.focus_at = ui_now();
+			h3m.focus[h3m.depth - 1] = (short)((h3m.focus[h3m.depth - 1] + (input == _h3m_up ? rows - 1 : 1)) % rows);
+			sound_play(H3_MENU_SOUND_CURSOR);
 			break;
 		case _h3m_accept:
-			sound_play("sound\\sfx\\weapons\\pistol\\eject");
-			accept();
+			sound_play(accept() ? H3_MENU_SOUND_ACCEPT : H3_MENU_SOUND_ERROR);
 			return;
 		case _h3m_start:
-			/* (Start on the main menu: Halo 3's settings, as its legend says) */
+			/* (Start on the main menu: Halo 3's settings, as its legend says; on a pane: closed) */
 			if (screen == _h3m_screen_main)
 			{
-				sound_play("sound\\sfx\\weapons\\pistol\\eject");
+				sound_play(H3_MENU_SOUND_START);
 				screen_open(_h3m_screen_settings, 0);
+				return;
+			}
+			if (H3M_IS_PANE(screen))
+			{
+				sound_play(H3_MENU_SOUND_START);
+				while (h3m.depth > 1 && H3M_IS_PANE(h3m.stack[h3m.depth - 1]))
+					screen_close();
 				return;
 			}
 			break;
 		case _h3m_back:
-			sound_play("sound\\sfx\\weapons\\weapon_pickup_ammo\\pistol_ammo");
+			sound_play(H3_MENU_SOUND_BACK);
 			back();
 			return;
 		}
@@ -3951,15 +4444,64 @@ int h3_menu_draw(void)
 	h3m_view_width = width;
 	h3m_view_height = height;
 	screen = h3m.stack[h3m.depth - 1];
-	/* (a screen over the main menu: the main menu's own art under it, as Halo 3 keeps it) */
-	if ((screen == _h3m_screen_selection || screen == _h3m_screen_selection_map) && h3m.depth > 1)
-		screen_draw(h3m.stack[h3m.depth - 2]);
-	/* (a settings pane: the start menu's frame under it - its backgrounds, blur, the player's
-	name and emblem; HALO_H3_START_MENU_FRAME=0: not) */
-	if (screen >= _h3m_screen_settings && screen < _h3m_screen_settings + H3M_PANES && h3m.screens[_h3m_screen_start_menu].read &&
-		!(getenv("HALO_H3_START_MENU_FRAME") && !atoi(getenv("HALO_H3_START_MENU_FRAME"))))
-		screen_draw(_h3m_screen_start_menu);
-	screen_draw(screen);
+	{
+		unsigned long now = ui_now();
+		short top = (short)(h3m.depth - 1), k;
+		boolean frame = h3m.screens[_h3m_screen_start_menu].read &&
+			!(getenv("HALO_H3_START_MENU_FRAME") && !atoi(getenv("HALO_H3_START_MENU_FRAME")));
+		boolean leaving;
+
+		if (h3m.leaving != NONE && (!animations_on() || (long)(now - h3m.leaving_at) >= H3M_LEAVE_MS))
+			h3m.leaving = NONE;
+		leaving = h3m.leaving != NONE;
+		memset(&h3m_phase, 0, sizeof(h3m_phase));
+		h3m_phase.now = now;
+		/* (a screen over a lobby: the lobby under it, as it stands) */
+		if (H3M_IS_OVERLAY(screen) && top > 0)
+		{
+			h3m_phase.at = h3m_phase.shown = h3m.at[top - 1];
+			h3m_phase.back = h3m.revealed[top - 1];
+			screen_draw(h3m.stack[top - 1], h3m.focus[top - 1]);
+		}
+		h3m_phase.at = h3m_phase.shown = h3m.at[top];
+		h3m_phase.back = h3m.revealed[top];
+		h3m_phase.wait = leaving && !h3m.leaving_over;
+		/* (a settings pane: the start menu's frame under it - its backgrounds, blur, the player's
+		name and emblem -, shown with the first pane open and standing while the panes change;
+		HALO_H3_START_MENU_FRAME=0: not) */
+		if (H3M_IS_PANE(screen) && frame)
+		{
+			unsigned long pane_at = h3m_phase.at;
+			boolean pane_back = h3m_phase.back, pane_wait = h3m_phase.wait;
+
+			for (k = top; k >= 0 && H3M_IS_PANE(h3m.stack[k]); k--)
+				h3m_phase.at = h3m_phase.shown = h3m.at[k], h3m_phase.back = FALSE;
+			if (leaving && H3M_IS_PANE(h3m.leaving) && h3m.leaving_shown < h3m_phase.at)
+				h3m_phase.at = h3m_phase.shown = h3m.leaving_shown;
+			h3m_phase.wait = pane_wait && !H3M_IS_PANE(h3m.leaving);
+			screen_draw(_h3m_screen_start_menu, 0);
+			h3m_phase.at = h3m_phase.shown = pane_at;
+			h3m_phase.back = pane_back;
+			h3m_phase.wait = pane_wait;
+		}
+		h3m_phase.top = TRUE;
+		screen_draw(screen, h3m.focus[top]);
+		/* (the screen leaving, over it: its transition out, the curtain) */
+		if (leaving)
+		{
+			h3m_phase.top = FALSE;
+			h3m_phase.wait = FALSE;
+			h3m_phase.out = TRUE;
+			h3m_phase.back = h3m.leaving_back;
+			h3m_phase.at = h3m.leaving_at;
+			h3m_phase.shown = h3m.leaving_shown;
+			if (H3M_IS_PANE(h3m.leaving) && !H3M_IS_PANE(screen) && frame)
+				screen_draw(_h3m_screen_start_menu, 0);
+			screen_draw(h3m.leaving, h3m.leaving_focus);
+		}
+		memset(&h3m_phase, 0, sizeof(h3m_phase));
+		h3m_phase.now = now;
+	}
 	return TRUE;
 }
 

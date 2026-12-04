@@ -160,9 +160,15 @@ static struct
 	char const *h3;
 } const h3_menu_sound_rows[] =
 {
-	{ "sound\\sfx\\weapons\\pistol\\dryfire", "game_sfx\\ui\\button_based_ui_sounds\\cursor_vertical" },
-	{ "sound\\sfx\\weapons\\pistol\\eject", "game_sfx\\ui\\button_based_ui_sounds\\a_button" },
-	{ "sound\\sfx\\weapons\\weapon_pickup_ammo\\pistol_ammo", "game_sfx\\ui\\button_based_ui_sounds\\b_button" },
+	{ H3_MENU_SOUND_CURSOR, "game_sfx\\ui\\button_based_ui_sounds\\cursor_vertical" },
+	{ H3_MENU_SOUND_ACCEPT, "game_sfx\\ui\\button_based_ui_sounds\\a_button" },
+	{ H3_MENU_SOUND_BACK, "game_sfx\\ui\\button_based_ui_sounds\\b_button" },
+	{ H3_MENU_SOUND_START, "game_sfx\\ui\\button_based_ui_sounds\\start_button" },
+	{ H3_MENU_SOUND_ERROR, "game_sfx\\ui\\error" },
+	{ H3_MENU_SOUND_CURSOR_HORIZONTAL, "game_sfx\\ui\\button_based_ui_sounds\\cursor_horzontal" },
+	/* (the scene's: its lightning, its air - the level's ambience loop) */
+	{ H3_MENU_SOUND_LIGHTNING, "levels\\main_menu\\lightning" },
+	{ H3_MENU_SOUND_AMBIENCE, "levels\\main_menu\\voi_exterior\\track1\\loop" },
 	/* (the main menu's music: main_menu_music's lsnd, wigl 0x40 - its track's
 	in and loop, played in turn by h3_menu.c; the pistol's fire and the
 	rifle's are fired by no one there) */

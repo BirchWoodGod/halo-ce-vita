@@ -3633,11 +3633,11 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 			shader_constant(build, postprocess, template_tag, "layers_of_4", layers);
 			build->bitmaps[product].source_scales[2] = contrast[0] > 0.1f && contrast[0] < 10.0f ? contrast[0] : 1.0f;
 			for (c = 0; c < 3; c++)
-				/* (HALO_H3_EARTH_DIM, 0.35: under the menu's screen effect and its gain the globe was a pale
+				/* (HALO_H3_EARTH_DIM, 0.3 over its dark core - 0.35 before, without one: under the menu's screen effect and its gain the globe was a pale
 					wash; the 360's matchmaking lobby shows it dark navy with bright coasts and grid - a
 					STAND-IN fitted to that reference) */
 					build->bitmaps[product].product_tint[c] = colour[c] * intensity[0] * env_float("HALO_H3_HALOGRAM_LAYERS", 1.0f) *
-						(build->menu_level ? env_float("HALO_H3_EARTH_DIM", 0.35f) : 1.0f);
+						(build->menu_level ? env_float("HALO_H3_EARTH_DIM", 0.3f) : 1.0f);
 			s = &build->shaders[build->shader_count];
 			s->bitmap = product;
 			base_tag = illum_tag;
@@ -4111,8 +4111,17 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 					light[k] = (float)(build->fake_light_sum[k] / build->fake_light_count);
 			for (k = 0; k < 3; k++)
 				tint[k] *= light[k] * exposure * env_float("HALO_H3_MENU_BLEND_LIGHT", 1.0f);
+			/* (the matchmaking Earth's core as Halo 3 draws it - lit, alpha-blended, under its shell:
+			out there no light reaches it, and it darkens what is behind the globe: the 360's
+			"dark navy globe", its grid and coasts the shell's faint light over it. Before it was
+			added, a pale wash over a bright sky. Its light HALO_H3_EARTH_CORE_DARK (0.05) of the
+			menu's - a STAND-IN: the object's own light is not worked. HALO_H3_EARTH_CORE=1: added,
+			as before; 0: none) */
+			if (!strcmp(name, "earth_core") && env_float("HALO_H3_EARTH_CORE", 2.0f) == 2.0f)
+				for (k = 0; k < 3; k++)
+					tint[k] *= env_float("HALO_H3_EARTH_CORE_DARK", 0.05f);
 			/* (the core added: in the square-root frame, additive_drawn) */
-			if (!strcmp(name, "earth_core") && env_float("HALO_H3_EARTH_CORE", 1.0f) != 2.0f)
+			if (!strcmp(name, "earth_core") && env_float("HALO_H3_EARTH_CORE", 2.0f) != 2.0f)
 				for (k = 0; k < 3; k++)
 					tint[k] = additive_drawn(build, tint[k] * env_float("HALO_H3_EARTH_CORE_LIGHT", 0.12f));
 			platform_log("h3 level: %s: alpha-blended, made in the menu's light %.2f %.2f %.2f at the sky's exposure %.2f", name,
@@ -4230,7 +4239,7 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 		Drawn added, its map's colour times its alpha (premultiplied: the
 		light times the alpha, bitmap premultiplied), which needs no order) */
 		if (build->menu_level && blend_mode == 3 && shader_asked_by_prop && !strcmp(name, "earth_core") &&
-			env_float("HALO_H3_EARTH_CORE", 1.0f) != 2.0f && s->bitmap != NONE)
+			env_float("HALO_H3_EARTH_CORE", 2.0f) != 2.0f && s->bitmap != NONE)
 		{
 			s->blend = 3;
 			build->bitmaps[s->bitmap].premultiplied = TRUE;
@@ -12264,7 +12273,7 @@ H3_ALIGN static boolean prop_model(struct build *build, struct prop *prop, float
 		disc over the hologram - it hid the whole globe, even dimmed. Left
 		out: a STAND-IN. HALO_H3_EARTH_CORE=1: drawn) */
 		if (shaders[i] != NONE && build->menu_level && !strcmp(tag_short_name(build->shaders[shaders[i]].path), "earth_core") &&
-			env_float("HALO_H3_EARTH_CORE", 1.0f) == 0.0f)
+			env_float("HALO_H3_EARTH_CORE", 2.0f) == 0.0f)
 			shaders[i] = NONE;
 		if (shaders[i] == NONE && getenv("HALO_H3_PROP_LOG"))
 			platform_log("h3 level: prop %s: material %ld %s: no shader", prop->name, i,
@@ -13594,6 +13603,13 @@ H3_ALIGN static boolean model_make(struct build *build, struct section const *s,
 		part->vertex_bytes = (unsigned long)used * 32;
 		for (n = 0; n < 3; n++)
 			part->centroid[n] = used ? (float)(centroid[n] / used) : 0.0f;
+		/* (the matchmaking Earth's core under its shell: blended parts are drawn by their
+		centroids' distance and the two share theirs - the core's is moved 60 down its model's z
+		(HALO_H3_EARTH_CORE_BEHIND), which draws it first from the menu's camera: checked by eye,
+		+60 and 2000 drew it over the shell) */
+		if (build->menu_level && !strcmp(tag_short_name(build->shaders[shader].path), "earth_core") &&
+			env_float("HALO_H3_EARTH_CORE", 2.0f) == 2.0f)
+			part->centroid[2] += env_float("HALO_H3_EARTH_CORE_BEHIND", -60.0f);
 		model->part_count++;
 		build->result->model_vertices += used;
 	}
