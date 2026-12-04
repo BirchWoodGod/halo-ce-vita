@@ -1014,6 +1014,7 @@ boolean collision_test_vector(
 		}
 #endif
 
+		HALO2(if (TEST_FLAG(flags, _collision_test_media_bit)) { extern boolean h3_water_surface_crossing(void const *, void const *, real *, void *); real h3_t = collision->t; real_plane3d h3_plane; if (h3_water_surface_crossing(point, vector, &h3_t, &h3_plane)) { collision->t = h3_t; collision->plane = h3_plane; collision->type = _collision_result_media; collision->material_type = _material_water; hit = TRUE; } })
 		if (TEST_FLAG(flags, _collision_test_media_bit) &&
 			collision->location.cluster_index != NONE)
 		{

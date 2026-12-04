@@ -3948,7 +3948,7 @@ static void biped_update_moving(
 					TICKS_PER_SECOND;
 				physics.movement_desired.k = 0.f;
 				/* port: MCC-only input scaling; legacy player physics is unchanged. */
-				mcc_movement_apply(biped_index, &physics.movement_desired);
+				mcc_movement_apply(biped_index, &physics.movement_desired); HALO2({ extern void h3_water_biped_movement(long, void *); h3_water_biped_movement(biped_index, &physics.movement_desired); })
 				physics.airborne_acceleration_maximum =
 					player_information->airborne_acceleration / TICKS_PER_SECOND;
 				if (!TEST_FLAG(

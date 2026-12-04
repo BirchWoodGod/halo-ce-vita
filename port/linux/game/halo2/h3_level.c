@@ -69,6 +69,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "h3_frame.h"
 #include "h3_object_light.h"
 #include "h3_equipment.h"
+#include "h3_water.h"
 #include "h3_animation.h"
 #include "h3_campaign.h"
 #include "h2_animation.h"
@@ -2431,6 +2432,76 @@ static double h3_water_fit[14];
 #include "h3_level_parts_state.inc"
 
 H3_ALIGN static boolean water_cube_readable(unsigned char const *image);
+
+/* the water volumes of the scenario's structure BSPs' structure design tags
+(h3_water.h: sddt 0x34 instances - 0 group, 4 flow, 0x10 angle, 0x14 planes,
+0x20 debug triangles -, every BSP's: they are in world space), into
+h3_water's list begun */
+H3_ALIGN static void water_volumes_read(struct h3_cache *cache, unsigned long scenario)
+{
+	long bsp_count = 0, b;
+	unsigned long bsps;
+
+	h3_water_begin();
+	if (!h3_cache_block(cache, scenario + H3_SCNR(0x18), 0x6C, &bsp_count, &bsps))
+		return;
+	for (b = 0; b < bsp_count; b++)
+	{
+		long design = h3_cache_reference(cache, bsps + 0x6C * b + 0x10);
+		struct h3_cache_tag t;
+		long count = 0, i;
+		unsigned long instances;
+
+		if (design == NONE || !h3_cache_tag_get(cache, design, &t) || t.group_tag != 'sddt' || !t.address ||
+			!h3_cache_block(cache, t.address + 0x34, 0x2C, &count, &instances))
+		{
+			continue;
+		}
+		for (i = 0; i < count; i++)
+		{
+			unsigned long e = instances + 0x2C * i, planes, triangles;
+			long plane_count = 0, triangle_count = 0, k;
+			float p[H3_WATER_MAXIMUM_PLANES][4], flow[3], lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+
+			if (!h3_cache_block(cache, e + 0x14, 0x10, &plane_count, &planes) || plane_count < 1 ||
+				plane_count > H3_WATER_MAXIMUM_PLANES)
+			{
+				platform_log("h3 water: %s instance %ld: %ld planes: left out", h3_cache_tag_name(cache, design), i, plane_count);
+				continue;
+			}
+			for (k = 0; k < plane_count; k++)
+			{
+				int c;
+
+				for (c = 0; c < 4; c++)
+					p[k][c] = h3_cache_readf(cache, planes + 0x10 * k + 4 * c);
+			}
+			for (k = 0; k < 3; k++)
+				flow[k] = h3_cache_readf(cache, e + 4 + 4 * k);
+			if (h3_cache_block(cache, e + 0x20, 0x24, &triangle_count, &triangles))
+			{
+				for (k = 0; k < triangle_count * 3; k++)
+				{
+					int c;
+
+					for (c = 0; c < 3; c++)
+					{
+						float x = h3_cache_readf(cache, triangles + 0xC * k + 4 * c);
+
+						lo[c] = x < lo[c] ? x : lo[c];
+						hi[c] = x > hi[c] ? x : hi[c];
+					}
+				}
+			}
+			if (!h3_water_add((float const (*)[4])p, plane_count, triangle_count > 0 ? lo : NULL, triangle_count > 0 ? hi : NULL, flow,
+				h3_cache_readf(cache, e + 0x10)))
+			{
+				platform_log("h3 water: %s instance %ld: not added (no surface plane, or the list is full)",
+					h3_cache_tag_name(cache, design), i);
+			}
+		}
+	}
+}
 H3_ALIGN static boolean bitmap_image_header(struct build *build, long tag, unsigned char image[0x30]);
 
 const struct h3_level_water *h3_level_water(long shader_tag_index)
@@ -16525,6 +16596,9 @@ H3_ALIGN static boolean level_make(
 		}
 		h3_cache_tag_get(build->cache, scenario, &t);
 		build->scenario = t.address;
+		/* (its water volumes: made the level's with it, below) */
+		if (!part_only)
+			water_volumes_read(build->cache, build->scenario);
 		/* a campaign level's structure BSP: the one the Chief's first
 		starting location is in (a cluster of its holds it; the smallest
 		such cluster's), with the lightmap BSP of its place in the map's order - the
@@ -17801,6 +17875,9 @@ done:
 		memcpy(h3_waters_live, h3_waters, sizeof(h3_waters_live));
 		h3_water_count_live = h3_water_count;
 	}
+	/* (and its water volumes: every BSP's, in parts too) */
+	if (ok && !part_only)
+		h3_water_commit();
 	geometry_close(&build->bsp_geometry);
 	geometry_close(&build->sky_geometry);
 	free(build->sky_dome_image);
