@@ -53,6 +53,9 @@ enum
 	JMAD_ANIMATION_GROUP = 0x28,
 	JMAD_GROUPS = 0xF8,
 	JMAD_GROUP_SIZE = 0xC,
+	/* (the runtime inheritance list: a graph reference first) */
+	JMAD_INHERITANCE = 0x80,
+	JMAD_INHERITANCE_SIZE = 0x30,
 	/* a resource member (the group's control's root block): frames at 8,
 	the flags' sizes at 0xC and 0xD, the movement's at 0xE, the static block's
 	at 0x12, the animated block's at 0x18, the total at 0x1C, the data's
@@ -633,6 +636,52 @@ H3_ALIGN struct h3_animation_source *h3_animation_source_open(
 	}
 	source_fill(source, g);
 	return (struct h3_animation_source *)g;
+}
+
+H3_ALIGN static long graph_animation_count(struct h3_cache *cache, long tag)
+{
+	struct h3_cache_tag t;
+	long count;
+	unsigned long animations;
+
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'jmad' || !t.address ||
+		!h3_cache_block(cache, t.address + JMAD_ANIMATIONS, JMAD_ANIMATION_SIZE, &count, &animations))
+	{
+		return 0;
+	}
+	return count;
+}
+
+H3_ALIGN long h3_animation_graph_with_animations(
+	struct h3_cache *cache,
+	long jmad_tag)
+{
+	struct h3_cache_tag t;
+	long count = 0, i, best = jmad_tag, best_count = 0;
+	unsigned long inherited;
+
+	if (!cache || jmad_tag == NONE || graph_animation_count(cache, jmad_tag) > 0 ||
+		(getenv("HALO_H3_GRAPH_INHERIT") && !atoi(getenv("HALO_H3_GRAPH_INHERIT"))) ||
+		!h3_cache_tag_get(cache, jmad_tag, &t) || !t.address ||
+		!h3_cache_block(cache, t.address + JMAD_INHERITANCE, JMAD_INHERITANCE_SIZE, &count, &inherited))
+	{
+		return jmad_tag;
+	}
+	for (i = 0; i < count && i < 16; i++)
+	{
+		long tag = h3_cache_reference(cache, inherited + JMAD_INHERITANCE_SIZE * (unsigned long)i);
+		long n = graph_animation_count(cache, tag);
+
+		if (n > best_count && n <= MAXIMUM_ANIMATIONS)
+		{
+			best = tag;
+			best_count = n;
+		}
+	}
+	if (best != jmad_tag)
+		platform_log("h3 animation: %s has no animations of its own: %s's (%ld) played", h3_cache_tag_name(cache, jmad_tag),
+			h3_cache_tag_name(cache, best), best_count);
+	return best;
 }
 
 H3_ALIGN void h3_animation_source_close(

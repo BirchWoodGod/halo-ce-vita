@@ -441,8 +441,10 @@ H2_ALIGN static boolean h3c_graph_make(struct h3_cache *cache, struct h3c_specie
 	long n;
 	int k;
 
+	long jmad = h3_animation_graph_with_animations(cache, species->jmad);
+
 	why[0] = 0;
-	opened = h3_animation_source_open(cache, species->jmad, &source, why, sizeof(why));
+	opened = h3_animation_source_open(cache, jmad, &source, why, sizeof(why));
 	if (!opened)
 	{
 		platform_log("h3 characters: %s: its animation graph: %s", species->name, why[0] ? why : "not read");
@@ -462,7 +464,7 @@ H2_ALIGN static boolean h3c_graph_make(struct h3_cache *cache, struct h3c_specie
 		defaults[n].rotation[3] = node->rotation[3];
 		defaults[n].scale = 1.0f;
 	}
-	species->graph = h2_graph_make_from(&source, species->jmad, (char const (*)[32])names, defaults, parents, (short)model->node_count, FALSE,
+	species->graph = h2_graph_make_from(&source, jmad, (char const (*)[32])names, defaults, parents, (short)model->node_count, FALSE,
 		why, sizeof(why));
 	h3_animation_source_close(opened);
 	if (!species->graph)
@@ -1434,6 +1436,14 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 		squad_count < 1)
 	{
 		h3_campaign_clear();
+		/* (h3 campaign: a mission with no squads - 130_epilogue, its
+		cinematics - still runs its scripts, to its game_won.
+		HALO_H3_SCRIPTS_NO_SQUADS=0: not, as before) */
+		if (h3c_on() && cache && palettes->scenario && !h3c_odst() &&
+			!(getenv("HALO_H3_SCRIPTS_NO_SQUADS") && !atoi(getenv("HALO_H3_SCRIPTS_NO_SQUADS"))))
+		{
+			h3_campaign_gather(cache, palettes->scenario);
+		}
 		return;
 	}
 	h3c.cache = cache;

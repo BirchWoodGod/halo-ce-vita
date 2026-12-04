@@ -49,6 +49,15 @@ struct h3_animation_source *h3_animation_source_open(
 	char *why,
 	long why_size);
 
+/* (h3 campaign) the graph whose animations jmad_tag plays: itself where it
+has animations of its own, else the one of its inheritance list (jmad 0x80,
+0x30 each, the graph's reference first) with the most - Halo 3's female
+marine's graph has none of its own and inherits the marine's -; jmad_tag
+where none has any */
+long h3_animation_graph_with_animations(
+	struct h3_cache *cache,
+	long jmad_tag);
+
 void h3_animation_source_close(
 	struct h3_animation_source *opened);
 
