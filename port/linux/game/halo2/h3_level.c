@@ -1523,7 +1523,7 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 		/* (or linear, where its resource says so: h3_x360.h) */
 		boolean stored_linear = !(h3_resource_read32(&r, H3X_TEXTURE_TILED_WORD) & H3X_TEXTURE_TILED_BIT);
 		unsigned long tiled = stored_linear ? h3x_linear_size((top_w + side - 1) / side, (top_h + side - 1) / side, block) :
-			h3x_tiled_size((top_w + side - 1) / side, (top_h + side - 1) / side, block);
+			h3x_tiled_extent((top_w + side - 1) / side, (top_h + side - 1) / side, block);
 
 		if (top_w > limit || top_h > limit)
 			convert = TRUE;
@@ -1546,6 +1546,17 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 			h3_resource_free(&r);
 			return NONE;
 		}
+		/* (tests: HALO_H3_TILE_LOG=1 - each tiled top level that reaches less
+		than its padded tiles: before h3x_tiled_extent it was read from the
+		wrong page when its optional page held just that much) */
+		if (!stored_linear && getenv("HALO_H3_TILE_LOG") && tiled < h3x_tiled_size((top_w + side - 1) / side, (top_h + side - 1) / side, block))
+			platform_log("h3 level: bitmap %s %lux%lu format 0x%x: tiles reach %lu of %lu bytes; optional page %lu: %s", h3_cache_tag_name(cache, tag),
+				top_w, top_h, (unsigned)format, tiled, h3x_tiled_size((top_w + side - 1) / side, (top_h + side - 1) / side, block),
+				optional ? (unsigned long)r.size[1] : 0UL, page == r.page[1] && optional ? "optional" : "required");
+		if (getenv("HALO_H3_BITMAP_RAW") && strstr(h3_cache_tag_name(cache, tag), getenv("HALO_H3_BITMAP_RAW")))
+			platform_log("h3 level: bitmap %s %lux%lu format 0x%x levels %ld: req %lu opt %lu, pages (%ld %lu) (%ld %lu), top %lu bytes from page %ld",
+				h3_cache_tag_name(cache, tag), top_w, top_h, (unsigned)format, levels, req_size, opt_size, (long)r.page[0],
+				(unsigned long)r.size[0], (long)r.page[1], (unsigned long)r.size[1], tiled, page);
 		h3_resource_free(&r);
 		b = realloc(build->bitmaps, (build->bitmap_count + 1) * sizeof(*b));
 		if (!b)
@@ -8375,6 +8386,25 @@ H3_ALIGN static void bitmap_untile(struct bitmap const *b, unsigned char *p)
 	if (!tiled)
 		return;
 	memcpy(tiled, p, b->size);
+	/* (tests: HALO_H3_BITMAP_RAW=part-of-a-path - the tiled bytes as read,
+	in the working directory) */
+	if (getenv("HALO_H3_BITMAP_RAW") && strstr(b->path, getenv("HALO_H3_BITMAP_RAW")))
+	{
+		char file[96];
+		unsigned long i;
+		FILE *f;
+
+		snprintf(file, sizeof(file), "raw-%s-f%d-%ux%u-%s.bin", tag_short_name(b->path), (int)b->format, (unsigned)b->width,
+			(unsigned)b->height, b->x360_linear ? "lin" : "til");
+		for (i = 0; file[i]; i++)
+			if (file[i] == ' ' || file[i] == '\\')
+				file[i] = '_';
+		if ((f = fopen(file, "wb")) != NULL)
+		{
+			fwrite(tiled, 1, b->size, f);
+			fclose(f);
+		}
+	}
 	if (!(b->x360_linear ? h3x_unlinear : h3x_untile)(tiled, b->size, p, (b->width + side - 1) / side, (b->height + side - 1) / side,
 		block, block == 4 && side == 1 ? 4 : 2))
 	{
