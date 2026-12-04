@@ -2688,7 +2688,7 @@ boolean network_game_server_accept_client_machine_into_game(
 		/* (and none in Halo 2 mode, which hosts no online games yet:
 		port/linux/game/halo2_mode.c) */
 		if (halo2_mode_active() && !network_game_server_client_machine_is_local(server, machine) &&
-			address.address.long_words[0] != IPV4_LOOPBACK_ADDRESS && halo2_mode_remote_machine_refused())
+			address.address.long_words[0] != IPV4_LOOPBACK_ADDRESS && halo2_mode_remote_machine_refused((unsigned long)address.address.long_words[0]))
 		{
 			network_game_server_refusal_code = _rejection_code_game_is_closed;
 			return FALSE;
