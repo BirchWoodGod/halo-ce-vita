@@ -126,6 +126,102 @@ long h3_water_ripples(
 	long maximum,
 	float parameters[4]);
 
+/* Halo 3's water splashes, read when the level is made from the map's own
+tags: the material effects' water entries (the "water" material's effect for
+a footstep, a tyre rolling, a bullet's impact, ...) - each a render water
+ripple (rwrd: Halo 3's ripple buffer's stamp) and particle systems (their
+emitters' counts, lifespans, speeds, sizes, alpha and sprite) - and the
+globals' moving-object ripples (fx\water\default_small/medium/large) */
+enum
+{
+	H3_WATER_SPLASH_STEP_WALK,
+	H3_WATER_SPLASH_STEP_RUN,
+	H3_WATER_SPLASH_LAND,
+	H3_WATER_SPLASH_BODY,
+	H3_WATER_SPLASH_ROLL,
+	H3_WATER_SPLASH_ROLL_SMALL,
+	H3_WATER_SPLASH_VEHICLE_HIT,
+	H3_WATER_SPLASH_VEHICLE_HIT_SMALL,
+	H3_WATER_SPLASH_BULLET_SMALL,
+	H3_WATER_SPLASH_BULLET_MEDIUM,
+	H3_WATER_SPLASH_BULLET_LARGE,
+	H3_WATER_SPLASH_PLASMA_MEDIUM,
+	H3_WATER_SPLASH_PLASMA_LARGE,
+	H3_WATER_SPLASH_EXPLOSION_SMALL,
+	H3_WATER_SPLASH_EXPLOSION_MEDIUM,
+	H3_WATER_SPLASH_EXPLOSION_LARGE,
+	H3_WATER_SPLASH_TINY,
+	H3_WATER_SPLASH_MOVE_SMALL,
+	H3_WATER_SPLASH_MOVE_MEDIUM,
+	H3_WATER_SPLASH_MOVE_LARGE,
+	H3_WATER_SPLASH_KINDS,
+	H3_WATER_SPLASH_EMITTERS = 8
+};
+
+/* a render water ripple (rwrd, 0x4C: Assembly's Halo 3 plugin) */
+struct h3_water_ripple_definition
+{
+	unsigned long flags;             /* 0 drifted by flow, 1 pendulum, 2 flash foam, 3 foam size in world units */
+	float radius, amplitude, spread, bias, random;
+	float duration[2];               /* (minimum, maximum) */
+	float rise;                      /* rise period ratio */
+	short rise_function, descend_function;
+	float phase_speed, phase_repeat;
+	float pattern[2];
+	short pattern_function;
+	float foam_radius, foam_fade, foam_duration;
+	short foam_function;
+};
+
+/* a particle system's emitter, as far as this draws it (ranges lo, hi) */
+struct h3_water_emitter
+{
+	long bitmap;                     /* the sprite: a made bitmap's tag index, NONE none */
+	short shape;
+	float start_count[2], rate[2], maximum, lifespan[2];
+	float radius, angle, velocity[2], size[2], scale[2], alpha[2];
+	float tint[3];
+	boolean additive;
+};
+
+struct h3_water_splash
+{
+	char name[96];
+	boolean has_ripple;
+	struct h3_water_ripple_definition ripple;
+	long emitter_count;
+	struct h3_water_emitter emitters[H3_WATER_SPLASH_EMITTERS];
+};
+
+/* (the level's make) a kind's splash */
+void h3_water_splash_set(
+	int kind,
+	struct h3_water_splash const *splash);
+
+/* (rasterizer_xbox_water.c) the ripple buffer - Halo 3's ripple height
+field: every live ripple stamped into a square of side world units around
+the camera, then its slopes and foam - as RGBA bytes (slope x, slope y,
+height, foam; 128 flat); NULL when there is no water. origin_and_size: x y
+of its corner, its side. Made once a frame */
+unsigned char const *h3_water_ripple_buffer(
+	real camera_x,
+	real camera_y,
+	float now,
+	long *side_texels,
+	float origin_and_size[3]);
+
+/* (rasterizer_xbox_water.c) the splashes' particles to draw: up to maximum
+of them - x y z, size, alpha, its bitmap, additive -; the count */
+struct h3_water_particle_draw
+{
+	float x, y, z, size, alpha, rotation;
+	long bitmap;
+	boolean additive;
+};
+long h3_water_particles(
+	struct h3_water_particle_draw *out,
+	long maximum);
+
 /* (halo2_mode.c) a tick: HALO_H3_WATER_LOG's objects in the water */
 void h3_water_update(void);
 

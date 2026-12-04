@@ -1596,7 +1596,93 @@ enum
 extern void (*halo_custom_fragment_extra)(int slot, int stage, int wrap);
 boolean halo3_mode_active(void);
 boolean h3_level_water_pass_values(long index, float time, int has_base_map, float u[24][4], long maps[2]);
-long h3_water_ripples(real camera_x, real camera_y, float ripples[][4], long maximum, float parameters[4]);
+struct h3_water_particle_draw
+{
+	float x, y, z, size, alpha, rotation;
+	long bitmap;
+	boolean additive;
+};
+unsigned char const *h3_water_ripple_buffer(real camera_x, real camera_y, float now, long *side_texels, float origin_and_size[3]);
+long h3_water_particles(struct h3_water_particle_draw *out, long maximum);
+extern void (*halo_custom_fragment_image)(int slot, int width, int height, const unsigned char *rgba);
+extern void (*halo_custom_billboards)(const float *vertices, int vertex_count, int stage, int additive, const float *parameters);
+
+/* the splashes' particles (h3_water.c h3_water_particles) drawn once a
+frame: each a camera-facing square of its size, turned by its rotation,
+grouped by sprite and blend; behind the scene's depth left out (the
+device's billboards, d3d8_gl.c) */
+static void h3_water_sprites_draw(struct render_camera const *camera, long width, long height, float time, boolean flip,
+	float const light[4])
+{
+	static float drawn_at = -1.0f;
+	static struct h3_water_particle_draw particles[768];
+	static float vertices[768 * 6 * 8];
+	real_vector3d right;
+	float tangent = (float)tan(camera->vertical_field_of_view * 0.5f), aspect = height > 0 ? (float)width / (float)height : 1.0f;
+	float parameters[8];
+	long count, i, done = 0;
+
+	if (!halo_custom_billboards || drawn_at == time)
+		return;
+	drawn_at = time;
+	count = h3_water_particles(particles, 768);
+	cross_product3d(&camera->forward, &camera->up, &right);
+	parameters[0] = camera->z_near, parameters[1] = camera->z_far, parameters[2] = parameters[3] = 0.0f;
+	/* (the light on the water, as the water's own: its colour) */
+	parameters[4] = sqrtf(MAX(light[0], 0.05f)), parameters[5] = sqrtf(MAX(light[1], 0.05f)), parameters[6] = sqrtf(MAX(light[2], 0.05f));
+	parameters[7] = 1.0f;
+	while (done < count)
+	{
+		long bitmap = NONE, n = 0;
+		boolean additive = FALSE;
+
+		for (i = 0; i < count; i++)
+		{
+			struct h3_water_particle_draw const *p = &particles[i];
+			float d[3], z, x, y, half, c, s;
+			int k;
+			static float const corners[6][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, -1 }, { 1, 1 }, { -1, 1 } };
+
+			if (p->bitmap == NONE)
+				continue;
+			if (bitmap == NONE)
+				bitmap = p->bitmap, additive = p->additive;
+			if (p->bitmap != bitmap || p->additive != additive)
+				continue;
+			particles[i].bitmap = NONE;
+			done++;
+			d[0] = p->x - camera->position.x, d[1] = p->y - camera->position.y, d[2] = p->z - camera->position.z;
+			z = d[0] * camera->forward.i + d[1] * camera->forward.j + d[2] * camera->forward.k;
+			if (z < camera->z_near + 0.01f || p->alpha <= 0.002f)
+				continue;
+			x = (d[0] * right.i + d[1] * right.j + d[2] * right.k) / (z * tangent * aspect);
+			y = (d[0] * camera->up.i + d[1] * camera->up.j + d[2] * camera->up.k) / (z * tangent);
+			half = 0.5f * p->size / (z * tangent);
+			c = (float)cos(p->rotation), s = (float)sin(p->rotation);
+			for (k = 0; k < 6; k++)
+			{
+				float *v = &vertices[(n * 6 + k) * 8];
+				float cx = corners[k][0] * c - corners[k][1] * s, cy = corners[k][0] * s + corners[k][1] * c;
+
+				v[0] = x + cx * half / aspect;
+				v[1] = (y + cy * half) * (flip ? -1.0f : 1.0f);
+				v[2] = z;
+				v[3] = 0.5f + 0.5f * corners[k][0];
+				v[4] = 0.5f - 0.5f * corners[k][1];
+				v[5] = p->alpha;
+				v[6] = v[7] = 0.0f;
+			}
+			n++;
+		}
+		if (bitmap == NONE)
+			break;
+		if (n > 0)
+		{
+			rasterizer_set_texture(0, 0, 0, bitmap, 0);
+			halo_custom_billboards(vertices, (int)(n * 6), 0, additive, parameters);
+		}
+	}
+}
 
 static char const h3_water_fragment_source[] =
 	"#version 450 core\n"
@@ -1619,7 +1705,8 @@ static char const h3_water_fragment_source[] =
 	"uniform samplerCube tex8;\n"
 	"uniform vec4 texture_scale[4];\n"
 	"uniform vec4 fog_color;\n"
-	"uniform vec4 h2u[42];\n"
+	"uniform sampler2D tex9;\n"
+	"uniform vec4 h2u[26];\n"
 	"vec2 cell(vec2 tc, float i, float lod)\n"
 	"{\n"
 	"	vec2 c = vec2(mod(i, 4.0), floor(i / 4.0));\n"
@@ -1689,18 +1776,14 @@ static char const h3_water_fragment_source[] =
 	"	else if (h2u[21].y > 1.5) hsg = clamp(water_depth / max(h2u[15].z, 0.0001), 0.0, 1.0);\n"
 	"	vec2 ripple_slope = vec2(0.0);\n"
 	"	float ripple_foam = 0.0;\n"
-	"	for (int i = 0; i < 16; i++) {\n"
-	"		vec4 r = h2u[25 + i];\n"
-	"		if (r.w <= 0.0) continue;\n"
-	"		vec2 d = P.xy - r.xy;\n"
-	"		float dist = length(d) + 0.0001;\n"
-	"		float front = h2u[41].x * r.z;\n"
-	"		float x = dist - front;\n"
-	"		float width = h2u[41].y + 0.15 * r.z;\n"
-	"		float fade = r.w * exp(-h2u[41].z * r.z) / (1.0 + 4.0 * front);\n"
-	"		float ring = exp(-x * x / (width * width)) * fade;\n"
-	"		ripple_slope += d / dist * (ring * cos(h2u[41].w * x));\n"
-	"		ripple_foam += r.w * exp(-5.0 * r.z) * exp(-dist * dist / (0.01 + 0.2 * r.z)) * 0.7 + ring * 0.25;\n"
+	"	if (h2u[25].w > 0.5) {\n"
+	"		vec2 rt = (P.xy - h2u[25].xy) / h2u[25].z;\n"
+	"		if (all(greaterThan(rt, vec2(0.0))) && all(lessThan(rt, vec2(1.0)))) {\n"
+	"			vec4 rb = texture(tex9, rt);\n"
+	"			float edge = clamp(min(min(rt.x, rt.y), min(1.0 - rt.x, 1.0 - rt.y)) * 10.0, 0.0, 1.0);\n"
+	"			ripple_slope = -(rb.rg * 255.0 - 128.0) / 64.0 * edge;\n"
+	"			ripple_foam = rb.a * edge;\n"
+	"		}\n"
 	"	}\n"
 	"	ripple_foam = clamp(ripple_foam, 0.0, 1.0);\n"
 	"	float rlen = clamp(1.0 + 0.5 * length(ripple_slope), 1.0, 2.1);\n"
@@ -1767,6 +1850,15 @@ static char const h3_water_fragment_source[] =
 	"	}\n"
 	"	c = mix(c, foam_color.rgb, foam_factor);\n"
 	"	bed_share *= 1.0 - foam_factor;\n"
+	"	if (dot(inc, N) < 0.0) {\n"
+	"		float cosv = clamp(-dot(inc, normal), 0.0, 1.0);\n"
+	"		vec3 above = scene_at(clamp(uv + slope_shading * 0.03, vec2(0.001), vec2(0.999)));\n"
+	"		vec3 murk = water_color * 0.6;\n"
+	"		float window = smoothstep(0.55, 0.75, cosv);\n"
+	"		c = mix(murk, mix(above, murk, 0.35), window);\n"
+	"		bed = vec3(0.0);\n"
+	"		bed_share = 0.0;\n"
+	"	}\n"
 	"	float fogged = clamp((dist - h2u[22].x) / max(h2u[22].y - h2u[22].x, 0.001), 0.0, 1.0) * h2u[22].z;\n"
 	"	c -= bed * bed_share;\n"
 	"	c *= h2u[15].w;\n"
@@ -1800,7 +1892,7 @@ static void h3_water_stage(int stage, boolean wrap, boolean mips)
 static boolean h3_water_pass_draw(struct transparent_geometry_group *group, struct shader_transparent_water_definition *water,
 	short vertex_type, short permutation_index, boolean write_depth)
 {
-	float u[41][4];
+	float u[25][4];
 	long maps[2] = { NONE, NONE };
 	struct render_fog const *fog = &global_window_parameters.fog;
 	struct render_camera const *camera = &global_window_parameters.camera;
@@ -1870,11 +1962,25 @@ static boolean h3_water_pass_draw(struct transparent_geometry_group *group, stru
 	u[21][0] = fog->atmospheric_minimum_distance;
 	u[21][1] = fog->atmospheric_maximum_distance;
 	u[21][2] = TEST_FLAG(water->flags, _shader_transparent_water_atmospheric_fog_bit) ? fog->atmospheric_maximum_density : 0.0f;
-	/* (the ripples near the camera, u[24..39]; their shape u[40]) */
-	h3_water_ripples(camera->position.x, camera->position.y, &u[24], 16, u[40]);
-	halo_custom_fragment_program(h3_water_fragment_source, &u[0][0], 41);
+	/* (Halo 3's ripple buffer around the camera, tex9: u[24] its corner,
+	side and whether there is one) */
+	{
+		long side = 0;
+		unsigned char const *buffer = halo_custom_fragment_image ?
+			h3_water_ripple_buffer(camera->position.x, camera->position.y, time, &side, u[24]) : NULL;
+
+		if (buffer)
+		{
+			halo_custom_fragment_image(5, (int)side, (int)side, buffer);
+			u[24][3] = 1.0f;
+		}
+	}
+	halo_custom_fragment_program(h3_water_fragment_source, &u[0][0], 25);
 	rasterizer_transparent_geometry_group_draw__internal(group, FALSE);
 	halo_custom_fragment_program(NULL, NULL, 0);
+	/* (the splashes' particles, once a frame, over the water: the scene's
+	depth copy still in slot 0) */
+	h3_water_sprites_draw(camera, width, height, time, u[3][3] > 0.5f, u[23]);
 	halo_custom_fragment_extra(-1, 0, 0);
 	return TRUE;
 }
