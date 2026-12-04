@@ -5240,6 +5240,23 @@ void h2_scripts_dispose_from_old_map(void)
 	kill_volumes_forget();
 }
 
+/* (h2_sound.c's readers of the loaded scenario's nodes, before its scripts
+are made ready) whether its script node array can be read to its count: an
+array this file wrote (syntax_write), its nodes and their maximum after its
+header. Its tag data's size is not looked at: past the shipped maps' 19001
+nodes (03a's 21684, 04b's...) the loaded scenario's says the shipped size,
+while the array - written whole, the strings after it - holds them all; a
+size check left both readers with nothing on those levels (no music) */
+static boolean syntax_array_readable(struct scenario const *scenario, struct data_array const *syntax, char const *strings)
+{
+	return syntax && strings && scenario->hs_syntax_data.size >= (long)sizeof(*syntax) && syntax->size == sizeof(struct hs_syntax_node) &&
+		syntax->signature == 0x64407440UL && syntax->count >= 0 && syntax->count <= syntax->maximum_count &&
+		syntax->maximum_count <= H2_SCRIPTS_MAXIMUM_NODES &&
+		(!scenario->hs_string_constants.address || (char const *)syntax + sizeof(*syntax) +
+			(size_t)syntax->maximum_count * sizeof(struct hs_syntax_node) <= strings ||
+			(char const *)syntax > strings);
+}
+
 /* (h2_sound.c, as a Halo 2 level loads, before its scripts are made
 ready) the sounds the loaded scenario's scripts name, each once, in their
 order, as the maps name them without "sound\\" */
@@ -5264,8 +5281,7 @@ long h2_scripts_sound_names(char const **names, long maximum)
 	syntax = (struct data_array const *)scenario->hs_syntax_data.address;
 	strings = scenario->hs_string_constants.address;
 	string_bytes = scenario->hs_string_constants.size;
-	if (!syntax || !strings || scenario->hs_syntax_data.size < (long)sizeof(*syntax) || syntax->size != sizeof(struct hs_syntax_node) ||
-		scenario->hs_syntax_data.size < (long)sizeof(*syntax) + syntax->count * (long)sizeof(struct hs_syntax_node))
+	if (!syntax_array_readable(scenario, syntax, strings))
 	{
 		return 0;
 	}
@@ -5322,8 +5338,7 @@ long h2_scripts_looping_sound_names(char const **names, long maximum)
 	syntax = (struct data_array const *)scenario->hs_syntax_data.address;
 	strings = scenario->hs_string_constants.address;
 	string_bytes = scenario->hs_string_constants.size;
-	if (!syntax || !strings || scenario->hs_syntax_data.size < (long)sizeof(*syntax) || syntax->size != sizeof(struct hs_syntax_node) ||
-		scenario->hs_syntax_data.size < (long)sizeof(*syntax) + syntax->count * (long)sizeof(struct hs_syntax_node))
+	if (!syntax_array_readable(scenario, syntax, strings))
 	{
 		return 0;
 	}

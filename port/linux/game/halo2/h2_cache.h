@@ -165,6 +165,11 @@ boolean h2_cache_structure_load(
 	unsigned long *lightmap,
 	char *why,
 	long why_size);
+/* (a source whose BSPs are loaded one at a time - the Xbox's -) the index
+of the structure BSP h2_cache_structure_load loaded last, whose addresses
+h2_cache_at reads; NONE if none is */
+long h2_cache_structure_selected(
+	struct h2_cache const *cache);
 
 /* an encoded resource reference's size bytes (the top two bits pick the
 map: this one, mainmenu, shared, single player shared) read to out */

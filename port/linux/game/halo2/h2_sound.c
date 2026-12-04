@@ -95,6 +95,7 @@ tag of the level (name, class, permutations, rate) and each row's outcome.
 #include "h2_sound.h"
 #include "h2_gestalt.h"
 #include "h2_cache.h"
+#include "h2_map_source.h"
 #include "h2_level.h"
 #include "h2_build_heap.h"
 #include "custom_edition_cache.h"
@@ -1676,6 +1677,42 @@ static long emitter_plans_read(struct h2_cache const *cache, struct emitter_plan
 	return count;
 }
 
+/* a structure BSP's address in the cache, 0 if it cannot be read: MCC's
+BSPs are tags; the Xbox's are each read from their own range of the map to
+the same addresses (h2_cache_structure_load), so between begin and end the
+readers load each in turn and the one selected before is selected again */
+static long structure_bsps_begin(struct h2_cache *cache)
+{
+	return h2_map_source_has(cache, _h2_map_feature_bsps_as_tags) ? NONE : h2_cache_structure_selected(cache);
+}
+
+static unsigned long structure_bsp_address(struct h2_cache *cache, long index)
+{
+	struct h2_cache_tag t;
+	long sbsp;
+
+	if (!h2_map_source_has(cache, _h2_map_feature_bsps_as_tags))
+	{
+		unsigned long address = 0, lightmap;
+		char why[H2_CACHE_WHY_SIZE];
+
+		return h2_cache_structure_load(cache, index, &address, &lightmap, why, sizeof(why)) ? address : 0;
+	}
+	sbsp = h2_cache_structure_tag(cache, index);
+	return sbsp != NONE && h2_cache_tag_get(cache, sbsp, &t) ? t.address : 0;
+}
+
+static void structure_bsps_end(struct h2_cache *cache, long selected)
+{
+	if (selected != NONE && !h2_map_source_has(cache, _h2_map_feature_bsps_as_tags))
+	{
+		unsigned long address, lightmap;
+		char why[H2_CACHE_WHY_SIZE];
+
+		h2_cache_structure_load(cache, selected, &address, &lightmap, why, sizeof(why));
+	}
+}
+
 /* the looping sounds of the level: the scripts' (h2_scripts.c: the music,
 a cutscene's foley, a horn) and, on a campaign level, the background sounds
 its structure BSPs' clusters name (their palettes: an entry's name, then its
@@ -1821,15 +1858,14 @@ static long loop_plans_read(
 	{
 		struct h2_cache *cache = caches->cache[0];
 		long bsp_count = h2_cache_structure_count(cache), b;
+		long selected = structure_bsps_begin(cache);
 
 		for (b = 0; b < bsp_count; b++)
 		{
-			long sbsp = h2_cache_structure_tag(cache, b), palette_count, k;
-			struct h2_cache_tag t;
-			unsigned long palette;
+			long palette_count, k;
+			unsigned long palette, sbsp_address = structure_bsp_address(cache, b);
 
-			if (sbsp == NONE || !h2_cache_tag_get(cache, sbsp, &t) || !t.address ||
-				!h2_cache_block(cache, t.address + 0xD4, 0x64, &palette_count, &palette))
+			if (!sbsp_address || !h2_cache_block(cache, sbsp_address + 0xD4, 0x64, &palette_count, &palette))
 			{
 				if (dump)
 					platform_log("h2 music: structure BSP %ld: no background sound palette read", b);
@@ -1880,6 +1916,7 @@ static long loop_plans_read(
 				}
 			}
 		}
+		structure_bsps_end(cache, selected);
 	}
 	return count;
 }
@@ -2007,24 +2044,21 @@ entries given */
 static long environments_make(struct h2_caches const *caches, boolean dump)
 {
 	struct h2_cache *cache = caches->cache[0];
-	long bsp_count, b, given = 0, made = 0;
+	long bsp_count, b, given = 0, made = 0, selected;
 	long sources[H2_SOUND_ENVIRONMENT_TAGS];
 	long tags[H2_SOUND_ENVIRONMENT_TAGS];
 
 	if (!cache)
 		return 0;
 	bsp_count = h2_cache_structure_count(cache);
+	selected = structure_bsps_begin(cache);
 	for (b = 0; b < bsp_count; b++)
 	{
-		long sbsp = h2_cache_structure_tag(cache, b), palette_count, k;
-		struct h2_cache_tag t;
-		unsigned long palette;
+		long palette_count, k;
+		unsigned long palette, sbsp_address = structure_bsp_address(cache, b);
 
-		if (sbsp == NONE || !h2_cache_tag_get(cache, sbsp, &t) || !t.address ||
-			!h2_cache_block(cache, t.address + 0xDC, 0x48, &palette_count, &palette))
-		{
+		if (!sbsp_address || !h2_cache_block(cache, sbsp_address + 0xDC, 0x48, &palette_count, &palette))
 			continue;
-		}
 		for (k = 0; k < palette_count && h2_sound_globals.palette_environment_count < MAXIMUM_LOOPS; k++)
 		{
 			unsigned long e = palette + 0x48UL * (unsigned long)k;
@@ -2110,6 +2144,7 @@ static long environments_make(struct h2_caches const *caches, boolean dump)
 			given++;
 		}
 	}
+	structure_bsps_end(cache, selected);
 	if (given)
 		platform_log("h2 sound: %ld sound environment palette entries given %ld reverbs of Halo 2's", given, made);
 	return given;

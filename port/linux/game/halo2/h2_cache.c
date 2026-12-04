@@ -2220,6 +2220,19 @@ H2_ALIGN boolean h2_cache_structure_load(
 	return TRUE;
 }
 
+H2_ALIGN long h2_cache_structure_selected(
+	struct h2_cache const *cache)
+{
+	short k;
+
+	for (k = 0; cache && cache->bsp && k < H2_CACHE_MAXIMUM_BSPS; k++)
+	{
+		if (cache->bsps[k].data == cache->bsp)
+			return k;
+	}
+	return NONE;
+}
+
 /* (a raw resource that could not be read: why, the first few times) */
 H2_ALIGN static void resource_read_complaint(char const *format, ...)
 {
