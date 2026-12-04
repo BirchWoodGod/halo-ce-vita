@@ -23,6 +23,9 @@ Offline and split screen only for now, as Stubbs mode is.
 #include "errors.h"
 #include "halo_join_reasons.h"
 #include "halo2_mode.h"
+#include "bungie_net/network/transport.h"
+#include "networking/network_client_manager.h"
+#include "network_rules.h"
 
 #include <stdarg.h>
 #include <stdlib.h>
@@ -1199,8 +1202,11 @@ int halo2_mode_menu_pause_open(void)
 }
 
 boolean halo2_mode_join_refused(
-	char const *map_name)
+	char const *map_name,
+	struct network_game_client *client)
 {
+	struct transport_address host;
+
 	if (!halo2_mode_active())
 		return FALSE;
 	/* (HALO_H3_TEST_JOIN=1: a Halo 3 mode test's second copy on this
@@ -1210,15 +1216,24 @@ boolean halo2_mode_join_refused(
 	if (halo2_mode_game() == 3 && getenv("HALO_H3_TEST_JOIN") && atoi(getenv("HALO_H3_TEST_JOIN")))
 		return FALSE;
 #endif
+	/* (system link: a host on this network) */
+	memset(&host, 0, sizeof(host));
+	if (client)
+		network_game_client_get_remote_server_address(client, &host);
+	if (client && network_rules_address_is_local((uint32_t)host.address.long_words[0]))
+		return FALSE;
 	platform_log("halo2: not joining the game on %s: Halo 2 mode joins no online games yet", map_name ? map_name : "?");
 	platform_show_message(JOIN_FAILED_TITLE, HALO2_JOIN_FROM_HALO2_MODE);
 	return TRUE;
 }
 
 boolean halo2_mode_remote_machine_refused(
-	void)
+	unsigned long address)
 {
 	if (!halo2_mode_active())
+		return FALSE;
+	/* (system link: a machine on this network) */
+	if (network_rules_address_is_local((uint32_t)address))
 		return FALSE;
 	platform_log("halo2: refusing a machine from elsewhere: Halo 2 mode hosts no online games yet");
 	return TRUE;

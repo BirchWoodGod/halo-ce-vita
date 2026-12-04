@@ -1532,7 +1532,7 @@ boolean network_game_client_game_settings_updated(
 			/* port: Halo 2 mode joins no online games yet
 			(port/linux/game/halo2_mode.c) */
 			if (!network_game_is_splitscreen_local() && !global_network_game_server_get() &&
-				halo2_mode_join_refused(message_packet->map.name))
+				halo2_mode_join_refused(message_packet->map.name, client))
 			{
 				display_error_when_main_menu_loaded(_error_network_failed_to_join_game);
 				return FALSE;
