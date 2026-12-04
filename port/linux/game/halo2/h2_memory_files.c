@@ -12,6 +12,9 @@ crowded address space, where the kit's 32 MB had no room beside a level's
 make. Nothing they make
 lands in the data or save roots, so no converted level or cache is ever on
 disk: each Halo 2 level is made from the player's MCC map as it loads.
+A profile's own Halo 2 progress and saved game (u:\...\campaign_h2.txt,
+savegame_h2.bin) are the player's, kept on disk as the game keeps them
+(player_file).
 
 h2_port.h routes the units' fopen, remove and rename here. A read of a path
 nothing was written to goes to the file as before (the player's MCC maps
@@ -27,6 +30,7 @@ an environment switch) is the tool's own, written as asked.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/types.h>
 
 #undef fopen
@@ -82,6 +86,20 @@ static int xbox_path(char const *path)
 {
 	return path && ((path[0] >= 'a' && path[0] <= 'z') || (path[0] >= 'A' && path[0] <= 'Z')) && path[1] == ':' &&
 		(path[2] == '\\' || path[2] == '/');
+}
+
+/* a player's own file, which is kept on disk as any game keeps a player's
+progress: a profile's (the u: drive) Halo 2 campaign progress and saved
+game (h2_progress.c's campaign_h2.txt, h2_port_stubs.c's savegame_h2.bin
+- the game's state, not a made level) */
+static int player_file(char const *path)
+{
+	char const *last = strrchr(path, '\\'), *slash = strrchr(path, '/');
+
+	if (slash > last)
+		last = slash;
+	last = last ? last + 1 : path;
+	return (path[0] == 'u' || path[0] == 'U') && (!strcasecmp(last, "campaign_h2.txt") || !strcasecmp(last, "savegame_h2.bin"));
 }
 
 static char *fold(char const *path)
@@ -318,7 +336,7 @@ static FILE *memory_open(char const *path, char const *mode)
 
 FILE *h2_files_fopen(char const *path, char const *mode)
 {
-	if (!path || !mode || !xbox_path(path))
+	if (!path || !mode || !xbox_path(path) || player_file(path))
 		return halo_linux_fopen(path, mode);
 	return memory_open(path, mode);
 }
@@ -330,6 +348,12 @@ int h2_files_remove(char const *path)
 
 	if (!path || !xbox_path(path))
 		return remove(path);
+	if (player_file(path))
+	{
+		int halo_linux_remove(const char *path);
+
+		return halo_linux_remove(path);
+	}
 	if (!(name = fold(path)))
 		return -1;
 	pthread_mutex_lock(&memory_lock);

@@ -100,10 +100,9 @@ boolean game_state_port_profile_directory(char *path)
 {
 	/* (the last profile found: a level begun after a win - 00a's game_won to
 	01a - has no active profile, and its progress (campaign_h2.txt), the
-	saved game's discard and its checkpoints found none; in a game the
-	profile it began with stands) */
+	saved game's discard and its checkpoints found none: the profile the
+	run last had stands until another is active) */
 	static char last[256];
-	boolean game_in_progress(void);
 	long profile_index = player_ui_get_active_player_profile_index(0);
 	size_t length;
 
@@ -111,7 +110,7 @@ boolean game_state_port_profile_directory(char *path)
 	if (profile_index == NONE || !player_profile_get_enclosing_directory_path(profile_index, path) || !path[0])
 	{
 		path[0] = 0;
-		if (!last[0] || !game_in_progress())
+		if (!last[0])
 			return FALSE;
 		strcpy(path, last);
 		return TRUE;
@@ -207,6 +206,14 @@ void game_state_port_discard_h2_save(void)
 	strcat(path, "savegame_h2.bin");
 	if (remove(path) == 0)
 		platform_log("h2 save: the profile's savegame_h2.bin let go");
+	else if (getenv("HALO_H2_SAVE_LOG"))
+	{
+		void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
+		char host[1200];
+
+		platform_translate_path(path, host, sizeof(host));
+		platform_log("h2 save: %s (%s) not removed", path, host);
+	}
 }
 
 /* (h2_progress.c) the save the persistent storage calls use: 2 Halo 2's,
