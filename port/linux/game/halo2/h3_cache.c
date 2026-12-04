@@ -448,7 +448,7 @@ H3_ALIGN static boolean x360_shared_take(struct h3_cache *cache)
 	if (!x360_shared_wanted())
 		return FALSE;
 	pthread_mutex_lock(&x360_shared_lock);
-	if (x360_shared.references > 0 && !strcmp(x360_shared.name, cache->name) &&
+	if (x360_shared.data && !strcmp(x360_shared.name, cache->name) &&
 		x360_shared.section_size == cache->map.section_size[2] && x360_shared.section_offset == cache->map.section_offset[2])
 	{
 		unsigned long *groups = malloc((size_t)x360_shared.tag_count * sizeof(unsigned long) + 4);
@@ -488,7 +488,7 @@ H3_ALIGN static void x360_shared_offer(struct h3_cache *cache, unsigned long sec
 	if (!x360_shared_wanted())
 		return;
 	pthread_mutex_lock(&x360_shared_lock);
-	if (x360_shared.references == 0)
+	if (x360_shared.references == 0 && !x360_shared.data)
 	{
 		unsigned long *groups = malloc((size_t)cache->x.tag_count * sizeof(unsigned long) + 4);
 		unsigned long *addresses = malloc((size_t)cache->x.tag_count * sizeof(unsigned long) + 4);
@@ -519,16 +519,35 @@ H3_ALIGN static void x360_shared_offer(struct h3_cache *cache, unsigned long sec
 	pthread_mutex_unlock(&x360_shared_lock);
 }
 
-/* (h3_cache_close) a cache's hold on the shared translation let go: the last frees it */
+/* (h3_cache_close) a cache's hold on the shared translation let go. The
+last one's is kept (parked, no references) for the same map's next cache -
+a mission's level made again on another structure BSP closes its cache and
+opens one: 030_outskirts's remake on BSP 5 found no 50 MB block left in the
+32-bit heap -; it is freed when another map's cache is opened
+(x360_shared_drop_other) */
 H3_ALIGN static void x360_shared_release(struct h3_cache *cache)
+{
+	if (!cache->x_shared)
+		return;
+	pthread_mutex_lock(&x360_shared_lock);
+	if (x360_shared.references > 0)
+		x360_shared.references--;
+	pthread_mutex_unlock(&x360_shared_lock);
+	cache->x.data = NULL;
+	cache->x_shared = FALSE;
+}
+
+/* (open_x360, before reading another map's tag section) a parked
+translation of another map freed */
+H3_ALIGN static void x360_shared_drop_other(struct h3_cache *cache)
 {
 	unsigned char *data = NULL;
 	unsigned long *groups = NULL, *addresses = NULL;
 
-	if (!cache->x_shared)
-		return;
 	pthread_mutex_lock(&x360_shared_lock);
-	if (--x360_shared.references <= 0)
+	if (x360_shared.data && x360_shared.references == 0 &&
+		(strcmp(x360_shared.name, cache->name) || x360_shared.section_size != cache->map.section_size[2] ||
+		x360_shared.section_offset != cache->map.section_offset[2]))
 	{
 		data = x360_shared.data;
 		groups = x360_shared.tag_groups;
@@ -539,8 +558,6 @@ H3_ALIGN static void x360_shared_release(struct h3_cache *cache)
 	free(data);
 	free(groups);
 	free(addresses);
-	cache->x.data = NULL;
-	cache->x_shared = FALSE;
 }
 
 /* an Xbox 360 map's names, string ids and tags (h3_x360.h): its tag section
@@ -558,6 +575,7 @@ H3_ALIGN static boolean open_x360(struct h3_cache *cache, unsigned char const *h
 	cache->virtual_base = 0;
 	if (!x360_shared_take(cache))
 	{
+		x360_shared_drop_other(cache);
 		if (cache->map.section_size[2] > 0x10000000UL || !(tags = malloc(cache->map.section_size[2] + 16)))
 		{
 			why_set(why, why_size, "out of memory for its tags");
