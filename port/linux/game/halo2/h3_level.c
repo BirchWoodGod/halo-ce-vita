@@ -2859,6 +2859,13 @@ boolean h3_level_water_pass_values(long index, float time, int has_base_map, flo
 	u[20][1] = w->global_shape == 1 && w->shape_tag != NONE ? 1.0f : w->global_shape == 2 ? 2.0f : 0.0f;
 	u[20][2] = (w->foam == 2 || w->foam == 3) && w->shape_tag != NONE && w->foam_tag != NONE ? 2.0f : 0.0f;
 	u[20][3] = w->shape_tag != NONE ? 1.0f : 0.0f;
+	/* (no fit of the maps' coordinates - Valhalla's river: error 1.78 -: the
+	shape map would be read at its middle for the whole water, its foam 0.7
+	everywhere, a milky white river. Then no painted foam or shape: Halo 3's
+	foam where its ripples flash it, the waves at full height.
+	HALO_H3_WATER_PAINTED=1 as before) */
+	if (!w->base_map_fitted && env_float("HALO_H3_WATER_PAINTED", 0.0f) == 0.0f)
+		u[20][1] = 0.0f, u[20][2] = 0.0f;
 	u[21][3] = cube_gamma;
 	/* (the reflection's most blur: the environment map's own smallest level) */
 	u[22][3] = cube_mips > -999.0f ? cube_mips : w->cube_mips;
@@ -17375,6 +17382,8 @@ part_things_done:
 	layout.soso_first = shader_first + build->shader_count;
 	bitmap_first = layout.soso_first + soso_count;
 	collision_first = bitmap_first + build->bitmap_count;
+	/* (the water splashes' sprites: their made bitmaps' tag datums) */
+	h3_water_splash_bitmaps_map(tag_id, bitmap_first);
 	collision_count = 0;
 	for (i = 0; i < build->slot_count; i++)
 	{

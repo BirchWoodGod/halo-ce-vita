@@ -193,6 +193,12 @@ struct h3_water_splash
 	struct h3_water_emitter emitters[H3_WATER_SPLASH_EMITTERS];
 };
 
+/* (the level's make, its tags laid) the splashes' sprites made the made
+bitmaps' tag datums: map(first + their index in the made bitmaps) */
+void h3_water_splash_bitmaps_map(
+	unsigned long (*map)(long index),
+	long first);
+
 /* (the level's make) a kind's splash */
 void h3_water_splash_set(
 	int kind,

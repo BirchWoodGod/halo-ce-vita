@@ -196,6 +196,25 @@ void h3_water_splash_set(
 	h3_water_splash_staged_valid[kind] = TRUE;
 }
 
+void h3_water_splash_bitmaps_map(
+	unsigned long (*map)(long index),
+	long first)
+{
+	int kind;
+	long e;
+
+	for (kind = 0; kind < H3_WATER_SPLASH_KINDS; kind++)
+	{
+		for (e = 0; h3_water_splash_staged_valid[kind] && e < h3_water_splash_staged[kind].emitter_count; e++)
+		{
+			struct h3_water_emitter *m = &h3_water_splash_staged[kind].emitters[e];
+
+			if (m->bitmap != NONE)
+				m->bitmap = (long)map(first + m->bitmap);
+		}
+	}
+}
+
 static boolean h3_water_splashes_on(void)
 {
 	static int on = -1;
@@ -238,6 +257,10 @@ static void h3_water_splash(int kind, float x, float y, float surface, float sca
 		in a tick's emission) */
 		if (count <= 0 && m->rate[1] > 0.0f)
 			count = (long)(m->rate[1] * 0.25f + h3_water_random());
+		/* (a rate this reads as none - a curve of the effect's own inputs,
+		the tyres' rolling sprays -: a few each time the splash is made) */
+		if (count <= 0)
+			count = 2 + (long)(3.0f * h3_water_random());
 		if (count > 24)
 			count = 24;
 		for (k = 0; k < count; k++)
@@ -246,6 +269,10 @@ static void h3_water_splash(int kind, float x, float y, float surface, float sca
 			float a = 6.2831853f * h3_water_random(), d = m->radius * sqrtf(h3_water_random()) * scale;
 			float cone = m->angle * 0.0174533f * h3_water_random(), around = 6.2831853f * h3_water_random();
 			float speed = (m->velocity[0] + (m->velocity[1] - m->velocity[0]) * h3_water_random()) * sqrtf(scale);
+
+			/* (no speed read - a curve of the effect's inputs -: a little up) */
+			if (speed < 0.15f)
+				speed = 0.2f + 0.5f * h3_water_random();
 
 			h3_water_particle[n].p[0] = x + d * (float)cos(a);
 			h3_water_particle[n].p[1] = y + d * (float)sin(a);

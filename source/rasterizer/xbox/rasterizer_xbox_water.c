@@ -1605,6 +1605,7 @@ struct h3_water_particle_draw
 unsigned char const *h3_water_ripple_buffer(real camera_x, real camera_y, float now, long *side_texels, float origin_and_size[3]);
 long h3_water_particles(struct h3_water_particle_draw *out, long maximum);
 extern void (*halo_custom_fragment_image)(int slot, int width, int height, const unsigned char *rgba);
+void platform_log(char const *format, ...);
 extern void (*halo_custom_billboards)(const float *vertices, int vertex_count, int stage, int additive, const float *parameters);
 
 /* the splashes' particles (h3_water.c h3_water_particles) drawn once a
@@ -1678,6 +1679,10 @@ static void h3_water_sprites_draw(struct render_camera const *camera, long width
 			break;
 		if (n > 0)
 		{
+			static long told;
+
+			if (told++ < 6)
+				platform_log("h3 water: %ld sprites of bitmap %lx drawn (%s)", n, (unsigned long)bitmap, additive ? "added" : "blended");
 			rasterizer_set_texture(0, 0, 0, bitmap, 0);
 			halo_custom_billboards(vertices, (int)(n * 6), 0, additive, parameters);
 		}

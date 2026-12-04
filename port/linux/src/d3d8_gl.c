@@ -8721,6 +8721,11 @@ static void halo2_custom_billboards(const float *vertices, int vertex_count, int
 	if (!device.gl_ready || !vertices || vertex_count < 3 || stage < 0 || stage >= D3DTSS_MAXSTAGES || halo2_billboard_state.failed ||
 		!device.render_target || !device.depth_stencil || !halo2_custom_extra[0].texture)
 	{
+		static int told;
+
+		if (told++ < 4)
+			platform_log("h3 water: sprites not drawn: %d vertices, failed %d, depth copy %u", vertex_count, (int)halo2_billboard_state.failed,
+				halo2_custom_extra[0].texture);
 		return;
 	}
 	if (!halo2_billboard_state.program)
@@ -8766,7 +8771,13 @@ static void halo2_custom_billboards(const float *vertices, int vertex_count, int
 	color = render_target_get(device.render_target);
 	depth = render_target_get(device.depth_stencil);
 	if (!gl_texture || gl_target != GL_TEXTURE_2D || !color || !depth)
+	{
+		static int told;
+
+		if (told++ < 4)
+			platform_log("h3 water: sprites not drawn: texture %u target %x, targets %d %d", gl_texture, gl_target, color != NULL, depth != NULL);
 		return;
+	}
 	x = target_pixel((float)device.viewport.X, 0);
 	y = target_pixel((float)device.viewport.Y, 1);
 	width = target_pixel((float)(device.viewport.X + device.viewport.Width), 0) - x;
