@@ -2793,6 +2793,23 @@ H2_ALIGN static boolean bitmap_describe(struct build *build, long tag, struct bi
 	{
 		b->type = 2;
 	}
+	/* (the Xbox's cube maps, DXT1/3/5 or 32-bit: their pixels already in
+	this engine's layout - each face's levels together, faces 128 bytes
+	aligned, the 32-bit ones swizzled -, read as they are: every Xbox cube
+	map's size is six of its face's levels rounded up to 128 bytes (Zanzibar
+	and shared.map: reflection_maps\*, 64 a side DXT1, 16896 bytes; the
+	32-bit vector_normalization, 131328). They were left out: no
+	environment map on the Xbox - weapons, vehicles, armour, glass and the
+	levels' shiny surfaces without their reflection, the SMG's bare metal
+	black where MCC's shows the gunmetal cube. HALO_H2_XBOX_NO_CUBES=1: as
+	before) */
+	else if (read16(image + 0xA) == 2 && !h2_map_source_has(build->cache, _h2_map_feature_textures_dat) &&
+		(b->format == 14 || b->format == 15 || b->format == 16 || b->format == 10 || b->format == 11) &&
+		b->size && b->reference != 0xFFFFFFFFUL && b->size <= 16 * 1024 * 1024 && b->width && b->width == b->height &&
+		!getenv("HALO_H2_XBOX_NO_CUBES"))
+	{
+		b->type = 2;
+	}
 	else if (read16(image + 0xA) != 0 || !b->size || b->reference == 0xFFFFFFFFUL || b->size > 16 * 1024 * 1024 ||
 		b->width == 0 || b->height == 0 || b->width > 4096 || b->height > 4096 ||
 		!(b->format == 14 || b->format == 15 || b->format == 16 || b->format == 0 || b->format == 1 || b->format == 22 ||
