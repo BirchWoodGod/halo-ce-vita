@@ -6658,6 +6658,13 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		long node_count = have_merged ? merged.bsp.counts[0] : build->collision.counts[0];
 
 		field = region_block(r, root + 0xBC, node_count, 6);
+		/* (a region that could not grow: no writing through it - 070_waste's
+		part on the worker wrote past it and the game fell over) */
+		if (r->b.failed)
+		{
+			collision_merge_free(&merged);
+			return build_fail(build, "out of memory for its BSP's nodes"), FALSE;
+		}
 		for (i = 0; i < node_count; i++)
 		{
 			unsigned char *n = region_at(r, field + 6 * i);
@@ -6668,6 +6675,11 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 
 	/* leaves: each one's cluster */
 	field = region_block(r, root + 0xE0, have_merged ? merged.bsp.counts[2] : build->collision.counts[2], 16);
+	if (r->b.failed)
+	{
+		collision_merge_free(&merged);
+		return build_fail(build, "out of memory for its BSP's leaves"), FALSE;
+	}
 	for (i = 0; i < (have_merged ? merged.bsp.counts[2] : build->collision.counts[2]); i++)
 	{
 		unsigned char *l = region_at(r, field + 16 * i);
