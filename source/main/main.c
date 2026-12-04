@@ -6922,7 +6922,10 @@ static void main_test_autoplay(
 			/* (05a's lights and waterfall toggles: the steps went back and
 			forth between their volumes and never to the mission's
 			vol_approach) */
-			!strcmp(script, "lights") || strstr(script, "_toggle") || strstr(script, "_looper") ? 300 : 0);
+			!strcmp(script, "lights") || strstr(script, "_toggle") || strstr(script, "_looper") ||
+			/* (03b's scarab_no_save: a save-cancelling loop, its volume chosen at
+			every step while e23_main waited for tv_e23_main_begin) */
+			strstr(script, "no_save") ? 300 : 0);
 #ifndef HALO_RELEASE
 		/* (the campaign auto-run harness: of the volumes waited for alike, the
 		nearest first - the next area, not one across the level - a point a
