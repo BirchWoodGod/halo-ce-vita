@@ -311,6 +311,11 @@ struct section
 	unsigned long *packed;
 	float *lightmap_coordinates;
 	float *colours;              /* (a mesh drawn by its per-vertex colour - a sky's: its vertex buffer of declaration 14, three reals a vertex) NULL none */
+	/* (a posed mesh's - section_skin -: each vertex's place before the pose, its four nodes and
+	their weights (a rigid mesh's one node, 255): the main menu's characters' idles, played
+	on the made model's vertices - h3_menu_characters.c) NULL none */
+	float *rest;
+	unsigned char *skin_nodes, *skin_weights;
 	long index_count;
 	unsigned short *indices;
 	long part_count;
@@ -478,6 +483,7 @@ struct model_part_made
 	unsigned char *strip;
 	unsigned long strip_bytes;
 	float centroid[3];
+	long *sources;               /* (model_sources_wanted: each made vertex's vertex of its section; else NULL) */
 };
 
 /* an instanced geometry definition made a model */
@@ -694,6 +700,10 @@ struct build
 		float (*skin)[7];
 		float (*posed)[7];
 		long skin_count;
+		/* (and every frame of the idle: frame_count x skin_count of each, for h3_menu_characters.c) */
+		float (*skin_frames)[7];
+		float (*posed_frames)[7];
+		long frame_count;
 		/* (Halo 3 equipment, h3_equipment.c: its kind there + 1 - 0 none -,
 		and whether this is the pickup, 0, or what it deploys, 1) */
 		short equipment_kind, equipment_role;
@@ -1101,6 +1111,9 @@ H3_ALIGN static void section_free(struct section *s)
 	free(s->packed);
 	free(s->lightmap_coordinates);
 	free(s->colours);
+	free(s->rest);
+	free(s->skin_nodes);
+	free(s->skin_weights);
 	free(s->indices);
 	free(s->parts);
 	memset(s, 0, sizeof(*s));
@@ -1180,6 +1193,8 @@ static long h3_water_light_count;
 
 /* (a posed prop's meshes, prop_pose: each vertex moved by its nodes' ways - a skinned mesh's four
 nodes and weights after its frame, a rigid mesh's one node) */
+/* (a main menu character's model, prop_model: its made vertices' sources kept for its idle) */
+static boolean model_sources_wanted;
 static float (*section_skin)[7];
 static long section_skin_count;
 
@@ -1327,6 +1342,11 @@ H3_ALIGN static boolean section_read(struct build *build, struct geometry *g, lo
 		boolean skinned = vb->declaration == 3 && (vb->stride == 32 || vb->stride >= 44);
 		long rigid = (long)(signed char)mesh[0x2D];
 
+		s->rest = malloc(s->vertex_count * 12 + 12);
+		s->skin_nodes = calloc(s->vertex_count + 1, 4);
+		s->skin_weights = calloc(s->vertex_count + 1, 4);
+		if (s->rest)
+			memcpy(s->rest, s->positions, s->vertex_count * 12);
 		for (n = 0; n < s->vertex_count; n++)
 		{
 			unsigned char const *v = vb->data + (unsigned long)vb->stride * n;
@@ -1347,6 +1367,11 @@ H3_ALIGN static boolean section_read(struct build *build, struct geometry *g, lo
 				for (c = 0; c < 3; c++)
 					moved[c] += weight * (turned[c] + section_skin[node][c]);
 				total += weight;
+				if (s->skin_nodes && s->skin_weights)
+				{
+					s->skin_nodes[4 * n + k] = (unsigned char)node;
+					s->skin_weights[4 * n + k] = (unsigned char)(weight * 255.0f + 0.5f);
+				}
 			}
 			if (total > 0.0f)
 			{
@@ -1512,8 +1537,16 @@ static float bitmap_tint_wanted[3];
 static boolean shader_asked_by_prop;
 /* (and of those, a main menu lobby's character's: prop_pose) */
 static boolean shader_asked_by_character;
+static float character_armor_gain = 1.0f;
 static float bitmap_add_wanted;
 static boolean bitmap_add_by_alpha;
+
+/* (the lobby characters' flat dye, round 5's stand-in: with HALO_H3_MENU_CHANGE_COLORS=0 alone -
+the armour's change colour maps are followed now, bitmap_change_color) */
+H3_ALIGN static boolean menu_flat_dye(void)
+{
+	return env_float("HALO_H3_MENU_CHANGE_COLORS", 1.0f) == 0.0f && env_float("HALO_H3_MENU_ARMOR", 2.0f) != 0.0f;
+}
 
 H3_ALIGN static void bitmap_tint_set(float const *tint, float add)
 {
@@ -2574,7 +2607,7 @@ H3_ALIGN static long bitmap_generated(struct build *build, char const *path, sho
 	b->generated_kind = kind;
 	/* (kinds 3 and 4: Halo 3's water's wave slope sheet and environment cube,
 	their h3_tag the caller's) */
-	b->width = kind == 1 || kind == 4 ? 64 : kind == 3 ? 512 : 4;
+	b->width = kind == 1 || kind == 4 ? 64 : kind == 3 ? 512 : kind == 6 ? 64 : 4;
 	b->height = kind == 3 ? 512 : 64;
 	b->type = kind == 1 || kind == 4 ? 2 : 0;
 	snprintf(b->path, sizeof(b->path), "%s", path);
@@ -3049,6 +3082,80 @@ H3_ALIGN static long bitmap_product(struct build *build, int option, long base_t
 	snprintf(b->path, sizeof(b->path), "h3\\bitmaps\\%s %s", tag_short_name(h3_cache_tag_name(build->cache, base_tag)),
 		option >= 100 ? "illumination" : "albedo");
 
+	return index;
+}
+
+/* a main menu lobby character's armour albedo made one map (product option 110): the base
+(times its detail, times the detail multiplier) times the player's primary colour where the
+change colour map's red is set and the secondary where its green is - Halo 3's albedo
+two_change_color (albedo.fx's rule: lerp(1, primary, map.r) x lerp(1, secondary, map.g)).
+The colours: HALO_H3_PLAYER_COLOR and HALO_H3_PLAYER_COLOR2 (RRGGBB; steel 5E6A73, Halo
+3's default, both - this engine's profile holds no Halo 3 colours: a STAND-IN), times
+HALO_H3_MENU_ARMOR (3: a STAND-IN for the armour's specular and environment light, which this
+engine's opaque shader does not draw - at 1 the Spartans were near black against the reference) */
+H3_ALIGN static long bitmap_change_color(struct build *build, long base_tag, long change_tag, long detail_tag, float detail_u, float detail_v,
+	float diffuse)
+{
+	struct bitmap *b;
+	long index, sources[3];
+	unsigned long colours[2];
+	int i, k;
+
+	if (getenv("HALO_H3_NO_PRODUCT"))
+		return NONE;
+	for (i = 0; i < build->bitmap_count; i++)
+	{
+		struct bitmap const *o = &build->bitmaps[i];
+
+		if (o->product && o->product_option == 110 && o->sources[3] == base_tag && o->sources[4] == change_tag && o->sources[5] == detail_tag &&
+			fabsf(o->product_tint[0] - diffuse * env_float("HALO_H3_MENU_ARMOR", 3.0f) * character_armor_gain) < 1e-4f)
+			return i;
+	}
+	sources[0] = bitmap_for_mode(build, base_tag, 2);
+	sources[1] = bitmap_for_mode(build, change_tag, 2);
+	sources[2] = detail_tag != NONE ? bitmap_for_mode(build, detail_tag, 2) : NONE;
+	if (sources[0] == NONE || sources[1] == NONE || (detail_tag != NONE && sources[2] == NONE))
+		return NONE;
+	b = realloc(build->bitmaps, (build->bitmap_count + 1) * sizeof(*b));
+	if (!b)
+		return NONE;
+	build->bitmaps = b;
+	index = build->bitmap_count++;
+	b = &build->bitmaps[index];
+	memset(b, 0, sizeof(*b));
+	b->h3_tag = NONE;
+	b->composite = TRUE;
+	b->product = TRUE;
+	b->product_option = 110;
+	b->page = NONE;
+	b->scale_source = NONE;
+	b->shader = NONE;
+	for (i = 0; i < 4; i++)
+		b->detail_sources[i] = NONE;
+	b->sources[0] = sources[0];
+	b->sources[1] = sources[1];
+	b->sources[2] = sources[2];
+	b->sources[3] = base_tag;
+	b->sources[4] = change_tag;
+	b->sources[5] = detail_tag;
+	b->source_scales[0] = b->source_scales[1] = 1.0f;
+	b->source_scales[2] = detail_u;
+	b->source_scales[3] = detail_v;
+	colours[0] = getenv("HALO_H3_PLAYER_COLOR") ? strtoul(getenv("HALO_H3_PLAYER_COLOR"), NULL, 16) : 0x5E6A73UL;
+	colours[1] = getenv("HALO_H3_PLAYER_COLOR2") ? strtoul(getenv("HALO_H3_PLAYER_COLOR2"), NULL, 16) : 0x5E6A73UL;
+	for (k = 0; k < 3; k++)
+	{
+		b->product_tint[k] = diffuse * env_float("HALO_H3_MENU_ARMOR", 3.0f) * character_armor_gain;
+		for (i = 0; i < 2; i++)
+		{
+			float c = (float)((colours[i] >> (16 - 8 * k)) & 0xFF) / 255.0f;
+
+			b->channel_tints[i][k] = c * c;
+		}
+	}
+	/* (marked: the flat dye is not for it) */
+	b->tint_key = 0x80000002UL;
+	snprintf(b->path, sizeof(b->path), "h3\\bitmaps\\%s armour", tag_short_name(h3_cache_tag_name(build->cache, base_tag)));
 	return index;
 }
 
@@ -4057,6 +4164,38 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 			}
 		}
 	}
+	/* (the main menu's lobby characters: Halo 3's armour takes the player's colours where its
+	change colour map says - albedo two_change_color (3) and four_change_color (4): the base
+	(times its detail) times the primary colour by the map's red and the secondary by its
+	green, the undersuit and the visor's own maps left as they are. The albedo made one map
+	so (bitmap_change_color). Before: every map of a character dyed whole in one colour.
+	HALO_H3_MENU_CHANGE_COLORS=0: the flat dye as before) */
+	if (build->menu_level && shader_asked_by_character && base_tag != NONE && s->bitmap == NONE && t.group_tag == 'rmsh' && count > 0 &&
+		env_float("HALO_H3_MENU_CHANGE_COLORS", 1.0f) != 0.0f)
+	{
+		float change_scale[2], diffuse[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		long change_tag = shader_texture(build, postprocess, template_tag, "change_color_map", change_scale);
+		int option = template_option(build, template_tag, 0);
+
+		if (getenv("HALO_H3_MENU_LOG") || getenv("HALO_H3_DEBUG"))
+			platform_log("h3 level: character material %s: albedo option %d, blend %ld, base %s, detail %s, change colour map %s", name, option,
+				blend_mode, tag_short_name(h3_cache_tag_name(cache, base_tag)),
+				detail_tag != NONE ? tag_short_name(h3_cache_tag_name(cache, detail_tag)) : "-",
+				change_tag != NONE ? tag_short_name(h3_cache_tag_name(cache, change_tag)) : "-");
+		if (change_tag != NONE && bitmap_is_real(build, change_tag) && !blend_mode)
+		{
+			long made;
+
+			if (!shader_constant(build, postprocess, template_tag, "diffuse_coefficient", diffuse) || diffuse[0] < 0.0f)
+				diffuse[0] = 1.0f;
+			made = bitmap_change_color(build, base_tag, change_tag, bitmap_is_real(build, detail_tag) ? detail_tag : NONE,
+				detail_scale[0] / (base_scale[0] > 0.0f ? base_scale[0] : 1.0f), detail_scale[1] / (base_scale[1] > 0.0f ? base_scale[1] : 1.0f),
+				diffuse[0]);
+			s = &build->shaders[build->shader_count];
+			if (made != NONE)
+				s->bitmap = made;
+		}
+	}
 	/* (h3/light-1) the material's tint, the base map made in it: Halo 3's
 	albedo color (its default albedo's: base x detail x 4.59 x albedo_color)
 	times its material model's diffuse coefficient (the diffuse light times
@@ -4081,7 +4220,7 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 		roster bar's (HALO_H3_PLAYER_COLOR, steel 5E6A73 by default) - a STAND-IN: the colour is
 		not the profile's and dyes the whole map, not its change-colour mask.
 		HALO_H3_MENU_ARMOR=0: as stored) */
-		if (build->menu_level && shader_asked_by_character && env_float("HALO_H3_MENU_ARMOR", 2.0f) != 0.0f)
+		if (build->menu_level && shader_asked_by_character && menu_flat_dye())
 		{
 			unsigned long colour = getenv("HALO_H3_PLAYER_COLOR") ? strtoul(getenv("HALO_H3_PLAYER_COLOR"), NULL, 16) : 0x5E6A73UL;
 
@@ -4276,7 +4415,7 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 	/* (a lobby character's material whose base map was made untinted - one with a detail map, the
 	Chief's and the Arbiter's: the armour's colour as above, the map made again in it) */
 	if (build->menu_level && shader_asked_by_character && s->bitmap != NONE && base_tag != NONE && !build->bitmaps[s->bitmap].tint_key &&
-		!build->bitmaps[s->bitmap].product && s->group != 'schi' && env_float("HALO_H3_MENU_ARMOR", 2.0f) != 0.0f)
+		!build->bitmaps[s->bitmap].product && s->group != 'schi' && menu_flat_dye())
 	{
 		unsigned long colour = getenv("HALO_H3_PLAYER_COLOR") ? strtoul(getenv("HALO_H3_PLAYER_COLOR"), NULL, 16) : 0x5E6A73UL;
 		float tint[3];
@@ -4298,7 +4437,7 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 	/* (and one whose albedo is made one map of several - the product's own tint; once a map) */
 	else if (build->menu_level && shader_asked_by_character && s->bitmap != NONE && build->bitmaps[s->bitmap].product &&
 		build->bitmaps[s->bitmap].product_option < 100 && !build->bitmaps[s->bitmap].tint_key && s->group != 'schi' &&
-		env_float("HALO_H3_MENU_ARMOR", 2.0f) != 0.0f)
+		menu_flat_dye())
 	{
 		unsigned long colour = getenv("HALO_H3_PLAYER_COLOR") ? strtoul(getenv("HALO_H3_PLAYER_COLOR"), NULL, 16) : 0x5E6A73UL;
 		int k;
@@ -4323,6 +4462,24 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 		s->bitmap != NONE && env_float("HALO_H3_MENU_SKY_SOLID", 0.6f) > 0.0f)
 	{
 		s->group = 'senv';
+	}
+	/* (the main menu's lobby characters' emblem: their models' "decals" region is a mesh of the
+	player's emblem on the armour - the Spartan's shoulder and chest, the Elite's -, its
+	material (mp_personal_decals, the campaign Chief's mc_emblem) a decal whose maps Halo 3
+	sets at run time: no map of its own, so it was not drawn. Now the emblem made a map
+	(bitmap_emblem_write), alpha-blended. HALO_H3_MENU_EMBLEM=0: not drawn, as before) */
+	if (build->menu_level && shader_asked_by_character && s->bitmap == NONE && (!strcmp(name, "mp_personal_decals") || !strcmp(name, "mc_emblem")) &&
+		env_float("HALO_H3_MENU_EMBLEM", 1.0f) != 0.0f)
+	{
+		long emblem = bitmap_generated(build, "h3\\bitmaps\\emblem", 6);
+
+		s = &build->shaders[build->shader_count];
+		if (emblem != NONE)
+		{
+			s->bitmap = emblem;
+			s->group = 'schi';
+			s->blend = 0;
+		}
 	}
 	s->rendered = s->bitmap != NONE || s->group == 'swat';
 	snprintf(s->path, sizeof(s->path), "h3\\shaders\\%s", name);
@@ -10631,6 +10788,66 @@ H3_ALIGN static boolean sky_dome_write(struct build *build, struct bitmap *b)
 	return ok;
 }
 
+/* the player's emblem as a map (a main menu lobby character's decals): the emblem sheet's
+(ui\halox\common\common_bitmaps\emblems: each image an emblem's masks - red its primary
+colour's, green its secondary's, blue its third's) first image, the Seventh Column, in the
+roster's emblem's colours (h3_menu.c: HALO_H3_EMBLEM_COLORS "RRGGBB,RRGGBB,RRGGBB";
+HALO_H3_EMBLEM=n: the sheet's image n) - a STAND-IN for the profile's emblem, which this
+engine has not; drawn unlit by this engine's transparent shader, so made at
+HALO_H3_MENU_EMBLEM_LIGHT of its colours (0.45: the lobby's dusk) */
+void h3_bitmap_image_read_rgba(struct h3_cache *cache, long tag, long image, unsigned char **pixels, unsigned long *width,
+	unsigned long *height);
+void h3_bitmap_free(unsigned char *pixels);
+
+H3_ALIGN static void bitmap_emblem_write(struct build *build, struct bitmap *b)
+{
+	long tag = h3_cache_find_tag(build->cache, 'bitm', "ui\\halox\\common\\common_bitmaps\\emblems");
+	unsigned char *pixels = NULL, *made = NULL;
+	unsigned long w = 0, h = 0, made_size, i;
+	unsigned long colours[3] = { 0xE8E8E8, 0x5A7590, 0x2C3A4C };
+	unsigned short format, mipmaps;
+	float light = env_float("HALO_H3_MENU_EMBLEM_LIGHT", 0.45f);
+
+	if (tag != NONE)
+		h3_bitmap_image_read_rgba(build->cache, tag, (long)env_float("HALO_H3_EMBLEM", 0.0f), &pixels, &w, &h);
+	if (!pixels || !w || !h || (w & (w - 1)) || (h & (h - 1)))
+	{
+		platform_log("h3 level: the emblem sheet was not read (tag %ld, %lux%lu): no emblem on the armour", tag, w, h);
+		h3_bitmap_free(pixels);
+		return;
+	}
+	if (getenv("HALO_H3_EMBLEM_COLORS"))
+		sscanf(getenv("HALO_H3_EMBLEM_COLORS"), "%lx,%lx,%lx", &colours[0], &colours[1], &colours[2]);
+	for (i = 0; i < w * h; i++)
+	{
+		unsigned char *q = pixels + 4 * i;
+		float m[3] = { q[0] / 255.0f, q[1] / 255.0f, q[2] / 255.0f }, o[3] = { 0.0f, 0.0f, 0.0f };
+		int j, c;
+
+		for (j = 0; j < 3; j++)
+			for (c = 0; c < 3; c++)
+				o[c] += m[j] * (float)((colours[j] >> (16 - 8 * c)) & 0xFF) * light;
+		for (c = 0; c < 3; c++)
+			q[c] = (unsigned char)(o[c] > 255.0f ? 255.0f : o[c]);
+	}
+	if (image_encode(pixels, w, h, &made, &made_size, &format, &mipmaps))
+	{
+		b->width = b->made_width = (unsigned short)w;
+		b->height = b->made_height = (unsigned short)h;
+		b->format = format;
+		b->mipmaps = mipmaps;
+		stream_pad(build->stream, 0x80);
+		b->file_offset = stream_offset(build->stream);
+		b->file_size = made_size;
+		stream_put(build->stream, made, made_size);
+		b->written = TRUE;
+		build->result->bitmap_bytes += made_size;
+		platform_log("h3 level: the emblem on the lobby characters' armour: %lux%lu", w, h);
+	}
+	free(made);
+	h3_bitmap_free(pixels);
+}
+
 H3_ALIGN static void bitmap_generated_write(struct build *build, struct bitmap *b)
 {
 	if (b->generated_kind == 1)
@@ -10646,6 +10863,11 @@ H3_ALIGN static void bitmap_generated_write(struct build *build, struct bitmap *
 	if (b->generated_kind == 4)
 	{
 		bitmap_water_cube_write(build, b);
+		return;
+	}
+	if (b->generated_kind == 6)
+	{
+		bitmap_emblem_write(build, b);
 		return;
 	}
 
@@ -10865,6 +11087,18 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 				if (additive_rule)
 					for (k = 0; k < 3; k++)
 						o[k] = additive_drawn(build, o[k] * sky_exposure_of(build));
+				o[3] = 1.0f;
+				break;
+			case 110:
+				/* (a lobby character's armour, bitmap_change_color: d the change colour map - a
+				mask, its values as stored: the kept sample's square undone -, d2 the detail) */
+				for (k = 0; k < 3; k++)
+				{
+					float primary = sqrtf(d[0]), secondary = sqrtf(d[1]);
+
+					o[k] = c[k] * (detail2 ? d2[k] * m : 1.0f) * b->product_tint[k] * (1.0f - primary + primary * b->channel_tints[0][k]) *
+						(1.0f - secondary + secondary * b->channel_tints[1][k]);
+				}
 				o[3] = 1.0f;
 				break;
 			case 100:
@@ -11720,7 +11954,8 @@ H3_ALIGN static void prop_pose(struct build *build, struct prop *prop, long mode
 	unsigned char *sets = NULL;
 	char (*keys)[40] = NULL, why[160];
 	boolean conjugate = env_float("HALO_H3_MENU_POSE_CONJ", 0.0f) != 0.0f;
-	short frames = 0;
+	short frames = 0, *model_of_kept = NULL, frame;
+	struct h2_animation_pose *rest_local = NULL;
 	unsigned w;
 
 	if (!build->menu_level || env_float("HALO_H3_MENU_POSE", 1.0f) == 0.0f)
@@ -11833,58 +12068,76 @@ H3_ALIGN static void prop_pose(struct build *build, struct prop *prop, long mode
 		}
 		platform_log("h3 level: %s posed in %s (%d frames; %ld of its %ld nodes are the graph's)", prop->name, menu_poses[w].animation, (int)frames,
 			f, node_count);
-		free(model_of);
+		model_of_kept = model_of;
 	}
 	prop->skin = calloc((size_t)node_count, sizeof(*prop->skin));
 	prop->posed = calloc((size_t)node_count, sizeof(*prop->posed));
-	if (!prop->skin || !prop->posed)
+	prop->skin_frames = calloc((size_t)node_count * (size_t)frames, sizeof(*prop->skin_frames));
+	prop->posed_frames = calloc((size_t)node_count * (size_t)frames, sizeof(*prop->posed_frames));
+	rest_local = calloc((size_t)node_count, sizeof(*rest_local));
+	if (!prop->skin || !prop->posed || !prop->skin_frames || !prop->posed_frames || !rest_local || !model_of_kept)
 	{
 		free(prop->skin);
 		free(prop->posed);
-		prop->skin = prop->posed = NULL;
+		free(prop->skin_frames);
+		free(prop->posed_frames);
+		prop->skin = prop->posed = prop->skin_frames = prop->posed_frames = NULL;
 		goto done;
 	}
-	/* each node's place in the model's space, at rest and in the pose (a parent comes before its
-	children), and the way from one to the other */
-	for (n = 0; n < node_count; n++)
+	memcpy(rest_local, rest, (size_t)node_count * sizeof(*rest));
+	/* each node's place in the model's space, at rest and in each frame of the idle (a parent
+	comes before its children), and the way from one to the other; the first frame's the made
+	model's (the others' played on it: h3_menu_characters.c) */
+	for (frame = -1; frame < frames; frame++)
 	{
-		unsigned char const *node = h3_cache_at(cache, nodes + 0x60 * (unsigned long)n, 0x60);
-		short parent = node ? read16(node + 4) : NONE;
-		struct h2_animation_pose world[2];
-		int which, c;
+		struct h2_animation_pose *all = frame < 0 ? rest : posed;
 
-		for (which = 0; which < 2; which++)
+		if (frame >= 0)
 		{
-			struct h2_animation_pose *all = which ? posed : rest;
+			memcpy(posed, rest_local, (size_t)node_count * sizeof(*posed));
+			for (i = 0; i < graph_node_count; i++)
+				if (model_of_kept[i] != NONE)
+					posed[model_of_kept[i]] = poses[(long)frame * graph_node_count + i];
+		}
+		for (n = 0; n < node_count; n++)
+		{
+			unsigned char const *node = h3_cache_at(cache, nodes + 0x60 * (unsigned long)n, 0x60);
+			short parent = node ? read16(node + 4) : NONE;
+			struct h2_animation_pose world = all[n];
+			int c;
 
-			world[which] = all[n];
 			/* (the stored rotations turn a node's own axes as they are - with their inverses the
 			figure came out knotted; tests: HALO_H3_MENU_POSE_CONJ=1) */
 			for (c = 0; c < 3 && conjugate; c++)
-				world[which].rotation[c] = -world[which].rotation[c];
+				world.rotation[c] = -world.rotation[c];
 			if (parent >= 0 && parent < n)
 			{
 				float own[4], turned[3];
 
-				memcpy(own, world[which].rotation, sizeof(own));
-				pose_product(all[parent].rotation, own, world[which].rotation);
+				memcpy(own, world.rotation, sizeof(own));
+				pose_product(all[parent].rotation, own, world.rotation);
 				pose_turn(all[parent].rotation, all[n].translation, turned);
 				for (c = 0; c < 3; c++)
-					world[which].translation[c] = all[parent].translation[c] + turned[c];
+					world.translation[c] = all[parent].translation[c] + turned[c];
 			}
-			all[n] = world[which];
-		}
-		{
-			float inverse[4] = { -rest[n].rotation[0], -rest[n].rotation[1], -rest[n].rotation[2], rest[n].rotation[3] }, turned[3];
+			all[n] = world;
+			if (frame >= 0)
+			{
+				float inverse[4] = { -rest[n].rotation[0], -rest[n].rotation[1], -rest[n].rotation[2], rest[n].rotation[3] }, turned[3];
+				float *skin = prop->skin_frames[(long)frame * node_count + n], *place = prop->posed_frames[(long)frame * node_count + n];
 
-			pose_product(posed[n].rotation, inverse, prop->skin[n] + 3);
-			pose_turn(prop->skin[n] + 3, rest[n].translation, turned);
-			for (c = 0; c < 3; c++)
-				prop->skin[n][c] = posed[n].translation[c] - turned[c];
-			memcpy(prop->posed[n], posed[n].translation, 12);
-			memcpy(prop->posed[n] + 3, posed[n].rotation, 16);
+				pose_product(posed[n].rotation, inverse, skin + 3);
+				pose_turn(skin + 3, rest[n].translation, turned);
+				for (c = 0; c < 3; c++)
+					skin[c] = posed[n].translation[c] - turned[c];
+				memcpy(place, posed[n].translation, 12);
+				memcpy(place + 3, posed[n].rotation, 16);
+			}
 		}
 	}
+	memcpy(prop->skin, prop->skin_frames, (size_t)node_count * sizeof(*prop->skin));
+	memcpy(prop->posed, prop->posed_frames, (size_t)node_count * sizeof(*prop->posed));
+	prop->frame_count = frames;
 	prop->skin_count = node_count;
 done:
 	free(poses);
@@ -11892,11 +12145,18 @@ done:
 	free(posed);
 	free(keys);
 	free(sets);
+	free(model_of_kept);
+	free(rest_local);
 	h3_animation_source_close(opened);
 }
 
 /* a posed prop's marker's place in its model's space (its node's in the pose, then the marker's
 own): FALSE if it has none of the name */
+/* (the marker prop_marker found last: its node and its own place on it - a held weapon follows
+it through the idle, h3_menu_characters.c) */
+static int prop_marker_node;
+static float prop_marker_own[7];
+
 H3_ALIGN static boolean prop_marker(struct build *build, struct prop const *prop, char const *marker, float *place)
 {
 	struct h3_cache *cache = build->cache;
@@ -11936,6 +12196,8 @@ H3_ALIGN static boolean prop_marker(struct build *build, struct prop const *prop
 			own[3 + k] = readf(c + 0x10 + 4 * k);
 		for (k = 0; k < 3 && env_float("HALO_H3_MENU_POSE_CONJ", 0.0f) != 0.0f; k++)
 			own[3 + k] = -own[3 + k];
+		prop_marker_node = node;
+		memcpy(prop_marker_own, own, sizeof(prop_marker_own));
 		pose_turn(prop->posed[node] + 3, own, turned);
 		for (k = 0; k < 3; k++)
 			place[k] = prop->posed[node][k] + turned[k];
@@ -11967,6 +12229,8 @@ H3_ALIGN static void props_find(struct build *build)
 	struct h3_cache *cache = build->cache;
 	unsigned b;
 	long i, total = 0, equipment = 0;
+
+	h3_menu_characters_reset();
 
 	boolean menu_level = build->menu_level;
 
@@ -12100,7 +12364,13 @@ H3_ALIGN static void props_find(struct build *build)
 				{
 					/* (asked again as a character's: its maps made in the armour's colour) */
 					shader_asked_by_character = TRUE;
+					/* (the campaign lobby's Chief stands where this engine's object light is about five
+					times the custom games lobby's - the fake lightmap's sun factor at his place -:
+					his armour, the same maps, came out pale. His maps made at
+					HALO_H3_MENU_CAMPAIGN_ARMOR of the others' (0.27) - a STAND-IN for the light there) */
+					character_armor_gain = !strcmp(prop->name, "mp_masterchief") ? env_float("HALO_H3_MENU_CAMPAIGN_ARMOR", 0.27f) : 1.0f;
 					prop_shaders_ask(build, model);
+					character_armor_gain = 1.0f;
 					shader_asked_by_character = FALSE;
 					prop_pose(build, prop, model);
 				}
@@ -12214,6 +12484,8 @@ H3_ALIGN static void props_find(struct build *build)
 						}
 						placement->basis_set = TRUE;
 						placement->scale = holder->scale;
+						h3_menu_character_held(build->props[q].name, prop_marker_node, prop_marker_own, holder->position, m, holder->scale,
+							placement->position);
 						platform_log("h3 level: %s held by %s at its %s: %.2f %.2f %.2f", object_name, menu_held[w].holder, menu_held[w].marker,
 							placement->position[0], placement->position[1], placement->position[2]);
 					}
@@ -12247,6 +12519,8 @@ H3_ALIGN static boolean prop_model(struct build *build, struct prop *prop, float
 	float low[3] = { 1e30f, 1e30f, 1e30f }, high[3] = { -1e30f, -1e30f, -1e30f };
 	float uv_scale = 0.0f;
 	int k;
+	unsigned char *mesh_left_out = NULL;
+	long character = NONE;
 
 	memset(model, 0, sizeof(*model));
 	if (!prop->geometry_open)
@@ -12282,12 +12556,83 @@ H3_ALIGN static boolean prop_model(struct build *build, struct prop *prop, float
 			platform_log("h3 level: equipment prop %s: material %ld %s -> shader %d", prop->name, i,
 				h3_cache_tag_name(cache, h3_cache_reference(cache, materials + 0x24 * i)), (int)shaders[i]);
 	}
+	/* (a main menu lobby character: its model holds every armour of its kind - the campaign
+	lobby's Chief, mp_masterchief, each region's base, cobra, intruder, ninja... permutations -
+	and all were drawn at once, one over another. Halo 3 draws a region's one permutation: here
+	its "base" (HALO_H3_MENU_PERMUTATION=name: that one where a region has it); a region
+	without one - the chest, whose base is the body's own: its permutations are the armours
+	worn over it, the katana among them - not drawn. HALO_H3_MENU_PERMUTATIONS=0: every mesh,
+	as before) */
+	if (build->menu_level && prop->skin && prop->geometry.mesh_count > 0 && env_float("HALO_H3_MENU_PERMUTATIONS", 1.0f) != 0.0f)
+	{
+		long region_count = 0, r;
+		unsigned long regions = 0;
+		char const *asked = getenv("HALO_H3_MENU_PERMUTATION");
+
+		mesh_left_out = calloc((size_t)prop->geometry.mesh_count, 1);
+		if (mesh_left_out && h3_cache_block(cache, t.address + 0xC, 0x10, &region_count, &regions))
+		{
+			for (r = 0; r < region_count; r++)
+			{
+				long permutation_count = 0, j, chosen = NONE;
+				unsigned long permutations = 0;
+
+				if (!h3_cache_block(cache, regions + 0x10 * (unsigned long)r + 4, 0x18, &permutation_count, &permutations))
+					continue;
+				for (j = 0; j < permutation_count; j++)
+				{
+					char const *text = h3_cache_string(cache, h3_cache_read32(cache, permutations + 0x18 * (unsigned long)j));
+
+					if (getenv("HALO_H3_MENU_LOG"))
+					{
+						unsigned char const *p2 = h3_cache_at(cache, permutations + 0x18 * (unsigned long)j, 0x18);
+
+						platform_log("h3 level: character %s: region %s permutation %s: meshes %d + %d", prop->name,
+							h3_cache_string(cache, h3_cache_read32(cache, regions + 0x10 * (unsigned long)r)), text ? text : "?",
+							p2 ? (int)read16(p2 + 4) : -1, p2 ? (int)read16(p2 + 6) : 0);
+					}
+					if (text && asked && !strcmp(text, asked))
+					{
+						chosen = j;
+						break;
+					}
+					if (text && !strcmp(text, "base"))
+						chosen = j;
+				}
+				for (j = 0; j < permutation_count; j++)
+				{
+					unsigned char const *p = h3_cache_at(cache, permutations + 0x18 * (unsigned long)j, 0x18);
+					short first = p ? read16(p + 4) : NONE, n = p ? read16(p + 6) : 0, k2;
+
+					for (k2 = 0; j != chosen && first >= 0 && k2 < n; k2++)
+						if (first + k2 < prop->geometry.mesh_count)
+							mesh_left_out[first + k2] = 1;
+				}
+				/* (a mesh the chosen one shares with another stays) */
+				if (chosen != NONE)
+				{
+					unsigned char const *p = h3_cache_at(cache, permutations + 0x18 * (unsigned long)chosen, 0x18);
+					short first = p ? read16(p + 4) : NONE, n = p ? read16(p + 6) : 0, k2;
+
+					for (k2 = 0; first >= 0 && k2 < n; k2++)
+						if (first + k2 < prop->geometry.mesh_count)
+							mesh_left_out[first + k2] = 0;
+				}
+			}
+		}
+	}
 	saved_shaders = build->material_shader;
 	saved_count = build->material_count;
 	build->material_shader = shaders;
 	build->material_count = material_count;
 	section_skin = prop->skin;
 	section_skin_count = prop->skin ? prop->skin_count : 0;
+	/* (a main menu character's idle: its frames and, below, its made vertices handed to
+	h3_menu_characters.c, which plays it on the model - this one will be the level's
+	build->model_count'th. HALO_H3_MENU_IDLE=0: the first frame held, as before) */
+	if (build->menu_level && prop->skin_frames && prop->frame_count > 1 && env_float("HALO_H3_MENU_IDLE", 1.0f) != 0.0f)
+		character = h3_menu_character_new(prop->name, build->model_count, scale, prop->skin_count, prop->frame_count, &prop->skin_frames[0][0],
+			&prop->posed_frames[0][0]);
 	/* (the meshes' texture coordinate scale the model's one: the largest of
 theirs, found by a first pass) */
 	for (i = 0; i < prop->geometry.mesh_count; i++)
@@ -12296,6 +12641,8 @@ theirs, found by a first pass) */
 		struct model_made mesh;
 		long before = build->result->model_vertices;
 
+		if (mesh_left_out && mesh_left_out[i])
+			continue;
 		if (!section_read(build, &prop->geometry, i, &s))
 		{
 			if (getenv("HALO_H3_PROP_LOG"))
@@ -12325,8 +12672,13 @@ theirs, found by a first pass) */
 		struct model_made mesh;
 		long v;
 
-		if (!section_read(build, &prop->geometry, i, &s))
+		if ((mesh_left_out && mesh_left_out[i]) || !section_read(build, &prop->geometry, i, &s))
 			continue;
+		model_sources_wanted = character != NONE && s.rest && s.skin_nodes && s.skin_weights;
+		if (getenv("HALO_H3_MENU_DECAL_LOG") && s.vertex_count < 400 && s.rest && s.skin_nodes)
+			for (v = 0; v < s.vertex_count; v++)
+				platform_log("h3 level: %s mesh %ld vertex %ld: %.3f %.3f %.3f uv %.3f %.3f node %d", prop->name, i, v, s.rest[3 * v], s.rest[3 * v + 1],
+					s.rest[3 * v + 2], s.coordinates[2 * v], s.coordinates[2 * v + 1], (int)s.skin_nodes[4 * v]);
 		for (v = 0; v < s.vertex_count; v++)
 		{
 			for (k = 0; k < 3; k++)
@@ -12340,6 +12692,37 @@ theirs, found by a first pass) */
 		if (model_make(build, &s, scale, &mesh, uv_scale))
 		{
 			struct model_part_made *grown = realloc(model->parts, (model->part_count + mesh.part_count) * sizeof(*grown));
+			long made;
+
+			/* (a character's: each made part's vertices before the pose, with their nodes) */
+			for (made = 0; made < mesh.part_count; made++)
+			{
+				struct model_part_made *part = &mesh.parts[made];
+
+				if (character != NONE && grown)
+				{
+					float *rest = part->sources ? malloc((size_t)(part->vertex_count + 1) * 12) : NULL;
+					unsigned char *nodes = part->sources ? malloc((size_t)(part->vertex_count + 1) * 4) : NULL;
+					unsigned char *weights = part->sources ? malloc((size_t)(part->vertex_count + 1) * 4) : NULL;
+
+					for (v = 0; rest && nodes && weights && v < part->vertex_count; v++)
+					{
+						long from = part->sources[v];
+
+						memcpy(rest + 3 * v, s.rest + 3 * from, 12);
+						memcpy(nodes + 4 * v, s.skin_nodes + 4 * from, 4);
+						memcpy(weights + 4 * v, s.skin_weights + 4 * from, 4);
+					}
+					/* (a part without them - not posed -: counted, left as it is) */
+					h3_menu_character_part(character, part->vertex_count, rest && nodes && weights ? rest : NULL, nodes, weights);
+					free(rest);
+					free(nodes);
+					free(weights);
+				}
+				free(part->sources);
+				part->sources = NULL;
+			}
+			model_sources_wanted = FALSE;
 
 			if (grown)
 			{
@@ -12360,8 +12743,13 @@ theirs, found by a first pass) */
 	section_skin = NULL;
 	section_skin_count = 0;
 	free(shaders);
+	free(mesh_left_out);
+	model_sources_wanted = FALSE;
 	if (!model->part_count)
+	{
+		h3_menu_character_drop(character);
 		return FALSE;
+	}
 	for (k = 0; k < 3; k++)
 		key->centre[k] = 0.5f * (low[k] + high[k]);
 	key->radius = 0.5f * sqrtf((high[0] - low[0]) * (high[0] - low[0]) + (high[1] - low[1]) * (high[1] - low[1]) +
@@ -13599,6 +13987,12 @@ H3_ALIGN static boolean model_make(struct build *build, struct section const *s,
 				write16(part->strip + 2 * t, value);
 			}
 		}
+		if (model_sources_wanted && (part->sources = malloc((unsigned long)(used + 1) * sizeof(long))) != NULL)
+		{
+			for (n = 0; n < s->vertex_count; n++)
+				if (remap[n] >= 0)
+					part->sources[remap[n]] = n;
+		}
 		part->vertex_count = used;
 		part->vertex_bytes = (unsigned long)used * 32;
 		for (n = 0; n < 3; n++)
@@ -13627,6 +14021,7 @@ H3_ALIGN static void model_free(struct model_made *model)
 	{
 		free(model->parts[p].vertices);
 		free(model->parts[p].strip);
+		free(model->parts[p].sources);
 	}
 	free(model->parts);
 	memset(model, 0, sizeof(*model));
@@ -19361,6 +19756,8 @@ done:
 		collision_free(&build->props[i].collision);
 		free(build->props[i].placements);
 		free(build->props[i].skin);
+		free(build->props[i].skin_frames);
+		free(build->props[i].posed_frames);
 		free(build->props[i].posed);
 	}
 	free(build->props);

@@ -162,4 +162,18 @@ swizzled (format 17; the caller frees); NULL if the sides are not powers of two 
 unsigned char *h3_level_bump_p8_make(unsigned char const *rgba, unsigned long w, unsigned long h, unsigned long *size,
 	unsigned short *mipmaps);
 
+/* the main menu's lobby characters' idles (h3_menu_characters.c): h3_level.c hands over each
+posed character's model (the level's h3\instances\model N), its idle's frames - each node's
+way from rest (frame_count x node_count x 7: a move, then a turn i j k w) and its place in the
+model's space -, each made part's vertices before the pose with their four nodes and weights
+(NULL: a part not posed), and what is held at a marker of it; the front end plays the idle
+on the model's vertices while the character's lobby is open (scene: the main menu's row) */
+void h3_menu_characters_reset(void);
+long h3_menu_character_new(char const *name, long model, float scale, long node_count, long frame_count, float const *skins, float const *posed);
+void h3_menu_character_part(long character, long vertex_count, float const *rest, unsigned char const *nodes, unsigned char const *weights);
+void h3_menu_character_drop(long character);
+void h3_menu_character_held(char const *holder, int node, float const *own, float const *holder_position, float const *holder_axes,
+	float holder_scale, float const *first_position);
+void h3_menu_characters_update(unsigned long milliseconds, short scene);
+
 #endif

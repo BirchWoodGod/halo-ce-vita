@@ -4386,6 +4386,8 @@ void h3_menu_update(void)
 	screen = h3m.stack[h3m.depth - 1];
 	camera_update(scene_of_stack(), now);
 	actors_update(scene_of_stack());
+	/* (the lobby's characters' idles played: h3_menu_characters.c) */
+	h3_menu_characters_update(now, scene_of_stack());
 	/* (the scenario's global screen effect, on the whole front end: the scnr's own "global screen
 	effect" ignores falloff and time, so Halo 3 draws its menu scene through it always - its main
 	menu and lobbies desaturated and filtered blue (the reference lobby capture; the Mythic main
