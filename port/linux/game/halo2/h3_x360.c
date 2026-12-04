@@ -708,9 +708,39 @@ H3X_ALIGN static unsigned long tiled_offset(unsigned long x, unsigned long y, un
 		(((((y & 8) >> 2) + (x >> 3)) & 3) << 6) + (offset & 0x3F);
 }
 
+/* (round 3) the bytes the level's tiles reach: the last tile's blocks'
+furthest offset, not the whole 32 x 32 block tiles. A level less than 32
+blocks high (or wide) fills only part of its last tiles, and the 360 keeps
+it in no more: Floodgate's clouds_horizon_distant_color (512x32 DXT5) is
+55296 bytes in its page, not 65536 - the whole tiles' size did not fit, the
+required page's bytes past its own (its mips, then other bitmaps') were read
+instead, and its clouds drew a coloured checkerboard; the Phantom's 384x393
+maps (182256, 91120) were refused. Each matches the furthest offset exactly.
+HALO_H3X_TILED_SIZE=whole: the whole tiles, as before */
 H3X_ALIGN unsigned long h3x_tiled_size(unsigned long blocks_wide, unsigned long blocks_high, unsigned long block_bytes)
 {
-	return ((blocks_wide + 31) & ~31UL) * ((blocks_high + 31) & ~31UL) * block_bytes;
+	static int whole = -1;
+	unsigned long pitch = (blocks_wide + 31) & ~31UL, log_bytes = 0, x, y, furthest = 0;
+
+	if (whole < 0)
+		whole = getenv("HALO_H3X_TILED_SIZE") && !strcmp(getenv("HALO_H3X_TILED_SIZE"), "whole");
+	while ((1UL << log_bytes) < block_bytes)
+		log_bytes++;
+	if (whole || !blocks_wide || !blocks_high || (1UL << log_bytes) != block_bytes)
+		return ((blocks_wide + 31) & ~31UL) * ((blocks_high + 31) & ~31UL) * block_bytes;
+	/* (the furthest block is in the last two rows of tiles: the 360 lays a
+	tile's halves out among its neighbours') */
+	for (y = ((blocks_high - 1) & ~31UL) >= 32 ? ((blocks_high - 1) & ~31UL) - 32 : 0; y < blocks_high; y++)
+	{
+		for (x = 0; x < blocks_wide; x++)
+		{
+			unsigned long end = tiled_offset(x, y, pitch, log_bytes) + block_bytes;
+
+			if (end > furthest)
+				furthest = end;
+		}
+	}
+	return furthest;
 }
 
 H3X_ALIGN boolean h3x_untile_at(unsigned char const *in, unsigned long in_size, unsigned char *out, unsigned long blocks_wide,
