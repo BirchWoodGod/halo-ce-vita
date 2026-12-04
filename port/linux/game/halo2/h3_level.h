@@ -184,4 +184,23 @@ void h3_menu_character_held(char const *holder, int node, float const *own, floa
 	float holder_scale, float const *first_position);
 void h3_menu_characters_update(unsigned long milliseconds, short scene);
 
+/* the player's look as the settings' appearance screens choose it (h3_menu.c keeps it, with the
+profile) and the lobby characters wear it (h3_menu_characters.c / h3_level.c): the front end
+calls h3_menu_appearance_set when it is read or changed - the custom games lobby's Spartan and
+Elite (and what the appearance screen shows) take it at once. Colours 0xRRGGBB; an emblem image
+is an index into the emblem sheets; a permutation is an index into the region's list (0: base).
+Regions: 0 helmet, 1 left shoulder, 2 right shoulder, 3 chest/body. */
+struct h3_menu_appearance
+{
+	long species; /* 0 Spartan, 1 Elite */
+	unsigned long primary, secondary, detail;
+	long emblem_foreground, emblem_background;
+	long emblem_toggle; /* nonzero: the foreground's second layer off */
+	unsigned long emblem_primary, emblem_secondary, emblem_background_colour;
+	long permutations[2][4]; /* [species][region] */
+};
+void h3_menu_appearance_set(struct h3_menu_appearance const *appearance);
+long h3_menu_appearance_permutation_count(long species, long region);
+char const *h3_menu_appearance_permutation_name(long species, long region, long index);
+
 #endif

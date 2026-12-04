@@ -489,3 +489,26 @@ void h3_menu_characters_update(unsigned long milliseconds, short scene)
 }
 
 #endif
+
+/* the player's look (h3_level.h): kept here for the lobby characters. STUB - round 7's character
+work makes the characters wear it */
+static struct h3_menu_appearance appearance_now;
+static boolean appearance_known;
+
+void h3_menu_appearance_set(struct h3_menu_appearance const *appearance)
+{
+	appearance_now = *appearance;
+	appearance_known = TRUE;
+}
+
+long h3_menu_appearance_permutation_count(long species, long region)
+{
+	(void)species; (void)region;
+	return 1;
+}
+
+char const *h3_menu_appearance_permutation_name(long species, long region, long index)
+{
+	(void)species; (void)region; (void)index;
+	return "base";
+}
