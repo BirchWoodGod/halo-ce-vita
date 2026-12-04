@@ -1067,6 +1067,8 @@ static void poses_capture(void)
 	struct object_iterator iterator;
 	struct object_datum *object;
 	long used = 0;
+	/* (the view holds the matrices: not copied twice) */
+	boolean in_view = FALSE;
 
 	pose_captured = -1;
 	if (!buffer->entries)
@@ -1076,6 +1078,11 @@ static void poses_capture(void)
 			return;
 	}
 	buffer->capture = ++pose_capture_serial;
+#ifdef HALO_CONSOLE_RENDER_VIEW
+	if (render_view.mode < 0)
+		render_view_setup();
+	in_view = render_view.mode != 0;
+#endif
 	object_iterator_new(&iterator, _object_mask_all, 0);
 	while ((object = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
 	{
@@ -1096,6 +1103,14 @@ static void poses_capture(void)
 		if (object->object.parent_object_index == NONE && !TEST_FLAG(header->flags, _object_header_active_bit))
 		{
 			buffer->entries[absolute_index].object_index = NONE;
+			continue;
+		}
+		if (in_view)
+		{
+			entry = &buffer->entries[absolute_index];
+			entry->object_index = iterator.index;
+			entry->first_matrix = NONE;
+			entry->node_count = node_count;
 			continue;
 		}
 		if (used + node_count > buffer->matrix_capacity)
@@ -1123,10 +1138,15 @@ static void poses_capture(void)
 		used += node_count;
 	}
 #ifdef HALO_CONSOLE_RENDER_VIEW
-	if (render_view.mode < 0)
-		render_view_setup();
-	if (render_view.mode && !render_view_capture(buffer))
+	if (in_view && !render_view_capture(buffer))
+	{
+		/* (no room for the view: no poses either, the render reads live) */
+		long absolute_index;
+
 		buffer->view_count = 0;
+		for (absolute_index = 0; absolute_index < MAXIMUM_OBJECTS_PER_MAP; absolute_index++)
+			buffer->entries[absolute_index].object_index = NONE;
+	}
 #endif
 	buffer->map_generation = halo_epoch_generation;
 	buffer->valid = TRUE;
@@ -1152,12 +1172,15 @@ void *halo_tick_overlap_node_matrices(long object_index)
 	if (entry->object_index != object_index || entry->node_count <= 0)
 		return NULL;
 #ifdef HALO_CONSOLE_RENDER_VIEW
-	/* (with the view drawn, its own: the same bytes, of the same object) */
+	/* (the view's copy holds them, drawn or not this frame) */
+	if (entry->first_matrix == NONE)
 	{
-		struct object_datum *view = halo_render_view_object(object_index);
+		struct object_datum *view;
 
-		if (view)
-			return (unsigned char *)view + view->object.node_matrices.offset;
+		if (absolute_index >= buffer->view_count || buffer->view_indices[absolute_index] != object_index)
+			return NULL;
+		view = (struct object_datum *)buffer->view_objects[absolute_index];
+		return (unsigned char *)view + view->object.node_matrices.offset;
 	}
 #endif
 	return buffer->matrices + entry->first_matrix;
