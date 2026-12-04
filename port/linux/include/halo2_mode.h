@@ -49,9 +49,13 @@ outside the mode; TRUE with path empty if it is Halo 2's and could not be
 prepared (logged) */
 boolean halo2_mode_map_path(char const *map_name, char *path, long size);
 
-/* (physical_memory_map.h) the tag cache's size: Halo 2 mode's 64 MB, else
-halo_size - asked for before the first allocation, the same all run */
+/* (physical_memory_map.h) the tag cache's size: Halo 2 mode's 64 MB, Halo 3
+mode's HALO3_MODE_TAG_CACHE_SIZE, else halo_size - asked for before the
+first allocation, the same all run */
 unsigned long halo2_mode_tag_cache_size(unsigned long halo_size);
+/* (Halo 3 mode only: its missions' tags and a structure BSP's part; no more
+than physical_memory_map.h's TAG_CACHE_MAXIMUM_SIZE) */
+#define HALO3_MODE_TAG_CACHE_SIZE 0x6000000UL
 
 /* (halo_port_capacity.h) the game state's address: Halo 2 mode's, above its
 tag cache, else halo_base */

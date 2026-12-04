@@ -616,7 +616,13 @@ unsigned long halo2_mode_tag_cache_size(
 	unsigned long halo_size)
 {
 #ifdef HALO_HALO2
-	/* (TAG_CACHE_MAXIMUM_SIZE: physical_memory_map.h) */
+	/* (TAG_CACHE_MAXIMUM_SIZE: physical_memory_map.h. Halo 3 mode's, 96 MB:
+	a Halo 3 mission's own tags are 45-60 MB - its whole sandbox -, and a
+	structure BSP's part goes after them: The Ark's 60 MB of tags and 22 MB
+	BSP and The Covenant's 49 MB and 28 MB were "too big for the tag cache"
+	at 64 MB. HALO3_MODE_TAG_CACHE_SIZE, halo2_mode.h) */
+	if (halo3_mode_active())
+		return HALO3_MODE_TAG_CACHE_SIZE;
 	return halo2_mode_active() ? 0x4000000UL : halo_size;
 #else
 	return halo_size;
@@ -627,7 +633,10 @@ unsigned long halo2_mode_game_state_base(
 	unsigned long halo_base)
 {
 #ifdef HALO_HALO2
-	/* (the tag cache 0x803A6000 to 0x843A6000; Project Ark's place) */
+	/* (the tag cache 0x803A6000 to 0x843A6000; Project Ark's place. Halo 3
+	mode's larger one ends at 0x863A6000: the game state just above it) */
+	if (halo3_mode_active())
+		return (0x803A6000UL + HALO3_MODE_TAG_CACHE_SIZE + 0xFFFFFUL) & ~0xFFFFFUL;
 	return halo2_mode_active() ? 0x84400000UL : halo_base;
 #else
 	return halo_base;

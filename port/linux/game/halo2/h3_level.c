@@ -17993,7 +17993,7 @@ H3_ALIGN boolean h3_level_direct_prepare(char const *maps_directory, char const 
 	{
 		unsigned long hint = h3_direct_room_hint(name);
 
-		write32(h + 0x730, hint ? hint : (unsigned long)TAG_CACHE_LARGE_MAXIMUM_SIZE);
+		write32(h + 0x730, hint ? hint : (unsigned long)TAG_CACHE_SIZE);
 	}
 	write32(h + 0x7FC, 'foot');
 	snprintf(direct.name, sizeof(direct.name), "%s", name);

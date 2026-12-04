@@ -73,8 +73,8 @@ structure BSP Ark's renderer has room for; this engine's MAXIMUM_SURFACES_PER_ST
 #define HALO_PORT_MAXIMUM_SURFACES_PER_STRUCTURE 0x20000
 
 /* (Ark's physical_memory_map.h) the largest tag cache a level may ask for:
-this engine's fixed one */
-#define TAG_CACHE_LARGE_MAXIMUM_SIZE TAG_CACHE_MAXIMUM_SIZE
+Halo 2 mode's 64 MB (TAG_CACHE_MAXIMUM_SIZE is Halo 3 mode's larger one) */
+#define TAG_CACHE_LARGE_MAXIMUM_SIZE 0x4000000UL
 
 /* (Ark's bitmap_group.h) a streamed texture's dropped levels, which Ark
 keeps in the record's padding: this engine's padding field. Its renderer
