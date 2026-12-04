@@ -15,6 +15,10 @@ the map and the scenario's palettes.
 #ifdef H2_LEVEL_INTERNAL
 
 #include "h3_sandbox.h"
+#include "h3_level.h"
+
+/* Halo 3's effects (h3_effects.inc: on h2_effects.c's maker) */
+#include "h3_effects.inc"
 
 struct h3_sandbox
 {
@@ -25,6 +29,8 @@ struct h3_sandbox
 	long weapons_first;         /* h2_weapons.c's tags: the weapons', vehicles', grenades', sounds' */
 	long shader_first, soso_first, bitmap_first, model_first, tag_count;
 	long characters_first;      /* h3_characters.c's tags (bipeds, collision models, graphs, actors, actor variants) */
+	long fx_first;              /* h3_effects.inc's: h2_effects.c's tags (effects, particles) */
+	boolean effects;
 	struct h3_sandbox_palettes palettes;
 	char const *ai_weapons[32]; /* (the squads' weapons' paths, after the palettes') */
 	long soso_count;
@@ -125,6 +131,9 @@ struct h3_sandbox *h3_sandbox_gather(char const *maps_directory, char const *nam
 	h3_vehicles_gather(build);
 	/* (a mission's characters: their models into this build, h3_characters.c) */
 	h3c_gather(build, cache, palettes, kit);
+	/* (Halo 3's own effects for the weapons and grenades: their sheets
+	among the build's bitmaps) */
+	sb->effects = h3_effects_gather(build, cache);
 	h3_weapons_level_end();
 	sb->grenades = h3_weapons_grenades_h3();
 	if (!h2w.count && !h2v.count && !sb->grenades && !h3c_tag_count())
@@ -176,8 +185,11 @@ struct h3_sandbox *h3_sandbox_gather(char const *maps_directory, char const *nam
 		char const *setting = getenv("HALO_H3_SANDBOX_BUDGET_MB");
 		unsigned long budget = (setting ? (unsigned long)atol(setting) : 84UL) * 1024UL * 1024UL, total = 0;
 
+		/* (Halo 3's effects' sprite sheets not counted: 6 MB on Outskirts,
+		which put it over and gathered it twice) */
 		for (i = 0; i < build->bitmap_count; i++)
-			total += build->bitmaps[i].pixels_size;
+			if (strncmp(build->bitmaps[i].path, "h3\\fx\\", 6))
+				total += build->bitmaps[i].pixels_size;
 		if (budget && total > budget && !h3_spartan_multipurpose_compact)
 		{
 			struct h3_sandbox *again;
@@ -192,7 +204,8 @@ struct h3_sandbox *h3_sandbox_gather(char const *maps_directory, char const *nam
 		}
 	}
 	sb->characters_first = sb->model_first + build->model_count;
-	sb->tag_count = sb->characters_first + h3c_tag_count();
+	sb->fx_first = sb->characters_first + h3c_tag_count();
+	sb->tag_count = sb->fx_first + (sb->effects ? h2_effects_tag_count() : 0);
 	platform_log("h3 sandbox: %s: %ld weapons, %ld vehicles%s made from the map: %ld tags (%ld h2_weapons', %ld shaders, %ld model "
 		"shaders, %ld bitmaps, %ld models), %.0f ms", name, weapons_before, h2v.count, sb->grenades ? ", the grenades" : "",
 		sb->tag_count, sb->shader_first, build->shader_count, sb->soso_count, build->bitmap_count, build->model_count,
@@ -230,8 +243,10 @@ void h3_sandbox_tag_name(struct h3_sandbox const *sandbox, long index, unsigned 
 		*group = 'bitm', snprintf(text, (size_t)size, "%s", build->bitmaps[index - sandbox->bitmap_first].path);
 	else if (index < sandbox->characters_first)
 		*group = 'mode', snprintf(text, (size_t)size, "h3\\models\\%ld", index - sandbox->model_first);
-	else
+	else if (index < sandbox->fx_first)
 		h3c_tag_name(index - sandbox->characters_first, group, text, size);
+	else
+		h2_effects_tag_name(index - sandbox->fx_first, group, text, size);
 }
 
 void h3_sandbox_tag_parents(unsigned long group, unsigned long *parent, unsigned long *grandparent)
@@ -381,6 +396,14 @@ boolean h3_sandbox_write(struct h3_sandbox *sandbox, struct region *r, unsigned 
 		bitmap_write(r, root, tag_id(first + sandbox->bitmap_first + i), b->width, b->height, b->format, flags, b->mipmaps, b->file_offset,
 			b->size, (unsigned short)((b->type << 8) | b->usage), b->depth);
 	}
+	/* Halo 3's effects in their places (the weapons' and grenades' tags
+	found by name), the sheets' sequences in their bitmaps */
+	if (sandbox->effects && !r->b.failed)
+	{
+		h2_effects_write(build, r, instances, first + sandbox->fx_first, tag_count, first + sandbox->bitmap_first, first + sandbox->bitmap_first);
+		h3_effects_native_write(r, instances, first + sandbox->fx_first);
+		h3_effects_bitmaps_write(r, instances, first + sandbox->bitmap_first);
+	}
 	if (r->b.failed)
 	{
 		platform_log("h3 sandbox: out of room for its tags");
@@ -451,6 +474,12 @@ void h3_sandbox_free(struct h3_sandbox *sandbox)
 		return;
 	h2_weapons_dispose();
 	h3c_free();
+	if (sandbox->effects)
+	{
+		h2_effects_dispose();
+		free(h3fx.native);
+		h3fx.native = NULL;
+	}
 	models_load_weapons_build_free(sandbox->build);
 	free(sandbox->build);
 	free(sandbox->paths);

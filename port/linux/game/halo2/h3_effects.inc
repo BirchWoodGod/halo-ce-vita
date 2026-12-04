@@ -1,0 +1,1611 @@
+/*
+H3_EFFECTS.INC
+
+Halo 3's own effects (effe), particles (prt3) and their sprite sheets made
+this engine's for a Halo 3 level's sandbox: a part of h3_sandbox.c (so of
+h2_level.c), written on Halo 2's effects maker (h2_effects.c's h2fx: its
+effects, emitters, sheets and targets, and its writers - h2_effects_write,
+the particle styles of h2_particle_styles.h that the renderer reads). What
+differs is the reading, here: Halo 3's layouts from its own map (h3_cache:
+an MCC map, or a 360 map translated to MCC's layout - the function bytes
+then still big-endian), and Halo 3's particle look (its render method's
+options: albedo, blend mode) baked into the sprite sheet.
+
+Where they go (h3fx_purposes): each made weapon's firing effects (its first
+barrel's, two at most: the stand-in's " fire" and " fire 2" effects made
+again with Halo 3's particles, the stand-in's sounds kept), its projectile's
+detonation (ground, else airborne) and its impacts on each material (its
+material effects' event 15: impact - Halo 3's foot tag, laid out as Halo
+2's), and the grenades' (frag, plasma) detonations and impacts.
+
+Halo 3's layouts read (Assembly's Halo3/Halo3MCC plugins, as a reference;
+the offsets are the same in both, h3_x360_tags.inc):
+- effe: flags 0, loop start event 0x18, locations 0x20 (0xC each: marker
+  sid), events 0x2C (0x44 each: skip 0xC, delay 0x10/0x14, duration
+  0x18/0x1C, parts 0x20 (0x60: location 4, group 0xC, tag 0x10), particle
+  systems 0x38 (0x5C)), always/never play distance 0x4C/0x50;
+- a particle system: its prt3 at 4, location 0x14 (32 bits), coordinate
+  system 0x18, environment 0x1A, disposition 0x1C, camera mode 0x1E, sort
+  bias 0x20, flags 0x22 (bit 5 disabled, 7 not drawn), emitters 0x4C (0x2F0
+  each);
+- an emitter: emission shape (byte 4), and its properties (0x20 each: input,
+  range input, output modifier, its input; the function's data at 4):
+  translational offset 0x18 (its start 0x38), relative direction 0x50 (its
+  start's angles 0x74), emission radius 0x88, angle 0xA8, starting count
+  0xE8, rate (a second) 0x128, lifespan 0x148, particle physics 0x168,
+  self acceleration 0x188, initial velocity 0x1C0, rotation rate (turns a
+  second) 0x200, size 0x220, scale 0x240, tint 0x260, alpha 0x280;
+- a particle (prt3): appearance flags 0x10, billboard style 0x14, first
+  sequence and count 0x16/0x18, its render method (definition 0x3C - the
+  options' names its categories', options 0x4C: shorts in category order,
+  parameters 0x58: 0x3C each, name sid 0, bitmap 8), then its properties:
+  colour 0x9C, intensity 0xBC, alpha 0xDC, frame index 0x100, palette
+  animation 0x140;
+- a function's bytes: type 0, flags 1 (bit 0 ranged), colour count 2, then
+  minimum and maximum (4, 8) or colours (4..0x13, Halo 2's slots), two
+  words (0x14, 0x18: not read), the size of what follows (0x1C) and it
+  (0x20). Type 1 (constant) is its minimum, or ranged its minimum to its
+  maximum by the range input. Type 8 (the most used): per curve a segment
+  count, then segments (h3fx_segments_value: lines and cubics). Others are
+  read as Halo 2's.
+
+The sprite sheet: the base map's first image (h3_bitmaps_read_rgba), in
+Halo 3's look - palettized albedos looked up in their palette (the base
+map's grey the u, the palette animation the v), the billboard or sprite
+alpha map's alpha - premultiplied by its alpha for add_src_times_srcalpha
+(this engine's additive particles' bitmap alpha masks them: shader flag
+15), opaque for plain additive; at most HALO_H3_FX_SHEET (256) a side, DXT5.
+
+Left out (counted): mesh particles, distortion particles, beams, contrails,
+light volumes, Halo 3's lights (the stand-in's kept where Halo 3's effect
+has a light part, dropped where it has none: a muzzle flash's flare of the
+kit's lit the whole view yellow), decals (the stand-in's kept).
+HALO_H3_EFFECTS=0: none of it (the kit's stand-ins as before).
+HALO_H3_FX_DEBUG=1: each effect and emitter as made, and why one is not.
+
+For other Halo 3 workstreams (water splashes, vehicles): h3fx_effect_for(
+build, cache, tag) makes any Halo 3 effect tag; h3fx_target_add with a
+target kind of h2_effects.c and a tag name of this level's puts it there
+(an effe tag by name made again: _h2fx_target_effect).
+*/
+
+/* ---------- constants */
+
+enum
+{
+	H3FX_EFFE_FLAGS = 0x0,
+	H3FX_EFFE_LOOP_START = 0x18,
+	H3FX_EFFE_LOCATIONS = 0x20,
+	H3FX_LOCATION_SIZE = 0xC,
+	H3FX_EFFE_EVENTS = 0x2C,
+	H3FX_EVENT_SIZE = 0x44,
+	H3FX_EFFE_ALWAYS = 0x4C,
+	H3FX_EFFE_NEVER = 0x50,
+	H3FX_EVENT_SKIP = 0xC,
+	H3FX_EVENT_DELAY = 0x10,
+	H3FX_EVENT_DURATION = 0x18,
+	H3FX_EVENT_PARTS = 0x20,
+	H3FX_PART_SIZE = 0x60,
+	H3FX_EVENT_SYSTEMS = 0x38,
+	H3FX_SYSTEM_SIZE = 0x5C,
+	H3FX_SYSTEM_EMITTERS = 0x4C,
+	H3FX_EMITTER_SIZE = 0x2F0,
+	H3FX_PROPERTY_SIZE = 0x20,
+
+	H3FX_PRT3_APPEARANCE = 0x10,
+	H3FX_PRT3_BILLBOARD = 0x14,
+	H3FX_PRT3_FIRST_SEQUENCE = 0x16,
+	H3FX_PRT3_SEQUENCE_COUNT = 0x18,
+	H3FX_PRT3_DEFINITION = 0x3C,
+	H3FX_PRT3_OPTIONS = 0x4C,
+	H3FX_PRT3_PARAMETERS = 0x58,
+	H3FX_PRT3_PARAMETER_SIZE = 0x3C,
+
+	H3FX_BITM_SEQUENCES = 0x54,
+	H3FX_BITM_SEQUENCE_SIZE = 0x40,
+	H3FX_BITM_SPRITE_SIZE = 0x20,
+
+	H3FX_FUNCTION_BYTES = 0x200,
+
+	/* Halo 3's particle render method's options (shaders\particle.rmdf's
+	categories, by name) */
+	H3FX_ALBEDO_DIFFUSE = 0,
+	H3FX_ALBEDO_DIFFUSE_BILLBOARD_ALPHA,
+	H3FX_ALBEDO_PALETTIZED,
+	H3FX_ALBEDO_PALETTIZED_BILLBOARD_ALPHA,
+	H3FX_ALBEDO_DIFFUSE_SPRITE_ALPHA,
+	H3FX_ALBEDO_PALETTIZED_SPRITE_ALPHA,
+
+	H3FX_BLEND_OPAQUE = 0,
+	H3FX_BLEND_ADDITIVE,
+	H3FX_BLEND_MULTIPLY,
+	H3FX_BLEND_ALPHA_BLEND,
+	H3FX_BLEND_DOUBLE_MULTIPLY,
+	H3FX_BLEND_MAXIMUM,
+	H3FX_BLEND_MULTIPLY_ADD,
+	H3FX_BLEND_ADD_SRC_TIMES_DSTALPHA,
+	H3FX_BLEND_ADD_SRC_TIMES_SRCALPHA,
+	H3FX_BLEND_INV_ALPHA_BLEND,
+	H3FX_BLEND_PRE_MULTIPLIED_ALPHA,
+};
+
+/* ---------- globals */
+
+static struct
+{
+	struct h3_cache *cache;
+	boolean x360;
+	boolean debug;
+	long sheet_side;
+	/* each sheet's key (h2fx.sheets' index): its bitmaps and how it is baked */
+	struct h3fx_sheet_key
+	{
+		long base, palette, alpha;
+		short albedo, blend;
+		float palette_v;
+		boolean rows_known;
+		float rows[16][3];      /* (a palettized one: its palette's rows' mean colours, v 0..1 in 16) */
+	} keys[H2FX_MAXIMUM_SHEETS];
+	long left_out_meshes, left_out_distortion, left_out_beams, left_out_contrails, left_out_volumes, left_out_lights;
+	long left_out_sheets, function_types[16];
+	/* (each emitter's look over its life as this engine's particle tag holds
+	it: fade in and out, radius from and to - h3_effects_native_write) */
+	struct h3fx_native { float fade_in, fade_out, radius[2]; } *native;
+} h3fx;
+
+/* ---------- private code: functions */
+
+/* the input variable of Halo 3's (effe/prt3's enum) as Halo 2's that
+h2fx_fraction and h2fx_bounds know: 0 the particle's age, 4 the emitter's,
+9 and 10 the effect's A and B scales, the rest a random */
+H2_ALIGN static short h3fx_input(unsigned char input)
+{
+	switch (input)
+	{
+		case 0: return 0;      /* particle age */
+		case 1: return 4;      /* system age */
+		case 13: return 9;     /* effect A scale */
+		case 14: return 10;    /* effect B scale */
+		default: return 2;     /* randoms, correlations, emission time, LOD... */
+	}
+}
+
+/* a type 8 curve (its words at s: a segment count, then each segment its
+kind - a byte, the word's first as the 360 stores it -, its end x, then by
+kind: 4 a line's two coefficients, 7 a cubic's four (x^3 first) of x, 10 a
+cubic's four of the segment's own 0..1 then its start x and its width (and
+a word not read: the frag grenade's flash scale, 0.57 -> 0.99 over its first
+0.11 then down to 0, ends meeting): its value at x, the first segment's end
+(*split, 1 when one), the words it takes (used) and its segment count; an
+unknown kind: 1, and the curve's words all used */
+H2_ALIGN static float h3fx_segments_value(float const *s, long words, float x, long *used, float *split, long *segments)
+{
+	union { float f; unsigned long u; } w;
+	long count, k, at = 1;
+	float value = 1.0f;
+	boolean found = FALSE;
+
+	*segments = 0;
+	*used = words;
+	*split = 1.0f;
+	if (words < 1)
+		return 1.0f;
+	w.f = s[0];
+	count = (long)w.u;
+	if (count < 1 || count > 16)
+		return 1.0f;
+	for (k = 0; k < count; k++)
+	{
+		unsigned kind;
+		float c[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, end, t = x;
+
+		if (at + 2 > words)
+			return 1.0f;
+		w.f = s[at];
+		kind = (unsigned)((w.u >> 24) & 0xFF ? (w.u >> 24) & 0xFF : w.u & 0xFF);
+		end = s[at + 1];
+		at += 2;
+		if (k == 0 && count > 1)
+			*split = end;
+		if (kind == 4 && at + 2 <= words)
+		{
+			c[2] = s[at], c[3] = s[at + 1];
+			at += 2;
+		}
+		else if (kind == 7 && at + 4 <= words)
+		{
+			c[0] = s[at], c[1] = s[at + 1], c[2] = s[at + 2], c[3] = s[at + 3];
+			at += 4;
+		}
+		else if (kind == 10 && at + 7 <= words)
+		{
+			c[0] = s[at], c[1] = s[at + 1], c[2] = s[at + 2], c[3] = s[at + 3];
+			t = s[at + 5] > 0.0f ? h2fx_clamp01((x - s[at + 4]) / s[at + 5]) : 0.0f;
+			at += 7;
+		}
+		else
+		{
+			h3fx.function_types[15]++;
+			return 1.0f;
+		}
+		if (!found && (x <= end || k == count - 1))
+		{
+			found = TRUE;
+			value = ((c[0] * t + c[1]) * t + c[2]) * t + c[3];
+		}
+	}
+	*used = at;
+	*segments = count;
+	return value;
+}
+
+/* a Halo 3 property (at address: input, range, modifier, its input, the
+function's data at 4) read as a Halo 2 function: its bytes made
+little-endian, a type 8 curve made Halo 2's spline (one cubic segment) or
+four linear keys (more) */
+H2_ALIGN static void h3fx_property_read(unsigned long address, struct h2fx_function *f)
+{
+	struct h3_cache *cache = h3fx.cache;
+	unsigned char head[4], bytes[H3FX_FUNCTION_BYTES];
+	unsigned long size = 0, at = 0, k;
+	float words[H3FX_FUNCTION_BYTES / 4];
+	long word_count, curves, c;
+
+	memset(f, 0, sizeof(*f));
+	if (!h3_cache_read(cache, address, 4, head) || !h3_cache_data(cache, address + 4, &size, &at) || size < 0x20 ||
+		size > sizeof(bytes) || !h3_cache_read(cache, at, size, bytes))
+	{
+		return;
+	}
+	/* (every word from 4 on a 32-bit value: a 360 map's big-endian) */
+	if (h3fx.x360)
+	{
+		for (k = 4; k + 4 <= size; k += 4)
+		{
+			unsigned char t = bytes[k];
+
+			bytes[k] = bytes[k + 3], bytes[k + 3] = t;
+			t = bytes[k + 1], bytes[k + 1] = bytes[k + 2], bytes[k + 2] = t;
+		}
+	}
+	f->present = TRUE;
+	f->input = h3fx_input(head[0]);
+	f->range = h3fx_input(head[1]);
+	f->type = bytes[0];
+	f->flags = (unsigned char)((bytes[1] & 1) | (bytes[2] >= 1 && bytes[2] <= 4 ? bytes[2] << 4 : 0));
+	f->minimum = readf(bytes + 4);
+	f->maximum = readf(bytes + 8);
+	h2fx_color(bytes + 4, f->colors[0]);
+	h2fx_color(bytes + 8, f->colors[1]);
+	h2fx_color(bytes + 12, f->colors[2]);
+	h2fx_color(bytes + 16, f->colors[3]);
+	if (f->type < 16)
+		h3fx.function_types[f->type]++;
+	word_count = (long)(size - 0x14) / 4;
+	for (k = 0; k < (unsigned long)word_count; k++)
+		words[k] = readf(bytes + 0x14 + 4 * k);
+	curves = (f->flags & 1) ? 2 : 1;
+	switch (f->type)
+	{
+		case 0:
+			break;
+		case 1:
+			/* (a constant: its minimum, or - ranged - its minimum to its
+			maximum by the range input; the words at 0x14 and 0x18 are not
+			its curves: a spark burst's 0..3 starting count has 0 and 0 there) */
+			f->data[0] = 0.0f;
+			f->data[1] = 1.0f;
+			f->data_count = 2;
+			break;
+		case 8:
+		{
+			/* (after the two words and the size: each curve's segments) -
+			Halo 2's type 5, four keys a curve (x, y; 20 floats a curve): at 0
+			and 1, the first segment's end and the middle of what is left (a
+			flash's quick rise and long fall kept) */
+			float const *t = words + 3;
+			long left = word_count - 3, used, segments;
+			float split;
+
+			f->type = 5;
+			for (c = 0; c < curves && left > 0; c++)
+			{
+				long q;
+				float keys[4];
+
+				h3fx_segments_value(t, left, 0.0f, &used, &split, &segments);
+				if (split <= 0.02f || split >= 0.98f)
+					split = 1.0f / 3.0f;
+				keys[0] = 0.0f, keys[1] = split, keys[2] = split + 0.5f * (1.0f - split), keys[3] = 1.0f;
+				for (q = 0; q < 4; q++)
+				{
+					f->data[20 * c + 2 * q] = keys[q];
+					f->data[20 * c + 2 * q + 1] = h3fx_segments_value(t, left, keys[q], &used, &split, &segments);
+				}
+				t += used, left -= used;
+			}
+			f->data_count = 20 * curves;
+			break;
+		}
+		case 3:
+		{
+			/* (periodic: each curve a kind word, then frequency, phase,
+			minimum and maximum - Halo 2's four, a cosine) */
+			for (c = 0; c < curves && 3 + 5 * c + 5 <= word_count; c++)
+			{
+				long q;
+
+				for (q = 0; q < 4; q++)
+					f->data[4 * c + q] = words[3 + 5 * c + 1 + q];
+				f->shape[c] = 2;
+			}
+			f->data_count = 4 * curves;
+			break;
+		}
+		default:
+		{
+			/* (Halo 2's layouts after the constants and size) */
+			long n = word_count - 3 > H2FX_FUNCTION_FLOATS ? H2FX_FUNCTION_FLOATS : word_count - 3;
+
+			for (k = 0; (long)k < n; k++)
+				f->data[k] = words[3 + k];
+			f->data_count = n > 0 ? n : 0;
+			break;
+		}
+	}
+}
+
+/* ---------- private code: sprite sheets */
+
+/* a render method's option value by its category's name (the definition's
+categories at 0x10, 0x18 each: name sid, options), -1 none */
+H2_ALIGN static short h3fx_option(unsigned long prt3, char const *category)
+{
+	struct h3_cache *cache = h3fx.cache;
+	struct h3_cache_tag d;
+	long definition = h3_cache_reference(cache, prt3 + H3FX_PRT3_DEFINITION), count, options, i;
+	unsigned long categories, values;
+
+	if (definition == NONE || !h3_cache_tag_get(cache, definition, &d) || !h3_cache_block(cache, d.address + 0x10, 0x18, &count, &categories) ||
+		!h3_cache_block(cache, prt3 + H3FX_PRT3_OPTIONS, 2, &options, &values))
+	{
+		return -1;
+	}
+	for (i = 0; i < count && i < options; i++)
+	{
+		if (!strcmp(h3_cache_string(cache, h3_cache_read32(cache, categories + 0x18 * (unsigned long)i)), category))
+			return h3_cache_read16(cache, values + 2 * (unsigned long)i);
+	}
+	return -1;
+}
+
+/* a render method's bitmap parameter by name, NONE */
+H2_ALIGN static long h3fx_parameter_bitmap(unsigned long prt3, char const *name)
+{
+	struct h3_cache *cache = h3fx.cache;
+	long count, i;
+	unsigned long parameters;
+
+	if (!h3_cache_block(cache, prt3 + H3FX_PRT3_PARAMETERS, H3FX_PRT3_PARAMETER_SIZE, &count, &parameters))
+		return NONE;
+	for (i = 0; i < count; i++)
+	{
+		unsigned long p = parameters + H3FX_PRT3_PARAMETER_SIZE * (unsigned long)i;
+
+		if (!strcmp(h3_cache_string(cache, h3_cache_read32(cache, p)), name))
+			return h3_cache_reference(cache, p + 8);
+	}
+	return NONE;
+}
+
+/* an RGBA image's texel at (u, v), 0..1 */
+H2_ALIGN static unsigned char const *h3fx_texel(unsigned char const *rgba, unsigned long w, unsigned long h, float u, float v)
+{
+	unsigned long x = (unsigned long)(h2fx_clamp01(u) * (float)(w - 1) + 0.5f), y = (unsigned long)(h2fx_clamp01(v) * (float)(h - 1) + 0.5f);
+
+	return rgba + 4 * (y * w + x);
+}
+
+/* the sheet of a base map, palette and alpha map baked in Halo 3's look
+(h2fx.sheets' index), NONE */
+H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palette, long alpha, short albedo, short blend, float palette_v)
+{
+	struct h3_cache *cache = h3fx.cache;
+	struct h2fx_sheet *s;
+	long tags[3], i;
+	unsigned char *pixels[3];
+	unsigned long widths[3], heights[3], w, h, side;
+	unsigned char *out, *encoded = NULL;
+	unsigned long encoded_size = 0;
+	unsigned short format = 0, mipmaps = 0;
+	boolean palettized = albedo == H3FX_ALBEDO_PALETTIZED || albedo == H3FX_ALBEDO_PALETTIZED_BILLBOARD_ALPHA ||
+		albedo == H3FX_ALBEDO_PALETTIZED_SPRITE_ALPHA;
+	boolean alpha_mapped = albedo == H3FX_ALBEDO_DIFFUSE_BILLBOARD_ALPHA || albedo == H3FX_ALBEDO_PALETTIZED_BILLBOARD_ALPHA ||
+		albedo == H3FX_ALBEDO_DIFFUSE_SPRITE_ALPHA || albedo == H3FX_ALBEDO_PALETTIZED_SPRITE_ALPHA;
+	char path[160];
+	long made;
+	long count;
+	unsigned long sequences;
+	struct h3_cache_tag t;
+	float rects[64][4];
+	long rect_count;
+
+	if (base == NONE)
+		return NONE;
+	if (!palettized)
+		palette = NONE;
+	if (!alpha_mapped)
+		alpha = NONE;
+	for (i = 0; i < h2fx.sheet_count; i++)
+	{
+		struct h3fx_sheet_key const *k = &h3fx.keys[i];
+
+		if (k->base == base && k->palette == palette && k->alpha == alpha && k->albedo == albedo && k->blend == blend &&
+			fabsf(k->palette_v - palette_v) < 0.01f)
+			return (short)i;
+	}
+	if (!h2fx_room((void **)&h2fx.sheets, &h2fx.sheet_capacity, h2fx.sheet_count, 8, H2FX_MAXIMUM_SHEETS, sizeof(*h2fx.sheets)))
+		return NONE;
+	tags[0] = base, tags[1] = palette, tags[2] = alpha;
+	h3_bitmaps_read_rgba(cache, tags, 3, pixels, widths, heights);
+	if (!pixels[0] || (palette != NONE && !pixels[1]))
+	{
+		if (h3fx.debug)
+			platform_log("h3 effects: sheet %s (palette %s) could not be read", h3_cache_tag_name(cache, base),
+				palette != NONE ? h3_cache_tag_name(cache, palette) : "none");
+		for (i = 0; i < 3; i++)
+			h3_bitmap_free(pixels[i]);
+		h3fx.left_out_sheets++;
+		return NONE;
+	}
+	w = widths[0], h = heights[0];
+	/* (an alpha map larger than its base map - a smoke's shape on a 4x4
+	white: the sheet at the alpha map's size, the base map stretched over
+	it; at the base map's the shape came out four texels, hard triangles) */
+	if (alpha != NONE && pixels[2] && widths[2] * heights[2] > w * h && widths[2] <= 1024 && heights[2] <= 1024)
+	{
+		unsigned long x, y, nw = widths[2], nh = heights[2];
+		unsigned char *grown = malloc(nw * nh * 4);
+
+		if (grown)
+		{
+			for (y = 0; y < nh; y++)
+				for (x = 0; x < nw; x++)
+					memcpy(grown + 4 * (y * nw + x), pixels[0] + 4 * ((y * h / nh) * w + x * w / nw), 4);
+			h3_bitmap_free(pixels[0]);
+			pixels[0] = grown;
+			w = nw, h = nh;
+		}
+	}
+	/* (a billboard alpha map spans each sprite - the sprite's own 0..1 -,
+	not the sheet: the base map's sprites' rectangles) */
+	rect_count = 0;
+	if ((albedo == H3FX_ALBEDO_DIFFUSE_BILLBOARD_ALPHA || albedo == H3FX_ALBEDO_PALETTIZED_BILLBOARD_ALPHA) &&
+		h3_cache_tag_get(cache, base, &t) && h3_cache_block(cache, t.address + H3FX_BITM_SEQUENCES, H3FX_BITM_SEQUENCE_SIZE, &count, &sequences))
+	{
+		for (i = 0; i < count; i++)
+		{
+			unsigned long sprites;
+			long sprite_count, k;
+
+			if (!h3_cache_block(cache, sequences + H3FX_BITM_SEQUENCE_SIZE * (unsigned long)i + 0x34, H3FX_BITM_SPRITE_SIZE, &sprite_count,
+				&sprites))
+				continue;
+			for (k = 0; k < sprite_count && rect_count < (long)NUMBEROF(rects); k++)
+			{
+				unsigned long sp_at = sprites + H3FX_BITM_SPRITE_SIZE * (unsigned long)k;
+
+				if (h3_cache_read16(cache, sp_at) != 0)
+					continue;
+				rects[rect_count][0] = h3_cache_readf(cache, sp_at + 8);
+				rects[rect_count][1] = h3_cache_readf(cache, sp_at + 0xC);
+				rects[rect_count][2] = h3_cache_readf(cache, sp_at + 0x10);
+				rects[rect_count][3] = h3_cache_readf(cache, sp_at + 0x14);
+				if (rects[rect_count][1] > rects[rect_count][0] && rects[rect_count][3] > rects[rect_count][2])
+					rect_count++;
+			}
+		}
+	}
+	/* the look, per texel */
+	for (i = 0; i < (long)(w * h); i++)
+	{
+		unsigned char *p = pixels[0] + 4 * i;
+		float a = (float)p[3] / 255.0f;
+		float u = ((float)(i % w) + 0.5f) / (float)w, v = ((float)(i / w) + 0.5f) / (float)h;
+		long r;
+
+		for (r = 0; r < rect_count; r++)
+		{
+			if (u >= rects[r][0] && u <= rects[r][1] && v >= rects[r][2] && v <= rects[r][3])
+			{
+				u = (u - rects[r][0]) / (rects[r][1] - rects[r][0]);
+				v = (v - rects[r][2]) / (rects[r][3] - rects[r][2]);
+				break;
+			}
+		}
+
+		if (palettized)
+		{
+			/* (the base map's grey indexes the palette's row) */
+			unsigned char grey = p[0] > p[1] ? (p[0] > p[2] ? p[0] : p[2]) : (p[1] > p[2] ? p[1] : p[2]);
+			unsigned char const *q = h3fx_texel(pixels[1], widths[1], heights[1], (float)grey / 255.0f, palette_v);
+
+			p[0] = q[0], p[1] = q[1], p[2] = q[2];
+			a = (float)q[3] / 255.0f;
+		}
+		if (alpha != NONE && pixels[2])
+		{
+			unsigned char const *q = h3fx_texel(pixels[2], widths[2], heights[2], u, v);
+
+			a *= (float)q[3] / 255.0f;
+		}
+		else if (alpha != NONE && alpha == base)
+			a *= (float)p[3] / 255.0f;
+		if (blend == H3FX_BLEND_ADDITIVE || blend == H3FX_BLEND_ADD_SRC_TIMES_DSTALPHA)
+			a = 1.0f;
+		/* (add_src_times_srcalpha: its colour times its alpha here - this
+		engine adds a particle's colour as it is: the fireballs drew as
+		bright squares) */
+		if (blend == H3FX_BLEND_ADD_SRC_TIMES_SRCALPHA)
+		{
+			p[0] = (unsigned char)((float)p[0] * a + 0.5f);
+			p[1] = (unsigned char)((float)p[1] * a + 0.5f);
+			p[2] = (unsigned char)((float)p[2] * a + 0.5f);
+		}
+		p[3] = (unsigned char)(a * 255.0f + 0.5f);
+	}
+	/* (its palette's rows' mean colours: an animated palette's - an
+	explosion's white-hot to orange to dark - followed over a particle's
+	life by its colour samples, h3fx_emitter_make) */
+	h3fx.keys[h2fx.sheet_count].rows_known = FALSE;
+	if (palettized && pixels[1])
+	{
+		long row, x;
+
+		for (row = 0; row < 16; row++)
+		{
+			float sum[3] = { 0.0f, 0.0f, 0.0f };
+
+			for (x = 0; x < 32; x++)
+			{
+				unsigned char const *q = h3fx_texel(pixels[1], widths[1], heights[1], (float)x / 31.0f, (float)row / 15.0f);
+				int c;
+
+				for (c = 0; c < 3; c++)
+					sum[c] += (float)q[c] / 255.0f;
+			}
+			for (x = 0; x < 3; x++)
+				h3fx.keys[h2fx.sheet_count].rows[row][x] = sum[x] / 32.0f;
+		}
+		h3fx.keys[h2fx.sheet_count].rows_known = TRUE;
+	}
+	h3_bitmap_free(pixels[1]);
+	h3_bitmap_free(pixels[2]);
+	/* (sides powers of two, at most the sheet's side: halved, a nearest
+	resample to a power of two first) */
+	{
+		unsigned long pw = 4, ph = 4;
+
+		while (pw < w && pw < 4096)
+			pw *= 2;
+		while (ph < h && ph < 4096)
+			ph *= 2;
+		if (pw != w || ph != h)
+		{
+			unsigned char *resized = malloc(pw * ph * 4);
+			unsigned long x, y;
+
+			if (!resized)
+			{
+				h3_bitmap_free(pixels[0]);
+				return NONE;
+			}
+			for (y = 0; y < ph; y++)
+				for (x = 0; x < pw; x++)
+					memcpy(resized + 4 * (y * pw + x), pixels[0] + 4 * ((y * h / ph) * w + x * w / pw), 4);
+			h3_bitmap_free(pixels[0]);
+			pixels[0] = resized;
+			w = pw, h = ph;
+		}
+		side = h3fx.sheet_side;
+		while ((w > side || h > side) && w > 4 && h > 4)
+		{
+			unsigned long x, y, c;
+
+			for (y = 0; y < h / 2; y++)
+				for (x = 0; x < w / 2; x++)
+					for (c = 0; c < 4; c++)
+						pixels[0][4 * (y * (w / 2) + x) + c] = (unsigned char)((pixels[0][4 * (2 * y * w + 2 * x) + c] +
+							pixels[0][4 * (2 * y * w + 2 * x + 1) + c] + pixels[0][4 * ((2 * y + 1) * w + 2 * x) + c] +
+							pixels[0][4 * ((2 * y + 1) * w + 2 * x + 1) + c] + 2) / 4);
+			w /= 2, h /= 2;
+		}
+	}
+	out = pixels[0];
+	/* (HALO_H3_FX_SHEET_DUMP=1: each sheet as baked, fx-sheet-N.pam in the
+	working folder - tests) */
+	if (getenv("HALO_H3_FX_SHEET_DUMP") && atoi(getenv("HALO_H3_FX_SHEET_DUMP")))
+	{
+		char dump[64];
+		FILE *f;
+
+		snprintf(dump, sizeof(dump), "fx-sheet-%ld.pam", h2fx.sheet_count);
+		if ((f = fopen(dump, "wb")) != NULL)
+		{
+			fprintf(f, "P7\nWIDTH %lu\nHEIGHT %lu\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n", w, h);
+			fwrite(out, 4, w * h, f);
+			fclose(f);
+		}
+	}
+	if (!h3_level_image_encode(out, w, h, &encoded, &encoded_size, &format, &mipmaps))
+	{
+		h3_bitmap_free(out);
+		return NONE;
+	}
+	h3_bitmap_free(out);
+	snprintf(path, sizeof(path), "h3\\fx\\%s %ld", tag_short_name(h3_cache_tag_name(cache, base)), h2fx.sheet_count);
+	made = bitmap_made(build, path, (unsigned short)w, (unsigned short)h, format, mipmaps, 0, encoded, encoded_size);
+	if (made == NONE)
+		return NONE;
+	s = &h2fx.sheets[h2fx.sheet_count];
+	memset(s, 0, sizeof(*s));
+	s->h2_tag = NONE;
+	s->images[0] = made;
+	s->image_count = 1;
+	/* its sequences and sprites: the base map's (its first image's sprites
+	alone), else the image whole */
+	if (h3_cache_tag_get(cache, base, &t) && h3_cache_block(cache, t.address + H3FX_BITM_SEQUENCES, H3FX_BITM_SEQUENCE_SIZE, &count, &sequences))
+	{
+		for (i = 0; i < count && s->sequence_count < H2FX_MAXIMUM_SHEET_SEQUENCES; i++)
+		{
+			unsigned long q = sequences + H3FX_BITM_SEQUENCE_SIZE * (unsigned long)i, sprites;
+			long sprite_count, k;
+			struct h2fx_sequence *o = &s->sequences[s->sequence_count];
+
+			o->first = (short)s->sprite_count;
+			o->count = 0;
+			if (h3_cache_block(cache, q + 0x34, H3FX_BITM_SPRITE_SIZE, &sprite_count, &sprites))
+			{
+				for (k = 0; k < sprite_count && s->sprite_count < H2FX_MAXIMUM_SHEET_SPRITES; k++)
+				{
+					unsigned long sp_at = sprites + H3FX_BITM_SPRITE_SIZE * (unsigned long)k;
+					struct h2fx_sprite *sp = &s->sprites[s->sprite_count];
+
+					if (h3_cache_read16(cache, sp_at) != 0)
+						continue;
+					sp->image = 0;
+					sp->bounds[0] = h3_cache_readf(cache, sp_at + 8);
+					sp->bounds[1] = h3_cache_readf(cache, sp_at + 0xC);
+					sp->bounds[2] = h3_cache_readf(cache, sp_at + 0x10);
+					sp->bounds[3] = h3_cache_readf(cache, sp_at + 0x14);
+					sp->registration[0] = h3_cache_readf(cache, sp_at + 0x18);
+					sp->registration[1] = h3_cache_readf(cache, sp_at + 0x1C);
+					s->sprite_count++;
+					o->count++;
+				}
+			}
+			if (o->count > 0)
+				s->sequence_count++;
+		}
+	}
+	if (s->sequence_count == 0)
+	{
+		struct h2fx_sprite *sp = &s->sprites[0];
+
+		sp->image = 0;
+		sp->bounds[0] = 0.0f, sp->bounds[1] = 1.0f, sp->bounds[2] = 0.0f, sp->bounds[3] = 1.0f;
+		sp->registration[0] = sp->registration[1] = 0.5f;
+		s->sprite_count = 1;
+		s->sequences[0].first = 0;
+		s->sequences[0].count = 1;
+		s->sequence_count = 1;
+	}
+	s->real_sequence_count = s->sequence_count;
+	h3fx.keys[h2fx.sheet_count].base = base;
+	h3fx.keys[h2fx.sheet_count].palette = palette;
+	h3fx.keys[h2fx.sheet_count].alpha = alpha;
+	h3fx.keys[h2fx.sheet_count].albedo = albedo;
+	h3fx.keys[h2fx.sheet_count].blend = blend;
+	h3fx.keys[h2fx.sheet_count].palette_v = palette_v;
+	if (h3fx.debug)
+		platform_log("h3 effects: sheet %ld: %s (albedo %d, blend %d, palette %s v %.2f, alpha %s): %lux%lu, %ld sequences, %ld sprites",
+			h2fx.sheet_count, h3_cache_tag_name(cache, base), (int)albedo, (int)blend, palette != NONE ? h3_cache_tag_name(cache, palette) : "none",
+			palette_v, alpha != NONE ? h3_cache_tag_name(cache, alpha) : "none", w, h, s->sequence_count, s->sprite_count);
+	return (short)h2fx.sheet_count++;
+}
+
+/* ---------- private code: emitters */
+
+/* this engine's framebuffer blend of Halo 3's blend mode (0 alpha blend, 1
+multiply, 2 double multiply, 3 add, 6 component max, 7 alpha multiply add),
+NONE: not drawn */
+H2_ALIGN static short h3fx_blend(short mode)
+{
+	switch (mode)
+	{
+		case H3FX_BLEND_ADDITIVE:
+		case H3FX_BLEND_ADD_SRC_TIMES_DSTALPHA:
+		case H3FX_BLEND_ADD_SRC_TIMES_SRCALPHA:
+			return 3;
+		case H3FX_BLEND_MULTIPLY:
+			return 1;
+		case H3FX_BLEND_DOUBLE_MULTIPLY:
+			return 2;
+		case H3FX_BLEND_MAXIMUM:
+			return 6;
+		case H3FX_BLEND_MULTIPLY_ADD:
+		case H3FX_BLEND_PRE_MULTIPLIED_ALPHA:
+			return 7;
+		case H3FX_BLEND_OPAQUE:
+		case H3FX_BLEND_ALPHA_BLEND:
+		case H3FX_BLEND_INV_ALPHA_BLEND:
+		default:
+			return 0;
+	}
+}
+
+/* the particle physics' kind of a Halo 3 particle physics (pmov), by name
+and by the emitter's acceleration */
+H2_ALIGN static short h3fx_physics_kind(long pmov)
+{
+	char const *name = pmov != NONE ? tag_short_name(h3_cache_tag_name(h3fx.cache, pmov)) : "";
+
+	if (strstr(name, "spark") || strstr(name, "ember"))
+		return _h2fx_physics_light;
+	if (strstr(name, "debris") || strstr(name, "chunk") || strstr(name, "collide") || strstr(name, "bounce") || strstr(name, "shell") ||
+		strstr(name, "gravity") || strstr(name, "heavy"))
+		return _h2fx_physics_debris;
+	return _h2fx_physics_drift;
+}
+
+static int h3fx_emitter_refused;
+
+H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effect *e, short effect_index, short event_index, unsigned long system,
+	unsigned long emitter, float event_duration)
+{
+	struct h3_cache *cache = h3fx.cache;
+	struct h2fx_emitter *m;
+	struct h3_cache_tag p;
+	long prt3 = h3_cache_reference(cache, system + 4), i;
+	struct h2fx_function start, rate, life, velocity, spin, size, scale, tint, alpha, radius, angle, accel;
+	struct h2fx_function color, intensity, p_alpha, frame, palette_anim;
+	short albedo, blend_mode, special, lighting;
+	float bounds[2], start_bounds[2], palette_v = 0.0f;
+	unsigned long appearance;
+
+	if (prt3 == NONE || !h3_cache_tag_get(cache, prt3, &p) || p.group_tag != 'prt3' ||
+		!h2fx_room((void **)&h2fx.emitters, &h2fx.emitter_capacity, h2fx.emitter_count, 64, H2FX_MAXIMUM_EMITTERS, sizeof(*h2fx.emitters)))
+		return h3fx_emitter_refused = 1, FALSE;
+	/* (a mesh particle - its render method's definition another than
+	particle's -: not drawn here) */
+	{
+		long definition = h3_cache_reference(cache, p.address + H3FX_PRT3_DEFINITION);
+
+		/* (and a particle model's - its model at 0x160: a casing, a chunk of
+		debris; drawn as a sprite it was a white square a unit across) */
+		if (definition == NONE || !strstr(h3_cache_tag_name(cache, definition), "particle") ||
+			h3_cache_reference(cache, p.address + 0x160) != NONE)
+		{
+			h3fx.left_out_meshes++;
+			return h3fx_emitter_refused = 3, FALSE;
+		}
+	}
+	albedo = h3fx_option(p.address, "albedo");
+	blend_mode = h3fx_option(p.address, "blend_mode");
+	special = h3fx_option(p.address, "specialized_rendering");
+	/* (lit by the level - its lighting option per-pixel or per-vertex: a
+	smoke's or a dust's puff, dark in a dark room; drawn self-illuminated
+	they were white clouds in the dark) */
+	lighting = h3fx_option(p.address, "lighting");
+	if (special > 0)
+	{
+		h3fx.left_out_distortion++;
+		return h3fx_emitter_refused = 4, FALSE;
+	}
+	if (albedo < 0)
+		albedo = H3FX_ALBEDO_DIFFUSE;
+	if (blend_mode < 0)
+		blend_mode = H3FX_BLEND_ALPHA_BLEND;
+	m = &h2fx.emitters[h2fx.emitter_count];
+	memset(m, 0, sizeof(*m));
+	m->effect = effect_index;
+	m->event = event_index;
+	m->prt3 = prt3;
+	m->mesh = NONE;
+	m->plasma_sheet = NONE;
+	m->death_h2 = m->collision_h2 = m->death_target = m->collision_target = NONE;
+	m->child = NONE;
+	snprintf(m->name, sizeof(m->name), "%s", tag_short_name(h3_cache_tag_name(cache, prt3)));
+	m->blend = h3fx_blend(blend_mode);
+
+	h3fx_property_read(emitter + 0xE8, &start);
+	h3fx_property_read(emitter + 0x128, &rate);
+	h3fx_property_read(emitter + 0x148, &life);
+	h3fx_property_read(emitter + 0x1C0, &velocity);
+	h3fx_property_read(emitter + 0x200, &spin);
+	h3fx_property_read(emitter + 0x220, &size);
+	h3fx_property_read(emitter + 0x240, &scale);
+	h3fx_property_read(emitter + 0x260, &tint);
+	h3fx_property_read(emitter + 0x280, &alpha);
+	h3fx_property_read(emitter + 0x88, &radius);
+	h3fx_property_read(emitter + 0xA8, &angle);
+	h3fx_property_read(emitter + 0x188, &accel);
+	h3fx_property_read(p.address + 0x9C, &color);
+	h3fx_property_read(p.address + 0xBC, &intensity);
+	h3fx_property_read(p.address + 0xDC, &p_alpha);
+	h3fx_property_read(p.address + 0x100, &frame);
+	h3fx_property_read(p.address + 0x140, &palette_anim);
+	if (palette_anim.present && h2fx_over_life(&palette_anim))
+		palette_v = h2fx_clamp01(h2fx_scalar(&palette_anim, 0.0f, 0.5f, 0.0f));
+	else if (palette_anim.present)
+	{
+		h2fx_bounds(&palette_anim, 0.0f, bounds);
+		palette_v = h2fx_clamp01(0.5f * (bounds[0] + bounds[1]));
+	}
+	/* its sheet: its base map in Halo 3's look */
+	m->sheet = h3fx_sheet_for(build, h3fx_parameter_bitmap(p.address, "base_map"), h3fx_parameter_bitmap(p.address, "palette"),
+		h3fx_parameter_bitmap(p.address, "alpha_map"), albedo, blend_mode, palette_v);
+	if (m->sheet == NONE)
+		return h3fx_emitter_refused = 5, FALSE;
+	m->shape = 0;
+	{
+		unsigned char shape_byte;
+
+		if (h3_cache_read(cache, emitter + 4, 1, &shape_byte))
+			m->shape = shape_byte <= 10 ? shape_byte : 0;
+	}
+	/* its billboard: screen or camera facing 0, parallel to its direction 1,
+	perpendicular 2 (the rest: screen facing) */
+	{
+		short billboard = h3_cache_read16(cache, p.address + H3FX_PRT3_BILLBOARD);
+
+		m->orientation = billboard == 2 ? 1 : billboard == 3 ? 2 : 0;
+	}
+	appearance = h3_cache_read32(cache, p.address + H3FX_PRT3_APPEARANCE);
+
+	/* its life */
+	h2fx_bounds(&life, 1.0f, m->life);
+	if (m->life[1] < 0.034f)
+		m->life[0] = m->life[1] = 0.034f;
+	if (m->life[0] < 0.034f)
+		m->life[0] = 0.034f;
+	/* (HALO_H3_FX_LIFE=n: every particle n times as long - a test's, to see a
+	muzzle flash of three ticks on a machine drawing a frame a second) */
+	if (getenv("HALO_H3_FX_LIFE") && atof(getenv("HALO_H3_FX_LIFE")) > 0.0)
+	{
+		m->life[0] *= (float)atof(getenv("HALO_H3_FX_LIFE"));
+		m->life[1] *= (float)atof(getenv("HALO_H3_FX_LIFE"));
+	}
+
+	/* how many: its starting count, and its rate (a second) over the event */
+	h2fx_bounds(&start, 0.0f, start_bounds);
+	h2fx_bounds(&rate, 0.0f, bounds);
+	{
+		float seconds = event_duration > 1.0f / 30.0f ? event_duration : 1.0f / 30.0f, n[2];
+		long most = H2FX_MAXIMUM_REPEATS;
+
+		for (i = 0; i < 2; i++)
+		{
+			n[i] = start_bounds[i] + bounds[i] * seconds;
+			if (n[i] < 0.0f)
+				n[i] = 0.0f;
+		}
+		m->repeat = (short)(n[1] > H2FX_ENTRY_COUNT ? (long)(n[1] / H2FX_ENTRY_COUNT) + 1 : 1);
+		if (m->repeat > most)
+			m->repeat = (short)most;
+		for (i = 0; i < 2; i++)
+		{
+			float each = n[i] / (float)m->repeat;
+
+			m->count[i] = (short)(each > H2FX_ENTRY_COUNT ? H2FX_ENTRY_COUNT : (long)(each + 0.5f));
+		}
+		if (m->count[1] == 0 && n[1] > 0.0f)
+			m->count[1] = 1;
+		m->chance = n[1] < 1.0f ? 0.5f * (n[0] + n[1]) : 0.0f;
+		/* (its starting count at once, a rate's over the event) */
+		m->distribution = bounds[1] > 0.0f && seconds > 0.05f && start_bounds[1] < 0.5f ? 2 : 0;
+	}
+	if (m->count[1] == 0)
+		return h3fx_emitter_refused = 6, FALSE;
+
+	/* where and how fast */
+	h2fx_bounds(&radius, 0.0f, m->emission_radius);
+	h2fx_bounds(&velocity, 0.0f, m->velocity);
+	if (m->orientation != 0 && m->velocity[1] < 0.001f)
+		m->velocity[0] = m->velocity[1] = 0.001f;
+	/* (turns a second: degrees, then radians) */
+	h2fx_bounds(&spin, 0.0f, m->angular_velocity);
+	m->angular_velocity[0] *= 2.0f * 3.14159265f;
+	m->angular_velocity[1] *= 2.0f * 3.14159265f;
+	/* (turned any way at birth - appearance bit 2, random starting rotation -
+	or spinning: else upright) */
+	m->spins = (appearance & (1UL << 2)) != 0 || m->angular_velocity[0] != 0.0f || m->angular_velocity[1] != 0.0f;
+	if (appearance & (1UL << 5))
+		m->style.flags |= m->orientation != 0 ? H2_PARTICLE_STYLE_VERTICAL : 0;
+	h2fx_bounds(&angle, 0.0f, bounds);
+	m->cone = bounds[1] * 3.14159265f / 180.0f;
+	if ((m->shape == 2 || m->shape == 3 || m->shape == 5 || m->shape == 8) && m->cone <= 0.0f)
+		m->cone = 3.14159265f;
+	if (m->cone > 3.14159265f)
+		m->cone = 3.14159265f;
+	for (i = 0; i < 3; i++)
+		m->offset[i] = h3_cache_readf(cache, emitter + 0x38 + 4 * (unsigned long)i);
+	m->direction[0] = h3_cache_readf(cache, emitter + 0x74);
+	m->direction[1] = h3_cache_readf(cache, emitter + 0x78);
+
+	/* its size, alpha and colour over its life (the emitter's and the
+	particle's functions of its age), the rest their bounds */
+	{
+		float peak = 0.0f, k;
+		long s;
+		boolean intensity_alpha = (appearance & (1UL << 6)) != 0;
+
+		for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
+		{
+			float t = (float)s / (float)(H2_PARTICLE_STYLE_SAMPLES - 1);
+			float sz = (h2fx_over_life(&size) ? h2fx_scalar(&size, t, 0.5f, 1.0f) : 1.0f) *
+				(h2fx_over_life(&scale) ? h2fx_scalar(&scale, t, 0.5f, 1.0f) : 1.0f);
+			float al = (h2fx_over_life(&alpha) ? h2fx_scalar(&alpha, t, 0.5f, 1.0f) : 1.0f) *
+				(h2fx_over_life(&p_alpha) ? h2fx_scalar(&p_alpha, t, 0.5f, 1.0f) : 1.0f);
+			float in = h2fx_over_life(&intensity) ? h2fx_scalar(&intensity, t, 0.5f, 1.0f) : 1.0f;
+			float rgb[3], prgb[3];
+
+			if (h2fx_over_life(&tint) && h2fx_function_is_color(&tint))
+				h2fx_rgb(&tint, t, 0.5f, rgb);
+			else
+				rgb[0] = rgb[1] = rgb[2] = 1.0f;
+			if (color.present && color.input == 0 && h2fx_function_is_color(&color))
+				h2fx_rgb(&color, t, 0.5f, prgb);
+			else
+				prgb[0] = prgb[1] = prgb[2] = 1.0f;
+			if (!(sz >= 0.0f) || !(sz < 1e6f))
+				sz = 0.0f;
+			if (!(al >= 0.0f))
+				al = 0.0f;
+			if (intensity_alpha)
+				al *= in;
+			m->style.scale[s] = sz;
+			m->style.alpha[s] = h2fx_clamp01(al);
+			for (i = 0; i < 3; i++)
+				m->style.color[s][i] = h2fx_clamp01(rgb[i] * prgb[i] * in);
+			if (sz > peak)
+				peak = sz;
+		}
+		for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
+			m->style.scale[s] = peak > 0.0f ? m->style.scale[s] / peak : 0.0f;
+		/* (Halo 3's size: world units across - this engine's radius half
+		of it, Halo 2's rule kept: h2_particle_style_size_scale) */
+		if (h2fx_over_life(&size))
+			bounds[0] = bounds[1] = 1.0f;
+		else
+			h2fx_bounds(&size, 1.0f, bounds);
+		k = peak * h2_particle_style_size_scale();
+		m->radius[0] = bounds[0] * k;
+		m->radius[1] = bounds[1] * k;
+		if (scale.present && !h2fx_over_life(&scale))
+		{
+			float ps[2];
+
+			h2fx_bounds(&scale, 1.0f, ps);
+			m->radius[0] *= ps[0];
+			m->radius[1] *= ps[1];
+		}
+		if (m->radius[1] <= 0.0f)
+			return h3fx_emitter_refused = 7, FALSE;
+		/* (a size this reading got wrong - not a number, or past any
+		explosion's: refused, not drawn as a blob over the level) */
+		if (!(m->radius[1] < 40.0f) || !(m->radius[0] >= 0.0f))
+			return h3fx_emitter_refused = 8, FALSE;
+	}
+	/* (an animated palette: its colour over the particle's life the palette's
+	rows' at the palette animation's v, against the row the sheet was baked
+	at) */
+	if (palette_anim.present && h2fx_over_life(&palette_anim) && h3fx.keys[m->sheet].rows_known && !getenv("HALO_H3_FX_PALETTE_STILL"))
+	{
+		struct h3fx_sheet_key const *key = &h3fx.keys[m->sheet];
+		long s0 = (long)(key->palette_v * 15.0f + 0.5f), s;
+
+		for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
+		{
+			float t = (float)s / (float)(H2_PARTICLE_STYLE_SAMPLES - 1);
+			long row = (long)(h2fx_clamp01(h2fx_scalar(&palette_anim, t, 0.5f, 0.0f)) * 15.0f + 0.5f);
+
+			for (i = 0; i < 3; i++)
+				m->style.color[s][i] = h2fx_clamp01(m->style.color[s][i] *
+					(key->rows[s0][i] > 0.01f ? key->rows[row][i] / key->rows[s0][i] : 1.0f));
+		}
+	}
+	/* its tint at birth: the emitter's tint and alpha, the particle's colour
+	and intensity when they are not of its age */
+	{
+		float rgb0[3], rgb1[3], al[2], in[2];
+
+		if (tint.present && h2fx_function_is_color(&tint) && !h2fx_over_life(&tint))
+		{
+			h2fx_rgb(&tint, 0.0f, 0.0f, rgb0);
+			h2fx_rgb(&tint, 1.0f, 1.0f, rgb1);
+		}
+		else
+			rgb0[0] = rgb0[1] = rgb0[2] = rgb1[0] = rgb1[1] = rgb1[2] = 1.0f;
+		if (color.present && h2fx_function_is_color(&color) && color.input != 0)
+		{
+			float c0[3], c1[3];
+
+			h2fx_rgb(&color, 0.0f, 0.0f, c0);
+			h2fx_rgb(&color, 1.0f, 1.0f, c1);
+			for (i = 0; i < 3; i++)
+				rgb0[i] *= c0[i], rgb1[i] *= c1[i];
+		}
+		if (intensity.present && !h2fx_over_life(&intensity))
+		{
+			h2fx_bounds(&intensity, 1.0f, in);
+			for (i = 0; i < 3; i++)
+				rgb0[i] *= in[0], rgb1[i] *= in[1];
+		}
+		if (h2fx_over_life(&alpha))
+			al[0] = al[1] = 1.0f;
+		else
+			h2fx_bounds(&alpha, 1.0f, al);
+		if (p_alpha.present && !h2fx_over_life(&p_alpha))
+		{
+			float pa[2];
+
+			h2fx_bounds(&p_alpha, 1.0f, pa);
+			al[0] *= pa[0], al[1] *= pa[1];
+		}
+		m->tint[0][0] = h2fx_clamp01(al[0]);
+		m->tint[1][0] = h2fx_clamp01(al[1]);
+		for (i = 0; i < 3; i++)
+		{
+			m->tint[0][1 + i] = h2fx_clamp01(rgb0[i]);
+			m->tint[1][1 + i] = h2fx_clamp01(rgb1[i]);
+		}
+	}
+
+	/* its sprites: the sheet's sequences from the prt3's first, as many as
+	its count (0: all); a frame index of its age plays the sequence over
+	its life, else a random frame */
+	{
+		struct h2fx_sheet const *sh = &h2fx.sheets[m->sheet];
+		short first = h3_cache_read16(cache, p.address + H3FX_PRT3_FIRST_SEQUENCE), n = h3_cache_read16(cache, p.address + H3FX_PRT3_SEQUENCE_COUNT);
+		long frames;
+
+		if (first < 0 || first >= sh->real_sequence_count)
+			first = 0;
+		if (n <= 0 || first + n > sh->real_sequence_count)
+			n = (short)(sh->real_sequence_count - first);
+		m->first_sequence = first;
+		m->sequence_count = n;
+		frames = sh->sequences[first].count;
+		if (frames > 1 && frame.present && frame.type != 1 && frame.input == 0)
+			m->frames_per_second = (float)frames / (0.5f * (m->life[0] + m->life[1]));
+		else if (frames > 1)
+		{
+			short split = h2fx_sheet_split(&h2fx.sheets[m->sheet], first);
+
+			if (split != NONE)
+			{
+				m->first_sequence = split;
+				m->sequence_count = (short)frames;
+			}
+			else
+				m->random_frame = TRUE;
+		}
+	}
+	/* this engine's particle flags: self-illuminated unless lit (its
+	lighting option, or tint from lightmap - appearance bit 3), the mirrors
+	(0, 1) */
+	m->flags = 1UL << 9;
+	if ((appearance & (1UL << 3)) || (lighting > 0 && !getenv("HALO_H3_FX_UNLIT")))
+		m->flags = 0;
+	if (appearance & (1UL << 0))
+		m->flags |= 1UL << 10;
+	if (appearance & (1UL << 1))
+		m->flags |= 1UL << 11;
+	if (m->random_frame)
+		m->flags |= 1UL << 2;
+	/* its movement: debris falls and bounces (the kit's point physics),
+	the rest drift by Halo 3's own acceleration (its self acceleration's
+	up: a smoke's rise, gravity's world 3 wu/s2) */
+	m->physics = h3fx_physics_kind(h3_cache_reference(cache, emitter + 0x168));
+	if (m->physics != _h2fx_physics_debris && m->physics != _h2fx_physics_light)
+	{
+		float up = h3_cache_readf(cache, emitter + 0x1A8 + 8), a[2];
+
+		h2fx_bounds(&accel, 0.0f, a);
+		m->physics = _h2fx_physics_drift;
+		m->style.flags |= H2_PARTICLE_STYLE_MOTION;
+		m->style.gravity = accel.present ? -0.5f * (a[0] + a[1]) * (up != 0.0f ? up : 0.0f) / 3.0f : 0.0f;
+		if (m->style.gravity < -2.0f)
+			m->style.gravity = -2.0f;
+		if (m->style.gravity > 2.0f)
+			m->style.gravity = 2.0f;
+		m->style.drag = 0.0f;
+	}
+	/* the entry: its location, camera mode, attached when local */
+	{
+		long location = (long)h3_cache_read32(cache, system + 0x14);
+		short coordinates = h3_cache_read16(cache, system + 0x18);
+
+		m->location = (short)(location >= 0 && location < e->location_count ? location : 0);
+		m->environment = h3_cache_read16(cache, system + 0x1A);
+		m->disposition = h3_cache_read16(cache, system + 0x1C);
+		m->camera_mode = h3_cache_read16(cache, system + 0x1E);
+		m->style.sort_bias = (float)h3_cache_read16(cache, system + 0x20);
+		if (m->style.sort_bias < -100.0f || m->style.sort_bias > 100.0f)
+			m->style.sort_bias = 0.0f;
+		if (m->environment < 0 || m->environment > 3)
+			m->environment = 0;
+		if (m->disposition < 0 || m->disposition > 2)
+			m->disposition = 0;
+		if (m->camera_mode < 0 || m->camera_mode > 3)
+			m->camera_mode = 0;
+		m->attached = coordinates == 1;
+	}
+	m->style.flags |= H2_PARTICLE_STYLE_SCALE | H2_PARTICLE_STYLE_ALPHA | H2_PARTICLE_STYLE_COLOR;
+	if (h3fx.debug)
+	{
+		platform_log("h3 effects: %s event %d: %s albedo %d blend %d->%d orient %d seq %d+%d fps %.1f%s life %.2f-%.2f count %d-%d x%d dist %d "
+			"radius %.3f-%.3f velocity %.2f-%.2f cone %.2f emission %.2f-%.2f tint a%.2f/%.2f rgb %.2f %.2f %.2f attached %d camera %d physics %d "
+			"gravity %.2f sort %.0f; size type %d in %d, alpha type %d, scale %.2f..%.2f alpha %.2f..%.2f",
+			h3_cache_tag_name(cache, e->sources[0]), (int)event_index, m->name, (int)albedo, (int)blend_mode, (int)m->blend, (int)m->orientation,
+			(int)m->first_sequence, (int)m->sequence_count, m->frames_per_second, m->random_frame ? " random" : "", m->life[0], m->life[1],
+			(int)m->count[0], (int)m->count[1], (int)m->repeat, (int)m->distribution, m->radius[0], m->radius[1], m->velocity[0], m->velocity[1],
+			m->cone, m->emission_radius[0], m->emission_radius[1], m->tint[0][0], m->tint[1][0], m->tint[0][1], m->tint[0][2], m->tint[0][3],
+			(int)m->attached, (int)m->camera_mode, (int)m->physics, m->style.gravity, m->style.sort_bias, (int)size.type, (int)size.input,
+			(int)alpha.type, m->style.scale[0], m->style.scale[H2_PARTICLE_STYLE_SAMPLES - 1], m->style.alpha[0],
+			m->style.alpha[H2_PARTICLE_STYLE_SAMPLES - 1]);
+	}
+	h2fx.emitter_count++;
+	return TRUE;
+}
+
+/* ---------- private code: effects */
+
+/* a Halo 3 effect made (h2fx.effects' index), NONE if none of it can be */
+H2_ALIGN static short h3fx_effect_for(struct build *build, long tag)
+{
+	struct h3_cache *cache = h3fx.cache;
+	struct h2fx_effect *e;
+	struct h3_cache_tag t;
+	long location_count, event_count, k, i;
+	unsigned long locations, events;
+	short location_map[H2FX_MAXIMUM_LOCATIONS];
+
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'effe')
+		return NONE;
+	for (i = 0; i < h2fx.effect_count; i++)
+	{
+		if (h2fx.effects[i].source_count == 1 && h2fx.effects[i].sources[0] == tag)
+			return (short)i;
+	}
+	if (!h2fx_room((void **)&h2fx.effects, &h2fx.effect_capacity, h2fx.effect_count, 16, H2FX_MAXIMUM_EFFECTS, sizeof(*h2fx.effects)))
+		return NONE;
+	e = &h2fx.effects[h2fx.effect_count];
+	memset(e, 0, sizeof(*e));
+	e->sources[0] = tag;
+	e->source_count = 1;
+	e->first_emitter = h2fx.emitter_count;
+	e->first_part = h2fx.part_count;
+	snprintf(e->name, sizeof(e->name), "h3\\%s", h3_cache_tag_name(cache, tag));
+	e->flags = 0;
+	e->loop_start = h3_cache_read16(cache, t.address + H3FX_EFFE_LOOP_START);
+	{
+		float always = h3_cache_readf(cache, t.address + H3FX_EFFE_ALWAYS), never = h3_cache_readf(cache, t.address + H3FX_EFFE_NEVER);
+
+		e->play_always = always > 0.0f && never > 0.0f ? always : 0.0f;
+		e->play_never = always > 0.0f && never > 0.0f ? never : 0.0f;
+	}
+	/* its locations (spaced, as this engine's markers are) */
+	if (!h3_cache_block(cache, t.address + H3FX_EFFE_LOCATIONS, H3FX_LOCATION_SIZE, &location_count, &locations))
+		location_count = 0;
+	if (location_count > H2FX_MAXIMUM_LOCATIONS)
+		location_count = H2FX_MAXIMUM_LOCATIONS;
+	for (k = 0; k < location_count; k++)
+	{
+		char name[64], *c;
+
+		snprintf(name, sizeof(name), "%s", h3_cache_string(cache, h3_cache_read32(cache, locations + H3FX_LOCATION_SIZE * (unsigned long)k)));
+		for (c = name; *c; c++)
+		{
+			if (*c == '_')
+				*c = ' ';
+		}
+		/* (an impact's "forward": this engine's "negative incident", as Halo 2's) */
+		if (!strcmp(name, "forward"))
+			snprintf(name, sizeof(name), "negative incident");
+		location_map[k] = h2fx_location(e, name);
+	}
+	if (location_count == 0)
+		location_map[0] = h2fx_location(e, "");
+	/* its events */
+	if (!h3_cache_block(cache, t.address + H3FX_EFFE_EVENTS, H3FX_EVENT_SIZE, &event_count, &events))
+		event_count = 0;
+	for (k = 0; k < event_count && k < H2FX_MAXIMUM_EVENTS; k++)
+	{
+		unsigned long ev = events + H3FX_EVENT_SIZE * (unsigned long)k, systems, parts;
+		long system_count, part_count, n, j;
+		struct h2fx_event *o = &e->events[e->event_count];
+		short base = (short)e->event_count;
+
+		o->skip = h3_cache_readf(cache, ev + H3FX_EVENT_SKIP);
+		o->delay[0] = h3_cache_readf(cache, ev + H3FX_EVENT_DELAY);
+		o->delay[1] = h3_cache_readf(cache, ev + H3FX_EVENT_DELAY + 4);
+		o->duration[0] = h3_cache_readf(cache, ev + H3FX_EVENT_DURATION);
+		o->duration[1] = h3_cache_readf(cache, ev + H3FX_EVENT_DURATION + 4);
+		if (o->duration[1] < o->duration[0])
+		{
+			float d = o->duration[0];
+
+			o->duration[0] = o->duration[1], o->duration[1] = d;
+		}
+		o->acceleration_location[0] = o->acceleration_location[1] = NONE;
+		e->event_count++;
+		/* its parts: what this engine keeps of the stand-in's is by kind -
+		a light of Halo 3's keeps the stand-in's light */
+		if (h3_cache_block(cache, ev + H3FX_EVENT_PARTS, H3FX_PART_SIZE, &part_count, &parts))
+		{
+			for (j = 0; j < part_count; j++)
+			{
+				unsigned long group = h3_cache_read32(cache, parts + H3FX_PART_SIZE * (unsigned long)j + 0xC);
+
+				if (group == 'ligh')
+					h3fx.left_out_lights++;
+				else if (group == 'ltvl')
+					h3fx.left_out_volumes++;
+				else if (group == 'cntl')
+					h3fx.left_out_contrails++;
+				else if (group == 'beam')
+					h3fx.left_out_beams++;
+			}
+		}
+		if (!h3_cache_block(cache, ev + H3FX_EVENT_SYSTEMS, H3FX_SYSTEM_SIZE, &system_count, &systems))
+			system_count = 0;
+		for (n = 0; n < system_count; n++)
+		{
+			unsigned long system = systems + H3FX_SYSTEM_SIZE * (unsigned long)n, emitters;
+			long emitter_count, location = (long)h3_cache_read32(cache, system + 0x14);
+			unsigned short flags = (unsigned short)h3_cache_read16(cache, system + 0x22);
+
+			if (flags & ((1U << 5) | (1U << 7)))
+				continue;
+			if (!h3_cache_block(cache, system + H3FX_SYSTEM_EMITTERS, H3FX_EMITTER_SIZE, &emitter_count, &emitters))
+				continue;
+			for (j = 0; j < emitter_count; j++)
+			{
+				long before = h2fx.emitter_count;
+
+				if (!h3fx_emitter_make(build, e, (short)h2fx.effect_count, base, system, emitters + H3FX_EMITTER_SIZE * (unsigned long)j,
+					o->duration[1]))
+				{
+					h2fx.left_out_emitters++;
+					if (h3fx.debug)
+						platform_log("h3 effects: left out an emitter (why %d) of %s event %ld: %s", h3fx_emitter_refused,
+							h3_cache_tag_name(cache, tag), k, h3_cache_tag_name(cache, h3_cache_reference(cache, system + 4)));
+					continue;
+				}
+				h2fx.emitters[before].location = location >= 0 && location < location_count && location < H2FX_MAXIMUM_LOCATIONS ?
+					location_map[location] : location_map[0];
+			}
+		}
+	}
+	if (e->event_count == 0 || h2fx.emitter_count == e->first_emitter)
+	{
+		/* (nothing of it drawn: the stand-in stays) */
+		h2fx.emitter_count = e->first_emitter;
+		return NONE;
+	}
+	if (e->loop_start < 0 || e->loop_start >= e->event_count)
+		e->loop_start = NONE;
+	if (e->location_count == 0)
+		h2fx_location(e, "");
+	e->emitter_count = h2fx.emitter_count - e->first_emitter;
+	if (h3fx.debug)
+		platform_log("h3 effects: %s: %ld events, %ld emitters, %ld locations", e->name, e->event_count, e->emitter_count, e->location_count);
+	return (short)h2fx.effect_count++;
+}
+
+/* (h3fx_effect_for's parts: a Halo 3 effect with no light or lens part of
+its own drops the stand-in's light - has_lights - set after the effect is
+made; one with a light keeps it) */
+H2_ALIGN static short h3fx_effect_made(struct build *build, long tag)
+{
+	short made = h3fx_effect_for(build, tag);
+
+	if (made != NONE)
+	{
+		struct h3_cache_tag t;
+		long event_count, k, part_count, j;
+		unsigned long events, parts;
+		boolean lights = FALSE;
+
+		if (h3_cache_tag_get(h3fx.cache, tag, &t) && h3_cache_block(h3fx.cache, t.address + H3FX_EFFE_EVENTS, H3FX_EVENT_SIZE, &event_count, &events))
+		{
+			for (k = 0; k < event_count; k++)
+			{
+				if (!h3_cache_block(h3fx.cache, events + H3FX_EVENT_SIZE * (unsigned long)k + H3FX_EVENT_PARTS, H3FX_PART_SIZE, &part_count, &parts))
+					continue;
+				for (j = 0; j < part_count; j++)
+				{
+					unsigned long group = h3_cache_read32(h3fx.cache, parts + H3FX_PART_SIZE * (unsigned long)j + 0xC);
+
+					if (group == 'ligh' || group == 'lens')
+						lights = TRUE;
+				}
+			}
+		}
+		/* (has_lights: Halo 3's own - the stand-in's of the kind dropped) */
+		h2fx.effects[made].has_lights = !lights && !getenv("HALO_H3_FX_KEEP_LIGHTS");
+	}
+	return made;
+}
+
+/* a Halo 3 material effects (foot) tag's effect for an event and a
+material name (its effects block 0x18: 0x28 each, the effect at 0, the
+material's name sid at 0x20), NONE */
+H2_ALIGN static long h3fx_material_effect(long foot, long event, char const *material)
+{
+	struct h3_cache *cache = h3fx.cache;
+	struct h3_cache_tag t;
+	long count, k;
+	unsigned long events, effects;
+
+	if (foot == NONE || !h3_cache_tag_get(cache, foot, &t) || !h3_cache_block(cache, t.address, 0x24, &count, &events) || event >= count ||
+		!h3_cache_block(cache, events + 0x24 * (unsigned long)event + 0x18, 0x28, &count, &effects))
+	{
+		return NONE;
+	}
+	for (k = 0; k < count; k++)
+	{
+		unsigned long at = effects + 0x28 * (unsigned long)k;
+
+		if (!strcmp(h3_cache_string(cache, h3_cache_read32(cache, at + 0x20)), material))
+			return h3_cache_reference(cache, at);
+	}
+	return NONE;
+}
+
+/* a Halo 3 projectile's effects in the places of this engine's projectile
+named name: its detonation, and its impacts (material effects event 15) on
+each material */
+H2_ALIGN static void h3fx_projectile_purposes(struct build *build, long tag, char const *name)
+{
+	struct h3_cache *cache = h3fx.cache;
+	struct h3_cache_tag t;
+	long airborne, ground, foot, m;
+
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'proj')
+		return;
+	airborne = h3_cache_reference(cache, t.address + 0x138);
+	ground = h3_cache_reference(cache, t.address + 0x148);
+	foot = h3_cache_reference(cache, t.address + 0x80);
+	h2fx_target_add(_h2fx_target_projectile_effect, 0, name, 'proj', h3fx_effect_made(build, ground != NONE ? ground : airborne));
+	if (getenv("HALO_H3_FX_IMPACTS") && !atoi(getenv("HALO_H3_FX_IMPACTS")))
+		return;
+	for (m = 0; m < (long)NUMBEROF(h2fx_materials); m++)
+	{
+		long effect = NONE, k;
+
+		for (k = 0; k < 3 && h2fx_materials[m].h2[k] && effect == NONE; k++)
+			effect = h3fx_material_effect(foot, 15, h2fx_materials[m].h2[k]);
+		if (effect == NONE)
+			effect = h3fx_material_effect(foot, 15, "default_material");
+		if (effect == NONE)
+			continue;
+		k = h2fx.target_count;
+		h2fx_target_add(_h2fx_target_projectile_material, h2fx_materials[m].ce, name, 'proj', h3fx_effect_made(build, effect));
+		if (h2fx.target_count > k)
+			h2fx.targets[k].event = 15;
+		if (airborne != NONE || ground != NONE)
+			h2fx_target_add(_h2fx_target_projectile_detonation, h2fx_materials[m].ce, name, 'proj', h3fx_effect_made(build, effect));
+	}
+}
+
+/* the effects of the sandbox's weapons and grenades (h2w's, made by
+h3_weapons.c) of Halo 3's */
+H2_ALIGN static void h3fx_purposes(struct build *build)
+{
+	struct h3_cache *cache = h3fx.cache;
+	long i;
+	char name[160];
+
+	for (i = 0; i < h2w.count; i++)
+	{
+		struct h2w_weapon const *w = h2w.weapons[i];
+		long weapon, barrel_count, effect_count, k;
+		unsigned long barrels, effects;
+		struct h3_cache_tag t;
+
+		if (!w->h3)
+			continue;
+		weapon = h3_cache_find_tag(cache, 'weap', h3w_kinds[w->h3->h3_kind].h3);
+		if (weapon == NONE || !h3_cache_tag_get(cache, weapon, &t) ||
+			!h3_cache_block(cache, t.address + H3W_WEAP_BARRELS_H3, H3W_BARREL_SIZE, &barrel_count, &barrels) || barrel_count < 1)
+			continue;
+		/* its first barrel's firing effects (two at most: " fire", " fire 2") */
+		if (h3_cache_block(cache, barrels + H3W_FIRING_EFFECTS, H3W_FIRING_EFFECT_SIZE, &effect_count, &effects))
+		{
+			for (k = 0; k < effect_count && k < H2W_FIRING_EFFECTS; k++)
+			{
+				snprintf(name, sizeof(name), "h2\\weapons\\%s%s", w->name, k ? " fire 2" : " fire");
+				h2fx_target_add(_h2fx_target_effect, 0, name, 'effe',
+					h3fx_effect_made(build, h3_cache_reference(cache, effects + H3W_FIRING_EFFECT_SIZE * (unsigned long)k + 4)));
+			}
+			if (effect_count == 1 && w->firing_effect_count > 1)
+			{
+				snprintf(name, sizeof(name), "h2\\weapons\\%s fire 2", w->name);
+				h2fx_target_add(_h2fx_target_effect, 0, name, 'effe', h3fx_effect_made(build, h3_cache_reference(cache, effects + 4)));
+			}
+		}
+		snprintf(name, sizeof(name), "h2\\weapons\\%s bullet", w->name);
+		h3fx_projectile_purposes(build, h3_cache_reference(cache, barrels + H3W_BARREL_PROJECTILE), name);
+	}
+	/* the grenades (the kit's projectiles: Halo 3's in their place) */
+	h3fx_projectile_purposes(build, h3_cache_find_tag(cache, 'proj', "objects\\weapons\\grenade\\frag_grenade\\frag_grenade"),
+		"weapons\\frag grenade\\frag grenade");
+	h3fx_projectile_purposes(build, h3_cache_find_tag(cache, 'proj', "objects\\weapons\\grenade\\plasma_grenade\\plasma_grenade"),
+		"weapons\\plasma grenade\\plasma grenade");
+}
+
+/* (this engine's renderer here draws a particle by its tag's own fields -
+the particle styles of h2_particle_styles.h are not read on this branch):
+each emitter's look over its life made those fields - its alpha's peak and
+its colour (weighted by its alpha) into its entry's tint, its fade in and
+out the time its alpha takes to rise to and fall from near its peak, its
+radius from its start to its end (h3_effects_native_write) */
+H2_ALIGN static void h3fx_native_make(void)
+{
+	long i, s;
+
+	free(h3fx.native);
+	h3fx.native = calloc((size_t)h2fx.emitter_count + 1, sizeof(*h3fx.native));
+	if (!h3fx.native)
+		return;
+	for (i = 0; i < h2fx.emitter_count; i++)
+	{
+		struct h2fx_emitter *m = &h2fx.emitters[i];
+		struct h3fx_native *n = &h3fx.native[i];
+		float peak = 0.0f, weight = 0.0f, rgb[3] = { 0.0f, 0.0f, 0.0f }, life = 0.5f * (m->life[0] + m->life[1]);
+		long first = NONE, last = NONE, k;
+
+		for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
+			peak = m->style.alpha[s] > peak ? m->style.alpha[s] : peak;
+		for (s = 0; s < H2_PARTICLE_STYLE_SAMPLES; s++)
+		{
+			float a = m->style.alpha[s];
+
+			if (a >= 0.8f * peak && first == NONE)
+				first = s;
+			if (a >= 0.8f * peak)
+				last = s;
+			for (k = 0; k < 3; k++)
+				rgb[k] += m->style.color[s][k] * (a + 0.05f);
+			weight += a + 0.05f;
+		}
+		if (first == NONE)
+			first = 0, last = H2_PARTICLE_STYLE_SAMPLES - 1;
+		n->fade_in = first > 0 ? life * (float)first / (float)(H2_PARTICLE_STYLE_SAMPLES - 1) : 0.0f;
+		n->fade_out = last < H2_PARTICLE_STYLE_SAMPLES - 1 ? life * (float)(H2_PARTICLE_STYLE_SAMPLES - 1 - last) /
+			(float)(H2_PARTICLE_STYLE_SAMPLES - 1) : 0.0f;
+		/* (one that fades from its birth to its death - a flash -: out over it all) */
+		if (n->fade_out <= 0.0f && m->style.alpha[H2_PARTICLE_STYLE_SAMPLES - 1] < 0.2f * peak)
+			n->fade_out = life / (float)(H2_PARTICLE_STYLE_SAMPLES - 1);
+		n->radius[0] = m->style.scale[0];
+		n->radius[1] = m->style.scale[H2_PARTICLE_STYLE_SAMPLES - 1];
+		if (n->radius[0] < 0.05f && n->radius[1] < 0.05f)
+			n->radius[0] = n->radius[1] = 1.0f;
+		for (k = 0; k < 2; k++)
+		{
+			long c;
+
+			m->tint[k][0] = h2fx_clamp01(m->tint[k][0] * (peak > 0.0f ? peak : 1.0f));
+			for (c = 0; c < 3; c++)
+				m->tint[k][1 + c] = h2fx_clamp01(m->tint[k][1 + c] * (weight > 0.0f ? rgb[c] / weight : 1.0f));
+		}
+	}
+}
+
+/* (after h2_effects_write) the particles' tags' fade and radius animation:
+h3fx_native_make's */
+H2_ALIGN static void h3_effects_native_write(struct region *r, unsigned long instances, long fx_first)
+{
+	long i, particle_first = fx_first + h2fx.target_count;
+
+	if (!h3fx.native || getenv("HALO_H3_FX_NATIVE_OLD"))
+		return;
+	for (i = 0; i < h2fx.emitter_count && !r->b.failed; i++)
+	{
+		unsigned long root = h2w_root(r, instances, particle_first + i);
+		unsigned char *p;
+
+		if (!root)
+			continue;
+		p = region_at(r, root);
+		writef(p + PART_FADE_IN, h3fx.native[i].fade_in);
+		writef(p + PART_FADE_OUT, h3fx.native[i].fade_out);
+		writef(p + PART_RADIUS, h3fx.native[i].radius[0]);
+		writef(p + PART_RADIUS + 4, h3fx.native[i].radius[1]);
+	}
+}
+
+/* ---------- public code (h3_sandbox.c) */
+
+/* the effects gathered (after the weapons: into the sandbox's build - its
+sheets' bitmaps among its bitmaps); FALSE: none made (the stand-ins stay) */
+H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *cache)
+{
+	long before = build->bitmap_count, bytes = 0, i;
+	char const *setting = getenv("HALO_H3_EFFECTS");
+
+	h2_effects_dispose();
+	free(h3fx.native);
+	memset(&h3fx, 0, sizeof(h3fx));
+	if ((setting && !atoi(setting)) || !cache)
+		return FALSE;
+	h3fx.cache = cache;
+	h3fx.x360 = h3_cache_is_x360(cache);
+	h3fx.debug = getenv("HALO_H3_FX_DEBUG") && atoi(getenv("HALO_H3_FX_DEBUG"));
+	h3fx.sheet_side = getenv("HALO_H3_FX_SHEET") ? atol(getenv("HALO_H3_FX_SHEET")) : 256;
+	if (h3fx.sheet_side < 16)
+		h3fx.sheet_side = 16;
+	h2fx.tier = h2_particle_style_tier();
+	h2fx.enabled = TRUE;
+	h3fx_purposes(build);
+	if (!getenv("HALO_H3_FX_NATIVE_OLD"))
+		h3fx_native_make();
+	for (i = before; i < build->bitmap_count; i++)
+		bytes += (long)build->bitmaps[i].pixels_size;
+	platform_log("h3 effects: %ld effects, %ld particles, %ld sprite sheets (%ld KB) for %ld places; left out: %ld emitters (%ld mesh, %ld "
+		"distortion), %ld sheets, %ld beams, %ld contrails, %ld light volumes, %ld lights; function types 1:%ld 8:%ld other:%ld",
+		h2fx.effect_count, h2fx.emitter_count, h2fx.sheet_count, bytes / 1024, h2fx.target_count, h2fx.left_out_emitters, h3fx.left_out_meshes,
+		h3fx.left_out_distortion, h3fx.left_out_sheets, h3fx.left_out_beams, h3fx.left_out_contrails, h3fx.left_out_volumes, h3fx.left_out_lights,
+		h3fx.function_types[1], h3fx.function_types[8], h3fx.function_types[0] + h3fx.function_types[2] + h3fx.function_types[3] +
+		h3fx.function_types[4] + h3fx.function_types[5] + h3fx.function_types[6] + h3fx.function_types[7] + h3fx.function_types[9] +
+		h3fx.function_types[10]);
+	if (!h2fx.target_count)
+	{
+		h2_effects_dispose();
+		return FALSE;
+	}
+	h3fx.cache = NULL;
+	return TRUE;
+}
+
+/* (after the bitmaps are written) the sheets' sequences and sprites into
+their bitmap tags */
+H2_ALIGN static void h3_effects_bitmaps_write(struct region *r, unsigned long instances, long bitmap_first)
+{
+	long i, k, q;
+
+	for (i = 0; i < h2fx.sheet_count && !r->b.failed; i++)
+	{
+		struct h2fx_sheet const *s = &h2fx.sheets[i];
+		unsigned long root = h2w_root(r, instances, bitmap_first + s->images[0]), sequences;
+
+		if (!root)
+			continue;
+		sequences = region_block(r, root + 0x54, s->sequence_count, 64);
+		for (q = 0; q < s->sequence_count && !r->b.failed; q++)
+		{
+			struct h2fx_sequence const *sq = &s->sequences[q];
+			unsigned long sequence = sequences + 64 * (unsigned long)q, sprites;
+
+			write16(region_at(r, sequence + 0x20), s->sprites[sq->first].image);
+			write16(region_at(r, sequence + 0x22), 1);
+			sprites = region_block(r, sequence + 0x34, sq->count, 32);
+			for (k = 0; k < sq->count && !r->b.failed; k++)
+			{
+				struct h2fx_sprite const *sp = &s->sprites[sq->first + k];
+				unsigned char *o = region_at(r, sprites + 32 * (unsigned long)k);
+
+				write16(o, sp->image);
+				writef(o + 8, sp->bounds[0]);
+				writef(o + 0xC, sp->bounds[1]);
+				writef(o + 0x10, sp->bounds[2]);
+				writef(o + 0x14, sp->bounds[3]);
+				writef(o + 0x18, sp->registration[0]);
+				writef(o + 0x1C, sp->registration[1]);
+			}
+		}
+	}
+}

@@ -109,6 +109,7 @@ enum
 	tracker sheets are DXN_mono_alpha - the first block grey, the second
 	alpha -; Assembly's bitm format list names them) */
 	H3_FORMAT_ABGRFP16 = 25,      /* (four half floats a texel: the menus' gradients) */
+	H3_FORMAT_DXT5A = 31,         /* (BC4: one channel - Halo 3's particle sheets: grey and alpha both, as ay8) */
 	H3_FORMAT_DXT5A_ALPHA = 37,
 	H3_FORMAT_DXT5A_MONO = 38,
 	H3_FORMAT_DXN_MONO_ALPHA = 39,
@@ -285,7 +286,7 @@ H3_ALIGN static unsigned long mip_bytes(unsigned short format, unsigned long w, 
 		return ((w + 3) / 4) * ((h + 3) / 4) * 8;
 	if (format == 15 || format == 16 || format == H3_FORMAT_DXN || format == H3_FORMAT_DXN_MONO_ALPHA)
 		return ((w + 3) / 4) * ((h + 3) / 4) * 16;
-	if (format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A_MONO)
+	if (format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A_MONO || format == H3_FORMAT_DXT5A)
 		return ((w + 3) / 4) * ((h + 3) / 4) * 8;
 	if (format == H3_FORMAT_ABGRFP16)
 		return w * h * 8;
@@ -395,8 +396,9 @@ H3_ALIGN static unsigned char *dxt_rgba(unsigned char const *data, unsigned long
 	unsigned short format)
 {
 	unsigned long bw = (w + 3) / 4, bh = (h + 3) / 4, x, y;
-	unsigned long block = format == 14 || format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A_MONO ? 8 : 16;
-	boolean single = format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A_MONO || format == H3_FORMAT_DXN_MONO_ALPHA;
+	unsigned long block = format == 14 || format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A_MONO || format == H3_FORMAT_DXT5A ? 8 : 16;
+	boolean single = format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A_MONO || format == H3_FORMAT_DXN_MONO_ALPHA ||
+		format == H3_FORMAT_DXT5A;
 	unsigned char *out;
 
 	if (format_plain(format))
@@ -456,7 +458,8 @@ H3_ALIGN static unsigned char *dxt_rgba(unsigned char const *data, unsigned long
 					unsigned char grey = format == H3_FORMAT_DXT5A_ALPHA ? 0 : first[i][3];
 
 					texels[i][0] = texels[i][1] = texels[i][2] = grey;
-					texels[i][3] = format == H3_FORMAT_DXT5A_ALPHA ? first[i][3] : format == H3_FORMAT_DXN_MONO_ALPHA ? second[i][3] : 255;
+					texels[i][3] = format == H3_FORMAT_DXT5A_ALPHA || format == H3_FORMAT_DXT5A ? first[i][3] :
+						format == H3_FORMAT_DXN_MONO_ALPHA ? second[i][3] : 255;
 				}
 			}
 			else
@@ -3332,6 +3335,21 @@ A bitmap tag's first image's top level as RGBA, for the HUD's sprite sheets
 asked for in one pass (h3_cache_pages_read). pixels[i] is NULL where a tag
 could not be read; the caller frees with h3_bitmap_free. */
 
+/* (an Xbox 360 map's level of texels, not blocks - its 32-bit and half
+float maps, and its one-byte ones (a8, y8, ay8: Halo 3's particle sheets),
+read as 4-texel blocks of 16 bytes before h3/campaign round 4 - and its
+bytes a texel) */
+H3_ALIGN static boolean texel_format(unsigned short format)
+{
+	return format == 10 || format == 11 || format == H3_FORMAT_ABGRFP16 ||
+		((format == H3_FORMAT_A8 || format == H3_FORMAT_Y8 || format == H3_FORMAT_AY8) && !getenv("HALO_H3_BYTE_TEXELS_OLD"));
+}
+
+H3_ALIGN static unsigned long texel_bytes(unsigned short format)
+{
+	return format == H3_FORMAT_ABGRFP16 ? 8 : format == H3_FORMAT_A8 || format == H3_FORMAT_Y8 || format == H3_FORMAT_AY8 ? 1 : 4;
+}
+
 H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, long count, unsigned char **pixels, unsigned long *widths,
 	unsigned long *heights)
 {
@@ -3380,8 +3398,8 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 		sheets) */
 		if (h3_cache_is_x360(cache))
 		{
-			unsigned long side = format == 10 || format == 11 || format == H3_FORMAT_ABGRFP16 ? 1 : 4;
-			unsigned long block = side == 1 ? (format == H3_FORMAT_ABGRFP16 ? 8 : 4) : mip_bytes(format, 4, 4);
+			unsigned long side = texel_format(format) ? 1 : 4;
+			unsigned long block = side == 1 ? texel_bytes(format) : mip_bytes(format, 4, 4);
 
 			linear[i] = !(h3_resource_read32(&r, H3X_TEXTURE_TILED_WORD) & H3X_TEXTURE_TILED_BIT);
 			bytes = linear[i] ? h3x_linear_size((w + side - 1) / side, (h + side - 1) / side, block) :
@@ -3417,12 +3435,12 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 
 		if (requests[i].got && requests[i].out && h3_cache_is_x360(cache))
 		{
-			unsigned long side = formats[k] == 10 || formats[k] == 11 || formats[k] == H3_FORMAT_ABGRFP16 ? 1 : 4;
-			unsigned long block = side == 1 ? (formats[k] == H3_FORMAT_ABGRFP16 ? 8 : 4) : mip_bytes(formats[k], 4, 4);
+			unsigned long side = texel_format(formats[k]) ? 1 : 4;
+			unsigned long block = side == 1 ? texel_bytes(formats[k]) : mip_bytes(formats[k], 4, 4);
 			unsigned char *made = malloc(((w + side - 1) / side) * ((h + side - 1) / side) * block);
 
 			if (made && (linear[k] ? h3x_unlinear : h3x_untile)(requests[i].out, requests[i].size, made, (w + side - 1) / side,
-				(h + side - 1) / side, block, side == 1 && block == 4 ? 4 : 2))
+				(h + side - 1) / side, block, side == 1 && block == 4 ? 4 : block == 1 ? 1 : 2))
 			{
 				free(requests[i].out);
 				requests[i].out = made;
