@@ -90,6 +90,7 @@ this front end alone, never to this engine's menus or its Guide).
 #include <string.h>
 
 boolean h3_menu_scene(void);
+short h3_menu_camera_track(float *frame);
 int h3_menu_draw(void);
 void h3_menu_update(void);
 boolean h3_menu_wanted(void);
@@ -106,6 +107,7 @@ short h3_outside_objects_find(long *result, short maximum, boolean (*unmarked)(l
 }
 
 boolean h3_menu_scene(void) { return FALSE; }
+short h3_menu_camera_track(float *frame) { (void)frame; return NONE; }
 int h3_menu_draw(void) { return FALSE; }
 void h3_menu_update(void) {}
 boolean h3_menu_wanted(void) { return FALSE; }
@@ -159,12 +161,18 @@ enum
 	H3M_REPEAT_FIRST_MS = 400,
 	H3M_REPEAT_MS = 150,
 	H3M_STICK_PUSH = 20000,
-	H3M_CAMERA_IN_MS = 1500,
+	/* (the lobbies' camera scripts, read from the scenario's script: "camera_set X_in 0, camera_set
+	X 11" - the fly in takes 11 ticks -, a second later "camera_set X_path_02 700", and every
+	"sleep_ui 250" the next point, 700 ticks each: the camera eases towards a point it never
+	reaches, a slow drift. Before: 1.5 s in, 14 s a leg, each leg flown to its end) */
+	H3M_CAMERA_IN_MS = 367,
+	H3M_CAMERA_FIRST_LEG_MS = 1000,
+	H3M_CAMERA_LEG_FLIGHT_MS = 23333,
 	/* (a screen left is drawn this long, its transition out: the black curtain's - black_fade's -
 	"transition from" ends at 360 ms; the scene is changed under it, at its darkest) */
 	H3M_LEAVE_MS = 360,
 	H3M_SCENE_SWAP_MS = 240,
-	H3M_CAMERA_LEG_MS = 14000,
+	H3M_CAMERA_LEG_MS = 8333,
 };
 
 enum
@@ -3155,7 +3163,11 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 		360's own strings; the space above the map's picture was empty) */
 		else if (!strcmp(t->name, "advanced_options"))
 		{
-			if (which != _h3m_screen_lobby || !string_by_text("\xEE\x84\x82 Edit Game Options", text, H3M_TEXT))
+			/* (each lobby's own: "X Edit Game Options", "X Edit Campaign Options", "X Edit
+			Matchmaking Options" - the 360's strings) */
+			if (!string_by_text(which == _h3m_screen_lobby ? "\xEE\x84\x82 Edit Game Options" : which == _h3m_screen_lobby_campaign ?
+				"\xEE\x84\x82 Edit Campaign Options" : which == _h3m_screen_lobby_matchmaking ? "\xEE\x84\x82 Edit Matchmaking Options" :
+				"\xEE\x84\x82 Edit no options", text, H3M_TEXT))
 				continue;
 		}
 		else if (!strcmp(t->name, "lobby_status"))
@@ -3605,12 +3617,20 @@ static void camera_to(long k, unsigned long ms)
 random order), a frame each 1/30 s, placed from the anchor flag. HALO_H3_MENU_TRACK=n: that track
 alone; HALO_H3_MENU_TRACK_FRAME=f: held at that frame (stills); HALO_H3_MENU_CAMERA_DRIFT=0: held at
 a third of the track */
+/* (the track playing and its frame, for the scene's own animations that the script starts
+with each track - the banshees': h3_menu_camera_track) */
+static short h3m_track_shown = NONE;
+static float h3m_track_frame;
+
 static void track_update(unsigned long now, boolean restart)
 {
 	static short track = NONE, order[H3M_TRACKS], order_at = H3M_TRACKS;
 	static unsigned long started;
 	boolean drift = !(getenv("HALO_H3_MENU_CAMERA_DRIFT") && !atoi(getenv("HALO_H3_MENU_CAMERA_DRIFT")));
-	float speed = getenv("HALO_H3_MENU_TRACK_SPEED") ? (float)atof(getenv("HALO_H3_MENU_TRACK_SPEED")) : 1.0f;
+	/* (the script's own speed: "camera_set_animation_relative_with_speed ... camera_path_mainN none
+	xxxanchorxxx 0.5", then "sleep 1599" - a track's 799 frames last 53 s, and the next one
+	starts with a cut: no fade in the script. Speed 1 was assumed before) */
+	float speed = getenv("HALO_H3_MENU_TRACK_SPEED") ? (float)atof(getenv("HALO_H3_MENU_TRACK_SPEED")) : 0.5f;
 	struct h3m_track const *t;
 	float frame_real, blend, place[7], anchor[4], turned[3], q[4], axis[3];
 	long frame, next;
@@ -3666,6 +3686,8 @@ static void track_update(unsigned long now, boolean restart)
 		frame_real = (float)atof(getenv("HALO_H3_MENU_TRACK_FRAME"));
 	else if (!drift)
 		frame_real = (float)(t->frames / 3);
+	h3m_track_shown = track;
+	h3m_track_frame = frame_real;
 	frame = (long)frame_real;
 	frame = frame < 0 ? 0 : frame > t->frames - 1 ? t->frames - 1 : frame;
 	next = frame + 1 < t->frames ? frame + 1 : frame;
@@ -3759,6 +3781,7 @@ static void camera_update(short set, unsigned long now)
 		shown_item = NONE - 1;
 		return;
 	}
+	h3m_track_shown = NONE;
 	if (current == NONE)
 		current = 0;
 	if (current < 0 || current >= (short)NUMBEROF(h3m_main_cameras))
@@ -3780,7 +3803,7 @@ static void camera_update(short set, unsigned long now)
 		else
 			camera_to(own, 0);
 		leg = 0;
-		leg_end = now + (in != NONE ? H3M_CAMERA_IN_MS : H3M_CAMERA_LEG_MS);
+		leg_end = now + (in != NONE ? H3M_CAMERA_FIRST_LEG_MS : H3M_CAMERA_LEG_MS);
 		platform_log("h3 menu: camera %s at %.2f %.2f %.2f", h3m_main_cameras[current][0], h3m.cameras[own].position.x,
 			h3m.cameras[own].position.y, h3m.cameras[own].position.z);
 		return;
@@ -3797,7 +3820,7 @@ static void camera_update(short set, unsigned long now)
 	else
 		k = camera_find(h3m_main_cameras[current][0]);
 	if (k != NONE)
-		camera_to(k, H3M_CAMERA_LEG_MS);
+		camera_to(k, H3M_CAMERA_LEG_FLIGHT_MS);
 	leg_end = now + H3M_CAMERA_LEG_MS;
 }
 
@@ -4287,6 +4310,15 @@ short h3_outside_objects_find(long *result, short maximum, boolean (*unmarked)(l
 		}
 	}
 	return found;
+}
+
+/* the main menu's camera track playing (0..2; NONE: a lobby's camera, or no front end) and its
+frame (the track's own, 30 a second at speed 1) */
+short h3_menu_camera_track(float *frame)
+{
+	if (frame)
+		*frame = h3m_track_frame;
+	return h3m.loaded && h3_menu_scene() ? h3m_track_shown : NONE;
 }
 
 boolean h3_menu_scene(void)
