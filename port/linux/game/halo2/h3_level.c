@@ -7237,7 +7237,8 @@ enum direct_range_kind
 	_direct_range_pack,             /* h2kit.pack's data at pack_offset */
 	_direct_range_kept,             /* memory: the kept pieces' (kept_alloc), let go all at once */
 	_direct_range_in_place,         /* memory: the tag cache, where the loader reads it to (the BSP): nothing to copy, nothing freed */
-	_direct_range_native_bitmap     /* a native bitmap's pixels, read from the map when asked (native_bitmap_read): its record at pack_offset */
+	_direct_range_native_bitmap,    /* a native bitmap's pixels, read from the map when asked (native_bitmap_read): its record at pack_offset */
+	_direct_range_spilled           /* the spill's (spill_write): its page there at pack_offset - none of the address space */
 };
 
 struct direct_range
@@ -7261,7 +7262,138 @@ static struct
 	unsigned long end;              /* the virtual file's length */
 	FILE *pack;                     /* h2kit.pack, open for the kit's data */
 	unsigned long kept_bytes;       /* (the log) memory kept */
+	unsigned long spilled_bytes;    /* (the log) the spill's */
 } direct = { PTHREAD_MUTEX_INITIALIZER };
+
+/* (the desktop's 32-bit build) the virtual file's large ranges - the made
+bitmaps' pixels, the sandbox's, the lightmaps, a BSP: 120-160 MB a level
+and 60-100 MB more for each part of a mission made in parts - kept in an
+anonymous memory file of Linux's (memfd_create, as h2_memory_files.c keeps
+Halo 2 mode's files): the kernel's memory, none of the 32-bit process's
+address space. Before, each was a block of the C heap for as long as the
+level was loaded: with the parts of a long mission, the renderer's and the
+game's own, the heap reached a gigabyte, its free space in pieces, and the
+next mission's 50 MB tag section found no room ("out of memory for its
+tags"). Each range is written once as it is made and read as the loader
+asks for it (h3_level_direct_read); a range let go gives its pages back
+(fallocate's hole). HALO_H3_SPILL=0: in the heap, as before */
+enum
+{
+	SPILL_PAGE = 4096,
+	SPILL_MINIMUM = 32 * 1024       /* (smaller ranges stay in the heap) */
+};
+
+int memfd_create(char const *name, unsigned int flags);
+long pread64(int fd, void *buffer, unsigned long count, long long offset);
+long pwrite64(int fd, void const *buffer, unsigned long count, long long offset);
+int fallocate64(int fd, int mode, long long offset, long long length);
+
+static struct
+{
+	pthread_mutex_t lock;
+	int fd;
+	boolean tried;
+	long long end;                  /* (the next range's place: page-aligned, never reused) */
+	unsigned long long bytes, peak; /* held now, the most held */
+} spill = { PTHREAD_MUTEX_INITIALIZER, -1 };
+
+H3_ALIGN static boolean spill_wanted(void)
+{
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+	return FALSE;
+#else
+	char const *setting = getenv("HALO_H3_SPILL");
+
+	return !(setting && !atoi(setting));
+#endif
+}
+
+/* size bytes of data written to the spill: their page there, or -1 */
+H3_ALIGN static long spill_write(void const *data, unsigned long size)
+{
+	long long at;
+	unsigned long done = 0;
+
+	if (!spill_wanted() || size < SPILL_MINIMUM)
+		return -1;
+	pthread_mutex_lock(&spill.lock);
+	if (spill.fd < 0 && !spill.tried)
+	{
+		spill.tried = TRUE;
+		spill.fd = memfd_create("h3 level ranges", 1 /* MFD_CLOEXEC */);
+		if (spill.fd < 0)
+			platform_log("h3 level: no anonymous memory file for the level's ranges: kept in the heap");
+	}
+	if (spill.fd < 0)
+	{
+		pthread_mutex_unlock(&spill.lock);
+		return -1;
+	}
+	at = spill.end;
+	spill.end += ((long long)size + SPILL_PAGE - 1) & ~(long long)(SPILL_PAGE - 1);
+	pthread_mutex_unlock(&spill.lock);
+	while (done < size)
+	{
+		long n = pwrite64(spill.fd, (unsigned char const *)data + done, size - done, at + (long long)done);
+
+		if (n <= 0)
+		{
+			platform_log("h3 level: the spill's write of %lu bytes failed: kept in the heap", size);
+			return -1;
+		}
+		done += (unsigned long)n;
+	}
+	pthread_mutex_lock(&spill.lock);
+	spill.bytes += size;
+	if (spill.bytes > spill.peak)
+		spill.peak = spill.bytes;
+	pthread_mutex_unlock(&spill.lock);
+	return (long)(at / SPILL_PAGE);
+}
+
+/* (under direct.lock: its bounce) size bytes at offset of the range at page, to out */
+H3_ALIGN static boolean spill_read(unsigned long page, unsigned long offset, unsigned long size, unsigned char *out)
+{
+	/* (through a buffer: out may be texture cache pages the memory watch
+	has write-protected, where read() fails - h3_level_direct_read's kit reads) */
+	static unsigned char bounce[0x10000];
+	unsigned long done = 0;
+
+	while (done < size)
+	{
+		unsigned long n = size - done < sizeof(bounce) ? size - done : sizeof(bounce);
+		long got = pread64(spill.fd, bounce, n, (long long)page * SPILL_PAGE + (long long)(offset + done));
+
+		if (got <= 0)
+			return FALSE;
+		memcpy(out + done, bounce, (size_t)got);
+		done += (unsigned long)got;
+	}
+	return TRUE;
+}
+
+/* a spilled range let go: its pages given back */
+H3_ALIGN static void spill_release(unsigned long page, unsigned long size)
+{
+	long long length = ((long long)size + SPILL_PAGE - 1) & ~(long long)(SPILL_PAGE - 1);
+
+	if (spill.fd < 0)
+		return;
+	/* (FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE) */
+	fallocate64(spill.fd, 0x02 | 0x01, (long long)page * SPILL_PAGE, length);
+	pthread_mutex_lock(&spill.lock);
+	spill.bytes = spill.bytes > size ? spill.bytes - size : 0;
+	pthread_mutex_unlock(&spill.lock);
+}
+
+/* (h3_memory.c's log) the spill's bytes held now and at most */
+void h3_level_spill_figures(unsigned long *held_kb, unsigned long *peak_kb)
+{
+	pthread_mutex_lock(&spill.lock);
+	*held_kb = (unsigned long)(spill.bytes / 1024);
+	*peak_kb = (unsigned long)(spill.peak / 1024);
+	pthread_mutex_unlock(&spill.lock);
+}
 
 /* (HALO_H3_NATIVE_BITMAPS) the level's bitmaps read where they are used:
 each one's record - the bitmap as planned, its lit base's scale, what its
@@ -7451,6 +7583,8 @@ H3_ALIGN static void direct_ranges_free(void)
 	{
 		if (direct.ranges[i].kind == _direct_range_memory)
 			free(direct.ranges[i].memory);
+		else if (direct.ranges[i].kind == _direct_range_spilled)
+			spill_release(direct.ranges[i].pack_offset, direct.ranges[i].size);
 	}
 	kept_free_all();
 	native_workers_drain();
@@ -7468,6 +7602,7 @@ H3_ALIGN static void direct_ranges_free(void)
 	direct.range_count = direct.range_capacity = 0;
 	direct.end = 0;
 	direct.kept_bytes = 0;
+	direct.spilled_bytes = 0;
 	if (direct.pack)
 		fclose(direct.pack);
 	direct.pack = NULL;
@@ -7493,6 +7628,19 @@ H3_ALIGN static boolean direct_range_add(unsigned long offset, unsigned long siz
 			free(memory);
 		return TRUE;
 	}
+	/* (a large range of the heap's: to the spill, the heap's block freed) */
+	if (kind == _direct_range_memory && memory)
+	{
+		long page = spill_write(memory, size);
+
+		if (page >= 0)
+		{
+			free(memory);
+			memory = NULL;
+			kind = _direct_range_spilled;
+			pack_offset = (unsigned long)page;
+		}
+	}
 	if (direct.range_count >= direct.range_capacity)
 	{
 		long capacity = direct.range_capacity ? 2 * direct.range_capacity : 1024;
@@ -7511,6 +7659,8 @@ H3_ALIGN static boolean direct_range_add(unsigned long offset, unsigned long siz
 	r->pack_offset = pack_offset;
 	if (kind == _direct_range_memory || kind == _direct_range_kept)
 		direct.kept_bytes += size;
+	if (kind == _direct_range_spilled)
+		direct.spilled_bytes += size;
 	if (offset + size > direct.end)
 		direct.end = offset + size;
 	return TRUE;
@@ -7550,8 +7700,19 @@ H3_ALIGN static void stream_put(struct stream *s, void const *data, unsigned lon
 	if (data && size)
 	{
 		unsigned char *copy = kept_alloc(size);
+		long page;
 
-		if (copy)
+		/* (a large one straight to the spill: no copy in the heap) */
+		if (!copy && (page = spill_write(data, size)) >= 0)
+		{
+			if (!direct_range_add(stream_offset(s), size, _direct_range_spilled, NULL, (unsigned long)page))
+			{
+				spill_release((unsigned long)page, size);
+				s->failed = TRUE;
+				return;
+			}
+		}
+		else if (copy)
 		{
 			memcpy(copy, data, size);
 			if (!direct_range_add(stream_offset(s), size, _direct_range_kept, copy, 0))
@@ -18090,10 +18251,10 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 	direct.made = TRUE;
 	pthread_mutex_unlock(&direct.lock);
 	platform_log("h3 level: %s: made directly in %.1f s: %ld tags (%ld the kit's), tags %ld KB, BSP %ld KB, bitmaps %ld KB, "
-		"lightmaps %ld KB; the virtual file %lu KB in %ld ranges, %lu KB of it kept in memory (%lu KB in %ld blocks of its own)", name,
+		"lightmaps %ld KB; the virtual file %lu KB in %ld ranges, %lu KB of it kept in memory (%lu KB in %ld blocks of its own), %lu KB in the spill", name,
 		result.microseconds / 1e6, result.tag_count, result.kit_tag_count, result.tag_bytes / 1024, result.bsp_bytes / 1024,
 		result.bitmap_bytes / 1024, result.lightmap_bytes / 1024, direct.end / 1024, direct.range_count, direct.kept_bytes / 1024,
-		kept.bytes / 1024, kept.count);
+		kept.bytes / 1024, kept.count, direct.spilled_bytes / 1024);
 	return TRUE;
 }
 
@@ -18285,6 +18446,12 @@ H3_ALIGN boolean h3_level_direct_read(unsigned long offset, unsigned long size, 
 		}
 		else if (r->kind == _direct_range_memory || r->kind == _direct_range_kept || r->kind == _direct_range_in_place)
 			memcpy(out + (start - offset), r->memory + (start - r->offset), end - start);
+		else if (r->kind == _direct_range_spilled)
+		{
+			ok = spill_read(r->pack_offset, start - r->offset, end - start, out + (start - offset));
+			if (!ok)
+				platform_log("h3 level: the spill's read of %lu bytes at %lu failed", end - start, start);
+		}
 		else if (r->kind == _direct_range_native_bitmap)
 		{
 			unsigned long long began = vita_host_time_us();

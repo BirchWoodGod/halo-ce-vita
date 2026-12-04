@@ -21,6 +21,7 @@ HALO_H3_MEMORY_LOG=0 turns it off, =2 also lists the ten largest mappings.
 #include <pthread.h>
 
 void platform_log(char const *format, ...);
+void h3_level_spill_figures(unsigned long *held_kb, unsigned long *peak_kb);
 
 /* (the system's own open and read: this mode's fopen is the game's, which
 maps paths to its data folder - h2_port.h) */
@@ -223,11 +224,14 @@ static void h3m_report(char const *when)
 		arena_kb = (unsigned long)(info.arena / 1024);
 		arena_free_kb = (unsigned long)(info.fordblks / 1024);
 #endif
+		unsigned long spill_kb = 0, spill_peak_kb = 0;
+
+		h3_level_spill_figures(&spill_kb, &spill_peak_kb);
 		platform_log("h3 memory: %s: mapped %llu MB (window %llu - %llu of it free -, anonymous %llu, files %llu, driver %llu), free %llu MB, "
 			"the largest free range %llu MB (next %llu MB); the C heap %lu MB in use (arena %lu MB, %lu MB of it free); "
-			"resident %lu MB, peak mapped %lu MB",
+			"resident %lu MB, peak mapped %lu MB; the spill %lu MB (%lu MB at most, outside the address space)",
 			when, mapped >> 20, window >> 20, window_free >> 20, anonymous >> 20, files >> 20, gpu >> 20, free_total >> 20, largest >> 20, second >> 20,
-			heap_kb / 1024, arena_kb / 1024, arena_free_kb / 1024, rss_kb / 1024, peak_kb / 1024);
+			heap_kb / 1024, arena_kb / 1024, arena_free_kb / 1024, rss_kb / 1024, peak_kb / 1024, spill_kb / 1024, spill_peak_kb / 1024);
 	}
 	if (verbose)
 	{

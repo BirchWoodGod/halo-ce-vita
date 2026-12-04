@@ -388,6 +388,19 @@ H3_ALIGN static boolean part_range_add(unsigned long offset, unsigned long size,
 			free(memory);
 		return TRUE;
 	}
+	/* (a large range of the heap's: to the spill - direct_range_add's) */
+	if (kind == _direct_range_memory && memory)
+	{
+		long page = spill_write(memory, size);
+
+		if (page >= 0)
+		{
+			free(memory);
+			memory = NULL;
+			kind = _direct_range_spilled;
+			pack_offset = (unsigned long)page;
+		}
+	}
 	if (make_part.range_count >= make_part.range_capacity)
 	{
 		long capacity = make_part.range_capacity ? 2 * make_part.range_capacity : 256;
@@ -412,8 +425,12 @@ H3_ALIGN static void part_ranges_free(struct direct_range *ranges, long count)
 	long i;
 
 	for (i = 0; ranges && i < count; i++)
+	{
 		if (ranges[i].kind == _direct_range_memory)
 			free(ranges[i].memory);
+		else if (ranges[i].kind == _direct_range_spilled)
+			spill_release(ranges[i].pack_offset, ranges[i].size);
+	}
 	free(ranges);
 }
 
@@ -468,6 +485,8 @@ H3_ALIGN static boolean part_publish(struct h3_part *p)
 			r.pack_offset += (unsigned long)base;
 		if (r.kind == _direct_range_memory)
 			direct.kept_bytes += r.size;
+		if (r.kind == _direct_range_spilled)
+			direct.spilled_bytes += r.size;
 		if (r.offset + r.size > direct.end)
 			direct.end = r.offset + r.size;
 		direct.ranges[direct.range_count++] = r;
@@ -737,6 +756,12 @@ void h3_level_parts_trim(unsigned long keep_mask)
 					{
 						free(r->memory);
 						direct.kept_bytes -= r->size;
+						bytes += r->size;
+					}
+					else if (r->kind == _direct_range_spilled)
+					{
+						spill_release(r->pack_offset, r->size);
+						direct.spilled_bytes -= r->size;
 						bytes += r->size;
 					}
 					continue;
