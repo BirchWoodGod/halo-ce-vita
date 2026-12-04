@@ -6512,22 +6512,15 @@ static void dynres_configure(void)
 		floor = DYNRES_UNITS / 2;
 	/* HALO_DYNAMIC_RES_FIGHT_MIN: the fight floor (dynamic_resolution.h) -
 	a fight the floor cannot hold 30 FPS in goes under it, as far as this,
-	until the GPU has room again: unset, three 16ths under the floor
-	(Balanced's 63% -> 44%, Quality's 75% -> 56%, 50% -> 44%); 0 none, as
-	before; else the scale (44% at least: DYNRES_FIGHT_LOWEST). Measured on
-	b30's beach fight (release, the dev Vita, Dec 3 2026): with the fights
-	at 50% the GPU took 29-31 ms a frame (95th percentile 38) and 85% of
-	the frames missed 33 ms; at 44% 21-22 ms (33), 52-72% missing, 26-27
-	FPS from 25. The GPU's time there is half the blended effects' and
-	transparents' pixels (the GPU census), which only fewer pixels make
-	cheaper */
+	until the GPU has room again: unset, a step of the panel's minimums
+	under the floor (Balanced's 63% -> 50%, Quality's 75% -> 63%; 50% has
+	none); 0 none, as before; else the scale (0.5 at least) */
 	{
 		const char *setting = getenv("HALO_DYNAMIC_RES_FIGHT_MIN");
 
-		fight_floor = !setting ? floor - DYNRES_UNITS * 3 / 16 : atof(setting) > 0.0 ?
-			dynres_level_of((float)atof(setting)) : 0;
-		if (fight_floor && fight_floor < DYNRES_FIGHT_LOWEST)
-			fight_floor = DYNRES_FIGHT_LOWEST;
+		fight_floor = !setting ? floor - DYNRES_UNITS / 8 : atof(setting) > 0.0 ? dynres_level_of((float)atof(setting)) : 0;
+		if (fight_floor && fight_floor < DYNRES_UNITS / 2)
+			fight_floor = DYNRES_UNITS / 2;
 		if (fight_floor >= floor)
 			fight_floor = 0;
 	}
