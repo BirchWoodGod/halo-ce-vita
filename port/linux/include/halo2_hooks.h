@@ -181,6 +181,9 @@ struct program_entry *halo2_custom_uniforms_then(struct program_entry *entry);
 Halo 2 campaign level's (its checkpoints, Save and Quit, Resume), apart from
 the Halo CE campaign's savegame.bin (h2_port_stubs.c) */
 char const *halo2_save_file_name(void);
+/* (game_state_xbox.c) the profile's folder, a separator last: the active
+profile's, or in a game the last one found (h2_port_stubs.c) */
+int halo2_profile_directory(char *path);
 /* (game_state.c game_state_save) a Halo 2 campaign level's checkpoint, also
 written as the profile's saved game: TRUE (asked with TRUE) when it is one,
 savegame_h2.bin chosen until it is called again with FALSE */

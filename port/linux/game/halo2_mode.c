@@ -977,6 +977,10 @@ void halo2_mode_menu_update(void)
 		/* (and a scripted harness run, HALO_TEST_COMMANDS: it loads its own
 		level) */
 		testing = (test && test[0]) || (getenv("HALO_TEST_COMMANDS") && getenv("HALO_TEST_COMMANDS")[0]);
+		/* (HALO_TEST_FRONT_END=1: the front end all the same - the campaign
+		harness on levels begun from Halo 2's menus, the saved game's test) */
+		if (getenv("HALO_TEST_FRONT_END") && getenv("HALO_TEST_FRONT_END")[0] == '1' && !(test && test[0]))
+			testing = FALSE;
 	}
 	/* (Halo 2's own front end asked for at once, as the hub asks for it -
 	not after this engine's main menu has stood 2.5 s, which showed it

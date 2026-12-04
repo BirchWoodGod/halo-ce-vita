@@ -5,6 +5,7 @@
 
 #include "cseries.h"
 #include <string.h>
+#include <stdio.h>
 #include "h2_cache.h"
 #include "h2_territories.h"
 
@@ -97,6 +98,12 @@ boolean player_profile_get_enclosing_directory_path(long profile, char *full_pat
 
 boolean game_state_port_profile_directory(char *path)
 {
+	/* (the last profile found: a level begun after a win - 00a's game_won to
+	01a - has no active profile, and its progress (campaign_h2.txt), the
+	saved game's discard and its checkpoints found none; in a game the
+	profile it began with stands) */
+	static char last[256];
+	boolean game_in_progress(void);
 	long profile_index = player_ui_get_active_player_profile_index(0);
 	size_t length;
 
@@ -104,12 +111,21 @@ boolean game_state_port_profile_directory(char *path)
 	if (profile_index == NONE || !player_profile_get_enclosing_directory_path(profile_index, path) || !path[0])
 	{
 		path[0] = 0;
-		return FALSE;
+		if (!last[0] || !game_in_progress())
+			return FALSE;
+		strcpy(path, last);
+		return TRUE;
 	}
 	length = strlen(path);
 	if (path[length - 1] != '\\' && path[length - 1] != '/' && length + 1 < 256)
 		path[length] = '\\', path[length + 1] = 0;
+	snprintf(last, sizeof(last), "%s", path);
 	return TRUE;
+}
+
+int halo2_profile_directory(char *path)
+{
+	return game_state_port_profile_directory(path);
 }
 
 /* ---- Halo 2's campaign save (savegame_h2.bin in the profile's folder)
@@ -134,23 +150,10 @@ void platform_log(char const *format, ...);
 
 static int h2_save_chosen;
 
-/* the folder of the save: the profile in use's, else the last one found
-(a level's start after a win - 00a's game_won to 01a - has no player
-profile active for a moment, and its discard and first checkpoint would
-find none) */
+/* the folder of the save (the profile's) */
 static boolean h2_save_directory(char *path)
 {
-	static char last[256];
-
-	if (game_state_port_profile_directory(path))
-	{
-		snprintf(last, sizeof(last), "%s", path);
-		return TRUE;
-	}
-	if (!last[0])
-		return FALSE;
-	strcpy(path, last);
-	return TRUE;
+	return game_state_port_profile_directory(path);
 }
 
 static boolean h2_save_campaign_level(void)

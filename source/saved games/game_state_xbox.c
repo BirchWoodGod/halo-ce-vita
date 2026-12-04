@@ -613,7 +613,7 @@ static __inline boolean game_state_get_persistent_storage_path(
 {
 	boolean result;
 
-	result = player_ui_get_path_to_local_player_profile_directory(0, path) != FALSE;
+	result = HALO2_ELSE(halo2_profile_directory(path), player_ui_get_path_to_local_player_profile_directory(0, path) != FALSE);
 
 	return result;
 }
