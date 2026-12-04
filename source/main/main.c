@@ -6096,6 +6096,30 @@ static boolean main_test_autoplay_boss(
 				platform_log("autoplay: tv_boss_platform is waited for: stood there (the boss fight)");
 				main_test_inject("@tvs tv_boss_platform", 1);
 			}
+			/* (each cycle of the fight waits for Tartarus pinned - his body
+			spent while he is held alive -: the harness's shots kept his
+			body at 0.10-0.18 with his shield back at 1 (r7a-08b, 8 minutes
+			at e13): his shield and body spent, as the player's hits would,
+			only while he is held alive, so the fight's own ai_kill ends it) */
+			if (hs_runtime_waits_for_text("(ai_vitality_pinned"))
+			{
+				boolean h2_ai_object_cannot_die(long object_index);
+				struct object_iterator iterator;
+				struct object_datum *object;
+
+				object_iterator_new(&iterator, _object_mask_biped, 0);
+				while ((object = object_iterator_next(&iterator)) != NULL)
+				{
+					if (strstr(tag_get_name(object->definition_index), "tartarus") &&
+						!TEST_FLAG(object->object.damage_flags, _object_dead_bit) && h2_ai_object_cannot_die(iterator.index) &&
+						object->object.body_vitality > 0.0f)
+					{
+						object->object.body_vitality = 0.0f;
+						object->object.shield_vitality = 0.0f;
+						platform_log("autoplay: the boss fight waits for Tartarus pinned: his shield and body spent (held alive)");
+					}
+				}
+			}
 			return TRUE;
 		}
 		/* (e7's scarab loop - it rears back, then waits for the Brutes dead and BSP 0 -
@@ -6188,6 +6212,62 @@ static boolean main_test_autoplay_boss(
 		{
 			short n;
 
+			/* (regret_death waits for a player within 5 m of Regret, then in
+			the throne - unit_in_vehicle - while his body is spent (pinned:
+			ai_cannot_die). @board put the player 0.25 m outside seat 1's
+			entrance, 5.03-5.09 m from him, and no seat was near enough to
+			enter there (state 0): c6b-05b stood so for 25 minutes. Now the
+			player is put 2 m from Regret and enters the throne's boarding
+			seat (a seat that boards the driver's), as the action does) */
+			{
+				long throne_index = NONE, regret_unit = NONE;
+				struct player_datum *player = player_get(player_index);
+
+				object_iterator_new(&iterator, _object_mask_vehicle, 0);
+				while ((object = object_iterator_next(&iterator)) != NULL)
+				{
+					if (strstr(tag_get_name(object->definition_index), "gravity_throne"))
+					{
+						throne_index = iterator.index;
+						break;
+					}
+				}
+				object_iterator_new(&iterator, _object_mask_biped, 0);
+				while ((object = object_iterator_next(&iterator)) != NULL)
+				{
+					if (strstr(tag_get_name(object->definition_index), "prophet_regret") && object->object.parent_object_index == throne_index)
+						regret_unit = iterator.index;
+				}
+				if (throne_index != NONE && player->unit_index != NONE && object_get(player->unit_index)->object.parent_object_index == NONE)
+				{
+					struct unit_definition const *definition = unit_definition_get(object_get(throne_index)->definition_index);
+					real_point3d near_throne, player_at;
+					short seat;
+
+					object_get_origin(regret_unit != NONE ? regret_unit : throne_index, &near_throne);
+					object_get_origin(player->unit_index, &player_at);
+					{
+						real dx = player_at.x - near_throne.x, dy = player_at.y - near_throne.y;
+						real length = (real)sqrt(dx * dx + dy * dy);
+
+						near_throne.x += length > 0.01f ? dx / length * 2.0f : 2.0f;
+						near_throne.y += length > 0.01f ? dy / length * 2.0f : 0.0f;
+					}
+					object_set_position(player->unit_index, &near_throne, NULL, NULL);
+					for (seat = 0; seat < definition->unit.seats.count; seat++)
+					{
+						if (unit_seat_boarding_target(throne_index, seat) != NONE)
+						{
+							boolean entered = unit_enter_seat(player->unit_index, throne_index, seat);
+
+							platform_log("autoplay: Regret: the player 2 m from him, the throne's boarding seat %d (boards %d) entered: %s",
+								(int)seat, (int)unit_seat_boarding_target(throne_index, seat), entered ? "yes" : "no");
+							if (entered)
+								break;
+						}
+					}
+				}
+			}
 			platform_log("autoplay: Regret is waited for: the player on the gravity throne's boarding seat, the action pressed");
 			main_test_inject("@board 0 gravity_throne 1", 1);
 			for (n = 0; n < 16; n++)
@@ -6650,12 +6730,20 @@ static void main_test_autoplay(
 				continue;
 			}
 			object_tries[names[n]]++;
-			if (kinds[n] == 3)
+			/* (a wait for a machine to open - (> (device_get_position door) 0)
+			-: its first two tries the player stood beside it, as a player
+			walks up to an automatic door; set, it went back to 0 the next
+			tick with no one near. 08a's e3_exit_door: with Halo 2's sectors
+			read on the Xbox the Brutes behind it hold their posts instead of
+			wandering into it, and 12 tries of device_set_position left the
+			mission at e3) */
+			if (kinds[n] == 3 || (kinds[n] != 0 && values[n] > 0.0f && values[n] < 0.5f && object_tries[names[n]] <= 2 &&
+				TEST_FLAG(_object_mask_machine, object->object.type) && !getenv("HALO_H2_HARNESS_DOOR_OLD")))
 			{
 				/* (the players near it: stood on the floor beside it, a
 				little nearer than the distance waited for) */
 				real_point3d at = object->object.bounding_sphere_center;
-				real along = MAX(0.5f, MIN(values[n] * 0.5f, 2.f));
+				real along = kinds[n] == 3 ? MAX(0.5f, MIN(values[n] * 0.5f, 2.f)) : MAX(1.0f, MIN(object->object.bounding_sphere_radius * 0.6f, 3.f));
 				int turn;
 
 				for (turn = 0; turn < 8; turn++)
@@ -6681,8 +6769,12 @@ static void main_test_autoplay(
 				{
 					main_test_move_player_unit(player_get(local_player_get_player_index(0))->unit_index, &at);
 				}
-				platform_log("autoplay: %s waits for the players within %.1f of %s: stood there", object_scripts[n],
-					(double)values[n], object_name);
+				if (kinds[n] == 3)
+					platform_log("autoplay: %s waits for the players within %.1f of %s: stood there", object_scripts[n],
+						(double)values[n], object_name);
+				else
+					platform_log("autoplay: %s waits for %s's position %.3f: the player stood beside it (try %d)", object_scripts[n],
+						object_name, (double)values[n], (int)object_tries[names[n]]);
 				return;
 			}
 			if (kinds[n] == 0)
@@ -6734,6 +6826,9 @@ static void main_test_autoplay(
 		if (volumes[k] >= 0 && scripts[k] && !strstr(scripts[k], "kill") && !strstr(scripts[k], "breadcrumb") &&
 			!strstr(scripts[k], "music") && !strstr(scripts[k], "flavor") && !strstr(scripts[k], "reminder") &&
 			/* (fall kill volumes: 04b's plummet_*) */ !strstr(scripts[k], "plummet") &&
+			/* (a save-cancelling loop - 03b's scarab_no_save waits for its volume for ever: stood in at every step
+			while e23_main waited for tv_e23_main_begin in the next BSP, c6b-03b and r7a-03b both; the BSP pull
+			below already passes over "save" threads) */ !strstr(scripts[k], "no_save") &&
 			volumes[k] < scenario->trigger_volumes.count && volumes[k] < (long)sizeof(visits) &&
 			visits[volumes[k]] < (mission_bsp ? 3 : 12) && main_test_volume_in_loaded_bsp(TAG_BLOCK_GET_ELEMENT(&scenario->trigger_volumes,
 				volumes[k], struct scenario_trigger_volume)))
