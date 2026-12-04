@@ -357,17 +357,20 @@ static void movers_update(unsigned long now)
 		else
 		{
 			/* (the cruisers' loop: 61 frames a circle of 1500..1750 units - at 30 a second two seconds a
-			turn; the script's speed for it is not read. HALO_H3_MENU_CRUISER_SPEED (0.005: 400 seconds a
-			turn, about 27 units a second) - a STAND-IN; the second cruiser starts
-			HALO_H3_MENU_CRUISER_FRAME (20) frames on, the script's start frame not read either) */
+			turn. The script's own speeds: "object_set_custom_animation_speed cruiser1 0.009" and
+			"scenery_animation_start_at_frame_loop cruiser2 030vb_excavation cinematic_cov_cruiser1
+			<frame>", "object_set_custom_animation_speed cruiser2 0.01" - about 220 and 200 seconds
+			a turn (0.005 for both was a guess before). HALO_H3_MENU_CRUISER_SPEED: a scale of them
+			(1). The second cruiser starts HALO_H3_MENU_CRUISER_FRAME (20) frames on - a STAND-IN:
+			the script's start frame is an expression not read) */
 			static float speed = -1.0f, offset;
 
 			if (speed < 0.0f)
 			{
-				speed = getenv("HALO_H3_MENU_CRUISER_SPEED") ? (float)atof(getenv("HALO_H3_MENU_CRUISER_SPEED")) : 0.005f;
+				speed = getenv("HALO_H3_MENU_CRUISER_SPEED") ? (float)atof(getenv("HALO_H3_MENU_CRUISER_SPEED")) : 1.0f;
 				offset = getenv("HALO_H3_MENU_CRUISER_FRAME") ? (float)atof(getenv("HALO_H3_MENU_CRUISER_FRAME")) : 20.0f;
 			}
-			frame_real = fmodf((float)(now - h3s.started) * 0.03f * speed + (m & 1 ? offset : 0.0f), (float)(mover->frames[which] - 1));
+			frame_real = fmodf((float)(now - h3s.started) * 0.03f * speed * (m & 1 ? 0.01f : 0.009f) + (m & 1 ? offset : 0.0f), (float)(mover->frames[which] - 1));
 		}
 		frame = (long)frame_real;
 		frame = frame < 0 ? 0 : frame > mover->frames[which] - 1 ? mover->frames[which] - 1 : frame;
