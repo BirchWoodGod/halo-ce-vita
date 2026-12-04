@@ -470,7 +470,7 @@ static void find_rendered_objects(
 		cluster_get_next_noncollideable_object,
 		object_get_render_bounding_sphere,
 		object_unmarked_function,
-		object_mark_function);
+		object_mark_function); HALO2({ extern short h3_outside_objects_find(long *result, short maximum, boolean (*unmarked)(long object_index), boolean (*mark)(long object_index)); render_object_globals.rendered_object_count += h3_outside_objects_find(&render_object_globals.rendered_object_indices[render_object_globals.rendered_object_count], MAXIMUM_RENDERED_OBJECTS - render_object_globals.rendered_object_count, object_unmarked_function, object_mark_function); })
 
 #ifdef HALO_PORT_RAGDOLLS
 	/* port: the dead bodies' ragdolls, found in the clusters they lie in,

@@ -70,6 +70,8 @@ this front end alone, never to this engine's menus or its Guide).
 #include "sound/sound_definitions.h"
 #include "camera/director.h"
 #include "math/real_math.h"
+#include "objects/objects.h"
+#include "render/render_cameras_internal.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -81,8 +83,16 @@ int h3_menu_draw(void);
 void h3_menu_update(void);
 boolean h3_menu_wanted(void);
 void h3_menu_declined_reset(void);
+short h3_outside_objects_find(long *result, short maximum, boolean (*unmarked)(long object_index), boolean (*mark)(long object_index));
+boolean halo3_mode_active(void);
 
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+
+short h3_outside_objects_find(long *result, short maximum, boolean (*unmarked)(long object_index), boolean (*mark)(long object_index))
+{
+	(void)result; (void)maximum; (void)unmarked; (void)mark;
+	return 0;
+}
 
 boolean h3_menu_scene(void) { return FALSE; }
 int h3_menu_draw(void) { return FALSE; }
@@ -2266,6 +2276,13 @@ static void camera_update(short item, unsigned long now)
 	char name[40];
 	long k;
 
+	/* (tests: HALO_H3_MENU_CAMERA=name - that camera point, held, whatever is focused) */
+	if (getenv("HALO_H3_MENU_CAMERA") && (k = camera_find(getenv("HALO_H3_MENU_CAMERA"))) != NONE)
+	{
+		if (h3m.camera_shown != k)
+			camera_to(k, 0);
+		return;
+	}
 	if (current < 0 || current >= (short)NUMBEROF(h3m_main_cameras))
 		return;
 	if (h3m.camera_shown == NONE)
@@ -2544,6 +2561,62 @@ static void back(void)
 }
 
 /* ---------- public code */
+
+/* (render_objects.c, find_rendered_objects: the port's one call here) the
+objects outside the level's leaves that the frustum sees - this engine
+draws only the objects of the clusters it sees, and an object outside the
+map is in none. Halo 3 draws its scenery wherever it is placed: the main
+menu's matchmaking Earth hologram (z 250, the BSP ends at about z 10), the
+Covenant cruiser digging, the Ark, the Forerunner ship and the banshees are
+all outside its one small BSP. The main menu's level only by default;
+HALO_H3_OUTSIDE_OBJECTS=1 every Halo 3 level, =0 none */
+short h3_outside_objects_find(long *result, short maximum, boolean (*unmarked)(long object_index), boolean (*mark)(long object_index))
+{
+	static int setting = -2;
+	struct object_iterator iterator;
+	struct object_datum *object;
+	short found = 0;
+
+	if (setting == -2)
+		setting = getenv("HALO_H3_OUTSIDE_OBJECTS") ? atoi(getenv("HALO_H3_OUTSIDE_OBJECTS")) : -1;
+	if (!setting || !halo3_mode_active() || (setting < 0 && !h3_menu_scene()))
+		return 0;
+	object_iterator_new(&iterator, _object_mask_all, 0);
+	while (found < maximum && (object = object_iterator_next(&iterator)) != NULL)
+	{
+		long object_index = iterator.index;
+
+		if (getenv("HALO_H3_OUTSIDE_LOG") && render.frame_index % 300 == 0)
+			platform_log("h3 menu: object %s at %.1f %.1f %.1f radius %.1f outside %d parent %lx", tag_get_name(object->definition_index),
+				object->object.position.x, object->object.position.y, object->object.position.z, object->object.bounding_sphere_radius,
+				TEST_FLAG(object->object.flags, _object_outside_of_map_bit) != 0, (unsigned long)object->object.parent_object_index);
+		if (getenv("HALO_H3_OUTSIDE_LOG") && render.frame_index % 300 == 0)
+			platform_log("h3 menu:  frustum %d unmarked %d camera %.1f %.1f %.1f far %.0f", (int)render_frustum_sphere_visible(&render.frustum,
+				&object->object.bounding_sphere_center, object->object.bounding_sphere_radius), (int)unmarked(object_index),
+				render.camera.position.x, render.camera.position.y, render.camera.position.z, render.camera.z_far);
+
+		if (!TEST_FLAG(object->object.flags, _object_outside_of_map_bit) || object->object.parent_object_index != NONE ||
+			!unmarked(object_index))
+		{
+			continue;
+		}
+		if (render_frustum_sphere_visible(&render.frustum, &object->object.bounding_sphere_center, object->object.bounding_sphere_radius))
+		{
+			static unsigned long logged;
+
+			if (getenv("HALO_H3_MENU_LOG") && logged < 64 && !(render.frame_index & 255))
+			{
+				logged++;
+				platform_log("h3 menu: outside object %s at %.1f %.1f %.1f radius %.1f drawn (z far %.0f)",
+					tag_get_name(object->definition_index), object->object.position.x, object->object.position.y, object->object.position.z,
+					object->object.bounding_sphere_radius, render.camera.z_far);
+			}
+			result[found++] = object_index;
+			mark(object_index);
+		}
+	}
+	return found;
+}
 
 boolean h3_menu_scene(void)
 {

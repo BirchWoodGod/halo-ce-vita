@@ -403,6 +403,7 @@ struct bitmap
 	boolean not_colour;          /* (a terrain's blend map) weights, not colours: no curve */
 	boolean product;             /* a render method's albedo made one map (bitmap_product_write): sources base, detail, detail 2; source_scales their scales over the base's; product_option its albedo option */
 	short product_option;
+	float channel_tints[2][3];   /* (product option 103, 3-channel self-illumination: channels b and c; a in product_tint) */
 	float product_tint[3];       /* (product options 100, 101: a halogram's self-illumination) its colour times its intensity */
 	boolean sky_illum;           /* (ODST) a sky layer drawn by its self-illumination alone: held, then its light times illum_gain through the sky's atmosphere at the sky's exposure (sky_haze_write) */
 	boolean sky_lit;             /* (ODST) a blended sky layer's albedo made one map: held, then lit by the sky atmosphere's sun (sky_haze_write) */
@@ -2388,6 +2389,81 @@ H3_ALIGN static boolean image_encode(unsigned char *rgba, unsigned long w, unsig
 	return TRUE;
 }
 
+H3_ALIGN static unsigned long morton(unsigned long x, unsigned long y);
+H3_ALIGN static boolean menu_rule(struct build const *build, char const *setting);
+
+/* an image made A8R8G8B8 (B G R A in memory), swizzled as this engine's
+Xbox textures are, its mips 2x2 averaged - not DXT. A sky's smooth layers
+(the main menu's storm, cloud wrap, dome) were DXT1/5: 5-6 bits an end
+colour a 4x4 block, and moved from the bake's exposure to the frame's they
+showed hard bands and blocky steps. On the desktop (4 bytes a texel), the
+main menu's rule (menu_rule: HALO_H3_SKY_ARGB); else image_encode's DXT */
+H3_ALIGN static boolean image_encode_sky(struct build const *build, unsigned char *rgba, unsigned long w, unsigned long h,
+	unsigned char **out, unsigned long *out_size, unsigned short *format, unsigned short *mipmaps)
+{
+#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+	if (menu_rule(build, "HALO_H3_SKY_ARGB") && w >= 4 && h >= 4 && !(w & (w - 1)) && !(h & (h - 1)))
+	{
+		unsigned long total = 0, at = 0, mw, mh, x, y;
+		unsigned short levels = 0;
+		unsigned char *level = rgba;
+
+		for (mw = w, mh = h; ; mw /= 2, mh /= 2)
+		{
+			total += mw * mh * 4;
+			if (mw <= 4 || mh <= 4)
+				break;
+			levels++;
+		}
+		*out = malloc(total);
+		if (!*out)
+			return FALSE;
+		for (mw = w, mh = h; ; )
+		{
+			unsigned long m = mw < mh ? mw : mh;
+
+			for (y = 0; y < mh; y++)
+			{
+				for (x = 0; x < mw; x++)
+				{
+					unsigned char *o = *out + at + 4 * ((x / m + (y / m) * (mw / m)) * m * m + morton(x % m, y % m));
+					unsigned char const *t = level + 4 * (y * mw + x);
+
+					o[0] = t[2];
+					o[1] = t[1];
+					o[2] = t[0];
+					o[3] = t[3];
+				}
+			}
+			at += mw * mh * 4;
+			if (mw <= 4 || mh <= 4)
+				break;
+			for (y = 0; y < mh / 2; y++)
+			{
+				for (x = 0; x < mw / 2; x++)
+				{
+					int k;
+
+					for (k = 0; k < 4; k++)
+						level[4 * (y * (mw / 2) + x) + k] = (unsigned char)((level[4 * ((2 * y) * mw + 2 * x) + k] +
+							level[4 * ((2 * y) * mw + 2 * x + 1) + k] + level[4 * ((2 * y + 1) * mw + 2 * x) + k] +
+							level[4 * ((2 * y + 1) * mw + 2 * x + 1) + k] + 2) / 4);
+				}
+			}
+			mw /= 2;
+			mh /= 2;
+		}
+		*out_size = total;
+		*format = 11;
+		*mipmaps = levels;
+		if (getenv("HALO_H3_SKY_DEBUG"))
+			platform_log("h3 level: a sky image %lux%lu made A8R8G8B8 (%lu bytes)", w, h, total);
+		return TRUE;
+	}
+#endif
+	return image_encode(rgba, w, h, out, out_size, format, mipmaps);
+}
+
 /* a bitmap made here: the sky dome's gradient (4 x 64: zenith at the top,
 the horizon at the bottom, then the haze below it), DXT1, written once the
 pages are read */
@@ -2688,6 +2764,72 @@ H3_ALIGN static boolean shader_constant(struct build *build, unsigned long postp
 	return FALSE;
 }
 
+
+/* a render method's parameter's largest value its animation reaches (the
+postprocess's functions at 0x5C, 0x24 each - the kind at 0, the function's
+bytes at 0x10: its type at 0, its range at 4 and 8 -, routed to parameters
+by the table at 0x50: the function its third byte, the parameter its last);
+FALSE when none drives it. kind: the function's kind wanted, -1 any */
+H3_ALIGN static boolean shader_animated_most(struct build *build, unsigned long postprocess, long template_tag, char const *wanted,
+	long kind_wanted, float *most)
+{
+	struct h3_cache *cache = build->cache;
+	struct h3_cache_tag template_info;
+	long name_count, function_count, route_count, i;
+	unsigned long names, functions, routes;
+	boolean found = FALSE;
+
+	if (!h3_cache_tag_get(cache, template_tag, &template_info) ||
+		!h3_cache_block(cache, template_info.address + 0x48, 4, &name_count, &names) ||
+		!h3_cache_block(cache, postprocess + 0x5C, 0x24, &function_count, &functions) ||
+		!h3_cache_block(cache, postprocess + 0x50, 4, &route_count, &routes))
+	{
+		return FALSE;
+	}
+	for (i = 0; i < function_count; i++)
+	{
+		unsigned char e[0x24], d[0x20];
+		unsigned long size = 0, at = 0;
+		long r, parameter = NONE;
+
+		if (!h3_cache_read(cache, functions + 0x24 * i, sizeof(e), e) ||
+			!h3_cache_data(cache, functions + 0x24 * i + 0x10, &size, &at) || size < 0xC || !h3_cache_read(cache, at, 0xC, d))
+		{
+			continue;
+		}
+		for (r = 0; r < route_count && parameter == NONE; r++)
+		{
+			unsigned char route[4];
+
+			if (h3_cache_read(cache, routes + 4 * r, 4, route) && route[2] == i)
+				parameter = route[3];
+		}
+		if (parameter == NONE || parameter >= name_count ||
+			strcmp(h3_cache_string(cache, h3_cache_read32(cache, names + 4 * parameter)), wanted))
+		{
+			continue;
+		}
+		if (kind_wanted >= 0 && (long)read32(e) != kind_wanted)
+			continue;
+		{
+			/* (the function's bytes are as the 360 stores them: big-endian) */
+			union { unsigned long u; float f; } lo, hi;
+			float a, b, m;
+
+			lo.u = (unsigned long)d[4] << 24 | (unsigned long)d[5] << 16 | (unsigned long)d[6] << 8 | d[7];
+			hi.u = (unsigned long)d[8] << 24 | (unsigned long)d[9] << 16 | (unsigned long)d[10] << 8 | d[11];
+			a = fabsf(lo.f);
+			b = fabsf(hi.f);
+			m = a > b ? a : b;
+
+			if (m < 1e6f && (!found || m > *most))
+				*most = m;
+			found = TRUE;
+		}
+	}
+	return found;
+}
+
 /* a render method template's option in a category (its name's numbers:
 shader_templates\_A_B_C..., A the albedo's, B the bump mapping's ...); -1 */
 H3_ALIGN static int template_option(struct build *build, long template_tag, int category)
@@ -2754,7 +2896,7 @@ H3_ALIGN static long bitmap_product(struct build *build, int option, long base_t
 	long index, sources[3];
 	int i;
 
-	if (option == 101)
+	if (option == 101 || option == 102 || option == 103)
 	{
 		/* (a self-illumination map alone, tinted: no detail) */
 		if (getenv("HALO_H3_NO_PRODUCT") || base_tag == NONE)
@@ -2777,9 +2919,9 @@ H3_ALIGN static long bitmap_product(struct build *build, int option, long base_t
 		}
 	}
 	sources[0] = bitmap_for_mode(build, base_tag, 2);
-	sources[1] = option == 101 ? NONE : bitmap_for_mode(build, detail_tag, 2);
+	sources[1] = option >= 101 ? NONE : bitmap_for_mode(build, detail_tag, 2);
 	sources[2] = option && option < 100 ? bitmap_for_mode(build, detail2_tag, 2) : NONE;
-	if (sources[0] == NONE || (option != 101 && sources[1] == NONE) || (option && option < 100 && sources[2] == NONE))
+	if (sources[0] == NONE || (option < 101 && sources[1] == NONE) || (option && option < 100 && sources[2] == NONE))
 		return NONE;
 	b = realloc(build->bitmaps, (build->bitmap_count + 1) * sizeof(*b));
 	if (!b)
@@ -3378,6 +3520,53 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 			}
 		}
 	}
+	/* (the main menu's matchmaking Earth, earth_holo: a halogram of self-
+	illumination multilayer_additive (option 8) - its map earth_color, grey
+	continents and a grid, white x 6, layer contrast 3.3, edge fade dark at
+	the rim -, drawn before as its base map lit and added: a solid white
+	disc filling the view. Drawn now as that map to its contrast times its
+	colour and intensity, added, unlit, faded edge-on.
+	HALO_H3_HALOGRAM_LAYERS=0: as before; =n a scale of the intensity) */
+	if (t.group_tag == 'rmhg' && blend_mode == 1 && s->bitmap == NONE && template_option(build, template_tag, 1) == 8 &&
+		h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0 &&
+		env_float("HALO_H3_HALOGRAM_LAYERS", 1.0f) > 0.0f)
+	{
+		float illum_scale[2] = { 1.0f, 1.0f }, colour[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		float contrast[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, layers[4] = { 4.0f, 0, 0, 0 }, edge[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		float centre[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		long illum_tag = shader_texture(build, postprocess, template_tag, "self_illum_map", illum_scale);
+		long product = illum_tag != NONE && bitmap_is_real(build, illum_tag) ?
+			bitmap_product(build, 102, illum_tag, illum_scale, NONE, illum_scale, NONE, NULL) : NONE;
+
+		if (product != NONE)
+		{
+			int c;
+
+			shader_constant(build, postprocess, template_tag, "self_illum_color", colour);
+			shader_constant(build, postprocess, template_tag, "self_illum_intensity", intensity);
+			shader_constant(build, postprocess, template_tag, "layer_contrast", contrast);
+			shader_constant(build, postprocess, template_tag, "layers_of_4", layers);
+			build->bitmaps[product].source_scales[2] = contrast[0] > 0.1f && contrast[0] < 10.0f ? contrast[0] : 1.0f;
+			for (c = 0; c < 3; c++)
+				build->bitmaps[product].product_tint[c] = colour[c] * intensity[0] * env_float("HALO_H3_HALOGRAM_LAYERS", 1.0f);
+			s = &build->shaders[build->shader_count];
+			s->bitmap = product;
+			base_tag = illum_tag;
+			base_scale[0] = illum_scale[0];
+			base_scale[1] = illum_scale[1];
+			detail_tag = NONE;
+			if (template_option(build, template_tag, 6) == 1 &&
+				shader_constant(build, postprocess, template_tag, "edge_fade_edge_tint", edge) &&
+				shader_constant(build, postprocess, template_tag, "edge_fade_center_tint", centre) &&
+				edge[0] + edge[1] + edge[2] < 0.3f && centre[0] + centre[1] + centre[2] > 1.5f)
+			{
+				s->edge_fade = TRUE;
+			}
+			platform_log("h3 level: %s: a multilayer halogram drawn by its illumination (%s to %.2f, x %.2f, %.0f layers%s)", name,
+				tag_short_name(h3_cache_tag_name(cache, illum_tag)), contrast[0], intensity[0], layers[0] * 4.0f,
+				s->edge_fade ? ", faded edge-on" : "");
+		}
+	}
 	/* An additive halogram with no texture of its own (its base and
 	self-illumination maps the grey stand-in) whose look Halo 3 makes at run
 	time from the object's functions: the bubble shield's sphere
@@ -3412,6 +3601,60 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 				platform_log("h3 level: %s: an additive halogram of no texture drawn as its glow (%.2f %.2f %.2f x %.2f)", name,
 					colour[0], colour[1], colour[2], k);
 			}
+		}
+	}
+	/* (the main menu's sky explosions, fx_explosion_*: albedo a constant
+	colour (black), self-illumination 3-channel - its map's red, green and
+	blue times channels a, b, c (each colour times its alpha: 150, 5, 10)
+	times the intensity -, added. No base map: not drawn before. Drawn now as
+	that product, times the sky's exposure (when written), held to white. The main menu's
+	rule, menu_rule: HALO_H3_THREE_CHANNEL_ILLUM; HALO_H3_THREE_CHANNEL_SCALE a scale) */
+	if (t.group_tag == 'rmsh' && blend_mode == 1 && s->bitmap == NONE && template_option(build, template_tag, 6) == 2 &&
+		(base_tag == NONE || !bitmap_is_real(build, base_tag)) && menu_rule(build, "HALO_H3_THREE_CHANNEL_ILLUM") &&
+		h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0)
+	{
+		float illum_scale[2] = { 1.0f, 1.0f }, channel[3][4], intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+		long illum_tag = shader_texture(build, postprocess, template_tag, "self_illum_map", illum_scale);
+		long product = illum_tag != NONE && bitmap_is_real(build, illum_tag) ?
+			bitmap_product(build, 103, illum_tag, illum_scale, NONE, illum_scale, NONE, NULL) : NONE;
+		static char const *const names[3] = { "channel_a", "channel_b", "channel_c" };
+		int j, c;
+
+		if (product != NONE)
+		{
+			float exposure = env_float("HALO_H3_THREE_CHANNEL_SCALE", 1.0f);
+
+			shader_constant(build, postprocess, template_tag, "self_illum_intensity", intensity);
+			for (j = 0; j < 3; j++)
+			{
+				channel[j][0] = channel[j][1] = channel[j][2] = channel[j][3] = 0.0f;
+				shader_constant(build, postprocess, template_tag, names[j], channel[j]);
+				/* (an explosion's flash is its channel's alpha animated - a
+				constant 0 as stored: the most it reaches, held) */
+				{
+					float most = 0.0f;
+
+					if (channel[j][3] <= 0.0f && shader_animated_most(build, postprocess, template_tag, names[j], -1, &most))
+						channel[j][3] = most;
+				}
+				for (c = 0; c < 3; c++)
+				{
+					float v = channel[j][c] * channel[j][3] * intensity[0] * exposure;
+
+					if (j == 0)
+						build->bitmaps[product].product_tint[c] = v;
+					else
+						build->bitmaps[product].channel_tints[j - 1][c] = v;
+				}
+			}
+			s = &build->shaders[build->shader_count];
+			s->bitmap = product;
+			base_tag = illum_tag;
+			base_scale[0] = illum_scale[0];
+			base_scale[1] = illum_scale[1];
+			detail_tag = NONE;
+			platform_log("h3 level: %s: drawn by its 3-channel self-illumination (%s, a %.2f %.2f %.2f x %.0f, scale %.3f)", name,
+				tag_short_name(h3_cache_tag_name(cache, illum_tag)), channel[0][0], channel[0][1], channel[0][2], channel[0][3], exposure);
 		}
 	}
 	/* An object's render method with no base map whose look is its
@@ -9505,7 +9748,7 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 				b->held_rgba[4 * j + k] = (unsigned char)(v > 1.0f ? 255.0f : v * 255.0f + 0.5f);
 			}
 		}
-		if (image_encode(b->held_rgba, b->made_width, b->made_height, &made, &made_size, &format, &mipmaps))
+		if (image_encode_sky(build, b->held_rgba, b->made_width, b->made_height, &made, &made_size, &format, &mipmaps))
 		{
 			b->width = b->made_width;
 			b->height = b->made_height;
@@ -9923,7 +10166,7 @@ H3_ALIGN static boolean sky_dome_write(struct build *build, struct bitmap *b)
 		}
 		rgba[4 * i + 3] = 255;
 	}
-	if (image_encode(rgba, SKY_DOME_SIDE, SKY_DOME_SIDE, &made, &made_size, &format, &mipmaps))
+	if (image_encode_sky(build, rgba, SKY_DOME_SIDE, SKY_DOME_SIDE, &made, &made_size, &format, &mipmaps))
 	{
 		b->width = b->made_width = SKY_DOME_SIDE;
 		b->height = b->made_height = SKY_DOME_SIDE;
@@ -10061,6 +10304,7 @@ H3_ALIGN static void kept_sample(struct bitmap const *b, float u, float v, float
 /* a render method's albedo made one map (bitmap_product): at the base's
 side, or more for its details' repeats (1024 at most), each texel the
 albedo's rule of its maps' texels there, drawn (its square root) */
+H3_ALIGN static float sky_exposure_of(struct build *build);
 H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 {
 	struct bitmap const *base = &build->bitmaps[b->sources[0]], *detail = b->sources[1] != NONE ? &build->bitmaps[b->sources[1]] : NULL;
@@ -10097,6 +10341,23 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 				kept_sample(detail2, u * b->source_scales[2], v * b->source_scales[3], d2);
 			switch (b->product_option)
 			{
+			case 103:
+				/* (3-channel self-illumination: the map's red times channel a,
+				green times b, blue times c - each colour times its alpha -,
+				times the intensity; added) */
+				for (k = 0; k < 3; k++)
+					o[k] = (c[0] * b->product_tint[k] + c[1] * b->channel_tints[0][k] + c[2] * b->channel_tints[1][k]) * sky_exposure_of(build);
+				o[3] = 1.0f;
+				break;
+			case 102:
+				/* (multilayer_additive: Halo 3 adds its illumination map's layers
+				at depths through the surface, each the map to its layer contrast,
+				darker the deeper - one layer here, the map to the contrast
+				(source_scales[2]) times the colour and intensity) */
+				for (k = 0; k < 3; k++)
+					o[k] = powf(c[k] > 0.0f ? c[k] : 0.0f, b->source_scales[2]) * b->product_tint[k];
+				o[3] = 1.0f;
+				break;
 			case 100:
 			case 101:
 				/* (self_illumination.fx: the illumination map times its detail
@@ -10150,7 +10411,7 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 		b->held_rgba = rgba;
 		return;
 	}
-	if (image_encode(rgba, w, h, &made, &made_size, &format, &mipmaps))
+	if ((b->product_option < 100 ? image_encode_sky(build, rgba, w, h, &made, &made_size, &format, &mipmaps) : image_encode(rgba, w, h, &made, &made_size, &format, &mipmaps)))
 	{
 		b->width = b->made_width = (unsigned short)w;
 		b->height = b->made_height = (unsigned short)h;
@@ -11124,6 +11385,17 @@ H3_ALIGN static boolean prop_model(struct build *build, struct prop *prop, float
 	for (i = 0; i < material_count; i++)
 	{
 		shaders[i] = shader_for(build, h3_cache_reference(cache, materials + 0x24 * i));
+		/* (tests: HALO_H3_SKIP=name also leaves out a prop's material) */
+		if (shaders[i] != NONE && getenv("HALO_H3_SKIP") && strstr(getenv("HALO_H3_SKIP"), tag_short_name(build->shaders[shaders[i]].path)))
+			shaders[i] = NONE;
+		/* (the main menu's earth_core: an alpha-blended white disc inside the
+		matchmaking Earth's hologram, lit in Halo 3 by the light out there;
+		this engine lights an object outside the level white and draws the
+		disc over the hologram - it hid the whole globe, even dimmed. Left
+		out: a STAND-IN. HALO_H3_EARTH_CORE=1: drawn) */
+		if (shaders[i] != NONE && build->menu_level && !strcmp(tag_short_name(build->shaders[shaders[i]].path), "earth_core") &&
+			env_float("HALO_H3_EARTH_CORE", 0.0f) == 0.0f)
+			shaders[i] = NONE;
 		if (prop->equipment_kind && getenv("HALO_H3_PROP_LOG"))
 			platform_log("h3 level: equipment prop %s: material %ld %s -> shader %d", prop->name, i,
 				h3_cache_tag_name(cache, h3_cache_reference(cache, materials + 0x24 * i)), (int)shaders[i]);
