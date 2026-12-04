@@ -16,7 +16,9 @@ barrel's, two at most: the stand-in's " fire" and " fire 2" effects made
 again with Halo 3's particles, the stand-in's sounds kept), its projectile's
 detonation (ground, else airborne) and its impacts on each material (its
 material effects' event 15: impact - Halo 3's foot tag, laid out as Halo
-2's), and the grenades' (frag, plasma) detonations and impacts.
+2's), the made vehicles' deaths (their hull's destruction effect, by
+name), and the grenades' (frag, plasma) detonations
+and impacts.
 
 Halo 3's layouts read (Assembly's Halo3/Halo3MCC plugins, as a reference;
 the offsets are the same in both, h3_x360_tags.inc):
@@ -56,8 +58,9 @@ alpha map's alpha - premultiplied by its alpha for add_src_times_srcalpha
 (this engine's additive particles' bitmap alpha masks them: shader flag
 15), opaque for plain additive; at most HALO_H3_FX_SHEET (256) a side, DXT5.
 
-Left out (counted): mesh particles, distortion particles, beams, contrails,
-light volumes, Halo 3's lights (the stand-in's kept where Halo 3's effect
+Left out (counted): the vehicles' guns' firing and bolts (the kit's guns
+stand in, their tags the kit's), mesh particles, distortion particles,
+beams, contrails, light volumes, Halo 3's lights (the stand-in's kept where Halo 3's effect
 has a light part, dropped where it has none: a muzzle flash's flare of the
 kit's lit the whole view yellow), decals (the stand-in's kept).
 HALO_H3_EFFECTS=0: none of it (the kit's stand-ins as before).
@@ -1439,6 +1442,29 @@ H2_ALIGN static void h3fx_purposes(struct build *build)
 		}
 		snprintf(name, sizeof(name), "h2\\weapons\\%s bullet", w->name);
 		h3fx_projectile_purposes(build, h3_cache_reference(cache, barrels + H3W_BARREL_PROJECTILE), name);
+	}
+	/* (the vehicles' guns are the kit's stand-in guns, their tags the kit's:
+	not made again here - left as they were) */
+	/* the vehicles' deaths: their hull's destruction effect, by its name
+	(objects\vehicles\<vehicle>\fx\destruction\trans_hull_destroyed - the
+	hlmt's damage sections are not read here), on the stand-in's collision
+	model's body depleted effect (its damage part kept) */
+	for (i = 0; i < h3v_made_count && i < h2v.count; i++)
+	{
+		char path[160];
+		long tag;
+
+		snprintf(path, sizeof(path), "objects\\vehicles\\%s\\fx\\destruction\\trans_hull_destroyed", h3v_made[i].h3_name);
+		tag = h3_cache_find_tag(cache, 'effe', path);
+		if (tag == NONE)
+		{
+			snprintf(path, sizeof(path), "objects\\vehicles\\%s\\fx\\destruction\\trans_destroyed", h3v_made[i].h3_name);
+			tag = h3_cache_find_tag(cache, 'effe', path);
+		}
+		if (tag == NONE)
+			continue;
+		snprintf(name, sizeof(name), "h2\\vehicles\\%s", h2v.vehicles[i]->name);
+		h2fx_target_add(_h2fx_target_vehicle_destroyed, 0, name, 'vehi', h3fx_effect_made(build, tag));
 	}
 	/* the grenades (the kit's projectiles: Halo 3's in their place) */
 	h3fx_projectile_purposes(build, h3_cache_find_tag(cache, 'proj', "objects\\weapons\\grenade\\frag_grenade\\frag_grenade"),
