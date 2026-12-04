@@ -7430,6 +7430,46 @@ static void main_test_h2run_update(
 			}
 			turn = (turn + k + 1) % 8;
 		}
+		/* (a wait for the player and an ally in one volume - 01a's tram:
+		(volume_test_objects tv_tram (ai_get_object 1)) - with nothing moving
+		the mission for 60 s: the living friendly bipeds within 40 m brought
+		to the player, once in 30 s; the harness's steps put the player in
+		the volume, the allies' own paths did not follow) */
+		static long allies_moved_at = -100000;
+
+		if (local_player_get_player_index(0) != NONE && now - last_beat_tick >= 1800 && now - allies_moved_at >= 900 &&
+			hs_runtime_waits_for_text("(ai_get_object") && hs_runtime_waits_for_text("(volume_test_objects") &&
+			player_get(local_player_get_player_index(0))->unit_index != NONE)
+		{
+			struct player_datum *mover = player_get(local_player_get_player_index(0));
+			struct object_iterator allies;
+			struct object_datum *ally;
+			real_point3d where;
+			int moved = 0;
+
+			allies_moved_at = now;
+			object_get_origin(mover->unit_index, &where);
+			object_iterator_new(&allies, _object_mask_biped, 0);
+			while ((ally = object_iterator_next(&allies)) != NULL && moved < 8)
+			{
+				real_point3d at;
+
+				if (allies.index == mover->unit_index || TEST_FLAG(ally->object.damage_flags, _object_dead_bit) ||
+					game_team_is_enemy((short)mover->team_index, ally->object.owner_team_index) ||
+					ally->object.parent_object_index != NONE || distance_squared3d(&where, &ally->object.position) > 1600.0f)
+				{
+					continue;
+				}
+				at = where;
+				at.x += 0.8f * (real)(moved % 3 - 1);
+				at.y += 0.8f * (real)(moved / 3 % 3 - 1) + 0.8f;
+				at.z += 0.2f;
+				object_set_position(allies.index, &at, NULL, NULL);
+				moved++;
+			}
+			if (moved)
+				h2_run_log("harness", "assist: %d allies brought to the player (a script waits for an ally in a volume)", moved);
+		}
 		if (hs_runtime_waits_for_text("player_action_test"))
 		{
 			player_control_action_test_pretend();
