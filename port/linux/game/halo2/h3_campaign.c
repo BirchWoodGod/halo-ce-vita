@@ -3405,10 +3405,28 @@ static void script_run(long script, long tick)
 			long vehicle = vehicle_of_expression((unsigned long)step->a, s);
 			char const *seat_name = seat && (get16(seat + 6) & 0xFF) == H3S_EXPRESSION_VALUE ? expression_text(seat) : "";
 
+			unsigned char const *loaded = seat ? expression_at(expression_next(seat)) : NULL;
+
 			if (step->kind == _step_unload)
 				vehicle_unload(vehicle, seat_name, s->name);
+			/* (the player loaded - 040's start, the Chief in Johnson's Warthog -: put in its seat) */
+			else if (loaded && expression_is_player(loaded, 0) && vehicle != NONE && !h3sv.vehicles[vehicle].dropship &&
+				vehicle_there(&h3sv.vehicles[vehicle]))
+			{
+				long player = local_player_get_player_index(0);
+				long unit = player != NONE ? player_get(player)->unit_index : NONE;
+
+				if (unit != NONE && object_try_and_get(unit) && object_get(unit)->object.parent_object_index == NONE)
+				{
+					unit_scripting_enter_vehicle(unit, h3sv.vehicles[vehicle].object, seat_name);
+					if (object_get(unit)->object.parent_object_index == NONE)
+						player_enter_vehicle(unit, h3sv.vehicles[vehicle].object);
+					run_event("vehicle", "%s: the player into the %s (%s): %s", s->name, vehicle_short_name(h3sv.vehicles[vehicle].palette), seat_name,
+						object_get(unit)->object.parent_object_index != NONE ? "seated" : "not seated");
+				}
+			}
 			else
-				vehicle_load(vehicle, seat ? ai_value_of(expression_at(expression_next(seat))) : 0, seat_name, s->name);
+				vehicle_load(vehicle, loaded ? ai_value_of(loaded) : 0, seat_name, s->name);
 			s->pc++;
 			break;
 		}

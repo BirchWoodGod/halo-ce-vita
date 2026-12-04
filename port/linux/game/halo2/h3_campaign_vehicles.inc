@@ -90,7 +90,7 @@ struct h3sv_vehicle
 static struct
 {
 	boolean on;
-	char palette[H3SV_MAXIMUM_PALETTE][48];
+	char palette[H3SV_MAXIMUM_PALETTE][128];
 	long palette_count;
 	struct h3sv_location *locations;
 	long location_count;
