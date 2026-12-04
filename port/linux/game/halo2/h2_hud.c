@@ -2352,6 +2352,54 @@ static boolean h2_hud_mp_team_rgb(long team, real rgb[3])
 char const *cache_files_map_directory(void);
 void game_engine_play_h2_announcement(char const *h2_name);
 
+/* the announcer's lines of Halo 2's multiplayer events (flag taken, hill
+moved, bomb armed...): the level's vessel of each (h2_sound.c), played
+unspatialized one after another as the engine's own multiplayer sounds
+are queued (game_engine_multiplayer_sounds.c: a line waits for the one
+before, five at most). It was a stub here: every such line was silent */
+long unspatialized_impulse_sound_new(long definition_index, real scale);
+boolean h2_sound_script_sound(char const *h2_name, long *tag_index, real *seconds);
+
+static struct
+{
+	char names[5][96];
+	long count;
+	long busy_until;
+} h2_announcer;
+
+void h2_hud_announcer_update(void)
+{
+	long now = game_time_get(), tag_index;
+	real seconds;
+
+	/* (a new game or map: the game time went back) */
+	if (h2_announcer.busy_until > now + 60 * 30)
+		h2_announcer.busy_until = 0;
+	while (h2_announcer.count > 0 && now >= h2_announcer.busy_until)
+	{
+		char name[96];
+
+		memcpy(name, h2_announcer.names[0], sizeof(name));
+		memmove(h2_announcer.names[0], h2_announcer.names[1], sizeof(h2_announcer.names[0]) * (size_t)(h2_announcer.count - 1));
+		h2_announcer.count--;
+		if (!h2_sound_script_sound(name, &tag_index, &seconds) || tag_index == NONE)
+			continue;
+		unspatialized_impulse_sound_new(tag_index, 1.0f);
+		h2_announcer.busy_until = now + (long)(seconds * 30.0f) + 5;
+		if (getenv("HALO_H2_EVENT_LOG"))
+			platform_log("h2 hud: announcer line %s played (%.2f s)", name, seconds);
+	}
+}
+
+void game_engine_play_h2_announcement(char const *h2_name)
+{
+	if (!h2_name || !h2_name[0])
+		return;
+	if (h2_announcer.count < (long)NUMBEROF(h2_announcer.names))
+		snprintf(h2_announcer.names[h2_announcer.count++], sizeof(h2_announcer.names[0]), "%s", h2_name);
+	h2_hud_announcer_update();
+}
+
 /* a pack string's UTF-8 as the game's characters, without Halo 2's medal
 glyphs (its private-use characters, a font this engine has not) and the
 spaces before the words */

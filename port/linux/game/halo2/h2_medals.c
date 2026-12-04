@@ -232,6 +232,12 @@ void h2_medals_update(void)
 	struct data_iterator iterator;
 	struct player_datum *player;
 
+	/* (the announcer's queued lines, h2_hud.c: each game engine tick) */
+	{
+		void h2_hud_announcer_update(void);
+
+		h2_hud_announcer_update();
+	}
 	if (!h2_medals.counting || !h2_medals_level())
 		return;
 	data_iterator_new(&iterator, player_data);

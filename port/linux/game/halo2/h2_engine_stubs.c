@@ -1028,7 +1028,3 @@ boolean cache_file_is_halo2_level(void)
 /* (source/ai/ai.c) */
 
 
-void game_engine_play_h2_announcement(char const *h2_name)
-{
-	(void)h2_name;
-}
