@@ -43,6 +43,12 @@ HALO_H3_MENU_SCENE=0: none of this. HALO_H3_MENU_SCENE_LOG=1: each mover's place
 #include "bitmaps/bitmap_group.h"
 #include "math/real_math.h"
 #include "objects/objects.h"
+#include "render/render.h"
+#include "physics/collisions.h"
+#include "render/render_cameras.h"
+#include "sound/game_sound.h"
+#include "sound/sound_definitions.h"
+#include "h3_sound.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -56,6 +62,7 @@ HALO_H3_MENU_SCENE=0: none of this. HALO_H3_MENU_SCENE_LOG=1: each mover's place
 #undef realloc
 
 void h3_menu_scene_update(void);
+void h3_menu_scene_draw(void);
 void h3_menu_scene_read(struct h3_cache *cache);
 boolean h3_menu_scene(void);
 short h3_menu_camera_track(float *frame);
@@ -63,6 +70,10 @@ short h3_menu_camera_track(float *frame);
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 
 void h3_menu_scene_update(void)
+{
+}
+
+void h3_menu_scene_draw(void)
 {
 }
 
@@ -510,6 +521,406 @@ void h3_menu_scene_update(void)
 	movers_find();
 	movers_update(now);
 	flashes_update(now);
+	/* (tests: HALO_H3_MENU_TRACK_FILE=path - the camera's track and frame written there ten times a
+	second, for a capture script to name its shots by) */
+	if (getenv("HALO_H3_MENU_TRACK_FILE"))
+	{
+		static unsigned long written;
+
+		if (now - written >= 100)
+		{
+			float frame = 0.0f;
+			short track = h3_menu_camera_track(&frame);
+			FILE *f = fopen(getenv("HALO_H3_MENU_TRACK_FILE"), "w");
+
+			written = now;
+			if (f)
+			{
+				fprintf(f, "%d %04d\n", (int)track, (int)frame);
+				fclose(f);
+			}
+		}
+	}
 }
+
+/* ---------- the storm's lightning and the cruisers' digging beams
+
+The menu's storm (objects\skies\storm\storm_main_menu) throws lightning - its effect
+lightning_bolt_random_main_menu, one particle system of objects\skies\storm\fx\lightning, with the
+sound sound\levels\main_menu\lightning - and the two digging cruisers burn the plain with
+objects\vehicles\cov_cruiser\fx\digging_beam. This engine plays neither kind of effect (Halo 3's
+effe / prt3 / beam tags). STAND-INs, drawn over the finished frame before the interface, while the
+main menu's camera tracks play (not in a lobby: nothing is hidden behind what is near - the bolts
+and beams are far off, over the plain):
+
+- a bolt: every HALO_H3_MENU_LIGHTNING_MIN..MAX seconds (1.5..6), from the storm's cloud to the
+  plain at a random place round the storm's middle (the machine's placement; 500..2400 units
+  out and at least 700 along x from the cliff, 180..320 up to 250 down), a jagged line of a dozen pieces with a fork, flickering for a third
+  of a second; the game's own lightning sound with it (h3_sound.c carries it).
+- a beam: from each digging cruiser (the movers' objects) straight down to the plain, a core
+  and a glow where it lands, wavering.
+
+Nothing of their look is read from the tags (the bolt's bitmap, the beam's energy_braids, their
+colours and timings): stated. HALO_H3_MENU_LIGHTNING=0, HALO_H3_MENU_BEAM=0: none.
+HALO_H3_MENU_LIGHTNING_HOLD=1: a bolt always (stills). */
+
+void platform_contiguous_side_begin(void);
+void platform_contiguous_side_end(void);
+extern struct render_globals render;
+
+enum { H3S_BOLTS = 3, H3S_BOLT_POINTS = 14, H3S_GLOW = 64 };
+
+struct h3s_bolt
+{
+	unsigned long start, length;
+	real_point3d points[H3S_BOLT_POINTS], fork[5];
+	float width;
+};
+
+static struct
+{
+	struct bitmap_data *glow, *line;
+	unsigned long next;
+	unsigned long seed;
+	struct h3s_bolt bolts[H3S_BOLTS];
+	real_point3d storm;
+	boolean storm_known;
+} h3s_sky;
+
+static float sky_random(void)
+{
+	h3s_sky.seed = h3s_sky.seed * 1664525UL + 1013904223UL;
+	return (float)((h3s_sky.seed >> 8) & 0xFFFF) / 65535.0f;
+}
+
+static struct bitmap_data *sky_texture(long width, long height, unsigned char const *bgra)
+{
+	struct bitmap_data *bitmap = malloc(sizeof(*bitmap));
+	boolean made;
+
+	if (!bitmap)
+		return NULL;
+	memset(bitmap, 0, sizeof(*bitmap));
+	bitmap->signature = BITMAP_GROUP_TAG;
+	bitmap->width = (short)width;
+	bitmap->height = (short)height;
+	bitmap->depth = 1;
+	bitmap->format = 11;
+	bitmap->flags = FLAG(0);
+	bitmap->tag_index = NONE;
+	bitmap->cache_block_index = NONE;
+	bitmap->base_address = (void *)bgra;
+	platform_contiguous_side_begin();
+	made = rasterizer_bitmap_new(bitmap) && bitmap->hardware_format;
+	if (made)
+		rasterizer_bitmap_changed(bitmap);
+	platform_contiguous_side_end();
+	bitmap->base_address = NULL;
+	if (!made)
+	{
+		free(bitmap);
+		return NULL;
+	}
+	return bitmap;
+}
+
+static void sky_textures_make(void)
+{
+	static unsigned char glow[4 * H3S_GLOW * H3S_GLOW], line[4 * 16 * 4];
+	long x, y;
+
+	if (h3s_sky.glow)
+		return;
+	for (y = 0; y < H3S_GLOW; y++)
+		for (x = 0; x < H3S_GLOW; x++)
+		{
+			float dx = ((float)x + 0.5f) / H3S_GLOW * 2.0f - 1.0f, dy = ((float)y + 0.5f) / H3S_GLOW * 2.0f - 1.0f;
+			float d = sqrtf(dx * dx + dy * dy), v = d >= 1.0f ? 0.0f : (1.0f - d) * (1.0f - d);
+			unsigned char *t = glow + 4 * (y * H3S_GLOW + x);
+
+			t[0] = t[1] = t[2] = (unsigned char)(v * 255.0f);
+			t[3] = 255;
+		}
+	/* (a line's profile across: soft edges, a bright middle) */
+	for (y = 0; y < 4; y++)
+		for (x = 0; x < 16; x++)
+		{
+			float d = fabsf(((float)x + 0.5f) / 16.0f * 2.0f - 1.0f), v = d >= 1.0f ? 0.0f : (1.0f - d) * (1.0f - d);
+			unsigned char *t = line + 4 * (y * 16 + x);
+
+			t[0] = t[1] = t[2] = (unsigned char)(v * 255.0f);
+			t[3] = 255;
+		}
+	h3s_sky.glow = sky_texture(H3S_GLOW, H3S_GLOW, glow);
+	h3s_sky.line = sky_texture(16, 4, line);
+}
+
+/* a world point on the screen (FALSE: behind the camera) */
+static boolean sky_project(real_point3d const *world, float *x, float *y)
+{
+	real_point3d view;
+	float inverse, sx, sy;
+
+	if (!render.frustum.projection_valid)
+		return FALSE;
+	matrix4x3_transform_point(&render.frustum.world_to_view, world, &view);
+	if (view.z > -1.0f)
+		return FALSE;
+	inverse = -1.0f / view.z;
+	sx = (render.frustum.projection_matrix[0][0] * view.x + render.frustum.projection_matrix[2][0] * view.z) * inverse;
+	sy = -(render.frustum.projection_matrix[1][1] * view.y + render.frustum.projection_matrix[2][1] * view.z) * inverse;
+	*x = (float)(render.camera.viewport_bounds.x1 - render.camera.viewport_bounds.x0) * (sx + 1.0f) * 0.5f;
+	*y = (float)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0) * (sy + 1.0f) * 0.5f;
+	return TRUE;
+}
+
+/* whether what is near the camera - the cliff, the tether's wreck: the level's own collision,
+within 80 units - stands before a far point (these are drawn over the finished frame) */
+static boolean sky_hidden(real_point3d const *world)
+{
+	struct collision_result collision;
+	real_point3d from = render.camera.position;
+	real_vector3d to;
+	float length;
+
+	to.i = world->x - from.x;
+	to.j = world->y - from.y;
+	to.k = world->z - from.z;
+	length = sqrtf(to.i * to.i + to.j * to.j + to.k * to.k);
+	if (length > 80.0f)
+	{
+		to.i *= 80.0f / length;
+		to.j *= 80.0f / length;
+		to.k *= 80.0f / length;
+	}
+	return collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &from, &to, NONE,
+		&collision);
+}
+
+static void sky_quad(struct bitmap_data *bitmap, float const *xs, float const *ys, pixel32 color)
+{
+	struct dynamic_screen_vertex vertices[4];
+	struct rasterizer_dynamic_screen_geometry_parameters parameters;
+	short k;
+
+	for (k = 0; k < 4; k++)
+	{
+		vertices[k].position.x = xs[k];
+		vertices[k].position.y = ys[k];
+		vertices[k].texture_coordinates.x = k == 1 || k == 2 ? 1.0f : 0.0f;
+		vertices[k].texture_coordinates.y = k >= 2 ? 1.0f : 0.0f;
+		vertices[k].color = color;
+	}
+	csmemset(&parameters, 0, sizeof(parameters));
+	parameters.map_texture_scale[0].i = parameters.map_texture_scale[0].j = 1.0f;
+	parameters.map_scale[0].i = parameters.map_scale[0].j = 1.0f;
+	parameters.framebuffer_blend_function = 3; /* (added) */
+	parameters.map[0] = bitmap;
+	rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
+}
+
+static pixel32 sky_color(float r, float g, float b, float strength)
+{
+	float c[3] = { r * strength, g * strength, b * strength };
+	pixel32 out = 0xFF;
+	int k;
+
+	for (k = 0; k < 3; k++)
+		out = (out << 8) | (pixel32)((c[k] < 0.0f ? 0.0f : c[k] > 1.0f ? 1.0f : c[k]) * 255.0f + 0.5f);
+	return out;
+}
+
+/* a line between two world points, width pixels wide at each end */
+static void sky_line(real_point3d const *a, real_point3d const *b, float width_a, float width_b, pixel32 color)
+{
+	float ax, ay, bx, by, nx, ny, length, xs[4], ys[4];
+
+	if (!h3s_sky.line || !sky_project(a, &ax, &ay) || !sky_project(b, &bx, &by) || sky_hidden(a) || sky_hidden(b))
+		return;
+	nx = -(by - ay);
+	ny = bx - ax;
+	length = sqrtf(nx * nx + ny * ny);
+	if (length < 0.01f || length > 4000.0f)
+		return;
+	nx /= length;
+	ny /= length;
+	/* (wound as the interface's quads are - left top, right top, right bottom, left bottom on the
+	screen: the other way round is culled) */
+	xs[0] = ax + nx * width_a, ys[0] = ay + ny * width_a;
+	xs[1] = ax - nx * width_a, ys[1] = ay - ny * width_a;
+	xs[2] = bx - nx * width_b, ys[2] = by - ny * width_b;
+	xs[3] = bx + nx * width_b, ys[3] = by + ny * width_b;
+	sky_quad(h3s_sky.line, xs, ys, color);
+}
+
+static void sky_glow(real_point3d const *at, float radius, pixel32 color)
+{
+	float x, y, xs[4], ys[4];
+
+	if (!h3s_sky.glow || !sky_project(at, &x, &y) || sky_hidden(at))
+		return;
+	xs[0] = xs[3] = x - radius;
+	xs[1] = xs[2] = x + radius;
+	ys[0] = ys[1] = y - radius;
+	ys[2] = ys[3] = y + radius;
+	sky_quad(h3s_sky.glow, xs, ys, color);
+}
+
+static void bolt_new(struct h3s_bolt *bolt, unsigned long now)
+{
+	float angle = sky_random() * 6.2831853f, reach = 500.0f + 1900.0f * sky_random();
+	float top = 180.0f + 140.0f * sky_random(), bottom = -250.0f, wander = 0.035f * (top - bottom);
+	float x = h3s_sky.storm.x + reach * cosf(angle), y = h3s_sky.storm.y + reach * sinf(angle), fx, fy;
+	short k, from;
+	long tag;
+
+	/* (in front of the camera rather than behind it: the storm lies along +x from the cliff) */
+	if (x < 700.0f)
+		x = 700.0f + 1500.0f * sky_random();
+	bolt->start = now;
+	bolt->length = 220 + (unsigned long)(260.0f * sky_random());
+	bolt->width = 1.2f + 1.3f * sky_random();
+	for (k = 0; k < H3S_BOLT_POINTS; k++)
+	{
+		float t = (float)k / (float)(H3S_BOLT_POINTS - 1);
+
+		bolt->points[k].x = x + (k ? wander * (sky_random() - 0.5f) * 2.0f : 0.0f);
+		bolt->points[k].y = y + (k ? wander * (sky_random() - 0.5f) * 2.0f : 0.0f);
+		bolt->points[k].z = top + (bottom - top) * t;
+		x = bolt->points[k].x;
+		y = bolt->points[k].y;
+	}
+	from = (short)(3 + (short)(sky_random() * 5.0f));
+	fx = bolt->points[from].x;
+	fy = bolt->points[from].y;
+	for (k = 0; k < 5; k++)
+	{
+		bolt->fork[k].x = fx;
+		bolt->fork[k].y = fy;
+		bolt->fork[k].z = bolt->points[from].z - (float)k * 0.045f * (top - bottom);
+		fx += wander * (0.6f + sky_random());
+		fy += wander * (sky_random() - 0.3f) * 2.0f;
+	}
+	if ((tag = tag_loaded(SOUND_DEFINITION_TAG, H3_MENU_SOUND_LIGHTNING)) != NONE &&
+		!(getenv("HALO_H3_MENU_LIGHTNING_SOUND") && !atoi(getenv("HALO_H3_MENU_LIGHTNING_SOUND"))))
+	{
+		scripted_sound_new(tag, NONE, getenv("HALO_H3_MENU_LIGHTNING_GAIN") ? (float)atof(getenv("HALO_H3_MENU_LIGHTNING_GAIN")) : 0.6f);
+	}
+	if (scene_log())
+		platform_log("h3 menu scene: lightning at %.0f %.0f, %.0f down to %.0f, %lu ms", bolt->points[0].x, bolt->points[0].y, top, bottom, bolt->length);
+}
+
+void h3_menu_scene_draw(void)
+{
+	static int lightning = -1, beam = -1, hold;
+	static float least, most;
+	unsigned long now = system_milliseconds();
+	float frame;
+	short k, n;
+
+	if (lightning < 0)
+	{
+		lightning = !(getenv("HALO_H3_MENU_LIGHTNING") && !atoi(getenv("HALO_H3_MENU_LIGHTNING")));
+		beam = !(getenv("HALO_H3_MENU_BEAM") && !atoi(getenv("HALO_H3_MENU_BEAM")));
+		hold = getenv("HALO_H3_MENU_LIGHTNING_HOLD") && atoi(getenv("HALO_H3_MENU_LIGHTNING_HOLD"));
+		least = getenv("HALO_H3_MENU_LIGHTNING_MIN") ? (float)atof(getenv("HALO_H3_MENU_LIGHTNING_MIN")) : 1.5f;
+		most = getenv("HALO_H3_MENU_LIGHTNING_MAX") ? (float)atof(getenv("HALO_H3_MENU_LIGHTNING_MAX")) : 6.0f;
+		h3s_sky.seed = now | 1;
+	}
+	if (getenv("HALO_H3_MENU_SCENE") && !atoi(getenv("HALO_H3_MENU_SCENE")))
+		return;
+	if (!h3s.read || !h3_menu_scene() || h3_menu_camera_track(&frame) == NONE)
+		return;
+	sky_textures_make();
+	if (!h3s_sky.storm_known)
+	{
+		/* (the storm machine's placement, read on the owner's disc) */
+		h3s_sky.storm.x = 500.0f, h3s_sky.storm.y = -49.7f, h3s_sky.storm.z = -122.2f;
+		h3s_sky.storm_known = TRUE;
+	}
+	if (lightning)
+	{
+		if (!h3s_sky.next)
+			h3s_sky.next = now + 800;
+		if ((long)(now - h3s_sky.next) >= 0 || hold)
+		{
+			for (k = 0; k < H3S_BOLTS; k++)
+			{
+				if (!h3s_sky.bolts[k].length || now - h3s_sky.bolts[k].start > h3s_sky.bolts[k].length)
+				{
+					if (!hold || !h3s_sky.bolts[k].length)
+						bolt_new(&h3s_sky.bolts[k], now);
+					else
+						h3s_sky.bolts[k].start = now;
+					break;
+				}
+			}
+			h3s_sky.next = now + (unsigned long)(1000.0f * (least + (most - least) * sky_random()));
+		}
+		for (k = 0; k < H3S_BOLTS; k++)
+		{
+			struct h3s_bolt const *bolt = &h3s_sky.bolts[k];
+			float t, strength;
+			pixel32 core, halo;
+
+			if (!bolt->length || now - bolt->start > bolt->length)
+				continue;
+			t = (float)(now - bolt->start) / (float)bolt->length;
+			/* (two strokes and a fade) */
+			strength = hold ? 1.0f : t < 0.15f ? 1.0f : t < 0.3f ? 0.35f : t < 0.45f ? 0.9f : (1.0f - t) / 0.55f * 0.7f;
+			core = sky_color(0.80f, 0.88f, 1.0f, strength);
+			halo = sky_color(0.25f, 0.38f, 0.75f, strength * 0.6f);
+			for (n = 0; n + 1 < H3S_BOLT_POINTS; n++)
+			{
+				sky_line(&bolt->points[n], &bolt->points[n + 1], bolt->width * 4.0f, bolt->width * 4.0f, halo);
+				sky_line(&bolt->points[n], &bolt->points[n + 1], bolt->width, bolt->width, core);
+			}
+			for (n = 0; n + 1 < 5; n++)
+				sky_line(&bolt->fork[n], &bolt->fork[n + 1], bolt->width * 0.7f, bolt->width * 0.5f, core);
+			sky_glow(&bolt->points[0], 34.0f, sky_color(0.30f, 0.40f, 0.75f, strength * 0.35f));
+			sky_glow(&bolt->points[H3S_BOLT_POINTS - 1], 12.0f, sky_color(0.6f, 0.7f, 1.0f, strength * 0.7f));
+		}
+	}
+	if (beam)
+	{
+		short m;
+
+		for (m = 0; m < H3S_MOVERS; m++)
+		{
+			struct h3s_mover const *mover = &h3s.movers[m];
+			struct object_datum *object;
+			real_point3d top, bottom, middle;
+			float waver = 0.85f + 0.15f * sinf((float)now * 0.021f + (float)m * 1.7f) * sinf((float)now * 0.0043f);
+			float width = getenv("HALO_H3_MENU_BEAM_WIDTH") ? (float)atof(getenv("HALO_H3_MENU_BEAM_WIDTH")) : 2.2f;
+
+			if (mover->with_camera || mover->object_index == NONE || !(object = object_try_and_get(mover->object_index)))
+				continue;
+			top = object->object.position;
+			top.z -= 30.0f;
+			bottom = top;
+			bottom.z = -265.0f;
+			middle = top;
+			middle.z = 0.5f * (top.z + bottom.z);
+			{
+				short piece;
+
+				for (piece = 0; piece < 8; piece++)
+				{
+					real_point3d a = top, b = top;
+					float ta = (float)piece / 8.0f, tb = (float)(piece + 1) / 8.0f;
+
+					a.z = top.z + (bottom.z - top.z) * ta;
+					b.z = top.z + (bottom.z - top.z) * tb;
+					sky_line(&a, &b, width * (3.5f + 1.5f * ta), width * (3.5f + 1.5f * tb), sky_color(0.25f, 0.40f, 0.85f, 0.55f * waver));
+					sky_line(&a, &b, width * (0.8f + 0.6f * ta), width * (0.8f + 0.6f * tb), sky_color(0.85f, 0.92f, 1.0f, waver));
+				}
+			}
+			sky_glow(&bottom, 34.0f * waver, sky_color(0.55f, 0.70f, 1.0f, 0.9f * waver));
+			sky_glow(&bottom, 10.0f, sky_color(1.0f, 1.0f, 1.0f, waver));
+			(void)middle;
+		}
+	}
+}
+
 
 #endif

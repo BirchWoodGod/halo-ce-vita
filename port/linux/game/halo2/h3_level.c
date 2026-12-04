@@ -420,6 +420,7 @@ struct bitmap
 	short armor;                 /* (product option 110, the player's: its h3_menu_armors record + 1) */
 	short flash;                 /* (product option 103 on the main menu: its h3_menu_flashes record + 1 - made again as it flashes) */
 	float product_tint[3];       /* (product options 100, 101: a halogram's self-illumination) its colour times its intensity */
+	float product_light[3];      /* (the main menu's storm: a blended albedo product made in this light; 0 0 0: as it is) */
 	boolean sky_illum;           /* (ODST) a sky layer drawn by its self-illumination alone: held, then its light times illum_gain through the sky's atmosphere at the sky's exposure (sky_haze_write) */
 	boolean sky_lit;             /* (ODST) a blended sky layer's albedo made one map: held, then lit by the sky atmosphere's sun (sky_haze_write) */
 	boolean sky_illum_added;     /* (sky_illum) an additive layer: no inscatter */
@@ -4330,6 +4331,27 @@ flash_done:
 			HALO_ODST_CLOUD_SUN=0: as before) */
 			if (h3_odst && strstr(h3_cache_tag_name(cache, tag), "\\sky\\") && env_float("HALO_ODST_CLOUD_SUN", 1.0f) != 0.0f)
 				build->bitmaps[product].sky_lit = TRUE;
+			/* (the main menu's storm - the hurricane over the Ark's portal, its rings' albedo alpha-
+			blended - and the Ark's clouds (clouds_ark): lit in Halo 3, drawn here unlit - the storm a
+			pale lid over the sky, the Ark's clouds a white blob under the camera (the "bright
+			cloud" no 360 capture shows: their albedo_color is 0.2 0.2 0.23, which the one-map
+			albedo left out). Their maps made times their albedo_color, in the menu's light at the
+			sky's exposure - as the other blended props above - times HALO_H3_MENU_STORM_LIGHT (1;
+			0: unlit, as before) */
+			if (build->menu_level && blend_mode == 3 && (!strncmp(name, "storm_", 6) || !strcmp(name, "clouds_ark")) &&
+				env_float("HALO_H3_MENU_STORM_LIGHT", 1.0f) > 0.0f)
+			{
+				static float const light[3] = { 0.83f, 0.70f, 0.55f };
+				float exposure = (h3_frame_enabled() ? env_float("HALO_H3_SKY_BAKE", 0.5f) : 1.0f) * env_float("HALO_H3_MENU_STORM_LIGHT", 1.0f);
+				float albedo[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+				int c;
+
+				if (template_option(build, template_tag, 0) == 0)
+					shader_constant(build, postprocess, template_tag, "albedo_color", albedo);
+				for (c = 0; c < 3; c++)
+					build->bitmaps[product].product_light[c] = light[c] * exposure * albedo[c];
+				platform_log("h3 level: %s: its one-map albedo made in the menu's light, albedo color %.2f %.2f %.2f", name, albedo[0], albedo[1], albedo[2]);
+			}
 		}
 	}
 	/* (h3/glow) an opaque material's self-illumination, which this engine
@@ -4454,6 +4476,15 @@ flash_done:
 		if (shader_constant(build, postprocess, template_tag, "diffuse_coefficient", diffuse) && diffuse[0] >= 0.0f)
 			for (k = 0; k < 3; k++)
 				tint[k] *= diffuse[0];
+		/* (the main menu's Ark - ark_dome_cheap, the portal's dome that fills the plain under the
+		cliff: a single lobe phong metal under a per-pixel environment map, its own sky cube
+		(ark_cheap_sky_cubemap): in Halo 3 it shines with the sky - the 360's captures show the
+		plain as bright as the sky over it (27 41 73 under 19 30 58). Here its diffuse half alone:
+		a dark sea, 12 18 35. Its map times HALO_H3_MENU_ARK_LIGHT (3.3; 1: as before) - a
+		STAND-IN for the reflection this engine's opaque shader does not draw) */
+		if (build->menu_level && !strcmp(name, "ark_dome_cheap"))
+			for (k = 0; k < 3; k++)
+				tint[k] *= env_float("HALO_H3_MENU_ARK_LIGHT", 3.3f);
 		/* (the main menu's lobby characters: their armour takes the player's colours in Halo 3
 		(its change colours); undyed here they were white - bright light blue through the menu's
 		screen effect where the references' Spartans are dark. Made in the player's colour, the
@@ -10390,6 +10421,15 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 		for (k = 0; k < 3; k++)
 			lit[k] = build->fake_light_count > 0 && env_float("HALO_H3_SKY_FAKE_LIGHT", 1.0f) != 0.0f ?
 				(float)(build->fake_light_sum[k] / build->fake_light_count) * menu_sun_of(build) : 1.0f;
+		/* (the main menu's plain - desert_mountains, the sky model's ground out to the horizon: through
+		the atmosphere's extinction with next to no inscatter it came out half as bright as the sky
+		over it (12 18 35 under the menu's filter against a sky of 23 31 56), a dark sea; the 360's
+		captures show the plain as bright as the sky or brighter (27 41 73 under 19 30 58). Its
+		light times HALO_H3_MENU_PLAIN_LIGHT (3; 1: as before) - a STAND-IN for the haze's light
+		over that distance) */
+		if (build->menu_level && !b->tint_key && !b->cloud && !b->sky_illum && !b->sky_lit)
+			for (k = 0; k < 3; k++)
+				lit[k] *= env_float("HALO_H3_MENU_PLAIN_LIGHT", 3.0f);
 		platform_log("h3 level: sky haze %s: extinction %.2f %.2f %.2f, inscatter %.2f %.2f %.2f (%.0f vertices%s)", b->path, extinction[0],
 			extinction[1], extinction[2], inscatter[0], inscatter[1], inscatter[2], b->haze_sum[6],
 			b->cloud ? b->haze_coloured ? ", a cloud by its vertices' colours" : ", a cloud brightened" : "");
@@ -11666,6 +11706,9 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 				for (k = 0; k < 3; k++)
 					o[k] = c[k] * d[k] * m;
 				o[3] = c[3] * d[3];
+				if (b->product_light[0] > 0.0f)
+					for (k = 0; k < 3; k++)
+						o[k] *= b->product_light[k];
 				break;
 			}
 			for (k = 0; k < 3; k++)
@@ -12877,7 +12920,11 @@ H3_ALIGN static void props_find(struct build *build)
 				continue;
 			object = h3_cache_reference(cache, palette + 0x10 * index);
 			if (!h3_cache_tag_get(cache, object, &t) || !h3_cache_tag_get(cache, h3_cache_reference(cache, t.address + 0x34), &h))
+			{
+				if (getenv("HALO_H3_PROP_LOG"))
+					platform_log("h3 level: prop placement %lx[%ld]: no object or model of it", blocks[b].placements, i);
 				continue;
+			}
 			if (blocks[b].placements == H3_SCNR_EQUIPMENT)
 			{
 				char const *path = h3_cache_tag_name(cache, object);
@@ -12902,7 +12949,11 @@ H3_ALIGN static void props_find(struct build *build)
 				struct prop *grown;
 
 				if (!prop_wanted(build, object, model))
+				{
+					if (getenv("HALO_H3_PROP_LOG"))
+						platform_log("h3 level: prop placement %lx[%ld]: not wanted (model %s)", blocks[b].placements, i, h3_cache_tag_name(cache, model));
 					continue;
+				}
 				grown = realloc(build->props, (build->prop_count + 1) * sizeof(*grown));
 				if (!grown)
 					continue;
@@ -13150,6 +13201,16 @@ H3_ALIGN static boolean prop_model(struct build *build, struct prop *prop, float
 		out: a STAND-IN. HALO_H3_EARTH_CORE=1: drawn) */
 		if (shaders[i] != NONE && build->menu_level && !strcmp(tag_short_name(build->shaders[shaders[i]].path), "earth_core") &&
 			env_float("HALO_H3_EARTH_CORE", 2.0f) == 0.0f)
+			shaders[i] = NONE;
+		/* (the main menu's storm's wall, storm_thickness: alpha-blended with a 3-channel
+		self-illumination of black channels - as this engine's transparent shader draws it, one
+		flat pale lid over the whole sky that hides the storm's rings. Left out - a STAND-IN: its
+		own look is not made. HALO_H3_MENU_STORM_WALL=1: drawn) */
+		if (shaders[i] != NONE && build->menu_level && !strcmp(tag_short_name(build->shaders[shaders[i]].path), "storm_thickness") &&
+			env_float("HALO_H3_MENU_STORM_WALL", 0.0f) == 0.0f)
+			shaders[i] = NONE;
+		/* (tests: HALO_H3_SKIP=names - a prop's materials of those names left out, as the sky's) */
+		if (shaders[i] != NONE && getenv("HALO_H3_SKIP") && strstr(getenv("HALO_H3_SKIP"), tag_short_name(build->shaders[shaders[i]].path)))
 			shaders[i] = NONE;
 		if (shaders[i] == NONE && getenv("HALO_H3_PROP_LOG"))
 			platform_log("h3 level: prop %s: material %ld %s: no shader", prop->name, i,
@@ -13659,6 +13720,13 @@ H3_ALIGN static void gear_find(struct build *build)
 
 	memset(&build->gear, 0, sizeof(build->gear));
 	build->gear.model_index = NONE;
+	/* (the main menu's storm - the machine objects\skies\storm\storm_main_menu over the Ark's portal,
+	type 2 as a gear is: taken for the level's gear it was left out of the props, and a level made
+	in parts (the menu's two BSPs) makes no gear object - so the storm was never there. On the
+	menu's level no gear: the storm is a prop, placed as the scenario places it; h3_menu_scene.c
+	turns it. HALO_H3_MENU_STORM=0: as before, none) */
+	if (build->menu_level && env_float("HALO_H3_MENU_STORM", 1.0f) != 0.0f)
+		return;
 	if (getenv("HALO_H3_NO_GEARS") ||
 		!h3_cache_block(cache, build->scenario + H3_SCNR(H3_SCNR_MACHINES), 0x88, &count, &machines) ||
 		!h3_cache_block(cache, build->scenario + H3_SCNR(H3_SCNR_MACHINE_PALETTE), 0x10, &palette_count, &palette))
@@ -16158,6 +16226,10 @@ H3_ALIGN static boolean level_gather(struct build *build)
 			for (k = 0; k < 12; k++)
 				build->instances[i].matrix[k] = readf(instance + 4 + 4 * k);
 			build->instances[i].matrix[12] = readf(instance);
+			if (getenv("HALO_H3_INSTANCE_LOG"))
+				platform_log("h3 level: instance %ld: definition %d at %.1f %.1f %.1f scale %.2f size %.1f", i, (int)build->instances[i].definition,
+					build->instances[i].matrix[9], build->instances[i].matrix[10], build->instances[i].matrix[11], build->instances[i].matrix[12],
+					order[i].size);
 		}
 		else
 			build->instances[i].definition = NONE;
@@ -16377,6 +16449,21 @@ H3_ALIGN static boolean level_gather(struct build *build)
 						page = &patch;
 				}
 			}
+		}
+		/* (the main menu's instances - the space tether's wreck by the road, tether_cheap: they have
+		no lighting of their own in the fake lightmap and took the neutral patch, as bright as the
+		lit plain behind - a pale shape lost against the sky under the menu's blue filter, where a
+		360 shows the wreck dark against the plain with its edges glinting. Their patch times
+		HALO_H3_MENU_WRECK_LIGHT (0.4; 1: as before) - a STAND-IN: Halo 3 lights them by the fake
+		lightmap's light field and a single lobe phong highlight, neither made here) */
+		if (build->menu_level && page == page_neutral(build) && env_float("HALO_H3_MENU_WRECK_LIGHT", 0.4f) != 1.0f)
+		{
+			float light[3];
+
+			light[0] = light[1] = light[2] = env_float("HALO_H3_NEUTRAL_LIGHT", 0.7f) * env_float("HALO_H3_MENU_WRECK_LIGHT", 0.4f);
+			patch = patch_place(build, light);
+			if (patch.atlas != NONE)
+				page = &patch;
 		}
 		/* (per-pixel, sharing the atlas: its own coordinates, the Lbsp's list's) */
 		{

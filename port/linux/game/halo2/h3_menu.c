@@ -100,6 +100,7 @@ short h3_outside_objects_find(long *result, short maximum, boolean (*unmarked)(l
 boolean halo3_mode_active(void);
 /* (h3_menu_scene.c: the scene's life - its explosions, banshees and cruisers) */
 void h3_menu_scene_update(void);
+void h3_menu_scene_draw(void);
 void h3_menu_scene_read(struct h3_cache *cache);
 short h3_menu_camera_track(float *frame);
 const char *platform_folder(enum port_folder folder);
@@ -5819,6 +5820,8 @@ int h3_menu_draw(void)
 	h3m_view_height = height;
 	screen = h3m.stack[h3m.depth - 1];
 	extra_reset();
+	/* (the scene's lightning and digging beams, under the interface: h3_menu_scene.c) */
+	h3_menu_scene_draw();
 	{
 		unsigned long now = ui_now();
 		short top = (short)(h3m.depth - 1), k;
