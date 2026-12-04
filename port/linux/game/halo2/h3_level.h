@@ -203,4 +203,9 @@ void h3_menu_appearance_set(struct h3_menu_appearance const *appearance);
 long h3_menu_appearance_permutation_count(long species, long region);
 char const *h3_menu_appearance_permutation_name(long species, long region, long index);
 
+/* the campaign tells the front end a mission is under way (its name as in levels\solo: "030_outskirts";
+the difficulty 0..3): kept with Halo 3's profile, the main menu then shows RESUME SOLO GAME, which
+starts that mission at that difficulty. Call it when a mission starts or a checkpoint is taken. */
+void h3_menu_campaign_saved(char const *mission, short difficulty);
+
 #endif

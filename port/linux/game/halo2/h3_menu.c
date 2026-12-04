@@ -77,6 +77,7 @@ this front end alone, never to this engine's menus or its Guide).
 #include "saved games/player_profile.h"
 #include "h3_font.h"
 #include "h3_frame.h"
+#include "../../src/port_folders.h"
 #include "sound/game_sound.h"
 #include "sound/sound_definitions.h"
 #include "camera/director.h"
@@ -101,8 +102,11 @@ boolean halo3_mode_active(void);
 void h3_menu_scene_update(void);
 void h3_menu_scene_read(struct h3_cache *cache);
 short h3_menu_camera_track(float *frame);
+const char *platform_folder(enum port_folder folder);
 
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+
+void h3_menu_campaign_saved(char const *mission, short difficulty) { (void)mission; (void)difficulty; }
 
 short h3_outside_objects_find(long *result, short maximum, boolean (*unmarked)(long object_index), boolean (*mark)(long object_index))
 {
@@ -206,6 +210,10 @@ enum
 	/* (the game controls' BUTTON LAYOUT and STICK LAYOUT: the controller's picture and its labels) */
 	_h3m_screen_settings_button,
 	_h3m_screen_settings_stick,
+	/* (the appearance pane's ARMOR, COLORS and EMBLEM: the player's look, kept with the profile) */
+	_h3m_screen_settings_model,
+	_h3m_screen_settings_colors,
+	_h3m_screen_settings_emblem,
 	NUMBER_OF_H3M_SCREENS
 };
 
@@ -229,6 +237,9 @@ static char const *const h3m_screen_tags[NUMBER_OF_H3M_SCREENS] =
 	"ui\\halox\\pregame_lobby\\pregame_lobby_matchmaking",
 	"ui\\halox\\start_menu\\panes\\settings_controls_button\\start_menu_settings_controls_button",
 	"ui\\halox\\start_menu\\panes\\settings_controls_thumbstick\\start_menu_settings_controls_thumbstick",
+	"ui\\halox\\start_menu\\panes\\settings_appearance_model\\start_menu_settings_appearance_model",
+	"ui\\halox\\start_menu\\panes\\settings_appearance_colors\\start_menu_settings_appearance_colors",
+	"ui\\halox\\start_menu\\panes\\settings_appearance_emblem\\start_menu_settings_appearance_emblem",
 };
 
 /* the settings pane's sidebar (its datasource sidebar_items: each row's name, its description's) */
@@ -266,7 +277,22 @@ enum
 {
 	H3M_PANES = 5,
 	H3M_PANE_ROWS = 8,
+	/* (the panes with rows of their own: the five and the appearance's ARMOR, COLORS, EMBLEM) */
+	H3M_PANE_SLOTS = 8,
+	_h3m_slot_settings = 0, _h3m_slot_controls, _h3m_slot_appearance, _h3m_slot_voice, _h3m_slot_display,
+	_h3m_slot_model, _h3m_slot_colors, _h3m_slot_emblem,
+	H3M_MAXIMUM_OPTIONS = 96,
 };
+
+/* a pane's slot (its rows' texts, values and spinners), NONE if not one with rows */
+static short pane_slot(short screen)
+{
+	if (screen >= _h3m_screen_settings && screen < _h3m_screen_settings + H3M_PANES)
+		return (short)(screen - _h3m_screen_settings);
+	if (screen >= _h3m_screen_settings_model && screen <= _h3m_screen_settings_emblem)
+		return (short)(_h3m_slot_model + screen - _h3m_screen_settings_model);
+	return NONE;
+}
 
 /* each sub-pane's rows' values as a new profile has them (the strings' names in the pane's own
 strings; NULL: a row without one). This port keeps none of Halo 3's settings: the defaults are
@@ -297,19 +323,19 @@ static char const *const (*pane_rows(short screen, short *count))[2]
 
 /* each screen's group shown of those initially hidden (group flag 3), and its legend (bkey) */
 static char const *const h3m_screen_groups[NUMBER_OF_H3M_SCREENS] = { NULL, NULL, NULL, NULL, "gametype_image", "map_image", "*", "*", "*",
-	"*", "*", NULL, NULL, NULL, NULL, NULL, "*", "*" };
+	"*", "*", NULL, NULL, NULL, NULL, NULL, "*", "*", "*", "*", "*" };
 static char const *const h3m_screen_legends[NUMBER_OF_H3M_SCREENS] =
 {
 	"main_menu_online", "a_select_b_back", "a_select_b_back", "pregame_lobby_offline", "a_select_b_cancel", "a_select_b_cancel",
 	"a_select_b_back", "a_select_b_done", "a_select_b_done", "a_select_b_done", "a_select_b_done", NULL,
 	"pregame_lobby_offline", "pregame_lobby_offline", "pregame_lobby_offline", "pregame_lobby_offline",
-	"a_confirm_b_cancel", "a_confirm_b_cancel",
+	"a_confirm_b_cancel", "a_confirm_b_cancel", "a_select_b_done", "a_select_b_done", "a_select_b_done",
 };
 
 /* (a lobby: its header, status, roster and the scene's screen effect) */
 /* (a screen drawn over the one under it, which stays: the lobbies' selections) */
 #define H3M_IS_PANE(s) (((s) >= _h3m_screen_settings && (s) < _h3m_screen_settings + H3M_PANES) || (s) == _h3m_screen_settings_button || \
-	(s) == _h3m_screen_settings_stick)
+	(s) == _h3m_screen_settings_stick || ((s) >= _h3m_screen_settings_model && (s) <= _h3m_screen_settings_emblem))
 #define H3M_IS_OVERLAY(s) ((s) == _h3m_screen_selection || (s) == _h3m_screen_selection_map || (s) == _h3m_screen_difficulty || \
 	(s) == _h3m_screen_level)
 #define H3M_IS_LOBBY(s) ((s) == _h3m_screen_lobby || (s) == _h3m_screen_lobby_forge || (s) == _h3m_screen_lobby_theater || \
@@ -322,6 +348,8 @@ enum
 	_h3m_accept,
 	_h3m_back,
 	_h3m_start,
+	_h3m_left,
+	_h3m_right,
 	NUMBER_OF_H3M_INPUTS
 };
 
@@ -390,6 +418,10 @@ struct h3m_texture
 	/* (the first sequence's sprites: the difficulty sheet's four) */
 	short frame_count;
 	float frames[8][4];
+	/* (which of the tag's images this is - 0 its first -, and each sprite's image: the stick
+	layout's sheet is five pictures, a sprite each) */
+	long image;
+	short frame_images[8];
 };
 
 struct h3m_bitmap
@@ -460,13 +492,16 @@ struct h3m_keys
 	short count;
 	boolean loop;
 	long time[H3M_MAXIMUM_KEYS];
-	float value[H3M_MAXIMUM_KEYS][4];
+	float value[H3M_MAXIMUM_KEYS][6];
 };
 
+/* (its scale keys: the origin's kind - 0 the point given, 1 the middle, 2..5 an edge's middle, 6..9
+a corner -, the point, the factors; its rotation keys: the origin likewise, degrees; its sprite
+keys: sequence and frame, held till the next key) */
 struct h3m_animation
 {
 	long tag;
-	struct h3m_keys color, position;
+	struct h3m_keys color, position, scale, rotation, sprite;
 };
 
 /* a widget's animation collection (wacd): ambient focused, unfocused, transition in */
@@ -543,9 +578,19 @@ static struct
 	wchar_t map_names[NUMBEROF(h3m_maps)][48];
 	wchar_t map_descriptions[NUMBEROF(h3m_maps)][128];
 	wchar_t main_texts[NUMBEROF(h3m_main_items)][32];
-	wchar_t settings_texts[H3M_PANES][H3M_PANE_ROWS][48];
-	wchar_t settings_descriptions[H3M_PANES][H3M_PANE_ROWS][H3M_TEXT];
-	wchar_t settings_values[H3M_PANES][H3M_PANE_ROWS][48];
+	wchar_t settings_texts[H3M_PANE_SLOTS][H3M_PANE_ROWS][48];
+	wchar_t settings_descriptions[H3M_PANE_SLOTS][H3M_PANE_ROWS][H3M_TEXT];
+	wchar_t settings_values[H3M_PANE_SLOTS][H3M_PANE_ROWS][48];
+	/* a row's value being changed (A on it: its options between the spinner's arrows; A again
+	keeps it, B takes back the one before), when it last changed and which way (the arrow's blink) */
+	boolean editing;
+	short edit_before, edit_direction;
+	unsigned long edit_at;
+	/* (the spinner's arrows: ui\halox\start_menu\panes\common\spinner\left_arrow, right_arrow) */
+	long arrow_tags[2];
+	/* (the profile's colours: matg's 30, 0xRRGGBB) */
+	unsigned long profile_colors[32];
+	long profile_color_count;
 	wchar_t settings_layouts[2][48];
 	boolean held[NUMBER_OF_H3M_INPUTS];
 	unsigned long next_repeat[NUMBER_OF_H3M_INPUTS];
@@ -584,6 +629,52 @@ static struct
 } h3m_roster;
 
 extern unsigned long halo_map_generation;
+
+/* a settings row's options - its spinner's datasource (dsrc): each one's name and description,
+the map's own strings (kept in h3m.string_data); an armour part's also its permutation's name */
+struct h3m_option
+{
+	char const *name, *description;
+	char key[24];
+};
+
+struct h3m_spinner
+{
+	short count;
+	struct h3m_option options[H3M_MAXIMUM_OPTIONS];
+};
+
+static struct h3m_spinner h3m_spinners[H3M_PANE_SLOTS][H3M_PANE_ROWS];
+/* (the armour parts of each species: head, left shoulder, right shoulder, body) */
+static struct h3m_spinner h3m_armor[2][4];
+
+/* Halo 3's own settings and the player's look, kept beside the engine's profile (its folder's
+halo3_profile.txt; with no profile, the save root's private folder's): each pane's rows' chosen
+options, the armour of each species, and the campaign's last mission started (RESUME SOLO GAME) */
+static struct
+{
+	boolean read, appearance_chosen, solo_saved;
+	short options[H3M_PANE_SLOTS][H3M_PANE_ROWS];
+	short armor[2][4];
+	char service_tag[8];
+	char solo_mission[32];
+	short solo_difficulty;
+} h3p;
+
+/* (a widget's scale, rotation and sprite of the moment: widget_state's, taken by the next bitmap drawn) */
+static struct
+{
+	boolean scale, rotate;
+	short scale_origin, rotate_origin;
+	float scale_point[2], factor[2], rotate_point[2], angle;
+	short sprite_sequence, sprite_frame;
+} h3m_extra;
+
+static void extra_reset(void)
+{
+	memset(&h3m_extra, 0, sizeof(h3m_extra));
+	h3m_extra.sprite_sequence = h3m_extra.sprite_frame = NONE;
+}
 
 /* ---------- private code: the map file itself (its strings, its camera points) */
 
@@ -1430,6 +1521,40 @@ static void keys_read(struct h3_cache *cache, long tag, unsigned long size, shor
 	}
 }
 
+/* a scale (kind 0), rotation (1) or sprite (2) animation's keys */
+static void keys_read_special(struct h3_cache *cache, long tag, unsigned long size, short kind, struct h3m_keys *keys)
+{
+	struct h3_cache_tag t;
+	long count, k;
+	unsigned long elements;
+
+	memset(keys, 0, sizeof(*keys));
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || !h3_cache_block(cache, t.address + 4, size, &count, &elements))
+		return;
+	keys->loop = (h3_cache_read32(cache, t.address) & 1) != 0;
+	for (k = 0; k < count && k < H3M_MAXIMUM_KEYS; k++)
+	{
+		unsigned long at = elements + size * (unsigned long)k;
+
+		keys->time[k] = (long)h3_cache_read32(cache, at);
+		if (kind == 2)
+		{
+			keys->value[k][0] = (float)h3_cache_read16(cache, at + 4);
+			keys->value[k][1] = (float)h3_cache_read16(cache, at + 6);
+		}
+		else
+		{
+			keys->value[k][0] = (float)h3_cache_read16(cache, at + 4);
+			keys->value[k][1] = h3_cache_readf(cache, at + 8);
+			keys->value[k][2] = h3_cache_readf(cache, at + 0xC);
+			keys->value[k][3] = h3_cache_readf(cache, at + 0x10);
+			if (kind == 0)
+				keys->value[k][4] = h3_cache_readf(cache, at + 0x14);
+		}
+		keys->count = (short)(k + 1);
+	}
+}
+
 /* a wgan's index in h3m.animations (colour 0x8, position 0x18), NONE */
 static short animation_of(struct h3_cache *cache, long tag)
 {
@@ -1450,6 +1575,11 @@ static short animation_of(struct h3_cache *cache, long tag)
 	a->tag = tag;
 	keys_read(cache, h3_cache_reference(cache, t.address + 0x8), 0x20, 4, &a->color);
 	keys_read(cache, h3_cache_reference(cache, t.address + 0x18), 0x1C, 2, &a->position);
+	/* (rotation 0x28 - wrot, keys of 0x20: origin kind 4, point 8, degrees 0x10 -, scale 0x38 - wscl,
+	0x24: origin kind 4, point 8, factors 0x10 -, sprite 0x58 - wspr, 0x14: sequence 4, frame 6) */
+	keys_read_special(cache, h3_cache_reference(cache, t.address + 0x28), 0x20, 1, &a->rotation);
+	keys_read_special(cache, h3_cache_reference(cache, t.address + 0x38), 0x24, 0, &a->scale);
+	keys_read_special(cache, h3_cache_reference(cache, t.address + 0x58), 0x14, 2, &a->sprite);
 	return (short)h3m.animation_count++;
 }
 
@@ -1497,6 +1627,12 @@ static long animation_length(short animation)
 		return 0;
 	c = keys_length(&a->color);
 	p = keys_length(&a->position);
+	c = c > p ? c : p;
+	p = keys_length(&a->scale);
+	c = c > p ? c : p;
+	p = keys_length(&a->rotation);
+	c = c > p ? c : p;
+	p = keys_length(&a->sprite);
 	return c > p ? c : p;
 }
 
@@ -1567,6 +1703,41 @@ static boolean animations_on(void)
 	return on != 0;
 }
 
+/* an animation's scale, rotation and sprite at time, for the next bitmap drawn (before: the
+colour and the position alone were played - the black curtain's sprite, the spinners' arrows) */
+static void extra_from(short animation, long time)
+{
+	struct h3m_animation const *a = &h3m.animations[animation];
+	float v[6];
+
+	if (keys_at(&a->scale, time, 5, v))
+	{
+		h3m_extra.scale = TRUE;
+		h3m_extra.scale_origin = (short)v[0];
+		h3m_extra.scale_point[0] = v[1], h3m_extra.scale_point[1] = v[2];
+		h3m_extra.factor[0] = v[3], h3m_extra.factor[1] = v[4];
+	}
+	if (keys_at(&a->rotation, time, 4, v))
+	{
+		h3m_extra.rotate = TRUE;
+		h3m_extra.rotate_origin = (short)v[0];
+		h3m_extra.rotate_point[0] = v[1], h3m_extra.rotate_point[1] = v[2];
+		h3m_extra.angle = v[3];
+	}
+	if (a->sprite.count)
+	{
+		long length = keys_length(&a->sprite), k, at = 0;
+
+		if (a->sprite.loop && length > 0)
+			time %= length;
+		for (k = 0; k < a->sprite.count; k++)
+			if (time >= a->sprite.time[k])
+				at = k;
+		h3m_extra.sprite_sequence = (short)a->sprite.value[at][0];
+		h3m_extra.sprite_frame = (short)a->sprite.value[at][1];
+	}
+}
+
 /* Halo 3's transitions between screens, from the widgets' animation collections: a screen
 left plays each widget's "transition from" (backwards: its "transition back from", else the
 same) while the one shown plays its "transition to" ("back to") - the main menu's list
@@ -1583,6 +1754,7 @@ static void widget_state(short collection, boolean focused, float *color, float 
 
 	color[0] = color[1] = color[2] = color[3] = 1.0f;
 	offset[0] = offset[1] = 0.0f;
+	extra_reset();
 	if (!animations_on())
 		return;
 	/* (its ambient first - a transition that moves a widget keeps its ambient colour: the
@@ -1598,6 +1770,7 @@ static void widget_state(short collection, boolean focused, float *color, float 
 
 			keys_at(&h3m.animations[ambient].color, ambient_time, 4, color);
 			keys_at(&h3m.animations[ambient].position, ambient_time, 2, offset);
+			extra_from(ambient, ambient_time);
 		}
 	}
 	if (h3m_phase.out)
@@ -1607,6 +1780,7 @@ static void widget_state(short collection, boolean focused, float *color, float 
 		{
 			keys_at(&h3m.animations[animation].color, time, 4, color);
 			keys_at(&h3m.animations[animation].position, time, 2, offset);
+			extra_from(animation, time);
 		}
 		return;
 	}
@@ -1623,6 +1797,7 @@ static void widget_state(short collection, boolean focused, float *color, float 
 	{
 		keys_at(&h3m.animations[in].color, time, 4, color);
 		keys_at(&h3m.animations[in].position, time, 2, offset);
+		extra_from(in, time);
 		return;
 	}
 	/* (no ambient: the transition's end stays) */
@@ -1631,6 +1806,7 @@ static void widget_state(short collection, boolean focused, float *color, float 
 	{
 		keys_at(&h3m.animations[in].color, length, 4, color);
 		keys_at(&h3m.animations[in].position, length, 2, offset);
+		extra_from(in, length);
 	}
 }
 
@@ -1650,6 +1826,7 @@ static void focus_event(short collection, boolean focused, short row, float *col
 		return;
 	keys_at(&h3m.animations[animation].color, since, 4, color);
 	keys_at(&h3m.animations[animation].position, since, 2, offset);
+	extra_from(animation, since);
 }
 
 /* a display group's widget (a settings row's picture, its description) as its row takes the
@@ -1966,6 +2143,285 @@ static void screen_read(struct h3_cache *cache, struct h3m_raw *raw, long tag, s
 
 /* ---------- private code: textures */
 
+/* ---------- private code: Halo 3's settings and the player's look, kept with the profile */
+
+static struct h3m_spinner *spinner_of(short slot, short row)
+{
+	struct h3m_spinner *spinner;
+
+	if (slot < 0 || slot >= H3M_PANE_SLOTS || row < 0 || row >= H3M_PANE_ROWS)
+		return NULL;
+	spinner = slot == _h3m_slot_model && row >= 1 && row <= 4 ? &h3m_armor[h3p.options[_h3m_slot_model][0] ? 1 : 0][row - 1] : &h3m_spinners[slot][row];
+	return spinner->count > 0 ? spinner : NULL;
+}
+
+static short *option_of(short slot, short row)
+{
+	if (slot == _h3m_slot_model && row >= 1 && row <= 4)
+		return &h3p.armor[h3p.options[_h3m_slot_model][0] ? 1 : 0][row - 1];
+	return &h3p.options[slot][row];
+}
+
+/* a row's chosen option, within its spinner's */
+static short option_value(short slot, short row)
+{
+	struct h3m_spinner const *spinner = spinner_of(slot, row);
+	short value = *option_of(slot, row);
+
+	if (!spinner)
+		return value < 0 ? 0 : value;
+	return value < 0 ? 0 : value >= spinner->count ? (short)(spinner->count - 1) : value;
+}
+
+/* (a file by its path on this machine - the private folder's -, not through the Xbox drives' translation) */
+static FILE *host_fopen(char const *path, char const *mode)
+{
+#pragma push_macro("fopen")
+#undef fopen
+	return fopen(path, mode);
+#pragma pop_macro("fopen")
+}
+
+/* (place 0: the active profile's folder; 1: the save root's private folder - no profile, or a
+default one, which has no folder) */
+static boolean profile_path(char *path, size_t size, int place)
+{
+	long profile_index = player_ui_get_active_player_profile_index(0);
+	char directory[300];
+	char const *folder;
+	size_t n;
+
+	if (profile_index == NONE)
+		profile_index = player_ui_get_player1_last_used_profile_index();
+	directory[0] = 0;
+	if (place)
+		profile_index = NONE;
+	if (profile_index != NONE && player_profile_get_enclosing_directory_path(profile_index, directory) && (n = strlen(directory)) > 0)
+	{
+		snprintf(path, size, "%s%shalo3_profile.txt", directory, directory[n - 1] == '\\' || directory[n - 1] == '/' ? "" : "\\");
+		return TRUE;
+	}
+	if (!place)
+		return FALSE;
+	folder = platform_folder(_port_folder_private);
+	if (!folder || !folder[0])
+		return FALSE;
+	snprintf(path, size, "%s/halo3_profile.txt", folder);
+	return TRUE;
+}
+
+static void profile_read(void)
+{
+	char path[400], line[200];
+	FILE *file;
+
+	memset(&h3p, 0, sizeof(h3p));
+	/* (a new profile's: look sensitivity 3, brightness normal; the emblem white on blues) */
+	h3p.options[_h3m_slot_controls][1] = 2;
+	h3p.options[_h3m_slot_display][1] = 2;
+	h3p.options[_h3m_slot_colors][3] = 2;
+	h3p.options[_h3m_slot_colors][4] = 19;
+	h3p.options[_h3m_slot_colors][5] = 18;
+	h3p.solo_difficulty = 1;
+	h3p.read = TRUE;
+	file = profile_path(path, sizeof(path), 0) ? fopen(path, "r") : NULL;
+	if (!file)
+		file = profile_path(path, sizeof(path), 1) ? host_fopen(path, "r") : NULL;
+	if (!file)
+		return;
+	while (fgets(line, sizeof(line), file))
+	{
+		int v[8] = { 0, 0, 0, 0, 0, 0, 0, 0 }, n, k;
+		char word[32];
+
+		if (sscanf(line, "%31s", word) != 1)
+			continue;
+		n = sscanf(line, "%*s %d %d %d %d %d %d %d %d", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5], &v[6], &v[7]);
+		for (k = 0; k < 8; k++)
+			v[k] = v[k] < 0 ? 0 : v[k] > H3M_MAXIMUM_OPTIONS - 1 ? H3M_MAXIMUM_OPTIONS - 1 : v[k];
+		if (!strcmp(word, "controls"))
+			for (k = 0; k < n && k < 6; k++)
+				h3p.options[_h3m_slot_controls][k] = (short)v[k];
+		else if (!strcmp(word, "voice"))
+			for (k = 0; k < n && k < 3; k++)
+				h3p.options[_h3m_slot_voice][k] = (short)v[k];
+		else if (!strcmp(word, "display"))
+			for (k = 0; k < n && k < 2; k++)
+				h3p.options[_h3m_slot_display][k] = (short)v[k];
+		else if (!strcmp(word, "gender") && n > 0)
+			h3p.options[_h3m_slot_appearance][4] = (short)(v[0] != 0);
+		else if (!strcmp(word, "species") && n > 0)
+			h3p.options[_h3m_slot_model][0] = (short)(v[0] != 0);
+		else if (!strcmp(word, "armor"))
+			for (k = 0; k < n && k < 8; k++)
+				h3p.armor[k / 4][k % 4] = (short)v[k];
+		else if (!strcmp(word, "colors"))
+			for (k = 0; k < n && k < 6; k++)
+				h3p.options[_h3m_slot_colors][k] = (short)v[k];
+		else if (!strcmp(word, "emblem"))
+			for (k = 0; k < n && k < 3; k++)
+				h3p.options[_h3m_slot_emblem][k] = (short)v[k];
+		else if (!strcmp(word, "appearance") && n > 0)
+			h3p.appearance_chosen = v[0] != 0;
+		else if (!strcmp(word, "service_tag"))
+			sscanf(line, "%*s %7s", h3p.service_tag);
+		else if (!strcmp(word, "solo"))
+		{
+			int difficulty = 1;
+
+			if (sscanf(line, "%*s %31s %d", h3p.solo_mission, &difficulty) == 2)
+			{
+				h3p.solo_saved = TRUE;
+				h3p.solo_difficulty = (short)(difficulty < 0 ? 0 : difficulty > 3 ? 3 : difficulty);
+			}
+		}
+	}
+	fclose(file);
+	platform_log("h3 menu: Halo 3's settings read from %s%s", path, h3p.solo_saved ? " (a solo game to resume)" : "");
+}
+
+static void profile_save(void)
+{
+	char path[400];
+	FILE *file;
+	short const *o;
+
+	file = profile_path(path, sizeof(path), 0) ? fopen(path, "w") : NULL;
+	if (!file)
+		file = profile_path(path, sizeof(path), 1) ? host_fopen(path, "w") : NULL;
+	if (!file)
+	{
+		platform_log("h3 menu: Halo 3's settings could not be saved (%s)", path);
+		return;
+	}
+	o = h3p.options[_h3m_slot_controls];
+	fprintf(file, "controls %d %d %d %d %d %d\n", o[0], o[1], o[2], o[3], o[4], o[5]);
+	o = h3p.options[_h3m_slot_voice];
+	fprintf(file, "voice %d %d %d\n", o[0], o[1], o[2]);
+	o = h3p.options[_h3m_slot_display];
+	fprintf(file, "display %d %d\n", o[0], o[1]);
+	fprintf(file, "gender %d\nspecies %d\n", h3p.options[_h3m_slot_appearance][4], h3p.options[_h3m_slot_model][0]);
+	fprintf(file, "armor %d %d %d %d %d %d %d %d\n", h3p.armor[0][0], h3p.armor[0][1], h3p.armor[0][2], h3p.armor[0][3], h3p.armor[1][0],
+		h3p.armor[1][1], h3p.armor[1][2], h3p.armor[1][3]);
+	o = h3p.options[_h3m_slot_colors];
+	fprintf(file, "colors %d %d %d %d %d %d\n", o[0], o[1], o[2], o[3], o[4], o[5]);
+	o = h3p.options[_h3m_slot_emblem];
+	fprintf(file, "emblem %d %d %d\nappearance %d\n", o[0], o[1], o[2], h3p.appearance_chosen ? 1 : 0);
+	if (h3p.service_tag[0])
+		fprintf(file, "service_tag %s\n", h3p.service_tag);
+	if (h3p.solo_saved && h3p.solo_mission[0])
+		fprintf(file, "solo %s %d\n", h3p.solo_mission, (int)h3p.solo_difficulty);
+	fclose(file);
+	platform_log("h3 menu: Halo 3's settings saved to %s", path);
+}
+
+/* the game controls this engine's profile has too, set in it: look inversion, look sensitivity,
+auto look centering, the stick layout (the same four) and the button layout (Halo 3's southpaw,
+boxer, green thumb and bumper jumper as this engine's nearest presets; walkie talkie the default) */
+static void profile_controls_apply(void)
+{
+	static byte const buttons[6] = { _button_preset_standard, _button_preset_swap_triggers, _button_preset_swap_b_and_left_trigger,
+		_button_preset_swap_b_and_right_thumb, _button_preset_bumper_jumper, _button_preset_standard };
+	long profile_index = player_ui_get_active_player_profile_index(0);
+	struct player_profile profile;
+	short const *o = h3p.options[_h3m_slot_controls];
+
+	if (profile_index == NONE)
+		profile_index = player_ui_get_player1_last_used_profile_index();
+	if (profile_index == NONE || !player_profile_get(profile_index, &profile))
+		return;
+	profile.controller_settings.invert_look = o[0] != 0;
+	profile.controller_settings.look_sensitivity = (byte)((o[1] < 0 ? 0 : o[1] > 9 ? 9 : o[1]) + 1);
+	profile.controller_settings.button_preset = buttons[o[2] < 0 || o[2] > 5 ? 0 : o[2]];
+	profile.controller_settings.joystick_preset = (byte)(o[3] < 0 || o[3] >= NUMBER_OF_JOYSTICK_PRESETS ? 0 : o[3]);
+	profile.controller_settings.autocenter = o[4] != 0;
+	player_profile_save(profile_index, &profile);
+	platform_log("h3 menu: the profile's controls set (inverted %d, sensitivity %d, buttons %d, sticks %d, centering %d)", (int)(o[0] != 0),
+		(int)profile.controller_settings.look_sensitivity, (int)profile.controller_settings.button_preset,
+		(int)profile.controller_settings.joystick_preset, (int)(o[4] != 0));
+}
+
+static unsigned long profile_color(short row)
+{
+	short value = option_value(_h3m_slot_colors, row);
+
+	return h3m.profile_color_count > 0 ? h3m.profile_colors[value < h3m.profile_color_count ? value : 0] : 0x5E6A73UL;
+}
+
+/* the player's look given to the lobby's characters (h3_level.h), once the player has chosen
+one (till then they keep their own defaults) */
+static void appearance_apply(void)
+{
+	struct h3_menu_appearance a;
+	short species, region;
+
+	if (!h3p.appearance_chosen)
+		return;
+	memset(&a, 0, sizeof(a));
+	a.species = h3p.options[_h3m_slot_model][0] ? 1 : 0;
+	a.primary = profile_color(0);
+	a.secondary = profile_color(1);
+	a.detail = profile_color(2);
+	a.emblem_primary = profile_color(3);
+	a.emblem_secondary = profile_color(4);
+	a.emblem_background_colour = profile_color(5);
+	a.emblem_foreground = option_value(_h3m_slot_emblem, 0);
+	a.emblem_background = option_value(_h3m_slot_emblem, 1);
+	a.emblem_toggle = option_value(_h3m_slot_emblem, 2);
+	for (species = 0; species < 2; species++)
+	{
+		for (region = 0; region < 4; region++)
+		{
+			struct h3m_spinner const *spinner = &h3m_armor[species][region];
+			short chosen = h3p.armor[species][region];
+			char const *key;
+			long count = h3_menu_appearance_permutation_count(species, region), i;
+
+			chosen = chosen < 0 || chosen >= spinner->count ? 0 : chosen;
+			key = spinner->count > 0 ? spinner->options[chosen].key : "default";
+			/* (the part's permutation: the model's whose name holds the option's - "cobra" in "mp_cobra") */
+			for (i = 1; strcmp(key, "default") && i < count; i++)
+			{
+				char const *name = h3_menu_appearance_permutation_name(species, region, i);
+
+				if (name && strstr(name, key))
+				{
+					a.permutations[species][region] = i;
+					break;
+				}
+			}
+		}
+	}
+	h3_menu_appearance_set(&a);
+}
+
+/* the campaign's last mission started, for the main menu's RESUME SOLO GAME (the campaign's
+code calls this as the player gets on: h3_level.h) */
+void h3_menu_campaign_saved(char const *mission, short difficulty)
+{
+	if (!mission || !mission[0])
+		return;
+	if (!h3p.read)
+		profile_read();
+	if (h3p.solo_saved && !strcmp(h3p.solo_mission, mission) && h3p.solo_difficulty == difficulty)
+		return;
+	snprintf(h3p.solo_mission, sizeof(h3p.solo_mission), "%s", mission);
+	h3p.solo_difficulty = (short)(difficulty < 0 ? 0 : difficulty > 3 ? 3 : difficulty);
+	h3p.solo_saved = TRUE;
+	profile_save();
+}
+
+/* the emblem's three colours: the profile's once a look is chosen */
+static void emblem_colors(unsigned long *colours)
+{
+	if (h3p.appearance_chosen && h3m.profile_color_count > 0)
+	{
+		colours[0] = profile_color(3);
+		colours[1] = option_value(_h3m_slot_emblem, 2) ? profile_color(3) : profile_color(4);
+		colours[2] = profile_color(5);
+	}
+}
+
 static struct bitmap_data *texture_new(long width, long height, unsigned char const *bgra)
 {
 	struct bitmap_data *bitmap = malloc(sizeof(*bitmap));
@@ -2012,7 +2468,19 @@ static struct h3m_texture *texture_of(long tag)
 
 	for (k = 0; k < h3m.texture_count; k++)
 	{
-		if (h3m.textures[k].tag == tag)
+		if (h3m.textures[k].tag == tag && !h3m.textures[k].image)
+			return h3m.textures[k].bitmap ? &h3m.textures[k] : NULL;
+	}
+	return NULL;
+}
+
+static struct h3m_texture *texture_of_image(long tag, long image)
+{
+	long k;
+
+	for (k = 0; k < h3m.texture_count; k++)
+	{
+		if (h3m.textures[k].tag == tag && h3m.textures[k].image == image)
 			return h3m.textures[k].bitmap ? &h3m.textures[k] : NULL;
 	}
 	return NULL;
@@ -2045,6 +2513,9 @@ static void textures_read(struct h3_cache *cache)
 	unsigned char *pixels[H3M_MAXIMUM_TEXTURES];
 	unsigned long widths[H3M_MAXIMUM_TEXTURES], heights[H3M_MAXIMUM_TEXTURES];
 
+	memset(pixels, 0, sizeof(pixels));
+	memset(widths, 0, sizeof(widths));
+	memset(heights, 0, sizeof(heights));
 	for (k = 0; k < h3m.texture_count; k++)
 		tags[k] = h3m.textures[k].tag;
 	h3_bitmaps_read_rgba(cache, tags, h3m.texture_count, pixels, widths, heights);
@@ -2056,6 +2527,14 @@ static void textures_read(struct h3_cache *cache)
 		unsigned long sequences;
 		unsigned char *bgra;
 
+		/* (another image of a tag: a sprite's, asked for below as the sprites are read) */
+		if (texture->image > 0)
+		{
+			if (pixels[k])
+				h3_bitmap_free(pixels[k]);
+			pixels[k] = NULL;
+			h3_bitmap_image_read_rgba(cache, texture->tag, texture->image, &pixels[k], &widths[k], &heights[k]);
+		}
 		if (!pixels[k])
 			continue;
 		texture->width = (long)widths[k];
@@ -2097,6 +2576,19 @@ static void textures_read(struct h3_cache *cache)
 
 				if (setting)
 					sscanf(setting, "%lx,%lx,%lx", &colours[0], &colours[1], &colours[2]);
+				/* (the profile's emblem and its colours, once chosen: the appearance pane's EMBLEM and COLORS) */
+				emblem_colors(colours);
+				if (h3p.appearance_chosen && h3p.options[_h3m_slot_emblem][0] > 0)
+				{
+					unsigned char *other = NULL;
+					unsigned long w = 0, h = 0;
+
+					h3_bitmap_image_read_rgba(cache, texture->tag, h3p.options[_h3m_slot_emblem][0], &other, &w, &h);
+					if (other && (long)w == texture->width && (long)h == texture->height)
+						memcpy(pixels[k], other, 4 * (size_t)n);
+					if (other)
+						h3_bitmap_free(other);
+				}
 				for (i = 0; i < n; i++)
 				{
 					unsigned char *q = pixels[k] + 4 * i;
@@ -2212,6 +2704,24 @@ static void textures_read(struct h3_cache *cache)
 						texture->frames[f][2] = h3_cache_readf(cache, sprites + 0x20 * (unsigned long)f + 0x10);
 						texture->frames[f][3] = h3_cache_readf(cache, sprites + 0x20 * (unsigned long)f + 0x14);
 						texture->frame_count = (short)(f + 1);
+						/* (the sprite's image, 0x0: another than the first is read as a texture of its own) */
+						texture->frame_images[f] = h3_cache_read16(cache, sprites + 0x20 * (unsigned long)f);
+						if (!texture->image && texture->frame_images[f] > 0 && texture->frame_images[f] < 16 &&
+							h3m.texture_count < H3M_MAXIMUM_TEXTURES)
+						{
+							long other;
+
+							for (other = 0; other < h3m.texture_count && !(h3m.textures[other].tag == texture->tag &&
+								h3m.textures[other].image == texture->frame_images[f]); other++)
+								;
+							if (other == h3m.texture_count)
+							{
+								memset(&h3m.textures[other], 0, sizeof(h3m.textures[0]));
+								h3m.textures[other].tag = texture->tag;
+								h3m.textures[other].image = texture->frame_images[f];
+								h3m.texture_count++;
+							}
+						}
 					}
 					texture->sequences[s][0] = h3_cache_readf(cache, sprites + 8);
 					texture->sequences[s][1] = h3_cache_readf(cache, sprites + 0xC);
@@ -2222,6 +2732,213 @@ static void textures_read(struct h3_cache *cache)
 			texture->sequence_count = (short)(count < H3M_MAXIMUM_SEQUENCES ? count : H3M_MAXIMUM_SEQUENCES);
 		}
 	}
+}
+
+/* every texture made again (the emblem's image or colours changed) */
+static void textures_reload(void)
+{
+	struct h3_cache *cache;
+	char why[H3_CACHE_WHY_SIZE];
+	long k;
+
+	why[0] = 0;
+	if (!(cache = h3_cache_open(h3_maps_directory_of("mainmenu"), "mainmenu", why, sizeof(why))))
+		return;
+	for (k = 0; k < h3m.texture_count; k++)
+	{
+		if (h3m.textures[k].bitmap)
+		{
+			if (h3m.textures[k].bitmap->hardware_format)
+				rasterizer_bitmap_delete(h3m.textures[k].bitmap);
+			free(h3m.textures[k].bitmap);
+		}
+		if (h3m.textures[k].glow)
+		{
+			if (h3m.textures[k].glow->hardware_format)
+				rasterizer_bitmap_delete(h3m.textures[k].glow);
+			free(h3m.textures[k].glow);
+		}
+		h3m.textures[k].bitmap = h3m.textures[k].glow = NULL;
+	}
+	textures_read(cache);
+	h3_cache_close(cache);
+}
+
+/* a string of a screen's own by its id (else of any), as stored (UTF-8, kept while the menu is), NULL */
+static char const *screen_string_raw(struct h3m_screen const *screen, unsigned long id)
+{
+	long i;
+
+	if (!id || !h3m.strings)
+		return NULL;
+	for (i = screen->string_first; i < screen->string_first + screen->string_count && i < h3m.string_count; i++)
+		if (h3m.strings[i].id == id)
+			return h3m.string_data + h3m.strings[i].offset;
+	for (i = 0; i < h3m.string_count; i++)
+		if (h3m.strings[i].id == id)
+			return h3m.string_data + h3m.strings[i].offset;
+	return NULL;
+}
+
+/* a string of a screen's own that begins with prefix (else the prefix itself) */
+static void screen_string_by_text(struct h3m_screen const *screen, char const *prefix, wchar_t *out, long size)
+{
+	long i;
+	size_t length = strlen(prefix);
+
+	wide_from_ascii(out, size, prefix);
+	for (i = screen->string_first; h3m.strings && i < screen->string_first + screen->string_count && i < h3m.string_count; i++)
+	{
+		char const *text = h3m.string_data + h3m.strings[i].offset;
+
+		if (!strncmp(text, prefix, length))
+		{
+			wide_from_utf8(out, size, text);
+			return;
+		}
+	}
+}
+
+/* a spinner's options from its datasource (dsrc: elements 0x10 of 0x28, each one's string id
+values 0x18 of 8 - a name and its value: the first the option's name, another, when its text
+differs, its description) */
+static void spinner_read(struct h3_cache *cache, struct h3m_screen const *screen, char const *path, struct h3m_spinner *spinner)
+{
+	char full[160];
+	long tag, count, k;
+	unsigned long elements;
+	struct h3_cache_tag t;
+
+	snprintf(full, sizeof(full), "ui\\halox\\start_menu\\panes\\%s", path);
+	tag = h3_cache_find_tag(cache, 'dsrc', full);
+	spinner->count = 0;
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || !h3_cache_block(cache, t.address + 0x10, 0x28, &count, &elements))
+	{
+		platform_log("h3 menu: spinner %s: not read", path);
+		return;
+	}
+	for (k = 0; k < count && spinner->count < H3M_MAXIMUM_OPTIONS; k++)
+	{
+		struct h3m_option *option = &spinner->options[spinner->count];
+		long values, j;
+		unsigned long pairs;
+
+		memset(option, 0, sizeof(*option));
+		if (!h3_cache_block(cache, elements + 0x28 * (unsigned long)k + 0x18, 8, &values, &pairs))
+			continue;
+		for (j = 0; j < values; j++)
+		{
+			char const *text = screen_string_raw(screen, h3_cache_read32(cache, pairs + 8 * (unsigned long)j + 4));
+
+			if (!text)
+				continue;
+			if (!option->name)
+				option->name = text;
+			else if (strcmp(text, option->name) && !strchr(text, '<'))
+				option->description = text;
+		}
+		if (option->name)
+			spinner->count++;
+	}
+	if (getenv("HALO_H3_MENU_LOG"))
+		platform_log("h3 menu: spinner %s: %d options (%s ...)", path, (int)spinner->count, spinner->count ? spinner->options[0].name : "-");
+}
+
+static void spinners_read(struct h3_cache *cache)
+{
+	static char const *const sources[H3M_PANE_SLOTS][H3M_PANE_ROWS] =
+	{
+		[_h3m_slot_controls] = { "settings_controls\\spinner_look_inversion", "settings_controls\\spinner_look_sensitivity",
+			"settings_controls\\spinner_button_layout", "settings_controls\\spinner_joystick_layout", "settings_controls\\spinner_auto_look_center",
+			"settings_controls\\spinner_crouch_lock" },
+		[_h3m_slot_voice] = { "settings_voice\\spinner_voice_mute", "settings_voice\\spinner_voice_matchmaking", "settings_voice\\spinner_voice_proximity" },
+		[_h3m_slot_display] = { "settings_display\\spinner_display_subtitles", "settings_display\\spinner_display_brightness" },
+		[_h3m_slot_model] = { "settings_appearance_model\\spinner_model" },
+		[_h3m_slot_colors] = { "settings_appearance_colors\\colors", "settings_appearance_colors\\colors", "settings_appearance_colors\\colors",
+			"settings_appearance_colors\\colors", "settings_appearance_colors\\colors", "settings_appearance_colors\\colors" },
+		[_h3m_slot_emblem] = { "settings_appearance_emblem\\foreground_emblems", "settings_appearance_emblem\\background_emblems" },
+	};
+	static short const screens[H3M_PANE_SLOTS] = { _h3m_screen_settings, _h3m_screen_settings_controls, _h3m_screen_settings_appearance,
+		_h3m_screen_settings_voice, _h3m_screen_settings_display, _h3m_screen_settings_model, _h3m_screen_settings_colors,
+		_h3m_screen_settings_emblem };
+	static char const *const model_rows[] = { "ARMOR CLASSIFICATION", "HEAD", "LEFT SHOULDER", "RIGHT SHOULDER", "BODY" };
+	static char const *const color_rows[] = { "Armor Primary", "Armor Secondary", "Armor Detail", "Emblem Primary", "Emblem Secondary",
+		"Emblem Background" };
+	static char const *const emblem_rows[] = { "Icons:", "Backgrounds:", "Toggle Icon" };
+	static char const *const regions[2][4] = { { "spartan_helmet_", "spartan_leftshoulder_", "spartan_rightshoulder_", "spartan_body_" },
+		{ "elite_head_", "elite_leftshoulder_", "elite_rightshoulder_", "elite_body_" } };
+	struct h3m_screen const *model = &h3m.screens[_h3m_screen_settings_model];
+	short slot, row, species, region;
+	long i;
+
+	memset(h3m_spinners, 0, sizeof(h3m_spinners));
+	memset(h3m_armor, 0, sizeof(h3m_armor));
+	for (slot = 0; slot < H3M_PANE_SLOTS; slot++)
+		for (row = 0; row < H3M_PANE_ROWS; row++)
+			if (sources[slot][row])
+				spinner_read(cache, &h3m.screens[screens[slot]], sources[slot][row], &h3m_spinners[slot][row]);
+	/* (the emblem's second colour's layer: on or off) */
+	h3m_spinners[_h3m_slot_emblem][2].count = 2;
+	h3m_spinners[_h3m_slot_emblem][2].options[0].name = "On";
+	h3m_spinners[_h3m_slot_emblem][2].options[1].name = "Off";
+	for (row = 0; row < (short)NUMBEROF(model_rows); row++)
+		screen_string_by_text(model, model_rows[row], h3m.settings_texts[_h3m_slot_model][row], 48);
+	for (row = 0; row < (short)NUMBEROF(color_rows); row++)
+		screen_string_by_text(&h3m.screens[_h3m_screen_settings_colors], color_rows[row], h3m.settings_texts[_h3m_slot_colors][row], 48);
+	{
+		static char const *const described[] = { "The primary armor color", "The secondary armor color", "The armor detail color",
+			"This color is applied to the primary", "This color is applied to the secondary", "The emblem background color" };
+
+		for (row = 0; row < (short)NUMBEROF(described); row++)
+			screen_string_by_text(&h3m.screens[_h3m_screen_settings_colors], described[row], h3m.settings_descriptions[_h3m_slot_colors][row], H3M_TEXT);
+		screen_string_by_text(&h3m.screens[_h3m_screen_settings_emblem], "Select an icon", h3m.settings_descriptions[_h3m_slot_emblem][0], H3M_TEXT);
+	}
+	for (row = 0; row < (short)NUMBEROF(emblem_rows); row++)
+		screen_string_by_text(&h3m.screens[_h3m_screen_settings_emblem], emblem_rows[row], h3m.settings_texts[_h3m_slot_emblem][row], 48);
+	/* (the armour's parts: the ARMOR screen's strings named "spartan_helmet_mp_cobra" - its name -
+	and "..._description", in the strings' own order; the part's key the model's permutation's) */
+	for (i = model->string_first; h3m.strings && i < model->string_first + model->string_count && i < h3m.string_count; i++)
+	{
+		char const *id = h3_cache_string(cache, h3m.strings[i].id);
+		size_t length = id ? strlen(id) : 0;
+
+		if (!id || (length > 12 && !strcmp(id + length - 12, "_description")))
+			continue;
+		for (species = 0; species < 2; species++)
+		{
+			for (region = 0; region < 4; region++)
+			{
+				struct h3m_spinner *spinner = &h3m_armor[species][region];
+				size_t prefix = strlen(regions[species][region]);
+				struct h3m_option *option;
+				char const *key = id + prefix;
+				char described[96];
+				long j;
+
+				if (strncmp(id, regions[species][region], prefix) || spinner->count >= H3M_MAXIMUM_OPTIONS)
+					continue;
+				option = &spinner->options[spinner->count++];
+				memset(option, 0, sizeof(*option));
+				option->name = h3m.string_data + h3m.strings[i].offset;
+				snprintf(option->key, sizeof(option->key), "%s", !strncmp(key, "mp_", 3) ? key + 3 : key);
+				snprintf(described, sizeof(described), "%s_description", id);
+				for (j = model->string_first; j < model->string_first + model->string_count && j < h3m.string_count; j++)
+				{
+					char const *other = h3_cache_string(cache, h3m.strings[j].id);
+
+					if (other && !strcmp(other, described))
+					{
+						option->description = h3m.string_data + h3m.strings[j].offset;
+						break;
+					}
+				}
+			}
+		}
+	}
+	platform_log("h3 menu: armour: Spartan %d %d %d %d, Elite %d %d %d %d parts; %d colours, %d emblems, %d backgrounds", (int)h3m_armor[0][0].count,
+		(int)h3m_armor[0][1].count, (int)h3m_armor[0][2].count, (int)h3m_armor[0][3].count, (int)h3m_armor[1][0].count, (int)h3m_armor[1][1].count,
+		(int)h3m_armor[1][2].count, (int)h3m_armor[1][3].count, (int)h3m_spinners[_h3m_slot_colors][0].count,
+		(int)h3m_spinners[_h3m_slot_emblem][0].count, (int)h3m_spinners[_h3m_slot_emblem][1].count);
 }
 
 /* ---------- private code: the load */
@@ -2369,6 +3086,33 @@ static void h3m_load(void)
 	tracks_read(cache, &raw);
 	actors_read(&raw);
 	lights_read(&raw);
+	profile_read();
+	/* (the profile's colours: matg's block at 0x188 of the 360's tag, 30 of 0xC - red, green, blue) */
+	{
+		unsigned long matg = raw_find(&raw, 'matg', NULL);
+		unsigned char block[12], c[12];
+		long i;
+
+		h3m.profile_color_count = 0;
+		if (matg && raw_at(&raw, matg + 0x188, 12, block) && be32(block) <= 64)
+		{
+			for (i = 0; i < (long)be32(block) && i < 32 && raw_at(&raw, raw_v2f(&raw, be32(block + 4)) + 12 * (unsigned long)i, 12, c); i++)
+			{
+				int k;
+				unsigned long rgb = 0;
+
+				for (k = 0; k < 3; k++)
+				{
+					float v = bef(c + 4 * k);
+
+					rgb = (rgb << 8) | (unsigned long)(255.0f * (v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v) + 0.5f);
+				}
+				h3m.profile_colors[i] = rgb;
+				h3m.profile_color_count = i + 1;
+			}
+		}
+		platform_log("h3 menu: %ld profile colours", h3m.profile_color_count);
+	}
 	/* (tests: HALO_H3_EMBLEM_SHEET=bitmap - its images side by side, 16 across, emblem-sheet.ppm) */
 	if (getenv("HALO_H3_EMBLEM_SHEET"))
 	{
@@ -2452,6 +3196,11 @@ static void h3m_load(void)
 		platform_log("h3 menu: %s: %d bitmaps, %d texts, %d lists, strings %ld+%ld", h3m_screen_tags[s], (int)screen->bitmap_count,
 			(int)screen->text_count, (int)screen->list_count, screen->string_first, screen->string_count);
 	}
+	h3m.arrow_tags[0] = h3_cache_find_tag(cache, 'bitm', "ui\\halox\\start_menu\\panes\\common\\spinner\\left_arrow");
+	h3m.arrow_tags[1] = h3_cache_find_tag(cache, 'bitm', "ui\\halox\\start_menu\\panes\\common\\spinner\\right_arrow");
+	for (k = 0; k < 2; k++)
+		if (h3m.arrow_tags[k] != NONE)
+			texture_want(h3m.arrow_tags[k]);
 	textures_read(cache);
 	for (s = _h3m_screen_settings; s < _h3m_screen_settings + H3M_PANES; s++)
 	{
@@ -2559,6 +3308,7 @@ static void h3m_load(void)
 	}
 	named_string(cache, &h3m.screens[_h3m_screen_settings_button], "button_layout_standard", h3m.settings_layouts[0], 48);
 	named_string(cache, &h3m.screens[_h3m_screen_settings_stick], "joystick_layout_standard", h3m.settings_layouts[1], 48);
+	spinners_read(cache);
 	h3_menu_scene_read(cache);
 	raw_close(&raw);
 	h3_cache_close(cache);
@@ -2587,6 +3337,8 @@ static void h3m_load(void)
 	h3m.revealed[0] = FALSE;
 	h3m.leaving = NONE;
 	h3m.focus_at = 0;
+	h3m.editing = FALSE;
+	appearance_apply();
 	platform_log("h3 menu: %ld animations, %ld collections", h3m.animation_count, h3m.collection_count);
 	platform_log("h3 menu: %s: %ld textures, %ld camera points, %ld text colours", h3m.loaded ? "Halo 3's front end" : "not read: this engine's menus",
 		h3m.texture_count, h3m.camera_count, h3m.color_count);
@@ -2608,7 +3360,11 @@ static short screen_row_count(short screen)
 	case _h3m_screen_lobby_campaign: return H3M_LOBBY_ROWS;
 	case _h3m_screen_lobby_matchmaking: return 4;
 	case _h3m_screen_selection: return (short)NUMBEROF(h3m_games);
-	case _h3m_screen_settings_button: case _h3m_screen_settings_stick: return 1;
+	case _h3m_screen_settings_button: return h3m_spinners[_h3m_slot_controls][2].count > 0 ? h3m_spinners[_h3m_slot_controls][2].count : 1;
+	case _h3m_screen_settings_stick: return h3m_spinners[_h3m_slot_controls][3].count > 0 ? h3m_spinners[_h3m_slot_controls][3].count : 1;
+	case _h3m_screen_settings_model: return 5;
+	case _h3m_screen_settings_colors: return 6;
+	case _h3m_screen_settings_emblem: return 3;
 	case _h3m_screen_selection_map: return (short)NUMBEROF(h3m_maps);
 	}
 	{
@@ -2618,6 +3374,60 @@ static short screen_row_count(short screen)
 			return count > H3M_PANE_ROWS ? H3M_PANE_ROWS : count;
 	}
 	return 0;
+}
+
+/* a settings row's value: its spinner's chosen option, else the one read with the pane */
+static boolean value_text(short slot, short row, wchar_t *out, long size)
+{
+	struct h3m_spinner const *spinner = spinner_of(slot, row);
+
+	out[0] = 0;
+	if (slot < 0 || slot >= H3M_PANE_SLOTS || row < 0 || row >= H3M_PANE_ROWS || size < 48)
+		return FALSE;
+	/* (the game controls' layouts: A opens their screens; the armour's parts, colours, emblem: on their own panes) */
+	if (spinner && spinner->options[option_value(slot, row)].name)
+		wide_from_utf8(out, size, spinner->options[option_value(slot, row)].name);
+	else
+	{
+		memcpy(out, h3m.settings_values[slot][row], sizeof(wchar_t) * 48);
+		out[47] = 0;
+	}
+	return out[0] != 0;
+}
+
+/* a settings row's description: its chosen option's where the datasource gives one (the game
+controls' layouts: "Current Setting: " before it, as the pane's own string), else the row's */
+static void description_text(short slot, short row, wchar_t *out, long size)
+{
+	struct h3m_spinner const *spinner = spinner_of(slot, row);
+	char const *description = spinner ? spinner->options[option_value(slot, row)].description : NULL;
+
+	out[0] = 0;
+	if (slot < 0 || slot >= H3M_PANE_SLOTS || row < 0 || row >= H3M_PANE_ROWS || size < H3M_TEXT)
+		return;
+	if (description)
+	{
+		char made[512];
+
+		snprintf(made, sizeof(made), "%s%s", slot == _h3m_slot_controls ? "Current Setting: " : "", description);
+		wide_from_utf8(out, size, made);
+		return;
+	}
+	memcpy(out, h3m.settings_descriptions[slot][row], sizeof(wchar_t) * H3M_TEXT);
+	out[H3M_TEXT - 1] = 0;
+}
+
+/* (the appearance pane's GENDER: its row's text ends with the profile's) */
+static void row_text_fill(short screen, short row, wchar_t *out, long size)
+{
+	long n;
+
+	if (screen != _h3m_screen_settings_appearance || row != 4)
+		return;
+	for (n = 0; out[n] && out[n] != L':'; n++)
+		;
+	if (out[n] == L':' && n < size - 10)
+		wide_from_ascii(out + n + 1, size - n - 1, h3p.options[_h3m_slot_appearance][4] ? " FEMALE" : " MALE");
 }
 
 /* a row's text */
@@ -2630,6 +3440,9 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 		/* (the main menu's strings, ui\halox\main_menu\strings, by the datasource's names) */
 		memcpy(out, h3m.main_texts[row], sizeof(wchar_t) * (size_t)MIN(size, 32));
 		out[size - 1] = 0;
+		/* (RESUME SOLO GAME once the campaign has a mission started: the 360's own string) */
+		if (row == 0 && h3p.solo_saved && !string_by_text("RESUME SOLO GAME", out, size) && !string_by_text("Resume Solo Game", out, size))
+			wide_from_ascii(out, size, "RESUME SOLO GAME");
 		break;
 	case _h3m_screen_difficulty:
 		wide_from_ascii(out, size, h3m_difficulties[row]);
@@ -2732,8 +3545,13 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 		fonts have them, else none) */
 		long n;
 
+		struct h3m_spinner const *spinner = spinner_of(_h3m_slot_controls, screen == _h3m_screen_settings_button ? 2 : 3);
+
 		memcpy(out, h3m.settings_layouts[screen - _h3m_screen_settings_button], sizeof(wchar_t) * (size_t)MIN(size, 48));
 		out[size - 1] = 0;
+		/* (the layout shown: the spinner's, the focus its option) */
+		if (spinner && row >= 0 && row < spinner->count && spinner->options[row].name)
+			wide_from_utf8(out, size, spinner->options[row].name);
 		for (n = 0; out[n]; n++)
 			if (out[n] >= L'a' && out[n] <= L'z')
 				out[n] = (wchar_t)(out[n] - L'a' + L'A');
@@ -2744,8 +3562,12 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 	case _h3m_screen_settings_appearance:
 	case _h3m_screen_settings_voice:
 	case _h3m_screen_settings_display:
-		memcpy(out, h3m.settings_texts[screen - _h3m_screen_settings][row], sizeof(wchar_t) * (size_t)MIN(size, 48));
+	case _h3m_screen_settings_model:
+	case _h3m_screen_settings_colors:
+	case _h3m_screen_settings_emblem:
+		memcpy(out, h3m.settings_texts[pane_slot(screen)][row], sizeof(wchar_t) * (size_t)MIN(size, 48));
 		out[size - 1] = 0;
+		row_text_fill(screen, row, out, size);
 		break;
 	}
 }
@@ -2881,12 +3703,11 @@ static pixel32 argb_of(float const *argb)
 	return out;
 }
 
-static void quad_draw(struct bitmap_data *bitmap, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, pixel32 color,
+static void quad_draw4(struct bitmap_data *bitmap, float const *xs, float const *ys, float u0, float v0, float u1, float v1, pixel32 color,
 	short blend)
 {
 	struct dynamic_screen_vertex vertices[4];
 	struct rasterizer_dynamic_screen_geometry_parameters parameters;
-	float const xs[4] = { x0, x1, x1, x0 }, ys[4] = { y0, y0, y1, y1 };
 	short k;
 
 	for (k = 0; k < 4; k++)
@@ -2905,6 +3726,32 @@ static void quad_draw(struct bitmap_data *bitmap, float x0, float y0, float x1, 
 	rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
 }
 
+static void quad_draw(struct bitmap_data *bitmap, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, pixel32 color,
+	short blend)
+{
+	float const xs[4] = { x0, x1, x1, x0 }, ys[4] = { y0, y0, y1, y1 };
+
+	quad_draw4(bitmap, xs, ys, u0, v0, u1, v1, color, blend);
+}
+
+/* an animation's origin on a widget wide by high: the point given, the middle, an edge's middle, a corner */
+static void origin_of(short kind, float const *point, float wide, float high, float *ox, float *oy)
+{
+	switch (kind)
+	{
+	case 1: *ox = 0.5f * wide, *oy = 0.5f * high; break;
+	case 2: *ox = 0.5f * wide, *oy = 0.0f; break;
+	case 3: *ox = 0.5f * wide, *oy = high; break;
+	case 4: *ox = 0.0f, *oy = 0.5f * high; break;
+	case 5: *ox = wide, *oy = 0.5f * high; break;
+	case 6: *ox = 0.0f, *oy = 0.0f; break;
+	case 7: *ox = wide, *oy = 0.0f; break;
+	case 8: *ox = wide, *oy = high; break;
+	case 9: *ox = 0.0f, *oy = high; break;
+	default: *ox = point[0], *oy = point[1]; break;
+	}
+}
+
 /* a bitmap widget at the frame's (top, left), its size its bounds' or its sprite's (frame: a
 sprite of the first sequence, NONE the sequence's first), tinted by argb */
 static void bitmap_draw(struct h3m_bitmap const *b, float top, float left, short sequence, short frame, float const *argb)
@@ -2912,14 +3759,28 @@ static void bitmap_draw(struct h3m_bitmap const *b, float top, float left, short
 	struct h3m_texture const *texture = texture_of(b->tag);
 	float rect[4] = { 0.0f, 1.0f, 0.0f, 1.0f }, wide, high, x0, y0;
 
+	float xs[4], ys[4];
+	short corner;
+
 	if (!texture || argb[0] <= 0.0f)
+	{
+		extra_reset();
 		return;
+	}
+	/* (its animation's sprite, where the caller names none) */
+	if (frame < 0 && h3m_extra.sprite_frame >= 0 && texture->frame_count > 1)
+		frame = h3m_extra.sprite_frame;
 	if (sequence < 0)
 		sequence = b->sequence;
 	if (texture->sequence_count > 0 && sequence >= 0 && sequence < texture->sequence_count)
 		memcpy(rect, texture->sequences[sequence], sizeof(rect));
 	if (frame >= 0 && frame < texture->frame_count)
+	{
 		memcpy(rect, texture->frames[frame], sizeof(rect));
+		/* (a sprite in another image of the tag: that image's texture) */
+		if (texture->frame_images[frame] > 0 && texture_of_image(b->tag, texture->frame_images[frame]))
+			texture = texture_of_image(b->tag, texture->frame_images[frame]);
+	}
 	wide = (rect[1] - rect[0]) * (float)texture->width;
 	high = (rect[3] - rect[2]) * (float)texture->height;
 	if (b->bounds[3] > b->bounds[1] && b->bounds[2] > b->bounds[0])
@@ -2929,7 +3790,32 @@ static void bitmap_draw(struct h3m_bitmap const *b, float top, float left, short
 	}
 	x0 = h3m_left + h3m_scale * left;
 	y0 = h3m_top + h3m_scale * top;
-	quad_draw(texture->bitmap, x0, y0, x0 + h3m_scale * wide, y0 + h3m_scale * high,
+	/* (its corners, in the widget's own units: scaled about its animation's origin, then turned
+	- clockwise, degrees - about its rotation's) */
+	for (corner = 0; corner < 4; corner++)
+	{
+		float cx = corner == 1 || corner == 2 ? wide : 0.0f, cy = corner >= 2 ? high : 0.0f, ox, oy;
+
+		if (h3m_extra.scale)
+		{
+			origin_of(h3m_extra.scale_origin, h3m_extra.scale_point, wide, high, &ox, &oy);
+			cx = ox + (cx - ox) * h3m_extra.factor[0];
+			cy = oy + (cy - oy) * h3m_extra.factor[1];
+		}
+		if (h3m_extra.rotate)
+		{
+			float radians = h3m_extra.angle * 0.01745329f, c = cosf(radians), sn = sinf(radians), dx, dy;
+
+			origin_of(h3m_extra.rotate_origin, h3m_extra.rotate_point, wide, high, &ox, &oy);
+			dx = cx - ox, dy = cy - oy;
+			cx = ox + dx * c - dy * sn;
+			cy = oy + dx * sn + dy * c;
+		}
+		xs[corner] = x0 + h3m_scale * cx;
+		ys[corner] = y0 + h3m_scale * cy;
+	}
+	extra_reset();
+	quad_draw4(texture->bitmap, xs, ys,
 		rect[0] * (float)texture->width / (float)texture->texture_width, rect[2] * (float)texture->height / (float)texture->texture_height,
 		rect[1] * (float)texture->width / (float)texture->texture_width, rect[3] * (float)texture->height / (float)texture->texture_height,
 		argb_of(argb), blend_function_of(b->blend));
@@ -3095,6 +3981,8 @@ static void text_draw(wchar_t const *source, short const *bounds, float const *o
 	right += offset[0];
 	bottom += offset[1];
 	width = right - left;
+	/* (a text's scale and rotation are not played: a transform asked for it is dropped) */
+	extra_reset();
 	if (argb[0] <= 0.0f || !source[0])
 		return;
 	for (n = 0; source[n] && n < (long)NUMBEROF(text) - 1; n++)
@@ -3165,10 +4053,26 @@ static boolean group_shown(short which, short focus, char const *group)
 	if (!group[0])
 		return TRUE;
 	/* (the layouts' screens: the default layout's labels and description - one group a layout) */
-	if (which == _h3m_screen_settings_button)
-		return !strcmp(group, "button_layout_standard");
-	if (which == _h3m_screen_settings_stick)
-		return !strcmp(group, "joystick_layout_standard");
+	/* (a layout's group: the screen's groups in their own order are the spinner's layouts) */
+	if (which == _h3m_screen_settings_button || which == _h3m_screen_settings_stick)
+	{
+		struct h3m_screen const *screen = &h3m.screens[which];
+		char const *seen[16];
+		long seen_count = 0, k, j;
+
+		for (k = 0; k < screen->text_count && seen_count < (long)NUMBEROF(seen); k++)
+		{
+			if (!screen->texts[k].group[0])
+				continue;
+			for (j = 0; j < seen_count && strcmp(seen[j], screen->texts[k].group); j++)
+				;
+			if (j == seen_count)
+				seen[seen_count++] = screen->texts[k].group;
+		}
+		if (focus >= 0 && focus < seen_count)
+			return !strcmp(group, seen[focus]);
+		return !strcmp(group, which == _h3m_screen_settings_button ? "button_layout_standard" : "joystick_layout_standard");
+	}
 	if (!rows || focus < 0 || focus >= count)
 		return FALSE;
 	name = rows[focus][0];
@@ -3384,6 +4288,12 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 		}
 		else if (!strcmp(t->value_name, "build_number"))
 			continue;
+		/* (the EMBLEM pane's grids' headings and names: its rows are spinners here) */
+		else if (which == _h3m_screen_settings_emblem && strcmp(t->value_name, "header") && strcmp(t->name, "title"))
+			continue;
+		/* (the COLORS pane's own texts but its title: the rows' description is drawn under them) */
+		else if (which == _h3m_screen_settings_colors && strcmp(t->value_name, "header") && strcmp(t->name, "title"))
+			continue;
 		else if (!string_text(screen, t->value, text, H3M_TEXT))
 			continue;
 		/* (a settings pane's tab labels - settings, headquarters, the in-game ones - have no
@@ -3391,7 +4301,7 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 		the pane's tabs, settings_tab's and hq_tab's places; the game's tabs (campaign, film,
 		editor, multiplayer: in a game alone) left out - before, all were drawn at the
 		pane's corner, one over another) */
-		if (which >= _h3m_screen_settings && which < _h3m_screen_settings + H3M_PANES && t->bounds[2] <= t->bounds[0] &&
+		if (pane_slot(which) != NONE && t->bounds[2] <= t->bounds[0] &&
 			t->bounds[3] <= t->bounds[1])
 		{
 			short tab[4];
@@ -3418,7 +4328,9 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 		/* (a screen's own widgets are never focused: their ambient the unfocused one) */
 		widget_state(t->animation, FALSE, animation, offset);
 		text_color(t, animation, argb);
-		text_draw(text, t->bounds, offset, argb, t->flags, t->font);
+		/* (the stick layout's labels name font 0, the terminal's; drawn in the button layout's
+		labels' font - an assumption: no capture of the 360's stick layout screen was found) */
+		text_draw(text, t->bounds, offset, argb, t->flags, which == _h3m_screen_settings_stick && t->font == 0 ? 1 : t->font);
 	}
 	/* the legend (A Select  B Back): its text at the button key's place */
 	if (screen->legend_present)
@@ -3433,6 +4345,55 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 		text_color(&screen->legend, animation, argb);
 		text_draw(screen->legend_text, bounds, offset, argb, screen->legend.flags | FLAG(3) | FLAG(18), screen->legend.font);
 	}
+}
+
+/* the spinner's arrows either side of a text at bounds (left_arrow before it, right_arrow after
+its last letter, as the 360's BUTTON LAYOUT spinner); the one last pressed swells a quarter for
+an eighth of a second (the spinner's left_arrow_activated / right_arrow_activated: 1.25 to 1 in 128 ms) */
+static void arrows_draw(wchar_t const *source, short const *bounds, float const *offset, short font_id, float alpha)
+{
+	wchar_t text[96];
+	struct h3m_bitmap arrow;
+	float color[4] = { alpha, 1.0f, 1.0f, 1.0f }, width;
+	long n, since = (long)(ui_now() - h3m.edit_at);
+	short font, side;
+
+	for (n = 0; source[n] && n < (long)NUMBEROF(text) - 1; n++)
+		text[n] = source[n] >= 'a' && source[n] <= 'z' ? (wchar_t)(source[n] - 'a' + 'A') : source[n];
+	text[n] = 0;
+	font = text_font(font_id, text);
+	width = font != NONE ? h3_font_measure(font, text, n) : 9.0f * (float)n;
+	memset(&arrow, 0, sizeof(arrow));
+	arrow.animation = NONE;
+	for (side = 0; side < 2; side++)
+	{
+		struct h3m_texture const *texture = h3m.arrow_tags[side] != NONE ? texture_of(h3m.arrow_tags[side]) : NULL;
+		float wide, high, left;
+
+		if (!texture)
+			continue;
+		arrow.tag = h3m.arrow_tags[side];
+		wide = (texture->sequence_count > 0 ? texture->sequences[0][1] - texture->sequences[0][0] : 1.0f) * (float)texture->width;
+		high = (texture->sequence_count > 0 ? texture->sequences[0][3] - texture->sequences[0][2] : 1.0f) * (float)texture->height;
+		left = (float)bounds[1] + offset[0] + (side ? width + 7.0f : -wide);
+		extra_reset();
+		if (h3m.edit_at && since >= 0 && since < 128 && (h3m.edit_direction > 0) == (side == 1) && animations_on())
+		{
+			h3m_extra.scale = TRUE;
+			h3m_extra.scale_origin = 1;
+			h3m_extra.factor[0] = h3m_extra.factor[1] = 1.25f - 0.25f * (float)since / 128.0f;
+		}
+		bitmap_draw(&arrow, (float)bounds[0] + offset[1] + 0.5f * ((float)(bounds[2] - bounds[0]) - high), left, -1, NONE, color);
+	}
+}
+
+/* the player's colour on the interface (the roster's bar, the appearance panes' card): the
+profile's primary armour colour once chosen, else HALO_H3_PLAYER_COLOR or Halo 3's steel */
+static unsigned long player_color(void)
+{
+	if (h3p.appearance_chosen && h3m.profile_color_count > 0)
+		return profile_color(0);
+	return getenv("HALO_H3_PLAYER_COLOR") ? strtoul(getenv("HALO_H3_PLAYER_COLOR"), NULL, 16) : 0x5E6A73;
 }
 
 /* a list's rows: each one's skin (its bar and its text, each with its animation, focused or not) */
@@ -3494,13 +4455,24 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 			list->skin_text.font : 1);
 		/* (a settings sub-pane's row: its value in the second column, in capitals - the
 		reference's 609 across, 363 right of the row's text) */
-		if (which > _h3m_screen_settings && which < _h3m_screen_settings + H3M_PANES && row < H3M_PANE_ROWS &&
-			h3m.settings_values[which - _h3m_screen_settings][row][0])
 		{
-			bounds[1] = (short)(bounds[1] + 363);
-			bounds[3] = (short)(bounds[1] + 380);
-			text_draw(h3m.settings_values[which - _h3m_screen_settings][row], bounds, offset, argb, (list->skin_text_present ? list->skin_text.flags : FLAG(3)) |
-				FLAG(18) | FLAG(6), list->skin_text_present ? list->skin_text.font : 1);
+			wchar_t value[64];
+			short slot = pane_slot(which);
+
+			/* (a layout's screen: its one row the spinner, between its arrows) */
+			if ((which == _h3m_screen_settings_button || which == _h3m_screen_settings_stick) && focused && h3m_phase.top && !h3m_phase.out)
+				arrows_draw(text, bounds, offset, list->skin_text_present ? list->skin_text.font : 1, argb[0]);
+			if (slot > 0 && slot != _h3m_slot_colors && row < H3M_PANE_ROWS && value_text(slot, row, value, NUMBEROF(value)))
+			{
+				/* (the reference's columns: the game controls' 363 right of the row's text, the armour's 300) */
+				bounds[1] = (short)(bounds[1] + (slot >= _h3m_slot_model ? 300 : 363));
+				bounds[3] = (short)(bounds[1] + 380);
+				text_draw(value, bounds, offset, argb, (list->skin_text_present ? list->skin_text.flags : FLAG(3)) | FLAG(18) | FLAG(6),
+					list->skin_text_present ? list->skin_text.font : 1);
+				/* (the row being changed: its value between the spinner's arrows) */
+				if (h3m.editing && focused && h3m_phase.top && !h3m_phase.out)
+					arrows_draw(value, bounds, offset, list->skin_text_present ? list->skin_text.font : 1, argb[0]);
+			}
 		}
 	}
 }
@@ -3547,6 +4519,15 @@ static void screen_draw(short which, short focus)
 		widget_state(b->animation, FALSE, color, offset);
 		if (b->group[0])
 			group_event(b->animation, color);
+		/* (the appearance panes' card: its field in the player's colour, as the roster's bar) */
+		if (H3M_IS_PANE(which) && !strncmp(b->name, "base_color", 10))
+		{
+			unsigned long rgb = player_color();
+			int c;
+
+			for (c = 0; c < 3; c++)
+				color[1 + c] *= (float)((rgb >> (16 - 8 * c)) & 0xFF) / 255.0f;
+		}
 		/* (the Forge lobby: no game type's picture; the Theater's: the unknown film's alone) */
 		if ((which == _h3m_screen_lobby_forge || which == _h3m_screen_lobby_theater || which == _h3m_screen_lobby_matchmaking) &&
 			(!strcmp(b->name, "gametype_image") || !strcmp(b->name, "difficulty_image") ||
@@ -3569,6 +4550,43 @@ static void screen_draw(short which, short focus)
 			picture_draw(name, b, (float)b->bounds[0] + offset[1], (float)b->bounds[1] + offset[0], color);
 			continue;
 		}
+		/* (the COLORS pane's swatches - 30 in rows of three, the profile's colours in their order -:
+		the full sheet, and the focus's frame on the focused row's colour, bright while it is
+		being changed; the dimmed sheet under it and the lists' own frames left out) */
+		if (which == _h3m_screen_settings_colors)
+		{
+			char const *path = b->tag != NONE && texture_of(b->tag) ? b->name : "";
+
+			if (!strcmp(path, "full_colors"))
+			{
+				struct h3m_texture const *swatches = texture_of(b->tag);
+				struct h3m_bitmap focus_box;
+				long f;
+				short chosen = option_value(_h3m_slot_colors, focus);
+				float cell_x = (float)swatches->width / 3.0f, cell_y = (float)swatches->height / 10.0f;
+				float lit[4] = { h3m.editing ? 1.0f : 0.55f, 1.0f, 1.0f, 1.0f };
+
+				bitmap_draw(b, (float)b->bounds[0] + offset[1], (float)b->bounds[1] + offset[0], -1, NONE, color);
+				/* (the focus's frame: the swatch lists' skin's bitmap, color_focus, 64 by 40) */
+				for (f = 0; f < screen->list_count && !(screen->lists[f].skin_bar_present && screen->lists[f].skin_bar.bounds[2] == 64); f++)
+					;
+				if (f < screen->list_count)
+				{
+					focus_box = screen->lists[f].skin_bar;
+					focus_box.animation = NONE;
+					focus_box.bounds[0] = focus_box.bounds[1] = focus_box.bounds[2] = focus_box.bounds[3] = 0;
+					lit[0] *= color[0];
+					bitmap_draw(&focus_box, (float)b->bounds[0] + offset[1] + cell_y * (float)(chosen / 3) - 1.0f,
+						(float)b->bounds[1] + offset[0] + cell_x * (float)(chosen % 3) - 1.0f, -1, NONE, lit);
+				}
+				continue;
+			}
+			if (b->bounds[2] <= b->bounds[0] && !b->name[0])
+				continue;
+		}
+		/* (the EMBLEM pane's grids of icons are not laid out - its rows are spinners -: their items' frames left out) */
+		if (which == _h3m_screen_settings_emblem && !strcmp(b->name, "emblem") && b->bounds[2] == 68)
+			continue;
 		/* (the difficulty's picture: its sprite the difficulty's) */
 		if (!strcmp(b->name, "difficulty_image"))
 			frame = which == _h3m_screen_lobby_campaign ? h3m.difficulty : focus;
@@ -3623,7 +4641,7 @@ static void screen_draw(short which, short focus)
 
 		/* (the settings pane's sidebar: placed by the start menu around it, which is not
 		read - in the pane's left column, under its tabs) */
-		if (which >= _h3m_screen_settings && which < _h3m_screen_settings + H3M_PANES)
+		if (pane_slot(which) != NONE)
 		{
 			short r;
 
@@ -3636,6 +4654,14 @@ static void screen_draw(short which, short focus)
 				list.rows = rows;
 			for (r = 0; r < list.rows; r++)
 				list.row_top[r] = (short)(25 * r);
+		}
+		if (which == _h3m_screen_settings_emblem && h3m.screens[_h3m_screen_settings_controls].list_count > 0)
+		{
+			struct h3m_list const *plain = &h3m.screens[_h3m_screen_settings_controls].lists[0];
+
+			list.skin_text_present = plain->skin_text_present, list.skin_bar_present = plain->skin_bar_present;
+			list.skin_text = plain->skin_text, list.skin_bar = plain->skin_bar;
+			list.point[0] = (short)(list.point[0] + 40);
 		}
 		/* (a layout's spinner: one item, the layout's name) */
 		if ((which == _h3m_screen_settings_button || which == _h3m_screen_settings_stick) && list.rows < 1)
@@ -3651,7 +4677,7 @@ static void screen_draw(short which, short focus)
 	for (k = 0; k < screen->bitmap_count; k++)
 		if (screen->bitmaps[k].group[0] && group_shown(which, focus, screen->bitmaps[k].group) && texture_of(screen->bitmaps[k].tag))
 			break;
-	if (which >= _h3m_screen_settings && which < _h3m_screen_settings + H3M_PANES && focus >= 0 && focus < H3M_PANE_ROWS)
+	if (pane_slot(which) != NONE && focus >= 0 && focus < H3M_PANE_ROWS)
 	{
 		boolean pictured = k < screen->bitmap_count;
 		/* (a sub-pane's - no picture -: under its rows, clear of their bars and of the pane's own art) */
@@ -3659,13 +4685,18 @@ static void screen_draw(short which, short focus)
 		/* (a sub-pane's: 18 under its last row, as the reference's - 362 down for seven rows, 240 across) */
 		short const bounds[4] = { (short)(screen->origin[0] + (pictured ? 279 : under ? 70 + 25 * rows + 18 : 84)),
 			(short)(screen->origin[1] + (pictured ? 330 : under ? 44 : 343)), (short)(screen->origin[0] + (pictured ? 480 : under ? 70 + 25 * rows + 220 : 300)),
-			(short)(screen->origin[1] + (under ? 540 : 785)) };
+			(short)(screen->origin[1] + (pane_slot(which) == _h3m_slot_colors ? 300 : under ? 540 : 785)) };
 		static float const zero[2] = { 0.0f, 0.0f };
 		float argb[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
 
 		/* (the 360's: pale blue, no shadow - the reference's settings pane) */
 		argb[1] = 0.69f, argb[2] = 0.74f, argb[3] = 0.92f;
-		text_draw(h3m.settings_descriptions[which - _h3m_screen_settings][focus], bounds, zero, argb, FLAG(3) | FLAG(16), 1);
+		{
+			wchar_t description[H3M_TEXT * 3];
+
+			description_text(pane_slot(which), focus, description, NUMBEROF(description));
+			text_draw(description, bounds, zero, argb, FLAG(3) | FLAG(16), 1);
+		}
 	}
 	/* the lobby's roster: the local player's row as the roster's skin draws it - its bar, emblem,
 	name, rank tray, skill and experience -, Halo 3's unfocused row (HALO_H3_ROSTER_HILITE=1:
@@ -3704,7 +4735,7 @@ static void screen_draw(short which, short focus)
 			Halo 3's default steel - a STAND-IN) */
 			if (!strncmp(drawn[q]->name, "base_color", 10))
 			{
-				unsigned long rgb = getenv("HALO_H3_PLAYER_COLOR") ? strtoul(getenv("HALO_H3_PLAYER_COLOR"), NULL, 16) : 0x5E6A73;
+				unsigned long rgb = player_color();
 				int c;
 
 				for (c = 0; c < 3; c++)
@@ -4143,6 +5174,8 @@ static short test_press(void)
 	case 'a': return _h3m_accept;
 	case 'b': return _h3m_back;
 	case 's': return _h3m_start;
+	case 'l': return _h3m_left;
+	case 'r': return _h3m_right;
 	}
 	return NONE;
 }
@@ -4159,6 +5192,12 @@ static boolean input_down(short input)
 	case _h3m_down:
 		return (pad && (pad->buttons[_gamepad_binary_button_dpad_down] || pad->sticks[_gamepad_stick_left].y < -H3M_STICK_PUSH)) ||
 			input_key_is_down(_key_down_arrow);
+	case _h3m_left:
+		return (pad && (pad->buttons[_gamepad_binary_button_dpad_left] || pad->sticks[_gamepad_stick_left].x < -H3M_STICK_PUSH)) ||
+			input_key_is_down(_key_left_arrow);
+	case _h3m_right:
+		return (pad && (pad->buttons[_gamepad_binary_button_dpad_right] || pad->sticks[_gamepad_stick_left].x > H3M_STICK_PUSH)) ||
+			input_key_is_down(_key_right_arrow);
 	case _h3m_accept:
 		return (pad && pad->buttons[_gamepad_analog_button_a]) || input_key_is_down(_key_return);
 	case _h3m_start:
@@ -4178,7 +5217,8 @@ static boolean pressed(short input, unsigned long now)
 		result = TRUE;
 		h3m.next_repeat[input] = now + H3M_REPEAT_FIRST_MS;
 	}
-	else if (down && (input == _h3m_up || input == _h3m_down) && (long)(now - h3m.next_repeat[input]) >= 0)
+	else if (down && (input == _h3m_up || input == _h3m_down || input == _h3m_left || input == _h3m_right) &&
+		(long)(now - h3m.next_repeat[input]) >= 0)
 	{
 		result = TRUE;
 		h3m.next_repeat[input] = now + H3M_REPEAT_MS;
@@ -4243,6 +5283,25 @@ static void screen_close(void)
 	h3m.focus_at = 0;
 }
 
+/* a setting changed and kept: saved with the profile; the controls set in this engine's profile,
+the look given to the lobby's characters, the emblem's picture made again */
+static void profile_changed(short slot, boolean changed)
+{
+	if (!changed)
+		return;
+	if (slot == _h3m_slot_appearance || slot >= _h3m_slot_model)
+		h3p.appearance_chosen = TRUE;
+	profile_save();
+	if (slot == _h3m_slot_controls)
+		profile_controls_apply();
+	if (slot >= _h3m_slot_model)
+	{
+		appearance_apply();
+		if (slot != _h3m_slot_model)
+			textures_reload();
+	}
+}
+
 /* (FALSE: nothing to accept there - the error's sound) */
 static boolean accept(void)
 {
@@ -4257,10 +5316,20 @@ static boolean accept(void)
 			/* (START SOLO GAME: the campaign from its chosen mission - the first - at the chosen
 			difficulty, without the lobby) */
 			char level[128];
+			char const *mission = h3m_missions[h3m.mission];
+			short difficulty = h3m.difficulty;
 
-			snprintf(level, sizeof(level), "levels\\solo\\%s\\%s", h3m_missions[h3m.mission], h3m_missions[h3m.mission]);
-			platform_log("h3 menu: solo game: %s on %s", level, h3m_difficulties[h3m.difficulty]);
-			main_set_difficulty(h3m.difficulty);
+			/* (RESUME SOLO GAME: the mission last started, at its difficulty - from its start: the
+			campaign's checkpoints are kept in memory alone, none is on disk to go back to) */
+			if (h3p.solo_saved)
+			{
+				mission = h3p.solo_mission;
+				difficulty = h3p.solo_difficulty;
+			}
+			snprintf(level, sizeof(level), "levels\\solo\\%s\\%s", mission, mission);
+			platform_log("h3 menu: %s solo game: %s on %s", h3p.solo_saved ? "resume" : "start", level, h3m_difficulties[difficulty]);
+			h3_menu_campaign_saved(mission, difficulty);
+			main_set_difficulty(difficulty);
 			main_set_map_name(level);
 			break;
 		}
@@ -4301,6 +5370,7 @@ static boolean accept(void)
 
 			snprintf(level, sizeof(level), "levels\\solo\\%s\\%s", h3m_missions[h3m.mission], h3m_missions[h3m.mission]);
 			platform_log("h3 menu: campaign: %s on %s", level, h3m_difficulties[h3m.difficulty]);
+			h3_menu_campaign_saved(h3m_missions[h3m.mission], h3m.difficulty);
 			main_set_difficulty(h3m.difficulty);
 			main_set_map_name(level);
 		}
@@ -4361,36 +5431,73 @@ static boolean accept(void)
 	case _h3m_screen_settings_appearance:
 	case _h3m_screen_settings_voice:
 	case _h3m_screen_settings_display:
+	case _h3m_screen_settings_model:
+	case _h3m_screen_settings_colors:
+	case _h3m_screen_settings_emblem:
 	{
-		short count;
-		char const *const (*rows)[2] = pane_rows(screen, &count);
+		short slot = pane_slot(screen);
 
+		/* (a row being changed: A keeps its new value - saved with the profile) */
+		if (h3m.editing)
+		{
+			h3m.editing = FALSE;
+			profile_changed(slot, *option_of(slot, focus) != h3m.edit_before);
+			break;
+		}
 		/* (the game controls' BUTTON LAYOUT and STICK LAYOUT: their screens - the controller's
-		picture; the layout itself is this port's own controls') */
-		if (screen == _h3m_screen_settings_controls && rows && focus < count && !strcmp(rows[focus][0], "button_layout") &&
-			h3m.screens[_h3m_screen_settings_button].read)
+		picture, the layout picked between the spinner's arrows) */
+		if (slot == _h3m_slot_controls && focus == 2 && h3m.screens[_h3m_screen_settings_button].read)
 		{
-			screen_open(_h3m_screen_settings_button, 0);
+			screen_open(_h3m_screen_settings_button, option_value(slot, 2));
 			break;
 		}
-		/* (the stick layout's screen is read, but its picture's sprites - two controllers and the
-		arrows, several sequences of one sheet - are not laid out yet: opened by
-		HALO_H3_MENU_STICK_SCREEN=1 alone) */
-		if (screen == _h3m_screen_settings_controls && rows && focus < count && !strcmp(rows[focus][0], "joystick_layout") &&
-			h3m.screens[_h3m_screen_settings_stick].read && getenv("HALO_H3_MENU_STICK_SCREEN") && atoi(getenv("HALO_H3_MENU_STICK_SCREEN")))
+		if (slot == _h3m_slot_controls && focus == 3 && h3m.screens[_h3m_screen_settings_stick].read)
 		{
-			screen_open(_h3m_screen_settings_stick, 0);
+			screen_open(_h3m_screen_settings_stick, option_value(slot, 3));
 			break;
 		}
-		platform_log("h3 menu: %s: not offered yet", rows && focus < count ? rows[focus][0] : "?");
+		/* (the appearance pane: ARMOR, EMBLEM and COLORS open their panes; GENDER changes at once;
+		the service tag's keyboard is not offered) */
+		if (slot == _h3m_slot_appearance)
+		{
+			if (focus == 1 && h3m.screens[_h3m_screen_settings_model].read)
+				screen_open(_h3m_screen_settings_model, 0);
+			else if (focus == 2 && h3m.screens[_h3m_screen_settings_emblem].read)
+				screen_open(_h3m_screen_settings_emblem, 0);
+			else if (focus == 3 && h3m.screens[_h3m_screen_settings_colors].read)
+				screen_open(_h3m_screen_settings_colors, 0);
+			else if (focus == 4)
+			{
+				h3p.options[slot][4] = (short)!h3p.options[slot][4];
+				profile_save();
+			}
+			else
+				accepted = FALSE;
+			break;
+		}
+		if (spinner_of(slot, focus))
+		{
+			h3m.editing = TRUE;
+			h3m.edit_before = *option_of(slot, focus);
+			h3m.edit_at = 0;
+			break;
+		}
+		platform_log("h3 menu: pane %d row %d: not offered", (int)slot, (int)focus);
 		accepted = FALSE;
 		break;
 	}
 	case _h3m_screen_settings_button:
 	case _h3m_screen_settings_stick:
-		/* (A: confirmed - nothing changed, the one layout) */
+	{
+		/* (A: the layout shown confirmed - kept with the profile, set in this engine's controls) */
+		short row = screen == _h3m_screen_settings_button ? 2 : 3;
+		boolean changed = h3p.options[_h3m_slot_controls][row] != focus;
+
+		h3p.options[_h3m_slot_controls][row] = focus;
+		profile_changed(_h3m_slot_controls, changed);
 		screen_close();
 		break;
+	}
 	case _h3m_screen_selection:
 		h3m.game = focus;
 		screen_close();
@@ -4401,6 +5508,17 @@ static boolean accept(void)
 
 static void back(void)
 {
+	/* (a row being changed: B takes back the value it had) */
+	if (h3m.editing)
+	{
+		short slot = pane_slot(h3m.stack[h3m.depth - 1]);
+
+		*option_of(slot, h3m.focus[h3m.depth - 1]) = h3m.edit_before;
+		h3m.editing = FALSE;
+		if (slot >= _h3m_slot_model)
+			appearance_apply();
+		return;
+	}
 	if (h3m.depth > 1)
 	{
 		screen_close();
@@ -4596,12 +5714,51 @@ void h3_menu_update(void)
 		error's for what is not offered - h3_sound.c's stand-ins) */
 		case _h3m_up:
 		case _h3m_down:
+		case _h3m_left:
+		case _h3m_right:
+			/* (a row being changed: its spinner's option before or after, live on the lobby's characters) */
+			if (h3m.editing)
+			{
+				short slot = pane_slot(screen), row = h3m.focus[h3m.depth - 1];
+				struct h3m_spinner const *spinner = spinner_of(slot, row);
+
+				if (spinner)
+				{
+					short delta = input == _h3m_up || input == _h3m_left ? -1 : 1;
+
+					/* (the swatches: three across) */
+					if (slot == _h3m_slot_colors && (input == _h3m_up || input == _h3m_down))
+						delta = (short)(3 * delta);
+
+					*option_of(slot, row) = (short)((option_value(slot, row) + delta + spinner->count) % spinner->count);
+					h3m.edit_at = ui_now();
+					h3m.edit_direction = delta;
+					sound_play(H3_MENU_SOUND_CURSOR_HORIZONTAL);
+					if (slot >= _h3m_slot_model)
+					{
+						h3p.appearance_chosen = TRUE;
+						appearance_apply();
+						/* (the emblem's picture - the card's, the roster's - made again as it changes) */
+						if (slot == _h3m_slot_emblem || (slot == _h3m_slot_colors && row >= 3))
+							textures_reload();
+					}
+				}
+				break;
+			}
+			/* (left and right: a layout's spinner alone - its options are its screen's rows) */
+			if (input == _h3m_left || input == _h3m_right)
+			{
+				if (screen != _h3m_screen_settings_button && screen != _h3m_screen_settings_stick)
+					break;
+				h3m.edit_at = ui_now();
+				h3m.edit_direction = (short)(input == _h3m_left ? -1 : 1);
+			}
 			if (rows < 2)
 				break;
 			h3m.focus_before = h3m.focus[h3m.depth - 1];
 			h3m.focus_at = ui_now();
-			h3m.focus[h3m.depth - 1] = (short)((h3m.focus[h3m.depth - 1] + (input == _h3m_up ? rows - 1 : 1)) % rows);
-			sound_play(H3_MENU_SOUND_CURSOR);
+			h3m.focus[h3m.depth - 1] = (short)((h3m.focus[h3m.depth - 1] + (input == _h3m_up || input == _h3m_left ? rows - 1 : 1)) % rows);
+			sound_play(input == _h3m_left || input == _h3m_right ? H3_MENU_SOUND_CURSOR_HORIZONTAL : H3_MENU_SOUND_CURSOR);
 			break;
 		case _h3m_accept:
 			sound_play(accept() ? H3_MENU_SOUND_ACCEPT : H3_MENU_SOUND_ERROR);
@@ -4616,6 +5773,8 @@ void h3_menu_update(void)
 			}
 			if (H3M_IS_PANE(screen))
 			{
+				if (h3m.editing)
+					back();
 				sound_play(H3_MENU_SOUND_START);
 				while (h3m.depth > 1 && H3M_IS_PANE(h3m.stack[h3m.depth - 1]))
 					screen_close();
@@ -4650,6 +5809,7 @@ int h3_menu_draw(void)
 	h3m_view_width = width;
 	h3m_view_height = height;
 	screen = h3m.stack[h3m.depth - 1];
+	extra_reset();
 	{
 		unsigned long now = ui_now();
 		short top = (short)(h3m.depth - 1), k;
