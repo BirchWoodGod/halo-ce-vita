@@ -2009,6 +2009,15 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		unsigned char const *name = expression_is_group(e) ? expression_at(get32(e + 0x10)) : NULL;
 		unsigned long index = script ? get32(script + 0x10) & 0xFFFF : 0xFFFF;
 
+		/* (a value that is not the script's index: the script by its name) */
+		if (script && index >= (unsigned long)h3s.script_count)
+		{
+			long k;
+
+			for (k = 0; k < h3s.script_count && strcmp(h3s.scripts[k].name, expression_text(script)); k++)
+				;
+			index = (unsigned long)k;
+		}
 		if (!script || !name || index >= (unsigned long)h3s.script_count)
 			return FALSE;
 		*value = h3s.scripts[index].ever && (strcmp(expression_text(name), "script_finished") || !h3s.scripts[index].running) ? 1.0f : 0.0f;
