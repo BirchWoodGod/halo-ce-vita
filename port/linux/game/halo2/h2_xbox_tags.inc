@@ -99,10 +99,25 @@ static struct h2x_span const h2x_lsnd_spans[] =
 };
 static struct h2x_struct const h2x_lsnd = H2X_STRUCT_SPANS(0x34, 0x2C, h2x_lsnd_spans);
 
+/* ---------- char: the character */
+
+/* (MCC 0x104, the Xbox's 0xEC): alike to 0xEC - its flags, its parent and
+unit and variants' references, and every block from 0x2C to 0xE4 at the
+same offsets, their elements alike (work/h2-xbox/tools/layout.py over 03a's
+characters: generic, generic_turret, marine, elite, grunt) -; MCC's root
+goes on 0x18 bytes the Xbox's has not, a block at 0xFC among them (MCC
+only): left empty */
+static struct h2x_span const h2x_char_spans[] =
+{
+	{ 0x00, 0x00, 0xEC },
+};
+static struct h2x_struct const h2x_char = H2X_STRUCT_SPANS(0x104, 0xEC, h2x_char_spans);
+
 /* ---------- the groups */
 
 static struct h2x_group const h2x_groups[] =
 {
 	{ 'phmo', &h2x_phmo },
 	{ 'lsnd', &h2x_lsnd },
+	{ 'char', &h2x_char },
 };
