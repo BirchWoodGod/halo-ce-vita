@@ -195,6 +195,47 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 		test_on = getenv("HALO_H3_OBJECT_LIGHT_TEST") != NULL;
 		test = env_value("HALO_H3_OBJECT_LIGHT_TEST", 1.0f);
 	}
+	/* (the main menu's scene: an object in one of its lobbies' lights - h3_menu.c reads the
+	scenario's light placements - is lit by that light too; the level has no probes) */
+	if (on && !test_on)
+	{
+		boolean h3_menu_object_light(real_point3d const *position, real_vector3d *direction, float *light, float *ambient);
+		real_vector3d direction;
+		float light, ambient;
+
+		object = object_get(object_index);
+		if (h3_menu_object_light(&object->object.bounding_sphere_center, &direction, &light, &ambient))
+		{
+			/* (over the light this engine gave it - the ground's under it. The lobby's light
+			itself - the custom games' shines from behind its Spartans towards the camera, their
+			rim on the 360 - is given as the second distant light only with HALO_H3_MENU_LIGHTS=2:
+			tried, it made them darker here (it takes the place of a light the engine had found,
+			and the posed meshes keep their rest normals). By default an object in a lobby's light
+			gets a fill instead: its ambient no less than HALO_H3_MENU_LIGHT_AMBIENT - a STAND-IN
+			for the light Halo 3 gives them, fitted to the reference lobby's Spartans, which
+			stood near black against the storm) */
+			for (k = 0; k < 3; k++)
+				if (lighting->ambient_color.n[k] < ambient)
+					lighting->ambient_color.n[k] = ambient;
+			if (getenv("HALO_H3_MENU_LIGHTS") && atoi(getenv("HALO_H3_MENU_LIGHTS")) == 2)
+			{
+				if (lighting->distant_light_count < 1)
+				{
+					lighting->distant_lights[0].color.red = lighting->distant_lights[0].color.green = lighting->distant_lights[0].color.blue = 0.0f;
+					lighting->distant_lights[0].direction = direction;
+				}
+				lighting->distant_light_count = 2;
+				for (k = 0; k < 3; k++)
+					lighting->distant_lights[1].color.n[k] = PIN(light, 0.0f, 1.0f);
+				lighting->distant_lights[1].direction = direction;
+			}
+			if (log_on)
+				platform_log("h3 object light: %s at %.2f %.2f %.2f: a lobby's light %.2f from %.2f %.2f %.2f, ambient %.2f",
+					tag_get_name(object->definition_index), object->object.position.x, object->object.position.y, object->object.position.z,
+					light, direction.i, direction.j, direction.k, ambient);
+			return TRUE;
+		}
+	}
 	if (!on || !globals.ready)
 		return FALSE;
 	object = object_get(object_index);

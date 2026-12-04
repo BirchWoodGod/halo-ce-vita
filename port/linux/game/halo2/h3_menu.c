@@ -107,6 +107,7 @@ short h3_outside_objects_find(long *result, short maximum, boolean (*unmarked)(l
 }
 
 boolean h3_menu_scene(void) { return FALSE; }
+boolean h3_menu_object_light(real_point3d const *position, real_vector3d *direction, float *light, float *ambient) { (void)position; (void)direction; (void)light; (void)ambient; return FALSE; }
 short h3_menu_camera_track(float *frame) { (void)frame; return NONE; }
 int h3_menu_draw(void) { return FALSE; }
 void h3_menu_update(void) {}
@@ -1029,6 +1030,139 @@ static struct
 	long count;
 	struct { short scene; real_point3d position; } actors[H3M_MAXIMUM_ACTORS];
 } h3m_actors;
+
+/* The lobbies' lights: the scenario's light placements (scnr 0x1D0, 0x8C each: palette index 0,
+position 8, yaw pitch roll 0x14; palette 0x1DC, 0x30 each, a ligh) - levels\ui\mainmenu\
+lights\custom_games, campaign, editor, theater, appearance: spot lights (ligh type 1 at 4,
+range 8, cone 0x14, intensity function 0x4C: its constant, or the middle of its two values)
+aimed at each lobby's characters, 10..30 strong, white (the colour function's colours are
+zero, as the flashlights': none set). Halo 3 lights the characters with them - the reference
+lobby's Spartans stand lit against the storm; this port made no lights, and the characters
+were as dark or as bright as the ground's light under each lobby. A light shines along the
+back of its placement's forward (the custom games' at -6.9 0.1 -1.1, yaw 1.10 pitch 0.31,
+its Spartans at -7.4 -1.1 -1.5: behind it and below) */
+enum { H3M_MAXIMUM_LIGHTS = 12 };
+static struct
+{
+	long count;
+	struct { real_point3d position; real_vector3d direction; float range, cone, intensity; boolean spot; } lights[H3M_MAXIMUM_LIGHTS];
+} h3m_lights;
+
+static void lights_read(struct h3m_raw *raw)
+{
+	unsigned long scenario = raw_find(raw, 'scnr', NULL);
+	unsigned char block[8], palette[8], placement[0x30], entry[0x30], light[0x60], function[16];
+	long count, palette_count, i;
+
+	h3m_lights.count = 0;
+	if (!scenario || !raw_at(raw, scenario + 0x1D0, 8, block) || !raw_at(raw, scenario + 0x1DC, 8, palette))
+		return;
+	count = (long)be32(block);
+	palette_count = (long)be32(palette);
+	for (i = 0; i < count && h3m_lights.count < H3M_MAXIMUM_LIGHTS; i++)
+	{
+		short index;
+		unsigned long datum, address, size;
+		real_euler_angles3d angles;
+		real_vector3d forward, up;
+		float low, high;
+
+		if (!raw_at(raw, raw_v2f(raw, be32(block + 4)) + 0x8C * (unsigned long)i, sizeof(placement), placement))
+			break;
+		index = (short)be16(placement);
+		if (index < 0 || index >= palette_count || !raw_at(raw, raw_v2f(raw, be32(palette + 4)) + 0x30 * (unsigned long)index, sizeof(entry), entry))
+			continue;
+		datum = be32(entry + 0xC);
+		if (datum == 0xFFFFFFFFUL || (long)(datum & 0xFFFF) >= raw->tag_count)
+			continue;
+		address = raw_v2f(raw, be32(raw->tags + 8 * (datum & 0xFFFF) + 4));
+		if (!raw_at(raw, address, sizeof(light), light))
+			continue;
+		size = be32(light + 0x4C);
+		if (size < 12 || !raw_at(raw, raw_v2f(raw, be32(light + 0x4C + 0xC)), 12, function))
+			continue;
+		low = bef(function + 4);
+		high = function[0] == 1 ? low : bef(function + 8);
+		angles.yaw = bef(placement + 0x14);
+		angles.pitch = bef(placement + 0x18);
+		angles.roll = bef(placement + 0x1C);
+		/* (its forward from its yaw and pitch alone: the light's roll - a quarter turn on the
+		custom games' - turns its gel about that axis, not the axis) */
+		forward.i = cosf(angles.yaw) * cosf(angles.pitch);
+		forward.j = sinf(angles.yaw) * cosf(angles.pitch);
+		forward.k = sinf(angles.pitch);
+		(void)up;
+		h3m_lights.lights[h3m_lights.count].position.x = bef(placement + 0x8);
+		h3m_lights.lights[h3m_lights.count].position.y = bef(placement + 0xC);
+		h3m_lights.lights[h3m_lights.count].position.z = bef(placement + 0x10);
+		h3m_lights.lights[h3m_lights.count].direction.i = -forward.i;
+		h3m_lights.lights[h3m_lights.count].direction.j = -forward.j;
+		h3m_lights.lights[h3m_lights.count].direction.k = -forward.k;
+		h3m_lights.lights[h3m_lights.count].spot = be16(light + 4) == 1;
+		h3m_lights.lights[h3m_lights.count].range = bef(light + 8);
+		h3m_lights.lights[h3m_lights.count].cone = bef(light + 0x14);
+		h3m_lights.lights[h3m_lights.count].intensity = 0.5f * (low + high);
+		platform_log("h3 menu: light %ld at %.2f %.2f %.2f towards %.2f %.2f %.2f: %s, range %.1f, cone %.2f, intensity %.1f", i,
+			h3m_lights.lights[h3m_lights.count].position.x, h3m_lights.lights[h3m_lights.count].position.y,
+			h3m_lights.lights[h3m_lights.count].position.z, -forward.i, -forward.j, -forward.k,
+			h3m_lights.lights[h3m_lights.count].spot ? "a spot" : "a point", h3m_lights.lights[h3m_lights.count].range,
+			h3m_lights.lights[h3m_lights.count].cone, h3m_lights.lights[h3m_lights.count].intensity);
+		h3m_lights.count++;
+	}
+}
+
+/* (h3_object_light.c's) an object of the menu's scene in a lobby's light: the way the light
+travels there and how strong it is as this engine draws it - the square root of its light at
+the frame's exposure -, with the scene's own dim light around it. The light: intensity x
+(1 - distance / range) squared x the cone's edge (soft over its outer fifth), times
+HALO_H3_MENU_LIGHT (0.1: a STAND-IN for Halo 3's units - 15 would be white at any distance);
+the fill HALO_H3_MENU_LIGHT_AMBIENT (0.65: h3_object_light.c says how each is used).
+HALO_H3_MENU_LIGHTS=0: none, as before; =2: the light itself too */
+boolean h3_menu_object_light(real_point3d const *position, real_vector3d *direction, float *light, float *ambient)
+{
+	static float gain = -1.0f, around;
+	long i, best = NONE;
+	float best_light = 0.0f;
+
+	if (!h3m.loaded || !h3m_lights.count || !h3_menu_scene())
+		return FALSE;
+	if (gain < 0.0f)
+	{
+		gain = getenv("HALO_H3_MENU_LIGHTS") && !atoi(getenv("HALO_H3_MENU_LIGHTS")) ? 0.0f :
+			getenv("HALO_H3_MENU_LIGHT") ? (float)atof(getenv("HALO_H3_MENU_LIGHT")) : 0.1f;
+		around = getenv("HALO_H3_MENU_LIGHT_AMBIENT") ? (float)atof(getenv("HALO_H3_MENU_LIGHT_AMBIENT")) : 0.65f;
+	}
+	if (gain <= 0.0f)
+		return FALSE;
+	for (i = 0; i < h3m_lights.count; i++)
+	{
+		float dx = position->x - h3m_lights.lights[i].position.x, dy = position->y - h3m_lights.lights[i].position.y,
+			dz = position->z - h3m_lights.lights[i].position.z, distance = sqrtf(dx * dx + dy * dy + dz * dz), fall, cone = 1.0f, made;
+
+		if (distance >= h3m_lights.lights[i].range || distance < 0.01f)
+			continue;
+		fall = 1.0f - distance / h3m_lights.lights[i].range;
+		if (h3m_lights.lights[i].spot)
+		{
+			float along = (dx * h3m_lights.lights[i].direction.i + dy * h3m_lights.lights[i].direction.j + dz * h3m_lights.lights[i].direction.k) / distance;
+			float edge = cosf(0.5f * h3m_lights.lights[i].cone), inner = cosf(0.4f * h3m_lights.lights[i].cone);
+
+			cone = along <= edge ? 0.0f : along >= inner ? 1.0f : (along - edge) / (inner - edge);
+		}
+		made = h3m_lights.lights[i].intensity * fall * fall * cone * gain;
+		if (made > best_light)
+		{
+			best_light = made;
+			best = i;
+		}
+	}
+	if (best == NONE)
+		return FALSE;
+	*direction = h3m_lights.lights[best].direction;
+	*light = sqrtf(best_light);
+	*ambient = around;
+	return TRUE;
+}
 
 static void actors_read(struct h3m_raw *raw)
 {
@@ -2214,6 +2348,7 @@ static void h3m_load(void)
 	screen_effect_read(&raw);
 	tracks_read(cache, &raw);
 	actors_read(&raw);
+	lights_read(&raw);
 	/* (tests: HALO_H3_EMBLEM_SHEET=bitmap - its images side by side, 16 across, emblem-sheet.ppm) */
 	if (getenv("HALO_H3_EMBLEM_SHEET"))
 	{

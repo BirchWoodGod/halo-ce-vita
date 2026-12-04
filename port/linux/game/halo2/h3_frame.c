@@ -288,9 +288,13 @@ void h3_frame_render(void)
 			/* (the filter's gain: the menu's filter (0.067 0.106 0.271) as it is left the scene about
 			1.45 times darker (encoded) than a 360 shows it - its sky 18 25 46 here, 18 29 57 to 30 44 77
 			on the references' captures; Halo 3 meters its exposure after the effect, this pass
-			before. HALO_H3_SCREEN_EFFECT_GAIN, 2 by default (1: the filter alone): a STAND-IN fitted to
-			those captures) */
-			parameters.screen_filter[k] = frame_screen_effect[3 + k] * setting_float("HALO_H3_SCREEN_EFFECT_GAIN", 2.0f);
+			before. HALO_H3_SCREEN_EFFECT_GAIN (1: the filter alone): a STAND-IN fitted to those captures.
+			Settled at 1.3 against the two best: the 360's own main menu capture (its sky 18 28 55 to
+			24 35 67, its ground 26 39 67) and the custom games lobby's (sky 26 41 73, ground 26 38
+			70). At 2, as it was, this scene measured 32 43 73 and 47 63 99 on the main menu, 33 44
+			76 and 36 48 81 in the lobby - a quarter brighter than both; the brighter captures it had
+			been set by are video thumbnails, far more saturated than either) */
+			parameters.screen_filter[k] = frame_screen_effect[3 + k] * setting_float("HALO_H3_SCREEN_EFFECT_GAIN", 1.3f);
 			parameters.screen_floor[k] = frame_screen_effect[6 + k];
 		}
 	}
