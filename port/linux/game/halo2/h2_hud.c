@@ -2235,10 +2235,10 @@ player's own map when a Halo 2 level's first event comes (MCC's shared.map:
 the runtime block at mulg 0x8, its event blocks at 0x98 on, 0xA8 bytes an
 event - event at 4, audience at 6, display string at 0xC, the English
 sound's reference at 0x44 (the sound flags at 0x40); the texts the globals' language pack,
-h2_cache_localized_string); nothing of Halo 2's is kept here. Halo 2's
-rules of the kill events: the decompilation's unknown_157450.cpp (the
-player's death: the kill event by its damage, then one flavor event - the
-chain's, else the streak's, else the broken spree's). */
+h2_cache_localized_string); nothing of Halo 2's is kept here. The event
+numbers below are the tag's own (each entry's display string id names it:
+gen_kill_melee_cause_player is general event 36; checked on the Xbox
+shared.map and MCC's). Which a kill tells: h2_hud_player_killed. */
 enum
 {
 	H2_HUD_EVENTS_GENERAL = 0,
@@ -2367,11 +2367,14 @@ static struct
 	long busy_until;
 } h2_announcer;
 
+static void h2_hud_spree_update(void);
+
 void h2_hud_announcer_update(void)
 {
 	long now = game_time_get(), tag_index;
 	real seconds;
 
+	h2_hud_spree_update();
 	/* (a new game or map: the game time went back) */
 	if (h2_announcer.busy_until > now + 60 * 30)
 		h2_announcer.busy_until = 0;
@@ -2914,25 +2917,50 @@ void h2_hud_mp_event_named(int kind, int event, long cause_player_index, long ef
 	h2_hud_mp_extra_name[0] = 0;
 }
 
-/* (game_engine.c) a Halo 2 level's kill told as Halo 2 tells it: the kill
-event of its damage - a melee's, a vehicle's (a splatter), the sniper
-rifle's or beam rifle's, a fall's, no one's -, a suicide's or a teammate's;
-then one flavor event, the chain's (a double kill and up, within the
-statistics' window), else the streak's (5, 10, 15, 20, then every 5), else
-the dead player's broken spree (5 and up): unknown_157450.cpp. The dead
-unit's last damage category tells the kill's kind (h2_weapons.c keeps Halo
-2's category in each damage effect, the sniper rifle's and beam rifle's
-damage the sniper's). */
+/* each player's kills in a row at the last tick (game_statistics.c has the
+dead player's at 0 by the time game_engine_player_killed runs; his broken
+spree is told from this): h2_hud_announcer_update keeps it */
+static short h2_hud_spree_last[16];
+
+static void h2_hud_spree_update(void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	if (!player_data)
+		return;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		long absolute = (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index);
+
+		if (absolute >= 0 && absolute < (long)NUMBEROF(h2_hud_spree_last))
+			h2_hud_spree_last[absolute] = player->statistics.kills_in_a_row;
+	}
+}
+
+/* (h2_hud_kill_told) a Halo 2 level's kill told as Halo 2 tells it, from
+the events the multiplayer globals list (read from the owner's maps: the
+general list's gen_kill_*, gen_killed_by_falling, gen_killed_by_unknown,
+gen_suicide, gen_kill_teammate; the flavor list's double_kill ..
+killimanjaro, killing_spree, running_riot, 15_kills, 20_kills, 25_kills,
+broke_killing_spree) and Halo 2's published medal rules (a chain of kills
+each within 4 s of the last: 2 a Double Kill up to 7 and more a
+Killimanjaro; kills without dying: 5, 10, 15, 20 and 25). The kill's own
+line by the dead unit's last damage (units.c's marks: the category in the
+low byte, bit 8 a stuck grenade's detonation, bit 9 a melee from behind):
+a melee's, a vehicle's (a splatter), a sniper's, a stick's, a fall's, no
+one's. Then each flavor that applies - the chain's, the spree's, the dead
+player's spree of 5 or more broken - in that order; the announcer queues
+their lines. */
 void h2_hud_player_killed(long killing_player_index, long killing_object_index, long dead_player_index, int friendly_fire,
 	short multiple_kills, short kills_in_a_row, short victim_kills_in_a_row)
 {
 	struct player_datum *dead = dead_player_index != NONE ? player_try_and_get(dead_player_index) : NULL;
 	struct unit_datum *dead_unit = dead && dead->unit_index != NONE ? unit_try_and_get(dead->unit_index) : NULL;
 	short marks = dead_unit ? dead_unit->unit.last_damage_category : 0;
-	/* (units.c: the category in the low byte, bit 8 a stuck grenade's
-	detonation, bit 9 a melee from behind) */
 	short category = (short)(marks & 0xFF);
-	int event = H2_HUD_GENERAL_KILL, flavor = NONE;
+	int event = H2_HUD_GENERAL_KILL;
 
 	(void)killing_object_index;
 	if (!dead)
@@ -2953,46 +2981,59 @@ void h2_hud_player_killed(long killing_player_index, long killing_object_index, 
 		h2_hud_mp_event(H2_HUD_EVENTS_GENERAL, H2_HUD_GENERAL_KILL_TEAMMATE, killing_player_index, dead_player_index);
 		return;
 	}
-	switch (category)
-	{
-		case H2_HUD_DAMAGE_MELEE: event = (marks & 0x200) ? H2_HUD_GENERAL_KILL_SNEAK_MELEE : H2_HUD_GENERAL_KILL_MELEE; break;
-		case H2_HUD_DAMAGE_VEHICLE: event = H2_HUD_GENERAL_KILL_COLLISION; break;
-		case H2_HUD_DAMAGE_SNIPER: event = H2_HUD_GENERAL_KILL_SNIPER; break;
-		default: break;
-	}
 	if (marks & 0x100)
 		event = H2_HUD_GENERAL_KILL_STICKY;
+	else if (category == H2_HUD_DAMAGE_MELEE)
+		event = (marks & 0x200) ? H2_HUD_GENERAL_KILL_SNEAK_MELEE : H2_HUD_GENERAL_KILL_MELEE;
+	else if (category == H2_HUD_DAMAGE_VEHICLE)
+		event = H2_HUD_GENERAL_KILL_COLLISION;
+	else if (category == H2_HUD_DAMAGE_SNIPER)
+		event = H2_HUD_GENERAL_KILL_SNIPER;
 	h2_hud_mp_event(H2_HUD_EVENTS_GENERAL, event, killing_player_index, dead_player_index);
-	if (multiple_kills >= 7)
-		flavor = H2_HUD_FLAVOR_KILLIMANJARO;
-	else if (multiple_kills == 6)
-		flavor = H2_HUD_FLAVOR_KILLTROCITY;
-	else if (multiple_kills == 5)
-		flavor = H2_HUD_FLAVOR_KILL_FRENZY;
-	else if (multiple_kills == 4)
-		flavor = H2_HUD_FLAVOR_KILLTACULAR;
-	else if (multiple_kills == 3)
-		flavor = H2_HUD_FLAVOR_TRIPLE_KILL;
-	else if (multiple_kills == 2)
-		flavor = H2_HUD_FLAVOR_DOUBLE_KILL;
-	else if (kills_in_a_row == 5)
-		flavor = H2_HUD_FLAVOR_KILLING_SPREE;
-	else if (kills_in_a_row == 10)
-		flavor = H2_HUD_FLAVOR_RUNNING_RIOT;
-	else if (kills_in_a_row == 15)
-		flavor = H2_HUD_FLAVOR_15_IN_A_ROW;
-	else if (kills_in_a_row == 20)
-		flavor = H2_HUD_FLAVOR_20_IN_A_ROW;
-	else if (kills_in_a_row > 20 && kills_in_a_row % 5 == 0)
-		flavor = H2_HUD_FLAVOR_25_IN_A_ROW;
-	else if (victim_kills_in_a_row >= 5)
-		flavor = H2_HUD_FLAVOR_BROKE_SPREE;
 	if (getenv("HALO_H2_EVENT_LOG"))
-		platform_log("h2 hud: kill by %08lx of %08lx: category %d -> event %d, chain %d streak %d victim's %d -> flavor %d",
-			(unsigned long)killing_player_index, (unsigned long)dead_player_index, (int)category, event, (int)multiple_kills,
-			(int)kills_in_a_row, (int)victim_kills_in_a_row, flavor);
-	if (flavor != NONE)
-		h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, flavor, killing_player_index, dead_player_index);
+		platform_log("h2 hud: kill by %08lx of %08lx: category %d marks %x -> event %d, chain %d streak %d victim's %d",
+			(unsigned long)killing_player_index, (unsigned long)dead_player_index, (int)category, (unsigned)marks, event,
+			(int)multiple_kills, (int)kills_in_a_row, (int)victim_kills_in_a_row);
+	if (multiple_kills >= 2)
+	{
+		static int const chain[] = { H2_HUD_FLAVOR_DOUBLE_KILL, H2_HUD_FLAVOR_TRIPLE_KILL, H2_HUD_FLAVOR_KILLTACULAR,
+			H2_HUD_FLAVOR_KILL_FRENZY, H2_HUD_FLAVOR_KILLTROCITY, H2_HUD_FLAVOR_KILLIMANJARO };
+
+		h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, chain[MIN(multiple_kills, 7) - 2], killing_player_index, dead_player_index);
+	}
+	switch (kills_in_a_row)
+	{
+		case 5: h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, H2_HUD_FLAVOR_KILLING_SPREE, killing_player_index, dead_player_index); break;
+		case 10: h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, H2_HUD_FLAVOR_RUNNING_RIOT, killing_player_index, dead_player_index); break;
+		case 15: h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, H2_HUD_FLAVOR_15_IN_A_ROW, killing_player_index, dead_player_index); break;
+		case 20: h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, H2_HUD_FLAVOR_20_IN_A_ROW, killing_player_index, dead_player_index); break;
+		case 25: h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, H2_HUD_FLAVOR_25_IN_A_ROW, killing_player_index, dead_player_index); break;
+		default: break;
+	}
+	if (victim_kills_in_a_row >= 5)
+		h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, H2_HUD_FLAVOR_BROKE_SPREE, killing_player_index, dead_player_index);
+}
+
+/* (game_engine.c game_engine_player_killed) a player's death on a Halo 2
+level is told Halo 2's way instead of the engine's Halo CE lines, medal
+icons and announcer (TRUE: told, the caller says nothing more); on a Halo
+CE level FALSE and the engine's own stand. The killer's chain and spree
+are game_statistics.c's, this kill counted; the dead player's spree the
+last tick's. */
+boolean h2_hud_kill_told(long killing_player_index, long killing_object_index, long dead_player_index, boolean friendly_fire)
+{
+	extern boolean h2_rules_level(void);
+	struct player_datum *killer = killing_player_index != NONE ? player_try_and_get(killing_player_index) : NULL;
+	long dead_absolute = dead_player_index != NONE ? (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(dead_player_index) : NONE;
+	short victim_spree = dead_absolute >= 0 && dead_absolute < (long)NUMBEROF(h2_hud_spree_last) ? h2_hud_spree_last[dead_absolute] : 0;
+
+	if (!h2_rules_level() || !game_engine)
+		return FALSE;
+	if (dead_absolute >= 0 && dead_absolute < (long)NUMBEROF(h2_hud_spree_last))
+		h2_hud_spree_last[dead_absolute] = 0;
+	h2_hud_player_killed(killing_player_index, killing_object_index, dead_player_index, friendly_fire,
+		killer ? killer->statistics.multiple_kills : 0, killer ? killer->statistics.kills_in_a_row : 0, victim_spree);
+	return TRUE;
 }
 
 /* the words' entry of a weapon definition (NONE: not Halo 2's) */

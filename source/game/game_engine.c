@@ -5559,7 +5559,7 @@ void game_engine_player_killed(
 	dead_player = player_get(dead_player_index);
 
 	/* (a team change's death says nothing: team_change.c tells the player) */
-	if (!team_change && !dead_player->quit_out_of_game)
+	HALO2(extern boolean h2_hud_kill_told(long, long, long, boolean); if (!team_change && !dead_player->quit_out_of_game && h2_hud_kill_told(killing_player_index, killing_object_index, dead_player_index, friendly_fire)) return;) if (!team_change && !dead_player->quit_out_of_game)
 	{
 		if (killing_player_index == NONE)
 		{
