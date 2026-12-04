@@ -470,7 +470,10 @@ H2_ALIGN void h2_script_text_load(struct h2_cache *cache)
 
 				memcpy(&top, before + 4, 4);
 				memcpy(&uptime, before, 2);
-				if (top >= 0.0f && top < 200.0f && uptime >= 0)
+				/* (0 - both sources' default HUD globals, MCC's and the
+				Xbox's - is none given: the objective was drawn for no
+				ticks at all; this file's own uptime then) */
+				if (top >= 0.0f && top < 200.0f && uptime > 0)
 					h2_text.objective_ticks = uptime;
 				break;
 			}

@@ -206,9 +206,9 @@ boolean h2_cache_trim_past(
 void h2_cache_trim(
 	struct h2_cache *cache);
 
-/* (MCC) size bytes of the decompressed file at a file offset (the
-globals' language packs: their string tables), NULL if not there or not
-MCC's; valid as h2_cache_at's */
+/* size bytes of the file at a file offset - MCC's decompressed, the Xbox's as it is (the
+globals' language packs: their string tables), NULL if not there; the
+Xbox's good until the next call, MCC's as h2_cache_at's */
 void const *h2_cache_file_bytes(
 	struct h2_cache *cache,
 	unsigned long offset,
