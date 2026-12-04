@@ -1726,6 +1726,102 @@ H2_ALIGN static boolean h2m_main_menu(struct build *build)
 	return !strcmp(h2_cache_scenario_path(build->cache), "scenarios\\ui\\mainmenu\\mainmenu");
 }
 
+/* (a map source whose menus are laid out at a fraction of MCC's units - the
+Xbox's 640x480 screens and fonts, h2_map_source.h menu_units -) the made
+menu's units made MCC's, which h2_menu.c draws in: every position, bound
+and offset, each image's render scale and each font's metrics times `units`,
+its glyphs drawn that many units a pixel */
+H2_ALIGN static void h2m_units(struct h2_menu_file *menu, short units)
+{
+	long k, i, j;
+
+#define H2M_TIMES(value) ((value) = (short)((value) * units))
+	if (units <= 1)
+		return;
+	for (k = 0; k < menu->bitmap_count && k < H2_MENU_MAXIMUM_BITMAPS; k++)
+	{
+		struct h2_menu_file_bitmap *b = &menu->bitmaps[k];
+
+		/* (a widget off the screen - 9999 - stays off it) */
+		if (b->x != 9999)
+			H2M_TIMES(b->x);
+		if (b->y != 9999)
+			H2M_TIMES(b->y);
+		for (i = 0; i < 2; i++)
+			b->scale[i] = (b->scale[i] > 0.0f ? b->scale[i] : 1.0f) * (float)units;
+	}
+	for (k = 0; k < menu->text_count && k < H2_MENU_MAXIMUM_TEXTS; k++)
+	{
+		for (i = 0; i < 4; i++)
+		{
+			if (menu->texts[k].bounds[i] != 9999)
+				H2M_TIMES(menu->texts[k].bounds[i]);
+		}
+	}
+	for (k = 0; k < menu->font_count && k < H2_MENU_MAXIMUM_FONTS; k++)
+	{
+		struct h2_menu_file_font *f = &menu->fonts[k];
+
+		H2M_TIMES(f->ascent);
+		H2M_TIMES(f->descent);
+		H2M_TIMES(f->leading);
+		for (i = 0; i < H2_MENU_GLYPHS + H2_MENU_MEDAL_GLYPHS; i++)
+		{
+			struct h2_menu_file_glyph *g = i < H2_MENU_GLYPHS ? &f->glyphs[i] : &f->medals[i - H2_MENU_GLYPHS];
+
+			H2M_TIMES(g->advance);
+			H2M_TIMES(g->origin_x);
+			H2M_TIMES(g->origin_y);
+			g->scale = units;
+		}
+	}
+	for (k = 0; k < menu->motion_count && k < H2_MENU_MAXIMUM_MOTIONS; k++)
+	{
+		struct h2_menu_file_motion_keys *m[2] = { &menu->motions[k].in, &menu->motions[k].out };
+
+		for (j = 0; j < 2; j++)
+		{
+			for (i = 0; i < H2_MENU_MOTION_KEYFRAMES; i++)
+			{
+				m[j]->x[i] *= (float)units;
+				m[j]->y[i] *= (float)units;
+			}
+		}
+	}
+	for (k = 0; k < menu->skin_count && k < H2_MENU_MAXIMUM_SKINS; k++)
+	{
+		H2M_TIMES(menu->skins[k].item_height);
+		for (i = 0; i < 2; i++)
+		{
+			H2M_TIMES(menu->skins[k].arrow_offsets[i][0]);
+			H2M_TIMES(menu->skins[k].arrow_offsets[i][1]);
+		}
+	}
+	for (k = 0; k < H2_MENU_SCREENS; k++)
+	{
+		struct h2_menu_file_screen *screen = &menu->screens[k];
+
+		H2M_TIMES(screen->list_x);
+		H2M_TIMES(screen->list_y);
+		H2M_TIMES(screen->player_x);
+		H2M_TIMES(screen->player_y);
+		H2M_TIMES(screen->player_step);
+		for (i = 0; i < screen->tab_count && i < H2_MENU_MAXIMUM_TABS; i++)
+		{
+			for (j = 0; j < 4; j++)
+				H2M_TIMES(screen->tabs[i].bounds[j]);
+			H2M_TIMES(screen->tabs[i].offset[0]);
+			H2M_TIMES(screen->tabs[i].offset[1]);
+		}
+	}
+	for (k = 0; k < menu->key_count && k < H2_MENU_MAXIMUM_KEYS; k++)
+	{
+		for (i = 0; i < 4; i++)
+			H2M_TIMES(menu->keys[k].bounds[i]);
+	}
+#undef H2M_TIMES
+}
+
 /* the menu made into `menu` from the build's map, its bitmaps the build's
 (bitmap_made: "h2\menu\..."): a level's pause screen and the HUD titles'
 fonts, or the main menu's screens (the lobby's art among them), for
@@ -1782,6 +1878,7 @@ H2_ALIGN static void h2_menu_make_into(struct build *build, struct h2_menu_file 
 		}
 		platform_log("h2 menu: the pause %s: %ld items, %ld bitmaps, %ld texts", h2m_screen_names[pause],
 			menu->screens[pause].item_count, menu->bitmap_count, menu->text_count);
+		h2m_units(menu, h2_map_source_layout(cache)->menu_units);
 		return;
 	}
 	/* (the lobby and the game shell's background first, their images kept
@@ -1868,6 +1965,7 @@ H2_ALIGN static void h2_menu_make_into(struct build *build, struct h2_menu_file 
 	}
 	platform_log("h2 menu: %ld bitmaps (%ld images), %ld texts, %ld fonts, %ld skins", menu->bitmap_count, h2m.count,
 		menu->text_count, menu->font_count, menu->skin_count);
+	h2m_units(menu, h2_map_source_layout(cache)->menu_units);
 }
 
 /* (a level being made - the builder's, and the direct make's) nothing of

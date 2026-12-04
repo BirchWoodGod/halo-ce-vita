@@ -1307,8 +1307,9 @@ static void h2_menu_draw_line(struct h2_menu_frame const *frame, struct h2_menu_
 
 			real gx = frame->x + (pen + (real)g->origin_x) * frame->scale;
 			real gy = frame->y - (baseline + (real)g->origin_y) * frame->scale;
+			real gs = g->scale > 0 ? (real)g->scale : 1.0f;
 
-			h2_menu_quad(page, gx, gy, gx + (real)g->width * frame->scale, gy + (real)g->height * frame->scale,
+			h2_menu_quad(page, gx, gy, gx + (real)g->width * gs * frame->scale, gy + (real)g->height * gs * frame->scale,
 				(real)g->x / (real)font->page_width, (real)g->y / (real)font->page_height,
 				(real)(g->x + g->width) / (real)font->page_width, (real)(g->y + g->height) / (real)font->page_height, glyph_color,
 				H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
@@ -4709,12 +4710,13 @@ static void h2_pcr_medal_row(struct h2_menu_frame const *frame, unsigned char fo
 			if (g && g->width && page)
 			{
 				real x0 = frame->x + pen * frame->scale, y0 = frame->y - top * frame->scale;
+				real gs = g->scale > 0 ? (real)g->scale : 1.0f;
 
-				h2_menu_quad(page, x0, y0, x0 + (real)g->width * frame->scale, y0 + (real)g->height * frame->scale,
+				h2_menu_quad(page, x0, y0, x0 + (real)g->width * gs * frame->scale, y0 + (real)g->height * gs * frame->scale,
 					(real)g->x / (real)file_font->page_width, (real)g->y / (real)file_font->page_height,
 					(real)(g->x + g->width) / (real)file_font->page_width, (real)(g->y + g->height) / (real)file_font->page_height,
 					h2_menu_color(1.0f, 1.0f, 1.0f, 1.0f), H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
-				pen += (real)g->width + 8.0f;
+				pen += (real)g->width * gs + 8.0f;
 			}
 			else
 			{

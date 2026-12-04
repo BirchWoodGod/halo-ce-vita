@@ -165,7 +165,7 @@ struct h2_menu_file_glyph
 	unsigned short x, y, width, height;   /* in the font's page */
 	short advance;
 	short origin_x, origin_y;
-	short unused;
+	short scale;                /* its pixels drawn so many units a side (0: 1; the Xbox's fonts 2: h2_map_source.h menu_units) */
 };
 
 struct h2_menu_file_font

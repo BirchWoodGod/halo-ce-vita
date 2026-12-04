@@ -111,6 +111,10 @@ struct h2_map_layout
 	/* the HUD's units (nhdt offsets, its images' size) to MCC's: the Xbox's
 	half (640x480 to 1280x960) */
 	short hud_units;
+	/* the menus' units (the widgets' positions and bounds, their images'
+	and fonts' size) to MCC's: the Xbox's screens are 640x480 with fonts of
+	that size, MCC's 1280x960 with fonts twice as large - the Xbox's half */
+	short menu_units;
 };
 
 /* ---------- prototypes/H2_MAP_SOURCE.C */

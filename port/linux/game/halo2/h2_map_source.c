@@ -93,9 +93,9 @@ static struct h2_map_layout const source_layouts[k_h2_map_source_kind_count] =
 {
 	/* the Xbox's: a bitmap data element of 0x74 bytes, its resource at 0x1C
 	and its size at 0x34; the lightmaps' palettes as they are */
-	{0x74, 0x1C, 0x34, 4.0f, 1.0f, 1.0f, 0x6C, 2},
+	{0x74, 0x1C, 0x34, 4.0f, 1.0f, 1.0f, 0x6C, 2, 2},
 	/* MCC's: 0xA8, 0x38 and 0x50; its 32-bit pages toned down (h2_level.c) */
-	{0xA8, 0x38, 0x50, 2.4f, 1.3f, 1.6f, 0x60, 1},
+	{0xA8, 0x38, 0x50, 2.4f, 1.3f, 1.6f, 0x60, 1, 1},
 };
 
 /* ---------- globals */
