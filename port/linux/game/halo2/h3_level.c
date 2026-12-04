@@ -129,6 +129,10 @@ have smaller ones - Kikowani Station's first structure BSP's is 768 -, which
 read as 1024 came out as bands of rainbow colors. The side is the bitmap
 tag's own; HALO_H3_LIGHTPROBE_SIZE_FIXED=1: 1024 whatever the tag says) */
 static long h3_lightprobe_size = 1024;
+/* (a 360 map's "fake lightmap" - the main menu's: its lightprobe textures
+16 x 16, each slice a tiled texture padded to its tile - its side, else 0:
+read and spread over a standard texture, lightprobe_small_spread) */
+static long h3_lightprobe_small_side;
 #define H3_LIGHTPROBE_SIZE h3_lightprobe_size
 #define LIGHTPROBE_KEPT h3_lightprobe_size
 
@@ -599,6 +603,9 @@ struct build
 	float *instance_probes;      /* (the objects' light) each instance placed as an object: its position, then its per-vertex lighting's mean (15 floats) */
 	long instance_probe_count;
 	float exposure_range[3];     /* the level's camera fx (cfxs): exposure stops, least and most, and its target (log2) */
+	boolean menu_level;          /* the main menu's level (levels\ui\mainmenu\mainmenu): its own sky rules, menu_rule */
+	double fake_light_sum[3];    /* (a fake lightmap's: its texels' light summed, lightprobe_bake - the main menu's one light) */
+	long fake_light_count;
 	float sky_exposure;          /* (h3/light-1) the exposure the sky's maps are made at: the frame pass's own for the sky's pixels; 0 the level's */
 	boolean exposure_known;
 
@@ -1409,6 +1416,7 @@ ones below it); any other (Halo 3's sides of 384, 640, 768; its 32-bit,
 8-bit and DXT5a ones) is made again when it is read: decoded, resized to
 powers of two, encoded DXT1 or DXT5 with its mips (bitmap_got) */
 H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode);
+H3_ALIGN static boolean menu_rule(struct build const *build, char const *setting);
 
 /* (h3/light-1) the tint the next bitmap asked for is wanted in: a
 material's albedo color times its diffuse coefficient (Halo 3's
@@ -2801,6 +2809,16 @@ H3_ALIGN static long bitmap_product(struct build *build, int option, long base_t
 	b->source_scales[3] = option && option < 100 && detail2_scale ? detail2_scale[1] / (base_scale[1] > 0.0f ? base_scale[1] : 1.0f) : 1.0f;
 	b->product_tint[0] = b->product_tint[1] = b->product_tint[2] = 1.0f;
 	b->needs_alpha = TRUE;
+	/* (its maps' alpha kept for it: a map no shader draws the alpha of is
+	read opaque, and the product's alpha - the base's times the detail's -
+	came out 1 everywhere: the main menu's cloud wrap a solid band with a
+	hard top. The main menu's rule, menu_rule: HALO_H3_PRODUCT_ALPHA) */
+	if (option < 100 && menu_rule(build, "HALO_H3_PRODUCT_ALPHA"))
+	{
+		for (i = 0; i < 3; i++)
+			if (sources[i] != NONE)
+				build->bitmaps[sources[i]].needs_alpha = TRUE;
+	}
 	snprintf(b->path, sizeof(b->path), "h3\\bitmaps\\%s %s", tag_short_name(h3_cache_tag_name(build->cache, base_tag)),
 		option >= 100 ? "illumination" : "albedo");
 
@@ -4627,12 +4645,22 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 						platform_log("h3 texel light: %ld %ld normal %.2f %.2f %.2f light %.3f %.3f %.3f I %.3f %.3f %.3f sh0 %.3f %.3f %.3f dir %.2f %.2f %.2f", x, y,
 							normal[0], normal[1], normal[2], light[0], light[1], light[2], intensity[t][0], intensity[t][1], intensity[t][2],
 							texel_sh[0][0], texel_sh[0][1], texel_sh[0][2], -texel_sh[3][1], -texel_sh[1][1], texel_sh[2][1]);
+					if (round == 0 && h3_lightprobe_small_side)
+					{
+						for (k = 0; k < 3; k++)
+							build->fake_light_sum[k] += light[k];
+						build->fake_light_count++;
+					}
 					/* (the median of the texels of a surface: the exposure's) */
 					if (light_stats && normal && (normal[0] != 0.0f || normal[1] != 0.0f || normal[2] != 0.0f))
 						light_stats[stats_count++] = 0.2126f * light[0] + 0.7152f * light[1] + 0.0722f * light[2];
 				}
 			}
 		}
+		if (round == 0 && build->fake_light_count)
+			platform_log("h3 level: lighting: the fake lightmap's light %.3f %.3f %.3f (%ld texels)",
+				build->fake_light_sum[0] / build->fake_light_count, build->fake_light_sum[1] / build->fake_light_count,
+				build->fake_light_sum[2] / build->fake_light_count, build->fake_light_count);
 		if (round == 0 && light_stats && stats_count)
 		{
 			qsort(light_stats, (size_t)stats_count, sizeof(float), float_compare);
@@ -8204,6 +8232,15 @@ H3_ALIGN static unsigned char *bitmap_made(struct bitmap *b, float const *scale_
 					fwrite(rgba + 4 * i, 1, 3, f);
 				fclose(f);
 			}
+			/* (its alpha beside it, PGM) */
+			file[strlen(file) - 2] = 'g';
+			if ((f = fopen(file, "wb")) != NULL)
+			{
+				fprintf(f, "P5 %lu %lu 255\n", (unsigned long)b->width, (unsigned long)b->height);
+				for (i = 0; i < (unsigned long)b->width * b->height; i++)
+					fwrite(rgba + 4 * i + 3, 1, 1, f);
+				fclose(f);
+			}
 			platform_log("h3 level: bitmap %s mode %d format %d %ux%u dumped", b->path, (int)b->mode, (int)b->format,
 				(unsigned)b->width, (unsigned)b->height);
 		}
@@ -9337,7 +9374,7 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 		unsigned char *made = NULL;
 		unsigned long made_size, n, j;
 		unsigned short format, mipmaps;
-		float extinction[3] = { 1.0f, 1.0f, 1.0f }, inscatter[3] = { 0.0f, 0.0f, 0.0f };
+		float extinction[3] = { 1.0f, 1.0f, 1.0f }, inscatter[3] = { 0.0f, 0.0f, 0.0f }, lit[3];
 		int k;
 
 		if (b->generated)
@@ -9355,6 +9392,14 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 				inscatter[k] = (float)(b->haze_sum[3 + k] / b->haze_sum[6]) * sky_exposure_of(build);
 			}
 		}
+		/* (an opaque layer of a level with a fake lightmap - the main menu's
+		desert mountains, no vertex colours -: lit by that lightmap's one
+		light, as an object is by its lightprobe, rather than by 1 (a
+		STAND-IN: what lights Halo 3's uncoloured sky layers is not read).
+		HALO_H3_SKY_FAKE_LIGHT=0: as before) */
+		for (k = 0; k < 3; k++)
+			lit[k] = build->fake_light_count > 0 && env_float("HALO_H3_SKY_FAKE_LIGHT", 1.0f) != 0.0f ?
+				(float)(build->fake_light_sum[k] / build->fake_light_count) : 1.0f;
 		platform_log("h3 level: sky haze %s: extinction %.2f %.2f %.2f, inscatter %.2f %.2f %.2f (%.0f vertices%s)", b->path, extinction[0],
 			extinction[1], extinction[2], inscatter[0], inscatter[1], inscatter[2], b->haze_sum[6],
 			b->cloud ? b->haze_coloured ? ", a cloud by its vertices' colours" : ", a cloud brightened" : "");
@@ -9455,7 +9500,7 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 			for (k = 0; k < 3; k++)
 			{
 				float light = b->held_rgba[4 * j + k] / 255.0f;
-				float v = sqrtf(light * light * extinction[k] + inscatter[k]);
+				float v = sqrtf(light * light * extinction[k] * lit[k] + inscatter[k]);
 
 				b->held_rgba[4 * j + k] = (unsigned char)(v > 1.0f ? 255.0f : v * 255.0f + 0.5f);
 			}
@@ -10335,6 +10380,37 @@ encoded:
 	free(stand_in);
 }
 
+/* a fake lightmap's slices (h3_lightprobe_small_side a side, each slice a
+tiled DXT5 texture padded to its tile) untiled and spread over standard
+slices: each standard block the small one's block over it (the rest of the
+make reads the standard side). NULL if out of memory or short */
+H3_ALIGN static unsigned char *lightprobe_small_spread(unsigned char const *in, unsigned long size, int slices)
+{
+	unsigned long small_blocks = (unsigned long)h3_lightprobe_small_side / 4, blocks = (unsigned long)H3_LIGHTPROBE_SIZE / 4;
+	unsigned long stride = h3x_tiled_size(small_blocks, small_blocks, 16), small_slice = small_blocks * small_blocks * 16;
+	unsigned long slice = blocks * blocks * 16, bx, by;
+	unsigned char *out = malloc(slice * (unsigned long)slices), *small = malloc(small_slice);
+	int k;
+
+	if (!out || !small || size < stride * (unsigned long)slices)
+	{
+		free(out);
+		free(small);
+		return NULL;
+	}
+	for (k = 0; k < slices; k++)
+	{
+		if (!h3x_untile(in + stride * (unsigned long)k, stride, small, small_blocks, small_blocks, 16, 2))
+			memset(small, 0, small_slice);
+		for (by = 0; by < blocks; by++)
+			for (bx = 0; bx < blocks; bx++)
+				memcpy(out + slice * (unsigned long)k + 16 * (by * blocks + bx),
+					small + 16 * ((by * small_blocks / blocks) * small_blocks + bx * small_blocks / blocks), 16);
+	}
+	free(small);
+	return out;
+}
+
 /* the context of a page request: what it is for */
 enum
 {
@@ -10429,6 +10505,17 @@ H3_ALIGN static void request_done(void *context, struct h3_page_request *r)
 		{
 			unsigned char **target = c->kind == REQUEST_LIGHTPROBE ? &build->lightprobe_slices : &build->intensity_slices;
 
+			/* (a fake lightmap's small slices: spread over a standard texture) */
+			if (h3_x360 && h3_lightprobe_small_side)
+			{
+				unsigned char *spread = lightprobe_small_spread(r->out, r->size, c->kind == REQUEST_LIGHTPROBE ? H3_LIGHTPROBE_SLICES : H3_INTENSITY_SLICES);
+
+				free(r->out);
+				r->out = spread;
+				*target = r->out;
+				r->out = NULL;
+				break;
+			}
 			/* (an Xbox 360 map's: each slice a tiled DXT5 texture of its own, h3_x360.h) */
 			if (h3_x360)
 			{
@@ -10821,6 +10908,8 @@ H3_ALIGN static void props_find(struct build *build)
 	unsigned b;
 	long i, total = 0, equipment = 0;
 
+	boolean menu_level = build->menu_level;
+
 	build->props = NULL;
 	build->prop_count = 0;
 	h3_equipment_clear();
@@ -10860,7 +10949,23 @@ H3_ALIGN static void props_find(struct build *build)
 				fabsf(readf(e + 8) - build->start_point[0]) < 1.5f && fabsf(readf(e + 12) - build->start_point[1]) < 1.5f &&
 				readf(e + 16) <= build->start_point[2] + 0.2f && readf(e + 16) > build->start_point[2] - 2.0f;
 
-			if (under_start)
+			/* (the main menu's Forge scene - its warthog and monitor beside the
+			editor camera - is made by the menu's script, not placed: with
+			none the Forge item showed bare ground. Its "cheap" scenery placed
+			(not the second cruiser, the script's swap for the digging one).
+			HALO_H3_MENU_PROPS=0: as before) */
+			if (!under_start && menu_level && blocks[b].placements == H3_SCNR_SCENERY && (read32(e + 4) & 0x9) == 1 &&
+				index >= 0 && index < palette_count && env_float("HALO_H3_MENU_PROPS", 1.0f) != 0.0f)
+			{
+				char const *what = h3_cache_tag_name(cache, h3_cache_reference(cache, palette + 0x10 * index));
+
+				if (what && strstr(what, "levels\\ui\\mainmenu\\objects\\") && !strstr(what, "cruiser"))
+				{
+					under_start = TRUE;
+					platform_log("h3 level: the main menu's %s (script-created) placed", what);
+				}
+			}
+			if (under_start && !menu_level)
 				platform_log("h3 level: the machine under the player's start (script-created) placed: %s",
 					h3_cache_tag_name(cache, h3_cache_reference(cache, palette + 0x10 * index)));
 			if (getenv("HALO_H3_PROP_LOG") && index >= 0 && index < palette_count)
@@ -11611,6 +11716,21 @@ H3_ALIGN static boolean level_read(struct build *build)
 				{
 					build->bitmaps[sh->bitmap].needs_alpha = TRUE;
 				}
+				/* (a blended cloud layer whose albedo is made one map of its base and
+				detail - the main menu's clouds_horizon_wrap, its storm's panorama:
+				Halo 3 lights it as the dome, by its vertices' colours through the
+				sky's atmosphere. Drawn as its albedo alone it was a white wall over
+				the whole menu scene; its smoke and the tether's dust the same.
+				The main menu's rule, menu_rule: HALO_H3_SKY_PRODUCT_CLOUDS) */
+				if (sh && sh->bitmap != NONE && build->bitmaps[sh->bitmap].product && build->bitmaps[sh->bitmap].product_option < 100 &&
+					(strstr(tag_short_name(h3_cache_tag_name(cache, sh->h3_tag)), "cloud") ||
+					strstr(tag_short_name(h3_cache_tag_name(cache, sh->h3_tag)), "smoke") ||
+					strstr(tag_short_name(h3_cache_tag_name(cache, sh->h3_tag)), "dust")) && build->atmosphere_sky.on &&
+					menu_rule(build, "HALO_H3_SKY_PRODUCT_CLOUDS") && !getenv("HALO_H3_NO_SKY_HAZE"))
+				{
+					build->bitmaps[sh->bitmap].cloud = TRUE;
+					build->bitmaps[sh->bitmap].hazed = TRUE;
+				}
 				/* (clouds: Halo 3 lights them as its sky's sun does - their maps
 				brightened, HALO_H3_CLOUD_BRIGHTNESS times) */
 				if (sh && sh->bitmap != NONE && strstr(tag_short_name(h3_cache_tag_name(cache, sh->h3_tag)), "cloud") &&
@@ -11802,9 +11922,40 @@ H3_ALIGN static boolean level_read(struct build *build)
 				if (w == h && w >= 64 && w <= 2048 && !(w & 3) && !(getenv("HALO_H3_LIGHTPROBE_SIZE_FIXED") && atoi(getenv("HALO_H3_LIGHTPROBE_SIZE_FIXED"))))
 					side = w;
 			}
+			/* (the main menu's fake_lightmap: 16 x 16 a slice. Read as a standard
+			one, 8 MB of whatever lay after its 128 KB in the page - other
+			bitmaps - were taken for light: the menu's ground a dark noise.
+			HALO_H3_FAKE_LIGHTMAP=0: as before) */
+			h3_lightprobe_small_side = 0;
+			if (h3_x360 && image_count >= 1 && env_float("HALO_H3_FAKE_LIGHTMAP", 1.0f) != 0.0f)
+			{
+				long w = (long)(short)h3_cache_read16(cache, images + 4), h = (long)(short)h3_cache_read16(cache, images + 6);
+
+				if (w == h && w >= 4 && w < 64 && !(w & (w - 1)))
+				{
+					h3_lightprobe_small_side = w;
+					platform_log("h3 level: the lightprobe texture is %ld x %ld (a fake lightmap): spread over %ld x %ld", w, w,
+						(long)H3_LIGHTPROBE_SIZE_STANDARD, (long)H3_LIGHTPROBE_SIZE_STANDARD);
+				}
+			}
 			if (side != H3_LIGHTPROBE_SIZE_STANDARD)
 				platform_log("h3 level: the lightprobe texture is %ld x %ld", side, side);
 			h3_lightprobe_size = side;
+		}
+		if (h3_lightprobe_small_side)
+		{
+			unsigned long stride = h3x_tiled_size((unsigned long)h3_lightprobe_small_side / 4, (unsigned long)h3_lightprobe_small_side / 4, 16);
+			unsigned long need = stride * (i ? H3_INTENSITY_SLICES : H3_LIGHTPROBE_SLICES);
+
+			if (r.page[0] != NONE && r.size[0] >= need && (q = request_add(&requests, &request_count, &request_capacity)) != NULL)
+			{
+				q->page = r.page[0];
+				q->offset = r.offset[0];
+				q->size = need;
+				q->tag = i ? REQUEST_INTENSITY : REQUEST_LIGHTPROBE;
+			}
+			h3_resource_free(&r);
+			continue;
 		}
 		if (r.page[0] != NONE && r.size[0] >= (unsigned long)H3_LIGHTPROBE_SIZE * H3_LIGHTPROBE_SIZE * (i ? H3_INTENSITY_SLICES : H3_LIGHTPROBE_SLICES) &&
 			(q = request_add(&requests, &request_count, &request_capacity)) != NULL)
@@ -12499,6 +12650,18 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, struct section *s, lo
 	return TRUE;
 }
 
+/* a rule of the main menu's sky on: by default on the main menu's level
+alone (the multiplayer skies are tuned without it, not checked with it); the
+setting 1 every level's, 0 none */
+H3_ALIGN static boolean menu_rule(struct build const *build, char const *setting)
+{
+	char const *env = getenv(setting);
+
+	if (env && *env)
+		return atoi(env) != 0;
+	return build->menu_level;
+}
+
 /* the sky: its model's meshes as level geometry, in cluster, scaled about
 the level's middle to inside the far clip (HALO_H3_SKY_SCALE) */
 H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bounds)
@@ -12537,6 +12700,9 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 			if (strstr(name, "cloud") || strstr(name, "sundisk"))
 				s->group = 'schi', s->blend = 3 | 0x100;
 		}
+		if (shaders[i] != NONE && getenv("HALO_H3_SKY_DEBUG"))
+			platform_log("h3 sky: material %ld %s: group %08lx blend %x bitmap %d", i, build->shaders[shaders[i]].path,
+				(unsigned long)build->shaders[shaders[i]].group, (unsigned)build->shaders[shaders[i]].blend, (int)build->shaders[shaders[i]].bitmap);
 	}
 	memset(matrix, 0, sizeof(matrix));
 	matrix[0] = matrix[4] = matrix[8] = 1.0f;
@@ -12664,7 +12830,56 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 
 			if (model_make(build, &s, env_float("HALO_H3_SKY_MODEL_SCALE", 1.0f), &mesh, 128.0f))
 			{
-				struct model_part_made *grown = realloc(build->sky_model.parts,
+				struct model_part_made *grown;
+
+				/* (a blended part is drawn in the order of its centroid's distance
+				from the eye, which is the sky's middle: a layer wrapped round it -
+				the main menu's clouds_horizon_wrap, its centroid the middle - came
+				last, over the nearer tether and cards. Its centroid put at its
+				vertices' mean distance, in its own direction. The main menu's
+				rule, menu_rule: HALO_H3_SKY_SORT) */
+				if (menu_rule(build, "HALO_H3_SKY_SORT"))
+				{
+					long j, p, t;
+
+					for (j = 0; j < mesh.part_count; j++)
+					{
+						double sum = 0.0;
+						long used = 0;
+						float length, *c = mesh.parts[j].centroid;
+
+						for (p = 0; p < s.part_count; p++)
+						{
+							if (s.parts[p].material < 0 || s.parts[p].material >= material_count || shaders[s.parts[p].material] != mesh.parts[j].shader)
+								continue;
+							for (t = 0; t < s.parts[p].count; t++)
+							{
+								float const *q = s.positions + 3 * s.indices[s.parts[p].first + t];
+
+								sum += sqrt((double)q[0] * q[0] + (double)q[1] * q[1] + (double)q[2] * q[2]);
+								used++;
+							}
+						}
+						if (!used)
+							continue;
+						length = sqrtf(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
+						if (length < 1e-4f)
+						{
+							c[0] = c[1] = 0.0f;
+							c[2] = (float)(sum / used) * env_float("HALO_H3_SKY_MODEL_SCALE", 1.0f);
+						}
+						else
+						{
+							float r = (float)(sum / used) * env_float("HALO_H3_SKY_MODEL_SCALE", 1.0f) / length;
+
+							c[0] *= r, c[1] *= r, c[2] *= r;
+						}
+						if (getenv("HALO_H3_SKY_DEBUG"))
+							platform_log("h3 sky: part %ld shader %d: centroid %.1f %.1f %.1f (mean distance %.1f)", j, (int)mesh.parts[j].shader,
+								c[0], c[1], c[2], (float)(sum / used) * env_float("HALO_H3_SKY_MODEL_SCALE", 1.0f));
+					}
+				}
+				grown = realloc(build->sky_model.parts,
 					(build->sky_model.part_count + mesh.part_count) * sizeof(*grown));
 
 				if (grown)
@@ -12681,6 +12896,28 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 			}
 		}
 		section_free(&s);
+	}
+	/* (and the parts in that order, the farthest first: the sky's blended
+	parts are drawn as they come, render_sky) */
+	if (menu_rule(build, "HALO_H3_SKY_SORT") && build->sky_model.part_count > 1)
+	{
+		long a, b;
+
+		for (a = 1; a < build->sky_model.part_count; a++)
+		{
+			struct model_part_made kept = build->sky_model.parts[a];
+			float d = kept.centroid[0] * kept.centroid[0] + kept.centroid[1] * kept.centroid[1] + kept.centroid[2] * kept.centroid[2];
+
+			for (b = a; b > 0; b--)
+			{
+				float const *c = build->sky_model.parts[b - 1].centroid;
+
+				if (c[0] * c[0] + c[1] * c[1] + c[2] * c[2] >= d)
+					break;
+				build->sky_model.parts[b] = build->sky_model.parts[b - 1];
+			}
+			build->sky_model.parts[b] = kept;
+		}
 	}
 	build->material_shader = saved_shaders;
 	build->material_count = saved_count;
@@ -16504,8 +16741,10 @@ H3_ALIGN static boolean level_make(
 		goto done;
 	}
 	h3_lightprobe_size = H3_LIGHTPROBE_SIZE_STANDARD;
+	h3_lightprobe_small_side = 0;
 	h3_odst = FALSE;
 	h3_x360 = h3_cache_is_x360(build->cache);
+	build->menu_level = h3_cache_find_tag(build->cache, 'scnr', "levels\\ui\\mainmenu\\mainmenu") != NONE;
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 	h3_odst = (h3_cache_find_tag(build->cache, 'achi', NULL) != NONE || h3_cache_find_tag(build->cache, 'aigl', NULL) != NONE) &&
 		!(getenv("HALO_H3_ODST") && !atoi(getenv("HALO_H3_ODST")));
