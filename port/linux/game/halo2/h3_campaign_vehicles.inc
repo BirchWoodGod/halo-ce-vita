@@ -56,6 +56,9 @@ enum
 	H3SV_MAXIMUM_POINTS = 8192,
 	H3SV_HANDLE = 4096,
 	H3SV_DROPSHIP_SPEED = 6,        /* world units a second at cs_vehicle_speed 1 */
+	H3SV_GIANT_SPEED = 2,           /* (a giant's walk) */
+	H3SV_GIANT_FIRST = 1000,        /* (a giant's "palette": its character palette index past this) */
+	H3SV_MAXIMUM_GIANTS = 8,
 };
 
 /* a starting location that rides a vehicle */
@@ -81,6 +84,7 @@ struct h3sv_vehicle
 	float speed;
 	long fly_since;
 	long leaving_since;             /* (a dropship taken away: it climbs away first, NONE not) */
+	boolean flown;                  /* (a Banshee, a Hornet its command script flies: held and moved as a dropship, not let fall) */
 };
 
 static struct
@@ -98,6 +102,11 @@ static struct
 	long vehicle_count;
 	long made, flights, loads, unloads, dropped, entered, not_made;
 	boolean names_logged;
+	/* (the giants: their character palette indices and names) */
+	struct { short character; char name[32]; } giants[H3SV_MAXIMUM_GIANTS];
+	long giant_count;
+	long boarded_since;             /* (the player near a giant's back since, NONE not) */
+	boolean giant_destroyed;        /* (object_model_target_destroyed: the player was on its back 5 s) */
 } h3sv;
 
 #else
@@ -115,7 +124,13 @@ static void vehicles_clear(void)
 static char const *vehicle_short_name(short palette)
 {
 	char const *slash;
+	long k;
 
+	for (k = 0; palette >= H3SV_GIANT_FIRST && k < h3sv.giant_count; k++)
+	{
+		if (h3sv.giants[k].character == palette - H3SV_GIANT_FIRST)
+			return h3sv.giants[k].name;
+	}
 	if (palette < 0 || palette >= h3sv.palette_count)
 		return "";
 	slash = strrchr(h3sv.palette[palette], '\\');
@@ -126,6 +141,9 @@ static boolean vehicle_is_dropship(short palette)
 {
 	char const *name = vehicle_short_name(palette);
 
+	/* (a giant: a scenery kind, moved as a dropship is) */
+	if (palette >= H3SV_GIANT_FIRST)
+		return TRUE;
 	return !strcmp(name, "phantom") || !strcmp(name, "pelican");
 }
 
@@ -164,6 +182,28 @@ static void vehicles_gather(struct h3_cache *cache, unsigned long scenario)
 		}
 		h3sv.palette_count = i;
 	}
+	/* the giants: the character palette's characters whose unit is a gint */
+	if (h3_cache_block(cache, scenario + 0x3A8, 0x10, &count, &elements))
+	{
+		for (i = 0; i < count && i < 256 && h3sv.giant_count < H3SV_MAXIMUM_GIANTS; i++)
+		{
+			long character = h3_cache_reference(cache, elements + 0x10 * (unsigned long)i), unit;
+			struct h3_cache_tag c, t;
+			char const *name, *slash;
+
+			if (character == NONE || !h3_cache_tag_get(cache, character, &c) || (unit = h3_cache_reference(cache, c.address + 0x14)) == NONE ||
+				!h3_cache_tag_get(cache, unit, &t) || t.group_tag != 'gint')
+			{
+				continue;
+			}
+			name = h3_cache_tag_name(cache, unit);
+			slash = name ? strrchr(name, '\\') : NULL;
+			h3sv.giants[h3sv.giant_count].character = (short)i;
+			snprintf(h3sv.giants[h3sv.giant_count].name, sizeof(h3sv.giants[h3sv.giant_count].name), "%s", slash ? slash + 1 : name ? name : "giant");
+			h3sv.giant_count++;
+		}
+	}
+	h3sv.boarded_since = NONE;
 	/* the squads' starting locations that ride vehicles: one vehicle a
 	location that names its own, else one a fire team (at its first) */
 	h3sv.locations = calloc(H3SV_MAXIMUM_LOCATIONS, sizeof(*h3sv.locations));
@@ -179,7 +219,8 @@ static void vehicles_gather(struct h3_cache *cache, unsigned long scenario)
 			for (k = 0; k < cell_count; k++)
 			{
 				unsigned long cell = cells + 0x60 * (unsigned long)k, locations;
-				short cell_vehicle = h3_cache_read16(cache, cell + 0x12);
+				short cell_vehicle = h3_cache_read16(cache, cell + 0x12), cell_character = h3_cache_read16(cache, cell + 8);
+				long g;
 				long location_count, n;
 				boolean own = FALSE;
 				char cell_script[33];
@@ -190,6 +231,33 @@ static void vehicles_gather(struct h3_cache *cache, unsigned long scenario)
 					location_count = 0;
 				for (n = 0; n < location_count; n++)
 					own |= h3_cache_read16(cache, locations + 0x88 * (unsigned long)n + 0x30) != NONE;
+				/* (a giant's fire team: the giant at its first location, its squad all vehicles') */
+				for (g = 0; g < h3sv.giant_count && h3sv.giants[g].character != cell_character; g++)
+					;
+				if (g < h3sv.giant_count && location_count > 0 && h3sv.location_count < H3SV_MAXIMUM_LOCATIONS)
+				{
+					unsigned char const *l = h3_cache_at(cache, locations, 0x88);
+					struct h3sv_location *o = &h3sv.locations[h3sv.location_count];
+
+					if (l)
+					{
+						char script[33];
+
+						memset(o, 0, sizeof(*o));
+						o->squad = (short)i;
+						o->location = (short)location_base;
+						o->palette = (short)(H3SV_GIANT_FIRST + cell_character);
+						o->position[0] = getf(l + 8), o->position[1] = getf(l + 12), o->position[2] = getf(l + 16);
+						o->facing = getf(l + 0x18);
+						memset(script, 0, sizeof(script));
+						memcpy(script, l + 0x4C, 32);
+						o->script = script_named(script[0] ? script : cell_script);
+						h3sv.location_count++;
+						h3s.squads[i].vehicles = TRUE;
+					}
+					location_base += location_count;
+					continue;
+				}
 				for (n = 0; n < location_count && h3sv.location_count < H3SV_MAXIMUM_LOCATIONS; n++)
 				{
 					unsigned char const *l = h3_cache_at(cache, locations + 0x88 * (unsigned long)n, 0x88);
@@ -470,6 +538,13 @@ static void vehicles_place(long squad, char const *who)
 		if (have)
 			continue;
 		made = vehicle_make((short)squad, l->location, l->palette, NONE, l->position, l->facing, who);
+		/* (an aircraft a command script flies - 070's Banshees over the bowls -:
+		flown as a dropship, its crew not here to fly it) */
+		if (made != NONE && l->script != NONE && (!strcmp(vehicle_short_name(l->palette), "banshee") ||
+			!strcmp(vehicle_short_name(l->palette), "hornet")))
+		{
+			h3sv.vehicles[made].flown = TRUE;
+		}
 		if (made != NONE && l->script != NONE && l->script < h3s.script_count)
 		{
 			struct h3s_script *s = &h3s.scripts[l->script];
@@ -826,7 +901,7 @@ static boolean vehicle_fly(struct h3s_script *thread, long point, float toleranc
 	if (thread->cs_vehicle == NONE || thread->cs_vehicle >= h3sv.vehicle_count || point < 0 || point >= h3sv.point_count)
 		return TRUE;
 	v = &h3sv.vehicles[thread->cs_vehicle];
-	if (!v->live || !v->dropship)
+	if (!v->live || (!v->dropship && !v->flown))
 		return TRUE;
 	if (!v->flying || memcmp(v->target, h3sv.points[point].position, sizeof(v->target)))
 	{
@@ -885,7 +960,7 @@ static void vehicles_update(void)
 			v->live = FALSE;
 			continue;
 		}
-		if (!v->dropship)
+		if (!v->dropship && !v->flown)
 		{
 			real_point3d p;
 
@@ -895,7 +970,8 @@ static void vehicles_update(void)
 		}
 		if (v->flying)
 		{
-			float d[3], distance, step = (float)H3SV_DROPSHIP_SPEED * (v->speed > 0.05f ? v->speed : 0.05f) / 30.0f;
+			float d[3], distance, step = (float)(v->palette >= H3SV_GIANT_FIRST ? H3SV_GIANT_SPEED : H3SV_DROPSHIP_SPEED) *
+				(v->speed > 0.05f ? v->speed : 0.05f) / 30.0f;
 			real_point3d p;
 			real_vector3d forward, up = { 0.0f, 0.0f, 1.0f };
 			int k;
@@ -929,6 +1005,54 @@ static void vehicles_update(void)
 			forward.i = (float)cos(v->facing), forward.j = (float)sin(v->facing), forward.k = 0.0f;
 			object_set_position(v->object, &p, &forward, &up);
 		}
+		/* (an aircraft held where it is between its legs, not let fall) */
+		if (v->flown && TEST_FLAG(object_get(v->object)->object.damage_flags, _object_dead_bit))
+			v->flown = v->flying = FALSE;
+		if (v->flown)
+		{
+			struct object_datum *o = object_get(v->object);
+
+			if (!v->flying)
+			{
+				real_point3d p;
+				real_vector3d forward, up = { 0.0f, 0.0f, 1.0f };
+
+				p.x = v->position[0], p.y = v->position[1], p.z = v->position[2];
+				forward.i = (float)cos(v->facing), forward.j = (float)sin(v->facing), forward.k = 0.0f;
+				object_set_position(v->object, &p, &forward, &up);
+			}
+			o->object.translational_velocity.i = o->object.translational_velocity.j = o->object.translational_velocity.k = 0.0f;
+		}
+	}
+}
+
+/* (object_model_target_destroyed of a giant: the player on its back - within
+12 units of it across - 5 s: its engine destroyed, as the player does it
+from inside; the giant stays) */
+static void giants_update(void)
+{
+	real_point3d here;
+	long i;
+	boolean near = FALSE;
+
+	if (!h3sv.giant_count || h3sv.giant_destroyed || !player_position(&here))
+		return;
+	for (i = 0; i < h3sv.vehicle_count && !near; i++)
+	{
+		struct h3sv_vehicle const *v = &h3sv.vehicles[i];
+		float dx = here.x - v->position[0], dy = here.y - v->position[1];
+
+		near = v->live && v->palette >= H3SV_GIANT_FIRST && dx * dx + dy * dy < 12.0f * 12.0f;
+	}
+	if (!near)
+		h3sv.boarded_since = NONE;
+	else if (h3sv.boarded_since == NONE)
+		h3sv.boarded_since = h3s.clock;
+	else if (h3s.clock - h3sv.boarded_since >= 150)
+	{
+		h3sv.giant_destroyed = TRUE;
+		h3s.progress++;
+		run_event("vehicle", "the giant's engine destroyed (the player on its back 5 s)");
 	}
 }
 

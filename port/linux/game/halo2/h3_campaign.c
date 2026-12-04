@@ -243,6 +243,7 @@ enum
 	_h3s_volume_teleport,   /* (volume_teleport_players_not_inside: the player outside the volume to the flag) */
 	_h3s_teleport_ai_point, /* (object_teleport_to_ai_point of the player: to a point of a point set) */
 	_h3s_ai_vehicle_exit,   /* (ai_vehicle_exit: the squads aboard a vehicle set down) */
+	_h3s_target_destroyed,  /* (object_model_target(s)_destroyed of a giant: h3_campaign_vehicles.inc's boarding; else not known) */
 	NUMBER_OF_H3S_FUNCTIONS,
 };
 
@@ -312,6 +313,8 @@ static struct
 	{ "object_teleport_to_ai_point", _h3s_teleport_ai_point }, { "ai_vehicle_exit", _h3s_ai_vehicle_exit },
 	{ "unit_get_health", _h3s_object_get_health }, { "unit_get_shield", _h3s_object_get_health },
 	{ "unit_get_custom_animation_time", _h3s_answer_zero }, { "device_get_power", _h3s_one },
+	{ "object_model_target_destroyed", _h3s_target_destroyed }, { "object_model_targets_destroyed", _h3s_target_destroyed },
+	{ "object_buckling_magnitude_get", _h3s_answer_zero },
 };
 
 /* (round 3) statements that do nothing here on purpose: this engine's
@@ -2331,6 +2334,23 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 			spawned > 0 ? (float)living / (float)spawned : 0.0f;
 		return TRUE;
 	}
+	case _h3s_target_destroyed:
+		/* (a giant made here: its engine destroyed once the player was on its back) */
+		if (!h3sv.giant_count || !h3sv.on)
+			return FALSE;
+		{
+			unsigned char const *object = expression_at(argument);
+			char const *text = object ? expression_text(object) : "";
+			long i;
+			boolean giant = FALSE;
+
+			for (i = 0; i < h3sv.giant_count && !giant; i++)
+				giant = strstr(text, h3sv.giants[i].name) != NULL || strstr(text, "giant") != NULL;
+			if (!giant)
+				return FALSE;
+		}
+		*value = h3sv.giant_destroyed ? 1.0f : 0.0f;
+		return TRUE;
 	case _h3s_noop:
 	case _h3s_answer_zero:
 		*value = 0.0f;
@@ -4627,8 +4647,9 @@ static long wait_volume(unsigned long datum, unsigned char const *walked, int de
 
 /* (the harness) a device a waiting script tests the position of, which the
 scripts never set and which has a placement: the door or switch to go to */
-/* (the harness) whether a wait's expression tests the player in a vehicle */
-static boolean wait_mentions_vehicle(unsigned long datum, int depth)
+/* (the harness) whether a wait's expression tests the player in a vehicle
+(wanted _h3s_unknown) or calls the function wanted */
+static boolean wait_mentions_function(unsigned long datum, short wanted, int depth)
 {
 	unsigned char const *e = expression_at(datum);
 	unsigned long argument;
@@ -4637,14 +4658,20 @@ static boolean wait_mentions_vehicle(unsigned long datum, int depth)
 	if (!e || depth > 12 || !expression_is_group(e))
 		return FALSE;
 	function = group_function(e, &argument);
-	if (function == _h3s_vehicle_test_seat || function == _h3s_unit_in_vehicle || function == _h3s_any_players_in_vehicle)
+	if (wanted == _h3s_unknown ? function == _h3s_vehicle_test_seat || function == _h3s_unit_in_vehicle || function == _h3s_any_players_in_vehicle :
+		function == wanted)
 		return TRUE;
 	for (; argument != 0xFFFFFFFFUL && expression_at(argument); argument = expression_next(expression_at(argument)))
 	{
-		if (wait_mentions_vehicle(argument, depth + 1))
+		if (wait_mentions_function(argument, wanted, depth + 1))
 			return TRUE;
 	}
 	return FALSE;
+}
+
+static boolean wait_mentions_vehicle(unsigned long datum, int depth)
+{
+	return wait_mentions_function(datum, _h3s_unknown, depth);
 }
 
 static long wait_device(unsigned long datum, unsigned char const *walked, int depth)
@@ -5259,6 +5286,38 @@ static void run_update(void)
 		}
 		if (player_object->object.parent_object_index != NONE && h3r.in_vehicle_since != NONE)
 			return;
+		/* (a script waiting 5 s on a giant's engine destroyed: the player put
+		by the giant - h3_campaign_vehicles.inc's boarding -, every 5 s) */
+		if (h3sv.giant_count && !h3sv.giant_destroyed && h3s.clock - h3r.last_move >= 150)
+		{
+			for (i = 0; i < h3s.script_count; i++)
+			{
+				struct h3s_script const *t = &h3s.scripts[i];
+				long k;
+
+				if (!t->running || t->pc < 0 || t->pc >= h3s.step_count || h3s.steps[t->pc].kind != _step_wait || t->waiting_since == NONE ||
+					h3s.clock - t->waiting_since < 150 || !wait_mentions_function((unsigned long)h3s.steps[t->pc].a, _h3s_target_destroyed, 0))
+				{
+					continue;
+				}
+				for (k = 0; k < h3sv.vehicle_count; k++)
+				{
+					struct h3sv_vehicle const *v = &h3sv.vehicles[k];
+					real_point3d at, ground;
+
+					if (!v->live || v->palette < H3SV_GIANT_FIRST)
+						continue;
+					at.x = v->position[0] + 4.0f, at.y = v->position[1], at.z = v->position[2] + 4.0f;
+					if (ground_under(&at, &ground))
+						at = ground;
+					object_set_position(unit, &at, NULL, NULL);
+					h3r.last_move = h3s.clock;
+					run_event("move", "the player to the %s (%.1f %.1f %.1f), whose engine %s waits for", vehicle_short_name(v->palette), at.x, at.y,
+						at.z, t->name);
+					return;
+				}
+			}
+		}
 	}
 	/* 2: the nearest trigger volume a waiting script tests the player in */
 	if (h3s.clock - h3r.last_move < 60)
@@ -5599,7 +5658,36 @@ void h3_campaign_update(void)
 		if (h3s.scripts[i].running)
 			script_run(i, h3s.clock);
 	}
+	/* (tests: HALO_H3_TEST_PLACE=squad - that squad placed 1 s in, the
+	player put 40 units from it: a vehicle's or a giant's look) */
+	if (h3s.clock == 30 && getenv("HALO_H3_TEST_PLACE"))
+	{
+		long k;
+
+		for (k = 0; k < h3s.squad_count; k++)
+		{
+			if (!strcmp(h3s.squads[k].name, getenv("HALO_H3_TEST_PLACE")))
+			{
+				long n;
+
+				ai_act(_step_place, (1UL << 29) | (unsigned long)k, "test");
+				for (n = 0; n < h3sv.vehicle_count; n++)
+				{
+					long player = local_player_get_player_index(0);
+					long unit = player != NONE ? player_get(player)->unit_index : NONE;
+					real_point3d at, ground;
+
+					if (!h3sv.vehicles[n].live || h3sv.vehicles[n].squad != k || unit == NONE)
+						continue;
+					at.x = h3sv.vehicles[n].position[0] - 40.0f, at.y = h3sv.vehicles[n].position[1], at.z = h3sv.vehicles[n].position[2] + 30.0f;
+					if (ground_under(&at, &ground))
+						object_set_position(unit, &ground, NULL, NULL);
+				}
+			}
+		}
+	}
 	vehicles_update();
+	giants_update();
 	vehicles_look_test();
 	test_tour();
 	segment_check(&point);

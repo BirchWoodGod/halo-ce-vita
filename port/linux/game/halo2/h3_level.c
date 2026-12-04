@@ -11030,6 +11030,43 @@ H3_ALIGN static void props_find(struct build *build)
 			}
 		}
 	}
+	/* (h3 campaign: the giants - a character whose unit is a gint, 040's
+	Scarab -: as the dropships, a prop of no placements named by its
+	character palette index + 1000, h3_campaign.c places and walks it.
+	HALO_H3_GIANTS=0: none) */
+	if (!(getenv("HALO_H3_GIANTS") && !atoi(getenv("HALO_H3_GIANTS"))) && !h3_odst)
+	{
+		long count;
+		unsigned long palette;
+
+		if (h3_cache_block(cache, build->scenario + 0x3A8, 0x10, &count, &palette))
+		{
+			for (i = 0; i < count && i < 256; i++)
+			{
+				long character = h3_cache_reference(cache, palette + 0x10 * (unsigned long)i), unit, model;
+				struct h3_cache_tag c, t, h;
+				struct prop *grown, *prop;
+
+				if (character == NONE || !h3_cache_tag_get(cache, character, &c) ||
+					(unit = h3_cache_reference(cache, c.address + 0x14)) == NONE || !h3_cache_tag_get(cache, unit, &t) || t.group_tag != 'gint' ||
+					!h3_cache_tag_get(cache, h3_cache_reference(cache, t.address + 0x34), &h))
+				{
+					continue;
+				}
+				model = h3_cache_reference(cache, h.address);
+				if (!prop_wanted(build, unit, model) || !(grown = realloc(build->props, (build->prop_count + 1) * sizeof(*grown))))
+					continue;
+				build->props = grown;
+				prop = &build->props[build->prop_count++];
+				memset(prop, 0, sizeof(*prop));
+				prop->object_tag = unit;
+				snprintf(prop->name, sizeof(prop->name), "%s", tag_short_name(h3_cache_tag_name(cache, unit)));
+				prop->dropship_palette = (short)(1000 + i + 1);
+				prop_shaders_ask(build, model);
+				platform_log("h3 level: giant %s (character %ld) made a scenery kind for the scripts", prop->name, i);
+			}
+		}
+	}
 	/* (h3pc5: the scenario's kill triggers, h3_campaign.c) */
 	h3_kill_volumes_gather(cache, build->scenario);
 	platform_log("h3 level: props: %ld placements of %ld scenario objects (%ld of them Halo 3 equipment, drawn where placed)", total,
