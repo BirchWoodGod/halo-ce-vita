@@ -219,4 +219,7 @@ boolean h2_map_source_file_supports(
 void h2_map_source_log(
 	struct h2_cache const *cache);
 
+/* the Xbox's P8 bump palette (format 17), 256 A8R8G8B8 normals */
+unsigned long const *h2_map_source_p8_bump_palette(void);
+
 #endif

@@ -5307,7 +5307,7 @@ static struct program_entry *prepare_draw(BOOL immediate)
 	entry = HALO2_CUSTOM_PROGRAM(program, immediate);
 	/* the Light effects' lights of the draw (plasma_model_shader.c): drawn
 	by shaders of their own while one lights it, the game's otherwise */
-	plasma_mask = program->plasma_model && !program->plasma_lighting_failed ? plasma_model_lighting_mask() : 0;
+	plasma_mask = HALO2_ELSE(!entry, 1) && program->plasma_model && !program->plasma_lighting_failed ? plasma_model_lighting_mask() : 0;
 	if (plasma_mask)
 	{
 		BOOL lit = program->lighting.lights && !program->lighting_failed && per_pixel_lighting();
@@ -5531,7 +5531,7 @@ static struct program_entry *prepare_draw(BOOL immediate)
 	}
 	/* and a program that has had them since needs none of them */
 	if (entry->uniforms_serial == draw_uniforms_serial)
-		return entry;
+		return HALO2_ELSE(halo2_custom_uniforms_then(entry), entry);
 	entry->uniforms_serial = draw_uniforms_serial;
 	uniform_vec4(entry->viewport_scale, entry->uniforms.viewport_scale, draw_uniforms.viewport_scale, 1);
 	uniform_vec4(entry->viewport_offset, entry->uniforms.viewport_offset, draw_uniforms.viewport_offset, 1);
@@ -8582,13 +8582,77 @@ static void halo2_custom_fragment_set(const char *source, const float *uniforms,
 as the game starts, as Ark's device_create sets it) */
 extern void (*halo_custom_fragment_program)(const char *source, const float *uniforms, int vec4_count);
 
+/* (port) Halo 2 mode: a pass's own vertex and fragment programs (Project
+Ark's d3d8_gl.c custom_program; h2_materials_render.c's per-pixel model
+pass): the draws while one is set use both, the vertex program reading the
+draw's attributes by their registers (v0..v15, a packed normal's as a uint)
+and the vertex constants as c[192], with viewport_scale, viewport_offset and
+screen_offset as the translated programs have them; the fragment program
+tex0..tex3 and texture_scale as theirs, and h2u: the caller's uniforms as
+they are (none filled here). NULL sources: the translated programs again */
+static struct
+{
+	const char *vertex_source;
+	const char *fragment_source;
+	GLuint vertex;
+	GLuint fragment;
+	const float *uniforms;
+	int uniform_count;
+} halo2_custom_pair;
+
+static GLuint halo2_custom_shader_get(GLenum type, const char *source, const char *what)
+{
+	GLuint shader;
+	int i;
+
+	for (i = 0; i < halo2_custom_shader_count; i++)
+	{
+		if (halo2_custom_shaders[i].source == source)
+			return halo2_custom_shaders[i].shader;
+	}
+	shader = xgpu_compile_shader(type, source, what);
+	if (halo2_custom_shader_count < HALO2_CUSTOM_SHADERS)
+	{
+		halo2_custom_shaders[halo2_custom_shader_count].source = source;
+		halo2_custom_shaders[halo2_custom_shader_count++].shader = shader;
+	}
+	return shader;
+}
+
+static void halo2_custom_pair_set(const char *vertex_source, const char *fragment_source, const float *uniforms,
+	int vec4_count)
+{
+	if (!vertex_source || !fragment_source)
+	{
+		halo2_custom_pair.vertex_source = halo2_custom_pair.fragment_source = NULL;
+		halo2_custom_pair.vertex = halo2_custom_pair.fragment = 0;
+		halo2_custom_pair.uniforms = NULL;
+		halo2_custom_pair.uniform_count = 0;
+		return;
+	}
+	halo2_custom_pair.vertex_source = vertex_source;
+	halo2_custom_pair.fragment_source = fragment_source;
+	halo2_custom_pair.vertex = halo2_custom_shader_get(GL_VERTEX_SHADER, vertex_source, "Halo 2 pass vertex");
+	halo2_custom_pair.fragment = halo2_custom_shader_get(GL_FRAGMENT_SHADER, fragment_source, "Halo 2 pass fragment");
+	halo2_custom_pair.uniforms = uniforms;
+	halo2_custom_pair.uniform_count = vec4_count;
+}
+
+/* (h2_materials_render.c's pointer: NULL until a device can run them) */
+extern void (*h2_materials_custom_program)(const char *vertex_source, const char *fragment_source,
+	const float *uniforms, int vec4_count);
+
 __attribute__((constructor)) static void halo2_custom_fragment_install(void)
 {
 	halo_custom_fragment_program = halo2_custom_fragment_set;
+	h2_materials_custom_program = halo2_custom_pair_set;
 }
 
 struct program_entry *halo2_custom_program_entry(struct vertex_shader_object *program, BOOL immediate)
 {
+	if (halo2_custom_pair.vertex_source)
+		return halo2_custom_pair.vertex && halo2_custom_pair.fragment ?
+			program_get(halo2_custom_pair.vertex, halo2_custom_pair.fragment) : NULL;
 	if (!halo2_custom_fragment.source || !halo2_custom_fragment.fragment)
 		return NULL;
 	return program_get(vertex_shader_get(program, immediate, FALSE, FALSE), halo2_custom_fragment.fragment);
@@ -8599,6 +8663,27 @@ void halo2_custom_uniforms(struct program_entry *entry)
 	GLint location = -1;
 	int i;
 
+	/* (a pair's uniforms as the caller gave them) */
+	if (halo2_custom_pair.vertex_source && entry && entry->fragment_shader == halo2_custom_pair.fragment &&
+		entry->vertex_shader == halo2_custom_pair.vertex)
+	{
+		for (i = 0; i < halo2_custom_program_count && halo2_custom_programs[i].entry != entry; i++)
+			;
+		if (i < halo2_custom_program_count)
+			location = halo2_custom_programs[i].uniforms;
+		else
+		{
+			location = glGetUniformLocation(entry->program, "h2u");
+			if (halo2_custom_program_count < HALO2_CUSTOM_PROGRAMS)
+			{
+				halo2_custom_programs[halo2_custom_program_count].entry = entry;
+				halo2_custom_programs[halo2_custom_program_count++].uniforms = location;
+			}
+		}
+		if (location >= 0 && halo2_custom_pair.uniforms && halo2_custom_pair.uniform_count > 0)
+			glUniform4fv(location, halo2_custom_pair.uniform_count, halo2_custom_pair.uniforms);
+		return;
+	}
 	if (!halo2_custom_fragment.source || !entry || entry->fragment_shader != halo2_custom_fragment.fragment)
 		return;
 	for (i = 0; i < halo2_custom_program_count && halo2_custom_programs[i].entry != entry; i++)
@@ -8623,6 +8708,15 @@ void halo2_custom_uniforms(struct program_entry *entry)
 	halo2_custom_fragment.uniforms[0][3] = (float)target_pixel((float)(device.viewport.Y + device.viewport.Height), 1) -
 		halo2_custom_fragment.uniforms[0][1];
 	glUniform4fv(location, halo2_custom_fragment.uniform_count, &halo2_custom_fragment.uniforms[0][0]);
+}
+
+/* (prepare_draw: a draw whose translated uniforms are the last draw's
+still takes a Halo 2 pass's own - a pass drawn twice with other h2u, the
+model pass's relief and specular, between the same states) */
+struct program_entry *halo2_custom_uniforms_then(struct program_entry *entry)
+{
+	halo2_custom_uniforms(entry);
+	return entry;
 }
 
 /* (port) Halo 2 mode: Halo 2's bloom over a Halo 2 level's frame (Project

@@ -175,6 +175,8 @@ that program's uniforms (h2u) */
 	struct program_entry *halo2_custom_program_entry(struct vertex_shader_object *, BOOL); \
 	halo2_custom_program_entry((program), (immediate)); }))
 #define HALO2_CUSTOM_UNIFORMS(entry) { void halo2_custom_uniforms(struct program_entry *); halo2_custom_uniforms(entry); }
+struct program_entry;
+struct program_entry *halo2_custom_uniforms_then(struct program_entry *entry);
 /* (game_state_xbox.c) the profile's saved game file: savegame_h2.bin for a
 Halo 2 campaign level's (its checkpoints, Save and Quit, Resume), apart from
 the Halo CE campaign's savegame.bin (h2_port_stubs.c) */
@@ -183,6 +185,13 @@ char const *halo2_save_file_name(void);
 written as the profile's saved game: TRUE (asked with TRUE) when it is one,
 savegame_h2.bin chosen until it is called again with FALSE */
 int halo2_checkpoint_to_profile(int begin);
+/* (rasterizer_xbox_models.c, an opaque model part drawn) a Halo 2
+material's per-pixel pass over it (bump, specular; the end of that file) */
+#define HALO2_MODEL_PASS(shader_model, permutation, triangles, dynamic_triangles, count, vertices, dynamic_vertices, \
+	decal) { void rasterizer_model_h2_pass_after_part(struct shader_model_definition const *, short, \
+	struct triangle_buffer const *, long, long, struct vertex_buffer const *, long, boolean); \
+	rasterizer_model_h2_pass_after_part((shader_model), (permutation), (triangles), (dynamic_triangles), (count), \
+	(vertices), (dynamic_vertices), (decal)); }
 
 /* (rasterizer_xbox_water.c) a Halo 2 level's water: no depth written
 (its flag 4, h2_level.c), and drawn by Halo 2's own pass (flag 5) - the
@@ -395,6 +404,7 @@ void platform_log(const char *format, ...);
 #define HALO2_HOOK_WATER_DRAW(group, water, vertex_type, permutation_index, write_depth)
 #define HALO2_CUSTOM_PROGRAM(program, immediate) NULL
 #define HALO2_CUSTOM_UNIFORMS(entry)
+#define HALO2_MODEL_PASS(shader_model, permutation, triangles, dynamic_triangles, count, vertices, dynamic_vertices, decal)
 #define HALO2_ANISOTROPY_FLOOR(anisotropy) (anisotropy)
 
 #define HALO2_HOOK_DETAIL_ASPECT(shader_environment, constants)

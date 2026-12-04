@@ -2797,7 +2797,12 @@ H2_ALIGN static boolean bitmap_describe(struct build *build, long tag, struct bi
 		b->width == 0 || b->height == 0 || b->width > 4096 || b->height > 4096 ||
 		!(b->format == 14 || b->format == 15 || b->format == 16 || b->format == 0 || b->format == 1 || b->format == 22 ||
 			b->format == 2 || b->format == 3 || b->format == 6 || b->format == 8 || b->format == 9 ||
-			b->format == 10 || b->format == 11))
+			b->format == 10 || b->format == 11 ||
+			/* (the Xbox's P8 bump maps, asked for as an object's bump map:
+			bump_bitmap_make - this engine's own P8 bump format, each index
+			turned into its own palette's nearest: bitmap_pixels_made) */
+			(b->format == 17 && build->bump_placeholder_models && !h2_map_source_has(build->cache, _h2_map_feature_textures_dat) &&
+				!getenv("HALO_H2_NO_XBOX_BUMP"))))
 	{
 		return FALSE;
 	}
@@ -5979,7 +5984,8 @@ H2_ALIGN static long bump_bitmap_make(struct build *build, long tag)
 	if (tag == NONE || getenv("HALO_H2_NO_BUMP") || getenv("HALO_H2_MATERIALS_OLD") || !h2_cache_tag_get(build->cache, tag, &t) ||
 		!h2_cache_block(build->cache, t.address + 0x44, IMAGE_SIZE(build), &image_count, &images) || image_count < 1 ||
 		(image = h2_cache_at(build->cache, images, IMAGE_SIZE(build))) == NULL || read16(image + 0xA) != 0 ||
-		(unsigned short)read16(image + 0xC) != 11)
+		((unsigned short)read16(image + 0xC) != 11 && !((unsigned short)read16(image + 0xC) == 17 && build->bump_placeholder_models &&
+			!h2_map_source_has(build->cache, _h2_map_feature_textures_dat) && !getenv("HALO_H2_NO_XBOX_BUMP"))))
 	{
 		return NONE;
 	}
@@ -6026,8 +6032,11 @@ H2_ALIGN static long bump_bitmap_make(struct build *build, long tag)
 		build->bump_placeholders[build->bump_placeholder_count++] = made;
 		return made;
 	}
-	if ((d = bitmap_for(build, tag)) == NONE || build->bitmaps[d].format != 11 || build->bitmaps[d].type != 0)
+	if ((d = bitmap_for(build, tag)) == NONE || (build->bitmaps[d].format != 11 && build->bitmaps[d].format != 17) ||
+		build->bitmaps[d].type != 0)
+	{
 		return NONE;
+	}
 	bytes = (unsigned long)build->bitmaps[d].width * build->bitmaps[d].height * 4 / 3;
 	if (build->bitmaps[d].usage != 5)
 	{
@@ -22301,6 +22310,42 @@ H2_ALIGN static boolean bitmap_pixels_made(struct build *build, struct bitmap *b
 				b->mipmaps = (unsigned short)(levels - 1);
 			}
 		}
+	}
+	/* (an Xbox P8 bump map - its texels swizzled, its levels in the
+	order this engine's are -: each index made the engine's vector palette's
+	(bitmaps.c) nearest to the Xbox palette's entry, h2_map_source.c) */
+	if (!h2_map_source_has(build->cache, _h2_map_feature_textures_dat) && b->format == 17)
+	{
+		extern unsigned long global_vector_palette[];
+		static unsigned char remap[256];
+		static boolean remap_made;
+		unsigned long k;
+
+		if (!remap_made)
+		{
+			unsigned long const *xpal = h2_map_source_p8_bump_palette();
+			long i, j;
+
+			for (i = 0; i < 256; i++)
+			{
+				unsigned long best_distance = 0xFFFFFFFFUL;
+
+				for (j = 0; j < 256; j++)
+				{
+					long dr = (long)((global_vector_palette[j] >> 16) & 255) - (long)((xpal[i] >> 16) & 255);
+					long dg = (long)((global_vector_palette[j] >> 8) & 255) - (long)((xpal[i] >> 8) & 255);
+					long db = (long)(global_vector_palette[j] & 255) - (long)(xpal[i] & 255);
+					unsigned long distance = (unsigned long)(dr * dr + dg * dg + db * db);
+
+					if (distance < best_distance)
+						best_distance = distance, remap[i] = (unsigned char)j;
+				}
+			}
+			remap_made = TRUE;
+		}
+		for (k = 0; k < got; k++)
+			p[k] = remap[p[k]];
+		b->ce_flags = 0x8D;
 	}
 	/* (a detail map: both doubled as they are - Halo 2's pass is
 	2 base detail, unscaled, so a detail averaging above a half lifts its
