@@ -1942,6 +1942,15 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 
 		/* (one only the AI's command scripts set - "the Pelican has landed" -
 		is never set here: not known, so nothing waits on it for ever) */
+		/* (round 3: the engine's own globals a mission reads - the playtest
+		mode's questionnaire in 030's end_mission waited on a button, the
+		editor's - are off in a game) */
+		if (index >= (unsigned long)h3s.global_count && (!strcmp(expression_text(e), "global_playtest_mode") ||
+			!strcmp(expression_text(e), "editor") || !strcmp(expression_text(e), "game_is_playtest")))
+		{
+			*value = 0.0f;
+			return TRUE;
+		}
 		if (index >= (unsigned long)h3s.global_count || !h3s.globals[index].known || h3s.globals[index].unknowable)
 			return FALSE;
 		*value = h3s.globals[index].value;
