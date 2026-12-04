@@ -220,6 +220,7 @@ enum
 	_h3s_list_count,        /* (list_count (players): one) */
 	_h3s_device_group_set,  /* (device_group_set(_immediate): the group's value as the scripts set it) */
 	_h3s_device_group_get,  /* (a group's value the scripts set: known; one they never set: not known) */
+	_h3s_any_players_in_vehicle, /* (the player in a vehicle, any) */
 	_h3s_object_create_folder, /* (object_create_folder, object_destroy_folder: the named objects placed in that editor folder) */
 	_h3s_object_destroy_folder,
 	NUMBER_OF_H3S_FUNCTIONS,
@@ -274,6 +275,7 @@ static struct
 	{ "device_group_get", _h3s_device_group_get },
 	{ "object_create_folder", _h3s_object_create_folder }, { "object_create_folder_anew", _h3s_object_create_folder },
 	{ "object_destroy_folder", _h3s_object_destroy_folder },
+	{ "any_players_in_vehicle", _h3s_any_players_in_vehicle },
 };
 
 /* a script's steps */
@@ -2087,6 +2089,17 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		if (!list || !expression_is_player(list, 0))
 			return FALSE;
 		*value = 1.0f;
+		return TRUE;
+	}
+	case _h3s_any_players_in_vehicle:
+	{
+		long player = local_player_get_player_index(0);
+		long player_unit = player != NONE ? player_get(player)->unit_index : NONE;
+		struct object_datum *object = player_unit != NONE ? object_try_and_get(player_unit) : NULL;
+
+		if (!object)
+			return FALSE;
+		*value = object->object.parent_object_index != NONE ? 1.0f : 0.0f;
 		return TRUE;
 	}
 	case _h3s_device_group_get:
