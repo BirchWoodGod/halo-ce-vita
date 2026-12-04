@@ -197,6 +197,11 @@ CONSOLE_FEATURES = [
     # (platform/d3d8_gxm.c's halo_d3d_stream_attribute), as Halo CE Vita
     # 1.1.3 drew them: ~750 draws a frame of a b30 fight were decals
     "-DHALO_CONSOLE_DECAL_BATCHES",
+    # Halo CE Vita 1.1.3's graphics by default (the owner, 2026-12-03):
+    # Medium models (display.model_detail 0.75) and no object shadows
+    # (display.object_shadows), with 4 lights (port_config.c's
+    # DEFAULT_DYNAMIC_LIGHT_LIMIT); all three still settings
+    "-DHALO_CONSOLE_HANDHELD_DETAIL",
     # the Xbox's own particle limit (1024: its pool holds no more)
     "'-DHALO_CONSOLE_PARTICLE_LIMIT=\"1024\"'",
     # a model's parts share what they can, and set the states every part

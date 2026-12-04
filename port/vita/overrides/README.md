@@ -1,7 +1,8 @@
 # Overrides of the game's files
 
 **The submodule's pin.** `chupathingyce` is pinned to a local branch,
-`birchwood-vita-perf-sub-chupathingy`: upstream main (94a78833e, Dec 2) with
+`birchwood-vita-perf-60-chupathingy` (`birchwood-vita-perf-sub-chupathingy`
+plus the handheld detail settings): upstream main (94a78833e, Dec 2) with
 the Vita's console commits not yet upstream (the tick beside the render, the
 Guide and overlay on consoles, the consoles' HTTPS game list, the model
 parts, the mixer's blocks, the system keyboard, the map search) and the open
@@ -47,7 +48,11 @@ changed" (branch `birchwood-console-static-scenery`).
 
 The Vita's own settings (a `HALO_VITA_CONSOLE` block: the lines drawn,
 dynamic resolution, the touch buttons, the rear touch guard, gyro aim) and
-its default for `tuning.object_cull_pixels` (8, Halo CE Vita's). Its rows are
+its defaults for `tuning.object_cull_pixels` (8, Halo CE Vita's) and
+`display.dynamic_light_limit` (4, Halo CE Vita 1.1.3's), and the rows of
+`display.model_detail` and `display.object_shadows`
+(`HALO_CONSOLE_HANDHELD_DETAIL`: Medium models and no object shadows on the
+Vita). Its rows are
 the port's (`tools/vita_menus.py`). Upstream PR candidate, prepared:
 "Settings: the Vita's own, for its port's rows" (branch
 `birchwood-vita-settings-rows`). The structure culling default this file
