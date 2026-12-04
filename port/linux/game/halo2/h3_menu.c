@@ -55,6 +55,8 @@ this front end alone, never to this engine's menus or its Guide).
 #include "h3_cache.h"
 #include "h3_level.h"
 #include "h3_sound.h"
+#include "h2_animation.h"
+#include "h3_animation.h"
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "input/input.h"
@@ -132,6 +134,9 @@ long halo_screen_width(void);
 
 /* ---------- constants */
 
+/* (the menu scene's far clip distance: its sky shell's radius is about 8800) */
+#define H3M_FAR_CLIP 12000.0f
+
 enum
 {
 	H3M_FRAME_WIDTH = 1152,
@@ -175,6 +180,8 @@ enum
 	/* (the Forge and Theater lobbies: the main menu's FORGE and THEATER) */
 	_h3m_screen_lobby_forge,
 	_h3m_screen_lobby_theater,
+	/* (the campaign lobby: the main menu's CAMPAIGN - its mission and difficulty picked from it) */
+	_h3m_screen_lobby_campaign,
 	NUMBER_OF_H3M_SCREENS
 };
 
@@ -194,6 +201,7 @@ static char const *const h3m_screen_tags[NUMBER_OF_H3M_SCREENS] =
 	"ui\\halox\\start_menu\\start_menu",
 	"ui\\halox\\pregame_lobby\\pregame_lobby_mapeditor",
 	"ui\\halox\\pregame_lobby\\pregame_lobby_theater",
+	"ui\\halox\\pregame_lobby\\pregame_lobby_campaign",
 };
 
 /* the settings pane's sidebar (its datasource sidebar_items: each row's name, its description's) */
@@ -250,13 +258,17 @@ static char const *const (*pane_rows(short screen, short *count))[2]
 
 /* each screen's group shown of those initially hidden (group flag 3), and its legend (bkey) */
 static char const *const h3m_screen_groups[NUMBER_OF_H3M_SCREENS] = { NULL, NULL, NULL, NULL, "gametype_image", "map_image", NULL, NULL, NULL,
-	NULL, NULL, NULL, NULL, NULL };
+	NULL, NULL, NULL, NULL, NULL, NULL };
 static char const *const h3m_screen_legends[NUMBER_OF_H3M_SCREENS] =
 {
 	"main_menu_offline", "a_select_b_back", "a_select_b_back", "pregame_lobby_offline", "a_select_b_cancel", "a_select_b_cancel",
 	"a_select_b_back", "a_select_b_back", "a_select_b_back", "a_select_b_back", "a_select_b_back", NULL,
-	"pregame_lobby_offline", "pregame_lobby_offline",
+	"pregame_lobby_offline", "pregame_lobby_offline", "pregame_lobby_offline",
 };
+
+/* (a lobby: its header, status, roster and the scene's screen effect) */
+#define H3M_IS_LOBBY(s) ((s) == _h3m_screen_lobby || (s) == _h3m_screen_lobby_forge || (s) == _h3m_screen_lobby_theater || \
+	(s) == _h3m_screen_lobby_campaign)
 
 enum
 {
@@ -464,6 +476,7 @@ static struct
 	short depth;
 	/* what is chosen */
 	short difficulty;
+	short mission;
 	short game;
 	short map;
 	short selecting;             /* (the selection screen: 0 the game, 1 the map) */
@@ -737,6 +750,292 @@ static void screen_effect_read(struct h3m_raw *raw)
 	platform_log("h3 menu: screen effect: desaturation %.2f, gamma reduce %.2f enhance %.2f, filter %.3f %.3f %.3f, floor %.3f %.3f %.3f",
 		h3m.screen_effect[0], h3m.screen_effect[1], h3m.screen_effect[2], h3m.screen_effect[3], h3m.screen_effect[4], h3m.screen_effect[5],
 		h3m.screen_effect[6], h3m.screen_effect[7], h3m.screen_effect[8]);
+}
+
+/* the main menu's own camera: its script (mainmenu.map's "mainmenu camera": begin_random of three
+tracks) plays objects\characters\cinematic_camera\ui\main_menu\main_menu's animations
+camera_path_main1..3 relative to the cutscene flag "xxxanchorxxx" (scnr 0x430, 0x1C each: name string
+id 4, position 8, facing 0x14) - the flights over the plain that show the Ark's portal, the cruisers
+and the storm. The camera points (campaign, matchmaking, custom_games, editor, theater) are the
+LOBBIES' cameras (the script's "campaign camera"... run from each lobby's ui location), not the main
+menu's items'. Each track decoded whole here (h2_animation_blocks_decode: Halo 3's codec blocks are
+Halo 2's): its last node's place a frame, at 30 frames a second */
+enum { H3M_TRACKS = 3, H3M_TRACK_MAXIMUM_NODES = 8 };
+static struct
+{
+	boolean anchored;
+	real_point3d anchor;
+	float anchor_yaw, anchor_pitch;
+	struct h3m_track
+	{
+		short frames;
+		float (*places)[7];      /* (a frame: translation 3, rotation 4 (i j k w), in the anchor's space) */
+	} tracks[H3M_TRACKS];
+} h3m_path;
+
+static void quaternion_product(float const *a, float const *b, float *out)
+{
+	float x = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
+	float y = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];
+	float z = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3];
+	float w = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
+
+	out[0] = x, out[1] = y, out[2] = z, out[3] = w;
+}
+
+static void quaternion_turn(float const *q, float const *v, float *out)
+{
+	float t[3], x, y, z;
+
+	t[0] = 2.0f * (q[1] * v[2] - q[2] * v[1]);
+	t[1] = 2.0f * (q[2] * v[0] - q[0] * v[2]);
+	t[2] = 2.0f * (q[0] * v[1] - q[1] * v[0]);
+	x = v[0] + q[3] * t[0] + q[1] * t[2] - q[2] * t[1];
+	y = v[1] + q[3] * t[1] + q[2] * t[0] - q[0] * t[2];
+	z = v[2] + q[3] * t[2] + q[0] * t[1] - q[1] * t[0];
+	out[0] = x, out[1] = y, out[2] = z;
+}
+
+static void tracks_free(void)
+{
+	short k;
+
+	for (k = 0; k < H3M_TRACKS; k++)
+		free(h3m_path.tracks[k].places);
+	memset(&h3m_path, 0, sizeof(h3m_path));
+}
+
+static void tracks_read(struct h3_cache *cache, struct h3m_raw *raw)
+{
+	static char const *const names[H3M_TRACKS] = { "camera_path_main1", "camera_path_main2", "camera_path_main3" };
+	unsigned long scenario = raw_find(raw, 'scnr', NULL);
+	unsigned char block[8], flag[0x1C];
+	long jmad = h3_cache_find_tag(cache, 'jmad', "objects\\characters\\cinematic_camera\\ui\\main_menu\\main_menu");
+	struct h2_graph_source source;
+	struct h3_animation_source *opened;
+	char why[160];
+	unsigned long group_tag, address, nodes = 0, animations = 0;
+	long node_count = 0, animation_count = 0, i, count;
+	short parents[H3M_TRACK_MAXIMUM_NODES];
+
+	tracks_free();
+	if (scenario && raw_at(raw, scenario + 0x430, 8, block))
+	{
+		count = (long)be32(block);
+		for (i = 0; i < count && i < 64; i++)
+		{
+			char const *name;
+
+			if (!raw_at(raw, raw_v2f(raw, be32(block + 4)) + 0x1C * (unsigned long)i, 0x1C, flag))
+				break;
+			name = h3_cache_string(cache, be32(flag + 4));
+			platform_log("h3 menu: cutscene flag %ld %s at %.2f %.2f %.2f facing %.3f %.3f", i, name ? name : "?", bef(flag + 8), bef(flag + 12),
+				bef(flag + 16), bef(flag + 0x14), bef(flag + 0x18));
+			if ((name && strstr(name, "anchor")) || (!h3m_path.anchored && i == count - 1 && count == 1))
+			{
+				h3m_path.anchored = TRUE;
+				h3m_path.anchor.x = bef(flag + 8);
+				h3m_path.anchor.y = bef(flag + 12);
+				h3m_path.anchor.z = bef(flag + 16);
+				h3m_path.anchor_yaw = bef(flag + 0x14);
+				h3m_path.anchor_pitch = bef(flag + 0x18);
+			}
+		}
+	}
+	why[0] = 0;
+	if (jmad == NONE || !h3m_path.anchored || !(opened = h3_animation_source_open(cache, jmad, &source, why, sizeof(why))))
+	{
+		platform_log("h3 menu: the main menu's camera tracks not read (graph %ld, anchor %d): %s", jmad, (int)h3m_path.anchored, why);
+		return;
+	}
+	if (source.tag_get(source.context, jmad, &group_tag, &address) &&
+		source.block(source.context, address + source.layout->nodes, source.layout->node_size, &node_count, &nodes) &&
+		source.block(source.context, address + source.layout->animations, source.layout->animation_size, &animation_count, &animations) &&
+		node_count >= 1 && node_count <= H3M_TRACK_MAXIMUM_NODES)
+	{
+		for (i = 0; i < node_count; i++)
+		{
+			unsigned char const *c = source.at(source.context, nodes + source.layout->node_size * (unsigned long)i, source.layout->node_size);
+			char text[64] = "";
+			unsigned long id = 0;
+			short parent = NONE;
+
+			if (c)
+			{
+				memcpy(&id, c, 4);
+				memcpy(&parent, c + 8, 2);
+			}
+			source.string(source.context, id, text, sizeof(text));
+			parents[i] = parent;
+			platform_log("h3 menu: camera graph node %ld %s parent %d", i, text, (int)parent);
+		}
+		for (i = 0; i < animation_count; i++)
+		{
+			unsigned char const *e = source.at(source.context, animations + source.layout->animation_size * (unsigned long)i, source.layout->animation_size);
+			unsigned char entry[0x100];
+			char text[64] = "";
+			unsigned long id = 0;
+			short frames = 0, k, f, n;
+			struct h2_animation_data d;
+			struct h2_animation_pose *poses;
+			unsigned char sets[H3M_TRACK_MAXIMUM_NODES + 1];
+
+			if (!e)
+				continue;
+			memcpy(entry, e, source.layout->animation_size < sizeof(entry) ? source.layout->animation_size : sizeof(entry));
+			memcpy(&id, entry, 4);
+			memcpy(&frames, entry + source.layout->a_frames, 2);
+			source.string(source.context, id, text, sizeof(text));
+			platform_log("h3 menu: camera graph animation %ld %s: %d frames", i, text, (int)frames);
+			for (k = 0; k < H3M_TRACKS; k++)
+			{
+				if (!strcmp(text, names[k]))
+					break;
+			}
+			if (k == H3M_TRACKS || h3m_path.tracks[k].places || frames < 1 || frames > 20000 ||
+				!source.animation_data(source.context, animations + source.layout->animation_size * (unsigned long)i, &d) || !d.bytes ||
+				!(poses = calloc((size_t)frames * (size_t)node_count, sizeof(*poses))))
+			{
+				continue;
+			}
+			for (f = 0; f < frames * node_count; f++)
+			{
+				poses[f].rotation[3] = 1.0f;
+				poses[f].scale = 1.0f;
+			}
+			memset(sets, 0, sizeof(sets));
+			if (h2_animation_blocks_decode(poses, sets, (short)node_count, frames, d.bytes, d.static_size, d.animated_size, d.static_flags,
+				d.animated_flags) && (h3m_path.tracks[k].places = calloc((size_t)frames, sizeof(*h3m_path.tracks[k].places))) != NULL)
+			{
+				h3m_path.tracks[k].frames = frames;
+				for (f = 0; f < frames; f++)
+				{
+					struct h2_animation_pose world[H3M_TRACK_MAXIMUM_NODES];
+
+					for (n = 0; n < node_count; n++)
+					{
+						struct h2_animation_pose const *local = &poses[(long)f * node_count + n];
+						short c;
+
+						world[n] = *local;
+						/* (the decoded rotation turns the node's own axes as it is: with the inverse the
+						tracks looked up at the sky and away from the plain; tests: HALO_H3_MENU_TRACK_CONJ=1) */
+						for (c = 0; c < 3 && getenv("HALO_H3_MENU_TRACK_CONJ") && atoi(getenv("HALO_H3_MENU_TRACK_CONJ")); c++)
+							world[n].rotation[c] = -world[n].rotation[c];
+						if (parents[n] >= 0 && parents[n] < n)
+						{
+							float turned[3], own[4];
+
+							memcpy(own, world[n].rotation, sizeof(own));
+							quaternion_product(world[parents[n]].rotation, own, world[n].rotation);
+							quaternion_turn(world[parents[n]].rotation, local->translation, turned);
+							for (c = 0; c < 3; c++)
+								world[n].translation[c] = world[parents[n]].translation[c] + turned[c];
+						}
+					}
+					memcpy(h3m_path.tracks[k].places[f], world[node_count - 1].translation, 12);
+					memcpy(h3m_path.tracks[k].places[f] + 3, world[node_count - 1].rotation, 16);
+					if (getenv("HALO_H3_MENU_LOG") && (f == 0 || f == frames - 1 || f == frames / 2))
+						platform_log("h3 menu: track %s frame %d: at %.2f %.2f %.2f turn %.3f %.3f %.3f %.3f (sets %d %d)", text, (int)f,
+							world[node_count - 1].translation[0], world[node_count - 1].translation[1], world[node_count - 1].translation[2],
+							world[node_count - 1].rotation[0], world[node_count - 1].rotation[1], world[node_count - 1].rotation[2],
+							world[node_count - 1].rotation[3], (int)sets[0], (int)sets[node_count - 1]);
+				}
+			}
+			free(poses);
+		}
+	}
+	h3_animation_source_close(opened);
+}
+
+/* the lobbies' actors: the menu's script makes the campaign lobby's Chief and Arbiter
+(object_create_containing "campaign_"), the custom games lobby's Spartan, Elite and flag
+("custom_") and Forge's warthog and monitor ("editor_") when their lobby opens and destroys them
+when it is left. h3_level.c places them all with the level; here each is shown in its lobby alone
+(the objects within reach of a named placement of the lobby's prefix, hidden elsewhere).
+The scenario's object names (0xB0, 0x24 each) and its bipeds', weapons' and scenery's placements
+(0xD4 / 0x74, 0x11C / 0xA8, 0xBC / 0xB4: name index at 2, position at 8) on the 360's file */
+enum { H3M_MAXIMUM_ACTORS = 24 };
+static struct
+{
+	long count;
+	struct { short scene; real_point3d position; } actors[H3M_MAXIMUM_ACTORS];
+} h3m_actors;
+
+static void actors_read(struct h3m_raw *raw)
+{
+	static struct { unsigned long block, size; } const blocks[] = { { 0xD4, 0x74 }, { 0x11C, 0xA8 }, { 0xBC, 0xB4 } };
+	static struct { char const *prefix; short scene; } const prefixes[] =
+	{
+		{ "campaign_", _h3m_main_campaign }, { "custom_", _h3m_main_custom_games }, { "editor_", _h3m_main_forge },
+	};
+	unsigned long scenario = raw_find(raw, 'scnr', NULL);
+	unsigned char names[8], block[8], e[0x24], name[0x24];
+	unsigned b, k;
+	long i;
+
+	h3m_actors.count = 0;
+	if (!scenario || !raw_at(raw, scenario + 0xB0, 8, names))
+		return;
+	for (b = 0; b < NUMBEROF(blocks); b++)
+	{
+		if (!raw_at(raw, scenario + blocks[b].block, 8, block))
+			continue;
+		for (i = 0; i < (long)be32(block) && i < 256 && h3m_actors.count < H3M_MAXIMUM_ACTORS; i++)
+		{
+			short index;
+
+			if (!raw_at(raw, raw_v2f(raw, be32(block + 4)) + blocks[b].size * (unsigned long)i, sizeof(e), e))
+				break;
+			index = (short)be16(e + 2);
+			if (index < 0 || (unsigned long)index >= be32(names) ||
+				!raw_at(raw, raw_v2f(raw, be32(names + 4)) + 0x24 * (unsigned long)index, sizeof(name), name))
+			{
+				continue;
+			}
+			name[0x1F] = 0;
+			for (k = 0; k < NUMBEROF(prefixes); k++)
+			{
+				/* (a held weapon is placed elsewhere and moved to its holder's hand: the holder's place covers it) */
+				if (!strncmp((char const *)name, prefixes[k].prefix, strlen(prefixes[k].prefix)) && !(b == 1 && !strstr((char const *)name, "flag")))
+				{
+					h3m_actors.actors[h3m_actors.count].scene = prefixes[k].scene;
+					h3m_actors.actors[h3m_actors.count].position.x = bef(e + 8);
+					h3m_actors.actors[h3m_actors.count].position.y = bef(e + 12);
+					h3m_actors.actors[h3m_actors.count].position.z = bef(e + 16);
+					h3m_actors.count++;
+				}
+			}
+		}
+	}
+	platform_log("h3 menu: %ld lobby actors' places", h3m_actors.count);
+}
+
+/* (each update: the lobby's actors shown, the others' hidden. HALO_H3_MENU_ACTORS=0: all shown) */
+static void actors_update(short scene)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+
+	if (!h3m_actors.count || (getenv("HALO_H3_MENU_ACTORS") && !atoi(getenv("HALO_H3_MENU_ACTORS"))))
+		return;
+	object_iterator_new(&iterator, _object_mask_all, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		long k;
+		short of = NONE;
+
+		for (k = 0; k < h3m_actors.count && of == NONE; k++)
+		{
+			real_point3d const *at = &h3m_actors.actors[k].position;
+			float dx = object->object.position.x - at->x, dy = object->object.position.y - at->y, dz = object->object.position.z - at->z;
+
+			if (dx * dx + dy * dy + dz * dz < 1.6f * 1.6f)
+				of = h3m_actors.actors[k].scene;
+		}
+		if (of != NONE)
+			SET_FLAG(object->object.flags, _object_invisible_bit, of != scene);
+	}
 }
 
 /* (UTF-8 to the engine's wide text, Halo 3's markup - <color ...>, <build_number/> - left out) */
@@ -1638,6 +1937,8 @@ static void h3m_load(void)
 	strings_read(&raw);
 	cameras_read(&raw);
 	screen_effect_read(&raw);
+	tracks_read(cache, &raw);
+	actors_read(&raw);
 	/* (tests: HALO_H3_EMBLEM_SHEET=bitmap - its images side by side, 16 across, emblem-sheet.ppm) */
 	if (getenv("HALO_H3_EMBLEM_SHEET"))
 	{
@@ -1769,6 +2070,8 @@ static void h3m_load(void)
 	}
 	h3m.loaded = h3m.screens[_h3m_screen_main].read && h3m.string_count > 0;
 	h3m.depth = 1;
+	h3m.difficulty = 1;
+	h3m.mission = 0;
 	h3m.stack[0] = _h3m_screen_main;
 	h3m.focus[0] = 0;
 	h3m.camera_shown = NONE;
@@ -1791,6 +2094,7 @@ static short screen_row_count(short screen)
 	case _h3m_screen_lobby: return H3M_LOBBY_ROWS;
 	case _h3m_screen_lobby_forge: return 2;
 	case _h3m_screen_lobby_theater: return 2;
+	case _h3m_screen_lobby_campaign: return H3M_LOBBY_ROWS;
 	case _h3m_screen_selection: return (short)NUMBEROF(h3m_games);
 	case _h3m_screen_selection_map: return (short)NUMBEROF(h3m_maps);
 	}
@@ -1848,6 +2152,31 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 				out[n++] = value[k];
 			out[n] = 0;
 		}
+		break;
+	}
+	case _h3m_screen_lobby_campaign:
+	{
+		/* (the campaign lobby's rows, as the custom games lobby's: SWITCH LOBBY and NETWORK: LOCAL
+		shown, not offered; MISSION, DIFFICULTY, START GAME) */
+		long k, n;
+
+		wide_from_ascii(out, size, row == _h3m_lobby_switch ? "Switch Lobby" : row == _h3m_lobby_network ? "Network: Local" :
+			row == _h3m_lobby_game ? "Mission: " : row == _h3m_lobby_map ? "Difficulty: " : "Start Game");
+		for (n = 0; out[n]; n++)
+			;
+		if (row == _h3m_lobby_game)
+		{
+			for (k = 0; k < 48 && h3m.mission_names[h3m.mission][k] && n < size - 1; k++)
+				out[n++] = h3m.mission_names[h3m.mission][k];
+		}
+		else if (row == _h3m_lobby_map)
+		{
+			char const *d = h3m_difficulties[h3m.difficulty];
+
+			for (k = 0; d[k] && n < size - 1; k++)
+				out[n++] = (wchar_t)d[k];
+		}
+		out[n] = 0;
 		break;
 	}
 	case _h3m_screen_lobby_forge:
@@ -2359,7 +2688,19 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen)
 		else if ((which == _h3m_screen_selection || which == _h3m_screen_selection_map) && !strcmp(t->name, "title"))
 			wide_from_ascii(text, H3M_TEXT, which == _h3m_screen_selection_map ? "SELECT MAP" : "SELECT GAME TYPE");
 		else if (!strcmp(t->value_name, "multiplayer_game_name"))
+		{
+			/* ("Slayer on Construct", as a 360's lobby names the game under the map's picture) */
+			long n, j;
+
 			wide_from_ascii(text, H3M_TEXT, h3m_games[h3m.game][0]);
+			for (n = 0; text[n]; n++)
+				;
+			for (j = 0; " on "[j] && n < H3M_TEXT - 1; j++)
+				text[n++] = (wchar_t)" on "[j];
+			for (j = 0; j < 48 && h3m.map_names[h3m.map][j] && n < H3M_TEXT - 1; j++)
+				text[n++] = h3m.map_names[h3m.map][j];
+			text[n] = 0;
+		}
 		else if (!strcmp(t->value_name, "mapeditor_map_name"))
 		{
 			memcpy(text, h3m.map_names[h3m.map], sizeof(wchar_t) * 48);
@@ -2370,7 +2711,7 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen)
 		else if (!strcmp(t->value_name, "header"))
 			/* (in capitals, as a 360 shows its lobbies' headers: the reference capture's "CUSTOM GAMES LOBBY") */
 			wide_from_ascii(text, H3M_TEXT, which == _h3m_screen_lobby ? "CUSTOM GAMES LOBBY" : which == _h3m_screen_lobby_forge ? "FORGE LOBBY" :
-				which == _h3m_screen_lobby_theater ? "THEATER LOBBY" : "");
+				which == _h3m_screen_lobby_theater ? "THEATER LOBBY" : which == _h3m_screen_lobby_campaign ? "CAMPAIGN LOBBY" : "");
 		else if (!strcmp(t->name, "player_name"))
 			local_profile_name(text, H3M_TEXT);
 		else if (!strcmp(t->name, "players_in_game"))
@@ -2389,7 +2730,7 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen)
 				if (!strncmp(source, "<lobby-current-players/>", 24))
 					made[at++] = '1', source += 23;
 				else if (!strncmp(source, "<lobby-max-players/>", 20))
-					at += snprintf(made + at, sizeof(made) - (size_t)at, "%d", which == _h3m_screen_lobby_forge ? 8 : 16), source += 19;
+					at += snprintf(made + at, sizeof(made) - (size_t)at, "%d", which == _h3m_screen_lobby_forge ? 8 : which == _h3m_screen_lobby_campaign ? 4 : 16), source += 19;
 				else
 					made[at++] = *source;
 			}
@@ -2491,7 +2832,8 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 		short bounds[4];
 		wchar_t text[H3M_TEXT];
 		boolean offered = (which != _h3m_screen_main || h3m_main_offered[row]) &&
-			(which != _h3m_screen_lobby || (row != _h3m_lobby_switch && row != _h3m_lobby_network)), focused = row == focus;
+			((which != _h3m_screen_lobby && which != _h3m_screen_lobby_campaign) || (row != _h3m_lobby_switch && row != _h3m_lobby_network)),
+			focused = row == focus;
 
 		if (slot >= list->rows || row >= rows)
 			continue;
@@ -2584,6 +2926,8 @@ static void screen_draw(short which)
 
 			if (!strcmp(b->name, "level_image"))
 				snprintf(name, sizeof(name), "c_%.3s", h3m_missions[focus]);
+			else if (which == _h3m_screen_lobby_campaign)
+				snprintf(name, sizeof(name), "c_%.3s", h3m_missions[h3m.mission]);
 			else
 				snprintf(name, sizeof(name), "m_%s", h3m_maps[which == _h3m_screen_selection_map ? focus : h3m.map]);
 			/* (a map without a picture of its own - High Ground's -: the disc's generic one) */
@@ -2594,7 +2938,9 @@ static void screen_draw(short which)
 		}
 		/* (the difficulty's picture: its sprite the difficulty's) */
 		if (!strcmp(b->name, "difficulty_image"))
-			frame = focus;
+			frame = which == _h3m_screen_lobby_campaign ? h3m.difficulty : focus;
+		if (which == _h3m_screen_lobby_campaign && !strcmp(b->name, "gametype_image"))
+			continue;
 		/* (the films' category picture: theater's, not the map's) */
 		if (!strcmp(b->name, "category_image"))
 			continue;
@@ -2659,8 +3005,7 @@ static void screen_draw(short which)
 	/* the lobby's roster: the local player's row as the roster's skin draws it - its bar, emblem,
 	name, rank tray, skill and experience -, Halo 3's unfocused row (HALO_H3_ROSTER_HILITE=1:
 	its focused row, the name raised and the service tag under it) */
-	if ((which == _h3m_screen_lobby || which == _h3m_screen_lobby_forge || which == _h3m_screen_lobby_theater) && screen->list_count > 1 &&
-		h3m_roster.bitmap_count)
+	if (H3M_IS_LOBBY(which) && screen->list_count > 1 && h3m_roster.bitmap_count)
 	{
 		struct h3m_list const *roster = &screen->lists[1];
 		/* (the unfocused row by default: the 360's lobby shows the local player's
@@ -2773,19 +3118,148 @@ static void camera_to(long k, unsigned long ms)
 	h3m.camera_shown = (short)k;
 }
 
-/* the scene's camera for the main menu's focused item (item NONE: another screen, the camera
-goes on as it was): on a new item, cut to its "_in" point and fly to its own in
-H3M_CAMERA_IN_MS, then drift through its path points (_02, _03, _04, back to its own) one
-each H3M_CAMERA_LEG_MS - the names are the scene's, the timing is not read from any tag
-(a STAND-IN: Halo 3's own is its menu's script). HALO_H3_MENU_CAMERA_DRIFT=0: the item's
-point alone, held, as before */
-static void camera_update(short item, unsigned long now)
+/* the main menu's own camera: one of its three tracks (the script's begin_random: each in turn, in a
+random order), a frame each 1/30 s, placed from the anchor flag. HALO_H3_MENU_TRACK=n: that track
+alone; HALO_H3_MENU_TRACK_FRAME=f: held at that frame (stills); HALO_H3_MENU_CAMERA_DRIFT=0: held at
+a third of the track */
+static void track_update(unsigned long now, boolean restart)
+{
+	static short track = NONE, order[H3M_TRACKS], order_at = H3M_TRACKS;
+	static unsigned long started;
+	boolean drift = !(getenv("HALO_H3_MENU_CAMERA_DRIFT") && !atoi(getenv("HALO_H3_MENU_CAMERA_DRIFT")));
+	float speed = getenv("HALO_H3_MENU_TRACK_SPEED") ? (float)atof(getenv("HALO_H3_MENU_TRACK_SPEED")) : 1.0f;
+	struct h3m_track const *t;
+	float frame_real, blend, place[7], anchor[4], turned[3], q[4], axis[3];
+	long frame, next;
+	short c;
+	real_point3d position;
+	real_vector3d forward, up;
+
+	if (restart)
+		track = NONE;
+	if (track != NONE)
+	{
+		t = &h3m_path.tracks[track];
+		if ((float)(now - started) * 0.03f * speed >= (float)(t->frames - 1) && drift && !getenv("HALO_H3_MENU_TRACK_FRAME"))
+			track = NONE;
+	}
+	if (track == NONE)
+	{
+		short tries;
+
+		for (tries = 0; tries < 2 * H3M_TRACKS && track == NONE; tries++)
+		{
+			if (order_at >= H3M_TRACKS)
+			{
+				short k;
+
+				for (k = 0; k < H3M_TRACKS; k++)
+					order[k] = k;
+				for (k = H3M_TRACKS - 1; k > 0; k--)
+				{
+					short j = (short)(rand() % (k + 1)), swap = order[k];
+
+					order[k] = order[j];
+					order[j] = swap;
+				}
+				order_at = 0;
+			}
+			track = order[order_at++];
+			if (getenv("HALO_H3_MENU_TRACK"))
+				track = (short)(atoi(getenv("HALO_H3_MENU_TRACK")) % H3M_TRACKS);
+			else if (!drift)
+				track = 0;
+			if (!h3m_path.tracks[track].places)
+				track = NONE;
+		}
+		if (track == NONE)
+			return;
+		started = now;
+		platform_log("h3 menu: camera track %d (%d frames)", (int)track + 1, (int)h3m_path.tracks[track].frames);
+	}
+	t = &h3m_path.tracks[track];
+	frame_real = (float)(now - started) * 0.03f * speed;
+	if (getenv("HALO_H3_MENU_TRACK_FRAME"))
+		frame_real = (float)atof(getenv("HALO_H3_MENU_TRACK_FRAME"));
+	else if (!drift)
+		frame_real = (float)(t->frames / 3);
+	frame = (long)frame_real;
+	frame = frame < 0 ? 0 : frame > t->frames - 1 ? t->frames - 1 : frame;
+	next = frame + 1 < t->frames ? frame + 1 : frame;
+	blend = frame_real - (float)frame;
+	blend = blend < 0.0f ? 0.0f : blend > 1.0f ? 1.0f : blend;
+	{
+		float dot = 0.0f, length = 0.0f;
+
+		for (c = 0; c < 4; c++)
+			dot += t->places[frame][3 + c] * t->places[next][3 + c];
+		for (c = 0; c < 3; c++)
+			place[c] = t->places[frame][c] + blend * (t->places[next][c] - t->places[frame][c]);
+		for (c = 3; c < 7; c++)
+		{
+			place[c] = t->places[frame][c] + blend * ((dot < 0.0f ? -1.0f : 1.0f) * t->places[next][c] - t->places[frame][c]);
+			length += place[c] * place[c];
+		}
+		length = length > 0.0f ? 1.0f / sqrtf(length) : 1.0f;
+		for (c = 3; c < 7; c++)
+			place[c] *= length;
+	}
+	/* (the anchor's facing: its yaw about z) */
+	anchor[0] = anchor[1] = 0.0f;
+	{
+		float yaw = h3m_path.anchor_yaw + (getenv("HALO_H3_MENU_TRACK_YAW") ? (float)atof(getenv("HALO_H3_MENU_TRACK_YAW")) * 0.0174533f : 0.0f);
+
+		anchor[2] = sinf(0.5f * yaw);
+		anchor[3] = cosf(0.5f * yaw);
+	}
+	quaternion_turn(anchor, place, turned);
+	position.x = h3m_path.anchor.x + turned[0];
+	position.y = h3m_path.anchor.y + turned[1];
+	position.z = h3m_path.anchor.z + turned[2];
+	quaternion_product(anchor, place + 3, q);
+	{
+		/* (the camera node looks along its own x, z up - as this engine's nodes; tests:
+		HALO_H3_MENU_TRACK_AXIS=1 -x, 2 +y, 3 -y, 4 -z (up x), 5 +z (up x)) */
+		int which = getenv("HALO_H3_MENU_TRACK_AXIS") ? atoi(getenv("HALO_H3_MENU_TRACK_AXIS")) : 0;
+		static float const forwards[6][3] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, -1 }, { 0, 0, 1 } };
+		static float const ups[6][3] = { { 0, 0, 1 }, { 0, 0, 1 }, { 0, 0, 1 }, { 0, 0, 1 }, { 1, 0, 0 }, { 1, 0, 0 } };
+
+		which = which < 0 || which > 5 ? 0 : which;
+		memcpy(axis, forwards[which], sizeof(axis));
+		quaternion_turn(q, axis, turned);
+		forward.i = turned[0], forward.j = turned[1], forward.k = turned[2];
+		memcpy(axis, ups[which], sizeof(axis));
+		quaternion_turn(q, axis, turned);
+		up.i = turned[0], up.j = turned[1], up.k = turned[2];
+	}
+	director_script_camera(TRUE);
+	scripted_camera_set_camera_point_absolute(&position, &forward, &up, 0.0f, 0);
+	h3m.camera_shown = NONE;
+	{
+		static unsigned long logged;
+
+		if (getenv("HALO_H3_MENU_LOG") && (long)(now - logged) > 5000)
+		{
+			logged = now;
+			platform_log("h3 menu: track %d frame %ld: camera %.1f %.1f %.1f forward %.2f %.2f %.2f up %.2f %.2f %.2f", (int)track + 1, frame,
+				position.x, position.y, position.z, forward.i, forward.j, forward.k, up.i, up.j, up.k);
+		}
+	}
+}
+
+/* the scene's camera. The main menu (and what opens over it without a place of its own): its
+tracks (track_update). A lobby (set: h3m_main_cameras' row - the script's "campaign camera",
+"custom camera", "editor camera", "theater camera"): cut to its "_in" point and fly to its own in
+H3M_CAMERA_IN_MS, then drift through its path points (_02, _03, _04, back to its own) one each
+H3M_CAMERA_LEG_MS - the names are the scene's, the timing is not read from the script (a
+STAND-IN). HALO_H3_MENU_CAMERA_DRIFT=0: the point alone, held */
+static void camera_update(short set, unsigned long now)
 {
 	static short shown_item = NONE;
 	static short leg;
 	static unsigned long leg_end;
 	boolean drift = !(getenv("HALO_H3_MENU_CAMERA_DRIFT") && !atoi(getenv("HALO_H3_MENU_CAMERA_DRIFT")));
-	short current = item != NONE ? item : shown_item;
+	short current = set;
 	char name[40];
 	long k;
 
@@ -2796,6 +3270,14 @@ static void camera_update(short item, unsigned long now)
 			camera_to(k, 0);
 		return;
 	}
+	if (current == NONE && h3m_path.anchored && !(getenv("HALO_H3_MENU_TRACKS") && !atoi(getenv("HALO_H3_MENU_TRACKS"))))
+	{
+		track_update(now, shown_item != NONE - 1);
+		shown_item = NONE - 1;
+		return;
+	}
+	if (current == NONE)
+		current = 0;
 	if (current < 0 || current >= (short)NUMBEROF(h3m_main_cameras))
 		return;
 	if (h3m.camera_shown == NONE)
@@ -2834,6 +3316,25 @@ static void camera_update(short item, unsigned long now)
 	if (k != NONE)
 		camera_to(k, H3M_CAMERA_LEG_MS);
 	leg_end = now + H3M_CAMERA_LEG_MS;
+}
+
+/* the scene the screens open show: NONE the main menu's, else the lobby's camera set (the main
+menu's rows' order: campaign, matchmaking, custom games, forge, theater) */
+static short scene_of_stack(void)
+{
+	short k, scene = NONE;
+
+	for (k = 0; k < h3m.depth; k++)
+	{
+		switch (h3m.stack[k])
+		{
+		case _h3m_screen_difficulty: case _h3m_screen_level: case _h3m_screen_lobby_campaign: scene = _h3m_main_campaign; break;
+		case _h3m_screen_lobby: scene = _h3m_main_custom_games; break;
+		case _h3m_screen_lobby_forge: scene = _h3m_main_forge; break;
+		case _h3m_screen_lobby_theater: scene = _h3m_main_theater; break;
+		}
+	}
+	return scene;
 }
 
 /* ---------- private code: the sounds (the main menu level's kit sounds h3_sound.c gives Halo 3's
@@ -2994,7 +3495,7 @@ static void accept(void)
 	{
 	case _h3m_screen_main:
 		if (focus == _h3m_main_campaign)
-			screen_open(_h3m_screen_difficulty, 1);
+			screen_open(_h3m_screen_lobby_campaign, _h3m_lobby_start);
 		else if (focus == _h3m_main_custom_games)
 			screen_open(_h3m_screen_lobby, _h3m_lobby_start);
 		else if (focus == _h3m_main_forge)
@@ -3006,18 +3507,33 @@ static void accept(void)
 		break;
 	case _h3m_screen_difficulty:
 		h3m.difficulty = focus;
-		screen_open(_h3m_screen_level, 0);
+		h3m.depth--;
+		h3m.screen_at = system_milliseconds();
 		break;
 	case _h3m_screen_level:
-	{
-		char level[128];
-
-		snprintf(level, sizeof(level), "levels\\solo\\%s\\%s", h3m_missions[focus], h3m_missions[focus]);
-		platform_log("h3 menu: campaign: %s on %s", level, h3m_difficulties[h3m.difficulty]);
-		main_set_difficulty(h3m.difficulty);
-		main_set_map_name(level);
+		h3m.mission = focus;
+		h3m.depth--;
+		h3m.screen_at = system_milliseconds();
 		break;
-	}
+	case _h3m_screen_lobby_campaign:
+		/* (the campaign lobby, as a 360's: the mission and the difficulty picked from its rows,
+		START GAME starts the mission) */
+		if (focus == _h3m_lobby_switch || focus == _h3m_lobby_network)
+			platform_log("h3 menu: lobby: %s is not offered yet", focus == _h3m_lobby_switch ? "switch lobby" : "network");
+		else if (focus == _h3m_lobby_game)
+			screen_open(_h3m_screen_level, h3m.mission);
+		else if (focus == _h3m_lobby_map)
+			screen_open(_h3m_screen_difficulty, h3m.difficulty);
+		else
+		{
+			char level[128];
+
+			snprintf(level, sizeof(level), "levels\\solo\\%s\\%s", h3m_missions[h3m.mission], h3m_missions[h3m.mission]);
+			platform_log("h3 menu: campaign: %s on %s", level, h3m_difficulties[h3m.difficulty]);
+			main_set_difficulty(h3m.difficulty);
+			main_set_map_name(level);
+		}
+		break;
 	case _h3m_screen_lobby:
 		if (focus == _h3m_lobby_switch || focus == _h3m_lobby_network)
 			platform_log("h3 menu: lobby: %s is not offered yet", focus == _h3m_lobby_switch ? "switch lobby" : "network");
@@ -3201,6 +3717,27 @@ void h3_menu_update(void)
 	short screen, rows, scripted;
 	int input;
 
+	/* (the menu scene's far clip: its sky, the Ark, the cruisers and the Forerunner ship are
+	placed at their own distances - thousands of units -, past this engine's 1024; while the
+	front end's level is up the far clip is the scene's (HALO_H3_MENU_FAR_CLIP, 0: as it was),
+	the game's own again after) */
+	{
+		static real saved_far_clip;
+		static boolean far_clip_set;
+		real wanted = getenv("HALO_H3_MENU_FAR_CLIP") ? (real)atof(getenv("HALO_H3_MENU_FAR_CLIP")) : H3M_FAR_CLIP;
+
+		if (h3_menu_scene() && wanted > 0.0f && !far_clip_set)
+		{
+			saved_far_clip = rasterizer_globals.far_clip_distance;
+			rasterizer_globals.far_clip_distance = wanted;
+			far_clip_set = TRUE;
+		}
+		else if (!h3_menu_scene() && far_clip_set)
+		{
+			rasterizer_globals.far_clip_distance = saved_far_clip;
+			far_clip_set = FALSE;
+		}
+	}
 	if (!h3_menu_scene())
 	{
 		h3_frame_screen_effect_set(NULL);
@@ -3211,7 +3748,8 @@ void h3_menu_update(void)
 		return;
 	music_update(now);
 	screen = h3m.stack[h3m.depth - 1];
-	camera_update(screen == _h3m_screen_main ? h3m.focus[0] : NONE, now);
+	camera_update(scene_of_stack(), now);
+	actors_update(scene_of_stack());
 	/* (the scenario's global screen effect, on the whole front end: the scnr's own "global screen
 	effect" ignores falloff and time, so Halo 3 draws its menu scene through it always - its main
 	menu and lobbies desaturated and filtered blue (the reference lobby capture; the Mythic main
@@ -3229,7 +3767,7 @@ void h3_menu_update(void)
 			{
 				short at = h3m.stack[k];
 
-				on |= at == _h3m_screen_lobby || at == _h3m_screen_lobby_forge || at == _h3m_screen_lobby_theater;
+				on |= H3M_IS_LOBBY(at);
 			}
 		}
 		else if (setting && !atoi(setting))

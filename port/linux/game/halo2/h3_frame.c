@@ -285,7 +285,12 @@ void h3_frame_render(void)
 		for (k = 0; k < 3; k++)
 		{
 			parameters.screen_effect[1 + k] = frame_screen_effect[k];
-			parameters.screen_filter[k] = frame_screen_effect[3 + k];
+			/* (the filter's gain: the menu's filter (0.067 0.106 0.271) as it is left the scene about
+			1.45 times darker (encoded) than a 360 shows it - its sky 18 25 46 here, 18 29 57 to 30 44 77
+			on the references' captures; Halo 3 meters its exposure after the effect, this pass
+			before. HALO_H3_SCREEN_EFFECT_GAIN, 2 by default (1: the filter alone): a STAND-IN fitted to
+			those captures) */
+			parameters.screen_filter[k] = frame_screen_effect[3 + k] * setting_float("HALO_H3_SCREEN_EFFECT_GAIN", 2.0f);
 			parameters.screen_floor[k] = frame_screen_effect[6 + k];
 		}
 	}

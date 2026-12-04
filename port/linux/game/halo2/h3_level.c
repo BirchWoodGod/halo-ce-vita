@@ -681,7 +681,18 @@ struct build
 		short *shaders;
 		long material_count;
 		long placement_count;
-		struct prop_placement { float position[3]; float angles[3]; float scale; } *placements;
+		struct prop_placement
+		{
+			float position[3]; float angles[3]; float scale;
+			char name[32];           /* (the scenario's name of the object, "" none) */
+			boolean basis_set;       /* (held at a marker of another: its axes - forward, left, up - instead of the angles) */
+			float basis[9];
+		} *placements;
+		/* (the main menu's characters, prop_pose: each model node's way from its default place to
+		the pose's - a turn (i j k w) then a move -, and its place in the pose) */
+		float (*skin)[7];
+		float (*posed)[7];
+		long skin_count;
 		/* (Halo 3 equipment, h3_equipment.c: its kind there + 1 - 0 none -,
 		and whether this is the pickup, 0, or what it deploys, 1) */
 		short equipment_kind, equipment_role;
@@ -1166,6 +1177,34 @@ enum { H3_WATER_LIGHT_SAMPLES = 4096 };
 static float h3_water_light_at[H3_WATER_LIGHT_SAMPLES][2];
 static long h3_water_light_count;
 
+/* (a posed prop's meshes, prop_pose: each vertex moved by its nodes' ways - a skinned mesh's four
+nodes and weights after its frame, a rigid mesh's one node) */
+static float (*section_skin)[7];
+static long section_skin_count;
+
+H3_ALIGN static void pose_turn(float const *q, float const *v, float *out)
+{
+	float t[3], x, y, z;
+
+	t[0] = 2.0f * (q[1] * v[2] - q[2] * v[1]);
+	t[1] = 2.0f * (q[2] * v[0] - q[0] * v[2]);
+	t[2] = 2.0f * (q[0] * v[1] - q[1] * v[0]);
+	x = v[0] + q[3] * t[0] + q[1] * t[2] - q[2] * t[1];
+	y = v[1] + q[3] * t[1] + q[2] * t[0] - q[0] * t[2];
+	z = v[2] + q[3] * t[2] + q[0] * t[1] - q[1] * t[0];
+	out[0] = x, out[1] = y, out[2] = z;
+}
+
+H3_ALIGN static void pose_product(float const *a, float const *b, float *out)
+{
+	float x = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
+	float y = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];
+	float z = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3];
+	float w = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
+
+	out[0] = x, out[1] = y, out[2] = z, out[3] = w;
+}
+
 /* a geometry's mesh decoded (its positions and texture coordinates out of
 their compression, its strips as lists, its normals from its faces);
 FALSE if it cannot be */
@@ -1280,6 +1319,39 @@ H3_ALIGN static boolean section_read(struct build *build, struct geometry *g, lo
 		{
 			s->lightmap_coordinates[2 * n] = (float)(unsigned short)read16(lb->data + 4 * n) / 65535.0f;
 			s->lightmap_coordinates[2 * n + 1] = (float)(unsigned short)read16(lb->data + 4 * n + 2) / 65535.0f;
+		}
+	}
+	if (section_skin && vb->declaration != 1)
+	{
+		boolean skinned = vb->declaration == 3 && (vb->stride == 32 || vb->stride >= 44);
+		long rigid = (long)(signed char)mesh[0x2D];
+
+		for (n = 0; n < s->vertex_count; n++)
+		{
+			unsigned char const *v = vb->data + (unsigned long)vb->stride * n;
+			float moved[3] = { 0.0f, 0.0f, 0.0f }, total = 0.0f;
+			int k, c;
+
+			for (k = 0; k < (skinned ? 4 : 1); k++)
+			{
+				/* (an Xbox 360 map's nodes and weights were swapped as words: their bytes are in reverse) */
+				long node = !skinned ? rigid : vb->stride == 32 ? (long)v[24 + 3 - k] : (long)v[36 + k];
+				float weight = !skinned ? 1.0f : (float)(vb->stride == 32 ? v[28 + 3 - k] : v[40 + k]) / 255.0f, turned[3];
+
+				if (skinned && k == 3 && total == 0.0f)
+					node = vb->stride == 32 ? (long)v[24 + 3] : (long)v[36], weight = 1.0f;
+				if (weight <= 0.0f || node < 0 || node >= section_skin_count)
+					continue;
+				pose_turn(section_skin[node] + 3, s->positions + 3 * n, turned);
+				for (c = 0; c < 3; c++)
+					moved[c] += weight * (turned[c] + section_skin[node][c]);
+				total += weight;
+			}
+			if (total > 0.0f)
+			{
+				for (c = 0; c < 3; c++)
+					s->positions[3 * n + c] = moved[c] / total;
+			}
 		}
 	}
 	/* the parts' triangles, as lists */
@@ -1437,6 +1509,8 @@ static unsigned long bitmap_tint_key;
 static float bitmap_tint_wanted[3];
 /* (a scenario object's materials being asked for: prop_shaders_ask) */
 static boolean shader_asked_by_prop;
+/* (and of those, a main menu lobby's character's: prop_pose) */
+static boolean shader_asked_by_character;
 static float bitmap_add_wanted;
 static boolean bitmap_add_by_alpha;
 
@@ -3996,6 +4070,23 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 		if (shader_constant(build, postprocess, template_tag, "diffuse_coefficient", diffuse) && diffuse[0] >= 0.0f)
 			for (k = 0; k < 3; k++)
 				tint[k] *= diffuse[0];
+		/* (the main menu's lobby characters: their armour takes the player's colours in Halo 3
+		(its change colours); undyed here they were white - bright light blue through the menu's
+		screen effect where the references' Spartans are dark. Made in the player's colour, the
+		roster bar's (HALO_H3_PLAYER_COLOR, steel 5E6A73 by default) - a STAND-IN: the colour is
+		not the profile's and dyes the whole map, not its change-colour mask.
+		HALO_H3_MENU_ARMOR=0: as stored) */
+		if (build->menu_level && shader_asked_by_character && env_float("HALO_H3_MENU_ARMOR", 2.0f) != 0.0f)
+		{
+			unsigned long colour = getenv("HALO_H3_PLAYER_COLOR") ? strtoul(getenv("HALO_H3_PLAYER_COLOR"), NULL, 16) : 0x5E6A73UL;
+
+			for (k = 0; k < 3; k++)
+			{
+				float c = (float)((colour >> (16 - 8 * k)) & 0xFF) / 255.0f;
+
+				tint[k] *= c * c * env_float("HALO_H3_MENU_ARMOR", 2.0f);
+			}
+		}
 		/* (the main menu's alpha-blended materials - the matchmaking Earth's
 		earth_core, a white glow inside the globe -: lit in Halo 3 by the
 		level's light, drawn here by this engine's unlit transparent shader,
@@ -4438,6 +4529,16 @@ static float light_texel_scale = 1.0f;   /* 0.5 overbright (light_texel_begin) *
 H3_ALIGN static void light_texel_begin(void)
 {
 	light_texel_scale = h2_lighting_h3_overbright() ? 0.5f : 1.0f;
+}
+
+/* (the main menu's ground and its sky's opaque layers - the plain, the mountains: its fake
+lightmap holds one dim light (0.83 0.70 0.55 x the bake) and the scene's sun is not in it, so the
+desert came out near black under the menu's screen effect where a 360 shows it as bright as the
+sky or brighter (the references' main menu and lobby captures). Their light times this
+(HALO_H3_MENU_SUN; 1: as before) - a STAND-IN: the scene's own sun and exposure are not read) */
+H3_ALIGN static float menu_sun_of(struct build const *build)
+{
+	return build->menu_level ? env_float("HALO_H3_MENU_SUN", 5.0f) : 1.0f;
 }
 
 H3_ALIGN static unsigned char light_texel(float value)
@@ -4984,7 +5085,7 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 						unsigned char *o = build->atlases[p->atlas].rgb + 3 * ((p->y + y) * LIGHTMAP_ATLAS + p->x + x);
 
 						for (k = 0; k < 3; k++)
-							o[k] = light_texel(light[k] * exposure + ambient);
+							o[k] = light_texel(light[k] * exposure * menu_sun_of(build) + ambient);
 						continue;
 					}
 					if (debug && (x % 128) == 64 && (y % 128) == 64 && normal && (normal[0] != 0.0f || normal[1] != 0.0f))
@@ -5051,7 +5152,7 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 		int k;
 
 		for (k = 0; k < 3; k++)
-			o[k] = light_texel(lights[3 * i + k] * exposure + ambient);
+			o[k] = light_texel(lights[3 * i + k] * exposure * menu_sun_of(build) + ambient);
 	}
 	free(lights);
 	/* (the per-vertex lighting's texels) */
@@ -5065,7 +5166,7 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 			int k;
 
 			for (k = 0; k < 3; k++)
-				atlas->rgb[3 * e->index + k] = light_texel(e->light[k] * exposure + ambient);
+				atlas->rgb[3 * e->index + k] = light_texel(e->light[k] * exposure * menu_sun_of(build) + ambient);
 		}
 		/* (tests: HALO_H3_ATLAS_PPM=1 - each lightmap atlas as baked, PPM,
 		in the working directory) */
@@ -9780,7 +9881,7 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 		HALO_H3_SKY_FAKE_LIGHT=0: as before) */
 		for (k = 0; k < 3; k++)
 			lit[k] = build->fake_light_count > 0 && env_float("HALO_H3_SKY_FAKE_LIGHT", 1.0f) != 0.0f ?
-				(float)(build->fake_light_sum[k] / build->fake_light_count) : 1.0f;
+				(float)(build->fake_light_sum[k] / build->fake_light_count) * menu_sun_of(build) : 1.0f;
 		platform_log("h3 level: sky haze %s: extinction %.2f %.2f %.2f, inscatter %.2f %.2f %.2f (%.0f vertices%s)", b->path, extinction[0],
 			extinction[1], extinction[2], inscatter[0], inscatter[1], inscatter[2], b->haze_sum[6],
 			b->cloud ? b->haze_coloured ? ", a cloud by its vertices' colours" : ", a cloud brightened" : "");
@@ -11476,6 +11577,278 @@ gear_find reads them, 0x88 and 0x78 each, but the gear): a placement's
 palette at 0, flags at 4 (never placed: 3; not automatically: 0), position
 at 8, yaw, pitch and roll at 0x14, scale at 0x20; the objects' render
 models' shaders asked for and their collision read */
+/* the main menu's characters posed. Its script makes them when their lobby opens and holds each in
+an idle of its graph (custom_animation_loop: the Chief's objects\characters\masterchief\masterchief
+"ui:rifle:idle:var2" and the Arbiter's objects\characters\elite\elite "ui:pistol:idle:var1" in the
+campaign lobby, the Spartan's "ui:rifle:idle:var3" and the Elite's "ui:dual:idle:var1" in the custom
+games lobby), their weapons at their hands' markers (objects_attach). A prop here is one model
+drawn where it is placed: its meshes are made in the animation's first frame (the idle's
+breathing is not played), each vertex moved by its nodes' ways from the model's default places
+to the frame's. HALO_H3_MENU_POSE=0: the models as they are stored, arms out */
+static struct { char const *prop, *graph, *animation; } const menu_poses[] =
+{
+	{ "spartan_cheap", "objects\\characters\\masterchief\\masterchief", "ui:rifle:idle:var3" },
+	{ "elite_cheap", "objects\\characters\\elite\\elite", "ui:dual:idle:var1" },
+	{ "mp_masterchief", "objects\\characters\\masterchief\\masterchief", "ui:rifle:idle:var2" },
+	{ "dervish", "objects\\characters\\elite\\elite", "ui:pistol:idle:var1" },
+	{ "mp_elite", "objects\\characters\\elite\\elite", "combat:pistol:idle:var0" },
+};
+/* (a weapon the script puts in a hand: the placement's name, its holder's, the holder's marker) */
+static struct { char const *weapon, *holder, *marker; } const menu_held[] =
+{
+	{ "campaign_ar", "campaign_chief", "right_hand" },
+	{ "campaign_pr", "campaign_aribter", "right_hand_elite" },
+	{ "custom_ar_01", "custom_chief_01", "right_hand" },
+	{ "custom_pr_01", "custom_elite_01", "right_hand_elite" },
+	{ "custom_pr_02", "custom_elite_01", "left_hand_elite" },
+};
+
+H3_ALIGN static void pose_key(char const *name, char *out, unsigned long size)
+{
+	unsigned long k;
+
+	for (k = 0; name && name[k] && k + 1 < size; k++)
+		out[k] = name[k] == '_' ? ' ' : (char)(name[k] >= 'A' && name[k] <= 'Z' ? name[k] + 32 : name[k]);
+	out[k] = 0;
+}
+
+H3_ALIGN static void prop_pose(struct build *build, struct prop *prop, long model)
+{
+	struct h3_cache *cache = build->cache;
+	struct h3_cache_tag t;
+	struct h2_graph_source source;
+	struct h3_animation_source *opened = NULL;
+	long node_count = 0, graph_node_count = 0, animation_count = 0, jmad, i, n, entry = NONE;
+	unsigned long nodes = 0, graph_nodes = 0, animations = 0, group_tag, address;
+	struct h2_animation_pose *poses = NULL, *rest = NULL, *posed = NULL;
+	unsigned char *sets = NULL;
+	char (*keys)[40] = NULL, why[160];
+	boolean conjugate = env_float("HALO_H3_MENU_POSE_CONJ", 0.0f) != 0.0f;
+	short frames = 0;
+	unsigned w;
+
+	if (!build->menu_level || env_float("HALO_H3_MENU_POSE", 1.0f) == 0.0f)
+		return;
+	for (w = 0; w < sizeof(menu_poses) / sizeof(menu_poses[0]) && strcmp(prop->name, menu_poses[w].prop); w++)
+		;
+	if (w == sizeof(menu_poses) / sizeof(menu_poses[0]))
+		return;
+	jmad = h3_cache_find_tag(cache, 'jmad', menu_poses[w].graph);
+	why[0] = 0;
+	if (jmad == NONE || !h3_cache_tag_get(cache, model, &t) ||
+		!h3_cache_block(cache, t.address + H3_MODE_NODES, 0x60, &node_count, &nodes) || node_count < 1 || node_count > 255 ||
+		!(opened = h3_animation_source_open(cache, jmad, &source, why, sizeof(why))))
+	{
+		platform_log("h3 level: %s: not posed (graph %ld, %ld nodes): %s", prop->name, jmad, node_count, why);
+		return;
+	}
+	if (!source.tag_get(source.context, jmad, &group_tag, &address) ||
+		!source.block(source.context, address + source.layout->nodes, source.layout->node_size, &graph_node_count, &graph_nodes) ||
+		!source.block(source.context, address + source.layout->animations, source.layout->animation_size, &animation_count, &animations) ||
+		graph_node_count < 1 || graph_node_count > 255)
+	{
+		goto done;
+	}
+	for (i = 0; i < animation_count && entry == NONE; i++)
+	{
+		unsigned char const *e = source.at(source.context, animations + source.layout->animation_size * (unsigned long)i, source.layout->animation_size);
+		char text[64] = "";
+		unsigned long id = 0;
+
+		if (!e)
+			continue;
+		memcpy(&id, e, 4);
+		memcpy(&frames, e + source.layout->a_frames, 2);
+		source.string(source.context, id, text, sizeof(text));
+		if (!strcmp(text, menu_poses[w].animation))
+			entry = i;
+	}
+	rest = calloc((size_t)node_count, sizeof(*rest));
+	posed = calloc((size_t)node_count, sizeof(*posed));
+	keys = calloc((size_t)node_count, sizeof(*keys));
+	sets = calloc((size_t)graph_node_count + 1, 1);
+	if (entry == NONE || frames < 1 || frames > 4096 || !rest || !posed || !keys || !sets ||
+		!(poses = calloc((size_t)frames * (size_t)graph_node_count, sizeof(*poses))))
+	{
+		platform_log("h3 level: %s: not posed: %s not in %s (%ld animations)", prop->name, menu_poses[w].animation, menu_poses[w].graph, animation_count);
+		goto done;
+	}
+	/* the model's nodes' default places (their own, by their parents) */
+	for (n = 0; n < node_count; n++)
+	{
+		unsigned char const *node = h3_cache_at(cache, nodes + 0x60 * (unsigned long)n, 0x60);
+		int c;
+
+		rest[n].rotation[3] = 1.0f;
+		rest[n].scale = 1.0f;
+		if (!node)
+			continue;
+		pose_key(h3_cache_string(cache, read32(node)), keys[n], sizeof(keys[n]));
+		for (c = 0; c < 3; c++)
+			rest[n].translation[c] = readf(node + 0xC + 4 * c);
+		for (c = 0; c < 4; c++)
+			rest[n].rotation[c] = readf(node + 0x18 + 4 * c);
+		posed[n] = rest[n];
+	}
+	/* the graph's nodes at rest as the model's of their names, then the animation over them */
+	{
+		short *model_of = calloc((size_t)graph_node_count, sizeof(short));
+		long f;
+		struct h2_animation_data d;
+
+		if (!model_of)
+			goto done;
+		for (i = 0; i < graph_node_count; i++)
+		{
+			unsigned char const *c = source.at(source.context, graph_nodes + source.layout->node_size * (unsigned long)i, source.layout->node_size);
+			char text[64] = "", key[40];
+			unsigned long id = 0;
+
+			model_of[i] = NONE;
+			poses[i].rotation[3] = 1.0f;
+			poses[i].scale = 1.0f;
+			if (c)
+				memcpy(&id, c, 4);
+			source.string(source.context, id, text, sizeof(text));
+			pose_key(text, key, sizeof(key));
+			for (n = 0; n < node_count; n++)
+			{
+				if (!strcmp(key, keys[n]))
+				{
+					model_of[i] = (short)n;
+					poses[i] = rest[n];
+				}
+			}
+			for (f = 1; f < frames; f++)
+				poses[f * graph_node_count + i] = poses[i];
+		}
+		if (!source.animation_data(source.context, animations + source.layout->animation_size * (unsigned long)entry, &d) || !d.bytes ||
+			!h2_animation_blocks_decode(poses, sets, (short)graph_node_count, frames, d.bytes, d.static_size, d.animated_size, d.static_flags,
+				d.animated_flags))
+		{
+			platform_log("h3 level: %s: not posed: %s not decoded", prop->name, menu_poses[w].animation);
+			free(model_of);
+			goto done;
+		}
+		for (i = 0, f = 0; i < graph_node_count; i++)
+		{
+			if (model_of[i] != NONE)
+				posed[model_of[i]] = poses[i], f++;
+		}
+		platform_log("h3 level: %s posed in %s (%d frames; %ld of its %ld nodes are the graph's)", prop->name, menu_poses[w].animation, (int)frames,
+			f, node_count);
+		free(model_of);
+	}
+	prop->skin = calloc((size_t)node_count, sizeof(*prop->skin));
+	prop->posed = calloc((size_t)node_count, sizeof(*prop->posed));
+	if (!prop->skin || !prop->posed)
+	{
+		free(prop->skin);
+		free(prop->posed);
+		prop->skin = prop->posed = NULL;
+		goto done;
+	}
+	/* each node's place in the model's space, at rest and in the pose (a parent comes before its
+	children), and the way from one to the other */
+	for (n = 0; n < node_count; n++)
+	{
+		unsigned char const *node = h3_cache_at(cache, nodes + 0x60 * (unsigned long)n, 0x60);
+		short parent = node ? read16(node + 4) : NONE;
+		struct h2_animation_pose world[2];
+		int which, c;
+
+		for (which = 0; which < 2; which++)
+		{
+			struct h2_animation_pose *all = which ? posed : rest;
+
+			world[which] = all[n];
+			/* (the stored rotations turn a node's own axes as they are - with their inverses the
+			figure came out knotted; tests: HALO_H3_MENU_POSE_CONJ=1) */
+			for (c = 0; c < 3 && conjugate; c++)
+				world[which].rotation[c] = -world[which].rotation[c];
+			if (parent >= 0 && parent < n)
+			{
+				float own[4], turned[3];
+
+				memcpy(own, world[which].rotation, sizeof(own));
+				pose_product(all[parent].rotation, own, world[which].rotation);
+				pose_turn(all[parent].rotation, all[n].translation, turned);
+				for (c = 0; c < 3; c++)
+					world[which].translation[c] = all[parent].translation[c] + turned[c];
+			}
+			all[n] = world[which];
+		}
+		{
+			float inverse[4] = { -rest[n].rotation[0], -rest[n].rotation[1], -rest[n].rotation[2], rest[n].rotation[3] }, turned[3];
+
+			pose_product(posed[n].rotation, inverse, prop->skin[n] + 3);
+			pose_turn(prop->skin[n] + 3, rest[n].translation, turned);
+			for (c = 0; c < 3; c++)
+				prop->skin[n][c] = posed[n].translation[c] - turned[c];
+			memcpy(prop->posed[n], posed[n].translation, 12);
+			memcpy(prop->posed[n] + 3, posed[n].rotation, 16);
+		}
+	}
+	prop->skin_count = node_count;
+done:
+	free(poses);
+	free(rest);
+	free(posed);
+	free(keys);
+	free(sets);
+	h3_animation_source_close(opened);
+}
+
+/* a posed prop's marker's place in its model's space (its node's in the pose, then the marker's
+own): FALSE if it has none of the name */
+H3_ALIGN static boolean prop_marker(struct build *build, struct prop const *prop, char const *marker, float *place)
+{
+	struct h3_cache *cache = build->cache;
+	struct h3_cache_tag t, h;
+	long group_count, i;
+	unsigned long groups;
+	char wanted[40];
+
+	if (!prop->posed || !h3_cache_tag_get(cache, prop->object_tag, &t) || !h3_cache_tag_get(cache, h3_cache_reference(cache, t.address + 0x34), &h) ||
+		!h3_cache_tag_get(cache, h3_cache_reference(cache, h.address), &t) ||
+		!h3_cache_block(cache, t.address + 0x3C, 0x10, &group_count, &groups))
+	{
+		return FALSE;
+	}
+	pose_key(marker, wanted, sizeof(wanted));
+	for (i = 0; i < group_count; i++)
+	{
+		char key[40];
+		long marker_count;
+		unsigned long markers;
+		unsigned char const *c;
+		float own[7], turned[3];
+		int k, node;
+
+		pose_key(h3_cache_string(cache, h3_cache_read32(cache, groups + 0x10 * (unsigned long)i)), key, sizeof(key));
+		if (strcmp(key, wanted) || !h3_cache_block(cache, groups + 0x10 * (unsigned long)i + 4, 0x24, &marker_count, &markers) || marker_count < 1 ||
+			!(c = h3_cache_at(cache, markers, 0x24)))
+		{
+			continue;
+		}
+		node = c[2];
+		if (node >= prop->skin_count)
+			continue;
+		for (k = 0; k < 3; k++)
+			own[k] = readf(c + 4 + 4 * k);
+		for (k = 0; k < 4; k++)
+			own[3 + k] = readf(c + 0x10 + 4 * k);
+		for (k = 0; k < 3 && env_float("HALO_H3_MENU_POSE_CONJ", 0.0f) != 0.0f; k++)
+			own[3 + k] = -own[3 + k];
+		pose_turn(prop->posed[node] + 3, own, turned);
+		for (k = 0; k < 3; k++)
+			place[k] = prop->posed[node][k] + turned[k];
+		pose_product(prop->posed[node] + 3, own + 3, place + 3);
+		return TRUE;
+	}
+	return FALSE;
+}
+
 H3_ALIGN static void props_find(struct build *build)
 {
 	static struct { unsigned long placements, palette, size; } const blocks[] = {
@@ -11490,6 +11863,10 @@ H3_ALIGN static void props_find(struct build *build)
 		it is a thing to see, not yet to use. Before, the placement was left
 		out. HALO_H3_EQUIPMENT=0: as before) */
 		{ H3_SCNR_EQUIPMENT, H3_SCNR_EQUIPMENT_PALETTE, 0x8C },
+		/* (the main menu's alone: its lobbies' characters - bipeds - and what they hold - weapons -,
+		made by its script: prop_pose) */
+		{ 0xCC, 0xD8, 0x74 },
+		{ H3_SCNR_WEAPONS, H3_SCNR_WEAPON_PALETTE, 0xA8 },
 	};
 	struct h3_cache *cache = build->cache;
 	unsigned b;
@@ -11522,10 +11899,29 @@ H3_ALIGN static void props_find(struct build *build)
 			struct prop_placement *placement;
 			short equipment_kind = NONE;
 			long equipment_deployed = NONE;
+			char object_name[32] = "";
+			boolean character = blocks[b].placements == 0xCC || blocks[b].placements == H3_SCNR_WEAPONS;
 
+			if (character && (!menu_level || env_float("HALO_H3_MENU_CHARACTERS", 1.0f) == 0.0f))
+				break;
 			if (!h3_cache_read(cache, placements + blocks[b].size * i, 0x24, e))
 				continue;
 			index = read16(e);
+			/* (the object's name: the scenario's object names, 0xA8, 0x24 each) */
+			if (menu_level)
+			{
+				long name_count;
+				unsigned long names;
+				short name_index = read16(e + 2);
+
+				if (h3_cache_block(cache, build->scenario + H3_SCNR(0xA8), 0x24, &name_count, &names) && name_index >= 0 && name_index < name_count)
+				{
+					h3_cache_read(cache, names + 0x24 * (unsigned long)name_index, sizeof(object_name) - 1, object_name);
+					object_name[sizeof(object_name) - 1] = 0;
+				}
+			}
+			if (character && strncmp(object_name, "campaign_", 9) && strncmp(object_name, "custom_", 7))
+				continue;
 			/* (ODST: a machine the mission's script creates at the start - Coastal
 			Highway's start is on the lift that rises from Data Hive, created by
 			its script, not placed automatically: with none the player fell.
@@ -11541,6 +11937,8 @@ H3_ALIGN static void props_find(struct build *build)
 			none the Forge item showed bare ground. Its "cheap" scenery placed
 			(not the second cruiser, the script's swap for the digging one).
 			HALO_H3_MENU_PROPS=0: as before) */
+			if (character)
+				under_start = TRUE;
 			if (!under_start && menu_level && blocks[b].placements == H3_SCNR_SCENERY && (read32(e + 4) & 0x9) == 1 &&
 				index >= 0 && index < palette_count && env_float("HALO_H3_MENU_PROPS", 1.0f) != 0.0f)
 			{
@@ -11600,7 +11998,16 @@ H3_ALIGN static void props_find(struct build *build)
 				if (blocks[b].placements != H3_SCNR_EQUIPMENT)
 					prop_collision(build, prop, h3_cache_reference(cache, h.address + 0x10), model);
 				prop->equipment_kind = (short)(equipment_kind + 1);
-				prop_shaders_ask(build, model);
+				if (blocks[b].placements != 0xCC)
+					prop_shaders_ask(build, model);
+				if (blocks[b].placements == 0xCC)
+				{
+					/* (asked again as a character's: its maps made in the armour's colour) */
+					shader_asked_by_character = TRUE;
+					prop_shaders_ask(build, model);
+					shader_asked_by_character = FALSE;
+					prop_pose(build, prop, model);
+				}
 				/* (what the equipment deploys - the map's own deployed
 				object, placed nowhere: a prop of no placements, made a
 				scenery kind h3_equipment.c makes objects of; its collision
@@ -11666,6 +12073,56 @@ H3_ALIGN static void props_find(struct build *build)
 			placement->scale = readf(e + 0x20);
 			if (!(placement->scale > 0.01f && placement->scale < 100.0f))
 				placement->scale = 1.0f;
+			snprintf(placement->name, sizeof(placement->name), "%s", object_name);
+			placement->basis_set = FALSE;
+			/* (a weapon the menu's script puts in a hand: at its holder's marker in the holder's pose) */
+			if (character && blocks[b].placements == H3_SCNR_WEAPONS)
+			{
+				unsigned w;
+				long q, j;
+
+				for (w = 0; w < sizeof(menu_held) / sizeof(menu_held[0]) && strcmp(object_name, menu_held[w].weapon); w++)
+					;
+				for (q = 0; w < sizeof(menu_held) / sizeof(menu_held[0]) && q < build->prop_count; q++)
+				{
+					for (j = 0; j < build->props[q].placement_count; j++)
+					{
+						struct prop_placement const *holder = &build->props[q].placements[j];
+						float place[7], cy, sy, cp, sp, cr, sr, m[9];
+						static float const axes[3][3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+						int a, c;
+
+						if (strcmp(holder->name, menu_held[w].holder) || !prop_marker(build, &build->props[q], menu_held[w].marker, place))
+							continue;
+						cy = cosf(holder->angles[0]), sy = sinf(holder->angles[0]);
+						cp = cosf(holder->angles[1]), sp = sinf(holder->angles[1]);
+						cr = cosf(holder->angles[2]), sr = sinf(holder->angles[2]);
+						/* (the holder's axes - forward, left, up -, as the placements' matrix below) */
+						m[0] = cy * cp; m[1] = sy * cr - cy * sp * sr; m[2] = cy * sp * cr + sy * sr;
+						m[3] = -(sy * cp); m[4] = sy * sp * sr + cy * cr; m[5] = cy * sr - sy * sp * cr;
+						m[6] = -sp; m[7] = -(cp * sr); m[8] = cp * cr;
+						if (env_float("HALO_H3_MENU_HOLDER_YAW", 1.0f) != 0.0f)
+						{
+							/* (a yaw alone, the engine's: forward cos sin, left -sin cos) */
+							m[0] = cy; m[1] = sy; m[2] = 0.0f; m[3] = -sy; m[4] = cy; m[5] = 0.0f; m[6] = 0.0f; m[7] = 0.0f; m[8] = 1.0f;
+						}
+						for (c = 0; c < 3; c++)
+							placement->position[c] = holder->position[c] + holder->scale * (place[0] * m[c] + place[1] * m[3 + c] + place[2] * m[6 + c]);
+						for (a = 0; a < 3; a++)
+						{
+							float turned[3];
+
+							pose_turn(place + 3, axes[a], turned);
+							for (c = 0; c < 3; c++)
+								placement->basis[3 * a + c] = turned[0] * m[c] + turned[1] * m[3 + c] + turned[2] * m[6 + c];
+						}
+						placement->basis_set = TRUE;
+						placement->scale = holder->scale;
+						platform_log("h3 level: %s held by %s at its %s: %.2f %.2f %.2f", object_name, menu_held[w].holder, menu_held[w].marker,
+							placement->position[0], placement->position[1], placement->position[2]);
+					}
+				}
+			}
 			total++;
 		}
 	}
@@ -11733,6 +12190,8 @@ H3_ALIGN static boolean prop_model(struct build *build, struct prop *prop, float
 	saved_count = build->material_count;
 	build->material_shader = shaders;
 	build->material_count = material_count;
+	section_skin = prop->skin;
+	section_skin_count = prop->skin ? prop->skin_count : 0;
 	/* (the meshes' texture coordinate scale the model's one: the largest of
 theirs, found by a first pass) */
 	for (i = 0; i < prop->geometry.mesh_count; i++)
@@ -11802,6 +12261,8 @@ theirs, found by a first pass) */
 	}
 	build->material_shader = saved_shaders;
 	build->material_count = saved_count;
+	section_skin = NULL;
+	section_skin_count = 0;
 	free(shaders);
 	if (!model->part_count)
 		return FALSE;
@@ -13403,7 +13864,12 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 	matrix[9] = 0.5f * (bounds[0] + bounds[1]);
 	matrix[10] = 0.5f * (bounds[2] + bounds[3]);
 	matrix[11] = env_float("HALO_H3_SKY_Z", 0.0f);
-	matrix[12] = env_float("HALO_H3_SKY_SCALE", 0.06f);
+	/* (the main menu's: at its own size and place - its plain, the Ark's portal and the storm are
+	where the scene's cameras and objects expect them; h3_menu.c sets the far clip for it.
+	Elsewhere scaled to inside the far clip, as before) */
+	matrix[12] = env_float("HALO_H3_SKY_SCALE", build->menu_level ? 1.0f : 0.06f);
+	if (build->menu_level && matrix[12] == 1.0f)
+		matrix[9] = matrix[10] = 0.0f;
 	saved_shaders = build->material_shader;
 	saved_count = build->material_count;
 	build->material_shader = shaders;
@@ -14738,6 +15204,8 @@ of Halo 3's angles, which instance_angles gives back) */
 					instance->matrix[0] = cy * cp; instance->matrix[1] = sy * cr - cy * sp * sr; instance->matrix[2] = cy * sp * cr + sy * sr;
 					instance->matrix[3] = -(sy * cp); instance->matrix[4] = sy * sp * sr + cy * cr; instance->matrix[5] = cy * sr - sy * sp * cr;
 					instance->matrix[6] = -sp; instance->matrix[7] = -(cp * sr); instance->matrix[8] = cp * cr;
+					if (placement->basis_set)
+						memcpy(instance->matrix, placement->basis, sizeof(placement->basis));
 					memcpy(instance->matrix + 9, placement->position, 12);
 					instance->matrix[12] = placement->scale;
 					for (q = 0; q < build->key_count; q++)
