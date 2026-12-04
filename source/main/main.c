@@ -7448,6 +7448,22 @@ static void main_test_h2run_update(
 			int moved = 0;
 
 			allies_moved_at = now;
+			/* (the player put in the first volume a sleeping script waits on
+			first, then the allies brought there) */
+			{
+				long hs_runtime_waited_volumes(short *volumes, char const **scripts, long maximum);
+				short volumes[8];
+				char const *scripts[8];
+				struct scenario *here = global_scenario_get();
+
+				if (hs_runtime_waited_volumes(volumes, scripts, 8) > 0 && volumes[0] >= 0 && volumes[0] < here->trigger_volumes.count)
+				{
+					char const *volume_name = TAG_BLOCK_GET_ELEMENT(&here->trigger_volumes, volumes[0], struct scenario_trigger_volume)->name;
+
+					if (main_test_trigger_volume(volume_name, TRUE))
+						h2_run_log("harness", "assist: the player put in %s (%s waits on it)", volume_name, scripts[0]);
+				}
+			}
 			object_get_origin(mover->unit_index, &where);
 			object_iterator_new(&allies, _object_mask_biped, 0);
 			while ((ally = object_iterator_next(&allies)) != NULL && moved < 8)
