@@ -49,6 +49,7 @@ HALO_H3_EXPOSURE_STOPS=n   the exposure fixed at n stops (a test: the tag test's
 HALO_H3_EXPOSURE_INSTANT=1 the exposure follows its meter at once (tests' still frames)
 HALO_H3_FRAME_DEBUG=n      1 the atmosphere's share, 2 the bloom alone, 3 the frame's light before the pass, 4 depth
 HALO_H3_FRAME_LOG=1        the exposure and the meter, once a second
+HALO_H3_SKY_WHITE=x        (round 5) the sky's ceiling: its brightest broad layer shown at no more than x (0.65; 0 off)
 */
 
 #include "cseries/cseries.h"
@@ -83,7 +84,7 @@ static struct
 	boolean on, atmosphere, bloom, tone, automatic, instant, log;
 	boolean stops_set;
 	float stops_fixed;
-	float display_power, exposure_follow, meter_center, bloom_scale;
+	float display_power, exposure_follow, meter_center, bloom_scale, sky_white;
 	int debug;
 	/* the atmosphere drawn now (the eye's cluster's setting, moved to) */
 	int atmosphere_setting;
@@ -135,6 +136,7 @@ static void frame_settings_read(void)
 	frame_state.exposure_follow = setting_float("HALO_H3_EXPOSURE_FOLLOW", 1.0f);
 	frame_state.meter_center = setting_float("HALO_H3_METER_CENTER", 0.0f);
 	frame_state.bloom_scale = setting_float("HALO_H3_BLOOM_SCALE", 1.0f);
+	frame_state.sky_white = setting_float("HALO_H3_SKY_WHITE", 0.65f);
 	frame_state.debug = (int)setting_float("HALO_H3_FRAME_DEBUG", 0.0f);
 }
 
@@ -247,8 +249,9 @@ void h3_frame_render(void)
 		frame_state.last_time = frame_seconds();
 		frame_state.atmosphere_setting = -1;
 		frame_state.atmosphere_valid = FALSE;
-		platform_log("h3 frame: on: the light made at %.2f stops, exposure %.2f..%.2f toward %.2f, atmosphere %s%s, bloom %s, tone curve %s, exposure %s",
-			bake_stops, least, most, f->exposure_target, frame_state.atmosphere && f->level.on ? "on" : "off",
+		platform_log("h3 frame: on: the light made at %.2f stops, exposure %.2f..%.2f toward %.2f, sky light %.3f (ceiling %.2f stops), atmosphere %s%s, bloom %s, tone curve %s, exposure %s",
+			bake_stops, least, most, f->exposure_target, f->sky_light,
+			f->sky_light > 0.0f && frame_state.sky_white > 0.0f ? log2f(frame_state.sky_white / f->sky_light) : 99.0f, frame_state.atmosphere && f->level.on ? "on" : "off",
 			f->sky_inscatter ? " (the sky its inscatter)" : "", frame_state.bloom ? "on" : "off", frame_state.tone ? "on" : "off",
 			frame_state.stops_set ? "fixed" : frame_state.automatic ? "automatic" : "the level's");
 	}
@@ -322,6 +325,24 @@ void h3_frame_render(void)
 	parameters.bake_exposure = f->bake_exposure > 0.0f ? f->bake_exposure : 1.0f;
 	parameters.sky_bake_exposure = f->sky_bake_exposure > 0.0f ? f->sky_bake_exposure : parameters.bake_exposure;
 	parameters.exposure = exp2f(frame_state.stops);
+	/* (round 5) the sky's ceiling: its pixels shown at no more than the
+	exposure that brings its brightest broad layer's mean light to
+	sky_white of white - the pass shows a sky pixel at exposure / its
+	bake's, so the bake's is raised by what the frame's is over the
+	ceiling. The Covenant's camera fx holds 3..4.5 stops, at which its sky
+	dome (atmosphere inscatter at full thickness) was white; Halo 3's own
+	frames of the beach show a pale blue sky at the same ground brightness.
+	A STAND-IN fitted to those frames (0.65: their sky's light before the
+	tone curve); what Halo 3's sky shaders do that this engine's bake does
+	not is not known. A sky made as its inscatter alone (no sky model) is
+	not held. HALO_H3_SKY_WHITE=0: off, as before */
+	if (frame_state.sky_white > 0.0f && f->sky_light > 0.0f && !parameters.sky_inscatter)
+	{
+		float ceiling = frame_state.sky_white / f->sky_light;
+
+		if (parameters.exposure > ceiling)
+			parameters.sky_bake_exposure *= parameters.exposure / ceiling;
+	}
 	parameters.bloom_point = f->bloom_point;
 	parameters.bloom_inherent = f->bloom_inherent;
 	parameters.bloom_intensity = frame_state.bloom ? f->bloom_intensity * frame_state.bloom_scale : 0.0f;

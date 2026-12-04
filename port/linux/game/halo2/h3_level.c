@@ -591,6 +591,7 @@ struct build
 	long instance_probe_count;
 	float exposure_range[3];     /* the level's camera fx (cfxs): exposure stops, least and most, and its target (log2) */
 	float sky_exposure;          /* (h3/light-1) the exposure the sky's maps are made at: the frame pass's own for the sky's pixels; 0 the level's */
+	float sky_light;             /* (round 5) the brightest broad sky layer's mean light (luminance, at exposure 1): the frame pass's sky ceiling (h3_frame.c); 0 not known */
 	boolean exposure_known;
 
 	struct geometry bsp_geometry;
@@ -4207,8 +4208,10 @@ H3_ALIGN static float level_albedo(struct build *build);
 
 /* the exposure the sky's maps and colours are made at: the level's, or -
 with the frame pass, which shows the sky's pixels from their own exposure -
-half the camera fx's least (a sky texel holds no more than 1: the half
-leaves it a stop over white at the least exposure) */
+a quarter of the camera fx's least (a sky texel holds no more than 1: the
+quarter leaves it two stops over white at the least exposure - round 5; a
+half clipped The Covenant's sky dome at its bake. ODST: a half, as before;
+HALO_H3_SKY_BAKE=x the share) */
 H3_ALIGN static float sky_exposure_of(struct build *build)
 {
 	if (build->sky_exposure > 0.0f)
@@ -9464,6 +9467,26 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 				b->held_rgba[4 * j + k] = (unsigned char)(v > 1.0f ? 255.0f : v * 255.0f + 0.5f);
 			}
 		}
+		/* (round 5) a broad sky layer's mean light - not a cloud, not added,
+		on 1000 of the sky's vertices or more -, the brightest kept: the
+		frame pass shows the sky's pixels no brighter than its ceiling
+		(h3_frame.c) */
+		if (!b->cloud && !b->additive && !b->sky_illum_added && b->haze_sum[6] >= 1000.0 && n > 0)
+		{
+			double sum = 0.0;
+			float exposure = sky_exposure_of(build);
+
+			for (j = 0; j < n; j++)
+			{
+				float r = b->held_rgba[4 * j] / 255.0f, g = b->held_rgba[4 * j + 1] / 255.0f, bl = b->held_rgba[4 * j + 2] / 255.0f;
+
+				sum += 0.2126f * r * r + 0.7152f * g * g + 0.0722f * bl * bl;
+			}
+			sum /= (double)n * (exposure > 0.0f ? exposure : 1.0f);
+			platform_log("h3 level: sky layer %s: mean light %.4f (%.0f vertices)", b->path, sum, b->haze_sum[6]);
+			if ((float)sum > build->sky_light)
+				build->sky_light = (float)sum;
+		}
 		if (image_encode(b->held_rgba, b->made_width, b->made_height, &made, &made_size, &format, &mipmaps))
 		{
 			b->width = b->made_width;
@@ -13471,7 +13494,7 @@ H3_ALIGN static boolean level_gather(struct build *build)
 				}
 #endif
 				if (h3_frame_enabled())
-					build->sky_exposure = exp2f(f->exposure_minimum) * env_float("HALO_H3_SKY_BAKE", 0.5f);
+					build->sky_exposure = exp2f(f->exposure_minimum) * env_float("HALO_H3_SKY_BAKE", h3_odst ? 0.5f : 0.25f);
 				platform_log("h3 level: camera fx: exposure flags %x, %.2f stops (%.2f..%.2f, change %.3f, blend %.3f, delay %.3f), sensitivity %.2f, anti-bloom %.2f; bloom point %.2f, inherent %.2f, intensity %.2f, small %.2f %.2f %.2f, medium %.2f %.2f %.2f, large %.2f %.2f %.2f",
 					f->exposure_flags, f->exposure_stops, f->exposure_minimum, f->exposure_maximum, f->exposure_maximum_change, f->exposure_blend_speed,
 					f->exposure_delay, f->sensitivity, f->anti_bloom, f->bloom_point, f->bloom_inherent, f->bloom_intensity,
@@ -16945,6 +16968,7 @@ part_things_done:
 		frame_atmospheres_write(build, f);
 		f->bake_exposure = build->exposure > 0.0f ? build->exposure : 1.0f;
 		f->sky_bake_exposure = sky_exposure_of(build);
+		f->sky_light = build->sky_light;
 	}
 	free(build->sky_dome_image);
 	build->sky_dome_image = NULL;
