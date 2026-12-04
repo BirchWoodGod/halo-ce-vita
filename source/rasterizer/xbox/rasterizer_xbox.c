@@ -420,6 +420,7 @@ symbols in this file:
 #include "rasterizer_xbox_vertex_shaders.h"
 
 #include "plasma_model_shader.h" /* port: port/linux/game/plasma_lighting.c */
+#include "console_fast_paths.h" /* port: HALO_CONSOLE_FAST_PATHS */
 
 /* ---------- constants */
 
@@ -1338,6 +1339,41 @@ void rasterizer_set_model_skinning(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox.c",
 		2751,
 		skinning->node_matrix_count>0 && skinning->node_matrix_count<RASTERIZER_MAXIMUM_NODES_PER_MODEL);
+#ifdef CONSOLE_FAST_PATHS_NEON
+	/* port: the same constants in NEON (console_fast_paths.h) */
+	if (console_fast_paths() & CONSOLE_FAST_PATHS_SKINNING)
+	{
+		for (node_index = 0; node_index < skinning->node_matrix_count; node_index++)
+		{
+			console_neon_skinning_constants(&skinning->node_matrices[node_index], vsh_constants__nodematrices[node_index]);
+		}
+		if (console_fast_paths() & CONSOLE_FAST_PATHS_VERIFY)
+		{
+			for (node_index = 0; node_index < skinning->node_matrix_count; node_index++)
+			{
+				real scale = skinning->node_matrices[node_index].scale;
+				real_matrix4x3 const *matrix = &skinning->node_matrices[node_index];
+				real checked[3][4];
+
+				checked[0][0] = scale * matrix->forward.i;
+				checked[0][1] = scale * matrix->left.i;
+				checked[0][2] = scale * matrix->up.i;
+				checked[0][3] = matrix->position.x;
+				checked[1][0] = scale * matrix->forward.j;
+				checked[1][1] = scale * matrix->left.j;
+				checked[1][2] = scale * matrix->up.j;
+				checked[1][3] = matrix->position.y;
+				checked[2][0] = scale * matrix->forward.k;
+				checked[2][1] = scale * matrix->left.k;
+				checked[2][2] = scale * matrix->up.k;
+				checked[2][3] = matrix->position.z;
+				console_fast_paths_checked(CONSOLE_FAST_PATHS_SKINNING,
+					!csmemcmp(checked, vsh_constants__nodematrices[node_index], sizeof(checked)));
+			}
+		}
+	}
+	else
+#endif
 	for (node_index = 0; node_index < skinning->node_matrix_count; node_index++)
 	{
 		real scale = skinning->node_matrices[node_index].scale;

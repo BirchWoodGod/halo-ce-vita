@@ -287,6 +287,13 @@ HALO_CONSOLE_NO_STRUCTURE_CULLING
 	culling's tests of each surface and triangle cost more than the GPU
 	work they spare (the Vita's b30 beach: 9 of a frame's 100 ms in the
 	visibility walk with them, 4.7 without, the GPU idle either way)
+HALO_CONSOLE_FAST_PATHS
+	faster forms of the render's hottest math, the same bytes as the game's
+	own (console_fast_paths.h): an object's node matrices composed and its
+	skinning constants built in NEON (models.c, rasterizer_xbox.c), its level
+	of detail pixels found once a frame (render_objects.c). Each is off until
+	the port's console_fast_paths() turns it on, and can be checked against
+	the game's code as it runs. Drawing only
 HALO_CONSOLE_HANDHELD_DETAIL
 	a handheld's two drawing settings from Halo CE Vita: display.model_detail,
 	what a model's size on the screen is multiplied by when its detail level

@@ -236,6 +236,7 @@ typedef char verify_render_model_effect_size[sizeof(struct render_model_effect) 
 typedef char verify_rasterizer_model_begin_parameters_size[sizeof(struct rasterizer_model_begin_parameters) == 0xCC ? 1 : -1];
 #endif
 #include "halo_perf_log.h" /* port: console.perf_log */
+#include "console_fast_paths.h" /* port: HALO_CONSOLE_FAST_PATHS */
 
 /* ---------- prototypes */
 
@@ -1491,6 +1492,40 @@ void render_model(
 
 		if (node_matrices)
 		{
+#ifdef CONSOLE_FAST_PATHS_NEON
+			/* port: the same products in NEON (console_fast_paths.h) */
+			unsigned long fast_paths = console_fast_paths();
+
+			if ((fast_paths & CONSOLE_FAST_PATHS_NODE_COMPOSE) && node_count>0)
+			{
+				/* (the block's elements one after another: node_count is at
+				most the block's count, so every one is the macro's) */
+				struct model_node *nodes = TAG_BLOCK_GET_ELEMENT(&model->nodes, 0, struct model_node);
+
+				for (node_index = 0; node_index<node_count; node_index++)
+				{
+					console_neon_matrix4x3_multiply(
+						&node_matrices[node_index],
+						&nodes[node_index].runtime_default_inverse_matrix,
+						&relative_node_matrices[node_index]);
+				}
+				if (fast_paths & CONSOLE_FAST_PATHS_VERIFY)
+				{
+					for (node_index = 0; node_index<node_count; node_index++)
+					{
+						real_matrix4x3 checked;
+
+						matrix4x3_multiply(
+							&node_matrices[node_index],
+							&TAG_BLOCK_GET_ELEMENT(&model->nodes, node_index, struct model_node)->runtime_default_inverse_matrix,
+							&checked);
+						console_fast_paths_checked(CONSOLE_FAST_PATHS_NODE_COMPOSE,
+							!csmemcmp(&checked, &relative_node_matrices[node_index], sizeof(checked)));
+					}
+				}
+			}
+			else
+#endif
 			for (node_index = 0; node_index<node_count; node_index++)
 			{
 				struct model_node *node = TAG_BLOCK_GET_ELEMENT(&model->nodes, node_index, struct model_node);
