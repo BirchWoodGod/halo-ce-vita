@@ -3629,13 +3629,16 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 			{
 				channel[j][0] = channel[j][1] = channel[j][2] = channel[j][3] = 0.0f;
 				shader_constant(build, postprocess, template_tag, names[j], channel[j]);
-				/* (an explosion's flash is its channel's alpha animated - a
-				constant 0 as stored: the most it reaches, held) */
+				/* (an explosion's flash is its channel's alpha animated (a 40 s
+				curve: a burst, then dark) - often a constant 0 as stored. This
+				bake cannot animate it: the most it reaches times
+				HALO_H3_EXPLOSION_HOLD (0.25), held - a STAND-IN; full, they were
+				second suns) */
 				{
 					float most = 0.0f;
 
-					if (channel[j][3] <= 0.0f && shader_animated_most(build, postprocess, template_tag, names[j], -1, &most))
-						channel[j][3] = most;
+					if (shader_animated_most(build, postprocess, template_tag, names[j], -1, &most))
+						channel[j][3] = most * env_float("HALO_H3_EXPLOSION_HOLD", 0.25f);
 				}
 				for (c = 0; c < 3; c++)
 				{

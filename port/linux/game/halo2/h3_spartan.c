@@ -101,6 +101,7 @@ enum
 	H3_FORMAT_A8 = 0,
 	H3_FORMAT_Y8 = 1,
 	H3_FORMAT_AY8 = 2,
+	H3_FORMAT_A4R4G4B4 = 9,
 	H3_FORMAT_X8R8G8B8 = 10,
 	H3_FORMAT_A8R8G8B8 = 11,
 	H3_FORMAT_V8U8 = 22,
@@ -297,13 +298,16 @@ H3_ALIGN static unsigned long mip_bytes(unsigned short format, unsigned long w, 
 		return w * h * 4;
 	if (format_plain_read() && (format == H3_FORMAT_A8 || format == H3_FORMAT_Y8 || format == H3_FORMAT_AY8))
 		return w * h;
+	/* (the emblems' maps: a4r4g4b4, two bytes a texel) */
+	if (format_plain_read() && format == H3_FORMAT_A4R4G4B4)
+		return w * h * 2;
 	return 0;
 }
 
 H3_ALIGN static boolean format_plain(unsigned short format)
 {
 	return format_plain_read() && (format == H3_FORMAT_X8R8G8B8 || format == H3_FORMAT_A8R8G8B8 || format == H3_FORMAT_A8 || format == H3_FORMAT_Y8 ||
-		format == H3_FORMAT_AY8);
+		format == H3_FORMAT_AY8 || format == H3_FORMAT_A4R4G4B4);
 }
 
 /* a DXT colour block */
@@ -420,6 +424,14 @@ H3_ALIGN static unsigned char *dxt_rgba(unsigned char const *data, unsigned long
 			case H3_FORMAT_AY8:
 				o[0] = o[1] = o[2] = o[3] = data[i];
 				break;
+			case H3_FORMAT_A4R4G4B4:
+			{
+				unsigned long v = (unsigned long)data[2 * i] | ((unsigned long)data[2 * i + 1] << 8);
+
+				o[0] = (unsigned char)(((v >> 8) & 15) * 17), o[1] = (unsigned char)(((v >> 4) & 15) * 17);
+				o[2] = (unsigned char)((v & 15) * 17), o[3] = (unsigned char)(((v >> 12) & 15) * 17);
+				break;
+			}
 			default:
 				o[0] = data[4 * i + 2], o[1] = data[4 * i + 1], o[2] = data[4 * i];
 				o[3] = format == H3_FORMAT_A8R8G8B8 ? data[4 * i + 3] : 255;
@@ -3332,6 +3344,9 @@ A bitmap tag's first image's top level as RGBA, for the HUD's sprite sheets
 asked for in one pass (h3_cache_pages_read). pixels[i] is NULL where a tag
 could not be read; the caller frees with h3_bitmap_free. */
 
+/* (h3_bitmap_image_read_rgba: the image of the bitmaps read, 0 their first) */
+static long bitmaps_image_wanted;
+
 H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, long count, unsigned char **pixels, unsigned long *widths,
 	unsigned long *heights)
 {
@@ -3357,12 +3372,19 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 		int which;
 
 		if (!h3_cache_tag_get(cache, tags[i], &t) || t.group_tag != 'bitm' ||
-			!h3_cache_block(cache, t.address + 0x60, 0x30, &image_count, &images) || image_count < 1 ||
-			!h3_cache_read(cache, images, 0x30, data) ||
+			!h3_cache_block(cache, t.address + 0x60, 0x30, &image_count, &images) || image_count <= bitmaps_image_wanted ||
+			!h3_cache_read(cache, images + 0x38 * (unsigned long)bitmaps_image_wanted, 0x30, data) ||
 			!h3_cache_block(cache, t.address + 0x8C, 8, &resources_count, &resource_list) || resources_count < 1)
 		{
+			if (bitmaps_image_wanted && getenv("HALO_H3_MENU_LOG"))
+				platform_log("h3 bitmaps: image %ld: not in its tag", bitmaps_image_wanted);
 			continue;
 		}
+		/* (each image its own resource) */
+		if (bitmaps_image_wanted && bitmaps_image_wanted < resources_count)
+			resource_list += 8 * (unsigned long)bitmaps_image_wanted;
+		else if (bitmaps_image_wanted)
+			continue;
 		w = (unsigned short)read16(data + 4);
 		h = (unsigned short)read16(data + 6);
 		format = (unsigned short)read16(data + 0xC);
@@ -3373,6 +3395,9 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 		if (!bytes || w < 1 || h < 1 || w > 4096 || h > 4096 || format == H3_FORMAT_V8U8 || format == H3_FORMAT_DXN ||
 			!h3_cache_resource_get(cache, (long)(h3_cache_read32(cache, resource_list) & 0xFFFF), &r))
 		{
+			if (bitmaps_image_wanted && getenv("HALO_H3_MENU_LOG"))
+				platform_log("h3 bitmaps: image %ld: %lux%lu format %u, resource %lx not read", bitmaps_image_wanted, w, h, (unsigned)format,
+					(unsigned long)h3_cache_read32(cache, resource_list));
 			continue;
 		}
 		/* (an Xbox 360 map's: its top level tiled, h3_x360.h - its tiles read,
@@ -3380,8 +3405,8 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 		sheets) */
 		if (h3_cache_is_x360(cache))
 		{
-			unsigned long side = format == 10 || format == 11 || format == H3_FORMAT_ABGRFP16 ? 1 : 4;
-			unsigned long block = side == 1 ? (format == H3_FORMAT_ABGRFP16 ? 8 : 4) : mip_bytes(format, 4, 4);
+			unsigned long side = format == 10 || format == 11 || format == H3_FORMAT_ABGRFP16 || format == H3_FORMAT_A4R4G4B4 ? 1 : 4;
+			unsigned long block = side == 1 ? (format == H3_FORMAT_ABGRFP16 ? 8 : format == H3_FORMAT_A4R4G4B4 ? 2 : 4) : mip_bytes(format, 4, 4);
 
 			linear[i] = !(h3_resource_read32(&r, H3X_TEXTURE_TILED_WORD) & H3X_TEXTURE_TILED_BIT);
 			bytes = linear[i] ? h3x_linear_size((w + side - 1) / side, (h + side - 1) / side, block) :
@@ -3390,6 +3415,9 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 		/* (the top level: the optional page's first bytes when it has one that
 		holds it, else the required page's) */
 		which = r.page[1] != NONE && h3_resource_read32(&r, 0x14) >= bytes && r.size[1] >= bytes ? 1 : 0;
+		if (bitmaps_image_wanted && getenv("HALO_H3_MENU_LOG"))
+			platform_log("h3 bitmaps: image %ld: %lux%lu format %u, %lu bytes, pages %ld/%ld sizes %lu/%lu, linear %d", bitmaps_image_wanted, w, h,
+				(unsigned)format, bytes, (long)r.page[0], (long)r.page[1], (unsigned long)r.size[0], (unsigned long)r.size[1], (int)linear[i]);
 		if (r.page[which] != NONE && r.size[which] >= bytes)
 		{
 			requests[request_count].page = r.page[which];
@@ -3417,8 +3445,9 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 
 		if (requests[i].got && requests[i].out && h3_cache_is_x360(cache))
 		{
-			unsigned long side = formats[k] == 10 || formats[k] == 11 || formats[k] == H3_FORMAT_ABGRFP16 ? 1 : 4;
-			unsigned long block = side == 1 ? (formats[k] == H3_FORMAT_ABGRFP16 ? 8 : 4) : mip_bytes(formats[k], 4, 4);
+			unsigned long side = formats[k] == 10 || formats[k] == 11 || formats[k] == H3_FORMAT_ABGRFP16 || formats[k] == H3_FORMAT_A4R4G4B4 ? 1 : 4;
+			unsigned long block = side == 1 ? (formats[k] == H3_FORMAT_ABGRFP16 ? 8 : formats[k] == H3_FORMAT_A4R4G4B4 ? 2 : 4) :
+				mip_bytes(formats[k], 4, 4);
 			unsigned char *made = malloc(((w + side - 1) / side) * ((h + side - 1) / side) * block);
 
 			if (made && (linear[k] ? h3x_unlinear : h3x_untile)(requests[i].out, requests[i].size, made, (w + side - 1) / side,
@@ -3478,6 +3507,15 @@ done:
 	free(formats);
 	free(owner);
 	free(linear);
+}
+
+/* one image of a bitmap (its index in the bitmap's images; each its own resource) as h3_bitmaps_read_rgba reads the first */
+H3_ALIGN void h3_bitmap_image_read_rgba(struct h3_cache *cache, long tag, long image, unsigned char **pixels, unsigned long *width,
+	unsigned long *height)
+{
+	bitmaps_image_wanted = image > 0 ? image : 0;
+	h3_bitmaps_read_rgba(cache, &tag, 1, pixels, width, height);
+	bitmaps_image_wanted = 0;
 }
 
 H3_ALIGN void h3_bitmap_free(unsigned char *pixels)

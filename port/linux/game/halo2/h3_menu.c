@@ -9,8 +9,14 @@ of the main menu's focused item (campaign, custom_games, editor, theater) -
 and over it, in the HUD's place, Halo 3's own screens are drawn from the
 map's gui tags:
 
-- main menu (ui\halox\main_menu\main_menu): CAMPAIGN, CUSTOM GAMES, FORGE,
-  THEATER (the last two shown, not offered yet);
+- main menu (ui\halox\main_menu\main_menu): CAMPAIGN, MATCHMAKING (shown, not
+  offered), CUSTOM GAMES, FORGE, THEATER;
+- Forge: its lobby (pregame_lobby_mapeditor: MAP, START FORGE - the map
+  started as a local game: this engine's Forge editor is Halo: CE's alone);
+  Theater: its lobby (pregame_lobby_theater: no films);
+- the settings pane inside the start menu's frame (ui\halox\start_menu\
+  start_menu), each screen placed by its own widescreen bounds (from the
+  frame's middle; a pane's its template's);
 - campaign: select difficulty, then select mission (the missions' names and
   descriptions from the disc's maps\info\*.mapinfo), then the level is
   started at that difficulty;
@@ -115,6 +121,8 @@ char const *h3_maps_directory_of(char const *name);
 void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, long count, unsigned char **pixels, unsigned long *widths,
 	unsigned long *heights);
 void h3_bitmap_free(unsigned char *pixels);
+void h3_bitmap_image_read_rgba(struct h3_cache *cache, long tag, long image, unsigned char **pixels, unsigned long *width,
+	unsigned long *height);
 void director_script_camera(boolean scripted);
 void scripted_camera_set_camera_point_absolute(real_point3d const *position, real_vector3d const *forward, real_vector3d const *up,
 	real field_of_view, word transition_time);
@@ -161,6 +169,11 @@ enum
 	_h3m_screen_settings_appearance,
 	_h3m_screen_settings_voice,
 	_h3m_screen_settings_display,
+	/* (the start menu's frame around the settings panes: drawn under them, never focused) */
+	_h3m_screen_start_menu,
+	/* (the Forge and Theater lobbies: the main menu's FORGE and THEATER) */
+	_h3m_screen_lobby_forge,
+	_h3m_screen_lobby_theater,
 	NUMBER_OF_H3M_SCREENS
 };
 
@@ -177,6 +190,9 @@ static char const *const h3m_screen_tags[NUMBER_OF_H3M_SCREENS] =
 	"ui\\halox\\start_menu\\panes\\settings_appearance\\start_menu_settings_appearance",
 	"ui\\halox\\start_menu\\panes\\settings_voice\\start_menu_settings_voice",
 	"ui\\halox\\start_menu\\panes\\settings_display\\start_menu_settings_display",
+	"ui\\halox\\start_menu\\start_menu",
+	"ui\\halox\\pregame_lobby\\pregame_lobby_mapeditor",
+	"ui\\halox\\pregame_lobby\\pregame_lobby_theater",
 };
 
 /* the settings pane's sidebar (its datasource sidebar_items: each row's name, its description's) */
@@ -233,11 +249,12 @@ static char const *const (*pane_rows(short screen, short *count))[2]
 
 /* each screen's group shown of those initially hidden (group flag 3), and its legend (bkey) */
 static char const *const h3m_screen_groups[NUMBER_OF_H3M_SCREENS] = { NULL, NULL, NULL, NULL, "gametype_image", "map_image", NULL, NULL, NULL,
-	NULL, NULL };
+	NULL, NULL, NULL, NULL, NULL };
 static char const *const h3m_screen_legends[NUMBER_OF_H3M_SCREENS] =
 {
 	"main_menu_offline", "a_select_b_back", "a_select_b_back", "pregame_lobby_offline", "a_select_b_cancel", "a_select_b_cancel",
-	"a_select_b_back", "a_select_b_back", "a_select_b_back", "a_select_b_back", "a_select_b_back",
+	"a_select_b_back", "a_select_b_back", "a_select_b_back", "a_select_b_back", "a_select_b_back", NULL,
+	"pregame_lobby_offline", "pregame_lobby_offline",
 };
 
 enum
@@ -273,13 +290,13 @@ camera points (scnr 0x43C: the item's own, "<name>_in" it flies in from, "<path>
 drifts through) */
 static char const *const h3m_main_items[] = { "campaign", "matchmaking", "multiplayer", "mapeditor", "theater" };
 static short const h3m_main_rows[] = { 1, 2, 3, 4, 5 };
-static boolean const h3m_main_offered[] = { TRUE, FALSE, TRUE, FALSE, FALSE };
+static boolean const h3m_main_offered[] = { TRUE, FALSE, TRUE, TRUE, TRUE };
 static char const *const h3m_main_cameras[][3] =
 {
 	{ "campaign", "campaign_in", "campaign_path" }, { "matchmaking", "matchmaking_in", "mm_path" },
 	{ "custom_games", "custom_in", "custom_path" }, { "editor", "editor_in", "editor_path" }, { "theater", "theater_in", "theater_path" },
 };
-enum { _h3m_main_campaign, _h3m_main_matchmaking, _h3m_main_custom_games };
+enum { _h3m_main_campaign, _h3m_main_matchmaking, _h3m_main_custom_games, _h3m_main_forge, _h3m_main_theater };
 
 /* draw_string's justifications (as ui_widget.c has them) */
 enum { _h3m_justification_left };
@@ -351,6 +368,10 @@ struct h3m_list
 struct h3m_screen
 {
 	boolean read;
+	/* (where its widgets' coordinates start on the frame: its own widescreen bounds' top
+	and left (scn3 0xC) from the frame's middle - the main menu's -320 -576, the start
+	menu's -262 -399, the panes' template -221 -380 -, its template's when its own are 0) */
+	short origin[2];
 	short bitmap_count, text_count, list_count;
 	struct h3m_bitmap bitmaps[H3M_MAXIMUM_BITMAPS];
 	struct h3m_text texts[H3M_MAXIMUM_TEXTS];
@@ -460,6 +481,14 @@ static struct
 	struct h3m_picture pictures[H3M_MAXIMUM_PICTURES];
 	long picture_count;
 } h3m;
+
+/* the roster's row (ui\\halox\\common\\roster\\roster.skn3: every bitmap and text of the skin) */
+static struct
+{
+	short bitmap_count, text_count;
+	struct h3m_bitmap bitmaps[24];
+	struct h3m_text texts[8];
+} h3m_roster;
 
 extern unsigned long halo_map_generation;
 
@@ -1116,6 +1145,8 @@ static void legend_read(struct h3_cache *cache, struct h3m_raw *raw, unsigned lo
 	if (chosen == NONE || !h3_cache_tag_get(cache, chosen, &t) || !h3_cache_block(cache, t.address + 0x3C, 0x4C, &count, &texts) || count < 1)
 		return;
 	rect_read(cache, t.address + 0xC, bounds);
+	bounds[0] = (short)(bounds[0] + screen->origin[0]);
+	bounds[1] = (short)(bounds[1] + screen->origin[1]);
 	text_widget_read(cache, texts, bounds, &screen->legend);
 	strings = h3_cache_reference(cache, t.address + 0x2C);
 	unic_range(raw, strings != NONE ? h3_cache_tag_name(cache, strings) : NULL, &first, &count);
@@ -1137,12 +1168,29 @@ static void screen_read(struct h3_cache *cache, struct h3m_raw *raw, long tag, s
 	long count, k, strings, template_tag;
 	unsigned long groups;
 
+	short own[4], origin[2] = { 0, 0 };
+
 	if (tag == NONE || depth > 2 || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'scn3')
 		return;
 	/* (its template's first: the lobby's) */
 	template_tag = h3_cache_reference(cache, t.address + 0x3C);
 	if (template_tag != NONE)
 		screen_read(cache, raw, template_tag, screen, depth + 1, shown_group, legend);
+	rect_read(cache, t.address + 0xC, own);
+	if (own[0] || own[1] || own[2] || own[3])
+	{
+		origin[0] = (short)(H3M_FRAME_HEIGHT / 2 + own[0]);
+		origin[1] = (short)(H3M_FRAME_WIDTH / 2 + own[1]);
+	}
+	else if (template_tag != NONE)
+	{
+		origin[0] = screen->origin[0];
+		origin[1] = screen->origin[1];
+	}
+	if (getenv("HALO_H3_MENU_ORIGIN") && !atoi(getenv("HALO_H3_MENU_ORIGIN")))
+		origin[0] = origin[1] = 0;
+	screen->origin[0] = origin[0];
+	screen->origin[1] = origin[1];
 	strings = h3_cache_reference(cache, t.address + 0x2C);
 	if (strings != NONE && !screen->string_count)
 		unic_range(raw, h3_cache_tag_name(cache, strings), &screen->string_first, &screen->string_count);
@@ -1161,6 +1209,8 @@ static void screen_read(struct h3_cache *cache, struct h3m_raw *raw, long tag, s
 			if ((h3_cache_read32(cache, at + 0x10) & 8) && (!shown_group || strcmp(group_name, shown_group)))
 				continue;
 			rect_read(cache, at + 0x1C, bounds);
+			bounds[0] = (short)(bounds[0] + origin[0]);
+			bounds[1] = (short)(bounds[1] + origin[1]);
 			group_contents_read(cache, at + 0x3C, at + 0x48, at + 0x54, bounds, screen);
 			if (parent != NONE && h3_cache_tag_get(cache, parent, &pt) && pt.group_tag == 'grup')
 			{
@@ -1279,6 +1329,37 @@ static void textures_read(struct h3_cache *cache)
 
 			platform_log("h3 menu: texture %s %ldx%ld: %d %d %d %d | %d %d %d %d | %d %d %d %d", h3_cache_tag_name(cache, texture->tag), texture->width,
 				texture->height, p0[0], p0[1], p0[2], p0[3], p1[0], p1[1], p1[2], p1[3], p2[0], p2[1], p2[2], p2[3]);
+		}
+		/* (an emblem sheet - common_bitmaps\emblems, the start menu's emblems: a4r4g4b4, each
+		image an emblem's masks, red its primary colour's, green its secondary's, blue its
+		third's -, Halo 3 colours it with the player's emblem colours in its emblem shader:
+		the first image (the Seventh Column) coloured here with HALO_H3_EMBLEM_COLORS
+		"RRGGBB,RRGGBB,RRGGBB" - a STAND-IN for the profile's, which this engine has not) */
+		{
+			char const *path = h3_cache_tag_name(cache, texture->tag);
+
+			if (path && strstr(path, "emblems") && strstr(path, "ui\\halox\\"))
+			{
+				static unsigned long colours[3] = { 0xE8E8E8, 0x5A7590, 0x2C3A4C };
+				char const *setting = getenv("HALO_H3_EMBLEM_COLORS");
+				unsigned long n = (unsigned long)(texture->width * texture->height), i;
+				int c;
+
+				if (setting)
+					sscanf(setting, "%lx,%lx,%lx", &colours[0], &colours[1], &colours[2]);
+				for (i = 0; i < n; i++)
+				{
+					unsigned char *q = pixels[k] + 4 * i;
+					float m[3] = { q[0] / 255.0f, q[1] / 255.0f, q[2] / 255.0f }, o[3] = { 0.0f, 0.0f, 0.0f };
+					int j;
+
+					for (j = 0; j < 3; j++)
+						for (c = 0; c < 3; c++)
+							o[c] += m[j] * (float)((colours[j] >> (16 - 8 * c)) & 0xFF);
+					for (c = 0; c < 3; c++)
+						q[c] = (unsigned char)(o[c] > 255.0f ? 255 : o[c]);
+				}
+			}
 		}
 		tw = power_of_two(texture->width);
 		th = power_of_two(texture->height);
@@ -1451,7 +1532,74 @@ static void h3m_load(void)
 	}
 	strings_read(&raw);
 	cameras_read(&raw);
+	/* (tests: HALO_H3_EMBLEM_SHEET=bitmap - its images side by side, 16 across, emblem-sheet.ppm) */
+	if (getenv("HALO_H3_EMBLEM_SHEET"))
+	{
+		long tag = h3_cache_find_tag(cache, 'bitm', getenv("HALO_H3_EMBLEM_SHEET")), image;
+		unsigned char *sheet = NULL;
+		unsigned long side = 0;
+
+		for (image = 0; tag != NONE && image < 128; image++)
+		{
+			unsigned char *pixels = NULL;
+			unsigned long w = 0, h = 0, x, y;
+
+			h3_bitmap_image_read_rgba(cache, tag, image, &pixels, &w, &h);
+			if (!pixels)
+				break;
+			if (!sheet)
+			{
+				side = w;
+				sheet = calloc(16 * side * 8 * side, 3);
+			}
+			for (y = 0; sheet && y < h && y < side; y++)
+				for (x = 0; x < w && x < side; x++)
+				{
+					unsigned char *o = sheet + 3 * (((image / 16) * side + y) * 16 * side + (image % 16) * side + x);
+					unsigned char const *p = pixels + 4 * (y * w + x);
+					int c;
+
+					for (c = 0; c < 3; c++)
+						o[c] = (unsigned char)(p[c] * p[3] / 255);
+				}
+			h3_bitmap_free(pixels);
+		}
+		if (sheet)
+		{
+			FILE *f = fopen("emblem-sheet.ppm", "wb");
+
+			if (f)
+			{
+				fprintf(f, "P6 %lu %lu 255\n", 16 * side, 8 * side);
+				fwrite(sheet, 3, 16 * side * 8 * side, f);
+				fclose(f);
+			}
+			platform_log("h3 menu: emblem sheet: %ld images of %lu", image, side);
+			free(sheet);
+		}
+	}
 	colors_read(cache);
+	{
+		long skin = h3_cache_find_tag(cache, 'skn3', "ui\\halox\\common\\roster\\roster");
+		struct h3_cache_tag t;
+		long count;
+		unsigned long elements;
+		static short const zero[2] = { 0, 0 };
+
+		memset(&h3m_roster, 0, sizeof(h3m_roster));
+		if (skin != NONE && h3_cache_tag_get(cache, skin, &t))
+		{
+			if (h3_cache_block(cache, t.address + 0x4, 0x4C, &count, &elements))
+				for (k = 0; k < count && h3m_roster.text_count < (short)NUMBEROF(h3m_roster.texts); k++)
+					text_widget_read(cache, elements + 0x4C * (unsigned long)k, zero, &h3m_roster.texts[h3m_roster.text_count++]);
+			if (h3_cache_block(cache, t.address + 0x10, 0x6C, &count, &elements))
+				for (k = 0; k < count && h3m_roster.bitmap_count < (short)NUMBEROF(h3m_roster.bitmaps); k++)
+				{
+					bitmap_widget_read(cache, elements + 0x6C * (unsigned long)k, zero, &h3m_roster.bitmaps[h3m_roster.bitmap_count]);
+					texture_want(h3m_roster.bitmaps[h3m_roster.bitmap_count++].tag);
+				}
+		}
+	}
 	for (s = 0; s < NUMBER_OF_H3M_SCREENS; s++)
 	{
 		struct h3m_screen *screen = &h3m.screens[s];
@@ -1535,6 +1683,8 @@ static short screen_row_count(short screen)
 	case _h3m_screen_difficulty: return (short)NUMBEROF(h3m_difficulties);
 	case _h3m_screen_level: return (short)NUMBEROF(h3m_missions);
 	case _h3m_screen_lobby: return 3;
+	case _h3m_screen_lobby_forge: return 2;
+	case _h3m_screen_lobby_theater: return 2;
 	case _h3m_screen_selection: return (short)NUMBEROF(h3m_games);
 	case _h3m_screen_selection_map: return (short)NUMBEROF(h3m_maps);
 	}
@@ -1586,6 +1736,27 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 				;
 			for (k = 0; value[k] && n < size - 1; k++)
 				out[n++] = value[k];
+			out[n] = 0;
+		}
+		break;
+	}
+	case _h3m_screen_lobby_forge:
+	case _h3m_screen_lobby_theater:
+	{
+		long k, n;
+
+		/* (the Forge lobby: MAP, START FORGE - lobby_list_mapeditor's switch_mapeditor_map and
+		start_game; the Theater's: FILM, START - lobby_list_theater's switch_film, start_game) */
+		if (screen == _h3m_screen_lobby_forge)
+			wide_from_ascii(out, size, row == 0 ? "Map: " : "Start Forge");
+		else
+			wide_from_ascii(out, size, row == 0 ? "Film: None" : "Start Film");
+		if (screen == _h3m_screen_lobby_forge && row == 0)
+		{
+			for (n = 0; out[n]; n++)
+				;
+			for (k = 0; k < 48 && h3m.map_names[h3m.map][k] && n < size - 1; k++)
+				out[n++] = h3m.map_names[h3m.map][k];
 			out[n] = 0;
 		}
 		break;
@@ -2017,8 +2188,18 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen)
 			wide_from_ascii(text, H3M_TEXT, which == _h3m_screen_selection_map ? "Select Map" : "Select Game Type");
 		else if (!strcmp(t->value_name, "multiplayer_game_name"))
 			wide_from_ascii(text, H3M_TEXT, h3m_games[h3m.game][0]);
+		else if (!strcmp(t->value_name, "mapeditor_map_name"))
+		{
+			memcpy(text, h3m.map_names[h3m.map], sizeof(wchar_t) * 48);
+			text[47] = 0;
+		}
+		else if (!strcmp(t->name, "game_name") || !strcmp(t->name, "theater_invalid_film"))
+			continue;
 		else if (!strcmp(t->value_name, "header"))
-			wide_from_ascii(text, H3M_TEXT, which == _h3m_screen_lobby ? "Custom Games Lobby" : "");
+			wide_from_ascii(text, H3M_TEXT, which == _h3m_screen_lobby ? "Custom Games Lobby" : which == _h3m_screen_lobby_forge ? "Forge Lobby" :
+				which == _h3m_screen_lobby_theater ? "Theater Lobby" : "");
+		else if (!strcmp(t->name, "player_name"))
+			local_profile_name(text, H3M_TEXT);
 		else if (!strcmp(t->name, "players_in_game"))
 			wide_from_ascii(text, H3M_TEXT, "1 Player");
 		else if (!strcmp(t->name, "lobby_status") || !strcmp(t->name, "change_teams") || !strcmp(t->name, "postgame_stats"))
@@ -2145,6 +2326,11 @@ static void screen_draw(short which)
 		float color[4], offset[2];
 
 		widget_state(b->animation, FALSE, color, offset);
+		/* (the Forge lobby: no game type's picture; the Theater's: the unknown film's alone) */
+		if ((which == _h3m_screen_lobby_forge || which == _h3m_screen_lobby_theater) &&
+			(!strcmp(b->name, "gametype_image") || !strcmp(b->name, "difficulty_image") ||
+			(which == _h3m_screen_lobby_theater && !strcmp(b->name, "map_image"))))
+			continue;
 		/* the pictures: the map's (the lobby's, the map selection's), the mission's */
 		if (!strcmp(b->name, "map_image") || !strcmp(b->name, "level_image"))
 		{
@@ -2177,6 +2363,9 @@ static void screen_draw(short which)
 			screen_blur_draw(b, (float)b->bounds[0] + offset[1], (float)b->bounds[1] + offset[0]);
 		if (b->shader)
 			continue;
+		/* (tests: HALO_H3_BLUR_TINT=0 - a screen blur's widget its blur alone, its bitmap not drawn over it) */
+		if ((b->flags & FLAG(4)) && getenv("HALO_H3_BLUR_TINT") && !atoi(getenv("HALO_H3_BLUR_TINT")))
+			continue;
 		bitmap_draw(b, (float)b->bounds[0] + offset[1], (float)b->bounds[1] + offset[0], -1, frame, color);
 	}
 	if (screen->list_count > 0)
@@ -2189,8 +2378,8 @@ static void screen_draw(short which)
 		{
 			short r;
 
-			list.point[0] = 74;
-			list.point[1] = 0;
+			list.point[0] = (short)(screen->origin[0] + 74);
+			list.point[1] = screen->origin[1];
 			if (list.rows < rows)
 				list.rows = rows;
 			for (r = 0; r < list.rows; r++)
@@ -2201,35 +2390,99 @@ static void screen_draw(short which)
 	/* the settings pane's description of its focused row (its display group's text, in the column) */
 	if (which >= _h3m_screen_settings && which < _h3m_screen_settings + H3M_PANES && focus >= 0 && focus < H3M_PANE_ROWS)
 	{
-		static short const bounds[4] = { 84, 343, 300, 785 };
+		short const bounds[4] = { (short)(screen->origin[0] + 84), (short)(screen->origin[1] + 343), (short)(screen->origin[0] + 300),
+			(short)(screen->origin[1] + 785) };
 		static float const zero[2] = { 0.0f, 0.0f };
 		float argb[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
 
 		memcpy(argb + 1, h3m.default_color, sizeof(h3m.default_color));
 		text_draw(h3m.settings_descriptions[which - _h3m_screen_settings][focus], bounds, zero, argb, FLAG(3), 1);
 	}
-	/* the lobby's roster: the local player (its list's first row, the profile's name) */
-	if (which == _h3m_screen_lobby && screen->list_count > 1)
+	/* the lobby's roster: the local player's row as the roster's skin draws it - its bar, emblem,
+	name, service tag, rank tray, skill and experience -, Halo 3's focused row (the name raised,
+	the service tag under it): this lobby never focuses the roster, the local player's row shown
+	so (a STAND-IN; HALO_H3_ROSTER_HILITE=0 its unfocused row: name, emblem, rank alone) */
+	if ((which == _h3m_screen_lobby || which == _h3m_screen_lobby_forge || which == _h3m_screen_lobby_theater) && screen->list_count > 1 &&
+		h3m_roster.bitmap_count)
 	{
 		struct h3m_list const *roster = &screen->lists[1];
-		wchar_t name[16];
-		short bounds[4];
-		float color[4], offset[2], argb[4];
+		boolean hilite = !(getenv("HALO_H3_ROSTER_HILITE") && !atoi(getenv("HALO_H3_ROSTER_HILITE")));
+		static char const *const plain[] = { "base_color", "player_emblem", "rank_tray", "skill_level", "experience", "name" };
+		static char const *const lit[] = { "base_color", "base_color_hilite", "player_emblem_hilite", "rank_tray_hilite", "skill_level_hilite",
+			"experience_hilite", "name_hilite", "service_tag" };
+		char const *const *names = hilite ? lit : plain;
+		long n = hilite ? (long)NUMBEROF(lit) : (long)NUMBEROF(plain), q, b2;
+		short top = (short)(roster->point[0] + (roster->rows > 0 ? roster->row_top[0] : 0)), left = roster->point[1];
+		struct h3m_bitmap const *drawn[24];
+		long drawn_count = 0;
 
-		local_profile_name(name, NUMBEROF(name));
-		widget_state(roster->skin_text_present ? roster->skin_text.animation : NONE, FALSE, color, offset);
-		if (roster->skin_bar_present)
-			bitmap_draw(&roster->skin_bar, (float)(roster->point[0] + roster->skin_bar.bounds[0]), (float)(roster->point[1] + roster->skin_bar.bounds[1]),
-				-1, NONE, color);
-		bounds[0] = (short)(roster->point[0] + (roster->skin_text_present ? roster->skin_text.bounds[0] : 0));
-		bounds[1] = (short)(roster->point[1] + (roster->skin_text_present ? roster->skin_text.bounds[1] : 8));
-		bounds[2] = (short)(bounds[0] + 32);
-		bounds[3] = (short)(roster->point[1] + 260);
-		if (roster->skin_text_present)
-			text_color(&roster->skin_text, color, argb);
-		else
-			memcpy(argb, color, sizeof(argb));
-		text_draw(name, bounds, offset, argb, FLAG(3) | FLAG(18), roster->skin_text_present ? roster->skin_text.font : 1);
+		for (b2 = 0; b2 < h3m_roster.bitmap_count; b2++)
+			for (q = 0; q < n; q++)
+				if (!strcmp(h3m_roster.bitmaps[b2].name, names[q]) && drawn_count < (long)NUMBEROF(drawn))
+					drawn[drawn_count++] = &h3m_roster.bitmaps[b2];
+		qsort(drawn, (size_t)drawn_count, sizeof(drawn[0]), depth_compare);
+		for (q = 0; q < drawn_count; q++)
+		{
+			float color[4], offset[2];
+			boolean focused = strstr(drawn[q]->name, "hilite") != NULL;
+
+			widget_state(drawn[q]->animation, focused, color, offset);
+			if (color[0] <= 0.0f)
+				color[0] = 1.0f;
+			/* (the row's bar in the player's colour - Halo 3 tints it with the player's primary
+			armour colour; this engine's profile has none: HALO_H3_PLAYER_COLOR RRGGBB, else
+			Halo 3's default steel - a STAND-IN) */
+			if (!strncmp(drawn[q]->name, "base_color", 10))
+			{
+				unsigned long rgb = getenv("HALO_H3_PLAYER_COLOR") ? strtoul(getenv("HALO_H3_PLAYER_COLOR"), NULL, 16) : 0x5E6A73;
+				int c;
+
+				for (c = 0; c < 3; c++)
+					color[1 + c] *= (float)((rgb >> (16 - 8 * c)) & 0xFF) / 255.0f;
+			}
+			/* (the rank: the sheets' first sprite - a new profile's, this engine keeps no rank) */
+			bitmap_draw(drawn[q], (float)(top + drawn[q]->bounds[0]) + offset[1], (float)(left + drawn[q]->bounds[1]) + offset[0], -1,
+				strstr(drawn[q]->name, "skill") || strstr(drawn[q]->name, "experience") ? 0 : NONE, color);
+		}
+		for (q = 0; q < h3m_roster.text_count; q++)
+		{
+			struct h3m_text const *t = &h3m_roster.texts[q];
+			wchar_t text[32];
+			short bounds[4];
+			float color[4], offset[2], argb[4];
+			long w;
+
+			for (w = 0; w < n && strcmp(t->name, names[w]); w++)
+				;
+			if (w == n)
+				continue;
+			if (!strcmp(t->name, "service_tag"))
+			{
+				/* (Halo 3's service tag: four letters the player picks; this engine's profile has
+				none - HALO_H3_SERVICE_TAG, else the name's first letter and 117) */
+				wchar_t name[16];
+				char tag[8];
+
+				local_profile_name(name, NUMBEROF(name));
+				if (getenv("HALO_H3_SERVICE_TAG"))
+					snprintf(tag, sizeof(tag), "%.4s", getenv("HALO_H3_SERVICE_TAG"));
+				else
+					snprintf(tag, sizeof(tag), "%c117", name[0] >= L'a' && name[0] <= L'z' ? (char)(name[0] - 32) :
+						name[0] > 32 && name[0] < 127 ? (char)name[0] : 'X');
+				wide_from_ascii(text, NUMBEROF(text), tag);
+			}
+			else
+				local_profile_name(text, NUMBEROF(text));
+			bounds[0] = (short)(top + t->bounds[0]);
+			bounds[1] = (short)(left + t->bounds[1]);
+			bounds[2] = (short)(top + t->bounds[2]);
+			bounds[3] = (short)(left + t->bounds[3]);
+			widget_state(t->animation, strstr(t->name, "hilite") != NULL || !strcmp(t->name, "service_tag"), color, offset);
+			if (color[0] <= 0.0f)
+				color[0] = 1.0f;
+			text_color(t, color, argb);
+			text_draw(text, bounds, offset, argb, t->flags | FLAG(18), t->font);
+		}
 	}
 	screen_texts_draw(which, screen);
 }
@@ -2484,6 +2737,10 @@ static void accept(void)
 			screen_open(_h3m_screen_difficulty, 1);
 		else if (focus == _h3m_main_custom_games)
 			screen_open(_h3m_screen_lobby, 2);
+		else if (focus == _h3m_main_forge)
+			screen_open(_h3m_screen_lobby_forge, 1);
+		else if (focus == _h3m_main_theater)
+			screen_open(_h3m_screen_lobby_theater, 0);
 		else
 			platform_log("h3 menu: %s is not offered yet", h3m_main_items[focus]);
 		break;
@@ -2516,6 +2773,26 @@ static void accept(void)
 			game_set_game_variant_from_name(h3m_games[h3m.game][1]);
 			main_set_map_name(level);
 		}
+		break;
+	case _h3m_screen_lobby_forge:
+		if (focus == 0)
+			screen_open(_h3m_screen_selection_map, h3m.map);
+		else
+		{
+			char level[128];
+
+			/* (this engine's Forge - forge.c, game.forge - edits Halo: CE's maps alone; on a
+			Halo 3 level it has no objects' palette nor budget. START FORGE starts the map as a
+			local game - free for all slayer, the map's own objects -: no editor, a STAND-IN) */
+			snprintf(level, sizeof(level), "levels\\multi\\%s\\%s", h3m_maps[h3m.map], h3m_maps[h3m.map]);
+			platform_log("h3 menu: forge: %s - Forge's editor is not in Halo 3 mode: the map started as a local game", level);
+			game_set_game_variant_from_name("slayer");
+			main_set_map_name(level);
+		}
+		break;
+	case _h3m_screen_lobby_theater:
+		/* (no films: this engine records none of Halo 3's - the lobby is shown, nothing starts) */
+		platform_log("h3 menu: theater: no films to choose or play");
 		break;
 	case _h3m_screen_selection_map:
 		h3m.map = focus;
@@ -2716,8 +2993,13 @@ int h3_menu_draw(void)
 	h3m_view_height = height;
 	screen = h3m.stack[h3m.depth - 1];
 	/* (a screen over the main menu: the main menu's own art under it, as Halo 3 keeps it) */
-	if (screen == _h3m_screen_selection || screen == _h3m_screen_selection_map)
-		screen_draw(_h3m_screen_lobby);
+	if ((screen == _h3m_screen_selection || screen == _h3m_screen_selection_map) && h3m.depth > 1)
+		screen_draw(h3m.stack[h3m.depth - 2]);
+	/* (a settings pane: the start menu's frame under it - its backgrounds, blur, the player's
+	name and emblem; HALO_H3_START_MENU_FRAME=0: not) */
+	if (screen >= _h3m_screen_settings && screen < _h3m_screen_settings + H3M_PANES && h3m.screens[_h3m_screen_start_menu].read &&
+		!(getenv("HALO_H3_START_MENU_FRAME") && !atoi(getenv("HALO_H3_START_MENU_FRAME"))))
+		screen_draw(_h3m_screen_start_menu);
 	screen_draw(screen);
 	return TRUE;
 }
