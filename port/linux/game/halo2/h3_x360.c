@@ -322,6 +322,18 @@ H3X_ALIGN static void expressions_fix(struct translation *t, unsigned long scena
 		if (kind == 9)
 			size = type < sizeof(h3x_script_type_sizes) ? h3x_script_type_sizes[type] : 4;
 		memcpy(v, e + 0x10, 4);
+		/* (a constant of the object types - object, unit, vehicle, weapon,
+		device, scenery, effect scenery: 0x41..0x47, four bytes - is the
+		object name's index, a 16-bit word, then 0xFFFF on the owner's disc:
+		two 16-bit words, so the index is the low word as an object name's is.
+		Read as one 32-bit word it was the high word, and every script call
+		naming a door, switch or object by name read 0xFFFF) */
+		if (kind == 9 && type >= 0x41 && type <= 0x47 && v[2] == 0xFF && v[3] == 0xFF)
+		{
+			e[0x10] = v[1];
+			e[0x11] = v[0];
+			continue;
+		}
 		if (size == 2)
 		{
 			e[0x10] = v[1];
