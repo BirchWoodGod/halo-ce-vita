@@ -4903,6 +4903,17 @@ static boolean volume_ground(long volume, real_point3d *place)
 	return TRUE;
 }
 
+/* (the harness) a thread waiting on a constant - (sleep_until 0) -, not a beat */
+static boolean run_wait_constant(struct h3s_script const *t)
+{
+	unsigned char const *e;
+
+	if (!t->running || t->pc < 0 || t->pc >= h3s.step_count || h3s.steps[t->pc].kind != _step_wait)
+		return FALSE;
+	e = expression_at((unsigned long)h3s.steps[t->pc].a);
+	return e && (get16(e + 6) & 0xFF) == H3S_EXPRESSION_VALUE;
+}
+
 static boolean run_thread_counts(struct h3s_script const *t)
 {
 	/* (the encounters' own scripts: not the dialogue's, music's, markers', objectives' and housekeeping's) */
@@ -4913,7 +4924,11 @@ static boolean run_thread_counts(struct h3s_script const *t)
 	return strncmp(t->name, "md_", 3) && strncmp(t->name, "music", 5) && strncmp(t->name, "nav_", 4) && strncmp(t->name, "obj_", 4) &&
 		strncmp(t->name, "gs_", 3) && !strstr(t->name, "cleanup") && !strstr(t->name, "disposable") && !strstr(t->name, "recycl") &&
 		!strstr(t->name, "_management") && !strstr(t->name, "award") && !strstr(t->name, "skull") && !strstr(t->name, "music") &&
-		!strstr(t->name, "rumble") && !strstr(t->name, "navpoint") && !strstr(t->name, "easter") && !strstr(t->name, "reminder");
+		!strstr(t->name, "rumble") && !strstr(t->name, "navpoint") && !strstr(t->name, "easter") && !strstr(t->name, "reminder") &&
+		/* (round 3: ambient flocks - 030's sc_crash_flocks2 -, hints and
+		prompts, and a wait on a plain value - (sleep_until 0), an idle loop:
+		nothing to pass) */
+		!strstr(t->name, "flock") && !strstr(t->name, "_hint") && !strstr(t->name, "prompt") && !run_wait_constant(t);
 }
 
 /* the AI values an expression counts the living of */
