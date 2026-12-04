@@ -662,6 +662,9 @@ static unsigned long ai_value_of(unsigned char const *e)
 
 		return index < (unsigned long)h3s.global_count ? h3s.globals[index].ai_value : 0;
 	}
+	/* ((list_get (ai_actors x) n): x's - 100's beach marines into the Pelican) */
+	if (expression_is_group(e) && (name = expression_at(get32(e + 0x10))) != NULL && !strcmp(expression_text(name), "list_get"))
+		return ai_value_of(expression_at(expression_next(name)));
 	/* ((object_get_ai x): x's - an AI's, or a vehicle made here's squad) */
 	if (expression_is_group(e) && (name = expression_at(get32(e + 0x10))) != NULL && !strcmp(expression_text(name), "object_get_ai"))
 	{
