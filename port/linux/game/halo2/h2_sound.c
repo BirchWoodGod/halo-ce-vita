@@ -148,6 +148,13 @@ enum
 	/* the dats a stream may be in: sounds_neutral.dat (the effects), then the
 	languages' */
 	DAT_COUNT = 6,
+	/* (an Xbox permutation whose chunks are in more than one of its maps - a
+	long sound whose later chunks are in shared.map or single_player_shared.map
+	-: a stream of this dat, its chunks' offsets their file in the top two
+	bits as the gestalt has them, dat_read reading each from its own) */
+	DAT_XBOX_FILES = DAT_COUNT,
+	XBOX_FILE_SHIFT = 30,
+	XBOX_FILE_OFFSET_MASK = (1UL << XBOX_FILE_SHIFT) - 1,
 	PLAUSIBLE_BYTES = 8192,
 	/* (the codec check's reads at the load: a chunk read in one piece up to
 	this - the card's reads, each a seek and a read, were 7 KB apiece and
@@ -541,6 +548,14 @@ static int dat_read(unsigned long dat, unsigned long offset, unsigned long size,
 	unsigned long long vita_host_time_us(void);
 	int ok = 0;
 
+	/* (an Xbox stream over its maps: the file its chunk's offset says; a
+	read stays in one chunk, so in one file) */
+	if (dat == DAT_XBOX_FILES)
+	{
+		if ((offset & XBOX_FILE_OFFSET_MASK) + size > XBOX_FILE_OFFSET_MASK + 1UL)
+			return 0;
+		return dat_read(offset >> XBOX_FILE_SHIFT, offset & XBOX_FILE_OFFSET_MASK, size, buffer);
+	}
 	if (dat >= DAT_COUNT)
 		return 0;
 	pthread_mutex_lock(&h2_sound_globals.dat_lock);
@@ -899,22 +914,61 @@ static long source_add(
 	if (h2_gestalt_is_xbox(gestalt))
 	{
 		dat = DAT_COUNT;
+		boolean mixed = FALSE;
+
 		if (h2_gestalt_chunk(gestalt, 0, permutation->first_chunk, &chunk) && chunk.file >= 0 && chunk.file < DAT_COUNT &&
 			h2_sound_globals.dats[chunk.file])
 		{
 			dat = (unsigned long)chunk.file;
-			for (k = 1; dat < DAT_COUNT && k < permutation->chunk_count; k++)
-			{
-				if (!h2_gestalt_chunk(gestalt, 0, permutation->first_chunk + k, &chunk) || chunk.file != (short)dat)
-					dat = DAT_COUNT;
-			}
+			/* (each chunk in a map that is open, and in it) */
 			for (k = 0; dat < DAT_COUNT && k < permutation->chunk_count; k++)
 			{
-				if (pool[*pool_count + k].offset > h2_sound_globals.dat_sizes[dat] ||
-					pool[*pool_count + k].bytes > h2_sound_globals.dat_sizes[dat] - pool[*pool_count + k].offset)
+				unsigned long file;
+
+				if (!h2_gestalt_chunk(gestalt, 0, permutation->first_chunk + k, &chunk) || chunk.file < 0 ||
+					chunk.file >= DAT_COUNT || !h2_sound_globals.dats[chunk.file])
+				{
+					dat = DAT_COUNT;
+					break;
+				}
+				file = (unsigned long)chunk.file;
+				mixed |= file != dat;
+				if (pool[*pool_count + k].offset > h2_sound_globals.dat_sizes[file] ||
+					pool[*pool_count + k].bytes > h2_sound_globals.dat_sizes[file] - pool[*pool_count + k].offset ||
+					pool[*pool_count + k].offset > XBOX_FILE_OFFSET_MASK)
 				{
 					dat = DAT_COUNT;
 				}
+				/* (its file in its offset, in case its chunks are not all in one) */
+				pool[*pool_count + k].offset |= (uint32_t)(file << XBOX_FILE_SHIFT);
+			}
+			/* (over more than one map: each chunk Xbox ADPCM where its
+			pointer says - its blocks' headers whole -, or left out) */
+			for (k = 0; dat < DAT_COUNT && mixed && k < permutation->chunk_count; k++)
+			{
+				uint32_t at = pool[*pool_count + k].offset;
+
+				if (snd->codec == H2_SOUND_CODEC_WMA || !chunk_plausible(at >> XBOX_FILE_SHIFT, FALSE, channels,
+					at & XBOX_FILE_OFFSET_MASK, pool[*pool_count + k].bytes))
+				{
+					dat = DAT_COUNT;
+				}
+			}
+			if (dat < DAT_COUNT && mixed)
+			{
+				static long told;
+
+				if (told++ < 4)
+					platform_log("h2 sound: a permutation's %d chunks read from more than one map (the first's file %lu), each plausible",
+						(int)permutation->chunk_count, dat);
+				dat = DAT_XBOX_FILES;
+				s.dat_offset = pool[*pool_count].offset;
+				first_offset = s.dat_offset;
+			}
+			else
+			{
+				for (k = 0; k < permutation->chunk_count; k++)
+					pool[*pool_count + k].offset &= (uint32_t)XBOX_FILE_OFFSET_MASK;
 			}
 		}
 		/* (WMA - the announcer, the main menu music: one chunk, a whole ASF
@@ -967,7 +1021,7 @@ static long source_add(
 		if (fits && chunk_plausible(dat, opus, channels, first_offset, first_bytes))
 			break;
 	}
-	if (dat >= DAT_COUNT)
+	if (dat >= DAT_COUNT && dat != DAT_XBOX_FILES)
 	{
 		source_why = "no dat holds it";
 		return NONE;
