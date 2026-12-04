@@ -29,12 +29,46 @@ HALO_H3_MENU_IDLE_SPEED=x: the idle's speed (1). HALO_H3_MENU_IDLE_LOG=1.
 #include "models/model_definitions.h"
 #include "rasterizer/rasterizer.h"
 #include "rasterizer/rasterizer_geometry.h"
+#include "rasterizer/xbox/rasterizer_xbox_hardware_bitmaps.h"
+#include "bitmaps/bitmap_group.h"
 
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
+/* (the C library's own: h3_level.c's buffers - an armour map's bytes - are freed here) */
+#undef malloc
+#undef free
+#undef calloc
+#undef realloc
+
 void platform_log(char const *format, ...);
+
+/* the player's look (h3_level.h's h3_menu_appearance: the settings' appearance screens set it)
+and the armours the player's characters' models offer (h3_level.c tells them as it makes the
+models: each region's list, the default first) */
+enum { MAXIMUM_PERMUTATIONS = 24 };
+static struct h3_menu_appearance appearance_now;
+static boolean appearance_known;
+static unsigned long appearance_stamp = 1, appearance_colour_stamp = 1, appearance_emblem_stamp = 1;
+static struct
+{
+	long count;
+	struct { char name[32]; short stored; } entries[MAXIMUM_PERMUTATIONS];
+} permutation_lists[2][4];
+
+/* (the region's chosen permutation as the model stores it: the look's, else the default) */
+static short appearance_stored(long species, int region)
+{
+	long choice;
+
+	if (species < 0 || species > 1 || region < 0 || region > 3 || permutation_lists[species][region].count < 1)
+		return NONE;
+	choice = appearance_known ? appearance_now.permutations[species][region] : 0;
+	if (choice < 0 || choice >= permutation_lists[species][region].count)
+		choice = 0;
+	return permutation_lists[species][region].entries[choice].stored;
+}
 
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 
@@ -44,9 +78,11 @@ long h3_menu_character_new(char const *name, long model, float scale, long node_
 	(void)name; (void)model; (void)scale; (void)node_count; (void)frame_count; (void)skins; (void)posed;
 	return NONE;
 }
-void h3_menu_character_part(long character, long vertex_count, float const *rest, unsigned char const *nodes, unsigned char const *weights)
+void h3_menu_character_part(long character, long vertex_count, float const *rest, unsigned char const *nodes, unsigned char const *weights,
+	int region, int permutation)
 {
-	(void)character; (void)vertex_count; (void)rest; (void)nodes; (void)weights;
+	(void)character; (void)vertex_count; (void)rest; (void)nodes; (void)weights; (void)region; (void)permutation;
+	(void)appearance_stored; (void)appearance_emblem_stamp; (void)appearance_colour_stamp;
 }
 void h3_menu_character_drop(long character) { (void)character; }
 void h3_menu_character_held(char const *holder, int node, float const *own, float const *holder_position, float const *holder_axes,
@@ -80,6 +116,7 @@ enum
 struct character_part
 {
 	long vertex_count;
+	int region, permutation;     /* (an armour's: its region 0..3 and its permutation as stored; else region -1) */
 	float *rest;
 	unsigned char *nodes, *weights;
 };
@@ -97,6 +134,9 @@ static struct
 		long part_count;
 		struct character_part *parts;
 		long tag;                /* (found: its model's tag; NONE - 1 not looked for yet, NONE not there or not as made) */
+		long species;            /* (the player's: 0 the Spartan, 1 the Elite; NONE another's) */
+		unsigned long stamp;     /* (the look it was last shown in) */
+		float frame;             /* (the frame last shown) */
 		float (*now)[7];         /* (the frame being shown: each node's way, and its place) */
 		float (*now_posed)[7];
 		boolean shown;
@@ -194,6 +234,7 @@ long h3_menu_character_new(char const *name, long model, float scale, long node_
 	character->now = calloc((size_t)node_count, sizeof(float[7]));
 	character->now_posed = calloc((size_t)node_count, sizeof(float[7]));
 	character->tag = NONE - 1;
+	character->species = !strcmp(name, "spartan_cheap") ? 0 : !strcmp(name, "elite_cheap") ? 1 : NONE;
 	if (!character->skins || !character->posed || !character->now || !character->now_posed)
 	{
 		free(character->skins);
@@ -231,7 +272,8 @@ void h3_menu_character_drop(long character)
 	}
 }
 
-void h3_menu_character_part(long index, long vertex_count, float const *rest, unsigned char const *nodes, unsigned char const *weights)
+void h3_menu_character_part(long index, long vertex_count, float const *rest, unsigned char const *nodes, unsigned char const *weights,
+	int region, int permutation)
 {
 	struct character *character;
 	struct character_part *grown, *part;
@@ -246,6 +288,8 @@ void h3_menu_character_part(long index, long vertex_count, float const *rest, un
 	part = &grown[character->part_count++];
 	memset(part, 0, sizeof(*part));
 	part->vertex_count = vertex_count;
+	part->region = region;
+	part->permutation = permutation;
 	if (rest && nodes && weights && vertex_count > 0)
 	{
 		part->rest = malloc((size_t)vertex_count * 12);
@@ -371,6 +415,16 @@ static void character_show(struct character *character, float frame_real)
 			D3DVertexBuffer_Lock((struct D3DVertexBuffer *)buffer->hardware_format, 0, (unsigned int)(made->vertex_count * VERTEX_SIZE), &out, 0);
 		if (!out)
 			out = (unsigned char *)buffer->base_address;
+		/* (an armour that is not the one worn: its vertices gathered at the model's origin - no
+		triangle of it is left to draw) */
+		if (made->region >= 0 && character->species != NONE && (short)made->permutation != appearance_stored(character->species, made->region))
+		{
+			static float const nowhere[3] = { 0.0f, 0.0f, 0.0f };
+
+			for (v = 0; out && v < made->vertex_count; v++)
+				memcpy(out + VERTEX_SIZE * v, nowhere, sizeof(nowhere));
+			continue;
+		}
 		for (v = 0; out && v < made->vertex_count; v++)
 		{
 			float moved[3] = { 0.0f, 0.0f, 0.0f }, total = 0.0f, place[3];
@@ -396,6 +450,8 @@ static void character_show(struct character *character, float frame_real)
 		}
 	}
 	character->shown = TRUE;
+	character->stamp = appearance_stamp;
+	character->frame = frame_real;
 }
 
 static void held_show(struct held *held)
@@ -458,6 +514,182 @@ static void held_show(struct held *held)
 	object_set_position(held->object, &position, &forward, &up);
 }
 
+/* the player's armour maps in the look's colours: h3_level.c keeps each map's texels before the
+dye and makes it again (h3_level_menu_armor_bytes); here, when the colours have changed, each is
+made - one an update, the frame is not held up - and written over the level's map in the texture
+cache's memory, as the scene's flashing explosions are (h3_menu_scene.c): the renderer makes
+its texture again when that memory is written; written again when the cache has loaded the map
+anew (the level's own, in the make's colours), looked for every ARMOR_AGAIN_MS. Nothing is done
+till a look is set: the make's colours (HALO_H3_PLAYER_COLOR...) stay. */
+enum { MAXIMUM_ARMORS = 40, ARMOR_AGAIN_MS = 1500 };
+static struct
+{
+	long tag;                    /* (0: not looked for; NONE - 1: not there) */
+	unsigned char *bytes;
+	unsigned long size, width, height, stamp, written_at;
+	unsigned short format;
+	void *texture;
+} armors[MAXIMUM_ARMORS];
+
+/* (the armour's emblem, the level's "h3\\bitmaps\\emblem", likewise: made again when the look's
+emblem has changed) */
+static void emblem_update(unsigned long now)
+{
+	static long tag;
+	static unsigned char *bytes;
+	static unsigned long size, width, height, stamp, written_at;
+	static unsigned short format;
+	static void *texture;
+	struct bitmap_group *group;
+	struct bitmap_data *bitmap;
+	void *pixels;
+
+	if (!tag)
+	{
+		tag = tag_loaded(BITMAP_GROUP_TAG, "h3\\bitmaps\\emblem");
+		if (tag == NONE)
+			tag = NONE - 1;
+	}
+	if (tag == NONE - 1)
+		return;
+	if (stamp != appearance_emblem_stamp)
+	{
+		free(bytes);
+		bytes = NULL;
+		if (!h3_level_menu_emblem_bytes(&appearance_now, &bytes, &size, &width, &height, &format))
+			bytes = NULL;
+		stamp = appearance_emblem_stamp;
+		texture = NULL;
+	}
+	if (!bytes)
+		return;
+	group = bitmap_group_get(tag);
+	if (!group || group->bitmaps.count < 1)
+		return;
+	bitmap = TAG_BLOCK_GET_ELEMENT(&group->bitmaps, 0, struct bitmap_data);
+	pixels = bitmap->cache_block_index != NONE && bitmap->base_address ? xbox_pointer(bitmap->base_address) : NULL;
+	if (!pixels)
+	{
+		texture = NULL;
+		return;
+	}
+	if (texture == pixels && (long)(now - written_at) < ARMOR_AGAIN_MS)
+		return;
+	if ((unsigned long)bitmap->width != width || (unsigned long)bitmap->height != height || (unsigned short)bitmap->format != format ||
+		size > (unsigned long)bitmap->pixels_size)
+	{
+		platform_log("h3 menu: the emblem: the level's map is %dx%d format %d (%ld bytes), the look's %lux%lu format %d (%lu): not made",
+			(int)bitmap->width, (int)bitmap->height, (int)bitmap->format, (long)bitmap->pixels_size, width, height, (int)format, size);
+		free(bytes);
+		bytes = NULL;
+		return;
+	}
+	if (texture != pixels || memcmp(pixels, bytes, size))
+		memcpy(pixels, bytes, size);
+	texture = pixels;
+	written_at = now;
+}
+
+static void armors_update(unsigned long now)
+{
+	long count = h3_level_menu_armor_count(), i;
+	boolean made_one = FALSE;
+
+	if (!appearance_known)
+		return;
+	emblem_update(now);
+	for (i = 0; i < count && i < MAXIMUM_ARMORS; i++)
+	{
+		struct bitmap_group *group;
+		struct bitmap_data *bitmap;
+		void *pixels;
+
+		if (!armors[i].tag)
+		{
+			armors[i].tag = tag_loaded(BITMAP_GROUP_TAG, h3_level_menu_armor_path(i));
+			if (armors[i].tag == NONE)
+				armors[i].tag = NONE - 1;
+		}
+		if (armors[i].tag == NONE - 1)
+			continue;
+		if (armors[i].stamp != appearance_colour_stamp && !made_one)
+		{
+			free(armors[i].bytes);
+			armors[i].bytes = NULL;
+			if (!h3_level_menu_armor_bytes(i, appearance_now.primary, appearance_now.secondary, &armors[i].bytes, &armors[i].size, &armors[i].width,
+				&armors[i].height, &armors[i].format))
+				armors[i].bytes = NULL;
+			armors[i].stamp = appearance_colour_stamp;
+			armors[i].texture = NULL;
+			made_one = TRUE;
+		}
+		if (!armors[i].bytes || armors[i].stamp != appearance_colour_stamp)
+			continue;
+		group = bitmap_group_get(armors[i].tag);
+		if (!group || group->bitmaps.count < 1)
+			continue;
+		bitmap = TAG_BLOCK_GET_ELEMENT(&group->bitmaps, 0, struct bitmap_data);
+		pixels = bitmap->cache_block_index != NONE && bitmap->base_address ? xbox_pointer(bitmap->base_address) : NULL;
+		if (!pixels)
+		{
+			armors[i].texture = NULL;
+			continue;
+		}
+		if (armors[i].texture == pixels && (long)(now - armors[i].written_at) < ARMOR_AGAIN_MS)
+			continue;
+		if ((unsigned long)bitmap->width != armors[i].width || (unsigned long)bitmap->height != armors[i].height ||
+			(unsigned short)bitmap->format != armors[i].format || armors[i].size > (unsigned long)bitmap->pixels_size)
+		{
+			platform_log("h3 menu: %s: the level's map is %dx%d format %d (%ld bytes), the look's %lux%lu format %d (%lu): not dyed",
+				h3_level_menu_armor_path(i), (int)bitmap->width, (int)bitmap->height, (int)bitmap->format, (long)bitmap->pixels_size, armors[i].width,
+				armors[i].height, (int)armors[i].format, armors[i].size);
+			free(armors[i].bytes);
+			armors[i].bytes = NULL;
+			continue;
+		}
+		/* (written again only where it differs: the cache's own copy back, or a first time) */
+		if (armors[i].texture != pixels || memcmp(pixels, armors[i].bytes, armors[i].size > 4096 ? 4096 : armors[i].size))
+			memcpy(pixels, armors[i].bytes, armors[i].size);
+		armors[i].texture = pixels;
+		armors[i].written_at = now;
+	}
+}
+
+/* (tests: HALO_H3_MENU_APPEARANCE_TEST="ms,species,RRGGBB,RRGGBB,helmet,left,right,chest[,emblem,background]" -
+that look set once, ms after the first update) */
+static void appearance_test(unsigned long now)
+{
+	static unsigned long first;
+	static int done;
+	char const *text = getenv("HALO_H3_MENU_APPEARANCE_TEST");
+	struct h3_menu_appearance look;
+	unsigned long ms = 0;
+	long v[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+
+	if (!text || done)
+		return;
+	if (!first)
+		first = now ? now : 1;
+	memset(&look, 0, sizeof(look));
+	if (sscanf(text, "%lu,%ld,%lx,%lx,%ld,%ld,%ld,%ld,%ld,%ld", &ms, &v[0], &look.primary, &look.secondary, &v[1], &v[2], &v[3], &v[4], &v[5], &v[6]) < 4 ||
+		now - first < ms)
+		return;
+	done = 1;
+	look.species = v[0];
+	look.detail = look.secondary;
+	look.permutations[0][0] = look.permutations[1][0] = v[1];
+	look.permutations[0][1] = look.permutations[1][1] = v[2];
+	look.permutations[0][2] = look.permutations[1][2] = v[3];
+	look.permutations[0][3] = look.permutations[1][3] = v[4];
+	look.emblem_foreground = v[5];
+	look.emblem_background = v[6];
+	look.emblem_primary = 0xFFFFFF;
+	look.emblem_secondary = look.primary;
+	look.emblem_background_colour = look.secondary;
+	h3_menu_appearance_set(&look);
+	platform_log("h3 menu: test look set: colours %06lx %06lx, armour %ld %ld %ld %ld", look.primary, look.secondary, v[1], v[2], v[3], v[4]);
+}
+
 void h3_menu_characters_update(unsigned long milliseconds, short scene)
 {
 	static float speed = -1.0f;
@@ -466,6 +698,7 @@ void h3_menu_characters_update(unsigned long milliseconds, short scene)
 
 	if (!globals.count)
 		return;
+	appearance_test(milliseconds);
 	if (speed < 0.0f)
 		speed = getenv("HALO_H3_MENU_IDLE_SPEED") ? (float)atof(getenv("HALO_H3_MENU_IDLE_SPEED")) : 1.0f;
 	for (c = 0; c < globals.count; c++)
@@ -474,7 +707,17 @@ void h3_menu_characters_update(unsigned long milliseconds, short scene)
 
 		character->shown = FALSE;
 		if (scene == NONE || character_scene(character->name) != scene)
+		{
+			/* (the player's, its look changed while its lobby is not open - the settings' armour
+			screen -: shown once in it, at the frame it held) */
+			if (character->species != NONE && character->stamp != appearance_stamp)
+			{
+				character_show(character, character->frame);
+				/* (not "shown" for what it holds: its lobby is not open, its weapons may not be there yet) */
+				character->shown = FALSE;
+			}
 			continue;
+		}
 		/* (Halo 3's 30 frames a second) */
 		character_show(character, (float)fmod((double)milliseconds * 0.03 * (double)speed, (double)character->frame_count));
 		if (getenv("HALO_H3_MENU_IDLE_LOG") && character->shown && milliseconds - logged > 1000)
@@ -486,29 +729,100 @@ void h3_menu_characters_update(unsigned long milliseconds, short scene)
 	}
 	for (c = 0; c < globals.held_count; c++)
 		held_show(&globals.held[c]);
+	armors_update(milliseconds);
 }
 
 #endif
 
-/* the player's look (h3_level.h): kept here for the lobby characters. STUB - round 7's character
-work makes the characters wear it */
-static struct h3_menu_appearance appearance_now;
-static boolean appearance_known;
-
+/* the player's look set (h3_level.h): the player's characters wear it from their next update -
+the armours' parts shown and hidden (character_show), the armour maps dyed (armors_update) */
 void h3_menu_appearance_set(struct h3_menu_appearance const *appearance)
 {
+	if (!appearance_known || appearance->primary != appearance_now.primary || appearance->secondary != appearance_now.secondary)
+		appearance_colour_stamp++;
+	if (!appearance_known || appearance->emblem_foreground != appearance_now.emblem_foreground ||
+		appearance->emblem_background != appearance_now.emblem_background || appearance->emblem_toggle != appearance_now.emblem_toggle ||
+		appearance->emblem_primary != appearance_now.emblem_primary || appearance->emblem_secondary != appearance_now.emblem_secondary ||
+		appearance->emblem_background_colour != appearance_now.emblem_background_colour)
+		appearance_emblem_stamp++;
 	appearance_now = *appearance;
 	appearance_known = TRUE;
+	appearance_stamp++;
 }
 
 long h3_menu_appearance_permutation_count(long species, long region)
 {
-	(void)species; (void)region;
-	return 1;
+	if (species < 0 || species > 1 || region < 0 || region > 3 || permutation_lists[species][region].count < 1)
+		return 1;
+	return permutation_lists[species][region].count;
 }
 
 char const *h3_menu_appearance_permutation_name(long species, long region, long index)
 {
-	(void)species; (void)region; (void)index;
-	return "base";
+	if (species < 0 || species > 1 || region < 0 || region > 3 || index < 0 || index >= permutation_lists[species][region].count)
+		return "base";
+	return permutation_lists[species][region].entries[index].name;
+}
+
+void h3_menu_character_permutation(long species, int region, short stored, char const *name)
+{
+	long n;
+
+	if (species < 0 || species > 1 || region < 0 || region > 3)
+		return;
+	n = permutation_lists[species][region].count;
+	if (n >= MAXIMUM_PERMUTATIONS)
+		return;
+	snprintf(permutation_lists[species][region].entries[n].name, sizeof(permutation_lists[species][region].entries[n].name), "%s", name);
+	permutation_lists[species][region].entries[n].stored = stored;
+	permutation_lists[species][region].count = n + 1;
+	if (getenv("HALO_H3_MENU_LOG"))
+		platform_log("h3 menu: armour: species %ld region %d choice %ld: %s", species, region, n, name);
+}
+
+/* the lobbies' lights (h3_level.h) */
+static struct { short set; float position[3], travel[3]; } lobby_lights[16];
+static long lobby_light_count;
+
+void h3_menu_character_lights_reset(void)
+{
+	lobby_light_count = 0;
+	/* (a level is being made: the armours' lists are told again) */
+	memset(permutation_lists, 0, sizeof(permutation_lists));
+}
+
+void h3_menu_character_light_add(short set, float const position[3], float const travel[3])
+{
+	if (lobby_light_count < (long)(sizeof(lobby_lights) / sizeof(lobby_lights[0])))
+	{
+		lobby_lights[lobby_light_count].set = set;
+		memcpy(lobby_lights[lobby_light_count].position, position, 12);
+		memcpy(lobby_lights[lobby_light_count].travel, travel, 12);
+		lobby_light_count++;
+	}
+}
+
+/* (within HALO_H3_MENU_LIGHT_REACH of the light's place, 2.5 world units: the lobbies are 4 and
+more apart, their characters within 1.6 of their lights) */
+short h3_menu_character_light_at(float x, float y, float z, float travel[3])
+{
+	static float reach = -1.0f;
+	float best = 0.0f;
+	short set = 0;
+	long i;
+
+	if (reach < 0.0f)
+		reach = getenv("HALO_H3_MENU_LIGHT_REACH") ? (float)atof(getenv("HALO_H3_MENU_LIGHT_REACH")) : 2.5f;
+	for (i = 0; i < lobby_light_count; i++)
+	{
+		float dx = x - lobby_lights[i].position[0], dy = y - lobby_lights[i].position[1], dz = z - lobby_lights[i].position[2];
+		float d = dx * dx + dy * dy + dz * dz;
+
+		if (lobby_lights[i].set < 1 || lobby_lights[i].set > 3 || d > reach * reach || (set && d >= best))
+			continue;
+		best = d;
+		set = lobby_lights[i].set;
+		memcpy(travel, lobby_lights[i].travel, 12);
+	}
+	return set;
 }

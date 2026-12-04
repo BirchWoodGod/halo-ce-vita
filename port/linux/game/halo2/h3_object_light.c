@@ -200,10 +200,63 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 	if (on && !test_on)
 	{
 		boolean h3_menu_object_light(real_point3d const *position, real_vector3d *direction, float *light, float *ambient);
+		boolean h3_menu_scene(void);
+		short h3_menu_character_light_at(float x, float y, float z, float travel[3]);
 		real_vector3d direction;
 		float light, ambient;
 
 		object = object_get(object_index);
+		/* (a lobby's characters and what they hold - round 7: lit by their lobby's light as the
+		scenario places it, by its direction alone (h3_menu_characters.c keeps the placements; the
+		campaign's cone as read does not reach its Chief, its direction is a key light on him
+		from the camera's side; the custom games' comes from behind its Spartans, a rim): the
+		first distant light the lobby's (HALO_H3_MENU_KEY, 0.5 - the custom games' rim
+		HALO_H3_MENU_KEY_RIM, 0.9), the second the storm sky's from overhead (HALO_H3_MENU_SKY_LIGHT,
+		0.85), the ambient HALO_H3_MENU_FILL (0.2) - STAND-INS for the lights' strengths in Halo
+		3's units and for its light probes, fitted to the 360's custom games lobby capture; the
+		armour's highlights are its reflection cube's (h3_level.c). HALO_H3_MENU_LIGHTS=0 or 2:
+		as before) */
+		if (h3_menu_scene() && !(getenv("HALO_H3_MENU_LIGHTS") && atoi(getenv("HALO_H3_MENU_LIGHTS")) != 1))
+		{
+			static float key = -1.0f, key_rim, sky, fill, sign;
+			float travel[3];
+			short set = h3_menu_character_light_at(object->object.bounding_sphere_center.x, object->object.bounding_sphere_center.y,
+				object->object.bounding_sphere_center.z, travel);
+
+			if (key < 0.0f)
+			{
+				key = env_value("HALO_H3_MENU_KEY", 0.5f);
+				key_rim = env_value("HALO_H3_MENU_KEY_RIM", 0.9f);
+				sky = env_value("HALO_H3_MENU_SKY_LIGHT", 0.85f);
+				fill = env_value("HALO_H3_MENU_FILL", 0.2f);
+				sign = env_value("HALO_H3_MENU_LIGHT_SIGN", 1.0f);
+			}
+			if (set)
+			{
+				float strength = set == 1 ? key_rim : key;
+
+				lighting->ambient_color.red = lighting->ambient_color.green = lighting->ambient_color.blue = fill;
+				lighting->distant_light_count = 2;
+				lighting->distant_lights[0].direction.i = sign * travel[0];
+				lighting->distant_lights[0].direction.j = sign * travel[1];
+				lighting->distant_lights[0].direction.k = sign * travel[2];
+				lighting->distant_lights[1].direction.i = lighting->distant_lights[1].direction.j = 0.0f;
+				lighting->distant_lights[1].direction.k = -sign;
+				for (k = 0; k < 3; k++)
+				{
+					lighting->distant_lights[0].color.n[k] = strength;
+					lighting->distant_lights[1].color.n[k] = sky;
+				}
+				lighting->point_light_count = 0;
+				lighting->reflection_tint_color.alpha = lighting->reflection_tint_color.red = lighting->reflection_tint_color.green =
+					lighting->reflection_tint_color.blue = 1.0f;
+				if (log_on)
+					platform_log("h3 object light: %s at %.2f %.2f %.2f: lobby light set %d, travelling %.2f %.2f %.2f",
+						tag_get_name(object->definition_index), object->object.position.x, object->object.position.y, object->object.position.z,
+						(int)set, travel[0], travel[1], travel[2]);
+				return TRUE;
+			}
+		}
 		if (h3_menu_object_light(&object->object.bounding_sphere_center, &direction, &light, &ambient))
 		{
 			/* (over the light this engine gave it - the ground's under it. The lobby's light
