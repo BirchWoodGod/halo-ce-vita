@@ -162,4 +162,10 @@ swizzled (format 17; the caller frees); NULL if the sides are not powers of two 
 unsigned char *h3_level_bump_p8_make(unsigned char const *rgba, unsigned long w, unsigned long h, unsigned long *size,
 	unsigned short *mipmaps);
 
+/* (h3_memory.c) the process's address space logged: its mapped total, the
+Xbox window's part, the C heap's, the largest free range ("h3 memory: when:");
+HALO_H3_MEMORY_LOG=0 off, =2 with the largest mappings */
+void h3_memory_report(char const *when);
+void h3_memory_figures(unsigned long *mapped_kb, unsigned long *largest_free_kb, unsigned long *heap_in_use_kb);
+
 #endif

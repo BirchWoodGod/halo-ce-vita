@@ -81,6 +81,7 @@ void h3_level_segment_arrived(void);
 void main_set_map_name(char const *map_name);
 void main_save_map_safe(void);
 void main_goto_main_menu(void);
+void h3_memory_report(char const *when);
 void main_save_map_no_timeout(void);
 unsigned long game_state_port_checkpoints_saved(void);
 unsigned long game_state_port_revert_count(void);
@@ -3249,6 +3250,7 @@ static void mission_won_update(void)
 	snprintf(level, sizeof(level), "levels\\solo\\%s\\%s", next, next);
 	run_event("next", "%s won: the next mission, %s", h3s.map, next);
 	platform_log("h3 campaign: %s won: the next mission, %s, is loaded", h3s.map, next);
+	h3_memory_report("the mission won, the next asked for");
 	main_set_map_name(level);
 }
 
@@ -3276,6 +3278,102 @@ static void test_death(void)
 			hs_compile_and_evaluate("cheat_deathless_player 0");
 			unit_kill(unit);
 		}
+	}
+}
+
+/* (a memory test: HALO_H3_TEST_TOUR=s) the mission walked through without
+its scripts: every s seconds of its clock the next (zone set, structure BSP)
+of the zone sets in order, the player put at a named object's place in that
+BSP - the level's own part switch (or whole-level make) follows him -, and
+after the last the mission won, so that HALO_H3_RUN_CHAIN goes on to the
+next one: each mission's every BSP loaded, as a play through would, in a
+few minutes (h3_memory.c logs the address space at each load) */
+static boolean test_tour_on(void)
+{
+	char const *setting = getenv("HALO_H3_TEST_TOUR");
+
+	return setting && atol(setting) > 0;
+}
+
+static void test_tour(void)
+{
+	static char map[64];
+	static long step = -1, last_clock = -1, stops, stop_zone[256], stop_bsp[256];
+	long period, now, i;
+
+	if (!test_tour_on() || h3s.won || !h3s.zone_set_count)
+		return;
+	period = atol(getenv("HALO_H3_TEST_TOUR")) * 30;
+	if (strcmp(map, h3s.map) || h3s.clock < last_clock)
+	{
+		long z;
+
+		snprintf(map, sizeof(map), "%s", h3s.map);
+		step = -1;
+		stops = 0;
+		for (z = 0; z < h3s.zone_set_count; z++)
+		{
+			long b;
+
+			for (b = 0; b < 32 && stops < 256; b++)
+			{
+				if (!(h3s.zone_set_bsps[z] & (1UL << b)))
+					continue;
+				/* (a BSP the last stop was in, in the zone set before: not again) */
+				if (stops && stop_bsp[stops - 1] == b)
+					continue;
+				stop_zone[stops] = z;
+				stop_bsp[stops] = b;
+				stops++;
+			}
+		}
+		platform_log("h3 campaign: test tour of %s: %ld stops (zone set, structure BSP) of %ld zone sets, one each %ld s", map, stops,
+			h3s.zone_set_count, period / 30);
+	}
+	last_clock = h3s.clock;
+	now = h3s.clock / period;
+	if (now == step)
+		return;
+	step = now;
+	if (step >= stops)
+	{
+		h3s.won = TRUE;
+		h3s.won_at = h3s.clock;
+		h3s.progress++;
+		platform_log("h3 campaign: test tour of %s: every stop made: won", map);
+		run_event("won", "test tour");
+		return;
+	}
+	zone_set_switch(stop_zone[step], "the test tour");
+	{
+		long player = local_player_get_player_index(0);
+		long unit = player != NONE ? player_get(player)->unit_index : NONE;
+		unsigned long mask = h3s.zone_set_bsps[stop_zone[step]];
+		char when[96];
+
+		snprintf(when, sizeof(when), "%s: test tour stop %ld (zone set %ld, structure BSP %ld)", map, step, stop_zone[step], stop_bsp[step]);
+		h3_memory_report(when);
+		for (i = 0; unit != NONE && i < h3s.object_count; i++)
+		{
+			float p[3];
+
+			if (!h3s.objects[i].has_position)
+				continue;
+			memcpy(p, h3s.objects[i].position, sizeof(p));
+			p[2] += 0.3f;
+			if (h3_level_point_bsp(p, mask) == stop_bsp[step])
+			{
+				real_point3d place;
+				real_vector3d forward = { 1.0f, 0.0f, 0.0f }, up = { 0.0f, 0.0f, 1.0f };
+
+				place.x = p[0], place.y = p[1], place.z = p[2] + 0.5f;
+				object_set_position(unit, &place, &forward, &up);
+				platform_log("h3 campaign: test tour: the player to %s at %.1f %.1f %.1f (structure BSP %ld)", h3s.objects[i].name, p[0], p[1],
+					p[2], stop_bsp[step]);
+				return;
+			}
+		}
+		platform_log("h3 campaign: test tour: no named object's place in structure BSP %ld: the player stays", stop_bsp[step]);
 	}
 }
 
@@ -4970,11 +5068,12 @@ void h3_campaign_update(void)
 	if (!player_position(&point))
 		return;
 	h3s.clock++;
-	for (i = 0; i < h3s.script_count; i++)
+	for (i = 0; i < h3s.script_count && !test_tour_on(); i++)
 	{
 		if (h3s.scripts[i].running)
 			script_run(i, h3s.clock);
 	}
+	test_tour();
 	segment_check(&point);
 	mission_won_update();
 	parts_deferred_place();

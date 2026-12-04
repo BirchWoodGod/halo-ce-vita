@@ -488,6 +488,12 @@ H3_ALIGN static boolean part_publish(struct h3_part *p)
 	p->state = PART_READY;
 	platform_log("h3 parts: structure BSP %ld published: %ld tags, %lu KB image, %ld native bitmaps; made in %.0f ms on the worker",
 		p->bsp, p->tag_count, p->size / 1024, base == native.count ? 0L : native.count - base, p->made_us / 1e3);
+	{
+		char when[64];
+
+		snprintf(when, sizeof(when), "structure BSP %ld's part published", p->bsp);
+		h3_memory_report(when);
+	}
 	return TRUE;
 }
 
@@ -757,7 +763,10 @@ void h3_level_parts_trim(unsigned long keep_mask)
 		freed++;
 	}
 	if (freed)
+	{
 		platform_log("h3 parts: %ld parts let go (%lu KB of their memory), the zone set's kept (%lx)", freed, bytes / 1024, keep_mask);
+		h3_memory_report("parts let go");
+	}
 }
 
 /* (h3_campaign.c) a part asked for that something waits on now: made before

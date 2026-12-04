@@ -18061,9 +18061,21 @@ H3_ALIGN boolean h3_level_direct_make(char const *name, unsigned char *tags, uns
 	h2_build_heap_video_memory(1);
 	h2_build_heap_begin();
 	h2_build_heap_unit("the Halo 3 level");
+	{
+		char when[96];
+
+		snprintf(when, sizeof(when), "%s: before its make", name);
+		h3_memory_report(when);
+	}
 	ok = direct_make_run(direct.maps_directory, name, tags, room, made_header, &result);
 	h2_build_heap_end();
 	h2_build_heap_video_memory(0);
+	{
+		char when[96];
+
+		snprintf(when, sizeof(when), "%s: %s", name, ok ? "made" : "not made");
+		h3_memory_report(when);
+	}
 	pthread_mutex_lock(&direct.lock);
 	if (!ok)
 	{
