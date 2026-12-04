@@ -71,6 +71,9 @@ float h2_item_spin_per_tick(float radians_per_second);
 void h2_lighting_object_lightmap_color(float color[3]);
 /* (h2_lighting.c) */
 unsigned char h2_lighting_object_reject(float const light[3]);
+/* (h2_object_lighting.c) */
+unsigned char h2_lighting_surface_at_point(union real_point3d const *point, short *lightmap_index, short *material_index,
+	long *surface_index, float *s, float *t);
 /* (h2_item_physics.c) */
 unsigned char h2_projectile_bounce_stops(float speed_squared);
 /* (h2_skulls.c) */

@@ -965,8 +965,13 @@ boolean h2_lighting_object_halo2(void)
 {
 	static int halo2 = -1;
 
+	/* (opt-in, HALO_H2_OBJECT_LIGHT_RECORD=1: the record below was read
+	from a Halo 2 decompilation, and it ran nowhere until objects found the
+	lightmap under them on a made level (structures.c's surface lookup,
+	h2_object_lighting.c); left off so that lookup brings in nothing
+	derived from one - objects take the terms in h2_lighting_object_terms) */
 	if (halo2 < 0)
-		halo2 = !getenv("HALO_H2_OBJECT_LIGHT_OLD");
+		halo2 = getenv("HALO_H2_OBJECT_LIGHT_RECORD") && atoi(getenv("HALO_H2_OBJECT_LIGHT_RECORD")) && !getenv("HALO_H2_OBJECT_LIGHT_OLD");
 	return halo2 && h2_lighting_overbright();
 }
 

@@ -189,8 +189,8 @@ constants, at most maximum; the number written */
 struct real_matrix4x3;
 long h2_lighting_prt_cluster_constants(float const sh[3][9], struct real_matrix4x3 const *node, float const *basis, long basis_count,
 	float gain, float (*constants)[4], long maximum);
-/* whether Halo 2's own object light is used (HALO_H2_OBJECT_LIGHT_OLD: the
-tuned shares): its secondary light then comes from the side away from its
+/* whether Halo 2's own object light record is used (opt-in,
+HALO_H2_OBJECT_LIGHT_RECORD=1; otherwise the tuned shares): its secondary light then comes from the side away from its
 primary - object_lights.c turns it */
 boolean h2_lighting_object_halo2(void);
 boolean h2_lighting_object_terms(float const light[3], float accuracy, float const diffuse[3],
