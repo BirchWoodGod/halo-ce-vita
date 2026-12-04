@@ -210,6 +210,16 @@ enum
 	_h3s_device_get_position, /* (a device's position the scripts set: known; one they never set - the player's switch -: not known) */
 	_h3s_script_finished,   /* (script_finished, script_started: a dormant script woken - and ended -) */
 	_h3s_objects_distance,  /* (objects_distance_to_object of the player and an AI's object - ai_get_object/ai_get_unit -, or of two such) */
+	_h3s_object_create,     /* (object_create(_anew), object_destroy, their _containing kinds: the named objects' state kept here) */
+	_h3s_object_destroy,
+	_h3s_object_create_containing,
+	_h3s_object_destroy_containing,
+	_h3s_object_get_health, /* (object_get_health, object_get_shield: the player's, an AI's, a named object's that is not there: -1) */
+	_h3s_object_teleport,   /* (object_teleport of the player to a cutscene flag in the structure BSP he is in) */
+	_h3s_objects_distance_to_flag, /* (objects_distance_to_flag of the player or an AI's object) */
+	_h3s_list_count,        /* (list_count (players): one) */
+	_h3s_device_group_set,  /* (device_group_set(_immediate): the group's value as the scripts set it) */
+	_h3s_device_group_get,  /* (a group's value the scripts set: known; one they never set: not known) */
 	NUMBER_OF_H3S_FUNCTIONS,
 };
 
@@ -252,6 +262,14 @@ static struct
 	{ "device_get_position", _h3s_device_get_position },
 	{ "objects_distance_to_object", _h3s_objects_distance },
 	{ "script_finished", _h3s_script_finished }, { "script_started", _h3s_script_finished },
+	{ "object_create", _h3s_object_create }, { "object_create_anew", _h3s_object_create }, { "object_destroy", _h3s_object_destroy },
+	{ "object_create_containing", _h3s_object_create_containing }, { "object_create_anew_containing", _h3s_object_create_containing },
+	{ "object_destroy_containing", _h3s_object_destroy_containing },
+	{ "object_get_health", _h3s_object_get_health }, { "object_get_shield", _h3s_object_get_health },
+	{ "object_teleport", _h3s_object_teleport }, { "objects_distance_to_flag", _h3s_objects_distance_to_flag },
+	{ "list_count", _h3s_list_count },
+	{ "device_group_set", _h3s_device_group_set }, { "device_group_set_immediate", _h3s_device_group_set },
+	{ "device_group_get", _h3s_device_group_get },
 };
 
 /* a script's steps */
@@ -274,6 +292,9 @@ enum
 	_step_won,              /* (game_won: the mission's end) */
 	_step_save,             /* (game_save: a: 1 game_save_no_timeout/immediate, 0 the safe kind) */
 	_step_device,           /* (device_set_position: a: the object name's index, b: the expression of its position) */
+	_step_object,           /* (object_create/destroy: a: the object name's index - or the _containing kinds' text expression -, b: H3S_OBJECT_*) */
+	_step_teleport,         /* (object_teleport of the player: a: the cutscene flag) */
+	_step_device_group,     /* (device_group_set: a: the group, b: the expression of its value) */
 	NUMBER_OF_STEP_KINDS,
 };
 
@@ -330,6 +351,31 @@ enum
 {
 	H3S_MAXIMUM_OBJECTIVES = 256,
 	H3S_MAXIMUM_UNKNOWN_NAMES = 96,
+	H3S_MAXIMUM_DEVICE_GROUPS = 256,
+	H3S_MAXIMUM_FLAGS = 2048,
+
+	/* (a named object's state as the scripts left it) */
+	H3S_OBJECT_AS_PLACED = 0,
+	H3S_OBJECT_CREATED,
+	H3S_OBJECT_DESTROYED,
+	/* (_step_object's b: what is done) */
+	H3S_OBJECT_DO_DESTROY = 0,
+	H3S_OBJECT_DO_CREATE,
+	H3S_OBJECT_DO_DESTROY_CONTAINING,
+	H3S_OBJECT_DO_CREATE_CONTAINING,
+};
+
+/* a named object (the scenario's Object Names, 0xA8: 0x24 each - the name,
+its kind at 0x20, its placement at 0x22 - and that placement's palette at 0,
+its flags at 4 - not automatically 1, never placed 8 -, its position at 8:
+Assembly's Halo3MCC scnr plugin) */
+struct h3s_object
+{
+	char name[32];
+	short type;
+	boolean placed;         /* (it has a placement the level places by itself) */
+	boolean has_position;
+	float position[3];
 };
 
 static struct
@@ -376,6 +422,9 @@ static struct
 		long zone_set, clock, segments, tick;
 		float device_position[H3S_MAXIMUM_DEVICES];
 		unsigned char device_known[H3S_MAXIMUM_DEVICES];
+		unsigned char object_state[H3S_MAXIMUM_DEVICES];
+		float group_value[H3S_MAXIMUM_DEVICE_GROUPS];
+		unsigned char group_known[H3S_MAXIMUM_DEVICE_GROUPS];
 		unsigned long saves_seen, reverts_seen;
 		long asked, saved, restored;
 	} checkpoint;
@@ -423,6 +472,16 @@ static struct
 	float device_position[H3S_MAXIMUM_DEVICES];
 	unsigned char device_known[H3S_MAXIMUM_DEVICES];
 	struct { char name[40]; long count; } unknown_names[H3S_MAXIMUM_UNKNOWN_NAMES];
+	/* (the scenario's named objects, what the scripts did to them, its
+	cutscene flags, the device groups' values the scripts set) */
+	struct h3s_object *objects;
+	long object_count;
+	unsigned char object_state[H3S_MAXIMUM_DEVICES];
+	float (*flags)[4];
+	long flag_count;
+	float group_value[H3S_MAXIMUM_DEVICE_GROUPS];
+	unsigned char group_known[H3S_MAXIMUM_DEVICE_GROUPS];
+	long teleports, object_changes;
 } h3s;
 
 /* ---------- private code: bytes */
@@ -1655,23 +1714,26 @@ static long squad_living(long squad);
 /* where an object expression stands: the player's (expression_is_player),
 or an AI's - (ai_get_object ai), (ai_get_unit ai): the first living actor
 of the squads the AI value names - FALSE if not known */
-static boolean expression_object_position(unsigned char const *e, real_point3d *point)
+static long expression_object_unit(unsigned char const *e)
 {
 	unsigned char const *name, *ai;
 	char const *text;
-	struct scenario *scenario = global_scenario_get();
 	long squad;
 
 	if (!e)
-		return FALSE;
+		return NONE;
 	if (expression_is_player(e, 0))
-		return player_position(point);
+	{
+		long player = local_player_get_player_index(0);
+
+		return player != NONE ? player_get(player)->unit_index : NONE;
+	}
 	if (!expression_is_group(e) || !(name = expression_at(get32(e + 0x10))))
-		return FALSE;
+		return NONE;
 	text = expression_text(name);
 	ai = expression_at(expression_next(name));
-	if ((strcmp(text, "ai_get_object") && strcmp(text, "ai_get_unit")) || !ai || (get16(ai + 6) & 0xFF) != H3S_EXPRESSION_VALUE || !scenario)
-		return FALSE;
+	if ((strcmp(text, "ai_get_object") && strcmp(text, "ai_get_unit")) || !ai || (get16(ai + 6) & 0xFF) != H3S_EXPRESSION_VALUE)
+		return NONE;
 	for (squad = 0; squad < h3s.squad_count; squad++)
 	{
 		struct h3s_squad const *q = &h3s.squads[squad];
@@ -1690,11 +1752,62 @@ static boolean expression_object_position(unsigned char const *e, real_point3d *
 			{
 				continue;
 			}
-			object_get_origin(actor->meta.unit_index, point);
-			return TRUE;
+			return actor->meta.unit_index;
 		}
 	}
-	return FALSE;
+	return NONE;
+}
+
+static boolean expression_object_position(unsigned char const *e, real_point3d *point)
+{
+	long unit;
+
+	if (e && expression_is_player(e, 0))
+		return player_position(point);
+	if ((unit = expression_object_unit(e)) == NONE)
+		return FALSE;
+	object_get_origin(unit, point);
+	return TRUE;
+}
+
+/* (an expression's value that names an object or a flag: its index - NONE if not a value) */
+static long expression_index(unsigned char const *e)
+{
+	if (!e || (get16(e + 6) & 0xFF) != H3S_EXPRESSION_VALUE)
+		return NONE;
+	return (long)(short)(get32(e + 0x10) & 0xFFFF);
+}
+
+/* (device_get_position of a device the scripts never set: a door that opens
+as one comes near it, a switch the player uses - this engine does not make
+Halo 3's named devices, so its position is the player's being at its
+placement: within 5 world units of a machine, 2.5 of a control; FALSE when
+it has no placement here. HALO_H3_DEVICE_NEAR=0: not known, as before) */
+static boolean device_near_position(long name, float *value)
+{
+	struct h3s_object const *o;
+	real_point3d here;
+	float dx, dy, dz, reach;
+
+	if (name < 0 || name >= h3s.object_count || (getenv("HALO_H3_DEVICE_NEAR") && !atoi(getenv("HALO_H3_DEVICE_NEAR"))))
+		return FALSE;
+	o = &h3s.objects[name];
+	if (!o->has_position || (o->type != 7 && o->type != 8) || !player_position(&here))
+		return FALSE;
+	reach = o->type == 8 ? 2.5f : 5.0f;
+	dx = here.x - o->position[0], dy = here.y - o->position[1], dz = here.z - o->position[2];
+	*value = dx * dx + dy * dy + dz * dz < reach * reach ? 1.0f : 0.0f;
+	return TRUE;
+}
+
+/* (a named object there now: as the scripts left it, else as the level places it) */
+static boolean object_there(long name)
+{
+	if (name < 0 || name >= h3s.object_count)
+		return TRUE;
+	if (h3s.object_state[name] == H3S_OBJECT_AS_PLACED)
+		return h3s.objects[name].placed;
+	return h3s.object_state[name] == H3S_OBJECT_CREATED;
 }
 
 static boolean evaluate(unsigned long datum, float *value, int depth)
@@ -1909,9 +2022,64 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		unsigned char const *device = expression_at(argument);
 		unsigned long name = device ? get32(device + 0x10) & 0xFFFF : 0xFFFF;
 
-		if (!device || (get16(device + 6) & 0xFF) != H3S_EXPRESSION_VALUE || name >= H3S_MAXIMUM_DEVICES || !h3s.device_known[name])
+		if (!device || (get16(device + 6) & 0xFF) != H3S_EXPRESSION_VALUE || name >= H3S_MAXIMUM_DEVICES)
 			return FALSE;
+		if (!h3s.device_known[name])
+			return device_near_position((long)name, value);
 		*value = h3s.device_position[name];
+		return TRUE;
+	}
+	case _h3s_object_get_health:
+	{
+		/* (the player's or an AI's unit: its own; a named object not there -
+		never created, or destroyed -: -1, as Halo 3 answers for an object that
+		does not exist (H3EK's hs_doc); one there: not known - this engine does
+		not make Halo 3's named objects) */
+		unsigned char const *object = expression_at(argument);
+		unsigned char const *name = expression_at(get32(e + 0x10));
+		long unit = expression_object_unit(object), index = expression_index(object);
+		struct object_datum *o;
+
+		if (unit != NONE && (o = object_try_and_get(unit)) != NULL)
+		{
+			boolean shield = name && !strcmp(expression_text(name), "object_get_shield");
+
+			*value = TEST_FLAG(o->object.damage_flags, _object_dead_bit) ? 0.0f : shield ? o->object.shield_vitality : o->object.body_vitality;
+			return TRUE;
+		}
+		if (index == NONE || index >= h3s.object_count || object_there(index))
+			return FALSE;
+		*value = -1.0f;
+		return TRUE;
+	}
+	case _h3s_objects_distance_to_flag:
+	{
+		unsigned char const *first = expression_at(argument);
+		long flag = first ? expression_index(expression_at(expression_next(first))) : NONE;
+		real_point3d p;
+
+		if (flag < 0 || flag >= h3s.flag_count || !expression_object_position(first, &p))
+			return FALSE;
+		*value = (float)sqrt((p.x - h3s.flags[flag][0]) * (p.x - h3s.flags[flag][0]) + (p.y - h3s.flags[flag][1]) * (p.y - h3s.flags[flag][1]) +
+			(p.z - h3s.flags[flag][2]) * (p.z - h3s.flags[flag][2]));
+		return TRUE;
+	}
+	case _h3s_list_count:
+	{
+		unsigned char const *list = expression_at(argument);
+
+		if (!list || !expression_is_player(list, 0))
+			return FALSE;
+		*value = 1.0f;
+		return TRUE;
+	}
+	case _h3s_device_group_get:
+	{
+		long group = expression_index(expression_at(argument));
+
+		if (group < 0 || group >= H3S_MAXIMUM_DEVICE_GROUPS || !h3s.group_known[group])
+			return FALSE;
+		*value = h3s.group_value[group];
 		return TRUE;
 	}
 	case _h3s_unit_in_vehicle:
@@ -2248,6 +2416,47 @@ static void flatten(unsigned long datum, int depth)
 			step_add(_step_device, (long)(get32(device + 0x10) & 0xFFFF), (long)expression_next(device));
 		break;
 	}
+	case _h3s_object_create:
+	case _h3s_object_destroy:
+	{
+		long index = expression_index(expression_at(argument));
+
+		if (index >= 0 && index < h3s.object_count)
+			step_add(_step_object, index, function == _h3s_object_create ? H3S_OBJECT_DO_CREATE : H3S_OBJECT_DO_DESTROY);
+		break;
+	}
+	case _h3s_object_create_containing:
+	case _h3s_object_destroy_containing:
+		if (expression_at(argument))
+			step_add(_step_object, (long)argument, function == _h3s_object_create_containing ? H3S_OBJECT_DO_CREATE_CONTAINING :
+				H3S_OBJECT_DO_DESTROY_CONTAINING);
+		break;
+	case _h3s_object_teleport:
+	{
+		/* (the player only - (player0), (unit (player0)): the other players'
+		are co-op's, and other objects are not made here) */
+		unsigned char const *object = expression_at(argument);
+		long flag = object ? expression_index(expression_at(expression_next(object))) : NONE;
+		unsigned char const *name = object && expression_is_group(object) ? expression_at(get32(object + 0x10)) : NULL;
+		long script = object ? expression_script(object) : NONE;
+		boolean player0 = script != NONE ? expression_is_player(object, 0) :
+			name && !strcmp(expression_text(name), "unit") && expression_is_player(object, 0) &&
+			expression_script(expression_at(expression_next(name))) != NONE;
+
+		if (player0 && flag >= 0 && flag < h3s.flag_count)
+			step_add(_step_teleport, flag, 0);
+		break;
+	}
+	case _h3s_device_group_set:
+	{
+		unsigned char const *device = expression_at(argument);
+		unsigned char const *group = device ? expression_at(expression_next(device)) : NULL;
+		long index = expression_index(group);
+
+		if (index >= 0 && index < H3S_MAXIMUM_DEVICE_GROUPS && expression_at(expression_next(group)))
+			step_add(_step_device_group, index, (long)expression_next(group));
+		break;
+	}
 	case _h3s_game_save:
 	{
 		unsigned char const *name = expression_at(get32(e + 0x10));
@@ -2575,6 +2784,67 @@ static void zone_set_switch(long zone_set, char const *who)
 }
 
 /* a script's thread run until it waits or ends */
+/* (object_create/destroy and their _containing kinds) the named objects' state */
+static void object_step(long a, long b, char const *who)
+{
+	long i, changed = 0;
+
+	if (b == H3S_OBJECT_DO_CREATE || b == H3S_OBJECT_DO_DESTROY)
+	{
+		if (a >= 0 && a < h3s.object_count)
+			h3s.object_state[a] = b == H3S_OBJECT_DO_CREATE ? H3S_OBJECT_CREATED : H3S_OBJECT_DESTROYED, changed = 1;
+	}
+	else
+	{
+		unsigned char const *text = expression_at((unsigned long)a);
+		char const *part = text ? expression_text(text) : "";
+
+		for (i = 0; part[0] && i < h3s.object_count; i++)
+		{
+			if (strstr(h3s.objects[i].name, part))
+			{
+				h3s.object_state[i] = b == H3S_OBJECT_DO_CREATE_CONTAINING ? H3S_OBJECT_CREATED : H3S_OBJECT_DESTROYED;
+				changed++;
+			}
+		}
+	}
+	h3s.object_changes += changed;
+	if (h3s.log && changed)
+		platform_log("h3 campaign: %s: %ld named objects %s", who, changed, b == H3S_OBJECT_DO_CREATE || b == H3S_OBJECT_DO_CREATE_CONTAINING ?
+			"created" : "destroyed");
+}
+
+/* (object_teleport of the player) to the cutscene flag, facing its way,
+when the flag is in the structure BSP made now (an insertion point's,
+after a cutscene: a flag in another BSP waits for the harness or the
+player - he is not put outside the level). HALO_H3_TELEPORT=0: none */
+static void h3s_player_teleport(long flag, char const *who)
+{
+	long player = local_player_get_player_index(0);
+	long unit = player != NONE ? player_get(player)->unit_index : NONE;
+	float p[3];
+	long bsp;
+	real_point3d place;
+	real_vector3d forward, up;
+
+	if (flag < 0 || flag >= h3s.flag_count || unit == NONE || (getenv("HALO_H3_TELEPORT") && !atoi(getenv("HALO_H3_TELEPORT"))))
+		return;
+	p[0] = h3s.flags[flag][0], p[1] = h3s.flags[flag][1], p[2] = h3s.flags[flag][2];
+	bsp = h3_level_point_bsp(p, 0xFFFFFFFFUL);
+	if (bsp == NONE || bsp != h3_level_made_bsp())
+	{
+		run_event("teleport", "%s: the flag (%.1f %.1f %.1f) is in structure BSP %ld, not the one made (%ld): the player stays", who,
+			p[0], p[1], p[2], bsp, h3_level_made_bsp());
+		return;
+	}
+	place.x = p[0], place.y = p[1], place.z = p[2] + 0.1f;
+	forward.i = (float)cos(h3s.flags[flag][3]), forward.j = (float)sin(h3s.flags[flag][3]), forward.k = 0.0f;
+	up.i = 0.0f, up.j = 0.0f, up.k = 1.0f;
+	object_set_position(unit, &place, &forward, &up);
+	h3s.teleports++;
+	run_event("teleport", "%s: the player to the flag at %.1f %.1f %.1f", who, p[0], p[1], p[2]);
+}
+
 static void script_run(long script, long tick)
 {
 	struct h3s_script *s = &h3s.scripts[script];
@@ -2721,6 +2991,22 @@ static void script_run(long script, long tick)
 			{
 				h3s.device_position[step->a] = value;
 				h3s.device_known[step->a] = TRUE;
+			}
+			s->pc++;
+			break;
+		case _step_object:
+			object_step(step->a, step->b, s->name);
+			s->pc++;
+			break;
+		case _step_teleport:
+			h3s_player_teleport(step->a, s->name);
+			s->pc++;
+			break;
+		case _step_device_group:
+			if (step->a >= 0 && step->a < H3S_MAXIMUM_DEVICE_GROUPS && evaluate((unsigned long)step->b, &value, 0))
+			{
+				h3s.group_value[step->a] = value;
+				h3s.group_known[step->a] = TRUE;
 			}
 			s->pc++;
 			break;
@@ -2975,6 +3261,9 @@ static void checkpoint_take(void)
 	h3s.checkpoint.tick = (long)game_time_get();
 	memcpy(h3s.checkpoint.device_position, h3s.device_position, sizeof(h3s.device_position));
 	memcpy(h3s.checkpoint.device_known, h3s.device_known, sizeof(h3s.device_known));
+	memcpy(h3s.checkpoint.object_state, h3s.object_state, sizeof(h3s.object_state));
+	memcpy(h3s.checkpoint.group_value, h3s.group_value, sizeof(h3s.group_value));
+	memcpy(h3s.checkpoint.group_known, h3s.group_known, sizeof(h3s.group_known));
 	h3s.checkpoint.taken = TRUE;
 	h3s.checkpoint.saved++;
 	run_event("save", "checkpoint saved (game tick %ld, %ld beats)", h3s.checkpoint.tick, h3s.beats);
@@ -3005,6 +3294,9 @@ static boolean checkpoint_restore(void)
 	h3s.clock = h3s.checkpoint.clock;
 	memcpy(h3s.device_position, h3s.checkpoint.device_position, sizeof(h3s.device_position));
 	memcpy(h3s.device_known, h3s.checkpoint.device_known, sizeof(h3s.device_known));
+	memcpy(h3s.object_state, h3s.checkpoint.object_state, sizeof(h3s.object_state));
+	memcpy(h3s.group_value, h3s.checkpoint.group_value, sizeof(h3s.group_value));
+	memcpy(h3s.group_known, h3s.checkpoint.group_known, sizeof(h3s.group_known));
 	h3s.outside_checks = 0;
 	h3s.checkpoint.restored++;
 	run_event("revert", "back to the checkpoint of game tick %ld: the scripts as they were then", h3s.checkpoint.tick);
@@ -3116,6 +3408,77 @@ static void totals_gather(void)
 
 /* ---------- public code */
 
+/* ---------- private code: the scenario's named objects and cutscene flags */
+
+static void objects_gather(struct h3_cache *cache, unsigned long scenario)
+{
+	/* (each kind's placements: Object Names' kind -> its block, element size) */
+	static struct { short type; unsigned long block, size; } const kinds[] = {
+		{ 0, 0xCC, 0x74 }, { 1, 0xE4, 0xA8 }, { 2, 0x114, 0xA8 }, { 3, 0xFC, 0x8C }, { 4, 0x150, 0x78 },
+		{ 6, 0xB4, 0xB4 }, { 7, 0x138, 0x88 }, { 8, 0x168, 0x78 }, { 9, 0x180, 0x70 }, { 10, 0x5BC, 0xB0 },
+		{ 12, 0x198, 0x84 }, { 13, 0x1B0, 0x54 },
+	};
+	long count, i, placed = 0, positioned = 0;
+	unsigned long elements;
+
+	if (h3_cache_block(cache, scenario + 0xA8, 0x24, &count, &elements) && count > 0 &&
+		(h3s.objects = calloc((size_t)(count < H3S_MAXIMUM_DEVICES ? count : H3S_MAXIMUM_DEVICES), sizeof(*h3s.objects))) != NULL)
+	{
+		h3s.object_count = count < H3S_MAXIMUM_DEVICES ? count : H3S_MAXIMUM_DEVICES;
+		for (i = 0; i < h3s.object_count; i++)
+		{
+			unsigned char const *n = h3_cache_at(cache, elements + 0x24 * (unsigned long)i, 0x24);
+			struct h3s_object *o = &h3s.objects[i];
+			short placement;
+			unsigned k;
+
+			if (!n)
+				continue;
+			memcpy(o->name, n, 31);
+			o->type = (short)get16(n + 0x20);
+			placement = (short)get16(n + 0x22);
+			for (k = 0; k < sizeof(kinds) / sizeof(kinds[0]); k++)
+			{
+				long placement_count;
+				unsigned long placements;
+				unsigned char const *e;
+
+				if (kinds[k].type != o->type || placement < 0 ||
+					!h3_cache_block(cache, scenario + kinds[k].block, kinds[k].size, &placement_count, &placements) ||
+					placement >= placement_count || !(e = h3_cache_at(cache, placements + kinds[k].size * (unsigned long)placement, 0x14)))
+				{
+					continue;
+				}
+				o->has_position = TRUE;
+				o->position[0] = getf(e + 8);
+				o->position[1] = getf(e + 12);
+				o->position[2] = getf(e + 16);
+				o->placed = (get32(e + 4) & 0x9) == 0;
+				positioned++;
+				placed += o->placed;
+			}
+		}
+	}
+	if (h3_cache_block(cache, scenario + 0x428, 0x1C, &count, &elements) && count > 0 &&
+		(h3s.flags = calloc((size_t)(count < H3S_MAXIMUM_FLAGS ? count : H3S_MAXIMUM_FLAGS), sizeof(*h3s.flags))) != NULL)
+	{
+		h3s.flag_count = count < H3S_MAXIMUM_FLAGS ? count : H3S_MAXIMUM_FLAGS;
+		for (i = 0; i < h3s.flag_count; i++)
+		{
+			unsigned char const *f = h3_cache_at(cache, elements + 0x1C * (unsigned long)i, 0x1C);
+
+			if (!f)
+				continue;
+			h3s.flags[i][0] = getf(f + 4);
+			h3s.flags[i][1] = getf(f + 8);
+			h3s.flags[i][2] = getf(f + 12);
+			h3s.flags[i][3] = getf(f + 0x10);
+		}
+	}
+	platform_log("h3 campaign: %ld named objects (%ld with a placement, %ld of those placed by the level), %ld cutscene flags",
+		h3s.object_count, positioned, placed, h3s.flag_count);
+}
+
 void h3_campaign_clear(void)
 {
 	h3cin_clear();
@@ -3129,6 +3492,8 @@ void h3_campaign_clear(void)
 	free(h3s.squads);
 	free(h3s.steps);
 	free(h3s.places);
+	free(h3s.objects);
+	free(h3s.flags);
 	memset(&h3s, 0, sizeof(h3s));
 }
 
@@ -3228,6 +3593,12 @@ void h3_campaign_gather(
 			o->left[2] = o->up[0] * o->forward[1] - o->up[1] * o->forward[0];
 		}
 	}
+	/* the named objects and their placements, the cutscene flags (Halo 3's
+	layout, not ODST's: Assembly's Halo3MCC scnr plugin - Object Names 0xA8,
+	the placements' blocks by kind, Cutscene Flags 0x428: 0x1C each, the name,
+	the position at 4, the facing at 0x10) */
+	if (!h3s_odst)
+		objects_gather(cache, scenario);
 	/* the zone sets and the volumes that switch to them (0x270, 8 each: the
 	trigger volume at 4, the set it switches to at 6 - NONE: it only readies one) */
 	if (h3_cache_block(cache, scenario + H3S_AT(H3S_SCNR_ZONE_SETS), H3S_ZONE_SET_SIZE, &count, &elements) && count > 0)
@@ -3639,6 +4010,34 @@ static long wait_volume(unsigned long datum, unsigned char const *walked, int de
 	for (; argument != 0xFFFFFFFFUL && expression_at(argument); argument = expression_next(expression_at(argument)))
 	{
 		long found = wait_volume(argument, walked, depth + 1);
+
+		if (found != NONE)
+			return found;
+	}
+	return NONE;
+}
+
+/* (the harness) a device a waiting script tests the position of, which the
+scripts never set and which has a placement: the door or switch to go to */
+static long wait_device(unsigned long datum, unsigned char const *walked, int depth)
+{
+	unsigned char const *e = expression_at(datum);
+	unsigned long argument;
+	short function;
+
+	if (!e || depth > 12 || !expression_is_group(e))
+		return NONE;
+	function = group_function(e, &argument);
+	if (function == _h3s_device_get_position)
+	{
+		long index = expression_index(expression_at(argument));
+
+		return index >= 0 && index < h3s.object_count && !h3s.device_known[index] && h3s.objects[index].has_position &&
+			(h3s.objects[index].type == 7 || h3s.objects[index].type == 8) && !walked[index] ? index : NONE;
+	}
+	for (; argument != 0xFFFFFFFFUL && expression_at(argument); argument = expression_next(expression_at(argument)))
+	{
+		long found = wait_device(argument, walked, depth + 1);
 
 		if (found != NONE)
 			return found;
@@ -4223,6 +4622,47 @@ static void run_update(void)
 			h3r.visited[best] = TRUE;
 			snprintf(why, sizeof(why), "which %s waits for", h3s.scripts[by].name);
 			run_move(unit, best, why);
+			return;
+		}
+	}
+	/* 2b: a door or switch a waiting script tests (device_get_position of a
+	device the scripts never set): the player stood at it, if it is in the
+	structure BSP made now. HALO_H3_RUN_DEVICES=0: not */
+	if (!(getenv("HALO_H3_RUN_DEVICES") && !atoi(getenv("HALO_H3_RUN_DEVICES"))))
+	{
+		static unsigned char walked[H3S_MAXIMUM_DEVICES];
+		static long walked_for = -1;
+
+		if (walked_for != h3s.segments)
+			memset(walked, 0, sizeof(walked)), walked_for = h3s.segments;
+		for (i = 0; i < h3s.script_count; i++)
+		{
+			struct h3s_script const *t = &h3s.scripts[i];
+			long device;
+			float p[3];
+
+			if (!t->running || t->pc < 0 || t->pc >= h3s.step_count || h3s.steps[t->pc].kind != _step_wait || t->waiting_since == NONE ||
+				!run_thread_counts(t) || h3s.clock - t->waiting_since < 150)
+				continue;
+			device = wait_device((unsigned long)h3s.steps[t->pc].a, walked, 0);
+			if (device == NONE)
+				continue;
+			walked[device] = TRUE;
+			memcpy(p, h3s.objects[device].position, sizeof(p));
+			if (h3_level_point_bsp(p, 0xFFFFFFFFUL) != h3_level_made_bsp())
+			{
+				run_event("move", "%s (which %s waits for) is not in the structure BSP made now: not gone to", h3s.objects[device].name, t->name);
+				continue;
+			}
+			{
+				real_point3d place;
+
+				place.x = p[0], place.y = p[1], place.z = p[2] + 0.3f;
+				object_set_position(unit, &place, NULL, NULL);
+				h3r.moves++;
+				h3r.last_move = h3s.clock;
+				run_event("move", "the player to %s (%.1f %.1f %.1f), the device %s waits for", h3s.objects[device].name, p[0], p[1], p[2], t->name);
+			}
 			return;
 		}
 	}
