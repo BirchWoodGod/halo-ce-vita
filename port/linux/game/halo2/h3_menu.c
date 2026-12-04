@@ -1127,7 +1127,7 @@ static struct
 } h3m_actors;
 
 /* The lobbies' lights: the scenario's light placements (scnr 0x1D0, 0x8C each: palette index 0,
-position 8, yaw pitch roll 0x14; palette 0x1DC, 0x30 each, a ligh) - levels\ui\mainmenu\
+position 8, yaw pitch roll 0x14; palette 0x1DC, 0x10 each (round 7: read as 0x30 before - the wrong tags past the first), a ligh) - levels\ui\mainmenu\
 lights\custom_games, campaign, editor, theater, appearance: spot lights (ligh type 1 at 4,
 range 8, cone 0x14, intensity function 0x4C: its constant, or the middle of its two values)
 aimed at each lobby's characters, 10..30 strong, white (the colour function's colours are
@@ -1165,7 +1165,7 @@ static void lights_read(struct h3m_raw *raw)
 		if (!raw_at(raw, raw_v2f(raw, be32(block + 4)) + 0x8C * (unsigned long)i, sizeof(placement), placement))
 			break;
 		index = (short)be16(placement);
-		if (index < 0 || index >= palette_count || !raw_at(raw, raw_v2f(raw, be32(palette + 4)) + 0x30 * (unsigned long)index, sizeof(entry), entry))
+		if (index < 0 || index >= palette_count || !raw_at(raw, raw_v2f(raw, be32(palette + 4)) + 0x10 * (unsigned long)index, sizeof(entry), entry))
 			continue;
 		datum = be32(entry + 0xC);
 		if (datum == 0xFFFFFFFFUL || (long)(datum & 0xFFFF) >= raw->tag_count)
