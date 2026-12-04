@@ -300,6 +300,9 @@ struct geometry
 
 /* a mesh decoded: positions, texture coordinates, packed normal, binormal
 and tangent, lightmap coordinates; its triangles as a list; its parts */
+/* (a cloud's light over its map: haze_grid's cells a side) */
+enum { HAZE_GRID = 64 };
+
 struct section
 {
 	long vertex_count;
@@ -414,6 +417,8 @@ struct bitmap
 	double haze_sum[7];          /* (hazed) its sky vertices' extinction, inscatter (linear), and their count */
 	boolean cloud;               /* (hazed, mode 5) a sky's cloud held as it is: drawn by its vertices' colours through the atmosphere if they have them (haze_coloured), else brightened as before (sky_haze_write) */
 	boolean haze_coloured;       /* (hazed) its sky vertices have colours: haze_sum's extinction is times them */
+	float *haze_grid;            /* (a coloured cloud, menu_rule HALO_H3_CLOUD_TEXEL_LIGHT) its vertices' extinction x colour and inscatter
+	                                spread over its map, HAZE_GRID x HAZE_GRID cells of 7 (extinction 3, inscatter 3, weight) */
 	boolean native;              /* (HALO_H3_NATIVE_BITMAPS) its pixels read from the map where they are used, nothing made or kept at the make (native_bitmap_read) */
 	boolean native_stats;        /* (native) read at the make for its means and alpha alone (bitmap_needs_stats) */
 	boolean stats_known;         /* (native_stats) read: its means and stats_alpha as the whole make has them */
@@ -9724,18 +9729,111 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 			extinction, plus the inscatter) times the exposure; an added cloud
 			takes no inscatter, its colour by its alpha; a mask's albedo white) */
 			float exposure = sky_exposure_of(build);
+			long filled = 0, cells = 0;
 
+			/* (its light cell by cell, haze_grid: the cells no triangle covers took
+			their neighbours' (passes), the rest the layer's mean; each texel its
+			cells' bilinear mix) */
+			if (b->haze_grid)
+			{
+				float *grid = b->haze_grid, *next = malloc(sizeof(float) * HAZE_GRID * HAZE_GRID * 7);
+				long pass, c, x, y;
+
+				for (c = 0; c < HAZE_GRID * HAZE_GRID; c++)
+				{
+					if (grid[7 * c + 6] > 0.0f)
+					{
+						for (k = 0; k < 6; k++)
+							grid[7 * c + k] /= grid[7 * c + 6];
+						grid[7 * c + 6] = 1.0f;
+						cells++;
+					}
+				}
+				for (pass = 0; next && pass < 8; pass++)
+				{
+					memcpy(next, grid, sizeof(float) * HAZE_GRID * HAZE_GRID * 7);
+					for (y = 0; y < HAZE_GRID; y++)
+						for (x = 0; x < HAZE_GRID; x++)
+						{
+							float sum[6] = { 0, 0, 0, 0, 0, 0 }, w = 0.0f;
+							long dx, dy;
+
+							if (grid[7 * (y * HAZE_GRID + x) + 6] > 0.0f)
+								continue;
+							for (dy = -1; dy <= 1; dy++)
+								for (dx = -1; dx <= 1; dx++)
+								{
+									float const *o = grid + 7 * (((y + dy + HAZE_GRID) % HAZE_GRID) * HAZE_GRID + (x + dx + HAZE_GRID) % HAZE_GRID);
+
+									if (o[6] > 0.0f)
+									{
+										for (k = 0; k < 6; k++)
+											sum[k] += o[k];
+										w += 1.0f;
+									}
+								}
+							if (w > 0.0f)
+							{
+								for (k = 0; k < 6; k++)
+									next[7 * (y * HAZE_GRID + x) + k] = sum[k] / w;
+								next[7 * (y * HAZE_GRID + x) + 6] = 1.0f;
+							}
+						}
+					memcpy(grid, next, sizeof(float) * HAZE_GRID * HAZE_GRID * 7);
+				}
+				free(next);
+				for (c = 0; c < HAZE_GRID * HAZE_GRID; c++)
+				{
+					if (grid[7 * c + 6] <= 0.0f)
+					{
+						for (k = 0; k < 3; k++)
+						{
+							grid[7 * c + k] = extinction[k];
+							grid[7 * c + 3 + k] = inscatter[k] / (exposure > 0.0f ? exposure : 1.0f);
+						}
+					}
+					else
+						filled++;
+				}
+				platform_log("h3 level: %s: its light by its map's cells (%ld of %d covered, %ld filled)", b->path, cells,
+					HAZE_GRID * HAZE_GRID, filled);
+			}
 			for (j = 0; j < n; j++)
 			{
+				float cell_extinction[3], cell_inscatter[3];
+
+				if (b->haze_grid)
+				{
+					float gx = ((float)(j % b->made_width) + 0.5f) * HAZE_GRID / b->made_width - 0.5f;
+					float gy = ((float)(j / b->made_width) + 0.5f) * HAZE_GRID / b->made_height - 0.5f;
+					long ix = (long)floorf(gx), iy = (long)floorf(gy);
+					float fx = gx - ix, fy = gy - iy;
+					float const *c00 = b->haze_grid + 7 * (((iy + HAZE_GRID) % HAZE_GRID) * HAZE_GRID + (ix + HAZE_GRID) % HAZE_GRID);
+					float const *c10 = b->haze_grid + 7 * (((iy + HAZE_GRID) % HAZE_GRID) * HAZE_GRID + (ix + 1 + HAZE_GRID) % HAZE_GRID);
+					float const *c01 = b->haze_grid + 7 * (((iy + 1 + HAZE_GRID) % HAZE_GRID) * HAZE_GRID + (ix + HAZE_GRID) % HAZE_GRID);
+					float const *c11 = b->haze_grid + 7 * (((iy + 1 + HAZE_GRID) % HAZE_GRID) * HAZE_GRID + (ix + 1 + HAZE_GRID) % HAZE_GRID);
+
+					for (k = 0; k < 3; k++)
+					{
+						cell_extinction[k] = (c00[k] * (1 - fx) + c10[k] * fx) * (1 - fy) + (c01[k] * (1 - fx) + c11[k] * fx) * fy;
+						cell_inscatter[k] = ((c00[3 + k] * (1 - fx) + c10[3 + k] * fx) * (1 - fy) + (c01[3 + k] * (1 - fx) + c11[3 + k] * fx) * fy) *
+							exposure;
+					}
+				}
+				else
+				{
+					memcpy(cell_extinction, extinction, sizeof(cell_extinction));
+					memcpy(cell_inscatter, inscatter, sizeof(cell_inscatter));
+				}
 				for (k = 0; k < 3; k++)
 				{
 					float light = b->white ? 1.0f : b->held_rgba[4 * j + k] / 255.0f;
-					float v = light * light * extinction[k] * exposure;
+					float v = light * light * cell_extinction[k] * exposure;
 
 					if (b->additive)
 						v *= b->held_rgba[4 * j + 3] / 255.0f;
 					else
-						v += inscatter[k];
+						v += cell_inscatter[k];
 					v = sqrtf(v);
 					b->held_rgba[4 * j + k] = (unsigned char)(v > 1.0f ? 255.0f : v * 255.0f + 0.5f);
 				}
@@ -9767,6 +9865,8 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 		free(made);
 		free(b->held_rgba);
 		b->held_rgba = NULL;
+		free(b->haze_grid);
+		b->haze_grid = NULL;
 	}
 }
 
@@ -12939,6 +13039,46 @@ H3_ALIGN static boolean menu_rule(struct build const *build, char const *setting
 
 /* the sky: its model's meshes as level geometry, in cluster, scaled about
 the level's middle to inside the far clip (HALO_H3_SKY_SCALE) */
+/* a cloud's triangle's vertices' light (extinction x colour, inscatter: 6 values a vertex)
+spread into its map's grid of cells by where the triangle lies on the map (its texture
+coordinates, wrapped) - each cell the values at its middle, weighted */
+H3_ALIGN static void haze_grid_triangle(float *grid, float const *uv0, float const *uv1, float const *uv2, float const *l0, float const *l1,
+	float const *l2)
+{
+	float u[3] = { uv0[0] * HAZE_GRID, uv1[0] * HAZE_GRID, uv2[0] * HAZE_GRID };
+	float v[3] = { uv0[1] * HAZE_GRID, uv1[1] * HAZE_GRID, uv2[1] * HAZE_GRID };
+	float area = (u[1] - u[0]) * (v[2] - v[0]) - (u[2] - u[0]) * (v[1] - v[0]);
+	long x0, x1, y0, y1, x, y;
+
+	if (fabsf(area) < 1e-6f)
+		return;
+	x0 = (long)floorf(fminf(u[0], fminf(u[1], u[2])));
+	x1 = (long)ceilf(fmaxf(u[0], fmaxf(u[1], u[2])));
+	y0 = (long)floorf(fminf(v[0], fminf(v[1], v[2])));
+	y1 = (long)ceilf(fmaxf(v[0], fmaxf(v[1], v[2])));
+	if (x1 - x0 > 4 * HAZE_GRID || y1 - y0 > 4 * HAZE_GRID)
+		return;
+	for (y = y0; y <= y1; y++)
+	{
+		for (x = x0; x <= x1; x++)
+		{
+			float px = x + 0.5f, py = y + 0.5f;
+			float a = ((u[1] - px) * (v[2] - py) - (u[2] - px) * (v[1] - py)) / area;
+			float b = ((u[2] - px) * (v[0] - py) - (u[0] - px) * (v[2] - py)) / area;
+			float c = 1.0f - a - b;
+			float *cell;
+			int k;
+
+			if (a < -0.01f || b < -0.01f || c < -0.01f)
+				continue;
+			cell = grid + 7 * (((y % HAZE_GRID + HAZE_GRID) % HAZE_GRID) * HAZE_GRID + (x % HAZE_GRID + HAZE_GRID) % HAZE_GRID);
+			for (k = 0; k < 6; k++)
+				cell[k] += a * l0[k] + b * l1[k] + c * l2[k];
+			cell[6] += 1.0f;
+		}
+	}
+}
+
 H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bounds)
 {
 	struct h3_cache *cache = build->cache;
@@ -13092,6 +13232,41 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 						hb->haze_sum[3 + k] += inscatter[k];
 					}
 					hb->haze_sum[6] += 1.0;
+				}
+				/* (a coloured cloud's light over its map, cell by cell: its vertices'
+				colours are its light - one mean for a whole layer drew the storm and
+				the cloud wrap one colour. The main menu's rule, menu_rule:
+				HALO_H3_CLOUD_TEXEL_LIGHT) */
+				if (hb->cloud && s.colours && s.coordinates && menu_rule(build, "HALO_H3_CLOUD_TEXEL_LIGHT") &&
+					(hb->haze_grid || (hb->haze_grid = calloc(HAZE_GRID * HAZE_GRID * 7, sizeof(float))) != NULL))
+				{
+					long first = s.parts[p].first, count = s.parts[p].count;
+
+					for (t = 0; t + 2 < count; t += s.parts[p].type == 5 ? 1 : 3)
+					{
+						long tri[3], q;
+						float light[3][6];
+
+						tri[0] = s.indices[first + t];
+						tri[1] = s.indices[first + t + 1];
+						tri[2] = s.indices[first + t + 2];
+						if (tri[0] == tri[1] || tri[1] == tri[2] || tri[0] == tri[2])
+							continue;
+						for (q = 0; q < 3; q++)
+						{
+							float extinction[3], inscatter[3];
+							int k;
+
+							atmosphere_scatter(&build->atmosphere_sky, build->view_point, s.positions + 3 * tri[q], extinction, inscatter);
+							for (k = 0; k < 3; k++)
+							{
+								light[q][k] = extinction[k] * s.colours[3 * tri[q] + k];
+								light[q][3 + k] = inscatter[k];
+							}
+						}
+						haze_grid_triangle(hb->haze_grid, s.coordinates + 2 * tri[0], s.coordinates + 2 * tri[1], s.coordinates + 2 * tri[2],
+							light[0], light[1], light[2]);
+					}
 				}
 			}
 		}

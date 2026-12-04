@@ -2208,6 +2208,28 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen)
 			continue;
 		else if (!string_text(screen, t->value, text, H3M_TEXT))
 			continue;
+		/* (a settings pane's tab labels - settings, headquarters, the in-game ones - have no
+		bounds of their own: Halo 3 places them by the start menu's top_menu list. Drawn in
+		the pane's tabs, settings_tab's and hq_tab's places; the game's tabs (campaign, film,
+		editor, multiplayer: in a game alone) left out - before, all were drawn at the
+		pane's corner, one over another) */
+		if (which >= _h3m_screen_settings && which < _h3m_screen_settings + H3M_PANES && t->bounds[2] <= t->bounds[0] &&
+			t->bounds[3] <= t->bounds[1])
+		{
+			short tab[4];
+			boolean settings = !strcmp(t->name, "settings");
+
+			if (!settings && strcmp(t->name, "top_menu_display_item0"))
+				continue;
+			tab[0] = (short)(screen->origin[0] + 10);
+			tab[1] = (short)(screen->origin[1] + (settings ? 20 : 725));
+			tab[2] = (short)(screen->origin[0] + 44);
+			tab[3] = (short)(screen->origin[1] + (settings ? 300 : 950));
+			widget_state(t->animation, FALSE, animation, offset);
+			text_color(t, animation, argb);
+			text_draw(text, tab, offset, argb, t->flags | FLAG(18), t->font);
+			continue;
+		}
 		/* (a screen's own widgets are never focused: their ambient the unfocused one) */
 		widget_state(t->animation, FALSE, animation, offset);
 		text_color(t, animation, argb);
@@ -2363,9 +2385,21 @@ static void screen_draw(short which)
 			screen_blur_draw(b, (float)b->bounds[0] + offset[1], (float)b->bounds[1] + offset[0]);
 		if (b->shader)
 			continue;
-		/* (tests: HALO_H3_BLUR_TINT=0 - a screen blur's widget its blur alone, its bitmap not drawn over it) */
-		if ((b->flags & FLAG(4)) && getenv("HALO_H3_BLUR_TINT") && !atoi(getenv("HALO_H3_BLUR_TINT")))
-			continue;
+		/* (a screen blur's widget: its bitmap over the blur at HALO_H3_BLUR_TINT of its alpha
+		(0.5; 1 as before, 0 the blur alone). Its bitmap is black_25 (decoded 75% black)
+		over a darkening of the same: the main menu's channel and the start menu's frame
+		came out near black boxes; whether Halo 3 draws such a widget's bitmap at all is not
+		known - a STAND-IN) */
+		if (b->flags & FLAG(4))
+		{
+			static float tint = -1.0f;
+
+			if (tint < 0.0f)
+				tint = getenv("HALO_H3_BLUR_TINT") ? (float)atof(getenv("HALO_H3_BLUR_TINT")) : 0.5f;
+			if (tint <= 0.0f)
+				continue;
+			color[0] *= tint;
+		}
 		bitmap_draw(b, (float)b->bounds[0] + offset[1], (float)b->bounds[1] + offset[0], -1, frame, color);
 	}
 	if (screen->list_count > 0)
