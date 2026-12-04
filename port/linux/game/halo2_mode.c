@@ -41,6 +41,7 @@ void platform_log(char const *format, ...);
 void platform_show_message(char const *title, char const *text);
 
 int halo3_files_folder(char *path, unsigned long size);
+void h3_memory_mode_started(void);
 
 int halo2_mode_game(
 	void)
@@ -78,7 +79,12 @@ int halo2_mode_game(
 				game = 0;
 			}
 			else
+			{
 				platform_log("halo3: Halo 3 mode is on (an early look: offline)");
+				/* (Halo 3 mode only: its threads' stacks sized before most
+				are made - h3_memory.c) */
+				h3_memory_mode_started();
+			}
 		}
 	}
 	return game;

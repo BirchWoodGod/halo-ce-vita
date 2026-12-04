@@ -20,6 +20,9 @@ HALO_H3_MEMORY_LOG=0 turns it off, =2 also lists the ten largest mappings.
 #include <string.h>
 #include <pthread.h>
 
+/* (glibc 2.18: declared under _GNU_SOURCE only) */
+extern int pthread_setattr_default_np(pthread_attr_t const *attributes);
+
 void platform_log(char const *format, ...);
 void h3_level_spill_figures(unsigned long *held_kb, unsigned long *peak_kb);
 
@@ -48,6 +51,105 @@ static int h3m_read(char const *path, char *buffer, unsigned long size)
 	close(fd);
 	buffer[got] = 0;
 	return 1;
+}
+
+/* (halo2_mode.c, as Halo 3 mode is picked - before the renderer and the
+game's workers start) the default stack of the threads made after: the
+process's stack limit otherwise (16 MB under some shells, 8 MB by default),
+which every thread takes of the 32-bit address space whether it uses it or
+not: 74 threads at start (the game's 40, a software renderer's 32) held 1.2
+GB of it at 16 MB. Threads that need more ask for it (the level's make 8 MB,
+the parts' worker 16 MB). HALO_H3_THREAD_STACK_KB: the size (4096; 0: the
+limit's, as before) */
+static long h3m_stack_kb;          /* (the stack set, 0 none yet) */
+static long h3m_arenas;            /* (the C heap's arenas, 0 not set) */
+
+/* (glibc's malloc.h) */
+extern int mallopt(int parameter, int value);
+#define H3M_M_ARENA_MAX (-8)
+
+/* the C heap's arenas held to a few: glibc gives each thread that allocates
+an arena of its own (up to twice the cores on a 32-bit process: 64 here),
+and each part made on a new worker thread, each level made on its own
+thread, and the bitmaps' workers left free space in arenas no other thread
+used: the arenas came to 1.1 GB of the address space, 950 MB of it free,
+by 020's middle on 010's tour (HALO_H3_TEST_TOUR); at 010's 15th stop 379
+MB of arenas with glibc's count, 279 MB with two. HALO_H3_MALLOC_ARENAS: how
+many (2; 0: glibc's own) */
+static void h3m_arenas_set(void)
+{
+	char const *setting = getenv("HALO_H3_MALLOC_ARENAS");
+	long arenas = setting ? atol(setting) : 2;
+
+	if (arenas <= 0 || h3m_arenas)
+		return;
+	if (mallopt(H3M_M_ARENA_MAX, (int)arenas))
+		h3m_arenas = arenas;
+}
+
+static long h3m_stack_set(void)
+{
+	char const *setting = getenv("HALO_H3_THREAD_STACK_KB");
+	long kb = setting ? atol(setting) : 4096;
+	pthread_attr_t attributes;
+
+	if (kb <= 0 || h3m_stack_kb)
+		return 0;
+	if (kb < 256)
+		kb = 256;
+	if (pthread_attr_init(&attributes) != 0)
+		return 0;
+	if (pthread_attr_setstacksize(&attributes, (size_t)kb * 1024) == 0 && pthread_setattr_default_np(&attributes) == 0)
+		h3m_stack_kb = kb;
+	pthread_attr_destroy(&attributes);
+	return h3m_stack_kb;
+}
+
+void h3_memory_mode_started(void)
+{
+	h3m_arenas_set();
+	if (h3m_arenas)
+		platform_log("h3 memory: the C heap in %ld arenas (HALO_H3_MALLOC_ARENAS)", h3m_arenas);
+	if (h3m_stack_set())
+		platform_log("h3 memory: threads made from now on have %ld KB stacks (HALO_H3_THREAD_STACK_KB)", h3m_stack_kb);
+	else if (h3m_stack_kb)
+		platform_log("h3 memory: threads have %ld KB stacks from the start (--mode halo3; HALO_H3_THREAD_STACK_KB)", h3m_stack_kb);
+}
+
+/* (at start-up, before the renderer's and the game's threads: the mode is
+read later, after the window - and a software renderer's 32 threads - are
+made) a command line that asks for Halo 3 mode (--mode halo3) has the
+stacks set at once */
+__attribute__((constructor)) static void h3m_start(void)
+{
+	static char line[4096];
+	unsigned long length, i;
+	int mode_next = 0;
+
+	/* (its arguments NUL-separated) */
+	{
+		int fd = open("/proc/self/cmdline", 0);
+		int n;
+
+		if (fd < 0)
+			return;
+		n = read(fd, line, sizeof(line) - 1);
+		close(fd);
+		if (n <= 0)
+			return;
+		length = (unsigned long)n;
+		line[length] = 0;
+	}
+	for (i = 0; i < length; i += strlen(line + i) + 1)
+	{
+		if ((mode_next && !strcmp(line + i, "halo3")) || !strcmp(line + i, "--mode=halo3"))
+		{
+			h3m_arenas_set();
+			h3m_stack_set();
+			return;
+		}
+		mode_next = !strcmp(line + i, "--mode");
+	}
 }
 
 /* the next line of text at *at (NULL at its end) */
