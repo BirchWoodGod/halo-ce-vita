@@ -3354,12 +3354,13 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 	unsigned short *formats = calloc((size_t)count + 1, sizeof(*formats));
 	long *owner = calloc((size_t)count + 1, sizeof(*owner));
 	boolean *linear = calloc((size_t)count + 1, sizeof(*linear));
+	boolean *swapped = calloc((size_t)count + 1, sizeof(*swapped));
 	long i, request_count = 0;
 	char why[H3_CACHE_WHY_SIZE];
 
 	for (i = 0; i < count; i++)
 		pixels[i] = NULL, widths[i] = heights[i] = 0;
-	if (!requests || !formats || !owner || !linear)
+	if (!requests || !formats || !owner || !linear || !swapped)
 		goto done;
 	for (i = 0; i < count; i++)
 	{
@@ -3388,6 +3389,12 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 		w = (unsigned short)read16(data + 4);
 		h = (unsigned short)read16(data + 6);
 		format = (unsigned short)read16(data + 0xC);
+		/* (the image's flags, 0xE: bit 2 "swap axes" - stored with its axes
+		swapped: Halo 3's interface gradients, 640 x 1 as stored, are 1 x 640,
+		top to bottom - the lobby's channel, the main menu's background, the
+		start menu's. Drawn as stored they were vertical bands across the
+		panels; transposed when read, below. HALO_H3_SWAP_AXES=0: as stored) */
+		swapped[i] = (read16(data + 0xE) & 4) && !(getenv("HALO_H3_SWAP_AXES") && !atoi(getenv("HALO_H3_SWAP_AXES")));
 		bytes = format == 10 || format == 11 ? w * h * 4 : mip_bytes(format, w, h);
 		/* (a format of texels, not blocks: its texel's bytes a block) */
 		/* (an Xbox 360 map's: its top level tiled, h3_x360.h - its tiles read,
@@ -3499,6 +3506,22 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 				pixels[k] = dxt_rgba(requests[i].out, requests[i].size, w, h, formats[k]);
 		}
 		free(requests[i].out);
+		if (pixels[k] && swapped[k])
+		{
+			unsigned char *t = malloc(w * h * 4);
+			unsigned long x, y;
+
+			if (t)
+			{
+				for (y = 0; y < h; y++)
+					for (x = 0; x < w; x++)
+						memcpy(t + 4 * (x * h + y), pixels[k] + 4 * (y * w + x), 4);
+				free(pixels[k]);
+				pixels[k] = t;
+				widths[k] = h;
+				heights[k] = w;
+			}
+		}
 		if (!pixels[k])
 			widths[k] = heights[k] = 0;
 	}
@@ -3507,6 +3530,7 @@ done:
 	free(formats);
 	free(owner);
 	free(linear);
+	free(swapped);
 }
 
 /* one image of a bitmap (its index in the bitmap's images; each its own resource) as h3_bitmaps_read_rgba reads the first */
