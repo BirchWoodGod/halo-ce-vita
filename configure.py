@@ -106,6 +106,14 @@ parser.add_argument(
     "unit as it is without the mode",
 )
 parser.add_argument(
+    "--h2-decomp",
+    action="store_true",
+    default=False,
+    help="with --halo2: link libh2d (port/third_party/halo2-decompiled, HALO_H2_DECOMP) for its opt-in rules "
+    "(HALO_H2_DECOMP_LEAVES=1) and the test oracle (HALO_H2_DECOMP_ORACLE); off by default, so Halo 2 mode's "
+    "build is this port's own code alone",
+)
+parser.add_argument(
     "--packaged",
     action="store_true",
     help="desktop builds: a package manager's build (HALO_PACKAGED; port/linux/src/packaged_install.h): "
@@ -200,6 +208,7 @@ sln = SimpleNamespace(
     console_limits=args.console_limits,
     window_rebase=args.window_rebase,
     halo2=args.halo2,
+    h2_decomp=args.halo2 and args.h2_decomp,
     packaged=args.packaged,
     port_lto=args.lto,
     with_bgfx=args.with_bgfx,

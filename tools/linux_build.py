@@ -699,6 +699,9 @@ class Linux32Units:
     # Halo 2 mode (HALO2_DEFINES, halo2_sources): the Linux desktop builds',
     # unless configure.py --no-halo2
     halo2: bool = False
+    # libh2d (H2D_DIR, H2D_DEFINES) with Halo 2 mode: only with configure.py
+    # --h2-decomp (its rules and oracle are opt-in at run time too)
+    h2_decomp: bool = False
 
 
 # the ABI flags only x86 has, which clang rejects for another target: the
@@ -738,7 +741,8 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
                    + units.ffmpeg[0]
                    + ([*LUA_DEFINES, f"-idirafter {LUA_DIR}"] if units.lua else [])
                    + (["-DHALO_JOLT"] if units.jolt else [])
-                   + (HALO2_DEFINES + H2D_DEFINES if units.halo2 else []))
+                   + (HALO2_DEFINES if units.halo2 else [])
+                   + (H2D_DEFINES if units.halo2 and units.h2_decomp else []))
     port_include = PORT_DIR / "include"
     sdk_flags = f"-idirafter {XDK_INCLUDE}"
     posix_flags = _retarget(POSIX_FLAGS, units.target_flags)
@@ -791,7 +795,8 @@ def linux32_objects(n: Writer, units: Linux32Units, obj_dir: Path, extra_cflags:
             add_object(source, f"{game_cflags} -DHALO2_UNIT {' '.join(HALO2_WMA_FLAGS)} -include {HALO2_PORT_HEADER}")
         add_object(WMA_DIR / "wma_decoder.c", " ".join([abi, "-std=gnu11", "-O2", "-w"]))
     # libh2d (H2D_DIR), joined into one object (linux_h2d_join) after the units
-    if units.halo2:
+    # (configure.py --h2-decomp)
+    if units.halo2 and units.h2_decomp:
         h2d_flags = h2d_cflags([*units.target_flags, *target])
         h2d_objects: List[Path] = []
         for source in h2d_sources():
@@ -1050,6 +1055,7 @@ def generate_linux_build(n: Writer, sln: Any) -> None:
                          ffmpeg=(ffmpeg_cflags, ffmpeg_libs), lua=True,
                          jolt=getattr(sln, "with_ragdolls", True),
                          halo2=getattr(sln, "halo2", False),
+                         h2_decomp=getattr(sln, "h2_decomp", False),
                          # configure.py --window-rebase: the memory window wherever
                          # HALO_WINDOW_BASE puts it (source/cseries/xbox_address.h), to
                          # test on the desktop what the Switch needs; never a build to ship
