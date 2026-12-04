@@ -33,6 +33,11 @@ water material's drag k and e - written into its made physics tag.
 Items: flotation by their Halo 3 water density (the flotation ratios), drag
 HALO_H3_WATER_ITEM_DRAG (0.06 a tick, a choice) and the current.
 Ripples: rings for steps, wakes and splashes, drawn by the water pass.
+Splashes: Halo 3's own (below); HALO_H3_WATER_SPLASHES=0 none,
+HALO_H3_WATER_ROLL_SPEED (6) the tyre speed that is effect A 1,
+HALO_H3_WATER_SPRAY_GAIN (0.6, rasterizer_xbox_water.c) the intensities'
+share. Under the water: HALO_H3_WATER_UNDER_FOG (0.5), _UNDER_TINT (0.25).
+Tests: HALO_H3_WATER_PLACE, _ITEM, _PITCH, HALO_H3_WATER_SHOTS (h3_water.c).
 */
 
 #ifndef __H3_WATER_H
@@ -130,8 +135,14 @@ long h3_water_ripples(
 tags: the material effects' water entries (the "water" material's effect for
 a footstep, a tyre rolling, a bullet's impact, ...) - each a render water
 ripple (rwrd: Halo 3's ripple buffer's stamp) and particle systems (their
-emitters' counts, lifespans, speeds, sizes, alpha and sprite) - and the
-globals' moving-object ripples (fx\water\default_small/medium/large) */
+emitters' properties as Halo 3's functions, their movement, their particle's
+sprite, billboard and functions) - the globals' moving-object ripples
+(fx\water\default_small/medium/large), and the grenades' detonations under
+the water (their effect's parts not "air only", the explosion's water
+splash and ripple).
+(Particle code: water-scoped. The functions, emitters and movement are the
+general Halo 3 particle data - h3_water_function_value could be shared with
+a general Halo 3 particle port later; see the notes) */
 enum
 {
 	H3_WATER_SPLASH_STEP_WALK,
@@ -154,8 +165,13 @@ enum
 	H3_WATER_SPLASH_MOVE_SMALL,
 	H3_WATER_SPLASH_MOVE_MEDIUM,
 	H3_WATER_SPLASH_MOVE_LARGE,
+	H3_WATER_SPLASH_FRAG_DETONATION,       /* the frag grenade's detonation, its parts that are not "air only" */
+	H3_WATER_SPLASH_PLASMA_DETONATION,     /* the plasma grenade's */
+	H3_WATER_SPLASH_EXPLOSION_RIPPLE,      /* fx\water\explosion_medium (rwrd) */
 	H3_WATER_SPLASH_KINDS,
-	H3_WATER_SPLASH_EMITTERS = 8
+	H3_WATER_SPLASH_EMITTERS = 12,
+	H3_WATER_FUNCTION_SEGMENTS = 4,
+	H3_WATER_SPRITES = 16
 };
 
 /* a render water ripple (rwrd, 0x4C: Assembly's Halo 3 plugin) */
@@ -167,21 +183,51 @@ struct h3_water_ripple_definition
 	float rise;                      /* rise period ratio */
 	short rise_function, descend_function;
 	float phase_speed, phase_repeat;
-	float pattern[2];
+	float pattern[2];                /* the ripple pattern array's slices: start, end */
 	short pattern_function;
 	float foam_radius, foam_fade, foam_duration;
 	short foam_function;
 };
 
-/* a particle system's emitter, as far as this draws it (ranges lo, hi) */
+/* a Halo 3 particle property's function (0x20: its input, range input,
+output modifier and its input; its data: byte 0 the type - 1 basic, 8 a
+curve -, byte 1 its flags - bit 0 ranged -, byte 2 a colour's, 4 and 8 the
+least and most (a colour's: A R G B at 4 and 0x10), from 0x20 its curves:
+each a count, then segments - a kind byte (4 linear: 2 terms, 7 cubic: 4),
+the end of its input, its terms -; all big-endian as the 360 stores them).
+Its inputs (h3_water.c H3_WATER_INPUT_*): Halo 3's particle age, system
+age, randoms, correlations, effect scales A and B ... */
+struct h3_water_function
+{
+	unsigned char input, range, modifier, modifier_input;
+	unsigned char type, ranged, colour, curve_count;
+	float lo, hi;
+	float colours[2][3];
+	unsigned char segment_count[2];
+	struct
+	{
+		unsigned char kind;
+		float end, terms[4];
+	} segments[2][H3_WATER_FUNCTION_SEGMENTS];
+};
+
+/* a particle system's emitter: its particle's sprite and look, its
+properties, its movement (the physics movement's gravity and drag: its own
+movement's, else its template's) */
 struct h3_water_emitter
 {
 	long bitmap;                     /* the sprite: a made bitmap's tag index, NONE none */
-	short shape;
-	float start_count[2], rate[2], maximum, lifespan[2];
-	float radius, angle, velocity[2], size[2], scale[2], alpha[2];
-	float tint[3];
-	boolean additive;
+	short shape;                     /* sprayer, disc, globe, implode, tube, halo, impact contour, impact area, ... */
+	short billboard;                 /* the particle's billboard style: 0 screen facing, 2 along its motion, 4/6 vertical */
+	short environment;               /* its system's: 0 any, 1 air only, 2 water only */
+	short sprite_count;              /* its bitmap's sequence's sprites (u0 u1 v0 v1 each); 0 the whole image */
+	float sprites[H3_WATER_SPRITES][4];
+	boolean additive, multiply, black_point, inherit_velocity, random_rotation;
+	boolean grey;                    /* its sprite y8 or ay8: its alpha its grey */
+	float gravity, drag;
+	float delay;                     /* its event's delay (seconds) */
+	struct h3_water_function radius, angle, start, rate, maximum, life, velocity, rotation, spin, size, scale, tint, alpha,
+		alpha_black, colour, intensity, particle_alpha, frame;
 };
 
 struct h3_water_splash
@@ -193,6 +239,12 @@ struct h3_water_splash
 	struct h3_water_emitter emitters[H3_WATER_SPLASH_EMITTERS];
 };
 
+/* a function's value at its inputs (inputs: H3_WATER_INPUTS values) */
+float h3_water_function_value(
+	struct h3_water_function const *f,
+	float const *inputs,
+	float rgb[3]);
+
 /* (the level's make, its tags laid) the splashes' sprites made the made
 bitmaps' tag datums: map(first + their index in the made bitmaps) */
 void h3_water_splash_bitmaps_map(
@@ -203,6 +255,15 @@ void h3_water_splash_bitmaps_map(
 void h3_water_splash_set(
 	int kind,
 	struct h3_water_splash const *splash);
+
+/* (the level's make) the ripple pattern array (the rasterizer globals'
+default bitmap 11, levels\shared\bitmaps\nature\water\water_ripples: 3
+slices of 256x256 A8R8G8B8 on the owner's disc), made side x side a slice:
+its height at each texel (signed, -1..1) */
+void h3_water_pattern_set(
+	long slices,
+	long side,
+	float const *heights);
 
 /* (rasterizer_xbox_water.c) the ripple buffer - Halo 3's ripple height
 field: every live ripple stamped into a square of side world units around
@@ -217,16 +278,27 @@ unsigned char const *h3_water_ripple_buffer(
 	float origin_and_size[3]);
 
 /* (rasterizer_xbox_water.c) the splashes' particles to draw: up to maximum
-of them - x y z, size, alpha, its bitmap, additive -; the count */
+of them - x y z, size (half its width), alpha, its bitmap's sprite (u0 u1 v0
+v1), colour (light not yet applied), black point, its billboard and, for
+one along its motion, its velocity -; the count */
 struct h3_water_particle_draw
 {
 	float x, y, z, size, alpha, rotation;
+	float uv[4], rgb[3], black_point, velocity[3];
 	long bitmap;
-	boolean additive;
+	short billboard;
+	boolean additive, multiply, lit, grey;
 };
 long h3_water_particles(
 	struct h3_water_particle_draw *out,
 	long maximum);
+
+/* (rasterizer_xbox_water.c) whether the camera is under the water: the
+depth there and the surface's height over it */
+boolean h3_water_camera_under(
+	float const camera[3],
+	float *depth,
+	float *surface);
 
 /* (halo2_mode.c) a tick: HALO_H3_WATER_LOG's objects in the water */
 void h3_water_update(void);

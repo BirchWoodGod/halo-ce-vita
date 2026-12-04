@@ -1599,9 +1599,12 @@ boolean h3_level_water_pass_values(long index, float time, int has_base_map, flo
 struct h3_water_particle_draw
 {
 	float x, y, z, size, alpha, rotation;
+	float uv[4], rgb[3], black_point, velocity[3];
 	long bitmap;
-	boolean additive;
+	short billboard;
+	boolean additive, multiply, lit, grey;
 };
+boolean h3_water_camera_under(float const camera[3], float *depth, float *surface);
 unsigned char const *h3_water_ripple_buffer(real camera_x, real camera_y, float now, long *side_texels, float origin_and_size[3]);
 long h3_water_particles(struct h3_water_particle_draw *out, long maximum);
 extern void (*halo_custom_fragment_image)(int slot, int width, int height, const unsigned char *rgba);
@@ -1609,46 +1612,59 @@ void platform_log(char const *format, ...);
 extern void (*halo_custom_billboards)(const float *vertices, int vertex_count, int stage, int additive, const float *parameters);
 
 /* the splashes' particles (h3_water.c h3_water_particles) drawn once a
-frame: each a camera-facing square of its size, turned by its rotation,
-grouped by sprite and blend; behind the scene's depth left out (the
-device's billboards, d3d8_gl.c) */
+frame: each a square of twice its size - facing the camera, turned by its
+rotation; along its motion (Halo 3's billboard 2: a sheet, a streak); upright
+(4, 6) -, its sprite's corner of its bitmap, grouped by bitmap and blend; its
+colour its own (tint, colour, intensity) times the water's light unless it
+adds its light (a flash, fire); behind the scene's depth left out (the
+device's billboards, d3d8_gl.c). HALO_H3_WATER_SPRAY_GAIN (0.6): the
+intensities' (Halo 3's HDR) share in this frame's LDR colours */
+enum
+{
+	H3_WATER_SPRITES_DRAWN = 3072,
+	H3_WATER_SPRITE_FLOATS = 12
+};
 static void h3_water_sprites_draw(struct render_camera const *camera, long width, long height, float time, boolean flip,
 	float const light[4])
 {
-	static float drawn_at = -1.0f;
-	static struct h3_water_particle_draw particles[768];
-	static float vertices[768 * 6 * 8];
+	static float drawn_at = -1.0f, gain = -1.0f;
+	static struct h3_water_particle_draw particles[H3_WATER_SPRITES_DRAWN];
+	static float vertices[H3_WATER_SPRITES_DRAWN * 6 * H3_WATER_SPRITE_FLOATS];
 	real_vector3d right;
 	float tangent = (float)tan(camera->vertical_field_of_view * 0.5f), aspect = height > 0 ? (float)width / (float)height : 1.0f;
-	float parameters[8];
+	float parameters[12], lit[3];
 	long count, i, done = 0;
+	int c;
 
 	if (!halo_custom_billboards || drawn_at == time)
 		return;
 	drawn_at = time;
-	count = h3_water_particles(particles, 768);
+	if (gain < 0.0f)
+		gain = h2_water_env("HALO_H3_WATER_SPRAY_GAIN", 0.6f);
+	count = h3_water_particles(particles, H3_WATER_SPRITES_DRAWN);
 	cross_product3d(&camera->forward, &camera->up, &right);
-	parameters[0] = camera->z_near, parameters[1] = camera->z_far, parameters[2] = parameters[3] = 0.0f;
+	csmemset(parameters, 0, sizeof(parameters));
+	parameters[0] = camera->z_near, parameters[1] = camera->z_far;
 	/* (the light on the water, as the water's own: its colour) */
-	parameters[4] = sqrtf(MAX(light[0], 0.05f)), parameters[5] = sqrtf(MAX(light[1], 0.05f)), parameters[6] = sqrtf(MAX(light[2], 0.05f));
-	parameters[7] = 1.0f;
+	for (c = 0; c < 3; c++)
+		lit[c] = sqrtf(MAX(light[c], 0.05f));
 	while (done < count)
 	{
 		long bitmap = NONE, n = 0;
-		boolean additive = FALSE;
+		int additive = 0;
 
 		for (i = 0; i < count; i++)
 		{
 			struct h3_water_particle_draw const *p = &particles[i];
-			float d[3], z, x, y, half, c, s;
+			float d[3], z, x, y, half, cs, sn, turn;
 			int k;
 			static float const corners[6][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, -1 }, { 1, 1 }, { -1, 1 } };
 
 			if (p->bitmap == NONE)
 				continue;
 			if (bitmap == NONE)
-				bitmap = p->bitmap, additive = p->additive;
-			if (p->bitmap != bitmap || p->additive != additive)
+				bitmap = p->bitmap, additive = p->multiply ? 2 : p->additive ? 1 : 0;
+			if (p->bitmap != bitmap || (p->multiply ? 2 : p->additive ? 1 : 0) != additive)
 				continue;
 			particles[i].bitmap = NONE;
 			done++;
@@ -1658,20 +1674,37 @@ static void h3_water_sprites_draw(struct render_camera const *camera, long width
 				continue;
 			x = (d[0] * right.i + d[1] * right.j + d[2] * right.k) / (z * tangent * aspect);
 			y = (d[0] * camera->up.i + d[1] * camera->up.j + d[2] * camera->up.k) / (z * tangent);
-			half = 0.5f * p->size / (z * tangent);
-			c = (float)cos(p->rotation), s = (float)sin(p->rotation);
+			half = p->size / (z * tangent);
+			turn = p->rotation;
+			/* (along its motion: its height along its velocity on the screen;
+			upright: no turn) */
+			if (p->billboard == 2)
+			{
+				float sx = p->velocity[0] * right.i + p->velocity[1] * right.j + p->velocity[2] * right.k;
+				float sy = p->velocity[0] * camera->up.i + p->velocity[1] * camera->up.j + p->velocity[2] * camera->up.k;
+
+				if (sx * sx + sy * sy > 0.0001f)
+					turn = (float)atan2(-sx, sy);
+			}
+			else if (p->billboard == 4 || p->billboard == 6)
+				turn = 0.0f;
+			cs = (float)cos(turn), sn = (float)sin(turn);
 			for (k = 0; k < 6; k++)
 			{
-				float *v = &vertices[(n * 6 + k) * 8];
-				float cx = corners[k][0] * c - corners[k][1] * s, cy = corners[k][0] * s + corners[k][1] * c;
+				float *v = &vertices[(n * 6 + k) * H3_WATER_SPRITE_FLOATS];
+				float cx = corners[k][0] * cs - corners[k][1] * sn, cy = corners[k][0] * sn + corners[k][1] * cs;
 
 				v[0] = x + cx * half / aspect;
 				v[1] = (y + cy * half) * (flip ? -1.0f : 1.0f);
 				v[2] = z;
-				v[3] = 0.5f + 0.5f * corners[k][0];
-				v[4] = 0.5f - 0.5f * corners[k][1];
-				v[5] = p->alpha;
-				v[6] = v[7] = 0.0f;
+				v[3] = p->alpha;
+				v[4] = corners[k][0] < 0.0f ? p->uv[0] : p->uv[1];
+				v[5] = corners[k][1] < 0.0f ? p->uv[3] : p->uv[2];
+				v[6] = p->black_point;
+				v[7] = 0.0f;
+				for (c = 0; c < 3; c++)
+					v[8 + c] = p->rgb[c] * gain * (p->lit ? lit[c] : 1.0f);
+				v[11] = p->grey ? 1.0f : 0.0f;
 			}
 			n++;
 		}
@@ -1682,11 +1715,59 @@ static void h3_water_sprites_draw(struct render_camera const *camera, long width
 			static long told;
 
 			if (told++ < 6)
-				platform_log("h3 water: %ld sprites of bitmap %lx drawn (%s)", n, (unsigned long)bitmap, additive ? "added" : "blended");
+				platform_log("h3 water: %ld sprites of bitmap %lx drawn (%s)", n, (unsigned long)bitmap, additive == 2 ? "multiplied" : additive ? "added" : "blended");
 			rasterizer_set_texture(0, 0, 0, bitmap, 0);
+			parameters[2] = (float)additive;
 			halo_custom_billboards(vertices, (int)(n * 6), 0, additive, parameters);
 		}
 	}
+}
+
+/* the camera under the water: Halo 3's water seen from inside - the scene
+fogged to the water's colour (its pure colour by the light on it) by the
+distance through the water (to the scene, or to the surface above),
+1 - e^(-murkiness x HALO_H3_WATER_UNDER_FOG (0.5) x distance), at least
+HALO_H3_WATER_UNDER_TINT (0.25) of it (the device's billboards' fog mode) */
+static void h3_water_under_draw(struct render_camera const *camera, long width, long height, float time, boolean flip, float const u[25][4])
+{
+	static float drawn_at = -1.0f, density_scale = -1.0f, tint = -1.0f;
+	float at[3] = { camera->position.x, camera->position.y, camera->position.z }, depth, surface, parameters[12], vertices[6 * 12];
+	float tangent = (float)tan(camera->vertical_field_of_view * 0.5f), aspect = height > 0 ? (float)width / (float)height : 1.0f;
+	real_vector3d right;
+	int k, c;
+	static float const corners[6][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, -1 }, { 1, 1 }, { -1, 1 } };
+
+	if (!halo_custom_billboards || drawn_at == time || !h3_water_camera_under(at, &depth, &surface))
+		return;
+	drawn_at = time;
+	if (density_scale < 0.0f)
+	{
+		density_scale = h2_water_env("HALO_H3_WATER_UNDER_FOG", 0.5f);
+		tint = h2_water_env("HALO_H3_WATER_UNDER_TINT", 0.25f);
+	}
+	cross_product3d(&camera->forward, &camera->up, &right);
+	csmemset(parameters, 0, sizeof(parameters));
+	parameters[0] = camera->z_near, parameters[1] = camera->z_far;
+	parameters[4] = camera->position.z, parameters[5] = surface, parameters[6] = tint;
+	for (k = 0; k < 6; k++)
+	{
+		float *v = &vertices[k * 12];
+		float sx = corners[k][0] * tangent * aspect, sy = corners[k][1] * tangent * (flip ? -1.0f : 1.0f);
+
+		v[0] = corners[k][0], v[1] = corners[k][1], v[2] = 0.0f, v[3] = 1.0f;
+		/* (its ray: forward + its corner's share of right and up) */
+		v[4] = camera->forward.i + right.i * sx + camera->up.i * sy;
+		v[5] = camera->forward.j + right.j * sx + camera->up.j * sy;
+		v[6] = camera->forward.k + right.k * sx + camera->up.k * sy;
+		v[7] = 1.0f;
+		/* (the water's pure colour - u[10] - or, none (Valhalla's: its colour
+is painted), its diffuse colour - u[11] -, by its light, as the frame's
+		encoded colour) */
+		for (c = 0; c < 3; c++)
+			v[8 + c] = sqrtf(MAX((u[10][0] + u[10][1] + u[10][2] > 0.01f ? u[10][c] : u[11][c]) * u[23][c], 0.0f));
+		v[11] = MAX(u[11][3], 0.5f) * density_scale;
+	}
+	halo_custom_billboards(vertices, 6, -1, FALSE, parameters);
 }
 
 static char const h3_water_fragment_source[] =
@@ -1770,7 +1851,7 @@ static char const h3_water_fragment_source[] =
 	"	vec2 tc = xT0.xy;\n"
 	"	vec2 base = vec2(dot(h2u[18].xyz, vec3(P.xy, 1.0)), dot(h2u[19].xyz, vec3(P.xy, 1.0)));\n"
 	"	if (h2u[18].w < 0.5) base = vec2(0.5);\n"
-	"	vec4 shape = texture(tex6, base);\n"
+	"	vec4 shape = h2u[18].w < 0.5 ? textureLod(tex6, base, 16.0) : texture(tex6, base);\n"
 	"	if (h2u[21].w < 0.5) shape = vec4(1.0, 1.0, 0.0, 0.0);\n"
 	"	float scene_d = depth_at(uv);\n"
 	"	vec3 bed_point = camera + ray * view_depth(scene_d);\n"
@@ -1803,7 +1884,7 @@ static char const h3_water_fragment_source[] =
 	"	vec3 nt = normalize(vec3(slope_shading, 1.0));\n"
 	"	vec3 normal = normalize(T * nt.x + B * nt.y + N * nt.z);\n"
 	"	vec3 light = h2u[24].rgb;\n"
-	"	vec4 colour_map = texture(tex1, base);\n"
+	"	vec4 colour_map = h2u[18].w < 0.5 ? textureLod(tex1, base, 16.0) : texture(tex1, base);\n"
 	"	vec3 water_color = h2u[20].y > 0.5 ? colour_map.rgb * colour_map.rgb * h2u[11].w : h2u[11].rgb;\n"
 	"	water_color *= light;\n"
 	"	vec3 refraction = water_color, bed = water_color;\n"
@@ -1844,7 +1925,7 @@ static char const h3_water_fragment_source[] =
 	"		reflection = env.rgb * (spot * dot(sun_rate, sun_rate) + rest) * h2u[13].y;\n"
 	"	}\n"
 	"	foam_color.rgb *= light;\n"
-	"	float fresnel = h2u[13].x + (1.0 - h2u[13].x) * pow(1.0 - clamp(dot(inc, normal), 0.0, 1.0), 2.5);\n"
+	"	float fresnel = h2u[13].x + (1.0 - h2u[13].x) * pow(1.0 - clamp(dot(inc, normal), 0.0, 1.0), h2u[23].x > 0.0 ? h2u[23].x : 2.5);\n"
 	"	vec3 c = mix(refraction, reflection, fresnel);\n"
 	"	bed_share *= 1.0 - fresnel;\n"
 	"	c += diffuse;\n"
@@ -1986,6 +2067,7 @@ static boolean h3_water_pass_draw(struct transparent_geometry_group *group, stru
 	/* (the splashes' particles, once a frame, over the water: the scene's
 	depth copy still in slot 0) */
 	h3_water_sprites_draw(camera, width, height, time, u[3][3] > 0.5f, u[23]);
+	h3_water_under_draw(camera, width, height, time, u[3][3] > 0.5f, (float const (*)[4])u);
 	halo_custom_fragment_extra(-1, 0, 0);
 	return TRUE;
 }

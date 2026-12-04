@@ -48,6 +48,8 @@ player-physics biped wading is slowed by its depth over its standing height
 #include "units/unit_definitions.h"
 #include "cache/cache_files.h"
 #include "effects/material_effect_definitions.h"
+#include "effects/effect_definitions.h"
+#include "items/projectile_definitions.h"
 #include "physics/physics.h"
 #include "h2_vehicle_physics.h"
 #include "text/text_group.h"
@@ -144,29 +146,82 @@ static boolean h3_water_logging(void)
 static struct h3_water_splash h3_water_splash_staged[H3_WATER_SPLASH_KINDS], h3_water_splash_live[H3_WATER_SPLASH_KINDS];
 static boolean h3_water_splash_staged_valid[H3_WATER_SPLASH_KINDS], h3_water_splash_live_valid[H3_WATER_SPLASH_KINDS];
 
-/* a live ripple (Halo 3's ripple buffer's stamps): where, when, how long,
-its definition, scaled */
+/* Halo 3's particle inputs (a property's input, range input and output
+modifier input: Assembly's effe plugin) */
 enum
 {
-	H3_WATER_RIPPLES = 160,
-	H3_WATER_PARTICLES = 768,
-	H3_WATER_BUFFER_SIDE = 256
+	H3_WATER_INPUT_PARTICLE_AGE,
+	H3_WATER_INPUT_SYSTEM_AGE,
+	H3_WATER_INPUT_PARTICLE_RANDOM,
+	H3_WATER_INPUT_SYSTEM_RANDOM,
+	H3_WATER_INPUT_PARTICLE_CORRELATION_1,
+	H3_WATER_INPUT_PARTICLE_CORRELATION_2,
+	H3_WATER_INPUT_PARTICLE_CORRELATION_3,
+	H3_WATER_INPUT_PARTICLE_CORRELATION_4,
+	H3_WATER_INPUT_SYSTEM_CORRELATION_1,
+	H3_WATER_INPUT_SYSTEM_CORRELATION_2,
+	H3_WATER_INPUT_EMISSION_TIME,
+	H3_WATER_INPUT_LOCATION_LOD,
+	H3_WATER_INPUT_GAME_TIME,
+	H3_WATER_INPUT_EFFECT_A,
+	H3_WATER_INPUT_EFFECT_B,
+	H3_WATER_INPUT_PARTICLE_ROTATION,
+	H3_WATER_INPUT_LOCATION_RANDOM,
+	H3_WATER_INPUT_DISTANCE,
+	H3_WATER_INPUTS = 24
+};
+
+/* a live ripple (Halo 3's ripple buffer's stamps): where, its drift (the
+current where it was made, "drifted by flow" ripples), when, how long, its
+definition, scaled */
+enum
+{
+	H3_WATER_RIPPLES = 384,
+	H3_WATER_PARTICLES = 3072,
+	H3_WATER_SOURCES = 48,
+	H3_WATER_BUFFER_SIDE = 256,
+	H3_WATER_PATTERN_SIDE = 64,
+	H3_WATER_PATTERN_SLICES = 8
 };
 #define H3_WATER_BUFFER_WORLD 40.0f
 static struct
 {
-	float x, y, start, duration, scale;
+	float x, y, drift[2], direction[2], start, duration, scale;
 	int kind;
 } h3_water_ripple[H3_WATER_RIPPLES];
+/* (the direction the next ripples' moving object goes: the pattern array's
+second slice is one-sided - its far half flat -, turned so that half is
+behind it; 0 0 none) */
+static float h3_water_ripple_heading[2];
+/* (tests: the ticks things happened - the placement, the first grenade
+flying, its detonation in the water - for HALO_H3_WATER_SHOTS) */
+static long h3_water_event_tick[3] = { -1, -1, -1 };
 static long h3_water_ripple_next;
+/* a live particle: where, its velocity, when it was born and its life, its
+splash and emitter, its randoms (its inputs that do not change), whether it
+dies falling back through the surface (born above it) */
 static struct
 {
-	float p[3], v[3], start, life, size, scale[2], alpha, surface, rotation;
-	long bitmap;
-	boolean additive;
+	float p[3], v[3], start, life, surface;
+	float inputs[H3_WATER_INPUTS];
+	short kind, emitter;
+	boolean alive, under;
 } h3_water_particle[H3_WATER_PARTICLES];
 static long h3_water_particle_next;
 static unsigned long h3_water_random_seed = 0x2545F491UL;
+/* a continuing emission's (a tyre rolling: its emitters' rates) particles
+owed, by its source */
+static struct
+{
+	long source, tick;
+	int kind;
+	float owed[H3_WATER_SPLASH_EMITTERS];
+	float system[3];
+} h3_water_source[H3_WATER_SOURCES];
+/* the ripple pattern array: each slice's heights */
+static float h3_water_pattern_staged[H3_WATER_PATTERN_SLICES * H3_WATER_PATTERN_SIDE * H3_WATER_PATTERN_SIDE];
+static float h3_water_pattern_live[H3_WATER_PATTERN_SLICES * H3_WATER_PATTERN_SIDE * H3_WATER_PATTERN_SIDE];
+static long h3_water_pattern_staged_slices, h3_water_pattern_live_slices;
 
 static float h3_water_random(void)
 {
@@ -184,6 +239,7 @@ static void h3_water_ripples_clear(void)
 	h3_water_ripple_next = h3_water_particle_next = 0;
 	memset(h3_water_ripple, 0, sizeof(h3_water_ripple));
 	memset(h3_water_particle, 0, sizeof(h3_water_particle));
+	memset(h3_water_source, 0, sizeof(h3_water_source));
 }
 
 void h3_water_splash_set(
@@ -194,6 +250,17 @@ void h3_water_splash_set(
 		return;
 	h3_water_splash_staged[kind] = *splash;
 	h3_water_splash_staged_valid[kind] = TRUE;
+}
+
+void h3_water_pattern_set(
+	long slices,
+	long side,
+	float const *heights)
+{
+	if (side != H3_WATER_PATTERN_SIDE || slices < 1 || slices > H3_WATER_PATTERN_SLICES || !heights)
+		return;
+	memcpy(h3_water_pattern_staged, heights, sizeof(float) * slices * side * side);
+	h3_water_pattern_staged_slices = slices;
 }
 
 void h3_water_splash_bitmaps_map(
@@ -224,83 +291,257 @@ static boolean h3_water_splashes_on(void)
 	return on;
 }
 
-/* a kind's splash at x y on the surface (z), scaled: its ripple stamped,
-its emitters' particles born */
-static void h3_water_splash(int kind, float x, float y, float surface, float scale)
+/* a curve's value at x: its segment whose end is past x (a linear one's
+terms a x + b, a cubic one's a x^3 + b x^2 + c x + d - of x itself, not of
+the segment's own span) */
+static float h3_water_curve(struct h3_water_function const *f, int curve, float x)
+{
+	int k;
+
+	for (k = 0; k < f->segment_count[curve]; k++)
+	{
+		if (x <= f->segments[curve][k].end || k == f->segment_count[curve] - 1)
+		{
+			float const *t = f->segments[curve][k].terms;
+
+			return f->segments[curve][k].kind == 4 ? t[0] * x + t[1] : ((t[0] * x + t[1]) * x + t[2]) * x + t[3];
+		}
+	}
+	return x;
+}
+
+float h3_water_function_value(
+	struct h3_water_function const *f,
+	float const *inputs,
+	float rgb[3])
+{
+	float x = f->input < H3_WATER_INPUTS ? inputs[f->input] : 0.0f, range = f->range < H3_WATER_INPUTS ? inputs[f->range] : 0.5f, t, v;
+
+	/* (a basic one is its least - or, ranged, between its least and most by
+	its range input; a curve its curve - or, ranged, between its two curves -
+	from its least to its most) */
+	if (f->type == 8 && f->curve_count > 0)
+	{
+		t = h3_water_curve(f, 0, x);
+		if (f->ranged && f->curve_count > 1)
+			t += (h3_water_curve(f, 1, x) - t) * range;
+	}
+	else
+		t = f->ranged ? range : 0.0f;
+	v = f->lo + (f->hi - f->lo) * t;
+	if (rgb)
+	{
+		int c;
+
+		for (c = 0; c < 3; c++)
+			rgb[c] = f->colour ? f->colours[0][c] + (f->colours[1][c] - f->colours[0][c]) * (t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t) : 1.0f;
+	}
+	if (f->modifier == 1 && f->modifier_input < H3_WATER_INPUTS)
+		v += inputs[f->modifier_input];
+	else if (f->modifier == 2 && f->modifier_input < H3_WATER_INPUTS)
+		v *= inputs[f->modifier_input];
+	return v;
+}
+
+/* a ripple of a kind stamped at x y (scaled) */
+static void h3_water_ripple_add(int kind, float x, float y, float surface, float scale)
+{
+	struct h3_water_ripple_definition const *r = &h3_water_splash_live[kind].ripple;
+	long n = h3_water_ripple_next++ % H3_WATER_RIPPLES;
+	float at[3], current[3], depth;
+
+	h3_water_ripple[n].x = x + r->random * (2.0f * h3_water_random() - 1.0f);
+	h3_water_ripple[n].y = y + r->random * (2.0f * h3_water_random() - 1.0f);
+	h3_water_ripple[n].drift[0] = h3_water_ripple[n].drift[1] = 0.0f;
+	/* (drifted by flow: carried by the current where it was made) */
+	at[0] = x, at[1] = y, at[2] = surface - 0.05f;
+	if (TEST_FLAG(r->flags, 0) && h3_water_current(at, current, &depth))
+		h3_water_ripple[n].drift[0] = current[0], h3_water_ripple[n].drift[1] = current[1];
+	h3_water_ripple[n].direction[0] = h3_water_ripple_heading[0], h3_water_ripple[n].direction[1] = h3_water_ripple_heading[1];
+	h3_water_ripple[n].start = h3_water_now();
+	h3_water_ripple[n].duration = r->duration[0] + (r->duration[1] - r->duration[0]) * h3_water_random();
+	h3_water_ripple[n].scale = scale;
+	h3_water_ripple[n].kind = kind;
+}
+
+/* an emitter's particle born: at the effect's place (on the surface, or
+under it), along up (the surface's normal), its emitter's shape, angle and
+speed, plus the velocity it inherits */
+static void h3_water_particle_birth(int kind, int e, float const at[3], float surface, float const system[3], float a_scale,
+	float const inherit[3], float delay)
+{
+	struct h3_water_emitter const *m = &h3_water_splash_live[kind].emitters[e];
+	long n = h3_water_particle_next++ % H3_WATER_PARTICLES;
+	float *in = h3_water_particle[n].inputs, radius, angle, speed, azimuth, tilt, d;
+	int k;
+
+	memset(in, 0, sizeof(h3_water_particle[n].inputs));
+	in[H3_WATER_INPUT_PARTICLE_RANDOM] = h3_water_random();
+	for (k = 0; k < 4; k++)
+		in[H3_WATER_INPUT_PARTICLE_CORRELATION_1 + k] = h3_water_random();
+	in[H3_WATER_INPUT_SYSTEM_RANDOM] = system[0];
+	in[H3_WATER_INPUT_SYSTEM_CORRELATION_1] = system[1];
+	in[H3_WATER_INPUT_SYSTEM_CORRELATION_2] = system[2];
+	in[H3_WATER_INPUT_LOCATION_LOD] = 1.0f;
+	in[H3_WATER_INPUT_EFFECT_A] = a_scale;
+	in[H3_WATER_INPUT_EFFECT_B] = 1.0f;
+	in[H3_WATER_INPUT_PARTICLE_ROTATION] = h3_water_random();
+	in[H3_WATER_INPUT_LOCATION_RANDOM] = system[0];
+	for (k = H3_WATER_INPUT_DISTANCE + 1; k < H3_WATER_INPUTS; k++)
+		in[k] = 0.5f;
+	radius = h3_water_function_value(&m->radius, in, NULL);
+	angle = h3_water_function_value(&m->angle, in, NULL) * 0.0174533f;
+	speed = h3_water_function_value(&m->velocity, in, NULL);
+	azimuth = 6.2831853f * h3_water_random();
+	/* (its place: a disc's, sprayer's or impact area's anywhere within its
+	radius; a tube's and halo's on its rim; a globe's within its sphere) */
+	d = m->shape == 4 || m->shape == 5 ? radius : radius * sqrtf(h3_water_random());
+	h3_water_particle[n].p[0] = at[0] + d * (float)cos(azimuth);
+	h3_water_particle[n].p[1] = at[1] + d * (float)sin(azimuth);
+	h3_water_particle[n].p[2] = at[2] + (m->shape == 2 ? radius * (2.0f * h3_water_random() - 1.0f) : 0.0f);
+	/* (its direction: a tube's and halo's out from its rim at its angle from
+	up; a globe's anywhere; else within its angle of up) */
+	if (m->shape == 2 || m->shape == 3)
+	{
+		float z = 2.0f * h3_water_random() - 1.0f, w = sqrtf(MAX(1.0f - z * z, 0.0f));
+
+		h3_water_particle[n].v[0] = w * (float)cos(azimuth), h3_water_particle[n].v[1] = w * (float)sin(azimuth), h3_water_particle[n].v[2] = z;
+		if (m->shape == 3)
+			h3_water_particle[n].v[0] *= -1.0f, h3_water_particle[n].v[1] *= -1.0f, h3_water_particle[n].v[2] *= -1.0f;
+	}
+	else
+	{
+		tilt = m->shape == 4 || m->shape == 5 ? angle : angle * h3_water_random();
+		h3_water_particle[n].v[0] = (float)sin(tilt) * (float)cos(azimuth);
+		h3_water_particle[n].v[1] = (float)sin(tilt) * (float)sin(azimuth);
+		h3_water_particle[n].v[2] = (float)cos(tilt);
+	}
+	for (k = 0; k < 3; k++)
+		h3_water_particle[n].v[k] = h3_water_particle[n].v[k] * speed + (m->inherit_velocity && inherit ? inherit[k] : 0.0f);
+	h3_water_particle[n].start = h3_water_now() + delay;
+	h3_water_particle[n].life = h3_water_function_value(&m->life, in, NULL);
+	if (h3_water_particle[n].life < 0.05f)
+		h3_water_particle[n].life = 0.05f;
+	h3_water_particle[n].surface = surface;
+	h3_water_particle[n].under = at[2] < surface - 0.05f;
+	h3_water_particle[n].kind = (short)kind;
+	h3_water_particle[n].emitter = (short)e;
+	h3_water_particle[n].alive = TRUE;
+}
+
+/* a kind's splash at x y z (on the surface: z its height; under it: deeper),
+scaled: its ripple stamped (at the surface), its emitters' starting
+particles born. a_scale the effect's A input (1: an impact's), inherit the
+velocity its particles may inherit (NULL none) */
+static void h3_water_splash_at(int kind, float x, float y, float z, float surface, float scale, float a_scale, float const *inherit)
 {
 	struct h3_water_splash const *s;
 	long e;
-	float now = h3_water_now();
+	float system[3], at[3];
 
 	if (kind < 0 || kind >= H3_WATER_SPLASH_KINDS || !h3_water_splash_live_valid[kind] || !h3_water_splashes_on())
 		return;
 	s = &h3_water_splash_live[kind];
 	if (s->has_ripple)
-	{
-		long n = h3_water_ripple_next++ % H3_WATER_RIPPLES;
-		struct h3_water_ripple_definition const *r = &s->ripple;
-		float spread = r->random * (2.0f * h3_water_random() - 1.0f);
-
-		h3_water_ripple[n].x = x + spread;
-		h3_water_ripple[n].y = y + r->random * (2.0f * h3_water_random() - 1.0f);
-		h3_water_ripple[n].start = now;
-		h3_water_ripple[n].duration = r->duration[0] + (r->duration[1] - r->duration[0]) * h3_water_random();
-		h3_water_ripple[n].scale = scale;
-		h3_water_ripple[n].kind = kind;
-	}
+		h3_water_ripple_add(kind, x, y, surface, scale);
+	system[0] = h3_water_random(), system[1] = h3_water_random(), system[2] = h3_water_random();
+	at[0] = x, at[1] = y, at[2] = z + 0.01f;
 	for (e = 0; e < s->emitter_count; e++)
 	{
 		struct h3_water_emitter const *m = &s->emitters[e];
-		long count = (long)(m->start_count[0] + (m->start_count[1] - m->start_count[0]) * h3_water_random() + 0.5f), k;
+		float in[H3_WATER_INPUTS];
+		long count, k;
 
-		/* (a continuing emitter - a rate, no starting count -: what it makes
-		in a tick's emission) */
-		if (count <= 0 && m->rate[1] > 0.0f)
-			count = (long)(m->rate[1] * 0.25f + h3_water_random());
-		/* (a rate this reads as none - a curve of the effect's own inputs,
-		the tyres' rolling sprays -: a few each time the splash is made) */
-		if (count <= 0)
-			count = 2 + (long)(3.0f * h3_water_random());
-		if (count > 24)
-			count = 24;
+		/* (a detonation's under the water: its "air only" systems were left
+		out when read; its "water only" ones only there) */
+		if (m->environment == 2 && z >= surface - 0.05f)
+			continue;
+		memset(in, 0, sizeof(in));
+		in[H3_WATER_INPUT_SYSTEM_RANDOM] = system[0];
+		in[H3_WATER_INPUT_SYSTEM_CORRELATION_1] = system[1];
+		in[H3_WATER_INPUT_SYSTEM_CORRELATION_2] = system[2];
+		in[H3_WATER_INPUT_PARTICLE_RANDOM] = h3_water_random();
+		in[H3_WATER_INPUT_LOCATION_LOD] = 1.0f;
+		in[H3_WATER_INPUT_EFFECT_A] = a_scale;
+		in[H3_WATER_INPUT_EFFECT_B] = 1.0f;
+		count = (long)(h3_water_function_value(&m->start, in, NULL) * scale + h3_water_random());
+		if (count > 48)
+			count = 48;
 		for (k = 0; k < count; k++)
-		{
-			long n = h3_water_particle_next++ % H3_WATER_PARTICLES;
-			float a = 6.2831853f * h3_water_random(), d = m->radius * sqrtf(h3_water_random()) * scale;
-			float cone = m->angle * 0.0174533f * h3_water_random(), around = 6.2831853f * h3_water_random();
-			float speed = (m->velocity[0] + (m->velocity[1] - m->velocity[0]) * h3_water_random()) * sqrtf(scale);
-
-			/* (no speed read - a curve of the effect's inputs -: a little up) */
-			if (speed < 0.15f)
-				speed = 0.2f + 0.5f * h3_water_random();
-
-			h3_water_particle[n].p[0] = x + d * (float)cos(a);
-			h3_water_particle[n].p[1] = y + d * (float)sin(a);
-			h3_water_particle[n].p[2] = surface + 0.01f;
-			/* (out along the surface's up, within the emission angle) */
-			h3_water_particle[n].v[0] = speed * (float)sin(cone) * (float)cos(around);
-			h3_water_particle[n].v[1] = speed * (float)sin(cone) * (float)sin(around);
-			h3_water_particle[n].v[2] = speed * (float)cos(cone);
-			h3_water_particle[n].start = now;
-			h3_water_particle[n].life = m->lifespan[0] + (m->lifespan[1] - m->lifespan[0]) * h3_water_random();
-			h3_water_particle[n].size = (m->size[0] + (m->size[1] - m->size[0]) * h3_water_random()) * scale;
-			h3_water_particle[n].scale[0] = m->scale[0] > 0.0f ? m->scale[0] : 1.0f;
-			h3_water_particle[n].scale[1] = m->scale[1] > 0.0f ? m->scale[1] : 1.0f;
-			/* (its alpha: a curve over its life, most of them from 0 up and
-			back - the curve's shape is not read: its largest end, or 0.8) */
-			h3_water_particle[n].alpha = MAX(m->alpha[0], m->alpha[1]) > 0.05f ? MAX(m->alpha[0], m->alpha[1]) : 0.8f;
-			h3_water_particle[n].surface = surface;
-			h3_water_particle[n].rotation = 6.2831853f * h3_water_random();
-			h3_water_particle[n].bitmap = m->bitmap;
-			h3_water_particle[n].additive = m->additive;
-		}
+			h3_water_particle_birth(kind, (int)e, at, surface, system, a_scale, inherit, m->delay);
 	}
 	if (h3_water_logging())
-		platform_log("h3 water: t %ld splash %s at %.2f %.2f %.2f x%.2f", game_time_get(), s->name, x, y, surface, scale);
+		platform_log("h3 water: t %ld splash %s at %.2f %.2f %.2f (surface %.2f) x%.2f A %.2f", game_time_get(), s->name, x, y, z, surface, scale,
+			a_scale);
 }
 
-/* (a tick) the particles moved: gravity, a little drag, gone when their
-life ends or they fall back under the surface */
+static void h3_water_splash(int kind, float x, float y, float surface, float scale)
+{
+	h3_water_splash_at(kind, x, y, surface, surface, scale, 1.0f, NULL);
+}
+
+/* a continuing emission (a source: a tyre rolling in the water) this tick:
+each emitter's rate (particles a second, of the effect's A - the tyre's
+speed) made particles, the fraction owed to the next tick */
+static void h3_water_emission(int kind, long source, float x, float y, float surface, float a_scale, float const *inherit)
+{
+	struct h3_water_splash const *s;
+	long i, slot = NONE, now = game_time_get(), e;
+	float at[3];
+
+	if (kind < 0 || kind >= H3_WATER_SPLASH_KINDS || !h3_water_splash_live_valid[kind] || !h3_water_splashes_on())
+		return;
+	s = &h3_water_splash_live[kind];
+	for (i = 0; i < H3_WATER_SOURCES && slot == NONE; i++)
+	{
+		if (h3_water_source[i].source == source && h3_water_source[i].kind == kind && now - h3_water_source[i].tick <= 2)
+			slot = i;
+	}
+	for (i = 0; i < H3_WATER_SOURCES && slot == NONE; i++)
+	{
+		if (now - h3_water_source[i].tick > 2 || h3_water_source[i].tick == 0)
+		{
+			slot = i;
+			memset(&h3_water_source[i], 0, sizeof(h3_water_source[i]));
+			h3_water_source[i].source = source, h3_water_source[i].kind = kind;
+			h3_water_source[i].system[0] = h3_water_random(), h3_water_source[i].system[1] = h3_water_random();
+			h3_water_source[i].system[2] = h3_water_random();
+		}
+	}
+	if (slot == NONE)
+		return;
+	h3_water_source[slot].tick = now;
+	at[0] = x, at[1] = y, at[2] = surface + 0.01f;
+	for (e = 0; e < s->emitter_count; e++)
+	{
+		struct h3_water_emitter const *m = &s->emitters[e];
+		float in[H3_WATER_INPUTS], rate;
+
+		memset(in, 0, sizeof(in));
+		in[H3_WATER_INPUT_SYSTEM_RANDOM] = h3_water_source[slot].system[0];
+		in[H3_WATER_INPUT_SYSTEM_CORRELATION_1] = h3_water_source[slot].system[1];
+		in[H3_WATER_INPUT_SYSTEM_CORRELATION_2] = h3_water_source[slot].system[2];
+		in[H3_WATER_INPUT_LOCATION_LOD] = 1.0f;
+		in[H3_WATER_INPUT_EFFECT_A] = a_scale;
+		in[H3_WATER_INPUT_EFFECT_B] = 1.0f;
+		rate = h3_water_function_value(&m->rate, in, NULL);
+		if (rate <= 0.0f)
+			continue;
+		h3_water_source[slot].owed[e] += rate / 30.0f;
+		while (h3_water_source[slot].owed[e] >= 1.0f)
+		{
+			h3_water_source[slot].owed[e] -= 1.0f;
+			h3_water_particle_birth(kind, (int)e, at, surface, h3_water_source[slot].system, a_scale, inherit, 0.0f);
+		}
+	}
+	if (s->has_ripple && now % 4 == 0)
+		h3_water_ripple_add(kind, x, y, surface, 1.0f);
+}
+
+/* (a tick) the particles moved: their physics movement's gravity and drag
+(an exponential slowing, drag a second); gone when their life ends or, born
+above the surface, they fall back under it. Under the water nothing falls
+(a detonation's smoke there): gravity off, drag at least 2 */
 static void h3_water_particles_update(void)
 {
 	long i;
@@ -308,18 +549,27 @@ static void h3_water_particles_update(void)
 
 	for (i = 0; i < H3_WATER_PARTICLES; i++)
 	{
-		float *p = h3_water_particle[i].p, *v = h3_water_particle[i].v;
+		struct h3_water_emitter const *m;
+		float *p = h3_water_particle[i].p, *v = h3_water_particle[i].v, keep, gravity;
 
-		if (h3_water_particle[i].life <= 0.0f)
+		if (!h3_water_particle[i].alive)
 			continue;
-		if (now - h3_water_particle[i].start > h3_water_particle[i].life || (p[2] < h3_water_particle[i].surface - 0.02f && v[2] < 0.0f))
+		if (now < h3_water_particle[i].start)
+			continue;
+		m = &h3_water_splash_live[h3_water_particle[i].kind].emitters[h3_water_particle[i].emitter];
+		if (now - h3_water_particle[i].start > h3_water_particle[i].life ||
+			(!h3_water_particle[i].under && p[2] < h3_water_particle[i].surface - 0.03f && v[2] < 0.0f))
 		{
-			h3_water_particle[i].life = 0.0f;
+			h3_water_particle[i].alive = FALSE;
 			continue;
 		}
-		v[2] -= g / 30.0f;
-		v[0] *= 0.98f, v[1] *= 0.98f;
+		gravity = h3_water_particle[i].under ? 0.0f : m->gravity;
+		keep = (float)exp(-(h3_water_particle[i].under ? MAX(m->drag, 2.0f) : m->drag) / 30.0f);
+		v[2] -= g * gravity / 30.0f;
+		v[0] *= keep, v[1] *= keep, v[2] *= keep;
 		p[0] += v[0] / 30.0f, p[1] += v[1] / 30.0f, p[2] += v[2] / 30.0f;
+		if (h3_water_particle[i].under && p[2] > h3_water_particle[i].surface - 0.02f)
+			p[2] = h3_water_particle[i].surface - 0.02f, v[2] = 0.0f;
 	}
 }
 
@@ -328,30 +578,80 @@ long h3_water_particles(
 	long maximum)
 {
 	long i, count = 0;
-	float now = h3_water_now() + 0.0f;
+	/* (between ticks: the frame's own time) */
+	float now = h3_water_now();
 
 	for (i = 0; i < H3_WATER_PARTICLES && count < maximum; i++)
 	{
-		float u;
+		struct h3_water_emitter const *m;
+		struct h3_water_particle_draw *o = &out[count];
+		float *in = h3_water_particle[i].inputs, age, size, scale, alpha, tint[3], colour[3], intensity, turns;
+		int c;
 
-		if (h3_water_particle[i].life <= 0.0f || h3_water_particle[i].bitmap == NONE)
+		if (!h3_water_particle[i].alive || now < h3_water_particle[i].start)
 			continue;
-		u = (now - h3_water_particle[i].start) / h3_water_particle[i].life;
-		if (u < 0.0f)
-			u = 0.0f;
-		out[count].x = h3_water_particle[i].p[0];
-		out[count].y = h3_water_particle[i].p[1];
-		out[count].z = h3_water_particle[i].p[2];
-		out[count].size = h3_water_particle[i].size *
-			(h3_water_particle[i].scale[0] + (h3_water_particle[i].scale[1] - h3_water_particle[i].scale[0]) * u);
-		/* (in fast, out over its life) */
-		out[count].alpha = h3_water_particle[i].alpha * MIN(1.0f, u * 8.0f) * (1.0f - u);
-		out[count].rotation = h3_water_particle[i].rotation;
-		out[count].bitmap = h3_water_particle[i].bitmap;
-		out[count].additive = h3_water_particle[i].additive;
+		m = &h3_water_splash_live[h3_water_particle[i].kind].emitters[h3_water_particle[i].emitter];
+		if (m->bitmap == NONE)
+			continue;
+		age = now - h3_water_particle[i].start;
+		in[H3_WATER_INPUT_PARTICLE_AGE] = MIN(age / h3_water_particle[i].life, 1.0f);
+		in[H3_WATER_INPUT_SYSTEM_AGE] = in[H3_WATER_INPUT_PARTICLE_AGE];
+		in[H3_WATER_INPUT_GAME_TIME] = (float)fmod(now, 1.0);
+		size = h3_water_function_value(&m->size, in, NULL);
+		scale = h3_water_function_value(&m->scale, in, NULL);
+		alpha = h3_water_function_value(&m->alpha, in, NULL) * h3_water_function_value(&m->particle_alpha, in, NULL);
+		h3_water_function_value(&m->tint, in, tint);
+		h3_water_function_value(&m->colour, in, colour);
+		intensity = h3_water_function_value(&m->intensity, in, NULL);
+		if (alpha <= 0.003f || size * scale <= 0.0f)
+			continue;
+		o->x = h3_water_particle[i].p[0];
+		o->y = h3_water_particle[i].p[1];
+		o->z = h3_water_particle[i].p[2];
+		/* (its size: Halo 3's - half the sprite's width -, times its scale) */
+		o->size = size * scale;
+		o->alpha = MIN(alpha, 1.0f);
+		for (c = 0; c < 3; c++)
+			o->rgb[c] = tint[c] * colour[c] * (intensity > 0.0f ? intensity : 1.0f);
+		o->black_point = m->black_point ? h3_water_function_value(&m->alpha_black, in, NULL) : 0.0f;
+		/* (its rotation: .25 a quarter turn, plus its spin, turns a second) */
+		turns = h3_water_function_value(&m->rotation, in, NULL) + h3_water_function_value(&m->spin, in, NULL) * age;
+		o->rotation = 6.2831853f * (turns + (m->random_rotation ? in[H3_WATER_INPUT_PARTICLE_ROTATION] : 0.0f));
+		/* (its sprite: its frame index's of its sequence) */
+		if (m->sprite_count > 0)
+		{
+			float frame = h3_water_function_value(&m->frame, in, NULL);
+			int k = frame <= 1.0f ? (int)(frame * m->sprite_count) : (int)frame;
+
+			k = k < 0 ? 0 : k >= m->sprite_count ? m->sprite_count - 1 : k;
+			memcpy(o->uv, m->sprites[k], sizeof(o->uv));
+		}
+		else
+			o->uv[0] = 0.0f, o->uv[1] = 1.0f, o->uv[2] = 0.0f, o->uv[3] = 1.0f;
+		memcpy(o->velocity, h3_water_particle[i].v, sizeof(o->velocity));
+		o->billboard = m->billboard;
+		o->bitmap = m->bitmap;
+		o->additive = m->additive;
+		o->multiply = m->multiply;
+		o->grey = m->grey;
+		o->lit = !m->additive && !m->multiply;
 		count++;
 	}
 	return count;
+}
+
+boolean h3_water_camera_under(
+	float const camera[3],
+	float *depth,
+	float *surface)
+{
+	float d;
+
+	if (!h3_water_enabled() || !h3_water_depth(camera, &d) || d <= 0.0f)
+		return FALSE;
+	*depth = d;
+	*surface = camera[2] + d;
+	return TRUE;
 }
 
 /* a transition function (rwrd's: linear, early, very early, late, very
@@ -370,6 +670,32 @@ static float h3_water_transition(short function, float x)
 	case 7: return 0.0f;
 	}
 	return x;
+}
+
+/* the ripple pattern array's height at slice (fractional: between two
+slices) and x y (-1..1 across the ripple), bilinear */
+static float h3_water_pattern(float slice, float x, float y)
+{
+	int n = H3_WATER_PATTERN_SIDE, s0, s1, ix, iy, k;
+	float fx = (0.5f + 0.5f * x) * (n - 1), fy = (0.5f + 0.5f * y) * (n - 1), fs, h[2];
+
+	if (slice < 0.0f)
+		slice = 0.0f;
+	if (slice > (float)(h3_water_pattern_live_slices - 1))
+		slice = (float)(h3_water_pattern_live_slices - 1);
+	s0 = (int)slice, s1 = MIN(s0 + 1, (int)h3_water_pattern_live_slices - 1), fs = slice - s0;
+	if (fx < 0.0f || fy < 0.0f || fx > n - 1 || fy > n - 1)
+		return 0.0f;
+	ix = MIN((int)fx, n - 2), iy = MIN((int)fy, n - 2);
+	fx -= ix, fy -= iy;
+	for (k = 0; k < 2; k++)
+	{
+		float const *t = &h3_water_pattern_live[(k ? s1 : s0) * n * n];
+
+		h[k] = (t[iy * n + ix] * (1.0f - fx) + t[iy * n + ix + 1] * fx) * (1.0f - fy) +
+			(t[(iy + 1) * n + ix] * (1.0f - fx) + t[(iy + 1) * n + ix + 1] * fx) * fy;
+	}
+	return h[0] + (h[1] - h[0]) * fs;
 }
 
 /* the ripple buffer: each live ripple stamped (Halo 3's rwrd: a ring of
@@ -407,7 +733,7 @@ unsigned char const *h3_water_ripple_buffer(
 	for (i = 0; i < H3_WATER_RIPPLES; i++)
 	{
 		struct h3_water_ripple_definition const *r;
-		float age = now - h3_water_ripple[i].start, u, amplitude, radius, reach, foam_reach, foam_amount, rx, ry;
+		float age = now - h3_water_ripple[i].start, u, amplitude, radius, reach, foam_reach, foam_amount, rx, ry, slice;
 		int ax, bx, ay, by, tx, ty;
 
 		if (h3_water_ripple[i].duration <= 0.0f || age < 0.0f || age > h3_water_ripple[i].duration)
@@ -417,11 +743,15 @@ unsigned char const *h3_water_ripple_buffer(
 		amplitude = r->amplitude * h3_water_ripple[i].scale *
 			(u < r->rise && r->rise > 0.0f ? h3_water_transition(r->rise_function, u / r->rise) :
 			1.0f - h3_water_transition(r->descend_function, r->rise < 1.0f ? (u - r->rise) / (1.0f - r->rise) : 1.0f));
-		radius = (r->radius + r->spread * (1.0f + r->bias) * age) * sqrtf(h3_water_ripple[i].scale);
+		radius = (r->radius + r->spread * age) * sqrtf(h3_water_ripple[i].scale);
 		foam_reach = TEST_FLAG(r->flags, 2) && r->foam_duration > age ? r->foam_radius + r->foam_fade : 0.0f;
 		foam_amount = foam_reach > 0.0f ? 1.0f - h3_water_transition(r->foam_function, age / r->foam_duration) : 0.0f;
 		reach = MAX(radius, foam_reach);
-		rx = h3_water_ripple[i].x - x0, ry = h3_water_ripple[i].y - y0;
+		/* (drifted by flow: carried along by the current) */
+		rx = h3_water_ripple[i].x + h3_water_ripple[i].drift[0] * age - x0, ry = h3_water_ripple[i].y + h3_water_ripple[i].drift[1] * age - y0;
+		/* (its shape: the pattern array's, from its start slice to its end
+		over its life by its transition) */
+		slice = r->pattern[0] + (r->pattern[1] - r->pattern[0]) * h3_water_transition(r->pattern_function, u);
 		ax = (int)floor((rx - reach) / texel), bx = (int)ceil((rx + reach) / texel);
 		ay = (int)floor((ry - reach) / texel), by = (int)ceil((ry + reach) / texel);
 		if (bx < 0 || by < 0 || ax >= n || ay >= n || radius <= 0.0f)
@@ -437,13 +767,17 @@ unsigned char const *h3_water_ripple_buffer(
 				if (d < radius)
 				{
 					w = d / radius;
-					/* (the pendulum's rings, turning; else one swell out to the
-					radius - the pattern array's shapes are not read) */
+					/* (its shape the pattern array's - else one swell out to the
+					radius -, its amplitude turned by the pendulum: its phase
+					turning at its speed, repeating along its radius) */
+					float const *f = h3_water_ripple[i].direction;
+					float px = f[0] != 0.0f || f[1] != 0.0f ? (dx * f[1] - dy * f[0]) : dx, py = f[0] != 0.0f || f[1] != 0.0f ? -(dx * f[0] + dy * f[1]) : dy;
+					float shape = h3_water_pattern_live_slices > 0 ? h3_water_pattern(slice, px / radius, py / radius) :
+						(float)sin(3.14159265f * w) * (1.0f - w);
+
 					if (TEST_FLAG(r->flags, 1))
-						height[ty * n + tx] += amplitude * (1.0f - w) *
-							(float)cos(6.2831853f * (r->phase_repeat * w - r->phase_speed * age));
-					else
-						height[ty * n + tx] += amplitude * (float)sin(3.14159265f * w) * (1.0f - w);
+						shape *= (float)cos(6.2831853f * (r->phase_repeat * w - r->phase_speed * age));
+					height[ty * n + tx] += amplitude * shape;
 				}
 				if (foam_reach > 0.0f && d < foam_reach)
 				{
@@ -527,6 +861,7 @@ void h3_water_begin(
 	h3_water_staged_count = 0;
 	h3_water_density_staged_count = 0;
 	memset(h3_water_splash_staged_valid, 0, sizeof(h3_water_splash_staged_valid));
+	h3_water_pattern_staged_slices = 0;
 }
 
 boolean h3_water_add(
@@ -580,7 +915,10 @@ void h3_water_commit(
 	h3_water_vehicle_count = 0;
 	memcpy(h3_water_splash_live, h3_water_splash_staged, sizeof(h3_water_splash_live));
 	memcpy(h3_water_splash_live_valid, h3_water_splash_staged_valid, sizeof(h3_water_splash_live_valid));
+	memcpy(h3_water_pattern_live, h3_water_pattern_staged, sizeof(h3_water_pattern_live));
+	h3_water_pattern_live_slices = h3_water_pattern_staged_slices;
 	h3_water_ripples_clear();
+	h3_water_event_tick[0] = h3_water_event_tick[1] = h3_water_event_tick[2] = -1;
 	h3_water_generation++;
 	if (h3_water_live_count > 0)
 		platform_log("h3 water: %ld volumes", h3_water_live_count);
@@ -987,6 +1325,40 @@ static struct h3_water_vehicle const *h3_water_vehicle_values(long definition_in
 	return w;
 }
 
+/* an effect's parts but sounds and its particles made "air only" (those
+anywhere): how many */
+static long h3_water_effect_air_only(long effect)
+{
+	struct effect_definition *definition;
+	long made = 0;
+	short e, k;
+
+	if (effect == NONE)
+		return 0;
+	definition = tag_get(EFFECT_DEFINITION_TAG, effect);
+	for (e = 0; e < definition->events.count; e++)
+	{
+		struct effect_event_definition *event = TAG_BLOCK_GET_ELEMENT(&definition->events, e, struct effect_event_definition);
+		struct h3_water_effect_particles { short environment; char rest[0xE8 - 2]; };
+
+		for (k = 0; k < event->parts.count; k++)
+		{
+			struct effect_part_definition *part = TAG_BLOCK_GET_ELEMENT(&event->parts, k, struct effect_part_definition);
+
+			if (part->reference.group_tag != 'snd!' && part->environment == 0)
+				part->environment = 1, made++;
+		}
+		for (k = 0; k < event->particles.count; k++)
+		{
+			struct h3_water_effect_particles *particles = TAG_BLOCK_GET_ELEMENT(&event->particles, k, struct h3_water_effect_particles);
+
+			if (particles->environment == 0)
+				particles->environment = 1, made++;
+		}
+	}
+	return made;
+}
+
 /* (once a level, with Halo 3's splashes read) the stand-in kit's water
 effects taken out: every material effects tag's water slot (material 28,
 _material_water - the white spray of a footstep, a tyre, an impact) keeps
@@ -1024,7 +1396,103 @@ static void h3_water_ce_effects_off(void)
 			}
 		}
 	}
-	platform_log("h3 water: the stand-in kit's water effects off (%ld), Halo 3's splashes on", cleared);
+	/* (the grenades' detonations - this port's made explosion, and their
+	detonation on the material under them -: their parts but sounds and
+	their particles "air only", as Halo 3's own air-only parts; under the
+	water Halo 3's detonation is made here, h3_water_detonations) */
+	{
+		struct tag_iterator projectiles;
+		long made = 0;
+
+		tag_iterator_new(&projectiles, PROJECTILE_DEFINITION_TAG);
+		while ((tag_index = tag_iterator_next(&projectiles)) != NONE)
+		{
+			struct projectile_definition const *projectile = projectile_definition_get(tag_index);
+			short r;
+
+			if (!strstr(tag_get_name(tag_index), "grenade"))
+				continue;
+			made += h3_water_effect_air_only(projectile->projectile.effect.index);
+			made += h3_water_effect_air_only(projectile->projectile.super_detonation.index);
+			for (r = 0; r < projectile->projectile.material_responses.count; r++)
+			{
+				struct projectile_material_response_definition const *response =
+					TAG_BLOCK_GET_ELEMENT(&projectile->projectile.material_responses, r, struct projectile_material_response_definition);
+
+				made += h3_water_effect_air_only(response->detonation_effect.index);
+			}
+		}
+		platform_log("h3 water: the stand-in kit's water effects off (%ld), Halo 3's splashes on; the grenades' made detonations' %ld parts air "
+			"only", cleared, made);
+	}
+}
+
+/* (a tick) the grenades: where each was, its depth; one gone (detonated)
+in or at the water - Halo 3's detonation there: its effect's parts that are
+not "air only" (under the water; at the surface all of it but the made
+one's), the explosion's water splash (impact_explosion_medium\bounce_water)
+and its ripple (fx\water\explosion_medium) */
+static void h3_water_detonations(void)
+{
+	enum { GRENADES = 16 };
+	static struct { long index, definition; float at[3], depth; boolean plasma; } grenade[GRENADES];
+	static long count, generation = -1;
+	struct object_iterator iterator;
+	struct object_datum *object;
+	long i, k;
+
+	if (generation != h3_water_generation)
+		count = 0, generation = h3_water_generation;
+	/* (those gone) */
+	for (i = 0; i < count; i++)
+	{
+		struct object_datum *still = object_try_and_get(grenade[i].index);
+
+		if (still && still->definition_index == grenade[i].definition)
+			continue;
+		if (grenade[i].depth > -0.2f)
+		{
+			float surface = grenade[i].at[2] + grenade[i].depth, at[3];
+
+			at[0] = grenade[i].at[0], at[1] = grenade[i].at[1], at[2] = grenade[i].at[2];
+			h3_water_splash_at(grenade[i].plasma ? H3_WATER_SPLASH_PLASMA_DETONATION : H3_WATER_SPLASH_FRAG_DETONATION, at[0], at[1],
+				MIN(at[2], surface), surface, 1.0f, 1.0f, NULL);
+			h3_water_splash_at(H3_WATER_SPLASH_EXPLOSION_MEDIUM, at[0], at[1], surface, surface, 1.0f, 1.0f, NULL);
+			h3_water_splash_at(H3_WATER_SPLASH_EXPLOSION_RIPPLE, at[0], at[1], surface, surface, 1.0f, 1.0f, NULL);
+			if (h3_water_event_tick[2] < 0)
+				h3_water_event_tick[2] = game_time_get();
+			if (h3_water_logging())
+				platform_log("h3 water: t %ld %s grenade detonated in the water at %.2f %.2f %.2f, depth %.2f", game_time_get(),
+					grenade[i].plasma ? "plasma" : "frag", at[0], at[1], at[2], grenade[i].depth);
+		}
+		grenade[i--] = grenade[--count];
+	}
+	/* (those flying: where they are) */
+	object_iterator_new(&iterator, _object_mask_projectile, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		char const *name = tag_get_name(object->definition_index);
+		float at[3], depth;
+
+		if (!strstr(name, "grenade"))
+			continue;
+		if (h3_water_event_tick[1] < 0)
+			h3_water_event_tick[1] = game_time_get();
+		for (k = 0; k < count && grenade[k].index != iterator.index; k++)
+			;
+		if (k == count)
+		{
+			if (count == GRENADES)
+				continue;
+			count++;
+			grenade[k].index = iterator.index;
+			grenade[k].definition = object->definition_index;
+			grenade[k].plasma = strstr(name, "plasma") != NULL;
+		}
+		at[0] = object->object.position.x, at[1] = object->object.position.y, at[2] = object->object.position.z;
+		memcpy(grenade[k].at, at, sizeof(at));
+		grenade[k].depth = h3_water_depth(at, &depth) ? depth : -100.0f;
+	}
 }
 
 /* (h3_water_update, a tick) each object in the water: a vehicle's own
@@ -1111,35 +1579,96 @@ static void h3_water_objects_update(void)
 					h2_object_sleep_wake(iterator.index);
 				}
 			}
-			/* (Halo 3's: going in hard, its collision's; moving through, its
-			tyres' rolling in water - the small one for a light vehicle, the
-			Mongoose's - and the moving object's ripple) */
+			/* (Halo 3's: going in hard, its collision's; moving through, each
+			tyre in the water its rolling in water - a continuing emission,
+			the rate by the effect's A: the tyre's speed over
+			HALO_H3_WATER_ROLL_SPEED (6 wu/s, a choice), its particles
+			inheriting the vehicle's velocity -, the small one for a light
+			vehicle (the Mongoose's); behind it the moving object's ripples,
+			a wake drifting with the current) */
 			{
 				boolean small = w && w->mass < 1000.0f;
+				float radius = object_definition_get(object->definition_index)->object.bounding_radius;
+				real_vector3d forward, up;
+				float velocity[3], a_scale;
+				int k;
+				static float roll_speed = -1.0f;
 
+				if (roll_speed < 0.0f)
+					roll_speed = getenv("HALO_H3_WATER_ROLL_SPEED") ? (float)atof(getenv("HALO_H3_WATER_ROLL_SPEED")) : 6.0f;
+				if (radius < 0.3f)
+					radius = 0.3f;
+				object_get_orientation(iterator.index, &forward, &up);
+				velocity[0] = v->i * 30.0f, velocity[1] = v->j * 30.0f, velocity[2] = v->k * 30.0f;
+				a_scale = roll_speed > 0.0f ? MIN(speed / roll_speed, 1.0f) : 1.0f;
 				if (depth + v->k <= -0.05f * height && v->k < -1.5f / 30.0f)
 					h3_water_splash(small ? H3_WATER_SPLASH_VEHICLE_HIT_SMALL : H3_WATER_SPLASH_VEHICLE_HIT, at[0], at[1], at[2] + depth, 1.0f);
-				if (speed > 0.5f && now % 5 == 0)
-					h3_water_splash(small ? H3_WATER_SPLASH_ROLL_SMALL : H3_WATER_SPLASH_ROLL, at[0], at[1], at[2] + depth, MIN(1.5f, 0.5f + 0.15f * speed));
-				if (speed > 0.3f && now % 3 == 0)
-					h3_water_splash(H3_WATER_SPLASH_MOVE_LARGE, at[0] - v->i * 15.0f, at[1] - v->j * 15.0f, at[2] + depth, 1.0f);
+				for (k = 0; k < 4 && speed > 0.3f; k++)
+				{
+					/* (its tyres: at its corners, half its radius ahead and
+					behind, two fifths to each side, at its bottom) */
+					float along = (k < 2 ? 0.5f : -0.5f) * radius, side = (k & 1 ? 0.4f : -0.4f) * radius;
+					float tyre[3], tyre_depth;
+
+					tyre[0] = at[0] + forward.i * along - forward.j * side;
+					tyre[1] = at[1] + forward.j * along + forward.i * side;
+					tyre[2] = at[2] + 0.05f;
+					if (!h3_water_depth(tyre, &tyre_depth) || tyre_depth < -0.05f)
+						continue;
+					h3_water_emission(small ? H3_WATER_SPLASH_ROLL_SMALL : H3_WATER_SPLASH_ROLL, iterator.index * 4 + k, tyre[0], tyre[1],
+						tyre[2] + tyre_depth, a_scale, velocity);
+				}
+				/* (the wake: the large moving-object ripple at its tail every
+				other tick, the medium one at its sides) */
+				h3_water_ripple_heading[0] = speed > 0.3f ? v->i * 30.0f / speed : 0.0f;
+				h3_water_ripple_heading[1] = speed > 0.3f ? v->j * 30.0f / speed : 0.0f;
+				if (speed > 0.3f && now % 2 == 0)
+				{
+					float tail[3], tail_depth;
+
+					tail[0] = at[0] - forward.i * 0.6f * radius, tail[1] = at[1] - forward.j * 0.6f * radius, tail[2] = at[2] + 0.05f;
+					if (h3_water_depth(tail, &tail_depth) && tail_depth > -0.1f)
+						h3_water_splash(H3_WATER_SPLASH_MOVE_LARGE, tail[0], tail[1], tail[2] + tail_depth, MIN(1.0f + 0.1f * speed, 1.6f));
+				}
+				if (speed > 0.3f && now % 4 == 1)
+				{
+					int side;
+
+					for (side = -1; side <= 1; side += 2)
+						h3_water_splash(H3_WATER_SPLASH_MOVE_MEDIUM, at[0] - forward.j * side * 0.45f * radius,
+							at[1] + forward.i * side * 0.45f * radius, at[2] + depth, 1.0f);
+				}
+				h3_water_ripple_heading[0] = h3_water_ripple_heading[1] = 0.0f;
 			}
 			break;
 		}
 		case _object_type_biped:
 		{
 			/* (Halo 3's: landing in it, the jump land's; falling in deep, the
-			body's collision; wading, the footsteps' - walk or run - each step,
-			and the moving object's ripple; standing, a small one now and
+			body's collision; wading, the footsteps' - walk or run - each step
+			at the foot coming down (ahead of it, a side in turn), and the
+			moving object's ripples about it; standing, a small one now and
 			then) */
 			if (depth > 0.0f && depth + v->k <= 0.0f && v->k < -2.0f / 30.0f)
 				h3_water_splash(depth > 0.5f ? H3_WATER_SPLASH_BODY : H3_WATER_SPLASH_LAND, at[0], at[1], at[2] + depth, 1.0f);
 			if (depth > 0.0f && depth < 0.75f)
 			{
-				if (speed > 0.3f && now % (speed > 1.6f ? 9 : 12) == 0)
-					h3_water_splash(speed > 1.6f ? H3_WATER_SPLASH_STEP_RUN : H3_WATER_SPLASH_STEP_WALK, at[0], at[1], at[2] + depth, 1.0f);
-				if (speed > 0.3f && now % 4 == 0)
+				int period = speed > 1.6f ? 9 : 12;
+
+				if (speed > 0.3f && now % period == 0)
+				{
+					float dx = v->i * 30.0f / speed, dy = v->j * 30.0f / speed, side = (now / period) % 2 ? 0.09f : -0.09f;
+					float ahead = 0.12f + 0.1f * speed;
+
+					h3_water_splash(speed > 1.6f ? H3_WATER_SPLASH_STEP_RUN : H3_WATER_SPLASH_STEP_WALK, at[0] + dx * ahead - dy * side,
+						at[1] + dy * ahead + dx * side, at[2] + depth, 1.0f);
+				}
+				if (speed > 0.3f && now % 3 == 0)
+				{
+					h3_water_ripple_heading[0] = v->i * 30.0f / speed, h3_water_ripple_heading[1] = v->j * 30.0f / speed;
 					h3_water_splash(H3_WATER_SPLASH_MOVE_MEDIUM, at[0], at[1], at[2] + depth, 1.0f);
+					h3_water_ripple_heading[0] = h3_water_ripple_heading[1] = 0.0f;
+				}
 				else if (speed <= 0.3f && now % 40 == 0)
 					h3_water_splash(H3_WATER_SPLASH_MOVE_SMALL, at[0], at[1], at[2] + depth, 1.0f);
 			}
@@ -1266,6 +1795,30 @@ void h3_water_update(
 	struct object_datum *object;
 	static float sink = -1.0f;
 
+	/* (a test's frame sequence: HALO_H3_WATER_SHOTS="event:delay:count:step"
+	- event placed, grenade (the first flying) or detonation (in the water) -,
+	count frames step ticks apart from delay ticks after it, saved by the
+	device to debug.screenshot_directory (HALO_SCREENSHOT_DIR) as
+	w<tick>_<frame>.bmp) */
+	{
+		char const *shots = getenv("HALO_H3_WATER_SHOTS");
+		char event[16];
+		long delay, count, step;
+
+		if (shots && sscanf(shots, "%15[a-z]:%ld:%ld:%ld", event, &delay, &count, &step) == 4 && step > 0)
+		{
+			int which = !strcmp(event, "grenade") ? 1 : !strcmp(event, "detonation") ? 2 : 0;
+			long since = h3_water_event_tick[which] >= 0 ? game_time_get() - h3_water_event_tick[which] - delay : -1;
+
+			if (since >= 0 && since % step == 0 && since / step < count)
+			{
+				extern char halo_screenshot_name[64];
+
+				snprintf(halo_screenshot_name, sizeof(halo_screenshot_name), "w%05ld", game_time_get());
+			}
+		}
+	}
+
 	/* (a test's: HALO_H3_WATER_PLACE="tick:x:y:z:yaw[:vehicle[:speed]];..."
 	- at that tick the first local player's unit, or the vehicle it is in,
 	put there facing yaw degrees, at rest (or sent off forward at speed
@@ -1352,6 +1905,7 @@ void h3_water_update(
 					facing.i = forward.i * (real)cos(pitch), facing.j = forward.j * (real)cos(pitch), facing.k = (real)sin(pitch);
 					player_control_set_facing(0, &facing);
 				}
+				h3_water_event_tick[0] = game_time_get();
 				platform_log("h3 water: placed %s at %.2f %.2f %.2f yaw %.0f speed %.1f", tag_get_name(placed->definition_index), x, y, z, yaw, speed);
 			}
 		}
@@ -1434,6 +1988,7 @@ void h3_water_update(
 	if (h3_water_enabled())
 	{
 		h3_water_objects_update();
+		h3_water_detonations();
 		h3_water_particles_update();
 		h3_water_ce_effects_off();
 	}

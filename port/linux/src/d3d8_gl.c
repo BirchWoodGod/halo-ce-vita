@@ -8694,11 +8694,17 @@ static void halo2_custom_extra_image(int slot, int width, int height, const unsi
 }
 
 /* (port) Halo 3 mode's water splashes: camera-facing sprites drawn straight
-into the frame - vertex_count vertices of 8 floats (x y in the viewport's
--1..1, its view depth, u v, alpha, 2 unused), triangles - with the texture
-at stage's, alpha blended or added, each fragment behind the scene's depth
-(halo2_custom_extra slot 0's copy: near, far in parameters[0..1]) left out;
-the colour times parameters[2..4] */
+into the frame - vertex_count vertices of 12 floats (x y in the viewport's
+-1..1, its view depth, alpha; u v, black point, mode; r g b, grey - 1: a
+y8/ay8 sprite, its alpha its grey -),
+triangles - with the texture at stage's, alpha blended, added or (additive 2,
+parameters[2] 2) multiplied, each
+fragment behind the scene's depth (halo2_custom_extra slot 0's copy: near,
+far in parameters[0..1]) left out and near it faded; the colour times its
+own and the sprite's grey. Mode 1 (stage -1: no texture): the fog under the
+water - its u v black point the corner's ray (forward part 1), its r g b the
+fog's colour and its fourth the fog's density; parameters[4..5] the
+camera's and the surface's heights, [6] the least fog */
 static struct
 {
 	GLuint program, vertex_array, buffer;
@@ -8718,7 +8724,7 @@ static void halo2_custom_billboards(const float *vertices, int vertex_count, int
 	GLenum gl_target = GL_TEXTURE_2D;
 	GLint x, y, width, height;
 
-	if (!device.gl_ready || !vertices || vertex_count < 3 || stage < 0 || stage >= D3DTSS_MAXSTAGES || halo2_billboard_state.failed ||
+	if (!device.gl_ready || !vertices || vertex_count < 3 || stage < -1 || stage >= D3DTSS_MAXSTAGES || halo2_billboard_state.failed ||
 		!device.render_target || !device.depth_stencil || !halo2_custom_extra[0].texture)
 	{
 		static int told;
@@ -8731,16 +8737,29 @@ static void halo2_custom_billboards(const float *vertices, int vertex_count, int
 	if (!halo2_billboard_state.program)
 	{
 		halo2_billboard_state.program = bloom_program_make(
-			"layout(location = 0) in vec4 a;\nlayout(location = 1) in vec4 b;\nout vec4 vb;\nout float vd;\n"
-			"void main() { vb = b; vd = a.z; gl_Position = vec4(a.xy, 0.0, 1.0); }\n",
-			"in vec4 vb;\nin float vd;\nout vec4 c;\nuniform sampler2D sprite;\nuniform sampler2D scene_depth;\nuniform vec4 p[2];\n"
+			"layout(location = 0) in vec4 a;\nlayout(location = 1) in vec4 b;\nlayout(location = 2) in vec4 e;\n"
+			"out vec4 va;\nout vec4 vb;\nout vec4 ve;\n"
+			"void main() { va = a; vb = b; ve = e; gl_Position = vec4(a.xy, 0.0, 1.0); }\n",
+			"in vec4 va;\nin vec4 vb;\nin vec4 ve;\nout vec4 c;\nuniform sampler2D sprite;\nuniform sampler2D scene_depth;\nuniform vec4 p[3];\n"
 			"void main() {\n"
 			"  float d = texelFetch(scene_depth, ivec2(gl_FragCoord.xy), 0).r;\n"
 			"  float z = p[0].x * p[0].y / (p[0].y - d * (p[0].y - p[0].x));\n"
-			"  if (vd > z + 0.02) discard;\n"
+			"  if (vb.w > 0.5) {\n"
+			"    vec3 ray = vb.xyz;\n"
+			"    float t = d >= 1.0 ? 1.0e5 : z;\n"
+			"    if (ray.z > 0.0001) t = min(t, (p[1].y - p[1].x) / ray.z);\n"
+			"    float fog = 1.0 - exp(-ve.w * t * length(ray));\n"
+			"    c = vec4(ve.rgb, clamp(p[1].z + (1.0 - p[1].z) * fog, 0.0, 1.0) * va.w);\n"
+			"    return;\n"
+			"  }\n"
+			"  if (va.z > z + 0.02) discard;\n"
 			"  vec4 t = texture(sprite, vb.xy);\n"
 			"  float l = max(t.r, max(t.g, t.b));\n"
-			"  c = vec4(p[1].rgb * (0.65 + 0.35 * l), t.a * vb.z);\n"
+			"  float alpha = ve.w > 0.5 ? min(t.a, l) : t.a;\n"
+			"  if (vb.z > 0.0) alpha = clamp((alpha - vb.z) / max(1.0 - vb.z, 0.001), 0.0, 1.0);\n"
+			"  alpha *= va.w * clamp((z - va.z) / 0.12, 0.0, 1.0);\n"
+			"  c = vec4(ve.rgb * (0.55 + 0.45 * l), alpha);\n"
+			"  if (p[0].z > 1.5) c = vec4(mix(vec3(1.0), c.rgb, alpha), 1.0);\n"
 			"}\n", "Halo 3 water sprites");
 		if (!halo2_billboard_state.program)
 		{
@@ -8752,25 +8771,27 @@ static void halo2_custom_billboards(const float *vertices, int vertex_count, int
 		glBindVertexArray(halo2_billboard_state.vertex_array);
 		glBindBuffer(GL_ARRAY_BUFFER, halo2_billboard_state.buffer);
 		glEnableVertexAttribArray(0);
-		glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (const void *)0);
+		glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 12 * sizeof(float), (const void *)0);
 		glEnableVertexAttribArray(1);
-		glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 8 * sizeof(float), (const void *)(3 * sizeof(float)));
+		glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 12 * sizeof(float), (const void *)(4 * sizeof(float)));
+		glEnableVertexAttribArray(2);
+		glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, 12 * sizeof(float), (const void *)(8 * sizeof(float)));
 		glUseProgram(halo2_billboard_state.program);
 		glUniform1i(glGetUniformLocation(halo2_billboard_state.program, "sprite"), 0);
 		glUniform1i(glGetUniformLocation(halo2_billboard_state.program, "scene_depth"), 1);
 		halo2_billboard_state.parameters = glGetUniformLocation(halo2_billboard_state.program, "p");
 	}
-	texture = device.textures[stage];
-	if (!texture || !texture->Data)
+	texture = stage >= 0 ? device.textures[stage] : NULL;
+	if (stage >= 0 && (!texture || !texture->Data))
 		return;
-	target_texture = xgpu_render_target_find(texture->Data);
+	target_texture = texture ? xgpu_render_target_find(texture->Data) : NULL;
 	if (target_texture)
 		gl_texture = target_texture->texture;
-	else
+	else if (texture)
 		gl_texture = xgpu_texture_get((const DWORD *)texture, NULL, &gl_target, &description);
 	color = render_target_get(device.render_target);
 	depth = render_target_get(device.depth_stencil);
-	if (!gl_texture || gl_target != GL_TEXTURE_2D || !color || !depth)
+	if ((stage >= 0 && (!gl_texture || gl_target != GL_TEXTURE_2D)) || !color || !depth)
 	{
 		static int told;
 
@@ -8793,9 +8814,12 @@ static void halo2_custom_billboards(const float *vertices, int vertex_count, int
 	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
 	glEnable(GL_BLEND);
 	glBlendEquation(GL_FUNC_ADD);
-	glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+	if (additive == 2)
+		glBlendFunc(GL_DST_COLOR, GL_ZERO);
+	else
+		glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
 	glUseProgram(halo2_billboard_state.program);
-	glUniform4fv(halo2_billboard_state.parameters, 2, parameters);
+	glUniform4fv(halo2_billboard_state.parameters, 3, parameters);
 	glActiveTexture(GL_TEXTURE0);
 	glBindTexture(GL_TEXTURE_2D, gl_texture);
 	glBindSampler(0, halo2_custom_extra_state.samplers[1]);
@@ -8804,7 +8828,7 @@ static void halo2_custom_billboards(const float *vertices, int vertex_count, int
 	glBindSampler(1, halo2_custom_extra_state.samplers[2]);
 	glBindVertexArray(halo2_billboard_state.vertex_array);
 	glBindBuffer(GL_ARRAY_BUFFER, halo2_billboard_state.buffer);
-	glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)vertex_count * 8 * sizeof(float), vertices, GL_STREAM_DRAW);
+	glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)vertex_count * 12 * sizeof(float), vertices, GL_STREAM_DRAW);
 	glDrawArrays(GL_TRIANGLES, 0, vertex_count);
 	glBindSampler(0, 0);
 	glBindSampler(1, 0);
