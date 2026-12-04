@@ -144,6 +144,11 @@ enum
 	_h3m_screen_selection,
 	_h3m_screen_selection_map,
 	_h3m_screen_settings,
+	/* (the settings pane's sub-panes, in its sidebar's order) */
+	_h3m_screen_settings_controls,
+	_h3m_screen_settings_appearance,
+	_h3m_screen_settings_voice,
+	_h3m_screen_settings_display,
 	NUMBER_OF_H3M_SCREENS
 };
 
@@ -156,6 +161,10 @@ static char const *const h3m_screen_tags[NUMBER_OF_H3M_SCREENS] =
 	"ui\\halox\\pregame_lobby\\selection\\pregame_selection",
 	"ui\\halox\\pregame_lobby\\selection\\pregame_selection",
 	"ui\\halox\\start_menu\\panes\\settings\\start_menu_settings",
+	"ui\\halox\\start_menu\\panes\\settings_controls\\start_menu_settings_controls",
+	"ui\\halox\\start_menu\\panes\\settings_appearance\\start_menu_settings_appearance",
+	"ui\\halox\\start_menu\\panes\\settings_voice\\start_menu_settings_voice",
+	"ui\\halox\\start_menu\\panes\\settings_display\\start_menu_settings_display",
 };
 
 /* the settings pane's sidebar (its datasource sidebar_items: each row's name, its description's) */
@@ -165,12 +174,58 @@ static char const *const h3m_settings[][2] =
 	{ "voice_settings", "voice_description" }, { "display_settings", "display_description" },
 };
 
+/* the sub-panes' sidebars (each one's datasource sidebar_items, mainmenu.map: a row's name,
+its display group's text - read-only here: their spinners' values are not shown or set) */
+static char const *const h3m_settings_controls[][2] =
+{
+	{ "look_inversion", "look_inversion_description" }, { "look_sensitivity", "look_sensitivity_description" },
+	{ "button_layout", "button_layout_description" }, { "joystick_layout", "joystick_layout_description" },
+	{ "look_centering", "look_centering_description" }, { "crouch_lock", "crouch_lock_description" },
+	{ "camera_settings", "camera_description" },
+};
+static char const *const h3m_settings_appearance[][2] =
+{
+	{ "service_tag", "service_tag_keyboard_description" }, { "model", "model_description" }, { "emblem", "emblem_description" },
+	{ "colors", "colors_description" }, { "gender", "gender_description" },
+};
+static char const *const h3m_settings_voice[][2] =
+{
+	{ "voice_mute", "voice_setting_description" }, { "voice_matchmaking", "voice_setting_description" },
+	{ "voice_proximity", "voice_setting_description" }, { "voice_guide", "voice_guide_description" },
+};
+static char const *const h3m_settings_display[][2] =
+{
+	{ "display_subtitles", "display_setting_description" }, { "display_brightness", "display_setting_description" },
+};
+
+enum
+{
+	H3M_PANES = 5,
+	H3M_PANE_ROWS = 8,
+};
+
+/* a settings pane's rows (the pane: its screen less _h3m_screen_settings), NULL if not one */
+static char const *const (*pane_rows(short screen, short *count))[2]
+{
+	switch (screen)
+	{
+	case _h3m_screen_settings: *count = (short)NUMBEROF(h3m_settings); return h3m_settings;
+	case _h3m_screen_settings_controls: *count = (short)NUMBEROF(h3m_settings_controls); return h3m_settings_controls;
+	case _h3m_screen_settings_appearance: *count = (short)NUMBEROF(h3m_settings_appearance); return h3m_settings_appearance;
+	case _h3m_screen_settings_voice: *count = (short)NUMBEROF(h3m_settings_voice); return h3m_settings_voice;
+	case _h3m_screen_settings_display: *count = (short)NUMBEROF(h3m_settings_display); return h3m_settings_display;
+	}
+	*count = 0;
+	return NULL;
+}
+
 /* each screen's group shown of those initially hidden (group flag 3), and its legend (bkey) */
-static char const *const h3m_screen_groups[NUMBER_OF_H3M_SCREENS] = { NULL, NULL, NULL, NULL, "gametype_image", "map_image", NULL };
+static char const *const h3m_screen_groups[NUMBER_OF_H3M_SCREENS] = { NULL, NULL, NULL, NULL, "gametype_image", "map_image", NULL, NULL, NULL,
+	NULL, NULL };
 static char const *const h3m_screen_legends[NUMBER_OF_H3M_SCREENS] =
 {
 	"main_menu_offline", "a_select_b_back", "a_select_b_back", "pregame_lobby_offline", "a_select_b_cancel", "a_select_b_cancel",
-	"a_select_b_back",
+	"a_select_b_back", "a_select_b_back", "a_select_b_back", "a_select_b_back", "a_select_b_back",
 };
 
 enum
@@ -367,8 +422,8 @@ static struct
 	wchar_t map_names[NUMBEROF(h3m_maps)][48];
 	wchar_t map_descriptions[NUMBEROF(h3m_maps)][128];
 	wchar_t main_texts[4][32];
-	wchar_t settings_texts[NUMBEROF(h3m_settings)][48];
-	wchar_t settings_descriptions[NUMBEROF(h3m_settings)][H3M_TEXT];
+	wchar_t settings_texts[H3M_PANES][H3M_PANE_ROWS][48];
+	wchar_t settings_descriptions[H3M_PANES][H3M_PANE_ROWS][H3M_TEXT];
 	boolean held[NUMBER_OF_H3M_INPUTS];
 	unsigned long next_repeat[NUMBER_OF_H3M_INPUTS];
 	unsigned long shown_at;
@@ -1391,10 +1446,16 @@ static void h3m_load(void)
 			(int)screen->text_count, (int)screen->list_count, screen->string_first, screen->string_count);
 	}
 	textures_read(cache);
-	for (k = 0; k < (long)NUMBEROF(h3m_settings); k++)
+	for (s = _h3m_screen_settings; s < _h3m_screen_settings + H3M_PANES; s++)
 	{
-		named_string(cache, &h3m.screens[_h3m_screen_settings], h3m_settings[k][0], h3m.settings_texts[k], 48);
-		named_string(cache, &h3m.screens[_h3m_screen_settings], h3m_settings[k][1], h3m.settings_descriptions[k], H3M_TEXT);
+		short count;
+		char const *const (*rows)[2] = pane_rows((short)s, &count);
+
+		for (k = 0; rows && k < count && k < H3M_PANE_ROWS; k++)
+		{
+			named_string(cache, &h3m.screens[s], rows[k][0], h3m.settings_texts[s - _h3m_screen_settings][k], 48);
+			named_string(cache, &h3m.screens[s], rows[k][1], h3m.settings_descriptions[s - _h3m_screen_settings][k], H3M_TEXT);
+		}
 	}
 	{
 		struct h3m_screen const *main_screen = &h3m.screens[_h3m_screen_main];
@@ -1454,7 +1515,12 @@ static short screen_row_count(short screen)
 	case _h3m_screen_lobby: return 3;
 	case _h3m_screen_selection: return (short)NUMBEROF(h3m_games);
 	case _h3m_screen_selection_map: return (short)NUMBEROF(h3m_maps);
-	case _h3m_screen_settings: return (short)NUMBEROF(h3m_settings);
+	}
+	{
+		short count;
+
+		if (pane_rows(screen, &count))
+			return count > H3M_PANE_ROWS ? H3M_PANE_ROWS : count;
 	}
 	return 0;
 }
@@ -1510,7 +1576,11 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 		wide_from_ascii(out, size, h3m_games[row][0]);
 		break;
 	case _h3m_screen_settings:
-		memcpy(out, h3m.settings_texts[row], sizeof(wchar_t) * (size_t)MIN(size, 48));
+	case _h3m_screen_settings_controls:
+	case _h3m_screen_settings_appearance:
+	case _h3m_screen_settings_voice:
+	case _h3m_screen_settings_display:
+		memcpy(out, h3m.settings_texts[screen - _h3m_screen_settings][row], sizeof(wchar_t) * (size_t)MIN(size, 48));
 		out[size - 1] = 0;
 		break;
 	}
@@ -2093,28 +2163,28 @@ static void screen_draw(short which)
 
 		/* (the settings pane's sidebar: placed by the start menu around it, which is not
 		read - in the pane's left column, under its tabs) */
-		if (which == _h3m_screen_settings)
+		if (which >= _h3m_screen_settings && which < _h3m_screen_settings + H3M_PANES)
 		{
 			short r;
 
 			list.point[0] = 74;
 			list.point[1] = 0;
-			if (list.rows < (short)NUMBEROF(h3m_settings))
-				list.rows = (short)NUMBEROF(h3m_settings);
+			if (list.rows < rows)
+				list.rows = rows;
 			for (r = 0; r < list.rows; r++)
 				list.row_top[r] = (short)(30 * r);
 		}
 		list_draw(which, &list, rows, focus);
 	}
 	/* the settings pane's description of its focused row (its display group's text, in the column) */
-	if (which == _h3m_screen_settings)
+	if (which >= _h3m_screen_settings && which < _h3m_screen_settings + H3M_PANES && focus >= 0 && focus < H3M_PANE_ROWS)
 	{
 		static short const bounds[4] = { 84, 343, 300, 785 };
 		static float const zero[2] = { 0.0f, 0.0f };
 		float argb[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
 
 		memcpy(argb + 1, h3m.default_color, sizeof(h3m.default_color));
-		text_draw(h3m.settings_descriptions[focus], bounds, zero, argb, FLAG(3), 1);
+		text_draw(h3m.settings_descriptions[which - _h3m_screen_settings][focus], bounds, zero, argb, FLAG(3), 1);
 	}
 	/* the lobby's roster: the local player (its list's first row, the profile's name) */
 	if (which == _h3m_screen_lobby && screen->list_count > 1)
@@ -2363,8 +2433,21 @@ static void accept(void)
 		h3m.screen_at = system_milliseconds();
 		break;
 	case _h3m_screen_settings:
-		platform_log("h3 menu: %s: not offered yet", h3m_settings[focus][0]);
+		/* (its rows open the sub-panes, read-only) */
+		if (focus >= 0 && focus < H3M_PANES - 1)
+			screen_open((short)(_h3m_screen_settings_controls + focus), 0);
 		break;
+	case _h3m_screen_settings_controls:
+	case _h3m_screen_settings_appearance:
+	case _h3m_screen_settings_voice:
+	case _h3m_screen_settings_display:
+	{
+		short count;
+		char const *const (*rows)[2] = pane_rows(screen, &count);
+
+		platform_log("h3 menu: %s: not offered yet", rows && focus < count ? rows[focus][0] : "?");
+		break;
+	}
 	case _h3m_screen_selection:
 		h3m.game = focus;
 		h3m.depth--;
