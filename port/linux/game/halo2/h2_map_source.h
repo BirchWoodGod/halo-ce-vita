@@ -189,7 +189,7 @@ unsigned char *h2_map_source_bitmap_top(
 	unsigned long *bytes);
 
 /* (as h2_map_source_bitmap_top) its top level as B G R A bytes, width x
-height of them - DXT1/3/5, 32-bit, 16-bit and 8-bit formats decoded -; NULL
+height of them - DXT1/3/5, 32-bit, 16-bit and 8-bit formats (a8, y8, ay8) decoded -; NULL
 if not one of those */
 unsigned char *h2_map_source_bitmap_bgra(
 	struct h2_cache *cache,

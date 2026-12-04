@@ -76,7 +76,7 @@ static boolean const source_subsystems[k_h2_map_source_kind_count][k_h2_map_subs
 		FALSE, /* loading */
 		FALSE, /* script_text */
 		FALSE, /* tag_window */
-		FALSE, /* emblems */
+		TRUE,  /* emblems (shared.map's 16-bit 128-texel ones, made the file's size) */
 		FALSE, /* bump_sidecar (textures.dat's) */
 		FALSE, /* texture_sidecar (textures.dat's) */
 		FALSE, /* bands */
@@ -605,7 +605,7 @@ unsigned char *h2_map_source_bitmap_bgra(
 	unsigned short format = image->format;
 	unsigned char *top, *out;
 
-	if (!(format == 0 || format == 1 || format == 3 || format == 6 || format == 8 || format == 9 || format == 10 ||
+	if (!(format == 0 || format == 1 || format == 2 || format == 3 || format == 6 || format == 8 || format == 9 || format == 10 ||
 			format == 11 || format == 14 || format == 15 || format == 16) ||
 		!(top = h2_map_source_bitmap_top(cache, image, &bytes)))
 	{
@@ -660,6 +660,9 @@ unsigned char *h2_map_source_bitmap_bgra(
 				break;
 			case 1:   /* y8 */
 				o[0] = o[1] = o[2] = top[i], o[3] = 255;
+				break;
+			case 2:   /* ay8: the one byte both */
+				o[0] = o[1] = o[2] = o[3] = top[i];
 				break;
 			case 3:   /* a8y8 */
 				p = top + 2 * i;

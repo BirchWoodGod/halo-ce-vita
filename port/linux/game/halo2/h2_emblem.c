@@ -213,36 +213,66 @@ static boolean emblem_write(FILE *file, void const *data, unsigned long size)
 }
 
 /* image of a bitmap tag's images, B G R A at side a side, into out */
-H2_ALIGN static boolean h2_emblem_image_write(struct h2_cache *cache, unsigned long images, long index, FILE *file)
+H2_ALIGN static boolean h2_emblem_image_write(struct h2_cache *cache, unsigned long bitmap_address, long index, FILE *file)
 {
 	static unsigned char level[H2_EMBLEM_SIDE * H2_EMBLEM_SIDE * 4 * 4];
-	unsigned char const *image = h2_cache_at(cache, images + 0xA8 * (unsigned long)index, 0xA8);
-	unsigned long got = 0, side;
+	struct h2_map_bitmap_image source;
+	unsigned long side, x, y;
 	unsigned char *pixels;
-	boolean good = FALSE;
+	unsigned char const *from;
+	boolean good;
 
-	if (!image)
+	/* (square, 32 to 256 a side: MCC's 32-bit 256, the Xbox's 16-bit 128 -
+	a4r4g4b4, a1r5g5b5, r5g6b5 -, decoded to B G R A by the map source: the
+	same channels either way) */
+	if (!h2_map_source_bitmap_image(cache, bitmap_address, index, &source))
 		return FALSE;
-	side = *(unsigned short const *)(image + 4);
-	/* (32-bit, 256 a side: every one of MCC's) */
-	if (side != H2_EMBLEM_MAXIMUM_SIDE || *(unsigned short const *)(image + 6) != side ||
-		(*(unsigned short const *)(image + 0xC) != 10 && *(unsigned short const *)(image + 0xC) != 11) ||
-		!(pixels = h2_cache_texture_read(cache, *(unsigned long const *)(image + 0x38), *(unsigned long const *)(image + 0x50), &got)))
+	side = source.width;
+	if (side != source.height || side < 32 || side > H2_EMBLEM_MAXIMUM_SIDE || (side & (side - 1)) ||
+		!(pixels = h2_map_source_bitmap_bgra(cache, &source)))
 	{
 		return FALSE;
 	}
-	if (got >= side * side * 4)
+	from = pixels;
+	while (side > H2_EMBLEM_SIDE)
 	{
-		unsigned char const *from = pixels;
+		h2_emblem_box_half(from, side, level);
+		from = level;
+		side /= 2;
+	}
+	/* (a smaller one - the Xbox's - made the file's size, each texel
+	between its four nearest, bilinear, the edges held) */
+	if (side < H2_EMBLEM_SIDE)
+	{
+		static unsigned char grown[H2_EMBLEM_SIDE * H2_EMBLEM_SIDE * 4];
+		unsigned long factor = H2_EMBLEM_SIDE / side;
 
-		while (side > H2_EMBLEM_SIDE)
+		for (y = 0; y < H2_EMBLEM_SIDE; y++)
 		{
-			h2_emblem_box_half(from, side, level);
-			from = level;
-			side /= 2;
+			float fy = ((float)y + 0.5f) / (float)factor - 0.5f;
+			long y0 = fy < 0.0f ? 0 : (long)fy, y1 = y0 + 1 < (long)side ? y0 + 1 : y0;
+			float ty = fy < 0.0f ? 0.0f : fy - (float)y0;
+
+			for (x = 0; x < H2_EMBLEM_SIDE; x++)
+			{
+				float fx = ((float)x + 0.5f) / (float)factor - 0.5f;
+				long x0 = fx < 0.0f ? 0 : (long)fx, x1 = x0 + 1 < (long)side ? x0 + 1 : x0;
+				float tx = fx < 0.0f ? 0.0f : fx - (float)x0;
+				int k;
+
+				for (k = 0; k < 4; k++)
+				{
+					float top = from[4 * (y0 * side + x0) + k] * (1.0f - tx) + from[4 * (y0 * side + x1) + k] * tx;
+					float bottom = from[4 * (y1 * side + x0) + k] * (1.0f - tx) + from[4 * (y1 * side + x1) + k] * tx;
+
+					grown[4 * (y * H2_EMBLEM_SIDE + x) + k] = (unsigned char)(top * (1.0f - ty) + bottom * ty + 0.5f);
+				}
+			}
 		}
-		good = emblem_write(file, from, side * side * 4);
+		from = grown;
+		side = H2_EMBLEM_SIDE;
 	}
+	good = emblem_write(file, from, side * side * 4);
 	free(pixels);
 	return good;
 }
@@ -425,7 +455,8 @@ H2_ALIGN void h2_emblem_pack_make(char const *maps_directory)
 		long wanted = b ? H2_EMBLEM_BACKGROUNDS : H2_EMBLEM_FOREGROUNDS, count = 0, bitmap = h2_cache_tag_find(cache, 'bitm', bitmaps[b]);
 		unsigned long images = 0;
 
-		if (bitmap == NONE || !h2_cache_tag_get(cache, bitmap, &tag) || !h2_cache_block(cache, tag.address + 0x44, 0xA8, &count, &images) ||
+		if (bitmap == NONE || !h2_cache_tag_get(cache, bitmap, &tag) ||
+			!h2_cache_block(cache, tag.address + 0x44, h2_map_source_layout(cache)->bitmap_data_size, &count, &images) ||
 			count != wanted)
 		{
 			platform_log("h2 emblems: %s not found (%ld images)", bitmaps[b], count);
@@ -433,7 +464,7 @@ H2_ALIGN void h2_emblem_pack_make(char const *maps_directory)
 			break;
 		}
 		for (i = 0; i < wanted && good; i++)
-			good = h2_emblem_image_write(cache, images, i, file);
+			good = h2_emblem_image_write(cache, tag.address, i, file);
 		if (!good)
 			platform_log("h2 emblems: %s image %ld could not be read", bitmaps[b], i - 1);
 	}
