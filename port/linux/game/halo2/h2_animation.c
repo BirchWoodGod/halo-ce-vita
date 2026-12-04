@@ -1916,6 +1916,9 @@ static struct
 	{ "scorpion_g", { "scorpion_g", NULL } },
 	{ "wraith_g", { "wraith_g", NULL } },
 	{ "turret_g", { "turret_g", NULL } },
+	/* (h3/campaign round 4: the Shade's gunner - its crew a Grunt's, seated
+	by h3_campaign_vehicles.inc: without the mode the seat refused him) */
+	{ "shade_d", { "shade_d", NULL } },
 	{ "chopper_b_b", { "chopper_b_b", NULL } },
 	{ "chopper_b_f", { "chopper_b_f", NULL } },
 	{ "hornet_b_d_l", { "hornet_b_d_l", NULL } },
