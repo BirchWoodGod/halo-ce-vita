@@ -381,7 +381,7 @@ void game_state_save(
 	game_state_globals.saved_game_valid = (game_state_write_to_file()!=FALSE);
 	main_start_time();
 	game_state_note_event("checkpoint saved");
-	game_state_checkpoints_saved++;
+	game_state_checkpoints_saved++; HALO2(if (halo2_checkpoint_to_profile(TRUE)) { game_state_write_to_persistent_storage(game_state_globals.base_address, &game_state_globals.header->checksum, sizeof(*game_state_globals.header), GAME_STATE_SIZE); halo2_checkpoint_to_profile(FALSE); })
 
 	return;
 }
