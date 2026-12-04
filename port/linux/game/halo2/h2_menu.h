@@ -31,7 +31,7 @@ enum
 	/* the menu part's version (h2_level.h): 19 the pause menu with all of
 	Halo 2's fonts (was the builder's 275); a stale menu file is made again
 	alone when its level loads */
-	H2_MENU_FILE_VERSION = 19,
+	H2_MENU_FILE_VERSION = 20,   /* (20: the lobby's text places, h2_menu_file_screen lobby) */
 	H2_MENU_MAXIMUM_BITMAPS = 512,
 	H2_MENU_MAXIMUM_TEXTS = 96,
 	H2_MENU_MAXIMUM_ITEMS = 32,
@@ -41,6 +41,19 @@ enum
 	H2_MENU_MAXIMUM_MOTIONS = 64,
 	/* a pane's buttons (the pregame lobby's START GAME, GAME SETUP ...) */
 	H2_MENU_MAXIMUM_TABS = 6,
+	/* the pregame lobby's words this engine fills (h2_menu.c's lobby): the
+	places its screen's own text blocks give them (H2_MENU_LOBBY_...) */
+	H2_MENU_LOBBY_LEADER = 0,      /* (the party's leader: "party_leader") */
+	H2_MENU_LOBBY_WAITING,         /* (what it waits for: "game_cant_start_no_session") */
+	H2_MENU_LOBBY_OPEN,            /* ("open") */
+	H2_MENU_LOBBY_PROTOCOL,        /* (the game's kind: "active_protocol") */
+	H2_MENU_LOBBY_JOIN,            /* (this engine's join code: "view_postgame"'s place) */
+	H2_MENU_LOBBY_GAMETYPE,        /* ("gametype_format") */
+	H2_MENU_LOBBY_MAPNAME,         /* ("mapname_format") */
+	H2_MENU_LOBBY_OPTIONS,         /* ("gametype_options_format") */
+	H2_MENU_LOBBY_OPTION,          /* (its lines: the unnamed blocks after it, six) */
+	H2_MENU_LOBBY_PLAYER_COUNT = H2_MENU_LOBBY_OPTION + 6,   /* ("player_count2") */
+	H2_MENU_LOBBY_TEXTS,
 	H2_MENU_MOTION_KEYFRAMES = 6,
 	H2_MENU_MAXIMUM_SKINS = 8,
 	/* (the glyphs kept: characters 32..127, then the button icons U+E100..
@@ -247,6 +260,12 @@ struct h2_menu_file_screen
 		unsigned char font, unused[3];
 		char words[H2_MENU_WORDS];
 	} tabs[H2_MENU_MAXIMUM_TABS];
+	/* (the pregame lobby: where its words go - its first pane's text blocks
+	by their string ids, H2_MENU_LOBBY_...: top, left, bottom, right; set
+	when that block was found - the Xbox's lobby, whose places MCC's (Halo 2
+	Vista's) moved, h2_menu.c keeping MCC's own where none is set) */
+	unsigned short lobby_set, lobby_unused;   /* (bit n: lobby_text[n] set) */
+	short lobby_text[H2_MENU_LOBBY_TEXTS][4];
 };
 
 /* a key of the virtual keyboard: its button widget's bounds (Halo 2's

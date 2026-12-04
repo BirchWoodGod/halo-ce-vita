@@ -1618,6 +1618,50 @@ static void h2_menu_lobby_text(struct h2_menu_frame const *frame, unsigned char 
 	h2_menu_draw_text(frame, &t, words, 0.0f, 0.0f, 1.0f);
 }
 
+/* a line of the lobby in one of its places (h2_menu.h H2_MENU_LOBBY_...):
+its screen's own text block's, or MCC's (Halo 2 Vista's) place - top, left,
+bottom, right - where the file gave none */
+static void h2_menu_lobby_line(struct h2_menu_frame const *frame, unsigned char font, unsigned long flags, short slot, short top, short left,
+	short bottom, short right, real red, real green, real blue, char const *words)
+{
+	struct h2_menu_file_screen const *lobby = &h2_menu.file->screens[H2_MENU_SCREEN_LOBBY];
+
+	if (slot >= 0 && slot < H2_MENU_LOBBY_TEXTS && (lobby->lobby_set & (1 << slot)))
+	{
+		short const *b = lobby->lobby_text[slot];
+
+		/* (its own height may be one line's or a paragraph's: a line's
+		top and left, as wide as it is) */
+		top = MAX(b[0], b[2]), left = MIN(b[1], b[3]), right = MAX(b[1], b[3]);
+		bottom = MIN(b[0], b[2]);
+		if (top - bottom < 40)
+			bottom = (short)(top - 40);
+	}
+	h2_menu_lobby_text(frame, font, flags, top, left, bottom, right, red, green, blue, words);
+}
+
+/* whether the leader's line has a place of its own: not one a tab covers */
+static boolean h2_menu_lobby_leader_shown(void)
+{
+	struct h2_menu_file_screen const *lobby = &h2_menu.file->screens[H2_MENU_SCREEN_LOBBY];
+	short const *b = lobby->lobby_text[H2_MENU_LOBBY_LEADER];
+	long k;
+
+	if (!(lobby->lobby_set & (1 << H2_MENU_LOBBY_LEADER)))
+		return TRUE;
+	for (k = 0; k < lobby->tab_count && k < H2_MENU_MAXIMUM_TABS; k++)
+	{
+		short const *t = lobby->tabs[k].bounds;
+
+		if (MIN(b[1], b[3]) < MAX(t[1], t[3]) && MIN(t[1], t[3]) < MAX(b[1], b[3]) &&
+			MIN(b[0], b[2]) < MAX(t[0], t[2]) && MIN(t[0], t[2]) < MAX(b[0], b[2]))
+		{
+			return FALSE;
+		}
+	}
+	return TRUE;
+}
+
 /* a lobby bitmap (the screen's first of that image) drawn at (x, y), so wide */
 static void h2_menu_lobby_bitmap(struct h2_menu_frame const *frame, char const *image, real x, real y, real width, real alpha)
 {
@@ -1804,10 +1848,13 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 		for (n = 0; k < game->player_count && n < 12 && n < (long)sizeof(name) - 1 && game->players[k].name[n]; n++)
 			name[n] = game->players[k].name[n] < 0x80 ? (char)game->players[k].name[n] : '?';
 		name[k < game->player_count ? n : 0] = 0;
-		if (name[0])
+		/* (the Xbox's leader line shares its place with the START GAME
+		tab - its code shows one or the other -: under the tabs, it is left
+		out) */
+		if (name[0] && h2_menu_lobby_leader_shown())
 		{
 			snprintf(text, sizeof(text), "%s%s", name, h2_menu_lobby_words("party_leader"));
-			h2_menu_lobby_text(frame, body, 1, 320, -650, 280, -30, 1.0f, 1.0f, 1.0f, text);
+			h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_LEADER, 320, -650, 280, -30, 1.0f, 1.0f, 1.0f, text);
 		}
 	}
 	if (seconds > 0)
@@ -1819,12 +1866,12 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 	}
 	else
 		snprintf(text, sizeof(text), "%s", h2_menu_lobby_words(host ? "game_start_when_you_get_off_your_ass" : "not_squad_leader"));
-	h2_menu_lobby_text(frame, body, 1, 275, -650, 235, -30, light[0], light[1], light[2], text);
+	h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_WAITING, 275, -650, 235, -30, light[0], light[1], light[2], text);
 	/* (a party's: not split screen's) */
 	if (h2_menu.game_kind != 0)
-		h2_menu_lobby_text(frame, body, 1, 90, -650, 50, -30, light[0], light[1], light[2], h2_menu_lobby_words("open"));
+		h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_OPEN, 90, -650, 50, -30, light[0], light[1], light[2], h2_menu_lobby_words("open"));
 	/* (the game: its kind, its game type on its map, its quick options) */
-	h2_menu_lobby_text(frame, body, 0, -35, -635, -75, -46, 1.0f, 1.0f, 1.0f,
+	h2_menu_lobby_line(frame, body, 0, H2_MENU_LOBBY_PROTOCOL, -35, -635, -75, -46, 1.0f, 1.0f, 1.0f,
 		h2_menu.game_kind == 0 ? "Split Screen: Custom Game" : h2_menu.game_kind == 1 ? "System Link: Custom Game" :
 		"Xbox Live: Custom Game");
 	/* (hosted online: the code others join it with - the settings panel's
@@ -1843,12 +1890,12 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 				platform_log("h2 lobby: join code %s", code);
 			}
 			snprintf(text, sizeof(text), "Join code: %s", code);
-			h2_menu_lobby_text(frame, body, 1, 50, -650, 10, -30, 1.0f, 1.0f, 1.0f, text);
+			h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_JOIN, 50, -650, 10, -30, 1.0f, 1.0f, 1.0f, text);
 		}
 		/* (no code given out until the host asks: the settings panel's
 		Join code row, SHOW CODE - the 1.2.0 security review) */
 		else if (host && h2_menu.game_kind != 0 && p2p_hosting_code_state() == P2P_CODE_HIDDEN)
-			h2_menu_lobby_text(frame, body, 1, 50, -650, 10, -30, 1.0f, 1.0f, 1.0f,
+			h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_JOIN, 50, -650, 10, -30, 1.0f, 1.0f, 1.0f,
 				"Join code: hidden (settings panel: SHOW CODE)");
 	}
 	{
@@ -1860,11 +1907,11 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 			game_type[k] = game->variant.human_readable_game_description[k] < 0x80 ? (char)game->variant.human_readable_game_description[k] : '?';
 		}
 		game_type[k] = 0;
-		h2_menu_lobby_text(frame, body, 1, -95, -580, -135, -150, 1.0f, 1.0f, 1.0f, game_type[0] ? game_type : "Slayer");
+		h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_GAMETYPE, -95, -580, -135, -150, 1.0f, 1.0f, 1.0f, game_type[0] ? game_type : "Slayer");
 		snprintf(text, sizeof(text), "on %s", custom_edition_maps_level_title(game->map.name));
-		h2_menu_lobby_text(frame, body, 1, -130, -580, -170, -150, 1.0f, 1.0f, 1.0f, text);
+		h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_MAPNAME, -130, -580, -170, -150, 1.0f, 1.0f, 1.0f, text);
 	}
-	h2_menu_lobby_text(frame, body, 1, -195, -675, -235, -300, 1.0f, 1.0f, 1.0f, h2_menu_lobby_words("gametype_options_format"));
+	h2_menu_lobby_line(frame, body, 1, H2_MENU_LOBBY_OPTIONS, -195, -675, -235, -300, 1.0f, 1.0f, 1.0f, h2_menu_lobby_words("gametype_options_format"));
 	/* (Halo 2's Quick Options, the five lines of its pregame lobby's card -
 	Score to Win Round, Round Time Limit, Starting Weapon, Weapons on Map,
 	Motion Sensor (Halo 2 Vista's lobby, a LIVE custom game) -, from this
@@ -1897,12 +1944,12 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 		snprintf(lines[count++], 64, "Motion Sensor: %s", TEST_FLAG(rules->flags, _game_variant_draw_object_in_motion_sensor_bit) ?
 			"On" : "Off");
 		for (k = 0; k < count; k++)
-			h2_menu_lobby_text(frame, body, 1, (short)(-235 - 40 * k), -675, (short)(-275 - 40 * k), -50, light[0], light[1], light[2],
+			h2_menu_lobby_line(frame, body, 1, (short)(H2_MENU_LOBBY_OPTION + MIN(k, 5)), (short)(-235 - 40 * k), -675, (short)(-275 - 40 * k), -50, light[0], light[1], light[2],
 				lines[k]);
 	}
 	/* (the party: its count, a row each - its team's colour in a team game) */
 	snprintf(text, sizeof(text), "%d player(s) in party", (int)game->player_count);
-	h2_menu_lobby_text(frame, body, 2, 540, 220, 500, 570, light[0], light[1], light[2], text);
+	h2_menu_lobby_line(frame, body, 2, H2_MENU_LOBBY_PLAYER_COUNT, 540, 220, 500, 570, light[0], light[1], light[2], text);
 	for (row = 0; row < game->player_count && row < 15 && row < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; row++)
 	{
 		struct network_player const *player = &game->players[row];

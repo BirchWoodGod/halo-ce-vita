@@ -1518,6 +1518,73 @@ H2_ALIGN static void h2m_buttons(struct h2_cache *cache, unsigned long wgit_addr
 		h2m_icons(out);
 }
 
+/* the pregame lobby's places for the words this engine fills (h2_menu.h
+H2_MENU_LOBBY_...): its first pane's text blocks by their string ids - the
+options' lines the unnamed blocks after "gametype_options_format". Only a
+lobby whose leader has its own block ("party_leader": the Xbox's, 640x480):
+MCC's (Halo 2 Vista's) moved its words to unnamed blocks, and h2_menu.c's
+places are those */
+H2_ALIGN static void h2m_lobby_texts(struct h2_cache *cache, struct h2_menu_file_screen *screen, unsigned long blocks, long count)
+{
+	static struct { char const *id; short slot; } const named[] =
+	{
+		{ "party_leader", H2_MENU_LOBBY_LEADER },
+		{ "game_cant_start_no_session", H2_MENU_LOBBY_WAITING },
+		{ "open", H2_MENU_LOBBY_OPEN },
+		{ "active_protocol", H2_MENU_LOBBY_PROTOCOL },
+		{ "view_postgame", H2_MENU_LOBBY_JOIN },
+		{ "gametype_format", H2_MENU_LOBBY_GAMETYPE },
+		{ "mapname_format", H2_MENU_LOBBY_MAPNAME },
+		{ "gametype_options_format", H2_MENU_LOBBY_OPTIONS },
+		{ "player_count2", H2_MENU_LOBBY_PLAYER_COUNT },
+	};
+	long k, j, option = NONE;
+	boolean leader = FALSE;
+
+	screen->lobby_set = 0;
+	for (k = 0; k < count && !leader; k++)
+	{
+		unsigned char const *b = h2_cache_at(cache, blocks + H2M_TEXT_SIZE * k, H2M_TEXT_SIZE);
+		char name[96];
+
+		name[0] = 0;
+		leader = b && h2_cache_string(cache, read32(b + 0x24), name, sizeof(name)) && !strcmp(name, "party_leader");
+	}
+	if (!leader)
+		return;
+	for (k = 0; k < count; k++)
+	{
+		unsigned char const *b = h2_cache_at(cache, blocks + H2M_TEXT_SIZE * k, H2M_TEXT_SIZE);
+		unsigned long string_id;
+		char name[96];
+		short slot = NONE;
+
+		if (!b)
+			continue;
+		string_id = read32(b + 0x24);
+		name[0] = 0;
+		if (string_id)
+			h2_cache_string(cache, string_id, name, sizeof(name));
+		for (j = 0; j < (long)NUMBEROF(named); j++)
+		{
+			if (!strcmp(name, named[j].id))
+				slot = named[j].slot;
+		}
+		if (slot == H2_MENU_LOBBY_OPTIONS)
+			option = 0;
+		else if (slot == NONE && !string_id && option != NONE && option < 6)
+			slot = (short)(H2_MENU_LOBBY_OPTION + option++);
+		else if (slot == NONE)
+			option = option != NONE ? 6 : NONE;
+		if (slot == NONE || (screen->lobby_set & (1 << slot)) || read16(b + 0x1C) == 9999)
+			continue;
+		for (j = 0; j < 4; j++)
+			screen->lobby_text[slot][j] = read16(b + 0x1C + 2 * j);
+		screen->lobby_set |= (unsigned short)(1 << slot);
+	}
+	platform_log("h2 menu: %s: the lobby's words placed by its own text blocks (%04x)", screen->name, screen->lobby_set);
+}
+
 /* a screen widget's first pane into the menu: its bitmaps and texts, its
 list (and the list's skin), its header, its items */
 H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *menu, char const *fonts, short index)
@@ -1610,7 +1677,11 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 	if (h2_cache_block(cache, panes + H2M_PANE_BITMAPS, H2M_BITMAP_SIZE, &count, &blocks))
 		h2m_bitmaps(build, menu, blocks, count, (unsigned char)index);
 	if (h2_cache_block(cache, panes + H2M_PANE_TEXTS, H2M_TEXT_SIZE, &count, &blocks))
+	{
 		h2m_texts(build, menu, fonts, blocks, count, (unsigned char)index, first, strings);
+		if (index == H2_MENU_SCREEN_LOBBY)
+			h2m_lobby_texts(cache, screen, blocks, count);
+	}
 	/* (the virtual keyboard's keys: its button widgets) */
 	if (index == H2_MENU_SCREEN_KEYBOARD && h2_cache_block(cache, panes + H2M_PANE_BUTTONS, H2M_BUTTON_SIZE, &count, &blocks))
 	{
@@ -1806,6 +1877,11 @@ H2_ALIGN static void h2m_units(struct h2_menu_file *menu, short units)
 		H2M_TIMES(screen->player_x);
 		H2M_TIMES(screen->player_y);
 		H2M_TIMES(screen->player_step);
+		for (i = 0; i < H2_MENU_LOBBY_TEXTS; i++)
+		{
+			for (j = 0; j < 4; j++)
+				H2M_TIMES(screen->lobby_text[i][j]);
+		}
 		for (i = 0; i < screen->tab_count && i < H2_MENU_MAXIMUM_TABS; i++)
 		{
 			for (j = 0; j < 4; j++)
