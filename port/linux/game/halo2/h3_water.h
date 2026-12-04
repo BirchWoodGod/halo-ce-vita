@@ -18,6 +18,21 @@ wading biped's speed scale at full depth: 1 - k; default 0.35, 0 none),
 HALO_H3_WATER_SINK=v (a biped under the water sinks at most v world units
 a second; default 1, 0 none). The wade and the sink are choices, not values
 from the map.
+
+The current (h3_water_current): each volume's flow direction times
+HALO_H3_WATER_CURRENT (0.5 wu/s), times 1 + HALO_H3_WATER_RAPID (4) x the
+sine of its slope angle (Valhalla's rapid: 1.9 wu/s) - speeds are choices:
+the map has a direction and an angle only. A biped wading takes up to
+HALO_H3_WATER_BIPED_CURRENT (0.6) of it by its depth; a vehicle is dragged
+toward it by its own water friction; a loose item by its drag.
+Vehicles (HALO_H3_WATER_VEHICLES=0: the stand-in's values): each kind's
+buoyancy and water drag from Halo 3's data - its physics model's hull
+(mass, the shapes' volume and size: its density against the water
+material's 1000 kg/m^3, or its own water density's flotation ratio) and the
+water material's drag k and e - written into its made physics tag.
+Items: flotation by their Halo 3 water density (the flotation ratios), drag
+HALO_H3_WATER_ITEM_DRAG (0.06 a tick, a choice) and the current.
+Ripples: rings for steps, wakes and splashes, drawn by the water pass.
 */
 
 #ifndef __H3_WATER_H
@@ -81,6 +96,35 @@ when it wades (real_vector3d) */
 void h3_water_biped_movement(
 	long biped_index,
 	void *movement);
+
+/* (the level's make) an object's Halo 3 water density (its object
+definition's 0x1B: 0 default, 1 super floater .. 5 super sinker, 6 none) by
+its tag's name; the globals' water material's flotation ratios (super
+floater .. super sinker) and drag (k, q, e) */
+void h3_water_density_add(
+	char const *name,
+	int density);
+void h3_water_material_set(
+	float const flotation[5],
+	float const drag[3]);
+
+/* the current at a point: its velocity (world units a second; the volume's
+flow direction times HALO_H3_WATER_CURRENT, more on a sloping volume) and
+the depth there; FALSE over no volume */
+boolean h3_water_current(
+	float const point[3],
+	float current[3],
+	float *depth);
+
+/* (rasterizer_xbox_water.c) the ripples nearest the camera, at most
+maximum (16): x y, age in seconds, strength each (zeros past the count);
+parameters their speed, width, fade a second and wave number. The count */
+long h3_water_ripples(
+	real camera_x,
+	real camera_y,
+	float ripples[][4],
+	long maximum,
+	float parameters[4]);
 
 /* (halo2_mode.c) a tick: HALO_H3_WATER_LOG's objects in the water */
 void h3_water_update(void);

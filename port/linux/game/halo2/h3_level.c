@@ -2443,6 +2443,31 @@ H3_ALIGN static void water_volumes_read(struct h3_cache *cache, unsigned long sc
 	unsigned long bsps;
 
 	h3_water_begin();
+	/* (the objects' water density, object definition 0x1B, by name: the
+	weapons, equipment, vehicles and crates the level may make. The
+	globals' water material - flotation ratios 0.3 0.7 1.0 1.3 1.7, drag k
+	0.5 q 2 e 1.65 on the owner's riverworld.map, Assembly's matg plugin -
+	is h3_water.c's defaults: not read here) */
+	{
+		long n = h3_cache_tag_count(cache), i;
+
+		for (i = 0; i < n; i++)
+		{
+			struct h3_cache_tag t;
+			unsigned char density;
+
+			if (!h3_cache_tag_get(cache, i, &t) || !t.address ||
+				(t.group_tag != 'weap' && t.group_tag != 'eqip' && t.group_tag != 'vehi' && t.group_tag != 'bloc'))
+			{
+				continue;
+			}
+			if (!h3_cache_read(cache, t.address + 0x1B, 1, &density) || density > 6)
+				continue;
+			h3_water_density_add(h3_cache_tag_name(cache, i), density);
+			if (env_float("HALO_H3_WATER_LOG", 0.0f) > 0.0f && t.group_tag != 'bloc')
+				platform_log("h3 water: %s water density %d", h3_cache_tag_name(cache, i), (int)density);
+		}
+	}
 	if (!h3_cache_block(cache, scenario + H3_SCNR(0x18), 0x6C, &bsp_count, &bsps))
 		return;
 	for (b = 0; b < bsp_count; b++)
@@ -2523,6 +2548,85 @@ void (*halo_custom_fragment_extra)(int slot, int stage, int wrap) = NULL;
 const struct h3_level_water *h3_level_water_by_index(long index)
 {
 	return index >= 0 && index < h3_water_count_live && h3_waters_live[index].shader_tag != NONE ? &h3_waters_live[index] : NULL;
+}
+
+/* (rasterizer_xbox_water.c's Halo 3 water pass) water index's own values
+packed as its fragment program reads them (u[4..20], u[22].w, u[23];
+u[6].w the most light it writes): the caller adds the camera's (u[0..3],
+u[9].zw), the fog's (u[21]) and the ripples'; maps[0] its foam, maps[1] its
+shape map (NONE). has_base_map: whether its shader has a colour texture.
+FALSE if it is not a Halo 3 water (or HALO_H3_WATER_PASS=0) */
+boolean h3_level_water_pass_values(long index, float time, int has_base_map, float u[24][4], long maps[2])
+{
+	const struct h3_level_water *w = h3_level_water_by_index(index);
+	static float pass = -1.0f, reflection, cube_gamma, cube_mips, slope_scale, light, debug;
+
+	if (pass < 0.0f)
+	{
+		pass = env_float("HALO_H3_WATER_PASS", 1.0f);
+		reflection = env_float("HALO_H3_WATER_REFLECTION", 1.0f);
+		cube_gamma = env_float("HALO_H3_WATER_CUBE_GAMMA", 1.0f);
+		cube_mips = env_float("HALO_H3_WATER_CUBE_MIPS", -1000.0f);
+		slope_scale = env_float("HALO_H3_WATER_SLOPE_SCALE", 1.0f);
+		light = env_float("HALO_H3_WATER_LIGHT", 0.0f);
+		debug = env_float("HALO_H3_WATER_PASS_DEBUG", 0.0f);
+	}
+	if (!w || pass == 0.0f)
+		return FALSE;
+	maps[0] = w->foam_tag;
+	maps[1] = w->shape_tag;
+	/* the waves: the two transforms (the slope array's scrolled), the time
+	warps (a turn of the array each period), the slices */
+	memcpy(u[4], w->wave_xform, sizeof(u[4]));
+	u[5][0] = w->slope_xform[0], u[5][1] = w->slope_xform[1];
+	u[5][2] = w->slope_xform[2] + (float)fmod(w->slope_scroll[0] * time, 1.0);
+	u[5][3] = w->slope_xform[3] + (float)fmod(w->slope_scroll[1] * time, 1.0);
+	u[6][0] = w->time_warp_period != 0.0f ? (float)fmod(time / w->time_warp_period, 1.0) : 0.0f;
+	u[6][1] = w->time_warp_aux_period != 0.0f ? (float)fmod(time / w->time_warp_aux_period, 1.0) : 0.0f;
+	if (u[6][0] < 0.0f) u[6][0] += 1.0f;
+	if (u[6][1] < 0.0f) u[6][1] += 1.0f;
+	u[6][2] = w->slices;
+	/* (the most light the water writes: white, or into the frame pass's
+	float target what the level's surfaces reach) */
+	u[6][3] = h3_frame_enabled() ? 4.0f : 1.0f;
+	u[7][0] = w->slope_range[0], u[7][1] = w->slope_range[1], u[7][2] = w->detail_slope_steepness, u[7][3] = w->minimal_wave_disturbance;
+	u[8][0] = w->detail_slope_scale[0], u[8][1] = w->detail_slope_scale[1], u[8][2] = w->detail_slope_scale[2];
+	u[8][3] = w->wave_visual_damping_distance > 0.0f ? w->wave_visual_damping_distance : 8.0f;
+	u[9][0] = w->wave_height, u[9][1] = w->wave_height_aux;
+	u[10][0] = w->water_color_pure[0], u[10][1] = w->water_color_pure[1], u[10][2] = w->water_color_pure[2], u[10][3] = w->watercolor_coefficient;
+	u[11][0] = w->water_diffuse[0], u[11][1] = w->water_diffuse[1], u[11][2] = w->water_diffuse[2], u[11][3] = w->water_murkiness;
+	u[12][0] = w->fresnel_coefficient, u[12][1] = w->reflection_coefficient * reflection;
+	u[12][2] = w->sunspot_cut, u[12][3] = w->shadow_intensity_mark;
+	u[13][0] = w->refraction_texcoord_shift, u[13][1] = w->refraction_extinct_distance > 0.0f ? w->refraction_extinct_distance : 1000.0f;
+	u[13][2] = w->refraction_depth_dominant_ratio, u[13][3] = w->bankalpha_infuence_depth;
+	u[14][0] = w->foam_height, u[14][1] = w->foam_pow, u[14][2] = w->globalshape_infuence_depth, u[14][3] = w->exposure;
+	u[15][0] = w->foam_xform[0], u[15][1] = w->foam_xform[1];
+	u[15][2] = w->foam_xform[2] + (float)fmod(w->foam_scroll[0] * time, 1.0);
+	u[15][3] = w->foam_xform[3] + (float)fmod(w->foam_scroll[1] * time, 1.0);
+	u[16][0] = w->foam_detail_xform[0], u[16][1] = w->foam_detail_xform[1];
+	u[16][2] = w->foam_detail_xform[2] + (float)fmod(w->foam_detail_scroll[0] * time, 1.0);
+	u[16][3] = w->foam_detail_xform[3] + (float)fmod(w->foam_detail_scroll[1] * time, 1.0);
+	u[17][0] = w->base_map[0], u[17][1] = w->base_map[1], u[17][2] = w->base_map[2], u[17][3] = w->base_map_fitted ? 1.0f : 0.0f;
+	u[18][0] = w->base_map[3], u[18][1] = w->base_map[4], u[18][2] = w->base_map[5];
+	u[18][3] = debug;
+	u[19][0] = (float)w->waveshape, u[19][1] = (float)w->watercolor, u[19][2] = (float)w->reflection, u[19][3] = (float)w->refraction;
+	/* (bank alpha: 1 by depth, 2 painted; the global shape: 1 painted, 2 by
+	depth; the foam: 2 painted or both - by the waves' height alone, none
+	here; whether there is a shape map) */
+	u[20][0] = w->bankalpha == 1 ? 1.0f : w->bankalpha == 2 && has_base_map ? 2.0f : 0.0f;
+	if (w->watercolor == 1 && !has_base_map)
+		u[19][1] = 0.0f;
+	u[20][1] = w->global_shape == 1 && w->shape_tag != NONE ? 1.0f : w->global_shape == 2 ? 2.0f : 0.0f;
+	u[20][2] = (w->foam == 2 || w->foam == 3) && w->shape_tag != NONE && w->foam_tag != NONE ? 2.0f : 0.0f;
+	u[20][3] = w->shape_tag != NONE ? 1.0f : 0.0f;
+	u[21][3] = cube_gamma;
+	/* (the reflection's most blur: the environment map's own smallest level) */
+	u[22][3] = cube_mips > -999.0f ? cube_mips : w->cube_mips;
+	u[23][0] = w->light[0], u[23][1] = w->light[1], u[23][2] = w->light[2];
+	u[23][3] = slope_scale;
+	if (light > 0.0f)
+		u[23][0] = u[23][1] = u[23][2] = light;
+	return TRUE;
 }
 
 /* a bitmap's first image and its required page's bytes, read now (the
@@ -9809,6 +9913,39 @@ H3_ALIGN static void bitmap_water_cube_write(struct build *build, struct bitmap 
 
 	for (k = 0; k < levels; k++)
 		chain += mip_bytes(format, FACE >> k, FACE >> k);
+	/* (an Xbox 360 map's cube: the six faces' top levels alone, in the
+	optional page, each a tiled texture of its own - Valhalla's
+	z_cubemap_temp, 64 a side, 6 x 16384 bytes. Untiled into six faces of
+	one level each: the cube is made with no levels under the first) */
+	if (h3_x360 && bytes && FACE && water_cube_readable(image) && size < 6 * chain)
+	{
+		unsigned long side = mip_bytes(format, 4, 4) == mip_bytes(format, 1, 1) ? 4 : 1;
+		unsigned long block = mip_bytes(format, side, side);
+		unsigned long wide = (FACE + side - 1) / side, tiled = h3x_tiled_size(wide, wide, block);
+		unsigned long level = mip_bytes(format, FACE, FACE);
+		unsigned char *linear = tiled && size >= 6 * tiled ? malloc(6 * level) : NULL;
+
+		for (face = 0; linear && face < 6; face++)
+		{
+			if (!h3x_untile(bytes + (unsigned long)face * tiled, tiled, linear + (unsigned long)face * level, wide, wide, block,
+				block == 4 && side == 1 ? 4 : 2))
+			{
+				break;
+			}
+		}
+		if (linear && face == 6)
+		{
+			free(bytes);
+			bytes = linear;
+			size = 6 * level;
+			chain = level;
+			if (getenv("HALO_H3_WATER_DEBUG"))
+				platform_log("h3 level: water: the environment map %s untiled (360: six faces of %lu bytes, format %u)", b->path, tiled,
+					(unsigned)format);
+		}
+		else
+			free(linear);
+	}
 	if (!bytes || !faces || !rgba || !water_cube_readable(image) || size < 6 * chain)
 	{
 		/* (checked when the water was gathered, water_cube_readable: a page

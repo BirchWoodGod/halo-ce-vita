@@ -48,6 +48,9 @@ player-physics biped wading is slowed by its depth over its standing height
 #include "units/unit_definitions.h"
 #include "cache/cache_files.h"
 #include "effects/material_effect_definitions.h"
+#include "physics/physics.h"
+#include "h2_vehicle_physics.h"
+#include "text/text_group.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -57,6 +60,7 @@ player-physics biped wading is slowed by its depth over its standing height
 void platform_log(char const *format, ...);
 boolean halo3_mode_active(void);
 void h2_object_sleep_wake(long object_index);
+void player_control_set_facing(short local_player_index, real_vector3d const *facing_direction);
 
 /* ---------- constants */
 
@@ -80,6 +84,48 @@ static struct h3_water_volume h3_water_staged[H3_WATER_MAXIMUM_VOLUMES];
 static long h3_water_staged_count;
 static struct h3_water_volume h3_water_live[H3_WATER_MAXIMUM_VOLUMES];
 static long h3_water_live_count;
+
+/* (the objects' water densities and the water material's values; the
+ripples; the vehicles' water values: below) */
+enum
+{
+	H3_WATER_DENSITIES = 128
+};
+struct h3_water_density
+{
+	char name[40];
+	int density;
+};
+static struct h3_water_density h3_water_density_staged[H3_WATER_DENSITIES], h3_water_density_live[H3_WATER_DENSITIES];
+static long h3_water_density_staged_count, h3_water_density_live_count;
+static float h3_water_flotation_staged[5] = { 0.3f, 0.7f, 1.0f, 1.3f, 1.7f }, h3_water_flotation_live[5] = { 0.3f, 0.7f, 1.0f, 1.3f, 1.7f };
+static float h3_water_drag_staged[3] = { 0.5f, 2.0f, 1.65f }, h3_water_drag_live[3] = { 0.5f, 2.0f, 1.65f };
+
+enum
+{
+	H3_WATER_RIPPLES = 64,
+	H3_WATER_RIPPLE_TICKS = 90
+};
+static struct
+{
+	float x, y, strength;
+	long tick;
+} h3_water_ripple[H3_WATER_RIPPLES];
+static long h3_water_ripple_next;
+
+struct h3_water_vehicle
+{
+	long definition_index;
+	float mass, volume, height, area, density, ratio, friction;
+};
+enum
+{
+	H3_WATER_VEHICLES = 24
+};
+static struct h3_water_vehicle h3_water_vehicles[H3_WATER_VEHICLES];
+static long h3_water_vehicle_count;
+
+static void h3_water_ripples_clear(void);
 
 /* ---------- private code */
 
@@ -160,6 +206,7 @@ void h3_water_begin(
 	void)
 {
 	h3_water_staged_count = 0;
+	h3_water_density_staged_count = 0;
 }
 
 boolean h3_water_add(
@@ -205,6 +252,13 @@ void h3_water_commit(
 
 	memcpy(h3_water_live, h3_water_staged, sizeof(h3_water_live));
 	h3_water_live_count = h3_water_staged_count;
+	memcpy(h3_water_density_live, h3_water_density_staged, sizeof(h3_water_density_live));
+	h3_water_density_live_count = h3_water_density_staged_count;
+	memcpy(h3_water_flotation_live, h3_water_flotation_staged, sizeof(h3_water_flotation_live));
+	memcpy(h3_water_drag_live, h3_water_drag_staged, sizeof(h3_water_drag_live));
+	/* (a new level's vehicles worked again) */
+	h3_water_vehicle_count = 0;
+	h3_water_ripples_clear();
 	if (h3_water_live_count > 0)
 		platform_log("h3 water: %ld volumes", h3_water_live_count);
 	for (i = 0; i < h3_water_live_count && h3_water_logging(); i++)
@@ -356,6 +410,460 @@ boolean h3_water_surface_crossing(
 	return hit;
 }
 
+/* ---------- the current, ripples, flotation (h3_water.h) */
+
+/* (the current's speed - a volume's flow direction is all the map has: a
+unit vector, and its slope angle - world units a second: a choice, not a
+value from the map. HALO_H3_WATER_CURRENT the level water's (0.5), and on a
+sloping volume (Valhalla's rapid, angle 0.355) HALO_H3_WATER_RAPID x the
+slope's sine more (4: 1.9 there)) */
+static float h3_water_current_base = -1.0f, h3_water_current_rapid;
+
+static void h3_water_current_settings(void)
+{
+	char const *setting;
+
+	if (h3_water_current_base >= 0.0f)
+		return;
+	setting = getenv("HALO_H3_WATER_CURRENT");
+	h3_water_current_base = setting && setting[0] ? (float)atof(setting) : 0.5f;
+	if (h3_water_current_base < 0.0f)
+		h3_water_current_base = 0.0f;
+	setting = getenv("HALO_H3_WATER_RAPID");
+	h3_water_current_rapid = setting && setting[0] ? (float)atof(setting) : 4.0f;
+}
+
+boolean h3_water_current(
+	float const point[3],
+	float current[3],
+	float *depth)
+{
+	long i, best = NONE;
+	float best_depth = -1e30f, speed;
+	struct h3_water_volume const *v;
+
+	current[0] = current[1] = current[2] = 0.0f;
+	if (!h3_water_enabled())
+		return FALSE;
+	h3_water_current_settings();
+	for (i = 0; i < h3_water_live_count; i++)
+	{
+		v = &h3_water_live[i];
+		if (h3_water_in_bounds(v, point, 50.0f) && h3_water_side_distance(v, point) <= 0.0f)
+		{
+			float d = h3_water_volume_depth(v, point);
+
+			if (best == NONE || d > best_depth)
+				best = i, best_depth = d;
+		}
+	}
+	if (best == NONE)
+		return FALSE;
+	v = &h3_water_live[best];
+	speed = h3_water_current_base * (1.0f + h3_water_current_rapid * (float)sin(v->angle));
+	current[0] = v->flow[0] * speed;
+	current[1] = v->flow[1] * speed;
+	current[2] = v->flow[2] * speed;
+	if (depth)
+		*depth = best_depth;
+	return TRUE;
+}
+
+/* ripples: rings where something meets or moves through the water (a step,
+a wheel, a wake, a splash), drawn by the water pass
+(rasterizer_xbox_water.c): x y, the game tick it began, its strength */
+static void h3_water_ripples_clear(void)
+{
+	h3_water_ripple_next = 0;
+	memset(h3_water_ripple, 0, sizeof(h3_water_ripple));
+}
+
+static void h3_water_ripple_add(float x, float y, float strength)
+{
+	long n = h3_water_ripple_next++ % H3_WATER_RIPPLES;
+
+	h3_water_ripple[n].x = x;
+	h3_water_ripple[n].y = y;
+	h3_water_ripple[n].strength = strength;
+	h3_water_ripple[n].tick = game_time_get();
+}
+
+long h3_water_ripples(
+	real camera_x,
+	real camera_y,
+	float ripples[][4],
+	long maximum,
+	float parameters[4])
+{
+	long now = game_time_get(), count = 0, i, k;
+	float score[16];
+
+	/* (speed 0.45 wu/s, ring width 0.05 wu, fading 1.4 a second, wave length
+	0.09 wu - 27 cm: choices, read as Halo 3's ripples look on Valhalla's
+	river in footage, not measured) */
+	parameters[0] = 0.45f, parameters[1] = 0.05f, parameters[2] = 1.4f, parameters[3] = 6.2831853f / 0.09f;
+	for (i = 0; i < maximum; i++)
+		ripples[i][0] = ripples[i][1] = ripples[i][2] = ripples[i][3] = 0.0f;
+	if (!h3_water_enabled() || maximum > 16)
+		return 0;
+	/* (the youngest near the camera: each scored by age and distance; the
+	worst of the kept replaced) */
+	for (i = 0; i < H3_WATER_RIPPLES; i++)
+	{
+		long age = now - h3_water_ripple[i].tick;
+		float dx = h3_water_ripple[i].x - camera_x, dy = h3_water_ripple[i].y - camera_y, s;
+
+		if (h3_water_ripple[i].strength <= 0.0f || age < 0 || age > H3_WATER_RIPPLE_TICKS || dx * dx + dy * dy > 40.0f * 40.0f)
+			continue;
+		s = (float)age / 30.0f + sqrtf(dx * dx + dy * dy) * 0.1f;
+		if (count < maximum)
+			k = count++;
+		else
+		{
+			long worst = 0;
+
+			for (k = 1; k < maximum; k++)
+				if (score[k] > score[worst])
+					worst = k;
+			if (score[worst] <= s)
+				continue;
+			k = worst;
+		}
+		score[k] = s;
+		ripples[k][0] = h3_water_ripple[i].x;
+		ripples[k][1] = h3_water_ripple[i].y;
+		ripples[k][2] = (float)age / 30.0f;
+		ripples[k][3] = h3_water_ripple[i].strength;
+	}
+	return count;
+}
+
+/* the objects' water density (Halo 3's object definition 0x1B: 0 default -
+its physics model's -, 1 super floater ... 5 super sinker, 6 none) by the
+last part of its tag's name, read when the level is made; the globals'
+water material's flotation ratios (Valhalla's: 0.3 0.7 1.0 1.3 1.7) */
+void h3_water_density_add(
+	char const *name,
+	int density)
+{
+	char const *last = name ? strrchr(name, '\\') : NULL;
+	struct h3_water_density *d;
+
+	if (!name || h3_water_density_staged_count >= H3_WATER_DENSITIES)
+		return;
+	d = &h3_water_density_staged[h3_water_density_staged_count++];
+	snprintf(d->name, sizeof(d->name), "%s", last ? last + 1 : name);
+	d->density = density;
+}
+
+void h3_water_material_set(
+	float const flotation[5],
+	float const drag[3])
+{
+	if (flotation)
+		memcpy(h3_water_flotation_staged, flotation, sizeof(h3_water_flotation_staged));
+	if (drag)
+		memcpy(h3_water_drag_staged, drag, sizeof(h3_water_drag_staged));
+}
+
+/* (a made object's tag - h2\weapons\h3_battle_rifle -: Halo 3's density of
+battle_rifle; -1 none read) */
+static int h3_water_density_of(long definition_index)
+{
+	char const *name = tag_get_name(definition_index), *last;
+	long i;
+
+	if (!name)
+		return -1;
+	last = strrchr(name, '\\');
+	last = last ? last + 1 : name;
+	if (!strncmp(last, "h3_", 3))
+		last += 3;
+	for (i = 0; i < h3_water_density_live_count; i++)
+		if (!strcmp(h3_water_density_live[i].name, last))
+			return h3_water_density_live[i].density;
+	return -1;
+}
+
+/* a vehicle's own water values from Halo 3's data, worked once a kind:
+its hull's (the physics model's living shapes', h2_vehicle_physics.h)
+volume, height and wetted area, its mass and density - and, written into
+its made physics tag (each vehicle's own: h2\vehicles\<name> body), the
+buoyancy of a body that density (physics.c: a mass point's lift is mass /
+density x the tag's water density; the stand-in's points sum to 1000 of its
+5000) and Halo 3's water drag made linear at 1 wu/s (k rho A v^e / m,
+the globals' k 0.5 and e 1.65; q not used) as the tag's water friction */
+#define H3_WATER_METRES 3.048f   /* a world unit (10 feet) */
+#define H3_WATER_RHO 1000.0f     /* the globals' water material's density, kg/m^3 */
+
+static struct h3_water_vehicle const *h3_water_vehicle_values(long definition_index)
+{
+	struct h3_water_vehicle *w;
+	struct object_definition const *definition;
+	struct h2vp_definition const *hull;
+	long i;
+	static int enabled = -1;
+
+	for (i = 0; i < h3_water_vehicle_count; i++)
+		if (h3_water_vehicles[i].definition_index == definition_index)
+			return h3_water_vehicles[i].mass > 0.0f ? &h3_water_vehicles[i] : NULL;
+	if (h3_water_vehicle_count >= H3_WATER_VEHICLES)
+		return NULL;
+	if (enabled < 0)
+		enabled = !(getenv("HALO_H3_WATER_VEHICLES") && getenv("HALO_H3_WATER_VEHICLES")[0] == '0');
+	w = &h3_water_vehicles[h3_water_vehicle_count++];
+	memset(w, 0, sizeof(*w));
+	w->definition_index = definition_index;
+	definition = object_definition_get(definition_index);
+	hull = h2_vehicle_physics_definition(definition_index);
+	/* (a Halo 3 level's vehicles keep their force model's values - the
+	physics model's mass and hull among them - in "<name> physics" as a Halo
+	2 level's do, but h2_vehicle_physics.c reads them on Halo 2 levels only) */
+	if (!hull)
+	{
+		char name[256];
+		long list;
+
+		snprintf(name, sizeof(name), "%s physics", tag_get_name(definition_index));
+		list = tag_loaded('str#', name);
+		if (list != NONE)
+		{
+			struct string_list *strings = (struct string_list *)tag_get('str#', list);
+
+			if (strings->strings.count >= 1)
+			{
+				struct string_list_entry *entry = TAG_BLOCK_GET_ELEMENT(&strings->strings, 0, struct string_list_entry);
+				struct h2vp_definition const *candidate = (struct h2vp_definition const *)entry->string.address;
+
+				if (entry->string.size >= (long)sizeof(struct h2vp_definition) && candidate && candidate->magic == H2VP_MAGIC &&
+					candidate->version == H2VP_VERSION && candidate->hull_shape_count >= 0 &&
+					candidate->hull_shape_count <= H2VP_MAXIMUM_HULL_SHAPES)
+				{
+					hull = candidate;
+				}
+			}
+		}
+	}
+	if (!enabled || !definition || definition->object.physics.index == NONE || !hull || hull->hull_shape_count <= 0 || hull->hull_mass <= 0.0f)
+	{
+		platform_log("h3 water: vehicle %s: no Halo 3 water values (physics tag %s, force model %s, %ld hull shapes, hull mass %.1f, mass %.1f)",
+			tag_get_name(definition_index), definition && definition->object.physics.index != NONE ? "yes" : "no", hull ? "yes" : "no",
+			hull ? hull->hull_shape_count : 0L, hull ? hull->hull_mass : 0.0f, hull ? hull->mass : 0.0f);
+		return NULL;
+	}
+	{
+		float lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f }, volume = 0.0f;
+		long s, k;
+		int c;
+
+		/* (each shape's box - a box's own, a polyhedron's about 0.65 of its
+		box -, summed; the hull's box for its height and area) */
+		for (s = 0; s < hull->hull_shape_count; s++)
+		{
+			struct h2vp_hull_shape const *shape = &hull->hull_shapes[s];
+			float slo[3] = { 1e30f, 1e30f, 1e30f }, shi[3] = { -1e30f, -1e30f, -1e30f };
+
+			for (k = 0; k < shape->vertex_count; k++)
+			{
+				float const *p = hull->hull_vertices[shape->first_vertex + k];
+
+				for (c = 0; c < 3; c++)
+				{
+					slo[c] = MIN(slo[c], p[c]), shi[c] = MAX(shi[c], p[c]);
+					lo[c] = MIN(lo[c], p[c]), hi[c] = MAX(hi[c], p[c]);
+				}
+			}
+			if (shape->vertex_count >= 4)
+				volume += (shi[0] - slo[0]) * (shi[1] - slo[1]) * (shi[2] - slo[2]) * (shape->vertex_count == 8 ? 1.0f : 0.65f);
+		}
+		if (volume <= 0.0f || hi[2] <= lo[2])
+			return NULL;
+		w->mass = hull->hull_mass;
+		w->volume = volume;
+		w->height = hi[2] - lo[2];
+		/* (the area the water meets moving: the hull's box seen from ahead
+		and the side, their mean) */
+		w->area = 0.5f * ((hi[1] - lo[1]) + (hi[0] - lo[0])) * w->height;
+	}
+	w->density = w->mass / (w->volume * H3_WATER_METRES * H3_WATER_METRES * H3_WATER_METRES);
+	{
+		int density = h3_water_density_of(definition_index);
+
+		/* (its own water density, when the tag gives one: the flotation
+		ratio is its density over the water's) */
+		w->ratio = density >= 1 && density <= 5 ? h3_water_flotation_live[density - 1] : w->density / H3_WATER_RHO;
+	}
+	{
+		float v = H3_WATER_METRES;   /* (1 wu/s, in m/s) */
+		float k = h3_water_drag_live[0], e = h3_water_drag_live[2];
+		float area = w->area * H3_WATER_METRES * H3_WATER_METRES;
+		float rate = k * H3_WATER_RHO * area * (float)pow(v, e - 1.0f) / w->mass;   /* (a second's, at 1 wu/s) */
+
+		w->friction = rate / 30.0f;
+		if (w->friction > 0.2f)
+			w->friction = 0.2f;
+	}
+	{
+		struct physics_definition *physics = physics_definition_get(definition->object.physics.index);
+		real volume = 0.0f;
+		short m;
+
+		for (m = 0; m < physics->mass_points.count; m++)
+		{
+			struct mass_point_definition const *point = TAG_BLOCK_GET_ELEMENT(&physics->mass_points, m, struct mass_point_definition);
+
+			if (point->density > 0.0f)
+				volume += point->mass / point->density;
+		}
+		platform_log("h3 water: vehicle %s: Halo 3 hull mass %.1f kg, volume %.3f wu^3 (%.2f m^3), height %.2f wu, area %.3f wu^2 -> "
+			"density %.0f kg/m^3, flotation ratio %.3f, drag rate %.2f/s at 1 wu/s; its physics tag: water density %.3f -> %.3f, "
+			"depth %.3f -> %.3f, friction %.3f -> %.4f", tag_get_name(definition_index), w->mass, w->volume,
+			w->volume * H3_WATER_METRES * H3_WATER_METRES * H3_WATER_METRES, w->height, w->area, w->density, w->ratio, w->friction * 30.0f,
+			physics->water_density, volume > 0.0f ? physics->mass / (volume * w->ratio) : physics->water_density, physics->water_depth,
+			0.5f * w->height, physics->water_friction, w->friction);
+		if (volume > 0.0f)
+		{
+			/* (lift at full depth = sum mass / density x water density x g:
+			the body's weight / its flotation ratio) */
+			physics->water_density = physics->mass / (volume * w->ratio);
+			physics->water_depth = 0.5f * w->height;
+			physics->water_friction = w->friction;
+		}
+	}
+	return w;
+}
+
+/* (h3_water_update, a tick) each object in the water: a vehicle's own
+water values (once a kind) and the current's pull (the drag toward the
+water's velocity: physics.c's friction drags a mass point toward rest, this
+adds friction x the current); a loose item's flotation, drag and current
+(items have no water of their own: item_update gives them gravity alone);
+the ripples of what moves through it; a projectile's splash */
+static void h3_water_objects_update(void)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+	long now = game_time_get();
+	static float item_drag = -1.0f;
+
+	if (item_drag < 0.0f)
+	{
+		char const *setting = getenv("HALO_H3_WATER_ITEM_DRAG");
+
+		/* (a submerged item's velocity kept each tick: 1 - this; a choice) */
+		item_drag = setting && setting[0] ? (float)atof(setting) : 0.06f;
+	}
+	object_iterator_new(&iterator, _object_mask_vehicle | _object_mask_biped | _object_mask_item | _object_mask_projectile, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		float at[3], current[3], depth, speed;
+		real_vector3d *v = &object->object.translational_velocity;
+
+		if (object->object.parent_object_index != NONE)
+			continue;
+		at[0] = object->object.position.x;
+		at[1] = object->object.position.y;
+		at[2] = object->object.position.z;
+		if ((at[0] == 0.0f && at[1] == 0.0f && at[2] == 0.0f) || !h3_water_current(at, current, &depth))
+			continue;
+		speed = sqrtf(v->i * v->i + v->j * v->j) * 30.0f;
+		switch (object->object.type)
+		{
+		case _object_type_projectile:
+		{
+			/* (a splash where one goes in: its under-water flag, the depth's
+			last tick, still clear) */
+			if (depth > 0.0f && !TEST_FLAG(object->object.flags, _object_wholly_under_media_bit))
+			{
+				h3_water_ripple_add(at[0], at[1], 1.6f);
+				if (h3_water_logging())
+					platform_log("h3 water: t %ld splash: %s at %.2f %.2f %.2f (%.1f wu/s)", now, tag_get_name(object->definition_index), at[0],
+						at[1], at[2], magnitude3d(v) * 30.0f);
+			}
+			break;
+		}
+		case _object_type_vehicle:
+		{
+			struct h3_water_vehicle const *w = h3_water_vehicle_values(object->definition_index);
+			float wet, height = w ? w->height : 0.5f;
+
+			/* (how much of its hull is under: its origin is near its bottom) */
+			wet = (depth + 0.1f * height) / height;
+			if (wet <= 0.0f)
+				break;
+			if (wet > 1.0f)
+				wet = 1.0f;
+			if (w && (current[0] != 0.0f || current[1] != 0.0f))
+			{
+				float pull = w->friction * wet;
+
+				v->i += current[0] / 30.0f * pull;
+				v->j += current[1] / 30.0f * pull;
+				if (TEST_FLAG(object->object.flags, _object_at_rest_bit))
+				{
+					SET_FLAG(object->object.flags, _object_at_rest_bit, FALSE);
+					h2_object_sleep_wake(iterator.index);
+				}
+			}
+			/* (its wake: a ring every 4 ticks moving, stronger with speed) */
+			if (speed > 0.4f && now % 4 == 0)
+				h3_water_ripple_add(at[0], at[1], MIN(1.6f, 0.35f + 0.25f * speed));
+			break;
+		}
+		case _object_type_biped:
+		{
+			/* (steps: a ring every 8 ticks walking, every 45 standing) */
+			if (depth > 0.0f && depth < 1.5f && (speed > 0.3f ? now % 8 == 0 : now % 45 == 0))
+				h3_water_ripple_add(at[0], at[1], speed > 0.3f ? 0.7f : 0.25f);
+			break;
+		}
+		default:
+		{
+			int density = h3_water_density_of(object->definition_index);
+			/* (its flotation ratio by its Halo 3 water density - Valhalla's
+			weapons are neutral (1.0), its powerups default -; none read or
+			default: neutral) */
+			float ratio = density >= 1 && density <= 5 ? h3_water_flotation_live[density - 1] : density == 6 ? 0.0f : 1.0f;
+			float radius = object_definition_get(object->definition_index)->object.bounding_radius;
+			float under;
+
+			if (!TEST_FLAG(_object_mask_item, object->object.type) || ratio <= 0.0f)
+				break;
+			radius = radius < 0.05f ? 0.05f : radius > 0.3f ? 0.3f : radius;
+			under = (depth + radius) / (2.0f * radius);
+			if (under <= 0.0f)
+				break;
+			if (under > 1.0f)
+				under = 1.0f;
+			/* (one going in: a splash) */
+			if (under < 1.0f && v->k < -0.02f)
+				h3_water_ripple_add(at[0], at[1], 1.0f);
+			/* (at rest under the water - on the bed -: loose again while the
+			current or its lift would move it) */
+			if (TEST_FLAG(object->object.flags, _object_at_rest_bit))
+			{
+				float current_speed = sqrtf(current[0] * current[0] + current[1] * current[1]);
+
+				if (current_speed * under < 0.05f && ratio >= 1.0f)
+					break;
+				SET_FLAG(object->object.flags, _object_at_rest_bit, FALSE);
+			}
+			/* (its lift - item_update takes gravity off each tick -, its drag,
+			the current) */
+			v->k += global_gravity * under / ratio;
+			v->i += (current[0] / 30.0f - v->i) * item_drag * under;
+			v->j += (current[1] / 30.0f - v->j) * item_drag * under;
+			v->k -= v->k * item_drag * under;
+			if (h3_water_logging() && now % 15 == 0)
+				platform_log("h3 water: t %ld item %s density %d ratio %.2f at %.3f %.3f %.3f depth %.3f under %.2f v %.3f %.3f %.3f wu/s",
+					now, tag_get_name(object->definition_index), density, ratio, at[0], at[1], at[2], depth, under, v->i * 30.0f,
+					v->j * 30.0f, v->k * 30.0f);
+			break;
+		}
+		}
+	}
+}
+
 void h3_water_biped_movement(
 	long biped_index,
 	void *movement)
@@ -390,6 +898,29 @@ void h3_water_biped_movement(
 	scale = 1.0f - wade * fraction;
 	m->i *= scale;
 	m->j *= scale;
+	/* (the current: its pull added to what the biped wants, by how deep it
+	stands, at most HALO_H3_WATER_BIPED_CURRENT (0.6) of it: a choice) */
+	{
+		static float share = -1.0f;
+		float current[3], forward[2], length;
+
+		if (share < 0.0f)
+		{
+			char const *setting = getenv("HALO_H3_WATER_BIPED_CURRENT");
+
+			share = setting && setting[0] ? (float)atof(setting) : 0.6f;
+		}
+		forward[0] = biped->unit.desired_facing_vector.i, forward[1] = biped->unit.desired_facing_vector.j;
+		length = sqrtf(forward[0] * forward[0] + forward[1] * forward[1]);
+		if (share > 0.0f && length > 0.01f && h3_water_current(at, current, NULL))
+		{
+			float push = share * fraction / 30.0f;
+
+			forward[0] /= length, forward[1] /= length;
+			m->i += (current[0] * forward[0] + current[1] * forward[1]) * push;
+			m->j += (current[1] * forward[0] - current[0] * forward[1]) * push;
+		}
+	}
 	if (h3_water_logging() && game_time_get() % 30 == 0)
 		platform_log("h3 water: biped %lx at %.2f %.2f %.2f depth %.3f (%.0f%% of %.2f) speed x%.3f", (unsigned long)biped_index,
 			at[0], at[1], at[2], depth, 100.0f * fraction, height, scale);
@@ -480,9 +1011,59 @@ void h3_water_update(
 				/* (awake: it falls and floats at once, no input needed) */
 				SET_FLAG(placed->object.flags, _object_at_rest_bit, FALSE);
 				h2_object_sleep_wake(unit);
+				/* (the player's view turned that way too - pitched by
+				HALO_H3_WATER_PITCH degrees, a shot's -: a biped placed is
+				turned by its player's facing, not its object's) */
+				if (placed->object.type == _object_type_biped)
+				{
+					float pitch = getenv("HALO_H3_WATER_PITCH") ? (float)atof(getenv("HALO_H3_WATER_PITCH")) * 3.14159265f / 180.0f : 0.0f;
+					real_vector3d facing;
+
+					facing.i = forward.i * (real)cos(pitch), facing.j = forward.j * (real)cos(pitch), facing.k = (real)sin(pitch);
+					player_control_set_facing(0, &facing);
+				}
 				platform_log("h3 water: placed %s at %.2f %.2f %.2f yaw %.0f speed %.1f", tag_get_name(placed->definition_index), x, y, z, yaw, speed);
 			}
 		}
+		}
+	}
+	/* (a test's: HALO_H3_WATER_ITEM="tick:x:y:z[:name];..." - at that tick
+	the loose weapon or equipment nearest there whose tag's name has name
+	put there, at rest no more: a dropped weapon) */
+	{
+		char const *place = getenv("HALO_H3_WATER_ITEM");
+
+		for (; place && halo3_mode_active(); place = strchr(place, ';') ? strchr(place, ';') + 1 : NULL)
+		{
+			long tick, nearest = NONE;
+			float x, y, z, nearest_distance = 0.0f;
+			char item_name[32] = "";
+			struct object_iterator items;
+			struct object_datum *item;
+
+			if (sscanf(place, "%ld:%f:%f:%f:%31[a-z_0-9]", &tick, &x, &y, &z, item_name) < 4 || game_time_get() != tick)
+				continue;
+			object_iterator_new(&items, _object_mask_item, 0);
+			while ((item = object_iterator_next(&items)) != NULL)
+			{
+				float dx = item->object.position.x - x, dy = item->object.position.y - y, dz = item->object.position.z - z;
+
+				if (item->object.parent_object_index != NONE || (item_name[0] && !strstr(tag_get_name(item->definition_index), item_name)))
+					continue;
+				if (nearest == NONE || dx * dx + dy * dy + dz * dz < nearest_distance)
+					nearest = items.index, nearest_distance = dx * dx + dy * dy + dz * dz;
+			}
+			if (nearest != NONE)
+			{
+				struct object_datum *moved = object_get(nearest);
+				real_point3d at;
+
+				at.x = x, at.y = y, at.z = z;
+				object_set_position(nearest, &at, NULL, NULL);
+				moved->object.translational_velocity.i = moved->object.translational_velocity.j = moved->object.translational_velocity.k = 0.0f;
+				SET_FLAG(moved->object.flags, _object_at_rest_bit, FALSE);
+				platform_log("h3 water: item %s put at %.2f %.2f %.2f", tag_get_name(moved->definition_index), x, y, z);
+			}
 		}
 	}
 	if (!h3_water_enabled() && !h3_water_logging())
@@ -519,6 +1100,9 @@ void h3_water_update(
 				biped->object.translational_velocity.k = -sink / 30.0f;
 		}
 	}
+	/* the current, ripples and flotation, every tick */
+	if (h3_water_enabled())
+		h3_water_objects_update();
 	/* (every 10 ticks; a projectile every 2) */
 	/* (a projectile's "under the water" is the water's depth where it is:
 	the media hits only toggle it, and a grenade that skips off the surface
