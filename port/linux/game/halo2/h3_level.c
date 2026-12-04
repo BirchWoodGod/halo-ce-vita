@@ -368,6 +368,8 @@ struct bitmap
 	short mode;                  /* 0 as it is; 1 a detail (grey, its mean a half); 2 read and kept, not written */
 	unsigned long tint_key;      /* (h3/light-1) 0 none; its material's tint (bitmap_tint_wanted): a map a tint */
 	float material_tint[3];      /* its albedo color times its diffuse coefficient (linear light) */
+	float material_add;          /* (h3/env) linear light added to its texels: its environment map's share, as the light */
+	boolean add_by_alpha;        /* (h3/env) the add times the texel's alpha (a specular mask from the base's alpha) */
 	unsigned char *kept;         /* (mode 2) its RGBA at its made size */
 	float mean[4];               /* its texels' mean colour and lightness (made ones) */
 	boolean composite;           /* a terrain's base map made of its materials (bitmap_composite_write) */
@@ -1409,10 +1411,16 @@ shader has no tint of its own, so the base map is made in the tint - a map
 a tint, each its own bitmap. Key 0: none */
 static unsigned long bitmap_tint_key;
 static float bitmap_tint_wanted[3];
+static float bitmap_add_wanted;
+static boolean bitmap_add_by_alpha;
 
-H3_ALIGN static void bitmap_tint_set(float const *tint)
+H3_ALIGN static void bitmap_tint_set(float const *tint, float add)
 {
 	bitmap_tint_key = 0;
+	bitmap_add_wanted = 0.0f;
+	bitmap_add_by_alpha = add < 0.0f;
+	if (add < 0.0f)
+		add = -add;
 	if (tint)
 	{
 		int k;
@@ -1426,8 +1434,11 @@ H3_ALIGN static void bitmap_tint_set(float const *tint)
 			key = key << 10 | (unsigned long)(v * 255.0f + 0.5f);
 		}
 		/* (white: no tint) */
-		if (key != ((255UL << 20) | (255UL << 10) | 255UL))
+		if (key != ((255UL << 20) | (255UL << 10) | 255UL) || add > 0.0f)
 			bitmap_tint_key = key | 0x80000000UL;
+		/* (in steps of a thousandth: the same add, the same bitmap) */
+		if (add > 0.0f)
+			bitmap_add_wanted = (float)(int)(add * 1000.0f + 0.5f) / 1000.0f;
 	}
 }
 
@@ -1456,7 +1467,9 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 	for (i = 0; i < build->bitmap_count; i++)
 	{
 		if (build->bitmaps[i].h3_tag == tag && build->bitmaps[i].mode == mode &&
-			build->bitmaps[i].tint_key == ((mode == 0 || mode == 3) ? bitmap_tint_key : 0))
+			build->bitmaps[i].tint_key == ((mode == 0 || mode == 3) ? bitmap_tint_key : 0) &&
+			build->bitmaps[i].material_add == ((mode == 0 || mode == 3) && bitmap_tint_key ? bitmap_add_wanted : 0.0f) &&
+			build->bitmaps[i].add_by_alpha == ((mode == 0 || mode == 3) && bitmap_tint_key && bitmap_add_wanted > 0.0f && bitmap_add_by_alpha))
 		{
 			return i;
 		}
@@ -1513,6 +1526,9 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 	if (mode == 7 && limit > 512)
 		limit = 512;
 	convert = !(format >= 14 && format <= 16) || !is_power_of_two(top_w) || !is_power_of_two(top_h) || mode != 0;
+	/* (h3/env: an add by the texels' alpha is made on decoded texels) */
+	if ((mode == 0 || mode == 3) && bitmap_tint_key && bitmap_add_wanted > 0.0f && bitmap_add_by_alpha)
+		convert = TRUE;
 	/* (an Xbox 360 map: its top level alone, tiled - the 360 packs its
 	smaller levels in its own way -, untiled as it arrives, made again at the
 	limit's side when it is more) */
@@ -1680,6 +1696,8 @@ planned:
 	{
 		b->tint_key = bitmap_tint_key;
 		memcpy(b->material_tint, bitmap_tint_wanted, sizeof(b->material_tint));
+		b->material_add = bitmap_add_wanted;
+		b->add_by_alpha = bitmap_add_wanted > 0.0f && bitmap_add_by_alpha;
 	}
 	b->curve = image[0x15];
 	b->scale_source = NONE;
@@ -1693,6 +1711,11 @@ planned:
 		size_t length = strlen(b->path);
 
 		snprintf(b->path + length, sizeof(b->path) - length, " tint %08lx", b->tint_key & 0x3FFFFFFFUL);
+		if (b->material_add > 0.0f)
+		{
+			length = strlen(b->path);
+			snprintf(b->path + length, sizeof(b->path) - length, " env %03d%s", (int)(b->material_add * 1000.0f + 0.5f), b->add_by_alpha ? "a" : "");
+		}
 	}
 
 	return build->bitmap_count++;
@@ -2672,6 +2695,36 @@ H3_ALIGN static int template_option(struct build *build, long template_tag, int 
 
 H3_ALIGN static boolean bitmap_is_real(struct build *build, long tag);
 
+/* (h3/env) the light an opaque material's environment map gives back, as a
+share of the light that falls on it: this engine draws no environment map
+on its environment shader, so a reflective material - Epitaph's Forerunner
+panels, two-lobe phong with a dynamic environment map, env share 0.5 x
+specular 0.4..1 of a dark base map - was drawn as its dark base alone. The
+dynamic environment map is the surroundings' light, so its mean is about
+the light at the surface: the reflection is folded into the base map as
+specular_coefficient x environment_map_specular_contribution x
+env_tint_color (their mean), times the light (bitmap_tables adds it in
+linear light; by the texel's alpha where the specular mask is the base's
+alpha: returned negative). Not for materials without an environment map.
+HALO_H3_ENV_AS_LIGHT: its scale (0: none, as before) */
+H3_ALIGN static float material_env_share(struct build *build, unsigned long postprocess, long template_tag)
+{
+	float scale = env_float("HALO_H3_ENV_AS_LIGHT", 1.0f), coefficient[4], contribution[4], tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, share;
+	int env = template_option(build, template_tag, 5), model = template_option(build, template_tag, 4);
+
+	if (scale <= 0.0f || env <= 0 || (model != 1 && model != 2) ||
+		!shader_constant(build, postprocess, template_tag, "specular_coefficient", coefficient) ||
+		!shader_constant(build, postprocess, template_tag, "environment_map_specular_contribution", contribution))
+	{
+		return 0.0f;
+	}
+	shader_constant(build, postprocess, template_tag, "env_tint_color", tint);
+	share = scale * coefficient[0] * contribution[0] * (tint[0] + tint[1] + tint[2]) / 3.0f;
+	share = share < 0.0f ? 0.0f : share > 1.0f ? 1.0f : share;
+	/* (negative: by the base's alpha, the specular mask from the diffuse) */
+	return template_option(build, template_tag, 3) == 1 ? -share : share;
+}
+
 /* a render method's albedo of maps made one map (a blended material - this
 engine's transparent shader takes one): Halo 3's albedo option (albedo.fx,
 read for its rules) of the base, detail and second detail at their scales
@@ -3561,7 +3614,7 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 		if (shader_constant(build, postprocess, template_tag, "diffuse_coefficient", diffuse) && diffuse[0] >= 0.0f)
 			for (k = 0; k < 3; k++)
 				tint[k] *= diffuse[0];
-		bitmap_tint_set(tint);
+		bitmap_tint_set(tint, material_env_share(build, postprocess, template_tag));
 	}
 	if (base_tag != NONE && s->bitmap == NONE && !getenv("HALO_H3_NO_DETAIL") && bitmap_is_real(build, detail_tag) && !s->water)
 	{
@@ -3584,7 +3637,7 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 	}
 	if (base_tag != NONE && s->bitmap == NONE)
 		s->bitmap = bitmap_for(build, base_tag);
-	bitmap_tint_set(NULL);
+	bitmap_tint_set(NULL, 0.0f);
 	s->base_scale[0] = base_scale[0];
 	s->base_scale[1] = base_scale[1];
 	if (s->bump != NONE)
@@ -7731,6 +7784,10 @@ H3_ALIGN static boolean bitmap_tables(struct bitmap const *b, unsigned char tabl
 		{
 			float v = (float)(curve ? curve[i] : i) * tint;
 
+			/* (h3/env: the add in linear light, the drawn colour its square root) */
+			if (b->tint_key && b->material_add > 0.0f && !b->add_by_alpha)
+				v = 255.0f * sqrtf((v / 255.0f) * (v / 255.0f) + b->material_add);
+
 			tables[k][i] = (unsigned char)(v > 255.0f ? 255.0f : v + 0.5f);
 		}
 	}
@@ -8087,6 +8144,24 @@ H3_ALIGN static unsigned char *bitmap_made(struct bitmap *b, float const *scale_
 						resized[4 * i] = tables[0][resized[4 * i]];
 						resized[4 * i + 1] = tables[1][resized[4 * i + 1]];
 						resized[4 * i + 2] = tables[2][resized[4 * i + 2]];
+					}
+				}
+				/* (h3/env: the environment map's share by the specular mask, the
+				texel's alpha - in linear light, the drawn colour its square root) */
+				if (b->add_by_alpha && b->material_add > 0.0f)
+				{
+					for (i = 0; i < n; i++)
+					{
+						float add = b->material_add * resized[4 * i + 3] / 255.0f;
+						int k;
+
+						for (k = 0; k < 3; k++)
+						{
+							float v = resized[4 * i + k] / 255.0f;
+
+							v = 255.0f * sqrtf(v * v + add);
+							resized[4 * i + k] = (unsigned char)(v > 255.0f ? 255.0f : v + 0.5f);
+						}
 					}
 				}
 			}
