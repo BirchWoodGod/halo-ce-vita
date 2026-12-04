@@ -368,6 +368,18 @@ FRAME_SPLIT_WRAPPED = (
     "guide_update", "guide_process", "guide_render", "vita_ui_overlay_present", "posix_ui_font_advance",
     "ui_overlay_text", "ui_overlay_text_glow", "ui_overlay_text_width", "ui_style_panel", "ui_style_card", "config_string",
 )
+# the render's passes, wrapped in every build so that each draw is recorded
+# with the pass it is in (platform/vita_render_pass.c; the frame split's
+# wrappers of the same functions do it in a --vita-frame-split build): the
+# Direct3D device's direct draw packets per pass (d3d8_gxm.c HALO_DIRECT)
+RENDER_PASS_WRAPPED = (
+    "render_sky", "structure_render_lightmaps", "structure_render_diffuse_texture", "lights_render_diffuse",
+    "structure_render_specular_lightmaps", "lights_render_specular", "structure_render_reflections",
+    "structure_render_transparent_geometry", "structure_render_fog", "render_objects", "render_object_shadows",
+    "render_particles", "particle_systems_render", "weather_particle_systems_render", "render_contrails_normal",
+    "rasterizer_transparent_geometry_draw", "rasterizer_decals_draw", "structure_render_detail_objects",
+    "rasterizer_lens_flares_draw", "interface_draw_screen",
+)
 # the platform layer's units that read nothing of the game's through a
 # pointer of no particular alignment, built without -fmax-type-align=1: the
 # sound mixer (dsound_sdl.c, the Xbox's reverb with it), whose every float
@@ -556,7 +568,8 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     lto = getattr(sln, "port_lto", "off") != "off"
     split_wraps = (*FRAME_SPLIT_WRAPPED, *(FRAME_SPLIT_OBJECTS_WRAPPED
                                          if getattr(sln.args, "vita_frame_split", None) == "objects" else ()))
-    lto_wraps = ["D3DTexture_LockRect", *(split_wraps if getattr(sln.args, "vita_frame_split", False) else ())]
+    pass_wraps = split_wraps if getattr(sln.args, "vita_frame_split", False) else RENDER_PASS_WRAPPED
+    lto_wraps = ["D3DTexture_LockRect", *pass_wraps]
     n.rule(name="vita_lto",
            command=("ld.lld -r -m armelf_linux_eabi --lto-O2 -mllvm -mcpu=cortex-a9 -mllvm -float-abi=hard "
                     "-mllvm -emulated-tls " + " ".join(f"--wrap={name}" for name in lto_wraps) +
@@ -714,6 +727,8 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
     for source in sorted((port_dir / "platform").glob("*.c")):
         if source.name == "vita_frame_split.c" and not frame_split:
             continue
+        if source.name == "vita_render_pass.c" and frame_split:
+            continue
         instrument = (" -finstrument-functions-after-inlining"
                       if getattr(sln.args, "vita_frame_split", None) in ("device", "funcs") and source.name in DEVICE_SOURCES
                       else "")
@@ -850,8 +865,7 @@ def generate(n: Writer, sln: Any, port: ConsolePort) -> None:
         objects.insert(0, lto_object)
     n.build(outputs=elf, rule="vita_link", inputs=objects, implicit_outputs=[build_dir / "warthog.map"],
             variables={"libs": " ".join(f"-l{lib}" for lib in VITA_LIBRARIES),
-                       "wraps": "-Wl," + ",".join(f"--wrap={name}" for name in split_wraps)
-                       if frame_split else ""})
+                       "wraps": "-Wl," + ",".join(f"--wrap={name}" for name in pass_wraps)})
     n.build(outputs=velf, rule="vita_velf", inputs=elf)
     n.build(outputs=eboot, rule="vita_eboot", inputs=velf)
     n.build(outputs=sfo, rule="vita_sfo", implicit=[port_dir / "build.py"])

@@ -196,8 +196,17 @@ static int split_thread(void)
 	return self == game_thread ? 1 : self == tick_thread && tick_thread ? 2 : 0;
 }
 
+extern const char *halo_render_phase_names[64];
 static int split_on(void)
 {
+	if (!halo_render_phase_names[40])
+	{
+		int index;
+
+		for (index = _split_visibility; index <= _split_ui_widgets; index++)
+			halo_render_phase_names[index - _split_visibility + 1] = split_names[index];
+		halo_render_phase_names[40] = "water";
+	}
 	if (split_enabled < 0)
 	{
 		const char *setting = getenv("HALO_FRAME_TIMING");
@@ -227,13 +236,24 @@ static int split_on(void)
 	if (who) { split_us_by_thread[who - 1][split] += vita_host_time_us() - started; \
 		if (on) current_split = outer; else current_tick_split = outer; }
 
+/* the render pass a draw is recorded in (include/vita_render_pass.h, which
+numbers the passes so: platform/vita_render_pass.c, which sets it in a build
+without the frame split): halo_render_phase = the pass's split less
+_split_visibility, plus 1, while it runs (the innermost pass) */
+extern int halo_render_phase;
+#define PHASE_ENTER(split) \
+	int phase_saved = halo_render_phase; \
+	if ((split) >= _split_visibility && (split) <= _split_ui_widgets) halo_render_phase = (split) - _split_visibility + 1;
+#define PHASE_LEAVE() halo_render_phase = phase_saved;
 #define WRAP_VOID(name, split, parameters, arguments) \
 	void __real_##name parameters; \
 	void __wrap_##name parameters \
 	{ \
+		PHASE_ENTER(split); \
 		SPLIT_BEGIN(split); \
 		__real_##name arguments; \
 		SPLIT_END(split); \
+		PHASE_LEAVE(); \
 	}
 #define WRAP_RESULT(type, name, split, parameters, arguments) \
 	type __real_##name parameters; \
@@ -324,7 +344,19 @@ WRAP_VOID(render_particles, _split_particles, (void), ())
 WRAP_VOID(particle_systems_render, _split_particle_systems, (void), ())
 WRAP_VOID(weather_particle_systems_render, _split_weather, (void), ())
 WRAP_VOID(render_contrails_normal, _split_contrails, (void), ())
-WRAP_VOID(rasterizer_transparent_geometry_draw, _split_transparent, (boolean water), (water))
+void __real_rasterizer_transparent_geometry_draw(boolean water);
+void __wrap_rasterizer_transparent_geometry_draw(boolean water)
+{
+	PHASE_ENTER(_split_transparent);
+	if (water)
+		halo_render_phase = 40;
+	{
+		SPLIT_BEGIN(_split_transparent);
+		__real_rasterizer_transparent_geometry_draw(water);
+		SPLIT_END(_split_transparent);
+	}
+	PHASE_LEAVE();
+}
 WRAP_VOID(rasterizer_decals_draw, _split_decals, (short cluster), (cluster))
 WRAP_VOID(structure_render_detail_objects, _split_detail_objects, (void), ())
 WRAP_VOID(rasterizer_lens_flares_draw, _split_flares, (void), ())

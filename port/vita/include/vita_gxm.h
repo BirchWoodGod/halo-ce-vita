@@ -280,7 +280,32 @@ struct vgxm_draw
 	translation of it (by the inputs its streams provide) runs */
 	unsigned long vertex_input_mask;
 	unsigned long vertex_program_hash;
+	/* (a direct draw packet's, d3d8_gxm.c HALO_DIRECT) the linked programs
+	the packet's draws took last, or NULL: looked up as before */
+	struct vgxm_program_memo *program_memo;
 };
+
+/* The linked GXM programs a draw packet's draws take (d3d8_gxm.c's direct
+draw packets): what they were linked for, and the programs, which
+vgxm_draw takes from here while a draw asks for the same - its shaders,
+blend word, attributes and strides compared, instead of a vertex program
+key made and hashed - and links or looks up as before otherwise, keeping
+the result here. Zeroed by its owner: nothing linked yet. */
+struct vgxm_program_memo
+{
+	unsigned long valid;
+	unsigned long vertex_shader, fragment_shader, blend_word;
+	unsigned long attribute_count, stream_count;
+	unsigned long strides[VGXM_STREAM_COUNT];
+	struct vgxm_attribute attributes[VGXM_ATTRIBUTE_COUNT];
+	void *vertex_program, *fragment_program;
+};
+/* (HALO_DIRECT_VERIFY) on: each memo taken is checked against the
+programs looked up as before; the mismatches found since the start */
+void vgxm_program_memo_verify(int on);
+unsigned long vgxm_program_memo_mismatches(void);
+/* the memos taken and filled since the start */
+void vgxm_program_memo_counts(unsigned long *taken, unsigned long *filled);
 
 void vgxm_draw(const struct vgxm_draw *draw);
 

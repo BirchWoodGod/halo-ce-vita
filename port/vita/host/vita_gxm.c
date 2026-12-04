@@ -3663,6 +3663,26 @@ static void cell_place(float viewport[6], long clip[4])
 	clip[3] += (long)cell->cell_y;
 }
 
+/* (the direct draw packets' program memos: vita_gxm.h vgxm_program_memo) */
+static int program_memo_verify_on;
+static unsigned long program_memo_mismatch_count, program_memo_taken, program_memo_filled;
+
+void vgxm_program_memo_verify(int on)
+{
+	program_memo_verify_on = on;
+}
+
+unsigned long vgxm_program_memo_mismatches(void)
+{
+	return program_memo_mismatch_count;
+}
+
+void vgxm_program_memo_counts(unsigned long *taken, unsigned long *filled)
+{
+	*taken = program_memo_taken;
+	*filled = program_memo_filled;
+}
+
 void vgxm_draw(const struct vgxm_draw *draw)
 {
 	struct vertex_program_key key;
@@ -3675,13 +3695,6 @@ void vgxm_draw(const struct vgxm_draw *draw)
 
 	if (!gxm.ready || !draw->index_count || !scene_ensure_sampling())
 		return;
-	memset(&key, 0, sizeof(key));
-	key.shader = draw->vertex_shader;
-	key.attribute_count = draw->attribute_count;
-	memcpy(key.attributes, draw->attributes, sizeof(key.attributes[0]) * draw->attribute_count);
-	key.stream_count = draw->stream_count;
-	memcpy(key.strides, draw->strides, sizeof(key.strides[0]) * draw->stream_count);
-	vertex_program = vertex_program_get(&key);
 	if (draw->blend || color_mask(draw->color_write) != SCE_GXM_COLOR_MASK_ALL)
 	{
 		memset(&blend, 0, sizeof(blend));
@@ -3707,7 +3720,70 @@ void vgxm_draw(const struct vgxm_draw *draw)
 		}
 		blend_info = &blend;
 	}
-	fragment_program = fragment_program_get(draw->fragment_shader, draw->vertex_shader, blend_info);
+	{
+		/* (a direct draw packet's draw: the programs it linked last, while
+		it asks for the same; vgxm_program_memo) */
+		struct vgxm_program_memo *memo = draw->program_memo;
+		uint32_t blend_word = 0xffffffffU;
+
+		if (blend_info)
+		{
+			blend_word = 0;
+			memcpy(&blend_word, blend_info, sizeof(*blend_info) < 4 ? sizeof(*blend_info) : 4);
+		}
+		if (memo && memo->valid && memo->vertex_shader == draw->vertex_shader &&
+			memo->fragment_shader == draw->fragment_shader && memo->blend_word == blend_word &&
+			memo->attribute_count == draw->attribute_count && memo->stream_count == draw->stream_count &&
+			!memcmp(memo->strides, draw->strides, sizeof(draw->strides[0]) * draw->stream_count) &&
+			!memcmp(memo->attributes, draw->attributes, sizeof(draw->attributes[0]) * draw->attribute_count))
+		{
+			vertex_program = memo->vertex_program;
+			fragment_program = memo->fragment_program;
+			program_memo_taken++;
+			if (program_memo_verify_on)
+			{
+				memset(&key, 0, sizeof(key));
+				key.shader = draw->vertex_shader;
+				key.attribute_count = draw->attribute_count;
+				memcpy(key.attributes, draw->attributes, sizeof(key.attributes[0]) * draw->attribute_count);
+				key.stream_count = draw->stream_count;
+				memcpy(key.strides, draw->strides, sizeof(key.strides[0]) * draw->stream_count);
+				if (vertex_program_get(&key) != vertex_program ||
+					fragment_program_get(draw->fragment_shader, draw->vertex_shader, blend_info) != fragment_program)
+				{
+					if (program_memo_mismatch_count++ < 8)
+						log_line("gxm: direct draw packet: its memo's programs are not the ones looked up (shaders %lu/%lu)",
+							draw->vertex_shader, draw->fragment_shader);
+				}
+			}
+		}
+		else
+		{
+			memset(&key, 0, sizeof(key));
+			key.shader = draw->vertex_shader;
+			key.attribute_count = draw->attribute_count;
+			memcpy(key.attributes, draw->attributes, sizeof(key.attributes[0]) * draw->attribute_count);
+			key.stream_count = draw->stream_count;
+			memcpy(key.strides, draw->strides, sizeof(key.strides[0]) * draw->stream_count);
+			vertex_program = vertex_program_get(&key);
+			fragment_program = fragment_program_get(draw->fragment_shader, draw->vertex_shader, blend_info);
+			if (memo && vertex_program && fragment_program && draw->attribute_count <= VGXM_ATTRIBUTE_COUNT &&
+				draw->stream_count <= VGXM_STREAM_COUNT)
+			{
+				memo->vertex_shader = draw->vertex_shader;
+				memo->fragment_shader = draw->fragment_shader;
+				memo->blend_word = blend_word;
+				memo->attribute_count = draw->attribute_count;
+				memo->stream_count = draw->stream_count;
+				memcpy(memo->strides, draw->strides, sizeof(draw->strides[0]) * draw->stream_count);
+				memcpy(memo->attributes, draw->attributes, sizeof(draw->attributes[0]) * draw->attribute_count);
+				memo->vertex_program = vertex_program;
+				memo->fragment_program = fragment_program;
+				memo->valid = 1;
+				program_memo_filled++;
+			}
+		}
+	}
 	if (!vertex_program || !fragment_program)
 		return;
 	if (!shadow.valid)

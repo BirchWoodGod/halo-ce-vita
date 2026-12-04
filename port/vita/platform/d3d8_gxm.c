@@ -18,6 +18,7 @@ the game gave their surface, as in the OpenGL device.
 #include "vita_gxm.h"
 #include "dynamic_resolution.h"
 #include "blend_constant.h"
+#include "vita_render_pass.h"
 #include "sdl_platform.h"
 #include "halo_cond.h"
 #include "halo_ui_pointer.h"
@@ -2695,7 +2696,16 @@ static void fragment_entry_resolve(struct fragment_entry *entry)
 
 typedef char pixel_shader_key_size_assert[sizeof(struct nv2a_pixel_shader_key) % 4 == 0 ? 1 : -1];
 
+static unsigned long fragment_shader_get_entry(const struct nv2a_pixel_shader_key *key, struct fragment_entry **found);
+
 static unsigned long fragment_shader_get(const struct nv2a_pixel_shader_key *key)
+{
+	return fragment_shader_get_entry(key, NULL);
+}
+
+/* as fragment_shader_get, and the key's entry (NULL when none could be
+made) */
+static unsigned long fragment_shader_get_entry(const struct nv2a_pixel_shader_key *key, struct fragment_entry **found)
 {
 	struct fragment_entry *last = fragment_last;
 	unsigned long hash;
@@ -2704,11 +2714,15 @@ static unsigned long fragment_shader_get(const struct nv2a_pixel_shader_key *key
 	char *source;
 
 	fragment_clock++;
+	if (found)
+		*found = NULL;
 	if (last && !memcmp(&last->key, key, sizeof(*key)))
 	{
 		last->last_used = fragment_clock;
 		if (last->pending_source)
 			fragment_entry_resolve(last);
+		if (found)
+			*found = last;
 		return last->shader;
 	}
 	hash = hash_words(key, sizeof(*key));
@@ -2721,6 +2735,8 @@ static unsigned long fragment_shader_get(const struct nv2a_pixel_shader_key *key
 			entry->last_used = fragment_clock;
 			if (entry->pending_source)
 				fragment_entry_resolve(entry);
+			if (found)
+				*found = entry;
 			return entry->shader;
 		}
 	}
@@ -2743,6 +2759,8 @@ static unsigned long fragment_shader_get(const struct nv2a_pixel_shader_key *key
 	entry->next = *bucket;
 	*bucket = entry;
 	fragment_last = entry;
+	if (found)
+		*found = entry;
 	return entry->shader;
 }
 
@@ -3982,80 +4000,290 @@ static unsigned char alpha_test_neutral(const struct render_command *command, co
 	return 0;
 }
 
-static BOOL worker_build_record(struct render_command *command)
+/* ---------- direct draw packets (the 60 fps plan's A1: HALO_DIRECT)
+
+A draw packet is the worker's translation of a draw as far as it depends on
+the draw's material, programs and textures rather than on the object drawn:
+the pixel shader key, the samplers' states, the depth, stencil, blend and
+colour-write states, the vertex and fragment programs, and the GXM programs
+linked for them (vita_gxm.h vgxm_program_memo). It is made once - by the
+translation as before, at the first draw that needs it - and every later
+draw of the same material, vertex program, inputs and textures takes it in
+place of the translation: the draw's record still gives what is the
+object's (the fragment values: colours, fog, the bump matrices; the vertex
+data and constants), and the targets and the textures are bound as before.
+The output is the translation's, bit for bit.
+
+A packet's key: the material (a kept one, from the material cache, which
+lives for the session: its address names its states), the vertex program,
+the declaration's masks, the depth target's presence, the simple-fragment
+flag, the immediate flag, whether wrapped coordinates were refused, and each
+stage's texture words (data, format, size). The key's HUD flags
+(vita_hud_flags: the high-res HUD, decided as a texture decodes) are worked
+out again at every draw, and the fragment programs are taken only while the
+key, as the textures' bindings and the alpha test left it, is the very one
+the packet's programs were made for (compared in full).
+
+HALO_DIRECT=<mask> turns them on per render pass (halo_render_phase,
+vita_render_pass.c): 1 the models (render_objects), 2 the level (the sky,
+lightmaps, diffuse, the lights, specular, reflections, its transparent
+surfaces, fog), 4 the decals, 8 the transparents (particles, contrails,
+weather, the transparent geometry, water); 0, the default, none.
+HALO_DIRECT_VERIFY=1 also translates as before every draw that takes a
+packet and compares (the key, samplers, states, texture headers, programs,
+linked programs), counting and logging what differs: a correctness check,
+not for play. Packets are forgotten when a map goes (renderer_map_unloaded)
+and when DIRECT_PACKET_CAPACITY of them are made (all at once, on the worker:
+the draws that follow make them again, as at a map's start). */
+#define DIRECT_MODELS 1
+#define DIRECT_STRUCTURE 2
+#define DIRECT_DECALS 4
+#define DIRECT_TRANSPARENTS 8
+#define DIRECT_PACKET_CAPACITY 2048
+#define DIRECT_PACKET_BLOCK 256
+#define DIRECT_PACKET_SLOTS 4096
+/* (vgxm_draw's render states, depth_test to color_write) */
+#define DIRECT_STATE_FIRST offsetof(struct vgxm_draw, depth_test)
+#define DIRECT_STATE_BYTES (offsetof(struct vgxm_draw, color_write) + sizeof(unsigned long) - DIRECT_STATE_FIRST)
+
+struct direct_packet_key
 {
-	const struct record_state *state = command->state;
+	const struct record_material *material;
+	const struct vertex_shader_object *program;
+	unsigned long provided_mask, packed_mask, color_mask;
+	/* has_depth, simple << 1, immediate << 2, wrapped coordinates refused
+	<< 3, and the stages with a texture from bit 8 */
+	unsigned long flags;
+	DWORD texture[D3DTSS_MAXSTAGES][3];
+};
+
+struct direct_packet
+{
+	struct direct_packet_key key;
+	unsigned long hash;
+	/* (worker_build_record's part) made */
+	BOOL built;
+	BOOL computed_stage_draw;
+	struct nv2a_pixel_shader_key pixel_key;
+	DWORD sampler_state[D3DTSS_MAXSTAGES][6];
+	unsigned long states[(DIRECT_STATE_BYTES + sizeof(unsigned long) - 1) / sizeof(unsigned long)];
+	float depth_bias_slope, depth_bias_units;
+	/* (execute_draw's part) the vertex program, 0 until known; the fragment
+	programs for final_key (fold_shader 0 until a draw needs it) */
+	unsigned long vertex_shader;
+	BOOL final_valid;
+	struct nv2a_pixel_shader_key final_key;
+	unsigned long plain_shader, fold_shader;
+	struct fragment_entry *plain_entry, *fold_entry;
+	struct vgxm_program_memo programs;
+};
+
+static int direct_mask = -1, direct_verify;
+static struct direct_packet *direct_blocks[DIRECT_PACKET_CAPACITY / DIRECT_PACKET_BLOCK];
+static unsigned long direct_used;
+static struct
+{
+	struct direct_packet *packet;
+	unsigned long epoch;
+} direct_slots[DIRECT_PACKET_SLOTS];
+static unsigned long direct_epoch = 1;
+static struct direct_packet *direct_last;
+/* (the worker's; logged with the frame statistics: direct_report) */
+static struct
+{
+	unsigned long draws[4], packets_new, full, resets, builds, shader_memo, shader_lookups, vertex_memo;
+	unsigned long verify_draws, verify_build, verify_shader, verify_vertex;
+} direct_stats;
+static unsigned long direct_verify_mismatches;
+static struct
+{
+	unsigned long draws, build, shader, vertex;
+} direct_verify_totals;
+
+static BOOL material_kept(const struct record_material *material);
+static void direct_packets_reset(const char *why);
+static unsigned long fragment_shader_get_entry(const struct nv2a_pixel_shader_key *key, struct fragment_entry **found);
+
+static void direct_configure(void)
+{
+	const char *setting = getenv("HALO_DIRECT"), *verify = getenv("HALO_DIRECT_VERIFY");
+
+	direct_mask = setting ? (int)strtol(setting, NULL, 0) & 15 : 0;
+	direct_verify = direct_mask && verify && atoi(verify) != 0;
+	vgxm_program_memo_verify(direct_verify);
+	if (direct_mask)
+		platform_log("direct draw packets: on for%s%s%s%s (HALO_DIRECT=%d), %lu bytes each, %d at most%s",
+			(direct_mask & DIRECT_MODELS) ? " models" : "",
+			(direct_mask & DIRECT_STRUCTURE) ? " level" : "", (direct_mask & DIRECT_DECALS) ? " decals" : "",
+			(direct_mask & DIRECT_TRANSPARENTS) ? " transparents" : "", direct_mask,
+			(unsigned long)sizeof(struct direct_packet), DIRECT_PACKET_CAPACITY, direct_verify ? ", each checked against the translation (HALO_DIRECT_VERIFY)" : "");
+}
+
+/* the pass group (DIRECT_*) of a record's render phase (vita_render_pass.h), 0 for none */
+static int direct_group(int phase)
+{
+	switch (phase)
+	{
+	case VITA_PASS_OBJECTS:
+		return DIRECT_MODELS;
+	case VITA_PASS_SKY: case VITA_PASS_LIGHTMAPS: case VITA_PASS_DIFFUSE: case VITA_PASS_LIGHTS_DIFFUSE:
+	case VITA_PASS_SPECULAR_LIGHTMAPS: case VITA_PASS_LIGHTS_SPECULAR: case VITA_PASS_REFLECTIONS:
+	case VITA_PASS_STRUCTURE_TRANSPARENT: case VITA_PASS_FOG:
+		return DIRECT_STRUCTURE;
+	case VITA_PASS_DECALS:
+		return DIRECT_DECALS;
+	case VITA_PASS_PARTICLES: case VITA_PASS_PARTICLE_SYSTEMS: case VITA_PASS_WEATHER: case VITA_PASS_CONTRAILS:
+	case VITA_PASS_TRANSPARENT: case VITA_PASS_WATER:
+		return DIRECT_TRANSPARENTS;
+	default:
+		return 0;
+	}
+}
+
+static int direct_group_index(int group)
+{
+	return group == DIRECT_MODELS ? 0 : group == DIRECT_STRUCTURE ? 1 : group == DIRECT_DECALS ? 2 : 3;
+}
+
+/* the packet for a split record's draw (made empty the first time), NULL
+when its pass takes none, its material is not a kept one or there is no
+room */
+static struct direct_packet *direct_packet_find(const struct render_command *command, const struct record_state *state)
+{
+	struct direct_packet_key key;
+	struct direct_packet *packet;
+	unsigned long hash, slot;
+	int group, stage;
+
+	if (direct_mask < 0)
+		direct_configure();
+	if (!direct_mask || !state)
+		return NULL;
+	group = direct_group(command->phase);
+	if (!(group & direct_mask) || !material_kept(state->material))
+		return NULL;
+	direct_stats.draws[direct_group_index(group)]++;
+	memset(&key, 0, sizeof(key));
+	key.material = state->material;
+	key.program = command->program;
+	key.provided_mask = command->provided_mask;
+	key.packed_mask = command->packed_mask;
+	key.color_mask = command->color_mask;
+	key.flags = (command->has_depth ? 1ul : 0ul) | (command->simple ? 2ul : 0ul) | (command->immediate ? 4ul : 0ul) |
+		(wrap_coordinates_refused ? 8ul : 0ul);
+	for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
+	{
+		const struct record_texture *texture = state->texture[stage];
+
+		if (texture)
+		{
+			key.flags |= 256ul << stage;
+			key.texture[stage][0] = texture->data;
+			key.texture[stage][1] = texture->format;
+			key.texture[stage][2] = texture->size;
+		}
+	}
+	if (direct_last && !memcmp(&direct_last->key, &key, sizeof(key)))
+		return direct_last;
+	hash = hash_words(&key, sizeof(key));
+	for (slot = hash % DIRECT_PACKET_SLOTS; direct_slots[slot].epoch == direct_epoch; slot = (slot + 1) % DIRECT_PACKET_SLOTS)
+	{
+		packet = direct_slots[slot].packet;
+		if (packet->hash == hash && !memcmp(&packet->key, &key, sizeof(key)))
+		{
+			direct_last = packet;
+			return packet;
+		}
+	}
+	if (direct_used >= DIRECT_PACKET_CAPACITY)
+	{
+		/* (all forgotten: made again by the draws that follow) */
+		direct_packets_reset(NULL);
+		direct_stats.resets++;
+		slot = hash % DIRECT_PACKET_SLOTS;
+	}
+	if (!direct_blocks[direct_used / DIRECT_PACKET_BLOCK] &&
+		!(direct_blocks[direct_used / DIRECT_PACKET_BLOCK] =
+			lasting_alloc(DIRECT_PACKET_BLOCK * sizeof(struct direct_packet), "direct draw packets")))
+	{
+		direct_stats.full++;
+		return NULL;
+	}
+	packet = &direct_blocks[direct_used / DIRECT_PACKET_BLOCK][direct_used % DIRECT_PACKET_BLOCK];
+	direct_used++;
+	memset(packet, 0, sizeof(*packet));
+	packet->key = key;
+	packet->hash = hash;
+	direct_slots[slot].packet = packet;
+	direct_slots[slot].epoch = direct_epoch;
+	direct_last = packet;
+	direct_stats.packets_new++;
+	return packet;
+}
+
+/* (a map gone: renderer_map_unloaded, the worker idle) every packet
+forgotten; the pixel shader keys their programs were found by are stamped
+used now, so fragment_cache_trim keeps those the packets' draws ran with */
+static void direct_packets_reset(const char *why)
+{
+	unsigned long index;
+
+	for (index = 0; index < direct_used; index++)
+	{
+		struct direct_packet *packet = &direct_blocks[index / DIRECT_PACKET_BLOCK][index % DIRECT_PACKET_BLOCK];
+
+		if (packet->plain_entry)
+			packet->plain_entry->last_used = fragment_clock;
+		if (packet->fold_entry)
+			packet->fold_entry->last_used = fragment_clock;
+	}
+	if (direct_used && why)
+		platform_log("direct draw packets: %lu forgotten (%s)", direct_used, why);
+	direct_used = 0;
+	direct_epoch++;
+	direct_last = NULL;
+}
+
+/* (HALO_DIRECT, every 300 frames) what the packets did a frame since the
+last line; the checks (HALO_DIRECT_VERIFY) since the start */
+static void direct_report(void)
+{
+	static unsigned long last_frame;
+	unsigned long frames = device.frame - last_frame, taken = 0, filled = 0;
+	double per;
+
+	if (!frames)
+		return;
+	per = 1.0 / (double)frames;
+	last_frame = device.frame;
+	vgxm_program_memo_counts(&taken, &filled);
+	platform_log("direct draw packets per frame: draws models %.0f level %.0f decals %.0f transparents %.0f; "
+		"translations taken %.0f; fragment programs taken %.0f, looked up %.0f; vertex programs taken %.0f; "
+		"%lu packets (%.1f new a frame, %lu times all forgotten: full, %.1f draws without); linked programs taken %lu, linked %lu (since the start)",
+		direct_stats.draws[0] * per, direct_stats.draws[1] * per, direct_stats.draws[2] * per, direct_stats.draws[3] * per,
+		direct_stats.builds * per, direct_stats.shader_memo * per, direct_stats.shader_lookups * per,
+		direct_stats.vertex_memo * per, direct_used, direct_stats.packets_new * per, direct_stats.resets, direct_stats.full * per, taken, filled);
+	if (direct_verify)
+		platform_log("direct draw packets verify (since the start): %lu translations checked, mismatches: translation %lu, "
+			"fragment programs %lu, vertex programs %lu, linked programs %lu; %lu logged lines",
+			direct_verify_totals.draws += direct_stats.verify_draws, direct_verify_totals.build += direct_stats.verify_build,
+			direct_verify_totals.shader += direct_stats.verify_shader, direct_verify_totals.vertex += direct_stats.verify_vertex,
+			vgxm_program_memo_mismatches(), direct_verify_mismatches);
+	memset(&direct_stats, 0, sizeof(direct_stats));
+}
+
+/* the translation of a split record's state block as before: the key, the
+texture headers, the samplers and the render states (not the fragment
+values); nonzero when a stage takes computed coordinates */
+static int worker_translate(struct render_command *command, const struct record_state *state)
+{
 	const DWORD *rs = state->material->render_state;
 	struct vgxm_draw *draw = &command->draw;
 	struct nv2a_pixel_shader_key *key = &command->key;
 	struct vertex_shader_object *program = command->program;
 	BOOL has_depth = command->has_depth;
-	int stage, computed_stage_draw = 0;
+	int stage, computed_stage_draw;
 
-	if (worker_build.state == state && worker_build.program == program && worker_build.has_depth == command->has_depth &&
-		worker_build.simple == command->simple)
-	{
-		*key = worker_build.key;
-		memcpy(command->texture_header, worker_build.texture_header, sizeof(command->texture_header));
-		memcpy(command->texture_present, worker_build.texture_present, sizeof(command->texture_present));
-		memcpy(command->palette, worker_build.palette, sizeof(command->palette));
-		memcpy(command->sampler_state, worker_build.sampler_state, sizeof(command->sampler_state));
-		memcpy(&draw->depth_test, &worker_build.draw_states.depth_test,
-			offsetof(struct vgxm_draw, color_write) + sizeof(draw->color_write) - offsetof(struct vgxm_draw, depth_test));
-		draw->cull = worker_cull(command);
-		draw->depth_bias_slope = worker_build.draw_states.depth_bias_slope;
-		draw->depth_bias_units = worker_build.draw_states.depth_bias_units;
-		draw->fragment_uniforms[0] = worker_build.fragment_uniforms[0];
-		draw->fragment_uniforms[1] = worker_build.fragment_uniforms[1];
-		return draw->fragment_uniforms[0] && draw->fragment_uniforms[1];
-	}
-	if (worker_build.state && worker_build.material == state->material && worker_build.program == program &&
-		worker_build.has_depth == command->has_depth && worker_build.simple == command->simple)
-	{
-		/* another block of the same material: the key, samplers and render
-		states are the last block's, and only what the textures decide is
-		made anew - the coordinate fetches, the texture parts, and the
-		texture scale markers of the second fragment uniform half */
-		float values[VITA_FU_COUNT][4];
-
-		stats.worker_texture_builds++;
-		*key = worker_build.key;
-		computed_stage_draw = worker_texture_bits(command, state, program, key);
-		memcpy(command->sampler_state, worker_build.sampler_state, sizeof(command->sampler_state));
-		memcpy(&draw->depth_test, &worker_build.draw_states.depth_test,
-			offsetof(struct vgxm_draw, color_write) + sizeof(draw->color_write) - offsetof(struct vgxm_draw, depth_test));
-		draw->cull = worker_cull(command);
-		draw->depth_bias_slope = worker_build.draw_states.depth_bias_slope;
-		draw->depth_bias_units = worker_build.draw_states.depth_bias_units;
-		if (state->values != worker_build.values)
-		{
-			/* (another object's values: both halves anew - each kept if
-			equal to the last) */
-			worker_fragment_values(state, values);
-			worker_fragment_snapshots(values, 0);
-			worker_build.values = state->values;
-		}
-		else
-		{
-			memcpy(values, worker_build.fragment_values, sizeof(values));
-			worker_texture_scale_markers(state, values);
-			/* (the first half is the values': kept, unless its snapshot
-			could not be made) */
-			worker_fragment_snapshots(values, worker_build.fragment_uniforms[0] ? 1 : 0);
-		}
-		draw->fragment_uniforms[0] = worker_build.fragment_uniforms[0];
-		draw->fragment_uniforms[1] = worker_build.fragment_uniforms[1];
-		worker_build.state = state;
-		worker_build.key = *key;
-		memcpy(worker_build.texture_header, command->texture_header, sizeof(command->texture_header));
-		memcpy(worker_build.texture_present, command->texture_present, sizeof(command->texture_present));
-		memcpy(worker_build.palette, command->palette, sizeof(command->palette));
-		if (computed_stage_draw)
-			stats.computed_draws++;
-		return draw->fragment_uniforms[0] && draw->fragment_uniforms[1];
-	}
-
-	stats.worker_builds++;
 	memset(key, 0, sizeof(*key));
 	memcpy(key->combiner_state, rs, sizeof(key->combiner_state));
 	memset(&key->combiner_state[D3DRS_PSCONSTANT0_0], 0, 16 * sizeof(DWORD));
@@ -4135,6 +4363,203 @@ static BOOL worker_build_record(struct render_command *command)
 		draw->depth_bias_slope = dword_to_float(rs[D3DRS_POLYGONOFFSETZSLOPESCALE]);
 		draw->depth_bias_units = dword_to_float(rs[D3DRS_POLYGONOFFSETZOFFSET]);
 	}
+	return computed_stage_draw;
+}
+
+/* (a draw that took a packet) the stages' presence, headers and palettes
+from its state block, as worker_texture_bits gives them, and the key's HUD
+flags worked out again */
+static void direct_texture_headers(struct render_command *command, const struct record_state *state)
+{
+	const DWORD *rs = state->material->render_state;
+	struct nv2a_pixel_shader_key *key = &command->key;
+	int stage;
+
+	key->hud_flags = state->texture[0] && (rs[D3DRS_PSTEXTUREMODES] & 0x1f) == 1 ?
+		vita_hud_flags(state->texture[0]->data, state->texture[0]->format, state->texture[0]->size, &key->hud_size_log2) : 0;
+	if (!key->hud_flags)
+		key->hud_size_log2 = 0;
+	for (stage = 0; stage < D3DTSS_MAXSTAGES; stage++)
+	{
+		const struct record_texture *texture = state->texture[stage];
+
+		command->texture_present[stage] = texture != NULL;
+		command->texture_header[stage][0] = 0;
+		command->texture_header[stage][1] = texture ? texture->data : 0;
+		command->texture_header[stage][2] = 0;
+		command->texture_header[stage][3] = texture ? texture->format : 0;
+		command->texture_header[stage][4] = texture ? texture->size : 0;
+		command->palette[stage] = texture ? texture->palette : NULL;
+	}
+}
+
+static void direct_mismatch(const char *what, const struct direct_packet *packet)
+{
+	if (direct_verify_mismatches++ < 16)
+		platform_log("direct draw packets: VERIFY MISMATCH (%s): material %p program %lu textures %08lx %08lx %08lx %08lx",
+			what, (const void *)packet->key.material, packet->key.program ? packet->key.program->id : 0,
+			(unsigned long)packet->key.texture[0][0], (unsigned long)packet->key.texture[1][0],
+			(unsigned long)packet->key.texture[2][0], (unsigned long)packet->key.texture[3][0]);
+}
+
+/* the fragment program for a draw's key (fold: the key of its blend fold),
+the packet's when it has it for this very key (memo: execute_draw compared
+the keys), else looked up as before and kept in the packet once it is
+ready (compiled: not pending, not refused) */
+static unsigned long direct_fragment_shader(const struct nv2a_pixel_shader_key *key, struct direct_packet *packet, int fold,
+	BOOL memo)
+{
+	struct fragment_entry *entry = NULL;
+	unsigned long shader;
+
+	if (packet && memo && (shader = fold ? packet->fold_shader : packet->plain_shader) != 0)
+	{
+		direct_stats.shader_memo++;
+		if (direct_verify && fragment_shader_get(key) != shader)
+		{
+			direct_mismatch(fold ? "fragment program (fold)" : "fragment program", packet);
+			direct_stats.verify_shader++;
+		}
+		return shader;
+	}
+	shader = fragment_shader_get_entry(key, &entry);
+	if (packet)
+	{
+		direct_stats.shader_lookups++;
+		if (shader && entry && !entry->pending_source)
+		{
+			if (fold)
+			{
+				packet->fold_shader = shader;
+				packet->fold_entry = entry;
+			}
+			else
+			{
+				packet->plain_shader = shader;
+				packet->plain_entry = entry;
+			}
+		}
+	}
+	return shader;
+}
+
+/* (HALO_DIRECT_VERIFY) a draw that took its packet's translation, against
+the translation as before */
+static void direct_verify_build(const struct render_command *command, const struct record_state *state,
+	const struct direct_packet *packet)
+{
+	static struct render_command scratch;
+
+	scratch = *command;
+	worker_translate(&scratch, state);
+	direct_stats.verify_draws++;
+	if (memcmp(&scratch.key, &command->key, sizeof(scratch.key)))
+		direct_mismatch("key", packet), direct_stats.verify_build++;
+	else if (memcmp(scratch.sampler_state, command->sampler_state, sizeof(scratch.sampler_state)))
+		direct_mismatch("samplers", packet), direct_stats.verify_build++;
+	else if (memcmp((const char *)&scratch.draw + DIRECT_STATE_FIRST, (const char *)&command->draw + DIRECT_STATE_FIRST,
+		DIRECT_STATE_BYTES) || scratch.draw.cull != command->draw.cull ||
+		memcmp(&scratch.draw.depth_bias_slope, &command->draw.depth_bias_slope, sizeof(float)) ||
+		memcmp(&scratch.draw.depth_bias_units, &command->draw.depth_bias_units, sizeof(float)))
+		direct_mismatch("states", packet), direct_stats.verify_build++;
+	else if (memcmp(scratch.texture_header, command->texture_header, sizeof(scratch.texture_header)) ||
+		memcmp(scratch.texture_present, command->texture_present, sizeof(scratch.texture_present)) ||
+		memcmp(scratch.palette, command->palette, sizeof(scratch.palette)))
+		direct_mismatch("texture headers", packet), direct_stats.verify_build++;
+}
+
+static BOOL worker_build_record(struct render_command *command, struct direct_packet *packet)
+{
+	const struct record_state *state = command->state;
+	struct vgxm_draw *draw = &command->draw;
+	struct nv2a_pixel_shader_key *key = &command->key;
+	struct vertex_shader_object *program = command->program;
+	int computed_stage_draw = 0;
+
+	if (worker_build.state == state && worker_build.program == program && worker_build.has_depth == command->has_depth &&
+		worker_build.simple == command->simple)
+	{
+		*key = worker_build.key;
+		memcpy(command->texture_header, worker_build.texture_header, sizeof(command->texture_header));
+		memcpy(command->texture_present, worker_build.texture_present, sizeof(command->texture_present));
+		memcpy(command->palette, worker_build.palette, sizeof(command->palette));
+		memcpy(command->sampler_state, worker_build.sampler_state, sizeof(command->sampler_state));
+		memcpy(&draw->depth_test, &worker_build.draw_states.depth_test,
+			offsetof(struct vgxm_draw, color_write) + sizeof(draw->color_write) - offsetof(struct vgxm_draw, depth_test));
+		draw->cull = worker_cull(command);
+		draw->depth_bias_slope = worker_build.draw_states.depth_bias_slope;
+		draw->depth_bias_units = worker_build.draw_states.depth_bias_units;
+		draw->fragment_uniforms[0] = worker_build.fragment_uniforms[0];
+		draw->fragment_uniforms[1] = worker_build.fragment_uniforms[1];
+		goto translated;
+	}
+	if (worker_build.state && worker_build.material == state->material && worker_build.program == program &&
+		worker_build.has_depth == command->has_depth && worker_build.simple == command->simple)
+	{
+		/* another block of the same material: the key, samplers and render
+		states are the last block's, and only what the textures decide is
+		made anew - the coordinate fetches, the texture parts, and the
+		texture scale markers of the second fragment uniform half */
+		float values[VITA_FU_COUNT][4];
+
+		stats.worker_texture_builds++;
+		*key = worker_build.key;
+		computed_stage_draw = worker_texture_bits(command, state, program, key);
+		memcpy(command->sampler_state, worker_build.sampler_state, sizeof(command->sampler_state));
+		memcpy(&draw->depth_test, &worker_build.draw_states.depth_test,
+			offsetof(struct vgxm_draw, color_write) + sizeof(draw->color_write) - offsetof(struct vgxm_draw, depth_test));
+		draw->cull = worker_cull(command);
+		draw->depth_bias_slope = worker_build.draw_states.depth_bias_slope;
+		draw->depth_bias_units = worker_build.draw_states.depth_bias_units;
+		if (state->values != worker_build.values)
+		{
+			/* (another object's values: both halves anew - each kept if
+			equal to the last) */
+			worker_fragment_values(state, values);
+			worker_fragment_snapshots(values, 0);
+			worker_build.values = state->values;
+		}
+		else
+		{
+			memcpy(values, worker_build.fragment_values, sizeof(values));
+			worker_texture_scale_markers(state, values);
+			/* (the first half is the values': kept, unless its snapshot
+			could not be made) */
+			worker_fragment_snapshots(values, worker_build.fragment_uniforms[0] ? 1 : 0);
+		}
+		draw->fragment_uniforms[0] = worker_build.fragment_uniforms[0];
+		draw->fragment_uniforms[1] = worker_build.fragment_uniforms[1];
+		worker_build.state = state;
+		worker_build.key = *key;
+		memcpy(worker_build.texture_header, command->texture_header, sizeof(command->texture_header));
+		memcpy(worker_build.texture_present, command->texture_present, sizeof(command->texture_present));
+		memcpy(worker_build.palette, command->palette, sizeof(command->palette));
+		if (computed_stage_draw)
+			stats.computed_draws++;
+		goto translated;
+	}
+
+	if (packet && packet->built)
+	{
+		/* (a direct draw packet: its translation, the block's textures'
+		headers and the HUD flags) */
+		*key = packet->pixel_key;
+		direct_texture_headers(command, state);
+		memcpy(command->sampler_state, packet->sampler_state, sizeof(command->sampler_state));
+		memcpy((char *)draw + DIRECT_STATE_FIRST, packet->states, DIRECT_STATE_BYTES);
+		draw->cull = worker_cull(command);
+		draw->depth_bias_slope = packet->depth_bias_slope;
+		draw->depth_bias_units = packet->depth_bias_units;
+		computed_stage_draw = packet->computed_stage_draw;
+		direct_stats.builds++;
+		if (direct_verify)
+			direct_verify_build(command, state, packet);
+	}
+	else
+	{
+		stats.worker_builds++;
+		computed_stage_draw = worker_translate(command, state);
+	}
 
 	{
 		float values[VITA_FU_COUNT][4];
@@ -4159,6 +4584,35 @@ static BOOL worker_build_record(struct render_command *command)
 	worker_build.draw_states = *draw;
 	if (computed_stage_draw)
 		stats.computed_draws++;
+translated:
+	if (packet && !packet->built)
+	{
+		/* (the packet made from this draw's translation, whichever way it
+		was had: the same as a full one's) */
+		packet->pixel_key = *key;
+		memcpy(packet->sampler_state, command->sampler_state, sizeof(packet->sampler_state));
+		memcpy(packet->states, (const char *)draw + DIRECT_STATE_FIRST, DIRECT_STATE_BYTES);
+		packet->depth_bias_slope = draw->depth_bias_slope;
+		packet->depth_bias_units = draw->depth_bias_units;
+		packet->computed_stage_draw = computed_stage_draw != 0;
+		if (direct_verify)
+		{
+			/* (the tiers above reuse the last block's results: checked
+			against a full translation before they are kept) */
+			static struct render_command scratch;
+
+			scratch = *command;
+			packet->computed_stage_draw = worker_translate(&scratch, state) != 0;
+			if (memcmp(&scratch.key, key, sizeof(*key)) || memcmp(scratch.sampler_state, command->sampler_state,
+				sizeof(scratch.sampler_state)) || memcmp((const char *)&scratch.draw + DIRECT_STATE_FIRST,
+				(const char *)draw + DIRECT_STATE_FIRST, DIRECT_STATE_BYTES))
+			{
+				direct_mismatch("packet made from a reused translation", packet);
+				direct_stats.verify_build++;
+			}
+		}
+		packet->built = TRUE;
+	}
 	return draw->fragment_uniforms[0] && draw->fragment_uniforms[1];
 }
 
@@ -4430,17 +4884,26 @@ static void execute_draw(struct render_command *command)
 	struct blend_plan blend_plan;
 	int blend_passes = 0;
 	unsigned long plain_shader = 0, fold_shader = 0;
+	/* (HALO_DIRECT) the draw's packet, and whether its fragment programs are
+	for this draw's key */
+	struct direct_packet *packet = NULL;
+	BOOL memo = FALSE;
 
 	unsigned long long profile_from;
 
+	draw->program_memo = NULL;
 	if (census.active && census_skips(command->phase))
 		return;
 	worker_sampled = draw_profile_on() && ++worker_counter % (unsigned long)draw_profile == 0;
 	if (worker_sampled)
 		worker_profile_draws++;
 	profile_from = worker_sampled ? vita_host_time_us() : 0;
-	if (command->state && !worker_build_record(command))
-		return;
+	if (command->state)
+	{
+		packet = direct_packet_find(command, command->state);
+		if (!worker_build_record(command, packet))
+			return;
+	}
 	DRAW_PROFILE_ADD(4, profile_from);
 	if (!bind_recorded_targets(command->targets, command->color_version, &has_depth))
 	{
@@ -4482,6 +4945,20 @@ static void execute_draw(struct render_command *command)
 	}
 	if ((command->key.alpha_test_neutral = alpha_test_neutral(command, draw)) != 0)
 		stats.neutral_alpha_tests++;
+	if (packet)
+	{
+		/* (the key is complete now: the packet's programs are taken only
+		for the very key they were made for) */
+		if (packet->final_valid && !memcmp(&packet->final_key, &command->key, sizeof(command->key)))
+			memo = TRUE;
+		else
+		{
+			packet->final_key = command->key;
+			packet->final_valid = TRUE;
+			packet->plain_shader = packet->fold_shader = 0;
+			packet->plain_entry = packet->fold_entry = NULL;
+		}
+	}
 	if (draw->blend)
 		blend_passes = blend_constant_plan(draw->blend_source, draw->blend_destination, draw->blend_operation,
 			draw->color_write, draw->blend_color, &blend_plan);
@@ -4498,20 +4975,20 @@ static void execute_draw(struct render_command *command)
 				plain = 1;
 		}
 		if (plain)
-			plain_shader = fragment_shader_get(&command->key);
+			plain_shader = direct_fragment_shader(&command->key, packet, 0, memo);
 		if (fold)
 		{
 			struct nv2a_pixel_shader_key fold_key = command->key;
 
 			fold_key.blend_fold = 1;
-			fold_shader = fragment_shader_get(&fold_key);
+			fold_shader = direct_fragment_shader(&fold_key, packet, 1, memo);
 		}
 		/* (none drawn until both are ready: one pass alone is wrong) */
 		draw->fragment_shader = (plain && !plain_shader) || (fold && !fold_shader) ? 0 : plain ? plain_shader : fold_shader;
 		blend_plan_note(draw, &blend_plan);
 	}
 	else
-		draw->fragment_shader = fragment_shader_get(&command->key);
+		draw->fragment_shader = direct_fragment_shader(&command->key, packet, 0, memo);
 	if (command->sky_depth)
 	{
 		/* (after the record's states are built: they are shared and
@@ -4629,7 +5106,7 @@ static void execute_draw(struct render_command *command)
 					stride > 8 ? v[i * stride + 8] : 0.0f, stride > 9 ? v[i * stride + 9] : 0.0f, stride > 10 ? v[i * stride + 10] : 0.0f, stride > 11 ? v[i * stride + 11] : 0.0f);
 		}
 	}
-	if (draw->blend)
+	if (draw->blend && !(memo && packet->plain_shader))
 	{
 		/* the programs the blended passes run, named once each, up to a
 		few per blend pair (their Cg is ps_<hash>.cg under
@@ -4660,9 +5137,27 @@ static void execute_draw(struct render_command *command)
 				command->key.sampler_type[0], command->key.sampler_type[1], command->key.sampler_type[2], command->key.sampler_type[3]);
 		}
 	}
-	draw->vertex_shader = command->immediate ?
-		vertex_shader_get(command->program, command->provided_mask, 0, 0) :
-		vertex_shader_get(command->program, command->provided_mask, command->packed_mask, command->color_mask);
+	if (packet && packet->vertex_shader)
+	{
+		/* (the packet's vertex program: its inputs are part of its key) */
+		draw->vertex_shader = packet->vertex_shader;
+		direct_stats.vertex_memo++;
+		if (direct_verify && draw->vertex_shader != (command->immediate ?
+			vertex_shader_get(command->program, command->provided_mask, 0, 0) :
+			vertex_shader_get(command->program, command->provided_mask, command->packed_mask, command->color_mask)))
+		{
+			direct_mismatch("vertex program", packet);
+			direct_stats.verify_vertex++;
+		}
+	}
+	else
+	{
+		draw->vertex_shader = command->immediate ?
+			vertex_shader_get(command->program, command->provided_mask, 0, 0) :
+			vertex_shader_get(command->program, command->provided_mask, command->packed_mask, command->color_mask);
+		if (packet)
+			packet->vertex_shader = draw->vertex_shader;
+	}
 	if (!draw->fragment_shader || !draw->vertex_shader)
 	{
 		stats.skipped_shader++;
@@ -4703,7 +5198,11 @@ static void execute_draw(struct render_command *command)
 		}
 	}
 	else
+	{
+		/* (one pass: the packet keeps the GXM programs linked for it) */
+		draw->program_memo = packet ? &packet->programs : NULL;
 		issue_draw(command, draw, 1);
+	}
 	if (worker_color_entry && draw->color_write)
 		worker_color_entry->drawn = TRUE;
 	DRAW_PROFILE_ADD(7, profile_from);
@@ -6085,6 +6584,7 @@ static void renderer_map_unloaded(void)
 	vita_texture_decodes_quiesce();
 	freed = vita_texture_pool_release();
 	trimmed = vgxm_memory_trim();
+	direct_packets_reset("a map gone");
 	fragment_cache_trim();
 	/* (screen targets made smaller for want of CDRAM: the full size tried
 	again at the next present, screen_settings_apply) */
@@ -7161,6 +7661,15 @@ static struct
 	struct record_material *material;
 } material_cache[MATERIAL_CACHE_SLOTS];
 static struct record_material *material_cache_pool;
+
+/* (the worker, direct_packet_find) a material of the cache, which lives for
+the session and is never changed once made: its address names its states */
+static BOOL material_kept(const struct record_material *material)
+{
+	struct record_material *pool = __atomic_load_n(&material_cache_pool, __ATOMIC_ACQUIRE);
+
+	return pool && material >= pool && material < pool + MATERIAL_CACHE_CAPACITY;
+}
 static unsigned long material_cache_used;
 
 /* the hash of the current states as a material holds them (without the
@@ -9833,6 +10342,9 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 				;
 		}
 	}
+	/* (HALO_DIRECT: the direct draw packets' line, every 300 frames) */
+	if (direct_mask > 0 && device.frame % 300 == 0)
+		direct_report();
 	/* (HALO_DRAW_PROFILE=N: its report every 300 frames, with or without
 	the GPU statistics) */
 	if (draw_profile > 0 && device.frame % 300 == 0 && draw_profile_draws)
