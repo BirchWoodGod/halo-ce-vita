@@ -12487,6 +12487,14 @@ H3_ALIGN static void prop_shaders_ask(struct build *build, long model)
 		shader_asked_by_prop = TRUE;
 		for (k = 0; k < material_count; k++)
 			shader_index(build, h3_cache_reference(build->cache, materials + 0x24 * k));
+		/* (the main menu's flag: its cloth's shader with them - prop_model makes the banner) */
+		if (build->menu_level && h3_cache_tag_name(build->cache, model) && !strcmp(h3_cache_tag_name(build->cache, model), "objects\\weapons\\multiplayer\\flag\\flag"))
+		{
+			long cloth = h3_cache_find_tag(build->cache, 'clwd', "objects\\weapons\\multiplayer\\flag\\flag");
+
+			if (cloth != NONE && h3_cache_tag_get(build->cache, cloth, &r))
+				shader_index(build, h3_cache_reference(build->cache, r.address + 0xC));
+		}
 		shader_asked_by_prop = FALSE;
 	}
 }
@@ -13455,6 +13463,178 @@ theirs, found by a first pass) */
 				model_free(&mesh);
 		}
 		section_free(&s);
+	}
+	/* (the main menu's flag - the custom games lobby's, objects\weapons\multiplayer\flag: its
+	render model is the pole alone; the banner is its cloth (clwd: an 8 x 8 grid of vertices 0.035
+	x 0.065 apart - x along the banner from the pole, z down it -, their texture coordinates, a
+	list of 98 triangles, the links of its simulation; hung between the model's two markers its
+	attachment names give, drawn by its own shader, flag_cloth_new). Halo 3 simulates it in
+	the wind. Here the grid is made a mesh of the flag's model under the crossbar, both faces, in
+	a still fold (a wave that grows down from the crossbar: a STAND-IN for the simulation - it
+	does not move). HALO_H3_MENU_FLAG_CLOTH=0: the pole alone, as before) */
+	if (build->menu_level && !strcmp(prop->name, "flag") && uv_scale > 0.0f && env_float("HALO_H3_MENU_FLAG_CLOTH", 1.0f) != 0.0f)
+	{
+		long cloth = h3_cache_find_tag(cache, 'clwd', "objects\\weapons\\multiplayer\\flag\\flag");
+		struct h3_cache_tag c;
+		long vertex_count = 0, index_count = 0, group_count = 0, node_count = 0, g, v;
+		unsigned long vertices = 0, indices = 0, groups = 0, nodes = 0;
+		float place[7] = { 0, 0, 0, 0, 0, 0, 1 };
+		boolean placed = FALSE;
+
+		if (cloth != NONE && h3_cache_tag_get(cache, cloth, &c) && h3_cache_block(cache, c.address + 0x64, 0x14, &vertex_count, &vertices) &&
+			h3_cache_block(cache, c.address + 0x70, 2, &index_count, &indices) && vertex_count >= 4 && vertex_count <= 1024 && index_count >= 3 &&
+			index_count <= 8192)
+		{
+			/* (its two markers on the flag's model: flag_attach, low on the pole, and flag_attach01 -
+			the "secondary axis attachment" -, the end of the crossbar at the pole's top. The grid
+			(0.245 along x, 0.455 down z) fits between them from the crossbar's end, unturned: its
+			top row along the crossbar to the pole, its far corner at flag_attach) */
+			char const *wanted = h3_cache_string(cache, h3_cache_read32(cache, c.address + 8));
+			long cloth_shader = shader_for(build, h3_cache_reference(cache, c.address + 0xC));
+
+			h3_cache_block(cache, t.address + 0x3C, 0x10, &group_count, &groups);
+			h3_cache_block(cache, t.address + H3_MODE_NODES, 0x60, &node_count, &nodes);
+			for (g = 0; g < group_count; g++)
+			{
+				char const *name = h3_cache_string(cache, h3_cache_read32(cache, groups + 0x10 * (unsigned long)g));
+				long marker_count = 0;
+				unsigned long markers = 0;
+				unsigned char const *m;
+
+				if (!h3_cache_block(cache, groups + 0x10 * (unsigned long)g + 4, 0x24, &marker_count, &markers) || marker_count < 1 ||
+					!(m = h3_cache_at(cache, markers, 0x24)))
+				{
+					continue;
+				}
+				platform_log("h3 level: flag marker %s: node %d at %.3f %.3f %.3f turn %.3f %.3f %.3f %.3f%s", name ? name : "?", (int)m[2], readf(m + 4),
+					readf(m + 8), readf(m + 12), readf(m + 0x10), readf(m + 0x14), readf(m + 0x18), readf(m + 0x1C),
+					name && wanted && !strcmp(name, wanted) ? " (the cloth's)" : "");
+				if (name && wanted && !strcmp(name, wanted))
+				{
+					unsigned char const *n = m[2] < node_count ? h3_cache_at(cache, nodes + 0x60 * (unsigned long)m[2], 0x60) : NULL;
+
+					for (k = 0; k < 3; k++)
+						place[k] = readf(m + 4 + 4 * k);
+					/* (its node's place: the node's inverse, as prop_collision reads it - an
+					unturned node's alone) */
+					if (n)
+					{
+						float f[3], l[3], u[3], q[3];
+
+						for (k = 0; k < 3; k++)
+						{
+							f[k] = readf(n + 0x2C + 4 * k);
+							l[k] = readf(n + 0x38 + 4 * k);
+							u[k] = readf(n + 0x44 + 4 * k);
+							q[k] = -readf(n + 0x50 + 4 * k);
+						}
+						place[0] += f[0] * q[0] + f[1] * q[1] + f[2] * q[2];
+						place[1] += l[0] * q[0] + l[1] * q[1] + l[2] * q[2];
+						place[2] += u[0] * q[0] + u[1] * q[1] + u[2] * q[2];
+					}
+					placed = TRUE;
+				}
+			}
+			if (!placed)
+				platform_log("h3 level: the flag's cloth: its marker %s not found (the model's origin)", wanted ? wanted : "?");
+			if (getenv("HALO_H3_PROP_LOG"))
+				platform_log("h3 level: the flag's pole: %.3f %.3f %.3f .. %.3f %.3f %.3f (scale %.2f), second marker %s", low[0], low[1], low[2],
+					high[0], high[1], high[2], scale, h3_cache_string(cache, h3_cache_read32(cache, c.address + 8)));
+			if (cloth_shader != NONE)
+			{
+				struct section s;
+				struct model_made mesh;
+				long triangles = index_count / 3, n = 0;
+
+				memset(&s, 0, sizeof(s));
+				/* (each vertex twice: the other face's own, its triangles the other way round) */
+				s.vertex_count = 2 * vertex_count;
+				s.positions = calloc((size_t)s.vertex_count * 3, sizeof(float));
+				s.coordinates = calloc((size_t)s.vertex_count * 2, sizeof(float));
+				s.indices = calloc((size_t)triangles * 6, sizeof(unsigned short));
+				s.packed = calloc((size_t)s.vertex_count * 3, sizeof(unsigned long));
+				s.parts = calloc(1, sizeof(*s.parts));
+				if (s.positions && s.coordinates && s.indices && s.parts && s.packed)
+				{
+					float fold = env_float("HALO_H3_MENU_FLAG_FOLD", 0.03f);
+
+					for (v = 0; v < vertex_count; v++)
+					{
+						unsigned char const *e = h3_cache_at(cache, vertices + 0x14 * (unsigned long)v, 0x14);
+						float own[3] = { 0, 0, 0 }, turned[3], along, down;
+
+						if (!e)
+							continue;
+						for (k = 0; k < 3; k++)
+							own[k] = readf(e + 4 * k);
+						along = own[0];
+						down = -own[2];
+						/* (the fold: across the banner, growing down from the crossbar) */
+						own[1] += fold * sinf(along * 22.0f + down * 9.0f) * (down / 0.455f);
+						pose_turn(place + 3, own, turned);
+						for (k = 0; k < 3; k++)
+							s.positions[3 * v + k] = s.positions[3 * (vertex_count + v) + k] = place[k] + turned[k];
+						s.coordinates[2 * v] = s.coordinates[2 * (vertex_count + v)] = readf(e + 12);
+						s.coordinates[2 * v + 1] = s.coordinates[2 * (vertex_count + v) + 1] = 1.0f - readf(e + 16);
+					}
+					for (v = 0; v < triangles; v++)
+					{
+						unsigned short a = (unsigned short)h3_cache_read16(cache, indices + 2 * (unsigned long)(3 * v));
+						unsigned short b = (unsigned short)h3_cache_read16(cache, indices + 2 * (unsigned long)(3 * v + 1));
+						unsigned short d = (unsigned short)h3_cache_read16(cache, indices + 2 * (unsigned long)(3 * v + 2));
+
+						if (a >= vertex_count || b >= vertex_count || d >= vertex_count)
+							continue;
+						s.indices[n++] = a, s.indices[n++] = b, s.indices[n++] = d;
+						s.indices[n++] = (unsigned short)(vertex_count + a), s.indices[n++] = (unsigned short)(vertex_count + d),
+							s.indices[n++] = (unsigned short)(vertex_count + b);
+					}
+					s.index_count = n;
+					s.part_count = 1;
+					s.parts[0].type = 0;
+					s.parts[0].material = (short)material_count;
+					s.parts[0].first = 0;
+					s.parts[0].count = n;
+					shaders[material_count] = (short)cloth_shader;
+					build->material_count = material_count + 1;
+					section_frame(&s);
+					for (v = 0; v < s.vertex_count; v++)
+					{
+						for (k = 0; k < 3; k++)
+						{
+							float x = s.positions[3 * v + k] * scale;
+
+							low[k] = x < low[k] ? x : low[k];
+							high[k] = x > high[k] ? x : high[k];
+						}
+					}
+					if (s.packed && model_make(build, &s, scale, &mesh, uv_scale))
+					{
+						struct model_part_made *grown = realloc(model->parts, (model->part_count + mesh.part_count) * sizeof(*grown));
+
+						if (grown)
+						{
+							memcpy(grown + model->part_count, mesh.parts, mesh.part_count * sizeof(*grown));
+							model->parts = grown;
+							model->part_count += mesh.part_count;
+							model->radius = mesh.radius > model->radius ? mesh.radius : model->radius;
+							free(mesh.parts);
+							platform_log("h3 level: the flag's cloth made: %ld vertices, %ld triangles, at its marker %s %.3f %.3f %.3f (shader %s)",
+								s.vertex_count, n / 3, wanted ? wanted : "?", place[0], place[1], place[2], build->shaders[cloth_shader].path);
+						}
+						else
+							model_free(&mesh);
+					}
+					else
+						platform_log("h3 level: the flag's cloth: not made");
+				}
+				section_free(&s);
+			}
+			else
+				platform_log("h3 level: the flag's cloth: no shader");
+		}
+		else
+			platform_log("h3 level: the flag's cloth: its tag not read (%ld, %ld vertices, %ld indices)", cloth, vertex_count, index_count);
 	}
 	build->material_shader = saved_shaders;
 	build->material_count = saved_count;
