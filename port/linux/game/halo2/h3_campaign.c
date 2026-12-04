@@ -4988,6 +4988,14 @@ static void run_summary(char const *reason)
 /* the player put in a trigger volume (on its ground when it is in the made BSP) */
 static void run_move(long unit, long volume, char const *why)
 {
+	/* (in a vehicle the harness put him in: out first - a seated unit is
+	not moved by its position; the vehicle wait puts him back if it still
+	stands) */
+	if (object_try_and_get(unit) && object_get(unit)->object.parent_object_index != NONE)
+	{
+		unit_scripting_exit_vehicle(unit);
+		h3r.in_vehicle_since = NONE;
+	}
 	real_point3d place, middle;
 	float p[3];
 	long made = h3_level_made_bsp(), any, loaded;
@@ -5284,8 +5292,6 @@ static void run_update(void)
 			h3r.in_vehicle_since = NONE;
 			run_event("vehicle", "the player out of the vehicle (nothing waits on it)");
 		}
-		if (player_object->object.parent_object_index != NONE && h3r.in_vehicle_since != NONE)
-			return;
 		/* (a script waiting 5 s on a giant's engine destroyed: the player put
 		by the giant - h3_campaign_vehicles.inc's boarding -, every 5 s) */
 		if (h3sv.giant_count && !h3sv.giant_destroyed && h3s.clock - h3r.last_move >= 150)
