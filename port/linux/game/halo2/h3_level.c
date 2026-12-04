@@ -3093,7 +3093,7 @@ boolean h3_level_water_pass_values(long index, float time, int has_base_map, flo
 		public Halo 3 captures of Valhalla's river - a grey-green clear water,
 		the bed through it, the sky's reflection faint but at grazing angles -
 		work/h3-water/ref-web, the notes) */
-		reflection = env_float("HALO_H3_WATER_REFLECTION", 0.4f);
+		reflection = env_float("HALO_H3_WATER_REFLECTION", 1.5f);
 		fresnel_power = env_float("HALO_H3_WATER_FRESNEL_POWER", 5.0f);
 		cube_gamma = env_float("HALO_H3_WATER_CUBE_GAMMA", 1.0f);
 		cube_mips = env_float("HALO_H3_WATER_CUBE_MIPS", -1000.0f);
@@ -3129,7 +3129,12 @@ boolean h3_level_water_pass_values(long index, float time, int has_base_map, flo
 	u[12][2] = w->sunspot_cut, u[12][3] = w->shadow_intensity_mark;
 	u[13][0] = w->refraction_texcoord_shift, u[13][1] = w->refraction_extinct_distance > 0.0f ? w->refraction_extinct_distance : 1000.0f;
 	u[13][2] = w->refraction_depth_dominant_ratio, u[13][3] = w->bankalpha_infuence_depth;
-	u[14][0] = w->foam_height, u[14][1] = w->foam_pow, u[14][2] = w->globalshape_infuence_depth, u[14][3] = w->exposure;
+	/* (the exposure: 1 - the light on the water, u[23], is the lightmap's,
+	already at the bake's exposure (3.96 on Valhalla); the level's exposure
+	on top of it made the river a pale opaque teal. HALO_H3_WATER_EXPOSURE
+	sets it. The reflection's strength (1.5, x600 the shader's own) matched
+	to the captures with it) */
+	u[14][0] = w->foam_height, u[14][1] = w->foam_pow, u[14][2] = w->globalshape_infuence_depth, u[14][3] = env_float("HALO_H3_WATER_EXPOSURE", 1.0f);
 	u[15][0] = w->foam_xform[0], u[15][1] = w->foam_xform[1];
 	u[15][2] = w->foam_xform[2] + (float)fmod(w->foam_scroll[0] * time, 1.0);
 	u[15][3] = w->foam_xform[3] + (float)fmod(w->foam_scroll[1] * time, 1.0);
@@ -3167,7 +3172,21 @@ boolean h3_level_water_pass_values(long index, float time, int has_base_map, flo
 	height were choppy white).
 	HALO_H3_WATER_PAINTED=1 as before) */
 	if (!w->base_map_fitted && env_float("HALO_H3_WATER_PAINTED", 0.0f) == 0.0f)
+	{
 		u[20][2] = 0.0f;
+		/* (and its colour not the colour map's - its mean is the rapid's pale
+		paint too - but its diffuse colour when it has no pure colour:
+		Valhalla's 0.067 0.114 0.137, a dark teal; the bed shows through it
+		by the murkiness as in the captures) */
+		u[19][1] = 0.0f;
+		/* (times HALO_H3_WATER_COLOUR_SCALE, 1) */
+		if (u[10][0] + u[10][1] + u[10][2] < 0.01f)
+		{
+			float scale = env_float("HALO_H3_WATER_COLOUR_SCALE", 1.0f);
+
+			u[10][0] = w->water_diffuse[0] * scale, u[10][1] = w->water_diffuse[1] * scale, u[10][2] = w->water_diffuse[2] * scale;
+		}
+	}
 	u[21][3] = cube_gamma;
 	/* (the reflection's most blur: the environment map's own smallest level) */
 	u[22][3] = cube_mips > -999.0f ? cube_mips : w->cube_mips;

@@ -1367,7 +1367,7 @@ static void h3_water_ce_effects_off(void)
 {
 	static long done_for = -1;
 	struct tag_iterator tags;
-	long tag_index, cleared = 0;
+	long tag_index, cleared = 0, under_water_off = 0;
 	int kind, any = FALSE;
 
 	if (done_for == h3_water_generation || !h3_water_splashes_on())
@@ -1394,8 +1394,23 @@ static void h3_water_ce_effects_off(void)
 				water->effect.index = NONE;
 				cleared++;
 			}
+			/* (every other material's effect - a tyre's dirt, a foot's
+			gravel, a bullet's chips - "air only": a contact on the bed under
+			the water makes none of it; Halo 3's water splash is made here) */
+			{
+				short m;
+
+				for (m = 0; m < effect->materials.count; m++)
+				{
+					struct material_effect_material *material = TAG_BLOCK_GET_ELEMENT(&effect->materials, m, struct material_effect_material);
+
+					if (m != 28)
+						under_water_off += h3_water_effect_air_only(material->effect.index);
+				}
+			}
 		}
 	}
+	platform_log("h3 water: the material effects' other materials' effects: %ld parts air only", under_water_off);
 	/* (the grenades' detonations - this port's made explosion, and their
 	detonation on the material under them -: their parts but sounds and
 	their particles "air only", as Halo 3's own air-only parts; under the
@@ -1563,11 +1578,13 @@ static void h3_water_objects_update(void)
 
 			/* (how much of its hull is under: its origin is near its bottom) */
 			wet = (depth + 0.1f * height) / height;
-			if (wet <= 0.0f)
+			/* (its tyres may be in the water with its hull out: ankle-deep -
+			below 0.4 out of it, nothing) */
+			if (depth < -0.4f)
 				break;
 			if (wet > 1.0f)
 				wet = 1.0f;
-			if (w && (current[0] != 0.0f || current[1] != 0.0f))
+			if (w && wet > 0.0f && (current[0] != 0.0f || current[1] != 0.0f))
 			{
 				float pull = w->friction * wet;
 
@@ -1583,7 +1600,7 @@ static void h3_water_objects_update(void)
 			tyre in the water its rolling in water - a continuing emission,
 			the rate by the effect's A: the tyre's speed over
 			HALO_H3_WATER_ROLL_SPEED (6 wu/s, a choice), its particles
-			inheriting the vehicle's velocity -, the small one for a light
+			inheriting a quarter of the vehicle's velocity, backwards -, the small one for a light
 			vehicle (the Mongoose's); behind it the moving object's ripples,
 			a wake drifting with the current) */
 			{
@@ -1599,7 +1616,10 @@ static void h3_water_objects_update(void)
 				if (radius < 0.3f)
 					radius = 0.3f;
 				object_get_orientation(iterator.index, &forward, &up);
-				velocity[0] = v->i * 30.0f, velocity[1] = v->j * 30.0f, velocity[2] = v->k * 30.0f;
+				/* (the velocity its sprays inherit: a rolling tyre's contact is
+				at rest on the ground - not the vehicle's -; a quarter of it
+				backwards, the spray thrown off the tread behind (a choice)) */
+				velocity[0] = -0.25f * v->i * 30.0f, velocity[1] = -0.25f * v->j * 30.0f, velocity[2] = 0.0f;
 				a_scale = roll_speed > 0.0f ? MIN(speed / roll_speed, 1.0f) : 1.0f;
 				if (depth + v->k <= -0.05f * height && v->k < -1.5f / 30.0f)
 					h3_water_splash(small ? H3_WATER_SPLASH_VEHICLE_HIT_SMALL : H3_WATER_SPLASH_VEHICLE_HIT, at[0], at[1], at[2] + depth, 1.0f);
@@ -1612,8 +1632,11 @@ static void h3_water_objects_update(void)
 
 					tyre[0] = at[0] + forward.i * along - forward.j * side;
 					tyre[1] = at[1] + forward.j * along + forward.i * side;
-					tyre[2] = at[2] + 0.05f;
-					if (!h3_water_depth(tyre, &tyre_depth) || tyre_depth < -0.05f)
+					/* (its contact well under its origin - the origin rides 0.1
+					above the water on Valhalla's ankle-deep channel -: in the
+					water if that is under the surface) */
+					tyre[2] = at[2] - 0.3f;
+					if (!h3_water_depth(tyre, &tyre_depth) || tyre_depth <= 0.0f)
 						continue;
 					h3_water_emission(small ? H3_WATER_SPLASH_ROLL_SMALL : H3_WATER_SPLASH_ROLL, iterator.index * 4 + k, tyre[0], tyre[1],
 						tyre[2] + tyre_depth, a_scale, velocity);
@@ -1626,8 +1649,8 @@ static void h3_water_objects_update(void)
 				{
 					float tail[3], tail_depth;
 
-					tail[0] = at[0] - forward.i * 0.6f * radius, tail[1] = at[1] - forward.j * 0.6f * radius, tail[2] = at[2] + 0.05f;
-					if (h3_water_depth(tail, &tail_depth) && tail_depth > -0.1f)
+					tail[0] = at[0] - forward.i * 0.6f * radius, tail[1] = at[1] - forward.j * 0.6f * radius, tail[2] = at[2] - 0.3f;
+					if (h3_water_depth(tail, &tail_depth) && tail_depth > 0.0f)
 						h3_water_splash(H3_WATER_SPLASH_MOVE_LARGE, tail[0], tail[1], tail[2] + tail_depth, MIN(1.0f + 0.1f * speed, 1.6f));
 				}
 				if (speed > 0.3f && now % 4 == 1)

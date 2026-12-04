@@ -35,7 +35,7 @@ HALO_H3_WATER_ITEM_DRAG (0.06 a tick, a choice) and the current.
 Ripples: rings for steps, wakes and splashes, drawn by the water pass.
 Splashes: Halo 3's own (below); HALO_H3_WATER_SPLASHES=0 none,
 HALO_H3_WATER_ROLL_SPEED (6) the tyre speed that is effect A 1,
-HALO_H3_WATER_SPRAY_GAIN (0.6, rasterizer_xbox_water.c) the intensities'
+HALO_H3_WATER_SPRAY_GAIN (1, rasterizer_xbox_water.c) the intensities'
 share. Under the water: HALO_H3_WATER_UNDER_FOG (0.5), _UNDER_TINT (0.25).
 Tests: HALO_H3_WATER_PLACE, _ITEM, _PITCH, HALO_H3_WATER_SHOTS (h3_water.c).
 */

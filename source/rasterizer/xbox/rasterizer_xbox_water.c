@@ -1617,7 +1617,7 @@ rotation; along its motion (Halo 3's billboard 2: a sheet, a streak); upright
 (4, 6) -, its sprite's corner of its bitmap, grouped by bitmap and blend; its
 colour its own (tint, colour, intensity) times the water's light unless it
 adds its light (a flash, fire); behind the scene's depth left out (the
-device's billboards, d3d8_gl.c). HALO_H3_WATER_SPRAY_GAIN (0.6): the
+device's billboards, d3d8_gl.c). HALO_H3_WATER_SPRAY_GAIN (1): the
 intensities' (Halo 3's HDR) share in this frame's LDR colours */
 enum
 {
@@ -1640,7 +1640,7 @@ static void h3_water_sprites_draw(struct render_camera const *camera, long width
 		return;
 	drawn_at = time;
 	if (gain < 0.0f)
-		gain = h2_water_env("HALO_H3_WATER_SPRAY_GAIN", 0.6f);
+		gain = h2_water_env("HALO_H3_WATER_SPRAY_GAIN", 1.0f);
 	count = h3_water_particles(particles, H3_WATER_SPRITES_DRAWN);
 	cross_product3d(&camera->forward, &camera->up, &right);
 	csmemset(parameters, 0, sizeof(parameters));
@@ -1760,11 +1760,11 @@ static void h3_water_under_draw(struct render_camera const *camera, long width, 
 		v[5] = camera->forward.j + right.j * sx + camera->up.j * sy;
 		v[6] = camera->forward.k + right.k * sx + camera->up.k * sy;
 		v[7] = 1.0f;
-		/* (the water's pure colour - u[10] - or, none (Valhalla's: its colour
-is painted), its diffuse colour - u[11] -, by its light, as the frame's
-		encoded colour) */
+		/* (the water's diffuse colour - u[11] -, the light it scatters, by
+		the light on it, as the frame's encoded colour; the pass's own fog
+		under the water the same) */
 		for (c = 0; c < 3; c++)
-			v[8 + c] = sqrtf(MAX((u[10][0] + u[10][1] + u[10][2] > 0.01f ? u[10][c] : u[11][c]) * u[23][c], 0.0f));
+			v[8 + c] = sqrtf(MAX(u[11][c] * u[23][c], 0.0f));
 		v[11] = MAX(u[11][3], 0.5f) * density_scale;
 	}
 	halo_custom_billboards(vertices, 6, -1, FALSE, parameters);
@@ -1961,6 +1961,10 @@ static char const h3_water_fragment_source[] =
 	"	if (debug > 2.5) { fragment_color = vec4(vec3(clamp(water_depth, 0.0, 1.0)), 1.0); return; }\n"
 	"	if (debug > 1.5) { fragment_color = vec4(fract(P * 0.25), 1.0); return; }\n"
 	"	if (debug > 0.5) { fragment_color = vec4(normal * 0.5 + 0.5, 1.0); return; }\n"
+	"	if (h2u[23].y > 0.0) {\n"
+	"		float under = 1.0 - exp(-h2u[23].y * dist);\n"
+	"		c = mix(c, h2u[12].rgb * h2u[24].rgb, clamp(h2u[23].z + (1.0 - h2u[23].z) * under, 0.0, 1.0));\n"
+	"	}\n"
 	"	fragment_color = vec4(sqrt(clamp(c, 0.0, h2u[7].w)), 1.0);\n"
 	"}\n";
 
@@ -2047,7 +2051,12 @@ static boolean h3_water_pass_draw(struct transparent_geometry_group *group, stru
 	u[9][2] = camera->z_near, u[9][3] = camera->z_far;
 	u[21][0] = fog->atmospheric_minimum_distance;
 	u[21][1] = fog->atmospheric_maximum_distance;
-	u[21][2] = TEST_FLAG(water->flags, _shader_transparent_water_atmospheric_fog_bit) ? fog->atmospheric_maximum_density : 0.0f;
+	/* (the atmospheric fog: off by default - HALO_H3_WATER_ATMOSPHERE=1 on -:
+	the Halo 3 level's opaque surfaces are not fogged by this engine's
+	atmospheric fog, and the water fogged to its pale colour at a few world
+	units read as the rapid's milky white) */
+	u[21][2] = TEST_FLAG(water->flags, _shader_transparent_water_atmospheric_fog_bit) ?
+		fog->atmospheric_maximum_density * h2_water_env("HALO_H3_WATER_ATMOSPHERE", 0.0f) : 0.0f;
 	/* (Halo 3's ripple buffer around the camera, tex9: u[24] its corner,
 	side and whether there is one) */
 	{
@@ -2061,13 +2070,29 @@ static boolean h3_water_pass_draw(struct transparent_geometry_group *group, stru
 			u[24][3] = 1.0f;
 		}
 	}
+	/* (the camera under the water: every water surface fogged as the
+	frame is, h3_water_under_draw - the lake's seen from the pool too) */
+	{
+		float at[3] = { camera->position.x, camera->position.y, camera->position.z }, depth, surface;
+
+		u[22][1] = u[22][2] = 0.0f;
+		if (h3_water_camera_under(at, &depth, &surface))
+		{
+			u[22][1] = MAX(u[11][3], 0.5f) * h2_water_env("HALO_H3_WATER_UNDER_FOG", 0.5f);
+			u[22][2] = h2_water_env("HALO_H3_WATER_UNDER_TINT", 0.25f);
+		}
+	}
 	halo_custom_fragment_program(h3_water_fragment_source, &u[0][0], 25);
 	rasterizer_transparent_geometry_group_draw__internal(group, FALSE);
 	halo_custom_fragment_program(NULL, NULL, 0);
 	/* (the splashes' particles, once a frame, over the water: the scene's
 	depth copy still in slot 0) */
-	h3_water_sprites_draw(camera, width, height, time, u[3][3] > 0.5f, u[23]);
-	h3_water_under_draw(camera, width, height, time, u[3][3] > 0.5f, (float const (*)[4])u);
+	/* (flip: the device's clip space is not the scene copy's - the copy's
+	flip, HALO_H2_DISTORTION_FLIP, is the opposite of the vertices': with it
+	the sprites of the bottom of the frame were drawn at its top, the tyres'
+	spray in the sky, the fog's rays upside down) */
+	h3_water_sprites_draw(camera, width, height, time, u[3][3] < 0.5f, u[23]);
+	h3_water_under_draw(camera, width, height, time, u[3][3] < 0.5f, (float const (*)[4])u);
 	halo_custom_fragment_extra(-1, 0, 0);
 	return TRUE;
 }

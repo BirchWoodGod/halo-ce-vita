@@ -8760,6 +8760,7 @@ static void halo2_custom_billboards(const float *vertices, int vertex_count, int
 			"  alpha *= va.w * clamp((z - va.z) / 0.12, 0.0, 1.0);\n"
 			"  c = vec4(ve.rgb * (0.55 + 0.45 * l), alpha);\n"
 			"  if (p[0].z > 1.5) c = vec4(mix(vec3(1.0), c.rgb, alpha), 1.0);\n"
+			"  else if (p[0].z > 0.5) c = vec4(c.rgb * alpha, 1.0);\n"
 			"}\n", "Halo 3 water sprites");
 		if (!halo2_billboard_state.program)
 		{
@@ -8817,7 +8818,7 @@ static void halo2_custom_billboards(const float *vertices, int vertex_count, int
 	if (additive == 2)
 		glBlendFunc(GL_DST_COLOR, GL_ZERO);
 	else
-		glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+		glBlendFunc(additive ? GL_ONE : GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
 	glUseProgram(halo2_billboard_state.program);
 	glUniform4fv(halo2_billboard_state.parameters, 3, parameters);
 	glActiveTexture(GL_TEXTURE0);
