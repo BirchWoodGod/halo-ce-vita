@@ -11062,8 +11062,14 @@ H3_ALIGN static void props_find(struct build *build)
 				prop->object_tag = unit;
 				snprintf(prop->name, sizeof(prop->name), "%s", tag_short_name(h3_cache_tag_name(cache, unit)));
 				prop->dropship_palette = (short)(1000 + i + 1);
+				/* (round 4: its collision - the Scarab's hull, its model's
+				biggest unturned BSP: a deck the player can stand on, shots stop
+				at it. HALO_H3_GIANT_COLLISION=0: none, as before) */
+				if (!(getenv("HALO_H3_GIANT_COLLISION") && !atoi(getenv("HALO_H3_GIANT_COLLISION"))))
+					prop_collision(build, prop, h3_cache_reference(cache, h.address + 0x10), model);
 				prop_shaders_ask(build, model);
-				platform_log("h3 level: giant %s (character %ld) made a scenery kind for the scripts", prop->name, i);
+				platform_log("h3 level: giant %s (character %ld) made a scenery kind for the scripts (collision: %ld surfaces)", prop->name, i,
+					prop->collision.counts[5]);
 			}
 		}
 	}

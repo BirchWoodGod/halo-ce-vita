@@ -5683,10 +5683,16 @@ static void run_update(void)
 			char text[220];
 
 			float value;
-			boolean known = evaluate((unsigned long)h3s.steps[t->pc].a, &value, 0);
-			char const *what = known ? NULL : unknown_name((unsigned long)h3s.steps[t->pc].a, 0);
+			boolean known;
+			char const *what;
+			long before_frame = h3s_frame_script;
 
+			/* (its own static scripts' parameters: the thread's) */
+			h3s_frame_script = oldest;
+			known = evaluate((unsigned long)h3s.steps[t->pc].a, &value, 0);
+			what = known ? NULL : unknown_name((unsigned long)h3s.steps[t->pc].a, 0);
 			expression_print((unsigned long)h3s.steps[t->pc].a, text, sizeof(text), 0);
+			h3s_frame_script = before_frame;
 			run_event("forced", "%s, waiting since %.0f s (%s%s): %s", t->name, (double)t->waiting_since / 30.0,
 				known ? "false" : "not known here: ", known ? "" : what ? what : "a value", text);
 			h3r.forced_unknown += !known;
