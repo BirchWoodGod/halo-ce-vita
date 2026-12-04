@@ -4707,9 +4707,10 @@ static void screen_draw(short which, short focus)
 		row so, name alone in the bar - the focused one's raised name and
 		service tag under it crowded the bar. HALO_H3_ROSTER_HILITE=1: focused) */
 		boolean hilite = getenv("HALO_H3_ROSTER_HILITE") && atoi(getenv("HALO_H3_ROSTER_HILITE"));
-		static char const *const plain[] = { "base_color", "player_emblem", "rank_tray", "skill_level", "experience", "name" };
+		/* (ring_of_light: the voice ring left of the bar - the reference lobby shows it, empty, by the player's row) */
+		static char const *const plain[] = { "base_color", "player_emblem", "rank_tray", "skill_level", "experience", "name", "ring_of_light" };
 		static char const *const lit[] = { "base_color", "base_color_hilite", "player_emblem_hilite", "rank_tray_hilite", "skill_level_hilite",
-			"experience_hilite", "name_hilite", "service_tag" };
+			"experience_hilite", "name_hilite", "service_tag", "ring_of_light" };
 		char const *const *names = hilite ? lit : plain;
 		long n = hilite ? (long)NUMBEROF(lit) : (long)NUMBEROF(plain), q, b2;
 		short top = (short)(roster->point[0] + (roster->rows > 0 ? roster->row_top[0] : 0)), left = roster->point[1];
