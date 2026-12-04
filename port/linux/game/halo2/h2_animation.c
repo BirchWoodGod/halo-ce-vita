@@ -3588,28 +3588,56 @@ H2_ALIGN struct h2_animation_source *h2_animation_source_open(struct h2_cache *c
 	unsigned long nodes, animations, size, address, mv, dd, comp, sf, af;
 	short frame_count, type;
 
-	if (!h2_cache_tag_get(cache, jmad_tag, &t) || !h2_cache_block(cache, t.address + h2_layout.nodes, h2_layout.node_size, &count, &nodes) ||
+	/* (the source's own entry size - MCC's 0x60, the Xbox's 0x6C - and, on
+	the Xbox, the data from the graph's resource groups: every cutscene
+	track and device track on an Xbox map was "its data could not be read") */
+	struct h2_graph_layout const *layout = h2_map_source_has(cache, _h2_map_feature_animation_data_in_tag) ? &h2_layout :
+		&h2_xbox_layout;
+
+	if (!h2_cache_tag_get(cache, jmad_tag, &t) || !h2_cache_block(cache, t.address + layout->nodes, layout->node_size, &count, &nodes) ||
 		count < 1 || count > H2_ANIMATION_MAXIMUM_NODES ||
-		!h2_cache_block(cache, t.address + h2_layout.animations, h2_layout.animation_size, &animation_count, &animations) ||
+		!h2_cache_block(cache, t.address + layout->animations, layout->animation_size, &animation_count, &animations) ||
 		animation_index < 0 || animation_index >= animation_count ||
-		!(e = h2_cache_at(cache, animations + h2_layout.animation_size * animation_index, h2_layout.animation_size)))
+		!(e = h2_cache_at(cache, animations + layout->animation_size * animation_index, layout->animation_size)))
 	{
 		return NULL;
 	}
 	type = e[0x10];
 	frame_count = read16(e + 0x14);
-	size = read32(e + 0x28);
-	address = read32(e + 0x2C);
-	sf = e[0x30];
-	af = e[0x31];
-	mv = (unsigned short)read16(e + 0x32);
-	dd = (unsigned short)read16(e + 0x36);
-	comp = read32(e + 0x3C);
-	if (frame_count < 1 || frame_count > MAXIMUM_FRAMES || type > 2 || size > MAXIMUM_ANIMATION_BYTES ||
-		dd + comp + sf + af + mv > size || (sf && sf != 36 && sf != 24 && sf != 12) || (af != 36 && af != 24 && af != 12) ||
-		!(d = h2_cache_at(cache, address, size)))
+	if (layout == &h2_xbox_layout)
 	{
-		return NULL;
+		struct h2_animation_data data;
+
+		if (!h2_xbox_animation_data(cache, animations + layout->animation_size * animation_index, &data))
+			return NULL;
+		sf = data.static_flags;
+		af = data.animated_flags;
+		mv = data.movement;
+		dd = data.static_size;
+		comp = data.animated_size;
+		size = dd + comp + sf + af + mv;
+		d = data.bytes;
+		if (frame_count < 1 || frame_count > MAXIMUM_FRAMES || type > 2 || size > MAXIMUM_ANIMATION_BYTES ||
+			(sf && sf != 36 && sf != 24 && sf != 12) || (af != 36 && af != 24 && af != 12) || !d)
+		{
+			return NULL;
+		}
+	}
+	else
+	{
+		size = read32(e + 0x28);
+		address = read32(e + 0x2C);
+		sf = e[0x30];
+		af = e[0x31];
+		mv = (unsigned short)read16(e + 0x32);
+		dd = (unsigned short)read16(e + 0x36);
+		comp = read32(e + 0x3C);
+		if (frame_count < 1 || frame_count > MAXIMUM_FRAMES || type > 2 || size > MAXIMUM_ANIMATION_BYTES ||
+			dd + comp + sf + af + mv > size || (sf && sf != 36 && sf != 24 && sf != 12) || (af != 36 && af != 24 && af != 12) ||
+			!(d = h2_cache_at(cache, address, size)))
+		{
+			return NULL;
+		}
 	}
 	s = calloc(1, sizeof(*s));
 	if (!s || !(s->data = malloc(size ? size : 1)))

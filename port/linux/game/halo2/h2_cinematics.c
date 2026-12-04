@@ -26,6 +26,7 @@ camera's forward and its z axis to its up.
 #include "h2_scripts.h"
 #include "h2_cache.h"
 #include "h2_animation.h"
+#include "h2_map_source.h"
 #include "h2_build_heap.h"
 #include "h2_biped.h"
 #include "h2_level.h"
@@ -75,10 +76,14 @@ enum
 	JMAD_NODES = 0x0C,
 	JMAD_NODE_SIZE = 0x20,
 	JMAD_ANIMATIONS = 0x2C,
-	JMAD_ANIMATION_SIZE = 0x60,
 	MAXIMUM_OBJECT_ANIMATIONS = 96,
 	CUTSCENE_FLAG_SIZE = 0x5C,
 };
+
+/* (an animation entry's size: MCC's 0x60, the Xbox's 0x6C - the name at 0
+in both. A fixed 0x60 found few names on the Xbox: 03b's and 08b's Scarab
+tracks were "no animation of the name") */
+#define JMAD_ANIMATION_SIZE (h2_map_source_layout(cache)->animation_size)
 
 /* ---------- structures */
 
