@@ -290,9 +290,12 @@ HALO_CONSOLE_NO_STRUCTURE_CULLING
 HALO_CONSOLE_FAST_PATHS
 	faster forms of the render's hottest math, the same bytes as the game's
 	own (console_fast_paths.h): an object's node matrices composed and its
-	skinning constants built in NEON (models.c, rasterizer_xbox.c), and the
+	skinning constants built in NEON (models.c, rasterizer_xbox.c), the
 	parts a model draws kept from its first walk of the tag data (models.c,
-	forgotten at each new map: render_objects.c). Each is off until
+	forgotten at each new map: render_objects.c), an object's level of
+	detail pixels found once a frame where nothing can move it between the
+	reads (render_objects.c), and a bitmap's texture cache entry kept for the
+	render's next asks of it (xbox_texture_cache.c). Each is off until
 	the port's console_fast_paths() turns it on, and can be checked against
 	the game's code as it runs. Drawing only
 HALO_CONSOLE_HANDHELD_DETAIL
@@ -619,6 +622,21 @@ HALO_CONSOLE_TICK_OVERLAP
 	no frames of its own between ticks' snapshots (no smooth functions,
 	shakes or particle streams). configure.py --console-tick-overlap builds
 	it on Linux, to test it there; never a build to ship
+HALO_CONSOLE_RENDER_VIEW
+	with HALO_CONSOLE_TICK_OVERLAP: the render reads the objects the tick
+	moves as the last update left them, not live (tick_overlap.h). The
+	tick thread copies each moving object's whole datum when its update is
+	done (beside the poses it copied already), and render_objects.c's
+	object_get and the few getters it calls in objects.c (functions,
+	colours, permutations, blocks) give that copy while the next update
+	runs, so an object's bounding sphere, level of detail, lighting place,
+	flags and children are of the same update as its nodes and the camera.
+	Without it those were read as the tick wrote them: two reads of an
+	object's level of detail in one frame could differ, and a moving
+	object's sphere was a tick ahead of its pose. HALO_RENDER_VIEW=0 in the
+	environment reads them live again; _VERIFY=1 counts the reads the tick
+	moved and checks the render never writes the copy; _AB=n alternates.
+	With no tick beside the render nothing changes. Drawing only
 HALO_CONSOLE_FLICKER_FILTER
 	a console on a television whose flicker filter is a setting
 	(display.flicker_filter): the port gives the level, 0 to 5

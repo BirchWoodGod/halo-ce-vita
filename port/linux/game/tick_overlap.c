@@ -757,12 +757,308 @@ struct pose_buffer
 	unsigned long capture;
 	unsigned long map_generation;
 	boolean valid;
+#ifdef HALO_CONSOLE_RENDER_VIEW
+	/* the render's view (tick_overlap.h): each object's whole datum, at
+	view_offsets[absolute index] in blocks (16-byte aligned), and the table
+	the render's lookup reads */
+	unsigned char *blocks;
+	long block_capacity;
+	long *view_offsets, *view_sizes;
+	void **view_objects;
+	long *view_indices;
+	long view_count, view_bytes;
+	/* (HALO_RENDER_VIEW_VERIFY=1) the blocks as made, compared at the join
+	with what the render left in them */
+	unsigned char *pristine;
+	long pristine_capacity;
+	/* the update's game time (a view of an older update is not drawn) */
+	long game_time;
+#endif
 };
 
 static struct pose_buffer pose_buffers[2];
 /* the buffer the render draws from (-1: none), and the one being made */
 static int pose_published = -1, pose_captured = -1;
 static unsigned long pose_capture_serial;
+
+#ifdef HALO_CONSOLE_RENDER_VIEW
+void *const *volatile halo_render_view_objects;
+long const *halo_render_view_indices;
+long halo_render_view_count;
+unsigned long halo_render_view_generation;
+
+static struct
+{
+	int mode; /* -1 until read: 0 off (HALO_RENDER_VIEW=0), 1 on */
+	int verify; /* HALO_RENDER_VIEW_VERIFY=1 */
+	long ab; /* HALO_RENDER_VIEW_AB=n: on for n updates, off for n (a check) */
+	int this_epoch; /* the view is drawn this epoch */
+	unsigned long updates;
+	/* (the 300-frame line) */
+	unsigned long objects, bytes, captures, stale;
+	unsigned long reads, moved, written_objects, written_bytes, checked_objects;
+	unsigned long reads_off, moved_off, lod_checks_off, lod_different_off;
+	long first_written_offset;
+	/* the view made for this frame, drawn or not (verify) */
+	void *const *census_objects;
+	long const *census_indices;
+	long census_count;
+} render_view = { -1 };
+
+static void render_view_setup(void)
+{
+	const char *setting = getenv("HALO_RENDER_VIEW");
+	const char *verify = getenv("HALO_RENDER_VIEW_VERIFY");
+	const char *ab = getenv("HALO_RENDER_VIEW_AB");
+
+	render_view.mode = !setting || atoi(setting) != 0;
+	render_view.verify = verify && atoi(verify) != 0;
+	render_view.ab = ab ? atol(ab) : 0;
+	render_view.first_written_offset = -1;
+	platform_log("tick overlap: the render's view of the objects %s%s%s (HALO_RENDER_VIEW)",
+		render_view.mode ? "on" : "off (the render reads them live, poses aside)",
+		render_view.verify ? ", checked (VERIFY)" : "", render_view.ab > 0 ? ", on and off by turns (AB)" : "");
+}
+
+int halo_render_view_verifying(void)
+{
+	return render_view.verify;
+}
+
+/* (render_objects.c, the game's thread) a read of an object's bounding
+sphere: moved, the live one is not the view's (with the view off: what the
+view would have been, had it been drawn) */
+void halo_render_view_counted(int moved)
+{
+	if (render_view.this_epoch)
+	{
+		render_view.reads++;
+		render_view.moved += moved != 0;
+	}
+	else
+	{
+		render_view.reads_off++;
+		render_view.moved_off += moved != 0;
+	}
+}
+
+void halo_render_view_lod_checked(int same)
+{
+	render_view.lod_checks_off++;
+	render_view.lod_different_off += !same;
+}
+
+void const *halo_render_view_census_object(long object_index)
+{
+	long absolute_index = object_index & 0xFFFF;
+
+	if (!render_view.census_objects || !halo_epoch_active || halo_epoch_on_mutator() ||
+		absolute_index >= render_view.census_count || render_view.census_indices[absolute_index] != object_index ||
+		halo_render_view_generation != halo_epoch_generation)
+	{
+		return NULL;
+	}
+	return render_view.census_objects[absolute_index];
+}
+
+static boolean view_room(unsigned char **array, long *capacity, long wanted)
+{
+	long grown;
+	unsigned char *larger;
+
+	if (wanted <= *capacity)
+		return TRUE;
+	grown = *capacity ? *capacity * 2 : 256 * 1024;
+	while (grown < wanted)
+		grown *= 2;
+	larger = overlap_realloc(*array, (size_t)grown);
+	if (!larger)
+		return FALSE;
+	*array = larger;
+	*capacity = grown;
+	return TRUE;
+}
+
+/* the view of the objects the poses below hold (the tick thread, when the
+update is done): their whole datums */
+static boolean render_view_capture(struct pose_buffer *buffer)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+	long used = 0, count = 0;
+
+	if (!buffer->view_objects)
+	{
+		buffer->view_objects = overlap_calloc(MAXIMUM_OBJECTS_PER_MAP, sizeof(*buffer->view_objects));
+		buffer->view_indices = overlap_calloc(MAXIMUM_OBJECTS_PER_MAP, sizeof(*buffer->view_indices));
+		buffer->view_offsets = overlap_calloc(MAXIMUM_OBJECTS_PER_MAP, sizeof(*buffer->view_offsets));
+		buffer->view_sizes = overlap_calloc(MAXIMUM_OBJECTS_PER_MAP, sizeof(*buffer->view_sizes));
+		if (!buffer->view_objects || !buffer->view_indices || !buffer->view_offsets || !buffer->view_sizes)
+			return FALSE;
+	}
+	{
+		long absolute_index;
+
+		for (absolute_index = 0; absolute_index < MAXIMUM_OBJECTS_PER_MAP; absolute_index++)
+			buffer->view_indices[absolute_index] = NONE;
+	}
+	buffer->view_count = 0;
+	object_iterator_new(&iterator, _object_mask_all, 0);
+	while ((object = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
+	{
+		long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.index);
+		struct object_header_datum *header = datum_get(object_header_data, iterator.index);
+		long size = header->data_size;
+
+		if (absolute_index >= MAXIMUM_OBJECTS_PER_MAP)
+			continue;
+		/* (the poses' objects: the ones the tick moves) */
+		if (buffer->entries[absolute_index].object_index != iterator.index || size <= 0)
+			continue;
+		if (!view_room(&buffer->blocks, &buffer->block_capacity, used + size + 16))
+			return FALSE;
+		csmemcpy(buffer->blocks + used, header->datum, (size_t)size);
+		buffer->view_offsets[absolute_index] = used;
+		buffer->view_sizes[absolute_index] = size;
+		buffer->view_indices[absolute_index] = iterator.index;
+		used += (size + 15) & ~15L;
+		count++;
+		if (absolute_index + 1 > buffer->view_count)
+			buffer->view_count = absolute_index + 1;
+	}
+	/* the table, once the blocks are where they stay */
+	{
+		long absolute_index;
+
+		for (absolute_index = 0; absolute_index < buffer->view_count; absolute_index++)
+		{
+			buffer->view_objects[absolute_index] = buffer->view_indices[absolute_index] == NONE ? NULL :
+				buffer->blocks + buffer->view_offsets[absolute_index];
+		}
+	}
+	if (render_view.verify)
+	{
+		if (!view_room(&buffer->pristine, &buffer->pristine_capacity, used + 16))
+			return FALSE;
+		csmemcpy(buffer->pristine, buffer->blocks, (size_t)used);
+	}
+	buffer->view_bytes = used;
+	buffer->game_time = game_time_get();
+	render_view.objects += count;
+	render_view.bytes += used;
+	render_view.captures++;
+	return TRUE;
+}
+
+/* (the join, verify) what the render wrote in the view it drew: an object
+whose bytes are not as made (none should be: the render's one write to an
+object, its cached render state's index, goes to the live object) */
+static void render_view_check_written(struct pose_buffer *buffer)
+{
+	long absolute_index;
+
+	if (!buffer->pristine || !buffer->valid)
+		return;
+	for (absolute_index = 0; absolute_index < buffer->view_count; absolute_index++)
+	{
+		long offset, size, byte_index, written = 0;
+
+		if (buffer->view_indices[absolute_index] == NONE)
+			continue;
+		offset = buffer->view_offsets[absolute_index];
+		size = buffer->view_sizes[absolute_index];
+		render_view.checked_objects++;
+		for (byte_index = 0; byte_index < size; byte_index++)
+		{
+			if (buffer->blocks[offset + byte_index] != buffer->pristine[offset + byte_index])
+			{
+				if (!written && render_view.first_written_offset < 0)
+				{
+					render_view.first_written_offset = byte_index;
+					platform_log("tick overlap: the render wrote its view of object %lx (type %d) at byte %ld",
+						(unsigned long)buffer->view_indices[absolute_index],
+						(int)((struct object_datum *)(buffer->blocks + offset))->object.type, byte_index);
+				}
+				written++;
+			}
+		}
+		if (written)
+		{
+			render_view.written_objects++;
+			render_view.written_bytes += written;
+		}
+	}
+}
+
+/* the join: the view the next epoch draws, or none (off, older than the
+state the update starts from) */
+static void render_view_publish(void)
+{
+	struct pose_buffer *buffer;
+	int on;
+
+	render_view.this_epoch = FALSE;
+	render_view.updates++;
+	on = render_view.mode && (render_view.ab <= 0 || !((render_view.updates / (unsigned long)render_view.ab) & 1));
+	buffer = pose_published >= 0 ? &pose_buffers[pose_published] : NULL;
+	render_view.census_objects = NULL;
+	halo_render_view_objects = NULL;
+	if (!buffer || !buffer->valid || !buffer->view_objects || buffer->map_generation != halo_epoch_generation)
+		return;
+	halo_render_view_indices = buffer->view_indices;
+	halo_render_view_count = buffer->view_count;
+	halo_render_view_generation = buffer->map_generation;
+	if (render_view.verify)
+	{
+		render_view.census_objects = (void *const *)buffer->view_objects;
+		render_view.census_indices = buffer->view_indices;
+		render_view.census_count = buffer->view_count;
+	}
+	if (!on)
+		return;
+	__atomic_store_n(&halo_render_view_objects, (void *const *)buffer->view_objects, __ATOMIC_RELEASE);
+}
+
+/* the epoch's start (the game's thread): the view is drawn only if it is
+of the state this update starts from (an update the game's thread ran
+since, a frame that drew nothing, made it older) */
+static void render_view_epoch_start(void)
+{
+	struct pose_buffer *buffer = pose_published >= 0 ? &pose_buffers[pose_published] : NULL;
+
+	if (!halo_render_view_objects && !render_view.census_objects)
+		return;
+	if (!buffer || buffer->game_time != game_time_get())
+	{
+		halo_render_view_objects = NULL;
+		render_view.census_objects = NULL;
+		render_view.stale++;
+		return;
+	}
+	render_view.this_epoch = halo_render_view_objects != NULL;
+}
+
+static void render_view_report(unsigned long frames)
+{
+	if (render_view.mode < 0)
+		return;
+	platform_log("tick overlap: the render's view: %.1f objects, %.1f KB an update (%lu updates, %lu stale)%s",
+		render_view.captures ? (double)render_view.objects / render_view.captures : 0.0,
+		render_view.captures ? render_view.bytes / 1024.0 / render_view.captures : 0.0, render_view.captures,
+		render_view.stale, render_view.mode ? "" : " (off)");
+	if (render_view.verify)
+	{
+		platform_log("tick overlap: the render's view checked: bounding spheres read %lu with the view (%lu moved "
+			"live under the render), %lu without it (%lu moved under the render); %lu objects checked, %lu written "
+			"by the render (%lu bytes); without it, level of detail pixels read twice %lu (%lu different)",
+			render_view.reads, render_view.moved, render_view.reads_off, render_view.moved_off,
+			render_view.checked_objects, render_view.written_objects, render_view.written_bytes,
+			render_view.lod_checks_off, render_view.lod_different_off);
+	}
+	(void)frames;
+	render_view.objects = render_view.bytes = render_view.captures = 0;
+}
+#endif
 
 static void poses_capture(void)
 {
@@ -788,8 +1084,13 @@ static void poses_capture(void)
 		struct object_header_datum *header = datum_get(object_header_data, iterator.index);
 		struct pose_entry *entry;
 
-		if (absolute_index >= MAXIMUM_OBJECTS_PER_MAP || node_count <= 0)
+		if (absolute_index >= MAXIMUM_OBJECTS_PER_MAP)
 			continue;
+		if (node_count <= 0)
+		{
+			buffer->entries[absolute_index].object_index = NONE;
+			continue;
+		}
 		/* (an object the tick does not move keeps its matrices: an inactive
 		one with no parent, which is not updated; the render reads those live) */
 		if (object->object.parent_object_index == NONE && !TEST_FLAG(header->flags, _object_header_active_bit))
@@ -821,6 +1122,12 @@ static void poses_capture(void)
 		entry->node_count = node_count;
 		used += node_count;
 	}
+#ifdef HALO_CONSOLE_RENDER_VIEW
+	if (render_view.mode < 0)
+		render_view_setup();
+	if (render_view.mode && !render_view_capture(buffer))
+		buffer->view_count = 0;
+#endif
 	buffer->map_generation = halo_epoch_generation;
 	buffer->valid = TRUE;
 	pose_captured = which;
@@ -844,6 +1151,15 @@ void *halo_tick_overlap_node_matrices(long object_index)
 	entry = &buffer->entries[absolute_index];
 	if (entry->object_index != object_index || entry->node_count <= 0)
 		return NULL;
+#ifdef HALO_CONSOLE_RENDER_VIEW
+	/* (with the view drawn, its own: the same bytes, of the same object) */
+	{
+		struct object_datum *view = halo_render_view_object(object_index);
+
+		if (view)
+			return (unsigned char *)view + view->object.node_matrices.offset;
+	}
+#endif
 	return buffer->matrices + entry->first_matrix;
 }
 
@@ -1092,6 +1408,9 @@ void halo_tick_overlap_start(float delta)
 	/* the epoch opens here, on the game's thread, so the whole of the
 	render that follows sees it open */
 	overlap.closed = FALSE;
+#ifdef HALO_CONSOLE_RENDER_VIEW
+	render_view_epoch_start();
+#endif
 	__atomic_store_n(&halo_epoch_active, 1, __ATOMIC_RELEASE);
 	tick_overlap_publish_begin();
 	__atomic_store_n(&overlap.started, overlap.started + 1, __ATOMIC_RELEASE);
@@ -1121,11 +1440,22 @@ void halo_tick_overlap_join(void)
 	halo_tick_overlap_elapsed = overlap.elapsed;
 	halo_tick_overlap_fraction = overlap.fraction;
 	halo_tick_overlap_game_time = overlap.game_time;
+#ifdef HALO_CONSOLE_RENDER_VIEW
+	/* (the view the render drew checked before its buffer is made again) */
+	if (render_view.verify && render_view.this_epoch && pose_published >= 0)
+	{
+		render_view_check_written(&pose_buffers[pose_published]);
+		render_view.this_epoch = FALSE;
+	}
+#endif
 	if (pose_captured >= 0)
 	{
 		pose_published = pose_captured;
 		pose_captured = -1;
 	}
+#ifdef HALO_CONSOLE_RENDER_VIEW
+	render_view_publish();
+#endif
 	if (list_captured >= 0)
 	{
 		list_published = list_captured;
@@ -1154,6 +1484,9 @@ void halo_tick_overlap_join(void)
 			overlap.join_us / 1000.0 / overlap.frames, overlap.syncs, (double)overlap.tombstones / overlap.frames,
 			overlap.graveyard_bytes / 1024.0 / overlap.frames, (double)overlap.creations / overlap.frames,
 			(double)overlap.deferred_blocks / overlap.frames);
+#ifdef HALO_CONSOLE_RENDER_VIEW
+		render_view_report(overlap.frames);
+#endif
 		overlap.frames = 0;
 		overlap.wait_us = overlap.update_total_us = overlap.join_us = overlap.capture_total_us = 0;
 		overlap.syncs = overlap.tombstones = overlap.creations = overlap.graveyard_bytes = overlap.deferred_blocks = 0;

@@ -64,6 +64,22 @@ OBJECTS.C
 /* port: object_bounds_cache.c's */
 void object_bounds_cache_update(long object_index, real_point3d const *center, real radius);
 
+/* port: the object as the render reads it: while a tick runs beside the
+render, the render's view of it (HALO_CONSOLE_RENDER_VIEW: tick_overlap.h),
+for the few getters the render calls here; the live object otherwise, and
+always for the tick */
+#ifdef HALO_CONSOLE_RENDER_VIEW
+static __inline__ struct object_datum *object_render_get(
+	long object_index)
+{
+	struct object_datum *view = halo_epoch_active ? halo_render_view_object(object_index) : NULL;
+
+	return view ? view : object_get(object_index);
+}
+#else
+#define object_render_get(object_index) object_get(object_index)
+#endif
+
 /* ---------- constants */
 
 
@@ -206,7 +222,7 @@ byte *object_get_region_permutations(
 	}
 #endif
 	*region_count = MAXIMUM_REGIONS_PER_OBJECT;
-	return object_get(object_index)->object.region_permutations;
+	return object_render_get(object_index)->object.region_permutations;
 }
 static boolean object_select_random_region_permutations_by_variant(long object_index, struct model *model, short variant_number);
 static short object_determine_variant_number(long object_index, struct model *model);
@@ -781,7 +797,7 @@ void *object_header_block_get(
 	struct object_header_block_reference *reference)
 {
 	struct object_header_datum *object_header = object_header_get(object_index);
-	struct object_datum *object = object_get(object_index);
+	struct object_datum *object = object_render_get(object_index);
 
 	match_assert("c:\\halo\\SOURCE\\objects\\objects.c", 2443, reference->offset>0);
 	match_assert("c:\\halo\\SOURCE\\objects\\objects.c", 2444, reference->offset+reference->size<=object_header->data_size);
@@ -1492,7 +1508,7 @@ real *object_get_function_values(
 	if (interpolated)
 		return interpolated;
 #endif
-	return object_get(object_index)->object.outgoing_function_values;
+	return object_render_get(object_index)->object.outgoing_function_values;
 }
 
 /* port: the object's change colors; while a frame is drawn, between the
@@ -1506,7 +1522,7 @@ real_rgb_color *object_get_change_colors(
 	if (interpolated)
 		return interpolated;
 #endif
-	return object_get(object_index)->object.outgoing_change_colors;
+	return object_render_get(object_index)->object.outgoing_change_colors;
 }
 
 char const *object_get_attachment_marker_name(

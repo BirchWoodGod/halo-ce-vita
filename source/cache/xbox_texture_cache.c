@@ -123,6 +123,7 @@ symbols in this file:
 #include "halo_perf_log.h" /* port: console.perf_log */
 #include "mcc_cache.h"
 #include "mcc_texture_cache.h"
+#include "console_fast_paths.h" /* port: HALO_CONSOLE_FAST_PATHS */
 
 /* ---------- constants */
 
@@ -378,12 +379,21 @@ static struct xbox_texture_cache_globals xbox_texture_cache_globals;
 struct texture_cache_debug_options texture_cache_debug_options = {0};
 boolean debug_texture_cache = FALSE;
 static unsigned long texture_cache_last_failure_time = 0;
+#ifdef HALO_CONSOLE_FAST_PATHS
+/* port: (CONSOLE_FAST_PATHS_TEXTURE_LOOKUP, texture_cache_bitmap_hardware_format_kept
+below) changes when the cache is flushed, made valid or let go: every
+entry kept before is forgotten */
+static unsigned long texture_memo_generation = 1;
+#endif
 
 /* ---------- public code */
 
 void texture_cache_delete(
 	void)
 {
+#ifdef HALO_CONSOLE_FAST_PATHS
+	texture_memo_generation++;
+#endif
 	data_dispose(xbox_texture_cache_globals.textures);
 	lruv_delete(xbox_texture_cache_globals.cache);
 
@@ -393,6 +403,9 @@ void texture_cache_delete(
 void texture_cache_open(
 	void)
 {
+#ifdef HALO_CONSOLE_FAST_PATHS
+	texture_memo_generation++;
+#endif
 	data_make_valid(xbox_texture_cache_globals.textures);
 
 	return;
@@ -621,6 +634,9 @@ static boolean compare(
 void texture_cache_flush(
 	void)
 {
+#ifdef HALO_CONSOLE_FAST_PATHS
+	texture_memo_generation++;
+#endif
 	IDirect3DDevice8_KickPushBuffer(global_d3d_device);
 	IDirect3DDevice8_IsBusy(global_d3d_device);
 	lruv_flush(xbox_texture_cache_globals.cache);
@@ -1237,6 +1253,11 @@ static struct bitmap_data *texture_cache_tick_requests[TEXTURE_CACHE_TICK_REQUES
 static long texture_cache_tick_request_count;
 static volatile int texture_cache_lock_owner;
 static int texture_cache_lock_depth;
+#ifdef HALO_CONSOLE_FAST_PATHS
+/* port: odd while the tick holds the cache, counting each hold
+(texture_cache_bitmap_hardware_format_kept) */
+static volatile unsigned long texture_cache_tick_serial;
+#endif
 
 static void texture_cache_overlap_lock(
 	void)
@@ -1263,13 +1284,25 @@ static void texture_cache_overlap_lock(
 			SwitchToThread();
 	}
 	texture_cache_lock_depth = 1;
+#ifdef HALO_CONSOLE_FAST_PATHS
+	/* (the tick holds the cache: odd until it lets go; the render's kept
+	entries are not taken meanwhile, nor across it) */
+	if (self == 2)
+		__atomic_store_n(&texture_cache_tick_serial, texture_cache_tick_serial + 1, __ATOMIC_SEQ_CST);
+#endif
 }
 
 static void texture_cache_overlap_unlock(
 	void)
 {
 	if (--texture_cache_lock_depth == 0)
+	{
+#ifdef HALO_CONSOLE_FAST_PATHS
+		if (halo_epoch_on_mutator())
+			__atomic_store_n(&texture_cache_tick_serial, texture_cache_tick_serial + 1, __ATOMIC_RELEASE);
+#endif
 		__atomic_store_n(&texture_cache_lock_owner, 0, __ATOMIC_RELEASE);
+	}
 }
 
 /* (around a wait for the loading thread: the lock let go, then taken back) */
@@ -1281,6 +1314,11 @@ static int texture_cache_overlap_suspend(
 	if (__atomic_load_n(&texture_cache_lock_owner, __ATOMIC_ACQUIRE) != 1 + halo_epoch_on_mutator())
 		return 0;
 	texture_cache_lock_depth = 0;
+#ifdef HALO_CONSOLE_FAST_PATHS
+	/* (let go: even again, and odd again at the resume's lock) */
+	if (halo_epoch_on_mutator())
+		__atomic_store_n(&texture_cache_tick_serial, texture_cache_tick_serial + 1, __ATOMIC_RELEASE);
+#endif
 	__atomic_store_n(&texture_cache_lock_owner, 0, __ATOMIC_RELEASE);
 	return depth;
 }
@@ -1519,3 +1557,118 @@ void *_texture_cache_bitmap_get_hardware_format(
 
 	return hardware_format;
 }
+
+#ifdef HALO_CONSOLE_FAST_PATHS
+/* port: CONSOLE_FAST_PATHS_TEXTURE_LOOKUP (console_fast_paths.h): a bitmap's
+entry, loaded and used, kept by the render (rasterizer_set_texture_bitmap_data)
+for its next asks of the bitmap, in place of
+_texture_cache_bitmap_get_hardware_format(bitmap, TRUE, TRUE): the same
+hardware format, and the entry's cache block touched as the cache touches it
+(its use tick, which orders the evictions). An entry is taken while the
+bitmap still has that cache block, the texture and the block keep their
+salts (nothing evicted or made again in their place), the cache was not
+flushed or let go since, and no tick held the cache since it was looked at
+(the tick's holds are counted: a hold during the lookup sends it the long
+way). Anything else, and every first ask, is the cache's own way, which
+keeps the entry when it finds the bitmap loaded and used */
+#define TEXTURE_MEMO_SIZE 2048
+
+struct texture_memo_entry
+{
+	struct bitmap_data *bitmap;
+	long block_index;
+	struct xbox_texture_cache_texture *texture;
+	struct lruv_cache_block *block;
+	short block_identifier;
+	unsigned long generation;
+};
+
+static struct texture_memo_entry texture_memo[TEXTURE_MEMO_SIZE];
+/* (the port's counts: asks, and the ones the kept entry answered) */
+unsigned long texture_cache_kept_asks, texture_cache_kept_taken;
+
+static __inline__ struct texture_memo_entry *texture_memo_slot(
+	struct bitmap_data const *bitmap)
+{
+	unsigned long key = (unsigned long)(__SIZE_TYPE__)bitmap;
+
+	key = (key >> 3) * 2654435761UL;
+	return &texture_memo[(key >> 16) & (TEXTURE_MEMO_SIZE - 1)];
+}
+
+void *texture_cache_bitmap_hardware_format_kept(
+	struct bitmap_data *bitmap,
+	int verify,
+	int *checked_same)
+{
+	struct texture_memo_entry *entry = texture_memo_slot(bitmap);
+	void *hardware_format;
+	unsigned long serial;
+
+	*checked_same = -1;
+	texture_cache_kept_asks++;
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+	if (halo_epoch_on_mutator())
+		return _texture_cache_bitmap_get_hardware_format(bitmap, TRUE, TRUE);
+	serial = __atomic_load_n(&texture_cache_tick_serial, __ATOMIC_ACQUIRE);
+#else
+	serial = 0;
+#endif
+	if (entry->bitmap == bitmap && !(serial & 1) && entry->generation == texture_memo_generation &&
+		bitmap->cache_block_index == entry->block_index && TEST_FLAG(bitmap->flags, _bitmap_cached_bit) &&
+		entry->texture->identifier == (short)(entry->block_index >> 16) && entry->texture->bitmap == bitmap &&
+		entry->texture->loaded && entry->texture->used && entry->block->identifier == entry->block_identifier &&
+		!mcc_cache_tags_loaded())
+	{
+		long use_tick = xbox_texture_cache_globals.cache->tick;
+
+		hardware_format = &entry->texture->hardware_format;
+		/* (lruv_block_touch) */
+		entry->block->last_used_tick = use_tick;
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+		__atomic_thread_fence(__ATOMIC_SEQ_CST);
+		if (__atomic_load_n(&texture_cache_tick_serial, __ATOMIC_ACQUIRE) == serial)
+#endif
+		{
+			texture_cache_kept_taken++;
+			if (verify)
+			{
+				/* (the cache's own way after it: the same answer, the block
+				touched at the same tick) */
+				void *checked = _texture_cache_bitmap_get_hardware_format(bitmap, TRUE, TRUE);
+
+				*checked_same = checked == hardware_format && entry->block->last_used_tick == use_tick;
+			}
+			return hardware_format;
+		}
+	}
+	hardware_format = _texture_cache_bitmap_get_hardware_format(bitmap, TRUE, TRUE);
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+	/* (kept only from a lookup no tick hold came into) */
+	if (__atomic_load_n(&texture_cache_tick_serial, __ATOMIC_ACQUIRE) != serial || (serial & 1))
+		return hardware_format;
+#endif
+	if (hardware_format && TEST_FLAG(bitmap->flags, _bitmap_cached_bit) && bitmap->cache_block_index != NONE &&
+		!mcc_cache_tags_loaded())
+	{
+		struct xbox_texture_cache_texture *texture = datum_try_and_get(
+			xbox_texture_cache_globals.textures,
+			bitmap->cache_block_index);
+		struct lruv_cache_block *block = datum_try_and_get(
+			xbox_texture_cache_globals.cache->blocks,
+			bitmap->cache_block_index);
+
+		if (texture && block && texture->bitmap == bitmap && texture->loaded && texture->used &&
+			hardware_format == &texture->hardware_format)
+		{
+			entry->bitmap = bitmap;
+			entry->block_index = bitmap->cache_block_index;
+			entry->texture = texture;
+			entry->block = block;
+			entry->block_identifier = block->identifier;
+			entry->generation = texture_memo_generation;
+		}
+	}
+	return hardware_format;
+}
+#endif

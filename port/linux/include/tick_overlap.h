@@ -227,6 +227,51 @@ void halo_assert_failed(char *information, char *file, long line);
 left them, for the render while the next runs (real_matrix4x3s); NULL to
 read them live */
 void *halo_tick_overlap_node_matrices(long object_index);
+
+#ifdef HALO_CONSOLE_RENDER_VIEW
+/* the render's view of the objects (HALO_CONSOLE_RENDER_VIEW,
+halo_console_features.h): each moving object's whole datum (its block of the
+object memory pool: the object, its type's part and its blocks) as the last
+update left it, copied by the tick thread when it is done, for the render's
+reads while the next update runs. The objects' poses are then the view's
+node matrices, and an object's place, bounding sphere, functions, colours,
+permutations and flags as the render reads them are of the same update as
+its nodes (without it the render read those live, as the tick moved them).
+halo_render_view_objects is NULL while there is none (published at the
+join, by the game's thread) */
+extern void *const *volatile halo_render_view_objects;
+extern long const *halo_render_view_indices;
+extern long halo_render_view_count;
+extern unsigned long halo_render_view_generation;
+
+/* the object's view for the render while an update runs beside it; NULL
+(read it live): no update runs, the caller is the tick, the object was not
+moving when the view was made (an inactive one with no parent: the tick does
+not change it) or was made since */
+static __inline__ void *halo_render_view_object(long object_index)
+{
+	void *const *objects = halo_render_view_objects;
+	long absolute_index = object_index & 0xFFFF;
+
+	if (!objects || !halo_epoch_active || absolute_index >= halo_render_view_count ||
+		halo_render_view_indices[absolute_index] != object_index ||
+		halo_render_view_generation != halo_epoch_generation || halo_epoch_on_mutator())
+	{
+		return NULL;
+	}
+	return objects[absolute_index];
+}
+
+/* render_objects.c (the view's checks, HALO_RENDER_VIEW_VERIFY=1): the
+view made for this frame, drawn or not (the AB check's frames without it);
+a read of an object's bounding sphere the tick changed under the render
+(the live one is not the view's), counted; and, the view not drawn, an
+object's level of detail pixels read twice in a frame, the same or not */
+int halo_render_view_verifying(void);
+void const *halo_render_view_census_object(long object_index);
+void halo_render_view_counted(int moved);
+void halo_render_view_lod_checked(int same);
+#endif
 /* the clusters' object and light lists as the last update left them: the
 render's walk of a cluster (render_objects.c, object_lights.c) */
 enum

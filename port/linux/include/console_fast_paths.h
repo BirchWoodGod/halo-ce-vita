@@ -29,14 +29,24 @@ enum
 	(scaled 3x3, transposed, with the position) built in NEON
 	(rasterizer_xbox.c) */
 	CONSOLE_FAST_PATHS_SKINNING = 0x2,
-	/* (0x4: an object's level of detail pixels found once in render_object
-	and taken again by render_object_list. Tried and taken out: on the Vita
-	the tick thread can move the object between the two reads, 6 of 20904
-	checks differed) */
+	/* render_objects: an object's level of detail pixels found once in
+	render_object and taken again by render_object_list. Only where nothing
+	moves the object between the two reads: no tick beside the render, or
+	the render's view of the objects drawn (HALO_CONSOLE_RENDER_VIEW);
+	beside a tick with the objects read live, 6 of 20904 checks differed on
+	the Vita, and the verify counts that case apart */
+	CONSOLE_FAST_PATHS_LOD_PIXELS = 0x4,
 	/* render_model_parts: the parts a model draws at a detail level and
 	permutations, kept from its first walk of the tag data until the next
 	map, each pass drawing them from the list (models.c) */
 	CONSOLE_FAST_PATHS_MODEL_PARTS = 0x8,
+	/* rasterizer_set_texture_bitmap_data: a bitmap's texture cache entry,
+	loaded and used, kept for the render's next asks of it: the cache's
+	lookups and lock skipped, the entry touched as the cache touches it
+	(the same use tick for its eviction order). Valid while the bitmap keeps
+	its cache block and the entry its salt, and the tick has not held the
+	cache since (xbox_texture_cache.c) */
+	CONSOLE_FAST_PATHS_TEXTURE_LOOKUP = 0x10,
 	/* also do it the game's way and compare (a check, never for play) */
 	CONSOLE_FAST_PATHS_VERIFY = 0x100
 };

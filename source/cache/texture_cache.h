@@ -24,6 +24,16 @@ void *_texture_cache_bitmap_get_hardware_format(
 	boolean load);
 void *texture_cache_bitmap_load(
 	struct bitmap_data *bitmap);
+#ifdef HALO_CONSOLE_FAST_PATHS
+/* port: _texture_cache_bitmap_get_hardware_format(bitmap, TRUE, TRUE) for
+the render, from the bitmap's entry kept from its last ask where it can
+(console_fast_paths.h CONSOLE_FAST_PATHS_TEXTURE_LOOKUP); verify: the cache's
+own way too, compared (checked_same 1 or 0; -1 when not taken) */
+void *texture_cache_bitmap_hardware_format_kept(
+	struct bitmap_data *bitmap,
+	int verify,
+	int *checked_same);
+#endif
 void texture_cache_bitmap_delete(
 	struct bitmap_data *bitmap);
 void texture_cache_new(

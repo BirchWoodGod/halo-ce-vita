@@ -83,6 +83,10 @@ symbols in this file:
 
 /* ---------- headers */
 
+/* port: this unit reads the objects as the render's view holds them while a
+tick runs beside the render (HALO_CONSOLE_RENDER_VIEW: objects.h) */
+#define OBJECTS_RENDER_VIEW_UNIT
+
 #include "cseries.h"
 #include "cseries/errors.h"
 #include "cseries/profile.h"
@@ -117,6 +121,7 @@ symbols in this file:
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_looks.h" /* port: port/linux/game/stubbs_looks.c */
 #include "ragdolls.h" /* port: display.ragdolls (port/linux/game/ragdolls.c) */
+#include "console_fast_paths.h" /* port: HALO_CONSOLE_FAST_PATHS */
 
 /* ---------- constants */
 
@@ -419,6 +424,38 @@ void render_objects(
 	return;
 }
 
+#ifdef HALO_CONSOLE_FAST_PATHS
+/* port: (console_fast_paths.h's CONSOLE_FAST_PATHS_LOD_PIXELS) the object
+render_object found the level of detail pixels of, while it draws it: NONE
+otherwise */
+static long fast_lod_object_index = NONE;
+static real fast_lod_pixels;
+/* (FALSE: found for the verify only, the game reads it again) */
+static boolean fast_lod_kept;
+
+/* (only where nothing moves the object between the two reads: no tick
+beside the render, or the render's view drawn, HALO_CONSOLE_RENDER_VIEW;
+with a tick beside a render reading the objects live, 6 of 20904 checks
+differed on the Vita) */
+static boolean fast_lod_pixels_kept(
+	void)
+{
+	if (!(console_fast_paths() & CONSOLE_FAST_PATHS_LOD_PIXELS))
+		return FALSE;
+#ifdef HALO_CONSOLE_TICK_OVERLAP
+	if (halo_epoch_render_overlapped())
+	{
+#ifdef HALO_CONSOLE_RENDER_VIEW
+		return halo_render_view_objects != NULL;
+#else
+		return FALSE;
+#endif
+	}
+#endif
+	return TRUE;
+}
+#endif
+
 #ifdef HALO_CONSOLE_HANDHELD_DETAIL
 /* port: display.object_shadows (halo_console_features.h), Halo CE Vita's
 "Shadows" row: the objects' shadows on the level drawn, or not. Off is the
@@ -643,6 +680,30 @@ static real object_get_level_of_detail_pixels(
 	}
 
 	object_get_bounding_sphere(object_index, &center, &radius);
+#ifdef HALO_CONSOLE_RENDER_VIEW
+	/* port: (HALO_RENDER_VIEW_VERIFY=1) did the tick move the object under
+	the render? The live sphere against the view's, whichever is drawn */
+	if (halo_epoch_render_overlapped() && halo_render_view_verifying())
+	{
+		struct object_header_datum *header = object_header_try_and_get(object_index);
+
+		if (header && header->datum)
+		{
+			/* (the view made for this frame, drawn or not: AB) */
+			struct object_datum const *view = halo_render_view_census_object(object_index);
+			struct object_datum const *live = header->datum;
+
+			if (view)
+			{
+				halo_render_view_counted(
+					csmemcmp(&view->object.bounding_sphere_center, &live->object.bounding_sphere_center,
+						sizeof(real_point3d)) != 0 ||
+					csmemcmp(&view->object.bounding_sphere_radius, &live->object.bounding_sphere_radius,
+						sizeof(real)) != 0);
+			}
+		}
+	}
+#endif
 
 	return render_frustum_sphere_diameter_in_pixels(&render.frustum, &center, radius);
 }
@@ -696,7 +757,31 @@ static void render_object_list(
 			{
 				struct object_definition *definition =
 					object_definition_get(object->definition_index);
+#ifdef HALO_CONSOLE_FAST_PATHS
+				/* port: the value render_object found for this object a moment
+				ago, nothing it depends on changed since (console_fast_paths.h) */
+				real level_of_detail_pixels = object_index == fast_lod_object_index && fast_lod_kept ?
+					fast_lod_pixels : object_get_level_of_detail_pixels(object_index);
+
+				if (object_index == fast_lod_object_index &&
+					(console_fast_paths() & CONSOLE_FAST_PATHS_VERIFY))
+				{
+					real checked = fast_lod_kept ? object_get_level_of_detail_pixels(object_index) :
+						level_of_detail_pixels;
+					int same = !csmemcmp(&checked, &fast_lod_pixels, sizeof(checked));
+
+					/* (not kept: the render reads the objects live beside a
+					tick, and the check counts how often the two reads differ) */
+					if (fast_lod_kept)
+						console_fast_paths_checked(CONSOLE_FAST_PATHS_LOD_PIXELS, same);
+#ifdef HALO_CONSOLE_RENDER_VIEW
+					else
+						halo_render_view_lod_checked(same);
+#endif
+				}
+#else
 				real level_of_detail_pixels = object_get_level_of_detail_pixels(object_index);
+#endif
 
 				match_assert(
 					"c:\\halo\\SOURCE\\render\\render_objects.c",
@@ -1247,7 +1332,13 @@ static long object_get_cached_render_state(
 	long object_index,
 	real level_of_detail_pixels)
 {
+#ifdef HALO_CONSOLE_RENDER_VIEW
+	/* port: the render's own cache index, kept in the live object (the
+	render's view is the tick's copy, made again each update) */
+	struct object_datum *object = (struct object_datum *)object_get_and_verify_type(object_index, _object_mask_all);
+#else
 	struct object_datum *object = object_get(object_index);
+#endif
 	long render_state_index = NONE;
 
 	if (object->object.cached_render_state_index != NONE &&
@@ -1386,9 +1477,24 @@ static void render_object(
 
 			if (needs_lighting)
 			{
+#ifdef HALO_CONSOLE_FAST_PATHS
+				real level_of_detail_pixels = object_get_level_of_detail_pixels(data->object_index);
+
+				fast_lod_kept = fast_lod_pixels_kept();
+				if (fast_lod_kept || ((console_fast_paths() & CONSOLE_FAST_PATHS_LOD_PIXELS) &&
+					(console_fast_paths() & CONSOLE_FAST_PATHS_VERIFY)))
+				{
+					fast_lod_object_index = data->object_index;
+					fast_lod_pixels = level_of_detail_pixels;
+				}
+				data->lighting = object_get_cached_render_lighting(
+					data->object_index,
+					level_of_detail_pixels);
+#else
 				data->lighting = object_get_cached_render_lighting(
 					data->object_index,
 					object_get_level_of_detail_pixels(data->object_index));
+#endif
 			}
 			else
 			{
@@ -1413,6 +1519,9 @@ static void render_object(
 
 				render_object_list(data, &model_effect, data->object_index);
 			}
+#ifdef HALO_CONSOLE_FAST_PATHS
+			fast_lod_object_index = NONE;
+#endif
 		}
 	}
 

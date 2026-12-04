@@ -2088,6 +2088,20 @@ boolean rasterizer_set_texture_bitmap_data(
 		D3DBaseTexture *d3d_texture;
 
 		profile_texture_start();
+#ifdef HALO_CONSOLE_FAST_PATHS
+		/* port: the bitmap's entry kept from the render's last ask of it
+		(console_fast_paths.h CONSOLE_FAST_PATHS_TEXTURE_LOOKUP) */
+		if (console_fast_paths() & CONSOLE_FAST_PATHS_TEXTURE_LOOKUP)
+		{
+			int same;
+
+			d3d_texture = texture_cache_bitmap_hardware_format_kept((struct bitmap_data *)bitmap,
+				(console_fast_paths() & CONSOLE_FAST_PATHS_VERIFY) != 0, &same);
+			if (same >= 0)
+				console_fast_paths_checked(CONSOLE_FAST_PATHS_TEXTURE_LOOKUP, same);
+		}
+		else
+#endif
 		d3d_texture = _texture_cache_bitmap_get_hardware_format(bitmap, TRUE, TRUE);
 		profile_texture_end();
 		IDirect3DDevice8_SetTexture(global_d3d_device, stage, d3d_texture);
