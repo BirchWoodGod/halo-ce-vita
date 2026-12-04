@@ -925,6 +925,9 @@ static void bitmap_widget_read(struct h3_cache *cache, unsigned long at, short c
 	bitmap->animation = collection_of(cache, h3_cache_reference(cache, at + 0x2C));
 	bitmap->bounds[0] += offset[0], bitmap->bounds[2] += offset[0];
 	bitmap->bounds[1] += offset[1], bitmap->bounds[3] += offset[1];
+	if (getenv("HALO_H3_MENU_LOG"))
+		platform_log("h3 menu:   bitmap %s flags %lx shader %d blend %d depth %d bounds %d %d %d %d", bitmap->name, bitmap->flags,
+			(int)bitmap->shader, (int)bitmap->blend, (int)bitmap->depth, bitmap->bounds[0], bitmap->bounds[1], bitmap->bounds[2], bitmap->bounds[3]);
 }
 
 /* a skin (skn3: texts 0x4, bitmaps 0x10) */
@@ -1515,6 +1518,47 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 /* ---------- private code: drawing */
 
 static float h3m_scale, h3m_left, h3m_top;   /* (the frame on the view: pixels a unit, its corner) */
+static float h3m_view_width, h3m_view_height;
+
+/* (d3d8_gl.c's: the frame's rectangle blurred in place - fractions of the
+frame from its top left, the blur's passes; NULL where there is none) */
+void (*halo_screen_blur_pass)(float x0, float y0, float x1, float y1, int passes);
+
+/* a widget "rendered as a screen blur" (flag 0x10: the lobby's and the
+panes' dark glass): what is drawn behind its bounds blurred, before its own
+bitmap darkens it - Halo 3's blurred glass, cheaply: a downsample of the
+frame, the bloom's blur, stretched back. HALO_H3_MENU_BLUR: the passes
+(4; 0: none, as before) */
+static void screen_blur_draw(struct h3m_bitmap const *b, float top, float left)
+{
+	static int passes = -1;
+	float x0, y0, x1, y1;
+
+	if (passes < 0)
+	{
+		passes = getenv("HALO_H3_MENU_BLUR") ? atoi(getenv("HALO_H3_MENU_BLUR")) : 4;
+		if (getenv("HALO_H3_MENU_LOG"))
+			platform_log("h3 menu: screen blur %s, %d passes, view %.0f x %.0f", halo_screen_blur_pass ? "there" : "NOT there", passes,
+				h3m_view_width, h3m_view_height);
+	}
+	if (!halo_screen_blur_pass || passes <= 0 || h3m_view_width < 16.0f || h3m_view_height < 16.0f ||
+		b->bounds[3] <= b->bounds[1] || b->bounds[2] <= b->bounds[0])
+	{
+		return;
+	}
+	x0 = (h3m_left + h3m_scale * left) / h3m_view_width;
+	y0 = (h3m_top + h3m_scale * top) / h3m_view_height;
+	x1 = x0 + h3m_scale * (float)(b->bounds[3] - b->bounds[1]) / h3m_view_width;
+	y1 = y0 + h3m_scale * (float)(b->bounds[2] - b->bounds[0]) / h3m_view_height;
+	if (getenv("HALO_H3_MENU_LOG"))
+	{
+		static int logged;
+
+		if (logged++ < 4)
+			platform_log("h3 menu: %s blurred: %.3f %.3f .. %.3f %.3f, %d passes", b->name, x0, y0, x1, y1, passes);
+	}
+	halo_screen_blur_pass(x0 < 0.0f ? 0.0f : x0, y0 < 0.0f ? 0.0f : y0, x1 > 1.0f ? 1.0f : x1, y1 > 1.0f ? 1.0f : y1, passes);
+}
 
 /* Halo 3's bitmap blend method (Assembly's scn3 plugin: 0 opaque, 1 additive, 2 multiply, 3 alpha
 blend, 4 double multiply, 5 premultiplied alpha, 6 maximum, 7 multiply add) as this engine's framebuffer
@@ -1979,6 +2023,13 @@ static void screen_draw(short which)
 	{
 		long j;
 
+		/* (a custom shader's widget flagged "render as screen blur": the blur
+		alone, at its place in the order) */
+		if (screen->bitmaps[k].shader && (screen->bitmaps[k].flags & FLAG(4)))
+		{
+			order[count++] = &screen->bitmaps[k];
+			continue;
+		}
 		if (bitmap_skipped(&screen->bitmaps[k]))
 			continue;
 		/* (a widget listed twice, the same bitmap at the same bounds: drawn once - but a screen
@@ -1988,7 +2039,9 @@ static void screen_draw(short which)
 			if (order[j]->tag == screen->bitmaps[k].tag && !memcmp(order[j]->bounds, screen->bitmaps[k].bounds, sizeof(order[j]->bounds)))
 				break;
 		}
-		if (j == count)
+		/* (a screen blur's always: the loop above stops at once for it, j 0 -
+		it was left out whenever another widget came before it) */
+		if (j == count || (screen->bitmaps[k].flags & FLAG(4)))
 			order[count++] = &screen->bitmaps[k];
 	}
 	qsort(order, (size_t)count, sizeof(order[0]), depth_compare);
@@ -2027,6 +2080,10 @@ static void screen_draw(short which)
 				(short)(h3m_games[which == _h3m_screen_selection ? focus : h3m.game][3][0] - '0'), color);
 			continue;
 		}
+		if (b->flags & FLAG(4))
+			screen_blur_draw(b, (float)b->bounds[0] + offset[1], (float)b->bounds[1] + offset[0]);
+		if (b->shader)
+			continue;
 		bitmap_draw(b, (float)b->bounds[0] + offset[1], (float)b->bounds[1] + offset[0], -1, frame, color);
 	}
 	if (screen->list_count > 0)
@@ -2379,6 +2436,8 @@ int h3_menu_draw(void)
 	h3m_scale = width / (float)H3M_FRAME_WIDTH < height / (float)H3M_FRAME_HEIGHT ? width / (float)H3M_FRAME_WIDTH : height / (float)H3M_FRAME_HEIGHT;
 	h3m_left = 0.5f * (width - h3m_scale * (float)H3M_FRAME_WIDTH);
 	h3m_top = 0.5f * (height - h3m_scale * (float)H3M_FRAME_HEIGHT);
+	h3m_view_width = width;
+	h3m_view_height = height;
 	screen = h3m.stack[h3m.depth - 1];
 	/* (a screen over the main menu: the main menu's own art under it, as Halo 3 keeps it) */
 	if (screen == _h3m_screen_selection || screen == _h3m_screen_selection_map)

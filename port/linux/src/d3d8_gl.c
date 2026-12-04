@@ -9362,4 +9362,80 @@ __attribute__((constructor)) static void halo3_frame_install(void)
 	halo_h3_frame_pass = h3_frame_pass;
 	halo_h3_frame_float = h3_frame_float;
 }
+
+/* (port, Halo 3 mode's front end: h3_menu.c) a screen blur behind a panel
+- Halo 3's widgets flagged "render as screen blur": the frame's rectangle
+(x0 y0 x1 y1, fractions of the frame from its top left) downsampled to a
+quarter of the bloom's 480 lines, blurred there passes times with the
+bloom's 4-tap blur, stretched back over the rectangle. Only h3_menu.c asks
+for it (nothing on a Halo CE or Halo 2 level) */
+extern void (*halo_screen_blur_pass)(float x0, float y0, float x1, float y1, int passes);
+
+static void screen_blur_pass(float x0, float y0, float x1, float y1, int passes)
+{
+	struct render_target_entry *back_buffer;
+	GLuint *targets = bloom_pass_state.targets;
+	GLsizei frame_width, frame_height, width, height, half_width, half_height, small_width, small_height;
+	GLint r[4];
+	int source = BLOOM_PRIMARY, destination = BLOOM_SECONDARY, pass;
+	float step = 1.0f;
+
+	if (!device.gl_ready || !device.render_target || device.render_target->Data != device.back_buffer.Data)
+		return;
+	back_buffer = render_target_get(&device.back_buffer);
+	if (!back_buffer)
+		return;
+	frame_width = (GLsizei)back_buffer->target.gl_width;
+	frame_height = (GLsizei)back_buffer->target.gl_height;
+	if (frame_width <= 0 || frame_height <= 0 || x1 <= x0 || y1 <= y0)
+		return;
+	height = BLOOM_HEIGHT;
+	width = ((GLsizei)((float)BLOOM_HEIGHT * (float)frame_width / (float)frame_height + 0.5f) + 3) & ~3;
+	if (!bloom_pass_ready(width, height))
+		return;
+	half_width = width >> 1, half_height = height >> 1;
+	small_width = width >> 2, small_height = height >> 2;
+	/* (the rectangle in the frame's texels: its rows bottom up, as GL's) */
+	r[0] = (GLint)(x0 * (float)frame_width);
+	r[2] = (GLint)(x1 * (float)frame_width + 0.5f);
+	r[1] = (GLint)((1.0f - y1) * (float)frame_height);
+	r[3] = (GLint)((1.0f - y0) * (float)frame_height + 0.5f);
+	glBindVertexArray(bloom_pass_state.vertex_array);
+	glDisable(GL_SCISSOR_TEST);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_STENCIL_TEST);
+	glDisable(GL_CULL_FACE);
+	glDisable(GL_BLEND);
+	glDepthMask(GL_FALSE);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0));
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED2], 0));
+	glBlitFramebuffer(r[0], r[1], r[2], r[3], 0, 0, half_width, half_height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED2], 0));
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(targets[BLOOM_PRIMARY], 0));
+	glBlitFramebuffer(0, 0, half_width, half_height, 0, 0, small_width, small_height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+	for (pass = 0; pass < passes; pass++)
+	{
+		int swap = source;
+
+		bloom_draw(BLOOM_BLUR_PROGRAM, framebuffer_get(targets[destination], 0), small_width, small_height,
+			targets[source], 0.5f * step / (float)small_width, 0.5f * step / (float)small_height, 0.25f);
+		source = destination, destination = swap;
+		step *= 1.25f;
+	}
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(targets[source], 0));
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0));
+	glBlitFramebuffer(0, 0, small_width, small_height, r[0], r[1], r[2], r[3], GL_COLOR_BUFFER_BIT, GL_LINEAR);
+	glDepthMask(GL_TRUE);
+	glBindVertexArray(device.vertex_array);
+	glBindSampler(0, 0);
+	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, render_target_get(device.depth_stencil) ?
+		render_target_get(device.depth_stencil)->target.texture : 0));
+	xgpu_gl_state_invalidate();
+}
+
+__attribute__((constructor)) static void halo3_screen_blur_install(void)
+{
+	halo_screen_blur_pass = screen_blur_pass;
+}
 #endif
