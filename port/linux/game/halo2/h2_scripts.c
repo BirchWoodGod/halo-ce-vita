@@ -1509,7 +1509,10 @@ H2_ALIGN static void sound_impulse_start_evaluate(short function_index, long thr
 		the speaker's own voice near it, as h2_ai.c's lines) */
 		struct h2_function *function = function_from_index(function_index);
 
-		if (function && function->definition.parameter_count > 3 && a[3] && (char const *)a[3] != (char const *)NONE &&
+		/* (only _start_effect's fourth is a name: _trigger's is its flags -
+07a's council cry, sound_impulse_trigger ... 1, read as a string at 0x1) */
+		if (function && function->definition.parameter_count > 3 &&
+			function->definition.parameter_types[3] == _hs_type_string && a[3] && (char const *)a[3] != (char const *)NONE &&
 			!strncmp((char const *)a[3], "radio_default", 13))
 		{
 			long i;
