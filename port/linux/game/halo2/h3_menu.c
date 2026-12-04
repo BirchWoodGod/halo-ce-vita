@@ -1581,6 +1581,21 @@ static void widget_state(short collection, boolean focused, float *color, float 
 	offset[0] = offset[1] = 0.0f;
 	if (!animations_on())
 		return;
+	/* (its ambient first - a transition that moves a widget keeps its ambient colour: the
+	list's bars, hidden on the rows without the focus, slide with their rows; before, a
+	transition's missing colour was white, and every row showed its bar while it slid) */
+	if (c)
+	{
+		short ambient = focused ? c->focused : c->unfocused;
+
+		if (ambient != NONE)
+		{
+			long ambient_time = (long)(h3m_phase.now - h3m_phase.shown);
+
+			keys_at(&h3m.animations[ambient].color, ambient_time, 4, color);
+			keys_at(&h3m.animations[ambient].position, ambient_time, 2, offset);
+		}
+	}
 	if (h3m_phase.out)
 	{
 		animation = c ? (h3m_phase.back && c->back_from != NONE ? c->back_from : c->from) : NONE;
@@ -1588,17 +1603,7 @@ static void widget_state(short collection, boolean focused, float *color, float 
 		{
 			keys_at(&h3m.animations[animation].color, time, 4, color);
 			keys_at(&h3m.animations[animation].position, time, 2, offset);
-			return;
 		}
-		if (!c)
-			return;
-		/* (none: as it stood - its ambient, the time its screen's own) */
-		animation = focused ? c->focused : c->unfocused;
-		if (animation == NONE)
-			return;
-		time = (long)(h3m_phase.now - h3m_phase.shown);
-		keys_at(&h3m.animations[animation].color, time, 4, color);
-		keys_at(&h3m.animations[animation].position, time, 2, offset);
 		return;
 	}
 	in = c ? (h3m_phase.back && c->back_to != NONE ? c->back_to : c->transition) : NONE;
@@ -1611,22 +1616,18 @@ static void widget_state(short collection, boolean focused, float *color, float 
 		return;
 	length = animation_length(in);
 	if (in != NONE && time < length)
-		animation = in;
-	else
 	{
-		animation = focused ? c->focused : c->unfocused;
-		time -= length;
-		/* (no ambient: the transition's end stays) */
-		if (animation == NONE)
-		{
-			animation = in;
-			time = length;
-		}
-	}
-	if (animation == NONE)
+		keys_at(&h3m.animations[in].color, time, 4, color);
+		keys_at(&h3m.animations[in].position, time, 2, offset);
 		return;
-	keys_at(&h3m.animations[animation].color, time, 4, color);
-	keys_at(&h3m.animations[animation].position, time, 2, offset);
+	}
+	/* (no ambient: the transition's end stays) */
+	animation = focused ? c->focused : c->unfocused;
+	if (animation == NONE && in != NONE)
+	{
+		keys_at(&h3m.animations[in].color, length, 4, color);
+		keys_at(&h3m.animations[in].position, length, 2, offset);
+	}
 }
 
 /* a list item's bar or text as the focus moves: the row that lost it plays its "control lost
@@ -3662,7 +3663,7 @@ static void screen_draw(short which, short focus)
 			boolean focused = strstr(drawn[q]->name, "hilite") != NULL;
 
 			widget_state(drawn[q]->animation, focused, color, offset);
-			if (color[0] <= 0.0f)
+			if (color[0] <= 0.0f && !h3m_phase.wait && !h3m_phase.out)
 				color[0] = 1.0f;
 			/* (the row's bar in the player's colour - Halo 3 tints it with the player's primary
 			armour colour; this engine's profile has none: HALO_H3_PLAYER_COLOR RRGGBB, else
@@ -3713,7 +3714,7 @@ static void screen_draw(short which, short focus)
 			bounds[2] = (short)(top + t->bounds[2]);
 			bounds[3] = (short)(left + t->bounds[3]);
 			widget_state(t->animation, strstr(t->name, "hilite") != NULL || !strcmp(t->name, "service_tag"), color, offset);
-			if (color[0] <= 0.0f)
+			if (color[0] <= 0.0f && !h3m_phase.wait && !h3m_phase.out)
 				color[0] = 1.0f;
 			text_color(t, color, argb);
 			text_draw(text, bounds, offset, argb, t->flags | FLAG(18), t->font);
