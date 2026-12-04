@@ -112,6 +112,7 @@ static void voice_slots_resolve(void);
 
 #include <math.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -3910,12 +3911,15 @@ void h2_sounds_released(void)
 	h2_sound_retired.bytes = 0;
 }
 
+static void sound_jobs_stop(void);
+
 void h2_sounds_unloaded(void)
 {
 	if (!h2_sound_globals.loaded && !h2_sound_globals.arena)
 		return;
-	/* (the decoding thread first: it reads these) */
+	/* (the decoding threads first: they read these) */
 	custom_edition_sounds_stop();
+	sound_jobs_stop();
 	close_files();
 	if (h2_voice.gestalt)
 		h2_gestalt_close(h2_voice.gestalt);
@@ -4909,49 +4913,237 @@ static int cache_dat_read(void *context, uint32_t offset, uint32_t size, void *b
 	return dat_read((unsigned long)context, offset, size, buffer);
 }
 
+/* ---------- the transcoding thread: a permutation made into its sound
+cache block off the main thread (the main menu's music, 3.7 MB of Xbox ADPCM
+from WMA, took the main thread a long frame). The block is the sound
+cache's loading one - locked against the cache's eviction until its loaded
+flag is set, as the engine's own cache_file_read leaves it -; the thread
+sets the flag (release; the cache reads it with CACHE_FILE_READ_SEEN) once
+the block is whole. One thread with its own working memory: one transcode
+at a time, as the codec wants. A block deleted while its job waits or runs
+(sound_cache_sound_delete's HALO2 hook, h2_sound_cache_forget) is taken off
+the queue or waited for; the map's sounds unloading waits for all. */
+
+enum
+{
+	SOUND_JOBS_MAXIMUM = 1024,
+	/* (the most the main thread waits for a short job it queued, in
+	microseconds - HALO_H2_SOUND_WAIT_US another -; a long one, past
+	SOUND_JOBS_LONG_BYTES of Xbox ADPCM - music -, is not waited for) */
+	SOUND_JOBS_WAIT_US = 100000,
+	SOUND_JOBS_LONG_BYTES = 1024 * 1024,
+};
+
+struct sound_job
+{
+	struct sound_permutation *permutation;
+	uint8_t *buffer;
+	uint32_t bytes;
+	boolean *loaded;
+	unsigned long pad;
+	struct h2_sound_codec_stream stream;
+};
+
+static struct
+{
+	pthread_mutex_t lock;
+	pthread_cond_t wake, done;
+	boolean started;
+	pthread_t thread;
+	struct sound_job jobs[SOUND_JOBS_MAXIMUM];
+	long first, count;
+	struct sound_permutation *running;   /* (its job's; NULL none) */
+	byte *work;
+	unsigned long made, failed;
+	unsigned long long longest_us;
+} sound_jobs = { PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, PTHREAD_COND_INITIALIZER };
+
+/* a job's block made (silence where it cannot be) */
+static void sound_job_make(struct sound_job const *job)
+{
+	unsigned long long vita_host_time_us(void);
+	unsigned long long started = vita_host_time_us(), took;
+	struct h2_sound_codec_result result;
+	struct cache_sink sink;
+	uint8_t staging[4096];
+	enum h2_sound_codec_status status;
+
+	sink.buffer = job->buffer;
+	sink.bytes = job->bytes;
+	memset(job->buffer, 0, job->bytes);
+	memset(&result, 0, sizeof(result));
+	status = h2_sound_codec_transcode_from(&job->stream, cache_dat_read, (void *)(job->pad & 0xFF), sound_jobs.work,
+		H2_SOUND_CODEC_WORK_BYTES, job->pad & (1UL << 12) ? 44100 : H2_SOUND_OUTPUT_RATE, (int)((job->pad >> 8) & 0xF),
+		staging, sizeof(staging), sink.bytes, job->stream.first_frame, cache_sink_put, &sink, &result);
+	took = vita_host_time_us() - started;
+	if (status == _h2_sound_codec_ok)
+		sound_jobs.made++;
+	else if (!(sound_jobs.failed++ & (sound_jobs.failed - 1)) || sound_jobs.failed % 1000 == 0)
+	{
+		platform_log("h2 sound: %.32s not made for the sound cache: %s (%lu made, %lu not)", job->permutation->name,
+			h2_sound_codec_status_describe(status), sound_jobs.made, sound_jobs.failed);
+	}
+	if (status == _h2_sound_codec_ok && ((sound_jobs.made & (sound_jobs.made - 1)) == 0 || took > sound_jobs.longest_us))
+	{
+		platform_log("h2 sound: %lu Halo 2 sounds made for the sound cache off the main thread (%.32s: %lu bytes in %.1f ms)",
+			sound_jobs.made, job->permutation->name, (unsigned long)sink.bytes, (double)took / 1000.0);
+	}
+	if (took > sound_jobs.longest_us)
+		sound_jobs.longest_us = took;
+}
+
+static void *sound_jobs_thread(void *unused)
+{
+	(void)unused;
+	pthread_mutex_lock(&sound_jobs.lock);
+	for (;;)
+	{
+		struct sound_job job;
+
+		while (!sound_jobs.count)
+			pthread_cond_wait(&sound_jobs.wake, &sound_jobs.lock);
+		job = sound_jobs.jobs[sound_jobs.first];
+		sound_jobs.first = (sound_jobs.first + 1) % SOUND_JOBS_MAXIMUM;
+		sound_jobs.count--;
+		sound_jobs.running = job.permutation;
+		pthread_mutex_unlock(&sound_jobs.lock);
+		sound_job_make(&job);
+		pthread_mutex_lock(&sound_jobs.lock);
+		/* (the block whole: the cache may use it - a block let go meanwhile
+		is deleted only after this, h2_sound_cache_forget waiting for it) */
+		__atomic_store_n(job.loaded, (boolean)TRUE, __ATOMIC_RELEASE);
+		sound_jobs.running = NULL;
+		pthread_cond_broadcast(&sound_jobs.done);
+	}
+	return NULL;
+}
+
+/* the thread and its working memory, the first time (FALSE: none) */
+static boolean sound_jobs_start(void)
+{
+	static byte *allocated;
+
+	if (sound_jobs.started)
+		return TRUE;
+	if (!allocated && !(allocated = (byte *)malloc(H2_SOUND_CODEC_WORK_BYTES + 16)))
+		return FALSE;
+	sound_jobs.work = (byte *)(((unsigned long)allocated + 15) & ~15UL);
+	if (pthread_create(&sound_jobs.thread, NULL, sound_jobs_thread, NULL) != 0)
+		return FALSE;
+	pthread_detach(sound_jobs.thread);
+	sound_jobs.started = TRUE;
+	platform_log("h2 sound: the sound cache's Halo 2 sounds made on their own thread");
+	return TRUE;
+}
+
+/* a permutation's waiting job taken off the queue (NULL: every one); the
+lock held */
+static void sound_jobs_unqueue(struct sound_permutation const *permutation)
+{
+	long k, kept = 0;
+
+	for (k = 0; k < sound_jobs.count; k++)
+	{
+		struct sound_job const *job = &sound_jobs.jobs[(sound_jobs.first + k) % SOUND_JOBS_MAXIMUM];
+
+		if (!permutation || job->permutation == permutation)
+			continue;
+		sound_jobs.jobs[(sound_jobs.first + kept++) % SOUND_JOBS_MAXIMUM] = *job;
+	}
+	sound_jobs.count = kept;
+}
+
+/* (sound_cache_sound_delete's HALO2 hook) a permutation's block let go: its
+job, waiting or being made, is no more */
+void h2_sound_cache_forget(
+	struct sound_permutation *permutation)
+{
+	if (!sound_jobs.started)
+		return;
+	pthread_mutex_lock(&sound_jobs.lock);
+	sound_jobs_unqueue(permutation);
+	while (sound_jobs.running == permutation)
+		pthread_cond_wait(&sound_jobs.done, &sound_jobs.lock);
+	pthread_mutex_unlock(&sound_jobs.lock);
+}
+
+/* every job: those waiting dropped (their blocks never loaded: the sound
+cache, closing with the map, deletes them), the one being made finished */
+static void sound_jobs_stop(void)
+{
+	if (!sound_jobs.started)
+		return;
+	pthread_mutex_lock(&sound_jobs.lock);
+	sound_jobs_unqueue(NULL);
+	while (sound_jobs.running)
+		pthread_cond_wait(&sound_jobs.done, &sound_jobs.lock);
+	pthread_mutex_unlock(&sound_jobs.lock);
+}
+
 /* a Halo 2 permutation's samples made into the sound cache's block (its
 sample_buffer_size bytes): its stream read from its dat - sounds_neutral.dat
 and the languages', or an Xbox map's own maps - and made Xbox ADPCM at its
-made rate and channels, here, as the block is taken; silence when it cannot
-be. FALSE for a permutation that is not Halo 2's (the map's read, as
-before). The sound cache's loads are the main thread's: one working memory */
+made rate and channels on the transcoding thread above, which sets the
+block's loaded flag when it is done; silence when it cannot be. FALSE for a
+permutation that is not Halo 2's (the map's read, as before) */
 boolean h2_sound_cache_load(
 	struct sound_permutation *permutation,
 	void *buffer,
 	boolean *loaded)
 {
-	static unsigned long made, failed;
-	struct h2_sound_codec_stream stream;
-	struct h2_sound_codec_result result;
-	struct cache_sink sink;
-	uint8_t staging[4096];
-	unsigned long pad, dat;
-	enum h2_sound_codec_status status = _h2_sound_codec_read_failed;
+	unsigned long long vita_host_time_us(void);
+	static unsigned long long longest_us;
+	static long wait_us = -1;
+	unsigned long long started, took;
+	struct sound_job job;
 
 	if (!h2_sound_permutation_is_h2(permutation))
 		return FALSE;
-	pad = (unsigned long)permutation->samples.pad;
-	dat = pad & 0xFF;
-	sink.buffer = (uint8_t *)buffer;
-	sink.bytes = (uint32_t)permutation->sample_buffer_size;
-	memset(buffer, 0, sink.bytes);
-	memset(&result, 0, sizeof(result));
-	if (h2_sound_globals.work && h2_sound_stream(permutation, &stream))
+	started = vita_host_time_us();
+	memset(&job, 0, sizeof(job));
+	job.permutation = permutation;
+	job.buffer = (uint8_t *)buffer;
+	job.bytes = (uint32_t)permutation->sample_buffer_size;
+	job.loaded = loaded;
+	job.pad = (unsigned long)permutation->samples.pad;
+	*loaded = FALSE;
+	/* (its stream from the tables here, on the main thread, which owns them;
+	none, or no thread: silence at once) */
+	if (!h2_sound_globals.work || !h2_sound_stream(permutation, &job.stream) || !sound_jobs_start())
 	{
-		status = h2_sound_codec_transcode_from(&stream, cache_dat_read, (void *)dat, h2_sound_globals.work,
-			h2_sound_globals.work_bytes, pad & (1UL << 12) ? 44100 : H2_SOUND_OUTPUT_RATE, (int)((pad >> 8) & 0xF),
-			staging, sizeof(staging), sink.bytes, stream.first_frame, cache_sink_put, &sink, &result);
+		memset(buffer, 0, job.bytes);
+		*loaded = TRUE;
+		return TRUE;
 	}
-	if (status == _h2_sound_codec_ok)
-		made++;
-	else if (!(failed++ & (failed - 1)) || failed % 1000 == 0)
+	pthread_mutex_lock(&sound_jobs.lock);
+	while (sound_jobs.count >= SOUND_JOBS_MAXIMUM)
 	{
-		platform_log("h2 sound: %.32s not made for the sound cache: %s (%lu made, %lu not)", permutation->name,
-			h2_sound_codec_status_describe(status), made, failed);
+		pthread_mutex_unlock(&sound_jobs.lock);
+		sched_yield();
+		pthread_mutex_lock(&sound_jobs.lock);
 	}
-	if ((made & (made - 1)) == 0 && status == _h2_sound_codec_ok)
-		platform_log("h2 sound: %lu Halo 2 sounds made for the sound cache (%.32s: %lu bytes)", made, permutation->name,
-			(unsigned long)sink.bytes);
-	*loaded = TRUE;
+	sound_jobs.jobs[(sound_jobs.first + sound_jobs.count) % SOUND_JOBS_MAXIMUM] = job;
+	sound_jobs.count++;
+	pthread_cond_signal(&sound_jobs.wake);
+	/* (a short one - an effect's, a line's: a few milliseconds - waited
+	for, so it plays this frame as it did when made here, and a sound asked
+	for just before a long main-thread stall - a map's or a menu's load -
+	is not held back by it; a long one - music, tenths of a second - left to
+	the thread, the main thread going on) */
+	if (wait_us < 0)
+		wait_us = setting("HALO_H2_SOUND_WAIT_US", SOUND_JOBS_WAIT_US);
+	pthread_mutex_unlock(&sound_jobs.lock);
+	while (job.bytes <= SOUND_JOBS_LONG_BYTES && !__atomic_load_n(loaded, __ATOMIC_ACQUIRE) &&
+		vita_host_time_us() - started < (unsigned long long)wait_us)
+	{
+		sched_yield();
+	}
+	/* (the main thread's part, its longest said) */
+	if ((took = vita_host_time_us() - started) > longest_us && took > 200)
+	{
+		longest_us = took;
+		platform_log("h2 sound: %.32s queued for the sound cache in %.2f ms of the main thread (%lu bytes)", permutation->name,
+			(double)took / 1000.0, (unsigned long)job.bytes);
+	}
 	return TRUE;
 }
