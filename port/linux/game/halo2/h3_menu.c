@@ -2302,6 +2302,21 @@ static void colors_read(struct h3_cache *cache)
 }
 
 /* a screen's string by its string id's name (its unic's English range) */
+/* (a screen's string by its name as stored - UTF-8, its tokens in it -, NULL) */
+static char const *named_string_raw(struct h3_cache *cache, struct h3m_screen const *screen, char const *name)
+{
+	long i;
+
+	for (i = screen->string_first; i < screen->string_first + screen->string_count && i < h3m.string_count; i++)
+	{
+		char const *id = h3_cache_string(cache, h3m.strings[i].id);
+
+		if (id && !strcmp(id, name))
+			return h3m.string_data + h3m.strings[i].offset;
+	}
+	return NULL;
+}
+
 static void named_string(struct h3_cache *cache, struct h3m_screen const *screen, char const *name, wchar_t *out, long size)
 {
 	long i;
@@ -2453,58 +2468,68 @@ static void h3m_load(void)
 			if (value_name)
 				named_string(cache, &h3m.screens[s], value_name, value, 48);
 			/* (a row's own tokens: "Service Tag: <service-tag/>" - the roster's stand-in tag -,
-			"GENDER: <gender/>" - a new profile's) */
-			for (n = 0; row_text_[n] && row_text_[n] != L'<'; n++)
-				;
-			if (row_text_[n] == L'<')
+			"GENDER: <gender/>" - a new profile's. The token is cut from the string as stored:
+			the conversion to wide characters drops tokens) */
 			{
-				if (!strcmp(rows[k][0], "service_tag"))
-				{
-					wchar_t player[16];
-					char tag[8];
+				char const *raw = named_string_raw(cache, &h3m.screens[s], rows[k][0]), *token = raw ? strchr(raw, '<') : NULL;
+				char cut[96];
 
-					local_profile_name(player, NUMBEROF(player));
-					if (getenv("HALO_H3_SERVICE_TAG"))
-						snprintf(tag, sizeof(tag), "%.4s", getenv("HALO_H3_SERVICE_TAG"));
+				if (token)
+				{
+					snprintf(cut, sizeof(cut), "%.*s", (int)MIN((long)(token - raw), 90L), raw);
+					wide_from_utf8(row_text_, 48, cut);
+					for (n = 0; row_text_[n]; n++)
+						;
+					if (!strcmp(rows[k][0], "service_tag"))
+					{
+						wchar_t player[16];
+						char tag[8];
+
+						local_profile_name(player, NUMBEROF(player));
+						if (getenv("HALO_H3_SERVICE_TAG"))
+							snprintf(tag, sizeof(tag), "%.4s", getenv("HALO_H3_SERVICE_TAG"));
+						else
+							snprintf(tag, sizeof(tag), "%c117", player[0] >= L'a' && player[0] <= L'z' ? (char)(player[0] - 32) :
+								player[0] > 32 && player[0] < 127 ? (char)player[0] : 'X');
+						wide_from_ascii(made, NUMBEROF(made), tag);
+					}
 					else
-						snprintf(tag, sizeof(tag), "%c117", player[0] >= L'a' && player[0] <= L'z' ? (char)(player[0] - 32) :
-							player[0] > 32 && player[0] < 127 ? (char)player[0] : 'X');
-					wide_from_ascii(made, NUMBEROF(made), tag);
+						wide_from_ascii(made, NUMBEROF(made), !strcmp(rows[k][0], "gender") ? "MALE" : "");
+					for (j = 0; made[j] && n < 47; j++)
+						row_text_[n++] = made[j];
+					row_text_[n] = 0;
 				}
-				else
-					wide_from_ascii(made, NUMBEROF(made), !strcmp(rows[k][0], "gender") ? "MALE" : "");
-				for (j = 0; made[j] && n < 47; j++)
-					row_text_[n++] = made[j];
-				row_text_[n] = 0;
 			}
 			/* (a description with a token - "Current Setting: <button-layout-description />", or
 			all of it "<display_setting_description/>" -: the value's own description, its help) */
-			for (n = 0; description[n] && description[n] != L'<'; n++)
-				;
-			if (description[n] == L'<')
 			{
+				char const *raw = named_string_raw(cache, &h3m.screens[s], rows[k][1]), *token = raw ? strchr(raw, '<') : NULL;
 				static char const *const forms[] = { "%s_description", "%s_help" };
-				wchar_t found[H3M_TEXT], unfound[H3M_TEXT];
-				int f, w;
+				char cut[160];
+				int f;
 
-				description[n] = 0;
-				for (f = 0; f < 4; f++)
+				if (token)
 				{
-					char const *of = f < 2 ? value_name : rows[k][0];
-
-					if (!of)
-						continue;
-					snprintf(name, sizeof(name), forms[f & 1], of);
-					named_string(cache, &h3m.screens[s], name, found, H3M_TEXT);
-					wide_from_ascii(unfound, H3M_TEXT, name);
-					for (w = 0; found[w] && found[w] == unfound[w]; w++)
+					snprintf(cut, sizeof(cut), "%.*s", (int)MIN((long)(token - raw), 150L), raw);
+					wide_from_utf8(description, H3M_TEXT, cut);
+					for (n = 0; description[n]; n++)
 						;
-					if (!found[w] && !unfound[w])
-						continue;
-					for (j = 0; found[j] && n < H3M_TEXT - 1; j++)
-						description[n++] = found[j];
-					description[n] = 0;
-					break;
+					for (f = 0; f < 4; f++)
+					{
+						char const *of = f < 2 ? value_name : rows[k][0], *found;
+						wchar_t wide[H3M_TEXT];
+
+						if (!of)
+							continue;
+						snprintf(name, sizeof(name), forms[f & 1], of);
+						if (!(found = named_string_raw(cache, &h3m.screens[s], name)) || strchr(found, '<'))
+							continue;
+						wide_from_utf8(wide, H3M_TEXT, found);
+						for (j = 0; wide[j] && n < H3M_TEXT - 1; j++)
+							description[n++] = wide[j];
+						description[n] = 0;
+						break;
+					}
 				}
 			}
 		}
@@ -3329,6 +3354,10 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 		}
 		else if (!strcmp(t->name, "postgame_stats"))
 			continue;
+		/* (the voice pane's warnings of a Guide setting at odds with the game's - three texts at
+		one place, shown one at a time on a 360, none here: there is no Guide) */
+		else if (!strncmp(t->value_name, "voice_guide_mismatch", 20))
+			continue;
 		/* (the custom games lobby's "LB Change Teams RB" under the roster, as the 360's) */
 		else if (!strcmp(t->name, "change_teams") && (which != _h3m_screen_lobby || !string_text(screen, t->value, text, H3M_TEXT)))
 			continue;
@@ -3624,7 +3653,7 @@ static void screen_draw(short which, short focus)
 		boolean under = !pictured && which != _h3m_screen_settings;
 		/* (a sub-pane's: 18 under its last row, as the reference's - 362 down for seven rows, 240 across) */
 		short const bounds[4] = { (short)(screen->origin[0] + (pictured ? 279 : under ? 70 + 25 * rows + 18 : 84)),
-			(short)(screen->origin[1] + (pictured ? 330 : under ? 44 : 343)), (short)(screen->origin[0] + (pictured ? 480 : under ? 70 + 25 * rows + 140 : 300)),
+			(short)(screen->origin[1] + (pictured ? 330 : under ? 44 : 343)), (short)(screen->origin[0] + (pictured ? 480 : under ? 70 + 25 * rows + 220 : 300)),
 			(short)(screen->origin[1] + (under ? 540 : 785)) };
 		static float const zero[2] = { 0.0f, 0.0f };
 		float argb[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
