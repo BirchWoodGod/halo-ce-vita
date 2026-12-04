@@ -73,6 +73,8 @@ boolean h3_level_direct_loaded(void);
 
 void (*halo_h3_frame_pass)(struct halo_h3_frame_parameters const *parameters, float measured[2]);
 void (*halo_h3_frame_float)(int on);
+/* (the renderer's anisotropy when the player chose none: d3d8_gl.c; h3_level.c sets it) */
+int halo_anisotropy_default;
 
 static struct h3_frame_level frame_level;
 

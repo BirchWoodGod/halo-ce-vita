@@ -618,6 +618,9 @@ static unsigned long raw_find(struct h3m_raw const *raw, unsigned long group, ch
 }
 
 /* the English strings: matg's locale (its index and data in the locale section) */
+static boolean ui_linear(void);
+static void ui_linear_texel(unsigned char *t);
+
 static void strings_read(struct h3m_raw *raw)
 {
 	unsigned long matg = raw_find(raw, 'matg', NULL);
@@ -786,6 +789,46 @@ static boolean string_text(struct h3m_screen const *screen, unsigned long id, wc
 			if (string_has_token(h3m.string_data + h3m.strings[i].offset))
 				return FALSE;
 			wide_from_utf8(out, size, h3m.string_data + h3m.strings[i].offset);
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+/* a string of the map's English strings by its text (the first that begins
+with prefix), its tokens (<lobby-privacy/> ...) left out; FALSE when none */
+static boolean string_by_text(char const *prefix, wchar_t *out, long size)
+{
+	long i;
+	size_t n = strlen(prefix);
+
+	out[0] = 0;
+	for (i = 0; h3m.strings && i < h3m.string_count; i++)
+	{
+		char const *text = h3m.string_data + h3m.strings[i].offset;
+
+		if (!strncmp(text, prefix, n))
+		{
+			char kept[256];
+			size_t k = 0;
+
+			for (; *text && k < sizeof(kept) - 1; text++)
+			{
+				if (*text == '<')
+				{
+					char const *end = strchr(text, '>');
+
+					if (end)
+					{
+						text = end;
+						continue;
+					}
+				}
+				if (*text != '\r')
+					kept[k++] = *text;
+			}
+			kept[k] = 0;
+			wide_from_utf8(out, size, kept);
 			return TRUE;
 		}
 	}
@@ -1330,6 +1373,19 @@ static void textures_read(struct h3_cache *cache)
 			platform_log("h3 menu: texture %s %ldx%ld: %d %d %d %d | %d %d %d %d | %d %d %d %d", h3_cache_tag_name(cache, texture->tag), texture->width,
 				texture->height, p0[0], p0[1], p0[2], p0[3], p1[0], p1[1], p1[2], p1[3], p2[0], p2[1], p2[2], p2[3]);
 		}
+		if (getenv("HALO_H3_MENU_LOG") && texture->height == 1 && texture->width >= 32)
+		{
+			char line[512];
+			int at = 0, x;
+
+			for (x = 0; x < 32 && at < (int)sizeof(line) - 24; x++)
+			{
+				unsigned char const *p = pixels[k] + 4 * (x * texture->width / 32);
+
+				at += snprintf(line + at, sizeof(line) - (size_t)at, " %d/%d", (p[0] + p[1] + p[2]) / 3, p[3]);
+			}
+			platform_log("h3 menu: texture %s row:%s", h3_cache_tag_name(cache, texture->tag), line);
+		}
 		/* (an emblem sheet - common_bitmaps\emblems, the start menu's emblems: a4r4g4b4, each
 		image an emblem's masks, red its primary colour's, green its secondary's, blue its
 		third's -, Halo 3 colours it with the player's emblem colours in its emblem shader:
@@ -1360,6 +1416,13 @@ static void textures_read(struct h3_cache *cache)
 						q[c] = (unsigned char)(o[c] > 255.0f ? 255 : o[c]);
 				}
 			}
+		}
+		if (ui_linear())
+		{
+			unsigned long n = (unsigned long)(texture->width * texture->height), i;
+
+			for (i = 0; i < n; i++)
+				ui_linear_texel(pixels[k] + 4 * i);
 		}
 		tw = power_of_two(texture->width);
 		th = power_of_two(texture->height);
@@ -1837,6 +1900,47 @@ static short blend_function_of(short method)
 	return method >= 0 && method < 8 ? functions[method] : 0;
 }
 
+/* Halo 3 draws its interface in linear light into a target the display
+encodes (about a square root, the 360's gamma): a colour of the tags is
+light, a bitmap's texel is sampled to light, and blending is in light.
+This engine draws the interface into the encoded picture. So (unless
+HALO_H3_MENU_LINEAR=0, as before): a colour (text's, a tint) is drawn as
+its square root - the lobby's list text 108 147 199 was 158 187 227 on a
+360 -, and each texel of a blended bitmap is made so that alpha blending
+the encoded picture gives what blending light gives over black and under
+black (ui_linear_texel): dark panels (0.6 black) darkened what is behind
+them by 0.4 here, by sqrt 0.4 = 0.63 there - the main menu's and lobbies'
+near-black boxes. The fonts' coverage likewise (h3_font.c) */
+static boolean ui_linear(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = getenv("HALO_H3_MENU_LINEAR") ? atoi(getenv("HALO_H3_MENU_LINEAR")) != 0 : 1;
+	return on != 0;
+}
+
+/* a texel (R G B A) for alpha blending in the encoded picture: over black,
+light blending gives colour x sqrt(alpha); under black (colour 0), what
+is behind x sqrt(1 - alpha). Alpha a' = max(1 - sqrt(1 - a), brightest
+channel x sqrt a), the colour x sqrt(a) / a' */
+static void ui_linear_texel(unsigned char *t)
+{
+	float a = t[3] / 255.0f, c = (t[0] > t[1] ? (t[0] > t[2] ? t[0] : t[2]) : (t[1] > t[2] ? t[1] : t[2])) / 255.0f;
+	float under = 1.0f - sqrtf(1.0f - a), over = c * sqrtf(a), made = under > over ? under : over;
+	int k;
+
+	if (a <= 0.0f || a >= 1.0f || made <= 0.0f)
+		return;
+	for (k = 0; k < 3; k++)
+	{
+		float v = t[k] * sqrtf(a) / made;
+
+		t[k] = (unsigned char)(v > 255.0f ? 255.0f : v + 0.5f);
+	}
+	t[3] = (unsigned char)(made * 255.0f + 0.5f);
+}
+
 static pixel32 argb_of(float const *argb)
 {
 	pixel32 out = 0;
@@ -1846,6 +1950,8 @@ static pixel32 argb_of(float const *argb)
 	{
 		float v = argb[k] < 0.0f ? 0.0f : argb[k] > 1.0f ? 1.0f : argb[k];
 
+		if (k > 0 && ui_linear())
+			v = sqrtf(v);
 		out = (out << 8) | (pixel32)(v * 255.0f + 0.5f);
 	}
 	return out;
@@ -2075,9 +2181,12 @@ static void text_draw(wchar_t const *source, short const *bounds, float const *o
 		pixel32 color = argb_of(argb);
 		float shadow[4];
 
+		for (k = start; k < n && text[k] != '\n'; k++)
+			;
+		end = k;
 		if (!(flags & FLAG(18)))
 		{
-			for (k = start; k < n; k++)
+			for (k = start; k < end; k++)
 			{
 				if (text[k] == ' ')
 					last_space = k;
@@ -2103,8 +2212,11 @@ static void text_draw(wchar_t const *source, short const *bounds, float const *o
 		}
 		h3_font_draw(font, text + start, end - start, h3m_left + h3m_scale * x, h3m_top + h3m_scale * baseline, h3m_scale, color, 0);
 		start = end;
-		while (start < n && text[start] == ' ')
+		if (start < n && text[start] == '\n')
 			start++;
+		else
+			while (start < n && text[start] == ' ')
+				start++;
 	}
 }
 
@@ -2166,6 +2278,19 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen)
 	long k;
 	short focus = h3m.focus[h3m.depth - 1];
 
+	static unsigned long logged_screens;
+
+	if (getenv("HALO_H3_MENU_LOG") && which < 32 && !(logged_screens & (1UL << which)))
+	{
+		logged_screens |= 1UL << which;
+		for (k = 0; k < screen->text_count; k++)
+		{
+			struct h3m_text const *t = &screen->texts[k];
+
+			platform_log("h3 menu: screen %d text %s value %s flags %lx font %d bounds %d %d %d %d colour %.2f %.2f %.2f", (int)which, t->name,
+				t->value_name, t->flags, (int)t->font, t->bounds[0], t->bounds[1], t->bounds[2], t->bounds[3], t->color[0], t->color[1], t->color[2]);
+		}
+	}
 	for (k = 0; k < screen->text_count; k++)
 	{
 		struct h3m_text const *t = &screen->texts[k];
@@ -2201,8 +2326,58 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen)
 		else if (!strcmp(t->name, "player_name"))
 			local_profile_name(text, H3M_TEXT);
 		else if (!strcmp(t->name, "players_in_game"))
-			wide_from_ascii(text, H3M_TEXT, "1 Player");
-		else if (!strcmp(t->name, "lobby_status") || !strcmp(t->name, "change_teams") || !strcmp(t->name, "postgame_stats"))
+		{
+			/* (Halo 3's own: "<lobby-current-players/> Player (<lobby-max-players/>
+			max)" - 1 and the lobby's most: 16 custom games, 8 Forge, 16 Theater) */
+			char made[96];
+			long j, at = 0;
+			char const *source = NULL;
+
+			for (j = 0; h3m.strings && j < h3m.string_count && !source; j++)
+				if (!strncmp(h3m.string_data + h3m.strings[j].offset, "<lobby-current-players/> Player (", 33))
+					source = h3m.string_data + h3m.strings[j].offset;
+			for (; source && *source && at < (long)sizeof(made) - 4; source++)
+			{
+				if (!strncmp(source, "<lobby-current-players/>", 24))
+					made[at++] = '1', source += 23;
+				else if (!strncmp(source, "<lobby-max-players/>", 20))
+					at += snprintf(made + at, sizeof(made) - (size_t)at, "%d", which == _h3m_screen_lobby_forge ? 8 : 16), source += 19;
+				else
+					made[at++] = *source;
+			}
+			made[at] = 0;
+			wide_from_utf8(text, H3M_TEXT, at ? made : "1 Player");
+		}
+		/* (the custom games lobby: Halo 3's "X Edit Game Options" under the list
+		and the party's status under it - "Ready", this party local: the
+		360's own strings; the space above the map's picture was empty) */
+		else if (!strcmp(t->name, "advanced_options"))
+		{
+			if (which != _h3m_screen_lobby || !string_by_text("\xEE\x84\x82 Edit Game Options", text, H3M_TEXT))
+				continue;
+		}
+		else if (!strcmp(t->name, "lobby_status"))
+		{
+			wchar_t local[128];
+			long n;
+
+			if (!string_by_text("Ready<lobby-privacy", text, H3M_TEXT))
+				continue;
+			if (string_by_text("\r\nThis party is local to this", local, NUMBEROF(local)))
+			{
+				long j;
+
+				for (n = 0; text[n]; n++)
+					;
+				text[n++] = '\n';
+				for (j = 0; local[j] == '\n' || local[j] == '\r'; j++)
+					;
+				for (; local[j] && n < H3M_TEXT - 1; j++)
+					text[n++] = local[j];
+				text[n] = 0;
+			}
+		}
+		else if (!strcmp(t->name, "change_teams") || !strcmp(t->name, "postgame_stats"))
 			continue;
 		else if (!strcmp(t->value_name, "build_number") || !strcmp(t->value_name, "version_number"))
 			continue;
@@ -2433,14 +2608,16 @@ static void screen_draw(short which)
 		text_draw(h3m.settings_descriptions[which - _h3m_screen_settings][focus], bounds, zero, argb, FLAG(3), 1);
 	}
 	/* the lobby's roster: the local player's row as the roster's skin draws it - its bar, emblem,
-	name, service tag, rank tray, skill and experience -, Halo 3's focused row (the name raised,
-	the service tag under it): this lobby never focuses the roster, the local player's row shown
-	so (a STAND-IN; HALO_H3_ROSTER_HILITE=0 its unfocused row: name, emblem, rank alone) */
+	name, rank tray, skill and experience -, Halo 3's unfocused row (HALO_H3_ROSTER_HILITE=1:
+	its focused row, the name raised and the service tag under it) */
 	if ((which == _h3m_screen_lobby || which == _h3m_screen_lobby_forge || which == _h3m_screen_lobby_theater) && screen->list_count > 1 &&
 		h3m_roster.bitmap_count)
 	{
 		struct h3m_list const *roster = &screen->lists[1];
-		boolean hilite = !(getenv("HALO_H3_ROSTER_HILITE") && !atoi(getenv("HALO_H3_ROSTER_HILITE")));
+		/* (the unfocused row by default: the 360's lobby shows the local player's
+		row so, name alone in the bar - the focused one's raised name and
+		service tag under it crowded the bar. HALO_H3_ROSTER_HILITE=1: focused) */
+		boolean hilite = getenv("HALO_H3_ROSTER_HILITE") && atoi(getenv("HALO_H3_ROSTER_HILITE"));
 		static char const *const plain[] = { "base_color", "player_emblem", "rank_tray", "skill_level", "experience", "name" };
 		static char const *const lit[] = { "base_color", "base_color_hilite", "player_emblem_hilite", "rank_tray_hilite", "skill_level_hilite",
 			"experience_hilite", "name_hilite", "service_tag" };
@@ -2892,6 +3069,18 @@ short h3_outside_objects_find(long *result, short maximum, boolean (*unmarked)(l
 		setting = getenv("HALO_H3_OUTSIDE_OBJECTS") ? atoi(getenv("HALO_H3_OUTSIDE_OBJECTS")) : -1;
 	if (!setting || !halo3_mode_active() || (setting < 0 && !h3_menu_scene()))
 		return 0;
+	{
+		static long calls;
+
+		if (getenv("HALO_H3_OUTSIDE_LOG") && ++calls == 60)
+		{
+			object_iterator_new(&iterator, _object_mask_all, 0);
+			while ((object = object_iterator_next(&iterator)) != NULL)
+				platform_log("h3 menu: object %s at %.1f %.1f %.1f radius %.1f outside %d", tag_get_name(object->definition_index),
+					object->object.position.x, object->object.position.y, object->object.position.z, object->object.bounding_sphere_radius,
+					TEST_FLAG(object->object.flags, _object_outside_of_map_bit) != 0);
+		}
+	}
 	object_iterator_new(&iterator, _object_mask_all, 0);
 	while (found < maximum && (object = object_iterator_next(&iterator)) != NULL)
 	{

@@ -40,6 +40,7 @@ HALO_H3_FONT=0: this engine's interface font instead.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 #include "h3_font.h"
 
@@ -228,6 +229,7 @@ static void font_build(unsigned char const *file, unsigned long size, long font_
 {
 	long b, count = 0, k, x = 1, y = 1, row = 0, height;
 	unsigned char *bgra, *alpha;
+	boolean linear = !getenv("HALO_H3_MENU_LINEAR") || atoi(getenv("HALO_H3_MENU_LINEAR")) != 0;
 
 	/* (the characters: counted, then placed in rows of the atlas's width) */
 	for (b = 0; b < blocks; b++)
@@ -334,6 +336,11 @@ static void font_build(unsigned char const *file, unsigned long size, long font_
 					is tinted -; the private ones, the controller's buttons, in their colours) */
 					if (g->character < 0xE000)
 						p[0] = p[1] = p[2] = 255;
+					/* (Halo 3 blends text in linear light: over a dark ground a
+					letter's edge at coverage a shows sqrt a of its colour -
+					h3_menu.c's ui_linear. HALO_H3_MENU_LINEAR=0: as before) */
+					if (linear)
+						p[3] = (unsigned char)(255.0f * sqrtf(p[3] / 255.0f) + 0.5f);
 				}
 			}
 		}

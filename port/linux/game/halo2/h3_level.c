@@ -381,6 +381,7 @@ struct bitmap
 	boolean generated;           /* made here (the sky's gradient) */
 	short mode;                  /* 0 as it is; 1 a detail (grey, its mean a half); 2 read and kept, not written */
 	unsigned long tint_key;      /* (h3/light-1) 0 none; its material's tint (bitmap_tint_wanted): a map a tint */
+	boolean premultiplied;       /* its colour made times its alpha (light x alpha: the drawn colour x its square root), drawn added */
 	float material_tint[3];      /* its albedo color times its diffuse coefficient (linear light) */
 	float material_add;          /* (h3/env) linear light added to its texels: its environment map's share, as the light */
 	boolean add_by_alpha;        /* (h3/env) the add times the texel's alpha (a specular mask from the base's alpha) */
@@ -1423,6 +1424,8 @@ ones below it); any other (Halo 3's sides of 384, 640, 768; its 32-bit,
 powers of two, encoded DXT1 or DXT5 with its mips (bitmap_got) */
 H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode);
 H3_ALIGN static boolean menu_rule(struct build const *build, char const *setting);
+H3_ALIGN static float sky_exposure_of(struct build *build);
+H3_ALIGN static float additive_drawn(struct build *build, float light);
 
 /* (h3/light-1) the tint the next bitmap asked for is wanted in: a
 material's albedo color times its diffuse coefficient (Halo 3's
@@ -1432,6 +1435,8 @@ shader has no tint of its own, so the base map is made in the tint - a map
 a tint, each its own bitmap. Key 0: none */
 static unsigned long bitmap_tint_key;
 static float bitmap_tint_wanted[3];
+/* (a scenario object's materials being asked for: prop_shaders_ask) */
+static boolean shader_asked_by_prop;
 static float bitmap_add_wanted;
 static boolean bitmap_add_by_alpha;
 
@@ -3827,6 +3832,35 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 			}
 		}
 	}
+	/* (a scenario object's opaque render method of no map, its look its
+	albedo colour alone - the main menu's Forerunner ship, all of it
+	levels\shared\shaders\simple\grey100 -: no base, so not drawn, and its
+	object never made (a model of no drawn part). Drawn now as a map of that
+	colour (its square root, lit as the rest are). HALO_H3_PLAIN_ALBEDO=0:
+	not) */
+	if (base_tag == NONE && t.group_tag == 'rmsh' && blend_mode == 0 && shader_asked_by_prop && s->bitmap == NONE &&
+		strncmp(name, "z_", 2) && strncmp(name, "skydome", 7) && env_float("HALO_H3_PLAIN_ALBEDO", 1.0f) != 0.0f &&
+		h3_cache_block(cache, t.address + 0x28, 0x8C, &count, &postprocess) && count > 0)
+	{
+		float albedo[4] = { 0.5f, 0.5f, 0.5f, 1.0f };
+		char path[64];
+		long plain;
+		int c;
+
+		if (!shader_constant(build, postprocess, template_tag, "albedo_color", albedo) || albedo[0] + albedo[1] + albedo[2] <= 0.0f)
+			albedo[0] = albedo[1] = albedo[2] = 0.5f;
+		snprintf(path, sizeof(path), "h3\bitmaps\plain %02x%02x%02x", (int)(albedo[0] * 255.0f) & 0xFF, (int)(albedo[1] * 255.0f) & 0xFF,
+			(int)(albedo[2] * 255.0f) & 0xFF);
+		plain = bitmap_generated(build, path, 5);
+		s = &build->shaders[build->shader_count];
+		if (plain != NONE)
+		{
+			for (c = 0; c < 3; c++)
+				build->bitmaps[plain].product_tint[c] = sqrtf(albedo[c] < 0.0f ? 0.0f : albedo[c] > 1.0f ? 1.0f : albedo[c]);
+			s->bitmap = plain;
+			platform_log("h3 level: %s: no map: drawn as its albedo colour %.2f %.2f %.2f", name, albedo[0], albedo[1], albedo[2]);
+		}
+	}
 	/* (a surface of a colour alone, its bump map its only texture: a lake's
 	bed - not the invisible z_ ones) */
 	if (base_tag == NONE && t.group_tag == 'rmsh' && strncmp(name, "z_", 2) && strstr(name, "lake"))
@@ -3962,6 +3996,32 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 		if (shader_constant(build, postprocess, template_tag, "diffuse_coefficient", diffuse) && diffuse[0] >= 0.0f)
 			for (k = 0; k < 3; k++)
 				tint[k] *= diffuse[0];
+		/* (the main menu's alpha-blended materials - the matchmaking Earth's
+		earth_core, a white glow inside the globe -: lit in Halo 3 by the
+		level's light, drawn here by this engine's unlit transparent shader,
+		so made in that light: the fake lightmap's (0.83 0.70 0.55), at the
+		sky's exposure, as they are drawn over the sky. White before: the
+		core hid the globe, so it was left out. HALO_H3_MENU_BLEND_LIGHT=0:
+		as before) */
+		if (build->menu_level && blend_mode == 3 && shader_asked_by_prop && env_float("HALO_H3_MENU_BLEND_LIGHT", 1.0f) != 0.0f)
+		{
+			float light[3] = { 0.83f, 0.70f, 0.55f };
+			/* (the sky's exposure is not known yet: its rule's, the camera fx's
+			least stops 0 on the main menu) */
+			float exposure = h3_frame_enabled() ? env_float("HALO_H3_SKY_BAKE", 0.5f) : 1.0f;
+
+			if (build->fake_light_count > 0)
+				for (k = 0; k < 3; k++)
+					light[k] = (float)(build->fake_light_sum[k] / build->fake_light_count);
+			for (k = 0; k < 3; k++)
+				tint[k] *= light[k] * exposure * env_float("HALO_H3_MENU_BLEND_LIGHT", 1.0f);
+			/* (the core added: in the square-root frame, additive_drawn) */
+			if (!strcmp(name, "earth_core") && env_float("HALO_H3_EARTH_CORE", 1.0f) != 2.0f)
+				for (k = 0; k < 3; k++)
+					tint[k] = additive_drawn(build, tint[k] * env_float("HALO_H3_EARTH_CORE_LIGHT", 0.3f));
+			platform_log("h3 level: %s: alpha-blended, made in the menu's light %.2f %.2f %.2f at the sky's exposure %.2f", name,
+				light[0], light[1], light[2], exposure);
+		}
 		bitmap_tint_set(tint, material_env_share(build, postprocess, template_tag));
 	}
 	if (base_tag != NONE && s->bitmap == NONE && !getenv("HALO_H3_NO_DETAIL") && bitmap_is_real(build, detail_tag) && !s->water)
@@ -3981,6 +4041,29 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 				s->detail_aspect = (detail_scale[1] / base_scale[1]) / (detail_scale[0] / (base_scale[0] > 0.0f ? base_scale[0] : 1.0f));
 			if (build->bitmaps[base].scale_source == NONE || build->bitmaps[base].scale_source == detail)
 				build->bitmaps[base].scale_source = detail;
+			/* (albedo two_detail_overlay (6) - the main menu's desert: Halo 3
+			blends its two details by the base map's alpha (lerp(detail,
+			detail 2, base alpha)), times an overlay. Drawn before with the
+			first detail alone. Now this engine's blended environment shader:
+			alpha 1 its primary detail (here detail 2), 0 its secondary (the
+			first) - the overlay left out. HALO_H3_TWO_DETAIL=0: as before) */
+			if (t.group_tag == 'rmsh' && template_option(build, template_tag, 0) == 6 && bitmap_is_real(build, detail2_tag) &&
+				env_float("HALO_H3_TWO_DETAIL", 1.0f) != 0.0f)
+			{
+				long second = bitmap_for_mode(build, detail2_tag, 1);
+
+				s = &build->shaders[build->shader_count];
+				if (second != NONE)
+				{
+					s->detail2 = s->detail;
+					s->detail2_scale = s->detail_scale;
+					s->detail = second;
+					s->detail_scale = detail2_scale[0] / (base_scale[0] > 0.0f ? base_scale[0] : 1.0f);
+					s->blended = TRUE;
+					platform_log("h3 level: %s: two details blended by the base's alpha (%s x %.1f, %s x %.1f)", name,
+						build->bitmaps[s->detail].path, s->detail_scale, build->bitmaps[s->detail2].path, s->detail2_scale);
+				}
+			}
 		}
 	}
 	if (base_tag != NONE && s->bitmap == NONE)
@@ -4044,6 +4127,18 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 		pre-multiplied alpha) - this engine's: 3 add, 1 multiply, 0 alpha */
 		s->group = 'schi';
 		s->blend = blend_mode == 1 ? 3 : blend_mode == 2 ? 1 : 0;
+		/* (the matchmaking Earth's earth_core - an alpha-blended glow at the
+		middle of its added shell: Halo 3 draws it before the shell, far to
+		near; this engine sorts an object's blended parts by their centroids,
+		the same point for both, so the core came over the shell and hid it.
+		Drawn added, its map's colour times its alpha (premultiplied: the
+		light times the alpha, bitmap premultiplied), which needs no order) */
+		if (build->menu_level && blend_mode == 3 && shader_asked_by_prop && !strcmp(name, "earth_core") &&
+			env_float("HALO_H3_EARTH_CORE", 1.0f) != 2.0f && s->bitmap != NONE)
+		{
+			s->blend = 3;
+			build->bitmaps[s->bitmap].premultiplied = TRUE;
+		}
 		if (s->edge_fade)
 			s->blend |= 0x200;
 	}
@@ -8559,6 +8654,17 @@ H3_ALIGN static unsigned char *bitmap_made(struct bitmap *b, float const *scale_
 				fprintf(stderr, "h3 level: cloud bitmap %s format %d: r %lu-%lu g %lu-%lu b %lu-%lu a %lu-%lu\n", b->path, (int)b->format,
 					lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], lo[3], hi[3]);
 			}
+			if (b->premultiplied)
+			{
+				for (i = 0; i < n; i++)
+				{
+					float a = sqrtf(resized[4 * i + 3] / 255.0f);
+
+					resized[4 * i] = (unsigned char)(resized[4 * i] * a + 0.5f);
+					resized[4 * i + 1] = (unsigned char)(resized[4 * i + 1] * a + 0.5f);
+					resized[4 * i + 2] = (unsigned char)(resized[4 * i + 2] * a + 0.5f);
+				}
+			}
 			if (opaque)
 			{
 				for (i = 0; i < n; i++)
@@ -9615,6 +9721,30 @@ plus their mean inscatter at the level's exposure - Halo 3's
 (colour * extinction + inscatter) * exposure, the sky drawn as bright as its
 maps (its light times the exposure 1) - then the made sky's maps (their
 colours the atmosphere's: sky_atmosphere_color) */
+/* a sky map's value (0..1, drawn) as a byte, dithered by a triangular half
+step (a hash of the texel): the sky's smooth gradients - its dome, haze and
+clouds - held 8 bits, and the frame moves them from the sky's exposure to
+its own; their steps showed as bands. HALO_H3_SKY_DITHER=0: rounded */
+H3_ALIGN static unsigned char sky_byte(float v, unsigned long texel, int channel)
+{
+	static int dither = -1;
+	float noise = 0.0f;
+
+	if (dither < 0)
+		dither = env_float("HALO_H3_SKY_DITHER", 1.0f) != 0.0f;
+	if (dither)
+	{
+		unsigned long h = (unsigned long)(texel * 2654435761UL) ^ ((unsigned long)channel * 40503UL);
+
+		h ^= h >> 15;
+		h *= 2246822519UL;
+		h ^= h >> 13;
+		noise = ((h & 0xFFFF) + ((h >> 16) & 0xFFFF)) / 65535.0f - 1.0f;
+	}
+	v = v * 255.0f + 0.5f + 0.5f * noise;
+	return (unsigned char)(v > 255.0f ? 255.0f : v < 0.0f ? 0.0f : v);
+}
+
 H3_ALIGN static void sky_haze_write(struct build *build)
 {
 	long i;
@@ -9671,7 +9801,7 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 					if (!b->sky_illum_added)
 						v += inscatter[k];
 					v = sqrtf(v);
-					b->held_rgba[4 * j + k] = (unsigned char)(v > 1.0f ? 255.0f : v * 255.0f + 0.5f);
+					b->held_rgba[4 * j + k] = sky_byte(v, j, k);
 				}
 			}
 		}
@@ -9692,7 +9822,7 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 					float v = light * light * (sun < floor ? floor : sun > 1.0f ? 1.0f : sun) * extinction[k] * exposure + inscatter[k];
 
 					v = sqrtf(v);
-					b->held_rgba[4 * j + k] = (unsigned char)(v > 1.0f ? 255.0f : v * 255.0f + 0.5f);
+					b->held_rgba[4 * j + k] = sky_byte(v, j, k);
 				}
 			}
 		}
@@ -9835,7 +9965,7 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 					else
 						v += cell_inscatter[k];
 					v = sqrtf(v);
-					b->held_rgba[4 * j + k] = (unsigned char)(v > 1.0f ? 255.0f : v * 255.0f + 0.5f);
+					b->held_rgba[4 * j + k] = sky_byte(v, j, k);
 				}
 			}
 		}
@@ -9846,7 +9976,7 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 				float light = b->held_rgba[4 * j + k] / 255.0f;
 				float v = sqrtf(light * light * extinction[k] * lit[k] + inscatter[k]);
 
-				b->held_rgba[4 * j + k] = (unsigned char)(v > 1.0f ? 255.0f : v * 255.0f + 0.5f);
+				b->held_rgba[4 * j + k] = sky_byte(v, j, k);
 			}
 		}
 		if (image_encode_sky(build, b->held_rgba, b->made_width, b->made_height, &made, &made_size, &format, &mipmaps))
@@ -10265,7 +10395,7 @@ H3_ALIGN static boolean sky_dome_write(struct build *build, struct bitmap *b)
 		{
 			float v = sqrtf(image[4 * i + k] * scale > 0.0f ? image[4 * i + k] * scale : 0.0f);
 
-			rgba[4 * i + k] = (unsigned char)(v > 1.0f ? 255.0f : v * 255.0f + 0.5f);
+			rgba[4 * i + k] = sky_byte(v, i, k);
 		}
 		rgba[4 * i + 3] = 255;
 	}
@@ -10408,8 +10538,66 @@ H3_ALIGN static void kept_sample(struct bitmap const *b, float u, float v, float
 side, or more for its details' repeats (1024 at most), each texel the
 albedo's rule of its maps' texels there, drawn (its square root) */
 H3_ALIGN static float sky_exposure_of(struct build *build);
+
+/* the light behind what is drawn over the main menu's sky: the made sky
+dome's mean (its drawn texels, at the sky's exposure), else 0.08 (what the
+matchmaking view's sky measured). HALO_H3_ADD_BACKGROUND=x: x */
+H3_ALIGN static float sky_background_light(struct build *build)
+{
+	static float known = -1.0f;
+	static struct build const *of;
+
+	if (getenv("HALO_H3_ADD_BACKGROUND"))
+		return env_float("HALO_H3_ADD_BACKGROUND", 0.08f);
+	if (of == build && known >= 0.0f)
+		return known;
+	if (!build->sky_dome_image)
+		return 0.08f;
+	of = build;
+	known = 0.08f;
+	if (build->sky_dome_image)
+	{
+		double sum = 0.0;
+		unsigned long i, n = (unsigned long)SKY_DOME_SIDE * SKY_DOME_SIDE, drawn = 0;
+
+		for (i = 0; i < n; i++)
+		{
+			float const *t = build->sky_dome_image + 4 * i;
+
+			if (t[3] > 0.0f)
+			{
+				sum += 0.3 * t[0] + 0.59 * t[1] + 0.11 * t[2];
+				drawn++;
+			}
+		}
+		if (drawn)
+			known = (float)(sum / drawn) * sky_exposure_of(build);
+	}
+	platform_log("h3 level: the light behind what is added over the sky: %.3f%s", known, build->sky_dome_image ? " (the sky dome's mean)" : "");
+	return known;
+}
+
+/* an added layer's drawn value (0..1, this engine's square-root frame) for
+its light. The frame holds the square root of the light, and blending adds
+there: over a background of light a, drawn value x makes (sqrt a + x)^2 -
+a light of 2 x sqrt a + x^2 added, not x^2. Halo 3 adds in linear light,
+so a dim added layer (the matchmaking Earth's oceans, 0.03) came out many
+times too bright: a white disc. The value whose sum is right over the
+sky's light b (sky_background_light): sqrt(b + light) - sqrt(b) */
+H3_ALIGN static float additive_drawn(struct build *build, float light)
+{
+	float b = sky_background_light(build), v;
+
+	if (light <= 0.0f)
+		return 0.0f;
+	v = sqrtf(b + light) - sqrtf(b);
+	/* (returned as light: bitmap_product_write draws its square root) */
+	return v * v;
+}
+
 H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 {
+	boolean additive_rule = menu_rule(build, "HALO_H3_ADDITIVE_FRAME");
 	struct bitmap const *base = &build->bitmaps[b->sources[0]], *detail = b->sources[1] != NONE ? &build->bitmaps[b->sources[1]] : NULL;
 	struct bitmap const *detail2 = b->sources[2] != NONE ? &build->bitmaps[b->sources[2]] : NULL;
 	unsigned long w = base->made_width, h = base->made_height, x, y;
@@ -10450,15 +10638,23 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 				times the intensity; added) */
 				for (k = 0; k < 3; k++)
 					o[k] = (c[0] * b->product_tint[k] + c[1] * b->channel_tints[0][k] + c[2] * b->channel_tints[1][k]) * sky_exposure_of(build);
+				if (additive_rule)
+					for (k = 0; k < 3; k++)
+						o[k] = additive_drawn(build, o[k]);
 				o[3] = 1.0f;
 				break;
 			case 102:
 				/* (multilayer_additive: Halo 3 adds its illumination map's layers
 				at depths through the surface, each the map to its layer contrast,
 				darker the deeper - one layer here, the map to the contrast
-				(source_scales[2]) times the colour and intensity) */
+				(source_scales[2]) times the colour and intensity. Drawn over
+				the sky (no depth written): at the sky's exposure, and added in
+				this engine's square-root frame - additive_drawn) */
 				for (k = 0; k < 3; k++)
 					o[k] = powf(c[k] > 0.0f ? c[k] : 0.0f, b->source_scales[2]) * b->product_tint[k];
+				if (additive_rule)
+					for (k = 0; k < 3; k++)
+						o[k] = additive_drawn(build, o[k] * sky_exposure_of(build));
 				o[3] = 1.0f;
 				break;
 			case 100:
@@ -10505,6 +10701,18 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 			}
 			rgba[4 * (y * w + x) + 3] = (unsigned char)(o[3] < 0.0f ? 0.0f : o[3] > 1.0f ? 255.0f : o[3] * 255.0f + 0.5f);
 		}
+	}
+	if (getenv("HALO_H3_DEBUG") && b->product_option >= 100)
+	{
+		double sum[4] = { 0, 0, 0, 0 };
+		unsigned long i, n = w * h;
+
+		for (i = 0; i < n; i++)
+			for (int k = 0; k < 4; k++)
+				sum[k] += rgba[4 * i + k];
+		platform_log("h3 level: product %s option %d: %lux%lu, drawn mean %.3f %.3f %.3f a %.3f (tint %.2f, contrast %.2f)", b->path,
+			(int)b->product_option, w, h, sum[0] / n / 255.0, sum[1] / n / 255.0, sum[2] / n / 255.0, sum[3] / n / 255.0, b->product_tint[0],
+			b->source_scales[2]);
 	}
 	if (b->hazed)
 	{
@@ -11242,8 +11450,10 @@ H3_ALIGN static void prop_shaders_ask(struct build *build, long model)
 	if (h3_cache_tag_get(build->cache, model, &r) &&
 		h3_cache_block(build->cache, r.address + H3_MODE_MATERIALS, 0x24, &material_count, &materials))
 	{
+		shader_asked_by_prop = TRUE;
 		for (k = 0; k < material_count; k++)
 			shader_index(build, h3_cache_reference(build->cache, materials + 0x24 * k));
+		shader_asked_by_prop = FALSE;
 	}
 }
 
@@ -11497,8 +11707,11 @@ H3_ALIGN static boolean prop_model(struct build *build, struct prop *prop, float
 		disc over the hologram - it hid the whole globe, even dimmed. Left
 		out: a STAND-IN. HALO_H3_EARTH_CORE=1: drawn) */
 		if (shaders[i] != NONE && build->menu_level && !strcmp(tag_short_name(build->shaders[shaders[i]].path), "earth_core") &&
-			env_float("HALO_H3_EARTH_CORE", 0.0f) == 0.0f)
+			env_float("HALO_H3_EARTH_CORE", 1.0f) == 0.0f)
 			shaders[i] = NONE;
+		if (shaders[i] == NONE && getenv("HALO_H3_PROP_LOG"))
+			platform_log("h3 level: prop %s: material %ld %s: no shader", prop->name, i,
+				h3_cache_tag_name(cache, h3_cache_reference(cache, materials + 0x24 * i)));
 		if (prop->equipment_kind && getenv("HALO_H3_PROP_LOG"))
 			platform_log("h3 level: equipment prop %s: material %ld %s -> shader %d", prop->name, i,
 				h3_cache_tag_name(cache, h3_cache_reference(cache, materials + 0x24 * i)), (int)shaders[i]);
@@ -11516,11 +11729,24 @@ theirs, found by a first pass) */
 		long before = build->result->model_vertices;
 
 		if (!section_read(build, &prop->geometry, i, &s))
+		{
+			if (getenv("HALO_H3_PROP_LOG"))
+				platform_log("h3 level: prop %s: mesh %ld not read", prop->name, i);
 			continue;
+		}
 		if (model_make(build, &s, scale, &mesh, 0.0f))
 		{
 			uv_scale = mesh.scale > uv_scale ? mesh.scale : uv_scale;
 			model_free(&mesh);
+		}
+		else if (getenv("HALO_H3_PROP_LOG"))
+		{
+			long p2;
+
+			platform_log("h3 level: prop %s: mesh %ld refused: %ld vertices, %ld parts", prop->name, i, s.vertex_count, (long)s.part_count);
+			for (p2 = 0; p2 < s.part_count && p2 < 8; p2++)
+				platform_log("h3 level:   part %ld material %d shader %d", p2, (int)s.parts[p2].material,
+					s.parts[p2].material >= 0 && s.parts[p2].material < build->material_count ? (int)build->material_shader[s.parts[p2].material] : -9);
 		}
 		build->result->model_vertices = before;
 		section_free(&s);
@@ -14530,6 +14756,10 @@ of Halo 3's angles, which instance_angles gives back) */
 		{
 			if (prop_model(build, &build->props[key->prop], scale, &build->models[build->model_count], key))
 				key->model = build->model_count++;
+			else
+				platform_log("h3 level: prop %s: no model made (its geometry %s, %ld meshes)", build->props[key->prop].name,
+					build->props[key->prop].geometry_open ? "read" : "not read",
+					build->props[key->prop].geometry_open ? (long)build->props[key->prop].geometry.mesh_count : -1L);
 			if (build->props[key->prop].equipment_kind && getenv("HALO_H3_PROP_LOG"))
 				platform_log("h3 level: equipment prop %s (role %d): %s, %ld meshes, %ld parts, radius %.2f", build->props[key->prop].name,
 					(int)build->props[key->prop].equipment_role, key->model != NONE ? "model made" : "NO MODEL",
@@ -14867,7 +15097,7 @@ of Halo 3's angles, which instance_angles gives back) */
 		{
 			struct collision_bsp const *c = key_collision(build, &build->keys[i]);
 
-			if (build->keys[i].definition < 0)
+			if (build->keys[i].definition < 0 && getenv("HALO_H3_KEY_LOG")[0] != '2')
 				continue;
 			platform_log("h3 key %ld: definition %d scale %ld uses %ld slot %ld model %ld outside %d collision %ld nodes %ld surfaces centre %.1f %.1f %.1f radius %.1f",
 				i, build->keys[i].definition, build->keys[i].scale, build->keys[i].uses, build->keys[i].slot, build->keys[i].model,
@@ -18672,6 +18902,14 @@ H3_ALIGN boolean h3_level_direct_prepare(char const *maps_directory, char const 
 	char source[512], shared[512];
 	unsigned char *h = direct.header;
 
+	/* (Halo 3's ground is seen at a slant - the main menu's desert was a
+	blur a few metres off: anisotropic filtering 16 unless the player chose
+	display.anisotropic_filtering, d3d8_gl.c. HALO_H3_ANISOTROPY=n: n) */
+	{
+		extern int halo_anisotropy_default;
+
+		halo_anisotropy_default = (int)env_float("HALO_H3_ANISOTROPY", 16.0f);
+	}
 	if (!h2_level_name_plain(name) || strlen(name) >= sizeof(direct.name))
 	{
 		snprintf(why, (size_t)why_size, "its name is not a plain file name");

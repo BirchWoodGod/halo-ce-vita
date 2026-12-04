@@ -4227,16 +4227,26 @@ and 3D textures never get it: the game looks things up in them by direction
 nothing, and Mesa's llvmpipe drew such lookups black with it (walls seen at
 a slant on the Custom Edition and HaloMD maps, whose normalization cube map
 has mip levels). */
+/* (a mode's own default when display.anisotropic_filtering is not chosen:
+Halo 3 mode sets 16 - its terrain is seen at a slant - h3_level.c; the
+variable is h3_frame.c's, as halo_h3_frame_pass is) */
+extern int halo_anisotropy_default;
+
 static DWORD forced_anisotropy(void)
 {
 	static unsigned long read_at = (unsigned long)-1;
+	static int read_default = -1;
 	static DWORD level;
 
-	if (read_at != config_changes())
+	if (read_at != config_changes() || read_default != halo_anisotropy_default)
 	{
 		long value = config_integer("display.anisotropic_filtering");
 		/* (as an integer: the loaded GL functions have no glGetFloatv) */
 		GLint maximum = 0;
+
+		read_default = halo_anisotropy_default;
+		if (!value && halo_anisotropy_default && !config_chosen("display.anisotropic_filtering"))
+			value = halo_anisotropy_default;
 
 		read_at = config_changes();
 		level = value >= 16 ? 16 : value >= 8 ? 8 : value >= 4 ? 4 : value >= 2 ? 2 : 0;
@@ -9068,6 +9078,12 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"		c = max(c, vec3(0.0));\n"
 		"		if (display.x > 0.0) c = pow(c, vec3(display.x));\n"
 		"		else c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));\n"
+		/* (the encoded picture dithered by a triangular half step of the 8-bit
+		screen: a smooth sky - the main menu's - showed its steps as bands) */
+		"		vec2 p = gl_FragCoord.xy;\n"
+		"		float n1 = fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453);\n"
+		"		float n2 = fract(sin(dot(p + 17.0, vec2(39.3468, 11.135))) * 24634.6345);\n"
+		"		c += (n1 + n2 - 1.0) / 255.0;\n"
 		"	}\n"
 		"	color = vec4(c, 1.0);\n"
 		"}\n";
