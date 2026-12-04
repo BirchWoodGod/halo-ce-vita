@@ -44,6 +44,10 @@ player-physics biped wading is slowed by its depth over its standing height
 #include "objects/object_definitions.h"
 #include "physics/physics_definitions.h"
 #include "game/players.h"
+#include "units/units.h"
+#include "units/unit_definitions.h"
+#include "cache/cache_files.h"
+#include "effects/material_effect_definitions.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -401,9 +405,12 @@ void h3_water_update(
 	struct object_datum *object;
 	static float sink = -1.0f;
 
-	/* (a test's: HALO_H3_WATER_PLACE="tick:x:y:z:yaw" - at that tick the
-	first local player's unit, or the vehicle it is in, put there facing yaw
-	degrees, at rest; HALO_H3_WATER=0 too, for a run without water) */
+	/* (a test's: HALO_H3_WATER_PLACE="tick:x:y:z:yaw[:vehicle[:speed]];..."
+	- at that tick the first local player's unit, or the vehicle it is in,
+	put there facing yaw degrees, at rest (or sent off forward at speed
+	world units a second); with a vehicle's name, the player first put in
+	the nearest such vehicle's driver's seat; HALO_H3_WATER=0 too, for a run
+	without water) */
 	{
 		char const *place = getenv("HALO_H3_WATER_PLACE");
 		long tick;
@@ -412,10 +419,43 @@ void h3_water_update(
 		/* (several: "tick:x:y:z:yaw;tick:...") */
 		for (; place && halo3_mode_active(); place = strchr(place, ';') ? strchr(place, ';') + 1 : NULL)
 		{
-		if (sscanf(place, "%ld:%f:%f:%f:%f", &tick, &x, &y, &z, &yaw) == 5 && game_time_get() == tick)
+		char vehicle_name[32];
+		float speed = 0.0f;
+		int fields = sscanf(place, "%ld:%f:%f:%f:%f:%31[a-z_]:%f", &tick, &x, &y, &z, &yaw, vehicle_name, &speed);
+
+		if (fields >= 5 && game_time_get() == tick)
 		{
 			long unit = player_control_get_unit_index(0);
 			int depth = 0;
+
+			/* (a sixth field: the vehicle nearest the player whose tag's name
+			has it, the player put in its driver's seat, it placed) */
+			if (fields >= 6 && unit != NONE && object_get(unit)->object.parent_object_index == NONE)
+			{
+				struct object_iterator vehicles;
+				long nearest = NONE;
+				real nearest_distance = 0.0f;
+				short seat;
+
+				object_iterator_new(&vehicles, _object_mask_vehicle, 0);
+				while (object_iterator_next(&vehicles))
+				{
+					real distance = distance_squared3d(&object_get(unit)->object.position, &object_get(vehicles.index)->object.position);
+
+					if (!strstr(tag_get_name(object_get(vehicles.index)->definition_index), vehicle_name))
+						continue;
+					if (nearest == NONE || distance < nearest_distance)
+						nearest = vehicles.index, nearest_distance = distance;
+				}
+				for (seat = 0; nearest != NONE && seat < unit_definition_get(object_get(nearest)->definition_index)->unit.seats.count; seat++)
+				{
+					if (unit_seat_is_driver(nearest, seat) && unit_enter_seat(unit, nearest, seat))
+					{
+						platform_log("h3 water: the player drives %s", tag_get_name(object_get(nearest)->definition_index));
+						break;
+					}
+				}
+			}
 
 			while (unit != NONE && depth++ < 4 && object_get(unit)->object.parent_object_index != NONE)
 				unit = object_get(unit)->object.parent_object_index;
@@ -431,10 +471,16 @@ void h3_water_update(
 				placed->object.translational_velocity.i = placed->object.translational_velocity.j =
 					placed->object.translational_velocity.k = 0.0f;
 				placed->object.angular_velocity.i = placed->object.angular_velocity.j = placed->object.angular_velocity.k = 0.0f;
+				/* (a seventh: sent off forward at that many world units a second) */
+				if (fields == 7)
+				{
+					placed->object.translational_velocity.i = forward.i * speed / 30.0f;
+					placed->object.translational_velocity.j = forward.j * speed / 30.0f;
+				}
 				/* (awake: it falls and floats at once, no input needed) */
 				SET_FLAG(placed->object.flags, _object_at_rest_bit, FALSE);
 				h2_object_sleep_wake(unit);
-				platform_log("h3 water: placed %s at %.2f %.2f %.2f yaw %.0f", tag_get_name(placed->definition_index), x, y, z, yaw);
+				platform_log("h3 water: placed %s at %.2f %.2f %.2f yaw %.0f speed %.1f", tag_get_name(placed->definition_index), x, y, z, yaw, speed);
 			}
 		}
 		}
@@ -473,16 +519,63 @@ void h3_water_update(
 				biped->object.translational_velocity.k = -sink / 30.0f;
 		}
 	}
-	if (!h3_water_logging() || game_time_get() % 10 != 0)
+	/* (every 10 ticks; a projectile every 2) */
+	/* (a projectile's "under the water" is the water's depth where it is:
+	the media hits only toggle it, and a grenade that skips off the surface
+	and comes down again had it backwards - air gravity under the water) */
+	if (h3_water_enabled())
+	{
+		object_iterator_new(&iterator, _object_mask_projectile, 0);
+		while ((object = object_iterator_next(&iterator)) != NULL)
+		{
+			float at[3], depth;
+
+			at[0] = object->object.position.x;
+			at[1] = object->object.position.y;
+			at[2] = object->object.position.z;
+			if (object->object.parent_object_index == NONE && h3_water_depth(at, &depth))
+				SET_FLAG(object->object.flags, _object_wholly_under_media_bit, depth > 0.0f);
+		}
+	}
+	if (!h3_water_logging() || game_time_get() % 2 != 0)
 		return;
+	/* (once: the level's material effects' water slot - material 28,
+	_material_water, the slot material_effects.c gives a contact under the
+	water - its effect and sound, event by event) */
+	if (game_time_get() == 30)
+	{
+		struct tag_iterator tags;
+		long tag_index;
+
+		tag_iterator_new(&tags, MATERIAL_EFFECTS_TAG);
+		while ((tag_index = tag_iterator_next(&tags)) != NONE)
+		{
+			struct material_effects_definition const *definition = material_effects_definition_get(tag_index);
+			short e;
+
+			for (e = 0; e < definition->effects.count; e++)
+			{
+				struct material_effect const *effect = TAG_BLOCK_GET_ELEMENT(&definition->effects, e, struct material_effect);
+				struct material_effect_material const *water = effect->materials.count > 28 ?
+					TAG_BLOCK_GET_ELEMENT(&effect->materials, 28, struct material_effect_material) : NULL;
+
+				platform_log("h3 water: material effects %s event %d: %ld materials, water effect %s sound %s", tag_get_name(tag_index), (int)e,
+					(long)effect->materials.count, water && water->effect.index != NONE ? tag_get_name(water->effect.index) : "none",
+					water && water->sound.index != NONE ? tag_get_name(water->sound.index) : "none");
+			}
+		}
+	}
 	object_iterator_new(&iterator, _object_mask_vehicle | _object_mask_biped | _object_mask_projectile | _object_mask_item, 0);
 	while ((object = object_iterator_next(&iterator)) != NULL)
 	{
 		float at[3], depth;
 		char const *name;
 
-		if (object->object.parent_object_index != NONE)
+		if (object->object.parent_object_index != NONE ||
+			(object->object.type != _object_type_projectile && game_time_get() % 10 != 0))
+		{
 			continue;
+		}
 		at[0] = object->object.position.x;
 		at[1] = object->object.position.y;
 		at[2] = object->object.position.z;
