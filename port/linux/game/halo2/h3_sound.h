@@ -18,6 +18,14 @@ void h3_sounds_map_loaded(
 	char const *map_name);
 void h3_sounds_unloaded(void);
 
+/* (the main menu's level) the stand-ins that carry Halo 3's main menu
+music - its track's in, then its loop (h3_menu.c plays them in turn) - and
+a stand-in's Halo 3 sound's seconds (0: not one) */
+#define H3_MENU_MUSIC_IN "sound\\sfx\\weapons\\pistol\\fire"
+#define H3_MENU_MUSIC_LOOP "sound\\sfx\\weapons\\assault rifle\\fire"
+float h3_sound_stand_in_seconds(
+	char const *stand_in);
+
 /* whether a permutation is one of Halo 3's (made by h3_sound.c) */
 boolean h3_sound_permutation(
 	struct sound_permutation const *permutation);

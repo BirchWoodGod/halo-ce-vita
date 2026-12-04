@@ -48,6 +48,7 @@ this front end alone, never to this engine's menus or its Guide).
 #include "cseries.h"
 #include "h3_cache.h"
 #include "h3_level.h"
+#include "h3_sound.h"
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "input/input.h"
@@ -2176,6 +2177,56 @@ static void sound_play(char const *name)
 		platform_log("h3 menu: %s not in the level (no sound)", name);
 }
 
+/* the main menu's music (main_menu_music: its track's in, then its loop
+again and again - h3_sound.c gives two stand-ins of the level those sounds),
+from the front end's first update; the level's sounds stop with the level.
+HALO_H3_MENU_MUSIC=0: none */
+static void music_update(unsigned long now)
+{
+	static unsigned long next;
+	static int state = -1;   /* -1 not started, 0 in playing, 1 loop playing, 2 none */
+	float seconds;
+	long tag;
+
+	if (state == -1)
+	{
+		state = getenv("HALO_H3_MENU_MUSIC") && !atoi(getenv("HALO_H3_MENU_MUSIC")) ? 2 : 0;
+		if (state == 2)
+			return;
+		seconds = h3_sound_stand_in_seconds(H3_MENU_MUSIC_IN);
+		tag = tag_loaded(SOUND_DEFINITION_TAG, H3_MENU_MUSIC_IN);
+		if (seconds <= 0.0f || tag == NONE)
+		{
+			/* (no in: the loop at once) */
+			next = now;
+			platform_log("h3 menu: music: no in (%.1f s)", seconds);
+			return;
+		}
+		scripted_sound_new(tag, NONE, 1.0f);
+		next = now + (unsigned long)(seconds * 1000.0f);
+		platform_log("h3 menu: music: in, %.1f s", seconds);
+		return;
+	}
+	if (state == 2 || (long)(now - next) < 0)
+		return;
+	seconds = h3_sound_stand_in_seconds(H3_MENU_MUSIC_LOOP);
+	tag = tag_loaded(SOUND_DEFINITION_TAG, H3_MENU_MUSIC_LOOP);
+	if (seconds < 1.0f || tag == NONE)
+	{
+		platform_log("h3 menu: music: no loop (%.1f s)", seconds);
+		state = 2;
+		return;
+	}
+	scripted_sound_new(tag, NONE, 1.0f);
+	if (state == 0)
+		platform_log("h3 menu: music: loop, %.1f s", seconds);
+	state = 1;
+	next += (unsigned long)(seconds * 1000.0f);
+	/* (fell behind - a long stall: from now) */
+	if ((long)(now - next) > 0)
+		next = now + (unsigned long)(seconds * 1000.0f);
+}
+
 /* ---------- private code: the controller */
 
 static short test_press(void)
@@ -2375,6 +2426,7 @@ void h3_menu_update(void)
 	h3m_load();
 	if (!h3m.loaded)
 		return;
+	music_update(now);
 	screen = h3m.stack[h3m.depth - 1];
 	if (screen == _h3m_screen_main)
 	{
