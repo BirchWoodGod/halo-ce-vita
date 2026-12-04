@@ -97,6 +97,10 @@ boolean h3_menu_wanted(void);
 void h3_menu_declined_reset(void);
 short h3_outside_objects_find(long *result, short maximum, boolean (*unmarked)(long object_index), boolean (*mark)(long object_index));
 boolean halo3_mode_active(void);
+/* (h3_menu_scene.c: the scene's life - its explosions, banshees and cruisers) */
+void h3_menu_scene_update(void);
+void h3_menu_scene_read(struct h3_cache *cache);
+short h3_menu_camera_track(float *frame);
 
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 
@@ -2555,6 +2559,7 @@ static void h3m_load(void)
 	}
 	named_string(cache, &h3m.screens[_h3m_screen_settings_button], "button_layout_standard", h3m.settings_layouts[0], 48);
 	named_string(cache, &h3m.screens[_h3m_screen_settings_stick], "joystick_layout_standard", h3m.settings_layouts[1], 48);
+	h3_menu_scene_read(cache);
 	raw_close(&raw);
 	h3_cache_close(cache);
 	for (k = 0; k < (long)NUMBEROF(h3m_missions); k++)
@@ -4553,6 +4558,8 @@ void h3_menu_update(void)
 	actors_update(scene_of_stack());
 	/* (the lobby's characters' idles played: h3_menu_characters.c) */
 	h3_menu_characters_update(now, scene_of_stack());
+	/* (the scene's life: h3_menu_scene.c) */
+	h3_menu_scene_update();
 	/* (the scenario's global screen effect, on the whole front end: the scnr's own "global screen
 	effect" ignores falloff and time, so Halo 3 draws its menu scene through it always - its main
 	menu and lobbies desaturated and filtered blue (the reference lobby capture; the Mythic main

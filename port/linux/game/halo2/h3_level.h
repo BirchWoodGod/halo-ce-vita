@@ -150,6 +150,14 @@ read) the range of the tag cache a made level's BSP already lies in - served
 from there when the loader reads it -: FALSE if none */
 boolean h3_level_direct_in_place_range(unsigned char **first, unsigned char **end);
 
+/* the main menu's sky explosions (fx_explosion_*: their channels flash by functions of time the
+make cannot play): how many maps flash, each one's bitmap tag path, and its texels at a time - its
+format's bytes with their mips (the caller frees) -, FALSE when unchanged since last made */
+long h3_level_menu_flash_count(void);
+char const *h3_level_menu_flash_path(long index);
+boolean h3_level_menu_flash_bytes(long index, float seconds, boolean force, unsigned char **bytes, unsigned long *size,
+	unsigned long *width, unsigned long *height, unsigned short *format, float *brightest);
+
 /* (h3vita) the level's image codecs, for the maps h3_spartan.c makes of a
 Halo 3 model's (the sandbox's weapons, vehicles and arms): an RGBA image
 with power-of-two sides encoded with its mips - DXT5 if any texel is not

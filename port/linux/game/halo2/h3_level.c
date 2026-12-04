@@ -414,6 +414,7 @@ struct bitmap
 	boolean product;             /* a render method's albedo made one map (bitmap_product_write): sources base, detail, detail 2; source_scales their scales over the base's; product_option its albedo option */
 	short product_option;
 	float channel_tints[2][3];   /* (product option 103, 3-channel self-illumination: channels b and c; a in product_tint) */
+	short flash;                 /* (product option 103 on the main menu: its h3_menu_flashes record + 1 - made again as it flashes) */
 	float product_tint[3];       /* (product options 100, 101: a halogram's self-illumination) its colour times its intensity */
 	boolean sky_illum;           /* (ODST) a sky layer drawn by its self-illumination alone: held, then its light times illum_gain through the sky's atmosphere at the sky's exposure (sky_haze_write) */
 	boolean sky_lit;             /* (ODST) a blended sky layer's albedo made one map: held, then lit by the sky atmosphere's sun (sky_haze_write) */
@@ -2516,11 +2517,10 @@ Xbox textures are, its mips 2x2 averaged - not DXT. A sky's smooth layers
 colour a 4x4 block, and moved from the bake's exposure to the frame's they
 showed hard bands and blocky steps. On the desktop (4 bytes a texel), the
 main menu's rule (menu_rule: HALO_H3_SKY_ARGB); else image_encode's DXT */
-H3_ALIGN static boolean image_encode_sky(struct build const *build, unsigned char *rgba, unsigned long w, unsigned long h,
+H3_ALIGN static boolean image_encode_argb(unsigned char *rgba, unsigned long w, unsigned long h,
 	unsigned char **out, unsigned long *out_size, unsigned short *format, unsigned short *mipmaps)
 {
-#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
-	if (menu_rule(build, "HALO_H3_SKY_ARGB") && w >= 4 && h >= 4 && !(w & (w - 1)) && !(h & (h - 1)))
+	if (w >= 4 && h >= 4 && !(w & (w - 1)) && !(h & (h - 1)))
 	{
 		unsigned long total = 0, at = 0, mw, mh, x, y;
 		unsigned short levels = 0;
@@ -2578,6 +2578,15 @@ H3_ALIGN static boolean image_encode_sky(struct build const *build, unsigned cha
 			platform_log("h3 level: a sky image %lux%lu made A8R8G8B8 (%lu bytes)", w, h, total);
 		return TRUE;
 	}
+	return FALSE;
+}
+
+H3_ALIGN static boolean image_encode_sky(struct build const *build, unsigned char *rgba, unsigned long w, unsigned long h,
+	unsigned char **out, unsigned long *out_size, unsigned short *format, unsigned short *mipmaps)
+{
+#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+	if (menu_rule(build, "HALO_H3_SKY_ARGB") && image_encode_argb(rgba, w, h, out, out_size, format, mipmaps))
+		return TRUE;
 #endif
 	return image_encode(rgba, w, h, out, out_size, format, mipmaps);
 }
@@ -2946,6 +2955,134 @@ H3_ALIGN static boolean shader_animated_most(struct build *build, unsigned long 
 		}
 	}
 	return found;
+}
+
+/* The main menu's sky explosions flash: each fx_explosion_* material's channels' alphas (and its
+intensity) are functions of time - a curve of straight pieces over a period of 40 seconds: dark,
+a burst in a thirtieth of a second, then a fade over a quarter to six seconds, each material at
+its own moment. The function's bytes (big-endian as the 360 stores them): its type at 0 (8, a
+curve), its range at 4 and 8, its pieces' count at 0x20, a piece 16 bytes from 0x24: its kind at
+0 (4: a line), the end of its span at 4, the line's slope and offset at 8 and 12 (the value a x +
+b, of the range). The level's bake cannot play them, so each such product's source texels and
+curves are kept here, past the make, and h3_menu_scene.c makes the map again as it changes
+(h3_level_menu_flash_bytes). */
+enum { H3_MENU_FLASHES = 8, H3_MENU_CURVE_PIECES = 8 };
+struct h3_menu_curve
+{
+	boolean present;
+	float period, low, high;
+	short count;
+	float end[H3_MENU_CURVE_PIECES], slope[H3_MENU_CURVE_PIECES], offset[H3_MENU_CURVE_PIECES];
+};
+static struct h3_menu_flash
+{
+	char path[128];
+	unsigned long w, h;
+	unsigned char *source;       /* (w x h texels: the illumination map's red, green, blue) */
+	float colour[3][3];          /* (a channel's colour times the intensity's constant and the scale) */
+	float alpha[3], intensity;   /* (the constants, where no function drives them) */
+	struct h3_menu_curve alpha_curve[3], intensity_curve;
+	float exposure, background;  /* (the sky's exposure; the sky's light the layer is added over, < 0: none) */
+	float extinction[3];         /* (its light through the sky's atmosphere: sky_haze_write's) */
+	boolean argb;                /* (made A8R8G8B8, else DXT) */
+	float made[3][3];
+	boolean made_once;
+} h3_menu_flashes[H3_MENU_FLASHES];
+static long h3_menu_flash_count;
+
+H3_ALIGN static float h3_menu_curve_at(struct h3_menu_curve const *c, float seconds, float constant)
+{
+	float phase, value = 0.0f;
+	short k;
+
+	if (!c->present || c->period <= 0.0f)
+		return constant;
+	phase = fmodf(seconds, c->period) / c->period;
+	for (k = 0; k < c->count; k++)
+	{
+		if (phase <= c->end[k] || k == c->count - 1)
+		{
+			value = c->slope[k] * phase + c->offset[k];
+			break;
+		}
+	}
+	value = value < 0.0f ? 0.0f : value > 1.0f ? 1.0f : value;
+	return c->low + value * (c->high - c->low);
+}
+
+/* a render method's parameter's function, a curve of lines over a period (shader_animated_most's
+walk): FALSE when none drives it or it is not such a curve */
+H3_ALIGN static boolean shader_function_curve(struct build *build, unsigned long postprocess, long template_tag, char const *wanted,
+	struct h3_menu_curve *curve)
+{
+	struct h3_cache *cache = build->cache;
+	struct h3_cache_tag template_info;
+	long name_count, function_count, route_count, i;
+	unsigned long names, functions, routes;
+
+	memset(curve, 0, sizeof(*curve));
+	if (!h3_cache_tag_get(cache, template_tag, &template_info) ||
+		!h3_cache_block(cache, template_info.address + 0x48, 4, &name_count, &names) ||
+		!h3_cache_block(cache, postprocess + 0x5C, 0x24, &function_count, &functions) ||
+		!h3_cache_block(cache, postprocess + 0x50, 4, &route_count, &routes))
+	{
+		return FALSE;
+	}
+	for (i = 0; i < function_count; i++)
+	{
+		unsigned char e[0x24], d[0x24 + 16 * H3_MENU_CURVE_PIECES];
+		unsigned long size = 0, at = 0, pieces;
+		long r, parameter = NONE;
+		short k;
+
+		if (!h3_cache_read(cache, functions + 0x24 * i, sizeof(e), e) ||
+			!h3_cache_data(cache, functions + 0x24 * i + 0x10, &size, &at) || size < 0x24 + 16 || size > sizeof(d) ||
+			!h3_cache_read(cache, at, size, d))
+		{
+			continue;
+		}
+		for (r = 0; r < route_count && parameter == NONE; r++)
+		{
+			unsigned char route[4];
+
+			if (h3_cache_read(cache, routes + 4 * r, 4, route) && route[2] == i)
+				parameter = route[3];
+		}
+		if (parameter == NONE || parameter >= name_count ||
+			strcmp(h3_cache_string(cache, h3_cache_read32(cache, names + 4 * parameter)), wanted))
+		{
+			continue;
+		}
+		pieces = (unsigned long)d[0x20] << 24 | (unsigned long)d[0x21] << 16 | (unsigned long)d[0x22] << 8 | d[0x23];
+		if (d[0] != 8 || pieces < 1 || pieces > H3_MENU_CURVE_PIECES || 0x24 + 16 * pieces > size)
+		{
+			platform_log("h3 level: %s's function is not a curve of lines (type %d, %lu pieces): held", wanted, (int)d[0], pieces);
+			continue;
+		}
+#define H3_BE_FLOAT(p, out) do { union { unsigned long u; float f; } v_; v_.u = (unsigned long)(p)[0] << 24 | (unsigned long)(p)[1] << 16 | \
+	(unsigned long)(p)[2] << 8 | (p)[3]; (out) = v_.f; } while (0)
+		H3_BE_FLOAT(d + 4, curve->low);
+		H3_BE_FLOAT(d + 8, curve->high);
+		curve->period = readf(e + 0xC);
+		curve->count = (short)pieces;
+		for (k = 0; k < curve->count; k++)
+		{
+			unsigned char const *piece = d + 0x24 + 16 * k;
+
+			H3_BE_FLOAT(piece + 4, curve->end[k]);
+			H3_BE_FLOAT(piece + 8, curve->slope[k]);
+			H3_BE_FLOAT(piece + 12, curve->offset[k]);
+			if (piece[0] != 4)
+			{
+				/* (not a line: its offset held) */
+				curve->slope[k] = 0.0f;
+			}
+		}
+#undef H3_BE_FLOAT
+		curve->present = curve->period > 0.0f;
+		return curve->present;
+	}
+	return FALSE;
 }
 
 /* a render method template's option in a category (its name's numbers:
@@ -3846,6 +3983,54 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 						build->bitmaps[product].channel_tints[j - 1][c] = v;
 				}
 			}
+			/* (the main menu's: flashed as its functions say - the make's map black, its record kept for
+			h3_menu_scene.c to make it again as it changes. HALO_H3_EXPLOSIONS=0: held, as before) */
+			if (build->menu_level && env_float("HALO_H3_EXPLOSIONS", 1.0f) != 0.0f)
+			{
+				/* (its record: the one of its name from a make before - the records outlive the makes -, else a new one) */
+				struct h3_menu_flash *flash;
+				boolean any = FALSE;
+				char flash_path[128];
+				long slot;
+
+				snprintf(flash_path, sizeof(flash_path), "h3\\bitmaps\\%s flash", name);
+				for (slot = 0; slot < h3_menu_flash_count && strcmp(h3_menu_flashes[slot].path, flash_path); slot++)
+					;
+				if (slot >= H3_MENU_FLASHES)
+					goto flash_done;
+				flash = &h3_menu_flashes[slot];
+				if (slot < h3_menu_flash_count && flash->source)
+					free(flash->source);
+				memset(flash, 0, sizeof(*flash));
+				flash->extinction[0] = flash->extinction[1] = flash->extinction[2] = 1.0f;
+				for (j = 0; j < 3; j++)
+				{
+					float held[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+					shader_constant(build, postprocess, template_tag, names[j], held);
+					flash->alpha[j] = held[3];
+					for (c = 0; c < 3; c++)
+						flash->colour[j][c] = held[c] * exposure;
+					any |= shader_function_curve(build, postprocess, template_tag, names[j], &flash->alpha_curve[j]);
+				}
+				flash->intensity = intensity[0];
+				shader_function_curve(build, postprocess, template_tag, "self_illum_intensity", &flash->intensity_curve);
+				if (any)
+				{
+					snprintf(flash->path, sizeof(flash->path), "%s", flash_path);
+					if (slot == h3_menu_flash_count)
+						h3_menu_flash_count++;
+					snprintf(build->bitmaps[product].path, sizeof(build->bitmaps[product].path), "%s", flash->path);
+					build->bitmaps[product].flash = (short)(slot + 1);
+					for (j = 0; j < 3; j++)
+						platform_log("h3 level: %s: channel %c flashes: colour %.2f %.2f %.2f, alpha %.1f..%.1f over %.0f s, %d pieces, the burst at %.1f s%s",
+							name, 'a' + j, flash->colour[j][0], flash->colour[j][1], flash->colour[j][2], flash->alpha_curve[j].low,
+							flash->alpha_curve[j].high, flash->alpha_curve[j].period, (int)flash->alpha_curve[j].count,
+							flash->alpha_curve[j].present ? flash->alpha_curve[j].end[0] * flash->alpha_curve[j].period : -1.0f,
+							flash->intensity_curve.present ? " (its intensity a function too)" : "");
+				}
+			}
+flash_done:
 			s = &build->shaders[build->shader_count];
 			s->bitmap = product;
 			base_tag = illum_tag;
@@ -10139,7 +10324,14 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 			extinction[1], extinction[2], inscatter[0], inscatter[1], inscatter[2], b->haze_sum[6],
 			b->cloud ? b->haze_coloured ? ", a cloud by its vertices' colours" : ", a cloud brightened" : "");
 		n = (unsigned long)b->made_width * b->made_height;
-		if (b->sky_illum)
+		if (b->flash > 0 && b->flash <= h3_menu_flash_count)
+		{
+			/* (the main menu's flashing explosion: the make's map stays black - an added layer takes
+			no inscatter -, its light through the atmosphere kept for when it is made again) */
+			for (k = 0; k < 3; k++)
+				h3_menu_flashes[b->flash - 1].extinction[k] = extinction[k];
+		}
+		else if (b->sky_illum)
 		{
 			/* (ODST: a self-illuminated sky layer - its light through the sky's
 			atmosphere at the sky's exposure; an added layer takes no inscatter) */
@@ -10335,6 +10527,8 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 		}
 		if (image_encode_sky(build, b->held_rgba, b->made_width, b->made_height, &made, &made_size, &format, &mipmaps))
 		{
+			if (b->flash > 0 && b->flash <= h3_menu_flash_count)
+				h3_menu_flashes[b->flash - 1].argb = format == 11;
 			b->width = b->made_width;
 			b->height = b->made_height;
 			b->format = format;
@@ -11065,6 +11259,28 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 			switch (b->product_option)
 			{
 			case 103:
+				/* (the main menu's flashing one: its source texels kept, the make's map black) */
+				if (b->flash > 0 && b->flash <= h3_menu_flash_count)
+				{
+					struct h3_menu_flash *flash = &h3_menu_flashes[b->flash - 1];
+
+					if (!flash->source && !x && !y)
+					{
+						flash->source = malloc(w * h * 3);
+						flash->w = w;
+						flash->h = h;
+						flash->exposure = sky_exposure_of(build);
+						flash->background = additive_rule ? sky_background_light(build) : -1.0f;
+					}
+					if (flash->source)
+					{
+						for (k = 0; k < 3; k++)
+							flash->source[3 * (y * w + x) + k] = (unsigned char)(c[k] < 0.0f ? 0.0f : c[k] > 1.0f ? 255.0f : c[k] * 255.0f + 0.5f);
+						o[0] = o[1] = o[2] = 0.0f;
+						o[3] = 1.0f;
+						break;
+					}
+				}
 				/* (3-channel self-illumination: the map's red times channel a,
 				green times b, blue times c - each colour times its alpha -,
 				times the intensity; added) */
@@ -11166,8 +11382,10 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 		b->held_rgba = rgba;
 		return;
 	}
-	if ((b->product_option < 100 ? image_encode_sky(build, rgba, w, h, &made, &made_size, &format, &mipmaps) : image_encode(rgba, w, h, &made, &made_size, &format, &mipmaps)))
+	if ((b->product_option < 100 || b->flash ? image_encode_sky(build, rgba, w, h, &made, &made_size, &format, &mipmaps) : image_encode(rgba, w, h, &made, &made_size, &format, &mipmaps)))
 	{
+		if (b->flash > 0 && b->flash <= h3_menu_flash_count)
+			h3_menu_flashes[b->flash - 1].argb = format == 11;
 		b->width = b->made_width = (unsigned short)w;
 		b->height = b->made_height = (unsigned short)h;
 		b->format = format;
@@ -20637,6 +20855,81 @@ boolean h3_level_direct_in_place_range(unsigned char **first, unsigned char **en
 	}
 	pthread_mutex_unlock(&direct.lock);
 	return found;
+}
+
+long h3_level_menu_flash_count(void)
+{
+	return h3_menu_flash_count;
+}
+
+char const *h3_level_menu_flash_path(long index)
+{
+	return index >= 0 && index < h3_menu_flash_count ? h3_menu_flashes[index].path : NULL;
+}
+
+/* a flashing map's texels at a time (its format's bytes with their mips, the caller frees; its
+sides and format): FALSE when it has not changed since it was last made (force: made anyway) */
+H3_ALIGN boolean h3_level_menu_flash_bytes(long index, float seconds, boolean force, unsigned char **bytes, unsigned long *size,
+	unsigned long *width, unsigned long *height, unsigned short *format, float *brightest)
+{
+	struct h3_menu_flash *flash;
+	float tints[3][3], intensity, most = 0.0f, change = 0.0f;
+	unsigned char *rgba;
+	unsigned long i, n;
+	unsigned short mipmaps;
+	int j, c;
+	boolean encoded;
+
+	if (brightest)
+		*brightest = index >= 0 && index < h3_menu_flash_count && !h3_menu_flashes[index].source ? -1.0f : 0.0f;
+	if (index < 0 || index >= h3_menu_flash_count || !h3_menu_flashes[index].source)
+		return FALSE;
+	flash = &h3_menu_flashes[index];
+	intensity = h3_menu_curve_at(&flash->intensity_curve, seconds, flash->intensity);
+	for (j = 0; j < 3; j++)
+	{
+		float alpha = h3_menu_curve_at(&flash->alpha_curve[j], seconds, flash->alpha[j]);
+
+		for (c = 0; c < 3; c++)
+		{
+			tints[j][c] = flash->colour[j][c] * alpha * intensity * flash->exposure * flash->extinction[c];
+			if (tints[j][c] > most)
+				most = tints[j][c];
+			change += fabsf(tints[j][c] - flash->made[j][c]);
+		}
+	}
+	if (brightest)
+		*brightest = most;
+	if (flash->made_once && !force && change <= 0.002f * (most > 0.05f ? most : 0.05f))
+		return FALSE;
+	n = flash->w * flash->h;
+	rgba = malloc(n * 4);
+	if (!rgba)
+		return FALSE;
+	for (i = 0; i < n; i++)
+	{
+		unsigned char const *t = flash->source + 3 * i;
+
+		for (c = 0; c < 3; c++)
+		{
+			float light = (t[0] * tints[0][c] + t[1] * tints[1][c] + t[2] * tints[2][c]) * (1.0f / 255.0f), drawn;
+
+			/* (bitmap_product_write's: added in the square-root frame over the sky's light) */
+			drawn = light <= 0.0f ? 0.0f : flash->background >= 0.0f ? sqrtf(flash->background + light) - sqrtf(flash->background) : sqrtf(light);
+			rgba[4 * i + c] = (unsigned char)(drawn > 1.0f ? 255.0f : drawn * 255.0f + 0.5f);
+		}
+		rgba[4 * i + 3] = 255;
+	}
+	encoded = flash->argb ? image_encode_argb(rgba, flash->w, flash->h, bytes, size, format, &mipmaps) :
+		image_encode(rgba, flash->w, flash->h, bytes, size, format, &mipmaps);
+	free(rgba);
+	if (!encoded)
+		return FALSE;
+	memcpy(flash->made, tints, sizeof(tints));
+	flash->made_once = TRUE;
+	*width = flash->w;
+	*height = flash->h;
+	return TRUE;
 }
 
 boolean h3_level_image_encode(unsigned char *rgba, unsigned long w, unsigned long h, unsigned char **out,
