@@ -337,6 +337,7 @@ struct shader
 	boolean alpha_tested;
 	boolean water;
 	boolean scrolled;
+	float slide_period;          /* (a transparent shader's map sliding along u, a turn each this many seconds; 0 none) */
 	boolean dome;
 	boolean blended;            /* this engine's blended type: base map alpha picks the detail */
 	long ripple;                /* (swat) its ripple map, reflection cube */
@@ -3632,7 +3633,11 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 			shader_constant(build, postprocess, template_tag, "layers_of_4", layers);
 			build->bitmaps[product].source_scales[2] = contrast[0] > 0.1f && contrast[0] < 10.0f ? contrast[0] : 1.0f;
 			for (c = 0; c < 3; c++)
-				build->bitmaps[product].product_tint[c] = colour[c] * intensity[0] * env_float("HALO_H3_HALOGRAM_LAYERS", 1.0f);
+				/* (HALO_H3_EARTH_DIM, 0.35: under the menu's screen effect and its gain the globe was a pale
+					wash; the 360's matchmaking lobby shows it dark navy with bright coasts and grid - a
+					STAND-IN fitted to that reference) */
+					build->bitmaps[product].product_tint[c] = colour[c] * intensity[0] * env_float("HALO_H3_HALOGRAM_LAYERS", 1.0f) *
+						(build->menu_level ? env_float("HALO_H3_EARTH_DIM", 0.35f) : 1.0f);
 			s = &build->shaders[build->shader_count];
 			s->bitmap = product;
 			base_tag = illum_tag;
@@ -4232,6 +4237,83 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 		}
 		if (s->edge_fade)
 			s->blend |= 0x200;
+	}
+	/* (the main menu's sky's alpha-blended solids - the space tether's debris on the cliff, the
+	skyline along the horizon, the cruisers' plates: lit in Halo 3, dark shapes against the storm
+	on the references; this engine's transparent shader draws them unlit - the debris a pale ghost
+	(its map's alpha is not its opacity), the skyline a white strip. Their maps made in the
+	menu's light at the sky's exposure times HALO_H3_MENU_SKY_SOLID (0.6; 0: as before), the
+	debris opaque - a STAND-IN: no atmosphere on them) */
+	if (build->menu_level && s->group == 'schi' && s->blend == 0 && base_tag != NONE && !shader_asked_by_prop &&
+		(!strcmp(name, "tether_debris") || !strcmp(name, "skyline") || !strcmp(name, "cruiser_plate")) &&
+		env_float("HALO_H3_MENU_SKY_SOLID", 0.6f) > 0.0f)
+	{
+		float tint[3] = { 0.83f, 0.70f, 0.55f };
+		long lit;
+		int k;
+
+		for (k = 0; k < 3; k++)
+			tint[k] *= (h3_frame_enabled() ? env_float("HALO_H3_SKY_BAKE", 0.5f) : 1.0f) * env_float("HALO_H3_MENU_SKY_SOLID", 0.6f);
+		bitmap_tint_set(tint, 0.0f);
+		lit = bitmap_for(build, base_tag);
+		bitmap_tint_set(NULL, 0.0f);
+		if (lit != NONE)
+		{
+			s->bitmap = lit;
+			if (!strcmp(name, "tether_debris"))
+				build->bitmaps[lit].force_alpha = 255;
+		}
+	}
+	/* (a lobby character's material whose base map was made untinted - one with a detail map, the
+	Chief's and the Arbiter's: the armour's colour as above, the map made again in it) */
+	if (build->menu_level && shader_asked_by_character && s->bitmap != NONE && base_tag != NONE && !build->bitmaps[s->bitmap].tint_key &&
+		!build->bitmaps[s->bitmap].product && s->group != 'schi' && env_float("HALO_H3_MENU_ARMOR", 2.0f) != 0.0f)
+	{
+		unsigned long colour = getenv("HALO_H3_PLAYER_COLOR") ? strtoul(getenv("HALO_H3_PLAYER_COLOR"), NULL, 16) : 0x5E6A73UL;
+		float tint[3];
+		long dyed;
+		int k;
+
+		for (k = 0; k < 3; k++)
+		{
+			float c = (float)((colour >> (16 - 8 * k)) & 0xFF) / 255.0f;
+
+			tint[k] = c * c * env_float("HALO_H3_MENU_ARMOR", 2.0f);
+		}
+		bitmap_tint_set(tint, 0.0f);
+		dyed = bitmap_for_mode(build, base_tag, s->detail != NONE ? 3 : 0);
+		bitmap_tint_set(NULL, 0.0f);
+		if (dyed != NONE)
+			s->bitmap = dyed;
+	}
+	/* (and one whose albedo is made one map of several - the product's own tint; once a map) */
+	else if (build->menu_level && shader_asked_by_character && s->bitmap != NONE && build->bitmaps[s->bitmap].product &&
+		build->bitmaps[s->bitmap].product_option < 100 && !build->bitmaps[s->bitmap].tint_key && s->group != 'schi' &&
+		env_float("HALO_H3_MENU_ARMOR", 2.0f) != 0.0f)
+	{
+		unsigned long colour = getenv("HALO_H3_PLAYER_COLOR") ? strtoul(getenv("HALO_H3_PLAYER_COLOR"), NULL, 16) : 0x5E6A73UL;
+		int k;
+
+		for (k = 0; k < 3; k++)
+		{
+			float c = (float)((colour >> (16 - 8 * k)) & 0xFF) / 255.0f;
+
+			build->bitmaps[s->bitmap].product_tint[k] *= c * c * env_float("HALO_H3_MENU_ARMOR", 2.0f);
+		}
+		/* (marked: not dyed again by another material of the same map) */
+		build->bitmaps[s->bitmap].tint_key = 0x80000001UL;
+	}
+	/* (the matchmaking Earth's hologram: its maps - earth_color, light_detail - slide in Halo 3
+	(their translations animated), the globe's continents drifting round it; here its one made
+	map slides along u, a turn each HALO_H3_EARTH_TURN seconds (90; 0: still, as before) - a
+	STAND-IN for the tag's own function, which is not read) */
+	if (build->menu_level && shader_asked_by_prop && !strcmp(name, "earth_holo") && s->group == 'schi')
+		s->slide_period = env_float("HALO_H3_EARTH_TURN", 90.0f);
+	/* (the tether's debris: solid) */
+	if (build->menu_level && !shader_asked_by_prop && !strcmp(name, "tether_debris") && s->group == 'schi' && s->blend == 0 &&
+		s->bitmap != NONE && env_float("HALO_H3_MENU_SKY_SOLID", 0.6f) > 0.0f)
+	{
+		s->group = 'senv';
 	}
 	s->rendered = s->bitmap != NONE || s->group == 'swat';
 	snprintf(s->path, sizeof(s->path), "h3\\shaders\\%s", name);
@@ -7710,7 +7792,7 @@ H3_ALIGN static void shader_write(struct region *r, unsigned long root, unsigned
 /* a transparent shader (shader_transparent_chicago) of one map; water's
 scrolled (its map sliding along u and v) */
 H3_ALIGN static void transparent_shader_write(struct region *r, unsigned long root, unsigned long bitmap_id, short blend,
-	boolean water, float map_scale)
+	boolean water, float map_scale, float slide_period)
 {
 	unsigned long maps;
 	unsigned char *o;
@@ -7744,6 +7826,11 @@ H3_ALIGN static void transparent_shader_write(struct region *r, unsigned long ro
 		writef(o + 0xA8, env_float("HALO_H3_WATER_U_PERIOD", 40.0f));
 		write16(o + 0xB6, 6);
 		writef(o + 0xB8, env_float("HALO_H3_WATER_V_PERIOD", 55.0f));
+	}
+	else if (slide_period > 0.0f)
+	{
+		write16(o + 0xA6, 6);
+		writef(o + 0xA8, slide_period);
 	}
 	region_reference(r, maps + 0x6C, 'bitm', bitmap_id);
 }
@@ -17703,7 +17790,7 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 		}
 		if (s->group == 'schi')
 		{
-			transparent_shader_write(wr->pt, root, bitmap, s->blend, s->water, s->water ? s->base_scale[0] : 1.0f);
+			transparent_shader_write(wr->pt, root, bitmap, s->blend, s->water, s->water ? s->base_scale[0] : 1.0f, s->slide_period);
 			continue;
 		}
 		shader_write(wr->pt, root, bitmap, s->detail != NONE ? tag_id(bitmap_first + s->detail) : 0xFFFFFFFFUL, s->detail_scale,
@@ -19257,6 +19344,8 @@ done:
 			geometry_close(&build->props[i].geometry);
 		collision_free(&build->props[i].collision);
 		free(build->props[i].placements);
+		free(build->props[i].skin);
+		free(build->props[i].posed);
 	}
 	free(build->props);
 	for (i = 0; i < build->decorator_count; i++)
