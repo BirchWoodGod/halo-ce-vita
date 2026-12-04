@@ -2137,7 +2137,7 @@ static short text_font(short font, wchar_t const *text)
 	{
 		for (k = 0; text[k]; k++)
 		{
-			if (text[k] != ' ' && !h3_font_has(tries[t], text[k]))
+			if (text[k] != ' ' && text[k] != '\n' && !h3_font_has(tries[t], text[k]))
 				break;
 		}
 		if (!text[k])

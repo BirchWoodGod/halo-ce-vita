@@ -4018,7 +4018,7 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 			/* (the core added: in the square-root frame, additive_drawn) */
 			if (!strcmp(name, "earth_core") && env_float("HALO_H3_EARTH_CORE", 1.0f) != 2.0f)
 				for (k = 0; k < 3; k++)
-					tint[k] = additive_drawn(build, tint[k] * env_float("HALO_H3_EARTH_CORE_LIGHT", 0.3f));
+					tint[k] = additive_drawn(build, tint[k] * env_float("HALO_H3_EARTH_CORE_LIGHT", 0.12f));
 			platform_log("h3 level: %s: alpha-blended, made in the menu's light %.2f %.2f %.2f at the sky's exposure %.2f", name,
 				light[0], light[1], light[2], exposure);
 		}
