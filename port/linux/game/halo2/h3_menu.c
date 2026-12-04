@@ -133,6 +133,8 @@ enum
 	H3M_REPEAT_FIRST_MS = 400,
 	H3M_REPEAT_MS = 150,
 	H3M_STICK_PUSH = 20000,
+	H3M_CAMERA_IN_MS = 1500,
+	H3M_CAMERA_LEG_MS = 14000,
 };
 
 enum
@@ -255,9 +257,19 @@ static char const *const h3m_games[][4] =
 {
 	{ "Slayer", "slayer", "", "2" }, { "Capture the Flag", "ctf", "", "1" }, { "Oddball", "oddball", "", "3" }, { "King of the Hill", "king", "", "4" },
 };
-/* the main menu's items (the offline menu's: datasource main_menu) */
-static char const *const h3m_main_items[] = { "campaign", "multiplayer", "mapeditor", "theater" };
-static short const h3m_main_rows[] = { 1, 2, 3, 4 };
+/* the main menu's items (datasource main_menu, Halo 3's order: matchmaking shown, as Halo 3
+shows it without Xbox LIVE, not offered), whether each is offered here, and each one's scene
+camera points (scnr 0x43C: the item's own, "<name>_in" it flies in from, "<path>_02".."_04" it
+drifts through) */
+static char const *const h3m_main_items[] = { "campaign", "matchmaking", "multiplayer", "mapeditor", "theater" };
+static short const h3m_main_rows[] = { 1, 2, 3, 4, 5 };
+static boolean const h3m_main_offered[] = { TRUE, FALSE, TRUE, FALSE, FALSE };
+static char const *const h3m_main_cameras[][3] =
+{
+	{ "campaign", "campaign_in", "campaign_path" }, { "matchmaking", "matchmaking_in", "mm_path" },
+	{ "custom_games", "custom_in", "custom_path" }, { "editor", "editor_in", "editor_path" }, { "theater", "theater_in", "theater_path" },
+};
+enum { _h3m_main_campaign, _h3m_main_matchmaking, _h3m_main_custom_games };
 
 /* draw_string's justifications (as ui_widget.c has them) */
 enum { _h3m_justification_left };
@@ -421,7 +433,7 @@ static struct
 	wchar_t mission_descriptions[NUMBEROF(h3m_missions)][128];
 	wchar_t map_names[NUMBEROF(h3m_maps)][48];
 	wchar_t map_descriptions[NUMBEROF(h3m_maps)][128];
-	wchar_t main_texts[4][32];
+	wchar_t main_texts[NUMBEROF(h3m_main_items)][32];
 	wchar_t settings_texts[H3M_PANES][H3M_PANE_ROWS][48];
 	wchar_t settings_descriptions[H3M_PANES][H3M_PANE_ROWS][H3M_TEXT];
 	boolean held[NUMBER_OF_H3M_INPUTS];
@@ -2042,7 +2054,7 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 		float top, left, color[4], offset[2], argb[4];
 		short bounds[4];
 		wchar_t text[H3M_TEXT];
-		boolean offered = which != _h3m_screen_main || row < 2, focused = row == focus;
+		boolean offered = which != _h3m_screen_main || h3m_main_offered[row], focused = row == focus;
 
 		if (slot >= list->rows || row >= rows)
 			continue;
@@ -2214,23 +2226,84 @@ static void screen_draw(short which)
 
 /* ---------- private code: the camera */
 
-static void camera_show(char const *name)
+static long camera_find(char const *name)
 {
 	long k;
-	real_vector3d forward, up;
 
 	for (k = 0; k < h3m.camera_count; k++)
 	{
 		if (!strcmp(h3m.cameras[k].name, name))
-			break;
+			return k;
 	}
-	if (k == h3m.camera_count || h3m.camera_shown == (short)k)
-		return;
-	h3m.camera_shown = (short)k;
+	return NONE;
+}
+
+/* the camera at a point, moved there over ms (this engine's scripted camera's transition) */
+static void camera_to(long k, unsigned long ms)
+{
+	real_vector3d forward, up;
+	unsigned long ticks = ms * 30 / 1000;
+
 	vectors3d_from_euler_angles3d(&forward, &up, &h3m.cameras[k].orientation);
 	director_script_camera(TRUE);
-	scripted_camera_set_camera_point_absolute(&h3m.cameras[k].position, &forward, &up, 0.0f, 0);
-	platform_log("h3 menu: camera %s at %.2f %.2f %.2f", name, h3m.cameras[k].position.x, h3m.cameras[k].position.y, h3m.cameras[k].position.z);
+	scripted_camera_set_camera_point_absolute(&h3m.cameras[k].position, &forward, &up, 0.0f, (word)(ticks > 30000 ? 30000 : ticks));
+	h3m.camera_shown = (short)k;
+}
+
+/* the scene's camera for the main menu's focused item (item NONE: another screen, the camera
+goes on as it was): on a new item, cut to its "_in" point and fly to its own in
+H3M_CAMERA_IN_MS, then drift through its path points (_02, _03, _04, back to its own) one
+each H3M_CAMERA_LEG_MS - the names are the scene's, the timing is not read from any tag
+(a STAND-IN: Halo 3's own is its menu's script). HALO_H3_MENU_CAMERA_DRIFT=0: the item's
+point alone, held, as before */
+static void camera_update(short item, unsigned long now)
+{
+	static short shown_item = NONE;
+	static short leg;
+	static unsigned long leg_end;
+	boolean drift = !(getenv("HALO_H3_MENU_CAMERA_DRIFT") && !atoi(getenv("HALO_H3_MENU_CAMERA_DRIFT")));
+	short current = item != NONE ? item : shown_item;
+	char name[40];
+	long k;
+
+	if (current < 0 || current >= (short)NUMBEROF(h3m_main_cameras))
+		return;
+	if (h3m.camera_shown == NONE)
+		shown_item = NONE;
+	if (current != shown_item)
+	{
+		long in = drift ? camera_find(h3m_main_cameras[current][1]) : NONE, own = camera_find(h3m_main_cameras[current][0]);
+
+		if (own == NONE)
+			return;
+		shown_item = current;
+		if (in != NONE)
+		{
+			camera_to(in, 0);
+			camera_to(own, H3M_CAMERA_IN_MS);
+		}
+		else
+			camera_to(own, 0);
+		leg = 0;
+		leg_end = now + (in != NONE ? H3M_CAMERA_IN_MS : H3M_CAMERA_LEG_MS);
+		platform_log("h3 menu: camera %s at %.2f %.2f %.2f", h3m_main_cameras[current][0], h3m.cameras[own].position.x,
+			h3m.cameras[own].position.y, h3m.cameras[own].position.z);
+		return;
+	}
+	if (!drift || (long)(now - leg_end) < 0)
+		return;
+	/* (the next leg: path 02, 03, 04, then the item's own point again) */
+	leg = (short)(leg % 4 + 1);
+	if (leg < 4)
+	{
+		snprintf(name, sizeof(name), "%s_%02d", h3m_main_cameras[current][2], leg + 1);
+		k = camera_find(name);
+	}
+	else
+		k = camera_find(h3m_main_cameras[current][0]);
+	if (k != NONE)
+		camera_to(k, H3M_CAMERA_LEG_MS);
+	leg_end = now + H3M_CAMERA_LEG_MS;
 }
 
 /* ---------- private code: the sounds (the main menu level's kit sounds h3_sound.c gives Halo 3's
@@ -2390,9 +2463,9 @@ static void accept(void)
 	switch (screen)
 	{
 	case _h3m_screen_main:
-		if (focus == 0)
+		if (focus == _h3m_main_campaign)
 			screen_open(_h3m_screen_difficulty, 1);
-		else if (focus == 1)
+		else if (focus == _h3m_main_custom_games)
 			screen_open(_h3m_screen_lobby, 2);
 		else
 			platform_log("h3 menu: %s is not offered yet", h3m_main_items[focus]);
@@ -2511,12 +2584,7 @@ void h3_menu_update(void)
 		return;
 	music_update(now);
 	screen = h3m.stack[h3m.depth - 1];
-	if (screen == _h3m_screen_main)
-	{
-		static char const *const cameras[] = { "campaign", "custom_games", "editor", "theater" };
-
-		camera_show(cameras[h3m.focus[0]]);
-	}
+	camera_update(screen == _h3m_screen_main ? h3m.focus[0] : NONE, now);
 	rows = screen_row_count(screen);
 	scripted = test_press();
 	for (input = 0; input < NUMBER_OF_H3M_INPUTS; input++)
