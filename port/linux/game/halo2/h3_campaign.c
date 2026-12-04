@@ -5169,6 +5169,19 @@ static void run_update(void)
 		else if (h3s.clock % 60 == 1)
 			player_control_aim_test_command("pad 0 0 0 0 1 55 fight");
 	}
+	/* (round 3: the clock went back - a death's revert to a checkpoint -:
+	the harness's own times with it; before, it stood idle until the clock
+	caught up with them again, a minute of the mission's time) */
+	if (h3s.clock < h3r.last_step || h3s.clock < h3r.last_move || h3s.clock < h3r.last_progress_clock)
+	{
+		h3r.last_step = h3s.clock - 45;
+		h3r.last_move = h3s.clock - 60;
+		h3r.last_progress_clock = h3s.clock;
+		if (h3r.enemies_since > h3s.clock)
+			h3r.enemies_since = NONE;
+		if (h3r.in_vehicle_since > h3s.clock)
+			h3r.in_vehicle_since = h3s.clock;
+	}
 	if (h3s.clock - h3r.last_step < 45)
 		return;
 	h3r.last_step = h3s.clock;
