@@ -321,7 +321,7 @@ H3_ALIGN static boolean part_names_write(struct region *tags, struct region *pt,
 			group = 'sky ', snprintf(text, sizeof(text), "h3\\%s_sky", h3_cache_name(build->cache));
 		else if (build->grass_object_count && i >= dobc_first && i < dobc_first + build->grass_set_count)
 			group = 'dobc', snprintf(text, sizeof(text), "h3\\decorators\\%s", build->grass_sets[i - dobc_first].name);
-		else
+		else if (!slot_dropship_name(build, i - layout->object_first, &group, text, sizeof(text)))
 			group = slot_group(i - layout->object_first), snprintf(text, sizeof(text), "h3\\instances\\object %ld", i - layout->object_first);
 		size = (long)strlen(text) + 1;
 		name_offset = region_alloc(pt, (unsigned long)size);

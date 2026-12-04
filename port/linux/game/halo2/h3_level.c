@@ -662,6 +662,11 @@ struct build
 		/* (Halo 3 equipment, h3_equipment.c: its kind there + 1 - 0 none -,
 		and whether this is the pickup, 0, or what it deploys, 1) */
 		short equipment_kind, equipment_role;
+		/* (h3 campaign: a dropship of the scenario's vehicle palette - the
+		Phantom, the Pelican -, this engine has no vehicle for: a scenery kind
+		of no placements h3_campaign.c places and flies along the mission's
+		command scripts. Its palette index + 1, 0 none) */
+		short dropship_palette;
 	} *props;
 	long prop_count;
 
@@ -1546,6 +1551,14 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 			h3_resource_free(&r);
 			return NONE;
 		}
+		/* (tests: HALO_H3_BITMAP_LOG=part-of-a-path - the 360 bitmap's pages and the top level's place) */
+		if (getenv("HALO_H3_BITMAP_LOG") && strstr(h3_cache_tag_name(cache, tag), getenv("HALO_H3_BITMAP_LOG")))
+			platform_log("h3 level: bitmap %s: %lux%lu format 0x%x levels %ld flags %02x, %s, tiled %lu; pages %ld (%lu at %lu) %ld (%lu at %lu), "
+				"read from %ld at %lu, resource words %08lx %08lx %08lx %08lx %08lx %08lx", h3_cache_tag_name(cache, tag), top_w, top_h, (unsigned)format,
+				levels, (unsigned long)image[9], stored_linear ? "linear" : "tiled", tiled, (long)r.page[0], (unsigned long)r.size[0],
+				(unsigned long)r.offset[0], (long)r.page[1], (unsigned long)r.size[1], (unsigned long)r.offset[1], (long)page, (unsigned long)offset,
+				h3_resource_read32(&r, 0), h3_resource_read32(&r, 4), h3_resource_read32(&r, 8), h3_resource_read32(&r, 0xC),
+				h3_resource_read32(&r, 0x10), h3_resource_read32(&r, 0x14));
 		h3_resource_free(&r);
 		b = realloc(build->bitmaps, (build->bitmap_count + 1) * sizeof(*b));
 		if (!b)
@@ -10789,6 +10802,23 @@ gear_find reads them, 0x88 and 0x78 each, but the gear): a placement's
 palette at 0, flags at 4 (never placed: 3; not automatically: 0), position
 at 8, yaw, pitch and roll at 0x14, scale at 0x20; the objects' render
 models' shaders asked for and their collision read */
+/* (h3 campaign) an object slot's tag name when it holds a dropship's kind
+(props_find): "h3\\dropships\\<its vehicle palette index>", which
+h3_campaign.c finds it by in the level and each part made */
+H3_ALIGN static boolean slot_dropship_name(struct build const *build, long slot, unsigned long *group, char *text, size_t size)
+{
+	long key;
+
+	if (slot < 0 || slot >= build->slot_count || (key = build->slot_key[slot]) < 0 || key >= build->key_count ||
+		build->keys[key].prop == NONE || !build->props[build->keys[key].prop].dropship_palette)
+	{
+		return FALSE;
+	}
+	*group = slot_group(slot);
+	snprintf(text, size, "h3\\dropships\\%d", (int)(build->props[build->keys[key].prop].dropship_palette - 1));
+	return TRUE;
+}
+
 H3_ALIGN static void props_find(struct build *build)
 {
 	static struct { unsigned long placements, palette, size; } const blocks[] = {
@@ -10962,6 +10992,42 @@ H3_ALIGN static void props_find(struct build *build)
 			if (!(placement->scale > 0.01f && placement->scale < 100.0f))
 				placement->scale = 1.0f;
 			total++;
+		}
+	}
+	/* (h3 campaign: the scenario's dropships - the vehicle palette's Phantom
+	and Pelican, which h3_vehicles.c does not make -: props of no placements,
+	made scenery kinds h3_campaign.c places as the scripts place their
+	squads. HALO_H3_DROPSHIPS=0: none, as before) */
+	if (!(getenv("HALO_H3_DROPSHIPS") && !atoi(getenv("HALO_H3_DROPSHIPS"))))
+	{
+		long count;
+		unsigned long palette;
+
+		if (h3_cache_block(cache, build->scenario + H3_SCNR(0xF0), 0x10, &count, &palette))
+		{
+			for (i = 0; i < count && i < 64; i++)
+			{
+				long object = h3_cache_reference(cache, palette + 0x10 * (unsigned long)i), model;
+				char const *path = object != NONE ? h3_cache_tag_name(cache, object) : NULL;
+				struct h3_cache_tag t, h;
+				struct prop *grown, *prop;
+
+				if (!path || (strcmp(path, "objects\\vehicles\\phantom\\phantom") && strcmp(path, "objects\\vehicles\\pelican\\pelican")) ||
+					!h3_cache_tag_get(cache, object, &t) || !h3_cache_tag_get(cache, h3_cache_reference(cache, t.address + 0x34), &h))
+				{
+					continue;
+				}
+				model = h3_cache_reference(cache, h.address);
+				if (!prop_wanted(build, object, model) || !(grown = realloc(build->props, (build->prop_count + 1) * sizeof(*grown))))
+					continue;
+				build->props = grown;
+				prop = &build->props[build->prop_count++];
+				memset(prop, 0, sizeof(*prop));
+				prop->object_tag = object;
+				snprintf(prop->name, sizeof(prop->name), "%s", tag_short_name(path));
+				prop->dropship_palette = (short)(i + 1);
+				prop_shaders_ask(build, model);
+			}
 		}
 	}
 	/* (h3pc5: the scenario's kill triggers, h3_campaign.c) */
@@ -13791,12 +13857,13 @@ of Halo 3's angles, which instance_angles gives back) */
 			}
 			build->instance_count = n;
 		}
-		/* (what Halo 3's equipment deploys: placed nowhere, a kind all the same) */
+		/* (what Halo 3's equipment deploys - and the campaign's dropships -:
+		placed nowhere, a kind all the same) */
 		for (p = 0; p < build->prop_count; p++)
 		{
 			struct object_key *keys;
 
-			if (!build->props[p].equipment_kind || build->props[p].placement_count ||
+			if ((!build->props[p].equipment_kind && !build->props[p].dropship_palette) || build->props[p].placement_count ||
 				!(keys = realloc(build->keys, (build->key_count + 1) * sizeof(*keys))))
 			{
 				continue;
@@ -15237,6 +15304,9 @@ struct netgame
 	struct netgame_key keys[NETGAME_MAXIMUM_KEYS];
 	long key_count;
 	short start_key[2];                 /* the players' start: Halo 3's assault rifle and magnum (their keys; NONE none) */
+	/* (h3 campaign: a mission's first player starting profile's weapons -
+	scnr 0x240, 0x58 each: primary 0x28, secondary 0x3C -; empty none) */
+	char start_profile[2][NETGAME_PATH_SIZE];
 	long itmc[NETGAME_MAXIMUM_KEYS];    /* each key's item collection (NONE: a vehicle's), from 0 */
 	long vehicle_slot[NETGAME_MAXIMUM_KEYS];
 	long itmc_count, vehicle_kinds;
@@ -15318,6 +15388,27 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 		long palette_count;
 		unsigned long palette;
 
+		/* (h3 campaign: the first player starting profile's weapons, a
+		mission's start - The Ark's sniper rifle and battle rifle -, made with
+		the palette's. HALO_H3_START_PROFILE=0: the multiplayer start, as before) */
+		if (b == 3 && !(getenv("HALO_H3_START_PROFILE") && !atoi(getenv("HALO_H3_START_PROFILE"))))
+		{
+			long profile_count;
+			unsigned long profiles;
+
+			if (h3_cache_block(cache, build->scenario + H3_SCNR(0x240), 0x58, &profile_count, &profiles) && profile_count > 0)
+			{
+				int k;
+
+				for (k = 0; k < 2; k++)
+				{
+					char const *path = h3_cache_tag_name(cache, h3_cache_reference(cache, profiles + (k ? 0x3C : 0x28)));
+
+					if (path && path[0] && netgame_path(ng, path) != NONE)
+						snprintf(ng->start_profile[k], sizeof(ng->start_profile[k]), "%s", path);
+				}
+			}
+		}
 		if (b == 3)
 			ng->weapon_path_count = ng->path_count;
 		if (blocks[b].kind == 0)
@@ -15512,11 +15603,16 @@ H3_ALIGN static void netgame_resolve(struct netgame *ng, struct h3_sandbox const
 	for (i = 0; i < 2; i++)
 	{
 		struct netgame_placement p;
+		/* (a mission's: its starting profile's, where it is made) */
+		char const *wanted = !ng->multiplayer && ng->start_profile[i][0] && h3_sandbox_weapon(sandbox, ng->start_profile[i]) != NONE ?
+			ng->start_profile[i] : start[i];
 
 		memset(&p, 0, sizeof(p));
-		p.stand_in = (short)h3_stand_in(start[i]);
-		p.path = netgame_path(ng, start[i]);
+		p.stand_in = (short)h3_stand_in(wanted);
+		p.path = netgame_path(ng, wanted);
 		ng->start_key[i] = netgame_key(ng, sandbox, &p, FALSE);
+		if (wanted != start[i])
+			platform_log("h3 level: netgame: the mission's starting profile: %s %s", i ? "then" : "in hand", wanted);
 		platform_log("h3 level: netgame: the players start with %s: %s", i ? "the magnum" : "the assault rifle in hand",
 			ng->start_key[i] == NONE ? "none (not made, no stand-in)" : ng->keys[ng->start_key[i]].sandbox != NONE ? "Halo 3's" :
 			"the kit's STAND-IN");
@@ -17141,7 +17237,7 @@ part_sandbox_done:
 				h3_sandbox_tag_name(sandbox, i - sandbox_first, &group, text, sizeof(text));
 			else if (i == spartan_graph_index)
 				group = 'antr', snprintf(text, sizeof(text), "h3\\characters\\spartan");
-			else
+			else if (!slot_dropship_name(build, i - layout.object_first, &group, text, sizeof(text)))
 				group = slot_group(i - layout.object_first), snprintf(text, sizeof(text), "h3\\instances\\object %ld",
 					i - layout.object_first);
 			size = (long)strlen(text) + 1;
