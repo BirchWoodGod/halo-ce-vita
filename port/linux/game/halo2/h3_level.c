@@ -346,6 +346,13 @@ struct shader
 	unsigned long specular_color;   /* X8R8G8B8, 0 none: its cook-torrance's analytical highlight */
 	unsigned char lightmap_type;    /* _h2_lightmap_type_*: its highlight's curve */
 	long terrain_bumps[4];      /* (a terrain) its materials' bump maps: the most used one's its bump */
+	/* (h3/glow) an opaque material's self-illumination as this engine's
+	environment shader has it: light in the lightmap pass, its map's red
+	(and green) times a colour */
+	boolean has_illum;
+	long illum;
+	float illum_scale;          /* over the base map's */
+	float illum_colours[2][3];  /* the map's red's, green's */
 	float terrain_bump_scales[4][2];
 };
 
@@ -3596,6 +3603,78 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 				build->bitmaps[product].sky_lit = TRUE;
 		}
 	}
+	/* (h3/glow) an opaque material's self-illumination, which this engine
+	drew as its base alone (round 10's audit: simple 158, illum detail 58,
+	3 channel 15 on the 11 MP maps - Epitaph's light strips and panels,
+	Construct's and The Pit's light panels, consoles). Halo 3 adds
+	map x self_illum_color x self_illum_intensity after the light
+	(self_illumination.fx, H3EK); this engine's environment shader has
+	self-illumination as light in its lightmap pass, its map's red times
+	the primary colour and green times the secondary, times the base map
+	after - the nearest it has: the map read as it is (its red), the colour
+	times the intensity, held to 1 by its brightest channel. "simple" (1),
+	"illum detail" (5: its detail left out), "times diffuse" (7, this
+	engine's own rule) and "3 channel" (2: channels a and b on red and
+	green; c left out). HALO_H3_OPAQUE_ILLUM=0: none, as before; a number:
+	the colour's scale */
+	if (t.group_tag == 'rmsh' && blend_mode == 0 && base_tag != NONE && s->bitmap == NONE && !s->water && count > 0 &&
+		env_float("HALO_H3_OPAQUE_ILLUM", 1.0f) > 0.0f)
+	{
+		int option = template_option(build, template_tag, 6);
+
+		if (option == 1 || option == 2 || option == 5 || option == 7)
+		{
+			float illum_scale[2] = { 1.0f, 1.0f }, colour[2][4] = { { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.0f, 0.0f, 0.0f, 0.0f } };
+			float intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, k = env_float("HALO_H3_OPAQUE_ILLUM", 1.0f);
+			long illum_tag = shader_texture(build, postprocess, template_tag, "self_illum_map", illum_scale);
+			int c, j;
+
+			if (option == 2)
+			{
+				shader_constant(build, postprocess, template_tag, "channel_a", colour[0]);
+				shader_constant(build, postprocess, template_tag, "channel_b", colour[1]);
+				/* (each channel's own intensity in its colour's alpha) */
+				for (j = 0; j < 2; j++)
+					for (c = 0; c < 3; c++)
+						colour[j][c] *= colour[j][3];
+			}
+			else
+				shader_constant(build, postprocess, template_tag, "self_illum_color", colour[0]);
+			shader_constant(build, postprocess, template_tag, "self_illum_intensity", intensity);
+			if (illum_tag != NONE && bitmap_is_real(build, illum_tag) && intensity[0] > 0.0f)
+			{
+				long illum;
+
+				bitmap_tint_set(NULL, 0.0f);
+				illum = bitmap_for(build, illum_tag);
+				s = &build->shaders[build->shader_count];
+				if (illum != NONE)
+				{
+					s->has_illum = TRUE;
+					s->illum = illum;
+					s->illum_scale = illum_scale[0];
+					for (j = 0; j < 2; j++)
+					{
+						float top = 0.0f;
+
+						for (c = 0; c < 3; c++)
+						{
+							s->illum_colours[j][c] = colour[j][c] * intensity[0] * k;
+							if (s->illum_colours[j][c] > top)
+								top = s->illum_colours[j][c];
+						}
+						if (top > 1.0f)
+							for (c = 0; c < 3; c++)
+								s->illum_colours[j][c] /= top;
+					}
+					if (getenv("HALO_H3_SHADER_AUDIT"))
+						platform_log("h3 level: %s: its self-illumination (option %d, %s) in the lightmap pass, colour %.2f %.2f %.2f",
+							name, option, tag_short_name(h3_cache_tag_name(cache, illum_tag)), s->illum_colours[0][0], s->illum_colours[0][1],
+							s->illum_colours[0][2]);
+				}
+			}
+		}
+	}
 	/* (h3/light-1) the material's tint, the base map made in it: Halo 3's
 	albedo color (its default albedo's: base x detail x 4.59 x albedo_color)
 	times its material model's diffuse coefficient (the diffuse light times
@@ -3640,6 +3719,8 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 	bitmap_tint_set(NULL, 0.0f);
 	s->base_scale[0] = base_scale[0];
 	s->base_scale[1] = base_scale[1];
+	if (s->has_illum)
+		s->illum_scale /= base_scale[0] > 0.0f ? base_scale[0] : 1.0f;
 	if (s->bump != NONE)
 	{
 		s->bump_scale[0] /= base_scale[0] > 0.0f ? base_scale[0] : 1.0f;
@@ -16189,6 +16270,24 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 		}
 		shader_write(wr->pt, root, bitmap, s->detail != NONE ? tag_id(bitmap_first + s->detail) : 0xFFFFFFFFUL, s->detail_scale,
 			s->detail2 != NONE ? tag_id(bitmap_first + s->detail2) : 0xFFFFFFFFUL, s->detail2_scale);
+		/* (h3/glow: its self-illumination - shader_environment's at 0x180:
+		primary on/off colours 0x19C/0x1A8, secondary 0x1D8/0x1E4, the map's
+		scale 0x250 and the map 0x254; the animations' functions 0, one) */
+		if (s->has_illum && !wr->pt->b.failed)
+		{
+			unsigned char *o = region_at(wr->pt, root);
+			int c;
+
+			for (c = 0; c < 3; c++)
+			{
+				writef(o + 0x19C + 4 * c, s->illum_colours[0][c]);
+				writef(o + 0x1A8 + 4 * c, s->illum_colours[0][c]);
+				writef(o + 0x1D8 + 4 * c, s->illum_colours[1][c]);
+				writef(o + 0x1E4 + 4 * c, s->illum_colours[1][c]);
+			}
+			writef(o + 0x250, s->illum_scale > 0.0f ? s->illum_scale : 1.0f);
+			region_reference(wr->pt, root + 0x254, 'bitm', tag_id(bitmap_first + s->illum));
+		}
 		/* (Halo 3's material on it: its bump map, and the Halo 2 extension -
 		the lightmap's relief by Halo 3's dominant light, the detail's own
 		v scale, its cook-torrance highlight: h2_materials.h) */
