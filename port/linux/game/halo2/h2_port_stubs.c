@@ -4,6 +4,7 @@
 	declares. */
 
 #include "cseries.h"
+#include <string.h>
 #include "h2_cache.h"
 #include "h2_territories.h"
 
@@ -87,12 +88,28 @@ void forge_canvas_item_made(long equipment_index, long object_index)
 	(void)object_index;
 }
 
-/* (Ark's game_state_xbox.c: Halo 2 campaign saves in their own folder - the
-campaign is a later step) */
+/* the folder of player 1's profile (this engine's player profiles: the
+one in use - menus_campaign_profile_ensure takes one -, its blam.sav's
+folder, a separator last), where Halo 2's campaign progress is kept
+(h2_progress.c: campaign_h2.txt); FALSE with no profile in use */
+long player_ui_get_active_player_profile_index(short local_player_index);
+boolean player_profile_get_enclosing_directory_path(long profile, char *full_path);
+
 boolean game_state_port_profile_directory(char *path)
 {
-	(void)path;
-	return FALSE;
+	long profile_index = player_ui_get_active_player_profile_index(0);
+	size_t length;
+
+	path[0] = 0;
+	if (profile_index == NONE || !player_profile_get_enclosing_directory_path(profile_index, path) || !path[0])
+	{
+		path[0] = 0;
+		return FALSE;
+	}
+	length = strlen(path);
+	if (path[length - 1] != '\\' && path[length - 1] != '/' && length + 1 < 256)
+		path[length] = '\\', path[length + 1] = 0;
+	return TRUE;
 }
 
 void game_state_port_discard_h2_save(void)
@@ -267,11 +284,23 @@ int config_write_real(const char *name, double value)
 engine's setup screen is the hub - none asked from here yet) */
 volatile int halo_hub_request;
 
-/* (Ark's menus.c: a profile for a campaign started from Halo 2's menu; this
-engine's default profile plays it) */
+/* a profile for a campaign started from Halo 2's menu (Halo 2 keeps a
+campaign's levels in the profile): player 1's in use, else the one last
+used or the first (player_ui_assign_player1_profile), else a new untitled
+one ("New001"), as the PC menus' Settings makes (menu_functions.c's
+pc_menu_profile_edit_begin, its edit left at once). FALSE if none */
+boolean player_ui_assign_player1_profile(void);
+boolean pc_menu_profile_edit_begin(void);
+void player_ui_end_editing_profile(void);
+
 boolean menus_campaign_profile_ensure(void)
 {
-	return TRUE;
+	if (player_ui_get_active_player_profile_index(0) != NONE || player_ui_assign_player1_profile())
+		return TRUE;
+	if (!pc_menu_profile_edit_begin())
+		return FALSE;
+	player_ui_end_editing_profile();
+	return player_ui_get_active_player_profile_index(0) != NONE;
 }
 
 /* (Ark's bots.c: no multiplayer bots on this engine yet) */
