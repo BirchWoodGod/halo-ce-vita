@@ -220,6 +220,8 @@ enum
 	_h3s_list_count,        /* (list_count (players): one) */
 	_h3s_device_group_set,  /* (device_group_set(_immediate): the group's value as the scripts set it) */
 	_h3s_device_group_get,  /* (a group's value the scripts set: known; one they never set: not known) */
+	_h3s_object_create_folder, /* (object_create_folder, object_destroy_folder: the named objects placed in that editor folder) */
+	_h3s_object_destroy_folder,
 	NUMBER_OF_H3S_FUNCTIONS,
 };
 
@@ -270,6 +272,8 @@ static struct
 	{ "list_count", _h3s_list_count },
 	{ "device_group_set", _h3s_device_group_set }, { "device_group_set_immediate", _h3s_device_group_set },
 	{ "device_group_get", _h3s_device_group_get },
+	{ "object_create_folder", _h3s_object_create_folder }, { "object_create_folder_anew", _h3s_object_create_folder },
+	{ "object_destroy_folder", _h3s_object_destroy_folder },
 };
 
 /* a script's steps */
@@ -363,6 +367,8 @@ enum
 	H3S_OBJECT_DO_CREATE,
 	H3S_OBJECT_DO_DESTROY_CONTAINING,
 	H3S_OBJECT_DO_CREATE_CONTAINING,
+	H3S_OBJECT_DO_DESTROY_FOLDER,
+	H3S_OBJECT_DO_CREATE_FOLDER,
 };
 
 /* a named object (the scenario's Object Names, 0xA8: 0x24 each - the name,
@@ -376,6 +382,7 @@ struct h3s_object
 	boolean placed;         /* (it has a placement the level places by itself) */
 	boolean has_position;
 	float position[3];
+	short folder;           /* (its placement's editor folder at 0x42: NONE none) */
 };
 
 static struct
@@ -2425,6 +2432,15 @@ static void flatten(unsigned long datum, int depth)
 			step_add(_step_object, index, function == _h3s_object_create ? H3S_OBJECT_DO_CREATE : H3S_OBJECT_DO_DESTROY);
 		break;
 	}
+	case _h3s_object_create_folder:
+	case _h3s_object_destroy_folder:
+	{
+		long folder = expression_index(expression_at(argument));
+
+		if (folder >= 0)
+			step_add(_step_object, folder, function == _h3s_object_create_folder ? H3S_OBJECT_DO_CREATE_FOLDER : H3S_OBJECT_DO_DESTROY_FOLDER);
+		break;
+	}
 	case _h3s_object_create_containing:
 	case _h3s_object_destroy_containing:
 		if (expression_at(argument))
@@ -2793,6 +2809,18 @@ static void object_step(long a, long b, char const *who)
 	{
 		if (a >= 0 && a < h3s.object_count)
 			h3s.object_state[a] = b == H3S_OBJECT_DO_CREATE ? H3S_OBJECT_CREATED : H3S_OBJECT_DESTROYED, changed = 1;
+	}
+	else if (b == H3S_OBJECT_DO_CREATE_FOLDER || b == H3S_OBJECT_DO_DESTROY_FOLDER)
+	{
+		for (i = 0; i < h3s.object_count; i++)
+		{
+			if (h3s.objects[i].has_position && h3s.objects[i].folder == a)
+			{
+				h3s.object_state[i] = b == H3S_OBJECT_DO_CREATE_FOLDER ? H3S_OBJECT_CREATED : H3S_OBJECT_DESTROYED;
+				changed++;
+			}
+		}
+		b = b == H3S_OBJECT_DO_CREATE_FOLDER ? H3S_OBJECT_DO_CREATE : H3S_OBJECT_DO_DESTROY;
 	}
 	else
 	{
@@ -3436,6 +3464,7 @@ static void objects_gather(struct h3_cache *cache, unsigned long scenario)
 				continue;
 			memcpy(o->name, n, 31);
 			o->type = (short)get16(n + 0x20);
+			o->folder = NONE;
 			placement = (short)get16(n + 0x22);
 			for (k = 0; k < sizeof(kinds) / sizeof(kinds[0]); k++)
 			{
@@ -3445,7 +3474,7 @@ static void objects_gather(struct h3_cache *cache, unsigned long scenario)
 
 				if (kinds[k].type != o->type || placement < 0 ||
 					!h3_cache_block(cache, scenario + kinds[k].block, kinds[k].size, &placement_count, &placements) ||
-					placement >= placement_count || !(e = h3_cache_at(cache, placements + kinds[k].size * (unsigned long)placement, 0x14)))
+					placement >= placement_count || !(e = h3_cache_at(cache, placements + kinds[k].size * (unsigned long)placement, 0x44)))
 				{
 					continue;
 				}
@@ -3454,6 +3483,7 @@ static void objects_gather(struct h3_cache *cache, unsigned long scenario)
 				o->position[1] = getf(e + 12);
 				o->position[2] = getf(e + 16);
 				o->placed = (get32(e + 4) & 0x9) == 0;
+				o->folder = (short)get16(e + 0x42);
 				positioned++;
 				placed += o->placed;
 			}
