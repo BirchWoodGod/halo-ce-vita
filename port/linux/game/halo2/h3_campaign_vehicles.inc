@@ -86,6 +86,7 @@ struct h3sv_vehicle
 	long leaving_since;             /* (a dropship taken away: it climbs away first, NONE not) */
 	boolean flown;                  /* (a Banshee, a Hornet its command script flies: held and moved as a dropship, not let fall) */
 	long gun_next;                  /* (round 4: a Phantom's chin gun - its next shot's tick, its burst's shots left) */
+	boolean vignette;               /* (round 4: flown to a vignette's anchor - custom_animation_relative -, not by a command script's point) */
 	long made_tick;                 /* (round 4: its crew - its squad's actors made with it - seated in its first few seconds) */
 	boolean crewed;
 	short gun_burst;
@@ -113,7 +114,7 @@ static struct
 	boolean giant_destroyed;        /* (object_model_target_destroyed: the player was on its back 5 s) */
 	/* (round 4: the Phantoms' guns' bolt - a projectile tag of the level's, NONE
 	none - looked for once a level) */
-	long crews_seated;
+	long crews_seated, vignettes;
 	boolean bolt_looked;
 	long bolt;
 	long bolts_fired;
@@ -977,6 +978,40 @@ static boolean vehicle_fly(struct h3s_script *thread, long point, float toleranc
 	return FALSE;
 }
 
+/* (round 4) a vignette a vehicle plays - custom_animation_relative: 070's
+landing Pelicans, their landing animation's root moving them from where
+they are to the anchor (a cutscene flag) -: a dropship or a flown aircraft
+flown there in a line at its speed (the animation's own path is not read),
+the scripts' unit_is_playing_custom_animation true on its way.
+HALO_H3_VIGNETTES=0: none (they stay where they are, as before) */
+static void vehicle_vignette(unsigned long datum, long flag, struct h3s_script const *thread)
+{
+	long vehicle = vehicle_of_expression(datum, thread);
+	struct h3sv_vehicle *v;
+
+	if (vehicle == NONE || flag < 0 || flag >= h3s.flag_count)
+		return;
+	v = &h3sv.vehicles[vehicle];
+	if (!v->live || (!v->dropship && !v->flown) || v->leaving_since != NONE)
+		return;
+	v->target[0] = h3s.flags[flag][0], v->target[1] = h3s.flags[flag][1], v->target[2] = h3s.flags[flag][2];
+	/* (its speed: there in about 15 s - 070's landing waits 19 s at most for
+	it -, at least its own) */
+	{
+		float dx = v->target[0] - v->position[0], dy = v->target[1] - v->position[1], dz = v->target[2] - v->position[2];
+		float wanted = sqrtf(dx * dx + dy * dy + dz * dz) / (15.0f * (float)H3SV_DROPSHIP_SPEED);
+
+		v->speed = wanted > 1.0f ? wanted : 1.0f;
+	}
+	v->flying = TRUE;
+	v->vignette = TRUE;
+	v->fly_since = h3s.clock;
+	h3sv.vignettes++;
+	run_event("vehicle", "%s: the %s plays its vignette: flown to flag %ld (%.1f %.1f %.1f) from %.1f %.1f %.1f", thread->name,
+		vehicle_short_name(v->palette), flag, v->target[0], v->target[1], v->target[2], v->position[0], v->position[1],
+		v->position[2]);
+}
+
 /* each tick: the dropships flown, a vehicle the level lost made again */
 /* (round 4) a Phantom's chin gun: at the player when he is within 60 units
 of it, in its sight (no structure between) - bursts of three plasma bolts,
@@ -1042,9 +1077,19 @@ static void dropship_gun(struct h3sv_vehicle *v)
 	data.owner_team_index = 3;      /* (this engine's Covenant) */
 	data.position = gun;
 	data.forward = to;
-	data.up.i = 0.0f, data.up.j = 0.0f, data.up.k = 1.0f;
-	if (fabsf(to.k) > 0.95f)
-		data.up.i = 1.0f, data.up.k = 0.0f;
+	/* (its up square to its forward: objects.c asserts the two are axes) */
+	{
+		float lift = to.k, length;
+
+		data.up.i = -to.i * lift, data.up.j = -to.j * lift, data.up.k = 1.0f - to.k * lift;
+		length = (float)sqrt(data.up.i * data.up.i + data.up.j * data.up.j + data.up.k * data.up.k);
+		if (length < 0.05f)
+		{
+			data.up.i = 1.0f - to.i * to.i, data.up.j = -to.j * to.i, data.up.k = -to.k * to.i;
+			length = (float)sqrt(data.up.i * data.up.i + data.up.j * data.up.j + data.up.k * data.up.k);
+		}
+		data.up.i /= length, data.up.j /= length, data.up.k /= length;
+	}
 	{
 		struct projectile_definition const *definition = (struct projectile_definition const *)tag_get('proj', h3sv.bolt);
 		float speed = definition->projectile.initial_velocity > 0.0f ? definition->projectile.initial_velocity : 1.0f;
@@ -1173,6 +1218,10 @@ static void vehicles_update(void)
 			p.x = v->position[0], p.y = v->position[1], p.z = v->position[2];
 			forward.i = (float)cos(v->facing), forward.j = (float)sin(v->facing), forward.k = 0.0f;
 			object_set_position(v->object, &p, &forward, &up);
+			/* (a vignette's flight ends there - no thread waits on it -, or
+			after 40 s) */
+			if (v->vignette && (distance <= 0.5f || h3s.clock - v->fly_since > 40 * 30))
+				v->flying = v->vignette = FALSE;
 		}
 		/* (a Phantom's gun, while it is not sent off) */
 		if (v->dropship && v->leaving_since == NONE && strstr(vehicle_short_name(v->palette), "phantom"))

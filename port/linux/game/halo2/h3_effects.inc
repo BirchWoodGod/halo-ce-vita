@@ -549,7 +549,10 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 		/* (add_src_times_srcalpha: its colour times its alpha here - this
 		engine adds a particle's colour as it is: the fireballs drew as
 		bright squares) */
-		if (blend == H3FX_BLEND_ADD_SRC_TIMES_SRCALPHA)
+		/* (and pre_multiplied_alpha's: this engine's alpha multiply add adds
+		its colour as it is over the frame darkened by its alpha - the
+		explosions' rolling smoke drew as squares) */
+		if (blend == H3FX_BLEND_ADD_SRC_TIMES_SRCALPHA || blend == H3FX_BLEND_PRE_MULTIPLIED_ALPHA)
 		{
 			p[0] = (unsigned char)((float)p[0] * a + 0.5f);
 			p[1] = (unsigned char)((float)p[1] * a + 0.5f);

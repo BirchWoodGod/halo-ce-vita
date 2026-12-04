@@ -226,6 +226,8 @@ enum
 	_h3s_object_destroy_containing,
 	_h3s_object_get_health, /* (object_get_health, object_get_shield: the player's, an AI's, a named object's that is not there: -1) */
 	_h3s_object_teleport,   /* (object_teleport of the player to a cutscene flag in the structure BSP he is in) */
+	_h3s_vignette,          /* (round 4: custom_animation_relative of a dropship or a flown aircraft: flown to the animation's anchor flag) */
+	_h3s_playing_vignette,  /* (round 4: unit_is_playing_custom_animation: a vehicle flown so - still on its way -, else 0) */
 	_h3s_objects_distance_to_flag, /* (objects_distance_to_flag of the player or an AI's object) */
 	_h3s_list_count,        /* (list_count (players): one) */
 	_h3s_device_group_set,  /* (device_group_set(_immediate): the group's value as the scripts set it) */
@@ -298,7 +300,7 @@ static struct
 	{ "object_create_containing", _h3s_object_create_containing }, { "object_create_anew_containing", _h3s_object_create_containing },
 	{ "object_destroy_containing", _h3s_object_destroy_containing },
 	{ "object_get_health", _h3s_object_get_health }, { "object_get_shield", _h3s_object_get_health },
-	{ "object_teleport", _h3s_object_teleport }, { "objects_distance_to_flag", _h3s_objects_distance_to_flag },
+	{ "object_teleport", _h3s_object_teleport }, { "custom_animation_relative", _h3s_vignette }, { "objects_distance_to_flag", _h3s_objects_distance_to_flag },
 	{ "list_count", _h3s_list_count },
 	{ "device_group_set", _h3s_device_group_set }, { "device_group_set_immediate", _h3s_device_group_set },
 	{ "device_group_get", _h3s_device_group_get },
@@ -313,7 +315,7 @@ static struct
 	{ "cs_run_command_script", _h3s_cs_run }, { "cs_queue_command_script", _h3s_cs_run },
 	{ "unit_kill", _h3s_unit_kill }, { "unit_kill_silent", _h3s_unit_kill },
 	{ "unit_has_weapon", _h3s_unit_has_weapon }, { "unit_has_weapon_readied", _h3s_unit_has_weapon },
-	{ "unit_is_playing_custom_animation", _h3s_answer_zero }, { "scenery_get_animation_time", _h3s_answer_zero },
+	{ "unit_is_playing_custom_animation", _h3s_playing_vignette }, { "scenery_get_animation_time", _h3s_answer_zero },
 	{ "objects_can_see_flag", _h3s_can_see }, { "objects_can_see_object", _h3s_can_see },
 	{ "player_in_vehicle", _h3s_any_players_in_vehicle },
 	{ "unit_exit_vehicle", _h3s_unit_exit_vehicle }, { "volume_teleport_players_not_inside", _h3s_volume_teleport },
@@ -343,7 +345,7 @@ static char const *const h3s_noop_names[] =
 	"unit_doesnt_drop_items", "units_set_desired_flashlight_state", "unit_set_maximum_vitality", "object_set_shield_stun_infinite",
 	"prepare_to_switch_to_zone_set", "unit_set_enterable_by_player", "device_set_never_appears_locked", "device_closes_automatically_set",
 	"object_function_set", "object_dynamic_simulation_disable", "damage_object_effect", "motion_blur", "scenery_animation_start_relative",
-	"scenery_animation_start_at_frame_loop", "player_training_activate_flashlight", "custom_animation_relative", "custom_animation_relative_loop",
+	"scenery_animation_start_at_frame_loop", "player_training_activate_flashlight", "custom_animation_relative_loop",
 	NULL
 };
 
@@ -382,6 +384,7 @@ enum
 	_step_volume_teleport,  /* (volume_teleport_players_not_inside: a: the volume, b: the flag) */
 	_step_ai_point_teleport, /* (object_teleport_to_ai_point of the player: a: the point) */
 	_step_ai_vehicle_exit,  /* (ai_vehicle_exit: a: the AI value) */
+	_step_vignette,         /* (round 4: custom_animation_relative: a: the object's expression, b: the anchor flag) */
 	NUMBER_OF_STEP_KINDS,
 };
 
@@ -2426,6 +2429,15 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 	case _h3s_answer_zero:
 		*value = 0.0f;
 		return TRUE;
+	case _h3s_playing_vignette:
+	{
+		/* (a vehicle flown to its vignette's anchor: playing while on its
+		way; anything else plays none here) */
+		long vehicle = vehicle_of_expression(argument, NULL);
+
+		*value = vehicle != NONE && h3sv.vehicles[vehicle].live && h3sv.vehicles[vehicle].vignette && h3sv.vehicles[vehicle].flying ? 1.0f : 0.0f;
+		return TRUE;
+	}
 	case _h3s_unit_has_weapon:
 	{
 		/* (the player's: a weapon he holds whose tag's last part is the
@@ -2764,6 +2776,22 @@ static void flatten(unsigned long datum, int depth)
 			step_add(_step_object, (long)argument, function == _h3s_object_create_containing ? H3S_OBJECT_DO_CREATE_CONTAINING :
 				H3S_OBJECT_DO_DESTROY_CONTAINING);
 		break;
+	case _h3s_vignette:
+	{
+		/* (its object, its graph, its animation, interpolation, its anchor:
+		a cutscene flag) */
+		unsigned char const *object = expression_at(argument);
+		unsigned long at = object ? expression_next(object) : 0xFFFFFFFFUL;
+		int k;
+		long flag;
+
+		for (k = 0; k < 3 && at != 0xFFFFFFFFUL && expression_at(at); k++)
+			at = expression_next(expression_at(at));
+		flag = expression_index(expression_at(at));
+		if (object && flag >= 0 && flag < h3s.flag_count && !(getenv("HALO_H3_VIGNETTES") && !atoi(getenv("HALO_H3_VIGNETTES"))))
+			step_add(_step_vignette, (long)argument, flag);
+		break;
+	}
 	case _h3s_object_teleport:
 	{
 		/* (the player only - (player0), (unit (player0)): the other players'
@@ -3456,6 +3484,10 @@ static void script_run_steps(long script, long tick)
 			break;
 		case _step_teleport:
 			h3s_player_teleport(step->a, s->name);
+			s->pc++;
+			break;
+		case _step_vignette:
+			vehicle_vignette((unsigned long)step->a, step->b, s);
 			s->pc++;
 			break;
 		case _step_device_group:
@@ -5094,8 +5126,8 @@ static void run_summary_lines(char const *reason)
 		"waits passed %ld, by their own timeout %ld, not known here %ld; threads running %ld (%ld at a wait)",
 		h3r.moves, h3r.fights, h3r.kills, h3r.squad_kills, h3r.zone_assists, h3r.forced, h3r.forced_unknown, h3r.rescues, h3s.waits_passed, h3s.waits_timed_out,
 		h3s.unknown_waits, running, waiting);
-	run_event("summary", "round 4: parameters bound %ld (unbound %ld); vehicles: crews seated %ld, Phantom bolts %ld", h3s_parameters_bound,
-		h3s_parameters_unbound, h3sv.crews_seated, h3sv.bolts_fired);
+	run_event("summary", "round 4: parameters bound %ld (unbound %ld); vehicles: crews seated %ld, Phantom bolts %ld, vignettes flown %ld",
+		h3s_parameters_bound, h3s_parameters_unbound, h3sv.crews_seated, h3sv.bolts_fired, h3sv.vignettes);
 	for (i = 0; i < H3S_MAXIMUM_UNKNOWN_NAMES && h3s.unknown_names[i].name[0]; i++)
 	{
 		length += snprintf(line + length, sizeof(line) - (size_t)length, " %s:%ld", h3s.unknown_names[i].name, h3s.unknown_names[i].count);
