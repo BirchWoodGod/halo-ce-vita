@@ -8457,6 +8457,9 @@ H2_ALIGN static boolean h2w_replaces_base(long i, long index)
 	return h2w_kinds[w->kind].replaces_base;
 }
 
+/* (h3_sandbox.c) the Halo 3 level made is a mission's (its own starting profiles) */
+static boolean h3_sandbox_mission_level;
+
 H2_ALIGN static void h2_weapons_write(struct build *build, struct region *r, unsigned long instances, long first, long model_first,
 	unsigned long scenario_root)
 {
@@ -8658,8 +8661,11 @@ H2_ALIGN static void h2_weapons_write(struct build *build, struct region *r, uns
 	multiplayer games' default start) where they are made (a campaign
 	level's profiles are its own, Halo 2's: h2_level.c) */
 	/* (a Halo 3 level's: Halo 3's default start, the assault rifle and the
-	magnum - h3_weapons.c) */
-	if (build->multiplayer)
+	magnum - h3_weapons.c; not a Halo 3 mission's, whose profiles are its
+	own - h3_level.c -: The Ark's player started with the assault rifle
+	over its sniper rifle and battle rifle. HALO_H3_START_PROFILE=0: as before) */
+	if (build->multiplayer && !(h3_weapons_level_on() && h3_sandbox_mission_level &&
+		!(getenv("HALO_H3_START_PROFILE") && !atoi(getenv("HALO_H3_START_PROFILE")))))
 	{
 		static char const *const start[2] = { "battle_rifle", "smg" };
 		static char const *const h3_start[2] = { "assault_rifle", "magnum" };

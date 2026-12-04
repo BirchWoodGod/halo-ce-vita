@@ -92,6 +92,7 @@ struct h3_sandbox *h3_sandbox_gather(char const *maps_directory, char const *nam
 	}
 	sb->build = build;
 	build->multiplayer = TRUE;
+	h3_sandbox_mission_level = palettes->scenario != 0;
 	sb->palettes = *palettes;
 	/* (a mission's squads' weapons - the scenario's weapon palette -: made too) */
 	{

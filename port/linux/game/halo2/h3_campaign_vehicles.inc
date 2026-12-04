@@ -44,6 +44,7 @@ gint), boarding. HALO_H3_SQUAD_VEHICLES=0: none of it (as before);
 HALO_H3_DROPSHIPS=0 (h3_level.c): no dropship kinds made.
 */
 
+#ifdef H3SV_PART_TYPES
 void player_control_aim_test_command(char const *arguments);
 
 enum
@@ -98,6 +99,9 @@ static struct
 	long made, flights, loads, unloads, dropped, entered, not_made;
 	boolean names_logged;
 } h3sv;
+
+#else
+
 
 static void vehicles_clear(void)
 {
@@ -583,9 +587,16 @@ static unsigned long ai_value_of(unsigned char const *e)
 
 		return index < (unsigned long)h3s.global_count ? h3s.globals[index].ai_value : 0;
 	}
-	/* ((object_get_ai x): x's) */
+	/* ((object_get_ai x): x's - an AI's, or a vehicle made here's squad) */
 	if (expression_is_group(e) && (name = expression_at(get32(e + 0x10))) != NULL && !strcmp(expression_text(name), "object_get_ai"))
-		return ai_value_of(expression_at(expression_next(name)));
+	{
+		unsigned long inner = expression_next(name), ai = ai_value_of(expression_at(inner));
+		long vehicle;
+
+		if (!ai && (vehicle = vehicle_of_expression(inner, NULL)) != NONE && h3sv.vehicles[vehicle].squad != NONE)
+			ai = (1UL << 29) | (unsigned long)h3sv.vehicles[vehicle].squad;
+		return ai;
+	}
 	if (expression_is_group(e) && (name = expression_at(get32(e + 0x10))) != NULL &&
 		(!strcmp(expression_text(name), "ai_actors") || !strcmp(expression_text(name), "ai_get_object") || !strcmp(expression_text(name), "ai_get_unit")))
 	{
@@ -594,6 +605,49 @@ static unsigned long ai_value_of(unsigned char const *e)
 		return ai && (get16(ai + 6) & 0xFF) == H3S_EXPRESSION_VALUE ? get32(ai + 0x10) : 0;
 	}
 	return 0;
+}
+
+/* (a vehicle this engine makes) a squad's living actors seated in it: in
+the seat named where it is free, else any free one; their count */
+static long vehicle_seat_squad(long vehicle, struct h3s_squad const *s, char const *seat)
+{
+	struct h3sv_vehicle const *v = &h3sv.vehicles[vehicle];
+	struct data_iterator iterator;
+	struct actor_datum *actor;
+	struct unit_definition *definition;
+	long seated = 0;
+
+	if (!vehicle_there(v) || !s->placed || s->encounter == NONE)
+		return 0;
+	definition = unit_definition_get(object_get(v->object)->definition_index);
+	data_iterator_new(&iterator, actor_data);
+	while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		long unit = actor->meta.unit_index;
+		short k, chosen = NONE;
+
+		if (actor->meta.encounter_index != s->encounter || unit == NONE || !object_try_and_get(unit) ||
+			object_get(unit)->object.parent_object_index != NONE)
+		{
+			continue;
+		}
+		for (k = 0; k < definition->unit.seats.count && chosen == NONE; k++)
+		{
+			if (seat && seat[0] && !_stricmp(TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, k, struct unit_seat)->label, seat) &&
+				!unit_seat_filled(v->object, k))
+				chosen = k;
+		}
+		for (k = 0; k < definition->unit.seats.count && chosen == NONE; k++)
+		{
+			if (!unit_seat_filled(v->object, k))
+				chosen = k;
+		}
+		if (chosen == NONE)
+			break;
+		unit_scripting_enter_vehicle(unit, v->object, TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, chosen, struct unit_seat)->label);
+		seated += object_get(unit)->object.parent_object_index == v->object;
+	}
+	return seated;
 }
 
 /* squads aboard a vehicle: their actors out of the level until unloaded */
@@ -609,6 +663,17 @@ static void vehicle_load(long vehicle, unsigned long ai, char const *seat, char 
 
 		if (!ai_value_names(ai, squad) || s->vehicles)
 			continue;
+		/* (a vehicle this engine makes - a Ghost, a Warthog -: its actors
+		seated in it as this engine seats a unit, each that can be; one that
+		cannot stays on foot. Not hidden: no unload would bring them back) */
+		if (!h3sv.vehicles[vehicle].dropship)
+		{
+			long seated = vehicle_seat_squad(vehicle, s, seat);
+
+			run_event("vehicle", "%s: %s into the %s (%s): %ld seated", who, s->name, vehicle_short_name(h3sv.vehicles[vehicle].palette),
+				seat ? seat : "", seated);
+			continue;
+		}
 		s->riding = (short)(vehicle + 1);
 		snprintf(s->riding_seat, sizeof(s->riding_seat), "%s", seat ? seat : "");
 		if (s->placed && s->encounter != NONE)
@@ -769,6 +834,9 @@ static boolean vehicle_fly(struct h3s_script *thread, long point, float toleranc
 		v->flying = TRUE;
 		v->fly_since = tick;
 		h3sv.flights++;
+		if (h3sv.flights <= 400)
+			run_event("vehicle", "%s: the %s flies to %s (%.1f %.1f %.1f) from %.1f %.1f %.1f", thread->name, vehicle_short_name(v->palette),
+				h3sv.points[point].name, v->target[0], v->target[1], v->target[2], v->position[0], v->position[1], v->position[2]);
 	}
 	d[0] = v->target[0] - v->position[0], d[1] = v->target[1] - v->position[1], d[2] = v->target[2] - v->position[2];
 	distance = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
@@ -969,3 +1037,5 @@ static boolean player_enter_vehicle(long unit, long vehicle)
 	unit_scripting_enter_vehicle(unit, vehicle, TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, chosen, struct unit_seat)->label);
 	return object_get(unit)->object.parent_object_index == vehicle;
 }
+
+#endif

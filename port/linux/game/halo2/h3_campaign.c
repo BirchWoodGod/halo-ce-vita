@@ -310,6 +310,8 @@ static struct
 	{ "player_in_vehicle", _h3s_any_players_in_vehicle },
 	{ "unit_exit_vehicle", _h3s_unit_exit_vehicle }, { "volume_teleport_players_not_inside", _h3s_volume_teleport },
 	{ "object_teleport_to_ai_point", _h3s_teleport_ai_point }, { "ai_vehicle_exit", _h3s_ai_vehicle_exit },
+	{ "unit_get_health", _h3s_object_get_health }, { "unit_get_shield", _h3s_object_get_health },
+	{ "unit_get_custom_animation_time", _h3s_answer_zero }, { "device_get_power", _h3s_one },
 };
 
 /* (round 3) statements that do nothing here on purpose: this engine's
@@ -329,6 +331,9 @@ static char const *const h3s_noop_names[] =
 	"scenery_animation_start_at_frame", "device_animate_overlay", "device_set_position_track", "device_set_overlay_track", "custom_animation",
 	"custom_animation_loop", "unit_drop_support_weapon", "player2_set_pitch", "player3_set_pitch", "object_set_vision_mode_render_default",
 	"unit_doesnt_drop_items", "units_set_desired_flashlight_state", "unit_set_maximum_vitality", "object_set_shield_stun_infinite",
+	"prepare_to_switch_to_zone_set", "unit_set_enterable_by_player", "device_set_never_appears_locked", "device_closes_automatically_set",
+	"object_function_set", "object_dynamic_simulation_disable", "damage_object_effect", "motion_blur", "scenery_animation_start_relative",
+	"scenery_animation_start_at_frame_loop", "player_training_activate_flashlight", "custom_animation_relative", "custom_animation_relative_loop",
 	NULL
 };
 
@@ -566,7 +571,13 @@ static struct
 	long teleports, object_changes;
 } h3s;
 
-/* (h3_campaign_vehicles.inc) */
+/* (h3_campaign_vehicles.inc: its types, then its code below) */
+#define H3SV_PART_TYPES
+#include "h3_campaign_vehicles.inc"
+#undef H3SV_PART_TYPES
+struct h3s_script;
+static long vehicle_of_expression(unsigned long datum, struct h3s_script const *thread);
+static boolean vehicle_there(struct h3sv_vehicle const *v);
 static boolean vehicle_of_ai(unsigned long ai, float *value);
 static long vehicles_living(long squad);
 static boolean vehicles_squad_known(long squad);
@@ -2153,6 +2164,21 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 			*value = TEST_FLAG(o->object.damage_flags, _object_dead_bit) ? 0.0f : shield ? o->object.shield_vitality : o->object.body_vitality;
 			return TRUE;
 		}
+		/* (a vehicle made here - a handle the scripts keep -: its body's, a
+		dropship whole while it is there; one gone -1) */
+		if (index == NONE)
+		{
+			long vehicle = vehicle_of_expression(argument, NULL);
+
+			if (vehicle != NONE)
+			{
+				struct h3sv_vehicle const *v = &h3sv.vehicles[vehicle];
+
+				*value = !vehicle_there(v) ? -1.0f : v->dropship ? 1.0f : TEST_FLAG(object_get(v->object)->object.damage_flags, _object_dead_bit) ? 0.0f :
+					object_get(v->object)->object.body_vitality;
+				return TRUE;
+			}
+		}
 		if (index == NONE || index >= h3s.object_count || object_there(index))
 			return FALSE;
 		*value = -1.0f;
@@ -2771,13 +2797,10 @@ static void flatten(unsigned long datum, int depth)
 			step_add(_step_speed, (long)argument, 0);
 		break;
 	case _h3s_ai_vehicle_exit:
-	{
-		unsigned long ai = ai_value_of(expression_at(argument));
-
-		if (ai)
-			step_add(_step_ai_vehicle_exit, (long)ai, 0);
+		/* (its AI resolved as it runs: a global the scripts set) */
+		if (expression_at(argument))
+			step_add(_step_ai_vehicle_exit, (long)argument, 0);
 		break;
-	}
 	case _h3s_unit_kill:
 		if (expression_at(argument))
 			step_add(_step_unit_kill, (long)argument, 0);
@@ -3408,7 +3431,7 @@ static void script_run(long script, long tick)
 			break;
 		}
 		case _step_ai_vehicle_exit:
-			vehicles_exit((unsigned long)step->a, s->name);
+			vehicles_exit(ai_value_of(expression_at((unsigned long)step->a)), s->name);
 			s->pc++;
 			break;
 		case _step_unit_kill:
