@@ -277,6 +277,347 @@ static char default_render_model_region_permutation_indices[MAXIMUM_REGIONS_PER_
 
 static struct profile_section render_model_section = { "render_model", NONE, TRUE };
 
+#ifdef HALO_CONSOLE_FAST_PATHS
+/* port: (console_fast_paths.h's CONSOLE_FAST_PATHS_MODEL_PARTS) the parts
+render_model_parts draws for a model at a detail level and permutations,
+found by its walk of the regions, permutations, geometries, parts and
+shaders once and kept: the walk depends on the map's tag data only, which
+stays the same while the map is loaded (model_parts_cache_reset at each
+new map). Each pass then draws its parts from the list in the walk's own
+order with the same calls. A walk that meets a bad index (model_data_error)
+is never kept: such a model keeps the game's walk and its report */
+enum
+{
+	MODEL_PARTS_CACHE_SLOTS = 512,
+	MODEL_PARTS_CACHE_PARTS = 8192,
+	MODEL_PARTS_CACHE_REGIONS = 16,
+	/* a model geometry's parts at most, times the regions */
+	MODEL_PARTS_CACHE_LIST = 128
+};
+
+struct model_parts_cache_part
+{
+	struct model_geometry_part *part;
+	struct shader *shader;
+	short permutation_index;
+	short part_index;
+	short pass;
+	short pad;
+};
+
+struct model_parts_cache_slot
+{
+	struct model const *model;
+	short geometry_detail_level_index;
+	short region_count;
+	short first;
+	short count;
+	char permutations[MODEL_PARTS_CACHE_REGIONS];
+};
+
+static struct model_parts_cache_slot model_parts_cache_slots[MODEL_PARTS_CACHE_SLOTS];
+static struct model_parts_cache_part model_parts_cache_parts[MODEL_PARTS_CACHE_PARTS];
+static long model_parts_cache_used;
+
+void model_parts_cache_reset(
+	void)
+{
+	csmemset(model_parts_cache_slots, 0, sizeof(model_parts_cache_slots));
+	model_parts_cache_used = 0;
+}
+
+/* render_model_parts' walk without its draws: the parts each pass draws, in
+order, or -1 for a walk the game reports a problem in (or longer than a
+list holds) */
+static short model_parts_cache_walk(
+	struct model const *model,
+	char const *region_permutation_indices,
+	short region_count,
+	short geometry_detail_level_index,
+	struct model_parts_cache_part *list)
+{
+	short count = 0;
+	short region_index;
+
+	for (region_index = 0; region_index<region_count; region_index++)
+	{
+		struct model_region *region = TAG_BLOCK_GET_ELEMENT(&model->regions, region_index, struct model_region);
+		char permutation_index = region_permutation_indices[region_index];
+
+		if (permutation_index!=NONE)
+		{
+			struct model_region_permutation *permutation;
+			short geometry_index;
+
+			if (!VALID_INDEX(permutation_index, region->permutations.count))
+			{
+				return -1;
+			}
+			permutation = TAG_BLOCK_GET_ELEMENT(&region->permutations, permutation_index, struct model_region_permutation);
+			geometry_index = permutation->geometry_indices[geometry_detail_level_index];
+			if (geometry_index!=NONE && !VALID_INDEX(geometry_index, model->geometries.count))
+			{
+				return -1;
+			}
+			if (geometry_index!=NONE)
+			{
+				struct model_geometry *geometry = TAG_BLOCK_GET_ELEMENT(&model->geometries, geometry_index, struct model_geometry);
+				short part_index;
+
+				for (part_index = 0; part_index<geometry->parts.count; part_index++)
+				{
+					struct model_geometry_part *part = TAG_BLOCK_GET_ELEMENT(&geometry->parts, part_index, struct model_geometry_part);
+					struct model_shader_reference *shader_reference;
+					struct shader *shader;
+
+					if (!VALID_INDEX(part->shader_index, model->shaders.count))
+					{
+						return -1;
+					}
+					shader_reference = TAG_BLOCK_GET_ELEMENT(&model->shaders, part->shader_index, struct model_shader_reference);
+					shader = shader_definition_get(shader_reference->shader.index);
+					if (shader_type_is_valid_for_model(shader->base.type) &&
+						!TEST_FLAG(part->flags, _model_geometry_part_stripped_bit))
+					{
+						if (count>=MODEL_PARTS_CACHE_LIST)
+						{
+							return -1;
+						}
+						list[count].part = part;
+						list[count].shader = shader;
+						list[count].permutation_index = shader_reference->permutation_index;
+						list[count].part_index = part_index;
+						list[count].pad = 0;
+						if (shader_type_is_transparent(shader->base.type))
+						{
+							list[count].pass = _render_model_pass_transparent;
+						}
+						else if (shader->base.type==_shader_type_model &&
+							TEST_FLAG(((struct shader_model_definition *)shader_get_and_verify_type(shader, _shader_type_model))->flags, _shader_model_alpha_blended_decal_bit))
+						{
+							list[count].pass = _render_model_pass_decal;
+						}
+						else
+						{
+							list[count].pass = _render_model_pass_solid;
+						}
+						count++;
+					}
+				}
+			}
+		}
+	}
+
+	return count;
+}
+
+/* the kept list of a model's parts at this detail level and these
+permutations, made now if it isn't kept; NULL for a walk not kept (the game
+walks it itself) */
+static struct model_parts_cache_part const *model_parts_cache_get(
+	struct model const *model,
+	char const *region_permutation_indices,
+	short region_count,
+	short geometry_detail_level_index,
+	short *count)
+{
+	struct model_parts_cache_part list[MODEL_PARTS_CACHE_LIST];
+	unsigned long hash = (unsigned long)(unsigned long long)(size_t)model * 2654435761UL;
+	struct model_parts_cache_slot *slot = NULL;
+	short region_index;
+	short probe;
+	short found;
+
+	if (region_count<0 || region_count>MODEL_PARTS_CACHE_REGIONS)
+	{
+		return NULL;
+	}
+	hash ^= (unsigned long)geometry_detail_level_index * 40503UL;
+	for (region_index = 0; region_index<region_count; region_index++)
+	{
+		hash = (hash ^ (unsigned char)region_permutation_indices[region_index]) * 16777619UL;
+	}
+	for (probe = 0; probe<8; probe++)
+	{
+		struct model_parts_cache_slot *candidate = &model_parts_cache_slots[(hash + probe) % MODEL_PARTS_CACHE_SLOTS];
+
+		if (!candidate->model)
+		{
+			slot = candidate;
+			break;
+		}
+		if (candidate->model==model &&
+			candidate->geometry_detail_level_index==geometry_detail_level_index &&
+			candidate->region_count==region_count &&
+			!csmemcmp(candidate->permutations, region_permutation_indices, region_count))
+		{
+			*count = candidate->count;
+			return &model_parts_cache_parts[candidate->first];
+		}
+	}
+
+	found = model_parts_cache_walk(model, region_permutation_indices, region_count,
+		geometry_detail_level_index, list);
+	if (found<0)
+	{
+		return NULL;
+	}
+	if (!slot || model_parts_cache_used + found > MODEL_PARTS_CACHE_PARTS)
+	{
+		/* (full: everything forgotten, the lists made again as they are drawn) */
+		model_parts_cache_reset();
+		slot = &model_parts_cache_slots[hash % MODEL_PARTS_CACHE_SLOTS];
+	}
+	slot->model = model;
+	slot->geometry_detail_level_index = geometry_detail_level_index;
+	slot->region_count = region_count;
+	csmemset(slot->permutations, 0, sizeof(slot->permutations));
+	csmemcpy(slot->permutations, region_permutation_indices, region_count);
+	slot->first = (short)model_parts_cache_used;
+	slot->count = found;
+	csmemcpy(&model_parts_cache_parts[model_parts_cache_used], list, found * sizeof(list[0]));
+	model_parts_cache_used += found;
+	*count = found;
+
+	return &model_parts_cache_parts[slot->first];
+}
+
+/* render_model_parts from a kept list: the same draws in the same order, or
+FALSE (nothing drawn) for a model whose walk isn't kept */
+static boolean render_model_parts_cached(
+	struct model const *model,
+	char const *region_permutation_indices,
+	short region_permutation_count,
+	struct render_skinning const *skinning,
+	long object_index,
+	short geometry_detail_level_index,
+	short forced_shader_permutation_index,
+	long flags)
+{
+	boolean immediate = TEST_FLAG(flags, _render_model_immediate_bit);
+	short last_pass = TEST_FLAG(flags, _render_model_shadow_bit) ? _render_model_pass_solid : _render_model_pass_transparent;
+	struct render_sort_filth sort_filth[MAXIMUM_PARTS_PER_MODEL_GEOMETRY];
+	real_point3d centroid;
+	short region_count = (short)MIN(model->regions.count, region_permutation_count);
+	struct model_parts_cache_part const *list;
+	short list_count = 0;
+	short pass;
+
+	list = model_parts_cache_get(model, region_permutation_indices, region_count, geometry_detail_level_index,
+		&list_count);
+	if (!list)
+	{
+		return FALSE;
+	}
+	if (console_fast_paths() & CONSOLE_FAST_PATHS_VERIFY)
+	{
+		struct model_parts_cache_part walked[MODEL_PARTS_CACHE_LIST];
+		short walked_count = model_parts_cache_walk(model, region_permutation_indices, region_count,
+			geometry_detail_level_index, walked);
+
+		console_fast_paths_checked(CONSOLE_FAST_PATHS_MODEL_PARTS, walked_count==list_count &&
+			!csmemcmp(walked, list, list_count * sizeof(walked[0])));
+	}
+
+	for (pass = _render_model_pass_solid; pass<=last_pass; pass++)
+	{
+		short sort_filth_count = 0;
+		short entry;
+		short i, j;
+
+		for (entry = 0; entry<list_count; entry++)
+		{
+			struct model_geometry_part *part = list[entry].part;
+			struct shader *shader = list[entry].shader;
+			short permutation_index = forced_shader_permutation_index ? forced_shader_permutation_index :
+				list[entry].permutation_index;
+
+			if (list[entry].pass!=pass)
+			{
+				continue;
+			}
+			if (pass==_render_model_pass_transparent)
+			{
+				short centroid_node_index = VALID_INDEX(part->centroid_primary_node_index, skinning->node_matrix_count) ?
+					part->centroid_primary_node_index :
+					0;
+
+				matrix4x3_transform_point(
+					&skinning->node_matrices[centroid_node_index],
+					&part->centroid,
+					&centroid);
+				rasterizer_model_transparent_geometry_submit(
+					shader,
+					permutation_index,
+					&part->triangle_buffer,
+					NONE,
+					part->triangle_buffer.count,
+					&part->vertex_buffer,
+					NONE,
+					&centroid,
+					sort_filth_count<MAXIMUM_PARTS_PER_MODEL_GEOMETRY ? &sort_filth[sort_filth_count] : NULL);
+
+				if (sort_filth_count<MAXIMUM_PARTS_PER_MODEL_GEOMETRY &&
+					sort_filth[sort_filth_count].group_index!=NONE &&
+					!immediate &&
+					(part->next_part_index>0 || part->previous_part_index>=0))
+				{
+					sort_filth[sort_filth_count].part_index = list[entry].part_index;
+					sort_filth[sort_filth_count].next_part_index = part->next_part_index;
+					sort_filth_count++;
+				}
+			}
+			else if (pass==_render_model_pass_decal)
+			{
+				rasterizer_model_draw(
+					shader,
+					permutation_index,
+					&part->triangle_buffer,
+					NONE,
+					part->triangle_buffer.count,
+					&part->vertex_buffer,
+					NONE);
+			}
+			else if (TEST_FLAG(flags, _render_model_shadow_bit))
+			{
+				rasterizer_environment_shadow_model_draw(
+					shader,
+					permutation_index,
+					&part->triangle_buffer,
+					&part->vertex_buffer);
+			}
+			else
+			{
+				rasterizer_model_draw(
+					shader,
+					permutation_index,
+					&part->triangle_buffer,
+					NONE,
+					part->triangle_buffer.count,
+					&part->vertex_buffer,
+					NONE);
+				rasterizer_debug_model_vertices(object_index, skinning, part);
+			}
+		}
+
+		for (i = 0; i<sort_filth_count; i++)
+		{
+			for (j = 0; j<sort_filth_count; j++)
+			{
+				if (sort_filth[i].next_part_index==sort_filth[j].part_index && sort_filth[i].next_part_index>0)
+				{
+					*sort_filth[i].next_group_presorted_index_reference = sort_filth[j].group_index;
+					*sort_filth[j].previous_group_presorted_index_reference = sort_filth[i].group_index;
+					break;
+				}
+			}
+		}
+	}
+
+	return TRUE;
+}
+#endif
+
 /* ---------- private code */
 
 static void render_model_parts(
@@ -294,6 +635,16 @@ static void render_model_parts(
 	struct render_sort_filth sort_filth[MAXIMUM_PARTS_PER_MODEL_GEOMETRY];
 	real_point3d centroid;
 	short pass;
+
+#ifdef HALO_CONSOLE_FAST_PATHS
+	/* port: the same draws from the parts kept for this model (above) */
+	if ((console_fast_paths() & CONSOLE_FAST_PATHS_MODEL_PARTS) && !render_model_no_geometry &&
+		render_model_parts_cached(model, region_permutation_indices, region_permutation_count, skinning,
+			object_index, geometry_detail_level_index, forced_shader_permutation_index, flags))
+	{
+		return;
+	}
+#endif
 
 	for (pass = _render_model_pass_solid; pass<=last_pass; pass++)
 	{

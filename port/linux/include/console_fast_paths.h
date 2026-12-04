@@ -32,6 +32,10 @@ enum
 	/* render_objects: an object's level of detail pixels found once a frame,
 	not three or four times (render_objects.c) */
 	CONSOLE_FAST_PATHS_LOD_PIXELS = 0x4,
+	/* render_model_parts: the parts a model draws at a detail level and
+	permutations, kept from its first walk of the tag data until the next
+	map, each pass drawing them from the list (models.c) */
+	CONSOLE_FAST_PATHS_MODEL_PARTS = 0x8,
 	/* also do it the game's way and compare (a check, never for play) */
 	CONSOLE_FAST_PATHS_VERIFY = 0x100
 };

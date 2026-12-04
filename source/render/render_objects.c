@@ -319,6 +319,14 @@ void render_objects_initialize_for_new_map(
 	void)
 {
 	data_make_valid(cached_object_render_states);
+#ifdef HALO_CONSOLE_FAST_PATHS
+	{
+		/* port: the parts kept for the last map's models (models.c) */
+		void model_parts_cache_reset(void);
+
+		model_parts_cache_reset();
+	}
+#endif
 
 	return;
 }
