@@ -53,6 +53,13 @@ extern void (*halo_h3_frame_float)(int on);
 
 /* (render.c, after the frame's 3D and before its interface) */
 void h3_frame_render(void);
+/* (render.c, before the effects) the frame so far kept: what is drawn after
+it - the effects, made for a frame of display light - is added in the pass
+as it was drawn, not times the frame's exposure (a muzzle flash's sprites
+summed past white and exposed up in a dark place drew a white-yellow blot).
+HALO_H3_FRAME_EFFECTS=0: the effects exposed as the level */
+void h3_frame_effects_begin(void);
+extern void (*halo_h3_frame_effects_mark)(void);
 /* whether the pass draws the level's atmosphere (h3_level.c: then the made
 level has no fog of this engine's) */
 int h3_frame_atmosphere_enabled(void);

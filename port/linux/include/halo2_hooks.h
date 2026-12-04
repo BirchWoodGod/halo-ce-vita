@@ -228,6 +228,13 @@ Project Ark draws it (h2_bloom.c, its pass d3d8_gl.c's) */
 	{ boolean halo2_mode_active(void); boolean halo3_mode_active(void); void h2_bloom_render(void); void h3_frame_render(void); \
 	if ((primary) && halo3_mode_active()) h3_frame_render(); else if ((primary) && halo2_mode_active()) h2_bloom_render(); }
 
+/* (render.c, before the effects: weather, particles, contrails, the sorted
+transparents) a Halo 3 level's frame as it stands kept, so its pass exposes
+the level but not the effects drawn over it (h3_frame.c) */
+#define HALO2_HOOK_EFFECTS_BEGIN(primary) \
+	{ boolean halo3_mode_active(void); void h3_frame_effects_begin(void); \
+	if ((primary) && halo3_mode_active()) h3_frame_effects_begin(); }
+
 /* (tag_validate.c, a block's count) a Halo 2 level's scenario's object
 blocks past Halo CE's maximums kept; (cache_files.c) asked for before a
 mode-made level's tags are checked */
@@ -381,6 +388,7 @@ void platform_log(const char *format, ...);
 #define HALO2_LEVEL_BLOCK_LIFTED(validation, field)
 #define HALO2_HOOK_TOOL_MAXIMUMS(header)
 #define HALO2_HOOK_BLOOM(primary)
+#define HALO2_HOOK_EFFECTS_BEGIN(primary)
 #define HALO2_HOOK_FP_OFFSET(weapon_definition, node_matrices, node_count)
 #define HALO2_FP_OWN_ARMS_SKIP(weapon_definition, first_person_weapon)
 #define HALO2_FP_OWN_ARMS(weapon_definition, first_person_weapon)

@@ -8830,6 +8830,7 @@ curve, the display's encode - into the frame. */
 
 extern void (*halo_h3_frame_pass)(struct halo_h3_frame_parameters const *parameters, float measured[2]);
 extern void (*halo_h3_frame_float)(int on);
+extern void (*halo_h3_frame_effects_mark)(void);
 
 enum
 {
@@ -8851,6 +8852,9 @@ static struct
 	GLuint float_texture;
 	GLsizei float_width, float_height;
 	BOOL float_on, failed;
+	/* (the frame before its effects, h3_frame_effects_mark: kept this frame) */
+	GLuint before;
+	BOOL before_valid;
 } h3_frame_state;
 
 static GLuint h3_frame_program_make(const char *vertex, const char *fragment, const char *what)
@@ -8878,6 +8882,43 @@ static GLuint h3_frame_program_make(const char *vertex, const char *fragment, co
 	if (fragment_shader)
 		glDeleteShader(fragment_shader);
 	return program;
+}
+
+static BOOL h3_frame_ready(GLsizei width, GLsizei height);
+
+/* (h3_frame_effects_begin, before the effects) the float frame as it stands
+copied: the pass exposes it and adds what was drawn after as it is */
+static void h3_frame_effects_mark(void)
+{
+	struct render_target_entry *back_buffer;
+	GLsizei width, height;
+
+	h3_frame_state.before_valid = FALSE;
+	if (!device.gl_ready || !h3_frame_state.float_on || !device.render_target || device.render_target->Data != device.back_buffer.Data)
+		return;
+	back_buffer = render_target_get(&device.back_buffer);
+	if (!back_buffer)
+		return;
+	width = (GLsizei)back_buffer->target.gl_width;
+	height = (GLsizei)back_buffer->target.gl_height;
+	if (width < 16 || height < 16 || !h3_frame_ready(width, height))
+		return;
+	{
+		GLint draw = 0, read = 0;
+		GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+
+		glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+		glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+		glDisable(GL_SCISSOR_TEST);
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0));
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(h3_frame_state.before, 0));
+		glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)draw);
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)read);
+		if (scissor)
+			glEnable(GL_SCISSOR_TEST);
+	}
+	h3_frame_state.before_valid = TRUE;
 }
 
 /* the frame's target a float one (on) or the bytes it was */
@@ -8931,6 +8972,8 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"uniform int mode_level, mode_sky, mode_debug;\n"
 		"uniform vec4 exposures;\n"         /* the bake's, the frame's, the sky's bake's */
 		"uniform vec4 visr, visr_color;\n"   /* (ODST's VISR: on, radius; its outline color) */
+		"uniform sampler2D before;\n"      /* (the frame before its effects) */
+		"uniform int has_before;\n"
 		"out vec4 color;\n"
 		"void scatter(int a, vec3 view, vec3 scene, out vec3 extinction, out vec3 inscatter)\n"
 		"{\n"
@@ -8960,7 +9003,9 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"}\n"
 		"void main()\n"
 		"{\n"
-		"	vec3 c = max(texelFetch(frame, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.0));\n"
+		"	vec3 full = max(texelFetch(frame, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.0));\n"
+		"	vec3 c = has_before != 0 ? max(texelFetch(before, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.0)) : full;\n"
+		"	vec3 effects = full - c;\n"
 		"	c *= c;\n"
 		"	float d = texelFetch(scene_depth, ivec2(gl_FragCoord.xy), 0).r;\n"
 		"	vec2 at = clamp((gl_FragCoord.xy - viewport.xy) / viewport.zw, 0.0, 1.0);\n"
@@ -8999,6 +9044,12 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"		float distance = view_depth * length(ray);\n"
 		"		float fade = exp2(-pow(distance / visr.y, 8.0)) * smoothstep(0.8, 1.5, distance);\n"
 		"		c += gradient * fade * visr_color.rgb;\n"
+		"	}\n"
+		"	if (has_before != 0)\n"
+		"	{\n"
+		"		vec3 s = sqrt(max(c, vec3(0.0)));\n"
+		"		vec3 t = clamp(s + effects, vec3(0.0), max(s, vec3(1.0)));\n"
+		"		c = t * t;\n"
 		"	}\n"
 		"	color = vec4(c, 1.0);\n"
 		"}\n";
@@ -9098,6 +9149,7 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		glUseProgram(h3_frame_state.programs[H3_FRAME_LIGHT_PROGRAM]);
 		glUniform1i(glGetUniformLocation(h3_frame_state.programs[H3_FRAME_LIGHT_PROGRAM], "frame"), 0);
 		glUniform1i(glGetUniformLocation(h3_frame_state.programs[H3_FRAME_LIGHT_PROGRAM], "scene_depth"), 1);
+		glUniform1i(glGetUniformLocation(h3_frame_state.programs[H3_FRAME_LIGHT_PROGRAM], "before"), 2);
 		glUseProgram(h3_frame_state.programs[H3_FRAME_COMPOSITE_PROGRAM]);
 		glUniform1i(glGetUniformLocation(h3_frame_state.programs[H3_FRAME_COMPOSITE_PROGRAM], "light"), 0);
 		glUniform1i(glGetUniformLocation(h3_frame_state.programs[H3_FRAME_COMPOSITE_PROGRAM], "small"), 1);
@@ -9115,6 +9167,7 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		glGenTextures(1, &h3_frame_state.light);
 		glGenTextures(1, &h3_frame_state.depth_copy);
 		glGenTextures(1, &h3_frame_state.meter);
+		glGenTextures(1, &h3_frame_state.before);
 		for (i = 0; i < 3; i++)
 			glGenTextures(2, h3_frame_state.blooms[i]);
 		glBindTexture(GL_TEXTURE_2D, h3_frame_state.meter);
@@ -9130,6 +9183,9 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		glBindTexture(GL_TEXTURE_2D, h3_frame_state.depth_copy);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
 		glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, width, height, 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, NULL);
+		glBindTexture(GL_TEXTURE_2D, h3_frame_state.before);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_HALF_FLOAT, NULL);
 		for (i = 0; i < 3; i++)
 		{
 			for (j = 0; j < 2; j++)
@@ -9195,6 +9251,11 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	glActiveTexture(GL_TEXTURE1);
 	glBindTexture(GL_TEXTURE_2D, h3_frame_state.depth_copy);
 	glBindSampler(1, h3_frame_state.nearest);
+	glActiveTexture(GL_TEXTURE2);
+	glBindTexture(GL_TEXTURE_2D, h3_frame_state.before);
+	glBindSampler(2, h3_frame_state.nearest);
+	glUniform1i(glGetUniformLocation(program, "has_before"), h3_frame_state.before_valid);
+	h3_frame_state.before_valid = FALSE;
 	{
 		float bounds[4] = { (float)parameters->viewport[0] * scale_x, (float)parameters->viewport[1] * scale_y,
 			(float)parameters->viewport[2] * scale_x, (float)parameters->viewport[3] * scale_y };
@@ -9361,5 +9422,6 @@ __attribute__((constructor)) static void halo3_frame_install(void)
 {
 	halo_h3_frame_pass = h3_frame_pass;
 	halo_h3_frame_float = h3_frame_float;
+	halo_h3_frame_effects_mark = h3_frame_effects_mark;
 }
 #endif

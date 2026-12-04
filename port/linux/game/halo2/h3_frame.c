@@ -73,6 +73,7 @@ boolean h3_level_direct_loaded(void);
 
 void (*halo_h3_frame_pass)(struct halo_h3_frame_parameters const *parameters, float measured[2]);
 void (*halo_h3_frame_float)(int on);
+void (*halo_h3_frame_effects_mark)(void);
 
 static struct h3_frame_level frame_level;
 
@@ -163,6 +164,16 @@ static double frame_seconds(void)
 }
 
 static int frame_visr;
+
+void h3_frame_effects_begin(void)
+{
+	static int effects = -1;
+
+	if (effects < 0)
+		effects = setting_on("HALO_H3_FRAME_EFFECTS", TRUE);
+	if (effects && halo_h3_frame_effects_mark && h3_frame_enabled())
+		halo_h3_frame_effects_mark();
+}
 
 void h3_frame_visr_set(int on)
 {

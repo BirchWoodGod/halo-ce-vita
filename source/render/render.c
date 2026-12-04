@@ -1011,6 +1011,7 @@ static void render_window(
 		}
 		/* (port: the weather's sprites left out in weather_particle_systems.c,
 		after its update) */
+		HALO2_HOOK_EFFECTS_BEGIN(rasterizer_target == _render_target_primary);
 		weather_particle_systems_render();
 		render_particles();
 #ifdef HALO_DEVELOPER_FLAMES
