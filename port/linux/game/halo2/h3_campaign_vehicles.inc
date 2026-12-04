@@ -909,7 +909,8 @@ static boolean vehicle_fly(struct h3s_script *thread, long point, float toleranc
 	if (thread->cs_vehicle == NONE || thread->cs_vehicle >= h3sv.vehicle_count || point < 0 || point >= h3sv.point_count)
 		return TRUE;
 	v = &h3sv.vehicles[thread->cs_vehicle];
-	if (!v->live || (!v->dropship && !v->flown))
+	/* (one sent off - it climbs away - is not flown by its script again) */
+	if (!v->live || (!v->dropship && !v->flown) || v->leaving_since != NONE)
 		return TRUE;
 	if (!v->flying || memcmp(v->target, h3sv.points[point].position, sizeof(v->target)))
 	{
