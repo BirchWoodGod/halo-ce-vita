@@ -4156,6 +4156,31 @@ static void totals_gather(void)
 			}
 			continue;
 		}
+		/* (round 4: a static script's call - an AI value among its arguments
+		names that squad as ai_place does: 100's (ai_trickle_via_phantom
+		cell_c_elite_phantoms/driver02 cell_c_elites_left) places it through
+		its parameter, and past the encounters' limit it was never made) */
+		if (get16(e) != 0 && (get16(e + 6) & 0xFF) == H3S_EXPRESSION_SCRIPT && expression_at(get32(e + 0x10)))
+		{
+			unsigned long at = expression_next(expression_at(get32(e + 0x10)));
+			int n;
+
+			for (n = 0; n < H3S_MAXIMUM_PARAMETERS && at != 0xFFFFFFFFUL && (at & 0xFFFF) < (unsigned long)h3s.expression_count; n++)
+			{
+				unsigned char const *a = h3s.expressions + H3S_EXPRESSION_SIZE * (at & 0xFFFF);
+
+				if ((get16(a + 6) & 0xFF) == H3S_EXPRESSION_VALUE && get16(a + 4) == 19)
+				{
+					for (squad = 0; squad < h3s.squad_count; squad++)
+					{
+						if (ai_value_names(get32(a + 0x10), squad))
+							h3s.squads[squad].named = TRUE;
+					}
+				}
+				at = get32(a + 8);
+			}
+			continue;
+		}
 		if (get16(e) == 0 || !expression_is_group(e) || !expression_at(get32(e + 0x10)))
 			continue;
 		function = group_function(e, &argument);

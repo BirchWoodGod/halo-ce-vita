@@ -544,6 +544,16 @@ H2_ALIGN static short h3fx_sheet_for(struct build *build, long base, long palett
 		}
 		else if (alpha != NONE && alpha == base)
 			a *= (float)p[3] / 255.0f;
+		/* (a palettized additive one - a plasma's glow -: its palette's
+		alpha its intensity, the colour times it: the palette's dark end can
+		be a full colour of no alpha, and 100's drones' plasma drew as
+		magenta squares) */
+		if ((blend == H3FX_BLEND_ADDITIVE || blend == H3FX_BLEND_ADD_SRC_TIMES_DSTALPHA) && palettized)
+		{
+			p[0] = (unsigned char)((float)p[0] * a + 0.5f);
+			p[1] = (unsigned char)((float)p[1] * a + 0.5f);
+			p[2] = (unsigned char)((float)p[2] * a + 0.5f);
+		}
 		if (blend == H3FX_BLEND_ADDITIVE || blend == H3FX_BLEND_ADD_SRC_TIMES_DSTALPHA)
 			a = 1.0f;
 		/* (add_src_times_srcalpha: its colour times its alpha here - this

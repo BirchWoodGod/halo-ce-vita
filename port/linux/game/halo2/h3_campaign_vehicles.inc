@@ -844,7 +844,11 @@ static void vehicle_unload(long vehicle, char const *seat, char const *who)
 	long squad, n = 0;
 
 	if (vehicle == NONE || !(v = &h3sv.vehicles[vehicle])->live)
+	{
+		if (getenv("HALO_H3_SEAT_LOG"))
+			run_event("vehicle", "%s: an unload (%s) of no vehicle made here (%ld)", who, seat ? seat : "", vehicle);
 		return;
+	}
 	if (vehicle_there(v))
 		object_get_origin(v->object, &here);
 	else
@@ -907,6 +911,14 @@ static void vehicle_unload(long vehicle, char const *seat, char const *who)
 		h3s.progress++;
 		run_event("vehicle", "%s: the %s unloads %ld squads (%s) at %.1f %.1f %.1f", who, vehicle_short_name(v->palette), n, seat ? seat : "",
 			ground.x, ground.y, ground.z);
+	}
+	else if (getenv("HALO_H3_SEAT_LOG"))
+	{
+		long riding = 0;
+
+		for (squad = 0; squad < h3s.squad_count; squad++)
+			riding += h3s.squads[squad].riding == vehicle + 1;
+		run_event("vehicle", "%s: the %s unloads none (%s): %ld squads aboard", who, vehicle_short_name(v->palette), seat ? seat : "", riding);
 	}
 }
 
