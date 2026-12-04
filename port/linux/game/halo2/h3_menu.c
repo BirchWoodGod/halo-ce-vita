@@ -4661,7 +4661,6 @@ static void screen_draw(short which, short focus)
 
 			list.skin_text_present = plain->skin_text_present, list.skin_bar_present = plain->skin_bar_present;
 			list.skin_text = plain->skin_text, list.skin_bar = plain->skin_bar;
-			list.point[0] = (short)(list.point[0] + 40);
 		}
 		/* (a layout's spinner: one item, the layout's name) */
 		if ((which == _h3m_screen_settings_button || which == _h3m_screen_settings_stick) && list.rows < 1)
