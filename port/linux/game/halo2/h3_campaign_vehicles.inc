@@ -85,6 +85,10 @@ struct h3sv_vehicle
 	long fly_since;
 	long leaving_since;             /* (a dropship taken away: it climbs away first, NONE not) */
 	boolean flown;                  /* (a Banshee, a Hornet its command script flies: held and moved as a dropship, not let fall) */
+	long gun_next;                  /* (round 4: a Phantom's chin gun - its next shot's tick, its burst's shots left) */
+	long made_tick;                 /* (round 4: its crew - its squad's actors made with it - seated in its first few seconds) */
+	boolean crewed;
+	short gun_burst;
 };
 
 static struct
@@ -107,6 +111,12 @@ static struct
 	long giant_count;
 	long boarded_since;             /* (the player near a giant's back since, NONE not) */
 	boolean giant_destroyed;        /* (object_model_target_destroyed: the player was on its back 5 s) */
+	/* (round 4: the Phantoms' guns' bolt - a projectile tag of the level's, NONE
+	none - looked for once a level) */
+	long crews_seated;
+	boolean bolt_looked;
+	long bolt;
+	long bolts_fired;
 } h3sv;
 
 #else
@@ -470,6 +480,7 @@ static long vehicle_make(short squad, short location, short palette, short named
 	v->facing = facing;
 	v->speed = 1.0f;
 	v->leaving_since = NONE;
+	v->made_tick = h3s.clock;
 	v->object = vehicle_object_make(v);
 	if (v->object == NONE)
 	{
@@ -685,6 +696,10 @@ static unsigned long ai_value_of(unsigned char const *e)
 	return 0;
 }
 
+/* (round 4: a crew's seating - its actors within this many units of the
+vehicle alone, 0 any) */
+static float vehicle_seat_within;
+
 /* (a vehicle this engine makes) a squad's living actors seated in it: in
 the seat named where it is free, else any free one; their count */
 static long vehicle_seat_squad(long vehicle, struct h3s_squad const *s, char const *seat)
@@ -693,7 +708,8 @@ static long vehicle_seat_squad(long vehicle, struct h3s_squad const *s, char con
 	struct data_iterator iterator;
 	struct actor_datum *actor;
 	struct unit_definition *definition;
-	long seated = 0;
+	long seated = 0, members = 0;
+	float nearest = 1e9f;
 
 	if (!vehicle_there(v) || !s->placed || s->encounter == NONE)
 		return 0;
@@ -704,10 +720,27 @@ static long vehicle_seat_squad(long vehicle, struct h3s_squad const *s, char con
 		long unit = actor->meta.unit_index;
 		short k, chosen = NONE;
 
-		if (actor->meta.encounter_index != s->encounter || unit == NONE || !object_try_and_get(unit) ||
+		if ((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) == s->encounter && getenv("HALO_H3_SEAT_LOG") && (unit == NONE || !object_try_and_get(unit) ||
+			object_get(unit)->object.parent_object_index != NONE))
+			platform_log("h3 seats: %s: an actor of unit %lx %s", s->name, unit, unit == NONE || !object_try_and_get(unit) ? "(none)" :
+				object_get(unit)->object.parent_object_index == v->object ? "in this vehicle" : "in another object");
+		if ((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) != s->encounter || unit == NONE || !object_try_and_get(unit) ||
 			object_get(unit)->object.parent_object_index != NONE)
 		{
 			continue;
+		}
+		members++;
+		if (vehicle_seat_within > 0.0f)
+		{
+			real_point3d p;
+			float dx, dy, dz;
+
+			object_get_origin(unit, &p);
+			dx = p.x - v->position[0], dy = p.y - v->position[1], dz = p.z - v->position[2];
+			if (dx * dx + dy * dy + dz * dz < nearest)
+				nearest = dx * dx + dy * dy + dz * dz;
+			if (dx * dx + dy * dy + dz * dz > vehicle_seat_within * vehicle_seat_within)
+				continue;
 		}
 		for (k = 0; k < definition->unit.seats.count && chosen == NONE; k++)
 		{
@@ -724,7 +757,14 @@ static long vehicle_seat_squad(long vehicle, struct h3s_squad const *s, char con
 			break;
 		unit_scripting_enter_vehicle(unit, v->object, TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, chosen, struct unit_seat)->label);
 		seated += object_get(unit)->object.parent_object_index == v->object;
+		if (getenv("HALO_H3_SEAT_LOG"))
+			platform_log("h3 seats: %s actor unit %lx into seat %s of %s: %s", s->name, unit,
+				TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, chosen, struct unit_seat)->label, vehicle_short_name(v->palette),
+				object_get(unit)->object.parent_object_index == v->object ? "seated" : "refused");
 	}
+	if (getenv("HALO_H3_SEAT_LOG") && !seated)
+		platform_log("h3 seats: %s into %s: none seated (squad placed %d encounter %d, %ld actors on foot, the nearest %.1f away)", s->name,
+			vehicle_short_name(v->palette), (int)s->placed, (int)s->encounter, members, (double)sqrtf(nearest));
 	return seated;
 }
 
@@ -841,7 +881,7 @@ static void vehicle_unload(long vehicle, char const *seat, char const *who)
 				real_point3d at;
 				float angle = 0.9f * (float)k + 0.6f * (float)n;
 
-				if (actor->meta.encounter_index != s->encounter || actor->meta.unit_index == NONE || !object_try_and_get(actor->meta.unit_index))
+				if ((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) != s->encounter || actor->meta.unit_index == NONE || !object_try_and_get(actor->meta.unit_index))
 					continue;
 				at.x = ground.x + (1.2f + 0.4f * (float)(k / 6)) * (float)cos(angle);
 				at.y = ground.y + (1.2f + 0.4f * (float)(k / 6)) * (float)sin(angle);
@@ -938,6 +978,95 @@ static boolean vehicle_fly(struct h3s_script *thread, long point, float toleranc
 }
 
 /* each tick: the dropships flown, a vehicle the level lost made again */
+/* (round 4) a Phantom's chin gun: at the player when he is within 60 units
+of it, in its sight (no structure between) - bursts of three plasma bolts,
+a second between bursts, a little error - the level's plasma bolt (the
+sandbox's plasma cannon's or plasma rifle's, else the kit's), fired by the
+Covenant's team. Halo 3's Phantom turret (a vehicle of its own, crewed) is
+not made here: its fire is. HALO_H3_DROPSHIP_GUNS=0: they hold fire */
+static void dropship_gun(struct h3sv_vehicle *v)
+{
+	static char const *const bolts[] =
+	{
+		"h2\\weapons\\plasma_cannon bullet", "h2\\weapons\\plasma_rifle bullet", "h2\\weapons\\plasma_pistol bullet",
+		"weapons\\plasma rifle\\bolt", "vehicles\\banshee\\banshee bolt", "vehicles\\ghost\\ghost bolt", NULL
+	};
+	long player = local_player_get_player_index(0), unit, k;
+	struct object_datum *target;
+	real_point3d here, at, gun;
+	real_vector3d to;
+	float distance, facing_x, facing_y;
+	struct collision_result collision;
+	struct object_placement_data data;
+
+	if (h3s.clock < v->gun_next || (getenv("HALO_H3_DROPSHIP_GUNS") && !atoi(getenv("HALO_H3_DROPSHIP_GUNS"))))
+		return;
+	if (!h3sv.bolt_looked)
+	{
+		h3sv.bolt_looked = TRUE;
+		h3sv.bolt = NONE;
+		for (k = 0; bolts[k] && h3sv.bolt == NONE; k++)
+			h3sv.bolt = tag_loaded('proj', bolts[k]);
+		platform_log("h3 campaign: the Phantoms' guns fire %s", h3sv.bolt != NONE ? tag_get_name(h3sv.bolt) : "nothing (no bolt in the level)");
+	}
+	if (h3sv.bolt == NONE || player == NONE || (unit = player_get(player)->unit_index) == NONE || !(target = object_try_and_get(unit)) ||
+		TEST_FLAG(target->object.damage_flags, _object_dead_bit))
+		return;
+	object_get_origin(v->object, &here);
+	object_get_origin(unit, &at);
+	at.z += 0.5f;
+	/* (the chin: ahead of its middle and under it) */
+	facing_x = (float)cos(v->facing), facing_y = (float)sin(v->facing);
+	gun.x = here.x + facing_x * 4.0f, gun.y = here.y + facing_y * 4.0f, gun.z = here.z - 1.5f;
+	to.i = at.x - gun.x, to.j = at.y - gun.y, to.k = at.z - gun.z;
+	distance = (float)sqrt(to.i * to.i + to.j * to.j + to.k * to.k);
+	if (distance > 60.0f || distance < 3.0f)
+	{
+		v->gun_next = h3s.clock + 15;
+		return;
+	}
+	if (collision_test_line(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &gun, &at, v->object,
+		&collision))
+	{
+		v->gun_next = h3s.clock + 15;
+		return;
+	}
+	to.i /= distance, to.j /= distance, to.k /= distance;
+	/* (its error: up to two degrees) */
+	to.i += ((float)(rand() % 1000) / 1000.0f - 0.5f) * 0.07f;
+	to.j += ((float)(rand() % 1000) / 1000.0f - 0.5f) * 0.07f;
+	to.k += ((float)(rand() % 1000) / 1000.0f - 0.5f) * 0.07f;
+	distance = (float)sqrt(to.i * to.i + to.j * to.j + to.k * to.k);
+	to.i /= distance, to.j /= distance, to.k /= distance;
+	object_placement_data_new(&data, h3sv.bolt, NONE);
+	data.owner_team_index = 3;      /* (this engine's Covenant) */
+	data.position = gun;
+	data.forward = to;
+	data.up.i = 0.0f, data.up.j = 0.0f, data.up.k = 1.0f;
+	if (fabsf(to.k) > 0.95f)
+		data.up.i = 1.0f, data.up.k = 0.0f;
+	{
+		struct projectile_definition const *definition = (struct projectile_definition const *)tag_get('proj', h3sv.bolt);
+		float speed = definition->projectile.initial_velocity > 0.0f ? definition->projectile.initial_velocity : 1.0f;
+
+		data.translational_velocity.i = to.i * speed;
+		data.translational_velocity.j = to.j * speed;
+		data.translational_velocity.k = to.k * speed;
+	}
+	if (object_new(&data) != NONE)
+		h3sv.bolts_fired++;
+	if (v->gun_burst <= 1)
+	{
+		v->gun_burst = 3;
+		v->gun_next = h3s.clock + 30;
+	}
+	else
+	{
+		v->gun_burst--;
+		v->gun_next = h3s.clock + 4;
+	}
+}
+
 static void vehicles_update(void)
 {
 	long i;
@@ -968,6 +1097,37 @@ static void vehicles_update(void)
 			object_delete(v->object);
 			v->live = FALSE;
 			continue;
+		}
+		/* (round 4: its crew - the squad's actors h3_characters.c made at
+		its starting location - seated: the driver's seat first (a label
+		ending _d), the rest as they come. HALO_H3_CREWS=0: none) */
+		if (!v->dropship && !v->flown && !v->crewed && v->squad != NONE && v->squad < h3s.squad_count && h3s.squads[v->squad].placed &&
+			h3s.clock - v->made_tick < 120 * 30 && h3s.clock - v->made_tick >= 2 && (h3s.clock - v->made_tick) % 15 == 2 &&
+			!(getenv("HALO_H3_CREWS") && !atoi(getenv("HALO_H3_CREWS"))))
+		{
+			struct unit_definition *definition = unit_definition_get(object_get(v->object)->definition_index);
+			char const *driver = NULL;
+			short k;
+
+			for (k = 0; k < definition->unit.seats.count && !driver; k++)
+			{
+				char const *label = TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, k, struct unit_seat)->label;
+				size_t length = strlen(label);
+
+				if (length > 2 && !_stricmp(label + length - 2, "_d"))
+					driver = label;
+			}
+			long seated;
+
+			vehicle_seat_within = 5.0f;
+			seated = vehicle_seat_squad(i, &h3s.squads[v->squad], driver);
+			vehicle_seat_within = 0.0f;
+			if (seated > 0)
+			{
+				v->crewed = TRUE;
+				h3sv.crews_seated++;
+				run_event("vehicle", "%s's crew in its %s", h3s.squads[v->squad].name, vehicle_short_name(v->palette));
+			}
 		}
 		if (!v->dropship && !v->flown)
 		{
@@ -1014,6 +1174,9 @@ static void vehicles_update(void)
 			forward.i = (float)cos(v->facing), forward.j = (float)sin(v->facing), forward.k = 0.0f;
 			object_set_position(v->object, &p, &forward, &up);
 		}
+		/* (a Phantom's gun, while it is not sent off) */
+		if (v->dropship && v->leaving_since == NONE && strstr(vehicle_short_name(v->palette), "phantom"))
+			dropship_gun(v);
 		/* (an aircraft held where it is between its legs, not let fall) */
 		if (v->flown && TEST_FLAG(object_get(v->object)->object.damage_flags, _object_dead_bit))
 			v->flown = v->flying = FALSE;

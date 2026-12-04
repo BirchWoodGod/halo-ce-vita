@@ -222,6 +222,7 @@ static struct
 	struct h3c_squad *squads;
 	short squad_count;
 	long squads_seen, squads_elsewhere, squads_vehicle, locations_unmade, squads_unnamed;
+	long crews;                 /* (round 4: vehicle cells whose crews are made) */
 	long kit_biped, kit_collision;  /* the kit's tags the bipeds are written on (NONE) */
 	long kit_globals;               /* the kit's game globals (NONE) */
 	/* (models that could not be made: not tried again) */
@@ -1496,11 +1497,20 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 			long location_count, n, wanted;
 			short cell_character = h3_cache_read16(cache, cell + 8), cell_weapon = h3_cache_read16(cache, cell + 0xA);
 
-			/* (a cell in a vehicle - a Phantom's pilot, a Banshee's -: not here) */
+			/* (a cell in a vehicle - a Phantom's pilot, a Banshee's -: not here;
+			round 4: a crew of a vehicle this engine makes - a Ghost's, a
+			Warthog's, a Wraith's - made, the scripts' vehicle seats it once it
+			is there (h3_campaign_vehicles.inc): it drives, flies and guns it.
+			HALO_H3_CREWS=0: none, as before) */
 			if (h3_cache_read16(cache, cell + 0x12) != NONE)
 			{
+				long vehicle = h3c_palette(cache, palettes->scenario, 0xF0, h3_cache_read16(cache, cell + 0x12));
+
 				vehicle_cells++;
-				continue;
+				if (vehicle == NONE || h3_vehicles_for(h3_cache_tag_name(cache, vehicle)) == NONE ||
+					(getenv("HALO_H3_CREWS") && !atoi(getenv("HALO_H3_CREWS"))))
+					continue;
+				h3c.crews++;
 			}
 			if (!h3_cache_block(cache, cell + 0x54, H3C_LOCATION_SIZE, &location_count, &locations))
 				continue;
@@ -1594,8 +1604,8 @@ the ranks' shots) */
 	}
 	h3c.gathered = h3c.squad_count > 0;
 	platform_log("h3 characters: %s: %d of %ld squads in this level (%ld in other BSPs, %ld vehicles' crews, %ld no script places, %ld starting locations of "
-		"characters not made), %d characters, %d actor variants, %d bipeds of %d models, %.0f ms", h3_cache_name(cache), (int)h3c.squad_count,
-		h3c.squads_seen, h3c.squads_elsewhere, h3c.squads_vehicle, h3c.squads_unnamed, h3c.locations_unmade, (int)h3c.character_count, (int)h3c.variant_count,
+		"characters not made; %ld crews' cells made), %d characters, %d actor variants, %d bipeds of %d models, %.0f ms", h3_cache_name(cache), (int)h3c.squad_count,
+		h3c.squads_seen, h3c.squads_elsewhere, h3c.squads_vehicle, h3c.squads_unnamed, h3c.locations_unmade, h3c.crews, (int)h3c.character_count, (int)h3c.variant_count,
 		(int)h3c.biped_count, (int)h3c.species_count, (double)(vita_host_time_us() - started) / 1000.0);
 }
 

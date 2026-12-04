@@ -54,6 +54,8 @@ a starting location of the squad in bits 16..28), the index below.
 #include "ai/actors.h"
 #include "cache/cache_files.h"
 #include "units/unit_definitions.h"
+#include "items/projectile_definitions.h"
+#include "tag_files/tag_files.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -147,6 +149,11 @@ enum
 	H3S_EXPRESSION_VALUE = 9,
 	H3S_EXPRESSION_SCRIPT = 10,
 	H3S_EXPRESSION_GLOBAL = 13,
+	/* (round 4) a reference to a parameter of the static script it is in -
+	its index the value's low 16 bits (ai_trickle_via_phantom's
+	vehicle_starting_location 0, spawned_squad 1 on 100_citadel) */
+	H3S_EXPRESSION_PARAMETER = 0x1D,
+	H3S_MAXIMUM_PARAMETERS = 8,
 
 	/* value types read as numbers */
 	H3S_TYPE_BOOLEAN = 5,
@@ -265,7 +272,7 @@ static struct
 	{ "ai_living_count", _h3s_ai_living_count }, { "ai_nonswarm_count", _h3s_ai_living_count },
 	{ "ai_spawn_count", _h3s_ai_spawn_count }, { "ai_living_fraction", _h3s_ai_living_fraction }, { "ai_strength", _h3s_ai_living_fraction },
 	{ "game_difficulty_get", _h3s_game_difficulty }, { "game_difficulty_get_real", _h3s_game_difficulty },
-	{ "game_is_cooperative", _h3s_zero }, { "game_insertion_point_get", _h3s_insertion_point }, { "game_coop_player_count", _h3s_one },
+	{ "game_is_cooperative", _h3s_zero }, { "ai_allegiance_broken", _h3s_zero }, { "game_insertion_point_get", _h3s_insertion_point }, { "game_coop_player_count", _h3s_one },
 	{ "player_count", _h3s_one },
 	{ "ai_allegiance", _h3s_ai_allegiance },
 	{ "switch_zone_set", _h3s_switch_zone_set }, { "current_zone_set", _h3s_current_zone_set },
@@ -405,6 +412,11 @@ struct h3s_script
 	/* (a command script: the vehicle and squad it runs for - NONE none -, h3_campaign_vehicles.inc) */
 	long cs_vehicle;
 	short cs_squad;
+	/* (round 4) its parameters (a static script's), and the arguments each
+	call on its stack passed (their expressions, the caller's parameters
+	already put in) */
+	short parameter_count;
+	unsigned long arguments[H3S_CALL_DEPTH][H3S_MAXIMUM_PARAMETERS];
 };
 
 struct h3s_volume
@@ -523,6 +535,7 @@ static struct
 	long parts_trimmed_for;         /* (the zone set + 1 the parts were last let go for) */
 	unsigned char *expressions;
 	long expression_count;
+	boolean parameters_on;          /* (round 4: a static script's parameters bound to its call's arguments; HALO_H3_PARAMETERS=0 not) */
 	char *strings;
 	unsigned long strings_size;
 	struct h3s_script *scripts;
@@ -612,13 +625,62 @@ static float getf(unsigned char const *p)
 
 /* ---------- private code: expressions */
 
+/* (round 4) the thread whose static script's parameters an expression's
+parameter references name (script_run's, the harness's for a thread it
+looks at): NONE none */
+static long h3s_frame_script = NONE;
+static unsigned char h3s_parameter_nodes[256][H3S_EXPRESSION_SIZE];
+static unsigned h3s_parameter_node_next;
+static long h3s_parameters_bound, h3s_parameters_unbound;
+
+static unsigned char const *expression_at(unsigned long datum);
+
+/* a parameter reference's argument (its expression, the frame's), NONE */
+static unsigned long parameter_argument(unsigned char const *e, long script)
+{
+	struct h3s_script const *s;
+	unsigned long index = get32(e + 0x10) & 0xFFFF;
+
+	if (script == NONE || script >= h3s.script_count)
+		return 0xFFFFFFFFUL;
+	s = &h3s.scripts[script];
+	if (s->depth < 1 || s->depth > H3S_CALL_DEPTH || index >= H3S_MAXIMUM_PARAMETERS)
+		return 0xFFFFFFFFUL;
+	return s->arguments[s->depth - 1][index];
+}
+
 static unsigned char const *expression_at(unsigned long datum)
 {
 	long index = (long)(datum & 0xFFFF);
+	unsigned char const *e;
 
 	if (datum == 0xFFFFFFFFUL || index >= h3s.expression_count)
 		return NULL;
-	return h3s.expressions + H3S_EXPRESSION_SIZE * index;
+	e = h3s.expressions + H3S_EXPRESSION_SIZE * index;
+	/* (a parameter reference: the argument the call passed, as if it stood
+	here - a copy of its expression with this one's next, so that the
+	arguments after it are this call's own. HALO_H3_PARAMETERS=0: as before,
+	a value not known) */
+	if ((get16(e + 6) & 0xFF) == H3S_EXPRESSION_PARAMETER && h3s_frame_script != NONE && h3s.parameters_on)
+	{
+		unsigned long argument = parameter_argument(e, h3s_frame_script);
+		long at = (long)(argument & 0xFFFF);
+
+		if (argument != 0xFFFFFFFFUL && at < h3s.expression_count && (unsigned long)at != (unsigned long)index)
+		{
+			unsigned char *copy = h3s_parameter_nodes[h3s_parameter_node_next++ & 255];
+			unsigned long next = get32(e + 8);
+
+			memcpy(copy, h3s.expressions + H3S_EXPRESSION_SIZE * at, H3S_EXPRESSION_SIZE);
+			/* (its next: this one's, as the expressions hold it) */
+			memcpy(copy + 8, e + 8, 4);
+			(void)next;
+			h3s_parameters_bound++;
+			return copy;
+		}
+		h3s_parameters_unbound++;
+	}
+	return e;
 }
 
 static char const *expression_text(unsigned char const *e)
@@ -1858,7 +1920,7 @@ static long expression_object_unit(unsigned char const *e)
 		{
 			struct object_datum *unit;
 
-			if (actor->meta.encounter_index != q->encounter || actor->meta.unit_index == NONE ||
+			if ((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) != q->encounter || actor->meta.unit_index == NONE ||
 				!(unit = object_try_and_get(actor->meta.unit_index)) || TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
 			{
 				continue;
@@ -2599,8 +2661,9 @@ static void flatten(unsigned long datum, int depth)
 	{
 		long script = expression_script(e);
 
+		/* (b: the call, its arguments the script's parameters) */
 		if (script != NONE && h3s.scripts[script].type == 3)
-			step_add(_step_call, script, 0);
+			step_add(_step_call, script, (long)datum);
 		return;
 	}
 	if (!expression_is_group(e))
@@ -3226,7 +3289,19 @@ static void h3s_player_teleport(long flag, char const *who)
 	run_event("teleport", "%s: the player to the flag at %.1f %.1f %.1f", who, p[0], p[1], p[2]);
 }
 
+static void script_run_steps(long script, long tick);
+
+/* a thread's steps this tick, its static scripts' parameters its own */
 static void script_run(long script, long tick)
+{
+	long before = h3s_frame_script;
+
+	h3s_frame_script = script;
+	script_run_steps(script, tick);
+	h3s_frame_script = before;
+}
+
+static void script_run_steps(long script, long tick)
 {
 	struct h3s_script *s = &h3s.scripts[script];
 	long budget = H3S_STEPS_A_TICK;
@@ -3577,6 +3652,30 @@ static void script_run(long script, long tick)
 			}
 			if (s->depth < H3S_CALL_DEPTH && step->a >= 0 && step->a < h3s.script_count)
 			{
+				/* (its arguments: each the call's expression, or - the
+				caller's own parameter - the caller's argument) */
+				{
+					unsigned long call = (unsigned long)step->b, argument = 0xFFFFFFFFUL;
+					long k = (long)(call & 0xFFFF);
+
+					memset(s->arguments[s->depth], 0xFF, sizeof(s->arguments[s->depth]));
+					if (call != 0 && call != 0xFFFFFFFFUL && k < h3s.expression_count)
+					{
+						unsigned char const *e = h3s.expressions + H3S_EXPRESSION_SIZE * k;
+						unsigned long name = get32(e + 0x10);
+						long n;
+
+						if ((name & 0xFFFF) < (unsigned long)h3s.expression_count)
+							argument = get32(h3s.expressions + H3S_EXPRESSION_SIZE * (name & 0xFFFF) + 8);
+						for (n = 0; n < H3S_MAXIMUM_PARAMETERS && argument != 0xFFFFFFFFUL && (argument & 0xFFFF) < (unsigned long)h3s.expression_count; n++)
+						{
+							unsigned char const *a = h3s.expressions + H3S_EXPRESSION_SIZE * (argument & 0xFFFF);
+
+							s->arguments[s->depth][n] = (get16(a + 6) & 0xFF) == H3S_EXPRESSION_PARAMETER ? parameter_argument(a, script) : argument;
+							argument = get32(a + 8);
+						}
+					}
+				}
 				script_flatten(step->a);
 				/* (the steps table may have moved nothing: it is one block) */
 				s->stack[s->depth++] = s->pc + 1;
@@ -4217,7 +4316,9 @@ void h3_campaign_gather(
 		h3s.scripts[i].first_step = NONE;
 		h3s.scripts[i].cs_vehicle = NONE;
 		h3s.scripts[i].cs_squad = NONE;
+		h3s.scripts[i].parameter_count = (short)get32(s + 0x28);
 	}
+	h3s.parameters_on = !getenv("HALO_H3_PARAMETERS") || atoi(getenv("HALO_H3_PARAMETERS")) != 0;
 	/* the trigger volumes */
 	if (h3_cache_block(cache, scenario + H3S_AT(H3S_SCNR_TRIGGER_VOLUMES), h3s_odst ? 0x7CUL : (unsigned long)H3S_VOLUME_SIZE, &count, &elements) && count > 0 &&
 		count <= H3S_MAXIMUM_VOLUMES && (h3s.volumes = calloc((size_t)count, sizeof(*h3s.volumes))))
@@ -4937,7 +5038,11 @@ static boolean run_thread_counts(struct h3s_script const *t)
 		/* (round 3: ambient flocks - 030's sc_crash_flocks2 -, hints and
 		prompts, and a wait on a plain value - (sleep_until 0), an idle loop:
 		nothing to pass) */
-		!strstr(t->name, "flock") && !strstr(t->name, "_hint") && !strstr(t->name, "prompt") && !run_wait_constant(t);
+		!strstr(t->name, "flock") && !strstr(t->name, "_hint") && !strstr(t->name, "prompt") && !run_wait_constant(t) &&
+		/* (round 4: the betrayal watchers - 030's sc_elev_betrayal waits for
+		the player to have turned the marines on himself: forced, the marines
+		turned) */
+		!strstr(t->name, "betrayal");
 }
 
 /* the AI values an expression counts the living of */
@@ -4989,6 +5094,8 @@ static void run_summary_lines(char const *reason)
 		"waits passed %ld, by their own timeout %ld, not known here %ld; threads running %ld (%ld at a wait)",
 		h3r.moves, h3r.fights, h3r.kills, h3r.squad_kills, h3r.zone_assists, h3r.forced, h3r.forced_unknown, h3r.rescues, h3s.waits_passed, h3s.waits_timed_out,
 		h3s.unknown_waits, running, waiting);
+	run_event("summary", "round 4: parameters bound %ld (unbound %ld); vehicles: crews seated %ld, Phantom bolts %ld", h3s_parameters_bound,
+		h3s_parameters_unbound, h3sv.crews_seated, h3sv.bolts_fired);
 	for (i = 0; i < H3S_MAXIMUM_UNKNOWN_NAMES && h3s.unknown_names[i].name[0]; i++)
 	{
 		length += snprintf(line + length, sizeof(line) - (size_t)length, " %s:%ld", h3s.unknown_names[i].name, h3s.unknown_names[i].count);
