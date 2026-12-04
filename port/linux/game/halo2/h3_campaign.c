@@ -255,6 +255,7 @@ static struct
 	{ "ai_task_count", _h3s_ai_task_count }, { "ai_set_objective", _h3s_ai_set_objective }, { "game_won", _h3s_game_won },
 	{ "game_save", _h3s_game_save }, { "game_save_immediate", _h3s_game_save }, { "game_save_no_timeout", _h3s_game_save },
 	{ "game_save_unsafe", _h3s_game_save },
+	{ "game_saving", _h3s_zero }, { "game_reverted", _h3s_zero },
 	{ "game_safe_to_save", _h3s_one }, { "game_safe_to_respawn", _h3s_one }, { "game_all_quiet", _h3s_one },
 	{ "random_range", _h3s_random_range }, { "real_random_range", _h3s_random_range },
 	{ "volume_test_object", _h3s_volume_test_object }, { "volume_test_objects", _h3s_volume_test_object },
