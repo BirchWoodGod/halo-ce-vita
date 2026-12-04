@@ -7337,15 +7337,23 @@ static void main_test_h2run_update(
 	/* (only with a skip point set - skipped without one, the game goes back
 	to the last checkpoint and plays to the cinematic again: 03b's end - and
 	not again once a skip went back to the same tick three times) */
-	if (in_cinematic && main_h2run_mode == 1 && now - cinematic_since >= 30 && (now - cinematic_since) % 60 == 30)
+	/* (every 2 s of game time: the harness runs once a frame, and on a
+	loaded machine a frame takes several ticks - a test for one tick's
+	number missed most of them, 01a's look training waited for good) */
+	static long cinematic_tried = -100000, cinematic_said = -100000;
+
+	if (now < cinematic_tried)
+		cinematic_tried = cinematic_said = -100000;
+	if (in_cinematic && main_h2run_mode == 1 && now - cinematic_since >= 30 && now - cinematic_tried >= 60)
 	{
 		extern boolean h2_run_skippable;
 		static long skipped_from = NONE;
 		static int skips;
 
+		cinematic_tried = now;
 		if (!h2_run_skippable)
 		{
-			if ((now - cinematic_since) % 1800 == 30)
+			if (now - cinematic_said >= 1800 && (cinematic_said = now) != 0)
 				h2_run_log("harness", "cinematic: no skip point set (not skippable): watched");
 		}
 		else if (skipped_from == cinematic_since && skips >= 3)
@@ -7364,7 +7372,11 @@ static void main_test_h2run_update(
 	}
 	/* (a tutorial's waits on the player's input - look up, look down, press
 	this: training_look, 01a, 04a - pretended every 2 s while waited on) */
-	if (!in_cinematic && (now - level_start) % 60 == 30)
+	static long input_tried = -100000;
+
+	if (now < input_tried)
+		input_tried = -100000;
+	if (!in_cinematic && now - level_start >= 30 && now - input_tried >= 60 && (input_tried = now) != 0)
 	{
 		long hs_runtime_waits_for_text(char const *needle);
 		void player_control_action_test_pretend(void);
