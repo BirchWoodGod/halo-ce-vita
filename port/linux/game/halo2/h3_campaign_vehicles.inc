@@ -1012,6 +1012,22 @@ static void vehicle_vignette(unsigned long datum, long flag, struct h3s_script c
 	if (!v->live || (!v->dropship && !v->flown) || v->leaving_since != NONE)
 		return;
 	v->target[0] = h3s.flags[flag][0], v->target[1] = h3s.flags[flag][1], v->target[2] = h3s.flags[flag][2];
+	/* (an exit, a take-off - 070's cs_lz_pelican_0_exits plays
+	070vd_pelican_exit on the same anchor -: away from the anchor, up and
+	ahead along its facing, not back to it) */
+	{
+		unsigned char const *object = expression_at(datum);
+		unsigned char const *graph = object ? expression_at(expression_next(object)) : NULL;
+		unsigned char const *animation = graph ? expression_at(expression_next(graph)) : NULL;
+		char const *name = animation ? expression_text(animation) : "";
+
+		if (strstr(name, "exit") || strstr(name, "leave") || strstr(name, "takeoff") || strstr(name, "depart") || strstr(name, "_out"))
+		{
+			v->target[0] = v->position[0] + 150.0f * (float)cos(v->facing);
+			v->target[1] = v->position[1] + 150.0f * (float)sin(v->facing);
+			v->target[2] = v->position[2] + 40.0f;
+		}
+	}
 	/* (its speed: there in about 15 s - 070's landing waits 19 s at most for
 	it -, at least its own) */
 	{
