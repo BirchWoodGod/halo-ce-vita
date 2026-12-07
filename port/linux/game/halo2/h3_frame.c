@@ -367,7 +367,26 @@ void h3_frame_render(void)
 		/* (the effect's gamma, the power final_composite raises the filtered color's mean to: the tag's
 		"gamma reduce" over its "gamma enhance" - which of the two darkens is a STAND-IN, the game's
 		code makes the constant; the menu's 0.1 reduce -> 1.1, the dark parts darker) */
-		parameters.screen_filter[3] = (1.0f + frame_screen_effect[1]) / (1.0f + frame_screen_effect[2]);
+		/* (round 11: "gamma reduce" LOWERS the power - (1 + enhance) / (1 + reduce), the menu's 1 / 1.1: the dim
+		filtered picture lifted, not sunk. With the screen's power below, the direct captures' levels come out at
+		the menu's own exposure with no gain: the main menu's sky 22 33 63 against MobyGames' 24 34 64, the
+		lobby's 32 45 84 against Halopedia's 31 44 79 (round 11's sim.py, on round 10's stills). The other way
+		round - round 8's 1.1 - they are 13 20 42 and 21 31 60. HALO_H3_SCREEN_EFFECT_GAMMA=power: tests) */
+		parameters.screen_filter[3] = getenv("HALO_H3_SCREEN_EFFECT_GAMMA") ? setting_float("HALO_H3_SCREEN_EFFECT_GAMMA", 1.0f) :
+			(1.0f + frame_screen_effect[2]) / (1.0f + frame_screen_effect[1]);
+		/* (round 11, the screen's power under a screen effect: MEASURED from the two direct 360 captures, not
+		read from the game. Decoded as a screen shows them, both hold the scene's colour in ONE ratio at every
+		brightness - MobyGames' main menu 1 : 1.83 : 6.0, Halopedia's custom games lobby 1 : 1.85 : 5.7 - and
+		that ratio is the filter's own (0.067 0.106 0.271 = 1 : 1.58 : 4.04) to the power 1.3 (1.58^1.3 = 1.81,
+		4.04^1.3 = 6.1): the filtered colour reaches the screen to that power, a channel each. Rounds 8-10
+		encoded it by the 360's four lines instead, which bend at 1/16 of white: on an sRGB screen the dark
+		parts came out more saturated than the captures (0.75 against 0.62) and the bright parts paler (0.50
+		against 0.57), grey-white at the top. Now the composite raises its colour to the power and encodes it
+		as sRGB. What on the 360 makes the power (its screen's ramp over the four-line encode?) is not known.
+		The two YouTube thumbnails hold the filter's ratio to the power 2.2 and are several times brighter,
+		interface and all: another rendition, not matched. HALO_H3_SCREEN_POWER=p (0: round 10's encode)) */
+		parameters.screen_effect[2] = setting_float("HALO_H3_SCREEN_POWER", 1.3f);
+		parameters.screen_effect[3] = 0.0f;
 	}
 	/* (the player's SCREEN BRIGHTNESS, five steps about normal: the encoded picture to a power -
 	1.3, 1.15, none, 0.87, 0.77. The 360 changes its display's gamma by the setting (its
@@ -443,7 +462,7 @@ void h3_frame_render(void)
 	{
 		int piecewise = (int)setting_float("HALO_H3_DISPLAY_360", 1.0f);
 
-		if (frame_state.display_power == 0.0f && (piecewise == 2 || (piecewise == 1 && parameters.screen_effect[0] > 0.0f)))
+		if (frame_state.display_power == 0.0f && (piecewise == 2 || (piecewise == 1 && parameters.screen_effect[0] > 0.0f && parameters.screen_effect[2] <= 0.0f)))
 			parameters.display_power = -1.0f;
 	}
 	parameters.meter_center = frame_state.meter_center;

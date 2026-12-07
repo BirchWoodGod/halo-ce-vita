@@ -9071,7 +9071,7 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"uniform vec4 tone;\n"
 		"uniform vec2 display;\n"           /* the encode's power, the bloom intensity */
 		"uniform int debug;\n"
-		"uniform vec4 screen_effect, screen_filter, screen_floor;\n"   /* (a screen effect: on, desaturation, gamma reduce, enhance; filter; floor) */
+		"uniform vec4 screen_effect, screen_filter, screen_floor;\n"   /* (a screen effect: on, desaturation, the screen's power or 0, -; filter; floor) */
 		"out vec4 color;\n"
 		"void main()\n"
 		"{\n"
@@ -9099,6 +9099,9 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"		c = max(c, vec3(0.0));\n"
 		/* (display.x < 0: the Xbox 360's own piecewise encode - the four lines of the disc's
 		custom_gamma_correct shader's literals -, darker than sRGB under 1/16 of white) */
+		/* (screen_effect.z > 0: the screen under a screen effect - the picture's light to that power, then
+		encoded; h3_frame.c says where the power is from) */
+		"		if (screen_effect.x > 0.0 && screen_effect.z > 0.0) c = pow(c, vec3(screen_effect.z));\n"
 		"		if (display.x < 0.0) c = min(min(c * 4.01176, c * 2.00588 + 0.12451), min(c * 1.00294 + 0.24951, c * 0.501471 + 0.500245));\n"
 		"		else if (display.x > 0.0) c = pow(c, vec3(display.x));\n"
 		"		else c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));\n"
