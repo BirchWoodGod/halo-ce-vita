@@ -405,7 +405,12 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 			4.5 times more than their albedos say - why this level's objects come out so against its fake lightmap's
 			ground is not found (the levels with real lightmaps were measured right). The 360's captures all show
 			the wreck darker than the ground. HALO_H3_MENU_OBJECT_GAIN: the drawn light's scale, 1 none) */
-			menu_gain = env_value("HALO_H3_MENU_OBJECT_GAIN", 0.5f);
+			/* (round 12: 1 - the stand-in is gone. What it was fitted against was not an object: the tether's wreck
+			is level geometry in instances, each piece one colour of the fake lightmap - level ground's - whichever
+			way it faced, and this gain never reached it. The wreck's albedo is 0.42 against the terrain's 0.20
+			(their maps are linear, curve 3), so lit as flat ground it stood twice the ground; it is lit by its
+			normals now (h3_level.c, menu_normal_light) and the objects here keep the light as it is) */
+			menu_gain = env_value("HALO_H3_MENU_OBJECT_GAIN", 1.0f);
 		}
 	}
 	if (!source)

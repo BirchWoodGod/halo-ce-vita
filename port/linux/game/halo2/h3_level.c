@@ -3437,10 +3437,27 @@ H3_ALIGN static float material_env_share(struct build *build, unsigned long post
 		{
 			for (k = 0; k < 3; k++)
 				sum += coefficient[0] * contribution[0] * tint[k] * cube[k] / menu_light_up[k];
-			platform_log("h3 level: the Ark's dome: its sky cube's light toward the horizon %.3f %.3f %.3f, its environment share %.3f of the light on it (was %.3f)",
+			platform_log("h3 level: a single lobe phong material: its cube's light toward the horizon %.3f %.3f %.3f, its environment share %.3f of the light on it (was %.3f)",
 				cube[0], cube[1], cube[2], sum / 3.0f * env_float("HALO_H3_MENU_ARK_CUBE", 1.0f), share);
 			share = scale * sum / 3.0f * env_float("HALO_H3_MENU_ARK_CUBE", 1.0f);
+			/* (its other mirrored light, under the same mask: the single lobe phong's area specular - the
+			lightprobe's light about the mirror direction, taken as the light on the surface (INFERRED, as the
+			dynamic environment maps above) - times specular_coefficient x area_specular_contribution x
+			specular_tint: 0.6 x 0.6 x 0.82. The analytical highlight (the sun's, x 2) is not drawn: from
+			the cliff the low sun's half vector is 66 degrees off the dome's normal.
+			HALO_H3_MENU_ARK_AREA=0: none) */
+			{
+				float area[4], specular_tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+				if (shader_constant(build, postprocess, template_tag, "area_specular_contribution", area))
+				{
+					shader_constant(build, postprocess, template_tag, "specular_tint", specular_tint);
+					share += scale * coefficient[0] * area[0] * (specular_tint[0] + specular_tint[1] + specular_tint[2]) / 3.0f *
+						env_float("HALO_H3_MENU_ARK_AREA", 1.0f);
+				}
+			}
 			share = share < 0.0f ? 0.0f : share > 8.0f ? 8.0f : share;
+			platform_log("h3 level: a single lobe phong material: its mirrored share %.3f of the light on it, by its mask", share);
 		}
 	}
 	/* (negative: by the base's alpha, the specular mask from the diffuse) */
@@ -3461,7 +3478,8 @@ H3_ALIGN static boolean menu_cube_light(struct build *build, long tag, float lig
 	unsigned long side = bytes ? (unsigned short)read16(image + 4) : 0;
 	unsigned short format = bytes ? (unsigned short)read16(image + 0xC) : 0;
 	long levels = bytes ? 1 + image[0x14] : 0, k;
-	unsigned char *rgba = side ? malloc(side * side * 4) : NULL;
+	unsigned char *rgba = side ? malloc(side * side * 4) : NULL, *linear = NULL;
+	unsigned long tile = 0, top = 0;
 	double sum[3] = { 0.0, 0.0, 0.0 };
 	long counted = 0;
 	int face;
@@ -3476,11 +3494,33 @@ H3_ALIGN static boolean menu_cube_light(struct build *build, long tag, float lig
 		free(rgba);
 		return FALSE;
 	}
+	/* (an Xbox 360 map's cube: the six faces' top levels, each tiled as a texture of its own in whole 32 x 32 block
+	tiles - bitmap_water_cube_write's reading, round 12) */
+	if (h3_x360 && env_float("HALO_H3_X360_CUBE", 1.0f) != 0.0f)
+	{
+		unsigned long unit = mip_bytes(format, 4, 4) == mip_bytes(format, 1, 1) ? 4 : 1, block = mip_bytes(format, unit, unit);
+		unsigned long across = (side + unit - 1) / unit;
+
+		tile = h3x_tiled_size(across, across, block);
+		top = mip_bytes(format, side, side);
+		linear = top && size >= 5 * tile + h3x_tiled_extent(across, across, block) ? malloc(top) : NULL;
+	}
 	for (face = 0; face < 6; face++)
 	{
 		double face_sum[3] = { 0.0, 0.0, 0.0 };
 
-		if (!image_decode(format, side, side, bytes + (unsigned long)face * chain, chain, rgba))
+		if (linear)
+		{
+			unsigned long unit = mip_bytes(format, 4, 4) == mip_bytes(format, 1, 1) ? 4 : 1, block = mip_bytes(format, unit, unit);
+			unsigned long across = (side + unit - 1) / unit, have = size - (unsigned long)face * tile;
+
+			if (!h3x_untile(bytes + (unsigned long)face * tile, have < tile ? have : tile, linear, across, across, block, block == 4 && unit == 1 ? 4 : 2) ||
+				!image_decode(format, side, side, linear, top, rgba))
+			{
+				continue;
+			}
+		}
+		else if (!image_decode(format, side, side, bytes + (unsigned long)face * chain, chain, rgba))
 			continue;
 		for (n = 0; n < side * side; n++)
 			for (k = 0; k < 3; k++)
@@ -3523,6 +3563,7 @@ H3_ALIGN static boolean menu_cube_light(struct build *build, long tag, float lig
 	}
 	free(bytes);
 	free(rgba);
+	free(linear);
 	if (!counted)
 		return FALSE;
 	for (k = 0; k < 3; k++)
@@ -5204,6 +5245,17 @@ flash_done:
 
 		for (k = 0; k < 3; k++)
 			tint[k] *= (h3_frame_enabled() ? env_float("HALO_H3_SKY_BAKE", 0.5f) : 1.0f) * env_float("HALO_H3_MENU_SKY_SOLID", 0.6f);
+		/* (round 12, the skyline: its cards stand upright facing the cliff, square to the menu's low light - the fake
+		lightmap's light at such a normal is 0.088 0.088 0.085 (the objects' log: "square"), a ninth of the light on
+		a surface facing it, which the stand-in above gives them: a dark city, hazed in the make (haze_texel).
+		HALO_H3_MENU_SKYLINE_LIGHT=0: the stand-in) */
+		if (!strcmp(name, "skyline") && env_float("HALO_H3_MENU_SKYLINE_LIGHT", 1.0f) != 0.0f)
+		{
+			static float const square[3] = { 0.088f, 0.088f, 0.085f };
+
+			for (k = 0; k < 3; k++)
+				tint[k] = square[k] * (h3_frame_enabled() ? env_float("HALO_H3_SKY_BAKE", 0.5f) : 1.0f) * env_float("HALO_H3_MENU_SKYLINE_LIGHT", 1.0f);
+		}
 		bitmap_tint_set(tint, 0.0f);
 		lit = bitmap_for(build, base_tag);
 		bitmap_tint_set(NULL, 0.0f);
@@ -5795,6 +5847,46 @@ H3_ALIGN static void lightprobe_place(struct build *build)
 		build->lightprobe_normals = calloc((unsigned long)LIGHTPROBE_KEPT * LIGHTPROBE_KEPT, 3 * sizeof(float));
 }
 
+/* (round 12) the main menu's fake lightmap as a palette of normals. Its level has ONE light - a 16 x 16 lightprobe
+texture, the same everywhere - and its surfaces have no lightmap coordinates, so every surface took one texel's
+colour: level ground's (round 11), whichever way it faced. The tether's wreck - level geometry, not an object: the
+objects' light and its stand-in gain never reached it - stood as bright as flat ground of its albedo, 0.42 against
+the terrain's 0.20: the palest thing in a picture where the 360 has it the darkest. Halo 3 lights each pixel of
+such a level by that one light at its own normal. Here: the lightmap's page holds the light at every normal - a
+stereographic chart of the sphere about straight up, as far as 152 degrees from it -, and each vertex's lightmap
+coordinates are its normal's place on the chart. The make's statistics stay level ground's (the exposure and
+everything fitted to them are as they were). HALO_H3_MENU_NORMAL_LIGHT=0: one colour, round 11 */
+enum { NORMAL_CHART_REACH = 4 };
+H3_ALIGN static boolean menu_normal_light(struct build const *build)
+{
+	return build->menu_level && h3_lightprobe_small_side && env_float("HALO_H3_MENU_NORMAL_LIGHT", 1.0f) != 0.0f;
+}
+
+H3_ALIGN static void normal_chart_place(float const *normal, float *u, float *v)
+{
+	float length = sqrtf(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+	float n[3] = { 0.0f, 0.0f, 1.0f }, x, y, r;
+
+	if (length > 1e-4f)
+		n[0] = normal[0] / length, n[1] = normal[1] / length, n[2] = normal[2] / length;
+	x = n[0] / (1.0f + n[2] > 1e-3f ? 1.0f + n[2] : 1e-3f);
+	y = n[1] / (1.0f + n[2] > 1e-3f ? 1.0f + n[2] : 1e-3f);
+	r = sqrtf(x * x + y * y);
+	if (r > (float)NORMAL_CHART_REACH)
+		x *= (float)NORMAL_CHART_REACH / r, y *= (float)NORMAL_CHART_REACH / r;
+	*u = 0.5f + 0.48f * x / (float)NORMAL_CHART_REACH;
+	*v = 0.5f + 0.48f * y / (float)NORMAL_CHART_REACH;
+}
+
+H3_ALIGN static void normal_chart_normal(float u, float v, float normal[3])
+{
+	float x = (u - 0.5f) / 0.48f * (float)NORMAL_CHART_REACH, y = (v - 0.5f) / 0.48f * (float)NORMAL_CHART_REACH, q = x * x + y * y;
+
+	normal[0] = 2.0f * x / (1.0f + q);
+	normal[1] = 2.0f * y / (1.0f + q);
+	normal[2] = (1.0f - q) / (1.0f + q);
+}
+
 /* a triangle's normals into the texels its lightmap coordinates cover (a
 texel of the triangle's rim too: the sampler reads a little past it) */
 H3_ALIGN static void lightprobe_normals_add(struct build *build, float const *uv, float const *normals)
@@ -6242,6 +6334,7 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 					float const *normal = build->lightprobe_normals ? build->lightprobe_normals + 3 * (y * LIGHTPROBE_KEPT + x) : NULL;
 					float texel_sh[4][3], own[3], *light = lights ? lights + 3 * (y * LIGHTPROBE_KEPT + x) : own;
 					static float const level_normal[3] = { 0.0f, 0.0f, 1.0f };
+					float chart_normal[3];
 					float const *lit_normal = normal;
 					int k;
 
@@ -6255,6 +6348,14 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 						env_float("HALO_H3_MENU_GROUND_NORMAL", 1.0f) != 0.0f)
 					{
 						lit_normal = level_normal;
+					}
+					/* (round 12: the written texel is the chart's - the light at its place's normal; the statistics'
+					round stays level ground's) */
+					if (menu_normal_light(build))
+					{
+						normal_chart_normal(((float)x + 0.5f) / (float)(blocks * 4), ((float)y + 0.5f) / (float)(blocks * 4), chart_normal);
+						if (round == 1)
+							lit_normal = chart_normal;
 					}
 
 					for (c = 0; c < 4; c++)
@@ -6293,6 +6394,9 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 					/* (the median of the texels of a surface: the exposure's) */
 					if (light_stats && normal && (normal[0] != 0.0f || normal[1] != 0.0f || normal[2] != 0.0f))
 						light_stats[stats_count++] = 0.2126f * light[0] + 0.7152f * light[1] + 0.0722f * light[2];
+					/* (round 12: the kept light, written after this round, is the chart's) */
+					if (lights && menu_normal_light(build))
+						ravi_light(texel_sh, intensity[t], chart_normal, light);
 				}
 			}
 		}
@@ -6610,13 +6714,14 @@ matrix (forward, left, up, position, scale) when it is placed: its texture
 coordinates scaled by each shader's base map scale; its lightmap
 coordinates the lightprobe atlas's (page whole) or the page's middle */
 H3_ALIGN static void geometry_add(struct build *build, struct section const *s, short cluster, float const *matrix,
-	struct placed_page const *page)
+	struct placed_page const *page_given)
 {
 	long p;
 
 	for (p = 0; p < s->part_count; p++)
 	{
 		struct section_part const *part = &s->parts[p];
+		struct placed_page const *page = page_given;
 		short shader;
 		long first = part->first, count = part->count, t, n;
 		long *remap;
@@ -6641,6 +6746,15 @@ H3_ALIGN static void geometry_add(struct build *build, struct section const *s, 
 		/* (tests: the shaders named left out) */
 		if (getenv("HALO_H3_SKIP") && strstr(getenv("HALO_H3_SKIP"), tag_short_name(build->shaders[shader].path)))
 			continue;
+		/* (round 12, the main menu: an instance - the tether's wreck, in pieces - has a page of its own, one colour
+		for the whole piece (4 x 4 texels): on the level's chart of normals instead, menu_normal_light. Not the
+		decorators: they are drawn unlit, their maps made in the ground's light) */
+		page = page_given;
+		if (menu_normal_light(build) && !page->whole && build->lightprobe.atlas != NONE && build->lightprobe.whole &&
+			strncmp(build->shaders[shader].path, "h3\\shaders\\decorator", 19))
+		{
+			page = &build->lightprobe;
+		}
 		count -= count % 3;
 		if (cluster >= 0 && cluster < 512)
 			build->cluster_surfaces[cluster] += count / 3;
@@ -6740,6 +6854,17 @@ H3_ALIGN static void geometry_add(struct build *build, struct section const *s, 
 				if (lu > 1.0f) lu = 1.0f;
 				if (lv < 0.0f) lv = 0.0f;
 				if (lv > 1.0f) lv = 1.0f;
+				/* (round 12, the main menu: its normal's place on the page's chart, menu_normal_light) */
+				if (menu_normal_light(build))
+				{
+					float normal[3];
+
+					unpack_vector(packed[0], normal);
+					normal_chart_place(normal, &lu, &lv);
+					if (getenv("HALO_H3_VERTEX_DEBUG") && n % 97 == 0)
+						platform_log("h3 normal light: %s vertex %ld normal %.2f %.2f %.2f at %.3f %.3f, page %ld %ld %ld x %ld%s", build->shaders[shader].path, (long)n,
+							normal[0], normal[1], normal[2], lu, lv, (long)page->x, (long)page->y, (long)page->w, (long)page->h, page->whole ? " whole" : "");
+				}
 				lu = (page->x + lu * page->w) / (float)LIGHTMAP_ATLAS;
 				lv = (page->y + lv * page->h) / (float)LIGHTMAP_ATLAS;
 				if (bake_normals)
@@ -11426,11 +11551,12 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 					/* (an added layer - the lava round the Ark - takes no inscatter; a map made in the menu's light
 					already (the skyline's, its tint) is at the sky's exposure; the terrain's is lit as the level's
 					ground is, the fake lightmap's light, at the exposure the frame is told) */
-					/* (the skyline's cards are blended over the sky's dome, whose own haze is at the sky's
-					exposure with the menu's self-illumination scale: its inscatter the same, or the far city
-					came out paler than the sky it fades into) */
+					/* (the skyline's haze is the terrain's it stands on. HALO_H3_MENU_SKYLINE_SKY_HAZE=1: at the
+					sky's exposure with the menu's self-illumination scale, as the dome behind it is made - a
+					dark bar under the city against the terrain's haze) */
 					if (!b->haze_added)
-						v = v * (b->tint_key ? 1.0f : ground[k] * told) + cell_inscatter * (b->tint_key ? exposure / told : 1.0f);
+						v = v * (b->tint_key ? 1.0f : ground[k] * told) +
+							cell_inscatter * (b->tint_key ? 1.0f + (exposure / told - 1.0f) * env_float("HALO_H3_MENU_SKYLINE_SKY_HAZE", 0.0f) : 1.0f);
 					v = sqrtf(v);
 
 					b->held_rgba[4 * j + k] = sky_byte(v, j, k);
@@ -14912,6 +15038,18 @@ H3_ALIGN static void decorators_find(struct build *build)
 				fake lightmap's one warm light (0.83 0.70 0.55), times HALO_H3_MENU_GRASS_LIGHT - a
 				STAND-IN fitted by eye to the ground it stands on. HALO_H3_MENU_GRASS_TINT "r g b": the tint itself) */
 				float k = env_float("HALO_H3_MENU_GRASS_LIGHT", 1.0f), tint[3] = { 0.83f * k, 0.70f * k, 0.55f * k };
+
+				/* (round 12: the light of the ground they stand on - the fake lightmap's on a level surface,
+				menu_light_up 0.39 0.35 0.32. 0.83 0.70 0.55 is that light on a surface FACING it, which the
+				ground took too until round 11; since then the grass and the pebbles stood at 2.1 times their
+				ground's light: glowing pale. HALO_H3_MENU_GRASS_GROUND=0: as before) */
+				if (env_float("HALO_H3_MENU_GRASS_GROUND", 1.0f) != 0.0f)
+				{
+					int c;
+
+					for (c = 0; c < 3; c++)
+						tint[c] = menu_light_up[c] * k;
+				}
 
 				if (getenv("HALO_H3_MENU_GRASS_TINT"))
 					sscanf(getenv("HALO_H3_MENU_GRASS_TINT"), "%f %f %f", &tint[0], &tint[1], &tint[2]);
