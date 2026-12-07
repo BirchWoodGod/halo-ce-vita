@@ -18148,8 +18148,11 @@ H3_ALIGN static void forge_palette_made(struct build *build, struct h3_sandbox c
 			Halo 3's) */
 			if (f == H3_FORGE_EQUIPMENT && (sandbox && h3_sandbox_grenade(sandbox, path) != NONE))
 				h3_sandbox_tag_name(sandbox, h3_sandbox_grenade(sandbox, path), &entry.made_group, entry.made_name, sizeof(entry.made_name));
-			else if (f == H3_FORGE_EQUIPMENT && h3_stand_in(path) != NONE && strstr(path, "\\grenade\\"))
+			else if (f == H3_FORGE_EQUIPMENT && h3_stand_in(path) != NONE && (strstr(path, "\\grenade\\") || strstr(path, "\\powerups\\")))
 			{
+				/* (round 14: the red and blue powerups too - the kit's overshield and
+				camouflage, as the netgame's placements make them; the yellow, a game type's
+				own, has no stand-in) */
 				entry.made_group = 'eqip';
 				snprintf(entry.made_name, sizeof(entry.made_name), "%s", h3_stand_ins[h3_stand_in(path)].ce);
 			}
@@ -18157,6 +18160,10 @@ H3_ALIGN static void forge_palette_made(struct build *build, struct h3_sandbox c
 			{
 				long made = f == H3_FORGE_WEAPONS ? h3_sandbox_weapon(sandbox, path) : h3_sandbox_vehicle(sandbox, path);
 
+				/* (round 14: the weapons palette's Machinegun Turret - the turret Halo 3's Forge
+				places - is the mounted turret the vehicles made of the same object) */
+				if (made == NONE && f == H3_FORGE_WEAPONS)
+					made = h3_sandbox_vehicle(sandbox, path);
 				if (made != NONE)
 					h3_sandbox_tag_name(sandbox, made, &entry.made_group, entry.made_name, sizeof(entry.made_name));
 			}
