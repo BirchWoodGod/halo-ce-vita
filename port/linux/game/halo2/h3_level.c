@@ -7340,6 +7340,9 @@ H3_ALIGN static long merge_box_planes(struct merged_bsp *m, long first_vertex, l
 				high[k] = c;
 		}
 	}
+	if (getenv("HALO_H3_MERGE_LOG"))
+		platform_log("h3 level: collision: a merged piece's box %.2f %.2f %.2f .. %.2f %.2f %.2f (%ld vertices)", low[0], low[1], low[2],
+			high[0], high[1], high[2], vertex_count);
 	first = m->bsp.counts[1];
 	if (!(o = merge_add(m, 1, 6)))
 		return NONE;
@@ -7439,9 +7442,28 @@ H3_ALIGN static boolean collision_merge(struct build *build, struct merged_bsp *
 
 		if (!key || key->definition < 0 || key->slot == NONE || slot_group(key->slot) != 'lifi' || !(piece = key_collision(build, key)))
 			continue;
+		if (getenv("HALO_H3_MERGE_LOG"))
+			platform_log("h3 level: collision: merging definition %d at %.2f %.2f %.2f (skip %s)", key->definition, x[9], x[10], x[11],
+				getenv("HALO_H3_MERGE_SKIP") ? getenv("HALO_H3_MERGE_SKIP") : "-");
 		if (!merge_append(m, piece, x, base))
 			goto failed;
 		box_plane = merge_box_planes(m, base[7], piece->counts[7]);
+		/* (tests: HALO_H3_MERGE_SKIP=x,y,r - the placements whose box's middle is within r of x y left out) */
+		{
+			char const *skip = getenv("HALO_H3_MERGE_SKIP");
+			float sx, sy, sr, mx, my;
+
+			if (skip && box_plane != NONE && sscanf(skip, "%f,%f,%f", &sx, &sy, &sr) == 3)
+			{
+				mx = 0.5f * (readf(m->bsp.arrays[1] + 16 * box_plane + 12) - readf(m->bsp.arrays[1] + 16 * (box_plane + 1) + 12));
+				my = 0.5f * (readf(m->bsp.arrays[1] + 16 * (box_plane + 2) + 12) - readf(m->bsp.arrays[1] + 16 * (box_plane + 3) + 12));
+				if ((mx - sx) * (mx - sx) + (my - sy) * (my - sy) < sr * sr)
+				{
+					platform_log("h3 level: collision: definition %d (box middle %.1f %.1f) skipped (HALO_H3_MERGE_SKIP)", key->definition, mx, my);
+					continue;
+				}
+			}
+		}
 		merge_point(x, build->definition_centre + 3 * key->definition, centre);
 		radius = build->definition_radius[key->definition] * (x[12] > 0.0f ? x[12] : 1.0f) + 0.5f;
 		merge_reach(m, 0, centre, radius, children, &count, 4096, 0);
@@ -7455,6 +7477,33 @@ H3_ALIGN static boolean collision_merge(struct build *build, struct merged_bsp *
 			platform_log("h3 level: collision: definition %d at %.1f %.1f %.1f reaches %ld leaves (%ld nodes each): not merged",
 				key->definition, x[9], x[10], x[11], count, piece->counts[0]);
 			continue;
+		}
+		/* (round 13: the merged BSP kept within the game's own maxima - 131072 3D nodes, 65536 leaves,
+		131072 2D references a collision BSP, tag_schema_collision.c: past them the map's check cut the
+		blocks, and every point whose walk went through a node past the cut was solid - Narrows' flag
+		rooms, the players there outside the level, the flags never picked up; 2D references past the
+		cut lost their surfaces. A piece that would go past them is not merged (its fixture has no
+		collision). HALO_H3_MERGE_LIMITS=0: as before) */
+		if (!(getenv("HALO_H3_MERGE_LIMITS") && !atoi(getenv("HALO_H3_MERGE_LIMITS"))))
+		{
+			long add_nodes = 0, add_leaves = 0, add_refs = 0;
+
+			for (k = 0; k < count; k++)
+			{
+				unsigned long leaf = read32(m->bsp.arrays[0] + children[k]) & 0x7FFFFFFFUL;
+				long level_refs = leaf < (unsigned long)m->bsp.counts[2] ? (unsigned short)read16(m->bsp.arrays[2] + 8 * leaf + 2) : 0;
+
+				add_nodes += piece->counts[0] + (box_plane != NONE ? 6 : 0);
+				add_leaves += piece->counts[2];
+				add_refs += piece->counts[3] + piece->counts[2] * level_refs;
+			}
+			if (m->bsp.counts[0] + add_nodes > 0x20000L || m->bsp.counts[2] + add_leaves > 0x10000L || m->bsp.counts[3] + add_refs > 131072L)
+			{
+				platform_log("h3 level: collision: definition %d at %.1f %.1f %.1f not merged: past the game's maxima (%ld + %ld nodes, %ld + %ld "
+					"leaves, %ld + %ld 2D references)", key->definition, x[9], x[10], x[11], m->bsp.counts[0], add_nodes, m->bsp.counts[2], add_leaves,
+					m->bsp.counts[3], add_refs);
+				continue;
+			}
 		}
 		for (k = 0; k < count; k++)
 		{
@@ -7471,6 +7520,36 @@ H3_ALIGN static boolean collision_merge(struct build *build, struct merged_bsp *
 	}
 	m->bsp.large = TRUE;
 	free(children);
+	/* (tests: HALO_H3_MERGE_PROBE=x,y,z - the merged BSP walked at that point, each step logged) */
+	{
+		char const *probe = getenv("HALO_H3_MERGE_PROBE");
+		float p[3];
+
+		if (probe && sscanf(probe, "%f,%f,%f", &p[0], &p[1], &p[2]) == 3)
+		{
+			unsigned long node = 0;
+			int step;
+
+			for (step = 0; step < 200; step++)
+			{
+				unsigned char const *n = m->bsp.arrays[0] + 12 * node, *pl;
+				unsigned long plane = read32(n), child;
+				float dist;
+
+				pl = m->bsp.arrays[1] + 16 * (plane & 0x7FFFFFFFUL);
+				dist = readf(pl) * p[0] + readf(pl + 4) * p[1] + readf(pl + 8) * p[2] - readf(pl + 12);
+				if (plane & 0x80000000UL)
+					dist = -dist;
+				child = read32(n + 4 + 4 * (dist >= 0.0f));
+				platform_log("h3 level: merge probe: node %lu%s plane %lu (%.3f %.3f %.3f %.3f) dist %.3f -> %08lx", node,
+					node >= (unsigned long)m->level_nodes ? " (merged)" : "", plane, readf(pl), readf(pl + 4), readf(pl + 8), readf(pl + 12),
+					dist, child);
+				if (child == 0xFFFFFFFFUL || (child & 0x80000000UL))
+					break;
+				node = child;
+			}
+		}
+	}
 	platform_log("h3 level: collision: %ld placements of light fixtures' kinds merged into the level's BSP (%ld leaves reached): "
 		"%ld nodes, %ld leaves, %ld surfaces", merged, places, m->bsp.counts[0], m->bsp.counts[2], m->bsp.counts[5]);
 	return merged > 0;
