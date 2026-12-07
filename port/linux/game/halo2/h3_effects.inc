@@ -149,6 +149,7 @@ static struct
 		boolean rows_known;
 		float rows[16][3];      /* (a palettized one: its palette's rows' mean colours, v 0..1 in 16) */
 	} keys[H2FX_MAXIMUM_SHEETS];
+	long models_made;           /* (round 5) particle models drawn as their silhouettes */
 	long left_out_meshes, left_out_distortion, left_out_beams, left_out_contrails, left_out_volumes, left_out_lights;
 	long left_out_sheets, function_types[16];
 	/* (each emitter's look over its life as this engine's particle tag holds
@@ -956,8 +957,9 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 	struct h2fx_function start, rate, life, velocity, spin, size, scale, tint, alpha, radius, angle, accel;
 	struct h2fx_function color, intensity, p_alpha, frame, palette_anim;
 	short albedo, blend_mode, special, lighting;
-	float bounds[2], start_bounds[2], palette_v = 0.0f;
+	float bounds[2], start_bounds[2], palette_v = 0.0f, model_length = 0.0f, model_aspect = 1.0f;
 	unsigned long appearance;
+	long pmdf = NONE;
 
 	if (prt3 == NONE || !h3_cache_tag_get(cache, prt3, &p) || p.group_tag != 'prt3' ||
 		!h2fx_room((void **)&h2fx.emitters, &h2fx.emitter_capacity, h2fx.emitter_count, 64, H2FX_MAXIMUM_EMITTERS, sizeof(*h2fx.emitters)))
@@ -968,9 +970,12 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		long definition = h3_cache_reference(cache, p.address + H3FX_PRT3_DEFINITION);
 
 		/* (and a particle model's - its model at 0x160: a casing, a chunk of
-		debris; drawn as a sprite it was a white square a unit across) */
+		debris; drawn as a sprite it was a white square a unit across. Round
+		5: drawn as its model's silhouette - h3fx_model_sheet_for -, the
+		sprite as long as the model. HALO_H3_FX_MODELS=0: left out) */
+		pmdf = h3_cache_reference(cache, p.address + 0x160);
 		if (definition == NONE || !strstr(h3_cache_tag_name(cache, definition), "particle") ||
-			h3_cache_reference(cache, p.address + 0x160) != NONE)
+			(pmdf != NONE && getenv("HALO_H3_FX_MODELS") && !atoi(getenv("HALO_H3_FX_MODELS"))))
 		{
 			h3fx.left_out_meshes++;
 			return h3fx_emitter_refused = 3, FALSE;
@@ -1028,9 +1033,21 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 		h2fx_bounds(&palette_anim, 0.0f, bounds);
 		palette_v = h2fx_clamp01(0.5f * (bounds[0] + bounds[1]));
 	}
-	/* its sheet: its base map in Halo 3's look */
-	m->sheet = h3fx_sheet_for(build, h3fx_parameter_bitmap(p.address, "base_map"), h3fx_parameter_bitmap(p.address, "palette"),
-		h3fx_parameter_bitmap(p.address, "alpha_map"), albedo, blend_mode, palette_v);
+	/* its sheet: its base map in Halo 3's look (a model's: its silhouette,
+	alpha blended) */
+	if (pmdf != NONE)
+	{
+		m->sheet = h3fx_model_sheet_for(build, pmdf, h3fx_parameter_bitmap(p.address, "base_map"), &model_length, &model_aspect);
+		if (m->sheet == NONE)
+		{
+			h3fx.left_out_meshes++;
+			return h3fx_emitter_refused = 3, FALSE;
+		}
+		m->blend = h3fx_blend(H3FX_BLEND_ALPHA_BLEND);
+	}
+	else
+		m->sheet = h3fx_sheet_for(build, h3fx_parameter_bitmap(p.address, "base_map"), h3fx_parameter_bitmap(p.address, "palette"),
+			h3fx_parameter_bitmap(p.address, "alpha_map"), albedo, blend_mode, palette_v);
 	if (m->sheet == NONE)
 		return h3fx_emitter_refused = 5, FALSE;
 	m->shape = 0;
@@ -1175,6 +1192,13 @@ H2_ALIGN static boolean h3fx_emitter_make(struct build *build, struct h2fx_effec
 			h2fx_bounds(&scale, 1.0f, ps);
 			m->radius[0] *= ps[0];
 			m->radius[1] *= ps[1];
+		}
+		/* (a model's: its size a scale of the model - the sprite its length) */
+		if (pmdf != NONE && model_length > 0.0f)
+		{
+			m->radius[0] *= model_length;
+			m->radius[1] *= model_length;
+			h3fx.models_made++;
 		}
 		if (m->radius[1] <= 0.0f)
 			return h3fx_emitter_refused = 7, FALSE;
@@ -2004,6 +2028,8 @@ H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *
 	}
 	for (i = before; i < build->bitmap_count; i++)
 		bytes += (long)build->bitmaps[i].pixels_size;
+	if (h3fx.models_made)
+		platform_log("h3 effects: %ld particle models drawn as their silhouettes", h3fx.models_made);
 	platform_log("h3 effects: %ld effects, %ld particles, %ld sprite sheets (%ld KB) for %ld places; left out: %ld emitters (%ld mesh, %ld "
 		"distortion), %ld sheets, %ld beams, %ld contrails, %ld light volumes, %ld lights; function types 1:%ld 8:%ld other:%ld",
 		h2fx.effect_count, h2fx.emitter_count, h2fx.sheet_count, bytes / 1024, h2fx.target_count, h2fx.left_out_emitters, h3fx.left_out_meshes,
