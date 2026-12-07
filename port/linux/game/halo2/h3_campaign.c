@@ -4115,6 +4115,8 @@ static char const *mission_next(char const *map)
 /* (game_won, 3 s on) the next mission loaded, as Halo 3 goes on to it; after
 the last, this engine's main menu. HALO_H3_NEXT_MISSION=0: the mission stays
 (as before) */
+void h3_level_parts_stop(void);
+
 static void mission_won_update(void)
 {
 	char const *next;
@@ -4134,6 +4136,13 @@ static void mission_won_update(void)
 		return;
 	}
 	snprintf(level, sizeof(level), "levels\\solo\\%s\\%s", next, next);
+	/* (round 5: the parts' worker stopped and its queue emptied first - it
+	went on making this mission's queued BSPs under the next one's name, into
+	the tag cache the next level was loading in: "020_base is damaged: its
+	tag header's signature is wrong", every chain from 010 since round 4.
+	HALO_H3_NEXT_STOP_PARTS=0: as before) */
+	if (!(getenv("HALO_H3_NEXT_STOP_PARTS") && !atoi(getenv("HALO_H3_NEXT_STOP_PARTS"))))
+		h3_level_parts_stop();
 	run_event("next", "%s won: the next mission, %s", h3s.map, next);
 	platform_log("h3 campaign: %s won: the next mission, %s, is loaded", h3s.map, next);
 	h3_memory_report("the mission won, the next asked for");
@@ -5936,11 +5945,21 @@ static void run_update(void)
 	structure BSP made now. HALO_H3_RUN_DEVICES=0: not */
 	if (!(getenv("HALO_H3_RUN_DEVICES") && !atoi(getenv("HALO_H3_RUN_DEVICES"))))
 	{
-		static unsigned char walked[H3S_MAXIMUM_DEVICES];
+		static unsigned char walked[H3S_MAXIMUM_DEVICES], tries[H3S_MAXIMUM_DEVICES];
 		static long walked_for = -1;
+		static char tries_for[64];
+		long k;
 
 		if (walked_for != h3s.segments)
 			memset(walked, 0, sizeof(walked)), walked_for = h3s.segments;
+		/* (round 5: a device gone to 3 times in a mission is not gone to
+		again - 020's evac elevator: the move switched the BSP, the switch
+		reset walked, and the harness went back and forth for ever) */
+		if (strcmp(tries_for, h3s.map))
+			memset(tries, 0, sizeof(tries)), snprintf(tries_for, sizeof(tries_for), "%s", h3s.map);
+		for (k = 0; k < H3S_MAXIMUM_DEVICES; k++)
+			if (tries[k] >= 3)
+				walked[k] = TRUE;
 		for (i = 0; i < h3s.script_count; i++)
 		{
 			struct h3s_script const *t = &h3s.scripts[i];
@@ -5954,6 +5973,8 @@ static void run_update(void)
 			if (device == NONE)
 				continue;
 			walked[device] = TRUE;
+			if (tries[device] < 255)
+				tries[device]++;
 			memcpy(p, h3s.objects[device].position, sizeof(p));
 			/* (in a structure BSP of the level - a mission made in parts
 			switches to its part as the player gets there, parts_switch_check -;
