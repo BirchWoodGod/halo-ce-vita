@@ -352,6 +352,13 @@ struct shader
 	boolean rendered;
 	short character_variant;    /* (a main menu lobby character's material, made once for each lobby's characters: 1 the custom games', 2 the campaign's; 0 anything else's) */
 	short character_light;      /* (a main menu lobby character's) 1 the custom games lobby's light cube, 2 the campaign's and the appearance screen's; 0 none */
+	/* (a main menu lobby character's material lit per pixel, h3_menu_characters.c's pass: its
+	change colour map (red the primary colour's, green the secondary's, blue the detail's - a
+	four_change_color albedo's), NONE none or dyed already; its material model's values) */
+	boolean pixel_lit;
+	boolean pixel_decal;        /* (the emblem's mesh: a model shader's alpha blended decal, drawn by the pass) */
+	long change_map;
+	float pixel_values[4];      /* specular coefficient (its analytical share), roughness, flags (1 a bump map, 2 change colours, 4 the third and fourth colours too), its environment's share */
 	char path[256];
 	/* (Halo 3's material on this engine's environment shader: the Halo 2
 	extension's passes - h2_materials.h) */
@@ -1549,6 +1556,23 @@ static float character_colours[2][3];
 static boolean character_colours_set;
 static float bitmap_add_wanted;
 static boolean bitmap_add_by_alpha;
+
+/* (round 8: the main menu's lobby characters lit per pixel - their armour's bump maps, Halo 3's
+material model's highlight, the player's three colours by the change colour map - by a pass of
+h3_menu_characters.c's own over this engine's model vertex program; their materials are made for
+it: the albedo undyed, the bump map in the model shader's detail slot, the change colour map in
+its multipurpose slot, the material's values in its reflection tints. HALO_H3_MENU_PIXEL_LIGHT=0:
+round 7's characters) */
+extern void (*halo_custom_fragment_program)(const char *source, const float *uniforms, int vec4_count);
+H3_ALIGN static boolean menu_pixel_light(void)
+{
+	return halo_custom_fragment_program != NULL && env_float("HALO_H3_MENU_PIXEL_LIGHT", 1.0f) != 0.0f;
+}
+/* (the armour maps' gain: round 6's stand-in for the specular light, 3; none when lit per pixel) */
+H3_ALIGN static float menu_armor_gain(void)
+{
+	return env_float("HALO_H3_MENU_ARMOR", menu_pixel_light() ? 1.0f : 3.0f);
+}
 
 /* (the lobby characters' flat dye, round 5's stand-in: with HALO_H3_MENU_CHANGE_COLORS=0 alone -
 the armour's change colour maps are followed now, bitmap_change_color) */
@@ -3268,7 +3292,7 @@ H3_ALIGN static long bitmap_change_color(struct build *build, long base_tag, lon
 		struct bitmap const *o = &build->bitmaps[i];
 
 		if (o->product && o->product_option == 110 && o->sources[3] == base_tag && o->sources[4] == change_tag && o->sources[5] == detail_tag &&
-			fabsf(o->product_tint[0] - diffuse * env_float("HALO_H3_MENU_ARMOR", 3.0f) * character_armor_gain) < 1e-4f &&
+			fabsf(o->product_tint[0] - diffuse * menu_armor_gain() * character_armor_gain) < 1e-4f &&
 			o->character_own_colours == character_colours_set)
 			return i;
 	}
@@ -3306,10 +3330,14 @@ H3_ALIGN static long bitmap_change_color(struct build *build, long base_tag, lon
 	colours[1] = getenv("HALO_H3_PLAYER_COLOR2") ? strtoul(getenv("HALO_H3_PLAYER_COLOR2"), NULL, 16) : 0x5E6A73UL;
 	for (k = 0; k < 3; k++)
 	{
-		b->product_tint[k] = diffuse * env_float("HALO_H3_MENU_ARMOR", 3.0f) * character_armor_gain;
+		b->product_tint[k] = diffuse * menu_armor_gain() * character_armor_gain;
 		for (i = 0; i < 2; i++)
 		{
 			float c = (float)((colours[i] >> (16 - 8 * k)) & 0xFF) / 255.0f;
+
+			/* (lit per pixel: the player's colours are the pass's - the map undyed) */
+			if (menu_pixel_light())
+				c = 1.0f;
 
 			/* (a character that is not the player's - the campaign lobby's Chief -: its object's own
 			change colours, read by the prop's maker) */
@@ -3324,7 +3352,7 @@ H3_ALIGN static long bitmap_change_color(struct build *build, long base_tag, lon
 	snprintf(b->path, sizeof(b->path), "h3\\bitmaps\\%s armour%s", tag_short_name(h3_cache_tag_name(build->cache, base_tag)),
 		character_colours_set ? " own" : "");
 	/* (the player's: its texels kept for another dye. HALO_H3_MENU_ARMOR_LIVE=0: not kept) */
-	if (!character_colours_set && env_float("HALO_H3_MENU_ARMOR_LIVE", 1.0f) != 0.0f)
+	if (!character_colours_set && env_float("HALO_H3_MENU_ARMOR_LIVE", 1.0f) != 0.0f && !menu_pixel_light())
 	{
 		long slot;
 
@@ -3608,6 +3636,7 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 	memset(s, 0, sizeof(*s));
 	s->h3_tag = tag;
 	s->character_variant = variant;
+	s->change_map = NONE;
 	s->bitmap = s->detail = s->detail2 = NONE;
 	s->ripple = s->reflection = NONE;
 	s->base_scale[0] = s->base_scale[1] = 1.0f;
@@ -4458,6 +4487,16 @@ flash_done:
 			s = &build->shaders[build->shader_count];
 			if (made != NONE)
 				s->bitmap = made;
+			/* (lit per pixel: the change colour map drawn with it - the player's own, not a
+			character's dyed in its object's colours) */
+			if (made != NONE && menu_pixel_light() && !character_colours_set)
+			{
+				long change = bitmap_for(build, change_tag);
+
+				s = &build->shaders[build->shader_count];
+				s->change_map = change;
+				s->pixel_values[2] = change != NONE ? (option == 4 ? 6.0f : 2.0f) : 0.0f;
+			}
 		}
 	}
 	/* (h3/light-1) the material's tint, the base map made in it: Halo 3's
@@ -4752,6 +4791,12 @@ flash_done:
 			s->bitmap = emblem;
 			s->group = 'schi';
 			s->blend = 0;
+			/* (lit per pixel: a model shader's decal - drawn by the pass with the armour, in its light) */
+			if (menu_pixel_light() && character_light_set)
+			{
+				s->group = 'senv';
+				s->pixel_decal = TRUE;
+			}
 		}
 	}
 	/* (a main menu lobby character's opaque material: its lobby's light cube, bitmap_light_cube_write.
@@ -4767,6 +4812,42 @@ flash_done:
 		{
 			s->character_light = character_light_set;
 			s->reflection = cube;
+		}
+		/* (lit per pixel: its material model's values - cook_torrance's (option 2) specular
+		coefficient times its analytical share, roughness, environment map share; another
+		model's: a dull stand-in) */
+		if (cube != NONE && menu_pixel_light() && s->pixel_decal)
+		{
+			s->pixel_lit = TRUE;
+			s->pixel_values[0] = 0.0f;
+			s->pixel_values[1] = 0.5f;
+			s->pixel_values[2] = 8.0f;
+			s->pixel_values[3] = 0.0f;
+		}
+		else if (cube != NONE && menu_pixel_light() && t.group_tag == 'rmsh' && count > 0)
+		{
+			float coefficient[4] = { 0.0f }, analytical[4] = { 1.0f }, roughness[4] = { 0.4f }, environment[4] = { 0.0f }, area[4] = { 0.0f },
+				fresnel[4] = { 0.5f, 0.5f, 0.5f }, albedo_blend[4] = { 0.0f };
+			int model = template_option(build, template_tag, 4);
+			boolean read = shader_constant(build, postprocess, template_tag, "specular_coefficient", coefficient);
+
+			shader_constant(build, postprocess, template_tag, "analytical_specular_contribution", analytical);
+			shader_constant(build, postprocess, template_tag, "roughness", roughness);
+			shader_constant(build, postprocess, template_tag, "environment_map_specular_contribution", environment);
+			shader_constant(build, postprocess, template_tag, "area_specular_contribution", area);
+			shader_constant(build, postprocess, template_tag, "fresnel_color", fresnel);
+			shader_constant(build, postprocess, template_tag, "albedo_blend", albedo_blend);
+			s = &build->shaders[build->shader_count];
+			s->pixel_lit = TRUE;
+			s->pixel_values[0] = read ? coefficient[0] * analytical[0] : 0.1f;
+			s->pixel_values[1] = roughness[0];
+			if (s->bump != NONE)
+				s->pixel_values[2] += 1.0f;
+			s->pixel_values[3] = read ? coefficient[0] * (environment[0] + area[0]) : 0.05f;
+			if (getenv("HALO_H3_MENU_LOG") || getenv("HALO_H3_DEBUG"))
+				platform_log("h3 level: character material %s lit per pixel: material model %d, specular coefficient %.3f (analytical %.3f, area %.3f, environment %.3f), roughness %.3f, fresnel %.2f %.2f %.2f, albedo blend %.2f, bump %s, change colours %s",
+					name, model, coefficient[0], analytical[0], area[0], environment[0], roughness[0], fresnel[0], fresnel[1], fresnel[2], albedo_blend[0],
+					s->bump != NONE ? "yes" : "no", s->change_map != NONE ? "yes" : "no");
 		}
 	}
 	s->rendered = s->bitmap != NONE || s->group == 'swat';
@@ -8949,6 +9030,8 @@ H3_ALIGN static void curve_blocks(unsigned char table[3][256], unsigned char *p,
 	}
 }
 
+static boolean dxn_unsigned;
+
 /* a signed BC4 block (BC5's halves: Halo 3's DXN normal maps are signed,
 -1..1 - read unsigned, Last Resort's cliff bump's endpoints fall about 0
 and 255) as unsigned bytes about 128 */
@@ -9196,7 +9279,7 @@ H3_ALIGN static unsigned char *bitmap_made(struct bitmap *b, float const *scale_
 		unsigned short format, mipmaps;
 
 		unsigned long long at = vita_host_time_us();
-		boolean decoded = rgba && resized && (b->mode == 7 && b->format == 33 ? bc5_signed_decode(b->width, b->height, p, got, rgba) :
+		boolean decoded = rgba && resized && (b->mode == 7 && b->format == 33 && !dxn_unsigned ? bc5_signed_decode(b->width, b->height, p, got, rgba) :
 			image_decode(b->format, b->width, b->height, p, got, rgba));
 
 		make_times.decode += vita_host_time_us() - at;
@@ -19175,6 +19258,35 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 				writef(o + 0x148 + 4 * k, 1.0f);
 				writef(o + 0x158 + 4 * k, 1.0f);
 			}
+			/* (lit per pixel, h3_menu_characters.c's pass: the bump map in the detail map's slot
+			at its own scale, the change colour map in the multipurpose map's, the material's
+			values the reflection's tint and brightness, the same seen face on and edge on - the
+			vertex program hands them to the pass as they are) */
+			if (sh->pixel_lit)
+			{
+				if (sh->bump != NONE)
+				{
+					region_reference(wr->pt, root + 0xDC, 'bitm', tag_id(bitmap_first + sh->bump));
+					o = region_at(wr->pt, root);
+					writef(o + 0xD8, sh->bump_scale[0] > 0.0f ? sh->bump_scale[0] : 1.0f);
+					writef(o + 0xEC, sh->bump_scale[0] > 0.0f && sh->bump_scale[1] > 0.0f ? sh->bump_scale[1] / sh->bump_scale[0] : 1.0f);
+				}
+				else
+					region_reference(wr->pt, root + 0xDC, 'bitm', 0xFFFFFFFFUL);
+				if (sh->change_map != NONE)
+					region_reference(wr->pt, root + 0xBC, 'bitm', tag_id(bitmap_first + sh->change_map));
+				o = region_at(wr->pt, root);
+				writef(o + 0x144, PIN(sh->pixel_values[3], 0.004f, 1.0f));
+				writef(o + 0x154, PIN(sh->pixel_values[3], 0.004f, 1.0f));
+				writef(o + 0x148, PIN(sh->pixel_values[0], 0.0f, 1.0f));
+				writef(o + 0x158, PIN(sh->pixel_values[0], 0.0f, 1.0f));
+				writef(o + 0x14C, PIN(sh->pixel_values[1], 0.0f, 1.0f));
+				writef(o + 0x15C, PIN(sh->pixel_values[1], 0.0f, 1.0f));
+				writef(o + 0x150, (sh->pixel_values[2] + 0.5f) / 16.0f);
+				writef(o + 0x160, (sh->pixel_values[2] + 0.5f) / 16.0f);
+				if (sh->pixel_decal)
+					write16(o + 0x28, (1 << 2) | (1 << 3));
+			}
 		}
 	}
 
@@ -19506,6 +19618,11 @@ H3_ALIGN static boolean level_make(
 	h3_odst = FALSE;
 	h3_x360 = h3_cache_is_x360(build->cache);
 	build->menu_level = h3_cache_find_tag(build->cache, 'scnr', "levels\\ui\\mainmenu\\mainmenu") != NONE;
+	/* (round 8: the Xbox 360's DXN bump maps are UNSIGNED - flat is 128 128; read signed, as MCC's
+	are, the main menu's armour's bump map came out noise (its flat texels -1 -1). Decoded unsigned
+	on the 360's main menu, where it was seen; HALO_H3_DXN_UNSIGNED=1 on every 360 level, =0 never -
+	the 360's other levels' bump maps are very likely wrong the same way, not looked at here) */
+	dxn_unsigned = h3_x360 && (getenv("HALO_H3_DXN_UNSIGNED") ? atoi(getenv("HALO_H3_DXN_UNSIGNED")) != 0 : build->menu_level);
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 	h3_odst = (h3_cache_find_tag(build->cache, 'achi', NULL) != NONE || h3_cache_find_tag(build->cache, 'aigl', NULL) != NONE) &&
 		!(getenv("HALO_H3_ODST") && !atoi(getenv("HALO_H3_ODST")));

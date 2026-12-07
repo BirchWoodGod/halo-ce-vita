@@ -91,6 +91,7 @@ void h3_menu_character_held(char const *holder, int node, float const *own, floa
 	(void)holder; (void)node; (void)own; (void)holder_position; (void)holder_axes; (void)holder_scale; (void)first_position;
 }
 void h3_menu_characters_update(unsigned long milliseconds, short scene) { (void)milliseconds; (void)scene; }
+void h3_menu_characters_draw(void) {}
 
 #else
 
@@ -454,6 +455,8 @@ static void character_show(struct character *character, float frame_real)
 	character->frame = frame_real;
 }
 
+static void pixel_objects_update(void);
+
 static void held_show(struct held *held)
 {
 	struct character const *character = NULL;
@@ -730,6 +733,362 @@ void h3_menu_characters_update(unsigned long milliseconds, short scene)
 	for (c = 0; c < globals.held_count; c++)
 		held_show(&globals.held[c]);
 	armors_update(milliseconds);
+	pixel_objects_update();
+}
+
+
+/* ---------- the characters lit per pixel
+
+Round 8. This engine's model shader lights a vertex and has no bump map; Halo 3's armour is a
+bump-mapped cook-torrance metal in the player's colours. So the lobbies' characters are drawn
+here instead of by the object pass: their objects are kept from it (the invisible bit, set after
+the front end's own each update) and drawn with render_model under a fragment program of this
+file's (d3d8_gl.c's halo_custom_fragment_program: the draws keep the engine's translated model
+vertex program and take the caller's fragment program) - into the frame's light before Halo 3's
+frame pass (h3_frame.c calls h3_menu_characters_draw), and into the appearance panes' card over
+the interface (h3_menu_appearance_card_draw).
+
+What the vertex program hands over (rasterizer_xbox_models.c's reflection permutation, read from
+its translated text): xT0 the base map's coordinates, xT1 the detail map's (h3_level.c puts the
+bump map there, at its scale), xT2 the multipurpose map's (the change colour map), xT3 the eye
+vector reflected about the vertex normal - the normal is the half vector of it and the eye
+vector, which is made per pixel from the camera -, xD1 the reflection's tint and brightness
+(h3_level.c writes the material's values there, the same face on and edge on: specular
+coefficient, roughness, flags, environment share).
+
+The material: Halo 3's albedo two/four_change_color (base x detail made one map by h3_level.c,
+times lerp(1, colour, mask) for the primary, secondary and detail colours), its bump map through
+a tangent frame made from the screen derivatives of the place and the map's coordinates, a
+cook-torrance highlight (Beckmann, Schlick) of each light with the material's roughness and
+specular coefficient, and the sky mirrored by the fresnel. The lights' DIRECTIONS are the lobby's
+light placement's (read) and the sky's; every STRENGTH below is a stand-in fitted to the 360's
+custom games lobby capture and its armour card captures.
+
+HALO_H3_MENU_PIXEL_LIGHT=0 round 7's characters. HALO_H3_MENU_PIXEL_DEBUG=n a value drawn (1 the
+normal, 2 the bumped normal, 3 the albedo, 4 the change colour map, 5 the material's values).
+HALO_H3_MENU_PL_KEY / _KEY_CAMPAIGN / _SKY / _FILL / _AMBIENT / _SPECULAR / _ENV / _BUMP /
+_EXPOSURE / _FRESNEL: the stand-in strengths. HALO_H3_MENU_CARD=0 no card character;
+HALO_H3_MENU_CARD_CAMERA="yaw pitch distance fov height": the card's camera about its character. */
+#include <xtl.h>
+#include "render/render.h"
+#include "render/render_cameras.h"
+#include "render/render_cameras_internal.h"
+#include "models/models.h"
+#include "rasterizer/rasterizer.h"
+#include "rasterizer/rasterizer_models.h"
+#include "rasterizer/rasterizer_model_types.h"
+#include "rasterizer/xbox/rasterizer_xbox.h"
+#include "objects/object_definitions.h"
+
+extern void (*halo_custom_fragment_program)(const char *source, const float *uniforms, int vec4_count);
+void rasterizer_set_frustum_z(real z_near, real z_far);
+
+enum { PIXEL_UNIFORMS = 20 };
+
+static char const character_fragment_source[] =
+	"#version 450 core\n"
+	"in vec4 xD0;\n"
+	"in vec4 xD1;\n"
+	"in vec4 xT0;\n"
+	"in vec4 xT1;\n"
+	"in vec4 xT2;\n"
+	"in vec4 xT3;\n"
+	"in float xFog;\n"
+	"layout(location = 0) out vec4 fragment_color;\n"
+	"uniform sampler2D tex0;\n"
+	"uniform sampler2D tex1;\n"
+	"uniform sampler2D tex2;\n"
+	"uniform samplerCube tex3;\n"
+	"uniform vec4 texture_scale[4];\n"
+	"uniform vec4 h2u[21];\n"
+	/* h2u: 0 the viewport; 1 debug, display encode, flip, exposure; 2..4 the camera's ray (centre, right, up);
+	5..10 three lights (the way to each, its colour); 11 the sky's colour and the environment's gain;
+	12 the ground's colour and the specular gain; 13..15 the primary, secondary and detail colours;
+	16 bump strength, fresnel, backdrop, bump green sign; 17 18 the backdrop's two colours */
+	"float highlight(vec3 n, vec3 v, vec3 l, float m, float f0)\n"
+	"{\n"
+	"	vec3 h = normalize(v + l);\n"
+	"	float nl = dot(n, l), nv = max(dot(n, v), 0.05), nh = max(dot(n, h), 0.001), vh = max(dot(v, h), 0.001);\n"
+	"	if (nl <= 0.0) return 0.0;\n"
+	"	float m2 = max(m * m, 0.0004), c2 = nh * nh;\n"
+	"	float d = exp((c2 - 1.0) / (m2 * c2)) / (3.14159 * m2 * c2 * c2);\n"
+	"	float g = min(1.0, min(2.0 * nh * nv / vh, 2.0 * nh * nl / vh));\n"
+	"	float f = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);\n"
+	"	return d * g * f / (4.0 * nv);\n"
+	"}\n"
+	"vec3 encode(vec3 light)\n"
+	"{\n"
+	"	light = max(light * h2u[1].w, vec3(0.0));\n"
+	"	return h2u[1].y > 0.5 ? pow(light / (1.0 + 0.25 * light), vec3(1.0 / 2.2)) : sqrt(light);\n"
+	"}\n"
+	"void main()\n"
+	"{\n"
+	"	if (h2u[16].z > 0.5)\n"
+	"	{\n"
+	"		float t = clamp(0.55 * xT0.y + 0.45 * xT0.x, 0.0, 1.0);\n"
+	"		fragment_color = vec4(mix(h2u[17].rgb, h2u[18].rgb, t * t * (3.0 - 2.0 * t)), 1.0);\n"
+	"		return;\n"
+	"	}\n"
+	"	vec2 ndc = (gl_FragCoord.xy - h2u[0].xy) / max(h2u[0].zw, vec2(1.0)) * 2.0 - 1.0;\n"
+	"	if (h2u[1].z > 0.5) ndc.y = -ndc.y;\n"
+	"	vec3 ray = normalize(h2u[2].xyz + ndc.x * h2u[3].xyz + ndc.y * h2u[4].xyz);\n"
+	"	vec3 v = -ray;\n"
+	"	float far = length(xT3.xyz);\n"
+	"	vec3 n = normalize(xT3.xyz / max(far, 1e-5) + v);\n"
+	"	vec3 n0 = n;\n"
+	"	float flags = floor(xD1.b * 16.0);\n"
+	"	bool bumped = mod(flags, 2.0) > 0.5, dyed = mod(floor(flags / 2.0), 2.0) > 0.5, four = mod(floor(flags / 4.0), 2.0) > 0.5,\n"
+	"		decal = mod(floor(flags / 8.0), 2.0) > 0.5;\n"
+	"	if (bumped && h2u[16].x > 0.0)\n"
+	"	{\n"
+	/* (the place from the pixel's depth along the view: the reflected vector's length is the eye's only at the vertices) */
+	"		vec3 place = ray * (1.0 / gl_FragCoord.w) / max(dot(ray, normalize(h2u[2].xyz)), 0.01);\n"
+	"		vec3 dp1 = dFdx(place), dp2 = dFdy(place);\n"
+	"		vec2 uv = xT1.xy * texture_scale[1].xy;\n"
+	"		vec2 d1 = dFdx(uv), d2 = dFdy(uv);\n"
+	"		vec3 p2 = cross(dp2, n), p1 = cross(n, dp1);\n"
+	"		vec3 t = p2 * d1.x + p1 * d2.x, b = p2 * d1.y + p1 * d2.y;\n"
+	"		float scale = inversesqrt(max(max(dot(t, t), dot(b, b)), 1e-20));\n"
+	"		vec3 m = texture(tex1, uv).rgb * 2.0 - 1.0;\n"
+	"		m.xy *= h2u[16].x;\n"
+	"		n = normalize(t * scale * m.x + b * scale * m.y * h2u[16].w + n * max(m.z, 0.05));\n"
+	"	}\n"
+	"	vec4 base = texture(tex0, xT0.xy * texture_scale[0].xy);\n"
+	"	vec3 albedo = base.rgb * base.rgb;\n"
+	"	vec4 mask = vec4(0.0);\n"
+	"	if (dyed)\n"
+	"	{\n"
+	"		mask = texture(tex2, xT2.xy * texture_scale[2].xy);\n"
+	"		albedo *= mix(vec3(1.0), h2u[13].rgb, mask.r) * mix(vec3(1.0), h2u[14].rgb, mask.g);\n"
+	"		if (four) albedo *= mix(vec3(1.0), h2u[15].rgb, mask.b);\n"
+	"	}\n"
+	"	vec3 diffuse = mix(h2u[12].rgb, h2u[11].rgb, n.z * 0.5 + 0.5);\n"
+	"	vec3 specular = vec3(0.0);\n"
+	"	float rough = clamp(xD1.g, 0.05, 1.0), f0 = h2u[16].y;\n"
+	"	for (int i = 0; i < 3; i++)\n"
+	"	{\n"
+	"		vec3 l = h2u[5 + 2 * i].xyz, c = h2u[6 + 2 * i].rgb;\n"
+	"		diffuse += c * max(dot(n, l), 0.0);\n"
+	"		specular += c * highlight(n, v, l, rough, f0);\n"
+	"	}\n"
+	"	float nv = max(dot(n, v), 0.0);\n"
+	"	vec3 mirrored = reflect(ray, n);\n"
+	"	vec3 sky = mix(h2u[12].rgb, h2u[11].rgb, smoothstep(-0.3, 0.5, mirrored.z));\n"
+	"	float fresnel = f0 + (1.0 - f0) * pow(1.0 - nv, 5.0);\n"
+	"	vec3 light = albedo * diffuse + specular * xD1.r * h2u[12].w * mix(vec3(1.0), albedo * 4.0, 0.3) + sky * fresnel * xD1.a * h2u[11].w;\n"
+	"	float dbg = h2u[1].x;\n"
+	"	if (dbg > 0.5)\n"
+	"	{\n"
+	"		fragment_color = vec4(dbg < 1.5 ? n0 * 0.5 + 0.5 : dbg < 2.5 ? n * 0.5 + 0.5 : dbg < 3.5 ? base.rgb : dbg < 4.5 ? mask.rgb :\n"
+	"			dbg < 5.5 ? vec3(xD1.r, xD1.g, xD1.a) : dbg < 6.5 ? texture(tex1, xT1.xy * texture_scale[1].xy).rgb : vec3(flags / 16.0), 1.0);\n"
+	"		return;\n"
+	"	}\n"
+	"	if (decal)\n"
+	"	{\n"
+	"		fragment_color = vec4(encode(albedo * diffuse), base.a);\n"
+	"		return;\n"
+	"	}\n"
+	"	fragment_color = vec4(encode(light), 1.0);\n"
+	"}\n";
+
+static float pixel_setting(char const *name, float fallback)
+{
+	char const *value = getenv(name);
+
+	return value && *value ? (float)atof(value) : fallback;
+}
+
+static boolean pixel_light_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = halo_custom_fragment_program != NULL && pixel_setting("HALO_H3_MENU_PIXEL_LIGHT", 1.0f) != 0.0f;
+	return on;
+}
+
+/* the characters' objects kept from the object pass: found each update, their own visibility (the
+front end's, by lobby) remembered */
+enum { MAXIMUM_PIXEL_OBJECTS = 16 };
+static struct { long object; long character; boolean visible; } pixel_objects[MAXIMUM_PIXEL_OBJECTS];
+static long pixel_object_count;
+
+static void pixel_objects_update(void)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+
+	pixel_object_count = 0;
+	if (!pixel_light_on())
+		return;
+	object_iterator_new(&iterator, _object_mask_all, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL && pixel_object_count < MAXIMUM_PIXEL_OBJECTS)
+	{
+		struct object_definition *definition = object_definition_get(object->definition_index);
+		long c, found = NONE;
+
+		if (definition->object.model.index == NONE)
+			continue;
+		for (c = 0; c < globals.count && found == NONE; c++)
+			if (globals.characters[c].tag != NONE && globals.characters[c].tag != NONE - 1 && globals.characters[c].tag == definition->object.model.index)
+				found = c;
+		if (found == NONE)
+			continue;
+		pixel_objects[pixel_object_count].object = iterator.index;
+		pixel_objects[pixel_object_count].character = found;
+		pixel_objects[pixel_object_count].visible = !TEST_FLAG(object->object.flags, _object_invisible_bit);
+		pixel_object_count++;
+		SET_FLAG(object->object.flags, _object_invisible_bit, TRUE);
+	}
+}
+
+static void colour_linear(unsigned long rgb, float *out)
+{
+	int k;
+
+	for (k = 0; k < 3; k++)
+	{
+		float c = (float)((rgb >> (16 - 8 * k)) & 0xFF) / 255.0f;
+
+		out[k] = c * c;
+	}
+	out[3] = 0.0f;
+}
+
+static void unit3(float *v)
+{
+	float length = sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+
+	if (length > 1e-6f)
+		v[0] /= length, v[1] /= length, v[2] /= length;
+}
+
+/* the pass's uniforms common to a view: the camera's ray and the look's colours */
+static void pixel_uniforms_view(float (*u)[4], struct render_camera const *camera, struct render_frustum const *frustum, boolean display)
+{
+	real_point2d screen;
+	real_point3d origin;
+	real_vector3d centre, right, up;
+	unsigned long primary, secondary, detail;
+	int k;
+
+	memset(u, 0, sizeof(float[4]) * PIXEL_UNIFORMS);
+	screen.x = 0.0f, screen.y = 0.0f;
+	render_camera_screen_to_world(camera, frustum, &screen, &origin, &centre);
+	screen.x = 1.0f, screen.y = 0.0f;
+	render_camera_screen_to_world(camera, frustum, &screen, &origin, &right);
+	screen.x = 0.0f, screen.y = -1.0f;
+	render_camera_screen_to_world(camera, frustum, &screen, &origin, &up);
+	for (k = 0; k < 3; k++)
+	{
+		u[1][k] = centre.n[k];
+		u[2][k] = right.n[k] - centre.n[k];
+		u[3][k] = up.n[k] - centre.n[k];
+	}
+	u[0][0] = pixel_setting("HALO_H3_MENU_PIXEL_DEBUG", 0.0f);
+	u[0][1] = display ? 1.0f : 0.0f;
+	u[0][2] = pixel_setting("HALO_H3_MENU_PL_FLIP", 0.0f);
+	/* (the look's colours; till one is chosen Halo 3's default steel, or the make's test colours) */
+	primary = getenv("HALO_H3_PLAYER_COLOR") ? strtoul(getenv("HALO_H3_PLAYER_COLOR"), NULL, 16) : 0x5E6A73UL;
+	secondary = getenv("HALO_H3_PLAYER_COLOR2") ? strtoul(getenv("HALO_H3_PLAYER_COLOR2"), NULL, 16) : 0x5E6A73UL;
+	detail = getenv("HALO_H3_PLAYER_COLOR3") ? strtoul(getenv("HALO_H3_PLAYER_COLOR3"), NULL, 16) : secondary;
+	if (appearance_known)
+	{
+		primary = appearance_now.primary;
+		secondary = appearance_now.secondary;
+		detail = appearance_now.detail;
+	}
+	colour_linear(primary, u[12]);
+	colour_linear(secondary, u[13]);
+	colour_linear(detail, u[14]);
+	u[15][0] = pixel_setting("HALO_H3_MENU_PL_BUMP", 1.0f);
+	u[15][1] = pixel_setting("HALO_H3_MENU_PL_FRESNEL", 0.12f);
+	u[15][3] = pixel_setting("HALO_H3_MENU_PL_BUMP_GREEN", 1.0f);
+}
+
+static void pixel_light(float (*u)[4], int light, float x, float y, float z, float r, float g, float b)
+{
+	float *way = u[4 + 2 * light], *colour = u[5 + 2 * light];
+
+	way[0] = x, way[1] = y, way[2] = z;
+	unit3(way);
+	colour[0] = r, colour[1] = g, colour[2] = b;
+}
+
+static void pixel_object_draw(long object_index, float (*uniforms)[4], boolean custom)
+{
+	struct object_datum *object = object_get(object_index);
+	struct object_definition *definition = object_definition_get(object->definition_index);
+	struct render_model_effect effect;
+	static struct render_lighting lighting;
+	short region_count;
+
+	memset(&effect, 0, sizeof(effect));
+	memset(&lighting, 0, sizeof(lighting));
+	lighting.ambient_color.red = lighting.ambient_color.green = lighting.ambient_color.blue = 0.6f;
+	lighting.distant_light_count = 2;
+	lighting.distant_lights[0].direction.k = -1.0f;
+	lighting.distant_lights[0].color.red = lighting.distant_lights[0].color.green = lighting.distant_lights[0].color.blue = 0.4f;
+	lighting.distant_lights[1].direction.k = 1.0f;
+	lighting.reflection_tint_color.alpha = lighting.reflection_tint_color.red = lighting.reflection_tint_color.green =
+		lighting.reflection_tint_color.blue = 1.0f;
+	if (custom)
+		halo_custom_fragment_program(character_fragment_source, &uniforms[0][0], PIXEL_UNIFORMS);
+	render_model(definition->object.model.index, 4000.0f, object_get_node_matrices(object_index),
+		(char const *)object_get_region_permutations(object_index, &region_count), object_get_change_colors(object_index),
+		object_get_function_values(object_index), &lighting, &object->object.bounding_sphere_center,
+		object->object.bounding_sphere_radius, &effect, object_index, object->object.forced_shader_permutation_index, 0);
+	if (custom)
+		halo_custom_fragment_program(NULL, NULL, 0);
+}
+
+/* (h3_frame.c, before Halo 3's frame pass) the open lobby's characters into the frame's light */
+void h3_menu_characters_draw(void)
+{
+	static float uniforms[PIXEL_UNIFORMS][4];
+	long i;
+	boolean begun = FALSE;
+
+	if (!pixel_light_on())
+		return;
+	for (i = 0; i < pixel_object_count; i++)
+	{
+		struct object_datum *object;
+		float (*u)[4] = uniforms, travel[3] = { 0.0f, 0.0f, -1.0f }, to_camera[3];
+		float key, sky, fill, ambient;
+		short set;
+		int k;
+
+		if (!pixel_objects[i].visible || !(object = object_try_and_get(pixel_objects[i].object)))
+			continue;
+		if (!begun)
+		{
+			rasterizer_models_begin(FALSE);
+			begun = TRUE;
+		}
+		pixel_uniforms_view(u, &render.camera, &render.frustum, FALSE);
+		set = h3_menu_character_light_at(object->object.bounding_sphere_center.x, object->object.bounding_sphere_center.y,
+			object->object.bounding_sphere_center.z, travel);
+		key = set == 1 ? pixel_setting("HALO_H3_MENU_PL_KEY", 2.2f) : pixel_setting("HALO_H3_MENU_PL_KEY_CAMPAIGN", 1.2f);
+		sky = pixel_setting("HALO_H3_MENU_PL_SKY", 0.55f);
+		fill = pixel_setting("HALO_H3_MENU_PL_FILL", 0.25f);
+		ambient = pixel_setting("HALO_H3_MENU_PL_AMBIENT", 0.12f);
+		for (k = 0; k < 3; k++)
+			to_camera[k] = render.camera.position.n[k] - object->object.bounding_sphere_center.n[k];
+		unit3(to_camera);
+		/* (the lobby's light as its placement aims it; the storm's sky from overhead; a fill from the camera's side) */
+		pixel_light(u, 0, -travel[0], -travel[1], -travel[2], key, key, key);
+		pixel_light(u, 1, 0.0f, 0.0f, 1.0f, 0.8f * sky, 0.9f * sky, sky);
+		pixel_light(u, 2, to_camera[0], to_camera[1], to_camera[2] + 0.4f, fill, fill, fill);
+		u[10][0] = 0.8f * ambient * 2.0f, u[10][1] = 0.9f * ambient * 2.0f, u[10][2] = ambient * 2.0f;
+		u[10][3] = pixel_setting("HALO_H3_MENU_PL_ENV", 1.0f);
+		u[11][0] = u[11][1] = u[11][2] = ambient * 0.5f;
+		u[11][3] = pixel_setting("HALO_H3_MENU_PL_SPECULAR", 1.0f);
+		u[0][3] = pixel_setting("HALO_H3_MENU_PL_EXPOSURE", 2.6f);
+		pixel_object_draw(pixel_objects[i].object, u, TRUE);
+	}
+	if (begun)
+		rasterizer_models_end();
 }
 
 #endif

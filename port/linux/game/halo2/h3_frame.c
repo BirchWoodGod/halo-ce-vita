@@ -397,6 +397,12 @@ void h3_frame_render(void)
 	parameters.debug = frame_state.debug;
 	memcpy(parameters.visr, visr_on, sizeof(parameters.visr));
 	memcpy(parameters.visr_color, visr_color, sizeof(parameters.visr_color));
+	/* (the main menu's lobby characters, lit per pixel: h3_menu_characters.c - into the frame's light, before the pass) */
+	{
+		void h3_menu_characters_draw(void);
+
+		h3_menu_characters_draw();
+	}
 	halo_h3_frame_pass(&parameters, measured);
 
 	/* the exposure for the next frame: the meter's reading (anti-bloom:
