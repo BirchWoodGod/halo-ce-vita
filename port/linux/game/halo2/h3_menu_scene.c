@@ -317,6 +317,23 @@ static void graph_read(struct h3_cache *cache, char const *graph)
 	h3_animation_source_close(opened);
 }
 
+void h3_bitmap_image_read_rgba(struct h3_cache *cache, long tag, long image, unsigned char **pixels, unsigned long *width, unsigned long *height);
+void h3_bitmap_free(unsigned char *pixels);
+
+/* (the lightning particle's bitmap, kept as it is read - its texture is made at the first draw) */
+static unsigned char *h3s_bolt_read;
+static unsigned long h3s_bolt_read_width, h3s_bolt_read_height;
+
+static void h3_menu_scene_bolt_read(struct h3_cache *cache)
+{
+	long tag = h3_cache_find_tag(cache, 'bitm', "objects\\skies\\storm\\fx\\bitmaps\\lightning");
+
+	if (h3s_bolt_read || tag == NONE)
+		return;
+	h3_bitmap_image_read_rgba(cache, tag, 0, &h3s_bolt_read, &h3s_bolt_read_width, &h3s_bolt_read_height);
+	platform_log("h3 menu scene: the lightning's bitmap %lux%lu%s", h3s_bolt_read_width, h3s_bolt_read_height, h3s_bolt_read ? "" : " (not read)");
+}
+
 /* (h3_menu.c's h3m_load, the map open there: opened again here it was unpacked a second time -
 seconds of a stopped menu) */
 void h3_menu_scene_read(struct h3_cache *cache)
@@ -341,6 +358,7 @@ void h3_menu_scene_read(struct h3_cache *cache)
 	h3s_storm.frames = 0;
 	h3s_storm.object_index = NONE;
 	graph_read(cache, H3S_STORM_GRAPH);
+	h3_menu_scene_bolt_read(cache);
 	platform_log("h3 menu scene: %ld flashing maps", h3_level_menu_flash_count());
 }
 
@@ -715,11 +733,16 @@ struct h3s_bolt
 	unsigned long start, length;
 	real_point3d points[H3S_BOLT_POINTS], fork[5];
 	float width;
+	short stroke;                /* (which of the bitmap's four) */
 };
 
 static struct
 {
 	struct bitmap_data *glow, *line;
+	/* (the storm's own lightning: objects\skies\storm\fx\bitmaps\lightning - four strokes side by side) */
+	struct bitmap_data *bolt_map;
+	unsigned char *bolt_pixels;
+	long bolt_width, bolt_height;
 	unsigned long next;
 	unsigned long seed;
 	struct h3s_bolt bolts[H3S_BOLTS];
@@ -793,6 +816,20 @@ static void sky_textures_make(void)
 		}
 	h3s_sky.glow = sky_texture(H3S_GLOW, H3S_GLOW, glow);
 	h3s_sky.line = sky_texture(16, 4, line);
+	/* (the lightning's bitmap: its light times its alpha, added) */
+	if (h3s_bolt_read && h3s_bolt_read_width >= 4 && h3s_bolt_read_height >= 4 && h3s_bolt_read_width <= 1024 && h3s_bolt_read_height <= 1024)
+	{
+		unsigned long n = h3s_bolt_read_width * h3s_bolt_read_height, i;
+
+		for (i = 0; i < n; i++)
+		{
+			unsigned char *t = h3s_bolt_read + 4 * i, r = t[0];
+			unsigned a = t[3];
+
+			t[0] = (unsigned char)(t[2] * a / 255), t[1] = (unsigned char)(t[1] * a / 255), t[2] = (unsigned char)(r * a / 255), t[3] = 255;
+		}
+		h3s_sky.bolt_map = sky_texture((long)h3s_bolt_read_width, (long)h3s_bolt_read_height, h3s_bolt_read);
+	}
 }
 
 /* a world point on the screen (FALSE: behind the camera) */
@@ -920,6 +957,7 @@ static void bolt_new(struct h3s_bolt *bolt, unsigned long now)
 	bolt->start = now;
 	bolt->length = 220 + (unsigned long)(260.0f * sky_random());
 	bolt->width = 1.2f + 1.3f * sky_random();
+	bolt->stroke = (short)(sky_random() * 3.999f);
 	for (k = 0; k < H3S_BOLT_POINTS; k++)
 	{
 		float t = (float)k / (float)(H3S_BOLT_POINTS - 1);
@@ -1010,6 +1048,48 @@ void h3_menu_scene_draw(void)
 			strength = hold ? 1.0f : t < 0.15f ? 1.0f : t < 0.3f ? 0.35f : t < 0.45f ? 0.9f : (1.0f - t) / 0.55f * 0.7f;
 			core = sky_color(0.80f, 0.88f, 1.0f, strength);
 			halo = sky_color(0.25f, 0.38f, 0.75f, strength * 0.6f);
+			/* (the bolt as the storm's own particle draws it: one of its bitmap's four strokes, a quarter as
+			wide as it is tall, upright between the cloud and the plain, facing the camera, added - with a
+			soft glow at its head. Its place, height, length and strokes are still this file's STAND-INs:
+			the particle system's own values are not read. HALO_H3_MENU_LIGHTNING_DRAWN=1: round 7's lines) */
+			if (h3s_sky.bolt_map && !(getenv("HALO_H3_MENU_LIGHTNING_DRAWN") && atoi(getenv("HALO_H3_MENU_LIGHTNING_DRAWN"))))
+			{
+				real_point3d const *top = &bolt->points[0], *bottom = &bolt->points[H3S_BOLT_POINTS - 1];
+				float ax, ay, bx, by, nx, ny, length, half, xs[4], ys[4], u0 = 0.25f * (float)bolt->stroke;
+				struct dynamic_screen_vertex vertices[4];
+				struct rasterizer_dynamic_screen_geometry_parameters parameters;
+				float gain = getenv("HALO_H3_MENU_LIGHTNING_LIGHT") ? (float)atof(getenv("HALO_H3_MENU_LIGHTNING_LIGHT")) : 0.8f;
+				pixel32 tint = sky_color(0.62f, 0.76f, 1.0f, strength * gain);
+
+				if (!sky_project(top, &ax, &ay) || !sky_project(bottom, &bx, &by) || sky_hidden(top))
+					continue;
+				nx = -(by - ay), ny = bx - ax;
+				length = sqrtf(nx * nx + ny * ny);
+				if (length < 4.0f || length > 4000.0f)
+					continue;
+				nx /= length, ny /= length;
+				half = 0.125f * length;
+				xs[0] = ax + nx * half, ys[0] = ay + ny * half;
+				xs[1] = ax - nx * half, ys[1] = ay - ny * half;
+				xs[2] = bx - nx * half, ys[2] = by - ny * half;
+				xs[3] = bx + nx * half, ys[3] = by + ny * half;
+				for (n = 0; n < 4; n++)
+				{
+					vertices[n].position.x = xs[n];
+					vertices[n].position.y = ys[n];
+					vertices[n].texture_coordinates.x = u0 + (n == 1 || n == 2 ? 0.25f : 0.0f);
+					vertices[n].texture_coordinates.y = n >= 2 ? 1.0f : 0.0f;
+					vertices[n].color = tint;
+				}
+				csmemset(&parameters, 0, sizeof(parameters));
+				parameters.map_texture_scale[0].i = parameters.map_texture_scale[0].j = 1.0f;
+				parameters.map_scale[0].i = parameters.map_scale[0].j = 1.0f;
+				parameters.framebuffer_blend_function = 3;
+				parameters.map[0] = h3s_sky.bolt_map;
+				rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
+				sky_glow(top, 30.0f, sky_color(0.22f, 0.32f, 0.65f, strength * 0.3f));
+				continue;
+			}
 			for (n = 0; n + 1 < H3S_BOLT_POINTS; n++)
 			{
 				sky_line(&bolt->points[n], &bolt->points[n + 1], bolt->width * 4.0f, bolt->width * 4.0f, halo);
@@ -1031,7 +1111,10 @@ void h3_menu_scene_draw(void)
 			struct object_datum *object;
 			real_point3d top, bottom, middle;
 			float waver = 0.85f + 0.15f * sinf((float)now * 0.021f + (float)m * 1.7f) * sinf((float)now * 0.0043f);
-			float width = getenv("HALO_H3_MENU_BEAM_WIDTH") ? (float)atof(getenv("HALO_H3_MENU_BEAM_WIDTH")) : 2.2f;
+			float width = getenv("HALO_H3_MENU_BEAM_WIDTH") ? (float)atof(getenv("HALO_H3_MENU_BEAM_WIDTH")) : 1.3f;
+			/* (fainter and thinner than round 7's, by the 360's captures - a pale thread and a small flare; a STAND-IN
+			still: the digging beam's own beam and particle tags are not read. HALO_H3_MENU_BEAM_LIGHT, 0.55) */
+			float light = getenv("HALO_H3_MENU_BEAM_LIGHT") ? (float)atof(getenv("HALO_H3_MENU_BEAM_LIGHT")) : 0.55f;
 
 			if (mover->with_camera || mover->object_index == NONE || !(object = object_try_and_get(mover->object_index)))
 				continue;
@@ -1051,12 +1134,12 @@ void h3_menu_scene_draw(void)
 
 					a.z = top.z + (bottom.z - top.z) * ta;
 					b.z = top.z + (bottom.z - top.z) * tb;
-					sky_line(&a, &b, width * (3.5f + 1.5f * ta), width * (3.5f + 1.5f * tb), sky_color(0.25f, 0.40f, 0.85f, 0.55f * waver));
-					sky_line(&a, &b, width * (0.8f + 0.6f * ta), width * (0.8f + 0.6f * tb), sky_color(0.85f, 0.92f, 1.0f, waver));
+					sky_line(&a, &b, width * (3.5f + 1.5f * ta), width * (3.5f + 1.5f * tb), sky_color(0.25f, 0.40f, 0.85f, 0.55f * waver * light));
+					sky_line(&a, &b, width * (0.8f + 0.6f * ta), width * (0.8f + 0.6f * tb), sky_color(0.85f, 0.92f, 1.0f, waver * light));
 				}
 			}
-			sky_glow(&bottom, 34.0f * waver, sky_color(0.55f, 0.70f, 1.0f, 0.9f * waver));
-			sky_glow(&bottom, 10.0f, sky_color(1.0f, 1.0f, 1.0f, waver));
+			sky_glow(&bottom, 34.0f * waver, sky_color(0.55f, 0.70f, 1.0f, 0.9f * waver * light));
+			sky_glow(&bottom, 10.0f, sky_color(1.0f, 1.0f, 1.0f, waver * light));
 			(void)middle;
 		}
 	}
