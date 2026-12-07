@@ -17,8 +17,9 @@ again with Halo 3's particles, the stand-in's sounds kept), its projectile's
 detonation (ground, else airborne) and its impacts on each material (its
 material effects' event 15: impact - Halo 3's foot tag, laid out as Halo
 2's), the made vehicles' deaths (their hull's destruction effect, by
-name), and the grenades' (frag, plasma) detonations
-and impacts.
+name), the grenades' (frag, plasma) detonations
+and impacts, and the deployed equipment's own effects (h3fx_equipment_purposes:
+tags of their own found by name, h3_equipment.c plays them).
 
 Halo 3's layouts read (Assembly's Halo3/Halo3MCC plugins, as a reference;
 the offsets are the same in both, h3_x360_tags.inc):
@@ -167,6 +168,7 @@ static struct
 	struct h3_cache *cache;
 	boolean x360;
 	boolean debug;
+	long first_event;    /* (h3fx_effect_for: the events before it left out - an effect's loop alone, h3fx_equipment_purposes) */
 	long sheet_side;
 	/* each sheet's key (h2fx.sheets' index): its bitmaps and how it is baked */
 	struct h3fx_sheet_key
@@ -2309,7 +2311,7 @@ H2_ALIGN static short h3fx_effect_for(struct build *build, long tag)
 
 	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'effe')
 		return NONE;
-	for (i = 0; i < h2fx.effect_count; i++)
+	for (i = 0; i < h2fx.effect_count && !h3fx.first_event; i++)
 	{
 		if (h2fx.effects[i].source_count == 1 && h2fx.effects[i].sources[0] == tag)
 			return (short)i;
@@ -2322,9 +2324,12 @@ H2_ALIGN static short h3fx_effect_for(struct build *build, long tag)
 	e->source_count = 1;
 	e->first_emitter = h2fx.emitter_count;
 	e->first_part = h2fx.part_count;
-	snprintf(e->name, sizeof(e->name), "h3\\%s", h3_cache_tag_name(cache, tag));
+	snprintf(e->name, sizeof(e->name), "h3\\%s%s", h3_cache_tag_name(cache, tag), h3fx.first_event ? " loop" : "");
 	e->flags = 0;
 	e->loop_start = h3_cache_read16(cache, t.address + H3FX_EFFE_LOOP_START);
+	/* (its loop alone: its events from the loop start, the loop from its first) */
+	if (h3fx.first_event)
+		e->loop_start = e->loop_start >= h3fx.first_event ? (short)(e->loop_start - h3fx.first_event) : NONE;
 	{
 		float always = h3_cache_readf(cache, t.address + H3FX_EFFE_ALWAYS), never = h3_cache_readf(cache, t.address + H3FX_EFFE_NEVER);
 
@@ -2350,13 +2355,15 @@ H2_ALIGN static short h3fx_effect_for(struct build *build, long tag)
 		if (!strcmp(name, "forward"))
 			snprintf(name, sizeof(name), "negative incident");
 		location_map[k] = h2fx_location(e, name);
+		if (h3fx.debug)
+			platform_log("h3 effects: %s location %ld: '%s'", e->name, k, name);
 	}
 	if (location_count == 0)
 		location_map[0] = h2fx_location(e, "");
 	/* its events */
 	if (!h3_cache_block(cache, t.address + H3FX_EFFE_EVENTS, H3FX_EVENT_SIZE, &event_count, &events))
 		event_count = 0;
-	for (k = 0; k < event_count && k < H2FX_MAXIMUM_EVENTS; k++)
+	for (k = h3fx.first_event; k < event_count && k - h3fx.first_event < H2FX_MAXIMUM_EVENTS; k++)
 	{
 		unsigned long ev = events + H3FX_EVENT_SIZE * (unsigned long)k, systems, parts;
 		long system_count, part_count, n, j;
@@ -2624,6 +2631,93 @@ H2_ALIGN static void h3fx_vehicle_guns(struct build *build)
 
 /* the effects of the sandbox's weapons and grenades (h2w's, made by
 h3_weapons.c) of Halo 3's */
+/* Halo 3's equipment's own effects (the deployed objects' - objects\
+equipment\ - attachments' effects, obje 0xBC, 0x20 each: the bubble
+shield's dome, the grav lift's beam, the regenerator's pulse, the flare's
+and power drainer's -, their creation effects, obje 0x70, and their
+proximity mine block's explosion effect, MCC eqip 0x1C8): each made a tag
+of its own, "h3\<its name>", found by name at run time (_h2fx_target_named:
+h3_equipment.c plays them on the deployed object).
+HALO_H3_EQUIPMENT_FX=0: none made */
+H2_ALIGN static void h3fx_equipment_purposes(struct build *build)
+{
+	struct h3_cache *cache = h3fx.cache;
+	long count = h3_cache_tag_count(cache), i, made = 0;
+	char const *setting = getenv("HALO_H3_EQUIPMENT_FX");
+
+	if (setting && !atoi(setting))
+		return;
+	for (i = 0; i < count; i++)
+	{
+		struct h3_cache_tag t;
+		char const *name;
+		long attachment_count, mine_count, k;
+		unsigned long attachments, mine;
+		long effects[8];
+		int effect_count = 0, attachment_effects;
+
+		if (!h3_cache_tag_get(cache, i, &t) || t.group_tag != 'eqip' || !t.address || !(name = h3_cache_tag_name(cache, i)) ||
+			strncmp(name, "objects\\equipment\\", 18))
+		{
+			continue;
+		}
+		if (h3_cache_block(cache, t.address + 0xBC, 0x20, &attachment_count, &attachments))
+		{
+			for (k = 0; k < attachment_count && effect_count < 6; k++)
+			{
+				if (h3_cache_read32(cache, attachments + 0x20 * (unsigned long)k) == 'effe')
+					effects[effect_count++] = h3_cache_reference(cache, attachments + 0x20 * (unsigned long)k);
+			}
+		}
+		attachment_effects = effect_count;
+		if (h3_cache_read32(cache, t.address + 0x70) == 'effe')
+			effects[effect_count++] = h3_cache_reference(cache, t.address + 0x70);
+		if (h3_cache_block(cache, t.address + 0x1C8, 0x30, &mine_count, &mine) && mine_count > 0 && h3_cache_read32(cache, mine) == 'effe')
+			effects[effect_count++] = h3_cache_reference(cache, mine);
+		for (k = 0; k < effect_count; k++)
+		{
+			short effect = h3fx_effect_made(build, effects[k]);
+
+			if (effect != NONE)
+			{
+				h2fx_target_add(_h2fx_target_named, 0, "", 0, effect);
+				made++;
+			}
+			if (h3fx.debug)
+				platform_log("h3 effects: equipment %s: effect %s: %s", name, h3_cache_tag_name(cache, effects[k]),
+					effect != NONE ? h2fx.effects[effect].name : "none of it drawn");
+			/* (one that loops - its loop start past its first event: the grav
+			lift's beam -: its loop alone too, "h3\\<name> loop", which
+			h3_equipment.c plays again as it ends: an effect played at an
+			object's markers plays once) */
+			if (effect != NONE && k < attachment_effects)
+			{
+				struct h3_cache_tag e;
+				short loop = NONE, again;
+
+				if (h3_cache_tag_get(cache, effects[k], &e) && e.address)
+					loop = h3_cache_read16(cache, e.address + H3FX_EFFE_LOOP_START);
+				if (loop > 0)
+				{
+					h3fx.first_event = loop;
+					again = h3fx_effect_made(build, effects[k]);
+					h3fx.first_event = 0;
+					if (again != NONE)
+					{
+						h2fx_target_add(_h2fx_target_named, 0, "", 0, again);
+						made++;
+					}
+					if (h3fx.debug)
+						platform_log("h3 effects: equipment %s: effect %s's loop (from event %d): %s", name, h3_cache_tag_name(cache, effects[k]),
+							(int)loop, again != NONE ? h2fx.effects[again].name : "none of it drawn");
+				}
+			}
+		}
+	}
+	if (made)
+		platform_log("h3 effects: %ld of the equipment's effects made", made);
+}
+
 H2_ALIGN static void h3fx_purposes(struct build *build)
 {
 	struct h3_cache *cache = h3fx.cache;
@@ -2708,6 +2802,7 @@ H2_ALIGN static void h3fx_purposes(struct build *build)
 			h2fx_target_add(_h2fx_target_projectile_effect, 0, name, 'proj', h3fx_effect_made(build, h3_cache_find_tag(cache, 'effe',
 				x->h3_detonation)));
 	}
+	h3fx_equipment_purposes(build);
 }
 
 /* (this engine's renderer here draws a particle by its tag's own fields -

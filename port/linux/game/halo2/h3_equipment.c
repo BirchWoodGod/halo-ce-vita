@@ -64,6 +64,17 @@ What each deployed object does, and where its numbers are from:
   second squared) up to its speed (4), and toward its axis (0.8, 0.8);
 - radar jammer: after its arm time (1 s) a player within the noise radius
   (20) has the noise count (20) of false contacts on the motion sensor;
+- its own effects: its object attachments' effects (the bubble's spark
+  burst and core, the grav lift's beam and glow, the regenerator's green
+  pulse, the power drainer's blue field, the flare's rays; obje 0xBC) and its
+  creation effect, made by h3_effects.inc ("h3\\<the effect's name>"),
+  played on it as it appears at its Halo 3 render model's markers (read
+  here: the made object has none; a location no marker names is its origin,
+  facing up). An effect that loops (the grav lift's: its loop start) is
+  played once and then its loop alone ("... loop", made too) again each time
+  it ends, while it works; at its self destruct time they stop. The trip
+  mine and the jammer have no effect attachments (their lights and sounds
+  only). HALO_H3_EQUIPMENT_FX=0: none made or played (as before);
 - flare: its look is an area screen effect (reach 20, 5 s, an exposure
   boost of 5 stops, desaturation 0.65, gamma, each along a curve of
   distance, time and angle) this renderer has no pass for and whose curves
@@ -74,9 +85,8 @@ What each deployed object does, and where its numbers are from:
 Not Halo 3's, stated: a deployed object flies as a point under this
 engine's gravity and stops where it first meets the level (no bounce, no
 roll: Halo 3's is a rigid body); it stands upright; it cannot be shot or
-destroyed; the deployed objects' effects, sounds and animations (the
-bubble's petals, the lift's beam) are not made, so an explosion shows no
-effect of its own; the power drainer does not stall vehicles; AI does not
+destroyed; its sounds and animations (the bubble's petals opening) and
+its attached lights and lens flares are not made; the power drainer does not stall vehicles; AI does not
 use equipment. The bubble is, to a projectile, a surface of this engine's
 force field material: what the projectile does there (ends, bounces) is its
 own response to that material.
@@ -91,6 +101,7 @@ own response to that material.
 #include "cache/cache_files.h"
 #include "game/game.h"
 #include "game/players.h"
+#include "effects/effects.h"
 #include "effects/player_effects.h"
 #include "items/projectiles.h"
 #include "items/projectile_definitions.h"
@@ -115,6 +126,7 @@ own response to that material.
 
 void platform_log(char const *format, ...);
 boolean h3_level_direct_loaded(void);
+extern struct data_array *effect_data;
 
 /* ---------- constants */
 
@@ -124,6 +136,8 @@ enum
 	H3E_MAXIMUM_PICKUPS = 64,
 	H3E_MAXIMUM_DEPLOYED = 24,
 	H3E_MAXIMUM_PLAYERS = 16,
+	H3E_MAXIMUM_EFFECTS = 4,
+	H3E_MAXIMUM_MARKERS = 24,
 
 	H3E_EQIP_RADIUS = 0x4,
 	H3E_EQIP_MODEL = 0x34,
@@ -190,6 +204,22 @@ struct h3e_kind
 	/* the bubble's sphere */
 	boolean bubble;
 	float bubble_radius, bubble_centre[3];
+	/* its own effects (h3_effects.inc made them, "h3\\<name>"): its
+	attachments' (played as it appears; one that loops, its loop again while
+	it works), its creation effect, its explosion's; NONE where not made */
+	short effect_count;
+	char effect_name[H3E_MAXIMUM_EFFECTS][96];
+	long effect_tag[H3E_MAXIMUM_EFFECTS];
+	long loop_tag[H3E_MAXIMUM_EFFECTS];      /* (its loop alone, "h3\\<name> loop": NONE, one that loops not) */
+	/* its render model's markers where its effects play (the made object has
+	none): the first "" - its origin, up -, then each (spaced names, in the
+	object's space, its default pose) */
+	short marker_count;
+	char marker_name[H3E_MAXIMUM_MARKERS][32];
+	real_point3d marker_point[H3E_MAXIMUM_MARKERS];
+	real_vector3d marker_forward[H3E_MAXIMUM_MARKERS];
+	char creation_name[96], explosion_name[96];
+	long creation_tag, explosion_tag;
 };
 
 struct h3e_pickup
@@ -209,8 +239,9 @@ struct h3e_deployed
 	long owner_unit_index;
 	long born_tick;
 	real_vector3d velocity;          /* (world units a tick) */
-	boolean resting, exploded;
+	boolean resting, exploded, effects_stopped;
 	short trigger_ticks;
+	long effects[H3E_MAXIMUM_EFFECTS];   /* (its effects' indices, NONE) */
 };
 
 static struct
@@ -410,6 +441,131 @@ static void h3e_bubble_read(struct h3_cache *cache, long model_tag, struct h3e_k
 
 /* ---------- public code: the level's make */
 
+/* the deployed object's render model's markers (the model's render model
+at hlmt 0; mode nodes 0x30, 0x60 each - the inverse of its default pose at
+0x2C: forward, left, up, position -, marker groups 0x3C, 0x10 each: the
+name, markers at 4, 0x24 each: node 2, translation 4, rotation 0x10), in
+the object's space: the node's transform the transpose of its inverse, as
+h2_level.c's model_markers_write */
+static void h3e_markers_read(struct h3_cache *cache, long model_tag, struct h3e_kind *kind)
+{
+	struct h3_cache_tag hlmt, mode;
+	long node_count = 0, group_count = 0, g, n;
+	unsigned long nodes = 0, groups = 0;
+
+	kind->marker_count = 1;
+	kind->marker_name[0][0] = 0;
+	kind->marker_point[0].x = kind->marker_point[0].y = kind->marker_point[0].z = 0.0f;
+	kind->marker_forward[0].i = kind->marker_forward[0].j = 0.0f;
+	kind->marker_forward[0].k = 1.0f;
+	if (!h3_cache_tag_get(cache, model_tag, &hlmt) || !hlmt.address || !h3_cache_tag_get(cache, h3_cache_reference(cache, hlmt.address), &mode) ||
+		!mode.address || !h3_cache_block(cache, mode.address + 0x3C, 0x10, &group_count, &groups))
+	{
+		return;
+	}
+	h3_cache_block(cache, mode.address + 0x30, 0x60, &node_count, &nodes);
+	for (g = 0; g < group_count; g++)
+	{
+		long count = 0;
+		unsigned long markers = 0;
+		char name[32], *c;
+
+		snprintf(name, sizeof(name), "%s", h3_cache_string(cache, h3_cache_read32(cache, groups + 0x10 * (unsigned long)g)));
+		for (c = name; *c; c++)
+		{
+			if (*c == '_')
+				*c = ' ';
+		}
+		if (!name[0] || !h3_cache_block(cache, groups + 0x10 * (unsigned long)g + 4, 0x24, &count, &markers))
+			continue;
+		for (n = 0; n < count && kind->marker_count < H3E_MAXIMUM_MARKERS; n++)
+		{
+			unsigned long e = markers + 0x24 * (unsigned long)n;
+			unsigned char const *bytes = h3_cache_at(cache, e, 0x24);
+			long node = bytes ? (long)bytes[2] : 0;
+			real_point3d point;
+			real_quaternion q;
+			real_matrix4x3 turn;
+			float m[12], v[3], f[3];
+			int a, k = kind->marker_count;
+
+			point.x = h3_cache_readf(cache, e + 4);
+			point.y = h3_cache_readf(cache, e + 8);
+			point.z = h3_cache_readf(cache, e + 0xC);
+			q.v.i = h3_cache_readf(cache, e + 0x10);
+			q.v.j = h3_cache_readf(cache, e + 0x14);
+			q.v.k = h3_cache_readf(cache, e + 0x18);
+			q.w = h3_cache_readf(cache, e + 0x1C);
+			if (q.v.i * q.v.i + q.v.j * q.v.j + q.v.k * q.v.k + q.w * q.w < 0.5f)
+				q.v.i = q.v.j = q.v.k = 0.0f, q.w = 1.0f;
+			/* (Halo 3's turn is this engine's quaternion's inverse: the grav
+			lift's main emitter and the bubble's top face up so) */
+			q.v.i = -q.v.i, q.v.j = -q.v.j, q.v.k = -q.v.k;
+			{
+				real_point3d zero = { 0.0f, 0.0f, 0.0f };
+
+				matrix4x3_from_point_and_quaternion(&turn, &zero, &q);
+			}
+			v[0] = point.x, v[1] = point.y, v[2] = point.z;
+			f[0] = turn.forward.i, f[1] = turn.forward.j, f[2] = turn.forward.k;
+			if (node > 0 && node < node_count)
+			{
+				for (a = 0; a < 12; a++)
+					m[a] = h3_cache_readf(cache, nodes + 0x60 * (unsigned long)node + 0x2C + 4 * (unsigned long)a);
+				for (a = 0; a < 3; a++)
+				{
+					float tr = -(m[3 * a] * m[9] + m[3 * a + 1] * m[10] + m[3 * a + 2] * m[11]);
+
+					(&point.x)[a] = m[3 * a] * v[0] + m[3 * a + 1] * v[1] + m[3 * a + 2] * v[2] + tr;
+					(&turn.forward.i)[a] = m[3 * a] * f[0] + m[3 * a + 1] * f[1] + m[3 * a + 2] * f[2];
+				}
+			}
+			snprintf(kind->marker_name[k], sizeof(kind->marker_name[k]), "%s", name);
+			kind->marker_point[k] = point;
+			kind->marker_forward[k] = turn.forward;
+			kind->marker_count++;
+			if (h3e_log())
+				platform_log("h3 equipment: %s: marker '%s' (node %ld) at %.3f %.3f %.3f, forward %.2f %.2f %.2f", kind->name, name, node,
+					point.x, point.y, point.z, turn.forward.i, turn.forward.j, turn.forward.k);
+		}
+	}
+}
+
+/* the deployed object's own effects' names (h3_effects.inc makes each
+"h3\\<its tag's name>": h3fx_equipment_purposes) - its attachments'
+effects (obje 0xBC, 0x20 each: the reference at 0), its creation effect
+(0x70), its proximity mine block's explosion effect. HALO_H3_EQUIPMENT_FX=0:
+none played */
+static void h3e_effects_read(struct h3_cache *cache, struct h3_cache_tag const *d, struct h3e_kind *kind)
+{
+	long count, k;
+	unsigned long elements;
+
+	kind->effect_count = 0;
+	kind->creation_name[0] = kind->explosion_name[0] = 0;
+	if (h3e_setting_off("HALO_H3_EQUIPMENT_FX"))
+		return;
+	if (h3_cache_block(cache, d->address + 0xBC, 0x20, &count, &elements))
+	{
+		for (k = 0; k < count && kind->effect_count < H3E_MAXIMUM_EFFECTS; k++)
+		{
+			unsigned long a = elements + 0x20 * (unsigned long)k;
+
+			if (h3_cache_read32(cache, a) == 'effe' && h3_cache_tag_name(cache, h3_cache_reference(cache, a)))
+				snprintf(kind->effect_name[kind->effect_count++], sizeof(kind->effect_name[0]), "h3\\%s",
+					h3_cache_tag_name(cache, h3_cache_reference(cache, a)));
+		}
+	}
+	h3e_markers_read(cache, h3_cache_reference(cache, d->address + H3E_EQIP_MODEL), kind);
+	if (h3_cache_read32(cache, d->address + 0x70) == 'effe' && h3_cache_tag_name(cache, h3_cache_reference(cache, d->address + 0x70)))
+		snprintf(kind->creation_name, sizeof(kind->creation_name), "h3\\%s", h3_cache_tag_name(cache, h3_cache_reference(cache, d->address + 0x70)));
+	if (h3_cache_block(cache, d->address + H3E_EQIP_MINE, 0x30, &count, &elements) && count > 0 && h3_cache_read32(cache, elements) == 'effe' &&
+		h3_cache_tag_name(cache, h3_cache_reference(cache, elements)))
+	{
+		snprintf(kind->explosion_name, sizeof(kind->explosion_name), "h3\\%s", h3_cache_tag_name(cache, h3_cache_reference(cache, elements)));
+	}
+}
+
 void h3_equipment_clear(void)
 {
 	long serial = h3e.serial + 1;
@@ -487,6 +643,7 @@ short h3_equipment_gather(
 	}
 	if (h3_cache_block(cache, d.address + H3E_EQIP_TREE, 4, &count, &elements) && count > 0)
 		kind->tree = TRUE;
+	h3e_effects_read(cache, &d, kind);
 	h3e_physics_read(cache, h3_cache_reference(cache, d.address + H3E_EQIP_MODEL), kind);
 	if (kind->flags & H3E_FLAG_PROTECTS_FROM_AOE)
 		h3e_bubble_read(cache, h3_cache_reference(cache, d.address + H3E_EQIP_MODEL), kind);
@@ -606,6 +763,25 @@ static void h3e_resolve(void)
 		if (h3e.kinds[k].made_tag[0] == NONE || h3e.kinds[k].made_tag[1] == NONE)
 			platform_log("h3 equipment: %s: %s not made in this level: it cannot be used", h3e.kinds[k].pickup_name,
 				h3e.kinds[k].made_tag[0] == NONE ? "the pickup" : "what it deploys");
+		/* (its own effects, as made: a name not made is not played) */
+		{
+			struct h3e_kind *kind = &h3e.kinds[k];
+			int e, found = 0;
+
+			for (e = 0; e < kind->effect_count; e++)
+			{
+				char loop[112];
+
+				found += (kind->effect_tag[e] = tag_loaded('effe', kind->effect_name[e])) != NONE;
+				snprintf(loop, sizeof(loop), "%s loop", kind->effect_name[e]);
+				kind->loop_tag[e] = kind->effect_tag[e] != NONE ? tag_loaded('effe', loop) : NONE;
+			}
+			kind->creation_tag = kind->creation_name[0] ? tag_loaded('effe', kind->creation_name) : NONE;
+			kind->explosion_tag = kind->explosion_name[0] ? tag_loaded('effe', kind->explosion_name) : NONE;
+			if (kind->effect_count || kind->creation_name[0] || kind->explosion_name[0])
+				platform_log("h3 equipment: %s: %d of its %d effects made%s%s", kind->name, found, (int)kind->effect_count,
+					kind->creation_tag != NONE ? ", its creation effect" : "", kind->explosion_tag != NONE ? ", its explosion's" : "");
+		}
 	}
 	object_iterator_new(&iterator, _object_mask_scenery, 0);
 	while ((object = object_iterator_next(&iterator)) != NULL)
@@ -714,6 +890,71 @@ static void h3e_explode(struct h3e_damage const *damage, real_point3d const *at,
 	*definition = saved;
 }
 
+/* an effect of its own played on it at its render model's markers (the
+made object has none: a location's marker not among them is its origin) */
+static long h3e_effect_play(struct h3e_deployed const *d, long tag)
+{
+	struct h3e_kind const *kind = &h3e.kinds[d->kind];
+	char const *names[H3E_MAXIMUM_MARKERS];
+	int k;
+
+	if (tag == NONE || !object_try_and_get(d->object_index))
+		return NONE;
+	for (k = 0; k < kind->marker_count; k++)
+		names[k] = kind->marker_name[k];
+	return effect_new_attached_from_markers(tag, d->object_index, d->object_index, 0, kind->marker_count, names, kind->marker_point,
+		kind->marker_forward, 1.0f, 1.0f, NULL, NULL);
+}
+
+/* its own effects started on it (h3_effects.inc's made of its attachments
+and creation effect) - once each: an effect that loops, its loop again as
+it ends (h3e_effects_update) */
+static void h3e_effects_start(struct h3e_deployed *d)
+{
+	struct h3e_kind const *kind = &h3e.kinds[d->kind];
+	int e;
+
+	for (e = 0; e < H3E_MAXIMUM_EFFECTS; e++)
+		d->effects[e] = NONE;
+	for (e = 0; e < kind->effect_count; e++)
+	{
+		d->effects[e] = h3e_effect_play(d, kind->effect_tag[e]);
+		if (h3e_log())
+			platform_log("h3 equipment: %s: effect %s: %08lx", kind->name, kind->effect_name[e], (unsigned long)d->effects[e]);
+	}
+	h3e_effect_play(d, kind->creation_tag);
+}
+
+/* (while it works) an effect's loop played again as it ends */
+static void h3e_effects_update(struct h3e_deployed *d)
+{
+	struct h3e_kind const *kind = &h3e.kinds[d->kind];
+	int e;
+
+	if (d->effects_stopped)
+		return;
+	for (e = 0; e < kind->effect_count; e++)
+	{
+		if (kind->loop_tag[e] != NONE && (d->effects[e] == NONE || !datum_try_and_get(effect_data, d->effects[e])))
+			d->effects[e] = h3e_effect_play(d, kind->loop_tag[e]);
+	}
+}
+
+/* (as it shuts down - its self destruct time -) its looping effects stopped:
+what they have out fades as it would */
+static void h3e_effects_stop(struct h3e_deployed *d)
+{
+	int e;
+
+	d->effects_stopped = TRUE;
+	for (e = 0; e < H3E_MAXIMUM_EFFECTS; e++)
+	{
+		if (d->effects[e] != NONE && datum_try_and_get(effect_data, d->effects[e]))
+			effect_stop(d->effects[e], FALSE);
+		d->effects[e] = NONE;
+	}
+}
+
 static void h3e_deployed_delete(struct h3e_deployed *d)
 {
 	if (d->kind != NONE && h3e.kinds[d->kind].bubble && h3e.bubbles > 0)
@@ -768,6 +1009,7 @@ static struct h3e_deployed *h3e_deploy_at(short kind_index, real_point3d const *
 	d->velocity.k = velocity->k / (float)TICKS_PER_SECOND;
 	if (kind->bubble)
 		h3e.bubbles++;
+	h3e_effects_start(d);
 	platform_log("h3 equipment: %s deployed at %.2f %.2f %.2f (object %08lx) at tick %ld", kind->name, position->x, position->y, position->z,
 		(unsigned long)d->object_index, (long)game_time_get());
 	return d;
@@ -1246,10 +1488,21 @@ static void h3e_deployed_update(void)
 		if (d->kind == NONE)
 			continue;
 		/* its explosion at the self destruct time; gone when its duration is up */
+		if (!d->effects_stopped && kind->self_destruct > 0.0f && seconds >= kind->self_destruct)
+			h3e_effects_stop(d);
+		h3e_effects_update(d);
 		if (kind->explosion.valid && kind->self_destruct > 0.0f && seconds >= kind->self_destruct && !d->exploded)
 		{
 			d->exploded = TRUE;
 			platform_log("h3 equipment: %s explodes at tick %ld (%.1f s)", kind->name, (long)game_time_get(), seconds);
+			if (kind->explosion_tag != NONE)
+			{
+				char const *markers[1] = { "" };
+				real_point3d at = object->object.position;
+				real_vector3d up = { 0.0f, 0.0f, 1.0f };
+
+				effect_new_unattached_from_markers(kind->explosion_tag, NONE, NULL, 1, markers, &at, &up, 1.0f, 1.0f, NULL, NULL, FALSE);
+			}
 			h3e_explode(&kind->explosion, &object->object.position, d->owner_unit_index, d->object_index);
 			h3e_deployed_delete(d);
 			continue;
