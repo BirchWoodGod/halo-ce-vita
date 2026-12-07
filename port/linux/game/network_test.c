@@ -2091,6 +2091,16 @@ void network_test_update(
 				platform_log("network test: these menus have no lobby screen; hosted without one");
 			}
 			platform_log("network test: hosting %s", map);
+			/* (tests: HALO_NETWORK_TEST_SPLITSCREEN=1 makes the hosted game a
+			split screen one - no remote machines -, the multiplayer bots'
+			game, mpbots_lobby.c) */
+			if (getenv("HALO_NETWORK_TEST_SPLITSCREEN") && atoi(getenv("HALO_NETWORK_TEST_SPLITSCREEN")))
+			{
+				void network_game_accept_remote_connections(boolean accept_remote_connections);
+
+				network_game_accept_remote_connections(FALSE);
+				platform_log("network test: the game is a split screen one (no remote machines)");
+			}
 			/* (a server that could not be made, its port taken by another
 			copy or program: said, and the test stopped. Waiting left the
 			menus up until the test's time limit, and a scripted player
