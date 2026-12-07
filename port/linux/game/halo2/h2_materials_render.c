@@ -103,7 +103,7 @@ MCC's are matte with a faint line along the top edge, its Warthog a dark
 green with the hood's highlights alone); and their environment maps' gain
 (HALO_H2_MODEL_SPECULAR, HALO_H2_MODEL_ENV) */
 /* the level's lightmap relief (its bump map's directional term): Halo 2's
-term as disassembled (h2_lighting.h), scale 1. It was 2 from Oct, chosen by
+pass's term (h2_lighting.h: the map's own shader), scale 1. It was 2 from Oct, chosen by
 eye against the owner's MCC Zanzibar frames; measured against the real
 engine (the H2EK's halo2_tag_test, the same cameras, 26 views on 6 maps,
 ~/halo-test-out/h2acc-render-runs) scale 1 is the closer on every one: the

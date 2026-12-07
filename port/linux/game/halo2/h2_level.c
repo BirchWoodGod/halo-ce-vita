@@ -26,7 +26,8 @@ against the owner's 01a_tutorial.map; the cache itself: h2_cache.c):
   own), 0x1F lightmap coordinates (two signed 16-bit fractions);
 - a collision BSP (0x40 bytes: eight blocks): 3D nodes of 8 bytes (a plane,
   then the back and front children as 24-bit indices, a leaf's with the top
-  bit, 0xFFFFFF none - halo2-decomp src/collision.c h2_collision_leaf),
+  bit, 0xFFFFFF none - read off the maps' own BSPs: every child resolves to
+  a node or a leaf, and every level played collides),
   planes, leaves of 4 bytes, 2D references and nodes, surfaces of 8 bytes,
   edges of 12, vertices of 16: this engine's, with 16-bit indices whose top
   bit is the flag this engine keeps in its 32-bit indices' top bit;
@@ -34,10 +35,10 @@ against the owner's 01a_tutorial.map; the cache itself: h2_cache.c):
   each, BGRA), its bitmap (0x18), each cluster's page and palette (0x28,
   4 bytes each) and each instance's (0x48); a page is P8, swizzled as the
   Xbox swizzles.
-A lightmap texel's colour is its palette's entry, its channels in 0..1:
-halo2-decomp src/bitmap.c h2_bitmap_lightmap_rgb (the retail XBE's scale
-there is 1/255); the scale the environment shaders give it on top is the
-lightmap scale below (HALO_H2_LIGHTMAP_SCALE, 4: lightmaps_begin).
+A lightmap texel's colour is its palette's entry, its 8-bit channels over
+255 (0..1); the scale the environment shaders give it on top is the
+lightmap scale below (HALO_H2_LIGHTMAP_SCALE, 4: lightmaps_begin), chosen
+against the owner's MCC frames.
 */
 
 /* ---------- headers */
@@ -513,8 +514,9 @@ struct bitmap
 /* a Halo 2 decal tag made this engine's (decals_gather): Halo 2's decal
 (0xAC bytes: flags 0, type 2, layer 4, next decal in chain 8, radius
 bounds 0x10, colour bounds 0x1C and 0x28, lifetime 0x34, decay time 0x3C,
-bitmap 0x88 - the layout halo2-decomp unknown_17d9a0.cpp and
-unknown_180d80.cpp read) and its bitmap */
+bitmap 0x88 - read off the owner's decal tags: 03a's bullet holes and blood
+splats, a 'deca' reference at 8, radii 0.03..0.20 at 0x10, lifetimes 180 at
+0x34, a 'bitm' reference at 0x88) and its bitmap */
 struct decal_made
 {
 	long h2_tag;
@@ -12596,8 +12598,8 @@ H2_ALIGN static void collision_translate(struct region *r, unsigned long field, 
 /* the yaw, pitch and roll a scenario object's placement holds for forward,
 left and up: the inverse of the matrix this engine's
 vectors3d_from_euler_angles3d builds (matrix4x3_rotation_from_angles), the
-same as Halo 2's (0x141ce0, halo2-decomp src/unknown_141590.cpp; its
-vectors' row order forward, left, up). There forward's z is not the sine of
+one that puts the instances where the structure draws them (its vectors'
+row order forward, left, up). There forward's z is not the sine of
 pitch but up's -x is: reading forward as (cos yaw cos pitch, sin yaw cos
 pitch, sin pitch) turned every instance both yawed and tilted to another
 place than the structure drew it (Gemini's and Sweeper's by up to 250 world
@@ -14087,12 +14089,10 @@ H2_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 	"cluster data"; the data is two tables of clusters x ceil(clusters/32)
 	longs, 2 x 1744 bytes for 01b's 109 clusters: the PVS with every door
 	portal open first, then the PVS with every door closed, a subset of the
-	first - halo2-decomp draw_queue.c h2_visibility_build_sector_mask: a
-	cluster without the door flag reads the first; one with it starts from
-	the second and adds what its open doors show). The first table: exactly
-	Halo 2's for a cluster without doors, and what its door-aware PVS can
-	reach at most for one with (doors are not tracked here; keeping more
-	active is the accurate side). HALO_H2_PVS=0: every cluster sees every
+	first - on every map read the second a subset of the first). The first
+	table: what a cluster sees with every door open, the most it can see
+	(doors are not tracked here; keeping more active is the accurate side;
+	how Halo 2 picks between the tables per cluster is not derived here). HALO_H2_PVS=0: every cluster sees every
 	other, as before (the portals cull the drawing; nothing deactivates: 01b
 	updated ~1000 of its ~1050 objects every tick). HALO_H2_PVS=2: the
 	doors-closed table (a measure only, not Halo 2's) */
@@ -17093,12 +17093,13 @@ H2_ALIGN static unsigned short h2_placement_bsps(unsigned char const *p)
 			return manual;
 		break;
 	}
-	/* (the default policy is Halo 2's "any BSP" (halo2-decomp 0xd5a70: 0)
-	for an editor placement of a biped, vehicle, weapon, equipment, garbage,
-	crate or creature (type 0x2E, mask 0x181f; source 0x2F, 1 the editor):
+	/* (TO RE-DERIVE: this rule was cited only to a decompilation; kept as it
+	was until it is observed or derived from tag data. The default policy
+	"any BSP" for an editor placement of a biped, vehicle, weapon, equipment,
+	garbage, crate or creature (type 0x2E, mask 0x181f; source 0x2F, 1 the editor):
 	H2_CAMPAIGN_PLACEMENT_STAYS (bit 15), kept at a BSP switch; a structure
 	placement's, or another type's, its origin BSP alone - h2_campaign.c's
-	switch rule, 0xd4e60. Placed as before: bit 15 is no BSP a campaign
+	switch rule. Placed as before: bit 15 is no BSP a campaign
 	level has) */
 	if (origin >= 0 && origin < 15 && p[0x2F] == 1 && p[0x2E] < 16 && ((1 << p[0x2E]) & 0x181f))
 		return (unsigned short)((1 << origin) | H2_CAMPAIGN_PLACEMENT_STAYS);
@@ -17113,13 +17114,13 @@ rotation (radians) at 0x14; palettes 0x28 each, the object at 0 */
 made this engine's decal tags, a bitmap each (its first image, the whole of
 it a sprite). The structure BSPs place them: their runtime decals (0xF4,
 16 bytes each, this engine's layout) and each cluster's first and count
-(0x7C, 0x7E) - bsp_write (halo2-decomp unknown_23aa70.cpp: Halo 2 makes a
-cluster's when it comes into view, as structure_runtime_decals.c does) */
+(0x7C, 0x7E) - bsp_write; this engine's structure_runtime_decals.c makes a
+cluster's when it comes into view */
 /* (h2/render-accuracy) a scenario decal whose bitmap is a sprite group
-(its tag's type 3) sized as Halo 2 sizes a sprite decal (halo2-decomp
-unknown_17cb00.cpp 0x17cb00: the sprite's bitmap's width and height times
+(its tag's type 3) sized by the sprite's bitmap's width and height times
 radius / the decal's +0xA4 - its "maximum sprite extent", 16 in every MCC
-decal -, about its registration point); a 2D bitmap's is +-radius, as this
+and Xbox decal read -, about its registration point: matched to the real
+engine's frames (the H2EK tag test at Cairo, below); a 2D bitmap's is +-radius, as this
 engine's decals.c draws a decal whose bitmap has no sprites. This engine's
 scenario decal draws its bitmap's first image whole at +-radius: a sprite's
 of one sprite over the whole image (the blast scorches' default_scorch, 64
@@ -17183,8 +17184,9 @@ H2_ALIGN static void decal_sprite_size(struct build *build, struct decal_made *d
 
 /* one of the scenario's decal tags made this engine's (build->decals'
 index, NONE if it cannot be), its "next decal in chain" (0x08) made after it
-and named: Halo 2 places the whole chain (halo2-decomp unknown_17d9a0.cpp
-0x17ee20), as this engine's decals.c does */
+and named: the whole chain placed, as this engine's decals.c places a
+Halo CE decal's chain (the field's name, "next decal in chain"; Halo 2's
+own placement of a chain not derived here) */
 H2_ALIGN static short decals_gather_one(struct build *build, long tag, int depth)
 {
 	struct h2_cache *cache = build->cache;
@@ -19292,13 +19294,10 @@ secondary light land, 3 primary heavy land, 4 primary flying, 5 secondary
 heavy land, 6 primary turret, 7 secondary turret), which the game variant's
 vehicle set fills ("map default"): Containment's two secondary light land,
 two primary heavy land (all games but CTF) and two secondary turret spots.
-What Halo 2 spawns there is the variant's choice for the classification
-(upstream halo2-decompiled unknown_157450.cpp c_engine_equipment::choose,
-0x15a4d0: the variant's vehicle options at 0x209..0x20f, one a
-classification - option 0, "map default", keeps the placement's own
-collection, which these spots have none of; the others pick the
-multiplayer globals' vehicles: Warthogs, Ghosts, Banshees, tanks...). MCC's
-stock variants play map default, so nothing stands on them, as here: each
+What Halo 2 spawns there is the game variant's vehicle set's choice (its
+vehicle options in the variant's menu; "map default" keeps the placement's
+own collection, which these spots have none of). MCC's stock variants play
+map default, so nothing stands on them, as here: each
 classification's vehicle collection's last name here (as
 "multiplayer\single_vehicles\<name>"), none for map default.
 HALO_H2_CLASS_VEHICLES="2:ghost,3:wraith,7:c_turret_mp" (a test's) sets
@@ -26029,8 +26028,8 @@ H2_ALIGN static boolean level_make(
 						kill trigger index at 0x40, none -1: Lockout's kill_pit,
 						Zanzibar's sea, Ascension's and Warlock's drops - kept
 						in the unused bytes 0x2C: a mark, the index; h2_scripts.c
-						enables them all as the level begins, as Halo 2 does -
-						upstream halo2-decompiled unknown_1eb8a0.cpp) */
+						enables them all as the level begins - as observed
+						there) */
 						if (h && read16(h + 0x40) >= 0)
 						{
 							write16(o + 0x2C, 0xB7B8);

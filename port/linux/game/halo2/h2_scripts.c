@@ -1390,8 +1390,9 @@ H2_ALIGN static void thirty_evaluate(short function_index, long thread_index, bo
 }
 
 /* player0_looking_up, player0_looking_down (the training's look test): the
-first player's view pitched past 20 degrees up or down (Halo 2's own test
-is not in the decompilation yet: an approximation) */
+first player's view pitched past 20 degrees up or down (an approximation,
+the angle chosen: Halo 2's own threshold not derived; 01a's look training
+passes with it) */
 H2_ALIGN static void player0_looking_evaluate(short function_index, long thread_index, boolean initialize)
 {
 	long *a = arguments_get(function_index, thread_index, initialize);
@@ -1808,8 +1809,12 @@ H2_ALIGN static void device_animate_position_evaluate(short function_index, long
 /* device_set_position_track (device track interpolation): a new track
 starts at its beginning (the position goes back to 0, so a script's
 track-by-track walk - set track, animate to 1, wait for 1 - waits on each
-in turn); whether the device's graph has the track (halo2-decompiled
-devices.cpp 0x107ed0) */
+in turn). Observed, not derived: the missions' own scripts are written so -
+08b's e7 Scarab loop (set rear_idle, animate to 1, wait for 1, again) and
+03b's e22/e23 finale climbs only complete when each set restarts at 0
+(round 7 of birchwood-h2: both missions won with it, 08b's loop stuck
+mid-cycle without the tracks). Its boolean: whether the device's graph has
+the track (this port's choice; no script read checks it) */
 H2_ALIGN static void device_set_position_track_evaluate(short function_index, long thread_index, boolean initialize)
 {
 	long *a = arguments_get(function_index, thread_index, initialize);
@@ -1828,9 +1833,8 @@ H2_ALIGN static void device_set_position_track_evaluate(short function_index, lo
 		played = !getenv("HALO_H2_NO_DEVICE_TRACKS") &&
 			h2_cinematics_device_track(a[0], a[1] ? (char const *)a[1] : "", argument_real(a, 2));
 		device_animation_start(a[0], 0.0f, 0.0f);
-		/* (the device placed at the new track's start: Halo 2 sets its
-		motion's position to 0 before it re-places the device (devices.cpp
-		0x107ed0); h2_cinematics_device_track posed its nodes at the last
+		/* (the device placed at the new track's start - its position 0,
+		as above - before it is re-placed; h2_cinematics_device_track posed its nodes at the last
 		track's position - the new track's end - and a device at rest is not
 		posed again until it moves: 06b's Key stood at the top of its shaft
 		for the riders (its collision there) while the overlay turned and the
@@ -3071,8 +3075,9 @@ H2_ALIGN static void camera_field_of_view_evaluate(short function_index, long th
 	hs_return(thread_index, 0);
 }
 
-/* cinematic_show_letterbox_immediate (boolean): the bars at once
-(halo2-decompiled unknown_29f5b0.cpp 0x2a9810) */
+/* cinematic_show_letterbox_immediate (boolean): the bars at once (its
+name's meaning beside cinematic_show_letterbox, which slides them; the
+cutscenes that call it cut straight to a barred shot) */
 H2_ALIGN static void letterbox_immediate_evaluate(short function_index, long thread_index, boolean initialize)
 {
 	long *a = arguments_get(function_index, thread_index, initialize);
@@ -4910,11 +4915,13 @@ static void players_out_of_world_update(void)
 /* (the scenario loaded: its kill triggers enabled) Halo 2's scenario kill
 triggers (its scenario's block at 0x230, each a trigger volume; the
 volume's own kill index at 0x40, which h2_level.c marks in this engine's
-volume's unused bytes 0x2C) are all enabled as a level begins (upstream
-halo2-decompiled unknown_1eb8a0.cpp 0x1ec480: its disabled bits cleared);
+volume's unused bytes 0x2C) are all enabled as a level begins;
 kill_volume_disable sets a volume's bit, kill_volume_enable clears it. A
 multiplayer level's - Lockout's pit, Zanzibar's sea, Ascension's and
-Warlock's drops - as a campaign level's */
+Warlock's drops - as a campaign level's. Observed, not derived: Lockout's
+pit kills in Halo 2's multiplayer, and nothing enables its kill volume -
+the Xbox map's scenario has no script at all, one kill trigger (birchwood-h2
+round 8: "lockout: 0 scripts", "1 kill volume enabled") */
 static struct scenario const *kill_volumes_scenario_seen;
 
 static void kill_volumes_defaults(void)
@@ -4951,11 +4958,8 @@ static void kill_volumes_forget(void)
 	kill_volumes_scenario_seen = NULL;
 }
 
-/* Halo 2's kill volumes (upstream halo2-decompiled unknown_1eb8a0.cpp
-function_1ec500, bipeds.cpp 0x118b80's biped update, unknown_118e80.cpp
-0x118b80's object update): every biped in an enabled one - a player's, a
-bot's, an AI's, riding or not - dies (Halo 2 deals it the globals' kill
-damage); every other object with physics in one - a vehicle driven off
+/* Halo 2's kill volumes: every biped in an enabled one - a player's, a
+bot's, an AI's, riding or not - dies (unit_kill); every other object with physics in one - a vehicle driven off
 Zanzibar's sea wall, a weapon dropped into Lockout's pit - is flagged
 away and gone. The machine that runs the game alone: the deaths and the
 objects' going reach a joiner as every other's */

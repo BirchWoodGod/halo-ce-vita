@@ -628,14 +628,15 @@ Halo 2 lights a PRT object (prt_ templates: the Scarab's hull, legs and
 turrets, vehicles' and bipeds' PRT shaders) from the lighting environments
 of its structure BSP's lightmap group - sample points through the level,
 each with order-2 spherical harmonics of the light there -, not from the
-lightmap under it: function_23690 of the decompilation (GPL-3.0-or-later)
-takes, for every render section of the model, the world position of the
-section's node and asks function_22cf0 for the environment there: the
+lightmap under it. Here, for every render section of the model, the
+world position of the section's node takes the environment there: the
 nearest sample, and the nearest sample on the far side of it (the
 position's offset from the first projected on its offset to the other at
 or below zero), the two blended by where the position falls between them
-(function_022c30: the projection's fraction of the segment); with one
-sample that one, with none a default light. The level build averaged
+(the projection's fraction of the segment); with one sample that one, with
+none a default light. (TO RE-DERIVE: that two-sample blend was cited only
+to a decompilation; what is observed is that the light follows the
+object's place - the BSP's average below is wrong.) The level build averaged
 every sample of the group into the BSP's default lighting - 03b's city
 average, dark and warm, lit the Scarab's interior black and its deck orange
 wherever it walked. The samples are read here as the level is resolved
@@ -965,8 +966,8 @@ boolean h2_lighting_object_halo2(void)
 {
 	static int halo2 = -1;
 
-	/* (opt-in, HALO_H2_OBJECT_LIGHT_RECORD=1: the record below was read
-	from a Halo 2 decompilation, and it ran nowhere until objects found the
+	/* (opt-in, HALO_H2_OBJECT_LIGHT_RECORD=1, off by default and TO
+	RE-DERIVE: the record below was cited to a decompilation, and it ran nowhere until objects found the
 	lightmap under them on a made level (structures.c's surface lookup,
 	h2_object_lighting.c); left off so that lookup brings in nothing
 	derived from one - objects take the terms in h2_lighting_object_terms) */
@@ -975,9 +976,9 @@ boolean h2_lighting_object_halo2(void)
 	return halo2 && h2_lighting_overbright();
 }
 
-/* Halo 2's object light (its lighting record, function_d37f0 of the
-decompilation, GPL-3.0-or-later; the fallback function_d4080 when the tag has
-no entry for the type): built from the lightmap under the object - a ray
+/* Halo 2's object light (its lighting record; off by default, see
+h2_lighting_object_halo2 - TO RE-DERIVE, cited to a decompilation before;
+a fallback when the tag has no entry for the type): built from the lightmap under the object - a ray
 down - its light L (the texel, 0..1), its incident direction's length s (its
 directionality) and the ground's albedo A, with the parameters of the
 scenario's global lighting tag (scenario 0x338 "global lighting"; none: the
@@ -1063,10 +1064,11 @@ static boolean h2_lighting_function_read(struct h2_cache *cache, unsigned long a
 	f->flags = bytes[1];
 	memcpy(&f->lower, bytes + 4, 4);
 	memcpy(&f->upper, bytes + 8, 4);
-	/* (the parameters from byte 0x14, where Halo 2's evaluator reads them -
-	h2_material_scalar_curve, decompilation material_queries.c: p = curve +
-	0x14; linear: p+0x10 x input + p+0x14, linear key: its ramps at p+0x24,
-	p+0x34, p+0x40, p+0x44 - the indices above. Until session 16 of
+	/* (the parameters from byte 0x14 - linear: 0x10 on from there the
+	slope x input, 0x14 on the offset: read off the H2EK's
+	globals\global_lighting_multiplayer, below; linear key: its ramps 0x24,
+	0x34, 0x40, 0x44 on - the indices above, TO RE-DERIVE: not checked
+	against a tag. Until session 16 of
 	h2/render-accuracy they were read from byte 12, 8 bytes early: every
 	global lighting curve took the wrong words - the ambient's scale rose
 	with the light (0.3 + 0.7 luma) where Halo 2's falls (1 - 0.7 luma,
@@ -1170,10 +1172,8 @@ static void h2_lighting_halo2_terms(float const light[3], float s, float const d
 
 	if (gain < 0.0f)
 		gain = getenv("HALO_H2_OBJECT_LIGHT_GAIN") ? (float)atof(getenv("HALO_H2_OBJECT_LIGHT_GAIN")) : 2.0f;
-	/* (the record's lightmap sample: the page's texel itself - Halo 2's
-	h2_draw_lighting_evaluate (decompilation, draw_queue.c) packs the
-	texel h2_bitmap_lightmap_rgb reads (its palette's entry, 0..1) as the
-	sample's colour, no scale -; the light handed here is that texel
+	/* (the record's lightmap sample: the page's texel itself (its palette's
+	entry, 0..1), no scale - measured: the tag test below -; the light handed here is that texel
 	doubled (h2_lighting_object_lightmap_color, the light a surface facing
 	it has), so it is halved back. Until session 15 of h2/render-accuracy
 	the doubled light was the sample, set by eye to MCC frames: against the

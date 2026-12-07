@@ -25,8 +25,10 @@ checked against the owner's zanzibar.map):
   (0xE8: 2).
 
 How Halo 2 (MCC's classic renderer) draws it - its lightmap pass's DX11
-pixel shader, shaders\shader_passes\lightmap\lightmap_tex_detail_no_alpha
-in zanzibar.map, disassembled (D3DDisassemble):
+pixel shader, shaders\shader_passes\lightmap\lightmap_tex_detail_no_alpha,
+as the owner's MCC zanzibar.map ships it (the map's own shader data, read
+with D3DDisassemble; not the halo2-decompiled tree), its scale checked
+against the real engine's frames (h2_materials_render.c H2_LEVEL_RELIEF):
   light = saturate(L * (1 + |I| (n.i - i.z)))   L the lightmap texel, i
                                                 the incident direction in
                                                 tangent space (normalised),
