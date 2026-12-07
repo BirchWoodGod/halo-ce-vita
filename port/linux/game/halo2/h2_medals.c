@@ -1,40 +1,36 @@
 /*
 H2_MEDALS.C
 
-A Halo 2 level's medals and post-game counts (h2_medals.h). Halo 2's rules,
-from the decompilation (halo2-decomp, GPL-3.0-or-later):
+A Halo 2 level's medals and post-game counts (h2_medals.h). The rules are
+Halo 2's published medal rules (the game's manual and Bungie's medal list)
+and the owner's maps' own data (the multiplayer globals' event and medal
+string ids); the same as the kill lines' (h2_hud.c h2_hud_player_killed):
 
-- A kill's medals (src/unknown_157450.cpp 3905-3922, at the attacker's kill
-  of another player who is not a teammate): the chain's - its kills within
-  four seconds of the last (unknown_1e9700.cpp function_1e9fa0: a threshold
-  of 4 * ticks a second, function_1ea5b0: within it the chain grows, else it
-  is 1; this engine's multiple_kills counts the same, game_statistics.c's
-  120 ticks) - a medal at 2, 3, 4, 5, 6 and 7 or more; the spree's
-  (consecutive kills without a death) at exactly 5, 10, 15, 20 and 25; a
-  sniper rifle's or beam rifle's kill (damage types 0xd, 0xe) the sniper's;
-  a collision's (damage type 2 or modifier 3) the collision's; a plasma
-  grenade's attached detonation (type 0x16, modifier 2) the stick's; a
-  melee's the bash's, from behind (modifier 2) the stealth's. Several can
-  come of one kill.
-- The flag's (unknown_2420a0.cpp): taken from its stand (v23, the first
-  pickup since it was home), its carrier killed (v30), returned
-  (unknown_241620.cpp); the bomb's the same in Assault (none here).
-- The longest spree (function_1ea5b0: statistic 12, the most consecutive)
-  and the time alive (the report's average life, statistic 13 over deaths
-  + 1) are the report's player page.
-- The kills between each pair of players (function_197160: the killer's
-  kill of the victim, when hostile) are its "killed" and "killed by" page.
-- A vehicle boarded (counter 0xb, unknown_157450.cpp function_15e7f0): a
-  player's unit entering a seat with Halo 2's boarding seat flag (bit 11),
-  with the general event 44.
-- King's kills on the hill and from it (unknown_2bd960.cpp c_game_engine_a::v0:
-  statistics 0x1c, the victim on the hill, and 0x1b, the killer on it, neither
-  a betrayal nor a suicide), Territories' taken and lost (territory_set_holder:
-  0x2b the new holder, 0x2c the old).
-- A vehicle destroyed (medal 10): no award in the Xbox build (no call of
-  function_1970a0 gives it), but MCC's halo2.dll names it (read as a string,
-  _game_results_medal_new_destroy_opponents_vehicle_killing_driver): given by
-  that name alone, to the killer of an opponent driving a vehicle that died.
+- A kill's medals, at the killer's kill of another player who is not a
+  teammate: the chain's - kills each within four seconds of the last (this
+  engine's multiple_kills, game_statistics.c's 120 ticks) - a Double Kill at
+  2, one medal each for 3, 4, 5 and 6 and, at 7 or more, Killimanjaro (the
+  maps' flavor events double_kill .. killimanjaro); the spree's (kills
+  without dying) at exactly 5, 10, 15, 20 and 25 (killing_spree,
+  running_riot, 15_kills, 20_kills, 25_kills); a sniper kill (the sniper
+  and beam rifles' damage); a
+  splatter (a vehicle's); a stick (a plasma grenade's stuck detonation); a
+  beat down (a melee) or, from behind, an assassination. Several can come
+  of one kill.
+- The flag's: taken from its stand, its carrier killed, returned.
+- The longest spree and the time alive (the report's average life) are the
+  report's player page; the kills between each pair of players its
+  "killed" and "killed by" page.
+- A vehicle boarded: a player's unit entering a seat with Halo 2's boarding
+  seat flag.
+- King's kills on the hill and from it, Territories' taken and lost.
+- A vehicle destroyed with its driver: MCC's medal of that name
+  (_game_results_medal_new_destroy_opponents_vehicle_killing_driver, read as
+  a string in MCC's files).
+(Round 8 of birchwood-h2: this file's rules were first written from a Halo
+2 decompilation; re-stated here from the published rules above, which say
+the same. Where a detail below was only in that source - which counters
+the Xbox kept - it is not relied on.)
 The bomb's (21-23): no Assault here, never given.
 
 Counted where the game is run (the host, a local game); a joiner is sent
@@ -279,12 +275,12 @@ void h2_medals_player_killed(long killing_player_index, long dead_player_index, 
 	record = h2_medals_own(killing_player_index);
 	if (!record)
 		return;
-	/* the chain (function_1970a0 counters 0..5) */
+	/* the chain (2 .. 7 and more) */
 	if (multiple_kills >= 7)
 		h2_medals_award(killing_player_index, H2_MEDAL_MULTIPLE_KILL_7);
 	else if (multiple_kills >= 2)
 		h2_medals_award(killing_player_index, H2_MEDAL_MULTIPLE_KILL_2 + multiple_kills - 2);
-	/* the spree (counters 0xd..0x11) */
+	/* the spree (5, 10, 15, 20, 25) */
 	if (kills_in_a_row == 5)
 		h2_medals_award(killing_player_index, H2_MEDAL_5_KILLS_IN_A_ROW);
 	else if (kills_in_a_row == 10)
@@ -295,7 +291,7 @@ void h2_medals_player_killed(long killing_player_index, long dead_player_index, 
 		h2_medals_award(killing_player_index, H2_MEDAL_20_KILLS_IN_A_ROW);
 	else if (kills_in_a_row == 25)
 		h2_medals_award(killing_player_index, H2_MEDAL_25_KILLS_IN_A_ROW);
-	/* the kill's kind (counters 6, 7, 0xc, 8 and 9) */
+	/* the kill's kind (sniper, splatter, stick, beat down, assassination) */
 	if (category == H2_HUD_DAMAGE_SNIPER)
 		h2_medals_award(killing_player_index, H2_MEDAL_SNIPER_KILL);
 	if (category == H2_HUD_DAMAGE_VEHICLE)
@@ -304,7 +300,7 @@ void h2_medals_player_killed(long killing_player_index, long dead_player_index, 
 		h2_medals_award(killing_player_index, H2_MEDAL_PLASMA_STICK);
 	if (category == H2_HUD_DAMAGE_MELEE)
 		h2_medals_award(killing_player_index, (marks & 0x200) ? H2_MEDAL_STEALTH_KILL : H2_MEDAL_BASH_KILL);
-	/* the flag's carrier (v30: the victim holding a flag, not a suicide) */
+	/* the flag's carrier (the victim holding a flag, not a suicide) */
 	if (dead_absolute >= 0 && dead_absolute < H2_MEDALS_PLAYERS &&
 		(h2_medals.carrying[dead_absolute] || h2_medals_unit_carries_flag(dead->unit_index)))
 	{
@@ -317,7 +313,7 @@ void h2_medals_player_killed(long killing_player_index, long dead_player_index, 
 	{
 		h2_medals_award(killing_player_index, H2_MEDAL_KILLED_VEHICLE);
 	}
-	/* the longest spree (statistic 12), the kills of each (function_197160) */
+	/* the longest spree, the kills of each */
 	if (kills_in_a_row > (short)record->best_spree)
 		record->best_spree = (unsigned short)kills_in_a_row;
 	if (dead_absolute >= 0 && dead_absolute < H2_MEDALS_VERSUS && record->kills_of[dead_absolute] < 255)

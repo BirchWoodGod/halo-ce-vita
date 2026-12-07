@@ -15,6 +15,7 @@ the screen in four mirrored quarters, dim, red).
 
 #include "cseries.h"
 #include "h2_hud.h"
+#include "h2_medals.h"
 #include "render_epoch.h"
 #include "h2_emblem.h"
 #include "h2_player_models.h"
@@ -3031,6 +3032,17 @@ boolean h2_hud_kill_told(long killing_player_index, long killing_object_index, l
 		return FALSE;
 	if (dead_absolute >= 0 && dead_absolute < (long)NUMBEROF(h2_hud_spree_last))
 		h2_hud_spree_last[dead_absolute] = 0;
+	/* (the carnage report's medal counts, by the same rules: h2_medals.c;
+	the dead unit's marks read before the kill is told) */
+	{
+		struct player_datum *dead = dead_player_index != NONE ? player_try_and_get(dead_player_index) : NULL;
+		struct unit_datum *dead_unit = dead && dead->unit_index != NONE ? unit_try_and_get(dead->unit_index) : NULL;
+
+		if (!getenv("HALO_H2_NO_MEDAL_COUNTS"))
+			h2_medals_player_killed(killing_player_index, dead_player_index, friendly_fire,
+				killer ? killer->statistics.multiple_kills : 0, killer ? killer->statistics.kills_in_a_row : 0,
+				dead_unit ? dead_unit->unit.last_damage_category : 0);
+	}
 	h2_hud_player_killed(killing_player_index, killing_object_index, dead_player_index, friendly_fire,
 		killer ? killer->statistics.multiple_kills : 0, killer ? killer->statistics.kills_in_a_row : 0, victim_spree);
 	return TRUE;
