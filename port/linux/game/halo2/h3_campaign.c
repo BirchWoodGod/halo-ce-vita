@@ -4115,6 +4115,8 @@ static char const *mission_next(char const *map)
 /* (game_won, 3 s on) the next mission loaded, as Halo 3 goes on to it; after
 the last, this engine's main menu. HALO_H3_NEXT_MISSION=0: the mission stays
 (as before) */
+void h3_level_parts_stop(void);
+
 static void mission_won_update(void)
 {
 	char const *next;
@@ -4134,6 +4136,13 @@ static void mission_won_update(void)
 		return;
 	}
 	snprintf(level, sizeof(level), "levels\\solo\\%s\\%s", next, next);
+	/* (round 5: the parts' worker stopped and its queue emptied first - it
+	went on making this mission's queued BSPs under the next one's name, into
+	the tag cache the next level was loading in: "020_base is damaged: its
+	tag header's signature is wrong", every chain from 010 since round 4.
+	HALO_H3_NEXT_STOP_PARTS=0: as before) */
+	if (!(getenv("HALO_H3_NEXT_STOP_PARTS") && !atoi(getenv("HALO_H3_NEXT_STOP_PARTS"))))
+		h3_level_parts_stop();
 	run_event("next", "%s won: the next mission, %s", h3s.map, next);
 	platform_log("h3 campaign: %s won: the next mission, %s, is loaded", h3s.map, next);
 	h3_memory_report("the mission won, the next asked for");
