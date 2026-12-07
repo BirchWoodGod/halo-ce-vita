@@ -18,6 +18,7 @@ enum
 	H3_FORGE_UI_CREATE,          /* sandbox_object_creation_menu: categories, then a category's objects */
 	H3_FORGE_UI_PROPERTIES,      /* sandbox_object_properties_menu: the object held's options */
 	H3_FORGE_UI_BUDGET,          /* sandbox_budget_screen: what each category spent */
+	H3_FORGE_UI_EDITOR,          /* start_menu_game_editor: the start menu's FORGE pane (save, save as new, new round...) */
 	NUMBER_OF_H3_FORGE_UI_SCREENS
 };
 
@@ -67,6 +68,20 @@ boolean h3_forge_ui_string(
 	unsigned long id,
 	char *out,
 	int size);
+/* the start menu's FORGE pane's sidebar items (game_editor\sidebar_items):
+the index-th one's name ("save_changes") and Halo 3's words for it ("SAVE
+CHANGES"); FALSE past the last */
+boolean h3_forge_ui_editor_item(
+	short index,
+	char *name,
+	int name_size,
+	char *text,
+	int text_size);
+/* the monitor's button hints as one line of Halo 3's (its legends' font,
+colour and button glyphs: U+E100 A ...), centred along the bottom of the
+view, in place of the port's bar; FALSE when not drawn */
+boolean h3_forge_ui_hints_draw(
+	wchar_t const *line);
 /* Halo 3's Forge HUD (the monitor's: its prompts, the budget) drawn; FALSE
 when not (the port's lines then) */
 boolean h3_forge_ui_hud_draw(

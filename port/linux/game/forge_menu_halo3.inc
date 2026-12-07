@@ -46,7 +46,7 @@ static boolean forge_menu_halo3_shown(
 {
 	if (forge_menu.screen != _screen_game || !halo3_mode_active())
 		return FALSE;
-	if (forge_menu.tab != _game_tab_objects && forge_menu.tab != _game_tab_properties)
+	if (forge_menu.tab != _game_tab_objects && forge_menu.tab != _game_tab_properties && forge_menu.tab != _game_tab_layouts)
 		return FALSE;
 	return h3_forge_ui_available();
 }
@@ -145,6 +145,12 @@ static boolean forge_menu_halo3_handle(
 	unsigned int pressed)
 {
 	if (!forge_menu_halo3_shown())
+	{
+		forge_menu_halo3.summary = FALSE;
+		return FALSE;
+	}
+	/* (LAYOUTS: Halo 3's FORGE pane, driven as this menu's LAYOUTS - A saves or loads, Y deletes) */
+	if (forge_menu.tab == _game_tab_layouts)
 	{
 		forge_menu_halo3.summary = FALSE;
 		return FALSE;
@@ -251,6 +257,42 @@ boolean forge_menu_halo3_draw(
 				view.budget - view.spent);
 		return h3_forge_ui_draw(&view);
 	}
+	if (forge_menu.tab == _game_tab_layouts)
+	{
+		/* (Halo 3's start menu FORGE pane: its own words for this menu's SAVE and SAVE AS NEW -
+		"SAVE CHANGES", "SAVE AS NEW MAP..." -, then the map's layouts to load; its controls diagram) */
+		short map_index = forge_menu.view.map_index;
+		short count = map_index != NONE ? map_entry_count(map_index) : 0, k;
+		char name[48], text[96];
+
+		view.screen = H3_FORGE_UI_EDITOR;
+		view.focus = forge_menu.list_row[_game_tab_layouts];
+		snprintf(view.rows[0], sizeof(view.rows[0]), "SAVE CHANGES");
+		snprintf(view.rows[1], sizeof(view.rows[1]), "SAVE AS NEW MAP...");
+		for (k = 0; h3_forge_ui_editor_item(k, name, sizeof(name), text, sizeof(text)); k++)
+		{
+			if (!text[0])
+				continue;
+			if (!strcmp(name, "save_map"))
+				snprintf(view.rows[0], sizeof(view.rows[0]), "%s", text);
+			else if (!strcmp(name, "save_map_as"))
+				snprintf(view.rows[1], sizeof(view.rows[1]), "%s", text);
+		}
+		view.row_count = NUMBER_OF_LAYOUTS_ACTIONS;
+		for (k = 0; k < count && view.row_count < H3_FORGE_UI_ROWS; k++)
+		{
+			struct forge_store_entry const *entry = map_entry(map_index, k);
+			short row = (short)(NUMBER_OF_LAYOUTS_ACTIONS + k);
+
+			if (!entry)
+				break;
+			snprintf(view.rows[view.row_count], sizeof(view.rows[0]), "%s%s", armed(row, GUIDE_INPUT_Y) ? "CONFIRM DELETE: " :
+				armed(row, GUIDE_INPUT_A) ? "CONFIRM LOAD: " : forge_menu.view.file[0] && !strcmp(entry->file_name, forge_menu.view.file) ?
+				"* " : "", entry->title);
+			view.row_count++;
+		}
+		return h3_forge_ui_draw(&view);
+	}
 	if (forge_menu.tab == _game_tab_properties)
 	{
 		struct forge_properties properties;
@@ -313,8 +355,101 @@ boolean forge_menu_halo3_draw(
 	return h3_forge_ui_draw(&view);
 }
 
+/* (forge_menu_draw_prompts, the monitor's hints on a Halo 3 map) one line in Halo 3's style - its
+legends' font and colour, a controller's buttons as Halo 3's own glyphs (U+E100 A, E101 B, E102 X,
+E103 Y, E104 LB, E105 RB, E106 LT, E107 RT, E10A/E10B the d-pad's left/right, E10C Start, E10D
+Back, E10F the right stick's click, E111 the right stick: the order its strings show, " Place",
+" Delete", " Item Menu", " Fly Up", "Look / Rotate Item ") or the keyboard's key in brackets,
+the words Halo 3's where it has them ("Pick Up", "Drop", "Item Menu", player and edit mode) - in
+place of the port's bar of button pills. TRUE when drawn. HALO_H3_FORGE_HINTS=0: the port's bar */
+static boolean forge_menu_halo3_prompts_draw(
+	struct forge_hud_prompt const *prompts,
+	short count)
+{
+	static wchar_t const glyphs[NUMBER_OF_UI_BUTTONS] =
+	{
+		0xE100, 0xE101, 0xE102, 0xE103, 0xE10C, 0xE106, 0xE107, 0xE104, 0xE105, 0xE10A, 0xE10B, 0xE10D,
+	};
+	static struct { char const *port; char const *halo3; } const words[] =
+	{
+		{ "GRAB", "Pick Up" }, { "LET GO", "Drop" }, { "FORGE MENU", "Item Menu" }, { "+ RS: SPARTAN", "Player Mode" },
+		{ "+ RS: MONITOR", "Edit Mode" }, { "RS: NUDGE", "Nudge" }, { "RS: ROTATE", "Rotate" },
+	};
+	char const *setting = getenv("HALO_H3_FORGE_HINTS");
+	wchar_t line[192];
+	long length = 0;
+	boolean keyboard;
+	short index;
+
+	if (!halo3_mode_active() || (setting && !atoi(setting)) || !h3_forge_ui_available())
+		return FALSE;
+	keyboard = ui_overlay_keyboard() != 0;
+	for (index = 0; index < count && length < (long)NUMBEROF(line) - 48; index++)
+	{
+		char const *word = prompts[index].word, *source;
+		char shown[64];
+		boolean upper = TRUE;
+		short w;
+
+		if (!word)
+			continue;
+		if (length)
+		{
+			line[length++] = ' ';
+			line[length++] = ' ';
+			line[length++] = ' ';
+		}
+		if (keyboard && prompts[index].key != NONE && halo_forge_key_shown(prompts[index].key, shown, sizeof(shown)))
+		{
+			char cap[24];
+			char const *c;
+
+			key_cap(shown, cap, sizeof(cap));
+			line[length++] = '[';
+			for (c = cap; *c && length < (long)NUMBEROF(line) - 40; c++)
+				line[length++] = (wchar_t)(unsigned char)*c;
+			line[length++] = ']';
+		}
+		else
+		{
+			if (prompts[index].button >= 0 && prompts[index].button < NUMBER_OF_UI_BUTTONS)
+				line[length++] = glyphs[prompts[index].button];
+			/* (the stick's: its click with Back, or the stick) */
+			if (!strncmp(word, "+ RS: ", 6))
+				line[length++] = 0xE10F;
+			else if (!strncmp(word, "RS: ", 4))
+				line[length++] = 0xE111;
+		}
+		line[length++] = ' ';
+		source = word;
+		for (w = 0; w < (short)NUMBEROF(words); w++)
+			if (!strcmp(word, words[w].port))
+				source = words[w].halo3;
+		if (source == word)
+		{
+			if (!strncmp(source, "+ RS: ", 6))
+				source += 6;
+			else if (!strncmp(source, "RS: ", 4))
+				source += 4;
+		}
+		/* (the port's capitals as Halo 3's words: "SPEED: SLOW" "Speed: Slow") */
+		for (; *source && length < (long)NUMBEROF(line) - 8; source++)
+		{
+			unsigned char c = (unsigned char)*source;
+
+			if (source == word || source[-1] == ' ' || source[-1] == '/' || source[-1] == '(')
+				upper = TRUE;
+			line[length++] = (wchar_t)(!upper && c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+			upper = FALSE;
+		}
+	}
+	line[length] = 0;
+	return h3_forge_ui_hints_draw(line);
+}
+
 #else
 
+static boolean forge_menu_halo3_prompts_draw(struct forge_hud_prompt const *prompts, short count) { (void)prompts; (void)count; return FALSE; }
 static boolean forge_menu_halo3_shown(void) { return FALSE; }
 static boolean forge_menu_halo3_handle(unsigned int pressed) { (void)pressed; return FALSE; }
 boolean forge_menu_halo3_draw(void) { return FALSE; }

@@ -60,6 +60,8 @@ boolean h3_forge_ui_draw(struct h3_forge_ui_view const *view) { (void)view; retu
 short h3_forge_ui_category_count(void) { return 0; }
 boolean h3_forge_ui_category(short index, char *name, int name_size, char *header, int header_size) { (void)index; (void)name; (void)name_size; (void)header; (void)header_size; return FALSE; }
 boolean h3_forge_ui_hud_draw(char const *budget, char const *held) { (void)budget; (void)held; return FALSE; }
+boolean h3_forge_ui_hints_draw(wchar_t const *line) { (void)line; return FALSE; }
+boolean h3_forge_ui_editor_item(short index, char *name, int name_size, char *text, int text_size) { (void)index; (void)name; (void)name_size; (void)text; (void)text_size; return FALSE; }
 boolean h3_forge_ui_string(unsigned long id, char *out, int size) { (void)id; if (size > 0) out[0] = 0; return FALSE; }
 
 #else
@@ -100,6 +102,7 @@ static char const *const h3fu_screen_names[NUMBER_OF_H3_FORGE_UI_SCREENS] =
 	"ui\\halox\\sandbox_ui\\sandbox_object_creation_menu",
 	"ui\\halox\\sandbox_ui\\sandbox_object_properties_menu",
 	"ui\\halox\\sandbox_ui\\sandbox_budget_screen",
+	"ui\\halox\\start_menu\\panes\\game_editor\\start_menu_game_editor",
 };
 
 /* ---------- definitions */
@@ -151,6 +154,9 @@ struct h3fu_list
 	short skin_text_count, skin_bitmap_count;
 	struct h3fu_text skin_texts[6];
 	struct h3fu_bitmap skin_bitmaps[8];
+	/* (its template's scroll arrows - lst3 0x50 up, 0x60 down: bmp3 -, from the list's corner) */
+	boolean arrows[2];
+	struct h3fu_bitmap arrow[2];
 };
 
 struct h3fu_screen
@@ -193,6 +199,9 @@ static struct
 	float default_color[3];
 	struct h3fu_category categories[H3FU_MAXIMUM_CATEGORIES];
 	short category_count;
+	/* the start menu's FORGE pane's sidebar (game_editor\sidebar_items: "save_changes" "SAVE CHANGES", ...) */
+	struct h3fu_category editor_items[H3FU_MAXIMUM_CATEGORIES];
+	short editor_item_count;
 	struct bitmap_data *white;
 } h3fu;
 
@@ -597,6 +606,30 @@ static void list_widget_read(struct h3_cache *cache, unsigned long at, short con
 			list->row_top[list->rows++] = h3_cache_read16(cache, items + 0x30 * (unsigned long)k + 0xC);
 		}
 	}
+	/* (its template's scroll arrows: lst3 0x50 / 0x60, bmp3 tags - a bitmap widget without the
+	scn3 element's first 0x10 bytes) */
+	if (parent != NONE && h3_cache_tag_get(cache, parent, &t) && t.group_tag == 'lst3')
+	{
+		short a;
+		static short const zero2[2] = { 0, 0 };
+
+		for (a = 0; a < 2; a++)
+		{
+			long arrow = h3_cache_reference(cache, t.address + (a ? 0x60 : 0x50));
+			struct h3_cache_tag at_tag;
+
+			if (arrow != NONE && h3_cache_tag_get(cache, arrow, &at_tag) && at_tag.group_tag == 'bmp3' && at_tag.address > 0x10)
+			{
+				bitmap_widget_read(cache, at_tag.address - 0x10, zero2, &list->arrow[a]);
+				/* (a spinner's left/right arrows - empty bounds - are not scroll arrows) */
+				list->arrows[a] = list->arrow[a].tag != NONE && list->arrow[a].bounds[2] > list->arrow[a].bounds[0];
+				if (h3fu_log())
+					platform_log("h3 forge ui:     %s arrow %s bounds %d %d %d %d seq %d frame %d", a ? "down" : "up",
+						h3_cache_tag_name(cache, arrow), list->arrow[a].bounds[0], list->arrow[a].bounds[1], list->arrow[a].bounds[2],
+						list->arrow[a].bounds[3], (int)list->arrow[a].sequence, (int)list->arrow[a].frame);
+			}
+		}
+	}
 	/* (no items of its own: its parent list's - lst3: bounds 0xC, skin 0x30, items 0x44 of 0x30, bounds 0xC -,
 	from the parent's place: the creation menu's category lists, object_list_template) */
 	if (!list->rows && parent != NONE && h3_cache_tag_get(cache, parent, &t) && t.group_tag == 'lst3' &&
@@ -845,6 +878,46 @@ static void categories_read(struct h3_cache *cache)
 		}
 		if (category->name[0])
 			h3fu.category_count++;
+	}
+}
+
+/* the start menu's FORGE pane's sidebar items (dsrc game_editor\sidebar_items: elements 0x10 of
+0x28, each one's string pairs 0x18 of 8 - the item's name, its words in the pane's strings) */
+static void editor_items_read(struct h3_cache *cache)
+{
+	long tag = h3_cache_find_tag(cache, 'dsrc', "ui\\halox\\start_menu\\panes\\game_editor\\sidebar_items"), count, k;
+	unsigned long elements;
+	struct h3_cache_tag t;
+
+	h3fu.editor_item_count = 0;
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || !h3_cache_block(cache, t.address + 0x10, 0x28, &count, &elements))
+		return;
+	for (k = 0; k < count && h3fu.editor_item_count < H3FU_MAXIMUM_CATEGORIES; k++)
+	{
+		struct h3fu_category *item = &h3fu.editor_items[h3fu.editor_item_count];
+		long values, j;
+		unsigned long pairs;
+
+		memset(item, 0, sizeof(*item));
+		if (!h3_cache_block(cache, elements + 0x28 * (unsigned long)k + 0x18, 8, &values, &pairs))
+			continue;
+		for (j = 0; j < values; j++)
+		{
+			unsigned long name = h3_cache_read32(cache, pairs + 8 * (unsigned long)j), value = h3_cache_read32(cache, pairs + 8 * (unsigned long)j + 4);
+			char key[48], value_name[48];
+			char const *text = string_raw(&h3fu.screens[H3_FORGE_UI_EDITOR], value);
+
+			name_of(cache, name, key, sizeof(key));
+			name_of(cache, value, value_name, sizeof(value_name));
+			if (h3fu_log())
+				platform_log("h3 forge ui: editor item %ld: %s = %s (\"%s\")", k, key, value_name, text ? text : "-");
+			if (!item->name[0])
+				snprintf(item->name, sizeof(item->name), "%s", value_name);
+			if (!item->text[0] && text && !string_has_token(text))
+				snprintf(item->text, sizeof(item->text), "%s", text);
+		}
+		if (item->name[0])
+			h3fu.editor_item_count++;
 	}
 }
 
@@ -1145,6 +1218,7 @@ static void h3fu_load(void)
 			platform_log("h3 forge ui: %s: no %s", name, h3fu_screen_names[s]);
 	}
 	categories_read(cache);
+	editor_items_read(cache);
 	textures_read(cache);
 	raw_close(&raw);
 	h3_cache_close(cache);
@@ -1533,8 +1607,15 @@ static void list_draw(struct h3fu_list const *list, struct h3_forge_ui_view cons
 			cell_draw(value_text, top, left, arrows, TRUE, 0);
 		}
 	}
-	/* (more rows than shown: the list's arrows, up and down) */
-	(void)0;
+	/* (more rows than shown: the list's arrows, up and down - Halo 3's, from its template) */
+	{
+		float white[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+		if (list->arrows[0] && first > 0)
+			bitmap_draw(&list->arrow[0], (float)(list->point[0] + list->arrow[0].bounds[0]), (float)(list->point[1] + list->arrow[0].bounds[1]), white, 0.0f);
+		if (list->arrows[1] && first + visible < view->row_count)
+			bitmap_draw(&list->arrow[1], (float)(list->point[0] + list->arrow[1].bounds[0]), (float)(list->point[1] + list->arrow[1].bounds[1]), white, 0.0f);
+	}
 }
 
 static void screen_draw(short which, struct h3_forge_ui_view const *view)
@@ -1564,6 +1645,9 @@ static void screen_draw(short which, struct h3_forge_ui_view const *view)
 
 		if (t->group[0] == '~' && (!view->group[0] || strcmp(t->group, shown)))
 			continue;
+		/* (a text of no size: placed by its animations - the start menu's tab names -, not drawn) */
+		if (t->bounds[2] <= t->bounds[0] || t->bounds[3] <= t->bounds[1])
+			continue;
 		text_color(t, 1.0f, argb);
 		/* (texts the game fills: the budget box's item and its description, the properties' help) */
 		if (!strcmp(t->value_name, "item"))
@@ -1587,6 +1671,19 @@ static void screen_draw(short which, struct h3_forge_ui_view const *view)
 
 		if (list->group[0] == '~' && (!view->group[0] || strcmp(list->group, shown)))
 			continue;
+		/* (the FORGE pane: its sidebar alone - the template's and the pane's are one list -, not its
+		spinners (change game type, change teams: other panes of it)) */
+		if (which == H3_FORGE_UI_EDITOR)
+		{
+			short j;
+
+			if (strcmp(list->name, "sidebar"))
+				continue;
+			for (j = 0; j < k && strcmp(screen->lists[j].name, "sidebar"); j++)
+				;
+			if (j < k)
+				continue;
+		}
 		list_draw(list, view);
 	}
 	if (screen->legend_present)
@@ -1619,6 +1716,16 @@ boolean h3_forge_ui_category(short index, char *name, int name_size, char *heade
 		return FALSE;
 	snprintf(name, (size_t)name_size, "%s", h3fu.categories[index].name);
 	snprintf(header, (size_t)header_size, "%s", h3fu.categories[index].text);
+	return TRUE;
+}
+
+boolean h3_forge_ui_editor_item(short index, char *name, int name_size, char *text, int text_size)
+{
+	h3fu_load();
+	if (!h3fu.loaded || index < 0 || index >= h3fu.editor_item_count)
+		return FALSE;
+	snprintf(name, (size_t)name_size, "%s", h3fu.editor_items[index].name);
+	snprintf(text, (size_t)text_size, "%s", h3fu.editor_items[index].text);
 	return TRUE;
 }
 
@@ -1658,6 +1765,34 @@ boolean h3_forge_ui_string(unsigned long id, char *out, int size)
 		out[k] = text[k] < 0x80 ? (char)text[k] : '?';
 	out[k] = 0;
 	return out[0] != 0;
+}
+
+boolean h3_forge_ui_hints_draw(wchar_t const *line)
+{
+	struct h3fu_screen const *screen;
+	float width, height, argb[4];
+	short bounds[4];
+
+	h3fu_load();
+	if (!h3fu.loaded || !line || !line[0])
+		return FALSE;
+	screen = &h3fu.screens[H3_FORGE_UI_CREATE];
+	width = (float)(render.camera.viewport_bounds.x1 - render.camera.viewport_bounds.x0);
+	height = (float)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
+	if (width < 16.0f || height < 16.0f || !screen->legend_present)
+		return FALSE;
+	h3fu_scale = width / (float)H3FU_FRAME_WIDTH < height / (float)H3FU_FRAME_HEIGHT ? width / (float)H3FU_FRAME_WIDTH : height / (float)H3FU_FRAME_HEIGHT;
+	h3fu_left = 0.5f * (width - h3fu_scale * (float)H3FU_FRAME_WIDTH);
+	h3fu_top = 0.5f * (height - h3fu_scale * (float)H3FU_FRAME_HEIGHT);
+	/* (the creation menu's legend's font and colour - " Place   Done   Summary" -, one line
+	centred in the frame's bottom band, over its shadow) */
+	bounds[0] = (short)(H3FU_FRAME_HEIGHT - 66);
+	bounds[1] = 96;
+	bounds[2] = (short)(H3FU_FRAME_HEIGHT - 36);
+	bounds[3] = (short)(H3FU_FRAME_WIDTH - 96);
+	text_color(&screen->legend, 1.0f, argb);
+	text_draw(line, bounds, argb, (screen->legend.flags & ~(FLAG(3) | FLAG(4) | FLAG(6) | FLAG(16))) | FLAG(18), screen->legend.font);
+	return TRUE;
 }
 
 boolean h3_forge_ui_hud_draw(char const *budget, char const *held)

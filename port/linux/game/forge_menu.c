@@ -82,6 +82,7 @@ boolean cache_files_map_installed(char const *map_name);
 void ui_play_audio_feedback_sound(short audio_feedback);
 static boolean forge_menu_halo3_shown(void);   /* (forge_menu_halo3.inc) */
 static boolean forge_menu_halo3_handle(unsigned int pressed);
+static boolean forge_menu_halo3_prompts_draw(struct forge_hud_prompt const *prompts, short count);
 
 /* ---------- constants */
 
@@ -979,6 +980,28 @@ static void handle(unsigned int pressed)
 	/* (a Halo 3 map's: Halo 3's screens' controls first, forge_menu_halo3.inc) */
 	else if (forge_menu.screen == _screen_game && !forge_menu_halo3_handle(pressed))
 		game_handle(pressed);
+}
+
+boolean forge_menu_test_press(
+	char const *button)
+{
+	static struct { char const *name; unsigned int input; } const buttons[] =
+	{
+		{ "a", GUIDE_INPUT_A }, { "b", GUIDE_INPUT_B }, { "x", GUIDE_INPUT_X }, { "y", GUIDE_INPUT_Y },
+		{ "up", GUIDE_INPUT_UP }, { "down", GUIDE_INPUT_DOWN }, { "left", GUIDE_INPUT_LEFT }, { "right", GUIDE_INPUT_RIGHT },
+		{ "lb", GUIDE_INPUT_LEFT_BUMPER }, { "rb", GUIDE_INPUT_RIGHT_BUMPER },
+	};
+	short index;
+
+	for (index = 0; index < (short)NUMBEROF(buttons); index++)
+	{
+		if (!strcmp(button, buttons[index].name))
+		{
+			handle(buttons[index].input);
+			return TRUE;
+		}
+	}
+	return FALSE;
 }
 
 /* ---- drawing */
@@ -2045,6 +2068,9 @@ void forge_menu_draw_prompts(
 
 	if (!ui_overlay_available() || count <= 0 || forge_menu.screen != _screen_none)
 		return;
+	/* (a Halo 3 map: Halo 3's own line of hints, forge_menu_halo3.inc) */
+	if (forge_menu_halo3_prompts_draw(prompts, count))
+		return;
 	count = (short)MIN(count, (short)NUMBEROF(caps));
 	keyboard = ui_overlay_keyboard() != 0;
 	ui_style_theme(ui_style_theme_named(config_string("display.theme")));
@@ -2116,6 +2142,7 @@ void forge_menu_open_lobby(void) { }
 void forge_menu_game_open_now(void) { }
 boolean forge_menu_game_open(void) { return FALSE; }
 void forge_menu_game_close(void) { }
+boolean forge_menu_test_press(char const *button) { (void)button; return FALSE; }
 boolean forge_menu_active(void) { return FALSE; }
 void forge_menu_update(void) { }
 void forge_menu_process(void) { }

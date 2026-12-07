@@ -345,6 +345,13 @@ boolean forge_property_text(
 	switch (forge_property_of_row(row))
 	{
 	case _forge_property_team:
+		/* (a Halo 3 teleporter node: Halo 3's Channel, A the first) */
+		if (properties.halo3_teleporter)
+		{
+			snprintf(label, (size_t)label_size, "%s", "CHANNEL");
+			snprintf(value, (size_t)value_size, "%c", 'A' + PIN(properties.channel, 0, 25));
+			break;
+		}
 		snprintf(label, (size_t)label_size, "%s", "TEAM");
 		snprintf(value, (size_t)value_size, "%s", properties.team == 0 ? "RED" : properties.team == 1 ? "BLUE" : "NEUTRAL");
 		break;

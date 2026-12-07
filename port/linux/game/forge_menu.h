@@ -51,6 +51,11 @@ void forge_menu_game_open_now(
 	void);
 boolean forge_menu_game_open(
 	void);
+/* (the tests' "forge menu press <button>") one button pressed into the open
+menu, as its controls take it; FALSE for no such button */
+boolean forge_menu_test_press(
+	char const *button);
+
 void forge_menu_game_close(
 	void);
 

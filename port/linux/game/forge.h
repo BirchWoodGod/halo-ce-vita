@@ -224,6 +224,9 @@ struct forge_properties
 	game type object's index */
 	short channel;
 	boolean linked;
+	/* (a Halo 3 teleporter node, forge_halo3.inc: its TEAM row is Halo 3's
+	Channel - channel, 0 the first -; nodes on one channel are connected) */
+	boolean halo3_teleporter;
 	/* (an AI character's: forge_ai.inc) its AI team (FORGE_AI_TEAM_*) and
 	whether its AI is on; respawn_seconds is 0 when it never respawns */
 	boolean character;

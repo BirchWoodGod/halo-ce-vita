@@ -62,6 +62,7 @@ PC only (HALO_H3_HUD=0: this engine's HUD as before).
 #include "h3_cache.h"
 #include "h3_spartan.h"
 #include "h3_equipment.h"
+#include "h3_forge_ui.h"
 #include "render_epoch.h"
 #include "game/game.h"
 #include "game/game_engine.h"
@@ -253,6 +254,8 @@ struct chud_item
 	struct chud_render render;
 	unsigned long flags;
 	short font;
+	/* (a text's) its string id (0x44) - a label's words: Forge's "BUDGET" - */
+	unsigned long string_id;
 	/* (a bitmap's) its sprite's texels, RGBA, crop_width by crop_height (NULL: none) */
 	long bitmap_tag;
 	short sprite;
@@ -683,7 +686,10 @@ static long definition_read(struct h3_cache *cache, long tag)
 				item->flags = h3_cache_read32(cache, ia + 0x3C);
 				item->bitmap_tag = NONE;
 				if (pass)
+				{
 					item->font = h3_cache_read16(cache, ia + 0x40);
+					item->string_id = h3_cache_read32(cache, ia + 0x44);
+				}
 				else
 				{
 					unsigned char const *sprite = h3_cache_at(cache, ia + 0x50, 1);
@@ -989,8 +995,8 @@ static void h3_hud_load(void)
 					for (j = 0; j < CHUD_STATE_WORDS && at < (int)sizeof(state) - 12; j++)
 						if (item->state[j])
 							at += snprintf(state + at, sizeof(state) - (size_t)at, " %02x:%04x", j * 2, item->state[j]);
-					platform_log("h3 hud:   %s %s bitmap %s sprite %d anchor %d offset %.0f %.0f shader %d input %d hidden %d state%s",
-						item->kind == CHUD_ITEM_TEXT ? "text" : "bitmap", item->name,
+					platform_log("h3 hud:   %s %s (string %08lx) bitmap %s sprite %d anchor %d offset %.0f %.0f shader %d input %d hidden %d state%s",
+						item->kind == CHUD_ITEM_TEXT ? "text" : "bitmap", item->name, item->string_id,
 						item->bitmap_tag != NONE ? h3_cache_tag_name(cache, item->bitmap_tag) : "-", (int)item->sprite,
 						item->placement.present ? (int)item->placement.anchor : -1, item->placement.offset[0], item->placement.offset[1],
 						(int)item->render.shader, (int)item->render.input, (int)item->hidden, state);
@@ -1400,20 +1406,22 @@ static void shade(struct chud_render const *render, float const scalar[6], float
 		break;
 	}
 	case CHUD_SHADER_METER_SINGLE:
-		/* (Forge's budget meter: its value - the first scalar, the input - across the sprite, filled
-		to it in the primary colour, the rest in the third at a quarter of its alpha. A STAND-IN for
-		Halo 3's meter shader of one colour, whose rule this has not seen) */
+		/* (Forge's budget meter: its value - the first scalar, the input: the money's share spent -
+		across the sprite. Round 14, as Halo 3's own budget meter shows (MCC's Halo 3 Forge, public
+		pictures: an opaque bar in the primary colour, the spent share at its left lightened towards
+		white): the whole sprite in the primary colour at its own alpha, the spent part lightened.
+		The meter shader's exact rule is still not read) */
 		if (255.0f * u <= scalar[0])
 		{
 			for (k = 0; k < 3; k++)
-				out[k] = a[k];
+				out[k] = 0.45f * a[k] + 0.55f;
 			out[3] = t[3];
 		}
 		else
 		{
 			for (k = 0; k < 3; k++)
-				out[k] = c[k];
-			out[3] = 0.25f * t[3];
+				out[k] = a[k];
+			out[3] = t[3];
 		}
 		break;
 	case CHUD_SHADER_CROSSHAIR:
@@ -1630,6 +1638,55 @@ static void item_draw_window(struct chud_item const *item, float x0, float y0, f
 
 /* a line of the stroke font: its cap top at the canvas's (x, y), its cap
 height (canvas units) */
+/* one stroke of the stroke font, (ax, ay) to (bx, by) on the canvas, half its width either side */
+static void stroke_draw(float ax, float ay, float bx, float by, float half, pixel32 color)
+{
+	float dx = bx - ax, dy = by - ay, length = sqrtf(dx * dx + dy * dy), nx, ny;
+	float corners[4][2];
+
+	if (length < 1.0e-4f)
+		return;
+	dx /= length, dy /= length;
+	nx = -dy * half, ny = dx * half;
+	/* (the ends a half width longer: the joins closed) */
+	ax -= dx * half, ay -= dy * half, bx += dx * half, by += dy * half;
+	h3_hud_warp(ax + nx, ay + ny, &corners[0][0], &corners[0][1]);
+	h3_hud_warp(bx + nx, by + ny, &corners[1][0], &corners[1][1]);
+	h3_hud_warp(bx - nx, by - ny, &corners[2][0], &corners[2][1]);
+	h3_hud_warp(ax - nx, ay - ny, &corners[3][0], &corners[3][1]);
+	/* (clockwise on the screen) */
+	if ((corners[1][0] - corners[0][0]) * (corners[2][1] - corners[0][1]) - (corners[1][1] - corners[0][1]) * (corners[2][0] - corners[0][0]) < 0.0f)
+	{
+		float swap[2];
+
+		memcpy(swap, corners[0], sizeof(swap)), memcpy(corners[0], corners[3], sizeof(swap)), memcpy(corners[3], swap, sizeof(swap));
+		memcpy(swap, corners[1], sizeof(swap)), memcpy(corners[1], corners[2], sizeof(swap)), memcpy(corners[2], swap, sizeof(swap));
+	}
+	quad_draw(h3_hud.white, (float const (*)[2])corners, 0.5f, 0.5f, 0.5f, 0.5f, color);
+}
+
+/* a line's width in the stroke font ('$' as its S) */
+static float text_width(char const *text, float height)
+{
+	float width = 0.0f;
+
+	for (; *text; text++)
+	{
+		int wanted = *text == '$' ? 'S' : (unsigned char)*text;
+		long i;
+
+		for (i = 0; i < (long)NUMBEROF(h2_font_glyphs); i++)
+		{
+			if (h2_font_glyphs[i].ch == wanted)
+			{
+				width += h2_font_glyphs[i].advance * height;
+				break;
+			}
+		}
+	}
+	return width;
+}
+
 static void text_draw(char const *text, float x, float y, float height, float const *rgb, float alpha)
 {
 	boolean gamma = h3_hud_gamma();
@@ -1642,10 +1699,13 @@ static void text_draw(char const *text, float x, float y, float height, float co
 	for (; *text; text++)
 	{
 		long glyph = NONE, i, s;
+		/* (round 14: the font has no '$' - Forge's money, "$487" -: its S with a bar through it) */
+		boolean dollar = *text == '$';
+		int wanted = dollar ? 'S' : (unsigned char)*text;
 
 		for (i = 0; i < (long)NUMBEROF(h2_font_glyphs); i++)
 		{
-			if (h2_font_glyphs[i].ch == (unsigned char)*text)
+			if (h2_font_glyphs[i].ch == wanted)
 				glyph = i;
 		}
 		if (glyph == NONE)
@@ -1657,30 +1717,15 @@ static void text_draw(char const *text, float x, float y, float height, float co
 			for (p = 0; p < (h2_font_strokes[s].closed ? n : n - 1); p++)
 			{
 				float const *a = h2_font_points[h2_font_strokes[s].first + p], *b = h2_font_points[h2_font_strokes[s].first + (p + 1) % n];
-				float ax = x + a[0] * height, ay = y + a[1] * height, bx = x + b[0] * height, by = y + b[1] * height;
-				float dx = bx - ax, dy = by - ay, length = sqrtf(dx * dx + dy * dy), nx, ny;
-				float corners[4][2];
 
-				if (length < 1.0e-4f)
-					continue;
-				dx /= length, dy /= length;
-				nx = -dy * half, ny = dx * half;
-				/* (the ends a half width longer: the joins closed) */
-				ax -= dx * half, ay -= dy * half, bx += dx * half, by += dy * half;
-				h3_hud_warp(ax + nx, ay + ny, &corners[0][0], &corners[0][1]);
-				h3_hud_warp(bx + nx, by + ny, &corners[1][0], &corners[1][1]);
-				h3_hud_warp(bx - nx, by - ny, &corners[2][0], &corners[2][1]);
-				h3_hud_warp(ax - nx, ay - ny, &corners[3][0], &corners[3][1]);
-				/* (clockwise on the screen) */
-				if ((corners[1][0] - corners[0][0]) * (corners[2][1] - corners[0][1]) - (corners[1][1] - corners[0][1]) * (corners[2][0] - corners[0][0]) < 0.0f)
-				{
-					float swap[2];
-
-					memcpy(swap, corners[0], sizeof(swap)), memcpy(corners[0], corners[3], sizeof(swap)), memcpy(corners[3], swap, sizeof(swap));
-					memcpy(swap, corners[1], sizeof(swap)), memcpy(corners[1], corners[2], sizeof(swap)), memcpy(corners[2], swap, sizeof(swap));
-				}
-				quad_draw(h3_hud.white, (float const (*)[2])corners, 0.5f, 0.5f, 0.5f, 0.5f, color);
+				stroke_draw(x + a[0] * height, y + a[1] * height, x + b[0] * height, y + b[1] * height, half, color);
 			}
+		}
+		if (dollar)
+		{
+			float middle = x + 0.5f * (h2_font_glyphs[glyph].advance - H2_FONT_STROKE) * height;
+
+			stroke_draw(middle, y - 0.08f * height, middle, y + 1.08f * height, half, color);
 		}
 		x += h2_font_glyphs[glyph].advance * height;
 	}
@@ -1848,6 +1893,26 @@ static void definition_draw(short local_player_index, long definition, struct ch
 
 				/* (a number: the strings' "chud_out_a" is the input's value; the
 				pickups' counts are not shown) */
+				/* (round 14: Forge's label - the sandbox's "BUDGET" over its meter -: its string's
+				words, the map's English, in capitals) */
+				if (item->render.input == CHUD_INPUT_ZERO && item->string_id && definition == h3_hud.sandbox_definition)
+				{
+					char words[48];
+					int c;
+
+					if (!h3_forge_ui_string(item->string_id, words, sizeof(words)))
+						continue;
+					for (c = 0; words[c]; c++)
+						if (words[c] >= 'a' && words[c] <= 'z')
+							words[c] = (char)(words[c] - 'a' + 'A');
+					/* (right-justified at its point, which is its baseline: over the meter's right end,
+					as Halo 3's) */
+					text_draw(words, x - text_width(words, 9.0f * fabsf(scale[1])), y - 9.0f * fabsf(scale[1]), 9.0f * fabsf(scale[1]),
+						output_color(&item->render, 0), alpha);
+					if (log)
+						platform_log("h3 hud: %s/%s/%s: \"%s\" at %.0f %.0f", d->name, widget->name, item->name, words, x, y);
+					continue;
+				}
 				if (item->render.input == CHUD_INPUT_PICKUP || item->render.input == CHUD_INPUT_ZERO)
 					continue;
 				snprintf(text, sizeof(text), "%ld", (long)(value + 0.5f));
@@ -1857,7 +1922,13 @@ static void definition_draw(short local_player_index, long definition, struct ch
 				/* (Halo 3's font 8 - the HUD's small numbers - has its cap top 6
 				units under the text's point and caps 9 units high: the tag
 				test's frames) */
-				text_draw(text, x, y + 6.0f * scale[1], 9.0f * fabsf(scale[1]), output_color(&item->render, 0), alpha);
+				/* (round 14: Forge's money - the sandbox's - right-justified at its point, its baseline:
+				left of the meter, as Halo 3's "$2317") */
+				if (definition == h3_hud.sandbox_definition && item->render.input == CHUD_INPUT_BUDGET_LEFT)
+					text_draw(text, x - text_width(text, 9.0f * fabsf(scale[1])), y - 9.0f * fabsf(scale[1]), 9.0f * fabsf(scale[1]),
+						output_color(&item->render, 0), alpha);
+				else
+					text_draw(text, x, y + 6.0f * scale[1], 9.0f * fabsf(scale[1]), output_color(&item->render, 0), alpha);
 				if (log)
 					platform_log("h3 hud: %s/%s/%s: \"%s\" at %.0f %.0f", d->name, widget->name, item->name, text, x, y);
 			}

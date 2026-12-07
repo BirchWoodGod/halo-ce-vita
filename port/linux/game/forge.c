@@ -1043,6 +1043,7 @@ static boolean forge_halo3_item_words(long tag_index, char *words, int size);
 static boolean forge_halo3_hud_draw(short local_player_index);
 struct scenario_netgame_flag;
 static short forge_halo3_teleporter_flags(struct scenario_netgame_flag *flags, short room);
+static boolean forge_halo3_placed_teleporter(struct forge_placed const *placed);
 static unsigned long forge_halo3_teleporter_hash(void);
 /* (forge_map_objects.inc) */
 static boolean forge_map_object_take(long object_index, boolean keep);
@@ -3694,6 +3695,14 @@ static void forge_property_apply(
 	switch (property)
 	{
 	case _forge_property_team:
+		/* (a Halo 3 teleporter node: its channel, forge_halo3.inc - neutral the first) */
+		if (forge_halo3_placed_teleporter(placed))
+		{
+			short channel = (short)(placed->team < 0 ? 0 : placed->team);
+
+			placed->team = (signed char)((channel + step + FORGE_TELEPORTER_CHANNELS) % FORGE_TELEPORTER_CHANNELS);
+			break;
+		}
 		/* (neutral, red, blue) */
 		placed->team = (signed char)(((placed->team + 1 + step + 3) % 3) - 1);
 		break;
@@ -4741,6 +4750,11 @@ boolean forge_properties_get(
 	}
 	forge_object_name(placed->object_index, properties->name, sizeof(properties->name));
 	properties->team = placed->team;
+	if (forge_halo3_placed_teleporter(placed))
+	{
+		properties->halo3_teleporter = TRUE;
+		properties->channel = (short)(placed->team < 0 ? 0 : placed->team);
+	}
 	properties->respawn_seconds = placed->respawn_seconds;
 	properties->place_at_start = (placed->flags & FORGE_RECORD_PLACE_AT_START) != 0;
 	{
@@ -6265,6 +6279,9 @@ boolean forge_command(
 		}
 		else if (!strcmp(rest, "close"))
 			forge_menu_game_close();
+		/* (the tests': "menu press <a|b|x|y|up|down|left|right|lb|rb>", one press into the open menu) */
+		else if (!strncmp(rest, "press ", 6))
+			return forge_menu_test_press(rest + 6);
 		else
 			return FALSE;
 		return TRUE;
