@@ -5145,7 +5145,8 @@ down); this engine's scripted camera, given none, takes 70 degrees across a 4:3 
 its height on a wide one - 86 degrees across: the lobbies' characters were 0.75 of the 360
 capture's size. Neither the menu's script nor its camera points (0x40 each, no such field) set one.
 Given here as this engine counts it (across 4:3): 2 atan(tan(35) 9/16 4/3) = 55.4 degrees.
-HALO_H3_MENU_FOV=degrees (0: the engine's own, rounds 1-8), HALO_H3_MENU_TRACK_FOV the main menu's tracks' */
+HALO_H3_MENU_FOV=degrees (0: the engine's own, rounds 1-8) the lobbies' camera points'; HALO_H3_MENU_TRACK_FOV the main
+menu's tracks' (0, the engine's own: see below) */
 static real scene_field_of_view(boolean track)
 {
 	static real values[2] = { -1.0f, -1.0f };
@@ -5155,7 +5156,9 @@ static real scene_field_of_view(boolean track)
 		char const *lobby = getenv("HALO_H3_MENU_FOV"), *tracks = getenv("HALO_H3_MENU_TRACK_FOV");
 
 		values[0] = (lobby && *lobby ? (real)atof(lobby) : 55.4f) * 0.01745329f;
-		values[1] = tracks && *tracks ? (real)atof(tracks) * 0.01745329f : values[0];
+		/* (the main menu's tracks keep the engine's view: their stills match the 360 captures' framing with it - round 7's
+		frames - and are too tight at 55.4; the camera's animation may carry a view of its own, not read) */
+		values[1] = tracks && *tracks ? (real)atof(tracks) * 0.01745329f : 0.0f;
 	}
 	return values[track ? 1 : 0];
 }
