@@ -225,6 +225,20 @@ void h3_menu_appearance_set(struct h3_menu_appearance const *appearance);
 long h3_menu_appearance_permutation_count(long species, long region);
 char const *h3_menu_appearance_permutation_name(long species, long region, long index);
 
+/* the appearance panes' card's 3D character (h3_menu_characters.c). The front end calls it ONCE a
+frame while it draws an appearance pane (the appearance pane and its ARMOR / COLORS / EMBLEM
+sub-screens), after the card's field and frame are drawn and before the card's 2D emblem, with
+the card's picture rectangle - inside its frame, above its lower band - in the pixels the
+interface's quads are drawn in (x right, y down, from the 3D view's viewport's corner), and the
+species shown (0 Spartan, 1 Elite). It draws the rectangle's backdrop and the player's character
+of that species in the look last set (h3_menu_appearance_set), in true colours (after the frame's
+screen effect), and leaves the render state as the interface's next quad sets it. It draws
+nothing when the characters are not lit per pixel (HALO_H3_MENU_PIXEL_LIGHT=0, the Vita) or
+HALO_H3_MENU_CARD=0: the card stays as the interface drew it. */
+void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long species);
+/* (h3_frame.c, before Halo 3's frame pass) the open lobby's characters drawn into the frame's light */
+void h3_menu_characters_draw(void);
+
 /* the campaign tells the front end a mission is under way (its name as in levels\solo: "030_outskirts";
 the difficulty 0..3): kept with Halo 3's profile, the main menu then shows RESUME SOLO GAME, which
 starts that mission at that difficulty. Call it when a mission starts or a checkpoint is taken. */

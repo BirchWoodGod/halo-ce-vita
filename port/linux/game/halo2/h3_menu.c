@@ -4877,6 +4877,29 @@ static void screen_draw(short which, short focus)
 			if (b->bounds[2] <= b->bounds[0] && !b->name[0])
 				continue;
 		}
+		/* (the appearance panes' card: the player's character in it, under the card's emblem - h3_menu_characters.c) */
+		if (H3M_IS_PANE(which) && !strcmp(b->name, "emblem") && b->bounds[2] - b->bounds[0] > 68 && color[0] > 0.6f)
+		{
+			short edge = 32767, inner[4] = { 32767, 32767, -32768, -32768 }, band = 32767, q;
+
+			for (q = 0; q < screen->bitmap_count; q++)
+			{
+				struct h3m_bitmap const *field = &screen->bitmaps[q];
+
+				if (strncmp(field->name, "base_color", 10) || field->bounds[2] <= field->bounds[0] || field->bounds[3] <= field->bounds[1])
+					continue;
+				inner[0] = MIN(inner[0], field->bounds[0]), inner[1] = MIN(inner[1], field->bounds[1]);
+				inner[2] = MAX(inner[2], field->bounds[2]), inner[3] = MAX(inner[3], field->bounds[3]);
+				edge = MIN(edge, MIN(field->bounds[2] - field->bounds[0], field->bounds[3] - field->bounds[1]));
+			}
+			for (q = 0; q < screen->bitmap_count; q++)
+				if (!strncmp(screen->bitmaps[q].name, "base_color", 10) && screen->bitmaps[q].bounds[0] > inner[0] + edge)
+					band = MIN(band, screen->bitmaps[q].bounds[0]);
+			if (band < 32767 && edge < 32767)
+				h3_menu_appearance_card_draw(h3m_left + h3m_scale * ((float)(inner[1] + edge) + offset[0]), h3m_top + h3m_scale * ((float)(inner[0] + edge) + offset[1]),
+					h3m_left + h3m_scale * ((float)(inner[3] - edge) + offset[0]), h3m_top + h3m_scale * ((float)band + offset[1]),
+					h3p.options[_h3m_slot_model][0] ? 1 : 0);
+		}
 		/* (the EMBLEM pane's grids of icons are not laid out - its rows are spinners -: their items' frames left out) */
 		if (which == _h3m_screen_settings_emblem && !strcmp(b->name, "emblem") && b->bounds[2] == 68)
 			continue;

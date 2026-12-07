@@ -92,6 +92,7 @@ void h3_menu_character_held(char const *holder, int node, float const *own, floa
 }
 void h3_menu_characters_update(unsigned long milliseconds, short scene) { (void)milliseconds; (void)scene; }
 void h3_menu_characters_draw(void) {}
+void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long species) { (void)x0; (void)y0; (void)x1; (void)y1; (void)species; }
 
 #else
 
@@ -456,6 +457,35 @@ static void character_show(struct character *character, float frame_real)
 }
 
 static void pixel_objects_update(void);
+static boolean held_pixel_lit(struct object_datum const *object);
+/* (the appearance panes' card: the species it showed last and when - its character's idle is played while it is shown) */
+static long card_species = NONE;
+static unsigned long card_shown_at, update_now;
+
+/* (the object the level placed at the holder's marker in the idle's first frame) */
+static void held_find(struct held *held, boolean say)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+	float nearest = 0.05f * 0.05f;
+
+	held->object = NONE;
+	object_iterator_new(&iterator, _object_mask_all, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		float dx = object->object.position.x - held->first[0], dy = object->object.position.y - held->first[1],
+			dz = object->object.position.z - held->first[2], d = dx * dx + dy * dy + dz * dz;
+
+		if (d < nearest)
+		{
+			nearest = d;
+			held->object = iterator.index;
+		}
+	}
+	if (held->object == NONE && say)
+		platform_log("h3 menu: %s's idle: what it holds at %.2f %.2f %.2f was not found: left where it is", held->holder, held->first[0],
+			held->first[1], held->first[2]);
+}
 
 static void held_show(struct held *held)
 {
@@ -474,28 +504,7 @@ static void held_show(struct held *held)
 	if (!character || held->node < 0 || held->node >= character->node_count)
 		return;
 	if (held->object == NONE - 1)
-	{
-		struct object_iterator iterator;
-		float nearest = 0.05f * 0.05f;
-
-		/* (the object the level placed at the marker in the idle's first frame) */
-		held->object = NONE;
-		object_iterator_new(&iterator, _object_mask_all, 0);
-		while ((object = object_iterator_next(&iterator)) != NULL)
-		{
-			float dx = object->object.position.x - held->first[0], dy = object->object.position.y - held->first[1],
-				dz = object->object.position.z - held->first[2], d = dx * dx + dy * dy + dz * dz;
-
-			if (d < nearest)
-			{
-				nearest = d;
-				held->object = iterator.index;
-			}
-		}
-		if (held->object == NONE)
-			platform_log("h3 menu: %s's idle: what it holds at %.2f %.2f %.2f was not found: left where it is", held->holder, held->first[0],
-				held->first[1], held->first[2]);
-	}
+		held_find(held, TRUE);
 	if (held->object == NONE)
 		return;
 	turn(character->now_posed[held->node] + 3, held->own, turned);
@@ -699,6 +708,7 @@ void h3_menu_characters_update(unsigned long milliseconds, short scene)
 	static unsigned long logged;
 	long c;
 
+	update_now = milliseconds;
 	if (!globals.count)
 		return;
 	appearance_test(milliseconds);
@@ -709,6 +719,13 @@ void h3_menu_characters_update(unsigned long milliseconds, short scene)
 		struct character *character = &globals.characters[c];
 
 		character->shown = FALSE;
+		/* (the card's character: its idle played, what it holds at its hands) */
+		if (character->species != NONE && character->species == card_species && milliseconds - card_shown_at < 500 &&
+			(scene == NONE || character_scene(character->name) != scene))
+		{
+			character_show(character, (float)fmod((double)milliseconds * 0.03 * (double)speed, (double)character->frame_count));
+			continue;
+		}
 		if (scene == NONE || character_scene(character->name) != scene)
 		{
 			/* (the player's, its look changed while its lobby is not open - the settings' armour
@@ -782,6 +799,7 @@ HALO_H3_MENU_CARD_CAMERA="yaw pitch distance fov height": the card's camera abou
 
 extern void (*halo_custom_fragment_program)(const char *source, const float *uniforms, int vec4_count);
 void rasterizer_set_frustum_z(real z_near, real z_far);
+void rasterizer_set_depth_range(real minimum, real maximum);
 
 enum { PIXEL_UNIFORMS = 20 };
 
@@ -805,21 +823,21 @@ static char const character_fragment_source[] =
 	5..10 three lights (the way to each, its colour); 11 the sky's colour and the environment's gain;
 	12 the ground's colour and the specular gain; 13..15 the primary, secondary and detail colours;
 	16 bump strength, fresnel, backdrop, bump green sign; 17 18 the backdrop's two colours */
-	"float highlight(vec3 n, vec3 v, vec3 l, float m, float f0)\n"
+	"vec3 highlight(vec3 n, vec3 v, vec3 l, float m, vec3 f0)\n"
 	"{\n"
 	"	vec3 h = normalize(v + l);\n"
 	"	float nl = dot(n, l), nv = max(dot(n, v), 0.05), nh = max(dot(n, h), 0.001), vh = max(dot(v, h), 0.001);\n"
-	"	if (nl <= 0.0) return 0.0;\n"
+	"	if (nl <= 0.0) return vec3(0.0);\n"
 	"	float m2 = max(m * m, 0.0004), c2 = nh * nh;\n"
 	"	float d = exp((c2 - 1.0) / (m2 * c2)) / (3.14159 * m2 * c2 * c2);\n"
 	"	float g = min(1.0, min(2.0 * nh * nv / vh, 2.0 * nh * nl / vh));\n"
-	"	float f = f0 + (1.0 - f0) * pow(1.0 - vh, 5.0);\n"
-	"	return d * g * f / (4.0 * nv);\n"
+	"	vec3 f = f0 + (vec3(1.0) - f0) * pow(1.0 - vh, 5.0);\n"
+	"	return min(d * g / (4.0 * nv), 6.0) * f;\n"
 	"}\n"
 	"vec3 encode(vec3 light)\n"
 	"{\n"
 	"	light = max(light * h2u[1].w, vec3(0.0));\n"
-	"	return h2u[1].y > 0.5 ? pow(light / (1.0 + 0.25 * light), vec3(1.0 / 2.2)) : sqrt(light);\n"
+	"	return h2u[1].y > 0.5 ? pow(light / (1.0 + 0.25 * light), vec3(1.0 / 2.2)) : sqrt(min(light, vec3(1.6)));\n"
 	"}\n"
 	"void main()\n"
 	"{\n"
@@ -836,7 +854,11 @@ static char const character_fragment_source[] =
 	"	float far = length(xT3.xyz);\n"
 	"	vec3 n = normalize(xT3.xyz / max(far, 1e-5) + v);\n"
 	"	vec3 n0 = n;\n"
-	"	float flags = floor(xD1.b * 16.0);\n"
+	/* (the material's values, two a channel: h3_level.c) */
+	"	vec4 q = xD1 * vec4(64.0, 64.0, 16.0, 64.0);\n"
+	"	vec4 second = clamp((fract(q) - 0.02) / 0.96, 0.0, 1.0);\n"
+	"	float coefficient = floor(q.r) / 31.0, rough = clamp(floor(q.g) / 62.0, 0.05, 1.0), share = floor(q.a) / 31.0;\n"
+	"	float flags = floor(q.b);\n"
 	"	bool bumped = mod(flags, 2.0) > 0.5, dyed = mod(floor(flags / 2.0), 2.0) > 0.5, four = mod(floor(flags / 4.0), 2.0) > 0.5,\n"
 	"		decal = mod(floor(flags / 8.0), 2.0) > 0.5;\n"
 	"	if (bumped && h2u[16].x > 0.0)\n"
@@ -864,7 +886,7 @@ static char const character_fragment_source[] =
 	"	}\n"
 	"	vec3 diffuse = mix(h2u[12].rgb, h2u[11].rgb, n.z * 0.5 + 0.5);\n"
 	"	vec3 specular = vec3(0.0);\n"
-	"	float rough = clamp(xD1.g, 0.05, 1.0), f0 = h2u[16].y;\n"
+	"	vec3 f0 = clamp(mix(second.rgb, albedo, second.a) * h2u[16].y, 0.0, 1.0);\n"
 	"	for (int i = 0; i < 3; i++)\n"
 	"	{\n"
 	"		vec3 l = h2u[5 + 2 * i].xyz, c = h2u[6 + 2 * i].rgb;\n"
@@ -874,13 +896,22 @@ static char const character_fragment_source[] =
 	"	float nv = max(dot(n, v), 0.0);\n"
 	"	vec3 mirrored = reflect(ray, n);\n"
 	"	vec3 sky = mix(h2u[12].rgb, h2u[11].rgb, smoothstep(-0.3, 0.5, mirrored.z));\n"
-	"	float fresnel = f0 + (1.0 - f0) * pow(1.0 - nv, 5.0);\n"
-	"	vec3 light = albedo * diffuse + specular * xD1.r * h2u[12].w * mix(vec3(1.0), albedo * 4.0, 0.3) + sky * fresnel * xD1.a * h2u[11].w;\n"
+	"	vec3 fresnel = f0 + (vec3(1.0) - f0) * pow(1.0 - nv, 5.0);\n"
+	"	if (share > 1.2)\n"
+	"	{\n"
+	"		specular *= 0.25;\n"
+	"		diffuse *= 0.1;\n"
+	/* (and its gold: Halo 3's is its environment cube's, not read - yellow overhead to orange below) */
+	"		sky = mix(vec3(0.80, 0.20, 0.0), vec3(1.0, 0.62, 0.08), smoothstep(-0.5, 0.6, mirrored.z)) * dot(sky, vec3(0.3, 0.5, 0.2)) * 5.0;\n"
+	"		fresnel = vec3(0.5 + 0.5 * pow(1.0 - nv, 5.0));\n"
+	"	}\n"
+	/* (a visor - its environment's share past 1.5 -: a mirror, its diffuse light a quarter: a STAND-IN for its own values) */
+	"	vec3 light = albedo * diffuse + specular * coefficient * h2u[12].w + sky * fresnel * share * h2u[11].w;\n"
 	"	float dbg = h2u[1].x;\n"
 	"	if (dbg > 0.5)\n"
 	"	{\n"
 	"		fragment_color = vec4(dbg < 1.5 ? n0 * 0.5 + 0.5 : dbg < 2.5 ? n * 0.5 + 0.5 : dbg < 3.5 ? base.rgb : dbg < 4.5 ? mask.rgb :\n"
-	"			dbg < 5.5 ? vec3(xD1.r, xD1.g, xD1.a) : dbg < 6.5 ? texture(tex1, xT1.xy * texture_scale[1].xy).rgb : vec3(flags / 16.0), 1.0);\n"
+	"			dbg < 5.5 ? vec3(coefficient * 0.5, rough, share * 0.5) : dbg < 7.5 && dbg > 6.5 ? second.rgb : dbg < 6.5 ? texture(tex1, xT1.xy * texture_scale[1].xy).rgb : vec3(flags / 16.0), 1.0);\n"
 	"		return;\n"
 	"	}\n"
 	"	if (decal)\n"
@@ -910,7 +941,7 @@ static boolean pixel_light_on(void)
 /* the characters' objects kept from the object pass: found each update, their own visibility (the
 front end's, by lobby) remembered */
 enum { MAXIMUM_PIXEL_OBJECTS = 16 };
-static struct { long object; long character; boolean visible; } pixel_objects[MAXIMUM_PIXEL_OBJECTS];
+static struct { long object; long character; boolean visible, held; } pixel_objects[MAXIMUM_PIXEL_OBJECTS];
 static long pixel_object_count;
 
 static void pixel_objects_update(void)
@@ -921,6 +952,22 @@ static void pixel_objects_update(void)
 	pixel_object_count = 0;
 	if (!pixel_light_on())
 		return;
+	/* (each character's model looked for now: its object is kept from the object pass before its lobby first opens) */
+	{
+		long c;
+
+		for (c = 0; c < globals.count; c++)
+			if (globals.characters[c].tag == NONE - 1)
+			{
+				char name[64];
+
+				snprintf(name, sizeof(name), "h3\\instances\\model %ld", globals.characters[c].model);
+				if (tag_loaded('mode', name) == NONE)
+					continue;
+				character_show(&globals.characters[c], 0.0f);
+				globals.characters[c].shown = FALSE;
+			}
+	}
 	object_iterator_new(&iterator, _object_mask_all, 0);
 	while ((object = object_iterator_next(&iterator)) != NULL && pixel_object_count < MAXIMUM_PIXEL_OBJECTS)
 	{
@@ -937,9 +984,57 @@ static void pixel_objects_update(void)
 		pixel_objects[pixel_object_count].object = iterator.index;
 		pixel_objects[pixel_object_count].character = found;
 		pixel_objects[pixel_object_count].visible = !TEST_FLAG(object->object.flags, _object_invisible_bit);
+		pixel_objects[pixel_object_count].held = FALSE;
 		pixel_object_count++;
 		SET_FLAG(object->object.flags, _object_invisible_bit, TRUE);
 	}
+	/* (and what they hold: its materials are the pass's too, h3_level.c) */
+	{
+		long h, c;
+
+		for (h = 0; h < globals.held_count && pixel_object_count < MAXIMUM_PIXEL_OBJECTS; h++)
+		{
+			struct held *held = &globals.held[h];
+
+			/* (looked for before its holder is first shown: not given up on) */
+			if (held->object == NONE - 1)
+			{
+				held_find(held, FALSE);
+				if (held->object == NONE)
+					held->object = NONE - 1;
+			}
+			if (held->object == NONE || held->object == NONE - 1 || !(object = object_try_and_get(held->object)))
+				continue;
+			/* (the assault rifle alone: h3_level.c's prop_character_variant) */
+			if (!held_pixel_lit(object))
+				continue;
+			for (c = 0; c < globals.count && strcmp(globals.characters[c].name, held->holder); c++)
+				;
+			pixel_objects[pixel_object_count].object = held->object;
+			pixel_objects[pixel_object_count].character = c < globals.count ? c : 0;
+			pixel_objects[pixel_object_count].visible = !TEST_FLAG(object->object.flags, _object_invisible_bit);
+			pixel_objects[pixel_object_count].held = TRUE;
+			pixel_object_count++;
+			SET_FLAG(object->object.flags, _object_invisible_bit, TRUE);
+		}
+	}
+}
+
+/* whether what a character holds is drawn by the pass: its model's first material one of the
+pass's - a model shader with a reflection cube (h3_level.c gives every one of the pass's one) */
+static boolean held_pixel_lit(struct object_datum const *object)
+{
+	struct object_definition *definition = object_definition_get(object->definition_index);
+	struct model *model;
+	char const *name;
+
+	if (definition->object.model.index == NONE)
+		return FALSE;
+	model = (struct model *)tag_get('mode', definition->object.model.index);
+	if (model->shaders.count < 1)
+		return FALSE;
+	name = tag_get_name(((struct tag_reference const *)model->shaders.address)->index);
+	return name && strstr(name, "assault_rifle") != NULL;
 }
 
 static void colour_linear(unsigned long rgb, float *out)
@@ -1002,7 +1097,7 @@ static void pixel_uniforms_view(float (*u)[4], struct render_camera const *camer
 	colour_linear(secondary, u[13]);
 	colour_linear(detail, u[14]);
 	u[15][0] = pixel_setting("HALO_H3_MENU_PL_BUMP", 1.0f);
-	u[15][1] = pixel_setting("HALO_H3_MENU_PL_FRESNEL", 0.12f);
+	u[15][1] = pixel_setting("HALO_H3_MENU_PL_FRESNEL", 1.0f);
 	u[15][3] = pixel_setting("HALO_H3_MENU_PL_BUMP_GREEN", 1.0f);
 }
 
@@ -1089,6 +1184,196 @@ void h3_menu_characters_draw(void)
 	}
 	if (begun)
 		rasterizer_models_end();
+}
+
+
+/* the appearance panes' card (h3_level.h): the player's character of that species drawn into the
+card's picture - a view of its own (a camera about the character, the card's rectangle its
+viewport, the depth cleared under it) over the interface, after Halo 3's frame pass: the menu's
+screen effect does not reach it. Halo 3 draws the scenario's appearance scene (bipeds chief and
+elite at -45 -10/-20 -35 before a matte, lights appearance and appearance_fill) into the card;
+here, a STAND-IN: the custom games lobby's Spartan or Elite - the same armours in the same look -
+in its lobby idle, before a gradient of the primary colour, under three stand-in lights about the
+camera; the camera fitted to the 360's armour card captures (no camera for it is in the scenario) */
+void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long species)
+{
+	static float uniforms[PIXEL_UNIFORMS][4];
+	static float views[2][5] = { { -1.0f } };
+	float *view;
+	struct character *character = NULL;
+	struct object_datum *object = NULL;
+	struct render_camera camera, kept_camera = render.camera, kept_window_camera = global_window_parameters.camera;
+	struct render_frustum frustum, kept_frustum = render.frustum, kept_window_frustum = global_window_parameters.frustum;
+	D3DVIEWPORT8 viewport;
+	real_vector3d forward, left, up = { { 0.0f, 0.0f, 1.0f } };
+	real_point3d target;
+	float (*u)[4] = uniforms, yaw, pitch, exposure;
+	unsigned long primary = appearance_known ? appearance_now.primary : getenv("HALO_H3_PLAYER_COLOR") ? strtoul(getenv("HALO_H3_PLAYER_COLOR"), NULL, 16) : 0x5E6A73UL;
+	long object_index = NONE, c, i;
+	int k;
+
+	if (!pixel_light_on() || pixel_setting("HALO_H3_MENU_CARD", 1.0f) == 0.0f || x1 - x0 < 8.0f || y1 - y0 < 8.0f)
+		return;
+	if (views[0][0] == -1.0f)
+	{
+		/* (degrees round from its front, degrees above, world units away, the view's degrees, world units above its middle) */
+		views[0][0] = -28.0f, views[0][1] = 5.0f, views[0][2] = 0.80f, views[0][3] = 30.0f, views[0][4] = 0.13f;
+		views[1][0] = 30.0f, views[1][1] = 5.0f, views[1][2] = 1.05f, views[1][3] = 30.0f, views[1][4] = 0.10f;
+		if (getenv("HALO_H3_MENU_CARD_CAMERA"))
+			sscanf(getenv("HALO_H3_MENU_CARD_CAMERA"), "%f %f %f %f %f", &views[0][0], &views[0][1], &views[0][2], &views[0][3], &views[0][4]);
+		if (getenv("HALO_H3_MENU_CARD_CAMERA_ELITE"))
+			sscanf(getenv("HALO_H3_MENU_CARD_CAMERA_ELITE"), "%f %f %f %f %f", &views[1][0], &views[1][1], &views[1][2], &views[1][3], &views[1][4]);
+	}
+	view = views[species ? 1 : 0];
+	card_species = species ? 1 : 0;
+	card_shown_at = update_now;
+	for (c = 0; c < globals.count && !character; c++)
+		if (globals.characters[c].species == card_species)
+			character = &globals.characters[c];
+	if (!character)
+		return;
+	/* (its model's tag looked for before its lobby has been opened) */
+	if (character->tag == NONE - 1)
+		return;
+	for (i = 0; i < pixel_object_count && object_index == NONE; i++)
+		if (&globals.characters[pixel_objects[i].character] == character && !pixel_objects[i].held)
+			object_index = pixel_objects[i].object;
+	if (object_index == NONE || !(object = object_try_and_get(object_index)))
+		return;
+	/* the card's field: a gradient of the primary colour */
+	{
+		long emblem = tag_loaded(BITMAP_GROUP_TAG, "h3\\bitmaps\\emblem");
+		struct bitmap_group *group = emblem != NONE ? bitmap_group_get(emblem) : NULL;
+
+		if (group && group->bitmaps.count > 0)
+		{
+			struct dynamic_screen_vertex vertices[4];
+			struct rasterizer_dynamic_screen_geometry_parameters parameters;
+
+			memset(u, 0, sizeof(uniforms));
+			u[15][2] = 1.0f;
+			for (k = 0; k < 3; k++)
+			{
+				float colour = (float)((primary >> (16 - 8 * k)) & 0xFF) / 255.0f;
+
+				u[16][k] = colour + (1.0f - colour) * pixel_setting("HALO_H3_MENU_CARD_FIELD", 0.45f);
+				u[17][k] = colour * 0.95f;
+			}
+			for (k = 0; k < 4; k++)
+			{
+				vertices[k].position.x = k == 1 || k == 2 ? x1 : x0;
+				vertices[k].position.y = k >= 2 ? y1 : y0;
+				vertices[k].texture_coordinates.x = k == 1 || k == 2 ? 1.0f : 0.0f;
+				vertices[k].texture_coordinates.y = k >= 2 ? 1.0f : 0.0f;
+				vertices[k].color = 0xFFFFFFFF;
+			}
+			csmemset(&parameters, 0, sizeof(parameters));
+			parameters.map_texture_scale[0].i = parameters.map_texture_scale[0].j = 1.0f;
+			parameters.map_scale[0].i = parameters.map_scale[0].j = 1.0f;
+			parameters.map[0] = TAG_BLOCK_GET_ELEMENT(&group->bitmaps, 0, struct bitmap_data);
+			halo_custom_fragment_program(character_fragment_source, &u[0][0], PIXEL_UNIFORMS);
+			rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
+			halo_custom_fragment_program(NULL, NULL, 0);
+		}
+	}
+	/* the camera: about the character's middle, turned view[0] degrees from its front, view[1] above */
+	forward = object->object.forward;
+	forward.k = 0.0f;
+	unit3(forward.n);
+	left.i = -forward.j, left.j = forward.i, left.k = 0.0f;
+	target = object->object.bounding_sphere_center;
+	target.z += view[4];
+	yaw = view[0] * 0.01745329f;
+	pitch = view[1] * 0.01745329f;
+	camera = render.camera;
+	for (k = 0; k < 3; k++)
+	{
+		float away = cosf(pitch) * (cosf(yaw) * forward.n[k] + sinf(yaw) * left.n[k]) + sinf(pitch) * up.n[k];
+
+		camera.position.n[k] = target.n[k] + view[2] * away;
+		camera.forward.n[k] = -away;
+	}
+	{
+		float d = camera.forward.i * up.i + camera.forward.j * up.j + camera.forward.k * up.k;
+
+		for (k = 0; k < 3; k++)
+			camera.up.n[k] = up.n[k] - d * camera.forward.n[k];
+		unit3(camera.up.n);
+	}
+	camera.mirrored = FALSE;
+	camera.vertical_field_of_view = view[3] * 0.01745329f;
+	camera.viewport_bounds.x0 = (short)(render.camera.viewport_bounds.x0 + (short)(x0 + 0.5f));
+	camera.viewport_bounds.x1 = (short)(render.camera.viewport_bounds.x0 + (short)(x1 + 0.5f));
+	camera.viewport_bounds.y0 = (short)(render.camera.viewport_bounds.y0 + (short)(y0 + 0.5f));
+	camera.viewport_bounds.y1 = (short)(render.camera.viewport_bounds.y0 + (short)(y1 + 0.5f));
+	camera.window_bounds = camera.viewport_bounds;
+	camera.z_near = 0.05f;
+	camera.z_far = 30.0f;
+	render_camera_build_frustum(&camera, NULL, &frustum, TRUE);
+	render.camera = camera;
+	render.frustum = frustum;
+	global_window_parameters.camera = camera;
+	global_window_parameters.frustum = frustum;
+	viewport.X = camera.viewport_bounds.x0;
+	viewport.Y = camera.viewport_bounds.y0;
+	viewport.Width = camera.viewport_bounds.x1 - camera.viewport_bounds.x0;
+	viewport.Height = camera.viewport_bounds.y1 - camera.viewport_bounds.y0;
+	viewport.MinZ = 0.0f;
+	viewport.MaxZ = 1.0f;
+	IDirect3DDevice8_SetViewport(global_d3d_device, &viewport);
+	IDirect3DDevice8_Clear(global_d3d_device, 0, NULL, D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0, 1.0f, 0);
+	rasterizer_set_frustum_z(-1.0f, -1.0f);
+	rasterizer_models_begin(FALSE);
+	/* its lights, about the camera: a key from over its left shoulder, a fill from its right, a rim from behind the character */
+	pixel_uniforms_view(u, &camera, &frustum, TRUE);
+	{
+		float right[3], key = pixel_setting("HALO_H3_MENU_CARD_KEY", 2.2f), fill = pixel_setting("HALO_H3_MENU_CARD_FILL", 0.3f),
+			rim = pixel_setting("HALO_H3_MENU_CARD_RIM", 1.2f), ambient = pixel_setting("HALO_H3_MENU_CARD_AMBIENT", 0.09f);
+
+		right[0] = camera.forward.j * camera.up.k - camera.forward.k * camera.up.j;
+		right[1] = camera.forward.k * camera.up.i - camera.forward.i * camera.up.k;
+		right[2] = camera.forward.i * camera.up.j - camera.forward.j * camera.up.i;
+		pixel_light(u, 0, -camera.forward.i - 0.7f * right[0] + 0.6f * camera.up.i, -camera.forward.j - 0.7f * right[1] + 0.6f * camera.up.j,
+			-camera.forward.k - 0.7f * right[2] + 0.6f * camera.up.k, key, key, key);
+		pixel_light(u, 1, -0.6f * camera.forward.i + right[0], -0.6f * camera.forward.j + right[1], -0.6f * camera.forward.k + right[2] + 0.2f,
+			fill, fill, fill);
+		pixel_light(u, 2, camera.forward.i + 0.5f * right[0] + 0.5f * camera.up.i, camera.forward.j + 0.5f * right[1] + 0.5f * camera.up.j,
+			camera.forward.k + 0.5f * right[2] + 0.5f * camera.up.k, rim, rim, rim);
+		u[10][0] = u[10][1] = u[10][2] = ambient * 1.3f;
+		u[10][3] = pixel_setting("HALO_H3_MENU_CARD_ENV", 2.0f);
+		u[11][0] = u[11][1] = u[11][2] = ambient * 0.7f;
+		u[11][3] = pixel_setting("HALO_H3_MENU_CARD_SPECULAR", 1.0f);
+		exposure = pixel_setting("HALO_H3_MENU_CARD_EXPOSURE", 0.85f);
+		u[0][3] = exposure;
+	}
+	pixel_object_draw(object_index, u, TRUE);
+	/* (and what it holds) */
+	if (getenv("HALO_H3_MENU_CARD_LOG"))
+	{
+		static int logged;
+
+		if (logged++ % 120 == 0)
+			for (c = 0; c < globals.held_count; c++)
+			{
+				struct object_datum *held_object = globals.held[c].object != NONE && globals.held[c].object != NONE - 1 ? object_try_and_get(globals.held[c].object) : NULL;
+
+				platform_log("h3 chars: card: held %ld of %s: object %lx at %.2f %.2f %.2f (the character at %.2f %.2f %.2f), pixel lit %d", c, globals.held[c].holder,
+					(unsigned long)globals.held[c].object, held_object ? held_object->object.position.x : 0.0f, held_object ? held_object->object.position.y : 0.0f,
+					held_object ? held_object->object.position.z : 0.0f, object->object.position.x, object->object.position.y, object->object.position.z,
+					held_object ? (int)held_pixel_lit(held_object) : -1);
+			}
+	}
+	for (c = 0; c < globals.held_count; c++)
+		if (!strcmp(globals.held[c].holder, character->name) && globals.held[c].object != NONE && globals.held[c].object != NONE - 1 &&
+			object_try_and_get(globals.held[c].object))
+			pixel_object_draw(globals.held[c].object, u, held_pixel_lit(object_get(globals.held[c].object)));
+	rasterizer_models_end();
+	render.camera = kept_camera;
+	render.frustum = kept_frustum;
+	global_window_parameters.camera = kept_window_camera;
+	global_window_parameters.frustum = kept_window_frustum;
+	rasterizer_set_frustum_z(-1.0f, -1.0f);
+	rasterizer_set_depth_range(0.0f, 1.0f);
 }
 
 #endif

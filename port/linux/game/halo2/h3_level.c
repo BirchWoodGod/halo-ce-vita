@@ -358,7 +358,7 @@ struct shader
 	boolean pixel_lit;
 	boolean pixel_decal;        /* (the emblem's mesh: a model shader's alpha blended decal, drawn by the pass) */
 	long change_map;
-	float pixel_values[4];      /* specular coefficient (its analytical share), roughness, flags (1 a bump map, 2 change colours, 4 the third and fourth colours too), its environment's share */
+	float pixel_values[8];      /* (4..7: its fresnel colour and albedo blend - the highlight's tint) */ /* specular coefficient (its analytical share), roughness, flags (1 a bump map, 2 change colours, 4 the third and fourth colours too), its environment's share */
 	char path[256];
 	/* (Halo 3's material on this engine's environment shader: the Halo 2
 	extension's passes - h2_materials.h) */
@@ -4844,6 +4844,8 @@ flash_done:
 			if (s->bump != NONE)
 				s->pixel_values[2] += 1.0f;
 			s->pixel_values[3] = read ? coefficient[0] * (environment[0] + area[0]) : 0.05f;
+			s->pixel_values[4] = fresnel[0], s->pixel_values[5] = fresnel[1], s->pixel_values[6] = fresnel[2];
+			s->pixel_values[7] = albedo_blend[0];
 			if (getenv("HALO_H3_MENU_LOG") || getenv("HALO_H3_DEBUG"))
 				platform_log("h3 level: character material %s lit per pixel: material model %d, specular coefficient %.3f (analytical %.3f, area %.3f, environment %.3f), roughness %.3f, fresnel %.2f %.2f %.2f, albedo blend %.2f, bump %s, change colours %s",
 					name, model, coefficient[0], analytical[0], area[0], environment[0], roughness[0], fresnel[0], fresnel[1], fresnel[2], albedo_blend[0],
@@ -12557,12 +12559,19 @@ H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, long
 /* (a main menu lobby character's prop: which lobby's - 1 the custom games', 2 the campaign's; 0 not one) */
 H3_ALIGN static short prop_character_variant(struct build *build, struct prop const *prop)
 {
+	struct h3_cache_tag t;
+
 	if (!build->menu_level)
 		return 0;
 	if (!strcmp(prop->name, "spartan_cheap") || !strcmp(prop->name, "elite_cheap"))
 		return 1;
 	if (!strcmp(prop->name, "mp_masterchief") || !strcmp(prop->name, "dervish") || !strcmp(prop->name, "mp_elite"))
 		return 2;
+	/* (lit per pixel: the assault rifle the Spartans hold too, drawn by the same pass. Not the
+	plasma rifles: their plasma's illumination map, asked as a character's, was left unwritten
+	and the level not made - they stay this engine's model shader's) */
+	if (menu_pixel_light() && !strcmp(prop->name, "assault_rifle") && h3_cache_tag_get(build->cache, prop->object_tag, &t) && t.group_tag == 'weap')
+		return 1;
 	return 0;
 }
 
@@ -19276,14 +19285,25 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 				if (sh->change_map != NONE)
 					region_reference(wr->pt, root + 0xBC, 'bitm', tag_id(bitmap_first + sh->change_map));
 				o = region_at(wr->pt, root);
-				writef(o + 0x144, PIN(sh->pixel_values[3], 0.004f, 1.0f));
-				writef(o + 0x154, PIN(sh->pixel_values[3], 0.004f, 1.0f));
-				writef(o + 0x148, PIN(sh->pixel_values[0], 0.0f, 1.0f));
-				writef(o + 0x158, PIN(sh->pixel_values[0], 0.0f, 1.0f));
-				writef(o + 0x14C, PIN(sh->pixel_values[1], 0.0f, 1.0f));
-				writef(o + 0x15C, PIN(sh->pixel_values[1], 0.0f, 1.0f));
-				writef(o + 0x150, (sh->pixel_values[2] + 0.5f) / 16.0f);
-				writef(o + 0x160, (sh->pixel_values[2] + 0.5f) / 16.0f);
+				/* (two values a channel: the first in 64 steps, the second in the step's fraction -
+				specular coefficient (of 2) | fresnel red, roughness | fresnel green, flags (of 16) |
+				fresnel blue, environment share (of 2) | albedo blend) */
+				{
+					float packed[4];
+					int c;
+
+					packed[0] = (floorf(PIN(sh->pixel_values[0] * 0.5f, 0.0f, 1.0f) * 62.0f + 0.5f) + 0.02f + 0.96f * PIN(sh->pixel_values[4], 0.0f, 1.0f)) / 64.0f;
+					packed[1] = (floorf(PIN(sh->pixel_values[1], 0.0f, 1.0f) * 62.0f + 0.5f) + 0.02f + 0.96f * PIN(sh->pixel_values[5], 0.0f, 1.0f)) / 64.0f;
+					packed[2] = (sh->pixel_values[2] + 0.02f + 0.96f * PIN(sh->pixel_values[6], 0.0f, 1.0f)) / 16.0f;
+					packed[3] = (floorf(PIN(sh->pixel_values[3] * 0.5f, 0.0f, 1.0f) * 62.0f + 0.5f) + 0.02f + 0.96f * PIN(sh->pixel_values[7], 0.0f, 1.0f)) / 64.0f;
+					writef(o + 0x144, packed[3]);
+					writef(o + 0x154, packed[3]);
+					for (c = 0; c < 3; c++)
+					{
+						writef(o + 0x148 + 4 * c, packed[c]);
+						writef(o + 0x158 + 4 * c, packed[c]);
+					}
+				}
 				if (sh->pixel_decal)
 					write16(o + 0x28, (1 << 2) | (1 << 3));
 			}
