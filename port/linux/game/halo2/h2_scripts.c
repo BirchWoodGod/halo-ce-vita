@@ -1,3 +1,9 @@
+/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
+decompilations - the .cpp file names, function_ names and addresses they
+give are those trees'. The rules so cited are kept as they are until each
+is derived again from what can be observed; nothing new is taken from
+them. How these could be observed: the scripts' runtime - every mission's scripts run to their end here (round 7: all 15 won) */
+
 /*
 H2_SCRIPTS.C
 

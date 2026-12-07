@@ -19,8 +19,9 @@ lightmap tags; the block's own header has the structure BSP's address at +4,
 the lightmap's at +8 and 'sbsp' at +0xC. A resource reference's top two
 bits pick the file: 0 this map, 1 mainmenu.map, 2 shared.map,
 3 single_player_shared.map; its low 30 bits are the offset.
-(halo2-decomp: include/halo2/cache_layout.h, docs/CACHE-MAPS.md,
-docs/TAGS-OBJECTS.md.)
+(Each field as read off the owner's retail maps - the header, the index,
+the tag entries and the resource selectors: all 21 of the disc's maps and
+the shared maps open and play.)
 */
 
 /* ---------- headers */

@@ -1,3 +1,9 @@
+/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
+decompilations - the .cpp file names, function_ names and addresses they
+give are those trees'. The rules so cited are kept as they are until each
+is derived again from what can be observed; nothing new is taken from
+them. How these could be observed: the activity rules - objects at rest must react the same when struck, pushed or reached by an explosion as when never put to sleep (HALO_H2_OBJECT_SLEEP off against on, the same frames) */
+
 /* Halo 2's object sleep, on a Halo 2 level.
 
 Halo 2's tick (the Xbox decompilation, retail 0xb6f10, 0xbc470, 0xb7060,

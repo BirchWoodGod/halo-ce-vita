@@ -1,3 +1,9 @@
+/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
+decompilations - the .cpp file names, function_ names and addresses they
+give are those trees'. The rules so cited are kept as they are until each
+is derived again from what can be observed; nothing new is taken from
+them. How these could be observed: the animation codecs - the decoded poses play every cutscene and device track of the 15 missions (rounds 7 and 8); the oracle/M2 comparisons are opt-in test builds (libh2d, HALO_H2_DECOMP) that add no rule */
+
 /*
 H2_ANIMATION.C
 

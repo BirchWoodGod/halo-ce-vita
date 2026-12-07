@@ -1,3 +1,9 @@
+/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
+decompilations - the .cpp file names, function_ names and addresses they
+give are those trees'. The rules so cited are kept as they are until each
+is derived again from what can be observed; nothing new is taken from
+them. How these could be observed: melee rays, the shake radius, overpenetration and the kills reported - the real game's melee range, screen shake at a grenade's edge, a sniper round through two targets */
+
 /*
 H2_WEAPONS.C
 

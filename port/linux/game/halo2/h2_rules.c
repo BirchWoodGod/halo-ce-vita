@@ -1,3 +1,9 @@
+/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
+decompilations - the .cpp file names, function_ names and addresses they
+give are those trees'. The rules so cited are kept as they are until each
+is derived again from what can be observed; nothing new is taken from
+them. How these could be observed: multiplayer spawns' influences, equipment respawns and teleporters - spawn points chosen with known players' positions, weapon respawn timers, in the real game's customs */
+
 /*
 H2_RULES.C
 
