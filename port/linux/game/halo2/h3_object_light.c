@@ -383,6 +383,25 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 			source = "air probes";
 		}
 	}
+	/* (round 11, the main menu's objects - the wreck, the tether's debris, the rocks, the spire: its level has
+	no probes and its objects found no lightprobe under them (most stand outside the level's leaves), so each
+	fell to this engine's own light for an object with none - bright all round: a pale wreck against the storm
+	where the 360 shows it the darkest thing in the picture, and rocks glowing on the ground. The menu's fake
+	lightmap is ONE light for the whole level: an object with no other source takes it, at its own normals -
+	lit from the low light's side, dark behind. HALO_H3_MENU_OBJECT_PROBE=0: as before) */
+	if (!source)
+	{
+		boolean h3_menu_scene(void);
+		static int menu_probe = -1;
+
+		if (menu_probe < 0)
+			menu_probe = !(getenv("HALO_H3_MENU_OBJECT_PROBE") && !atoi(getenv("HALO_H3_MENU_OBJECT_PROBE")));
+		if (menu_probe && h3_menu_scene() && h3_level_lightprobe_at(0.5f, 0.5f, sh, intensity) && sh[0][0] + sh[0][1] + sh[0][2] > 1e-5f)
+		{
+			order_3 = FALSE;
+			source = "the menu's fake lightmap";
+		}
+	}
 	if (!source)
 		return FALSE;
 	/* the directions fitted: the dominant light's, behind it, four square to it */

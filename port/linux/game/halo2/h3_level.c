@@ -3344,7 +3344,11 @@ H3_ALIGN static float material_env_share(struct build *build, unsigned long post
 	float scale = env_float("HALO_H3_ENV_AS_LIGHT", 1.0f), coefficient[4], contribution[4], tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, share;
 	int env = template_option(build, template_tag, 5), model = template_option(build, template_tag, 4);
 
-	if (scale <= 0.0f || env <= 0 || (model != 1 && model != 2) ||
+	/* (round 11: on the main menu a single lobe phong material (7) too - the Ark's dome, the plain under the cliff:
+	its Forerunner lines are its specular mask (the base's alpha) under its own sky cube, and with its diffuse half
+	alone it was a flat sea. Other levels' single lobe phong materials are left as they were: not looked at.
+	HALO_H3_MENU_ARK_ENV=0: as before) */
+	if (scale <= 0.0f || env <= 0 || (model != 1 && model != 2 && !(model == 7 && build->menu_level && env_float("HALO_H3_MENU_ARK_ENV", 1.0f) != 0.0f)) ||
 		!shader_constant(build, postprocess, template_tag, "specular_coefficient", coefficient) ||
 		!shader_constant(build, postprocess, template_tag, "environment_map_specular_contribution", contribution))
 	{
