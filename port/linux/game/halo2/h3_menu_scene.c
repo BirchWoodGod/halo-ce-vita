@@ -170,6 +170,16 @@ static void movers_free(void)
 	}
 }
 
+/* the storm's device animation (objects\skies\storm\storm's "device:position"): each node's rotation a frame */
+#define H3S_STORM_GRAPH "objects\\skies\\storm\\storm"
+enum { H3S_STORM_FRAMES = 64, H3S_STORM_NODES = 8 };
+static struct
+{
+	short frames, nodes;
+	float rotation[H3S_STORM_FRAMES][H3S_STORM_NODES][4];
+	long object_index;
+} h3s_storm;
+
 static void graph_read(struct h3_cache *cache, char const *graph)
 {
 	long jmad = h3_cache_find_tag(cache, 'jmad', graph);
@@ -219,6 +229,46 @@ static void graph_read(struct h3_cache *cache, char const *graph)
 				for (k = 0; k < H3S_MOVER_ANIMATIONS; k++)
 					wanted |= !strcmp(h3s.movers[m].graph, graph) && h3s.movers[m].animations[k] && !strcmp(h3s.movers[m].animations[k], text) &&
 						!h3s.movers[m].places[k];
+			/* (the storm's device animation: its rings' turns kept - h3s_storm) */
+			if (!strcmp(graph, H3S_STORM_GRAPH) && !strcmp(text, "device:position") && frames >= 2 && frames <= H3S_STORM_FRAMES &&
+				node_count <= H3S_STORM_NODES && source.animation_data(source.context, animations + source.layout->animation_size * (unsigned long)i, &d) &&
+				d.bytes && (poses = calloc((size_t)frames * (size_t)node_count, sizeof(*poses))))
+			{
+				for (f = 0; f < (long)frames * node_count; f++)
+					poses[f].rotation[3] = 1.0f, poses[f].scale = 1.0f;
+				memset(sets, 0, sizeof(sets));
+				if (h2_animation_blocks_decode(poses, sets, (short)node_count, frames, d.bytes, d.static_size, d.animated_size, d.static_flags,
+					d.animated_flags))
+				{
+					h3s_storm.frames = frames;
+					h3s_storm.nodes = (short)node_count;
+					for (f = 0; f < frames; f++)
+						for (k = 0; k < node_count; k++)
+							memcpy(h3s_storm.rotation[f][k], poses[f * node_count + k].rotation, 16);
+					if (scene_log())
+					{
+						for (k = 1; k < node_count; k++)
+						{
+							char line[600];
+							int at = 0;
+
+							for (f = 0; f < frames && at < 560; f++)
+								at += snprintf(line + at, sizeof(line) - (size_t)at, " %.0f", 114.59156f * atan2f(poses[f * node_count + k].rotation[2], poses[f * node_count + k].rotation[3]));
+							platform_log("h3 menu scene: storm node %ld degrees:%s", k, line);
+						}
+					}
+					for (k = 0; k < node_count; k++)
+						platform_log("h3 menu scene: storm node %ld (set %d): rotation %.3f %.3f %.3f %.3f, at %d %.3f %.3f %.3f %.3f, at %d %.3f %.3f %.3f %.3f; translation %.1f %.1f %.1f",
+							k, (int)sets[k], poses[k].rotation[0], poses[k].rotation[1], poses[k].rotation[2], poses[k].rotation[3], (int)(frames / 4),
+							poses[(frames / 4) * node_count + k].rotation[0], poses[(frames / 4) * node_count + k].rotation[1],
+							poses[(frames / 4) * node_count + k].rotation[2], poses[(frames / 4) * node_count + k].rotation[3], (int)(frames - 1),
+							poses[(frames - 1) * node_count + k].rotation[0], poses[(frames - 1) * node_count + k].rotation[1],
+							poses[(frames - 1) * node_count + k].rotation[2], poses[(frames - 1) * node_count + k].rotation[3],
+							poses[k].translation[0], poses[k].translation[1], poses[k].translation[2]);
+				}
+				free(poses);
+				continue;
+			}
 			if (!wanted || frames < 1 || frames > 20000 ||
 				!source.animation_data(source.context, animations + source.layout->animation_size * (unsigned long)i, &d) || !d.bytes ||
 				!(poses = calloc((size_t)frames * (size_t)node_count, sizeof(*poses))))
@@ -288,6 +338,9 @@ void h3_menu_scene_read(struct h3_cache *cache)
 		if (n == m)
 			graph_read(cache, h3s.movers[m].graph);
 	}
+	h3s_storm.frames = 0;
+	h3s_storm.object_index = NONE;
+	graph_read(cache, H3S_STORM_GRAPH);
 	platform_log("h3 menu scene: %ld flashing maps", h3_level_menu_flash_count());
 }
 
@@ -507,6 +560,92 @@ static void flashes_update(unsigned long now)
 
 /* ---------- public code */
 
+/* the storm turned. Its machine's "device:position" animation turns its three rings about its axis, the
+same way: in the animation's 39 steps the outer ring once, the middle one three times, the inner eight
+(read: h3s_storm). The machine's position runs at its tag's 0.00125 a second (mach 0x104, the rate
+h3_level.c's gears take), 800 seconds a cycle: the outer ring 0.45 degrees a second. This port's prop
+is one rigid object, so the whole storm is turned as one ring - the outer, the widest in the menu's
+sky (HALO_H3_MENU_STORM_RING: 1 inner, 2 middle, 3 outer); the rings' own rates against each other
+are not made. HALO_H3_MENU_STORM_TURN=0: still, as before; HALO_H3_MENU_STORM_CYCLE: seconds a cycle */
+static void storm_update(unsigned long now)
+{
+	static real_vector3d forward0, up0;
+	static real_point3d place;
+	static unsigned long started;
+	static int logged;
+	struct object_datum *object;
+	float cycle = getenv("HALO_H3_MENU_STORM_CYCLE") ? (float)atof(getenv("HALO_H3_MENU_STORM_CYCLE")) : 800.0f, turns, angle, c, sn;
+	int ring = getenv("HALO_H3_MENU_STORM_RING") ? atoi(getenv("HALO_H3_MENU_STORM_RING")) : 3;
+	real_vector3d side, forward;
+
+	if (h3s_storm.frames < 2 || (getenv("HALO_H3_MENU_STORM_TURN") && !atoi(getenv("HALO_H3_MENU_STORM_TURN"))) || cycle <= 0.0f)
+		return;
+	if (h3s_storm.object_index == NONE)
+	{
+		struct object_iterator iterator;
+
+		/* (the storm's prop: the big object at the machine's placement, read on the owner's disc) */
+		object_iterator_new(&iterator, _object_mask_all, 0);
+		while ((object = object_iterator_next(&iterator)) != NULL)
+		{
+			float dx = object->object.position.x - 500.0f, dy = object->object.position.y + 49.7f, dz = object->object.position.z + 122.2f;
+
+			if (dx * dx + dy * dy + dz * dz < 1.0f && object->object.bounding_sphere_radius > 400.0f && object->object.parent_object_index == NONE)
+			{
+				h3s_storm.object_index = iterator.index;
+				forward0 = object->object.forward, up0 = object->object.up, place = object->object.position;
+				started = now;
+				platform_log("h3 menu scene: the storm is object %lx, radius %.0f, forward %.2f %.2f %.2f up %.2f %.2f %.2f", (unsigned long)iterator.index,
+					object->object.bounding_sphere_radius, forward0.i, forward0.j, forward0.k, up0.i, up0.j, up0.k);
+				break;
+			}
+		}
+		if (h3s_storm.object_index == NONE)
+		{
+			if (!logged++)
+				platform_log("h3 menu scene: the storm's object not found (not turned)");
+			return;
+		}
+	}
+	if (!(object = object_try_and_get(h3s_storm.object_index)))
+	{
+		h3s_storm.object_index = NONE;
+		return;
+	}
+	/* (the ring's turns a cycle, from the animation's own frames: its angle's steps summed) */
+	{
+		short f, node = (short)(ring >= 1 && ring < h3s_storm.nodes ? ring : h3s_storm.nodes - 1);
+		float total = 0.0f;
+
+		for (f = 1; f < h3s_storm.frames; f++)
+		{
+			float const *a = h3s_storm.rotation[f - 1][node], *b = h3s_storm.rotation[f][node];
+			/* (the step's angle about z: of b times a's conjugate) */
+			float z = b[2] * a[3] - b[3] * a[2], w = b[3] * a[3] + b[2] * a[2], step = 2.0f * atan2f(z, w);
+
+			if (step > 3.14159265f)
+				step -= 6.2831853f;
+			if (step < -3.14159265f)
+				step += 6.2831853f;
+			total += step;
+		}
+		turns = total / 6.2831853f;
+	}
+	angle = 6.2831853f * turns * (float)(now - started) * 0.001f / cycle;
+	c = cosf(angle), sn = sinf(angle);
+	/* (its forward turned about its up: forward cos + (up x forward) sin) */
+	side.i = up0.j * forward0.k - up0.k * forward0.j;
+	side.j = up0.k * forward0.i - up0.i * forward0.k;
+	side.k = up0.i * forward0.j - up0.j * forward0.i;
+	forward.i = forward0.i * c + side.i * sn, forward.j = forward0.j * c + side.j * sn, forward.k = forward0.k * c + side.k * sn;
+	object_set_position(h3s_storm.object_index, &place, &forward, &up0);
+	if (scene_log() && logged < 6 && (now - started) / 4000 >= (unsigned long)logged)
+	{
+		logged++;
+		platform_log("h3 menu scene: the storm turned %.2f degrees (%.2f turns a cycle of %.0f s)", angle * 57.29578f, turns, cycle);
+	}
+}
+
 void h3_menu_scene_update(void)
 {
 	unsigned long now = system_milliseconds();
@@ -520,6 +659,7 @@ void h3_menu_scene_update(void)
 		return;
 	movers_find();
 	movers_update(now);
+	storm_update(now);
 	flashes_update(now);
 	/* (tests: HALO_H3_MENU_TRACK_FILE=path - the camera's track and frame written there ten times a
 	second, for a capture script to name its shots by) */
