@@ -540,6 +540,11 @@ static struct
 		unsigned char group_known[H3S_MAXIMUM_DEVICE_GROUPS];
 		unsigned long saves_seen, reverts_seen;
 		long asked, saved, restored;
+		/* (round 6) the encounters' tag data as it was: what a migration
+		(firing positions) and a lent encounter (its name, team, first
+		squad and starting locations) write again - encounters_keep */
+		unsigned char *encounters;
+		unsigned long encounters_size;
 	} checkpoint;
 	float outside_point[3];
 	long segments;
@@ -4277,10 +4282,54 @@ static void checkpoint_free(void)
 	free(h3s.checkpoint.scripts);
 	free(h3s.checkpoint.globals);
 	free(h3s.checkpoint.squads);
+	free(h3s.checkpoint.encounters);
 	h3s.checkpoint.scripts = NULL;
 	h3s.checkpoint.globals = NULL;
 	h3s.checkpoint.squads = NULL;
+	h3s.checkpoint.encounters = NULL;
+	h3s.checkpoint.encounters_size = 0;
 	h3s.checkpoint.taken = FALSE;
+}
+
+/* (round 6) the encounters' tag data this file writes again in play kept
+with a checkpoint, or put back (restore): each encounter's definition, its
+first squad's, that squad's starting locations and the encounter's firing
+positions, as many as their blocks count then (a lent encounter's count
+only ever goes down: encounter_write). The engine's own revert puts the
+actors back in the encounters as they were saved; before this the tag data
+stayed as it was last written - a squad migrated after the checkpoint kept
+its later places, and an encounter lent after it kept the borrower's name,
+team and places with the lender's actors back in it.
+HALO_H3_CHECKPOINT_ENCOUNTERS=0: not kept (round 5) */
+static unsigned long encounters_keep(unsigned char *out, boolean restore, unsigned long limit)
+{
+	struct scenario *scenario = global_scenario_get();
+	unsigned long at = 0;
+	long i, k;
+
+	if (!scenario)
+		return 0;
+#define KEEP(pointer, size) do { if (restore && at + (unsigned long)(size) > limit) return 0; if (out) { if (restore) memcpy((pointer), out + at, (size)); else memcpy(out + at, (pointer), (size)); } \
+	at += (unsigned long)(size); } while (0)
+	for (i = 0; i < scenario->ai_encounters.count; i++)
+	{
+		struct encounter_definition *e = TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, i, struct encounter_definition);
+		struct squad_definition *d = e->squads.count > 0 ? TAG_BLOCK_GET_ELEMENT(&e->squads, 0, struct squad_definition) : NULL;
+		long locations, positions;
+
+		KEEP(e, sizeof(*e));
+		if (d)
+			KEEP(d, sizeof(*d));
+		/* (counts as kept: put back first, they say how many follow) */
+		locations = d ? d->starting_locations.count : 0;
+		positions = e->firing_positions.count;
+		for (k = 0; k < locations; k++)
+			KEEP(TAG_BLOCK_GET_ELEMENT(&d->starting_locations, k, struct actor_starting_location), sizeof(struct actor_starting_location));
+		for (k = 0; k < positions; k++)
+			KEEP(TAG_BLOCK_GET_ELEMENT(&e->firing_positions, k, struct firing_position_definition), sizeof(struct firing_position_definition));
+	}
+#undef KEEP
+	return at;
 }
 
 /* (the engine has saved the game) the scripts' state kept with it */
@@ -4298,6 +4347,17 @@ static void checkpoint_take(void)
 	memcpy(h3s.checkpoint.scripts, h3s.scripts, sizeof(*h3s.scripts) * (size_t)h3s.script_count);
 	if (h3s.global_count)
 		memcpy(h3s.checkpoint.globals, h3s.globals, sizeof(*h3s.globals) * (size_t)h3s.global_count);
+	if (!(getenv("HALO_H3_CHECKPOINT_ENCOUNTERS") && !atoi(getenv("HALO_H3_CHECKPOINT_ENCOUNTERS"))))
+	{
+		unsigned long size = encounters_keep(NULL, FALSE, 0);
+
+		h3s.checkpoint.encounters = size ? malloc(size) : NULL;
+		if (h3s.checkpoint.encounters)
+		{
+			h3s.checkpoint.encounters_size = size;
+			encounters_keep(h3s.checkpoint.encounters, FALSE, size);
+		}
+	}
 	/* (a mission of no squads - 130_epilogue -: none to keep) */
 	if (h3s.squad_count)
 		memcpy(h3s.checkpoint.squads, h3s.squads, sizeof(*h3s.squads) * (size_t)h3s.squad_count);
@@ -4329,12 +4389,25 @@ static boolean checkpoint_restore(void)
 	memcpy(h3s.scripts, h3s.checkpoint.scripts, sizeof(*h3s.scripts) * (size_t)h3s.script_count);
 	if (h3s.global_count)
 		memcpy(h3s.globals, h3s.checkpoint.globals, sizeof(*h3s.globals) * (size_t)h3s.global_count);
-	for (i = 0; i < h3s.squad_count; i++)
+	/* (round 6: with the encounters' tag data kept, the squads' as they
+	were too - their encounters, lent or not, those the actors the engine
+	put back are in; without it, as before: the encounters they have now) */
 	{
-		short encounter = h3s.squads[i].encounter;
+		/* (each encounter's and squad's definition put back first: their
+		counts, as kept, say how many places follow) */
+		boolean tags = h3s.checkpoint.encounters &&
+			encounters_keep(h3s.checkpoint.encounters, TRUE, h3s.checkpoint.encounters_size) == h3s.checkpoint.encounters_size;
 
-		h3s.squads[i] = h3s.checkpoint.squads[i];
-		h3s.squads[i].encounter = encounter;
+		for (i = 0; i < h3s.squad_count; i++)
+		{
+			short encounter = h3s.squads[i].encounter;
+
+			h3s.squads[i] = h3s.checkpoint.squads[i];
+			if (!tags)
+				h3s.squads[i].encounter = encounter;
+		}
+		if (tags)
+			run_event("revert", "the encounters' tag data as it was (%lu bytes)", h3s.checkpoint.encounters_size);
 	}
 	h3s.zone_set = h3s.checkpoint.zone_set;
 	h3s.clock = h3s.checkpoint.clock;
