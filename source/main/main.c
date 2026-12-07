@@ -7377,7 +7377,11 @@ static void main_test_h2run_update(
 		h2_run_log("harness", "end: won");
 		exit(EXIT_SUCCESS);
 	}
-	if (!game_in_progress() || main_globals.main_menu_scenario_loaded || !h2_run_level())
+	/* (Halo 2's own main menu - mainmenu.map, a Halo 2 level to h2_run_level
+	- is not a level played: counted as the first, the level the front end
+	then started was "the next level" and the harness ended the game as it
+	loaded, the silent death of round 6 - no crash) */
+	if (!game_in_progress() || main_globals.main_menu_scenario_loaded || !h2_run_level() || halo2_mode_menu_scene())
 		return;
 	now = game_time_get();
 	if (generation != main_test_maps_loaded)
