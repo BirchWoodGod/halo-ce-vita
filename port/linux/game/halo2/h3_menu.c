@@ -379,6 +379,40 @@ static char const *const h3m_missions[] =
 	"005_intro", "010_jungle", "020_base", "030_outskirts", "040_voi", "050_floodvoi", "070_waste", "100_citadel", "110_hc",
 	"120_halo", "130_epilogue",
 };
+/* (round 11) the Forge lobby's START FORGE as the multiplayer branch's Halo 3 Forge, where the build has it. forge.c's
+functions are the same on both branches (declared here as forge.h has them); what tells the builds apart is forge.c's
+table of maps: the multiplayer branch's lists Halo 3's levels (levels\multi\guardian\guardian ...), this branch's the
+Xbox's alone - so here no map's path is the chosen level's and nothing changes. (A weak reference to that branch's
+forge_map_is_halo3 was tried first: tools/linux_link_check.py refuses a weak reference no object defines) */
+short forge_map_count(void);
+char const *forge_map_path(short map_index);
+boolean forge_game_start(short map_index, char const *variant_file, char *why, int why_size);
+
+static boolean h3m_forge_start(char const *level)
+{
+	char why[160];
+	short map_index;
+
+	if (getenv("HALO_H3_MENU_FORGE") && !atoi(getenv("HALO_H3_MENU_FORGE")))
+		return FALSE;
+	for (map_index = 0; map_index < forge_map_count(); map_index++)
+	{
+		char const *path = forge_map_path(map_index);
+
+		if (!path || _stricmp(path, level))
+			continue;
+		why[0] = 0;
+		if (forge_game_start(map_index, NULL, why, sizeof(why)))
+		{
+			platform_log("h3 menu: forge: %s started as Halo 3's Forge", level);
+			return TRUE;
+		}
+		platform_log("h3 menu: forge: %s did not start as Forge (%s)", level, why[0] ? why : "no reason given");
+		return FALSE;
+	}
+	return FALSE;
+}
+
 static char const *const h3m_maps[] =
 {
 	"construct", "riverworld", "deadlock", "guardian", "isolation", "salvation", "shrine", "snowbound", "zanzibar", "chill", "cyberdyne",
@@ -5781,6 +5815,12 @@ static boolean accept(void)
 			Halo 3 level it has no objects' palette nor budget. START FORGE starts the map as a
 			local game - free for all slayer, the map's own objects -: no editor, a STAND-IN) */
 			snprintf(level, sizeof(level), "levels\\multi\\%s\\%s", h3m_maps[h3m.map], h3m_maps[h3m.map]);
+			/* (round 11: Halo 3's Forge is made on the multiplayer branch (forge.c's forge_halo3.inc: the map's own
+			palette and budget). Built with it - its table of maps has the level - START FORGE starts the chosen map as
+			its Forge game, forge_game_start; else, or if the game does not start, the local game as before.
+			HALO_H3_MENU_FORGE=0: the local game) */
+			if (h3m_forge_start(level))
+				break;
 			platform_log("h3 menu: forge: %s - Forge's editor is not in Halo 3 mode: the map started as a local game", level);
 			game_set_game_variant_from_name("slayer");
 			main_set_map_name(level);
