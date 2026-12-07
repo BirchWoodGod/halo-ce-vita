@@ -187,6 +187,7 @@ void h3_frame_render(void)
 	struct halo_h3_frame_parameters parameters;
 	struct h3_frame_level const *f = &frame_level;
 	float measured[2] = { 0.0f, 0.0f }, bake_stops, least, most, visr_on[4], visr_color[4];
+	boolean fixed_by_tag;
 	boolean on;
 	int i, k;
 
@@ -252,8 +253,20 @@ void h3_frame_render(void)
 			f->sky_inscatter ? " (the sky its inscatter)" : "", frame_state.bloom ? "on" : "off", frame_state.tone ? "on" : "off",
 			frame_state.stops_set ? "fixed" : frame_state.automatic ? "automatic" : "the level's");
 	}
+	/* (a camera fx whose exposure flags lack "auto-adjust target" (bit 2) is shown at its own stops:
+	every level's has it (0x14), the main menu's does not (0x10, 0 stops) - its exposure was metered
+	here like a level's. HALO_H3_FRAME_AUTO_ALWAYS=1: as before) */
+	fixed_by_tag = f->exposure_flags != 0 && !(f->exposure_flags & 4) && !setting_on("HALO_H3_FRAME_AUTO_ALWAYS", FALSE);
 	if (frame_state.stops_set)
 		frame_state.stops = frame_state.stops_fixed;
+	else if (fixed_by_tag)
+	{
+		/* (HALO_H3_FIXED_EXPOSURE_LIFT, 1.2 stops: a STAND-IN for this build's menu scene's light - its
+		sky and plain as made here are about 2.3 times under the 360's direct captures once the effect
+		and the encode are the 360's: the lobby's sky 14 22 48 against the capture's 27 40 73, the main
+		menu's 9 14 37 against 22 33 62. With it: 31 44 82 and 23 36 78) */
+		frame_state.stops = f->exposure_stops + setting_float("HALO_H3_FIXED_EXPOSURE_LIFT", 1.2f);
+	}
 	else if (!frame_state.automatic)
 		frame_state.stops = bake_stops;
 
@@ -285,18 +298,19 @@ void h3_frame_render(void)
 		for (k = 0; k < 3; k++)
 		{
 			parameters.screen_effect[1 + k] = frame_screen_effect[k];
-			/* (the filter's gain: the menu's filter (0.067 0.106 0.271) as it is left the scene about
-			1.45 times darker (encoded) than a 360 shows it - its sky 18 25 46 here, 18 29 57 to 30 44 77
-			on the references' captures; Halo 3 meters its exposure after the effect, this pass
-			before. HALO_H3_SCREEN_EFFECT_GAIN (1: the filter alone): a STAND-IN fitted to those captures.
-			Settled at 1.3 against the two best: the 360's own main menu capture (its sky 18 28 55 to
-			24 35 67, its ground 26 39 67) and the custom games lobby's (sky 26 41 73, ground 26 38
-			70). At 2, as it was, this scene measured 32 43 73 and 47 63 99 on the main menu, 33 44
-			76 and 36 48 81 in the lobby - a quarter brighter than both; the brighter captures it had
-			been set by are video thumbnails, far more saturated than either) */
-			parameters.screen_filter[k] = frame_screen_effect[3 + k] * setting_float("HALO_H3_SCREEN_EFFECT_GAIN", 1.3f);
+			/* (the filter as the tag has it. HALO_H3_SCREEN_EFFECT_GAIN, 1: rounds 5 to 7 worked the
+			effect after the tone curve and fitted a gain of 1.3 to captures; the pass now works it
+			where the 360's final_composite does - d3d8_gl.c's composite - and takes none) */
+			parameters.screen_filter[k] = frame_screen_effect[3 + k] * setting_float("HALO_H3_SCREEN_EFFECT_GAIN", 1.0f);
 			parameters.screen_floor[k] = frame_screen_effect[6 + k];
 		}
+	}
+	if (parameters.screen_effect[0] > 0.0f)
+	{
+		/* (the effect's gamma, the power final_composite raises the filtered color's mean to: the tag's
+		"gamma reduce" over its "gamma enhance" - which of the two darkens is a STAND-IN, the game's
+		code makes the constant; the menu's 0.1 reduce -> 1.1, the dark parts darker) */
+		parameters.screen_filter[3] = (1.0f + frame_screen_effect[1]) / (1.0f + frame_screen_effect[2]);
 	}
 	parameters.level = f->level;
 	parameters.sky = f->sky;
@@ -351,6 +365,17 @@ void h3_frame_render(void)
 	parameters.tone[2] = 0.0f;
 	parameters.tone[3] = frame_state.tone ? -0.15f : 0.0f;
 	parameters.display_power = frame_state.display_power;
+	/* (under a screen effect - the front end - the frame is encoded as the Xbox 360 does, by its four
+	lines (the disc's custom_gamma_correct's literals): under 1/16 of white the 360's picture is
+	darker than sRGB's, and the menu's filtered red and green are all there - the 360's captures of
+	the lobby's sky hold red : green as the filter's own 1 : 1.58 encoded, 26 : 41, where sRGB
+	gives 1 : 1.23. HALO_H3_DISPLAY_360: 0 never, 1 under a screen effect (default), 2 always) */
+	{
+		int piecewise = (int)setting_float("HALO_H3_DISPLAY_360", 1.0f);
+
+		if (frame_state.display_power == 0.0f && (piecewise == 2 || (piecewise == 1 && parameters.screen_effect[0] > 0.0f)))
+			parameters.display_power = -1.0f;
+	}
 	parameters.meter_center = frame_state.meter_center;
 	parameters.debug = frame_state.debug;
 	memcpy(parameters.visr, visr_on, sizeof(parameters.visr));
@@ -375,7 +400,7 @@ void h3_frame_render(void)
 			wanted = least;
 		if (wanted > most)
 			wanted = most;
-		if (frame_state.automatic && !frame_state.stops_set && measured[1] > -15.0f)
+		if (frame_state.automatic && !fixed_by_tag && !frame_state.stops_set && measured[1] > -15.0f)
 		{
 			if (frame_state.instant)
 				frame_state.stops = wanted;

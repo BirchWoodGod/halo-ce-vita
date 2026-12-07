@@ -9074,16 +9074,26 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"	if (debug == 2) c = bloom; else if (debug == 0 || debug == 3) c += bloom;\n"
 		"	if (debug == 0 || debug == 2 || debug == 3)\n"
 		"	{\n"
-		"		c = min(max(c, vec3(0.0)), tone.xxx);\n"
-		"		c = ((c * tone.w + tone.z) * c + tone.y) * c;\n"
-		"		c = max(c, vec3(0.0));\n"
+		/* (a screen effect, in the order of the 360's own final_composite pixel shader - its
+		microcode on the disc: the frame and its bloom, a color matrix (c229..c231: the
+		effect's saturation, filter and floor as one matrix), then the color times
+		pow(l, gamma) / l of its mean l = dot(color, 0.333) (c232), and only then the
+		clamp at white and the tone curve's cubic. Before, the effect was worked after the
+		tone curve with the gamma a power per channel, and needed a gain) */
 		"		if (screen_effect.x > 0.0)\n"
 		"		{\n"
 		"			c = mix(c, vec3(dot(c, vec3(0.299, 0.587, 0.114))), screen_effect.y);\n"
-		"			c = max(c * screen_filter.rgb - screen_floor.rgb, vec3(0.0));\n"
-		"			c = pow(c, vec3((1.0 + screen_effect.z) / (1.0 + screen_effect.w)));\n"
+		"			c = c * screen_filter.rgb - screen_floor.rgb;\n"
+		"			float l = dot(c, vec3(0.333));\n"
+		"			if (screen_filter.a > 0.0 && l > 0.000001) c *= pow(l, screen_filter.a) / l;\n"
 		"		}\n"
-		"		if (display.x > 0.0) c = pow(c, vec3(display.x));\n"
+		"		c = min(max(c, vec3(0.0)), tone.xxx);\n"
+		"		c = ((c * tone.w + tone.z) * c + tone.y) * c;\n"
+		"		c = max(c, vec3(0.0));\n"
+		/* (display.x < 0: the Xbox 360's own piecewise encode - the four lines of the disc's
+		custom_gamma_correct shader's literals -, darker than sRGB under 1/16 of white) */
+		"		if (display.x < 0.0) c = min(min(c * 4.01176, c * 2.00588 + 0.12451), min(c * 1.00294 + 0.24951, c * 0.501471 + 0.500245));\n"
+		"		else if (display.x > 0.0) c = pow(c, vec3(display.x));\n"
 		"		else c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));\n"
 		/* (the encoded picture dithered by a triangular half step of the 8-bit
 		screen: a smooth sky - the main menu's - showed its steps as bands) */
