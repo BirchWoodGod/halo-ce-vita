@@ -31,9 +31,9 @@ enum
 	/* the menu part's version (h2_level.h): 19 the pause menu with all of
 	Halo 2's fonts (was the builder's 275); a stale menu file is made again
 	alone when its level loads */
-	H2_MENU_FILE_VERSION = 20,   /* (20: the lobby's text places, h2_menu_file_screen lobby) */
+	H2_MENU_FILE_VERSION = 21,   /* (20: the lobby's text places, h2_menu_file_screen lobby; 21: units) */
 	H2_MENU_MAXIMUM_BITMAPS = 512,
-	H2_MENU_MAXIMUM_TEXTS = 96,
+	H2_MENU_MAXIMUM_TEXTS = 320,
 	H2_MENU_MAXIMUM_ITEMS = 32,
 	H2_MENU_MAXIMUM_FONTS = 8,
 	H2_MENU_MAXIMUM_ANIMATIONS = 8,
@@ -120,6 +120,10 @@ enum
 	H2_MENU_SCREEN_RESTORE_VIDEO,
 	H2_MENU_SCREEN_RESTORE_AUDIO,
 	H2_MENU_SCREEN_ABOUT,
+	/* (menu round 1, the Xbox's own: Automatic Look Centering's popup, and
+	APPEARANCE) */
+	H2_MENU_SCREEN_AUTO_CENTER,
+	H2_MENU_SCREEN_APPEARANCE,
 	H2_MENU_SCREENS,
 	/* (the owner of the game shell's background - its frame and its
 	scrolling bands -, drawn under every screen but the main menu) */
@@ -151,7 +155,7 @@ struct h2_menu_file_bitmap
 	short bias;                 /* render depth bias */
 	short animation;            /* Halo 2's animation index (the file's motions; NONE none) */
 	short unused2;
-	short unused;               /* (an item's picture - a multiplayer map's -: its item's index and one; 0 none) */
+	short unused;               /* (an item's picture - a multiplayer map's -, or a pane's of a screen of many: its item's index and one; 0 none) */
 	float scale[2];             /* render scale (0: 1) */
 	float wraps[2];             /* texture wraps a second */
 	unsigned short width, height;               /* the image's */
@@ -169,7 +173,7 @@ struct h2_menu_file_text
 	short bias;
 	short description;          /* (a screen's) TRUE: it shows the focused item's description */
 	short animation;            /* Halo 2's animation index (the file's motions; NONE none) */
-	short unused;
+	short pane;                 /* (a screen's of many panes: its pane's index and one, shown while that item is focused; 0 always) */
 	char words[H2_MENU_DESCRIPTION];   /* its string ("" none) */
 };
 
@@ -196,6 +200,7 @@ struct h2_menu_file_animation
 {
 	long period;                /* milliseconds */
 	float alpha[2];             /* first and last keyframes' */
+	float x[2], y[2];           /* (and their offsets, in the skin's units: a focused item's step aside) */
 };
 
 /* an element's animations as its screen opens and closes - Halo 2's
@@ -251,7 +256,8 @@ struct h2_menu_file_screen
 	0xC, its rows' step 0x14 - the pregame lobby's party): the file's skin
 	(NONE none) */
 	short player_skin, player_x, player_y, player_step;
-	short tab_count, tab_unused;
+	short tab_count;
+	short panes;                /* (its panes, one a focused item - the Xbox's -; 0 or 1: its first alone) */
 	struct h2_menu_file_tab
 	{
 		short bounds[4];        /* top, left, bottom, right */
@@ -301,6 +307,9 @@ struct h2_menu_file
 	struct h2_menu_file_font fonts[H2_MENU_MAXIMUM_FONTS];
 	long key_count;
 	struct h2_menu_file_key keys[H2_MENU_MAXIMUM_KEYS];
+	/* (its map source's menu units, h2_map_source.h: 2 the Xbox's own
+	640x480 screens - laid out as the Xbox lays them, h2_menu.c -, 1 MCC's) */
+	long units;
 };
 
 /* ---------- prototypes/H2_MENU_MAKE.C (HALO_H2_MENU_AT_LOAD) */
