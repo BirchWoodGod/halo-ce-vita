@@ -422,6 +422,10 @@ short debug_input_target = 0;
 real player_look_yaw_rate[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS] = {0};
 real player_look_pitch_rate[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS] = {0};
 boolean controls_enable_crouch = FALSE;
+/* (port: a game mode's say over the crouch button - Halo 3 mode's "toggle crouch" setting, h3_menu.c -,
+given the local player and whether the button is held, answering whether the unit crouches; NULL,
+as on every other build: the button itself) */
+boolean (*player_control_crouch_filter)(short local_player_index, boolean held) = NULL;
 boolean controls_enable_doubled_spin = FALSE;
 boolean controls_swap_doubled_spin_state = FALSE;
 /* The native builds read input once a frame and draw several frames per
@@ -1540,7 +1544,9 @@ static void get_local_player_input_blob(
 						SET_FLAG(
 							input->unit_control_flags,
 							_unit_control_crouch_modifier_bit,
-							effective_buttons[_button_crouch]);
+							player_control_crouch_filter ?
+								player_control_crouch_filter(local_player_index, effective_buttons[_button_crouch]!=0) :
+								effective_buttons[_button_crouch]);
 					}
 				}
 

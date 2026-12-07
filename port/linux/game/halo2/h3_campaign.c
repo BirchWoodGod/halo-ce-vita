@@ -1871,6 +1871,9 @@ boolean h3_cinematic_skip(void)
 /* (the HUD) the cinematic's subtitle now, NULL none */
 char const *h3_cinematic_subtitle(void)
 {
+	/* (the display settings' SUBTITLES - h3_menu.c -: none when disabled) */
+	if (!h3_menu_subtitles_shown())
+		return NULL;
 	return h3cin.playing != NONE && h3cin.subtitle[0] && h3s.clock < h3cin.subtitle_until ? h3cin.subtitle : NULL;
 }
 

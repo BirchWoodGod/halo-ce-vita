@@ -40,6 +40,7 @@ HALO_H3_FONT=0: this engine's interface font instead.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 #include "h3_font.h"
 
@@ -47,6 +48,7 @@ HALO_H3_FONT=0: this engine's interface font instead.
 
 boolean h3_font_ready(void) { return FALSE; }
 void h3_font_discard(void) {}
+void h3_font_transform(float const *matrix) { (void)matrix; }
 float h3_font_measure(short font_id, wchar_t const *text, long count) { (void)font_id; (void)text; (void)count; return 0.0f; }
 short h3_font_ascent(short font_id) { (void)font_id; return 0; }
 short h3_font_descent(short font_id) { (void)font_id; return 0; }
@@ -228,6 +230,7 @@ static void font_build(unsigned char const *file, unsigned long size, long font_
 {
 	long b, count = 0, k, x = 1, y = 1, row = 0, height;
 	unsigned char *bgra, *alpha;
+	boolean linear = !getenv("HALO_H3_MENU_LINEAR") || atoi(getenv("HALO_H3_MENU_LINEAR")) != 0;
 
 	/* (the characters: counted, then placed in rows of the atlas's width) */
 	for (b = 0; b < blocks; b++)
@@ -334,6 +337,11 @@ static void font_build(unsigned char const *file, unsigned long size, long font_
 					is tinted -; the private ones, the controller's buttons, in their colours) */
 					if (g->character < 0xE000)
 						p[0] = p[1] = p[2] = 255;
+					/* (Halo 3 blends text in linear light: over a dark ground a
+					letter's edge at coverage a shows sqrt a of its colour -
+					h3_menu.c's ui_linear. HALO_H3_MENU_LINEAR=0: as before) */
+					if (linear)
+						p[3] = (unsigned char)(255.0f * sqrtf(p[3] / 255.0f) + 0.5f);
 				}
 			}
 		}
@@ -501,6 +509,18 @@ float h3_font_measure(short font_id, wchar_t const *text, long count)
 	return width;
 }
 
+/* (a transform of the view's pixels for the texts drawn next - x' = m0 x + m1 y + m2, y' = m3 x +
+m4 y + m5 -, NULL none: a text widget's scale and rotation animations) */
+static boolean h3f_transformed;
+static float h3f_matrix[6];
+
+void h3_font_transform(float const *matrix)
+{
+	h3f_transformed = matrix != NULL;
+	if (matrix)
+		memcpy(h3f_matrix, matrix, sizeof(h3f_matrix));
+}
+
 /* count characters of text from the pen (x, baseline), in pixels of the view, scale
 pixels a font pixel; FALSE without the font */
 boolean h3_font_draw(short font_id, wchar_t const *text, long count, float x, float baseline, float scale, pixel32 color, short blend)
@@ -530,8 +550,8 @@ boolean h3_font_draw(short font_id, wchar_t const *text, long count, float x, fl
 			{
 				/* (a button's picture in its own colours: only the text's alpha) */
 				vertices[v].color = text[k] >= 0xE000 ? (color | 0x00FFFFFFUL) : color;
-				vertices[v].position.x = xs[v];
-				vertices[v].position.y = ys[v];
+				vertices[v].position.x = h3f_transformed ? h3f_matrix[0] * xs[v] + h3f_matrix[1] * ys[v] + h3f_matrix[2] : xs[v];
+				vertices[v].position.y = h3f_transformed ? h3f_matrix[3] * xs[v] + h3f_matrix[4] * ys[v] + h3f_matrix[5] : ys[v];
 				vertices[v].texture_coordinates.x = v == 1 || v == 2 ? u1 : u0;
 				vertices[v].texture_coordinates.y = v >= 2 ? v1 : v0;
 			}

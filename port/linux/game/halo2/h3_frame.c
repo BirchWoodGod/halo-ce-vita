@@ -75,6 +75,13 @@ boolean h3_level_direct_loaded(void);
 void (*halo_h3_frame_pass)(struct halo_h3_frame_parameters const *parameters, float measured[2]);
 void (*halo_h3_frame_float)(int on);
 void (*halo_h3_frame_effects_mark)(void);
+/* (round 12; d3d8_gl.c sets it: the frame's colour as it stands, copied for the next pass) */
+void (*halo_h3_frame_keep)(void);
+/* (the renderer's anisotropy when the player chose none: d3d8_gl.c; h3_level.c sets it) */
+int halo_anisotropy_default;
+/* (d3d8_gl.c reads it: the depth the main menu's effect quads are drawn and tested at -
+h3_menu_effects.inc sets it around them; under 0: none) */
+float halo_h3_screen_quad_depth = -1.0f;
 
 static struct h3_frame_level frame_level;
 
@@ -166,6 +173,8 @@ static double frame_seconds(void)
 }
 
 static int frame_visr;
+static int frame_screen_effect_on;
+static float frame_screen_effect[9];
 
 void h3_frame_effects_begin(void)
 {
@@ -182,6 +191,116 @@ void h3_frame_visr_set(int on)
 	frame_visr = on;
 }
 
+static float frame_sky_ground[4];
+
+/* (round 11) the last frame's pass: its level's atmosphere and its sky_ground, as they were handed over */
+static struct
+{
+	boolean valid;
+	struct halo_h3_frame_atmosphere level;
+	float sky_ground[4];
+	int sky_inscatter;
+	float exposure;
+} frame_last;
+
+/* what the pass's atmosphere over the sky's pixels under the horizon (its sky_ground branch) leaves of
+the frame's light along a ray from the eye: the sum the pass's scatter() makes, on the last frame's
+parameters; 1 1 1 where the pass draws none (over the horizon, the branch off). The main menu's
+lightning and digging beams (h3_menu_effects.inc) are drawn into the frame before the pass and stand
+BEFORE that haze - the plain it lies on is behind them, and their render methods' fog is off -: they
+scale their light by 1 over this. Whoever changes the pass's sky_ground branch (d3d8_gl.c) changes
+this with it */
+void h3_frame_sky_ground_extinction(float const *eye, float const *ray, float *extinction)
+{
+	struct halo_h3_frame_atmosphere const *a = &frame_last.level;
+	float length = sqrtf(ray[0] * ray[0] + ray[1] * ray[1] + ray[2] * ray[2]), down, reach, distance, view_height, scene_height, difference, dp, dm;
+	float rayleigh_height = a->rayleigh_height > 0.0f ? a->rayleigh_height : 1.0f, mie_height = a->mie_height > 0.0f ? a->mie_height : 1.0f;
+	float most = a->maximum_thickness > 0.0f ? a->maximum_thickness : 100000.0f;
+	int c;
+
+	extinction[0] = extinction[1] = extinction[2] = 1.0f;
+	if (!frame_last.valid || frame_last.sky_ground[0] <= 0.0f || frame_last.sky_inscatter || length < 0.0001f || ray[2] >= 0.0f)
+		return;
+	down = ray[2] / length;
+	reach = (eye[2] - frame_last.sky_ground[1]) / (-down > 0.0001f ? -down : 0.0001f);
+	reach = reach < most ? reach : most;
+	distance = reach + a->distance_bias;
+	distance = distance < 0.0f ? 0.0f : distance > most ? most : distance;
+	view_height = eye[2] - a->sea_level;
+	view_height = view_height > 0.0f ? view_height : 0.0f;
+	scene_height = eye[2] + down * reach - a->sea_level;
+	scene_height = scene_height > 0.0f ? scene_height : 0.0f;
+	difference = view_height - scene_height;
+	if (difference * difference > 0.001f)
+	{
+		dp = -(expf(-view_height / mie_height) - expf(-scene_height / mie_height)) * distance * mie_height / difference;
+		dm = -(expf(-view_height / rayleigh_height) - expf(-scene_height / rayleigh_height)) * distance * rayleigh_height / difference;
+	}
+	else
+	{
+		dp = expf(-view_height / mie_height) * distance;
+		dm = expf(-view_height / rayleigh_height) * distance;
+	}
+	for (c = 0; c < 3; c++)
+		extinction[c] = expf(-(a->rayleigh[c] * dm + a->mie[c] * dp));
+}
+
+/* (whether the last frame's pass drew that atmosphere, and the exposure it showed the frame at) */
+boolean h3_frame_sky_ground_on(void)
+{
+	return frame_last.valid && frame_last.sky_ground[0] > 0.0f && !frame_last.sky_inscatter;
+}
+
+float h3_frame_shown_exposure(void)
+{
+	return frame_last.valid ? frame_last.exposure : 1.0f;
+}
+
+/* (round 12) the frame kept as it stands, before the main menu's lightning and digging beams are added to
+it (h3_menu_scene.c): this frame's pass then takes what was added since out of its haze over the plain - the
+effects stand before that haze - and adds it after, still before the exposure, the bloom, the tone curve
+and the screen effect. TRUE: kept, the pass will do so (the renderer has the copy and the haze is on) */
+static boolean frame_kept;
+
+boolean h3_frame_keep_before_effects(void)
+{
+	frame_kept = FALSE;
+	if (!halo_h3_frame_keep || !h3_frame_sky_ground_on())
+		return FALSE;
+	halo_h3_frame_keep();
+	frame_kept = TRUE;
+	return TRUE;
+}
+
+void h3_frame_sky_ground_set(int on, float height, float scale)
+{
+	frame_sky_ground[0] = on ? 1.0f : 0.0f;
+	frame_sky_ground[1] = height;
+	frame_sky_ground[2] = scale;
+}
+
+static int frame_brightness = 2;
+
+static unsigned long frame_scene_generation = 0xFFFFFFFFUL;
+static boolean frame_scene_lit;
+
+boolean h3_frame_scene_lit(void)
+{
+	return frame_scene_lit && frame_scene_generation == halo_map_generation;
+}
+
+void h3_frame_brightness_set(int level)
+{
+	frame_brightness = level < 0 ? 0 : level > 4 ? 4 : level;
+}
+
+void h3_frame_screen_effect_set(float const *values)
+{
+	frame_screen_effect_on = values != NULL;
+	if (values)
+		memcpy(frame_screen_effect, values, sizeof(frame_screen_effect));
+}
+
 void h3_frame_render(void)
 {
 	static long scenario_index = NONE;
@@ -189,9 +308,24 @@ void h3_frame_render(void)
 	struct halo_h3_frame_parameters parameters;
 	struct h3_frame_level const *f = &frame_level;
 	float measured[2] = { 0.0f, 0.0f }, bake_stops, least, most, visr_on[4], visr_color[4];
+	boolean fixed_by_tag;
 	boolean on;
 	int i, k;
 
+	/* (the main menu's lobby characters, lit per pixel: h3_menu_characters.c - into the frame as the
+	scene's models are drawn, before the pass; with or without the pass) */
+	{
+		void h3_menu_characters_draw(void);
+
+		h3_menu_characters_draw();
+	}
+	/* (the main menu's lightning and digging beams, from their effect tags: h3_menu_scene.c - their
+	light into the frame's, before the pass exposes, blooms and tone-maps it) */
+	{
+		void h3_menu_scene_effects_draw(void);
+
+		h3_menu_scene_effects_draw();
+	}
 	if (!halo_h3_frame_pass || !halo_h3_frame_float)
 		return;
 	if (scenario_index != global_scenario_index)
@@ -203,6 +337,17 @@ void h3_frame_render(void)
 	}
 	on = level && h3_frame_enabled() && f->valid && h3_level_direct_loaded();
 	halo_h3_frame_float(on);
+	/* (HALO_H3_FRAME_LOG=1: why a frame is or is not passed, when that changes) */
+	if (getenv("HALO_H3_FRAME_LOG"))
+	{
+		static int was = -1;
+		int now = (on ? 1 : 0) | (rasterizer_distortion_available() ? 2 : 0) | (main_get_window_count() > 1 ? 4 : 0) | (render.frustum.projection_valid ? 8 : 0) |
+			(level ? 16 : 0) | (f->valid ? 32 : 0) | (h3_level_direct_loaded() ? 64 : 0);
+
+		if (now != was)
+			platform_log("h3 frame: state %d (1 on, 2 the frame's copy there, 4 more windows, 8 a projection, 16 a Halo 3 level, 32 its values, 64 loaded) at %.2f s", now, frame_seconds());
+		was = now;
+	}
 	if (!on)
 		return;
 	/* (one window into the frame: not a mirror, nor split screens yet) */
@@ -255,8 +400,28 @@ void h3_frame_render(void)
 			f->sky_inscatter ? " (the sky its inscatter)" : "", frame_state.bloom ? "on" : "off", frame_state.tone ? "on" : "off",
 			frame_state.stops_set ? "fixed" : frame_state.automatic ? "automatic" : "the level's");
 	}
+	/* (a camera fx whose exposure flags lack "auto-adjust target" (bit 2) is shown at its own stops:
+	every level's has it (0x14), the main menu's does not (0x10, 0 stops) - its exposure was metered
+	here like a level's. HALO_H3_FRAME_AUTO_ALWAYS=1: as before) */
+	fixed_by_tag = f->exposure_flags != 0 && !(f->exposure_flags & 4) && !setting_on("HALO_H3_FRAME_AUTO_ALWAYS", FALSE);
 	if (frame_state.stops_set)
 		frame_state.stops = frame_state.stops_fixed;
+	else if (fixed_by_tag)
+	{
+		/* (HALO_H3_FIXED_EXPOSURE_LIFT, 1.2 stops: a STAND-IN for this build's menu scene's light - its
+		sky and plain as made here are about 2.3 times under the 360's direct captures once the effect
+		and the encode are the 360's: the lobby's sky 14 22 48 against the capture's 27 40 73, the main
+		menu's 9 14 37 against 22 33 62. With it: 31 44 82 and 23 36 78) */
+		/* (round 10: the lift was one of five stand-ins for the menu's light - see h3_level.c's menu_sun_of. The
+		menu's scene as it is made (its dim lightmap, its sky layers, its haze: 0.03..0.05 of white at 0 stops)
+		comes out the captures' at 3 stops over the tag's 0 - the TOP of this camera fx's own range, 0..3 - with
+		no other factor. So a camera fx that does not auto-adjust is shown at its range's most where that is a
+		lobby's kind of range (the menu's 3; not globals\default's -6..6, lifted 1.2 as before). How the 360 gets
+		there is not read from the tag: this build's own meter would stop at 0.24 stops on the same frame
+		(HALO_H3_FRAME_AUTO_ALWAYS=1). HALO_H3_FIXED_EXPOSURE_LIFT=stops over the tag's: tests) */
+		frame_state.stops = f->exposure_stops + (getenv("HALO_H3_FIXED_EXPOSURE_LIFT") ? setting_float("HALO_H3_FIXED_EXPOSURE_LIFT", 1.2f) :
+			f->exposure_maximum > f->exposure_stops && f->exposure_maximum <= 4.0f ? f->exposure_maximum - f->exposure_stops : 1.2f);
+	}
 	else if (!frame_state.automatic)
 		frame_state.stops = bake_stops;
 
@@ -282,6 +447,55 @@ void h3_frame_render(void)
 	}
 	parameters.z_near = render.camera.z_near;
 	parameters.z_far = render.camera.z_far;
+	if (frame_screen_effect_on && setting_on("HALO_H3_SCREEN_EFFECT", TRUE))
+	{
+		parameters.screen_effect[0] = 1.0f;
+		for (k = 0; k < 3; k++)
+		{
+			parameters.screen_effect[1 + k] = frame_screen_effect[k];
+			/* (the filter as the tag has it. HALO_H3_SCREEN_EFFECT_GAIN, 1: rounds 5 to 7 worked the
+			effect after the tone curve and fitted a gain of 1.3 to captures; the pass now works it
+			where the 360's final_composite does - d3d8_gl.c's composite - and takes none) */
+			parameters.screen_filter[k] = frame_screen_effect[3 + k] * setting_float("HALO_H3_SCREEN_EFFECT_GAIN", 1.0f);
+			parameters.screen_floor[k] = frame_screen_effect[6 + k];
+		}
+	}
+	if (parameters.screen_effect[0] > 0.0f)
+	{
+		/* (the effect's gamma, the power final_composite raises the filtered color's mean to: the tag's
+		"gamma reduce" over its "gamma enhance" - which of the two darkens is a STAND-IN, the game's
+		code makes the constant; the menu's 0.1 reduce -> 1.1, the dark parts darker) */
+		/* (round 11: "gamma reduce" LOWERS the power - (1 + enhance) / (1 + reduce), the menu's 1 / 1.1: the dim
+		filtered picture lifted, not sunk. With the screen's power below, the direct captures' levels come out at
+		the menu's own exposure with no gain: the main menu's sky 22 33 63 against MobyGames' 24 34 64, the
+		lobby's 32 45 84 against Halopedia's 31 44 79 (round 11's sim.py, on round 10's stills). The other way
+		round - round 8's 1.1 - they are 13 20 42 and 21 31 60. HALO_H3_SCREEN_EFFECT_GAMMA=power: tests) */
+		parameters.screen_filter[3] = getenv("HALO_H3_SCREEN_EFFECT_GAMMA") ? setting_float("HALO_H3_SCREEN_EFFECT_GAMMA", 1.0f) :
+			(1.0f + frame_screen_effect[2]) / (1.0f + frame_screen_effect[1]);
+		/* (round 11, the screen's power under a screen effect: MEASURED from the two direct 360 captures, not
+		read from the game. Decoded as a screen shows them, both hold the scene's colour in ONE ratio at every
+		brightness - MobyGames' main menu 1 : 1.83 : 6.0, Halopedia's custom games lobby 1 : 1.85 : 5.7 - and
+		that ratio is the filter's own (0.067 0.106 0.271 = 1 : 1.58 : 4.04) to the power 1.3 (1.58^1.3 = 1.81,
+		4.04^1.3 = 6.1): the filtered colour reaches the screen to that power, a channel each. Rounds 8-10
+		encoded it by the 360's four lines instead, which bend at 1/16 of white: on an sRGB screen the dark
+		parts came out more saturated than the captures (0.75 against 0.62) and the bright parts paler (0.50
+		against 0.57), grey-white at the top. Now the composite raises its colour to the power and encodes it
+		as sRGB. What on the 360 makes the power (its screen's ramp over the four-line encode?) is not known.
+		The two YouTube thumbnails hold the filter's ratio to the power 2.2 and are several times brighter,
+		interface and all: another rendition, not matched. HALO_H3_SCREEN_POWER=p (0: round 10's encode)) */
+		parameters.screen_effect[2] = setting_float("HALO_H3_SCREEN_POWER", 1.3f);
+		parameters.screen_effect[3] = 0.0f;
+	}
+	/* (the player's SCREEN BRIGHTNESS, five steps about normal: the encoded picture to a power -
+	1.3, 1.15, none, 0.87, 0.77. The 360 changes its display's gamma by the setting (its
+	custom_gamma_correct shader takes a scale and a power); the steps' sizes are a STAND-IN.
+	HALO_H3_BRIGHTNESS=n: that step, whatever the profile says) */
+	{
+		static float const powers[5] = { 1.3f, 1.15f, 0.0f, 0.87f, 0.77f };
+		int level = getenv("HALO_H3_BRIGHTNESS") ? atoi(getenv("HALO_H3_BRIGHTNESS")) : frame_brightness;
+
+		parameters.screen_floor[3] = powers[level < 0 ? 0 : level > 4 ? 4 : level];
+	}
 	parameters.level = f->level;
 	parameters.sky = f->sky;
 	/* (the atmosphere of the cluster the eye is in, as Halo 3's frame is
@@ -322,6 +536,12 @@ void h3_frame_render(void)
 	if (!frame_state.atmosphere)
 		parameters.level.on = FALSE;
 	parameters.sky_inscatter = frame_state.atmosphere && f->sky_inscatter && f->sky.on;
+	memcpy(parameters.sky_ground, frame_sky_ground, sizeof(parameters.sky_ground));
+	if (!frame_state.atmosphere || !parameters.level.on)
+		parameters.sky_ground[0] = 0.0f;
+	/* (round 12: the frame was kept before the menu's effects - see h3_frame_keep_before_effects) */
+	parameters.sky_ground[3] = frame_kept ? 1.0f : 0.0f;
+	frame_kept = FALSE;
 	parameters.bake_exposure = f->bake_exposure > 0.0f ? f->bake_exposure : 1.0f;
 	parameters.sky_bake_exposure = f->sky_bake_exposure > 0.0f ? f->sky_bake_exposure : parameters.bake_exposure;
 	parameters.exposure = exp2f(frame_state.stops);
@@ -353,11 +573,44 @@ void h3_frame_render(void)
 	parameters.tone[2] = 0.0f;
 	parameters.tone[3] = frame_state.tone ? -0.15f : 0.0f;
 	parameters.display_power = frame_state.display_power;
+	/* (under a screen effect - the front end - the frame is encoded as the Xbox 360 does, by its four
+	lines (the disc's custom_gamma_correct's literals): under 1/16 of white the 360's picture is
+	darker than sRGB's, and the menu's filtered red and green are all there - the 360's captures of
+	the lobby's sky hold red : green as the filter's own 1 : 1.58 encoded, 26 : 41, where sRGB
+	gives 1 : 1.23. HALO_H3_DISPLAY_360: 0 never, 1 under a screen effect (default), 2 always) */
+	{
+		int piecewise = (int)setting_float("HALO_H3_DISPLAY_360", 1.0f);
+
+		if (frame_state.display_power == 0.0f && (piecewise == 2 || (piecewise == 1 && parameters.screen_effect[0] > 0.0f && parameters.screen_effect[2] <= 0.0f)))
+			parameters.display_power = -1.0f;
+	}
 	parameters.meter_center = frame_state.meter_center;
 	parameters.debug = frame_state.debug;
 	memcpy(parameters.visr, visr_on, sizeof(parameters.visr));
 	memcpy(parameters.visr_color, visr_color, sizeof(parameters.visr_color));
+	frame_last.valid = TRUE;
+	frame_last.level = parameters.level;
+	frame_last.sky_inscatter = parameters.sky_inscatter;
+	frame_last.exposure = parameters.exposure;
+	memcpy(frame_last.sky_ground, parameters.sky_ground, sizeof(frame_last.sky_ground));
 	halo_h3_frame_pass(&parameters, measured);
+	/* (round 9: whether the level's scene has been in the frame - the meter read light: a level's first
+	frames are drawn before its scene is, black; the front end waits for it with its interface) */
+	if (frame_scene_generation != halo_map_generation)
+	{
+		frame_scene_generation = halo_map_generation;
+		frame_scene_lit = FALSE;
+	}
+	if (measured[0] > -12.0f)
+		frame_scene_lit = TRUE;
+	if (getenv("HALO_H3_FRAME_LOG"))
+	{
+		static int count;
+
+		if (count < 400 && count++ % 20 == 0)
+			platform_log("h3 frame: pass %d at %.2f s: metered %.2f %.2f, stops %.2f, effect %.0f, camera %.1f %.1f %.1f, cluster %ld", count, frame_seconds(), measured[0], measured[1],
+				frame_state.stops, parameters.screen_effect[0], render.camera.position.x, render.camera.position.y, render.camera.position.z, (long)render.cluster_index);
+	}
 
 	/* the exposure for the next frame: the meter's reading (anti-bloom:
 	the log of the mean instead of the mean log) as the scene's own - less
@@ -377,7 +630,7 @@ void h3_frame_render(void)
 			wanted = least;
 		if (wanted > most)
 			wanted = most;
-		if (frame_state.automatic && !frame_state.stops_set && measured[1] > -15.0f)
+		if (frame_state.automatic && !fixed_by_tag && !frame_state.stops_set && measured[1] > -15.0f)
 		{
 			if (frame_state.instant)
 				frame_state.stops = wanted;

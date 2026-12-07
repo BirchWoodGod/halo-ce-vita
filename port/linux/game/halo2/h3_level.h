@@ -150,6 +150,20 @@ read) the range of the tag cache a made level's BSP already lies in - served
 from there when the loader reads it -: FALSE if none */
 boolean h3_level_direct_in_place_range(unsigned char **first, unsigned char **end);
 
+/* the main menu's sky explosions (fx_explosion_*: their channels flash by functions of time the
+make cannot play): how many maps flash, each one's bitmap tag path, and its texels at a time - its
+format's bytes with their mips (the caller frees) -, FALSE when unchanged since last made */
+/* (h3_menu_scene.c) the main menu's storm's model as made: a part's vertices at rest (the model's
+space, before its scale) and each one's node - its rings turn each at its own rate. The model is
+the level's model'th, the part its part'th */
+void h3_menu_scene_storm_part(long model, long part, float scale, long vertex_count, float const *rest, unsigned char const *nodes);
+/* (an object of the main menu's scene held at a marker of its sky: its name, its place, its axes - forward, left, up) */
+void h3_menu_scene_held(char const *name, float const *position, float const *basis);
+long h3_level_menu_flash_count(void);
+char const *h3_level_menu_flash_path(long index);
+boolean h3_level_menu_flash_bytes(long index, float seconds, boolean force, unsigned char **bytes, unsigned long *size,
+	unsigned long *width, unsigned long *height, unsigned short *format, float *brightest);
+
 /* (h3vita) the level's image codecs, for the maps h3_spartan.c makes of a
 Halo 3 model's (the sandbox's weapons, vehicles and arms): an RGBA image
 with power-of-two sides encoded with its mips - DXT5 if any texel is not
@@ -167,5 +181,89 @@ Xbox window's part, the C heap's, the largest free range ("h3 memory: when:");
 HALO_H3_MEMORY_LOG=0 off, =2 with the largest mappings */
 void h3_memory_report(char const *when);
 void h3_memory_figures(unsigned long *mapped_kb, unsigned long *largest_free_kb, unsigned long *heap_in_use_kb);
+/* the main menu's lobby characters' idles (h3_menu_characters.c): h3_level.c hands over each
+posed character's model (the level's h3\instances\model N), its idle's frames - each node's
+way from rest (frame_count x node_count x 7: a move, then a turn i j k w) and its place in the
+model's space -, each made part's vertices before the pose with their four nodes and weights
+(NULL: a part not posed), and what is held at a marker of it; the front end plays the idle
+on the model's vertices while the character's lobby is open (scene: the main menu's row) */
+void h3_menu_characters_reset(void);
+long h3_menu_character_new(char const *name, long model, float scale, long node_count, long frame_count, float const *skins, float const *posed);
+/* (round 9: a character's second idle - the appearance panes' card's -, its frames as the first's) */
+void h3_menu_character_card_pose(long character, long frame_count, float const *skins, float const *posed);
+void h3_menu_character_part(long character, long vertex_count, float const *rest, unsigned char const *nodes, unsigned char const *weights,
+	int region, int permutation);
+/* (a player's character's armour choices, as its model stores them: species 0 the Spartan, 1 the
+Elite; region 0 helmet, 1 left shoulder, 2 right shoulder, 3 chest; the first told is the default) */
+void h3_menu_character_permutation(long species, int region, short stored, char const *name);
+void h3_menu_character_drop(long character);
+void h3_menu_character_held(char const *holder, int node, float const *own, float const *holder_position, float const *holder_axes,
+	float holder_scale, float const *first_position);
+void h3_menu_characters_update(unsigned long milliseconds, short scene);
+/* the lobbies' lights (the scenario's light placements; set: 1 the custom games lobby's, 2 the
+campaign's, 3 the appearance screen's, 4 another's): h3_level.c hands them over, h3_object_light.c
+asks for the one an object stands in - the nearest of sets 1 to 3 within reach; travel: the
+way its light goes */
+/* the player's armour maps (the custom games lobby's Spartan's and Elite's), made again in other
+colours: their tags' paths in the level, and one's bytes as the level's own map's */
+long h3_level_menu_armor_count(void);
+char const *h3_level_menu_armor_path(long index);
+boolean h3_level_menu_armor_bytes(long index, unsigned long primary, unsigned long secondary, unsigned char **bytes, unsigned long *size,
+	unsigned long *width, unsigned long *height, unsigned short *format);
+struct h3_menu_appearance;
+/* (the armour's emblem likewise; the emblems the sheet holds - a foreground's or a background's index) */
+long h3_level_menu_emblem_count(void);
+boolean h3_level_menu_emblem_bytes(struct h3_menu_appearance const *look, unsigned char **bytes, unsigned long *size, unsigned long *width,
+	unsigned long *height, unsigned short *format);
+void h3_menu_character_lights_reset(void);
+void h3_menu_character_light_add(short set, float const position[3], float const travel[3]);
+short h3_menu_character_light_at(float x, float y, float z, float travel[3]);
+
+/* the player's look as the settings' appearance screens choose it (h3_menu.c keeps it, with the
+profile) and the lobby characters wear it (h3_menu_characters.c / h3_level.c): the front end
+calls h3_menu_appearance_set when it is read or changed - the custom games lobby's Spartan and
+Elite (and what the appearance screen shows) take it at once. Colours 0xRRGGBB; an emblem image
+is an index into the emblem sheets; a permutation is an index into the region's list (0: base).
+Regions: 0 helmet, 1 left shoulder, 2 right shoulder, 3 chest/body. */
+struct h3_menu_appearance
+{
+	long species; /* 0 Spartan, 1 Elite */
+	unsigned long primary, secondary, detail;
+	long emblem_foreground, emblem_background;
+	long emblem_toggle; /* nonzero: the foreground's second layer off */
+	unsigned long emblem_primary, emblem_secondary, emblem_background_colour;
+	long permutations[2][4]; /* [species][region] */
+};
+void h3_menu_appearance_set(struct h3_menu_appearance const *appearance);
+long h3_menu_appearance_permutation_count(long species, long region);
+char const *h3_menu_appearance_permutation_name(long species, long region, long index);
+
+/* the appearance panes' card's 3D character (h3_menu_characters.c). The front end calls it ONCE a
+frame while it draws an appearance pane (the appearance pane and its ARMOR / COLORS / EMBLEM
+sub-screens), after the card's field and frame are drawn and before the card's 2D emblem, with
+the card's picture rectangle - inside its frame, above its lower band - in the pixels the
+interface's quads are drawn in (x right, y down, from the 3D view's viewport's corner), and the
+species shown (0 Spartan, 1 Elite). It draws the rectangle's backdrop and the player's character
+of that species in the look last set (h3_menu_appearance_set), in true colours (after the frame's
+screen effect), and leaves the render state as the interface's next quad sets it. It draws
+nothing when the characters are not lit per pixel (HALO_H3_MENU_PIXEL_LIGHT=0, the Vita) or
+HALO_H3_MENU_CARD=0: the card stays as the interface drew it. */
+void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long species);
+/* (round 9: the card's backdrop picture - the appearance scene's matte, made a texture by h3_menu.c -, how much of the
+texture is the picture across and down, and the picture's width over its height; NULL: a gradient) */
+struct bitmap_data;
+void h3_menu_appearance_card_matte(struct bitmap_data *bitmap, float across, float down, float aspect);
+/* (h3_frame.c, before Halo 3's frame pass) the open lobby's characters drawn into the frame's light */
+void h3_menu_characters_draw(void);
+
+/* the campaign tells the front end a mission is under way (its name as in levels\solo: "030_outskirts";
+the difficulty 0..3): kept with Halo 3's profile, the main menu then shows RESUME SOLO GAME, which
+starts that mission at that difficulty. Call it when a mission starts or a checkpoint is taken. */
+void h3_menu_campaign_saved(char const *mission, short difficulty);
+/* the front end's settings as the game takes them (h3_menu.c; the profile's file is read when first
+asked): whether subtitles are shown (SUBTITLES: automatic and enabled yes - this mode showed them
+always -, disabled no), and whether the crouch button toggles (CROUCH BEHAVIOR: toggle) */
+boolean h3_menu_subtitles_shown(void);
+boolean h3_menu_crouch_toggles(void);
 
 #endif

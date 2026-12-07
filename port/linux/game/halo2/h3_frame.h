@@ -42,6 +42,17 @@ struct halo_h3_frame_parameters
 	environment's) */
 	float visr[4];                  /* on, radius */
 	float visr_color[4];
+	/* (an area screen effect, sefc, applied to the finished frame - the
+	main menu's "ui" effect over its lobbies: on, desaturation, gamma
+	reduce, gamma enhance; its color filter (multiplied) and floor
+	(subtracted)) */
+	float screen_effect[4];
+	float screen_filter[4];
+	float screen_floor[4];
+	/* (the main menu, round 10: its sky's pixels under the horizon are a plain far below the camera that this
+	engine draws as sky, without depth - the level's atmosphere is drawn over them as far as a level plane:
+	on, the plane's height, the inscatter's scale) */
+	float sky_ground[4];
 };
 
 /* the pass; measured: the frame's weighted mean log2 intensity and log2 of
@@ -50,6 +61,8 @@ extern void (*halo_h3_frame_pass)(struct halo_h3_frame_parameters const *paramet
 /* the frame's target holds more than white (a float target) while a Halo 3
 level's frame pass is on: its sun-lit surfaces past 1 are the bloom's */
 extern void (*halo_h3_frame_float)(int on);
+/* (round 12: the frame's colour copied as it stands; the pass's sky_ground[3] says to read it) */
+extern void (*halo_h3_frame_keep)(void);
 
 /* (render.c, after the frame's 3D and before its interface) */
 void h3_frame_render(void);
@@ -101,6 +114,24 @@ struct h3_frame_level
 };
 /* (ODST) VISR on or off - the HUD sets it from the player's flashlight */
 void h3_frame_visr_set(int on);
+/* (h3_menu.c: the atmosphere over the sky's pixels under the horizon, to a plane at that height - see sky_ground) */
+void h3_frame_sky_ground_set(int on, float height, float scale);
+/* (h3_menu_effects.inc: what that atmosphere leaves of a sky pixel's light along a ray from the eye, as the last frame's pass drew it) */
+void h3_frame_sky_ground_extinction(float const *eye, float const *ray, float *extinction);
+boolean h3_frame_sky_ground_on(void);
+/* (round 12, h3_menu_scene.c: the frame kept before the menu's effects are added; this frame's pass keeps what is added
+after it out of that haze. FALSE: not kept - no renderer for it, or no haze) */
+boolean h3_frame_keep_before_effects(void);
+float h3_frame_shown_exposure(void);
+/* a screen effect on the frame (h3_menu.c: the main menu's lobbies), NULL
+none: desaturation, gamma reduce, gamma enhance, then the filter's and the
+floor's red green blue */
+void h3_frame_screen_effect_set(float const *values);
+/* (the display settings' SCREEN BRIGHTNESS, h3_menu.c: 0 lowest .. 4 highest, 2 normal - the finished
+frame's encoded picture to a power) */
+void h3_frame_brightness_set(int level);
+/* (round 9: whether this level's scene has been in the frame yet - the pass's meter has read light) */
+boolean h3_frame_scene_lit(void);
 
 struct h3_frame_level *h3_frame_level(void);
 

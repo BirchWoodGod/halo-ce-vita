@@ -182,7 +182,7 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 	char const *source = NULL;
 	boolean order_3 = TRUE;
 	long i, nearest[2] = { NONE, NONE };
-	float nearest_distance[2] = { 1e30f, 1e30f }, scenery_nearest = 1e30f;
+	float nearest_distance[2] = { 1e30f, 1e30f }, scenery_nearest = 1e30f, menu_gain = 1.0f;
 	int k, s;
 
 	if (on < 0)
@@ -194,6 +194,103 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 		gain = env_value("HALO_H3_OBJECT_LIGHT_GAIN", 1.0f);
 		test_on = getenv("HALO_H3_OBJECT_LIGHT_TEST") != NULL;
 		test = env_value("HALO_H3_OBJECT_LIGHT_TEST", 1.0f);
+	}
+	/* (the main menu's scene: an object in one of its lobbies' lights - h3_menu.c reads the
+	scenario's light placements - is lit by that light too; the level has no probes) */
+	if (on && !test_on)
+	{
+		boolean h3_menu_object_light(real_point3d const *position, real_vector3d *direction, float *light, float *ambient);
+		boolean h3_menu_scene(void);
+		short h3_menu_character_light_at(float x, float y, float z, float travel[3]);
+		real_vector3d direction;
+		float light, ambient;
+
+		object = object_get(object_index);
+		/* (round 8: with the characters lit per pixel - h3_menu_characters.c, the default - this
+		lights only what the pass does not draw: the plasma rifles and pistol they hold; the
+		light's way is its placement's up axis now, h3_level.c) */
+		/* (a lobby's characters and what they hold - round 7: lit by their lobby's light as the
+		scenario places it, by its direction alone (h3_menu_characters.c keeps the placements; the
+		campaign's cone as read does not reach its Chief, its direction is a key light on him
+		from the camera's side; the custom games' comes from behind its Spartans, a rim): the
+		first distant light the lobby's (HALO_H3_MENU_KEY, 0.5 - the custom games' rim
+		HALO_H3_MENU_KEY_RIM, 0.9), the second the storm sky's from overhead (HALO_H3_MENU_SKY_LIGHT,
+		0.85), the ambient HALO_H3_MENU_FILL (0.2) - STAND-INS for the lights' strengths in Halo
+		3's units and for its light probes, fitted to the 360's custom games lobby capture; the
+		armour's highlights are its reflection cube's (h3_level.c). HALO_H3_MENU_LIGHTS=0 or 2:
+		as before) */
+		if (h3_menu_scene() && !(getenv("HALO_H3_MENU_LIGHTS") && atoi(getenv("HALO_H3_MENU_LIGHTS")) != 1))
+		{
+			static float key = -1.0f, key_rim, sky, fill, sign;
+			float travel[3];
+			short set = h3_menu_character_light_at(object->object.bounding_sphere_center.x, object->object.bounding_sphere_center.y,
+				object->object.bounding_sphere_center.z, travel);
+
+			if (key < 0.0f)
+			{
+				key = env_value("HALO_H3_MENU_KEY", 0.5f);
+				key_rim = env_value("HALO_H3_MENU_KEY_RIM", 0.9f);
+				sky = env_value("HALO_H3_MENU_SKY_LIGHT", 0.85f);
+				fill = env_value("HALO_H3_MENU_FILL", 0.2f);
+				sign = env_value("HALO_H3_MENU_LIGHT_SIGN", 1.0f);
+			}
+			if (set)
+			{
+				float strength = set == 1 ? key_rim : key;
+
+				lighting->ambient_color.red = lighting->ambient_color.green = lighting->ambient_color.blue = fill;
+				lighting->distant_light_count = 2;
+				lighting->distant_lights[0].direction.i = sign * travel[0];
+				lighting->distant_lights[0].direction.j = sign * travel[1];
+				lighting->distant_lights[0].direction.k = sign * travel[2];
+				lighting->distant_lights[1].direction.i = lighting->distant_lights[1].direction.j = 0.0f;
+				lighting->distant_lights[1].direction.k = -sign;
+				for (k = 0; k < 3; k++)
+				{
+					lighting->distant_lights[0].color.n[k] = strength;
+					lighting->distant_lights[1].color.n[k] = sky;
+				}
+				lighting->point_light_count = 0;
+				lighting->reflection_tint_color.alpha = lighting->reflection_tint_color.red = lighting->reflection_tint_color.green =
+					lighting->reflection_tint_color.blue = 1.0f;
+				if (log_on)
+					platform_log("h3 object light: %s at %.2f %.2f %.2f: lobby light set %d, travelling %.2f %.2f %.2f",
+						tag_get_name(object->definition_index), object->object.position.x, object->object.position.y, object->object.position.z,
+						(int)set, travel[0], travel[1], travel[2]);
+				return TRUE;
+			}
+		}
+		if (h3_menu_object_light(&object->object.bounding_sphere_center, &direction, &light, &ambient))
+		{
+			/* (over the light this engine gave it - the ground's under it. The lobby's light
+			itself - the custom games' shines from behind its Spartans towards the camera, their
+			rim on the 360 - is given as the second distant light only with HALO_H3_MENU_LIGHTS=2:
+			tried, it made them darker here (it takes the place of a light the engine had found,
+			and the posed meshes keep their rest normals). By default an object in a lobby's light
+			gets a fill instead: its ambient no less than HALO_H3_MENU_LIGHT_AMBIENT - a STAND-IN
+			for the light Halo 3 gives them, fitted to the reference lobby's Spartans, which
+			stood near black against the storm) */
+			for (k = 0; k < 3; k++)
+				if (lighting->ambient_color.n[k] < ambient)
+					lighting->ambient_color.n[k] = ambient;
+			if (getenv("HALO_H3_MENU_LIGHTS") && atoi(getenv("HALO_H3_MENU_LIGHTS")) == 2)
+			{
+				if (lighting->distant_light_count < 1)
+				{
+					lighting->distant_lights[0].color.red = lighting->distant_lights[0].color.green = lighting->distant_lights[0].color.blue = 0.0f;
+					lighting->distant_lights[0].direction = direction;
+				}
+				lighting->distant_light_count = 2;
+				for (k = 0; k < 3; k++)
+					lighting->distant_lights[1].color.n[k] = PIN(light, 0.0f, 1.0f);
+				lighting->distant_lights[1].direction = direction;
+			}
+			if (log_on)
+				platform_log("h3 object light: %s at %.2f %.2f %.2f: a lobby's light %.2f from %.2f %.2f %.2f, ambient %.2f",
+					tag_get_name(object->definition_index), object->object.position.x, object->object.position.y, object->object.position.z,
+					light, direction.i, direction.j, direction.k, ambient);
+			return TRUE;
+		}
 	}
 	if (!on || !globals.ready)
 		return FALSE;
@@ -286,6 +383,36 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 			source = "air probes";
 		}
 	}
+	/* (round 11, the main menu's objects - the wreck, the tether's debris, the rocks, the spire: its level has
+	no probes and its objects found no lightprobe under them (most stand outside the level's leaves), so each
+	fell to this engine's own light for an object with none - bright all round: a pale wreck against the storm
+	where the 360 shows it the darkest thing in the picture, and rocks glowing on the ground. The menu's fake
+	lightmap is ONE light for the whole level: an object with no other source takes it, at its own normals -
+	lit from the low light's side, dark behind. HALO_H3_MENU_OBJECT_PROBE=0: as before) */
+	if (!source)
+	{
+		boolean h3_menu_scene(void);
+		static int menu_probe = -1;
+
+		if (menu_probe < 0)
+			menu_probe = !(getenv("HALO_H3_MENU_OBJECT_PROBE") && !atoi(getenv("HALO_H3_MENU_OBJECT_PROBE")));
+		if (menu_probe && h3_menu_scene() && h3_level_lightprobe_at(0.5f, 0.5f, sh, intensity) && sh[0][0] + sh[0][1] + sh[0][2] > 1e-5f)
+		{
+			order_3 = FALSE;
+			source = "the menu's fake lightmap";
+			/* (a STAND-IN: drawn at half - a quarter of the light. Under ONE known light (HALO_H3_OBJECT_LIGHT_TEST)
+			the menu's wreck (albedo 0.14) is drawn 9 times the road beside it (albedo about 0.07 with its detail):
+			4.5 times more than their albedos say - why this level's objects come out so against its fake lightmap's
+			ground is not found (the levels with real lightmaps were measured right). The 360's captures all show
+			the wreck darker than the ground. HALO_H3_MENU_OBJECT_GAIN: the drawn light's scale, 1 none) */
+			/* (round 12: 1 - the stand-in is gone. What it was fitted against was not an object: the tether's wreck
+			is level geometry in instances, each piece one colour of the fake lightmap - level ground's - whichever
+			way it faced, and this gain never reached it. The wreck's albedo is 0.42 against the terrain's 0.20
+			(their maps are linear, curve 3), so lit as flat ground it stood twice the ground; it is lit by its
+			normals now (h3_level.c, menu_normal_light) and the objects here keep the light as it is) */
+			menu_gain = env_value("HALO_H3_MENU_OBJECT_GAIN", 1.0f);
+		}
+	}
 	if (!source)
 		return FALSE;
 	/* the directions fitted: the dominant light's, behind it, four square to it */
@@ -324,7 +451,7 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 		else
 			order_2_dominant_light(sh, d, intensity, n, light);
 		for (k = 0; k < 3; k++)
-			drawn[s][k] = light[k] > 0.0f ? sqrtf(light[k] * globals.exposure) * gain : 0.0f;
+			drawn[s][k] = light[k] > 0.0f ? sqrtf(light[k] * globals.exposure) * gain * menu_gain : 0.0f;
 	}
 	lighting->distant_light_count = 2;
 	for (k = 0; k < 3; k++)

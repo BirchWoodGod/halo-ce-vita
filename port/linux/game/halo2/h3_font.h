@@ -16,6 +16,7 @@ short h3_font_ascent(short font_id);
 short h3_font_descent(short font_id);
 float h3_font_measure(short font_id, wchar_t const *text, long count);
 boolean h3_font_draw(short font_id, wchar_t const *text, long count, float x, float baseline, float scale, pixel32 color, short blend);
+void h3_font_transform(float const *matrix);
 void h3_font_discard(void);
 
 #endif
