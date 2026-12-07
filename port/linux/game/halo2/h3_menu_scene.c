@@ -563,6 +563,14 @@ static void graph_read(struct h3_cache *cache, char const *graph)
 							text, (int)frames, node_count, (int)sets[0], mover->places[k][0][0], mover->places[k][0][1], mover->places[k][0][2],
 							mover->places[k][frames / 2][0], mover->places[k][frames / 2][1], mover->places[k][frames / 2][2],
 							mover->places[k][frames - 1][0], mover->places[k][frames - 1][1], mover->places[k][frames - 1][2]);
+						/* (HALO_H3_MENU_SCENE_LOG=2: every frame's root, for working a still out offline) */
+						if (getenv("HALO_H3_MENU_SCENE_LOG") && atoi(getenv("HALO_H3_MENU_SCENE_LOG")) >= 2 && !mover->with_camera)
+						{
+							for (f = 0; f < frames; f++)
+								platform_log("h3 menu scene: %s root %d: %.1f %.1f %.1f turn %.4f %.4f %.4f %.4f", text, (int)f, mover->places[k][f][0],
+									mover->places[k][f][1], mover->places[k][f][2], mover->places[k][f][3], mover->places[k][f][4], mover->places[k][f][5],
+									mover->places[k][f][6]);
+						}
 					}
 				}
 			}
@@ -702,21 +710,38 @@ static void movers_update(unsigned long now)
 		}
 		else
 		{
-			/* (the cruisers' loop: 61 frames a circle of 1500..1750 units - at 30 a second two seconds a
-			turn. The script's own speeds: "object_set_custom_animation_speed cruiser1 0.009" and
-			"scenery_animation_start_at_frame_loop cruiser2 030vb_excavation cinematic_cov_cruiser1
-			<frame>", "object_set_custom_animation_speed cruiser2 0.01" - about 220 and 200 seconds
-			a turn (0.005 for both was a guess before). HALO_H3_MENU_CRUISER_SPEED: a scale of them
-			(1). The second cruiser starts HALO_H3_MENU_CRUISER_FRAME (20) frames on - a STAND-IN:
-			the script's start frame is an expression not read) */
-			static float speed = -1.0f, offset;
+			/* (the cruisers' loop: 61 frames a circle of 1500..1750 units. The scenario's script starts
+			them as the level starts (its startup script "mainmenu" wakes "sc_bridge_cruiser"):
+			"scenery_animation_start_loop cruiser1 030vb_excavation cinematic_cov_cruiser",
+			"object_set_custom_animation_speed cruiser1 0.009", "scenery_animation_start_at_frame_loop
+			cruiser2 030vb_excavation cinematic_cov_cruiser1 (random_range 35 40)",
+			"object_set_custom_animation_speed cruiser2 0.01" - the first from its frame 0, the second
+			from a random one of its frames 35..39 (random_range's top taken as not reached: the
+			engine's rule for it is not read here), 0.27 and 0.3 frames a second: about 220 and 200
+			seconds a turn. Round 6-10's second cruiser started 20 frames on, a stand-in.
+			HALO_H3_MENU_CRUISER_FRAME=n: the second's start frame (tests; a still's);
+			HALO_H3_MENU_CRUISER_TIME=s: how long they have flown (a still's: the level's own clock
+			otherwise); HALO_H3_MENU_CRUISER_SPEED: a scale of the script's speeds, 1) */
+			static float speed = -1.0f, offset, flown;
+			static unsigned long offset_started;
+			static boolean offset_set;
 
 			if (speed < 0.0f)
 			{
 				speed = getenv("HALO_H3_MENU_CRUISER_SPEED") ? (float)atof(getenv("HALO_H3_MENU_CRUISER_SPEED")) : 1.0f;
-				offset = getenv("HALO_H3_MENU_CRUISER_FRAME") ? (float)atof(getenv("HALO_H3_MENU_CRUISER_FRAME")) : 20.0f;
+				flown = getenv("HALO_H3_MENU_CRUISER_TIME") ? (float)atof(getenv("HALO_H3_MENU_CRUISER_TIME")) : -1.0f;
 			}
-			frame_real = fmodf((float)(now - h3s.started) * 0.03f * speed * (m & 1 ? 0.01f : 0.009f) + (m & 1 ? offset : 0.0f), (float)(mover->frames[which] - 1));
+			if (!offset_set || offset_started != h3s.started)
+			{
+				/* (a level's start: the script's random start frame once) */
+				offset_set = TRUE;
+				offset_started = h3s.started;
+				offset = getenv("HALO_H3_MENU_CRUISER_FRAME") ? (float)atof(getenv("HALO_H3_MENU_CRUISER_FRAME")) : (float)(35 + (long)(system_milliseconds() % 5));
+				platform_log("h3 menu scene: the second cruiser starts at its frame %.0f (the script's random_range 35 40%s)", offset,
+					getenv("HALO_H3_MENU_CRUISER_FRAME") ? ": set by HALO_H3_MENU_CRUISER_FRAME" : "");
+			}
+			frame_real = fmodf((flown >= 0.0f ? flown * 1000.0f : (float)(now - h3s.started)) * 0.03f * speed * (m & 1 ? 0.01f : 0.009f) + (m & 1 ? offset : 0.0f),
+				(float)(mover->frames[which] - 1));
 		}
 		fxm_mover_frame[m] = frame_real;
 		frame = (long)frame_real;
@@ -1340,7 +1365,8 @@ void h3_menu_scene_effects_draw(void)
 		h3s_sky.storm.x = 500.0f, h3s_sky.storm.y = -49.7f, h3s_sky.storm.z = -122.2f;
 		h3s_sky.storm_known = TRUE;
 	}
-	fxm_draw(system_milliseconds(), h3s_draw_lightning != 0, h3s_draw_beam != 0, &fxm.frame_lightning, &fxm.frame_beam);
+	fxm.frame_ms = system_milliseconds();
+	fxm_draw(fxm.frame_ms, h3s_draw_lightning != 0, h3s_draw_beam != 0, &fxm.frame_lightning, &fxm.frame_beam);
 	fxm.frame_drew = TRUE;
 }
 
@@ -1375,7 +1401,20 @@ void h3_menu_scene_draw(void)
 	}
 	/* (the effects from their tags: drawn already this frame, into its light - else here) */
 	if (fxm.frame_drew)
+	{
 		tags_lightning = fxm.frame_lightning, tags_beam = fxm.frame_beam;
+		/* (round 11: what the pass's haze over the plain took of their light, again - the same moment: nothing moves,
+		nothing new is emitted) */
+		if (fxm.before_haze && h3_frame_sky_ground_on())
+		{
+			boolean again_lightning, again_beam;
+
+			fxm.over_haze = TRUE;
+			fxm.shown_exposure = h3_frame_shown_exposure();
+			fxm_draw(fxm.frame_ms, tags_lightning, tags_beam, &again_lightning, &again_beam);
+			fxm.over_haze = FALSE;
+		}
+	}
 	else if (!fxm.hooked)
 		fxm_draw(now, lightning != 0, beam != 0, &tags_lightning, &tags_beam);
 	else

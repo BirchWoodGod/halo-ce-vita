@@ -105,6 +105,10 @@ struct h3_frame_level
 void h3_frame_visr_set(int on);
 /* (h3_menu.c: the atmosphere over the sky's pixels under the horizon, to a plane at that height - see sky_ground) */
 void h3_frame_sky_ground_set(int on, float height, float scale);
+/* (h3_menu_effects.inc: what that atmosphere leaves of a sky pixel's light along a ray from the eye, as the last frame's pass drew it) */
+void h3_frame_sky_ground_extinction(float const *eye, float const *ray, float *extinction);
+boolean h3_frame_sky_ground_on(void);
+float h3_frame_shown_exposure(void);
 /* a screen effect on the frame (h3_menu.c: the main menu's lobbies), NULL
 none: desaturation, gamma reduce, gamma enhance, then the filter's and the
 floor's red green blue */

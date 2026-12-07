@@ -73,9 +73,20 @@ add_src_times_srcalpha, and smaller copies of each: these textures have no mipma
   beam's intensity of 10 is its bloom, not a number here. HALO_H3_MENU_FX_FRAME=0, or that call not
   made: over the finished frame instead (h3_menu_scene_draw, where the stand-ins are), the colour
   times its intensity as the screen's own.
-- NOT in the world's depth either way (screen quads have none): only what is near (80 units:
-  sky_hidden) hides them, so a bolt's foot behind the plain's far rim shows, and a beam is cut at
-  its target, where the tag's length would take it into the ground.
+- In the frame's depth when drawn into the frame (round 11): a screen quad has no depth of its own,
+  so each is drawn at ONE depth - its particle's middle's, a beam piece's nearer end's (fxm_depth,
+  by the frame's projection) - and tested against the scene's, not written: the renderer does that
+  while halo_h3_screen_quad_depth is set (d3d8_gl.c, apply_raster_state; under 0, as everywhere
+  else, nothing changes). The cliff, the wreck and the lobbies' characters hide them pixel by pixel;
+  the sky's far objects (the storm, the plain, the cruisers) are drawn without depth, so what is
+  past the far clip is drawn at 1, before them all - a bolt's foot behind the plain's far rim
+  still shows, and a beam is cut at its target, where the tag's length would take it into the
+  ground. HALO_H3_MENU_FX_DEPTH=0: no depth - only what is near (80 units of the level's
+  collision: sky_hidden) hides them, whole.
+- Before the plain's haze (round 11): the frame's pass draws the level's atmosphere over the sky's
+  pixels under the horizon and takes nearly all the light there, the effects' too; what it took of
+  theirs is drawn again over the finished frame (fxm_light, fxm.over_haze). HALO_H3_MENU_FX_HAZE=1:
+  not, as round 10.
 
 Inferences, stated: an attached effect starts again when its last event is over (the tags' loop
 start is none for the beam); an event's emitters emit for its duration; a particle's size is
@@ -97,7 +108,9 @@ none (as before). HALO_H3_MENU_LIGHTNING_HOLD=n (stills): the lightning's event 
 marker's bolt) and each cruiser's dig held at HALO_H3_MENU_FX_HOLD_AGE (0.5) of their length - the
 bolt's noise then at its most; the dig's particles go on. HALO_H3_MENU_FX_GAIN,
 HALO_H3_MENU_FX_BEAM_GAIN, HALO_H3_MENU_FX_PARTICLE_GAIN: their light scaled (1).
-HALO_H3_MENU_FX_CENTER (1; -1, 0): the centre offset's way. HALO_H3_MENU_FX_DUMP=folder: the sheets as made (.ppm). HALO_H3_MENU_SCENE_LOG=1: what is read,
+HALO_H3_MENU_FX_CENTER (1; -1, 0): the centre offset's way. Round 11: HALO_H3_MENU_FX_DEPTH=0 (not in
+the frame's depth), HALO_H3_MENU_FX_HAZE=1 (under the plain's haze), HALO_H3_MENU_FX_COLOR_LIGHT=0 (a
+colour its light's root, round 10's), HALO_H3_MENU_FX_BEAM_SIZE (2: a beam's width in thicknesses). HALO_H3_MENU_FX_DUMP=folder: the sheets as made (.ppm). HALO_H3_MENU_SCENE_LOG=1: what is read,
 each marker's place, each bolt and each dig as it starts.
 */
 
@@ -237,7 +250,12 @@ static struct
 	over the finished frame; which of the two effects this frame's pass drew) */
 	boolean hooked, in_frame, frame_drew, frame_lightning, frame_beam;
 	float made_exposure;
-	float before, gain, beam_gain, particle_gain, hold_age;
+	float before, gain, beam_gain, particle_gain, hold_age, beam_side;
+	/* (drawn in the frame's depth: fxm_depth; what the pass's haze over the plain took of their light drawn again
+	over the finished frame: fxm_light - on, that draw now, the frame's exposure, the frame draw's moment) */
+	boolean depth, before_haze, over_haze, color_light;
+	float shown_exposure;
+	unsigned long frame_ms;
 	short hold;
 	long drawn_particles, drawn_beams;
 } fxm;
@@ -1265,21 +1283,74 @@ static void fxm_emit(struct fxm_instance *instance, short e, short s, float now,
 
 /* a colour's light of a strength as the frame takes it. Into the frame's light (before the pass):
 this engine's frame holds the square root of Halo 3's light made at the level's exposure
-(h3_frame.c), and a tag's colour there is itself - so the colour times the root of its strength
-and of that exposure; the pass squares it, exposes it, blooms it and tone-maps it with the scene.
-Over the finished frame: the colour times its strength, the screen's own */
-static void fxm_light(float const *color, float strength, float *rgb)
+(h3_frame.c) - so the root of the colour, of its strength and of that exposure; the pass squares
+it, exposes it, blooms it and tone-maps it with the scene. Over the finished frame
+(HALO_H3_MENU_FX_FRAME=0): the colour times its strength, the screen's own. at: where in the
+world (the pass's haze over the plain: below) */
+static void fxm_light(float const *color, float strength, real_point3d const *at, float *rgb)
 {
-	float scale = fxm.in_frame ? sqrtf((strength > 0.0f ? strength : 0.0f) * fxm.made_exposure) : strength;
+	float scale = fxm.in_frame ? sqrtf((strength > 0.0f ? strength : 0.0f) * fxm.made_exposure) : strength, left[3] = { 1.0f, 1.0f, 1.0f };
 	short k;
 
+	/* (round 11: under the horizon the frame's pass draws the level's atmosphere over the sky's pixels as far as
+	the plain - h3_frame.h's sky_ground - and takes that much of whatever light is there, this one's too: a beam
+	950 units off was dimmed as the plain thousands of units behind it is, and gone in the band under the horizon
+	(the haze leaves 0.01 to nothing of a sky pixel there). The effects stand BEFORE that haze, and their render
+	methods' fog is off. What the pass takes of their light cannot be given beforehand (hundreds of times over),
+	so it is drawn again over the finished frame (h3_menu_scene_draw: fxm.over_haze) - the part 1 less what the
+	pass left, at the frame's exposure, its root as the screen's own; that part has no bloom.
+	HALO_H3_MENU_FX_HAZE=1: under the haze, as round 10) */
+	if (fxm.over_haze)
+	{
+		float eye[3], ray[3];
+
+		eye[0] = render.camera.position.x, eye[1] = render.camera.position.y, eye[2] = render.camera.position.z;
+		ray[0] = at->x - eye[0], ray[1] = at->y - eye[1], ray[2] = at->z - eye[2];
+		h3_frame_sky_ground_extinction(eye, ray, left);
+		scale = sqrtf((strength > 0.0f ? strength : 0.0f) * fxm.shown_exposure);
+		for (k = 0; k < 3; k++)
+			rgb[k] = (fxm.color_light ? sqrtf(color[k] > 0.0f ? color[k] : 0.0f) : color[k]) * scale * sqrtf(left[k] < 1.0f ? 1.0f - left[k] : 0.0f);
+		return;
+	}
+	/* (round 11: a tag's colour is the light's own, so its root goes with the strength's - round 10 took the colour as
+	the root itself, its light the colour's square: the dig's beam, 6 40 235 of 255 along its first half, was then a pure
+	blue. An inference from the 360's capture: there the beam's first third adds red and green to the plain in nearly the
+	measure the white bolt beside it does - red about half of blue's, which the colour as light gives at the menu's
+	exposure (0.02 x 1.5 x 8 = 0.3 of the screen's most, blue and green past it) and its square cannot (0.006).
+	HALO_H3_MENU_FX_COLOR_LIGHT=0: round 10's) */
 	for (k = 0; k < 3; k++)
-		rgb[k] = color[k] * scale;
+		rgb[k] = (fxm.in_frame && fxm.color_light ? sqrtf(color[k] > 0.0f ? color[k] : 0.0f) : color[k]) * scale;
+}
+
+/* (h3_frame.c's, read by d3d8_gl.c: a screen quad drawn at that depth and tested against the target's - under 0: none) */
+extern float halo_h3_screen_quad_depth;
+
+/* a world point's depth in the frame, as the scene's own was drawn (the frame's projection: 0 at the
+near clip, 1 at the far). Past the far clip 1: before the sky - the storm, the plain and the
+cruisers are drawn as sky, which leaves the depth as it was cleared -, behind everything else.
+Under 0: not tested (HALO_H3_MENU_FX_DEPTH=0) */
+static float fxm_depth(real_point3d const *at)
+{
+	real_point3d view;
+	float z, w;
+
+	if (!fxm.depth)
+		return -1.0f;
+	matrix4x3_transform_point(&render.frustum.world_to_view, at, &view);
+	z = render.frustum.projection_matrix[0][2] * view.x + render.frustum.projection_matrix[1][2] * view.y + render.frustum.projection_matrix[2][2] * view.z +
+		render.frustum.projection_matrix[3][2];
+	w = render.frustum.projection_matrix[0][3] * view.x + render.frustum.projection_matrix[1][3] * view.y + render.frustum.projection_matrix[2][3] * view.z +
+		render.frustum.projection_matrix[3][3];
+	if (w < 0.0001f)
+		return 0.0f;
+	z /= w;
+	return z < 0.0f ? 0.0f : z > 1.0f ? 1.0f : z;
 }
 
 /* a quad of four screen points (left top, right top, right bottom, left bottom), a texture's part
-on it, each corner its light - as many added passes as its light is over 1 */
-static void fxm_quad(struct bitmap_data *bitmap, float const *xs, float const *ys, float const *us, float const *vs, float (*rgb)[3])
+on it, each corner its light - as many added passes as its light is over 1; at a depth of the
+frame's (fxm_depth: what is nearer hides it, pixel by pixel), or under 0 over everything */
+static void fxm_quad(struct bitmap_data *bitmap, float const *xs, float const *ys, float const *us, float const *vs, float (*rgb)[3], float depth)
 {
 	struct dynamic_screen_vertex vertices[4];
 	struct rasterizer_dynamic_screen_geometry_parameters parameters;
@@ -1316,7 +1387,9 @@ static void fxm_quad(struct bitmap_data *bitmap, float const *xs, float const *y
 		}
 		if (!any)
 			break;
+		halo_h3_screen_quad_depth = depth;
 		rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
+		halo_h3_screen_quad_depth = -1.0f;
 	}
 }
 
@@ -1393,7 +1466,8 @@ static void fxm_particle_draw(struct fxm_particle *particle, float now, float st
 	centre = particle->position;
 	if (system->coordinate)
 		centre.x += instance->at[location].x, centre.y += instance->at[location].y, centre.z += instance->at[location].z;
-	if (sky_hidden(&centre))
+	/* (without the frame's depth: hidden whole where the level's collision stands before its middle) */
+	if (!fxm.depth && sky_hidden(&centre))
 		return;
 	sprite = (short)(frame * (float)sheet->sprite_count);
 	sprite = sprite < 0 ? 0 : sprite >= sheet->sprite_count ? sheet->sprite_count - 1 : sprite;
@@ -1512,7 +1586,7 @@ static void fxm_particle_draw(struct fxm_particle *particle, float now, float st
 		vs[k] = k >= 2 ? b : t;
 		for (c = 0; c < 3; c++)
 			rgb[k][c] = tint[c] * color[c];
-		fxm_light(rgb[k], intensity * alpha * fxm.gain * fxm.particle_gain, rgb[k]);
+		fxm_light(rgb[k], intensity * alpha * fxm.gain * fxm.particle_gain, &corner, rgb[k]);
 	}
 	/* (a quad turned away is culled: wound the other way round) */
 	if ((xs[1] - xs[0]) * (ys[3] - ys[0]) - (ys[1] - ys[0]) * (xs[3] - xs[0]) < 0.0f)
@@ -1530,7 +1604,7 @@ static void fxm_particle_draw(struct fxm_particle *particle, float now, float st
 			(ys[1] - ys[0]) * (ys[1] - ys[0])), down = fabsf(b - t) * (float)sheet->height, wide = fabsf(r - l) * (float)sheet->width;
 		float most = side > 0.01f && across > 0.01f ? (down / side > wide / across ? down / side : wide / across) : 64.0f;
 
-		fxm_quad(fxm_sheet_map(sheet, level, most), xs, ys, us, vs, rgb);
+		fxm_quad(fxm_sheet_map(sheet, level, most), xs, ys, us, vs, rgb, fxm_depth(&centre));
 	}
 	fxm.drawn_particles++;
 }
@@ -1557,7 +1631,7 @@ static void fxm_beam_draw(struct fxm_instance const *instance, short e, struct f
 	struct fxm_sheet const *sheet = beam->sheet != NONE ? &fxm.sheets[beam->sheet] : NULL;
 	real_vector3d along;
 	real_point3d from;
-	float in[FXM_INPUTS] = { 0.0f }, length, shown, u_at, before_x = 0.0f, before_y = 0.0f, before_half = 0.0f, before_rgb[3] = { 0.0f, 0.0f, 0.0f }, before_u = 0.0f;
+	float in[FXM_INPUTS] = { 0.0f }, length, shown, u_at, before_x = 0.0f, before_y = 0.0f, before_half = 0.0f, before_rgb[3] = { 0.0f, 0.0f, 0.0f }, before_u = 0.0f, before_depth = -1.0f;
 	boolean before = FALSE;
 	short piece, k;
 
@@ -1601,22 +1675,26 @@ static void fxm_beam_draw(struct fxm_instance const *instance, short e, struct f
 	u_at -= floorf(u_at);
 	for (piece = 0; piece <= FXM_BEAM_PIECES; piece++)
 	{
-		float t = (float)piece / (float)FXM_BEAM_PIECES * shown / length, x, y, pixels, half, rgb[3], color[3], alpha, intensity, u;
+		float t = (float)piece / (float)FXM_BEAM_PIECES * shown / length, x, y, pixels, half, rgb[3], color[3], alpha, intensity, u, depth;
 		real_point3d at;
 
 		in[0] = in[1] = t;
 		at.x = from.x + along.i * length * t, at.y = from.y + along.j * length * t, at.z = from.z + along.k * length * t;
 		pixels = fxm_pixels(&at, &x, &y);
-		if (pixels <= 0.0f || sky_hidden(&at))
+		if (pixels <= 0.0f || (!fxm.depth && sky_hidden(&at)))
 		{
 			before = FALSE;
 			continue;
 		}
-		half = 0.5f * fxm_value(&beam->thickness, in, 0) * pixels;
+		depth = fxm_depth(&at);
+		/* (its profile's thickness from its middle to its side, as a particle's size is - HALO_H3_MENU_FX_SIZE -: the dig's 10..20
+		units are then 20..40 across. An inference from the 360's capture, where the beam 950 units off is about 5 pixels wide at
+		half its light - this build's, the thickness taken as its whole width, 2. HALO_H3_MENU_FX_BEAM_SIZE: its width in thicknesses, 2) */
+		half = 0.5f * fxm.beam_side * fxm_value(&beam->thickness, in, 0) * pixels;
 		fxm_color(&beam->color, in, color);
 		alpha = beam->alpha.present ? fxm_clamp01(fxm_value(&beam->alpha, in, 0)) : 1.0f;
 		intensity = beam->intensity.present ? fxm_value(&beam->intensity, in, 0) : 1.0f;
-		fxm_light(color, alpha * intensity * fxm.gain * fxm.beam_gain, rgb);
+		fxm_light(color, alpha * intensity * fxm.gain * fxm.beam_gain, &at, rgb);
 		u = length * t * beam->tiling[0] + u_at;
 		if (before)
 		{
@@ -1662,13 +1740,13 @@ static void fxm_beam_draw(struct fxm_instance const *instance, short e, struct f
 						float wide = ha + hb > 0.01f ? (float)sheet->height * (beam->tiling[1] > 0.0f ? beam->tiling[1] : 1.0f) / (ha + hb) : 64.0f;
 						float lengthways = span * (b - a) > 0.01f ? (float)sheet->width * (ub - ua) / (span * (b - a)) : 64.0f;
 
-						fxm_quad(fxm_sheet_map(sheet, 0, wide > lengthways ? wide : lengthways), xs, ys, us, vs, corners);
+						fxm_quad(fxm_sheet_map(sheet, 0, wide > lengthways ? wide : lengthways), xs, ys, us, vs, corners, depth < before_depth ? depth : before_depth);
 					}
 				}
 			}
 		}
 		before = TRUE;
-		before_x = x, before_y = y, before_half = half, before_u = u;
+		before_x = x, before_y = y, before_half = half, before_u = u, before_depth = depth;
 		memcpy(before_rgb, rgb, sizeof(rgb));
 	}
 	fxm.drawn_beams++;
@@ -1871,6 +1949,11 @@ static void fxm_draw(unsigned long now_ms, boolean lightning, boolean beam, bool
 		fxm.particle_gain = getenv("HALO_H3_MENU_FX_PARTICLE_GAIN") ? (float)atof(getenv("HALO_H3_MENU_FX_PARTICLE_GAIN")) : 1.0f;
 		fxm.hold_age = getenv("HALO_H3_MENU_FX_HOLD_AGE") ? (float)atof(getenv("HALO_H3_MENU_FX_HOLD_AGE")) : 0.5f;
 		fxm.hold = (short)(getenv("HALO_H3_MENU_LIGHTNING_HOLD") ? atoi(getenv("HALO_H3_MENU_LIGHTNING_HOLD")) : 0);
+		fxm.beam_side = getenv("HALO_H3_MENU_FX_BEAM_SIZE") ? (float)atof(getenv("HALO_H3_MENU_FX_BEAM_SIZE")) : 2.0f;
+		/* (in the frame's depth: the scene's depth is the target's before the frame's pass and after it) */
+		fxm.depth = !(getenv("HALO_H3_MENU_FX_DEPTH") && !atoi(getenv("HALO_H3_MENU_FX_DEPTH")));
+		fxm.before_haze = !(getenv("HALO_H3_MENU_FX_HAZE") && atoi(getenv("HALO_H3_MENU_FX_HAZE")));
+		fxm.color_light = !(getenv("HALO_H3_MENU_FX_COLOR_LIGHT") && !atoi(getenv("HALO_H3_MENU_FX_COLOR_LIGHT")));
 		for (k = 0; k < FXM_INSTANCES; k++)
 			fxm.instances[k].held = NONE;
 		if (fxm.in_frame)
@@ -1902,7 +1985,7 @@ static void fxm_draw(unsigned long now_ms, boolean lightning, boolean beam, bool
 	if (lightning && fxm.lightning.read)
 	{
 		struct fxm_instance *instance = &fxm.instances[0];
-		real_point3d storm_place = h3s_sky.storm;
+		real_point3d storm_place;
 
 		instance->effect = &fxm.lightning;
 		if (fxm.hold > 0)
@@ -1912,6 +1995,10 @@ static void fxm_draw(unsigned long now_ms, boolean lightning, boolean beam, bool
 		{
 			struct object_datum *storm = h3s_storm.object_index != NONE ? object_try_and_get(h3s_storm.object_index) : NULL;
 
+			/* (round 11: until its object is found, where the level holds it - the sky's marker, h3_menu_scene_held -, not
+			the machine's own placement: a bolt begun in the level's first frames stood there, 500 units from the camera
+			and 600 lower - a still's held bolt for good: its particle is the world's) */
+			storm_place.x = h3s_storm_place[0], storm_place.y = h3s_storm_place[1], storm_place.z = h3s_storm_place[2];
 			if (storm)
 				storm_place = storm->object.position;
 			/* (tests: HALO_H3_MENU_FX_STORM="x y z" - the storm taken to stand there) */

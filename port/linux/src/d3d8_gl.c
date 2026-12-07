@@ -4791,6 +4791,14 @@ void halo_d3d_scissor(const float *rectangle)
 }
 #endif
 
+/* (Halo 3 mode's main menu: h3_menu_effects.inc; the variable is h3_frame.c's,
+as halo_anisotropy_default is) 0 to 1: what is drawn - that menu's lightning
+and digging beams, screen quads, which have no depth of their own - is drawn
+at that depth and tested against the target's (less or equal, not written),
+whatever the render states say. Under 0, as always but around those quads:
+nothing changes */
+extern float halo_h3_screen_quad_depth;
+
 static void apply_raster_state(BOOL has_depth)
 {
 	DWORD *rs = D3D__RenderState;
@@ -4799,7 +4807,8 @@ static void apply_raster_state(BOOL has_depth)
 	GLint scissor[4];
 	float depth_range[2];
 	unsigned char color_mask;
-	BOOL depth_test = has_depth && rs[D3DRS_ZENABLE];
+	BOOL quad_depth = has_depth && halo_h3_screen_quad_depth >= 0.0f;
+	BOOL depth_test = has_depth && (rs[D3DRS_ZENABLE] || quad_depth);
 
 	viewport[0] = target_pixel((float)device.viewport.X, 0);
 	viewport[1] = target_pixel((float)device.viewport.Y, 1);
@@ -4875,8 +4884,8 @@ static void apply_raster_state(BOOL has_depth)
 #else
 	state_enable(&gl_state.scissor_test, GL_SCISSOR_TEST, scissor[2] > 0 && scissor[3] > 0);
 #endif
-	depth_range[0] = device.viewport.MinZ;
-	depth_range[1] = device.viewport.MaxZ;
+	depth_range[0] = quad_depth ? (halo_h3_screen_quad_depth > 1.0f ? 1.0f : halo_h3_screen_quad_depth) : device.viewport.MinZ;
+	depth_range[1] = quad_depth ? depth_range[0] : device.viewport.MaxZ;
 	if (memcmp(gl_state.depth_range, depth_range, sizeof(depth_range)))
 	{
 		memcpy(gl_state.depth_range, depth_range, sizeof(depth_range));
@@ -4886,7 +4895,7 @@ static void apply_raster_state(BOOL has_depth)
 	state_enable(&gl_state.depth_test, GL_DEPTH_TEST, depth_test);
 	if (depth_test)
 	{
-		GLenum function = rs[D3DRS_ZFUNC] ? (GLenum)rs[D3DRS_ZFUNC] : GL_NEVER;
+		GLenum function = quad_depth ? GL_LEQUAL : rs[D3DRS_ZFUNC] ? (GLenum)rs[D3DRS_ZFUNC] : GL_NEVER;
 
 		if (gl_state.depth_function != function)
 		{
@@ -4895,7 +4904,7 @@ static void apply_raster_state(BOOL has_depth)
 		}
 	}
 	{
-		unsigned char mask = depth_test && rs[D3DRS_ZWRITEENABLE] ? 1 : 0;
+		unsigned char mask = depth_test && !quad_depth && rs[D3DRS_ZWRITEENABLE] ? 1 : 0;
 
 		if (gl_state.depth_mask != mask)
 		{

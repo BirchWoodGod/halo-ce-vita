@@ -75,6 +75,9 @@ void (*halo_h3_frame_pass)(struct halo_h3_frame_parameters const *parameters, fl
 void (*halo_h3_frame_float)(int on);
 /* (the renderer's anisotropy when the player chose none: d3d8_gl.c; h3_level.c sets it) */
 int halo_anisotropy_default;
+/* (d3d8_gl.c reads it: the depth the main menu's effect quads are drawn and tested at -
+h3_menu_effects.inc sets it around them; under 0: none) */
+float halo_h3_screen_quad_depth = -1.0f;
 
 static struct h3_frame_level frame_level;
 
@@ -174,6 +177,69 @@ void h3_frame_visr_set(int on)
 }
 
 static float frame_sky_ground[4];
+
+/* (round 11) the last frame's pass: its level's atmosphere and its sky_ground, as they were handed over */
+static struct
+{
+	boolean valid;
+	struct halo_h3_frame_atmosphere level;
+	float sky_ground[4];
+	int sky_inscatter;
+	float exposure;
+} frame_last;
+
+/* what the pass's atmosphere over the sky's pixels under the horizon (its sky_ground branch) leaves of
+the frame's light along a ray from the eye: the sum the pass's scatter() makes, on the last frame's
+parameters; 1 1 1 where the pass draws none (over the horizon, the branch off). The main menu's
+lightning and digging beams (h3_menu_effects.inc) are drawn into the frame before the pass and stand
+BEFORE that haze - the plain it lies on is behind them, and their render methods' fog is off -: they
+scale their light by 1 over this. Whoever changes the pass's sky_ground branch (d3d8_gl.c) changes
+this with it */
+void h3_frame_sky_ground_extinction(float const *eye, float const *ray, float *extinction)
+{
+	struct halo_h3_frame_atmosphere const *a = &frame_last.level;
+	float length = sqrtf(ray[0] * ray[0] + ray[1] * ray[1] + ray[2] * ray[2]), down, reach, distance, view_height, scene_height, difference, dp, dm;
+	float rayleigh_height = a->rayleigh_height > 0.0f ? a->rayleigh_height : 1.0f, mie_height = a->mie_height > 0.0f ? a->mie_height : 1.0f;
+	float most = a->maximum_thickness > 0.0f ? a->maximum_thickness : 100000.0f;
+	int c;
+
+	extinction[0] = extinction[1] = extinction[2] = 1.0f;
+	if (!frame_last.valid || frame_last.sky_ground[0] <= 0.0f || frame_last.sky_inscatter || length < 0.0001f || ray[2] >= 0.0f)
+		return;
+	down = ray[2] / length;
+	reach = (eye[2] - frame_last.sky_ground[1]) / (-down > 0.0001f ? -down : 0.0001f);
+	reach = reach < most ? reach : most;
+	distance = reach + a->distance_bias;
+	distance = distance < 0.0f ? 0.0f : distance > most ? most : distance;
+	view_height = eye[2] - a->sea_level;
+	view_height = view_height > 0.0f ? view_height : 0.0f;
+	scene_height = eye[2] + down * reach - a->sea_level;
+	scene_height = scene_height > 0.0f ? scene_height : 0.0f;
+	difference = view_height - scene_height;
+	if (difference * difference > 0.001f)
+	{
+		dp = -(expf(-view_height / mie_height) - expf(-scene_height / mie_height)) * distance * mie_height / difference;
+		dm = -(expf(-view_height / rayleigh_height) - expf(-scene_height / rayleigh_height)) * distance * rayleigh_height / difference;
+	}
+	else
+	{
+		dp = expf(-view_height / mie_height) * distance;
+		dm = expf(-view_height / rayleigh_height) * distance;
+	}
+	for (c = 0; c < 3; c++)
+		extinction[c] = expf(-(a->rayleigh[c] * dm + a->mie[c] * dp));
+}
+
+/* (whether the last frame's pass drew that atmosphere, and the exposure it showed the frame at) */
+boolean h3_frame_sky_ground_on(void)
+{
+	return frame_last.valid && frame_last.sky_ground[0] > 0.0f && !frame_last.sky_inscatter;
+}
+
+float h3_frame_shown_exposure(void)
+{
+	return frame_last.valid ? frame_last.exposure : 1.0f;
+}
 
 void h3_frame_sky_ground_set(int on, float height, float scale)
 {
@@ -469,6 +535,11 @@ void h3_frame_render(void)
 	parameters.debug = frame_state.debug;
 	memcpy(parameters.visr, visr_on, sizeof(parameters.visr));
 	memcpy(parameters.visr_color, visr_color, sizeof(parameters.visr_color));
+	frame_last.valid = TRUE;
+	frame_last.level = parameters.level;
+	frame_last.sky_inscatter = parameters.sky_inscatter;
+	frame_last.exposure = parameters.exposure;
+	memcpy(frame_last.sky_ground, parameters.sky_ground, sizeof(frame_last.sky_ground));
 	halo_h3_frame_pass(&parameters, measured);
 	/* (round 9: whether the level's scene has been in the frame - the meter read light: a level's first
 	frames are drawn before its scene is, black; the front end waits for it with its interface) */
