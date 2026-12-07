@@ -1775,9 +1775,9 @@ void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long s
 		exposure = pixel_setting("HALO_H3_MENU_CARD_EXPOSURE", 0.85f);
 		u[0][3] = exposure;
 		u[18][0] = pixel_setting("HALO_H3_MENU_CARD_VISOR", 5.0f);
-		/* (round 11: the card mirrors the level's cube map - h3_level.c's HALO_H3_MENU_LEVEL_CUBE, off until the cube is read right; its light's
+		/* (round 11: the card mirrors the level's cube map - h3_level.c's HALO_H3_MENU_LEVEL_CUBE, on since round 12 read the cube right; its light's
 		scale HALO_H3_MENU_CARD_CUBE; _CUBE_DEBUG 1 the cube by the surface's normal, 2 its alpha) */
-		u[19][0] = pixel_setting("HALO_H3_MENU_LEVEL_CUBE", 0.0f) != 0.0f ? 1.0f : 0.0f;
+		u[19][0] = pixel_setting("HALO_H3_MENU_LEVEL_CUBE", 1.0f) != 0.0f ? 1.0f : 0.0f;
 		u[19][1] = pixel_setting("HALO_H3_MENU_CARD_CUBE", 1.0f);
 		u[19][2] = pixel_setting("HALO_H3_MENU_CARD_CUBE_DEBUG", 0.0f);
 		u[19][3] = pixel_setting("HALO_H3_MENU_CARD_CUBE_AXES", 0.0f);

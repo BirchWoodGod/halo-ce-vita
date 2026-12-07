@@ -2766,6 +2766,61 @@ H3_ALIGN static unsigned char *bitmap_bytes_now(struct build *build, long tag, u
 	return request.out;
 }
 
+/* (tests, HALO_H3_BITMAP_PAGES=folder: a bitmap's first image header and each of its resource's two pages as
+they are on the disc, written there as NAME.header / NAME.page0 / NAME.page1) */
+H3_ALIGN static void bitmap_pages_dump(struct build *build, long tag, char const *name)
+{
+	struct h3_cache *cache = build->cache;
+	struct h3_cache_tag t;
+	long count, resources_count, k;
+	unsigned long images, resources;
+	unsigned char image[0x30];
+	struct h3_resource r;
+	char file[256], why[160];
+	FILE *f;
+
+	if (!getenv("HALO_H3_BITMAP_PAGES") || tag == NONE || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'bitm' ||
+		!h3_cache_block(cache, t.address + 0x60, 0x30, &count, &images) || count < 1 || !h3_cache_read(cache, images, 0x30, image) ||
+		!h3_cache_block(cache, t.address + 0x8C, 8, &resources_count, &resources) || resources_count < 1 ||
+		!h3_cache_resource_get(cache, (long)(h3_cache_read32(cache, resources) & 0xFFFF), &r))
+	{
+		return;
+	}
+	snprintf(file, sizeof(file), "%s/%s.header", getenv("HALO_H3_BITMAP_PAGES"), name);
+	if ((f = fopen(file, "wb")) != NULL)
+	{
+		fwrite(image, 1, 0x30, f);
+		fclose(f);
+	}
+	platform_log("h3 level: bitmap pages %s: images %ld, resource words %lu %lu %lu %lu %lu %lu, pages (%ld +%lu %lu) (%ld +%lu %lu)", name, count,
+		(unsigned long)h3_resource_read32(&r, 0), (unsigned long)h3_resource_read32(&r, 4), (unsigned long)h3_resource_read32(&r, 8),
+		(unsigned long)h3_resource_read32(&r, 0xC), (unsigned long)h3_resource_read32(&r, 0x10), (unsigned long)h3_resource_read32(&r, 0x14),
+		(long)r.page[0], (unsigned long)r.offset[0], (unsigned long)r.size[0], (long)r.page[1], (unsigned long)r.offset[1], (unsigned long)r.size[1]);
+	for (k = 0; k < 2; k++)
+	{
+		struct h3_page_request request;
+
+		memset(&request, 0, sizeof(request));
+		request.page = r.page[k];
+		request.offset = r.offset[k];
+		request.size = r.size[k];
+		if (request.page == NONE || !request.size || request.size > (64UL << 20) ||
+			!h3_cache_pages_read(cache, &request, 1, why, sizeof(why), NULL) || !request.got)
+		{
+			free(request.out);
+			continue;
+		}
+		snprintf(file, sizeof(file), "%s/%s.page%ld", getenv("HALO_H3_BITMAP_PAGES"), name, k);
+		if ((f = fopen(file, "wb")) != NULL)
+		{
+			fwrite(request.out, 1, request.size, f);
+			fclose(f);
+		}
+		free(request.out);
+	}
+	h3_resource_free(&r);
+}
+
 /* a terrain's composite base map: its blend map and overlay read and kept,
 its materials' textures (the overlay's detail maps, or their own base maps)
 as grey details; NONE if it has no blend map */
@@ -4892,6 +4947,18 @@ flash_done:
 				light[0], light[1], light[2], exposure);
 		}
 		bitmap_tint_set(tint, material_env_share(build, postprocess, template_tag));
+		/* (round 12, the white visor: a main menu character's material that the per-pixel pass will light
+		(h3_menu_characters.c) mirrors its environment there - the level's cube map. Folding the environment's share
+		into its base map as light as well (material_env_share: made for this engine's environment shader, which draws
+		no environment map) counted it twice, and a visor's share is the most there is - specular coefficient 1 x
+		environment contribution 2, read -: its albedo, the helmet's map times the tag's albedo colour 0.43 0.29 0.17
+		(an amber, read), was made white whatever the light. Not folded for these. The condition is the one the
+		pass's own is set by further down. HALO_H3_MENU_PIXEL_ENV_FOLD=1: folded, as before) */
+		if (build->menu_level && shader_asked_by_character && character_light_set && menu_pixel_light() && t.group_tag == 'rmsh' &&
+			env_float("HALO_H3_MENU_PIXEL_ENV_FOLD", 0.0f) == 0.0f)
+		{
+			bitmap_tint_set(tint, 0.0f);
+		}
 		/* (the main menu's storm's rings, storm_outer / mid / inner - Halo 3's default albedo, alpha
 		blended: the base map (a grey cloud, the swirl in its alpha) times its detail map
 		(cloud_detail, 10 / 3 / 4 repeats) times the detail multiplier, and the detail SLIDES: its
@@ -5282,6 +5349,26 @@ flash_done:
 				s->pixel_values[11] = diffuse[0];
 				if (read && env_float("HALO_H3_MENU_ENV_TINT", 1.0f) != 0.0f)
 					s->pixel_values[3] = coefficient[0] * (environment[0] * (0.299f * env_tint[0] + 0.587f * env_tint[1] + 0.114f * env_tint[2]) + area[0]);
+				/* (tests, HALO_H3_SHADER_CONSTANTS=part-of-a-name: every real constant of the material as its tag holds it) */
+				if (getenv("HALO_H3_SHADER_CONSTANTS") && strstr(name, getenv("HALO_H3_SHADER_CONSTANTS")))
+				{
+					struct h3_cache_tag template_info;
+					long name_count, constant_count, i;
+					unsigned long names, constants;
+
+					if (h3_cache_tag_get(cache, template_tag, &template_info) && h3_cache_block(cache, template_info.address + 0x48, 4, &name_count, &names) &&
+						h3_cache_block(cache, postprocess + 0x1C, 0x10, &constant_count, &constants) && constant_count == name_count)
+					{
+						for (i = 0; i < name_count; i++)
+							platform_log("h3 level: character material %s: constant %s = %.3f %.3f %.3f %.3f (template %s)", name,
+								h3_cache_string(cache, h3_cache_read32(cache, names + 4 * i)), h3_cache_readf(cache, constants + 0x10 * i),
+								h3_cache_readf(cache, constants + 0x10 * i + 4), h3_cache_readf(cache, constants + 0x10 * i + 8),
+								h3_cache_readf(cache, constants + 0x10 * i + 12), h3_cache_tag_name(cache, template_tag));
+					}
+				}
+				if (getenv("HALO_H3_MENU_LOG") || getenv("HALO_H3_DEBUG"))
+					platform_log("h3 level: character material %s: diffuse coefficient %.3f, specular tint %.2f %.2f %.2f, environment tint %.2f %.2f %.2f",
+						name, diffuse[0], tint[0], tint[1], tint[2], env_tint[0], env_tint[1], env_tint[2]);
 			}
 			if (getenv("HALO_H3_MENU_LOG") || getenv("HALO_H3_DEBUG"))
 				platform_log("h3 level: character material %s lit per pixel: material model %d, specular coefficient %.3f (analytical %.3f, area %.3f, environment %.3f), roughness %.3f, fresnel %.2f %.2f %.2f, albedo blend %.2f, bump %s, change colours %s",
@@ -11801,10 +11888,12 @@ H3_ALIGN static void bitmap_water_cube_write(struct build *build, struct bitmap 
 
 	unsigned short format = bytes ? (unsigned short)read16(image + 0xC) : 0;
 	unsigned char *rgba = FACE ? malloc(FACE * FACE * 4) : NULL;
+	unsigned char *faces_rgba = FACE ? malloc(6UL * FACE * FACE * 4) : NULL;
+	boolean x360_faces = FALSE;
 
 	for (k = 0; k < levels; k++)
 		chain += mip_bytes(format, FACE >> k, FACE >> k);
-	if (!bytes || !faces || !rgba || !water_cube_readable(image) || size < 6 * chain)
+	if (!bytes || !faces || !rgba || !faces_rgba || !water_cube_readable(image) || size < 6 * chain)
 	{
 		/* (checked when the water was gathered, water_cube_readable: a page
 		that cannot be read. A grey cube stands in) */
@@ -11818,10 +11907,67 @@ H3_ALIGN static void bitmap_water_cube_write(struct build *build, struct bitmap 
 		memset(faces, 0x40, 6UL * FACE * FACE * 4);
 		bytes = NULL;
 	}
+	/* (round 12, an Xbox 360 map's cube. Its page - the optional one where there is one, bitmap_bytes_now - holds the six
+	faces' TOP levels only, each tiled as a texture of its own and padded to whole 32 x 32 block tiles, one after
+	another in D3D's order; the smaller levels are elsewhere (the required page) and are not read. Read from the
+	owner's disc: shaders\default_bitmaps\bitmaps\default_dynamic_cube_map (64 x 64 DXT5, six levels) has 96256 bytes
+	there - five tiles of 16384 and the sixth as far as its last block -, and its faces come out as one landscape
+	(work/h3-menu/fx12/cube-faces.png). The reader before took the six faces to lie as MCC's do, each with its
+	levels behind it and not tiled: coloured blocks on black. That a 32-bit cube without smaller levels lies the
+	same way is INFERRED from this one. HALO_H3_X360_CUBE=0: the reader as it was) */
+	if (bytes && h3_x360 && env_float("HALO_H3_X360_CUBE", 1.0f) != 0.0f)
+	{
+		unsigned long side = mip_bytes(format, 4, 4) == mip_bytes(format, 1, 1) ? 4 : 1, block = mip_bytes(format, side, side);
+		unsigned long across = (FACE + side - 1) / side, tile = h3x_tiled_size(across, across, block);
+		unsigned long last = h3x_tiled_extent(across, across, block), top = mip_bytes(format, FACE, FACE);
+		unsigned char *linear = top ? malloc(top) : NULL;
+
+		x360_faces = linear != NULL && size >= 5 * tile + last;
+		for (face = 0; x360_faces && face < 6; face++)
+		{
+			unsigned long have = size - (unsigned long)face * tile;
+
+			if (!h3x_untile(bytes + (unsigned long)face * tile, have < tile ? have : tile, linear, across, across, block, block == 4 && side == 1 ? 4 : 2) ||
+				!image_decode(format, FACE, FACE, linear, top, faces_rgba + 4UL * FACE * FACE * face))
+			{
+				x360_faces = FALSE;
+			}
+		}
+		free(linear);
+		if (!x360_faces)
+			platform_log("h3 level: %s: its 360 cube faces could not be untiled (%lu bytes, six tiles of %lu): read as before", b->path, size, tile);
+	}
 	for (face = 0; bytes && face < 6; face++)
 	{
-		if (!image_decode(format, FACE, FACE, bytes + (unsigned long)face * chain, chain, rgba))
+		if (x360_faces)
+			memcpy(rgba, faces_rgba + 4UL * FACE * FACE * face, 4UL * FACE * FACE);
+		else if (!image_decode(format, FACE, FACE, bytes + (unsigned long)face * chain, chain, rgba))
 			memset(rgba, 0x40, FACE * FACE * 4);
+		/* (tests, HALO_H3_CUBE_DUMP=1: each face as decoded, face-N.ppm and its alpha face-N-a.ppm, in the working directory) */
+		if (getenv("HALO_H3_CUBE_DUMP"))
+		{
+			char file[64];
+			unsigned long n;
+			int alpha;
+			FILE *f;
+
+			for (alpha = 0; alpha < 2; alpha++)
+			{
+				snprintf(file, sizeof(file), alpha ? "face-%d-a.ppm" : "face-%d.ppm", face);
+				if ((f = fopen(file, "wb")) != NULL)
+				{
+					fprintf(f, "P6 %lu %lu 255\n", FACE, FACE);
+					for (n = 0; n < FACE * FACE; n++)
+					{
+						if (alpha)
+							fputc(rgba[4 * n + 3], f), fputc(rgba[4 * n + 3], f), fputc(rgba[4 * n + 3], f);
+						else
+							fwrite(rgba + 4 * n, 1, 3, f);
+					}
+					fclose(f);
+				}
+			}
+		}
 		if (getenv("HALO_H3_WATER_DEBUG"))
 		{
 			unsigned long n, bins[6] = { 0, 0, 0, 0, 0, 0 }, sum[4] = { 0, 0, 0, 0 }, top[4] = { 0, 0, 0, 0 }, top_n = 0;
@@ -11852,6 +11998,7 @@ H3_ALIGN static void bitmap_water_cube_write(struct build *build, struct bitmap 
 		}
 	}
 	free(rgba);
+	free(faces_rgba);
 	b->format = 11;
 	b->mipmaps = 0;
 	b->width = b->height = (unsigned short)FACE;
@@ -12143,14 +12290,15 @@ H3_ALIGN static void bitmap_generated_write(struct build *build, struct bitmap *
 		shaders\default_bitmaps\bitmaps\default_dynamic_cube_map (64 x 64, A8R8G8B8, in every map): written in
 		the light cube's place, read by the same reader as the water's environment map, and looked up by
 		h3_menu_characters.c's program - the card's only. That the 360 uses the default here is INFERRED from
-		the scenario having no other. NOT ON YET (HALO_H3_MENU_LEVEL_CUBE=1 turns it on): the reader takes this cube
+		the scenario having no other. Round 11 left it off (the reader took this cube
 		(DXT5, six levels of mip maps, on the 360) for mostly black with coloured 4 x 4 blocks - its faces' place in
-		the 360's layout of a cube with mip maps is not worked out; the water's cubes it reads have none) */
-		if (build->menu_level && menu_pixel_light() && env_float("HALO_H3_MENU_LEVEL_CUBE", 0.0f) != 0.0f)
+		the 360's layout was not worked out); round 12: read right (bitmap_water_cube_write) and ON. HALO_H3_MENU_LEVEL_CUBE=0: the sky's two colours) */
+		if (build->menu_level && menu_pixel_light() && env_float("HALO_H3_MENU_LEVEL_CUBE", 1.0f) != 0.0f)
 		{
 			long cube = h3_cache_find_tag(build->cache, 'bitm', "shaders\\default_bitmaps\\bitmaps\\default_dynamic_cube_map");
 			unsigned char image[0x30];
 
+			bitmap_pages_dump(build, cube, "level_cube");
 			if (cube != NONE && bitmap_image_header(build, cube, image) && water_cube_readable(image))
 			{
 				b->h3_tag = cube;
@@ -13840,6 +13988,18 @@ H3_ALIGN static void props_find(struct build *build)
 				prop->equipment_kind = (short)(equipment_kind + 1);
 				if (blocks[b].placements != 0xCC)
 					prop_shaders_ask(build, model);
+				/* (round 12: a prop the per-pixel pass draws with the characters - the Spartans' assault rifle,
+				prop_character_variant - has its materials made again as a character's when its model is made, after
+				the bitmaps are read; those found the plain materials' maps until a character's maps stopped taking the
+				environment's share (shader_for). Asked as a character's here too, so that its maps are read) */
+				if (blocks[b].placements != 0xCC && prop_character_variant(build, prop) != 0)
+				{
+					shader_asked_by_character = TRUE;
+					character_light_set = prop_character_variant(build, prop);
+					prop_shaders_ask(build, model);
+					character_light_set = 0;
+					shader_asked_by_character = FALSE;
+				}
 				if (blocks[b].placements == 0xCC)
 				{
 					/* (asked again as a character's: its maps made in the armour's colour) */
