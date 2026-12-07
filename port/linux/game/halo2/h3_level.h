@@ -229,5 +229,10 @@ char const *h3_menu_appearance_permutation_name(long species, long region, long 
 the difficulty 0..3): kept with Halo 3's profile, the main menu then shows RESUME SOLO GAME, which
 starts that mission at that difficulty. Call it when a mission starts or a checkpoint is taken. */
 void h3_menu_campaign_saved(char const *mission, short difficulty);
+/* the front end's settings as the game takes them (h3_menu.c; the profile's file is read when first
+asked): whether subtitles are shown (SUBTITLES: automatic and enabled yes - this mode showed them
+always -, disabled no), and whether the crouch button toggles (CROUCH BEHAVIOR: toggle) */
+boolean h3_menu_subtitles_shown(void);
+boolean h3_menu_crouch_toggles(void);
 
 #endif

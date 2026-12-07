@@ -103,6 +103,9 @@ void h3_frame_visr_set(int on);
 none: desaturation, gamma reduce, gamma enhance, then the filter's and the
 floor's red green blue */
 void h3_frame_screen_effect_set(float const *values);
+/* (the display settings' SCREEN BRIGHTNESS, h3_menu.c: 0 lowest .. 4 highest, 2 normal - the finished
+frame's encoded picture to a power) */
+void h3_frame_brightness_set(int level);
 
 struct h3_frame_level *h3_frame_level(void);
 

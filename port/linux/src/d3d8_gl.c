@@ -9095,6 +9095,8 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"		if (display.x < 0.0) c = min(min(c * 4.01176, c * 2.00588 + 0.12451), min(c * 1.00294 + 0.24951, c * 0.501471 + 0.500245));\n"
 		"		else if (display.x > 0.0) c = pow(c, vec3(display.x));\n"
 		"		else c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));\n"
+		/* (screen_floor.a: the player's brightness setting, a power of the encoded picture; 0 none) */
+		"		if (screen_floor.a > 0.0) c = pow(max(c, vec3(0.0)), vec3(screen_floor.a));\n"
 		/* (the encoded picture dithered by a triangular half step of the 8-bit
 		screen: a smooth sky - the main menu's - showed its steps as bands) */
 		"		vec2 p = gl_FragCoord.xy;\n"
@@ -9470,8 +9472,78 @@ static void screen_blur_pass(float x0, float y0, float x1, float y1, int passes)
 	xgpu_gl_state_invalidate();
 }
 
+/* (port, Halo 3 mode's front end: h3_menu.c) the frame held and shown again
+over later ones - the cross-fade between the menu's scenes: capture keeps
+the frame as it is now (before the interface is drawn), else the kept frame
+is drawn over this one, alpha of it. Only h3_menu.c asks for it */
+extern void (*halo_screen_hold_pass)(int capture, float alpha);
+
+static void screen_hold_pass(int capture, float alpha)
+{
+	static GLuint held;
+	static GLsizei held_width, held_height;
+	struct render_target_entry *back_buffer;
+	GLsizei frame_width, frame_height;
+
+	if (!device.gl_ready || !device.render_target || device.render_target->Data != device.back_buffer.Data)
+		return;
+	back_buffer = render_target_get(&device.back_buffer);
+	if (!back_buffer)
+		return;
+	frame_width = (GLsizei)back_buffer->target.gl_width;
+	frame_height = (GLsizei)back_buffer->target.gl_height;
+	if (frame_width <= 0 || frame_height <= 0 ||
+		!bloom_pass_ready(((GLsizei)((float)BLOOM_HEIGHT * (float)frame_width / (float)frame_height + 0.5f) + 3) & ~3, BLOOM_HEIGHT))
+	{
+		return;
+	}
+	if (!capture && (!held || held_width != frame_width || held_height != frame_height || alpha <= 0.0f))
+		return;
+	glDisable(GL_SCISSOR_TEST);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_STENCIL_TEST);
+	glDisable(GL_CULL_FACE);
+	glDepthMask(GL_FALSE);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	if (capture)
+	{
+		if (!held || held_width != frame_width || held_height != frame_height)
+		{
+			if (!held)
+				glGenTextures(1, &held);
+			glBindTexture(GL_TEXTURE_2D, held);
+			glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, frame_width, frame_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+			held_width = frame_width, held_height = frame_height;
+		}
+		glDisable(GL_BLEND);
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0));
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(held, 0));
+		glBlitFramebuffer(0, 0, frame_width, frame_height, 0, 0, frame_width, frame_height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+	}
+	else
+	{
+		glBindVertexArray(bloom_pass_state.vertex_array);
+		glEnable(GL_BLEND);
+		glBlendEquation(GL_FUNC_ADD);
+		glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
+		glBlendColor(0.0f, 0.0f, 0.0f, alpha > 1.0f ? 1.0f : alpha);
+		glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
+		bloom_draw(BLOOM_BLUR_PROGRAM, framebuffer_get(back_buffer->target.texture, 0), frame_width, frame_height, held, 0.0f, 0.0f, 0.25f);
+		glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+		glDisable(GL_BLEND);
+		glBindVertexArray(device.vertex_array);
+		glBindSampler(0, 0);
+	}
+	glDepthMask(GL_TRUE);
+	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, render_target_get(device.depth_stencil) ?
+		render_target_get(device.depth_stencil)->target.texture : 0));
+	xgpu_gl_state_invalidate();
+}
+
 __attribute__((constructor)) static void halo3_screen_blur_install(void)
 {
 	halo_screen_blur_pass = screen_blur_pass;
+	halo_screen_hold_pass = screen_hold_pass;
 }
 #endif

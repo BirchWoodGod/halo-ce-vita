@@ -173,6 +173,13 @@ void h3_frame_visr_set(int on)
 	frame_visr = on;
 }
 
+static int frame_brightness = 2;
+
+void h3_frame_brightness_set(int level)
+{
+	frame_brightness = level < 0 ? 0 : level > 4 ? 4 : level;
+}
+
 void h3_frame_screen_effect_set(float const *values)
 {
 	frame_screen_effect_on = values != NULL;
@@ -311,6 +318,16 @@ void h3_frame_render(void)
 		"gamma reduce" over its "gamma enhance" - which of the two darkens is a STAND-IN, the game's
 		code makes the constant; the menu's 0.1 reduce -> 1.1, the dark parts darker) */
 		parameters.screen_filter[3] = (1.0f + frame_screen_effect[1]) / (1.0f + frame_screen_effect[2]);
+	}
+	/* (the player's SCREEN BRIGHTNESS, five steps about normal: the encoded picture to a power -
+	1.3, 1.15, none, 0.87, 0.77. The 360 changes its display's gamma by the setting (its
+	custom_gamma_correct shader takes a scale and a power); the steps' sizes are a STAND-IN.
+	HALO_H3_BRIGHTNESS=n: that step, whatever the profile says) */
+	{
+		static float const powers[5] = { 1.3f, 1.15f, 0.0f, 0.87f, 0.77f };
+		int level = getenv("HALO_H3_BRIGHTNESS") ? atoi(getenv("HALO_H3_BRIGHTNESS")) : frame_brightness;
+
+		parameters.screen_floor[3] = powers[level < 0 ? 0 : level > 4 ? 4 : level];
 	}
 	parameters.level = f->level;
 	parameters.sky = f->sky;
