@@ -1,8 +1,14 @@
-/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
-decompilations - the .cpp file names, function_ names and addresses they
-give are those trees'. The rules so cited are kept as they are until each
-is derived again from what can be observed; nothing new is taken from
-them. How these could be observed: the head test and a weapon's origin node - headshots and held weapons in the real game */
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked BIP-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  BIP-1 a unit holds its weapon by the marker its biped's preferred gun node
+        names where the weapon has it, else by its handle node (empty in
+        every Halo 2 weapon: its origin). Observe: weapons held by Elites,
+        Brutes and Marines in MCC frames against here.
+The head test is DMG-3 (h2_damage.c); emblems only in multiplayer, EMB-4
+(h2_emblem.c). */
 
 /*
 H2_BIPED.C
@@ -1810,7 +1816,7 @@ H2_ALIGN static short shader_make(struct h2_biped_host const *host, struct made_
 	/* (an emblem - opaque\\emblem_overlay_simple, mc_emblem and elite_emblem:
 	on a multiplayer level an alpha blended overlay of a stand-in that shows
 	nothing, the player's own emblem bound as it draws (h2_emblem.h); Halo 2
-	draws none in a campaign - function_bc970's emblem_active -: not made) */
+	draws none in a campaign - EMB-4 -: not made) */
 	/* (lit alpha blended hair - transparent\lit\transparent_lit_alpha_blend_*,
 	Tartarus' white mane: drawn here, its alpha_blend_map the base map cut
 	out by its alpha, its change colour map's mask tinting it) */
@@ -3611,7 +3617,7 @@ H2_ALIGN static boolean collision_write(struct h2_biped_host const *host, struct
 			/* (the stock model's head material - its hits headshots, damage.c
 			_damage_material_head_bit - where the model's material is of a
 			damage section flagged headshotable, 0x80: Halo 2's head test,
-			damage.cpp function_d8cb0, by the struck material's section; not
+			DMG-3, by the struck material's section; not
 			by its name. A material the model does not name has no section,
 			no headshot) */
 			{
@@ -5339,8 +5345,7 @@ H2_ALIGN struct h2_bipeds *h2_bipeds_gather(
 	}
 	/* (Halo 2 holds a unit's weapon by the weapon's marker its biped's
 	preferred_gun_node names, where the weapon has it, else by its handle
-	node - empty in every weapon of Halo 2's: its origin (unit_object_type.cpp
-	0xd0870). Each graph's weapon classes carry the marker its bipeds name
+	node - empty in every weapon of Halo 2's: its origin (BIP-1). Each graph's weapon classes carry the marker its bipeds name
 	as their grip; the bipeds sharing a graph agree in Halo 2's tags - the
 	Brute and Tartarus right_hand_brute; the Elite graph's campaign Elite
 	names none, its Arbiter right_hand_elite: that biped's unit is not marked

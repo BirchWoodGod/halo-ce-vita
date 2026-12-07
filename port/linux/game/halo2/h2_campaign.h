@@ -1,8 +1,5 @@
-/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
-decompilations - the .cpp file names, function_ names and addresses they
-give are those trees'. The rules so cited are kept as they are until each
-is derived again from what can be observed; nothing new is taken from
-them. How these could be observed: see h2_campaign.c */
+/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked CMP-n here are
+listed, with how each could be observed, at the top of h2_campaign.c. */
 
 /*
 H2_CAMPAIGN.H
@@ -54,7 +51,7 @@ void h2_campaign_placement_made(
 	long object_index);
 
 /* (object_types.c, a structure BSP switch done) Halo 2's rule for the placed
-objects (halo2-decomp 0xd4e60): one whose placement is not in the new BSP is
+objects (CMP-1): one whose placement is not in the new BSP is
 hidden (Halo 2's persistent kinds: units, items, machines, controls), unless
 a player is in it; hidden ones whose BSP it is come back */
 void h2_campaign_bsp_switched(

@@ -1,8 +1,35 @@
-/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
-decompilations - the .cpp file names, function_ names and addresses they
-give are those trees'. The rules so cited are kept as they are until each
-is derived again from what can be observed; nothing new is taken from
-them. How these could be observed: the damage table, the head test and the riders rule - shots to kill each character with each weapon in the real game (and the published counts), hits on riders of a vehicle */
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked DMG-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  DMG-1 the damage table: a damage effect's damage groups' modifier for each
+        of the struck material's two armors (general, specific), multiplied.
+        Observe: shots to kill each character with each weapon in MCC
+        against here (and the published counts); one weapon on the Hunter's
+        armor and its back.
+  DMG-2 a shield's overflow reaches the body as raw damage (divided by the
+        shield's multiplier); 0x100 sections ignore shields. Observe: a shot
+        that ends a shield: the body damage it leaves, read in the H2EK tag
+        test against here.
+  DMG-3 the head test: a section flagged 0x80 takes the headshot. Observe:
+        headshots with a sniper and a BR on each character class in MCC;
+        which regions kill.
+  DMG-4 a body's regeneration: damage past its minimum stuns it for its stun
+        time, then it recharges at its rate to its recharge fraction.
+        Observe: a hurt Marine's or player's health over time in the tag
+        test (no shield: a Flood carrier form's).
+  DMG-5 the riders rule: a vehicle with a living rider (in its seats or its
+        turret's) does not die; its body held at none, it dies when the last
+        rider dies in it, and is whole again to a quarter when the last
+        rider gets out alive. Observe: shoot a manned Warthog to nothing in
+        MCC, then kill or eject the riders.
+  DMG-6 damage to riders: a rider hit takes its seat's direct scale times
+        the effect's; a vehicle hit passes its damage to each rider with a
+        seat entry, the seat's transfer scale (maximum within its fall-off
+        radius of the origin, else minimum) times the effect's. Observe: a
+        Warthog gunner's and driver's health after rockets near and far from
+        them in MCC. */
 
 /*
 H2_DAMAGE.C
@@ -10,13 +37,11 @@ H2_DAMAGE.C
 port: Halo 2's damage model on a Halo 2 level (h2_damage.h says what is
 where). Halo 2's numbers come from the player's own MCC maps: a model's
 damage info (hlmt), the globals' damage table and global materials (matg),
-a damage effect's damage groups (jpt!). The rules are the upstream
-decompilation's (damage.cpp: function_d5bc0 the table, function_d9110 the
-shield, function_d8cb0 the body, function_d5de0 the recharge), reimplemented
-on this engine's damage.c. A vehicle with a living rider does not die
-(function_d8cb0's riders rule: function_db110): its body held at none, it
-dies once its last rider dies in it (function_d6800) and is whole again to
-a quarter once its last rider gets out alive (function_db670).
+a damage effect's damage groups (jpt!). The rules (TO RE-DERIVE: DMG-1 the
+table, DMG-2 the shield, DMG-3 the head, DMG-4 the recharge) are on this
+engine's damage.c. A vehicle with a living rider does not die (DMG-5): its
+body held at none, it dies once its last rider dies in it and is whole
+again to a quarter once its last rider gets out alive.
 
 HALO_H2_DAMAGE_LOG: each damage a Halo 2 level's biped takes, logged (its
 damage effect, shield and body before and after).
@@ -92,8 +117,8 @@ static struct
 /* the armor classes of Halo 2's characters that are none of the species
 (the Hunter, Brute, Grunt, Jackal, Marine, Drone, Sentinel, Enforcer, Flood,
 the campaign's Elite and Prophets...): a class is one pair of armors of the
-damage table (a global material's general and specific armor, damage.cpp
-function_d5bc0), each named here by a global material that has it. The
+damage table (a global material's general and specific armor, DMG-1),
+each named here by a global material that has it. The
 level builder gives each collision material of such a character its class
 (h2_biped.c, damage_resistance_material.pad = class + 1) and each damage
 effect made from Halo 2's the damage table's multiplier for every class
@@ -202,8 +227,8 @@ H2_ALIGN static boolean h2d_armor(struct h2_cache *cache, unsigned long globals,
 	return FALSE;
 }
 
-/* the damage table's multiplier for damage groups on armors (damage.cpp's
-function_d5bc0: each group's modifier for each armor, multiplied) */
+/* the damage table's multiplier for damage groups on armors (DMG-1: each
+group's modifier for each armor, multiplied) */
 H2_ALIGN static float h2d_table(struct h2_cache *cache, unsigned long globals, unsigned long const groups[2], unsigned long const armor[2])
 {
 	long table_count, group_count, i, j, k;
@@ -248,7 +273,8 @@ H2_ALIGN static float h2d_table(struct h2_cache *cache, unsigned long globals, u
 }
 
 #if defined(HALO_H2_DECOMP)
-/* (the decompilation's oracle, h2d_oracle.c) the damage table's multiplier
+/* (the opt-in comparison build only, HALO_H2_DECOMP: h2d_oracle.c compares
+this with libh2d's; no rule is taken from it) the damage table's multiplier
 as h2d_table gives it, for the map's globals */
 H2_ALIGN float h2_damage_oracle_table(struct h2_cache *cache, unsigned long const groups[2], unsigned long const armor[2])
 {
@@ -315,8 +341,7 @@ H2_ALIGN boolean h2_damage_info_read(struct h2_cache *cache, long object_tag, st
 /* the flags of the damage section of a Halo 2 object's model's material
 (by its string id): the hlmt's materials at 0x58 (0x14 each: name, the
 section at 6), its damage info's sections at 0xBC (0x38 each: flags at 4 -
-0x80 headshotable, damage.cpp function_d8cb0's head test; 0x100 ignores
-shields, function_d9110 skipped) */
+0x80 headshotable, DMG-3; 0x100 ignores shields, DMG-2) */
 H2_ALIGN boolean h2_damage_material_section_flags(
 	struct h2_cache *cache,
 	long object_tag,
@@ -594,7 +619,7 @@ static struct
 		short stun_ticks;
 	} bodies[MAXIMUM_OBJECTS_PER_MAP];
 	/* vehicles whose body ran out with riders in them, alive until their
-	last rider goes (damage.cpp function_d8cb0's riders rule): each one's
+	last rider goes (DMG-5): each one's
 	living riders as last seen */
 	struct
 	{
@@ -627,7 +652,7 @@ static void h2d_level(void)
 
 /* a vehicle's living riders - units in its seats, and in its children's
 (a turret's gunner) - up to `maximum` of them in riders; how many
-(damage.cpp function_db110: any unit seated in it or what it carries) */
+(DMG-5: any unit seated in it or what it carries) */
 static short h2d_riders(long vehicle_index, long *riders, short count, short maximum)
 {
 	struct object_datum *vehicle = object_try_and_get(vehicle_index);
@@ -671,8 +696,7 @@ static long h2d_held_slot(long vehicle_index, boolean add)
 }
 
 /* a held vehicle each tick: its riders as they are; once the last is gone,
-dead it dies, out alive it is whole again to a quarter (function_d6800's
-last rider's death, function_db670's last rider's exit) */
+dead it dies, out alive it is whole again to a quarter (DMG-5) */
 static void h2d_held_update(long vehicle_index)
 {
 	long slot = h2d_held_slot(vehicle_index, FALSE), riders[H2D_MAXIMUM_RIDERS];
@@ -834,7 +858,7 @@ real h2_damage_rider_transfer_scale(long definition_index, long rider_index, rea
 	if (!rider || !h2d_seat_scales(rider_index, &vehicle_index, seat))
 		return 0.0f;
 	h2d_effect_rider_scales(definition_index, effect);
-	/* (function_db210: the rider within the seat's fall-off radius of where
+	/* (DMG-6: the rider within the seat's fall-off radius of where
 	the damage came, the maximum; farther, the minimum) */
 	if (origin && distance_squared3d(&rider->object.bounding_sphere_center, origin) < seat[1] * seat[1])
 		return seat[2] * effect[1];
@@ -871,7 +895,7 @@ void h2_damage_body_damaged(long object_index, real damage)
 
 	if (!h2_damage_rules() || slot >= MAXIMUM_OBJECTS_PER_MAP || !(resistance = h2d_regenerates(object_index, &object)))
 		return;
-	/* (function_d8cb0: damage past the body's minimum stuns it) */
+	/* (DMG-4: damage past the body's minimum stuns it) */
 	if (damage > resistance->port_body_minimum_stun_damage)
 	{
 		h2d.bodies[slot].object = object_index;
@@ -922,7 +946,7 @@ void h2_damage_body_update(long object_index)
 	fraction = resistance->port_body_recharge_fraction > 0.f ? resistance->port_body_recharge_fraction : 1.f;
 	if (object->object.body_vitality >= fraction)
 		return;
-	/* (function_d5de0: stunned, the stun runs down; then the body
+	/* (DMG-4: stunned, the stun runs down; then the body
 	recharges at its rate to the recharge fraction) */
 	if (h2d.bodies[slot].stun_ticks > 0)
 	{

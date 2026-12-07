@@ -1,17 +1,13 @@
-/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
-decompilations - the .cpp file names, function_ names and addresses they
-give are those trees'. The rules so cited are kept as they are until each
-is derived again from what can be observed; nothing new is taken from
-them. How these could be observed: see h2_item_physics.c */
+/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked ITM-n here are
+listed, with how each could be observed, at the top of h2_item_physics.c. */
 
 /*
 H2_ITEM_PHYSICS.H
 
 port: Halo 2's item motion on a Halo 2 level (h2_item_physics.c): how a
 weapon, a grenade lying as equipment or a piece of garbage falls, bounces,
-spins and comes to rest (items.cpp function_10b850, function_10cf80), a
-unit's drop (unit_object_type.cpp function_ce6b0) and how a thrown
-grenade stops (projectiles.cpp function_faa60). Halo CE's items.c and
+spins and comes to rest (ITM-1..ITM-3), a unit's drop (ITM-4) and how a
+thrown grenade stops (ITM-5). Halo CE's items.c and
 projectiles.c ask these at the few places the two games differ; a Halo CE
 map behaves as it always did.
 */
@@ -26,7 +22,7 @@ map behaves as it always did.
 
 enum
 {
-	/* (items.cpp: so many slow bounces in a row and an item rests where it
+	/* (ITM-2: so many slow bounces in a row and an item rests where it
 	is, whatever it met - a slope, a crate, a vehicle) */
 	H2_ITEM_SLOW_BOUNCES_TO_REST = 4,
 };

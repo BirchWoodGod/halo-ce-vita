@@ -1,8 +1,20 @@
-/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
-decompilations - the .cpp file names, function_ names and addresses they
-give are those trees'. The rules so cited are kept as they are until each
-is derived again from what can be observed; nothing new is taken from
-them. How these could be observed: the postgame screen's pages and rows - the real game's postgame screens */
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked PCR-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  PCR-1 the postgame report's screen: a tab bar over the pages (team stats
+        first in a team game; player, kill, pvp - against the focused row's
+        player -, medal stats), each page's columns as listed below, a
+        player who left in grey. Observe: MCC's (or the Xbox's) postgame
+        carnage report after a custom game, page by page; the string ids are
+        the map's own postgame string list.
+  PCR-2 the medal page: up to eight medals from the highest kind down, the
+        chains' and the sprees' highest alone. Observe: an MCC carnage
+        report of a player with several chains and sprees.
+  PCR-3 Oddball's two columns: kills_on_ball (the carrier killed) and
+        kills_from_ball (a kill with the ball). Observe: an MCC Oddball
+        game's report against its kill feed. */
 
 /*
 H2_MENU.C
@@ -4589,8 +4601,8 @@ long h2_menu_sound_names(char const **names, long maximum)
 /*
 Halo 2's own report over a Halo 2 level's game end, when this menu is the
 game's (HALO_H2_MENU, the hub's Halo 2; HALO_H2_PCR=1 asks for it alone,
-0 never): the decompilation's c_postgame_statistics_screen
-(src/unknown_232d43.cpp) - a tab bar over the pages, each a list of the
+0 never): Halo 2's postgame statistics screen (PCR-1) - a tab bar over
+the pages, each a list of the
 players, every page with the player's name and emblem, a player who left in
 grey, A=SELECT B=BACK -, the pages and columns its tabs' (their string ids
 in v18 of each tab, by Halo 2's postgame string list, werds):
@@ -4604,10 +4616,10 @@ in v18 of each tab, by Halo 2's postgame string list, werds):
                 Territories: terrs_taken, terrs_lost), Score
   kill stats    Player, Kills, Assists, Deaths, Suicides
   pvp stats     Player, pvp_killed, pvp_killed_by - against the focused row's
-                player (fill_row of list 4595c0)
+                player
   medal stats   Player, total_medals, best_medal - up to eight medals' names
                 from the highest kind down, the chains' and the sprees'
-                highest alone (fill_row of list 459500)
+                highest alone (PCR-2)
 Halo 2's sixth tab (damage stats: shots hit, fired, the percentage, head
 shots) is not here: this engine keeps no shots. The words are the player's
 own map's (the level's HUD file carries Halo 2's postgame strings,
@@ -4744,7 +4756,7 @@ static void h2_pcr_type_values(struct carnage_report const *report, struct carna
 		break;
 	case game_engine_oddball:
 		/* (kills_on_ball, statistic 26, the carrier killed; kills_from_ball,
-		25, a kill with the ball: unknown_2bc1b0.cpp's 0x1a and 0x19) */
+		25, a kill with the ball: PCR-3) */
 		snprintf(first, (size_t)size, "%ld", row->objective[1]);
 		snprintf(second, (size_t)size, "%ld", row->objective[0]);
 		break;
@@ -4769,7 +4781,7 @@ static void h2_pcr_type_values(struct carnage_report const *report, struct carna
 }
 
 /* the medal page's medals: from the highest kind down, the chains' and the
-sprees' highest alone, at most eight (fill_row of list 459500). Each of
+sprees' highest alone, at most eight (PCR-2). Each of
 Halo 2's medal strings is one character of the player's fonts, its picture
 (U+E065..U+E091: MCC's h2_fonts; the menu file's report font keeps them);
 a player's map or font without them shows the name in words */
@@ -5176,8 +5188,7 @@ int h2_menu_postgame_draw(void)
 			h2_menu_lobby_text(&frame, body, 2, (short)top, 375, (short)(top - 40.0f), 600, red, green, blue, row->score[0] ? row->score : "0");
 			break;
 		case H2_PCR_TAB_PLAYER:
-			/* (the player's own standing, a team game's too: texte0 of the
-			player rows, unknown_232d43.cpp) */
+			/* (the player's own standing, a team game's too: PCR-1) */
 			h2_pcr_place_text(row->place, row->tied, text, sizeof(text));
 			h2_pcr_type_values(report, row, first, second, sizeof(first));
 			h2_menu_lobby_text(&frame, body, 2, (short)top, -150, (short)(top - 40.0f), 0, red, green, blue, text);

@@ -1,27 +1,45 @@
-/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
-decompilations - the .cpp file names, function_ names and addresses they
-give are those trees'. The rules so cited are kept as they are until each
-is derived again from what can be observed; nothing new is taken from
-them. How these could be observed: the emblem layers' composition and the armour colours - the real game's emblem editor and players' armour on each team, frame against frame */
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked EMB-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  EMB-1 the emblem composition: the foreground toggle (1 unless flags bit
+        0), the overlays' colour and alpha sums and the waypoint emblem's
+        background map placement. Observe: emblems with each layer on and
+        off in MCC's Choose Emblem screen and on the armour, frame against
+        frame.
+  EMB-2 an armour's colours: in a team game the primary is the team's colour
+        and the secondary the player's primary; the emblem's own two the
+        same in every game. Observe: a player's armour in MCC free for all
+        and in a team game.
+  EMB-3 a body keeps its player's emblem (the appearance copied into the
+        object). Observe: a dead player's body after he changes emblem (not
+        possible mid-game) - or bodies of two players with different emblems
+        in MCC.
+  EMB-4 emblems only in multiplayer; the campaign's armour has none.
+        Observe: the Chief's armour in a campaign mission in MCC.
+  EMB-5 the team colours read from the multiplayer globals' team colour
+        block (12 bytes each from 0x10). Observe: the values read off the
+        owner's maps against MCC's red and blue armour frames. */
 
 /*
 H2_EMBLEM.C
 
-Halo 2's player emblems: see h2_emblem.h. Halo 2's rules, from its maps and
-the decompilation (halo2-decomp, GPL-3.0-or-later):
+Halo 2's player emblems: see h2_emblem.h. Halo 2's rules, from its maps
+(and EMB-1..EMB-5, TO RE-DERIVE):
 
 - the maps' channels: red the a layer's value, green its alpha, blue the b
   layer's value, alpha the b layer's alpha (MCC's textures.dat holds them
   B G R A, 256 a side);
 - emblem_overlay_simple (the armour): colour = (1 - Aa t) Vb Cq + t Va Ct,
   alpha = (1 - Aa t) Ab + Aa t, t the toggle (emblem_toggle_foreground: 1
-  unless flags bit 0 is set, function_bc970, src/unknown_0bb760.cpp), Ct and
+  unless flags bit 0 is set, EMB-1), Ct and
   Cq the object's tertiary and quaternary change colours; the maps' scale
   1, MCC's mc_emblem's and elite_emblem's constants (neither turned nor moved);
 - hud\waypoint_emblem (a whole emblem): the background's colour Va Cp + Vb Cs,
   its alpha Aa + Ab, its map at uv x 1.2 - 0.1 with a border of nothing (the
   shader's constants), under the foreground as above;
-- an armour's colours: function_7f790, src/unknown_07f720.cpp: in a team game
+- an armour's colours (EMB-2): in a team game
   the primary is the team's colour and the secondary the player's primary
   (the emblem's own two are the same in every game).
 */
@@ -105,7 +123,7 @@ enum
 	H2_EMBLEM_MADE_A_FRAME = 4,
 #endif
 	/* the objects remembered (a body keeps its player's emblem, as Halo 2
-	copies the appearance into the object, function_14bfc0) */
+	copies the appearance into the object, EMB-3) */
 	H2_EMBLEM_OBJECTS = 128,
 	/* the menu widgets drawn as emblems */
 	H2_EMBLEM_WIDGETS = 64,
@@ -414,8 +432,8 @@ H2_ALIGN void h2_emblem_pack_make(char const *maps_directory)
 			good = FALSE;
 		}
 	}
-	/* the multiplayer globals' team colours (universal 0: team colors, the
-	decompilation's s_team_colors at 0x10, 12 bytes each) */
+	/* the multiplayer globals' team colours (universal 0: team colors, at
+	0x10, 12 bytes each - EMB-5) */
 	{
 		long globals = h2_cache_tag_find(cache, 'mulg', "multiplayer\\multiplayer_globals"), count = 0;
 		unsigned long universal = 0, colors = 0;
@@ -1087,7 +1105,7 @@ static boolean h2_emblem_player_swatch(long player_index, struct player_datum *p
 	return TRUE;
 }
 
-/* a player's unit its Halo 2 colours (function_7f790: in a team game the
+/* a player's unit its Halo 2 colours (EMB-2: in a team game the
 primary the team's and the secondary the player's primary), over what the
 biped's variant chose: change colours C and D (h2_biped.c). emblem NULL:
 no emblems' pack (its colours and teams' table not made - a card without

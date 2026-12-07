@@ -1,8 +1,48 @@
-/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
-decompilations - the .cpp file names, function_ names and addresses they
-give are those trees'. The rules so cited are kept as they are until each
-is derived again from what can be observed; nothing new is taken from
-them. How these could be observed: melee rays, the shake radius, overpenetration and the kills reported - the real game's melee range, screen shake at a grenade's edge, a sniper round through two targets */
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked WPN-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  WPN-1 the animation codecs' formats (first read with a decompilation's
+        samplers as a guide; the owner's animations decoded, drawn and
+        compared since). Observe: every first-person animation of the 15
+        missions and the MP maps drawn against MCC's frames (round 8's FP
+        poses matched).
+  WPN-2 melee: a strike meeting a surface does its self-damage response (the
+        strike's own entry's second reference) and jolts the camera; a
+        player's strikes 1..4 all its first hit's; the damage pyramid used
+        halved over five rays each way. Observe: a player's melee on a wall
+        and on targets at the pyramid's edge in MCC.
+  WPN-3 material responses: the projectile's response block's fields and the
+        lookup up the global materials' parent chain; Halo 2's response
+        types as this engine's. Observe: shots of each weapon on each
+        surface kind in MCC (ricochet, fizzle, attach, overpenetrate).
+  WPN-4 overpenetration by the region's material (an Elite's skinned parts
+        let a BR round through). Observe: BR rounds through an Elite's arm
+        into a second target in MCC.
+  WPN-5 the sword's lunge target: its aim assist's, the autoaim level full,
+        within the autoaim angle and range. Observe: sword lunges at targets
+        just inside and outside the range and angle in MCC.
+  WPN-6 every detonation damages its area by the projectile's detonation
+        damage, stuck or not, after a stuck one's parent takes its attached
+        damage. Observe: a stuck plasma grenade on an Elite and the Marines
+        beside it in MCC (damage logged in the tag test).
+  WPN-7 the shake radius: past the damage radius, players out to the shake
+        radius are added at no damage and shaken by 1 - distance / radius.
+        Observe: a rocket's blast 3..12 units from the player in MCC, the
+        shake seen.
+  WPN-8 the sniper and beam rifle kills reported as "sniped" though their
+        categories are bullet and plasma. Observe: kill lines of both
+        weapons in MCC multiplayer.
+  WPN-9 "faster when owned by player" (bit 10): a player's shot at 1.5 times
+        its speed. Observe: a projectile's flight time over a measured
+        distance fired by a player and by an AI in the tag test.
+  WPN-10 a projectile with no range disappears past its air damage range's
+        end. Observe: where a needler round or a plasma bolt fired into the
+        sky ends in MCC.
+  WPN-11 the super detonation's count of stuck projectiles a short at the
+        projectile's 0xE6. Observe: the needler round's value read off the
+        map against the needles it takes to supercombine in MCC. */
 
 /*
 H2_WEAPONS.C
@@ -31,8 +71,7 @@ What a weapon is made of, each from the player's own MCC shared.map:
 
 Layouts: Assembly's Halo 2 plugins (read only) checked against the owner's
 shared.map; the codecs from reading its animations (decoded, drawn and
-compared, ~/halo-test-out/h2port/wv) with the halo2-decompiled samplers
-(src/unknown_28c510.cpp, unknown_2c4d60.cpp) as a guide:
+compared, ~/halo-test-out/h2port/wv; WPN-1):
 - a jmad's skeleton nodes at 0xC (0x20 each: name, sibling, child, parent),
   its animations at 0x2C (0x60 each: name, type at 0x10, node count 0x13,
   frame count 0x14, data size and address at 0x28/0x2C, the data's sizes
@@ -142,8 +181,8 @@ enum
 	H2W_SLOT_OVERHEATED_EFFECT,
 	/* (its melee's and its lunge's self damage: Halo 2's weap 0x1C4 and
 	0x1F4, the strike's own entry's second reference - else 0x198 -, done
-	to the striker when the strike meets a surface, unit_object_type.cpp
-	function_cf3d0: the "strike_melee_response" its camera's jolt; made at
+	to the striker when the strike meets a surface, WPN-2: the
+	"strike_melee_response" its camera's jolt; made at
 	"<name> melee response" and "<name> lunge response") */
 	H2W_SLOT_MELEE_RESPONSE,
 	H2W_SLOT_LUNGE_RESPONSE,
@@ -290,8 +329,7 @@ material name): flags 0, response 2, material name 0xC, its global material
 index 0x10, potential response 0x14, its flags 0x16, chance 0x18, between
 (angles) 0x1C, and (velocities) 0x24, scale effects by 0x34, angular noise
 0x38, velocity noise 0x3C, initial friction 0x48, maximum distance 0x4C,
-parallel and perpendicular friction 0x50 (projectiles.cpp's
-s_projectile_material_response) */
+parallel and perpendicular friction 0x50 (WPN-3) */
 struct h2w_response
 {
 	unsigned short flags, potential_flags;
@@ -410,7 +448,7 @@ struct h2w_weapon
 	height, depth), its first hit's damage and its lunge's (a jpt's minimum,
 	lower and upper bound - 0x1C, 0x20, 0x24 - and instantaneous
 	acceleration, 0x40; [3] 0: none) - the hits a player's melee does
-	(Halo 2's unit_object_type.cpp function_cf3d0: a player's strikes,
+	(WPN-2: a player's strikes,
 	melee_strike_1..4, all its first hit's; the second and third hits only
 	the AI's combo names') */
 	float melee_pyramid[3];
@@ -4453,7 +4491,7 @@ H2_ALIGN static short const *h2w_material_stand_ins(struct h2_cache *cache, unsi
 			the hit region's material - an Elite's armored parts are
 			hard_metal_thin_cov_elite (an impact), its skinned ones
 			soft_organic_flesh_elite (a Battle Rifle round passes through,
-			projectiles.cpp's overpenetrate); this engine's hit carries one
+			WPN-4's overpenetrate); this engine's hit carries one
 			type for the whole Elite, which h2_effects.c's table stands in
 			for with its flesh (blue blood). The body material - the Elite's
 			armor - is the region most of it is (4 of its 8 materials, the
@@ -4509,7 +4547,7 @@ H2_ALIGN static short const *h2w_material_stand_ins(struct h2_cache *cache, unsi
 
 /* the response (an element of in's, H2W_RESPONSE_NONE: none) a global
 material gets: the material's own, else its parent's, and so on up
-(projectiles.cpp's projectile_get_material_response) */
+(WPN-3) */
 H2_ALIGN static signed char h2w_response_of_material(struct h2_cache *cache, struct h2w_responses const *in,
 	unsigned long materials, long material_count, short material)
 {
@@ -4528,8 +4566,8 @@ H2_ALIGN static signed char h2w_response_of_material(struct h2_cache *cache, str
 
 /* a Halo 2 projectile's (its proj at address) material responses read, and
 the one each of this engine's material types gets: Halo 2's for the global
-material standing for it (h2w_material_stand_ins), found as projectiles.cpp's
-projectile_get_material_response finds it - the material's own, else its
+material standing for it (h2w_material_stand_ins), found as WPN-3 has it -
+the material's own, else its
 parent's, and so on up; none at all: Halo 2's zero response, an impact */
 H2_ALIGN static void h2w_responses_read(struct h2_cache *cache, unsigned long address, struct h2w_responses *out)
 {
@@ -4581,7 +4619,8 @@ H2_ALIGN static void h2w_responses_read(struct h2_cache *cache, unsigned long ad
 #if defined(HALO_H2_DECOMP)
 H2_ALIGN static void h2w_barrels_read(struct h2_cache *cache, unsigned long address, struct h2w_weapon *w);
 
-/* (the decompilation's oracle, h2d_oracle.c) a projectile's (its proj at
+/* (the opt-in comparison build only, HALO_H2_DECOMP: h2d_oracle.c compares
+this with libh2d's; no rule is taken from it) a projectile's (its proj at
 address) response for a global material, as h2w_responses_read finds it: the
 element of its responses (H2W_RESPONSE_NONE: the zero response;
 H2W_RESPONSE_STAND_IN: no globals) */
@@ -4618,7 +4657,7 @@ H2_ALIGN boolean h2_weapons_oracle_barrel(struct h2_cache *cache, unsigned long 
 #endif
 
 /* Halo 2's response (impact, fizzle, overpenetrate, attach, bounce, bounce
-as a dud, fizzle with a ricochet - projectiles.cpp's switch on it) as this
+as a dud, fizzle with a ricochet - WPN-3) as this
 engine's (disappear, detonate, reflect, overpenetrate, attach) */
 H2_ALIGN static short h2w_response_type(short response)
 {
@@ -4723,7 +4762,7 @@ H2_ALIGN static void h2w_projectile_read(struct h2_cache *cache, long tag, struc
 	p->minimum_velocity = h2w_read_real(cache, t.address + 0xDC);
 	p->maximum_range = h2w_read_real(cache, t.address + 0xE0);
 	/* (the detonation noise a short at 0xE4, the super detonation's count
-	of stuck projectiles at 0xE6 - projectiles.cpp's definition + 0xe6) */
+	of stuck projectiles at 0xE6 - WPN-11) */
 	p->super_detonation_count = h2w_read_short(cache, t.address + 0xE6);
 	p->detonation_damage = h2_cache_reference(cache, t.address + 0x100);
 	p->attached_detonation_damage = h2_cache_reference(cache, t.address + 0x108);
@@ -4920,7 +4959,7 @@ H2_ALIGN static void h2w_weapon_values_read(struct h2_cache *cache, unsigned lon
 	/* its melee: the damage pyramid (0x1B0 width, 0x1B4 height, 0x1B8
 	depth: the width and height its extents at that depth in world units -
 	the kit's angles stored as tan(angle) x depth -, used halved over five
-	rays each way as unit_object_type.cpp function_cf3d0 does, units.c), its first hit's damage (0x1BC) and its lunge's (0x1EC) */
+	rays each way, WPN-2, units.c), its first hit's damage (0x1BC) and its lunge's (0x1EC) */
 	for (i = 0; i < 3; i++)
 		w->melee_pyramid[i] = h2w_read_real(cache, address + 0x1B0 + 4 * i);
 	for (i = 0; i < 2; i++)
@@ -4930,7 +4969,7 @@ H2_ALIGN static void h2w_weapon_values_read(struct h2_cache *cache, unsigned lon
 		struct h2_cache_tag d;
 
 		/* (a strike's entry - damage, then its self damage -, each
-		missing one the weapon's own: 0x190 and 0x198, function_cf3d0. A
+		missing one the weapon's own: 0x190 and 0x198, WPN-2. A
 		lunge without its own damage strikes with its melee's here) */
 		if (!i && damage == NONE)
 			damage = h2_cache_reference(cache, address + 0x190);
@@ -4951,8 +4990,8 @@ H2_ALIGN static void h2w_weapon_values_read(struct h2_cache *cache, unsigned lon
 			w->hit_flags[i] = h2_cache_read32(cache, d.address + 0x14);
 		}
 	}
-	/* (a sword's lunge: at its aim assist's target - Halo 2's
-	unknown_14b560.cpp: the target's autoaim level full, within the autoaim
+	/* (a sword's lunge: at its aim assist's target - WPN-5: the
+	target's autoaim level full, within the autoaim
 	angle 0x208 and range 0x20C) */
 	if (h2w_kinds[kind].sword)
 	{
@@ -6432,7 +6471,7 @@ H2_ALIGN static long h2w_effect_damage_copy(struct region *r, unsigned long inst
 	added to its first event at its first location. Halo 2 damages the
 	area about every detonation by its projectile's detonation damage,
 	stuck or not - after the stuck one's parent takes its attached damage
-	(projectiles.cpp function_fc330); this engine's area damage is its
+	(WPN-6); this engine's area damage is its
 	detonation effect's damage part's (effects.c). HALO_H2_NO_DETONATION_PART:
 	none added, as before) */
 	if (damage_id != 0xFFFFFFFFUL && !damage_parts && event_count > 0 && events &&
@@ -6598,8 +6637,7 @@ H2_ALIGN static void h2w_damage_camera(struct h2_cache *cache, unsigned long dam
 	period = h2w_read_real(cache, damage + 0xA0);
 	writef(region_at(r, shake + offsetof(struct camera_shake_definition, periodic_period)), period > 0.0f ? period : 1.0f);
 	writef(region_at(r, shake + offsetof(struct camera_shake_definition, periodic_weight)), h2w_read_real(cache, damage + 0xA4));
-	/* (Halo 2's shake radius, 0x64 - "player radius" in the decompilation's
-	damage.cpp, function_d6c80: when it is past the damage radius, players
+	/* (Halo 2's shake radius, 0x64 - WPN-7: when it is past the damage radius, players
 	between the two are added to the area damage at no damage, their
 	screens shaken at 1 - distance / shake radius - the rocket's 12 against
 	its damage's 2 -: kept in the tag's unused area bytes, marked, for
@@ -6664,8 +6702,8 @@ H2_ALIGN static void h2w_damage_values_write(struct h2_cache *cache, struct regi
 	bullet, grenade, high explosive, sniper, melee, flame, mounted weapon,
 	vehicle, plasma, needle), the kill's kind in Halo 2's kill lines
 	(h2_hud.c): the sniper rifle's and beam rifle's damage the sniper's, as
-	Halo 2 reports those two weapons' kills (unknown_157450.cpp: damage
-	reporting types 13 and 14 are "sniped") though their category is the
+	Halo 2 reports those two weapons' kills (WPN-8: damage reporting types
+	13 and 14 are "sniped") though their category is the
 	bullet's and plasma's */
 	{
 		short category = (short)h2w_read_short(cache, d.address + 0x12);
@@ -6725,7 +6763,7 @@ H2_ALIGN static void h2w_projectile_values_write(struct region *r, unsigned long
 	boolean detonations, long attached_super)
 {
 	/* ("faster when owned by player", bit 10: a player's at 1.5 times its
-	speed - projectiles.cpp function_fd8b0; every shot here a player's) */
+	speed - WPN-9; every shot here a player's) */
 	float speed_scale = (p->flags & (1UL << 10)) ? 1.5f : 1.0f;
 	struct h2_projectile_port port;
 	unsigned long field, flags;
@@ -6733,8 +6771,8 @@ H2_ALIGN static void h2w_projectile_values_write(struct region *r, unsigned long
 	writef(region_at(r, root + offsetof(struct projectile_definition, projectile.initial_velocity)), p->velocity[0] * speed_scale / 30.0f);
 	writef(region_at(r, root + offsetof(struct projectile_definition, projectile.final_velocity)), p->velocity[1] * speed_scale / 30.0f);
 	writef(region_at(r, root + offsetof(struct projectile_definition, projectile.minimum_velocity)), p->minimum_velocity / 30.0f);
-	/* (its range; none: as far as its damage reaches, projectiles.cpp's
-	disappearing past the air damage range's end) */
+	/* (its range; none: as far as its damage reaches, WPN-10: gone past
+	the air damage range's end) */
 	writef(region_at(r, root + offsetof(struct projectile_definition, projectile.maximum_range)),
 		p->maximum_range > 0.0f || p->timer[1] > 0.0f ? p->maximum_range : p->air_damage_range[1]);
 	writef(region_at(r, root + offsetof(struct projectile_definition, projectile.air_gravity_scale)), p->air_gravity_scale);
@@ -6801,7 +6839,7 @@ H2_ALIGN static void h2w_projectile_write(struct build *build, struct region *r,
 	long effect_damage = h2w_effect_damage_part(r, instances, stand_in_effect);
 	long super_damage = h2w_effect_damage_part(r, instances, stand_in_super);
 	/* ("faster when owned by player", bit 10: a player's at 1.5 times its
-	speed - projectiles.cpp function_fd8b0; every shot here a player's) */
+	speed - WPN-9; every shot here a player's) */
 	float speed_scale = (p->flags & (1UL << 10)) ? 1.5f : 1.0f;
 	unsigned long flags;
 	long damage_parts;

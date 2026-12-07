@@ -1,8 +1,5 @@
-/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
-decompilations - the .cpp file names, function_ names and addresses they
-give are those trees'. The rules so cited are kept as they are until each
-is derived again from what can be observed; nothing new is taken from
-them. How these could be observed: see h2_menu_make.c */
+/* Provenance (birchwood-h2 round 10): see h2_menu_make.c (the glyph code,
+re-cited to the owner's font files). */
 
 /*
 H2_FONT.C
@@ -118,8 +115,8 @@ static unsigned short h2f_font_pixel(long alpha, long color)
 	return (unsigned short)((((alpha << 1) | (alpha & 1)) << 12) | color);
 }
 
-/* a glyph's run-length coded pixels to A4R4G4B4 (halo2-upstream-work's
-function_122610, as h2m_font_decode) */
+/* a glyph's run-length coded pixels to A4R4G4B4 (as h2m_font_decode,
+h2_menu_make.c) */
 static long h2f_font_decode(unsigned char const *source, long size, unsigned short *out, long out_count)
 {
 	long count = 0, color = 0xFFF;

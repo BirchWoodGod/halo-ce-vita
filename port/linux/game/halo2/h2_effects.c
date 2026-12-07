@@ -1,8 +1,21 @@
-/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
-decompilations - the .cpp file names, function_ names and addresses they
-give are those trees'. The rules so cited are kept as they are until each
-is derived again from what can be observed; nothing new is taken from
-them. How these could be observed: the decal factors and chains, the particle corners - the real game's decals and sprites, frame against frame */
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked EFX-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  EFX-1 a particle function on the effect's A or B scale (inputs 9, 10): at
+        1, its spread the range input's. Observe: an effect played at A or B
+        below 1 by a script (a Scarab's or Phantom's damage effects) in MCC
+        frames.
+  EFX-2 a sprite decal's size: its sprite's bitmap size times radius over
+        the decal's maximum sprite extent (16 in every MCC decal), scale
+        over pixels per unit. Observe: a grenade's scorch in MCC against
+        here (4 radii across).
+  EFX-3 a decal's "next decal in chain" placed with it (the plasma burn's
+        inner then outer glow). Observe: a plasma bolt's burn on a wall in
+        MCC: both glows.
+  EFX-4 a sprite's corners -1..1 x its size. Observe: a contrail's or a
+        spark's width in MCC frames against the tag's size. */
 
 /*
 H2_EFFECTS.C
@@ -938,7 +951,7 @@ H2_ALIGN static void h2fx_bounds(struct h2fx_function const *f, float none, floa
 		/* (the effect's A or B scale - 1 unless its creator says less: at 1,
 		its spread the range input's; this engine scales counts by A itself.
 		Taken as a random 0..1 such a size or alpha came out anything down to
-		nothing. Decomp function_248df1 cases 9, 10) */
+		nothing. EFX-1) */
 		a = h2fx_scalar(f, 1.0f, 0.0f, none), b = h2fx_scalar(f, 1.0f, 1.0f, none);
 	else
 		a = h2fx_scalar(f, 0.0f, 0.5f, none), b = h2fx_scalar(f, 1.0f, 0.5f, none);
@@ -2494,8 +2507,7 @@ H2_ALIGN static short h2fx_decal_for(struct build *build, long tag)
 	d->extent = extent > 0.0f ? extent : (float)build->bitmaps[d->bitmap].width;
 	/* (h2/render-accuracy: Halo 2's sprite decal is its sprite's bitmap's
 	size times radius / the decal's +0xA4, its "maximum sprite extent" - 16
-	in every MCC decal (halo2-decomp unknown_17cb00.cpp 0x17cb00, factor =
-	scale / pixels per unit), which this engine's decals.c's
+	in every MCC decal (EFX-2, factor = scale / pixels per unit), which this engine's decals.c's
 	decal_sprite_get_bounds reads as runtime_maximum_sprite_extent - not
 	Halo CE's largest sprite in pixels: a grenade's 64-pixel scorch 4 radii
 	across in Halo 2, one here. The desktop's alone;
@@ -2530,7 +2542,7 @@ H2_ALIGN static short h2fx_decal_for(struct build *build, long tag)
 	n = build->decal_count++;
 	/* (fix/h2-decals) its "next decal in chain" (0x08), made after it (the
 	plasma burn's inner glow, then its outer glow): Halo 2 places the whole
-	chain (halo2-decomp unknown_17d9a0.cpp 0x17ee20), as decals.c does from
+	chain (EFX-3), as decals.c does from
 	the tag's reference - build->decals may move, so by index */
 	{
 		long chain = h2_cache_reference(cache, t.address + 0x08);
@@ -4763,7 +4775,7 @@ H2_ALIGN static void h2fx_particle_write(struct region *r, unsigned long root, s
 	/* (the renderer's sprite is its bounds times its bitmap's width in pixels,
 	over the sprite's longer side (build_sprite's true aspect): one over the
 	bitmap's pixels across makes every sprite 2 x its size long, Halo 2's rule
-	(decomp function_224550: corners -1..1 x size), not only the sheet's first) */
+	(EFX-4: corners -1..1 x size), not only the sheet's first) */
 	(void)width;
 	writef(p + PART_OO_WIDTH, pixels_across > 0 ? 1.0f / (float)pixels_across : 1.0f);
 	write16(p + PART_ORIENTATION, m->orientation);

@@ -542,8 +542,8 @@ long h2_world_triangles_near(float const center[3], float radius,
 
 /* (object_lights.c, h2/render-accuracy) the highest of the world's solid
 render triangles under point, within depth below it - Halo 2's object light
-ray's hit (its structure's and its instances' surfaces alike: the
-decompilation's h2_draw_lighting_ray_query, kinds 1 and 3) -: its height,
+ray's hit (its structure's and its instances' surfaces alike: LIT-2,
+h2_lighting.c) -: its height,
 lightmap atlas, corners' vertices (compressed environment vertices, 32 bytes)
 and lightmap vertices (8), the point's place in it (s, t: point = v0 + s (v1
 - v0) + t (v2 - v0)) and its shader. A level whose world is read from the

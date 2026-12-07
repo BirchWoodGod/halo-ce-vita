@@ -1,8 +1,20 @@
-/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
-decompilations - the .cpp file names, function_ names and addresses they
-give are those trees'. The rules so cited are kept as they are until each
-is derived again from what can be observed; nothing new is taken from
-them. How these could be observed: seat tests and pushes - boarding speeds and a vehicle pushed by an explosion in the real game */
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked VEH-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  VEH-1 boarding: a boarder no faster or slower than the vehicle by more
+        than the seat's maximum relative velocity. Observe: boarding a
+        moving Ghost and Warthog at rising speeds in MCC.
+  VEH-2 a standing turret's aim limits from the aim screen of the animation
+        it aims with (yaw: right frames x right yaw a frame .. left frames x
+        left yaw a frame, pitch the same). Observe: a player on 03a's and
+        05b's turrets in MCC: how far each turns.
+  VEH-3 an actor on a turret: the seat's yaw minimum and maximum, not its
+        aim (the anti-personnel turret's -5..5). Observe: an AI gunner's arc
+        on the same turrets in MCC.
+  VEH-4 a vehicle's flip back over: Halo 2's spin bounds a tick's. Observe:
+        a flipped Warthog righting itself in MCC, timed. */
 
 /*
 H2_VEHICLES.C
@@ -670,8 +682,8 @@ struct h2v_vehicle
 	/* (its damage info's damage seats: a seat's label, its direct scale,
 	fall-off radius, maximum and minimum transfer scales; h2_damage.c) */
 	long damage_seat_count;
-	/* (its seats' labels and maximum relative velocities: boarding, H2
-	unit_object_type.cpp's seat test - a boarder no faster or slower than
+	/* (its seats' labels and maximum relative velocities: boarding, VEH-1 -
+	a boarder no faster or slower than
 	the vehicle by more than it) */
 	long seat_count;
 	struct h2v_seat
@@ -705,8 +717,7 @@ struct h2v_vehicle
 	/* (splatter: its collision damage transfer scale, obje +0x6C) */
 	float collision_transfer_scale;
 	/* (its acceleration scale, obje +0x14: how far a damage's or an
-	effect's push moves it - damage.cpp function_d9640, the effects'
-	function_179fb0) */
+	effect's push moves it - VPH-5, VPH-8) */
 	float acceleration_scale;
 	struct
 	{
@@ -1921,8 +1932,7 @@ its engine and gears (0x260..0x26C, 0x44 each), its driving, its physics
 model's mass (its hlmt's 0x20, the phmo's 4), a rider's mass and its
 driver's seat's turnover time */
 /* a standing turret's aim limits: Halo 2's unit takes them from the aim screen
-of the animation it aims with (bounds_112070, halo2-decomp src/unknown_10f1e0.cpp:
-yaw -right frames x right yaw a frame .. left frames x left yaw a frame, pitch
+of the animation it aims with (VEH-2: yaw -right frames x right yaw a frame .. left frames x left yaw a frame, pitch
 the same way) - a turret's "combat:fixed:aim_still_up" in its model's (hlmt at
 obje 0x34) animation graph (0x10): blend screens at 0x24, 0x1C each, their
 bounds at 4; animations at 0x2C, 0x60 each, the name's string id at 0, the
@@ -2147,7 +2157,7 @@ H2_ALIGN static void h2v_physics_read(struct h2_cache *cache, struct h2v_vehicle
 	}
 	/* (its first seat's yaw limits - the seat's yaw minimum and maximum
 	after its enter string: Halo 2 gives its actors these, not its aim -
-	0x2973f0's cone, the anti-personnel turret's -5..5 -; kept for the
+	VEH-3, the anti-personnel turret's -5..5 -; kept for the
 	vehicles with no aim screen of their own here) */
 	else if (h2v_kinds[v->kind].own_graph && h2_cache_block(cache, vehicle + 0x1C8, 0xB0, &count, &block) && count > 0)
 	{
@@ -3242,7 +3252,7 @@ H2_ALIGN static struct h2v_vehicle *h2v_vehicle_make(struct build *build, long k
 			h2v_damage_seats_read(cache, v, info, FALSE);
 		}
 		/* (its child objects' - its turret's: the Warthog's gunner's seat is
-		the chaingun's in Halo 2, damage.cpp function_db210 passes the
+		the chaingun's in Halo 2, DMG-6 passes the
 		vehicle's damage on to them) damage seats, and the nodes that are
 		theirs alone */
 		h2v_child_parts_read(cache, v);
@@ -4991,7 +5001,7 @@ H2_ALIGN static void h2v_root_values_write(struct region *r, unsigned long root,
 		deceleration a tick's a tick; vehicles.c strafes by them on a
 		Halo 2 level) */
 		/* (its flip back over: Halo 2's spin bounds a tick's, vehicles.c
-		ef870's rule - the stand-in's, spun for two seconds on a Halo 2
+		VEH-4 - the stand-in's, spun for two seconds on a Halo 2
 		level) */
 		if (v->flip[1] > v->flip[0] && v->flip[0] > 0.0f)
 		{

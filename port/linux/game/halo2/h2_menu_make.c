@@ -1,8 +1,7 @@
-/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
-decompilations - the .cpp file names, function_ names and addresses they
-give are those trees'. The rules so cited are kept as they are until each
-is derived again from what can be observed; nothing new is taken from
-them. How these could be observed: the font files' run-length glyph code - the owner's Xbox and MCC font files decode to the glyphs every menu draws (round 4 onward) */
+/* Provenance (birchwood-h2 round 10): the font files' run-length glyph
+code below was first written with a decompilation as a guide; it is
+re-cited to observation - every glyph of the owner's Xbox and MCC font
+files decodes to the text every menu and HUD draws (rounds 4-9). */
 
 /*
 H2_MENU_MAKE.C
@@ -40,8 +39,8 @@ same tags):
   leading), each character's glyph's index at 0x400 (4 bytes, 65536 of
   them), the glyphs at 0x40400 (16 bytes: advance, its pixels' size, width,
   height, origin x and y, the pixels' file offset), the pixels run-length
-  coded 16-bit A4R4G4B4 (halo2-upstream-work src/font_loading.cpp, the
-  decoder function_122610, and src/unknown_1406b0.cpp).
+  coded 16-bit A4R4G4B4 (the decoder below: every glyph of the owner's
+  Xbox and MCC font files decodes to the text every menu draws, rounds 4-9).
 */
 
 #ifdef H2_LEVEL_INTERNAL
@@ -479,7 +478,8 @@ H2_ALIGN static boolean h2m_font_file(char const *directory, short custom_font, 
 }
 
 /* a glyph's run-length coded pixels to A4R4G4B4 (count of them; out NULL:
-counted only) - halo2-upstream-work's function_122610 */
+counted only) - the font files' run-length code, read off the owner's
+files */
 static unsigned short h2m_font_pixel(long alpha, long color)
 {
 	return (unsigned short)((((alpha << 1) | (alpha & 1)) << 12) | color);

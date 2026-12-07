@@ -1,8 +1,26 @@
-/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
-decompilations - the .cpp file names, function_ names and addresses they
-give are those trees'. The rules so cited are kept as they are until each
-is derived again from what can be observed; nothing new is taken from
-them. How these could be observed: the PRT light's basis and rotation, a tag function's value - objects' light in the real game's frames (round 8: the level's own shader disassembled from the owner's MCC copy for the lightmap pass) */
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked LIT-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  LIT-1 a PRT object's environment: the nearest sample and the nearest on
+        its far side, blended by where the position falls along the segment
+        between them. Observe: an object carried between two samples in MCC
+        (03b's Scarab deck, 08b's walkways) and its light frame by frame
+        against here.
+  LIT-2 the object light record (opt-in, HALO_H2_OBJECT_LIGHT_RECORD, off in
+        every build): the lightmap under the object, its directionality and
+        the ground's albedo by the global lighting tag. Observe: nothing
+        until it is turned on; then objects on lit and dark ground in MCC
+        frames.
+  LIT-3 a tag function's value for the linear (4) and linear key (5) types,
+        then its output bounds. Observe: the global lighting tags' curves
+        read off the maps against objects' light at known inputs.
+The PRT light itself (the environment's order-3 coefficients turned into the
+node's frame and dotted with the model's compressed basis) is D3DX's
+documented compressed PRT (the DirectX SDK's PRT documentation) and the
+maps' own prt_lightmap vertex shader; the lightmap pass is the owner's MCC
+map's own shader (h2_lighting.h). */
 
 /*
 H2_LIGHTING.C
@@ -640,9 +658,8 @@ nearest sample, and the nearest sample on the far side of it (the
 position's offset from the first projected on its offset to the other at
 or below zero), the two blended by where the position falls between them
 (the projection's fraction of the segment); with one sample that one, with
-none a default light. (TO RE-DERIVE: that two-sample blend was cited only
-to a decompilation; what is observed is that the light follows the
-object's place - the BSP's average below is wrong.) The level build averaged
+none a default light. (TO RE-DERIVE LIT-1: that two-sample blend; what is
+observed is that the light follows the object's place - the BSP's average below is wrong.) The level build averaged
 every sample of the group into the BSP's default lighting - 03b's city
 average, dark and warm, lit the Scarab's interior black and its deck orange
 wherever it walked. The samples are read here as the level is resolved
@@ -788,7 +805,7 @@ boolean h2_lighting_prt_object_sh(short structure_bsp_index, float const positio
 	}
 	if (opposite != NONE)
 	{
-		/* (function_022c30: where the position falls along the segment
+		/* (LIT-1: where the position falls along the segment
 		from the first sample to the other) */
 		float segment[3], length2 = 0.0f, along = 0.0f;
 
@@ -828,14 +845,14 @@ boolean h2_lighting_prt_object(short structure_bsp_index, float const position[3
 	return TRUE;
 }
 
-/* ---------- the PRT vertices' light (Halo 2's CPCA, function_23690 / function_023ca0)
+/* ---------- the PRT vertices' light (Halo 2's CPCA: D3DX's compressed PRT)
 
 Halo 2's PRT models carry D3DX's compressed PRT: each vertex a cluster
 and four PCA weights, the model a basis - each cluster its mean transfer
 and four PCA vectors, each order-3 spherical harmonics (9 coefficients) a
 colour. The light of the section's environment (above) is turned into the
-node's frame (function_143600, D3DX's SH rotation) and dotted with every
-basis vector (function_023ca0): the vertex shader then sums its weights'
+node's frame (D3DX's SH rotation) and dotted with every basis vector
+(D3DX's documented compressed PRT): the vertex shader then sums its weights'
 dots - prt_lightmap: oD0 = (PCA_M + PCA_WEIGHTS . PCA_R/G/B) x prt scale -
 and the pass draws 2 oD0 x base. The dots here, as nv2a_vsh.c's prt[]:
 each cluster four vectors - the means' red, green, blue; the four PCA
@@ -973,7 +990,7 @@ boolean h2_lighting_object_halo2(void)
 	static int halo2 = -1;
 
 	/* (opt-in, HALO_H2_OBJECT_LIGHT_RECORD=1, off by default and TO
-	RE-DERIVE: the record below was cited to a decompilation, and it ran nowhere until objects found the
+	RE-DERIVE, LIT-2: the record below ran nowhere until objects found the
 	lightmap under them on a made level (structures.c's surface lookup,
 	h2_object_lighting.c); left off so that lookup brings in nothing
 	derived from one - objects take the terms in h2_lighting_object_terms) */
@@ -983,7 +1000,7 @@ boolean h2_lighting_object_halo2(void)
 }
 
 /* Halo 2's object light (its lighting record; off by default, see
-h2_lighting_object_halo2 - TO RE-DERIVE, cited to a decompilation before;
+h2_lighting_object_halo2 - TO RE-DERIVE, LIT-2;
 a fallback when the tag has no entry for the type): built from the lightmap under the object - a ray
 down - its light L (the texel, 0..1), its incident direction's length s (its
 directionality) and the ground's albedo A, with the parameters of the
@@ -1030,7 +1047,7 @@ static float pin(float value, float lower, float upper)
 	return value < lower ? lower : value > upper ? upper : value;
 }
 
-/* a tag function's value (function_13b390, then its output bounds): the
+/* a tag function's value (LIT-3, then its output bounds): the
 types the global lighting tags use, the linear (4) and the linear key (5) */
 static float h2_lighting_function_value(struct h2_lighting_function const *f, float input)
 {

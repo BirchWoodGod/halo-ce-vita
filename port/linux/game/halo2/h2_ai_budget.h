@@ -16,7 +16,7 @@ void h2_ai_budget_tick_assign(void);
 /* this actor has the perception slice this tick: its one prop status refresh runs */
 boolean h2_ai_budget_perception_slice(long actor_index);
 /* in actor_update, where the timeslice is given: the second slot, the
-prop set re-pick (0x1e3790's second counter) */
+prop set re-pick (BUD-2's second counter, h2_ai_budget.c) */
 boolean h2_ai_budget_prop_slot(long actor_index);
 /* whether this actor took the second slot this tick */
 boolean h2_ai_budget_prop_slot_given(long actor_index);

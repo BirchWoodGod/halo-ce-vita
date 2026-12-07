@@ -1,17 +1,20 @@
-/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
-decompilations - the .cpp file names, function_ names and addresses they
-give are those trees'. The rules so cited are kept as they are until each
-is derived again from what can be observed; nothing new is taken from
-them. How these could be observed: the medals' order - the real game's postgame carnage report, which lists them in its order */
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked MDP-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  MDP-1 the medal counters' order: the postgame report's (string ids
+        0x741..0x758, each named by its length and the postgame string
+        list's ids). Observe: the string ids read off the owner's maps
+        already name each medal (round 6); the order, an MCC carnage
+        report's medal page with several medals. */
 
 /*
 H2_MEDALS_PROTOCOL.C
 
-See h2_medals_protocol.h. From the Halo 2 decompilation (halo2-decomp,
-GPL-3.0-or-later): the medal counters' order is the postgame report's
-(src/unknown_232d43.cpp, c_postgame_statistics_list_459500::fill_row: the
-string ids 0x741..0x758, each named by its length and the postgame string
-list's ids); nothing else of Halo 2's is here.
+See h2_medals_protocol.h. The medal counters' order is the postgame
+report's (MDP-1: the string ids 0x741..0x758, each named by its length and
+the postgame string list's ids); nothing else of Halo 2's is here.
 */
 
 #include "h2_medals_protocol.h"

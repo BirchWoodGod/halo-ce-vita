@@ -1,8 +1,12 @@
-/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
-decompilations - the .cpp file names, function_ names and addresses they
-give are those trees'. The rules so cited are kept as they are until each
-is derived again from what can be observed; nothing new is taken from
-them. How these could be observed: the animation codecs - the decoded poses play every cutscene and device track of the 15 missions (rounds 7 and 8); the oracle/M2 comparisons are opt-in test builds (libh2d, HALO_H2_DECOMP) that add no rule */
+/* Provenance (birchwood-h2 round 10): the animation codecs were first
+written with a decompilation's samplers as a guide (WPN-1, h2_weapons.c);
+they are re-cited to observation - the decoded poses play every cutscene
+and device track of the 15 missions and every first-person animation
+(rounds 7-9). The M2/oracle code below is the opt-in libh2d comparison
+build (HALO_H2_DECOMP, off in every build): it compares this port's
+samples with libh2d's and adds no rule. TO RE-DERIVE: ANM-1 (an aim
+overlay with no blend screen is not aimed), read from MCC's program; observe
+it on a unit with such an overlay in MCC. */
 
 /*
 H2_ANIMATION.C
@@ -2347,9 +2351,10 @@ H2_ALIGN static void class_fill(struct h2_graph *graph, struct ce_seat *seat, ch
 				memcpy(class->aiming, b, 24);
 			}
 		}
-		/* (an aim overlay with no blend screen is not aimed: Halo 2's unit
-		node preprocess, 0x8bb5a0, takes the aiming and looking screens of
-		the unit's aim overlays (0x550e20: NULL for a blend screen index of
+		/* (an aim overlay with no blend screen is not aimed - ANM-1, TO
+		RE-DERIVE (read from MCC's program; observe: a unit with such an
+		overlay in MCC, its aim held): Halo 2 takes the aiming and looking
+		screens of the unit's aim overlays (none for a blend screen index of
 		NONE) and skips the aim when it has none. This engine applied such an
 		overlay through an all-zero screen - its frame 0, a corner of the
 		grid: the Sentinel Enforcer's (combat:any:any:aim_still_up, 9 frames,

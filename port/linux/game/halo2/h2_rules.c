@@ -1,8 +1,53 @@
-/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
-decompilations - the .cpp file names, function_ names and addresses they
-give are those trees'. The rules so cited are kept as they are until each
-is derived again from what can be observed; nothing new is taken from
-them. How these could be observed: multiplayer spawns' influences, equipment respawns and teleporters - spawn points chosen with known players' positions, weapon respawn timers, in the real game's customs */
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked RUL-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  RUL-1 spawn influences: each living enemy, friend, enemy/friendly/empty
+        vehicle, moving vehicle and live grenade (at its lead time), each
+        dead ally where he died, and the static respawn zones, by the
+        multiplayer globals' weights and radii; full inside the inner
+        radius, less to the outer, in a height band; plus a random share of
+        the random bias; the best unblocked location wins. Observe: spawn
+        points chosen in MCC customs (two machines, known players' places
+        and grenades), logged here with HALO_H2_SPAWN_LOG for the same
+        layout.
+  RUL-2 a zone's heights left 0 are the scenario's, else the globals'; the
+        scenario's non-0 heights and overloads replace the globals'.
+        Observe: a scenario with a zone of its own heights (Lockout's)
+        against one without, the spawns above and below.
+  RUL-3 a zone's game bits (slayer 0, oddball 1, king 2, CTF 3, race 4;
+        Territories 8 reads its own) and team bits (red 0, blue 1). Observe:
+        spawns in each game type on a map whose zones name games (Zanzibar's
+        CTF zones).
+  RUL-4 the territories a side holds weigh on its spawn ("controlled
+        territory"). Observe: Territories in MCC: where a side spawns once
+        it holds a territory.
+  RUL-5 a location is blocked when a unit or vehicle stands where the
+        player's own shape would. Observe: park a Warthog on a spawn point
+        in MCC; nobody spawns there.
+  RUL-6 netgame equipment: the timer starts on pick-up or move, or when gone
+        (body depletion); a new one when it runs out (the old deleted first
+        if "destroy existing", but a vehicle sat in or with a player near is
+        kept); none while the last one lies there. Observe: weapon and
+        vehicle respawn timers in MCC customs, timed against the tags' spawn
+        times.
+  RUL-7 a vehicle left empty away from home with nobody near for its
+        respawn-on-empty time comes home. Observe: leave a Warthog across
+        the map in MCC and time it.
+  RUL-8 the game variant's fields in MCC's game_variants/*.bin (score to win
+        0x50, time limit 0x54, respawn 0x80, suicide penalty 0x84, flag
+        reset 0xF4) and the flag reset timer counting from when the flag
+        leaves its carrier. Observe: save custom variants in MCC with one
+        value changed each and diff the files; time a dropped flag's return.
+  RUL-9 a multiplayer spawn's starting frag count is its limit - 2 (1 in a
+        game of 9 or more players), plasma 0. Observe: a fresh spawn's
+        grenades in MCC customs of 8 and of 9 players.
+  RUL-10 teleporters: one per key, its first entrance and exit; the nearest
+        player within half a unit of an entrance, riding nothing, sent; the
+        teleporter rests its recharge time; a filled exit holds him (message
+        every 4 s), no telefrag. Observe: MCC's Lockout/Ascension
+        teleporters with a vehicle, a blocked exit and two players. */
 
 /*
 H2_RULES.C
@@ -11,8 +56,7 @@ port: Halo 2's multiplayer rules on a Halo 2 level (a CE game engine
 running over a level h2_level.c built from the player's Halo 2 map).
 
 - Spawns: Halo 2 weighs every starting location by influences
-  (upstream halo2-decompiled unknown_23b500.cpp, function_23bc40 and
-  unknown_14b560.cpp function_14ef00): each living enemy, friend, enemy /
+  (RUL-1): each living enemy, friend, enemy /
   friendly / empty vehicle, moving vehicle and live grenade (where it will
   be in a lead time), each dead ally where he died, and the scenario's
   static respawn zones (initial zones for a first spawn), the multiplayer
@@ -23,7 +67,7 @@ running over a level h2_level.c built from the player's Halo 2 map).
   wins. This engine's own rating (distance, team) is not used. Only
   locations whose game types (h2_level.c copies Halo 2's: Zanzibar's CTF
   points have none) and spawn types (initial / respawn) fit are weighed.
-- Items: Halo 2's netgame equipment (unknown_157450.cpp function_15ae70):
+- Items: Halo 2's netgame equipment (RUL-6, RUL-7):
   each placement has its object; its timer starts when it is picked up or
   moved (respawn timer "on pick up") or when it is gone ("on body
   depletion"), and runs its spawn time; then a new one is placed (the old
@@ -34,14 +78,13 @@ running over a level h2_level.c built from the player's Halo 2 map).
 - The stock game types (this engine's Slayer, Team Slayer, King, Crazy
   King, Team King, Oddball, Team Oddball, Juggernaut and CTF) play as
   MCC's own default Halo 2 variants of them (halo2/game_variants/*.bin,
-  the s_game_variant of unknown_19d220.h: score to win @0x50, round time
+  RUL-8's fields: score to win @0x50, round time
   limit @0x54 in seconds, respawn @0x80, suicide penalty @0x84): Slayer to
   25 kills, Team Slayer to 50, Team King to 60 s on the hill, Juggernaut
   to 15, no time limit in any (MCC's are 0 - variant_defaults_initialize's
   480 is not what MCC ships), and their respawn and suicide penalty times.
   The CTF flag goes home 30 s after it was dropped (MCC's flag reset time,
-  @0xF4; upstream unknown_2420a0.cpp v24 starts that count when the flag
-  leaves its carrier), not the CE engine's 17 s, and touching one's own
+  @0xF4; RUL-8: that count starts when the flag leaves its carrier), not the CE engine's 17 s, and touching one's own
   dropped flag does not return it (MCC's "flag may be returned" off).
 - Territories (h2_territories.c): its territories read from the map here;
   the starting locations, items, vehicles and spawn zones of Territories
@@ -49,7 +92,7 @@ running over a level h2_level.c built from the player's Halo 2 map).
   King's; the territories a player's side holds weigh on his spawn
   ("controlled territory").
 
-- Teleporters (upstream teleporters.cpp): one per key 0..15, the key's
+- Teleporters (RUL-10): one per key 0..15, the key's
   first entrance and first exit; each tick the nearest player within half
   a unit of an entrance, riding nothing (a vehicle's rider is not sent),
   goes to the exit turned by the markers' angles, unless he has come
@@ -486,11 +529,11 @@ static void h2_rules_read_scenario(struct h2_cache *cache)
 	lower = h2_rules_real(cache, spawn_data + 0x0);
 	upper = h2_rules_real(cache, spawn_data + 0x4);
 	/* (the zones' heights left 0: the scenario's, else the globals' -
-	function_23b3f0, with the globals' as they were before the scenario's
+	RUL-2, with the globals' as they were before the scenario's
 	overload below) */
 	zone_lower = lower != 0.0f ? lower : h2_rules.lower_height;
 	zone_upper = upper != 0.0f ? upper : h2_rules.upper_height;
-	/* (function_23aea0: the scenario's non-0 heights and overloads replace
+	/* (RUL-2: the scenario's non-0 heights and overloads replace
 	the globals') */
 	if (lower != 0.0f)
 		h2_rules.lower_height = lower;
@@ -680,7 +723,7 @@ static void h2_influence_add_type(struct h2_influence_list *list, short type, re
 }
 
 /* a zone's game bits (Halo 2's relevant games: slayer 0, oddball 1, king
-2, CTF 3, race 4) for the running game type, function_23b170 */
+2, CTF 3, race 4) for the running game type, RUL-3 */
 static boolean h2_zone_game(unsigned long games)
 {
 	/* (Territories, Halo 2's engine 8: bit 7) */
@@ -703,7 +746,7 @@ static boolean h2_zone_game(unsigned long games)
 	}
 }
 
-/* the influences on a player's spawn (function_23bc40) */
+/* the influences on a player's spawn (RUL-1) */
 static void h2_influences_collect(long player_index, boolean initial, struct h2_influence_list *list)
 {
 	struct player_datum *player = player_get(player_index);
@@ -719,7 +762,7 @@ static void h2_influences_collect(long player_index, boolean initial, struct h2_
 	long k;
 
 	list->count = 0;
-	/* the static zones of the team and game type (function_23b170: in a
+	/* the static zones of the team and game type (RUL-3: in a
 	team game a zone names its teams, red bit 0, blue bit 1) */
 	for (k = 0; k < zone_count; k++)
 	{
@@ -733,7 +776,7 @@ static void h2_influences_collect(long player_index, boolean initial, struct h2_
 			zone->upper_height, zone->lower_height, zone->weight);
 	}
 	/* (Territories) the territories the player's side holds (the engine's
-	influences, unknown_2bd960.cpp 0x2bf740: "controlled territory") */
+	influences, RUL-4: "controlled territory") */
 	{
 		real_point3d held[MAXIMUM_TERRITORIES];
 		long count = h2_territories_held(player_index, held, MAXIMUM_TERRITORIES);
@@ -742,7 +785,7 @@ static void h2_influences_collect(long player_index, boolean initial, struct h2_
 			h2_influence_add_type(list, _influence_controlled_territory, &held[k]);
 	}
 	/* the vehicles (enemy, friendly, empty; a moving one where it will be)
-	and the live grenades where they will be (function_23b500) */
+	and the live grenades where they will be (RUL-1) */
 	object_iterator_new(&objects, _object_mask_vehicle | _object_mask_projectile, 0);
 	while ((object = object_iterator_next(&objects)) != NULL)
 	{
@@ -801,7 +844,7 @@ static void h2_influences_collect(long player_index, boolean initial, struct h2_
 	}
 	/* the other players: a living one a friend or an enemy, a dead one (an
 	ally's, or anyone's in a free for all - and the player's own) where he
-	died (function_23b8e0) */
+	died (RUL-1) */
 	data_iterator_new(&iterator, player_data);
 	while ((other = data_iterator_next(&iterator)) != NULL)
 	{
@@ -827,7 +870,7 @@ static void h2_influences_collect(long player_index, boolean initial, struct h2_
 	}
 }
 
-/* the influences' weight at a point (function_23b060) */
+/* the influences' weight at a point (RUL-1) */
 static real h2_influences_weight(struct h2_influence_list const *list, real_point3d const *point)
 {
 	real total = 0.0f;
@@ -861,8 +904,8 @@ static real h2_influences_weight(struct h2_influence_list const *list, real_poin
 
 /* whether a placement's game types (h2_level.c: Halo 2's, this engine's
 values, Territories 8) have the running game: Territories' those of
-Territories, all games, all but CTF, all but CTF and race (as Halo 2's
-function_23b170 reads its engine 8), not King's */
+Territories, all games, all but CTF, all but CTF and race (RUL-3), not
+King's */
 static boolean h2_match_game_type(long count, short const *game_types)
 {
 	long k;
@@ -894,8 +937,8 @@ static boolean h2_location_fits(struct player_starting_location const *location,
 	return FALSE;
 }
 
-/* whether a unit or vehicle stands where a player would (function_23bb70
-tests the player's own shape there) */
+/* whether a unit or vehicle stands where a player would (RUL-5: the
+player's own shape there) */
 static boolean h2_location_blocked(real_point3d const *position)
 {
 	struct location location;
@@ -1014,7 +1057,7 @@ extern boolean forge_canvas_item_removed(long equipment_index);
 extern boolean forge_canvas_item_due(long equipment_index);
 extern void forge_canvas_item_made(long equipment_index, long object_index);
 
-/* (once a second for each) Halo 2's netgame equipment, function_15ae70 */
+/* (once a second for each) Halo 2's netgame equipment, RUL-6 */
 static void h2_items_update(void)
 {
 	struct scenario *scenario = global_scenario_get();
@@ -1144,7 +1187,7 @@ static void h2_vehicles_begin(void)
 }
 
 /* (once a second) a vehicle left empty away from home with nobody near
-for its respawn-on-empty time comes back home (function_15ae70) */
+for its respawn-on-empty time comes back home (RUL-7) */
 static void h2_vehicles_update(void)
 {
 	long now = game_time_get(), k;
@@ -1652,7 +1695,7 @@ boolean h2_rules_starting_grenades(
 {
 	if (!h2_rules_game())
 		return FALSE;
-	/* (Halo 2's multiplayer spawn, function_15e970: the unit's starting
+	/* (Halo 2's multiplayer spawn, RUL-9: the unit's starting
 	frag count is its limit - 2, 1 in a game of 9 or more players -, the
 	plasma count 0; the scenario's starting equipment's flags, the variant's
 	and the weapon set then change them. The multiplayer globals' default
@@ -1783,7 +1826,7 @@ boolean h2_rules_vehicle_respawn_held(
 {
 	struct object_datum *vehicle = object_try_and_get(vehicle_index);
 
-	/* (function_15ae70 as a placement's timer runs out with "destroy
+	/* (RUL-6, as a placement's timer runs out with "destroy
 	existing on new spawn": a vehicle that is sat in, or that a player
 	stands within the globals' vehicle nearby distance of, is kept and
 	the timer tried again a second later) */

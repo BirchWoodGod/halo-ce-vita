@@ -1,8 +1,23 @@
-/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
-decompilations - the .cpp file names, function_ names and addresses they
-give are those trees'. The rules so cited are kept as they are until each
-is derived again from what can be observed; nothing new is taken from
-them. How these could be observed: the lock-on's times (half a second to lock, a second kept) - the rocket launcher's lock in the real game, timed */
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked PRJ-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  PRJ-1 the lock-on's times: locking takes half a second, a lock is kept a
+        second without its target, a target is available a second after it
+        was last in the reticle; the trigger's lock states. Observe: the
+        rocket launcher's lock on a Ghost in MCC, timed from video (the lock
+        tone's start and the reticle's change).
+  PRJ-2 damage scaled by the distance flown when "damage scales based on
+        distance" (the shotgun: full at the muzzle, its lower bound at 8
+        units). Observe: shotgun shots on a Marine at 2, 5 and 8 units in
+        the H2EK tag test (debug_damage).
+  PRJ-3 a guided projectile's angular velocity a random one between its
+        bounds for each projectile. Observe: needler rounds' curves at one
+        target in MCC: their spread of turning.
+  PRJ-4 the super-combine at the tag's count of stuck projectiles, the
+        parent then taking the attached super detonation damage. Observe:
+        needles counted into an Elite until it supercombines in MCC. */
 
 /*
 H2_PROJECTILES.C
@@ -38,16 +53,16 @@ boolean game_team_is_enemy(short team_index0, short team_index1);
 
 enum
 {
-	/* weapons.cpp: locking takes half a second (function_103c40), a lock
-	is kept a second without its target (function_103bd0), a target is
-	available a second after it was last in the reticle (function_106280) */
+	/* PRJ-1: locking takes half a second, a lock is kept a second without
+	its target, a target is available a second after it was last in the
+	reticle */
 	H2_LOCK_LOCKING_TICKS = TICKS_PER_SECOND / 2,
 	H2_LOCK_LOCKED_TICKS = TICKS_PER_SECOND,
 	H2_LOCK_AVAILABLE_TICKS = TICKS_PER_SECOND,
 	H2_LOCK_MAXIMUM_WEAPONS = 32,
 };
 
-/* the trigger's states (weapons.cpp's 0, 5, 6, 7) */
+/* the trigger's states (PRJ-1: 0, 5, 6, 7) */
 enum
 {
 	_h2_lock_idle = 0,
@@ -251,7 +266,7 @@ struct h2_projectile_port const *h2_projectile_port(struct projectile_definition
 
 real h2_projectile_guided_angular_velocity(struct h2_projectile_port const *port, long projectile_index)
 {
-	/* (function_f8200: a random one between the bounds for each
+	/* (PRJ-3: a random one between the bounds for each
 	projectile - here from its identifier, the same on every machine) */
 	unsigned long hash = (unsigned long)DATUM_INDEX_TO_IDENTIFIER(projectile_index) * 2654435761UL;
 	real fraction = (real)((hash >> 16) & 0xFFFF) / 65535.0f;

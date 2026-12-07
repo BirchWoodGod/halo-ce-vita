@@ -1,8 +1,14 @@
-/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
-decompilations - the .cpp file names, function_ names and addresses they
-give are those trees'. The rules so cited are kept as they are until each
-is derived again from what can be observed; nothing new is taken from
-them. How these could be observed: the scripts' runtime - every mission's scripts run to their end here (round 7: all 15 won) */
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked SCR-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  SCR-1 the script runtime's scheduling and evaluation (threads, sleeps,
+        continuous and dormant scripts, as this engine's Halo CE runtime).
+        Observe: every mission's scripts run to their end here (round 7: all
+        15 won by the harness; rounds 8-9: cutscenes on both sources); a
+        script's timing against MCC's (a mission's scripted beats timed from
+        video). */
 
 /*
 H2_SCRIPTS.C
@@ -39,8 +45,7 @@ engine's is given only calls whose values it can take: none that takes
 an AI, a tag, a team or another of the kinds above (its values are Halo
 2's), and only with the arguments and types it is defined with.
 
-Upstream behaviour: halo2-upstream-work's hs_evaluation.cpp /
-hs_scheduler.cpp (the runtime is the same design as this engine's); the
+The runtime: this engine's own (Halo CE's hs, the same design; SCR-1); the
 functions' semantics from their documentation (hs_doc.txt, H2EK, private)
 and the levels' script sources (H2EK, private) read for what each call
 is used for. No Bungie text is kept here.
@@ -1651,7 +1656,7 @@ H2_ALIGN static void sound_impulse_language_time_evaluate(short function_index, 
 		ticks = (long)(seconds * 30.0f + 0.5f);
 	/* (a sound no pool sound carries: its length from the level's gestalt
 	(h2_sound_length_ticks), as Halo 2 reads every sound's from its tag
-	(function_18a1c0); one not even known: three seconds, a dialogue line's
+	(SND-3, h2_sound.c); one not even known: three seconds, a dialogue line's
 	length - 0 made `(sleep (- (sound_impulse_language_time line) 60))`
 	a sleep of negative ticks, forever: 01b's 1st_malta never docked the
 	boarding craft) */

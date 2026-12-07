@@ -1,8 +1,17 @@
-/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
-decompilations - the .cpp file names, function_ names and addresses they
-give are those trees'. The rules so cited are kept as they are until each
-is derived again from what can be observed; nothing new is taken from
-them. How these could be observed: the BSP switch policy for placed objects - which placed objects stay, go and come back over a mission's BSP switches in the real game (08b's walkways over the boss room, observed here) */
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked CMP-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  CMP-1 the BSP switch for placed objects: an unparented placed object stays
+        when its policy says so (its own BSP, the manual BSPs, any) or a
+        player is in it; else a persistent kind (bipeds, vehicles, weapons,
+        equipment, garbage, machines, controls, crates, creatures) is hidden
+        and comes back when its BSP loads again. Observe: which placed
+        objects stay, go and come back over a mission's BSP switches in MCC
+        (08b's walkways over the boss room, 03b, 05a), and a Warthog driven
+        through a switch.
+The placement policy bit the level builder writes is LVL-3 (h2_level.c). */
 
 /*
 H2_CAMPAIGN.C
@@ -72,7 +81,7 @@ void h2_campaign_placement_made(
 	object->object.scenery_idx = (long)(H2_PLACED_MARK | bsps);
 }
 
-/* (Halo 2's 0xbeb30) a unit a player is in, or one of its children's or
+/* (CMP-1) a unit a player is in, or one of its children's or
 its children's children's */
 static boolean h2_campaign_object_has_player(
 	long object_index,
@@ -101,15 +110,13 @@ static boolean h2_campaign_object_has_player(
 	return FALSE;
 }
 
-/* Halo 2's structure BSP switch for the placed objects (halo2-decomp
-unknown_0b7300.cpp 0xd4e60): each placed object with no parent stays when
-its BSP policy says so (0xd54e0: "its own" - the origin BSP -, "manual" -
-the manual BSPs -; "any" stays, h2_level.c's bit 15 - its cluster test
-0xd5460 is not made: it always stays here) or a player is in it (0xbeb30);
-else it goes (0xd52b0): one of Halo 2's persistent kinds (0xd5990's mask
-0x199f: bipeds, vehicles, weapons, equipment, garbage, machines, controls,
-crates, creatures) is hidden - deactivated and taken off the map (0xb7300,
-0xb87b0) - and comes back when its BSP is loaded again (0xd4ff0). Hidden
+/* Halo 2's structure BSP switch for the placed objects (CMP-1): each placed
+object with no parent stays when its BSP policy says so ("its own" - the
+origin BSP -, "manual" - the manual BSPs -; "any" stays, h2_level.c's bit
+15 - its cluster test is not made: it always stays here) or a player is in
+it; else it goes: one of Halo 2's persistent kinds (mask 0x199f: bipeds, vehicles, weapons, equipment, garbage, machines, controls,
+crates, creatures) is hidden - deactivated and taken off the map - and comes
+back when its BSP is loaded again. Hidden
 here as this engine hides an object and keeps it on the map (its moves
 take it off and put it back, object_set_position): invisible (not drawn,
 met by no collision test - collisions.c), deactivated and kept so. This
@@ -150,7 +157,7 @@ void h2_campaign_bsp_switched(
 		{
 			if (!stays)
 				continue;
-			/* (back: Halo 2's 0xd4ff0) */
+			/* (back: CMP-1) */
 			if (!(mark & H2_PLACED_WAS_INACTIVE))
 				SET_FLAG(object->object.flags, _object_cannot_be_activated_bit, FALSE);
 			if (!(mark & H2_PLACED_WAS_INVISIBLE))
@@ -162,7 +169,7 @@ void h2_campaign_bsp_switched(
 		}
 		else if (!stays)
 		{
-			/* (gone: Halo 2's 0xd52b0, a persistent kind) */
+			/* (gone: CMP-1, a persistent kind) */
 			if (TEST_FLAG(object->object.flags, _object_cannot_be_activated_bit))
 				mark |= H2_PLACED_WAS_INACTIVE;
 			if (TEST_FLAG(object->object.flags, _object_invisible_bit))

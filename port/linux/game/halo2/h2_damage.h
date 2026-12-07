@@ -1,8 +1,5 @@
-/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
-decompilations - the .cpp file names, function_ names and addresses they
-give are those trees'. The rules so cited are kept as they are until each
-is derived again from what can be observed; nothing new is taken from
-them. How these could be observed: see h2_damage.c */
+/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked DMG-n here are
+listed, with how each could be observed, at the top of h2_damage.c. */
 
 /*
 H2_DAMAGE.H
@@ -18,11 +15,11 @@ writes Halo 2's values into this engine's tags:
  - a damage effect made from a Halo 2 one (h2_damage_modifiers_write): its
    material modifiers for those material types Halo 2's damage table's
    (globals: the damage effect's damage groups by the struck material's
-   armor; damage.cpp function_d5bc0).
+   armor; DMG-1).
 At run time (damage.c on a Halo 2 level, h2_damage_rules) the shield's
 overflow reaches the body as raw damage (Halo 2 divides it by the shield's
 multiplier) and a player's body regenerates (stun, then recharge, to the
-recharge fraction; damage.cpp function_d5de0).
+recharge fraction; DMG-4).
 */
 
 #ifndef __H2_DAMAGE_H
@@ -148,7 +145,7 @@ boolean h2_damage_rules(void);
 void h2_damage_body_damaged(long object_index, real damage);
 /* (damage.c, each tick) an object's body regenerates */
 void h2_damage_body_update(long object_index);
-/* (damage.c) Halo 2's riders (damage.cpp function_dc230, function_db210):
+/* (damage.c) Halo 2's riders (DMG-6):
 a rider hit takes its seat's direct scale times the damage effect's rider
 direct scale (1: no Halo 2 seat entry, a gunner, or not a Halo 2 level); a
 vehicle hit (not by an explosion) passes its damage to each rider with a
@@ -164,11 +161,10 @@ void h2_damage_transferring(boolean transferring);
 void h2_damage_log(long object_index, long definition_index, real shield_before, real body_before);
 
 /* (damage.c, a Halo 2 level's vehicle whose body would run out) Halo 2's
-riders rule (damage.cpp function_d8cb0): a vehicle with a living rider -
+riders rule (DMG-5): a vehicle with a living rider -
 in its seats or its turret's - does not die; its body held at none, it
 dies when its last rider dies in it, and is whole again to a quarter
-when its last rider gets out alive (function_d6800, function_db670;
-h2_damage_body_update watches its riders). TRUE: held.
+when its last rider gets out alive (h2_damage_body_update watches its riders). TRUE: held.
 HALO_H2_VEHICLE_DIES_WITH_RIDERS: none of it. */
 boolean h2_damage_vehicle_hold(long vehicle_index);
 

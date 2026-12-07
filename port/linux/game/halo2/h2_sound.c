@@ -1,8 +1,20 @@
-/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
-decompilations - the .cpp file names, function_ names and addresses they
-give are those trees'. The rules so cited are kept as they are until each
-is derived again from what can be observed; nothing new is taken from
-them. How these could be observed: the sound gain modifiers and the scale between them - levels of the same sound near and far in the real game */
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked SND-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  SND-1 a sound's gain: its playback gain base plus, picked by its scale
+        (0..1) between lower and upper, its class's gain bounds added to its
+        own gain modifier bounds, all in dB. Observe: one sound played at
+        scale 0, 0.5 and 1 (a Warthog's engine at idle and full throttle)
+        captured from MCC and here, levels compared.
+  SND-2 a sound scenery placement's override distance bounds taken before
+        the sound's own. Observe: a placed sound scenery with an override
+        heard from known distances in MCC.
+  SND-3 a script's sound length from its tag (the duration in ticks).
+        Observe: the missions' scripted dialogue timing - lines and their
+        sleeps play without gaps or overlaps on every mission here (rounds
+        6-8) against MCC's cutscene timing. */
 
 /*
 H2_SOUND.C
@@ -1263,9 +1275,8 @@ of gives the distances its playback record leaves out. `minimum` and
 /* Halo 2's sound classes (shared.map's sound\sound_classes, 0x78 a class):
 each one's distance bounds at +24 and gain bounds (dB) at +32 - the gain a
 sound of the class plays at, its lower bound at scale 0 and its upper at
-scale 1 (Halo 2's sound_definition_gain_lower/upper add them to the sound's
-own gain modifiers: halo2-upstream-work src/unknown_218c60.cpp; the sound's
-scale picks between them, src/unknown_124f90.cpp function_1251e0) */
+scale 1 (SND-1: they add to the sound's own gain modifiers; the sound's
+scale picks between them) */
 struct h2_sound_classes
 {
 	float minimum[SOUND_CLASS_COUNT];
@@ -2286,8 +2297,8 @@ static void loops_make(
 			track->gain = db_to_gain(plan->tracks[k].gain_db);
 			/* (a palette entry's scale, which this engine's background sound
 			has not (it starts at 1): the loop sound's gain at it over its
-			gain at 1, in the track's gain - Halo 2's function_1251e0 picks
-			between the sound's gain bounds by the scale) */
+			gain at 1, in the track's gain - SND-1: the scale picks between
+			the sound's gain bounds) */
 			if (plan->palette && plan->scale != 1.f && sounds[_loop_loop] != NONE)
 			{
 				struct sound_definition const *loop_sound = sound_definition_get(sounds[_loop_loop]);
@@ -2413,7 +2424,7 @@ static void sound_tables_dump(char const *path, char const *map_name)
 Halo 2's scripts time themselves on their sounds' lengths -
 (sleep (sound_impulse_language_time line)), (sleep (ai_play_line ...)), a
 command script's cs_play_line -, and Halo 2 knows every sound's length from
-its tag (function_18a1c0: the duration, in ticks). Here a sound no pool sound
+its tag (SND-3: the duration, in ticks). Here a sound no pool sound
 carries has no tag of its own, so its length is kept from the load, while the
 gestalt is open: each script sound's and each mission dialogue line's longest
 permutation, in ticks (decoded bytes over 2 bytes a sample, the codec's
@@ -3518,9 +3529,8 @@ void h2_sounds_map_loaded(
 					minimum = p->group_minimum;
 					maximum = p->group_maximum;
 				}
-				/* (a sound scenery placement's override distance bounds: Halo 2's
-				sound_get_minimum_distance takes a sound's override first,
-				halo2-upstream-work src/unknown_124f90.cpp) */
+				/* (a sound scenery placement's override distance bounds:
+				SND-2, a sound's override first) */
 				if (rows[p->row].distance_minimum > 0.f && rows[p->row].distance_maximum > rows[p->row].distance_minimum)
 				{
 					minimum = rows[p->row].distance_minimum;
@@ -3532,8 +3542,7 @@ void h2_sounds_map_loaded(
 					d->maximum_distance = maximum;
 				}
 			}
-			/* Halo 2's gain for the sound (halo2-upstream-work src/unknown_124f90.cpp
-			function_126000 and function_1251e0, src/unknown_218c60.cpp): its
+			/* Halo 2's gain for the sound (SND-1): its
 			playback parameters' gain base, plus, picked by its scale (0 to 1)
 			between the lower and upper bound, its class's gain bounds added to
 			its own gain modifier bounds - in decibels, all of them. Here: the

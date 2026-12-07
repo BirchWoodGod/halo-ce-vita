@@ -1,8 +1,27 @@
-/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
-decompilations - the .cpp file names, function_ names and addresses they
-give are those trees'. The rules so cited are kept as they are until each
-is derived again from what can be observed; nothing new is taken from
-them. How these could be observed: the score display's rows, the zone bars and the motion sensor's moving rule - the real game's HUD frames in each game type */
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked HUD-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  HUD-1 the score display: the charge meter ("player is arming bomb": the
+        bomb's arming or a territory's taking) and the Territories bars,
+        each in its holder's (else contender's) team colour, filled to its
+        fraction. Observe: MCC Territories frames while a territory is taken
+        and held (the bars' spacing is the image's own width here,
+        unobserved).
+  HUD-2 a score bar's fill: the owner's score over the score to win, or over
+        the higher score when there is none. Observe: MCC Slayer frames with
+        and without a score limit.
+  HUD-3 time and timed scores written m:ss, " :ss" under a minute. Observe:
+        MCC King and Oddball HUD frames under and over a minute.
+  HUD-4 the motion sensor shows a player's unit moving faster than 1.05 x
+        the globals' sneak forward speed (a crouched walk does not show);
+        others by the HUD globals' minimum. Observe: a crouch-walking and a
+        walking player on another player's motion sensor in MCC.
+  HUD-5 the rows' colours: a free for all's each player's armour primary, a
+        team game's the multiplayer globals' team colours; the leader's row
+        on top, a tie keeps the player's own on top. Observe: MCC
+        free-for-all and team frames, a tied score. */
 
 /*
 H2_HUD.C
@@ -618,9 +637,9 @@ struct h2_hud_state
 	long player_index, rival_player_index;
 	real self_rgb[3], rival_rgb[3];
 	/* (King's, Oddball's and Territories' scores are times: Halo 2 writes
-	them m:ss, ":05" under a minute - game_engine_format_time, modes 3, 4, 8) */
+	them m:ss, ":05" under a minute - HUD-3, modes 3, 4, 8) */
 	boolean time_scores;
-	/* (Halo 2's s_player_score_display, unknown_157450.cpp function_15f3a0:)
+	/* (Halo 2's score display, HUD-1:)
 	the charge - the bomb's arming, or the player's taking of the territory
 	he stands in - the "player is arming bomb" flag's meter shows (its
 	fraction), and a Territories game's territories' bars: each one's colour
@@ -1091,9 +1110,8 @@ static void h2_hud_draw_bitmap(short local_player_index, struct h2_hud_widget co
 	type 7, at the crosshair anchor under the reticle): a bar a territory in
 	play, side by side about the widget's point, each the image dim and
 	filled from the left to its fraction in its holder's (or contender's)
-	side's colour - unknown_157450.cpp function_15f3a0's zone_colors and
-	zone_progress. (The bars' spacing is not in the decompilation: the
-	image's own width here) */
+	side's colour - HUD-1. (The bars' spacing is not observed: the image's
+	own width here) */
 	if (f->special == 7)
 	{
 		real w = (real)f->width * scale, h = (real)f->height * scale;
@@ -1140,7 +1158,7 @@ static void h2_hud_draw_bitmap(short local_player_index, struct h2_hud_widget co
 		leads or ties -, each bar outlined in its owner's colour over a dark
 		translucent inside, filled from the left in that colour to the
 		owner's score over the score to win - or the higher score where
-		there is none to win, unknown_157450.cpp -; the number in the HUD's
+		there is none to win, HUD-2 -; the number in the HUD's
 		own colour) */
 		if (f->inputs[0] == 0x40 || f->inputs[0] == 0x41)
 		{
@@ -1624,8 +1642,7 @@ static void h2_hud_draw_string(short local_player_index, struct h2_hud_file_widg
 	long i;
 
 	text[0] = 0;
-	/* (the time left of a timed game: Halo 2's game_engine_format_time,
-	unknown_1600f0.cpp - m:ss, under a minute " :ss") */
+	/* (the time left of a timed game: HUD-3 - m:ss, under a minute " :ss") */
 	if (f->text_input == H2_HUD_TEXT_TIME_LEFT)
 	{
 		if (state->time_left == NONE)
@@ -2762,7 +2779,7 @@ static void h2_hud_mp_line(struct h2_hud_mp_event const *event, long cause_playe
 /* (motion_sensor.c) the slowest speed a player's unit moves at to show on
 a Halo 2 level's motion sensor, world units a tick: 1.05 times the globals'
 player information's sneak forward speed (a crouched walk shows not;
-decompilation unknown_1a1c3e.cpp motion_sensor_object_moving: a biped or
+HUD-4: a biped or
 vehicle with a player against the globals' 0x134 block's +0x3C times 1.05,
 others against the HUD globals' minimum). FALSE: not a Halo 2 level or none
 read */
@@ -3718,8 +3735,8 @@ int h2_hud_draw(
 			}
 		}
 		/* the rows' colours: a free for all's the players' own (the armour's
-		primary, unknown_07f720.cpp function_7f790's colours[0]), a team
-		game's the multiplayer globals' team colours (function_7f720) */
+		primary), a team game's the multiplayer globals' team colours
+		(HUD-5) */
 		{
 			extern union real_rgb_color *game_engine_player_get_change_color(union real_rgb_color *change_color, long player_index);
 			real_rgb_color rgb;
@@ -3749,16 +3766,15 @@ int h2_hud_draw(
 			state.score_limit *= 60;
 			state.time_scores = TRUE;
 		}
-		/* (leading while no one has more: function_159460's; a tie keeps
+		/* (leading while no one has more, HUD-5; a tie keeps
 		this player's row on top) */
 		state.leading = state.score >= state.other_score;
 		state.engine |= state.leading ? 1 << 4 : 1 << 5;
 		state.engine |= state.other_score_valid ? 1 << 8 : 1 << 9;
 		/* a Territories game's bars and the player's charge (Halo 2's
-		s_player_score_display, unknown_157450.cpp function_15f3a0: each
-		territory's bar in its holder's - or, neutral, its contender's - team
-		colour, function_7f720's; a free for all's one default colour,
-		g_468714's, not read: the HUD's own mark colour here; a player taking
+		score display, HUD-1: each territory's bar in its holder's - or,
+		neutral, its contender's - team colour; a free for all's one default
+		colour, not read: the HUD's own mark colour here; a player taking
 		a territory has a charge, and the "player is arming bomb" flag's meter
 		shows it - there is no Assault here to arm a bomb in) */
 		{

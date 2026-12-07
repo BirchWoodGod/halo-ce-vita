@@ -1,8 +1,17 @@
-/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
-decompilations - the .cpp file names, function_ names and addresses they
-give are those trees'. The rules so cited are kept as they are until each
-is derived again from what can be observed; nothing new is taken from
-them. How these could be observed: the device tracks' restart and the blend method - the missions' device scripts complete only so (round 7: 03b's and 08b's Scarab); the blend, a cutscene's frames in the real game */
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked CIN-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  CIN-1 a device's track: the last track's root motion so far kept, its pose
+        blended out over the new track's interpolation seconds (each node's
+        local pose). Observe: the missions' device scripts complete only so
+        (round 7: 03b's and 08b's Scarab walks); the blend itself, a
+        Scarab's or an elevator's track change in MCC frames.
+  CIN-2 a device's overlay (the Scarab's main gun opening, firing, closing):
+        channel 1, its poses deltas over the track's - rotations multiplied,
+        translations added (blend method 2) - at its own position. Observe:
+        the Scarab's gun in 03b and 08b against MCC frames. */
 
 /*
 H2_CINEMATICS.C
@@ -155,8 +164,7 @@ struct object_animation
 	never let go while the device is there) */
 	boolean device_driven;
 	/* (the track before it, blended out over the track's interpolation
-	seconds: each model node's local pose then - halo2-decompiled
-	devices.cpp 0x107ed0, function_ba350) */
+	seconds: each model node's local pose then - CIN-1) */
 	long blend_start, blend_ticks;
 	float (*blend_rotation)[4];
 	float (*blend_translation)[3];
@@ -164,7 +172,7 @@ struct object_animation
 	/* (a device's overlay track - device_set_overlay_track: 03b's Scarab's
 	main gun opening, firing, closing -: Halo 2's channel 1, its poses
 	deltas over the track's - rotations multiplied, translations added
-	(halo2-decompiled unknown_279d80.cpp, blend method 2) -, its frame the
+	(CIN-2, blend method 2) -, its frame the
 	overlay's own position, device_animate_overlay's) */
 	struct track overlay;
 	short *overlay_map;
@@ -2768,7 +2776,7 @@ static int pending_overlay_find(long device_index, boolean make)
 	return free_slot;
 }
 
-/* (device_set_position_track: halo2-decompiled devices.cpp 0x107ed0) a
+/* (device_set_position_track, CIN-1) a
 device's track - an animation of its graph by name - played at its
 position from now on: the last track's root motion so far kept (the
 device moved by it, as Halo 2 moves the object by its root's way from
@@ -2910,7 +2918,7 @@ boolean h2_cinematics_device_track(long device_index, char const *name, real int
 	return TRUE;
 }
 
-/* (device_set_overlay_track: halo2-decompiled devices.cpp 0x108530) a
+/* (device_set_overlay_track, CIN-2) a
 device's overlay by name, at position 0 - its nodes the model's by name;
 FALSE: no such overlay, or the device plays no track to lay it over */
 boolean h2_cinematics_device_overlay(long device_index, char const *name)

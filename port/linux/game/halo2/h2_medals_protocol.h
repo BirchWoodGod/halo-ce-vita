@@ -1,8 +1,5 @@
-/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
-decompilations - the .cpp file names, function_ names and addresses they
-give are those trees'. The rules so cited are kept as they are until each
-is derived again from what can be observed; nothing new is taken from
-them. How these could be observed: see h2_medals_protocol.c */
+/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked MDP-n here are
+listed, with how each could be observed, at the top of h2_medals_protocol.c. */
 
 /*
 H2_MEDALS_PROTOCOL.H
@@ -14,11 +11,9 @@ joiners between this project's builds, the joiner's table and its rate
 limit. h2_medals.c counts the records in the game and carries the entries
 in the distributed netcode's messages (never on the crossplay wire).
 
-The medals are Halo 2's own 24 (the medal counters function_1970a0 of the
-decompilation, src/unknown_196d20.cpp, is given: its awards in
-src/unknown_157450.cpp, unknown_241620.cpp and unknown_2420a0.cpp), in the
-order the postgame carnage report names them (src/unknown_232d43.cpp
-c_postgame_statistics_list_459500::fill_row's string ids): the chains of
+The medals are Halo 2's own 24 (the maps' medal event names and
+published rules, h2_medals.c), in the order the postgame carnage report
+names them (MDP-1): the chains of
 2..7+, sniper, collision, bash, stealth, vehicle destroyed, vehicle boarded,
 plasma stick, the sprees of 5, 10, 15, 20 and 25, flag grab, flag carrier
 kill, flag return, bomb plant, bomb carrier kill, bomb defused.

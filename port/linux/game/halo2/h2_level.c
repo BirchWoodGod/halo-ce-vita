@@ -1,8 +1,22 @@
-/* TO RE-DERIVE (birchwood-h2 round 9): comments in this file cite Halo 2
-decompilations - the .cpp file names, function_ names and addresses they
-give are those trees'. The rules so cited are kept as they are until each
-is derived again from what can be observed; nothing new is taken from
-them. How these could be observed: the vehicles' light inputs and the netgame equipment's timer - the real game's Ghost lights and weapon respawns */
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked LVL-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  LVL-1 the vehicles' flashlights input: a second's fade to a flag that is
+        false from every level's start and that game_can_use_flashlights
+        sets. Observe: the tag test's console already shows the Warthog's
+        lamps follow it; MCC's Outskirts in its dark areas, and a level that
+        never calls it (MCC's Zanzibar Warthog has no pool of light ahead,
+        owner2/20261023065129).
+  LVL-2 a netgame placement's spawn time: its own, else its collection's,
+        else 0 (the default, 30 s). Observe: weapon and vehicle respawns
+        timed in MCC customs (RUL-6).
+  LVL-3 an editor placement of a biped, vehicle, weapon, equipment, garbage,
+        crate or creature stays at a BSP switch ("any BSP"); a structure
+        placement, or another type, lives in its origin BSP alone. Observe:
+        which placed objects stay, go and come back over a mission's BSP
+        switches in MCC (08b's walkways over the boss room, 03b, 05a). */
 
 /*
 H2_LEVEL.C
@@ -7301,9 +7315,8 @@ H2_ALIGN static short vehicle_input_fade_source(struct build *build, char const 
 
 /* whether a function of Halo 2's vehicles is scaled by flashlights_allowed:
 the Warthog's headlights, the Scorpion's headlight, the Ghost's and Wraith's
-antigrav light and boost light. That input (unknown_0bb760.cpp, 0x130006bb) is
-unknown_0bffa0.cpp's function_c18e0, a second's fade to g_5107e8's flag, false
-from every level's start. The script function game_can_use_flashlights sets it
+antigrav light and boost light. That input is (LVL-1) a second's fade to a
+flag, false from every level's start. The script function game_can_use_flashlights sets it
 (the tag test's console: its Warthog's lamps come on and go off with it), and
 only some campaign levels call it, Outskirts' for its dark areas. So on a level
 none of whose scripts calls it those parts are not made
@@ -17099,8 +17112,8 @@ H2_ALIGN static unsigned short h2_placement_bsps(unsigned char const *p)
 			return manual;
 		break;
 	}
-	/* (TO RE-DERIVE: this rule was cited only to a decompilation; kept as it
-	was until it is observed or derived from tag data. The default policy
+	/* (TO RE-DERIVE LVL-3: kept as it was until it is observed or derived
+	from tag data. The default policy
 	"any BSP" for an editor placement of a biped, vehicle, weapon, equipment,
 	garbage, crate or creature (type 0x2E, mask 0x181f; source 0x2F, 1 the editor):
 	H2_CAMPAIGN_PLACEMENT_STAYS (bit 15), kept at a BSP switch; a structure
@@ -19148,7 +19161,7 @@ static short h2_game_type(short game_type)
 
 /* a Halo 2 netgame placement's spawn time in seconds: its own (0x0E),
 else its item or vehicle collection's (0x08), else 0 (the default, 30;
-Halo 2's function_15ac50) */
+LVL-2) */
 static short h2_netgame_spawn_time(struct h2_cache *cache, unsigned char const *placement, long collection)
 {
 	short spawn_time = read16(placement + 0xE);
