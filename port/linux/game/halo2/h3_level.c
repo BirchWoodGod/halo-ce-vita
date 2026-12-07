@@ -328,6 +328,10 @@ struct shader
 	float base_scale[2];        /* the base map's (baked into the texture coordinates) */
 	float detail_scale;
 	float detail2_scale;
+	/* (round 14: two_detail's second detail, the environment shader's micro detail - biased
+	multiply -: its bitmap + 1, 0 none; its scale over the base's) */
+	long micro_plus_one;
+	float micro_scale;
 	unsigned long group;        /* 'senv' or 'schi' */
 	boolean alpha_tested;
 	boolean water;
@@ -384,6 +388,7 @@ struct bitmap
 	boolean composite;           /* a terrain's base map made of its materials (bitmap_composite_write) */
 	long sources[6];             /* (composite) its overlay, blend map, materials' textures */
 	long scale_source;           /* (mode 3) the detail whose mean lightness scales it */
+	long scale_source2_plus_one; /* (mode 3, round 14) two_detail's second detail + 1 (0 none): its mean too, times 4.59 */
 	short type;                  /* 0 2D, 2 a cube (the water's reflection) */
 	boolean swizzled;            /* its pixels swizzled already */
 	short generated_kind;        /* (generated) 0 the sky's gradient, 1 the water's reflection cube, 2 a flat colour, 3/4 the water's slopes and cube, 5 a halogram's glow */
@@ -4499,6 +4504,28 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 				s->detail_aspect = (detail_scale[1] / base_scale[1]) / (detail_scale[0] / (base_scale[0] > 0.0f ? base_scale[0] : 1.0f));
 			if (build->bitmaps[base].scale_source == NONE || build->bitmaps[base].scale_source == detail)
 				build->bitmaps[base].scale_source = detail;
+			/* (round 14: two_detail (7) and two_detail_black_point (9) - Halo 3's base x detail x
+			detail 2 x 4.59 squared, the second detail dropped before (81 render methods on the MP
+			maps) -: the second detail the environment shader's micro detail (biased multiply, made
+			a half on average as the first) and the base times 4.59 x its mean lightness too.
+			HALO_H3_TWO_DETAIL_SECOND=0: dropped, as before) */
+			{
+				int albedo = template_option(build, template_tag, 0);
+
+				if ((albedo == 7 || albedo == 9) && bitmap_is_real(build, detail2_tag) && env_float("HALO_H3_TWO_DETAIL_SECOND", 1.0f) != 0.0f)
+				{
+					long micro = bitmap_for_mode(build, detail2_tag, 1);
+
+					if (micro != NONE && (build->bitmaps[base].scale_source2_plus_one == 0 || build->bitmaps[base].scale_source2_plus_one == micro + 1))
+					{
+						build->bitmaps[base].scale_source2_plus_one = micro + 1;
+						s->micro_plus_one = micro + 1;
+						s->micro_scale = detail2_scale[0] / (base_scale[0] > 0.0f ? base_scale[0] : 1.0f);
+						if (getenv("HALO_H3_DEBUG"))
+							platform_log("h3 level: %s: two detail: its second detail the micro detail (scale %.2f)", name, s->micro_scale);
+					}
+				}
+			}
 		}
 	}
 	if (base_tag != NONE && s->bitmap == NONE)
@@ -5122,6 +5149,9 @@ H3_ALIGN static void vertex_light(float const *vertex_sh, float const *normal, f
 }
 
 H3_ALIGN static float detail_multiplier_drawn(void);
+/* (mode 3) a lit base's scale: its detail's mean lightness, times (two_detail, round 14) 4.59 x
+its second detail's - Halo 3's base x detail x detail 2 x 4.59 squared -; 0 none */
+H3_ALIGN static float bitmap_scale_mean(struct build const *build, struct bitmap const *b);
 H3_ALIGN static float level_albedo(struct build *build);
 
 /* the exposure the sky's maps and colours are made at: the level's, or -
@@ -5246,7 +5276,7 @@ H3_ALIGN static float level_albedo(struct build *build)
 			continue;
 		drawn = b->mean[3];
 		if (b->mode == 3 && b->scale_source != NONE)
-			drawn *= detail_multiplier_drawn() * build->bitmaps[b->scale_source].mean[3];
+			drawn *= detail_multiplier_drawn() * bitmap_scale_mean(build, b);
 		for (t = 0; t < m->triangle_count; t++)
 		{
 			unsigned char const *tri = m->triangles.data + 6 * t;
@@ -8892,6 +8922,18 @@ H3_ALIGN static float detail_multiplier_drawn(void)
 	return getenv("HALO_H3_CURVES") && !atoi(getenv("HALO_H3_CURVES")) ? multiplier : sqrtf(multiplier);
 }
 
+H3_ALIGN static float bitmap_scale_mean(struct build const *build, struct bitmap const *b)
+{
+	float mean;
+
+	if (b->scale_source == NONE)
+		return 0.0f;
+	mean = build->bitmaps[b->scale_source].mean[3];
+	if (b->scale_source2_plus_one > 0)
+		mean *= detail_multiplier_drawn() * build->bitmaps[b->scale_source2_plus_one - 1].mean[3];
+	return mean;
+}
+
 /* (h3/light-1) a bitmap's three channels' tables: its curve's (curve_table)
 and its material's tint - drawn, the tint's square root, as the light's is.
 FALSE: neither, the texels as they are */
@@ -9619,7 +9661,7 @@ H3_ALIGN static void bitmap_untile(struct bitmap const *b, unsigned char *p)
 H3_ALIGN static void bitmap_got(struct build *build, struct bitmap *b, unsigned char *p)
 {
 	struct stream *stream = build->stream;
-	float scale_mean = b->scale_source != NONE ? build->bitmaps[b->scale_source].mean[3] : 0.0f;
+	float scale_mean = bitmap_scale_mean(build, b);
 	unsigned char *made = NULL, *bytes;
 	unsigned long got = 0;
 
@@ -9800,7 +9842,7 @@ H3_ALIGN static boolean bitmap_needs_stats(struct build *build, long index)
 		struct bitmap const *o = &build->bitmaps[i];
 		int k;
 
-		if (o->scale_source == index)
+		if (o->scale_source == index || o->scale_source2_plus_one == index + 1)
 			return TRUE;
 		/* (a terrain's material: its composite takes its mean) */
 		for (k = 0; o->composite && k < 6; k++)
@@ -9820,7 +9862,7 @@ H3_ALIGN static boolean bitmap_needs_stats(struct build *build, long index)
 /* (a native_stats bitmap read at the make) its means and alpha */
 H3_ALIGN static void bitmap_stats_got(struct build *build, struct bitmap *b, unsigned char *p)
 {
-	float scale_mean = b->scale_source != NONE ? build->bitmaps[b->scale_source].mean[3] : 0.0f;
+	float scale_mean = bitmap_scale_mean(build, b);
 	unsigned char *made = NULL;
 	unsigned long got = 0;
 
@@ -9872,7 +9914,7 @@ H3_ALIGN static boolean native_bitmaps_place(struct build *build)
 			memset(n, 0, sizeof(*n));
 			n->source = source;
 			n->scaled = source.scale_source != NONE;
-			n->scale_mean = n->scaled ? build->bitmaps[source.scale_source].mean[3] : 0.0f;
+			n->scale_mean = n->scaled ? bitmap_scale_mean(build, &source) : 0.0f;
 			n->size = b->file_size;
 			n->width = b->width;
 			n->height = b->height;
@@ -9903,7 +9945,7 @@ H3_ALIGN static boolean native_bitmaps_place(struct build *build)
 		memset(n, 0, sizeof(*n));
 		n->source = source;
 		n->scaled = source.scale_source != NONE;
-		n->scale_mean = n->scaled ? build->bitmaps[source.scale_source].mean[3] : 0.0f;
+		n->scale_mean = n->scaled ? bitmap_scale_mean(build, &source) : 0.0f;
 		n->size = b->file_size;
 		n->width = b->width;
 		n->height = b->height;
@@ -17953,6 +17995,14 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 		}
 		shader_write(wr->pt, root, bitmap, s->detail != NONE ? tag_id(bitmap_first + s->detail) : 0xFFFFFFFFUL, s->detail_scale,
 			s->detail2 != NONE ? tag_id(bitmap_first + s->detail2) : 0xFFFFFFFFUL, s->detail2_scale);
+		/* (round 14: two_detail's second detail as the micro detail - senv 0xF4 its function, 0
+		biased multiply; 0xF8 its scale; 0xFC the map) */
+		if (s->micro_plus_one > 0 && !wr->pt->b.failed)
+		{
+			write16(region_at(wr->pt, root + 0xF4), (short)env_float("HALO_H3_TWO_DETAIL_FUNCTION", 0.0f));
+			writef(region_at(wr->pt, root + 0xF8), s->micro_scale > 0.0f ? s->micro_scale : 1.0f);
+			region_reference(wr->pt, root + 0xFC, 'bitm', tag_id(bitmap_first + s->micro_plus_one - 1));
+		}
 		/* (h3/glow: its self-illumination - shader_environment's at 0x180:
 		primary on/off colours 0x19C/0x1A8, secondary 0x1D8/0x1E4, the map's
 		scale 0x250 and the map 0x254; the animations' functions 0, one) */

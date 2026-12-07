@@ -127,6 +127,7 @@ struct h3fu_bitmap
 	unsigned long flags;
 	char name[48];
 	char group[32];
+	boolean flip;                /* (drawn upside down: a down arrow whose frame - the bitmap's second image - is not read) */
 };
 
 struct h3fu_text
@@ -1322,6 +1323,13 @@ static void bitmap_draw(struct h3fu_bitmap const *b, float top, float left, floa
 		wide = wide_given;
 	x0 = h3fu_left + h3fu_scale * left;
 	y0 = h3fu_top + h3fu_scale * top;
+	if (b->flip)
+	{
+		float swap = rect[2];
+
+		rect[2] = rect[3];
+		rect[3] = swap;
+	}
 	quad_draw(texture->bitmap, x0, y0, x0 + h3fu_scale * wide, y0 + h3fu_scale * high,
 		rect[0] * (float)texture->width / (float)texture->texture_width, rect[2] * (float)texture->height / (float)texture->texture_height,
 		rect[1] * (float)texture->width / (float)texture->texture_width, rect[3] * (float)texture->height / (float)texture->texture_height,
@@ -1614,7 +1622,15 @@ static void list_draw(struct h3fu_list const *list, struct h3_forge_ui_view cons
 		if (list->arrows[0] && first > 0)
 			bitmap_draw(&list->arrow[0], (float)(list->point[0] + list->arrow[0].bounds[0]), (float)(list->point[1] + list->arrow[0].bounds[1]), white, 0.0f);
 		if (list->arrows[1] && first + visible < view->row_count)
-			bitmap_draw(&list->arrow[1], (float)(list->point[0] + list->arrow[1].bounds[0]), (float)(list->point[1] + list->arrow[1].bounds[1]), white, 0.0f);
+		{
+			/* (its frame 1 is the arrows bitmap's second image, which is not read: the first, the
+			up arrow, upside down) */
+			struct h3fu_bitmap down = list->arrow[1];
+			struct h3fu_texture const *texture = texture_of(down.tag);
+
+			down.flip = texture && down.frame >= texture->frame_count;
+			bitmap_draw(&down, (float)(list->point[0] + down.bounds[0]), (float)(list->point[1] + down.bounds[1]), white, 0.0f);
+		}
 	}
 }
 
