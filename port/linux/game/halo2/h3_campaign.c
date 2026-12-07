@@ -5945,11 +5945,21 @@ static void run_update(void)
 	structure BSP made now. HALO_H3_RUN_DEVICES=0: not */
 	if (!(getenv("HALO_H3_RUN_DEVICES") && !atoi(getenv("HALO_H3_RUN_DEVICES"))))
 	{
-		static unsigned char walked[H3S_MAXIMUM_DEVICES];
+		static unsigned char walked[H3S_MAXIMUM_DEVICES], tries[H3S_MAXIMUM_DEVICES];
 		static long walked_for = -1;
+		static char tries_for[64];
+		long k;
 
 		if (walked_for != h3s.segments)
 			memset(walked, 0, sizeof(walked)), walked_for = h3s.segments;
+		/* (round 5: a device gone to 3 times in a mission is not gone to
+		again - 020's evac elevator: the move switched the BSP, the switch
+		reset walked, and the harness went back and forth for ever) */
+		if (strcmp(tries_for, h3s.map))
+			memset(tries, 0, sizeof(tries)), snprintf(tries_for, sizeof(tries_for), "%s", h3s.map);
+		for (k = 0; k < H3S_MAXIMUM_DEVICES; k++)
+			if (tries[k] >= 3)
+				walked[k] = TRUE;
 		for (i = 0; i < h3s.script_count; i++)
 		{
 			struct h3s_script const *t = &h3s.scripts[i];
@@ -5963,6 +5973,8 @@ static void run_update(void)
 			if (device == NONE)
 				continue;
 			walked[device] = TRUE;
+			if (tries[device] < 255)
+				tries[device]++;
 			memcpy(p, h3s.objects[device].position, sizeof(p));
 			/* (in a structure BSP of the level - a mission made in parts
 			switches to its part as the player gets there, parts_switch_check -;
