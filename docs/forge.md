@@ -145,6 +145,16 @@ A character placed holds where you put it and fights from there, as before. Its 
 
 What doesn't work yet: a character boards a Banshee but doesn't take off in it. Characters don't take teleporters (the game sends only players through them) or climb ladders. On Hang 'Em High a character going from the ground floor up to the walkways stops below them. Movement is local, as Forge is: nothing of it is sent over the network.
 
+## Halo 3 maps
+
+In Halo 3 mode (`--mode halo3`, the Xbox 360 disc's maps), Forge edits Halo 3's eleven multiplayer maps instead of the Xbox's: Construct, Narrows, The Pit, High Ground, Guardian, Isolation, Valhalla, Epitaph, Sandtrap, Snowbound and Last Resort. The Forge lobby lists them, and `forge start construct`, `forge play construct <layout> ctf` and the layouts work as on any map. Outside Halo 3 mode they aren't offered, and in it the Xbox's maps aren't.
+
+- **The palette is the map's own:** the vehicles, weapons, equipment, scenery and teleporters of the map's Halo 3 Forge palette, under Halo 3's names (Fusion Coil, Barricade Large, Bubbleshield Equipment...). A kind the map's palette names that no placement of the map makes is made for Forge when the map loads (with Forge on). A kind this build can't make yet isn't offered, and the log says which (the grenades, the powerups, the machine gun turret carried as a weapon).
+- **The budget is Halo 3's:** each kind costs its price, and the layout's kinds together may cost no more than the map's budget (Construct's is $500). The Forge menu's header and the HUD show it (`Objects 4/512, Budget $18 / $500`), and a kind's box shows its price and how many of it the map allows (`$10 each, 1 of 2 placed`). Past either, the choice is refused and the screen says why. The object count (`game.forge_objects`) holds as well.
+- **Equipment** placed is a pickup as the map's own are: walk over it to carry it, the flashlight's button deploys it. One taken doesn't come back by itself.
+- **No AI characters** on a Halo 3 map: the campaign maps Forge brings characters from are the Xbox's Halo CE missions. The AI, CAMPAIGN VEHICLES and CAMPAIGN OBJECTS categories are empty.
+- The Halo 3 teleporter pads (TELEPORTER SENDER, RECIEVER, 2WAY in SCENERY) are only their looks: place a teleporter from TELEPORTERS where one should take players.
+
 ## From the console
 
 - `forge start bloodgulch` starts a Forge game of Blood Gulch (any of the Xbox multiplayer maps or the campaign missions, by its short name: `beavercreek`, `hangemhigh`, `longest`, `a30`, `b30`...).

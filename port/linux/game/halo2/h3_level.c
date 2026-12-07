@@ -17021,6 +17021,13 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 					struct netgame_flag *f = &ng->flags[ng->flag_count++];
 
 					memcpy(f->position, p.position, sizeof(f->position));
+					/* (multiplayer round 12: a CTF flag or an oddball made a little
+					over its marker - the marker is the stand's origin, just under its
+					top (Narrows: 0.06), and a flag made inside the stand fell through
+					it, 9.3 units to the floor under the base. HALO_H3_FLAG_LIFT=wu,
+					0 as before) */
+					if (flag_type == 0 || flag_type == 2)
+						f->position[2] += env_float("HALO_H3_FLAG_LIFT", 0.25f);
 					f->yaw = p.yaw;
 					f->type = flag_type;
 					f->team = flag_type == 0 ? (short)(team >= 0 && team < 8 ? team & 1 : 0) : team;

@@ -1005,12 +1005,12 @@ static short h3_phantoms_kind_read(struct h3_cache *cache, long tag)
 			struct phantom_type const *type = &kind->types[k];
 
 			platform_log("h3 phantoms: %s type %ld: flags %lX, marker %s%s at %.2f %.2f %.2f forward %.2f %.2f %.2f; "
-				"centre %.1f/%.1f, axis %.1f/%.1f, direction %.1f/%.1f", kind->name, k, type->flags, type->marker,
+				"centre %.1f/%.1f, axis %.1f/%.1f, direction %.1f/%.1f, hooke %.3f, dead %.3f", kind->name, k, type->flags, type->marker,
 				type->marker_found ? "" : " (not found)", (double)type->marker_position.x, (double)type->marker_position.y,
 				(double)type->marker_position.z, (double)type->marker_forward.i, (double)type->marker_forward.j,
 				(double)type->marker_forward.k, (double)type->center_acceleration, (double)type->center_maximum,
 				(double)type->axis_acceleration, (double)type->axis_maximum, (double)type->direction_acceleration,
-				(double)type->direction_maximum);
+				(double)type->direction_maximum, (double)type->hookes_law, (double)type->dead_radius);
 		}
 		for (k = 0; k < kind->shape_count; k++)
 		{

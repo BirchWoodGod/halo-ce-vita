@@ -919,6 +919,74 @@ static void h3e_pickups_update(void)
 {
 	short i;
 
+	/* (multiplayer round 12, Halo 3 Forge: a pickup Forge spawns, or a
+	layout played places, is one too - looked for twice a second, taken once
+	and not back by itself (Forge's own respawn is the layout's); one Forge
+	moves is taken where it is; one Forge deletes is gone for good.
+	HALO_H3_EQUIPMENT_NEW_PICKUPS=0: the level's start's alone, as before) */
+	if (!h3e_setting_off("HALO_H3_EQUIPMENT_NEW_PICKUPS"))
+	{
+		for (i = 0; i < h3e.pickup_count; i++)
+		{
+			struct h3e_pickup *pickup = &h3e.pickups[i];
+			struct object_datum *object;
+
+			if (pickup->object_index == NONE)
+				continue;
+			object = object_try_and_get(pickup->object_index);
+			if (!object)
+			{
+				pickup->object_index = NONE;
+				pickup->respawn_tick = NONE;
+				pickup->dropped = TRUE;
+				continue;
+			}
+			pickup->position = object->object.position;
+			pickup->forward = object->object.forward;
+			pickup->up = object->object.up;
+		}
+		if (game_time_get() % (TICKS_PER_SECOND / 2) == 0)
+		{
+			struct object_iterator iterator;
+			struct object_datum *object;
+			short k, j;
+
+			object_iterator_new(&iterator, _object_mask_scenery, 0);
+			while ((object = object_iterator_next(&iterator)) != NULL)
+			{
+				for (k = 0; k < h3e.kind_count; k++)
+				{
+					if (object->definition_index != h3e.kinds[k].made_tag[0] || h3e.kinds[k].made_tag[1] == NONE)
+						continue;
+					for (j = 0; j < h3e.pickup_count && h3e.pickups[j].object_index != iterator.index; j++)
+						;
+					if (j < h3e.pickup_count)
+						break;
+					/* (a slot of one gone for good, else a new one) */
+					for (j = 0; j < h3e.pickup_count && !(h3e.pickups[j].dropped && h3e.pickups[j].object_index == NONE); j++)
+						;
+					if (j == h3e.pickup_count && h3e.pickup_count < H3E_MAXIMUM_PICKUPS)
+						h3e.pickup_count++;
+					if (j < h3e.pickup_count)
+					{
+						struct h3e_pickup *pickup = &h3e.pickups[j];
+
+						memset(pickup, 0, sizeof(*pickup));
+						pickup->kind = k;
+						pickup->object_index = iterator.index;
+						pickup->position = object->object.position;
+						pickup->forward = object->object.forward;
+						pickup->up = object->object.up;
+						pickup->respawn_tick = NONE;
+						pickup->dropped = TRUE;
+						platform_log("h3 equipment: a new %s pickup at %.2f %.2f %.2f (placed in play: Forge's)", h3e.kinds[k].pickup_name,
+							pickup->position.x, pickup->position.y, pickup->position.z);
+					}
+					break;
+				}
+			}
+		}
+	}
 	for (i = 0; i < h3e.pickup_count; i++)
 	{
 		struct h3e_pickup *pickup = &h3e.pickups[i];
