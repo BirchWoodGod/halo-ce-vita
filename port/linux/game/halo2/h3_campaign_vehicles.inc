@@ -2083,7 +2083,22 @@ static void giants_update(void)
 	boolean near = FALSE;
 	float wanted = getenv("HALO_H3_GIANT_ENGINE") ? (float)atof(getenv("HALO_H3_GIANT_ENGINE")) : 40.0f;
 
-	if (!h3sv.giant_count || h3sv.giant_destroyed || !player_position(&here))
+	if (!h3sv.giant_count || !player_position(&here))
+		return;
+	/* (round 5, HALO_H3_GIANT_DROP's test: the player's height over the giant's middle, a second apart) */
+	if (getenv("HALO_H3_GIANT_DROP") && h3s.clock % 30 == 0)
+	{
+		for (i = 0; i < h3sv.vehicle_count; i++)
+		{
+			struct h3sv_vehicle const *v = &h3sv.vehicles[i];
+
+			if (v->live && v->palette >= H3SV_GIANT_FIRST)
+				run_event("giant", "the player at %.1f %.1f %.1f: %.1f over the giant's middle (%.1f %.1f %.1f), %.1f across",
+					here.x, here.y, here.z, here.z - v->position[2], v->position[0], v->position[1], v->position[2],
+					sqrtf((here.x - v->position[0]) * (here.x - v->position[0]) + (here.y - v->position[1]) * (here.y - v->position[1])));
+		}
+	}
+	if (h3sv.giant_destroyed)
 		return;
 	for (i = 0; i < h3sv.vehicle_count && !near; i++)
 	{

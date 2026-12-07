@@ -3189,6 +3189,31 @@ static void parts_deferred_place(void)
 	}
 }
 
+/* (round 5, a mission made in parts) whether a squad without an encounter
+has its first place on a structure BSP other than the one loaded (its part
+gives it one) */
+static boolean spare_waits_for_bsp(struct h3s_squad const *s)
+{
+	float p[3];
+	long bsp, installed;
+
+	if (!s->spare || s->spare->count < 1 || !h3_level_parts_on() ||
+		(getenv("HALO_H3_SPARE_WAIT") && !atoi(getenv("HALO_H3_SPARE_WAIT"))))
+		return FALSE;
+	p[0] = s->spare->positions[0][0];
+	p[1] = s->spare->positions[0][1];
+	p[2] = s->spare->positions[0][2] + 0.3f;
+	/* (the BSP its place is in by Halo 3's own BSPs, not the loaded one's
+	clusters: they overlap, and 100's cell c squads put in cell b's BSP
+	made none of their actors) */
+	bsp = h3_level_point_bsp(p, 0xFFFFFFFFUL);
+	installed = h3_level_parts_installed();
+	if (bsp == NONE || installed == NONE || bsp == installed)
+		return FALSE;
+	run_event("place", "%s: its places are on a BSP not in - placed as its part comes in", s->name);
+	return TRUE;
+}
+
 /* (round 4) a spare squad - past the encounters' limit - given the
 encounter of a finished one (placed before, none of it alive, aboard
 nothing, not the one asking): its squad's starting locations written again
@@ -3236,6 +3261,7 @@ static boolean spare_encounter(long squad, char const *who)
 		boolean have_here = player_position(&here);
 		long installed = h3_level_parts_on() ? h3_level_parts_installed() : NONE;
 		float best_score = -1.0f;
+		long why[7] = { 0, 0, 0, 0, 0, 0, 0 };
 
 		for (i = 0; i < h3s.squad_count; i++)
 		{
@@ -3246,9 +3272,18 @@ static boolean spare_encounter(long squad, char const *who)
 			long room, bsp;
 			float score, dx, dy, dz;
 
-			if (i == squad || q->encounter == NONE || q->encounter >= scenario->ai_encounters.count || !q->spare || q->wanted ||
-				q->created || q->placed || q->deferred || q->riding || q->vehicles || vehicles_living(i) > 0)
+			if (i == squad || q->encounter == NONE || q->encounter >= scenario->ai_encounters.count)
 				continue;
+			if (!q->spare || q->wanted || q->created || q->placed || q->deferred)
+			{
+				why[!q->spare ? 0 : q->wanted ? 1 : q->created ? 2 : q->placed ? 3 : 4]++;
+				continue;
+			}
+			if (q->riding || q->vehicles || vehicles_living(i) > 0)
+			{
+				why[5]++;
+				continue;
+			}
 			{
 				long v;
 				boolean crew = FALSE;
@@ -3256,7 +3291,10 @@ static boolean spare_encounter(long squad, char const *who)
 				for (v = 0; v < h3sv.location_count && !crew; v++)
 					crew = h3sv.locations[v].squad == i;
 				if (crew)
+				{
+					why[6]++;
 					continue;
+				}
 			}
 			e = TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, q->encounter, struct encounter_definition);
 			if (e->squads.count < 1)
@@ -3284,6 +3322,10 @@ static boolean spare_encounter(long squad, char const *who)
 			run_event("place", "%s: %s borrows %s's encounter %d (%s not in play)", who, s->name, h3s.squads[best].name,
 				(int)h3s.squads[best].encounter, h3s.squads[best].name);
 		}
+		else
+			run_event("place", "%s: %s finds no encounter to borrow: of the squads with one, %ld keep no places, %ld wanted, %ld made before, "
+				"%ld placed, %ld waiting for their BSP, %ld riding or with vehicles, %ld crews", who, s->name, why[0], why[1], why[2], why[3], why[4],
+				why[5], why[6]);
 	}
 	if (best == NONE || best_room < 1)
 	{
@@ -3344,8 +3386,14 @@ static void ai_act(short kind, unsigned long value, char const *script_name)
 		{
 			s->wanted = TRUE;
 			vehicles_place_ai(squad, value, script_name);
-			/* (round 4: one past the encounters' limit: a finished squad's) */
-			if (s->encounter == NONE && s->spare)
+			/* (round 4: one past the encounters' limit: a finished squad's.
+			Round 5: a mission made in parts makes each part's squads with
+			encounters of their own - one whose places are on a BSP not in
+			gets its encounter as that part comes in and is placed then
+			(arrival_place): it takes none here, where its actors would stand
+			outside the BSP loaded. A dropship's unload sets them down where
+			it is: vehicle_unload takes one at once) */
+			if (s->encounter == NONE && s->spare && !spare_waits_for_bsp(s))
 				spare_encounter(squad, script_name);
 			if (s->encounter == NONE || s->placed)
 				continue;
@@ -5749,7 +5797,33 @@ static void run_update(void)
 					if (!v->live || v->palette < H3SV_GIANT_FIRST)
 						continue;
 					at.x = v->position[0] + 4.0f, at.y = v->position[1], at.z = v->position[2] + 4.0f;
-					if (ground_under(&at, &ground))
+					/* (round 5, a test: HALO_H3_GIANT_DROP=n - the player let go n
+					units over the giant's middle, to land on its deck - its
+					collision - or fall through it) */
+					if (getenv("HALO_H3_GIANT_DROP") && atof(getenv("HALO_H3_GIANT_DROP")) > 0.0)
+					{
+						struct collision_result hit;
+						real_vector3d down = { 0.0f, 0.0f, -80.0f };
+						int n;
+
+						at.x = v->position[0], at.z = v->position[2] + (float)atof(getenv("HALO_H3_GIANT_DROP"));
+						/* (rays down at the giant's middle and around it: what each meets) */
+						for (n = 0; n < 5; n++)
+						{
+							real_point3d from = at;
+
+							from.x += n == 1 ? 6.0f : n == 2 ? -6.0f : 0.0f;
+							from.y += n == 3 ? 6.0f : n == 4 ? -6.0f : 0.0f;
+							if (collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit) |
+								FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_vehicles_bit) |
+								FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_bipeds_bit), &from, &down, NONE, &hit))
+								run_event("giant", "a ray down from %.1f %.1f %.1f meets %s %lx at z %.1f", from.x, from.y, from.z,
+									hit.type == _collision_result_structure ? "the structure" : hit.type == _collision_result_object ? "an object" : "media", (unsigned long)hit.object_index, hit.point.z);
+							else
+								run_event("giant", "a ray down from %.1f %.1f %.1f meets nothing", from.x, from.y, from.z);
+						}
+					}
+					else if (ground_under(&at, &ground))
 						at = ground;
 					object_set_position(unit, &at, NULL, NULL);
 					h3r.last_move = h3s.clock;
