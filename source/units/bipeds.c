@@ -1219,9 +1219,21 @@ boolean biped_fix_position(
 			(fix_below_new_position ? 0 : 9);
 		if (line_of_sight_object_index != NONE)
 		{
+#ifdef HALO_HALO2
+			/* port: an object of no collision model (Halo 3 mode's mounted
+			turrets) leaves the instance unset: no nodes to test, not the
+			stack's garbage (a bot getting off a turret crashed here) */
+			if (!collision_model_instance_new(
+				&line_of_sight_instance,
+				line_of_sight_object_index))
+			{
+				line_of_sight_instance.node_count = 0;
+			}
+#else
 			collision_model_instance_new(
 				&line_of_sight_instance,
 				line_of_sight_object_index);
+#endif
 		}
 
 		{
