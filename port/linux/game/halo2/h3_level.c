@@ -343,6 +343,11 @@ struct shader
 	boolean water;
 	boolean scrolled;
 	float slide_period;          /* (a transparent shader's map sliding along u, a turn each this many seconds; 0 none) */
+	/* (a transparent shader's second map - the main menu's storm's rings: their detail map (detail, at
+	detail_scale) times the base twice over, sliding along u and v a repeat each this many seconds,
+	the way their signs say; 0 0: one map) */
+	float detail_slide[2];
+	boolean detail_added;        /* (the storm's wall: its second map - its self-illumination - added, not multiplied) */
 	boolean dome;
 	boolean blended;            /* this engine's blended type: base map alpha picks the detail */
 	long ripple;                /* (swat) its ripple map, reflection cube */
@@ -3022,6 +3027,20 @@ static struct h3_menu_flash
 	boolean argb;                /* (made A8R8G8B8, else DXT) */
 	float made[3][3];
 	boolean made_once;
+	/* (the main menu's storm's wall, product option 104: its channels' colours and its intensity
+	periodic functions - h3_menu_wave -, read with this engine's periodic functions; the light of
+	its channels alone, black where they are dark - the wall's albedo is the shader's first map) */
+	struct h3_menu_wave
+	{
+		boolean present;
+		float period;            /* (the function's time: seconds a cycle of its input) */
+		short function;          /* (the periodic function: 8 noise, 10 wander ...) */
+		float frequency, phase, low, high;
+		short colours;           /* (a colour's: 2, 3 or 4 colours along its value; 0: a value in range) */
+		float colour[4][3];
+		float range[2];
+	} wave[4];                   /* (channels a, b, c; the intensity) */
+	boolean waves;
 } h3_menu_flashes[H3_MENU_FLASHES];
 static long h3_menu_flash_count;
 
@@ -3135,6 +3154,151 @@ H3_ALIGN static boolean shader_function_curve(struct build *build, unsigned long
 	return FALSE;
 }
 
+/* a render method's parameter's function of a kind (0 a value, 1 a colour, 5 / 6 a translation along
+x / y ...; -1 any): its period and its first bytes, big-endian as the 360 stores them
+(shader_animated_most's walk) */
+H3_ALIGN static boolean shader_function_bytes(struct build *build, unsigned long postprocess, long template_tag, char const *wanted,
+	long kind_wanted, float *period, unsigned char *bytes, unsigned long room, unsigned long *got)
+{
+	struct h3_cache *cache = build->cache;
+	struct h3_cache_tag template_info;
+	long name_count, function_count, route_count, i;
+	unsigned long names, functions, routes;
+
+	if (!h3_cache_tag_get(cache, template_tag, &template_info) ||
+		!h3_cache_block(cache, template_info.address + 0x48, 4, &name_count, &names) ||
+		!h3_cache_block(cache, postprocess + 0x5C, 0x24, &function_count, &functions) ||
+		!h3_cache_block(cache, postprocess + 0x50, 4, &route_count, &routes))
+	{
+		return FALSE;
+	}
+	for (i = 0; i < function_count; i++)
+	{
+		unsigned char e[0x24];
+		unsigned long size = 0, at = 0;
+		long r, parameter = NONE;
+
+		if (!h3_cache_read(cache, functions + 0x24 * i, sizeof(e), e) || !h3_cache_data(cache, functions + 0x24 * i + 0x10, &size, &at) || size < 0x20)
+			continue;
+		for (r = 0; r < route_count && parameter == NONE; r++)
+		{
+			unsigned char route[4];
+
+			if (h3_cache_read(cache, routes + 4 * r, 4, route) && route[2] == i)
+				parameter = route[3];
+		}
+		if (parameter == NONE || parameter >= name_count ||
+			strcmp(h3_cache_string(cache, h3_cache_read32(cache, names + 4 * parameter)), wanted))
+		{
+			continue;
+		}
+		if (kind_wanted >= 0 && (long)read32(e) != kind_wanted)
+			continue;
+		if (size > room)
+			size = room;
+		if (!h3_cache_read(cache, at, size, bytes))
+			continue;
+		*period = readf(e + 0xC);
+		*got = size;
+		return TRUE;
+	}
+	return FALSE;
+}
+
+H3_ALIGN static float be_float(unsigned char const *p)
+{
+	union { unsigned long u; float f; } v;
+
+	v.u = (unsigned long)p[0] << 24 | (unsigned long)p[1] << 16 | (unsigned long)p[2] << 8 | p[3];
+	return v.f;
+}
+
+/* a render method's parameter's periodic function (a function's bytes: its type at 0 - 3, periodic
+-, its colours' count at 2 and the colours at 4 (A R G B a byte each; two colours are the first
+and the last, three the first, second and last), or a value's range at 4 and 8; then at 0x20 the
+periodic function, at 0x24 its frequency, phase, least and most) */
+H3_ALIGN static boolean shader_function_wave(struct build *build, unsigned long postprocess, long template_tag, char const *wanted, long kind,
+	struct h3_menu_wave *wave)
+{
+	unsigned char d[0x40];
+	unsigned long got = 0;
+	float period = 0.0f;
+	int j, c;
+
+	memset(wave, 0, sizeof(*wave));
+	if (!shader_function_bytes(build, postprocess, template_tag, wanted, kind, &period, d, sizeof(d), &got) || got < 0x34 || d[0] != 3 || period <= 0.0f)
+		return FALSE;
+	wave->period = period;
+	wave->function = (short)d[0x20];
+	wave->frequency = be_float(d + 0x24);
+	wave->phase = be_float(d + 0x28);
+	wave->low = be_float(d + 0x2C);
+	wave->high = be_float(d + 0x30);
+	if (kind == 1)
+	{
+		wave->colours = (short)(d[2] < 2 ? 2 : d[2] > 4 ? 4 : d[2]);
+		for (j = 0; j < 4; j++)
+			for (c = 0; c < 3; c++)
+				wave->colour[j][c] = (float)d[4 + 4 * j + 1 + c] / 255.0f;
+	}
+	else
+	{
+		wave->range[0] = be_float(d + 4);
+		wave->range[1] = be_float(d + 8);
+	}
+	wave->present = TRUE;
+	return TRUE;
+}
+
+real periodic_function_evaluate(short function_type, real input);
+H3_ALIGN static float detail_multiplier_drawn(void);
+
+/* a wave's value at a time, 0..1 (its periodic function between its least and most, held to 0..1) */
+H3_ALIGN static float h3_menu_wave_at(struct h3_menu_wave const *wave, float seconds)
+{
+	float v = (float)periodic_function_evaluate(wave->function, seconds / wave->period * wave->frequency + wave->phase);
+
+	v = wave->low + v * (wave->high - wave->low);
+	return v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+}
+
+/* (and its colour there: along its two, three or four colours; linear light, the colours as stored squared) */
+H3_ALIGN static void h3_menu_wave_colour(struct h3_menu_wave const *wave, float seconds, float *out)
+{
+	float v = h3_menu_wave_at(wave, seconds), t;
+	float const *a, *b;
+	int c;
+
+	if (wave->colours <= 2)
+		a = wave->colour[0], b = wave->colour[3], t = v;
+	else if (wave->colours == 3)
+		a = v < 0.5f ? wave->colour[0] : wave->colour[1], b = v < 0.5f ? wave->colour[1] : wave->colour[3], t = v < 0.5f ? v * 2.0f : v * 2.0f - 1.0f;
+	else
+	{
+		int piece = v >= 1.0f ? 2 : (int)(v * 3.0f);
+
+		a = wave->colour[piece], b = wave->colour[piece + 1], t = v * 3.0f - (float)piece;
+	}
+	for (c = 0; c < 3; c++)
+	{
+		float x = a[c] + (b[c] - a[c]) * t;
+
+		out[c] = x * x;
+	}
+}
+
+/* (the main menu's storm as its render methods draw it - HALO_H3_MENU_STORM_LAYERS, 1: its rings
+two maps, the base and its sliding detail; its wall drawn, its channels flashing. 0: round 8's) */
+H3_ALIGN static boolean menu_storm_layers(struct build *build)
+{
+	return build->menu_level && env_float("HALO_H3_MENU_STORM_LAYERS", 1.0f) != 0.0f;
+}
+
+H3_ALIGN static boolean menu_storm_ring(struct build *build, char const *name)
+{
+	return menu_storm_layers(build) && (!strcmp(name, "storm_outer") || !strcmp(name, "storm_mid") || !strcmp(name, "storm_inner"));
+}
+
 /* a render method template's option in a category (its name's numbers:
 shader_templates\_A_B_C..., A the albedo's, B the bump mapping's ...); -1 */
 H3_ALIGN static int template_option(struct build *build, long template_tag, int category)
@@ -3201,14 +3365,14 @@ H3_ALIGN static long bitmap_product(struct build *build, int option, long base_t
 	long index, sources[3];
 	int i;
 
-	if (option == 101 || option == 102 || option == 103)
+	if (option == 101 || option == 102 || option == 103 || option == 104)
 	{
 		/* (a self-illumination map alone, tinted: no detail) */
 		if (getenv("HALO_H3_NO_PRODUCT") || base_tag == NONE)
 			return NONE;
 	}
 	else if (getenv("HALO_H3_NO_PRODUCT") || base_tag == NONE || !bitmap_is_real(build, detail_tag) ||
-		!(option == 0 || option == 1 || option == 7 || option == 9 || option == 100) ||
+		!(option == 0 || option == 1 || option == 7 || option == 9 || option == 100 || option == 105) ||
 		((option == 1 || (option >= 7 && option < 100)) && detail2_tag == NONE))
 	{
 		return NONE;
@@ -3224,9 +3388,9 @@ H3_ALIGN static long bitmap_product(struct build *build, int option, long base_t
 		}
 	}
 	sources[0] = bitmap_for_mode(build, base_tag, 2);
-	sources[1] = option >= 101 ? NONE : bitmap_for_mode(build, detail_tag, 2);
+	sources[1] = option >= 101 && option != 105 ? NONE : bitmap_for_mode(build, detail_tag, 2);
 	sources[2] = option && option < 100 ? bitmap_for_mode(build, detail2_tag, 2) : NONE;
-	if (sources[0] == NONE || (option < 101 && sources[1] == NONE) || (option && option < 100 && sources[2] == NONE))
+	if (sources[0] == NONE || ((option < 101 || option == 105) && sources[1] == NONE) || (option && option < 100 && sources[2] == NONE))
 		return NONE;
 	b = realloc(build->bitmaps, (build->bitmap_count + 1) * sizeof(*b));
 	if (!b)
@@ -3266,6 +3430,8 @@ H3_ALIGN static long bitmap_product(struct build *build, int option, long base_t
 			if (sources[i] != NONE)
 				build->bitmaps[sources[i]].needs_alpha = TRUE;
 	}
+	if (option == 105)
+		build->bitmaps[sources[0]].needs_alpha = TRUE;
 	snprintf(b->path, sizeof(b->path), "h3\\bitmaps\\%s %s", tag_short_name(h3_cache_tag_name(build->cache, base_tag)),
 		option >= 100 ? "illumination" : "albedo");
 
@@ -4347,7 +4513,8 @@ flash_done:
 	/* (a blended material of more than one map: its albedo made one map,
 	this engine's transparent shader's - Guardian's canopy, Valhalla's
 	horizon clouds: their masks drawn alone were flat grey and white cards) */
-	if (base_tag != NONE && t.group_tag == 'rmsh' && !s->water && s->bitmap == NONE && (blend_mode == 1 || blend_mode == 2 || blend_mode == 3 || blend_mode == 5))
+	if (base_tag != NONE && t.group_tag == 'rmsh' && !s->water && s->bitmap == NONE && (blend_mode == 1 || blend_mode == 2 || blend_mode == 3 || blend_mode == 5) &&
+		!(menu_storm_ring(build, name) && shader_asked_by_prop))
 	{
 		long product = bitmap_product(build, template_option(build, template_tag, 0), base_tag, base_scale, detail_tag, detail_scale,
 			detail2_tag, detail2_scale);
@@ -4578,10 +4745,126 @@ flash_done:
 			if (!strcmp(name, "earth_core") && env_float("HALO_H3_EARTH_CORE", 2.0f) != 2.0f)
 				for (k = 0; k < 3; k++)
 					tint[k] = additive_drawn(build, tint[k] * env_float("HALO_H3_EARTH_CORE_LIGHT", 0.12f));
+			/* (the storm's rings and wall: times HALO_H3_MENU_STORM_LIGHT, as round 8's one-map rings were -
+			a STAND-IN by the captures) */
+			if (menu_storm_layers(build) && !strncmp(name, "storm_", 6) && env_float("HALO_H3_MENU_STORM_LIGHT", 3.0f) > 0.0f)
+				for (k = 0; k < 3; k++)
+					tint[k] *= env_float(!strcmp(name, "storm_thickness") ? "HALO_H3_MENU_STORM_WALL_LIGHT" : "HALO_H3_MENU_STORM_LIGHT",
+						3.0f);
 			platform_log("h3 level: %s: alpha-blended, made in the menu's light %.2f %.2f %.2f at the sky's exposure %.2f", name,
 				light[0], light[1], light[2], exposure);
 		}
 		bitmap_tint_set(tint, material_env_share(build, postprocess, template_tag));
+		/* (the main menu's storm's rings, storm_outer / mid / inner - Halo 3's default albedo, alpha
+		blended: the base map (a grey cloud, the swirl in its alpha) times its detail map
+		(cloud_detail, 10 / 3 / 4 repeats) times the detail multiplier, and the detail SLIDES: its
+		translation's functions run x from 0 to -1 and y from 0 to 1, each over its own period
+		(35 / 30, 30 / 40, 15 / 20 seconds). Round 8 made base x detail one still map. Now this
+		engine's transparent shader with two maps: the base in the menu's light, and the detail -
+		made times a quarter of the multiplier, multiplied twice over (double multiply: x 4 in
+		light) - sliding by the shader's own animation. Its height map's parallax and its bump map
+		are not drawn. HALO_H3_MENU_STORM_LAYERS=0: round 8's) */
+		if (menu_storm_ring(build, name) && shader_asked_by_prop && blend_mode == 3 && bitmap_is_real(build, detail_tag))
+		{
+			float quarter[3], period = 0.0f;
+			unsigned char d[0x30];
+			unsigned long got = 0;
+			long lit = bitmap_for(build, base_tag), detail;
+
+			for (k = 0; k < 3; k++)
+				quarter[k] = detail_multiplier_drawn() * detail_multiplier_drawn() * 0.25f;
+			bitmap_tint_set(quarter, 0.0f);
+			detail = bitmap_for(build, detail_tag);
+			bitmap_tint_set(tint, material_env_share(build, postprocess, template_tag));
+			s = &build->shaders[build->shader_count];
+			if (lit != NONE && detail != NONE)
+			{
+				s->bitmap = lit;
+				s->detail = detail;
+				s->detail_scale = detail_scale[0] / (base_scale[0] > 0.0f ? base_scale[0] : 1.0f);
+				/* (a translation: type 2, a transition from its first value to its second over the period) */
+				for (k = 0; k < 2; k++)
+					if (shader_function_bytes(build, postprocess, template_tag, "detail_map", 5 + k, &period, d, sizeof(d), &got) && got >= 0xC &&
+						period > 0.0f && be_float(d + 8) != be_float(d + 4))
+					{
+						s->detail_slide[k] = period / (be_float(d + 8) - be_float(d + 4));
+					}
+				platform_log("h3 level: %s: two maps: %s in the menu's light, %s x %.1f sliding a repeat in %.0f s along u, %.0f s along v", name,
+					build->bitmaps[lit].path, build->bitmaps[detail].path, s->detail_scale, s->detail_slide[0], s->detail_slide[1]);
+				detail_tag = NONE;
+			}
+		}
+		/* (the storm's wall, storm_thickness - the cloud deck over the rings, the menu's sky overhead:
+		its albedo alpha blended, and a 3-channel self-illumination whose channels' colours and
+		intensity are periodic functions (the colours wander between black and blues over 40, 25
+		and 35 seconds, the intensity a noise from 1 to 20): light flashing inside the cloud. Round
+		7 and 8 left it out (its albedo alone was a flat lid). Now two maps: its albedo in the menu's
+		light, and its illumination map's channels in their colours of the moment, added -
+		h3_menu_scene.c makes that map again as the functions run (product option 104, a flash's
+		record with waves). HALO_H3_MENU_STORM_WALL=0: left out) */
+		if (menu_storm_layers(build) && !strcmp(name, "storm_thickness") && shader_asked_by_prop && blend_mode == 3 &&
+			template_option(build, template_tag, 6) == 2)
+		{
+			float illum_scale[2] = { 1.0f, 1.0f }, intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+			long illum_tag = shader_texture(build, postprocess, template_tag, "self_illum_map", illum_scale);
+			float bump_scale[2] = { 1.0f, 1.0f };
+			long bump_tag = shader_texture(build, postprocess, template_tag, "bump_map", bump_scale);
+			long relief = bump_tag != NONE && bitmap_is_real(build, bump_tag) && env_float("HALO_H3_MENU_STORM_WALL_BUMP", 1.0f) != 0.0f ?
+				bitmap_product(build, 105, base_tag, base_scale, bump_tag, bump_scale, NONE, NULL) : NONE;
+			long lit = relief != NONE ? relief : bitmap_for(build, base_tag);
+			long product = illum_tag != NONE && bitmap_is_real(build, illum_tag) && h3_menu_flash_count < H3_MENU_FLASHES ?
+				bitmap_product(build, 104, illum_tag, illum_scale, NONE, illum_scale, NONE, NULL) : NONE;
+			static char const *const names[4] = { "channel_a", "channel_b", "channel_c", "self_illum_intensity" };
+
+			s = &build->shaders[build->shader_count];
+			if (lit != NONE)
+				s->bitmap = lit;
+			if (relief != NONE)
+			{
+				snprintf(build->bitmaps[relief].path, sizeof(build->bitmaps[relief].path), "h3\\bitmaps\\%s lit", name);
+				for (k = 0; k < 3; k++)
+					build->bitmaps[relief].product_light[k] = tint[k];
+			}
+			if (lit != NONE && product != NONE)
+			{
+				struct h3_menu_flash *flash;
+				char flash_path[128];
+				long slot;
+				int j;
+
+				snprintf(flash_path, sizeof(flash_path), "h3\\bitmaps\\%s flash", name);
+				for (slot = 0; slot < h3_menu_flash_count && strcmp(h3_menu_flashes[slot].path, flash_path); slot++)
+					;
+				flash = &h3_menu_flashes[slot];
+				if (slot < h3_menu_flash_count && flash->source)
+					free(flash->source);
+				memset(flash, 0, sizeof(*flash));
+				flash->extinction[0] = flash->extinction[1] = flash->extinction[2] = 1.0f;
+				shader_constant(build, postprocess, template_tag, "self_illum_intensity", intensity);
+				flash->intensity = intensity[0];
+				flash->waves = TRUE;
+				for (j = 0; j < 4; j++)
+				{
+					shader_function_wave(build, postprocess, template_tag, names[j], j < 3 ? 1 : 0, &flash->wave[j]);
+					platform_log("h3 level: %s: %s %s: function %d, %.1f cycles in %.0f s, from %.2f to %.2f; %d colours %.2f %.2f %.2f / %.2f %.2f %.2f / %.2f %.2f %.2f / %.2f %.2f %.2f; range %.1f..%.1f",
+						name, names[j], flash->wave[j].present ? "a periodic function" : "held", (int)flash->wave[j].function, flash->wave[j].frequency,
+						flash->wave[j].period, flash->wave[j].low, flash->wave[j].high, (int)flash->wave[j].colours, flash->wave[j].colour[0][0],
+						flash->wave[j].colour[0][1], flash->wave[j].colour[0][2], flash->wave[j].colour[1][0], flash->wave[j].colour[1][1],
+						flash->wave[j].colour[1][2], flash->wave[j].colour[2][0], flash->wave[j].colour[2][1], flash->wave[j].colour[2][2],
+						flash->wave[j].colour[3][0], flash->wave[j].colour[3][1], flash->wave[j].colour[3][2], flash->wave[j].range[0],
+						flash->wave[j].range[1]);
+				}
+				snprintf(flash->path, sizeof(flash->path), "%s", flash_path);
+				if (slot == h3_menu_flash_count)
+					h3_menu_flash_count++;
+				snprintf(build->bitmaps[product].path, sizeof(build->bitmaps[product].path), "%s", flash->path);
+				build->bitmaps[product].flash = (short)(slot + 1);
+				s->detail = product;
+				s->detail_scale = illum_scale[0] / (base_scale[0] > 0.0f ? base_scale[0] : 1.0f);
+				s->detail_added = TRUE;
+			}
+			detail_tag = NONE;
+		}
 	}
 	if (base_tag != NONE && s->bitmap == NONE && !getenv("HALO_H3_NO_DETAIL") && bitmap_is_real(build, detail_tag) && !s->water)
 	{
@@ -8346,7 +8629,7 @@ H3_ALIGN static void shader_write(struct region *r, unsigned long root, unsigned
 /* a transparent shader (shader_transparent_chicago) of one map; water's
 scrolled (its map sliding along u and v) */
 H3_ALIGN static void transparent_shader_write(struct region *r, unsigned long root, unsigned long bitmap_id, short blend,
-	boolean water, float map_scale, float slide_period)
+	boolean water, float map_scale, float slide_period, unsigned long second_id, float second_scale, float const *second_slide, boolean second_added)
 {
 	unsigned long maps;
 	unsigned char *o;
@@ -8361,9 +8644,38 @@ H3_ALIGN static void transparent_shader_write(struct region *r, unsigned long ro
 	if (blend & 0x200)
 		write16(region_at(r, root + 0x2E), (short)env_float("HALO_H3_HALOGRAM_FADE_MODE", 2.0f));
 	region_reference(r, root + 0x38, 'lens', 0xFFFFFFFFUL);
-	maps = region_block(r, root + 0x54, 1, 220);
+	maps = region_block(r, root + 0x54, second_id != 0xFFFFFFFFUL ? 2 : 1, 220);
 	if (r->b.failed)
 		return;
+	/* (a second map - the main menu's storm's: the first map's colour function says how the two are
+	put together, 3 double multiply or 4 add; its alpha the first's. The second at its scale, its u
+	and v sliding (function 6) a repeat each period, backwards where the period is negative) */
+	if (second_id != 0xFFFFFFFFUL)
+	{
+		o = region_at(r, maps + 220);
+		writef(o + 0x54, second_scale);
+		writef(o + 0x58, second_scale);
+		writef(o + 0xA8, 1.0f);
+		writef(o + 0xB0, 1.0f);
+		writef(o + 0xB8, 1.0f);
+		writef(o + 0xC0, 1.0f);
+		writef(o + 0xC8, 1.0f);
+		writef(o + 0xD0, 1.0f);
+		if (second_slide && second_slide[0] != 0.0f)
+		{
+			write16(o + 0xA6, 6);
+			writef(o + 0xA8, fabsf(second_slide[0]));
+			writef(o + 0xB0, second_slide[0] < 0.0f ? -1.0f : 1.0f);
+		}
+		if (second_slide && second_slide[1] != 0.0f)
+		{
+			write16(o + 0xB6, 6);
+			writef(o + 0xB8, fabsf(second_slide[1]));
+			writef(o + 0xC0, second_slide[1] < 0.0f ? -1.0f : 1.0f);
+		}
+		region_reference(r, maps + 220 + 0x6C, 'bitm', second_id);
+		write16(region_at(r, maps) + 0x2C, second_added ? 4 : 3);
+	}
 	o = region_at(r, maps);
 	writef(o + 0x54, map_scale);
 	writef(o + 0x58, map_scale);
@@ -11715,6 +12027,56 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 				kept_sample(detail2, u * b->source_scales[2], v * b->source_scales[3], d2);
 			switch (b->product_option)
 			{
+			case 105:
+				/* (the main menu's storm's wall: its albedo lit through its bump map by the level's sun -
+				the sky atmosphere's own direction. The wall is a still, flat-mapped dome (its mesh's u
+				runs along 0.99 -0.13 0 of the world, its v along 0.13 0.99 0: read from its vertices),
+				so the map's normals are the world's: the light a texel takes is
+				HALO_H3_MENU_STORM_WALL_AMBIENT (0.45) + HALO_H3_MENU_STORM_WALL_SUN (1.6) x max(0, n . sun),
+				times the menu's light (product_light) - the two strengths STAND-INs for Halo 3's light on
+				the object; _WALL_BUMP (1) the relief's strength, _WALL_GREEN (1; -1 the green turned
+				over), _WALL_FACE (1: the normals up, -1 down)) */
+				{
+					float nx = (2.0f * sqrtf(d[0]) - 1.0f) * env_float("HALO_H3_MENU_STORM_WALL_BUMP", 1.0f);
+					float ny = (2.0f * sqrtf(d[1]) - 1.0f) * env_float("HALO_H3_MENU_STORM_WALL_BUMP", 1.0f) * env_float("HALO_H3_MENU_STORM_WALL_GREEN", 1.0f);
+					float nz = 1.0f - nx * nx - ny * ny, world[3], length, lit;
+					float const *sun = build->atmosphere_sky.on ? build->atmosphere_sky.sun : build->atmosphere_level.sun;
+
+					nz = (nz > 0.0f ? sqrtf(nz) : 0.0f) * env_float("HALO_H3_MENU_STORM_WALL_FACE", 1.0f);
+					world[0] = 0.9916f * nx + 0.1293f * ny;
+					world[1] = -0.1293f * nx + 0.9916f * ny;
+					world[2] = nz;
+					length = sqrtf(world[0] * world[0] + world[1] * world[1] + world[2] * world[2]);
+					lit = length > 0.0f ? (world[0] * sun[0] + world[1] * sun[1] + world[2] * sun[2]) / length : 0.0f;
+					lit = env_float("HALO_H3_MENU_STORM_WALL_AMBIENT", 0.45f) + env_float("HALO_H3_MENU_STORM_WALL_SUN", 1.6f) * (lit > 0.0f ? lit : 0.0f);
+					for (k = 0; k < 3; k++)
+						o[k] = c[k] * lit * b->product_light[k];
+					o[3] = c[3];
+				}
+				break;
+			case 104:
+				/* (the main menu's storm's wall's channels: the source texels kept, the make's map black) */
+				if (b->flash > 0 && b->flash <= h3_menu_flash_count)
+				{
+					struct h3_menu_flash *flash = &h3_menu_flashes[b->flash - 1];
+
+					if (!flash->source && !x && !y)
+					{
+						flash->source = malloc(w * h * 3);
+						flash->w = w;
+						flash->h = h;
+						flash->exposure = sky_exposure_of(build);
+						/* (added over the wall's own albedo in the square-root frame: that light taken as
+						HALO_H3_MENU_STORM_FLASH_UNDER, 0.05 - not each texel's) */
+						flash->background = env_float("HALO_H3_MENU_STORM_FLASH_UNDER", 0.05f);
+					}
+					if (flash->source)
+						for (k = 0; k < 3; k++)
+							flash->source[3 * (y * w + x) + k] = (unsigned char)(c[k] < 0.0f ? 0.0f : c[k] > 1.0f ? 255.0f : sqrtf(c[k]) * 255.0f + 0.5f);
+				}
+				o[0] = o[1] = o[2] = 0.0f;
+				o[3] = 1.0f;
+				break;
 			case 103:
 				/* (the main menu's flashing one: its source texels kept, the make's map black) */
 				if (b->flash > 0 && b->flash <= h3_menu_flash_count)
@@ -11867,7 +12229,7 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 		b->held_rgba = rgba;
 		return;
 	}
-	if ((b->product_option < 100 || b->flash ? image_encode_sky(build, rgba, w, h, &made, &made_size, &format, &mipmaps) : image_encode(rgba, w, h, &made, &made_size, &format, &mipmaps)))
+	if ((b->product_option < 100 || b->product_option == 105 || b->flash ? image_encode_sky(build, rgba, w, h, &made, &made_size, &format, &mipmaps) : image_encode(rgba, w, h, &made, &made_size, &format, &mipmaps)))
 	{
 		if (b->flash > 0 && b->flash <= h3_menu_flash_count)
 			h3_menu_flashes[b->flash - 1].argb = format == 11;
@@ -12968,6 +13330,7 @@ H3_ALIGN static void props_find(struct build *build)
 	long i, total = 0, equipment = 0;
 
 	h3_menu_characters_reset();
+	h3_menu_scene_storm_part(NONE, 0, 0.0f, 0, NULL, NULL);
 	/* (the lobbies' lights for their characters: h3_object_light.c asks h3_menu_characters.c) */
 	{
 		struct menu_light lights[16];
@@ -13338,6 +13701,7 @@ H3_ALIGN static boolean prop_model(struct build *build, struct prop *prop, float
 	signed char *mesh_region = NULL;
 	short *mesh_permutation = NULL;
 	long character = NONE;
+	boolean storm = FALSE;
 
 	memset(model, 0, sizeof(*model));
 	if (!prop->geometry_open)
@@ -13515,6 +13879,19 @@ H3_ALIGN static boolean prop_model(struct build *build, struct prop *prop, float
 	build->material_count = material_count;
 	section_skin = prop->skin;
 	section_skin_count = prop->skin ? prop->skin_count : 0;
+	/* (the main menu's storm: its meshes' vertices kept with their nodes - each ring a rigid mesh
+	of its own node - for h3_menu_scene.c, which turns each ring at its own rate and draws them) */
+	if (build->menu_level && !prop->skin && !strcmp(prop->name, "storm_main_menu") && env_float("HALO_H3_MENU_STORM_RINGS", 1.0f) != 0.0f)
+	{
+		static float identity[8][7];
+		int n;
+
+		for (n = 0; n < 8; n++)
+			identity[n][6] = 1.0f;
+		section_skin = identity;
+		section_skin_count = 8;
+		storm = TRUE;
+	}
 	/* (a main menu character's idle: its frames and, below, its made vertices handed to
 	h3_menu_characters.c, which plays it on the model - this one will be the level's
 	build->model_count'th. HALO_H3_MENU_IDLE=0: the first frame held, as before) */
@@ -13566,7 +13943,23 @@ theirs, found by a first pass) */
 
 		if ((mesh_left_out && mesh_left_out[i]) || !section_read(build, &prop->geometry, i, &s))
 			continue;
-		model_sources_wanted = character != NONE && s.rest && s.skin_nodes && s.skin_weights;
+		model_sources_wanted = (character != NONE || storm) && s.rest && s.skin_nodes && s.skin_weights;
+		if (storm && getenv("HALO_H3_MENU_STORM_LOG") && s.rest && s.skin_nodes)
+		{
+			float lo[5] = { 1e9f, 1e9f, 1e9f, 1e9f, 1e9f }, hi[5] = { -1e9f, -1e9f, -1e9f, -1e9f, -1e9f };
+
+			for (v = 0; v < s.vertex_count; v++)
+				for (k = 0; k < 5; k++)
+				{
+					float x = k < 3 ? s.rest[3 * v + k] : s.coordinates[2 * v + k - 3];
+
+					lo[k] = x < lo[k] ? x : lo[k], hi[k] = x > hi[k] ? x : hi[k];
+				}
+			platform_log("h3 level: storm mesh %ld: %ld vertices, node %d, x %.1f..%.1f y %.1f..%.1f z %.1f..%.1f, u %.3f..%.3f v %.3f..%.3f, material %d (scale %.3f)", i,
+				s.vertex_count, (int)s.skin_nodes[0], lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], lo[3], hi[3], lo[4], hi[4], s.part_count ? (int)s.parts[0].material : -1, scale);
+			for (v = 0; v < s.vertex_count && atoi(getenv("HALO_H3_MENU_STORM_LOG")) > 1; v++)
+				platform_log("h3 level:   vertex %ld: %.1f %.1f %.1f uv %.4f %.4f", v, s.rest[3 * v], s.rest[3 * v + 1], s.rest[3 * v + 2], s.coordinates[2 * v], s.coordinates[2 * v + 1]);
+		}
 		if (getenv("HALO_H3_MENU_DECAL_LOG") && s.vertex_count < 400 && s.rest && s.skin_nodes)
 			for (v = 0; v < s.vertex_count; v++)
 				platform_log("h3 level: %s mesh %ld vertex %ld: %.3f %.3f %.3f uv %.3f %.3f node %d", prop->name, i, v, s.rest[3 * v], s.rest[3 * v + 1],
@@ -13611,6 +14004,24 @@ theirs, found by a first pass) */
 					free(rest);
 					free(nodes);
 					free(weights);
+				}
+				/* (the storm's: each made part's vertices at rest with their node, for its rings' turns) */
+				if (storm && grown && part->sources)
+				{
+					float *rest = malloc((size_t)(part->vertex_count + 1) * 12);
+					unsigned char *nodes = malloc((size_t)(part->vertex_count + 1));
+
+					for (v = 0; rest && nodes && v < part->vertex_count; v++)
+					{
+						long from = part->sources[v];
+
+						memcpy(rest + 3 * v, s.rest + 3 * from, 12);
+						nodes[v] = s.skin_nodes[4 * from];
+					}
+					if (rest && nodes)
+						h3_menu_scene_storm_part(build->model_count, model->part_count + made, scale, part->vertex_count, rest, nodes);
+					free(rest);
+					free(nodes);
 				}
 				free(part->sources);
 				part->sources = NULL;
@@ -19462,7 +19873,9 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 		}
 		if (s->group == 'schi')
 		{
-			transparent_shader_write(wr->pt, root, bitmap, s->blend, s->water, s->water ? s->base_scale[0] : 1.0f, s->slide_period);
+			transparent_shader_write(wr->pt, root, bitmap, s->blend, s->water, s->water ? s->base_scale[0] : 1.0f, s->slide_period,
+				s->detail != NONE && (s->detail_added || s->detail_slide[0] != 0.0f || s->detail_slide[1] != 0.0f) ? tag_id(bitmap_first + s->detail) : 0xFFFFFFFFUL,
+				s->detail_scale, s->detail_slide, s->detail_added);
 			/* (alpha tested, shader_transparent_chicago's flag 0: the main menu's decorators) */
 			if (s->alpha_tested && !wr->pt->b.failed)
 				write16(region_at(wr->pt, root + 0x28), (s->blend & 0x100 ? 1 << 2 : 0) | 1);
@@ -21913,6 +22326,23 @@ H3_ALIGN boolean h3_level_menu_flash_bytes(long index, float seconds, boolean fo
 		return FALSE;
 	flash = &h3_menu_flashes[index];
 	intensity = h3_menu_curve_at(&flash->intensity_curve, seconds, flash->intensity);
+	/* (the storm's wall: its intensity a wave in its range, its channels' colours waves; times
+	HALO_H3_MENU_STORM_FLASH (1) - the functions' time HALO_H3_MENU_STORM_FLASH_TIME, tests) */
+	if (flash->waves)
+	{
+		if (getenv("HALO_H3_MENU_STORM_FLASH_TIME"))
+			seconds = (float)atof(getenv("HALO_H3_MENU_STORM_FLASH_TIME"));
+		if (flash->wave[3].present)
+			intensity = flash->wave[3].range[0] + h3_menu_wave_at(&flash->wave[3], seconds) * (flash->wave[3].range[1] - flash->wave[3].range[0]);
+		intensity *= env_float("HALO_H3_MENU_STORM_FLASH", 1.0f);
+		for (j = 0; j < 3; j++)
+		{
+			flash->alpha[j] = 1.0f;
+			flash->colour[j][0] = flash->colour[j][1] = flash->colour[j][2] = 0.0f;
+			if (flash->wave[j].present)
+				h3_menu_wave_colour(&flash->wave[j], seconds, flash->colour[j]);
+		}
+	}
 	for (j = 0; j < 3; j++)
 	{
 		float alpha = h3_menu_curve_at(&flash->alpha_curve[j], seconds, flash->alpha[j]);
@@ -21940,6 +22370,10 @@ H3_ALIGN boolean h3_level_menu_flash_bytes(long index, float seconds, boolean fo
 		for (c = 0; c < 3; c++)
 		{
 			float light = (t[0] * tints[0][c] + t[1] * tints[1][c] + t[2] * tints[2][c]) * (1.0f / 255.0f), drawn;
+
+			/* (the wall's source texels are kept drawn - their square the light) */
+			if (flash->waves)
+				light = ((float)t[0] * t[0] * tints[0][c] + (float)t[1] * t[1] * tints[1][c] + (float)t[2] * t[2] * tints[2][c]) * (1.0f / 65025.0f);
 
 			/* (bitmap_product_write's: added in the square-root frame over the sky's light) */
 			drawn = light <= 0.0f ? 0.0f : flash->background >= 0.0f ? sqrtf(flash->background + light) - sqrtf(flash->background) : sqrtf(light);

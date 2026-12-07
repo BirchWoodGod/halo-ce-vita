@@ -40,6 +40,8 @@ HALO_H3_MENU_SCENE=0: none of this. HALO_H3_MENU_SCENE_LOG=1: each mover's place
 #include "rasterizer/rasterizer.h"
 #include "rasterizer/xbox/rasterizer_xbox_hardware_bitmaps.h"
 #include "tag_files/tag_groups.h"
+#include "models/model_definitions.h"
+#include "rasterizer/rasterizer_geometry.h"
 #include "bitmaps/bitmap_group.h"
 #include "math/real_math.h"
 #include "objects/objects.h"
@@ -80,6 +82,11 @@ void h3_menu_scene_draw(void)
 void h3_menu_scene_read(struct h3_cache *cache)
 {
 	(void)cache;
+}
+
+void h3_menu_scene_storm_part(long model, long part, float scale, long vertex_count, float const *rest, unsigned char const *nodes)
+{
+	(void)model; (void)part; (void)scale; (void)vertex_count; (void)rest; (void)nodes;
 }
 
 #else
@@ -179,6 +186,204 @@ static struct
 	float rotation[H3S_STORM_FRAMES][H3S_STORM_NODES][4];
 	long object_index;
 } h3s_storm;
+
+/* the storm's model as h3_level.c made it (h3_menu_scene_storm_part): each part's vertices at rest
+and their nodes. Each ring is a rigid mesh of a node of its own (1 the inner ring, 2 the middle, 3
+the outer; 0 the wall and the eye, still), so a ring is turned by writing its vertices turned about
+the model's axis, through the vertex buffer's lock (as h3_menu_characters.c plays an idle: the made
+model's layout is this engine's - a geometry 0x30 with its parts' block at 0x24, a part 0x68 with its
+vertex buffer at 0x54, a vertex 32 bytes, its place three reals first) */
+struct D3DVertexBuffer;
+void __stdcall D3DVertexBuffer_Lock(struct D3DVertexBuffer *buffer, unsigned int offset, unsigned int size, unsigned char **data, unsigned long flags);
+enum { H3S_STORM_PARTS = 16, H3S_GEOMETRY_SIZE = 0x30, H3S_GEOMETRY_PARTS = 0x24, H3S_PART_SIZE = 0x68, H3S_PART_VERTEX_BUFFER = 0x54, H3S_VERTEX_SIZE = 32 };
+static struct
+{
+	long model, count;
+	struct h3s_storm_part
+	{
+		long part, vertex_count;
+		float scale;
+		float *rest;
+		unsigned char *nodes;
+		short rank;              /* (its place in the storm's order, far to near from under it: 0 the wall, 1 the eye, 2 the inner ring, 3 the middle, 4 the outer) */
+	} parts[H3S_STORM_PARTS];
+	long tag;                    /* (NONE - 1: not looked for yet; NONE: not there, or not as made) */
+	float shown[H3S_STORM_NODES];
+	boolean shown_once;
+} h3s_rings = { NONE, 0, { { 0 } }, NONE - 1, { 0 }, FALSE };
+
+void h3_menu_scene_storm_part(long model, long part, float scale, long vertex_count, float const *rest, unsigned char const *nodes)
+{
+	struct h3s_storm_part *p;
+	long i;
+
+	if (model == NONE)
+	{
+		/* (a level's make begins: the last one's let go) */
+		for (i = 0; i < h3s_rings.count; i++)
+		{
+			free(h3s_rings.parts[i].rest);
+			free(h3s_rings.parts[i].nodes);
+		}
+		memset(&h3s_rings, 0, sizeof(h3s_rings));
+		h3s_rings.model = NONE;
+		h3s_rings.tag = NONE - 1;
+		return;
+	}
+	if (h3s_rings.count >= H3S_STORM_PARTS || vertex_count < 1 || !rest || !nodes || (h3s_rings.count && h3s_rings.model != model))
+		return;
+	p = &h3s_rings.parts[h3s_rings.count];
+	p->rest = malloc((size_t)vertex_count * 12);
+	p->nodes = malloc((size_t)vertex_count);
+	if (!p->rest || !p->nodes)
+	{
+		free(p->rest);
+		free(p->nodes);
+		return;
+	}
+	memcpy(p->rest, rest, (size_t)vertex_count * 12);
+	memcpy(p->nodes, nodes, (size_t)vertex_count);
+	p->part = part;
+	p->vertex_count = vertex_count;
+	p->scale = scale;
+	/* (its rank: a ring's by its node - 1 the inner, 2 the middle, 3 the outer; the still node's parts
+	are the wall, 3000 units out, and the eye's) */
+	{
+		float most = 0.0f;
+
+		for (i = 0; i < vertex_count; i++)
+			most = fmaxf(most, fabsf(rest[3 * i]));
+		p->rank = (short)(nodes[0] >= 1 && nodes[0] <= 3 ? 1 + nodes[0] : most > 2000.0f ? 0 : 1);
+	}
+	h3s_rings.model = model;
+	h3s_rings.count++;
+}
+
+static byte *storm_model_part(struct model *model, long wanted);
+
+/* the storm's parts' order. This engine draws an object's blended parts in the order of their
+centroids' depths along the view, and the storm is all round the camera: its wall's two halves'
+centroids are behind the camera as often as not, and the wall - the cloud deck over the rings - was
+then drawn last, over the rings (round 7 left it out for that). Halo 3 draws the storm from under
+it: so each part's centroid (the made model's part, 0x14; its node the root, 8) is put far out along
+the view, the wall farthest, then the eye, the inner, middle and outer rings - every frame, by the
+view's camera. HALO_H3_MENU_STORM_ORDER=0: the made centroids */
+static void storm_parts_order(real_point3d const *place)
+{
+	struct model *model;
+	long i;
+	int k;
+
+	if (h3s_rings.tag == NONE || h3s_rings.tag == NONE - 1 || (getenv("HALO_H3_MENU_STORM_ORDER") && !atoi(getenv("HALO_H3_MENU_STORM_ORDER"))))
+		return;
+	model = (struct model *)tag_get('mode', h3s_rings.tag);
+	for (i = 0; i < h3s_rings.count; i++)
+	{
+		byte *part = storm_model_part(model, h3s_rings.parts[i].part);
+		float far_out = getenv("HALO_H3_MENU_STORM_ORDER") && atoi(getenv("HALO_H3_MENU_STORM_ORDER")) == 2 ? 60000.0f + 5000.0f * (float)h3s_rings.parts[i].rank :
+			90000.0f - 5000.0f * (float)h3s_rings.parts[i].rank, centroid[3];
+		short root = 0;
+
+		if (!part)
+			continue;
+		for (k = 0; k < 3; k++)
+			centroid[k] = render.camera.position.n[k] + render.camera.forward.n[k] * far_out - place->n[k];
+		memcpy(part + 8, &root, sizeof(root));
+		memcpy(part + 0x14, centroid, sizeof(centroid));
+	}
+}
+
+static byte *storm_model_part(struct model *model, long wanted)
+{
+	long g, seen = 0;
+
+	for (g = 0; g < model->geometries.count; g++)
+	{
+		byte *geometry = (byte *)model->geometries.address + H3S_GEOMETRY_SIZE * g;
+		struct tag_block const *parts = (struct tag_block const *)(geometry + H3S_GEOMETRY_PARTS);
+
+		if (wanted < seen + parts->count)
+			return (byte *)parts->address + H3S_PART_SIZE * (wanted - seen);
+		seen += parts->count;
+	}
+	return NULL;
+}
+
+/* the rings shown each at its angle (radians about the model's axis, by node): TRUE when the made
+model took them */
+static boolean storm_rings_show(float const *angles)
+{
+	struct model *model;
+	long i, v;
+	short n;
+	boolean changed = !h3s_rings.shown_once;
+
+	if (!h3s_rings.count || (getenv("HALO_H3_MENU_STORM_RINGS") && !atoi(getenv("HALO_H3_MENU_STORM_RINGS"))))
+		return FALSE;
+	if (h3s_rings.tag == NONE - 1)
+	{
+		char name[64];
+		boolean matches = TRUE;
+
+		snprintf(name, sizeof(name), "h3\\instances\\model %ld", h3s_rings.model);
+		h3s_rings.tag = tag_loaded('mode', name);
+		if (h3s_rings.tag != NONE)
+		{
+			model = (struct model *)tag_get('mode', h3s_rings.tag);
+			for (i = 0; i < h3s_rings.count && matches; i++)
+			{
+				byte *part = storm_model_part(model, h3s_rings.parts[i].part);
+				struct vertex_buffer const *buffer = part ? (struct vertex_buffer const *)(part + H3S_PART_VERTEX_BUFFER) : NULL;
+
+				matches = buffer && buffer->count == h3s_rings.parts[i].vertex_count && buffer->base_address;
+			}
+			if (!matches)
+				h3s_rings.tag = NONE;
+		}
+		platform_log("h3 menu scene: the storm's rings: %s, %ld parts%s", name, h3s_rings.count,
+			h3s_rings.tag != NONE ? ": each ring turned at its own rate" : " - not the model made of them: the storm turned as one");
+	}
+	if (h3s_rings.tag == NONE)
+		return FALSE;
+	for (n = 0; n < H3S_STORM_NODES; n++)
+		changed |= fabsf(angles[n] - h3s_rings.shown[n]) > 1e-5f;
+	if (!changed)
+		return TRUE;
+	model = (struct model *)tag_get('mode', h3s_rings.tag);
+	for (i = 0; i < h3s_rings.count; i++)
+	{
+		struct h3s_storm_part const *made = &h3s_rings.parts[i];
+		byte *part = storm_model_part(model, made->part);
+		struct vertex_buffer const *buffer = part ? (struct vertex_buffer const *)(part + H3S_PART_VERTEX_BUFFER) : NULL;
+		unsigned char *out = NULL;
+		boolean turns = FALSE;
+
+		if (!buffer || buffer->count != made->vertex_count)
+			continue;
+		/* (a part of the still node alone: left as made) */
+		for (v = 0; v < made->vertex_count && !turns; v++)
+			turns = made->nodes[v] < H3S_STORM_NODES && (angles[made->nodes[v]] != 0.0f || h3s_rings.shown[made->nodes[v]] != 0.0f);
+		if (!turns)
+			continue;
+		if (buffer->hardware_format)
+			D3DVertexBuffer_Lock((struct D3DVertexBuffer *)buffer->hardware_format, 0, (unsigned int)(made->vertex_count * H3S_VERTEX_SIZE), &out, 0);
+		if (!out)
+			out = (unsigned char *)buffer->base_address;
+		for (v = 0; out && v < made->vertex_count; v++)
+		{
+			float const *rest = made->rest + 3 * v;
+			float angle = made->nodes[v] < H3S_STORM_NODES ? angles[made->nodes[v]] : 0.0f, c = cosf(angle), sn = sinf(angle), place[3];
+
+			place[0] = (rest[0] * c - rest[1] * sn) * made->scale;
+			place[1] = (rest[0] * sn + rest[1] * c) * made->scale;
+			place[2] = rest[2] * made->scale;
+			memcpy(out + H3S_VERTEX_SIZE * v, place, sizeof(place));
+		}
+	}
+	memcpy(h3s_rings.shown, angles, sizeof(h3s_rings.shown));
+	h3s_rings.shown_once = TRUE;
+	return TRUE;
+}
 
 static void graph_read(struct h3_cache *cache, char const *graph)
 {
@@ -581,10 +786,12 @@ static void flashes_update(unsigned long now)
 /* the storm turned. Its machine's "device:position" animation turns its three rings about its axis, the
 same way: in the animation's 39 steps the outer ring once, the middle one three times, the inner eight
 (read: h3s_storm). The machine's position runs at its tag's 0.00125 a second (mach 0x104, the rate
-h3_level.c's gears take), 800 seconds a cycle: the outer ring 0.45 degrees a second. This port's prop
-is one rigid object, so the whole storm is turned as one ring - the outer, the widest in the menu's
-sky (HALO_H3_MENU_STORM_RING: 1 inner, 2 middle, 3 outer); the rings' own rates against each other
-are not made. HALO_H3_MENU_STORM_TURN=0: still, as before; HALO_H3_MENU_STORM_CYCLE: seconds a cycle */
+h3_level.c's gears take), 800 seconds a cycle: the outer ring 0.45 degrees a second, the middle 1.35,
+the inner 3.6. Each ring's vertices are turned by its own node's turns (storm_rings_show; round 9).
+Where the made model is not there to write (HALO_H3_MENU_STORM_RINGS=0: so), round 8's way: this
+port's prop is one rigid object, and the whole storm is turned as one ring - the outer
+(HALO_H3_MENU_STORM_RING: 1 inner, 2 middle, 3 outer). HALO_H3_MENU_STORM_TURN=0: still;
+HALO_H3_MENU_STORM_CYCLE: seconds a cycle; HALO_H3_MENU_STORM_AT=s: the turn held as s seconds in (tests) */
 static void storm_update(unsigned long now)
 {
 	static real_vector3d forward0, up0;
@@ -630,26 +837,46 @@ static void storm_update(unsigned long now)
 		h3s_storm.object_index = NONE;
 		return;
 	}
-	/* (the ring's turns a cycle, from the animation's own frames: its angle's steps summed) */
+	/* (each ring's turns a cycle, from the animation's own frames: its angle's steps summed) */
 	{
-		short f, node = (short)(ring >= 1 && ring < h3s_storm.nodes ? ring : h3s_storm.nodes - 1);
-		float total = 0.0f;
+		short f, node, wanted = (short)(ring >= 1 && ring < h3s_storm.nodes ? ring : h3s_storm.nodes - 1);
+		float seconds = getenv("HALO_H3_MENU_STORM_AT") ? (float)atof(getenv("HALO_H3_MENU_STORM_AT")) : (float)(now - started) * 0.001f;
+		float angles[H3S_STORM_NODES] = { 0.0f };
 
-		for (f = 1; f < h3s_storm.frames; f++)
+		turns = 0.0f;
+		for (node = 0; node < h3s_storm.nodes && node < H3S_STORM_NODES; node++)
 		{
-			float const *a = h3s_storm.rotation[f - 1][node], *b = h3s_storm.rotation[f][node];
-			/* (the step's angle about z: of b times a's conjugate) */
-			float z = b[2] * a[3] - b[3] * a[2], w = b[3] * a[3] + b[2] * a[2], step = 2.0f * atan2f(z, w);
+			float total = 0.0f;
 
-			if (step > 3.14159265f)
-				step -= 6.2831853f;
-			if (step < -3.14159265f)
-				step += 6.2831853f;
-			total += step;
+			for (f = 1; f < h3s_storm.frames; f++)
+			{
+				float const *a = h3s_storm.rotation[f - 1][node], *b = h3s_storm.rotation[f][node];
+				/* (the step's angle about z: of b times a's conjugate) */
+				float z = b[2] * a[3] - b[3] * a[2], w = b[3] * a[3] + b[2] * a[2], step = 2.0f * atan2f(z, w);
+
+				if (step > 3.14159265f)
+					step -= 6.2831853f;
+				if (step < -3.14159265f)
+					step += 6.2831853f;
+				total += step;
+			}
+			angles[node] = fmodf(total * seconds / cycle, 6.2831853f);
+			if (node == wanted)
+				turns = total / 6.2831853f;
 		}
-		turns = total / 6.2831853f;
+		angle = 6.2831853f * turns * seconds / cycle;
+		if (storm_rings_show(angles))
+		{
+			storm_parts_order(&place);
+			if (scene_log() && logged < 6 && (now - started) / 4000 >= (unsigned long)logged)
+			{
+				logged++;
+				platform_log("h3 menu scene: the storm's rings turned %.2f / %.2f / %.2f degrees (inner, middle, outer; a cycle %.0f s)", angles[1] * 57.29578f,
+					angles[2] * 57.29578f, angles[3] * 57.29578f, cycle);
+			}
+			return;
+		}
 	}
-	angle = 6.2831853f * turns * (float)(now - started) * 0.001f / cycle;
 	c = cosf(angle), sn = sinf(angle);
 	/* (its forward turned about its up: forward cos + (up x forward) sin) */
 	side.i = up0.j * forward0.k - up0.k * forward0.j;
