@@ -1354,6 +1354,24 @@ static long field_maximum(
 	{
 		return 4;
 	}
+	/* (port, Halo 3 mode only, multiplayer round 13: a made Halo 3 level's
+	collision BSP may hold more 2D references than the Xbox's 131072 - Last
+	Resort's own has 142271 -: they are reached through each leaf's long
+	first reference, no array of the game's is sized by them, and the cut
+	took the last leaves' surfaces away) */
+	if (field->name && field->type == _tag_schema_block && maximum == 131072 && !strcmp(field->name, "bsp2d_references"))
+	{
+		/* (asked directly: a level's BSP is checked as it loads, after the
+		level's tags' check has put tag_validate_halo3_graph_animations
+		back) */
+		extern boolean halo3_mode_active(void) __attribute__((weak));
+		extern boolean h3_level_direct_loaded(void) __attribute__((weak));
+
+		/* (weak: the map tools link this file without Halo 3 mode) */
+		if (tag_validate_halo3_graph_animations ||
+			(halo3_mode_active && h3_level_direct_loaded && halo3_mode_active() && h3_level_direct_loaded()))
+			return 1L << 20;
+	}
 #endif
 	return maximum;
 }
