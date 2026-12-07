@@ -4995,9 +4995,14 @@ static void screen_draw(short which, short focus)
 		argb[1] = 0.69f, argb[2] = 0.74f, argb[3] = 0.92f;
 		{
 			wchar_t description[H3M_TEXT * 3];
+			float state[4], moved[2];
 
+			/* (with its pane's rows: their list's transition - it stood at its place, bright, while the
+			pane slid in under it, over the main menu's logo) */
+			widget_state(screen->list_count > 0 ? screen->lists[0].animation : NONE, FALSE, state, moved);
+			argb[0] *= state[0];
 			description_text(pane_slot(which), focus, description, NUMBEROF(description));
-			text_draw(description, bounds, zero, argb, FLAG(3) | FLAG(16), 1);
+			text_draw(description, bounds, screen->list_count > 0 ? moved : zero, argb, FLAG(3) | FLAG(16), 1);
 		}
 	}
 	/* the lobby's roster: the local player's row as the roster's skin draws it - its bar, emblem,
