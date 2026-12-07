@@ -886,8 +886,8 @@ H3_ALIGN static boolean image_plan_index(struct h3_cache *cache, long tag, long 
 	if (h3_cache_is_x360(cache))
 	{
 		unsigned long side = mip_bytes(image->format, 4, 4) == mip_bytes(image->format, 1, 1) ? 4 : 1;
-		unsigned long tiled = h3x_tiled_size((image->width + side - 1) / side, (image->height + side - 1) / side,
-			mip_bytes(image->format, side, side));
+		unsigned long tiled = (interleave_x || interleave_y ? h3x_tiled_size : h3x_tiled_extent)((image->width + side - 1) / side,
+			(image->height + side - 1) / side, mip_bytes(image->format, side, side));
 		int which = r->page[1] != NONE && tiled <= r->size[1] ? 1 : r->page[0] != NONE && tiled <= r->size[0] ? 0 : -1;
 
 		if (which < 0 || !(image->top = malloc(tiled)))
@@ -3403,7 +3403,7 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 
 			linear[i] = !(h3_resource_read32(&r, H3X_TEXTURE_TILED_WORD) & H3X_TEXTURE_TILED_BIT);
 			bytes = linear[i] ? h3x_linear_size((w + side - 1) / side, (h + side - 1) / side, block) :
-				h3x_tiled_size((w + side - 1) / side, (h + side - 1) / side, block);
+				h3x_tiled_extent((w + side - 1) / side, (h + side - 1) / side, block);
 		}
 		/* (the top level: the optional page's first bytes when it has one that
 		holds it, else the required page's) */

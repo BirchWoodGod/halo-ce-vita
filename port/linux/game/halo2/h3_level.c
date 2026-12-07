@@ -69,6 +69,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "h3_frame.h"
 #include "h3_object_light.h"
 #include "h3_equipment.h"
+#include "h3_water.h"
 #include "h3_animation.h"
 #include "h3_campaign.h"
 #include "h2_animation.h"
@@ -346,6 +347,13 @@ struct shader
 	unsigned long specular_color;   /* X8R8G8B8, 0 none: its cook-torrance's analytical highlight */
 	unsigned char lightmap_type;    /* _h2_lightmap_type_*: its highlight's curve */
 	long terrain_bumps[4];      /* (a terrain) its materials' bump maps: the most used one's its bump */
+	/* (h3/glow) an opaque material's self-illumination as this engine's
+	environment shader has it: light in the lightmap pass, its map's red
+	(and green) times a colour */
+	boolean has_illum;
+	long illum;
+	float illum_scale;          /* over the base map's */
+	float illum_colours[2][3];  /* the map's red's, green's */
 	float terrain_bump_scales[4][2];
 };
 
@@ -368,6 +376,8 @@ struct bitmap
 	short mode;                  /* 0 as it is; 1 a detail (grey, its mean a half); 2 read and kept, not written */
 	unsigned long tint_key;      /* (h3/light-1) 0 none; its material's tint (bitmap_tint_wanted): a map a tint */
 	float material_tint[3];      /* its albedo color times its diffuse coefficient (linear light) */
+	float material_add;          /* (h3/env) linear light added to its texels: its environment map's share, as the light */
+	boolean add_by_alpha;        /* (h3/env) the add times the texel's alpha (a specular mask from the base's alpha) */
 	unsigned char *kept;         /* (mode 2) its RGBA at its made size */
 	float mean[4];               /* its texels' mean colour and lightness (made ones) */
 	boolean composite;           /* a terrain's base map made of its materials (bitmap_composite_write) */
@@ -1414,10 +1424,16 @@ shader has no tint of its own, so the base map is made in the tint - a map
 a tint, each its own bitmap. Key 0: none */
 static unsigned long bitmap_tint_key;
 static float bitmap_tint_wanted[3];
+static float bitmap_add_wanted;
+static boolean bitmap_add_by_alpha;
 
-H3_ALIGN static void bitmap_tint_set(float const *tint)
+H3_ALIGN static void bitmap_tint_set(float const *tint, float add)
 {
 	bitmap_tint_key = 0;
+	bitmap_add_wanted = 0.0f;
+	bitmap_add_by_alpha = add < 0.0f;
+	if (add < 0.0f)
+		add = -add;
 	if (tint)
 	{
 		int k;
@@ -1431,8 +1447,11 @@ H3_ALIGN static void bitmap_tint_set(float const *tint)
 			key = key << 10 | (unsigned long)(v * 255.0f + 0.5f);
 		}
 		/* (white: no tint) */
-		if (key != ((255UL << 20) | (255UL << 10) | 255UL))
+		if (key != ((255UL << 20) | (255UL << 10) | 255UL) || add > 0.0f)
 			bitmap_tint_key = key | 0x80000000UL;
+		/* (in steps of a thousandth: the same add, the same bitmap) */
+		if (add > 0.0f)
+			bitmap_add_wanted = (float)(int)(add * 1000.0f + 0.5f) / 1000.0f;
 	}
 }
 
@@ -1461,7 +1480,9 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 	for (i = 0; i < build->bitmap_count; i++)
 	{
 		if (build->bitmaps[i].h3_tag == tag && build->bitmaps[i].mode == mode &&
-			build->bitmaps[i].tint_key == ((mode == 0 || mode == 3) ? bitmap_tint_key : 0))
+			build->bitmaps[i].tint_key == ((mode == 0 || mode == 3) ? bitmap_tint_key : 0) &&
+			build->bitmaps[i].material_add == ((mode == 0 || mode == 3) && bitmap_tint_key ? bitmap_add_wanted : 0.0f) &&
+			build->bitmaps[i].add_by_alpha == ((mode == 0 || mode == 3) && bitmap_tint_key && bitmap_add_wanted > 0.0f && bitmap_add_by_alpha))
 		{
 			return i;
 		}
@@ -1518,6 +1539,9 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 	if (mode == 7 && limit > 512)
 		limit = 512;
 	convert = !(format >= 14 && format <= 16) || !is_power_of_two(top_w) || !is_power_of_two(top_h) || mode != 0;
+	/* (h3/env: an add by the texels' alpha is made on decoded texels) */
+	if ((mode == 0 || mode == 3) && bitmap_tint_key && bitmap_add_wanted > 0.0f && bitmap_add_by_alpha)
+		convert = TRUE;
 	/* (an Xbox 360 map: its top level alone, tiled - the 360 packs its
 	smaller levels in its own way -, untiled as it arrives, made again at the
 	limit's side when it is more) */
@@ -1528,7 +1552,7 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 		/* (or linear, where its resource says so: h3_x360.h) */
 		boolean stored_linear = !(h3_resource_read32(&r, H3X_TEXTURE_TILED_WORD) & H3X_TEXTURE_TILED_BIT);
 		unsigned long tiled = stored_linear ? h3x_linear_size((top_w + side - 1) / side, (top_h + side - 1) / side, block) :
-			h3x_tiled_size((top_w + side - 1) / side, (top_h + side - 1) / side, block);
+			h3x_tiled_extent((top_w + side - 1) / side, (top_h + side - 1) / side, block);
 
 		if (top_w > limit || top_h > limit)
 			convert = TRUE;
@@ -1559,6 +1583,17 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 				(unsigned long)r.offset[0], (long)r.page[1], (unsigned long)r.size[1], (unsigned long)r.offset[1], (long)page, (unsigned long)offset,
 				h3_resource_read32(&r, 0), h3_resource_read32(&r, 4), h3_resource_read32(&r, 8), h3_resource_read32(&r, 0xC),
 				h3_resource_read32(&r, 0x10), h3_resource_read32(&r, 0x14));
+		/* (tests: HALO_H3_TILE_LOG=1 - each tiled top level that reaches less
+		than its padded tiles: before h3x_tiled_extent it was read from the
+		wrong page when its optional page held just that much) */
+		if (!stored_linear && getenv("HALO_H3_TILE_LOG") && tiled < h3x_tiled_size((top_w + side - 1) / side, (top_h + side - 1) / side, block))
+			platform_log("h3 level: bitmap %s %lux%lu format 0x%x: tiles reach %lu of %lu bytes; optional page %lu: %s", h3_cache_tag_name(cache, tag),
+				top_w, top_h, (unsigned)format, tiled, h3x_tiled_size((top_w + side - 1) / side, (top_h + side - 1) / side, block),
+				optional ? (unsigned long)r.size[1] : 0UL, page == r.page[1] && optional ? "optional" : "required");
+		if (getenv("HALO_H3_BITMAP_RAW") && strstr(h3_cache_tag_name(cache, tag), getenv("HALO_H3_BITMAP_RAW")))
+			platform_log("h3 level: bitmap %s %lux%lu format 0x%x levels %ld: req %lu opt %lu, pages (%ld %lu) (%ld %lu), top %lu bytes from page %ld",
+				h3_cache_tag_name(cache, tag), top_w, top_h, (unsigned)format, levels, req_size, opt_size, (long)r.page[0],
+				(unsigned long)r.size[0], (long)r.page[1], (unsigned long)r.size[1], tiled, page);
 		h3_resource_free(&r);
 		b = realloc(build->bitmaps, (build->bitmap_count + 1) * sizeof(*b));
 		if (!b)
@@ -1682,6 +1717,8 @@ planned:
 	{
 		b->tint_key = bitmap_tint_key;
 		memcpy(b->material_tint, bitmap_tint_wanted, sizeof(b->material_tint));
+		b->material_add = bitmap_add_wanted;
+		b->add_by_alpha = bitmap_add_wanted > 0.0f && bitmap_add_by_alpha;
 	}
 	b->curve = image[0x15];
 	b->scale_source = NONE;
@@ -1695,6 +1732,11 @@ planned:
 		size_t length = strlen(b->path);
 
 		snprintf(b->path + length, sizeof(b->path) - length, " tint %08lx", b->tint_key & 0x3FFFFFFFUL);
+		if (b->material_add > 0.0f)
+		{
+			length = strlen(b->path);
+			snprintf(b->path + length, sizeof(b->path) - length, " env %03d%s", (int)(b->material_add * 1000.0f + 0.5f), b->add_by_alpha ? "a" : "");
+		}
 	}
 
 	return build->bitmap_count++;
@@ -2403,6 +2445,627 @@ static double h3_water_fit[14];
 #include "h3_level_parts_state.inc"
 
 H3_ALIGN static boolean water_cube_readable(unsigned char const *image);
+H3_ALIGN static unsigned char *bitmap_bytes_now(struct build *build, long tag, unsigned char image[0x30], unsigned long *size);
+
+/* ---------- private code: Halo 3's water splashes (h3_water.h) */
+
+/* (a particle property's function data: big-endian as the 360 stores it,
+even in the cache's layout) */
+H3_ALIGN static float splash_be_float(unsigned char const *p)
+{
+	unsigned char s[4] = { p[3], p[2], p[1], p[0] };
+
+	return readf(s);
+}
+
+H3_ALIGN static unsigned long splash_be32(unsigned char const *p)
+{
+	return ((unsigned long)p[0] << 24) | ((unsigned long)p[1] << 16) | ((unsigned long)p[2] << 8) | p[3];
+}
+
+/* a particle property (0x20: input, range input, output modifier and its
+input bytes, the function's data at 4, its constant at 0x18) read as Halo
+3's function (h3_water.h struct h3_water_function) */
+H3_ALIGN static void splash_function(struct h3_cache *cache, unsigned long at, struct h3_water_function *f)
+{
+	unsigned long size = 0, bytes = 0, o = 0x20;
+	unsigned char header[4], d[0x140];
+	int c;
+
+	memset(f, 0, sizeof(*f));
+	f->type = 1;
+	f->lo = f->hi = h3_cache_readf(cache, at + 0x18);
+	if (!h3_cache_read(cache, at, 4, header))
+		return;
+	f->input = header[0], f->range = header[1], f->modifier = header[2], f->modifier_input = header[3];
+	if (!h3_cache_data(cache, at + 4, &size, &bytes) || size < 0x20)
+		return;
+	if (size > sizeof(d))
+		size = sizeof(d);
+	if (!h3_cache_read(cache, bytes, size, d))
+		return;
+	f->type = d[0];
+	f->ranged = d[1] & 1;
+	f->colour = d[2];
+	f->lo = splash_be_float(d + 4);
+	f->hi = splash_be_float(d + 8);
+	if (!(fabsf(f->lo) < 1e6f) || !(fabsf(f->hi) < 1e6f))
+		f->lo = f->hi = 0.0f;
+	/* (a colour's: its first colour at 4, its last at 0x10 - A R G B) */
+	if (f->colour)
+	{
+		for (c = 0; c < 3; c++)
+		{
+			f->colours[0][c] = d[5 + c] / 255.0f;
+			f->colours[1][c] = d[0x11 + c] / 255.0f;
+		}
+	}
+	/* (a curve's: its curves - the ranged one's two - from 0x20) */
+	for (c = 0; f->type == 8 && c < 2 && o + 4 <= size; c++)
+	{
+		unsigned long count = splash_be32(d + o), k;
+
+		o += 4;
+		if (count < 1 || count > H3_WATER_FUNCTION_SEGMENTS)
+			break;
+		for (k = 0; k < count; k++)
+		{
+			unsigned char kind = d[o];
+			/* (kind 10, as the campaign's effects reader found it - h3_effects.inc
+			h3fx_segments_value: a cubic of the segment's own 0..1, then its start
+			x, its width and a word not read) */
+			int terms = kind == 4 ? 2 : kind == 7 ? 4 : kind == 10 ? 7 : 0, t;
+
+			if (!terms || o + 8 + 4 * terms > size)
+				break;
+			f->segments[c][k].kind = kind;
+			f->segments[c][k].end = splash_be_float(d + o + 4);
+			for (t = 0; t < terms && t < 4; t++)
+				f->segments[c][k].terms[t] = splash_be_float(d + o + 8 + 4 * t);
+			f->segments[c][k].start = kind == 10 ? splash_be_float(d + o + 8 + 16) : 0.0f;
+			f->segments[c][k].width = kind == 10 ? splash_be_float(d + o + 8 + 20) : 0.0f;
+			o += 8 + 4 * terms;
+		}
+		if (k < count)
+			break;
+		f->segment_count[c] = (unsigned char)count;
+		f->curve_count = (unsigned char)(c + 1);
+	}
+}
+
+/* (a property's range, for the log: its least and most) */
+H3_ALIGN static char const *splash_function_text(struct h3_water_function const *f)
+{
+	static char text[16][96];
+	static int next;
+	char *t = text[next++ & 15];
+
+	snprintf(t, 96, "%s%d/%d %.3g..%.3g%s", f->type == 8 ? "curve" : "basic", f->input, f->range, f->lo, f->hi,
+		f->ranged ? " ranged" : "");
+	return t;
+}
+
+/* a render water ripple (rwrd) read */
+H3_ALIGN static boolean splash_ripple(struct h3_cache *cache, long tag, struct h3_water_ripple_definition *r)
+{
+	struct h3_cache_tag t;
+	unsigned long a;
+
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'rwrd' || !t.address)
+		return FALSE;
+	a = t.address;
+	r->flags = h3_cache_read32(cache, a);
+	r->radius = h3_cache_readf(cache, a + 4);
+	r->amplitude = h3_cache_readf(cache, a + 8);
+	r->spread = h3_cache_readf(cache, a + 0xC);
+	r->bias = h3_cache_readf(cache, a + 0x10);
+	r->random = h3_cache_readf(cache, a + 0x14);
+	r->duration[1] = h3_cache_readf(cache, a + 0x18);
+	r->duration[0] = h3_cache_readf(cache, a + 0x1C);
+	r->rise = h3_cache_readf(cache, a + 0x20);
+	r->rise_function = h3_cache_read16(cache, a + 0x24);
+	r->descend_function = h3_cache_read16(cache, a + 0x26);
+	r->phase_speed = h3_cache_readf(cache, a + 0x28);
+	r->phase_repeat = h3_cache_readf(cache, a + 0x2C);
+	r->pattern[0] = h3_cache_readf(cache, a + 0x30);
+	r->pattern[1] = h3_cache_readf(cache, a + 0x34);
+	r->pattern_function = h3_cache_read16(cache, a + 0x38);
+	r->foam_radius = h3_cache_readf(cache, a + 0x3C);
+	r->foam_fade = h3_cache_readf(cache, a + 0x40);
+	r->foam_duration = h3_cache_readf(cache, a + 0x44);
+	r->foam_function = h3_cache_read16(cache, a + 0x48);
+	if (r->duration[0] > r->duration[1])
+	{
+		float swap = r->duration[0];
+
+		r->duration[0] = r->duration[1], r->duration[1] = swap;
+	}
+	return r->radius > 0.0f && r->duration[1] > 0.0f;
+}
+
+/* a particle (prt3) into its emitters' look: its sprite (its render
+method's base_map - parameters at 0x58, 0x3C each: 0 name, 8 bitmap -, made a
+bitmap of the level), its bitmap's sequence's sprites (bitm 0x54, 0x40 each:
+0x34 sprites, 0x20 each - 0 image, 8 left right top bottom; the prt3's first
+sequence at 0x16), its blend (its render method's options, 0x4C: [1] the
+blend mode - 1 additive, 8/9 added by alpha, 6 maximum, 7 multiply-add: added;
+[6] the black point), its billboard (0x14), appearance (0x10: bit 2 random
+starting rotation) and its functions (0x9C colour, 0xBC intensity, 0xDC
+alpha, 0x100 frame index) */
+H3_ALIGN static long splash_particle(struct build *build, long prt3, struct h3_water_emitter *m)
+{
+	struct h3_cache *cache = build->cache;
+	struct h3_cache_tag t;
+	long count = 0, i, bitmap = NONE, options = 0, first_sequence;
+	unsigned long params, at;
+
+	m->additive = m->multiply = m->black_point = FALSE;
+	m->sprite_count = 0;
+	if (prt3 == NONE || !h3_cache_tag_get(cache, prt3, &t) || t.group_tag != 'prt3' || !t.address)
+		return NONE;
+	if (h3_cache_block(cache, t.address + 0x58, 0x3C, &count, &params))
+	{
+		for (i = 0; i < count && bitmap == NONE; i++)
+		{
+			char const *name = h3_cache_string(cache, h3_cache_read32(cache, params + 0x3C * i));
+
+			if (!strcmp(name, "base_map"))
+				bitmap = h3_cache_reference(cache, params + 0x3C * i + 8);
+		}
+	}
+	if (h3_cache_block(cache, t.address + 0x4C, 2, &options, &at) && options > 1)
+	{
+		short blend = h3_cache_read16(cache, at + 2);
+
+		m->additive = blend == 1 || blend == 6 || blend == 7 || blend == 8 || blend == 9;
+		m->multiply = blend == 2 || blend == 4;
+		m->black_point = options > 6 && h3_cache_read16(cache, at + 2 * 6) != 0;
+	}
+	m->billboard = h3_cache_read16(cache, t.address + 0x14);
+	first_sequence = h3_cache_read16(cache, t.address + 0x16);
+	m->random_rotation = (h3_cache_read32(cache, t.address + 0x10) & 4) != 0;
+	splash_function(cache, t.address + 0x9C, &m->colour);
+	splash_function(cache, t.address + 0xBC, &m->intensity);
+	splash_function(cache, t.address + 0xDC, &m->particle_alpha);
+	splash_function(cache, t.address + 0x100, &m->frame);
+	/* (its sprites: its first sequence's, those of the bitmap's first image;
+	its format - 0x60 its images, 0xC of the first: 1 y8, 2 ay8 - a grey one's
+	alpha its grey) */
+	m->grey = FALSE;
+	if (bitmap != NONE && h3_cache_tag_get(cache, bitmap, &t) && t.address)
+	{
+		long images = 0;
+		unsigned long image_at;
+
+		if (h3_cache_block(cache, t.address + 0x60, 0x30, &images, &image_at) && images > 0)
+		{
+			short format = h3_cache_read16(cache, image_at + 0xC);
+
+			m->grey = format == 1 || format == 2;
+		}
+	}
+	if (bitmap != NONE && h3_cache_tag_get(cache, bitmap, &t) && t.address)
+	{
+		long sequences = 0, sprites = 0, first = 0;
+		unsigned long sequence_at, sprite_at;
+
+		if (h3_cache_block(cache, t.address + 0x54, 0x40, &sequences, &sequence_at) && sequences > 0)
+		{
+			first = first_sequence >= 0 && first_sequence < sequences ? first_sequence : 0;
+			if (h3_cache_block(cache, sequence_at + 0x40 * first + 0x34, 0x20, &sprites, &sprite_at))
+			{
+				for (i = 0; i < sprites && m->sprite_count < H3_WATER_SPRITES; i++)
+				{
+					unsigned long s = sprite_at + 0x20 * i;
+
+					if (h3_cache_read16(cache, s) != 0)
+						continue;
+					m->sprites[m->sprite_count][0] = h3_cache_readf(cache, s + 8);
+					m->sprites[m->sprite_count][1] = h3_cache_readf(cache, s + 0xC);
+					m->sprites[m->sprite_count][2] = h3_cache_readf(cache, s + 0x10);
+					m->sprites[m->sprite_count][3] = h3_cache_readf(cache, s + 0x14);
+					m->sprite_count++;
+				}
+			}
+		}
+		/* (one sprite over the whole image - a lone import's -: the image) */
+		if (m->sprite_count == 1)
+			m->sprite_count = 0;
+	}
+	return bitmap != NONE ? bitmap_for(build, bitmap) : NONE;
+}
+
+/* a movement's physics parameters (its movements block: 0x18 each - 0 type,
+4 parameters, 0x24 each: 0 id, 4 its property): 0 gravity scale, 1 drag */
+H3_ALIGN static void splash_movement(struct h3_cache *cache, unsigned long block, float *gravity, float *drag)
+{
+	long movements = 0, parameters = 0, i, k;
+	unsigned long at, p;
+
+	if (!h3_cache_block(cache, block, 0x18, &movements, &at))
+		return;
+	for (i = 0; i < movements; i++)
+	{
+		if (h3_cache_read16(cache, at + 0x18 * i) != 0 || !h3_cache_block(cache, at + 0x18 * i + 4, 0x24, &parameters, &p))
+			continue;
+		for (k = 0; k < parameters; k++)
+		{
+			struct h3_water_function f;
+			long id = (long)h3_cache_read32(cache, p + 0x24 * k);
+			float value;
+
+			splash_function(cache, p + 0x24 * k + 4, &f);
+			value = f.ranged ? 0.5f * (f.lo + f.hi) : f.lo;
+			if (id == 0)
+				*gravity = value;
+			else if (id == 1)
+				*drag = value;
+		}
+	}
+}
+
+/* one kind's effect (effe: its events' parts - a rwrd - and particle
+systems' emitters) or ripple read; no_air: its systems "air only" left out
+(a detonation under the water) */
+H3_ALIGN static void splash_read(struct build *build, int kind, char const *name, boolean no_air)
+{
+	struct h3_cache *cache = build->cache;
+	struct h3_water_splash s;
+	long tag = h3_cache_find_tag(cache, 'effe', name), events = 0, e;
+	unsigned long event_at;
+	struct h3_cache_tag t;
+
+	memset(&s, 0, sizeof(s));
+	snprintf(s.name, sizeof(s.name), "%s", name);
+	if (tag == NONE)
+	{
+		s.has_ripple = splash_ripple(cache, h3_cache_find_tag(cache, 'rwrd', name), &s.ripple);
+		if (s.has_ripple)
+			h3_water_splash_set(kind, &s);
+		else
+			platform_log("h3 water: splash %s: not in the map", name);
+		return;
+	}
+	if (!h3_cache_tag_get(cache, tag, &t) || !t.address || !h3_cache_block(cache, t.address + 0x2C, 0x44, &events, &event_at))
+		return;
+	for (e = 0; e < events; e++)
+	{
+		unsigned long ev = event_at + 0x44 * e, parts_at, systems_at;
+		long parts = 0, systems = 0, p;
+		float delay = h3_cache_readf(cache, ev + 0x10);
+
+		if (h3_cache_block(cache, ev + 0x20, 0x60, &parts, &parts_at))
+		{
+			for (p = 0; p < parts && !s.has_ripple; p++)
+				s.has_ripple = splash_ripple(cache, h3_cache_reference(cache, parts_at + 0x60 * p + 0x10), &s.ripple);
+		}
+		if (!h3_cache_block(cache, ev + 0x38, 0x5C, &systems, &systems_at))
+			continue;
+		for (p = 0; p < systems; p++)
+		{
+			unsigned long system = systems_at + 0x5C * p, emitters_at;
+			long emitters = 0, k, prt3 = h3_cache_reference(cache, system + 4);
+			short environment = h3_cache_read16(cache, system + 0x1A);
+			boolean inherit = (h3_cache_read16(cache, system + 0x22) & 0x40) != 0;
+
+			if ((no_air && environment == 1) || !h3_cache_block(cache, system + 0x4C, 0x2F0, &emitters, &emitters_at))
+				continue;
+			for (k = 0; k < emitters && s.emitter_count < H3_WATER_SPLASH_EMITTERS; k++)
+			{
+				unsigned long a = emitters_at + 0x2F0 * k;
+				struct h3_water_emitter *m = &s.emitters[s.emitter_count];
+				unsigned char shape = 0;
+
+				memset(m, 0, sizeof(*m));
+				m->bitmap = splash_particle(build, prt3, m);
+				m->environment = environment;
+				m->inherit_velocity = inherit;
+				m->delay = delay > 0.0f && delay < 5.0f ? delay : 0.0f;
+				h3_cache_read(cache, a + 4, 1, &shape);
+				m->shape = shape;
+				splash_function(cache, a + 0x88, &m->radius);
+				splash_function(cache, a + 0xA8, &m->angle);
+				splash_function(cache, a + 0xE8, &m->start);
+				splash_function(cache, a + 0x108, &m->maximum);
+				splash_function(cache, a + 0x128, &m->rate);
+				splash_function(cache, a + 0x148, &m->life);
+				splash_function(cache, a + 0x1C0, &m->velocity);
+				splash_function(cache, a + 0x1E0, &m->rotation);
+				splash_function(cache, a + 0x200, &m->spin);
+				splash_function(cache, a + 0x220, &m->size);
+				splash_function(cache, a + 0x240, &m->scale);
+				splash_function(cache, a + 0x260, &m->tint);
+				splash_function(cache, a + 0x280, &m->alpha);
+				splash_function(cache, a + 0x2A0, &m->alpha_black);
+				/* (its movement: the template's physics, then its own) */
+				m->gravity = 1.0f, m->drag = 0.0f;
+				{
+					long template_tag = h3_cache_reference(cache, a + 0x168);
+					struct h3_cache_tag template_t;
+
+					if (template_tag != NONE && h3_cache_tag_get(cache, template_tag, &template_t) && template_t.address)
+						splash_movement(cache, template_t.address + 0x14, &m->gravity, &m->drag);
+					splash_movement(cache, a + 0x17C, &m->gravity, &m->drag);
+				}
+				platform_log("h3 water: splash %s: %s emitter %ld shape %d env %d billboard %d%s%s%s: start %s rate %s life %s radius %s "
+					"angle %s speed %s size %s scale %s alpha %s black %s; gravity %.2f drag %.2f delay %.2f, sprite %ld (%d sprites)",
+					name, tag_short_name(h3_cache_tag_name(cache, prt3)), k, (int)m->shape, (int)environment, (int)m->billboard,
+					m->additive ? " added" : "", m->black_point ? " black-point" : "", inherit ? " inherits" : "",
+					splash_function_text(&m->start), splash_function_text(&m->rate), splash_function_text(&m->life),
+					splash_function_text(&m->radius), splash_function_text(&m->angle), splash_function_text(&m->velocity),
+					splash_function_text(&m->size), splash_function_text(&m->scale), splash_function_text(&m->alpha),
+					splash_function_text(&m->alpha_black), m->gravity, m->drag, m->delay, m->bitmap, (int)m->sprite_count);
+				if (m->bitmap != NONE)
+					s.emitter_count++;
+			}
+		}
+	}
+	if (s.has_ripple)
+		platform_log("h3 water: splash %s: ripple radius %.3f amplitude %.3f spread %.3f, %.2f..%.2f s, flags %lx, pendulum %.2f %.2f, "
+			"pattern %.1f..%.1f, foam %.3f/%.3f %.2f s", name, s.ripple.radius, s.ripple.amplitude, s.ripple.spread, s.ripple.duration[0],
+			s.ripple.duration[1], s.ripple.flags, s.ripple.phase_speed, s.ripple.phase_repeat, s.ripple.pattern[0], s.ripple.pattern[1],
+			s.ripple.foam_radius, s.ripple.foam_fade, s.ripple.foam_duration);
+	h3_water_splash_set(kind, &s);
+}
+
+/* the ripple pattern array (the rasterizer globals' default bitmap 11: on
+the owner's disc levels\shared\bitmaps\nature\water\water_ripples, an array
+of 3 slices of 256x256 A8R8G8B8, each slice's top level a tiled texture of
+its own on the 360): each slice's height (its red, signed about 128 - see
+HALO_H3_WATER_PATTERN_CHANNEL) made 64 a side into h3_water.c */
+H3_ALIGN static void water_ripple_pattern_read(struct build *build)
+{
+	struct h3_cache *cache = build->cache;
+	long rasg = h3_cache_find_tag(cache, 'rasg', "globals\\rasterizer_globals"), count = 0, tag;
+	unsigned long at, size = 0, tiled, chain;
+	struct h3_cache_tag t;
+	unsigned char image[0x30], *bytes, *linear;
+	long width, height, slices, k, x, y;
+	enum { SIDE = 64 };
+	static float heights[8 * SIDE * SIDE];
+	int channel = (int)env_float("HALO_H3_WATER_PATTERN_CHANNEL", 2.0f);
+
+	if (rasg == NONE || !h3_cache_tag_get(cache, rasg, &t) || !t.address || !h3_cache_block(cache, t.address, 0x14, &count, &at) || count < 12)
+	{
+		platform_log("h3 water: no ripple pattern array (rasterizer globals)");
+		return;
+	}
+	tag = h3_cache_reference(cache, at + 0x14 * 11 + 4);
+	bytes = bitmap_bytes_now(build, tag, image, &size);
+	width = (unsigned short)read16(image + 4), height = (unsigned short)read16(image + 6), slices = image[8];
+	if (!bytes || read16(image + 0xC) != 11 || width < SIDE || height < SIDE || slices < 1 || slices > 8)
+	{
+		platform_log("h3 water: ripple pattern %s not read (%ldx%ld x%ld, format %d, %lu bytes)", h3_cache_tag_name(cache, tag), width, height,
+			slices, (int)read16(image + 0xC), size);
+		free(bytes);
+		return;
+	}
+	chain = (unsigned long)width * height * 4;
+	tiled = h3_x360 ? h3x_tiled_size((unsigned long)width, (unsigned long)height, 4) : chain;
+	linear = malloc(chain);
+	for (k = 0; linear && k < slices; k++)
+	{
+		unsigned char const *in = bytes + (unsigned long)k * tiled;
+
+		if ((unsigned long)(k + 1) * tiled > size)
+			break;
+		if (h3_x360)
+		{
+			if (!h3x_untile(in, tiled, linear, (unsigned long)width, (unsigned long)height, 4, 4))
+				break;
+		}
+		else
+			memcpy(linear, in, chain);
+		/* (each texel of the made slice the mean of its square) */
+		for (y = 0; y < SIDE; y++)
+		{
+			for (x = 0; x < SIDE; x++)
+			{
+				long sx, sy, step = width / SIDE, n = 0;
+				float sum = 0.0f;
+
+				for (sy = y * step; sy < (y + 1) * step; sy++)
+				{
+					for (sx = x * step; sx < (x + 1) * step; sx++, n++)
+						sum += linear[(sy * width + sx) * 4 + (channel & 3)];
+				}
+				heights[(k * SIDE + y) * SIDE + x] = (sum / (float)MAX(n, 1) - 128.0f) / 127.0f;
+			}
+		}
+		/* (the log: each byte's values on a grid of 16 across the slice's
+		middle row and down its middle column) */
+		if (env_float("HALO_H3_WATER_LOG", 0.0f) > 0.0f)
+		{
+			int byte;
+
+			for (byte = 0; byte < 4; byte++)
+			{
+				char line[200];
+				int o = 0, i;
+
+				for (i = 0; i < 16; i++)
+					o += snprintf(line + o, sizeof(line) - o, "%4d", linear[((height / 2) * width + i * width / 16) * 4 + byte]);
+				o += snprintf(line + o, sizeof(line) - o, "  |");
+				for (i = 0; i < 16; i++)
+					o += snprintf(line + o, sizeof(line) - o, "%4d", linear[((i * height / 16) * width + width / 2) * 4 + byte]);
+				platform_log("h3 water: ripple pattern slice %ld byte %d: %s", k, byte, line);
+			}
+		}
+		if (getenv("HALO_H3_WATER_PATTERN_DUMP"))
+		{
+			char path[512];
+			FILE *f;
+
+			snprintf(path, sizeof(path), "%s-%ld.ppm", getenv("HALO_H3_WATER_PATTERN_DUMP"), k);
+			if ((f = fopen(path, "wb")) == NULL)
+				platform_log("h3 water: %s not written", path);
+			if (f != NULL)
+			{
+				long i;
+
+				fprintf(f, "P6\n%ld %ld\n255\n", width * 2, height);
+				for (y = 0; y < height; y++)
+				{
+					for (x = 0; x < width * 2; x++)
+					{
+						unsigned char const *texel = linear + (y * width + (x % width)) * 4;
+						unsigned char rgb[3];
+
+						/* (left: bytes 1 2 3, right: byte 0 as grey) */
+						for (i = 0; i < 3; i++)
+							rgb[i] = x < width ? texel[1 + i] : texel[0];
+						fwrite(rgb, 1, 3, f);
+					}
+				}
+				fclose(f);
+			}
+		}
+	}
+	if (k == slices)
+	{
+		h3_water_pattern_set(slices, SIDE, heights);
+		platform_log("h3 water: ripple pattern %s: %ld slices of %ldx%ld (channel %d)", h3_cache_tag_name(cache, tag), slices, width, height, channel);
+	}
+	else
+		platform_log("h3 water: ripple pattern %s: slice %ld not untiled (%lu bytes, %lu a slice)", h3_cache_tag_name(cache, tag), k, size, tiled);
+	free(linear);
+	free(bytes);
+}
+
+/* every kind's (h3_water.h H3_WATER_SPLASH_*): the material effects' water
+entries found on the owner's riverworld.map (work/h3-water/tools/
+water_effects.py) and the globals' moving-object ripples */
+H3_ALIGN static void water_splashes_read(struct build *build)
+{
+	static struct { int kind; char const *name; } const kinds[] =
+	{
+		{ H3_WATER_SPLASH_STEP_WALK, "fx\\material_effects\\objects\\characters\\contact\\walk\\footsteps_water" },
+		{ H3_WATER_SPLASH_STEP_RUN, "fx\\material_effects\\objects\\characters\\contact\\run\\footsteps_water" },
+		{ H3_WATER_SPLASH_LAND, "fx\\material_effects\\objects\\characters\\contact\\jump_land\\water_land" },
+		{ H3_WATER_SPLASH_BODY, "fx\\material_effects\\objects\\characters\\contact\\collision\\collision_water" },
+		{ H3_WATER_SPLASH_ROLL, "fx\\material_effects\\objects\\vehicles\\contact\\rolling\\vehicle_water" },
+		{ H3_WATER_SPLASH_ROLL_SMALL, "fx\\material_effects\\objects\\vehicles\\contact\\rolling\\vehicle_water_small" },
+		{ H3_WATER_SPLASH_VEHICLE_HIT, "fx\\material_effects\\objects\\vehicles\\contact\\collision\\collision_water" },
+		{ H3_WATER_SPLASH_VEHICLE_HIT_SMALL, "fx\\material_effects\\objects\\vehicles\\contact\\collision\\collision_water_small" },
+		{ H3_WATER_SPLASH_BULLET_SMALL, "fx\\material_effects\\objects\\weapons\\impact\\impact_bullet_small\\liquid" },
+		{ H3_WATER_SPLASH_BULLET_MEDIUM, "fx\\material_effects\\objects\\weapons\\impact\\impact_bullet_medium\\liquid" },
+		{ H3_WATER_SPLASH_BULLET_LARGE, "fx\\material_effects\\objects\\weapons\\impact\\impact_bullet_large\\liquid" },
+		{ H3_WATER_SPLASH_PLASMA_MEDIUM, "fx\\material_effects\\objects\\weapons\\impact\\impact_plasma_medium\\liquid" },
+		{ H3_WATER_SPLASH_PLASMA_LARGE, "fx\\material_effects\\objects\\weapons\\impact\\impact_plasma_large\\liquid" },
+		{ H3_WATER_SPLASH_EXPLOSION_SMALL, "fx\\material_effects\\objects\\weapons\\impact\\impact_explosion_small\\bounce_water" },
+		{ H3_WATER_SPLASH_EXPLOSION_MEDIUM, "fx\\material_effects\\objects\\weapons\\impact\\impact_explosion_medium\\bounce_water" },
+		{ H3_WATER_SPLASH_EXPLOSION_LARGE, "fx\\material_effects\\objects\\weapons\\impact\\impact_explosion_large\\bounce_water_wide" },
+		{ H3_WATER_SPLASH_TINY, "fx\\material_effects\\objects\\havok\\contact\\collision\\collision_water_tiny" },
+		{ H3_WATER_SPLASH_MOVE_SMALL, "fx\\water\\default_small" },
+		{ H3_WATER_SPLASH_MOVE_MEDIUM, "fx\\water\\default_medium" },
+		{ H3_WATER_SPLASH_MOVE_LARGE, "fx\\water\\default_large" },
+		{ H3_WATER_SPLASH_FRAG_DETONATION, "objects\\weapons\\grenade\\frag_grenade\\fx\\detonation" },
+		{ H3_WATER_SPLASH_PLASMA_DETONATION, "objects\\weapons\\grenade\\plasma_grenade\\fx\\detonation" },
+		{ H3_WATER_SPLASH_EXPLOSION_RIPPLE, "fx\\water\\explosion_medium" },
+	};
+	int i;
+
+	if (env_float("HALO_H3_WATER_SPLASHES", 1.0f) == 0.0f)
+		return;
+	for (i = 0; i < (int)(sizeof(kinds) / sizeof(kinds[0])); i++)
+		splash_read(build, kinds[i].kind, kinds[i].name, kinds[i].kind == H3_WATER_SPLASH_FRAG_DETONATION || kinds[i].kind == H3_WATER_SPLASH_PLASMA_DETONATION);
+	water_ripple_pattern_read(build);
+}
+
+/* the water volumes of the scenario's structure BSPs' structure design tags
+(h3_water.h: sddt 0x34 instances - 0 group, 4 flow, 0x10 angle, 0x14 planes,
+0x20 debug triangles -, every BSP's: they are in world space), into
+h3_water's list begun */
+H3_ALIGN static void water_volumes_read(struct h3_cache *cache, unsigned long scenario)
+{
+	long bsp_count = 0, b;
+	unsigned long bsps;
+
+	h3_water_begin();
+	/* (the objects' water density, object definition 0x1B, by name: the
+	weapons, equipment, vehicles and crates the level may make. The
+	globals' water material - flotation ratios 0.3 0.7 1.0 1.3 1.7, drag k
+	0.5 q 2 e 1.65 on the owner's riverworld.map, Assembly's matg plugin -
+	is h3_water.c's defaults: not read here) */
+	{
+		long n = h3_cache_tag_count(cache), i;
+
+		for (i = 0; i < n; i++)
+		{
+			struct h3_cache_tag t;
+			unsigned char density;
+
+			if (!h3_cache_tag_get(cache, i, &t) || !t.address ||
+				(t.group_tag != 'weap' && t.group_tag != 'eqip' && t.group_tag != 'vehi' && t.group_tag != 'bloc'))
+			{
+				continue;
+			}
+			if (!h3_cache_read(cache, t.address + 0x1B, 1, &density) || density > 6)
+				continue;
+			h3_water_density_add(h3_cache_tag_name(cache, i), density);
+			if (env_float("HALO_H3_WATER_LOG", 0.0f) > 0.0f && t.group_tag != 'bloc')
+				platform_log("h3 water: %s water density %d", h3_cache_tag_name(cache, i), (int)density);
+		}
+	}
+	if (!h3_cache_block(cache, scenario + H3_SCNR(0x18), 0x6C, &bsp_count, &bsps))
+		return;
+	for (b = 0; b < bsp_count; b++)
+	{
+		long design = h3_cache_reference(cache, bsps + 0x6C * b + 0x10);
+		struct h3_cache_tag t;
+		long count = 0, i;
+		unsigned long instances;
+
+		if (design == NONE || !h3_cache_tag_get(cache, design, &t) || t.group_tag != 'sddt' || !t.address ||
+			!h3_cache_block(cache, t.address + 0x34, 0x2C, &count, &instances))
+		{
+			continue;
+		}
+		for (i = 0; i < count; i++)
+		{
+			unsigned long e = instances + 0x2C * i, planes, triangles;
+			long plane_count = 0, triangle_count = 0, k;
+			float p[H3_WATER_MAXIMUM_PLANES][4], flow[3], lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+
+			if (!h3_cache_block(cache, e + 0x14, 0x10, &plane_count, &planes) || plane_count < 1 ||
+				plane_count > H3_WATER_MAXIMUM_PLANES)
+			{
+				platform_log("h3 water: %s instance %ld: %ld planes: left out", h3_cache_tag_name(cache, design), i, plane_count);
+				continue;
+			}
+			for (k = 0; k < plane_count; k++)
+			{
+				int c;
+
+				for (c = 0; c < 4; c++)
+					p[k][c] = h3_cache_readf(cache, planes + 0x10 * k + 4 * c);
+			}
+			for (k = 0; k < 3; k++)
+				flow[k] = h3_cache_readf(cache, e + 4 + 4 * k);
+			if (h3_cache_block(cache, e + 0x20, 0x24, &triangle_count, &triangles))
+			{
+				for (k = 0; k < triangle_count * 3; k++)
+				{
+					int c;
+
+					for (c = 0; c < 3; c++)
+					{
+						float x = h3_cache_readf(cache, triangles + 0xC * k + 4 * c);
+
+						lo[c] = x < lo[c] ? x : lo[c];
+						hi[c] = x > hi[c] ? x : hi[c];
+					}
+				}
+			}
+			if (!h3_water_add((float const (*)[4])p, plane_count, triangle_count > 0 ? lo : NULL, triangle_count > 0 ? hi : NULL, flow,
+				h3_cache_readf(cache, e + 0x10)))
+			{
+				platform_log("h3 water: %s instance %ld: not added (no surface plane, or the list is full)",
+					h3_cache_tag_name(cache, design), i);
+			}
+		}
+	}
+}
 H3_ALIGN static boolean bitmap_image_header(struct build *build, long tag, unsigned char image[0x30]);
 
 const struct h3_level_water *h3_level_water(long shader_tag_index)
@@ -2420,10 +3083,137 @@ const struct h3_level_water *h3_level_water(long shader_tag_index)
 /* (the desktop's device sets it: a custom fragment program's textures past
 the device's four stages, d3d8_gl.c) */
 void (*halo_custom_fragment_extra)(int slot, int stage, int wrap) = NULL;
+/* (and its extra texture from bytes - the water's ripple buffer -, and the
+water splashes' sprites drawn into the frame) */
+void (*halo_custom_fragment_image)(int slot, int width, int height, const unsigned char *rgba) = NULL;
+void (*halo_custom_billboards)(const float *vertices, int vertex_count, int stage, int additive, const float *parameters) = NULL;
 
 const struct h3_level_water *h3_level_water_by_index(long index)
 {
 	return index >= 0 && index < h3_water_count_live && h3_waters_live[index].shader_tag != NONE ? &h3_waters_live[index] : NULL;
+}
+
+/* (rasterizer_xbox_water.c's Halo 3 water pass) water index's own values
+packed as its fragment program reads them (u[4..20], u[22].w, u[23];
+u[6].w the most light it writes): the caller adds the camera's (u[0..3],
+u[9].zw), the fog's (u[21]) and the ripples'; maps[0] its foam, maps[1] its
+shape map (NONE). has_base_map: whether its shader has a colour texture.
+FALSE if it is not a Halo 3 water (or HALO_H3_WATER_PASS=0) */
+boolean h3_level_water_pass_values(long index, float time, int has_base_map, float u[24][4], long maps[2])
+{
+	const struct h3_level_water *w = h3_level_water_by_index(index);
+	static float pass = -1.0f, reflection, cube_gamma, cube_mips, slope_scale, light, debug, fresnel_power;
+
+	if (pass < 0.0f)
+	{
+		pass = env_float("HALO_H3_WATER_PASS", 1.0f);
+		/* (the reflection's strength and the fresnel's power: matched to the
+		public Halo 3 captures of Valhalla's river - a grey-green clear water,
+		the bed through it, the sky's reflection faint but at grazing angles -
+		work/h3-water/ref-web, the notes) */
+		reflection = env_float("HALO_H3_WATER_REFLECTION", 1.5f);
+		fresnel_power = env_float("HALO_H3_WATER_FRESNEL_POWER", 5.0f);
+		cube_gamma = env_float("HALO_H3_WATER_CUBE_GAMMA", 1.0f);
+		cube_mips = env_float("HALO_H3_WATER_CUBE_MIPS", -1000.0f);
+		slope_scale = env_float("HALO_H3_WATER_SLOPE_SCALE", 1.0f);
+		light = env_float("HALO_H3_WATER_LIGHT", 0.0f);
+		debug = env_float("HALO_H3_WATER_PASS_DEBUG", 0.0f);
+	}
+	if (!w || pass == 0.0f)
+		return FALSE;
+	maps[0] = w->foam_tag;
+	maps[1] = w->shape_tag;
+	/* the waves: the two transforms (the slope array's scrolled), the time
+	warps (a turn of the array each period), the slices */
+	memcpy(u[4], w->wave_xform, sizeof(u[4]));
+	u[5][0] = w->slope_xform[0], u[5][1] = w->slope_xform[1];
+	u[5][2] = w->slope_xform[2] + (float)fmod(w->slope_scroll[0] * time, 1.0);
+	u[5][3] = w->slope_xform[3] + (float)fmod(w->slope_scroll[1] * time, 1.0);
+	u[6][0] = w->time_warp_period != 0.0f ? (float)fmod(time / w->time_warp_period, 1.0) : 0.0f;
+	u[6][1] = w->time_warp_aux_period != 0.0f ? (float)fmod(time / w->time_warp_aux_period, 1.0) : 0.0f;
+	if (u[6][0] < 0.0f) u[6][0] += 1.0f;
+	if (u[6][1] < 0.0f) u[6][1] += 1.0f;
+	u[6][2] = w->slices;
+	/* (the most light the water writes: white, or into the frame pass's
+	float target what the level's surfaces reach) */
+	u[6][3] = h3_frame_enabled() ? 4.0f : 1.0f;
+	u[7][0] = w->slope_range[0], u[7][1] = w->slope_range[1], u[7][2] = w->detail_slope_steepness, u[7][3] = w->minimal_wave_disturbance;
+	u[8][0] = w->detail_slope_scale[0], u[8][1] = w->detail_slope_scale[1], u[8][2] = w->detail_slope_scale[2];
+	u[8][3] = w->wave_visual_damping_distance > 0.0f ? w->wave_visual_damping_distance : 8.0f;
+	u[9][0] = w->wave_height, u[9][1] = w->wave_height_aux;
+	u[10][0] = w->water_color_pure[0], u[10][1] = w->water_color_pure[1], u[10][2] = w->water_color_pure[2], u[10][3] = w->watercolor_coefficient;
+	u[11][0] = w->water_diffuse[0], u[11][1] = w->water_diffuse[1], u[11][2] = w->water_diffuse[2], u[11][3] = w->water_murkiness;
+	u[12][0] = w->fresnel_coefficient, u[12][1] = w->reflection_coefficient * reflection;
+	u[12][2] = w->sunspot_cut, u[12][3] = w->shadow_intensity_mark;
+	u[13][0] = w->refraction_texcoord_shift, u[13][1] = w->refraction_extinct_distance > 0.0f ? w->refraction_extinct_distance : 1000.0f;
+	u[13][2] = w->refraction_depth_dominant_ratio, u[13][3] = w->bankalpha_infuence_depth;
+	/* (the exposure: 1 - the light on the water, u[23], is the lightmap's,
+	already at the bake's exposure (3.96 on Valhalla); the level's exposure
+	on top of it made the river a pale opaque teal. HALO_H3_WATER_EXPOSURE
+	sets it. The reflection's strength (1.5, x600 the shader's own) matched
+	to the captures with it) */
+	u[14][0] = w->foam_height, u[14][1] = w->foam_pow, u[14][2] = w->globalshape_infuence_depth, u[14][3] = env_float("HALO_H3_WATER_EXPOSURE", 1.0f);
+	u[15][0] = w->foam_xform[0], u[15][1] = w->foam_xform[1];
+	u[15][2] = w->foam_xform[2] + (float)fmod(w->foam_scroll[0] * time, 1.0);
+	u[15][3] = w->foam_xform[3] + (float)fmod(w->foam_scroll[1] * time, 1.0);
+	u[16][0] = w->foam_detail_xform[0], u[16][1] = w->foam_detail_xform[1];
+	u[16][2] = w->foam_detail_xform[2] + (float)fmod(w->foam_detail_scroll[0] * time, 1.0);
+	u[16][3] = w->foam_detail_xform[3] + (float)fmod(w->foam_detail_scroll[1] * time, 1.0);
+	u[17][0] = w->base_map[0], u[17][1] = w->base_map[1], u[17][2] = w->base_map[2], u[17][3] = w->base_map_fitted ? 1.0f : 0.0f;
+	u[18][0] = w->base_map[3], u[18][1] = w->base_map[4], u[18][2] = w->base_map[5];
+	/* (HALO_H3_WATER_PASS_DEBUG=-1: the views in turn, 3 s each of game time -
+	the water, its reflection, the bed, the depth, the fresnel) */
+	if (debug < 0.0f)
+	{
+		static float const views[5] = { 0.0f, 4.0f, 5.0f, 3.0f, 8.0f };
+
+		u[18][3] = views[(long)(time / 3.0f) % 5];
+	}
+	else
+		u[18][3] = debug;
+	u[19][0] = (float)w->waveshape, u[19][1] = (float)w->watercolor, u[19][2] = (float)w->reflection, u[19][3] = (float)w->refraction;
+	/* (bank alpha: 1 by depth, 2 painted; the global shape: 1 painted, 2 by
+	depth; the foam: 2 painted or both - by the waves' height alone, none
+	here; whether there is a shape map) */
+	u[20][0] = w->bankalpha == 1 ? 1.0f : w->bankalpha == 2 && has_base_map ? 2.0f : 0.0f;
+	if (w->watercolor == 1 && !has_base_map)
+		u[19][1] = 0.0f;
+	u[20][1] = w->global_shape == 1 && w->shape_tag != NONE ? 1.0f : w->global_shape == 2 ? 2.0f : 0.0f;
+	u[20][2] = (w->foam == 2 || w->foam == 3) && w->shape_tag != NONE && w->foam_tag != NONE ? 2.0f : 0.0f;
+	u[20][3] = w->shape_tag != NONE ? 1.0f : 0.0f;
+	/* (no fit of the maps' coordinates - Valhalla's river: error 1.78 -: the
+	pass reads the colour and shape maps' means (their smallest levels), not
+	their middles - the colour map's middle is the rapid's white. And
+	shape map would be read at its middle for the whole water, its foam 0.7
+	everywhere, a milky white river. Then no painted foam: Halo 3's foam where
+	its ripples flash it; the middle's wave height kept (the waves at full
+	height were choppy white).
+	HALO_H3_WATER_PAINTED=1 as before) */
+	if (!w->base_map_fitted && env_float("HALO_H3_WATER_PAINTED", 0.0f) == 0.0f)
+	{
+		u[20][2] = 0.0f;
+		/* (and its colour not the colour map's - its mean is the rapid's pale
+		paint too - but its diffuse colour when it has no pure colour:
+		Valhalla's 0.067 0.114 0.137, a dark teal; the bed shows through it
+		by the murkiness as in the captures) */
+		u[19][1] = 0.0f;
+		/* (times HALO_H3_WATER_COLOUR_SCALE, 1) */
+		if (u[10][0] + u[10][1] + u[10][2] < 0.01f)
+		{
+			float scale = env_float("HALO_H3_WATER_COLOUR_SCALE", 1.0f);
+
+			u[10][0] = w->water_diffuse[0] * scale, u[10][1] = w->water_diffuse[1] * scale, u[10][2] = w->water_diffuse[2] * scale;
+		}
+	}
+	u[21][3] = cube_gamma;
+	/* (the reflection's most blur: the environment map's own smallest level) */
+	u[22][3] = cube_mips > -999.0f ? cube_mips : w->cube_mips;
+	u[22][0] = fresnel_power;
+	u[23][0] = w->light[0], u[23][1] = w->light[1], u[23][2] = w->light[2];
+	u[23][3] = slope_scale;
+	if (light > 0.0f)
+		u[23][0] = u[23][1] = u[23][2] = light;
+	return TRUE;
 }
 
 /* a bitmap's first image and its required page's bytes, read now (the
@@ -2673,6 +3463,36 @@ H3_ALIGN static int template_option(struct build *build, long template_tag, int 
 }
 
 H3_ALIGN static boolean bitmap_is_real(struct build *build, long tag);
+
+/* (h3/env) the light an opaque material's environment map gives back, as a
+share of the light that falls on it: this engine draws no environment map
+on its environment shader, so a reflective material - Epitaph's Forerunner
+panels, two-lobe phong with a dynamic environment map, env share 0.5 x
+specular 0.4..1 of a dark base map - was drawn as its dark base alone. The
+dynamic environment map is the surroundings' light, so its mean is about
+the light at the surface: the reflection is folded into the base map as
+specular_coefficient x environment_map_specular_contribution x
+env_tint_color (their mean), times the light (bitmap_tables adds it in
+linear light; by the texel's alpha where the specular mask is the base's
+alpha: returned negative). Not for materials without an environment map.
+HALO_H3_ENV_AS_LIGHT: its scale (0: none, as before) */
+H3_ALIGN static float material_env_share(struct build *build, unsigned long postprocess, long template_tag)
+{
+	float scale = env_float("HALO_H3_ENV_AS_LIGHT", 1.0f), coefficient[4], contribution[4], tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, share;
+	int env = template_option(build, template_tag, 5), model = template_option(build, template_tag, 4);
+
+	if (scale <= 0.0f || env <= 0 || (model != 1 && model != 2) ||
+		!shader_constant(build, postprocess, template_tag, "specular_coefficient", coefficient) ||
+		!shader_constant(build, postprocess, template_tag, "environment_map_specular_contribution", contribution))
+	{
+		return 0.0f;
+	}
+	shader_constant(build, postprocess, template_tag, "env_tint_color", tint);
+	share = scale * coefficient[0] * contribution[0] * (tint[0] + tint[1] + tint[2]) / 3.0f;
+	share = share < 0.0f ? 0.0f : share > 1.0f ? 1.0f : share;
+	/* (negative: by the base's alpha, the specular mask from the diffuse) */
+	return template_option(build, template_tag, 3) == 1 ? -share : share;
+}
 
 /* a render method's albedo of maps made one map (a blended material - this
 engine's transparent shader takes one): Halo 3's albedo option (albedo.fx,
@@ -2960,6 +3780,10 @@ H3_ALIGN static short water_gather(struct build *build, struct shader *s, unsign
 		tag_short_name(h3_cache_tag_name(cache, template_tag)), w->waveshape, w->watercolor, w->reflection, w->refraction, w->bankalpha,
 		w->global_shape, w->foam, w->time_warp_period, w->time_warp_aux_period, w->slope_scroll[0], w->slope_scroll[1], w->foam_scroll[0],
 		w->foam_scroll[1], w->water_murkiness, w->fresnel_coefficient, w->reflection_coefficient, w->sunspot_cut, w->bankalpha_infuence_depth);
+	platform_log("h3 level: water: colour pure %.3f %.3f %.3f x%.2f, diffuse %.3f %.3f %.3f, extinct %.2f, depth dominant %.2f, exposure %.2f, "
+		"colour map middle %.3f %.3f %.3f", w->water_color_pure[0], w->water_color_pure[1], w->water_color_pure[2], w->watercolor_coefficient,
+		w->water_diffuse[0], w->water_diffuse[1], w->water_diffuse[2], w->refraction_extinct_distance, w->refraction_depth_dominant_ratio,
+		w->exposure, w->base_map[0], w->base_map[1], w->base_map[2]);
 	return (short)++h3_water_count;
 }
 
@@ -3545,6 +4369,78 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 				build->bitmaps[product].sky_lit = TRUE;
 		}
 	}
+	/* (h3/glow) an opaque material's self-illumination, which this engine
+	drew as its base alone (round 10's audit: simple 158, illum detail 58,
+	3 channel 15 on the 11 MP maps - Epitaph's light strips and panels,
+	Construct's and The Pit's light panels, consoles). Halo 3 adds
+	map x self_illum_color x self_illum_intensity after the light
+	(self_illumination.fx, H3EK); this engine's environment shader has
+	self-illumination as light in its lightmap pass, its map's red times
+	the primary colour and green times the secondary, times the base map
+	after - the nearest it has: the map read as it is (its red), the colour
+	times the intensity, held to 1 by its brightest channel. "simple" (1),
+	"illum detail" (5: its detail left out), "times diffuse" (7, this
+	engine's own rule) and "3 channel" (2: channels a and b on red and
+	green; c left out). HALO_H3_OPAQUE_ILLUM=0: none, as before; a number:
+	the colour's scale */
+	if (t.group_tag == 'rmsh' && blend_mode == 0 && base_tag != NONE && s->bitmap == NONE && !s->water && count > 0 &&
+		env_float("HALO_H3_OPAQUE_ILLUM", 1.0f) > 0.0f)
+	{
+		int option = template_option(build, template_tag, 6);
+
+		if (option == 1 || option == 2 || option == 5 || option == 7)
+		{
+			float illum_scale[2] = { 1.0f, 1.0f }, colour[2][4] = { { 1.0f, 1.0f, 1.0f, 1.0f }, { 0.0f, 0.0f, 0.0f, 0.0f } };
+			float intensity[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, k = env_float("HALO_H3_OPAQUE_ILLUM", 1.0f);
+			long illum_tag = shader_texture(build, postprocess, template_tag, "self_illum_map", illum_scale);
+			int c, j;
+
+			if (option == 2)
+			{
+				shader_constant(build, postprocess, template_tag, "channel_a", colour[0]);
+				shader_constant(build, postprocess, template_tag, "channel_b", colour[1]);
+				/* (each channel's own intensity in its colour's alpha) */
+				for (j = 0; j < 2; j++)
+					for (c = 0; c < 3; c++)
+						colour[j][c] *= colour[j][3];
+			}
+			else
+				shader_constant(build, postprocess, template_tag, "self_illum_color", colour[0]);
+			shader_constant(build, postprocess, template_tag, "self_illum_intensity", intensity);
+			if (illum_tag != NONE && bitmap_is_real(build, illum_tag) && intensity[0] > 0.0f)
+			{
+				long illum;
+
+				bitmap_tint_set(NULL, 0.0f);
+				illum = bitmap_for(build, illum_tag);
+				s = &build->shaders[build->shader_count];
+				if (illum != NONE)
+				{
+					s->has_illum = TRUE;
+					s->illum = illum;
+					s->illum_scale = illum_scale[0];
+					for (j = 0; j < 2; j++)
+					{
+						float top = 0.0f;
+
+						for (c = 0; c < 3; c++)
+						{
+							s->illum_colours[j][c] = colour[j][c] * intensity[0] * k;
+							if (s->illum_colours[j][c] > top)
+								top = s->illum_colours[j][c];
+						}
+						if (top > 1.0f)
+							for (c = 0; c < 3; c++)
+								s->illum_colours[j][c] /= top;
+					}
+					if (getenv("HALO_H3_SHADER_AUDIT"))
+						platform_log("h3 level: %s: its self-illumination (option %d, %s) in the lightmap pass, colour %.2f %.2f %.2f",
+							name, option, tag_short_name(h3_cache_tag_name(cache, illum_tag)), s->illum_colours[0][0], s->illum_colours[0][1],
+							s->illum_colours[0][2]);
+				}
+			}
+		}
+	}
 	/* (h3/light-1) the material's tint, the base map made in it: Halo 3's
 	albedo color (its default albedo's: base x detail x 4.59 x albedo_color)
 	times its material model's diffuse coefficient (the diffuse light times
@@ -3563,7 +4459,7 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 		if (shader_constant(build, postprocess, template_tag, "diffuse_coefficient", diffuse) && diffuse[0] >= 0.0f)
 			for (k = 0; k < 3; k++)
 				tint[k] *= diffuse[0];
-		bitmap_tint_set(tint);
+		bitmap_tint_set(tint, material_env_share(build, postprocess, template_tag));
 	}
 	if (base_tag != NONE && s->bitmap == NONE && !getenv("HALO_H3_NO_DETAIL") && bitmap_is_real(build, detail_tag) && !s->water)
 	{
@@ -3586,9 +4482,11 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 	}
 	if (base_tag != NONE && s->bitmap == NONE)
 		s->bitmap = bitmap_for(build, base_tag);
-	bitmap_tint_set(NULL);
+	bitmap_tint_set(NULL, 0.0f);
 	s->base_scale[0] = base_scale[0];
 	s->base_scale[1] = base_scale[1];
+	if (s->has_illum)
+		s->illum_scale /= base_scale[0] > 0.0f ? base_scale[0] : 1.0f;
 	if (s->bump != NONE)
 	{
 		s->bump_scale[0] /= base_scale[0] > 0.0f ? base_scale[0] : 1.0f;
@@ -7910,6 +8808,10 @@ H3_ALIGN static boolean bitmap_tables(struct bitmap const *b, unsigned char tabl
 		{
 			float v = (float)(curve ? curve[i] : i) * tint;
 
+			/* (h3/env: the add in linear light, the drawn colour its square root) */
+			if (b->tint_key && b->material_add > 0.0f && !b->add_by_alpha)
+				v = 255.0f * sqrtf((v / 255.0f) * (v / 255.0f) + b->material_add);
+
 			tables[k][i] = (unsigned char)(v > 255.0f ? 255.0f : v + 0.5f);
 		}
 	}
@@ -8268,6 +9170,24 @@ H3_ALIGN static unsigned char *bitmap_made(struct bitmap *b, float const *scale_
 						resized[4 * i + 2] = tables[2][resized[4 * i + 2]];
 					}
 				}
+				/* (h3/env: the environment map's share by the specular mask, the
+				texel's alpha - in linear light, the drawn colour its square root) */
+				if (b->add_by_alpha && b->material_add > 0.0f)
+				{
+					for (i = 0; i < n; i++)
+					{
+						float add = b->material_add * resized[4 * i + 3] / 255.0f;
+						int k;
+
+						for (k = 0; k < 3; k++)
+						{
+							float v = resized[4 * i + k] / 255.0f;
+
+							v = 255.0f * sqrtf(v * v + add);
+							resized[4 * i + k] = (unsigned char)(v > 255.0f ? 255.0f : v + 0.5f);
+						}
+					}
+				}
 			}
 			for (i = 0; i < n; i++)
 			{
@@ -8565,6 +9485,25 @@ H3_ALIGN static void bitmap_untile(struct bitmap const *b, unsigned char *p)
 	if (!tiled)
 		return;
 	memcpy(tiled, p, b->size);
+	/* (tests: HALO_H3_BITMAP_RAW=part-of-a-path - the tiled bytes as read,
+	in the working directory) */
+	if (getenv("HALO_H3_BITMAP_RAW") && strstr(b->path, getenv("HALO_H3_BITMAP_RAW")))
+	{
+		char file[96];
+		unsigned long i;
+		FILE *f;
+
+		snprintf(file, sizeof(file), "raw-%s-f%d-%ux%u-%s.bin", tag_short_name(b->path), (int)b->format, (unsigned)b->width,
+			(unsigned)b->height, b->x360_linear ? "lin" : "til");
+		for (i = 0; file[i]; i++)
+			if (file[i] == ' ' || file[i] == '\\')
+				file[i] = '_';
+		if ((f = fopen(file, "wb")) != NULL)
+		{
+			fwrite(tiled, 1, b->size, f);
+			fclose(f);
+		}
+	}
 	if (!(b->x360_linear ? h3x_unlinear : h3x_untile)(tiled, b->size, p, (b->width + side - 1) / side, (b->height + side - 1) / side,
 		block, block == 4 && side == 1 ? 4 : 2))
 	{
@@ -9742,6 +10681,39 @@ H3_ALIGN static void bitmap_water_cube_write(struct build *build, struct bitmap 
 
 	for (k = 0; k < levels; k++)
 		chain += mip_bytes(format, FACE >> k, FACE >> k);
+	/* (an Xbox 360 map's cube: the six faces' top levels alone, in the
+	optional page, each a tiled texture of its own - Valhalla's
+	z_cubemap_temp, 64 a side, 6 x 16384 bytes. Untiled into six faces of
+	one level each: the cube is made with no levels under the first) */
+	if (h3_x360 && bytes && FACE && water_cube_readable(image) && size < 6 * chain)
+	{
+		unsigned long side = mip_bytes(format, 4, 4) == mip_bytes(format, 1, 1) ? 4 : 1;
+		unsigned long block = mip_bytes(format, side, side);
+		unsigned long wide = (FACE + side - 1) / side, tiled = h3x_tiled_size(wide, wide, block);
+		unsigned long level = mip_bytes(format, FACE, FACE);
+		unsigned char *linear = tiled && size >= 6 * tiled ? malloc(6 * level) : NULL;
+
+		for (face = 0; linear && face < 6; face++)
+		{
+			if (!h3x_untile(bytes + (unsigned long)face * tiled, tiled, linear + (unsigned long)face * level, wide, wide, block,
+				block == 4 && side == 1 ? 4 : 2))
+			{
+				break;
+			}
+		}
+		if (linear && face == 6)
+		{
+			free(bytes);
+			bytes = linear;
+			size = 6 * level;
+			chain = level;
+			if (getenv("HALO_H3_WATER_DEBUG"))
+				platform_log("h3 level: water: the environment map %s untiled (360: six faces of %lu bytes, format %u)", b->path, tiled,
+					(unsigned)format);
+		}
+		else
+			free(linear);
+	}
 	if (!bytes || !faces || !rgba || !water_cube_readable(image) || size < 6 * chain)
 	{
 		/* (checked when the water was gathered, water_cube_readable: a page
@@ -16400,6 +17372,24 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 		}
 		shader_write(wr->pt, root, bitmap, s->detail != NONE ? tag_id(bitmap_first + s->detail) : 0xFFFFFFFFUL, s->detail_scale,
 			s->detail2 != NONE ? tag_id(bitmap_first + s->detail2) : 0xFFFFFFFFUL, s->detail2_scale);
+		/* (h3/glow: its self-illumination - shader_environment's at 0x180:
+		primary on/off colours 0x19C/0x1A8, secondary 0x1D8/0x1E4, the map's
+		scale 0x250 and the map 0x254; the animations' functions 0, one) */
+		if (s->has_illum && !wr->pt->b.failed)
+		{
+			unsigned char *o = region_at(wr->pt, root);
+			int c;
+
+			for (c = 0; c < 3; c++)
+			{
+				writef(o + 0x19C + 4 * c, s->illum_colours[0][c]);
+				writef(o + 0x1A8 + 4 * c, s->illum_colours[0][c]);
+				writef(o + 0x1D8 + 4 * c, s->illum_colours[1][c]);
+				writef(o + 0x1E4 + 4 * c, s->illum_colours[1][c]);
+			}
+			writef(o + 0x250, s->illum_scale > 0.0f ? s->illum_scale : 1.0f);
+			region_reference(wr->pt, root + 0x254, 'bitm', tag_id(bitmap_first + s->illum));
+		}
 		/* (Halo 3's material on it: its bump map, and the Halo 2 extension -
 		the lightmap's relief by Halo 3's dominant light, the detail's own
 		v scale, its cook-torrance highlight: h2_materials.h) */
@@ -16637,6 +17627,12 @@ H3_ALIGN static boolean level_make(
 		}
 		h3_cache_tag_get(build->cache, scenario, &t);
 		build->scenario = t.address;
+		/* (its water volumes: made the level's with it, below) */
+		if (!part_only)
+		{
+			water_volumes_read(build->cache, build->scenario);
+			water_splashes_read(build);
+		}
 		/* a campaign level's structure BSP: the one the Chief's first
 		starting location is in (a cluster of its holds it; the smallest
 		such cluster's), with the lightmap BSP of its place in the map's order - the
@@ -17033,6 +18029,8 @@ part_things_done:
 	layout.soso_first = shader_first + build->shader_count;
 	bitmap_first = layout.soso_first + soso_count;
 	collision_first = bitmap_first + build->bitmap_count;
+	/* (the water splashes' sprites: their made bitmaps' tag datums) */
+	h3_water_splash_bitmaps_map(tag_id, bitmap_first);
 	collision_count = 0;
 	for (i = 0; i < build->slot_count; i++)
 	{
@@ -17913,6 +18911,9 @@ done:
 		memcpy(h3_waters_live, h3_waters, sizeof(h3_waters_live));
 		h3_water_count_live = h3_water_count;
 	}
+	/* (and its water volumes: every BSP's, in parts too) */
+	if (ok && !part_only)
+		h3_water_commit();
 	geometry_close(&build->bsp_geometry);
 	geometry_close(&build->sky_geometry);
 	free(build->sky_dome_image);

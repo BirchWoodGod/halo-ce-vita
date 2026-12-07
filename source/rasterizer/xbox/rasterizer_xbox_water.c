@@ -1564,9 +1564,544 @@ static boolean h2_water_pass_draw(struct transparent_geometry_group *group,
 	return FALSE;
 }
 
+/* (port) Halo 3 mode: a made Halo 3 level's water (h3_level.c flags it:
+bit 9, which of the level's waters in bits 12 to 14) drawn by Halo 3's own
+water shading (Project Ark's h3_water_pass_draw, the desktop's; the H3EK's
+water_shading.fx read for its rules) on the map's own values -
+ - the waves: the wave slope array's slices (tex0, a sheet of them 4 across,
+   two slices blended by time_warp) read three times (the main waves, the
+   auxiliary ones scrolled, the detail), weighed by the wave heights times
+   the global shape (the shape map's red, or the water's depth);
+ - the colour: the water colour texture (tex1) or the pure colour, seen
+   through the water as far as its murkiness lets (the scene's copy, tex2,
+   moved by the slopes; the scene's depth, tex4, gives how much water the
+   ray crosses);
+ - the reflection: the environment cube (tex8: tex3's with mips) along the
+   eye's reflection off the waves, its alpha above sunspot_cut the sun's
+   spot, mixed in by Halo 3's fresnel term;
+ - the bank fading to the bed by depth; the foam (tex5) where the shape map
+   paints it;
+ - ripples: up to 16 rings (h3_water.c h3_water_ripples: wakes, steps,
+   splashes) - h2u[25..40] x y, age (s), strength; h2u[41] their speed,
+   width, fade and wave number. Not Halo 3's ripple buffer (a GPU particle
+   simulation): rings worked here per pixel.
+Not here: the vertex displacement (Halo 3 tessellates its water on the 360
+only), the lightmap's light per pixel (its mean over the water's vertices).
+HALO_H3_WATER_PASS=0: the water as before (this engine's ripple water) */
+enum
+{
+	_shader_transparent_water_h3_pass_bit = 9
+};
+
+extern void (*halo_custom_fragment_extra)(int slot, int stage, int wrap);
+boolean halo3_mode_active(void);
+boolean h3_level_water_pass_values(long index, float time, int has_base_map, float u[24][4], long maps[2]);
+struct h3_water_particle_draw
+{
+	float x, y, z, size, alpha, rotation;
+	float uv[4], rgb[3], black_point, velocity[3];
+	long bitmap;
+	short billboard;
+	boolean additive, multiply, lit, grey;
+};
+boolean h3_water_camera_under(float const camera[3], float *depth, float *surface);
+unsigned char const *h3_water_ripple_buffer(real camera_x, real camera_y, float now, long *side_texels, float origin_and_size[3]);
+long h3_water_particles(struct h3_water_particle_draw *out, long maximum);
+extern void (*halo_custom_fragment_image)(int slot, int width, int height, const unsigned char *rgba);
+void platform_log(char const *format, ...);
+extern void (*halo_custom_billboards)(const float *vertices, int vertex_count, int stage, int additive, const float *parameters);
+
+/* the splashes' particles (h3_water.c h3_water_particles) drawn once a
+frame: each a square of twice its size - facing the camera, turned by its
+rotation; along its motion (Halo 3's billboard 2: a sheet, a streak); upright
+(4, 6) -, its sprite's corner of its bitmap, grouped by bitmap and blend; its
+colour its own (tint, colour, intensity) times the water's light unless it
+adds its light (a flash, fire); behind the scene's depth left out (the
+device's billboards, d3d8_gl.c). HALO_H3_WATER_SPRAY_GAIN (1): the
+intensities' (Halo 3's HDR) share in this frame's LDR colours */
+enum
+{
+	H3_WATER_SPRITES_DRAWN = 3072,
+	H3_WATER_SPRITE_FLOATS = 12
+};
+static void h3_water_sprites_draw(struct render_camera const *camera, long width, long height, float time, boolean flip,
+	float const light[4])
+{
+	static float drawn_at = -1.0f, gain = -1.0f;
+	static struct h3_water_particle_draw particles[H3_WATER_SPRITES_DRAWN];
+	static float vertices[H3_WATER_SPRITES_DRAWN * 6 * H3_WATER_SPRITE_FLOATS];
+	real_vector3d right;
+	float tangent = (float)tan(camera->vertical_field_of_view * 0.5f), aspect = height > 0 ? (float)width / (float)height : 1.0f;
+	float parameters[12], lit[3];
+	long count, i, done = 0;
+	int c;
+
+	if (!halo_custom_billboards || drawn_at == time)
+		return;
+	drawn_at = time;
+	if (gain < 0.0f)
+		gain = h2_water_env("HALO_H3_WATER_SPRAY_GAIN", 1.0f);
+	count = h3_water_particles(particles, H3_WATER_SPRITES_DRAWN);
+	cross_product3d(&camera->forward, &camera->up, &right);
+	csmemset(parameters, 0, sizeof(parameters));
+	parameters[0] = camera->z_near, parameters[1] = camera->z_far;
+	/* (the light on the water, as the water's own: its colour) */
+	for (c = 0; c < 3; c++)
+		lit[c] = sqrtf(MAX(light[c], 0.05f));
+	while (done < count)
+	{
+		long bitmap = NONE, n = 0;
+		int additive = 0;
+
+		for (i = 0; i < count; i++)
+		{
+			struct h3_water_particle_draw const *p = &particles[i];
+			float d[3], z, x, y, half, cs, sn, turn;
+			int k;
+			static float const corners[6][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, -1 }, { 1, 1 }, { -1, 1 } };
+
+			if (p->bitmap == NONE)
+				continue;
+			if (bitmap == NONE)
+				bitmap = p->bitmap, additive = p->multiply ? 2 : p->additive ? 1 : 0;
+			if (p->bitmap != bitmap || (p->multiply ? 2 : p->additive ? 1 : 0) != additive)
+				continue;
+			particles[i].bitmap = NONE;
+			done++;
+			d[0] = p->x - camera->position.x, d[1] = p->y - camera->position.y, d[2] = p->z - camera->position.z;
+			z = d[0] * camera->forward.i + d[1] * camera->forward.j + d[2] * camera->forward.k;
+			if (z < camera->z_near + 0.01f || p->alpha <= 0.002f)
+				continue;
+			x = (d[0] * right.i + d[1] * right.j + d[2] * right.k) / (z * tangent * aspect);
+			y = (d[0] * camera->up.i + d[1] * camera->up.j + d[2] * camera->up.k) / (z * tangent);
+			half = p->size / (z * tangent);
+			turn = p->rotation;
+			/* (along its motion: its height along its velocity on the screen;
+			upright: no turn) */
+			if (p->billboard == 2)
+			{
+				float sx = p->velocity[0] * right.i + p->velocity[1] * right.j + p->velocity[2] * right.k;
+				float sy = p->velocity[0] * camera->up.i + p->velocity[1] * camera->up.j + p->velocity[2] * camera->up.k;
+
+				if (sx * sx + sy * sy > 0.0001f)
+					turn = (float)atan2(-sx, sy);
+			}
+			else if (p->billboard == 4 || p->billboard == 6)
+				turn = 0.0f;
+			cs = (float)cos(turn), sn = (float)sin(turn);
+			for (k = 0; k < 6; k++)
+			{
+				float *v = &vertices[(n * 6 + k) * H3_WATER_SPRITE_FLOATS];
+				float cx = corners[k][0] * cs - corners[k][1] * sn, cy = corners[k][0] * sn + corners[k][1] * cs;
+
+				v[0] = x + cx * half / aspect;
+				v[1] = (y + cy * half) * (flip ? -1.0f : 1.0f);
+				v[2] = z;
+				v[3] = p->alpha;
+				v[4] = corners[k][0] < 0.0f ? p->uv[0] : p->uv[1];
+				v[5] = corners[k][1] < 0.0f ? p->uv[3] : p->uv[2];
+				v[6] = p->black_point;
+				v[7] = 0.0f;
+				for (c = 0; c < 3; c++)
+					v[8 + c] = p->rgb[c] * gain * (p->lit ? lit[c] : 1.0f);
+				v[11] = p->grey ? 1.0f : 0.0f;
+			}
+			n++;
+		}
+		if (bitmap == NONE)
+			break;
+		if (n > 0)
+		{
+			static long told;
+
+			if (told++ < 6)
+				platform_log("h3 water: %ld sprites of bitmap %lx drawn (%s)", n, (unsigned long)bitmap, additive == 2 ? "multiplied" : additive ? "added" : "blended");
+			rasterizer_set_texture(0, 0, 0, bitmap, 0);
+			parameters[2] = (float)additive;
+			halo_custom_billboards(vertices, (int)(n * 6), 0, additive, parameters);
+		}
+	}
+}
+
+/* the camera under the water: Halo 3's water seen from inside - the scene
+fogged to the water's colour (its pure colour by the light on it) by the
+distance through the water (to the scene, or to the surface above),
+1 - e^(-murkiness x HALO_H3_WATER_UNDER_FOG (0.5) x distance), at least
+HALO_H3_WATER_UNDER_TINT (0.25) of it (the device's billboards' fog mode) */
+static void h3_water_under_draw(struct render_camera const *camera, long width, long height, float time, boolean flip, float const u[25][4])
+{
+	static float drawn_at = -1.0f, density_scale = -1.0f, tint = -1.0f;
+	float at[3] = { camera->position.x, camera->position.y, camera->position.z }, depth, surface, parameters[12], vertices[6 * 12];
+	float tangent = (float)tan(camera->vertical_field_of_view * 0.5f), aspect = height > 0 ? (float)width / (float)height : 1.0f;
+	real_vector3d right;
+	int k, c;
+	static float const corners[6][2] = { { -1, -1 }, { 1, -1 }, { 1, 1 }, { -1, -1 }, { 1, 1 }, { -1, 1 } };
+
+	if (!halo_custom_billboards || drawn_at == time || !h3_water_camera_under(at, &depth, &surface))
+		return;
+	drawn_at = time;
+	if (density_scale < 0.0f)
+	{
+		density_scale = h2_water_env("HALO_H3_WATER_UNDER_FOG", 0.5f);
+		tint = h2_water_env("HALO_H3_WATER_UNDER_TINT", 0.25f);
+	}
+	cross_product3d(&camera->forward, &camera->up, &right);
+	csmemset(parameters, 0, sizeof(parameters));
+	parameters[0] = camera->z_near, parameters[1] = camera->z_far;
+	parameters[4] = camera->position.z, parameters[5] = surface, parameters[6] = tint;
+	for (k = 0; k < 6; k++)
+	{
+		float *v = &vertices[k * 12];
+		float sx = corners[k][0] * tangent * aspect, sy = corners[k][1] * tangent * (flip ? -1.0f : 1.0f);
+
+		v[0] = corners[k][0], v[1] = corners[k][1], v[2] = 0.0f, v[3] = 1.0f;
+		/* (its ray: forward + its corner's share of right and up) */
+		v[4] = camera->forward.i + right.i * sx + camera->up.i * sy;
+		v[5] = camera->forward.j + right.j * sx + camera->up.j * sy;
+		v[6] = camera->forward.k + right.k * sx + camera->up.k * sy;
+		v[7] = 1.0f;
+		/* (the water's diffuse colour - u[11] -, the light it scatters, by
+		the light on it, as the frame's encoded colour; the pass's own fog
+		under the water the same) */
+		for (c = 0; c < 3; c++)
+			v[8 + c] = sqrtf(MAX(u[11][c] * u[23][c], 0.0f));
+		v[11] = MAX(u[11][3], 0.5f) * density_scale;
+	}
+	halo_custom_billboards(vertices, 6, -1, FALSE, parameters);
+}
+
+static char const h3_water_fragment_source[] =
+	"#version 450 core\n"
+	"in vec4 xD0;\n"
+	"in vec4 xD1;\n"
+	"in vec4 xT0;\n"
+	"in vec4 xT1;\n"
+	"in vec4 xT2;\n"
+	"in vec4 xT3;\n"
+	"in float xFog;\n"
+	"layout(location = 0) out vec4 fragment_color;\n"
+	"uniform sampler2D tex0;\n"
+	"uniform sampler2D tex1;\n"
+	"uniform sampler2D tex2;\n"
+	"uniform samplerCube tex3;\n"
+	"uniform sampler2D tex4;\n"
+	"uniform sampler2D tex5;\n"
+	"uniform sampler2D tex6;\n"
+	"uniform sampler2D tex7;\n"
+	"uniform samplerCube tex8;\n"
+	"uniform vec4 texture_scale[4];\n"
+	"uniform vec4 fog_color;\n"
+	"uniform sampler2D tex9;\n"
+	"uniform vec4 h2u[26];\n"
+	"vec2 cell(vec2 tc, float i, float lod)\n"
+	"{\n"
+	"	vec2 c = vec2(mod(i, 4.0), floor(i / 4.0));\n"
+	"	float texels = max(float(textureSize(tex0, 0).x) * 0.25 / exp2(ceil(lod)), 1.0);\n"
+	"	float edge = 0.5 / texels;\n"
+	"	vec2 f = clamp(fract(tc), edge, 1.0 - edge);\n"
+	"	return textureLod(tex0, (c + f) * 0.25, lod).rg * (255.0 / 254.0);\n"
+	"}\n"
+	"vec2 slopes(vec2 tc, float z)\n"
+	"{\n"
+	"	float n = h2u[7].z;\n"
+	"	float s = fract(z) * n;\n"
+	"	float i0 = min(floor(s), n - 1.0);\n"
+	"	float i1 = i0 + 1.0 >= n ? 0.0 : i0 + 1.0;\n"
+	"	vec2 px = tc * float(textureSize(tex0, 0).x) * 0.25;\n"
+	"	vec2 dx = dFdx(px), dy = dFdy(px);\n"
+	"	float lod = clamp(0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1.0)), 0.0, 7.0);\n"
+	"	vec2 v = mix(cell(tc, i0, lod), cell(tc, i1, lod), s - i0);\n"
+	"	return v * h2u[8].xy - 0.5 * h2u[8].xy;\n"
+	"}\n"
+	"float view_depth(float d)\n"
+	"{\n"
+	"	return h2u[10].z * h2u[10].w / (h2u[10].w - d * (h2u[10].w - h2u[10].z));\n"
+	"}\n"
+	"vec3 view_ray(vec2 uv)\n"
+	"{\n"
+	"	vec2 ndc = uv * 2.0 - 1.0;\n"
+	"	if (h2u[4].w > 0.5) ndc.y = -ndc.y;\n"
+	"	return h2u[2].xyz + h2u[3].xyz * (ndc.x * h2u[2].w * h2u[3].w) + h2u[4].xyz * (ndc.y * h2u[2].w);\n"
+	"}\n"
+	"vec3 scene_at(vec2 uv)\n"
+	"{\n"
+	"	vec2 suv = uv;\n"
+	"	if (h2u[4].w > 0.5) suv.y = 1.0 - suv.y;\n"
+	"	vec3 c = texture(tex2, clamp(suv, vec2(0.002), vec2(0.998))).rgb;\n"
+	"	return c * c;\n"
+	"}\n"
+	"float depth_at(vec2 uv)\n"
+	"{\n"
+	"	return texelFetch(tex4, ivec2(clamp(uv, vec2(0.0), vec2(0.9999)) * h2u[0].zw + h2u[0].xy), 0).r;\n"
+	"}\n"
+	"void main()\n"
+	"{\n"
+	"	vec2 uv = (gl_FragCoord.xy - h2u[0].xy) / max(h2u[0].zw, vec2(1.0));\n"
+	"	vec3 ray = view_ray(uv);\n"
+	"	vec3 camera = h2u[1].xyz;\n"
+	"	vec3 P = camera + ray * view_depth(gl_FragCoord.z);\n"
+	"	vec3 inc = camera - P;\n"
+	"	float dist = max(length(inc), 0.0001);\n"
+	"	inc /= dist;\n"
+	"	float mip = max(dist / h2u[9].w, 1.0);\n"
+	"	vec3 T = vec3(xT1.x, xT2.x, xT3.x), B = vec3(xT1.y, xT2.y, xT3.y), N = vec3(xT1.z, xT2.z, xT3.z);\n"
+	"	if (dot(N, N) < 0.01 || dot(T, T) < 0.01 || dot(B, B) < 0.01) { T = vec3(1.0, 0.0, 0.0); B = vec3(0.0, 1.0, 0.0); N = vec3(0.0, 0.0, 1.0); }\n"
+	"	T = normalize(T); B = normalize(B); N = normalize(N);\n"
+	"	if (N.z < 0.0) N = -N;\n"
+	"	vec2 tc = xT0.xy;\n"
+	"	vec2 base = vec2(dot(h2u[18].xyz, vec3(P.xy, 1.0)), dot(h2u[19].xyz, vec3(P.xy, 1.0)));\n"
+	"	if (h2u[18].w < 0.5) base = vec2(0.5);\n"
+	"	vec4 shape = h2u[18].w < 0.5 ? textureLod(tex6, base, 16.0) : texture(tex6, base);\n"
+	"	if (h2u[21].w < 0.5) shape = vec4(1.0, 1.0, 0.0, 0.0);\n"
+	"	float scene_d = depth_at(uv);\n"
+	"	vec3 bed_point = camera + ray * view_depth(scene_d);\n"
+	"	float through = length(bed_point - P);\n"
+	"	float water_depth = max(P.z - bed_point.z, 0.0);\n"
+	"	float hsg = 1.0;\n"
+	"	if (h2u[21].y > 0.5 && h2u[21].y < 1.5) hsg = shape.x;\n"
+	"	else if (h2u[21].y > 1.5) hsg = clamp(water_depth / max(h2u[15].z, 0.0001), 0.0, 1.0);\n"
+	"	vec2 ripple_slope = vec2(0.0);\n"
+	"	float ripple_foam = 0.0;\n"
+	"	if (h2u[25].w > 0.5) {\n"
+	"		vec2 rt = (P.xy - h2u[25].xy) / h2u[25].z;\n"
+	"		if (all(greaterThan(rt, vec2(0.0))) && all(lessThan(rt, vec2(1.0)))) {\n"
+	"			vec4 rb = texture(tex9, rt);\n"
+	"			float edge = clamp(min(min(rt.x, rt.y), min(1.0 - rt.x, 1.0 - rt.y)) * 10.0, 0.0, 1.0);\n"
+	"			ripple_slope = -(rb.rg * 255.0 - 128.0) / 64.0 * edge;\n"
+	"			ripple_foam = rb.a * edge;\n"
+	"		}\n"
+	"	}\n"
+	"	ripple_foam = clamp(ripple_foam, 0.0, 1.0);\n"
+	"	float rlen = clamp(1.0 + 0.5 * length(ripple_slope), 1.0, 2.1);\n"
+	"	float weak = 1.0 / rlen;\n"
+	"	float hs = sqrt(hsg * h2u[10].x) * weak, ha = sqrt(hsg * h2u[10].y) * weak, hd = h2u[8].z * weak;\n"
+	"	vec2 s0 = slopes(tc * h2u[5].xy + h2u[5].zw, h2u[7].x);\n"
+	"	vec2 s1 = slopes(tc * h2u[6].xy + h2u[6].zw, h2u[7].y);\n"
+	"	vec2 s2 = slopes(tc * h2u[5].xy * h2u[9].xy + h2u[5].zw, h2u[7].x * h2u[9].z);\n"
+	"	s1 = s1 * ha + s2 * hd;\n"
+	"	vec2 slope_shading = (s0 * hs + s1) * h2u[24].w / mip + ripple_slope;\n"
+	"	vec2 slope_refraction = (s0 * max(hs, h2u[8].w) + s1) * h2u[24].w + ripple_slope;\n"
+	"	vec3 nt = normalize(vec3(slope_shading, 1.0));\n"
+	"	vec3 normal = normalize(T * nt.x + B * nt.y + N * nt.z);\n"
+	"	vec3 light = h2u[24].rgb;\n"
+	"	vec4 colour_map = h2u[18].w < 0.5 ? textureLod(tex1, base, 16.0) : texture(tex1, base);\n"
+	"	vec3 water_color = h2u[20].y > 0.5 ? colour_map.rgb * colour_map.rgb * h2u[11].w : h2u[11].rgb;\n"
+	"	water_color *= light;\n"
+	"	vec3 refraction = water_color, bed = water_color;\n"
+	"	float bed_share = 0.0;\n"
+	"	if (h2u[20].w > 0.5) {\n"
+	"		vec2 bump = slope_refraction * inc.yx * h2u[14].x * clamp(3.0 * through, 0.0, 1.0);\n"
+	"		bump *= clamp(2.0 / dist, 0.0, 1.0) * rlen;\n"
+	"		vec2 ruv = uv + vec2(bump.x, h2u[4].w > 0.5 ? bump.y : -bump.y);\n"
+	"		ruv = clamp(ruv, vec2(0.001), vec2(0.999));\n"
+	"		if (depth_at(ruv) < gl_FragCoord.z) ruv = uv;\n"
+	"		bed = scene_at(ruv);\n"
+	"		vec3 point = camera + view_ray(ruv) * view_depth(depth_at(ruv));\n"
+	"		float by_depth = abs(point.z - P.z), by_distance = length(point - P);\n"
+	"		float d = mix(by_distance, by_depth, h2u[14].z);\n"
+	"		float fogged = 1.0 - clamp(exp(-h2u[12].w * d), 0.0, 1.0);\n"
+	"		float clear = clamp(1.0 - fogged * rlen, 0.0, 1.0) * clamp(1.0 - dist / h2u[14].y, 0.0, 1.0);\n"
+	"		refraction = mix(water_color * rlen, bed, clear);\n"
+	"		bed_share = clear;\n"
+	"	}\n"
+	"	float foam_factor = 0.0;\n"
+	"	vec4 foam_color = vec4(0.0);\n"
+	"	if (h2u[21].z > 1.5) foam_factor = shape.b;\n"
+	"	foam_factor = max(ripple_foam, foam_factor);\n"
+	"	if (foam_factor > 0.002) {\n"
+	"		vec4 f0 = texture(tex5, tc * h2u[16].xy + h2u[16].zw), f1 = texture(tex5, tc * h2u[17].xy + h2u[17].zw);\n"
+	"		foam_color = vec4(f0.rgb * f0.rgb * f1.rgb * f1.rgb, f0.a * f1.a);\n"
+	"		foam_factor *= foam_color.a;\n"
+	"	}\n"
+	"	vec3 diffuse = h2u[12].rgb * clamp(normal.z, 0.0, 1.0) * light;\n"
+	"	vec3 reflection = vec3(0.0);\n"
+	"	if (h2u[20].z > 0.5) {\n"
+	"		vec3 rd = reflect(-inc, normal);\n"
+	"		rd.z = abs(rd.z);\n"
+	"		vec4 env = textureLod(tex8, rd, h2u[23].w < 0.0 ? -h2u[23].w : min(textureQueryLod(tex8, rd).y, h2u[23].w));\n"
+	"		if (h2u[22].w > 1.5) env.rgb *= env.rgb;\n"
+	"		float spot = clamp(env.a - h2u[13].z, 0.0, 1.0), rest = min(env.a, h2u[13].z);\n"
+	"		vec3 sun_rate = clamp(light - h2u[13].w, 0.0, 1.0);\n"
+	"		reflection = env.rgb * (spot * dot(sun_rate, sun_rate) + rest) * h2u[13].y;\n"
+	"	}\n"
+	"	foam_color.rgb *= light;\n"
+	"	float fresnel = h2u[13].x + (1.0 - h2u[13].x) * pow(1.0 - clamp(dot(inc, normal), 0.0, 1.0), h2u[23].x > 0.0 ? h2u[23].x : 2.5);\n"
+	"	vec3 c = mix(refraction, reflection, fresnel);\n"
+	"	bed_share *= 1.0 - fresnel;\n"
+	"	c += diffuse;\n"
+	"	if (h2u[21].x > 0.5) {\n"
+	"		float alpha = h2u[21].x > 1.5 ? clamp(colour_map.a, 0.0, 1.0) : clamp(water_depth / max(h2u[14].w, 0.0001), 0.0, 1.0);\n"
+	"		c = mix(bed, c, alpha);\n"
+	"		bed_share = (1.0 - alpha) + bed_share * alpha;\n"
+	"	}\n"
+	"	c = mix(c, foam_color.rgb, foam_factor);\n"
+	"	bed_share *= 1.0 - foam_factor;\n"
+	"	if (dot(inc, N) < 0.0) {\n"
+	"		float cosv = clamp(-dot(inc, normal), 0.0, 1.0);\n"
+	"		vec3 above = scene_at(clamp(uv + slope_shading * 0.03, vec2(0.001), vec2(0.999)));\n"
+	"		vec3 murk = water_color * 0.6;\n"
+	"		float window = smoothstep(0.55, 0.75, cosv);\n"
+	"		c = mix(murk, mix(above, murk, 0.35), window);\n"
+	"		bed = vec3(0.0);\n"
+	"		bed_share = 0.0;\n"
+	"	}\n"
+	"	float fogged = clamp((dist - h2u[22].x) / max(h2u[22].y - h2u[22].x, 0.001), 0.0, 1.0) * h2u[22].z;\n"
+	"	c -= bed * bed_share;\n"
+	"	c *= h2u[15].w;\n"
+	"	c = c * (1.0 - fogged) + fog_color.rgb * fog_color.rgb * fogged * (1.0 - bed_share);\n"
+	"	c += bed * bed_share;\n"
+	"	float debug = h2u[19].w;\n"
+	"	if (debug > 9.5) { fragment_color = vec4(shape.rgb, 1.0); return; }\n"
+	"	if (debug > 8.5) { fragment_color = vec4(fract(tc), 0.0, 1.0); return; }\n"
+	"	if (debug > 7.5) { fragment_color = vec4(vec3(fresnel), 1.0); return; }\n"
+	"	if (debug > 6.5) { fragment_color = vec4(slope_shading + 0.5, 0.5, 1.0); return; }\n"
+	"	if (debug > 5.5) { fragment_color = vec4(fract(base), shape.b, 1.0); return; }\n"
+	"	if (debug > 4.5) { fragment_color = vec4(sqrt(bed), 1.0); return; }\n"
+	"	if (debug > 3.5) { fragment_color = vec4(sqrt(clamp(reflection, 0.0, 1.0)), 1.0); return; }\n"
+	"	if (debug > 2.5) { fragment_color = vec4(vec3(clamp(water_depth, 0.0, 1.0)), 1.0); return; }\n"
+	"	if (debug > 1.5) { fragment_color = vec4(fract(P * 0.25), 1.0); return; }\n"
+	"	if (debug > 0.5) { fragment_color = vec4(normal * 0.5 + 0.5, 1.0); return; }\n"
+	"	if (h2u[23].y > 0.0) {\n"
+	"		float under = 1.0 - exp(-h2u[23].y * dist);\n"
+	"		c = mix(c, h2u[12].rgb * h2u[24].rgb, clamp(h2u[23].z + (1.0 - h2u[23].z) * under, 0.0, 1.0));\n"
+	"	}\n"
+	"	fragment_color = vec4(sqrt(clamp(c, 0.0, h2u[7].w)), 1.0);\n"
+	"}\n";
+
+static void h3_water_stage(int stage, boolean wrap, boolean mips)
+{
+	IDirect3DDevice8_SetTextureStageState(global_d3d_device, stage, D3DTSS_ADDRESSU, wrap ? D3DTADDRESS_WRAP : D3DTADDRESS_CLAMP);
+	IDirect3DDevice8_SetTextureStageState(global_d3d_device, stage, D3DTSS_ADDRESSV, wrap ? D3DTADDRESS_WRAP : D3DTADDRESS_CLAMP);
+	IDirect3DDevice8_SetTextureStageState(global_d3d_device, stage, D3DTSS_MAGFILTER, D3DTEXF_LINEAR);
+	IDirect3DDevice8_SetTextureStageState(global_d3d_device, stage, D3DTSS_MINFILTER, D3DTEXF_LINEAR);
+	IDirect3DDevice8_SetTextureStageState(global_d3d_device, stage, D3DTSS_MIPFILTER, mips ? D3DTEXF_LINEAR : D3DTEXF_POINT);
+	IDirect3DDevice8_SetTextureStageState(global_d3d_device, stage, D3DTSS_MAXMIPLEVEL, 0);
+	IDirect3DDevice8_SetTextureStageState(global_d3d_device, stage, D3DTSS_MIPMAPLODBIAS, 0);
+}
+
+static boolean h3_water_pass_draw(struct transparent_geometry_group *group, struct shader_transparent_water_definition *water,
+	short vertex_type, short permutation_index, boolean write_depth)
+{
+	float u[25][4];
+	long maps[2] = { NONE, NONE };
+	struct render_fog const *fog = &global_window_parameters.fog;
+	struct render_camera const *camera = &global_window_parameters.camera;
+	real_vector3d right;
+	long width = camera->viewport_bounds.x1 - camera->viewport_bounds.x0;
+	long height = camera->viewport_bounds.y1 - camera->viewport_bounds.y0;
+	float time = global_frame_parameters.game_time_sec;
+
+	csmemset(u, 0, sizeof(u));
+	if (!h3_level_water_pass_values((water->flags >> 12) & 7, time, water->base_map.index != NONE, (float (*)[4])u, maps))
+		return FALSE;
+	/* the maps past the device's four stages, each bound at stage 0 in turn:
+	the scene's depth, the foam, the shape map */
+	halo_custom_fragment_extra(-1, 0, 0);
+	halo_custom_fragment_extra(0, -1, 0);
+	if (maps[0] != NONE)
+	{
+		rasterizer_set_texture(0, 0, 0, maps[0], 0);
+		halo_custom_fragment_extra(1, 0, 0);
+	}
+	if (maps[1] != NONE)
+	{
+		rasterizer_set_texture(0, 0, 0, maps[1], 0);
+		halo_custom_fragment_extra(2, 0, 1);
+	}
+	/* the wave slope sheet, the colour texture, the scene, the cube (and
+	the cube with mips made by the device from its one level, tex8) */
+	rasterizer_set_texture(0, 0, 0, water->ripple_maps.index, 0);
+	h3_water_stage(0, TRUE, TRUE);
+	rasterizer_set_texture(1, 0, 0, water->base_map.index, group->shader_permutation_index);
+	h3_water_stage(1, FALSE, TRUE);
+	rasterizer_halo2_scene_texture(2);
+	rasterizer_set_texture(3, 2, 0, water->reflection_map.index, group->shader_permutation_index);
+	h3_water_stage(3, FALSE, FALSE);
+	halo_custom_fragment_extra(4, 3, 3);
+	IDirect3DDevice8_SetRenderState(global_d3d_device, D3DRS_CULLMODE, D3DCULL_NONE);
+	SetRenderStateSmart(D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE);
+	SetRenderStateSmart(D3DRS_ALPHABLENDENABLE, FALSE);
+	SetRenderStateSmart(D3DRS_ALPHATESTENABLE, FALSE);
+	SetRenderStateSmart(D3DRS_ZENABLE, TRUE);
+	SetRenderStateSmart(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+	SetRenderStateSmart(D3DRS_ZWRITEENABLE, write_depth);
+	rasterizer_set_vertex_shader_permutation(_vertex_shader_transparent_water_reflection, vertex_type, permutation_index);
+	/* (the mesh's own texture coordinates to the fragment: the ripple
+	scale 1, no scroll) */
+	{
+		real vertex_constants[3][4] = { { 1.0f, 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 0.0f } };
+
+		IDirect3DDevice8_SetVertexShaderConstant(global_d3d_device, -84, vertex_constants, 3);
+	}
+	{
+		struct pixel_shader_definition pixel_shader;
+
+		csmemset(&pixel_shader, 0, sizeof(pixel_shader));
+		pixel_shader.texture_modes = 0x01 | (0x01 << 5) | (0x01 << 10) | (0x01 << 15);
+		rasterizer_set_pixel_shader(&pixel_shader);
+	}
+	cross_product3d(&camera->forward, &camera->up, &right);
+	u[0][0] = camera->position.x, u[0][1] = camera->position.y, u[0][2] = camera->position.z, u[0][3] = time;
+	u[1][0] = camera->forward.i, u[1][1] = camera->forward.j, u[1][2] = camera->forward.k;
+	u[1][3] = (float)tan(camera->vertical_field_of_view * 0.5f);
+	u[2][0] = right.i, u[2][1] = right.j, u[2][2] = right.k;
+	u[2][3] = height > 0 ? (float)width / (float)height : 1.0f;
+	u[3][0] = camera->up.i, u[3][1] = camera->up.j, u[3][2] = camera->up.k;
+	u[3][3] = h2_water_env("HALO_H2_DISTORTION_FLIP", 1.0f);
+	u[9][2] = camera->z_near, u[9][3] = camera->z_far;
+	u[21][0] = fog->atmospheric_minimum_distance;
+	u[21][1] = fog->atmospheric_maximum_distance;
+	/* (the atmospheric fog: off by default - HALO_H3_WATER_ATMOSPHERE=1 on -:
+	the Halo 3 level's opaque surfaces are not fogged by this engine's
+	atmospheric fog, and the water fogged to its pale colour at a few world
+	units read as the rapid's milky white) */
+	u[21][2] = TEST_FLAG(water->flags, _shader_transparent_water_atmospheric_fog_bit) ?
+		fog->atmospheric_maximum_density * h2_water_env("HALO_H3_WATER_ATMOSPHERE", 0.0f) : 0.0f;
+	/* (Halo 3's ripple buffer around the camera, tex9: u[24] its corner,
+	side and whether there is one) */
+	{
+		long side = 0;
+		unsigned char const *buffer = halo_custom_fragment_image ?
+			h3_water_ripple_buffer(camera->position.x, camera->position.y, time, &side, u[24]) : NULL;
+
+		if (buffer)
+		{
+			halo_custom_fragment_image(5, (int)side, (int)side, buffer);
+			u[24][3] = 1.0f;
+		}
+	}
+	/* (the camera under the water: every water surface fogged as the
+	frame is, h3_water_under_draw - the lake's seen from the pool too) */
+	{
+		float at[3] = { camera->position.x, camera->position.y, camera->position.z }, depth, surface;
+
+		u[22][1] = u[22][2] = 0.0f;
+		if (h3_water_camera_under(at, &depth, &surface))
+		{
+			u[22][1] = MAX(u[11][3], 0.5f) * h2_water_env("HALO_H3_WATER_UNDER_FOG", 0.5f);
+			u[22][2] = h2_water_env("HALO_H3_WATER_UNDER_TINT", 0.25f);
+		}
+	}
+	halo_custom_fragment_program(h3_water_fragment_source, &u[0][0], 25);
+	rasterizer_transparent_geometry_group_draw__internal(group, FALSE);
+	halo_custom_fragment_program(NULL, NULL, 0);
+	/* (the splashes' particles, once a frame, over the water: the scene's
+	depth copy still in slot 0) */
+	/* (flip: the device's clip space is not the scene copy's - the copy's
+	flip, HALO_H2_DISTORTION_FLIP, is the opposite of the vertices': with it
+	the sprites of the bottom of the frame were drawn at its top, the tyres'
+	spray in the sky, the fog's rays upside down) */
+	h3_water_sprites_draw(camera, width, height, time, u[3][3] < 0.5f, u[23]);
+	h3_water_under_draw(camera, width, height, time, u[3][3] < 0.5f, (float const (*)[4])u);
+	halo_custom_fragment_extra(-1, 0, 0);
+	return TRUE;
+}
+
 /* this draw's water by Halo 2's pass (decided before the ripple target is
 bound: the scene's copy draws through stage 0) */
 static boolean halo2_water_pass;
+/* (and by Halo 3's: a made Halo 3 level's water, over the scene's copy too) */
+static boolean halo3_water_pass;
 
 void rasterizer_halo2_water_begin(struct transparent_geometry_group const *group,
 	struct shader_transparent_water_definition const *water)
@@ -1574,11 +2109,18 @@ void rasterizer_halo2_water_begin(struct transparent_geometry_group const *group
 	(void)group;
 	halo2_water_pass = halo2_mode_active() && TEST_FLAG(water->flags, _shader_transparent_water_h2_pass_bit) &&
 		!HALO2_WATER_ENV_ONCE("HALO_H2_WATER_PASS_OFF") && halo_custom_fragment_program && rasterizer_halo2_copy_screen();
+	halo3_water_pass = !halo2_water_pass && TEST_FLAG(water->flags, _shader_transparent_water_h3_pass_bit) && halo3_mode_active() &&
+		halo_custom_fragment_program && halo_custom_fragment_extra && rasterizer_halo2_copy_screen();
 }
 
 boolean rasterizer_halo2_water_draw(struct transparent_geometry_group const *group,
 	struct shader_transparent_water_definition *water, short vertex_type, short permutation_index, boolean write_depth)
 {
+	if (halo3_water_pass)
+	{
+		halo3_water_pass = FALSE;
+		return h3_water_pass_draw((struct transparent_geometry_group *)group, water, vertex_type, permutation_index, write_depth);
+	}
 	if (!halo2_water_pass)
 		return FALSE;
 	halo2_water_pass = FALSE;

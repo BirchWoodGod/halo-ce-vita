@@ -1569,6 +1569,10 @@ H2_ALIGN static void h3_effects_native_write(struct region *r, unsigned long ins
 
 /* ---------- public code (h3_sandbox.c) */
 
+/* (h3_water.c reads it: TRUE when the level's projectiles' water impacts are
+Halo 3's own effects, made here) */
+boolean h3_effects_water_impacts = FALSE;
+
 /* the effects gathered (after the weapons: into the sandbox's build - its
 sheets' bitmaps among its bitmaps); FALSE: none made (the stand-ins stay) */
 H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *cache)
@@ -1579,6 +1583,7 @@ H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *
 	h2_effects_dispose();
 	free(h3fx.native);
 	memset(&h3fx, 0, sizeof(h3fx));
+	h3_effects_water_impacts = FALSE;
 	if ((setting && !atoi(setting)) || !cache)
 		return FALSE;
 	h3fx.cache = cache;
@@ -1592,6 +1597,18 @@ H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *
 	h3fx_purposes(build);
 	if (!getenv("HALO_H3_FX_NATIVE_OLD"))
 		h3fx_native_make();
+	/* (whether a projectile's impact on water - this engine's materials 28
+	and 18 - is Halo 3's own splash now: the water's simulation, h3_water.c,
+	then adds only its ripple where a projectile goes in, not a second spray) */
+	h3_effects_water_impacts = FALSE;
+	for (i = 0; i < h2fx.target_count; i++)
+	{
+		if (h2fx.targets[i].kind == _h2fx_target_projectile_material && h2fx.targets[i].effect != NONE &&
+			(h2fx.targets[i].material == 28 || h2fx.targets[i].material == 18))
+		{
+			h3_effects_water_impacts = TRUE;
+		}
+	}
 	for (i = before; i < build->bitmap_count; i++)
 		bytes += (long)build->bitmaps[i].pixels_size;
 	platform_log("h3 effects: %ld effects, %ld particles, %ld sprite sheets (%ld KB) for %ld places; left out: %ld emitters (%ld mesh, %ld "
@@ -1604,6 +1621,7 @@ H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *
 	if (!h2fx.target_count)
 	{
 		h2_effects_dispose();
+		h3_effects_water_impacts = FALSE;
 		return FALSE;
 	}
 	h3fx.cache = NULL;

@@ -730,6 +730,7 @@ boolean scenario_location_underwater(
 	if (optional_weather_palette_index)
 		*optional_weather_palette_index = weather_palette_index;
 
+	HALO2({ extern boolean h3_water_underwater_override(void const *, boolean); result = h3_water_underwater_override(position, result); })
 	return result;
 }
 
@@ -790,6 +791,7 @@ real scenario_location_water_depth(
 		}
 	}
 
+	HALO2({ extern real h3_water_depth_override(void const *, real); result = h3_water_depth_override(position, result); })
 	return result;
 }
 

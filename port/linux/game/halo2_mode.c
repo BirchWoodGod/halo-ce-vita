@@ -1207,6 +1207,7 @@ void halo3_mode_update(
 	void h3_ai_update(void);
 	void h3_equipment_update(void);
 	void h3_kill_volumes_update(void);
+	void h3_water_update(void);
 
 	if (!halo3_mode_active())
 		return;
@@ -1214,6 +1215,7 @@ void halo3_mode_update(
 	h3_ai_update();
 	h3_equipment_update();
 	h3_kill_volumes_update();
+	h3_water_update();
 #endif
 }
 

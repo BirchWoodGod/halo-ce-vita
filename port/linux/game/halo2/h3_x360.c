@@ -743,6 +743,31 @@ H3X_ALIGN unsigned long h3x_tiled_size(unsigned long blocks_wide, unsigned long 
 	return furthest;
 }
 
+H3X_ALIGN unsigned long h3x_tiled_extent(unsigned long blocks_wide, unsigned long blocks_high, unsigned long block_bytes)
+{
+	unsigned long log_bytes = 0, x, y, end = 0;
+
+	if (!blocks_wide || !blocks_high)
+		return 0;
+	while ((1UL << log_bytes) < block_bytes)
+		log_bytes++;
+	if ((1UL << log_bytes) != block_bytes)
+		return h3x_tiled_size(blocks_wide, blocks_high, block_bytes);
+	/* (the last tile - the furthest - holds the last byte; its blocks alone
+	are looked at) */
+	for (y = (blocks_high - 1) & ~31UL; y < blocks_high; y++)
+	{
+		for (x = (blocks_wide - 1) & ~31UL; x < blocks_wide; x++)
+		{
+			unsigned long e = tiled_offset(x, y, (blocks_wide + 31) & ~31UL, log_bytes) + block_bytes;
+
+			if (e > end)
+				end = e;
+		}
+	}
+	return end;
+}
+
 H3X_ALIGN boolean h3x_untile_at(unsigned char const *in, unsigned long in_size, unsigned char *out, unsigned long blocks_wide,
 	unsigned long blocks_high, unsigned long block_bytes, int word, unsigned long x0, unsigned long y0)
 {
@@ -778,7 +803,7 @@ H3X_ALIGN boolean h3x_untile(unsigned char const *in, unsigned long in_size, uns
 
 	while ((1UL << log_bytes) < block_bytes)
 		log_bytes++;
-	if ((1UL << log_bytes) != block_bytes || in_size < h3x_tiled_size(blocks_wide, blocks_high, block_bytes))
+	if ((1UL << log_bytes) != block_bytes || in_size < h3x_tiled_extent(blocks_wide, blocks_high, block_bytes))
 		return FALSE;
 	for (y = 0; y < blocks_high; y++)
 	{

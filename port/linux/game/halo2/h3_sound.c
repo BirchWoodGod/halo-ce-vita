@@ -163,6 +163,11 @@ static struct
 	{ "sound\\sfx\\weapons\\pistol\\dryfire", "game_sfx\\ui\\button_based_ui_sounds\\cursor_vertical" },
 	{ "sound\\sfx\\weapons\\pistol\\eject", "game_sfx\\ui\\button_based_ui_sounds\\a_button" },
 	{ "sound\\sfx\\weapons\\weapon_pickup_ammo\\pistol_ammo", "game_sfx\\ui\\button_based_ui_sounds\\b_button" },
+	/* (the main menu's music: main_menu_music's lsnd, wigl 0x40 - its track's
+	in and loop, played in turn by h3_menu.c; the pistol's fire and the
+	rifle's are fired by no one there) */
+	{ H3_MENU_MUSIC_IN, "music\\main_menu_delta\\delta_menu\\in" },
+	{ H3_MENU_MUSIC_LOOP, "music\\main_menu_delta\\delta_menu\\loop" },
 	{ NULL, NULL }
 };
 
@@ -233,12 +238,27 @@ static long sound_permutations_read(struct h3_cache *cache, char const *name, lo
 			break;
 		first_chunk = (long)field32(cache, permutations + 0x14 * (unsigned long)p + 8);
 		chunk_count = h3_cache_read16(cache, permutations + 0x14 * (unsigned long)p + 0xC);
-		/* (one chunk: a stream whole - the sounds this table names) */
-		if (chunk_count != 1 || first_chunk < 0 || first_chunk >= chunks_count)
+		/* (its chunks one stream: each where the one before ends - the
+		music's; one chunk the others this table names) */
+		if (chunk_count < 1 || first_chunk < 0 || first_chunk + chunk_count > chunks_count)
 			continue;
 		s->resource = (long)(resource & 0xFFFF);
 		s->offset = field32(cache, chunks + 0x20 * (unsigned long)first_chunk);
 		s->size = field32(cache, chunks + 0x20 * (unsigned long)first_chunk + 4) & 0x3FFFFFFUL;
+		{
+			long c;
+
+			for (c = 1; c < chunk_count; c++)
+			{
+				unsigned long at = chunks + 0x20 * (unsigned long)(first_chunk + c);
+
+				if (field32(cache, at) != s->offset + s->size)
+					break;
+				s->size += field32(cache, at + 4) & 0x3FFFFFFUL;
+			}
+			if (c < chunk_count)
+				continue;
+		}
 		s->frames = field32(cache, permutations + 0x14 * (unsigned long)p + 4);
 		s->channels = codec[1] == 1 ? 2 : 1;
 		s->rate = codec[0] == 1 ? 44100 : codec[0] == 2 ? 32000 : codec[0] == 3 ? 48000 : 22050;
@@ -370,6 +390,27 @@ void h3_sounds_map_loaded(char const *map_name)
 	}
 	platform_log("h3 sound: %s: %ld stand-in sounds given Halo 3's (%ld permutations, XMA2 made Xbox ADPCM as they load)", map_name,
 		sounds, h3_sound.count);
+}
+
+float h3_sound_stand_in_seconds(char const *stand_in)
+{
+	long tag_index = tag_loaded(SOUND_DEFINITION_TAG, stand_in);
+	struct sound_definition *d;
+	struct sound_pitch_range const *range;
+	struct sound_permutation const *p;
+
+	if (!h3_sound.cache || tag_index == NONE || !(d = (struct sound_definition *)tag_get(SOUND_DEFINITION_TAG, tag_index)) ||
+		d->pitch_ranges.count < 1)
+	{
+		return 0.0f;
+	}
+	range = TAG_BLOCK_GET_ELEMENT(&d->pitch_ranges, 0, struct sound_pitch_range);
+	if (range->permutations.count < 1)
+		return 0.0f;
+	p = TAG_BLOCK_GET_ELEMENT(&range->permutations, 0, struct sound_permutation);
+	if (!h3_sound_permutation(p) || h3_sound.permutations[p->samples.file_offset].rate <= 0)
+		return 0.0f;
+	return (float)h3_sound.permutations[p->samples.file_offset].frames / (float)h3_sound.permutations[p->samples.file_offset].rate;
 }
 
 void h3_sounds_unloaded(void)

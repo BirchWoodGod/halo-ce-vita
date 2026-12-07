@@ -8470,7 +8470,7 @@ static struct
 {
 	const char *source;
 	GLuint fragment;
-	float uniforms[32][4];
+	float uniforms[48][4];   /* (Halo 3 mode's water: 42) */
 	int uniform_count;
 } halo2_custom_fragment;
 
@@ -8496,8 +8496,8 @@ static void halo2_custom_fragment_set(const char *source, const float *uniforms,
 
 	halo2_custom_fragment.source = source;
 	halo2_custom_fragment.fragment = 0;
-	if (vec4_count > 31)
-		vec4_count = 31;
+	if (vec4_count > 47)
+		vec4_count = 47;
 	halo2_custom_fragment.uniform_count = source ? vec4_count + 1 : 0;
 	if (source && uniforms && vec4_count > 0)
 		memcpy(&halo2_custom_fragment.uniforms[1][0], uniforms, sizeof(float) * 4 * (size_t)vec4_count);
@@ -8519,13 +8519,338 @@ static void halo2_custom_fragment_set(const char *source, const float *uniforms,
 	}
 }
 
+/* (port) Halo 3 mode's water pass (rasterizer_xbox_water.c, from Project
+Ark's d3d8_gl.c custom_extra): a custom fragment program's textures past
+the device's four stages, tex4..tex9 - each the texture bound at one of the
+device's stages when it was asked for (halo_custom_fragment_extra(slot,
+stage, wrap): wrap 0 repeating with its mips, 1 clamped, 3 with mips made
+here once from its first level: a cube this engine holds one level of) or,
+stage -1, a copy of the scene's depth as it stands (clamped, unfiltered: 0
+near to 1 far). Slot -1: none again. Bound while a custom fragment program
+is set (halo2_custom_uniforms); only Halo 3 mode's water asks for them */
+#define HALO2_CUSTOM_EXTRA_TEXTURES 6
+static struct
+{
+	GLenum target;
+	GLuint texture;
+	int wrap;
+} halo2_custom_extra[HALO2_CUSTOM_EXTRA_TEXTURES];
+static struct
+{
+	GLuint texture, samplers[3];
+	GLsizei width, height;
+} halo2_custom_extra_state;
+
+static void halo2_custom_extra_set(int slot, int stage, int wrap)
+{
+	if (slot < 0 || slot >= HALO2_CUSTOM_EXTRA_TEXTURES)
+	{
+		memset(halo2_custom_extra, 0, sizeof(halo2_custom_extra));
+		return;
+	}
+	halo2_custom_extra[slot].texture = 0;
+	if (!device.gl_ready)
+		return;
+	if (!halo2_custom_extra_state.samplers[0])
+	{
+		int i;
+
+		glGenSamplers(3, halo2_custom_extra_state.samplers);
+		for (i = 0; i < 3; i++)
+		{
+			GLenum address = i == 0 ? GL_REPEAT : GL_CLAMP_TO_EDGE;
+
+			glSamplerParameteri(halo2_custom_extra_state.samplers[i], GL_TEXTURE_WRAP_S, address);
+			glSamplerParameteri(halo2_custom_extra_state.samplers[i], GL_TEXTURE_WRAP_T, address);
+			glSamplerParameteri(halo2_custom_extra_state.samplers[i], GL_TEXTURE_WRAP_R, address);
+			glSamplerParameteri(halo2_custom_extra_state.samplers[i], GL_TEXTURE_MAG_FILTER, i == 2 ? GL_NEAREST : GL_LINEAR);
+			glSamplerParameteri(halo2_custom_extra_state.samplers[i], GL_TEXTURE_MIN_FILTER,
+				i == 2 ? GL_NEAREST : i == 0 ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+		}
+	}
+	if (stage < 0)
+	{
+		struct render_target_entry *color, *depth;
+		GLsizei width, height;
+
+		if (!device.render_target || !device.depth_stencil)
+			return;
+		color = render_target_get(device.render_target);
+		depth = render_target_get(device.depth_stencil);
+		if (!color || !depth || depth->target.format != GL_DEPTH24_STENCIL8)
+			return;
+		width = (GLsizei)depth->target.gl_width;
+		height = (GLsizei)depth->target.gl_height;
+		if (!halo2_custom_extra_state.texture)
+			glGenTextures(1, &halo2_custom_extra_state.texture);
+		if (halo2_custom_extra_state.width != width || halo2_custom_extra_state.height != height)
+		{
+			glBindTexture(GL_TEXTURE_2D, halo2_custom_extra_state.texture);
+			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+			glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, width, height, 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, NULL);
+			halo2_custom_extra_state.width = width;
+			halo2_custom_extra_state.height = height;
+		}
+		glDisable(GL_SCISSOR_TEST);
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(color->target.texture, depth->target.texture));
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(0, halo2_custom_extra_state.texture));
+		glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+		glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_get(color->target.texture, depth->target.texture));
+		glBindTexture(GL_TEXTURE_2D, halo2_custom_extra_state.texture);
+		glTexParameteri(GL_TEXTURE_2D, GL_DEPTH_STENCIL_TEXTURE_MODE, GL_DEPTH_COMPONENT);
+		xgpu_gl_state_invalidate();
+		halo2_custom_extra[slot].target = GL_TEXTURE_2D;
+		halo2_custom_extra[slot].texture = halo2_custom_extra_state.texture;
+		halo2_custom_extra[slot].wrap = 2;
+		return;
+	}
+	if (stage < D3DTSS_MAXSTAGES)
+	{
+		D3DBaseTexture *texture = device.textures[stage];
+		struct xgpu_render_target *target = texture && texture->Data ? xgpu_render_target_find(texture->Data) : NULL;
+		struct xgpu_texture_description description;
+
+		if (!texture || !texture->Data)
+			return;
+		if (target)
+		{
+			halo2_custom_extra[slot].target = GL_TEXTURE_2D;
+			halo2_custom_extra[slot].texture = target->texture;
+		}
+		else
+			halo2_custom_extra[slot].texture = xgpu_texture_get((const DWORD *)texture, NULL, &halo2_custom_extra[slot].target, &description);
+		halo2_custom_extra[slot].wrap = wrap == 1 ? 1 : 0;
+		if (wrap == 3 && halo2_custom_extra[slot].texture)
+		{
+			static GLuint done[32];
+			static int done_count;
+			int i;
+
+			for (i = 0; i < done_count && done[i] != halo2_custom_extra[slot].texture; i++)
+				;
+			if (i == done_count)
+			{
+				glBindTexture(halo2_custom_extra[slot].target, halo2_custom_extra[slot].texture);
+				glTexParameteri(halo2_custom_extra[slot].target, GL_TEXTURE_MAX_LEVEL, 1000);
+				glGenerateMipmap(halo2_custom_extra[slot].target);
+				done[done_count < 32 ? done_count++ : 31] = halo2_custom_extra[slot].texture;
+				xgpu_gl_state_invalidate();
+			}
+		}
+	}
+}
+
+/* (the bound program's tex4..tex9 to their units, each texture there) */
+static void halo2_custom_extra_bind(struct program_entry *entry)
+{
+	int i;
+
+	for (i = 0; i < HALO2_CUSTOM_EXTRA_TEXTURES; i++)
+	{
+		char name[8];
+		GLint location;
+
+		if (!halo2_custom_extra[i].texture)
+			continue;
+		snprintf(name, sizeof(name), "tex%d", D3DTSS_MAXSTAGES + i);
+		location = glGetUniformLocation(entry->program, name);
+		if (location < 0)
+			continue;
+		glUniform1i(location, D3DTSS_MAXSTAGES + i);
+		glActiveTexture(GL_TEXTURE0 + D3DTSS_MAXSTAGES + (GLenum)i);
+		glBindTexture(halo2_custom_extra[i].target, halo2_custom_extra[i].texture);
+		glBindSampler(D3DTSS_MAXSTAGES + (GLuint)i, halo2_custom_extra_state.samplers[halo2_custom_extra[i].wrap]);
+		gl_state.active_texture = GL_TEXTURE0 + D3DTSS_MAXSTAGES + (GLenum)i;
+	}
+}
+
+
+/* (port) Halo 3 mode's water: a custom fragment program's extra texture
+made from the caller's RGBA bytes (the ripple buffer, h3_water.c), its
+slot's texture (clamped, filtered) until replaced */
+static GLuint halo2_custom_image_textures[HALO2_CUSTOM_EXTRA_TEXTURES];
+static GLsizei halo2_custom_image_sizes[HALO2_CUSTOM_EXTRA_TEXTURES][2];
+
+static void halo2_custom_extra_image(int slot, int width, int height, const unsigned char *rgba)
+{
+	if (slot < 0 || slot >= HALO2_CUSTOM_EXTRA_TEXTURES || !device.gl_ready || !rgba || width <= 0 || height <= 0)
+		return;
+	halo2_custom_extra_set(slot, D3DTSS_MAXSTAGES, 1);   /* (the samplers made; the slot cleared) */
+	if (!halo2_custom_image_textures[slot])
+		glGenTextures(1, &halo2_custom_image_textures[slot]);
+	glBindTexture(GL_TEXTURE_2D, halo2_custom_image_textures[slot]);
+	if (halo2_custom_image_sizes[slot][0] != width || halo2_custom_image_sizes[slot][1] != height)
+	{
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+		halo2_custom_image_sizes[slot][0] = width, halo2_custom_image_sizes[slot][1] = height;
+	}
+	else
+		glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+	xgpu_gl_state_invalidate();
+	halo2_custom_extra[slot].target = GL_TEXTURE_2D;
+	halo2_custom_extra[slot].texture = halo2_custom_image_textures[slot];
+	halo2_custom_extra[slot].wrap = 1;
+}
+
+/* (port) Halo 3 mode's water splashes: camera-facing sprites drawn straight
+into the frame - vertex_count vertices of 12 floats (x y in the viewport's
+-1..1, its view depth, alpha; u v, black point, mode; r g b, grey - 1: a
+y8/ay8 sprite, its alpha its grey -),
+triangles - with the texture at stage's, alpha blended, added or (additive 2,
+parameters[2] 2) multiplied, each
+fragment behind the scene's depth (halo2_custom_extra slot 0's copy: near,
+far in parameters[0..1]) left out and near it faded; the colour times its
+own and the sprite's grey. Mode 1 (stage -1: no texture): the fog under the
+water - its u v black point the corner's ray (forward part 1), its r g b the
+fog's colour and its fourth the fog's density; parameters[4..5] the
+camera's and the surface's heights, [6] the least fog */
+static struct
+{
+	GLuint program, vertex_array, buffer;
+	GLint parameters;
+	BOOL failed;
+} halo2_billboard_state;
+
+static GLuint bloom_program_make(const char *vertex, const char *fragment, const char *what);
+
+static void halo2_custom_billboards(const float *vertices, int vertex_count, int stage, int additive, const float *parameters)
+{
+	struct render_target_entry *color, *depth;
+	D3DBaseTexture *texture;
+	struct xgpu_render_target *target_texture;
+	struct xgpu_texture_description description;
+	GLuint gl_texture = 0;
+	GLenum gl_target = GL_TEXTURE_2D;
+	GLint x, y, width, height;
+
+	if (!device.gl_ready || !vertices || vertex_count < 3 || stage < -1 || stage >= D3DTSS_MAXSTAGES || halo2_billboard_state.failed ||
+		!device.render_target || !device.depth_stencil || !halo2_custom_extra[0].texture)
+	{
+		static int told;
+
+		if (told++ < 4)
+			platform_log("h3 water: sprites not drawn: %d vertices, failed %d, depth copy %u", vertex_count, (int)halo2_billboard_state.failed,
+				halo2_custom_extra[0].texture);
+		return;
+	}
+	if (!halo2_billboard_state.program)
+	{
+		halo2_billboard_state.program = bloom_program_make(
+			"layout(location = 0) in vec4 a;\nlayout(location = 1) in vec4 b;\nlayout(location = 2) in vec4 e;\n"
+			"out vec4 va;\nout vec4 vb;\nout vec4 ve;\n"
+			"void main() { va = a; vb = b; ve = e; gl_Position = vec4(a.xy, 0.0, 1.0); }\n",
+			"in vec4 va;\nin vec4 vb;\nin vec4 ve;\nout vec4 c;\nuniform sampler2D sprite;\nuniform sampler2D scene_depth;\nuniform vec4 p[3];\n"
+			"void main() {\n"
+			"  float d = texelFetch(scene_depth, ivec2(gl_FragCoord.xy), 0).r;\n"
+			"  float z = p[0].x * p[0].y / (p[0].y - d * (p[0].y - p[0].x));\n"
+			"  if (vb.w > 0.5) {\n"
+			"    vec3 ray = vb.xyz;\n"
+			"    float t = d >= 1.0 ? 1.0e5 : z;\n"
+			"    if (ray.z > 0.0001) t = min(t, (p[1].y - p[1].x) / ray.z);\n"
+			"    float fog = 1.0 - exp(-ve.w * t * length(ray));\n"
+			"    c = vec4(ve.rgb, clamp(p[1].z + (1.0 - p[1].z) * fog, 0.0, 1.0) * va.w);\n"
+			"    return;\n"
+			"  }\n"
+			"  if (va.z > z + 0.02) discard;\n"
+			"  vec4 t = texture(sprite, vb.xy);\n"
+			"  float l = max(t.r, max(t.g, t.b));\n"
+			"  float alpha = ve.w > 0.5 ? min(t.a, l) : t.a;\n"
+			"  if (vb.z > 0.0) alpha = clamp((alpha - vb.z) / max(1.0 - vb.z, 0.001), 0.0, 1.0);\n"
+			"  alpha *= va.w * clamp((z - va.z) / 0.12, 0.0, 1.0);\n"
+			"  c = vec4(ve.rgb * (0.55 + 0.45 * l), alpha);\n"
+			"  if (p[0].z > 1.5) c = vec4(mix(vec3(1.0), c.rgb, alpha), 1.0);\n"
+			"  else if (p[0].z > 0.5) c = vec4(c.rgb * alpha, 1.0);\n"
+			"}\n", "Halo 3 water sprites");
+		if (!halo2_billboard_state.program)
+		{
+			halo2_billboard_state.failed = TRUE;
+			return;
+		}
+		glGenVertexArrays(1, &halo2_billboard_state.vertex_array);
+		glGenBuffers(1, &halo2_billboard_state.buffer);
+		glBindVertexArray(halo2_billboard_state.vertex_array);
+		glBindBuffer(GL_ARRAY_BUFFER, halo2_billboard_state.buffer);
+		glEnableVertexAttribArray(0);
+		glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 12 * sizeof(float), (const void *)0);
+		glEnableVertexAttribArray(1);
+		glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 12 * sizeof(float), (const void *)(4 * sizeof(float)));
+		glEnableVertexAttribArray(2);
+		glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, 12 * sizeof(float), (const void *)(8 * sizeof(float)));
+		glUseProgram(halo2_billboard_state.program);
+		glUniform1i(glGetUniformLocation(halo2_billboard_state.program, "sprite"), 0);
+		glUniform1i(glGetUniformLocation(halo2_billboard_state.program, "scene_depth"), 1);
+		halo2_billboard_state.parameters = glGetUniformLocation(halo2_billboard_state.program, "p");
+	}
+	texture = stage >= 0 ? device.textures[stage] : NULL;
+	if (stage >= 0 && (!texture || !texture->Data))
+		return;
+	target_texture = texture ? xgpu_render_target_find(texture->Data) : NULL;
+	if (target_texture)
+		gl_texture = target_texture->texture;
+	else if (texture)
+		gl_texture = xgpu_texture_get((const DWORD *)texture, NULL, &gl_target, &description);
+	color = render_target_get(device.render_target);
+	depth = render_target_get(device.depth_stencil);
+	if ((stage >= 0 && (!gl_texture || gl_target != GL_TEXTURE_2D)) || !color || !depth)
+	{
+		static int told;
+
+		if (told++ < 4)
+			platform_log("h3 water: sprites not drawn: texture %u target %x, targets %d %d", gl_texture, gl_target, color != NULL, depth != NULL);
+		return;
+	}
+	x = target_pixel((float)device.viewport.X, 0);
+	y = target_pixel((float)device.viewport.Y, 1);
+	width = target_pixel((float)(device.viewport.X + device.viewport.Width), 0) - x;
+	height = target_pixel((float)(device.viewport.Y + device.viewport.Height), 1) - y;
+	if (height < 0)
+		y += height, height = -height;
+	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_get(color->target.texture, depth->target.texture));
+	glViewport(x, y, width, height);
+	glDisable(GL_SCISSOR_TEST);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_CULL_FACE);
+	glDepthMask(GL_FALSE);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
+	glEnable(GL_BLEND);
+	glBlendEquation(GL_FUNC_ADD);
+	if (additive == 2)
+		glBlendFunc(GL_DST_COLOR, GL_ZERO);
+	else
+		glBlendFunc(additive ? GL_ONE : GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+	glUseProgram(halo2_billboard_state.program);
+	glUniform4fv(halo2_billboard_state.parameters, 3, parameters);
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_2D, gl_texture);
+	glBindSampler(0, halo2_custom_extra_state.samplers[1]);
+	glActiveTexture(GL_TEXTURE1);
+	glBindTexture(GL_TEXTURE_2D, halo2_custom_extra[0].texture);
+	glBindSampler(1, halo2_custom_extra_state.samplers[2]);
+	glBindVertexArray(halo2_billboard_state.vertex_array);
+	glBindBuffer(GL_ARRAY_BUFFER, halo2_billboard_state.buffer);
+	glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)vertex_count * 12 * sizeof(float), vertices, GL_STREAM_DRAW);
+	glDrawArrays(GL_TRIANGLES, 0, vertex_count);
+	glBindSampler(0, 0);
+	glBindSampler(1, 0);
+	glActiveTexture(GL_TEXTURE0);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	xgpu_gl_state_invalidate();
+}
+
 /* (h2_particle_styles.c's pointer, NULL until a device can draw them: set
 as the game starts, as Ark's device_create sets it) */
 extern void (*halo_custom_fragment_program)(const char *source, const float *uniforms, int vec4_count);
+extern void (*halo_custom_fragment_extra)(int slot, int stage, int wrap);
+extern void (*halo_custom_fragment_image)(int slot, int width, int height, const unsigned char *rgba);
+extern void (*halo_custom_billboards)(const float *vertices, int vertex_count, int stage, int additive, const float *parameters);
 
 __attribute__((constructor)) static void halo2_custom_fragment_install(void)
 {
 	halo_custom_fragment_program = halo2_custom_fragment_set;
+	halo_custom_fragment_extra = halo2_custom_extra_set;
+	halo_custom_fragment_image = halo2_custom_extra_image;
+	halo_custom_billboards = halo2_custom_billboards;
 }
 
 struct program_entry *halo2_custom_program_entry(struct vertex_shader_object *program, BOOL immediate)
@@ -8564,6 +8889,7 @@ void halo2_custom_uniforms(struct program_entry *entry)
 	halo2_custom_fragment.uniforms[0][3] = (float)target_pixel((float)(device.viewport.Y + device.viewport.Height), 1) -
 		halo2_custom_fragment.uniforms[0][1];
 	glUniform4fv(location, halo2_custom_fragment.uniform_count, &halo2_custom_fragment.uniforms[0][0]);
+	halo2_custom_extra_bind(entry);
 }
 
 /* (port) Halo 2 mode: Halo 2's bloom over a Halo 2 level's frame (Project
@@ -9423,5 +9749,81 @@ __attribute__((constructor)) static void halo3_frame_install(void)
 	halo_h3_frame_pass = h3_frame_pass;
 	halo_h3_frame_float = h3_frame_float;
 	halo_h3_frame_effects_mark = h3_frame_effects_mark;
+}
+
+/* (port, Halo 3 mode's front end: h3_menu.c) a screen blur behind a panel
+- Halo 3's widgets flagged "render as screen blur": the frame's rectangle
+(x0 y0 x1 y1, fractions of the frame from its top left) downsampled to a
+quarter of the bloom's 480 lines, blurred there passes times with the
+bloom's 4-tap blur, stretched back over the rectangle. Only h3_menu.c asks
+for it (nothing on a Halo CE or Halo 2 level) */
+extern void (*halo_screen_blur_pass)(float x0, float y0, float x1, float y1, int passes);
+
+static void screen_blur_pass(float x0, float y0, float x1, float y1, int passes)
+{
+	struct render_target_entry *back_buffer;
+	GLuint *targets = bloom_pass_state.targets;
+	GLsizei frame_width, frame_height, width, height, half_width, half_height, small_width, small_height;
+	GLint r[4];
+	int source = BLOOM_PRIMARY, destination = BLOOM_SECONDARY, pass;
+	float step = 1.0f;
+
+	if (!device.gl_ready || !device.render_target || device.render_target->Data != device.back_buffer.Data)
+		return;
+	back_buffer = render_target_get(&device.back_buffer);
+	if (!back_buffer)
+		return;
+	frame_width = (GLsizei)back_buffer->target.gl_width;
+	frame_height = (GLsizei)back_buffer->target.gl_height;
+	if (frame_width <= 0 || frame_height <= 0 || x1 <= x0 || y1 <= y0)
+		return;
+	height = BLOOM_HEIGHT;
+	width = ((GLsizei)((float)BLOOM_HEIGHT * (float)frame_width / (float)frame_height + 0.5f) + 3) & ~3;
+	if (!bloom_pass_ready(width, height))
+		return;
+	half_width = width >> 1, half_height = height >> 1;
+	small_width = width >> 2, small_height = height >> 2;
+	/* (the rectangle in the frame's texels: its rows bottom up, as GL's) */
+	r[0] = (GLint)(x0 * (float)frame_width);
+	r[2] = (GLint)(x1 * (float)frame_width + 0.5f);
+	r[1] = (GLint)((1.0f - y1) * (float)frame_height);
+	r[3] = (GLint)((1.0f - y0) * (float)frame_height + 0.5f);
+	glBindVertexArray(bloom_pass_state.vertex_array);
+	glDisable(GL_SCISSOR_TEST);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_STENCIL_TEST);
+	glDisable(GL_CULL_FACE);
+	glDisable(GL_BLEND);
+	glDepthMask(GL_FALSE);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0));
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED2], 0));
+	glBlitFramebuffer(r[0], r[1], r[2], r[3], 0, 0, half_width, half_height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED2], 0));
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(targets[BLOOM_PRIMARY], 0));
+	glBlitFramebuffer(0, 0, half_width, half_height, 0, 0, small_width, small_height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+	for (pass = 0; pass < passes; pass++)
+	{
+		int swap = source;
+
+		bloom_draw(BLOOM_BLUR_PROGRAM, framebuffer_get(targets[destination], 0), small_width, small_height,
+			targets[source], 0.5f * step / (float)small_width, 0.5f * step / (float)small_height, 0.25f);
+		source = destination, destination = swap;
+		step *= 1.25f;
+	}
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(targets[source], 0));
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0));
+	glBlitFramebuffer(0, 0, small_width, small_height, r[0], r[1], r[2], r[3], GL_COLOR_BUFFER_BIT, GL_LINEAR);
+	glDepthMask(GL_TRUE);
+	glBindVertexArray(device.vertex_array);
+	glBindSampler(0, 0);
+	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, render_target_get(device.depth_stencil) ?
+		render_target_get(device.depth_stencil)->target.texture : 0));
+	xgpu_gl_state_invalidate();
+}
+
+__attribute__((constructor)) static void halo3_screen_blur_install(void)
+{
+	halo_screen_blur_pass = screen_blur_pass;
 }
 #endif

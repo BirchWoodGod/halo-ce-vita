@@ -96,6 +96,14 @@ unsigned long h3x_tiled_size(
 	unsigned long blocks_wide,
 	unsigned long blocks_high,
 	unsigned long block_bytes);
+/* the bytes a tiled level's blocks actually reach: the last block's end
+(a level less than 32 blocks high does not fill its last row of tiles: the
+owner's disc stores Snowbound's aurora_base, 64x16 blocks, in 14336 bytes,
+not the padded 16384). Never more than h3x_tiled_size */
+unsigned long h3x_tiled_extent(
+	unsigned long blocks_wide,
+	unsigned long blocks_high,
+	unsigned long block_bytes);
 /* a 360 texture's level untiled (in: its tiled bytes) into out (linear),
 each word of word bytes (2, 4; 1: none) made little-endian; FALSE if in is
 short of the tiles */
