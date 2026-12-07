@@ -402,6 +402,7 @@ boolean h3_sandbox_write(struct h3_sandbox *sandbox, struct region *r, unsigned 
 	{
 		h2_effects_write(build, r, instances, first + sandbox->fx_first, tag_count, first + sandbox->bitmap_first, first + sandbox->bitmap_first);
 		h3_effects_native_write(r, instances, first + sandbox->fx_first);
+		h3_effects_targets_check(r, instances, tag_count);
 		h3_effects_bitmaps_write(r, instances, first + sandbox->bitmap_first);
 	}
 	if (r->b.failed)
