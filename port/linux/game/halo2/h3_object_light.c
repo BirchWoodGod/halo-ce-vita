@@ -182,7 +182,7 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 	char const *source = NULL;
 	boolean order_3 = TRUE;
 	long i, nearest[2] = { NONE, NONE };
-	float nearest_distance[2] = { 1e30f, 1e30f }, scenery_nearest = 1e30f;
+	float nearest_distance[2] = { 1e30f, 1e30f }, scenery_nearest = 1e30f, menu_gain = 1.0f;
 	int k, s;
 
 	if (on < 0)
@@ -400,6 +400,12 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 		{
 			order_3 = FALSE;
 			source = "the menu's fake lightmap";
+			/* (a STAND-IN: drawn at half - a quarter of the light. Under ONE known light (HALO_H3_OBJECT_LIGHT_TEST)
+			the menu's wreck (albedo 0.14) is drawn 9 times the road beside it (albedo about 0.07 with its detail):
+			4.5 times more than their albedos say - why this level's objects come out so against its fake lightmap's
+			ground is not found (the levels with real lightmaps were measured right). The 360's captures all show
+			the wreck darker than the ground. HALO_H3_MENU_OBJECT_GAIN: the drawn light's scale, 1 none) */
+			menu_gain = env_value("HALO_H3_MENU_OBJECT_GAIN", 0.5f);
 		}
 	}
 	if (!source)
@@ -440,7 +446,7 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 		else
 			order_2_dominant_light(sh, d, intensity, n, light);
 		for (k = 0; k < 3; k++)
-			drawn[s][k] = light[k] > 0.0f ? sqrtf(light[k] * globals.exposure) * gain : 0.0f;
+			drawn[s][k] = light[k] > 0.0f ? sqrtf(light[k] * globals.exposure) * gain * menu_gain : 0.0f;
 	}
 	lighting->distant_light_count = 2;
 	for (k = 0; k < 3; k++)
