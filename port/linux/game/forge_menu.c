@@ -114,7 +114,7 @@ enum
 	/* the most of the pointer's targets */
 	MAXIMUM_TARGETS = 64,
 	/* the most maps in the lobby */
-	MAXIMUM_MAPS = 32,
+	MAXIMUM_MAPS = 40,
 	/* (the layer it draws on: the other screens' dialogs' 3, under the Guide's 4) */
 	FORGE_MENU_LAYER = 3,
 };
@@ -1424,7 +1424,7 @@ static void render_objects(void)
 			from[0] = 0;
 			if (item.from[0])
 				snprintf(from, sizeof(from), "From %s", item.from);
-			side_box(name, tag, item.faction, from);
+			side_box(name, tag, item.cost[0] ? item.cost : item.faction, from);
 		}
 	}
 }
@@ -1656,6 +1656,9 @@ static void render_game(void)
 	ui_style_panel(SIDE_X, SIDE_Y, SIDE_WIDTH, SIDE_HEIGHT, 1.0f);
 	/* (the title, as the Guide's card's, and the budget) */
 	snprintf(budget, sizeof(budget), "%d / %d", forge_menu.view.objects, forge_objects_budget());
+	/* (a Halo 3 map's: its money, Halo 3's own budget) */
+	if (forge_menu.view.money[0])
+		snprintf(budget, sizeof(budget), "%s", forge_menu.view.money);
 	{
 		/* (as large as fits left of the budget) */
 		float room = SIDE_RIGHT - SIDE_LEFT - ui_overlay_text_width(UI_FONT_MENU, 10.0f, budget) - 10.0f, size = 12.0f;
@@ -1753,7 +1756,7 @@ static void lobby_maps_read(void)
 	forge_menu.map_count = 0;
 	for (map_index = 0; map_index < forge_map_count() && forge_menu.map_count < MAXIMUM_MAPS; map_index++)
 	{
-		if (cache_files_map_installed(forge_map_path(map_index)))
+		if (forge_map_available(map_index))
 			forge_menu.maps[forge_menu.map_count++] = map_index;
 	}
 }

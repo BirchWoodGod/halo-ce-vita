@@ -66,6 +66,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "h3_x360.h"
 #include "h2_level.h"
 #include "h3_sandbox.h"
+#include "h3_forge.h"
 #include "h3_frame.h"
 #include "h3_object_light.h"
 #include "h3_equipment.h"
@@ -683,6 +684,9 @@ struct build
 		of no placements h3_campaign.c places and flies along the mission's
 		command scripts. Its palette index + 1, 0 none) */
 		short dropship_palette;
+		/* (multiplayer round 12, Halo 3 Forge: a kind of the map's Map Variant
+		palettes no placement makes - made all the same, for Forge to spawn) */
+		boolean forge_kind;
 	} *props;
 	long prop_count;
 
@@ -12070,6 +12074,17 @@ H3_ALIGN static boolean slot_dropship_name(struct build const *build, long slot,
 	return TRUE;
 }
 
+/* (multiplayer round 12, Halo 3 Forge) whether the Map Variant palettes'
+kinds no placement makes are made too: a multiplayer map's (scnr type 1)
+with Forge on (game.forge); HALO_H3_FORGE_KINDS=0 never */
+int config_boolean(char const *name);
+H3_ALIGN static boolean h3_forge_kinds_wanted(struct build *build)
+{
+	if (getenv("HALO_H3_FORGE_KINDS") && !atoi(getenv("HALO_H3_FORGE_KINDS")))
+		return FALSE;
+	return h3_cache_read16(build->cache, build->scenario) == 1 && config_boolean("game.forge") != 0;
+}
+
 H3_ALIGN static void props_find(struct build *build)
 {
 	static struct { unsigned long placements, palette, size; } const blocks[] = {
@@ -12280,6 +12295,95 @@ H3_ALIGN static void props_find(struct build *build)
 				prop_shaders_ask(build, model);
 			}
 		}
+	}
+	/* (multiplayer round 12, Halo 3 Forge: the Map Variant scenery,
+	teleporter and equipment palettes' kinds no placement makes - Halo 3
+	Forge's boxes, walls, barricades, fusion coils, bubble shields... -: props
+	of no placements, made kinds Forge spawns (h3_forge.h). Only on a
+	multiplayer map (scnr type 1) with Forge on (game.forge);
+	HALO_H3_FORGE_KINDS=0: none) */
+	if (h3_forge_kinds_wanted(build))
+	{
+		static unsigned long const forge_palettes[] = { 0x204, 0x210, 0x1F8 };
+		unsigned f;
+		long added = 0;
+
+		for (f = 0; f < sizeof(forge_palettes) / sizeof(forge_palettes[0]); f++)
+		{
+			long count;
+			unsigned long palette;
+
+			if (!h3_cache_block(cache, build->scenario + H3_SCNR(forge_palettes[f]), 0x1C, &count, &palette))
+				continue;
+			for (i = 0; i < count && i < 128; i++)
+			{
+				long object = h3_cache_reference(cache, palette + 0x1C * (unsigned long)i), model, p, deployed = NONE;
+				char const *path = object != NONE ? h3_cache_tag_name(cache, object) : NULL;
+				struct h3_cache_tag t, h;
+				struct prop *grown, *prop;
+				short kind = NONE;
+				boolean known = FALSE;
+
+				for (p = 0; p < build->prop_count; p++)
+					known = known || build->props[p].object_tag == object;
+				if (known || !path || !h3_cache_tag_get(cache, object, &t) ||
+					!h3_cache_tag_get(cache, h3_cache_reference(cache, t.address + 0x34), &h))
+				{
+					continue;
+				}
+				if (forge_palettes[f] == 0x1F8)
+				{
+					/* (equipment: Halo 3's to carry and deploy only - not the
+					grenades and powerups, the netgame items') */
+					if (!strstr(path, "objects\\equipment\\") || (getenv("HALO_H3_EQUIPMENT") && !atoi(getenv("HALO_H3_EQUIPMENT"))))
+						continue;
+					kind = h3_equipment_gather(cache, object, &deployed);
+				}
+				model = h3_cache_reference(cache, h.address);
+				if (!prop_wanted(build, object, model) || !(grown = realloc(build->props, (build->prop_count + 1) * sizeof(*grown))))
+					continue;
+				build->props = grown;
+				prop = &build->props[build->prop_count++];
+				memset(prop, 0, sizeof(*prop));
+				prop->object_tag = object;
+				snprintf(prop->name, sizeof(prop->name), "%s", tag_short_name(path));
+				prop->forge_kind = TRUE;
+				prop->equipment_kind = (short)(kind + 1);
+				if (forge_palettes[f] != 0x1F8)
+					prop_collision(build, prop, h3_cache_reference(cache, h.address + 0x10), model);
+				prop_shaders_ask(build, model);
+				added++;
+				/* (what the equipment deploys, as the placed equipment's) */
+				if (kind != NONE && deployed != NONE)
+				{
+					struct h3_cache_tag dt, dh;
+					long dm;
+
+					known = FALSE;
+					for (p = 0; p < build->prop_count; p++)
+						known = known || build->props[p].object_tag == deployed;
+					if (!known && h3_cache_tag_get(cache, deployed, &dt) &&
+						h3_cache_tag_get(cache, h3_cache_reference(cache, dt.address + 0x34), &dh) &&
+						prop_wanted(build, deployed, dm = h3_cache_reference(cache, dh.address)) &&
+						(grown = realloc(build->props, (build->prop_count + 1) * sizeof(*grown))) != NULL)
+					{
+						struct prop *d;
+
+						build->props = grown;
+						d = &build->props[build->prop_count++];
+						memset(d, 0, sizeof(*d));
+						d->object_tag = deployed;
+						snprintf(d->name, sizeof(d->name), "%s", tag_short_name(h3_cache_tag_name(cache, deployed)));
+						d->equipment_kind = (short)(kind + 1);
+						d->equipment_role = 1;
+						if (h3_equipment_deployed_collides(kind))
+							prop_collision(build, d, h3_cache_reference(cache, dh.address + 0x10), dm);
+						prop_shaders_ask(build, dm);
+					}
+				}
+			}
+		}
+		platform_log("h3 level: forge: %ld kinds of the Map Variant palettes made for Forge (no placement of theirs)", added);
 	}
 	/* (h3 campaign: the giants - a character whose unit is a gint, 040's
 	Scarab -: as the dropships, a prop of no placements named by its
@@ -15178,7 +15282,8 @@ of Halo 3's angles, which instance_angles gives back) */
 		{
 			struct object_key *keys;
 
-			if ((!build->props[p].equipment_kind && !build->props[p].dropship_palette) || build->props[p].placement_count ||
+			if ((!build->props[p].equipment_kind && !build->props[p].dropship_palette && !build->props[p].forge_kind) ||
+				build->props[p].placement_count ||
 				!(keys = realloc(build->keys, (build->key_count + 1) * sizeof(*keys))))
 			{
 				continue;
@@ -15190,7 +15295,8 @@ of Halo 3's angles, which instance_angles gives back) */
 			keys[build->key_count].slot = NONE;
 			keys[build->key_count].model = NONE;
 			keys[build->key_count].prop = p;
-			keys[build->key_count].equipment = TRUE;
+			/* (a Forge kind: a slot as the level's own kinds get one, after them) */
+			keys[build->key_count].equipment = !build->props[p].forge_kind || build->props[p].equipment_kind;
 			build->key_count++;
 		}
 	}
@@ -16692,6 +16798,24 @@ H3_ALIGN static short netgame_path(struct netgame *ng, char const *path)
 	return (short)ng->path_count++;
 }
 
+/* Halo 3's game types by the multiplayer objects a map places (scenery and
+crates under objects\multi\<game type>\): counted for the log's summary of
+what the map supports and what this engine plays of it (multiplayer round 12) */
+static struct { char const *key; char const *word; long count; } h3_game_type_objects[] =
+{
+	{ "\\multi\\slayer\\", "slayer", 0 },
+	{ "\\multi\\ctf\\ctf_flag_spawn_point", "ctf flags", 0 },
+	{ "\\multi\\koth\\koth_hill", "koth hills", 0 },
+	{ "\\multi\\oddball\\oddball_ball_spawn_point", "oddball balls", 0 },
+	{ "\\multi\\assault\\assault_bomb_goal_area", "assault goals", 0 },
+	{ "\\multi\\assault\\assault_bomb_spawn_point", "assault bombs", 0 },
+	{ "\\multi\\territories\\territory_static", "territories", 0 },
+	{ "\\multi\\vip\\vip_destination", "vip destinations", 0 },
+	{ "\\multi\\vip\\", "vip objects", 0 },
+	{ "\\multi\\juggernaut\\", "juggernaut objects", 0 },
+	{ "\\multi\\infection\\", "infection objects", 0 },
+};
+
 H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, struct netgame *ng)
 {
 	static struct { unsigned long placements, palette, size; int kind; } const blocks[] = {
@@ -16739,8 +16863,33 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 				}
 			}
 		}
+		/* (multiplayer round 12, Halo 3 Forge: the Map Variant weapon and
+		equipment palettes' kinds made too, before the vehicles', and the
+		vehicle palette's after them - for Forge to spawn) */
+		if (b == 3 && h3_forge_kinds_wanted(build))
+		{
+			long mv_count;
+			unsigned long mv;
+
+			if (h3_cache_block(cache, build->scenario + H3_SCNR(0x1EC), 0x1C, &mv_count, &mv))
+			{
+				for (i = 0; i < mv_count && i < 128; i++)
+					netgame_path(ng, h3_cache_tag_name(cache, h3_cache_reference(cache, mv + 0x1C * (unsigned long)i)));
+			}
+		}
 		if (b == 3)
 			ng->weapon_path_count = ng->path_count;
+		if (b == 4 && h3_forge_kinds_wanted(build))
+		{
+			long mv_count;
+			unsigned long mv;
+
+			if (h3_cache_block(cache, build->scenario + H3_SCNR(0x1E0), 0x1C, &mv_count, &mv))
+			{
+				for (i = 0; i < mv_count && i < 128; i++)
+					netgame_path(ng, h3_cache_tag_name(cache, h3_cache_reference(cache, mv + 0x1C * (unsigned long)i)));
+			}
+		}
 		if (blocks[b].kind == 0)
 			continue;
 		if (!h3_cache_block(cache, build->scenario + H3_SCNR(blocks[b].palette), 0x10, &palette_count, &palette))
@@ -16785,6 +16934,23 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 				memset(mp, 0, sizeof(mp));
 				if (blocks[b].size >= 0x94 && h3_cache_read(cache, placements + blocks[b].size * i + blocks[b].size - 0x30, sizeof(mp), mp))
 					team = read16(mp + 2);
+				if (path && strstr(path, "\\multi\\"))
+				{
+					unsigned k;
+
+					for (k = 0; k < sizeof(h3_game_type_objects) / sizeof(h3_game_type_objects[0]); k++)
+					{
+						if (strstr(path, h3_game_type_objects[k].key))
+							h3_game_type_objects[k].count++;
+					}
+					/* (the objectives' places, for the round 12 sweep's scripted runs) */
+					if (strstr(path, "oddball_ball_spawn_point") || strstr(path, "assault_bomb") ||
+						strstr(path, "territory_static") || strstr(path, "vip_destination") || strstr(path, "juggernaut_destination"))
+					{
+						platform_log("h3 level: netgame: objective %s (team %d) at %.1f %.1f %.1f", strrchr(path, '\\') + 1,
+							(int)team, p.position[0], p.position[1], p.position[2]);
+					}
+				}
 				/* (King of the Hill's hills: koth_hill_static, its boundary - its
 				shape at +0xD: sphere 1, cylinder 2, box 3; width or radius +0x1C,
 				box length +0x20, heights above and below +0x24, +0x28, Assembly's
@@ -16879,6 +17045,22 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 		}
 	}
 	ng->multiplayer = ng->start_count > 0;
+	if (ng->multiplayer)
+	{
+		char line[512];
+		int at = 0;
+		unsigned k;
+
+		for (k = 0; k < sizeof(h3_game_type_objects) / sizeof(h3_game_type_objects[0]); k++)
+		{
+			at += snprintf(line + at, sizeof(line) - (size_t)at, "%s%s %ld", k ? ", " : "", h3_game_type_objects[k].word,
+				h3_game_type_objects[k].count);
+			h3_game_type_objects[k].count = 0;
+			if (at >= (int)sizeof(line))
+				break;
+		}
+		platform_log("h3 level: netgame: Halo 3's game type objects: %s", line);
+	}
 }
 
 /* the collection a placement places: its key (made if new), NONE if the
@@ -17822,6 +18004,92 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 tags_base (room bytes, linked where they lie), the virtual file's ranges
 (the direct state's: nothing reads them until it is made), the header's
 fields into header */
+/* (multiplayer round 12, Halo 3 Forge) the map's Map Variant palettes
+(h3_forge.h: scnr 0x1E0.. MCC, 0x1C each) and Sandbox Budget (0x14) kept
+with the made tag each entry became: a weapon or vehicle the sandbox's, a
+scenery, teleporter or equipment kind its object slot's
+("h3\\instances\\object <slot>"). Not a multiplayer map's: none */
+H3_ALIGN static void forge_palette_made(struct build *build, struct h3_sandbox const *sandbox)
+{
+	static unsigned long const palettes[NUMBER_OF_H3_FORGE_PALETTES] = { 0x1E0, 0x1EC, 0x1F8, 0x204, 0x210 };
+	struct h3_cache *cache = build->cache;
+	short f;
+
+	if (h3_cache_read16(cache, build->scenario) != 1)
+	{
+		h3_forge_clear();
+		return;
+	}
+	h3_forge_begin(h3_cache_name(cache), h3_cache_readf(cache, build->scenario + H3_SCNR(0x14)));
+	for (f = 0; f < NUMBER_OF_H3_FORGE_PALETTES; f++)
+	{
+		long count, i;
+		unsigned long palette;
+
+		if (!h3_cache_block(cache, build->scenario + H3_SCNR(palettes[f]), 0x1C, &count, &palette))
+			continue;
+		for (i = 0; i < count && i < 128; i++)
+		{
+			unsigned long e = palette + 0x1C * (unsigned long)i;
+			long object = h3_cache_reference(cache, e);
+			char const *path = object != NONE ? h3_cache_tag_name(cache, object) : NULL;
+			char const *display = h3_cache_string(cache, h3_cache_read32(cache, e + 0x10));
+			struct h3_forge_entry entry;
+			int k;
+			boolean upper = TRUE;
+
+			if (!path || !path[0])
+				continue;
+			memset(&entry, 0, sizeof(entry));
+			entry.palette = f;
+			snprintf(entry.path, sizeof(entry.path), "%s", path);
+			snprintf(entry.display, sizeof(entry.display), "%s", display && display[0] ? display : tag_short_name(path));
+			for (k = 0; entry.display[k]; k++)
+			{
+				if (entry.display[k] == '_')
+					entry.display[k] = ' ';
+				if (upper && entry.display[k] >= 'a' && entry.display[k] <= 'z')
+					entry.display[k] = (char)(entry.display[k] - 'a' + 'A');
+				upper = entry.display[k] == ' ';
+			}
+			entry.maximum = (long)h3_cache_read32(cache, e + 0x14);
+			entry.price = h3_cache_readf(cache, e + 0x18);
+			if (sandbox && (f == H3_FORGE_WEAPONS || f == H3_FORGE_VEHICLES))
+			{
+				long made = f == H3_FORGE_WEAPONS ? h3_sandbox_weapon(sandbox, path) : h3_sandbox_vehicle(sandbox, path);
+
+				if (made != NONE)
+					h3_sandbox_tag_name(sandbox, made, &entry.made_group, entry.made_name, sizeof(entry.made_name));
+			}
+			else
+			{
+				long p, k2, slot = NONE;
+
+				for (p = 0; p < build->prop_count && slot == NONE; p++)
+				{
+					if (build->props[p].object_tag != object || build->props[p].equipment_role)
+						continue;
+					for (k2 = 0; k2 < build->key_count; k2++)
+					{
+						if (build->keys[k2].prop == p && build->keys[k2].slot != NONE &&
+							(slot == NONE || build->keys[k2].scale == scale_key(1.0f)))
+						{
+							slot = build->keys[k2].slot;
+						}
+					}
+				}
+				if (slot != NONE)
+				{
+					entry.made_group = slot_group(slot);
+					snprintf(entry.made_name, sizeof(entry.made_name), "h3\\instances\\object %ld", slot);
+				}
+			}
+			h3_forge_add(&entry);
+		}
+	}
+	h3_forge_end();
+}
+
 H3_ALIGN static boolean level_make(
 	char const *maps_directory,
 	char const *name,
@@ -18621,6 +18889,8 @@ part_sandbox_done:
 			}
 		}
 
+		/* (Halo 3 Forge's palette, with the made tags' names: h3_forge.h) */
+		forge_palette_made(build, sandbox);
 		/* the scenario: its BSP (patched below), the player's starts and weapons */
 		scenario_root = region_alloc(&tags, 1456);
 		write32(region_at(&tags, instances + XBOX_TAG_INSTANCE_SIZE * scenario_index + 20), tags.link + scenario_root);

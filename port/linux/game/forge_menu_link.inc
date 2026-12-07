@@ -193,6 +193,8 @@ void forge_menu_view_get(
 	snprintf(view->file, sizeof(view->file), "%s", forge_globals.variant_file);
 	forge_menu_save_title(view->save_title, sizeof(view->save_title));
 	forge_level_name(view->level, sizeof(view->level));
+	if (!forge_halo3_budget_words(view->money, sizeof(view->money)))
+		view->money[0] = 0;
 	snprintf(view->status, sizeof(view->status), "%s", forge_globals.menu_status);
 	view->status_time = forge_globals.menu_status_time;
 }
