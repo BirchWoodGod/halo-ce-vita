@@ -1151,7 +1151,7 @@ H2_ALIGN static boolean section_raw_read(struct h2_cache *cache, unsigned long s
 			s->strips = p, s->strips_size = rsize;
 		else if (type == 0 && primary == 0x38)
 			s->descriptors = p, s->descriptors_size = rsize;
-		else if (type == 0 && primary == 0x68)
+		else if (type == 0 && primary == h2_map_source_layout(cache)->section_node_map)
 			s->node_map = p, s->node_map_size = rsize;
 		else if (type == 2 && element >= 0 && element < 8)
 			s->buffers[element] = p, s->buffer_sizes[element] = rsize;

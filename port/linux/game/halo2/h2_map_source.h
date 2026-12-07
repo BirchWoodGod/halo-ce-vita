@@ -115,6 +115,12 @@ struct h2_map_layout
 	and fonts' size) to MCC's: the Xbox's screens are 640x480 with fonts of
 	that size, MCC's 1280x960 with fonts twice as large - the Xbox's half */
 	short menu_units;
+	/* a render model section's node map (its section data's resource whose
+	primary offset this is: a skinned or rigid boned vertex's node numbers
+	the section's own, this map's entries the model's): the Xbox's 0x64,
+	MCC's 0x68 (work/h2-xbox/tools: 1050 of zanzibar.map's 1108 Xbox
+	sections carry one at 0x64, none at 0x68) */
+	unsigned short section_node_map;
 };
 
 /* ---------- prototypes/H2_MAP_SOURCE.C */

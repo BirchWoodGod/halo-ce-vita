@@ -936,7 +936,7 @@ H2_ALIGN static boolean h2w_section_read(struct build *build, unsigned long mode
 			strips = raw + data + roffset, strips_size = rsize;
 		else if (type == 0 && primary == 0x38)
 			descriptors = raw + data + roffset, descriptors_size = rsize;
-		else if (type == 0 && primary == 0x68)
+		else if (type == 0 && primary == h2_map_source_layout(cache)->section_node_map)
 			node_map = raw + data + roffset, node_map_size = rsize;
 		else if (type == 2 && element >= 0 && element < 8)
 			buffers[element] = raw + data + roffset, buffer_sizes[element] = rsize;
@@ -4135,6 +4135,21 @@ H2_ALIGN static struct h2w_graph *h2w_graph_make(struct build *build, long jmad,
 			}
 			h2w_samples_free(&s);
 			s = kept;
+		}
+		/* (tests: HALO_H2_DEBUG_FP_POSE=<part of a name>: those animations'
+		first frame, node by node) */
+		if (getenv("HALO_H2_DEBUG_FP_POSE") && strstr(name, getenv("HALO_H2_DEBUG_FP_POSE")))
+		{
+			long n;
+
+			for (n = 0; n < graph->node_count; n++)
+			{
+				float const *q = s.rotation[n], *p = s.translation[n];
+
+				fprintf(stderr, "h2 fp pose: %s %s %ld %s rot %s %.3f %.3f %.3f %.3f pos %s %.3f %.3f %.3f\n", h2_cache_tag_name(cache, jmad), name, n,
+					graph->nodes[n].name, s.rotation_animated[n] ? "anim" : "stat", q ? q[0] : 9.0f, q ? q[1] : 9.0f, q ? q[2] : 9.0f, q ? q[3] : 9.0f,
+					s.translation_animated[n] ? "anim" : "stat", p ? p[0] : 9.0f, p ? p[1] : 9.0f, p ? p[2] : 9.0f);
+			}
 		}
 		if (replacement)
 		{

@@ -1982,7 +1982,7 @@ H2_ALIGN static boolean section_read_made(struct build *build, unsigned long geo
 		else if (type == 0 && primary == 0x38)
 			descriptors = raw + data + roffset, descriptors_size = rsize;
 		/* (the node map: a byte a section node, the model's node) */
-		else if (type == 0 && primary == 0x68)
+		else if (type == 0 && primary == h2_map_source_layout(cache)->section_node_map)
 			node_map = raw + data + roffset, node_map_size = rsize;
 		else if (type == 2 && element >= 0 && element < 8)
 			buffers[element] = raw + data + roffset, buffer_sizes[element] = rsize;
