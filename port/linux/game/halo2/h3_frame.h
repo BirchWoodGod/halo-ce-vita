@@ -80,6 +80,8 @@ struct h3_frame_level
 	signed char cluster_setting[H3_FRAME_CLUSTERS];
 	int sky_inscatter;
 	float bake_exposure, sky_bake_exposure;
+	/* (round 5) the brightest broad sky layer's mean light at exposure 1 (0: not known) */
+	float sky_light;
 	/* the level's camera fx (cfxs) */
 	float exposure_stops, exposure_minimum, exposure_maximum;   /* stops */
 	float exposure_maximum_change, exposure_blend_speed;

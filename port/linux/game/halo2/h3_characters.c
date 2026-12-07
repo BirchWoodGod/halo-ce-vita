@@ -223,6 +223,7 @@ static struct
 	short squad_count;
 	long squads_seen, squads_elsewhere, squads_vehicle, locations_unmade, squads_unnamed;
 	long crews;                 /* (round 4: vehicle cells whose crews are made) */
+	long pilots;                /* (round 5: dropship cells whose pilots are made) */
 	long spares;                /* (round 4: named squads past the limit kept for a finished squad's encounter) */
 	long kit_biped, kit_collision;  /* the kit's tags the bipeds are written on (NONE) */
 	long kit_globals;               /* the kit's game globals (NONE) */
@@ -1223,6 +1224,16 @@ H2_ALIGN static short h3c_variant_for(struct h3_cache *cache, short character, l
 }
 
 /* a palette's entry's tag (NONE) */
+/* (round 5) whether a vehicle tag is a dropship's (h3_campaign_vehicles.inc's
+Phantom and Pelican: its name's last part) */
+H2_ALIGN static boolean h3c_dropship_name(char const *name)
+{
+	char const *last = name ? strrchr(name, '\\') : NULL;
+
+	last = last ? last + 1 : name;
+	return last && (!strcmp(last, "phantom") || !strcmp(last, "pelican"));
+}
+
 H2_ALIGN static long h3c_palette(struct h3_cache *cache, unsigned long scenario, unsigned long field, short index)
 {
 	long count;
@@ -1514,15 +1525,28 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 			Warthog's, a Wraith's - made, the scripts' vehicle seats it once it
 			is there (h3_campaign_vehicles.inc): it drives, flies and guns it.
 			HALO_H3_CREWS=0: none, as before) */
+			boolean dropship = FALSE;
+
 			if (h3_cache_read16(cache, cell + 0x12) != NONE)
 			{
 				long vehicle = h3c_palette(cache, palettes->scenario, 0xF0, h3_cache_read16(cache, cell + 0x12));
 
 				vehicle_cells++;
-				if (vehicle == NONE || h3_vehicles_for(h3_cache_tag_name(cache, vehicle)) == NONE ||
+				/* (round 5: a dropship's - a Phantom's, a Pelican's - pilots made,
+				one a starting location (the scripts place them one at a time):
+				h3_campaign_vehicles.inc holds each in its dropship's driver's
+				seat. HALO_H3_DROPSHIP_PILOTS=0: none, as before) */
+				if (vehicle != NONE && h3c_dropship_name(h3_cache_tag_name(cache, vehicle)) &&
+					!(getenv("HALO_H3_DROPSHIP_PILOTS") && !atoi(getenv("HALO_H3_DROPSHIP_PILOTS"))))
+				{
+					dropship = TRUE;
+					h3c.pilots++;
+				}
+				else if (vehicle == NONE || h3_vehicles_for(h3_cache_tag_name(cache, vehicle)) == NONE ||
 					(getenv("HALO_H3_CREWS") && !atoi(getenv("HALO_H3_CREWS"))))
 					continue;
-				h3c.crews++;
+				else
+					h3c.crews++;
 			}
 			if (!h3_cache_block(cache, cell + 0x54, H3C_LOCATION_SIZE, &location_count, &locations))
 				continue;
@@ -1530,6 +1554,8 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 			among them) */
 			wanted = h3_cache_read16(cache, cell + 4);
 			if (wanted <= 0 || wanted > location_count)
+				wanted = location_count;
+			if (dropship)
 				wanted = location_count;
 			for (n = 0; n < wanted && s->location_count < H3C_MAXIMUM_LOCATIONS; n++)
 			{
@@ -1591,6 +1617,22 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 			h3c.spares++;
 			continue;
 		}
+		/* (round 5: a made squad's places kept too - its encounter lent while
+		it is not in play: h3_campaign_squad_places. HALO_H3_LEND_ENCOUNTERS=0: not) */
+		if (squad_count > H3C_MAXIMUM_SQUADS && !(getenv("HALO_H3_LEND_ENCOUNTERS") && !atoi(getenv("HALO_H3_LEND_ENCOUNTERS"))))
+		{
+			float positions[H3C_MAXIMUM_LOCATIONS][4];
+			short variants[H3C_MAXIMUM_LOCATIONS];
+			long n;
+
+			for (n = 0; n < s->location_count; n++)
+			{
+				memcpy(positions[n], s->locations[n].position, 12);
+				positions[n][3] = s->locations[n].facing;
+				variants[n] = s->locations[n].variant;
+			}
+			h3_campaign_squad_places(s->h3_index, s->team != NONE ? s->team : H3C_TEAM_COVENANT, s->location_count, positions, variants);
+		}
 		h3c.squad_count++;
 	}
 	/* (a test knob, HALO_H3_AI_ALL_VARIANTS=1 or a model's name: every variant of each model (or that one)
@@ -1632,8 +1674,8 @@ the ranks' shots) */
 	}
 	h3c.gathered = h3c.squad_count > 0;
 	platform_log("h3 characters: %s: %d of %ld squads in this level (%ld in other BSPs, %ld vehicles' crews, %ld no script places, %ld starting locations of "
-		"characters not made; %ld crews' cells made; %ld spare squads), %d characters, %d actor variants, %d bipeds of %d models, %.0f ms", h3_cache_name(cache), (int)h3c.squad_count,
-		h3c.squads_seen, h3c.squads_elsewhere, h3c.squads_vehicle, h3c.squads_unnamed, h3c.locations_unmade, h3c.crews, h3c.spares, (int)h3c.character_count, (int)h3c.variant_count,
+		"characters not made; %ld crews' cells made; %ld dropships' pilots' cells made; %ld spare squads), %d characters, %d actor variants, %d bipeds of %d models, %.0f ms", h3_cache_name(cache), (int)h3c.squad_count,
+		h3c.squads_seen, h3c.squads_elsewhere, h3c.squads_vehicle, h3c.squads_unnamed, h3c.locations_unmade, h3c.crews, h3c.pilots, h3c.spares, (int)h3c.character_count, (int)h3c.variant_count,
 		(int)h3c.biped_count, (int)h3c.species_count, (double)(vita_host_time_us() - started) / 1000.0);
 }
 

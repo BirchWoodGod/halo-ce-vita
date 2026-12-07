@@ -601,6 +601,7 @@ struct build
 	long instance_probe_count;
 	float exposure_range[3];     /* the level's camera fx (cfxs): exposure stops, least and most, and its target (log2) */
 	float sky_exposure;          /* (h3/light-1) the exposure the sky's maps are made at: the frame pass's own for the sky's pixels; 0 the level's */
+	float sky_light;             /* (round 5) the brightest broad sky layer's mean light (luminance, at exposure 1): the frame pass's sky ceiling (h3_frame.c); 0 not known */
 	boolean exposure_known;
 
 	struct geometry bsp_geometry;
@@ -5105,8 +5106,10 @@ H3_ALIGN static float level_albedo(struct build *build);
 
 /* the exposure the sky's maps and colours are made at: the level's, or -
 with the frame pass, which shows the sky's pixels from their own exposure -
-half the camera fx's least (a sky texel holds no more than 1: the half
-leaves it a stop over white at the least exposure) */
+a quarter of the camera fx's least (a sky texel holds no more than 1: the
+quarter leaves it two stops over white at the least exposure - round 5; a
+half clipped The Covenant's sky dome at its bake. ODST: a half, as before;
+HALO_H3_SKY_BAKE=x the share) */
 H3_ALIGN static float sky_exposure_of(struct build *build)
 {
 	if (build->sky_exposure > 0.0f)
@@ -10403,6 +10406,26 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 				b->held_rgba[4 * j + k] = (unsigned char)(v > 1.0f ? 255.0f : v * 255.0f + 0.5f);
 			}
 		}
+		/* (round 5) a broad sky layer's mean light - not a cloud, not added,
+		on 1000 of the sky's vertices or more -, the brightest kept: the
+		frame pass shows the sky's pixels no brighter than its ceiling
+		(h3_frame.c) */
+		if (!b->cloud && !b->additive && !b->sky_illum_added && b->haze_sum[6] >= 1000.0 && n > 0)
+		{
+			double sum = 0.0;
+			float exposure = sky_exposure_of(build);
+
+			for (j = 0; j < n; j++)
+			{
+				float r = b->held_rgba[4 * j] / 255.0f, g = b->held_rgba[4 * j + 1] / 255.0f, bl = b->held_rgba[4 * j + 2] / 255.0f;
+
+				sum += 0.2126f * r * r + 0.7152f * g * g + 0.0722f * bl * bl;
+			}
+			sum /= (double)n * (exposure > 0.0f ? exposure : 1.0f);
+			platform_log("h3 level: sky layer %s: mean light %.4f (%.0f vertices)", b->path, sum, b->haze_sum[6]);
+			if ((float)sum > build->sky_light)
+				build->sky_light = (float)sum;
+		}
 		if (image_encode(b->held_rgba, b->made_width, b->made_height, &made, &made_size, &format, &mipmaps))
 		{
 			b->width = b->made_width;
@@ -11604,6 +11627,140 @@ is not turned, moved by that node's place into the model's space - its
 planes' and its 2D nodes' distances (each 2D tree projected as its
 reference's plane projects it: collision_bsp.c, global_projection3d_mappings)
 and its vertices; the others left out */
+/* (round 5) a turned node's collision BSP turned into the model's space:
+each plane and vertex by the node's default turn (its inverse matrix's
+rows: model = T local + offset), each 2D tree's lines - lines in the
+plane's projection, each a plane through the projection's axis - turned
+as planes and laid again on the turned plane's own projection (its new
+dominant axis's: the line where the turned plane meets the turned one,
+the dropped axis solved from the plane's equation, made unit). A 2D node
+two references share is laid on the first's (counted). FALSE: not turned
+(a mirror) */
+H3_ALIGN static boolean collision_turn(struct collision_bsp *bsp, float const T[3][3], float const offset[3], long *shared)
+{
+	static short const mappings[3][2][2] = { { { 2, 1 }, { 1, 2 } }, { { 0, 2 }, { 2, 0 } }, { { 1, 0 }, { 0, 1 } } };
+	float det = T[0][0] * (T[1][1] * T[2][2] - T[1][2] * T[2][1]) - T[0][1] * (T[1][0] * T[2][2] - T[1][2] * T[2][0]) +
+		T[0][2] * (T[1][0] * T[2][1] - T[1][1] * T[2][0]);
+	float *old_planes;
+	unsigned char *done;
+	long i;
+	int k, j;
+
+	if (det < 0.5f || det > 1.5f)
+		return FALSE;
+	old_planes = malloc(sizeof(float) * 4 * (bsp->counts[1] + 1));
+	done = calloc(bsp->counts[4] + 1, 1);
+	if (!old_planes || !done)
+	{
+		free(old_planes);
+		free(done);
+		return FALSE;
+	}
+	for (i = 0; i < bsp->counts[1]; i++)
+	{
+		unsigned char *plane = bsp->arrays[1] + 16 * i;
+		float n[3], m[3], d = readf(plane + 12);
+
+		for (k = 0; k < 3; k++)
+			n[k] = old_planes[4 * i + k] = readf(plane + 4 * k);
+		old_planes[4 * i + 3] = d;
+		for (j = 0; j < 3; j++)
+			m[j] = T[j][0] * n[0] + T[j][1] * n[1] + T[j][2] * n[2];
+		for (k = 0; k < 3; k++)
+			writef(plane + 4 * k, m[k]);
+		writef(plane + 12, d + m[0] * offset[0] + m[1] * offset[1] + m[2] * offset[2]);
+	}
+	for (i = 0; i < bsp->counts[7]; i++)
+	{
+		unsigned char *vertex = bsp->arrays[7] + 16 * i;
+		float x[3], v[3];
+
+		for (k = 0; k < 3; k++)
+			x[k] = readf(vertex + 4 * k);
+		for (j = 0; j < 3; j++)
+			v[j] = T[j][0] * x[0] + T[j][1] * x[1] + T[j][2] * x[2] + offset[j];
+		for (k = 0; k < 3; k++)
+			writef(vertex + 4 * k, v[k]);
+	}
+	for (i = 0; i < bsp->counts[3]; i++)
+	{
+		unsigned char const *reference = bsp->arrays[3] + 4 * i;
+		unsigned short designator = (unsigned short)read16(reference);
+		unsigned short root = (unsigned short)read16(reference + 2);
+		long plane_index = designator & 0x7FFF;
+		float const *n0;
+		float n1[3], d1;
+		int axis0, sign0, axis1, sign1;
+		unsigned short stack[256];
+		int depth = 0;
+
+		if (plane_index >= bsp->counts[1] || (root & 0x8000))
+			continue;
+		n0 = old_planes + 4 * plane_index;
+		for (k = 0; k < 3; k++)
+			n1[k] = readf(bsp->arrays[1] + 16 * plane_index + 4 * k);
+		d1 = readf(bsp->arrays[1] + 16 * plane_index + 12);
+		axis0 = fabsf(n0[2]) >= fabsf(n0[1]) && fabsf(n0[2]) >= fabsf(n0[0]) ? 2 : fabsf(n0[1]) >= fabsf(n0[0]) ? 1 : 0;
+		sign0 = (n0[axis0] > 0.0f) != ((designator & 0x8000) != 0);
+		axis1 = fabsf(n1[2]) >= fabsf(n1[1]) && fabsf(n1[2]) >= fabsf(n1[0]) ? 2 : fabsf(n1[1]) >= fabsf(n1[0]) ? 1 : 0;
+		sign1 = (n1[axis1] > 0.0f) != ((designator & 0x8000) != 0);
+		if (fabsf(n1[axis1]) < 1e-6f)
+			continue;
+		stack[depth++] = root;
+		while (depth > 0)
+		{
+			unsigned short node = stack[--depth];
+			unsigned char *n2;
+			unsigned short children[2];
+			float q[3] = { 0.0f, 0.0f, 0.0f }, r[3], e, a, b, c, length;
+			int c2;
+
+			if ((node & 0x8000) || node >= bsp->counts[4])
+				continue;
+			if (done[node])
+			{
+				if (done[node] != (unsigned char)(1 + (i & 0x7F)))
+					(*shared)++;
+				continue;
+			}
+			done[node] = (unsigned char)(1 + (i & 0x7F));
+			n2 = bsp->arrays[4] + 16 * node;
+			/* (the line a u + b v = c: the plane q.x = c, q a at u's axis and b at v's) */
+			q[mappings[axis0][sign0][0]] = readf(n2);
+			q[mappings[axis0][sign0][1]] = readf(n2 + 4);
+			for (j = 0; j < 3; j++)
+				r[j] = T[j][0] * q[0] + T[j][1] * q[1] + T[j][2] * q[2];
+			e = readf(n2 + 8) + r[0] * offset[0] + r[1] * offset[1] + r[2] * offset[2];
+			/* (on the turned plane n1.v = d1: v[axis1] solved and put in) */
+			a = r[mappings[axis1][sign1][0]] - r[axis1] * n1[mappings[axis1][sign1][0]] / n1[axis1];
+			b = r[mappings[axis1][sign1][1]] - r[axis1] * n1[mappings[axis1][sign1][1]] / n1[axis1];
+			c = e - r[axis1] * d1 / n1[axis1];
+			length = sqrtf(a * a + b * b);
+			if (length > 1e-6f)
+			{
+				a /= length;
+				b /= length;
+				c /= length;
+			}
+			writef(n2, a);
+			writef(n2 + 4, b);
+			writef(n2 + 8, c);
+			children[0] = (unsigned short)read16(n2 + 12);
+			children[1] = (unsigned short)read16(n2 + 14);
+			for (c2 = 0; c2 < 2; c2++)
+			{
+				if (!(children[c2] & 0x8000) && depth < 256)
+					stack[depth++] = children[c2];
+			}
+		}
+	}
+	free(old_planes);
+	free(done);
+	return TRUE;
+}
+
+static boolean prop_collision_turned_wanted;
+
 H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, long collision_tag, long model)
 {
 	static short const mappings[3][2][2] = { { { 2, 1 }, { 1, 2 } }, { { 0, 2 }, { 2, 0 } }, { { 1, 0 }, { 0, 1 } } };
@@ -11611,7 +11768,8 @@ H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, long
 	struct h3_cache_tag c, m;
 	long region_count, r, node_count = 0, best_surfaces = 0, considered = 0;
 	unsigned long regions, nodes = 0, best = 0;
-	float best_offset[3] = { 0.0f, 0.0f, 0.0f };
+	float best_offset[3] = { 0.0f, 0.0f, 0.0f }, best_turn[3][3];
+	boolean best_turned = FALSE;
 	int k;
 
 	if (!h3_cache_tag_get(cache, collision_tag, &c) || !h3_cache_block(cache, c.address + 0x20, 0x10, &region_count, &regions))
@@ -11633,7 +11791,7 @@ H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, long
 			unsigned long base = bsps + 0x64 * b;
 			short node = h3_cache_read16(cache, base);
 			long surfaces = (long)h3_cache_read32(cache, base + 4 + 12 * 5);
-			float offset[3] = { 0.0f, 0.0f, 0.0f };
+			float offset[3] = { 0.0f, 0.0f, 0.0f }, turn[3][3] = { { 1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f } };
 			boolean turned = FALSE;
 
 			considered++;
@@ -11655,12 +11813,24 @@ H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, long
 				offset[0] = f[0] * q[0] + f[1] * q[1] + f[2] * q[2];
 				offset[1] = l[0] * q[0] + l[1] * q[1] + l[2] * q[2];
 				offset[2] = u[0] * q[0] + u[1] * q[1] + u[2] * q[2];
+				for (k = 0; k < 3; k++)
+				{
+					turn[0][k] = f[k];
+					turn[1][k] = l[k];
+					turn[2][k] = u[k];
+				}
 			}
-			if (turned || surfaces <= best_surfaces)
+			if (prop_collision_turned_wanted && getenv("HALO_H3_GIANT_LOG"))
+				platform_log("h3 level: %s: collision region %ld BSP %ld: node %d, %ld surfaces, turned %d (f %.2f %.2f %.2f l %.2f %.2f %.2f u %.2f %.2f %.2f)",
+					prop->name, r, b, (int)node, surfaces, (int)turned, turn[0][0], turn[0][1], turn[0][2], turn[1][0], turn[1][1], turn[1][2],
+					turn[2][0], turn[2][1], turn[2][2]);
+			if ((turned && !prop_collision_turned_wanted) || surfaces <= best_surfaces)
 				continue;
 			best_surfaces = surfaces;
 			best = base;
+			best_turned = turned;
 			memcpy(best_offset, offset, sizeof(best_offset));
+			memcpy(best_turn, turn, sizeof(best_turn));
 		}
 	}
 	prop->collision_bsps_left_out = considered - (best ? 1 : 0);
@@ -11674,23 +11844,36 @@ H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, long
 
 		if (!h3_cache_block(cache, best + 4 + 12 * k, h3_collision_sizes[k], &count, &elements))
 			count = 0;
-		data = count ? h3_cache_at(cache, elements, (unsigned long)count * h3_collision_sizes[k]) : NULL;
-		if (count && !data)
-		{
-			collision_free(&prop->collision);
-			return;
-		}
+		/* (round 5: read straight into its array - h3_cache_at gives 64 KB
+		at most, and the Scarab's hull's arrays are more) */
+		data = NULL;
 		prop->collision.counts[k] = count;
 		prop->collision.arrays[k] = count ? malloc((unsigned long)count * h3_collision_sizes[k]) : NULL;
-		if (count && !prop->collision.arrays[k])
+		if (count && (!prop->collision.arrays[k] ||
+			!h3_cache_read(cache, elements, (unsigned long)count * h3_collision_sizes[k], prop->collision.arrays[k])))
 		{
+			if (prop_collision_turned_wanted)
+				platform_log("h3 level: %s: its collision BSP's array %d (%ld of %lu bytes) cannot be read", prop->name, k, count,
+					h3_collision_sizes[k]);
 			collision_free(&prop->collision);
 			return;
 		}
-		if (count)
-			memcpy(prop->collision.arrays[k], data, (unsigned long)count * h3_collision_sizes[k]);
+		(void)data;
 	}
-	if (best_offset[0] != 0.0f || best_offset[1] != 0.0f || best_offset[2] != 0.0f)
+	if (best_turned)
+	{
+		long shared = 0;
+
+		if (!collision_turn(&prop->collision, (float const (*)[3])best_turn, best_offset, &shared))
+		{
+			platform_log("h3 level: %s: its biggest collision BSP's node is a mirror: none", prop->name);
+			collision_free(&prop->collision);
+			return;
+		}
+		platform_log("h3 level: %s: its biggest collision BSP (%ld surfaces) is on a turned node: turned into the model's space (%ld 2D nodes shared)",
+			prop->name, best_surfaces, shared);
+	}
+	else if (best_offset[0] != 0.0f || best_offset[1] != 0.0f || best_offset[2] != 0.0f)
 	{
 		struct collision_bsp *bsp = &prop->collision;
 		unsigned char *done = calloc(bsp->counts[4] + 1, 1);
@@ -12042,7 +12225,13 @@ H3_ALIGN static void props_find(struct build *build)
 				biggest unturned BSP: a deck the player can stand on, shots stop
 				at it. HALO_H3_GIANT_COLLISION=0: none, as before) */
 				if (!(getenv("HALO_H3_GIANT_COLLISION") && !atoi(getenv("HALO_H3_GIANT_COLLISION"))))
+				{
+					/* (round 5: a turned node's BSP too, turned - the Scarab's are
+					all on turned nodes. HALO_H3_GIANT_TURNED=0: unturned ones only) */
+					prop_collision_turned_wanted = !(getenv("HALO_H3_GIANT_TURNED") && !atoi(getenv("HALO_H3_GIANT_TURNED")));
 					prop_collision(build, prop, h3_cache_reference(cache, h.address + 0x10), model);
+					prop_collision_turned_wanted = FALSE;
+				}
 				prop_shaders_ask(build, model);
 				platform_log("h3 level: giant %s (character %ld) made a scenery kind for the scripts (collision: %ld surfaces)", prop->name, i,
 					prop->collision.counts[5]);
@@ -14443,7 +14632,7 @@ H3_ALIGN static boolean level_gather(struct build *build)
 				}
 #endif
 				if (h3_frame_enabled())
-					build->sky_exposure = exp2f(f->exposure_minimum) * env_float("HALO_H3_SKY_BAKE", 0.5f);
+					build->sky_exposure = exp2f(f->exposure_minimum) * env_float("HALO_H3_SKY_BAKE", h3_odst ? 0.5f : 0.25f);
 				platform_log("h3 level: camera fx: exposure flags %x, %.2f stops (%.2f..%.2f, change %.3f, blend %.3f, delay %.3f), sensitivity %.2f, anti-bloom %.2f; bloom point %.2f, inherent %.2f, intensity %.2f, small %.2f %.2f %.2f, medium %.2f %.2f %.2f, large %.2f %.2f %.2f",
 					f->exposure_flags, f->exposure_stops, f->exposure_minimum, f->exposure_maximum, f->exposure_maximum_change, f->exposure_blend_speed,
 					f->exposure_delay, f->sensitivity, f->anti_bloom, f->bloom_point, f->bloom_inherent, f->bloom_intensity,
@@ -17941,6 +18130,7 @@ part_things_done:
 		frame_atmospheres_write(build, f);
 		f->bake_exposure = build->exposure > 0.0f ? build->exposure : 1.0f;
 		f->sky_bake_exposure = sky_exposure_of(build);
+		f->sky_light = build->sky_light;
 	}
 	free(build->sky_dome_image);
 	build->sky_dome_image = NULL;

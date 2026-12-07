@@ -70,6 +70,17 @@ void h3_campaign_spare_squad(
 	float const (*positions)[4],
 	short const *variants);
 
+/* (the level's make, round 5) a squad made with an encounter of its own:
+its places kept as well, so that its encounter can be lent to a spare
+while the squad is not in play and given back (as a spare's) when the
+scripts place it - encounters shared by the level's sections */
+void h3_campaign_squad_places(
+	long h3_squad,
+	short team,
+	long count,
+	float const (*positions)[4],
+	short const *variants);
+
 /* (the level's make) nothing gathered, no squads: a level that is not a
 mission's */
 void h3_campaign_clear(void);

@@ -68,6 +68,7 @@ struct h3sv_location
 	short script;                   /* its placement (command) script, NONE none */
 	float position[3], facing;
 	char name[32];
+	boolean alone;                  /* (round 5: past its fire team's count - made when the scripts place it by name, not with its squad) */
 };
 
 /* a vehicle made for a squad (or a named object) */
@@ -90,7 +91,85 @@ struct h3sv_vehicle
 	long made_tick;                 /* (round 4: its crew - its squad's actors made with it - seated in its first few seconds) */
 	boolean crewed;
 	short gun_burst;
+	/* (round 5: a vignette's own path - its animation's root node, relative
+	to the anchor flag -: the path's index + 1, 0 none; its start tick, the
+	anchor, whether it loops) */
+	short path_plus;
+	boolean path_loop;
+	long path_since;
+	float anchor[4];
+	/* (round 5: a dropship's pilot - its squad's actor made at its starting
+	location -: held in its driver's seat; 0 none) */
+	boolean piloted;
+	long pilot_actor, pilot_unit;
 };
+
+/* (round 5) a vignette animation's root path - custom_animation_relative's
+graph and animation: each frame the root node's place in the anchor's frame
+(x y z, the quaternion x y z w) */
+#include "h2_animation.h"
+#include "h3_animation.h"
+
+enum
+{
+	H3SV_MAXIMUM_PATHS = 48,
+	H3SV_VIGNETTE_LOOP = 0x100000,  /* (a vignette step's flag: custom_animation_relative_loop) */
+	H3SV_MAXIMUM_PATH_FRAMES = 6000,
+};
+
+struct h3sv_path
+{
+	char graph[160];
+	char animation[64];
+	char root[32];                  /* (the graph's root node's name: the model's node of that name is where the path's places are of) */
+	long frames;
+	float (*frame)[7];
+};
+
+static struct
+{
+	struct h3sv_path list[H3SV_MAXIMUM_PATHS];
+	long count, read;
+} h3sv_paths;
+
+/* (round 5) a dropship kind's model, read from its vehicle tag: its render
+model's nodes (name, default place, parent) and its driver's seat's marker
+in the model's frame - where its pilot sits */
+enum
+{
+	H3SV_MAXIMUM_MODELS = 8,
+	H3SV_MAXIMUM_MODEL_NODES = 64,
+};
+
+struct h3sv_model
+{
+	short palette;
+	long node_count;
+	char names[H3SV_MAXIMUM_MODEL_NODES][32];
+	float translation[H3SV_MAXIMUM_MODEL_NODES][3];
+	float rotation[H3SV_MAXIMUM_MODEL_NODES][4];
+	short parent[H3SV_MAXIMUM_MODEL_NODES];
+	boolean pilot_known;
+	float pilot[3];                 /* (the driver's seat marker, in the model's frame) */
+	char pilot_seat[32], pilot_marker[32];
+};
+
+static struct
+{
+	struct h3sv_model list[H3SV_MAXIMUM_MODELS];
+	long count;
+} h3sv_models;
+
+static long vehicle_vignette_time(long vehicle);
+struct h3sv_vehicle;
+static void dropship_pilot_release(struct h3sv_vehicle *v);
+
+/* (round 5: the actors made braindead here - dropships' pilots and riders -, a level's) */
+static struct
+{
+	long actors[128];
+	long count;
+} h3sv_braindead;
 
 static struct
 {
@@ -130,6 +209,13 @@ static struct
 
 static void vehicles_clear(void)
 {
+	long i;
+
+	for (i = 0; i < h3sv_paths.count; i++)
+		free(h3sv_paths.list[i].frame);
+	memset(&h3sv_paths, 0, sizeof(h3sv_paths));
+	memset(&h3sv_braindead, 0, sizeof(h3sv_braindead));
+	memset(&h3sv_models, 0, sizeof(h3sv_models));
 	free(h3sv.locations);
 	free(h3sv.sets);
 	free(h3sv.points);
@@ -173,6 +259,333 @@ static long script_named(char const *name)
 	{
 		if (!strcmp(h3s.scripts[i].name, name))
 			return i;
+	}
+	return NONE;
+}
+
+/* (round 5) quaternions (x y z w): a x b (b first), and q v q^-1 */
+static void h3sv_quaternion_multiply(float const *a, float const *b, float *out)
+{
+	float x = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
+	float y = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];
+	float z = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3];
+	float w = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
+
+	out[0] = x, out[1] = y, out[2] = z, out[3] = w;
+}
+
+static void h3sv_quaternion_rotate(float const *q, float const *v, float *out)
+{
+	float t[3], x, y, z;
+
+	t[0] = 2.0f * (q[1] * v[2] - q[2] * v[1]);
+	t[1] = 2.0f * (q[2] * v[0] - q[0] * v[2]);
+	t[2] = 2.0f * (q[0] * v[1] - q[1] * v[0]);
+	x = v[0] + q[3] * t[0] + q[1] * t[2] - q[2] * t[1];
+	y = v[1] + q[3] * t[1] + q[2] * t[0] - q[0] * t[2];
+	z = v[2] + q[3] * t[2] + q[0] * t[1] - q[1] * t[0];
+	out[0] = x, out[1] = y, out[2] = z;
+}
+
+/* (round 5) a dropship kind's model read (its vehicle tag: the model 0x34;
+the model's render model 0; the render model's nodes 0x30 - 0x60 each: the
+name, its parent 4, its default translation 0xC and rotation 0x18 - and
+marker groups 0x3C - 0x10 each: the name, its markers 4, 0x24 each: the node
+2, the translation 4 -; the unit's seats 0x258, 0xD4 each: its label 4, its
+marker 8. Assembly's Halo3MCC plugins' offsets, as h3_vehicles.c reads them) */
+static void dropship_model_read(struct h3_cache *cache, short palette)
+{
+	long vehicle = h3_cache_find_tag(cache, 'vehi', h3sv.palette[palette]), model, render, count = 0, i, seat_count = 0;
+	unsigned long nodes = 0, groups = 0, seats = 0;
+	struct h3_cache_tag t;
+	struct h3sv_model *m;
+	float world[H3SV_MAXIMUM_MODEL_NODES][7];
+
+	if (h3sv_models.count >= H3SV_MAXIMUM_MODELS || vehicle == NONE || !h3_cache_tag_get(cache, vehicle, &t) || !t.address ||
+		(model = h3_cache_reference(cache, t.address + 0x34)) == NONE || !h3_cache_tag_get(cache, model, &t) || !t.address ||
+		(render = h3_cache_reference(cache, t.address)) == NONE || !h3_cache_tag_get(cache, render, &t) || !t.address ||
+		!h3_cache_block(cache, t.address + 0x30, 0x60, &count, &nodes) || count < 1)
+	{
+		platform_log("h3 campaign: dropships: the %s's model cannot be read", vehicle_short_name(palette));
+		return;
+	}
+	m = &h3sv_models.list[h3sv_models.count++];
+	memset(m, 0, sizeof(*m));
+	m->palette = palette;
+	m->node_count = count < H3SV_MAXIMUM_MODEL_NODES ? count : H3SV_MAXIMUM_MODEL_NODES;
+	for (i = 0; i < m->node_count; i++)
+	{
+		unsigned long node = nodes + 0x60 * (unsigned long)i;
+		char const *name = h3_cache_string(cache, h3_cache_read32(cache, node));
+		int c;
+
+		snprintf(m->names[i], sizeof(m->names[i]), "%s", name ? name : "");
+		m->parent[i] = h3_cache_read16(cache, node + 4);
+		for (c = 0; c < 3; c++)
+			m->translation[i][c] = h3_cache_readf(cache, node + 0xC + 4 * (unsigned long)c);
+		for (c = 0; c < 4; c++)
+			m->rotation[i][c] = h3_cache_readf(cache, node + 0x18 + 4 * (unsigned long)c);
+		/* (each node in the model's frame: its parent's (earlier) and its own) */
+		if (m->parent[i] >= 0 && m->parent[i] < i)
+		{
+			float const *p = world[m->parent[i]];
+			float moved[3];
+
+			h3sv_quaternion_rotate(p + 3, m->translation[i], moved);
+			world[i][0] = p[0] + moved[0], world[i][1] = p[1] + moved[1], world[i][2] = p[2] + moved[2];
+			h3sv_quaternion_multiply(p + 3, m->rotation[i], world[i] + 3);
+		}
+		else
+		{
+			memcpy(world[i], m->translation[i], 3 * sizeof(float));
+			memcpy(world[i] + 3, m->rotation[i], 4 * sizeof(float));
+		}
+	}
+	/* (its driver's seat: a label ending _d, else one with "driver"; its marker) */
+	h3_cache_tag_get(cache, vehicle, &t);
+	if (h3_cache_block(cache, t.address + 0x258, 0xD4, &seat_count, &seats))
+	{
+		for (i = 0; i < seat_count && !m->pilot_seat[0]; i++)
+		{
+			char const *label = h3_cache_string(cache, h3_cache_read32(cache, seats + 0xD4 * (unsigned long)i + 4));
+			char const *marker = h3_cache_string(cache, h3_cache_read32(cache, seats + 0xD4 * (unsigned long)i + 8));
+			size_t length = label ? strlen(label) : 0;
+
+			if (length > 2 && (!strcmp(label + length - 2, "_d") || strstr(label, "driver")))
+			{
+				snprintf(m->pilot_seat, sizeof(m->pilot_seat), "%s", label);
+				snprintf(m->pilot_marker, sizeof(m->pilot_marker), "%s", marker ? marker : "");
+			}
+		}
+	}
+	h3_cache_tag_get(cache, render, &t);
+	if (m->pilot_marker[0] && h3_cache_block(cache, t.address + 0x3C, 0x10, &count, &groups))
+	{
+		for (i = 0; i < count && !m->pilot_known; i++)
+		{
+			char const *name = h3_cache_string(cache, h3_cache_read32(cache, groups + 0x10 * (unsigned long)i));
+			long marker_count = 0;
+			unsigned long markers = 0;
+
+			if (!name || strcmp(name, m->pilot_marker) || !h3_cache_block(cache, groups + 0x10 * (unsigned long)i + 4, 0x24, &marker_count, &markers) ||
+				marker_count < 1)
+			{
+				continue;
+			}
+			{
+				unsigned char const *head = h3_cache_at(cache, markers, 4);
+				long node = head ? head[2] : 0;
+				float local[3], moved[3];
+				int c;
+
+				for (c = 0; c < 3; c++)
+					local[c] = h3_cache_readf(cache, markers + 4 + 4 * (unsigned long)c);
+				if (node < 0 || node >= m->node_count)
+					node = 0;
+				h3sv_quaternion_rotate(world[node] + 3, local, moved);
+				for (c = 0; c < 3; c++)
+					m->pilot[c] = world[node][c] + moved[c];
+				m->pilot_known = TRUE;
+				platform_log("h3 campaign: dropships: the %s's pilot: seat %s, marker %s on node %s (%.2f %.2f %.2f + %.2f %.2f %.2f) at %.2f %.2f %.2f",
+					vehicle_short_name(palette), m->pilot_seat, m->pilot_marker, m->names[node], world[node][0], world[node][1], world[node][2],
+					local[0], local[1], local[2], m->pilot[0], m->pilot[1], m->pilot[2]);
+			}
+		}
+	}
+	if (!m->pilot_known && getenv("HALO_H3_SEAT_LOG") && h3_cache_block(cache, t.address + 0x3C, 0x10, &count, &groups))
+	{
+		char list[1024];
+		size_t at = 0;
+
+		list[0] = 0;
+		for (i = 0; i < count && at + 40 < sizeof(list); i++)
+		{
+			char const *name = h3_cache_string(cache, h3_cache_read32(cache, groups + 0x10 * (unsigned long)i));
+
+			at += (size_t)snprintf(list + at, sizeof(list) - at, "%s ", name ? name : "?");
+		}
+		platform_log("h3 campaign: dropships: the %s's markers: %s", vehicle_short_name(palette), list);
+	}
+	platform_log("h3 campaign: dropships: the %s's model: %ld nodes (root %s at %.2f %.2f %.2f), its driver's seat %s%s", vehicle_short_name(palette),
+		m->node_count, m->names[0], m->translation[0][0], m->translation[0][1], m->translation[0][2], m->pilot_seat[0] ? m->pilot_seat : "none",
+		m->pilot_known ? "" : " (no marker found)");
+}
+
+/* (round 5) a dropship kind's model read, NULL none */
+static struct h3sv_model const *dropship_model(short palette)
+{
+	long i;
+
+	for (i = 0; i < h3sv_models.count; i++)
+	{
+		if (h3sv_models.list[i].palette == palette)
+			return &h3sv_models.list[i];
+	}
+	return NULL;
+}
+
+/* (round 5) an animation's name as the scripts give it: '-' for '_'
+(070's "070vd_pelican_intro-co-op" is the graph's 070vd_pelican_intro_co_op) */
+static boolean vignette_names_alike(char const *a, char const *b)
+{
+	for (; *a && *b; a++, b++)
+	{
+		if (*a != *b && !((*a == '-' || *a == '_') && (*b == '-' || *b == '_')))
+			return FALSE;
+	}
+	return *a == *b;
+}
+
+/* (round 5) a vignette's root path read: the graph's animation of that
+name decoded (Halo 2's codec blocks, h2_animation_blocks_decode), its root
+node's place each frame. FALSE: not read */
+static boolean vignette_path_read(struct h3_cache *cache, struct h3sv_path *path)
+{
+	long tag = h3_cache_find_tag(cache, 'jmad', path->graph), count = 0, node_count = 0, i;
+	unsigned long animations = 0, nodes = 0;
+	struct h3_cache_tag t;
+	struct h2_graph_source source;
+	struct h3_animation_source *opened;
+	struct h2_animation_data data;
+	struct h2_animation_pose *poses = NULL;
+	unsigned char *sets = NULL;
+	char why[128];
+	boolean ok = FALSE;
+
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || !t.address ||
+		!h3_cache_block(cache, t.address + 0x14, 0x20, &node_count, &nodes) || node_count < 1 || node_count > H2_ANIMATION_MAXIMUM_NODES ||
+		!h3_cache_block(cache, t.address + 0x50, 0x88, &count, &animations))
+	{
+		platform_log("h3 campaign: vignette %s: its graph %s cannot be read", path->animation, path->graph);
+		return FALSE;
+	}
+	for (i = 0; i < count; i++)
+	{
+		char const *name = h3_cache_string(cache, h3_cache_read32(cache, animations + 0x88 * (unsigned long)i));
+
+		if (name && vignette_names_alike(name, path->animation))
+			break;
+	}
+	if (i == count)
+	{
+		platform_log("h3 campaign: vignette %s: no such animation in %s (%ld)", path->animation, path->graph, count);
+		return FALSE;
+	}
+	opened = h3_animation_source_open(cache, tag, &source, why, sizeof(why));
+	if (!opened)
+	{
+		platform_log("h3 campaign: vignette %s: %s", path->animation, why);
+		return FALSE;
+	}
+	{
+		unsigned long entry = animations + 0x88 * (unsigned long)i;
+		long frames = (unsigned short)h3_cache_read16(cache, entry + 0x10), f, n;
+		unsigned char const *head = h3_cache_at(cache, entry + 0x10, 4);
+		int frame_info = head ? head[3] : -1;
+
+		if (frames < 1 || frames > H3SV_MAXIMUM_PATH_FRAMES || !source.animation_data(source.context, entry, &data))
+		{
+			platform_log("h3 campaign: vignette %s: its data cannot be read (%ld frames)", path->animation, frames);
+			goto done;
+		}
+		poses = malloc((size_t)frames * (size_t)node_count * sizeof(*poses));
+		sets = calloc((size_t)node_count + 1, 1);
+		path->frame = malloc((size_t)frames * sizeof(*path->frame));
+		if (!poses || !sets || !path->frame)
+			goto done;
+		for (n = 0; n < frames * node_count; n++)
+		{
+			memset(&poses[n], 0, sizeof(poses[n]));
+			poses[n].rotation[3] = 1.0f;
+			poses[n].scale = 1.0f;
+		}
+		if (!h2_animation_blocks_decode(poses, sets, (short)node_count, (short)frames, data.bytes, data.static_size, data.animated_size,
+			data.static_flags, data.animated_flags))
+		{
+			platform_log("h3 campaign: vignette %s: its codec blocks cannot be decoded", path->animation);
+			goto done;
+		}
+		for (f = 0; f < frames; f++)
+		{
+			struct h2_animation_pose const *p = &poses[f * node_count];
+
+			path->frame[f][0] = p->translation[0], path->frame[f][1] = p->translation[1], path->frame[f][2] = p->translation[2];
+			path->frame[f][3] = p->rotation[0], path->frame[f][4] = p->rotation[1], path->frame[f][5] = p->rotation[2];
+			path->frame[f][6] = p->rotation[3];
+		}
+		path->frames = frames;
+		snprintf(path->root, sizeof(path->root), "%s", h3_cache_string(cache, h3_cache_read32(cache, nodes)) ? h3_cache_string(cache, h3_cache_read32(cache, nodes)) : "");
+		ok = TRUE;
+		{
+			float const *a = path->frame[0], *m = path->frame[frames / 2], *z = path->frame[frames - 1];
+
+			platform_log("h3 campaign: vignette %s (%s): %ld frames, %ld nodes (root %s, set %d), frame info %d, movement %lu bytes; root "
+				"%.2f %.2f %.2f q %.3f %.3f %.3f %.3f -> %.2f %.2f %.2f -> %.2f %.2f %.2f q %.3f %.3f %.3f %.3f", path->animation, path->graph,
+				frames, node_count, h3_cache_string(cache, h3_cache_read32(cache, nodes)), (int)sets[0], frame_info, data.movement,
+				a[0], a[1], a[2], a[3], a[4], a[5], a[6], m[0], m[1], m[2], z[0], z[1], z[2], z[3], z[4], z[5], z[6]);
+		}
+	}
+done:
+	free(poses);
+	free(sets);
+	if (!ok)
+	{
+		free(path->frame);
+		path->frame = NULL;
+	}
+	h3_animation_source_close(opened);
+	return ok;
+}
+
+/* (round 5) the vignettes the scripts play on objects -
+custom_animation_relative(_loop): each graph and animation's root path read
+(HALO_H3_VIGNETTE_PATHS=0: none, flown in a line to the anchor as before) */
+static void vignettes_gather(struct h3_cache *cache)
+{
+	long i;
+
+	if (getenv("HALO_H3_VIGNETTE_PATHS") && !atoi(getenv("HALO_H3_VIGNETTE_PATHS")))
+		return;
+	for (i = 0; i < h3s.expression_count && h3sv_paths.count < H3SV_MAXIMUM_PATHS; i++)
+	{
+		unsigned char const *e = h3s.expressions + H3S_EXPRESSION_SIZE * i;
+		unsigned char const *name, *object, *graph, *animation;
+		struct h3sv_path *path;
+		long k;
+
+		if (get16(e) == 0 || !expression_is_group(e) || !(name = expression_at(get32(e + 0x10))) ||
+			(strcmp(expression_text(name), "custom_animation_relative") && strcmp(expression_text(name), "custom_animation_relative_loop")) ||
+			!(object = expression_at(expression_next(name))) || !(graph = expression_at(expression_next(object))) ||
+			!(animation = expression_at(expression_next(graph))))
+		{
+			continue;
+		}
+		for (k = 0; k < h3sv_paths.count; k++)
+		{
+			if (!strcmp(h3sv_paths.list[k].graph, expression_text(graph)) && !strcmp(h3sv_paths.list[k].animation, expression_text(animation)))
+				break;
+		}
+		if (k < h3sv_paths.count)
+			continue;
+		path = &h3sv_paths.list[h3sv_paths.count++];
+		memset(path, 0, sizeof(*path));
+		snprintf(path->graph, sizeof(path->graph), "%s", expression_text(graph));
+		snprintf(path->animation, sizeof(path->animation), "%s", expression_text(animation));
+		h3sv_paths.read += vignette_path_read(cache, path);
+	}
+	if (h3sv_paths.count)
+		platform_log("h3 campaign: vignettes: %ld paths of %ld read", h3sv_paths.read, h3sv_paths.count);
+}
+
+/* (round 5) a vignette's path by its graph and animation: its index, NONE */
+static long vignette_path_find(char const *graph, char const *animation)
+{
+	long k;
+
+	for (k = 0; k < h3sv_paths.count; k++)
+	{
+		if (h3sv_paths.list[k].frame && !strcmp(h3sv_paths.list[k].graph, graph) && !strcmp(h3sv_paths.list[k].animation, animation))
+			return k;
 	}
 	return NONE;
 }
@@ -285,7 +698,28 @@ static void vehicles_gather(struct h3_cache *cache, unsigned long scenario)
 					if (!l)
 						continue;
 					palette = (short)get16(l + 0x30);
-					if (palette == NONE && (own || n > 0))
+					/* (round 5: a dropship's fire team - 100's
+					cell_c_elite_phantoms: driver01 and driver02, each its own
+					Phantom, the scripts place one at a time -: each location
+					its own dropship, but a passenger's, a gunner's, cargo's
+					(seat type 1, 2, 4, 5). Placed as a squad, the fire team's
+					count of them. HALO_H3_DROPSHIP_LOCATIONS=0: its first
+					alone, as before) */
+					if (palette == NONE && !own && n > 0 && cell_vehicle >= 0 && cell_vehicle < h3sv.palette_count &&
+						vehicle_is_dropship(cell_vehicle) && cell_vehicle < H3SV_GIANT_FIRST &&
+						!(getenv("HALO_H3_DROPSHIP_LOCATIONS") && !atoi(getenv("HALO_H3_DROPSHIP_LOCATIONS"))))
+					{
+						short seat_type = (short)get16(l + 0x32);
+						short wanted = h3_cache_read16(cache, cell + 4);
+
+						if (seat_type == 1 || seat_type == 2 || seat_type == 4 || seat_type == 5)
+							continue;
+						o = &h3sv.locations[h3sv.location_count];
+						memset(o, 0, sizeof(*o));
+						o->alone = wanted > 0 && n >= wanted;
+						palette = cell_vehicle;
+					}
+					else if (palette == NONE && (own || n > 0))
 						continue;
 					if (palette == NONE)
 						palette = cell_vehicle;
@@ -355,6 +789,12 @@ static void vehicles_gather(struct h3_cache *cache, unsigned long scenario)
 		platform_log("h3 campaign: vehicles: %ld kinds in the palette, %ld squads' starting locations ride one (%ld dropships, %ld with a command script), "
 			"%ld point sets (%ld points)", h3sv.palette_count, h3sv.location_count, dropships, scripted, h3sv.set_count, h3sv.point_count);
 	}
+	for (i = 0; i < h3sv.palette_count; i++)
+	{
+		if (vehicle_is_dropship((short)i))
+			dropship_model_read(cache, (short)i);
+	}
+	vignettes_gather(cache);
 }
 
 /* a point of a point set by its text ("garage_ph1/p0"): its index, NONE */
@@ -511,6 +951,7 @@ static void vehicle_remove(long i, char const *who)
 	if (v->dropship && v->leaving_since == NONE && vehicle_there(v) && !(getenv("HALO_H3_DROPSHIP_LEAVE") && !atoi(getenv("HALO_H3_DROPSHIP_LEAVE"))))
 	{
 		v->leaving_since = h3s.clock;
+		v->path_plus = 0;
 		v->target[0] = v->position[0] + 80.0f * (float)cos(v->facing);
 		v->target[1] = v->position[1] + 80.0f * (float)sin(v->facing);
 		v->target[2] = v->position[2] + 40.0f;
@@ -531,24 +972,32 @@ static void vehicle_remove(long i, char const *who)
 			unit_scripting_exit_vehicle(unit);
 		object_delete(v->object);
 	}
+	dropship_pilot_release(v);
 	v->live = FALSE;
 	run_event("vehicle", "%s: the %s taken away", who, vehicle_short_name(v->palette));
 }
+
+/* (round 5: ai_place of one starting location - sq/driver02 -: that
+location's vehicle alone, where it has one; NONE: the squad's) */
+static long vehicles_place_only = NONE;
 
 /* a squad placed: its vehicles made, their command scripts started */
 static void vehicles_place(long squad, char const *who)
 {
 	long i, k;
+	boolean only = FALSE;
 
 	if (!h3sv.on)
 		return;
+	for (i = 0; i < h3sv.location_count && vehicles_place_only != NONE && !only; i++)
+		only = h3sv.locations[i].squad == squad && h3sv.locations[i].location == vehicles_place_only;
 	for (i = 0; i < h3sv.location_count; i++)
 	{
 		struct h3sv_location const *l = &h3sv.locations[i];
 		long made;
 		boolean have = FALSE;
 
-		if (l->squad != squad)
+		if (l->squad != squad || (only ? l->location != vehicles_place_only : l->alone))
 			continue;
 		for (k = 0; k < h3sv.vehicle_count && !have; k++)
 			have = h3sv.vehicles[k].live && h3sv.vehicles[k].squad == squad && h3sv.vehicles[k].location == l->location;
@@ -573,6 +1022,36 @@ static void vehicles_place(long squad, char const *who)
 			run_event("vehicle", "%s's command script %s runs", h3s.squads[squad].name, s->name);
 		}
 	}
+}
+
+/* (round 5) ai_place of an AI value: a starting location's (sq/driver02)
+vehicle alone (HALO_H3_DROPSHIP_LOCATIONS=0: the squad's, as before) */
+static void vehicles_place_ai(long squad, unsigned long ai, char const *who)
+{
+	vehicles_place_only = (ai >> 29) == 4 && !(getenv("HALO_H3_DROPSHIP_LOCATIONS") && !atoi(getenv("HALO_H3_DROPSHIP_LOCATIONS"))) ?
+		(long)(ai & 0xFFFF) : NONE;
+	vehicles_place(squad, who);
+	vehicles_place_only = NONE;
+}
+
+static boolean vehicle_of_ai(unsigned long ai, float *value);
+
+/* (round 5) cs_run_command_script's vehicle: a starting location's
+(sq/driver02) where it has one made, else the squad's first; NONE */
+static long vehicle_for_command(unsigned long ai, long squad)
+{
+	long i;
+	float handle;
+
+	if ((ai >> 29) == 4 && ((ai >> 16) & 0x1FFF) == (unsigned long)squad && vehicle_of_ai(ai, &handle) &&
+		!(getenv("HALO_H3_DROPSHIP_LOCATIONS") && !atoi(getenv("HALO_H3_DROPSHIP_LOCATIONS"))))
+		return (long)handle - H3SV_HANDLE;
+	for (i = 0; i < h3sv.vehicle_count; i++)
+	{
+		if (h3sv.vehicles[i].live && h3sv.vehicles[i].squad == squad)
+			return i;
+	}
+	return NONE;
 }
 
 static void vehicles_remove_squad(long squad, char const *who)
@@ -879,6 +1358,7 @@ static void vehicle_unload(long vehicle, char const *seat, char const *who)
 			ai_scripting_place((long)s->encounter);
 			s->placed = TRUE;
 			s->created = TRUE;
+			s->placed_clock = h3s.clock;
 			s->spawned = ai_scripting_living_count((long)s->encounter);
 		}
 		/* (its actors on the ground under the dropship, in a ring) */
@@ -972,6 +1452,11 @@ static boolean vehicle_fly(struct h3s_script *thread, long point, float toleranc
 	/* (one sent off - it climbs away - is not flown by its script again) */
 	if (!v->live || (!v->dropship && !v->flown) || v->leaving_since != NONE)
 		return TRUE;
+	/* (round 5: a vignette's path playing - not a loop -: the script's flight waits for its end; a loop: ended by it) */
+	if (v->path_plus && !v->path_loop)
+		return FALSE;
+	if (v->path_plus)
+		v->path_plus = 0, v->flying = v->vignette = FALSE;
 	if (!v->flying || memcmp(v->target, h3sv.points[point].position, sizeof(v->target)))
 	{
 		memcpy(v->target, h3sv.points[point].position, sizeof(v->target));
@@ -997,38 +1482,123 @@ static boolean vehicle_fly(struct h3s_script *thread, long point, float toleranc
 	return FALSE;
 }
 
+/* (round 5) a vehicle's place on its vignette's path at a frame: the
+path's root node in the anchor's frame, the object's origin under it by the
+model's root node's default place (the dropship's "hull" 1.4 up) */
+static void vehicle_path_place(struct h3sv_vehicle const *v, long frame, float *position, float *forward, float *up)
+{
+	struct h3sv_path const *path = &h3sv_paths.list[v->path_plus - 1];
+	struct h3sv_model const *model = dropship_model(v->palette);
+	float const *f = path->frame[frame < 0 ? 0 : frame >= path->frames ? path->frames - 1 : frame];
+	float anchor[4] = { 0.0f, 0.0f, (float)sin(v->anchor[3] * 0.5f), (float)cos(v->anchor[3] * 0.5f) };
+	float root[4], moved[3], rest_t[3] = { 0.0f, 0.0f, 0.0f }, rest_q[4] = { 0.0f, 0.0f, 0.0f, 1.0f }, object[4], back[3];
+	static float const x[3] = { 1.0f, 0.0f, 0.0f }, z[3] = { 0.0f, 0.0f, 1.0f };
+	long n;
+
+	for (n = 0; model && n < model->node_count; n++)
+	{
+		if (!strcmp(model->names[n], path->root))
+		{
+			memcpy(rest_t, model->translation[n], sizeof(rest_t));
+			/* (its rest turned the other way: the object's turn is the root's less its own) */
+			rest_q[0] = -model->rotation[n][0], rest_q[1] = -model->rotation[n][1], rest_q[2] = -model->rotation[n][2];
+			rest_q[3] = model->rotation[n][3];
+			break;
+		}
+	}
+	/* (the root in the world: the anchor's turn and place; the object's turn
+	the root's less its rest, its origin back from the root by the rest) */
+	h3sv_quaternion_rotate(anchor, f, moved);
+	h3sv_quaternion_multiply(anchor, f + 3, root);
+	h3sv_quaternion_multiply(root, rest_q, object);
+	h3sv_quaternion_rotate(object, rest_t, back);
+	for (n = 0; n < 3; n++)
+		position[n] = v->anchor[n] + moved[n] - back[n];
+	h3sv_quaternion_rotate(object, x, forward);
+	h3sv_quaternion_rotate(object, z, up);
+}
+
+/* (round 5) a vehicle's vignette's ticks left (unit_get_custom_animation_time): 0 none or a loop */
+static long vehicle_vignette_time(long vehicle)
+{
+	struct h3sv_vehicle const *v;
+	long left;
+
+	if (vehicle == NONE || vehicle < 0 || vehicle >= h3sv.vehicle_count)
+		return 0;
+	v = &h3sv.vehicles[vehicle];
+	if (!v->live || !v->path_plus || v->path_loop)
+		return 0;
+	left = h3sv_paths.list[v->path_plus - 1].frames - (h3s.clock - v->path_since);
+	return left > 0 ? left : 0;
+}
+
 /* (round 4) a vignette a vehicle plays - custom_animation_relative: 070's
 landing Pelicans, their landing animation's root moving them from where
 they are to the anchor (a cutscene flag) -: a dropship or a flown aircraft
-flown there in a line at its speed (the animation's own path is not read),
-the scripts' unit_is_playing_custom_animation true on its way.
-HALO_H3_VIGNETTES=0: none (they stay where they are, as before) */
+flown there in a line at its speed, the scripts'
+unit_is_playing_custom_animation true on its way.
+(round 5) Where the animation's own root path was read (vignettes_gather):
+the vehicle follows it, frame by frame, relative to the anchor - its turns,
+its banking, its landing -, unit_is_playing_custom_animation true until its
+last frame; custom_animation_relative_loop (flag | H3SV_VIGNETTE_LOOP) plays
+its loop over and over (the Pelican's idle at the LZ) until another order
+moves it. HALO_H3_VIGNETTES=0: none (they stay where they are, as before);
+HALO_H3_VIGNETTE_PATHS=0: the line, as round 4 */
 static void vehicle_vignette(unsigned long datum, long flag, struct h3s_script const *thread)
 {
-	long vehicle = vehicle_of_expression(datum, thread);
+	long vehicle = vehicle_of_expression(datum, thread), path = NONE;
+	boolean loop = (flag & H3SV_VIGNETTE_LOOP) != 0;
 	struct h3sv_vehicle *v;
+	char const *name = "";
 
+	flag &= ~(long)H3SV_VIGNETTE_LOOP;
 	if (vehicle == NONE || flag < 0 || flag >= h3s.flag_count)
 		return;
 	v = &h3sv.vehicles[vehicle];
 	if (!v->live || (!v->dropship && !v->flown) || v->leaving_since != NONE)
 		return;
-	v->target[0] = h3s.flags[flag][0], v->target[1] = h3s.flags[flag][1], v->target[2] = h3s.flags[flag][2];
-	/* (an exit, a take-off - 070's cs_lz_pelican_0_exits plays
-	070vd_pelican_exit on the same anchor -: away from the anchor, up and
-	ahead along its facing, not back to it) */
 	{
 		unsigned char const *object = expression_at(datum);
 		unsigned char const *graph = object ? expression_at(expression_next(object)) : NULL;
 		unsigned char const *animation = graph ? expression_at(expression_next(graph)) : NULL;
-		char const *name = animation ? expression_text(animation) : "";
 
-		if (strstr(name, "exit") || strstr(name, "leave") || strstr(name, "takeoff") || strstr(name, "depart") || strstr(name, "_out"))
-		{
-			v->target[0] = v->position[0] + 150.0f * (float)cos(v->facing);
-			v->target[1] = v->position[1] + 150.0f * (float)sin(v->facing);
-			v->target[2] = v->position[2] + 40.0f;
-		}
+		name = animation ? expression_text(animation) : "";
+		if (graph && animation)
+			path = vignette_path_find(expression_text(graph), name);
+	}
+	if (path != NONE)
+	{
+		float position[3], forward[3], up[3];
+
+		v->path_plus = (short)(path + 1);
+		v->path_loop = loop;
+		v->path_since = h3s.clock;
+		v->anchor[0] = h3s.flags[flag][0], v->anchor[1] = h3s.flags[flag][1], v->anchor[2] = h3s.flags[flag][2];
+		v->anchor[3] = h3s.flags[flag][3];
+		v->flying = TRUE;
+		v->vignette = TRUE;
+		v->fly_since = h3s.clock;
+		h3sv.vignettes++;
+		vehicle_path_place(v, 0, position, forward, up);
+		run_event("vehicle", "%s: the %s plays its vignette %s%s: its own path, %ld frames, from %.1f %.1f %.1f (anchor flag %ld at %.1f %.1f %.1f; it was at "
+			"%.1f %.1f %.1f)", thread->name, vehicle_short_name(v->palette), name, loop ? " (a loop)" : "", h3sv_paths.list[path].frames, position[0],
+			position[1], position[2], flag, v->anchor[0], v->anchor[1], v->anchor[2], v->position[0], v->position[1], v->position[2]);
+		return;
+	}
+	/* (a loop of no path read: it holds where it is, as before) */
+	if (loop)
+		return;
+	v->path_plus = 0;
+	v->target[0] = h3s.flags[flag][0], v->target[1] = h3s.flags[flag][1], v->target[2] = h3s.flags[flag][2];
+	/* (an exit, a take-off - 070's cs_lz_pelican_0_exits plays
+	070vd_pelican_exit on the same anchor -: away from the anchor, up and
+	ahead along its facing, not back to it) */
+	if (strstr(name, "exit") || strstr(name, "leave") || strstr(name, "takeoff") || strstr(name, "depart") || strstr(name, "_out"))
+	{
+		v->target[0] = v->position[0] + 150.0f * (float)cos(v->facing);
+		v->target[1] = v->position[1] + 150.0f * (float)sin(v->facing);
+		v->target[2] = v->position[2] + 40.0f;
 	}
 	/* (its speed: there in about 15 s - 070's landing waits 19 s at most for
 	it -, at least its own) */
@@ -1045,6 +1615,37 @@ static void vehicle_vignette(unsigned long datum, long flag, struct h3s_script c
 	run_event("vehicle", "%s: the %s plays its vignette: flown to flag %ld (%.1f %.1f %.1f) from %.1f %.1f %.1f", thread->name,
 		vehicle_short_name(v->palette), flag, v->target[0], v->target[1], v->target[2], v->position[0], v->position[1],
 		v->position[2]);
+}
+
+/* (round 5) a vehicle on its vignette's path: placed at this tick's frame;
+at its last, it stays there (a loop starts over) */
+static void vehicle_path_step(struct h3sv_vehicle *v)
+{
+	struct h3sv_path const *path = &h3sv_paths.list[v->path_plus - 1];
+	long frame = h3s.clock - v->path_since;
+	float position[3], forward[3], up[3];
+	real_point3d p;
+	real_vector3d f, u;
+
+	if (frame < 0)
+		frame = 0;
+	if (v->path_loop)
+		frame %= path->frames;
+	vehicle_path_place(v, frame, position, forward, up);
+	memcpy(v->position, position, sizeof(v->position));
+	v->facing = atan2f(forward[1], forward[0]);
+	p.x = position[0], p.y = position[1], p.z = position[2];
+	f.i = forward[0], f.j = forward[1], f.k = forward[2];
+	u.i = up[0], u.j = up[1], u.k = up[2];
+	object_set_position(v->object, &p, &f, &u);
+	if (getenv("HALO_H3_VIGNETTE_LOG") && frame % 30 == 0)
+		platform_log("h3 campaign: vignette %s frame %ld: %.2f %.2f %.2f facing %.1f up %.2f %.2f %.2f", path->animation, frame, position[0],
+			position[1], position[2], (double)(v->facing * 57.29578f), up[0], up[1], up[2]);
+	if (!v->path_loop && frame >= path->frames - 1)
+	{
+		v->path_plus = 0;
+		v->flying = v->vignette = FALSE;
+	}
 }
 
 /* each tick: the dropships flown, a vehicle the level lost made again */
@@ -1147,6 +1748,191 @@ static void dropship_gun(struct h3sv_vehicle *v)
 	}
 }
 
+/* (round 5) an actor made braindead once (dropship_pilots_update) */
+static void dropship_actor_braindead(long actor)
+{
+	long k;
+
+	for (k = 0; k < h3sv_braindead.count; k++)
+	{
+		if (h3sv_braindead.actors[k] == actor)
+			return;
+	}
+	if (h3sv_braindead.count < (long)(sizeof(h3sv_braindead.actors) / sizeof(h3sv_braindead.actors[0])))
+		h3sv_braindead.actors[h3sv_braindead.count++] = actor;
+	actor_braindead(actor, TRUE);
+}
+
+/* (round 5) a dropship's pilot let go (the dropship gone): its actor erased */
+static void dropship_pilot_release(struct h3sv_vehicle *v)
+{
+	if (v->piloted && actor_try_and_get(v->pilot_actor))
+		actor_erase(v->pilot_actor, TRUE);
+	v->piloted = FALSE;
+}
+
+/* (round 5) a place in a dropship's model's frame put in the world (its
+object's place and turn) */
+static void dropship_point(struct h3sv_vehicle const *v, float const *local, real_point3d *out)
+{
+	struct object_datum *o = object_get(v->object);
+	real_vector3d const *f = &o->object.forward, *u = &o->object.up;
+	real_vector3d left;
+	real_point3d origin;
+
+	object_get_origin(v->object, &origin);
+	left.i = u->j * f->k - u->k * f->j;
+	left.j = u->k * f->i - u->i * f->k;
+	left.k = u->i * f->j - u->j * f->i;
+	out->x = origin.x + f->i * local[0] + left.i * local[1] + u->i * local[2];
+	out->y = origin.y + f->j * local[0] + left.j * local[1] + u->j * local[2];
+	out->z = origin.z + f->k * local[0] + left.k * local[1] + u->k * local[2];
+}
+
+/* (round 5) the dropships' pilots. A dropship's squad's characters (its
+fire team's, made by h3_characters.c: a Phantom's Elite, a Pelican's marine)
+are placed with it at its starting location; here each dropship takes the
+nearest of them as its pilot: braindead (this engine's AI does not fly it),
+held in its driver's seat - the seat marker of Halo 3's vehicle (the
+dropship here is a scenery kind: no seat to enter) - every tick, facing as
+it does. The squad's others (a pilot whose dropship is not made yet - 100's
+driver02 before the scripts place it -) are held in its first dropship the
+same way. A dropship gone erases its pilot. HALO_H3_DROPSHIP_PILOTS=0: none
+(h3_characters.c makes no dropship's characters either) */
+static void dropship_pilots_update(void)
+{
+	long i, squad;
+
+	if (getenv("HALO_H3_DROPSHIP_PILOTS") && !atoi(getenv("HALO_H3_DROPSHIP_PILOTS")))
+		return;
+	/* (each dropship without a pilot: the nearest of its squad's actors to its starting location) */
+	for (i = 0; i < h3sv.vehicle_count; i++)
+	{
+		struct h3sv_vehicle *v = &h3sv.vehicles[i];
+		struct h3s_squad const *s;
+		struct data_iterator iterator;
+		struct actor_datum *actor;
+		float best = 1e9f, start[3];
+		long chosen = NONE, k;
+
+		if (v->piloted && (!actor_try_and_get(v->pilot_actor) || !object_try_and_get(v->pilot_unit) ||
+			TEST_FLAG(object_get(v->pilot_unit)->object.damage_flags, _object_dead_bit)))
+		{
+			/* (its pilot killed or erased) */
+			v->piloted = FALSE;
+			v->pilot_actor = NONE;
+			v->crewed = TRUE;
+		}
+		if (!v->live || !v->dropship || v->piloted || v->crewed || v->palette >= H3SV_GIANT_FIRST || v->squad == NONE ||
+			v->squad >= h3s.squad_count || !vehicle_there(v))
+		{
+			continue;
+		}
+		s = &h3s.squads[v->squad];
+		if (!s->placed || s->encounter == NONE)
+			continue;
+		memcpy(start, v->position, sizeof(start));
+		for (k = 0; k < h3sv.location_count; k++)
+		{
+			if (h3sv.locations[k].squad == v->squad && h3sv.locations[k].location == v->location)
+				memcpy(start, h3sv.locations[k].position, sizeof(start));
+		}
+		data_iterator_new(&iterator, actor_data);
+		while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			real_point3d p;
+			float dx, dy, dz;
+			long n;
+			boolean taken = FALSE;
+
+			if ((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) != s->encounter || actor->meta.unit_index == NONE ||
+				!object_try_and_get(actor->meta.unit_index) || TEST_FLAG(object_get(actor->meta.unit_index)->object.damage_flags, _object_dead_bit))
+			{
+				continue;
+			}
+			for (n = 0; n < h3sv.vehicle_count && !taken; n++)
+				taken = h3sv.vehicles[n].live && h3sv.vehicles[n].piloted && h3sv.vehicles[n].pilot_actor == iterator.datum_index;
+			if (taken)
+				continue;
+			object_get_origin(actor->meta.unit_index, &p);
+			dx = p.x - start[0], dy = p.y - start[1], dz = p.z - start[2];
+			if (dx * dx + dy * dy + dz * dz < best)
+				best = dx * dx + dy * dy + dz * dz, chosen = iterator.datum_index;
+		}
+		if (chosen == NONE)
+		{
+			/* (none: a squad of no characters made - it stays unpiloted) */
+			if (h3s.clock - v->made_tick > 5 * 30)
+				v->crewed = TRUE;
+			continue;
+		}
+		v->piloted = TRUE;
+		v->crewed = TRUE;
+		v->pilot_actor = chosen;
+		v->pilot_unit = actor_get(chosen)->meta.unit_index;
+		dropship_actor_braindead(chosen);
+		h3sv.crews_seated++;
+		{
+			struct h3sv_model const *m = dropship_model(v->palette);
+
+			run_event("vehicle", "%s's pilot (%s) in its %s's %s seat", s->name, tag_get_name(object_get(v->pilot_unit)->definition_index),
+				vehicle_short_name(v->palette), m && m->pilot_known ? m->pilot_seat : "stand-in");
+		}
+	}
+	/* (each pilot held in its seat; the squads' other actors in their first dropship) */
+	for (squad = 0; squad < h3s.squad_count; squad++)
+	{
+		struct h3s_squad const *s = &h3s.squads[squad];
+		struct data_iterator iterator;
+		struct actor_datum *actor;
+		long first = NONE;
+
+		if (!s->vehicles || !s->placed || s->encounter == NONE)
+			continue;
+		for (i = 0; i < h3sv.vehicle_count && first == NONE; i++)
+		{
+			if (h3sv.vehicles[i].live && h3sv.vehicles[i].dropship && h3sv.vehicles[i].squad == squad && h3sv.vehicles[i].palette < H3SV_GIANT_FIRST &&
+				vehicle_there(&h3sv.vehicles[i]))
+				first = i;
+		}
+		data_iterator_new(&iterator, actor_data);
+		while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			struct h3sv_vehicle const *in = NULL;
+			struct h3sv_model const *m;
+			struct object_datum *unit;
+			real_point3d at;
+			float seat[3] = { 3.0f, 0.0f, 1.0f };
+			long n;
+
+			if ((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) != s->encounter || actor->meta.unit_index == NONE ||
+				!(unit = object_try_and_get(actor->meta.unit_index)) || TEST_FLAG(unit->object.damage_flags, _object_dead_bit) ||
+				unit->object.parent_object_index != NONE)
+			{
+				continue;
+			}
+			for (n = 0; n < h3sv.vehicle_count && !in; n++)
+			{
+				if (h3sv.vehicles[n].live && h3sv.vehicles[n].piloted && h3sv.vehicles[n].pilot_actor == iterator.datum_index && vehicle_there(&h3sv.vehicles[n]))
+					in = &h3sv.vehicles[n];
+			}
+			if (!in && first != NONE)
+			{
+				in = &h3sv.vehicles[first];
+				dropship_actor_braindead(iterator.datum_index);
+			}
+			if (!in)
+				continue;
+			m = dropship_model(in->palette);
+			if (m && m->pilot_known)
+				memcpy(seat, m->pilot, sizeof(seat));
+			dropship_point(in, seat, &at);
+			object_set_position(actor->meta.unit_index, &at, &object_get(in->object)->object.forward, &object_get(in->object)->object.up);
+			unit->object.translational_velocity.i = unit->object.translational_velocity.j = unit->object.translational_velocity.k = 0.0f;
+		}
+	}
+}
+
 static void vehicles_update(void)
 {
 	long i;
@@ -1161,6 +1947,7 @@ static void vehicles_update(void)
 			continue;
 		if (!vehicle_there(v) && v->leaving_since != NONE)
 		{
+			dropship_pilot_release(v);
 			v->live = FALSE;
 			continue;
 		}
@@ -1174,6 +1961,7 @@ static void vehicles_update(void)
 		}
 		if (v->leaving_since != NONE && h3s.clock - v->leaving_since > 8 * 30)
 		{
+			dropship_pilot_release(v);
 			object_delete(v->object);
 			v->live = FALSE;
 			continue;
@@ -1217,7 +2005,9 @@ static void vehicles_update(void)
 			v->position[0] = p.x, v->position[1] = p.y, v->position[2] = p.z;
 			continue;
 		}
-		if (v->flying)
+		if (v->path_plus)
+			vehicle_path_step(v);
+		else if (v->flying)
 		{
 			float d[3], distance, step = (float)(v->palette >= H3SV_GIANT_FIRST ? H3SV_GIANT_SPEED : H3SV_DROPSHIP_SPEED) *
 				(v->speed > 0.05f ? v->speed : 0.05f) / 30.0f;
@@ -1280,6 +2070,7 @@ static void vehicles_update(void)
 			o->object.translational_velocity.i = o->object.translational_velocity.j = o->object.translational_velocity.k = 0.0f;
 		}
 	}
+	dropship_pilots_update();
 }
 
 /* (object_model_target_destroyed of a giant: the player on its back - within
