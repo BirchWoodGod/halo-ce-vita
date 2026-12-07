@@ -50,7 +50,7 @@ enum
 	H2_MATERIAL_EXTENSION_SIZE = 0x18,
 	/* the materials' part of the level builder's version (the level file's
 	header 0x710): a file made by another is made again */
-	H2_MATERIALS_BUILDER_VERSION = 15,   /* (15: model shaders carry their own specular type; 14 (r03a r16): detail blend terrains, env clamped combined; 13 (r03a r7): prt templates marked; 12 (r03a r4): tex_bump_dprs_env's own environment map pass flagged) */
+	H2_MATERIALS_BUILDER_VERSION = 16,   /* (16 (birchwood-h2 r9): model shaders carry their lightmap type and lightmap specular brightness; 15: model shaders carry their own specular type; 14 (r03a r16): detail blend terrains, env clamped combined; 13 (r03a r7): prt templates marked; 12 (r03a r4): tex_bump_dprs_env's own environment map pass flagged) */
 	/* a model shader's (shader_model) extension: in its reserved bytes after
 	the change colour source (0x4E-0x6B, zero in every Halo CE shader) */
 	H2_MODEL_MATERIAL_MAGIC = 0x68326D6F, /* 'h2mo' */
@@ -130,6 +130,12 @@ enum
 	/* (a visor: its reflection tinted by the player's visor colour,
 	player_cosmetics.c) */
 	_h2_model_material_visor_bit = 0x08,
+	/* (the shader's own lightmap type, 0x40 - _h2_lightmap_type_*, the
+	lightmap specular's curve - in bits 4-5, and its lightmap specular
+	brightness, 0x44, in bits 6-7: 0 1.0 or not read, 1 1.5, 2 2.0, 3 3.0;
+	the first-person specular, h2_materials_render.c) */
+	_h2_model_material_lightmap_type_shift = 4,
+	_h2_model_material_lightmap_brightness_shift = 6,
 };
 
 /* Halo 2's specular types (the shader's "specular type", the object light
