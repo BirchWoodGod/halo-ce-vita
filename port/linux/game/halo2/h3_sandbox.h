@@ -122,6 +122,13 @@ long h3_sandbox_vehicle(
 	struct h3_sandbox const *sandbox,
 	char const *h3_path);
 
+/* a Halo 3 multiplayer level's spike or firebomb grenade's equipment tag
+(index from the sandbox's first) by its Halo 3 equipment's path (or its
+last part: claymore_grenade, firebomb_grenade), NONE if none is made */
+long h3_sandbox_grenade(
+	struct h3_sandbox const *sandbox,
+	char const *h3_path);
+
 /* (a mission's level whose BSP holds no player start) a place beside the
 first squad of the player's side in the level: position (3) and facing into
 start; FALSE if there is none */

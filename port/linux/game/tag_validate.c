@@ -1331,12 +1331,31 @@ static struct tag_block const *block_index_target(
 
 /* a field's most elements or bytes in the layout being checked: the one
 given (the field's), or the layout's own (tag_schema_layout's field_maximum) */
+#ifdef HALO_HALO2
+/* (Halo 3 mode: a made Halo 3 level's tags being checked - tag_validate_
+allow_graph_animations, below) */
+static boolean tag_validate_halo3_graph_animations;
+#endif
+
 static long field_maximum(
 	struct tag_schema_field const *field,
 	long maximum)
 {
-	return tag_validate_globals.layout && tag_validate_globals.layout->field_maximum ?
+	maximum = tag_validate_globals.layout && tag_validate_globals.layout->field_maximum ?
 		tag_validate_globals.layout->field_maximum(field, maximum) : maximum;
+#ifdef HALO_HALO2
+	/* (port, Halo 3 mode only: a made Halo 3 level's grenade types are four -
+	its spike and firebomb grenades, h2_weapons.c's extra grenades: the
+	globals' grenades block and an equipment's or unit's grenade type -, as an
+	OpenSauce map's are, tag_schema_opensauce.c) */
+	if (tag_validate_halo3_graph_animations && maximum == 2 && field->name &&
+		((field->type == _tag_schema_enum && !strcmp(field->name, "grenade_type")) ||
+			(field->type == _tag_schema_block && !strcmp(field->name, "grenades"))))
+	{
+		return 4;
+	}
+#endif
+	return maximum;
 }
 
 static void validate_block_extent(
@@ -2604,7 +2623,6 @@ weapons, machines and controls and their palettes (Project Ark's
 _tag_schema_level_maximum_bit fields) - when the level is one the mode made
 (cache_files.c asks, as Ark's: h2_caps_level_lifted) */
 static boolean tag_validate_halo2_tool_maximums;
-static boolean tag_validate_halo3_graph_animations;
 
 void tag_validate_allow_graph_animations(
 	boolean allowed)

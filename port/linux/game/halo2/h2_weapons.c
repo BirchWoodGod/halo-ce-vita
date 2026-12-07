@@ -655,6 +655,14 @@ static struct
 	{ "objects\\weapons\\grenade\\plasma_grenade\\plasma_grenade", "weapons\\plasma grenade\\plasma grenade" },
 };
 #define H2W_GRENADE_COUNT ((long)(sizeof(h2w_grenades) / sizeof(h2w_grenades[0])))
+/* (a Halo 3 level's third and fourth grenade types - the spike grenade,
+claymore_grenade, and the firebomb -: kit-style pairs of their own made by
+h3_weapons.c, h2w.grenades[2..3]; Halo 2 and Custom Edition levels none.
+Each H2W_EXTRA_GRENADE_TAGS tags after the muzzle lights: its equipment,
+projectile, detonation effect, detonation damage and stuck damage) */
+#define H2W_GRENADE_MAXIMUM 4
+#define H2W_EXTRA_GRENADE_MAXIMUM (H2W_GRENADE_MAXIMUM - 2)
+#define H2W_EXTRA_GRENADE_TAGS 5
 
 /* the powerups: Halo 2's look on the kit's (its model - Halo 2's glass
 cubes, their shaders -, its on-ground scale and pickup sound; the kit's
@@ -703,11 +711,28 @@ static struct
 	struct h2w_weapon *weapons[H2W_MAXIMUM_WEAPONS];
 	/* the grenades' models (build->models', NONE: not made) and the kit's
 	equipment and projectile */
-	struct h2w_model grenades[H2W_GRENADE_COUNT];
+	struct h2w_model grenades[H2W_GRENADE_MAXIMUM];
 	long grenade_equipment[H2W_GRENADE_COUNT], grenade_projectile[H2W_GRENADE_COUNT];
-	struct h2w_grenade_data grenade_data[H2W_GRENADE_COUNT];
+	struct h2w_grenade_data grenade_data[H2W_GRENADE_MAXIMUM];
 	/* (their multiplayer on-ground scales, Halo 2's equipment's @C4; 0: not read) */
-	float grenade_scale[H2W_GRENADE_COUNT];
+	float grenade_scale[H2W_GRENADE_MAXIMUM];
+	/* (a Halo 3 level's extra grenade types made, 0..2 - h2w.grenades[2 +
+	k]: each its name ("claymore_grenade"), the kit grenade it is a copy of
+	(0 frag, 1 plasma), its globals' maximum count) */
+	long extra_grenades;
+	struct h2w_extra_grenade
+	{
+		char name[48];
+		long base;
+		short maximum;
+		/* (Halo 3's material responses all a detonation (or a fizzle): the
+		firebomb, which bursts where it lands - every response of its copy
+		the kit's detonate) */
+		boolean detonates_on_impact;
+		/* (Halo 3's projectile, and the effect its detonation takes - empty:
+		the projectile's own - h3_effects.inc's) */
+		char h3_projectile[128], h3_detonation[128];
+	} extra_grenade[H2W_EXTRA_GRENADE_MAXIMUM];
 	/* the weapons' sounds: tags of their own named sound\h2\<Halo 2's
 	sound's name> (h2_sound.c gives each that sound), made from the kit's
 	template sound with no samples of their own; their names (Halo 2's, less
@@ -5958,8 +5983,19 @@ H2_ALIGN static void h2_weapons_gather(struct build *build)
 H2_ALIGN static long h2_weapons_tag_count(void)
 {
 	return h2w.count * H2W_TAGS_PER_WEAPON + h2_vehicles_tag_count() + h2w.sound_count + H2W_GRENADE_COUNT + h2w.loop_count +
+		h2w.ammo_count + h2w.light_count + h2w.extra_grenades * H2W_EXTRA_GRENADE_TAGS;
+}
+
+/* a Halo 3 level's extra grenades' first tag (from the weapons' first), after the muzzle lights */
+H2_ALIGN static long h2w_extra_grenade_first(void)
+{
+	return h2w.count * H2W_TAGS_PER_WEAPON + h2_vehicles_tag_count() + h2w.sound_count + H2W_GRENADE_COUNT + h2w.loop_count +
 		h2w.ammo_count + h2w.light_count;
 }
+
+/* (an extra grenade's tags, H2W_EXTRA_GRENADE_TAGS: their groups and names after its own) */
+static unsigned long const h2w_extra_grenade_groups[H2W_EXTRA_GRENADE_TAGS] = { 'eqip', 'proj', 'effe', 'jpt!', 'jpt!' };
+static char const *const h2w_extra_grenade_names[H2W_EXTRA_GRENADE_TAGS] = { "", "", " detonation", " detonation damage", " attached" };
 
 /* the muzzle lights' first tag (from the weapons' first), after the ammunition boxes */
 H2_ALIGN static long h2w_light_first(void)
@@ -6000,6 +6036,16 @@ H2_ALIGN static void h2_weapons_tag_name(long index, unsigned long *group, char 
 {
 	struct h2w_weapon const *w;
 
+	/* (after the muzzle lights: a Halo 3 level's extra grenades) */
+	if (h2w.extra_grenades > 0 && index >= h2w_extra_grenade_first())
+	{
+		long k = index - h2w_extra_grenade_first();
+
+		*group = h2w_extra_grenade_groups[k % H2W_EXTRA_GRENADE_TAGS];
+		snprintf(text, size, "h3\\weapons\\%s%s", h2w.extra_grenade[k / H2W_EXTRA_GRENADE_TAGS].name,
+			h2w_extra_grenade_names[k % H2W_EXTRA_GRENADE_TAGS]);
+		return;
+	}
 	/* (after the ammunition boxes: the muzzle lights) */
 	if (index >= h2w_light_first())
 	{
@@ -7267,6 +7313,145 @@ H2_ALIGN static void h2w_grenades_write(struct build *build, struct region *r, u
 	}
 }
 
+/* a Halo 3 level's extra grenade types (h2w.extra_grenades, made by
+h3_weapons.c's h3_weapons_grenades_gather): each a kit-style pair of its
+own - the kit grenade's equipment and projectile (h2w.extra_grenade[k].base:
+frag, or plasma for one that sticks) copied, given Halo 3's model and grenade
+type 2 + k, the projectile its own detonation effect (the kit's copied, its
+damage part its own damage effect: Halo 3's detonation values, h2w_grenade_
+values_write) and stuck damage - and the kit globals' grenades block made
+four long: the kit's two, then each extra its equipment, projectile, the
+kit frag's throwing effect and HUD interface, Halo 3's maximum count. The
+engine's MCC/OpenSauce extra grenade layer (mcc_grenades.c) carries their
+counts, cycling, pickup, throw and network on such a level. Nothing on a
+level with none (Halo 2, Custom Edition, a Halo 3 mission) */
+H2_ALIGN static void h2w_extra_grenades_write(struct build *build, struct region *r, unsigned long instances, long first, long model_first)
+{
+	unsigned long globals = 0, field, old, block;
+	long g, k, old_count;
+
+	if (h2w.extra_grenades <= 0)
+		return;
+	for (k = 0; k < h2w.extra_grenades && !r->b.failed; k++)
+	{
+		struct h2w_extra_grenade const *x = &h2w.extra_grenade[k];
+		struct h2w_grenade_data const *d = &h2w.grenade_data[2 + k];
+		struct h2w_model const *m = &h2w.grenades[2 + k];
+		long base = x->base == 1 ? 1 : 0;
+		long slot = first + h2w_extra_grenade_first() + H2W_EXTRA_GRENADE_TAGS * k;
+		unsigned long kit_equipment = h2w.grenade_equipment[base] >= 0 ? h2w_root(r, instances, h2w.grenade_equipment[base]) : 0;
+		unsigned long kit_projectile = h2w.grenade_projectile[base] >= 0 ? h2w_root(r, instances, h2w.grenade_projectile[base]) : 0;
+		unsigned long equipment, projectile, damage_root = 0, kit_damage, attached_root;
+		long kit_effect = NONE, kit_damage_tag = NONE;
+
+		equipment = kit_equipment ? h2w_tag_copy(r, kit_equipment, sizeof(struct equipment_definition), 'eqip') :
+			region_alloc(r, sizeof(struct equipment_definition));
+		projectile = kit_projectile ? h2w_tag_copy(r, kit_projectile, sizeof(struct projectile_definition), 'proj') :
+			region_alloc(r, sizeof(struct projectile_definition));
+		if (r->b.failed)
+			return;
+		write32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * slot + 20), r->link + equipment);
+		write32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * slot + 4), 'item');
+		write32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * slot + 8), 'obje');
+		write32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * (slot + 1) + 20), r->link + projectile);
+		write32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * (slot + 1) + 4), 'obje');
+		write32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * (slot + 1) + 8), 0xFFFFFFFFUL);
+		if (kit_projectile && read32(region_at(r, kit_projectile + offsetof(struct projectile_definition, projectile.effect) + 12)) != 0xFFFFFFFFUL)
+			kit_effect = (short)read16(region_at(r, kit_projectile + offsetof(struct projectile_definition, projectile.effect) + 12));
+		kit_damage = h2w_effect_damage(r, instances, kit_effect, &kit_damage_tag);
+		/* its detonation damage: the kit grenade's explosion's copy (Halo 3's
+		values written on it below), its detonation effect the kit's copy
+		naming it (h3_effects.inc puts Halo 3's in its place, the damage part kept) */
+		damage_root = kit_damage ? h2w_tag_copy(r, kit_damage, sizeof(struct damage_effect_definition), 'jpt!') :
+			region_alloc(r, sizeof(struct damage_effect_definition));
+		if (r->b.failed)
+			return;
+		write32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * (slot + 3) + 20), r->link + damage_root);
+		h2w_effect_damage_copy(r, instances, kit_effect, slot + 2, tag_id(slot + 3));
+		region_reference(r, projectile + offsetof(struct projectile_definition, projectile.effect), 'effe', tag_id(slot + 2));
+		/* (its stuck damage: the explosion's copy - Halo 3's attached values on
+		it where it has one, else no projectile names it) */
+		attached_root = h2w_tag_copy(r, damage_root, sizeof(struct damage_effect_definition), 'jpt!');
+		if (r->b.failed)
+			return;
+		write32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * (slot + 4) + 20), r->link + attached_root);
+		region_reference(r, projectile + offsetof(struct projectile_definition, projectile.attached_detonation_damage), 0, 0xFFFFFFFFUL);
+		if (d->valid)
+			h2w_grenade_values_write(build->cache, r, projectile, d, damage_root, attached_root, slot + 4, instances);
+		if (x->detonates_on_impact)
+		{
+			long count = (long)read32(region_at(r, projectile + offsetof(struct projectile_definition, projectile.material_responses))), e;
+			unsigned long responses = read32(region_at(r, projectile + offsetof(struct projectile_definition, projectile.material_responses) + 4));
+
+			for (e = 0; e < count && responses; e++)
+			{
+				unsigned long at = responses - r->link + sizeof(struct projectile_material_response_definition) * (unsigned long)e;
+
+				write16(region_at(r, at + offsetof(struct projectile_material_response_definition, default_response)),
+					_projectile_material_response_detonate);
+				write16(region_at(r, at + offsetof(struct projectile_material_response_definition, potential_response)),
+					_projectile_material_response_disappear);
+				writef(region_at(r, at + offsetof(struct projectile_material_response_definition, potential_skip_fraction)), 1.0f);
+			}
+		}
+		/* the equipment: grenade type 2 + k, Halo 3's model on both, lying at its own size */
+		write16(region_at(r, equipment + offsetof(struct equipment_definition, equipment.grenade_type)), (unsigned short)(2 + k));
+		if (m->model != NONE)
+		{
+			h2w_model_write(r, h2w_root(r, instances, model_first + m->model), m);
+			region_reference(r, equipment + offsetof(struct object_definition, object.model), 'mode', tag_id(model_first + m->model));
+			region_reference(r, projectile + offsetof(struct object_definition, object.model), 'mode', tag_id(model_first + m->model));
+			writef(region_at(r, equipment + offsetof(struct object_definition, object.bounding_radius)), build->models[m->model].radius + 0.05f);
+		}
+		writef(region_at(r, equipment + offsetof(struct item_definition, item.scale)), 1.0f);
+		platform_log("h3 grenades: %s made: equipment and projectile tags %ld, %ld (a copy of the kit's %s), model %ld, detonation %s%s",
+			x->name, slot, slot + 1, base ? "plasma grenade" : "frag grenade", m->model, d->valid ? "Halo 3's values" : "the kit's values",
+			x->detonates_on_impact ? ", bursts where it lands" : "");
+	}
+	/* the kit globals' grenades: four */
+	for (g = 0; g < first && !globals; g++)
+	{
+		if (read32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * g)) == 'matg')
+			globals = h2w_root(r, instances, g);
+	}
+	if (!globals)
+	{
+		platform_log("h3 grenades: the kit has no globals: the extra grenades are not in its grenades block");
+		return;
+	}
+	field = globals + offsetof(struct game_globals, grenades);
+	old_count = (long)read32(region_at(r, field));
+	old = read32(region_at(r, field + 4));
+	if (old_count < 1 || !old || old - r->link >= r->b.size)
+	{
+		platform_log("h3 grenades: the kit globals' grenades block is empty: the extra grenades are not in it");
+		return;
+	}
+	old -= r->link;
+	if (old_count > H2W_GRENADE_COUNT)
+		old_count = H2W_GRENADE_COUNT;
+	block = region_block(r, field, H2W_GRENADE_COUNT + h2w.extra_grenades, sizeof(struct game_globals_grenade));
+	if (r->b.failed)
+		return;
+	memcpy(region_at(r, block), region_at(r, old), (size_t)old_count * sizeof(struct game_globals_grenade));
+	for (k = 0; k < h2w.extra_grenades; k++)
+	{
+		unsigned long e = block + sizeof(struct game_globals_grenade) * (unsigned long)(H2W_GRENADE_COUNT + k);
+		long slot = first + h2w_extra_grenade_first() + H2W_EXTRA_GRENADE_TAGS * k;
+
+		/* (the frag grenade's throwing effect and HUD interface; none at the start of a game) */
+		memcpy(region_at(r, e), region_at(r, old), sizeof(struct game_globals_grenade));
+		write16(region_at(r, e + offsetof(struct game_globals_grenade, maximum_count)),
+			(unsigned short)(h2w.extra_grenade[k].maximum > 0 ? h2w.extra_grenade[k].maximum :
+			(short)read16(region_at(r, old + offsetof(struct game_globals_grenade, maximum_count)))));
+		write16(region_at(r, e + offsetof(struct game_globals_grenade, mp_spawn_default)), 0);
+		region_reference(r, e + offsetof(struct game_globals_grenade, item), 'eqip', tag_id(slot));
+		region_reference(r, e + offsetof(struct game_globals_grenade, projectile), 'proj', tag_id(slot + 1));
+	}
+	platform_log("h3 grenades: the globals' grenades: %ld (the kit's %ld, then %s%s%s)", H2W_GRENADE_COUNT + h2w.extra_grenades, old_count,
+		h2w.extra_grenade[0].name, h2w.extra_grenades > 1 ? ", " : "", h2w.extra_grenades > 1 ? h2w.extra_grenade[1].name : "");
+}
+
 /* a time in seconds as a fraction a tick (0: all at once) */
 H2_ALIGN static float h2w_per_tick(float seconds)
 {
@@ -8512,6 +8697,9 @@ H2_ALIGN static void h2_weapons_write(struct build *build, struct region *r, uns
 		}
 	}
 	h2w_grenades_write(build, r, instances, first);
+	/* a Halo 3 level's spike and firebomb grenades: kit-style pairs of
+	their own, the globals' grenades four */
+	h2w_extra_grenades_write(build, r, instances, first, model_first);
 	/* the powerups: Halo 2's models, scale and pickup sound on the kit's */
 	for (i = 0; i < H2W_POWERUP_COUNT; i++)
 	{

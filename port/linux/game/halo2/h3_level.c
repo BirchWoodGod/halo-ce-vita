@@ -17157,6 +17157,8 @@ H3_ALIGN static short netgame_key(struct netgame *ng, struct h3_sandbox const *s
 	long sandbox_tag = vehicle ? h3_sandbox_vehicle(sandbox, path) : h3_sandbox_weapon(sandbox, path);
 	long kit = p->stand_in != NONE ? ng->kit[p->stand_in] : NONE;
 	long i;
+	/* (a spike or firebomb grenade: the sandbox's grenade equipment of its own) */
+	boolean grenade = !vehicle && sandbox_tag == NONE && (sandbox_tag = h3_sandbox_grenade(sandbox, path)) != NONE;
 
 	if (sandbox_tag == NONE && kit == NONE)
 		return NONE;
@@ -17169,7 +17171,7 @@ H3_ALIGN static short netgame_key(struct netgame *ng, struct h3_sandbox const *s
 		return NONE;
 	ng->keys[ng->key_count].sandbox = sandbox_tag;
 	ng->keys[ng->key_count].kit = sandbox_tag != NONE ? NONE : kit;
-	ng->keys[ng->key_count].group = sandbox_tag != NONE ? (vehicle ? 'vehi' : 'weap') : h3_stand_ins[p->stand_in].group;
+	ng->keys[ng->key_count].group = sandbox_tag != NONE ? (vehicle ? 'vehi' : grenade ? 'eqip' : 'weap') : h3_stand_ins[p->stand_in].group;
 	ng->keys[ng->key_count].vehicle = vehicle;
 	ng->keys[ng->key_count].path = p->path;
 	if (vehicle)
@@ -18141,7 +18143,17 @@ H3_ALIGN static void forge_palette_made(struct build *build, struct h3_sandbox c
 			entry.display_id = h3_cache_read32(cache, e + 0x10);
 			entry.maximum = (long)h3_cache_read32(cache, e + 0x14);
 			entry.price = h3_cache_readf(cache, e + 0x18);
-			if (sandbox && (f == H3_FORGE_WEAPONS || f == H3_FORGE_VEHICLES))
+			/* (the grenades: a spike or firebomb grenade the sandbox's own
+			equipment, a frag or plasma grenade the kit's, which carries
+			Halo 3's) */
+			if (f == H3_FORGE_EQUIPMENT && (sandbox && h3_sandbox_grenade(sandbox, path) != NONE))
+				h3_sandbox_tag_name(sandbox, h3_sandbox_grenade(sandbox, path), &entry.made_group, entry.made_name, sizeof(entry.made_name));
+			else if (f == H3_FORGE_EQUIPMENT && h3_stand_in(path) != NONE && strstr(path, "\\grenade\\"))
+			{
+				entry.made_group = 'eqip';
+				snprintf(entry.made_name, sizeof(entry.made_name), "%s", h3_stand_ins[h3_stand_in(path)].ce);
+			}
+			else if (sandbox && (f == H3_FORGE_WEAPONS || f == H3_FORGE_VEHICLES))
 			{
 				long made = f == H3_FORGE_WEAPONS ? h3_sandbox_weapon(sandbox, path) : h3_sandbox_vehicle(sandbox, path);
 

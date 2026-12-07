@@ -2695,6 +2695,19 @@ H2_ALIGN static void h3fx_purposes(struct build *build)
 		"weapons\\frag grenade\\frag grenade");
 	h3fx_projectile_purposes(build, h3_cache_find_tag(cache, 'proj', "objects\\weapons\\grenade\\plasma_grenade\\plasma_grenade"),
 		"weapons\\plasma grenade\\plasma grenade");
+	/* (a Halo 3 multiplayer level's spike and firebomb grenades: their own
+	projectiles, h3\\weapons\\<name> - h2_weapons.c's extra grenades; the
+	firebomb's detonation its fire's effect, h3_weapons.c's) */
+	for (i = 0; i < h2w.extra_grenades; i++)
+	{
+		struct h2w_extra_grenade const *x = &h2w.extra_grenade[i];
+
+		snprintf(name, sizeof(name), "h3\\weapons\\%s", x->name);
+		h3fx_projectile_purposes(build, h3_cache_find_tag(cache, 'proj', x->h3_projectile), name);
+		if (x->h3_detonation[0])
+			h2fx_target_add(_h2fx_target_projectile_effect, 0, name, 'proj', h3fx_effect_made(build, h3_cache_find_tag(cache, 'effe',
+				x->h3_detonation)));
+	}
 }
 
 /* (this engine's renderer here draws a particle by its tag's own fields -

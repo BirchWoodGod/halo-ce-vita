@@ -1776,22 +1776,138 @@ radius, timer, air gravity, its detonation damage (radii, core, bounds,
 acceleration) and its attached detonation's (the plasma grenade stuck) -
 which h2w_grenades_write writes on the kit's grenade projectile; the Halo 2
 tags NONE (the write's material modifiers, camera shake and flashes read
-Halo 2's cache by tag: the kit's kept). Halo 3's spike (claymore_grenade)
-and firebomb grenades are not made: this engine has two grenade types */
+Halo 2's cache by tag: the kit's kept). On a Halo 3 multiplayer level its
+spike (claymore_grenade) and firebomb grenades too, the third and fourth
+types (h2w.grenades[2..3]: h3_weapons_extra_grenades below, h2_weapons.c's
+h2w_extra_grenades_write) */
 static boolean h3w_grenades_made;
+
+/* Halo 3's globals' grenades block (MCC's matg layout, the 360's
+translated: 0x41C, 0x34 each - maximum count 0, equipment 0x14, projectile
+0x24): grenade type k's projectile path (NULL none) and maximum count */
+H2_ALIGN static char const *h3w_globals_grenade(struct h3_cache *cache, long k, short *maximum)
+{
+	long globals = h3_cache_find_tag(cache, 'matg', NULL), count;
+	unsigned long elements;
+	struct h3_cache_tag t;
+
+	*maximum = 0;
+	if (globals == NONE || !h3_cache_tag_get(cache, globals, &t) || !t.address ||
+		!h3_cache_block(cache, t.address + 0x41C, 0x34, &count, &elements) || k >= count)
+	{
+		return NULL;
+	}
+	*maximum = (short)h3_cache_read16(cache, elements + 0x34 * (unsigned long)k);
+	return h3_cache_tag_name(cache, h3_cache_reference(cache, elements + 0x34 * (unsigned long)k + 0x24));
+}
+
+/* a grenade of no detonation damage of its own (Halo 3's firebomb: its
+fire burns from the projectiles its detonation effect throws, which this
+engine does not make): its explosion its equipment's detonation damage
+(the globals' equipment of type k, eqip 0x124 in MCC's layout - Halo 3's
+blast of a firebomb lying in the world), and its detonation's effect the
+fire's - the first projectile its detonation effect throws (effe events
+0x2C, 0x44 each, parts 0x20, 0x60 each, the part's tag 0x10), that
+projectile's first attached effect (attachments 0xBC, 0x20 each) -,
+h3_effects.inc's */
+H2_ALIGN static void h3w_extra_grenade_fire(struct h3_cache *cache, unsigned long projectile, long k, struct h2w_extra_grenade *x,
+	struct h3w_jpt *explosion)
+{
+	long globals = h3_cache_find_tag(cache, 'matg', NULL), count, effect, e;
+	unsigned long elements, events;
+	struct h3_cache_tag t;
+
+	if (globals != NONE && h3_cache_tag_get(cache, globals, &t) && t.address &&
+		h3_cache_block(cache, t.address + 0x41C, 0x34, &count, &elements) && k < count)
+	{
+		long equipment = h3_cache_reference(cache, elements + 0x34 * (unsigned long)k + 0x14);
+		struct h3_cache_tag q;
+
+		if (equipment != NONE && h3_cache_tag_get(cache, equipment, &q) && q.group_tag == 'eqip' && q.address)
+			h3w_jpt_read(cache, h3_cache_reference(cache, q.address + 0x124), explosion);
+	}
+	effect = h3_cache_reference(cache, projectile + 0x148);
+	if (effect == NONE)
+		effect = h3_cache_reference(cache, projectile + 0x138);
+	if (effect == NONE || !h3_cache_tag_get(cache, effect, &t) || !t.address ||
+		!h3_cache_block(cache, t.address + 0x2C, 0x44, &count, &events))
+	{
+		return;
+	}
+	for (e = 0; e < count && !x->h3_detonation[0]; e++)
+	{
+		long part_count, p;
+		unsigned long parts;
+
+		if (!h3_cache_block(cache, events + 0x44 * (unsigned long)e + 0x20, 0x60, &part_count, &parts))
+			continue;
+		for (p = 0; p < part_count && !x->h3_detonation[0]; p++)
+		{
+			long thrown = h3_cache_reference(cache, parts + 0x60 * (unsigned long)p + 0x10), attachment_count, j;
+			unsigned long attachments;
+			struct h3_cache_tag u;
+
+			if (thrown == NONE || !h3_cache_tag_get(cache, thrown, &u) || u.group_tag != 'proj' || !u.address ||
+				!h3_cache_block(cache, u.address + 0xBC, 0x20, &attachment_count, &attachments))
+			{
+				continue;
+			}
+			for (j = 0; j < attachment_count; j++)
+			{
+				if (h3_cache_read32(cache, attachments + 0x20 * (unsigned long)j) == 'effe')
+				{
+					char const *n = h3_cache_tag_name(cache, h3_cache_reference(cache, attachments + 0x20 * (unsigned long)j));
+
+					if (n && n[0])
+					{
+						snprintf(x->h3_detonation, sizeof(x->h3_detonation), "%s", n);
+						break;
+					}
+				}
+			}
+		}
+	}
+	platform_log("h3 weapons: grenade %s: no detonation damage of its own: its equipment's (%s), its detonation the fire's effect (%s)",
+		x->name, explosion->valid ? explosion->name : "none", x->h3_detonation[0] ? x->h3_detonation : "none");
+}
 
 H2_ALIGN static void h3_weapons_grenades_gather(struct build *build, struct h3_cache *cache)
 {
-	static char const *const names[H2W_GRENADE_COUNT] =
+	static char const *const names[H2W_GRENADE_MAXIMUM] =
 	{
 		"objects\\weapons\\grenade\\frag_grenade\\frag_grenade",
 		"objects\\weapons\\grenade\\plasma_grenade\\plasma_grenade",
+		"objects\\weapons\\grenade\\claymore_grenade\\claymore_grenade",
+		"objects\\weapons\\grenade\\firebomb_grenade\\projectiles\\firebomb_grenade",
 	};
-	long k;
+	long k, wanted = H2W_GRENADE_COUNT;
 
-	for (k = 0; k < H2W_GRENADE_COUNT; k++)
+	h2w.extra_grenades = 0;
+	/* (the spike and firebomb grenades: on a Halo 3 multiplayer level,
+	where the globals list them. HALO_H3_EXTRA_GRENADES=0: none, as before) */
+	if (h3w_level.on && !h3_sandbox_mission_level && !(getenv("HALO_H3_EXTRA_GRENADES") && !atoi(getenv("HALO_H3_EXTRA_GRENADES"))))
+		wanted = H2W_GRENADE_MAXIMUM;
+	for (k = 0; k < wanted; k++)
 	{
-		long tag = h3_cache_find_tag(cache, 'proj', names[k]);
+		char const *name = names[k];
+		long tag;
+		short maximum = 0;
+
+		if (k >= H2W_GRENADE_COUNT)
+		{
+			char const *listed = h3w_globals_grenade(cache, k, &maximum);
+
+			if (!listed || !listed[0])
+			{
+				platform_log("h3 weapons: the globals list no grenade type %ld: the spike and firebomb grenades not made", k);
+				break;
+			}
+			name = listed;
+			h2w_model_begin(&h2w.grenades[k]);
+			memset(&h2w.grenade_data[k], 0, sizeof(h2w.grenade_data[k]));
+			h2w.grenade_scale[k] = 0.0f;
+		}
+		tag = h3_cache_find_tag(cache, 'proj', name);
 		struct h3_cache_tag t, hlmt;
 		struct h2w_grenade_data *g = &h2w.grenade_data[k];
 		struct h3w_jpt explosion, attached;
@@ -1799,7 +1915,9 @@ H2_ALIGN static void h3_weapons_grenades_gather(struct build *build, struct h3_c
 
 		if (tag == NONE || !h3_cache_tag_get(cache, tag, &t))
 		{
-			platform_log("h3 weapons: grenade %s not found: Halo 2's stays", names[k]);
+			platform_log("h3 weapons: grenade %s not found: %s", name, k < H2W_GRENADE_COUNT ? "Halo 2's stays" : "not made");
+			if (k >= H2W_GRENADE_COUNT)
+				break;
 			continue;
 		}
 		a = t.address;
@@ -1818,15 +1936,63 @@ H2_ALIGN static void h3_weapons_grenades_gather(struct build *build, struct h3_c
 		/* its values */
 		h3w_jpt_read(cache, h3_cache_reference(cache, a + H3W_PROJ_DETONATION_DAMAGE), &explosion);
 		h3w_jpt_read(cache, h3_cache_reference(cache, a + H3W_PROJ_ATTACHED_DAMAGE), &attached);
+		if (k >= H2W_GRENADE_COUNT)
+		{
+			struct h2w_extra_grenade *x = &h2w.extra_grenade[k - H2W_GRENADE_COUNT];
+
+			if (h2w.grenades[k].model == NONE)
+			{
+				platform_log("h3 weapons: grenade %s: its model could not be made: not made", name);
+				break;
+			}
+			memset(x, 0, sizeof(*x));
+			snprintf(x->name, sizeof(x->name), "%s", tag_short_name(name));
+			snprintf(x->h3_projectile, sizeof(x->h3_projectile), "%s", name);
+			x->maximum = maximum;
+			/* (one that sticks - Halo 3's attached damage - a copy of the kit's
+			plasma grenade, whose responses stick; else of the frag's) */
+			x->base = attached.valid ? 1 : 0;
+			/* (its material responses - proj 0x270, 0x40 each, the default
+			response at 2 -: none a bounce (4, 5) or sticking (3) - the
+			firebomb's -: it bursts where it lands) */
+			{
+				long response_count, e;
+				unsigned long responses;
+
+				x->detonates_on_impact = h3_cache_block(cache, a + 0x270 + h3w_object_shift(cache), 0x40, &response_count, &responses) &&
+					response_count > 0;
+				for (e = 0; x->detonates_on_impact && e < response_count; e++)
+				{
+					short response = (short)h3_cache_read16(cache, responses + 0x40 * (unsigned long)e + 2);
+
+					if (response >= 3 && response <= 5)
+						x->detonates_on_impact = FALSE;
+				}
+			}
+			/* (no detonation damage of its own - the firebomb's: its fire burns
+			from the projectiles its detonation throws, not made -: its item's
+			detonation damage, eqip 0x124 (MCC's layout), Halo 3's blast of a
+			firebomb lying in the world; and its detonation effect the fire's,
+			its first thrown projectile's attachment (primary_loop)) */
+			if (!explosion.valid)
+				h3w_extra_grenade_fire(cache, a, k, x, &explosion);
+			h2w.extra_grenades = k - H2W_GRENADE_COUNT + 1;
+		}
 		if (!explosion.valid)
 		{
-			platform_log("h3 weapons: grenade %s: no detonation damage: Halo 2's values stay", tag_short_name(names[k]));
+			platform_log("h3 weapons: grenade %s: no detonation damage: %s", tag_short_name(name), k < H2W_GRENADE_COUNT ?
+				"Halo 2's values stay" : "the kit's values");
 			continue;
 		}
 		memset(g, 0, sizeof(*g));
 		g->valid = TRUE;
 		g->flags = h3_cache_read32(cache, a + H3W_PROJ_FLAGS);
 		g->timer_starts = h3_cache_read16(cache, a + H3W_PROJ_TIMER_STARTS);
+		/* (Halo 3's "after first bounce off any surface", 3 - the firebomb's -:
+		this engine has three, 3 none of them - the timer ran from the throw:
+		its "after first bounce") */
+		if (g->timer_starts == 3)
+			g->timer_starts = 1;
 		g->arming = h3_cache_readf(cache, a + H3W_PROJ_ARMING_TIME);
 		g->danger_radius = h3_cache_readf(cache, a + H3W_PROJ_DANGER_RADIUS);
 		g->timer[0] = h3_cache_readf(cache, a + H3W_PROJ_TIMER);
@@ -1856,7 +2022,7 @@ H2_ALIGN static void h3_weapons_grenades_gather(struct build *build, struct h3_c
 		}
 		h3w_grenades_made = TRUE;
 		platform_log("h3 weapons: grenade %s: model %ld; flags %lx, timer starts %d, arming %.2f, danger radius %.2f, timer %.2f..%.2f, "
-			"gravity %.2f; explosion %s radius %.2f..%.2f (core %.2f) damage %.0f / %.0f..%.0f acceleration %.2f%s%s", tag_short_name(names[k]),
+			"gravity %.2f; explosion %s radius %.2f..%.2f (core %.2f) damage %.0f / %.0f..%.0f acceleration %.2f%s%s", tag_short_name(name),
 			h2w.grenades[k].model, g->flags, (int)g->timer_starts, g->arming, g->danger_radius, g->timer[0], g->timer[1], g->gravity_scale,
 			explosion.name, explosion.radius[0], explosion.radius[1], explosion.radius[2], explosion.damage[0], explosion.damage[1],
 			explosion.damage[2], explosion.acceleration, attached.valid ? "; attached " : "", attached.valid ? attached.name : "");
@@ -1912,6 +2078,7 @@ H2_ALIGN static void h3_weapons_gather(struct build *build)
 
 	h3w_bitmaps.count = 0;
 	h3w_grenades_made = FALSE;
+	h2w.extra_grenades = 0;
 	if (!h3_weapons_on() || (!h3w_level.on && (!h2_cache_is_mcc(build->cache) || h2_level_is_main_menu(build->cache))))
 		return;
 	why[0] = 0;

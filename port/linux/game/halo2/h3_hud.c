@@ -86,6 +86,7 @@ PC only (HALO_H3_HUD=0: this engine's HUD as before).
 #include "memory/data.h"
 #include "render/render_cameras_internal.h"
 #include "cutscene/cinematics.h"
+#include "mcc_grenades.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -2031,6 +2032,13 @@ int h3_hud_draw(
 	values.shield_previous = PIN(unit->object.shield_vitality + unit->object.recent_shield_damage, values.shield, 1.0f);
 	values.grenade_counts[0] = unit->unit.grenade_counts[0];
 	values.grenade_counts[1] = unit->unit.grenade_counts[1];
+	/* (a Halo 3 multiplayer level's spike and firebomb grenades: the extra
+	grenade layer's counts, mcc_grenades.c) */
+	if (mcc_grenades_active())
+	{
+		values.grenade_counts[2] = mcc_grenades_get(unit_index, 2);
+		values.grenade_counts[3] = mcc_grenades_get(unit_index, 3);
+	}
 	values.autoaim = player_control_get_target_object_index(local_player_index) != NONE &&
 		player_control_get_autoaim_level(local_player_index) > 0.0f ? 1.0f : 0.0f;
 	left_weapon_index = dual_wield_left_weapon(unit_index);
@@ -2097,9 +2105,10 @@ int h3_hud_draw(
 		}
 	}
 	if (h3_hud_setting("HALO_H3_HUD_LOG") && (game_time_get() % 60) == 0)
-		platform_log("h3 hud: values: shield %.2f (was %.2f) body %.2f grenades %d %d (chosen %d) unit state %04x grenades state %04x",
+		platform_log("h3 hud: values: shield %.2f (was %.2f) body %.2f grenades %d %d %d %d (chosen %d of %d) unit state %04x grenades state %04x",
 			values.shield, values.shield_previous, values.body, (int)values.grenade_counts[0], (int)values.grenade_counts[1],
-			(int)unit->unit.current_grenade_index, values.state[CHUD_STATE_UNIT], values.state[CHUD_STATE_GRENADES]);
+			(int)values.grenade_counts[2], (int)values.grenade_counts[3], (int)unit->unit.current_grenade_index,
+			mcc_grenades_active() ? (int)mcc_grenades_type_count() : 2, values.state[CHUD_STATE_UNIT], values.state[CHUD_STATE_GRENADES]);
 	definition_draw(local_player_index, h3_hud.unit_definition, &values);
 	weapon_drawn = weapon_draw(local_player_index, weapon_index, &values, 0x0001);
 	if (left_weapon_index != NONE)

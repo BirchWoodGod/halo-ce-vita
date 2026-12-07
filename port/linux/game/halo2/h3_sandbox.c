@@ -50,7 +50,8 @@ H2_ALIGN static void h3_sandbox_begin_state(void)
 	h2w.loop_count = 0;
 	h2w.ammo_count = 0;
 	h2w.light_count = 0;
-	for (k = 0; k < H2W_GRENADE_COUNT; k++)
+	h2w.extra_grenades = 0;
+	for (k = 0; k < H2W_GRENADE_MAXIMUM; k++)
 	{
 		h2w_model_begin(&h2w.grenades[k]);
 		h2w.grenade_scale[k] = 0.0f;
@@ -457,6 +458,22 @@ long h3_sandbox_vehicle(struct h3_sandbox const *sandbox, char const *h3_path)
 		return NONE;
 	made = h3_vehicles_for(h3_path);
 	return made != NONE ? sandbox->weapons_first + h2w.count * H2W_TAGS_PER_WEAPON + made : NONE;
+}
+
+long h3_sandbox_grenade(struct h3_sandbox const *sandbox, char const *h3_path)
+{
+	char const *slash;
+	long k;
+
+	if (!sandbox || !h3_path || !h3_path[0])
+		return NONE;
+	slash = strrchr(h3_path, '\\');
+	for (k = 0; k < h2w.extra_grenades; k++)
+	{
+		if (!strcmp(slash ? slash + 1 : h3_path, h2w.extra_grenade[k].name))
+			return sandbox->weapons_first + h2w_extra_grenade_first() + H2W_EXTRA_GRENADE_TAGS * k;
+	}
+	return NONE;
 }
 
 boolean h3_sandbox_friendly_start(struct h3_sandbox const *sandbox, float *start)

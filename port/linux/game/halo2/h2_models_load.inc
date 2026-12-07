@@ -1647,7 +1647,7 @@ H2_ALIGN static long models_load_weapon_pairs_made(struct models_weapon_pair *pa
 		MODELS_PAIR_MADE(&h2w.weapons[i]->first_person_elite);
 		MODELS_PAIR_MADE(&h2w.weapons[i]->ammo_model);
 	}
-	for (i = 0; i < H2W_GRENADE_COUNT; i++)
+	for (i = 0; i < H2W_GRENADE_COUNT + h2w.extra_grenades; i++)
 		MODELS_PAIR_MADE(&h2w.grenades[i]);
 	for (i = 0; i < H2W_POWERUP_COUNT; i++)
 		MODELS_PAIR_MADE(&h2w.powerups[i]);
