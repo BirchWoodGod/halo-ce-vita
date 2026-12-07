@@ -358,7 +358,7 @@ struct shader
 	boolean pixel_lit;
 	boolean pixel_decal;        /* (the emblem's mesh: a model shader's alpha blended decal, drawn by the pass) */
 	long change_map;
-	float pixel_values[8];      /* (4..7: its fresnel colour and albedo blend - the highlight's tint) */ /* specular coefficient (its analytical share), roughness, flags (1 a bump map, 2 change colours, 4 the third and fourth colours too), its environment's share */
+	float pixel_values[12];     /* (8..10 its specular tint, 11 its diffuse coefficient) */      /* (4..7: its fresnel colour and albedo blend - the highlight's tint) */ /* specular coefficient (its analytical share), roughness, flags (1 a bump map, 2 change colours, 4 the third and fourth colours too), its environment's share */
 	char path[256];
 	/* (Halo 3's material on this engine's environment shader: the Halo 2
 	extension's passes - h2_materials.h) */
@@ -715,6 +715,9 @@ struct build
 		long skin_count;
 		/* (and every frame of the idle: frame_count x skin_count of each, for h3_menu_characters.c) */
 		float (*skin_frames)[7];
+		/* (round 9: the appearance panes' card's pose - the script's appearance scene's idle - beside the lobby's) */
+		float (*card_skin_frames)[7], (*card_posed_frames)[7];
+		long card_frame_count;
 		float (*posed_frames)[7];
 		long frame_count;
 		/* (Halo 3 equipment, h3_equipment.c: its kind there + 1 - 0 none -,
@@ -4823,6 +4826,7 @@ flash_done:
 			s->pixel_values[1] = 0.5f;
 			s->pixel_values[2] = 8.0f;
 			s->pixel_values[3] = 0.0f;
+			s->pixel_values[11] = 1.0f;
 		}
 		else if (cube != NONE && menu_pixel_light() && t.group_tag == 'rmsh' && count > 0)
 		{
@@ -4846,6 +4850,19 @@ flash_done:
 			s->pixel_values[3] = read ? coefficient[0] * (environment[0] + area[0]) : 0.05f;
 			s->pixel_values[4] = fresnel[0], s->pixel_values[5] = fresnel[1], s->pixel_values[6] = fresnel[2];
 			s->pixel_values[7] = albedo_blend[0];
+			/* (round 9: its specular tint - the highlight's colour face on -, its diffuse coefficient, and its
+			environment's tint taken into the environment's share by its brightness) */
+			{
+				float tint[4] = { 0.5f, 0.5f, 0.5f }, diffuse[4] = { 1.0f }, env_tint[4] = { 1.0f, 1.0f, 1.0f };
+
+				shader_constant(build, postprocess, template_tag, "specular_tint", tint);
+				shader_constant(build, postprocess, template_tag, "diffuse_coefficient", diffuse);
+				shader_constant(build, postprocess, template_tag, "env_tint_color", env_tint);
+				s->pixel_values[8] = tint[0], s->pixel_values[9] = tint[1], s->pixel_values[10] = tint[2];
+				s->pixel_values[11] = diffuse[0];
+				if (read && env_float("HALO_H3_MENU_ENV_TINT", 1.0f) != 0.0f)
+					s->pixel_values[3] = coefficient[0] * (environment[0] * (0.299f * env_tint[0] + 0.587f * env_tint[1] + 0.114f * env_tint[2]) + area[0]);
+			}
 			if (getenv("HALO_H3_MENU_LOG") || getenv("HALO_H3_DEBUG"))
 				platform_log("h3 level: character material %s lit per pixel: material model %d, specular coefficient %.3f (analytical %.3f, area %.3f, environment %.3f), roughness %.3f, fresnel %.2f %.2f %.2f, albedo blend %.2f, bump %s, change colours %s",
 					name, model, coefficient[0], analytical[0], area[0], environment[0], roughness[0], fresnel[0], fresnel[1], fresnel[2], albedo_blend[0],
@@ -12637,6 +12654,11 @@ static struct { char const *prop, *graph, *animation; } const menu_poses[] =
 	{ "mp_masterchief", "objects\\characters\\masterchief\\masterchief", "ui:rifle:idle:var2" },
 	{ "dervish", "objects\\characters\\elite\\elite", "ui:pistol:idle:var1" },
 	{ "mp_elite", "objects\\characters\\elite\\elite", "combat:pistol:idle:var0" },
+	/* (the script's "appearance characters": custom_animation_loop chief ... ui:rifle:idle:var1, elite ...
+	combat:pistol:idle:var0 - the armour card's bipeds' idles; here the custom games lobby's Spartan's
+	and Elite's second pose, shown on the card: h3_menu_characters.c) */
+	{ "spartan_cheap card", "objects\\characters\\masterchief\\masterchief", "ui:rifle:idle:var1" },
+	{ "elite_cheap card", "objects\\characters\\elite\\elite", "combat:pistol:idle:var0" },
 };
 /* (a weapon the script puts in a hand: the placement's name, its holder's, the holder's marker) */
 static struct { char const *weapon, *holder, *marker; } const menu_held[] =
@@ -13142,6 +13164,30 @@ H3_ALIGN static void props_find(struct build *build)
 					character_armor_gain = 1.0f;
 					shader_asked_by_character = FALSE;
 					prop_pose(build, prop, model);
+					/* (the player's characters: the card's pose too. HALO_H3_MENU_CARD_POSE=0: the lobby's on the card, round 8's) */
+					if (prop->skin_frames && (!strcmp(prop->name, "spartan_cheap") || !strcmp(prop->name, "elite_cheap")) &&
+						env_float("HALO_H3_MENU_CARD_POSE", 1.0f) != 0.0f)
+					{
+						struct prop card;
+
+						memset(&card, 0, sizeof(card));
+						card.object_tag = prop->object_tag;
+						snprintf(card.name, sizeof(card.name), "%s card", prop->name);
+						prop_pose(build, &card, model);
+						if (card.skin_frames && card.posed_frames && card.skin_count == prop->skin_count && card.frame_count > 1)
+						{
+							prop->card_skin_frames = card.skin_frames;
+							prop->card_posed_frames = card.posed_frames;
+							prop->card_frame_count = card.frame_count;
+						}
+						else
+						{
+							free(card.skin_frames);
+							free(card.posed_frames);
+						}
+						free(card.skin);
+						free(card.posed);
+					}
 				}
 				/* (what the equipment deploys - the map's own deployed
 				object, placed nowhere: a prop of no placements, made a
@@ -13473,8 +13519,12 @@ H3_ALIGN static boolean prop_model(struct build *build, struct prop *prop, float
 	h3_menu_characters.c, which plays it on the model - this one will be the level's
 	build->model_count'th. HALO_H3_MENU_IDLE=0: the first frame held, as before) */
 	if (build->menu_level && prop->skin_frames && prop->frame_count > 1 && env_float("HALO_H3_MENU_IDLE", 1.0f) != 0.0f)
+	{
 		character = h3_menu_character_new(prop->name, build->model_count, scale, prop->skin_count, prop->frame_count, &prop->skin_frames[0][0],
 			&prop->posed_frames[0][0]);
+		if (character != NONE && prop->card_skin_frames)
+			h3_menu_character_card_pose(character, prop->card_frame_count, &prop->card_skin_frames[0][0], &prop->card_posed_frames[0][0]);
+	}
 	/* (the meshes' texture coordinate scale the model's one: the largest of
 theirs, found by a first pass) */
 	for (i = 0; i < prop->geometry.mesh_count; i++)
@@ -19302,17 +19352,20 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 				if (sh->change_map != NONE)
 					region_reference(wr->pt, root + 0xBC, 'bitm', tag_id(bitmap_first + sh->change_map));
 				o = region_at(wr->pt, root);
-				/* (two values a channel: the first in 64 steps, the second in the step's fraction -
-				specular coefficient (of 2) | fresnel red, roughness | fresnel green, flags (of 16) |
-				fresnel blue, environment share (of 2) | albedo blend) */
+				/* (three values a channel: the first in 64 steps, the second in 64 steps of the step, the third
+				in that step's fraction - specular coefficient (of 2) | fresnel red | specular tint red,
+				roughness | fresnel green | tint green, flags | fresnel blue | tint blue, environment share
+				(of 2) | albedo blend | diffuse coefficient (of 2)) */
 				{
 					float packed[4];
 					int c;
 
-					packed[0] = (floorf(PIN(sh->pixel_values[0] * 0.5f, 0.0f, 1.0f) * 62.0f + 0.5f) + 0.02f + 0.96f * PIN(sh->pixel_values[4], 0.0f, 1.0f)) / 64.0f;
-					packed[1] = (floorf(PIN(sh->pixel_values[1], 0.0f, 1.0f) * 62.0f + 0.5f) + 0.02f + 0.96f * PIN(sh->pixel_values[5], 0.0f, 1.0f)) / 64.0f;
-					packed[2] = (sh->pixel_values[2] + 0.02f + 0.96f * PIN(sh->pixel_values[6], 0.0f, 1.0f)) / 16.0f;
-					packed[3] = (floorf(PIN(sh->pixel_values[3] * 0.5f, 0.0f, 1.0f) * 62.0f + 0.5f) + 0.02f + 0.96f * PIN(sh->pixel_values[7], 0.0f, 1.0f)) / 64.0f;
+#define THREE(first, second, third) (((first) + (floorf(PIN((second), 0.0f, 1.0f) * 63.0f + 0.5f) + 0.1f + 0.8f * PIN((third), 0.0f, 1.0f)) / 64.0f) / 64.0f)
+					packed[0] = THREE(floorf(PIN(sh->pixel_values[0] * 0.5f, 0.0f, 1.0f) * 62.0f + 0.5f), sh->pixel_values[4], sh->pixel_values[8]);
+					packed[1] = THREE(floorf(PIN(sh->pixel_values[1], 0.0f, 1.0f) * 62.0f + 0.5f), sh->pixel_values[5], sh->pixel_values[9]);
+					packed[2] = THREE(sh->pixel_values[2], sh->pixel_values[6], sh->pixel_values[10]);
+					packed[3] = THREE(floorf(PIN(sh->pixel_values[3] * 0.5f, 0.0f, 1.0f) * 62.0f + 0.5f), sh->pixel_values[7], sh->pixel_values[11] * 0.5f);
+#undef THREE
 					writef(o + 0x144, packed[3]);
 					writef(o + 0x154, packed[3]);
 					for (c = 0; c < 3; c++)
@@ -20973,6 +21026,8 @@ done:
 		free(build->props[i].placements);
 		free(build->props[i].skin);
 		free(build->props[i].skin_frames);
+		free(build->props[i].card_skin_frames);
+		free(build->props[i].card_posed_frames);
 		free(build->props[i].posed_frames);
 		free(build->props[i].posed);
 	}

@@ -178,6 +178,8 @@ model's space -, each made part's vertices before the pose with their four nodes
 on the model's vertices while the character's lobby is open (scene: the main menu's row) */
 void h3_menu_characters_reset(void);
 long h3_menu_character_new(char const *name, long model, float scale, long node_count, long frame_count, float const *skins, float const *posed);
+/* (round 9: a character's second idle - the appearance panes' card's -, its frames as the first's) */
+void h3_menu_character_card_pose(long character, long frame_count, float const *skins, float const *posed);
 void h3_menu_character_part(long character, long vertex_count, float const *rest, unsigned char const *nodes, unsigned char const *weights,
 	int region, int permutation);
 /* (a player's character's armour choices, as its model stores them: species 0 the Spartan, 1 the
@@ -236,6 +238,10 @@ screen effect), and leaves the render state as the interface's next quad sets it
 nothing when the characters are not lit per pixel (HALO_H3_MENU_PIXEL_LIGHT=0, the Vita) or
 HALO_H3_MENU_CARD=0: the card stays as the interface drew it. */
 void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long species);
+/* (round 9: the card's backdrop picture - the appearance scene's matte, made a texture by h3_menu.c -, how much of the
+texture is the picture across and down, and the picture's width over its height; NULL: a gradient) */
+struct bitmap_data;
+void h3_menu_appearance_card_matte(struct bitmap_data *bitmap, float across, float down, float aspect);
 /* (h3_frame.c, before Halo 3's frame pass) the open lobby's characters drawn into the frame's light */
 void h3_menu_characters_draw(void);
 

@@ -85,6 +85,10 @@ void h3_menu_character_part(long character, long vertex_count, float const *rest
 	(void)appearance_stored; (void)appearance_emblem_stamp; (void)appearance_colour_stamp;
 }
 void h3_menu_character_drop(long character) { (void)character; }
+void h3_menu_character_card_pose(long character, long frame_count, float const *skins, float const *posed)
+{
+	(void)character; (void)frame_count; (void)skins; (void)posed;
+}
 void h3_menu_character_held(char const *holder, int node, float const *own, float const *holder_position, float const *holder_axes,
 	float holder_scale, float const *first_position)
 {
@@ -93,6 +97,7 @@ void h3_menu_character_held(char const *holder, int node, float const *own, floa
 void h3_menu_characters_update(unsigned long milliseconds, short scene) { (void)milliseconds; (void)scene; }
 void h3_menu_characters_draw(void) {}
 void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long species) { (void)x0; (void)y0; (void)x1; (void)y1; (void)species; }
+void h3_menu_appearance_card_matte(struct bitmap_data *bitmap, float across, float down, float aspect) { (void)bitmap; (void)across; (void)down; (void)aspect; }
 
 #else
 
@@ -114,6 +119,8 @@ enum
 	PART_VERTEX_BUFFER = 0x54,
 	VERTEX_SIZE = 32,
 };
+
+enum { BODY_SPHERES = 5 };
 
 struct character_part
 {
@@ -142,6 +149,15 @@ static struct
 		float (*now)[7];         /* (the frame being shown: each node's way, and its place) */
 		float (*now_posed)[7];
 		boolean shown;
+		/* (round 9: its body as BODY_SPHERES spheres, one a slab of its height - the shown vertices'
+		middle and their mean distance from it, in the model's space; the pass's shadows) */
+		float spheres[BODY_SPHERES][4], height[2];
+		boolean spheres_known, height_known;
+		/* (round 9: its idle on the appearance panes' card - the script's appearance scene's -, and
+		whether that one is the one shown) */
+		long card_frame_count;
+		float (*card_skins)[7], (*card_posed)[7];
+		boolean in_card;
 	} characters[MAXIMUM_CHARACTERS];
 	long held_count;
 	struct held
@@ -254,6 +270,29 @@ long h3_menu_character_new(char const *name, long model, float scale, long node_
 	return globals.count++;
 }
 
+void h3_menu_character_card_pose(long index, long frame_count, float const *skins, float const *posed)
+{
+	struct character *character;
+	size_t size;
+
+	if (index < 0 || index >= globals.count || frame_count < 2)
+		return;
+	character = &globals.characters[index];
+	size = (size_t)character->node_count * (size_t)frame_count * sizeof(float[7]);
+	character->card_skins = malloc(size);
+	character->card_posed = malloc(size);
+	if (!character->card_skins || !character->card_posed)
+	{
+		free(character->card_skins);
+		free(character->card_posed);
+		character->card_skins = character->card_posed = NULL;
+		return;
+	}
+	memcpy(character->card_skins, skins, size);
+	memcpy(character->card_posed, posed, size);
+	character->card_frame_count = frame_count;
+}
+
 /* (its model was not made after all: the last one handed over, let go) */
 void h3_menu_character_drop(long character)
 {
@@ -363,11 +402,34 @@ static byte *model_part(struct model *model, long wanted)
 	return NULL;
 }
 
+static void character_show_pose(struct character *character, float frame_real, boolean card);
+
 static void character_show(struct character *character, float frame_real)
 {
+	character_show_pose(character, frame_real, FALSE);
+}
+
+/* (the time's frame of a character's idle - the card's or the lobby's -, Halo 3's 30 frames a second) */
+static float character_frame(struct character const *character, unsigned long milliseconds, boolean card)
+{
+	static float speed = -1.0f;
+	long frames = card && character->card_skins ? character->card_frame_count : character->frame_count;
+
+	if (speed < 0.0f)
+		speed = getenv("HALO_H3_MENU_IDLE_SPEED") ? (float)atof(getenv("HALO_H3_MENU_IDLE_SPEED")) : 1.0f;
+	return (float)fmod((double)milliseconds * 0.03 * (double)speed, (double)frames);
+}
+
+static void character_show_pose(struct character *character, float frame_real, boolean card)
+{
 	struct model *model;
-	long f0 = (long)frame_real % character->frame_count, f1 = (f0 + 1) % character->frame_count, n, p;
+	boolean second = card && character->card_skins != NULL;
+	long frame_count = second ? character->card_frame_count : character->frame_count;
+	float (*skins)[7] = second ? character->card_skins : character->skins, (*posed)[7] = second ? character->card_posed : character->posed;
+	long f0 = (long)frame_real % frame_count, f1 = (f0 + 1) % frame_count, n, p;
 	float t = frame_real - floorf(frame_real);
+	double sums[BODY_SPHERES][5];
+	float low = 1e30f, high = -1e30f;
 
 	if (character->tag == NONE - 1)
 	{
@@ -402,10 +464,11 @@ static void character_show(struct character *character, float frame_real)
 	if (character->tag == NONE)
 		return;
 	model = (struct model *)tag_get('mode', character->tag);
+	memset(sums, 0, sizeof(sums));
 	for (n = 0; n < character->node_count; n++)
 	{
-		blend_places(character->skins[f0 * character->node_count + n], character->skins[f1 * character->node_count + n], t, character->now[n]);
-		blend_places(character->posed[f0 * character->node_count + n], character->posed[f1 * character->node_count + n], t, character->now_posed[n]);
+		blend_places(skins[f0 * character->node_count + n], skins[f1 * character->node_count + n], t, character->now[n]);
+		blend_places(posed[f0 * character->node_count + n], posed[f1 * character->node_count + n], t, character->now_posed[n]);
 	}
 	for (p = 0; p < character->part_count; p++)
 	{
@@ -453,11 +516,53 @@ static void character_show(struct character *character, float frame_real)
 			for (c = 0; c < 3; c++)
 				place[c] = moved[c] / total * character->scale;
 			memcpy(out + VERTEX_SIZE * v, place, sizeof(place));
+			if (place[2] < low)
+				low = place[2];
+			if (place[2] > high)
+				high = place[2];
+			if (character->height_known)
+			{
+				int slab = (int)((place[2] - character->height[0]) / (character->height[1] - character->height[0]) * (float)BODY_SPHERES);
+
+				slab = slab < 0 ? 0 : slab >= BODY_SPHERES ? BODY_SPHERES - 1 : slab;
+				for (c = 0; c < 3; c++)
+				{
+					sums[slab][c] += place[c];
+					sums[slab][3] += place[c] * place[c];
+				}
+				sums[slab][4] += 1.0;
+			}
 		}
+	}
+	/* (its body's spheres of this frame; the slabs are the frame before's height's) */
+	if (character->height_known)
+	{
+		for (n = 0; n < BODY_SPHERES; n++)
+		{
+			double count = sums[n][4], spread;
+
+			character->spheres[n][3] = 0.0f;
+			if (count < 8.0)
+				continue;
+			spread = sums[n][3] / count;
+			for (p = 0; p < 3; p++)
+			{
+				character->spheres[n][p] = (float)(sums[n][p] / count);
+				spread -= (sums[n][p] / count) * (sums[n][p] / count);
+			}
+			character->spheres[n][3] = spread > 0.0 ? (float)sqrt(spread) : 0.0f;
+		}
+		character->spheres_known = TRUE;
+	}
+	if (high > low + 0.01f)
+	{
+		character->height[0] = low, character->height[1] = high;
+		character->height_known = TRUE;
 	}
 	character->shown = TRUE;
 	character->stamp = appearance_stamp;
 	character->frame = frame_real;
+	character->in_card = second;
 }
 
 static void pixel_objects_update(void);
@@ -724,19 +829,18 @@ void h3_menu_characters_update(unsigned long milliseconds, short scene)
 
 		character->shown = FALSE;
 		/* (the card's character: its idle played, what it holds at its hands) */
-		if (character->species != NONE && character->species == card_species && milliseconds - card_shown_at < 500 &&
-			(scene == NONE || character_scene(character->name) != scene))
+		if (character->species != NONE && character->species == card_species && milliseconds - card_shown_at < 500)
 		{
-			character_show(character, (float)fmod((double)milliseconds * 0.03 * (double)speed, (double)character->frame_count));
+			character_show_pose(character, character_frame(character, milliseconds, TRUE), TRUE);
 			continue;
 		}
 		if (scene == NONE || character_scene(character->name) != scene)
 		{
 			/* (the player's, its look changed while its lobby is not open - the settings' armour
 			screen -: shown once in it, at the frame it held) */
-			if (character->species != NONE && character->stamp != appearance_stamp)
+			if (character->species != NONE && (character->stamp != appearance_stamp || character->in_card))
 			{
-				character_show(character, character->frame);
+				character_show(character, character->in_card ? 0.0f : character->frame);
 				/* (not "shown" for what it holds: its lobby is not open, its weapons may not be there yet) */
 				character->shown = FALSE;
 			}
@@ -787,8 +891,10 @@ custom games lobby capture and its armour card captures.
 
 HALO_H3_MENU_PIXEL_LIGHT=0 round 7's characters. HALO_H3_MENU_PIXEL_DEBUG=n a value drawn (1 the
 normal, 2 the bumped normal, 3 the albedo, 4 the change colour map, 5 the material's values).
-HALO_H3_MENU_PL_KEY (0.9) / _KEY_CAMPAIGN (0.9) / _SKY (0.55) / _FILL (0.7) / _AMBIENT (0.3) /
-_SPECULAR (0.5) / _ENV (1) / _VISOR (1) / _EXPOSURE (0.85): the lobbies' stand-in strengths;
+HALO_H3_MENU_PL_KEY (1.6) / _KEY_CAMPAIGN (1.6) / _SKY (0.55) / _FILL (1.4) / _AMBIENT (0.35) /
+_SPECULAR (0.8) / _ENV (1) / _VISOR (1: the mirrors' - the visors' - environment's gain) / _EXPOSURE (0.85):
+the lobbies' stand-in strengths (round 9's: fitted again with the materials' own specular tint, fresnel
+colour, diffuse coefficient and environment tint, and the bodies' shadows);
 HALO_H3_MENU_PL_BUMP (1) the bump maps' strength, _BUMP_GREEN (1; -1 the green channel turned
 over), _FRESNEL (1) times the materials' fresnel colour, _FLIP (0) the view's rays turned over.
 HALO_H3_MENU_LIGHT_CONE (22) / _CONE_END (40): the lobby light's cone, degrees from its axis.
@@ -814,7 +920,7 @@ boolean h3_menu_scene(void);
 void rasterizer_set_frustum_z(real z_near, real z_far);
 void rasterizer_set_depth_range(real minimum, real maximum);
 
-enum { PIXEL_UNIFORMS = 20 };
+enum { PIXEL_UNIFORMS = 31, PIXEL_SPHERES = 20, MAXIMUM_PIXEL_SPHERES = 10 };
 
 static char const character_fragment_source[] =
 	"#version 450 core\n"
@@ -831,12 +937,14 @@ static char const character_fragment_source[] =
 	"uniform sampler2D tex2;\n"
 	"uniform samplerCube tex3;\n"
 	"uniform vec4 texture_scale[4];\n"
-	"uniform vec4 h2u[21];\n"
+	"uniform vec4 h2u[32];\n"
 	/* h2u: 0 the viewport; 1 debug, display encode, flip, exposure; 2..4 the camera's ray (centre, right, up);
 	5..10 three lights (the way to each, its colour); 11 the sky's colour and the environment's gain;
 	12 the ground's colour and the specular gain; 13..15 the primary, secondary and detail colours;
-	16 bump strength, fresnel, backdrop, bump green sign; 17 18 the backdrop's two colours */
-	"vec3 highlight(vec3 n, vec3 v, vec3 l, float m, vec3 f0)\n"
+	16 bump strength, fresnel, backdrop (2: a shadow on the ground), bump green sign; 17 18 the backdrop's two colours;
+	19 the mirrors' gain, the spheres' count, their shade of the sky's light, their shadow in the lobby's light;
+	21..30 the characters' bodies as spheres (the centre from the camera, the radius) */
+	"vec3 highlight(vec3 n, vec3 v, vec3 l, float m, vec3 f0, vec3 f90)\n"
 	"{\n"
 	"	vec3 h = normalize(v + l);\n"
 	"	float nl = dot(n, l), nv = max(dot(n, v), 0.05), nh = max(dot(n, h), 0.001), vh = max(dot(v, h), 0.001);\n"
@@ -844,7 +952,7 @@ static char const character_fragment_source[] =
 	"	float m2 = max(m * m, 0.0004), c2 = nh * nh;\n"
 	"	float d = exp((c2 - 1.0) / (m2 * c2)) / (3.14159 * m2 * c2 * c2);\n"
 	"	float g = min(1.0, min(2.0 * nh * nv / vh, 2.0 * nh * nl / vh));\n"
-	"	vec3 f = f0 + (vec3(1.0) - f0) * pow(1.0 - vh, 5.0);\n"
+	"	vec3 f = f0 + (f90 - f0) * pow(1.0 - vh, 5.0);\n"
 	"	return min(d * g / (4.0 * nv), 6.0) * f;\n"
 	"}\n"
 	"vec3 encode(vec3 light)\n"
@@ -852,11 +960,49 @@ static char const character_fragment_source[] =
 	"	light = max(light * h2u[1].w, vec3(0.0));\n"
 	"	return h2u[1].y > 0.5 ? pow(light / (1.0 + 0.25 * light), vec3(1.0 / 2.2)) : sqrt(min(light, vec3(1.6)));\n"
 	"}\n"
+	/* (the bodies' spheres: how much of the sky's light they keep from a place with this normal, and
+	whether one stands between the place and a light) */
+	"float shade(vec3 p, vec3 n)\n"
+	"{\n"
+	"	float sum = 0.0;\n"
+	"	int count = int(h2u[19].y + 0.5);\n"
+	"	for (int i = 0; i < count; i++)\n"
+	"	{\n"
+	"		vec3 d = h2u[21 + i].xyz - p;\n"
+	"		float r = h2u[21 + i].w, l2 = max(dot(d, d), 1e-6);\n"
+	"		sum += max(dot(n, d) * inversesqrt(l2), 0.0) * min(r * r / l2, 1.0);\n"
+	"	}\n"
+	"	return clamp(1.0 - h2u[19].z * sum, 0.3, 1.0);\n"
+	"}\n"
+	"float shadow(vec3 p, vec3 l)\n"
+	"{\n"
+	"	float lit = 1.0;\n"
+	"	int count = int(h2u[19].y + 0.5);\n"
+	"	for (int i = 0; i < count; i++)\n"
+	"	{\n"
+	"		vec3 d = h2u[21 + i].xyz - p;\n"
+	"		float r = h2u[21 + i].w, t = dot(d, l);\n"
+	"		if (t > 0.0)\n"
+	"			lit *= 1.0 - h2u[19].w * (1.0 - smoothstep(0.55 * r, 1.05 * r, sqrt(max(dot(d, d) - t * t, 0.0)))) * smoothstep(0.0, 0.6 * r, t);\n"
+	"	}\n"
+	"	return lit;\n"
+	"}\n"
 	"void main()\n"
 	"{\n"
+	"	if (h2u[16].z > 1.5)\n"
+	"	{\n"
+	"		float d = length(xT0.xy * 2.0 - 1.0), a = 1.0 - smoothstep(0.15, 1.0, d);\n"
+	"		fragment_color = vec4(0.0, 0.0, 0.0, h2u[17].a * a * a);\n"
+	"		return;\n"
+	"	}\n"
 	"	if (h2u[16].z > 0.5)\n"
 	"	{\n"
 	"		float t = clamp(0.55 * xT0.y + 0.45 * xT0.x, 0.0, 1.0);\n"
+	"		if (h2u[17].a > 0.5)\n"
+	"		{\n"
+	"			fragment_color = vec4(mix(h2u[18].rgb, h2u[17].rgb, clamp(dot(texture(tex0, xT0.xy).rgb, vec3(0.333)) * h2u[18].a, 0.0, 1.0)), 1.0);\n"
+	"			return;\n"
+	"		}\n"
 	"		fragment_color = vec4(mix(h2u[17].rgb, h2u[18].rgb, t * t * (3.0 - 2.0 * t)), 1.0);\n"
 	"		return;\n"
 	"	}\n"
@@ -868,16 +1014,18 @@ static char const character_fragment_source[] =
 	"	vec3 n = normalize(xT3.xyz / max(far, 1e-5) + v);\n"
 	"	vec3 n0 = n;\n"
 	/* (the material's values, two a channel: h3_level.c) */
-	"	vec4 q = xD1 * vec4(64.0, 64.0, 16.0, 64.0);\n"
-	"	vec4 second = clamp((fract(q) - 0.02) / 0.96, 0.0, 1.0);\n"
+	"	vec4 q = xD1 * 64.0;\n"
+	"	vec4 q2 = fract(q) * 64.0;\n"
+	"	vec4 second = floor(q2) / 63.0;\n"
+	"	vec4 third = clamp((fract(q2) - 0.1) / 0.8, 0.0, 1.0);\n"
 	"	float coefficient = floor(q.r) / 31.0, rough = clamp(floor(q.g) / 62.0, 0.05, 1.0), share = floor(q.a) / 31.0;\n"
-	"	float flags = floor(q.b);\n"
+	"	float flags = floor(q.b), diffuse_share = third.a * 2.0;\n"
+	"	vec3 place = ray * (1.0 / gl_FragCoord.w) / max(dot(ray, normalize(h2u[2].xyz)), 0.01);\n"
 	"	bool bumped = mod(flags, 2.0) > 0.5, dyed = mod(floor(flags / 2.0), 2.0) > 0.5, four = mod(floor(flags / 4.0), 2.0) > 0.5,\n"
 	"		decal = mod(floor(flags / 8.0), 2.0) > 0.5;\n"
 	"	if (bumped && h2u[16].x > 0.0)\n"
 	"	{\n"
 	/* (the place from the pixel's depth along the view: the reflected vector's length is the eye's only at the vertices) */
-	"		vec3 place = ray * (1.0 / gl_FragCoord.w) / max(dot(ray, normalize(h2u[2].xyz)), 0.01);\n"
 	"		vec3 dp1 = dFdx(place), dp2 = dFdy(place);\n"
 	"		vec2 uv = xT1.xy * texture_scale[1].xy;\n"
 	"		vec2 d1 = dFdx(uv), d2 = dFdy(uv);\n"
@@ -897,34 +1045,35 @@ static char const character_fragment_source[] =
 	"		albedo *= mix(vec3(1.0), h2u[13].rgb, mask.r) * mix(vec3(1.0), h2u[14].rgb, mask.g);\n"
 	"		if (four) albedo *= mix(vec3(1.0), h2u[15].rgb, mask.b);\n"
 	"	}\n"
-	"	vec3 diffuse = mix(h2u[12].rgb, h2u[11].rgb, n.z * 0.5 + 0.5);\n"
+	/* (Halo 3's cook-torrance material: the highlight's colour face on its specular tint, the
+	albedo's by its albedo blend, and edge on its fresnel colour - the visor's an orange gold to a
+	pale gold, the armour's a grey to a blue; the diffuse light times its diffuse coefficient) */
+	"	float kept = shade(place, n);\n"
+	"	vec3 diffuse = mix(h2u[12].rgb, h2u[11].rgb, n.z * 0.5 + 0.5) * kept;\n"
 	"	vec3 specular = vec3(0.0);\n"
-	"	vec3 f0 = clamp(mix(second.rgb, albedo, second.a) * h2u[16].y, 0.0, 1.0);\n"
+	"	vec3 f0 = clamp(mix(third.rgb, albedo, second.a), 0.0, 1.0);\n"
+	"	vec3 f90 = clamp(second.rgb * h2u[16].y, 0.0, 1.0);\n"
 	"	for (int i = 0; i < 3; i++)\n"
 	"	{\n"
 	"		vec3 l = h2u[5 + 2 * i].xyz, c = h2u[6 + 2 * i].rgb;\n"
+	"		c *= i == 0 ? shadow(place, l) : kept;\n"
 	"		diffuse += c * max(dot(n, l), 0.0);\n"
-	"		specular += c * highlight(n, v, l, rough, f0);\n"
+	"		specular += c * highlight(n, v, l, rough, f0, f90);\n"
 	"	}\n"
 	"	float nv = max(dot(n, v), 0.0);\n"
 	"	vec3 mirrored = reflect(ray, n);\n"
-	"	vec3 sky = mix(h2u[12].rgb, h2u[11].rgb, smoothstep(-0.3, 0.5, mirrored.z));\n"
-	"	vec3 fresnel = f0 + (vec3(1.0) - f0) * pow(1.0 - nv, 5.0);\n"
+	"	vec3 sky = mix(h2u[12].rgb, h2u[11].rgb, smoothstep(-0.3, 0.5, mirrored.z)) * mix(1.0, kept, 0.7);\n"
+	"	vec3 fresnel = f0 + (f90 - f0) * pow(1.0 - nv, 5.0);\n"
+	/* (a mirror - its environment's share past 1.2, the visors -: its environment is the level's cube on a 360;
+	here the sky's two colours, times a gain: a STAND-IN) */
 	"	if (share > 1.2)\n"
-	"	{\n"
-	"		specular *= 0.25;\n"
-	"		diffuse *= 0.1;\n"
-	/* (and its gold: Halo 3's is its environment cube's, not read - yellow overhead to orange below) */
-	"		sky = mix(vec3(0.80, 0.20, 0.0), vec3(1.0, 0.62, 0.08), smoothstep(-0.5, 0.6, mirrored.z)) * dot(sky, vec3(0.3, 0.5, 0.2)) * h2u[19].x;\n"
-	"		fresnel = vec3(0.5 + 0.5 * pow(1.0 - nv, 5.0));\n"
-	"	}\n"
-	/* (a visor - its environment's share past 1.5 -: a mirror, its diffuse light a quarter: a STAND-IN for its own values) */
-	"	vec3 light = albedo * diffuse + specular * coefficient * h2u[12].w + sky * fresnel * share * h2u[11].w;\n"
+	"		sky *= h2u[19].x;\n"
+	"	vec3 light = albedo * diffuse * diffuse_share + specular * coefficient * h2u[12].w + sky * fresnel * share * h2u[11].w;\n"
 	"	float dbg = h2u[1].x;\n"
 	"	if (dbg > 0.5)\n"
 	"	{\n"
 	"		fragment_color = vec4(dbg < 1.5 ? n0 * 0.5 + 0.5 : dbg < 2.5 ? n * 0.5 + 0.5 : dbg < 3.5 ? base.rgb : dbg < 4.5 ? mask.rgb :\n"
-	"			dbg < 5.5 ? vec3(coefficient * 0.5, rough, share * 0.5) : dbg < 7.5 && dbg > 6.5 ? second.rgb : dbg < 6.5 ? texture(tex1, xT1.xy * texture_scale[1].xy).rgb : vec3(flags / 16.0), 1.0);\n"
+	"			dbg < 5.5 ? vec3(coefficient * 0.5, rough, share * 0.5) : dbg < 7.5 && dbg > 6.5 ? second.rgb : dbg > 7.5 && dbg < 8.5 ? third.rgb : dbg > 8.5 && dbg < 9.5 ? vec3(kept, shadow(place, h2u[5].xyz), diffuse_share * 0.5) : dbg < 6.5 ? texture(tex1, xT1.xy * texture_scale[1].xy).rgb : vec3(flags / 16.0), 1.0);\n"
 	"		return;\n"
 	"	}\n"
 	"	if (decal)\n"
@@ -1204,6 +1353,146 @@ static short pixel_lobby_light(float const *place, float *way, float *reach)
 	return set;
 }
 
+/* the shown characters' bodies' spheres for the pass (round 9): each body sphere of each shown
+character (only: that one alone - the card's) from the model's space to the world's by its object's
+axes, from the camera. The pass shades the sky's and the fill's light by them (a sphere's share of
+the sky over a place: its solid angle times the cosine) and takes the lobby's light away behind
+them: the characters shade themselves and each other. A STAND-IN for Halo 3's shadow maps - five
+spheres a body. HALO_H3_MENU_PL_SHADE (0.6: the sky's light kept from a place, 0.3 of it at the least), _SHADOW (0.85: the
+lobby's light), _SPHERE (1: the spheres' size), HALO_H3_MENU_CARD_SHADE / _SHADOW (0.8 / 0.6) */
+static void pixel_spheres(float (*u)[4], real_point3d const *camera, struct character const *only, float shade, float shadow)
+{
+	float size = pixel_setting("HALO_H3_MENU_PL_SPHERE", 1.0f);
+	long i, count = 0;
+	int n, k;
+
+	for (i = 0; i < pixel_object_count; i++)
+	{
+		struct character const *character = &globals.characters[pixel_objects[i].character];
+		struct object_datum *object;
+		real_vector3d left;
+
+		if (pixel_objects[i].held || (!only && !pixel_objects[i].visible) || (only && character != only) || !character->spheres_known ||
+			!(object = object_try_and_get(pixel_objects[i].object)))
+		{
+			continue;
+		}
+		left.i = object->object.up.j * object->object.forward.k - object->object.up.k * object->object.forward.j;
+		left.j = object->object.up.k * object->object.forward.i - object->object.up.i * object->object.forward.k;
+		left.k = object->object.up.i * object->object.forward.j - object->object.up.j * object->object.forward.i;
+		for (n = 0; n < BODY_SPHERES && count < MAXIMUM_PIXEL_SPHERES; n++)
+		{
+			float const *sphere = character->spheres[n];
+
+			if (sphere[3] <= 0.0f)
+				continue;
+			for (k = 0; k < 3; k++)
+				u[PIXEL_SPHERES + count][k] = object->object.position.n[k] + sphere[0] * object->object.forward.n[k] + sphere[1] * left.n[k] +
+					sphere[2] * object->object.up.n[k] - camera->n[k];
+			u[PIXEL_SPHERES + count][3] = sphere[3] * size;
+			count++;
+		}
+	}
+	u[18][1] = (float)count;
+	u[18][2] = shade;
+	u[18][3] = shadow;
+}
+
+/* a place of the world on the screen (the interface's quads' pixels), FALSE behind the camera */
+static boolean pixel_project(real_point3d const *world, float *x, float *y)
+{
+	real_point3d view;
+	float inverse, sx, sy;
+
+	if (!render.frustum.projection_valid)
+		return FALSE;
+	matrix4x3_transform_point(&render.frustum.world_to_view, world, &view);
+	if (view.z > -0.1f)
+		return FALSE;
+	inverse = -1.0f / view.z;
+	sx = (render.frustum.projection_matrix[0][0] * view.x + render.frustum.projection_matrix[2][0] * view.z) * inverse;
+	sy = -(render.frustum.projection_matrix[1][1] * view.y + render.frustum.projection_matrix[2][1] * view.z) * inverse;
+	*x = (float)(render.camera.viewport_bounds.x1 - render.camera.viewport_bounds.x0) * (sx + 1.0f) * 0.5f;
+	*y = (float)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0) * (sy + 1.0f) * 0.5f;
+	return TRUE;
+}
+
+/* the characters' shadows on the ground (round 9): under each shown character a dark round patch
+on the ground at its feet (its object's place), HALO_H3_MENU_GROUND_SHADOW_SIZE (0.55) world units
+out, taking HALO_H3_MENU_GROUND_SHADOW (0.6; 0 none) of the ground's light at its middle - drawn
+into the frame's light before the characters. A STAND-IN for Halo 3's shadow maps: the patch is
+round whatever the pose, and lies on a level plane */
+static void ground_shadows(void)
+{
+	static float uniforms[PIXEL_UNIFORMS][4];
+	float strength = pixel_setting("HALO_H3_MENU_GROUND_SHADOW", 0.6f), size = pixel_setting("HALO_H3_MENU_GROUND_SHADOW_SIZE", 0.55f);
+	long emblem = tag_loaded(BITMAP_GROUP_TAG, "h3\\bitmaps\\emblem");
+	struct bitmap_group *group = emblem != NONE ? bitmap_group_get(emblem) : NULL;
+	long i;
+	int k;
+
+	if (strength <= 0.0f || !group || group->bitmaps.count < 1)
+		return;
+	for (i = 0; i < pixel_object_count; i++)
+	{
+		struct character const *character = &globals.characters[pixel_objects[i].character];
+		struct object_datum *object;
+		struct dynamic_screen_vertex vertices[4];
+		struct rasterizer_dynamic_screen_geometry_parameters parameters;
+		real_point3d corner, middle;
+		float xs[4], ys[4], area = 0.0f;
+		boolean seen = TRUE;
+
+		if (pixel_objects[i].held || !pixel_objects[i].visible || !character->spheres_known || !(object = object_try_and_get(pixel_objects[i].object)))
+			continue;
+		/* (under its body's middle, at its feet's height) */
+		middle = object->object.position;
+		{
+			real_vector3d left;
+			float const *sphere = character->spheres[BODY_SPHERES / 2];
+
+			left.i = object->object.up.j * object->object.forward.k - object->object.up.k * object->object.forward.j;
+			left.j = object->object.up.k * object->object.forward.i - object->object.up.i * object->object.forward.k;
+			left.k = object->object.up.i * object->object.forward.j - object->object.up.j * object->object.forward.i;
+			middle.x += sphere[0] * object->object.forward.i + sphere[1] * left.i;
+			middle.y += sphere[0] * object->object.forward.j + sphere[1] * left.j;
+		}
+		middle.z += 0.02f;
+		for (k = 0; k < 4 && seen; k++)
+		{
+			corner = middle;
+			corner.x += (k == 1 || k == 2 ? size : -size);
+			corner.y += (k >= 2 ? size : -size);
+			seen = pixel_project(&corner, &xs[k], &ys[k]);
+		}
+		if (!seen)
+			continue;
+		for (k = 0; k < 4; k++)
+			area += xs[k] * ys[(k + 1) % 4] - xs[(k + 1) % 4] * ys[k];
+		memset(uniforms, 0, sizeof(uniforms));
+		uniforms[15][2] = 2.0f;
+		uniforms[16][3] = strength;
+		for (k = 0; k < 4; k++)
+		{
+			/* (wound as the interface's quads: turned over when the patch is seen the other way round) */
+			int from = area >= 0.0f ? k : 3 - k;
+
+			vertices[k].position.x = xs[from];
+			vertices[k].position.y = ys[from];
+			vertices[k].texture_coordinates.x = from == 1 || from == 2 ? 1.0f : 0.0f;
+			vertices[k].texture_coordinates.y = from >= 2 ? 1.0f : 0.0f;
+			vertices[k].color = 0xFFFFFFFF;
+		}
+		csmemset(&parameters, 0, sizeof(parameters));
+		parameters.map_texture_scale[0].i = parameters.map_texture_scale[0].j = 1.0f;
+		parameters.map_scale[0].i = parameters.map_scale[0].j = 1.0f;
+		parameters.map[0] = TAG_BLOCK_GET_ELEMENT(&group->bitmaps, 0, struct bitmap_data);
+		halo_custom_fragment_program(character_fragment_source, &uniforms[0][0], PIXEL_UNIFORMS);
+		rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
+		halo_custom_fragment_program(NULL, NULL, 0);
+	}
+}
+
 /* (h3_frame.c, before Halo 3's frame pass) the open lobby's characters into the frame's light */
 void h3_menu_characters_draw(void)
 {
@@ -1213,6 +1502,7 @@ void h3_menu_characters_draw(void)
 
 	if (!pixel_light_on() || !pixel_object_count || !h3_menu_scene())
 		return;
+	ground_shadows();
 	for (i = 0; i < pixel_object_count; i++)
 	{
 		struct object_datum *object;
@@ -1242,7 +1532,7 @@ void h3_menu_characters_draw(void)
 				place[k] = holder->object.bounding_sphere_center.n[k];
 		}
 		set = pixel_lobby_light(place, way, &reach);
-		key = reach * (set == 1 ? pixel_setting("HALO_H3_MENU_PL_KEY", 0.9f) : pixel_setting("HALO_H3_MENU_PL_KEY_CAMPAIGN", 0.9f));
+		key = reach * (set == 1 ? pixel_setting("HALO_H3_MENU_PL_KEY", 1.6f) : pixel_setting("HALO_H3_MENU_PL_KEY_CAMPAIGN", 1.6f));
 		if (getenv("HALO_H3_MENU_PL_LOG"))
 		{
 			static int logged;
@@ -1253,8 +1543,8 @@ void h3_menu_characters_draw(void)
 					render.camera.position.x, render.camera.position.y, render.camera.position.z);
 		}
 		sky = pixel_setting("HALO_H3_MENU_PL_SKY", 0.55f);
-		fill = pixel_setting("HALO_H3_MENU_PL_FILL", 0.7f);
-		ambient = pixel_setting("HALO_H3_MENU_PL_AMBIENT", 0.3f);
+		fill = pixel_setting("HALO_H3_MENU_PL_FILL", 1.4f);
+		ambient = pixel_setting("HALO_H3_MENU_PL_AMBIENT", 0.35f);
 		for (k = 0; k < 3; k++)
 			to_camera[k] = render.camera.position.n[k] - object->object.bounding_sphere_center.n[k];
 		unit3(to_camera);
@@ -1265,9 +1555,10 @@ void h3_menu_characters_draw(void)
 		u[10][0] = 0.8f * ambient * 2.0f, u[10][1] = 0.9f * ambient * 2.0f, u[10][2] = ambient * 2.0f;
 		u[10][3] = pixel_setting("HALO_H3_MENU_PL_ENV", 1.0f);
 		u[11][0] = u[11][1] = u[11][2] = ambient * 0.5f;
-		u[11][3] = pixel_setting("HALO_H3_MENU_PL_SPECULAR", 0.5f);
+		u[11][3] = pixel_setting("HALO_H3_MENU_PL_SPECULAR", 0.8f);
 		u[0][3] = pixel_setting("HALO_H3_MENU_PL_EXPOSURE", 0.85f);
 		u[18][0] = pixel_setting("HALO_H3_MENU_PL_VISOR", 1.0f);
+		pixel_spheres(u, &render.camera.position, NULL, pixel_setting("HALO_H3_MENU_PL_SHADE", 0.6f), pixel_setting("HALO_H3_MENU_PL_SHADOW", 0.85f));
 		pixel_object_draw(pixel_objects[i].object, u, TRUE);
 	}
 	if (begun)
@@ -1283,6 +1574,17 @@ elite at -45 -10/-20 -35 before a matte, lights appearance and appearance_fill) 
 here, a STAND-IN: the custom games lobby's Spartan or Elite - the same armours in the same look -
 in its lobby idle, before a gradient of the primary colour, under three stand-in lights about the
 camera; the camera fitted to the 360's armour card captures (no camera for it is in the scenario) */
+static struct bitmap_data *card_matte;
+static float card_matte_across = 1.0f, card_matte_down = 1.0f, card_matte_aspect = 1.0f;
+
+void h3_menu_appearance_card_matte(struct bitmap_data *bitmap, float across, float down, float aspect)
+{
+	card_matte = bitmap;
+	card_matte_across = across;
+	card_matte_down = down;
+	card_matte_aspect = aspect > 0.0f ? aspect : 1.0f;
+}
+
 void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long species)
 {
 	static float uniforms[PIXEL_UNIFORMS][4];
@@ -1305,8 +1607,14 @@ void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long s
 	if (views[0][0] == -1.0f)
 	{
 		/* (degrees round from its front, degrees above, world units away, the view's degrees, world units above its middle) */
-		views[0][0] = -28.0f, views[0][1] = 5.0f, views[0][2] = 0.80f, views[0][3] = 30.0f, views[0][4] = 0.13f;
-		views[1][0] = 30.0f, views[1][1] = 5.0f, views[1][2] = 1.05f, views[1][3] = 30.0f, views[1][4] = 0.10f;
+		views[0][0] = -28.0f, views[0][1] = 5.0f, views[0][2] = 0.80f, views[0][3] = 30.0f, views[0][4] = 0.07f;
+		/* (round 9: the Elite in its card's pose - the script's combat:pistol:idle:var0 -, seen from before it) */
+		views[1][0] = -20.0f, views[1][1] = 0.0f, views[1][2] = 0.95f, views[1][3] = 30.0f, views[1][4] = 0.05f;
+		if (pixel_setting("HALO_H3_MENU_CARD_POSE", 1.0f) == 0.0f)
+		{
+			views[0][2] = 0.80f, views[0][4] = 0.13f;
+			views[1][0] = 30.0f, views[1][1] = 5.0f, views[1][2] = 1.05f, views[1][4] = 0.10f;
+		}
 		if (getenv("HALO_H3_MENU_CARD_CAMERA"))
 			sscanf(getenv("HALO_H3_MENU_CARD_CAMERA"), "%f %f %f %f %f", &views[0][0], &views[0][1], &views[0][2], &views[0][3], &views[0][4]);
 		if (getenv("HALO_H3_MENU_CARD_CAMERA_ELITE"))
@@ -1328,6 +1636,14 @@ void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long s
 			object_index = pixel_objects[i].object;
 	if (object_index == NONE || !(object = object_try_and_get(object_index)))
 		return;
+	/* (round 9: its card's pose at once - the card's first frame showed the lobby's, a jump - and what it holds at its hand) */
+	if (!character->in_card && character->card_skins)
+	{
+		character_show_pose(character, character_frame(character, update_now, TRUE), TRUE);
+		for (c = 0; c < globals.held_count; c++)
+			if (!strcmp(globals.held[c].holder, character->name))
+				held_show(&globals.held[c]);
+	}
 	/* the card's field: a gradient of the primary colour */
 	{
 		long emblem = tag_loaded(BITMAP_GROUP_TAG, "h3\\bitmaps\\emblem");
@@ -1345,20 +1661,31 @@ void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long s
 				float colour = (float)((primary >> (16 - 8 * k)) & 0xFF) / 255.0f;
 
 				u[16][k] = colour + (1.0f - colour) * pixel_setting("HALO_H3_MENU_CARD_FIELD", 0.45f);
-				u[17][k] = colour * 0.95f;
+				u[17][k] = colour * (card_matte ? pixel_setting("HALO_H3_MENU_CARD_MATTE_DARK", 0.55f) : 0.95f);
 			}
-			for (k = 0; k < 4; k++)
+			u[17][3] = pixel_setting("HALO_H3_MENU_CARD_MATTE_LIGHT", 1.6f);
+			/* (the matte: the picture's middle, as wide as the card's shape takes of its height; its light
+			between the field's two colours) */
 			{
-				vertices[k].position.x = k == 1 || k == 2 ? x1 : x0;
-				vertices[k].position.y = k >= 2 ? y1 : y0;
-				vertices[k].texture_coordinates.x = k == 1 || k == 2 ? 1.0f : 0.0f;
-				vertices[k].texture_coordinates.y = k >= 2 ? 1.0f : 0.0f;
-				vertices[k].color = 0xFFFFFFFF;
+				float share = card_matte ? (x1 - x0) / (y1 - y0) / card_matte_aspect : 1.0f, u0, u1;
+
+				share = share > 1.0f ? 1.0f : share;
+				u0 = card_matte ? card_matte_across * 0.5f * (1.0f - share) : 0.0f;
+				u1 = card_matte ? card_matte_across * 0.5f * (1.0f + share) : 1.0f;
+				for (k = 0; k < 4; k++)
+				{
+					vertices[k].position.x = k == 1 || k == 2 ? x1 : x0;
+					vertices[k].position.y = k >= 2 ? y1 : y0;
+					vertices[k].texture_coordinates.x = k == 1 || k == 2 ? u1 : u0;
+					vertices[k].texture_coordinates.y = k >= 2 ? (card_matte ? card_matte_down : 1.0f) : 0.0f;
+					vertices[k].color = 0xFFFFFFFF;
+				}
+				u[16][3] = card_matte ? 1.0f : 0.0f;
 			}
 			csmemset(&parameters, 0, sizeof(parameters));
 			parameters.map_texture_scale[0].i = parameters.map_texture_scale[0].j = 1.0f;
 			parameters.map_scale[0].i = parameters.map_scale[0].j = 1.0f;
-			parameters.map[0] = TAG_BLOCK_GET_ELEMENT(&group->bitmaps, 0, struct bitmap_data);
+			parameters.map[0] = card_matte ? card_matte : TAG_BLOCK_GET_ELEMENT(&group->bitmaps, 0, struct bitmap_data);
 			halo_custom_fragment_program(character_fragment_source, &u[0][0], PIXEL_UNIFORMS);
 			rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
 			halo_custom_fragment_program(NULL, NULL, 0);
@@ -1434,6 +1761,7 @@ void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long s
 		exposure = pixel_setting("HALO_H3_MENU_CARD_EXPOSURE", 0.85f);
 		u[0][3] = exposure;
 		u[18][0] = pixel_setting("HALO_H3_MENU_CARD_VISOR", 5.0f);
+		pixel_spheres(u, &camera.position, character, pixel_setting("HALO_H3_MENU_CARD_SHADE", 0.8f), pixel_setting("HALO_H3_MENU_CARD_SHADOW", 0.6f));
 	}
 	pixel_object_draw(object_index, u, TRUE);
 	/* (and what it holds) */
@@ -1452,10 +1780,19 @@ void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long s
 					held_object ? (int)held_pixel_lit(held_object) : -1);
 			}
 	}
-	for (c = 0; c < globals.held_count; c++)
-		if (!strcmp(globals.held[c].holder, character->name) && globals.held[c].object != NONE && globals.held[c].object != NONE - 1 &&
-			object_try_and_get(globals.held[c].object))
-			pixel_object_draw(globals.held[c].object, u, held_pixel_lit(object_get(globals.held[c].object)));
+	/* (in the card's pose the first thing it holds alone: the script's appearance Elite has one plasma rifle, in its right hand) */
+	{
+		boolean one = FALSE;
+
+		for (c = 0; c < globals.held_count; c++)
+			if (!strcmp(globals.held[c].holder, character->name) && globals.held[c].object != NONE && globals.held[c].object != NONE - 1 &&
+				object_try_and_get(globals.held[c].object))
+			{
+				if (!(one && character->in_card))
+					pixel_object_draw(globals.held[c].object, u, held_pixel_lit(object_get(globals.held[c].object)));
+				one = TRUE;
+			}
+	}
 	rasterizer_models_end();
 	render.camera = kept_camera;
 	render.frustum = kept_frustum;

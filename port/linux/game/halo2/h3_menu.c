@@ -610,6 +610,7 @@ static struct
 	unsigned long edit_at;
 	/* (the spinner's arrows: ui\halox\start_menu\panes\common\spinner\left_arrow, right_arrow) */
 	long arrow_tags[2];
+	long matte_tag;              /* (round 9: the appearance scene's matte's bitmap - the armour card's backdrop) */
 	/* (the profile's colours: matg's 30, 0xRRGGBB) */
 	unsigned long profile_colors[32];
 	long profile_color_count;
@@ -3351,6 +3352,11 @@ static void h3m_load(void)
 	for (k = 0; k < 2; k++)
 		if (h3m.arrow_tags[k] != NONE)
 			texture_want(h3m.arrow_tags[k]);
+	/* (the scenario's appearance scene's backdrop - two "matte_appearance" scenery behind its bipeds, a
+	self-illuminated picture of light shafts: drawn as the armour card's field. HALO_H3_MENU_CARD_MATTE=0: round 8's gradient) */
+	h3m.matte_tag = getenv("HALO_H3_MENU_CARD_MATTE") && !atoi(getenv("HALO_H3_MENU_CARD_MATTE")) ? NONE :
+		h3_cache_find_tag(cache, 'bitm', "levels\\ui\\mainmenu\\objects\\matte_appearance\\bitmaps\\matte_appearance");
+	texture_want(h3m.matte_tag);
 	textures_read(cache);
 	for (s = _h3m_screen_settings; s < _h3m_screen_settings + H3M_PANES; s++)
 	{
@@ -4895,6 +4901,13 @@ static void screen_draw(short which, short focus)
 			for (q = 0; q < screen->bitmap_count; q++)
 				if (!strncmp(screen->bitmaps[q].name, "base_color", 10) && screen->bitmaps[q].bounds[0] > inner[0] + edge)
 					band = MIN(band, screen->bitmaps[q].bounds[0]);
+			{
+				struct h3m_texture *matte = h3m.matte_tag != NONE ? texture_of(h3m.matte_tag) : NULL;
+
+				h3_menu_appearance_card_matte(matte ? matte->bitmap : NULL, matte && matte->texture_width ? (float)matte->width / (float)matte->texture_width : 1.0f,
+					matte && matte->texture_height ? (float)matte->height / (float)matte->texture_height : 1.0f,
+					matte && matte->height ? (float)matte->width / (float)matte->height : 1.0f);
+			}
 			if (band < 32767 && edge < 32767)
 				h3_menu_appearance_card_draw(h3m_left + h3m_scale * ((float)(inner[1] + edge) + offset[0]), h3m_top + h3m_scale * ((float)(inner[0] + edge) + offset[1]),
 					h3m_left + h3m_scale * ((float)(inner[3] - edge) + offset[0]), h3m_top + h3m_scale * ((float)band + offset[1]),
@@ -5127,6 +5140,26 @@ static long camera_find(char const *name)
 }
 
 /* the camera at a point, moved there over ms (this engine's scripted camera's transition) */
+/* the scene's field of view. Halo 3's view is 70 degrees ACROSS a 16:9 picture (43 degrees up and
+down); this engine's scripted camera, given none, takes 70 degrees across a 4:3 picture and keeps
+its height on a wide one - 86 degrees across: the lobbies' characters were 0.75 of the 360
+capture's size. Neither the menu's script nor its camera points (0x40 each, no such field) set one.
+Given here as this engine counts it (across 4:3): 2 atan(tan(35) 9/16 4/3) = 55.4 degrees.
+HALO_H3_MENU_FOV=degrees (0: the engine's own, rounds 1-8), HALO_H3_MENU_TRACK_FOV the main menu's tracks' */
+static real scene_field_of_view(boolean track)
+{
+	static real values[2] = { -1.0f, -1.0f };
+
+	if (values[0] < 0.0f)
+	{
+		char const *lobby = getenv("HALO_H3_MENU_FOV"), *tracks = getenv("HALO_H3_MENU_TRACK_FOV");
+
+		values[0] = (lobby && *lobby ? (real)atof(lobby) : 55.4f) * 0.01745329f;
+		values[1] = tracks && *tracks ? (real)atof(tracks) * 0.01745329f : values[0];
+	}
+	return values[track ? 1 : 0];
+}
+
 static void camera_to(long k, unsigned long ms)
 {
 	real_vector3d forward, up;
@@ -5134,7 +5167,7 @@ static void camera_to(long k, unsigned long ms)
 
 	vectors3d_from_euler_angles3d(&forward, &up, &h3m.cameras[k].orientation);
 	director_script_camera(TRUE);
-	scripted_camera_set_camera_point_absolute(&h3m.cameras[k].position, &forward, &up, 0.0f, (word)(ticks > 30000 ? 30000 : ticks));
+	scripted_camera_set_camera_point_absolute(&h3m.cameras[k].position, &forward, &up, scene_field_of_view(FALSE), (word)(ticks > 30000 ? 30000 : ticks));
 	h3m.camera_shown = (short)k;
 }
 
@@ -5263,7 +5296,7 @@ static void track_update(unsigned long now, boolean restart)
 		up.i = turned[0], up.j = turned[1], up.k = turned[2];
 	}
 	director_script_camera(TRUE);
-	scripted_camera_set_camera_point_absolute(&position, &forward, &up, 0.0f, 0);
+	scripted_camera_set_camera_point_absolute(&position, &forward, &up, scene_field_of_view(TRUE), 0);
 	h3m.camera_shown = NONE;
 	{
 		static unsigned long logged;
