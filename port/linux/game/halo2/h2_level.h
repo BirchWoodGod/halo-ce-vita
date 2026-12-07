@@ -50,6 +50,11 @@ enum
 	pause menu's fonts, the menu's bytes alone (H2_MENU_FILE_VERSION 19), so a
 	level made at 274 is current but for its menu, made again alone */
 	H2_LEVEL_WORLD_OLDEST = 289 + 5000 + 100 * 1,
+	/* (and the oldest made from an Xbox map: 312 read the Xbox sections' node
+	maps - every skinned or boned vertex of a level made before it is bound
+	to the wrong nodes. An MCC map's level is not changed by 312, so it keeps
+	H2_LEVEL_WORLD_OLDEST and is not made again) */
+	H2_LEVEL_WORLD_OLDEST_XBOX = 312 + 5000 + 100 * 1,
 	/* the parts a level made now leaves to load time (feat/h2-no-rebuild-switch,
 	Nov 4 2026): each read from the player's MCC map as the level loads, nothing
 	of it in the made level, on the way to no made level at all (the builder

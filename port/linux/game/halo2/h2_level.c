@@ -29071,6 +29071,14 @@ H2_ALIGN static boolean h2_level_world_stamp_current(unsigned long stamp)
 	return stamp >= H2_LEVEL_WORLD_OLDEST + others && stamp <= H2_LEVEL_BUILDER_VERSION + others;
 }
 
+/* (and one made from an Xbox map: from H2_LEVEL_WORLD_OLDEST_XBOX) */
+H2_ALIGN static boolean h2_level_world_stamp_current_xbox(unsigned long stamp)
+{
+	unsigned long others = 1000UL * H2_WEAPONS_BUILDER_VERSION + 100000UL * H2_OBJANIM_BUILDER_VERSION;
+
+	return h2_level_world_stamp_current(stamp) && stamp >= H2_LEVEL_WORLD_OLDEST_XBOX + others;
+}
+
 /* a part's file beside the level's .map (`level_path`, ...\<name>.map):
 its signature and version this game's */
 H2_ALIGN static boolean h2_level_part_current(char const *level_path, char const *suffix, unsigned long signature,
@@ -29250,6 +29258,7 @@ H2_ALIGN boolean h2_level_cache_path(
 	boolean current = FALSE;
 	char source[512];
 	unsigned long source_size = 0;
+	boolean from_xbox;
 
 	/* (a name from another machine: a plain file name, never a path - the
 	level is made at t:\\h2\\<name>.map) */
@@ -29273,6 +29282,8 @@ H2_ALIGN boolean h2_level_cache_path(
 		source_size = (unsigned long)ftell(file);
 		fclose(file);
 	}
+	/* (an Xbox map's level: its own oldest world version, h2_level.h) */
+	from_xbox = source_size && !h2_cache_file_is_mcc(source) && h2_cache_file_is_halo2(source);
 	/* made by this builder from a map of that size - in Halo 2's own
 	folder, else in the old one (t:\\h2, a card set up before), read there
 	as it is; one made now goes to the new folder alone */
@@ -29291,7 +29302,8 @@ H2_ALIGN boolean h2_level_cache_path(
 			if (!file)
 				continue;
 			current = fread(header, 1, sizeof(header), file) == sizeof(header) &&
-			read32(header + 0x700) == 'h2lv' && h2_level_world_stamp_current(read32(header + 0x704)) &&
+			read32(header + 0x700) == 'h2lv' && (from_xbox ? h2_level_world_stamp_current_xbox(read32(header + 0x704)) :
+				h2_level_world_stamp_current(read32(header + 0x704))) &&
 			read32(header + 0x708) == source_size && read32(header + 0x70C) == kit_sound_dats(maps_directory) &&
 			read32(header + 0x710) == h2_lighting_build_key() &&
 			read32(header + 0x718) == h2_effects_signature() &&
@@ -29299,6 +29311,12 @@ H2_ALIGN boolean h2_level_cache_path(
 			(read32(header + 0x734) ? read32(header + 0x734) : 6) == (unsigned long)model_lod() &&
 			read32(header + 0x714) == H2_MATERIALS_BUILDER_VERSION;
 			fclose(file);
+			if (from_xbox && read32(header + 0x700) == 'h2lv' && h2_level_world_stamp_current(read32(header + 0x704)) &&
+				!h2_level_world_stamp_current_xbox(read32(header + 0x704)))
+			{
+				platform_log("h2 level: %s (%s) was made from an Xbox map before its sections' node maps were read (stamp %lu): "
+					"the level made again", name, where, read32(header + 0x704));
+			}
 			/* (its HUD part: its sheets are the world's bitmaps, so a stale one
 			is a stale world; none with the HUD made at load, HALO_H2_HUD_AT_LOAD) */
 			if (current && !h2_level_switch("HALO_H2_HUD_AT_LOAD", H2_LEVEL_HUD_AT_LOAD_DEFAULT) &&
