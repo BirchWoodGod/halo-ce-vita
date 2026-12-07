@@ -4336,13 +4336,15 @@ flash_done:
 			pale lid over the sky, the Ark's clouds a white blob under the camera (the "bright
 			cloud" no 360 capture shows: their albedo_color is 0.2 0.2 0.23, which the one-map
 			albedo left out). Their maps made times their albedo_color, in the menu's light at the
-			sky's exposure - as the other blended props above - times HALO_H3_MENU_STORM_LIGHT (1;
+			sky's exposure - as the other blended props above - times HALO_H3_MENU_STORM_LIGHT (3 - at 1,
+			round 7's, the rings were a dark lid over a sky brighter than they: the 360's captures show
+			them paler than the sky between them, swirl arcs; a STAND-IN fitted by eye under round 8's colour;
 			0: unlit, as before) */
 			if (build->menu_level && blend_mode == 3 && (!strncmp(name, "storm_", 6) || !strcmp(name, "clouds_ark")) &&
-				env_float("HALO_H3_MENU_STORM_LIGHT", 1.0f) > 0.0f)
+				env_float("HALO_H3_MENU_STORM_LIGHT", 3.0f) > 0.0f)
 			{
 				static float const light[3] = { 0.83f, 0.70f, 0.55f };
-				float exposure = (h3_frame_enabled() ? env_float("HALO_H3_SKY_BAKE", 0.5f) : 1.0f) * env_float("HALO_H3_MENU_STORM_LIGHT", 1.0f);
+				float exposure = (h3_frame_enabled() ? env_float("HALO_H3_SKY_BAKE", 0.5f) : 1.0f) * env_float("HALO_H3_MENU_STORM_LIGHT", 3.0f);
 				float albedo[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 				int c;
 
