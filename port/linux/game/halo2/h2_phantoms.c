@@ -810,6 +810,54 @@ static short h3_cache_read8_(struct h3_cache *cache, unsigned long address)
 	return byte;
 }
 
+/* (multiplayer round 13) a vector turned by a quaternion (x y z w), the rotation the marker's
+forward is read with below */
+static void h3_phantoms_turn(real const *q, real_vector3d const *v, real_vector3d *out)
+{
+	real x = q[0], y = q[1], z = q[2], w = q[3];
+
+	out->i = (1.f - 2.f * (y * y + z * z)) * v->i + 2.f * (x * y - w * z) * v->j + 2.f * (x * z + w * y) * v->k;
+	out->j = 2.f * (x * y + w * z) * v->i + (1.f - 2.f * (x * x + z * z)) * v->j + 2.f * (y * z - w * x) * v->k;
+	out->k = 2.f * (x * z - w * y) * v->i + 2.f * (y * z + w * x) * v->j + (1.f - 2.f * (x * x + y * y)) * v->k;
+}
+
+/* (multiplayer round 13) a marker's place and forward out of its node's space into the model's: a
+Halo 3 render model's marker (0x24: node index byte 2, translation 4, rotation 0x10) is its node's,
+and its node (nodes 0x30, 0x60 each: parent 4, default translation 0xC, rotation 0x18) is its
+parent's. Before, the marker was taken as the model's (right where its node is the model's origin -
+every lift checked so far, Guardian's minilift's included: node 0 at the origin -, wrong elsewhere).
+HALO_H3_PHANTOM_NODES=0: as before */
+static void h3_phantoms_marker_to_model(struct h3_cache *cache, unsigned long render, short node, real_point3d *position,
+	real_vector3d *forward)
+{
+	unsigned long nodes;
+	long node_count, depth;
+
+	if ((getenv("HALO_H3_PHANTOM_NODES") && !atoi(getenv("HALO_H3_PHANTOM_NODES"))) ||
+		!h3_cache_block(cache, render + 0x30, 0x60, &node_count, &nodes))
+	{
+		return;
+	}
+	for (depth = 0; node >= 0 && node < node_count && depth < 64; depth++)
+	{
+		unsigned long at = nodes + 0x60 * (unsigned long)node;
+		real q[4], t[3];
+		real_vector3d p, turned;
+		int k;
+
+		for (k = 0; k < 3; k++)
+			t[k] = h3_cache_readf(cache, at + 0xC + 4 * k);
+		for (k = 0; k < 4; k++)
+			q[k] = h3_cache_readf(cache, at + 0x18 + 4 * k);
+		p.i = position->x, p.j = position->y, p.k = position->z;
+		h3_phantoms_turn(q, &p, &turned);
+		position->x = turned.i + t[0], position->y = turned.j + t[1], position->z = turned.k + t[2];
+		h3_phantoms_turn(q, forward, &turned);
+		*forward = turned;
+		node = h3_cache_read16(cache, at + 4);
+	}
+}
+
 /* (HALO_H3_PHANTOM_OWN_TYPE=1: a shape's own byte first, as before) */
 static int h3_phantoms_own_type;
 
@@ -888,6 +936,18 @@ static short h3_phantoms_kind_read(struct h3_cache *cache, long tag)
 					type->marker_forward.i = 1.f - 2.f * (y * y + z * z);
 					type->marker_forward.j = 2.f * (x * y + w * z);
 					type->marker_forward.k = 2.f * (x * z - w * y);
+					{
+						real_point3d before = type->marker_position;
+						unsigned char node_byte = 0xFF;
+
+						h3_cache_read(cache, markers + 2, 1, &node_byte);
+						h3_phantoms_marker_to_model(cache, render.address, node_byte == 0xFF ? NONE : (short)node_byte, &type->marker_position,
+							&type->marker_forward);
+						if (h2_phantoms_log_level())
+							platform_log("h3 phantoms: %s marker %s: node %d, %.2f %.2f %.2f in its node, %.2f %.2f %.2f in the model", kind->name,
+								type->marker, (int)node_byte, (double)before.x, (double)before.y, (double)before.z, (double)type->marker_position.x,
+								(double)type->marker_position.y, (double)type->marker_position.z);
+					}
 					normalize3d(&type->marker_forward);
 					type->marker_found = TRUE;
 				}
