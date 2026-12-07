@@ -112,10 +112,38 @@ how it could be observed.
   AI-35 the leader-dead, peer-dead and scary-target retreats.
   AI-36 the Flood's infect impulse.
   AI-37 the grenade impulse at a target seen.
+  AI-38 danger crouch (behaviour 0x31: crouch over the engage properties'
+        crouch danger threshold, stand under the stand threshold; no engage
+        properties in the chain, none; "disallow crouch", never): Grunts
+        under fire in 03a's e1 in MCC, crouching and standing.
+  AI-39 presearch (an orphaned target guarded for a time drawn between the
+        character's presearch bounds, shared by the clump; ended early once
+        the target is past the min certainty radius; none for a place only
+        magically seen): 05a's ridge in MCC, the player out of sight.
+  AI-40 a unit's scariness (its character's, or the AI globals' player
+        scariness; plus its weapon's; plus berserk): AI-41's runs.
+  AI-41 the scary target retreat (the threshold, the facing test - aim
+        within 25 degrees or passing within 1.5 wu): the tag test's 05a ridge
+        Grunts against two ODSTs (5-15 flee lines in 2.5 s) observed it;
+        the threshold and the angle against other weapons and distances.
+Re-derived by observation (round 10, no longer TO RE-DERIVE):
+  AI-42 the ai index: its type in the top two bits - 0 a squad (its index
+        in the low 16 bits), 1 a squad group (low 16), 3 a starting location
+        (the squad in bits 16..29, the location in the low 16); 0xFFFF....
+        the ai_current_* specials. Observed: every compiled ai constant of
+        the owner's 15 Xbox campaign maps (7,964 of them) against its own
+        source text in the script string data - each squad's and group's
+        name, each "squad/location" (tools10/ai_index.py,
+        runs/r10-ai-index.txt; names compare without case). Type 2 (an
+        actor) is never compiled - it is only made at run time - so it is
+        this port's own use of the free value.
 The HALO_H2_DECOMP blocks (the oracle, h2d_leaves.c) are an opt-in test
-build against libh2d, off in every build; they add no rule. Addresses of the
-form 0xa..... - the H2EK's tag test's - are kept as earlier rounds wrote
-them; their provenance is to be confirmed before any PR. */
+build against libh2d, off in every build; they add no rule. AI-38..AI-41
+were read from a disassembly of the H2EK's tag test program (code
+addresses 0xa....., not the H2EK's public tags), so they are marked here
+like the rest; their addresses and the actor and prop field offsets read
+with them are gone (round 10). Runs of the tag test (its console, its
+debug output, frames) are observations and stay cited. */
 
 /* ---------- headers */
 
@@ -677,7 +705,8 @@ H2_ALIGN static short character_gather(struct h2_ai *ai, long tag)
 #if defined(HALO_H2_DECOMP)
 H2_ALIGN static unsigned long character_weapon_properties(struct h2_ai const *ai, struct character const *c, long weapon);
 
-/* (the decompilation's oracle, h2d_oracle.c) a character's (its char tag)
+/* (the opt-in comparison build only, HALO_H2_DECOMP: h2d_oracle.c compares
+this with libh2d's; no rule is taken from it) a character's (its char tag)
 chain as character_gather makes it, then: its block at field of
 element_size (property_find: the first element of the first non-empty one up
 the chain), or with weapon != NONE its weapons' entry for the weapon
@@ -1468,7 +1497,7 @@ H2_ALIGN static void actor_write(struct h2_ai const *ai, struct character const 
 		+0: 1 "danger crouch allow movement", 0x40 "disallow crouch" -, which
 		this engine's definition has no field for: its unused firing position
 		words - h2_ai_danger_crouch. A character with no engage properties in
-		its chain is never crouched by danger: the getter, 0xa05800, gives none) */
+		its chain is never crouched by danger: AI-38) */
 		memset(a->firing_position.unused_firing_position, 0, sizeof(a->firing_position.unused_firing_position));
 		if (c->engage)
 		{
@@ -6737,9 +6766,8 @@ boolean h2_ai_command_scripts_run(long actor_index)
 
 		if (!c)
 			break;
-		/* (its finishing conditions, before it runs: 0x258660's state 2 -
-		ended, and the next of the actor's scripts, the one queued after it,
-		runs as 0x258660 goes round again) */
+		/* (its finishing conditions, before it runs: AI-11 - ended, and the
+		next of the actor's scripts, the one queued after it, runs at once) */
 		if (actor_alive(actor_index) && command_script_aborts(c))
 		{
 			short queued = c->queued;
@@ -6750,14 +6778,13 @@ boolean h2_ai_command_scripts_run(long actor_index)
 				command_script_run(actor_index, queued, NONE);
 			continue;
 		}
-		/* (one still waiting for a thread - 0x258880's 3 - given one by
+		/* (one still waiting for a thread - AI-11 - given one by
 		h2_ai_update) */
 		if (c->thread_index == NONE)
 			break;
 		c->run_time = game_time_get();
-		/* (its thread waits on its action, sleep -3: 0x258660's state 0 -
-		the actor's own update steps the action, the command script
-		behaviour's 0x258a00 -> 0x259430; the first step, the tick the
+		/* (its thread waits on its action, sleep -3: AI-11 - the actor's own
+		update steps the action, the command script behaviour; the first step, the tick the
 		function set it, is 0x258660's state 1 -> 0x258b60(0x258cf0). The
 		action has the actor - current_cs_index, command_script_in_atom -
 		until it is done; then the thread runs on at once (AI-11)) */
@@ -6783,7 +6810,7 @@ boolean h2_ai_command_scripts_run(long actor_index)
 		c = command_script_of_actor(actor_index);
 		if (!c)
 			break;
-		/* (0x258880's 1: it set an action and waits on it - stepped now) */
+		/* (AI-11: it set an action and waits on it - stepped now) */
 		if (result == 1 && c->action_step)
 			continue;
 		if (result != 0)
@@ -7906,7 +7933,7 @@ H2_ALIGN static boolean disposal_visible_to_player(long object_index)
 	return FALSE;
 }
 
-/* (0x264330 -> 0x268c60) a squad's actors seeing an enemy within 25 m: the
+/* (AI-4) a squad's actors seeing an enemy within 25 m: the
 squad's time stamped (Halo 2's perception sight 0 or 1 - seen -: this
 engine's visibility partial or full) */
 H2_ALIGN static void disposal_enemy_close_update(void)
@@ -9404,12 +9431,11 @@ static boolean magic_sight_unseen(long actor_index, long unit_index)
 }
 
 /* (actions.c, the lost-target choice before uncover and search) whether an
-actor holds where it is in Halo 2's PRESEARCH (the H2EK tag test's
-behavior_presearch.inl, 0xa175c0; engage.presearch.guard in the real 05a
-frames): when its target is lost - an orphan - it guards for the pre-search
+actor holds where it is in Halo 2's PRESEARCH (AI-39; engage.presearch.guard
+in the tag test's 05a run, its state names): when its target is lost - an orphan - it guards for the pre-search
 time before it uncovers or searches. A joint behaviour: the clump's members
 on the same target share one start time and one min/max (the first starts
-it, the rest join - the joint record's +0x80/+0x84/+0x86), each drawn from
+it, the rest join), each drawn from
 the character's min and max presearch time bounds. It ends once the max
 time is up, or once the min time is up while the target is in fact farther
 than the min certainty radius from where it was last known (the tag's field
@@ -9464,9 +9490,8 @@ H2_ALIGN boolean h2_ai_presearch_hold(
 	/* (a place it only remembers from ai_magically_see, the unit never in its
 	sight: the real engine's 03a e8 Grunts search and uncover at once - stack
 	engage/search/uncover 1 s after the see -, no presearch. INFERENCE from
-	that run and the H2EK's tag test (its presearch code, 0xa18f80, disassembled from the owner's copy) - presearch only for a
-	remembered prop whose view +0x69 is clear -: which flag keeps it out is
-	not read) */
+	that run (AI-39) - presearch only for a remembered prop that was once
+	seen -: which flag keeps it out is not read) */
 	if (magic_sight_unseen(actor_index, prop->unit_index))
 	{
 		presearch[absolute].target_unit_index = NONE;
@@ -9708,7 +9733,7 @@ H2_ALIGN static real weapon_scariness(long weapon_index)
 	return 0.0f;
 }
 
-/* a unit's scariness (tag test 0xaa3a20): its character's (an actor's) or the AI globals' player scariness (a
+/* a unit's scariness (AI-40): its character's (an actor's) or the AI globals' player scariness (a
 player's), its weapon's AI scariness, the berserking actor scariness while berserk. Not ported: the vehicle seat's
 scariness and a second (dual wielded) weapon's */
 H2_ALIGN static real unit_scariness(long unit_index)
@@ -9736,10 +9761,9 @@ H2_ALIGN static real unit_scariness(long unit_index)
 	return scariness;
 }
 
-/* (actions.c) Halo 2's scary target retreat (impulse 0x3d, tag test 0xa22a40): an actor whose target is
-scarier than it by the character's retreat scary target threshold or more (target scariness minus its own, the
-prop's tracking 0x60: 0xaa6500) and is facing it - the tracking's 0x54 at 0.8: seen, and the target's aim
-within 25 degrees of it or passing within 1.5 wu (0xaa7da0's classes 0 and 1) - retreats from it (behaviour
+/* (actions.c) Halo 2's scary target retreat (AI-41): an actor whose target is
+scarier than it by the character's retreat scary target threshold or more (target scariness minus its own) and
+is facing it - seen, and the target's aim within 25 degrees of it or passing within 1.5 wu - retreats from it (behaviour
 0x38, dialogue retreat_from_scary_target). A threshold of 0 never does. 05a: the ridge Grunts placed without
 their Elites face two ODSTs with battle rifles and run (tag test ridge-n1..n5: 5-15 flee lines in 2.5 s) */
 H2_ALIGN boolean h2_ai_scary_target_retreat(
@@ -9773,7 +9797,7 @@ H2_ALIGN boolean h2_ai_scary_target_retreat(
 	difference = unit_scariness(prop->unit_index) - unit_scariness(actor->meta.unit_index);
 	if (difference < threshold)
 		return FALSE;
-	/* (the target facing it: 0xaa7da0) */
+	/* (the target facing it: AI-41) */
 	vector_from_points3d(&prop->body_position, &actor->input.position.body_position, &to_me);
 	distance = normalize3d(&to_me);
 	c = dot_product3d(&target->unit.aiming_vector, &to_me);
@@ -9892,12 +9916,12 @@ H2_ALIGN static void squad_follow_update(short h2_squad)
 	if (s->order < 0 || s->order >= rt.order_count)
 		return;
 	o = &rt.orders[s->order];
-	/* (the squad's area set: the secondary one once its trigger held - 0x204450 reads squad +0x60) */
+	/* (the squad's area set: the secondary one once its trigger held - AI-5) */
 	set = s->secondary ? o->areas2 : o->areas;
 	set_count = s->secondary ? o->area2_count : o->area_count;
 	if (!(o->flags & (H2_ORDER_FOLLOW_CLOSEST_PLAYER | H2_ORDER_FOLLOW_SQUAD)) || set_count <= 0)
 		return;
-	/* (0x203360: again when more than 2 s went by) */
+	/* (AI-31: again when more than 2 s went by) */
 	if (s->follow_order == s->order && game_time_get() - s->follow_time <= RT_FOLLOW_TICKS)
 		return;
 	if (o->flags & H2_ORDER_FOLLOW_CLOSEST_PLAYER)
@@ -9975,8 +9999,8 @@ H2_ALIGN boolean h2_ai_firing_position_allowed(
 	if (order < 0 || order >= rt.order_count || (short)(position->unresolved[2] | (position->unresolved[3] << 8)) != order + 1)
 		return TRUE;
 	set = (position->unresolved[1] & 0x80) != 0;
-	/* (a follow order's: those of the areas active now - the list 0x204450
-	made from the squad's set at its last update, 0x205010) */
+	/* (a follow order's: those of the areas active now - the list made
+	from the squad's set at its last update, AI-31) */
 	if (rt.squads[s].follow_order == order && (rt.orders[order].flags & (H2_ORDER_FOLLOW_CLOSEST_PLAYER | H2_ORDER_FOLLOW_SQUAD)))
 	{
 		if (set != (rt.squads[s].active_secondary != FALSE))
@@ -15445,7 +15469,7 @@ static void flyers_update(void)
 			real fraction = most > 0.0f ? MIN(1.0f, f->speed / most) : 1.0f;
 			real rate = MAX(0.03f, fraction * fraction * vehicle_definition_real(f->vehicle, 0x280, 1.5f) / 30.0f);
 
-			/* (stopping - f2360's friction with no control -: held firmly in
+			/* (stopping - AI-29's friction with no control -: held firmly in
 			its braking distance, or it swung about its point) */
 			if ((!moving || !(c->flags & CS_MOVE_BY)) && deceleration > 0.0f && distance < 0.75f + f->speed * f->speed / (2.0f * deceleration))
 				rate = MAX(rate, 0.2f);
@@ -15482,7 +15506,7 @@ static void flyers_update(void)
 					turn -= 2.0f * (real)M_PI;
 				while (turn < -(real)M_PI)
 					turn += 2.0f * (real)M_PI;
-				/* (120 degrees a second at most, 2 x the angle left: f2360's
+				/* (120 degrees a second at most, 2 x the angle left: AI-29's
 				rate) */
 				turn = MAX(-2.0943952f / 30.0f, MIN(2.0943952f / 30.0f, turn * 2.0f / 30.0f));
 				forward.i = (real)cos(current_yaw + turn), forward.j = (real)sin(current_yaw + turn), forward.k = 0.0f;
@@ -15494,7 +15518,7 @@ static void flyers_update(void)
 				forward.k = 0.0f;
 			}
 		}
-		/* (its attitude, f2360: nose along its climb or dive; banked by the
+		/* (its attitude, AI-29: nose along its climb or dive; banked by the
 		slip of its velocity across its facing and by its sideways control, up
 		to 90 degrees; turned to at 2 x the angle a second, 120 degrees a second
 		at most. Not its Havok body: placed here) */
@@ -16951,16 +16975,16 @@ char const *h2_ai_actor_order_name(long actor_index)
 	return rt.orders[rt.squads[h2_squad].order].name;
 }
 
-/* (actor_moving.c) Halo 2's danger crouch impulse (behaviour 0x31, the H2EK
-tag test's 0xa20070): never chosen, it sets the actor's crouch orders each
-time it is tested - an actor standing crouches when its danger (actor
-+0x3E0, this engine's perceived danger on Halo 2's scale) is over its engage
-properties' crouch danger threshold; one crouching (+0x5DC, the crouch last
-put on its unit) stands once the danger is under the stand threshold. Both
-its stationary and its moving crouch (+0x451, +0x452) are set to that; the
+/* (actor_moving.c) Halo 2's danger crouch impulse (behaviour 0x31, AI-38):
+never chosen, it sets the actor's crouch orders each time it is tested - an
+actor standing crouches when its danger (this engine's perceived danger on
+Halo 2's scale) is over its engage properties' crouch danger threshold; one
+crouching (the crouch last put on its unit) stands once the danger is under
+the stand threshold. Both its stationary and its moving crouch are set to
+that; the
 behaviours after it only ever set them (the fight's partial cover, a friend's
 line of fire), never clear them. A character without "danger crouch allow
-movement" crouching so is also held (+0x488; not ported: what holds it is
+movement" crouching so is also held (not ported: what holds it is
 not traced, and no campaign character but the Monitor - 0 and 0, flying - can
 pass a threshold of its generic 10). TRUE: crouch */
 H2_ALIGN boolean h2_ai_danger_crouch(
@@ -16989,7 +17013,7 @@ H2_ALIGN boolean h2_ai_danger_crouch(
 }
 
 /* (actor_moving.c) Halo 2's "disallow crouch" movement flag (0x40): such an
-actor's unit is never crouched (0xa6d5c2, as its orders are put on it) */
+actor's unit is never crouched (AI-38, as its orders are put on it) */
 H2_ALIGN boolean h2_ai_crouch_disallowed(
 	long actor_index)
 {
