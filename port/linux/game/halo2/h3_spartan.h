@@ -283,5 +283,8 @@ void h3_bitmaps_read_rgba(
 	unsigned long *heights);
 void h3_bitmap_free(
 	unsigned char *pixels);
+/* (h3_effects.inc: set while it reads a distortion particle's map - V8U8
+and DXN read as their red and green, made unsigned) */
+extern boolean h3_bitmaps_two_channel;
 
 #endif

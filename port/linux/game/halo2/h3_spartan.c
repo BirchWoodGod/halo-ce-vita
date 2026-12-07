@@ -3335,19 +3335,24 @@ A bitmap tag's first image's top level as RGBA, for the HUD's sprite sheets
 asked for in one pass (h3_cache_pages_read). pixels[i] is NULL where a tag
 could not be read; the caller frees with h3_bitmap_free. */
 
+/* (h3_bitmaps_read_rgba: two-channel maps - V8U8, DXN: a distortion
+particle's offsets - read too, their red and green, when set by its caller) */
+boolean h3_bitmaps_two_channel = FALSE;
+
 /* (an Xbox 360 map's level of texels, not blocks - its 32-bit and half
 float maps, and its one-byte ones (a8, y8, ay8: Halo 3's particle sheets),
 read as 4-texel blocks of 16 bytes before h3/campaign round 4 - and its
 bytes a texel) */
 H3_ALIGN static boolean texel_format(unsigned short format)
 {
-	return format == 10 || format == 11 || format == H3_FORMAT_ABGRFP16 ||
+	return format == 10 || format == 11 || format == H3_FORMAT_ABGRFP16 || (format == H3_FORMAT_V8U8 && h3_bitmaps_two_channel) ||
 		((format == H3_FORMAT_A8 || format == H3_FORMAT_Y8 || format == H3_FORMAT_AY8) && !getenv("HALO_H3_BYTE_TEXELS_OLD"));
 }
 
 H3_ALIGN static unsigned long texel_bytes(unsigned short format)
 {
-	return format == H3_FORMAT_ABGRFP16 ? 8 : format == H3_FORMAT_A8 || format == H3_FORMAT_Y8 || format == H3_FORMAT_AY8 ? 1 : 4;
+	return format == H3_FORMAT_ABGRFP16 ? 8 : format == H3_FORMAT_A8 || format == H3_FORMAT_Y8 || format == H3_FORMAT_AY8 ? 1 :
+		format == H3_FORMAT_V8U8 ? 2 : 4;
 }
 
 H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, long count, unsigned char **pixels, unsigned long *widths,
@@ -3388,7 +3393,7 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 		/* (a format of texels, not blocks: its texel's bytes a block) */
 		/* (an Xbox 360 map's: its top level tiled, h3_x360.h - its tiles read,
 		untiled below) */
-		if (!bytes || w < 1 || h < 1 || w > 4096 || h > 4096 || format == H3_FORMAT_V8U8 || format == H3_FORMAT_DXN ||
+		if (!bytes || w < 1 || h < 1 || w > 4096 || h > 4096 || ((format == H3_FORMAT_V8U8 || format == H3_FORMAT_DXN) && !h3_bitmaps_two_channel) ||
 			!h3_cache_resource_get(cache, (long)(h3_cache_read32(cache, resource_list) & 0xFFFF), &r))
 		{
 			continue;
@@ -3469,6 +3474,53 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 
 					value = (half & 0x8000) ? 0.0f : value > 1.0f ? 1.0f : value;
 					out[n] = (unsigned char)(255.0f * value + 0.5f);
+				}
+				pixels[k] = out;
+			}
+			else if (formats[k] == H3_FORMAT_V8U8 || formats[k] == H3_FORMAT_DXN)
+			{
+				/* (two channels, offsets: red and green, 0x80 none - V8U8's
+				signed made so -, blue and alpha full) */
+				unsigned char *out = requests[i].size >= mip_bytes(formats[k], w, h) ? malloc(w * h * 4) : NULL;
+
+				if (out && formats[k] == H3_FORMAT_V8U8)
+				{
+					for (n = 0; n < w * h; n++)
+					{
+						out[4 * n] = (unsigned char)(requests[i].out[2 * n] ^ 0x80);
+						out[4 * n + 1] = (unsigned char)(requests[i].out[2 * n + 1] ^ 0x80);
+						out[4 * n + 2] = out[4 * n + 3] = 255;
+					}
+				}
+				else if (out)
+				{
+					unsigned long bw = (w + 3) / 4, bh = (h + 3) / 4, bx, by;
+
+					for (by = 0; by < bh; by++)
+					{
+						for (bx = 0; bx < bw; bx++)
+						{
+							unsigned char const *b = requests[i].out + 16 * (by * bw + bx);
+							unsigned char red[16][4], green[16][4];
+							unsigned long t;
+
+							/* (a distortion map's: unsigned, 0x80 no offset - read
+							signed, its still middle came out a full offset) */
+							dxt_alpha(b, red);
+							dxt_alpha(b + 8, green);
+							for (t = 0; t < 16; t++)
+							{
+								unsigned long px = bx * 4 + (t & 3), py = by * 4 + (t >> 2);
+
+								if (px < w && py < h)
+								{
+									out[4 * (py * w + px)] = red[t][3];
+									out[4 * (py * w + px) + 1] = green[t][3];
+									out[4 * (py * w + px) + 2] = out[4 * (py * w + px) + 3] = 255;
+								}
+							}
+						}
+					}
 				}
 				pixels[k] = out;
 			}

@@ -3173,6 +3173,24 @@ static void parts_deferred_place(void)
 		if (h3s.squads[i].migrate_pending && h3s.squads[i].placed)
 			squad_migrate(i, h3s.squads[i].objective, "its places came in");
 	}
+	/* (round 6: a spare the scripts placed while its places' BSP was not in
+	- spare_waits_for_bsp - takes an encounter now that its BSP is: before,
+	nothing came back to it, and 120's boss squads (Johnson's, Guilty
+	Spark's) were never made. HALO_H3_SPARE_ARRIVAL=0: not) */
+	for (i = 0; installed != NONE && i < h3s.squad_count && !(getenv("HALO_H3_SPARE_ARRIVAL") && !atoi(getenv("HALO_H3_SPARE_ARRIVAL"))); i++)
+	{
+		struct h3s_squad *s = &h3s.squads[i];
+		float p[3];
+
+		if (!s->spare || !s->wanted || s->encounter != NONE || s->placed || s->created || s->spare->count < 1)
+			continue;
+		p[0] = s->spare->positions[0][0];
+		p[1] = s->spare->positions[0][1];
+		p[2] = s->spare->positions[0][2] + 0.3f;
+		if (h3_level_point_bsp(p, 0xFFFFFFFFUL) != installed || !spare_encounter(i, "its BSP came in") || s->encounter == NONE)
+			continue;
+		s->deferred = TRUE;     /* (placed just below, as a deferred squad) */
+	}
 	for (i = 0; installed != NONE && i < h3s.squad_count; i++)
 	{
 		struct h3s_squad *s = &h3s.squads[i];
