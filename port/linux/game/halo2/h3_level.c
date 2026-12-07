@@ -666,6 +666,11 @@ struct build
 		boolean geometry_open;
 		struct collision_bsp collision;
 		long collision_bsps_left_out;   /* (the object's others) */
+		/* (round 6: a giant's other collision BSPs - the Scarab's legs, its
+		turret's -, each in the model's space at its node's default place:
+		written as more BSPs of the collision model's one node) */
+		struct collision_bsp *more_collision;
+		long more_collision_count;
 		short *shaders;
 		long material_count;
 		long placement_count;
@@ -988,8 +993,19 @@ H3_ALIGN static void geometry_close(struct geometry *g)
 /* the requests a geometry's buffers want: those its meshes use (a mesh's
 vertex buffers 0 and 1 - positions, lightmap coordinates - and its index
 buffer), each its own buffer */
+H3_ALIGN static void geometry_request_some(struct build *build, struct geometry *g, unsigned char const *mesh_wanted,
+	struct h3_page_request **requests, long *count, long *capacity);
+
 H3_ALIGN static void geometry_request(struct build *build, struct geometry *g, struct h3_page_request **requests,
 	long *count, long *capacity)
+{
+	geometry_request_some(build, g, NULL, requests, count, capacity);
+}
+
+/* (round 6) the same for the meshes mesh_wanted names alone (NULL all: a
+neighbouring BSP's clusters, h3_level_neighbours.inc) */
+H3_ALIGN static void geometry_request_some(struct build *build, struct geometry *g, unsigned char const *mesh_wanted,
+	struct h3_page_request **requests, long *count, long *capacity)
 {
 	long m, k;
 	unsigned char *want_vertices = calloc(g->vertex_buffer_count + 1, 1);
@@ -1007,7 +1023,7 @@ H3_ALIGN static void geometry_request(struct build *build, struct geometry *g, s
 		int slot;
 		short ib;
 
-		if (!mesh)
+		if (!mesh || (mesh_wanted && !mesh_wanted[m]))
 			continue;
 		for (slot = 0; slot < 8; slot++)
 		{
@@ -11350,7 +11366,16 @@ enum
 	REQUEST_PROP_GEOMETRY,
 	REQUEST_DECORATOR_GEOMETRY,
 	REQUEST_DECORATOR_BUFFER,
+	REQUEST_NEIGHBOUR_GEOMETRY,     /* (round 6: h3_level_neighbours.inc) */
+	REQUEST_NEIGHBOUR_LIGHTPROBE,
+	REQUEST_NEIGHBOUR_INTENSITY,
 };
+
+H3_ALIGN static void neighbour_got(struct build *build, long kind, long index, struct h3_page_request *r);
+H3_ALIGN static void neighbours_read(struct build *build, struct h3_page_request **requests, long *request_count, long *request_capacity);
+H3_ALIGN static void neighbours_add(struct build *build, long budget, long surface_budget, short sky_cluster);
+H3_ALIGN static void neighbours_close(void);
+H3_ALIGN static long neighbour_index_of(void const *geometry);
 
 struct request_context
 {
@@ -11384,6 +11409,11 @@ H3_ALIGN static void request_done(void *context, struct h3_page_request *r)
 			break;
 		case REQUEST_DECORATOR_BUFFER:
 			geometry_got(&build->decorator_buffers, r);
+			break;
+		case REQUEST_NEIGHBOUR_GEOMETRY:
+		case REQUEST_NEIGHBOUR_LIGHTPROBE:
+		case REQUEST_NEIGHBOUR_INTENSITY:
+			neighbour_got(build, c->kind, c->index, r);
 			break;
 		case REQUEST_GEAR_ANIMATION:
 			free(build->gear.animation);
@@ -11761,9 +11791,41 @@ H3_ALIGN static boolean collision_turn(struct collision_bsp *bsp, float const T[
 
 static boolean prop_collision_turned_wanted;
 
+H3_ALIGN static boolean prop_collision_read(struct build *build, struct prop *prop, unsigned long base, boolean turned,
+	float const turn[3][3], float const offset[3], long surfaces, struct collision_bsp *out);
+
+/* (round 6) a render model node's default place: its turn (rows forward,
+left, up) and the offset that takes the node's space to the model's */
+H3_ALIGN static boolean node_place(struct h3_cache *cache, unsigned long nodes, short node, float turn[3][3], float offset[3], boolean *turned)
+{
+	unsigned char const *n = h3_cache_at(cache, nodes + 0x60 * node, 0x60);
+	float f[3], l[3], u[3], q[3];
+	int k;
+
+	if (!n)
+		return FALSE;
+	for (k = 0; k < 3; k++)
+	{
+		f[k] = readf(n + 0x2C + 4 * k);
+		l[k] = readf(n + 0x38 + 4 * k);
+		u[k] = readf(n + 0x44 + 4 * k);
+		q[k] = -readf(n + 0x50 + 4 * k);
+	}
+	*turned = fabsf(f[0] - 1.0f) > 0.001f || fabsf(l[1] - 1.0f) > 0.001f || fabsf(u[2] - 1.0f) > 0.001f;
+	offset[0] = f[0] * q[0] + f[1] * q[1] + f[2] * q[2];
+	offset[1] = l[0] * q[0] + l[1] * q[1] + l[2] * q[2];
+	offset[2] = u[0] * q[0] + u[1] * q[1] + u[2] * q[2];
+	for (k = 0; k < 3; k++)
+	{
+		turn[0][k] = f[k];
+		turn[1][k] = l[k];
+		turn[2][k] = u[k];
+	}
+	return TRUE;
+}
+
 H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, long collision_tag, long model)
 {
-	static short const mappings[3][2][2] = { { { 2, 1 }, { 1, 2 } }, { { 0, 2 }, { 2, 0 } }, { { 1, 0 }, { 0, 1 } } };
 	struct h3_cache *cache = build->cache;
 	struct h3_cache_tag c, m;
 	long region_count, r, node_count = 0, best_surfaces = 0, considered = 0;
@@ -11795,31 +11857,8 @@ H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, long
 			boolean turned = FALSE;
 
 			considered++;
-			if (node >= 0 && node < node_count)
-			{
-				unsigned char const *n = h3_cache_at(cache, nodes + 0x60 * node, 0x60);
-				float f[3], l[3], u[3], q[3];
-
-				if (!n)
-					continue;
-				for (k = 0; k < 3; k++)
-				{
-					f[k] = readf(n + 0x2C + 4 * k);
-					l[k] = readf(n + 0x38 + 4 * k);
-					u[k] = readf(n + 0x44 + 4 * k);
-					q[k] = -readf(n + 0x50 + 4 * k);
-				}
-				turned = fabsf(f[0] - 1.0f) > 0.001f || fabsf(l[1] - 1.0f) > 0.001f || fabsf(u[2] - 1.0f) > 0.001f;
-				offset[0] = f[0] * q[0] + f[1] * q[1] + f[2] * q[2];
-				offset[1] = l[0] * q[0] + l[1] * q[1] + l[2] * q[2];
-				offset[2] = u[0] * q[0] + u[1] * q[1] + u[2] * q[2];
-				for (k = 0; k < 3; k++)
-				{
-					turn[0][k] = f[k];
-					turn[1][k] = l[k];
-					turn[2][k] = u[k];
-				}
-			}
+			if (node >= 0 && node < node_count && !node_place(cache, nodes, node, turn, offset, &turned))
+				continue;
 			if (prop_collision_turned_wanted && getenv("HALO_H3_GIANT_LOG"))
 				platform_log("h3 level: %s: collision region %ld BSP %ld: node %d, %ld surfaces, turned %d (f %.2f %.2f %.2f l %.2f %.2f %.2f u %.2f %.2f %.2f)",
 					prop->name, r, b, (int)node, surfaces, (int)turned, turn[0][0], turn[0][1], turn[0][2], turn[1][0], turn[1][1], turn[1][2],
@@ -11834,48 +11873,100 @@ H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, long
 		}
 	}
 	prop->collision_bsps_left_out = considered - (best ? 1 : 0);
-	if (!best)
+	if (!best || !prop_collision_read(build, prop, best, best_turned, (float const (*)[3])best_turn, best_offset, best_surfaces, &prop->collision))
 		return;
+	/* (round 6: a giant's - prop_collision_turned_wanted - other BSPs too,
+	each its own node's: the Scarab's legs and turret. HALO_H3_GIANT_LEGS=0:
+	its hull alone, as round 5) */
+	if (prop_collision_turned_wanted && !(getenv("HALO_H3_GIANT_LEGS") && !atoi(getenv("HALO_H3_GIANT_LEGS"))))
+	{
+		for (r = 0; r < region_count; r++)
+		{
+			long permutation_count, bsp_count, b;
+			unsigned long permutations, bsps;
+
+			if (!h3_cache_block(cache, regions + 0x10 * r + 4, 0x28, &permutation_count, &permutations) || permutation_count < 1 ||
+				!h3_cache_block(cache, permutations + 4, 0x64, &bsp_count, &bsps))
+			{
+				continue;
+			}
+			for (b = 0; b < bsp_count; b++)
+			{
+				unsigned long base = bsps + 0x64 * b;
+				short node = h3_cache_read16(cache, base);
+				long surfaces = (long)h3_cache_read32(cache, base + 4 + 12 * 5);
+				float offset[3] = { 0.0f, 0.0f, 0.0f }, turn[3][3] = { { 1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f }, { 0.0f, 0.0f, 1.0f } };
+				boolean turned = FALSE;
+				struct collision_bsp *grown;
+
+				if (base == best || surfaces < 4 || node < 0 || node >= node_count)
+					continue;
+				node_place(cache, nodes, node, turn, offset, &turned);
+				grown = realloc(prop->more_collision, (size_t)(prop->more_collision_count + 1) * sizeof(*grown));
+				if (!grown)
+					break;
+				prop->more_collision = grown;
+				if (prop_collision_read(build, prop, base, turned, (float const (*)[3])turn, offset, surfaces, &grown[prop->more_collision_count]))
+				{
+					prop->more_collision_count++;
+					prop->collision_bsps_left_out--;
+				}
+			}
+		}
+		platform_log("h3 level: %s: %ld more collision BSPs (legs, turret) at their nodes' default places", prop->name, prop->more_collision_count);
+	}
+}
+
+/* (round 6) one collision BSP of a prop's model read into out, put in the
+model's space by its node's default place (turn and offset); FALSE none */
+H3_ALIGN static boolean prop_collision_read(struct build *build, struct prop *prop, unsigned long base, boolean turned,
+	float const turn[3][3], float const offset[3], long surfaces, struct collision_bsp *out)
+{
+	static short const mappings[3][2][2] = { { { 2, 1 }, { 1, 2 } }, { { 0, 2 }, { 2, 0 } }, { { 1, 0 }, { 0, 1 } } };
+	struct h3_cache *cache = build->cache;
+	int k;
+
+	memset(out, 0, sizeof(*out));
 	for (k = 0; k < 8; k++)
 	{
 		long count;
 		unsigned long elements;
 		void const *data;
 
-		if (!h3_cache_block(cache, best + 4 + 12 * k, h3_collision_sizes[k], &count, &elements))
+		if (!h3_cache_block(cache, base + 4 + 12 * k, h3_collision_sizes[k], &count, &elements))
 			count = 0;
 		/* (round 5: read straight into its array - h3_cache_at gives 64 KB
 		at most, and the Scarab's hull's arrays are more) */
 		data = NULL;
-		prop->collision.counts[k] = count;
-		prop->collision.arrays[k] = count ? malloc((unsigned long)count * h3_collision_sizes[k]) : NULL;
-		if (count && (!prop->collision.arrays[k] ||
-			!h3_cache_read(cache, elements, (unsigned long)count * h3_collision_sizes[k], prop->collision.arrays[k])))
+		out->counts[k] = count;
+		out->arrays[k] = count ? malloc((unsigned long)count * h3_collision_sizes[k]) : NULL;
+		if (count && (!out->arrays[k] ||
+			!h3_cache_read(cache, elements, (unsigned long)count * h3_collision_sizes[k], out->arrays[k])))
 		{
 			if (prop_collision_turned_wanted)
 				platform_log("h3 level: %s: its collision BSP's array %d (%ld of %lu bytes) cannot be read", prop->name, k, count,
 					h3_collision_sizes[k]);
-			collision_free(&prop->collision);
-			return;
+			collision_free(out);
+			return FALSE;
 		}
 		(void)data;
 	}
-	if (best_turned)
+	if (turned)
 	{
 		long shared = 0;
 
-		if (!collision_turn(&prop->collision, (float const (*)[3])best_turn, best_offset, &shared))
+		if (!collision_turn(out, (float const (*)[3])turn, offset, &shared))
 		{
-			platform_log("h3 level: %s: its biggest collision BSP's node is a mirror: none", prop->name);
-			collision_free(&prop->collision);
-			return;
+			platform_log("h3 level: %s: a collision BSP's node is a mirror: none", prop->name);
+			collision_free(out);
+			return FALSE;
 		}
-		platform_log("h3 level: %s: its biggest collision BSP (%ld surfaces) is on a turned node: turned into the model's space (%ld 2D nodes shared)",
-			prop->name, best_surfaces, shared);
+		platform_log("h3 level: %s: a collision BSP (%ld surfaces) is on a turned node: turned into the model's space (%ld 2D nodes shared)",
+			prop->name, surfaces, shared);
 	}
-	else if (best_offset[0] != 0.0f || best_offset[1] != 0.0f || best_offset[2] != 0.0f)
+	else if (offset[0] != 0.0f || offset[1] != 0.0f || offset[2] != 0.0f)
 	{
-		struct collision_bsp *bsp = &prop->collision;
+		struct collision_bsp *bsp = out;
 		unsigned char *done = calloc(bsp->counts[4] + 1, 1);
 		long i;
 
@@ -11883,15 +11974,15 @@ H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, long
 		{
 			unsigned char *plane = bsp->arrays[1] + 16 * i;
 
-			writef(plane + 12, readf(plane + 12) + readf(plane) * best_offset[0] + readf(plane + 4) * best_offset[1] +
-				readf(plane + 8) * best_offset[2]);
+			writef(plane + 12, readf(plane + 12) + readf(plane) * offset[0] + readf(plane + 4) * offset[1] +
+				readf(plane + 8) * offset[2]);
 		}
 		for (i = 0; i < bsp->counts[7]; i++)
 		{
 			unsigned char *vertex = bsp->arrays[7] + 16 * i;
 
 			for (k = 0; k < 3; k++)
-				writef(vertex + 4 * k, readf(vertex + 4 * k) + best_offset[k]);
+				writef(vertex + 4 * k, readf(vertex + 4 * k) + offset[k]);
 		}
 		/* (each 2D reference's tree, its nodes once: a stack of them) */
 		for (i = 0; i < bsp->counts[3] && done; i++)
@@ -11912,8 +12003,8 @@ H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, long
 				n[k] = readf(plane + 4 * k);
 			axis = fabsf(n[2]) >= fabsf(n[1]) && fabsf(n[2]) >= fabsf(n[0]) ? 2 : fabsf(n[1]) >= fabsf(n[0]) ? 1 : 0;
 			sign = (n[axis] > 0.0f) != ((plane_designator & 0x8000) != 0);
-			shift[0] = best_offset[mappings[axis][sign][0]];
-			shift[1] = best_offset[mappings[axis][sign][1]];
+			shift[0] = offset[mappings[axis][sign][0]];
+			shift[1] = offset[mappings[axis][sign][1]];
 			stack[depth++] = root;
 			while (depth > 0)
 			{
@@ -11938,6 +12029,7 @@ H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, long
 		}
 		free(done);
 	}
+	return TRUE;
 }
 
 /* a prop's render model's shaders asked for */
@@ -12768,6 +12860,7 @@ H3_ALIGN static boolean level_read(struct build *build)
 	boolean ok = FALSE;
 	long first_bsp_request, first_sky_request = 0, sky_request_end = 0, first_gear_request = 0, gear_request_end = 0;
 	long first_prop_request = 0, prop_request_end = 0, first_decorator_request = 0, decorator_request_end = 0;
+	long first_neighbour_request = 0, neighbour_request_end = 0;
 
 	/* the atmosphere (the sky's maps are hazed by it) */
 	atmosphere_read(build);
@@ -12991,6 +13084,10 @@ H3_ALIGN static boolean level_read(struct build *build)
 	first_decorator_request = request_count;
 	decorators_request(build, &requests, &request_count, &request_capacity);
 	decorator_request_end = request_count;
+	/* (round 6) the neighbouring structure BSPs' clusters and light (h3_level_neighbours.inc) */
+	first_neighbour_request = request_count;
+	neighbours_read(build, &requests, &request_count, &request_capacity);
+	neighbour_request_end = request_count;
 	if (build->gear.found && build->gear.animation_size)
 	{
 		struct h3_page_request *q = request_add(&requests, &request_count, &request_capacity);
@@ -13200,6 +13297,11 @@ H3_ALIGN static boolean level_read(struct build *build)
 			c->kind = REQUEST_SKY_GEOMETRY;
 		else if (i >= first_gear_request && i < gear_request_end)
 			c->kind = REQUEST_GEAR_GEOMETRY;
+		else if (i >= first_neighbour_request && i < neighbour_request_end && neighbour_index_of(q->context) != NONE)
+		{
+			c->kind = REQUEST_NEIGHBOUR_GEOMETRY;
+			c->index = neighbour_index_of(q->context);
+		}
 		else if (i >= first_decorator_request && i < decorator_request_end)
 		{
 			long p;
@@ -13637,6 +13739,8 @@ H3_ALIGN static short cluster_of_room(struct build *build, float const centre[3]
 	}
 	return cluster;
 }
+
+#include "h3_level_neighbours.inc"
 
 struct instance_order { long index; float size; };
 
@@ -14992,6 +15096,9 @@ H3_ALIGN static boolean level_gather(struct build *build)
 
 	/* the decorators kept (geometry: decorators_add) */
 	decorators_add(build);
+	/* (round 6) the neighbouring structure BSPs' clusters, with what the
+	budgets have left (h3_level_neighbours.inc) */
+	neighbours_add(build, budget, surface_budget, (short)sky_cluster);
 	/* (h3vita: the decorators' buffers as read are theirs alone: let go
 	here, not after the whole gather - 10 MB of Guardian's gather peak) */
 	for (i = 0; i < build->decorator_count; i++)
@@ -15775,12 +15882,27 @@ H3_ALIGN static void objects_write(struct build *build, struct region *ti, struc
 		write16(region_at(tags, nodes + 0x22), -1);
 		write16(region_at(tags, nodes + 0x24), -1);
 		write16(region_at(tags, nodes + 0x26), -1);
-		field = region_block(tags, nodes + 0x34, 1, 0x60);
-		if (tags->b.failed || !collision_convert(tags, field, key_collision(build, key), 0, 1,
-			key->scale / 100.0f))
+		/* (round 6: a giant's other BSPs after its first, the node's too) */
 		{
-			build_fail(build, "an instance's collision BSP is damaged");
-			return;
+			struct prop const *kp = key->prop != NONE ? &build->props[key->prop] : NULL;
+			long more = kp ? kp->more_collision_count : 0, j;
+
+			field = region_block(tags, nodes + 0x34, 1 + more, 0x60);
+			if (tags->b.failed || !collision_convert(tags, field, key_collision(build, key), 0, 1,
+				key->scale / 100.0f))
+			{
+				build_fail(build, "an instance's collision BSP is damaged");
+				return;
+			}
+			for (j = 0; j < more; j++)
+			{
+				if (tags->b.failed || !collision_convert(tags, field + 0x60 * (unsigned long)(j + 1), &kp->more_collision[j], 0, 1,
+					key->scale / 100.0f))
+				{
+					build_fail(build, "a giant's collision BSP is damaged");
+					return;
+				}
+			}
 		}
 	}
 
@@ -18092,6 +18214,7 @@ part_things_done:
 	PARTS_CHECK("gather");
 	HEAP_SAMPLE();
 	geometry_close(&build->bsp_geometry);
+	neighbours_close();
 	geometry_close(&build->sky_geometry);
 	/* (h3vita: the props' and the decorators' buffers as read are the
 	gather's alone - the models made of them are the writes' -: let go here,
@@ -19105,6 +19228,7 @@ done:
 	if (ok && !part_only)
 		h3_water_commit();
 	geometry_close(&build->bsp_geometry);
+	neighbours_close();
 	geometry_close(&build->sky_geometry);
 	free(build->sky_dome_image);
 	build->sky_dome_image = NULL;
@@ -19119,6 +19243,15 @@ done:
 		if (build->props[i].geometry_open)
 			geometry_close(&build->props[i].geometry);
 		collision_free(&build->props[i].collision);
+		{
+			long e;
+
+			for (e = 0; e < build->props[i].more_collision_count; e++)
+				collision_free(&build->props[i].more_collision[e]);
+			free(build->props[i].more_collision);
+			build->props[i].more_collision = NULL;
+			build->props[i].more_collision_count = 0;
+		}
 		free(build->props[i].placements);
 	}
 	free(build->props);

@@ -102,6 +102,9 @@ struct h3sv_vehicle
 	location -: held in its driver's seat; 0 none) */
 	boolean piloted;
 	long pilot_actor, pilot_unit;
+	/* (round 6: a giant's own walk - giant_walk: its next walk's tick, how many) */
+	long walk_next;
+	long walks;
 };
 
 /* (round 5) a vignette animation's root path - custom_animation_relative's
@@ -2076,6 +2079,82 @@ static void vehicles_update(void)
 /* (object_model_target_destroyed of a giant: the player on its back - within
 12 units of it across - 5 s: its engine destroyed, as the player does it
 from inside; the giant stays) */
+/* (round 6) a giant's own walk. Halo 3's Scarab, once its intro is played
+(ai_force_active), walks its objective's areas by itself; here it walks
+from place to place of its squad's objective's task areas
+(h3s.objective_places - their firing positions on the loaded BSP's ground,
+as a migration's), each 25..140 units from where it stands, at the giants'
+walk (H3SV_GIANT_SPEED), turning as it goes, then stands 6..12 s. It
+stands still while it plays a vignette or a command script moves it, while
+the player is on its back (this engine does not carry him with it), and
+once its engine is destroyed. HALO_H3_GIANT_WALK=0: it stands where it
+is placed, as before */
+static void giant_walk(struct h3sv_vehicle *v, real_point3d const *here)
+{
+	struct h3s_squad const *q;
+	long first, count, i, best = NONE, live = 0;
+	float best_score = -1.0f;
+
+	if (v->flying || v->path_plus || h3sv.giant_destroyed || v->squad == NONE || v->squad >= h3s.squad_count ||
+		(getenv("HALO_H3_GIANT_WALK") && !atoi(getenv("HALO_H3_GIANT_WALK"))))
+	{
+		return;
+	}
+	if (!v->walk_next)
+		v->walk_next = h3s.clock + 20 * 30;       /* (its intro first) */
+	if (h3s.clock < v->walk_next)
+		return;
+	{
+		float dx = here->x - v->position[0], dy = here->y - v->position[1];
+
+		if (dx * dx + dy * dy < 14.0f * 14.0f && here->z > v->position[2] + 2.0f)
+		{
+			v->walk_next = h3s.clock + 2 * 30;
+			return;
+		}
+	}
+	q = &h3s.squads[v->squad];
+	if (!h3s.places || q->objective < 0 || q->objective >= H3S_MAXIMUM_OBJECTIVES)
+	{
+		v->walk_next = h3s.clock + 10 * 30;
+		return;
+	}
+	first = h3s.objective_places[q->objective].first;
+	count = h3s.objective_places[q->objective].count;
+	for (i = 0; i < count; i++)
+	{
+		float const *p = h3s.places[first + i];
+		float dx = p[0] - v->position[0], dy = p[1] - v->position[1], d = sqrtf(dx * dx + dy * dy), score;
+		struct location where;
+		real_point3d point;
+		unsigned long hash = (unsigned long)(i * 2654435761UL) ^ (unsigned long)(v->walks * 40503UL);
+
+		if (d < 25.0f || d > 140.0f)
+			continue;
+		point.x = p[0], point.y = p[1], point.z = p[2] + 0.3f;
+		scenario_location_from_point(&where, &point);
+		if (where.cluster_index == NONE)
+			continue;
+		live++;
+		score = (float)((hash >> 8) & 0xFFFF);
+		if (score > best_score)
+			best = first + i, best_score = score;
+	}
+	v->walk_next = h3s.clock + (6 + (v->walks % 7)) * 30;
+	if (best == NONE)
+		return;
+	v->target[0] = h3s.places[best][0];
+	v->target[1] = h3s.places[best][1];
+	v->target[2] = h3s.places[best][2];
+	v->speed = 1.0f;
+	v->flying = TRUE;
+	v->vignette = TRUE;             /* (the flight ends there) */
+	v->fly_since = h3s.clock;
+	v->walks++;
+	run_event("giant", "%s walks to %.1f %.1f %.1f (%ld places of its objective %s here)", q->name, v->target[0], v->target[1], v->target[2],
+		live, h3s.objective_names[q->objective]);
+}
+
 static void giants_update(void)
 {
 	real_point3d here;
@@ -2100,6 +2179,11 @@ static void giants_update(void)
 	}
 	if (h3sv.giant_destroyed)
 		return;
+	for (i = 0; i < h3sv.vehicle_count; i++)
+	{
+		if (h3sv.vehicles[i].live && h3sv.vehicles[i].palette >= H3SV_GIANT_FIRST)
+			giant_walk(&h3sv.vehicles[i], &here);
+	}
 	for (i = 0; i < h3sv.vehicle_count && !near; i++)
 	{
 		struct h3sv_vehicle const *v = &h3sv.vehicles[i];

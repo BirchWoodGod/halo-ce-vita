@@ -335,6 +335,22 @@ H2_ALIGN static boolean h3c_unit_wanted(char const *path)
 				return TRUE;
 		}
 	}
+	/* (campaign round 6) the story's own: Sergeant Johnson's bipeds (120's
+	johnson and johnson_boss_squad: a Marine's model and graph with his own
+	variants) and 343 Guilty Spark (the monitor: a flier, as the Sentinels).
+	Before, 120's squads of them were never made. HALO_H3_AI_HEROES=0: not these */
+	if (!h3c_odst() && !(getenv("HALO_H3_AI_HEROES") && !atoi(getenv("HALO_H3_AI_HEROES"))))
+	{
+		static char const *const heroes[] = { "\\marine\\marine_johnson", "\\marine\\marine_johnson_boss", "\\monitor\\monitor" };
+
+		for (k = 0; k < sizeof(heroes) / sizeof(heroes[0]); k++)
+		{
+			size_t length = strlen(path), suffix = strlen(heroes[k]);
+
+			if (length >= suffix && !strcmp(path + length - suffix, heroes[k]))
+				return TRUE;
+		}
+	}
 	/* (ODST: the units that are a made model's with another role - the
 	jump pack Brute, the chieftain, the flak Hunter - and the ODSTs and
 	police officers, who play the Marine's graph; HALO_ODST_AI_UNITS=0: not these) */
