@@ -6135,7 +6135,12 @@ void h3_menu_update(void)
 	the height; HALO_H3_MENU_FOG_GAIN: the inscatter's scale) */
 	{
 		static int ground_set = -1;
-		int wanted = h3_menu_scene() && !(getenv("HALO_H3_MENU_FOG") && !atoi(getenv("HALO_H3_MENU_FOG")));
+		/* (round 12: OFF. The Ark's dome has depth and takes the level's atmosphere where it stands - its rim at the
+		haze's sea level, its middle 71 units over it and clear; the plane, 58 units under that sea level, covered
+		only the sky model's terrain beyond the dome, one flat tone to a straight horizon, and the skyline stood on
+		that edge. The terrain and the skyline are hazed vertex by vertex in the make now (h3_level.c, haze_texel).
+		HALO_H3_MENU_FOG=1: the plane, rounds 10-11) */
+		int wanted = h3_menu_scene() && getenv("HALO_H3_MENU_FOG") && atoi(getenv("HALO_H3_MENU_FOG"));
 
 		if (wanted != ground_set)
 		{

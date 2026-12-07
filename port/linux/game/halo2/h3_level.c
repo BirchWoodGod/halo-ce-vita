@@ -302,6 +302,8 @@ struct geometry
 and tangent, lightmap coordinates; its triangles as a list; its parts */
 /* (a cloud's light over its map: haze_grid's cells a side) */
 enum { HAZE_GRID = 64 };
+/* (round 12: the main menu's far terrain's and skyline's haze over their maps, haze_cells' cells a side) */
+enum { TEXEL_GRID = 256 };
 
 struct section
 {
@@ -442,6 +444,10 @@ struct bitmap
 	double haze_sum[7];          /* (hazed) its sky vertices' extinction, inscatter (linear), and their count */
 	boolean cloud;               /* (hazed, mode 5) a sky's cloud held as it is: drawn by its vertices' colours through the atmosphere if they have them (haze_coloured), else brightened as before (sky_haze_write) */
 	boolean haze_coloured;       /* (hazed) its sky vertices have colours: haze_sum's extinction is times them */
+	boolean haze_added;          /* (haze_texel) an added layer: its light through the extinction, no inscatter */
+	boolean haze_texel;          /* (round 12, the main menu's far terrain and skyline) hazed vertex by vertex over its map: haze_cells */
+	float *haze_cells;           /* (haze_texel) its sky vertices' extinction and inscatter spread over its map, TEXEL_GRID x TEXEL_GRID
+	                                cells of 7 (extinction 3, inscatter 3, weight) */
 	float *haze_grid;            /* (a coloured cloud, menu_rule HALO_H3_CLOUD_TEXEL_LIGHT) its vertices' extinction x colour and inscatter
 	                                spread over its map, HAZE_GRID x HAZE_GRID cells of 7 (extinction 3, inscatter 3, weight) */
 	boolean native;              /* (HALO_H3_NATIVE_BITMAPS) its pixels read from the map where they are used, nothing made or kept at the make (native_bitmap_read) */
@@ -580,6 +586,8 @@ enum { SKY_DOME_SIDE = 256 };
 /* (round 11: the main menu's light on a surface facing down - the storm's rings' underside; see their shader and the
 fake lightmap's bake, which checks it) */
 static float const menu_light_down[3] = { 0.120f, 0.098f, 0.049f };
+/* (round 12: the same light on a surface facing up - level ground; the make's log gives both) */
+static float const menu_light_up[3] = { 0.389f, 0.353f, 0.324f };
 
 struct build
 {
@@ -3339,6 +3347,7 @@ env_tint_color (their mean), times the light (bitmap_tables adds it in
 linear light; by the texel's alpha where the specular mask is the base's
 alpha: returned negative). Not for materials without an environment map.
 HALO_H3_ENV_AS_LIGHT: its scale (0: none, as before) */
+H3_ALIGN static boolean menu_cube_light(struct build *build, long tag, float light[3]);
 H3_ALIGN static float material_env_share(struct build *build, unsigned long postprocess, long template_tag)
 {
 	float scale = env_float("HALO_H3_ENV_AS_LIGHT", 1.0f), coefficient[4], contribution[4], tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, share;
@@ -3357,8 +3366,113 @@ H3_ALIGN static float material_env_share(struct build *build, unsigned long post
 	shader_constant(build, postprocess, template_tag, "env_tint_color", tint);
 	share = scale * coefficient[0] * contribution[0] * (tint[0] + tint[1] + tint[2]) / 3.0f;
 	share = share < 0.0f ? 0.0f : share > 1.0f ? 1.0f : share;
+	/* (round 12: the Ark's dome's environment map is not the surroundings' light at the surface but its own sky
+	cube (ark_cheap_sky_cubemap, a per-pixel static map): what it gives back is the cube's light toward the
+	horizon - the dome is seen at a grazing angle from the cliff - times the tint and the coefficients, whatever
+	falls on the dome. As a share of the light that does fall on it (the menu's fake lightmap's on level ground,
+	menu_light_up) it is several times round 11's: the plain brighter than its diffuse half, its lines - the
+	mask's gaps - dark on it, as the 360's captures. HALO_H3_MENU_ARK_CUBE=0: round 11's share; n: the cube's
+	light times n) */
+	if (model == 7 && build->menu_level && env_float("HALO_H3_MENU_ARK_CUBE", 1.0f) > 0.0f)
+	{
+		float cube[3], cube_scale[2], sum = 0.0f;
+		int k;
+
+		if (menu_cube_light(build, shader_texture(build, postprocess, template_tag, "environment_map", cube_scale), cube))
+		{
+			for (k = 0; k < 3; k++)
+				sum += coefficient[0] * contribution[0] * tint[k] * cube[k] / menu_light_up[k];
+			platform_log("h3 level: the Ark's dome: its sky cube's light toward the horizon %.3f %.3f %.3f, its environment share %.3f of the light on it (was %.3f)",
+				cube[0], cube[1], cube[2], sum / 3.0f * env_float("HALO_H3_MENU_ARK_CUBE", 1.0f), share);
+			share = scale * sum / 3.0f * env_float("HALO_H3_MENU_ARK_CUBE", 1.0f);
+			share = share < 0.0f ? 0.0f : share > 8.0f ? 8.0f : share;
+		}
+	}
 	/* (negative: by the base's alpha, the specular mask from the diffuse) */
 	return template_option(build, template_tag, 3) == 1 ? -share : share;
+}
+
+H3_ALIGN static unsigned char *bitmap_bytes_now(struct build *build, long tag, unsigned char image[0x30], unsigned long *size);
+H3_ALIGN static boolean water_cube_readable(unsigned char const *image);
+
+/* (round 12) a cube map's light toward the horizon: the mean of its four side faces' top levels (linear: its
+colours squared, as this engine draws a map), read as the water's cube is (bitmap_water_cube_write: six face
+chains). FALSE when it is not read. HALO_H3_MENU_CUBE_PPM=1: each face written, cube-NAME-N.ppm, in the data folder */
+H3_ALIGN static boolean menu_cube_light(struct build *build, long tag, float light[3])
+{
+	unsigned char image[0x30];
+	unsigned long size = 0, chain = 0, n;
+	unsigned char *bytes = tag != NONE ? bitmap_bytes_now(build, tag, image, &size) : NULL;
+	unsigned long side = bytes ? (unsigned short)read16(image + 4) : 0;
+	unsigned short format = bytes ? (unsigned short)read16(image + 0xC) : 0;
+	long levels = bytes ? 1 + image[0x14] : 0, k;
+	unsigned char *rgba = side ? malloc(side * side * 4) : NULL;
+	double sum[3] = { 0.0, 0.0, 0.0 };
+	long counted = 0;
+	int face;
+
+	for (k = 0; k < levels; k++)
+		chain += mip_bytes(format, side >> k, side >> k);
+	if (!bytes || !rgba || !water_cube_readable(image) || size < 6 * chain)
+	{
+		platform_log("h3 level: cube %s: not read (%lu bytes of %lu, format %d, side %lu, %ld levels)", h3_cache_tag_name(build->cache, tag),
+			size, 6 * chain, (int)format, side, levels);
+		free(bytes);
+		free(rgba);
+		return FALSE;
+	}
+	for (face = 0; face < 6; face++)
+	{
+		double face_sum[3] = { 0.0, 0.0, 0.0 };
+
+		if (!image_decode(format, side, side, bytes + (unsigned long)face * chain, chain, rgba))
+			continue;
+		for (n = 0; n < side * side; n++)
+			for (k = 0; k < 3; k++)
+				face_sum[k] += (rgba[4 * n + k] / 255.0) * (rgba[4 * n + k] / 255.0);
+		{
+			double alpha = 0.0;
+			unsigned char low = 255, high = 0;
+
+			for (n = 0; n < side * side; n++)
+			{
+				alpha += rgba[4 * n + 3];
+				low = rgba[4 * n + 3] < low ? rgba[4 * n + 3] : low;
+				high = rgba[4 * n + 3] > high ? rgba[4 * n + 3] : high;
+			}
+			platform_log("h3 level: cube %s face %d: light %.3f %.3f %.3f, alpha %.0f (%d..%d), format %d side %lu", tag_short_name(h3_cache_tag_name(build->cache, tag)), face,
+				face_sum[0] / (side * side), face_sum[1] / (side * side), face_sum[2] / (side * side), alpha / (side * side), (int)low, (int)high,
+				(int)format, side);
+		}
+		if (getenv("HALO_H3_MENU_CUBE_PPM"))
+		{
+			char file[320];
+			FILE *f;
+
+			snprintf(file, sizeof(file), "cube-%s-%d.ppm", tag_short_name(h3_cache_tag_name(build->cache, tag)), face);
+			if ((f = fopen(file, "wb")) != NULL)
+			{
+				fprintf(f, "P6 %lu %lu 255\n", side, side);
+				for (n = 0; n < side * side; n++)
+					fwrite(rgba + 4 * n, 1, 3, f);
+				fclose(f);
+			}
+		}
+		/* (D3D's order: +x -x +y -y +z -z; Halo 3's up is z: the sides are the first four) */
+		if (face < 4)
+		{
+			for (k = 0; k < 3; k++)
+				sum[k] += face_sum[k] / (side * side);
+			counted++;
+		}
+	}
+	free(bytes);
+	free(rgba);
+	if (!counted)
+		return FALSE;
+	for (k = 0; k < 3; k++)
+		light[k] = (float)(sum[k] / counted);
+	return TRUE;
 }
 
 /* a render method's albedo of maps made one map (a blended material - this
@@ -11129,6 +11243,113 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 				}
 			}
 		}
+		else if (b->haze_cells)
+		{
+			/* (round 12: its haze cell by cell, haze_cells: the cells no triangle covers take their
+			neighbours', the rest the map's mean; each texel its cells' bilinear mix) */
+			float *grid = b->haze_cells, *next = malloc(sizeof(float) * TEXEL_GRID * TEXEL_GRID * 7);
+			/* (the haze and the ground's light are not self-illumination: at the exposure the frame is told the sky's
+			maps are made at, without the menu's self-illumination scale - sky_exposure_told. The one-mean rule
+			below drew the terrain at its light over that scale with no exposure at all: 6.7 times the level's
+			ground of the same albedo, a white bank under the cliff once the plane of haze was off it) */
+			float exposure = sky_exposure_of(build), told = sky_exposure_told(build), ground[3];
+			long pass, c, x, y, cells = 0;
+
+			for (k = 0; k < 3; k++)
+				ground[k] = (build->fake_light_count > 0 ? (float)(build->fake_light_sum[k] / build->fake_light_count) : 1.0f) *
+					env_float("HALO_H3_MENU_TERRAIN_LIGHT", 1.0f);
+
+			for (c = 0; c < TEXEL_GRID * TEXEL_GRID; c++)
+			{
+				if (grid[7 * c + 6] > 0.0f)
+				{
+					for (k = 0; k < 6; k++)
+						grid[7 * c + k] /= grid[7 * c + 6];
+					grid[7 * c + 6] = 1.0f;
+					cells++;
+				}
+			}
+			for (pass = 0; next && pass < 8; pass++)
+			{
+				memcpy(next, grid, sizeof(float) * TEXEL_GRID * TEXEL_GRID * 7);
+				for (y = 0; y < TEXEL_GRID; y++)
+					for (x = 0; x < TEXEL_GRID; x++)
+					{
+						float sum[6] = { 0, 0, 0, 0, 0, 0 }, w = 0.0f;
+						long dx, dy;
+
+						if (grid[7 * (y * TEXEL_GRID + x) + 6] > 0.0f)
+							continue;
+						for (dy = -1; dy <= 1; dy++)
+							for (dx = -1; dx <= 1; dx++)
+							{
+								float const *o;
+
+								if (y + dy < 0 || y + dy >= TEXEL_GRID || x + dx < 0 || x + dx >= TEXEL_GRID)
+									continue;
+								o = grid + 7 * ((y + dy) * TEXEL_GRID + x + dx);
+								if (o[6] > 0.0f)
+								{
+									for (k = 0; k < 6; k++)
+										sum[k] += o[k];
+									w += 1.0f;
+								}
+							}
+						if (w > 0.0f)
+						{
+							for (k = 0; k < 6; k++)
+								next[7 * (y * TEXEL_GRID + x) + k] = sum[k] / w;
+							next[7 * (y * TEXEL_GRID + x) + 6] = 1.0f;
+						}
+					}
+				memcpy(grid, next, sizeof(float) * TEXEL_GRID * TEXEL_GRID * 7);
+			}
+			free(next);
+			for (c = 0; c < TEXEL_GRID * TEXEL_GRID; c++)
+			{
+				if (grid[7 * c + 6] <= 0.0f)
+				{
+					for (k = 0; k < 3; k++)
+					{
+						grid[7 * c + k] = extinction[k];
+						grid[7 * c + 3 + k] = inscatter[k] / (exposure > 0.0f ? exposure : 1.0f);
+					}
+				}
+			}
+			platform_log("h3 level: %s: its haze by its map's cells (%ld of %d covered)", b->path, cells, TEXEL_GRID * TEXEL_GRID);
+			for (j = 0; j < n; j++)
+			{
+				float gx = ((float)(j % b->made_width) + 0.5f) * TEXEL_GRID / b->made_width - 0.5f;
+				float gy = ((float)(j / b->made_width) + 0.5f) * TEXEL_GRID / b->made_height - 0.5f;
+				long ix = (long)floorf(gx), iy = (long)floorf(gy);
+				float fx = gx - ix, fy = gy - iy;
+				long x0 = ix < 0 ? 0 : ix, x1 = ix + 1 >= TEXEL_GRID ? TEXEL_GRID - 1 : ix + 1;
+				long y0 = iy < 0 ? 0 : iy, y1 = iy + 1 >= TEXEL_GRID ? TEXEL_GRID - 1 : iy + 1;
+				float const *c00 = grid + 7 * (y0 * TEXEL_GRID + x0), *c10 = grid + 7 * (y0 * TEXEL_GRID + x1);
+				float const *c01 = grid + 7 * (y1 * TEXEL_GRID + x0), *c11 = grid + 7 * (y1 * TEXEL_GRID + x1);
+
+				for (k = 0; k < 3; k++)
+				{
+					float cell_extinction = (c00[k] * (1 - fx) + c10[k] * fx) * (1 - fy) + (c01[k] * (1 - fx) + c11[k] * fx) * fy;
+					float cell_inscatter = ((c00[3 + k] * (1 - fx) + c10[3 + k] * fx) * (1 - fy) + (c01[3 + k] * (1 - fx) + c11[3 + k] * fx) * fy) *
+						told;
+					float light = b->held_rgba[4 * j + k] / 255.0f;
+					float v = light * light * cell_extinction;
+
+					/* (an added layer - the lava round the Ark - takes no inscatter; a map made in the menu's light
+					already (the skyline's, its tint) is at the sky's exposure; the terrain's is lit as the level's
+					ground is, the fake lightmap's light, at the exposure the frame is told) */
+					/* (the skyline's cards are blended over the sky's dome, whose own haze is at the sky's
+					exposure with the menu's self-illumination scale: its inscatter the same, or the far city
+					came out paler than the sky it fades into) */
+					if (!b->haze_added)
+						v = v * (b->tint_key ? 1.0f : ground[k] * told) + cell_inscatter * (b->tint_key ? exposure / told : 1.0f);
+					v = sqrtf(v);
+
+					b->held_rgba[4 * j + k] = sky_byte(v, j, k);
+				}
+			}
+		}
 		else for (j = 0; j < n; j++)
 		{
 			for (k = 0; k < 3; k++)
@@ -11159,6 +11380,8 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 		b->held_rgba = NULL;
 		free(b->haze_grid);
 		b->haze_grid = NULL;
+		free(b->haze_cells);
+		b->haze_cells = NULL;
 	}
 }
 
@@ -14965,6 +15188,34 @@ H3_ALIGN static boolean level_read(struct build *build)
 
 				if (sh && sh->bitmap != NONE && (build->bitmaps[sh->bitmap].sky_illum || build->bitmaps[sh->bitmap].sky_lit))
 					build->bitmaps[sh->bitmap].hazed = TRUE;
+				/* (round 12: the main menu's far terrain - desert_mountains, the plain round the Ark out to the
+				mountains, its map drawn once over it - and its skyline (three cards 5000..5800 units off, alpha
+				blended: left out of the haze above): hazed vertex by vertex over their maps, haze_texel. The
+				skyline was a band of bright blocks; through 5000 units of the menu's air it keeps 0.3 0.2 0.06
+				of its light. HALO_H3_MENU_TEXEL_HAZE=0: as before) */
+				if (sh && sh->bitmap != NONE && build->menu_level && build->atmosphere_sky.on && !getenv("HALO_H3_NO_SKY_HAZE") &&
+					env_float("HALO_H3_MENU_TEXEL_HAZE", 1.0f) != 0.0f &&
+					(!strcmp(tag_short_name(h3_cache_tag_name(cache, sh->h3_tag)), "desert_mountains") ||
+					!strcmp(tag_short_name(h3_cache_tag_name(cache, sh->h3_tag)), "skyline") ||
+					!strcmp(tag_short_name(h3_cache_tag_name(cache, sh->h3_tag)), "lava")))
+				{
+					struct bitmap *hb = &build->bitmaps[sh->bitmap];
+
+					hb->haze_texel = TRUE;
+					/* (the lava round the Ark, z -289..-165: self-illuminated and added, mostly under the haze) */
+					hb->haze_added = !strcmp(tag_short_name(h3_cache_tag_name(cache, sh->h3_tag)), "lava");
+					if (!hb->hazed)
+					{
+						hb->hazed = TRUE;
+						if (!hb->convert && !hb->product)
+						{
+							hb->convert = TRUE;
+							hb->made_width = hb->width;
+							hb->made_height = hb->height;
+						}
+					}
+					platform_log("h3 level: %s: hazed over its map (%s, %dx%d)", sh->path, hb->path, (int)hb->made_width, (int)hb->made_height);
+				}
 
 				/* (the sky's clouds and sun are blended, sky_add: their alpha kept;
 				and every other blended sky material's - Guardian's canopy and fog
@@ -16017,6 +16268,54 @@ H3_ALIGN static void haze_grid_triangle(float *grid, float const *uv0, float con
 	}
 }
 
+/* (round 12) as haze_grid_triangle over haze_cells: no wrap - a map drawn once, 0..1 */
+H3_ALIGN static void haze_cells_triangle(float *grid, float const *uv0, float const *uv1, float const *uv2, float const *l0, float const *l1,
+	float const *l2)
+{
+	float u[3] = { uv0[0] * TEXEL_GRID, uv1[0] * TEXEL_GRID, uv2[0] * TEXEL_GRID };
+	float v[3] = { uv0[1] * TEXEL_GRID, uv1[1] * TEXEL_GRID, uv2[1] * TEXEL_GRID };
+	float area = (u[1] - u[0]) * (v[2] - v[0]) - (u[2] - u[0]) * (v[1] - v[0]);
+	long x0, x1, y0, y1, x, y;
+
+	if (fabsf(area) < 1e-6f)
+		return;
+	x0 = (long)floorf(fminf(u[0], fminf(u[1], u[2]))) - 1;
+	x1 = (long)ceilf(fmaxf(u[0], fmaxf(u[1], u[2]))) + 1;
+	y0 = (long)floorf(fminf(v[0], fminf(v[1], v[2]))) - 1;
+	y1 = (long)ceilf(fmaxf(v[0], fmaxf(v[1], v[2]))) + 1;
+	for (y = y0 < 0 ? 0 : y0; y <= y1 && y < TEXEL_GRID; y++)
+	{
+		for (x = x0 < 0 ? 0 : x0; x <= x1 && x < TEXEL_GRID; x++)
+		{
+			float px = x + 0.5f, py = y + 0.5f;
+			float a = ((u[1] - px) * (v[2] - py) - (u[2] - px) * (v[1] - py)) / area;
+			float b = ((u[2] - px) * (v[0] - py) - (u[0] - px) * (v[2] - py)) / area;
+			float c = 1.0f - a - b;
+			float *cell = grid + 7 * (y * TEXEL_GRID + x);
+			int k;
+
+			if (a < -0.01f || b < -0.01f || c < -0.01f)
+				continue;
+			for (k = 0; k < 6; k++)
+				cell[k] += a * l0[k] + b * l1[k] + c * l2[k];
+			cell[6] += 1.0f;
+		}
+	}
+}
+
+/* (round 12) where the main menu's far terrain and skyline are seen from, for their haze: the camera tracks'
+start, at the cliff (the level's bounds' middle, the make's view point, is 300 units out over the plain and 24 up).
+HALO_H3_MENU_HAZE_VIEW="x y z" */
+H3_ALIGN static void menu_haze_view(struct build const *build, float view[3])
+{
+	char const *setting = getenv("HALO_H3_MENU_HAZE_VIEW");
+
+	view[0] = -9.6f, view[1] = 6.7f, view[2] = -0.1f;
+	if (setting && sscanf(setting, "%f %f %f", &view[0], &view[1], &view[2]) == 3)
+		return;
+	(void)build;
+}
+
 H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bounds)
 {
 	struct h3_cache *cache = build->cache;
@@ -16130,10 +16429,13 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 			{
 				short shader = s.parts[p].material >= 0 && s.parts[p].material < material_count ? shaders[s.parts[p].material] : NONE;
 				float lo[2] = { 1e9f, 1e9f }, hi[2] = { -1e9f, -1e9f };
+				float plo[4] = { 1e9f, 1e9f, 1e9f, 1e9f }, phi[4] = { -1e9f, -1e9f, -1e9f, -1e9f };
 
 				for (t = 0; t < s.parts[p].count; t++)
 				{
 					long v = s.indices[s.parts[p].first + t];
+					float const *q = s.positions + 3 * v;
+					float place[4] = { q[0], q[1], q[2], sqrtf(q[0] * q[0] + q[1] * q[1]) };
 					int k;
 
 					for (k = 0; k < 2; k++)
@@ -16141,9 +16443,15 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 						lo[k] = fminf(lo[k], s.coordinates[2 * v + k]);
 						hi[k] = fmaxf(hi[k], s.coordinates[2 * v + k]);
 					}
+					for (k = 0; k < 4; k++)
+					{
+						plo[k] = fminf(plo[k], place[k]);
+						phi[k] = fmaxf(phi[k], place[k]);
+					}
 				}
-				platform_log("h3 sky uv: mesh %ld part %ld %s: u %.3f..%.3f v %.3f..%.3f", i, p,
-					shader != NONE ? build->shaders[shader].path : "-", lo[0], hi[0], lo[1], hi[1]);
+				platform_log("h3 sky uv: mesh %ld part %ld %s: u %.3f..%.3f v %.3f..%.3f, x %.0f..%.0f y %.0f..%.0f z %.0f..%.0f, from the axis %.0f..%.0f (%ld indices)", i, p,
+					shader != NONE ? build->shaders[shader].path : "-", lo[0], hi[0], lo[1], hi[1], plo[0], phi[0], plo[1], phi[1], plo[2], phi[2],
+					plo[3], phi[3], (long)s.parts[p].count);
 			}
 		}
 		/* (each hazed map's sky vertices: their scattering from the level's
@@ -16180,6 +16488,31 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 				colours are its light - one mean for a whole layer drew the storm and
 				the cloud wrap one colour. The main menu's rule, menu_rule:
 				HALO_H3_CLOUD_TEXEL_LIGHT) */
+				/* (round 12: the main menu's far terrain and its skyline - their haze vertex by vertex, as Halo 3
+				scatters to each sky vertex, spread over their maps: one mean a map drew the plain one tone to
+				the horizon and left the skyline out) */
+				if (hb->haze_texel && s.coordinates && (hb->haze_cells || (hb->haze_cells = calloc(TEXEL_GRID * TEXEL_GRID * 7, sizeof(float))) != NULL))
+				{
+					long first = s.parts[p].first;
+					float view[3];
+
+					menu_haze_view(build, view);
+					for (t = 0; t + 2 < s.parts[p].count; t += 3)
+					{
+						long tri[3], q;
+						float light[3][6];
+
+						tri[0] = s.indices[first + t];
+						tri[1] = s.indices[first + t + 1];
+						tri[2] = s.indices[first + t + 2];
+						if (tri[0] == tri[1] || tri[1] == tri[2] || tri[0] == tri[2])
+							continue;
+						for (q = 0; q < 3; q++)
+							atmosphere_scatter(&build->atmosphere_sky, view, s.positions + 3 * tri[q], light[q], light[q] + 3);
+						haze_cells_triangle(hb->haze_cells, s.coordinates + 2 * tri[0], s.coordinates + 2 * tri[1], s.coordinates + 2 * tri[2],
+							light[0], light[1], light[2]);
+					}
+				}
 				if (hb->cloud && s.colours && s.coordinates && menu_rule(build, "HALO_H3_CLOUD_TEXEL_LIGHT") &&
 					(hb->haze_grid || (hb->haze_grid = calloc(HAZE_GRID * HAZE_GRID * 7, sizeof(float))) != NULL))
 				{
