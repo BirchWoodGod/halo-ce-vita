@@ -1223,20 +1223,22 @@ static float vehicle_seat_within;
 
 /* (a vehicle this engine makes) a squad's living actors seated in it: in
 the seat named where it is free, else any free one; their count */
-/* (round 6) whether a vehicle's object has a collision model with nodes:
+/* (round 6) whether a vehicle's object has a collision model:
 a unit that dies in its seat leaves it through biped_fix_position, which
 tests a pill on the vehicle's collision model instance whatever
 collision_model_instance_new answered - none (a garbage instance: 020's
 chained run segfaulted there) or one of no nodes (070: "#0 is not a valid
-index") stops the game. Such a vehicle is not seated */
+index", handled by taking riders out first) stops the game. A vehicle
+with none is not given a crew (020: its machine gun turrets) */
 static boolean vehicle_seatable(long object)
 {
 	struct object_datum *o = object_try_and_get(object);
 	struct object_definition *d = o ? object_definition_get(o->definition_index) : NULL;
 
-	if (!d || d->object.collision_model.index == NONE)
-		return FALSE;
-	return collision_model_definition_get(d->object.collision_model.index)->nodes.count > 0;
+	/* (only none: a model's nodes are not read here - a Halo 2 kit
+	vehicle's, the Ghost's, read as none and its crews and the harness's
+	player were refused: 040's chained run looped putting the player in) */
+	return d && d->object.collision_model.index != NONE;
 }
 
 static long vehicle_seat_squad(long vehicle, struct h3s_squad const *s, char const *seat)
@@ -1255,7 +1257,7 @@ static long vehicle_seat_squad(long vehicle, struct h3s_squad const *s, char con
 		static long told;
 
 		if (told++ < 8)
-			run_event("vehicle", "%s's crew not seated: its %s has no collision model with nodes", s->name, vehicle_short_name(v->palette));
+			run_event("vehicle", "%s's crew not seated: its %s has no collision model", s->name, vehicle_short_name(v->palette));
 		return 0;
 	}
 	definition = unit_definition_get(object_get(v->object)->definition_index);
@@ -2420,8 +2422,6 @@ static boolean player_enter_vehicle(long unit, long vehicle)
 	struct unit_definition *definition = unit_definition_get(u->definition_index);
 	short seat, chosen = NONE;
 
-	if (!vehicle_seatable(vehicle) && !(getenv("HALO_H3_SEAT_ANY") && atoi(getenv("HALO_H3_SEAT_ANY"))))
-		return FALSE;
 	for (seat = 0; seat < definition->unit.seats.count && chosen == NONE; seat++)
 	{
 		if (unit_seat_is_driver(vehicle, seat) && !unit_seat_filled(vehicle, seat))
