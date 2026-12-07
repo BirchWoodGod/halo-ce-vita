@@ -66,6 +66,7 @@ agree with Halo 2's meaning, else "?" and left alone):
 #include "h3_cache.h"
 #include "h3_spartan.h"
 #include "h3_animation.h"
+#include "h3_grenades.h"
 
 /* ---------- constants */
 
@@ -1977,6 +1978,9 @@ H2_ALIGN static void h3_weapons_grenades_gather(struct build *build, struct h3_c
 			if (!explosion.valid)
 				h3w_extra_grenade_fire(cache, a, k, x, &explosion);
 			h2w.extra_grenades = k - H2W_GRENADE_COUNT + 1;
+			/* (round 14: what its detonation throws - the spike's shrapnel, the
+			firebomb's fire - and the spike's sticking, h3_grenades.c) */
+			h3_grenades_gather(cache, x->name, tag, h3w_object_shift(cache));
 		}
 		if (!explosion.valid)
 		{

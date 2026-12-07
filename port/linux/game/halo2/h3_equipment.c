@@ -94,6 +94,7 @@ own response to that material.
 
 #include "cseries.h"
 #include "h3_equipment.h"
+#include "h3_grenades.h"
 
 #if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 
@@ -136,7 +137,7 @@ enum
 	H3E_MAXIMUM_PICKUPS = 64,
 	H3E_MAXIMUM_DEPLOYED = 24,
 	H3E_MAXIMUM_PLAYERS = 16,
-	H3E_MAXIMUM_EFFECTS = 4,
+	H3E_MAXIMUM_EFFECTS = 8,
 	H3E_MAXIMUM_MARKERS = 24,
 
 	H3E_EQIP_RADIUS = 0x4,
@@ -239,7 +240,8 @@ struct h3e_deployed
 	long owner_unit_index;
 	long born_tick;
 	real_vector3d velocity;          /* (world units a tick) */
-	boolean resting, exploded, effects_stopped;
+	boolean resting, exploded, effects_stopped, ended;
+	boolean forced;                  /* (a test's "@equip setoff": set off as if someone moved by it) */
 	short trigger_ticks;
 	long effects[H3E_MAXIMUM_EFFECTS];   /* (its effects' indices, NONE) */
 };
@@ -536,7 +538,7 @@ static void h3e_markers_read(struct h3_cache *cache, long model_tag, struct h3e_
 effects (obje 0xBC, 0x20 each: the reference at 0), its creation effect
 (0x70), its proximity mine block's explosion effect. HALO_H3_EQUIPMENT_FX=0:
 none played */
-static void h3e_effects_read(struct h3_cache *cache, struct h3_cache_tag const *d, struct h3e_kind *kind)
+static void h3e_effects_read(struct h3_cache *cache, struct h3_cache_tag const *d, long deployed, struct h3e_kind *kind)
 {
 	long count, k;
 	unsigned long elements;
@@ -556,6 +558,20 @@ static void h3e_effects_read(struct h3_cache *cache, struct h3_cache_tag const *
 					h3_cache_tag_name(cache, h3_cache_reference(cache, a)));
 		}
 	}
+	/* (its attached lights and lens flares: h3_effects.inc made each an
+	effect of its own, "h3\\<its name> attachment <k>" - round 14) */
+	if (h3_cache_block(cache, d->address + 0xBC, 0x20, &count, &elements))
+	{
+		char const *deployed_name = h3_cache_tag_name(cache, deployed);
+
+		for (k = 0; k < count && kind->effect_count < H3E_MAXIMUM_EFFECTS && deployed_name; k++)
+		{
+			unsigned long group = h3_cache_read32(cache, elements + 0x20 * (unsigned long)k);
+
+			if (group == 'ligh' || group == 'lens')
+				snprintf(kind->effect_name[kind->effect_count++], sizeof(kind->effect_name[0]), "h3\\%s attachment %ld", deployed_name, k);
+		}
+	}
 	h3e_markers_read(cache, h3_cache_reference(cache, d->address + H3E_EQIP_MODEL), kind);
 	if (h3_cache_read32(cache, d->address + 0x70) == 'effe' && h3_cache_tag_name(cache, h3_cache_reference(cache, d->address + 0x70)))
 		snprintf(kind->creation_name, sizeof(kind->creation_name), "h3\\%s", h3_cache_tag_name(cache, h3_cache_reference(cache, d->address + 0x70)));
@@ -563,6 +579,30 @@ static void h3e_effects_read(struct h3_cache *cache, struct h3_cache_tag const *
 		h3_cache_tag_name(cache, h3_cache_reference(cache, elements)))
 	{
 		snprintf(kind->explosion_name, sizeof(kind->explosion_name), "h3\\%s", h3_cache_tag_name(cache, h3_cache_reference(cache, elements)));
+	}
+	/* (no explosion effect named - the trip mine's, the power drainer's:
+	their mine block's is empty -: the one beside it by name, <its
+	folder>\\fx\\detonation, else \\fx\\transition - h3_effects.inc made it
+	too; also played as a bubble shield collapses. Round 14) */
+	if (!kind->explosion_name[0] && h3_cache_tag_name(cache, deployed))
+	{
+		char path[160], *slash;
+		long end;
+
+		snprintf(path, sizeof(path), "%s", h3_cache_tag_name(cache, deployed));
+		slash = strrchr(path, '\\');
+		if (slash && (size_t)(slash - path) + 20 < sizeof(path))
+		{
+			snprintf(slash, sizeof(path) - (size_t)(slash - path), "\\fx\\detonation");
+			end = h3_cache_find_tag(cache, 'effe', path);
+			if (end == NONE)
+			{
+				snprintf(slash, sizeof(path) - (size_t)(slash - path), "\\fx\\transition");
+				end = h3_cache_find_tag(cache, 'effe', path);
+			}
+			if (end != NONE)
+				snprintf(kind->explosion_name, sizeof(kind->explosion_name), "h3\\%s", path);
+		}
 	}
 }
 
@@ -573,6 +613,8 @@ void h3_equipment_clear(void)
 
 	memset(&h3e, 0, sizeof(h3e));
 	h3e.serial = serial;
+	/* (round 14: the spike's and firebomb's detonations, h3_grenades.c) */
+	h3_grenades_clear();
 	h3e.base_damage_tag = NONE;
 	for (i = 0; i < H3E_MAXIMUM_PLAYERS; i++)
 		h3e.carried[i] = NONE, h3e.carried_unit[i] = NONE;
@@ -643,7 +685,7 @@ short h3_equipment_gather(
 	}
 	if (h3_cache_block(cache, d.address + H3E_EQIP_TREE, 4, &count, &elements) && count > 0)
 		kind->tree = TRUE;
-	h3e_effects_read(cache, &d, kind);
+	h3e_effects_read(cache, &d, deployed, kind);
 	h3e_physics_read(cache, h3_cache_reference(cache, d.address + H3E_EQIP_MODEL), kind);
 	if (kind->flags & H3E_FLAG_PROTECTS_FROM_AOE)
 		h3e_bubble_read(cache, h3_cache_reference(cache, d.address + H3E_EQIP_MODEL), kind);
@@ -953,6 +995,24 @@ static void h3e_effects_stop(struct h3e_deployed *d)
 			effect_stop(d->effects[e], FALSE);
 		d->effects[e] = NONE;
 	}
+}
+
+/* its end's effect (its explosion's, or the one beside it by name: the
+trip mine's and drainer's detonation, the bubble's collapse) played where it
+is, facing its up - once */
+static void h3e_end_effect(struct h3e_deployed *d, struct object_datum const *object)
+{
+	struct h3e_kind const *kind = &h3e.kinds[d->kind];
+	char const *markers[1] = { "" };
+	real_point3d at = object->object.position;
+	real_vector3d up = object->object.up;
+
+	if (d->ended || kind->explosion_tag == NONE)
+		return;
+	d->ended = TRUE;
+	effect_new_unattached_from_markers(kind->explosion_tag, NONE, NULL, 1, markers, &at, &up, 1.0f, 1.0f, NULL, NULL, FALSE);
+	if (h3e_log())
+		platform_log("h3 equipment: %s: its end effect %s at %.2f %.2f %.2f", kind->name, kind->explosion_name, at.x, at.y, at.z);
 }
 
 static void h3e_deployed_delete(struct h3e_deployed *d)
@@ -1449,11 +1509,12 @@ static void h3e_effects(struct h3e_deployed *d, struct object_datum *object)
 	if (kind->mine)
 	{
 		d->trigger_ticks = moving_near ? (short)(d->trigger_ticks + 1) : 0;
-		set_off = (float)d->trigger_ticks / (float)TICKS_PER_SECOND >= kind->trigger_time;
+		set_off = (float)d->trigger_ticks / (float)TICKS_PER_SECOND >= kind->trigger_time || (d->forced && seconds >= kind->arm_time);
 		if (set_off && !d->exploded)
 		{
 			d->exploded = TRUE;
 			platform_log("h3 equipment: %s set off at tick %ld (%.1f s)", kind->name, (long)game_time_get(), seconds);
+			h3e_end_effect(d, object);
 			h3e_explode(&kind->explosion, at, d->owner_unit_index, d->object_index);
 			h3e_deployed_delete(d);
 		}
@@ -1489,20 +1550,18 @@ static void h3e_deployed_update(void)
 			continue;
 		/* its explosion at the self destruct time; gone when its duration is up */
 		if (!d->effects_stopped && kind->self_destruct > 0.0f && seconds >= kind->self_destruct)
+		{
 			h3e_effects_stop(d);
+			/* (one that does not explode - the bubble shield -: its end's effect as it shuts down) */
+			if (!kind->explosion.valid)
+				h3e_end_effect(d, object);
+		}
 		h3e_effects_update(d);
 		if (kind->explosion.valid && kind->self_destruct > 0.0f && seconds >= kind->self_destruct && !d->exploded)
 		{
 			d->exploded = TRUE;
 			platform_log("h3 equipment: %s explodes at tick %ld (%.1f s)", kind->name, (long)game_time_get(), seconds);
-			if (kind->explosion_tag != NONE)
-			{
-				char const *markers[1] = { "" };
-				real_point3d at = object->object.position;
-				real_vector3d up = { 0.0f, 0.0f, 1.0f };
-
-				effect_new_unattached_from_markers(kind->explosion_tag, NONE, NULL, 1, markers, &at, &up, 1.0f, 1.0f, NULL, NULL, FALSE);
-			}
+			h3e_end_effect(d, object);
 			h3e_explode(&kind->explosion, &object->object.position, d->owner_unit_index, d->object_index);
 			h3e_deployed_delete(d);
 			continue;
@@ -1523,6 +1582,8 @@ void h3_equipment_update(void)
 	static long seen_serial = NONE;
 	static long seen_scenario = NONE;
 
+	/* (round 14: the spike's and firebomb's detonations) */
+	h3_grenades_update();
 	if (!h3e.any || !h3_level_direct_loaded())
 		return;
 	/* (a level begun again - a death in the campaign, a new round -: the
@@ -1794,6 +1855,28 @@ boolean h3_equipment_test_command(
 			h3e.want_deploy[player] = TRUE;
 		platform_log("test command: equip deploy: player %d (carries %s)", player,
 			player >= 0 && player < H3E_MAXIMUM_PLAYERS && h3e.carried[player] != NONE ? h3e.kinds[h3e.carried[player]].pickup_name : "nothing");
+	}
+	/* "@equip throw <spike|firebomb> [speed]": a Halo 3 grenade thrown by the first local player (h3_grenades.c) */
+	else if (sscanf(command, "@equip throw %63s", name) == 1)
+	{
+		long player_index = local_player_get_player_index(0);
+		struct player_datum *p = player_index != NONE ? player_try_and_get(player_index) : NULL;
+		float speed = 10.0f;
+
+		sscanf(command, "@equip throw %*s %f", &speed);
+		if (!p || p->unit_index == NONE || !h3_grenades_test_throw(p->unit_index, name, speed))
+			platform_log("test command: equip throw: no %s thrown", name);
+	}
+	/* "@equip setoff": every deployed mine set off (once armed) as if someone moved by it */
+	else if (!strcmp(command, "@equip setoff"))
+	{
+		int i;
+
+		for (i = 0; i < H3E_MAXIMUM_DEPLOYED; i++)
+		{
+			if (h3e.deployed[i].kind != NONE && h3e.kinds[h3e.deployed[i].kind].mine)
+				h3e.deployed[i].forced = TRUE;
+		}
 	}
 	/* "@equip drop name [distance]": the deployed object itself in front of the first local player (the tag test's drop) */
 	else if (sscanf(command, "@equip drop %63s", name) == 1)
