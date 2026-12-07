@@ -175,6 +175,14 @@ void h3_frame_visr_set(int on)
 
 static int frame_brightness = 2;
 
+static unsigned long frame_scene_generation = 0xFFFFFFFFUL;
+static boolean frame_scene_lit;
+
+boolean h3_frame_scene_lit(void)
+{
+	return frame_scene_lit && frame_scene_generation == halo_map_generation;
+}
+
 void h3_frame_brightness_set(int level)
 {
 	frame_brightness = level < 0 ? 0 : level > 4 ? 4 : level;
@@ -216,6 +224,17 @@ void h3_frame_render(void)
 	}
 	on = level && h3_frame_enabled() && f->valid && h3_level_direct_loaded();
 	halo_h3_frame_float(on);
+	/* (HALO_H3_FRAME_LOG=1: why a frame is or is not passed, when that changes) */
+	if (getenv("HALO_H3_FRAME_LOG"))
+	{
+		static int was = -1;
+		int now = (on ? 1 : 0) | (rasterizer_distortion_available() ? 2 : 0) | (main_get_window_count() > 1 ? 4 : 0) | (render.frustum.projection_valid ? 8 : 0) |
+			(level ? 16 : 0) | (f->valid ? 32 : 0) | (h3_level_direct_loaded() ? 64 : 0);
+
+		if (now != was)
+			platform_log("h3 frame: state %d (1 on, 2 the frame's copy there, 4 more windows, 8 a projection, 16 a Halo 3 level, 32 its values, 64 loaded) at %.2f s", now, frame_seconds());
+		was = now;
+	}
 	if (!on)
 		return;
 	/* (one window into the frame: not a mirror, nor split screens yet) */
@@ -405,6 +424,23 @@ void h3_frame_render(void)
 	memcpy(parameters.visr, visr_on, sizeof(parameters.visr));
 	memcpy(parameters.visr_color, visr_color, sizeof(parameters.visr_color));
 	halo_h3_frame_pass(&parameters, measured);
+	/* (round 9: whether the level's scene has been in the frame - the meter read light: a level's first
+	frames are drawn before its scene is, black; the front end waits for it with its interface) */
+	if (frame_scene_generation != halo_map_generation)
+	{
+		frame_scene_generation = halo_map_generation;
+		frame_scene_lit = FALSE;
+	}
+	if (measured[0] > -12.0f)
+		frame_scene_lit = TRUE;
+	if (getenv("HALO_H3_FRAME_LOG"))
+	{
+		static int count;
+
+		if (count < 400 && count++ % 20 == 0)
+			platform_log("h3 frame: pass %d at %.2f s: metered %.2f %.2f, stops %.2f, effect %.0f, camera %.1f %.1f %.1f, cluster %ld", count, frame_seconds(), measured[0], measured[1],
+				frame_state.stops, parameters.screen_effect[0], render.camera.position.x, render.camera.position.y, render.camera.position.z, (long)render.cluster_index);
+	}
 
 	/* the exposure for the next frame: the meter's reading (anti-bloom:
 	the log of the mean instead of the mean log) as the scene's own - less

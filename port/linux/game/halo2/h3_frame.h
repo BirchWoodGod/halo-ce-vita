@@ -106,6 +106,8 @@ void h3_frame_screen_effect_set(float const *values);
 /* (the display settings' SCREEN BRIGHTNESS, h3_menu.c: 0 lowest .. 4 highest, 2 normal - the finished
 frame's encoded picture to a power) */
 void h3_frame_brightness_set(int level);
+/* (round 9: whether this level's scene has been in the frame yet - the pass's meter has read light) */
+boolean h3_frame_scene_lit(void);
 
 struct h3_frame_level *h3_frame_level(void);
 

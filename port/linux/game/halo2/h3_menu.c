@@ -6070,6 +6070,10 @@ void h3_menu_update(void)
 	if (!h3_menu_scene())
 	{
 		h3_frame_screen_effect_set(NULL);
+		/* (round 9: a level started without the menu - HALO_H3_START_MISSION, a map asked for -: the saved
+		settings read and set in the game all the same - brightness, subtitles, crouch; before, the defaults) */
+		if (!h3p.read && global_scenario_index != NONE)
+			profile_read();
 		return;
 	}
 	h3m_load();
@@ -6254,6 +6258,25 @@ int h3_menu_draw(void)
 	height = (float)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
 	if (width < 16.0f || height < 16.0f)
 		return FALSE;
+	/* (round 9: the interface waits for the scene. The level's first frames are drawn before its scene
+	is - the frame pass's meter reads no light -, and the interface stood over black for them: now
+	nothing is drawn till the scene is in the frame (h3_frame_scene_lit), a second and a half at the
+	most; without the frame pass, at once. HALO_H3_MENU_WAIT=0: as before) */
+	{
+		extern unsigned long halo_map_generation;
+		static unsigned long generation = 0xFFFFFFFFUL, since;
+
+		if (generation != halo_map_generation)
+		{
+			generation = halo_map_generation;
+			since = system_milliseconds();
+		}
+		if (h3_frame_enabled() && !h3_frame_scene_lit() && system_milliseconds() - since < 1500 &&
+			!(getenv("HALO_H3_MENU_WAIT") && !atoi(getenv("HALO_H3_MENU_WAIT"))))
+		{
+			return TRUE;
+		}
+	}
 	h3m_scale = width / (float)H3M_FRAME_WIDTH < height / (float)H3M_FRAME_HEIGHT ? width / (float)H3M_FRAME_WIDTH : height / (float)H3M_FRAME_HEIGHT;
 	h3m_left = 0.5f * (width - h3m_scale * (float)H3M_FRAME_WIDTH);
 	h3m_top = 0.5f * (height - h3m_scale * (float)H3M_FRAME_HEIGHT);
