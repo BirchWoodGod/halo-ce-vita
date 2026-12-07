@@ -577,6 +577,10 @@ struct atmosphere
 
 enum { SKY_DOME_SIDE = 256 };
 
+/* (round 11: the main menu's light on a surface facing down - the storm's rings' underside; see their shader and the
+fake lightmap's bake, which checks it) */
+static float const menu_light_down[3] = { 0.120f, 0.098f, 0.049f };
+
 struct build
 {
 	struct h3_cache *cache;
@@ -638,6 +642,7 @@ struct build
 	boolean menu_level;          /* the main menu's level (levels\ui\mainmenu\mainmenu): its own sky rules, menu_rule */
 	double fake_light_sum[3];    /* (a fake lightmap's: its texels' light summed, lightprobe_bake - the main menu's one light) */
 	long fake_light_count;
+	double fake_light_up[3], fake_light_down[3];   /* (the same on a surface facing up / down) */
 	float sky_exposure;          /* (h3/light-1) the exposure the sky's maps are made at: the frame pass's own for the sky's pixels; 0 the level's */
 	float self_illum_scale;      /* (the camera fx's self-illumination scale, 0xD8; 0 not read) */
 	boolean exposure_known;
@@ -4748,6 +4753,19 @@ flash_done:
 					tint[k] = additive_drawn(build, tint[k] * env_float("HALO_H3_EARTH_CORE_LIGHT", 0.12f));
 			/* (the storm's rings and wall: times HALO_H3_MENU_STORM_LIGHT, as round 8's one-map rings were -
 			a STAND-IN by the captures) */
+			/* (round 11: the rings are seen from UNDER - the menu's camera is 520 units below them - and what the
+			menu's light leaves on a surface facing down is 0.120 0.098 0.049 (the fake lightmap's harmonics at that
+			normal; logged at the bake as "facing ... down", which comes after the shaders: the numbers are written
+			here and checked there). The rings took the whole light before, 0.83 0.70 0.55: five times brighter
+			against the sky than MobyGames' capture, where they are the dark arcs (16 25 50) round a paler eye.
+			HALO_H3_MENU_STORM_UNDER=0: the whole light. The lid (storm_thickness) keeps the whole light: it is
+			the eye's own light seen through the hole - a STAND-IN) */
+			if (menu_storm_layers(build) && !strncmp(name, "storm_", 6) && strcmp(name, "storm_thickness") &&
+				env_float("HALO_H3_MENU_STORM_UNDER", 1.0f) != 0.0f)
+			{
+				for (k = 0; k < 3; k++)
+					tint[k] *= menu_light_down[k] / light[k];
+			}
 			if (menu_storm_layers(build) && !strncmp(name, "storm_", 6) && env_float("HALO_H3_MENU_STORM_LIGHT", 0.25f) > 0.0f)
 				for (k = 0; k < 3; k++)
 					tint[k] *= env_float(!strcmp(name, "storm_thickness") ? "HALO_H3_MENU_STORM_WALL_LIGHT" : "HALO_H3_MENU_STORM_LIGHT",
@@ -6018,12 +6036,26 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 					long x = bx * 4 + (t & 3), y = by * 4 + (t >> 2);
 					float const *normal = build->lightprobe_normals ? build->lightprobe_normals + 3 * (y * LIGHTPROBE_KEPT + x) : NULL;
 					float texel_sh[4][3], own[3], *light = lights ? lights + 3 * (y * LIGHTPROBE_KEPT + x) : own;
+					static float const level_normal[3] = { 0.0f, 0.0f, 1.0f };
+					float const *lit_normal = normal;
 					int k;
+
+					/* (round 11, the main menu's ground: a fake lightmap's texels have no surface under them here (no
+					normal), and a texel without one took its light as if it faced the light itself - 0.83 0.70 0.55,
+					the most there is. The menu's light comes in low: a level surface holds 0.39 0.35 0.32 of it, half
+					- and the ground stood twice as bright against the sky as MobyGames' capture has it (29 41 77
+					against 19 28 55). Such a texel is level ground now. Slopes are not told apart.
+					HALO_H3_MENU_GROUND_NORMAL=0: as before) */
+					if (h3_lightprobe_small_side && build->menu_level && (!normal || (normal[0] == 0.0f && normal[1] == 0.0f && normal[2] == 0.0f)) &&
+						env_float("HALO_H3_MENU_GROUND_NORMAL", 1.0f) != 0.0f)
+					{
+						lit_normal = level_normal;
+					}
 
 					for (c = 0; c < 4; c++)
 						for (k = 0; k < 3; k++)
 							texel_sh[c][k] = sh[c][t][k];
-					ravi_light(texel_sh, intensity[t], normal, light);
+					ravi_light(texel_sh, intensity[t], lit_normal, light);
 					if (round == 1)
 					{
 						unsigned char *o = build->atlases[p->atlas].rgb + 3 * ((p->y + y) * LIGHTMAP_ATLAS + p->x + x);
@@ -6038,9 +6070,20 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 							texel_sh[0][0], texel_sh[0][1], texel_sh[0][2], -texel_sh[3][1], -texel_sh[1][1], texel_sh[2][1]);
 					if (round == 0 && h3_lightprobe_small_side)
 					{
+						static float const up[3] = { 0.0f, 0.0f, 1.0f }, down[3] = { 0.0f, 0.0f, -1.0f };
+						float faced[3];
+
 						for (k = 0; k < 3; k++)
 							build->fake_light_sum[k] += light[k];
 						build->fake_light_count++;
+						/* (round 11: the same light on a level surface facing up, and on one facing down - the
+						underside of the storm's rings) */
+						ravi_light(texel_sh, intensity[t], up, faced);
+						for (k = 0; k < 3; k++)
+							build->fake_light_up[k] += faced[k];
+						ravi_light(texel_sh, intensity[t], down, faced);
+						for (k = 0; k < 3; k++)
+							build->fake_light_down[k] += faced[k];
 					}
 					/* (the median of the texels of a surface: the exposure's) */
 					if (light_stats && normal && (normal[0] != 0.0f || normal[1] != 0.0f || normal[2] != 0.0f))
@@ -6052,6 +6095,16 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 			platform_log("h3 level: lighting: the fake lightmap's light %.3f %.3f %.3f (%ld texels)",
 				build->fake_light_sum[0] / build->fake_light_count, build->fake_light_sum[1] / build->fake_light_count,
 				build->fake_light_sum[2] / build->fake_light_count, build->fake_light_count);
+		if (round == 0 && build->fake_light_count && build->menu_level &&
+			fabs(build->fake_light_down[1] / build->fake_light_count - menu_light_down[1]) > 0.01)
+		{
+			platform_log("h3 level: lighting: the menu's light facing down is not the storm's rings' (%.3f): see menu_light_down", menu_light_down[1]);
+		}
+		if (round == 0 && build->fake_light_count)
+			platform_log("h3 level: lighting: the fake lightmap's light on a surface facing up %.3f %.3f %.3f, down %.3f %.3f %.3f",
+				build->fake_light_up[0] / build->fake_light_count, build->fake_light_up[1] / build->fake_light_count,
+				build->fake_light_up[2] / build->fake_light_count, build->fake_light_down[0] / build->fake_light_count,
+				build->fake_light_down[1] / build->fake_light_count, build->fake_light_down[2] / build->fake_light_count);
 		if (round == 0 && light_stats && stats_count)
 		{
 			qsort(light_stats, (size_t)stats_count, sizeof(float), float_compare);
@@ -11856,6 +11909,30 @@ H3_ALIGN static void bitmap_generated_write(struct build *build, struct bitmap *
 	}
 	if (b->generated_kind == 7 || b->generated_kind == 8)
 	{
+		/* (round 11, the appearance card's surroundings: where the characters are lit per pixel, the lobby's light
+		cube - the old model shader's stand-in for the lobby's light - is not looked up at all, and the pass
+		mirrored the sky's two colours. Halo 3 mirrors the level's cube map; the main menu's scenario has none of
+		its own (no cube map bitmap in the map but the Ark's props'), which leaves the engine's default,
+		shaders\default_bitmaps\bitmaps\default_dynamic_cube_map (64 x 64, A8R8G8B8, in every map): written in
+		the light cube's place, read by the same reader as the water's environment map, and looked up by
+		h3_menu_characters.c's program - the card's only. That the 360 uses the default here is INFERRED from
+		the scenario having no other. NOT ON YET (HALO_H3_MENU_LEVEL_CUBE=1 turns it on): the reader takes this cube
+		(DXT5, six levels of mip maps, on the 360) for mostly black with coloured 4 x 4 blocks - its faces' place in
+		the 360's layout of a cube with mip maps is not worked out; the water's cubes it reads have none) */
+		if (build->menu_level && menu_pixel_light() && env_float("HALO_H3_MENU_LEVEL_CUBE", 0.0f) != 0.0f)
+		{
+			long cube = h3_cache_find_tag(build->cache, 'bitm', "shaders\\default_bitmaps\\bitmaps\\default_dynamic_cube_map");
+			unsigned char image[0x30];
+
+			if (cube != NONE && bitmap_image_header(build, cube, image) && water_cube_readable(image))
+			{
+				b->h3_tag = cube;
+				bitmap_water_cube_write(build, b);
+				platform_log("h3 level: %s: the level's cube map (the default dynamic cube map, %d x %d)", b->path, (int)read16(image + 4), (int)read16(image + 6));
+				return;
+			}
+			platform_log("h3 level: %s: no default dynamic cube map read: the lobby's light cube", b->path);
+		}
 		bitmap_light_cube_write(build, b);
 		return;
 	}

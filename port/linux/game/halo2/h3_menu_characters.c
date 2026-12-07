@@ -1066,7 +1066,15 @@ static char const character_fragment_source[] =
 	"	vec3 fresnel = f0 + (f90 - f0) * pow(1.0 - nv, 5.0);\n"
 	/* (a mirror - its environment's share past 1.2, the visors -: its environment is the level's cube on a 360;
 	here the sky's two colours, times a gain: a STAND-IN) */
-	"	if (share > 1.2)\n"
+	/* (round 11, h2u[20]: the level's cube map in tex3 (h3_level.c writes the default dynamic cube map there) -
+	x on, y its light's scale, z debug; its colours squared as this pass's other maps are) */
+	"	if (h2u[20].x > 0.5)\n"
+	"	{\n"
+	"		vec4 e = texture(tex3, h2u[20].w > 0.5 ? mirrored.xzy : mirrored);\n"
+	"		sky = e.rgb * e.rgb * h2u[20].y * mix(1.0, kept, 0.7);\n"
+	"		if (h2u[20].z > 0.5) { vec4 d = texture(tex3, h2u[20].w > 0.5 ? n.xzy : n); fragment_color = vec4(h2u[20].z > 1.5 ? d.aaa : d.rgb, 1.0); return; }\n"
+	"	}\n"
+	"	else if (share > 1.2)\n"
 	"		sky *= h2u[19].x;\n"
 	"	vec3 light = albedo * diffuse * diffuse_share + specular * coefficient * h2u[12].w + sky * fresnel * share * h2u[11].w;\n"
 	"	float dbg = h2u[1].x;\n"
@@ -1767,6 +1775,12 @@ void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long s
 		exposure = pixel_setting("HALO_H3_MENU_CARD_EXPOSURE", 0.85f);
 		u[0][3] = exposure;
 		u[18][0] = pixel_setting("HALO_H3_MENU_CARD_VISOR", 5.0f);
+		/* (round 11: the card mirrors the level's cube map - h3_level.c's HALO_H3_MENU_LEVEL_CUBE, off until the cube is read right; its light's
+		scale HALO_H3_MENU_CARD_CUBE; _CUBE_DEBUG 1 the cube by the surface's normal, 2 its alpha) */
+		u[19][0] = pixel_setting("HALO_H3_MENU_LEVEL_CUBE", 0.0f) != 0.0f ? 1.0f : 0.0f;
+		u[19][1] = pixel_setting("HALO_H3_MENU_CARD_CUBE", 1.0f);
+		u[19][2] = pixel_setting("HALO_H3_MENU_CARD_CUBE_DEBUG", 0.0f);
+		u[19][3] = pixel_setting("HALO_H3_MENU_CARD_CUBE_AXES", 0.0f);
 		pixel_spheres(u, &camera.position, character, pixel_setting("HALO_H3_MENU_CARD_SHADE", 0.8f), pixel_setting("HALO_H3_MENU_CARD_SHADOW", 0.6f));
 	}
 	pixel_object_draw(object_index, u, TRUE);
