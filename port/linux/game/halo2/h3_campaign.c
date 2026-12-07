@@ -448,6 +448,7 @@ struct h3s_squad
 	a finished squad's encounter; NULL not one) */
 	struct h3s_spare { short team, count; float positions[24][4]; short variants[24]; } *spare;
 	boolean retired;        /* (its encounter given to a spare: not placed again) */
+	long placed_clock;      /* (round 5) the tick it was last placed */
 	char riding_seat[24];
 };
 
@@ -553,7 +554,7 @@ static struct
 	long volume_count;
 	struct h3s_squad *squads;
 	long squad_count;
-	long spare_count, spares_placed;  /* (round 4: squads past the encounters' limit kept, placed in a finished squad's encounter) */
+	long spare_count, spares_placed, encounters_lent;  /* (round 4: squads past the encounters' limit kept, placed in a finished squad's encounter) */
 	short group_parent[H3S_MAXIMUM_GROUPS];
 	long group_count;
 	struct h3s_step *steps;
@@ -3170,6 +3171,7 @@ static void parts_deferred_place(void)
 		ai_scripting_place((long)s->encounter);
 		s->placed = TRUE;
 		s->created = TRUE;
+		s->placed_clock = h3s.clock;
 		s->deferred = FALSE;
 		s->spawned = ai_scripting_living_count((long)s->encounter);
 		h3s.placed_total += s->spawned;
@@ -3200,8 +3202,11 @@ static boolean spare_encounter(long squad, char const *who)
 		struct encounter_definition *e;
 		long room;
 
+		/* (round 5: finished - its actors came and are gone, or it has been
+		placed for 30 s and none is there: one placed this tick whose actors
+		are still to come is not) */
 		if (i == squad || q->encounter == NONE || q->encounter >= scenario->ai_encounters.count || !q->created || q->riding ||
-			q->deferred || squad_living(i) > 0)
+			q->deferred || squad_living(i) > 0 || (q->spawned <= 0 && h3s.clock - q->placed_clock < 30 * 30))
 			continue;
 		e = TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, q->encounter, struct encounter_definition);
 		if (e->squads.count < 1)
@@ -3210,6 +3215,69 @@ static boolean spare_encounter(long squad, char const *who)
 		/* (the roomiest, enough for all of it best) */
 		if (room > best_room && best_room < s->spare->count)
 			best = i, best_room = room;
+	}
+	/* (round 5: none finished - an encounter lent by a squad not in play:
+	made, never placed nor wanted by the scripts yet, aboard nothing, no
+	vehicles of its own, its places kept (h3_campaign_squad_places) - one
+	whose places are on a structure BSP not loaded first, else the farthest
+	from the player, roomy enough for the spare first. It becomes a spare
+	itself and takes an encounter back the same way when the scripts place
+	it: the level's sections share the encounters. HALO_H3_LEND_ENCOUNTERS=0:
+	none lent) */
+	if ((best == NONE || best_room < 1) && !(getenv("HALO_H3_LEND_ENCOUNTERS") && !atoi(getenv("HALO_H3_LEND_ENCOUNTERS"))))
+	{
+		real_point3d here;
+		boolean have_here = player_position(&here);
+		long installed = h3_level_parts_on() ? h3_level_parts_installed() : NONE;
+		float best_score = -1.0f;
+
+		for (i = 0; i < h3s.squad_count; i++)
+		{
+			struct h3s_squad const *q = &h3s.squads[i];
+			struct encounter_definition *e;
+			struct squad_definition *d;
+			struct actor_starting_location *l;
+			long room, bsp;
+			float score, dx, dy, dz;
+
+			if (i == squad || q->encounter == NONE || q->encounter >= scenario->ai_encounters.count || !q->spare || q->wanted ||
+				q->created || q->placed || q->deferred || q->riding || q->vehicles || vehicles_living(i) > 0)
+				continue;
+			{
+				long v;
+				boolean crew = FALSE;
+
+				for (v = 0; v < h3sv.location_count && !crew; v++)
+					crew = h3sv.locations[v].squad == i;
+				if (crew)
+					continue;
+			}
+			e = TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, q->encounter, struct encounter_definition);
+			if (e->squads.count < 1)
+				continue;
+			d = TAG_BLOCK_GET_ELEMENT(&e->squads, 0, struct squad_definition);
+			room = d->starting_locations.count;
+			if (room < 1)
+				continue;
+			l = TAG_BLOCK_GET_ELEMENT(&d->starting_locations, 0, struct actor_starting_location);
+			dx = have_here ? l->position.x - here.x : 0.0f;
+			dy = have_here ? l->position.y - here.y : 0.0f;
+			dz = have_here ? l->position.z - here.z : 0.0f;
+			score = sqrtf(dx * dx + dy * dy + dz * dz);
+			bsp = squad_bsp(q);
+			if (installed != NONE && bsp != NONE && bsp != installed)
+				score += 100000.0f;
+			if (room >= s->spare->count)
+				score += 1000000.0f;
+			if (score > best_score)
+				best = i, best_room = room, best_score = score;
+		}
+		if (best != NONE && best_room > 0)
+		{
+			h3s.encounters_lent++;
+			run_event("place", "%s: %s borrows %s's encounter %d (%s not in play)", who, s->name, h3s.squads[best].name,
+				(int)h3s.squads[best].encounter, h3s.squads[best].name);
+		}
 	}
 	if (best == NONE || best_room < 1)
 	{
@@ -3289,6 +3357,7 @@ static void ai_act(short kind, unsigned long value, char const *script_name)
 			ai_scripting_place((long)s->encounter);
 			s->placed = TRUE;
 			s->created = TRUE;
+			s->placed_clock = h3s.clock;
 			h3s.progress++;
 			s->spawned = ai_scripting_living_count((long)s->encounter);
 			h3s.placed_total += s->spawned;
@@ -3889,6 +3958,7 @@ static void arrival_place(void)
 			ai_scripting_place((long)s->encounter);
 			s->placed = TRUE;
 			s->created = TRUE;
+			s->placed_clock = h3s.clock;
 			s->spawned = ai_scripting_living_count((long)s->encounter);
 			run_event("place", "%s (placed before) is in this BSP: %d", s->name, (int)s->spawned);
 			if (s->objective != s->first_objective)
@@ -4697,6 +4767,31 @@ void h3_campaign_spare_squad(
 	h3s.spare_count++;
 }
 
+void h3_campaign_squad_places(
+	long h3_squad,
+	short team,
+	long count,
+	float const (*positions)[4],
+	short const *variants)
+{
+	struct h3s_spare *spare;
+	long k;
+
+	if (!h3s.gathered || h3_squad < 0 || h3_squad >= h3s.squad_count || count < 1)
+		return;
+	free(h3s.squads[h3_squad].spare);
+	spare = h3s.squads[h3_squad].spare = calloc(1, sizeof(*spare));
+	if (!spare)
+		return;
+	spare->team = team;
+	spare->count = (short)(count > 24 ? 24 : count);
+	for (k = 0; k < spare->count; k++)
+	{
+		memcpy(spare->positions[k], positions[k], sizeof(spare->positions[k]));
+		spare->variants[k] = variants[k];
+	}
+}
+
 boolean h3_level_parts_on(void);
 int h3_level_part_request(long bsp);
 long h3_level_part_scenario_index(long bsp);
@@ -5268,8 +5363,8 @@ static void run_summary_lines(char const *reason)
 		h3r.moves, h3r.fights, h3r.kills, h3r.squad_kills, h3r.zone_assists, h3r.forced, h3r.forced_unknown, h3r.rescues, h3s.waits_passed, h3s.waits_timed_out,
 		h3s.unknown_waits, running, waiting);
 	run_event("summary", "round 4: parameters bound %ld (unbound %ld); vehicles: crews seated %ld, Phantom bolts %ld, vignettes flown %ld; "
-		"spare squads %ld, placed in finished squads' encounters %ld", h3s_parameters_bound, h3s_parameters_unbound, h3sv.crews_seated,
-		h3sv.bolts_fired, h3sv.vignettes, h3s.spare_count, h3s.spares_placed);
+		"spare squads %ld, placed in other squads' encounters %ld (%ld lent by squads not in play)", h3s_parameters_bound, h3s_parameters_unbound, h3sv.crews_seated,
+		h3sv.bolts_fired, h3sv.vignettes, h3s.spare_count, h3s.spares_placed, h3s.encounters_lent);
 	for (i = 0; i < H3S_MAXIMUM_UNKNOWN_NAMES && h3s.unknown_names[i].name[0]; i++)
 	{
 		length += snprintf(line + length, sizeof(line) - (size_t)length, " %s:%ld", h3s.unknown_names[i].name, h3s.unknown_names[i].count);

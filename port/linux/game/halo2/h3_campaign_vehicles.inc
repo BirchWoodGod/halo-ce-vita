@@ -879,6 +879,7 @@ static void vehicle_unload(long vehicle, char const *seat, char const *who)
 			ai_scripting_place((long)s->encounter);
 			s->placed = TRUE;
 			s->created = TRUE;
+			s->placed_clock = h3s.clock;
 			s->spawned = ai_scripting_living_count((long)s->encounter);
 		}
 		/* (its actors on the ground under the dropship, in a ring) */

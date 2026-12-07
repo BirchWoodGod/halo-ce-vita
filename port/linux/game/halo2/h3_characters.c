@@ -1591,6 +1591,22 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 			h3c.spares++;
 			continue;
 		}
+		/* (round 5: a made squad's places kept too - its encounter lent while
+		it is not in play: h3_campaign_squad_places. HALO_H3_LEND_ENCOUNTERS=0: not) */
+		if (squad_count > H3C_MAXIMUM_SQUADS && !(getenv("HALO_H3_LEND_ENCOUNTERS") && !atoi(getenv("HALO_H3_LEND_ENCOUNTERS"))))
+		{
+			float positions[H3C_MAXIMUM_LOCATIONS][4];
+			short variants[H3C_MAXIMUM_LOCATIONS];
+			long n;
+
+			for (n = 0; n < s->location_count; n++)
+			{
+				memcpy(positions[n], s->locations[n].position, 12);
+				positions[n][3] = s->locations[n].facing;
+				variants[n] = s->locations[n].variant;
+			}
+			h3_campaign_squad_places(s->h3_index, s->team != NONE ? s->team : H3C_TEAM_COVENANT, s->location_count, positions, variants);
+		}
 		h3c.squad_count++;
 	}
 	/* (a test knob, HALO_H3_AI_ALL_VARIANTS=1 or a model's name: every variant of each model (or that one)
