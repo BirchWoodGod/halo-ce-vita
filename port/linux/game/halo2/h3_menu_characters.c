@@ -194,6 +194,8 @@ static void blend_places(float const *a, float const *b, float t, float *out)
 		out[k] *= length;
 }
 
+static void pixel_objects_forget(void);
+
 void h3_menu_characters_reset(void)
 {
 	long c, p;
@@ -215,6 +217,8 @@ void h3_menu_characters_reset(void)
 		free(character->now_posed);
 	}
 	memset(&globals, 0, sizeof(globals));
+	/* (a level is being made: the objects kept from the object pass are another level's) */
+	pixel_objects_forget();
 }
 
 long h3_menu_character_new(char const *name, long model, float scale, long node_count, long frame_count, float const *skins, float const *posed)
@@ -783,9 +787,17 @@ custom games lobby capture and its armour card captures.
 
 HALO_H3_MENU_PIXEL_LIGHT=0 round 7's characters. HALO_H3_MENU_PIXEL_DEBUG=n a value drawn (1 the
 normal, 2 the bumped normal, 3 the albedo, 4 the change colour map, 5 the material's values).
-HALO_H3_MENU_PL_KEY / _KEY_CAMPAIGN / _SKY / _FILL / _AMBIENT / _SPECULAR / _ENV / _BUMP /
-_EXPOSURE / _FRESNEL: the stand-in strengths. HALO_H3_MENU_CARD=0 no card character;
-HALO_H3_MENU_CARD_CAMERA="yaw pitch distance fov height": the card's camera about its character. */
+HALO_H3_MENU_PL_KEY (0.9) / _KEY_CAMPAIGN (0.9) / _SKY (0.55) / _FILL (0.7) / _AMBIENT (0.3) /
+_SPECULAR (0.5) / _ENV (1) / _VISOR (1) / _EXPOSURE (0.85): the lobbies' stand-in strengths;
+HALO_H3_MENU_PL_BUMP (1) the bump maps' strength, _BUMP_GREEN (1; -1 the green channel turned
+over), _FRESNEL (1) times the materials' fresnel colour, _FLIP (0) the view's rays turned over.
+HALO_H3_MENU_LIGHT_CONE (22) / _CONE_END (40): the lobby light's cone, degrees from its axis.
+HALO_H3_MENU_PL_LOG=1: each character's light. HALO_H3_MENU_CARD=0 no card character;
+HALO_H3_MENU_CARD_CAMERA / _CAMERA_ELITE="yaw pitch distance fov height": the card's camera about
+its character (degrees round from its front and above, world units, the view's degrees, world
+units above its middle); HALO_H3_MENU_CARD_KEY (2.2) / _FILL (0.3) / _RIM (1.2) / _AMBIENT (0.09) /
+_ENV (2) / _SPECULAR (1) / _VISOR (5) / _EXPOSURE (0.85) / _FIELD (0.45: the backdrop's light
+corner, the primary colour this far to white): the card's stand-ins; HALO_H3_MENU_CARD_LOG=1. */
 #include <xtl.h>
 #include "render/render.h"
 #include "render/render_cameras.h"
@@ -798,6 +810,7 @@ HALO_H3_MENU_CARD_CAMERA="yaw pitch distance fov height": the card's camera abou
 #include "objects/object_definitions.h"
 
 extern void (*halo_custom_fragment_program)(const char *source, const float *uniforms, int vec4_count);
+boolean h3_menu_scene(void);
 void rasterizer_set_frustum_z(real z_near, real z_far);
 void rasterizer_set_depth_range(real minimum, real maximum);
 
@@ -943,6 +956,12 @@ front end's, by lobby) remembered */
 enum { MAXIMUM_PIXEL_OBJECTS = 16 };
 static struct { long object; long character; boolean visible, held; } pixel_objects[MAXIMUM_PIXEL_OBJECTS];
 static long pixel_object_count;
+
+static void pixel_objects_forget(void)
+{
+	pixel_object_count = 0;
+	card_species = NONE;
+}
 
 static void pixel_objects_update(void)
 {
@@ -1192,7 +1211,7 @@ void h3_menu_characters_draw(void)
 	long i;
 	boolean begun = FALSE;
 
-	if (!pixel_light_on())
+	if (!pixel_light_on() || !pixel_object_count || !h3_menu_scene())
 		return;
 	for (i = 0; i < pixel_object_count; i++)
 	{
@@ -1247,7 +1266,7 @@ void h3_menu_characters_draw(void)
 		u[10][3] = pixel_setting("HALO_H3_MENU_PL_ENV", 1.0f);
 		u[11][0] = u[11][1] = u[11][2] = ambient * 0.5f;
 		u[11][3] = pixel_setting("HALO_H3_MENU_PL_SPECULAR", 0.5f);
-		u[0][3] = pixel_setting("HALO_H3_MENU_PL_EXPOSURE", 0.95f);
+		u[0][3] = pixel_setting("HALO_H3_MENU_PL_EXPOSURE", 0.85f);
 		u[18][0] = pixel_setting("HALO_H3_MENU_PL_VISOR", 1.0f);
 		pixel_object_draw(pixel_objects[i].object, u, TRUE);
 	}
@@ -1281,7 +1300,7 @@ void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long s
 	long object_index = NONE, c, i;
 	int k;
 
-	if (!pixel_light_on() || pixel_setting("HALO_H3_MENU_CARD", 1.0f) == 0.0f || x1 - x0 < 8.0f || y1 - y0 < 8.0f)
+	if (!pixel_light_on() || !h3_menu_scene() || pixel_setting("HALO_H3_MENU_CARD", 1.0f) == 0.0f || x1 - x0 < 8.0f || y1 - y0 < 8.0f)
 		return;
 	if (views[0][0] == -1.0f)
 	{

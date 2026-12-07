@@ -206,6 +206,9 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 		float light, ambient;
 
 		object = object_get(object_index);
+		/* (round 8: with the characters lit per pixel - h3_menu_characters.c, the default - this
+		lights only what the pass does not draw: the plasma rifles and pistol they hold; the
+		light's way is its placement's up axis now, h3_level.c) */
 		/* (a lobby's characters and what they hold - round 7: lit by their lobby's light as the
 		scenario places it, by its direction alone (h3_menu_characters.c keeps the placements; the
 		campaign's cone as read does not reach its Chief, its direction is a key light on him
