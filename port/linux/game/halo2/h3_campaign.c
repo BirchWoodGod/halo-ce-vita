@@ -3168,6 +3168,32 @@ static void parts_deferred_place(void)
 	BSP loaded's clusters) */
 	if (installed == last_installed && (h3s.clock % 30) != 0)
 		return;
+	/* (round 6: a structure BSP put in - every encounter's firing positions
+	resolved again on it: the actors carried over from the BSP before keep
+	their encounters, whose clusters were that BSP's, and 040's chained run
+	halted in ai_test_line_of_sight's PVS test, "cluster_index <
+	clusters.count", when BSP 4 came back in after 7. A place the new BSP
+	does not hold gets no cluster. HALO_H3_RESOLVE_ON_SWITCH=0: as before) */
+	if (installed != last_installed && installed != NONE &&
+		!(getenv("HALO_H3_RESOLVE_ON_SWITCH") && !atoi(getenv("HALO_H3_RESOLVE_ON_SWITCH"))))
+	{
+		struct scenario *scenario = global_scenario_get();
+		long e, k, resolved = 0;
+
+		for (e = 0; scenario && e < scenario->ai_encounters.count; e++)
+		{
+			struct encounter_definition *encounter = TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, e, struct encounter_definition);
+
+			for (k = 0; k < encounter->firing_positions.count; k++)
+			{
+				struct firing_position_definition *fp = TAG_BLOCK_GET_ELEMENT(&encounter->firing_positions, k, struct firing_position_definition);
+
+				point_resolve(&fp->position, &fp->cluster_index, &fp->surface_index);
+				resolved++;
+			}
+		}
+		run_event("zone", "structure BSP %ld in: %ld firing positions resolved on it", installed, resolved);
+	}
 	last_installed = installed;
 	for (i = 0; installed != NONE && i < h3s.squad_count; i++)
 	{
