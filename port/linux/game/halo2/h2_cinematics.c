@@ -226,9 +226,10 @@ enum
 	FACE_KEYS = 1024,
 	FACE_EXTRA_INFOS = 14,
 	FACE_EXTRA_INFO_SIZE = 0x14C,
-	/* (the Xbox's gestalt: extra infos its block 10, 0x4C bytes each) */
+	/* (the Xbox's gestalt: extra infos its block 10, 0x2C bytes each - the
+	eight bytes, then one geometry block info: no languages) */
 	FACE_XBOX_EXTRA_INFOS = 10,
-	FACE_XBOX_EXTRA_INFO_SIZE = 0x4C,
+	FACE_XBOX_EXTRA_INFO_SIZE = 0x2C,
 };
 
 struct face
@@ -1365,17 +1366,18 @@ H2_ALIGN static boolean face_sound_read(struct h2_cache *cache, char const *soun
 	{
 		return FALSE;
 	}
-	/* (its English record: the first; the Xbox's one record, 0x1C into its
-	element, its data a resource of the maps - the reference's top bits its
-	file - not sounds_en.dat's. Read off the owner's 01a: l01_0600_gun's
-	extra info 53, block 10 of the Xbox's gestalt, 0x4C bytes an element.
-	Its lip-sync's header, phoneme table and keys are laid out as MCC's,
-	but its keys do not read as MCC's (a 3.46 s line's times end at 0.56 s
-	by the blob's scale, its weights a third of MCC's): until that is
-	worked out the Xbox's faces stay still unless HALO_H2_FACE_XBOX=1) */
-	if (from_xbox && !getenv("HALO_H2_FACE_XBOX"))
+	/* (its English record: the first, 8 into the element. The Xbox's
+	element is the eight bytes and one record - 0x2C; its data a resource of
+	the maps, the reference's top bits its file, not sounds_en.dat's. Read
+	off the owner's 01a: l01_0600_gun's extra info 53 is the element at
+	0x2C * 53 of block 10 (93 elements; the record's resource block at +0x18,
+	the gestalt's own tag id at +0x20, in every one; every element of 01a,
+	03a, 08b and 00a a 'hklb' block). Its blob, 748 bytes in 01a_tutorial.map,
+	is byte for byte the MCC sounds_en.dat's blob for the same line (90 of
+	01a's 93 are). HALO_H2_FACE_XBOX=0: the Xbox's faces stay still, as before) */
+	if (from_xbox && getenv("HALO_H2_FACE_XBOX") && !strcmp(getenv("HALO_H2_FACE_XBOX"), "0"))
 		return FALSE;
-	record = infos + (from_xbox ? FACE_XBOX_EXTRA_INFO_SIZE : FACE_EXTRA_INFO_SIZE) * (unsigned long)extra + (from_xbox ? 0x1C : 8);
+	record = infos + (from_xbox ? FACE_XBOX_EXTRA_INFO_SIZE : FACE_EXTRA_INFO_SIZE) * (unsigned long)extra + 8;
 	reference = h2_cache_read32(cache, record);
 	offset = reference & 0x3FFFFFFFUL;
 	size = h2_cache_read32(cache, record + 4);
