@@ -14,6 +14,7 @@ without HALO_HALO2 (a build with no Halo 2/3 mode) all of it is stubs. */
 
 #ifdef HALO_HALO2
 #include "halo2/h3_forge.h"
+#include "halo2/h3_forge_ui.h"
 
 /* each palette entry's Halo 3 entry (h3_forge_get), while the palette is
 Halo 3's */
@@ -58,7 +59,7 @@ static boolean forge_halo3_palette_build(
 	void)
 {
 	long index;
-	short missing = 0;
+	short missing = 0, named = 0;
 
 	forge_halo3.built = FALSE;
 	if (!forge_halo3_active())
@@ -93,10 +94,21 @@ static boolean forge_halo3_palette_build(
 		entry->tag_index = tag_index;
 		entry->category = forge_halo3_category(h3->palette);
 		snprintf(entry->name, sizeof(entry->name), "%s", h3->display);
+		/* (round 13: its display name's words in the map's own strings - "Bubble Shield" -, where the
+		locale has them; else the string id made words, as before) */
+		{
+			char words[FORGE_NAME_SIZE];
+
+			if (h3_forge_ui_string(h3->display_id, words, sizeof(words)))
+			{
+				snprintf(entry->name, sizeof(entry->name), "%s", words);
+				named++;
+			}
+		}
 	}
 	forge_halo3.built = TRUE;
-	platform_log("forge: Halo 3's palette of %s: %d kinds (%d not in the level); budget %.0f", h3_forge_map(),
-		forge_globals.palette_count, missing, h3_forge_budget());
+	platform_log("forge: Halo 3's palette of %s: %d kinds (%d not in the level, %d named from the map's strings); budget %.0f",
+		h3_forge_map(), forge_globals.palette_count, missing, named, h3_forge_budget());
 	return TRUE;
 }
 
@@ -210,8 +222,25 @@ static boolean forge_halo3_item_words(
 	return TRUE;
 }
 
+/* (forge_draw, the monitor flying on a Halo 3 map) Halo 3 Forge's own HUD,
+the map's ui\chud\sandbox (h3_hud.c); FALSE when not drawn */
+static boolean forge_halo3_hud_draw(
+	short local_player_index)
+{
+	int h3_hud_sandbox_draw(short local_player_index, unsigned short sandbox_state, float spent, float budget);
+	boolean halo3_mode_active(void);
+	unsigned short state;
+
+	if (!halo3_mode_active() || !forge_halo3_active() || !forge_halo3.built)
+		return FALSE;
+	/* (its reticle: holding one, on one, else the default) */
+	state = forge_globals.hud_label_held ? 0x0004 : forge_globals.hud_label[0] ? 0x0002 : 0x0001;
+	return h3_hud_sandbox_draw(local_player_index, state, forge_halo3_spent(NONE, NULL), h3_forge_budget()) != 0;
+}
+
 #else
 
+static boolean forge_halo3_hud_draw(short local_player_index) { (void)local_player_index; return FALSE; }
 static boolean forge_halo3_palette_build(void) { return FALSE; }
 static boolean forge_halo3_built(void) { return FALSE; }
 static boolean forge_halo3_room(long tag_index, boolean quiet) { (void)tag_index; (void)quiet; return TRUE; }

@@ -18059,6 +18059,7 @@ H3_ALIGN static void forge_palette_made(struct build *build, struct h3_sandbox c
 					entry.display[k] = (char)(entry.display[k] - 'a' + 'A');
 				upper = entry.display[k] == ' ';
 			}
+			entry.display_id = h3_cache_read32(cache, e + 0x10);
 			entry.maximum = (long)h3_cache_read32(cache, e + 0x14);
 			entry.price = h3_cache_readf(cache, e + 0x18);
 			if (sandbox && (f == H3_FORGE_WEAPONS || f == H3_FORGE_VEHICLES))

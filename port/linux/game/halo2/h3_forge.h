@@ -39,6 +39,7 @@ struct h3_forge_entry
 	short palette;                        /* H3_FORGE_* */
 	char path[H3_FORGE_PATH_SIZE];        /* Halo 3's tag */
 	char display[H3_FORGE_NAME_SIZE];     /* its display name, made words ("Fusion Coil") */
+	unsigned long display_id;             /* (its string id: its words in the map's locale, h3_forge_ui.c) */
 	long maximum;                         /* the most a variant holds; 0 or less: no limit of its own */
 	float price;
 	/* the made tag (this engine's) and its group; made_name empty: not made */

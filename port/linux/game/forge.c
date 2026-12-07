@@ -1040,6 +1040,7 @@ static boolean forge_halo3_built(void);
 static boolean forge_halo3_room(long tag_index, boolean quiet);
 static boolean forge_halo3_budget_words(char *words, int size);
 static boolean forge_halo3_item_words(long tag_index, char *words, int size);
+static boolean forge_halo3_hud_draw(short local_player_index);
 /* (forge_map_objects.inc) */
 static boolean forge_map_object_take(long object_index, boolean keep);
 static void forge_map_objects_start(struct forge_file_layout const *layout);
@@ -5731,12 +5732,17 @@ void forge_draw(
 	rectangle2d bounds;
 	rectangle2d window;
 	short height;
+	boolean halo3_hud = FALSE;
 
 	if (local_player_index != forge_globals.local_player_index || forge_globals.hud_hidden)
 		return;
-	/* (the Forge menu open: its panel alone, none of the monitor's lines) */
+	/* (the Forge menu open: its panel alone, none of the monitor's lines; on
+	a Halo 3 map, Halo 3's own screens, drawn here with the HUD) */
 	if (forge_menu_game_open())
+	{
+		forge_menu_halo3_draw();
 		return;
+	}
 	/* (the Spartan of a Forge game: how to be the monitor again) */
 	if (!forge_globals.active)
 	{
@@ -5749,6 +5755,9 @@ void forge_draw(
 		return;
 	height = forge_font_height(font_index);
 	window = render.camera.window_bounds;
+	/* (a Halo 3 map's: Halo 3 Forge's own HUD - its reticles, its budget -, forge_halo3.inc; this
+	one's crosshair and budget lines then not drawn) */
+	halo3_hud = forge_halo3_hud_draw(local_player_index);
 
 	/* the map and the budget, top left */
 	bounds = window;
@@ -5758,7 +5767,8 @@ void forge_draw(
 	forge_draw_line(font_index, &bounds, 0, 0.93f, 0.95f, 0.97f, forge_globals.hud_title);
 	bounds.y0 = bounds.y1;
 	bounds.y1 = (short)(bounds.y0 + height);
-	forge_draw_line(font_index, &bounds, 0, 0.62f, 0.71f, 0.80f, forge_globals.hud_budget);
+	if (!halo3_hud)
+		forge_draw_line(font_index, &bounds, 0, 0.62f, 0.71f, 0.80f, forge_globals.hud_budget);
 	/* the notice, a while, at the left below the middle */
 	if (forge_globals.notice[0] && system_milliseconds() < forge_globals.notice_until)
 	{
@@ -5782,7 +5792,9 @@ void forge_draw(
 	bounds = window;
 	bounds.y0 = (short)((window.y0 + window.y1) / 2 - height / 2);
 	bounds.y1 = (short)(bounds.y0 + height);
-	if (forge_globals.hud_label_held)
+	if (halo3_hud)
+		;
+	else if (forge_globals.hud_label_held)
 		forge_draw_line(font_index, &bounds, 2, 0.95f, 0.62f, 0.30f, "[ + ]");
 	else if (forge_globals.hud_label[0])
 		forge_draw_line(font_index, &bounds, 2, 0.47f, 0.84f, 1.f, "[ + ]");

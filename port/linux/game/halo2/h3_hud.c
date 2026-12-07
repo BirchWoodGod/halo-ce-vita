@@ -97,6 +97,7 @@ int h3_hud_draw(short local_player_index, long unit_index);
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 
 /* (the Vita and the null build: Halo 3 levels are the desktop's) */
+int h3_hud_sandbox_draw(short local_player_index, unsigned short sandbox_state, float spent, float budget) { (void)local_player_index; (void)sandbox_state; (void)spent; (void)budget; return FALSE; }
 int h3_hud_draw(short local_player_index, long unit_index)
 {
 	(void)local_player_index;
@@ -173,6 +174,8 @@ enum
 	CHUD_SHADER_METER_SHIELD,
 	CHUD_SHADER_METER_GRADIENT,
 	CHUD_SHADER_CROSSHAIR,
+	/* (Forge's budget meter, ui\chud\sandbox's scoreboard_meter: a meter of one colour) */
+	CHUD_SHADER_METER_SINGLE = 9,
 
 	/* the inputs (MCC's order: Assembly's Halo 3 names two later from 4 on) */
 	CHUD_INPUT_ZERO = 0,
@@ -189,6 +192,10 @@ enum
 	CHUD_INPUT_GRENADE,
 	CHUD_INPUT_GRENADE_COUNT,
 	CHUD_INPUT_CAMERA_YAW = 28,     /* (ODST's compass) */
+	/* (Forge's: the budget's fraction spent and the money left - Assembly's Halo 3 0x1E, 0x1F, two
+	later here as the others from 4 on) */
+	CHUD_INPUT_BUDGET_FRACTION = 32,
+	CHUD_INPUT_BUDGET_LEFT = 33,
 
 	/* the state words */
 	CHUD_STATE_BIPED = 0x04 / 2,
@@ -202,6 +209,9 @@ enum
 	CHUD_STATE_LOCK = 0x20 / 2,
 	CHUD_STATE_GRENADES = 0x24 / 2,
 	CHUD_STATE_AMMUNITION = 0x26 / 2,
+	/* (Forge's: the sandbox state - bit 0 the default reticle, 1 on an object, 2 holding one, 3 not
+	allowed, 4 a budget -, the word ui\chud\sandbox's widgets read at 0x06 as h3_cache.c gives them) */
+	CHUD_STATE_SANDBOX = 0x06 / 2,
 	/* (ODST's own words, kept after Halo 3's twenty: the map's 0x16..0x24) */
 	CHUD_STATE_ODST_PDA = 20 + (0x20 - 0x16) / 2,
 
@@ -282,6 +292,7 @@ struct chud_values
 	float autoaim;
 	short grenade_counts[4];
 	short grenade;              /* (the widget's own: 0..3, NONE not a grenade's) */
+	float budget_fraction, budget_left;   /* (Forge's) */
 };
 
 static struct
@@ -294,6 +305,8 @@ static struct
 	struct chud_widget widgets[CHUD_MAXIMUM_WIDGETS];
 	struct chud_item items[CHUD_MAXIMUM_ITEMS];
 	long unit_definition;
+	/* (multiplayer round 13) Halo 3 Forge's monitor HUD, ui\chud\sandbox (NONE: none) */
+	long sandbox_definition;
 	/* the weapons' definitions: a Halo 3 weapon's name (its tag's last part) and its HUD */
 	long weapon_count;
 	struct { char name[48]; long definition; } weapons[CHUD_MAXIMUM_DEFINITIONS];
@@ -691,7 +704,7 @@ and middle, the grenades') */
 static boolean anchor_known(short anchor)
 {
 	return (anchor >= CHUD_ANCHOR_TOP_LEFT && anchor <= CHUD_ANCHOR_GRENADE_D) || anchor == CHUD_ANCHOR_MIDDLE ||
-		anchor == CHUD_ANCHOR_EQUIPMENT;
+		anchor == CHUD_ANCHOR_EQUIPMENT || anchor == 10 || anchor == 11;
 }
 
 /* whether an item can come to be drawn at all (what its sprite is read for) */
@@ -921,6 +934,7 @@ static void h3_hud_load(void)
 	h3_hud.tried = TRUE;
 	h3_hud.scenario_index = global_scenario_index;
 	h3_hud.generation = halo_map_generation;
+	h3_hud.sandbox_definition = NONE;
 	if (!scenario || strncmp(scenario, "h3\\", 3) || !h3_level_direct_loaded() || (setting && !atoi(setting)))
 		return;
 	why[0] = 0;
@@ -944,6 +958,45 @@ static void h3_hud_load(void)
 			h3_hud.north = h3_cache_readf(cache, st.address + 0xC);
 	}
 	h3_hud.unit_definition = unit_tag != NONE ? definition_read(cache, unit_tag) : NONE;
+	/* (multiplayer round 13: Forge's monitor HUD, a multiplayer map's) */
+	{
+		long sandbox_tag = h3_cache_find_tag(cache, 'chdt', "ui\\chud\\sandbox");
+
+		h3_hud.sandbox_definition = sandbox_tag != NONE ? definition_read(cache, sandbox_tag) : NONE;
+		if (h3_hud.sandbox_definition != NONE && h3_hud_setting("HALO_H3_HUD_SANDBOX_LOG"))
+		{
+			struct chud_definition const *d = &h3_hud.definitions[h3_hud.sandbox_definition];
+			long w, k;
+
+			for (w = d->first_widget; w < d->first_widget + d->widget_count; w++)
+			{
+				struct chud_widget const *widget = &h3_hud.widgets[w];
+				char state[160];
+				int at = 0, j;
+
+				for (j = 0; j < CHUD_STATE_WORDS && at < (int)sizeof(state) - 12; j++)
+					if (widget->state[j])
+						at += snprintf(state + at, sizeof(state) - (size_t)at, " %02x:%04x", j * 2, widget->state[j]);
+				platform_log("h3 hud: sandbox widget %s special %d anchor %d offset %.0f %.0f state%s", widget->name, (int)widget->special,
+					widget->placement.present ? (int)widget->placement.anchor : -1, widget->placement.offset[0], widget->placement.offset[1], state);
+				for (k = widget->first_item; k < widget->first_item + widget->item_count; k++)
+				{
+					struct chud_item const *item = &h3_hud.items[k];
+
+					at = 0;
+					state[0] = 0;
+					for (j = 0; j < CHUD_STATE_WORDS && at < (int)sizeof(state) - 12; j++)
+						if (item->state[j])
+							at += snprintf(state + at, sizeof(state) - (size_t)at, " %02x:%04x", j * 2, item->state[j]);
+					platform_log("h3 hud:   %s %s bitmap %s sprite %d anchor %d offset %.0f %.0f shader %d input %d hidden %d state%s",
+						item->kind == CHUD_ITEM_TEXT ? "text" : "bitmap", item->name,
+						item->bitmap_tag != NONE ? h3_cache_tag_name(cache, item->bitmap_tag) : "-", (int)item->sprite,
+						item->placement.present ? (int)item->placement.anchor : -1, item->placement.offset[0], item->placement.offset[1],
+						(int)item->render.shader, (int)item->render.input, (int)item->hidden, state);
+				}
+			}
+		}
+	}
 	/* each weapon's: the HUD its tag names */
 	count = h3_cache_tag_count(cache);
 	for (i = 0; i < count && h3_hud.weapon_count < CHUD_MAXIMUM_DEFINITIONS; i++)
@@ -1166,6 +1219,10 @@ static boolean anchor_point(short anchor, float *x, float *y)
 	edge 14 px right of the frag grenade's frame, its middle 60 px under
 	the frame's top) */
 	case CHUD_ANCHOR_EQUIPMENT: *x = 37.0f, *y = 0.0f; break;
+	/* (the scoreboard's places - S.B. Friendly 10, S.B. Enemy 11 -: score_meter_draw's two bars' right
+	ends, the friendly over the enemy. Forge's budget bar hangs from the friendly's) */
+	case 10: *x = w - 30.0f, *y = h - 40.0f - 2.0f * 14.0f - 4.0f; break;
+	case 11: *x = w - 30.0f, *y = h - 40.0f - 14.0f; break;
 	default:
 		if (anchor >= CHUD_ANCHOR_GRENADE_A && anchor <= CHUD_ANCHOR_GRENADE_D)
 		{
@@ -1222,6 +1279,8 @@ static float input_value(short input, struct chud_values const *values)
 	case CHUD_INPUT_BATTERY: return 100.0f * values->battery;
 	case CHUD_INPUT_AUTOAIM: return values->autoaim;
 	case CHUD_INPUT_GRENADE_COUNT: return values->grenade != NONE ? (float)values->grenade_counts[values->grenade] : 0.0f;
+	case CHUD_INPUT_BUDGET_FRACTION: return 255.0f * values->budget_fraction;
+	case CHUD_INPUT_BUDGET_LEFT: return values->budget_left;
 	default: return 0.0f;
 	}
 }
@@ -1339,6 +1398,23 @@ static void shade(struct chud_render const *render, float const scalar[6], float
 		}
 		break;
 	}
+	case CHUD_SHADER_METER_SINGLE:
+		/* (Forge's budget meter: its value - the first scalar, the input - across the sprite, filled
+		to it in the primary colour, the rest in the third at a quarter of its alpha. A STAND-IN for
+		Halo 3's meter shader of one colour, whose rule this has not seen) */
+		if (255.0f * u <= scalar[0])
+		{
+			for (k = 0; k < 3; k++)
+				out[k] = a[k];
+			out[3] = t[3];
+		}
+		else
+		{
+			for (k = 0; k < 3; k++)
+				out[k] = c[k];
+			out[3] = 0.25f * t[3];
+		}
+		break;
 	case CHUD_SHADER_CROSSHAIR:
 		/* (chud_crosshair: the neutral colour, the hostile at 1, the friendly at -1) */
 		a = scalar[0] >= 1.0f ? b : scalar[0] <= -1.0f ? c : a;
@@ -1373,6 +1449,7 @@ static boolean item_bake(struct chud_item *item, struct chud_values const *value
 	long tw = 4, th = 4, x, y;
 	int k;
 	boolean dynamic = item->render.shader == CHUD_SHADER_METER || item->render.shader == CHUD_SHADER_METER_SHIELD ||
+		item->render.shader == CHUD_SHADER_METER_SINGLE ||
 		item->render.shader == CHUD_SHADER_METER_GRADIENT || item->render.shader == CHUD_SHADER_CROSSHAIR;
 
 	if (!item->crop || width < 1 || height < 1)
@@ -1773,6 +1850,9 @@ static void definition_draw(short local_player_index, long definition, struct ch
 				if (item->render.input == CHUD_INPUT_PICKUP || item->render.input == CHUD_INPUT_ZERO)
 					continue;
 				snprintf(text, sizeof(text), "%ld", (long)(value + 0.5f));
+				/* (Forge's money left: "$2317", as Halo 3's budget meter) */
+				if (item->render.input == CHUD_INPUT_BUDGET_LEFT)
+					snprintf(text, sizeof(text), "$%ld", (long)(value + 0.5f));
 				/* (Halo 3's font 8 - the HUD's small numbers - has its cap top 6
 				units under the text's point and caps 9 units high: the tag
 				test's frames) */
@@ -2060,6 +2140,50 @@ int h3_hud_draw(
 	/* (2: the weapon in hand has no Halo 3 HUD - this engine's weapon HUD,
 	its crosshair, is drawn for it) */
 	return weapon_drawn || weapon_index == NONE ? 1 : 2;
+}
+
+/* (multiplayer round 13, Forge: forge_halo3.inc) Halo 3 Forge's monitor HUD - the map's
+ui\chud\sandbox -, drawn while the local player is the monitor (no unit: the Spartan's HUD is
+not drawn); FALSE when there is none (this engine's Forge lines then). Its state words as the
+Spartan's in a multiplayer game; HALO_H3_HUD_SANDBOX=0: not drawn */
+int h3_hud_sandbox_draw(
+	short local_player_index,
+	unsigned short sandbox_state,
+	float spent,
+	float budget)
+{
+	struct chud_values values;
+	float width, height;
+	char const *setting = h3_hud_setting("HALO_H3_HUD_SANDBOX");
+
+	h3_hud_load();
+	if (!h3_hud.loaded || h3_hud.sandbox_definition == NONE || (setting && !atoi(setting)))
+		return FALSE;
+	width = (float)(render.camera.viewport_bounds.x1 - render.camera.viewport_bounds.x0);
+	height = (float)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
+	if (width < 16.0f || height < 16.0f)
+		return FALSE;
+	h3_hud.view_scale = height / h3_hud.resolution[1];
+	h3_hud.view_width = width / h3_hud.view_scale;
+	h3_hud.view_height = h3_hud.resolution[1];
+	h3_hud.reticle_drop = 0.0f;
+	memset(&values, 0, sizeof(values));
+	values.grenade = NONE;
+	values.shield = 1.0f;
+	values.body = 1.0f;
+	values.state[CHUD_STATE_BIPED] = 0x0001;
+	values.state[CHUD_STATE_SCREEN] = 0x0001;
+	values.state[CHUD_STATE_SENSOR_RANGE] = 0x0002;
+	values.state[CHUD_STATE_ZOOM] = 0x0001;
+	values.state[CHUD_STATE_HANDS] = 0x0001;
+	values.state[CHUD_STATE_UNIT] = 0x0001 | 0x0080;
+	values.state[CHUD_STATE_AUTOAIM] = 0x0001;
+	values.state[CHUD_STATE_LOCK] = 0x0001;
+	values.state[CHUD_STATE_SANDBOX] = (unsigned short)(sandbox_state | (budget > 0.0f ? 0x0010 : 0));
+	values.budget_fraction = budget > 0.0f ? PIN(spent / budget, 0.0f, 1.0f) : 0.0f;
+	values.budget_left = budget > spent ? budget - spent : 0.0f;
+	definition_draw(local_player_index, h3_hud.sandbox_definition, &values);
+	return TRUE;
 }
 
 #endif

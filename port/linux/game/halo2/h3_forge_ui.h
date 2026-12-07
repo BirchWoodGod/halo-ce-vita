@@ -1,0 +1,76 @@
+/*
+H3_FORGE_UI.H
+
+Halo 3's own Forge interface (multiplayer round 13): on a Halo 3 multiplayer
+map, the map's sandbox screens (ui\halox\sandbox_ui\: the object creation
+menu, the object properties menu, the budget screen, their lists, skins,
+button keys and strings) drawn in place of the port's Forge panel
+(forge_menu.c), and the map's Forge HUD. What they show is the port's Forge
+(forge.c): forge_menu.c fills a view and h3_forge_ui_draw draws it in Halo
+3's widgets. Desktop only (the Vita and the null build: stubs, FALSE).
+*/
+
+#ifndef H3_FORGE_UI_H
+#define H3_FORGE_UI_H
+
+enum
+{
+	H3_FORGE_UI_CREATE,          /* sandbox_object_creation_menu: categories, then a category's objects */
+	H3_FORGE_UI_PROPERTIES,      /* sandbox_object_properties_menu: the object held's options */
+	H3_FORGE_UI_BUDGET,          /* sandbox_budget_screen: what each category spent */
+	NUMBER_OF_H3_FORGE_UI_SCREENS
+};
+
+#define H3_FORGE_UI_ROWS 40
+#define H3_FORGE_UI_NAME 64
+
+struct h3_forge_ui_view
+{
+	short screen;
+	/* the header (the creation menu's: the category, "WEAPONS (1 of 7)"; "" the screen's own) */
+	char title[H3_FORGE_UI_NAME];
+	/* the screen's hidden group shown (the creation menu's category list: "category_weapons"), "" none */
+	char group[48];
+	short row_count, focus;
+	/* each row's name and its value (a price and a count, a property's value) */
+	char rows[H3_FORGE_UI_ROWS][H3_FORGE_UI_NAME];
+	char values[H3_FORGE_UI_ROWS][32];
+	char counts[H3_FORGE_UI_ROWS][8];   /* (the creation menu's "#": how many more may be placed) */
+	/* a row's value being changed: its arrows */
+	boolean editing;
+	/* the money: spent, the map's budget (0: none) */
+	float spent, budget;
+	/* the focused row's name and line (the budget screen's box, the properties' help) */
+	char item[H3_FORGE_UI_NAME];
+	char description[128];
+};
+
+/* whether Halo 3's Forge screens are there on this level (read as first
+asked: a Halo 3 multiplayer map's own), FALSE elsewhere */
+boolean h3_forge_ui_available(void);
+/* the view drawn (the Forge menu's frame, over the game); FALSE when not drawn */
+boolean h3_forge_ui_draw(
+	struct h3_forge_ui_view const *view);
+/* the creation menu's categories (its datasource's: category_weapons,
+category_vehicles, ... category_goals), each one's datasource name and
+Halo 3's header ("WEAPONS (1 of 7)"); FALSE past the last */
+short h3_forge_ui_category_count(void);
+boolean h3_forge_ui_category(
+	short index,
+	char *name,
+	int name_size,
+	char *header,
+	int header_size);
+/* a string id's words in the level's map's English locale (matg's: a
+palette entry's display name, "Bubble Shield"), FALSE when it has none */
+boolean h3_forge_ui_string(
+	unsigned long id,
+	char *out,
+	int size);
+/* Halo 3's Forge HUD (the monitor's: its prompts, the budget) drawn; FALSE
+when not (the port's lines then) */
+boolean h3_forge_ui_hud_draw(
+	char const *budget,
+	char const *held);
+
+#endif

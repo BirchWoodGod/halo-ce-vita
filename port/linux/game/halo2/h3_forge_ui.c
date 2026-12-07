@@ -1,0 +1,1670 @@
+/*
+H3_FORGE_UI.C
+
+Halo 3's own Forge interface (h3_forge_ui.h), multiplayer round 13. On a
+Halo 3 multiplayer map the Forge menu the monitor opens (X) is drawn with
+the map's own sandbox screens - read from the owner's map as it is first
+opened, nothing kept in any file:
+- ui\halox\sandbox_ui\sandbox_object_creation_menu (the categories and a
+  category's objects, their prices and counts),
+- ui\halox\sandbox_ui\sandbox_object_properties_menu (the object held's
+  options),
+- ui\halox\sandbox_ui\sandbox_budget_screen (the money each category spent),
+each screen's groups, bitmaps, texts, lists (lst3, skn3), datasources
+(dsrc: the categories' names, the properties' names), button keys (bkey:
+"A Select B Done") and strings (unic: the map's English locale, matg's).
+
+How it is read and drawn is the main menu's (h3_menu.c, birchwood-h3-menu:
+the same layouts - MCC's, as h3_cache.c translates the 360's -, the same
+1152 x 640 frame, Halo 3's fonts from maps\fonts, the same linear-light
+blending of the interface's colours and texels); the code is a port of the
+parts the Forge screens need (no animations: a widget stands as its first
+frame; the focused row's bar is the skin's).
+
+What each row says is the port's Forge (forge_menu.c fills a view: the
+palette's categories and objects, Halo 3's palette's prices and maxima,
+the properties forge.c has). The other tabs of the port's Forge menu
+(LAYOUTS, SKY AND FOG, OPTIONS) have no Halo 3 screen and stay the port's.
+
+HALO_H3_FORGE_UI=0: the port's Forge panel on Halo 3 maps too.
+HALO_H3_FORGE_UI_LOG=1: every screen's widgets logged as read.
+*/
+
+#include "cseries.h"
+#include "h3_cache.h"
+#include "h3_level.h"
+#include "h3_forge_ui.h"
+#include "game/game.h"
+#include "game/game_engine.h"
+#include "input/input.h"
+#include "interface/interface.h"
+#include "rasterizer/rasterizer.h"
+#include "rasterizer/xbox/rasterizer_xbox_hardware_bitmaps.h"
+#include "render/render.h"
+#include "scenario/scenario.h"
+#include "tag_files/tag_groups.h"
+#include "bitmaps/bitmap_group.h"
+#include "text/draw_string.h"
+#include "text/font_group.h"
+#include "h3_font.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
+
+boolean h3_forge_ui_available(void) { return FALSE; }
+boolean h3_forge_ui_draw(struct h3_forge_ui_view const *view) { (void)view; return FALSE; }
+short h3_forge_ui_category_count(void) { return 0; }
+boolean h3_forge_ui_category(short index, char *name, int name_size, char *header, int header_size) { (void)index; (void)name; (void)name_size; (void)header; (void)header_size; return FALSE; }
+boolean h3_forge_ui_hud_draw(char const *budget, char const *held) { (void)budget; (void)held; return FALSE; }
+boolean h3_forge_ui_string(unsigned long id, char *out, int size) { (void)id; if (size > 0) out[0] = 0; return FALSE; }
+
+#else
+
+#undef malloc
+#undef free
+#undef calloc
+#undef realloc
+
+void platform_log(char const *format, ...);
+void platform_contiguous_side_begin(void);
+void platform_contiguous_side_end(void);
+void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, long count, unsigned char **pixels, unsigned long *widths,
+	unsigned long *heights);
+void h3_bitmap_free(unsigned char *pixels);
+extern unsigned long halo_map_generation;
+
+/* ---------- constants */
+
+enum
+{
+	H3FU_FRAME_WIDTH = 1152,
+	H3FU_FRAME_HEIGHT = 640,
+	H3FU_MAXIMUM_BITMAPS = 48,
+	H3FU_MAXIMUM_TEXTS = 48,
+	H3FU_MAXIMUM_LISTS = 12,
+	H3FU_MAXIMUM_ROWS = 24,
+	H3FU_MAXIMUM_TEXTURES = 64,
+	H3FU_MAXIMUM_SEQUENCES = 12,
+	H3FU_MAXIMUM_STRINGS = 6000,
+	H3FU_MAXIMUM_CATEGORIES = 24,
+	H3FU_TEXT = 160,
+	H3FU_NAME_BYTES = 96,
+};
+
+static char const *const h3fu_screen_names[NUMBER_OF_H3_FORGE_UI_SCREENS] =
+{
+	"ui\\halox\\sandbox_ui\\sandbox_object_creation_menu",
+	"ui\\halox\\sandbox_ui\\sandbox_object_properties_menu",
+	"ui\\halox\\sandbox_ui\\sandbox_budget_screen",
+};
+
+/* ---------- definitions */
+
+struct h3fu_texture
+{
+	long tag;
+	struct bitmap_data *bitmap;
+	long width, height, texture_width, texture_height;
+	short sequence_count;
+	float sequences[H3FU_MAXIMUM_SEQUENCES][4];
+	short frame_count;
+	float frames[8][4];
+};
+
+struct h3fu_bitmap
+{
+	short bounds[4];             /* (top, left, bottom, right: the frame's) */
+	short depth, sequence, frame, blend;
+	long tag;
+	boolean shader;
+	unsigned long flags;
+	char name[48];
+	char group[32];
+};
+
+struct h3fu_text
+{
+	short bounds[4];
+	short depth;
+	unsigned long value;
+	char value_name[48];
+	char name[48];
+	float color[3];
+	unsigned long flags;         /* (3 left, 4 right justified, 6 uppercase, 16 no shadow, 18 not wrapped) */
+	short font;
+	char group[32];
+};
+
+struct h3fu_list
+{
+	short point[2];              /* (top, left) */
+	short rows;
+	short row_top[H3FU_MAXIMUM_ROWS], row_left[H3FU_MAXIMUM_ROWS];
+	char datasource[48];
+	char name[48];
+	char group[48];              /* (the group it is in: "~name" a hidden one) */
+	boolean skin_read;
+	short skin_text_count, skin_bitmap_count;
+	struct h3fu_text skin_texts[6];
+	struct h3fu_bitmap skin_bitmaps[8];
+};
+
+struct h3fu_screen
+{
+	boolean read;
+	short origin[2];
+	short bitmap_count, text_count, list_count;
+	struct h3fu_bitmap bitmaps[H3FU_MAXIMUM_BITMAPS];
+	struct h3fu_text texts[H3FU_MAXIMUM_TEXTS];
+	struct h3fu_list lists[H3FU_MAXIMUM_LISTS];
+	long string_first, string_count;
+	boolean legend_present;
+	struct h3fu_text legend;
+	wchar_t legend_text[H3FU_TEXT];
+};
+
+struct h3fu_string
+{
+	unsigned long id;
+	unsigned long offset;
+};
+
+struct h3fu_category
+{
+	char name[32];               /* (its datasource name: "weapons") */
+	char text[96];               /* (Halo 3's header, as stored: "WEAPONS <color argb=#55ffffff>(1 of 7)</color>") */
+};
+
+static struct
+{
+	boolean tried, loaded;
+	long scenario_index;
+	unsigned long generation;
+	struct h3fu_screen screens[NUMBER_OF_H3_FORGE_UI_SCREENS];
+	struct h3fu_texture textures[H3FU_MAXIMUM_TEXTURES];
+	long texture_count;
+	long color_count;
+	unsigned long color_ids[32];
+	float colors[32][3];
+	float default_color[3];
+	struct h3fu_category categories[H3FU_MAXIMUM_CATEGORIES];
+	short category_count;
+	struct bitmap_data *white;
+} h3fu;
+
+/* the map's English strings, kept apart from the screens (palette names are asked for as the
+Forge game starts, before any screen is drawn) */
+static struct
+{
+	boolean tried;
+	long scenario_index;
+	unsigned long generation;
+	struct h3fu_string *strings;
+	long string_count;
+	char *string_data;
+	unsigned long string_data_size;
+} h3fs;
+
+static float h3fu_scale, h3fu_left, h3fu_top;
+
+static boolean h3fu_log(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = getenv("HALO_H3_FORGE_UI_LOG") && atoi(getenv("HALO_H3_FORGE_UI_LOG"));
+	return on != 0;
+}
+
+/* ---------- private code: the map file itself (its strings) */
+
+static unsigned long be32(unsigned char const *p)
+{
+	return ((unsigned long)p[0] << 24) | ((unsigned long)p[1] << 16) | ((unsigned long)p[2] << 8) | p[3];
+}
+
+static unsigned short be16(unsigned char const *p)
+{
+	return (unsigned short)((p[0] << 8) | p[1]);
+}
+
+struct h3fu_raw
+{
+	FILE *file;
+	unsigned long masks[4], section_address[4], section_size[4];
+	unsigned long virtual_base, tag_file;
+	long tag_count, group_count;
+	unsigned char *tags, *groups, *debug;
+	unsigned long debug_file, debug_size;
+	long name_count;
+	unsigned long names_data, names_index;
+};
+
+static boolean raw_at(struct h3fu_raw *raw, unsigned long offset, unsigned long size, void *out)
+{
+	return fseek(raw->file, (long)offset, SEEK_SET) == 0 && fread(out, 1, size, raw->file) == size;
+}
+
+static unsigned long raw_v2f(struct h3fu_raw const *raw, unsigned long address)
+{
+	return address - raw->virtual_base + raw->tag_file;
+}
+
+static void raw_close(struct h3fu_raw *raw)
+{
+	if (raw->file)
+		fclose(raw->file);
+	free(raw->tags);
+	free(raw->groups);
+	free(raw->debug);
+	memset(raw, 0, sizeof(*raw));
+}
+
+static boolean raw_open(struct h3fu_raw *raw, char const *name)
+{
+	unsigned char header[0x500], index[16];
+	char path[512];
+	int k;
+
+	memset(raw, 0, sizeof(*raw));
+	snprintf(path, sizeof(path), "%s%s.map", h3_maps_directory_of(name), name);
+	if (!(raw->file = fopen(path, "rb")) || !raw_at(raw, 0, sizeof(header), header) || memcmp(header, "head", 4) || be32(header + 4) != 11)
+	{
+		raw_close(raw);
+		return FALSE;
+	}
+	for (k = 0; k < 4; k++)
+	{
+		raw->masks[k] = be32(header + 0x46C + 4 * k);
+		raw->section_address[k] = be32(header + 0x47C + 8 * k);
+		raw->section_size[k] = be32(header + 0x480 + 8 * k);
+	}
+	raw->virtual_base = be32(header + 0x2E8);
+	raw->tag_file = raw->section_address[2] + raw->masks[2];
+	raw->debug_file = raw->section_address[0] + raw->masks[0];
+	raw->debug_size = raw->section_size[0];
+	raw->name_count = (long)be32(header + 0x2B4);
+	raw->names_data = be32(header + 0x2B8) + raw->masks[0] - raw->debug_file;
+	raw->names_index = be32(header + 0x2C0) + raw->masks[0] - raw->debug_file;
+	if (!raw_at(raw, raw_v2f(raw, be32(header + 0x10)), 16, index))
+	{
+		raw_close(raw);
+		return FALSE;
+	}
+	raw->group_count = (long)be32(index);
+	raw->tag_count = (long)be32(index + 8);
+	if (raw->group_count < 1 || raw->group_count > 1024 || raw->tag_count < 1 || raw->tag_count > 65536 || raw->debug_size > (64UL << 20) ||
+		!(raw->groups = malloc((size_t)raw->group_count * 16)) || !(raw->tags = malloc((size_t)raw->tag_count * 8)) ||
+		!(raw->debug = malloc(raw->debug_size)) ||
+		!raw_at(raw, raw_v2f(raw, be32(index + 4)), (unsigned long)raw->group_count * 16, raw->groups) ||
+		!raw_at(raw, raw_v2f(raw, be32(index + 12)), (unsigned long)raw->tag_count * 8, raw->tags) ||
+		!raw_at(raw, raw->debug_file, raw->debug_size, raw->debug))
+	{
+		raw_close(raw);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/* a tag of group (NULL name: the first) its file offset; 0 none */
+static unsigned long raw_find(struct h3fu_raw const *raw, unsigned long group, char const *name)
+{
+	long i;
+
+	for (i = 0; i < raw->tag_count; i++)
+	{
+		unsigned short g = be16(raw->tags + 8 * i);
+		unsigned long at;
+
+		if (g == 0xFFFF || g >= raw->group_count || be32(raw->groups + 16 * g) != group)
+			continue;
+		if (name)
+		{
+			if (i >= raw->name_count || raw->names_index + 4 * (unsigned long)i + 4 > raw->debug_size)
+				continue;
+			at = raw->names_data + be32(raw->debug + raw->names_index + 4 * i);
+			if (at + strlen(name) + 1 > raw->debug_size || memcmp(raw->debug + at, name, strlen(name) + 1) != 0)
+				continue;
+		}
+		return raw_v2f(raw, be32(raw->tags + 8 * i + 4));
+	}
+	return 0;
+}
+
+/* the English strings: matg's locale (its index and data in the locale section) */
+static void strings_read(struct h3fu_raw *raw)
+{
+	unsigned long matg = raw_find(raw, 'matg', NULL);
+	unsigned char locale[16], *index = NULL;
+	unsigned long count, size;
+	long i;
+
+	if (!matg || !raw_at(raw, matg + 0x1C4, 16, locale))
+		return;
+	count = be32(locale);
+	size = be32(locale + 4);
+	if (count < 1 || count > H3FU_MAXIMUM_STRINGS || size < 1 || size > (4UL << 20) || !(index = malloc(count * 8)) ||
+		!(h3fs.string_data = malloc(size + 1)) || !(h3fs.strings = calloc(count, sizeof(*h3fs.strings))) ||
+		!raw_at(raw, be32(locale + 8) + raw->masks[3], count * 8, index) ||
+		!raw_at(raw, be32(locale + 12) + raw->masks[3], size, h3fs.string_data))
+	{
+		free(index);
+		free(h3fs.string_data);
+		free(h3fs.strings);
+		h3fs.string_data = NULL;
+		h3fs.strings = NULL;
+		return;
+	}
+	h3fs.string_data[size] = 0;
+	h3fs.string_data_size = size;
+	for (i = 0; i < (long)count; i++)
+	{
+		h3fs.strings[i].id = be32(index + 8 * i);
+		h3fs.strings[i].offset = be32(index + 8 * i + 4) < size ? be32(index + 8 * i + 4) : size;
+	}
+	h3fs.string_count = (long)count;
+	free(index);
+}
+
+/* a unic's English range */
+static void unic_range(struct h3fu_raw *raw, char const *name, long *first, long *count)
+{
+	unsigned long at = name ? raw_find(raw, 'unic', name) : 0;
+	unsigned char range[4];
+
+	*first = *count = 0;
+	if (at && raw_at(raw, at + 0x20, 4, range))
+	{
+		*first = be16(range);
+		*count = be16(range + 2);
+	}
+}
+
+static void wide_from_utf8(wchar_t *out, long size, char const *in)
+{
+	long n = 0;
+	unsigned char const *p = (unsigned char const *)in;
+
+	while (*p && n < size - 1)
+	{
+		unsigned long c = *p++;
+
+		if (c == '<')
+		{
+			while (*p && *p != '>')
+				p++;
+			if (*p)
+				p++;
+			continue;
+		}
+		if (c >= 0xC0 && c < 0xE0 && (p[0] & 0xC0) == 0x80)
+			c = ((c & 0x1F) << 6) | (p[0] & 0x3F), p += 1;
+		else if (c >= 0xE0 && c < 0xF0 && (p[0] & 0xC0) == 0x80 && (p[1] & 0xC0) == 0x80)
+			c = ((c & 0x0F) << 12) | ((unsigned long)(p[0] & 0x3F) << 6) | (p[1] & 0x3F), p += 2;
+		else if (c >= 0x80)
+			continue;
+		if (c == '\r' || c == '\n')
+			c = ' ';
+		out[n++] = (wchar_t)c;
+	}
+	out[n] = 0;
+	while (out[0] == ' ')
+		memmove(out, out + 1, sizeof(wchar_t) * (size_t)n--);
+}
+
+static void wide_from_ascii(wchar_t *out, long size, char const *in)
+{
+	long n = 0;
+
+	while (in[n] && n < size - 1)
+	{
+		out[n] = (wchar_t)(unsigned char)in[n];
+		n++;
+	}
+	out[n] = 0;
+}
+
+/* a string id's English text as stored (in the screen's range first, else anywhere), NULL */
+static char const *string_raw(struct h3fu_screen const *screen, unsigned long id)
+{
+	long i;
+
+	if (!id || !h3fs.strings)
+		return NULL;
+	if (screen)
+	{
+		for (i = screen->string_first; i < screen->string_first + screen->string_count && i < h3fs.string_count; i++)
+			if (h3fs.strings[i].id == id)
+				return h3fs.string_data + h3fs.strings[i].offset;
+	}
+	for (i = 0; i < h3fs.string_count; i++)
+		if (h3fs.strings[i].id == id)
+			return h3fs.string_data + h3fs.strings[i].offset;
+	return NULL;
+}
+
+/* (a string with a token this does not fill - <budget-spent/> -: FALSE) */
+static boolean string_has_token(char const *text)
+{
+	char const *p = text;
+
+	while ((p = strchr(p, '<')) != NULL)
+	{
+		char const *end = strchr(p, '>');
+
+		if (!end)
+			return FALSE;
+		if (end > p && end[-1] == '/')
+			return TRUE;
+		p = end;
+	}
+	return FALSE;
+}
+
+/* ---------- private code: the gui tags (h3_cache.c's, MCC's layout: h3_menu.c's readers) */
+
+static void rect_read(struct h3_cache *cache, unsigned long at, short *bounds)
+{
+	int k;
+
+	for (k = 0; k < 4; k++)
+		bounds[k] = h3_cache_read16(cache, at + 2 * k);
+}
+
+static void name_of(struct h3_cache *cache, unsigned long id, char *out, unsigned long size)
+{
+	char const *text = id ? h3_cache_string(cache, id) : NULL;
+
+	snprintf(out, size, "%s", text ? text : "");
+}
+
+static void color_of(unsigned long id, float *rgb)
+{
+	long k;
+
+	memcpy(rgb, h3fu.default_color, sizeof(h3fu.default_color));
+	for (k = 0; k < h3fu.color_count; k++)
+	{
+		if (h3fu.color_ids[k] == id)
+		{
+			memcpy(rgb, h3fu.colors[k], sizeof(h3fu.colors[k]));
+			return;
+		}
+	}
+}
+
+static void texture_want(long tag)
+{
+	long k;
+
+	if (tag == NONE)
+		return;
+	for (k = 0; k < h3fu.texture_count; k++)
+		if (h3fu.textures[k].tag == tag)
+			return;
+	if (h3fu.texture_count < H3FU_MAXIMUM_TEXTURES)
+	{
+		memset(&h3fu.textures[h3fu.texture_count], 0, sizeof(h3fu.textures[0]));
+		h3fu.textures[h3fu.texture_count++].tag = tag;
+	}
+}
+
+/* a text widget (0x4C: flags 0x10, name 0x14, depth 0x1A, bounds 0x1C, value 0x40, colour 0x44, font 0x48) */
+static void text_widget_read(struct h3_cache *cache, unsigned long at, short const *offset, struct h3fu_text *text)
+{
+	memset(text, 0, sizeof(*text));
+	name_of(cache, h3_cache_read32(cache, at + 0x14), text->name, sizeof(text->name));
+	text->depth = h3_cache_read16(cache, at + 0x1A);
+	rect_read(cache, at + 0x1C, text->bounds);
+	text->flags = h3_cache_read32(cache, at + 0x10);
+	text->font = h3_cache_read16(cache, at + 0x48);
+	text->value = h3_cache_read32(cache, at + 0x40);
+	name_of(cache, text->value, text->value_name, sizeof(text->value_name));
+	color_of(h3_cache_read32(cache, at + 0x44), text->color);
+	text->bounds[0] += offset[0], text->bounds[2] += offset[0];
+	text->bounds[1] += offset[1], text->bounds[3] += offset[1];
+}
+
+/* a bitmap widget (0x6C: flags 0x10, name 0x14, depth 0x1A, bounds 0x1C, bitmap 0x3C, shader 0x4C, blend 0x5C, sequence 0x5E, frame 0x60) */
+static void bitmap_widget_read(struct h3_cache *cache, unsigned long at, short const *offset, struct h3fu_bitmap *bitmap)
+{
+	memset(bitmap, 0, sizeof(*bitmap));
+	name_of(cache, h3_cache_read32(cache, at + 0x14), bitmap->name, sizeof(bitmap->name));
+	bitmap->depth = h3_cache_read16(cache, at + 0x1A);
+	rect_read(cache, at + 0x1C, bitmap->bounds);
+	bitmap->tag = h3_cache_reference(cache, at + 0x3C);
+	bitmap->shader = h3_cache_reference(cache, at + 0x4C) != NONE;
+	bitmap->sequence = h3_cache_read16(cache, at + 0x5E);
+	bitmap->frame = h3_cache_read16(cache, at + 0x60);
+	bitmap->flags = h3_cache_read32(cache, at + 0x10);
+	bitmap->blend = h3_cache_read16(cache, at + 0x5C);
+	bitmap->bounds[0] += offset[0], bitmap->bounds[2] += offset[0];
+	bitmap->bounds[1] += offset[1], bitmap->bounds[3] += offset[1];
+	texture_want(bitmap->tag);
+}
+
+/* a skin (skn3: texts 0x4, bitmaps 0x10): all its widgets (a row's: its name, its value, its bar) */
+static void skin_read(struct h3_cache *cache, long tag, struct h3fu_list *list)
+{
+	struct h3_cache_tag t;
+	long count, k;
+	unsigned long elements;
+	static short const zero[2] = { 0, 0 };
+
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'skn3')
+		return;
+	list->skin_read = TRUE;
+	if (h3_cache_block(cache, t.address + 0x4, 0x4C, &count, &elements))
+		for (k = 0; k < count && list->skin_text_count < (short)NUMBEROF(list->skin_texts); k++)
+			text_widget_read(cache, elements + 0x4C * (unsigned long)k, zero, &list->skin_texts[list->skin_text_count++]);
+	if (h3_cache_block(cache, t.address + 0x10, 0x6C, &count, &elements))
+		for (k = 0; k < count && list->skin_bitmap_count < (short)NUMBEROF(list->skin_bitmaps); k++)
+			bitmap_widget_read(cache, elements + 0x6C * (unsigned long)k, zero, &list->skin_bitmaps[list->skin_bitmap_count++]);
+}
+
+/* a list widget (0x80: parent lst3 0, name 0x14, bounds 0x1C, datasource 0x3C, skin 0x40, items 0x54 of 0x30 - bounds 0xC) */
+static void list_widget_read(struct h3_cache *cache, unsigned long at, short const *offset, struct h3fu_screen *screen)
+{
+	struct h3fu_list *list;
+	short bounds[4];
+	long count, k, skin, parent;
+	unsigned long items;
+	struct h3_cache_tag t;
+
+	if (screen->list_count >= H3FU_MAXIMUM_LISTS)
+		return;
+	list = &screen->lists[screen->list_count++];
+	memset(list, 0, sizeof(*list));
+	rect_read(cache, at + 0x1C, bounds);
+	list->point[0] = (short)(bounds[0] + offset[0]);
+	list->point[1] = (short)(bounds[1] + offset[1]);
+	name_of(cache, h3_cache_read32(cache, at + 0x14), list->name, sizeof(list->name));
+	name_of(cache, h3_cache_read32(cache, at + 0x3C), list->datasource, sizeof(list->datasource));
+	skin = h3_cache_reference(cache, at + 0x40);
+	parent = h3_cache_reference(cache, at);
+	if (skin == NONE && parent != NONE && h3_cache_tag_get(cache, parent, &t) && t.group_tag == 'lst3')
+		skin = h3_cache_reference(cache, t.address + 0x30);
+	skin_read(cache, skin, list);
+	if (h3_cache_block(cache, at + 0x54, 0x30, &count, &items))
+	{
+		for (k = 0; k < count && list->rows < H3FU_MAXIMUM_ROWS; k++)
+		{
+			list->row_left[list->rows] = h3_cache_read16(cache, items + 0x30 * (unsigned long)k + 0xE);
+			list->row_top[list->rows++] = h3_cache_read16(cache, items + 0x30 * (unsigned long)k + 0xC);
+		}
+	}
+	/* (no items of its own: its parent list's - lst3: bounds 0xC, skin 0x30, items 0x44 of 0x30, bounds 0xC -,
+	from the parent's place: the creation menu's category lists, object_list_template) */
+	if (!list->rows && parent != NONE && h3_cache_tag_get(cache, parent, &t) && t.group_tag == 'lst3' &&
+		h3_cache_block(cache, t.address + 0x44, 0x30, &count, &items))
+	{
+		short parent_bounds[4];
+
+		rect_read(cache, t.address + 0xC, parent_bounds);
+		list->point[0] = (short)(list->point[0] + parent_bounds[0]);
+		list->point[1] = (short)(list->point[1] + parent_bounds[1]);
+		for (k = 0; k < count && list->rows < H3FU_MAXIMUM_ROWS; k++)
+		{
+			list->row_left[list->rows] = h3_cache_read16(cache, items + 0x30 * (unsigned long)k + 0xE);
+			list->row_top[list->rows++] = h3_cache_read16(cache, items + 0x30 * (unsigned long)k + 0xC);
+		}
+	}
+	if (h3fu_log())
+	{
+		platform_log("h3 forge ui:   list %s (datasource %s, parent %s, skin %s) at %d %d, %d rows, skin %d texts %d bitmaps", list->name,
+			list->datasource, parent != NONE ? h3_cache_tag_name(cache, parent) : "-", skin != NONE ? h3_cache_tag_name(cache, skin) : "-",
+			(int)list->point[0], (int)list->point[1], (int)list->rows, (int)list->skin_text_count, (int)list->skin_bitmap_count);
+		for (k = 0; k < list->rows; k++)
+			platform_log("h3 forge ui:     row %ld at %d %d", k, (int)list->row_top[k], (int)list->row_left[k]);
+		for (k = 0; k < list->skin_text_count; k++)
+			platform_log("h3 forge ui:     skin text %s value %s flags %lx font %d bounds %d %d %d %d", list->skin_texts[k].name,
+				list->skin_texts[k].value_name, list->skin_texts[k].flags, (int)list->skin_texts[k].font, list->skin_texts[k].bounds[0],
+				list->skin_texts[k].bounds[1], list->skin_texts[k].bounds[2], list->skin_texts[k].bounds[3]);
+		for (k = 0; k < list->skin_bitmap_count; k++)
+			platform_log("h3 forge ui:     skin bitmap %s tag %s flags %lx blend %d bounds %d %d %d %d seq %d", list->skin_bitmaps[k].name,
+				list->skin_bitmaps[k].tag != NONE ? h3_cache_tag_name(cache, list->skin_bitmaps[k].tag) : "-", list->skin_bitmaps[k].flags,
+				(int)list->skin_bitmaps[k].blend, list->skin_bitmaps[k].bounds[0], list->skin_bitmaps[k].bounds[1], list->skin_bitmaps[k].bounds[2],
+				list->skin_bitmaps[k].bounds[3], (int)list->skin_bitmaps[k].sequence);
+	}
+}
+
+static void group_contents_read(struct h3_cache *cache, unsigned long lists, unsigned long texts, unsigned long bitmaps, short const *offset,
+	char const *group, struct h3fu_screen *screen)
+{
+	long count, k;
+	unsigned long elements;
+
+	if (h3_cache_block(cache, lists, 0x80, &count, &elements))
+	{
+		for (k = 0; k < count; k++)
+		{
+			short before = screen->list_count;
+
+			list_widget_read(cache, elements + 0x80 * (unsigned long)k, offset, screen);
+			if (screen->list_count > before)
+				snprintf(screen->lists[before].group, sizeof(screen->lists[before].group), "%s", group);
+		}
+	}
+	if (h3_cache_block(cache, texts, 0x4C, &count, &elements))
+	{
+		for (k = 0; k < count && screen->text_count < H3FU_MAXIMUM_TEXTS; k++)
+		{
+			struct h3fu_text *text = &screen->texts[screen->text_count++];
+
+			text_widget_read(cache, elements + 0x4C * (unsigned long)k, offset, text);
+			snprintf(text->group, sizeof(text->group), "%s", group);
+			if (h3fu_log())
+			{
+				char const *raw = string_raw(screen, text->value);
+
+				platform_log("h3 forge ui:   text %s value %s (\"%s\") flags %lx font %d bounds %d %d %d %d (group %s)", text->name,
+					text->value_name, raw ? raw : "-", text->flags, (int)text->font, text->bounds[0], text->bounds[1], text->bounds[2],
+					text->bounds[3], group);
+			}
+		}
+	}
+	if (h3_cache_block(cache, bitmaps, 0x6C, &count, &elements))
+	{
+		for (k = 0; k < count && screen->bitmap_count < H3FU_MAXIMUM_BITMAPS; k++)
+		{
+			struct h3fu_bitmap *bitmap = &screen->bitmaps[screen->bitmap_count++];
+
+			bitmap_widget_read(cache, elements + 0x6C * (unsigned long)k, offset, bitmap);
+			snprintf(bitmap->group, sizeof(bitmap->group), "%s", group);
+			if (h3fu_log())
+				platform_log("h3 forge ui:   bitmap %s tag %s flags %lx shader %d blend %d depth %d bounds %d %d %d %d seq %d (group %s)",
+					bitmap->name, bitmap->tag != NONE ? h3_cache_tag_name(cache, bitmap->tag) : "-", bitmap->flags, (int)bitmap->shader,
+					(int)bitmap->blend, (int)bitmap->depth, bitmap->bounds[0], bitmap->bounds[1], bitmap->bounds[2], bitmap->bounds[3],
+					(int)bitmap->sequence, group);
+		}
+	}
+}
+
+/* a screen's legend: its first button key (scn3 0x68, 0x10 each; bkey: bounds 0xC, strings 0x2C, text widgets 0x3C) */
+static void legend_read(struct h3_cache *cache, struct h3fu_raw *raw, unsigned long keys, struct h3fu_screen *screen)
+{
+	long count, k, chosen = NONE, first, strings;
+	unsigned long elements, texts;
+	struct h3_cache_tag t;
+	short bounds[4];
+
+	if (!h3_cache_block(cache, keys, 0x10, &count, &elements))
+		return;
+	for (k = 0; k < count; k++)
+	{
+		long key = h3_cache_reference(cache, elements + 0x10 * (unsigned long)k);
+
+		if (h3fu_log() && key != NONE)
+		{
+			long n, j;
+			unsigned long kt;
+			struct h3_cache_tag kt_tag;
+
+			if (h3_cache_tag_get(cache, key, &kt_tag) && h3_cache_block(cache, kt_tag.address + 0x3C, 0x4C, &n, &kt))
+				for (j = 0; j < n; j++)
+				{
+					char const *raw = string_raw(screen, h3_cache_read32(cache, kt + 0x4C * (unsigned long)j + 0x40));
+
+					platform_log("h3 forge ui:   button key %ld %s: text %ld \"%s\"", k, h3_cache_tag_name(cache, key), j, raw ? raw : "-");
+				}
+		}
+		if (chosen == NONE)
+			chosen = key;
+	}
+	if (chosen == NONE || !h3_cache_tag_get(cache, chosen, &t) || !h3_cache_block(cache, t.address + 0x3C, 0x4C, &count, &texts) || count < 1)
+		return;
+	rect_read(cache, t.address + 0xC, bounds);
+	bounds[0] = (short)(bounds[0] + screen->origin[0]);
+	bounds[1] = (short)(bounds[1] + screen->origin[1]);
+	text_widget_read(cache, texts, bounds, &screen->legend);
+	strings = h3_cache_reference(cache, t.address + 0x2C);
+	unic_range(raw, strings != NONE ? h3_cache_tag_name(cache, strings) : NULL, &first, &count);
+	for (k = first; k < first + count && k < h3fs.string_count; k++)
+	{
+		if (h3fs.strings[k].id == screen->legend.value)
+		{
+			wide_from_utf8(screen->legend_text, H3FU_TEXT, h3fs.string_data + h3fs.strings[k].offset);
+			screen->legend_present = TRUE;
+			break;
+		}
+	}
+	if (h3fu_log())
+		platform_log("h3 forge ui:   legend %s: %s at %d %d", h3_cache_tag_name(cache, chosen), screen->legend_present ? "read" : "no text",
+			screen->legend.bounds[0], screen->legend.bounds[1]);
+}
+
+/* a screen (scn3: bounds 0xC, strings 0x2C, template 0x3C, groups 0x5C of 0x6C - parent grup 0, flags 0x10,
+name 0x14, bounds 0x1C, lists 0x3C, texts 0x48, bitmaps 0x54; button keys 0x68; a grup: bounds 0xC, lists 0x2C,
+texts 0x38, bitmaps 0x44). Its hidden groups (flag 3) are read too, marked with their names */
+static void screen_read(struct h3_cache *cache, struct h3fu_raw *raw, long tag, struct h3fu_screen *screen, int depth)
+{
+	struct h3_cache_tag t;
+	long count, k, strings, template_tag;
+	unsigned long groups;
+	short own[4], origin[2] = { 0, 0 };
+
+	if (tag == NONE || depth > 2 || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'scn3')
+		return;
+	template_tag = h3_cache_reference(cache, t.address + 0x3C);
+	if (template_tag != NONE)
+		screen_read(cache, raw, template_tag, screen, depth + 1);
+	rect_read(cache, t.address + 0xC, own);
+	if (own[0] || own[1] || own[2] || own[3])
+	{
+		origin[0] = (short)(H3FU_FRAME_HEIGHT / 2 + own[0]);
+		origin[1] = (short)(H3FU_FRAME_WIDTH / 2 + own[1]);
+	}
+	else if (template_tag != NONE)
+	{
+		origin[0] = screen->origin[0];
+		origin[1] = screen->origin[1];
+	}
+	screen->origin[0] = origin[0];
+	screen->origin[1] = origin[1];
+	if (h3fu_log())
+		platform_log("h3 forge ui: screen %s: bounds %d %d %d %d, origin %d %d, template %s", h3_cache_tag_name(cache, tag), own[0], own[1], own[2],
+			own[3], origin[0], origin[1], template_tag != NONE ? h3_cache_tag_name(cache, template_tag) : "-");
+	strings = h3_cache_reference(cache, t.address + 0x2C);
+	if (strings != NONE && !screen->string_count)
+		unic_range(raw, h3_cache_tag_name(cache, strings), &screen->string_first, &screen->string_count);
+	if (h3_cache_block(cache, t.address + 0x5C, 0x6C, &count, &groups))
+	{
+		for (k = 0; k < count; k++)
+		{
+			unsigned long at = groups + 0x6C * (unsigned long)k;
+			short bounds[4];
+			long parent = h3_cache_reference(cache, at);
+			struct h3_cache_tag pt;
+			char group_name[48], shown[48];
+			boolean hidden = (h3_cache_read32(cache, at + 0x10) & 8) != 0;
+
+			name_of(cache, h3_cache_read32(cache, at + 0x14), group_name, sizeof(group_name));
+			snprintf(shown, sizeof(shown), "%s%s", hidden ? "~" : "", group_name);
+			rect_read(cache, at + 0x1C, bounds);
+			if (h3fu_log())
+				platform_log("h3 forge ui:  group %s%s bounds %d %d %d %d parent %s", group_name, hidden ? " (hidden)" : "", bounds[0], bounds[1],
+					bounds[2], bounds[3], parent != NONE ? h3_cache_tag_name(cache, parent) : "-");
+			bounds[0] = (short)(bounds[0] + origin[0]);
+			bounds[1] = (short)(bounds[1] + origin[1]);
+			group_contents_read(cache, at + 0x3C, at + 0x48, at + 0x54, bounds, shown, screen);
+			if (parent != NONE && h3_cache_tag_get(cache, parent, &pt) && pt.group_tag == 'grup')
+			{
+				short parent_bounds[4], offset[2];
+
+				rect_read(cache, pt.address + 0xC, parent_bounds);
+				offset[0] = (short)(bounds[0] + parent_bounds[0]);
+				offset[1] = (short)(bounds[1] + parent_bounds[1]);
+				group_contents_read(cache, pt.address + 0x2C, pt.address + 0x38, pt.address + 0x44, offset, shown, screen);
+			}
+		}
+	}
+	if (!screen->legend_present)
+		legend_read(cache, raw, t.address + 0x68, screen);
+	screen->read = TRUE;
+}
+
+/* the creation menu's categories: its datasource ui\halox\sandbox_ui\categories (dsrc: elements 0x10 of 0x28,
+each one's values 0x18 of 8 - a string id name and its value) */
+static void categories_read(struct h3_cache *cache)
+{
+	long tag = h3_cache_find_tag(cache, 'dsrc', "ui\\halox\\sandbox_ui\\categories"), count, k;
+	unsigned long elements;
+	struct h3_cache_tag t;
+
+	h3fu.category_count = 0;
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || !h3_cache_block(cache, t.address + 0x10, 0x28, &count, &elements))
+		return;
+	for (k = 0; k < count && h3fu.category_count < H3FU_MAXIMUM_CATEGORIES; k++)
+	{
+		struct h3fu_category *category = &h3fu.categories[h3fu.category_count];
+		long values, j;
+		unsigned long pairs;
+
+		memset(category, 0, sizeof(*category));
+		if (!h3_cache_block(cache, elements + 0x28 * (unsigned long)k + 0x18, 8, &values, &pairs))
+			continue;
+		for (j = 0; j < values; j++)
+		{
+			unsigned long name = h3_cache_read32(cache, pairs + 8 * (unsigned long)j), value = h3_cache_read32(cache, pairs + 8 * (unsigned long)j + 4);
+			char key[48], value_name[48];
+			char const *text = string_raw(&h3fu.screens[H3_FORGE_UI_CREATE], value);
+
+			name_of(cache, name, key, sizeof(key));
+			name_of(cache, value, value_name, sizeof(value_name));
+			if (h3fu_log())
+				platform_log("h3 forge ui: category %ld: %s = %s (\"%s\")", k, key, value_name, text ? text : "-");
+			if (!category->name[0])
+				snprintf(category->name, sizeof(category->name), "%s", value_name);
+			if (!category->text[0] && text && !string_has_token(text))
+				snprintf(category->text, sizeof(category->text), "%s", text);
+			(void)key;
+		}
+		if (category->name[0])
+			h3fu.category_count++;
+	}
+}
+
+static void colors_read(struct h3_cache *cache)
+{
+	long tag = h3_cache_find_tag(cache, 'wigl', NULL), count, k;
+	struct h3_cache_tag t;
+	unsigned long presets;
+
+	h3fu.default_color[0] = h3fu.default_color[1] = h3fu.default_color[2] = 1.0f;
+	h3fu.color_count = 0;
+	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t))
+		return;
+	for (k = 0; k < 3; k++)
+		h3fu.default_color[k] = h3_cache_readf(cache, t.address + 0x54 + 4 + 4 * k);
+	if (h3_cache_block(cache, t.address + 0x74, 0x14, &count, &presets))
+	{
+		for (k = 0; k < count && h3fu.color_count < 32; k++)
+		{
+			unsigned long at = presets + 0x14 * (unsigned long)k;
+			int c;
+
+			h3fu.color_ids[h3fu.color_count] = h3_cache_read32(cache, at);
+			for (c = 0; c < 3; c++)
+				h3fu.colors[h3fu.color_count][c] = h3_cache_readf(cache, at + 8 + 4 * c);
+			h3fu.color_count++;
+		}
+	}
+}
+
+/* ---------- private code: textures */
+
+static struct bitmap_data *texture_new(long width, long height, unsigned char const *bgra)
+{
+	struct bitmap_data *bitmap = malloc(sizeof(*bitmap));
+	boolean made;
+
+	if (!bitmap)
+		return NULL;
+	memset(bitmap, 0, sizeof(*bitmap));
+	bitmap->signature = BITMAP_GROUP_TAG;
+	bitmap->width = (short)width;
+	bitmap->height = (short)height;
+	bitmap->depth = 1;
+	bitmap->format = 11;   /* (A8R8G8B8) */
+	bitmap->flags = FLAG(0);
+	bitmap->tag_index = NONE;
+	bitmap->cache_block_index = NONE;
+	bitmap->base_address = (void *)bgra;
+	platform_contiguous_side_begin();
+	made = rasterizer_bitmap_new(bitmap) && bitmap->hardware_format;
+	if (made)
+		rasterizer_bitmap_changed(bitmap);
+	platform_contiguous_side_end();
+	bitmap->base_address = NULL;
+	if (!made)
+	{
+		free(bitmap);
+		return NULL;
+	}
+	return bitmap;
+}
+
+static void texture_delete(struct bitmap_data *bitmap)
+{
+	if (!bitmap)
+		return;
+	if (bitmap->hardware_format)
+		rasterizer_bitmap_delete(bitmap);
+	free(bitmap);
+}
+
+static long power_of_two(long n)
+{
+	long p = 1;
+
+	while (p < n && p < 4096)
+		p <<= 1;
+	return p;
+}
+
+static struct h3fu_texture *texture_of(long tag)
+{
+	long k;
+
+	for (k = 0; k < h3fu.texture_count; k++)
+		if (h3fu.textures[k].tag == tag)
+			return h3fu.textures[k].bitmap ? &h3fu.textures[k] : NULL;
+	return NULL;
+}
+
+/* Halo 3 draws its interface in linear light into a target the display encodes; this engine
+draws into the encoded picture: a colour is drawn as its square root, a blended texel made so
+that blending it gives what blending light gives (h3_menu.c's ui_linear_texel).
+HALO_H3_MENU_LINEAR=0: as stored, as the main menu's */
+static boolean ui_linear(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = getenv("HALO_H3_MENU_LINEAR") ? atoi(getenv("HALO_H3_MENU_LINEAR")) != 0 : 1;
+	return on != 0;
+}
+
+static void ui_linear_texel(unsigned char *t)
+{
+	float a = t[3] / 255.0f, c = (t[0] > t[1] ? (t[0] > t[2] ? t[0] : t[2]) : (t[1] > t[2] ? t[1] : t[2])) / 255.0f;
+	float under = 1.0f - sqrtf(1.0f - a), over = c * sqrtf(a), made = under > over ? under : over;
+	int k;
+
+	if (a <= 0.0f || a >= 1.0f || made <= 0.0f)
+		return;
+	for (k = 0; k < 3; k++)
+	{
+		float v = t[k] * sqrtf(a) / made;
+
+		t[k] = (unsigned char)(v > 255.0f ? 255.0f : v + 0.5f);
+	}
+	t[3] = (unsigned char)(made * 255.0f + 0.5f);
+}
+
+/* every bitmap wanted read (its first image), made a texture its sides' powers of two, its
+sequences' first sprites' rectangles (bitm 0x54 of 0x40: sprites 0x34 of 0x20 - left 8, right 0xC,
+top 0x10, bottom 0x14) */
+static void textures_read(struct h3_cache *cache)
+{
+	long tags[H3FU_MAXIMUM_TEXTURES], k;
+	unsigned char *pixels[H3FU_MAXIMUM_TEXTURES];
+	unsigned long widths[H3FU_MAXIMUM_TEXTURES], heights[H3FU_MAXIMUM_TEXTURES];
+
+	memset(pixels, 0, sizeof(pixels));
+	memset(widths, 0, sizeof(widths));
+	memset(heights, 0, sizeof(heights));
+	for (k = 0; k < h3fu.texture_count; k++)
+		tags[k] = h3fu.textures[k].tag;
+	h3_bitmaps_read_rgba(cache, tags, h3fu.texture_count, pixels, widths, heights);
+	for (k = 0; k < h3fu.texture_count; k++)
+	{
+		struct h3fu_texture *texture = &h3fu.textures[k];
+		struct h3_cache_tag t;
+		long count, s, x, y, tw, th;
+		unsigned long sequences;
+		unsigned char *bgra;
+
+		if (!pixels[k])
+			continue;
+		texture->width = (long)widths[k];
+		texture->height = (long)heights[k];
+		tw = power_of_two(texture->width);
+		th = power_of_two(texture->height);
+		if (ui_linear())
+		{
+			unsigned long n = (unsigned long)(texture->width * texture->height), i;
+
+			for (i = 0; i < n; i++)
+				ui_linear_texel(pixels[k] + 4 * i);
+		}
+		if ((bgra = calloc((size_t)(tw * th), 4)) != NULL)
+		{
+			for (y = 0; y < texture->height; y++)
+			{
+				for (x = 0; x < texture->width; x++)
+				{
+					unsigned char const *in = pixels[k] + 4 * (y * texture->width + x);
+					unsigned char *out = bgra + 4 * (y * tw + x);
+
+					out[0] = in[2], out[1] = in[1], out[2] = in[0], out[3] = in[3];
+				}
+			}
+			texture->bitmap = texture_new(tw, th, bgra);
+			texture->texture_width = tw;
+			texture->texture_height = th;
+			free(bgra);
+		}
+		h3_bitmap_free(pixels[k]);
+		if (h3_cache_tag_get(cache, texture->tag, &t) && h3_cache_block(cache, t.address + 0x54, 0x40, &count, &sequences))
+		{
+			for (s = 0; s < count && s < H3FU_MAXIMUM_SEQUENCES; s++)
+			{
+				long sprite_count;
+				unsigned long sprites;
+
+				texture->sequences[s][0] = 0.0f, texture->sequences[s][1] = 1.0f;
+				texture->sequences[s][2] = 0.0f, texture->sequences[s][3] = 1.0f;
+				if (h3_cache_block(cache, sequences + 0x40 * (unsigned long)s + 0x34, 0x20, &sprite_count, &sprites) && sprite_count > 0)
+				{
+					long f;
+
+					for (f = 0; s == 0 && f < sprite_count && f < 8; f++)
+					{
+						texture->frames[f][0] = h3_cache_readf(cache, sprites + 0x20 * (unsigned long)f + 8);
+						texture->frames[f][1] = h3_cache_readf(cache, sprites + 0x20 * (unsigned long)f + 0xC);
+						texture->frames[f][2] = h3_cache_readf(cache, sprites + 0x20 * (unsigned long)f + 0x10);
+						texture->frames[f][3] = h3_cache_readf(cache, sprites + 0x20 * (unsigned long)f + 0x14);
+						texture->frame_count = (short)(f + 1);
+					}
+					texture->sequences[s][0] = h3_cache_readf(cache, sprites + 8);
+					texture->sequences[s][1] = h3_cache_readf(cache, sprites + 0xC);
+					texture->sequences[s][2] = h3_cache_readf(cache, sprites + 0x10);
+					texture->sequences[s][3] = h3_cache_readf(cache, sprites + 0x14);
+				}
+				texture->sequence_count = (short)(s + 1);
+			}
+		}
+		if (h3fu_log())
+			platform_log("h3 forge ui: texture %s %ldx%ld, %d sequences", h3_cache_tag_name(cache, texture->tag), texture->width, texture->height,
+				(int)texture->sequence_count);
+	}
+}
+
+/* ---------- private code: the load */
+
+static void h3fu_discard(void)
+{
+	long k;
+
+	for (k = 0; k < h3fu.texture_count; k++)
+		texture_delete(h3fu.textures[k].bitmap);
+	texture_delete(h3fu.white);
+	memset(&h3fu, 0, sizeof(h3fu));
+}
+
+/* the level's map's name (h3\<map>), FALSE when the level is not a Halo 3 one */
+static boolean level_map_name(char *name, int size)
+{
+	char const *scenario = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
+
+	if (!scenario || strncmp(scenario, "h3\\", 3) || !h3_level_direct_loaded())
+		return FALSE;
+	snprintf(name, (size_t)size, "%s", scenario + 3);
+	return TRUE;
+}
+
+static void h3fs_load(void)
+{
+	struct h3fu_raw raw;
+	char name[64];
+
+	if (h3fs.tried && h3fs.scenario_index == global_scenario_index && h3fs.generation == halo_map_generation)
+		return;
+	free(h3fs.strings);
+	free(h3fs.string_data);
+	memset(&h3fs, 0, sizeof(h3fs));
+	h3fs.tried = TRUE;
+	h3fs.scenario_index = global_scenario_index;
+	h3fs.generation = halo_map_generation;
+	if (!level_map_name(name, sizeof(name)) || !raw_open(&raw, name))
+		return;
+	strings_read(&raw);
+	raw_close(&raw);
+	platform_log("h3 forge ui: %s: %ld English strings", name, h3fs.string_count);
+}
+
+static void h3fu_load(void)
+{
+	char const *scenario = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
+	char const *setting = getenv("HALO_H3_FORGE_UI");
+	struct h3_cache *cache;
+	struct h3fu_raw raw;
+	char why[H3_CACHE_WHY_SIZE], name[64];
+	char const *slash;
+	short s;
+
+	if (h3fu.tried && h3fu.scenario_index == global_scenario_index && h3fu.generation == halo_map_generation)
+		return;
+	h3fu_discard();
+	h3fu.tried = TRUE;
+	h3fu.scenario_index = global_scenario_index;
+	h3fu.generation = halo_map_generation;
+	if (!scenario || strncmp(scenario, "h3\\", 3) || !h3_level_direct_loaded() || (setting && !atoi(setting)))
+		return;
+	/* (the map's file: h3\<map>, its last part) */
+	slash = strrchr(scenario, '\\');
+	snprintf(name, sizeof(name), "%s", scenario + 3);
+	why[0] = 0;
+	cache = h3_cache_open(h3_maps_directory_of(name), name, why, sizeof(why));
+	if (!cache)
+	{
+		platform_log("h3 forge ui: %s: %s: the port's Forge menu", name, why);
+		return;
+	}
+	(void)slash;
+	if (!raw_open(&raw, name))
+	{
+		platform_log("h3 forge ui: %s: not read: the port's Forge menu", name);
+		h3_cache_close(cache);
+		return;
+	}
+	h3fs_load();
+	colors_read(cache);
+	for (s = 0; s < NUMBER_OF_H3_FORGE_UI_SCREENS; s++)
+	{
+		long tag = h3_cache_find_tag(cache, 'scn3', h3fu_screen_names[s]);
+
+		if (tag != NONE)
+			screen_read(cache, &raw, tag, &h3fu.screens[s], 0);
+		else
+			platform_log("h3 forge ui: %s: no %s", name, h3fu_screen_names[s]);
+	}
+	categories_read(cache);
+	textures_read(cache);
+	raw_close(&raw);
+	h3_cache_close(cache);
+	{
+		static unsigned char const white[4 * 4 * 4] =
+		{
+			255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+			255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
+		};
+
+		h3fu.white = texture_new(4, 4, white);
+	}
+	h3fu.loaded = h3fu.screens[H3_FORGE_UI_CREATE].read && h3fs.string_count > 0;
+	platform_log("h3 forge ui: %s: Halo 3's Forge screens %s (creation %d widgets, properties %d, budget %d; %ld strings, %d categories, %ld textures)",
+		name, h3fu.loaded ? "read" : "NOT read: the port's Forge menu",
+		h3fu.screens[0].bitmap_count + h3fu.screens[0].text_count + h3fu.screens[0].list_count,
+		h3fu.screens[1].bitmap_count + h3fu.screens[1].text_count + h3fu.screens[1].list_count,
+		h3fu.screens[2].bitmap_count + h3fu.screens[2].text_count + h3fu.screens[2].list_count, h3fs.string_count, (int)h3fu.category_count,
+		h3fu.texture_count);
+}
+
+/* ---------- private code: drawing */
+
+static short blend_function_of(short method)
+{
+	static short const functions[8] = { 0, 3, 1, 0, 2, 0, 6, 7 };
+
+	return method >= 0 && method < 8 ? functions[method] : 0;
+}
+
+static pixel32 argb_of(float const *argb)
+{
+	pixel32 out = 0;
+	int k;
+
+	for (k = 0; k < 4; k++)
+	{
+		float v = argb[k] < 0.0f ? 0.0f : argb[k] > 1.0f ? 1.0f : argb[k];
+
+		if (k > 0 && ui_linear())
+			v = sqrtf(v);
+		out = (out << 8) | (pixel32)(v * 255.0f + 0.5f);
+	}
+	return out;
+}
+
+static void quad_draw(struct bitmap_data *bitmap, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, pixel32 color,
+	short blend)
+{
+	struct dynamic_screen_vertex vertices[4];
+	struct rasterizer_dynamic_screen_geometry_parameters parameters;
+	float const xs[4] = { x0, x1, x1, x0 }, ys[4] = { y0, y0, y1, y1 };
+	short k;
+
+	if (!bitmap)
+		return;
+	for (k = 0; k < 4; k++)
+	{
+		vertices[k].position.x = xs[k];
+		vertices[k].position.y = ys[k];
+		vertices[k].texture_coordinates.x = k == 1 || k == 2 ? u1 : u0;
+		vertices[k].texture_coordinates.y = k >= 2 ? v1 : v0;
+		vertices[k].color = color;
+	}
+	csmemset(&parameters, 0, sizeof(parameters));
+	parameters.map_texture_scale[0].i = parameters.map_texture_scale[0].j = 1.0f;
+	parameters.map_scale[0].i = parameters.map_scale[0].j = 1.0f;
+	parameters.framebuffer_blend_function = blend;
+	parameters.map[0] = bitmap;
+	rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
+}
+
+/* a plain rectangle of the frame (top, left, bottom, right), argb */
+static void rectangle_draw(float top, float left, float bottom, float right, float const *argb)
+{
+	quad_draw(h3fu.white, h3fu_left + h3fu_scale * left, h3fu_top + h3fu_scale * top, h3fu_left + h3fu_scale * right,
+		h3fu_top + h3fu_scale * bottom, 0.0f, 0.0f, 1.0f, 1.0f, argb_of(argb), 0);
+}
+
+/* a bitmap widget at the frame's (top, left), its size its bounds' or its sprite's, tinted by argb;
+wide > 0: that width (a bar stretched) */
+static void bitmap_draw(struct h3fu_bitmap const *b, float top, float left, float const *argb, float wide_given)
+{
+	struct h3fu_texture const *texture = texture_of(b->tag);
+	float rect[4] = { 0.0f, 1.0f, 0.0f, 1.0f }, wide, high, x0, y0;
+
+	if (!texture || argb[0] <= 0.0f || b->shader)
+		return;
+	if (texture->sequence_count > 0 && b->sequence >= 0 && b->sequence < texture->sequence_count)
+		memcpy(rect, texture->sequences[b->sequence], sizeof(rect));
+	if (b->frame > 0 && b->frame < texture->frame_count)
+		memcpy(rect, texture->frames[b->frame], sizeof(rect));
+	wide = (rect[1] - rect[0]) * (float)texture->width;
+	high = (rect[3] - rect[2]) * (float)texture->height;
+	if (b->bounds[3] > b->bounds[1] && b->bounds[2] > b->bounds[0])
+	{
+		wide = (float)(b->bounds[3] - b->bounds[1]);
+		high = (float)(b->bounds[2] - b->bounds[0]);
+	}
+	if (wide_given > 0.0f)
+		wide = wide_given;
+	x0 = h3fu_left + h3fu_scale * left;
+	y0 = h3fu_top + h3fu_scale * top;
+	quad_draw(texture->bitmap, x0, y0, x0 + h3fu_scale * wide, y0 + h3fu_scale * high,
+		rect[0] * (float)texture->width / (float)texture->texture_width, rect[2] * (float)texture->height / (float)texture->texture_height,
+		rect[1] * (float)texture->width / (float)texture->texture_width, rect[3] * (float)texture->height / (float)texture->texture_height,
+		argb_of(argb), blend_function_of(b->blend));
+}
+
+/* a line in this engine's interface font (a character Halo 3's fonts lack) */
+static void engine_text_draw(wchar_t const *text, float x0, float y0, float x1, float y1, float const *argb, short justification)
+{
+	long font = interface_get_tag_index(_interface_font_terminal);
+	long system_font = interface_get_tag_index(_interface_font_system);
+	real_argb_color color;
+	rectangle2d r;
+	float unit = 480.0f / (float)render.camera.viewport_bounds.y1;
+
+	if (system_font != NONE)
+		font = system_font;
+	if (font == NONE || !text[0])
+		return;
+	color.alpha = argb[0];
+	color.red = argb[1];
+	color.green = argb[2];
+	color.blue = argb[3];
+	r.x0 = (short)(x0 * unit);
+	r.x1 = (short)(x1 * unit);
+	r.y0 = (short)(y0 * unit);
+	r.y1 = (short)(y1 * unit);
+	draw_string_set_draw_mode(font, NONE, justification, 0, &color);
+	rasterizer_draw_unicode_string(&r, NULL, NULL, 0, text);
+}
+
+static short text_font(short font, wchar_t const *text)
+{
+	short tries[2], t;
+	long k;
+
+	tries[0] = font;
+	tries[1] = 1;
+	if (!h3_font_ready())
+		return NONE;
+	for (t = 0; t < 2; t++)
+	{
+		for (k = 0; text[k]; k++)
+			if (text[k] != ' ' && !h3_font_has(tries[t], text[k]))
+				break;
+		if (!text[k])
+			return tries[t];
+	}
+	return NONE;
+}
+
+/* text in the frame's bounds (top, left, bottom, right): Halo 3's font of the widget's (flags:
+justification 3 left / 4 right / else centred, 6 uppercase, 16 no shadow, 18 one line), argb */
+static void text_draw(wchar_t const *source, short const *bounds, float const *argb, unsigned long flags, short font_id)
+{
+	wchar_t text[H3FU_TEXT];
+	short font;
+	float right = bounds[3] > bounds[1] ? (float)bounds[3] : (float)bounds[1] + 600.0f;
+	float bottom = bounds[2] > bounds[0] ? (float)bounds[2] : (float)bounds[0] + 40.0f;
+	float left = (float)bounds[1], top = (float)bounds[0], width = right - left;
+	long n, start, line = 0;
+	short justification = (flags & FLAG(3)) ? 0 : (flags & FLAG(4)) ? 2 : 1;
+
+	if (argb[0] <= 0.0f || !source[0])
+		return;
+	for (n = 0; source[n] && n < (long)NUMBEROF(text) - 1; n++)
+		text[n] = (flags & FLAG(6)) && source[n] >= 'a' && source[n] <= 'z' ? (wchar_t)(source[n] - 'a' + 'A') : source[n];
+	text[n] = 0;
+	font = text_font(font_id, text);
+	if (font == NONE)
+	{
+		engine_text_draw(text, h3fu_left + h3fu_scale * left, h3fu_top + h3fu_scale * top, h3fu_left + h3fu_scale * right,
+			h3fu_top + h3fu_scale * bottom, argb, justification);
+		return;
+	}
+	for (start = 0; start < n; line++)
+	{
+		long end = n, k, last_space = NONE;
+		float x, baseline, line_width, height = (float)(h3_font_ascent(font) + h3_font_descent(font));
+		float shadow[4];
+
+		for (k = start; k < n && text[k] != '\n'; k++)
+			;
+		end = k;
+		if (!(flags & FLAG(18)))
+		{
+			for (k = start; k < end; k++)
+			{
+				if (text[k] == ' ')
+					last_space = k;
+				if (k > start && h3_font_measure(font, text + start, k - start + 1) > width)
+				{
+					end = last_space != NONE && last_space > start ? last_space : k;
+					break;
+				}
+			}
+		}
+		baseline = top + (float)line * height + (float)h3_font_ascent(font);
+		if (baseline - (float)h3_font_ascent(font) > bottom + 2.0f && line > 0)
+			break;
+		line_width = h3_font_measure(font, text + start, end - start);
+		x = justification == 0 ? left : justification == 2 ? right - line_width : left + 0.5f * (width - line_width);
+		if (!(flags & FLAG(16)))
+		{
+			shadow[0] = argb[0] * 0.75f;
+			shadow[1] = shadow[2] = shadow[3] = 0.0f;
+			h3_font_draw(font, text + start, end - start, h3fu_left + h3fu_scale * (x + 1.0f), h3fu_top + h3fu_scale * (baseline + 1.0f), h3fu_scale,
+				argb_of(shadow), 0);
+		}
+		h3_font_draw(font, text + start, end - start, h3fu_left + h3fu_scale * x, h3fu_top + h3fu_scale * baseline, h3fu_scale, argb_of(argb), 0);
+		start = end;
+		if (start < n && text[start] == '\n')
+			start++;
+		else
+			while (start < n && text[start] == ' ')
+				start++;
+	}
+}
+
+static void text_draw_ascii(char const *source, short const *bounds, float const *argb, unsigned long flags, short font_id)
+{
+	wchar_t text[H3FU_TEXT];
+
+	wide_from_ascii(text, H3FU_TEXT, source);
+	text_draw(text, bounds, argb, flags, font_id);
+}
+
+static void text_color(struct h3fu_text const *t, float alpha, float *argb)
+{
+	argb[0] = alpha;
+	argb[1] = t->color[0];
+	argb[2] = t->color[1];
+	argb[3] = t->color[2];
+}
+
+static int depth_compare(void const *a, void const *b)
+{
+	short da = (*(struct h3fu_bitmap const *const *)a)->depth, db = (*(struct h3fu_bitmap const *const *)b)->depth;
+
+	return (int)da - (int)db;
+}
+
+/* a skin's text by its value's name ("name", "items_left", "item_cost", "value"), NULL */
+static struct h3fu_text const *skin_text(struct h3fu_list const *list, char const *value_name)
+{
+	short k;
+
+	for (k = 0; k < list->skin_text_count; k++)
+		if (!strcmp(list->skin_texts[k].value_name, value_name))
+			return &list->skin_texts[k];
+	return NULL;
+}
+
+/* a cell of a row: text in the skin's text's bounds from the row's corner, its colour (dimmer
+off the focused row) */
+static void cell_draw(struct h3fu_text const *t, float top, float left, char const *text, boolean focused, unsigned long extra)
+{
+	short bounds[4];
+	float argb[4];
+
+	if (!t || !text || !text[0])
+		return;
+	bounds[0] = (short)(top + t->bounds[0]);
+	bounds[1] = (short)(left + t->bounds[1]);
+	bounds[2] = (short)(top + t->bounds[2]);
+	bounds[3] = (short)(left + t->bounds[3]);
+	text_color(t, 1.0f, argb);
+	/* (a row of which no more may be placed: grey, as Halo 3's "BARREL, SMALL  0") */
+	if (extra & FLAG(31))
+		argb[1] = argb[2] = argb[3] = 0.35f;
+	(void)focused;
+	text_draw_ascii(text, bounds, argb, t->flags | FLAG(18) | (extra & ~FLAG(31)), t->font);
+}
+
+/* a list's rows, the view's: each cell in the skin's text of its kind - the name in "name", the
+count in "items_left" (the creation menu's #), the value in "item_cost" or "value" -, the focused
+row's bar the skin's bitmaps. The header list (the creation menu's "category": one row) the view's
+title */
+static void list_draw(struct h3fu_list const *list, struct h3_forge_ui_view const *view)
+{
+	short first = 0, visible = list->rows, k;
+	struct h3fu_text const *name_text = skin_text(list, "name"), *count_text = skin_text(list, "items_left");
+	struct h3fu_text const *value_text = skin_text(list, "item_cost");
+
+	if (!value_text)
+		value_text = skin_text(list, "value");
+	if (!name_text && list->skin_text_count > 0)
+		name_text = &list->skin_texts[0];
+	/* (a list of no rows: the spinners', drawn by their rows) */
+	if (!list->rows)
+		return;
+	/* (the header: the category's name, Halo 3's own words - "WEAPONS <color argb=#55ffffff>(1 of 7)</color>":
+	its coloured part in that colour's alpha) */
+	if (!strcmp(list->name, "category") && list->rows == 1)
+	{
+		wchar_t text[H3FU_TEXT], tail[H3FU_TEXT];
+		short bounds[4], font;
+		float argb[4], tail_alpha = 1.0f;
+		char head[H3FU_NAME_BYTES];
+		char const *open, *close;
+
+		if (!name_text || !view->title[0])
+			return;
+		snprintf(head, sizeof(head), "%s", view->title);
+		tail[0] = 0;
+		if ((open = strstr(view->title, "<color argb=#")) != NULL && (close = strchr(open, '>')) != NULL)
+		{
+			unsigned long colour = strtoul(open + 13, NULL, 16);
+
+			head[open - view->title] = 0;
+			tail_alpha = (float)((colour >> 24) & 0xFF) / 255.0f;
+			wide_from_utf8(tail, H3FU_TEXT, close + 1);
+		}
+		wide_from_utf8(text, H3FU_TEXT, head);
+		bounds[0] = (short)(list->point[0] + list->row_top[0] + name_text->bounds[0]);
+		bounds[1] = (short)(list->point[1] + list->row_left[0] + name_text->bounds[1]);
+		bounds[2] = (short)(list->point[0] + list->row_top[0] + name_text->bounds[2]);
+		bounds[3] = (short)(list->point[1] + list->row_left[0] + name_text->bounds[3]);
+		text_color(name_text, 1.0f, argb);
+		font = text_font(name_text->font, text);
+		if (tail[0] && font != NONE && text_font(name_text->font, tail) == font)
+		{
+			/* (both parts in one line, centred as one) */
+			long n = 0, m = 0, k;
+			float space, whole, x;
+			wchar_t upper[H3FU_TEXT];
+
+			while (text[n])
+				n++;
+			while (n > 0 && text[n - 1] == ' ')
+				text[--n] = 0;
+			while (tail[m])
+				m++;
+			space = h3_font_measure(font, L" ", 1);
+			whole = h3_font_measure(font, text, n) + space + h3_font_measure(font, tail, m);
+			x = (float)bounds[1] + 0.5f * ((float)(bounds[3] - bounds[1]) - whole);
+			bounds[1] = (short)x;
+			bounds[3] = (short)(x + h3_font_measure(font, text, n) + 2.0f);
+			text_draw(text, bounds, argb, (name_text->flags & ~FLAG(4)) | FLAG(3) | FLAG(18), name_text->font);
+			for (k = 0; k < m; k++)
+				upper[k] = (name_text->flags & FLAG(6)) && tail[k] >= 'a' && tail[k] <= 'z' ? (wchar_t)(tail[k] - 'a' + 'A') : tail[k];
+			upper[m] = 0;
+			bounds[1] = (short)(x + h3_font_measure(font, text, n) + space);
+			bounds[3] = (short)(bounds[1] + h3_font_measure(font, tail, m) + 2.0f);
+			argb[0] = tail_alpha;
+			text_draw(upper, bounds, argb, (name_text->flags & ~FLAG(4)) | FLAG(3) | FLAG(18), name_text->font);
+			return;
+		}
+		text_draw(text, bounds, argb, name_text->flags | FLAG(18), name_text->font);
+		return;
+	}
+	if (visible > view->row_count)
+		visible = view->row_count;
+	if (view->focus >= visible && visible > 0)
+		first = (short)(view->focus - visible + 1);
+	for (k = 0; k < visible; k++)
+	{
+		short row = (short)(first + k), b;
+		float top = (float)(list->point[0] + list->row_top[k]), left = (float)(list->point[1] + list->row_left[k]);
+		boolean focused = row == view->focus;
+
+		if (row >= view->row_count)
+			break;
+		for (b = 0; focused && b < list->skin_bitmap_count; b++)
+		{
+			float bar[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+			bitmap_draw(&list->skin_bitmaps[b], top + (float)list->skin_bitmaps[b].bounds[0], left + (float)list->skin_bitmaps[b].bounds[1], bar, 0.0f);
+		}
+		{
+			unsigned long spent = !focused && !strcmp(view->counts[row], "0") ? FLAG(31) : 0;
+
+			cell_draw(name_text, top, left, view->rows[row], focused, spent);
+			cell_draw(count_text, top, left, view->counts[row], focused, spent);
+			cell_draw(value_text, top, left, view->values[row], focused, spent);
+		}
+		if (view->editing && focused && value_text)
+		{
+			/* (the value being changed: between arrows, as a spinner's) */
+			char arrows[48];
+
+			snprintf(arrows, sizeof(arrows), "<   %s   >", view->values[row]);
+			cell_draw(value_text, top, left, arrows, TRUE, 0);
+		}
+	}
+	/* (more rows than shown: the list's arrows, up and down) */
+	(void)0;
+}
+
+static void screen_draw(short which, struct h3_forge_ui_view const *view)
+{
+	struct h3fu_screen const *screen = &h3fu.screens[which];
+	struct h3fu_bitmap const *order[H3FU_MAXIMUM_BITMAPS];
+	short count = 0, k;
+	char shown[52];
+
+	snprintf(shown, sizeof(shown), "~%s", view->group);
+	for (k = 0; k < screen->bitmap_count; k++)
+		if (screen->bitmaps[k].group[0] != '~' || (view->group[0] && !strcmp(screen->bitmaps[k].group, shown)))
+			order[count++] = &screen->bitmaps[k];
+	qsort((void *)order, (size_t)count, sizeof(order[0]), depth_compare);
+	for (k = 0; k < count; k++)
+	{
+		float white[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+		bitmap_draw(order[k], (float)order[k]->bounds[0], (float)order[k]->bounds[1], white, 0.0f);
+	}
+	for (k = 0; k < screen->text_count; k++)
+	{
+		struct h3fu_text const *t = &screen->texts[k];
+		wchar_t text[H3FU_TEXT];
+		char const *raw = string_raw(screen, t->value);
+		float argb[4];
+
+		if (t->group[0] == '~' && (!view->group[0] || strcmp(t->group, shown)))
+			continue;
+		text_color(t, 1.0f, argb);
+		/* (texts the game fills: the budget box's item and its description, the properties' help) */
+		if (!strcmp(t->value_name, "item"))
+		{
+			text_draw_ascii(view->item, t->bounds, argb, t->flags, t->font);
+			continue;
+		}
+		if (!strcmp(t->value_name, "description"))
+		{
+			text_draw_ascii(view->description, t->bounds, argb, t->flags, t->font);
+			continue;
+		}
+		if (!raw || string_has_token(raw))
+			continue;
+		wide_from_utf8(text, H3FU_TEXT, raw);
+		text_draw(text, t->bounds, argb, t->flags, t->font);
+	}
+	for (k = 0; k < screen->list_count; k++)
+	{
+		struct h3fu_list const *list = &screen->lists[k];
+
+		if (list->group[0] == '~' && (!view->group[0] || strcmp(list->group, shown)))
+			continue;
+		list_draw(list, view);
+	}
+	if (screen->legend_present)
+	{
+		float argb[4];
+
+		text_color(&screen->legend, 1.0f, argb);
+		text_draw(screen->legend_text, screen->legend.bounds, argb, screen->legend.flags, screen->legend.font);
+	}
+}
+
+/* ---------- public code */
+
+boolean h3_forge_ui_available(void)
+{
+	h3fu_load();
+	return h3fu.loaded;
+}
+
+short h3_forge_ui_category_count(void)
+{
+	h3fu_load();
+	return h3fu.category_count;
+}
+
+boolean h3_forge_ui_category(short index, char *name, int name_size, char *header, int header_size)
+{
+	h3fu_load();
+	if (index < 0 || index >= h3fu.category_count)
+		return FALSE;
+	snprintf(name, (size_t)name_size, "%s", h3fu.categories[index].name);
+	snprintf(header, (size_t)header_size, "%s", h3fu.categories[index].text);
+	return TRUE;
+}
+
+boolean h3_forge_ui_draw(struct h3_forge_ui_view const *view)
+{
+	float width, height;
+
+	h3fu_load();
+	if (!h3fu.loaded || !view || view->screen < 0 || view->screen >= NUMBER_OF_H3_FORGE_UI_SCREENS || !h3fu.screens[view->screen].read)
+		return FALSE;
+	width = (float)(render.camera.viewport_bounds.x1 - render.camera.viewport_bounds.x0);
+	height = (float)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
+	if (width < 16.0f || height < 16.0f)
+		return FALSE;
+	h3fu_scale = width / (float)H3FU_FRAME_WIDTH < height / (float)H3FU_FRAME_HEIGHT ? width / (float)H3FU_FRAME_WIDTH : height / (float)H3FU_FRAME_HEIGHT;
+	h3fu_left = 0.5f * (width - h3fu_scale * (float)H3FU_FRAME_WIDTH);
+	h3fu_top = 0.5f * (height - h3fu_scale * (float)H3FU_FRAME_HEIGHT);
+	screen_draw(view->screen, view);
+	(void)rectangle_draw;
+	return TRUE;
+}
+
+boolean h3_forge_ui_string(unsigned long id, char *out, int size)
+{
+	char const *raw;
+	wchar_t text[H3FU_TEXT];
+	long k;
+
+	if (size > 0)
+		out[0] = 0;
+	h3fs_load();
+	raw = string_raw(NULL, id);
+	if (!raw || string_has_token(raw) || !raw[0])
+		return FALSE;
+	wide_from_utf8(text, H3FU_TEXT, raw);
+	for (k = 0; text[k] && k < size - 1; k++)
+		out[k] = text[k] < 0x80 ? (char)text[k] : '?';
+	out[k] = 0;
+	return out[0] != 0;
+}
+
+boolean h3_forge_ui_hud_draw(char const *budget, char const *held)
+{
+	(void)budget;
+	(void)held;
+	return FALSE;
+}
+
+#endif

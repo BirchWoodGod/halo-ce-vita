@@ -80,6 +80,8 @@ boolean main_menu_is_active(void);
 boolean cache_files_map_installed(char const *map_name);
 /* ui_widget.c's: the menus' sounds (its _ui_audio_feedback_*) */
 void ui_play_audio_feedback_sound(short audio_feedback);
+static boolean forge_menu_halo3_shown(void);   /* (forge_menu_halo3.inc) */
+static boolean forge_menu_halo3_handle(unsigned int pressed);
 
 /* ---------- constants */
 
@@ -974,7 +976,8 @@ static void handle(unsigned int pressed)
 		return;
 	if (forge_menu.screen == _screen_lobby)
 		lobby_handle(pressed);
-	else if (forge_menu.screen == _screen_game)
+	/* (a Halo 3 map's: Halo 3's screens' controls first, forge_menu_halo3.inc) */
+	else if (forge_menu.screen == _screen_game && !forge_menu_halo3_handle(pressed))
 		game_handle(pressed);
 }
 
@@ -2021,7 +2024,9 @@ void forge_menu_render(
 		ui_style_panel(PANEL_X, PANEL_Y, PANEL_WIDTH, PANEL_HEIGHT, 1.0f);
 		render_lobby();
 	}
-	else
+	/* (a Halo 3 map's OBJECTS and PROPERTIES: Halo 3's own screens, drawn
+	with the HUD - forge_menu_halo3_draw -, no panel) */
+	else if (!forge_menu_halo3_shown())
 	{
 		render_game();
 	}
@@ -2102,8 +2107,11 @@ void forge_menu_draw_hold(
 	ui_overlay_rect(x, y, width * fraction, height, 2.0f, 0xE8553DFF);
 }
 
+#include "forge_menu_halo3.inc"
+
 #else
 
+boolean forge_menu_halo3_draw(void) { return FALSE; }
 void forge_menu_open_lobby(void) { }
 void forge_menu_game_open_now(void) { }
 boolean forge_menu_game_open(void) { return FALSE; }

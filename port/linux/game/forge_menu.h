@@ -83,4 +83,10 @@ along, 0 to 1, as a fill over the crosshair */
 void forge_menu_draw_hold(
 	float fraction);
 
+/* (forge.c's forge_draw, the Forge menu open) on a Halo 3 map, Halo 3's own
+Forge screens drawn for OBJECTS and PROPERTIES (forge_menu_halo3.inc):
+TRUE when they were (forge_menu_render then draws no panel) */
+boolean forge_menu_halo3_draw(
+	void);
+
 #endif
