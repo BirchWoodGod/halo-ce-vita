@@ -33,6 +33,8 @@ unsigned char game_state_persistent_storage_exists(void);
 unsigned char game_team_is_enemy(short our_team_index, short other_team_index);
 /* (h2_ai.c) */
 unsigned char h2_ai_actors_always_active(void);
+/* (h2_cinematics.c: camera_scripting.c's scripted camera update) */
+unsigned char h2_cinematics_camera_frame(union real_point3d *position, union real_vector3d *forward, union real_vector3d *up, float *field_of_view);
 /* (h2_ai.c) */
 unsigned char h2_ai_behaviour_enabled(long actor_index, short behaviour);
 /* (h2_ai_budget.c) */

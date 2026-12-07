@@ -648,7 +648,7 @@ void scripted_camera_update(
 		result->flags &= ~FLAG(5);
 	}
 
-	switch (camera_script_globals.mode)
+	HALO2({ real_point3d h2_point; real_vector3d h2_forward, h2_up; real h2_field_of_view; if (h2_cinematics_camera_frame(&h2_point, &h2_forward, &h2_up, &h2_field_of_view)) { camera_script_globals.mode = _camera_script_mode_point; camera_script_globals.camera_point_index = NONE; camera_script_globals.relative_object_index = NONE; camera_script_globals.point = h2_point; camera_script_globals.forward = h2_forward; camera_script_globals.up = h2_up; camera_script_globals.field_of_view = h2_field_of_view; camera_script_globals.timer = 0.f; } }) switch (camera_script_globals.mode)
 	{
 	case _camera_script_mode_point:
 		if (camera_script_globals.relative_object_index != NONE)
