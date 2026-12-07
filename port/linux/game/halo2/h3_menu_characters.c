@@ -902,7 +902,7 @@ static char const character_fragment_source[] =
 	"		specular *= 0.25;\n"
 	"		diffuse *= 0.1;\n"
 	/* (and its gold: Halo 3's is its environment cube's, not read - yellow overhead to orange below) */
-	"		sky = mix(vec3(0.80, 0.20, 0.0), vec3(1.0, 0.62, 0.08), smoothstep(-0.5, 0.6, mirrored.z)) * dot(sky, vec3(0.3, 0.5, 0.2)) * 5.0;\n"
+	"		sky = mix(vec3(0.80, 0.20, 0.0), vec3(1.0, 0.62, 0.08), smoothstep(-0.5, 0.6, mirrored.z)) * dot(sky, vec3(0.3, 0.5, 0.2)) * h2u[19].x;\n"
 	"		fresnel = vec3(0.5 + 0.5 * pow(1.0 - nv, 5.0));\n"
 	"	}\n"
 	/* (a visor - its environment's share past 1.5 -: a mirror, its diffuse light a quarter: a STAND-IN for its own values) */
@@ -1137,6 +1137,54 @@ static void pixel_object_draw(long object_index, float (*uniforms)[4], boolean c
 		halo_custom_fragment_program(NULL, NULL, 0);
 }
 
+static struct { short set; float position[3], travel[3]; } lobby_lights[16];
+static long lobby_light_count;
+
+/* a lobby's light on a character at a place: the way from the place to the light (the nearest of
+the lobbies' lights within reach, as h3_menu_character_light_at) and how much of the light
+reaches it - whole within HALO_H3_MENU_LIGHT_CONE degrees of the light's axis (22), none past
+HALO_H3_MENU_LIGHT_CONE_END (40): the lights' tags' cone is 60 degrees across; its falloff is a
+stand-in. 0: no light's */
+static short pixel_lobby_light(float const *place, float *way, float *reach)
+{
+	static float inner = -1.0f, outer;
+	float travel[3], best = 1e30f;
+	short set = h3_menu_character_light_at(place[0], place[1], place[2], travel);
+	long i, found = NONE;
+	int k;
+
+	*reach = 0.0f;
+	if (!set)
+		return 0;
+	if (inner < 0.0f)
+	{
+		inner = cosf(0.01745329f * pixel_setting("HALO_H3_MENU_LIGHT_CONE", 22.0f));
+		outer = cosf(0.01745329f * pixel_setting("HALO_H3_MENU_LIGHT_CONE_END", 40.0f));
+	}
+	for (i = 0; i < lobby_light_count; i++)
+	{
+		float d = 0.0f;
+
+		for (k = 0; k < 3; k++)
+			d += (place[k] - lobby_lights[i].position[k]) * (place[k] - lobby_lights[i].position[k]);
+		if (lobby_lights[i].set == set && d < best)
+			best = d, found = i;
+	}
+	if (found == NONE)
+		return 0;
+	{
+		float along = 0.0f;
+
+		for (k = 0; k < 3; k++)
+			way[k] = lobby_lights[found].position[k] - place[k];
+		unit3(way);
+		for (k = 0; k < 3; k++)
+			along -= way[k] * lobby_lights[found].travel[k];
+		*reach = along >= inner ? 1.0f : along <= outer ? 0.0f : (along - outer) / (inner - outer);
+	}
+	return set;
+}
+
 /* (h3_frame.c, before Halo 3's frame pass) the open lobby's characters into the frame's light */
 void h3_menu_characters_draw(void)
 {
@@ -1149,7 +1197,7 @@ void h3_menu_characters_draw(void)
 	for (i = 0; i < pixel_object_count; i++)
 	{
 		struct object_datum *object;
-		float (*u)[4] = uniforms, travel[3] = { 0.0f, 0.0f, -1.0f }, to_camera[3];
+		float (*u)[4] = uniforms, way[3] = { 0.0f, 0.0f, 1.0f }, to_camera[3], reach = 0.0f, place[3];
 		float key, sky, fill, ambient;
 		short set;
 		int k;
@@ -1162,24 +1210,45 @@ void h3_menu_characters_draw(void)
 			begun = TRUE;
 		}
 		pixel_uniforms_view(u, &render.camera, &render.frustum, FALSE);
-		set = h3_menu_character_light_at(object->object.bounding_sphere_center.x, object->object.bounding_sphere_center.y,
-			object->object.bounding_sphere_center.z, travel);
-		key = set == 1 ? pixel_setting("HALO_H3_MENU_PL_KEY", 2.2f) : pixel_setting("HALO_H3_MENU_PL_KEY_CAMPAIGN", 1.2f);
+		/* (a character's place for its light: its own, not what it holds') */
+		{
+			struct object_datum *holder = object;
+			long j;
+
+			if (pixel_objects[i].held)
+				for (j = 0; j < pixel_object_count; j++)
+					if (!pixel_objects[j].held && pixel_objects[j].character == pixel_objects[i].character && object_try_and_get(pixel_objects[j].object))
+						holder = object_get(pixel_objects[j].object);
+			for (k = 0; k < 3; k++)
+				place[k] = holder->object.bounding_sphere_center.n[k];
+		}
+		set = pixel_lobby_light(place, way, &reach);
+		key = reach * (set == 1 ? pixel_setting("HALO_H3_MENU_PL_KEY", 0.9f) : pixel_setting("HALO_H3_MENU_PL_KEY_CAMPAIGN", 0.9f));
+		if (getenv("HALO_H3_MENU_PL_LOG"))
+		{
+			static int logged;
+
+			if (logged++ % 600 < pixel_object_count)
+				platform_log("h3 chars: object %ld (character %ld%s) at %.2f %.2f %.2f: light set %d from %.2f %.2f %.2f, reach %.2f; camera at %.2f %.2f %.2f", i,
+					pixel_objects[i].character, pixel_objects[i].held ? ", held" : "", place[0], place[1], place[2], (int)set, way[0], way[1], way[2], reach,
+					render.camera.position.x, render.camera.position.y, render.camera.position.z);
+		}
 		sky = pixel_setting("HALO_H3_MENU_PL_SKY", 0.55f);
-		fill = pixel_setting("HALO_H3_MENU_PL_FILL", 0.25f);
-		ambient = pixel_setting("HALO_H3_MENU_PL_AMBIENT", 0.12f);
+		fill = pixel_setting("HALO_H3_MENU_PL_FILL", 0.7f);
+		ambient = pixel_setting("HALO_H3_MENU_PL_AMBIENT", 0.3f);
 		for (k = 0; k < 3; k++)
 			to_camera[k] = render.camera.position.n[k] - object->object.bounding_sphere_center.n[k];
 		unit3(to_camera);
 		/* (the lobby's light as its placement aims it; the storm's sky from overhead; a fill from the camera's side) */
-		pixel_light(u, 0, -travel[0], -travel[1], -travel[2], key, key, key);
+		pixel_light(u, 0, way[0], way[1], way[2], key, key, key);
 		pixel_light(u, 1, 0.0f, 0.0f, 1.0f, 0.8f * sky, 0.9f * sky, sky);
 		pixel_light(u, 2, to_camera[0], to_camera[1], to_camera[2] + 0.4f, fill, fill, fill);
 		u[10][0] = 0.8f * ambient * 2.0f, u[10][1] = 0.9f * ambient * 2.0f, u[10][2] = ambient * 2.0f;
 		u[10][3] = pixel_setting("HALO_H3_MENU_PL_ENV", 1.0f);
 		u[11][0] = u[11][1] = u[11][2] = ambient * 0.5f;
-		u[11][3] = pixel_setting("HALO_H3_MENU_PL_SPECULAR", 1.0f);
-		u[0][3] = pixel_setting("HALO_H3_MENU_PL_EXPOSURE", 2.6f);
+		u[11][3] = pixel_setting("HALO_H3_MENU_PL_SPECULAR", 0.5f);
+		u[0][3] = pixel_setting("HALO_H3_MENU_PL_EXPOSURE", 0.95f);
+		u[18][0] = pixel_setting("HALO_H3_MENU_PL_VISOR", 1.0f);
 		pixel_object_draw(pixel_objects[i].object, u, TRUE);
 	}
 	if (begun)
@@ -1345,6 +1414,7 @@ void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long s
 		u[11][3] = pixel_setting("HALO_H3_MENU_CARD_SPECULAR", 1.0f);
 		exposure = pixel_setting("HALO_H3_MENU_CARD_EXPOSURE", 0.85f);
 		u[0][3] = exposure;
+		u[18][0] = pixel_setting("HALO_H3_MENU_CARD_VISOR", 5.0f);
 	}
 	pixel_object_draw(object_index, u, TRUE);
 	/* (and what it holds) */
@@ -1425,8 +1495,10 @@ void h3_menu_character_permutation(long species, int region, short stored, char 
 }
 
 /* the lobbies' lights (h3_level.h) */
+#if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 static struct { short set; float position[3], travel[3]; } lobby_lights[16];
 static long lobby_light_count;
+#endif
 
 void h3_menu_character_lights_reset(void)
 {

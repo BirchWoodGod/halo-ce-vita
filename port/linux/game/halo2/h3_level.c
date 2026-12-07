@@ -10904,6 +10904,23 @@ H3_ALIGN static long menu_lights_read(struct build *build, struct menu_light *li
 		lights[made].travel[0] = -cosf(yaw) * cosf(pitch);
 		lights[made].travel[1] = -sinf(yaw) * cosf(pitch);
 		lights[made].travel[2] = -sinf(pitch);
+		/* (round 8: where the lights aim. A light shines along its placement's UP axis, and the
+		placement's three angles turn it roll outermost - about x by the third angle, about y by
+		minus the second (the first, about z, turns the up axis not at all): up = (-sin pitch,
+		-cos pitch sin roll, cos pitch cos roll). Found by fitting every convention to the five
+		lights that have a character to light - custom games, campaign, editor, the two appearance
+		lights: this one alone points each at its character, within 16 degrees (its cone is 60).
+		Before, the light was taken to go against its forward axis: right for the custom games'
+		light by chance (its up is its forward turned over, 8 degrees apart), 70 degrees off the
+		campaign lobby's Chief - round 6's and 7's "cause not found". HALO_H3_MENU_LIGHT_AXIS=0: as before) */
+		if (env_float("HALO_H3_MENU_LIGHT_AXIS", 1.0f) != 0.0f)
+		{
+			float roll = readf(e + 0x1C);
+
+			lights[made].travel[0] = -sinf(pitch);
+			lights[made].travel[1] = -cosf(pitch) * sinf(roll);
+			lights[made].travel[2] = cosf(pitch) * cosf(roll);
+		}
 		lights[made].intensity = 1.0f;
 		if (getenv("HALO_H3_MENU_LOG"))
 			platform_log("h3 level: light placement %ld: %s at %.2f %.2f %.2f yaw %.2f pitch %.2f", i, name, readf(e + 8), readf(e + 12), readf(e + 16), yaw, pitch);
