@@ -135,6 +135,10 @@ void h3_level_structure_bsp_entered(short index)
 		return;
 	bsp = parts.bsp_of_ce[index];
 	p = &parts.part[bsp];
+	/* (the water's splash sprites: their bitmaps' datums are not the made
+	ones in a mission made in parts - 010 halted at once, 'expected bitm,
+	got jpt!' -: left out, the ripples kept) */
+	h3_water_splash_sprites_enable(FALSE);
 	/* (a revert to a checkpoint in another BSP: the part in was not left
 	through the switch - the texture cache let go of its bitmaps here,
 	while its image is still where they lie) */

@@ -282,6 +282,36 @@ void h3_water_splash_bitmaps_map(
 	}
 }
 
+static long h3_water_sprites_saved[H3_WATER_SPLASH_KINDS][H3_WATER_SPLASH_EMITTERS];
+static boolean h3_water_sprites_off;
+
+void h3_water_splash_sprites_enable(
+	boolean on)
+{
+	int kind;
+	long e;
+
+	if (on == !h3_water_sprites_off)
+		return;
+	for (kind = 0; kind < H3_WATER_SPLASH_KINDS; kind++)
+	{
+		for (e = 0; e < h3_water_splash_live[kind].emitter_count &&
+			e < H3_WATER_SPLASH_EMITTERS; e++)
+		{
+			struct h3_water_emitter *m = &h3_water_splash_live[kind].emitters[e];
+
+			if (on)
+				m->bitmap = h3_water_sprites_saved[kind][e];
+			else
+			{
+				h3_water_sprites_saved[kind][e] = m->bitmap;
+				m->bitmap = NONE;
+			}
+		}
+	}
+	h3_water_sprites_off = !on;
+}
+
 static boolean h3_water_splashes_on(void)
 {
 	static int on = -1;
@@ -948,6 +978,7 @@ void h3_water_commit(
 	h3_water_vehicle_count = 0;
 	memcpy(h3_water_splash_live, h3_water_splash_staged, sizeof(h3_water_splash_live));
 	memcpy(h3_water_splash_live_valid, h3_water_splash_staged_valid, sizeof(h3_water_splash_live_valid));
+	h3_water_sprites_off = FALSE;
 	memcpy(h3_water_pattern_live, h3_water_pattern_staged, sizeof(h3_water_pattern_live));
 	h3_water_pattern_live_slices = h3_water_pattern_staged_slices;
 	h3_water_ripples_clear();

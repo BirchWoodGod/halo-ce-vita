@@ -251,6 +251,14 @@ void h3_water_splash_bitmaps_map(
 	unsigned long (*map)(long index),
 	long first);
 
+/* (merge of the campaign and the water: a mission made in parts) the
+splashes' sprites' datums are not their made bitmaps' there (010 halted
+at once: 'expected tag group bitm but got jpt!'): left out (FALSE) as each
+part is put in, the ripples kept; TRUE puts them back. A new level's
+commit starts with them on */
+void h3_water_splash_sprites_enable(
+	boolean on);
+
 /* (the level's make) a kind's splash */
 void h3_water_splash_set(
 	int kind,

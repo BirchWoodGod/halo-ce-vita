@@ -18342,8 +18342,10 @@ part_things_done:
 	layout.soso_first = shader_first + build->shader_count;
 	bitmap_first = layout.soso_first + soso_count;
 	collision_first = bitmap_first + build->bitmap_count;
-	/* (the water splashes' sprites: their made bitmaps' tag datums) */
-	h3_water_splash_bitmaps_map(tag_id, bitmap_first);
+	/* (the water splashes' sprites: their made bitmaps' tag datums - the
+	level's own make's alone: a part made on the worker has none of them) */
+	if (!make_part.active)
+		h3_water_splash_bitmaps_map(tag_id, bitmap_first);
 	collision_count = 0;
 	for (i = 0; i < build->slot_count; i++)
 	{
