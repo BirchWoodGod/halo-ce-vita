@@ -8849,6 +8849,7 @@ curve, the display's encode - into the frame. */
 
 extern void (*halo_h3_frame_pass)(struct halo_h3_frame_parameters const *parameters, float measured[2]);
 extern void (*halo_h3_frame_float)(int on);
+extern void (*halo_h3_frame_keep)(void);
 
 enum
 {
@@ -8870,6 +8871,9 @@ static struct
 	GLuint float_texture;
 	GLsizei float_width, float_height;
 	BOOL float_on, failed;
+	/* (the main menu: the frame as h3_frame_keep copied it, before that menu's effects were drawn) */
+	GLuint kept;
+	GLsizei kept_width, kept_height;
 } h3_frame_state;
 
 static GLuint h3_frame_program_make(const char *vertex, const char *fragment, const char *what)
@@ -8940,7 +8944,7 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"}\n";
 	static const char *light =
 		"in vec2 texcoord;\n"
-		"uniform sampler2D frame, scene_depth;\n"
+		"uniform sampler2D frame, scene_depth, frame_kept;\n"
 		"uniform vec4 viewport;\n"
 		"uniform vec4 camera, corner[4];\n"
 		"uniform vec2 depth_range;\n"
@@ -8987,7 +8991,7 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"	vec3 ray = mix(mix(corner[2].xyz, corner[3].xyz, at.x), mix(corner[0].xyz, corner[1].xyz, at.x), at.y);\n"
 		"	vec3 eye = camera.xyz;\n"
 		"	float view_depth = depth_range.x * depth_range.y / (depth_range.y - d * (depth_range.y - depth_range.x));\n"
-		"	vec3 extinction = vec3(1.0), inscatter = vec3(0.0);\n"
+		"	vec3 extinction = vec3(1.0), inscatter = vec3(0.0), added = vec3(0.0);\n"
 		"	if (d < 1.0)\n"
 		"	{\n"
 		"		if (mode_level != 0)\n"
@@ -9003,12 +9007,22 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"		vec3 down = normalize(ray);\n"
 		"		scatter(0, eye, eye + down * min((eye.z - sky_ground.y) / max(-down.z, 1e-4), a_distances[0].y), extinction, inscatter);\n"
 		"		inscatter *= sky_ground.z;\n"
+		/* (sky_ground.w > 0: the frame was kept (h3_frame_keep) before the main menu's lightning and digging
+		beams were added to it. They stand before this haze: the light they added - the frame holds its
+		root, so the square of the roots' difference - is taken out of the haze and added after it) */
+		"		if (sky_ground.w > 0.0)\n"
+		"		{\n"
+		"			vec3 kept = max(texelFetch(frame_kept, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.0));\n"
+		"			added = max(sqrt(c) - kept, vec3(0.0));\n"
+		"			added *= added;\n"
+		"			c = kept * kept;\n"
+		"		}\n"
 		"	}\n"
 		"	if (mode_debug == 1) { color = vec4(1.0 - extinction, 1.0); return; }\n"
 		"	if (mode_debug == 4) { color = vec4(vec3(d < 1.0 ? fract(view_depth) : 1.0), 1.0); return; }\n"
 		"	if (mode_debug == 5) { color = vec4(d < 1.0 ? fract(eye + ray * view_depth) : vec3(0.0), 1.0); return; }\n"
 		"	float made = d < 1.0 ? exposures.x : exposures.z;\n"
-		"	c = c * extinction + inscatter * made;\n"
+		"	c = c * extinction + inscatter * made + added;\n"
 		"	c *= exposures.y / made;\n"
 		"	if (visr.x > 0.0 && d < 1.0)\n"
 		"	{\n"
@@ -9152,6 +9166,7 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		glUseProgram(h3_frame_state.programs[H3_FRAME_LIGHT_PROGRAM]);
 		glUniform1i(glGetUniformLocation(h3_frame_state.programs[H3_FRAME_LIGHT_PROGRAM], "frame"), 0);
 		glUniform1i(glGetUniformLocation(h3_frame_state.programs[H3_FRAME_LIGHT_PROGRAM], "scene_depth"), 1);
+		glUniform1i(glGetUniformLocation(h3_frame_state.programs[H3_FRAME_LIGHT_PROGRAM], "frame_kept"), 2);
 		glUseProgram(h3_frame_state.programs[H3_FRAME_COMPOSITE_PROGRAM]);
 		glUniform1i(glGetUniformLocation(h3_frame_state.programs[H3_FRAME_COMPOSITE_PROGRAM], "light"), 0);
 		glUniform1i(glGetUniformLocation(h3_frame_state.programs[H3_FRAME_COMPOSITE_PROGRAM], "small"), 1);
@@ -9201,12 +9216,49 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 	return TRUE;
 }
 
+/* (Halo 3 mode's main menu only: h3_frame.c calls it before that menu's lightning and digging beams
+are drawn into the frame) the frame's colour as it stands, copied - the next pass's sky_ground
+branch reads it (sky_ground[3]) to tell those effects' light from the scene's. Never called
+outside that menu: nothing else changes */
+static void h3_frame_keep(void)
+{
+	struct render_target_entry *back_buffer, *depth;
+	GLsizei width, height;
+
+	if (!device.gl_ready || !device.render_target || device.render_target->Data != device.back_buffer.Data)
+		return;
+	back_buffer = render_target_get(&device.back_buffer);
+	depth = device.depth_stencil ? render_target_get(device.depth_stencil) : NULL;
+	if (!back_buffer)
+		return;
+	width = (GLsizei)back_buffer->target.gl_width;
+	height = (GLsizei)back_buffer->target.gl_height;
+	if (!h3_frame_state.kept)
+		glGenTextures(1, &h3_frame_state.kept);
+	if (h3_frame_state.kept_width != width || h3_frame_state.kept_height != height)
+	{
+		glBindTexture(GL_TEXTURE_2D, h3_frame_state.kept);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_HALF_FLOAT, NULL);
+		h3_frame_state.kept_width = width;
+		h3_frame_state.kept_height = height;
+	}
+	glDisable(GL_SCISSOR_TEST);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0));
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(h3_frame_state.kept, 0));
+	glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+	glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, depth ? depth->target.texture : 0));
+	xgpu_gl_state_invalidate();
+}
+
 static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, float measured[2])
 {
 	struct render_target_entry *back_buffer, *depth;
 	GLsizei width, height;
 	GLuint program;
 	float scale_x, scale_y;
+	float sky_ground[4];
 	int i;
 
 	measured[0] = measured[1] = -20.0f;
@@ -9249,6 +9301,16 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	glActiveTexture(GL_TEXTURE1);
 	glBindTexture(GL_TEXTURE_2D, h3_frame_state.depth_copy);
 	glBindSampler(1, h3_frame_state.nearest);
+	/* (the kept frame, only where h3_frame_keep made one this size: else the branch is as it was) */
+	memcpy(sky_ground, parameters->sky_ground, sizeof(sky_ground));
+	if (sky_ground[3] > 0.0f && h3_frame_state.kept && h3_frame_state.kept_width == width && h3_frame_state.kept_height == height)
+	{
+		glActiveTexture(GL_TEXTURE2);
+		glBindTexture(GL_TEXTURE_2D, h3_frame_state.kept);
+		glBindSampler(2, h3_frame_state.nearest);
+	}
+	else
+		sky_ground[3] = 0.0f;
 	{
 		float bounds[4] = { (float)parameters->viewport[0] * scale_x, (float)parameters->viewport[1] * scale_y,
 			(float)parameters->viewport[2] * scale_x, (float)parameters->viewport[3] * scale_y };
@@ -9294,7 +9356,7 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	}
 	glUniform1i(glGetUniformLocation(program, "mode_level"), parameters->level.on);
 	glUniform1i(glGetUniformLocation(program, "mode_sky"), parameters->sky_inscatter);
-	glUniform4fv(glGetUniformLocation(program, "sky_ground"), 1, parameters->sky_ground);
+	glUniform4fv(glGetUniformLocation(program, "sky_ground"), 1, sky_ground);
 	glUniform1i(glGetUniformLocation(program, "mode_debug"), parameters->debug);
 	{
 		float exposures[4] = { parameters->bake_exposure, parameters->exposure, parameters->sky_bake_exposure, 0.0f };
@@ -9419,6 +9481,7 @@ __attribute__((constructor)) static void halo3_frame_install(void)
 {
 	halo_h3_frame_pass = h3_frame_pass;
 	halo_h3_frame_float = h3_frame_float;
+	halo_h3_frame_keep = h3_frame_keep;
 }
 
 /* (port, Halo 3 mode's front end: h3_menu.c) a screen blur behind a panel

@@ -1366,6 +1366,19 @@ void h3_menu_scene_effects_draw(void)
 		h3s_sky.storm_known = TRUE;
 	}
 	fxm.frame_ms = system_milliseconds();
+	/* (round 12: the plain's haze. Round 11 drew what the pass's haze took of the effects' light again over the
+	finished frame - after the screen effect, so cyan-white where the menu is blue, and without bloom. Now the
+	frame is kept as it stands here, and the pass adds what the effects add to it AFTER its haze and before
+	everything else of its (exposure, bloom, tone curve, screen effect): the effects stand before the haze, their
+	render methods' fog being off (read), and are otherwise the frame's light like any other.
+	HALO_H3_MENU_FX_HAZE: 2 this (default), 0 round 11's second drawing, 1 round 10's, under the haze) */
+	{
+		static int haze = -1;
+
+		if (haze < 0)
+			haze = getenv("HALO_H3_MENU_FX_HAZE") ? atoi(getenv("HALO_H3_MENU_FX_HAZE")) : 2;
+		fxm.kept = haze == 2 && h3_frame_keep_before_effects();
+	}
 	fxm_draw(fxm.frame_ms, h3s_draw_lightning != 0, h3s_draw_beam != 0, &fxm.frame_lightning, &fxm.frame_beam);
 	fxm.frame_drew = TRUE;
 }
@@ -1405,7 +1418,7 @@ void h3_menu_scene_draw(void)
 		tags_lightning = fxm.frame_lightning, tags_beam = fxm.frame_beam;
 		/* (round 11: what the pass's haze over the plain took of their light, again - the same moment: nothing moves,
 		nothing new is emitted) */
-		if (fxm.before_haze && h3_frame_sky_ground_on())
+		if (fxm.before_haze && !fxm.kept && h3_frame_sky_ground_on())
 		{
 			boolean again_lightning, again_beam;
 

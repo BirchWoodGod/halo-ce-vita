@@ -73,6 +73,8 @@ boolean h3_level_direct_loaded(void);
 
 void (*halo_h3_frame_pass)(struct halo_h3_frame_parameters const *parameters, float measured[2]);
 void (*halo_h3_frame_float)(int on);
+/* (round 12; d3d8_gl.c sets it: the frame's colour as it stands, copied for the next pass) */
+void (*halo_h3_frame_keep)(void);
 /* (the renderer's anisotropy when the player chose none: d3d8_gl.c; h3_level.c sets it) */
 int halo_anisotropy_default;
 /* (d3d8_gl.c reads it: the depth the main menu's effect quads are drawn and tested at -
@@ -239,6 +241,22 @@ boolean h3_frame_sky_ground_on(void)
 float h3_frame_shown_exposure(void)
 {
 	return frame_last.valid ? frame_last.exposure : 1.0f;
+}
+
+/* (round 12) the frame kept as it stands, before the main menu's lightning and digging beams are added to
+it (h3_menu_scene.c): this frame's pass then takes what was added since out of its haze over the plain - the
+effects stand before that haze - and adds it after, still before the exposure, the bloom, the tone curve
+and the screen effect. TRUE: kept, the pass will do so (the renderer has the copy and the haze is on) */
+static boolean frame_kept;
+
+boolean h3_frame_keep_before_effects(void)
+{
+	frame_kept = FALSE;
+	if (!halo_h3_frame_keep || !h3_frame_sky_ground_on())
+		return FALSE;
+	halo_h3_frame_keep();
+	frame_kept = TRUE;
+	return TRUE;
 }
 
 void h3_frame_sky_ground_set(int on, float height, float scale)
@@ -507,6 +525,9 @@ void h3_frame_render(void)
 	memcpy(parameters.sky_ground, frame_sky_ground, sizeof(parameters.sky_ground));
 	if (!frame_state.atmosphere || !parameters.level.on)
 		parameters.sky_ground[0] = 0.0f;
+	/* (round 12: the frame was kept before the menu's effects - see h3_frame_keep_before_effects) */
+	parameters.sky_ground[3] = frame_kept ? 1.0f : 0.0f;
+	frame_kept = FALSE;
 	parameters.bake_exposure = f->bake_exposure > 0.0f ? f->bake_exposure : 1.0f;
 	parameters.sky_bake_exposure = f->sky_bake_exposure > 0.0f ? f->sky_bake_exposure : parameters.bake_exposure;
 	parameters.exposure = exp2f(frame_state.stops);

@@ -86,7 +86,10 @@ add_src_times_srcalpha, and smaller copies of each: these textures have no mipma
 - Before the plain's haze (round 11): the frame's pass draws the level's atmosphere over the sky's
   pixels under the horizon and takes nearly all the light there, the effects' too; what it took of
   theirs is drawn again over the finished frame (fxm_light, fxm.over_haze). HALO_H3_MENU_FX_HAZE=1:
-  not, as round 10.
+  not, as round 10. Round 12: that second drawing was after the screen effect (cyan-white where the
+  menu is blue) and had no bloom. The frame is kept before the effects are drawn instead
+  (h3_frame_keep_before_effects) and the pass adds their light after its haze, before its exposure,
+  bloom, tone curve and screen effect. HALO_H3_MENU_FX_HAZE=0: round 11's second drawing.
 
 Inferences, stated: an attached effect starts again when its last event is over (the tags' loop
 start is none for the beam); an event's emitters emit for its duration; a particle's size is
@@ -254,6 +257,7 @@ static struct
 	/* (drawn in the frame's depth: fxm_depth; what the pass's haze over the plain took of their light drawn again
 	over the finished frame: fxm_light - on, that draw now, the frame's exposure, the frame draw's moment) */
 	boolean depth, before_haze, over_haze, color_light;
+	boolean kept; /* (round 12: the frame was kept before the effects; the pass keeps them out of the haze) */
 	float shown_exposure;
 	unsigned long frame_ms;
 	short hold;
@@ -1952,7 +1956,9 @@ static void fxm_draw(unsigned long now_ms, boolean lightning, boolean beam, bool
 		fxm.beam_side = getenv("HALO_H3_MENU_FX_BEAM_SIZE") ? (float)atof(getenv("HALO_H3_MENU_FX_BEAM_SIZE")) : 2.0f;
 		/* (in the frame's depth: the scene's depth is the target's before the frame's pass and after it) */
 		fxm.depth = !(getenv("HALO_H3_MENU_FX_DEPTH") && !atoi(getenv("HALO_H3_MENU_FX_DEPTH")));
-		fxm.before_haze = !(getenv("HALO_H3_MENU_FX_HAZE") && atoi(getenv("HALO_H3_MENU_FX_HAZE")));
+		/* (0: round 11's second drawing over the finished frame; 1: under the haze; 2 or unset: h3_menu_scene.c's kept
+		frame, and the second drawing only where the frame could not be kept) */
+		fxm.before_haze = !(getenv("HALO_H3_MENU_FX_HAZE") && atoi(getenv("HALO_H3_MENU_FX_HAZE")) == 1);
 		fxm.color_light = !(getenv("HALO_H3_MENU_FX_COLOR_LIGHT") && !atoi(getenv("HALO_H3_MENU_FX_COLOR_LIGHT")));
 		for (k = 0; k < FXM_INSTANCES; k++)
 			fxm.instances[k].held = NONE;
