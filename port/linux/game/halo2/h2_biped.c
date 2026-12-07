@@ -136,14 +136,23 @@ enum
 	MULTIPURPOSE_SIZE = 128,
 };
 
-/* the most nodes a made model keeps: this engine's whole model
-(MODEL_NODES), its parts skinned their own nodes at a time (the part
-palettes, which the Vita's renderer draws too - rasterizer_xbox.c's
-rasterizer_model_part_skinning is both's: the Vita kept 43, and the
-Prophets lost their faces, wattles and jaws' leaves - their cutscene faces
-still); HALO_H2_BIPED_COLLAPSE=1 what the renderer skins at once (the
-tests) */
-#define RENDERER_NODES ((short)(getenv("HALO_H2_BIPED_COLLAPSE") ? RENDERER_SKINNED_NODES : MODEL_NODES))
+/* the most nodes a made model keeps. With part palettes (a renderer that
+skins a part's own nodes at a time, H2_RENDERER_PART_PALETTES) this engine's
+whole model, MODEL_NODES; without them what the renderer skins at once,
+RENDERER_SKINNED_NODES (node_collapse). This tree's renderer has none:
+models.c gives it the first 43 node matrices and custom_edition_part_
+palette_add is h2_engine_stubs.c's no-op, so a vertex on a node past them
+was skinned by stale constants - the cutscene faces' spikes (Miranda's
+61 nodes, her lower lips on the jaw at 46 and 47; Johnson's and Hood's 53;
+birchwood-h2 round 10). HALO_H2_BIPED_COLLAPSE=0 keeps every node (the
+spikes, for tests), =1 collapses with palettes too */
+#if defined(H2_RENDERER_PART_PALETTES)
+#define RENDERER_NODES ((short)(getenv("HALO_H2_BIPED_COLLAPSE") && strcmp(getenv("HALO_H2_BIPED_COLLAPSE"), "0") ? \
+	RENDERER_SKINNED_NODES : MODEL_NODES))
+#else
+#define RENDERER_NODES ((short)(getenv("HALO_H2_BIPED_COLLAPSE") && !strcmp(getenv("HALO_H2_BIPED_COLLAPSE"), "0") ? \
+	MODEL_NODES : RENDERER_SKINNED_NODES))
+#endif
 
 /* ---------- structures */
 
@@ -2105,10 +2114,31 @@ H2_ALIGN static void node_links(short const *parents, short count, short *childr
 	}
 }
 
+/* whether a node is a finger's (l_ or r_, index, middle, pinky, ring or
+thumb, then its joint's number) */
+static boolean finger_node_name(char const *name)
+{
+	static char const *const fingers[] = { "index", "middle", "pinky", "ring", "thumb" };
+	short f;
+
+	if ((name[0] != 'l' && name[0] != 'r') || name[1] != '_')
+		return FALSE;
+	for (f = 0; f < (short)(sizeof(fingers) / sizeof(fingers[0])); f++)
+	{
+		size_t length = strlen(fingers[f]);
+
+		if (!strncmp(name + 2, fingers[f], length) && name[2 + length] >= '0' && name[2 + length] <= '9' && !name[3 + length])
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* a skeleton of more nodes than this engine's renderer skins at once
 (RENDERER_NODES) made one it does: leaf nodes of the face (eyes, brows,
-lips, throat: the Elite's, animated in cinematics, not multiplayer) and
-physics helpers left out, their vertices their parents' (stand_ins.md) */
+lips, throat: the Elite's, animated in cinematics, not multiplayer), the
+fingers' last joints and physics helpers left out, their vertices their
+parents' (stand_ins.md); then, while there is room, the face's leaves the
+cutscenes move most and the fingers' joints back */
 H2_ALIGN static void node_collapse(struct made_biped *biped)
 {
 	short n, kept = 0, remap[MAXIMUM_NODES];
@@ -2123,8 +2153,8 @@ H2_ALIGN static void node_collapse(struct made_biped *biped)
 			char const *name = biped->node_names[n];
 			boolean leaf = biped->node_child[n] == NONE;
 
-			remap[n] = (leaf && n > 0 && (!strncmp(name, "f_", 2) || !strncmp(name, "eye_", 4) || !strcmp(name, "physics_control"))) ?
-				NONE : kept++;
+			remap[n] = (leaf && n > 0 && (!strncmp(name, "f_", 2) || !strncmp(name, "eye_", 4) || !strcmp(name, "physics_control") ||
+				(finger_node_name(name) && !getenv("HALO_H2_BIPED_KEEP_FINGERS")))) ? NONE : kept++;
 		}
 		/* (room left: the face's leaves the cutscenes' graphs move most -
 		lips, mouth corners, upper eyelids, inner brows, eyes - kept back,
@@ -2183,6 +2213,33 @@ H2_ALIGN static void node_collapse(struct made_biped *biped)
 					{
 						if (kept + back + 2 > RENDERER_NODES)
 							continue;
+						remap[m] = 0;
+						back++;
+					}
+					remap[n] = 0;
+					back++;
+				}
+			}
+			/* (the fingers' last joints, a left one with its right, while
+			there is room, after the face's: a 61-node Miranda keeps her
+			lips, mouth corners and upper eyelids and loses her fingertips'
+			bend; HALO_H2_BIPED_KEEP_FINGERS=1 keeps them first, as before) */
+			for (n = 0; n < count && kept + back < RENDERER_NODES; n++)
+			{
+				if (remap[n] == NONE && biped->node_child[n] == NONE && finger_node_name(biped->node_names[n]))
+				{
+					char mirror[32];
+					short m;
+
+					snprintf(mirror, sizeof(mirror), "%c%s", biped->node_names[n][0] == 'l' ? 'r' : 'l', biped->node_names[n] + 1);
+					for (m = 0; m < count && strcmp(biped->node_names[m], mirror); m++)
+						;
+					if (m == count || remap[m] != NONE || biped->node_child[m] != NONE)
+						m = NONE;
+					if (kept + back + (m != NONE ? 2 : 1) > RENDERER_NODES)
+						continue;
+					if (m != NONE)
+					{
 						remap[m] = 0;
 						back++;
 					}
