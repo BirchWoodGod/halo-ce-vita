@@ -1334,6 +1334,9 @@ H2_ALIGN static boolean geometry_make(struct h2_cache *cache, struct made_biped 
 						}
 						o->weight = second >= 0 && weights[best] + weights[second] > 0.0f ?
 							weights[best] / (weights[best] + weights[second]) : 1.0f;
+						/* (tests: HALO_H2_BIPED_ONE_NODE=1, each vertex on its heaviest node alone) */
+						if (getenv("HALO_H2_BIPED_ONE_NODE"))
+							o->nodes[1] = o->nodes[0], o->weight = 1.0f;
 					}
 				}
 				have_position = TRUE;

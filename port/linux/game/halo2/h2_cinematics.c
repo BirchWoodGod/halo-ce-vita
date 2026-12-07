@@ -2601,7 +2601,8 @@ long h2_cinematics_object_animation(long object_index, long graph_handle, char c
 			}
 			if (HALO_ENV_ONCE("HALO_H2_CINEMATIC_LOG") && animation->node_map)
 			{
-				for (n = 0; n < model->nodes.count && n < 8; n++)
+				/* (HALO_H2_CINEMATIC_LOG_NODES=1: every node, not the first 8) */
+				for (n = 0; n < model->nodes.count && (n < 8 || getenv("HALO_H2_CINEMATIC_LOG_NODES")); n++)
 				{
 					struct model_node const *node = TAG_BLOCK_GET_ELEMENT(&model->nodes, n, struct model_node);
 					short m = animation->node_map[n];
@@ -2613,6 +2614,29 @@ long h2_cinematics_object_animation(long object_index, long graph_handle, char c
 						pose ? pose->translation[0] : 0.0f, pose ? pose->translation[1] : 0.0f, pose ? pose->translation[2] : 0.0f,
 						pose ? pose->rotation[0] : 0.0f, pose ? pose->rotation[1] : 0.0f, pose ? pose->rotation[2] : 0.0f, pose ? pose->rotation[3] : 0.0f,
 						m != NONE ? animation->track.sets[m] : -1);
+				}
+				/* (and the face's nodes at later frames) */
+				if (getenv("HALO_H2_CINEMATIC_LOG_NODES"))
+				{
+					static long const frames[] = { 30, 90, 150, 240 };
+					int fi;
+
+					for (fi = 0; fi < 4; fi++)
+					{
+						for (n = 0; n < model->nodes.count && frames[fi] < animation->track.frame_count; n++)
+						{
+							struct model_node const *node = TAG_BLOCK_GET_ELEMENT(&model->nodes, n, struct model_node);
+							short m = animation->node_map[n];
+							struct h2_animation_pose pose;
+
+							if (m == NONE || (strncmp(node->name, "f_", 2) && strcmp(node->name, "jaw") && strcmp(node->name, "head")))
+								continue;
+							track_pose(&animation->track, frames[fi], m, &pose);
+							platform_log("h2 cinematics: frame %ld node %d %s: %.3f %.3f %.3f q %.3f %.3f %.3f %.3f s %.3f", frames[fi], n, node->name,
+								pose.translation[0], pose.translation[1], pose.translation[2], pose.rotation[0], pose.rotation[1], pose.rotation[2],
+								pose.rotation[3], pose.scale);
+						}
+					}
 				}
 			}
 		}
@@ -3580,6 +3604,16 @@ __attribute__((noinline)) static void h2_cinematics_node_matrices_pose(long obje
 			place_from_quaternion(rotation, translation, &local);
 			local.scale = scale;
 			place_compose(parent >= 0 && parent < count ? &world[parent] : &a->anchor, &local, &world[i]);
+			/* (tests: HALO_H2_CINEMATIC_POSE_LOG=<a node name's start>: those
+			nodes' local and world places, a second apart) */
+			if (getenv("HALO_H2_CINEMATIC_POSE_LOG") && game_time_get() % 30 == 0 &&
+				!strncmp(node->name, getenv("HALO_H2_CINEMATIC_POSE_LOG"), strlen(getenv("HALO_H2_CINEMATIC_POSE_LOG"))))
+			{
+				platform_log("h2 cinematics: pose %08lx tick %ld node %ld %s k %d sets %d: local %.3f %.3f %.3f q %.3f %.3f %.3f %.3f s %.3f | world %.3f %.3f %.3f s %.3f",
+					(unsigned long)object_index, (long)game_time_get(), i, node->name, (int)k, k != NONE && k < a->track.node_count ? a->track.sets[k] : -1,
+					translation[0], translation[1], translation[2], rotation[0], rotation[1], rotation[2], rotation[3], scale,
+					world[i].position.x, world[i].position.y, world[i].position.z, world[i].scale);
+			}
 			done[i] = TRUE;
 		}
 		if (all)
