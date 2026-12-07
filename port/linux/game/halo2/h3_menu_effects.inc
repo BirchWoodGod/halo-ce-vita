@@ -848,6 +848,24 @@ static void fxm_system_read(struct h3_cache *cache, unsigned long s, struct fxm_
 			effect_name, event, index, h3_cache_tag_name(cache, system->prt3), (int)system->location, system->coordinate ? "local" : "world",
 			(int)system->billboard, system->center[0], system->center[1], system->appearance, (int)system->sheet, (int)system->shape, emitter_count > 1 ? " (its first emitter alone)" : "",
 			system->physics ? ", particle physics (not played)" : "", system->offset_from[0], system->offset_from[1], system->offset_from[2]);
+		/* (tests, HALO_H3_MENU_FX_RAW=1: the emitter's words as floats and as hex, 0x00..0x2F0) */
+		if (getenv("HALO_H3_MENU_FX_RAW"))
+		{
+			unsigned long at;
+
+			for (at = 0; at < 0x2F0; at += 0x10)
+				platform_log("h3 menu effects:       raw %03lx: %08lx %08lx %08lx %08lx | %.4g %.4g %.4g %.4g", at, (unsigned long)h3_cache_read32(cache, e + at),
+					(unsigned long)h3_cache_read32(cache, e + at + 4), (unsigned long)h3_cache_read32(cache, e + at + 8), (unsigned long)h3_cache_read32(cache, e + at + 12),
+					h3_cache_readf(cache, e + at), h3_cache_readf(cache, e + at + 4), h3_cache_readf(cache, e + at + 8), h3_cache_readf(cache, e + at + 12));
+			for (at = 0; at < 0x4C; at += 0x10)
+				platform_log("h3 menu effects:       system raw %03lx: %08lx %08lx %08lx %08lx | %.4g %.4g %.4g %.4g", at, (unsigned long)h3_cache_read32(cache, s + at),
+					(unsigned long)h3_cache_read32(cache, s + at + 4), (unsigned long)h3_cache_read32(cache, s + at + 8), (unsigned long)h3_cache_read32(cache, s + at + 12),
+					h3_cache_readf(cache, s + at), h3_cache_readf(cache, s + at + 4), h3_cache_readf(cache, s + at + 8), h3_cache_readf(cache, s + at + 12));
+			for (at = 0; at < 0x40; at += 0x10)
+				platform_log("h3 menu effects:       particle raw %03lx: %08lx %08lx %08lx %08lx | %.4g %.4g %.4g %.4g", at, (unsigned long)h3_cache_read32(cache, t.address + at),
+					(unsigned long)h3_cache_read32(cache, t.address + at + 4), (unsigned long)h3_cache_read32(cache, t.address + at + 8), (unsigned long)h3_cache_read32(cache, t.address + at + 12),
+					h3_cache_readf(cache, t.address + at), h3_cache_readf(cache, t.address + at + 4), h3_cache_readf(cache, t.address + at + 8), h3_cache_readf(cache, t.address + at + 12));
+		}
 		fxm_function_log("starting count", &system->start);
 		fxm_function_log("rate", &system->rate);
 		fxm_function_log("lifespan", &system->life);
@@ -1575,40 +1593,129 @@ static void fxm_particle_draw(struct fxm_particle *particle, float now, float st
 
 		t = b, b = swap;
 	}
-	for (k = 0; k < 4; k++)
 	{
-		float cx = (k == 1 || k == 2 ? x1 : x0) * half_x, cy = (k >= 2 ? y1 : y0) * half_y;
-		real_point3d corner;
-		short c;
+		/* (round 12: its quad as a polygon in the world, so that it can be cut - see below) */
+		real_point3d corners[6], cut_corners[6];
+		float corner_u[6], corner_v[6], cut_u[6], cut_v[6], px[6], py[6], area = 0.0f;
+		short count = 4, n;
 
-		corner.x = centre.x + axis_x.i * cx + axis_y.i * cy;
-		corner.y = centre.y + axis_x.j * cx + axis_y.j * cy;
-		corner.z = centre.z + axis_x.k * cx + axis_y.k * cy;
-		if (!sky_project(&corner, &xs[k], &ys[k]))
-			return;
-		us[k] = k == 1 || k == 2 ? r : l;
-		vs[k] = k >= 2 ? b : t;
-		for (c = 0; c < 3; c++)
-			rgb[k][c] = tint[c] * color[c];
-		fxm_light(rgb[k], intensity * alpha * fxm.gain * fxm.particle_gain, &corner, rgb[k]);
-	}
-	/* (a quad turned away is culled: wound the other way round) */
-	if ((xs[1] - xs[0]) * (ys[3] - ys[0]) - (ys[1] - ys[0]) * (xs[3] - xs[0]) < 0.0f)
-	{
-		float swap;
+		for (k = 0; k < 4; k++)
+		{
+			float cx = (k == 1 || k == 2 ? x1 : x0) * half_x, cy = (k >= 2 ? y1 : y0) * half_y;
 
-		swap = xs[0], xs[0] = xs[1], xs[1] = swap, swap = ys[0], ys[0] = ys[1], ys[1] = swap;
-		swap = us[0], us[0] = us[1], us[1] = swap, swap = vs[0], vs[0] = vs[1], vs[1] = swap;
-		swap = xs[3], xs[3] = xs[2], xs[2] = swap, swap = ys[3], ys[3] = ys[2], ys[2] = swap;
-		swap = us[3], us[3] = us[2], us[2] = swap, swap = vs[3], vs[3] = vs[2], vs[2] = swap;
-	}
-	{
-		/* (its sprite's texels down its side on the screen) */
-		float side = sqrtf((xs[3] - xs[0]) * (xs[3] - xs[0]) + (ys[3] - ys[0]) * (ys[3] - ys[0])), across = sqrtf((xs[1] - xs[0]) * (xs[1] - xs[0]) +
-			(ys[1] - ys[0]) * (ys[1] - ys[0])), down = fabsf(b - t) * (float)sheet->height, wide = fabsf(r - l) * (float)sheet->width;
-		float most = side > 0.01f && across > 0.01f ? (down / side > wide / across ? down / side : wide / across) : 64.0f;
+			corners[k].x = centre.x + axis_x.i * cx + axis_y.i * cy;
+			corners[k].y = centre.y + axis_x.j * cx + axis_y.j * cy;
+			corners[k].z = centre.z + axis_x.k * cx + axis_y.k * cy;
+			corner_u[k] = k == 1 || k == 2 ? r : l;
+			corner_v[k] = k >= 2 ? b : t;
+		}
+		/* (round 12, the dig's splash. What the tags say of impact_fire is played as it was: a tube of radius 5 at the
+		beam's target, a cone of 0..60 degrees about the target marker's forward - which is UP, the ground's normal -,
+		20..30 units a second for 0.5..0.75 s, 10..20 in size growing 0.5 to 2 times; no particle physics, no
+		acceleration, a relative direction of zero (all read). That is a ball round the target, and it was drawn whole:
+		the plain under the beam is drawn as sky, without depth, so nothing hid the half of each sprite that is under
+		the ground. On the 360 the ground the target lies on hides it, and what is left is the capture's shape - wide
+		and flat at the ground, narrowing up into the beam. INFERRED: a particle of a system at a beam's far location
+		is cut at the plane through that location across its forward. HALO_H3_MENU_FX_IMPACT_PLANE=0: whole, as before) */
+		{
+			static int plane = -1;
+			boolean impact = FALSE;
+			short e, m;
 
-		fxm_quad(fxm_sheet_map(sheet, level, most), xs, ys, us, vs, rgb, fxm_depth(&centre));
+			if (plane < 0)
+				plane = !(getenv("HALO_H3_MENU_FX_IMPACT_PLANE") && !atoi(getenv("HALO_H3_MENU_FX_IMPACT_PLANE")));
+			for (e = 0; plane && e < instance->effect->event_count; e++)
+				for (m = 0; m < instance->effect->events[e].beam_count; m++)
+					impact |= instance->effect->events[e].beams[m].second == location && instance->effect->events[e].beams[m].location != location;
+			if (impact && instance->located[location])
+			{
+				real_point3d const *at = &instance->at[location];
+				real_vector3d const *normal = &instance->forward[location];
+				float side[4];
+
+				for (k = 0; k < 4; k++)
+					side[k] = (corners[k].x - at->x) * normal->i + (corners[k].y - at->y) * normal->j + (corners[k].z - at->z) * normal->k;
+				count = 0;
+				for (k = 0; k < 4; k++)
+				{
+					short next = (short)((k + 1) & 3);
+
+					if (side[k] >= 0.0f)
+					{
+						cut_corners[count] = corners[k], cut_u[count] = corner_u[k], cut_v[count] = corner_v[k];
+						count++;
+					}
+					if ((side[k] >= 0.0f) != (side[next] >= 0.0f))
+					{
+						float f = side[k] / (side[k] - side[next]);
+
+						cut_corners[count].x = corners[k].x + (corners[next].x - corners[k].x) * f;
+						cut_corners[count].y = corners[k].y + (corners[next].y - corners[k].y) * f;
+						cut_corners[count].z = corners[k].z + (corners[next].z - corners[k].z) * f;
+						cut_u[count] = corner_u[k] + (corner_u[next] - corner_u[k]) * f;
+						cut_v[count] = corner_v[k] + (corner_v[next] - corner_v[k]) * f;
+						count++;
+					}
+				}
+				if (count < 3)
+					return;
+				memcpy(corners, cut_corners, sizeof(corners));
+				memcpy(corner_u, cut_u, sizeof(corner_u));
+				memcpy(corner_v, cut_v, sizeof(corner_v));
+			}
+		}
+		for (k = 0; k < count; k++)
+			if (!sky_project(&corners[k], &px[k], &py[k]))
+				return;
+		for (k = 0; k < count; k++)
+			area += px[k] * py[(k + 1) % count] - px[(k + 1) % count] * py[k];
+		{
+			/* (its sprite's texels down its side on the screen: by the whole quad's sides, cut or not) */
+			real_point3d whole[3];
+			float wx[3], wy[3], side_pixels, across_pixels, down = fabsf(b - t) * (float)sheet->height, wide = fabsf(r - l) * (float)sheet->width, most = 64.0f;
+			struct bitmap_data *map;
+
+			for (k = 0; k < 3; k++)
+			{
+				float cx = (k == 1 ? x1 : x0) * half_x, cy = (k == 2 ? y1 : y0) * half_y;
+
+				whole[k].x = centre.x + axis_x.i * cx + axis_y.i * cy;
+				whole[k].y = centre.y + axis_x.j * cx + axis_y.j * cy;
+				whole[k].z = centre.z + axis_x.k * cx + axis_y.k * cy;
+			}
+			if (sky_project(&whole[0], &wx[0], &wy[0]) && sky_project(&whole[1], &wx[1], &wy[1]) && sky_project(&whole[2], &wx[2], &wy[2]))
+			{
+				across_pixels = sqrtf((wx[1] - wx[0]) * (wx[1] - wx[0]) + (wy[1] - wy[0]) * (wy[1] - wy[0]));
+				side_pixels = sqrtf((wx[2] - wx[0]) * (wx[2] - wx[0]) + (wy[2] - wy[0]) * (wy[2] - wy[0]));
+				if (side_pixels > 0.01f && across_pixels > 0.01f)
+					most = down / side_pixels > wide / across_pixels ? down / side_pixels : wide / across_pixels;
+			}
+			map = fxm_sheet_map(sheet, level, most);
+			/* (the polygon as a fan of quads - a triangle a quad with its last corner twice -, wound as the screen's quads
+			are: one turned away is not culled but wound the other way round) */
+			for (n = 1; n + 1 < count; n += 2)
+			{
+				short at[4], c;
+
+				at[0] = 0, at[1] = n, at[2] = (short)(n + 1), at[3] = (short)(n + 2 < count ? n + 2 : n + 1);
+				if (area < 0.0f)
+				{
+					short swap = at[1];
+
+					at[1] = at[3], at[3] = swap;
+					if (at[1] == at[2])
+						at[2] = at[3];
+				}
+				for (k = 0; k < 4; k++)
+				{
+					xs[k] = px[at[k]], ys[k] = py[at[k]], us[k] = corner_u[at[k]], vs[k] = corner_v[at[k]];
+					for (c = 0; c < 3; c++)
+						rgb[k][c] = tint[c] * color[c];
+					fxm_light(rgb[k], intensity * alpha * fxm.gain * fxm.particle_gain, &corners[at[k]], rgb[k]);
+				}
+				fxm_quad(map, xs, ys, us, vs, rgb, fxm_depth(&centre));
+			}
+		}
 	}
 	fxm.drawn_particles++;
 }
