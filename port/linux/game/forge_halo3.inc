@@ -222,6 +222,113 @@ static boolean forge_halo3_item_words(
 	return TRUE;
 }
 
+/* (round 13, forge_netgame.inc) the layout's Halo 3 teleporter pads - the
+map's Teleporter palette's sender, receiver and two-way node - as working
+teleporters: each one placed gives the engine's netgame teleporter flags
+(game_engine_update_teleporter's rule, as the layout's teleporter markers
+do), on channels of their own after the markers'. Halo 3 pairs pads by
+their channel property, which this Forge does not have yet: here the
+first sender goes to the first receiver, the second to the second, and
+two-way nodes go in pairs, each one both ends (a source and a target on two
+channels, so that the pair goes both ways). Written into flags (room of
+them), or counted when flags is NULL */
+/* a pad's flag on its top: the engine teleports a unit whose position
+(its feet) is within half a unit of the flag, and a pad is stood on, its
+top over the object's origin (Construct's sender node: 1.2 units) - so the
+first surface down from over it, the pad's own or the ground's */
+static void forge_halo3_pad_top(
+	real_point3d *position)
+{
+	struct collision_result collision;
+	real_point3d from = *position;
+	real_vector3d down = { { 0.0f, 0.0f, -3.0f } };
+
+	from.z += 2.5f;
+	if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+			FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit),
+			&from, &down, NONE, &collision))
+	{
+		*position = collision.point;
+	}
+}
+
+static short forge_halo3_teleporter_flags(
+	struct scenario_netgame_flag *flags,
+	short room)
+{
+	enum { SENDER, RECEIVER, TWO_WAY, KINDS };
+	long pads[KINDS][32];
+	short counts[KINDS] = { 0, 0, 0 }, written = 0, k, kind;
+	short channel = FORGE_NETGAME_TELEPORTER_TEAM + FORGE_TELEPORTER_CHANNELS;
+
+	if (!forge_halo3.built || !forge_halo3_active())
+		return 0;
+	for (k = 0; k < forge_globals.placed_count && k < FORGE_MAXIMUM_OBJECTS; k++)
+	{
+		struct forge_placed const *placed = &forge_globals.placed[k];
+		struct h3_forge_entry const *h3 = placed->ai ? NULL : forge_halo3_entry_of_tag(placed->tag_index);
+
+		if (!h3 || h3->palette != H3_FORGE_TELEPORTERS || !object_try_and_get(placed->object_index))
+			continue;
+		kind = strstr(h3->path, "2way") || strstr(h3->path, "two_way") ? TWO_WAY :
+			strstr(h3->path, "reciever") || strstr(h3->path, "receiver") ? RECEIVER : SENDER;
+		if (counts[kind] < 32)
+			pads[kind][counts[kind]++] = placed->object_index;
+	}
+	/* (one flag: the pad's object's place and facing) */
+#define FORGE_HALO3_PAD_FLAG(pad_object, flag_type, team) \
+	do { \
+		if (flags && written < room) \
+		{ \
+			struct object_datum const *pad = object_get(pad_object); \
+			struct scenario_netgame_flag *flag = &flags[written]; \
+			csmemset(flag, 0, sizeof(*flag)); \
+			flag->position = pad->object.position; \
+			forge_halo3_pad_top(&flag->position); \
+			flag->facing = arctangent(pad->object.forward.j, pad->object.forward.i); \
+			flag->type = (flag_type); \
+			flag->team_index = (short)(team); \
+		} \
+		written++; \
+	} while (0)
+	for (k = 0; k < counts[SENDER] && k < counts[RECEIVER]; k++, channel++)
+	{
+		FORGE_HALO3_PAD_FLAG(pads[SENDER][k], _netgame_flag_teleporter_source, channel);
+		FORGE_HALO3_PAD_FLAG(pads[RECEIVER][k], _netgame_flag_teleporter_target, channel);
+	}
+	for (k = 0; k + 1 < counts[TWO_WAY]; k += 2, channel += 2)
+	{
+		FORGE_HALO3_PAD_FLAG(pads[TWO_WAY][k], _netgame_flag_teleporter_source, channel);
+		FORGE_HALO3_PAD_FLAG(pads[TWO_WAY][k + 1], _netgame_flag_teleporter_target, channel);
+		FORGE_HALO3_PAD_FLAG(pads[TWO_WAY][k + 1], _netgame_flag_teleporter_source, channel + 1);
+		FORGE_HALO3_PAD_FLAG(pads[TWO_WAY][k], _netgame_flag_teleporter_target, channel + 1);
+	}
+#undef FORGE_HALO3_PAD_FLAG
+	return written;
+}
+
+/* (forge_netgame_update) what the pads' flags depend on - each pad's object
+and where it stands, to a tenth of a unit -, so that the flags are built
+again when one is placed, moved or deleted */
+static unsigned long forge_halo3_teleporter_hash(
+	void)
+{
+	static struct scenario_netgame_flag pads[64];
+	unsigned long hash = 2166136261UL;
+	short count = forge_halo3_teleporter_flags(pads, NUMBEROF(pads)), k;
+
+	for (k = 0; k < count && k < (short)NUMBEROF(pads); k++)
+	{
+		long words[4] = { (long)(pads[k].position.x * 10.0f), (long)(pads[k].position.y * 10.0f), (long)(pads[k].position.z * 10.0f),
+			(long)pads[k].type | ((long)pads[k].team_index << 8) };
+		int w;
+
+		for (w = 0; w < 4; w++)
+			hash = (hash ^ (unsigned long)words[w]) * 16777619UL;
+	}
+	return hash ^ (unsigned long)count;
+}
+
 /* (forge_draw, the monitor flying on a Halo 3 map) Halo 3 Forge's own HUD,
 the map's ui\chud\sandbox (h3_hud.c); FALSE when not drawn */
 static boolean forge_halo3_hud_draw(
@@ -241,6 +348,8 @@ static boolean forge_halo3_hud_draw(
 #else
 
 static boolean forge_halo3_hud_draw(short local_player_index) { (void)local_player_index; return FALSE; }
+static short forge_halo3_teleporter_flags(struct scenario_netgame_flag *flags, short room) { (void)flags; (void)room; return 0; }
+static unsigned long forge_halo3_teleporter_hash(void) { return 0; }
 static boolean forge_halo3_palette_build(void) { return FALSE; }
 static boolean forge_halo3_built(void) { return FALSE; }
 static boolean forge_halo3_room(long tag_index, boolean quiet) { (void)tag_index; (void)quiet; return TRUE; }

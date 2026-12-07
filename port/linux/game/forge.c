@@ -1041,6 +1041,9 @@ static boolean forge_halo3_room(long tag_index, boolean quiet);
 static boolean forge_halo3_budget_words(char *words, int size);
 static boolean forge_halo3_item_words(long tag_index, char *words, int size);
 static boolean forge_halo3_hud_draw(short local_player_index);
+struct scenario_netgame_flag;
+static short forge_halo3_teleporter_flags(struct scenario_netgame_flag *flags, short room);
+static unsigned long forge_halo3_teleporter_hash(void);
 /* (forge_map_objects.inc) */
 static boolean forge_map_object_take(long object_index, boolean keep);
 static void forge_map_objects_start(struct forge_file_layout const *layout);

@@ -396,7 +396,8 @@ static void forge_netgame_flags_build(
 	if (!forge_netgame.flags || scenario->netgame_flags.address != XBOX_ADDRESS(forge_netgame.flags))
 		forge_netgame.original = scenario->netgame_flags;
 	own = &forge_netgame.original;
-	if (!forge_netgame_wanted() || (!forge_teleporters_count(NONE, NONE) && !forge_objectives_count(NONE, NONE)))
+	if (!forge_netgame_wanted() || (!forge_teleporters_count(NONE, NONE) && !forge_objectives_count(NONE, NONE) &&
+		!forge_halo3_teleporter_flags(NULL, 0)))
 	{
 		forge_netgame_restore(scenario);
 		return;
@@ -461,6 +462,16 @@ static void forge_netgame_flags_build(
 			_netgame_flag_teleporter_target;
 		flag->team_index = (short)(FORGE_NETGAME_TELEPORTER_TEAM + PIN(spawn->channel, 0, FORGE_TELEPORTER_CHANNELS - 1));
 		added++;
+	}
+	/* (a Halo 3 map's: its teleporter pads placed, forge_halo3.inc) */
+	{
+		short pads = forge_halo3_teleporter_flags(forge_netgame.flags + forge_netgame.count,
+			(short)(FORGE_NETGAME_MAXIMUM_FLAGS - forge_netgame.count));
+
+		pads = (short)MIN(pads, FORGE_NETGAME_MAXIMUM_FLAGS - forge_netgame.count);
+		forge_netgame.count += pads;
+		if (pads)
+			platform_log("forge: netgame flags: %d of Halo 3's teleporter pads' flags", pads);
 	}
 	scenario->netgame_flags.count = forge_netgame.count;
 	scenario->netgame_flags.address = XBOX_ADDRESS(forge_netgame.flags);
@@ -665,7 +676,8 @@ team has no spawn left said */
 static void forge_netgame_update(
 	void)
 {
-	unsigned long hash = forge_netgame_hash();
+	/* (and a Halo 3 map's teleporter pads, forge_halo3.inc) */
+	unsigned long hash = forge_netgame_hash() ^ forge_halo3_teleporter_hash();
 
 	if (forge_netgame.dirty || hash != forge_netgame.built_hash)
 	{
