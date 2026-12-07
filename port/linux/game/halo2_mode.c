@@ -855,7 +855,28 @@ int halo2_mode_object_terms(float const *light, float accuracy, float const *dif
 	its reflection: its object env brightness doubled by its pass, the map,
 	the shader's tints and the fresnel alone colouring it) */
 	if (!h2_lighting_object_halo2())
+	{
+		/* (the reflection's strength the shader's alone: its env tints and
+		brightnesses - the soso's perpendicular and parallel - times the
+		cube, not this engine's reflection tint from the object's light
+		(object_lights.c: diffuse x3 + 0.5 by the lightmap x2 + 0.25, alpha
+		the brightness x1.5 + 0.25), which drew the SMG's bare metal at
+		about a third in shade. HALO_H2_MODEL_REFLECTION=ce: as before) */
+		static int ce = -1;
+
+		if (ce < 0)
+		{
+			char const *setting = getenv("HALO_H2_MODEL_REFLECTION");
+
+			ce = setting && !strcmp(setting, "ce");
+		}
+		if (!ce)
+		{
+			*reflection_alpha = 1.0f;
+			reflection_tint[0] = reflection_tint[1] = reflection_tint[2] = 1.0f;
+		}
 		return 0;
+	}
 	*reflection_alpha = 2.0f * h2_lighting_object_env();
 	reflection_tint[0] = reflection_tint[1] = reflection_tint[2] = 1.0f;
 	return 1;

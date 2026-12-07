@@ -24307,21 +24307,27 @@ H2_ALIGN static void soso_shader_write(struct build *build, struct region *r, un
 	o = region_at(r, root);
 	/* (Halo 2's environment map on a model - the Ghost's carapace
 	sheen: this engine's model reflection, its perpendicular and
-	parallel tints Halo 2's two, at half and full of the parallel's
-	brightness, as the senv's) */
+	parallel tints Halo 2's two. Where the shader gave its tints and
+	brightnesses apart (cube_h2) they are written as they are - the
+	material path's below does the same; before round 8 of birchwood-h2
+	the tints went as tint x brightness and the brightnesses as a half and
+	the whole of that product's mean, the brightness counted twice (a
+	0.75 bright reflection drawn at 0.28). HALO_H2_MODEL_ENV_TWICE=1: as
+	before. Otherwise, the senv's: half and full of the parallel's mean) */
 	if (sh->cube_bitmap != NONE && !getenv("HALO_H2_NO_MODEL_ENV"))
 	{
 		int c;
 		float parallel = 0.0f;
+		boolean apart = (sh->cube_h2[0][3] > 0.0f || sh->cube_h2[1][3] > 0.0f) && !getenv("HALO_H2_MODEL_ENV_TWICE");
 
 		for (c = 0; c < 3; c++)
 		{
-			writef(o + 0x148 + 4 * c, sh->cube_tint[1][c]);
-			writef(o + 0x158 + 4 * c, sh->cube_tint[0][c]);
+			writef(o + 0x148 + 4 * c, apart ? sh->cube_h2[1][c] : sh->cube_tint[1][c]);
+			writef(o + 0x158 + 4 * c, apart ? sh->cube_h2[0][c] : sh->cube_tint[0][c]);
 			parallel += sh->cube_tint[0][c] / 3.0f;
 		}
-		writef(o + 0x144, 0.5f * parallel);
-		writef(o + 0x154, parallel);
+		writef(o + 0x144, apart ? sh->cube_h2[1][3] : 0.5f * parallel);
+		writef(o + 0x154, apart ? sh->cube_h2[0][3] : parallel);
 	}
 	/* (Halo 2's glow: the self-illumination colour, steady) */
 	if (sh->multipurpose_bitmap != NONE)
