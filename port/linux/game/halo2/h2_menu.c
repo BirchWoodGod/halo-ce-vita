@@ -4369,6 +4369,32 @@ boolean h2_menu_pause_open(void)
 	return TRUE;
 }
 
+/* (tests: HALO_TEST_H2_PAUSE, below) the level's pause menu opened and
+that item focused and chosen, as a player's START, then A on it */
+boolean h2_menu_pause_test(char const *id)
+{
+	short screen;
+	long k;
+
+	if (!h2_menu_pause_open() || !h2_menu.loaded || h2_menu.depth < 1)
+	{
+		platform_log("h2 pause test: no pause menu here");
+		return FALSE;
+	}
+	screen = h2_menu.stack[h2_menu.depth - 1];
+	for (k = 0; k < h2_menu.file->screens[screen].item_count && strcmp(h2_menu.file->screens[screen].item_ids[k], id); k++)
+		;
+	if (k >= h2_menu.file->screens[screen].item_count)
+	{
+		platform_log("h2 pause test: %s has no item %s", h2_menu.file->screens[screen].name, id);
+		return FALSE;
+	}
+	h2_menu.focus[screen] = k;
+	platform_log("h2 pause test: %s focused (item %ld of %s)", id, k, h2_menu.file->screens[screen].name);
+	h2_menu_choose(screen, k);
+	return TRUE;
+}
+
 boolean h2_menu_hud_text(short custom_font, char const *text, real x0, real x1, real bottom, short justification, real red,
 	real green, real blue, real alpha, real scale)
 {
@@ -4432,10 +4458,29 @@ boolean h2_menu_pause_has_controller(short local_player_index)
 	return h2_menu.pause && local_player_index == 0;
 }
 
+boolean h2_menu_pause_test(char const *id);
+extern unsigned long halo_map_generation;
 void h2_menu_main_menu_update(void)
 {
 	static unsigned long main_menu_since;
 
+	/* (tests: HALO_TEST_H2_PAUSE="<ticks>:<item id>" - once a Halo 2 level
+	has played that many ticks, its pause menu's item chosen, once a level:
+	"900:save_and_quit") */
+	{
+		static char const *setting = (char const *)-1;
+		static long done_for = NONE;
+
+		if (setting == (char const *)-1)
+			setting = getenv("HALO_TEST_H2_PAUSE");
+		if (setting && strchr(setting, ':') && game_in_progress() && !h2_menu_scene() && !h2_menu.pause &&
+			global_scenario_index != NONE && done_for != (long)halo_map_generation && game_time_get() >= atol(setting))
+		{
+			done_for = (long)halo_map_generation;
+			platform_log("h2 pause test: at tick %ld", (long)game_time_get());
+			h2_menu_pause_test(strchr(setting, ':') + 1);
+		}
+	}
 	h2_menu_level_textures_update();
 	h2_menu_lobby_update();
 	h2_menu_code_watch();
