@@ -13256,6 +13256,39 @@ it through the idle, h3_menu_characters.c) */
 static int prop_marker_node;
 static float prop_marker_own[7];
 
+H3_ALIGN static long sky_model(struct build *build);
+
+/* a marker of the level's sky model by its name (its string id): its place and turn (i j k w) in the
+sky's own space - the sky stands at the world's origin, its one node still. The main menu's far
+objects are held at such markers (below) */
+H3_ALIGN static boolean sky_marker(struct build *build, unsigned long name, float *place)
+{
+	struct h3_cache *cache = build->cache;
+	struct h3_cache_tag t;
+	long group_count, marker_count, i;
+	unsigned long groups, markers;
+	unsigned char const *c;
+	int k;
+
+	if (!name || !h3_cache_tag_get(cache, sky_model(build), &t) || !h3_cache_block(cache, t.address + 0x3C, 0x10, &group_count, &groups))
+		return FALSE;
+	for (i = 0; i < group_count; i++)
+	{
+		if (h3_cache_read32(cache, groups + 0x10 * (unsigned long)i) != name ||
+			!h3_cache_block(cache, groups + 0x10 * (unsigned long)i + 4, 0x24, &marker_count, &markers) || marker_count < 1 ||
+			!(c = h3_cache_at(cache, markers, 0x24)))
+		{
+			continue;
+		}
+		for (k = 0; k < 3; k++)
+			place[k] = readf(c + 4 + 4 * k);
+		for (k = 0; k < 4; k++)
+			place[3 + k] = readf(c + 0x10 + 4 * k);
+		return TRUE;
+	}
+	return FALSE;
+}
+
 H3_ALIGN static boolean prop_marker(struct build *build, struct prop const *prop, char const *marker, float *place)
 {
 	struct h3_cache *cache = build->cache;
@@ -13619,6 +13652,40 @@ H3_ALIGN static void props_find(struct build *build)
 				placement->scale = 1.0f;
 			snprintf(placement->name, sizeof(placement->name), "%s", object_name);
 			placement->basis_set = FALSE;
+			/* (the main menu's far objects are children of its sky: a placement names its parent object
+			(0x46, an object name's index) and the parent's marker (0x48, a string id) - the storm, the
+			Ark, its clouds, the Forerunner ship and the cruisers each name "sky" and a marker of the sky's
+			model (storm 2470.7 -182.4 521.5, ark 2451.8 -174.8 -308.5, clouds_ark, forerunner_ship,
+			ship_1). Halo 3 holds a child at its parent's marker, whatever its own placement says (the
+			storm's, 500 -49.7 -122.2, put the camera inside its eye; at the marker it stands 2500 units
+			off and 520 up, as the 360's captures show it: the inner ring's hole 14 degrees up and 9 wide
+			from the tracks' start). The scenery and machine placements only; the sky at the origin.
+			HALO_H3_MENU_SKY_MARKERS=0: where placed, rounds 1-9) */
+			if (menu_level && (blocks[b].placements == H3_SCNR_SCENERY || blocks[b].placements == H3_SCNR_MACHINES) &&
+				env_float("HALO_H3_MENU_SKY_MARKERS", 1.0f) != 0.0f)
+			{
+				unsigned char parent[8];
+				long sky_count;
+				unsigned long skies;
+				float place[7];
+
+				if (h3_cache_read(cache, placements + blocks[b].size * i + 0x44, 8, parent) && read16(parent + 2) >= 0 &&
+					h3_cache_block(cache, build->scenario + H3_SCNR(H3_SCNR_SKIES), 0x14, &sky_count, &skies) && sky_count >= 1 &&
+					h3_cache_read16(cache, skies + 0x10) == read16(parent + 2) && sky_marker(build, read32(parent + 4), place))
+				{
+					static float const axes[3][3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+					int a;
+
+					platform_log("h3 level: %s is held at the sky's marker %s: %.1f %.1f %.1f (placed at %.1f %.1f %.1f), turn %.3f %.3f %.3f %.3f", object_name,
+						h3_cache_string(cache, read32(parent + 4)), place[0], place[1], place[2], placement->position[0], placement->position[1],
+						placement->position[2], place[3], place[4], place[5], place[6]);
+					memcpy(placement->position, place, 12);
+					for (a = 0; a < 3; a++)
+						pose_turn(place + 3, axes[a], placement->basis + 3 * a);
+					placement->basis_set = TRUE;
+					h3_menu_scene_held(object_name, placement->position, placement->basis);
+				}
+			}
 			/* (a weapon the menu's script puts in a hand: at its holder's marker in the holder's pose) */
 			if (character && blocks[b].placements == H3_SCNR_WEAPONS)
 			{

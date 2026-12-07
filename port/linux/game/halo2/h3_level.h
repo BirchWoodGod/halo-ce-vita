@@ -157,6 +157,8 @@ format's bytes with their mips (the caller frees) -, FALSE when unchanged since 
 space, before its scale) and each one's node - its rings turn each at its own rate. The model is
 the level's model'th, the part its part'th */
 void h3_menu_scene_storm_part(long model, long part, float scale, long vertex_count, float const *rest, unsigned char const *nodes);
+/* (an object of the main menu's scene held at a marker of its sky: its name, its place, its axes - forward, left, up) */
+void h3_menu_scene_held(char const *name, float const *position, float const *basis);
 long h3_level_menu_flash_count(void);
 char const *h3_level_menu_flash_path(long index);
 boolean h3_level_menu_flash_bytes(long index, float seconds, boolean force, unsigned char **bytes, unsigned long *size,

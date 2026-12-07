@@ -89,6 +89,11 @@ void h3_menu_scene_storm_part(long model, long part, float scale, long vertex_co
 	(void)model; (void)part; (void)scale; (void)vertex_count; (void)rest; (void)nodes;
 }
 
+void h3_menu_scene_held(char const *name, float const *position, float const *basis)
+{
+	(void)name; (void)position; (void)basis;
+}
+
 #else
 
 enum
@@ -136,6 +141,28 @@ static struct
 			{ "cinematic_cov_cruiser1", NULL, NULL }, FALSE, NONE, { 0 }, { NULL } },
 	},
 };
+
+/* (round 10) the scene's objects that h3_level.c found held at the sky's markers: the storm's place (its object is
+looked for there), and the digging cruisers' - their animation's root is then counted from the marker, in its axes */
+static float h3s_storm_place[3] = { 500.0f, -49.7f, -122.2f };
+static struct
+{
+	boolean set;
+	float basis[9];
+} h3s_held[H3S_MOVERS];
+
+void h3_menu_scene_held(char const *name, float const *position, float const *basis)
+{
+	long m = !strcmp(name, "cruiser1") ? 2 : !strcmp(name, "cruiser2") ? 3 : NONE;
+
+	if (!strcmp(name, "storm"))
+		memcpy(h3s_storm_place, position, sizeof(h3s_storm_place));
+	if (m == NONE)
+		return;
+	h3s.movers[m].place.x = position[0], h3s.movers[m].place.y = position[1], h3s.movers[m].place.z = position[2];
+	memcpy(h3s_held[m].basis, basis, sizeof(h3s_held[m].basis));
+	h3s_held[m].set = TRUE;
+}
 
 static boolean scene_log(void)
 {
@@ -254,6 +281,25 @@ void h3_menu_scene_storm_part(long model, long part, float scale, long vertex_co
 		for (i = 0; i < vertex_count; i++)
 			most = fmaxf(most, fabsf(rest[3 * i]));
 		p->rank = (short)(nodes[0] >= 1 && nodes[0] <= 3 ? 1 + nodes[0] : most > 2000.0f ? 0 : 1);
+	}
+	if (getenv("HALO_H3_MENU_STORM_LOG"))
+	{
+		float low[3] = { 1e9f, 1e9f, 1e9f }, high[3] = { -1e9f, -1e9f, -1e9f }, near_axis = 1e9f, far_axis = 0.0f, z_near = 0.0f, z_far = 0.0f;
+		int c;
+
+		for (i = 0; i < vertex_count; i++)
+		{
+			float r = sqrtf(rest[3 * i] * rest[3 * i] + rest[3 * i + 1] * rest[3 * i + 1]);
+
+			for (c = 0; c < 3; c++)
+				low[c] = fminf(low[c], rest[3 * i + c]), high[c] = fmaxf(high[c], rest[3 * i + c]);
+			if (r < near_axis)
+				near_axis = r, z_near = rest[3 * i + 2];
+			if (r > far_axis)
+				far_axis = r, z_far = rest[3 * i + 2];
+		}
+		platform_log("h3 menu scene: storm part %ld (node %d, rank %d, scale %.3f): %ld vertices, x %.0f..%.0f y %.0f..%.0f z %.0f..%.0f; from its axis %.0f (z %.0f) out to %.0f (z %.0f)",
+			part, (int)nodes[0], (int)p->rank, scale, vertex_count, low[0], high[0], low[1], high[1], low[2], high[2], near_axis, z_near, far_axis, z_far);
 	}
 	h3s_rings.model = model;
 	h3s_rings.count++;
@@ -676,20 +722,44 @@ static void movers_update(unsigned long now)
 		length = length > 0.0f ? 1.0f / sqrtf(length) : 1.0f;
 		for (c = 3; c < 7; c++)
 			place[c] *= length;
-		/* (the root's place is the world's: the animations are made in the camera tracks' own space -
-		a pair of banshees wing to wing past the camera, the cruisers circling the scene high up -,
-		whatever the objects' placements. HALO_H3_MENU_MOVERS_RELATIVE=1: from each one's placement) */
-		position.x = (relative ? mover->place.x : 0.0f) + place[0];
-		position.y = (relative ? mover->place.y : 0.0f) + place[1];
-		position.z = (relative ? mover->place.z : 0.0f) + place[2];
-		quaternion_turn(place + 3, forward_axis, turned);
-		/* (a banshee's root at rest faces back along x - each track's first frames, standing: -1 0 0 -,
-		and it flies the other way: its nose is the root's -x. The cruisers' is +x, as they fly) */
-		if (mover->with_camera)
-			turned[0] = -turned[0], turned[1] = -turned[1], turned[2] = -turned[2];
-		forward.i = turned[0], forward.j = turned[1], forward.k = turned[2];
-		quaternion_turn(place + 3, up_axis, turned);
-		up.i = turned[0], up.j = turned[1], up.k = turned[2];
+		/* (the banshees' root is the world's: their animations are made in the camera tracks' own space - a
+		pair wing to wing past the camera -, whatever their placements, and they have no parent. The digging
+		cruisers are children of the sky at its "ark" marker (h3_level.c, round 10): their root is counted
+		from the marker in the marker's axes - they circle the Ark 1500..1750 units out at about the
+		cliff's height (the 360's capture: a cruiser at the horizon, its beam's foot 13 degrees under it),
+		not the camera 300 units up, as rounds 6-9 had them. HALO_H3_MENU_MOVERS_RELATIVE=0 / 1: none / all
+		from their placements) */
+		{
+			boolean held = h3s_held[m].set && !(getenv("HALO_H3_MENU_MOVERS_RELATIVE") && !relative);
+			float const *basis = h3s_held[m].basis;
+			float local[3];
+			int a;
+
+			if (held)
+			{
+				position.x = mover->place.x + place[0] * basis[0] + place[1] * basis[3] + place[2] * basis[6];
+				position.y = mover->place.y + place[0] * basis[1] + place[1] * basis[4] + place[2] * basis[7];
+				position.z = mover->place.z + place[0] * basis[2] + place[1] * basis[5] + place[2] * basis[8];
+			}
+			else
+			{
+				position.x = (relative ? mover->place.x : 0.0f) + place[0];
+				position.y = (relative ? mover->place.y : 0.0f) + place[1];
+				position.z = (relative ? mover->place.z : 0.0f) + place[2];
+			}
+			quaternion_turn(place + 3, forward_axis, local);
+			/* (a banshee's root at rest faces back along x - each track's first frames, standing: -1 0 0 -,
+			and it flies the other way: its nose is the root's -x. The cruisers' is +x, as they fly) */
+			if (mover->with_camera)
+				local[0] = -local[0], local[1] = -local[1], local[2] = -local[2];
+			for (a = 0; a < 3; a++)
+				turned[a] = held ? local[0] * basis[a] + local[1] * basis[3 + a] + local[2] * basis[6 + a] : local[a];
+			forward.i = turned[0], forward.j = turned[1], forward.k = turned[2];
+			quaternion_turn(place + 3, up_axis, local);
+			for (a = 0; a < 3; a++)
+				turned[a] = held ? local[0] * basis[a] + local[1] * basis[3 + a] + local[2] * basis[6 + a] : local[a];
+			up.i = turned[0], up.j = turned[1], up.k = turned[2];
+		}
 		object_set_position(mover->object_index, &position, &forward, &up);
 		if (log_now)
 			platform_log("h3 menu scene: mover %ld (%s) frame %ld of %d at %.1f %.1f %.1f forward %.2f %.2f %.2f", m, mover->animations[which], frame,
@@ -813,7 +883,8 @@ static void storm_update(unsigned long now)
 		object_iterator_new(&iterator, _object_mask_all, 0);
 		while ((object = object_iterator_next(&iterator)) != NULL)
 		{
-			float dx = object->object.position.x - 500.0f, dy = object->object.position.y + 49.7f, dz = object->object.position.z + 122.2f;
+			float dx = object->object.position.x - h3s_storm_place[0], dy = object->object.position.y - h3s_storm_place[1],
+				dz = object->object.position.z - h3s_storm_place[2];
 
 			if (dx * dx + dy * dy + dz * dz < 1.0f && object->object.bounding_sphere_radius > 400.0f && object->object.parent_object_index == NONE)
 			{

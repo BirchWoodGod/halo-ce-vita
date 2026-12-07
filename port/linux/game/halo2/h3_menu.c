@@ -1122,6 +1122,11 @@ static void tracks_read(struct h3_cache *cache, struct h3m_raw *raw)
 					}
 					memcpy(h3m_path.tracks[k].places[f], world[node_count - 1].translation, 12);
 					memcpy(h3m_path.tracks[k].places[f] + 3, world[node_count - 1].rotation, 16);
+					/* (tests: HALO_H3_MENU_TRACK_DUMP=1 - every frame's place and turn logged) */
+					if (getenv("HALO_H3_MENU_TRACK_DUMP"))
+						platform_log("h3 menu: trackdump %d %d %.4f %.4f %.4f %.5f %.5f %.5f %.5f %.4f", (int)k, (int)f, world[node_count - 1].translation[0],
+							world[node_count - 1].translation[1], world[node_count - 1].translation[2], world[node_count - 1].rotation[0],
+							world[node_count - 1].rotation[1], world[node_count - 1].rotation[2], world[node_count - 1].rotation[3], world[node_count - 1].scale);
 					if (getenv("HALO_H3_MENU_LOG") && (f == 0 || f == frames - 1 || f == frames / 2))
 						platform_log("h3 menu: track %s frame %d: at %.2f %.2f %.2f turn %.3f %.3f %.3f %.3f (sets %d %d)", text, (int)f,
 							world[node_count - 1].translation[0], world[node_count - 1].translation[1], world[node_count - 1].translation[2],
@@ -5158,7 +5163,7 @@ static real scene_field_of_view(boolean track)
 		values[0] = (lobby && *lobby ? (real)atof(lobby) : 55.4f) * 0.01745329f;
 		/* (the main menu's tracks keep the engine's view: their stills match the 360 captures' framing with it - round 7's
 		frames - and are too tight at 55.4; the camera's animation may carry a view of its own, not read) */
-		values[1] = tracks && *tracks ? (real)atof(tracks) * 0.01745329f : 0.0f;
+		values[1] = (tracks && *tracks ? (real)atof(tracks) : 55.4f) * 0.01745329f;
 	}
 	return values[track ? 1 : 0];
 }
@@ -5297,6 +5302,17 @@ static void track_update(unsigned long now, boolean restart)
 		memcpy(axis, ups[which], sizeof(axis));
 		quaternion_turn(q, axis, turned);
 		up.i = turned[0], up.j = turned[1], up.k = turned[2];
+	}
+	/* (tests: HALO_H3_MENU_TRACK_AT="x y z yaw pitch" - the tracks' camera held there, degrees: the scene seen from outside) */
+	if (getenv("HALO_H3_MENU_TRACK_AT"))
+	{
+		float at[5] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+
+		sscanf(getenv("HALO_H3_MENU_TRACK_AT"), "%f %f %f %f %f", &at[0], &at[1], &at[2], &at[3], &at[4]);
+		position.x = at[0], position.y = at[1], position.z = at[2];
+		at[3] *= 0.0174533f, at[4] *= 0.0174533f;
+		forward.i = cosf(at[4]) * cosf(at[3]), forward.j = cosf(at[4]) * sinf(at[3]), forward.k = sinf(at[4]);
+		up.i = -sinf(at[4]) * cosf(at[3]), up.j = -sinf(at[4]) * sinf(at[3]), up.k = cosf(at[4]);
 	}
 	director_script_camera(TRUE);
 	scripted_camera_set_camera_point_absolute(&position, &forward, &up, scene_field_of_view(TRUE), 0);
