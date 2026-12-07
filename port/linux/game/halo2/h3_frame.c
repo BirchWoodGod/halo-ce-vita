@@ -213,6 +213,13 @@ void h3_frame_render(void)
 
 		h3_menu_characters_draw();
 	}
+	/* (the main menu's lightning and digging beams, from their effect tags: h3_menu_scene.c - their
+	light into the frame's, before the pass exposes, blooms and tone-maps it) */
+	{
+		void h3_menu_scene_effects_draw(void);
+
+		h3_menu_scene_effects_draw();
+	}
 	if (!halo_h3_frame_pass || !halo_h3_frame_float)
 		return;
 	if (scenario_index != global_scenario_index)

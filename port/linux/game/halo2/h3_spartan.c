@@ -3347,6 +3347,22 @@ could not be read; the caller frees with h3_bitmap_free. */
 /* (h3_bitmap_image_read_rgba: the image of the bitmaps read, 0 their first) */
 static long bitmaps_image_wanted;
 
+/* (an Xbox 360 map's level of texels, not blocks - its 32-bit, 16-bit and half float maps, and
+its one-byte ones (a8, y8, ay8: Halo 3's particle and beam sheets - the main menu's digging beam's
+energy_braids, its flashes and smoke), read as 4-texel blocks of 16 bytes before: stripes - and
+its bytes a texel. The campaign branch's helpers of the same names: one at the merge) */
+H3_ALIGN static boolean texel_format(unsigned short format)
+{
+	return format == 10 || format == 11 || format == H3_FORMAT_ABGRFP16 || format == H3_FORMAT_A4R4G4B4 ||
+		((format == H3_FORMAT_A8 || format == H3_FORMAT_Y8 || format == H3_FORMAT_AY8) && !getenv("HALO_H3_BYTE_TEXELS_OLD"));
+}
+
+H3_ALIGN static unsigned long texel_bytes(unsigned short format)
+{
+	return format == H3_FORMAT_ABGRFP16 ? 8 : format == H3_FORMAT_A8 || format == H3_FORMAT_Y8 || format == H3_FORMAT_AY8 ? 1 :
+		format == H3_FORMAT_A4R4G4B4 ? 2 : 4;
+}
+
 H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, long count, unsigned char **pixels, unsigned long *widths,
 	unsigned long *heights)
 {
@@ -3412,8 +3428,8 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 		sheets) */
 		if (h3_cache_is_x360(cache))
 		{
-			unsigned long side = format == 10 || format == 11 || format == H3_FORMAT_ABGRFP16 || format == H3_FORMAT_A4R4G4B4 ? 1 : 4;
-			unsigned long block = side == 1 ? (format == H3_FORMAT_ABGRFP16 ? 8 : format == H3_FORMAT_A4R4G4B4 ? 2 : 4) : mip_bytes(format, 4, 4);
+			unsigned long side = texel_format(format) ? 1 : 4;
+			unsigned long block = side == 1 ? texel_bytes(format) : mip_bytes(format, 4, 4);
 
 			linear[i] = !(h3_resource_read32(&r, H3X_TEXTURE_TILED_WORD) & H3X_TEXTURE_TILED_BIT);
 			bytes = linear[i] ? h3x_linear_size((w + side - 1) / side, (h + side - 1) / side, block) :
@@ -3452,13 +3468,12 @@ H3_ALIGN void h3_bitmaps_read_rgba(struct h3_cache *cache, long const *tags, lon
 
 		if (requests[i].got && requests[i].out && h3_cache_is_x360(cache))
 		{
-			unsigned long side = formats[k] == 10 || formats[k] == 11 || formats[k] == H3_FORMAT_ABGRFP16 || formats[k] == H3_FORMAT_A4R4G4B4 ? 1 : 4;
-			unsigned long block = side == 1 ? (formats[k] == H3_FORMAT_ABGRFP16 ? 8 : formats[k] == H3_FORMAT_A4R4G4B4 ? 2 : 4) :
-				mip_bytes(formats[k], 4, 4);
+			unsigned long side = texel_format(formats[k]) ? 1 : 4;
+			unsigned long block = side == 1 ? texel_bytes(formats[k]) : mip_bytes(formats[k], 4, 4);
 			unsigned char *made = malloc(((w + side - 1) / side) * ((h + side - 1) / side) * block);
 
 			if (made && (linear[k] ? h3x_unlinear : h3x_untile)(requests[i].out, requests[i].size, made, (w + side - 1) / side,
-				(h + side - 1) / side, block, side == 1 && block == 4 ? 4 : 2))
+				(h + side - 1) / side, block, side == 1 && block == 4 ? 4 : block == 1 ? 1 : 2))
 			{
 				free(requests[i].out);
 				requests[i].out = made;

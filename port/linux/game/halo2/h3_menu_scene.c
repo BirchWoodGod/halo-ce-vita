@@ -51,6 +51,7 @@ HALO_H3_MENU_SCENE=0: none of this. HALO_H3_MENU_SCENE_LOG=1: each mover's place
 #include "sound/game_sound.h"
 #include "sound/sound_definitions.h"
 #include "h3_sound.h"
+#include "h3_frame.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -65,6 +66,7 @@ HALO_H3_MENU_SCENE=0: none of this. HALO_H3_MENU_SCENE_LOG=1: each mover's place
 
 void h3_menu_scene_update(void);
 void h3_menu_scene_draw(void);
+void h3_menu_scene_effects_draw(void);
 void h3_menu_scene_read(struct h3_cache *cache);
 boolean h3_menu_scene(void);
 short h3_menu_camera_track(float *frame);
@@ -76,6 +78,10 @@ void h3_menu_scene_update(void)
 }
 
 void h3_menu_scene_draw(void)
+{
+}
+
+void h3_menu_scene_effects_draw(void)
 {
 }
 
@@ -575,10 +581,17 @@ void h3_bitmap_free(unsigned char *pixels);
 static unsigned char *h3s_bolt_read;
 static unsigned long h3s_bolt_read_width, h3s_bolt_read_height;
 
+/* (h3_menu_effects.inc: the lightning's and the digging beam's effect tags) */
+static void fxm_read(struct h3_cache *cache);
+/* (each mover's frame of its animation now, for the beam's target node: movers_update may say it -
+fxm_mover_frame[m] = frame_real - and under 0 it is found from the object's place) */
+static float fxm_mover_frame[H3S_MOVERS] = { -1.0f, -1.0f, -1.0f, -1.0f };
+
 static void h3_menu_scene_bolt_read(struct h3_cache *cache)
 {
 	long tag = h3_cache_find_tag(cache, 'bitm', "objects\\skies\\storm\\fx\\bitmaps\\lightning");
 
+	fxm_read(cache);
 	if (h3s_bolt_read || tag == NONE)
 		return;
 	h3_bitmap_image_read_rgba(cache, tag, 0, &h3s_bolt_read, &h3s_bolt_read_width, &h3s_bolt_read_height);
@@ -1286,8 +1299,53 @@ static void bolt_new(struct h3s_bolt *bolt, unsigned long now)
 		platform_log("h3 menu scene: lightning at %.0f %.0f, %.0f down to %.0f, %lu ms", bolt->points[0].x, bolt->points[0].y, top, bottom, bolt->length);
 }
 
+/* the two effects from Halo 3's own tags (HALO_H3_MENU_FX_TAGS=0, or a tag not read: the stand-ins below) */
+#include "h3_menu_effects.inc"
+
+static int h3s_draw_lightning = -1, h3s_draw_beam;
+
+/* whether the lightning and the beams are drawn now: the scene on and read, a main menu's camera track playing */
+static boolean scene_draw_wanted(void)
+{
+	float frame;
+
+	if (h3s_draw_lightning < 0)
+	{
+		h3s_draw_lightning = !(getenv("HALO_H3_MENU_LIGHTNING") && !atoi(getenv("HALO_H3_MENU_LIGHTNING")));
+		h3s_draw_beam = !(getenv("HALO_H3_MENU_BEAM") && !atoi(getenv("HALO_H3_MENU_BEAM")));
+	}
+	if (getenv("HALO_H3_MENU_SCENE") && !atoi(getenv("HALO_H3_MENU_SCENE")))
+		return FALSE;
+	return h3s.read && h3_menu_scene() && h3_menu_camera_track(&frame) != NONE;
+}
+
+/* (h3_frame.c, before Halo 3's frame pass - as the lobbies' characters are) the two effects from
+their tags, into the frame's light. HALO_H3_MENU_FX_FRAME=0: over the finished frame instead
+(h3_menu_scene_draw, as the stand-ins are - and as they are when this is not called) */
+void h3_menu_scene_effects_draw(void)
+{
+	static int setting = -1;
+
+	if (setting < 0)
+		setting = !(getenv("HALO_H3_MENU_FX_FRAME") && !atoi(getenv("HALO_H3_MENU_FX_FRAME")));
+	fxm.frame_drew = FALSE;
+	fxm.hooked = setting != 0;
+	if (!setting || !(fxm.lightning.read || fxm.digging.read) || !render.frustum.projection_valid || !scene_draw_wanted())
+		return;
+	fxm.in_frame = TRUE;
+	if (!h3s_sky.storm_known)
+	{
+		/* (the storm machine's placement, read on the owner's disc) */
+		h3s_sky.storm.x = 500.0f, h3s_sky.storm.y = -49.7f, h3s_sky.storm.z = -122.2f;
+		h3s_sky.storm_known = TRUE;
+	}
+	fxm_draw(system_milliseconds(), h3s_draw_lightning != 0, h3s_draw_beam != 0, &fxm.frame_lightning, &fxm.frame_beam);
+	fxm.frame_drew = TRUE;
+}
+
 void h3_menu_scene_draw(void)
 {
+	boolean tags_lightning = FALSE, tags_beam = FALSE;
 	static int lightning = -1, beam = -1, hold;
 	static float least, most;
 	unsigned long now = system_milliseconds();
@@ -1314,7 +1372,15 @@ void h3_menu_scene_draw(void)
 		h3s_sky.storm.x = 500.0f, h3s_sky.storm.y = -49.7f, h3s_sky.storm.z = -122.2f;
 		h3s_sky.storm_known = TRUE;
 	}
-	if (lightning)
+	/* (the effects from their tags: drawn already this frame, into its light - else here) */
+	if (fxm.frame_drew)
+		tags_lightning = fxm.frame_lightning, tags_beam = fxm.frame_beam;
+	else if (!fxm.hooked)
+		fxm_draw(now, lightning != 0, beam != 0, &tags_lightning, &tags_beam);
+	else
+		tags_lightning = fxm.lightning.read, tags_beam = fxm.digging.read;
+	fxm.frame_drew = FALSE;
+	if (lightning && !tags_lightning)
 	{
 		if (!h3s_sky.next)
 			h3s_sky.next = now + 800;
@@ -1399,7 +1465,7 @@ void h3_menu_scene_draw(void)
 			sky_glow(&bolt->points[H3S_BOLT_POINTS - 1], 12.0f, sky_color(0.6f, 0.7f, 1.0f, strength * 0.7f));
 		}
 	}
-	if (beam)
+	if (beam && !tags_beam)
 	{
 		short m;
 
