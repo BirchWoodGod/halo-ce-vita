@@ -973,6 +973,39 @@ static void vehicle_remove(long i, char const *who)
 
 		if (o && o->object.parent_object_index == v->object)
 			unit_scripting_exit_vehicle(unit);
+		/* (round 6: its riders - the AI's crew - taken away with it, first:
+		deleted with it, each died in its seat and its exit tested a pill on
+		the vehicle as it went, and 070 halted in collision_model_test_pill,
+		"#0 is not a valid index" - its chopper and shade crews, when
+		070_monitor_progression took them away. HALO_H3_VEHICLE_RIDERS_FIRST=0:
+		as before) */
+		if (!(getenv("HALO_H3_VEHICLE_RIDERS_FIRST") && !atoi(getenv("HALO_H3_VEHICLE_RIDERS_FIRST"))))
+		{
+			long riders[16], count = 0, child = object_get(v->object)->object.first_child_object_index, k;
+
+			while (child != NONE && count < 16)
+			{
+				struct object_datum *c = object_try_and_get(child);
+
+				if (!c)
+					break;
+				if (child != unit && unit_try_and_get(child))
+					riders[count++] = child;
+				child = c->object.next_object_index;
+			}
+			dropship_pilot_release(v);
+			for (k = 0; k < count; k++)
+			{
+				struct unit_datum *r = unit_try_and_get(riders[k]);
+
+				if (!r)
+					continue;
+				if (r->unit.actor_index != NONE && actor_try_and_get(r->unit.actor_index))
+					actor_erase(r->unit.actor_index, TRUE);
+				if (object_try_and_get(riders[k]))
+					object_delete(riders[k]);
+			}
+		}
 		object_delete(v->object);
 	}
 	dropship_pilot_release(v);
