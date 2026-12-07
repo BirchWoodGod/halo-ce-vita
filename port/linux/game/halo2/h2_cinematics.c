@@ -226,6 +226,9 @@ enum
 	FACE_KEYS = 1024,
 	FACE_EXTRA_INFOS = 14,
 	FACE_EXTRA_INFO_SIZE = 0x14C,
+	/* (the Xbox's gestalt: extra infos its block 10, 0x4C bytes each) */
+	FACE_XBOX_EXTRA_INFOS = 10,
+	FACE_XBOX_EXTRA_INFO_SIZE = 0x4C,
 };
 
 struct face
@@ -1330,11 +1333,11 @@ H2_ALIGN static boolean face_sound_read(struct h2_cache *cache, char const *soun
 {
 	long sound = h2_cache_tag_find(cache, 'snd!', sound_name), gestalt = NONE, i, count, resource_count;
 	struct h2_cache_tag t;
-	unsigned long infos, record, offset, size, section_size, resources, data;
+	unsigned long infos, record, offset, size, section_size, resources, data, reference;
 	unsigned short extra;
 	unsigned char *raw = NULL;
 	char path[512];
-	boolean read = FALSE;
+	boolean read = FALSE, from_xbox;
 
 	/* (the scripts' names leave "sound\\" off) */
 	if (sound == NONE)
@@ -1355,22 +1358,45 @@ H2_ALIGN static boolean face_sound_read(struct h2_cache *cache, char const *soun
 	if (extra == 0xFFFF)
 		return FALSE;
 	gestalt = face_gestalt(cache);
+	from_xbox = h2_map_source_kind(cache) == _h2_map_source_xbox;
 	if (gestalt == NONE || !h2_cache_tag_get(cache, gestalt, &t) ||
-		!h2_cache_block(cache, t.address + 8 * FACE_EXTRA_INFOS, FACE_EXTRA_INFO_SIZE, &count, &infos) || extra >= count)
+		!h2_cache_block(cache, t.address + 8 * (from_xbox ? FACE_XBOX_EXTRA_INFOS : FACE_EXTRA_INFOS),
+			from_xbox ? FACE_XBOX_EXTRA_INFO_SIZE : FACE_EXTRA_INFO_SIZE, &count, &infos) || extra >= count)
 	{
 		return FALSE;
 	}
-	/* (its English record: the first) */
-	record = infos + FACE_EXTRA_INFO_SIZE * (unsigned long)extra + 8;
-	offset = h2_cache_read32(cache, record) & 0x3FFFFFFFUL;
+	/* (its English record: the first; the Xbox's one record, 0x1C into its
+	element, its data a resource of the maps - the reference's top bits its
+	file - not sounds_en.dat's. Read off the owner's 01a: l01_0600_gun's
+	extra info 53, block 10 of the Xbox's gestalt, 0x4C bytes an element.
+	Its lip-sync's header, phoneme table and keys are laid out as MCC's,
+	but its keys do not read as MCC's (a 3.46 s line's times end at 0.56 s
+	by the blob's scale, its weights a third of MCC's): until that is
+	worked out the Xbox's faces stay still unless HALO_H2_FACE_XBOX=1) */
+	if (from_xbox && !getenv("HALO_H2_FACE_XBOX"))
+		return FALSE;
+	record = infos + (from_xbox ? FACE_XBOX_EXTRA_INFO_SIZE : FACE_EXTRA_INFO_SIZE) * (unsigned long)extra + (from_xbox ? 0x1C : 8);
+	reference = h2_cache_read32(cache, record);
+	offset = reference & 0x3FFFFFFFUL;
 	size = h2_cache_read32(cache, record + 4);
 	section_size = h2_cache_read32(cache, record + 8);
 	if (!size || size > 1024 * 1024 || 8 + section_size > size || !h2_cache_block(cache, record + 0x10, 16, &resource_count, &resources))
 		return FALSE;
-	snprintf(path, sizeof(path), "%ssounds_en.dat", h2_resource_directory(h2_level_maps_directory(), "sounds_en.dat"));
+	if (from_xbox)
+	{
+		snprintf(path, sizeof(path), "(the maps' resource %08lx)", reference);
+		raw = reference != 0xFFFFFFFFUL ? (unsigned char *)malloc(size) : NULL;
+		if (raw && !h2_cache_resource_read(cache, reference, raw, size))
+		{
+			free(raw);
+			raw = NULL;
+		}
+	}
+	else
 	{
 		boolean opened;
 
+		snprintf(path, sizeof(path), "%ssounds_en.dat", h2_resource_directory(h2_level_maps_directory(), "sounds_en.dat"));
 		raw = face_file_read(path, offset, size, &opened);
 	}
 	if (raw && !memcmp(raw, "hklb", 4))
