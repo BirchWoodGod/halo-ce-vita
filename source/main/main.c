@@ -6900,6 +6900,12 @@ static void main_test_autoplay(
 
 		if (volumes[k] < 0 || volumes[k] >= scenario->trigger_volumes.count || volumes[k] >= (long)sizeof(visits) || visits[volumes[k]] >= 12)
 			continue;
+		/* (a save-cancelling loop's volume is never stood in: 03b's
+		scarab_no_save, scored last, was still the only volume left at the
+		end - 12 visits, 22000 ticks - before "nothing waited for" cleared
+		the Scarab's pilots that e23_cov_inf1_main waited on (c7d-03b)) */
+		if (strstr(script, "no_save"))
+			continue;
 		/* (encounters' threads first; the mission thread's own wait - often
 		the level's end volume, waited for from the start (07b's tv_e12_end)
 		- last of all, after every encounter's volume has had its 12 visits:
@@ -7241,7 +7247,25 @@ static void main_test_autoplay(
 		went back for tv_ins_slide_bottom) */
 		if (strstr(scripts[best], "music") && visits[volumes[best]] > 0)
 		{
-			platform_log("autoplay: %s stays (only %s waits on %s)", "the player", scripts[best], volume->name);
+			/* (and the squads the mission's sleeping threads wait to be cleared
+			killed, as when nothing is waited for: 03b's end - e23_cov_inf1_main
+			waits for the Scarab's pilots dead - stayed 12 steps, 22000 ticks,
+			on music_03b_04_start's volume first (c7d-03b)) */
+			long hs_runtime_waited_ai(long *ai, char const **scripts, long maximum);
+			short h2_ai_harness_kill(long ai_index);
+			long ai[32], n, waited;
+			char const *ai_scripts[32];
+			short squads = 0;
+
+			waited = h2_scripts_level_fast() ? hs_runtime_waited_ai(ai, ai_scripts, 32) : 0;
+			for (n = 0; n < waited; n++)
+			{
+				if (!ai_scripts[n] || strstr(ai_scripts[n], "music") || strstr(ai_scripts[n], "breadcrumb"))
+					continue;
+				squads += h2_ai_harness_kill(ai[n]);
+			}
+			platform_log("autoplay: %s stays (only %s waits on %s)%s", "the player", scripts[best], volume->name,
+				squads ? ": the squads waited to be cleared killed" : "");
 			return;
 		}
 		platform_log("autoplay: %s (waited for by %s, %ld candidates, visit %d)", volume->name, scripts[best], count,
