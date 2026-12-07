@@ -2671,6 +2671,9 @@ static void textures_read(struct h3_cache *cache)
 				char const *setting = getenv("HALO_H3_EMBLEM_COLORS");
 				unsigned long n = (unsigned long)(texture->width * texture->height), i;
 				int c;
+				unsigned char *shape;
+				unsigned long shape_w, shape_h;
+				short shape_sprite;
 
 				if (setting)
 					sscanf(setting, "%lx,%lx,%lx", &colours[0], &colours[1], &colours[2]);
@@ -2687,6 +2690,20 @@ static void textures_read(struct h3_cache *cache)
 					if (other)
 						h3_bitmap_free(other);
 				}
+				/* (the emblem's background shape: the EMBLEM pane's own sheet of them, emblem_backgrounds_ui -
+				66 x 66 sprites, seven across, in the datasource's order but for the first and the
+				twenty-fifth, which stand the other way round as the icons' first and forty-first do: "Blank"
+				is the empty sprite. Before: every background was the whole field.
+				HALO_H3_MENU_EMBLEM_SHAPE=0: the whole field) */
+				{
+					long sheet_tag = h3_cache_find_tag(cache, 'bitm', "ui\\halox\\start_menu\\panes\\settings_appearance_emblem\\emblem_backgrounds_ui");
+					short background = h3p.appearance_chosen ? option_value(_h3m_slot_emblem, 1) : 0;
+
+					shape = NULL, shape_w = shape_h = 0;
+					shape_sprite = background == 0 ? 24 : background == 24 ? 0 : background;
+					if (sheet_tag != NONE && !(getenv("HALO_H3_MENU_EMBLEM_SHAPE") && !atoi(getenv("HALO_H3_MENU_EMBLEM_SHAPE"))))
+						h3_bitmap_image_read_rgba(cache, sheet_tag, 0, &shape, &shape_w, &shape_h);
+				}
 				for (i = 0; i < n; i++)
 				{
 					unsigned char *q = pixels[k] + 4 * i;
@@ -2694,6 +2711,18 @@ static void textures_read(struct h3_cache *cache)
 					int j;
 
 					float cover = m[0] > m[1] ? (m[0] > m[2] ? m[0] : m[2]) : (m[1] > m[2] ? m[1] : m[2]);
+					float field = 1.0f;
+
+					if (shape)
+					{
+						/* (the sprite's inside, a texel in from its edges, stretched over the emblem) */
+						float fx = ((float)(i % (unsigned long)texture->width) + 0.5f) / (float)texture->width;
+						float fy = ((float)(i / (unsigned long)texture->width) + 0.5f) / (float)texture->height;
+						unsigned long sx = (unsigned long)(66.0f * (float)(shape_sprite % 7) + 1.0f + 64.0f * fx);
+						unsigned long sy = (unsigned long)(66.0f * (float)(shape_sprite / 7) + 1.0f + 64.0f * fy);
+
+						field = sx < shape_w && sy < shape_h ? shape[4 * (sy * shape_w + sx) + 3] / 255.0f : 0.0f;
+					}
 
 					for (j = 0; j < 3; j++)
 						for (c = 0; c < 3; c++)
@@ -2705,9 +2734,13 @@ static void textures_read(struct h3_cache *cache)
 						o[c] += (1.0f - cover) * (float)((colours[2] >> (16 - 8 * c)) & 0xFF);
 					for (c = 0; c < 3; c++)
 						q[c] = (unsigned char)(o[c] > 255.0f ? 255 : o[c]);
-					if (!(getenv("HALO_H3_MENU_EMBLEM_FIELD") && !atoi(getenv("HALO_H3_MENU_EMBLEM_FIELD"))))
+					if (shape)
+						q[3] = (unsigned char)(255.0f * (cover > field ? cover : field));
+					else if (!(getenv("HALO_H3_MENU_EMBLEM_FIELD") && !atoi(getenv("HALO_H3_MENU_EMBLEM_FIELD"))))
 						q[3] = 255;
 				}
+				if (shape)
+					h3_bitmap_free(shape);
 			}
 		}
 		tw = power_of_two(texture->width);
@@ -4868,7 +4901,9 @@ static void screen_draw(short which, short focus)
 		/* (a settings row's picture: its group's bitmap has no bounds of its own - the pane's
 		template places it; on the 360 reference at 169..358 x 519..995 of the frame, which is
 		70 down and 323 across from the pane's corner. Its sprite the widget's own) */
-		if (b->group[0] && b->bounds[2] <= b->bounds[0] && b->bounds[3] <= b->bounds[1] && which >= _h3m_screen_settings &&
+		/* (one with a place of its own - SCREEN BRIGHTNESS's calibration picture, 143 down and 473
+		across - is drawn there: it was moved by the template's 70 and 323 too, half off the pane) */
+		if (b->group[0] && b->bounds[2] == b->bounds[0] && b->bounds[3] == b->bounds[1] && which >= _h3m_screen_settings &&
 			which < _h3m_screen_settings + H3M_PANES)
 		{
 			bitmap_draw(b, (float)b->bounds[0] + 70.0f + offset[1], (float)b->bounds[1] + 323.0f + offset[0], -1, b->frame > 0 ? b->frame : NONE, color);
@@ -4939,8 +4974,10 @@ static void screen_draw(short which, short focus)
 	/* the settings pane's description of its focused row (its display group's text, in the column) */
 	/* (not where the focused row's own group holds a text: its description, at its own place) */
 	/* (under the row's picture where its group has one: the reference's 380 x 526 of the frame) */
+	/* (a picture with a place of its own - SCREEN BRIGHTNESS's - leaves the description under the rows) */
 	for (k = 0; k < screen->bitmap_count; k++)
-		if (screen->bitmaps[k].group[0] && group_shown(which, focus, screen->bitmaps[k].group) && texture_of(screen->bitmaps[k].tag))
+		if (screen->bitmaps[k].group[0] && group_shown(which, focus, screen->bitmaps[k].group) && texture_of(screen->bitmaps[k].tag) &&
+			screen->bitmaps[k].bounds[2] == screen->bitmaps[k].bounds[0] && screen->bitmaps[k].bounds[3] == screen->bitmaps[k].bounds[1])
 			break;
 	if (pane_slot(which) != NONE && focus >= 0 && focus < H3M_PANE_ROWS && !(which == _h3m_screen_settings_emblem && emblem_lists_on()))
 	{
@@ -4950,7 +4987,7 @@ static void screen_draw(short which, short focus)
 		/* (a sub-pane's: 18 under its last row, as the reference's - 362 down for seven rows, 240 across) */
 		short const bounds[4] = { (short)(screen->origin[0] + (pictured ? 279 : under ? 70 + 25 * rows + 18 : 84)),
 			(short)(screen->origin[1] + (pictured ? 330 : under ? 44 : 343)), (short)(screen->origin[0] + (pictured ? 480 : under ? 70 + 25 * rows + 220 : 300)),
-			(short)(screen->origin[1] + (pane_slot(which) == _h3m_slot_colors ? 300 : under ? 540 : 785)) };
+			(short)(screen->origin[1] + (pane_slot(which) == _h3m_slot_colors ? 300 : which == _h3m_screen_settings_display ? 460 : under ? 540 : 785)) };
 		static float const zero[2] = { 0.0f, 0.0f };
 		float argb[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
 
