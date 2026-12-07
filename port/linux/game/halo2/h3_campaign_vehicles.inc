@@ -973,6 +973,39 @@ static void vehicle_remove(long i, char const *who)
 
 		if (o && o->object.parent_object_index == v->object)
 			unit_scripting_exit_vehicle(unit);
+		/* (round 6: its riders - the AI's crew - taken away with it, first:
+		deleted with it, each died in its seat and its exit tested a pill on
+		the vehicle as it went, and 070 halted in collision_model_test_pill,
+		"#0 is not a valid index" - its chopper and shade crews, when
+		070_monitor_progression took them away. HALO_H3_VEHICLE_RIDERS_FIRST=0:
+		as before) */
+		if (!(getenv("HALO_H3_VEHICLE_RIDERS_FIRST") && !atoi(getenv("HALO_H3_VEHICLE_RIDERS_FIRST"))))
+		{
+			long riders[16], count = 0, child = object_get(v->object)->object.first_child_object_index, k;
+
+			while (child != NONE && count < 16)
+			{
+				struct object_datum *c = object_try_and_get(child);
+
+				if (!c)
+					break;
+				if (child != unit && unit_try_and_get(child))
+					riders[count++] = child;
+				child = c->object.next_object_index;
+			}
+			dropship_pilot_release(v);
+			for (k = 0; k < count; k++)
+			{
+				struct unit_datum *r = unit_try_and_get(riders[k]);
+
+				if (!r)
+					continue;
+				if (r->unit.actor_index != NONE && actor_try_and_get(r->unit.actor_index))
+					actor_erase(r->unit.actor_index, TRUE);
+				if (object_try_and_get(riders[k]))
+					object_delete(riders[k]);
+			}
+		}
 		object_delete(v->object);
 	}
 	dropship_pilot_release(v);
@@ -1190,6 +1223,22 @@ static float vehicle_seat_within;
 
 /* (a vehicle this engine makes) a squad's living actors seated in it: in
 the seat named where it is free, else any free one; their count */
+/* (round 6) whether a vehicle's object has a collision model with nodes:
+a unit that dies in its seat leaves it through biped_fix_position, which
+tests a pill on the vehicle's collision model instance whatever
+collision_model_instance_new answered - none (a garbage instance: 020's
+chained run segfaulted there) or one of no nodes (070: "#0 is not a valid
+index") stops the game. Such a vehicle is not seated */
+static boolean vehicle_seatable(long object)
+{
+	struct object_datum *o = object_try_and_get(object);
+	struct object_definition *d = o ? object_definition_get(o->definition_index) : NULL;
+
+	if (!d || d->object.collision_model.index == NONE)
+		return FALSE;
+	return collision_model_definition_get(d->object.collision_model.index)->nodes.count > 0;
+}
+
 static long vehicle_seat_squad(long vehicle, struct h3s_squad const *s, char const *seat)
 {
 	struct h3sv_vehicle const *v = &h3sv.vehicles[vehicle];
@@ -1201,6 +1250,14 @@ static long vehicle_seat_squad(long vehicle, struct h3s_squad const *s, char con
 
 	if (!vehicle_there(v) || !s->placed || s->encounter == NONE)
 		return 0;
+	if (!vehicle_seatable(v->object) && !(getenv("HALO_H3_SEAT_ANY") && atoi(getenv("HALO_H3_SEAT_ANY"))))
+	{
+		static long told;
+
+		if (told++ < 8)
+			run_event("vehicle", "%s's crew not seated: its %s has no collision model with nodes", s->name, vehicle_short_name(v->palette));
+		return 0;
+	}
 	definition = unit_definition_get(object_get(v->object)->definition_index);
 	data_iterator_new(&iterator, actor_data);
 	while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
@@ -2363,6 +2420,8 @@ static boolean player_enter_vehicle(long unit, long vehicle)
 	struct unit_definition *definition = unit_definition_get(u->definition_index);
 	short seat, chosen = NONE;
 
+	if (!vehicle_seatable(vehicle) && !(getenv("HALO_H3_SEAT_ANY") && atoi(getenv("HALO_H3_SEAT_ANY"))))
+		return FALSE;
 	for (seat = 0; seat < definition->unit.seats.count && chosen == NONE; seat++)
 	{
 		if (unit_seat_is_driver(vehicle, seat) && !unit_seat_filled(vehicle, seat))

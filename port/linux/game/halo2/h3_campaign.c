@@ -37,6 +37,7 @@ a starting location of the squad in bits 16..28), the index below.
 #include "game/players.h"
 #include "objects/objects.h"
 #include "physics/collisions.h"
+#include "physics/collision_model_definitions.h"
 #include "ai/ai_scenario_definitions.h"
 #include "scenario/scenario.h"
 #include "scenario/scenario_definitions.h"
