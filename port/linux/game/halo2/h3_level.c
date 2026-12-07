@@ -639,6 +639,7 @@ struct build
 	double fake_light_sum[3];    /* (a fake lightmap's: its texels' light summed, lightprobe_bake - the main menu's one light) */
 	long fake_light_count;
 	float sky_exposure;          /* (h3/light-1) the exposure the sky's maps are made at: the frame pass's own for the sky's pixels; 0 the level's */
+	float self_illum_scale;      /* (the camera fx's self-illumination scale, 0xD8; 0 not read) */
 	boolean exposure_known;
 
 	struct geometry bsp_geometry;
@@ -4540,10 +4541,10 @@ flash_done:
 			them paler than the sky between them, swirl arcs; a STAND-IN fitted by eye under round 8's colour;
 			0: unlit, as before) */
 			if (build->menu_level && blend_mode == 3 && (!strncmp(name, "storm_", 6) || !strcmp(name, "clouds_ark")) &&
-				env_float("HALO_H3_MENU_STORM_LIGHT", 3.0f) > 0.0f)
+				env_float("HALO_H3_MENU_STORM_LIGHT", 0.25f) > 0.0f)
 			{
 				static float const light[3] = { 0.83f, 0.70f, 0.55f };
-				float exposure = (h3_frame_enabled() ? env_float("HALO_H3_SKY_BAKE", 0.5f) : 1.0f) * env_float("HALO_H3_MENU_STORM_LIGHT", 3.0f);
+				float exposure = (h3_frame_enabled() ? env_float("HALO_H3_SKY_BAKE", 0.5f) : 1.0f) * env_float("HALO_H3_MENU_STORM_LIGHT", 0.25f);
 				float albedo[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 				int c;
 
@@ -4695,7 +4696,7 @@ flash_done:
 		STAND-IN for the reflection this engine's opaque shader does not draw) */
 		if (build->menu_level && !strcmp(name, "ark_dome_cheap"))
 			for (k = 0; k < 3; k++)
-				tint[k] *= env_float("HALO_H3_MENU_ARK_LIGHT", 3.3f);
+				tint[k] *= env_float("HALO_H3_MENU_ARK_LIGHT", 1.0f);
 		/* (the main menu's lobby characters: their armour takes the player's colours in Halo 3
 		(its change colours); undyed here they were white - bright light blue through the menu's
 		screen effect where the references' Spartans are dark. Made in the player's colour, the
@@ -4747,10 +4748,10 @@ flash_done:
 					tint[k] = additive_drawn(build, tint[k] * env_float("HALO_H3_EARTH_CORE_LIGHT", 0.12f));
 			/* (the storm's rings and wall: times HALO_H3_MENU_STORM_LIGHT, as round 8's one-map rings were -
 			a STAND-IN by the captures) */
-			if (menu_storm_layers(build) && !strncmp(name, "storm_", 6) && env_float("HALO_H3_MENU_STORM_LIGHT", 3.0f) > 0.0f)
+			if (menu_storm_layers(build) && !strncmp(name, "storm_", 6) && env_float("HALO_H3_MENU_STORM_LIGHT", 0.25f) > 0.0f)
 				for (k = 0; k < 3; k++)
 					tint[k] *= env_float(!strcmp(name, "storm_thickness") ? "HALO_H3_MENU_STORM_WALL_LIGHT" : "HALO_H3_MENU_STORM_LIGHT",
-						3.0f);
+						1.0f);
 			platform_log("h3 level: %s: alpha-blended, made in the menu's light %.2f %.2f %.2f at the sky's exposure %.2f", name,
 				light[0], light[1], light[2], exposure);
 		}
@@ -5457,7 +5458,11 @@ sky or brighter (the references' main menu and lobby captures). Their light time
 (HALO_H3_MENU_SUN; 1: as before) - a STAND-IN: the scene's own sun and exposure are not read) */
 H3_ALIGN static float menu_sun_of(struct build const *build)
 {
-	return build->menu_level ? env_float("HALO_H3_MENU_SUN", 5.0f) : 1.0f;
+	/* (round 10: 1. Rounds 5-9 multiplied the menu's lightmap and sky layers by 5, the Ark by 3.3, the far plain by 3,
+	the storm by 3, and lifted the exposure 1.2 stops - stand-ins, each fitted to the captures. With the scene's light
+	as it is made and the camera fx's exposure at the TOP of its range, 3 stops (h3_frame.c), the picture is the
+	captures' without any of them;)*/
+	return build->menu_level ? env_float("HALO_H3_MENU_SUN", 1.0f) : 1.0f;
 }
 
 H3_ALIGN static unsigned char light_texel(float value)
@@ -5725,11 +5730,31 @@ H3_ALIGN static float level_albedo(struct build *build);
 with the frame pass, which shows the sky's pixels from their own exposure -
 half the camera fx's least (a sky texel holds no more than 1: the half
 leaves it a stop over white at the least exposure) */
-H3_ALIGN static float sky_exposure_of(struct build *build)
+/* (round 10: the main menu's sky is self-illuminated - its dome by its vertices' colours, its clouds, its
+explosions -, and the camera fx carries a self-illumination scale: 0.3 (0xD8; its block's flags 0x11). At the
+menu's exposure, 3 stops (h3_frame.c), the sky is the 360's lobby sky with that scale: 8 x 0.3 = 2.4 over the
+tag's light - what rounds 8-9 called the "2.3 x gap" and lifted the whole scene by, the lit surfaces multiplied
+3..5 times besides. How Halo 3 works the scale against an automatic exposure is not known: the menu's fixed
+one only. The sky's lit layers (the fake lightmap's light: the far plain) are not scaled.
+HALO_H3_MENU_SELF_ILLUM: the scale) */
+H3_ALIGN static float menu_self_illum_of(struct build const *build)
+{
+	if (!build->menu_level || !h3_frame_enabled())
+		return 1.0f;
+	return env_float("HALO_H3_MENU_SELF_ILLUM", build->self_illum_scale > 0.0f && build->self_illum_scale <= 1.0f ? build->self_illum_scale : 0.3f);
+}
+
+/* (the exposure the frame pass is told the sky's maps are made at) */
+H3_ALIGN static float sky_exposure_told(struct build *build)
 {
 	if (build->sky_exposure > 0.0f)
 		return build->sky_exposure;
 	return build->exposure > 0.0f ? build->exposure : 1.0f;
+}
+
+H3_ALIGN static float sky_exposure_of(struct build *build)
+{
+	return sky_exposure_told(build) * menu_self_illum_of(build);
 }
 H3_ALIGN static void bitmap_generated_write(struct build *build, struct bitmap *b);
 
@@ -10836,7 +10861,7 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 		HALO_H3_SKY_FAKE_LIGHT=0: as before) */
 		for (k = 0; k < 3; k++)
 			lit[k] = build->fake_light_count > 0 && env_float("HALO_H3_SKY_FAKE_LIGHT", 1.0f) != 0.0f ?
-				(float)(build->fake_light_sum[k] / build->fake_light_count) * menu_sun_of(build) : 1.0f;
+				(float)(build->fake_light_sum[k] / build->fake_light_count) * menu_sun_of(build) / menu_self_illum_of(build) : 1.0f;
 		/* (the main menu's plain - desert_mountains, the sky model's ground out to the horizon: through
 		the atmosphere's extinction with next to no inscatter it came out half as bright as the sky
 		over it (12 18 35 under the menu's filter against a sky of 23 31 56), a dark sea; the 360's
@@ -10845,7 +10870,7 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 		over that distance) */
 		if (build->menu_level && !b->tint_key && !b->cloud && !b->sky_illum && !b->sky_lit)
 			for (k = 0; k < 3; k++)
-				lit[k] *= env_float("HALO_H3_MENU_PLAIN_LIGHT", 3.0f);
+				lit[k] *= env_float("HALO_H3_MENU_PLAIN_LIGHT", 1.0f);
 		platform_log("h3 level: sky haze %s: extinction %.2f %.2f %.2f, inscatter %.2f %.2f %.2f (%.0f vertices%s)", b->path, extinction[0],
 			extinction[1], extinction[2], inscatter[0], inscatter[1], inscatter[2], b->haze_sum[6],
 			b->cloud ? b->haze_coloured ? ", a cloud by its vertices' colours" : ", a cloud brightened" : "");
@@ -11570,6 +11595,7 @@ H3_ALIGN static boolean sky_dome_write(struct build *build, struct bitmap *b)
 	unsigned short format, mipmaps;
 	float scale = sky_exposure_of(build) * env_float("HALO_H3_SKY_DOME_SCALE", 1.0f);
 	long pass, x, y, drawn = 0;
+
 	boolean ok = FALSE;
 
 	for (i = 0; i < n && image; i++)
@@ -13809,7 +13835,7 @@ H3_ALIGN static boolean prop_model(struct build *build, struct prop *prop, float
 		flat pale lid over the whole sky that hides the storm's rings. Left out - a STAND-IN: its
 		own look is not made. HALO_H3_MENU_STORM_WALL=1: drawn) */
 		if (shaders[i] != NONE && build->menu_level && !strcmp(tag_short_name(build->shaders[shaders[i]].path), "storm_thickness") &&
-			env_float("HALO_H3_MENU_STORM_WALL", 0.0f) == 0.0f)
+			env_float("HALO_H3_MENU_STORM_WALL", 1.0f) == 0.0f)
 			shaders[i] = NONE;
 		/* (tests: HALO_H3_SKIP=names - a prop's materials of those names left out, as the sky's) */
 		if (shaders[i] != NONE && getenv("HALO_H3_SKIP") && strstr(getenv("HALO_H3_SKIP"), tag_short_name(build->shaders[shaders[i]].path)))
@@ -16892,6 +16918,7 @@ H3_ALIGN static boolean level_gather(struct build *build)
 			{
 #define CFXS_AT(offset) ((h3_cache_read32(cache, own.address + (offset)) & 1) && have_standard ? standard.address + (offset) : own.address + (offset))
 				f->exposure_flags = (int)h3_cache_read32(cache, own.address);
+				build->self_illum_scale = h3_cache_readf(cache, own.address + 0xD8);
 				f->exposure_stops = h3_cache_readf(cache, CFXS_AT(0x00) + 0x04);
 				f->exposure_maximum_change = h3_cache_readf(cache, CFXS_AT(0x00) + 0x08);
 				f->exposure_blend_speed = h3_cache_readf(cache, CFXS_AT(0x00) + 0x0C);
@@ -20519,7 +20546,7 @@ part_things_done:
 
 		frame_atmospheres_write(build, f);
 		f->bake_exposure = build->exposure > 0.0f ? build->exposure : 1.0f;
-		f->sky_bake_exposure = sky_exposure_of(build);
+		f->sky_bake_exposure = sky_exposure_told(build);
 	}
 	free(build->sky_dome_image);
 	build->sky_dome_image = NULL;

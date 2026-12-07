@@ -718,6 +718,7 @@ static void movers_update(unsigned long now)
 			}
 			frame_real = fmodf((float)(now - h3s.started) * 0.03f * speed * (m & 1 ? 0.01f : 0.009f) + (m & 1 ? offset : 0.0f), (float)(mover->frames[which] - 1));
 		}
+		fxm_mover_frame[m] = frame_real;
 		frame = (long)frame_real;
 		frame = frame < 0 ? 0 : frame > mover->frames[which] - 1 ? mover->frames[which] - 1 : frame;
 		next = frame + 1 < mover->frames[which] ? frame + 1 : frame;

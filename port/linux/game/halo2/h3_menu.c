@@ -6086,6 +6086,24 @@ void h3_menu_update(void)
 			far_clip_set = FALSE;
 		}
 	}
+	/* (round 10: the plain under the cliff - the sky model's terrain, 300 units down - is drawn as sky, without
+	depth, so the frame pass drew no atmosphere over it: a dark sea under a bright horizon. The menu's
+	atmosphere is a haze 14 units thick over its sea level, -250 (mie 0.06..0.1 a unit): from the cliff the
+	plain is under it everywhere, a pale sea of haze with what stands above it dark - as the 360's captures
+	are. The pass now draws the atmosphere over the sky's pixels under the horizon as far as a level plane
+	at the Ark's height (the sky's "ark" marker, -308.5). HALO_H3_MENU_FOG=0: none; HALO_H3_MENU_FOG_PLANE:
+	the height; HALO_H3_MENU_FOG_GAIN: the inscatter's scale) */
+	{
+		static int ground_set = -1;
+		int wanted = h3_menu_scene() && !(getenv("HALO_H3_MENU_FOG") && !atoi(getenv("HALO_H3_MENU_FOG")));
+
+		if (wanted != ground_set)
+		{
+			ground_set = wanted;
+			h3_frame_sky_ground_set(wanted, getenv("HALO_H3_MENU_FOG_PLANE") ? (float)atof(getenv("HALO_H3_MENU_FOG_PLANE")) : -308.5f,
+				getenv("HALO_H3_MENU_FOG_GAIN") ? (float)atof(getenv("HALO_H3_MENU_FOG_GAIN")) : 1.0f);
+		}
+	}
 	if (!h3_menu_scene())
 	{
 		h3_frame_screen_effect_set(NULL);

@@ -173,6 +173,15 @@ void h3_frame_visr_set(int on)
 	frame_visr = on;
 }
 
+static float frame_sky_ground[4];
+
+void h3_frame_sky_ground_set(int on, float height, float scale)
+{
+	frame_sky_ground[0] = on ? 1.0f : 0.0f;
+	frame_sky_ground[1] = height;
+	frame_sky_ground[2] = scale;
+}
+
 static int frame_brightness = 2;
 
 static unsigned long frame_scene_generation = 0xFFFFFFFFUL;
@@ -305,7 +314,15 @@ void h3_frame_render(void)
 		sky and plain as made here are about 2.3 times under the 360's direct captures once the effect
 		and the encode are the 360's: the lobby's sky 14 22 48 against the capture's 27 40 73, the main
 		menu's 9 14 37 against 22 33 62. With it: 31 44 82 and 23 36 78) */
-		frame_state.stops = f->exposure_stops + setting_float("HALO_H3_FIXED_EXPOSURE_LIFT", 1.2f);
+		/* (round 10: the lift was one of five stand-ins for the menu's light - see h3_level.c's menu_sun_of. The
+		menu's scene as it is made (its dim lightmap, its sky layers, its haze: 0.03..0.05 of white at 0 stops)
+		comes out the captures' at 3 stops over the tag's 0 - the TOP of this camera fx's own range, 0..3 - with
+		no other factor. So a camera fx that does not auto-adjust is shown at its range's most where that is a
+		lobby's kind of range (the menu's 3; not globals\default's -6..6, lifted 1.2 as before). How the 360 gets
+		there is not read from the tag: this build's own meter would stop at 0.24 stops on the same frame
+		(HALO_H3_FRAME_AUTO_ALWAYS=1). HALO_H3_FIXED_EXPOSURE_LIFT=stops over the tag's: tests) */
+		frame_state.stops = f->exposure_stops + (getenv("HALO_H3_FIXED_EXPOSURE_LIFT") ? setting_float("HALO_H3_FIXED_EXPOSURE_LIFT", 1.2f) :
+			f->exposure_maximum > f->exposure_stops && f->exposure_maximum <= 4.0f ? f->exposure_maximum - f->exposure_stops : 1.2f);
 	}
 	else if (!frame_state.automatic)
 		frame_state.stops = bake_stops;
@@ -402,6 +419,9 @@ void h3_frame_render(void)
 	if (!frame_state.atmosphere)
 		parameters.level.on = FALSE;
 	parameters.sky_inscatter = frame_state.atmosphere && f->sky_inscatter && f->sky.on;
+	memcpy(parameters.sky_ground, frame_sky_ground, sizeof(parameters.sky_ground));
+	if (!frame_state.atmosphere || !parameters.level.on)
+		parameters.sky_ground[0] = 0.0f;
 	parameters.bake_exposure = f->bake_exposure > 0.0f ? f->bake_exposure : 1.0f;
 	parameters.sky_bake_exposure = f->sky_bake_exposure > 0.0f ? f->sky_bake_exposure : parameters.bake_exposure;
 	parameters.exposure = exp2f(frame_state.stops);

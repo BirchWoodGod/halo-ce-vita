@@ -49,6 +49,10 @@ struct halo_h3_frame_parameters
 	float screen_effect[4];
 	float screen_filter[4];
 	float screen_floor[4];
+	/* (the main menu, round 10: its sky's pixels under the horizon are a plain far below the camera that this
+	engine draws as sky, without depth - the level's atmosphere is drawn over them as far as a level plane:
+	on, the plane's height, the inscatter's scale) */
+	float sky_ground[4];
 };
 
 /* the pass; measured: the frame's weighted mean log2 intensity and log2 of
@@ -99,6 +103,8 @@ struct h3_frame_level
 };
 /* (ODST) VISR on or off - the HUD sets it from the player's flashlight */
 void h3_frame_visr_set(int on);
+/* (h3_menu.c: the atmosphere over the sky's pixels under the horizon, to a plane at that height - see sky_ground) */
+void h3_frame_sky_ground_set(int on, float height, float scale);
 /* a screen effect on the frame (h3_menu.c: the main menu's lobbies), NULL
 none: desaturation, gamma reduce, gamma enhance, then the filter's and the
 floor's red green blue */

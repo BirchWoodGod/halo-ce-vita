@@ -8941,6 +8941,7 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"uniform int mode_level, mode_sky, mode_debug;\n"
 		"uniform vec4 exposures;\n"         /* the bake's, the frame's, the sky's bake's */
 		"uniform vec4 visr, visr_color;\n"   /* (ODST's VISR: on, radius; its outline color) */
+		"uniform vec4 sky_ground;\n"         /* (the main menu: on, a level plane's height, the inscatter's scale) */
 		"out vec4 color;\n"
 		"void scatter(int a, vec3 view, vec3 scene, out vec3 extinction, out vec3 inscatter)\n"
 		"{\n"
@@ -8987,6 +8988,12 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"	{\n"
 		"		scatter(1, eye, eye + normalize(ray) * a_distances[1].y, extinction, inscatter);\n"
 		"		extinction = vec3(0.0);\n"
+		"	}\n"
+		"	else if (sky_ground.x > 0.0 && ray.z < 0.0)\n"
+		"	{\n"
+		"		vec3 down = normalize(ray);\n"
+		"		scatter(0, eye, eye + down * min((eye.z - sky_ground.y) / max(-down.z, 1e-4), a_distances[0].y), extinction, inscatter);\n"
+		"		inscatter *= sky_ground.z;\n"
 		"	}\n"
 		"	if (mode_debug == 1) { color = vec4(1.0 - extinction, 1.0); return; }\n"
 		"	if (mode_debug == 4) { color = vec4(vec3(d < 1.0 ? fract(view_depth) : 1.0), 1.0); return; }\n"
@@ -9275,6 +9282,7 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	}
 	glUniform1i(glGetUniformLocation(program, "mode_level"), parameters->level.on);
 	glUniform1i(glGetUniformLocation(program, "mode_sky"), parameters->sky_inscatter);
+	glUniform4fv(glGetUniformLocation(program, "sky_ground"), 1, parameters->sky_ground);
 	glUniform1i(glGetUniformLocation(program, "mode_debug"), parameters->debug);
 	{
 		float exposures[4] = { parameters->bake_exposure, parameters->exposure, parameters->sky_bake_exposure, 0.0f };

@@ -1556,7 +1556,7 @@ void h3_menu_characters_draw(void)
 		u[10][3] = pixel_setting("HALO_H3_MENU_PL_ENV", 1.0f);
 		u[11][0] = u[11][1] = u[11][2] = ambient * 0.5f;
 		u[11][3] = pixel_setting("HALO_H3_MENU_PL_SPECULAR", 0.8f);
-		u[0][3] = pixel_setting("HALO_H3_MENU_PL_EXPOSURE", 0.85f);
+		u[0][3] = pixel_setting("HALO_H3_MENU_PL_EXPOSURE", 0.244f) /* (round 10: 0.85 under the menu's old exposure, 1.2 stops; the same picture at 3) */;
 		u[18][0] = pixel_setting("HALO_H3_MENU_PL_VISOR", 1.0f);
 		pixel_spheres(u, &render.camera.position, NULL, pixel_setting("HALO_H3_MENU_PL_SHADE", 0.6f), pixel_setting("HALO_H3_MENU_PL_SHADOW", 0.85f));
 		pixel_object_draw(pixel_objects[i].object, u, TRUE);
@@ -1607,7 +1607,9 @@ void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long s
 	if (views[0][0] == -1.0f)
 	{
 		/* (degrees round from its front, degrees above, world units away, the view's degrees, world units above its middle) */
-		views[0][0] = -28.0f, views[0][1] = 5.0f, views[0][2] = 0.80f, views[0][3] = 30.0f, views[0][4] = 0.07f;
+		/* (round 10: farther and higher - at 0.80 / 0.07 the taller helmets' tops were cut at the card's top; the 360's card
+		shows the helmet whole with a margin, down to the knees) */
+		views[0][0] = -28.0f, views[0][1] = 5.0f, views[0][2] = 0.95f, views[0][3] = 30.0f, views[0][4] = 0.13f;
 		/* (round 9: the Elite in its card's pose - the script's combat:pistol:idle:var0 -, seen from before it) */
 		views[1][0] = -20.0f, views[1][1] = 0.0f, views[1][2] = 0.95f, views[1][3] = 30.0f, views[1][4] = 0.05f;
 		if (pixel_setting("HALO_H3_MENU_CARD_POSE", 1.0f) == 0.0f)
@@ -1742,8 +1744,12 @@ void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long s
 	/* its lights, about the camera: a key from over its left shoulder, a fill from its right, a rim from behind the character */
 	pixel_uniforms_view(u, &camera, &frustum, TRUE);
 	{
+		/* (round 10: the Elite's armour is mostly its reflection - little diffuse light -, and under the Spartan's card's dim
+		surroundings the default steel came out a dark chrome; its card's surroundings are brighter: ambient 0.2, the
+		environment's share 4 (STAND-INs still - the level's cube map is not read). HALO_H3_MENU_CARD_AMBIENT_ELITE, _ENV_ELITE) */
 		float right[3], key = pixel_setting("HALO_H3_MENU_CARD_KEY", 2.2f), fill = pixel_setting("HALO_H3_MENU_CARD_FILL", 0.3f),
-			rim = pixel_setting("HALO_H3_MENU_CARD_RIM", 1.2f), ambient = pixel_setting("HALO_H3_MENU_CARD_AMBIENT", 0.09f);
+			rim = pixel_setting("HALO_H3_MENU_CARD_RIM", 1.2f), ambient = card_species ? pixel_setting("HALO_H3_MENU_CARD_AMBIENT_ELITE", 0.2f) :
+			pixel_setting("HALO_H3_MENU_CARD_AMBIENT", 0.09f);
 
 		right[0] = camera.forward.j * camera.up.k - camera.forward.k * camera.up.j;
 		right[1] = camera.forward.k * camera.up.i - camera.forward.i * camera.up.k;
@@ -1755,7 +1761,7 @@ void h3_menu_appearance_card_draw(float x0, float y0, float x1, float y1, long s
 		pixel_light(u, 2, camera.forward.i + 0.5f * right[0] + 0.5f * camera.up.i, camera.forward.j + 0.5f * right[1] + 0.5f * camera.up.j,
 			camera.forward.k + 0.5f * right[2] + 0.5f * camera.up.k, rim, rim, rim);
 		u[10][0] = u[10][1] = u[10][2] = ambient * 1.3f;
-		u[10][3] = pixel_setting("HALO_H3_MENU_CARD_ENV", 2.0f);
+		u[10][3] = card_species ? pixel_setting("HALO_H3_MENU_CARD_ENV_ELITE", 4.0f) : pixel_setting("HALO_H3_MENU_CARD_ENV", 2.0f);
 		u[11][0] = u[11][1] = u[11][2] = ambient * 0.7f;
 		u[11][3] = pixel_setting("HALO_H3_MENU_CARD_SPECULAR", 1.0f);
 		exposure = pixel_setting("HALO_H3_MENU_CARD_EXPOSURE", 0.85f);
