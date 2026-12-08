@@ -1939,6 +1939,29 @@ static void h3_team_colours_update(void)
 			}
 		}
 	}
+	/* (round 22) the flags of a team game (Capture the Flag: the engine's flag objects, their owner team set
+	as they are made) in their team's colour too, as Halo 3's flag takes its team's: the flag's change colour A.
+	HALO_H3_FLAG_COLOURS=0: as before */
+	if (!getenv("HALO_H3_FLAG_COLOURS") || atoi(getenv("HALO_H3_FLAG_COLOURS")))
+	{
+		struct object_iterator objects;
+		struct object_datum *flag;
+
+		object_iterator_new(&objects, _object_mask_weapon, 0);
+		while ((flag = (struct object_datum *)object_iterator_next(&objects)) != NULL)
+		{
+			char const *name = tag_get_name(flag->definition_index);
+			short team = flag->object.owner_team_index;
+			real_rgb_color colour;
+
+			if (team < 0 || team >= h3_level_team_colour_count || !name || !strstr(name, "flag\\flag"))
+				continue;
+			colour.red = sqrtf(h3_level_team_colours[team][0]);
+			colour.green = sqrtf(h3_level_team_colours[team][1]);
+			colour.blue = sqrtf(h3_level_team_colours[team][2]);
+			flag->object.base_change_colors[0] = flag->object.outgoing_change_colors[0] = colour;
+		}
+	}
 }
 
 /* ---------- public code: the game */
