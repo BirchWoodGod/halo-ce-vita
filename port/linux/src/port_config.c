@@ -5701,6 +5701,8 @@ static const char *config_look_knob_value(long index)
 	return NULL;
 }
 
+static void config_shadowrun_apply(void);
+
 /* The look and its settings worked out again, with config_lock held, before
 config_tuning_apply: at the start (changed -1) and after a setting changed
 (its index). A setting the player did not set takes the look's value, else
@@ -5760,6 +5762,74 @@ static void config_look_apply(long changed)
 			config_default_as_text(index, fallback, sizeof(fallback));
 			config_value_set_text(index, value ? value : fallback);
 		}
+	}
+	config_shadowrun_apply();
+}
+
+/* Shadowrun mode (game.pack_menus = "s", port/linux/game/shadowrun_mode.c)
+plays the prototype as its Xbox executable draws it: its own menus, fonts
+and HUD, none of this port's presentation. For the session only (nothing
+is written to config.toml), whatever the player set: the Xbox look, and
+off every layer that restyles or adds to what it draws. */
+static const struct
+{
+	const char *name;
+	const char *value;
+} config_shadowrun_settings[] =
+{
+	{ "display.shadow_resolution", "128" },
+	{ "display.light_effects", "off" },
+	{ "display.doors_block_light", "false" },
+	{ "display.scoreboard_background", "false" },
+	{ "display.high_res_hud", "false" },
+	{ "display.high_res_text", "false" },
+	{ "display.high_res_text_fields", "false" },
+	{ "display.hud_safe_zone", "xbox" },
+	{ "display.menus", "xbox" },
+	{ "display.title_font", "classic" },
+	{ "display.developer_flames", "false" },
+	{ "display.version_watermark", "false" },
+	{ "display.duct_tape_logo", "false" },
+	{ "display.glow", "off" },
+	{ "display.per_pixel_lighting", "false" },
+	{ "display.medals", "false" },
+	{ "display.match_timer", "off" },
+	{ "display.lobby", "false" },
+	{ "display.join_screen", "false" },
+	{ "display.pause_controls", "false" },
+	{ "display.pause_change_teams", "false" },
+	{ "display.scoreboard_icons", "false" },
+	{ "display.verified_mark", "false" },
+	{ "display.server_messages", "false" },
+	{ "display.reticle_scales_with_fov", "false" },
+};
+
+static int config_shadowrun_mode(void)
+{
+	long pack = config_setting_index("game.pack_menus");
+
+	return pack >= 0 && config_values[pack].string && !SDL_strcasecmp(config_values[pack].string, "s");
+}
+
+static void config_shadowrun_apply(void)
+{
+	static int said;
+	size_t setting;
+
+	if (!config_shadowrun_mode())
+		return;
+	config_look_now = _look_xbox;
+	for (setting = 0; setting < sizeof(config_shadowrun_settings) / sizeof(config_shadowrun_settings[0]); setting++)
+	{
+		long index = config_setting_index(config_shadowrun_settings[setting].name);
+
+		if (index >= 0 && (config_settings[index].platforms & CONFIG_PLATFORM))
+			config_value_set_text(index, config_shadowrun_settings[setting].value);
+	}
+	if (!said)
+	{
+		said = 1;
+		platform_log("look: shadowrun mode: the Xbox look and none of this port's presentation, this session only");
 	}
 }
 

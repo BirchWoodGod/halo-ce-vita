@@ -84,6 +84,7 @@ symbols in this file:
 #include "saved games/saved_game_files.h"
 #include "tag_files/files.h"
 #include "game/game_engine_playlist.h"
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 #include "text/text_group.h"
 #include "tag_files/tag_groups.h"
 #ifdef HALO_GAME_BROWSER
@@ -276,6 +277,38 @@ static struct
 #define NUMBER_OF_PORT_DEFAULT_PLAYLIST_PROFILES 0
 #endif
 
+/* port: the defaults the map's string list names
+(ui\\default_multiplayer_game_setting_names): Halo's 26, after the Shadowrun
+prototype's own first in Shadowrun mode (its executable's list, 0x174A40,
+has 27: ShadowRun, then Halo's) */
+static long playlist_profile_map_default_count(
+	void)
+{
+	return NUMBER_OF_DEFAULT_PLAYLIST_PROFILES + (shadowrun_mode_active() ? 1 : 0);
+}
+
+/* port: the port's own built-ins after them (none in Shadowrun mode: its
+executable has none, and Bomb's slot is its game type's) */
+static long playlist_profile_port_default_count(
+	void)
+{
+	return shadowrun_mode_active() ? 0 : NUMBER_OF_PORT_DEFAULT_PLAYLIST_PROFILES;
+}
+
+/* port: the map's default profile_index, built */
+static struct game_variant *playlist_profile_map_default_build(
+	long profile_index,
+	struct game_variant *variant)
+{
+	if (shadowrun_mode_active())
+	{
+		if (profile_index == 0)
+			return build_game_variant_shadowrun(variant);
+		profile_index--;
+	}
+	return playlist_profile_default_data.default_variant_building_functions[profile_index](variant);
+}
+
 /* port: a default gametype's name: the map's string list's, else the
 port's own (NULL for none) */
 wchar_t const *playlist_profile_default_name(
@@ -283,13 +316,13 @@ wchar_t const *playlist_profile_default_name(
 	long string_list_index)
 {
 #ifdef HALO_GAME_BROWSER
-	if (profile_index >= NUMBER_OF_DEFAULT_PLAYLIST_PROFILES &&
-		profile_index < NUMBER_OF_DEFAULT_PLAYLIST_PROFILES + NUMBER_OF_PORT_DEFAULT_PLAYLIST_PROFILES)
+	if (profile_index >= playlist_profile_map_default_count() &&
+		profile_index < playlist_profile_map_default_count() + playlist_profile_port_default_count())
 	{
-		return playlist_profile_port_defaults[profile_index - NUMBER_OF_DEFAULT_PLAYLIST_PROFILES].name;
+		return playlist_profile_port_defaults[profile_index - playlist_profile_map_default_count()].name;
 	}
 #endif
-	if (profile_index < 0 || profile_index >= NUMBER_OF_DEFAULT_PLAYLIST_PROFILES || string_list_index == NONE)
+	if (profile_index < 0 || profile_index >= playlist_profile_map_default_count() || string_list_index == NONE)
 		return NULL;
 	return unicode_string_list_get_string(string_list_index, profile_index);
 }
@@ -708,22 +741,21 @@ static void playlist_profile_create_default_profiles_on_disk(
 		long profile_index;
 
 		for (profile_index = 0;
-			profile_index < NUMBER_OF_DEFAULT_PLAYLIST_PROFILES + NUMBER_OF_PORT_DEFAULT_PLAYLIST_PROFILES;
+			profile_index < playlist_profile_map_default_count() + playlist_profile_port_default_count();
 			profile_index++)
 		{
 			wchar_t const *display_name;
 			boolean file_written = FALSE;
 
 #ifdef HALO_GAME_BROWSER
-			if (profile_index >= NUMBER_OF_DEFAULT_PLAYLIST_PROFILES)
+			if (profile_index >= playlist_profile_map_default_count())
 			{
-				variant = *playlist_profile_port_defaults[profile_index - NUMBER_OF_DEFAULT_PLAYLIST_PROFILES].build(
+				variant = *playlist_profile_port_defaults[profile_index - playlist_profile_map_default_count()].build(
 					&temporary);
 			}
 			else
 #endif
-			variant = *playlist_profile_default_data.default_variant_building_functions[
-				profile_index](&temporary);
+			variant = *playlist_profile_map_default_build(profile_index, &temporary);
 
 			display_name = playlist_profile_default_name((short)profile_index, string_list_index);
 
@@ -748,14 +780,14 @@ static void playlist_profile_create_default_profiles_on_disk(
 			/* port: a game modes layer built-in's PC options and further
 			options (SWAT's loadout, Hardcore's flag: game_modes.c), after
 			the checksum as a saved gametype's are */
-			if (profile_index >= NUMBER_OF_DEFAULT_PLAYLIST_PROFILES &&
-				playlist_profile_port_defaults[profile_index - NUMBER_OF_DEFAULT_PLAYLIST_PROFILES].mode_builtin != NONE)
+			if (profile_index >= playlist_profile_map_default_count() &&
+				playlist_profile_port_defaults[profile_index - playlist_profile_map_default_count()].mode_builtin != NONE)
 			{
 				struct game_variant_options options;
 				byte modes[PLAYLIST_PROFILE_MODE_OPTIONS_SIZE];
 
 				game_mode_builtin_options(
-					playlist_profile_port_defaults[profile_index - NUMBER_OF_DEFAULT_PLAYLIST_PROFILES].mode_builtin,
+					playlist_profile_port_defaults[profile_index - playlist_profile_map_default_count()].mode_builtin,
 					&variant, &options, modes);
 				playlist_profile_options_to_block(block, &options, modes);
 			}

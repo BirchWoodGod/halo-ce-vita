@@ -636,6 +636,7 @@ boolean cache_file_tags_are_ce(void);
 #include "mcc_ui_teams.h"
 #include "game_modes.h" /* port: the game modes layer (docs/modes.md) */
 #include "game_engine_playlist.h" /* port: the built-ins' builders */
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 #ifndef HALO_CONSOLE_NO_FORGE
 #include "forge.h" /* port: port/linux/game/forge.c */
 #endif
@@ -3849,12 +3850,19 @@ boolean match_game_type(
 #endif
 	if (game_engine)
 	{
+		/* port: the Shadowrun prototype's maps mark its game type 6 (its
+		slot there) and every game type but it 15 (game_engine_shadowrun.c) */
+		boolean shadowrun = shadowrun_mode_active();
+		long tag_game_type = shadowrun && game_type == game_engine_shadowrun ? SHADOWRUN_TAG_GAME_TYPE : game_type;
+
 		result = FALSE;
 		for (index = 0; index < count; index++)
 		{
 			short entry = game_types[index];
 
-			result = result | (entry == game_type);
+			result = result | (entry == tag_game_type);
+			if (shadowrun && entry == SHADOWRUN_TAG_GAME_TYPE_ALL_BUT_SHADOWRUN)
+				result = result | (game_type != game_engine_shadowrun);
 			if (entry == _game_engine_all)
 			{
 				result = result | TRUE;
@@ -7884,6 +7892,9 @@ struct game_variant *game_engine_get_variant_by_name(
 		result = *build_game_variant_king(&temporary);
 	else if (csstrcmp(name, "team_king") == 0)
 		result = *build_game_variant_team_king(&temporary);
+	/* port: the Shadowrun prototype's, in Shadowrun mode */
+	else if (shadowrun_mode_active() && csstrcmp(name, "shadowrun") == 0)
+		result = *build_game_variant_shadowrun(&temporary);
 #ifdef HALO_GAME_BROWSER
 	else if (csstrcmp(name, "bomb") == 0)
 		result = *build_game_variant_bomb(&temporary);
@@ -8108,6 +8119,13 @@ void game_engine_variant_cleanup(
 #else
 	variant->game_engine_index = PIN(variant->game_engine_index, 1, 5);
 #endif
+	/* port: and the Shadowrun prototype's game type, in Shadowrun mode
+	only, its only (Bomb's slot is its own there) */
+	if (shadowrun_mode_active())
+	{
+		if (original.game_engine_index == game_engine_shadowrun || variant->game_engine_index == game_engine_bomb)
+			variant->game_engine_index = game_engine_shadowrun;
+	}
 	variant->universal_variant.teams = !!variant->universal_variant.teams;
 	variant->universal_variant.odd_man_out = !!variant->universal_variant.odd_man_out;
 	variant->universal_variant.respawn_time_growth = MAX(variant->universal_variant.respawn_time_growth, 0);
@@ -8142,6 +8160,11 @@ void game_engine_variant_cleanup(
 		/* port: the balls' arrays and goals hold no more */
 		variant->game_engine_variant.oddball.ball_spawn_count =
 			PIN(variant->game_engine_variant.oddball.ball_spawn_count, 0, MAXIMUM_ODDBALLS);
+		break;
+
+	case game_engine_shadowrun:
+		/* (RNA against Lineage: a team game) */
+		variant->universal_variant.teams = TRUE;
 		break;
 
 #ifdef HALO_GAME_BROWSER
@@ -8440,6 +8463,26 @@ real game_engine_get_starting_location_rating(
 		return 0.0f;
 
 	return default_starting_location_rate_function(player_index, starting_location);
+}
+
+/* port: a round-based game type's next round (Bomb's, the Shadowrun
+prototype's): a living unit back at a starting location, standing still,
+its body and shields whole */
+void game_engine_unit_to_starting_location(
+	long unit_index,
+	struct player_starting_location const *location)
+{
+	struct object_datum *unit = object_get(unit_index);
+	real_point3d position = location->position;
+	real_vector3d forward;
+
+	vector3d_from_angle(&forward, location->facing);
+	position.z += 0.05f;
+	object_set_position(unit_index, &position, &forward, global_up3d);
+	unit->object.translational_velocity = *global_zero_vector3d;
+	unit->object.body_vitality = unit->object.maximum_body_vitality > 0.0f ? 1.0f : 0.0f;
+	if (unit->object.maximum_shield_vitality > 0.0f && unit->object.shield_vitality < 1.0f)
+		unit->object.shield_vitality = 1.0f;
 }
 
 /* port: the gametype's vehicles of each team (game_variant_options) */
@@ -9267,6 +9310,15 @@ static void game_engine_verify_current_map(
 		0,
 		4,
 		"NETGAME MAP FAILURE: failed to find enough spawn points for race %d/%d");
+	/* port: and the Shadowrun prototype's game type, in Shadowrun mode */
+	if (shadowrun_mode_active())
+	{
+		netgame_verify_spawn_points(
+			game_engine_shadowrun,
+			0,
+			4,
+			"NETGAME MAP FAILURE: failed to find enough spawn points for shadowrun %d/%d");
+	}
 
 	netgame_verify_equipment(
 		game_engine_ctf,
@@ -10462,6 +10514,9 @@ boolean game_engine_should_spawn_player(
 		{
 			should_spawn = FALSE;
 		}
+		/* port: a game type's own say (the Shadowrun prototype's lives) */
+		if (game_engine->player_may_spawn)
+			should_spawn = game_engine->player_may_spawn(player_index, should_spawn);
 	}
 
 	return should_spawn;

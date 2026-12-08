@@ -30,6 +30,8 @@ packs never take these paths.
 #include "ai/actor_definitions.h"
 #include "models/model_animation_definitions.h"
 #include "stubbs_mode.h"
+#include "shadowrun_mode.h"
+#include "content_map_header.h"
 #include "stubbs_engine.h" /* (its special attacks, before the rewrite) */
 #include "stubbs_possession.h" /* (its possession seat, before the rewrite) */
 #include "stubbs_player.h" /* (its HUD's shown special attacks) */
@@ -59,16 +61,10 @@ boolean stubbs_mode_active(
 unsigned long stubbs_mode_tag_cache_base(
 	unsigned long halo_base)
 {
-#if defined(HALO_MAP_LIST) && !defined(HALO_CONSOLE_NO_STUBBS)
-	/* SPIKE (local only): the Shadowrun prototype's maps (maps_s, build
-	02.03.22.0274) are linked 0xA000 above Halo's */
-	{
-		char const *pack = map_pack_menus();
-
-		if (pack && !_stricmp(pack, "s"))
-			return 0x803B0000UL;
-	}
-#endif
+	/* the Shadowrun prototype's maps are linked 0xA000 above Halo's
+	(shadowrun_mode.c) */
+	if (shadowrun_mode_active())
+		return CONTENT_MAP_TAG_BASE_SHADOWRUN;
 	return stubbs_mode_active() ? STUBBS_XBOX_TAG_CACHE_BASE : halo_base;
 }
 

@@ -1,0 +1,43 @@
+/*
+SHADOWRUN_MODE.H
+
+The Shadowrun prototype's maps as a mode (port/linux/game/shadowrun_mode.c):
+whether it is on, its saves' folder, and the numbers its maps mark its game
+type with. Every Shadowrun difference elsewhere is behind
+shadowrun_mode_active(); without the s pack none of it runs.
+
+SPDX-FileCopyrightText: 2026 The Chupathingy contributors
+SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#ifndef SHADOWRUN_MODE_H
+#define SHADOWRUN_MODE_H
+
+/* the pack id: maps_s, game.pack_menus = "s" */
+#define SHADOWRUN_MODE_PACK_ID "s"
+
+/* the save root's folder its profiles, gametypes and saved games are in */
+#define SHADOWRUN_MODE_SAVE_FOLDER "shadowrun"
+
+/* the game types its maps' starting locations and equipment name: its own
+game type (6, the slot of Bungie's cut terminator game type; ours is
+game_engine_shadowrun), and every game type but it (15, past Halo's 12 to
+14) */
+enum
+{
+	SHADOWRUN_TAG_GAME_TYPE = 6,
+	SHADOWRUN_TAG_GAME_TYPE_ALL_BUT_SHADOWRUN = 15,
+};
+
+/* whether Shadowrun mode is on: with the s pack's menus */
+boolean shadowrun_mode_active(void);
+
+/* at the start, in Shadowrun mode: its saves in <save root>/shadowrun/,
+apart from Halo's, before the game opens any of its files there */
+void shadowrun_mode_initialize_saves(void);
+
+/* a line in debug.txt, "shadowrun: ...", in Shadowrun mode only */
+void shadowrun_mode_log(char const *format, ...);
+
+#endif

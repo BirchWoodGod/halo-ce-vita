@@ -43,6 +43,10 @@ enum game_engine_type
 	Delta Peer's bomb capability (docs/bomb.md) */
 	game_engine_bomb,
 	game_engine_stub,
+	/* port: the Shadowrun prototype's game type (game_engine_shadowrun.c),
+	in Shadowrun mode only; its own build has it in slot 6, Bomb's here, so
+	its maps' game type 6 is read as this one (match_game_type) */
+	game_engine_shadowrun,
 	number_of_game_engines,
 	first_usable_game_engine_index = game_engine_ctf,
 	last_usable_game_engine_index = game_engine_race,
@@ -357,10 +361,17 @@ struct game_engine
 		long value);
 	long (*did_player_win)(
 		long player_index);
+	/* port: past Halo's: whether a player due to spawn
+	(game_engine_should_spawn_player's answer, should_spawn) may: a
+	round-based game type's lives (the Shadowrun prototype's engine has it,
+	at 0x8C of its longer struct); NULL: Halo's answer */
+	boolean (*player_may_spawn)(
+		long player_index,
+		boolean should_spawn);
 };
 #ifndef HALO_64BIT
 
-typedef char verify_game_engine_size[sizeof(struct game_engine) == 0x88 ? 1 : -1];
+typedef char verify_game_engine_size[sizeof(struct game_engine) == 0x8C ? 1 : -1];
 typedef char verify_game_engine_player_update_each_tick_offset[
 	offsetof(struct game_engine, player_update_each_tick) == 0x34 ? 1 : -1];
 typedef char verify_game_engine_objective_weapon_update_offset[
@@ -708,6 +719,11 @@ boolean game_engine_can_score(
 real game_engine_get_starting_location_rating(
 	long player_index,
 	struct player_starting_location const *starting_location);
+/* port: a round-based game type's next round: a living unit back at a
+starting location, standing still and whole (game_engine.c) */
+void game_engine_unit_to_starting_location(
+	long unit_index,
+	struct player_starting_location const *location);
 boolean game_engine_should_spawn_player(
 	long player_index);
 void game_engine_client_respawn_countdown(
