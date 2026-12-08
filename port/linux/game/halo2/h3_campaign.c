@@ -7246,10 +7246,15 @@ void h3_campaign_update(void)
 			long b;
 
 			BIT_VECTOR_SET_FLAG(bits, 254, FALSE);
-			/* (h3-play round 2, Fable F3: a seam whose other side's BSP the zone set does not load stays shut, as Halo 3's
-			sealer does - its breakable index is 200 + that BSP, h3_level.c) */
-			for (b = 0; b < 32; b++)
-				BIT_VECTOR_SET_FLAG(bits, 200 + b, (loaded & (1UL << b)) == 0);
+			/* (h3-play round 2, Fable F3: a seam none of whose far-side BSPs the zone set loads stays shut, as Halo 3's
+			sealer does - its breakable index is 200 + its far sides' slot, h3_level.c) */
+			for (b = 0; b < 54; b++)
+			{
+				extern unsigned long h3_level_seam_slot_mask(long slot);
+				unsigned long far = h3_level_seam_slot_mask(b);
+
+				BIT_VECTOR_SET_FLAG(bits, 200 + b, far && (loaded & far) == 0);
+			}
 		}
 	}
 

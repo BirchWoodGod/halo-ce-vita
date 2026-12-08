@@ -9427,18 +9427,19 @@ worker */
 enum { H3_SEAM_BREAKABLE = 254, H3_SEAM_BREAKABLE_FIRST = 200 };
 static __thread unsigned char h3_seam_materials[2048];   /* (its breakable surface index: 0 none) */
 
-/* (h3-play round 2) the map's order of the structure BSP on a seam's other side: the other sbsp whose seam identifiers
-(0x10, 0x28 each: a 16-byte ID first - Assembly's sbsp plugin) hold the ID of this one's seam_mapping'th; NONE none */
-H3_ALIGN static long seam_other_bsp(struct build *build, short seam_mapping)
+/* (h3-play round 2) the BSPs on a seam's other side, a bit each by the map's order: every other sbsp whose seam identifiers
+(0x10, 0x28 each: a 16-byte ID first - Assembly's sbsp plugin) hold the ID of this one's seam_mapping'th (010's grunt camp
+seam is shared by BSP 0 and BSP 12); 0 none */
+H3_ALIGN static unsigned long seam_other_bsps(struct build *build, short seam_mapping)
 {
 	struct h3_cache *cache = build->cache;
 	long count = 0, t, order = 0;
-	unsigned long elements = 0;
+	unsigned long elements = 0, mask = 0;
 	unsigned char id[16];
 
 	if (!h3_cache_block(cache, build->sbsp + 0x10, 0x28, &count, &elements) || seam_mapping >= count ||
 		!h3_cache_read(cache, elements + 0x28 * (unsigned long)seam_mapping, 16, id))
-		return NONE;
+		return 0;
 	for (t = 0; t < h3_cache_tag_count(cache); t++)
 	{
 		struct h3_cache_tag tag;
@@ -9448,17 +9449,51 @@ H3_ALIGN static long seam_other_bsp(struct build *build, short seam_mapping)
 		if (!h3_cache_tag_get(cache, t, &tag) || tag.group_tag != 'sbsp')
 			continue;
 		order++;
-		if (tag.address == build->sbsp || !h3_cache_block(cache, tag.address + 0x10, 0x28, &n, &others))
+		if (tag.address == build->sbsp || order > 32 || !h3_cache_block(cache, tag.address + 0x10, 0x28, &n, &others))
 			continue;
 		for (k = 0; k < n; k++)
 		{
 			unsigned char other[16];
 
 			if (h3_cache_read(cache, others + 0x28 * (unsigned long)k, 16, other) && !memcmp(id, other, 16))
-				return order - 1;
+			{
+				mask |= 1UL << (order - 1);
+				break;
+			}
 		}
 	}
-	return NONE;
+	return mask;
+}
+
+/* (h3-play round 2) the far sides' masks, each a breakable index 200 + its slot (h3_campaign.c opens a slot's surfaces
+while the zone set loads any BSP of its mask); slots shared by every part of the map made (the worker makes them in turn) */
+enum { H3_SEAM_SLOTS = 54 };
+static unsigned long h3_seam_slot_masks[H3_SEAM_SLOTS];
+static long h3_seam_slot_count;
+static void const *h3_seam_slots_cache;
+
+H3_ALIGN static long seam_slot(struct h3_cache *cache, unsigned long mask)
+{
+	long k;
+
+	if (h3_seam_slots_cache != (void const *)cache)
+	{
+		h3_seam_slots_cache = cache;
+		h3_seam_slot_count = 0;
+	}
+	for (k = 0; k < h3_seam_slot_count; k++)
+		if (h3_seam_slot_masks[k] == mask)
+			return k;
+	if (h3_seam_slot_count >= H3_SEAM_SLOTS)
+		return NONE;
+	h3_seam_slot_masks[h3_seam_slot_count] = mask;
+	return h3_seam_slot_count++;
+}
+
+/* (h3_campaign.c) a seam slot's far-side BSPs (0: no slot) */
+unsigned long h3_level_seam_slot_mask(long slot)
+{
+	return slot >= 0 && slot < h3_seam_slot_count ? h3_seam_slot_masks[slot] : 0;
 }
 static __thread long h3_seam_material_count;
 long h3_level_seam_surfaces_made;
@@ -10838,16 +10873,17 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 			(h3_campaign_update). Fable F3. HALO_H3_SEAMS_BY_ZONE=0: every seam open, as round 1) */
 			if (h3_seam_materials[i] && seam_mapping >= 0)
 			{
-				long other = seam_other_bsp(build, seam_mapping);
+				unsigned long others = seam_other_bsps(build, seam_mapping);
+				long slot = others ? seam_slot(cache, others) : NONE;
 
-				if (other >= 0 && other < 32 && !(getenv("HALO_H3_SEAMS_BY_ZONE") && !atoi(getenv("HALO_H3_SEAMS_BY_ZONE"))))
-					h3_seam_materials[i] = (unsigned char)(H3_SEAM_BREAKABLE_FIRST + other);
+				if (slot != NONE && !(getenv("HALO_H3_SEAMS_BY_ZONE") && !atoi(getenv("HALO_H3_SEAMS_BY_ZONE"))))
+					h3_seam_materials[i] = (unsigned char)(H3_SEAM_BREAKABLE_FIRST + slot);
 			}
 			h3_seam_material_count = i + 1;
 			if (h3_seam_materials[i])
-				platform_log("h3 level: collision material %ld is a seam sealer (seam mapping %d%s%s): its surfaces let the player through%s%d", i, (int)seam_mapping,
-					name && name[0] ? ", " : "", name ? name : "", h3_seam_materials[i] != H3_SEAM_BREAKABLE ? " while the zone set loads BSP " : "; other side unknown ",
-					h3_seam_materials[i] != H3_SEAM_BREAKABLE ? (int)(h3_seam_materials[i] - H3_SEAM_BREAKABLE_FIRST) : -1);
+				platform_log("h3 level: collision material %ld is a seam sealer (seam mapping %d%s%s): its surfaces let the player through%s%x", i, (int)seam_mapping,
+					name && name[0] ? ", " : "", name ? name : "", h3_seam_materials[i] != H3_SEAM_BREAKABLE ? " while the zone set loads a BSP of " : "; other side unknown ",
+					h3_seam_materials[i] != H3_SEAM_BREAKABLE ? (int)h3_seam_slot_masks[h3_seam_materials[i] - H3_SEAM_BREAKABLE_FIRST] : -1);
 			else if (getenv("HALO_H3_MATERIAL_LOG"))
 				platform_log("h3 level: collision material %ld: %s (seam mapping %d)", i, name ? name : "(none)", (int)seam_mapping);
 		}
