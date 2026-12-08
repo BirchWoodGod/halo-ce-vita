@@ -946,7 +946,7 @@ boolean projectile_update(
 
 				restored_speed = MIN(restored_speed, speed);
 				scale_vector3d(&new_velocity, restored_speed / final_speed, &new_velocity);
-			} HALO2(if (collision.plane.n.k > 0.3f && !TEST_FLAG(projectile->projectile.flags, _projectile_collided_once_bit) && definition->projectile.detonation_timer_starts == _projectile_detonation_timer_starts_after_first_bounce && projectile->projectile.arming_time_delta != 0.0f && h2_player_physics_level_fast() && !HALO_ENV_ONCE("HALO_H2_GRENADE_ARM_FROM_THROW")) { projectile->projectile.arming_time = 0.0f; })
+			} HALO2(if (definition->projectile.detonation_timer_starts == _projectile_detonation_timer_starts_after_first_bounce && projectile->projectile.arming_time_delta != 0.0f && h2_player_physics_level_fast()) { if (!HALO_ENV_ONCE("HALO_H2_GRENADE_ARM_FROM_BOUNCE")) SET_FLAG(projectile->projectile.flags, _projectile_counting_down_bit, TRUE); else if (collision.plane.n.k > 0.3f && !TEST_FLAG(projectile->projectile.flags, _projectile_collided_once_bit)) projectile->projectile.arming_time = 0.0f; })
 
 			if (collision.plane.n.k > 0.3f)
 				SET_FLAG(projectile->projectile.flags, _projectile_collided_once_bit, TRUE);
