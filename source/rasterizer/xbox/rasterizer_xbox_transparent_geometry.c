@@ -198,6 +198,11 @@ enum
 	NUMBER_OF_RASTERIZER_GEOMETRY_FLAGS
 };
 
+#ifdef HALO_HALO2
+boolean h2_rules_sky_fogged(void);   /* (port/linux/game/halo2/h2_rules.c) */
+float h2_rules_sky_layer_fog(void);
+#endif
+
 enum
 {
 	_shader_type_screen = 0,
@@ -2297,10 +2302,20 @@ void rasterizer_transparent_geometry_group_draw(
 									real planar_fog_density = PIN(
 										-(plane_distance/fog->planar_maximum_depth), 0.0f, 1.0f)*
 										fog->planar_maximum_density;
+									real_rgb_color const *halo2_fog_colour = &fog->planar_color;
 
+#ifdef HALO_HALO2
+									/* port: a Halo 2 level's sky layer, above any planar fog, toward its
+									atmospheric fog's colour by h2_rules_sky_layer_fog (h2_rules.c) */
+									if (planar_fog_density <= 0.0f && h2_rules_sky_fogged() && h2_rules_sky_layer_fog() > 0.0f)
+									{
+										planar_fog_density = fog->atmospheric_maximum_density * h2_rules_sky_layer_fog();
+										halo2_fog_colour = &fog->atmospheric_color;
+									}
+#endif
 									pixel_shader.constant_0[stage_count] = real_a_rgb_color_to_pixel32(
 										planar_fog_density,
-										&fog->planar_color);
+										halo2_fog_colour);
 									pixel_shader.rgb_inputs[stage_count] = 0x310C1101;
 									pixel_shader.rgb_outputs[stage_count] = 0xC00;
 								}
@@ -2843,10 +2858,20 @@ void rasterizer_transparent_geometry_group_draw(
 									real planar_fog_density = PIN(
 										-(plane_distance/fog->planar_maximum_depth), 0.0f, 1.0f)*
 										fog->planar_maximum_density;
+									real_rgb_color const *halo2_fog_colour = &fog->planar_color;
 
+#ifdef HALO_HALO2
+									/* port: a Halo 2 level's sky layer, above any planar fog, toward its
+									atmospheric fog's colour by h2_rules_sky_layer_fog (h2_rules.c) */
+									if (planar_fog_density <= 0.0f && h2_rules_sky_fogged() && h2_rules_sky_layer_fog() > 0.0f)
+									{
+										planar_fog_density = fog->atmospheric_maximum_density * h2_rules_sky_layer_fog();
+										halo2_fog_colour = &fog->atmospheric_color;
+									}
+#endif
 									pixel_shader.constant_0[stage_count] = real_a_rgb_color_to_pixel32(
 										planar_fog_density,
-										&fog->planar_color);
+										halo2_fog_colour);
 									pixel_shader.rgb_inputs[stage_count] = 0x310C1101;
 									pixel_shader.rgb_outputs[stage_count] = 0xC00;
 								}

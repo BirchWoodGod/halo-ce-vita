@@ -1289,6 +1289,35 @@ boolean h2_rules_sky_fogged(void)
 	return setting && h2_rules_level();
 }
 
+/* (render round 2) a Halo 2 level's alpha-blended sky layers' share of its
+atmospheric fog at its maximum density (rasterizer_xbox_transparent_geometry.c:
+their texels toward the fog's colour, their alpha kept) - Lockout's
+mountains in the Xbox's haze; HALO_H2_SKY_LAYER_FOG=0 unfogged, as before */
+float h2_rules_sky_layer_fog(void)
+{
+	static float share = -1.0f;
+	static unsigned long seen_generation = 0xFFFFFFFFUL;
+	static long seen_scenario = -2;
+	static boolean fixed;
+
+	if (share < 0.0f)
+		share = getenv("HALO_H2_SKY_LAYER_FOG") ? (float)atof(getenv("HALO_H2_SKY_LAYER_FOG")) : 1.0f;
+	/* (only a sky fixed in world space - marked 'h2fw' at 0x64 by
+	h2_level.c -, its first) */
+	if (seen_generation != (unsigned long)halo_scenario_generation || seen_scenario != global_scenario_index)
+	{
+		struct sky *sky = global_scenario_index != NONE ? scenario_get_sky(0) : NULL;
+		unsigned long mark = 0;
+
+		if (sky)
+			memcpy(&mark, (char const *)sky + 0x64, 4);
+		fixed = mark == 0x68326677UL;
+		seen_generation = (unsigned long)halo_scenario_generation;
+		seen_scenario = global_scenario_index;
+	}
+	return fixed ? share : 0.0f;
+}
+
 boolean h2_rules_level(void)
 {
 	/* (perf/ce-floor) the answer kept until the scenario changes
