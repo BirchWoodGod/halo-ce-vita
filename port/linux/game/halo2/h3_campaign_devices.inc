@@ -680,6 +680,7 @@ static struct
 	real_vector3d axis;
 	boolean axis_known;
 	real_point3d centre;
+	boolean in_bsp;
 } h3dt;
 
 static boolean h3dt_with_level;
@@ -860,7 +861,15 @@ static void devices_tour(void)
 		devices_tour_ray(m, &side, &across, 0.6f, unit, chest, sizeof(chest));
 		snprintf(h3dt.before, sizeof(h3dt.before), "knee %s, chest %s", knee, chest);
 		h3dt.passable_before += !strcmp(knee, "clear") && !strcmp(chest, "clear");
-		platform_log("h3 devices: tour shot: %ld-%s-before", h3dt.machine, m->name >= 0 && m->name < h3s.object_count ? h3s.objects[m->name].name : m->tag);
+		/* (a screenshot only of one in the structure BSP made now: one in a part not in stands in the void) */
+		{
+			float p[3];
+
+			p[0] = m->place[0], p[1] = m->place[1], p[2] = m->place[2] + 0.5f;
+			h3dt.in_bsp = h3_level_point_bsp(p, 0xFFFFFFFFUL) == h3_level_made_bsp();
+		}
+		if (h3dt.in_bsp)
+			platform_log("h3 devices: tour shot: %ld-%s-before", h3dt.machine, m->name >= 0 && m->name < h3s.object_count ? h3s.objects[m->name].name : m->tag);
 		/* (opened as the scripts would) */
 		if (m->name >= 0 && m->name < H3S_MAXIMUM_DEVICES)
 			h3s.device_position[m->name] = 1.0f, h3s.device_known[m->name] = TRUE;
@@ -874,15 +883,16 @@ static void devices_tour(void)
 	{
 		devices_tour_ray(m, &side, &across, 0.3f, unit, knee, sizeof(knee));
 		devices_tour_ray(m, &side, &across, 0.6f, unit, chest, sizeof(chest));
-		platform_log("h3 devices: tour shot: %ld-%s-after", h3dt.machine, m->name >= 0 && m->name < h3s.object_count ? h3s.objects[m->name].name : m->tag);
+		if (h3dt.in_bsp)
+			platform_log("h3 devices: tour shot: %ld-%s-after", h3dt.machine, m->name >= 0 && m->name < h3s.object_count ? h3s.objects[m->name].name : m->tag);
 		{
 			char level[96];
 
 			h3dt_with_level = TRUE;
 			devices_tour_ray(m, &side, &across, 0.45f, unit, level, sizeof(level));
 			h3dt_with_level = FALSE;
-			platform_log("h3 devices: tour: %s: through it after, the level as well: %s", m->name >= 0 && m->name < h3s.object_count ?
-				h3s.objects[m->name].name : "(no name)", level);
+			platform_log("h3 devices: tour: %s: through it after, the level as well: %s%s", m->name >= 0 && m->name < h3s.object_count ?
+				h3s.objects[m->name].name : "(no name)", level, h3dt.in_bsp ? "" : " (its structure BSP not made now)");
 		}
 		platform_log("h3 devices: tour: %s (%s, %s, radius %.1f, flags %lx/%lx) at %.1f %.1f %.1f, lift %.1f: before (closed) %s; after (position %.2f) knee %s, chest %s",
 			m->name >= 0 && m->name < h3s.object_count ? h3s.objects[m->name].name : "(no name)", m->tag, m->type ? "platform" : "door", m->radius,

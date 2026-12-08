@@ -396,7 +396,8 @@ static void play_ahead(long unit, real_point3d const *here, real_point3d const *
 		snprintf(out, size, "the object %s at %.1f %.1f %.1f", tag_get_name(object_get(collision.object_index)->definition_index),
 			collision.point.x, collision.point.y, collision.point.z);
 	else
-		snprintf(out, size, "the structure (surface %ld) at %.1f %.1f %.1f", collision.surface_index, collision.point.x, collision.point.y,
+		snprintf(out, size, "the structure (surface %ld, material %d%s) at %.1f %.1f %.1f", collision.surface_index, (int)collision.material_index,
+			collision.breakable_surface_index != 255 && collision.breakable_surface_index != 0 ? ", breakable" : "", collision.point.x, collision.point.y,
 			collision.point.z);
 	/* (how high it is: the lowest height over his feet at which the way ahead is clear for 1.5 units - under the jump's
 	1.09 a jump takes it; and whether there is a floor past it) */

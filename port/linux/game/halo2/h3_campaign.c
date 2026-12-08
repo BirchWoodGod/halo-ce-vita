@@ -6642,6 +6642,18 @@ void h3_campaign_update(void)
 	long tick, i;
 	real_point3d point;
 
+	/* (h3-play: the seam sealers' surfaces - breakable surface 254, h3_level.c - kept broken: the player walks from one
+	structure BSP into the next as in Halo 3. HALO_H3_SEAMS_OPEN=0: walls, as before) */
+	{
+		extern unsigned char *breakable_surface_flags_get(void);
+		static int open = -1;
+
+		if (open < 0)
+			open = !(getenv("HALO_H3_SEAMS_OPEN") && !atoi(getenv("HALO_H3_SEAMS_OPEN")));
+		if (open && global_structure_bsp_index >= 0)
+			BIT_VECTOR_SET_FLAG((long *)breakable_surface_flags_get(), 254, FALSE);
+	}
+
 	parts_objects_make();
 	if (!h3s.gathered)
 	{

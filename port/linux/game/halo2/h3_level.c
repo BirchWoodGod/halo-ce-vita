@@ -9414,6 +9414,20 @@ done:
 
 /* this engine's collision BSP (0x60 bytes) at field from a Halo 3 one (its
 arrays read), its surfaces' material material unless NONE */
+/* (h3-play) the structure BSP's collision materials that are seam sealers
+(their render method's name holds "seamsealer"/"seam_sealer"): Halo 3 has
+the BSPs on both sides of a seam loaded and its collision lets the player
+through there; this engine has one loaded, and the sealer was a wall at
+every seam - a player could not walk from one structure BSP into the next
+(every BSP change of this round's play runs came by the harness's
+navigation assist). Their surfaces are made breakable surface 254
+(H3_SEAM_BREAKABLE), which h3_campaign.c keeps broken: no collision.
+HALO_H3_SEAMS_OPEN=0: walls, as before. Per thread: parts are made on the
+worker */
+static __thread unsigned char h3_seam_materials[2048];
+static __thread long h3_seam_material_count;
+long h3_level_seam_surfaces_made;
+
 H3_ALIGN static boolean collision_convert(struct region *r, unsigned long field, struct collision_bsp const *bsp,
 	short material, long material_count, float scale)
 {
@@ -9564,6 +9578,12 @@ H3_ALIGN static boolean collision_convert(struct region *r, unsigned long field,
 		else if (m < 0 || m >= material_count)
 			m = 0;
 		write16(o + 10, m);
+		if (material == NONE && m >= 0 && m < h3_seam_material_count && h3_seam_materials[m])
+		{
+			o[8] |= 8;      /* breakable */
+			o[9] = 254;     /* H3_SEAM_BREAKABLE */
+			h3_level_seam_surfaces_made++;
+		}
 	}
 	for (i = 0; i < bsp->counts[6]; i++)
 	{
@@ -10737,9 +10757,29 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		return build_fail(build, "its collision materials are damaged"), FALSE;
 	collision_material_count = count ? count : 1;
 	field = region_block(r, root + 0xA4, collision_material_count, 20);
+	h3_seam_material_count = 0;
 	for (i = 0; i < collision_material_count; i++)
 	{
 		short shader = i < count ? shader_index(build, h3_cache_reference(cache, elements + H3_COLLISION_MATERIAL_SIZE * i)) : NONE;
+
+		/* (h3-play: a seam sealer's material) */
+		if (i < (long)sizeof(h3_seam_materials))
+		{
+			char const *name = i < count ? h3_cache_tag_name(cache, h3_cache_reference(cache, elements + H3_COLLISION_MATERIAL_SIZE * i)) : NULL;
+
+			/* (a collision material with a seam mapping index - Assembly's sbsp plugin: Collision Materials 0x28, 0x18 each,
+			Seam Mapping Index at 0x14 -: the seam's sealer; or one named so) */
+			short seam_mapping = i < count ? h3_cache_read16(cache, elements + H3_COLLISION_MATERIAL_SIZE * i + 0x14) : NONE;
+
+			h3_seam_materials[i] = (seam_mapping >= 0 || (name && (strstr(name, "seamsealer") || strstr(name, "seam_sealer")))) &&
+				!(getenv("HALO_H3_SEAMS_OPEN") && !atoi(getenv("HALO_H3_SEAMS_OPEN")));
+			h3_seam_material_count = i + 1;
+			if (h3_seam_materials[i])
+				platform_log("h3 level: collision material %ld is a seam sealer (seam mapping %d%s%s): its surfaces let the player through", i, (int)seam_mapping,
+					name && name[0] ? ", " : "", name ? name : "");
+			else if (getenv("HALO_H3_MATERIAL_LOG"))
+				platform_log("h3 level: collision material %ld: %s (seam mapping %d)", i, name ? name : "(none)", (int)seam_mapping);
+		}
 
 		if (shader == NONE)
 			shader = 0;
