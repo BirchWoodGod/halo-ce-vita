@@ -130,6 +130,7 @@ HALO_H2_TELEPORTER_LOG=1 each teleporter's sends and blocked exits.
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
 #include "h2_rules.h"
+#include "render/render.h"
 #include "h2_territories.h"
 #include "interface/hud_messaging.h"
 #include "physics/collision_features.h"
@@ -1289,33 +1290,73 @@ boolean h2_rules_sky_fogged(void)
 	return setting && h2_rules_level();
 }
 
-/* (render round 2) a Halo 2 level's alpha-blended sky layers' share of its
-atmospheric fog at its maximum density (rasterizer_xbox_transparent_geometry.c:
-their texels toward the fog's colour, their alpha kept) - Lockout's
-mountains in the Xbox's haze; HALO_H2_SKY_LAYER_FOG=0 unfogged, as before */
-float h2_rules_sky_layer_fog(void)
+/* (render round 2, round 3) a Halo 2 level's alpha-blended sky layer toward
+its haze (rasterizer_xbox_transparent_geometry.c: its texels toward the
+colour by the density, its alpha kept) - Lockout's mountains in the Xbox's
+haze. Only the sky in view (render.visible_sky_index; round 2 read sky 0)
+when its Halo 2 flag "fixed in world space" is set ('h2fw' at the built
+sky's 0x64, h2_level.c); the colour the level's fog tag's (0x68, R G B
+0xFF, h2_level.c), else the atmospheric fog's; the density the atmospheric
+fog's maximum by SKY_LAYER_FOG_SHARE - round 2's 1 and its blue fog colour
+took Lockout's white cloud layers out (near-white 4.1 % -> 0.0 %, xemu
+4.2 %); a half toward the fog tag's near-white puts them back (5.7 %), the
+mountains and the sky above them closer to the Xbox's (fitted on
+lockout-s2: 0.25 / 0.5 / 0.75 / 1 tried). FALSE: not fogged.
+HALO_H2_SKY_LAYER_FOG=share (0: none, as before round 2) and
+HALO_H2_SKY_LAYER_FOG_COLOR="r g b" (0..1) are tests */
+#define SKY_LAYER_FOG_SHARE 0.5f
+boolean h2_rules_sky_layer_fog_at(void const *shader, float maximum_density, float const atmospheric[3], float *density,
+	float colour[3])
 {
-	static float share = -1.0f;
+	static float share = -1.0f, colour_set[3], haze[3];
+	static boolean colour_given, fixed, haze_given;
 	static unsigned long seen_generation = 0xFFFFFFFFUL;
 	static long seen_scenario = -2;
-	static boolean fixed;
+	static short seen_sky = -2;
+	short sky_index;
+	int k;
 
+	(void)shader;
 	if (share < 0.0f)
-		share = getenv("HALO_H2_SKY_LAYER_FOG") ? (float)atof(getenv("HALO_H2_SKY_LAYER_FOG")) : 1.0f;
-	/* (only a sky fixed in world space - marked 'h2fw' at 0x64 by
-	h2_level.c -, its first) */
-	if (seen_generation != (unsigned long)halo_scenario_generation || seen_scenario != global_scenario_index)
 	{
-		struct sky *sky = global_scenario_index != NONE ? scenario_get_sky(0) : NULL;
+		char const *value = getenv("HALO_H2_SKY_LAYER_FOG");
+
+		share = value ? (float)atof(value) : SKY_LAYER_FOG_SHARE;
+		value = getenv("HALO_H2_SKY_LAYER_FOG_COLOR");
+		colour_given = value && sscanf(value, "%f %f %f", &colour_set[0], &colour_set[1], &colour_set[2]) == 3;
+	}
+	if (share <= 0.0f || !h2_rules_sky_fogged())
+		return FALSE;
+	sky_index = render.visible_sky_index;
+	if (seen_generation != (unsigned long)halo_scenario_generation || seen_scenario != global_scenario_index || seen_sky != sky_index)
+	{
+		struct sky *sky = global_scenario_index != NONE && sky_index != NONE ? scenario_get_sky(sky_index) : NULL;
 		unsigned long mark = 0;
 
+		haze_given = FALSE;
 		if (sky)
+		{
+			unsigned char const *rgb = (unsigned char const *)sky + 0x68;
+
 			memcpy(&mark, (char const *)sky + 0x64, 4);
+			if (rgb[3] == 0xFF)
+			{
+				for (k = 0; k < 3; k++)
+					haze[k] = (float)rgb[k] / 255.0f;
+				haze_given = TRUE;
+			}
+		}
 		fixed = mark == 0x68326677UL;
 		seen_generation = (unsigned long)halo_scenario_generation;
 		seen_scenario = global_scenario_index;
+		seen_sky = sky_index;
 	}
-	return fixed ? share : 0.0f;
+	if (!fixed)
+		return FALSE;
+	*density = maximum_density * share;
+	for (k = 0; k < 3; k++)
+		colour[k] = colour_given ? colour_set[k] : haze_given ? haze[k] : atmospheric[k];
+	return TRUE;
 }
 
 boolean h2_rules_level(void)

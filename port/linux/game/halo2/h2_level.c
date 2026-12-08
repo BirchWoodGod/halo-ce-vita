@@ -19091,14 +19091,23 @@ H2_ALIGN static boolean level_gather(struct build *build)
 		vertices each: Halo 2's maps give them incident directions and no colour
 		we can read; flat grey they stood in the sun. Their cluster's sunlit
 		light, and their own directions) */
-		/* (render round 2: a made level's - the Xbox's maps' - instance with
-		no page lit per vertex as the world read from the map lights it
-		(h2_world_load.inc, Halo 2's lightmap_pervertex: its bucket's baked
-		colours at its vertices, section_vertex_lit's own patch): the
-		cluster's sunlit light below: 05a's boulders tan where the Xbox's are
-		grey rock, 01a's rooms bright. The desktop's alone, as there; not an
-		instance with a glowing part (below);
-		HALO_H2_INSTANCE_VERTEX_MADE_OLD=1 the cluster's light, as before) */
+		/* (render round 3: a made level's - the Xbox's maps' - instance with
+		no page lit by its bucket's baked colours (Halo 2's
+		lightmap_pervertex), their mean one patch. The colours are on the
+		right vertices - the bucket's incident directions face the section's
+		normals turned by the placement at 99-100 % of 05a's and 01b's
+		vertices, against 50 % shuffled -, but drawn per vertex
+		(section_vertex_lit's own patch, round 2) they light Cairo's railing
+		black where the Xbox's is grey ((8,8,8) against (47,47,49): the bar's
+		side away from the room's lamps is baked 24/255, its top 115) and
+		05a's boulders in black facets where the Xbox's are smooth grey: the
+		Xbox draws them flatter than the colours read as they are. Their
+		mean: the railing grey, the boulders grey. Not an instance with a
+		glowing part: that keeps its cluster's light (01a's fluorescent
+		fixtures drew dark brown lit by their colours).
+		HALO_H2_INSTANCE_VERTEX=1 per vertex (round 2),
+		HALO_H2_INSTANCE_VERTEX_MADE_OLD=1 the cluster's light (round 1).
+		The desktop's alone, as h2_world_load.inc's) */
 		boolean vertex_lit = FALSE;
 		struct section vertex_section;
 		long *vertex_corner = NULL;
@@ -19106,9 +19115,6 @@ H2_ALIGN static boolean level_gather(struct build *build)
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 		boolean glows = FALSE;
 
-		/* (an instance with a self-illuminated part - 01a's fluorescent
-		fixtures, tex_bump_illum - keeps its cluster's light: lit per vertex
-		its glow drew dark brown) */
 		{
 			long p2;
 
@@ -19123,16 +19129,32 @@ H2_ALIGN static boolean level_gather(struct build *build)
 		}
 		if (page->page < 0 && !glows && !HALO_ENV_ONCE("HALO_H2_INSTANCE_VERTEX_MADE_OLD"))
 		{
-			unsigned long *colors = h2_lighting_instance_baked_colors(cache, build->lightmap_group, i, s->vertex_count);
+			float baked[3];
 
-			if (colors)
+			if (HALO_ENV_ONCE("HALO_H2_INSTANCE_VERTEX"))
 			{
-				vertex_lit = section_vertex_lit(build, s, colors, i, &vertex_section, &page, &vertex_corner);
+				unsigned long *colors = h2_lighting_instance_baked_colors(cache, build->lightmap_group, i, s->vertex_count);
+
+				if (colors)
+					vertex_lit = section_vertex_lit(build, s, colors, i, &vertex_section, &page, &vertex_corner);
+				if (HALO_ENV_ONCE("HALO_H2_INSTANCE_BAKED_DEBUG"))
+					platform_log("h2 level: instance %ld at %.1f %.1f %.1f, no page: per vertex %s", i, matrix[9], matrix[10], matrix[11],
+						vertex_lit ? "made" : colors ? "not made" : "no baked colours");
 				free(colors);
 			}
-			if (HALO_ENV_ONCE("HALO_H2_INSTANCE_BAKED_DEBUG"))
-				platform_log("h2 level: instance %ld at %.1f %.1f %.1f, no page: per vertex %s", i, matrix[9], matrix[10], matrix[11],
-					vertex_lit ? "made" : colors ? "not made" : "no baked colours");
+			if (!vertex_lit && h2_lighting_instance_baked_mean(cache, build->lightmap_group, i, s->vertex_count, baked))
+			{
+				unsigned char rgb[3];
+				int k2;
+
+				lightmap_texel_write(build, baked, rgb);
+				for (k2 = 0; k2 < 3; k2++)
+					rgb[k2] = (unsigned char)(rgb[k2] & 0xF8);
+				page = page_of_cluster_light(build, rgb);
+				if (HALO_ENV_ONCE("HALO_H2_INSTANCE_BAKED_DEBUG"))
+					platform_log("h2 level: instance %ld at %.1f %.1f %.1f, no page: baked mean %.3f %.3f %.3f", i, matrix[9], matrix[10],
+						matrix[11], baked[0], baked[1], baked[2]);
+			}
 		}
 #endif
 		if (!vertex_lit && page->page < 0 && cluster >= 0 && cluster < 512 && cluster_light_known[cluster])
@@ -27330,7 +27352,7 @@ H2_ALIGN static boolean level_make(
 					in the level's haze; 05a's, 01a's, Midship's skies not) marked
 					'h2fw' in the outdoor fog's unused bytes (0x64): its
 					alpha-blended layers take the atmospheric fog -
-					h2_rules_sky_layer_fog) */
+					h2_rules_sky_layer_fog_at) */
 					if (base_sky >= 0)
 					{
 						struct h2_cache_tag scenario_tag2, sky_tag2;
@@ -27345,6 +27367,41 @@ H2_ALIGN static boolean level_make(
 							(flags = h2_cache_at(build->cache, sky_tag2.address + 0x10, 4)) != NULL && (flags[0] & 1))
 						{
 							write32(o + 0x64, 'h2fw');
+							/* (render round 3: its haze's colour, 0x68 R G B 0xFF
+							bytes - the level's first fog palette entry (the
+							scenario's block at 0x348, 16 bytes an entry: its
+							'fog ' tag at 4) and that tag's second colour, 0x60:
+							Lockout's mountain_fog 0.918 0.929 0.969, the Xbox's
+							near-white haze over the mountains; its first colour,
+							0.51 0.588 0.8, is the sky's atmospheric fog's, which
+							round 2 used - its white cloud layers went blue.
+							None: the atmospheric fog's colour, h2_rules.c) */
+							{
+								long fog_count2;
+								unsigned long fogs2;
+								struct h2_cache_tag fog_tag2;
+								unsigned char const *colour2;
+
+								if (h2_cache_block(build->cache, scenario_tag2.address + 0x348, 16, &fog_count2, &fogs2) && fog_count2 >= 1 &&
+									h2_cache_tag_get(build->cache, h2_cache_reference(build->cache, fogs2 + 4), &fog_tag2) &&
+									(colour2 = h2_cache_at(build->cache, fog_tag2.address + 0x60, 12)) != NULL)
+								{
+									unsigned char rgb2[4] = { 0, 0, 0, 0xFF };
+									int c2;
+
+									for (c2 = 0; c2 < 3; c2++)
+									{
+										float v2 = readf(colour2 + 4 * c2);
+
+										if (!(v2 >= 0.0f && v2 <= 1.0f))
+											rgb2[3] = 0;
+										else
+											rgb2[c2] = (unsigned char)(v2 * 255.0f + 0.5f);
+									}
+									if (rgb2[3])
+										memcpy(o + 0x68, rgb2, 4);
+								}
+							}
 						}
 					}
 

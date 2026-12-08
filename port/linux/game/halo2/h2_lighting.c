@@ -375,7 +375,11 @@ static float *bucket_read(struct h2_cache *cache, unsigned long bucket, long *ve
 				buffers[i][7], buffers[i][8], buffers[i][9], buffers[i][10], buffers[i][11]);
 		/* (the Xbox's buckets: the directions format 0x30, packed 11:11:10
 		as its normals (4 bytes a vertex), the colours format 0x2F, three
-		bytes a vertex B G R - made MCC's three floats and R G B A) */
+		bytes a vertex R G B - made MCC's three floats and R G B A. Render
+		round 3: R G B, not round 2's B G R - 05a's 686 page-less instances
+		read both ways against MCC's 0x2E words: the same values in the same
+		vertex order, R and B swapped as round 2 read them (03a's tower blue
+		where the Xbox's is tan); HALO_H2_XBOX_BUCKET_BGR=1 round 2's order) */
 		if (descriptors[32 * i] == 0x30 && descriptors[32 * i + 1] == 4 && buffers[i] && !incident && !getenv("HALO_H2_XBOX_BUCKET_OLD") &&
 			(incident = malloc((buffer_sizes[i] / 4) * 12 + 4)) != NULL)
 		{
@@ -395,12 +399,15 @@ static float *bucket_read(struct h2_cache *cache, unsigned long bucket, long *ve
 			!getenv("HALO_H2_XBOX_BUCKET_OLD") && (*colors = malloc((buffer_sizes[i] / 3) * 4 + 4)) != NULL)
 		{
 			unsigned long v;
+			boolean bgr = getenv("HALO_H2_XBOX_BUCKET_BGR") != NULL;
 
 			for (v = 0; v < buffer_sizes[i] / 3; v++)
 			{
 				unsigned char const *c = buffers[i] + 3 * v;
 
-				(*colors)[v] = (unsigned long)c[2] | (unsigned long)c[1] << 8 | (unsigned long)c[0] << 16 | 0xFF000000UL;
+				(*colors)[v] = bgr ?
+					(unsigned long)c[2] | (unsigned long)c[1] << 8 | (unsigned long)c[0] << 16 | 0xFF000000UL :
+					(unsigned long)c[0] | (unsigned long)c[1] << 8 | (unsigned long)c[2] << 16 | 0xFF000000UL;
 			}
 			color_bytes = (buffer_sizes[i] / 3) * 4;
 		}
