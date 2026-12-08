@@ -17,7 +17,10 @@ this port on the owner's maps.
         target in MCC: their spread of turning.
   PRJ-4 the super-combine at the tag's count of stuck projectiles, the
         parent then taking the attached super detonation damage. Observe:
-        needles counted into an Elite until it supercombines in MCC. */
+        needles counted into an Elite until it supercombines in MCC.
+        RE-DERIVED (h2-game round 1, retail Xbox game in xemu): the parent's
+        damage - needles stuck in a Spartan went off together, shield 47.5
+        to 0, body to -260 then -308 (work/h2-game/results.md row 19). */
 
 /*
 H2_PROJECTILES.C
