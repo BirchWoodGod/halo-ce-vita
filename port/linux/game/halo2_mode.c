@@ -27,6 +27,8 @@ Offline and split screen only for now, as Stubbs mode is.
 #include "networking/network_client_manager.h"
 #include "network_rules.h"
 #include "math/real_math.h"
+#include "game/players.h"
+#include "objects/objects.h"
 #include <math.h>
 
 #include <stdarg.h>
@@ -999,8 +1001,10 @@ pass, the camera held at x y z (the eye, as the Xbox's camera block holds
 it; work/emulators/tools/xemumem.py cam) facing yaw/pitch degrees, fov
 degrees across the 4:3 frame (default 64.08: the Xbox's projection, its
 tangent 0.6258 at rest - this engine's fov lines up with it as it is);
-the HUD and the first-person weapon go with the scripted camera. Halo 2
-mode only, main menu scene and levels alike) */
+the HUD and the first-person weapon go with the scripted camera. The first
+player's unit is kept 2 units behind the eye each pass, out of the view
+(its arm and body were in the frame; HALO_H2_VIEW_PLAYER=stay leaves it).
+Halo 2 mode only, main menu scene and levels alike) */
 static void halo2_mode_view_hold(void)
 {
 	static int parsed;
@@ -1035,6 +1039,21 @@ static void halo2_mode_view_hold(void)
 	}
 	director_script_camera(TRUE);
 	scripted_camera_set_camera_point_absolute(&at, &forward, &up, fov * 0.01745329f, 0);
+	if (!(getenv("HALO_H2_VIEW_PLAYER") && !strcmp(getenv("HALO_H2_VIEW_PLAYER"), "stay")) && local_player_get_player_index(0) != NONE)
+	{
+		long unit = player_get(local_player_get_player_index(0))->unit_index;
+		struct object_datum *object = unit != NONE ? object_try_and_get(unit) : NULL;
+
+		if (object)
+		{
+			real_point3d behind;
+
+			behind.x = x - 2.0f * cosf(a), behind.y = y - 2.0f * sinf(a), behind.z = z - 0.6f;
+			object_set_position(unit, &behind, NULL, NULL);
+			object->object.translational_velocity.i = object->object.translational_velocity.j =
+				object->object.translational_velocity.k = 0.0f;
+		}
+	}
 }
 #endif
 
