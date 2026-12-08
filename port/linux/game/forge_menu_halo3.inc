@@ -11,6 +11,7 @@ and without HALO_HALO2 (a build with no Halo 2/3 mode) all of it is stubs. */
 
 #ifdef HALO_HALO2
 #include "halo2/h3_forge_ui.h"
+#include "input/input.h"
 
 boolean halo3_mode_active(void);
 
@@ -38,7 +39,192 @@ static struct
 	short category;
 	boolean summary;
 	short summary_row;
+	/* (round 15) the budget summary of one object (X on it: Halo 3's PLACED ON MAP ... TOTAL COST), its
+	category and row */
+	boolean item_summary;
+	short item_category, item_row;
+	/* (round 15) the FORGE pane's own row (its rows: GO TO PLAYER MODE, SAVE CHANGES, SAVE AS NEW MAP...,
+	START NEW ROUND, END GAME, then the layouts - LAYOUTS' rows from its second) */
+	short editor_row;
+	/* (round 15) SAVE AS NEW MAP...'s name screen up, the name typed */
+	boolean naming;
+	char name[FORGE_FILE_TITLE_SIZE];
 } forge_menu_halo3;
+
+/* the FORGE pane's rows before the layouts, and LAYOUTS' row of a pane row */
+enum
+{
+	_h3_editor_player_mode = 0,
+	_h3_editor_save,
+	_h3_editor_save_new,
+	_h3_editor_new_round,
+	_h3_editor_end_game,
+	NUMBER_OF_H3_EDITOR_ACTIONS
+};
+#define H3_EDITOR_END_GAME_ARMED 30000
+
+static short forge_menu_halo3_layouts_row(
+	short row)
+{
+	return row == _h3_editor_save ? _layouts_save : row == _h3_editor_save_new ? _layouts_save_new :
+		(short)(row - NUMBER_OF_H3_EDITOR_ACTIONS + NUMBER_OF_LAYOUTS_ACTIONS);
+}
+
+/* (round 15) the name screen's typing: the keys typed since the last frame (forge_menu_update) */
+static void forge_menu_halo3_type(
+	void)
+{
+	struct key_stroke key;
+
+	if (!forge_menu_halo3.naming)
+		return;
+	if (!forge_menu_halo3_shown() || forge_menu.tab != _game_tab_layouts)
+	{
+		forge_menu_halo3.naming = FALSE;
+		platform_text_field(FALSE);
+		return;
+	}
+	while (input_get_key(&key))
+	{
+		size_t length = strlen(forge_menu_halo3.name);
+
+		if (key.key_code == _key_backspace)
+		{
+			if (length)
+				forge_menu_halo3.name[length - 1] = 0;
+		}
+		else if (key.ascii_code >= ' ' && key.ascii_code < 127 && length + 1 < sizeof(forge_menu_halo3.name))
+		{
+			forge_menu_halo3.name[length] = key.ascii_code;
+			forge_menu_halo3.name[length + 1] = 0;
+		}
+	}
+}
+
+/* (round 15) the menu closed: its name screen with it (the text field given up) */
+static void forge_menu_halo3_closed(
+	void)
+{
+	if (forge_menu_halo3.naming)
+		platform_text_field(FALSE);
+	forge_menu_halo3.naming = FALSE;
+}
+
+/* (round 15) the name screen closed: the name saved as a new layout (keep) or not */
+static void forge_menu_halo3_naming_end(
+	boolean keep)
+{
+	struct key_stroke key;
+
+	forge_menu_halo3.naming = FALSE;
+	platform_text_field(FALSE);
+	while (input_get_key(&key))
+		;
+	if (keep)
+	{
+		forge_menu_ask(_forge_menu_ask_save_new, 0, 0, forge_menu_halo3.name);
+		platform_log("forge: Halo 3's SAVE AS NEW MAP...: \"%s\"", forge_menu_halo3.name);
+		sound(SOUND_FORWARD);
+	}
+	else
+		sound(SOUND_BACK);
+}
+
+/* (round 15) the FORGE pane's controls: its own rows (player mode, save, save as - its name screen -, new
+round, end game - pressed twice) and the layouts' (A load, Y delete, as LAYOUTS'); TRUE when taken */
+static boolean forge_menu_halo3_editor_handle(
+	unsigned int pressed)
+{
+	short map_index = forge_menu.view.map_index;
+	short rows = (short)(NUMBER_OF_H3_EDITOR_ACTIONS + (map_index != NONE ? map_entry_count(map_index) : 0));
+	short *row = &forge_menu_halo3.editor_row;
+
+	if (forge_menu_halo3.naming)
+	{
+		if (pressed & (GUIDE_INPUT_A | GUIDE_INPUT_START))
+		{
+			size_t length = strlen(forge_menu_halo3.name);
+
+			while (length && forge_menu_halo3.name[length - 1] == ' ')
+				forge_menu_halo3.name[--length] = 0;
+			if (!length)
+				sound(SOUND_ERROR);
+			else
+				forge_menu_halo3_naming_end(TRUE);
+		}
+		else if (pressed & GUIDE_INPUT_B)
+			forge_menu_halo3_naming_end(FALSE);
+		return TRUE;
+	}
+	*row = (short)PIN(*row, 0, rows - 1);
+	if (pressed & (GUIDE_INPUT_UP | GUIDE_INPUT_DOWN))
+	{
+		if (step_row(row, rows, (short)((pressed & GUIDE_INPUT_UP) ? -1 : 1)))
+		{
+			disarm();
+			sound(SOUND_CURSOR);
+		}
+		return TRUE;
+	}
+	if (pressed & GUIDE_INPUT_A)
+	{
+		switch (*row)
+		{
+		case _h3_editor_player_mode:
+			platform_log("forge: Halo 3's GO TO PLAYER MODE");
+			forge_menu_ask(_forge_menu_ask_spartan, 0, 0, NULL);
+			sound(SOUND_FORWARD);
+			close_screen();
+			return TRUE;
+		case _h3_editor_save_new:
+		{
+			struct key_stroke key;
+
+			new_title(forge_menu_halo3.name, sizeof(forge_menu_halo3.name));
+			forge_menu_halo3.naming = TRUE;
+			while (input_get_key(&key))
+				;
+			platform_text_field(TRUE);
+			sound(SOUND_FORWARD);
+			platform_log("forge: Halo 3's name screen (SAVE AS NEW MAP...)");
+			return TRUE;
+		}
+		case _h3_editor_new_round:
+			platform_log("forge: Halo 3's START NEW ROUND");
+			forge_menu_ask(_forge_menu_ask_round, 0, 0, NULL);
+			sound(SOUND_FORWARD);
+			close_screen();
+			return TRUE;
+		case _h3_editor_end_game:
+			if (!armed(H3_EDITOR_END_GAME_ARMED, GUIDE_INPUT_A))
+			{
+				forge_menu.armed_tab = forge_menu.tab;
+				forge_menu.armed_row = H3_EDITOR_END_GAME_ARMED;
+				forge_menu.armed_button = GUIDE_INPUT_A;
+				sound(SOUND_CURSOR);
+				return TRUE;
+			}
+			disarm();
+			platform_log("forge: Halo 3's END GAME");
+			forge_menu_ask(_forge_menu_ask_end_game, 0, 0, NULL);
+			sound(SOUND_FORWARD);
+			close_screen();
+			return TRUE;
+		}
+	}
+	if (pressed & (GUIDE_INPUT_A | GUIDE_INPUT_Y))
+	{
+		short layouts_row = forge_menu_halo3_layouts_row(*row);
+
+		if ((pressed & GUIDE_INPUT_Y) && *row < NUMBER_OF_H3_EDITOR_ACTIONS)
+			return TRUE;
+		forge_menu.list_row[_game_tab_layouts] = layouts_row;
+		game_layouts_choose(layouts_row, (pressed & GUIDE_INPUT_A) ? GUIDE_INPUT_A : GUIDE_INPUT_Y);
+		return TRUE;
+	}
+	/* (B, the bumpers: LAYOUTS', game_handle) */
+	return FALSE;
+}
 
 /* whether this frame's Forge menu is Halo 3's screens */
 static boolean forge_menu_halo3_shown(
@@ -138,6 +324,48 @@ static int forge_menu_halo3_category_spent(
 	return spent;
 }
 
+/* (round 15) whether the FORGE pane has its own rows (HALO_H3_FORGE_PANE_ROWS=0: round 14's pane) */
+static boolean forge_menu_halo3_pane_rows(
+	void)
+{
+	char const *setting = getenv("HALO_H3_FORGE_PANE_ROWS");
+
+	return !(setting && !atoi(setting));
+}
+
+/* (round 15) an object's own budget summary: Halo 3's rows (the map's words; what each says, its help) */
+enum
+{
+	_h3_item_budget_placed = 0,
+	_h3_item_budget_minimum,
+	_h3_item_budget_maximum,
+	_h3_item_budget_allowed,
+	_h3_item_budget_cost,
+	NUMBER_OF_H3_ITEM_BUDGET_ROWS
+};
+
+static struct
+{
+	char const *words, *help;
+} const forge_menu_halo3_item_budget[NUMBER_OF_H3_ITEM_BUDGET_ROWS] =
+{
+	{ "Placed on Map", "This displays how many of this type of item are currently placed on the map." },
+	{ "Run-time Minimum", "The item will automatically spawn if the number of this type of item ever falls below the minimum." },
+	{ "Run-time Maximum", "This sets the maximum number of this type of item that can be on the map.  This counts towards your budget." },
+	{ "Maximum Allowed", "This displays the maximum number of this type of item that can ever be on the map." },
+	{ "Total Cost", "This displays the total amount of budget that you are using for this type of item." },
+};
+
+/* the words as the map has them (else this list's, which are the map's as read) */
+static void forge_menu_halo3_words(
+	char const *words,
+	char *out,
+	int size)
+{
+	if (!h3_forge_ui_words(words, out, size))
+		snprintf(out, (size_t)size, "%s", words);
+}
+
 /* (handle, the menu open on a Halo 3 map) Halo 3's controls on its screens:
 the creation menu's bumpers its categories, X the budget summary, Y the
 port's LAYOUTS (and its other tabs); TRUE when taken */
@@ -149,16 +377,21 @@ static boolean forge_menu_halo3_handle(
 		forge_menu_halo3.summary = FALSE;
 		return FALSE;
 	}
-	/* (LAYOUTS: Halo 3's FORGE pane, driven as this menu's LAYOUTS - A saves or loads, Y deletes) */
+	/* (LAYOUTS: Halo 3's FORGE pane - its own rows, then the layouts driven as this menu's LAYOUTS: A
+	saves or loads, Y deletes. HALO_H3_FORGE_PANE_ROWS=0: round 14's, the save rows and the layouts alone) */
 	if (forge_menu.tab == _game_tab_layouts)
 	{
 		forge_menu_halo3.summary = FALSE;
+		if (forge_menu_halo3_pane_rows())
+			return forge_menu_halo3_editor_handle(pressed);
 		return FALSE;
 	}
 	if (pressed & GUIDE_INPUT_Y)
 	{
 		forge_menu_halo3.summary = FALSE;
 		game_tab_go(_game_tab_layouts);
+		forge_menu_halo3.editor_row = _h3_editor_save;
+		forge_menu_halo3.naming = FALSE;
 		sound(SOUND_FORWARD);
 		return TRUE;
 	}
@@ -171,8 +404,11 @@ static boolean forge_menu_halo3_handle(
 		}
 		else if (pressed & (GUIDE_INPUT_UP | GUIDE_INPUT_DOWN))
 		{
-			if (step_row(&forge_menu_halo3.summary_row, forge_menu_halo3_category_count(), (short)((pressed & GUIDE_INPUT_UP) ? -1 : 1)))
+			if (step_row(&forge_menu_halo3.summary_row, forge_menu_halo3.item_summary ? NUMBER_OF_H3_ITEM_BUDGET_ROWS :
+				forge_menu_halo3_category_count(), (short)((pressed & GUIDE_INPUT_UP) ? -1 : 1)))
+			{
 				sound(SOUND_CURSOR);
+			}
 		}
 		return TRUE;
 	}
@@ -180,8 +416,15 @@ static boolean forge_menu_halo3_handle(
 	{
 		forge_menu_halo3.summary = TRUE;
 		forge_menu_halo3.summary_row = 0;
+		/* (round 15: X on an object of the creation menu - its own budget, as Halo 3's; else the categories'.
+		HALO_H3_FORGE_ITEM_BUDGET=0: the categories' always) */
+		forge_menu_halo3.item_summary = forge_menu.tab == _game_tab_objects && forge_menu.pane &&
+			forge_menu.pane_row < forge_category_item_count(forge_menu.list_row[_game_tab_objects]) &&
+			!(getenv("HALO_H3_FORGE_ITEM_BUDGET") && !atoi(getenv("HALO_H3_FORGE_ITEM_BUDGET")));
+		forge_menu_halo3.item_category = forge_menu.list_row[_game_tab_objects];
+		forge_menu_halo3.item_row = forge_menu.pane_row;
 		sound(SOUND_FORWARD);
-		platform_log("forge: Halo 3's budget summary");
+		platform_log("forge: Halo 3's budget summary%s", forge_menu_halo3.item_summary ? " of an object" : "");
 		return TRUE;
 	}
 	if (forge_menu.tab != _game_tab_objects)
@@ -233,6 +476,48 @@ boolean forge_menu_halo3_draw(
 		if (sscanf(forge_menu.view.money, "$%f / $%f", &spent, &budget) == 2)
 			view.spent = spent, view.budget = budget;
 	}
+	if (forge_menu_halo3.summary && forge_menu_halo3.item_summary)
+	{
+		/* (round 15: an object's own budget - Halo 3's rows: placed on the map, the run-time minimum (0: none
+		kept spawning) and maximum (as many as placed: this port's Forge keeps no run-time counts), the most
+		allowed and what they cost; the box its name and the focused row's help) */
+		struct forge_item item;
+		int price = 0, left = -1, values[NUMBER_OF_H3_ITEM_BUDGET_ROWS];
+
+		view.screen = H3_FORGE_UI_BUDGET;
+		view.focus = forge_menu_halo3.summary_row;
+		if (!forge_category_item(forge_menu_halo3.item_category, forge_menu_halo3.item_row, &item))
+		{
+			forge_menu_halo3.summary = FALSE;
+			return FALSE;
+		}
+		forge_menu_halo3_item_numbers(&item, &price, &left);
+		values[_h3_item_budget_placed] = item.placed;
+		values[_h3_item_budget_minimum] = 0;
+		values[_h3_item_budget_maximum] = item.placed;
+		values[_h3_item_budget_allowed] = left >= 0 ? left + item.placed : item.placed;
+		values[_h3_item_budget_cost] = price * item.placed;
+		for (row = 0; row < NUMBER_OF_H3_ITEM_BUDGET_ROWS; row++)
+		{
+			char words[H3_FORGE_UI_NAME];
+			short c;
+
+			forge_menu_halo3_words(forge_menu_halo3_item_budget[row].words, words, sizeof(words));
+			for (c = 0; words[c]; c++)
+				words[c] = (char)(words[c] >= 'a' && words[c] <= 'z' ? words[c] - 'a' + 'A' : words[c]);
+			snprintf(view.rows[view.row_count], sizeof(view.rows[0]), "%s", words);
+			if (row == _h3_item_budget_cost)
+				snprintf(view.values[view.row_count], sizeof(view.values[0]), "$%d", values[row]);
+			else if (row == _h3_item_budget_allowed && left < 0)
+				snprintf(view.values[view.row_count], sizeof(view.values[0]), "-");
+			else
+				snprintf(view.values[view.row_count], sizeof(view.values[0]), "%d", values[row]);
+			view.row_count++;
+		}
+		snprintf(view.item, sizeof(view.item), "%s", item.name);
+		forge_menu_halo3_words(forge_menu_halo3_item_budget[view.focus].help, view.description, sizeof(view.description));
+		return h3_forge_ui_draw(&view);
+	}
 	if (forge_menu_halo3.summary)
 	{
 		/* (the budget summary: each category's money, the box the focused one's) */
@@ -265,20 +550,59 @@ boolean forge_menu_halo3_draw(
 		short count = map_index != NONE ? map_entry_count(map_index) : 0, k;
 		char name[48], text[96];
 
+		boolean own = forge_menu_halo3_pane_rows();
+		/* (round 15: its own rows, Halo 3's order - GO TO PLAYER MODE, SAVE CHANGES, SAVE AS NEW MAP...,
+		START NEW ROUND, END GAME; Privacy, the game type and teams spinners and LEAVE GAME are not offered) */
+		static struct { char const *name, *words; } const own_rows[NUMBER_OF_H3_EDITOR_ACTIONS] =
+		{
+			{ "exit_editor_mode", "GO TO PLAYER MODE" }, { "save_map", "SAVE CHANGES" }, { "save_map_as", "SAVE AS NEW MAP..." },
+			{ "reset_map", "START NEW ROUND" }, { "end_session", "END GAME" },
+		};
+		short first = own ? NUMBER_OF_H3_EDITOR_ACTIONS : NUMBER_OF_LAYOUTS_ACTIONS;
+
+		/* (the name screen: Halo 3's words, the name typed) */
+		if (own && forge_menu_halo3.naming)
+		{
+			char title[64], line[96];
+
+			forge_menu_halo3_words("MAP VARIANT NAME", title, sizeof(title));
+			forge_menu_halo3_words("Enter a name for your map variant.", line, sizeof(line));
+			return h3_forge_ui_name_draw(title, line, forge_menu_halo3.name, (system_milliseconds() / 500) % 2 == 0);
+		}
 		view.screen = H3_FORGE_UI_EDITOR;
-		view.focus = forge_menu.list_row[_game_tab_layouts];
-		snprintf(view.rows[0], sizeof(view.rows[0]), "SAVE CHANGES");
-		snprintf(view.rows[1], sizeof(view.rows[1]), "SAVE AS NEW MAP...");
+		view.focus = own ? forge_menu_halo3.editor_row : forge_menu.list_row[_game_tab_layouts];
+		if (own)
+		{
+			for (k = 0; k < NUMBER_OF_H3_EDITOR_ACTIONS; k++)
+				snprintf(view.rows[k], sizeof(view.rows[0]), "%s", own_rows[k].words);
+		}
+		else
+		{
+			snprintf(view.rows[0], sizeof(view.rows[0]), "SAVE CHANGES");
+			snprintf(view.rows[1], sizeof(view.rows[1]), "SAVE AS NEW MAP...");
+		}
 		for (k = 0; h3_forge_ui_editor_item(k, name, sizeof(name), text, sizeof(text)); k++)
 		{
+			short j;
+
 			if (!text[0])
 				continue;
-			if (!strcmp(name, "save_map"))
+			if (!own && !strcmp(name, "save_map"))
 				snprintf(view.rows[0], sizeof(view.rows[0]), "%s", text);
-			else if (!strcmp(name, "save_map_as"))
+			else if (!own && !strcmp(name, "save_map_as"))
 				snprintf(view.rows[1], sizeof(view.rows[1]), "%s", text);
+			for (j = 0; own && j < NUMBER_OF_H3_EDITOR_ACTIONS; j++)
+				if (!strcmp(name, own_rows[j].name))
+					snprintf(view.rows[j], sizeof(view.rows[0]), "%s", text);
 		}
-		view.row_count = NUMBER_OF_LAYOUTS_ACTIONS;
+		if (own && armed(H3_EDITOR_END_GAME_ARMED, GUIDE_INPUT_A))
+		{
+			char words[H3_FORGE_UI_NAME];
+
+			snprintf(words, sizeof(words), "%s", view.rows[_h3_editor_end_game]);
+			snprintf(view.rows[_h3_editor_end_game], sizeof(view.rows[0]), "CONFIRM: %s", words);
+		}
+		view.row_count = first;
 		for (k = 0; k < count && view.row_count < H3_FORGE_UI_ROWS; k++)
 		{
 			struct forge_store_entry const *entry = map_entry(map_index, k);
@@ -453,5 +777,7 @@ static boolean forge_menu_halo3_prompts_draw(struct forge_hud_prompt const *prom
 static boolean forge_menu_halo3_shown(void) { return FALSE; }
 static boolean forge_menu_halo3_handle(unsigned int pressed) { (void)pressed; return FALSE; }
 boolean forge_menu_halo3_draw(void) { return FALSE; }
+static void forge_menu_halo3_type(void) { }
+static void forge_menu_halo3_closed(void) { }
 
 #endif

@@ -505,6 +505,8 @@ enum
 	/* (forge_ai.inc) the layout's dead AI characters cleared (first 0), or
 	all of them (first 1) */
 	_forge_menu_ask_clear_ai,
+	/* (round 15, Halo 3's FORGE pane's END GAME) the game ended: the main menu */
+	_forge_menu_ask_end_game,
 	NUMBER_OF_FORGE_MENU_ASKS
 };
 

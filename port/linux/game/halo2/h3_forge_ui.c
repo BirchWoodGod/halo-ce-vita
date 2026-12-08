@@ -52,6 +52,7 @@ HALO_H3_FORGE_UI_LOG=1: every screen's widgets logged as read.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 
@@ -63,6 +64,8 @@ boolean h3_forge_ui_hud_draw(char const *budget, char const *held) { (void)budge
 boolean h3_forge_ui_hints_draw(wchar_t const *line) { (void)line; return FALSE; }
 boolean h3_forge_ui_editor_item(short index, char *name, int name_size, char *text, int text_size) { (void)index; (void)name; (void)name_size; (void)text; (void)text_size; return FALSE; }
 boolean h3_forge_ui_string(unsigned long id, char *out, int size) { (void)id; if (size > 0) out[0] = 0; return FALSE; }
+boolean h3_forge_ui_words(char const *text, char *out, int size) { (void)text; if (size > 0) out[0] = 0; return FALSE; }
+boolean h3_forge_ui_name_draw(char const *title, char const *description, char const *name, boolean caret) { (void)title; (void)description; (void)name; (void)caret; return FALSE; }
 boolean h3_forge_ui_pickup_text(struct h3_cache *cache, char const *name, wchar_t *one, int one_size, wchar_t *many, int many_size) { (void)cache; (void)name; (void)one; (void)one_size; (void)many; (void)many_size; return FALSE; }
 
 #else
@@ -1911,6 +1914,101 @@ boolean h3_forge_ui_hints_draw(wchar_t const *line)
 	bounds[3] = (short)(H3FU_FRAME_WIDTH - 96);
 	text_color(&screen->legend, 1.0f, argb);
 	text_draw(line, bounds, argb, (screen->legend.flags & ~(FLAG(3) | FLAG(4) | FLAG(6) | FLAG(16))) | FLAG(18), screen->legend.font);
+	return TRUE;
+}
+
+/* (round 15) the level's map's English string that is text (case aside), or - text ending in "..." -
+that starts with it, as stored (tokens left in) */
+boolean h3_forge_ui_words(char const *text, char *out, int size)
+{
+	size_t length = text ? strlen(text) : 0;
+	boolean prefix = length > 3 && !strcmp(text + length - 3, "...");
+	long i;
+
+	if (size > 0)
+		out[0] = 0;
+	h3fs_load();
+	if (!length || !h3fs.strings)
+		return FALSE;
+	if (prefix)
+		length -= 3;
+	for (i = 0; i < h3fs.string_count; i++)
+	{
+		char const *raw = h3fs.string_data + h3fs.strings[i].offset;
+
+		if (prefix ? !strncasecmp(raw, text, length) : !strcasecmp(raw, text))
+		{
+			snprintf(out, (size_t)size, "%s", raw);
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+/* (round 15) the save-as name screen in Halo 3's words: the budget screen's panel (its bitmaps), its
+item text's place the title ("MAP VARIANT NAME"), its description's the line ("Enter a name for your map
+variant."), the name typed in a focus bar under them, and a legend of Halo 3's glyphs */
+boolean h3_forge_ui_name_draw(char const *title, char const *description, char const *name, boolean caret)
+{
+	struct h3fu_screen const *screen;
+	struct h3fu_text const *item = NULL, *line = NULL;
+	float width, height, argb[4], bar[4] = { 0.55f, 0.79f, 0.55f, 0.12f };
+	short bounds[4], k;
+	char shown[96];
+	wchar_t legend[64];
+
+	h3fu_load();
+	if (!h3fu.loaded || !h3fu.screens[H3_FORGE_UI_BUDGET].read)
+		return FALSE;
+	screen = &h3fu.screens[H3_FORGE_UI_BUDGET];
+	width = (float)(render.camera.viewport_bounds.x1 - render.camera.viewport_bounds.x0);
+	height = (float)(render.camera.viewport_bounds.y1 - render.camera.viewport_bounds.y0);
+	if (width < 16.0f || height < 16.0f)
+		return FALSE;
+	h3fu_scale = width / (float)H3FU_FRAME_WIDTH < height / (float)H3FU_FRAME_HEIGHT ? width / (float)H3FU_FRAME_WIDTH : height / (float)H3FU_FRAME_HEIGHT;
+	h3fu_left = 0.5f * (width - h3fu_scale * (float)H3FU_FRAME_WIDTH);
+	h3fu_top = 0.5f * (height - h3fu_scale * (float)H3FU_FRAME_HEIGHT);
+	for (k = 0; k < screen->bitmap_count; k++)
+	{
+		float white[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+		if (screen->bitmaps[k].group[0] != '~')
+			bitmap_draw(&screen->bitmaps[k], (float)screen->bitmaps[k].bounds[0], (float)screen->bitmaps[k].bounds[1], white, 0.0f);
+	}
+	for (k = 0; k < screen->text_count; k++)
+	{
+		if (!strcmp(screen->texts[k].value_name, "item"))
+			item = &screen->texts[k];
+		else if (!strcmp(screen->texts[k].value_name, "description"))
+			line = &screen->texts[k];
+	}
+	if (!item || !line)
+		return FALSE;
+	text_color(item, 1.0f, argb);
+	text_draw_ascii(title, item->bounds, argb, item->flags, item->font);
+	text_color(line, 1.0f, argb);
+	text_draw_ascii(description, line->bounds, argb, line->flags, line->font);
+	/* (the name: a focus bar where the list's first row is, the name on it) */
+	bounds[0] = (short)(line->bounds[0] + 150);
+	bounds[1] = line->bounds[1];
+	bounds[2] = (short)(bounds[0] + 28);
+	bounds[3] = line->bounds[3];
+	rectangle_draw((float)bounds[0] - 2.0f, (float)bounds[1] - 6.0f, (float)bounds[2] + 2.0f, (float)bounds[3] + 6.0f, bar);
+	snprintf(shown, sizeof(shown), "%s%s", name, caret ? "_" : "");
+	text_color(item, 1.0f, argb);
+	text_draw_ascii(shown, bounds, argb, (item->flags & ~(FLAG(4) | FLAG(6))) | FLAG(3) | FLAG(18), item->font);
+	if (screen->legend_present)
+	{
+		static char const words[] = "A Done   B Cancel";
+		short n;
+
+		/* (A and B as Halo 3's glyphs, U+E100 and U+E101) */
+		for (n = 0; words[n] && n < (short)NUMBEROF(legend) - 1; n++)
+			legend[n] = (wchar_t)(n == 0 ? 0xE100 : n == 9 ? 0xE101 : (unsigned char)words[n]);
+		legend[n] = 0;
+		text_color(&screen->legend, 1.0f, argb);
+		text_draw(legend, screen->legend.bounds, argb, screen->legend.flags, screen->legend.font);
+	}
 	return TRUE;
 }
 

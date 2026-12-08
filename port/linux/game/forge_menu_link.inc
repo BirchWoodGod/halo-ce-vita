@@ -145,6 +145,10 @@ static void forge_menu_asks_run(
 		case _forge_menu_ask_clear_ai:
 			forge_ai_clear(first != 0);
 			break;
+		case _forge_menu_ask_end_game:
+			platform_log("forge: the menu's END GAME: to the main menu");
+			main_goto_main_menu();
+			break;
 		}
 	}
 	forge_menu_ask_count = 0;

@@ -82,6 +82,9 @@ boolean cache_files_map_installed(char const *map_name);
 void ui_play_audio_feedback_sound(short audio_feedback);
 static boolean forge_menu_halo3_shown(void);   /* (forge_menu_halo3.inc) */
 static boolean forge_menu_halo3_handle(unsigned int pressed);
+static void forge_menu_halo3_type(void);           /* (forge_menu_halo3.inc, round 15) */
+static void forge_menu_halo3_closed(void);         /* (forge_menu_halo3.inc, round 15) */
+void platform_text_field(int typing);
 static boolean forge_menu_halo3_prompts_draw(struct forge_hud_prompt const *prompts, short count);
 
 /* ---------- constants */
@@ -433,6 +436,7 @@ static void close_screen(void)
 	platform_log("forge: the %s closed", forge_menu.screen == _screen_lobby ? "lobby" : "Forge menu");
 	forge_menu.screen = _screen_none;
 	capture(FALSE);
+	forge_menu_halo3_closed();
 }
 
 static unsigned int presses(void)
@@ -1878,6 +1882,7 @@ void forge_menu_update(
 	{
 		platform_log("forge: the %s closed under DELTA", forge_menu.screen == _screen_lobby ? "lobby" : "Forge menu");
 		forge_menu.screen = _screen_none;
+		forge_menu_halo3_closed();
 		return;
 	}
 	if (!forge_enabled())
@@ -1898,6 +1903,7 @@ void forge_menu_update(
 			close_screen();
 			return;
 		}
+		forge_menu_halo3_type();
 		/* (a save or a delete done: the layouts read again) */
 		if (forge_menu.view.status_time != forge_menu.entries_status_time)
 		{

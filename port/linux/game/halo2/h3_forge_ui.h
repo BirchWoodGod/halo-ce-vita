@@ -81,6 +81,19 @@ boolean h3_forge_ui_pickup_text(
 	int one_size,
 	wchar_t *many,
 	int many_size);
+/* (round 15) the map's English words for text, as stored (case aside; text ending in "...": the first
+string starting with it); FALSE when the map has none */
+boolean h3_forge_ui_words(
+	char const *text,
+	char *out,
+	int size);
+/* (round 15) Halo 3's save-as name screen: title ("MAP VARIANT NAME"), its line, the name typed (a caret
+after it); FALSE when not drawn */
+boolean h3_forge_ui_name_draw(
+	char const *title,
+	char const *description,
+	char const *name,
+	boolean caret);
 /* the start menu's FORGE pane's sidebar items (game_editor\sidebar_items):
 the index-th one's name ("save_changes") and Halo 3's words for it ("SAVE
 CHANGES"); FALSE past the last */
