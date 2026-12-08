@@ -3890,6 +3890,9 @@ H3_ALIGN static long shader_texture(struct build *build, unsigned long postproce
 			{
 				scale[0] = h3_cache_readf(cache, constants + 0x10 * transform);
 				scale[1] = h3_cache_readf(cache, constants + 0x10 * transform + 4);
+				if (getenv("HALO_H3_ENV_LOG") && (scale[0] < 0.0f || scale[1] < 0.0f))
+					platform_log("h3 texture: %s of %s: transform scale %.3f %.3f (negative)", name,
+						tag_short_name(h3_cache_tag_name(cache, template_tag)), scale[0], scale[1]);
 				if (!(scale[0] > 0.001f && scale[0] < 1000.0f))
 					scale[0] = 1.0f;
 				if (!(scale[1] > 0.001f && scale[1] < 1000.0f))
@@ -4394,6 +4397,25 @@ H3_ALIGN static float material_env_share(struct build *build, unsigned long post
 	HALO_H3_MENU_ARK_ENV=0: as before) */
 	float area_share = material_area_share(build, postprocess, template_tag);
 
+	/* (tests, HALO_H3_ENV_LOG=2: every real constant of every opaque material (its postprocess's address names it)) */
+	if (getenv("HALO_H3_ENV_LOG") && atoi(getenv("HALO_H3_ENV_LOG")) == 2)
+	{
+		struct h3_cache_tag template_info;
+		long name_count, constant_count, i;
+		unsigned long names, constants;
+
+		if (h3_cache_tag_get(build->cache, template_tag, &template_info) && h3_cache_block(build->cache, template_info.address + 0x48, 4, &name_count, &names) &&
+			h3_cache_block(build->cache, postprocess + 0x1C, 0x10, &constant_count, &constants) && constant_count == name_count)
+		{
+			for (i = 0; i < name_count; i++)
+				platform_log("h3 constant: pp %08lx %s: %s = %.3f %.3f %.3f %.3f", postprocess, tag_short_name(h3_cache_tag_name(build->cache, template_tag)),
+					h3_cache_string(build->cache, h3_cache_read32(build->cache, names + 4 * i)), h3_cache_readf(build->cache, constants + 0x10 * i),
+					h3_cache_readf(build->cache, constants + 0x10 * i + 4), h3_cache_readf(build->cache, constants + 0x10 * i + 8),
+					h3_cache_readf(build->cache, constants + 0x10 * i + 12));
+		}
+		platform_log("h3 constant: pp %08lx area share %.3f", postprocess, area_share);
+	}
+
 	if (scale <= 0.0f || env <= 0 || (model != 1 && model != 2 && !(model == 7 && build->menu_level && env_float("HALO_H3_MENU_ARK_ENV", 1.0f) != 0.0f)) ||
 		!shader_constant(build, postprocess, template_tag, "specular_coefficient", coefficient) ||
 		!shader_constant(build, postprocess, template_tag, "environment_map_specular_contribution", contribution))
@@ -4403,6 +4425,31 @@ H3_ALIGN static float material_env_share(struct build *build, unsigned long post
 	shader_constant(build, postprocess, template_tag, "env_tint_color", tint);
 	share = scale * coefficient[0] * contribution[0] * (tint[0] + tint[1] + tint[2]) / 3.0f;
 	share = share < 0.0f ? 0.0f : share > 1.0f ? 1.0f : share;
+	if (getenv("HALO_H3_ENV_LOG"))
+	{
+		static boolean cube_stats_done;
+
+		if (!cube_stats_done && getenv("HALO_H3_ENV_CUBE_STATS"))
+		{
+			float light[3];
+
+			cube_stats_done = TRUE;
+			menu_cube_light(build, h3_cache_find_tag(build->cache, 'bitm', getenv("HALO_H3_ENV_CUBE_STATS")), light);
+		}
+		float face[4] = { -1, -1, -1, -1 }, grazing[4] = { -1, -1, -1, -1 }, diffuse[4] = { -1 }, roughness[4] = { -1 }, area[4] = { -1 }, analytical[4] = { -1 }, cube_scale[2];
+		long cube = shader_texture(build, postprocess, template_tag, "environment_map", cube_scale);
+
+		shader_constant(build, postprocess, template_tag, model == 2 ? "normal_specular_tint" : "specular_tint", face);
+		shader_constant(build, postprocess, template_tag, model == 2 ? "glancing_specular_tint" : "fresnel_color", grazing);
+		shader_constant(build, postprocess, template_tag, "diffuse_coefficient", diffuse);
+		shader_constant(build, postprocess, template_tag, model == 2 ? "env_roughness_scale" : "roughness", roughness);
+		shader_constant(build, postprocess, template_tag, "area_specular_contribution", area);
+		shader_constant(build, postprocess, template_tag, "analytical_specular_contribution", analytical);
+		platform_log("h3 env: %s pp %08lx model %d env %d mask %d: coefficient %.3f env contribution %.3f env tint %.2f %.2f %.2f, tint %.2f %.2f %.2f / %.2f %.2f %.2f, diffuse %.2f, rough %.2f, area %.2f, analytical %.2f, cube %s; share %.3f + area %.3f",
+			tag_short_name(h3_cache_tag_name(build->cache, template_tag)), postprocess, model, env, template_option(build, template_tag, 3), coefficient[0], contribution[0],
+			tint[0], tint[1], tint[2], face[0], face[1], face[2], grazing[0], grazing[1], grazing[2], diffuse[0], roughness[0], area[0], analytical[0],
+			cube != NONE ? h3_cache_tag_name(build->cache, cube) : "-", share, area_share);
+	}
 	material_env_reflection_tag = NONE;
 	if (material_env_reflection_wanted(build, env, model))
 	{
@@ -6048,6 +6095,8 @@ flash_done:
 			platform_log("h3 level: %s: alpha-blended, made in the menu's light %.2f %.2f %.2f at the sky's exposure %.2f", name,
 				light[0], light[1], light[2], exposure);
 		}
+		if (getenv("HALO_H3_ENV_LOG"))
+			platform_log("h3 material: %s pp %08lx template %s", name, postprocess, tag_short_name(h3_cache_tag_name(build->cache, template_tag)));
 		bitmap_tint_set(tint, material_env_share(build, postprocess, template_tag));
 		if (material_env_reflection_tag != NONE)
 		{
@@ -11722,6 +11771,28 @@ H3_ALIGN static unsigned char *bump_p8_make(unsigned char const *rgba, unsigned 
 				out[at + (x / m + (y / m) * (lw / m)) * m * m + morton(x % m, y % m)] = lookup[c[0] >> 3][c[1] >> 3][c[2] >> 3];
 			}
 		}
+		/* (tests, HALO_H3_BUMP_LOG=1: each level's mean vector as the palette gives it back) */
+		if (getenv("HALO_H3_BUMP_LOG") && lw >= 16)
+		{
+			double sum[3] = { 0.0, 0.0, 0.0 };
+			unsigned long i2;
+			int k2;
+
+			for (i2 = 0; i2 < lw * lh; i2++)
+				for (k2 = 0; k2 < 3; k2++)
+					sum[k2] += ((global_vector_palette[out[at + i2]] >> (16 - 8 * k2)) & 255) / 127.5 - 1.0;
+			{
+				unsigned long counts[256], most = 0;
+
+				memset(counts, 0, sizeof(counts));
+				for (i2 = 0; i2 < lw * lh; i2++)
+					counts[out[at + i2]]++;
+				for (i2 = 1; i2 < 256; i2++)
+					most = counts[i2] > counts[most] ? i2 : most;
+				platform_log("h3 bump: %lux%lu level: palette mean %.3f %.3f %.3f; most %lu (%08lx, %lu), lookup flat %d, palette[164] %08lx", lw, lh, sum[0] / (lw * lh), sum[1] / (lw * lh), sum[2] / (lw * lh),
+					most, (unsigned long)global_vector_palette[most], counts[most], (int)lookup[16][16][31], (unsigned long)global_vector_palette[164]);
+			}
+		}
 		at += lw * lh;
 		if (lw == 1 && lh == 1)
 			break;
@@ -11859,7 +11930,11 @@ H3_ALIGN static unsigned char *bitmap_made(struct bitmap *b, float const *scale_
 			{
 				unsigned char tables[3][256];
 
-				if (b->mode != 4 && bitmap_tables(b, tables))
+				/* (round 19: not a bump map's (mode 7) either - its channels are a normal's x and y, not colours. The
+				Xbox 360's normal maps are curve 3 ("linear"), whose table is the square root: a flat texel's 128 128
+				was made 181 181, every normal tipped 0.4 toward +x +y before the palette (palette mean 0.33 0.27 over
+				the level's maps against 0.004 decoded), and the relief pass darkened The Pit's concrete by 1.2 stops) */
+				if (b->mode != 4 && b->mode != 7 && bitmap_tables(b, tables))
 				{
 					for (i = 0; i < n; i++)
 					{
@@ -23886,7 +23961,7 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 
 				h2_material_shader_write(region_at(wr->pt, root), &material, s->bump != NONE);
 				/* (no bump map: no relief - the pass would read none) */
-				if (s->bump == NONE)
+				if (s->bump == NONE || getenv("HALO_H3_NO_RELIEF"))
 					extension[6] &= (unsigned char)~_h2_material_relative_bump_bit;
 				extension[7] |= (unsigned char)(_h2_material_relief_once_bit >> 8);
 			}
@@ -24182,7 +24257,10 @@ H3_ALIGN static boolean level_make(
 	are, the main menu's armour's bump map came out noise (its flat texels -1 -1). Decoded unsigned
 	on the 360's main menu, where it was seen; HALO_H3_DXN_UNSIGNED=1 on every 360 level, =0 never -
 	the 360's other levels' bump maps are very likely wrong the same way, not looked at here) */
-	dxn_unsigned = h3_x360 && (getenv("HALO_H3_DXN_UNSIGNED") ? atoi(getenv("HALO_H3_DXN_UNSIGNED")) != 0 : build->menu_level);
+	/* (round 19: on every 360 map - The Pit's DXN bump maps (its floor tarmac, Deadlock's dirt road, the pillars' paint,
+	the Pelican) read signed averaged x y -0.2..-0.8 and |xy| 0.9..1.3, no normal map's; unsigned they average 0.005
+	with |xy| 0.04..0.37, as the CTX1 maps beside them. HALO_H3_DXN_UNSIGNED=0: never, =1 always) */
+	dxn_unsigned = h3_x360 && (getenv("HALO_H3_DXN_UNSIGNED") ? atoi(getenv("HALO_H3_DXN_UNSIGNED")) != 0 : TRUE);
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 	h3_odst = (h3_cache_find_tag(build->cache, 'achi', NULL) != NONE || h3_cache_find_tag(build->cache, 'aigl', NULL) != NONE) &&
 		!(getenv("HALO_H3_ODST") && !atoi(getenv("HALO_H3_ODST")));
