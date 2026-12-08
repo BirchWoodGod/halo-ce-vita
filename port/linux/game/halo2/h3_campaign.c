@@ -569,7 +569,8 @@ static struct
 	long volume_count;
 	struct h3s_squad *squads;
 	long squad_count;
-	long spare_count, spares_placed, encounters_lent, spares_given_back, spare_teams_set;  /* (round 4: squads past the encounters' limit kept, placed in a finished squad's encounter) */
+	long spare_count, spares_placed, encounters_lent, spares_given_back, spare_teams_set;
+	long part_save_at;      /* (h3-play: a checkpoint asked at this clock after a walked part switch, 0 none) */  /* (round 4: squads past the encounters' limit kept, placed in a finished squad's encounter) */
 	short group_parent[H3S_MAXIMUM_GROUPS];
 	long group_count;
 	struct h3s_step *steps;
@@ -5455,6 +5456,11 @@ static void parts_switch_check(real_point3d const *point)
 		run_event("zone", "structure BSP %ld switched to (from %ld) by the player at %.1f %.1f %.1f", bsp, installed, point->x, point->y, point->z);
 		scenario_switch_structure_bsp(index);
 		h3s.segments++;
+		/* (h3-play: a checkpoint asked 2 s on, when safe - a revert can only go back to one made in this part: a death
+		before the mission's next checkpoint lost the game and began its scripts again (010's grunt camp seam).
+		HALO_H3_PART_CHECKPOINT=0: none) */
+		if (!(getenv("HALO_H3_PART_CHECKPOINT") && !atoi(getenv("HALO_H3_PART_CHECKPOINT"))))
+			h3s.part_save_at = h3s.clock + 60;
 		platform_log("h3 parts: the player at %.2f %.2f %.2f in structure BSP %ld: switched to it from %ld in %lu ms", point->x, point->y,
 			point->z, bsp, installed, (unsigned long)(vita_host_time_us() / 1000ULL - began));
 		return;
@@ -6771,6 +6777,13 @@ void h3_campaign_update(void)
 	}
 	vehicles_update();
 	devices_update();
+	if (h3s.part_save_at && h3s.clock >= h3s.part_save_at)
+	{
+		h3s.part_save_at = 0;
+		main_save_map_safe();
+		h3s.checkpoint.asked++;
+		run_event("save", "a checkpoint asked as the player came into structure BSP %ld (when safe)", h3_level_made_bsp());
+	}
 	/* (h3-play: a spare squad's actors on its own team - the encounter record's team (encounter_write) did not reach all
 	of them: a brute and a jackal sniper placed in human squads' encounters still fought for the player on 070 and 100.
 	Once a second, an actor of a placed spare whose team is not the spare's is set to it. HALO_H3_SPARE_TEAM=0: not) */
