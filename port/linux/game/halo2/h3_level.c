@@ -517,6 +517,25 @@ struct model_part_made
 	long *sources;               /* (model_sources_wanted: each made vertex's vertex of its section; else NULL) */
 };
 
+/* (round 15) a model of nodes and its animations, this engine's (prop_animate): the model's
+nodes (0x9C each, the model tag's), the graph's (0x40 each) and each animation's entry (0xB4,
+its frames and defaults written after it) */
+enum { PROP_NODES_MOST = 44, PROP_ANIMATIONS_MOST = 16 };
+struct prop_nodes
+{
+	short node_count;
+	unsigned char model_nodes[PROP_NODES_MOST][0x9C];
+	unsigned char graph_nodes[PROP_NODES_MOST][0x40];
+	short animation_count;
+	struct prop_animation
+	{
+		unsigned char entry[0xB4];
+		unsigned char *frames, *defaults;
+		unsigned long frames_size, defaults_size;
+	} animations[PROP_ANIMATIONS_MOST];
+	long graph;                 /* its graph's index among the level's graphs (NONE: none) */
+};
+
 /* an instanced geometry definition made a model */
 struct model_made
 {
@@ -524,6 +543,7 @@ struct model_made
 	struct model_part_made *parts;
 	float scale;
 	float radius;
+	struct prop_nodes const *nodes;   /* (round 15: its nodes and graph - a prop's; NULL: one node) */
 };
 
 /* an object: a definition at a scale (hundredths), its slot in the
@@ -559,6 +579,8 @@ struct tag_layout
 	unsigned long kit_size;
 	long gear_object;          /* the gear's machine tag, NONE */
 	long gear_graph;           /* its animation graph's */
+	long graph_first;          /* (round 15) the animated props' graphs' first tag, NONE none (prop_animate) */
+	long graph_count;
 };
 
 struct collision_bsp
@@ -763,6 +785,9 @@ struct build
 		/* (multiplayer round 12, Halo 3 Forge: a kind of the map's Map Variant
 		palettes no placement makes - made all the same, for Forge to spawn) */
 		boolean forge_kind;
+		/* (round 15: an equipment's deployed object animated, prop_animate - its model's nodes,
+		this engine's, and its graph's animations; NULL none) */
+		struct prop_nodes *animated;
 	} *props;
 	long prop_count;
 
@@ -1262,6 +1287,8 @@ static long h3_water_light_count;
 nodes and weights after its frame, a rigid mesh's one node) */
 /* (a main menu character's model, prop_model: its made vertices' sources kept for its idle) */
 static boolean model_sources_wanted;
+/* (round 15: an animated prop's model, prop_animate: its vertices' nodes written) */
+static boolean model_nodes_wanted;
 static float (*section_skin)[7];
 static long section_skin_count;
 
@@ -15271,6 +15298,357 @@ done:
 	h3_animation_source_close(opened);
 }
 
+/* ---------- private code: equipment's deployed objects animated (round 15)
+
+Halo 3's deployed equipment moves: the bubble shield's device lands shut and
+opens its petals, the dome growing out of it; the grav lift unfolds, the
+regenerator and the trip mine open. Their render models are of nodes and
+their models' graphs (hlmt 0x20, jmad) hold the animations. Before, the made
+model was one rigid piece of one node ("frame"), drawn shut.
+
+Here the deployed object of a Halo 3 equipment (an equipment prop of role
+1) keeps its render model's nodes (up to this engine's 44): this engine's
+model nodes from Halo 3's (name, parent, first child, next sibling, default
+translation, default rotation conjugated - this engine's convention, as
+h2_objanim.c's -, distance from parent, the inverse of the default
+transform as it is: this engine's runtime default inverse); each vertex
+its two heaviest nodes (model_make); and a graph (antr) of the model's nodes
+in their order with each animation of the jmad (up to 16 of 1..1000 frames)
+decoded (h2_animation.c's decoder, the graph's nodes matched to the model's
+by name, a node the graph leaves out at its default) into this engine's
+base animations: each frame the nodes' local transforms - rotation (8-byte
+quaternion, conjugated), translation, scale - where they move, the rest in
+the defaults. The object stays scenery: h3_equipment.c starts the deploy
+animation on it (scenery_animation_start), which holds its last frame.
+
+HALO_H3_EQUIPMENT_ANIMATION=0: none of it (the one-node model, as before);
+HALO_H3_PROP_LOG=1: each animation's name and frames in the log. */
+
+H3_ALIGN static short prop_compress_component(float v)
+{
+	long x = (long)floorf(v * 32767.0f + 0.5f);
+
+	return (short)(x > 32767 ? 32767 : x < -32767 ? -32767 : x);
+}
+
+H3_ALIGN static void prop_animate(struct build *build, struct prop *prop, long model)
+{
+	struct h3_cache *cache = build->cache;
+	struct h3_cache_tag t;
+	struct h2_graph_source source;
+	struct h3_animation_source *opened = NULL;
+	struct prop_nodes *p = NULL;
+	long node_count = 0, graph_node_count = 0, animation_count = 0, jmad = NONE, i, n;
+	unsigned long nodes = 0, graph_nodes = 0, animations = 0, group_tag, address;
+	struct h2_animation_pose rest[PROP_NODES_MOST], *poses = NULL;
+	short *model_of = NULL;
+	unsigned char *sets = NULL;
+	char keys[PROP_NODES_MOST][40], why[160];
+	char list[512];
+	int used = 0;
+
+	if (build->menu_level || prop->equipment_kind == 0 || prop->equipment_role != 1 || prop->animated ||
+		env_float("HALO_H3_EQUIPMENT_ANIMATION", 1.0f) == 0.0f)
+	{
+		return;
+	}
+	why[0] = list[0] = 0;
+	if (h3_cache_tag_get(cache, prop->object_tag, &t) && h3_cache_tag_get(cache, h3_cache_reference(cache, t.address + 0x34), &t))
+		jmad = h3_cache_reference(cache, t.address + 0x20);
+	if (jmad == NONE || !h3_cache_tag_get(cache, model, &t) ||
+		!h3_cache_block(cache, t.address + H3_MODE_NODES, 0x60, &node_count, &nodes) || node_count < 2 || node_count > PROP_NODES_MOST)
+	{
+		if (getenv("HALO_H3_PROP_LOG"))
+			platform_log("h3 level: %s: not animated (graph %ld, %ld nodes)", prop->name, jmad, node_count);
+		return;
+	}
+	if (!(opened = h3_animation_source_open(cache, jmad, &source, why, sizeof(why))))
+	{
+		platform_log("h3 level: %s: not animated: %s", prop->name, why);
+		return;
+	}
+	if (!source.tag_get(source.context, jmad, &group_tag, &address) ||
+		!source.block(source.context, address + source.layout->nodes, source.layout->node_size, &graph_node_count, &graph_nodes) ||
+		!source.block(source.context, address + source.layout->animations, source.layout->animation_size, &animation_count, &animations) ||
+		graph_node_count < 1 || graph_node_count > 255 || animation_count < 1)
+	{
+		goto done;
+	}
+	p = calloc(1, sizeof(*p));
+	model_of = calloc((size_t)graph_node_count, sizeof(short));
+	sets = calloc((size_t)graph_node_count + 1, 1);
+	if (!p || !model_of || !sets)
+		goto done;
+	p->graph = NONE;
+	p->node_count = (short)node_count;
+	/* the model's nodes */
+	for (n = 0; n < node_count; n++)
+	{
+		unsigned char const *node = h3_cache_at(cache, nodes + 0x60 * (unsigned long)n, 0x60);
+		unsigned char *o = p->model_nodes[n], *g = p->graph_nodes[n];
+		char const *name;
+		short links[3];
+		int c;
+
+		if (!node)
+			goto done;
+		name = h3_cache_string(cache, read32(node));
+		snprintf((char *)o, 32, "%s", name ? name : "node");
+		memcpy(g, o, 32);
+		pose_key(name, keys[n], sizeof(keys[n]));
+		/* (parent, first child, next sibling: Halo 3's 4, 6, 8; this engine's next sibling 0x20,
+		first child 0x22, parent 0x24, the model's and the graph's) */
+		node = h3_cache_at(cache, nodes + 0x60 * (unsigned long)n, 0x60);
+		if (!node)
+			goto done;
+		for (c = 0; c < 3; c++)
+		{
+			links[c] = read16(node + 4 + 2 * c);
+			if (links[c] < -1 || links[c] >= node_count)
+				links[c] = -1;
+		}
+		write16(o + 0x20, links[2]);
+		write16(o + 0x22, links[1]);
+		write16(o + 0x24, links[0]);
+		write16(g + 0x20, links[2]);
+		write16(g + 0x22, links[1]);
+		write16(g + 0x24, links[0]);
+		for (c = 0; c < 3; c++)
+			rest[n].translation[c] = readf(node + 0xC + 4 * c);
+		for (c = 0; c < 4; c++)
+			rest[n].rotation[c] = readf(node + 0x18 + 4 * c);
+		rest[n].scale = 1.0f;
+		memcpy(o + 0x28, rest[n].translation, 12);
+		for (c = 0; c < 4; c++)
+			writef(o + 0x34 + 4 * c, c < 3 ? -rest[n].rotation[c] : rest[n].rotation[c]);
+		writef(o + 0x44, readf(node + 0x5C));
+		memcpy(o + 0x68, node + 0x28, 52);
+	}
+	for (i = 0; i < graph_node_count; i++)
+	{
+		unsigned char const *e = source.at(source.context, graph_nodes + source.layout->node_size * (unsigned long)i, source.layout->node_size);
+		char text[64] = "", key[40];
+		unsigned long id = 0;
+
+		model_of[i] = NONE;
+		if (!e)
+			continue;
+		memcpy(&id, e, 4);
+		source.string(source.context, id, text, sizeof(text));
+		pose_key(text, key, sizeof(key));
+		for (n = 0; n < node_count; n++)
+			if (!strcmp(key, keys[n]))
+				model_of[i] = (short)n;
+	}
+	/* each animation */
+	for (i = 0; i < animation_count && p->animation_count < PROP_ANIMATIONS_MOST; i++)
+	{
+		unsigned char const *e = source.at(source.context, animations + source.layout->animation_size * (unsigned long)i, source.layout->animation_size);
+		struct prop_animation *a = &p->animations[p->animation_count];
+		struct h2_animation_data d;
+		char text[64] = "";
+		unsigned long id = 0;
+		short frames = 0;
+		unsigned long long flags[3] = { 0, 0, 0 };
+		unsigned frame_size = 0, defaults_size = 0;
+		long f;
+		unsigned char *o;
+
+		if (!e)
+			continue;
+		memcpy(&id, e, 4);
+		memcpy(&frames, e + source.layout->a_frames, 2);
+		source.string(source.context, id, text, sizeof(text));
+		if (used < (int)sizeof(list) - 1)
+			used += snprintf(list + used, sizeof(list) - (size_t)used, "%s%s (%d)", used ? ", " : "", text, (int)frames);
+		if (frames < 1 || frames > 1000 || !text[0])
+			continue;
+		free(poses);
+		if (!(poses = calloc((size_t)frames * (size_t)graph_node_count, sizeof(*poses))))
+			break;
+		for (n = 0; n < graph_node_count; n++)
+		{
+			struct h2_animation_pose at_rest = { { 0.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f }, 1.0f };
+
+			if (model_of[n] != NONE)
+				at_rest = rest[model_of[n]];
+			for (f = 0; f < frames; f++)
+				poses[f * graph_node_count + n] = at_rest;
+		}
+		memset(sets, 0, (size_t)graph_node_count + 1);
+		e = source.at(source.context, animations + source.layout->animation_size * (unsigned long)i, source.layout->animation_size);
+		if (!e || !source.animation_data(source.context, animations + source.layout->animation_size * (unsigned long)i, &d) || !d.bytes ||
+			!h2_animation_blocks_decode(poses, sets, (short)graph_node_count, frames, d.bytes, d.static_size, d.animated_size, d.static_flags,
+				d.animated_flags))
+		{
+			if (getenv("HALO_H3_PROP_LOG"))
+				platform_log("h3 level: %s: animation %s not decoded", prop->name, text);
+			continue;
+		}
+		/* (the model's nodes' frames: the graph's node of each, else its rest) */
+		{
+			struct h2_animation_pose *model_poses = calloc((size_t)frames * (size_t)node_count, sizeof(*model_poses));
+
+			if (!model_poses)
+				break;
+			for (f = 0; f < frames; f++)
+			{
+				for (n = 0; n < node_count; n++)
+					model_poses[f * node_count + n] = rest[n];
+				for (n = 0; n < graph_node_count; n++)
+					if (model_of[n] != NONE)
+						model_poses[f * node_count + model_of[n]] = poses[f * graph_node_count + n];
+			}
+			/* (what moves: a part differing from the rest in some frame) */
+			for (n = 0; n < node_count; n++)
+			{
+				for (f = 0; f < frames; f++)
+				{
+					struct h2_animation_pose const *q = &model_poses[f * node_count + n];
+					float dot = q->rotation[0] * rest[n].rotation[0] + q->rotation[1] * rest[n].rotation[1] +
+						q->rotation[2] * rest[n].rotation[2] + q->rotation[3] * rest[n].rotation[3];
+					int c;
+
+					if (fabsf(dot) < 0.99999f)
+						flags[0] |= 1ULL << n;
+					for (c = 0; c < 3; c++)
+						if (fabsf(q->translation[c] - rest[n].translation[c]) > 1e-4f)
+							flags[1] |= 1ULL << n;
+					if (fabsf(q->scale - 1.0f) > 1e-4f)
+						flags[2] |= 1ULL << n;
+				}
+				frame_size += (flags[0] >> n & 1) ? 8 : 0;
+				frame_size += (flags[1] >> n & 1) ? 12 : 0;
+				frame_size += (flags[2] >> n & 1) ? 4 : 0;
+				defaults_size += (flags[0] >> n & 1) ? 0 : 8;
+				defaults_size += (flags[1] >> n & 1) ? 0 : 12;
+				defaults_size += (flags[2] >> n & 1) ? 0 : 4;
+			}
+			a->frames_size = (unsigned long)frame_size * (unsigned long)frames;
+			a->defaults_size = defaults_size;
+			a->frames = malloc(a->frames_size + 1);
+			a->defaults = malloc(a->defaults_size + 1);
+			if (!a->frames || !a->defaults)
+			{
+				free(a->frames);
+				free(a->defaults);
+				a->frames = a->defaults = NULL;
+				free(model_poses);
+				break;
+			}
+			o = a->frames;
+			for (f = 0; f < frames; f++)
+			{
+				for (n = 0; n < node_count; n++)
+				{
+					struct h2_animation_pose const *q = &model_poses[f * node_count + n];
+					int c;
+
+					if (flags[0] >> n & 1)
+					{
+						float length = sqrtf(q->rotation[0] * q->rotation[0] + q->rotation[1] * q->rotation[1] +
+							q->rotation[2] * q->rotation[2] + q->rotation[3] * q->rotation[3]);
+
+						if (length < 1e-6f)
+							length = 1.0f;
+						for (c = 0; c < 4; c++)
+							write16(o + 2 * c, prop_compress_component((c < 3 ? -q->rotation[c] : q->rotation[c]) / length));
+						o += 8;
+					}
+					if (flags[1] >> n & 1)
+					{
+						for (c = 0; c < 3; c++)
+							writef(o + 4 * c, q->translation[c]);
+						o += 12;
+					}
+					if (flags[2] >> n & 1)
+					{
+						writef(o, q->scale);
+						o += 4;
+					}
+				}
+			}
+			o = a->defaults;
+			for (n = 0; n < node_count; n++)
+			{
+				int c;
+
+				if (!(flags[0] >> n & 1))
+				{
+					for (c = 0; c < 4; c++)
+						write16(o + 2 * c, prop_compress_component(c < 3 ? -rest[n].rotation[c] : rest[n].rotation[c]));
+					o += 8;
+				}
+				if (!(flags[1] >> n & 1))
+				{
+					for (c = 0; c < 3; c++)
+						writef(o + 4 * c, rest[n].translation[c]);
+					o += 12;
+				}
+				if (!(flags[2] >> n & 1))
+				{
+					writef(o, 1.0f);
+					o += 4;
+				}
+			}
+			free(model_poses);
+		}
+		/* this engine's entry (the gear's and h2_objanim.c's): a base animation */
+		o = a->entry;
+		snprintf((char *)o, 32, "%s", text);
+		write16(o + 0x20, 0);
+		write16(o + 0x22, frames);
+		write16(o + 0x24, (unsigned short)frame_size);
+		write16(o + 0x2C, (unsigned short)node_count);
+		writef(o + 0x30, 1.0f);
+		write16(o + 0x38, -1);
+		write16(o + 0x3C, -1);
+		o[0x40] = o[0x41] = 0xFF;
+		write16(o + 0x42, -1);
+		writef(o + 0x44, 1.0f);
+		for (n = 0; n < 3; n++)
+		{
+			write32(o + 0x5C + 0x10 * n, (unsigned long)flags[n == 0 ? 1 : n == 1 ? 0 : 2]);
+			write32(o + 0x60 + 0x10 * n, (unsigned long)(flags[n == 0 ? 1 : n == 1 ? 0 : 2] >> 32));
+		}
+		if (getenv("HALO_H3_PROP_LOG"))
+		{
+			char moved[400];
+			int m = 0;
+
+			moved[0] = 0;
+			for (n = 0; n < node_count && m < 360; n++)
+				if ((flags[0] | flags[1] | flags[2]) >> n & 1)
+					m += snprintf(moved + m, sizeof(moved) - (size_t)m, " %s%s%s%s", (char const *)p->model_nodes[n],
+						(flags[0] >> n & 1) ? "/r" : "", (flags[1] >> n & 1) ? "/t" : "", (flags[2] >> n & 1) ? "/s" : "");
+			platform_log("h3 level: %s: %s, %d frames, %u bytes a frame: moves%s", prop->name, text, (int)frames, frame_size, moved);
+		}
+		p->animation_count++;
+	}
+	if (getenv("HALO_H3_PROP_LOG") || p->animation_count)
+		platform_log("h3 level: %s: %ld nodes, %d of %ld animations made (%s)", prop->name, node_count, (int)p->animation_count,
+			animation_count, list);
+	if (p->animation_count)
+	{
+		prop->animated = p;
+		p = NULL;
+	}
+done:
+	if (p)
+	{
+		for (i = 0; i < p->animation_count; i++)
+		{
+			free(p->animations[i].frames);
+			free(p->animations[i].defaults);
+		}
+		free(p);
+	}
+	free(poses);
+	free(model_of);
+	free(sets);
+	h3_animation_source_close(opened);
+}
+
 /* a posed prop's marker's place in its model's space (its node's in the pose, then the marker's
 own): FALSE if it has none of the name */
 /* (the marker prop_marker found last: its node and its own place on it - a held weapon follows
@@ -15594,6 +15972,7 @@ H3_ALIGN static void props_find(struct build *build)
 					character_armor_gain = 1.0f;
 					shader_asked_by_character = FALSE;
 					prop_pose(build, prop, model);
+					prop_animate(build, prop, model);
 					/* (the player's characters: the card's pose too. HALO_H3_MENU_CARD_POSE=0: the lobby's on the card, round 8's) */
 					if (prop->skin_frames && (!strcmp(prop->name, "spartan_cheap") || !strcmp(prop->name, "elite_cheap")) &&
 						env_float("HALO_H3_MENU_CARD_POSE", 1.0f) != 0.0f)
@@ -15671,6 +16050,7 @@ H3_ALIGN static void props_find(struct build *build)
 						if (h3_equipment_deployed_collides(equipment_kind))
 							prop_collision(build, deployed, h3_cache_reference(cache, dh.address + 0x10), dm);
 						prop_shaders_ask(build, dm);
+						prop_animate(build, deployed, dm);
 					}
 				}
 			}
@@ -15892,6 +16272,7 @@ H3_ALIGN static void props_find(struct build *build)
 						if (h3_equipment_deployed_collides(kind))
 							prop_collision(build, d, h3_cache_reference(cache, dh.address + 0x10), dm);
 						prop_shaders_ask(build, dm);
+						prop_animate(build, d, dm);
 					}
 				}
 			}
@@ -16154,6 +16535,20 @@ H3_ALIGN static boolean prop_model(struct build *build, struct prop *prop, float
 	build->material_count = material_count;
 	section_skin = prop->skin;
 	section_skin_count = prop->skin ? prop->skin_count : 0;
+	/* (round 15: an equipment's deployed object of nodes, prop_animate - its vertices' nodes read
+(an identity skin: the vertices stay where they are) and written; at its own scale alone) */
+	if (prop->animated && !prop->skin && fabsf(scale - 1.0f) < 0.001f)
+	{
+		static float identity[PROP_NODES_MOST][7];
+		int n;
+
+		for (n = 0; n < PROP_NODES_MOST; n++)
+			identity[n][6] = 1.0f;
+		section_skin = identity;
+		section_skin_count = prop->animated->node_count;
+		model_nodes_wanted = TRUE;
+		model->nodes = prop->animated;
+	}
 	/* (the main menu's storm: its meshes' vertices kept with their nodes - each ring a rigid mesh
 	of its own node - for h3_menu_scene.c, which turns each ring at its own rate and draws them) */
 	if (build->menu_level && !prop->skin && !strcmp(prop->name, "storm_main_menu") && env_float("HALO_H3_MENU_STORM_RINGS", 1.0f) != 0.0f)
@@ -16493,6 +16888,7 @@ theirs, found by a first pass) */
 	build->material_count = saved_count;
 	section_skin = NULL;
 	section_skin_count = 0;
+	model_nodes_wanted = FALSE;
 	free(shaders);
 	free(mesh_left_out);
 	free(mesh_region);
@@ -17819,6 +18215,32 @@ H3_ALIGN static boolean model_make(struct build *build, struct section const *s,
 			out[28] = 0;
 			out[29] = 0;
 			write16(out + 30, compress_model_real(1.0f));
+			/* (round 15: a model of nodes, prop_animate's - each vertex on its two heaviest nodes, the
+			first's weight; this engine's node indices are three times the node's) */
+			if (model_nodes_wanted && s->skin_nodes && s->skin_weights)
+			{
+				int first = -1, second = -1, j;
+
+				for (j = 0; j < 4; j++)
+				{
+					int node = s->skin_nodes[4 * n + j], weight = s->skin_weights[4 * n + j];
+
+					if (weight <= 0 || node >= PROP_NODES_MOST)
+						continue;
+					if (first < 0 || weight > s->skin_weights[4 * n + first])
+						second = first, first = j;
+					else if (second < 0 || weight > s->skin_weights[4 * n + second])
+						second = j;
+				}
+				if (first >= 0)
+				{
+					float a = s->skin_weights[4 * n + first], b = second >= 0 ? s->skin_weights[4 * n + second] : 0.0f;
+
+					out[28] = (unsigned char)(3 * s->skin_nodes[4 * n + first]);
+					out[29] = (unsigned char)(3 * s->skin_nodes[4 * n + (second >= 0 ? second : first)]);
+					write16(out + 30, compress_model_real(a / (a + b)));
+				}
+			}
 		}
 		{
 			long indices = 0;
@@ -20600,6 +21022,33 @@ models:
 			write32(region_at(ti, instances + XBOX_TAG_INSTANCE_SIZE * (layout->model_first + i) + 20), tags->link + root);
 			writef(region_at(tags, root + 0x30), model->scale);
 			writef(region_at(tags, root + 0x34), model->scale);
+			/* (round 15: a model of nodes, prop_animate's: its nodes, and its graph) */
+			if (model->nodes && model->nodes->graph != NONE && layout->graph_first != NONE)
+			{
+				struct prop_nodes const *pn = model->nodes;
+				unsigned long graph = region_alloc(tags, 0x80), graph_nodes, animations;
+
+				node = region_block(tags, root + 0xB8, pn->node_count, 0x9C);
+				graph_nodes = region_block(tags, graph + 0x68, pn->node_count, 0x40);
+				animations = region_block(tags, graph + 0x74, pn->animation_count, 0xB4);
+				if (tags->b.failed)
+					return;
+				write32(region_at(ti, instances + XBOX_TAG_INSTANCE_SIZE * (layout->graph_first + pn->graph) + 20), tags->link + graph);
+				for (k = 0; k < pn->node_count; k++)
+				{
+					memcpy(region_at(tags, node + 0x9C * k), pn->model_nodes[k], 0x9C);
+					memcpy(region_at(tags, graph_nodes + 0x40 * k), pn->graph_nodes[k], 0x40);
+				}
+				for (k = 0; k < pn->animation_count && !tags->b.failed; k++)
+				{
+					memcpy(region_at(tags, animations + 0xB4 * k), pn->animations[k].entry, 0xB4);
+					region_data(tags, animations + 0xB4 * k + 0x8C, pn->animations[k].defaults, pn->animations[k].defaults_size);
+					region_data(tags, animations + 0xB4 * k + 0xA0, pn->animations[k].frames, pn->animations[k].frames_size);
+				}
+				if (tags->b.failed)
+					return;
+				goto model_nodes_done;
+			}
 			node = region_block(tags, root + 0xB8, 1, 0x9C);
 			if (tags->b.failed)
 				return;
@@ -20612,6 +21061,7 @@ models:
 			writef(region_at(tags, node + 0x68 + 4), 1.0f);
 			writef(region_at(tags, node + 0x68 + 20), 1.0f);
 			writef(region_at(tags, node + 0x68 + 36), 1.0f);
+model_nodes_done:
 			/* (a model of more parts than a geometry's 32 - Assembly's,
 			Icebox's, Waterfall's biggest, 48 to 85 - a geometry of 32 a
 			region, each region's one permutation drawing its own; its
@@ -20733,6 +21183,12 @@ models:
 			region_reference(tags, root + object_nulls[k], 0, 0xFFFFFFFFUL);
 		if (key->model != NONE)
 			region_reference(tags, root + 0x28, 'mode', tag_id(layout->model_first + key->model));
+		/* (round 15: an animated model's graph) */
+		if (key->model != NONE && build->models[key->model].nodes && build->models[key->model].nodes->graph != NONE &&
+			layout->graph_first != NONE)
+		{
+			region_reference(tags, root + 0x38, 'antr', tag_id(layout->graph_first + build->models[key->model].nodes->graph));
+		}
 		if (layout->slot_collision[i] != NONE)
 			region_reference(tags, root + 0x70, 'coll', tag_id(layout->slot_collision[i]));
 		write16(region_at(tags, root), group == 'scen' ? 6 : group == 'mach' ? 7 : 9);
@@ -23234,6 +23690,21 @@ part_things_done:
 		layout.gear_object = tag_count++;
 		layout.gear_graph = tag_count++;
 	}
+	/* (round 15: the animated props' graphs, a tag each - prop_animate) */
+	layout.graph_first = NONE;
+	layout.graph_count = 0;
+	for (i = 0; i < build->model_count; i++)
+	{
+		struct prop_nodes *pn = (struct prop_nodes *)build->models[i].nodes;
+
+		if (pn)
+			pn->graph = parts_mode ? NONE : layout.graph_count++;
+	}
+	if (layout.graph_count)
+	{
+		layout.graph_first = tag_count;
+		tag_count += layout.graph_count;
+	}
 	/* the Halo 3 weapons, grenades and vehicles the scenario can place, made
 	from this map (h3_sandbox.c); then each placement's collection. (h3vita)
 	Made here, after the level's read, gather and lighting, not before them:
@@ -23447,6 +23918,8 @@ part_sandbox_done:
 				group = 'mach', snprintf(text, sizeof(text), "h3\\machines\\%s", build->gear.name);
 			else if (i == layout.gear_graph)
 				group = 'antr', snprintf(text, sizeof(text), "h3\\machines\\%s", build->gear.name);
+			else if (layout.graph_first != NONE && i >= layout.graph_first && i < layout.graph_first + layout.graph_count)
+				group = 'antr', snprintf(text, sizeof(text), "h3\\instances\\graph %ld", i - layout.graph_first);
 			else if (i >= itmc_first && i < itmc_first + ng->itmc_count)
 			{
 				long n;
@@ -24129,6 +24602,18 @@ done:
 		free(build->props[i].card_posed_frames);
 		free(build->props[i].posed_frames);
 		free(build->props[i].posed);
+		if (build->props[i].animated)
+		{
+			long a;
+
+			for (a = 0; a < build->props[i].animated->animation_count; a++)
+			{
+				free(build->props[i].animated->animations[a].frames);
+				free(build->props[i].animated->animations[a].defaults);
+			}
+			free(build->props[i].animated);
+			build->props[i].animated = NULL;
+		}
 	}
 	free(build->props);
 	for (i = 0; i < build->decorator_count; i++)

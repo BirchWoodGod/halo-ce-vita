@@ -85,9 +85,13 @@ What each deployed object does, and where its numbers are from:
 Not Halo 3's, stated: a deployed object flies as a point under this
 engine's gravity and stops where it first meets the level (no bounce, no
 roll: Halo 3's is a rigid body); it stands upright; it cannot be shot or
-destroyed; its sounds and animations (the bubble's petals opening) and
-its attached lights and lens flares are not made; the power drainer does not stall vehicles; AI does not
-use equipment. The bubble is, to a projectile, a surface of this engine's
+destroyed; its sounds are not made; the power drainer does not stall
+vehicles; AI does not use equipment. (Round 15: its model's animations are
+played - h3e_animate -: shut while it flies, its deploy as it lands - the
+bubble's legs and arms open, the grav lift unfolds -, then its emitting
+loop; the bubble's dome does not grow, it is not in the animations, and no
+animation of its collapse is in the graph. Not sent over the network: each
+machine plays its own from the deployed object's landing.) The bubble is, to a projectile, a surface of this engine's
 force field material: what the projectile does there (ends, bounces) is its
 own response to that material.
 */
@@ -113,6 +117,9 @@ own response to that material.
 #include "objects/damage_effect_definitions.h"
 #include "objects/objects.h"
 #include "objects/object_types.h"
+#include "objects/scenery.h"
+#include "models/model_animation_definitions.h"
+#include "objects/object_definitions.h"
 #include "physics/collisions.h"
 #include "physics/physics.h"
 #include "tag_files/tag_groups.h"
@@ -244,6 +251,7 @@ struct h3e_deployed
 	boolean forced;                  /* (a test's "@equip setoff": set off as if someone moved by it) */
 	short trigger_ticks;
 	long effects[H3E_MAXIMUM_EFFECTS];   /* (its effects' indices, NONE) */
+	short animation;                 /* (round 15: what its model plays - h3e_animate's H3E_ANIMATION_*) */
 };
 
 static struct
@@ -1357,6 +1365,54 @@ static float h3e_distance(real_point3d const *a, float const *offset, real_point
 	return sqrtf(dx * dx + dy * dy + dz * dz);
 }
 
+/* (round 15) its model's animations (h3_level.c's prop_animate makes the deployed object's model
+of its nodes and its graph's animations, Halo 3's names): shut ("any:idle") while it flies, its
+deploy ("any:deploy": the bubble shield's petals open, the grav lift unfolds) once it lands, then
+"any:emitting" again and again while it works; after its self destruct time it holds where it is.
+HALO_H3_EQUIPMENT_ANIMATION=0: none (nor made) */
+enum { H3E_ANIMATION_NONE, H3E_ANIMATION_IDLE, H3E_ANIMATION_DEPLOY, H3E_ANIMATION_EMITTING, H3E_ANIMATION_DONE };
+
+static boolean h3e_animation_start(struct h3e_deployed *d, char const *name)
+{
+	struct object_datum *object = object_try_and_get(d->object_index);
+	long graph;
+
+	if (!object || object->object.type != _object_type_scenery)
+		return FALSE;
+	graph = object_definition_get(object->definition_index)->object.animation_graph.index;
+	if (graph == NONE || animation_graph_get_animation_by_name(graph, name) == NONE)
+		return FALSE;
+	scenery_animation_start(d->object_index, graph, name);
+	if (getenv("HALO_H3_EQUIPMENT_LOG"))
+		platform_log("h3 equipment: %s plays %s at tick %ld", h3e.kinds[d->kind].name, name, (long)game_time_get());
+	return TRUE;
+}
+
+static void h3e_animate(struct h3e_deployed *d)
+{
+	if (d->animation == H3E_ANIMATION_DONE)
+		return;
+	if (d->animation == H3E_ANIMATION_NONE)
+	{
+		d->animation = h3e_animation_start(d, "any:idle") ? H3E_ANIMATION_IDLE : H3E_ANIMATION_DONE;
+		if (d->animation == H3E_ANIMATION_DONE && h3e_animation_start(d, "any:deploy"))
+			d->animation = H3E_ANIMATION_DEPLOY;
+		return;
+	}
+	if (d->animation == H3E_ANIMATION_IDLE && d->resting)
+	{
+		d->animation = h3e_animation_start(d, "any:deploy") ? H3E_ANIMATION_DEPLOY : H3E_ANIMATION_DONE;
+		return;
+	}
+	if ((d->animation == H3E_ANIMATION_DEPLOY || d->animation == H3E_ANIMATION_EMITTING) && scenery_get_animation_time(d->object_index) <= 0)
+	{
+		if (!h3e_working(d) || !h3e_animation_start(d, "any:emitting"))
+			d->animation = H3E_ANIMATION_DONE;
+		else
+			d->animation = H3E_ANIMATION_EMITTING;
+	}
+}
+
 /* a unit's middle (its bounding sphere's) */
 static void h3e_unit_middle(struct object_datum const *unit, real_point3d *middle)
 {
@@ -1545,6 +1601,7 @@ static void h3e_deployed_update(void)
 		seconds = h3e_seconds(d);
 		if (!d->resting)
 			h3e_fly(d, object);
+		h3e_animate(d);
 		h3e_effects(d, object);
 		if (d->kind == NONE)
 			continue;
