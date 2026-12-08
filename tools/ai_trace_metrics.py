@@ -59,8 +59,8 @@ for t in sorted(player):
 side = lambda r: r['team'] if r['team'] in ('human', 'covenant') else ('human' if r['team'] in ('1', '2') else 'covenant')
 act = {}
 for r in AR:
-    k = r['actor']; a = act.setdefault(k, dict(char=r['char'], side=side(r), shots=[], gren=0, d=[], dead=None, last=None))
-    t = int(r['tick'])
+    k = r['actor']; a = act.setdefault(k, dict(char=r['char'], side=side(r), shots=[], gren=0, d=[], dead=None, last=None, seen=0))
+    t = int(r['tick']); a['seen'] = t
     if xenia:
         n = int(r['fire']) if r['fire'] not in ('', None) else 0
         if 0 < n < 40: a['shots'] += [t] * n
@@ -77,6 +77,7 @@ for r in AR:
     pr = player.get(t) or player.get(t - 1) or player.get(t + 1)
     if pr and r['x']:
         a['d'].append(math.dist((float(r['x']), float(r['y']), float(r['z'])), (float(pr['x']), float(pr['y']), float(pr['z']))))
+end_tick = max((int(r['tick']) for r in AR), default=0)
 engage = opt.get('engage') or (pshot[0] if pshot else min((a['shots'][0] for a in act.values() if a['side'] == 'covenant' and a['shots']), default=None))
 print('engagement start tick', engage, '(player first shot)' if pshot and engage == pshot[0] else '')
 print('player: rounds %d, hits taken %d (sum of fractions %.2f), first hit %s' % (len(pshot), len(hits), sum(h for _, h in hits), hits[0][0] if hits else None))
@@ -96,5 +97,5 @@ for sd in ('covenant', 'human'):
         print('  %-28s rounds %3d  reaction %5s s  bursts %2d mean %4.1f rds %4.2f s  gren %d  dist min %5s med %5s  dead %s' % (
             a['char'][:28], len(sh), '%.1f' % ((sh[0] - engage) / 30) if sh and engage is not None else '-', len(bursts),
             st.mean(len(b) for b in bursts) if bursts else 0, st.mean((b[-1] - b[0]) / 30 for b in bursts) if bursts else 0,
-            a['gren'], '%.1f' % min(a['d']) if a['d'] else '-', '%.1f' % st.median(a['d']) if a['d'] else '-', a['dead']))
+            a['gren'], '%.1f' % min(a['d']) if a['d'] else '-', '%.1f' % st.median(a['d']) if a['d'] else '-', a['dead'] if a['dead'] else ('gone %d' % a['seen'] if a['seen'] < end_tick - 30 else '-')))
 print('enemy rounds after engagement %d, player hits %d -> hits/round %.3f' % (erounds, len(hits), len(hits) / erounds if erounds else 0))
