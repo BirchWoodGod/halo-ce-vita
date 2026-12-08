@@ -9185,6 +9185,7 @@ enum
 	H3_FRAME_BLUR_PROGRAM,
 	H3_FRAME_METER_PROGRAM,
 	H3_FRAME_COMPOSITE_PROGRAM,
+	H3_FRAME_CELLS_PROGRAM,
 	H3_FRAME_PROGRAMS,
 	H3_FRAME_METER_SIDE = 64,
 	H3_FRAME_METER_LEVEL = 6
@@ -9466,6 +9467,25 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"	float weight = mix(1.0, max(1.0 - dot(from_middle, from_middle), 0.0), center);\n"
 		"	color = vec4(weight * log2(0.00001 + intensity), weight * intensity, weight, 1.0);\n"
 		"}\n";
+	/* (round 20) Halo 3's meter grid: each cell the plain mean of the bloom source's intensity (its alpha) over
+	its share of the frame - the 360's downsample_4x4_block passes average linearly down to 18 x 10 before its
+	exposure_downsample takes the log (h3_frame.c) */
+	static const char *cells =
+		"uniform sampler2D picture;\n"
+		"uniform vec2 source_size;\n"      /* the source's used texels */
+		"uniform vec2 cell_count;\n"
+		"out vec4 color;\n"
+		"void main()\n"
+		"{\n"
+		"	vec2 cell = floor(gl_FragCoord.xy);\n"
+		"	ivec2 a = ivec2(floor(cell * source_size / cell_count + 0.5));\n"
+		"	ivec2 b = max(ivec2(floor((cell + 1.0) * source_size / cell_count + 0.5)), a + ivec2(1));\n"
+		"	float sum = 0.0;\n"
+		"	for (int y = a.y; y < b.y; y++)\n"
+		"		for (int x = a.x; x < b.x; x++)\n"
+		"			sum += texelFetch(picture, ivec2(x, y), 0).a;\n"
+		"	color = vec4(sum / float((b.x - a.x) * (b.y - a.y)), 0.0, 0.0, 1.0);\n"
+		"}\n";
 	static const char *composite =
 		"in vec2 texcoord;\n"
 		"uniform sampler2D light, small, medium, large;\n"
@@ -9518,7 +9538,8 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"	}\n"
 		"	color = vec4(c, 1.0);\n"
 		"}\n";
-	static const char *names[H3_FRAME_PROGRAMS] = { "h3 frame light", "h3 frame bloom source", "h3 frame blur", "h3 frame meter", "h3 frame composite" };
+	static const char *names[H3_FRAME_PROGRAMS] = { "h3 frame light", "h3 frame bloom source", "h3 frame blur", "h3 frame meter", "h3 frame composite",
+		"h3 frame meter cells" };
 	const char *texts[H3_FRAME_PROGRAMS];
 	int i, j;
 
@@ -9527,6 +9548,7 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 	texts[H3_FRAME_BLUR_PROGRAM] = blur;
 	texts[H3_FRAME_METER_PROGRAM] = meter;
 	texts[H3_FRAME_COMPOSITE_PROGRAM] = composite;
+	texts[H3_FRAME_CELLS_PROGRAM] = cells;
 	if (h3_frame_state.failed)
 		return FALSE;
 	if (!h3_frame_state.programs[0])
@@ -9768,6 +9790,27 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	glUniform2f(glGetUniformLocation(program, "step_size"), 1.0f / (float)width, 1.0f / (float)height);
 	glUniform2f(glGetUniformLocation(program, "curve"), parameters->bloom_point, parameters->bloom_inherent);
 	glDrawArrays(GL_TRIANGLES, 0, 3);
+
+	/* (round 20) Halo 3's meter grid: the cells drawn into the meter's texture (it is drawn over below) and read back */
+	if (parameters->meter_cells)
+	{
+		float cells[H3_FRAME_CELLS_Y][H3_FRAME_CELLS_X][4];
+		int x, y;
+
+		program = h3_frame_state.programs[H3_FRAME_CELLS_PROGRAM];
+		glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_get(h3_frame_state.meter, 0));
+		glViewport(0, 0, H3_FRAME_CELLS_X, H3_FRAME_CELLS_Y);
+		glUseProgram(program);
+		glBindTexture(GL_TEXTURE_2D, h3_frame_state.blooms[0][0]);
+		glUniform2f(glGetUniformLocation(program, "source_size"), (float)((width >> 2) > 0 ? width >> 2 : 1), (float)((height >> 2) > 0 ? height >> 2 : 1));
+		glUniform2f(glGetUniformLocation(program, "cell_count"), (float)H3_FRAME_CELLS_X, (float)H3_FRAME_CELLS_Y);
+		glDrawArrays(GL_TRIANGLES, 0, 3);
+		glReadPixels(0, 0, H3_FRAME_CELLS_X, H3_FRAME_CELLS_Y, GL_RGBA, GL_FLOAT, cells);
+		/* (rows from the top, as the 360's texture and its weight map) */
+		for (y = 0; y < H3_FRAME_CELLS_Y; y++)
+			for (x = 0; x < H3_FRAME_CELLS_X; x++)
+				parameters->meter_cells[(H3_FRAME_CELLS_Y - 1 - y) * H3_FRAME_CELLS_X + x] = cells[y][x][0];
+	}
 
 	/* the meter: the source's intensity, its last mip read back */
 	program = h3_frame_state.programs[H3_FRAME_METER_PROGRAM];

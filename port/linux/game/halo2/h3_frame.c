@@ -18,7 +18,12 @@ vertical, add_downsampled, exposure_downsample, final_composite):
   sizes, each times its camera fx color (small, medium, large), times the
   bloom intensity, added to the frame;
 - the tone curve: min(color, 1.4938) -> 1.0041 c - 0.15 c^3 (white at
-  1.4938 of the exposed light, the shoulder under it);
+  1.4938 of the exposed light, the shoulder under it). (Round 20, checked on
+  the 360 itself through Xenia: its shaders' exposure constant g_exposure.x
+  (pixel c0, y = 128 the HDR target's scale) is 2^stops / 1.4938 and its
+  final_composite clamps at 1 and takes 1.5 c - 0.5 c^3 (c3 = 1 1.5 0 -0.5):
+  the same picture for the same stops, in units 1.4938 x smaller; its bloom
+  point is sent as bloom point / 1.4938 for the same reason);
 - the exposure: the frame's mean log intensity (and the log of its mean:
   the camera fx's anti-bloom mixes them) moved toward the camera fx's
   "auto-exposure screen brightness", within its least and most stops.
@@ -90,6 +95,9 @@ static struct h3_frame_level frame_level;
 range's top - measured against Xenia's frames of the menu: h3_frame_render */
 #define H3_MENU_EXPOSURE_UNDER_TOP 1.1f
 
+/* (round 20) the most wanted stops kept for the history the exposure follows (h3_frame_render) */
+#define H3_FRAME_HISTORY 512
+
 static struct
 {
 	boolean read;
@@ -97,12 +105,18 @@ static struct
 	boolean stops_set;
 	float stops_fixed;
 	float display_power, exposure_follow, meter_center, bloom_scale, sky_white;
+	boolean meter_360;
 	int debug;
 	/* the atmosphere drawn now (the eye's cluster's setting, moved to) */
 	int atmosphere_setting;
 	boolean atmosphere_valid;
 	struct halo_h3_frame_atmosphere atmosphere_now;
 	double atmosphere_time;
+	/* (round 20) the wanted stops of the last updates, their times (a ring), and how long it holds */
+	float history[H3_FRAME_HISTORY];
+	double history_time[H3_FRAME_HISTORY];
+	int history_count, history_next;
+	float history_updates;
 	/* the running exposure */
 	unsigned long generation;
 	boolean started;
@@ -110,6 +124,51 @@ static struct
 	double last_time;
 	double log_time;
 } frame_state;
+
+/* (round 20) Halo 3's own meter, read from the disc's compiled shaders (rasterizer\\shaders\\*.pixl, their Xenos
+microcode) and the constants Xenia shows the game setting for them:
+- downsample_4x4_block_bloom: the frame a quarter its size, each texel's intensity dot(color, 0.299 0.587 0.114) of
+  the exposed light (pixel c3, the "intensity_vector") in its alpha - this engine's bloom source does the same;
+- downsample_4x4_block twice: plain 4 x 4 means (four bilinear fetches x 0.25) down to 18 x 10 - the light is
+  averaged LINEARLY over each cell (1/18 x 1/10 of the frame) before any log (d3d8_gl.c's cells);
+- exposure_downsample: 32 bilinear fetches at texel corners, 2 texels apart (x +-1, 3, 5, 7; y +-1, 3), of the 18 x
+  10 grid and of the weight map (weight_sampler) at the same places: so the inner 16 x 8 cells in 2 x 2 blocks
+  (the outer ring unread); each block's log2(1e-5 + mean) times its mean weight, and the log2 of the weighted mean;
+  out: mean log + (log mean - mean log) x its "scale" constant - c2.x, the camera fx's auto exposure SENSITIVITY
+  ("how sensitive auto exposure is to small bright patches"; Guardian's 0.2 is what Xenia shows set there, not its
+  anti-bloom, 0, which this engine's meter mixed by before).
+This engine's meter before (still measured[]) took the log of each of 64 x 64 points: a contrasty view - a dark
+interior with bright openings - read 1..1.5 stops darker than Halo 3's, and the exposure went that much higher.
+HALO_H3_METER_360=0: the old meter */
+static void meter_360(struct h3_frame_level const *f, float const *cells, float sensitivity, float out[3])
+{
+	double sum_log = 0.0, sum = 0.0, weight = 0.0;
+	int bx, by;
+
+	for (by = 0; by < (H3_FRAME_CELLS_Y - 2) / 2; by++)
+	{
+		for (bx = 0; bx < (H3_FRAME_CELLS_X - 2) / 2; bx++)
+		{
+			int x = 1 + 2 * bx, y = 1 + 2 * by;
+			float i = 0.25f * (cells[y * H3_FRAME_CELLS_X + x] + cells[y * H3_FRAME_CELLS_X + x + 1] +
+				cells[(y + 1) * H3_FRAME_CELLS_X + x] + cells[(y + 1) * H3_FRAME_CELLS_X + x + 1]);
+			float w = 0.25f * (f->meter_weights[y][x] + f->meter_weights[y][x + 1] + f->meter_weights[y + 1][x] + f->meter_weights[y + 1][x + 1]);
+
+			sum_log += w * log2f(0.00001f + (i > 0.0f ? i : 0.0f));
+			sum += w * (i > 0.0f ? i : 0.0f);
+			weight += w;
+		}
+	}
+	if (weight <= 0.0)
+		weight = 1.0;
+	out[0] = (float)(sum_log / weight);
+	out[1] = log2f(0.00001f + (float)(sum / weight));
+	if (sensitivity < 0.0f)
+		sensitivity = 0.0f;
+	if (sensitivity > 1.0f)
+		sensitivity = 1.0f;
+	out[2] = out[0] + (out[1] - out[0]) * sensitivity;
+}
 
 static float setting_float(char const *name, float fallback)
 {
@@ -147,6 +206,8 @@ static void frame_settings_read(void)
 	frame_state.display_power = setting_float("HALO_H3_DISPLAY_POWER", 0.0f);
 	frame_state.exposure_follow = setting_float("HALO_H3_EXPOSURE_FOLLOW", 1.0f);
 	frame_state.meter_center = setting_float("HALO_H3_METER_CENTER", 0.0f);
+	frame_state.meter_360 = setting_on("HALO_H3_METER_360", TRUE);
+	frame_state.history_updates = setting_float("HALO_H3_EXPOSURE_HISTORY", 64.0f);
 	frame_state.bloom_scale = setting_float("HALO_H3_BLOOM_SCALE", 1.0f);
 	frame_state.sky_white = setting_float("HALO_H3_SKY_WHITE", 0.65f);
 	frame_state.debug = (int)setting_float("HALO_H3_FRAME_DEBUG", 0.0f);
@@ -319,6 +380,9 @@ void h3_frame_render(void)
 	struct halo_h3_frame_parameters parameters;
 	struct h3_frame_level const *f = &frame_level;
 	float measured[2] = { 0.0f, 0.0f }, bake_stops, least, most, visr_on[4], visr_color[4];
+	static float cells[H3_FRAME_CELLS_X * H3_FRAME_CELLS_Y];
+	float measured_360[3] = { 0.0f, 0.0f, 0.0f };
+	boolean cells_valid = FALSE;
 	boolean fixed_by_tag;
 	boolean on;
 	int i, k;
@@ -403,6 +467,7 @@ void h3_frame_render(void)
 		/* (the first frame's: the bake's, within the camera fx's range) */
 		frame_state.stops = bake_stops < least ? least : bake_stops > most ? most : bake_stops;
 		frame_state.last_time = frame_seconds();
+		frame_state.history_count = frame_state.history_next = 0;
 		frame_state.atmosphere_setting = -1;
 		frame_state.atmosphere_valid = FALSE;
 		platform_log("h3 frame: on: the light made at %.2f stops, exposure %.2f..%.2f toward %.2f, sky light %.3f (ceiling %.2f stops), atmosphere %s%s, bloom %s, tone curve %s, exposure %s",
@@ -640,7 +705,20 @@ void h3_frame_render(void)
 	frame_last.sky_inscatter = parameters.sky_inscatter;
 	frame_last.exposure = parameters.exposure;
 	memcpy(frame_last.sky_ground, parameters.sky_ground, sizeof(frame_last.sky_ground));
+	cells_valid = FALSE;
+	if (frame_state.meter_360)
+	{
+		for (i = 0; i < H3_FRAME_CELLS_X * H3_FRAME_CELLS_Y; i++)
+			cells[i] = -1.0f;
+		parameters.meter_cells = cells;
+	}
 	halo_h3_frame_pass(&parameters, measured);
+	if (parameters.meter_cells)
+	{
+		cells_valid = cells[0] >= 0.0f;
+		if (cells_valid)
+			meter_360(f, cells, f->sensitivity, measured_360);
+	}
 	/* (round 9: whether the level's scene has been in the frame - the meter read light: a level's first
 	frames are drawn before its scene is, black; the front end waits for it with its interface) */
 	if (frame_scene_generation != halo_map_generation)
@@ -667,7 +745,8 @@ void h3_frame_render(void)
 	more than its maximum change */
 	{
 		double now = frame_seconds();
-		float reading = measured[0] + (measured[1] - measured[0]) * (f->anti_bloom < 0.0f ? 0.0f : f->anti_bloom > 1.0f ? 1.0f : f->anti_bloom);
+		float reading = cells_valid ? measured_360[2] :
+			measured[0] + (measured[1] - measured[0]) * (f->anti_bloom < 0.0f ? 0.0f : f->anti_bloom > 1.0f ? 1.0f : f->anti_bloom);
 		float scene = reading - frame_state.stops;
 		float wanted = frame_state.stops + frame_state.exposure_follow * (f->exposure_target - scene - frame_state.stops);
 		float elapsed = (float)(now - frame_state.last_time);
@@ -685,6 +764,35 @@ void h3_frame_render(void)
 			{
 				float interval = f->exposure_delay > 0.001f ? f->exposure_delay : 1.0f / 30.0f;
 				float updates = elapsed / interval, share, change;
+
+				/* (round 20) the exposure moves toward the MEAN of the last 64 updates' wanted stops, not this
+				frame's: Halo 3 keeps them in a ring of 64 floats beside its camera fx's values (found in Xenia's
+				memory - guest 0xa56fbc70 on Construct, its index before it - moving with the exposure, a frame's
+				wanted stops each, scattered +-0.04 while the exposure held still), and its exposure after a view
+				change follows that ramp (2.1 s) and then the blend: on Valhalla (blend 0.01) 0.89 0.73 0.61 0.42
+				0.28 of the step left 1, 2, 3, 4.5, 6.3 s after, where the blend alone leaves 0.73 0.53 0.39 0.26
+				0.15 and the mean then the blend 0.93 0.75 0.55 0.36 0.21. That the game takes the ring's mean is
+				INFERRED from that. HALO_H3_EXPOSURE_HISTORY=n: n updates (0: this frame's alone) */
+				if (frame_state.history_updates >= 1.0f)
+				{
+					double sum = 0.0;
+					int n, k, used = 0;
+
+					frame_state.history[frame_state.history_next] = wanted;
+					frame_state.history_time[frame_state.history_next] = now;
+					frame_state.history_next = (frame_state.history_next + 1) % H3_FRAME_HISTORY;
+					if (frame_state.history_count < H3_FRAME_HISTORY)
+						frame_state.history_count++;
+					for (n = 0; n < frame_state.history_count; n++)
+					{
+						k = (frame_state.history_next - 1 - n + H3_FRAME_HISTORY) % H3_FRAME_HISTORY;
+						if (n > 0 && now - frame_state.history_time[k] >= frame_state.history_updates * interval)
+							break;
+						sum += frame_state.history[k];
+						used++;
+					}
+					wanted = (float)(sum / used);
+				}
 
 				if (updates > 30.0f)
 					updates = 30.0f;
@@ -705,8 +813,21 @@ void h3_frame_render(void)
 		if (frame_state.log && now - frame_state.log_time >= 1.0)
 		{
 			frame_state.log_time = now;
-			platform_log("h3 frame: exposure %.3f stops (wanted %.3f), meter mean log %.3f, log mean %.3f, scene %.3f", frame_state.stops, wanted,
-				measured[0], measured[1], scene);
+			platform_log("h3 frame: exposure %.3f stops (wanted %.3f), meter mean log %.3f, log mean %.3f, scene %.3f; 360 meter %s: mean log %.3f, log mean %.3f",
+				frame_state.stops, wanted, measured[0], measured[1], scene, cells_valid ? "on" : "off", measured_360[0], measured_360[1]);
+			if (cells_valid && getenv("HALO_H3_METER_LOG"))
+			{
+				int y, x;
+
+				for (y = 0; y < H3_FRAME_CELLS_Y; y++)
+				{
+					char line[H3_FRAME_CELLS_X * 7 + 1];
+
+					for (x = 0; x < H3_FRAME_CELLS_X; x++)
+						snprintf(line + 7 * x, 8, "%7.2f", log2f(0.00001f + cells[y * H3_FRAME_CELLS_X + x]));
+					platform_log("h3 frame:   %s", line);
+				}
+			}
 		}
 	}
 }

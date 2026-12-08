@@ -20658,6 +20658,43 @@ H3_ALIGN static boolean level_gather(struct build *build)
 						f->bloom_colors[c][k] = h3_cache_readf(cache, CFXS_AT(0x80 - 0x10 * c) + 4 + 4 * k);
 #undef CFXS_AT
 				f->valid = TRUE;
+				/* (round 20) Halo 3's auto exposure weight map: its exposure_downsample pixel shader (the disc's
+				microcode) weighs the meter's 18 x 10 grid by this bitmap's texels (weight_sampler) - read here
+				(Y8, rows from the top); every cell 1 when it is not in the map */
+				{
+					long weights = h3_cache_find_tag(cache, 'bitm', "shaders\\default_bitmaps\\bitmaps\\auto_exposure_weight");
+					unsigned char *pixels = NULL;
+					unsigned long w = 0, h = 0;
+					int x, y;
+
+					f->meter_weights_read = FALSE;
+					for (y = 0; y < H3_FRAME_CELLS_Y; y++)
+						for (x = 0; x < H3_FRAME_CELLS_X; x++)
+							f->meter_weights[y][x] = 1.0f;
+					if (weights != NONE)
+						h3_bitmap_image_read_rgba(cache, weights, 0, &pixels, &w, &h);
+					if (pixels && w == H3_FRAME_CELLS_X && h == H3_FRAME_CELLS_Y)
+					{
+						for (y = 0; y < H3_FRAME_CELLS_Y; y++)
+							for (x = 0; x < H3_FRAME_CELLS_X; x++)
+								f->meter_weights[y][x] = pixels[4 * (y * w + x)] / 255.0f;
+						f->meter_weights_read = TRUE;
+					}
+					if (getenv("HALO_H3_FRAME_LOG") || getenv("HALO_H3_DEBUG"))
+					{
+						platform_log("h3 level: auto exposure weights %s (%lux%lu)", f->meter_weights_read ? "read" : "not read, all 1", w, h);
+						for (y = 0; f->meter_weights_read && y < H3_FRAME_CELLS_Y; y++)
+						{
+							char line[H3_FRAME_CELLS_X * 4 + 1];
+
+							for (x = 0; x < H3_FRAME_CELLS_X; x++)
+								snprintf(line + 4 * x, 5, "%4d", pixels[4 * (y * w + x)]);
+							platform_log("h3 level:   %s", line);
+						}
+					}
+					if (pixels)
+						h3_bitmap_free(pixels);
+				}
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 				/* (ODST: its VISR, from the map's vision mode tag - vmdx, the ODST
 				kit's layout: on-foot radius 0x04, five classes 0x38 apart from

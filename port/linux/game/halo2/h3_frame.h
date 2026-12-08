@@ -56,7 +56,13 @@ struct halo_h3_frame_parameters
 	/* (round 16: the most exposed light a sky pixel is shown at - the frame's one range, what a level surface
 	can be shown at; 0 none) */
 	float sky_most;
+	/* (round 20: Halo 3's own meter - its exposure_downsample's grid. Not NULL: the pass also writes here the frame's
+	intensity (as the meter's, before the bloom) averaged over each of H3_FRAME_CELLS_X x H3_FRAME_CELLS_Y equal
+	cells, rows from the top; h3_frame.c weighs and logs them) */
+	float *meter_cells;
 };
+#define H3_FRAME_CELLS_X 18
+#define H3_FRAME_CELLS_Y 10
 
 /* the pass; measured: the frame's weighted mean log2 intensity and log2 of
 its mean intensity, as shown (at parameters->exposure), before its bloom */
@@ -105,6 +111,10 @@ struct h3_frame_level
 	float exposure_delay;
 	int exposure_flags;
 	float sensitivity, anti_bloom;
+	/* (round 20) Halo 3's auto exposure weight map (shaders\default_bitmaps\bitmaps\auto_exposure_weight, 18 x 10,
+	rows from the top, 0..1); meter_weights_read FALSE: not read (every cell 1) */
+	int meter_weights_read;
+	float meter_weights[H3_FRAME_CELLS_Y][H3_FRAME_CELLS_X];
 	float bloom_point, bloom_inherent, bloom_intensity;
 	float bloom_colors[3][3];       /* small, medium, large */
 	/* (round 16) its self-illumination exposure: the preferred stops (0xC8) and how much of the exposure's
