@@ -944,6 +944,17 @@ static void play_update(long unit)
 			out_wanted = play_thread_waits(t, 150) && wait_mentions_vehicle((unsigned long)h3s.steps[t->pc].a, 0) &&
 				evaluate((unsigned long)h3s.steps[t->pc].a, &value, 0) && value == 0.0f &&
 				play_wait_vehicle((unsigned long)h3s.steps[t->pc].a, play_wanted_seat, sizeof(play_wanted_seat), 0) == NONE;
+			/* (HALO_H3_PLAY_SEAT_LOG: why a vehicle wait does or does not want him out) */
+			if (getenv("HALO_H3_PLAY_SEAT_LOG") && h3s.clock % 300 == 0 && t->running && t->pc >= 0 && t->pc < h3s.step_count &&
+				h3s.steps[t->pc].kind == _step_wait && wait_mentions_vehicle((unsigned long)h3s.steps[t->pc].a, 0))
+			{
+				float v = -1.0f;
+				boolean known = evaluate((unsigned long)h3s.steps[t->pc].a, &v, 0);
+
+				run_event("vehicle", "seat log: %s waits %d (since %ld, counts %d), known %d value %.0f, names a vehicle %d -> out %d", t->name,
+					(int)play_thread_waits(t, 150), t->waiting_since, (int)run_thread_counts(t), (int)known, v,
+					(int)(play_wait_vehicle((unsigned long)h3s.steps[t->pc].a, play_wanted_seat, sizeof(play_wanted_seat), 0) != NONE), (int)out_wanted);
+			}
 		}
 		if (out_wanted && h3s.clock % 90 == 45)
 		{

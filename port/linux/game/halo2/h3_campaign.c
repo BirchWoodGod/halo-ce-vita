@@ -1273,6 +1273,8 @@ or value" class, counted by the first unknown thing in each ("h3 wait
 audit: ..") */
 static char const *unknown_name(unsigned long datum, int depth);
 static boolean evaluate(unsigned long datum, float *value, int depth);
+struct h3s_script;
+static boolean run_thread_counts(struct h3s_script const *t);
 struct wait_audit_entry { char name[48]; long count; char example[40]; };
 
 static void wait_audit_walk(unsigned long datum, char const *script, int depth, long *waits, long *unknown,
@@ -1338,6 +1340,9 @@ static void wait_audit(void)
 		(door) - is left out: its waits are known only as it is called) */
 		if (!root || h3s.scripts[i].parameter_count > 0)
 			continue;
+		/* (the encounters' own threads, as the harnesses count them: not music, dialogue, nav points, housekeeping) */
+		if (!run_thread_counts(&h3s.scripts[i]))
+			continue;
 		if (expression_is_group(root))
 		{
 			group_function(root, &body);
@@ -1355,7 +1360,7 @@ static void wait_audit(void)
 			list[k] = list[k - 1];
 		list[k] = t;
 	}
-	platform_log("h3 wait audit: %s: %ld sleep_until (counted twice where a script's root is its body), %ld with something not known here, %ld kinds",
+	platform_log("h3 wait audit: %s: %ld sleep_until in the encounters' threads (music, dialogue, nav points, housekeeping left out; a script's root counted twice where it is its body), %ld with something not known here, %ld kinds",
 		h3s.map, waits, unknown, count);
 	for (i = 0; i < count; i++)
 	{
