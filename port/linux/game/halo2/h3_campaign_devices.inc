@@ -65,6 +65,10 @@ struct h3d_machine
 	char tag[48];
 };
 
+/* a door's opening: its position, or one less it when the placement's device flags say Position Reversed (bit 3 -
+020's hangar_a_left/right_door: initially open, reversed: shut at 1) */
+#define DEVICE_OPENING(m) (((m)->device_flags & 8) ? 1.0f - (m)->position : (m)->position)
+
 static struct
 {
 	boolean on, log;
@@ -318,7 +322,7 @@ static void devices_bind(void)
 			/* (a moved door is found by its place less its lift) */
 			dx = object->object.position.x - m->place[0];
 			dy = object->object.position.y - m->place[1];
-			dz = object->object.position.z - m->place[2] - (m->moves && m->moved_ever ? m->lift * m->position : 0.0f);
+			dz = object->object.position.z - m->place[2] - (m->moves && m->moved_ever ? m->lift * DEVICE_OPENING(m) : 0.0f);
 			if (m->type == 1 && m->path && m->moved_ever)
 			{
 				real_point3d moved;
@@ -585,13 +589,13 @@ static void devices_update(void)
 		}
 		if (m->object == NONE || !object_try_and_get(m->object))
 			continue;
-		if (m->moves && (m->position != before || !m->moved_ever) && (m->position > 0.0f || m->moved_ever))
+		if (m->moves && (m->position != before || !m->moved_ever) && (DEVICE_OPENING(m) > 0.0f || m->moved_ever))
 		{
 			real_point3d at;
 			real_vector3d forward, up;
 			struct object_datum *object = object_get(m->object);
 
-			at.x = m->place[0], at.y = m->place[1], at.z = m->place[2] + m->lift * m->position;
+			at.x = m->place[0], at.y = m->place[1], at.z = m->place[2] + m->lift * DEVICE_OPENING(m);
 			forward = object->object.forward;
 			up = object->object.up;
 			object_set_position(m->object, &at, &forward, &up);
