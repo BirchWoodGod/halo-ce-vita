@@ -86,6 +86,10 @@ float halo_h3_screen_quad_depth = -1.0f;
 
 static struct h3_frame_level frame_level;
 
+/* (round 18) a camera fx that does not auto-adjust (the main menu's, its range 0..3) is shown this far under its
+range's top - measured against Xenia's frames of the menu: h3_frame_render */
+#define H3_MENU_EXPOSURE_UNDER_TOP 1.1f
+
 static struct
 {
 	boolean read;
@@ -426,8 +430,14 @@ void h3_frame_render(void)
 		lobby's kind of range (the menu's 3; not globals\default's -6..6, lifted 1.2 as before). How the 360 gets
 		there is not read from the tag: this build's own meter would stop at 0.24 stops on the same frame
 		(HALO_H3_FRAME_AUTO_ALWAYS=1). HALO_H3_FIXED_EXPOSURE_LIFT=stops over the tag's: tests) */
+		/* (round 18: against Xenia running the owner's disc - six of its main menu frames, the camera read out of its
+		memory and ours held there (HALO_H3_MENU_TRACK_AT) - the scene at the range's top (3 stops) was 1.30 stops over
+		the 360's, its three channels alike, and at 1.5 stops 0.45 under: 1.9 over the tag's 0 meets it (+0.03; the
+		lobbies' +1.1..+1.4 were the same excess). The direct captures rounds 10-11 matched hold the same sky as Xenia's
+		within a quarter stop (MobyGames' 24 34 64, Xenia's 20 29 57). H3_MENU_EXPOSURE_UNDER_TOP below the top) */
 		frame_state.stops = f->exposure_stops + (getenv("HALO_H3_FIXED_EXPOSURE_LIFT") ? setting_float("HALO_H3_FIXED_EXPOSURE_LIFT", 1.2f) :
-			f->exposure_maximum > f->exposure_stops && f->exposure_maximum <= 4.0f ? f->exposure_maximum - f->exposure_stops : 1.2f);
+			f->exposure_maximum > f->exposure_stops && f->exposure_maximum <= 4.0f ?
+				f->exposure_maximum - f->exposure_stops - H3_MENU_EXPOSURE_UNDER_TOP : 1.2f);
 	}
 	else if (!frame_state.automatic)
 		frame_state.stops = bake_stops;

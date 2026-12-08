@@ -5313,7 +5313,8 @@ static void track_update(unsigned long now, boolean restart)
 		if (track == NONE)
 			return;
 		started = now;
-		platform_log("h3 menu: camera track %d (%d frames)", (int)track + 1, (int)h3m_path.tracks[track].frames);
+		platform_log("h3 menu: camera track %d (%d frames), %ld ms after the menu was shown", (int)track + 1, (int)h3m_path.tracks[track].frames,
+			h3m.shown_at ? (long)(now - h3m.shown_at) : -1L);
 	}
 	t = &h3m_path.tracks[track];
 	frame_real = (float)(now - started) * 0.03f * speed;
