@@ -124,6 +124,7 @@ own response to that material.
 #include "objects/scenery.h"
 #include "models/model_animation_definitions.h"
 #include "objects/object_definitions.h"
+#include "models/model_definitions.h"
 #include "physics/collisions.h"
 #include "physics/physics.h"
 #include "tag_files/tag_groups.h"
@@ -234,6 +235,15 @@ struct h3e_kind
 	real_vector3d marker_forward[H3E_MAXIMUM_MARKERS];
 	char creation_name[96], explosion_name[96];
 	long creation_tag, explosion_tag;
+	/* (round 22) the deployable cover's shield, its model's (hlmt 0x88 new damage info, MCC's 0xA4 each):
+	the body's and the shield's most vitality (45 and 200), the shield's stun (5 s) and recharge time
+	(0.1 s), its depleted and recharging effects (fx\shield_collapse, fx\shield_recharge: h3_effects.inc
+	makes them, "h3\<name>"); its render model's "shield" region and its "inactive" / "active"
+	permutations (as the made model has them, by name: NONE where not) */
+	float cover_body, cover_shield, cover_stun, cover_recharge;
+	char cover_depleted_name[96], cover_recharging_name[96];
+	long cover_depleted_tag, cover_recharging_tag;
+	short cover_region, cover_inactive, cover_active;
 };
 
 struct h3e_pickup
@@ -259,6 +269,11 @@ struct h3e_deployed
 	long effects[H3E_MAXIMUM_EFFECTS];   /* (its effects' indices, NONE) */
 	short animation;                 /* (round 15: what its model plays - h3e_animate's H3E_ANIMATION_*) */
 	long rest_tick;                  /* (round 16: when it came to rest - the bubble's dome grows from then) */
+	/* (round 22, the deployable cover) its shield down (depleted, its collapse played), the shield's
+	vitality last tick and the tick it last took damage (its stun counts from it) */
+	boolean cover_set, cover_down;
+	float cover_last_shield;
+	long cover_hit_tick;
 };
 
 static struct
@@ -277,6 +292,8 @@ static struct
 	short bubbles;                   /* (deployed bubble shields alive) */
 	long base_damage_tag;            /* a loaded damage effect an explosion borrows */
 } h3e;
+
+static void h3e_cover_regions(struct h3e_kind *kind);
 
 /* ---------- private code: settings, bytes */
 
@@ -588,6 +605,28 @@ static void h3e_effects_read(struct h3_cache *cache, struct h3_cache_tag const *
 		}
 	}
 	h3e_markers_read(cache, h3_cache_reference(cache, d->address + H3E_EQIP_MODEL), kind);
+	/* (round 22: its model's new damage info - the deployable cover's shield) */
+	{
+		struct h3_cache_tag model;
+		unsigned long info;
+
+		kind->cover_body = kind->cover_shield = kind->cover_stun = kind->cover_recharge = 0.0f;
+		kind->cover_depleted_name[0] = kind->cover_recharging_name[0] = 0;
+		if (h3_cache_tag_get(cache, h3_cache_reference(cache, d->address + H3E_EQIP_MODEL), &model) && model.address &&
+			h3_cache_block(cache, model.address + 0x88, 0xA4, &count, &info) && count > 0)
+		{
+			char const *name;
+
+			kind->cover_body = h3_cache_readf(cache, info + 0xC);
+			kind->cover_shield = h3_cache_readf(cache, info + 0x20);
+			kind->cover_stun = h3_cache_readf(cache, info + 0x2C);
+			kind->cover_recharge = h3_cache_readf(cache, info + 0x30);
+			if (h3_cache_read32(cache, info + 0x48) == 'effe' && (name = h3_cache_tag_name(cache, h3_cache_reference(cache, info + 0x48))) != NULL)
+				snprintf(kind->cover_depleted_name, sizeof(kind->cover_depleted_name), "h3\\%s", name);
+			if (h3_cache_read32(cache, info + 0x58) == 'effe' && (name = h3_cache_tag_name(cache, h3_cache_reference(cache, info + 0x58))) != NULL)
+				snprintf(kind->cover_recharging_name, sizeof(kind->cover_recharging_name), "h3\\%s", name);
+		}
+	}
 	if (h3_cache_read32(cache, d->address + 0x70) == 'effe' && h3_cache_tag_name(cache, h3_cache_reference(cache, d->address + 0x70)))
 		snprintf(kind->creation_name, sizeof(kind->creation_name), "h3\\%s", h3_cache_tag_name(cache, h3_cache_reference(cache, d->address + 0x70)));
 	if (h3_cache_block(cache, d->address + H3E_EQIP_MINE, 0x30, &count, &elements) && count > 0 && h3_cache_read32(cache, elements) == 'effe' &&
@@ -835,6 +874,15 @@ static void h3e_resolve(void)
 			}
 			kind->creation_tag = kind->creation_name[0] ? tag_loaded('effe', kind->creation_name) : NONE;
 			kind->explosion_tag = kind->explosion_name[0] ? tag_loaded('effe', kind->explosion_name) : NONE;
+			/* (round 22: the cover's shield's effects, and its model's shield region by name) */
+			kind->cover_depleted_tag = kind->cover_depleted_name[0] ? tag_loaded('effe', kind->cover_depleted_name) : NONE;
+			kind->cover_recharging_tag = kind->cover_recharging_name[0] ? tag_loaded('effe', kind->cover_recharging_name) : NONE;
+			h3e_cover_regions(kind);
+			if (kind->cover_shield > 0.0f)
+				platform_log("h3 equipment: %s: a shield of %.0f (body %.0f), stunned %.1f s, recharged in %.1f s; collapse %s, recharge %s; "
+					"its shield region %d (inactive %d, active %d)", kind->name, kind->cover_shield, kind->cover_body, kind->cover_stun,
+					kind->cover_recharge, kind->cover_depleted_tag != NONE ? "made" : "not made", kind->cover_recharging_tag != NONE ? "made" : "not made",
+					(int)kind->cover_region, (int)kind->cover_inactive, (int)kind->cover_active);
 			if (kind->effect_count || kind->creation_name[0] || kind->explosion_name[0])
 				platform_log("h3 equipment: %s: %d of its %d effects made%s%s", kind->name, found, (int)kind->effect_count,
 					kind->creation_tag != NONE ? ", its creation effect" : "", kind->explosion_tag != NONE ? ", its explosion's" : "");
@@ -945,6 +993,82 @@ static void h3e_explode(struct h3e_damage const *damage, real_point3d const *at,
 	}
 	area_of_effect_cause_damage(&data, ignore_object_index);
 	*definition = saved;
+}
+
+/* (round 22, the tests' "@equip hurt") so many points of damage on an object, as a shot's would land on it
+(the level's borrowed damage effect, its damage set for the call) */
+static void h3e_hurt(long object_index, float points)
+{
+	struct damage_effect_definition *definition, saved;
+	struct damage_data data;
+	struct object_datum *object = object_try_and_get(object_index);
+
+	if (!object || h3e.base_damage_tag == NONE)
+		return;
+	definition = damage_effect_definition_get(h3e.base_damage_tag);
+	saved = *definition;
+	definition->damage.damage_minimum = points;
+	definition->damage.damage_lower_bound = points;
+	definition->damage.damage_upper_bound = points;
+	definition->damage.instantaneous_acceleration = 0.0f;
+	{
+		int m;
+
+		for (m = 0; m < (int)NUMBEROF(definition->damage.material_modifiers); m++)
+			definition->damage.material_modifiers[m] = 1.0f;
+	}
+	damage_data_new(&data, h3e.base_damage_tag);
+	data.origin = data.epicenter = object->object.position;
+	data.location = object->object.location;
+	data.scale = 1.0f;
+	data.multiplier = 1.0f;
+	object_cause_damage(&data, object_index, NONE, NONE, NONE, NULL);
+	if (h3e_log())
+		platform_log("h3 equipment: hurt %08lx (%s): coll %ld, damage flags %x, definition flags %x, category %d, modifier %.2f, shield %.3f body %.3f",
+			(unsigned long)object_index, tag_get_name(object->definition_index),
+			(long)object_definition_get(object->definition_index)->object.collision_model.index, (unsigned)object->object.damage_flags,
+			(unsigned)definition->damage.flags, (int)definition->damage.category, definition->damage.material_modifiers[0],
+			object->object.shield_vitality, object->object.body_vitality);
+	*definition = saved;
+}
+
+/* (round 22) the deployable cover's shield region and its permutations in the made model, by name
+("shield": "inactive", "active"); NONE where it has none */
+static void h3e_cover_regions(struct h3e_kind *kind)
+{
+	long model_tag;
+	struct model *model;
+	short r, p;
+
+	kind->cover_region = kind->cover_inactive = kind->cover_active = NONE;
+	if (kind->cover_shield <= 0.0f || kind->made_tag[1] == NONE)
+		return;
+	model_tag = object_definition_get(kind->made_tag[1])->object.model.index;
+	if (model_tag == NONE || !(model = model_definition_get(model_tag)))
+		return;
+	for (r = 0; r < model->regions.count && r < MAXIMUM_REGIONS_PER_OBJECT; r++)
+	{
+		struct model_region *region = TAG_BLOCK_GET_ELEMENT(&model->regions, r, struct model_region);
+
+		if (h3e_log())
+		{
+			for (p = 0; p < region->permutations.count; p++)
+				platform_log("h3 equipment: %s: made model region %d '%s' permutation %d '%s'", kind->name, (int)r, region->name, (int)p,
+					TAG_BLOCK_GET_ELEMENT(&region->permutations, p, struct model_region_permutation)->name);
+		}
+		if (strcmp(region->name, "shield"))
+			continue;
+		kind->cover_region = r;
+		for (p = 0; p < region->permutations.count; p++)
+		{
+			struct model_region_permutation *permutation = TAG_BLOCK_GET_ELEMENT(&region->permutations, p, struct model_region_permutation);
+
+			if (!strcmp(permutation->name, "inactive"))
+				kind->cover_inactive = p;
+			else if (!strcmp(permutation->name, "active"))
+				kind->cover_active = p;
+		}
+	}
 }
 
 /* an effect of its own played on it at its render model's markers (the
@@ -1609,6 +1733,97 @@ static void h3e_effects(struct h3e_deployed *d, struct object_datum *object)
 	}
 }
 
+/* (round 22) the deployable cover's shield, as Halo 3's model has it (hlmt new damage info): the object takes
+damage as the engine's own objects do - its body's and its shield's most vitality set on it as it appears
+(the made collision model has none) -, the shield first. Depleted, its "shield" region shows its
+"inactive" permutation and the shield's depleted effect (fx\shield_collapse) plays at the cover's markers;
+not hit for the stun time (5 s), it comes back over its recharge time (0.1 s) - "active" again, the
+recharging effect played. The body gone (45 points past the shield), the cover is gone with the collapse.
+While it flies the shield is inactive; it rises as it comes to rest. Its collision is the whole model's
+either way (the made collision model has no region for the shield alone). HALO_H3_COVER_SHIELD=0: as
+before (the shield always drawn, nothing taken) */
+static void h3e_cover_permutation(struct h3e_deployed const *d, short permutation)
+{
+	struct h3e_kind const *kind = &h3e.kinds[d->kind];
+	short count;
+	byte *permutations;
+
+	if (kind->cover_region == NONE || permutation == NONE || !object_try_and_get(d->object_index))
+		return;
+	permutations = object_get_region_permutations(d->object_index, &count);
+	if (kind->cover_region < count)
+		permutations[kind->cover_region] = (byte)permutation;
+}
+
+static boolean h3e_cover_update(struct h3e_deployed *d, struct object_datum *object)
+{
+	struct h3e_kind const *kind = &h3e.kinds[d->kind];
+	long now = game_time_get();
+
+	if (kind->cover_shield <= 0.0f || h3e_setting_off("HALO_H3_COVER_SHIELD"))
+		return TRUE;
+	if (!d->cover_set)
+	{
+		d->cover_set = TRUE;
+		object->object.maximum_body_vitality = kind->cover_body > 0.0f ? kind->cover_body : 1.0f;
+		object->object.maximum_shield_vitality = kind->cover_shield;
+		object->object.body_vitality = 1.0f;
+		object->object.shield_vitality = 1.0f;
+		SET_FLAG(object->object.damage_flags, _object_cannot_take_damage_bit, FALSE);
+		d->cover_last_shield = 1.0f;
+		d->cover_down = TRUE;
+		h3e_cover_permutation(d, kind->cover_inactive);
+	}
+	if (!d->resting)
+		return TRUE;
+	/* (its body gone: the collapse, and gone) */
+	if (object->object.body_vitality <= 0.0f)
+	{
+		if (kind->cover_depleted_tag != NONE && !d->cover_down)
+			h3e_effect_play(d, kind->cover_depleted_tag);
+		platform_log("h3 equipment: %s destroyed at tick %ld (%.1f s)", kind->name, now, h3e_seconds(d));
+		h3e_deployed_delete(d);
+		return FALSE;
+	}
+	if (object->object.shield_vitality < d->cover_last_shield - 0.0001f)
+		d->cover_hit_tick = now;
+	/* (risen as it comes to rest, or recharged after its stun) */
+	if (d->cover_down && !d->effects_stopped)
+	{
+		boolean first = !d->cover_hit_tick && object->object.shield_vitality >= 1.0f;
+
+		if (!first && now - d->cover_hit_tick >= (long)(kind->cover_stun * TICKS_PER_SECOND))
+		{
+			object->object.shield_vitality = MIN(1.0f, object->object.shield_vitality +
+				(kind->cover_recharge > 0.0f ? 1.0f / (kind->cover_recharge * TICKS_PER_SECOND) : 1.0f));
+		}
+		if (object->object.shield_vitality >= 1.0f)
+		{
+			d->cover_down = FALSE;
+			h3e_cover_permutation(d, kind->cover_active);
+			if (!first)
+			{
+				h3e_effect_play(d, kind->cover_recharging_tag);
+				platform_log("h3 equipment: %s's shield back at tick %ld", kind->name, now);
+			}
+		}
+	}
+	else if (!d->cover_down && object->object.shield_vitality <= 0.0f)
+	{
+		d->cover_down = TRUE;
+		h3e_cover_permutation(d, kind->cover_inactive);
+		h3e_effect_play(d, kind->cover_depleted_tag);
+		platform_log("h3 equipment: %s's shield down at tick %ld (%.1f s)", kind->name, now, h3e_seconds(d));
+	}
+	else if (!d->cover_down && d->cover_hit_tick && now - d->cover_hit_tick >= (long)(kind->cover_stun * TICKS_PER_SECOND))
+	{
+		object->object.shield_vitality = MIN(1.0f, object->object.shield_vitality +
+			(kind->cover_recharge > 0.0f ? 1.0f / (kind->cover_recharge * TICKS_PER_SECOND) : 1.0f));
+	}
+	d->cover_last_shield = object->object.shield_vitality;
+	return TRUE;
+}
+
 static void h3e_deployed_update(void)
 {
 	int i;
@@ -1637,6 +1852,9 @@ static void h3e_deployed_update(void)
 		h3e_effects(d, object);
 		if (d->kind == NONE)
 			continue;
+		/* (round 22: the deployable cover's shield) */
+		if (!h3e_cover_update(d, object))
+			continue;
 		/* its explosion at the self destruct time; gone when its duration is up */
 		if (!d->effects_stopped && kind->self_destruct > 0.0f && seconds >= kind->self_destruct)
 		{
@@ -1645,6 +1863,13 @@ static void h3e_deployed_update(void)
 			and - round 16 - its dome's collapse, h3_level.c's, where its model has one) */
 			if (!kind->explosion.valid)
 			{
+				/* (round 22: the cover's shield collapses at its end, its depleted effect) */
+				if (kind->cover_shield > 0.0f && !d->cover_down && !h3e_setting_off("HALO_H3_COVER_SHIELD"))
+				{
+					d->cover_down = TRUE;
+					h3e_cover_permutation(d, kind->cover_inactive);
+					h3e_effect_play(d, kind->cover_depleted_tag);
+				}
 				h3e_end_effect(d, object);
 				if (d->animation != H3E_ANIMATION_NONE && h3e_animation_start(d, "any:collapse"))
 					d->animation = H3E_ANIMATION_COLLAPSE;
@@ -2013,6 +2238,28 @@ boolean h3_equipment_test_command(
 		sscanf(command, "@equip throw %*s %f", &speed);
 		if (!p || p->unit_index == NONE || !h3_grenades_test_throw(p->unit_index, name, speed))
 			platform_log("test command: equip throw: no %s thrown", name);
+	}
+	/* (round 22) "@equip hurt <points>": an explosion of that much damage (1 unit's reach) just in front of
+	the object deployed last - the tests' way to wear down the deployable cover's shield */
+	else if (sscanf(command, "@equip hurt %63s", name) == 1)
+	{
+		int i, last = -1;
+
+		for (i = 0; i < H3E_MAXIMUM_DEPLOYED; i++)
+		{
+			if (h3e.deployed[i].kind != NONE && object_try_and_get(h3e.deployed[i].object_index) &&
+				(last < 0 || h3e.deployed[i].born_tick > h3e.deployed[last].born_tick))
+				last = i;
+		}
+		if (last >= 0)
+		{
+			struct object_datum *object = object_get(h3e.deployed[last].object_index);
+
+			h3e_hurt(h3e.deployed[last].object_index, (float)atof(name));
+			platform_log("test command: equip hurt: %s points at %s: shield %.3f of %.0f, body %.3f of %.0f", name,
+				h3e.kinds[h3e.deployed[last].kind].name, object->object.shield_vitality, object->object.maximum_shield_vitality,
+				object->object.body_vitality, object->object.maximum_body_vitality);
+		}
 	}
 	/* "@equip setoff": every deployed mine set off (once armed) as if someone moved by it */
 	else if (!strcmp(command, "@equip setoff"))
