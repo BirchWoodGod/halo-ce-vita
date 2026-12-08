@@ -928,8 +928,26 @@ static void play_update(long unit)
 		boolean wanted = FALSE;
 		long i;
 
+		boolean out_wanted = FALSE;
+
 		for (i = 0; i < h3s.script_count && !wanted; i++)
 			wanted = play_thread_waits(&h3s.scripts[i], 0) && wait_mentions_vehicle((unsigned long)h3s.steps[h3s.scripts[i].pc].a, 0);
+		/* (a wait on him in a vehicle that still does not hold while he sits in one, 5 s on - 040's intro: (not
+		(any_players_in_vehicle)) -: the script wants him out) */
+		for (i = 0; i < h3s.script_count && !out_wanted; i++)
+		{
+			struct h3s_script const *t = &h3s.scripts[i];
+			float value;
+
+			out_wanted = play_thread_waits(t, 150) && wait_mentions_vehicle((unsigned long)h3s.steps[t->pc].a, 0) &&
+				evaluate((unsigned long)h3s.steps[t->pc].a, &value, 0) && value == 0.0f &&
+				play_wait_vehicle((unsigned long)h3s.steps[t->pc].a, play_wanted_seat, sizeof(play_wanted_seat), 0) == NONE;
+		}
+		if (out_wanted && h3s.clock % 90 == 45)
+		{
+			unit_scripting_exit_vehicle(unit);
+			run_event("vehicle", "the player got out of the vehicle (a script waits for him out of it)");
+		}
 		/* (a driver drives on to the goal; out for a switch, or when the vehicle makes no headway for 20 s, or a
 		passenger's ride goes nowhere near it) */
 		boolean driver = FALSE;

@@ -682,12 +682,28 @@ static struct
 	real_point3d centre;
 } h3dt;
 
+static boolean h3dt_with_level;
+
 static char const *devices_tour_ray(struct h3d_machine const *m, real_point3d const *from_side, real_vector3d const *across, float height,
 	long ignore, char *out, size_t size)
 {
 	struct collision_result collision;
 	real_point3d from = *from_side;
 	real_vector3d to = *across;
+
+	if (h3dt_with_level)
+	{
+		from.z += height;
+		if (!collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
+			FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &from, &to, ignore, &collision))
+			snprintf(out, size, "clear");
+		else if (collision.type == _collision_result_object)
+			snprintf(out, size, "%s at %.1f", collision.object_index == m->object ? "the machine" : object_try_and_get(collision.object_index) ?
+				tag_get_name(object_get(collision.object_index)->definition_index) : "an object", collision.t * 5.0f);
+		else
+			snprintf(out, size, "the structure at %.1f", collision.t * 5.0f);
+		return out;
+	}
 
 	from.z += height;
 	/* (objects alone - the machine, or another in the doorway: the structure about a door is its frame) */
@@ -745,6 +761,9 @@ static void devices_tour(void)
 	if (!h3dt.on)
 	{
 		if (!getenv("HALO_H3_DEVICE_TOUR") || !atoi(getenv("HALO_H3_DEVICE_TOUR")))
+			return;
+		/* (once the level's machines are found: 10 s in) */
+		if (h3s.clock < 300 || !h3d.bound)
 			return;
 		h3dt.on = 1;
 		h3dt.machine = -1;
@@ -856,6 +875,15 @@ static void devices_tour(void)
 		devices_tour_ray(m, &side, &across, 0.3f, unit, knee, sizeof(knee));
 		devices_tour_ray(m, &side, &across, 0.6f, unit, chest, sizeof(chest));
 		platform_log("h3 devices: tour shot: %ld-%s-after", h3dt.machine, m->name >= 0 && m->name < h3s.object_count ? h3s.objects[m->name].name : m->tag);
+		{
+			char level[96];
+
+			h3dt_with_level = TRUE;
+			devices_tour_ray(m, &side, &across, 0.45f, unit, level, sizeof(level));
+			h3dt_with_level = FALSE;
+			platform_log("h3 devices: tour: %s: through it after, the level as well: %s", m->name >= 0 && m->name < h3s.object_count ?
+				h3s.objects[m->name].name : "(no name)", level);
+		}
 		platform_log("h3 devices: tour: %s (%s, %s, radius %.1f, flags %lx/%lx) at %.1f %.1f %.1f, lift %.1f: before (closed) %s; after (position %.2f) knee %s, chest %s",
 			m->name >= 0 && m->name < h3s.object_count ? h3s.objects[m->name].name : "(no name)", m->tag, m->type ? "platform" : "door", m->radius,
 			m->device_flags, m->machine_flags, m->place[0], m->place[1], m->place[2], m->lift, h3dt.before, m->position, knee, chest);
