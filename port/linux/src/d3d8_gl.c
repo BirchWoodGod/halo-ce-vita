@@ -9494,13 +9494,20 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"uniform vec2 display;\n"           /* the encode's power, the bloom intensity */
 		"uniform int debug;\n"
 		"uniform vec4 screen_effect, screen_filter, screen_floor;\n"   /* (a screen effect: on, desaturation, the screen's power or 0, -; filter; floor) */
+		"uniform float bloom_alpha;\n"
 		"out vec4 color;\n"
 		"void main()\n"
 		"{\n"
 		"	vec3 c = texelFetch(light, ivec2(gl_FragCoord.xy), 0).rgb;\n"
 		"	vec3 bloom = colors[0].rgb * texture(small, texcoord).rgb + colors[1].rgb * texture(medium, texcoord).rgb + colors[2].rgb * texture(large, texcoord).rgb;\n"
 		"	bloom *= display.y;\n"
-		"	if (debug == 2) c = bloom; else if (debug == 0 || debug == 3) c += bloom;\n"
+		/* (round 21, bloom_alpha > 0: the 360's final_composite takes frame x bloom.a + bloom, and on the main menu its
+		bloom texture is the quarter-size source blurred once (kernel_5, scale 1) - its alpha the blurred intensity of the
+		frame's light in the 360's units (this pass's / tone.x), its colour the bloom curve's, no size colours, no
+		intensity. h3_frame.c says where this is read from) */
+		"	float frame_share = 1.0;\n"
+		"	if (bloom_alpha > 0.0) { vec4 s = texture(small, texcoord); bloom = s.rgb; frame_share = s.a / tone.x; }\n"
+		"	if (debug == 2) c = bloom; else if (debug == 0 || debug == 3) c = c * frame_share + bloom;\n"
 		"	if (debug == 0 || debug == 2 || debug == 3)\n"
 		"	{\n"
 		/* (a screen effect, in the order of the 360's own final_composite pixel shader - its
@@ -9511,10 +9518,14 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		tone curve with the gamma a power per channel, and needed a gain) */
 		"		if (screen_effect.x > 0.0)\n"
 		"		{\n"
-		"			c = mix(c, vec3(dot(c, vec3(0.299, 0.587, 0.114))), screen_effect.y);\n"
-		"			c = c * screen_filter.rgb - screen_floor.rgb;\n"
+		/* (round 21: screen_effect.w > 0 the 360's weights, Rec. 709's, as its c229..c231 hold them; the gamma taken
+		of the mean in the 360's units - its frame is this pass's light / tone.x (1.4938), its floor in them too) */
+		"			vec3 weights = screen_effect.w > 0.0 ? vec3(0.2126, 0.7152, 0.0722) : vec3(0.299, 0.587, 0.114);\n"
+		"			c = mix(c, vec3(dot(c, weights)), screen_effect.y);\n"
+		"			c = c * screen_filter.rgb - screen_floor.rgb * (screen_effect.w > 0.0 ? tone.x : 1.0);\n"
 		"			float l = dot(c, vec3(0.333));\n"
-		"			if (screen_filter.a > 0.0 && l > 0.000001) c *= pow(l, screen_filter.a) / l;\n"
+		"			float u = screen_effect.w > 0.0 ? tone.x : 1.0;\n"
+		"			if (screen_filter.a > 0.0 && l > 0.000001) c *= pow(l / u, screen_filter.a) / (l / u);\n"
 		"		}\n"
 		"		c = min(max(c, vec3(0.0)), tone.xxx);\n"
 		"		c = ((c * tone.w + tone.z) * c + tone.y) * c;\n"
@@ -9524,7 +9535,9 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		/* (screen_effect.z > 0: the screen under a screen effect - the picture's light to that power, then
 		encoded; h3_frame.c says where the power is from) */
 		"		if (screen_effect.x > 0.0 && screen_effect.z > 0.0) c = pow(c, vec3(screen_effect.z));\n"
-		"		if (display.x < 0.0) c = min(min(c * 4.01176, c * 2.00588 + 0.12451), min(c * 1.00294 + 0.24951, c * 0.501471 + 0.500245));\n"
+		/* (display.x < -1.5: BT.709's encode, round 21 - h3_frame.c) */
+		"		if (display.x < -1.5) c = mix(4.5 * c, 1.099 * pow(c, vec3(0.45)) - 0.099, step(vec3(0.018), c));\n"
+		"		else if (display.x < 0.0) c = min(min(c * 4.01176, c * 2.00588 + 0.12451), min(c * 1.00294 + 0.24951, c * 0.501471 + 0.500245));\n"
 		"		else if (display.x > 0.0) c = pow(c, vec3(display.x));\n"
 		"		else c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));\n"
 		/* (screen_floor.a: the player's brightness setting, a power of the encoded picture; 0 none) */
@@ -9894,6 +9907,7 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	glUniform4fv(glGetUniformLocation(program, "screen_filter"), 1, parameters->screen_filter);
 	glUniform4fv(glGetUniformLocation(program, "screen_floor"), 1, parameters->screen_floor);
 	glUniform1i(glGetUniformLocation(program, "debug"), parameters->debug);
+	glUniform1f(glGetUniformLocation(program, "bloom_alpha"), parameters->bloom_alpha);
 	glDrawArrays(GL_TRIANGLES, 0, 3);
 
 	for (i = 0; i < 4; i++)

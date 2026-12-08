@@ -60,6 +60,8 @@ struct halo_h3_frame_parameters
 	intensity (as the meter's, before the bloom) averaged over each of H3_FRAME_CELLS_X x H3_FRAME_CELLS_Y equal
 	cells, rows from the top; h3_frame.c weighs and logs them) */
 	float *meter_cells;
+	/* (round 21: > 0 the composite takes frame x bloom.a + bloom with the main menu's one-blur bloom - d3d8_gl.c) */
+	float bloom_alpha;
 };
 #define H3_FRAME_CELLS_X 18
 #define H3_FRAME_CELLS_Y 10

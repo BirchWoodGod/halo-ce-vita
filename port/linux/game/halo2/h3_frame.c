@@ -500,9 +500,15 @@ void h3_frame_render(void)
 		the 360's, its three channels alike, and at 1.5 stops 0.45 under: 1.9 over the tag's 0 meets it (+0.03; the
 		lobbies' +1.1..+1.4 were the same excess). The direct captures rounds 10-11 matched hold the same sky as Xenia's
 		within a quarter stop (MobyGames' 24 34 64, Xenia's 20 29 57). H3_MENU_EXPOSURE_UNDER_TOP below the top) */
+		/* (round 21: read from the 360 through Xenia - the menu's g_exposure.x is 0.669 = 2^0 / 1.4938, its camera fx's
+		own 0 stops (exposure flags 0x10: no auto-adjust): the 360 shows the menu at the tag's stops. The 1.9 stops of
+		rounds 10-20 (H3_MENU_EXPOSURE_UNDER_TOP under the range's top) and the screen's power of 1.3 were stand-ins that
+		stood in for the menu's own composite, read this round: its bloom alpha (frame x bloom.a), its effect's matrix and
+		gamma, its encode, its sky's self-illumination share and the atmosphere's sun - see below and h3_level.c.
+		HALO_H3_FIXED_EXPOSURE_LIFT=stops over the tag's: tests; HALO_H3_MENU_STOPS_R20=1: round 20's) */
 		frame_state.stops = f->exposure_stops + (getenv("HALO_H3_FIXED_EXPOSURE_LIFT") ? setting_float("HALO_H3_FIXED_EXPOSURE_LIFT", 1.2f) :
-			f->exposure_maximum > f->exposure_stops && f->exposure_maximum <= 4.0f ?
-				f->exposure_maximum - f->exposure_stops - H3_MENU_EXPOSURE_UNDER_TOP : 1.2f);
+			setting_on("HALO_H3_MENU_STOPS_R20", FALSE) && f->exposure_maximum > f->exposure_stops && f->exposure_maximum <= 4.0f ?
+				f->exposure_maximum - f->exposure_stops - H3_MENU_EXPOSURE_UNDER_TOP : 0.0f);
 	}
 	else if (!frame_state.automatic)
 		frame_state.stops = bake_stops;
@@ -552,8 +558,12 @@ void h3_frame_render(void)
 		the menu's own exposure with no gain: the main menu's sky 22 33 63 against MobyGames' 24 34 64, the
 		lobby's 32 45 84 against Halopedia's 31 44 79 (round 11's sim.py, on round 10's stills). The other way
 		round - round 8's 1.1 - they are 13 20 42 and 21 31 60. HALO_H3_SCREEN_EFFECT_GAMMA=power: tests) */
+		/* (round 21: the 360's own constant, read through Xenia from the main menu's final_composite pass: c232.x = 0.9
+		for the menu's sefc (gamma reduce 0.1, enhance 0) - 1 + enhance - reduce, not round 11's (1 + enhance) / (1 + reduce),
+		1/1.1. HALO_H3_SCREEN_EFFECT_GAMMA_R20=1: round 11's) */
 		parameters.screen_filter[3] = getenv("HALO_H3_SCREEN_EFFECT_GAMMA") ? setting_float("HALO_H3_SCREEN_EFFECT_GAMMA", 1.0f) :
-			(1.0f + frame_screen_effect[2]) / (1.0f + frame_screen_effect[1]);
+			setting_on("HALO_H3_SCREEN_EFFECT_GAMMA_R20", FALSE) ? (1.0f + frame_screen_effect[2]) / (1.0f + frame_screen_effect[1]) :
+			1.0f + frame_screen_effect[2] - frame_screen_effect[1];
 		/* (round 11, the screen's power under a screen effect: MEASURED from the two direct 360 captures, not
 		read from the game. Decoded as a screen shows them, both hold the scene's colour in ONE ratio at every
 		brightness - MobyGames' main menu 1 : 1.83 : 6.0, Halopedia's custom games lobby 1 : 1.85 : 5.7 - and
@@ -565,8 +575,14 @@ void h3_frame_render(void)
 		as sRGB. What on the 360 makes the power (its screen's ramp over the four-line encode?) is not known.
 		The two YouTube thumbnails hold the filter's ratio to the power 2.2 and are several times brighter,
 		interface and all: another rendition, not matched. HALO_H3_SCREEN_POWER=p (0: round 10's encode)) */
-		parameters.screen_effect[2] = setting_float("HALO_H3_SCREEN_POWER", 1.3f);
-		parameters.screen_effect[3] = 0.0f;
+		/* (round 21: the power is gone. The 360's final_composite desaturates by Rec. 709's weights (0.2126 0.7152 0.0722
+		in its c229..c231, the filter times them) where this build took 0.299 0.587 0.114, and its gamma is 0.9 (above);
+		what the power 1.3 stood for - the menu's colours, decoded by sRGB, hold the filter's ratio to that power - is the
+		front end's encode, BT.709's curve (below, display_power -2). HALO_H3_SCREEN_POWER=1.3 with HALO_H3_MENU_BT709=0:
+		round 20's) */
+		parameters.screen_effect[2] = setting_float("HALO_H3_SCREEN_POWER", 0.0f);
+		/* (round 21: the desaturation's weights: 1 Rec. 709's, as the 360's matrix; 0 round 20's 0.299 0.587 0.114) */
+		parameters.screen_effect[3] = setting_on("HALO_H3_SCREEN_709", TRUE) ? 1.0f : 0.0f;
 	}
 	/* (the player's SCREEN BRIGHTNESS, five steps about normal: the encoded picture to a power -
 	1.3, 1.15, none, 0.87, 0.77. The 360 changes its display's gamma by the setting (its
@@ -693,9 +709,23 @@ void h3_frame_render(void)
 	{
 		int piecewise = (int)setting_float("HALO_H3_DISPLAY_360", 1.0f);
 
-		if (frame_state.display_power == 0.0f && (piecewise == 2 || (piecewise == 1 && parameters.screen_effect[0] > 0.0f && parameters.screen_effect[2] <= 0.0f)))
+		if (frame_state.display_power == 0.0f && parameters.display_power == 0.0f && (piecewise == 2 || (piecewise == 1 && parameters.screen_effect[0] > 0.0f && parameters.screen_effect[2] <= 0.0f)))
 			parameters.display_power = -1.0f;
 	}
+	/* (round 21: the main menu's picture as the 360 composes it, read from Xenia's command buffers on the menu: its bloom
+	chain there is the quarter-size source (downsample_4x4_block_bloom, then the pass that takes the larger of it and the
+	8-bit frame's: its colour the bloom curve's, its ALPHA the intensity) blurred once by kernel_5 at scale 1, and
+	final_composite takes frame x bloom.a + bloom. On a level the chain ends in "add", whose alpha is the small sizes'
+	(bloom_add_alpha1 writes 1): frame x 1 + bloom, as this pass did. HALO_H3_MENU_BLOOM_ALPHA=0: the level's way) */
+	parameters.bloom_alpha = h3_menu_scene() && frame_state.bloom && setting_on("HALO_H3_MENU_BLOOM_ALPHA", TRUE) ? 1.0f : 0.0f;
+	/* (round 21: the main menu's picture encoded by BT.709's curve: its colours, decoded as a PC screen does, hold the ui
+	effect's filter ratio (0.246 0.391 of blue) under BT.709's decode (0.258 0.397) where sRGB's gives 0.17 0.30 - what
+	rounds 11-20 made with the power 1.3 before sRGB. Xenia is told the display is BT.709 (kernel_display_gamma_type 2).
+	The levels' frames do not show it (their light against Xenia's is sRGB's: BT.709 would put every matched view 0.7
+	stop under) - where the 360 encodes the front end's picture differently is not traced. HALO_H3_MENU_BT709=0: sRGB) */
+	if (h3_menu_scene() && parameters.screen_effect[0] > 0.0f && parameters.screen_effect[2] <= 0.0f && frame_state.display_power == 0.0f &&
+		setting_on("HALO_H3_MENU_BT709", TRUE))
+		parameters.display_power = -2.0f;
 	parameters.meter_center = frame_state.meter_center;
 	parameters.debug = frame_state.debug;
 	memcpy(parameters.visr, visr_on, sizeof(parameters.visr));

@@ -6654,12 +6654,38 @@ H3_ALIGN static void atmosphere_setting_read(struct h3_cache *cache, unsigned lo
 	snprintf(a->name, sizeof(a->name), "%s", h3_cache_string(cache, h3_cache_read32(cache, at + 4)));
 	/* (heading from x toward y, pitch up: Last Resort's 175 and 40 are its
 	lightprobe's dominant light, measured) */
-	a->sun[0] = cosf(pitch) * cosf(heading);
-	a->sun[1] = cosf(pitch) * sinf(heading);
-	a->sun[2] = sinf(pitch);
+	/* (round 21: as the 360 hands them to its shaders - read from Xenia's command buffers, the atmosphere's vertex
+	constants c232..c239 on the main menu, Epitaph and Guardian: c233 the sun's direction, c234 its light over the sum of
+	the betas, c235/c236 the betas / ln 2 with 1 + g and the sea level, c237 the rayleigh theta prefix, c238 the mie's x
+	(1 - g^2) - two things this build read otherwise: the pitch is the sun's angle from the ZENITH (c233.z = cos pitch:
+	0.961 for the menu's 16, 0.574 for Epitaph's 55, 0.559 for Guardian's 56), and the colour is made of unit luminance
+	before the intensity (c234 x (beta m + beta p) / colour / intensity = 2.73, 1.25, 1.66 = 1 / dot(colour, 0.2126
+	0.7152 0.0722) of each: 8.20 x 3, 5.02 x 4, 1.57 x 0.95). The vertex shader that reads them (the level templates':
+	cosine of the angle between the sun and the direction TO the eye, phase (1 + g + 2g cos)^-1.5) is this build's
+	formula. HALO_H3_ATMOSPHERE_R20=1: round 20's reading) */
+	static int r20 = -1;
+	float luminance;
+
+	if (r20 < 0)
+		r20 = getenv("HALO_H3_ATMOSPHERE_R20") && atoi(getenv("HALO_H3_ATMOSPHERE_R20"));
+	luminance = 0.2126f * h3_cache_readf(cache, at + 0x10) + 0.7152f * h3_cache_readf(cache, at + 0x14) + 0.0722f * h3_cache_readf(cache, at + 0x18);
+	if (r20 || luminance <= 0.0f)
+		luminance = 1.0f;
+	if (r20)
+	{
+		a->sun[0] = cosf(pitch) * cosf(heading);
+		a->sun[1] = cosf(pitch) * sinf(heading);
+		a->sun[2] = sinf(pitch);
+	}
+	else
+	{
+		a->sun[0] = sinf(pitch) * cosf(heading);
+		a->sun[1] = sinf(pitch) * sinf(heading);
+		a->sun[2] = cosf(pitch);
+	}
 	for (k = 0; k < 3; k++)
 	{
-		a->sun_intensity[k] = h3_cache_readf(cache, at + 0x10 + 4 * k) * intensity;
+		a->sun_intensity[k] = h3_cache_readf(cache, at + 0x10 + 4 * k) / luminance * intensity;
 		a->rayleigh[k] = h3_cache_readf(cache, at + 0x44 + 4 * k);
 		a->mie[k] = h3_cache_readf(cache, at + 0x50 + 4 * k);
 		a->rayleigh_theta[k] = h3_cache_readf(cache, at + 0x5C + 4 * k);
@@ -7362,7 +7388,21 @@ H3_ALIGN static float menu_self_illum_of(struct build const *build)
 {
 	if (!build->menu_level || !h3_frame_enabled())
 		return 1.0f;
-	return env_float("HALO_H3_MENU_SELF_ILLUM", build->self_illum_scale > 0.0f && build->self_illum_scale <= 1.0f ? build->self_illum_scale : 0.3f);
+	/* (round 21: 0xD8 is not a scale - round 16 read it as the share of the exposure's change that self-illumination
+	follows (0xC8 its preferred stops): self-illuminated light is shown at preferred + share x (stops - preferred), i.e.
+	2^(that - stops) of the frame's exposure. The menu's exposure is now its tag's 0 stops (h3_frame.c), its preferred 0:
+	the sky at 1, where 0.3 took it 1.7 stops under. HALO_H3_MENU_SELF_ILLUM_R20=1: round 20's 0.3) */
+	if (getenv("HALO_H3_MENU_SELF_ILLUM_R20") && atoi(getenv("HALO_H3_MENU_SELF_ILLUM_R20")))
+		return env_float("HALO_H3_MENU_SELF_ILLUM", build->self_illum_scale > 0.0f && build->self_illum_scale <= 1.0f ? build->self_illum_scale : 0.3f);
+	{
+		struct h3_frame_level const *f = h3_frame_level();
+		float stops = f->exposure_stops, own;
+
+		if (!f->self_illum_read)
+			return env_float("HALO_H3_MENU_SELF_ILLUM", 1.0f);
+		own = f->self_illum_preferred + f->self_illum_change * (stops - f->self_illum_preferred);
+		return env_float("HALO_H3_MENU_SELF_ILLUM", exp2f(own - stops));
+	}
 }
 
 /* (the exposure the frame pass is told the sky's maps are made at) */
