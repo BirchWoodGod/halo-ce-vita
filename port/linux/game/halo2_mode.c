@@ -26,6 +26,8 @@ Offline and split screen only for now, as Stubbs mode is.
 #include "bungie_net/network/transport.h"
 #include "networking/network_client_manager.h"
 #include "network_rules.h"
+#include "math/real_math.h"
+#include <math.h>
 
 #include <stdarg.h>
 #include <stdlib.h>
@@ -990,9 +992,56 @@ int halo2_mode_lighting_overbright(void)
 #endif
 }
 
+#ifdef HALO_HALO2
+/* (a test's, for views matched with an xemu capture of the retail Xbox game:
+HALO_H2_VIEW="tick:x:y:z:yaw:pitch[:fov]" - from that game tick on, each
+pass, the camera held at x y z (the eye, as the Xbox's camera block holds
+it; work/emulators/tools/xemumem.py cam) facing yaw/pitch degrees, fov
+degrees across the 4:3 frame (default 64.08: the Xbox's projection, its
+tangent 0.6258 at rest - this engine's fov lines up with it as it is);
+the HUD and the first-person weapon go with the scripted camera. Halo 2
+mode only, main menu scene and levels alike) */
+static void halo2_mode_view_hold(void)
+{
+	static int parsed;
+	static long tick;
+	static float x, y, z, yaw, pitch, fov = 64.08f;
+	extern boolean game_in_progress(void);
+	extern long game_time_get(void);
+	void director_script_camera(boolean scripted);
+	void scripted_camera_set_camera_point_absolute(real_point3d const *position, real_vector3d const *forward,
+		real_vector3d const *up, real field_of_view, word transition_time);
+	real_point3d at;
+	real_vector3d forward, up;
+	float a, p;
+	static long said = -1;
+
+	if (!parsed)
+	{
+		char const *view = getenv("HALO_H2_VIEW");
+
+		parsed = view && sscanf(view, "%ld:%f:%f:%f:%f:%f:%f", &tick, &x, &y, &z, &yaw, &pitch, &fov) >= 6 ? 1 : -1;
+	}
+	if (parsed < 0 || halo2_mode_game() != 2 || !game_in_progress() || game_time_get() < tick)
+		return;
+	a = yaw * 0.01745329f, p = pitch * 0.01745329f;
+	at.x = x, at.y = y, at.z = z;
+	forward.i = cosf(a) * cosf(p), forward.j = sinf(a) * cosf(p), forward.k = sinf(p);
+	up.i = -cosf(a) * sinf(p), up.j = -sinf(a) * sinf(p), up.k = cosf(p);
+	if (said != tick)
+	{
+		said = tick;
+		platform_log("h2 view: camera at %.3f %.3f %.3f yaw %.2f pitch %.2f fov %.1f from tick %ld", x, y, z, yaw, pitch, fov, tick);
+	}
+	director_script_camera(TRUE);
+	scripted_camera_set_camera_point_absolute(&at, &forward, &up, fov * 0.01745329f, 0);
+}
+#endif
+
 void halo2_mode_menu_update(void)
 {
 #ifdef HALO_HALO2
+	halo2_mode_view_hold();
 #if defined(HALO_H2_DECOMP)
 	/* (test builds: HALO_H2_DECOMP_ORACLE, the decompilation's oracle,
 	halo2/h2d_oracle.c; once, at the first frame) */
