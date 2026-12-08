@@ -2710,7 +2710,7 @@ static boolean line_update(void)
 		if (strcmp(line, TR.last))
 		{
 			snprintf(TR.last, sizeof(TR.last), "%s", line);
-			platform_log("range: trace\t%ld\t%s\t%s", t, TR.name, line);
+			platform_log("range: trace\t%ld\t%ld\t%s\t%s", now, t, TR.name, line);
 		}
 		return TRUE;
 	}
