@@ -425,6 +425,7 @@ struct bitmap
 	boolean premultiplied;       /* its colour made times its alpha (light x alpha: the drawn colour x its square root), drawn added */
 	float material_tint[3];      /* its albedo color times its diffuse coefficient (linear light) */
 	float material_add;          /* (h3/env) linear light added to its texels: its environment map's share, as the light */
+	float material_add_colour[3]; /* (round 24) the add's channels over its mean (1 1 1: grey, as before round 24) */
 	boolean add_by_alpha;        /* (h3/env) the add times the texel's alpha (a specular mask from the base's alpha) */
 	unsigned char *kept;         /* (mode 2) its RGBA at its made size */
 	float mean[4];               /* its texels' mean colour and lightness (made ones) */
@@ -693,6 +694,10 @@ struct build
 	(sky_dome_coordinates): rgb and whether drawn, four reals a texel) */
 	float *sky_dome_image;
 	float sky_dome_albedo[3];    /* (the sky dome's render method's albedo colour: what the atmosphere's extinction shows of space) */
+	/* (round 24) the sky model's vertices' mean distance from the view point by elevation (H3_SKY_RADIUS_BINS bins of 5
+	degrees from -30): where the frame pass puts a sky pixel for its atmosphere (sky_pixel_haze) */
+	double sky_radius_sum[H3_SKY_RADIUS_BINS];
+	long sky_radius_count[H3_SKY_RADIUS_BINS];
 	float *instance_probes;      /* (the objects' light) each instance placed as an object: its position, then its per-vertex lighting's mean (15 floats) */
 	long instance_probe_count;
 	float exposure_range[3];     /* the level's camera fx (cfxs): exposure stops, least and most, and its target (log2) */
@@ -1837,6 +1842,10 @@ static float character_colours[2][3];
 static boolean character_colours_set;
 static float bitmap_add_wanted;
 static boolean bitmap_add_by_alpha;
+/* (round 24) the share's colour - its channels over their mean - as material_env_share last made it; and the one
+bitmap_tint_set took for the bitmap asked for next */
+static float material_share_colour[3] = { 1.0f, 1.0f, 1.0f };
+static float bitmap_add_colour[3] = { 1.0f, 1.0f, 1.0f };
 
 /* (round 8: the main menu's lobby characters lit per pixel - their armour's bump maps, Halo 3's
 material model's highlight, the player's three colours by the change colour map - by a pass of
@@ -1867,6 +1876,7 @@ H3_ALIGN static void bitmap_tint_set(float const *tint, float add)
 	bitmap_tint_key = 0;
 	bitmap_add_wanted = 0.0f;
 	bitmap_add_by_alpha = add < 0.0f;
+	bitmap_add_colour[0] = bitmap_add_colour[1] = bitmap_add_colour[2] = 1.0f;
 	if (add < 0.0f)
 		add = -add;
 	if (tint)
@@ -1886,7 +1896,12 @@ H3_ALIGN static void bitmap_tint_set(float const *tint, float add)
 			bitmap_tint_key = key | 0x80000000UL;
 		/* (in steps of a thousandth: the same add, the same bitmap) */
 		if (add > 0.0f)
+		{
 			bitmap_add_wanted = (float)(int)(add * 1000.0f + 0.5f) / 1000.0f;
+			/* (round 24: in steps of a hundredth, as the path names it) */
+			for (k = 0; k < 3; k++)
+				bitmap_add_colour[k] = (float)(int)(material_share_colour[k] * 100.0f + 0.5f) / 100.0f;
+		}
 	}
 }
 
@@ -1917,7 +1932,8 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 		if (build->bitmaps[i].h3_tag == tag && build->bitmaps[i].mode == mode &&
 			build->bitmaps[i].tint_key == ((mode == 0 || mode == 3) ? bitmap_tint_key : 0) &&
 			build->bitmaps[i].material_add == ((mode == 0 || mode == 3) && bitmap_tint_key ? bitmap_add_wanted : 0.0f) &&
-			build->bitmaps[i].add_by_alpha == ((mode == 0 || mode == 3) && bitmap_tint_key && bitmap_add_wanted > 0.0f && bitmap_add_by_alpha))
+			build->bitmaps[i].add_by_alpha == ((mode == 0 || mode == 3) && bitmap_tint_key && bitmap_add_wanted > 0.0f && bitmap_add_by_alpha) &&
+			(build->bitmaps[i].material_add <= 0.0f || !memcmp(build->bitmaps[i].material_add_colour, bitmap_add_colour, sizeof(bitmap_add_colour))))
 		{
 			return i;
 		}
@@ -2012,9 +2028,9 @@ H3_ALIGN static long bitmap_for_mode(struct build *build, long tag, short mode)
 		}
 		/* (tests: HALO_H3_BITMAP_LOG=part-of-a-path - the 360 bitmap's pages and the top level's place) */
 		if (getenv("HALO_H3_BITMAP_LOG") && strstr(h3_cache_tag_name(cache, tag), getenv("HALO_H3_BITMAP_LOG")))
-			platform_log("h3 level: bitmap %s: %lux%lu format 0x%x levels %ld flags %02x, %s, tiled %lu; pages %ld (%lu at %lu) %ld (%lu at %lu), "
+			platform_log("h3 level: bitmap %s: %lux%lu format 0x%x levels %ld flags %02x curve %d, %s, tiled %lu; pages %ld (%lu at %lu) %ld (%lu at %lu), "
 				"read from %ld at %lu, resource words %08lx %08lx %08lx %08lx %08lx %08lx", h3_cache_tag_name(cache, tag), top_w, top_h, (unsigned)format,
-				levels, (unsigned long)image[9], stored_linear ? "linear" : "tiled", tiled, (long)r.page[0], (unsigned long)r.size[0],
+				levels, (unsigned long)image[9], (int)image[0x15], stored_linear ? "linear" : "tiled", tiled, (long)r.page[0], (unsigned long)r.size[0],
 				(unsigned long)r.offset[0], (long)r.page[1], (unsigned long)r.size[1], (unsigned long)r.offset[1], (long)page, (unsigned long)offset,
 				h3_resource_read32(&r, 0), h3_resource_read32(&r, 4), h3_resource_read32(&r, 8), h3_resource_read32(&r, 0xC),
 				h3_resource_read32(&r, 0x10), h3_resource_read32(&r, 0x14));
@@ -2154,6 +2170,7 @@ planned:
 		memcpy(b->material_tint, bitmap_tint_wanted, sizeof(b->material_tint));
 		b->material_add = bitmap_add_wanted;
 		b->add_by_alpha = bitmap_add_wanted > 0.0f && bitmap_add_by_alpha;
+		memcpy(b->material_add_colour, bitmap_add_colour, sizeof(b->material_add_colour));
 	}
 	b->curve = image[0x15];
 	b->scale_source = NONE;
@@ -2171,6 +2188,12 @@ planned:
 		{
 			length = strlen(b->path);
 			snprintf(b->path + length, sizeof(b->path) - length, " env %03d%s", (int)(b->material_add * 1000.0f + 0.5f), b->add_by_alpha ? "a" : "");
+			if (b->material_add_colour[0] != 1.0f || b->material_add_colour[1] != 1.0f || b->material_add_colour[2] != 1.0f)
+			{
+				length = strlen(b->path);
+				snprintf(b->path + length, sizeof(b->path) - length, " c%03d%03d%03d", (int)(b->material_add_colour[0] * 100.0f + 0.5f),
+					(int)(b->material_add_colour[1] * 100.0f + 0.5f), (int)(b->material_add_colour[2] * 100.0f + 0.5f));
+			}
 		}
 	}
 
@@ -4434,11 +4457,12 @@ its specular_tint). The lightprobe about the mirror direction is taken as the li
 round 11's dynamic environment maps): the share is folded into the base map as light, by the specular mask, as
 material_env_share does. Not on the main menu (its single lobe phong has its own, above). Before: none - Epitaph's
 Forerunner panels (1 x 0.3 x 0.8) drew their diffuse half alone. HALO_H3_AREA_SPECULAR: its scale (0: none) */
-H3_ALIGN static float material_area_share(struct build *build, unsigned long postprocess, long template_tag)
+H3_ALIGN static float material_area_share(struct build *build, unsigned long postprocess, long template_tag, float rgb[3])
 {
 	float scale = env_float("HALO_H3_AREA_SPECULAR", 1.0f), coefficient[4], area[4], tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, share;
-	int model = template_option(build, template_tag, 4);
+	int model = template_option(build, template_tag, 4), k;
 
+	rgb[0] = rgb[1] = rgb[2] = 0.0f;
 	if (scale <= 0.0f || build->menu_level || (model != 1 && model != 2) ||
 		!shader_constant(build, postprocess, template_tag, "specular_coefficient", coefficient) ||
 		!shader_constant(build, postprocess, template_tag, "area_specular_contribution", area))
@@ -4447,6 +4471,8 @@ H3_ALIGN static float material_area_share(struct build *build, unsigned long pos
 	}
 	shader_constant(build, postprocess, template_tag, model == 2 ? "normal_specular_tint" : "specular_tint", tint);
 	share = scale * coefficient[0] * area[0] * (tint[0] + tint[1] + tint[2]) / 3.0f;
+	for (k = 0; k < 3; k++)
+		rgb[k] = scale * coefficient[0] * area[0] * (tint[k] < 0.0f ? 0.0f : tint[k]);
 	return share < 0.0f ? 0.0f : share > 1.0f ? 1.0f : share;
 }
 
@@ -4478,7 +4504,16 @@ H3_ALIGN static float material_env_share(struct build *build, unsigned long post
 	its Forerunner lines are its specular mask (the base's alpha) under its own sky cube, and with its diffuse half
 	alone it was a flat sea. Other levels' single lobe phong materials are left as they were: not looked at.
 	HALO_H3_MENU_ARK_ENV=0: as before) */
-	float area_share = material_area_share(build, postprocess, template_tag);
+	float area_rgb[3], env_rgb[3] = { 0.0f, 0.0f, 0.0f }, area_share = material_area_share(build, postprocess, template_tag, area_rgb);
+	/* (round 24: the share's colour kept - Halo 3 tints its area and environment specular by the material's
+	specular tint and env_tint_color, channel by channel (the 360's lighting pass on The Pit's yellow bullet panels,
+	cyberdyne_bulletpanels_a, reads normal_specular_tint 0.38 0.39 0.055 and env_tint 0.38 0.39 0.055 as colours:
+	ibwalk, round 24). Folded as their mean, a grey, they made the panels' yellow (albedo colour 0.69 0.62 0.04)
+	pale: blue 0.25 of green where the 360 has 0.04. HALO_H3_ENV_SHARE_GREY=1: grey, as before) */
+	boolean coloured = !build->menu_level && env_float("HALO_H3_ENV_SHARE_GREY", 0.0f) == 0.0f;
+	int c;
+
+	material_share_colour[0] = material_share_colour[1] = material_share_colour[2] = 1.0f;
 
 	/* (tests, HALO_H3_ENV_LOG=2: every real constant of every opaque material (its postprocess's address names it)) */
 	if (getenv("HALO_H3_ENV_LOG") && atoi(getenv("HALO_H3_ENV_LOG")) == 2)
@@ -4503,6 +4538,9 @@ H3_ALIGN static float material_env_share(struct build *build, unsigned long post
 		!shader_constant(build, postprocess, template_tag, "specular_coefficient", coefficient) ||
 		!shader_constant(build, postprocess, template_tag, "environment_map_specular_contribution", contribution))
 	{
+		if (coloured && area_share > 0.0f)
+			for (c = 0; c < 3; c++)
+				material_share_colour[c] = 3.0f * area_rgb[c] / (area_rgb[0] + area_rgb[1] + area_rgb[2] > 0.0f ? area_rgb[0] + area_rgb[1] + area_rgb[2] : 1.0f);
 		return template_option(build, template_tag, 3) == 1 ? -area_share : area_share;
 	}
 	shader_constant(build, postprocess, template_tag, "env_tint_color", tint);
@@ -4531,8 +4569,16 @@ H3_ALIGN static float material_env_share(struct build *build, unsigned long post
 			mean += face[k] + (grazing[k] - face[k]) * toward;
 		mean /= 3.0f;
 		for (k = 0; k < 3; k++)
+		{
+			float blend = face[k] + (grazing[k] - face[k]) * toward;
+
+			env_rgb[k] = scale * coefficient[0] * contribution[0] * tint[k] * (blend < 0.0f ? 0.0f : blend);
 			tint[k] *= mean < 0.0f ? 0.0f : mean;
+		}
 	}
+	else
+		for (c = 0; c < 3; c++)
+			env_rgb[c] = scale * coefficient[0] * contribution[0] * tint[c];
 	share = scale * coefficient[0] * contribution[0] * (tint[0] + tint[1] + tint[2]) / 3.0f;
 	share = share < 0.0f ? 0.0f : share > 1.0f ? 1.0f : share;
 	if (getenv("HALO_H3_ENV_LOG"))
@@ -4573,9 +4619,17 @@ H3_ALIGN static float material_env_share(struct build *build, unsigned long post
 			material_env_reflection[0] = coefficient[0] * contribution[0] * env_float("HALO_H3_ENV_REFLECTION", 0.0f);
 			memcpy(material_env_reflection + 1, tint, 3 * sizeof(float));
 			share = 0.0f;
+			env_rgb[0] = env_rgb[1] = env_rgb[2] = 0.0f;
 		}
 	}
 	share = share + area_share > 1.0f ? 1.0f : share + area_share;
+	if (coloured && share > 0.0f)
+	{
+		float sum = env_rgb[0] + area_rgb[0] + env_rgb[1] + area_rgb[1] + env_rgb[2] + area_rgb[2];
+
+		for (c = 0; c < 3 && sum > 0.0f; c++)
+			material_share_colour[c] = 3.0f * (env_rgb[c] + area_rgb[c]) / sum;
+	}
 	/* (round 12: the Ark's dome's environment map is not the surroundings' light at the surface but its own sky
 	cube (ark_cheap_sky_cubemap, a per-pixel static map): what it gives back is the cube's light toward the
 	horizon - the dome is seen at a grazing angle from the cliff - times the tint and the coefficients, whatever
@@ -6954,6 +7008,40 @@ H3_ALIGN static void atmosphere_scatter(struct atmosphere const *a, float const 
 		inscatter[k] = total > 0.0f ? a->sun_intensity[k] / total *
 			(a->rayleigh_theta[k] * (1.0f + c * c) + a->mie_theta[k] * (1.0f - a->g * a->g) * hg) * (1.0f - extinction[k]) : 0.0f;
 	}
+}
+
+/* (round 24) the sky's atmosphere a pixel, as Halo 3 works it a vertex. Halo 3's sky vertex shader (the 360's, read with
+ibwalk on Epitaph: static_per_vertex's, vs c232..c238) scatters between the camera (c7) and each sky vertex at its own
+place - the sky object at the origin at its own size, 18.7 thousand units across on Epitaph - so a layer's haze follows
+its direction: the horizon band toward the sun takes the sun's Mie glow (inscatter 0.6..0.9 at 0 stops), away from it
+0.08. This engine bakes a sky map's haze into its texels, and a map wraps round the sky: the band took one mean (inscatter
+0.06) and drew as a dark strip under the dome, whose map is drawn by direction - Epitaph's white arc. Now the sky's maps
+are made without the atmosphere (sky_vertex_scatter: none) and the frame pass scatters each sky pixel along its ray to the
+sky model's mean distance at that elevation (sky_radius). Not on the main menu (its sky is made to the captures).
+HALO_H3_SKY_PIXEL_HAZE=0: baked, as before */
+H3_ALIGN static int sky_radius_bin(float sine)
+{
+	float elevation = asinf(sine < -1.0f ? -1.0f : sine > 1.0f ? 1.0f : sine) * 57.29578f;
+	int bin = (int)floorf((elevation + 30.0f) / 5.0f);
+
+	return bin < 0 ? 0 : bin >= H3_SKY_RADIUS_BINS ? H3_SKY_RADIUS_BINS - 1 : bin;
+}
+
+H3_ALIGN static boolean sky_pixel_haze(struct build const *build)
+{
+	return !build->menu_level && build->atmosphere_sky.on && h3_frame_enabled() && h3_frame_atmosphere_enabled() &&
+		env_float("HALO_H3_SKY_PIXEL_HAZE", 1.0f) != 0.0f;
+}
+
+H3_ALIGN static void sky_vertex_scatter(struct build *build, float const *point, float extinction[3], float inscatter[3])
+{
+	if (sky_pixel_haze(build))
+	{
+		extinction[0] = extinction[1] = extinction[2] = 1.0f;
+		inscatter[0] = inscatter[1] = inscatter[2] = 0.0f;
+		return;
+	}
+	atmosphere_scatter(&build->atmosphere_sky, build->view_point, point, extinction, inscatter);
 }
 
 /* ---------- private code: lightmaps */
@@ -11861,7 +11949,7 @@ H3_ALIGN static boolean bitmap_tables(struct bitmap const *b, unsigned char tabl
 
 			/* (h3/env: the add in linear light, the drawn colour its square root) */
 			if (b->tint_key && b->material_add > 0.0f && !b->add_by_alpha)
-				v = 255.0f * sqrtf((v / 255.0f) * (v / 255.0f) + b->material_add);
+				v = 255.0f * sqrtf((v / 255.0f) * (v / 255.0f) + b->material_add * b->material_add_colour[k]);
 
 			tables[k][i] = (unsigned char)(v > 255.0f ? 255.0f : v + 0.5f);
 		}
@@ -12271,7 +12359,7 @@ H3_ALIGN static unsigned char *bitmap_made(struct bitmap *b, float const *scale_
 						{
 							float v = resized[4 * i + k] / 255.0f;
 
-							v = 255.0f * sqrtf(v * v + add);
+							v = 255.0f * sqrtf(v * v + add * b->material_add_colour[k]);
 							resized[4 * i + k] = (unsigned char)(v > 255.0f ? 255.0f : v + 0.5f);
 						}
 					}
@@ -19654,7 +19742,7 @@ H3_ALIGN static void sky_dome_texel(struct build *build, struct section const *s
 
 		for (k = 0; k < 3; k++)
 			point[k] = w[0] * s->positions[3 * corner[0] + k] + w[1] * s->positions[3 * corner[1] + k] + w[2] * s->positions[3 * corner[2] + k];
-		atmosphere_scatter(&build->atmosphere_sky, build->view_point, point, extinction, inscatter);
+		sky_vertex_scatter(build, point, extinction, inscatter);
 		for (k = 0; k < 3; k++)
 			o[k] = (w[0] * albedo[3 * corner[0] + k] + w[1] * albedo[3 * corner[1] + k] + w[2] * albedo[3 * corner[2] + k]) * extinction[k] +
 				inscatter[k];
@@ -19699,7 +19787,7 @@ H3_ALIGN static boolean sky_dome_draw(struct build *build, struct section *s, lo
 		float extinction[3], inscatter[3];
 		int k;
 
-		atmosphere_scatter(&build->atmosphere_sky, build->view_point, s->positions + 3 * v, extinction, inscatter);
+		sky_vertex_scatter(build, s->positions + 3 * v, extinction, inscatter);
 		for (k = 0; k < 3; k++)
 		{
 			albedo[3 * v + k] = s->colours[3 * v + k] * build->sky_dome_albedo[k];
@@ -19951,6 +20039,15 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 				atmosphere_scatter(&build->atmosphere_sky, build->view_point, s.positions + 3 * v, extinction, inscatter);
 				build->sky_extinction_sum += (extinction[0] + extinction[1] + extinction[2]) / 3.0;
 				build->sky_extinction_count++;
+				{
+					float const *q = s.positions + 3 * v;
+					float d[3] = { q[0] - build->view_point[0], q[1] - build->view_point[1], q[2] - build->view_point[2] };
+					float length = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+					int bin = sky_radius_bin(length > 1e-3f ? d[2] / length : 0.0f);
+
+					build->sky_radius_sum[bin] += length;
+					build->sky_radius_count[bin]++;
+				}
 			}
 		}
 		if (getenv("HALO_H3_DEBUG"))
@@ -20035,7 +20132,17 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 					float extinction[3], inscatter[3];
 					int k;
 
-					atmosphere_scatter(&build->atmosphere_sky, build->view_point, s.positions + 3 * v, extinction, inscatter);
+					sky_vertex_scatter(build, s.positions + 3 * v, extinction, inscatter);
+					/* (tests, HALO_H3_SKY_HAZE_DEBUG=n: every nth hazed sky vertex's place, colour and scattering) */
+					if (getenv("HALO_H3_SKY_HAZE_DEBUG") && t % atoi(getenv("HALO_H3_SKY_HAZE_DEBUG")) == 0)
+					{
+						float const *q = s.positions + 3 * v;
+
+						platform_log("h3 sky haze vertex: %s at %.0f %.0f %.0f (azimuth %.0f elevation %.1f) colour %.3f %.3f %.3f extinction %.3f %.3f %.3f inscatter %.3f %.3f %.3f",
+							hb->path, q[0], q[1], q[2], atan2f(q[1], q[0]) * 57.29578f, atan2f(q[2], sqrtf(q[0] * q[0] + q[1] * q[1])) * 57.29578f,
+							s.colours ? s.colours[3 * v] : -1.0f, s.colours ? s.colours[3 * v + 1] : -1.0f, s.colours ? s.colours[3 * v + 2] : -1.0f,
+							extinction[0], extinction[1], extinction[2], inscatter[0], inscatter[1], inscatter[2]);
+					}
 					/* (a cloud's vertices' colours: what lights it) */
 					if (hb->cloud && s.colours)
 						hb->haze_coloured = TRUE;
@@ -20095,7 +20202,7 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 							float extinction[3], inscatter[3];
 							int k;
 
-							atmosphere_scatter(&build->atmosphere_sky, build->view_point, s.positions + 3 * tri[q], extinction, inscatter);
+							sky_vertex_scatter(build, s.positions + 3 * tri[q], extinction, inscatter);
 							for (k = 0; k < 3; k++)
 							{
 								light[q][k] = extinction[k] * s.colours[3 * tri[q] + k];
@@ -21429,7 +21536,12 @@ H3_ALIGN static boolean level_gather(struct build *build)
 					if (list[k] >= 0 && list[k] < 512 && build->cluster_surfaces[list[k]] + s->index_count / 3 <= CLUSTER_SURFACE_ROOM)
 						more[more_count++] = list[k];
 					else
+					{
 						bucket_full++;
+						if (getenv("HALO_H3_INSTANCE_LOG"))
+							platform_log("h3 level: instance %ld (%ld triangles): cluster %d full (%ld surfaces)", index, s->index_count / 3, (int)list[k],
+								list[k] >= 0 && list[k] < 512 ? build->cluster_surfaces[list[k]] : -1L);
+					}
 				}
 				build->more_clusters = more;
 				build->more_cluster_count = more_count;
@@ -21449,6 +21561,9 @@ H3_ALIGN static boolean level_gather(struct build *build)
 					}
 				}
 			}
+			if (getenv("HALO_H3_INSTANCE_LOG"))
+				platform_log("h3 level: instance %ld (definition %d): lit by %s", index, (int)definition,
+					page == &build->lightprobe ? "the lightprobe atlas (its own coordinates)" : per_vertex_sh ? "its per-vertex light" : "a patch");
 			if (!(page != &build->lightprobe && per_vertex_sh &&
 				geometry_add_per_vertex(build, s, cluster_of_room(build, centre, s->index_count / 3), instance->matrix, per_vertex_sh)))
 			{
@@ -23916,6 +24031,38 @@ H3_ALIGN static boolean part_tags_write_a(struct part_writer const *wr)
 					sky_model = FALSE;
 					make_frame->sky_inscatter = TRUE;
 					platform_log("h3 level: the sky drawn as its atmosphere's haze alone (its model's colours under it): no sky model");
+				}
+				/* (round 24: the sky model's pixels through the sky's atmosphere in the pass - sky_pixel_haze) */
+				else if (sky_pixel_haze(build))
+				{
+					int bin, near;
+
+					make_frame->sky_inscatter = 2;
+					for (bin = 0; bin < H3_SKY_RADIUS_BINS; bin++)
+					{
+						/* (a bin with no vertex takes the nearest one's; none at all: the atmosphere's thickness) */
+						for (near = 0; near < H3_SKY_RADIUS_BINS; near++)
+						{
+							int b = bin - near >= 0 && build->sky_radius_count[bin - near] ? bin - near :
+								bin + near < H3_SKY_RADIUS_BINS && build->sky_radius_count[bin + near] ? bin + near : -1;
+
+							if (b >= 0)
+							{
+								make_frame->sky_radius[bin] = (float)(build->sky_radius_sum[b] / build->sky_radius_count[b]);
+								break;
+							}
+						}
+						if (near == H3_SKY_RADIUS_BINS)
+							make_frame->sky_radius[bin] = build->atmosphere_sky.maximum_thickness;
+					}
+					{
+						char text[256];
+						int length = 0;
+
+						for (bin = 0; bin < H3_SKY_RADIUS_BINS && length < (int)sizeof(text) - 8; bin++)
+							length += snprintf(text + length, sizeof(text) - length, " %.0f", make_frame->sky_radius[bin]);
+						platform_log("h3 level: the sky's atmosphere a pixel in the pass, to the sky model's distance by elevation (5 degree steps from -30):%s", text);
+					}
 				}
 			}
 		}

@@ -9325,6 +9325,7 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"uniform sampler2D before;\n"      /* (the frame before its effects) */
 		"uniform int has_before;\n"
 		"uniform vec4 sky_ground;\n"         /* (the main menu: on, a level plane's height, the inscatter's scale) */
+		"uniform vec4 sky_radius[6];\n"     /* (round 24, mode_sky 2: the sky model's distance by elevation, 5 degree bins from -30) */
 		"out vec4 color;\n"
 		"void scatter(int a, vec3 view, vec3 scene, out vec3 extinction, out vec3 inscatter)\n"
 		"{\n"
@@ -9368,6 +9369,13 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"	{\n"
 		"		if (mode_level != 0)\n"
 		"			scatter(0, eye, eye + ray * view_depth, extinction, inscatter);\n"
+		"	}\n"
+		"	else if (mode_sky == 2)\n"
+		"	{\n"
+		"		vec3 dir = normalize(ray);\n"
+		"		float bin = clamp((degrees(asin(clamp(dir.z, -1.0, 1.0))) + 30.0) / 5.0 - 0.5, 0.0, 22.999);\n"
+		"		int i = int(bin);\n"
+		"		scatter(1, eye, eye + dir * mix(sky_radius[i / 4][i % 4], sky_radius[(i + 1) / 4][(i + 1) % 4], bin - float(i)), extinction, inscatter);\n"
 		"	}\n"
 		"	else if (mode_sky != 0)\n"
 		"	{\n"
@@ -9781,6 +9789,7 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	}
 	glUniform1i(glGetUniformLocation(program, "mode_level"), parameters->level.on);
 	glUniform1i(glGetUniformLocation(program, "mode_sky"), parameters->sky_inscatter);
+	glUniform4fv(glGetUniformLocation(program, "sky_radius"), H3_SKY_RADIUS_BINS / 4, parameters->sky_radius);
 	glUniform4fv(glGetUniformLocation(program, "sky_ground"), 1, sky_ground);
 	glUniform1i(glGetUniformLocation(program, "mode_debug"), parameters->debug);
 	{

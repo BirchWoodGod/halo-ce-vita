@@ -20,6 +20,9 @@ struct halo_h3_frame_atmosphere
 	float sea_level, rayleigh_height, mie_height, g, distance_bias, maximum_thickness;
 };
 
+/* (round 24) the sky model's distance by elevation, for a sky pixel's atmosphere: bins of 5 degrees from -30 to 90 */
+#define H3_SKY_RADIUS_BINS 24
+
 struct halo_h3_frame_parameters
 {
 	int viewport[4];                /* (x, y, width, height in the frame) */
@@ -27,7 +30,9 @@ struct halo_h3_frame_parameters
 	float corner[4][3];             /* the world vector a unit of view depth: the view's left bottom, right bottom, left top, right top */
 	float z_near, z_far;
 	struct halo_h3_frame_atmosphere level, sky;
-	int sky_inscatter;              /* the sky's pixels drawn as the sky setting's inscatter alone (no sky model: Guardian) */
+	int sky_inscatter;              /* the sky's pixels drawn as the sky setting's inscatter alone (no sky model: Guardian); (round 24) 2: the
+	                                   sky's pixels through the sky setting's atmosphere to sky_radius (the model's maps made without it) */
+	float sky_radius[H3_SKY_RADIUS_BINS];
 	float bake_exposure;            /* the exposure the frame's light was made at (the lightmap's) */
 	float sky_bake_exposure;        /* the exposure the sky's pixels were made at */
 	float exposure;                 /* the exposure this frame is shown at */
@@ -104,7 +109,8 @@ struct h3_frame_level
 	struct halo_h3_frame_atmosphere settings[H3_FRAME_SETTINGS];
 	char setting_names[H3_FRAME_SETTINGS][32];
 	signed char cluster_setting[H3_FRAME_CLUSTERS];
-	int sky_inscatter;
+	int sky_inscatter;              /* (as the parameters') */
+	float sky_radius[H3_SKY_RADIUS_BINS];
 	float bake_exposure, sky_bake_exposure;
 	/* (round 5) the brightest broad sky layer's mean light at exposure 1 (0: not known) */
 	float sky_light;

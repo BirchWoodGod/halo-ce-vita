@@ -644,7 +644,8 @@ void h3_frame_render(void)
 	}
 	if (!frame_state.atmosphere)
 		parameters.level.on = FALSE;
-	parameters.sky_inscatter = frame_state.atmosphere && f->sky_inscatter && f->sky.on;
+	parameters.sky_inscatter = frame_state.atmosphere && f->sky.on ? f->sky_inscatter : 0;
+	memcpy(parameters.sky_radius, f->sky_radius, sizeof(parameters.sky_radius));
 	memcpy(parameters.sky_ground, frame_sky_ground, sizeof(parameters.sky_ground));
 	if (!frame_state.atmosphere || !parameters.level.on)
 		parameters.sky_ground[0] = 0.0f;
@@ -680,7 +681,7 @@ void h3_frame_render(void)
 
 		parameters.sky_bake_exposure *= exp2f(frame_state.stops - own);
 	}
-	if (frame_state.sky_white > 0.0f && f->sky_light > 0.0f && !parameters.sky_inscatter)
+	if (frame_state.sky_white > 0.0f && f->sky_light > 0.0f && parameters.sky_inscatter != 1)
 	{
 		float ceiling = frame_state.sky_white / f->sky_light;
 
