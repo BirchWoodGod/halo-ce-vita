@@ -284,7 +284,17 @@ void determinism_check_game_load(
 	determinism_fixed_step_seeds(random_seed);
 #endif
 	if (determinism_active())
+	{
+		void network_game_set_random_seed(long random_seed);
+
 		*random_seed = determinism_globals.seed;
+		/* (and the network game's, which the host took from the clock: the
+		multiplayer bots seed their own numbers from it as they join the
+		game (mpbots.c's bot->random), and a replay's bots otherwise chose
+		otherwise - a recording with bots went its own way from the bots'
+		first random choice, about 5 s in on Guardian) */
+		network_game_set_random_seed((long)determinism_globals.seed);
+	}
 }
 
 /* players_update_before_game: the tick's actions recorded, or the
