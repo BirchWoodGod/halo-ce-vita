@@ -5290,16 +5290,22 @@ static void track_update(unsigned long now, boolean restart)
 			if (order_at >= H3M_TRACKS)
 			{
 				short k;
+				/* (round 18: the 360 plays its first round in order - track 1 from frame 0 as the menu's scene is first
+				drawn, then 2, then 3, on two boots in Xenia (its camera read out of memory every 0.25 s; the second
+				round 2 1 3) -, 15 frames a second; shuffled after. The matchmaking capture's tether wreck is track
+				1's frame ~460, 31 s in) */
+				static boolean first_round_done;
 
 				for (k = 0; k < H3M_TRACKS; k++)
 					order[k] = k;
-				for (k = H3M_TRACKS - 1; k > 0; k--)
+				for (k = first_round_done ? H3M_TRACKS - 1 : 0; k > 0; k--)
 				{
 					short j = (short)(rand() % (k + 1)), swap = order[k];
 
 					order[k] = order[j];
 					order[j] = swap;
 				}
+				first_round_done = TRUE;
 				order_at = 0;
 			}
 			track = order[order_at++];
