@@ -26,10 +26,12 @@ Offline and split screen only for now, as Stubbs mode is.
 #include "bungie_net/network/transport.h"
 #include "networking/network_client_manager.h"
 #include "network_rules.h"
+#ifdef HALO_HALO2
 #include "math/real_math.h"
 #include "game/players.h"
 #include "objects/objects.h"
 #include <math.h>
+#endif
 
 #include <stdarg.h>
 #include <stdlib.h>
