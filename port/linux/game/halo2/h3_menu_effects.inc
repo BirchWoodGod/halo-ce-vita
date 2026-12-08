@@ -25,7 +25,9 @@ they are drawn here by themselves, from the same layouts.
   the root) towards its second location (fx_digging_beam_target, on the node digging_beam_target -
   that node's place is the cruiser's animation's, 030vb_excavation's, read here).
 
-What is read (Assembly's Halo3 plugins as the reference for the layouts; the same offsets as the
+What is read (Assembly's Halo3 plugins as the reference for the layouts; round 17: read by the
+shared Halo 3 effects reader, h3_fx_tags.c - its offsets H3FXT_*, its functions, render method
+options and maps, sprites, emitters and particles; the same offsets as the
 campaign branch's h3_effects.inc reads, where the two overlap):
 - effe: flags 0 (bit 1: events in parallel), locations 0x20 (0xC each: the marker's name), events
   0x2C (0x44 each: skip fraction 0xC, delay 0x10/0x14, duration 0x18/0x1C, parts 0x20 - 0x60 each:
@@ -119,7 +121,6 @@ each marker's place, each bolt and each dig as it starts.
 
 enum
 {
-	FXM_WORDS = 56,
 	FXM_LOCATIONS = 8,
 	FXM_EVENTS = 8,
 	FXM_EVENT_SYSTEMS = 4,
@@ -137,27 +138,16 @@ enum
 	FXM_CRUISER_FRAMES = 256,
 };
 
-/* a property's function (the top of this file) */
-struct fxm_function
-{
-	boolean present, ranged;
-	unsigned char input, range, type, colors;
-	float minimum, maximum;
-	float color[4][3];
-	float words[FXM_WORDS];
-	long word_count;
-};
-
 struct fxm_system
 {
 	long prt3;
 	short location, coordinate, billboard, sheet;
 	unsigned long appearance;
 	float center[2];
-	struct fxm_function color, intensity, alpha, frame;
+	struct h3fxt_function color, intensity, alpha, frame;
 	unsigned char shape;
 	boolean physics;
-	struct fxm_function offset, radius, angle, start, rate, life, velocity, size, scale, tint, emitter_alpha, black;
+	struct h3fxt_function offset, radius, angle, start, rate, life, velocity, size, scale, tint, emitter_alpha, black;
 	float offset_from[3], offset_to[3];
 };
 
@@ -167,7 +157,7 @@ struct fxm_beam
 	short location, second, sheet;
 	unsigned char shape;
 	float tiling[2], scrolling[2];
-	struct fxm_function length, offset, thickness, color, alpha, intensity;
+	struct h3fxt_function length, offset, thickness, color, alpha, intensity;
 };
 
 struct fxm_event
@@ -285,194 +275,33 @@ static unsigned fxm_word(float const *s)
 	return u;
 }
 
-static void fxm_function_read(struct h3_cache *cache, unsigned long address, struct fxm_function *f)
+/* the menu's evaluation (h3_fx_tags.c: the shared evaluator is the menu's; its
+stills hold a periodic noise at its most) */
+static unsigned long fxm_rules(void)
 {
-	unsigned char head[4], bytes[0x100];
-	unsigned long size = 0, at = 0, k;
-
-	memset(f, 0, sizeof(*f));
-	if (!h3_cache_read(cache, address, 4, head) || !h3_cache_data(cache, address + 4, &size, &at) || size < 0x20 || size > sizeof(bytes) ||
-		!h3_cache_read(cache, at, size, bytes))
-	{
-		return;
-	}
-	/* (every word from 4 on a 32-bit value: a 360 map's are big-endian) */
-	if (h3_cache_is_x360(cache))
-	{
-		for (k = 4; k + 4 <= size; k += 4)
-		{
-			unsigned char t = bytes[k];
-
-			bytes[k] = bytes[k + 3], bytes[k + 3] = t;
-			t = bytes[k + 1], bytes[k + 1] = bytes[k + 2], bytes[k + 2] = t;
-		}
-	}
-	f->present = TRUE;
-	f->input = head[0];
-	f->range = head[1];
-	f->type = bytes[0];
-	f->ranged = (bytes[1] & 1) != 0;
-	f->colors = bytes[2];
-	memcpy(&f->minimum, bytes + 4, 4);
-	memcpy(&f->maximum, bytes + 8, 4);
-	for (k = 0; k < 4; k++)
-	{
-		unsigned v;
-
-		memcpy(&v, bytes + 4 + 4 * k, 4);
-		f->color[k][0] = (float)((v >> 16) & 0xFF) / 255.0f;
-		f->color[k][1] = (float)((v >> 8) & 0xFF) / 255.0f;
-		f->color[k][2] = (float)(v & 0xFF) / 255.0f;
-	}
-	f->word_count = (long)(size - 0x20) / 4;
-	if (f->word_count > FXM_WORDS)
-		f->word_count = FXM_WORDS;
-	memcpy(f->words, bytes + 0x20, 4 * (size_t)f->word_count);
-}
-
-/* a type 8 curve's value at x, and the words it takes */
-static float fxm_curve(float const *s, long words, float x, long *used)
-{
-	long count, k, at = 1;
-	float value = 0.0f;
-	boolean found = FALSE;
-
-	*used = words;
-	if (words < 1)
-		return 0.0f;
-	count = (long)fxm_word(s);
-	if (count < 1 || count > 16)
-		return 0.0f;
-	for (k = 0; k < count; k++)
-	{
-		unsigned kind;
-		float c[4] = { 0.0f, 0.0f, 0.0f, 0.0f }, end, t = x;
-
-		if (at + 2 > words)
-			return value;
-		kind = (fxm_word(s + at) >> 24) & 0xFF;
-		end = s[at + 1];
-		at += 2;
-		if (kind == 4 && at + 2 <= words)
-		{
-			c[2] = s[at], c[3] = s[at + 1];
-			at += 2;
-		}
-		else if (kind == 7 && at + 4 <= words)
-		{
-			c[0] = s[at], c[1] = s[at + 1], c[2] = s[at + 2], c[3] = s[at + 3];
-			at += 4;
-		}
-		else if (kind == 10 && at + 7 <= words)
-		{
-			c[0] = s[at], c[1] = s[at + 1], c[2] = s[at + 2], c[3] = s[at + 3];
-			t = s[at + 5] > 0.0f ? fxm_clamp01((x - s[at + 4]) / s[at + 5]) : 0.0f;
-			at += 7;
-		}
-		else
-			return value;
-		if (!found && (x <= end || k == count - 1))
-		{
-			found = TRUE;
-			value = ((c[0] * t + c[1]) * t + c[2]) * t + c[3];
-		}
-	}
-	*used = at;
-	return value;
+	return fxm.hold ? H3FXT_RULE_NOISE_HELD : 0;
 }
 
 /* a function's 0..1 at its inputs (in: FXM_INPUTS of its kind's - an emitter's and particle's, or a
 beam's); tick: a periodic noise's moment */
-static float fxm_fraction(struct fxm_function const *f, float const *in, unsigned long tick)
+static float fxm_fraction(struct h3fxt_function const *f, float const *in, unsigned long tick)
 {
-	float x = in[f->input & (FXM_INPUTS - 1)], r = in[f->range & (FXM_INPUTS - 1)], a, b;
-	long used = 0, more = 0;
-
-	switch (f->type)
-	{
-		case 1:
-			return f->ranged ? r : 0.0f;
-		case 8:
-			a = fxm_curve(f->words, f->word_count, x, &used);
-			if (f->ranged && used < f->word_count)
-			{
-				b = fxm_curve(f->words + used, f->word_count - used, x, &more);
-				a += (b - a) * r;
-			}
-			return fxm_clamp01(a);
-		case 3:
-		{
-			unsigned kind;
-			float v;
-
-			if (f->word_count < 5)
-				return 0.0f;
-			kind = (fxm_word(f->words) >> 24) & 0xFF;
-			if (kind == 0)
-				v = 1.0f;
-			else if (kind == 1)
-				v = 0.0f;
-			else if (kind >= 8)
-			{
-				/* (noise, jitter, wander, spark: a random a tick) */
-				unsigned long h = tick * 2654435761UL + 0x9E3779B9UL;
-
-				h ^= h >> 15, h *= 2246822519UL, h ^= h >> 13;
-				v = fxm.hold ? 1.0f : (float)(h & 0xFFFF) / 65535.0f;
-			}
-			else
-				v = 0.5f - 0.5f * cosf(6.2831853f * (x * f->words[1] + f->words[2]));
-			return fxm_clamp01(f->words[3] + (f->words[4] - f->words[3]) * v);
-		}
-		default:
-			return 0.0f;
-	}
+	return h3fxt_fraction(f, in, FXM_INPUTS, tick, fxm_rules());
 }
 
-static float fxm_value(struct fxm_function const *f, float const *in, unsigned long tick)
+static float fxm_value(struct h3fxt_function const *f, float const *in, unsigned long tick)
 {
-	if (!f->present)
-		return 0.0f;
-	return f->minimum + (f->maximum - f->minimum) * fxm_fraction(f, in, tick);
+	return h3fxt_value(f, in, FXM_INPUTS, tick, fxm_rules());
 }
 
 /* a colour function: one colour its first; two, three, four: from the first to the last (the
 fourth slot) through the middle ones */
-static void fxm_color(struct fxm_function const *f, float const *in, float *rgb)
+static void fxm_color(struct h3fxt_function const *f, float const *in, float *rgb)
 {
-	float v, const *a, *b;
-	short k;
-
-	if (!f->present || f->colors < 1 || f->colors > 4)
-	{
-		rgb[0] = rgb[1] = rgb[2] = 1.0f;
-		return;
-	}
-	if (f->colors == 1)
-	{
-		memcpy(rgb, f->color[0], sizeof(f->color[0]));
-		return;
-	}
-	v = fxm_fraction(f, in, 0);
-	if (f->colors == 2)
-		a = f->color[0], b = f->color[3];
-	else if (f->colors == 3)
-	{
-		a = v < 0.5f ? f->color[0] : f->color[1], b = v < 0.5f ? f->color[1] : f->color[3];
-		v = v < 0.5f ? v * 2.0f : v * 2.0f - 1.0f;
-	}
-	else
-	{
-		short piece = v < 1.0f / 3.0f ? 0 : v < 2.0f / 3.0f ? 1 : 2;
-
-		a = f->color[piece], b = f->color[piece + 1];
-		v = v * 3.0f - (float)piece;
-	}
-	for (k = 0; k < 3; k++)
-		rgb[k] = a[k] + (b[k] - a[k]) * v;
+	h3fxt_color(f, in, FXM_INPUTS, 0, fxm_rules(), rgb);
 }
 
-static void fxm_function_log(char const *what, struct fxm_function const *f)
+static void fxm_function_log(char const *what, struct h3fxt_function const *f)
 {
 	char line[400];
 	int at = 0;
@@ -502,66 +331,6 @@ static void fxm_function_log(char const *what, struct fxm_function const *f)
 
 /* ---------- private code: render methods and their sheets */
 
-/* a render method's (at rm) option by its category's name, -1; *name the option's name, "" */
-static short fxm_rm_option(struct h3_cache *cache, unsigned long rm, char const *category, char const **name)
-{
-	struct h3_cache_tag d;
-	long definition = h3_cache_reference(cache, rm), count, options, i;
-	unsigned long categories, values;
-
-	*name = "";
-	if (definition == NONE || !h3_cache_tag_get(cache, definition, &d) || !h3_cache_block(cache, d.address + 0x10, 0x18, &count, &categories) ||
-		!h3_cache_block(cache, rm + 0x10, 2, &options, &values))
-	{
-		return -1;
-	}
-	for (i = 0; i < count && i < options; i++)
-	{
-		if (!strcmp(h3_cache_string(cache, h3_cache_read32(cache, categories + 0x18 * (unsigned long)i)), category))
-		{
-			short value = h3_cache_read16(cache, values + 2 * (unsigned long)i);
-			long option_count;
-			unsigned long option_names;
-
-			if (value >= 0 && h3_cache_block(cache, categories + 0x18 * (unsigned long)i + 4, 0x1C, &option_count, &option_names) && value < option_count)
-				*name = h3_cache_string(cache, h3_cache_read32(cache, option_names + 0x1C * (unsigned long)value));
-			return value;
-		}
-	}
-	return -1;
-}
-
-/* a render method's map by its parameter's name - its own, else its postprocess's texture of that
-name (a beam's base map) -, NONE */
-static long fxm_rm_bitmap(struct h3_cache *cache, unsigned long rm, char const *name)
-{
-	long count, i, post_count, name_count, texture_count;
-	unsigned long parameters, post, names, textures;
-	struct h3_cache_tag template_info;
-
-	if (h3_cache_block(cache, rm + 0x1C, 0x3C, &count, &parameters))
-	{
-		for (i = 0; i < count; i++)
-		{
-			unsigned long p = parameters + 0x3C * (unsigned long)i;
-
-			if (!strcmp(h3_cache_string(cache, h3_cache_read32(cache, p)), name) && h3_cache_reference(cache, p + 8) != NONE)
-				return h3_cache_reference(cache, p + 8);
-		}
-	}
-	if (h3_cache_block(cache, rm + 0x28, 0x8C, &post_count, &post) && post_count > 0 &&
-		h3_cache_tag_get(cache, h3_cache_reference(cache, post), &template_info) &&
-		h3_cache_block(cache, template_info.address + 0x6C, 4, &name_count, &names) && h3_cache_block(cache, post + 0x10, 0x1C, &texture_count, &textures))
-	{
-		for (i = 0; i < name_count && i < texture_count; i++)
-		{
-			if (!strcmp(h3_cache_string(cache, h3_cache_read32(cache, names + 4 * (unsigned long)i)), name))
-				return h3_cache_reference(cache, textures + 0x1C * (unsigned long)i);
-		}
-	}
-	return NONE;
-}
-
 static unsigned char const *fxm_texel(unsigned char const *rgba, unsigned long w, unsigned long h, float u, float v)
 {
 	unsigned long x = (unsigned long)(fxm_clamp01(u) * (float)(w - 1) + 0.5f), y = (unsigned long)(fxm_clamp01(v) * (float)(h - 1) + 0.5f);
@@ -574,19 +343,17 @@ most most a side (a particle's: drawn small; a beam's whole) */
 static short fxm_sheet_for(struct h3_cache *cache, unsigned long rm, float palette_v, float black_most, unsigned long most)
 {
 	char const *albedo, *blend, *black;
-	long base = fxm_rm_bitmap(cache, rm, "base_map"), palette = fxm_rm_bitmap(cache, rm, "palette"), alpha = fxm_rm_bitmap(cache, rm, "alpha_map");
+	long base = h3fxt_rm_bitmap(cache, rm, "base_map"), palette = h3fxt_rm_bitmap(cache, rm, "palette"), alpha = h3fxt_rm_bitmap(cache, rm, "alpha_map");
 	struct fxm_sheet *sheet;
 	unsigned char *b = NULL, *p = NULL, *a = NULL;
 	unsigned long bw = 0, bh = 0, pw = 0, ph = 0, aw = 0, ah = 0, step = 1, x, y;
-	struct h3_cache_tag t;
-	long sequence_count, sprite_count, i;
-	unsigned long sequences, sprites;
+	long i;
 	short k;
 	boolean palettized, alpha_mapped, black_point;
 
-	fxm_rm_option(cache, rm, "albedo", &albedo);
-	fxm_rm_option(cache, rm, "blend_mode", &blend);
-	fxm_rm_option(cache, rm, "black_point", &black);
+	h3fxt_rm_option(cache, rm, "albedo", &albedo);
+	h3fxt_rm_option(cache, rm, "blend_mode", &blend);
+	h3fxt_rm_option(cache, rm, "black_point", &black);
 	palettized = strstr(albedo, "palettized") != NULL && palette != NONE;
 	alpha_mapped = strstr(albedo, "alpha") != NULL && alpha != NONE;
 	black_point = !strcmp(black, "on") && black_most > 0.0f;
@@ -656,16 +423,14 @@ static short fxm_sheet_for(struct h3_cache *cache, unsigned long rm, float palet
 		}
 	}
 	h3_bitmap_free(b), h3_bitmap_free(p), h3_bitmap_free(a);
-	/* (its first sequence's sprites; none: the whole map) */
-	if (h3_cache_tag_get(cache, base, &t) && h3_cache_block(cache, t.address + 0x54, 0x40, &sequence_count, &sequences) && sequence_count > 0 &&
-		h3_cache_block(cache, sequences + 0x34, 0x20, &sprite_count, &sprites))
+	/* (its first sequence's sprites - those of its other images too; none: the whole map) */
 	{
-		for (i = 0; i < sprite_count && i < FXM_SPRITES; i++)
-		{
+		struct h3fxt_sprite sprites[FXM_SPRITES];
+
+		sheet->sprite_count = (short)h3fxt_sprites(cache, base, 0, H3FXT_RULE_ALL_IMAGES, sprites, FXM_SPRITES);
+		for (i = 0; i < sheet->sprite_count; i++)
 			for (k = 0; k < 4; k++)
-				sheet->sprites[i][k] = h3_cache_readf(cache, sprites + 0x20 * (unsigned long)i + 8 + 4 * (unsigned long)k);
-			sheet->sprite_count++;
-		}
+				sheet->sprites[i][k] = sprites[i].bounds[k];
 	}
 	if (!sheet->sprite_count)
 	{
@@ -789,58 +554,53 @@ static void fxm_system_read(struct h3_cache *cache, unsigned long s, struct fxm_
 	long emitter_count = 0;
 	unsigned long emitters = 0, e;
 	float zero[FXM_INPUTS] = { 0.0f };
-	struct fxm_function palette;
+	struct h3fxt_function palette;
 
 	memset(system, 0, sizeof(*system));
-	system->prt3 = h3_cache_reference(cache, s + 4);
-	system->location = (short)h3_cache_read32(cache, s + 0x14);
-	system->coordinate = h3_cache_read16(cache, s + 0x18);
+	system->prt3 = h3_cache_reference(cache, s + H3FXT_SYSTEM_PRT3);
+	system->location = (short)h3_cache_read32(cache, s + H3FXT_SYSTEM_LOCATION);
+	system->coordinate = h3_cache_read16(cache, s + H3FXT_SYSTEM_COORDINATE);
 	system->sheet = NONE;
 	if (system->prt3 == NONE || !h3_cache_tag_get(cache, system->prt3, &t) || t.group_tag != 'prt3' || !t.address ||
-		!h3_cache_block(cache, s + 0x4C, 0x2F0, &emitter_count, &emitters) || emitter_count < 1)
+		!h3_cache_block(cache, s + H3FXT_SYSTEM_EMITTERS, H3FXT_EMITTER_SIZE, &emitter_count, &emitters) || emitter_count < 1)
 	{
 		platform_log("h3 menu effects: %s event %ld system %ld: not read", effect_name, event, index);
 		system->prt3 = NONE;
 		return;
 	}
 	e = emitters;
-	system->appearance = h3_cache_read32(cache, t.address + 0x10);
-	system->billboard = h3_cache_read16(cache, t.address + 0x14);
-	system->center[0] = h3_cache_readf(cache, t.address + 0x1C), system->center[1] = h3_cache_readf(cache, t.address + 0x20);
-	fxm_function_read(cache, t.address + 0x9C, &system->color);
-	fxm_function_read(cache, t.address + 0xBC, &system->intensity);
-	fxm_function_read(cache, t.address + 0xDC, &system->alpha);
-	fxm_function_read(cache, t.address + 0x100, &system->frame);
-	fxm_function_read(cache, t.address + 0x140, &palette);
 	{
-		unsigned char shape[1] = { 0 };
+		struct h3fxt_particle particle;
+		struct h3fxt_emitter emitter;
 
-		h3_cache_read(cache, e + 4, 1, shape);
-		system->shape = shape[0];
+		h3fxt_particle_read(cache, system->prt3, &particle);
+		system->appearance = particle.appearance;
+		system->billboard = particle.billboard;
+		system->center[0] = particle.center[0], system->center[1] = particle.center[1];
+		system->color = particle.color;
+		system->intensity = particle.intensity;
+		system->alpha = particle.alpha;
+		system->frame = particle.frame;
+		palette = particle.palette;
+		h3fxt_emitter_read(cache, e, &emitter);
+		system->shape = emitter.shape;
+		system->offset = emitter.offset;
+		system->radius = emitter.radius;
+		system->angle = emitter.angle;
+		system->start = emitter.start;
+		system->rate = emitter.rate;
+		system->life = emitter.life;
+		system->velocity = emitter.velocity;
+		system->size = emitter.size;
+		system->scale = emitter.scale;
+		system->tint = emitter.tint;
+		system->emitter_alpha = emitter.alpha;
+		system->black = emitter.black_point;
+		system->physics = emitter.physics != NONE;
+		memcpy(system->offset_from, emitter.offset_from, sizeof(system->offset_from));
+		memcpy(system->offset_to, emitter.offset_to, sizeof(system->offset_to));
 	}
-	fxm_function_read(cache, e + 0x18, &system->offset);
-	fxm_function_read(cache, e + 0x88, &system->radius);
-	fxm_function_read(cache, e + 0xA8, &system->angle);
-	fxm_function_read(cache, e + 0xE8, &system->start);
-	fxm_function_read(cache, e + 0x128, &system->rate);
-	fxm_function_read(cache, e + 0x148, &system->life);
-	fxm_function_read(cache, e + 0x1C0, &system->velocity);
-	fxm_function_read(cache, e + 0x220, &system->size);
-	fxm_function_read(cache, e + 0x240, &system->scale);
-	fxm_function_read(cache, e + 0x260, &system->tint);
-	fxm_function_read(cache, e + 0x280, &system->emitter_alpha);
-	fxm_function_read(cache, e + 0x2A0, &system->black);
-	system->physics = h3_cache_reference(cache, e + 0x168) != NONE;
-	{
-		short k;
-
-		for (k = 0; k < 3; k++)
-		{
-			system->offset_from[k] = h3_cache_readf(cache, e + 0x38 + 4 * (unsigned long)k);
-			system->offset_to[k] = h3_cache_readf(cache, e + 0x44 + 4 * (unsigned long)k);
-		}
-	}
-	system->sheet = fxm_sheet_for(cache, t.address + 0x3C, fxm_value(&palette, zero, 0),
+	system->sheet = fxm_sheet_for(cache, t.address + H3FXT_PRT3_DEFINITION, fxm_value(&palette, zero, 0),
 		system->black.minimum > system->black.maximum ? system->black.minimum : system->black.maximum, FXM_SHEET_SIDE);
 	if (scene_log())
 	{
@@ -892,28 +652,28 @@ static void fxm_beam_read(struct h3_cache *cache, unsigned long part, struct fxm
 	unsigned char shape[1] = { 0 };
 
 	memset(beam, 0, sizeof(*beam));
-	beam->tag = h3_cache_reference(cache, part + 0x10);
-	beam->location = h3_cache_read16(cache, part + 4);
-	beam->second = h3_cache_read16(cache, part + 6);
+	beam->tag = h3_cache_reference(cache, part + H3FXT_PART_TAG);
+	beam->location = h3_cache_read16(cache, part + H3FXT_PART_LOCATION);
+	beam->second = h3_cache_read16(cache, part + H3FXT_PART_SECOND_LOCATION);
 	beam->sheet = NONE;
 	if (beam->tag == NONE || !h3_cache_tag_get(cache, beam->tag, &t) || t.group_tag != 'beam' || !t.address ||
-		!h3_cache_block(cache, t.address, 0x208, &count, &b) || count < 1)
+		!h3_cache_block(cache, t.address, H3FXT_BEAM_SYSTEM_SIZE, &count, &b) || count < 1)
 	{
 		platform_log("h3 menu effects: %s event %ld: its beam not read", effect_name, event);
 		beam->tag = NONE;
 		return;
 	}
-	h3_cache_read(cache, b + 0x46, 1, shape);
+	h3_cache_read(cache, b + H3FXT_BEAM_SHAPE, 1, shape);
 	beam->shape = shape[0];
-	beam->tiling[0] = h3_cache_readf(cache, b + 0x48), beam->tiling[1] = h3_cache_readf(cache, b + 0x4C);
-	beam->scrolling[0] = h3_cache_readf(cache, b + 0x50), beam->scrolling[1] = h3_cache_readf(cache, b + 0x54);
-	fxm_function_read(cache, b + 0x68, &beam->length);
-	fxm_function_read(cache, b + 0x88, &beam->offset);
-	fxm_function_read(cache, b + 0x118, &beam->thickness);
-	fxm_function_read(cache, b + 0x138, &beam->color);
-	fxm_function_read(cache, b + 0x158, &beam->alpha);
-	fxm_function_read(cache, b + 0x1B8, &beam->intensity);
-	beam->sheet = fxm_sheet_for(cache, b + 4, 0.0f, 0.0f, 1024);
+	beam->tiling[0] = h3_cache_readf(cache, b + H3FXT_BEAM_TILING), beam->tiling[1] = h3_cache_readf(cache, b + H3FXT_BEAM_TILING + 4);
+	beam->scrolling[0] = h3_cache_readf(cache, b + H3FXT_BEAM_SCROLLING), beam->scrolling[1] = h3_cache_readf(cache, b + H3FXT_BEAM_SCROLLING + 4);
+	h3fxt_function_read(cache, b + H3FXT_BEAM_LENGTH, &beam->length);
+	h3fxt_function_read(cache, b + H3FXT_BEAM_OFFSET, &beam->offset);
+	h3fxt_function_read(cache, b + H3FXT_BEAM_THICKNESS, &beam->thickness);
+	h3fxt_function_read(cache, b + H3FXT_BEAM_COLOR, &beam->color);
+	h3fxt_function_read(cache, b + H3FXT_BEAM_ALPHA, &beam->alpha);
+	h3fxt_function_read(cache, b + H3FXT_BEAM_INTENSITY, &beam->intensity);
+	beam->sheet = fxm_sheet_for(cache, b + H3FXT_BEAM_RENDER_METHOD, 0.0f, 0.0f, 1024);
 	if (scene_log())
 	{
 		platform_log("h3 menu effects:   %s event %ld beam %s%s: from location %d towards %d, shape %d, uv tiling %.4g %.4g scrolling %.4g %.4g, sheet %d",
@@ -940,16 +700,16 @@ static void fxm_effect_read(struct h3_cache *cache, long tag, struct fxm_effect 
 	strncpy(effect->name, name, sizeof(effect->name) - 1);
 	name = effect->name;
 	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || t.group_tag != 'effe' || !t.address ||
-		!h3_cache_block(cache, t.address + 0x2C, 0x44, &event_count, &events) || event_count < 1)
+		!h3_cache_block(cache, t.address + H3FXT_EFFE_EVENTS, H3FXT_EVENT_SIZE, &event_count, &events) || event_count < 1)
 	{
 		return;
 	}
-	effect->parallel = (h3_cache_read32(cache, t.address) & 2) != 0;
-	if (h3_cache_block(cache, t.address + 0x20, 0xC, &location_count, &locations))
+	effect->parallel = (h3_cache_read32(cache, t.address + H3FXT_EFFE_FLAGS) & 2) != 0;
+	if (h3_cache_block(cache, t.address + H3FXT_EFFE_LOCATIONS, H3FXT_LOCATION_SIZE, &location_count, &locations))
 	{
 		for (i = 0; i < location_count && i < FXM_LOCATIONS; i++)
 		{
-			strncpy(effect->locations[i], h3_cache_string(cache, h3_cache_read32(cache, locations + 0xC * (unsigned long)i)), sizeof(effect->locations[i]) - 1);
+			strncpy(effect->locations[i], h3_cache_string(cache, h3_cache_read32(cache, locations + H3FXT_LOCATION_SIZE * (unsigned long)i)), sizeof(effect->locations[i]) - 1);
 			effect->location_count++;
 		}
 	}
@@ -957,21 +717,21 @@ static void fxm_effect_read(struct h3_cache *cache, long tag, struct fxm_effect 
 		effect->parallel ? "in parallel" : "one after another", location_count);
 	for (i = 0; i < event_count && i < FXM_EVENTS; i++)
 	{
-		unsigned long v = events + 0x44 * (unsigned long)i, parts = 0, systems = 0;
+		unsigned long v = events + H3FXT_EVENT_SIZE * (unsigned long)i, parts = 0, systems = 0;
 		long part_count = 0, system_count = 0;
 		struct fxm_event *event = &effect->events[effect->event_count++];
 
-		event->skip = h3_cache_readf(cache, v + 0xC);
-		event->delay[0] = h3_cache_readf(cache, v + 0x10), event->delay[1] = h3_cache_readf(cache, v + 0x14);
-		event->duration[0] = h3_cache_readf(cache, v + 0x18), event->duration[1] = h3_cache_readf(cache, v + 0x1C);
+		event->skip = h3_cache_readf(cache, v + H3FXT_EVENT_SKIP);
+		event->delay[0] = h3_cache_readf(cache, v + H3FXT_EVENT_DELAY), event->delay[1] = h3_cache_readf(cache, v + H3FXT_EVENT_DELAY + 4);
+		event->duration[0] = h3_cache_readf(cache, v + H3FXT_EVENT_DURATION), event->duration[1] = h3_cache_readf(cache, v + H3FXT_EVENT_DURATION + 4);
 		if (scene_log())
 			platform_log("h3 menu effects:  %s event %ld: delay %.3g..%.3g, duration %.3g..%.3g, skip %.2f", name, i, event->delay[0], event->delay[1],
 				event->duration[0], event->duration[1], event->skip);
-		if (h3_cache_block(cache, v + 0x20, 0x60, &part_count, &parts))
+		if (h3_cache_block(cache, v + H3FXT_EVENT_PARTS, H3FXT_PART_SIZE, &part_count, &parts))
 		{
 			for (k = 0; k < part_count; k++)
 			{
-				unsigned long q = parts + 0x60 * (unsigned long)k, group = h3_cache_read32(cache, q + 0xC);
+				unsigned long q = parts + H3FXT_PART_SIZE * (unsigned long)k, group = h3_cache_read32(cache, q + H3FXT_PART_GROUP);
 
 				if (group == 'beam' && event->beam_count < FXM_EVENT_BEAMS)
 				{
@@ -983,17 +743,17 @@ static void fxm_effect_read(struct h3_cache *cache, long tag, struct fxm_effect 
 				{
 					event->sound = TRUE;
 					if (scene_log())
-						platform_log("h3 menu effects:   %s event %ld: sound %s", name, i, h3_cache_tag_name(cache, h3_cache_reference(cache, q + 0x10)));
+						platform_log("h3 menu effects:   %s event %ld: sound %s", name, i, h3_cache_tag_name(cache, h3_cache_reference(cache, q + H3FXT_PART_TAG)));
 				}
 				else
-					platform_log("h3 menu effects: %s event %ld part %ld: a %.4s (not played)", name, i, k, (char const *)h3_cache_at(cache, q + 0xC, 4));
+					platform_log("h3 menu effects: %s event %ld part %ld: a %.4s (not played)", name, i, k, (char const *)h3_cache_at(cache, q + H3FXT_PART_GROUP, 4));
 			}
 		}
-		if (h3_cache_block(cache, v + 0x38, 0x5C, &system_count, &systems))
+		if (h3_cache_block(cache, v + H3FXT_EVENT_SYSTEMS, H3FXT_SYSTEM_SIZE, &system_count, &systems))
 		{
 			for (k = 0; k < system_count && event->system_count < FXM_EVENT_SYSTEMS; k++)
 			{
-				fxm_system_read(cache, systems + 0x5C * (unsigned long)k, &event->systems[event->system_count], name, i, k);
+				fxm_system_read(cache, systems + H3FXT_SYSTEM_SIZE * (unsigned long)k, &event->systems[event->system_count], name, i, k);
 				if (event->systems[event->system_count].prt3 != NONE)
 					event->system_count++;
 			}
@@ -1152,7 +912,7 @@ static void fxm_targets_read(struct h3_cache *cache)
 
 /* a function evaluated on the grid: each input its x, its range input the
 range's (when another input); its value, fraction and colour */
-static void fxm_fingerprint_function(struct h3fxt_hash *h, struct fxm_function const *f)
+static void fxm_fingerprint_function(struct h3fxt_hash *h, struct h3fxt_function const *f)
 {
 	int xi, ri, k;
 
@@ -1200,7 +960,7 @@ static void fxm_fingerprint_effect(struct h3fxt_hash *h, struct fxm_effect const
 		for (s = 0; s < event->system_count; s++)
 		{
 			struct fxm_system const *system = &event->systems[s];
-			struct fxm_function const *functions[] = { &system->color, &system->intensity, &system->alpha, &system->frame, &system->offset, &system->radius,
+			struct h3fxt_function const *functions[] = { &system->color, &system->intensity, &system->alpha, &system->frame, &system->offset, &system->radius,
 				&system->angle, &system->start, &system->rate, &system->life, &system->velocity, &system->size, &system->scale, &system->tint,
 				&system->emitter_alpha, &system->black };
 
@@ -1223,7 +983,7 @@ static void fxm_fingerprint_effect(struct h3fxt_hash *h, struct fxm_effect const
 		for (s = 0; s < event->beam_count; s++)
 		{
 			struct fxm_beam const *beam = &event->beams[s];
-			struct fxm_function const *functions[] = { &beam->length, &beam->offset, &beam->thickness, &beam->color, &beam->alpha, &beam->intensity };
+			struct h3fxt_function const *functions[] = { &beam->length, &beam->offset, &beam->thickness, &beam->color, &beam->alpha, &beam->intensity };
 
 			h3fxt_hash_long(h, beam->tag);
 			h3fxt_hash_long(h, beam->location);
