@@ -7072,6 +7072,12 @@ H2_ALIGN static long tinted_bitmap_made(struct build *build, long tag, unsigned 
 	unsigned long k, n;
 	char path[256];
 	long i;
+	unsigned short xbox_format;
+
+	/* (render round 1: an Xbox map's own decode where the decoder has none -
+	Midship's glass map) */
+	if (!rgba)
+		rgba = xbox_image_bgra(build, tag, &w, &h, &xbox_format);
 
 	snprintf(path, sizeof(path), "h2\\bitmaps\\%s %06lx%s", tag_short_name(h2_cache_tag_name(build->cache, tag)), colour,
 		grey_by_alpha ? " decal" : "");
@@ -8608,7 +8614,48 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 				platform_log("h2 level: glass %s: reflection %.2f %.2f %.2f to %.2f %.2f %.2f, cube %ld, alpha blend map %ld",
 					h2_cache_tag_name(build->cache, tag), s->shell_colors[0][0], s->shell_colors[0][1], s->shell_colors[0][2],
 					s->shell_colors[1][0], s->shell_colors[1][1], s->shell_colors[1][2], s->cube_bitmap, s->bitmap);
+			/* (render round 1: its alpha blend map in Halo 2's alpha blend
+			colour - the pass's second pixel constant: black for Midship's
+			windows, which darken the space behind them on the Xbox (xemu);
+			this engine's glass draws the map as it is - the white-violet
+			cloud over Midship's windows, +1.5 stops) */
+			if (s->glass_pass && s->bitmap != NONE && !getenv("HALO_H2_GLASS_BLEND_OLD") &&
+				(s->glass_alpha_blend[0] < 0.999f || s->glass_alpha_blend[1] < 0.999f || s->glass_alpha_blend[2] < 0.999f))
+			{
+				unsigned long colour = (unsigned long)(s->glass_alpha_blend[0] * 255.0f + 0.5f) << 16 |
+					(unsigned long)(s->glass_alpha_blend[1] * 255.0f + 0.5f) << 8 | (unsigned long)(s->glass_alpha_blend[2] * 255.0f + 0.5f);
+				long tinted = build->bitmaps[s->bitmap].h2_tag != NONE ? tinted_bitmap(build, build->bitmaps[s->bitmap].h2_tag, colour) : NONE;
+
+				if (tinted != NONE)
+					s->bitmap = tinted;
+				if (getenv("HALO_H2_DEBUG"))
+					platform_log("h2 level: glass %s: its alpha blend map in %06lx (%s)", h2_cache_tag_name(build->cache, tag), colour,
+						tinted != NONE ? "made" : "not made");
+			}
 			goto transparent_done;
+		}
+
+		/* (render round 1: a one_alpha_env with no cube of its own and its
+		alpha blend opacity 0 - the third pixel constant's alpha - adds the
+		default cube's nothing and blends nothing: Midship's invisible_box,
+		scenarios\objects\special\invisible. Drawn as its white map it was
+		a white wall over Midship's middle, +1.5 stops. Not drawn;
+		HALO_H2_INVISIBLE_OLD=1 as before) */
+		if (strstr(template_name, "\\transparent\\one_alpha_env") && !strstr(template_name, "one_alpha_env_") &&
+			!getenv("HALO_H2_INVISIBLE_OLD") && !glass_cube_own(build, t.address))
+		{
+			long definition_count, constant_count;
+			unsigned long definitions, constants;
+
+			if (h2_cache_block(build->cache, t.address + 0x20, 0x7C, &definition_count, &definitions) && definition_count > 0 &&
+				h2_cache_block(build->cache, definitions + 0xC, 4, &constant_count, &constants) && constant_count > 2 &&
+				(h2_cache_read32(build->cache, constants + 8) >> 24) == 0)
+			{
+				if (getenv("HALO_H2_DEBUG"))
+					platform_log("h2 level: %s: one_alpha_env, no cube, opacity 0: not drawn", h2_cache_tag_name(build->cache, tag));
+				s->bitmap = NONE;
+				goto transparent_done;
+			}
 		}
 
 		/* (a three-channel hologram - 01b's tactical display, the bridge's
