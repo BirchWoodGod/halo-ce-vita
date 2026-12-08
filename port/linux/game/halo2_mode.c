@@ -385,6 +385,12 @@ void halo2_mode_level_loaded(
 			h3_sounds_map_loaded(name);
 		/* (and its gravity lifts and man cannons: h2_phantoms.c) */
 		h3_phantoms_level_loaded(name);
+		/* (and Halo 3's gravity: h3_gameplay.c) */
+		{
+			void h3_gameplay_map_loaded(void);
+
+			h3_gameplay_map_loaded();
+		}
 		return;
 	}
 	if (!(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
@@ -970,6 +976,13 @@ void halo2_mode_rules_starting_grenades(int nine_or_more_players, long *fragment
 
 	if (halo2_mode_game() == 2)
 		h2_rules_starting_grenades(nine_or_more_players ? TRUE : FALSE, fragmentation, plasma);
+	/* (a Halo 3 level: its starting profile's, h3_gameplay.c) */
+	else if (halo3_mode_active())
+	{
+		boolean h3_gameplay_starting_grenades(long *fragmentation, long *plasma);
+
+		h3_gameplay_starting_grenades(fragmentation, plasma);
+	}
 #else
 	(void)nine_or_more_players;
 	(void)fragmentation;
