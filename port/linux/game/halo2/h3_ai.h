@@ -72,4 +72,20 @@ void h3_ai_fire_log_hit(long object_index, long owner_object_index, long definit
 /* a tick of the game (hs_runtime.c): the test range */
 void h3_ai_update(void);
 
+/* (round 16, mpbots.c's path learning) whether the bots' searches leave an object alone when a path's
+obstacle avoidance fails beside it: a Halo 3 level's instanced geometry object ("h3\instances\..."),
+whose walkable surfaces the level's make already tested against its collision (h3_level.c's round 15
+closing: the surfaces it fills at a biped's knees and chest closed, the floor about it kept) - closing
+every surface it stands across closed open floor about the low ones, and The Pit's 476 of them filled
+the learnt list (32) in the first minute, after which every failure learnt "something" that was never
+kept, and the bot walked with no path. FALSE elsewhere, with HALO_H3_NAV_OBJECTS=0 (not tested), and
+with HALO_H3_NAV_LEARN=0 (round 15's: learnt as any scenery) */
+boolean h3_ai_nav_object_tested(long definition_index);
+/* (round 16) whether mpbots.c's learnt list, full, stops learning (the path then taken without the
+avoidance, as when nothing new is learnt) rather than counting what it can't keep, and whether that path
+is the search's own steps (the surfaces' entry points, four at a time) rather than the smoothing's
+straight line, which on The Pit ran from the lower base doors through the walls to the rocket launcher:
+Halo 3 mode, unless HALO_H3_NAV_LEARN=0 */
+boolean h3_ai_nav_learn_full_stops(void);
+
 #endif

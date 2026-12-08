@@ -980,7 +980,42 @@ H2_ALIGN void h3_ai_update(void)
 	}
 }
 
+/* (round 16) mpbots.c's path learning on a Halo 3 level (h3_ai.h) */
+static boolean h3_ai_nav_learn_on(void)
+{
+	char const *setting = getenv("HALO_H3_NAV_LEARN");
+
+	return !(setting && !atoi(setting));
+}
+
+boolean h3_ai_nav_object_tested(long definition_index)
+{
+	char const *setting = getenv("HALO_H3_NAV_OBJECTS");
+	char const *name;
+
+	if (!h3_ai_nav_learn_on() || (setting && atof(setting) == 0.0) || definition_index == NONE)
+		return FALSE;
+	name = tag_get_name(definition_index);
+	return name && !strncmp(name, "h3\\instances\\", 13);
+}
+
+boolean h3_ai_nav_learn_full_stops(void)
+{
+	return h3_ai_nav_learn_on();
+}
+
 #else
+
+boolean h3_ai_nav_object_tested(long definition_index)
+{
+	(void)definition_index;
+	return FALSE;
+}
+
+boolean h3_ai_nav_learn_full_stops(void)
+{
+	return FALSE;
+}
 
 void h3_ai_sources_reset(void)
 {

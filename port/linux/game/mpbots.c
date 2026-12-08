@@ -306,6 +306,11 @@ and left, the defenders' posts. The map's teleporters are logged once.
 
 #include <xtl.h>
 
+#ifdef HALO_HALO2
+#include "halo2/h3_ai.h"
+boolean halo3_mode_active(void);
+#endif
+
 /* the platform layer's */
 const char *config_string(char const *name);
 long config_integer(char const *name);
@@ -2800,6 +2805,15 @@ static long mpbots_paths_learn(real_point3d const *position, real_point3d const 
 		struct object_datum *object = object_get(iterator.index);
 		struct object_definition *definition = object_definition_get(object->definition_index);
 
+#ifdef HALO_HALO2
+		/* (port, Halo 3 mode: a Halo 3 level's instanced geometry, its surfaces tested as the level
+		was made, is not learnt; and a full list learns nothing more - h3_ai.h) */
+		if (halo3_mode_active() && h3_ai_nav_object_tested(object->definition_index))
+			continue;
+		if (halo3_mode_active() && mpbots_paths.learned_count >= (long)NUMBEROF(mpbots_paths.learned) && h3_ai_nav_learn_full_stops())
+			break;
+#endif
+
 		/* (not what the bot or its goal stands on or in: a flag's stand, a
 		teleporter's base; port: what the bot stands beside, within its
 		bounding sphere but on the level, is learnt - a bot pressed against
@@ -4443,6 +4457,16 @@ static boolean mpbots_search_build(struct mpbots_bot *bot, struct mpbots_search 
 	biped walks) */
 	if (search->radius <= MPBOTS_PATH_RADIUS && mpbots_paths_learn(&search->start_point, &search->goal_point) > 0)
 		return FALSE;
+#ifdef HALO_HALO2
+	/* (port, Halo 3 mode: the search's own steps, unsmoothed - the next surfaces' entry points, a new
+	search as they end -, not the smoothing's straight line, which on a Halo 3 level runs through the
+	walls between floors of other heights: h3_ai.h) */
+	if (halo3_mode_active() && h3_ai_nav_learn_full_stops() && mpbots_path_unsmoothed(state, &search->start_point, path))
+	{
+		mpbots_globals.search_unavoided++;
+		return TRUE;
+	}
+#endif
 	if (!mpbots_build_path_unavoided(state, path))
 		return FALSE;
 	mpbots_globals.search_unavoided++;
