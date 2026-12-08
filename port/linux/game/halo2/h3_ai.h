@@ -48,19 +48,32 @@ long h3_ai_source_add(
 	short pattern_count,
 	float const *ramps);
 
-/* (h3pc6, the characters' write) a character's berserk values, its charge
-properties' (0xE4: leader abandoned berserk chance 0x38, shield-down
-berserk chance 0x3C (bounds), shield-down berserk ranges 0x44, cooldown
-0x5C, the difficulty limits' most berserking 0x70 - easy to legendary);
-its index (NONE: no room) */
+/* (h3pc6, h3-ai: the characters' write) a character's charge properties
+(0xE4) as its berserking reads them - their meanings from the public tag
+layout's field descriptions (Assembly's Halo3 char plugin): charge flags 0
+(bit 1 berserk whenever it charges, bit 2 never berserk), leader-abandoned
+berserk chance 0x38 (a leader's, when all his followers die: "actually
+charge"), shield-down berserk chance 0x3C (lower bound at the ranges' far
+end, upper at their near end), shield-down berserk ranges 0x44, berserk
+cooldown 0x5C (how long it stays berserk after losing its target), broken
+kamikaze chance 0x60 (a follower's, when its leader dies), the difficulty
+limits 0x70 (6 each: most kamikazing, most berserking in a clump; easy to
+legendary); its index (NONE: no room) */
+struct h3_ai_charge
+{
+	unsigned long flags;
+	float leader_chance;
+	float shield_chance[2];
+	float shield_range[2];
+	float cooldown;
+	float kamikaze_chance;
+	short most_kamikaze[4];
+	short most_berserk[4];
+	float body_vitality;
+};
 long h3_ai_berserk_add(
 	char const *name,
-	float leader_chance,
-	float const shield_chance[2],
-	float const shield_range[2],
-	float cooldown,
-	short const most[4],
-	float body_vitality);
+	struct h3_ai_charge const *charge);
 
 /* (h2_ai.c's hooks, off a Halo 2 level) */
 void h3_ai_fire_update(long actor_index, short state, boolean changed);

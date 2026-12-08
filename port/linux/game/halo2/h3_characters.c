@@ -120,7 +120,7 @@ enum
 	H3C_MAXIMUM_VARIANTS = 64,
 	H3C_MAXIMUM_SQUADS = 120,
 	H3C_MAXIMUM_LOCATIONS = 24,
-	H3C_MAXIMUM_POSITIONS = 128,
+	H3C_MAXIMUM_POSITIONS = 512,    /* (h3-ai: this engine's most an encounter takes; round 3 kept 128) */
 	H3C_MAXIMUM_CHAIN = 8,
 	H3C_MAXIMUM_WEAPON_PATHS = 32,
 
@@ -2312,22 +2312,30 @@ H2_ALIGN static void h3c_variant_write(struct h3c_character const *c, long weapo
 
 		if (!character->berserk_plus1)
 		{
-			float shield_chance[2], shield_range[2];
-			short most[4] = { 0, 0, 0, 0 }, k;
+			struct h3_ai_charge charge;
+			short k;
 			long limit_count = 0;
 			unsigned long limits = 0;
 
-			shield_chance[0] = h3c_real(cache, c->charge + 0x3C, 0.0f);
-			shield_chance[1] = h3c_real(cache, c->charge + 0x40, 0.0f);
-			shield_range[0] = h3c_real(cache, c->charge + 0x44, 0.0f);
-			shield_range[1] = h3c_real(cache, c->charge + 0x48, 0.0f);
+			memset(&charge, 0, sizeof(charge));
+			charge.flags = h3_cache_read32(cache, c->charge + 0x00);
+			charge.leader_chance = h3c_real(cache, c->charge + 0x38, 0.0f);
+			charge.shield_chance[0] = h3c_real(cache, c->charge + 0x3C, 0.0f);
+			charge.shield_chance[1] = h3c_real(cache, c->charge + 0x40, 0.0f);
+			charge.shield_range[0] = h3c_real(cache, c->charge + 0x44, 0.0f);
+			charge.shield_range[1] = h3c_real(cache, c->charge + 0x48, 0.0f);
+			charge.cooldown = h3c_real(cache, c->charge + 0x5C, 0.0f);
+			charge.kamikaze_chance = h3c_real(cache, c->charge + 0x60, 0.0f);
 			if (h3_cache_block(cache, c->charge + 0x70, 6, &limit_count, &limits))
 			{
 				for (k = 0; k < 4 && k < limit_count; k++)
-					most[k] = h3_cache_read16(cache, limits + 6 * (unsigned long)k + 2);
+				{
+					charge.most_kamikaze[k] = h3_cache_read16(cache, limits + 6 * (unsigned long)k + 0);
+					charge.most_berserk[k] = h3_cache_read16(cache, limits + 6 * (unsigned long)k + 2);
+				}
 			}
-			character->berserk_plus1 = 1 + h3_ai_berserk_add(tag_short_name(c->name), h3c_real(cache, c->charge + 0x38, 0.0f), shield_chance,
-				shield_range, h3c_real(cache, c->charge + 0x5C, 0.0f), most, h3c_real(cache, c->vitality ? c->vitality + 4 : 0, 0.0f));
+			charge.body_vitality = h3c_real(cache, c->vitality ? c->vitality + 4 : 0, 0.0f);
+			character->berserk_plus1 = 1 + h3_ai_berserk_add(tag_short_name(c->name), &charge);
 		}
 		if (character->berserk_plus1 > 0)
 			v->unused[2] = H3_AI_BERSERK_MARK | (unsigned long)(character->berserk_plus1 - 1);
@@ -2959,7 +2967,16 @@ H2_ALIGN static boolean h3c_write(struct build *build, struct region *r, unsigne
 		unsigned long encounter = encounters + sizeof(struct encounter_definition) * (unsigned long)i, squad, locations;
 		struct encounter_definition *e;
 		struct squad_definition *d;
-		long count = h3c_positions(s, palettes, positions, H3C_MAXIMUM_POSITIONS), k;
+		/* (h3-ai) up to 512 of its zone's firing positions, nearest its start first (this engine's most for an
+		encounter): with 128 a squad's area ended about its start and it never came at a player outside it - the
+		disc's jungle walk grunts came to 13 units of the player at tv_jw_04 and fired (xenia x010-e), ours held at
+		16+ units, beyond their 14-unit firing range, for 100 s (r5b). HALO_H3_AI_POSITIONS=n: n at most (128 as before) */
+		long room = getenv("HALO_H3_AI_POSITIONS") ? atol(getenv("HALO_H3_AI_POSITIONS")) : H3C_MAXIMUM_POSITIONS;
+		long count, k;
+
+		if (room < 16 || room > H3C_MAXIMUM_POSITIONS)
+			room = H3C_MAXIMUM_POSITIONS;
+		count = h3c_positions(s, palettes, positions, room);
 
 		if (count)
 		{
