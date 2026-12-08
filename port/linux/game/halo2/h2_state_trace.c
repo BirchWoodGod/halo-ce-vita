@@ -1,0 +1,301 @@
+/*
+H2_STATE_TRACE.C
+
+port: a per-tick state trace of a Halo 2 / Halo 3 mode game (verification,
+tests only), in the plain CSV format that the replay check
+(scripts/verify/replay_check.sh) and the emulator traces (xemu / Xenia
+memory reads, written by the gameplay rounds' tools) share, so that two runs
+of this build, or this build and the original game in an emulator, can be
+set side by side tick by tick (tools/state_trace_diff.py; the format is
+documented there and in docs/verify/state_trace.md).
+
+HALO_STATE_TRACE=<file>      write the trace (off without it)
+HALO_STATE_TRACE_EVERY=<N>   one tick in N (default 1: every tick)
+HALO_STATE_TRACE_LABEL=<s>   a "# label=" line (the harness's name for the run)
+HALO_STATE_TRACE_OBJECTS=<file>  also every object, a row each tick (finding which object a
+                             digest difference comes from): tick,object,tag,parent,x,y,z,
+                             vx,vy,vz,body,shield (the same CSV rules; "object" keys the rows)
+
+Each tick, after it has run (determinism_check.c's tick end, the same place
+the determinism check hashes the state), one row per player with a unit:
+
+  tick,player,x,y,z,vx,vy,vz,yaw,pitch,body,shield,dead,weapon,mag,reserve,
+  frags,plasmas,objects,actors,rng,h_objects,h_actors,h_unit
+
+(velocities in world units a second, vitality as fractions of the maximum,
+angles in radians; floats printed so that they read back to the same bits).
+A tick with no player unit gets one row with player -1 and the globals.
+The main menu's ticks are left out, as the determinism check's are.
+*/
+
+#include "cseries.h"
+#include "game/game.h"
+#include "game/players.h"
+#include "objects/objects.h"
+#include "units/units.h"
+#include "items/weapons.h"
+#include "ai/actors.h"
+#include "main/main.h"
+#include "math/real_math.h"
+#include "interface/ui_widget.h"
+#include "tag_files/tag_groups.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* the trace is the test's file, by host path (as determinism_check.c's) */
+#ifdef fopen
+#undef fopen
+#endif
+
+boolean halo2_mode_active(void);
+boolean halo3_mode_active(void);
+void platform_log(char const *format, ...);
+
+#define STATE_TRACE_VERSION 1
+
+static struct
+{
+	boolean read;
+	FILE *file;
+	FILE *objects;
+	long every;
+	long rows;
+} state_trace_globals;
+
+static void state_trace_close(
+	void)
+{
+	if (state_trace_globals.file)
+	{
+		fclose(state_trace_globals.file);
+		state_trace_globals.file = NULL;
+	}
+	if (state_trace_globals.objects)
+	{
+		fclose(state_trace_globals.objects);
+		state_trace_globals.objects = NULL;
+	}
+}
+
+static void state_trace_open(
+	void)
+{
+	char const *path;
+	char const *every;
+
+	if (state_trace_globals.read)
+		return;
+	state_trace_globals.read = TRUE;
+	path = getenv("HALO_STATE_TRACE");
+	if (!path || !path[0])
+		return;
+	state_trace_globals.file = fopen(path, "w");
+	if (!state_trace_globals.file)
+	{
+		platform_log("state trace: can't write %s", path);
+		return;
+	}
+	platform_log("state trace: writing %s", path);
+	path = getenv("HALO_STATE_TRACE_OBJECTS");
+	if (path && path[0])
+	{
+		state_trace_globals.objects = fopen(path, "w");
+		if (state_trace_globals.objects)
+			fprintf(state_trace_globals.objects, "# chupa-state-trace %d\n# source=chupathingy\n# kind=objects\n"
+				"tick,object,tag,parent,x,y,z,vx,vy,vz,body,shield\n", STATE_TRACE_VERSION);
+	}
+	every = getenv("HALO_STATE_TRACE_EVERY");
+	state_trace_globals.every = every && atol(every) > 0 ? atol(every) : 1;
+	atexit(state_trace_close);
+	fprintf(state_trace_globals.file, "# chupa-state-trace %d\n", STATE_TRACE_VERSION);
+	fprintf(state_trace_globals.file, "# source=chupathingy\n# tick_rate=%d\n", (int)TICKS_PER_SECOND);
+	platform_log("state trace: every %ld ticks%s", state_trace_globals.every,
+		state_trace_globals.objects ? ", and every object" : "");
+}
+
+/* FNV-1a, 64 bits (as determinism_check.c's) */
+static unsigned long long state_trace_hash(
+	unsigned long long hash,
+	void const *data,
+	size_t size)
+{
+	unsigned char const *bytes = (unsigned char const *)data;
+	size_t index;
+
+	for (index = 0; index < size; index++)
+	{
+		hash ^= bytes[index];
+		hash *= 0x100000001B3ULL;
+	}
+	return hash;
+}
+
+#define TRACE_HASH_START 0xCBF29CE484222325ULL
+#define TRACE_HASH(hash, field) ((hash) = state_trace_hash((hash), &(field), sizeof(field)))
+
+/* the tick loop's end, through determinism_check_tick_end (Halo 2 mode only) */
+void h2_state_trace_tick(
+	void)
+{
+	static boolean map_written = FALSE;
+	FILE *file;
+	long tick;
+	unsigned long seed;
+	unsigned long long objects_hash = TRACE_HASH_START;
+	unsigned long long actors_hash = TRACE_HASH_START;
+	long object_count = 0;
+	long actor_count = 0;
+	boolean any = FALSE;
+
+	state_trace_open();
+	file = state_trace_globals.file;
+	if (!file || main_menu_is_active())
+		return;
+	tick = game_time_get() - 1;
+	if (tick % state_trace_globals.every)
+		return;
+	if (!map_written)
+	{
+		char const *map = main_get_map_name();
+
+		/* (the game and map once a game runs: the mode is known by then) */
+		char const *label = getenv("HALO_STATE_TRACE_LABEL");
+
+		/* (the game and map once a game runs: the mode is known by then.
+		map is the engine's map - in Halo 3 mode the kit it is built on;
+		label is the harness's name for the run) */
+		fprintf(file, "# game=%s\n# map=%s\n# label=%s\n", halo3_mode_active() ? "halo3" : halo2_mode_active() ? "halo2" : "halo1",
+			map ? map : "", label ? label : "");
+		fprintf(file, "tick,player,x,y,z,vx,vy,vz,yaw,pitch,body,shield,dead,weapon,mag,reserve,frags,plasmas,"
+			"objects,actors,rng,h_objects,h_actors,h_unit\n");
+		map_written = TRUE;
+	}
+	seed = get_random_seed();
+	{
+		struct object_iterator objects;
+
+		object_iterator_new(&objects, _object_mask_all, 0);
+		while (object_iterator_next(&objects))
+		{
+			struct object_datum *object = object_get(objects.index);
+
+			TRACE_HASH(objects_hash, objects.index);
+			TRACE_HASH(objects_hash, object->definition_index);
+			TRACE_HASH(objects_hash, object->object.parent_object_index);
+			TRACE_HASH(objects_hash, object->object.position);
+			TRACE_HASH(objects_hash, object->object.translational_velocity);
+			TRACE_HASH(objects_hash, object->object.angular_velocity);
+			TRACE_HASH(objects_hash, object->object.forward);
+			TRACE_HASH(objects_hash, object->object.up);
+			TRACE_HASH(objects_hash, object->object.body_vitality);
+			TRACE_HASH(objects_hash, object->object.shield_vitality);
+			if (state_trace_globals.objects)
+			{
+				char const *name = tag_get_name(object->definition_index);
+				char const *slash = name ? strrchr(name, '\\') : NULL;
+
+				fprintf(state_trace_globals.objects, "%ld,%ld,%s,%ld,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n",
+					tick, (long)objects.index, slash ? slash + 1 : name ? name : "", (long)object->object.parent_object_index,
+					object->object.position.x, object->object.position.y, object->object.position.z,
+					object->object.translational_velocity.i * TICKS_PER_SECOND,
+					object->object.translational_velocity.j * TICKS_PER_SECOND,
+					object->object.translational_velocity.k * TICKS_PER_SECOND,
+					object->object.body_vitality, object->object.shield_vitality);
+			}
+			object_count++;
+		}
+	}
+	if (actor_data)
+	{
+		struct data_iterator iterator;
+		struct actor_datum *actor;
+
+		data_iterator_new(&iterator, actor_data);
+		while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			TRACE_HASH(actors_hash, iterator.datum_index);
+			TRACE_HASH(actors_hash, actor->meta.unit_index);
+			TRACE_HASH(actors_hash, actor->meta.active);
+			TRACE_HASH(actors_hash, actor->meta.dormant);
+			TRACE_HASH(actors_hash, actor->meta.encounter_index);
+			TRACE_HASH(actors_hash, actor->meta.squad_index);
+			TRACE_HASH(actors_hash, actor->meta.team_index);
+			TRACE_HASH(actors_hash, actor->state.mode);
+			TRACE_HASH(actors_hash, actor->state.action);
+			TRACE_HASH(actors_hash, actor->state.combat_status);
+			actor_count++;
+		}
+	}
+	{
+		struct data_iterator iterator;
+		struct player_datum *player;
+
+		data_iterator_new(&iterator, player_data);
+		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			struct unit_datum *unit;
+			struct weapon_datum *weapon = NULL;
+			char const *weapon_name = "";
+			short slot;
+			real yaw;
+			real pitch;
+			int mag = -1;
+			int reserve = -1;
+			unsigned long long unit_control_hash;
+
+			if (player->unit_index == NONE)
+				continue;
+			unit = unit_get(player->unit_index);
+			slot = unit->unit.current_weapon_index;
+			if (slot >= 0 && slot < MAXIMUM_WEAPONS_PER_UNIT && unit->unit.weapon_object_indices[slot] != NONE)
+				weapon = weapon_try_and_get(unit->unit.weapon_object_indices[slot]);
+			if (weapon)
+			{
+				char const *name = tag_get_name(weapon->definition_index);
+				char const *slash = name ? strrchr(name, '\\') : NULL;
+
+				weapon_name = slash ? slash + 1 : name ? name : "";
+				mag = weapon->weapon.magazines[0].rounds_loaded;
+				reserve = weapon->weapon.magazines[0].rounds_total;
+			}
+			{
+				unsigned long long unit_hash = TRACE_HASH_START;
+
+				TRACE_HASH(unit_hash, unit->unit.control_flags);
+				TRACE_HASH(unit_hash, unit->unit.desired_facing_vector);
+				TRACE_HASH(unit_hash, unit->unit.desired_aiming_vector);
+				TRACE_HASH(unit_hash, unit->unit.aiming_vector);
+				TRACE_HASH(unit_hash, unit->unit.desired_looking_vector);
+				TRACE_HASH(unit_hash, unit->unit.looking_vector);
+				TRACE_HASH(unit_hash, unit->unit.throttle);
+				TRACE_HASH(unit_hash, unit->unit.primary_trigger);
+				TRACE_HASH(unit_hash, unit->unit.animation.state);
+				TRACE_HASH(unit_hash, unit->unit.current_weapon_index);
+				unit_control_hash = unit_hash;
+			}
+			yaw = (real)atan2(unit->unit.aiming_vector.j, unit->unit.aiming_vector.i);
+			pitch = (real)asin(fmax(-1.0, fmin(1.0, unit->unit.aiming_vector.k)));
+			fprintf(file, "%ld,%ld,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%d,%s,%d,%d,%d,%d,%ld,%ld,%08lx,%016llx,%016llx,%016llx\n",
+				tick, (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index),
+				unit->object.position.x, unit->object.position.y, unit->object.position.z,
+				unit->object.translational_velocity.i * TICKS_PER_SECOND,
+				unit->object.translational_velocity.j * TICKS_PER_SECOND,
+				unit->object.translational_velocity.k * TICKS_PER_SECOND,
+				yaw, pitch, unit->object.body_vitality, unit->object.shield_vitality,
+				TEST_FLAG(unit->object.damage_flags, _object_dead_bit) ? 1 : 0, weapon_name, mag, reserve,
+				(int)unit->unit.grenade_counts[0], (int)unit->unit.grenade_counts[1],
+				object_count, actor_count, seed, objects_hash, actors_hash, unit_control_hash);
+			any = TRUE;
+		}
+	}
+	if (!any)
+	{
+		fprintf(file, "%ld,-1,,,,,,,,,,,,,,,,,%ld,%ld,%08lx,%016llx,%016llx,\n",
+			tick, object_count, actor_count, seed, objects_hash, actors_hash);
+	}
+	if (++state_trace_globals.rows % 30 == 0)
+		fflush(file);
+}

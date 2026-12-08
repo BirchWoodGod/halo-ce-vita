@@ -284,7 +284,17 @@ void determinism_check_game_load(
 	determinism_fixed_step_seeds(random_seed);
 #endif
 	if (determinism_active())
+	{
+		void network_game_set_random_seed(long random_seed);
+
 		*random_seed = determinism_globals.seed;
+		/* (and the network game's, which the host took from the clock: the
+		multiplayer bots seed their own numbers from it as they join the
+		game (mpbots.c's bot->random), and a replay's bots otherwise chose
+		otherwise - a recording with bots went its own way from the bots'
+		first random choice, about 5 s in on Guardian) */
+		network_game_set_random_seed((long)determinism_globals.seed);
+	}
 }
 
 /* players_update_before_game: the tick's actions recorded, or the
@@ -390,6 +400,11 @@ void determinism_check_tick_end(
 	long object_count = 0;
 	long tick;
 
+#ifdef HALO_HALO2
+	/* (Halo 2 mode's per-tick state trace, HALO_STATE_TRACE: verification
+	only, with or without the check - port/linux/game/halo2/h2_state_trace.c) */
+	{ void h2_state_trace_tick(void); h2_state_trace_tick(); }
+#endif
 	if (!determinism_active() || !determinism_globals.started || main_menu_is_active())
 		return;
 	/* (the tick just run: game_time_get has moved past it) */
@@ -478,6 +493,17 @@ long determinism_check_ticks_done(
 	return determinism_globals.ticks_done;
 }
 
+/* game_time.c (Halo 2 mode builds): whether the game runs one tick a frame -
+a check's game, recorded or replayed, so that what the main loop does
+between frames (a BSP switch, a cinematic's skip, a revert: main.c) comes
+after the same tick in every run, not after however many ticks a frame ran
+(01b's second BSP came a tick apart in a recording and its replay) */
+boolean determinism_check_tick_a_frame(
+	void)
+{
+	return determinism_active();
+}
+
 /* whether a replay is playing a recording now: render.c's render_tuning
 lets the drawing knobs go as far as in a local game only then (a setting
 naming no recording, or one that ran out, is no replay) */
@@ -488,6 +514,12 @@ boolean determinism_check_replaying(
 }
 
 #else
+
+boolean determinism_check_tick_a_frame(
+	void)
+{
+	return FALSE;
+}
 
 long determinism_check_ticks_done(
 	void)
