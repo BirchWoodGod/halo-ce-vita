@@ -31,7 +31,7 @@ enum
 	/* the menu part's version (h2_level.h): 19 the pause menu with all of
 	Halo 2's fonts (was the builder's 275); a stale menu file is made again
 	alone when its level loads */
-	H2_MENU_FILE_VERSION = 23,   /* (20: the lobby's text places, h2_menu_file_screen lobby; 21: units; 22: menu round 2's screens; 23: the report's panes and their skins) */
+	H2_MENU_FILE_VERSION = 24,   /* (20: the lobby's text places, h2_menu_file_screen lobby; 21: units; 22: menu round 2's screens; 23: the report's panes and their skins; 24: the subtitles popup's words) */
 	H2_MENU_MAXIMUM_BITMAPS = 1024,
 	H2_MENU_MAXIMUM_TEXTS = 640,
 	H2_MENU_MAXIMUM_ITEMS = 64,   /* (64: CHOOSE PLAYER EMBLEM's) */

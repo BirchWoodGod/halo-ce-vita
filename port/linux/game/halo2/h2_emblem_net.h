@@ -31,5 +31,9 @@ void h2_emblem_net_send_all(long machine_index);
 /* a message's entries: a joiner's on the host (machine_index its sender),
 the host's on a joiner (machine_index NONE) */
 void h2_emblem_net_handle(void const *entries, short count, long machine_index);
+/* (menu round 5) the pregame lobby's emblems: each frame (h2_menu.c), and a
+machine's stream message there (the message handlers; TRUE if it was one) */
+void h2_emblem_net_lobby_tick(void);
+boolean h2_emblem_net_lobby_message(long machine_index, void const *message, long size);
 
 #endif

@@ -36,6 +36,8 @@ void h2_medals_king_kill(long killing_player_index, long dead_player_index, bool
 	boolean dead_on_hill);
 /* (damage.c) a player killed by a shot to the head: the killer's Head Shots */
 void h2_medals_head_shot(long killing_player_index, long dead_player_index);
+struct damage_data;
+boolean h2_medals_test_head_shot(struct damage_data *damage, long unit_index);
 /* (h2_territories.c) a territory's holder changed (NONE: neutral) */
 void h2_medals_territory_changed(long previous_player_index, long holder_player_index);
 

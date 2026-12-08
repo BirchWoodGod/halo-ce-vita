@@ -1827,7 +1827,7 @@ boolean network_game_server_handle_client_message(
 					long machine_index;
 
 					network_game_server_get_client_machine(server, machine, &machine_index);
-					if (map_share_host_message(machine_index, message, message_buffer_size))
+					HALO2(if (__extension__ ({ boolean h2_emblem_net_lobby_message(long, void const *, long); h2_emblem_net_lobby_message(machine_index, message, message_buffer_size); })) break;) if (map_share_host_message(machine_index, message, message_buffer_size))
 						break;
 					/* (port: OpenCE's MCC package request, 103: declined,
 					mcc_network_messages.h) */

@@ -855,6 +855,12 @@ H2_ALIGN static void h2m_texts(struct build *build, struct h2_menu_file *menu, c
 			dialog's "..._help") */
 			text->description = !h2m_pane_literal &&
 				((n > 12 && !strcmp(name + n - 12, "_description")) || (n > 5 && !strcmp(name + n - 5, "_help")));
+			/* (menu round 5: the SUBTITLES popup's "subtitle_description" is
+			its own words - "Automatically display subtitles when needed or
+			force them on or off." -, its subheader as the other popups'
+			"subheader": its items have none of their own) */
+			if (owner == H2_MENU_SCREEN_SUBTITLES && !strcmp(name, "subtitle_description"))
+				text->description = FALSE;
 			/* (the map select's "no maps found" text, the level select's "not
 			yet unlocked": the slot under the picture where the focused map's
 			or level's description goes) */

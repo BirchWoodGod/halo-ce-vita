@@ -47,9 +47,16 @@ rate limited (h2_medals_protocol.c, fuzzed by net_fuzz_h2_medals.c).
 #include "game/game_engine.h"
 #include "game/players.h"
 #include "items/weapons.h"
+#include "items/weapon_definitions.h"
+#include "items/projectile_definitions.h"
 #include "memory/data.h"
 #include "networking/network_game_globals.h"
 #include "objects/objects.h"
+#include "objects/damage.h"
+#include "game/game_globals.h"
+#include "objects/damage_effect_definitions.h"
+#include "objects/object_definitions.h"
+#include "physics/collision_model_definitions.h"
 #include "units/units.h"
 
 #include "h2_hud.h"
@@ -362,6 +369,100 @@ void h2_medals_head_shot(long killing_player_index, long dead_player_index)
 	if (getenv("HALO_H2_MEDAL_LOG"))
 		platform_log("h2 medals: player %ld: a head shot (%d)", (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(killing_player_index),
 			(int)record->head_shots);
+}
+
+/* (the test's shot) a weapon's shot's damage if it can make a head shot
+(its flags' head shot bits, 1 and 11), else NONE */
+static long h2_medals_head_shot_damage(long weapon_index)
+{
+	struct weapon_definition *weapon;
+	struct weapon_trigger_definition *trigger;
+	long impact;
+
+	if (weapon_index == NONE || !object_try_and_get(weapon_index))
+		return NONE;
+	weapon = weapon_definition_get(object_get(weapon_index)->definition_index);
+	if (weapon->weapon.triggers.count <= 0)
+		return NONE;
+	trigger = TAG_BLOCK_GET_ELEMENT(&weapon->weapon.triggers, 0, struct weapon_trigger_definition);
+	impact = trigger->projectile.index != NONE ? projectile_definition_get(trigger->projectile.index)->projectile.impact_damage.index : NONE;
+	return impact != NONE && (damage_effect_definition_get(impact)->damage.flags & 0x802) ? impact : NONE;
+}
+
+/* (network_test.c's test shot, menu round 5: HALO_H2_TEST_HEAD_SHOT=1) the
+test's shot lands on the target's head - its collision model's head
+material, the one damage.c's head shot looks for - as a real shot there
+would; FALSE (and the shot as before) with the setting off or no head */
+boolean h2_medals_test_head_shot(struct damage_data *damage, long unit_index)
+{
+	struct object_definition const *definition;
+	struct collision_model const *collision_model;
+	short m;
+
+	if (!getenv("HALO_H2_TEST_HEAD_SHOT") || !atoi(getenv("HALO_H2_TEST_HEAD_SHOT")) || !halo2_mode_active() ||
+		!object_try_and_get(unit_index))
+	{
+		return FALSE;
+	}
+	/* (a shot that cannot make a head shot - the SMG's, which a Slayer
+	game starts with in hand -: the shooter's weapon that can, the battle
+	rifle beside it, as a player switching to it would shoot) */
+	if (!(damage_effect_definition_get(damage->definition_index)->damage.flags & 0x802) && damage->owner_object_index != NONE &&
+		object_try_and_get(damage->owner_object_index))
+	{
+		struct unit_datum *shooter = unit_get(damage->owner_object_index);
+		short w;
+
+		for (w = 0; w < 4; w++)
+		{
+			long weapon_index = shooter->unit.weapon_object_indices[w];
+
+			if (weapon_index == NONE || !object_try_and_get(weapon_index))
+				continue;
+			if (h2_medals_head_shot_damage(weapon_index) != NONE)
+			{
+				damage->definition_index = h2_medals_head_shot_damage(weapon_index);
+				break;
+			}
+		}
+	}
+	/* (none carried: one lying in the level picked up, as the test's kill
+	picks one up - Lockout's battle rifles) */
+	if (!(damage_effect_definition_get(damage->definition_index)->damage.flags & 0x802) && damage->owner_object_index != NONE &&
+		object_try_and_get(damage->owner_object_index))
+	{
+		struct object_iterator objects;
+
+		object_iterator_new(&objects, _object_mask_weapon, 0);
+		while (object_iterator_next(&objects))
+		{
+			long impact = h2_medals_head_shot_damage(objects.index);
+
+			if (object_get(objects.index)->object.parent_object_index == NONE && impact != NONE &&
+				unit_add_weapon_to_inventory(damage->owner_object_index, objects.index, TRUE))
+			{
+				platform_log("h2 medals: the test's shooter picks up %s", tag_get_name(object_get(objects.index)->definition_index));
+				damage->definition_index = impact;
+				break;
+			}
+		}
+	}
+	definition = object_definition_get(object_get(unit_index)->definition_index);
+	if (definition->object.collision_model.index == NONE)
+		return FALSE;
+	collision_model = collision_model_definition_get(definition->object.collision_model.index);
+	for (m = 0; m < (short)collision_model->resistance.materials.count; m++)
+	{
+		if (TEST_FLAG(TAG_BLOCK_GET_ELEMENT(&collision_model->resistance.materials, m, struct damage_resistance_material)->flags,
+			0 /* damage.c's _damage_material_head_bit */))
+		{
+			platform_log("h2 medals: the test's shot on %08lx's head (material %d, %s, flags %08lx)", (unsigned long)unit_index, (int)m,
+				tag_get_name(damage->definition_index), (unsigned long)damage_effect_definition_get(damage->definition_index)->damage.flags);
+			object_cause_damage(damage, unit_index, NONE, NONE, m, NULL);
+			return TRUE;
+		}
+	}
+	return FALSE;
 }
 
 static void h2_medals_type_count(long player_index, int which)

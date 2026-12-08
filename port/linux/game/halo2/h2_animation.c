@@ -2703,6 +2703,27 @@ H2_ALIGN static void graph_tables(struct h2_graph *graph)
 					mode_addresses[i] = modes + LAYOUT(graph)->mode_size * m;
 			}
 		}
+		/* (menu round 5: a graph with a "ui" mode - the Xbox mainmenu.map's
+		Spartan alone, of every map on the disc: "ui:rifle:idle:var1", the
+		rifle held low at the chest that APPEARANCE's player model stands in
+		on the retail captures - has its alert seat made of it, in patrol's
+		place: the menu's model asks for that seat (h2_menu.c), nothing else
+		in that level does. A Halo 2 graph's alone; HALO_H2_UI_MODE=0: patrol's
+		as before) */
+		if (!strcmp(mode_labels[i].h2, "patrol") && !LAYOUT(graph)->names_loose &&
+			!(getenv("HALO_H2_UI_MODE") && !atoi(getenv("HALO_H2_UI_MODE"))))
+		{
+			for (m = 0; m < mode_count; m++)
+			{
+				char mode_name[64];
+
+				if (!strcmp(string(graph, src_read32(graph, modes + LAYOUT(graph)->mode_size * m), mode_name, sizeof(mode_name)), "ui"))
+				{
+					mode_addresses[i] = modes + LAYOUT(graph)->mode_size * m;
+					platform_log("h2 animation: the ui mode is this graph's alert seat");
+				}
+			}
+		}
 		if (!strcmp(mode_labels[i].h2, "combat"))
 			combat = mode_addresses[i];
 		/* (boarding's modes: the PC tier's) */
