@@ -628,7 +628,7 @@ static struct
 	long remakes;
 	/* (h3-play round 2) part switches refused at a place: the target BSP had no floor under the player there */
 	struct { long bsp; real_point3d at; } refused[8];
-	long refused_next, switches_refused, switches_back, last_switch_clock, last_switch_from, put_back;
+	long refused_next, switches_refused, switches_back, last_switch_clock, last_switch_from, put_back, lifted;
 	real_point3d inside;            /* (where the player last stood on a floor inside a cluster of the BSP in) */
 	boolean inside_valid;
 	/* (h3-play round 2) the scenario's kill trigger volumes the scripts enabled/disabled (campaign: on unless disabled) */
@@ -5652,6 +5652,34 @@ static void parts_switch_walked(long bsp, long installed, real_point3d const *po
 	floor_describe(point, after, sizeof(after));
 	floor_after = floor_probe(point, 40.0f, TRUE, FALSE, &hit);
 	run_event("seam", "at %.1f %.1f %.1f: before %s; after %s", point->x, point->y, point->z, before, after);
+	/* (h3-play round 2: the switch comes 3 ticks after he left the old BSP's floor - he has dropped a few units by then:
+	r2c-010 fell 4 units past BSP 4's edge, where BSP 3's floor was over his head. The new BSP's floor up to 6 units over his
+	feet (a ray down from there) is where he would have walked onto it: he is put on it. HALO_H3_SEAM_LIFT=0: not) */
+	if (check && !floor_after && installed != NONE && !(getenv("HALO_H3_SEAM_LIFT") && !atoi(getenv("HALO_H3_SEAM_LIFT"))))
+	{
+		struct collision_result above;
+		real_point3d high = *point;
+		long player = local_player_get_player_index(0);
+		long unit = player != NONE ? player_get(player)->unit_index : NONE;
+
+		high.z += 6.0f;
+		if (unit != NONE && object_try_and_get(unit) && object_get(unit)->object.parent_object_index == NONE &&
+			floor_probe(&high, 6.5f, TRUE, FALSE, &above) && above.point.z > point->z)
+		{
+			struct object_datum *body = object_get(unit);
+			real_point3d onto = above.point;
+
+			onto.z += 0.05f;
+			object_set_position(unit, &onto, NULL, NULL);
+			body->object.translational_velocity.k = 0.0f;
+			h3s.lifted++;
+			run_event("seam", "the player (fallen %.1f under BSP %ld's floor while the switch came) put on it at %.1f %.1f %.1f", above.point.z - point->z,
+				bsp, onto.x, onto.y, onto.z);
+			h3s.last_switch_clock = h3s.clock;
+			h3s.last_switch_from = installed;
+			return;
+		}
+	}
 	/* (h3-play round 2: the player outside both BSPs' clusters - 010's grunt camp: he walked through BSP 3's opened seam
 	sealer at -48.6 57.8 into a place no BSP holds, cluster -1 in BSP 3 and in BSP 4, no floor in either (run d2-010) -:
 	switched back and put back where he last stood inside the level, as the sealer, a wall there, would have held him) */
