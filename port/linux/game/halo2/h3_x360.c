@@ -708,28 +708,36 @@ H3X_ALIGN static unsigned long tiled_offset(unsigned long x, unsigned long y, un
 		(((((y & 8) >> 2) + (x >> 3)) & 3) << 6) + (offset & 0x3F);
 }
 
-/* (round 3) the bytes the level's tiles reach: the last tile's blocks'
-furthest offset, not the whole 32 x 32 block tiles. A level less than 32
-blocks high (or wide) fills only part of its last tiles, and the 360 keeps
-it in no more: Floodgate's clouds_horizon_distant_color (512x32 DXT5) is
-55296 bytes in its page, not 65536 - the whole tiles' size did not fit, the
-required page's bytes past its own (its mips, then other bitmaps') were read
-instead, and its clouds drew a coloured checkerboard; the Phantom's 384x393
-maps (182256, 91120) were refused. Each matches the furthest offset exactly.
-HALO_H3X_TILED_SIZE=whole: the whole tiles, as before */
+/* the whole 32 x 32 block tiles' bytes: a tiled level's stride where several lie one after another (a 360 cube's
+faces, a fake lightmap's slices, a ripple pattern's) - see h3x_tiled_extent for the bytes one level reaches.
+(Integration build: the campaign branch's round 3 had made this function the extent itself, while the main menu and
+the base branch kept it the whole tiles and added h3x_tiled_extent; with the campaign's reading, every stride above
+came out short - the main menu's 16 x 16 fake lightmap read one slice of eight, and its ground drew black) */
 H3X_ALIGN unsigned long h3x_tiled_size(unsigned long blocks_wide, unsigned long blocks_high, unsigned long block_bytes)
+{
+	return ((blocks_wide + 31) & ~31UL) * ((blocks_high + 31) & ~31UL) * block_bytes;
+}
+
+/* (round 3) the bytes the level's tiles reach: the furthest block's offset, not the whole 32 x 32 block tiles. A
+level less than 32 blocks high (or wide) fills only part of its last tiles, and the 360 keeps it in no more:
+Floodgate's clouds_horizon_distant_color (512x32 DXT5) is 55296 bytes in its page, not 65536 - the whole tiles' size
+did not fit, the required page's bytes past its own (its mips, then other bitmaps') were read instead, and its clouds
+drew a coloured checkerboard; the Phantom's 384x393 maps (182256, 91120) were refused. Each matches the furthest offset
+exactly. The furthest block is in the last two rows of tiles (the 360 lays a tile's halves out among its
+neighbours'): those rows are looked at whole. HALO_H3X_TILED_SIZE=whole: the whole tiles, as before */
+H3X_ALIGN unsigned long h3x_tiled_extent(unsigned long blocks_wide, unsigned long blocks_high, unsigned long block_bytes)
 {
 	static int whole = -1;
 	unsigned long pitch = (blocks_wide + 31) & ~31UL, log_bytes = 0, x, y, furthest = 0;
 
 	if (whole < 0)
 		whole = getenv("HALO_H3X_TILED_SIZE") && !strcmp(getenv("HALO_H3X_TILED_SIZE"), "whole");
+	if (!blocks_wide || !blocks_high)
+		return 0;
 	while ((1UL << log_bytes) < block_bytes)
 		log_bytes++;
-	if (whole || !blocks_wide || !blocks_high || (1UL << log_bytes) != block_bytes)
-		return ((blocks_wide + 31) & ~31UL) * ((blocks_high + 31) & ~31UL) * block_bytes;
-	/* (the furthest block is in the last two rows of tiles: the 360 lays a
-	tile's halves out among its neighbours') */
+	if (whole || (1UL << log_bytes) != block_bytes)
+		return h3x_tiled_size(blocks_wide, blocks_high, block_bytes);
 	for (y = ((blocks_high - 1) & ~31UL) >= 32 ? ((blocks_high - 1) & ~31UL) - 32 : 0; y < blocks_high; y++)
 	{
 		for (x = 0; x < blocks_wide; x++)
@@ -741,31 +749,6 @@ H3X_ALIGN unsigned long h3x_tiled_size(unsigned long blocks_wide, unsigned long 
 		}
 	}
 	return furthest;
-}
-
-H3X_ALIGN unsigned long h3x_tiled_extent(unsigned long blocks_wide, unsigned long blocks_high, unsigned long block_bytes)
-{
-	unsigned long log_bytes = 0, x, y, end = 0;
-
-	if (!blocks_wide || !blocks_high)
-		return 0;
-	while ((1UL << log_bytes) < block_bytes)
-		log_bytes++;
-	if ((1UL << log_bytes) != block_bytes)
-		return h3x_tiled_size(blocks_wide, blocks_high, block_bytes);
-	/* (the last tile - the furthest - holds the last byte; its blocks alone
-	are looked at) */
-	for (y = (blocks_high - 1) & ~31UL; y < blocks_high; y++)
-	{
-		for (x = (blocks_wide - 1) & ~31UL; x < blocks_wide; x++)
-		{
-			unsigned long e = tiled_offset(x, y, (blocks_wide + 31) & ~31UL, log_bytes) + block_bytes;
-
-			if (e > end)
-				end = e;
-		}
-	}
-	return end;
 }
 
 H3X_ALIGN boolean h3x_untile_at(unsigned char const *in, unsigned long in_size, unsigned char *out, unsigned long blocks_wide,
