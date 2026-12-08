@@ -301,6 +301,21 @@ boolean halo2_mode_direct_make(
 		snprintf(why, (size_t)why_size, "%s is no Halo 2 map's name", map_name ? map_name : "?");
 		return FALSE;
 	}
+	/* (round 22: a Halo 3 level whose cache slot was kept from an earlier load - the main menu's after a
+	game (END GAME back to the Forge lobby): the slot said "cached", so its resolve, the prepare, was not run
+	again and the direct level was another's: "no direct Halo 3 level was prepared for mainmenu", the
+	"Couldn't load the map" box. Prepared here as its resolve would have, as h2_level.c does for Halo 2's) */
+	if (halo3_mode_active())
+	{
+		static unsigned char probe[0x800];
+		char path[300];
+
+		if (!h3_level_direct_header(name, probe))
+		{
+			platform_log("halo3: %s: its slot kept from an earlier load, prepared again", name);
+			halo2_mode_map_path(map_name, path, sizeof(path));
+		}
+	}
 	made = halo3_mode_active() ? h3_level_direct_make(name, tags, room, header, why, why_size) :
 		h2_level_direct_make(name, tags, room, header, why, why_size);
 	if (made)
@@ -317,8 +332,8 @@ boolean halo2_mode_direct_make(
 	}
 	h2_files_memory_usage(&held, &peak);
 	platform_log("%s: %s %s in memory from the player's MCC map, nothing written (the mode's files in memory: "
-		"%lu KB, %lu KB at most)", halo3_mode_active() ? "halo3" : "halo2", map_name, made ? "made" : "not made",
-		held / 1024, peak / 1024);
+		"%lu KB, %lu KB at most)%s%s", halo3_mode_active() ? "halo3" : "halo2", map_name, made ? "made" : "not made",
+		held / 1024, peak / 1024, made || !why[0] ? "" : ": ", made ? "" : why);
 	return made;
 #else
 	(void)map_name;

@@ -108,6 +108,7 @@ const char *platform_folder(enum port_folder folder);
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
 
 void h3_menu_campaign_saved(char const *mission, short difficulty) { (void)mission; (void)difficulty; }
+void h3_menu_return_to_forge_lobby(boolean wanted) { (void)wanted; }
 
 short h3_outside_objects_find(long *result, short maximum, boolean (*unmarked)(long object_index), boolean (*mark)(long object_index))
 {
@@ -2539,6 +2540,15 @@ static void appearance_apply(void)
 	h3_menu_appearance_set(&a);
 }
 
+/* (round 22, the Forge's END GAME: forge_menu_halo3.inc) the front end opens on the Forge lobby when its
+level is loaded next - Halo 3's END GAME goes back to the lobby, LEAVE GAME (FALSE) to the main menu */
+static boolean h3m_forge_lobby_next;
+
+void h3_menu_return_to_forge_lobby(boolean wanted)
+{
+	h3m_forge_lobby_next = wanted;
+}
+
 /* the campaign's last mission started, for the main menu's RESUME SOLO GAME (the campaign's
 code calls this as the player gets on: h3_level.h) */
 void h3_menu_campaign_saved(char const *mission, short difficulty)
@@ -3251,6 +3261,8 @@ static void named_string(struct h3_cache *cache, struct h3m_screen const *screen
 	}
 }
 
+static void screen_open(short screen, short focus);
+
 static void h3m_load(void)
 {
 	struct h3_cache *cache;
@@ -3539,6 +3551,14 @@ static void h3m_load(void)
 	h3m.leaving = NONE;
 	h3m.focus_at = 0;
 	h3m.editing = FALSE;
+	/* (round 22: back from a Forge game's END GAME - its lobby, over the main menu, as Halo 3's) */
+	if (h3m_forge_lobby_next && h3m.loaded)
+	{
+		screen_open(_h3m_screen_lobby_forge, 1);
+		h3m.leaving = NONE;
+		platform_log("h3 menu: back to the Forge lobby (END GAME)");
+	}
+	h3m_forge_lobby_next = FALSE;
 	appearance_apply();
 	platform_log("h3 menu: %ld animations, %ld collections", h3m.animation_count, h3m.collection_count);
 	platform_log("h3 menu: %s: %ld textures, %ld camera points, %ld text colours", h3m.loaded ? "Halo 3's front end" : "not read: this engine's menus",
