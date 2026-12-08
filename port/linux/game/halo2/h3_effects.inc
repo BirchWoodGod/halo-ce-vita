@@ -2828,6 +2828,25 @@ H2_ALIGN static void h3fx_equipment_purposes(struct build *build)
 		}
 		if (h3_cache_read32(cache, t.address + 0x70) == 'effe')
 			effects[effect_count++] = h3_cache_reference(cache, t.address + 0x70);
+		/* (round 22: its model's shield depleted and recharging effects - hlmt 0x88 new damage info, 0xA4 each:
+		0x48, 0x58 -, the deployable cover's fx\shield_collapse and fx\shield_recharge; h3_equipment.c plays
+		them as its shield goes down and comes back) */
+		{
+			struct h3_cache_tag model;
+			long info_count;
+			unsigned long info;
+			int r;
+
+			if (h3_cache_tag_get(cache, h3_cache_reference(cache, t.address + 0x34), &model) && model.address &&
+				h3_cache_block(cache, model.address + 0x88, 0xA4, &info_count, &info) && info_count > 0)
+			{
+				for (r = 0; r < 2 && effect_count < 7; r++)
+				{
+					if (h3_cache_read32(cache, info + (r ? 0x58 : 0x48)) == 'effe')
+						effects[effect_count++] = h3_cache_reference(cache, info + (r ? 0x58 : 0x48));
+				}
+			}
+		}
 		if (h3_cache_block(cache, t.address + 0x1C8, 0x30, &mine_count, &mine) && mine_count > 0 && h3_cache_read32(cache, mine) == 'effe')
 			effects[effect_count++] = h3_cache_reference(cache, mine);
 		/* (its end - the trip mine's and power drainer's explosions, the

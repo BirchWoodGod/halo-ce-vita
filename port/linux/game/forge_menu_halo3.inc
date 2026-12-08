@@ -12,6 +12,9 @@ and without HALO_HALO2 (a build with no Halo 2/3 mode) all of it is stubs. */
 #ifdef HALO_HALO2
 #include "halo2/h3_forge_ui.h"
 #include "input/input.h"
+#include "game/game.h"
+#include "../src/p2p.h"
+#include "../src/port_config.h"
 
 boolean halo3_mode_active(void);
 
@@ -55,7 +58,13 @@ static struct
 	/* (round 16) CHANGE GAME TYPE's choice for the next round (forge_halo3.inc's types), if one is chosen */
 	short game_type;
 	boolean game_type_chosen;
+	/* (round 22) Privacy's choice while this machine hosts an internet game: invite only (not listed) */
+	boolean invite_only, invite_only_read;
 } forge_menu_halo3;
+
+/* (round 22, h3_menu.c) the front end opens on the Forge lobby when its level is loaded next (Halo 3's END
+GAME goes back to the lobby; LEAVE GAME to the main menu) */
+void h3_menu_return_to_forge_lobby(boolean wanted);
 
 /* (round 16, forge_halo3.inc's) the game types and teams */
 short forge_halo3_game_type_count(void);
@@ -64,16 +73,22 @@ short forge_halo3_game_type_now(void);
 boolean forge_halo3_new_round_as(short type);
 short forge_halo3_team_now(void);
 boolean forge_halo3_team_set(short team);
+/* (round 22, forge_halo3.inc's) a kind's run-time counts, and a step of its minimum or maximum */
+boolean forge_halo3_run_time(short category, short item_index, short *placed, short *minimum, short *maximum, short *in_play);
+boolean forge_halo3_run_time_step(short category, short item_index, boolean maximum, short step);
 
 /* the FORGE pane's rows before the layouts, and LAYOUTS' row of a pane row */
 enum
 {
-	_h3_editor_player_mode = 0,
+	/* (round 22) Halo 3's order (game_editor\sidebar_items): Privacy first, LEAVE GAME before END GAME */
+	_h3_editor_privacy = 0,
+	_h3_editor_player_mode,
 	_h3_editor_save,
 	_h3_editor_save_new,
 	_h3_editor_new_round,
 	_h3_editor_game_type,
 	_h3_editor_teams,
+	_h3_editor_leave,
 	_h3_editor_end_game,
 	NUMBER_OF_H3_EDITOR_ACTIONS
 };
@@ -284,6 +299,32 @@ static void forge_menu_halo3_keyboard_view(
 	snprintf(keyboard->legend[4], sizeof(keyboard->legend[4]), "Done");
 }
 #define H3_EDITOR_END_GAME_ARMED 30000
+#define H3_EDITOR_LEAVE_ARMED 30001
+
+/* (round 22) Privacy's value, as Halo 3's start menu words it (<lobby-privacy/>: "Offline", "System link",
+"Open", "Invite only" - the pane's strings) and whether it may be changed here: a local game is Offline (no
+one can join it), a game on the LAN System link (anyone on the LAN can, as Halo 3's), only the host of an
+internet game chooses between Open (listed in the server browser) and Invite only (reached by its invite) -
+the port's Server Setup PUBLIC, p2p_set_hosting_public */
+static boolean forge_menu_halo3_privacy(
+	char *words,
+	int size)
+{
+	short connection = (short)game_connection();
+	boolean internet = FALSE;
+
+#ifdef HALO_GAME_BROWSER
+	internet = connection == _game_connection_network_server && p2p_hosting_internet();
+#endif
+	if (internet && !forge_menu_halo3.invite_only_read)
+	{
+		forge_menu_halo3.invite_only = !config_boolean("network.host_public");
+		forge_menu_halo3.invite_only_read = TRUE;
+	}
+	snprintf(words, (size_t)size, "%s", connection == _game_connection_local ? "Offline" : !internet ? "System link" :
+		forge_menu_halo3.invite_only ? "Invite only" : "Open");
+	return internet;
+}
 
 static short forge_menu_halo3_layouts_row(
 	short row)
@@ -393,6 +434,24 @@ static boolean forge_menu_halo3_editor_handle(
 		}
 		return TRUE;
 	}
+	/* (round 22: Privacy - left, right and A change it where it may be changed) */
+	if ((pressed & (GUIDE_INPUT_LEFT | GUIDE_INPUT_RIGHT | GUIDE_INPUT_A)) && *row == _h3_editor_privacy)
+	{
+		char words[32];
+
+		if (!forge_menu_halo3_privacy(words, sizeof(words)))
+		{
+			platform_log("forge: Halo 3's Privacy: %s (not changed here)", words);
+			sound(SOUND_ERROR);
+			return TRUE;
+		}
+		forge_menu_halo3.invite_only = !forge_menu_halo3.invite_only;
+		p2p_set_hosting_public(!forge_menu_halo3.invite_only);
+		forge_menu_halo3_privacy(words, sizeof(words));
+		platform_log("forge: Halo 3's Privacy: %s", words);
+		sound(SOUND_CURSOR);
+		return TRUE;
+	}
 	/* (round 16: CHANGE GAME TYPE and CHANGE TEAMS are spinners, Halo 3's: left and right change them) */
 	if ((pressed & (GUIDE_INPUT_LEFT | GUIDE_INPUT_RIGHT)) && (*row == _h3_editor_game_type || *row == _h3_editor_teams))
 	{
@@ -493,7 +552,27 @@ static boolean forge_menu_halo3_editor_handle(
 				return TRUE;
 			}
 			disarm();
-			platform_log("forge: Halo 3's END GAME");
+			platform_log("forge: Halo 3's END GAME: to the Forge lobby");
+			/* (round 22: Halo 3's END GAME ends the round for everyone and goes back to the lobby) */
+			h3_menu_return_to_forge_lobby(TRUE);
+			forge_menu_ask(_forge_menu_ask_end_game, 0, 0, NULL);
+			sound(SOUND_FORWARD);
+			close_screen();
+			return TRUE;
+		case _h3_editor_leave:
+			/* (round 22: LEAVE GAME, pressed twice as END GAME - this player leaves the game and the party,
+			to the main menu; a local game ends with it) */
+			if (!armed(H3_EDITOR_LEAVE_ARMED, GUIDE_INPUT_A))
+			{
+				forge_menu.armed_tab = forge_menu.tab;
+				forge_menu.armed_row = H3_EDITOR_LEAVE_ARMED;
+				forge_menu.armed_button = GUIDE_INPUT_A;
+				sound(SOUND_CURSOR);
+				return TRUE;
+			}
+			disarm();
+			platform_log("forge: Halo 3's LEAVE GAME: to the main menu");
+			h3_menu_return_to_forge_lobby(FALSE);
 			forge_menu_ask(_forge_menu_ask_end_game, 0, 0, NULL);
 			sound(SOUND_FORWARD);
 			close_screen();
@@ -690,6 +769,19 @@ static boolean forge_menu_halo3_handle(
 			forge_menu_halo3.summary = FALSE;
 			sound(SOUND_BACK);
 		}
+		else if ((pressed & (GUIDE_INPUT_LEFT | GUIDE_INPUT_RIGHT)) && forge_menu_halo3.item_summary)
+		{
+			/* (round 22: RUN-TIME MINIMUM and MAXIMUM are spinners, Halo 3's: left and right change them) */
+			boolean changed = FALSE;
+
+			if (forge_menu_halo3.summary_row == _h3_item_budget_minimum || forge_menu_halo3.summary_row == _h3_item_budget_maximum)
+			{
+				changed = forge_halo3_run_time_step(forge_menu_halo3.item_category, forge_menu_halo3.item_row,
+					forge_menu_halo3.summary_row == _h3_item_budget_maximum,
+					(short)((pressed & GUIDE_INPUT_LEFT) ? -1 : 1));
+			}
+			sound(changed ? SOUND_CURSOR : SOUND_ERROR);
+		}
 		else if (pressed & (GUIDE_INPUT_UP | GUIDE_INPUT_DOWN))
 		{
 			if (step_row(&forge_menu_halo3.summary_row, forge_menu_halo3.item_summary ? NUMBER_OF_H3_ITEM_BUDGET_ROWS :
@@ -785,6 +877,19 @@ boolean forge_menu_halo3_draw(
 		values[_h3_item_budget_maximum] = item.placed;
 		values[_h3_item_budget_allowed] = left >= 0 ? left + item.placed : item.placed;
 		values[_h3_item_budget_cost] = price * item.placed;
+		/* (round 22: the run-time counts, forge_halo3.inc's - read each frame, so they follow what is placed
+		and deleted; the cost is the run-time maximum's) */
+		{
+			short placed, minimum, maximum, in_play;
+
+			if (forge_halo3_run_time(forge_menu_halo3.item_category, forge_menu_halo3.item_row, &placed, &minimum, &maximum, &in_play))
+			{
+				values[_h3_item_budget_placed] = placed;
+				values[_h3_item_budget_minimum] = minimum;
+				values[_h3_item_budget_maximum] = maximum;
+				values[_h3_item_budget_cost] = price * maximum;
+			}
+		}
 		for (row = 0; row < NUMBER_OF_H3_ITEM_BUDGET_ROWS; row++)
 		{
 			char words[H3_FORGE_UI_NAME];
@@ -839,14 +944,15 @@ boolean forge_menu_halo3_draw(
 		char name[48], text[96];
 
 		boolean own = forge_menu_halo3_pane_rows();
-		/* (round 15: its own rows, Halo 3's order - GO TO PLAYER MODE, SAVE CHANGES, SAVE AS NEW MAP...,
-		START NEW ROUND, (round 16) CHANGE GAME TYPE, CHANGE TEAMS, END GAME; Privacy and LEAVE GAME are not
-		offered) */
+		/* (round 15: its own rows, Halo 3's order - (round 22) Privacy, GO TO PLAYER MODE, SAVE CHANGES, SAVE AS
+		NEW MAP..., START NEW ROUND, (round 16) CHANGE GAME TYPE, CHANGE TEAMS, (round 22) LEAVE GAME, END GAME;
+		the names game_editor\sidebar_items gives them) */
 		static struct { char const *name, *words; } const own_rows[NUMBER_OF_H3_EDITOR_ACTIONS] =
 		{
+			{ "in_game_change_network_privacy", "Privacy (<lobby-privacy/>)" },
 			{ "exit_editor_mode", "GO TO PLAYER MODE" }, { "save_map", "SAVE CHANGES" }, { "save_map_as", "SAVE AS NEW MAP..." },
-			{ "reset_map", "START NEW ROUND" }, { "change_game_type", "CHANGE GAME TYPE" }, { "change_teams", "CHANGE TEAMS" },
-			{ "end_session", "END GAME" },
+			{ "reset_map", "START NEW ROUND" }, { "change_gametype", "CHANGE GAME TYPE" }, { "change_teams", "CHANGE TEAMS" },
+			{ "leave_editor", "LEAVE GAME" }, { "end_session", "END GAME" },
 		};
 		short first = own ? NUMBER_OF_H3_EDITOR_ACTIONS : NUMBER_OF_LAYOUTS_ACTIONS;
 
@@ -918,6 +1024,27 @@ boolean forge_menu_halo3_draw(
 				else
 					snprintf(view.rows[j], sizeof(view.rows[0]), "%s: %s", words, value);
 			}
+		}
+		/* (round 22: Privacy's token, its value) */
+		if (own)
+		{
+			char state[32], value[32], words[H3_FORGE_UI_NAME], *token;
+
+			forge_menu_halo3_privacy(state, sizeof(state));
+			forge_menu_halo3_words(state, value, sizeof(value));
+			snprintf(words, sizeof(words), "%s", view.rows[_h3_editor_privacy]);
+			if ((token = strstr(words, "<lobby-privacy/>")) != NULL)
+			{
+				*token = 0;
+				snprintf(view.rows[_h3_editor_privacy], sizeof(view.rows[0]), "%s%s%s", words, value, token + strlen("<lobby-privacy/>"));
+			}
+		}
+		if (own && armed(H3_EDITOR_LEAVE_ARMED, GUIDE_INPUT_A))
+		{
+			char words[H3_FORGE_UI_NAME];
+
+			snprintf(words, sizeof(words), "%s", view.rows[_h3_editor_leave]);
+			snprintf(view.rows[_h3_editor_leave], sizeof(view.rows[0]), "CONFIRM: %s", words);
 		}
 		if (own && armed(H3_EDITOR_END_GAME_ARMED, GUIDE_INPUT_A))
 		{

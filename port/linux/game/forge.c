@@ -1040,6 +1040,7 @@ static boolean forge_halo3_built(void);
 static boolean forge_halo3_room(long tag_index, boolean quiet);
 static boolean forge_halo3_budget_words(char *words, int size);
 static boolean forge_halo3_item_words(long tag_index, char *words, int size);
+static short forge_halo3_run_time_respawn(struct forge_placed const *placed);
 static boolean forge_halo3_hud_draw(short local_player_index);
 struct scenario_netgame_flag;
 static short forge_halo3_teleporter_flags(struct scenario_netgame_flag *flags, short room);
@@ -5306,10 +5307,16 @@ static void forge_item_life_update(
 			platform_log("forge: %s (#%ld) gone from its spot: back in %d s", forge_tag_leaf(placed->tag_index), placed->id,
 				(int)placed->respawn_seconds);
 		}
-		if (!placed->has_home || !placed->respawn_seconds ||
-			now + 1 - placed->dead_tick < (long)placed->respawn_seconds * FORGE_TICKS_PER_SECOND)
+		/* (Halo 3's run-time counts, forge_halo3.inc: back now under the kind's minimum, waiting at its
+		maximum; else its own respawn time) */
 		{
-			continue;
+			short run_time = forge_halo3_run_time_respawn(placed);
+
+			if (!placed->has_home || run_time < 0 || (run_time == 0 && (!placed->respawn_seconds ||
+				now + 1 - placed->dead_tick < (long)placed->respawn_seconds * FORGE_TICKS_PER_SECOND)))
+			{
+				continue;
+			}
 		}
 		kept = *placed;
 		forge_placed_remove(index);

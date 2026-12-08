@@ -24,6 +24,22 @@ static struct
 	long entry_of_palette[MAXIMUM_FORGE_PALETTE_TAGS];
 } forge_halo3;
 
+/* (round 22) Halo 3's run-time counts of each palette kind (the creation menu's X on an object: its
+help, the map's - "The item will automatically spawn if the number of this type of item ever falls below
+the minimum.", "This sets the maximum number of this type of item that can be on the map. This counts
+towards your budget."): the minimum, and the maximum reserved over the placed count - the maximum is
+never under the placed count (placing one more raises it, deleting one takes it back down unless more were
+reserved), and the budget is spent on the maximum, not the placed count. Kept for the map while the
+session's Forge games are of it (new rounds, game types), not in the layout's file */
+static struct
+{
+	char map[32];
+	unsigned char minimum[MAXIMUM_FORGE_PALETTE_TAGS];
+	unsigned char reserved[MAXIMUM_FORGE_PALETTE_TAGS];
+	/* (each kind's in-play count logged as it changes, HALO_H3_FORGE_RUN_TIME_LOG=1) */
+	short logged[MAXIMUM_FORGE_PALETTE_TAGS];
+} forge_halo3_run;
+
 /* whether this Forge game's palette and budget are Halo 3's: a Forge game
 (or a layout played) of a Halo 3 map whose palette the made level kept */
 static boolean forge_halo3_active(
@@ -107,6 +123,43 @@ static boolean forge_halo3_palette_build(
 		}
 	}
 	forge_halo3.built = TRUE;
+	/* (round 22: the run-time counts kept while the map is the same) */
+	if (_stricmp(forge_halo3_run.map, h3_forge_map()))
+	{
+		short k;
+
+		csmemset(&forge_halo3_run, 0, sizeof(forge_halo3_run));
+		snprintf(forge_halo3_run.map, sizeof(forge_halo3_run.map), "%s", h3_forge_map());
+		for (k = 0; k < MAXIMUM_FORGE_PALETTE_TAGS; k++)
+			forge_halo3_run.logged[k] = NONE;
+	}
+	/* (tests: HALO_H3_FORGE_RUN_TIME="<name>:<minimum>:<maximum>;..." - a kind's run-time counts as its menu
+	would set them) */
+	if (getenv("HALO_H3_FORGE_RUN_TIME"))
+	{
+		char list[256], *entry, *rest = NULL;
+
+		snprintf(list, sizeof(list), "%s", getenv("HALO_H3_FORGE_RUN_TIME"));
+		for (entry = strtok_r(list, ";", &rest); entry; entry = strtok_r(NULL, ";", &rest))
+		{
+			char *colon = strchr(entry, ':');
+			int minimum = 0, maximum = 0;
+			short k;
+
+			if (!colon || sscanf(colon + 1, "%d:%d", &minimum, &maximum) != 2)
+				continue;
+			*colon = 0;
+			for (k = 0; k < forge_globals.palette_count; k++)
+			{
+				if (!_stricmp(forge_globals.palette[k].name, entry))
+				{
+					forge_halo3_run.minimum[k] = (unsigned char)PIN(minimum, 0, 255);
+					forge_halo3_run.reserved[k] = (unsigned char)PIN(maximum, 0, 255);
+					platform_log("forge: Halo 3's run-time counts of %s (test): minimum %d, maximum %d", entry, minimum, maximum);
+				}
+			}
+		}
+	}
 	platform_log("forge: Halo 3's palette of %s: %d kinds (%d not in the level, %d named from the map's strings); budget %.0f",
 		h3_forge_map(), forge_globals.palette_count, missing, named, h3_forge_budget());
 	return TRUE;
@@ -134,9 +187,55 @@ static struct h3_forge_entry const *forge_halo3_entry_of_tag(
 	return NULL;
 }
 
+/* (round 22) a tag's palette index while the palette is Halo 3's, else NONE */
+static short forge_halo3_palette_of_tag(
+	long tag_index)
+{
+	short index;
+
+	if (!forge_halo3.built || !forge_halo3_active() || tag_index == NONE)
+		return NONE;
+	for (index = 0; index < forge_globals.palette_count; index++)
+	{
+		if (forge_globals.palette[index].tag_index == tag_index)
+			return index;
+	}
+	return NONE;
+}
+
+/* (round 22) how many of a tag the layout places */
+static short forge_halo3_placed_of(
+	long tag_index)
+{
+	short index, count = 0;
+
+	for (index = 0; index < forge_globals.placed_count && index < FORGE_MAXIMUM_OBJECTS; index++)
+	{
+		if (!forge_globals.placed[index].ai && forge_globals.placed[index].tag_index == tag_index)
+			count++;
+	}
+	return count;
+}
+
+/* (round 22) a palette kind's run-time maximum: its placed count, or more where more were reserved (never
+over the map's most) */
+static short forge_halo3_run_maximum(
+	short palette,
+	short placed)
+{
+	struct h3_forge_entry const *h3 = palette >= 0 && palette < forge_globals.palette_count ?
+		h3_forge_get(forge_halo3.entry_of_palette[palette]) : NULL;
+	short maximum = (short)MAX(placed, (short)forge_halo3_run.reserved[palette]);
+
+	if (h3 && h3->maximum > 0)
+		maximum = (short)MIN(maximum, (short)MAX(h3->maximum, placed));
+	return maximum;
+}
+
 /* what the layout's objects cost (a kind not in the map's palettes, one of
 the map's own objects taken into the layout, costs nothing), and how many
-of a tag it holds */
+of a tag it holds. (Round 22: each kind at its run-time maximum - its placed
+count, or what more is reserved -, as Halo 3's budget counts it) */
 static float forge_halo3_spent(
 	long tag_index,
 	short *of_tag)
@@ -145,21 +244,147 @@ static float forge_halo3_spent(
 	short index;
 
 	if (of_tag)
-		*of_tag = 0;
+		*of_tag = tag_index != NONE ? forge_halo3_placed_of(tag_index) : 0;
+	if (!forge_halo3.built || !forge_halo3_active())
+		return 0.0f;
+	for (index = 0; index < forge_globals.palette_count; index++)
+	{
+		struct h3_forge_entry const *h3 = h3_forge_get(forge_halo3.entry_of_palette[index]);
+		short placed;
+
+		if (!h3 || h3->price <= 0.0f)
+			continue;
+		placed = forge_halo3_placed_of(forge_globals.palette[index].tag_index);
+		spent += h3->price * (float)forge_halo3_run_maximum(index, placed);
+	}
+	return spent;
+}
+
+/* (round 22) how many of the layout's objects of a tag are in play now: placed and still there - on its spot
+or carried off (a weapon held stays the layout's until it is gone); not the map's own objects of the kind (the
+layout's palette budget is the layout's), not one gone (a grenade picked up, a weapon purged) */
+static short forge_halo3_in_play(
+	long tag_index)
+{
+	short index, count = 0;
+
 	for (index = 0; index < forge_globals.placed_count && index < FORGE_MAXIMUM_OBJECTS; index++)
 	{
 		struct forge_placed const *placed = &forge_globals.placed[index];
-		struct h3_forge_entry const *h3;
 
-		if (placed->ai || placed->tag_index == NONE)
-			continue;
-		if (of_tag && placed->tag_index == tag_index)
-			(*of_tag)++;
-		h3 = forge_halo3_entry_of_tag(placed->tag_index);
-		if (h3 && h3->price > 0.0f)
-			spent += h3->price;
+		if (!placed->ai && placed->tag_index == tag_index && placed->object_index != NONE && object_try_and_get(placed->object_index))
+			count++;
 	}
-	return spent;
+	return count;
+}
+
+/* (round 22) a category's item's tag (forge_category_item's), else NONE */
+static long forge_halo3_category_item_tag(
+	short category,
+	short item_index)
+{
+	if (category < 0 || category >= NUMBER_OF_FORGE_CATEGORIES || item_index < 0 || item_index >= forge_category_item_count(category) ||
+		forge_marker_category_first(category) != NONE || category == _forge_category_effects || category == _forge_category_decals)
+	{
+		return NONE;
+	}
+	return forge_globals.palette[forge_globals.palette_first[category] + item_index].tag_index;
+}
+
+/* (round 22, forge_menu_halo3.inc's item budget) a kind's (a category's item's) run-time numbers: placed
+on the map, the run-time minimum and maximum, how many are in play now; FALSE when the kind is not Halo 3's */
+boolean forge_halo3_run_time(
+	short category,
+	short item_index,
+	short *placed,
+	short *minimum,
+	short *maximum,
+	short *in_play)
+{
+	long tag_index = forge_halo3_category_item_tag(category, item_index);
+	short palette = forge_halo3_palette_of_tag(tag_index);
+
+	if (palette == NONE)
+		return FALSE;
+	*placed = forge_halo3_placed_of(tag_index);
+	*maximum = forge_halo3_run_maximum(palette, *placed);
+	*minimum = (short)MIN((short)forge_halo3_run.minimum[palette], *maximum);
+	*in_play = forge_halo3_in_play(tag_index);
+	return TRUE;
+}
+
+/* (round 22) a kind's run-time minimum (maximum FALSE) or maximum stepped: the minimum 0 to the maximum,
+the maximum the placed count to the map's most (within the budget: a step up costs the kind's price);
+FALSE (with the notice said) when it can't go further */
+boolean forge_halo3_run_time_step(
+	short category,
+	short item_index,
+	boolean maximum,
+	short step)
+{
+	long tag_index = forge_halo3_category_item_tag(category, item_index);
+	short palette = forge_halo3_palette_of_tag(tag_index), placed, most, now;
+	struct h3_forge_entry const *h3;
+
+	if (palette == NONE || !step)
+		return FALSE;
+	h3 = h3_forge_get(forge_halo3.entry_of_palette[palette]);
+	placed = forge_halo3_placed_of(tag_index);
+	most = forge_halo3_run_maximum(palette, placed);
+	if (!maximum)
+	{
+		now = (short)MIN((short)forge_halo3_run.minimum[palette], most);
+		if (now + step < 0 || now + step > most)
+			return FALSE;
+		forge_halo3_run.minimum[palette] = (unsigned char)(now + step);
+		platform_log("forge: Halo 3's run-time minimum of %s: %d", forge_globals.palette[palette].name, now + step);
+		return TRUE;
+	}
+	now = most;
+	if (now + step < placed || now + step > 255 || (h3 && h3->maximum > 0 && now + step > h3->maximum))
+	{
+		if (step > 0 && h3 && h3->maximum > 0)
+			forge_notice("No more %s: the map allows %ld.", h3->display, h3->maximum);
+		return FALSE;
+	}
+	if (step > 0 && h3 && h3_forge_budget() > 0.0f && h3->price > 0.0f &&
+		forge_halo3_spent(NONE, NULL) + h3->price * step > h3_forge_budget() + 0.001f)
+	{
+		forge_notice("Over budget: %s costs $%.0f, $%.0f of $%.0f left.", h3->display, h3->price,
+			h3_forge_budget() - forge_halo3_spent(NONE, NULL), h3_forge_budget());
+		return FALSE;
+	}
+	forge_halo3_run.reserved[palette] = (unsigned char)(now + step);
+	if (forge_halo3_run.minimum[palette] > now + step)
+		forge_halo3_run.minimum[palette] = (unsigned char)(now + step);
+	platform_log("forge: Halo 3's run-time maximum of %s: %d (%d placed)", forge_globals.palette[palette].name, now + step, placed);
+	return TRUE;
+}
+
+/* (round 22, forge_item_life_update) a placed item gone from its spot, by its kind's run-time counts:
+1 when it comes back now (fewer of its kind in play than the run-time minimum), -1 when it waits (as
+many in play as the run-time maximum), 0 when its own respawn time says */
+static short forge_halo3_run_time_respawn(
+	struct forge_placed const *placed)
+{
+	short palette = placed && !placed->ai ? forge_halo3_palette_of_tag(placed->tag_index) : NONE;
+	short count, maximum, minimum, in_play;
+
+	if (palette == NONE)
+		return 0;
+	count = forge_halo3_placed_of(placed->tag_index);
+	maximum = forge_halo3_run_maximum(palette, count);
+	minimum = (short)MIN((short)forge_halo3_run.minimum[palette], maximum);
+	in_play = forge_halo3_in_play(placed->tag_index);
+	if (getenv("HALO_H3_FORGE_RUN_TIME_LOG") && atoi(getenv("HALO_H3_FORGE_RUN_TIME_LOG")) && in_play != forge_halo3_run.logged[palette])
+	{
+		forge_halo3_run.logged[palette] = in_play;
+		platform_log("forge: Halo 3's run-time %s: %d in play (minimum %d, maximum %d, %d placed)", forge_globals.palette[palette].name,
+			in_play, minimum, maximum, count);
+	}
+	if (in_play >= maximum)
+		return -1;
+	return in_play < minimum ? 1 : 0;
 }
 
 /* whether one more of the tag fits Halo 3's budget (forge_place's check,
@@ -180,6 +405,13 @@ static boolean forge_halo3_room(
 		if (!quiet)
 			forge_notice("No more %s: the map allows %ld.", h3->display, h3->maximum);
 		return FALSE;
+	}
+	/* (round 22: one more within the run-time maximum reserved costs nothing more) */
+	{
+		short palette = forge_halo3_palette_of_tag(tag_index);
+
+		if (palette != NONE && of_tag < forge_halo3_run_maximum(palette, of_tag))
+			return TRUE;
 	}
 	if (h3_forge_budget() > 0.0f && h3->price > 0.0f && spent + h3->price > h3_forge_budget() + 0.001f)
 	{
@@ -214,7 +446,7 @@ static boolean forge_halo3_item_words(
 
 	if (!h3)
 		return FALSE;
-	forge_halo3_spent(tag_index, &of_tag);
+	of_tag = forge_halo3_placed_of(tag_index);
 	if (h3->maximum > 0)
 		snprintf(words, (size_t)size, "$%.0f each, %d of %ld placed", h3->price, of_tag, h3->maximum);
 	else
@@ -526,5 +758,6 @@ static boolean forge_halo3_built(void) { return FALSE; }
 static boolean forge_halo3_room(long tag_index, boolean quiet) { (void)tag_index; (void)quiet; return TRUE; }
 static boolean forge_halo3_budget_words(char *words, int size) { (void)words; (void)size; return FALSE; }
 static boolean forge_halo3_item_words(long tag_index, char *words, int size) { (void)tag_index; (void)words; (void)size; return FALSE; }
+static short forge_halo3_run_time_respawn(struct forge_placed const *placed) { (void)placed; return 0; }
 
 #endif
