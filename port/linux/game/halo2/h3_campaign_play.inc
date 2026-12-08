@@ -398,6 +398,28 @@ static void play_ahead(long unit, real_point3d const *here, real_point3d const *
 	else
 		snprintf(out, size, "the structure (surface %ld) at %.1f %.1f %.1f", collision.surface_index, collision.point.x, collision.point.y,
 			collision.point.z);
+	/* (how high it is: the lowest height over his feet at which the way ahead is clear for 1.5 units - under the jump's
+	1.09 a jump takes it; and whether there is a floor past it) */
+	{
+		float height;
+		size_t at = strlen(out);
+
+		for (height = 0.2f; height <= 3.01f; height += 0.2f)
+		{
+			real_point3d up = *here;
+			real_vector3d ahead = to;
+
+			up.z += height;
+			ahead.i *= 0.75f, ahead.j *= 0.75f;
+			if (!collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
+				FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &up, &ahead, unit, &collision))
+				break;
+		}
+		if (height <= 3.01f)
+			snprintf(out + at, size - at, "; clear from %.1f over his feet", height);
+		else
+			snprintf(out + at, size - at, "; a wall over 3 units high");
+	}
 }
 
 /* the living actors of a squad: the nearest's place (FALSE: none) */
@@ -651,6 +673,7 @@ static void play_ai_census(long unit, real_point3d const *here)
 	long side_count[2] = { 0, 0 }, actions[2][NUMBER_OF_ACTOR_ACTIONS], cover[2] = { 0, 0 }, berserk[2] = { 0, 0 }, thrown[2] = { 0, 0 };
 	long near_player[2] = { 0, 0 }, active[2] = { 0, 0 }, combat[2] = { 0, 0 };
 	float distance[2] = { 0.0f, 0.0f };
+	char kinds[2][120] = { "", "" };
 	long now = (long)game_time_get();
 	static long thrown_total[2];
 	int side, k;
@@ -669,6 +692,17 @@ static void play_ai_census(long unit, real_point3d const *here)
 			continue;
 		side = game_team_is_enemy(our_team, object->object.owner_team_index) ? 0 : 1;
 		side_count[side]++;
+		/* (the kinds on each side, the first few) */
+		{
+			char const *name = tag_get_name(object->definition_index);
+
+			name = strrchr(name, '\\') ? strrchr(name, '\\') + 1 : name;
+			if (!strstr(kinds[side], name) && strlen(kinds[side]) + strlen(name) + 2 < sizeof(kinds[side]))
+			{
+				strcat(kinds[side], " ");
+				strcat(kinds[side], name);
+			}
+		}
 		if (actor->state.action >= 0 && actor->state.action < NUMBER_OF_ACTOR_ACTIONS)
 			actions[side][actor->state.action]++;
 		active[side] += actor->meta.active;
@@ -704,8 +738,8 @@ static void play_ai_census(long unit, real_point3d const *here)
 				at += (size_t)snprintf(text + at, sizeof(text) - at, " %s %ld", names[k], actions[side][k]);
 		if (side_count[side])
 			run_event("ai", "%s: %ld alive (%ld active, %ld in combat):%s; sought cover %ld, berserk %ld, grenades thrown %ld (mission %ld); "
-				"%ld within 15 units of the player, mean %.0f units", side ? "allies" : "enemies", side_count[side], active[side], combat[side], text,
-				cover[side], berserk[side], thrown[side], thrown_total[side], near_player[side], distance[side] / (float)side_count[side]);
+				"%ld within 15 units of the player, mean %.0f units; kinds:%s", side ? "allies" : "enemies", side_count[side], active[side], combat[side], text,
+				cover[side], berserk[side], thrown[side], thrown_total[side], near_player[side], distance[side] / (float)side_count[side], kinds[side]);
 	}
 }
 
@@ -873,6 +907,13 @@ static void play_update(long unit)
 			h3p.goal_kind = _play_goal_none;
 	}
 
+	/* (HALO_H3_DEVICE_LOOK: a door opening near him looked at, standing, 4 s) */
+	if (h3d.look_until > h3s.clock && h3d.look_until - h3s.clock <= 120 && h3p.enemy == NONE)
+	{
+		play_face(&eye, &h3d.look_point);
+		test_input_hold_pad(0.0f, 0.0f, 0.0f, 0.0f, 0, 3);
+		return;
+	}
 	/* the goal, every 1.5 s */
 	if (h3s.clock % 45 == 0 && (h3p.goal_kind != _play_goal_enemy))
 		play_choose(unit, &here);
@@ -889,10 +930,23 @@ static void play_update(long unit)
 
 		for (i = 0; i < h3s.script_count && !wanted; i++)
 			wanted = play_thread_waits(&h3s.scripts[i], 0) && wait_mentions_vehicle((unsigned long)h3s.steps[h3s.scripts[i].pc].a, 0);
-		if (!wanted && h3p.goal_kind != _play_goal_none && h3p.goal_kind != _play_goal_vehicle && h3s.clock % 90 == 0)
+		/* (a driver drives on to the goal; out for a switch, or when the vehicle makes no headway for 20 s, or a
+		passenger's ride goes nowhere near it) */
+		boolean driver = FALSE;
+		{
+			struct object_datum *vehicle = object_get(object->object.parent_object_index);
+			struct unit_definition *definition = unit_definition_get(vehicle->definition_index);
+			short seat = ((struct unit_datum *)object)->unit.parent_seat_index;
+
+			driver = seat >= 0 && seat < definition->unit.seats.count &&
+				TEST_FLAG(TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, seat, struct unit_seat)->flags, _unit_seat_driver_bit);
+		}
+		if (!wanted && h3p.goal_kind != _play_goal_none && h3p.goal_kind != _play_goal_vehicle && h3s.clock % 90 == 0 &&
+			(h3p.goal_kind == _play_goal_device || h3s.clock - h3p.headway_clock > 600))
 		{
 			unit_scripting_exit_vehicle(unit);  /* (the action button held: as the pad does it) */
-			run_event("vehicle", "the player got out of the vehicle (walking to the %s goal)", play_goal_names[h3p.goal_kind]);
+			run_event("vehicle", "the player got out of the vehicle (%s; walking to the %s goal)", h3p.goal_kind == _play_goal_device ? "a switch" :
+				driver ? "no headway driving" : "the ride goes elsewhere", play_goal_names[h3p.goal_kind]);
 		}
 	}
 

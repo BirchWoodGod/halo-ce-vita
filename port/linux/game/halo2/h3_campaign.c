@@ -1271,6 +1271,7 @@ harness it stands until forced - the audit's "unimplemented script function
 or value" class, counted by the first unknown thing in each ("h3 wait
 audit: ..") */
 static char const *unknown_name(unsigned long datum, int depth);
+static boolean evaluate(unsigned long datum, float *value, int depth);
 struct wait_audit_entry { char name[48]; long count; char example[40]; };
 
 static void wait_audit_walk(unsigned long datum, char const *script, int depth, long *waits, long *unknown,
@@ -1286,9 +1287,15 @@ static void wait_audit_walk(unsigned long datum, char const *script, int depth, 
 	head = expression_at(get32(e + 0x10));
 	if (head && !strcmp(expression_text(head), "sleep_until") && expression_at(argument))
 	{
-		char const *what = unknown_name(argument, 0);
+		float ignored;
+		char const *what = evaluate(argument, &ignored, 0) ? NULL : unknown_name(argument, 0);
 
 		(*waits)++;
+		/* (evaluated now, as the mission starts: known - the walker answers it, whatever its value -, else the first
+		thing in it not known; one unknown only for its own children's names - unit_in_vehicle's (unit (player0)) -
+		counts as "a value") */
+		if (!what && !evaluate(argument, &ignored, 0))
+			what = "a value";
 		if (what)
 		{
 			long k;
@@ -1326,8 +1333,9 @@ static void wait_audit(void)
 		unsigned char const *root = expression_at(h3s.scripts[i].root);
 		unsigned long body;
 
-		/* (the script's body: its statements after its name) */
-		if (!root)
+		/* (the script's body: its statements after its name; a static script with parameters - 050's shut_door_forever
+		(door) - is left out: its waits are known only as it is called) */
+		if (!root || h3s.scripts[i].parameter_count > 0)
 			continue;
 		if (expression_is_group(root))
 		{

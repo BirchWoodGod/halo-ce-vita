@@ -59,6 +59,8 @@ struct h3d_machine
 	short elevator_node;
 	boolean tour_open;      /* (HALO_H3_DEVICE_TOUR: held open) */
 	short power_group;
+	unsigned short tag_flags;   /* (mach 0x192: 0 pathfinding obstacle, 1 .. but not when open, 3 portal blocker) */
+	boolean moves;              /* (a door lifted out of the way: a real door - see devices_gather) */
 	boolean door_like;      /* (a platform whose node does not move - 030's vault doors: its other nodes turn -: moved as a door) */
 	char tag[48];
 };
@@ -69,6 +71,9 @@ static struct
 	long count;
 	struct h3d_machine machines[H3D_MAXIMUM_MACHINES];
 	long bind_clock;
+	/* (play mode, HALO_H3_DEVICE_LOOK=1: a door opening near the player looked at for 4 s - the audit's door shots) */
+	real_point3d look_point;
+	long look_until;
 	boolean census_done;
 	long opened, moves, destroyed, not_created, bound;
 	unsigned char destroyed_done[H3S_MAXIMUM_DEVICES];
@@ -230,6 +235,7 @@ static void devices_gather(struct h3_cache *cache, unsigned long scenario)
 		m->device_flags = get32(e + 0x70);
 		m->machine_flags = get32(e + 0x74);
 		m->type = h3_cache_read16(cache, t.address + 0x190);
+		m->tag_flags = (unsigned short)h3_cache_read16(cache, t.address + 0x192);
 		m->radius = h3_cache_readf(cache, t.address + 0x18C);
 		m->open_time = h3_cache_readf(cache, t.address + 0x194);
 		if (!(m->open_time > 0.0f))
@@ -244,6 +250,11 @@ static void devices_gather(struct h3_cache *cache, unsigned long scenario)
 		snprintf(m->tag, sizeof(m->tag), "%s", path && strrchr(path, '\\') ? strrchr(path, '\\') + 1 : path ? path : "");
 		if (m->type == 1)
 			devices_platform_path(cache, m, t.address);
+		/* (moved out of the way: a "door" that is one - a pathfinding obstacle not when open, a portal blocker, or named a
+		door/gate/shutter; Halo 3's type 0 holds lights and props that switch too (070's cov_portable_light): their
+		position is kept, nothing moved) */
+		m->moves = (m->type == 0 || m->door_like) && ((m->tag_flags & ((1 << 1) | (1 << 3))) || strstr(m->tag, "door") || strstr(m->tag, "gate") ||
+			strstr(m->tag, "shutter") || strstr(m->tag, "blast") || m->door_like);
 		doors += m->type == 0;
 		platforms += m->type == 1;
 		automatic += m->type == 0 && m->radius > 0.0f && !(m->machine_flags & 1);
@@ -307,7 +318,7 @@ static void devices_bind(void)
 			/* (a moved door is found by its place less its lift) */
 			dx = object->object.position.x - m->place[0];
 			dy = object->object.position.y - m->place[1];
-			dz = object->object.position.z - m->place[2] - (m->type == 0 || m->door_like ? m->lift * m->position : 0.0f);
+			dz = object->object.position.z - m->place[2] - (m->moves && m->moved_ever ? m->lift * m->position : 0.0f);
 			if (m->type == 1 && m->path && m->moved_ever)
 			{
 				real_point3d moved;
@@ -324,7 +335,7 @@ static void devices_bind(void)
 				m->lift = 1.0f;
 			/* (a switch's lever - a small door-like platform -: not lifted) */
 			if (m->door_like && object->object.bounding_sphere_radius < 1.0f)
-				m->door_like = FALSE;
+				m->door_like = FALSE, m->moves = m->type == 0 && m->moves;
 			if (m->lift > 12.0f)
 				m->lift = 12.0f;
 			h3d.bound++;
@@ -560,15 +571,21 @@ static void devices_update(void)
 				if (player_position(&here))
 					near = sqrtf((here.x - m->place[0]) * (here.x - m->place[0]) + (here.y - m->place[1]) * (here.y - m->place[1]) +
 						(here.z - m->place[2]) * (here.z - m->place[2]));
+				if (near < 12.0f && m->object != NONE && object_try_and_get(m->object) && getenv("HALO_H3_DEVICE_LOOK") && atoi(getenv("HALO_H3_DEVICE_LOOK")))
+				{
+					h3d.look_point = object_get(m->object)->object.bounding_sphere_center;
+					h3d.look_until = h3s.clock + 120;
+				}
 				run_event("device", "%s (%s, %s) opens toward %.2f (%s)%s%.1f%s", m->name >= 0 && m->name < h3s.object_count ? h3s.objects[m->name].name :
-					"a machine", m->tag, m->type == 0 ? "door" : m->door_like ? "door-like platform" : m->type == 1 ? "platform" : "gear", m->wanted,
+					"a machine", m->tag, m->moves ? (m->type == 0 ? "door" : "door-like platform") : m->type == 0 ? "door type, not moved" :
+					m->type == 1 ? "platform" : "gear", m->wanted,
 					scripted ? "the scripts" : "someone near", near < 12.0f ? ", near the player (" : ", the player ", near < 1.0e8f ? near : -1.0f,
 					near < 12.0f ? " units)" : " units away");
 			}
 		}
 		if (m->object == NONE || !object_try_and_get(m->object))
 			continue;
-		if ((m->type == 0 || m->door_like) && (m->position != before || !m->moved_ever) && (m->position > 0.0f || m->moved_ever))
+		if (m->moves && (m->position != before || !m->moved_ever) && (m->position > 0.0f || m->moved_ever))
 		{
 			real_point3d at;
 			real_vector3d forward, up;
