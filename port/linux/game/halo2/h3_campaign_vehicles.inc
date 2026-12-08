@@ -973,6 +973,17 @@ static void vehicle_remove(long i, char const *who)
 
 		if (o && o->object.parent_object_index == v->object)
 			unit_scripting_exit_vehicle(unit);
+		/* (round 6: the player still in it - the exit is not at once -: it
+		stays, his. Deleted with him in it, he died with it: 070's chained run
+		lost the game when frigate_landing took away the Ghost the harness had
+		put him in, and began the mission again) */
+		if (o && o->object.parent_object_index == v->object &&
+			!(getenv("HALO_H3_VEHICLE_KEEP_PLAYER") && !atoi(getenv("HALO_H3_VEHICLE_KEEP_PLAYER"))))
+		{
+			v->squad = NONE;
+			run_event("vehicle", "%s: the %s kept: the player is in it", who, vehicle_short_name(v->palette));
+			return;
+		}
 		/* (round 6: its riders - the AI's crew - taken away with it, first:
 		deleted with it, each died in its seat and its exit tested a pill on
 		the vehicle as it went, and 070 halted in collision_model_test_pill,
