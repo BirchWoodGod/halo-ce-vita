@@ -380,6 +380,11 @@ struct shader
 	float detail_aspect;        /* the primary detail's v scale over its u scale (1 the same) */
 	unsigned long specular_color;   /* X8R8G8B8, 0 none: its cook-torrance's analytical highlight */
 	unsigned char lightmap_type;    /* _h2_lightmap_type_*: its highlight's curve */
+	/* (round 16) its analytical highlight as this engine's environment shader's specular lightmap pass draws
+	it (senv 0x27C flags: 2 the lightmap's, 1 extra shiny, 0 overbright; 0x290 brightness; 0x2A8 / 0x2B4
+	the face-on and grazing colours): brightness, face-on rgb, grazing rgb; flags 0: not drawn */
+	float ce_specular[7];
+	unsigned short ce_specular_flags;
 	long terrain_bumps[4];      /* (a terrain) its materials' bump maps: the most used one's its bump */
 	/* (h3/glow) an opaque material's self-illumination as this engine's
 	environment shader has it: light in the lightmap pass, its map's red
@@ -4218,6 +4223,31 @@ linear light; by the texel's alpha where the specular mask is the base's
 alpha: returned negative). Not for materials without an environment map.
 HALO_H3_ENV_AS_LIGHT: its scale (0: none, as before) */
 H3_ALIGN static boolean menu_cube_light(struct build *build, long tag, float light[3]);
+
+/* (round 16) the light an opaque cook-torrance (1) or two-lobe phong (2) material's AREA specular gives back, as
+a share of the light that falls on it - Halo 3 evaluates the level's lightprobe about the mirror direction (the
+template's area_specular_contribution: "order3_area_specular" in its option names), times specular_coefficient x
+area_specular_contribution x the material's specular tint (two-lobe phong: its normal_specular_tint, cook-torrance:
+its specular_tint). The lightprobe about the mirror direction is taken as the light on the surface (INFERRED, as
+round 11's dynamic environment maps): the share is folded into the base map as light, by the specular mask, as
+material_env_share does. Not on the main menu (its single lobe phong has its own, above). Before: none - Epitaph's
+Forerunner panels (1 x 0.3 x 0.8) drew their diffuse half alone. HALO_H3_AREA_SPECULAR: its scale (0: none) */
+H3_ALIGN static float material_area_share(struct build *build, unsigned long postprocess, long template_tag)
+{
+	float scale = env_float("HALO_H3_AREA_SPECULAR", 1.0f), coefficient[4], area[4], tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, share;
+	int model = template_option(build, template_tag, 4);
+
+	if (scale <= 0.0f || build->menu_level || (model != 1 && model != 2) ||
+		!shader_constant(build, postprocess, template_tag, "specular_coefficient", coefficient) ||
+		!shader_constant(build, postprocess, template_tag, "area_specular_contribution", area))
+	{
+		return 0.0f;
+	}
+	shader_constant(build, postprocess, template_tag, model == 2 ? "normal_specular_tint" : "specular_tint", tint);
+	share = scale * coefficient[0] * area[0] * (tint[0] + tint[1] + tint[2]) / 3.0f;
+	return share < 0.0f ? 0.0f : share > 1.0f ? 1.0f : share;
+}
+
 H3_ALIGN static float material_env_share(struct build *build, unsigned long postprocess, long template_tag)
 {
 	float scale = env_float("HALO_H3_ENV_AS_LIGHT", 1.0f), coefficient[4], contribution[4], tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, share;
@@ -4227,15 +4257,18 @@ H3_ALIGN static float material_env_share(struct build *build, unsigned long post
 	its Forerunner lines are its specular mask (the base's alpha) under its own sky cube, and with its diffuse half
 	alone it was a flat sea. Other levels' single lobe phong materials are left as they were: not looked at.
 	HALO_H3_MENU_ARK_ENV=0: as before) */
+	float area_share = material_area_share(build, postprocess, template_tag);
+
 	if (scale <= 0.0f || env <= 0 || (model != 1 && model != 2 && !(model == 7 && build->menu_level && env_float("HALO_H3_MENU_ARK_ENV", 1.0f) != 0.0f)) ||
 		!shader_constant(build, postprocess, template_tag, "specular_coefficient", coefficient) ||
 		!shader_constant(build, postprocess, template_tag, "environment_map_specular_contribution", contribution))
 	{
-		return 0.0f;
+		return template_option(build, template_tag, 3) == 1 ? -area_share : area_share;
 	}
 	shader_constant(build, postprocess, template_tag, "env_tint_color", tint);
 	share = scale * coefficient[0] * contribution[0] * (tint[0] + tint[1] + tint[2]) / 3.0f;
 	share = share < 0.0f ? 0.0f : share > 1.0f ? 1.0f : share;
+	share = share + area_share > 1.0f ? 1.0f : share + area_share;
 	/* (round 12: the Ark's dome's environment map is not the surroundings' light at the surface but its own sky
 	cube (ark_cheap_sky_cubemap, a per-pixel static map): what it gives back is the cube's light toward the
 	horizon - the dome is seen at a grazing angle from the cliff - times the tint and the coefficients, whatever
@@ -5064,6 +5097,65 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 					if (shader_constant(build, postprocess, template_tag, "normal_specular_power", power))
 						s->lightmap_type = power[0] >= 30.0f ? _h2_lightmap_type_shiny : power[0] < 6.0f ? _h2_lightmap_type_dull :
 							_h2_lightmap_type_default;
+				}
+			}
+			/* (round 16) its analytical highlight - the dominant light's, Halo 3's analytical_specular_contribution
+			x specular_coefficient x its tint - drawn per pixel by this engine's own specular lightmap pass: the
+			lightmap's light along its incident direction (incident_pack: Halo 3's dominant light) reflected
+			about the bump map's normal toward the eye, added over the diffuse by the specular mask (the
+			texture pass's alpha). Two-lobe phong (2): face-on its normal_specular_tint, grazing its
+			glancing_specular_tint; cook-torrance (1): its specular_tint, grazing its fresnel_color. Above 1 the
+			pass's overbright (x 2); a sharp lobe (power 30 and more, cook-torrance roughness under 0.2) its
+			extra shiny. Before: not drawn (the Halo 2 extension's specular above has no pass on a level).
+			HALO_H3_SPECULAR_LIGHTMAP: its scale (0: none) */
+			if (t.group_tag == 'rmsh' && !build->menu_level && env_float("HALO_H3_SPECULAR_LIGHTMAP", 1.0f) > 0.0f &&
+				(template_option(build, template_tag, 4) == 1 || template_option(build, template_tag, 4) == 2))
+			{
+				int model = template_option(build, template_tag, 4), c;
+				float coefficient[4], analytical[4], face[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, grazing[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+				float power[4] = { 10.0f, 10.0f, 10.0f, 10.0f }, roughness[4] = { 0.4f, 0.4f, 0.4f, 0.4f }, k = 0.0f, most = 0.0f;
+
+				if (shader_constant(build, postprocess, template_tag, "specular_coefficient", coefficient) &&
+					shader_constant(build, postprocess, template_tag, "analytical_specular_contribution", analytical) &&
+					(k = coefficient[0] * analytical[0] * env_float("HALO_H3_SPECULAR_LIGHTMAP", 1.0f)) > 0.001f)
+				{
+					if (model == 2)
+					{
+						shader_constant(build, postprocess, template_tag, "normal_specular_tint", face);
+						shader_constant(build, postprocess, template_tag, "glancing_specular_tint", grazing);
+						shader_constant(build, postprocess, template_tag, "normal_specular_power", power);
+					}
+					else
+					{
+						shader_constant(build, postprocess, template_tag, "specular_tint", face);
+						memcpy(grazing, face, sizeof(grazing));
+						shader_constant(build, postprocess, template_tag, "fresnel_color", grazing);
+						shader_constant(build, postprocess, template_tag, "roughness", roughness);
+					}
+					for (c = 0; c < 3; c++)
+					{
+						s->ce_specular[1 + c] = face[c] * k;
+						s->ce_specular[4 + c] = grazing[c] * k;
+						most = s->ce_specular[1 + c] > most ? s->ce_specular[1 + c] : most;
+						most = s->ce_specular[4 + c] > most ? s->ce_specular[4 + c] : most;
+					}
+					s->ce_specular[0] = 1.0f;
+					s->ce_specular_flags = 1 << 2;
+					if (most > 1.0f)
+					{
+						s->ce_specular_flags |= 1 << 0;
+						for (c = 1; c < 7; c++)
+							s->ce_specular[c] *= 0.5f;
+					}
+					/* (this engine's colours are 0..1: real_rgb_color_to_pixel32 halts on more) */
+					for (c = 1; c < 7; c++)
+						s->ce_specular[c] = PIN(s->ce_specular[c], 0.0f, 1.0f);
+					if (model == 2 ? power[0] >= 30.0f : roughness[0] < 0.2f)
+						s->ce_specular_flags |= 1 << 1;
+					if (getenv("HALO_H3_SPECULAR_LOG"))
+						platform_log("h3 level: %s: model %d, its highlight %.2f %.2f %.2f face-on, %.2f %.2f %.2f grazing (power %.0f, roughness %.2f), flags %d",
+							name, model, s->ce_specular[1], s->ce_specular[2], s->ce_specular[3], s->ce_specular[4], s->ce_specular[5],
+							s->ce_specular[6], power[0], roughness[0], s->ce_specular_flags);
 				}
 			}
 		}
@@ -23186,6 +23278,21 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 			}
 			writef(o + 0x250, s->illum_scale > 0.0f ? s->illum_scale : 1.0f);
 			region_reference(wr->pt, root + 0x254, 'bitm', tag_id(bitmap_first + s->illum));
+		}
+		/* (round 16: its analytical highlight, this engine's specular lightmap pass - senv's specular: 0x27C
+		flags, 0x290 brightness, 0x2A8 / 0x2B4 face-on / grazing colours) */
+		if (s->ce_specular_flags && !s->water && !s->dome && !s->blended && !wr->pt->b.failed)
+		{
+			unsigned char *o = region_at(wr->pt, root);
+			int c;
+
+			write16(o + 0x27C, (short)s->ce_specular_flags);
+			writef(o + 0x290, s->ce_specular[0]);
+			for (c = 0; c < 3; c++)
+			{
+				writef(o + 0x2A8 + 4 * c, s->ce_specular[1 + c]);
+				writef(o + 0x2B4 + 4 * c, s->ce_specular[4 + c]);
+			}
 		}
 		/* (Halo 3's material on it: its bump map, and the Halo 2 extension -
 		the lightmap's relief by Halo 3's dominant light, the detail's own
