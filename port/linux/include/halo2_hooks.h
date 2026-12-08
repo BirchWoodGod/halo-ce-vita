@@ -123,8 +123,9 @@ by Halo 2's rules, its starting grenades */
 
 /* (object_lights.c) a Halo 2 level's object lit as Halo 2 lights it
 (port/linux/game/halo2/h2_lighting.c): the lightmap under it at its full
-light, its cluster sky's ambient, and Halo 2's ambient, sun, bounce and
-shadow from that light */
+light, its cluster sky's ambient (an indoor cluster's - marked 'h2in' at
+0x18 by h2_level.c - handed as -1: no sky's), and Halo 2's ambient, sun,
+bounce and shadow from that light */
 #define HALO2_HOOK_OBJECT_LIGHTMAP(color) \
 	{ extern void halo2_mode_object_lightmap_color(float *); halo2_mode_object_lightmap_color(color); }
 #define HALO2_HOOK_OBJECT_SKY(position, structure_bsp) \
@@ -134,7 +135,9 @@ shadow from that light */
 	if (halo2_location.cluster_index != NONE && VALID_INDEX(halo2_location.cluster_index, (structure_bsp)->clusters.count)) { \
 	short halo2_sky_index = TAG_BLOCK_GET_ELEMENT(&(structure_bsp)->clusters, halo2_location.cluster_index, \
 	struct structure_cluster)->sky_index; struct sky *halo2_s = halo2_sky_index != NONE ? scenario_get_sky(halo2_sky_index) : NULL; \
-	if (halo2_s) memcpy(halo2_sky, (char const *)halo2_s + 0x48, sizeof(halo2_sky)); } halo2_mode_object_sky(halo2_sky); } }
+	if (halo2_s) memcpy(halo2_sky, (char const *)halo2_s + 0x48, sizeof(halo2_sky)); \
+	if (*(unsigned long const *)((char const *)TAG_BLOCK_GET_ELEMENT(&(structure_bsp)->clusters, halo2_location.cluster_index, \
+	struct structure_cluster) + 0x18) == 0x6832696EUL) halo2_sky[0] = -1.0f; } halo2_mode_object_sky(halo2_sky); } }
 #define HALO2_HOOK_OBJECT_TERMS(lighting, lightmap_color, accuracy, diffuse_color, radiosity_normal) \
 	{ extern int halo2_mode_object_terms(float const *, float, float const *, float *, float *, float *, float *, \
 	float *, float *); \

@@ -296,6 +296,17 @@ its baked colour buffer too (MCC's 0x2E: a word a vertex, R G B A bytes;
 NULL none) */
 static float *bucket_read(struct h2_cache *cache, unsigned long bucket, long *vertex_count, unsigned long **colors);
 
+/* (bucket_read) a packed unit vector's component, as the Xbox packs its
+normals (bits wide, its top bit the sign: the rest over the mask, less 1
+when the sign is set - h2_map_source.c's packed_component) */
+static float h2_packed_component(unsigned long raw, int bits)
+{
+	unsigned long sign = 1UL << (bits - 1), mask = sign - 1;
+	float f = (float)(raw & mask) / (float)mask;
+
+	return (raw & sign) ? f - 1.0f : f;
+}
+
 static float *bucket_incident(struct h2_cache *cache, unsigned long bucket, long *vertex_count)
 {
 	return bucket_read(cache, bucket, vertex_count, NULL);
@@ -358,7 +369,42 @@ static float *bucket_read(struct h2_cache *cache, unsigned long bucket, long *ve
 		if (getenv("HALO_H2_BUCKET_DEBUG"))
 			fprintf(stderr, "h2 lighting: bucket %lx buffer %ld type %02x stride %d size %lu\n", bucket, i,
 				descriptors[32 * i], descriptors[32 * i + 1], buffer_sizes[i]);
-		if (descriptors[32 * i] == 0x2F && buffers[i] && !incident && (incident = malloc(buffer_sizes[i])) != NULL)
+		if (getenv("HALO_H2_BUCKET_DEBUG") && buffers[i] && buffer_sizes[i] >= 12)
+			fprintf(stderr, "h2 lighting: bucket %lx buffer %ld first bytes %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x\n",
+				bucket, i, buffers[i][0], buffers[i][1], buffers[i][2], buffers[i][3], buffers[i][4], buffers[i][5], buffers[i][6],
+				buffers[i][7], buffers[i][8], buffers[i][9], buffers[i][10], buffers[i][11]);
+		/* (the Xbox's buckets: the directions format 0x30, packed 11:11:10
+		as its normals (4 bytes a vertex), the colours format 0x2F, three
+		bytes a vertex B G R - made MCC's three floats and R G B A) */
+		if (descriptors[32 * i] == 0x30 && descriptors[32 * i + 1] == 4 && buffers[i] && !incident && !getenv("HALO_H2_XBOX_BUCKET_OLD") &&
+			(incident = malloc((buffer_sizes[i] / 4) * 12 + 4)) != NULL)
+		{
+			unsigned long v;
+
+			for (v = 0; v < buffer_sizes[i] / 4; v++)
+			{
+				unsigned long raw = le32(buffers[i] + 4 * v);
+
+				incident[3 * v] = h2_packed_component(raw & 0x7FF, 11);
+				incident[3 * v + 1] = h2_packed_component((raw >> 11) & 0x7FF, 11);
+				incident[3 * v + 2] = h2_packed_component((raw >> 22) & 0x3FF, 10);
+			}
+			*vertex_count = (long)(buffer_sizes[i] / 4);
+		}
+		else if (descriptors[32 * i] == 0x2F && descriptors[32 * i + 1] == 3 && colors && buffers[i] && !*colors &&
+			!getenv("HALO_H2_XBOX_BUCKET_OLD") && (*colors = malloc((buffer_sizes[i] / 3) * 4 + 4)) != NULL)
+		{
+			unsigned long v;
+
+			for (v = 0; v < buffer_sizes[i] / 3; v++)
+			{
+				unsigned char const *c = buffers[i] + 3 * v;
+
+				(*colors)[v] = (unsigned long)c[2] | (unsigned long)c[1] << 8 | (unsigned long)c[0] << 16 | 0xFF000000UL;
+			}
+			color_bytes = (buffer_sizes[i] / 3) * 4;
+		}
+		else if (descriptors[32 * i] == 0x2F && descriptors[32 * i + 1] != 3 && buffers[i] && !incident && (incident = malloc(buffer_sizes[i])) != NULL)
 		{
 			memcpy(incident, buffers[i], buffer_sizes[i]);
 			*vertex_count = (long)(buffer_sizes[i] / 12);
@@ -534,10 +580,16 @@ void h2_lighting_atlas_dither_565(unsigned char *rgb, long size)
 
 static float h2_lighting_sky[3];
 static boolean h2_lighting_sky_set;
+static boolean h2_lighting_indoor;
 
+/* (rgb: the object's cluster's sky's outdoor ambient; rgb[0] -1 an indoor
+cluster's - Halo 2's own sky of the cluster none (halo2_hooks.h): no sky's
+ambient, the fixed sky light h2_lighting_object_terms takes when the sky
+has none, scaled by HALO_H2_INDOOR_AMBIENT) */
 void h2_lighting_object_sky(float const rgb[3])
 {
-	h2_lighting_sky_set = rgb && rgb[0] + rgb[1] + rgb[2] > 0.0f && !HALO_ENV_ONCE("HALO_H2_FIXED_SKY_LIGHT");
+	h2_lighting_indoor = rgb && rgb[0] < 0.0f;
+	h2_lighting_sky_set = rgb && !h2_lighting_indoor && rgb[0] + rgb[1] + rgb[2] > 0.0f && !HALO_ENV_ONCE("HALO_H2_FIXED_SKY_LIGHT");
 	if (h2_lighting_sky_set)
 		memcpy(h2_lighting_sky, rgb, sizeof(h2_lighting_sky));
 }
@@ -1338,7 +1390,12 @@ boolean h2_lighting_object_terms(
 
 		if (sky_scale < 0.0f)
 			sky_scale = getenv("HALO_H2_SKY_AMBIENT_SCALE") ? (float)atof(getenv("HALO_H2_SKY_AMBIENT_SCALE")) : 0.5f;
-		ambient[k] = light[k] * terms[0] + (h2_lighting_sky_set ? h2_lighting_sky[k] * sky_scale : terms[3 + k]);
+		static float indoor_scale = -1.0f;
+
+		if (indoor_scale < 0.0f)
+			indoor_scale = getenv("HALO_H2_INDOOR_AMBIENT") ? (float)atof(getenv("HALO_H2_INDOOR_AMBIENT")) : 1.0f;
+		ambient[k] = light[k] * terms[0] + (h2_lighting_sky_set ? h2_lighting_sky[k] * sky_scale :
+			h2_lighting_indoor ? terms[3 + k] * indoor_scale : terms[3 + k]);
 		direct[k] = light[k] * terms[1] * a;
 		bounce[k] = diffuse[k] * brightness * terms[2];
 		/* (the shadow under it as the classic light's: from the texel's own
