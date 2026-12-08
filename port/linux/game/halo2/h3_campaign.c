@@ -7216,9 +7216,13 @@ static void ground_drive_update(void)
 		else
 			next.z = here.z;
 		object_set_position(v->object, &next, &forward, &up);
-		object->object.translational_velocity.i = forward.i * 10.0f, object->object.translational_velocity.j = forward.j * 10.0f;
-		object->object.translational_velocity.k = 0.0f;
+		/* (no velocity of its own: a Warthog moving at its passengers made them avoid it - the engine halted at
+		actor_firing_position.c's !vehicle_passenger, run t1-040) */
+		object->object.translational_velocity.i = object->object.translational_velocity.j = object->object.translational_velocity.k = 0.0f;
 		object->object.angular_velocity.i = object->object.angular_velocity.j = object->object.angular_velocity.k = 0.0f;
+		if ((h3s.clock - h3gd[k].since) % 150 == 0)
+			run_event("drive", "the %s at %.1f %.1f %.1f, way point %d of %d", vehicle_short_name(v->palette), next.x, next.y, next.z,
+				(int)h3gd[k].index, (int)h3gd[k].count);
 	}
 }
 

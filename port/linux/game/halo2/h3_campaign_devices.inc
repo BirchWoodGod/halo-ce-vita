@@ -79,6 +79,9 @@ struct h3d_machine
 	long held_count;
 	boolean riding;         /* (the player on it this move) */
 	long ride_log_at;       /* (half a second after it stops: where the player is) */
+	long sticky[8];         /* (this move's riders and their height over the platform's place) */
+	float sticky_dz[8];
+	long sticky_count;
 };
 
 /* a door's opening: its position, or one less it when the placement's device flags say Position Reversed (bit 3 -
@@ -565,6 +568,7 @@ static void devices_platform_move(struct h3d_machine *m, float before)
 	struct object_iterator iterator;
 	struct object_datum *other;
 	long riders[16], rider_count = 0, k;
+	float rider_dz[16];
 
 	devices_platform_place(m, before, &forward, &up, &from);
 	devices_platform_place(m, m->position, &forward, &up, &to);
@@ -581,10 +585,30 @@ static void devices_platform_move(struct h3d_machine *m, float before)
 			(object->object.bounding_sphere_radius + 1.0f))
 			continue;
 		start.z += 0.3f;
+		/* (h3-play round 2: a rider of this move stays one while it stays at its height over the platform - 020's evac lift
+		lost the player half way down, its path's speed rising past the ray's reach; HALO_H3_PLATFORM_STICKY=0: not) */
+		{
+			long n;
+
+			for (n = 0; n < m->sticky_count && m->sticky[n] != iterator.index; n++)
+				;
+			if (n < m->sticky_count && fabsf(other->object.position.z - (from.z + m->sticky_dz[n])) < 6.0f)
+			{
+				rider_dz[rider_count] = m->sticky_dz[n];
+				riders[rider_count++] = iterator.index;
+				continue;
+			}
+		}
 		if (collision_test_vector(FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_machines_bit) |
 			FLAG(_collision_test_front_facing_surfaces_bit), &start, &down, iterator.index, &collision) &&
 			collision.type == _collision_result_object && collision.object_index == m->object)
 		{
+			rider_dz[rider_count] = other->object.position.z - from.z;
+			if (m->sticky_count < (long)NUMBEROF(m->sticky) && !(getenv("HALO_H3_PLATFORM_STICKY") && !atoi(getenv("HALO_H3_PLATFORM_STICKY"))))
+			{
+				m->sticky_dz[m->sticky_count] = rider_dz[rider_count];
+				m->sticky[m->sticky_count++] = iterator.index;
+			}
 			riders[rider_count++] = iterator.index;
 		}
 	}
@@ -595,11 +619,18 @@ static void devices_platform_move(struct h3d_machine *m, float before)
 		struct object_datum *rider = object_get(riders[k]);
 		real_point3d p = rider->object.position;
 
-		p.x += delta.i, p.y += delta.j, p.z += delta.k;
+		p.x += delta.i, p.y += delta.j, p.z = to.z + rider_dz[k];
 		object_set_position(riders[k], &p, NULL, NULL);
+		rider->object.translational_velocity.k = 0.0f;
 	}
+	if (m->position == m->wanted)
+		m->sticky_count = 0;
 	if (h3d.log && rider_count)
-		platform_log("h3 devices: platform %s at %.2f carries %ld units by %.2f %.2f %.2f", m->tag, m->position, rider_count, delta.i, delta.j, delta.k);
+		platform_log("h3 devices: platform %s at %.2f carries %ld units by %.2f %.2f %.2f (its place z %.2f, the first rider at z %.2f, set to %.2f)", m->tag,
+			m->position, rider_count, delta.i, delta.j, delta.k, to.z, object_get(riders[0])->object.position.z, to.z + rider_dz[0]);
+	else if (h3d.log && m->sticky_count)
+		platform_log("h3 devices: platform %s at %.2f carries none; its rider of this move at z %.2f, wanted %.2f", m->tag, m->position,
+			object_try_and_get(m->sticky[0]) ? object_get(m->sticky[0])->object.position.z : -999.0f, from.z + m->sticky_dz[0]);
 	/* (h3-play round 2: the player's ride logged - its start, and where he is when the platform stops) */
 	{
 		long player = local_player_get_player_index(0);
