@@ -476,6 +476,10 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 			lighting->ambient_color.blue, lighting->distant_lights[0].color.red, lighting->distant_lights[0].color.green,
 			lighting->distant_lights[0].color.blue, lighting->distant_lights[1].color.red, lighting->distant_lights[1].color.green,
 			lighting->distant_lights[1].color.blue, globals.exposure, scenery_nearest < 1e29f ? sqrtf(scenery_nearest) : -1.0f);
+		/* (round 23: the probe as read - L00 and the dominant light's intensity - to set beside the 360's object constants) */
+		if (!order_3)
+			platform_log("h3 object light: %s raw: L00 %.4f %.4f %.4f, dominant intensity %.4f %.4f %.4f, direction %.3f %.3f %.3f",
+				tag_get_name(object->definition_index), sh[0][0], sh[0][1], sh[0][2], intensity[0], intensity[1], intensity[2], d[0], d[1], d[2]);
 	}
 	return TRUE;
 }

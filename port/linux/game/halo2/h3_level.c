@@ -486,6 +486,10 @@ struct material
 	struct bytes triangles;
 	struct bytes clusters;
 	struct bytes bounds;
+	/* (round 23: more clusters a triangle is drawn through - pairs of its
+	index among the material's and a cluster, an instance's as the 360's
+	clusters list it: instance_buckets_read) */
+	struct bytes more_clusters;
 	long vertex_count;
 	long triangle_count;
 	double centroid[3];
@@ -747,6 +751,13 @@ struct build
 
 	long instance_count;
 	struct instance { short definition; long key; boolean placed; float matrix[13]; } *instances;
+	/* (round 23) the clusters whose meshes' instance buckets list each instance (instance_buckets_read):
+	instance i's are instance_clusters[instance_cluster_first[i] ..], instance_cluster_first[i + 1] excluded; and the
+	ones geometry_add puts the triangles it adds through besides its cluster (NULL none) */
+	long *instance_cluster_first;
+	short *instance_clusters;
+	short const *more_clusters;
+	long more_cluster_count;
 	/* each cluster's surfaces so far (this engine's most a cluster:
 	MAXIMUM_SURFACES_PER_CLUSTER, 32768 - past it the cluster is not drawn) */
 	long cluster_surfaces[512];
@@ -1439,6 +1450,41 @@ H3_ALIGN static boolean section_read(struct build *build, struct geometry *g, lo
 		return FALSE;
 	vb = &g->vertex_buffers[vb_index];
 	ib = &g->index_buffers[ib_index];
+	/* (round 23, a test: HALO_H3_MESH_AUDIT=N - mesh N of the level's geometry, its raw record, its blocks and buffers) */
+	if (g == &build->bsp_geometry && getenv("HALO_H3_MESH_AUDIT") && atol(getenv("HALO_H3_MESH_AUDIT")) == mesh_index)
+	{
+		char line[512];
+		int o, at = 0;
+
+		for (o = 0; o < H3_MESH_SIZE; o++)
+			at += snprintf(line + at, sizeof(line) - at, "%02x%s", mesh[o], (o & 3) == 3 ? " " : "");
+		platform_log("h3 mesh audit %ld: %s", mesh_index, line);
+		platform_log("h3 mesh audit %ld: vb %d decl %d stride %d count %ld size %lu; ib %d type %ld size %lu (%lu indices); meshes %ld vbs %ld ibs %ld",
+			mesh_index, vb_index, (int)vb->declaration, (int)vb->stride, vb->count, (unsigned long)vb->size, ib_index, (long)ib->type,
+			(unsigned long)ib->size, (unsigned long)ib->size / 2, g->mesh_count, g->vertex_buffer_count, g->index_buffer_count);
+		for (o = 0; o + 12 <= H3_MESH_SIZE; o += 4)
+		{
+			long bc = (long)read32(mesh + o);
+			unsigned long ba = read32(mesh + o + 4);
+
+			if (bc > 0 && bc < 100000 && ba)
+			{
+				long n2, e;
+				unsigned long a2;
+
+				h3_cache_block(cache, g->meshes + H3_MESH_SIZE * mesh_index + o, 1, &n2, &a2);
+				platform_log("h3 mesh audit %ld: block at +%02x: %ld elements at %08lx", mesh_index, o, n2, a2);
+				for (e = 0; e < n2 && e < 64; e++)
+				{
+					unsigned char const *p = h3_cache_at(cache, a2 + 16 * e, 16);
+
+					if (p)
+						platform_log("h3 mesh audit %ld:   +%02x [%ld] %02x%02x%02x%02x %02x%02x%02x%02x %02x%02x%02x%02x %02x%02x%02x%02x", mesh_index, o, e,
+							p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], p[10], p[11], p[12], p[13], p[14], p[15]);
+				}
+			}
+		}
+	}
 	if (lb_index >= 0 && lb_index < g->vertex_buffer_count && g->vertex_buffers[lb_index].declaration == 4 &&
 		g->vertex_buffers[lb_index].data && g->vertex_buffers[lb_index].count == vb->count)
 	{
@@ -1677,6 +1723,43 @@ H3_ALIGN static boolean section_read(struct build *build, struct geometry *g, lo
 	s->part_count = part_count;
 	s->indices = list;
 	s->index_count = used;
+	if (g == &build->bsp_geometry && getenv("HALO_H3_MESH_AUDIT") && atol(getenv("HALO_H3_MESH_AUDIT")) == mesh_index)
+	{
+		for (i = 0; i < part_count; i++)
+		{
+			unsigned char const *p = h3_cache_at(cache, parts + H3_PART_SIZE * i, H3_PART_SIZE);
+			float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f };
+			long k;
+			int c;
+
+			for (k = s->parts[i].first; k < s->parts[i].first + s->parts[i].count; k++)
+				for (c = 0; c < 3; c++)
+				{
+					float x = s->positions[3 * list[k] + c];
+
+					lo[c] = x < lo[c] ? x : lo[c];
+					hi[c] = x > hi[c] ? x : hi[c];
+				}
+			platform_log("h3 mesh audit %ld: part %ld raw %02x%02x %02x%02x %02x%02x %02x%02x %02x%02x %02x%02x %02x%02x %02x%02x -> %ld triangles, %.2f %.2f %.2f .. %.2f %.2f %.2f",
+				mesh_index, i, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9], p[10], p[11], p[12], p[13], p[14], p[15],
+				s->parts[i].count / 3, lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
+		}
+		{
+			float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f };
+			int c;
+
+			for (n = 0; n < s->vertex_count; n++)
+				for (c = 0; c < 3; c++)
+				{
+					float x = s->positions[3 * n + c];
+
+					lo[c] = x < lo[c] ? x : lo[c];
+					hi[c] = x > hi[c] ? x : hi[c];
+				}
+			platform_log("h3 mesh audit %ld: all %ld vertices %.2f %.2f %.2f .. %.2f %.2f %.2f", mesh_index, s->vertex_count,
+				lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
+		}
+	}
 	section_frame(s);
 
 	return used > 0;
@@ -8001,6 +8084,11 @@ H3_ALIGN static void object_light_gather(struct build *build)
 				}
 				scenery++;
 			}
+			/* (round 23, a test: HALO_H3_PROBE_DUMP=1 - each probe as stored, to set beside the 360's object constants) */
+			if (getenv("HALO_H3_PROBE_DUMP"))
+				platform_log("h3 probe %s %ld at %.2f %.2f %.2f: direction %.4f %.4f %.4f intensity %.4f %.4f %.4f L00 %.4f %.4f %.4f L1 r %.4f %.4f %.4f",
+					pass ? "scenery" : "air", i, position[0], position[1], position[2], direction[0], direction[1], direction[2],
+					intensity[0], intensity[1], intensity[2], terms[0][0], terms[0][1], terms[0][2], terms[1][0], terms[2][0], terms[3][0]);
 			h3_object_light_probe_add(pass ? _h3_object_light_probe_scenery : _h3_object_light_probe_air, position, direction,
 				intensity, terms);
 		}
@@ -8083,6 +8171,132 @@ H3_ALIGN static struct material *material_for(struct build *build, short shader,
 	return m;
 }
 
+/* (round 23) the clusters that draw each instance, as the 360 lists them: a cluster's mesh (0xD8) carries
+instance buckets at 0x34 (0x10 each: the definition's mesh index and the definition, then a block of the
+instances' indices, shorts). Halo 3 draws a bucket's instances with the cluster's mesh, so an instance is drawn
+when any cluster that lists it is seen - Epitaph's sloped walls and hex floors outside the side balconies are
+one instance (definition 59, 2406 triangles) placed in the level's middle, listed by the balconies' clusters
+21 and 26 among others; this build drew it through the one cluster its centre fell in (13), and a balcony
+looked out at nothing */
+H3_ALIGN static void instance_buckets_read(struct build *build, long instance_count)
+{
+	struct h3_cache *cache = build->cache;
+	long *counts, c, b, k, total = 0, listed = 0;
+
+	free(build->instance_cluster_first);
+	free(build->instance_clusters);
+	build->instance_cluster_first = NULL;
+	build->instance_clusters = NULL;
+	if (instance_count <= 0 || build->cluster_count <= 0)
+		return;
+	counts = calloc((size_t)instance_count + 1, sizeof(long));
+	if (!counts)
+		return;
+	/* (twice: counted, then written) */
+	for (int pass = 0; pass < 2; pass++)
+	{
+		for (c = 0; c < build->cluster_count; c++)
+		{
+			short mesh = h3_cache_read16(cache, build->clusters + H3_CLUSTER_SIZE * c + 0xD8);
+			long bucket_count, element_count;
+			unsigned long buckets, elements;
+
+			if (mesh < 0 || mesh >= build->bsp_geometry.mesh_count ||
+				!h3_cache_block(cache, build->bsp_geometry.meshes + H3_MESH_SIZE * mesh + 0x34, 0x10, &bucket_count, &buckets))
+			{
+				continue;
+			}
+			for (b = 0; b < bucket_count && b < 4096; b++)
+			{
+				if (!h3_cache_block(cache, buckets + 0x10 * b + 4, 2, &element_count, &elements))
+					continue;
+				for (k = 0; k < element_count && k < 65536; k++)
+				{
+					short instance = h3_cache_read16(cache, elements + 2 * k);
+					long j;
+					boolean seen = FALSE;
+
+					if (instance < 0 || instance >= instance_count)
+						continue;
+					if (pass == 0)
+					{
+						counts[instance]++;
+						continue;
+					}
+					for (j = build->instance_cluster_first[instance]; j < build->instance_cluster_first[instance] + counts[instance]; j++)
+						seen = seen || build->instance_clusters[j] == (short)c;
+					if (!seen)
+						build->instance_clusters[build->instance_cluster_first[instance] + counts[instance]++] = (short)c;
+				}
+			}
+		}
+		if (pass == 0)
+		{
+			build->instance_cluster_first = calloc((size_t)instance_count + 1, sizeof(long));
+			for (k = 0; k < instance_count; k++)
+				total += counts[k];
+			build->instance_clusters = malloc((size_t)total * sizeof(short) + sizeof(short));
+			if (!build->instance_cluster_first || !build->instance_clusters)
+			{
+				free(build->instance_cluster_first);
+				free(build->instance_clusters);
+				build->instance_cluster_first = NULL;
+				build->instance_clusters = NULL;
+				free(counts);
+				return;
+			}
+			for (k = 0; k < instance_count; k++)
+			{
+				build->instance_cluster_first[k + 1] = build->instance_cluster_first[k] + counts[k];
+				counts[k] = 0;
+			}
+		}
+	}
+	/* (the ends: each instance's own count, duplicates left out) */
+	for (k = 0; k < instance_count; k++)
+	{
+		long first = build->instance_cluster_first[k];
+
+		listed += counts[k] > 0;
+		if (getenv("HALO_H3_INSTANCE_LOG") && counts[k] > 1)
+			platform_log("h3 level: instance %ld drawn through %ld clusters (%d ..)", k, counts[k], (int)build->instance_clusters[first]);
+	}
+	/* (compacted to the counts: a duplicate leaves its slot unused) */
+	{
+		long at = 0;
+
+		for (k = 0; k < instance_count; k++)
+		{
+			long first = build->instance_cluster_first[k];
+
+			memmove(build->instance_clusters + at, build->instance_clusters + first, (size_t)counts[k] * sizeof(short));
+			build->instance_cluster_first[k] = at;
+			at += counts[k];
+		}
+		build->instance_cluster_first[instance_count] = at;
+	}
+	platform_log("h3 level: instance buckets: %ld of %ld instances listed by the clusters' meshes (%ld listings)", listed, instance_count, total);
+	free(counts);
+}
+
+/* (round 23) the triangle a material is given next drawn through build->more_clusters too (those not cluster):
+an instance's, as the 360's clusters list it (instance_buckets_read) */
+H3_ALIGN static void more_clusters_put(struct build *build, struct material *m, short cluster)
+{
+	long k;
+
+	for (k = 0; k < build->more_cluster_count; k++)
+	{
+		long pair[2];
+
+		if (build->more_clusters[k] == cluster || build->more_clusters[k] < 0 || build->more_clusters[k] >= 512)
+			continue;
+		pair[0] = m->triangle_count;
+		pair[1] = build->more_clusters[k];
+		bytes_put(&m->more_clusters, pair, sizeof(pair));
+	}
+}
+
 /* a section's parts added to the materials, in cluster, transformed by
 matrix (forward, left, up, position, scale) when it is placed: its texture
 coordinates scaled by each shader's base map scale; its lightmap
@@ -8132,6 +8346,9 @@ H3_ALIGN static void geometry_add(struct build *build, struct section const *s, 
 		count -= count % 3;
 		if (cluster >= 0 && cluster < 512)
 			build->cluster_surfaces[cluster] += count / 3;
+		for (n = 0; n < build->more_cluster_count; n++)
+			if (build->more_clusters[n] != cluster && build->more_clusters[n] >= 0 && build->more_clusters[n] < 512)
+				build->cluster_surfaces[build->more_clusters[n]] += count / 3;
 		if (getenv("HALO_H3_DEBUG"))
 			fprintf(stderr, "h3 level: kept part: shader %d %s, cluster %d, %s, %ld triangles\n", shader,
 				tag_short_name(build->shaders[shader].path), cluster, matrix ? "instance" : "cluster", count / 3);
@@ -8305,6 +8522,7 @@ H3_ALIGN static void geometry_add(struct build *build, struct section const *s, 
 					bounds[3 + k] = fmaxf(pa, fmaxf(pb, pc));
 				}
 				bytes_put(&m->bounds, bounds, sizeof(bounds));
+				more_clusters_put(build, m, cluster);
 				m->triangle_count++;
 				build->result->surfaces++;
 			}
@@ -8487,6 +8705,7 @@ H3_ALIGN static boolean geometry_add_per_vertex(struct build *build, struct sect
 				bounds[3 + k] = fmaxf(pa, fmaxf(pb, pc));
 			}
 			bytes_put(&m->bounds, bounds, sizeof(bounds));
+			more_clusters_put(build, m, cluster);
 			m->triangle_count++;
 			build->result->surfaces++;
 			done++;
@@ -10470,6 +10689,13 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 			if (c >= 0 && c < build->cluster_count)
 				cluster_surface_counts[c]++;
 		}
+		for (k = 0; k < (long)(m->more_clusters.size / (2 * sizeof(long))); k++)
+		{
+			long c = ((long const *)m->more_clusters.data)[2 * k + 1];
+
+			if (c >= 0 && c < build->cluster_count)
+				cluster_surface_counts[c]++;
+		}
 	}
 	for (i = 0; i < build->cluster_count; i++)
 	{
@@ -10493,6 +10719,18 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 			s->surface = material_first[i] + k;
 			memcpy(s->bounds, bounds + 6 * k, sizeof(s->bounds));
 		}
+		for (k = 0; k < (long)(m->more_clusters.size / (2 * sizeof(long))); k++)
+		{
+			long t = ((long const *)m->more_clusters.data)[2 * k], c = ((long const *)m->more_clusters.data)[2 * k + 1];
+			struct surface_ref *s;
+
+			if (c < 0 || c >= build->cluster_count || !cluster_surfaces[c] || t < 0 || t >= m->triangle_count)
+				continue;
+			s = &cluster_surfaces[c][cluster_surface_counts[c]++];
+			s->surface = material_first[i] + t;
+			memcpy(s->bounds, bounds + 6 * t, sizeof(s->bounds));
+		}
+		bytes_free(&m->more_clusters);
 		bytes_free(&m->clusters);
 		bytes_free(&m->bounds);
 	}
@@ -20567,6 +20805,8 @@ H3_ALIGN static boolean level_gather(struct build *build)
 	unsigned long elements, instances, lbsp_instances = 0, per_vertex = 0;
 	long lbsp_instance_count = 0, per_vertex_count = 0;
 	struct section *definition_sections;
+	long bucket_unlisted = 0, bucket_unlisted_triangles = 0, bucket_full = 0, more_count = 0;
+	short more[512];
 	boolean *definition_read;
 	struct instance_order *order;
 	long budget = fit_vertex_budget ? fit_vertex_budget :
@@ -20876,6 +21116,7 @@ H3_ALIGN static boolean level_gather(struct build *build)
 	/* instanced geometry: the largest first, while the budget lasts */
 	if (!h3_cache_block(cache, build->sbsp + H3_SBSP_INSTANCES, H3_INSTANCE_SIZE, &instance_count, &instances))
 		instance_count = 0;
+	instance_buckets_read(build, instance_count);
 	build->instances = calloc(instance_count + 1, sizeof(*build->instances));
 	order = calloc(instance_count + 1, sizeof(*order));
 	definition_sections = calloc(build->bsp_geometry.mesh_count + 1, sizeof(*definition_sections));
@@ -21174,6 +21415,40 @@ H3_ALIGN static boolean level_gather(struct build *build)
 					}
 				}
 			}
+			/* (round 23: drawn through every cluster whose mesh lists it as well - the 360 draws an instance
+			with each such cluster: Epitaph's balcony, a piece of an instance placed in the level's middle) */
+			if (build->instance_cluster_first && !getenv("HALO_H3_INSTANCE_ONE_CLUSTER"))
+			{
+				short const *list = build->instance_clusters + build->instance_cluster_first[index];
+				long list_count = build->instance_cluster_first[index + 1] - build->instance_cluster_first[index];
+
+				/* (those with room for it: a cluster past MAXIMUM_SURFACES_PER_CLUSTER is not drawn at all) */
+				more_count = 0;
+				for (k = 0; k < list_count && more_count < (long)(sizeof(more) / sizeof(more[0])); k++)
+				{
+					if (list[k] >= 0 && list[k] < 512 && build->cluster_surfaces[list[k]] + s->index_count / 3 <= CLUSTER_SURFACE_ROOM)
+						more[more_count++] = list[k];
+					else
+						bucket_full++;
+				}
+				build->more_clusters = more;
+				build->more_cluster_count = more_count;
+				{
+					short own = cluster_of_room(build, centre, s->index_count / 3);
+					boolean listed = FALSE;
+
+					for (k = 0; k < build->more_cluster_count; k++)
+						listed = listed || build->more_clusters[k] == own;
+					if (!listed && build->more_cluster_count)
+					{
+						bucket_unlisted++;
+						bucket_unlisted_triangles += s->index_count / 3;
+						if (getenv("HALO_H3_INSTANCE_LOG"))
+							platform_log("h3 level: instance %ld (definition %d, %ld triangles): its centre's cluster %d is not among the %ld that list it",
+								index, (int)definition, s->index_count / 3, (int)own, build->more_cluster_count);
+					}
+				}
+			}
 			if (!(page != &build->lightprobe && per_vertex_sh &&
 				geometry_add_per_vertex(build, s, cluster_of_room(build, centre, s->index_count / 3), instance->matrix, per_vertex_sh)))
 			{
@@ -21181,12 +21456,16 @@ H3_ALIGN static boolean level_gather(struct build *build)
 			}
 			else
 				build->result->instances_vertex_lit++;
+			build->more_clusters = NULL;
+			build->more_cluster_count = 0;
 			s->lightmap_coordinates = shared;
 			free(own);
 		}
 		build->result->instances++;
 	}
 
+	platform_log("h3 level: instance buckets: %ld instances (%ld triangles) whose centre's cluster does not list them, now drawn through those that do; %ld listings left out (cluster full)",
+		bucket_unlisted, bucket_unlisted_triangles, bucket_full);
 	platform_log("h3 level: %ld instances of %ld baked on the lightprobe atlas's own coordinates, %ld lit by their per-vertex light, %ld by it averaged",
 		build->result->instances_lightmapped, build->result->instances, build->result->instances_vertex_lit,
 		build->result->instances_vertex_averaged);
@@ -25797,8 +26076,11 @@ done:
 		bytes_free(&build->materials[i].triangles);
 		bytes_free(&build->materials[i].clusters);
 		bytes_free(&build->materials[i].bounds);
+		bytes_free(&build->materials[i].more_clusters);
 	}
 	free(build->materials);
+	free(build->instance_cluster_first);
+	free(build->instance_clusters);
 	for (i = 0; i < build->atlas_count; i++)
 	{
 		free(build->atlases[i].rgb);
