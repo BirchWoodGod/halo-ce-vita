@@ -3,7 +3,11 @@ VITA_FAST_PATHS.C
 
 The game's faster forms of the render's hottest math (HALO_CONSOLE_FAST_PATHS:
 the game's port/linux/include/console_fast_paths.h): which are on, and the
-checks' counts. All off unless env.txt says otherwise:
+checks' counts. All five on by default (31) since 2026-12-08: on the dev Vita
+they checked 0 different in millions of calls each (VERIFY, the threaded and
+the single-threaded tick), the frozen draw hash held across 0 and 31, and the
+game thread's render went 35.9 -> 34.5 ms a frame in the b30 fight. 0 turns
+them off:
 
 HALO_FAST_PATHS=<mask>   1 the node matrices composed in NEON (render_model),
                          2 the skinning constants built in NEON, 4 an
@@ -42,7 +46,7 @@ static void fast_paths_setup(void)
 	const char *ab = getenv("HALO_FAST_PATHS_AB");
 
 	fast_paths_read = 1;
-	fast_paths_mask = setting ? strtoul(setting, NULL, 0) & 0xFF : 0;
+	fast_paths_mask = setting && *setting ? strtoul(setting, NULL, 0) & 0xFF : 31;
 	if (fast_paths_mask && verify && atoi(verify))
 		fast_paths_mask |= FAST_PATHS_VERIFY;
 	fast_paths_ab = fast_paths_mask && ab ? atol(ab) : 0;
