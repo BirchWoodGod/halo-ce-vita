@@ -314,6 +314,9 @@ struct section
 	float *positions;
 	float *coordinates;
 	unsigned long *packed;
+	/* (round 18: a world vertex's own normal, tangent and binormal as the 360 stores them - three DHEN3N words
+	after its texture coordinates, declaration 1 stride 32 - NULL none: section_frame then makes them from the faces) */
+	unsigned long *stored;
 	float *lightmap_coordinates;
 	float *colours;              /* (a mesh drawn by its per-vertex colour - a sky's: its vertex buffer of declaration 14, three reals a vertex) NULL none */
 	/* (a posed mesh's - section_skin -: each vertex's place before the pose, its four nodes and
@@ -1214,6 +1217,7 @@ H3_ALIGN static void section_free(struct section *s)
 	free(s->positions);
 	free(s->coordinates);
 	free(s->packed);
+	free(s->stored);
 	free(s->lightmap_coordinates);
 	free(s->colours);
 	free(s->rest);
@@ -1222,6 +1226,32 @@ H3_ALIGN static void section_free(struct section *s)
 	free(s->indices);
 	free(s->parts);
 	memset(s, 0, sizeof(*s));
+}
+
+/* (round 18) a DHEN3N word as the 360's world vertices hold their normal, tangent and binormal: x the low 10 bits,
+y the next 11, z the top 11, each signed (found on The Pit: a floor's 7fe00000 is 0 0 1, a wall's 000ffc00 0 1 0) */
+H3_ALIGN static void dhen3n_unpack(unsigned long w, float v[3])
+{
+	long x = (long)(w & 0x3FF), y = (long)((w >> 10) & 0x7FF), z = (long)((w >> 21) & 0x7FF);
+
+	if (x & 0x200)
+		x -= 0x400;
+	if (y & 0x400)
+		y -= 0x800;
+	if (z & 0x400)
+		z -= 0x800;
+	v[0] = (float)x / 511.0f;
+	v[1] = (float)y / 1023.0f;
+	v[2] = (float)z / 1023.0f;
+}
+
+H3_ALIGN static boolean stored_normals_wanted(void)
+{
+	static int wanted = -1;
+
+	if (wanted < 0)
+		wanted = env_float("HALO_H3_STORED_NORMALS", 1.0f) != 0.0f;
+	return wanted != 0;
 }
 
 /* a section's normals from its faces (Halo 3's counter-clockwise) and a
@@ -1263,6 +1293,57 @@ H3_ALIGN static void section_frame(struct section *s)
 			{
 				float *nn = normals + 3 * n, *tt = tangents + 3 * n, b[3], d;
 
+				/* (round 18: the vertex's own frame where the 360 stores one - Halo 3 lights and bumps by it.
+				Made from the faces, a box's corners shared one normal between its sides: a pillar's narrow
+				face took its neighbours' light in the lightmap's texels, and its bump's relief turned the
+				wrong way. HALO_H3_STORED_NORMALS=0: from the faces, as before) */
+				/* (HALO_H3_VERTEX_LOG=4: the stored normal against the faces' - the decode's check) */
+				if (s->stored && getenv("HALO_H3_VERTEX_LOG") && atoi(getenv("HALO_H3_VERTEX_LOG")) == 4)
+				{
+					static double sums[4];
+					static long count;
+					float sn[3], fn[3] = { nn[0], nn[1], nn[2] };
+
+					dhen3n_unpack(s->stored[3 * n], sn);
+					normalize3(fn);
+					sums[0] += sn[0] * fn[0];
+					sums[1] += sn[1] * fn[1];
+					sums[2] += sn[2] * fn[2];
+					sums[3] += sn[0] * fn[0] + sn[1] * fn[1] + sn[2] * fn[2];
+					if (++count % 20000 == 0)
+						platform_log("h3 vertex: stored . faces over %ld vertices: x %.3f y %.3f z %.3f all %.3f", count, sums[0] / count,
+							sums[1] / count, sums[2] / count, sums[3] / count);
+				}
+				if (s->stored && stored_normals_wanted())
+				{
+					float sn[3], st[3], sb[3];
+
+					dhen3n_unpack(s->stored[3 * n], sn);
+					dhen3n_unpack(s->stored[3 * n + 1], st);
+					dhen3n_unpack(s->stored[3 * n + 2], sb);
+					if (sn[0] * sn[0] + sn[1] * sn[1] + sn[2] * sn[2] > 0.25f)
+					{
+						normalize3(sn);
+						if (st[0] * st[0] + st[1] * st[1] + st[2] * st[2] > 0.25f && sb[0] * sb[0] + sb[1] * sb[1] + sb[2] * sb[2] > 0.25f)
+						{
+							static float binormal_sign = 0.0f;
+
+							normalize3(st);
+							normalize3(sb);
+							/* (the stored binormal runs along the texture's v - a floor's 0 -1 0 where v grows toward -y -,
+							the opposite of the n x t the faces gave (round 17's relief); HALO_H3_STORED_BINORMAL=-1
+							turns it to n x t's side, keeping where a texture is mirrored) */
+							if (binormal_sign == 0.0f)
+								binormal_sign = env_float("HALO_H3_STORED_BINORMAL", 1.0f) < 0.0f ? -1.0f : 1.0f;
+							sb[0] *= binormal_sign, sb[1] *= binormal_sign, sb[2] *= binormal_sign;
+							s->packed[3 * n] = pack_vector(sn);
+							s->packed[3 * n + 1] = pack_vector(sb);
+							s->packed[3 * n + 2] = pack_vector(st);
+							continue;
+						}
+						nn[0] = sn[0], nn[1] = sn[1], nn[2] = sn[2];
+					}
+				}
 				normalize3(nn);
 				d = tt[0] * nn[0] + tt[1] * nn[1] + tt[2] * nn[2];
 				tt[0] -= d * nn[0];
@@ -1413,6 +1494,10 @@ H3_ALIGN static boolean section_read(struct build *build, struct geometry *g, lo
 		section_free(s);
 		return FALSE;
 	}
+	/* (round 18, a test: HALO_H3_VERTEX_LOG=2 - each mesh's vertex declaration, stride and count; 4 - the stored
+	normals against the faces', section_frame) */
+	if (getenv("HALO_H3_VERTEX_LOG") && atoi(getenv("HALO_H3_VERTEX_LOG")) == 2)
+		platform_log("h3 vertex: mesh %ld declaration %d stride %d vertices %ld", mesh_index, (int)vb->declaration, (int)vb->stride, s->vertex_count);
 	for (n = 0; n < s->vertex_count; n++)
 	{
 		unsigned char const *v = vb->data + (unsigned long)vb->stride * n;
@@ -1424,6 +1509,14 @@ H3_ALIGN static boolean section_read(struct build *build, struct geometry *g, lo
 				s->positions[3 * n + k] = readf(v + 4 * k);
 			s->coordinates[2 * n] = readf(v + 12);
 			s->coordinates[2 * n + 1] = readf(v + 16);
+			if (vb->stride == 32)
+			{
+				if (n == 0)
+					s->stored = malloc(s->vertex_count * 3 * sizeof(unsigned long));
+				if (s->stored)
+					for (k = 0; k < 3; k++)
+						s->stored[3 * n + k] = read32(v + 20 + 4 * k);
+			}
 		}
 		else
 		{
@@ -1436,6 +1529,17 @@ H3_ALIGN static boolean section_read(struct build *build, struct geometry *g, lo
 			{
 				s->coordinates[2 * n + k] = bounds[6 + 2 * k] +
 					(float)(unsigned short)read16(v + 8 + 2 * k) / 65535.0f * (bounds[6 + 2 * k + 1] - bounds[6 + 2 * k]);
+			}
+			/* (round 18: a compressed vertex's normal, tangent and binormal - three DHEN3N words after its
+			texture coordinates, rigid (2, stride 24) and skinned (3, stride 32) alike; not on a posed prop's mesh, whose
+			positions are moved after - prop_pose) */
+			if (((vb->declaration == 2 && vb->stride >= 24) || (vb->declaration == 3 && vb->stride == 32)) && !section_skin)
+			{
+				if (n == 0)
+					s->stored = malloc(s->vertex_count * 3 * sizeof(unsigned long));
+				if (s->stored)
+					for (k = 0; k < 3; k++)
+						s->stored[3 * n + k] = read32(v + 12 + 4 * k);
 			}
 		}
 		if (lb)
@@ -6987,10 +7091,17 @@ texel light with the split is within 6% of the order-2 SH's alone (HALO_H3_DOMIN
 is 0.6..0.9 of the least-squares fit of a directional light to the texel's SH, pi (Y00 L00 + Y1 |L1|) (the SIGGRAPH
 2008 "Lighting and Material of Halo 3" fit, order 2): the SH holds the dominant light and its range decodes right.
 Round 15's "x 3.5 lights the interiors" (~1/0.281) would add 2.5 x the dominant light's energy: not Halo 3's */
-H3_ALIGN static void ravi_light(float const sh[4][3], float const intensity[3], float const *normal, float light[3])
+H3_ALIGN static void ravi_light(float const sh[4][3], float const intensity_read[3], float const *normal, float light[3])
 {
-	float d[3], n[3], length, cosine;
+	float d[3], n[3], length, cosine, intensity[3];
 	int k;
+	/* (a test: HALO_H3_DOMINANT_SCALE=x - the dominant light's intensity times x, 0 the order-2 SH alone) */
+	static float dominant_scale = -1.0f;
+
+	if (dominant_scale < 0.0f)
+		dominant_scale = env_float("HALO_H3_DOMINANT_SCALE", 1.0f);
+	for (k = 0; k < 3; k++)
+		intensity[k] = intensity_read[k] * dominant_scale;
 
 	d[0] = -(sh[3][0] * 0.212656f + sh[3][1] * 0.715158f + sh[3][2] * 0.0721856f);
 	d[1] = -(sh[1][0] * 0.212656f + sh[1][1] * 0.715158f + sh[1][2] * 0.0721856f);
@@ -7109,6 +7220,27 @@ H3_ALIGN static void dominant_stats_log(void)
 	dominant_stats_count = 0;
 }
 
+/* (a test: HALO_H3_SH_SIGN="x y z" - the lightprobes' linear terms' signs as read, x the
+fourth coefficient, y the second, z the third: which way Halo 3's bake turns its basis) */
+H3_ALIGN static void sh_sign_apply(float sh[4][3])
+{
+	static float sign[3] = { 0.0f, 0.0f, 0.0f };
+	int k;
+
+	if (sign[0] == 0.0f)
+	{
+		sign[0] = sign[1] = sign[2] = 1.0f;
+		if (getenv("HALO_H3_SH_SIGN"))
+			sscanf(getenv("HALO_H3_SH_SIGN"), "%f %f %f", &sign[0], &sign[1], &sign[2]);
+	}
+	for (k = 0; k < 3; k++)
+	{
+		sh[3][k] *= sign[0];
+		sh[1][k] *= sign[1];
+		sh[2][k] *= sign[2];
+	}
+}
+
 /* a vertex's light from its per-vertex lighting (15 floats: intensity,
 then the coefficients) at its normal */
 H3_ALIGN static void vertex_light(float const *vertex_sh, float const *normal, float light[3])
@@ -7119,6 +7251,7 @@ H3_ALIGN static void vertex_light(float const *vertex_sh, float const *normal, f
 	for (c = 0; c < 4; c++)
 		for (k = 0; k < 3; k++)
 			sh[c][k] = vertex_sh[3 + 3 * c + k];
+	sh_sign_apply(sh);
 	ravi_light(sh, vertex_sh, normal, light);
 	/* (HALO_H3_DOMINANT_STATS: the per-vertex light - plain floats, no alpha encoding - for the lightmap's to be set against) */
 	if (getenv("HALO_H3_DOMINANT_STATS"))
@@ -7224,6 +7357,7 @@ H3_ALIGN static boolean lightprobe_sample(struct build *build, float u, float v,
 	luvw_decode(build->intensity_slices + at, build->intensity_slices + slice + at, build->lightprobe_ranges[4], block_intensity);
 	for (k = 0; k < 3; k++)
 		intensity[k] = block_intensity[t][k];
+	sh_sign_apply(sh);
 	return TRUE;
 }
 
@@ -7470,6 +7604,7 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 					for (c = 0; c < 4; c++)
 						for (k = 0; k < 3; k++)
 							texel_sh[c][k] = sh[c][t][k];
+					sh_sign_apply(texel_sh);
 					ravi_light(texel_sh, intensity[t], lit_normal, light);
 					if (round == 1)
 					{
@@ -8197,6 +8332,7 @@ H3_ALIGN static boolean geometry_add_per_vertex(struct build *build, struct sect
 					for (q = 0; q < 4; q++)
 						for (k = 0; k < 3; k++)
 							sh[q][k] = v[3 + 3 * q + k];
+					sh_sign_apply(sh);
 					write32(lo, incident_pack(sh, v, normal));
 				}
 				write16(lo + 4, (long)(lu * 32767.0f + 0.5f));
@@ -20570,9 +20706,13 @@ H3_ALIGN static boolean level_gather(struct build *build)
 				build->instances[i].matrix[k] = readf(instance + 4 + 4 * k);
 			build->instances[i].matrix[12] = readf(instance);
 			if (getenv("HALO_H3_INSTANCE_LOG"))
-				platform_log("h3 level: instance %ld: definition %d at %.1f %.1f %.1f scale %.2f size %.1f", i, (int)build->instances[i].definition,
-					build->instances[i].matrix[9], build->instances[i].matrix[10], build->instances[i].matrix[11], build->instances[i].matrix[12],
-					order[i].size);
+			{
+				float const *m = build->instances[i].matrix;
+
+				platform_log("h3 level: instance %ld: definition %d at %.1f %.1f %.1f scale %.2f size %.1f f %.2f %.2f %.2f l %.2f %.2f %.2f u %.2f %.2f %.2f det %.2f",
+					i, (int)build->instances[i].definition, m[9], m[10], m[11], m[12], order[i].size, m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8],
+					m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]));
+			}
 		}
 		else
 			build->instances[i].definition = NONE;
