@@ -877,10 +877,10 @@ static char const *workshop_why_sentence(
 	switch (workshop_why_kind(why))
 	{
 	case _workshop_why_not_owned:
-		return "This Steam account doesn't own Halo: The Master Chief Collection, which Workshop maps need. "
+		return "This Steam account doesn't own Halo: The Master Chief Collection. "
 			"The Delta Guide's Workshop has the store link.";
 	case _workshop_why_not_linked:
-		return "Link Steam first: the Delta Guide's Workshop shows a code to scan with the Steam app.";
+		return "Link Steam in the Delta Guide's Workshop.";
 	default:
 		return why && why[0] ? why : "Steam didn't answer.";
 	}
@@ -2378,7 +2378,7 @@ static char const *ce_map_blocker(
 				;
 			/* (A gets it through the player's Steam: offer_workshop_item) */
 			if (mcc_workshop_offerable(game))
-				snprintf(text, (size_t)size, "Not installed: JOIN gets it from the Steam Workshop.");
+				snprintf(text, (size_t)size, "Not installed. JOIN gets it from the Steam Workshop.");
 			else if (digits && index == digits && digits < 24)
 				snprintf(text, (size_t)size, "Missing: Steam Workshop item %.*s", (int)digits, package);
 			else
@@ -4622,8 +4622,6 @@ static void draw_playlist_offer(
 		snprintf(text, sizeof(text), "File %d of %d, %.1f of %.1f MB", status->done + 1 > status->total ? status->total :
 			status->done + 1, status->total, status->received / 1048576.0, status->current_total / 1048576.0);
 		ui_overlay_text(UI_FONT_MENU, 10.0f, center, CONNECT_Y + 150, UI_ALIGN_CENTER, COLOR_TEXT, text);
-		ui_overlay_text(UI_FONT_MENU_SMALL, 9.5f, center, CONNECT_Y + 176, UI_ALIGN_CENTER, COLOR_DIM,
-			"Each file is checked against Chupathingy's signed list.");
 		dialog_prompt(UI_BUTTON_B, "=CANCEL");
 		break;
 	}

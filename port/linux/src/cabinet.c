@@ -359,7 +359,7 @@ static int cabinet_open(struct cabinet *cabinet, struct cabinet_import *import, 
 	file_count = content_u16le(header + 28);
 	flags = content_u16le(header + 30);
 	if (flags & (FLAG_PREVIOUS | FLAG_NEXT))
-		return cabinet_fail(import, "Its maps are split across cabinets, which this cannot read.%s", NULL);
+		return cabinet_fail(import, "Its maps are split across cabinets. Those can't be read yet.%s", NULL);
 	position = HEADER_SIZE;
 	if (flags & FLAG_RESERVE)
 	{
@@ -1021,7 +1021,7 @@ static int output_write(struct cabinet_import *import, struct map_output *output
 		ssize_t result = write(output->descriptor, bytes + written, count - written);
 
 		if (result <= 0)
-			return cabinet_fail(import, "Could not write %s (is the disk full?).", output->partial);
+			return cabinet_fail(import, "Could not write %s. Is the disk full?", output->partial);
 		written += (unsigned int)result;
 	}
 	output->written += count;
@@ -1037,7 +1037,7 @@ static int output_finish(struct cabinet_import *import, struct map_output *outpu
 
 	output->descriptor = -1;
 	if (closed != 0)
-		return cabinet_fail(import, "Could not write %s (is the disk full?).", output->partial);
+		return cabinet_fail(import, "Could not write %s. Is the disk full?", output->partial);
 	if (rename(output->partial, output->final) != 0)
 		return cabinet_fail(import, "Could not create %s.", output->final);
 	return 1;
@@ -1234,7 +1234,7 @@ int cabinet_copy_plain_map(struct cabinet_import *import, const char *name, unsi
 
 		if (!cabinet_read(import, offset, buffer, count))
 		{
-			cabinet_fail(import, "Could not read %s (is the file complete?).", name);
+			cabinet_fail(import, "Could not read %s. Is the file complete?", name);
 			goto done;
 		}
 		if (!output_write(import, &output, buffer, count, name))

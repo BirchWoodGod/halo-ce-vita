@@ -108,7 +108,7 @@ final class XisoExtractor {
         while (buffer.hasRemaining()) {
             int count = image.read(buffer, position);
             if (count <= 0)
-                throw new ExtractException("Could not read the disc image (is it complete?).");
+                throw new ExtractException("Could not read the disc image. Is it complete?");
             position += count;
         }
         buffer.flip();

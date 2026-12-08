@@ -28,6 +28,7 @@ play it); the files are looked for only on the builds that play such maps
 #include <stdlib.h>
 #include <string.h>
 #include "content_resource_map.h"
+#include "content_map_header.h"
 
 /* ---------- constants */
 
@@ -464,7 +465,7 @@ short map_family_from_wire_name(
 
 /* Halo: The Master Chief Collection's Halo CE maps are cache files of
 version 13, the header of Custom Edition's with a 16-bit flags field at 0x68 */
-#define MCC_CACHE_VERSION 13UL
+#define MCC_CACHE_VERSION ((unsigned long)CONTENT_MAP_VERSION_MCC)
 
 #ifdef HALO_CUSTOM_EDITION
 
@@ -472,20 +473,16 @@ version 13, the header of Custom Edition's with a 16-bit flags field at 0x68 */
 
 enum
 {
-	/* a cache file's header: 'head', its version, ..., its type (a short
-	at 0x60: 0 campaign, 1 multiplayer) */
-	CACHE_HEADER_SIGNATURE = 'head',
-	CACHE_HEADER_TYPE_OFFSET = 0x60,
+	/* a cache file's header (content_map_header.h): its version, its type
+	(0 campaign, 1 multiplayer) */
+	CACHE_HEADER_READ = CONTENT_MAP_TYPE_OFFSET + 4,
 	CACHE_TYPE_ANY = -1,
-	CACHE_TYPE_CAMPAIGN = 0,
-	CACHE_TYPE_MULTIPLAYER = 1,
-	CUSTOM_EDITION_CACHE_VERSION = 609,
-	HALO_PC_CACHE_VERSION = 7,
-	XBOX_CACHE_VERSION = 5,
+	CACHE_TYPE_CAMPAIGN = CONTENT_MAP_TYPE_CAMPAIGN,
+	CACHE_TYPE_MULTIPLAYER = CONTENT_MAP_TYPE_MULTIPLAYER,
+	CUSTOM_EDITION_CACHE_VERSION = CONTENT_MAP_VERSION_CUSTOM_EDITION,
+	HALO_PC_CACHE_VERSION = CONTENT_MAP_VERSION_HALO_PC,
+	XBOX_CACHE_VERSION = CONTENT_MAP_VERSION_XBOX,
 };
-
-/* what chimera-compress adds to a compressed map's version (map_compressed.h) */
-#define COMPRESSED_CACHE_VERSION_MARK 0x861A0000UL
 
 /* each family's places, in the order they are looked in: a folder (under
 the maps folder, or the data root's) and the suffix its files' names have.
@@ -604,22 +601,22 @@ static boolean cache_file_is(
 	long version,
 	long type)
 {
-	unsigned long header[(CACHE_HEADER_TYPE_OFFSET + 4) / 4];
+	unsigned char header[CACHE_HEADER_READ];
 	unsigned long bytes_read = 0;
 	HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+	struct content_map_info map;
 	boolean result = FALSE;
 
 	if (file == INVALID_HANDLE_VALUE)
 		return FALSE;
 	if (ReadFile(file, header, sizeof(header), &bytes_read, NULL) && bytes_read == sizeof(header))
 	{
-		result = header[0] == CACHE_HEADER_SIGNATURE &&
-			(header[1] == (unsigned long)version
-#ifdef HALO_COMPRESSED_MAPS
-				|| header[1] == (COMPRESSED_CACHE_VERSION_MARK | (unsigned long)version)
+		result = content_map_probe(header, sizeof(header), &map) && map.cache_version == (unsigned long)version &&
+			(type == CACHE_TYPE_ANY || map.type == type);
+#ifndef HALO_COMPRESSED_MAPS
+		/* (a build that doesn't expand them) */
+		result = result && !map.compressed;
 #endif
-			) &&
-			(type == CACHE_TYPE_ANY || (long)(header[CACHE_HEADER_TYPE_OFFSET / 4] & 0xffff) == type);
 	}
 	CloseHandle(file);
 	return result;
@@ -1255,22 +1252,22 @@ long map_family_stock_need(
 		needed = _map_family_halo_pc;
 	if (needed == _map_family_custom_edition)
 	{
-		snprintf(first, (size_t)first_size, "%s.map: this game needs the Custom Edition file.", display);
+		snprintf(first, (size_t)first_size, "This game needs the Custom Edition %s.map.", display);
 		snprintf(second, (size_t)second_size, "Copy it from the Custom Edition installer\ninto maps_ce, then join again.");
-		snprintf(shown, sizeof(shown), "maps_ce/%s.map (the Custom Edition file)", display);
+		snprintf(shown, sizeof(shown), "maps_ce/%s.map", display);
 		snprintf(blocker, (size_t)blocker_size, JOIN_REASON_MAP_MISSING, shown);
 	}
 	else if (needed == _map_family_halo_pc)
 	{
-		snprintf(first, (size_t)first_size, "%s.map: this game needs the Halo PC file.", display);
+		snprintf(first, (size_t)first_size, "This game needs the Halo PC %s.map.", display);
 		snprintf(second, (size_t)second_size, "Copy it from your Halo PC install\ninto maps_pc, then join again.");
-		snprintf(shown, sizeof(shown), "maps_pc/%s.map (the Halo PC file)", display);
+		snprintf(shown, sizeof(shown), "maps_pc/%s.map", display);
 		snprintf(blocker, (size_t)blocker_size, JOIN_REASON_MAP_MISSING, shown);
 	}
 	else
 	{
 		snprintf(first, (size_t)first_size, "%s.map comes with Halo PC.", display);
-		snprintf(second, (size_t)second_size, "Copy it from Halo PC (maps_pc) or\nCustom Edition (maps_ce), then join again.");
+		snprintf(second, (size_t)second_size, "Copy it into maps_pc or maps_ce,\nthen join again.");
 		snprintf(shown, sizeof(shown), "%s.map", display);
 		snprintf(blocker, (size_t)blocker_size, JOIN_REASON_MAP_FROM_HALO_PC, shown);
 	}

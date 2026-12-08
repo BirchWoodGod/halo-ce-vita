@@ -146,7 +146,10 @@ struct platform_maps_folder
 	int state;
 	/* the data root, whole */
 	char root[1024];
+	/* its ui.map's version as its header has it (0: none), and its family
+	(content_map_header.h's content_map_family) */
 	long ui_version;
+	int ui_family;
 	/* Halo PC maps in maps/ itself (not named <name>@ce.map, <name>@md.map
 	or <name>@pc.map): how many, and the first PLATFORM_MAPS_FOLDER_NAMED's
 	names */

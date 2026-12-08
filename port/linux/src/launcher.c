@@ -232,8 +232,8 @@ struct family
 	maps it doesn't have */
 	int missing;
 	char missing_names[160];
-	/* the Xbox's ui.map's cache version (0: none) */
-	long ui_version;
+	/* the Xbox's ui.map's family (content_map_header.h; unknown: none) */
+	int ui_family;
 };
 
 struct row
@@ -579,14 +579,6 @@ static void set_status(unsigned int color, const char *format, ...)
 
 /* ---------- the maps on disk */
 
-enum
-{
-	MAP_VERSION_XBOX = CONTENT_MAP_VERSION_XBOX,
-	MAP_VERSION_HALO_PC = CONTENT_MAP_VERSION_HALO_PC,
-	MAP_VERSION_MCC = CONTENT_MAP_VERSION_MCC,
-	MAP_VERSION_CUSTOM_EDITION = CONTENT_MAP_VERSION_CUSTOM_EDITION,
-};
-
 /* where Halo MCC's maps go, said when they are in another family's folder:
 maps_mcc, in a build that plays them (HALO_MCC: docs/mcc_maps.md). A player
 who copies MCC's halo1/maps into maps is told so, not that the disc's maps
@@ -601,19 +593,23 @@ are damaged */
 #define MCC_FILES_STATUS "Your maps folder has Halo MCC maps. Chupathingy needs the Xbox maps there."
 #endif
 
-/* a map file's cache version by its header (a compressed map's as its own);
-0 when it is not a cache file */
-static long map_version(const char *path)
+/* a map file's cache version by its header (a compressed map's as its own),
+0 when it is not a cache file; family its family (content_map_header.h) */
+static long map_version(const char *path, int *family)
 {
 	unsigned char header[8];
 	FILE *file = fopen(path, "rb");
 	struct content_map_info map;
 	long version = 0;
 
+	*family = CONTENT_MAP_FAMILY_UNKNOWN;
 	if (!file)
 		return 0;
 	if (fread(header, 1, sizeof(header), file) == sizeof(header) && content_map_probe(header, sizeof(header), &map))
+	{
 		version = (long)map.cache_version;
+		*family = map.family;
+	}
 	fclose(file);
 	return version;
 }
@@ -697,18 +693,19 @@ static int resource_map(const char *name)
 		!SDL_strcasecmp(name, "loc.map");
 }
 
-/* the version a family's maps have */
-static int family_version_good(const struct family *family, long version)
+/* whether a map's header family (content_map_header.h) is the one a
+folder's family's maps have */
+static int family_version_good(const struct family *family, int map_family)
 {
 	switch (family->kind)
 	{
 	case _family_custom_edition:
-		return version == MAP_VERSION_CUSTOM_EDITION;
+		return map_family == CONTENT_MAP_FAMILY_CUSTOM_EDITION;
 	case _family_halo_pc:
 	case _family_halomd:
-		return version == MAP_VERSION_HALO_PC;
+		return map_family == CONTENT_MAP_FAMILY_HALO_PC;
 	default:
-		return version == MAP_VERSION_XBOX;
+		return map_family == CONTENT_MAP_FAMILY_XBOX;
 	}
 }
 
@@ -837,7 +834,7 @@ static void family_scan(struct family *family, int list)
 	family->exists = 0;
 	family->good = family->broken = family->unsupported = family->stray = family->missing = 0;
 	family->missing_names[0] = '\0';
-	family->ui_version = 0;
+	family->ui_family = CONTENT_MAP_FAMILY_UNKNOWN;
 	if (list)
 		launcher.map_entry_count = 0;
 	root_path(family->folder, folder, sizeof(folder));
@@ -849,6 +846,7 @@ static void family_scan(struct family *family, int list)
 	{
 		char path[PATH_SIZE + 256];
 		long version;
+		int map_family;
 
 		if (!ends_with(name, ".map"))
 			continue;
@@ -858,10 +856,11 @@ static void family_scan(struct family *family, int list)
 		copies HaloMD and Halo PC keep beside their maps are not used) */
 		if (family_needs_resources(family) && resource_map(name))
 			continue;
-		version = map_version(path);
+		version = map_version(path, &map_family);
 		if (family->kind == _family_xbox && !SDL_strcasecmp(name, "ui.map"))
-			family->ui_version = version;
-		if (version == MAP_VERSION_XBOX && family_version_good(family, version) && !xbox_map_compressed(path))
+			family->ui_family = map_family;
+		if (map_family == CONTENT_MAP_FAMILY_XBOX && family_version_good(family, map_family) &&
+			!xbox_map_compressed(path))
 		{
 			/* (unpacked by a tool: the game can't load it) */
 			family->broken++;
@@ -872,21 +871,20 @@ static void family_scan(struct family *family, int list)
 					family->folder, name);
 			}
 		}
-		else if (family_version_good(family, version))
+		else if (family_version_good(family, map_family))
 		{
 			family->good++;
 			if (list)
 				map_entry_add(name, "Good", COLOR_GREEN);
 		}
-		else if (family->kind == _family_xbox &&
-			(version == MAP_VERSION_HALO_PC || version == MAP_VERSION_CUSTOM_EDITION))
+		else if (family->kind == _family_xbox && content_map_family_is_halo_pc(map_family))
 		{
 			/* (Halo PC's maps, which play from their own folders) */
 			family->stray++;
 			if (list)
 				map_entry_add(name, "Halo PC map", COLOR_AMBER);
 		}
-		else if (version == MAP_VERSION_MCC)
+		else if (map_family == CONTENT_MAP_FAMILY_MCC)
 		{
 			family->unsupported++;
 			if (list)
@@ -905,11 +903,11 @@ static void family_scan(struct family *family, int list)
 			family->broken++;
 			if (version == 0)
 				snprintf(state, sizeof(state), "Not a Halo map");
-			else if (version == MAP_VERSION_XBOX)
+			else if (map_family == CONTENT_MAP_FAMILY_XBOX)
 				snprintf(state, sizeof(state), "Xbox map: goes in maps");
-			else if (version == MAP_VERSION_CUSTOM_EDITION)
+			else if (map_family == CONTENT_MAP_FAMILY_CUSTOM_EDITION)
 				snprintf(state, sizeof(state), "CE map: goes in maps_ce");
-			else if (version == MAP_VERSION_HALO_PC)
+			else if (map_family == CONTENT_MAP_FAMILY_HALO_PC)
 				snprintf(state, sizeof(state), "Halo PC map: goes in maps_pc");
 			else
 				snprintf(state, sizeof(state), "Unknown format (v%ld)", version);
@@ -1051,7 +1049,7 @@ static void scan(void)
 
 static int xbox_maps_ready(void)
 {
-	return launcher.family_count && launcher.families[0].ui_version == MAP_VERSION_XBOX;
+	return launcher.family_count && launcher.families[0].ui_family == CONTENT_MAP_FAMILY_XBOX;
 }
 
 /* a family's state, in words, and its color */
@@ -1060,14 +1058,14 @@ static void family_state(const struct family *family, char *text, size_t size, u
 	*color = COLOR_GREEN;
 	if (family->kind == _family_xbox)
 	{
-		if (family->ui_version == MAP_VERSION_XBOX)
+		if (family->ui_family == CONTENT_MAP_FAMILY_XBOX)
 			snprintf(text, size, "Ready");
-		else if (family->ui_version == MAP_VERSION_HALO_PC || family->ui_version == MAP_VERSION_CUSTOM_EDITION)
+		else if (content_map_family_is_halo_pc(family->ui_family))
 		{
 			snprintf(text, size, "Halo PC maps, not Xbox");
 			*color = COLOR_AMBER;
 		}
-		else if (family->ui_version == MAP_VERSION_MCC)
+		else if (family->ui_family == CONTENT_MAP_FAMILY_MCC)
 		{
 			snprintf(text, size, "Halo MCC maps, not Xbox");
 			*color = COLOR_AMBER;
@@ -1204,6 +1202,11 @@ static void modes_find(void)
 		if (!SDL_strcasecmp(suffix, "ark"))
 			continue;
 #endif
+		/* (nor maps_mcc, Halo MCC's maps: its ui.map is MCC's, and MCC's
+		levels show in the menus as they are. A launcher.default_mode of mcc
+		from before plays Vanilla: mode_default) */
+		if (!SDL_strcasecmp(suffix, "mcc"))
+			continue;
 		snprintf(path, sizeof(path), "%s/%s", launcher.root, name);
 		/* (SPV3, early: its menus are its ui.yelo, a Custom Edition map read
 		with OpenSauce's larger tag window, port/linux/game/spv3_mode.c; only
@@ -1819,7 +1822,7 @@ static void build_rows(void)
 			/* (the resource maps every Halo PC family reads are Custom
 			Edition's, in maps_ce, whichever family's page this is) */
 			if (family_needs_resources(family) && family->kind != _family_custom_edition)
-				snprintf(row->help, sizeof(row->help), "Missing in maps_ce: %s (Custom Edition's)", family->missing_names);
+				snprintf(row->help, sizeof(row->help), "Missing in maps_ce: %s", family->missing_names);
 			else
 				snprintf(row->help, sizeof(row->help), "Missing: %s", family->missing_names);
 		}
@@ -2760,7 +2763,7 @@ static void choose(int purpose)
 	static const SDL_DialogFileFilter spv3_filters[] =
 	{
 		{ "SPV3's release", "zip" },
-		{ "SPV3's manifest (in its data folder)", "bin" },
+		{ "SPV3's manifest", "bin" },
 		{ "All files", "*" },
 	};
 
@@ -2768,7 +2771,7 @@ static void choose(int purpose)
 	never show, and the screen would wait for it) */
 	if (updater_gamescope())
 	{
-		set_status(COLOR_AMBER, "Do this in Desktop Mode. Game Mode can't show the file picker.");
+		set_status(COLOR_AMBER, "Do this in Desktop Mode.");
 		return;
 	}
 	launcher.chooser_generation++;
@@ -2804,7 +2807,7 @@ when the player picked the maps folder itself */
 static void folder_picked(const char *picked)
 {
 	char root[PATH_SIZE], maps[PATH_SIZE + 8], on_disk[256], ui[PATH_SIZE + 300];
-	long version;
+	int map_family;
 
 	snprintf(root, sizeof(root), "%s", picked);
 	while (strlen(root) > 1 && (root[strlen(root) - 1] == '/' || root[strlen(root) - 1] == '\\'))
@@ -2832,12 +2835,12 @@ static void folder_picked(const char *picked)
 		return;
 	}
 	snprintf(ui, sizeof(ui), "%s/%s", maps, on_disk);
-	version = map_version(ui);
-	if (version != MAP_VERSION_XBOX)
+	map_version(ui, &map_family);
+	if (map_family != CONTENT_MAP_FAMILY_XBOX)
 	{
-		message("NOT THE XBOX MAPS", COLOR_WHITE, version == MAP_VERSION_HALO_PC ||
-			version == MAP_VERSION_CUSTOM_EDITION ? "Those are Halo PC maps. Chupathingy needs the Xbox maps." :
-			version == MAP_VERSION_MCC ? MCC_FILES_PICKED :
+		message("NOT THE XBOX MAPS", COLOR_WHITE, content_map_family_is_halo_pc(map_family) ?
+			"Those are Halo PC maps. Chupathingy needs the Xbox maps." :
+			map_family == CONTENT_MAP_FAMILY_MCC ? MCC_FILES_PICKED :
 			"That ui.map isn't one we can read. Pick the folder with your Xbox maps.");
 		return;
 	}
@@ -4484,10 +4487,9 @@ void launcher_at_start(void)
 		launcher.section = _section_maps;
 		enter_screen(_screen_maps);
 		scan();
-		if (launcher.families[0].ui_version == MAP_VERSION_HALO_PC ||
-			launcher.families[0].ui_version == MAP_VERSION_CUSTOM_EDITION)
+		if (content_map_family_is_halo_pc(launcher.families[0].ui_family))
 			set_status(COLOR_AMBER, "Your maps folder has Halo PC maps. Chupathingy needs the Xbox maps there.");
-		else if (launcher.families[0].ui_version == MAP_VERSION_MCC || launcher.families[0].unsupported)
+		else if (launcher.families[0].ui_family == CONTENT_MAP_FAMILY_MCC || launcher.families[0].unsupported)
 			set_status(COLOR_AMBER, MCC_FILES_STATUS);
 		else
 			set_status(COLOR_AMBER, "Add your Xbox maps to play.");

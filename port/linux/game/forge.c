@@ -1907,7 +1907,7 @@ static short forge_group_delete(
 	if (!deleted && !kept)
 		forge_menu_notice(("No %s to delete"), forge_category_name(category));
 	else if (kept)
-		forge_menu_notice(("Deleted all %s: %d (%d in use kept)"), forge_category_name(category), deleted, kept);
+		forge_menu_notice(("Deleted all %s: %d, kept %d in use"), forge_category_name(category), deleted, kept);
 	else
 		forge_menu_notice(("Deleted all %s: %d"), forge_category_name(category), deleted);
 	return deleted;

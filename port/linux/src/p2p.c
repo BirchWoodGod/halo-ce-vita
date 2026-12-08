@@ -3679,7 +3679,7 @@ int p2p_hosting_status(char *text, int size)
 
 	if (upnp == _upnp_forwarded)
 	{
-		snprintf(text, (size_t)size, "Reachable: port forwarded by your router (UPnP).");
+		snprintf(text, (size_t)size, "Reachable. Your router forwards the port with UPnP.");
 		return 1;
 	}
 	if (strict)
@@ -3695,7 +3695,7 @@ int p2p_hosting_status(char *text, int size)
 		else
 		{
 			snprintf(text, (size_t)size, "Friends on strict networks may not reach you. Set a fixed PORT, "
-				"then forward it (UDP) on your router%s.", upnp_allowed && upnp == _upnp_not_asked ?
+				"then forward that UDP port on your router%s.", upnp_allowed && upnp == _upnp_not_asked ?
 				", or turn on UPnP there" : "");
 		}
 		if (upnp == _upnp_no_router || upnp == _upnp_refused)
@@ -3715,9 +3715,9 @@ int p2p_hosting_status(char *text, int size)
 			snprintf(text, (size_t)size, "%s If friends can't join, forward UDP %u on your router to this computer.",
 				reach, port);
 		else if (mapped >= 2)
-			snprintf(text, (size_t)size, "Reachable: most players can connect to you (UDP port %u).", port);
+			snprintf(text, (size_t)size, "Most players can reach you on UDP port %u.", port);
 		else
-			snprintf(text, (size_t)size, "Players can likely reach you (UDP port %u).", port);
+			snprintf(text, (size_t)size, "Players can likely reach you on UDP port %u.", port);
 		return 1;
 	}
 	if (!settled)
@@ -3730,7 +3730,7 @@ int p2p_hosting_status(char *text, int size)
 		snprintf(text, (size_t)size, "Can't check your network. If friends can't join, forward UDP %u on your "
 			"router to this computer.", port);
 	else
-		snprintf(text, (size_t)size, "Can't check your network: the STUN servers didn't answer.");
+		snprintf(text, (size_t)size, "Can't check your network right now.");
 	return 1;
 }
 

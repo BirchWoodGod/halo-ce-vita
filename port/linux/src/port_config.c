@@ -930,17 +930,16 @@ static const struct config_setting config_settings[] =
 		"Read when Chupathingy starts." },
 #endif
 #ifdef HALO_VULKAN
-#if defined(HALO_BGFX) && defined(HALO_BGFX_TESTER)
-	/* (a bgfx tester build's, tools/version.py: bgfx by default on the phone
-	too, OpenGL ES if it cannot start. Only that build's default: a release
-	or nightly reading the same file still follows its own, OpenGL ES) */
+#ifdef HALO_BGFX_DEFAULT
+	/* (bgfx, the 64-bit app's default since 0.9.3 and a bgfx tester build's,
+	tools/version.py; OpenGL ES if it cannot start, and one choice away) */
 	{ "display.renderer", _config_string, "\"bgfx\"", "HALO_RENDERER", _environment_value, _platform_android,
-		"How the game draws. This is a bgfx tester build: \"bgfx\" is the default\n"
-		"here, Vulkan through bgfx, the desktop's renderer (over display.vk_driver;\n"
-		"OpenGL ES if it cannot start). \"gl\" is OpenGL ES over the phone's driver,\n"
-		"the default of the other builds, and \"vulkan\" the Vulkan renderer. Takes\n"
-		"effect the next time the game starts. See the Android README, \"Graphics:\n"
-		"OpenGL ES and Vulkan\"." },
+		"How the game draws. \"bgfx\", the default, is Vulkan through bgfx, the\n"
+		"desktop's renderer (over display.vk_driver; OpenGL ES if it cannot start).\n"
+		"\"gl\" is OpenGL ES over the phone's driver, the default before 0.9.3, and\n"
+		"\"vulkan\" the older Vulkan renderer, to test. Takes effect the next time\n"
+		"the game starts. See the Android README, \"Graphics: OpenGL ES and\n"
+		"Vulkan\"." },
 #else
 	{ "display.renderer", _config_string, "\"gl\"", "HALO_RENDERER", _environment_value, _platform_android,
 		"How the game draws: \"gl\" (OpenGL ES over the phone's driver) or \"vulkan\"\n"
@@ -963,14 +962,13 @@ static const struct config_setting config_settings[] =
 #ifdef HALO_BGFX
 /* (the phone's display.renderer is its own, above: one entry a build) */
 #ifndef HALO_VULKAN
-#ifdef HALO_BGFX_TESTER
-	/* (a bgfx tester build's, tools/version.py: bgfx by default, OpenGL one
-	choice away on the RENDERER row. Only that build's default: a release or
-	nightly reading the same file still follows its own, OpenGL) */
+#ifdef HALO_BGFX_DEFAULT
+	/* (bgfx, the 64-bit desktops' default since 0.9.3 and a bgfx tester
+	build's, tools/version.py; OpenGL one choice away on the RENDERER row) */
 	{ "display.renderer", _config_string, "\"bgfx\"", "HALO_RENDERER", _environment_value, _platform_desktop,
-		"What draws the game. This is a bgfx tester build: \"bgfx\" is the\n"
-		"default here, Metal on macOS, Vulkan on Windows and Linux. \"gl\" is\n"
-		"OpenGL, the default of the other builds.\n"
+		"What draws the game. \"bgfx\", the default, is Metal on macOS and\n"
+		"Vulkan on Windows, Linux and FreeBSD. \"gl\" is OpenGL, the default\n"
+		"before 0.9.3.\n"
 #else
 	{ "display.renderer", _config_string, "\"gl\"", "HALO_RENDERER", _environment_value, _platform_desktop,
 		"What draws the game. \"gl\" is OpenGL, the default. \"bgfx\" is a new\n"
@@ -984,7 +982,18 @@ static const struct config_setting config_settings[] =
 #ifndef __APPLE__
 		"\"bgfx-gl\" draws with bgfx's own OpenGL renderer, for testing.\n"
 #endif
+#if defined(HALO_BGFX_DEFAULT) && defined(_WIN32)
+		"If Vulkan can't start, the game tries Direct3D 11, then bgfx's OpenGL,\n"
+		"then draws with OpenGL. Set \"gl\" to choose OpenGL.\n"
+#elif defined(HALO_BGFX_DEFAULT) && !defined(__APPLE__)
+		"If Vulkan can't start, the game tries bgfx's OpenGL, then draws with\n"
+		"OpenGL. Set \"gl\" to choose OpenGL.\n"
+#elif defined(HALO_BGFX_DEFAULT)
+		"If Metal can't start, the game draws with OpenGL. Set \"gl\" to choose\n"
+		"OpenGL.\n"
+#else
 		"If it can't start, the game draws with OpenGL. Set \"gl\" to go back.\n"
+#endif
 		"Read when Chupathingy starts." },
 #endif
 #ifdef HALO_METAL_ASK
@@ -3276,12 +3285,11 @@ Xbox's multiplayer by default (v0.9.0: no names above heads, no follow
 camera, no team changes in games you host); 6, the Xbox's own resampler
 (v0.9.1a); 7, the original Xbox's 4:3 picture (v0.9.2); 8, the Xbox's sound
 level (audio.loudness, v0.9.2); 9 was kept for the bgfx renderer's default
-(#2204, not in yet); 10, Chimera's Lua scripts on (lua.scripts, v0.9.3).
-#2204, landing after this, then needs 11: a question comes only for a
-generation newer than the one a file answered, so a 9 after 10 would never
-be asked. A file answered for an earlier generation is asked about the
+(#2204) and never used; 10, Chimera's Lua scripts on (lua.scripts, v0.9.3);
+11, bgfx on the 64-bit builds (display.renderer, v0.9.3), after 10 so that
+it is asked. A file answered for an earlier generation is asked about the
 later ones only */
-#define CONFIG_DEFAULTS_GENERATION 10
+#define CONFIG_DEFAULTS_GENERATION 11
 #define CONFIG_VERSION_LINE "config_version = 2\n"
 #define CONFIG_VERSION_LINES "# Chupathingy uses this line to update the file. Leave it as it is.\n" CONFIG_VERSION_LINE
 #define CONFIG_VERSION_TEXT "\n" CONFIG_VERSION_LINES
@@ -4001,8 +4009,8 @@ static const struct
 		"The Chupathingy menus", 0 },
 	/* the Xbox's, until the per-platform defaults of v0.8.0 (a file that
 	names them keeps them) */
-	{ "display.anti_aliasing", "\"off\"", 0, "Smoother edges (2x multisampling)", 0 },
-	{ "display.shadow_resolution", "128", 0, "Sharper shadows (256)", 0 },
+	{ "display.anti_aliasing", "\"off\"", 0, "Smoother edges with MSAA 2X", 0 },
+	{ "display.shadow_resolution", "128", 0, "Sharper shadows at 256", 0 },
 	/* asking to join a copied invite, the default until v0.8.0c: a file
 	that names "ask" keeps it, one that left it commented out follows
 	"never" without a question */
@@ -4011,7 +4019,7 @@ static const struct
 	(the same server, so a file that holds it follows without a question) */
 	{ "network.browser_url", "\"https://halo.milenko.org\"", 1, NULL, 0 },
 #ifdef HALO_ANDROID
-	{ "audio.buffer_frames", "512", 0, "A larger audio buffer (1024)", 0 },
+	{ "audio.buffer_frames", "512", 0, "A larger audio buffer of 1024", 0 },
 #endif
 #ifndef HALO_CONSOLE_NO_DISCORD
 	/* OpenCE's Discord application, which ChupathingyCE kept until v0.7.5c
@@ -4020,7 +4028,7 @@ static const struct
 #endif
 	/* a random port each run, until v0.8.1b gave hosting Halo's 2302 (a file
 	that names 0 keeps it; the consoles and the server keep 0) */
-	{ "network.tunnel_port", "0", 0, "A fixed port for hosting (UDP 2302), to forward on your router", 2 },
+	{ "network.tunnel_port", "0", 0, "A fixed port for hosting: UDP 2302", 2 },
 	/* a game you host waited for a second player, until it started alone by
 	default (a file that names false keeps waiting) */
 	{ "game.start_with_one_player", "false", 0, "Start a game you host alone, without waiting for a second player", 3 },
@@ -4033,7 +4041,7 @@ static const struct
 	/* names above every player's head, the default until v0.9.0 played
 	multiplayer as the Xbox did (a file that names "all" keeps it, where
 	hosts allow it; a console draws none) */
-	{ "display.player_names", "\"all\"", 0, "No names above heads, as on the Xbox (a host can allow them)", 5 },
+	{ "display.player_names", "\"all\"", 0, "No names above heads, as on the Xbox", 5 },
 #endif
 	/* the follow camera during a long respawn wait, the default until
 	v0.9.0 (a file that names "long_waits" keeps it, where hosts allow it) */
@@ -4053,7 +4061,7 @@ static const struct
 	{ "display.widescreen", "\"dashboard\"", 0, "The 4:3 picture, as the original game had", 7 },
 	/* the whole sum, 6 dB over the Xbox's level, the only one until 0.9.2
 	(a file from before the setting is asked; "louder" keeps it) */
-	{ "audio.loudness", "\"louder\"", 0, "Sound at the original Xbox's level, 6 dB quieter", 8 },
+	{ "audio.loudness", "\"louder\"", 0, "Sound at the original Xbox's level", 8 },
 	/* hits with no line of sight refused, the default until 0.9.3 made the
 	check log only while it is reworked (#2022): a file that names true
 	keeps refusing them; one that left it commented out follows */
@@ -4061,7 +4069,18 @@ static const struct
 	/* Chimera's Lua scripts off, the default until 0.9.3 ran them, global
 	and a map's own, as Chimera does (a file that names false keeps them
 	off) */
-	{ "lua.scripts", "false", 0, "Chimera scripts on: your Lua scripts and maps' own run, sandboxed", 10 },
+	{ "lua.scripts", "false", 0, "Chimera Lua scripts on", 10 },
+#ifdef HALO_BGFX_DEFAULT
+	/* OpenGL (OpenGL ES on the phone), the default until 0.9.3 made it bgfx
+	(a file that names "gl", or any other renderer, keeps it) */
+#if defined(HALO_VULKAN)
+	{ "display.renderer", "\"gl\"", 0, "Vulkan renderer", 11 },
+#elif defined(__APPLE__)
+	{ "display.renderer", "\"gl\"", 0, "Metal renderer", 11 },
+#else
+	{ "display.renderer", "\"gl\"", 0, "Vulkan renderer", 11 },
+#endif
+#endif
 };
 
 #define NUMBER_OF_CONFIG_OLD_DEFAULTS (sizeof(config_old_defaults) / sizeof(config_old_defaults[0]))
@@ -6861,6 +6880,46 @@ void config_new_defaults_answer(int use_new)
 		snprintf(generation, sizeof(generation), "%d", CONFIG_DEFAULTS_GENERATION);
 		config_write("game.defaults_answered", generation);
 	}
+}
+
+int config_new_default_follow(const char *name)
+{
+	long index;
+	size_t size = 0;
+	char path[1024], value[64];
+	char *text, *refreshed;
+
+	/* (the file read first) */
+	config_value("game.defaults_answered", _config_integer);
+	index = config_setting_index(name);
+	pthread_mutex_lock(&config_lock);
+	if (index < 0 || config_pending[index] != 1)
+	{
+		pthread_mutex_unlock(&config_lock);
+		return 0;
+	}
+	config_pending[index] = 0;
+	pthread_mutex_unlock(&config_lock);
+	/* (its line commented out at the new default, so that the next start
+	finds nothing to ask about either) */
+	config_path(path, sizeof(path));
+	text = config_read_file(path, &size);
+	if (text)
+	{
+		refreshed = config_refresh_commented(text, &config_settings[index]);
+		if (refreshed && !config_write_file(path, refreshed))
+			platform_log("settings: cannot write %s", path);
+		free(refreshed);
+		free(text);
+	}
+	pthread_mutex_lock(&config_lock);
+	config_unquote(config_settings[index].default_value, value, sizeof(value));
+	config_set_from_text(&config_values[index], config_settings[index].type, value);
+	config_change_count++;
+	pthread_mutex_unlock(&config_lock);
+	platform_log("settings: %s follows this version's default (%s) without asking", name,
+		config_settings[index].default_value);
+	return 1;
 }
 
 int config_write_boolean(const char *name, int value)

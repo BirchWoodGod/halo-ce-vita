@@ -35,9 +35,9 @@ enum
 
 enum
 {
-	/* where it is in a cache's header, and its signature there */
+	/* where it is in a cache's header (its signature there:
+	content_map_header.h's content_map_has_opensauce) */
 	OPENSAUCE_HEADER_OFFSET = 0x70,
-	OPENSAUCE_HEADER_SIGNATURE = 'yelo',
 
 	/* its flags (cache_files_structures_yelo.hpp) */
 	_opensauce_header_uses_memory_upgrades_bit = 0,

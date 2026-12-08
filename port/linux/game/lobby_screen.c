@@ -1312,7 +1312,7 @@ static void read_status(struct network_game_server *server)
 		else
 		{
 			copy_text(lobby.status, sizeof(lobby.status), lobby.preview_game.open ?
-				"Game in progress: join now, or wait for the next one" : "Game in progress and full");
+				"Game in progress. Join now or wait for the next one" : "Game in progress and full");
 		}
 		break;
 	default:

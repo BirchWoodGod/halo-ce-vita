@@ -155,7 +155,7 @@ void browser_server_badge_proven(const char *invite, const struct server_badge *
 
 /* the note a screen of listed games shows while the list is down and its
 games are those found directly (browser_list_status: BROWSER_LIST_FAILED) */
-#define BROWSER_LIST_OFFLINE_NOTE "The game list is offline; showing games found directly."
+#define BROWSER_LIST_OFFLINE_NOTE "The game list is offline. Showing games found directly."
 
 /* one player's line of a finished game's carnage report */
 struct browser_report_player

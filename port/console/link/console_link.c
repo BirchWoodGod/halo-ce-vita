@@ -665,13 +665,13 @@ static void take_status(int answer, const char *handle, const char *previous)
 		set_phase(CONSOLE_LINK_DONE, NULL);
 		append(linking.view.message, CONSOLE_LINK_MESSAGE_SIZE, "Linked to @");
 		append(linking.view.message, CONSOLE_LINK_MESSAGE_SIZE, handle);
-		append(linking.view.message, CONSOLE_LINK_MESSAGE_SIZE, ". Your games here count toward your Delta profile.");
+		append(linking.view.message, CONSOLE_LINK_MESSAGE_SIZE, ".");
 		break;
 	case CONSOLE_LINK_STATUS_DECLINED:
 		set_phase(CONSOLE_LINK_FAILED, "Not linked. Nothing changed.");
 		break;
 	case CONSOLE_LINK_STATUS_EXPIRED:
-		set_phase(CONSOLE_LINK_FAILED, "The code ran out, so nothing changed. Press A for a new one.");
+		set_phase(CONSOLE_LINK_FAILED, "The code ran out. Press A for a new one.");
 		break;
 	default:
 		break;
@@ -884,7 +884,7 @@ void console_link_update(void)
 		if (now - linking.code_time >= linking.code_lifetime)
 		{
 			linking.attempt++;
-			set_phase(CONSOLE_LINK_FAILED, "The code ran out, so nothing changed. Press A for a new one.");
+			set_phase(CONSOLE_LINK_FAILED, "The code ran out. Press A for a new one.");
 		}
 		else if (now - linking.poll_time >= POLL_INTERVAL)
 			start_job(_job_poll);

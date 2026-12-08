@@ -984,7 +984,7 @@ static int install_file(struct release *release, const char *destination, const 
 	{
 		stream_close(&member);
 		stream_close(&package);
-		return refuse(error, error_size, "That copy of SPV3 is damaged: %s isn't what SPV3 " RELEASE_NAME " has.",
+		return refuse(error, error_size, "That copy of SPV3 is damaged. %s isn't what SPV3 " RELEASE_NAME " has.",
 			base_name(file->target));
 	}
 	snprintf(part, sizeof(part), "%s.part", folder->name);
@@ -1022,7 +1022,7 @@ static int install_file(struct release *release, const char *destination, const 
 
 		if (count < 0 || written + (unsigned long long)(count > 0 ? count : 0) > file->size)
 		{
-			ok = refuse(error, error_size, "That copy of SPV3 is damaged: %s doesn't unpack.",
+			ok = refuse(error, error_size, "That copy of SPV3 is damaged. %s doesn't unpack.",
 				base_name(file->target));
 			break;
 		}
@@ -1047,7 +1047,7 @@ static int install_file(struct release *release, const char *destination, const 
 	}
 	if (ok && (written != file->size || check != file->crc))
 	{
-		ok = refuse(error, error_size, "That copy of SPV3 is damaged: %s doesn't match SPV3 " RELEASE_NAME ".",
+		ok = refuse(error, error_size, "That copy of SPV3 is damaged. %s doesn't match SPV3 " RELEASE_NAME ".",
 			base_name(file->target));
 	}
 	if (output >= 0)

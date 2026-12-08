@@ -42,6 +42,8 @@ enum
 	/* the shared entries' text a poll carries, at most (the rest go when
 	there is room: a poll's body stays under what the site reads) */
 	SHARE_ENTRIES_MOST = 96 * 1024,
+	/* the room a ban's entry takes at the least, with nothing in it */
+	SHARE_ENTRY_LEAST = 128,
 	REF_KEY_BYTES = 32,
 	/* bans.txt is read again for the share at most this often, unless it
 	changed */
@@ -331,7 +333,8 @@ static int entry_json(const struct server_shared_ban *ban, char *out, size_t siz
 		length += (size_t)snprintf(out + length, size - length, "], \"reason\": %s, \"time\": %lld, \"until\": %lld}",
 			reason, ban->time, ban->until);
 	}
-	return length < size ? (int)length : -1;
+	/* (filled to the last byte counts as not fitting) */
+	return length + 1 < size ? (int)length : -1;
 }
 
 /* ---------- public code */
@@ -458,11 +461,15 @@ int server_bans_share_payload(char *out, int size)
 		while (file && fgets(line, sizeof(line), file) && count < SERVER_BAN_SHARE_MOST)
 		{
 			struct server_shared_ban ban;
+			size_t separator = count ? 2 : 0;
 			int written;
 
 			if (!server_bans_line_entry(line, now, &ban))
 				continue;
-			written = entry_json(&ban, entries + length + (count ? 2 : 0), SHARE_ENTRIES_MOST - length - 2);
+			/* (full: no room left for the separator and a ban) */
+			if (length + separator + SHARE_ENTRY_LEAST >= SHARE_ENTRIES_MOST)
+				break;
+			written = entry_json(&ban, entries + length + separator, SHARE_ENTRIES_MOST - length - separator);
 			if (written < 0)
 				break;
 			if (count)

@@ -283,7 +283,7 @@ int halo_ios_run(const char *data_root, const char *hardware_id, char *error, in
 	if (platform_xbox_address_space_error[0])
 	{
 		return fail(error, error_size,
-			"The game cannot start: iOS gave it no room for its 4 GB address space (%s).\n\n"
+			"The game can't start. iOS gave it no room for its 4 GB address space (%s).\n\n"
 			"Please report it, with your device's model and iOS version.",
 			platform_xbox_address_space_error);
 	}

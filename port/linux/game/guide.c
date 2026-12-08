@@ -4500,7 +4500,7 @@ static char const *voice_help(short setting)
 		return "The microphone isn't allowed. You can still listen.";
 	if (setting == _setting_voice_chat && voice_microphone() == _voice_microphone_missing)
 		return "No microphone found. You can still listen.";
-	return "Voice goes through the game's host. Nothing is recorded.";
+	return "Nothing is recorded.";
 }
 
 /* a voice setting's row (the channel tagged when it can't be used now) */

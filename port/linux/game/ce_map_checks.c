@@ -72,6 +72,7 @@ with the check as they load.
 #include "tag_files/tag_groups.h"
 #include "ce_map_checks.h"
 #include "content_sha256.h"
+#include "content_map_header.h"
 #include "../../port/third_party/zlib/zlib_prefixed.h"
 #include "opensauce.h"
 #include "opensauce_maps.h"
@@ -145,12 +146,10 @@ enum
 	CE_DATA_ARRAY_COUNT_OFFSET = 0x2e,
 	CE_SCRIPT_SYNTAX_NODE_SIZE = 0x14, /* (hs_compile.c's hs_syntax_node) */
 
-	/* OpenSauce's header, in the padding of a Custom Edition cache's: its
-	signature, then its version (a short) and its flags (a short), which ask
-	for what only OpenSauce provides (memory upgrades, mod data files, game
-	state upgrades and the like) */
-	CE_OPENSAUCE_HEADER_OFFSET = 0x70,
-	CE_OPENSAUCE_HEADER_SIGNATURE = 'yelo',
+	/* OpenSauce's header, in the padding of a Custom Edition cache's
+	(content_map_header.h): its signature, then its version (a short) and
+	its flags (a short), which ask for what only OpenSauce provides (memory
+	upgrades, mod data files, game state upgrades and the like) */
 	CE_OPENSAUCE_HEADER_FLAGS_OFFSET = 0x06,
 };
 
@@ -351,15 +350,13 @@ static boolean ce_needs_opensauce(
 	unsigned short *opensauce_flags)
 {
 	byte header[OPENSAUCE_MOD_SET_HEADER_SIZE];
-	unsigned long signature;
 	unsigned short flags;
 
 	*opensauce_flags = 0;
-	if (!ce_file_read(file, CE_OPENSAUCE_HEADER_OFFSET, header, sizeof(header)))
+	if (!ce_file_read(file, CONTENT_MAP_OPENSAUCE_OFFSET, header, sizeof(header)))
 		return FALSE;
-	memcpy(&signature, header, sizeof(signature));
 	memcpy(&flags, header + CE_OPENSAUCE_HEADER_FLAGS_OFFSET, sizeof(flags));
-	if (signature != (unsigned long)CE_OPENSAUCE_HEADER_SIGNATURE || !flags)
+	if (!content_map_opensauce_block(header) || !flags)
 		return FALSE;
 	*opensauce_flags = flags;
 	/* (a mod data set: its name, for the stock resource maps' check,
@@ -377,8 +374,8 @@ static boolean ce_map_multiplayer(
 {
 	byte type[2];
 
-	return ce_file_read(file, OPENSAUCE_MAPS_SCENARIO_TYPE_OFFSET, type, sizeof(type)) &&
-		(type[0] | (type[1] << 8)) == OPENSAUCE_MAPS_SCENARIO_MULTIPLAYER;
+	return ce_file_read(file, CONTENT_MAP_TYPE_OFFSET, type, sizeof(type)) &&
+		content_u16le(type) == CONTENT_MAP_TYPE_MULTIPLAYER;
 }
 
 /* the survey of an OpenSauce map, and of any map in SPV3 mode
@@ -1404,7 +1401,7 @@ boolean ce_map_check(
 		}
 		else if (online == _opensauce_online_needs_host_file)
 		{
-			ce_refusal_explain("You need %.*s (this exact version).", ce_map_file_name_length(map_name), map_name);
+			ce_refusal_explain("You need this exact version of %.*s.", ce_map_file_name_length(map_name), map_name);
 			valid = ce_refuse("it is an OpenSauce map, and this file is not the host's");
 		}
 		else
@@ -1434,7 +1431,7 @@ boolean ce_map_check(
 		}
 		else
 		{
-			snprintf(ce_message, sizeof(ce_message), "The %s map %.*s can't be played: it is damaged or unsupported.", family, ce_map_file_name_length(map_name),
+			snprintf(ce_message, sizeof(ce_message), "The %s map %.*s can't be played. It is damaged or unsupported.", family, ce_map_file_name_length(map_name),
 				map_name);
 		}
 	}
@@ -1513,7 +1510,7 @@ boolean ce_map_check_loaded(
 
 		error(_error_silent, "%s map %s refused as it loaded: %s", family, map_name, ce_refusal);
 		console_warning("%s map %s refused as it loaded: %s", family, map_name, ce_refusal);
-		snprintf(ce_message, sizeof(ce_message), "The %s map %.*s can't be played: it is damaged or unsupported.",
+		snprintf(ce_message, sizeof(ce_message), "The %s map %.*s can't be played. It is damaged or unsupported.",
 			family, ce_map_file_name_length(map_name), map_name);
 	}
 	return valid;

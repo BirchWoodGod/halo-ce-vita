@@ -96,31 +96,33 @@ struct settings_row
 };
 
 #ifdef HALO_BGFX
-/* (OpenGL is the default; bgfx's are still being tested, and their names
-say so, as config.toml's help does) */
-#ifdef HALO_BGFX_TESTER
-/* (a bgfx tester build's, tools/version.py: bgfx is its default, OpenGL one
-choice away) */
+#ifdef HALO_BGFX_DEFAULT
+/* (bgfx is the default, port_config.h's HALO_BGFX_DEFAULT: the 64-bit
+builds since 0.9.3, and a bgfx tester build's. OpenGL is the last fallback
+and named so; the others are still being tested, and their names say so) */
 #ifdef HALO_ANDROID
 /* (and the phone's own Vulkan renderer, display.renderer = "vulkan") */
 static const char *const renderer_choices[] = { "gl", "bgfx", "vulkan", NULL };
-static const char *const renderer_names[] = { "OPENGL ES", "VULKAN (BGFX, DEFAULT)", "VULKAN", NULL };
+static const char *const renderer_names[] = { "OPENGL ES (FALLBACK)", "VULKAN (DEFAULT)", "VULKAN (TESTING)", NULL };
 #elif defined(__APPLE__)
 static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
-static const char *const renderer_names[] = { "OPENGL", "METAL (BGFX, DEFAULT)", NULL };
+static const char *const renderer_names[] = { "OPENGL (FALLBACK)", "METAL (DEFAULT)", NULL };
 #elif defined(_WIN32)
 /* ("bgfx-gl": bgfx's own OpenGL, Windows and Linux only, d3d8_bgfx.inl's
-BG_HAS_GL) */
+BG_HAS_GL; Direct3D 11 is the default's first fallback) */
 static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", "d3d12", "bgfx-gl", NULL };
-static const char *const renderer_names[] = { "OPENGL", "VULKAN (BGFX, DEFAULT)", "D3D11 (BGFX)", "D3D12 (BGFX)",
-	"OPENGL (BGFX)", NULL };
+static const char *const renderer_names[] = { "OPENGL (FALLBACK)", "VULKAN (DEFAULT)", "D3D11", "D3D12 (TESTING)",
+	"OPENGL (BGFX, TESTING)", NULL };
 #elif defined(__FreeBSD__)
 static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
-static const char *const renderer_names[] = { "OPENGL", "VULKAN (BGFX, DEFAULT)", NULL };
+static const char *const renderer_names[] = { "OPENGL (FALLBACK)", "VULKAN (DEFAULT)", NULL };
 #else
 static const char *const renderer_choices[] = { "gl", "bgfx", "bgfx-gl", NULL };
-static const char *const renderer_names[] = { "OPENGL", "VULKAN (BGFX, DEFAULT)", "OPENGL (BGFX)", NULL };
+static const char *const renderer_names[] = { "OPENGL (FALLBACK)", "VULKAN (DEFAULT)", "OPENGL (BGFX, TESTING)",
+	NULL };
 #endif
+/* (OpenGL is the default; bgfx's are still being tested, and their names
+say so, as config.toml's help does) */
 #elif defined(HALO_ANDROID)
 static const char *const renderer_choices[] = { "gl", "bgfx", "vulkan", NULL };
 static const char *const renderer_names[] = { "OPENGL ES (DEFAULT)", "VULKAN (BGFX, TESTING)", "VULKAN (TESTING)", NULL };

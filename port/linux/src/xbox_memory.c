@@ -59,7 +59,7 @@ takes the address as a hint, which every caller here checks it got) */
 #ifdef HALO_WINDOW_REBASE
 /* what the player is told where the window fits nowhere (Chupathingy32's
 Windows build: below) */
-#define XBOX_MEMORY_NO_ROOM "Chupathingy can't start: Windows has no room for the game's memory. " \
+#define XBOX_MEMORY_NO_ROOM "Chupathingy can't start. Windows has no room for the game's memory. " \
 	"Restart your PC and try again."
 #else
 /* what a 32-bit Windows is told, where the window can't be reserved, and

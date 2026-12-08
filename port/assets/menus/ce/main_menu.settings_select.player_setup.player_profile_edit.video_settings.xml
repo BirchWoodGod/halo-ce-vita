@@ -779,9 +779,9 @@
 		<string text="The size of the window."/>
 		<string text="Higher is sharper, but uses more battery."/>
 		<string text="Sync frames to the display."/>
-		<string text="For G-SYNC or FreeSync. V-Sync with the frame rate\nheld under the refresh rate. Auto follows the system."/>
-		<string text="The frame rate limit; 30 is the Xbox's. Auto is twice\nthe display's refresh rate."/>
-		<string text="The frame rate; 30 is the Xbox's. Auto is the TV's."/>
+		<string text="For G-SYNC or FreeSync displays.\nAuto follows the system."/>
+		<string text="The frame rate limit. 30 is the Xbox's. Auto is twice\nthe display's refresh rate."/>
+		<string text="The frame rate. 30 is the Xbox's. Auto is the TV's."/>
 		<string text="Draw a frame for every display refresh."/>
 		<string text="Smooth jagged edges."/>
 		<string text="Smooth jagged edges."/>

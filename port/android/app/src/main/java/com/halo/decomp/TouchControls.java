@@ -573,7 +573,7 @@ public final class TouchControls extends View implements SensorEventListener, In
         panel.setPadding(24, 16, 24, 16);
         Switch rumble = new Switch(getContext());
         boolean hasRumble = vibrator != null && vibrator.hasVibrator();
-        rumble.setText(hasRumble ? "Rumble" : "Rumble (unavailable on this phone)");
+        rumble.setText(hasRumble ? "Rumble" : "No rumble on this phone");
         rumble.setChecked(layout.rumbleEnabled); rumble.setEnabled(hasRumble);
         rumble.setOnCheckedChangeListener((button, enabled) -> {
             layout.rumbleEnabled = enabled; cancelRumble(); saveLayout();

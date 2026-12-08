@@ -33,6 +33,7 @@ enum
 memory upgrades, port/linux/game/opensauce_maps.c) */
 #include "opensauce_maps.h"
 #include "spv3_mode.h"
+#include "content_map_header.h"
 #define CE_IMAGE_TAG_CACHE_STOCK_SIZE 0x01700000UL
 #define CE_IMAGE_TAG_CACHE_SIZE (opensauce_maps_tag_cache_size(CE_IMAGE_TAG_CACHE_STOCK_SIZE))
 
@@ -293,8 +294,8 @@ PC's own resource maps, found in Custom Edition's by their tags' paths:
 ce_resources.c) */
 enum
 {
-	CE_CACHE_VERSION_CUSTOM_EDITION = 609,
-	CE_CACHE_VERSION_RETAIL = 7,
+	CE_CACHE_VERSION_CUSTOM_EDITION = CONTENT_MAP_VERSION_CUSTOM_EDITION,
+	CE_CACHE_VERSION_RETAIL = CONTENT_MAP_VERSION_HALO_PC,
 };
 extern long ce_map_cache_version;
 

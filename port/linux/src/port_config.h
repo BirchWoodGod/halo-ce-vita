@@ -64,18 +64,30 @@ version wrote beside the commented one is taken out), 0 to keep the old
 values, written into config.toml so that they stay. Either way
 game.defaults_answered is written, so the question does not come again */
 void config_new_defaults_answer(int use_new);
+/* a setting the question would list that follows the default (commented
+out, or not there) made to follow the new default without asking, when
+nothing changes for the player: its commented line written at the new
+default. 1 if it was pending */
+int config_new_default_follow(const char *name);
 /* whether display.menus names Gearbox's retired menus ("gearbox" or "pc"),
 which are the Xbox's now, the player not yet told */
 int config_menus_retired_pending(void);
 /* the player was told: display.menus written as "xbox" */
 void config_menus_retired_seen(void);
+/* bgfx is display.renderer's default (0.9.3): on the 64-bit builds that
+have it (Windows, Mac, Linux, FreeBSD and Android), and in a bgfx tester
+build (tools/version.py). OpenGL (OpenGL ES on the phone) is one choice away
+and the last fallback. The 32-bit builds keep OpenGL */
+#if defined(HALO_BGFX) && (defined(HALO_64BIT) || defined(HALO_BGFX_TESTER)) && !defined(HALO_BGFX_DEFAULT)
+#define HALO_BGFX_DEFAULT
+#endif
 /* the Mac's one question about Metal (#2028): 0.9.1's setup screen offered
 it as METAL, with no testing mark, so players who chose it are still on
 display.renderer = "bgfx". They are asked once whether to go back to
 OpenGL; display.metal_asked keeps the answer, so it is never asked again.
-A bgfx tester build (tools/version.py), on Metal by default, never asks */
+A build with Metal as its default (HALO_BGFX_DEFAULT) never asks */
 #if defined(HALO_BGFX) && defined(__APPLE__) && !defined(HALO_IOS) && !defined(HALO_ANDROID) && \
-	!defined(HALO_BGFX_TESTER) && !defined(HALO_METAL_ASK)
+	!defined(HALO_BGFX_DEFAULT) && !defined(HALO_METAL_ASK)
 #define HALO_METAL_ASK
 #endif
 #ifdef HALO_METAL_ASK

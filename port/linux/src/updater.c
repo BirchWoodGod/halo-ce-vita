@@ -2495,16 +2495,14 @@ void updater_poll(SDL_Window *window)
 		{
 			snprintf(message, sizeof(message),
 				"Chupathingy %s is out. You have %s.\n\n"
-				"This PC runs 64-bit Windows, and you have the 32-bit build. The 64-bit build runs better here "
-				"and crashes less in graphics drivers.\n\n"
+				"This PC runs 64-bit Windows, and you have the 32-bit build.\n\n"
 				"Update to the 64-bit build? Your saves and settings stay. The game will restart.",
 				updater_latest_version, HALO_VERSION);
 		}
 		else
 		{
 			snprintf(message, sizeof(message),
-				"This PC runs 64-bit Windows, and you have the 32-bit build of Chupathingy. The 64-bit build "
-				"runs better here and crashes less in graphics drivers.\n\n"
+				"This PC runs 64-bit Windows, and you have the 32-bit build of Chupathingy.\n\n"
 				"Switch to the 64-bit build? Your saves and settings stay. The game will restart.");
 		}
 		{

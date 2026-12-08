@@ -29,6 +29,7 @@ and the debug keyboard that the game's console reads.
 #include "launcher.h"
 #include "vrr.h"
 #include "map_pack_folders.h"
+#include "../game/content_map_header.h"
 
 #include <SDL3/SDL.h>
 #include <stdio.h>
@@ -279,7 +280,7 @@ static void old_map_folders_offer(BOOL quiet)
 			return;
 		}
 		snprintf(text, sizeof(text),
-			"Halo PC maps now go in maps_ce (Custom Edition), maps_md (HaloMD) and maps_pc (Halo PC disc).\n\n"
+			"Halo PC maps now go in maps_ce, maps_md and maps_pc.\n\n"
 			"Move your older folders there?\n\n%s\n\n"
 			"Nothing is copied or deleted.",
 			moves);
@@ -330,8 +331,34 @@ config.toml; "Use the new settings" lets them follow the new defaults. A
 new config.toml has the new defaults, and the dedicated server keeps its
 own, so neither is asked. A run that cannot ask keeps the old values and
 says so in the log. Android asks too, in the same box */
+#ifdef HALO_BGFX_DEFAULT
+/* a file from before 0.9.3 whose renderer follows the default (commented
+out at OpenGL) is asked about bgfx, unless bgfx has drawn with it already:
+a bgfx tester build (HALO_BGFX_TESTER), whose default bgfx was, leaves its
+shader cache (d3d8_bgfx.inl's bg_cache_start, cache/bgfx). That player has
+been on bgfx all along, so nothing changes and nothing is asked: the file
+follows bgfx. "Keep mine" writing OpenGL there would change their renderer */
+static void new_defaults_renderer_unchanged(void)
+{
+	char path[1100];
+	SDL_PathInfo info;
+
+	if (snprintf(path, sizeof(path), "%s/bgfx", platform_folder(_port_folder_cache)) >= (int)sizeof(path))
+		return;
+	if (SDL_GetPathInfo(path, &info) && info.type == SDL_PATHTYPE_DIRECTORY &&
+		config_new_default_follow("display.renderer"))
+	{
+		platform_log("settings: bgfx has drawn here before (its shader cache), so the new renderer default is "
+			"not asked about");
+	}
+}
+#endif
+
 static void new_defaults_offer(BOOL quiet)
 {
+#ifdef HALO_BGFX_DEFAULT
+	new_defaults_renderer_unchanged();
+#endif
 	static const SDL_MessageBoxButtonData buttons[] = {
 		{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Use the new settings" },
 		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Keep mine" },
@@ -457,12 +484,12 @@ static void data_check_maps(void)
 		snprintf(message, sizeof(message),
 			"The maps folder holds Halo PC maps, not the Xbox maps: its ui.map is from %s.\n\n%s\n\n"
 			"To copy the Xbox maps from your disc image, move this maps folder aside and start Chupathingy.",
-			maps.ui_version == 609 ? "Halo PC (Custom Edition)" : "Halo PC", where);
+			maps.ui_family == CONTENT_MAP_FAMILY_CUSTOM_EDITION ? "Halo PC (Custom Edition)" : "Halo PC", where);
 		break;
 	default:
 		/* (Halo MCC's maps copied in, its ui.map version 13: said so, and
 		where they go) */
-		if (maps.ui_version == 13)
+		if (maps.ui_family == CONTENT_MAP_FAMILY_MCC)
 		{
 			snprintf(message, sizeof(message),
 				"The maps folder holds Halo MCC maps, not the Xbox maps.%s\n\n%s\n\n"
@@ -2048,8 +2075,8 @@ static void platform_vulkan_offer(void)
 		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Not now" },
 	};
 	SDL_MessageBoxData question = { SDL_MESSAGEBOX_INFORMATION, NULL, "Chupathingy: renderer",
-		"Vulkan didn't get going, so the game is using OpenGL ES for now.\n\n"
-		"Switch to OpenGL ES for good? You can change it later in config.toml (display.renderer).",
+		"Vulkan didn't start. The game is using OpenGL ES for now.\n\n"
+		"Switch to OpenGL ES for good? You can change it later in config.toml.",
 		2, renderer_buttons, NULL };
 	char driver_text[400];
 	BOOL renderer = platform_vulkan_offer_pending, driver = platform_vulkan_driver_offer_pending;
@@ -2061,8 +2088,8 @@ static void platform_vulkan_offer(void)
 	if (driver)
 	{
 		snprintf(driver_text, sizeof(driver_text),
-			"The Vulkan driver %s didn't get as far as drawing the last time, so the game is using the phone's own "
-			"driver for now.\n\nUse the phone's driver for good? You can change it later in config.toml (display.vk_driver).",
+			"The Vulkan driver %s didn't start last time. The game is using the phone's own driver for now.\n\n"
+			"Use the phone's driver for good? You can change it later in config.toml.",
 			platform_vulkan_driver_skipped);
 		question.message = driver_text;
 		question.buttons = driver_buttons;
@@ -2545,14 +2572,14 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 #endif
 #if defined(HALO_ANDROID) && defined(HALO_BGFX)
 	{
-		/* (the phone's first choice, in the log once: a tester build starts
+		/* (the phone's first choice, in the log once: the 64-bit app starts
 		on bgfx by default, and the lines after say whether it got going) */
 		static BOOL said;
 
 		if (!said)
 			platform_log("renderer: display.renderer = \"%s\"%s", config_string("display.renderer"),
-#ifdef HALO_BGFX_TESTER
-				" (a bgfx tester build: \"bgfx\" by default, OpenGL ES if it cannot start)"
+#ifdef HALO_BGFX_DEFAULT
+				" (\"bgfx\" by default, OpenGL ES if it cannot start)"
 #else
 				""
 #endif
@@ -3819,7 +3846,7 @@ static void platform_opengl_offer(void)
 	}
 	/* (bgfx's OpenGL, "bgfx-gl", is on the RENDERER row too: Switch keeps
 	it, and the question stops) */
-	snprintf(message, sizeof(message), "%s didn't get going %s, so the game is using %s.\n\n"
+	snprintf(message, sizeof(message), "%s didn't start %s. The game is using %s.\n\n"
 		"Switch to %s for good, or try %s again at the next start? You can change it later on the RENDERER row "
 		"of the display settings.", failed, earlier ? "at an earlier start" : "last time", name, name, failed);
 	question.message = message;

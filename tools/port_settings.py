@@ -106,7 +106,7 @@ SCREENS = {
              "Sync frames to the display.", NOT_CONSOLE),
             # (display.vrr: sdl_platform.c's platform_vrr, port/linux/src/vrr.h)
             ("VARIABLE REFRESH:", "display.vrr", [("OFF", "off"), ("ON", "on"), ("AUTO", "auto")],
-             "For G-SYNC or FreeSync. V-Sync with the frame rate\nheld under the refresh rate. Auto follows the system.",
+             "For G-SYNC or FreeSync displays.\nAuto follows the system.",
              "desktop"),
             # (port/linux/game/menu_functions.c: 30 also turns display.interpolation
             # off, the others on, on every platform. Instant Aim,
@@ -114,13 +114,13 @@ SCREENS = {
             ("FRAME RATE:", "display.max_fps",
              [("30 (XBOX)", "30"), ("AUTO", "0"), ("60", "60"), ("120", "120"), ("144", "144"),
               ("165", "165"), ("240", "240"), ("NONE", "-1")],
-             "The frame rate limit; 30 is the Xbox's. Auto is twice\nthe display's refresh rate.",
+             "The frame rate limit. 30 is the Xbox's. Auto is twice\nthe display's refresh rate.",
              NOT_CONSOLE),
             # (the Xbox 360 and the Wii U always wait for the TV and have no
             # limiter: there a number above the TV's rate is the same as AUTO,
             # #1675)
             ("FRAME RATE:", "display.max_fps", [("30 (XBOX)", "30"), ("AUTO", "0")],
-             "The frame rate; 30 is the Xbox's. Auto is the TV's.",
+             "The frame rate. 30 is the Xbox's. Auto is the TV's.",
              CONSOLE, "max_fps_console"),
             ("SMOOTH MOTION:", "display.interpolation", ON_OFF,
              "Draw a frame for every display refresh.", "android"),

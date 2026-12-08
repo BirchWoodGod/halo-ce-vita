@@ -81,6 +81,7 @@ hud_definitions.hpp agrees).
 #include <stdio.h>
 #include <stdlib.h>
 #include "content_bytes.h"
+#include "content_map_header.h"
 
 /* ---------- constants */
 
@@ -172,15 +173,13 @@ enum
 	BITMAP_SPRITE_SIZE = 0x20,
 	BITMAP_SIZE = 0x30,
 
-	/* ui.map, an Xbox cache file: its header ('head', version 5, its
-	length; its tags' offset and size), its body after the header
-	compressed (zlib), its tags at the Xbox's tag cache's address; its
-	tags' header (the tag instances' address and count) */
-	XBOX_MAP_HEADER_SIZE = 0x800,
-	XBOX_MAP_HEADER_SIGNATURE = 'head',
-	XBOX_MAP_VERSION = 5,
+	/* ui.map, an Xbox cache file (content_map_header.h): its header, its
+	body after the header compressed (zlib), its tags at the Xbox's tag
+	cache's address; its tags' header (the tag instances' address and
+	count) */
+	XBOX_MAP_HEADER_SIZE = CONTENT_MAP_HEADER_SIZE,
 	XBOX_MAP_MAXIMUM_LENGTH = 0x10000000,
-	XBOX_TAG_CACHE_BASE = 0x803a6000,
+	XBOX_TAG_CACHE_BASE = CONTENT_MAP_TAG_BASE_XBOX,
 	XBOX_TAGS_INSTANCES_OFFSET = 0x00,
 	XBOX_TAGS_COUNT_OFFSET = 0x0c,
 	XBOX_MAXIMUM_TAGS = 0x10000,
@@ -693,7 +692,7 @@ static boolean ce_hud_xbox_button_icons(
 	char path[256];
 	HANDLE file;
 	unsigned long file_size, file_size_high = 0, bytes_read = 0;
-	unsigned long header[6];
+	struct content_map_info header;
 	byte *compressed = NULL, *map = NULL;
 	z_stream stream;
 	boolean inflated = FALSE;
@@ -727,12 +726,12 @@ static boolean ce_hud_xbox_button_icons(
 	}
 	if (compressed && ReadFile(file, compressed, file_size, &bytes_read, NULL) && bytes_read == file_size)
 	{
-		memcpy(header, compressed, sizeof(header));
-		if (header[0] == XBOX_MAP_HEADER_SIGNATURE && header[1] == XBOX_MAP_VERSION &&
-			header[2] > XBOX_MAP_HEADER_SIZE && header[2] <= XBOX_MAP_MAXIMUM_LENGTH &&
-			ce_range_within(header[4], header[5], header[2]))
+		if (content_map_probe(compressed, file_size, &header) && !header.compressed &&
+			header.family == CONTENT_MAP_FAMILY_XBOX && header.file_length > XBOX_MAP_HEADER_SIZE &&
+			header.file_length <= XBOX_MAP_MAXIMUM_LENGTH &&
+			ce_range_within(header.tag_data_offset, header.tag_data_size, header.file_length))
 		{
-			map = system_malloc(header[2]);
+			map = system_malloc(header.file_length);
 		}
 	}
 	CloseHandle(file);
@@ -743,18 +742,18 @@ static boolean ce_hud_xbox_button_icons(
 		stream.next_in = compressed + XBOX_MAP_HEADER_SIZE;
 		stream.avail_in = file_size - XBOX_MAP_HEADER_SIZE;
 		stream.next_out = map + XBOX_MAP_HEADER_SIZE;
-		stream.avail_out = header[2] - XBOX_MAP_HEADER_SIZE;
+		stream.avail_out = header.file_length - XBOX_MAP_HEADER_SIZE;
 		if (inflateInit(&stream) == Z_OK)
 		{
 			int result = inflate(&stream, Z_FINISH);
 
 			inflated = (result == Z_STREAM_END || result == Z_BUF_ERROR) &&
-				stream.total_out == header[2] - XBOX_MAP_HEADER_SIZE;
+				stream.total_out == header.file_length - XBOX_MAP_HEADER_SIZE;
 			inflateEnd(&stream);
 		}
 	}
 	system_free(compressed);
-	ce_xbox_button_icons.ready = inflated && ce_hud_xbox_button_icons_parse(map, header[2]);
+	ce_xbox_button_icons.ready = inflated && ce_hud_xbox_button_icons_parse(map, header.file_length);
 	system_free(map);
 	if (!ce_xbox_button_icons.ready)
 		error(_error_silent, "Custom Edition maps: %s has no button icons this can read; HUD messages draw no "

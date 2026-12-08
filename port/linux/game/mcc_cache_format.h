@@ -8,7 +8,6 @@
 #include <stdint.h>
 
 #define MCC_CACHE_HEADER_BYTES 0x800u
-#define MCC_CACHE_VERSION 13u
 #define MCC_CACHE_TAG_CAPACITY 0x04000000u
 #define MCC_CACHE_MAX_BSPS 32u
 /* (all bitmaps the tags name, counted once per tag that names them: far

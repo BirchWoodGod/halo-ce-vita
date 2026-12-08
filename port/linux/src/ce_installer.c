@@ -113,7 +113,7 @@ int ce_installer_extract_maps(const char *installer_path, const char *destinatio
 	}
 	if (!find_cabinet(&import, &offset))
 	{
-		cabinet_fail(&import, "This is not Custom Edition's installer (halocesetup_en_1.00.exe).%s", NULL);
+		cabinet_fail(&import, "This is not Custom Edition's installer, halocesetup_en_1.00.exe.%s", NULL);
 		goto done;
 	}
 	platform_log("the Custom Edition installer has %d maps, %d of them already in %s", import.found, import.kept,

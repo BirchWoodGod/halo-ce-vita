@@ -186,6 +186,7 @@ static void ce_map_tidy_name(
 #endif
 #include <stdlib.h>
 #include "content_bytes.h"
+#include "content_map_header.h"
 
 /* ---------- constants */
 
@@ -244,8 +245,7 @@ enum
 {
 	/* Halo PC's ui.map: its cache file's version, the address its tags are
 	read at, and its map list's entry for an unknown level */
-	CE_CACHE_VERSION = 609,
-	CE_TAGS_ADDRESS = 0x40440000,
+	CE_TAGS_ADDRESS = CONTENT_MAP_TAG_BASE_HALO_PC,
 	CE_UNKNOWN_LEVEL = 19,
 	MAXIMUM_CE_STRINGS = 24,
 	MAXIMUM_CE_PICTURES = 24,
@@ -739,7 +739,8 @@ static void ce_ui_read(
 	void)
 {
 	char path[512];
-	unsigned long header[6];
+	unsigned char bytes[CONTENT_MAP_TAG_DATA_SIZE_OFFSET + 4];
+	struct content_map_info header;
 	HANDLE file;
 
 	if (ce_ui.read)
@@ -749,14 +750,15 @@ static void ce_ui_read(
 	file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
 	if (file == INVALID_HANDLE_VALUE)
 		return;
-	/* ('head', its version, its size, ..., its tags' offset and size) */
-	if (file_read(file, 0, header, sizeof(header)) && header[0] == 'head' && header[1] == CE_CACHE_VERSION &&
-		header[5] >= 0x10 && header[5] <= 0x4000000)
+	/* (a Custom Edition cache, its tags' offset and size) */
+	if (file_read(file, 0, bytes, sizeof(bytes)) && content_map_probe(bytes, sizeof(bytes), &header) &&
+		!header.compressed && header.family == CONTENT_MAP_FAMILY_CUSTOM_EDITION &&
+		header.tag_data_size >= 0x10 && header.tag_data_size <= 0x4000000)
 	{
-		ce_tags = malloc(header[5]);
-		ce_tags_size = header[5];
+		ce_tags = malloc(header.tag_data_size);
+		ce_tags_size = header.tag_data_size;
 		ce_ui.lists = ce_tags ? calloc(1, sizeof(*ce_ui.lists)) : NULL;
-		if (ce_ui.lists && file_read(file, header[4], ce_tags, header[5]))
+		if (ce_ui.lists && file_read(file, header.tag_data_offset, ce_tags, header.tag_data_size))
 		{
 			ce_ui.name_count = ce_string_list_read("ui\\shell\\main_menu\\mp_map_list", ce_ui.lists->names[0],
 				DISPLAY_NAME_LENGTH, MAXIMUM_CE_STRINGS);
@@ -952,9 +954,8 @@ has and whether it places vehicles (the cache file's header and tag index,
 as Halo PC lays them out); FALSE if the file is not one */
 enum
 {
-	MAP_FILE_HEADER_SIZE = 0x800,
-	MAP_FILE_TAG_DATA_OFFSET = 0x10,
-	MAP_FILE_TAG_BASE_ADDRESS = 0x40440000,
+	MAP_FILE_HEADER_SIZE = CONTENT_MAP_HEADER_SIZE,
+	MAP_FILE_TAG_BASE_ADDRESS = CONTENT_MAP_TAG_BASE_HALO_PC,
 	MAP_FILE_TAG_SIZE = 0x20,
 	MAP_FILE_TAG_DATA_ADDRESS = 0x14,
 	/* (the scenario's blocks: their counts) */
@@ -973,14 +974,15 @@ static boolean map_file_details(
 	unsigned char header[MAP_FILE_HEADER_SIZE], index[16], tag[MAP_FILE_TAG_SIZE];
 	unsigned char scenario[SCENARIO_READ_SIZE];
 	unsigned long tag_data, tag_array, scenario_index, scenario_address;
+	struct content_map_info map;
 	boolean read = FALSE;
 	FILE *stream;
 
 	if (!map_family_find(family, file, path, sizeof(path)) || (stream = fopen(path, "rb")) == NULL)
 		return FALSE;
-	if (fread(header, sizeof(header), 1, stream) == 1 && !memcmp(header, "daeh", 4))
+	if (fread(header, sizeof(header), 1, stream) == 1 && content_map_probe(header, sizeof(header), &map))
 	{
-		tag_data = content_u32le(header + MAP_FILE_TAG_DATA_OFFSET);
+		tag_data = map.tag_data_offset;
 		if (!fseek(stream, (long)tag_data, SEEK_SET) && fread(index, sizeof(index), 1, stream) == 1)
 		{
 			tag_array = content_u32le(index) - MAP_FILE_TAG_BASE_ADDRESS;

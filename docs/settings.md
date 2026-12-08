@@ -38,7 +38,7 @@ A few people look for most:
 | `display.refresh_rate` | Fullscreen's refresh rate in Hz, the nearest the display has. 0 (the default) keeps the display's own. It only works on Windows and X11. Wayland, gamescope and the Mac keep their own rate. config.toml only for now. |
 | `display.vsync`, `display.max_fps` | Vertical sync, and a frame rate cap (0 for twice the display's refresh rate, -1 for none). With V-Sync on, a cap under the display's refresh rate holds too (60 at 120 Hz): OpenGL shows each frame for a whole number of refreshes where the cap divides the refresh rate, and the clock holds it elsewhere and on bgfx; a cap at or over the refresh rate is the display's rate. On the Steam Deck in Game Mode (under gamescope), a cap at the display's refresh rate or a whole fraction of it (60 at 60 Hz, or 30) keeps the frames in step with the display, so they don't judder. Everywhere else a cap with V-Sync off works as before. |
 | `display.vrr` | For a variable refresh display (G-SYNC, FreeSync): `"on"` shows the frames with V-Sync and holds them 3 a second under the refresh rate (117 at 120 Hz, or `display.max_fps` where that is lower), so each frame shows as soon as it is ready, with no tearing and no V-Sync lag. `"auto"` turns it on only where the system says VRR is active (gamescope, or a Linux desktop whose display has it on); on Windows and the Mac it stays off, so choose `"on"` there. `"off"` (the default) changes nothing. VARIABLE REFRESH in the display settings. Based on work by goatbutt and the OpenH1 team. Desktop only. |
-| `display.renderer` | What draws the game: `"gl"` (OpenGL, the default), `"bgfx"` (Vulkan, or Metal on a Mac) or, on Windows, `"d3d11"` (Direct3D 11) or `"d3d12"` (Direct3D 12). On Windows and Linux, `"bgfx-gl"` draws with bgfx's own OpenGL, for testing. The RENDERER row in the display settings changes it after a restart. See [Renderers](#renderers). On Android it's `"gl"` (OpenGL ES, the default; the bgfx tester builds start on `"bgfx"`), or `"vulkan"` or `"bgfx"` to test: see [Graphics](../port/android/README.md#graphics-opengl-es-and-vulkan). |
+| `display.renderer` | What draws the game: `"bgfx"` (Vulkan, or Metal on a Mac; the default on the 64-bit builds since 0.9.3), `"gl"` (OpenGL, the fallback, and the 32-bit builds' default) or, on Windows, `"d3d11"` (Direct3D 11) or `"d3d12"` (Direct3D 12). On Windows and Linux, `"bgfx-gl"` draws with bgfx's own OpenGL, for testing. The RENDERER row in the display settings changes it after a restart. See [Renderers](#renderers). On Android it's `"bgfx"` (Vulkan, the default), `"gl"` (OpenGL ES, the fallback) or `"vulkan"` (Android's own Vulkan renderer) to test: see [Graphics](../port/android/README.md#graphics-opengl-es-and-vulkan). |
 | `display.light_effects` | Light from shots, muzzle flashes and glowing things, blocked by walls: `"auto"` (the default), `"high"`, `"low"` or `"off"` (the Xbox's own lighting). LIGHT EFFECTS in the display settings. Based on chestahh's dynamic lighting in GulchCE. Desktop only. |
 | `display.prepare_shaders` | `true` (the default) makes a map's shaders while its loading screen is up, so the game doesn't stutter the first time it draws something. `false` makes each one when it's first needed; the map's list is still kept for when it's on. |
 | `display.medals` | `true` shows your medals in the kill feed as you earn them. Off by default, as Halo shows none. Your service record counts them either way. |
@@ -347,10 +347,12 @@ testers' `console.perf_log` lines show what they'd save.
 
 ## Renderers
 
-OpenGL draws the game by default. The 64-bit Windows, Mac and Linux builds
-also have bgfx, a newer renderer we're testing. It uses Metal on a Mac and
-Vulkan on Windows and Linux. On Windows you can also try Direct3D 11 or
-Direct3D 12.
+bgfx draws the game by default on the 64-bit Windows, Mac, Linux, FreeBSD
+and Android builds. It uses Metal on a Mac and Vulkan everywhere else.
+OpenGL (OpenGL ES on Android) is the fallback, one setting away. On Windows
+you can also try Direct3D 11 or Direct3D 12. If you updated from an older
+version and never picked a renderer, the game asks once whether to use the
+new one or keep OpenGL. If you picked one, you keep it.
 
 To switch:
 
@@ -400,9 +402,9 @@ What we know is different from OpenGL:
 - With SPV3 on Vulkan, Direct3D 11 or Direct3D 12 and MSAA on, its effects
   that need depth don't draw. See [SPV3](spv3.md#what-works-and-what-doesnt-yet).
 - The 32-bit builds and the consoles don't have it. FreeBSD has it on
-  Vulkan, as Linux does. On Android, `renderer = "bgfx"` tries it on the
-  phone's Vulkan driver, next to Android's own Vulkan renderer. The bgfx
-  tester builds start on it by default. See
+  Vulkan, as Linux does. On Android it runs on the phone's Vulkan driver,
+  with OpenGL ES as the fallback, and `renderer = "vulkan"` picks Android's
+  own Vulkan renderer to test. See
   [Graphics](../port/android/README.md#graphics-opengl-es-and-vulkan).
 
 If OpenGL crashes or stutters on Linux with Mesa drivers, try

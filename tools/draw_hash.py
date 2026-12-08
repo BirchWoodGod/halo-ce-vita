@@ -28,6 +28,11 @@ draws --frozen frames more. Each tick's frame of A is compared with B's:
     python3 tools/draw_hash.py run build/linux64/chupathingy --out /tmp/dh --xvfb :96 \\
         --a HALO_MY_SWITCH=0 --b HALO_MY_SWITCH=1 --map b30 --map d40
 
+--b-binary plays B with another build (the one before a change), so two
+builds are compared rather than two settings; --renderer bgfx plays both on
+bgfx (no picture hash there: the rd_ hash takes its place).
+tools/safety_net.py runs it that way.
+
 A map is as init.txt's map_name, played solo with no input: a campaign
 level's start (its cinematic, its AI) or a multiplayer map's empty game.
 (renderer_gate's recorded action games are a hosted network game, whose
@@ -184,7 +189,7 @@ def compare_ticks(first, second):
     return results
 
 
-def play(gate, binary, game_map, label, settings, arguments):
+def play(gate, binary, game_map, label, settings, arguments, renderer="gl"):
     """One fixed-step game on a map up to its frozen tick, and --frozen
     frames more: its lines"""
     folder = arguments.out / "scratch" / f"{label}-{gate.safe(game_map)}"
@@ -192,7 +197,7 @@ def play(gate, binary, game_map, label, settings, arguments):
     environment.update({"HALO_DRAW_HASH": "1", "HALO_FIXED_STEP": "1", "HALO_INTERPOLATION": "true"})
     gate.log(f"{label}: {game_map} (tick {arguments.tick})")
     try:
-        with gate.Game(binary, game_map, "gl", folder, arguments.size, arguments.tick, environment,
+        with gate.Game(binary, game_map, renderer, folder, arguments.size, arguments.tick, environment,
                        arguments.maps_ce, arguments.maps_mcc, arguments.xvfb):
             # (Game has waited for the frozen tick)
             deadline = time.time() + arguments.timeout
@@ -237,6 +242,7 @@ def command_run(arguments):
 
     arguments.out.mkdir(parents=True, exist_ok=True)
     binary = Path(arguments.binary).resolve()
+    binary_b = Path(arguments.b_binary).resolve() if arguments.b_binary else binary
     a = dict(pair.split("=", 1) for pair in arguments.a)
     b = dict(pair.split("=", 1) for pair in arguments.b)
     report = {"a": a, "b": b, "maps": {}}
@@ -246,7 +252,8 @@ def command_run(arguments):
         runs = {}
         try:
             for label in (["a1"] if arguments.repeat else []) + ["a", "b"]:
-                runs[label] = play(gate, binary, game_map, label, a if label != "b" else b, arguments)
+                runs[label] = play(gate, binary if label != "b" else binary_b, game_map, label,
+                                   a if label != "b" else b, arguments, arguments.renderer)
         except (RuntimeError, OSError, ValueError, subprocess.CalledProcessError) as reason:
             print(f"{game_map}: FAILED: {reason}")
             worst = 2
@@ -444,6 +451,9 @@ def main():
                      help="a map as init.txt names it (repeatable)")
     run.add_argument("--maps-ce")
     run.add_argument("--maps-mcc")
+    run.add_argument("--b-binary", help="B is this other build (the one before a change, say) rather than the same one")
+    run.add_argument("--renderer", choices=("gl", "bgfx"), default="gl",
+                     help="the renderer both play on (bgfx: no picture hash, the rd_ hash instead)")
     run.add_argument("--xvfb", help="an Xvfb display to start for each game (:96)")
     run.add_argument("--size", default="1280x720")
     run.add_argument("--tick", type=int, default=300, help="the tick the game stops at")

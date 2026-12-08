@@ -463,8 +463,7 @@ static void page_row_make(void)
 	snprintf(item->id, sizeof(item->id), "page");
 	snprintf(item->title, sizeof(item->title), "More items");
 	snprintf(item->kind, sizeof(item->kind), "Page %d", workshop.page > 0 ? workshop.page : 1);
-	snprintf(item->description, sizeof(item->description), "Steam's list, a page at a time. NEXT PAGE shows the "
-		"next; the pages seen are kept for ten minutes.");
+	snprintf(item->description, sizeof(item->description), "Press NEXT PAGE for more.");
 	item->size = -1;
 	item->setup = WORKSHOP_ROW_PAGE;
 	item->step = -1;

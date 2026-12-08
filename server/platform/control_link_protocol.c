@@ -426,6 +426,24 @@ static int member_text(const char *text, int object, const char *key, char *out,
 	return value >= 0 && control_json_text(text, &json_tokens[value], out, size);
 }
 
+/* whether a text is one line: no line ends or tabs (a name, which goes to
+the log and the audit as it is; a payload's text may have them) */
+static int text_one_line(const char *text)
+{
+	for (; *text; text++)
+	{
+		if ((unsigned char)*text < 0x20)
+			return 0;
+	}
+	return 1;
+}
+
+/* member_text, for a name: one line only */
+static int member_name(const char *text, int object, const char *key, char *out, size_t size)
+{
+	return member_text(text, object, key, out, size) && text_one_line(out);
+}
+
 /* 32 hex digits into 16 bytes: 1, else 0 */
 static int id_parse(const char *text, unsigned char *id)
 {
@@ -520,7 +538,7 @@ static int parse_shared_ban(const char *payload, int at, struct server_shared_ba
 		{
 			char handle[CONTROL_LINK_HANDLE_SIZE];
 
-			if (!control_json_text(payload, &json_tokens[item_at], handle, sizeof(handle)))
+			if (!control_json_text(payload, &json_tokens[item_at], handle, sizeof(handle)) || !text_one_line(handle))
 				return 0;
 			if (length + strlen(handle) + 3 < sizeof(ban->handles))
 				length += (size_t)snprintf(ban->handles + length, sizeof(ban->handles) - length, "%s%s",
@@ -671,7 +689,7 @@ int control_link_parse_poll(const char *payload, size_t length, struct control_l
 
 			if (json_tokens[at].type != CONTROL_JSON_OBJECT || id < 0 ||
 				!control_json_number(payload, &json_tokens[id], &command->id) ||
-				!member_text(payload, at, "actor", command->actor, sizeof(command->actor)) ||
+				!member_name(payload, at, "actor", command->actor, sizeof(command->actor)) ||
 				!member_text(payload, at, "command", command->command, sizeof(command->command)))
 			{
 				return 0;
@@ -709,7 +727,7 @@ int control_link_parse_poll(const char *payload, size_t length, struct control_l
 			char account_text[40];
 
 			if (json_tokens[at].type != CONTROL_JSON_OBJECT ||
-				!member_text(payload, at, "handle", role->handle, sizeof(role->handle)) ||
+				!member_name(payload, at, "handle", role->handle, sizeof(role->handle)) ||
 				!member_text(payload, at, "role", role_text, sizeof(role_text)) ||
 				(role->role = control_role_parse(role_text)) < 0)
 			{
@@ -1110,7 +1128,8 @@ int control_link_parse_status(const char *answer, size_t length, char *state, si
 	{
 		return 0;
 	}
-	member_text(answer, 0, "owner", owner, owner_size);
+	if (!member_name(answer, 0, "owner", owner, owner_size))
+		owner[0] = 0;
 	return 1;
 }
 

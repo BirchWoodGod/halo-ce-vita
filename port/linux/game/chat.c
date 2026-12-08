@@ -1505,7 +1505,7 @@ static boolean command(char const *text, int length, int role)
 	}
 #endif
 	(void)role;
-	note("Only the host can mute players; the chat log (H) mutes one for you");
+	note("Only the host can mute players. Mute one for yourself in the chat log.");
 	return TRUE;
 }
 

@@ -445,7 +445,14 @@ short unit_get_local_player_index(
 	long player_index = unit_get(unit_index)->unit.player_index;
 
 	if (player_index!=NONE)
-		return player_get(player_index)->local_player_index;
+	{
+		/* port: a unit can keep the index of a player who is gone, and the
+		renderer asks between ticks (render_interpolation_view_turn). A gone
+		player is no local player; one still there answers as before */
+		struct player_datum *player = player_try_and_get(player_index);
+
+		return player ? player->local_player_index : NONE;
+	}
 
 	return NONE;
 }

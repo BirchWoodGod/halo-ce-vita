@@ -31,6 +31,7 @@ no code of it is here. tools/spv3_scan.py writes the same survey offline.
 #include "opensauce_maps.h"
 #include "opensauce_survey.h"
 #include "spv3_mode.h"
+#include "content_map_header.h"
 
 #ifdef OPENSAUCE_SURVEY
 
@@ -42,8 +43,8 @@ no code of it is here. tools/spv3_scan.py writes the same survey offline.
 
 enum
 {
-	SURVEY_TAG_BASE = 0x40440000,
-	SURVEY_HEADER_YELO_OFFSET = 0x70,
+	SURVEY_TAG_BASE = CONTENT_MAP_TAG_BASE_HALO_PC,
+	SURVEY_HEADER_YELO_OFFSET = CONTENT_MAP_OPENSAUCE_OFFSET,
 	SURVEY_TAG_INSTANCE_SIZE = 0x20,
 	SURVEY_SCENARIO_BSPS_OFFSET = 0x5A4,
 	SURVEY_SCENARIO_SYNTAX_OFFSET = 0x474,
@@ -58,8 +59,6 @@ enum
 	SURVEY_MAXIMUM_GROUPS = 128,
 	SURVEY_CORRECTIONS_LOGGED = 32,
 	SURVEY_RESOURCE_MISSES_LOGGED = 32,
-	/* 'yelo', as the header's bytes read little-endian */
-	SURVEY_YELO_SIGNATURE = 0x79656C6F,
 };
 
 /* OpenSauce's header flags (cache_files_structures_yelo.hpp) */
@@ -168,8 +167,7 @@ boolean opensauce_survey_wanted(
 {
 	if (spv3_mode_active())
 		return TRUE;
-	return cache_header &&
-		survey_read32((unsigned char const *)cache_header + SURVEY_HEADER_YELO_OFFSET, 0) == SURVEY_YELO_SIGNATURE;
+	return cache_header && content_map_has_opensauce(cache_header);
 }
 
 void opensauce_survey_checked(
@@ -270,7 +268,7 @@ void opensauce_survey_map(
 		survey_globals.surveyed[0] = 0;
 		return;
 	}
-	survey_globals.checking = survey_read32(yelo, 0) == SURVEY_YELO_SIGNATURE;
+	survey_globals.checking = content_map_has_opensauce(header);
 	if (!tags || tag_data_size < 0x28)
 		return;
 	/* (once a map: checked, then loaded, it is read twice) */
@@ -285,7 +283,7 @@ void opensauce_survey_map(
 		"tag data %lu bytes at %lu", map_name, survey_read32(header, 4), (char const *)header + 0x20,
 		(char const *)header + 0x40, survey_read32(header, 0x60), file_size, survey_read32(header, 8), tag_data_size,
 		survey_read32(header, 0x10));
-	if (survey_read32(yelo, 0) == SURVEY_YELO_SIGNATURE)
+	if (content_map_has_opensauce(header))
 	{
 		unsigned short flags = survey_read16(yelo, 6);
 		unsigned long upgrade_bits = survey_read32(yelo, 0x0C);

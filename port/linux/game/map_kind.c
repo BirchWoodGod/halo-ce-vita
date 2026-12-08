@@ -33,8 +33,8 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "halo_map_families.h"
 #include "spv3_mode.h"
 #include "stubbs_mode.h"
+#include "content_map_header.h"
 #ifdef HALO_CUSTOM_EDITION
-#include "content_bytes.h"
 #include "opensauce.h"
 #endif
 
@@ -47,10 +47,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 script's address in the tag data and its size (Chimera's map.hpp) */
 #define MAP_KIND_CHIMERA_LUA_ADDRESS_OFFSET 0x310
 #define MAP_KIND_CHIMERA_LUA_SIZE_OFFSET 0x314
-
-/* the cache versions (cache_files.c's) */
-#define MAP_KIND_CE_VERSION 609
-#define MAP_KIND_RETAIL_VERSION 7
 
 /* ---------- globals */
 
@@ -97,12 +93,18 @@ void map_kind_open(
 {
 	unsigned long kinds;
 
-	if (version == MAP_KIND_CE_VERSION)
+	switch (content_map_family_of_version((uint32_t)version))
+	{
+	case CONTENT_MAP_FAMILY_CUSTOM_EDITION:
 		kinds = MAP_KIND_CUSTOM_EDITION;
-	else if (version == MAP_KIND_RETAIL_VERSION)
+		break;
+	case CONTENT_MAP_FAMILY_HALO_PC:
 		kinds = MAP_KIND_HALOMD;
-	else
+		break;
+	default:
 		kinds = MAP_KIND_XBOX;
+		break;
+	}
 #ifdef HALO_CUSTOM_EDITION
 	if ((kinds & MAP_KIND_HALO_PC) && halo_pc_verified && cache_header)
 	{

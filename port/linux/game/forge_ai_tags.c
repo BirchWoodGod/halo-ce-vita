@@ -83,6 +83,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "models/model_definitions.h"
 #include "tag_schema.h"
 #include "forge_ai_tags.h"
+#include "content_map_header.h"
 #include "../../third_party/zlib/zlib_prefixed.h"
 
 #include <xtl.h>
@@ -105,8 +106,7 @@ char const *forge_mission_title(char const *short_name);
 enum
 {
 	/* (the Xbox's maps) */
-	FORGE_AI_CACHE_VERSION = 5,
-	FORGE_AI_HEADER_SIZE = 0x800,
+	FORGE_AI_HEADER_SIZE = CONTENT_MAP_HEADER_SIZE,
 	/* a mission's expanded size and tag data at most */
 	FORGE_AI_MAXIMUM_FILE = 512 * 1024 * 1024,
 	FORGE_AI_MAXIMUM_TAG_DATA = 0x01600000,
@@ -137,7 +137,6 @@ enum
 
 /* the Xbox's tag cache, where a map's tags are linked */
 #define FORGE_AI_TAG_CACHE_BASE 0x803A6000UL
-#define FORGE_AI_HEADER_SIGNATURE 'head'
 #define FORGE_AI_TAGS_SIGNATURE 'tags'
 #define FORGE_AI_DIALOGUE_TAG 'udlg'
 #define FORGE_AI_ACTOR_VARIANT_TAG 'actv'
@@ -890,6 +889,8 @@ static HANDLE source_open(
 	byte header[FORGE_AI_HEADER_SIZE];
 	DWORD read = 0;
 	HANDLE file;
+	struct content_map_info found;
+	boolean readable;
 	long version;
 	long file_length;
 	long tag_data_offset;
@@ -909,11 +910,17 @@ static HANDLE source_open(
 		return NULL;
 	}
 	csmemcpy(&version, header + 4, 4);
-	csmemcpy(&file_length, header + 8, 4);
-	csmemcpy(&tag_data_offset, header + 16, 4);
-	csmemcpy(&tag_data_size, header + 20, 4);
-	if (*(unsigned long *)header != FORGE_AI_HEADER_SIGNATURE || version != FORGE_AI_CACHE_VERSION ||
-		file_length <= FORGE_AI_HEADER_SIZE || file_length > FORGE_AI_MAXIMUM_FILE ||
+	readable = content_map_probe(header, sizeof(header), &found) && !found.compressed &&
+		found.family == CONTENT_MAP_FAMILY_XBOX;
+#ifdef HALO_BIG_ENDIAN
+	/* (a mission's tags are read as its file has them, little-endian, which
+	a big-endian build can't use) */
+	readable = FALSE;
+#endif
+	file_length = readable ? (long)found.file_length : 0;
+	tag_data_offset = readable ? (long)found.tag_data_offset : 0;
+	tag_data_size = readable ? (long)found.tag_data_size : 0;
+	if (!readable || file_length <= FORGE_AI_HEADER_SIZE || file_length > FORGE_AI_MAXIMUM_FILE ||
 		tag_data_size < (long)sizeof(struct forge_ai_tag_header) || tag_data_size > FORGE_AI_MAXIMUM_TAG_DATA ||
 		tag_data_offset < FORGE_AI_HEADER_SIZE || tag_data_offset > file_length - tag_data_size)
 	{

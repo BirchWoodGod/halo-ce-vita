@@ -45,6 +45,7 @@ is here.
 #include "opensauce_mod_sets.h"
 #include "opensauce_survey.h"
 #include "spv3_mode.h"
+#include "content_map_header.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -249,12 +250,12 @@ boolean opensauce_maps_header_online_allows(
 	unsigned char const *yelo = bytes + OPENSAUCE_HEADER_OFFSET;
 	struct opensauce_maps_session session;
 
-	if (!cache_header || memcmp(yelo, "oley", 4) || !(yelo[6] | yelo[7]))
+	if (!cache_header || !content_map_has_opensauce(cache_header) || !(yelo[6] | yelo[7]))
 		return TRUE;
 	opensauce_maps_session_now(&session);
 	return opensauce_maps_online_rule(map_name, (unsigned short)(yelo[6] | (yelo[7] << 8)),
-		(bytes[OPENSAUCE_MAPS_SCENARIO_TYPE_OFFSET] | (bytes[OPENSAUCE_MAPS_SCENARIO_TYPE_OFFSET + 1] << 8)) ==
-			OPENSAUCE_MAPS_SCENARIO_MULTIPLAYER, &session) == _opensauce_online_allowed;
+		content_u16le(bytes + CONTENT_MAP_TYPE_OFFSET) == CONTENT_MAP_TYPE_MULTIPLAYER, &session) ==
+			_opensauce_online_allowed;
 }
 
 boolean opensauce_maps_header_local_only(
@@ -262,7 +263,7 @@ boolean opensauce_maps_header_local_only(
 {
 	unsigned char const *yelo = (unsigned char const *)cache_header + OPENSAUCE_HEADER_OFFSET;
 
-	return cache_header && !memcmp(yelo, "oley", 4) && (yelo[6] || yelo[7]);
+	return cache_header && content_map_has_opensauce(cache_header) && (yelo[6] || yelo[7]);
 }
 
 /* ---------- where its maps are */

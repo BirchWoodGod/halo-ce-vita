@@ -45,3 +45,20 @@ A new test goes in only when it guards against a break that has really happened 
 - The Linux jobs' Ubuntu packages (clang 22 from apt.llvm.org, the cross compilers, the test tools) are cached the same way, per runner image. With `main`'s cache a job installs them without downloading anything. Without it, apt downloads first, each try with a time limit, and a try that fails starts the next from another Ubuntu mirror. apt.llvm.org's key is checked against the one pinned in `.github/actions/apt/install.sh`.
 - Artifacts are kept for three days. A pull request's 32-bit Linux build and 64-bit Linux server can be downloaded from its run to test.
 - Tags don't build: releases and nightlies are built before they're tagged.
+
+## The safety net (cleanups)
+
+A cleanup (dead code taken out, loaders made one, settings merged, text changed, files moved) should change nothing it doesn't mean to. `tools/safety_net.py` checks that on your own machine (macOS or Linux), in one command:
+
+    HALO_DATA_ROOT_SCRIPT=~/halo-maps/new-data-root.sh python3 tools/safety_net.py --maps-mcc <MCC>/halo1/maps
+
+It builds the base (where `HEAD` left `origin/main`; `--base` and `--head` take any commits) and the head in a clone of its own under `build/safety-net` (`--work`), and holds the head against the base:
+
+- the `tools/test_*.py` suites CI doesn't run (a test that fails on the base too is listed apart);
+- determinism: a Blood Gulch game recorded with the base, replayed with the head, every tick the same (`tools/test_determinism.py`);
+- draw hashes of b30's start and a10's first fight, OpenGL and bgfx (`tools/draw_hash.py`);
+- a real a10 start and Blood Gulch loaded, with no halt, EXCEPTION or FAILED line the base didn't have;
+- content hashes of a few Xbox, Custom Edition and MCC maps, where they are (`tools/content_hashes.py`);
+- every compile's flags, paths aside (`ninja -t commands`): a file moved to another folder can change how it compiles.
+
+It prints PASS or FAIL for each, with what differed. The first run against a base takes about 10 minutes on an M-series Mac; a run after that builds, tests and plays only the head (about 4). `--skip draw` or `--renderer gl` cut the slowest part, `--only flags` checks a move in seconds. It can't see what these games and maps don't reach (other levels, network play, menus, consoles), so a cleanup there still needs its own test.

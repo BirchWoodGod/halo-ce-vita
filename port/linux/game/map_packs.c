@@ -15,6 +15,7 @@ than a few KB kept.
 #include "halo_map_families.h"
 #include "halo_map_packs.h"
 #include "xbox_mod_maps.h"
+#include "content_map_header.h"
 #include "spv3_mode.h"
 #include "opensauce_maps.h"
 #include "stubbs_mode.h"
@@ -38,13 +39,11 @@ enum
 	MAP_PACK_FILE_LENGTH = MAP_PACK_MAP_NAME_LENGTH - 2,
 	/* a maplist.txt, at most */
 	MAPLIST_SIZE = 8192,
-	/* a cache file's header, as far as it is read: its signature ('head',
-	read as bytes), version and type (a short at 0x60: 1 multiplayer) */
+	/* a cache file's header, as far as it is read (content_map_header.h):
+	its signature, version and type */
 	CACHE_HEADER_READ = 0x64,
-	CACHE_HEADER_TYPE_OFFSET = 0x60,
-	CACHE_TYPE_CAMPAIGN = 0,
-	CACHE_TYPE_MULTIPLAYER = 1,
-	XBOX_CACHE_VERSION = 5,
+	CACHE_TYPE_CAMPAIGN = CONTENT_MAP_TYPE_CAMPAIGN,
+	CACHE_TYPE_MULTIPLAYER = CONTENT_MAP_TYPE_MULTIPLAYER,
 	/* the pack folders listed, at most, and a folder's name after maps_ at most
 	(a library pack's alias such as ce+ is not a pack's id) */
 	MAXIMUM_PACKS = 16,
@@ -450,15 +449,15 @@ static void tidy_name(
 	name[length] = 0;
 }
 
-/* whether a file is an Xbox cache file (version 5) of a scenario type (a
-short at 0x60: 0 campaign, 1 multiplayer), read as bytes: 'head' and the
-version little endian, as the file has them on every machine */
+/* whether a file is an Xbox cache file (version 5, not compressed by
+Chimera's tool) of a scenario type (0 campaign, 1 multiplayer) */
 static boolean xbox_cache_file_of_type(
 	char const *path,
 	short type)
 {
 	unsigned char header[CACHE_HEADER_READ];
 	unsigned long bytes_read = 0;
+	struct content_map_info map;
 	boolean result = FALSE;
 	HANDLE handle = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
 
@@ -466,9 +465,8 @@ static boolean xbox_cache_file_of_type(
 		return FALSE;
 	if (ReadFile(handle, header, sizeof(header), &bytes_read, NULL) && bytes_read == sizeof(header))
 	{
-		result = !memcmp(header, "daeh", 4) && header[4] == XBOX_CACHE_VERSION && !header[5] && !header[6] &&
-			!header[7] && header[CACHE_HEADER_TYPE_OFFSET] == (unsigned char)type &&
-			!header[CACHE_HEADER_TYPE_OFFSET + 1];
+		result = content_map_probe(header, sizeof(header), &map) && !map.compressed &&
+			map.family == CONTENT_MAP_FAMILY_XBOX && map.type == type;
 	}
 	CloseHandle(handle);
 	return result;

@@ -29,10 +29,6 @@ desktop's (spv3_mode_active, launcher.c and xbox_heap.c's list) */
 mapped: by the heap at its first allocation (port/linux/src/xbox_heap.c) */
 extern int opensauce_tag_window;
 
-/* a cache header's scenario type (16 bits at 0x60), a multiplayer map's
-(scenario_definitions.h's _scenario_type_multiplayer) */
-#define OPENSAUCE_MAPS_SCENARIO_TYPE_OFFSET 0x60
-#define OPENSAUCE_MAPS_SCENARIO_MULTIPLAYER 1
 
 /* the folder of OpenSauce maps beside maps_ce: <name>.yelo (or .map) is
 <name>@ce, found after Custom Edition's own places */

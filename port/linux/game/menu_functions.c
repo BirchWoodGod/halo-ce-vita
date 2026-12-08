@@ -2043,6 +2043,9 @@ static void settings_help(struct widget_instance *list)
 				"display.ray_tracing" :
 				!strcmp(row->name, "op_glow") ? "display.glow" : "display.glow_intensity");
 		}
+		/* (MODERN LIGHTING's own row, where its page has no RAY TRACING) */
+		else if (row && !strcmp(row->name, "op_link_lighting") && !halo_ml_ray_tracing_shown())
+			note = "Glow. Off looks like the Xbox.";
 		if (note)
 		{
 			help_wrapped(lighting_help, note, NUMBEROF(lighting_help));

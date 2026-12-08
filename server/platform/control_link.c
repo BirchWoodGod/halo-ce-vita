@@ -130,6 +130,9 @@ static struct
 	char owner[CONTROL_LINK_HANDLE_SIZE];
 	uint8_t seed[CONTROL_LINK_SEED_BYTES];
 	uint8_t secret[CONTROL_LINK_SECRET_BYTES];
+	/* one more each time the credential is made or let go: an answer to a
+	request made with an older one is not taken */
+	uint64_t credential_epoch;
 	/* linking: the code, its poll token, until when; the server's name */
 	char code[CONTROL_LINK_CODE_SIZE];
 	char token[CONTROL_LINK_TOKEN_SIZE];
@@ -305,6 +308,7 @@ static void forget_credential(void)
 
 	link_path(path, sizeof(path));
 	unlink(path);
+	link_state.credential_epoch++;
 	crypto_wipe(link_state.seed, sizeof(link_state.seed));
 	crypto_wipe(link_state.secret, sizeof(link_state.secret));
 	link_state.server_id[0] = 0;
@@ -668,6 +672,7 @@ static void run_linking(void)
 			return;
 		}
 		link_state.state = LINK_LINKED;
+		link_state.credential_epoch++;
 		link_state.problem[0] = 0;
 		pthread_mutex_unlock(&link_mutex);
 		server_audit("console", "", CONTROL_ROLE_OWNER, "link", owner, NULL, 1, NULL);
@@ -727,8 +732,10 @@ static int run_poll(void)
 	int status = 0;
 	int sent_results;
 	int extras_sent;
+	uint64_t epoch;
 
 	pthread_mutex_lock(&link_mutex);
+	epoch = link_state.credential_epoch;
 	length = (size_t)snprintf(payload, sizeof(payload), "{\"status\": %s, \"results\": [",
 		link_state.status[0] ? link_state.status : "null");
 	for (index = 0; index < link_state.result_count && length < sizeof(payload); index++)
@@ -778,6 +785,13 @@ static int run_poll(void)
 		return 0;
 	}
 	pthread_mutex_lock(&link_mutex);
+	/* (unlinked, or linked again, while the poll was out: its answer is for
+	a credential the server no longer has) */
+	if (link_state.state != LINK_LINKED || link_state.credential_epoch != epoch)
+	{
+		pthread_mutex_unlock(&link_mutex);
+		return 0;
+	}
 	if (status != 200)
 	{
 		set_problem(status > 0 ? "the site answered HTTP %d" : "%s", status > 0 ? status : 0);

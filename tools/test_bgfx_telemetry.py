@@ -2,8 +2,9 @@
 bgfx_telemetry.h and d3d8_bgfx.inl) and the bgfx tester build that turns
 them on (a version <VERSION>-bgfx.<n>, tools/version.py): the frame-time
 math, the compile counts, the once-per-kind failure line, the minute's
-timer, and the gate, which only a tester build opens (bgfx by default,
-telemetry on, no Metal question), never a release, nightly or test build."""
+timer, and the gate, which only a tester build opens (telemetry on), never a
+release, nightly or test build. bgfx is the default of every 64-bit build
+since 0.9.3, a tester build or not."""
 import os
 import re
 import shutil
@@ -22,10 +23,10 @@ from tools import bgfx_build, version as version_tool  # noqa: E402
 import test_port_config  # noqa: E402
 
 test_port_config.DEFINES.setdefault("bgfx_tester", [*test_port_config.DEFINES["desktop"], "-DHALO_BGFX_TESTER"])
-# (the Android app's, tools/android64_build.py: its own Vulkan renderer and
-# bgfx beside it, and the tester build's)
-test_port_config.DEFINES.setdefault("android_bgfx", [*test_port_config.DEFINES["android"], "-DHALO_VULKAN",
-	"-DHALO_BGFX"])
+# (the Android app's, tools/android64_build.py: 64-bit, its own Vulkan
+# renderer and bgfx beside it, and the tester build's)
+test_port_config.DEFINES.setdefault("android_bgfx", [*test_port_config.DEFINES["android"], "-DHALO_64BIT",
+	"-DHALO_VULKAN", "-DHALO_BGFX"])
 test_port_config.DEFINES.setdefault("android_bgfx_tester", [*test_port_config.DEFINES["android_bgfx"],
 	"-DHALO_BGFX_TESTER"])
 
@@ -152,9 +153,9 @@ def config_programs(tmp_path_factory):
 
 
 @pytest.mark.parametrize("kind,renderer,telemetry", [
-	("desktop", "gl", "false"),
+	("desktop", "bgfx", "false"),
 	("bgfx_tester", "bgfx", "true"),
-	("android_bgfx", "gl", "false"),
+	("android_bgfx", "bgfx", "false"),
 	("android_bgfx_tester", "bgfx", "true"),
 ])
 def test_defaults(config_programs, tmp_path, kind, renderer, telemetry):
@@ -170,14 +171,15 @@ def test_defaults(config_programs, tmp_path, kind, renderer, telemetry):
 
 def test_tester_file_back_on_a_release(config_programs, tmp_path):
 	"""A config.toml the tester build wrote, read by a release: the renderer
-	follows the release's own default again (the tester's is never written
-	as a value), and nothing is asked about."""
+	follows the release's own default, bgfx too (the tester's is never
+	written as a value), telemetry goes back off, and nothing is asked
+	about."""
 	folder = tmp_path / "shared"
 	tester = test_port_config.Case(config_programs["bgfx_tester"], folder)
 	tester.get("display.renderer")
 	values, _ = test_port_config.Case(config_programs["desktop"], folder).get("display.renderer",
 		"debug.bgfx_telemetry")
-	assert values["display.renderer"] == "gl"
+	assert values["display.renderer"] == "bgfx"
 	assert values["debug.bgfx_telemetry"] == "false"
 	count, _ = test_port_config.pending(test_port_config.Case(config_programs["desktop"], folder))
 	assert count == 0
@@ -185,12 +187,12 @@ def test_tester_file_back_on_a_release(config_programs, tmp_path):
 
 def test_android_tester_file_back_on_a_release(config_programs, tmp_path):
 	"""The same on the phone: the tester build's bgfx default is never
-	written as a value, so a release reading its file draws with OpenGL ES."""
+	written as a value, so a release reading its file follows its own, bgfx."""
 	folder = tmp_path / "android"
 	values, _ = test_port_config.Case(config_programs["android_bgfx_tester"], folder).get("display.renderer")
 	assert values["display.renderer"] == "bgfx"
 	values, _ = test_port_config.Case(config_programs["android_bgfx"], folder).get("display.renderer")
-	assert values["display.renderer"] == "gl"
+	assert values["display.renderer"] == "bgfx"
 	count, _ = test_port_config.pending(test_port_config.Case(config_programs["android_bgfx"], folder))
 	assert count == 0
 
@@ -203,10 +205,11 @@ def test_android_one_renderer_setting(config_programs, tmp_path, kind):
 	assert "duplicates=none" in output
 
 
-def test_no_metal_question_in_a_tester_build():
+def test_no_metal_question_where_metal_is_the_default():
 	header = (SOURCE / "port_config.h").read_text()
-	guard = re.search(r"#if (defined\(HALO_BGFX\).*?)\n#define HALO_METAL_ASK", header, re.S).group(1)
-	assert "!defined(HALO_BGFX_TESTER)" in guard
+	guard = re.search(r"#if (defined\(HALO_BGFX\) && defined\(__APPLE__\).*?)\n#define HALO_METAL_ASK", header,
+		re.S).group(1)
+	assert "!defined(HALO_BGFX_DEFAULT)" in guard
 
 
 def test_every_create_is_checked():

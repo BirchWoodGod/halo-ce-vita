@@ -405,28 +405,24 @@ the full version, for example `0.6.2b-nightly.3`.
 
 ## Graphics: OpenGL ES and Vulkan
 
-The game draws with OpenGL ES by default. A Vulkan renderer is there to try,
-for phones whose OpenGL ES driver draws the game wrongly or slowly: in
-`config.toml`, in the `[display]` section, set `renderer = "vulkan"` and
-start the game again. If Vulkan cannot start, the game uses OpenGL ES, and
-the log says why. On a phone with a Qualcomm Adreno GPU, `vk_driver = "auto"`
-also uses Turnip, the open-source Vulkan driver, which the launcher downloads
-once into the game's data folder. [VULKAN.md](VULKAN.md) has the settings,
-what is not drawn with it yet, and how it is built. The renderer is
-thelinkin3000's (PR #152).
+The 64-bit app draws with bgfx, the desktop's renderer, on the phone's
+Vulkan driver by default (since 0.9.3). It runs on the same driver as the
+Vulkan renderer below (`vk_driver`, Turnip included, with the same check
+that the driver asked for is the one that loaded and the same start note),
+and falls back to OpenGL ES with a question if it can't start.
+`renderer = "gl"` picks OpenGL ES for good. A player who picked a renderer
+before 0.9.3 keeps it. `logs/debug.txt` names the renderer asked for and,
+in a `renderer=` line, the one that drew (`bgfx-vulkan`, or `gl` after a
+fallback).
 
-`renderer = "bgfx"` tries the desktop's bgfx renderer on the phone's Vulkan
-driver instead. It is there to test whether Android can share one Vulkan
-renderer with the desktop. It runs on the same driver as the
-Vulkan renderer (`vk_driver`, Turnip included, with the same check that the
-driver asked for is the one that loaded and the same start note), and falls
-back to OpenGL ES with the same question if it can't start.
-
-The bgfx tester builds (versions like `0.9.3-bgfx.3`) start on `"bgfx"` by
-default, as the desktop tester builds do. `renderer = "gl"` goes back to
-OpenGL ES. `logs/debug.txt` names the renderer asked for and, in a
-`renderer=` line, the one that drew (`bgfx-vulkan`, or `gl` after a
-fallback). Every other build keeps OpenGL ES as its default.
+Android's own Vulkan renderer is there to test: in `config.toml`, in the
+`[display]` section, set `renderer = "vulkan"` and start the game again. If
+Vulkan cannot start, the game uses OpenGL ES, and the log says why. On a
+phone with a Qualcomm Adreno GPU, `vk_driver = "auto"` also uses Turnip,
+the open-source Vulkan driver, which the launcher downloads once into the
+game's data folder. [VULKAN.md](VULKAN.md) has the settings, what is not
+drawn with it yet, and how it is built. The renderer is thelinkin3000's
+(PR #152).
 
 ## Widescreen
 

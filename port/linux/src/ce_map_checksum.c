@@ -19,6 +19,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 */
 
 #include "ce_map_checksum.h"
+#include "../game/content_map_header.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -26,7 +27,6 @@ SPDX-License-Identifier: GPL-3.0-or-later
 enum
 {
 	HEADER_SIZE = 2048,
-	ENGINE_CUSTOM_EDITION = 609,
 	HEADER_CHECKSUM = 0x64,
 	TAG_DATA_ADDRESS = 0x40440000,
 	TAG_SIZE = 32,
@@ -229,15 +229,16 @@ int ce_map_checksum(ce_map_read_function read, void *context, unsigned long size
 {
 	struct map map;
 	unsigned char head[8];
+	struct content_map_info header;
 	unsigned int header_checksum;
 
 	map.read = read;
 	map.context = context;
 	map.size = size;
 	*checksum = 0;
-	if (!read || size < HEADER_SIZE || !read_at(&map, 0, head, sizeof(head)) || memcmp(head, "daeh", 4) ||
-		(head[4] | (head[5] << 8) | (head[6] << 16) | ((unsigned int)head[7] << 24)) != ENGINE_CUSTOM_EDITION ||
-		!read_u32(&map, HEADER_CHECKSUM, &header_checksum))
+	if (!read || size < HEADER_SIZE || !read_at(&map, 0, head, sizeof(head)) ||
+		!content_map_probe(head, sizeof(head), &header) || header.compressed ||
+		header.family != CONTENT_MAP_FAMILY_CUSTOM_EDITION || !read_u32(&map, HEADER_CHECKSUM, &header_checksum))
 	{
 		return CE_MAP_CHECKSUM_NONE;
 	}

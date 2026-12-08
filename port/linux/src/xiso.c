@@ -428,7 +428,7 @@ static int copy_file(struct xiso_image *image, const struct xiso_entry *file, co
 		if (!image_read(image, offset, buffer, count))
 		{
 			close(output);
-			return fail(image, "Could not read %s from the disc image (is it complete?).", file->path);
+			return fail(image, "Could not read %s from the disc image. Is it complete?", file->path);
 		}
 		while (written < count)
 		{
@@ -437,7 +437,7 @@ static int copy_file(struct xiso_image *image, const struct xiso_entry *file, co
 			if (result <= 0)
 			{
 				close(output);
-				return fail(image, "Could not write %s (is the disk full?).", path);
+				return fail(image, "Could not write %s. Is the disk full?", path);
 			}
 			written += (unsigned int)result;
 		}
@@ -448,7 +448,7 @@ static int copy_file(struct xiso_image *image, const struct xiso_entry *file, co
 			progress(context, file->path, *done, total);
 	}
 	if (close(output) != 0)
-		return fail(image, "Could not write %s (is the disk full?).", path);
+		return fail(image, "Could not write %s. Is the disk full?", path);
 	return 1;
 }
 
@@ -553,7 +553,7 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	maps = find_maps_folder(&root);
 	if (!maps)
 	{
-		fail(&image, "The disc image has no maps folder: it is not a Halo disc.%s", NULL);
+		fail(&image, "The disc image has no maps folder. It isn't a Halo disc.%s", NULL);
 		goto done;
 	}
 	if (!same_name(maps->path, "maps"))
@@ -579,7 +579,7 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	}
 	if (!has_ui)
 	{
-		fail(&image, "The disc image's maps folder has no ui.map: it is not a Halo disc.%s", NULL);
+		fail(&image, "The disc image's maps folder has no ui.map. It isn't a Halo disc.%s", NULL);
 		goto done;
 	}
 
@@ -608,7 +608,7 @@ int xiso_extract_maps(const char *image_path, const char *destination, xiso_prog
 	leaves: sdl_platform.c) */
 	if (rename(partial, final) != 0 && (rmdir(final) != 0 || rename(partial, final) != 0))
 	{
-		fail(&image, "Could not create %s (move the maps folder there aside).", final);
+		fail(&image, "Could not create %s. Move the maps folder there aside.", final);
 		goto done;
 	}
 	result = 1;

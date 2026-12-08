@@ -68,6 +68,7 @@ types only) */
 #include "server_config.h"
 #include "server_moderation.h"
 #include "../../port/linux/src/server_names.h"
+#include "../../port/linux/game/content_map_header.h"
 #include "host_evidence.h"
 /* (the Steam link and Workshop downloads: plain types) */
 #include "../../port/linux/src/steam_client_bridge.h"
@@ -753,15 +754,15 @@ static boolean file_is_multiplayer_map(
 {
 	unsigned char header[0x64];
 	FILE *file = fopen(path, "rb");
+	struct content_map_info map;
 	boolean multiplayer = FALSE;
 
 	if (!file)
 		return FALSE;
 	if (fread(header, 1, sizeof(header), file) == sizeof(header))
 	{
-		/* ('head', and the type at 0x60: 1, multiplayer) */
-		multiplayer = header[0] == 'd' && header[1] == 'a' && header[2] == 'e' && header[3] == 'h' &&
-			header[0x60] == 1 && header[0x61] == 0;
+		multiplayer = content_map_probe(header, sizeof(header), &map) &&
+			map.type == CONTENT_MAP_TYPE_MULTIPLAYER;
 	}
 	fclose(file);
 	return multiplayer;

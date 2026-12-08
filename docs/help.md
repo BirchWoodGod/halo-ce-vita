@@ -44,7 +44,7 @@ The renderer is the usual cause. Go back to OpenGL:
 
 If the setup screen doesn't open either, edit `config.toml`
 ([where it is](settings.md)). Find `renderer` under `[display]` and set it to
-`"gl"`, or put a `#` in front of the line.
+`"gl"`. Since 0.9.3 a `#` in front of the line means bgfx, the default.
 
 ### Vulkan didn't start
 

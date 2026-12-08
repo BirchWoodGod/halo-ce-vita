@@ -48,6 +48,7 @@ it is here.
 #include <stdio.h>
 #include <string.h>
 #include "content_bytes.h"
+#include "content_map_header.h"
 #include "map_kind.h"
 
 /* ---------- constants */
@@ -246,7 +247,7 @@ boolean opensauce_header_read(
 	byte const *yelo = (byte const *)cache_header + OPENSAUCE_HEADER_OFFSET;
 	unsigned short flags;
 
-	if (content_u32(yelo) != (unsigned long)OPENSAUCE_HEADER_SIGNATURE)
+	if (!content_map_has_opensauce(cache_header))
 		return FALSE;
 	if (header)
 	{

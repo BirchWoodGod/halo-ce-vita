@@ -203,7 +203,7 @@ __attribute__((visibility("default"))) int SDL_main(int argc, char *argv[])
 	if (platform_xbox_address_space_error[0])
 	{
 		log_mappings();
-		fatal("The game cannot start: Android gave it no room for its 4 GB address space (%s).\n\n"
+		fatal("The game can't start. Android gave it no room for its 4 GB address space (%s).\n\n"
 			"Please report it, with your device's model and Android version.",
 			platform_xbox_address_space_error);
 	}

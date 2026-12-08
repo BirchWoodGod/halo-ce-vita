@@ -26,6 +26,7 @@ game's log, d:\debug.txt (and debug.old.txt), is in logs/.
 #include "steam_workshop.h"
 #include "ark_files.h"
 #include "mcc_local_package.h"
+#include "../game/content_map_header.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -674,37 +675,29 @@ void platform_translate_path(const char *xbox_path, char *host_path, unsigned lo
 
 /* ---------- the maps folder's maps */
 
-enum
-{
-	/* a cache file's header: 'head' and its version */
-	MAP_HEADER_SIGNATURE = 0x68656164,
-	XBOX_MAP_VERSION = 5,
-	/* (Halo PC's: retail's, HaloMD's maps' too, and Custom Edition's) */
-	HALO_PC_MAP_VERSION = 7,
-	CUSTOM_EDITION_MAP_VERSION = 609,
-};
-
-/* a map file's cache version, by its header; 0 if it is not a cache file */
-static long map_file_version(const char *path)
+/* a map file's family by its header (content_map_header.h; a compressed
+map's is none here, as the game can't read it from maps/); version its
+version as the header has it, 0 if it is not a cache file */
+static int map_file_family(const char *path, long *version)
 {
 	unsigned char header[8];
 	FILE *file = fopen(path, "rb");
-	long version = 0;
+	struct content_map_info map;
+	int family = CONTENT_MAP_FAMILY_UNKNOWN;
 
+	if (version)
+		*version = 0;
 	if (!file)
-		return 0;
-	if (fread(header, 1, sizeof(header), file) == sizeof(header) &&
-		(header[0] | header[1] << 8 | header[2] << 16 | (unsigned long)header[3] << 24) == MAP_HEADER_SIGNATURE)
+		return family;
+	if (fread(header, 1, sizeof(header), file) == sizeof(header) && content_map_probe(header, sizeof(header), &map))
 	{
-		version = (long)(header[4] | header[5] << 8 | header[6] << 16 | (unsigned long)header[7] << 24);
+		if (version)
+			*version = (long)map.version;
+		if (!map.compressed)
+			family = map.family;
 	}
 	fclose(file);
-	return version;
-}
-
-static BOOL map_version_is_pc(long version)
-{
-	return version == HALO_PC_MAP_VERSION || version == CUSTOM_EDITION_MAP_VERSION;
+	return family;
 }
 
 static BOOL name_ends_with(const char *name, const char *ending)
@@ -748,7 +741,7 @@ static long pc_maps_in(const char *xbox_folder, BOOL skip_suffixed, char *names,
 			continue;
 		}
 		snprintf(path, sizeof(path), "%s/%s", folder, name);
-		if (!map_version_is_pc(map_file_version(path)))
+		if (!content_map_family_is_halo_pc(map_file_family(path, NULL)))
 			continue;
 		if (names && count < PLATFORM_MAPS_FOLDER_NAMED)
 		{
@@ -784,14 +777,14 @@ void platform_maps_folder_check(struct platform_maps_folder *maps)
 		snprintf(maps->root, sizeof(maps->root), "%s", root);
 	}
 	platform_translate_path("d:\\maps\\ui.map", path, sizeof(path));
-	maps->ui_version = map_file_version(path);
+	maps->ui_family = map_file_family(path, &maps->ui_version);
 	maps->stray_pc_maps = pc_maps_in("d:\\maps", TRUE, maps->stray_names, sizeof(maps->stray_names));
 	maps->pc_maps_beside = pc_maps_in("d:\\maps_ce", FALSE, NULL, 0) + pc_maps_in("d:\\maps_md", FALSE, NULL, 0) +
 		pc_maps_in("d:\\maps_pc", FALSE, NULL, 0) + pc_maps_in("d:\\maps\\ce", FALSE, NULL, 0) +
 		pc_maps_in("d:\\md_maps", FALSE, NULL, 0) + pc_maps_in("d:\\custom_maps", FALSE, NULL, 0);
-	if (maps->ui_version == XBOX_MAP_VERSION)
+	if (maps->ui_family == CONTENT_MAP_FAMILY_XBOX)
 		maps->state = _maps_folder_xbox;
-	else if (map_version_is_pc(maps->ui_version))
+	else if (content_map_family_is_halo_pc(maps->ui_family))
 		maps->state = _maps_folder_halo_pc;
 	else
 		maps->state = _maps_folder_no_ui;
