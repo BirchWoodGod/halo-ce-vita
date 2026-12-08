@@ -78,6 +78,7 @@ void ai_scripting_place(long ai_reference);
 void ai_scripting_erase(long ai_reference);
 void ai_scripting_kill(long ai_reference);
 void ai_scripting_allegiance(short team_index0, short team_index1);
+void ai_globals_grenades_enabled(boolean enabled);
 boolean h3_level_direct_loaded(void);
 long h3_level_point_bsp(float const *point, unsigned long mask);
 long h3_level_made_bsp(void);
@@ -205,6 +206,7 @@ enum
 	_h3s_insertion_point,
 	_h3s_switch_zone_set,
 	_h3s_ai_allegiance,
+	_h3s_ai_grenades,       /* (h3-ai: ai_grenades - the AI's grenades on or off) */
 	_h3s_current_zone_set,   /* (the mission's insertion point: the first, HALO_H3_INSERTION=n another) */
 	_h3s_one,
 	_h3s_ai_task_count,
@@ -279,7 +281,7 @@ static struct
 	{ "game_difficulty_get", _h3s_game_difficulty }, { "game_difficulty_get_real", _h3s_game_difficulty },
 	{ "game_is_cooperative", _h3s_zero }, { "ai_allegiance_broken", _h3s_zero }, { "game_insertion_point_get", _h3s_insertion_point }, { "game_coop_player_count", _h3s_one },
 	{ "player_count", _h3s_one },
-	{ "ai_allegiance", _h3s_ai_allegiance },
+	{ "ai_allegiance", _h3s_ai_allegiance }, { "ai_grenades", _h3s_ai_grenades },
 	{ "switch_zone_set", _h3s_switch_zone_set }, { "current_zone_set", _h3s_current_zone_set },
 	{ "current_zone_set_fully_active", _h3s_current_zone_set },
 	{ "ai_combat_status", _h3s_ai_combat_status }, { "vs_running_atom", _h3s_vignette_running },
@@ -388,6 +390,7 @@ enum
 	_step_ai_point_teleport, /* (object_teleport_to_ai_point of the player: a: the point) */
 	_step_ai_vehicle_exit,  /* (ai_vehicle_exit: a: the AI value) */
 	_step_vignette,         /* (round 4: custom_animation_relative: a: the object's expression, b: the anchor flag) */
+	_step_ai_grenades,      /* (h3-ai: ai_grenades: a: the expression of the boolean) */
 	NUMBER_OF_STEP_KINDS,
 };
 
@@ -2848,6 +2851,12 @@ static void flatten(unsigned long datum, int depth)
 		step_add(_step_save, name && strcmp(expression_text(name), "game_save") ? 1 : 0, 0);
 		break;
 	}
+	case _h3s_ai_grenades:
+		/* (h3-ai) Sierra 117 turns the AI's grenades off on easy and normal
+		as it starts ("(if (<= (game_difficulty_get) normal) .. (ai_grenades 0))")
+		and on again at the substation; not walked, they were always on */
+		step_add(_step_ai_grenades, (long)argument, 0);
+		break;
 	case _h3s_ai_set_objective:
 	{
 		/* (the squads an AI value names put under another objective: what a
@@ -4048,6 +4057,16 @@ static void script_run_steps(long script, long tick)
 			ai_scripting_allegiance((short)step->a, (short)step->b);
 			s->pc++;
 			break;
+		case _step_ai_grenades:
+			/* (a value not known here leaves them as they are; HALO_H3_AI_GRENADES_SCRIPT=0: not walked, as before) */
+			if (!(getenv("HALO_H3_AI_GRENADES_SCRIPT") && !atoi(getenv("HALO_H3_AI_GRENADES_SCRIPT"))) &&
+				evaluate((unsigned long)step->a, &value, 0))
+			{
+				ai_globals_grenades_enabled(value != 0.0f);
+				platform_log("h3 campaign: %s: the AI's grenades %s (ai_grenades)", s->name, value != 0.0f ? "on" : "off");
+			}
+			s->pc++;
+			break;
 		case _step_jump:
 			s->pc = step->a;
 			break;
@@ -4799,6 +4818,13 @@ void h3_campaign_gather(
 			o->left[0] = o->up[1] * o->forward[2] - o->up[2] * o->forward[1];
 			o->left[1] = o->up[2] * o->forward[0] - o->up[0] * o->forward[2];
 			o->left[2] = o->up[0] * o->forward[1] - o->up[1] * o->forward[0];
+			/* (h3-ai, a test's: HALO_H3_VOLUME_DUMP=1 lists every volume's middle) */
+			if (getenv("HALO_H3_VOLUME_DUMP") && atoi(getenv("HALO_H3_VOLUME_DUMP")))
+				platform_log("h3 volume: %ld %s middle %.2f %.2f %.2f extents %.1f %.1f %.1f", i, o->name,
+					o->corner[0] + 0.5f * (o->extents[0] * o->forward[0] + o->extents[1] * o->left[0] + o->extents[2] * o->up[0]),
+					o->corner[1] + 0.5f * (o->extents[0] * o->forward[1] + o->extents[1] * o->left[1] + o->extents[2] * o->up[1]),
+					o->corner[2] + 0.5f * (o->extents[0] * o->forward[2] + o->extents[1] * o->left[2] + o->extents[2] * o->up[2]),
+					o->extents[0], o->extents[1], o->extents[2]);
 		}
 	}
 	/* the named objects and their placements, the cutscene flags (Halo 3's
@@ -5385,6 +5411,16 @@ static void autowalk(void)
 			place = location->position;
 			place.x += distance * dx / d;
 			place.y += distance * dy / d;
+			/* (h3-ai, a test's: HALO_H3_AI_AUTOWALK_MEET_AT=x,y,z - the place given, facing the squad) */
+			if (getenv("HALO_H3_AI_AUTOWALK_MEET_AT") &&
+				sscanf(getenv("HALO_H3_AI_AUTOWALK_MEET_AT"), "%f,%f,%f", &place.x, &place.y, &place.z) == 3)
+			{
+				dx = place.x - location->position.x;
+				dy = place.y - location->position.y;
+				d = sqrtf(dx * dx + dy * dy);
+				if (d < 0.01f)
+					dx = 1.0f, dy = 0.0f, d = 1.0f;
+			}
 			top = place;
 			top.z += 2.0f;
 			down.i = down.j = 0.0f;
