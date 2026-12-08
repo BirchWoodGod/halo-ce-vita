@@ -493,6 +493,17 @@ long determinism_check_ticks_done(
 	return determinism_globals.ticks_done;
 }
 
+/* game_time.c (Halo 2 mode builds): whether the game runs one tick a frame -
+a check's game, recorded or replayed, so that what the main loop does
+between frames (a BSP switch, a cinematic's skip, a revert: main.c) comes
+after the same tick in every run, not after however many ticks a frame ran
+(01b's second BSP came a tick apart in a recording and its replay) */
+boolean determinism_check_tick_a_frame(
+	void)
+{
+	return determinism_active();
+}
+
 /* whether a replay is playing a recording now: render.c's render_tuning
 lets the drawing knobs go as far as in a local game only then (a setting
 naming no recording, or one that ran out, is no replay) */
@@ -503,6 +514,12 @@ boolean determinism_check_replaying(
 }
 
 #else
+
+boolean determinism_check_tick_a_frame(
+	void)
+{
+	return FALSE;
+}
 
 long determinism_check_ticks_done(
 	void)
