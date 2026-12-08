@@ -13887,7 +13887,9 @@ H2_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 	}
 
 	/* surfaces and lightmaps: the materials in atlas order */
-	qsort(build->materials, build->ce_material_count, sizeof(*build->materials), material_compare);
+	/* (a BSP with no materials has no array: qsort takes none) */
+	if (build->ce_material_count > 0)
+		qsort(build->materials, build->ce_material_count, sizeof(*build->materials), material_compare);
 	material_first = calloc(material_total + 1, sizeof(long));
 	for (i = 0; i < material_total; i++)
 	{
