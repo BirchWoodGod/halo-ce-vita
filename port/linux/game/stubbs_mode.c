@@ -59,6 +59,16 @@ boolean stubbs_mode_active(
 unsigned long stubbs_mode_tag_cache_base(
 	unsigned long halo_base)
 {
+#if defined(HALO_MAP_LIST) && !defined(HALO_CONSOLE_NO_STUBBS)
+	/* SPIKE (local only): the Shadowrun prototype's maps (maps_s, build
+	02.03.22.0274) are linked 0xA000 above Halo's */
+	{
+		char const *pack = map_pack_menus();
+
+		if (pack && !_stricmp(pack, "s"))
+			return 0x803B0000UL;
+	}
+#endif
 	return stubbs_mode_active() ? STUBBS_XBOX_TAG_CACHE_BASE : halo_base;
 }
 

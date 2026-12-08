@@ -465,6 +465,8 @@ static struct
 	/* the Japanese release's (its executable makes and protects 0x1648000
 	bytes at 0x803A6000; the NTSC and PAL releases', 0x1600000) */
 	{ "01.03.14.0009", 0x1648000 },
+	/* SPIKE: the Shadowrun prototype (based at 0x803B0000; bsps load to 0x81D2D000) */
+	{ "02.03.22.0274", 0x197D000 },
 };
 
 /* the tag cache a build's Xbox maps are linked for (build is a cache file
