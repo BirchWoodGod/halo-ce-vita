@@ -18,8 +18,12 @@ if [ $# = 0 ]; then
   else set -- $(for m in $H2_MAPS; do echo smoke-$m; done) sl menu; fi
 fi
 export ASAN=1 GAME
+# (Halo 2's front end and a system link game run out of the 32-bit address space under ASan with a 64 MB quarantine
+# and 12-frame allocation stacks: smaller for Halo 2)
+Q0=64; M0=12; [ $GAME = h2 ] && { Q0=8; M0=4; }
+SL=${SL_SECS:-300}
 san_env() {   # $1 = run dir
-  echo "ASAN_OPTIONS=detect_leaks=0:halt_on_error=0:log_path=$1/asan:allocator_may_return_null=1:detect_stack_use_after_return=0:quarantine_size_mb=${QMB:-64}:malloc_context_size=${MCS:-12}"
+  echo "ASAN_OPTIONS=detect_leaks=0:halt_on_error=0:log_path=$1/asan:allocator_may_return_null=1:detect_stack_use_after_return=0:quarantine_size_mb=${QMB:-$Q0}:malloc_context_size=${MCS:-$M0}"
   echo "UBSAN_OPTIONS=print_stacktrace=1:report_error_type=1:log_path=$1/ubsan:suppressions=$T/ubsan.supp"
 }
 one() {   # RUN DISP
@@ -53,11 +57,11 @@ one() {   # RUN DISP
     sl)   # two machines on one private network: host through the front end, joiner lists and joins (menu round 2's syslink.sh)
           unshare -rn sh -c 'ip link set lo up; exec sleep 100000' & local H=$!; sleep 1
           local C2=(HALO_RESOLUTION=1280x960 HALO_TEST_FRONT_END=1)
-          NSPID=$H DISP=$d $T/run.sh "" 300 $N-host "${SE[@]}" "${C2[@]}" HALO_NET_ADDRESS=127.0.0.2 HALO_NET_BROADCAST=127.0.0.3 \
+          NSPID=$H DISP=$d $T/run.sh "" $SL $N-host "${SE[@]}" "${C2[@]}" HALO_NET_ADDRESS=127.0.0.2 HALO_NET_BROADCAST=127.0.0.3 \
             'HALO_H2_MENU_PATH=systemlink,create_new_game,slayer,!' HALO_TEST_H2_MENU=start:2 > /dev/null &
           local A=$!; sleep 40
           mkdir -p $V/runs/$N-join; local SJ=($(san_env $V/runs/$N-join))
-          NSPID=$H DISP=$d $T/run.sh "" 260 $N-join "${SJ[@]}" "${C2[@]}" HALO_NET_ADDRESS=127.0.0.3 HALO_NET_BROADCAST=127.0.0.2 \
+          NSPID=$H DISP=$d $T/run.sh "" $((SL - 40)) $N-join "${SJ[@]}" "${C2[@]}" HALO_NET_ADDRESS=127.0.0.3 HALO_NET_BROADCAST=127.0.0.2 \
             "HALO_H2_MENU_PATH=systemlink,wait,wait,wait,wait,wait,wait,wait,wait,wait,wait,game" > /dev/null
           wait $A; kill $H 2>/dev/null ;;
     *) echo "unknown run $r" ;;
