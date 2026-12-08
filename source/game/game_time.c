@@ -617,6 +617,8 @@ void game_time_update(
 				break;
 			}
 			discard_leftover_time = TRUE;
+			/* port: a determinism check's game (debug.determinism) runs a tick a frame: what the scripts ask of the main loop (a BSP switch, a skip, a revert) happens between frames, after however many ticks the frame ran - one tick a frame, the same tick in every run (port/linux/game/determinism_check.c) */
+			HALO2(if (__extension__ ({ boolean determinism_check_tick_a_frame(void); determinism_check_tick_a_frame(); })) connection = 1;)
 
 		calculate_elapsed_ticks:
 			game_time = time_delta_sec + game_time_globals->leftover_dt;
