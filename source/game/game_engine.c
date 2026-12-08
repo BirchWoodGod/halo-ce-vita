@@ -5319,11 +5319,11 @@ void game_engine_vehicle_home_forget(
 #endif
 
 /* port: Halo PC's countdown of a time limit's end. Each local player's
-HUD messages get a line when five minutes, two minutes, one minute and
-thirty seconds are left, then at each whole second from
+HUD messages get a line when twenty, fifteen, ten, five, two and one minutes
+and thirty seconds are left, then at each whole second from
 GAME_ENGINE_TIME_REMAINING_SECONDS down to one, " :05 Remaining": the game's
-time string and multiplayer_game_text's " Remaining" (189) (as Custom
-Edition and MCC show them). Every machine counts from the game time it has,
+time string and multiplayer_game_text's " Remaining" (189), as Custom
+Edition and MCC show them. Every machine counts from the game time it has,
 so the host sends nothing for it. A game joined during the countdown starts
 at the next line due */
 enum
@@ -5335,7 +5335,8 @@ static boolean game_engine_time_remaining_shown_at(
 	long second)
 {
 	return (second >= 1 && second <= GAME_ENGINE_TIME_REMAINING_SECONDS) ||
-		second == 30 || second == 60 || second == 2 * 60 || second == 5 * 60;
+		second == 30 || second == 60 || second == 2 * 60 || second == 5 * 60 ||
+		second == 10 * 60 || second == 15 * 60 || second == 20 * 60;
 }
 
 static long game_engine_time_remaining_second = NONE;
