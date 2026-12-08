@@ -5456,7 +5456,7 @@ static void parts_switch_check(real_point3d const *point)
 		run_event("zone", "structure BSP %ld switched to (from %ld) by the player at %.1f %.1f %.1f", bsp, installed, point->x, point->y, point->z);
 		scenario_switch_structure_bsp(index);
 		h3s.segments++;
-		/* (h3-play: a checkpoint asked 2 s on, when safe - a revert can only go back to one made in this part: a death
+		/* (h3-play: a checkpoint asked 2 s on, at once - a revert can only go back to one made in this part: a death
 		before the mission's next checkpoint lost the game and began its scripts again (010's grunt camp seam).
 		HALO_H3_PART_CHECKPOINT=0: none) */
 		if (!(getenv("HALO_H3_PART_CHECKPOINT") && !atoi(getenv("HALO_H3_PART_CHECKPOINT"))))
@@ -6779,10 +6779,12 @@ void h3_campaign_update(void)
 	devices_update();
 	if (h3s.part_save_at && h3s.clock >= h3s.part_save_at)
 	{
+		/* (at once, not "when safe": in 010 the safe one never came with the grunt camp's Flood/Covenant about, and a fall
+		70 s later still lost the game) */
 		h3s.part_save_at = 0;
-		main_save_map_safe();
+		main_save_map_no_timeout();
 		h3s.checkpoint.asked++;
-		run_event("save", "a checkpoint asked as the player came into structure BSP %ld (when safe)", h3_level_made_bsp());
+		run_event("save", "a checkpoint asked as the player came into structure BSP %ld (at once)", h3_level_made_bsp());
 	}
 	/* (h3-play: a spare squad's actors on its own team - the encounter record's team (encounter_write) did not reach all
 	of them: a brute and a jackal sniper placed in human squads' encounters still fought for the player on 070 and 100.
