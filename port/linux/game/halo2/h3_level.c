@@ -9428,6 +9428,282 @@ H3_ALIGN static void collision_merge_free(struct merged_bsp *m)
 	memset(m, 0, sizeof(*m));
 }
 
+/* ---------- private code: the walkable surfaces an object stands on closed
+
+(round 15) The instanced geometry kept as objects - scenery and machines,
+with their own collision, not merged into the level's BSP: The Pit's base
+doors (shut for good), walls and crates - stand on the level's walkable
+surfaces, and the searches (path.c's, the bots' through ai_nav.c) walked
+through them: the level has a way there, the object fills it. In The Pit
+the bots of both teams pushed at their base's shut doors (x +-15) for good,
+"walking with no path" 215 times in three minutes, and never fought.
+
+So each walkable surface of the level is looked at against each such
+object's collision BSP (placed as its instance: matrix, scale): points of
+it - its middle, and half way from it to each corner - at a biped's knees
+and chest (0.3, 0.9 over it) inside the object's solid. A surface whose
+middle is filled, or more than half of whose points are, is not walkable
+(the bit the searches read). HALO_H3_NAV_OBJECTS=0: not (as before);
+HALO_H3_NAV_LOG=1: each object's closed surfaces in the log; HALO_H3_NAV_DUMP=x,y,r: the
+objects and walkable surfaces about x y, each surface's points filled (tests). */
+
+/* whether a point is in a collision BSP's solid (a node's child none); a BSP
+that cannot be walked: not */
+H3_ALIGN static boolean collision_point_solid(struct collision_bsp const *bsp, float const p[3])
+{
+	unsigned long node = 0;
+	int depth = 0;
+
+	if (!bsp->counts[0] || !bsp->arrays[0] || !bsp->arrays[1])
+		return FALSE;
+	for (;;)
+	{
+		unsigned char const *n, *plane;
+		unsigned long plane_index;
+		float d;
+
+		if (node >= (unsigned long)bsp->counts[0] || depth++ > 256)
+			return FALSE;
+		if (bsp->large)
+		{
+			n = bsp->arrays[0] + 12 * node;
+			plane_index = read32(n) & 0x7FFFFFFFUL;
+		}
+		else
+		{
+			n = bsp->arrays[0] + 8 * node;
+			plane_index = (unsigned short)read16(n);
+		}
+		if (plane_index >= (unsigned long)bsp->counts[1])
+			return FALSE;
+		plane = bsp->arrays[1] + 16 * plane_index;
+		d = readf(plane) * p[0] + readf(plane + 4) * p[1] + readf(plane + 8) * p[2] - readf(plane + 12);
+		if (bsp->large)
+		{
+			node = read32(n + (d >= 0.0f ? 8 : 4));
+			if (node == 0xFFFFFFFFUL)
+				return TRUE;
+			if (node & 0x80000000UL)
+				return FALSE;
+		}
+		else
+		{
+			node = d >= 0.0f ? (n[5] | (n[6] << 8) | ((unsigned long)n[7] << 16)) : (n[2] | (n[3] << 8) | ((unsigned long)n[4] << 16));
+			if (node == 0xFFFFFF)
+				return TRUE;
+			if (node & 0x800000)
+				return FALSE;
+		}
+	}
+}
+
+struct nav_object
+{
+	struct collision_bsp const *bsp;
+	float const *matrix;
+	float low[3], high[3];   /* its world bounds */
+	long instance;
+	long closed;
+};
+
+/* (bsp_write, after pathfinding_write) the level's walkable surfaces the
+instanced objects stand on closed (above) */
+H3_ALIGN static void pathfinding_close_objects(struct build *build, struct region *r, unsigned long root, unsigned long field)
+{
+	long surface_count = (long)read32(region_at(r, field + 12 * 5));
+	long edge_count = (long)read32(region_at(r, field + 12 * 6)), vertex_count = (long)read32(region_at(r, field + 12 * 7));
+	unsigned long surfaces = surface_count ? read32(region_at(r, field + 12 * 5 + 4)) - r->link : 0;
+	unsigned long edges = edge_count ? read32(region_at(r, field + 12 * 6 + 4)) - r->link : 0;
+	unsigned long vertices = vertex_count ? read32(region_at(r, field + 12 * 7 + 4)) - r->link : 0;
+	unsigned long flags;
+	struct nav_object *objects;
+	long object_count = 0, i, o, closed = 0;
+	boolean logging = getenv("HALO_H3_NAV_LOG") && atoi(getenv("HALO_H3_NAV_LOG"));
+
+	if (r->b.failed || !surface_count || !edge_count || !vertex_count || env_float("HALO_H3_NAV_OBJECTS", 1.0f) == 0.0f)
+		return;
+	flags = read32(region_at(r, root + 0x1E4 + 4)) - r->link;
+	if (read32(region_at(r, root + 0x1E4)) != (unsigned long)surface_count)
+		return;
+	objects = calloc((size_t)build->instance_count + 1, sizeof(*objects));
+	if (!objects)
+		return;
+	/* the objects with collision the game places (scenery and machines, not
+	light fixtures - merged, or with none -, not equipment) and their bounds */
+	for (i = 0; i < build->instance_count; i++)
+	{
+		struct instance const *instance = &build->instances[i];
+		struct object_key const *key = instance->key != NONE ? &build->keys[instance->key] : NULL;
+		struct nav_object *n = &objects[object_count];
+		float low[3] = { 1e30f, 1e30f, 1e30f }, high[3] = { -1e30f, -1e30f, -1e30f };
+		unsigned long vertex_size;
+		long v;
+		int c;
+
+		if (!key || !instance->placed || key->slot == NONE || key->outside || key->equipment ||
+			slot_group(key->slot) == 'lifi' || !(n->bsp = key_collision(build, key)) || !n->bsp->counts[7])
+		{
+			continue;
+		}
+		vertex_size = n->bsp->large ? 20 : 16;
+		for (v = 0; v < n->bsp->counts[7]; v++)
+		{
+			for (c = 0; c < 3; c++)
+			{
+				float x = readf(n->bsp->arrays[7] + vertex_size * v + 4 * c);
+
+				low[c] = x < low[c] ? x : low[c];
+				high[c] = x > high[c] ? x : high[c];
+			}
+		}
+		for (c = 0; c < 3; c++)
+			n->low[c] = 1e30f, n->high[c] = -1e30f;
+		for (v = 0; v < 8; v++)
+		{
+			float p[3] = { (v & 1) ? high[0] : low[0], (v & 2) ? high[1] : low[1], (v & 4) ? high[2] : low[2] }, w[3];
+
+			merge_point(instance->matrix, p, w);
+			for (c = 0; c < 3; c++)
+			{
+				n->low[c] = w[c] < n->low[c] ? w[c] : n->low[c];
+				n->high[c] = w[c] > n->high[c] ? w[c] : n->high[c];
+			}
+		}
+		n->matrix = instance->matrix;
+		n->instance = i;
+		object_count++;
+	}
+	if (getenv("HALO_H3_NAV_DUMP"))
+	{
+		float dx = 0.0f, dy = 0.0f, dr = 0.0f;
+
+		sscanf(getenv("HALO_H3_NAV_DUMP"), "%f,%f,%f", &dx, &dy, &dr);
+		for (o = 0; o < object_count; o++)
+			if (objects[o].low[0] < dx + dr && objects[o].high[0] > dx - dr && objects[o].low[1] < dy + dr && objects[o].high[1] > dy - dr)
+				platform_log("h3 level: nav dump: object %ld (definition %d, key %ld) bounds %.2f %.2f %.2f .. %.2f %.2f %.2f, %ld nodes",
+					objects[o].instance, (int)build->instances[objects[o].instance].definition, build->instances[objects[o].instance].key,
+					objects[o].low[0], objects[o].low[1], objects[o].low[2], objects[o].high[0], objects[o].high[1], objects[o].high[2],
+					objects[o].bsp->counts[0]);
+	}
+	for (i = 0; i < surface_count && object_count; i++)
+	{
+		unsigned char const *surface = region_at(r, surfaces + 12 * i);
+		unsigned long first = read32(surface + 4), edge = first;
+		float corners[16][3], middle[3] = { 0.0f, 0.0f, 0.0f }, low[3] = { 1e30f, 1e30f, 1e30f }, high[3] = { -1e30f, -1e30f, -1e30f };
+		int corner_count = 0, c, k;
+
+		if (!(region_at(r, flags)[i] & (1 << 6)))
+			continue;
+		do
+		{
+			unsigned char const *e;
+			int right;
+			unsigned long vertex;
+
+			if (edge >= (unsigned long)edge_count)
+				break;
+			e = region_at(r, edges + 24 * edge);
+			right = read32(e + 20) == (unsigned long)i;
+			vertex = read32(e + 4 * right);
+			if (vertex >= (unsigned long)vertex_count)
+				break;
+			for (c = 0; c < 3; c++)
+				corners[corner_count][c] = readf(region_at(r, vertices + 16 * vertex + 4 * c));
+			corner_count++;
+			edge = read32(e + 8 + 4 * right);
+		} while (edge != first && corner_count < 16);
+		if (corner_count < 3)
+			continue;
+		for (k = 0; k < corner_count; k++)
+		{
+			for (c = 0; c < 3; c++)
+			{
+				middle[c] += corners[k][c] / (float)corner_count;
+				low[c] = corners[k][c] < low[c] ? corners[k][c] : low[c];
+				high[c] = corners[k][c] > high[c] ? corners[k][c] : high[c];
+			}
+		}
+		for (o = 0; o < object_count; o++)
+		{
+			struct nav_object *n = &objects[o];
+			float const *x = n->matrix;
+			float scale = x[12] > 0.0f ? x[12] : 1.0f;
+			int filled = 0, middle_filled = 0, s;
+
+			if (n->low[0] > high[0] || n->high[0] < low[0] || n->low[1] > high[1] || n->high[1] < low[1] ||
+				n->low[2] > high[2] + 1.0f || n->high[2] < low[2] + 0.2f)
+			{
+				continue;
+			}
+			for (s = -1; s < corner_count; s++)
+			{
+				static float const heights[] = { 0.3f, 0.9f };
+				float p[3];
+				unsigned h;
+
+				for (c = 0; c < 3; c++)
+					p[c] = s < 0 ? middle[c] : 0.5f * (middle[c] + corners[s][c]);
+				for (h = 0; h < sizeof(heights) / sizeof(heights[0]); h++)
+				{
+					float d[3], local[3];
+
+					d[0] = p[0] - x[9];
+					d[1] = p[1] - x[10];
+					d[2] = p[2] + heights[h] - x[11];
+					for (c = 0; c < 3; c++)
+						local[c] = (d[0] * x[3 * c] + d[1] * x[3 * c + 1] + d[2] * x[3 * c + 2]) / scale;
+					if (collision_point_solid(n->bsp, local))
+						break;
+				}
+				if (h < sizeof(heights) / sizeof(heights[0]))
+				{
+					if (s < 0)
+						middle_filled = 1;
+					filled++;
+				}
+			}
+			if (getenv("HALO_H3_NAV_DUMP"))
+			{
+				float dx = 0.0f, dy = 0.0f, dr = 0.0f;
+
+				if (sscanf(getenv("HALO_H3_NAV_DUMP"), "%f,%f,%f", &dx, &dy, &dr) == 3 &&
+					(middle[0] - dx) * (middle[0] - dx) + (middle[1] - dy) * (middle[1] - dy) < dr * dr)
+				{
+					char text[400];
+					int used = 0;
+
+					for (k = 0; k < corner_count && used < 360; k++)
+						used += snprintf(text + used, sizeof(text) - (size_t)used, " (%.2f %.2f %.2f)", corners[k][0], corners[k][1], corners[k][2]);
+					platform_log("h3 level: nav dump: surface %ld object %ld: middle %d, %d of %d filled:%s", i, n->instance, middle_filled, filled,
+						corner_count, text);
+				}
+			}
+			if (middle_filled || 2 * filled > corner_count + 1)
+			{
+				region_at(r, flags)[i] = 0;
+				n->closed++;
+				closed++;
+				if (logging)
+					platform_log("h3 level: pathfinding: surface %ld (middle %.1f %.1f %.1f, %d corners) closed by object %ld at %.1f %.1f %.1f",
+						i, middle[0], middle[1], middle[2], corner_count, n->instance, x[9], x[10], x[11]);
+				break;
+			}
+		}
+	}
+	if (logging)
+	{
+		for (o = 0; o < object_count; o++)
+		{
+			if (objects[o].closed)
+				platform_log("h3 level: pathfinding: object %ld (definition %d) at %.1f %.1f %.1f closed %ld surfaces",
+					objects[o].instance, (int)build->instances[objects[o].instance].definition, objects[o].matrix[9],
+					objects[o].matrix[10], objects[o].matrix[11], objects[o].closed);
+		}
+	}
+	platform_log("h3 level: pathfinding: %ld walkable surfaces closed under %ld objects (HALO_H3_NAV_OBJECTS)", closed, object_count);
+	free(objects);
+}
+
 H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct tag_ids const *ids)
 {
 	struct h3_cache *cache = build->cache;
@@ -9526,6 +9802,7 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		return build_fail(build, "its collision BSP is damaged"), FALSE;
 	}
 	pathfinding_write(r, root, field);
+	pathfinding_close_objects(build, r, root, field);
 	{
 		long node_count = have_merged ? merged.bsp.counts[0] : build->collision.counts[0];
 
