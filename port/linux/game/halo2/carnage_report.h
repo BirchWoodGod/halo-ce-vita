@@ -75,6 +75,9 @@ struct carnage_report_row
 	boolean h2_known;
 	struct h2_medal_record h2;
 	long h2_medal_total;
+	/* (menu round 3, Halo 2's HIT STATS page) the shots fired and those that hit */
+	long shots_fired;
+	long shots_hit;
 };
 
 struct carnage_report

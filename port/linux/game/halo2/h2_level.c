@@ -26429,10 +26429,14 @@ H2_ALIGN static boolean level_make(
 					palette_count = 0;
 				if (palette_count > 256)
 					palette_count = 256;
+				/* (menu round 3: the main menu's bipeds - made for its APPEARANCE
+				screen's model alone - are never placed in its scene) */
+				boolean main_menu_scene = strstr(h2_cache_scenario_path(build->cache), "\\ui\\mainmenu\\") != NULL;
+
 				for (n = 0; n < palette_count; n++)
 				{
 					long tag = h2_cache_reference(build->cache, h2_palette + 0x28 * n);
-					short kind = tag != NONE ? h2_ai_biped_for_unit_name(h2_cache_tag_name(build->cache, tag)) : NONE;
+					short kind = tag != NONE && !main_menu_scene ? h2_ai_biped_for_unit_name(h2_cache_tag_name(build->cache, tag)) : NONE;
 					long made = kind != NONE ? h2_bipeds_biped_tag_planned(bipeds, kind, biped_first) : NONE;
 					long k;
 
@@ -26459,7 +26463,7 @@ H2_ALIGN static boolean level_make(
 				for (n = 0; n < vehicle_palette_count; n++)
 				{
 					long tag = h2_cache_reference(build->cache, h2_vehicle_palette + 0x28 * n);
-					short kind = tag != NONE ? h2_bipeds_for_unit_name(h2_cache_tag_name(build->cache, tag)) : NONE;
+					short kind = tag != NONE && !main_menu_scene ? h2_bipeds_for_unit_name(h2_cache_tag_name(build->cache, tag)) : NONE;
 					long made = kind != NONE ? h2_bipeds_biped_tag_planned(bipeds, kind, biped_first) : NONE;
 					long k;
 

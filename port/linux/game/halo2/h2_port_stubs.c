@@ -359,14 +359,9 @@ int h2_menu_offline_join(char const *id, char const *password)
 }
 
 /* (Ark's carnage_report.c: its postgame statistics, which this engine
-keeps otherwise; Halo 2's own report reads none yet - PLAN-next) */
+keeps otherwise; Halo 2's own report reads them itself, h2_menu.c
+carnage_report_read - menu round 3) */
 #include "carnage_report.h"
-boolean carnage_report_read(struct carnage_report *report)
-{
-	(void)report;
-	return FALSE;
-}
-
 void carnage_report_log(struct carnage_report const *report, char const *why)
 {
 	(void)report;

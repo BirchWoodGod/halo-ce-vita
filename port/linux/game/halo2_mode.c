@@ -240,7 +240,17 @@ boolean halo2_mode_direct_header(
 
 	if (!halo2_mode_active() || !(name = halo2_mode_file_name(map_name, file, sizeof(file))))
 		return FALSE;
-	return halo3_mode_active() ? h3_level_direct_header(name, header) : h2_level_direct_header(name, header);
+	if (halo3_mode_active())
+		return h3_level_direct_header(name, header);
+	if (!h2_level_direct_header(name, header))
+		return FALSE;
+	/* (its load begins: Halo 2's loading screen up for it, h2_loading.c) */
+	{
+		void h2_loading_level_begin(char const *name);
+
+		h2_loading_level_begin(name);
+	}
+	return TRUE;
 #else
 	(void)map_name;
 	(void)header;
@@ -353,9 +363,15 @@ void halo2_mode_level_loaded(
 	char const *name;
 
 	/* (a map loaded: the mode's per-map answers asked again - consecutive
-	maps' scenarios can have the same tag index) */
+	maps' scenarios can have the same tag index; Halo 2's loading screen, if
+	it was up for the load, taken down) */
 	if (halo2_mode_active())
+	{
+		void game_loading_screen_end(void);
+
 		halo2_mode_map_loaded();
+		game_loading_screen_end();
+	}
 	/* (a Halo 3 level's sounds and pixels are its make's: h3_level.c) */
 	if (halo3_mode_active() || !(name = halo2_mode_file_name(map_name, file, sizeof(file))) ||
 		!halo2_mode_map_installed(name))

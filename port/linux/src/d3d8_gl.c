@@ -8967,6 +8967,78 @@ __attribute__((constructor)) static void halo2_bloom_install(void)
 	halo_bloom_pass = bloom_pass;
 }
 
+/* (port) Halo 2 mode, menu round 3: the Xbox's menus' blur - the screen a
+popup or a dialog is over, blurred under it (port/linux/game/halo2/h2_menu.c
+asks it once that screen is drawn). The frame so far at 480 lines (the four
+corner taps' mean), halved twice, blurred `passes` times with the bloom's
+widening taps, stretched back over the whole frame in its place */
+static void menu_blur_pass(float passes)
+{
+	struct render_target_entry *back_buffer;
+	GLuint *targets = bloom_pass_state.targets;
+	GLsizei frame_width, frame_height, width, height, small_width, small_height, half_width, half_height;
+	int source, destination, pass;
+	float step = 1.0f;
+
+	if (!device.gl_ready || !device.render_target || device.render_target->Data != device.back_buffer.Data)
+		return;
+	back_buffer = render_target_get(&device.back_buffer);
+	if (!back_buffer)
+		return;
+	frame_width = (GLsizei)back_buffer->target.gl_width;
+	frame_height = (GLsizei)back_buffer->target.gl_height;
+	if (frame_width <= 0 || frame_height <= 0)
+		return;
+	height = BLOOM_HEIGHT;
+	width = ((GLsizei)((float)BLOOM_HEIGHT * (float)frame_width / (float)frame_height + 0.5f) + 3) & ~3;
+	if (!bloom_pass_ready(width, height))
+		return;
+	half_width = width >> 1, half_height = height >> 1;
+	small_width = width >> 2, small_height = height >> 2;
+	glBindVertexArray(bloom_pass_state.vertex_array);
+	glDisable(GL_SCISSOR_TEST);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_STENCIL_TEST);
+	glDisable(GL_CULL_FACE);
+	glDisable(GL_BLEND);
+	glDepthMask(GL_FALSE);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	bloom_draw(BLOOM_BLUR_PROGRAM, framebuffer_get(targets[BLOOM_DOWNSAMPLED], 0), width, height, back_buffer->target.texture,
+		0.5f / (float)width, 0.5f / (float)height, 0.25f);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED], 0));
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED2], 0));
+	glBlitFramebuffer(0, 0, width, height, 0, 0, half_width, half_height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED2], 0));
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(targets[BLOOM_PRIMARY], 0));
+	glBlitFramebuffer(0, 0, half_width, half_height, 0, 0, small_width, small_height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+	source = BLOOM_PRIMARY, destination = BLOOM_SECONDARY;
+	for (pass = 0; (float)pass < passes; pass++)
+	{
+		int swap = source;
+
+		bloom_draw(BLOOM_BLUR_PROGRAM, framebuffer_get(targets[destination], 0), small_width, small_height,
+			targets[source], 0.5f * step / (float)small_width, 0.5f * step / (float)small_height, 0.25f);
+		source = destination, destination = swap;
+		step *= 1.25f;
+	}
+	/* (in the frame's place: its colour replaced, its alpha kept) */
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
+	bloom_draw(BLOOM_COMPOSITE_PROGRAM, framebuffer_get(back_buffer->target.texture, 0), frame_width, frame_height,
+		targets[source], 0.0f, 0.0f, 0.5f);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	glDepthMask(GL_TRUE);
+	glBindVertexArray(device.vertex_array);
+	glBindSampler(0, 0);
+	xgpu_gl_state_invalidate();
+}
+
+extern void (*halo_menu_blur_pass)(float passes);
+
+__attribute__((constructor)) static void halo2_menu_blur_install(void)
+{
+	halo_menu_blur_pass = menu_blur_pass;
+}
+
 /* ---------- (port, Halo 3 mode: Project Ark's d3d8_gl.c, h3/light-1) */
 /* (h3/light-1) a Halo 3 level's frame pass (port/linux/game/h3_frame.c: the
 rule and where it was read). The frame's target is a float one while the

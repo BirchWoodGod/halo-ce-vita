@@ -31,7 +31,7 @@ enum
 	/* the menu part's version (h2_level.h): 19 the pause menu with all of
 	Halo 2's fonts (was the builder's 275); a stale menu file is made again
 	alone when its level loads */
-	H2_MENU_FILE_VERSION = 22,   /* (20: the lobby's text places, h2_menu_file_screen lobby; 21: units; 22: menu round 2's screens) */
+	H2_MENU_FILE_VERSION = 23,   /* (20: the lobby's text places, h2_menu_file_screen lobby; 21: units; 22: menu round 2's screens; 23: the report's panes and their skins) */
 	H2_MENU_MAXIMUM_BITMAPS = 1024,
 	H2_MENU_MAXIMUM_TEXTS = 640,
 	H2_MENU_MAXIMUM_ITEMS = 64,   /* (64: CHOOSE PLAYER EMBLEM's) */
@@ -55,7 +55,7 @@ enum
 	H2_MENU_LOBBY_PLAYER_COUNT = H2_MENU_LOBBY_OPTION + 6,   /* ("player_count2") */
 	H2_MENU_LOBBY_TEXTS,
 	H2_MENU_MOTION_KEYFRAMES = 6,
-	H2_MENU_MAXIMUM_SKINS = 16,
+	H2_MENU_MAXIMUM_SKINS = 32,   /* (32: menu round 3, the postgame report's pages' lists) */
 	/* (the glyphs kept: characters 32..127, then the button icons U+E100..
 	U+E103 - A, B, X, Y - as the bytes 0x80..0x83) */
 	H2_MENU_FIRST_GLYPH = 32,
@@ -69,6 +69,7 @@ enum
 	H2_MENU_DESCRIPTION = 256,
 	/* the virtual keyboard's keys (the Xbox's: 49) */
 	H2_MENU_MAXIMUM_KEYS = 64,
+	H2_MENU_MAXIMUM_PANE_SKINS = 16,
 
 	/* the screens */
 	H2_MENU_SCREEN_MAIN = 0,
@@ -286,6 +287,9 @@ struct h2_menu_file_screen
 	Vista's) moved, h2_menu.c keeping MCC's own where none is set) */
 	unsigned short lobby_set, lobby_unused;   /* (bit n: lobby_text[n] set) */
 	short lobby_text[H2_MENU_LOBBY_TEXTS][4];
+	/* (menu round 3, a screen of many panes whose lists differ - the
+	postgame report's pages -: each pane's list skin, the file's; NONE none) */
+	short pane_skin[H2_MENU_MAXIMUM_PANE_SKINS];
 };
 
 /* a key of the virtual keyboard: its button widget's bounds (Halo 2's

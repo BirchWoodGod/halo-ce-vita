@@ -1795,11 +1795,13 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 	screen->panes = 0;
 	if (h2_map_source_layout(cache)->menu_units >= 2 && pane_count > 1 && (index == H2_MENU_SCREEN_SETTINGS ||
 		index == H2_MENU_SCREEN_PLAYER || index == H2_MENU_SCREEN_THUMBSTICKS || index == H2_MENU_SCREEN_BUTTONS ||
-		index == H2_MENU_SCREEN_DIFFICULTY))
+		index == H2_MENU_SCREEN_DIFFICULTY || index == H2_MENU_SCREEN_PCR))
 	{
 		long pane;
 
 		screen->panes = (short)MIN(pane_count, H2_MENU_MAXIMUM_ITEMS);
+		if (index == H2_MENU_SCREEN_PCR)
+			screen->panes = (short)MIN(screen->panes, H2_MENU_MAXIMUM_PANE_SKINS);
 		h2m_pane_literal = TRUE;
 		for (pane = 0; pane < screen->panes; pane++)
 		{
@@ -1814,6 +1816,19 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 				menu->bitmaps[k].unused = (short)(pane + 1);
 			for (k = first_text; k < menu->text_count; k++)
 				menu->texts[k].pane = (short)(pane + 1);
+			/* (menu round 3, the postgame report: each page's own list - its
+			rows' bar and columns, its skin -, the first's the screen's) */
+			if (index == H2_MENU_SCREEN_PCR)
+			{
+				screen->pane_skin[pane] = NONE;
+				if (h2_cache_block(cache, at + H2M_PANE_LISTS, H2M_LIST_SIZE, &count, &blocks) && count > 0 &&
+					(p = h2_cache_at(cache, blocks, H2M_LIST_SIZE)) != NULL)
+				{
+					screen->pane_skin[pane] = (short)h2m_skin(build, menu, fonts, read16(p + 4));
+				}
+				platform_log("h2 menu: %s: pane %ld: skin %d, %ld bitmaps, %ld texts", screen->name, pane, screen->pane_skin[pane],
+					menu->bitmap_count - first_bitmap, menu->text_count - first_text);
+			}
 		}
 		h2m_pane_literal = FALSE;
 		platform_log("h2 menu: %s: %d panes kept, one a focused item", screen->name, screen->panes);
@@ -1971,7 +1986,7 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 		}
 		/* (a screen of many panes: no more panes than items - the layouts'
 		second four are another controller's) */
-		if (screen->panes > screen->item_count)
+		if (screen->panes > screen->item_count && index != H2_MENU_SCREEN_PCR)
 			screen->panes = (short)screen->item_count;
 	}
 	/* (HALO_H2_MENU_STRINGS: a screen's string list's names, its items' ids to be) */
@@ -2201,7 +2216,13 @@ H2_ALIGN static void h2_menu_make_into(struct build *build, struct h2_menu_file 
 	h2m_screen(build, menu, have_fonts ? fonts : NULL, H2_MENU_SCREEN_BROWSER);
 	h2m_screen(build, menu, have_fonts ? fonts : NULL, H2_MENU_SCREEN_START);
 	for (k = H2_MENU_SCREEN_VIBRATION; k < H2_MENU_SCREENS; k++)
+	{
+		/* (menu round 3: the postgame report's images kept with the lobby's
+		art - it is drawn over a game's end, as the lobby is) */
+		h2m.keep = k == H2_MENU_SCREEN_PCR;
 		h2m_screen(build, menu, have_fonts ? fonts : NULL, (short)k);
+		h2m.keep = FALSE;
+	}
 	/* (its music: the main menu's looping sound) */
 	for (k = 0; k < h2_cache_tag_count(cache); k++)
 	{

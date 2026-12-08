@@ -48,6 +48,7 @@ Vita's shaders.pak lacks.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 /* (this file's pixels are the C library's, as h2_map_picture.c's are) */
 #undef malloc
@@ -101,6 +102,8 @@ static struct h2l_screen
 	/* the progress last given (the reveal goes on from it) */
 	real given;
 	boolean looping;
+	/* the Xbox's maps: its look (a wider, bluer beam over a bluer plate) */
+	boolean xbox_look;
 	/* tests */
 	real shot_progress;
 	unsigned long shot_since;
@@ -184,6 +187,8 @@ static unsigned long h2l_read16(unsigned char const *p)
 	return (unsigned long)p[0] | ((unsigned long)p[1] << 8);
 }
 
+static unsigned char *h2l_reduce(unsigned char *full, long w, long h, long reduce);
+
 static void h2l_565(unsigned long c, unsigned char *out)
 {
 	/* (B, G, R) */
@@ -196,7 +201,7 @@ static void h2l_565(unsigned long c, unsigned char *out)
 smaller a side (box filtered): the caller frees */
 static unsigned char *h2l_dxt(unsigned char const *data, unsigned long size, long w, long h, int kind, long reduce)
 {
-	long block = kind == 1 ? 8 : 16, bx, by, x, y, c, ow = w / reduce, oh = h / reduce;
+	long block = kind == 1 ? 8 : 16, bx, by, c;
 	unsigned char *full, *out;
 
 	if (w < 4 || h < 4 || (w & 3) || (h & 3) || size < (unsigned long)((w / 4) * (h / 4) * block))
@@ -244,14 +249,24 @@ static unsigned char *h2l_dxt(unsigned char const *data, unsigned long size, lon
 			}
 		}
 	}
+	out = h2l_reduce(full, w, h, reduce);
+	if (out != full)
+		free(full);
+	return out;
+}
+
+/* B G R A pixels (w x h) `reduce` times smaller a side, box filtered: the
+same pixels when reduce is 1, else a new block (NULL if none) */
+static unsigned char *h2l_reduce(unsigned char *full, long w, long h, long reduce)
+{
+	long x, y, c, ow = w / reduce, oh = h / reduce;
+	unsigned char *out;
+
 	if (reduce <= 1)
 		return full;
 	out = malloc((size_t)(ow * oh * 4));
 	if (!out)
-	{
-		free(full);
 		return NULL;
-	}
 	for (y = 0; y < oh; y++)
 	{
 		for (x = 0; x < ow; x++)
@@ -267,7 +282,6 @@ static unsigned char *h2l_dxt(unsigned char const *data, unsigned long size, lon
 			}
 		}
 	}
-	free(full);
 	return out;
 }
 
@@ -281,8 +295,25 @@ static unsigned char *h2l_image(struct h2_cache *cache, char const *name, long i
 	unsigned char const *header;
 	unsigned char *pixels, *decoded;
 
-	if (tag == NONE || !h2_map_source_supports(cache, _h2_map_subsystem_loading) || !h2_cache_tag_get(cache, tag, &t) ||
-		!h2_cache_block(cache, t.address + 0x44, 0xA8, &count, &images) || image >= count ||
+	if (tag == NONE || !h2_map_source_supports(cache, _h2_map_subsystem_loading) || !h2_cache_tag_get(cache, tag, &t))
+		return NULL;
+	/* (the Xbox's: its bitmap data elements and texels through the map
+	source - DXT or 32-bit, swizzled or not -, decoded, then reduced) */
+	if (h2_map_source_kind(cache) == _h2_map_source_xbox)
+	{
+		struct h2_map_bitmap_image bitmap;
+		unsigned char *bgra;
+
+		if (!h2_map_source_bitmap_image(cache, t.address, image, &bitmap) || !(bgra = h2_map_source_bitmap_bgra(cache, &bitmap)))
+			return NULL;
+		*w = (long)bitmap.width;
+		*h = (long)bitmap.height;
+		decoded = h2l_reduce(bgra, *w, *h, reduce);
+		if (decoded != bgra)
+			free(bgra);
+		return decoded;
+	}
+	if (!h2_cache_block(cache, t.address + 0x44, 0xA8, &count, &images) || image >= count ||
 		!(header = h2_cache_at(cache, images + 0xA8 * (unsigned long)image, 0xA8)))
 	{
 		return NULL;
@@ -444,6 +475,7 @@ static boolean h2l_art(void)
 		platform_log("h2 loading: mainmenu.map: %s", why);
 		return FALSE;
 	}
+	h2l.xbox_look = h2_map_source_kind(menu) == _h2_map_source_xbox;
 	if (!(pixels = h2l_image(menu, "globals\\loading_screen\\loading_screen", 0, H2L_PLATE_REDUCE, &w, &h)))
 		goto done;
 	h2l.plate_w = w / H2L_PLATE_REDUCE;
@@ -552,7 +584,11 @@ void h2_loading_draw(real progress)
 	unsigned long now = system_milliseconds(), since = now - h2l.started;
 	real vx0 = (real)render.camera.viewport_bounds.x0, vx1 = (real)render.camera.viewport_bounds.x1;
 	real vy0 = (real)render.camera.viewport_bounds.y0, vy1 = (real)render.camera.viewport_bounds.y1;
-	real w = vx1 - vx0, h = vy1 - vy0, cx = 0.5f * (vx0 + vx1), cy = 0.5f * (vy0 + vy1);
+	real w = vx1 - vx0, cx = 0.5f * (vx0 + vx1), cy = 0.5f * (vy0 + vy1);
+	/* (the pieces' scale: the height of a 16:9 view this wide at most - a
+	4:3 screen, the Xbox's, has them as wide a share of it as a 16:9 one, as
+	the Xbox's captures show the logo: 72% of the width) */
+	real h = MIN(vy1 - vy0, w * 9.0f / 16.0f);
 	real s, intro, fade = 1.0f, env, beam_x, dt = (real)(now - h2l.last) / 1000.0f;
 	char const *shots = getenv("HALO_H2_LOADING_SHOTS");
 	boolean test = shots && shots[0];
@@ -605,7 +641,7 @@ void h2_loading_draw(real progress)
 	intro = since >= H2L_INTRO_MS ? 1.0f : (real)since / (real)H2L_INTRO_MS;
 	/* (the Vista footage's brightness, measured: a bell peaking at 0.55 of the sweep, 0.18 wide) */
 	env = 0.14f + 0.86f * (real)exp(-((s - 0.55f) / 0.18f) * ((s - 0.55f) / 0.18f));
-	beam_x = vx0 + w * (H2L_BEAM_LEFT + (H2L_BEAM_RIGHT - H2L_BEAM_LEFT) * s);
+	beam_x = cx + h * (16.0f / 9.0f) * (H2L_BEAM_LEFT - 0.5f + (H2L_BEAM_RIGHT - H2L_BEAM_LEFT) * s);
 
 	h2l_rect(h2l.white, vx0, vy0, vx1, vy1, h2l_color(1.0f, 0.0f, 0.0f, 0.0f), H2L_BLEND_ALPHA);
 	{
@@ -616,7 +652,12 @@ void h2_loading_draw(real progress)
 		real rs = h * 0.74f;
 		long k;
 
-		h2l_lit_rect(h2l.plate, px, py, px + pw, py + ph, beam_x, reach, env * fade * 4.6f, 0.26f, 0.36f, 1.0f);
+		/* (the Xbox's plate bluer and lit further about the beam: the xemu
+		and console captures, refs-web/menu loading-screen-*) */
+		if (h2l.xbox_look)
+			h2l_lit_rect(h2l.plate, px, py, px + pw, py + ph, beam_x, reach * 1.5f, env * fade * 6.0f, 0.16f, 0.16f, 1.0f);
+		else
+			h2l_lit_rect(h2l.plate, px, py, px + pw, py + ph, beam_x, reach, env * fade * 4.6f, 0.26f, 0.36f, 1.0f);
 		/* the rings about the logo's centre */
 		for (k = 0; k < 2; k++)
 			h2l_lit_rect(h2l.rings[k], cx - 0.5f * rs, cy - 0.5f * rs, cx + 0.5f * rs, cy + 0.5f * rs, beam_x, reach * 0.9f,
@@ -627,6 +668,14 @@ void h2_loading_draw(real progress)
 			pixel32 c = h2l_color(a, 0.82f * a, 0.86f * a, a);
 
 			h2l_rect(h2l.beam, beam_x - 0.5f * bw, vy0, beam_x + 0.5f * bw, vy1, c, H2L_BLEND_ADD);
+			/* (the Xbox's: a deep blue glow three times as wide about the white core) */
+			if (h2l.xbox_look)
+			{
+				real gw = 3.2f * bw;
+
+				h2l_rect(h2l.beam, beam_x - 0.5f * gw, vy0, beam_x + 0.5f * gw, vy1, h2l_color(a, 0.22f * a, 0.16f * a, 0.95f * a),
+					H2L_BLEND_ADD);
+			}
 		}
 	}
 	{
@@ -670,6 +719,110 @@ void h2_loading_end(void)
 	vita_texture_settling_set(0);
 	h2l_let_go();
 	platform_log("h2 loading: up %lu ms, art let go", system_milliseconds() - h2l.started);
+}
+
+/* ---------- the engine's side of the load (Project Ark's game.c had these;
+this engine's game.c draws Halo CE's loading screen, so a Halo 2 level's are
+here: halo2_mode.c begins the screen when a Halo 2 level's load begins - its
+header in the cache's slot - and ends it when the level is loaded;
+render_frame_pregame draws it in Halo CE's place, h2_loading_pregame_draw) */
+
+void main_pregame_render(void);
+void main_present_frame(void);
+boolean game_map_loading_in_progress(real *progress);
+real h2_load_progress(void);
+void h2_load_progress_end(void);
+
+static struct
+{
+	unsigned long last_frame, began;
+	real progress;
+} h2e;
+
+/* the progress shown: the load's steps' (h2_level.c), or a curve toward 90%
+over the time up when they give none */
+static real h2e_progress(void)
+{
+	real progress = h2_load_progress();
+
+	if (progress < 0.0f)
+		progress = 0.9f - 0.8f * (real)exp(-(real)(system_milliseconds() - h2e.began) / 4000.0f);
+	if (progress < h2e.progress)
+		progress = h2e.progress;
+	return progress;
+}
+
+boolean game_loading_screen_h2_begin(char const *map_name)
+{
+	if (h2c.active)
+		return TRUE;
+	h2_loading_prepare(map_name);
+	if (!h2_loading_begin())
+		return FALSE;
+	h2e.began = system_milliseconds();
+	h2e.last_frame = 0;
+	h2e.progress = 0.0f;
+	return TRUE;
+}
+
+/* (halo2_mode.c) a Halo 2 level's load begun: its screen up, its steps
+counted (not the main menu's level, which the menus come up over) */
+void h2_loading_level_begin(char const *name)
+{
+	if (!name || !name[0] || !strcasecmp(name, "mainmenu") || !strcasecmp(name, "shared") ||
+		!strcasecmp(name, "single_player_shared"))
+	{
+		return;
+	}
+	if (game_loading_screen_h2_begin(name))
+	{
+		h2_load_step(NULL);
+		platform_log("h2 loading: %s: the screen up for its load", name);
+	}
+}
+
+/* a frame of the screen at this progress, drawn and shown now */
+void game_loading_screen_frame(real progress)
+{
+	if (!h2c.active)
+		return;
+	if (progress > h2e.progress)
+		h2e.progress = progress;
+	h2e.last_frame = system_milliseconds();
+	main_pregame_render();
+	main_present_frame();
+}
+
+/* (the load's draw points, the make's wait) a frame if one is due: 30 a second */
+void game_loading_screen_h2_wait(void)
+{
+	if (!h2c.active || system_milliseconds() - h2e.last_frame < 33)
+		return;
+	game_loading_screen_frame(h2e_progress());
+}
+
+/* (render_frame_pregame, in Halo CE's loading screen's place) TRUE when
+Halo 2's is up and drawn */
+boolean h2_loading_pregame_draw(void)
+{
+	real progress = h2e_progress(), held;
+
+	if (!h2c.active)
+		return FALSE;
+	/* (held up for display.loading_screen's seconds, game.c: the hold's
+	time moves the sweep too) */
+	if (game_map_loading_in_progress(&held) && held > progress && held < 1.0f)
+		progress = held;
+	h2_loading_draw(progress);
+	return TRUE;
+}
+
+void game_loading_screen_end(void)
+{
+	if (!h2c.active)
+		return;
+	h2_load_progress_end();
+	h2_loading_end();
 }
 
 /* ---------- the reveal

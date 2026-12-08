@@ -4689,6 +4689,7 @@ void game_engine_post_rasterize(
 			break;
 		case game_engine_mode_postgame_rasterize_delay:
 		case game_engine_mode_postgame_rasterize:
+			HALO2(boolean h2_menu_postgame_wanted(void); if (!h2_menu_postgame_wanted()))
 			game_engine_post_rasterize_post_game();
 			break;
 		default:
@@ -4727,6 +4728,7 @@ void game_engine_nonplayer_post_rasterize(
 				rectangle2d window_bounds;
 				long local_player_index;
 
+				HALO2(int h2_menu_postgame_draw(void); if (!h2_menu_postgame_draw()))
 				game_engine_post_rasterize_post_game();
 				window_bounds.x0 = 0;
 				window_bounds.x1 = 640;
@@ -5700,6 +5702,9 @@ void game_engine_update_non_deterministic(
 			if (game_engine_globals.postgame_progress > 1.0f)
 				game_engine_globals.postgame_progress = 1.0f;
 
+			/* port: Halo 2's own report's choice when it is up (h2_menu.c:
+			1 the host's lobby, 2 leave), not the buttons */
+			HALO2({ boolean h2_menu_postgame_up(void); int h2_menu_postgame_take(void); if (h2_menu_postgame_up()) { int h2_action = h2_menu_postgame_take(); if (h2_action == 1 && global_network_game_server_get()) network_game_server_reset_to_pregame(global_network_game_server_get()); else if (h2_action == 2) network_game_abort(); postgame_prompt.pressed_button = NONE; break; } })
 			/* port: or a click or tap on the prompt's part
 			(postgame_prompt) */
 			if (test_any_gamepad_button(0) || test_any_gamepad_button(12) ||

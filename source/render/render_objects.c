@@ -1359,3 +1359,49 @@ static void process_rendered_objects(
 
 	return;
 }
+
+#ifdef HALO_HALO2
+/* port (Halo 2 mode, menu round 3): one object drawn alone, through its own
+camera, over the frame drawn so far - nothing cleared but the depth - for
+Halo 2's APPEARANCE screen's turning player model (port/linux/game/halo2/
+h2_menu.c h2_menu_model_render). A window of its own: the camera's
+viewport and frustum, the object's own lighting */
+#include <xtl.h>
+#include "rasterizer/xbox/rasterizer_xbox.h"
+
+void render_object_alone(
+	long object_index,
+	struct render_camera const *camera)
+{
+	struct rasterizer_window_begin_parameters parameters;
+	struct render_camera saved_camera = render.camera;
+	struct render_frustum saved_frustum = render.frustum;
+	real_rectangle2d frustum_bounds;
+	struct render_frustum frustum;
+	struct object_render_data data;
+
+	if (object_index == NONE || !object_try_and_get(object_index))
+		return;
+	render_camera_build_frustum_bounds(camera, &frustum_bounds);
+	render_camera_build_frustum(camera, &frustum_bounds, &frustum, TRUE);
+	memset(&parameters, 0, sizeof(parameters));
+	parameters.camera = *camera;
+	parameters.frustum = frustum;
+	parameters.rasterizer_target = 0;   /* (the primary target) */
+	parameters.window_index = render.window_index;
+	parameters.suppress_clear = TRUE;
+	render.camera = *camera;
+	render.frustum = frustum;
+	rasterizer_window_begin(&parameters);
+	IDirect3DDevice8_Clear(global_d3d_device, 0, NULL, D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0, 1.0f, 0);
+	rasterizer_models_begin(TRUE);
+	memset(&data, 0, sizeof(data));
+	data.shadow = FALSE;
+	data.object_index = object_index;
+	render_object(&data);
+	rasterizer_models_end();
+	rasterizer_window_end();
+	render.camera = saved_camera;
+	render.frustum = saved_frustum;
+}
+#endif

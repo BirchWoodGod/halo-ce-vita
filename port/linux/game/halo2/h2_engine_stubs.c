@@ -96,11 +96,6 @@ void halo_d3d_buffer_in_place(const void *buffer, int in_place)
 	(void)in_place;
 }
 
-/* (source/game/game.c) */
-void game_loading_screen_h2_wait(void)
-{
-}
-
 /* (source/ai/ai.c) */
 boolean ai_globals_dialogue_triggers_are_enabled(void)
 {
@@ -173,12 +168,6 @@ void object_region_permutation_set(long object_index, short region_index, byte p
 
 /* (source/objects/objects.c) */
 unsigned long object_node_compute_census[2];
-
-/* (source/game/game.c) */
-void game_loading_screen_frame(real progress)
-{
-	(void)progress;
-}
 
 /* (port/linux/game/dual_wield.c) */
 long dual_wield_left_weapon(long unit_index)
@@ -903,18 +892,6 @@ short game_looping_sound_state(long looping_sound_index)
 real game_loading_screen_h2_origin(void)
 {
 	return 0.0f;
-}
-
-/* (source/game/game.c) */
-boolean game_loading_screen_h2_begin(char const *map_name)
-{
-	(void)map_name;
-	return 0;
-}
-
-/* (source/game/game.c) */
-void game_loading_screen_end(void)
-{
 }
 
 /* (source/game/game_engine.c) */

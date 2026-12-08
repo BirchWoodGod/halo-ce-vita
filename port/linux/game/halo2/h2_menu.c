@@ -2543,6 +2543,10 @@ static void h2_menu_lobby_contents(struct h2_menu_frame const *bars, struct h2_m
 
 static char const *h2_menu_browser_column(long item, long column);
 
+/* (menu round 3: the postgame report's button key - its words the game's
+state's: the host's DONE, a joiner's LEAVE PARTY) */
+static char const *h2_menu_buttons_shown;
+
 static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, unsigned long now, real seconds)
 {
 	/* (a game shell screen whose top would reach into the frame's top bar
@@ -2637,6 +2641,10 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 		real kept = h2_menu_fade;
 
 		if (t->owner != index)
+			continue;
+		/* (the postgame report's: its page's title and columns drawn by the
+		report, h2_pcr_draw_xbox) */
+		if (index == H2_MENU_SCREEN_PCR)
 			continue;
 		if (t->pane > 0 && t->pane - 1 != h2_menu_pane(index))
 			continue;
@@ -2917,8 +2925,11 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 		}
 	}
 	/* (its button key - "A SELECT B BACK" - in the frame's bottom bar, at
-	the right: the list's skin's font) */
-	if (screen->buttons[0] && skin && !h2_menu_motion_out && (H2_MENU_SHELL_SCREEN(index) || index == H2_MENU_SCREEN_CAMPAIGN_OPTIONS ||
+	the right: the list's skin's font; the postgame report's its own words,
+	h2_menu_buttons_shown) */
+	char const *button_words = index == H2_MENU_SCREEN_PCR && h2_menu_buttons_shown ? h2_menu_buttons_shown : screen->buttons;
+
+	if (button_words[0] && skin && !h2_menu_motion_out && (H2_MENU_SHELL_SCREEN(index) || index == H2_MENU_SCREEN_CAMPAIGN_OPTIONS ||
 		(h2_menu_xbox() && (index == H2_MENU_SCREEN_SP_PAUSE || index == H2_MENU_SCREEN_MP_PAUSE))))
 	{
 		for (k = 0; k < f->text_count; k++)
@@ -2940,7 +2951,7 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 				if (index == H2_MENU_SCREEN_CAMPAIGN_OPTIONS)
 				{
 					buttons.bounds[0] = -150, buttons.bounds[2] = -190, buttons.bounds[1] = -300, buttons.bounds[3] = 440;
-					h2_menu_draw_text(frame, &buttons, screen->buttons, 0.0f, 0.0f, 1.0f);
+					h2_menu_draw_text(frame, &buttons, button_words, 0.0f, 0.0f, 1.0f);
 				}
 				/* (menu round 2, the Xbox's pause: inside its dialog, at its
 				bottom right - the retail game's capture: its right end 555
@@ -2951,23 +2962,23 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 					/* (the multiplayer GAME MENU's dialog is the narrower) */
 					if (index == H2_MENU_SCREEN_MP_PAUSE)
 						buttons.bounds[3] = 250;
-					h2_menu_draw_text(frame, &buttons, screen->buttons, 0.0f, 0.0f, 1.0f);
+					h2_menu_draw_text(frame, &buttons, button_words, 0.0f, 0.0f, 1.0f);
 				}
 				/* (a full-screen dialog's: inside its frame, at its bottom right) */
 				else if (H2_MENU_DIALOG_SCREEN(index))
 				{
 					buttons.bounds[0] = -345, buttons.bounds[2] = -385, buttons.bounds[1] = -400, buttons.bounds[3] = 500;
-					h2_menu_draw_text(frame, &buttons, screen->buttons, 0.0f, 0.0f, 1.0f);
+					h2_menu_draw_text(frame, &buttons, button_words, 0.0f, 0.0f, 1.0f);
 				}
 				/* (the Xbox's popup: inside its dialog, at its bottom right) */
 				else if (h2_menu_xbox() && H2_MENU_POPUP_SCREEN(index))
 				{
 					buttons.bounds[0] = -160, buttons.bounds[2] = -208, buttons.bounds[1] = -600, buttons.bounds[3] = 220;
-					h2_menu_draw_text(frame, &buttons, screen->buttons, 0.0f, 0.0f, 1.0f);
+					h2_menu_draw_text(frame, &buttons, button_words, 0.0f, 0.0f, 1.0f);
 				}
 				else
-					h2_menu_draw_text(bars, &buttons, screen->buttons, 0.0f, 0.0f, 1.0f);
-				h2_menu_button_key_targets(index == H2_MENU_SCREEN_CAMPAIGN_OPTIONS || H2_MENU_DIALOG_SCREEN(index) || !h2_menu_shell_screen(index) ? frame : bars, &buttons, screen->buttons);
+					h2_menu_draw_text(bars, &buttons, button_words, 0.0f, 0.0f, 1.0f);
+				h2_menu_button_key_targets(index == H2_MENU_SCREEN_CAMPAIGN_OPTIONS || H2_MENU_DIALOG_SCREEN(index) || !h2_menu_shell_screen(index) ? frame : bars, &buttons, button_words);
 				break;
 			}
 		}
@@ -5255,6 +5266,50 @@ static void h2_menu_grade_update(void)
 		h2_menu.file->grade[1], h2_menu.file->grade[2], scale);
 }
 
+/* (menu round 3: the renderer's blur of the frame so far - port/linux/src/
+d3d8_gl.c, the PC's; NULL where there is none, the Vita's: darkened alone) */
+void (*halo_menu_blur_pass)(float passes);
+
+/* the Xbox's blur under a popup or a dialog: the screen it is over, drawn
+so far, blurred in place (HALO_H2_MENU_BLUR=0 none, =n n passes; 2 by
+default - the retail captures' parent screens about six pixels soft) */
+static int h2_menu_blur_passes(void)
+{
+	static int passes = -1;
+
+	if (passes < 0)
+	{
+		char const *setting = getenv("HALO_H2_MENU_BLUR");
+
+		passes = setting && *setting ? atoi(setting) : 2;
+	}
+	return passes;
+}
+
+static boolean h2_menu_blur_on(void)
+{
+	return h2_menu_blur_passes() > 0 && h2_menu_xbox();
+}
+
+static void h2_menu_blur_behind(void)
+{
+	if (halo_menu_blur_pass && h2_menu_blur_on())
+		halo_menu_blur_pass((float)h2_menu_blur_passes());
+}
+
+/* (with the blur) the deep blue the Xbox's screens behind a dialog take */
+static void h2_menu_blue_behind(struct h2_menu_frame const *frame, real alpha)
+{
+	struct bitmap_data *white;
+	real half;
+
+	if (!halo_menu_blur_pass || !h2_menu_blur_on() || !(white = h2_menu_white()))
+		return;
+	half = h2_menu_half_width(frame) + 2.0f;
+	h2_menu_quad(white, frame->x - half * frame->scale, frame->y - 482.0f * frame->scale, frame->x + half * frame->scale,
+		frame->y + 482.0f * frame->scale, 0.0f, 0.0f, 1.0f, 1.0f, h2_menu_color(alpha, 0.0f, 0.07f, 0.17f), H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
+}
+
 int h2_menu_draw(void)
 {
 	struct h2_menu_frame frame;
@@ -5364,6 +5419,10 @@ int h2_menu_draw(void)
 			h2_menu_motion_on = FALSE;
 			h2_menu_draw_screen(&vista, H2_MENU_SCREEN_MAIN, now, seconds);
 			h2_menu_fade = 1.0f;
+			/* (menu round 3: blurred and tinted deep blue, as the Xbox's - the
+			retail captures' main menu behind about 0, 18, 42) */
+			h2_menu_blur_behind();
+			h2_menu_blue_behind(&frame, 0.55f);
 		}
 		/* (the Xbox's popup: the screen it was opened from faint behind it) */
 		if (h2_menu_xbox() && H2_MENU_POPUP_SCREEN(index) && h2_menu.depth >= 2)
@@ -5373,9 +5432,21 @@ int h2_menu_draw(void)
 
 			h2_menu_motion_on = FALSE;
 			h2_menu_draw_screen(&frame, h2_menu.stack[h2_menu.depth - 2], now, seconds);
-			/* (darkened: the frame's own navy - its fill's middle texels -
-			over it; the Xbox blurs it too) */
-			for (b = 0; b < h2_menu.file->bitmap_count && !fill; b++)
+			/* (menu round 3: blurred, then darkened with the frame's own navy -
+			its fill's middle texels - as the Xbox's) */
+			h2_menu_blur_behind();
+			/* (menu round 3: with the blur, a deep blue over it - the retail
+			captures' parent screens about 0, 18, 47 -; else the frame's fill) */
+			if (halo_menu_blur_pass && h2_menu_blur_on() && (fill = h2_menu_white()) != NULL)
+			{
+				real half = h2_menu_half_width(&frame);
+
+				h2_menu_quad(fill, frame.x - half * frame.scale, frame.y - 480.0f * frame.scale, frame.x + half * frame.scale,
+					frame.y + 480.0f * frame.scale, 0.0f, 0.0f, 1.0f, 1.0f, h2_menu_color(0.75f, 0.0f, 0.055f, 0.17f),
+					H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
+				fill = NULL;
+			}
+			else for (b = 0; b < h2_menu.file->bitmap_count && !fill; b++)
 			{
 				if (h2_menu.file->bitmaps[b].owner == H2_MENU_OWNER_BACKGROUND && h2_menu.bitmap_tags[b] != NONE)
 					fill = h2_menu_bitmap(h2_menu.bitmap_tags[b]);
@@ -5403,6 +5474,7 @@ int h2_menu_draw(void)
 			h2_menu_motion_on = FALSE;
 			h2_menu_draw_screen(&frame, h2_menu.stack[h2_menu.depth - 2], now, seconds);
 			h2_menu_fade = 1.0f;
+			h2_menu_blur_behind();
 		}
 		/* (the screen just left: its elements' animations out, the files',
 		under the one opening - not the main menu under its dialog, kept
@@ -5732,6 +5804,217 @@ boolean h2_menu_pause_has_controller(short local_player_index)
 
 boolean h2_menu_pause_test(char const *id);
 extern unsigned long halo_map_generation;
+/* ---- (menu round 3) APPEARANCE's turning player model, as the retail
+Xbox game shows it (public captures, refs-web/menu appearance-*): the
+profile's model - mainmenu.map's own appearance bipeds, alpha_masterchief
+and alpha_elite (its scenario's palette; the Spartan's masterchief if the
+level has no such) - in the profile's armour colours, standing at the
+screen's right beside the list and turning slowly, over the screen (and
+under a chooser opened from it: the choice seen on it before it is taken).
+A biped made in the menu's level, out of the level's own drawing (its
+invisible flag) and held still in the air; drawn alone after the frame
+through a camera of its own (render_objects.c render_object_alone). The
+place, measured on the captures: its middle 488 pixels across, 228 down,
+330 tall. HALO_H2_MENU_MODEL=0: none; HALO_H2_MENU_MODEL_LOG=1 logs it. */
+
+#include "objects/objects.h"
+#include "render/render_cameras.h"
+
+#include "h2_player_models.h"
+
+void render_object_alone(long object_index, struct render_camera const *camera);
+
+enum
+{
+	/* (units: the menu's, two a pixel; the place's middle from the screen's) */
+	H2_MENU_MODEL_X = 336,
+	H2_MENU_MODEL_Y = 24,
+	H2_MENU_MODEL_TALL = 660,
+	H2_MENU_MODEL_VIEW_WIDE = 360,
+	H2_MENU_MODEL_VIEW_TALL = 720,
+	/* (a turn in this long) */
+	H2_MENU_MODEL_TURN_MS = 12000,
+};
+
+static struct
+{
+	long object;
+	long definition;
+	short model;
+	real_point3d position;
+	unsigned long started;
+	real height, middle;
+	short colors[2];
+} h2_menu_model = { NONE, NONE, -1 };
+
+static boolean h2_menu_model_wanted(void)
+{
+	char const *setting = getenv("HALO_H2_MENU_MODEL");
+	short top;
+
+	if ((setting && !strcmp(setting, "0")) || !h2_menu_scene() || !h2_menu.loaded || !h2_menu_xbox() || !game_in_progress() ||
+		h2_menu.depth < 1)
+	{
+		return FALSE;
+	}
+	top = h2_menu.stack[h2_menu.depth - 1];
+	return top == H2_MENU_SCREEN_APPEARANCE ||
+		(H2_MENU_CHOOSER_SCREEN(top) && h2_menu.depth >= 2 && h2_menu.stack[h2_menu.depth - 2] == H2_MENU_SCREEN_APPEARANCE);
+}
+
+static void h2_menu_model_delete(void)
+{
+	if (h2_menu_model.object != NONE && object_try_and_get(h2_menu_model.object))
+		object_delete(h2_menu_model.object);
+	h2_menu_model.object = NONE;
+	h2_menu_model.definition = NONE;
+}
+
+/* the model's biped in this level: the appearance's own, else the Spartan */
+static long h2_menu_model_definition(short model)
+{
+	long tag = h2_player_models_biped(model == 1 ? H2_PLAYER_MODEL_ELITE : H2_PLAYER_MODEL_SPARTAN);
+
+	/* (no Elite made: the Spartan) */
+	if (tag == NONE && model == 1)
+		tag = h2_player_models_biped(H2_PLAYER_MODEL_SPARTAN);
+	return tag;
+}
+
+static void h2_menu_model_update(void)
+{
+	struct h2_emblem emblem;
+	struct object_datum *object;
+	long definition;
+	real angle;
+	real_vector3d forward, up = { 0.0f, 0.0f, 1.0f };
+	boolean log = getenv("HALO_H2_MENU_MODEL_LOG") != NULL;
+
+	if (!h2_menu_model_wanted())
+	{
+		if (h2_menu_model.object != NONE)
+		{
+			h2_menu_model_delete();
+			if (log)
+				platform_log("h2 menu model: let go");
+		}
+		return;
+	}
+	h2_menu_appearance_shown(&emblem);
+	definition = h2_menu_model_definition(emblem.model);
+	if (definition == NONE)
+	{
+		static boolean said;
+
+		if (!said)
+			platform_log("h2 menu model: no appearance biped in %s", tag_get_name(global_scenario_index));
+		said = TRUE;
+		return;
+	}
+	/* (a new model, or another chosen: made again, about the frame's camera) */
+	if (h2_menu_model.object == NONE || !object_try_and_get(h2_menu_model.object) || h2_menu_model.definition != definition)
+	{
+		struct object_placement_data data;
+		struct observer_result const *camera = observer_get_camera(0);
+
+		h2_menu_model_delete();
+		object_placement_data_new(&data, definition, NONE);
+		if (camera)
+		{
+			data.position.x = camera->position.x - camera->forward.i * 2.0f;
+			data.position.y = camera->position.y - camera->forward.j * 2.0f;
+			data.position.z = camera->position.z - camera->forward.k * 2.0f;
+		}
+		h2_menu_model.position = data.position;
+		h2_menu_model.object = object_new(&data);
+		h2_menu_model.definition = definition;
+		h2_menu_model.model = emblem.model;
+		if (!h2_menu_model.started)
+			h2_menu_model.started = system_milliseconds();
+		platform_log("h2 menu model: %s made (object %08lx) at %.2f %.2f %.2f", tag_get_name(definition), (unsigned long)h2_menu_model.object,
+			data.position.x, data.position.y, data.position.z);
+		if (h2_menu_model.object == NONE)
+			return;
+	}
+	object = object_get(h2_menu_model.object);
+	/* (out of the level's own drawing; still in the air) */
+	SET_FLAG(object->object.flags, _object_invisible_bit, TRUE);
+	angle = (real)((system_milliseconds() - h2_menu_model.started) % H2_MENU_MODEL_TURN_MS) / (real)H2_MENU_MODEL_TURN_MS * 2.0f * 3.14159265f;
+	forward.i = (real)cos(angle), forward.j = (real)sin(angle), forward.k = 0.0f;
+	object_set_position(h2_menu_model.object, &h2_menu_model.position, &forward, &up);
+	object->object.translational_velocity.i = object->object.translational_velocity.j = object->object.translational_velocity.k = 0.0f;
+	/* (the profile's armour colours: the appearance's primary and secondary) */
+	{
+		unsigned long rgb[2];
+		int c;
+
+		rgb[0] = h2_emblem_color_rgb((short)emblem.colors[0]);
+		rgb[1] = h2_emblem_color_rgb((short)emblem.colors[1]);
+		for (c = 0; c < 2; c++)
+		{
+			real_rgb_color color;
+
+			color.red = (real)((rgb[c] >> 16) & 0xFF) / 255.0f;
+			color.green = (real)((rgb[c] >> 8) & 0xFF) / 255.0f;
+			color.blue = (real)(rgb[c] & 0xFF) / 255.0f;
+			object->object.base_change_colors[2 + c] = object->object.outgoing_change_colors[2 + c] = color;
+		}
+	}
+	if (log)
+	{
+		static unsigned long last;
+
+		if (system_milliseconds() - last > 1000)
+		{
+			last = system_milliseconds();
+			platform_log("h2 menu model: at %.2f %.2f %.2f, sphere %.2f %.2f %.2f r %.2f, angle %.0f", object->object.position.x,
+				object->object.position.y, object->object.position.z, object->object.bounding_sphere_center.x,
+				object->object.bounding_sphere_center.y, object->object.bounding_sphere_center.z, object->object.bounding_sphere_radius,
+				angle * 57.29578f);
+		}
+	}
+}
+
+/* (render.c, after the frame's window) the model drawn alone through its
+own camera, in its place at the screen's right */
+void h2_menu_model_render(struct render_camera const *main_camera)
+{
+	struct render_camera camera;
+	struct object_datum *object;
+	struct h2_menu_frame frame;
+	real distance, radius, fov = 0.42f;
+	real_point3d middle;
+
+	if (h2_menu_model.object == NONE || !h2_menu_model_wanted() || !(object = object_try_and_get(h2_menu_model.object)))
+		return;
+	h2_menu_frame_get(&frame);
+	camera = *main_camera;
+	camera.viewport_bounds.x0 = (short)(frame.x + (real)(H2_MENU_MODEL_X - H2_MENU_MODEL_VIEW_WIDE / 2) * frame.scale);
+	camera.viewport_bounds.x1 = (short)(frame.x + (real)(H2_MENU_MODEL_X + H2_MENU_MODEL_VIEW_WIDE / 2) * frame.scale);
+	camera.viewport_bounds.y0 = (short)(frame.y - (real)(H2_MENU_MODEL_Y + H2_MENU_MODEL_VIEW_TALL / 2) * frame.scale);
+	camera.viewport_bounds.y1 = (short)(frame.y - (real)(H2_MENU_MODEL_Y - H2_MENU_MODEL_VIEW_TALL / 2) * frame.scale);
+	camera.window_bounds = camera.viewport_bounds;
+	/* (the model's height: its sphere's diameter, the view's height the
+	place's over the model's) */
+	radius = object->object.bounding_sphere_radius > 0.05f ? object->object.bounding_sphere_radius : 0.4f;
+	middle = object->object.bounding_sphere_center;
+	/* (the sphere's diameter is more than the model's height: 0.87 of
+	it measured against the captures' 330 pixels) */
+	distance = 0.87f * radius * ((real)H2_MENU_MODEL_VIEW_TALL / (real)H2_MENU_MODEL_TALL) / (real)tan(0.5f * fov);
+	camera.vertical_field_of_view = fov;
+	camera.position.x = middle.x + distance;
+	camera.position.y = middle.y;
+	camera.position.z = middle.z;
+	camera.forward.i = -1.0f, camera.forward.j = 0.0f, camera.forward.k = 0.0f;
+	camera.up.i = 0.0f, camera.up.j = 0.0f, camera.up.k = 1.0f;
+	camera.mirrored = FALSE;
+	camera.z_near = 0.02f;
+	camera.z_far = distance + 4.0f * radius;
+	SET_FLAG(object->object.flags, _object_invisible_bit, FALSE);
+	render_object_alone(h2_menu_model.object, &camera);
+	SET_FLAG(object->object.flags, _object_invisible_bit, TRUE);
+}
+
 void h2_menu_main_menu_update(void)
 {
 	static unsigned long main_menu_since;
@@ -5757,6 +6040,7 @@ void h2_menu_main_menu_update(void)
 	h2_menu_lobby_update();
 	h2_menu_code_watch();
 	h2_menu_squad_join_update();
+	h2_menu_model_update();
 	/* (the settings panel's Open the game hub while this menu is up: this
 	engine's menus are not running then, so it is answered here) */
 	if (h2_menu_scene() && h2_menu.loaded && __atomic_load_n(&halo_hub_request, __ATOMIC_ACQUIRE))
@@ -5903,8 +6187,13 @@ enum
 	H2_PCR_TAB_KILLS,
 	H2_PCR_TAB_PVP,
 	H2_PCR_TAB_MEDALS,
+	/* (menu round 3: the Xbox's sixth page, HIT STATS - the shots hit and
+	fired, their percentage; no head shots: this engine keeps none) */
+	H2_PCR_TAB_HITS,
 	NUMBER_OF_H2_PCR_TABS,
 	H2_PCR_ROWS = 10,
+	/* (the Xbox's: its list's sixteen rows) */
+	H2_PCR_XBOX_ROWS = 16,
 	H2_PCR_READ_MILLISECONDS = 250,
 };
 
@@ -5925,6 +6214,192 @@ static struct
 	struct carnage_report report;
 } h2_pcr;
 
+/* (menu round 3) the game's report read from the game itself - Ark's
+carnage_report.c is not in this engine: its players (those who quit too,
+greyed), ranked by their score as the game type gives it (a tie shares the
+place), each with the game's statistics and Halo 2's counts (h2_medals.c);
+a team game's teams' rows over them, ranked by the teams' scores. A
+joiner's numbers are the host's, as the distributed netcode gives them */
+extern struct game_variant global_variant;
+
+boolean carnage_report_read(struct carnage_report *report)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+	long k, j, team_score[CARNAGE_REPORT_MAXIMUM_TEAMS];
+	short team_players[CARNAGE_REPORT_MAXIMUM_TEAMS];
+
+	memset(report, 0, sizeof(*report));
+	report->winning_team = NONE;
+	report->winning_row = NONE;
+	if (!game_engine || !player_data)
+		return FALSE;
+	report->type = global_variant.game_engine_index;
+	report->teams = global_variant.universal_variant.teams ? TRUE : FALSE;
+	report->h2 = h2_medals_active();
+	memset(team_players, 0, sizeof(team_players));
+	data_iterator_new(&iterator, player_data);
+	while ((player = data_iterator_next(&iterator)) != NULL && report->row_count < HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
+	{
+		struct carnage_report_row *row = &report->rows[report->row_count];
+		long player_index = iterator.datum_index, c;
+		wchar_t score[64];
+
+		memset(row, 0, sizeof(*row));
+		row->player_index = player_index;
+		row->team = report->teams ? (short)player->team_index : NONE;
+		row->color = (short)player->network_player_data.primary_color_index;
+		row->local = player->local_player_index != NONE;
+		row->local_player_index = player->local_player_index;
+		row->machine = (short)player->network_player_data.machine_index;
+		row->quit = player->quit_out_of_game;
+		for (c = 0; c < (long)NUMBEROF(player->name) && player->name[c] && c < (long)sizeof(row->name) - 1; c++)
+			row->name[c] = player->name[c] < 0x80 ? (char)player->name[c] : '?';
+		row->name[c] = 0;
+		row->score_value = game_engine->get_player_score ? game_engine->get_player_score(player_index, _get_score_individual) : 0;
+		score[0] = 0;
+		if (game_engine->format_player_score)
+			game_engine->format_player_score(player_index, score);
+		for (c = 0; score[c] && c < (long)sizeof(row->score) - 1; c++)
+			row->score[c] = score[c] < 0x80 ? (char)score[c] : '?';
+		row->score[c] = 0;
+		if (!row->score[0])
+			snprintf(row->score, sizeof(row->score), "%ld", row->score_value);
+		row->kills = player->statistics.kills[0];
+		row->assists = player->statistics.assists[0];
+		row->deaths = player->statistics.deaths;
+		row->suicides = player->statistics.suicides;
+		row->betrayals = player->statistics.friendly_fire_kills;
+		row->shots_fired = player->statistics.shots_fired;
+		row->shots_hit = player->statistics.shots_hit;
+		if (report->type == game_engine_oddball)
+			row->objective[1] = player->statistics.multiplayer_statistics.oddball_statistics.ball_carrier_kills;
+		if ((row->h2_known = h2_medals_record(player_index, &row->h2)) != FALSE)
+		{
+			for (c = 0; c < H2_MEDAL_COUNT; c++)
+				row->h2_medal_total += row->h2.counts[c];
+		}
+		if (row->team >= 0 && row->team < CARNAGE_REPORT_MAXIMUM_TEAMS)
+			team_players[row->team]++;
+		report->row_count++;
+	}
+	report->player_count = report->row_count;
+	/* (the players' places: by score, a tie the same place) */
+	for (k = 0; k < report->player_count; k++)
+	{
+		struct carnage_report_row *row = &report->rows[k];
+
+		row->place = 0;
+		for (j = 0; j < report->player_count; j++)
+		{
+			if (report->rows[j].score_value > row->score_value)
+				row->place++;
+			else if (j != k && report->rows[j].score_value == row->score_value)
+				row->tied = TRUE;
+		}
+		if (row->place == 0 && !row->tied && !report->teams)
+		{
+			row->won = TRUE;
+			report->winning_row = k;
+		}
+	}
+	/* (the teams' rows, after the players') */
+	if (report->teams)
+	{
+		for (k = 0; k < CARNAGE_REPORT_MAXIMUM_TEAMS; k++)
+			team_score[k] = team_players[k] ? game_engine_get_team_score(k) : 0;
+		for (k = 0; k < CARNAGE_REPORT_MAXIMUM_TEAMS && report->row_count < CARNAGE_REPORT_MAXIMUM_ROWS; k++)
+		{
+			struct carnage_report_row *row;
+			static char const *const team_ids[CARNAGE_REPORT_MAXIMUM_TEAMS] = { "team0", "team1", "team2", "team3", "team4", "team5",
+				"team6", "team7" };
+			static char const *const team_words[CARNAGE_REPORT_MAXIMUM_TEAMS] = { "Red Team", "Blue Team", "Yellow Team", "Green Team",
+				"Purple Team", "Orange Team", "Brown Team", "Pink Team" };
+
+			if (!team_players[k])
+				continue;
+			row = &report->rows[report->row_count++];
+			memset(row, 0, sizeof(*row));
+			row->team_row = TRUE;
+			row->team = (short)k;
+			row->color = NONE;
+			row->player_index = NONE;
+			row->machine = NONE;
+			row->local_player_index = NONE;
+			snprintf(row->name, sizeof(row->name), "%s", h2_medals_word(team_ids[k], team_words[k]));
+			row->score_value = team_score[k];
+			snprintf(row->score, sizeof(row->score), "%ld", team_score[k]);
+			for (j = 0; j < CARNAGE_REPORT_MAXIMUM_TEAMS; j++)
+			{
+				if (j != k && team_players[j] && team_score[j] > team_score[k])
+					row->place++;
+				else if (j != k && team_players[j] && team_score[j] == team_score[k])
+					row->tied = TRUE;
+			}
+			for (j = 0; j < report->player_count; j++)
+			{
+				struct carnage_report_row const *member = &report->rows[j];
+
+				if (member->team != k)
+					continue;
+				row->local |= member->local;
+				row->kills += member->kills;
+				row->assists += member->assists;
+				row->deaths += member->deaths;
+				row->suicides += member->suicides;
+				row->betrayals += member->betrayals;
+				row->shots_fired += member->shots_fired;
+				row->shots_hit += member->shots_hit;
+				row->h2_medal_total += member->h2_medal_total;
+			}
+			if (row->place == 0 && !row->tied)
+			{
+				row->won = TRUE;
+				report->winning_team = (short)k;
+			}
+			report->team_count++;
+		}
+	}
+	/* (the rows in the report's order: a team game's players by their
+	team's place, then their own; the teams' rows by place; ties in the
+	order the game has them) */
+	for (k = 1; k < report->row_count; k++)
+	{
+		struct carnage_report_row moved = report->rows[k];
+		long moved_team_place = NONE;
+
+		for (j = 0; j < report->row_count && report->teams; j++)
+			if (report->rows[j].team_row && report->rows[j].team == moved.team)
+				moved_team_place = report->rows[j].place;
+		for (j = k - 1; j >= 0; j--)
+		{
+			struct carnage_report_row const *other = &report->rows[j];
+			long other_team_place = NONE, i;
+			boolean after;
+
+			for (i = 0; i < report->row_count && report->teams; i++)
+				if (report->rows[i].team_row && report->rows[i].team == other->team)
+					other_team_place = report->rows[i].place;
+			if (other->team_row != moved.team_row)
+				after = other->team_row && !moved.team_row;
+			else if (report->teams && !moved.team_row && other_team_place != moved_team_place)
+				after = other_team_place > moved_team_place;
+			else if (report->teams && !moved.team_row && other->team != moved.team)
+				after = other->team > moved.team;
+			else
+				after = other->place > moved.place;
+			if (!after)
+				break;
+			report->rows[j + 1] = report->rows[j];
+		}
+		report->rows[j + 1] = moved;
+	}
+	for (k = 0; k < report->row_count; k++)
+		if (report->rows[k].won && !report->rows[k].team_row)
+			report->winning_row = k;
+	return report->row_count > 0;
+}
+
 boolean h2_menu_postgame_wanted(void)
 {
 	char const *setting = getenv("HALO_H2_PCR");
@@ -5938,7 +6413,11 @@ boolean h2_menu_postgame_wanted(void)
 		return FALSE;
 	if (!(setting && *setting) && !h2_menu_wanted())
 		return FALSE;
+	/* (menu round 3: the main menu's art - the report is mainmenu.map's
+	pcr screen, as the lobby is its lobby -, made once at the game's end) */
+	h2_menu.lobby_loading = TRUE;
 	h2_menu_load();
+	h2_menu.lobby_loading = FALSE;
 	return h2_menu.loaded;
 }
 
@@ -6134,6 +6613,8 @@ static void h2_pcr_team_text_color(short team, real *red, real *green, real *blu
 
 static boolean h2_pcr_tab_shown(struct carnage_report const *report, short tab)
 {
+	if (tab == H2_PCR_TAB_HITS)
+		return h2_menu_xbox();
 	return tab != H2_PCR_TAB_TEAM || report->teams;
 }
 
@@ -6146,6 +6627,7 @@ static char const *h2_pcr_tab_name(short tab)
 	case H2_PCR_TAB_KILLS: return h2_medals_word("kill_stats", "Kill Stats");
 	case H2_PCR_TAB_PVP: return h2_medals_word("pvp_stats", "Player vs Player");
 	case H2_PCR_TAB_MEDALS: return h2_medals_word("medal_stats", "Medal Stats");
+	case H2_PCR_TAB_HITS: return h2_medals_word("damage_stats", "Hit Stats");
 	}
 	return "";
 }
@@ -6179,6 +6661,349 @@ static void h2_pcr_step_tab(int step)
 		h2_pcr.tab = tab;
 		h2_pcr.offset = 0;
 		h2_menu_sound(_h2_menu_sound_cursor);
+	}
+}
+
+/* ---- (menu round 3) the Xbox's report: the retail game's (public
+captures, refs-web/menu carnage-*): mainmenu.map's pcr screen over the game
+shell's frame - POSTGAME CARNAGE REPORT in its top bar, the page's name
+between its spinner's arrows at the top right, its columns' names on the
+page's own header bar -, under them a row a player (a team, the TEAM STATS
+page): the row's bar in the player's colour (a team game's, the team's),
+the speaker at its left, the emblem, the name, the page's numbers centred in
+its columns, dark lines between them; a player who left faint; the focused
+player in the page's selection box. The pages' panes, columns and skins are
+the screen's own (h2_menu_make.c keeps every pane: TEAM STATS, PLAYER
+STATS, KILLS, PLAYER VS. PLAYER, MEDALS, HIT STATS); the button key the
+screen's strings' (the host's A SELECT PLAYER B DONE, a joiner's B LEAVE
+PARTY). Measured on the captures: a row every 21 pixels, its bar 19 tall. */
+
+enum
+{
+	/* (units: two a pixel) */
+	H2_PCR_XBOX_PITCH = 42,
+	H2_PCR_XBOX_BAR_TOP = 52,       /* (the bar's top and bottom above the row's point) */
+	H2_PCR_XBOX_BAR_BOTTOM = 14,
+	H2_PCR_XBOX_BAR_LEFT = 42,      /* (from the list's point: the header bar's left, -247 of -268) */
+	H2_PCR_XBOX_BAR_RIGHT = 1078,   /* (its right: -247 + 518) */
+	H2_PCR_XBOX_EMBLEM_LEFT = 44,
+	H2_PCR_XBOX_EMBLEM_SIZE = 36,
+	H2_PCR_XBOX_COLUMNS = 6,
+};
+
+/* the page's pane in the pcr screen (its panes in the tabs' order) */
+static short h2_pcr_tab_pane(short tab)
+{
+	return tab;
+}
+
+/* the page's title and columns: the pane's texts - its title the one
+between the spinner's arrows (the highest), its columns those on the
+header bar, left to right -; FALSE if the pane has none */
+static long h2_pcr_xbox_columns(short pane, struct h2_menu_file_text *title, struct h2_menu_file_text *columns, long maximum)
+{
+	struct h2_menu_file const *f = h2_menu.file;
+	long k, count = 0, i;
+	boolean titled = FALSE;
+	short header_top = NONE;
+
+	for (k = 0; k < f->text_count; k++)
+	{
+		struct h2_menu_file_text const *t = &f->texts[k];
+		short top = MAX(t->bounds[0], t->bounds[2]);
+
+		if (t->owner != H2_MENU_SCREEN_PCR || t->pane - 1 != pane)
+			continue;
+		if (top - MIN(t->bounds[0], t->bounds[2]) > 100)
+			continue;   /* (the joiner's paragraph: "The party is viewing ...") */
+		if (!titled || top > MAX(title->bounds[0], title->bounds[2]))
+		{
+			if (titled && count < maximum && MAX(title->bounds[0], title->bounds[2]) == header_top)
+				columns[count++] = *title;
+			*title = *t;
+			titled = TRUE;
+			continue;
+		}
+		if (count < maximum)
+		{
+			columns[count++] = *t;
+			header_top = top;
+		}
+	}
+	/* (left to right) */
+	for (k = 1; k < count; k++)
+	{
+		struct h2_menu_file_text moved = columns[k];
+
+		for (i = k - 1; i >= 0 && MIN(columns[i].bounds[1], columns[i].bounds[3]) > MIN(moved.bounds[1], moved.bounds[3]); i--)
+			columns[i + 1] = columns[i];
+		columns[i + 1] = moved;
+	}
+	return titled ? count : 0;
+}
+
+/* the page's column's words and a row's numbers in it (column 0 the name) */
+static void h2_pcr_xbox_cell(struct carnage_report const *report, short tab, struct carnage_report_row const *row,
+	struct carnage_report_row const *focus, long column, char *text, long size)
+{
+	text[0] = 0;
+	switch (tab)
+	{
+	case H2_PCR_TAB_TEAM:
+		if (column == 1)
+			h2_pcr_place_text(row->place, row->tied, text, size);
+		else if (column == 2)
+			snprintf(text, (size_t)size, "%s", row->score[0] ? row->score : "0");
+		break;
+	case H2_PCR_TAB_PLAYER:
+	{
+		char first[32], second[32];
+
+		h2_pcr_type_values(report, row, first, second, sizeof(first));
+		if (column == 1)
+			h2_pcr_place_text(row->place, row->tied, text, size);
+		else if (column == 2)
+			snprintf(text, (size_t)size, "%s", first);
+		else if (column == 3)
+			snprintf(text, (size_t)size, "%s", second);
+		else if (column == 4)
+			snprintf(text, (size_t)size, "%s", row->score[0] ? row->score : "0");
+		break;
+	}
+	case H2_PCR_TAB_KILLS:
+		if (column >= 1 && column <= 4)
+			snprintf(text, (size_t)size, "%ld", column == 1 ? row->kills : column == 2 ? row->assists : column == 3 ? row->deaths :
+				row->suicides);
+		break;
+	case H2_PCR_TAB_PVP:
+	{
+		long own = row->player_index != NONE ? (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(row->player_index) : NONE;
+		long other = focus && focus->player_index != NONE ? (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(focus->player_index) : NONE;
+
+		/* (Kills on Player: this row's kills of the focused player; Deaths
+		from Player: the focused player's kills of this row's) */
+		if (column == 1)
+			snprintf(text, (size_t)size, "%ld", other >= 0 && other < H2_MEDALS_VERSUS && row->h2_known ? (long)row->h2.kills_of[other] : 0L);
+		else if (column == 2)
+			snprintf(text, (size_t)size, "%ld", own >= 0 && own < H2_MEDALS_VERSUS && focus && focus->h2_known ? (long)focus->h2.kills_of[own] : 0L);
+		break;
+	}
+	case H2_PCR_TAB_MEDALS:
+		if (column == 1)
+			snprintf(text, (size_t)size, "%ld", row->h2_known ? row->h2_medal_total : 0L);
+		break;
+	case H2_PCR_TAB_HITS:
+		if (column == 1)
+			snprintf(text, (size_t)size, "%ld", row->shots_hit);
+		else if (column == 2)
+			snprintf(text, (size_t)size, "%ld", row->shots_fired);
+		else if (column == 3)
+			snprintf(text, (size_t)size, "%ld%%", row->shots_fired > 0 ? (row->shots_hit * 100 + row->shots_fired / 2) / row->shots_fired : 0L);
+		else if (column == 4)
+			snprintf(text, (size_t)size, "-");
+		break;
+	}
+}
+
+static void h2_pcr_draw_xbox(unsigned long now, long count, short const *rows)
+{
+	struct h2_menu_frame frame;
+	struct h2_menu_file const *f = h2_menu.file;
+	struct h2_menu_file_screen const *screen = &f->screens[H2_MENU_SCREEN_PCR];
+	struct carnage_report const *report = &h2_pcr.report;
+	struct h2_menu_file_text title, columns[H2_PCR_XBOX_COLUMNS];
+	short pane = h2_pcr_tab_pane(h2_pcr.tab);
+	short skin_index = pane >= 0 && pane < H2_MENU_MAXIMUM_PANE_SKINS && screen->panes > pane ? screen->pane_skin[pane] : screen->list_skin;
+	unsigned char skin_owner = (unsigned char)(H2_MENU_OWNER_SKIN | (skin_index >= 0 ? skin_index : 0));
+	struct h2_menu_file_text name_text;
+	struct bitmap_data *white = h2_menu_white();
+	real seconds = (real)(now - h2_menu.start_time) / 1000.0f;
+	real list_x = (real)screen->list_x, list_y = (real)screen->list_y;
+	real half;
+	long column_count, index, k;
+	unsigned char body = h2_menu_font_named("conduit");
+	struct carnage_report_row const *focus_row = h2_pcr.focus < count ? &report->rows[rows[h2_pcr.focus]] : NULL;
+	char text[128];
+	boolean host = global_network_game_server_get() != NULL;
+
+	h2_menu_frame_get(&frame);
+	h2_menu_pointer_begin(h2_menu_pointer_margin());
+	half = h2_menu_half_width(&frame);
+	/* (the frame's fill under it all: the game's last view gone, as the
+	retail report is the main menu's screen) */
+	if (white)
+	{
+		h2_menu_quad(white, frame.x - (half + 2.0f) * frame.scale, frame.y - 482.0f * frame.scale, frame.x + (half + 2.0f) * frame.scale,
+			frame.y + 482.0f * frame.scale, 0.0f, 0.0f, 1.0f, 1.0f, h2_menu_color(1.0f, 0.016f, 0.035f, 0.075f), H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
+	}
+	/* (the screen: the frame, its header, the page's header bar and
+	spinner - the pane's -, the button key) */
+	h2_menu.focus[H2_MENU_SCREEN_PCR] = pane;
+	h2_menu_buttons_shown = host ? h2_medals_word("a_select_player_b_done", "\x80 SELECT PLAYER \x81 DONE") :
+		h2_medals_word("b_leave_party", "\x81 LEAVE PARTY");
+	h2_menu_motion_on = TRUE;
+	h2_menu_motion_start = h2_pcr.opened;
+	h2_menu_motion_now = now;
+	h2_menu_draw_screen(&frame, H2_MENU_SCREEN_PCR, now, seconds);
+	h2_menu_motion_on = FALSE;
+	h2_menu_buttons_shown = NULL;
+	/* (the page's title and columns' names) */
+	memset(&title, 0, sizeof(title));
+	column_count = h2_pcr_xbox_columns(pane, &title, columns, H2_PCR_XBOX_COLUMNS);
+	/* (PLAYER VS. PLAYER's file has two of its three columns: Deaths from
+	Player beside Kills on Player, to the bar's right end) */
+	if (h2_pcr.tab == H2_PCR_TAB_PVP && column_count == 2)
+	{
+		columns[2] = columns[1];
+		columns[2].bounds[1] = (short)MAX(columns[1].bounds[1], columns[1].bounds[3]);
+		columns[2].bounds[3] = (short)(list_x + H2_PCR_XBOX_BAR_RIGHT);
+		column_count = 3;
+	}
+	if (title.words[0])
+	{
+		struct h2_menu_file_text shown = title;
+
+		shown.color[0] = 1.0f;
+		h2_menu_draw_text(&frame, &shown, h2_pcr.tab == H2_PCR_TAB_HITS ? title.words : title.words, 0.0f, 0.0f, 1.0f);
+	}
+	for (k = 0; k < column_count; k++)
+	{
+		struct h2_menu_file_text shown = columns[k];
+		char const *words = shown.words;
+		static char const *const hits[][2] = { { "shots_hit", "Shots Hit" }, { "shots_fired", "Shots Fired" },
+			{ "hit_percentage", "Hit %" }, { "head_shots", "Head Shots" } };
+
+		/* (HIT STATS's file has KILLS' columns: Halo 2's code names them) */
+		if (h2_pcr.tab == H2_PCR_TAB_HITS && k >= 1 && k <= 4)
+			words = h2_medals_word(hits[k - 1][0], hits[k - 1][1]);
+		if (h2_pcr.tab == H2_PCR_TAB_PVP && k == 2 && column_count == 3 && !strcmp(columns[2].words, columns[1].words))
+			words = h2_medals_word("died_most", "Deaths from Player");
+		shown.color[0] = 1.0f;
+		h2_menu_draw_text(&frame, &shown, words, 0.0f, 0.0f, 1.0f);
+	}
+	/* (the row's name: its skin's first text's place - else the team skin's) */
+	memset(&name_text, 0, sizeof(name_text));
+	name_text.font = body;
+	name_text.flags = 1;
+	name_text.bounds[0] = 52, name_text.bounds[1] = 90, name_text.bounds[2] = 14, name_text.bounds[3] = 426;
+	for (k = 0; k < f->text_count; k++)
+	{
+		if (f->texts[k].owner == skin_owner)
+		{
+			name_text = f->texts[k];
+			break;
+		}
+	}
+	/* (the team page's names at the bar's left: no emblem there) */
+	if (h2_pcr.tab == H2_PCR_TAB_TEAM)
+		name_text.bounds[1] = (short)(H2_PCR_XBOX_BAR_LEFT + 8);
+	/* the rows */
+	for (index = 0; index < H2_PCR_XBOX_ROWS && h2_pcr.offset + index < count; index++)
+	{
+		struct carnage_report_row const *row = &report->rows[rows[h2_pcr.offset + index]];
+		real x = list_x, y = list_y - (real)index * (real)H2_PCR_XBOX_PITCH;
+		real top = y + (real)H2_PCR_XBOX_BAR_TOP, bottom = y + (real)H2_PCR_XBOX_BAR_BOTTOM;
+		boolean focused = h2_pcr.tab != H2_PCR_TAB_TEAM && h2_pcr.offset + index == h2_pcr.focus;
+		unsigned long rgb = report->teams && row->team != NONE ? h2_emblem_team_rgb(row->team) : h2_emblem_color_rgb(row->color);
+		real shade = row->quit ? 0.45f : 1.0f, words = row->quit ? 0.45f : 1.0f;
+
+		/* the bar: the colour's, a little darker than the lobby's rows */
+		if (white)
+		{
+			h2_menu_quad(white, frame.x + (x + H2_PCR_XBOX_BAR_LEFT) * frame.scale, frame.y - top * frame.scale,
+				frame.x + (x + H2_PCR_XBOX_BAR_RIGHT) * frame.scale, frame.y - bottom * frame.scale, 0.0f, 0.0f, 1.0f, 1.0f,
+				h2_menu_color(0.85f, 0.62f * shade * (real)((rgb >> 16) & 0xFF) / 255.0f, 0.62f * shade * (real)((rgb >> 8) & 0xFF) / 255.0f,
+				0.62f * shade * (real)(rgb & 0xFF) / 255.0f), H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
+			/* (dark lines between the columns) */
+			for (k = 1; k < column_count; k++)
+			{
+				real at = (real)MIN(columns[k].bounds[1], columns[k].bounds[3]);
+
+				h2_menu_quad(white, frame.x + (at - 1.0f) * frame.scale, frame.y - top * frame.scale, frame.x + (at + 1.0f) * frame.scale,
+					frame.y - bottom * frame.scale, 0.0f, 0.0f, 1.0f, 1.0f, h2_menu_color(0.6f, 0.0f, 0.0f, 0.0f), H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
+			}
+		}
+		/* the speaker (a player still in the game) and the selection box (the
+		focused): the page's skin's bitmaps */
+		for (k = 0; k < f->bitmap_count && skin_index >= 0; k++)
+		{
+			struct h2_menu_file_bitmap const *b = &f->bitmaps[k];
+			boolean box = strstr(b->tag, "selecto") != NULL;
+
+			if (b->owner != skin_owner || h2_menu.bitmap_tags[k] == NONE || strstr(b->tag, "pcr_lists_team"))
+				continue;
+			if (box ? !focused : (row->quit || row->team_row))
+				continue;
+			/* (a skin's bitmap stands up from its point, as the lists' do) */
+			h2_menu_draw_bitmap(&frame, b, h2_menu.bitmap_tags[k], x + (real)b->x,
+				y + (real)b->y + (real)b->height * (b->scale[1] > 0.0f ? b->scale[1] : 1.0f), 1.0f, seconds);
+		}
+		/* the emblem */
+		if (!row->team_row && row->player_index != NONE && h2_emblem_ready())
+		{
+			struct h2_emblem emblem;
+			struct bitmap_data *picture;
+
+			if (h2_emblem_player(row->player_index, &emblem) && (picture = h2_emblem_bitmap(&emblem, H2_EMBLEM_WHOLE)) != NULL)
+			{
+				real ex = x + H2_PCR_XBOX_EMBLEM_LEFT, ey = top - 1.0f;
+
+				h2_menu_quad(picture, frame.x + ex * frame.scale, frame.y - ey * frame.scale, frame.x + (ex + H2_PCR_XBOX_EMBLEM_SIZE) * frame.scale,
+					frame.y - (ey - H2_PCR_XBOX_EMBLEM_SIZE) * frame.scale, 1.0f / 12.0f, 1.0f / 12.0f, 11.0f / 12.0f, 11.0f / 12.0f,
+					h2_menu_color(shade, 1.0f, 1.0f, 1.0f), H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
+			}
+		}
+		/* the name */
+		{
+			struct h2_menu_file_text shown = name_text;
+
+			shown.color[0] = 1.0f, shown.color[1] = shown.color[2] = shown.color[3] = words;
+			h2_menu_draw_text(&frame, &shown, row->name, x, y, 1.0f);
+		}
+		/* the numbers, centred in their columns */
+		for (k = 1; k < column_count; k++)
+		{
+			short left = (short)MIN(columns[k].bounds[1], columns[k].bounds[3]), right = (short)MAX(columns[k].bounds[1], columns[k].bounds[3]);
+
+			if (h2_pcr.tab == H2_PCR_TAB_MEDALS && k == 2)
+			{
+				h2_pcr_medal_row(&frame, h2_menu_font_named("conduit-13"), row, (real)left + 20.0f, top, words, words, words);
+				continue;
+			}
+			h2_pcr_xbox_cell(report, h2_pcr.tab, row, focus_row, k, text, sizeof(text));
+			if (text[0])
+				h2_menu_lobby_text(&frame, name_text.font, 0, (short)top, left, (short)bottom, right, words, words, words, text);
+		}
+	}
+	/* (tests and the log: the page shown) */
+	snprintf(text, sizeof(text), "xbox page %d (%s), rows %ld-%ld of %ld, focus %ld", (int)h2_pcr.tab, h2_pcr_tab_name(h2_pcr.tab),
+		h2_pcr.offset + 1, MIN(h2_pcr.offset + H2_PCR_XBOX_ROWS, count), count, h2_pcr.focus);
+	if (strcmp(text, h2_pcr.said))
+	{
+		snprintf(h2_pcr.said, sizeof(h2_pcr.said), "%s", text);
+		platform_log("h2 pcr: %s", text);
+	}
+	/* (a joiner's B: the question over it) */
+	if (h2_pcr.asking && white)
+	{
+		real const light[3] = { 0.388f, 0.58f, 0.757f };
+		unsigned char face = h2_menu_font_named("handel_gothic");
+
+		h2_menu_quad(white, frame.x - half * frame.scale, frame.y - 480.0f * frame.scale, frame.x + half * frame.scale, frame.y + 480.0f * frame.scale,
+			0.0f, 0.0f, 1.0f, 1.0f, h2_menu_color(0.6f, 0.0f, 0.0f, 0.0f), H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
+		h2_menu_quad(white, frame.x - 420.0f * frame.scale, frame.y - 170.0f * frame.scale, frame.x + 420.0f * frame.scale, frame.y + 150.0f * frame.scale,
+			0.0f, 0.0f, 1.0f, 1.0f, h2_menu_color(0.95f, 0.04f, 0.09f, 0.16f), H2_MENU_FRAMEBUFFER_ALPHA_BLEND);
+		h2_menu_lobby_text(&frame, face, 0, 150, -400, 100, 400, 1.0f, 1.0f, 1.0f, "Leave the party?");
+		h2_menu_lobby_text(&frame, body, 0, 90, -400, 50, 400, light[0], light[1], light[2], "You go back to the menus.");
+		for (k = 0; k < 2; k++)
+		{
+			boolean chosen = k == h2_pcr.choice;
+			short row_top = (short)(20 - 60 * k);
+
+			h2_menu_lobby_text(&frame, body, 0, row_top, -300, (short)(row_top - 44), 300, chosen ? 1.0f : light[0], chosen ? 1.0f : light[1],
+				chosen ? 1.0f : light[2], k == 0 ? (chosen ? "> Stay <" : "Stay") : (chosen ? "> Leave <" : "Leave"));
+			h2_menu_target_units(&frame, H2_MENU_TARGET_PCR_CHOICE, k, -300.0f, (real)row_top, 300.0f, (real)(row_top - 50));
+		}
 	}
 }
 
@@ -6259,15 +7084,77 @@ int h2_menu_postgame_draw(void)
 		h2_pcr_step_tab(-1);
 	else if (h2_menu_pressed(_h2_menu_right, now))
 		h2_pcr_step_tab(1);
+	/* (tests: HALO_H2_PCR_STEP_MS=n - the next page each n milliseconds, to
+	be seen page by page) */
+	{
+		char const *step = getenv("HALO_H2_PCR_STEP_MS");
+		static unsigned long stepped;
+
+		if (step && atol(step) > 0 && !h2_pcr.asking)
+		{
+			if (!stepped || now - h2_pcr.opened < (unsigned long)atol(step) / 2)
+				stepped = h2_pcr.opened;
+			if (now - stepped >= (unsigned long)atol(step))
+			{
+				stepped = now;
+				h2_pcr_step_tab(1);
+			}
+		}
+	}
 	count = h2_pcr_rows(report, h2_pcr.tab, rows, (long)NUMBEROF(rows));
-	if (!h2_pcr.asking && h2_menu_pressed(_h2_menu_up, now))
+	/* (the Xbox's: up and down the focused player on every page - the
+	retail game's selection box -, the list following it; A that player's
+	PLAYER VS. PLAYER page; B DONE - the host's lobby - or, a joiner's,
+	LEAVE PARTY - the question) */
+	if (h2_menu_xbox() && !h2_pcr.asking)
+	{
+		if (h2_menu_pressed(_h2_menu_up, now))
+		{
+			h2_pcr.focus--;
+			h2_menu_sound(_h2_menu_sound_cursor);
+		}
+		if (h2_menu_pressed(_h2_menu_down, now))
+		{
+			h2_pcr.focus++;
+			h2_menu_sound(_h2_menu_sound_cursor);
+		}
+		h2_pcr.focus = PIN(h2_pcr.focus, 0, MAX(0, count - 1));
+		if (h2_pcr.focus < h2_pcr.offset)
+			h2_pcr.offset = h2_pcr.focus;
+		if (h2_pcr.focus >= h2_pcr.offset + H2_PCR_XBOX_ROWS)
+			h2_pcr.offset = h2_pcr.focus - H2_PCR_XBOX_ROWS + 1;
+		h2_pcr.offset = PIN(h2_pcr.offset, 0, MAX(0, count - H2_PCR_XBOX_ROWS));
+		if (!h2_pcr.action && h2_menu_pressed(_h2_menu_accept, now) && h2_pcr.tab != H2_PCR_TAB_TEAM && h2_pcr.tab != H2_PCR_TAB_PVP)
+		{
+			h2_menu_sound(_h2_menu_sound_forward);
+			h2_pcr.tab = H2_PCR_TAB_PVP;
+			platform_log("h2 pcr: A: player %ld's PLAYER VS. PLAYER", h2_pcr.focus);
+		}
+		else if (!h2_pcr.action && h2_menu_pressed(_h2_menu_back, now))
+		{
+			if (global_network_game_server_get())
+			{
+				h2_menu_sound(_h2_menu_sound_back);
+				platform_log("h2 pcr: B: done, on to the lobby");
+				h2_pcr.action = h2_menu.returning && h2_menu.game_kind == 0 ? 2 : 1;
+			}
+			else
+			{
+				h2_menu_sound(_h2_menu_sound_back);
+				platform_log("h2 pcr: B: the question");
+				h2_pcr.asking = TRUE;
+				h2_pcr.choice = 0;
+			}
+		}
+	}
+	if (!h2_menu_xbox() && !h2_pcr.asking && h2_menu_pressed(_h2_menu_up, now))
 	{
 		if (h2_pcr.tab == H2_PCR_TAB_PVP)
 			h2_pcr.focus--;
 		else
 			h2_pcr.offset--;
 	}
-	if (!h2_pcr.asking && h2_menu_pressed(_h2_menu_down, now))
+	if (!h2_menu_xbox() && !h2_pcr.asking && h2_menu_pressed(_h2_menu_down, now))
 	{
 		if (h2_pcr.tab == H2_PCR_TAB_PVP)
 			h2_pcr.focus++;
@@ -6275,16 +7162,17 @@ int h2_menu_postgame_draw(void)
 			h2_pcr.offset++;
 	}
 	h2_pcr.focus = PIN(h2_pcr.focus, 0, MAX(0, count - 1));
-	if (h2_pcr.tab == H2_PCR_TAB_PVP)
+	if (h2_pcr.tab == H2_PCR_TAB_PVP && !h2_menu_xbox())
 	{
 		if (h2_pcr.focus < h2_pcr.offset)
 			h2_pcr.offset = h2_pcr.focus;
 		if (h2_pcr.focus >= h2_pcr.offset + H2_PCR_ROWS)
 			h2_pcr.offset = h2_pcr.focus - H2_PCR_ROWS + 1;
 	}
-	h2_pcr.offset = PIN(h2_pcr.offset, 0, MAX(0, count - H2_PCR_ROWS));
+	if (!h2_menu_xbox())
+		h2_pcr.offset = PIN(h2_pcr.offset, 0, MAX(0, count - H2_PCR_ROWS));
 	/* A goes on to the lobby - the host's; a joiner waits for it -, B asks */
-	if (!h2_pcr.asking && !h2_pcr.action)
+	if (!h2_pcr.asking && !h2_pcr.action && !h2_menu_xbox())
 	{
 		if (h2_menu_pressed(_h2_menu_accept, now) && global_network_game_server_get())
 		{
@@ -6304,6 +7192,13 @@ int h2_menu_postgame_draw(void)
 		}
 	}
 
+	/* (menu round 3: the Xbox's files - the retail game's report, its own
+	screen drawn) */
+	if (h2_menu_xbox())
+	{
+		h2_pcr_draw_xbox(now, count, rows);
+		return TRUE;
+	}
 	h2_menu_frame_get(&frame);
 	h2_menu_pointer_begin(h2_menu_pointer_margin());
 	half = h2_menu_half_width(&frame);

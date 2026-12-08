@@ -73,7 +73,7 @@ static boolean const source_subsystems[k_h2_map_source_kind_count][k_h2_map_subs
 		TRUE,  /* weapons */
 		TRUE,  /* effects */
 		TRUE,  /* decorators */
-		FALSE, /* loading */
+		TRUE,  /* loading (mainmenu.map's globals\loading_screen bitmaps, decoded through the source) */
 		TRUE,  /* script_text (the globals' language pack: its offsets the map file's) */
 		FALSE, /* tag_window */
 		TRUE,  /* emblems (shared.map's 16-bit 128-texel ones, made the file's size) */
