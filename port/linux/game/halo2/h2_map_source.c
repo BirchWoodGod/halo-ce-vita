@@ -654,7 +654,7 @@ unsigned char *h2_map_source_bitmap_bgra(
 	unsigned char *top, *out;
 
 	if (!(format == 0 || format == 1 || format == 2 || format == 3 || format == 6 || format == 8 || format == 9 || format == 10 ||
-			format == 11 || format == 14 || format == 15 || format == 16) ||
+			format == 11 || format == 14 || format == 15 || format == 16 || (format == 17 && h2_map_source_kind(cache) == _h2_map_source_xbox)) ||
 		!(top = h2_map_source_bitmap_top(cache, image, &bytes)))
 	{
 		return NULL;
@@ -702,6 +702,11 @@ unsigned char *h2_map_source_bitmap_bgra(
 				memcpy(o, top + 4 * i, 4);
 				if (format == 10)
 					o[3] = 255;
+				break;
+			case 17:  /* the Xbox's p8 bump: its palette's entry (A R G B: index 255 the cut-out, alpha 0) */
+				v = (unsigned int)source_p8_bump_palette[top[i]];
+				o[0] = (unsigned char)(v & 255), o[1] = (unsigned char)(v >> 8 & 255);
+				o[2] = (unsigned char)(v >> 16 & 255), o[3] = (unsigned char)(v >> 24 & 255);
 				break;
 			case 0:   /* a8 */
 				o[0] = o[1] = o[2] = 255, o[3] = top[i];

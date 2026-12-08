@@ -3621,15 +3621,59 @@ H2_ALIGN static unsigned char *image_pixels_top(struct build *build, long tag, u
 	}
 }
 
+/* (cutout_alpha, image_alpha) an Xbox map's image as linear B G R A
+texels (h2_map_source_bitmap_bgra: its 32-bit texels unswizzled, its P8
+bump maps' indices their palette's entries - the cut-out index 255 alpha
+0 -, DXT decoded), NULL for another source or format. The Xbox's alpha
+tested shaders keep their cut-out in their P8 bump map (Lockout's grates,
+Zanzibar's leaves and fronds): read raw, a P8 map has no alpha and a
+32-bit one's texels are swizzled */
+H2_ALIGN static unsigned char *xbox_image_bgra(struct build *build, long tag, unsigned short *w, unsigned short *h,
+	unsigned short *format)
+{
+	struct h2_cache_tag t;
+	struct h2_map_bitmap_image source;
+	long count;
+	unsigned long images;
+	unsigned char *bgra;
+
+	if (tag == NONE || h2_map_source_kind(build->cache) != _h2_map_source_xbox || getenv("HALO_H2_XBOX_CUTOUTS_OLD") ||
+		!h2_cache_tag_get(build->cache, tag, &t) ||
+		!h2_cache_block(build->cache, t.address + 0x44, IMAGE_SIZE(build), &count, &images) || count < 1 ||
+		!h2_map_source_bitmap_image(build->cache, t.address, image_of(build, count), &source) || source.type != 0 ||
+		!(source.format == 11 || source.format == 15 || source.format == 16 || source.format == 17 || source.format == 8 ||
+			source.format == 9 || source.format == 0 || source.format == 3) ||
+		(bgra = h2_map_source_bitmap_bgra(build->cache, &source)) == NULL)
+	{
+		return NULL;
+	}
+	*w = source.width;
+	*h = source.height;
+	*format = source.format;
+	return bgra;
+}
+
 /* (cutout_alpha) a Halo 2 map's alpha, each texel 0..255 at its own
 size (A8R8G8B8, DXT3, DXT5: the top level), NULL if none */
 H2_ALIGN static unsigned char *image_alpha(struct build *build, long tag, unsigned short *w, unsigned short *h)
 {
 	unsigned short format;
 	unsigned long size, bw, bh, x, y;
-	unsigned char *pixels = image_pixels(build, tag, w, h, &format, &size), *alpha;
+	unsigned char *pixels, *alpha;
 	int i;
 
+	/* (an Xbox map's: decoded whole, its alpha) */
+	if ((pixels = xbox_image_bgra(build, tag, w, h, &format)) != NULL)
+	{
+		if ((alpha = malloc((unsigned long)*w * *h)) != NULL)
+		{
+			for (x = 0; x < (unsigned long)*w * *h; x++)
+				alpha[x] = pixels[4 * x + 3];
+		}
+		free(pixels);
+		return alpha;
+	}
+	pixels = image_pixels(build, tag, w, h, &format, &size);
 	if (!pixels)
 		return NULL;
 	bw = (*w + 3) / 4;
@@ -3727,9 +3771,17 @@ H2_ALIGN static unsigned char *cutout_alpha_kept(struct build *build, long bump_
 {
 	unsigned short bw = 0, bh = 0, format = 0, aw = 0, ah = 0;
 	unsigned long size = 0, x, y, opaque = 0;
-	unsigned char *bump = bump_tag != NONE ? image_pixels(build, bump_tag, &bw, &bh, &format, &size) : NULL;
+	unsigned char *bump = bump_tag != NONE ? xbox_image_bgra(build, bump_tag, &bw, &bh, &format) : NULL;
 	unsigned char *test_alpha = NULL, *out = NULL;
 
+	/* (an Xbox bump map: its texels decoded, B G R A as a 32-bit one's) */
+	if (bump)
+	{
+		format = 11;
+		size = (unsigned long)bw * bh * 4;
+	}
+	else if (bump_tag != NONE)
+		bump = image_pixels(build, bump_tag, &bw, &bh, &format, &size);
 	if (bump && (format != 11 || size < (unsigned long)bw * bh * 4))
 	{
 		free(bump);
