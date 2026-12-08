@@ -227,6 +227,7 @@ memory upgrades (port/linux/game/opensauce_maps.c) */
 #include "opensauce.h"
 #include "ce_gearbox_maps.h" /* port: port/linux/game/ce_gearbox_maps.c */
 #include "opensauce_maps.h"
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 #define CE_TAG_CACHE_STOCK_SIZE 0x01700000UL
 #define CE_TAG_CACHE_SIZE ((unsigned int)opensauce_maps_tag_cache_size(CE_TAG_CACHE_STOCK_SIZE))
 /* what its load reads, against what was checked when it was opened
@@ -732,6 +733,10 @@ char const *cache_files_map_directory(
 		map_directory = "d:\\maps\\";
 		break;
 	}
+	/* port: the Shadowrun prototype's maps are its pack's (assets_shadowrun,
+	or maps_s: xbox_files.c), never Halo's of the same name */
+	if (shadowrun_mode_active())
+		map_directory = "d:\\maps_" SHADOWRUN_MODE_PACK_ID "\\";
 
 	if (!file_exists(file_reference_create_from_path(&reference, map_directory, TRUE)))
 	{

@@ -20,6 +20,10 @@ than a few KB kept.
 #include "opensauce_maps.h"
 #include "stubbs_mode.h"
 
+/* port/linux/src/platform.h: the games in assets_<game> folders */
+const char *platform_game_assets_game(int index, const char **pack);
+int platform_game_assets_present(const char *pack, char *game, unsigned long game_size);
+
 #include <stdio.h>
 #include <string.h>
 
@@ -778,6 +782,27 @@ static void list_packs(
 		while (FindNextFileA(find, &data));
 		CloseHandle(find);
 	}
+	/* port: and the games in folders of their own, assets_<game>/maps
+	(platform_game_assets_game), as their pack ids, where no maps_<pack>
+	listed them already */
+#if !defined(HALO_CONSOLE_NO_STUBBS)
+	{
+		const char *game_pack;
+		char game[64];
+		int game_index;
+
+		for (game_index = 0; platform_game_assets_game(game_index, &game_pack); game_index++)
+		{
+			for (index = 0; index < folder_count && _stricmp(folders[index], game_pack); index++)
+				;
+			if (index == folder_count && folder_count < MAXIMUM_PACKS &&
+				platform_game_assets_present(game_pack, game, sizeof(game)))
+			{
+				snprintf(folders[folder_count++], FOLDER_LENGTH, "%s", game_pack);
+			}
+		}
+	}
+#endif
 	for (index = 0; index < folder_count; index++)
 	{
 		/* (Stubbs mode's levels are its own campaign's: stubbs_mode.c) */

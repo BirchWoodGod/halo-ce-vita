@@ -194,6 +194,17 @@ mode's profiles and saved games stay apart from Halo's (Stubbs mode:
 port/linux/game/stubbs_campaign.c). Empty or NULL (the start): the save root
 itself. Set before the game opens a file on those drives */
 void platform_save_drive_folder(const char *folder);
+
+/* the games whose content is in a folder of their own in the data root,
+assets_<game> (one folder per game, its maps in assets_<game>/maps), by
+the map pack id the game reads them as (maps_<pack>, still read where
+assets_<game>/maps is not): the game's name for the index'th, NULL past
+the last. xbox_files.c keeps the list, so every game's move shares it */
+const char *platform_game_assets_game(int index, const char **pack);
+
+/* whether the data root has assets_<game>/maps for a pack id (the game's
+name in game, its size game_size), else FALSE */
+int platform_game_assets_present(const char *pack, char *game, unsigned long game_size);
 /* one of the game's own folders (port_folders.h: data/ and logs/ in the
 data root, cache/ and private/ in the save root, or paths.logs and
 paths.cache), made if need be */
