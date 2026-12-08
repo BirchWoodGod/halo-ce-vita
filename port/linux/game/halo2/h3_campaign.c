@@ -228,6 +228,9 @@ enum
 	_h3s_object_get_health, /* (object_get_health, object_get_shield: the player's, an AI's, a named object's that is not there: -1) */
 	_h3s_object_teleport,   /* (object_teleport of the player to a cutscene flag in the structure BSP he is in) */
 	_h3s_vignette,          /* (round 4: custom_animation_relative of a dropship or a flown aircraft: flown to the animation's anchor flag) */
+	_h3s_device_flag,       /* (h3-play: device_set_power, device_operates_automatically_set, device_closes_automatically_set: the machine's state, h3_campaign_devices.inc) */
+	_h3s_device_get_power,  /* (h3-play: a machine's power as the scripts set it, else 1) */
+	_h3s_reserve_seat,      /* (h3-play: ai_vehicle_reserve_seat - a vehicle's seat kept from its crew: the player's) */
 	_h3s_playing_vignette,  /* (round 4: unit_is_playing_custom_animation: a vehicle flown so - still on its way -, else 0) */
 	_h3s_vignette_loop,     /* (round 5: custom_animation_relative_loop of a dropship: its loop's root path, h3_campaign_vehicles.inc) */
 	_h3s_vignette_time,     /* (round 5: unit_get_custom_animation_time: a vehicle's vignette's ticks left, else 0) */
@@ -314,7 +317,7 @@ static struct
 	{ "cs_fly_to", _h3s_cs_fly }, { "cs_fly_by", _h3s_cs_fly }, { "cs_go_to", _h3s_cs_fly }, { "cs_go_by", _h3s_cs_fly },
 	{ "cs_fly_to_and_face", _h3s_cs_fly }, { "cs_go_to_and_face", _h3s_cs_fly }, { "cs_vehicle_speed", _h3s_cs_speed },
 	{ "vehicle_unload", _h3s_vehicle_unload }, { "vehicle_load_magic", _h3s_vehicle_load_magic },
-	{ "ai_vehicle_enter_immediate", _h3s_ai_vehicle_enter }, { "ai_vehicle_enter", _h3s_ai_vehicle_enter },
+	{ "ai_vehicle_enter_immediate", _h3s_ai_vehicle_enter }, { "ai_vehicle_reserve_seat", _h3s_reserve_seat }, { "ai_vehicle_enter", _h3s_ai_vehicle_enter },
 	{ "cs_run_command_script", _h3s_cs_run }, { "cs_queue_command_script", _h3s_cs_run },
 	{ "unit_kill", _h3s_unit_kill }, { "unit_kill_silent", _h3s_unit_kill },
 	{ "unit_has_weapon", _h3s_unit_has_weapon }, { "unit_has_weapon_readied", _h3s_unit_has_weapon },
@@ -324,7 +327,7 @@ static struct
 	{ "unit_exit_vehicle", _h3s_unit_exit_vehicle }, { "volume_teleport_players_not_inside", _h3s_volume_teleport },
 	{ "object_teleport_to_ai_point", _h3s_teleport_ai_point }, { "ai_vehicle_exit", _h3s_ai_vehicle_exit },
 	{ "unit_get_health", _h3s_object_get_health }, { "unit_get_shield", _h3s_object_get_health },
-	{ "unit_get_custom_animation_time", _h3s_vignette_time }, { "device_get_power", _h3s_one },
+	{ "unit_get_custom_animation_time", _h3s_vignette_time }, { "device_get_power", _h3s_device_get_power }, { "device_set_power", _h3s_device_flag }, { "device_operates_automatically_set", _h3s_device_flag }, { "device_closes_automatically_set", _h3s_device_flag }, { "device_animate_position", _h3s_device_set_position },
 	{ "object_model_target_destroyed", _h3s_target_destroyed }, { "object_model_targets_destroyed", _h3s_target_destroyed },
 	{ "object_buckling_magnitude_get", _h3s_answer_zero },
 };
@@ -337,7 +340,7 @@ as no-ops so the to-do list shows what is left */
 static char const *const h3s_noop_names[] =
 {
 	"object_can_take_damage", "object_cannot_take_damage", "object_cannot_die", "object_can_die", "unit_open", "unit_close",
-	"device_set_power", "device_operates_automatically_set", "device_group_change_only_once_more_set", "object_set_phantom_power",
+	"device_group_change_only_once_more_set", "object_set_phantom_power",
 	"unit_set_integrated_flashlight", "object_set_always_active", "object_set_persistent", "unit_set_active_camo",
 	"unit_only_takes_damage_from_players_team", "kill_volume_disable", "kill_volume_enable", "object_set_shield", "damage_players",
 	"game_save_cancel", "unit_falling_damage_disable", "unit_add_equipment", "object_damage_damage_section", "object_set_custom_animation_speed",
@@ -346,7 +349,7 @@ static char const *const h3s_noop_names[] =
 	"scenery_animation_start_at_frame", "device_animate_overlay", "device_set_position_track", "device_set_overlay_track", "custom_animation",
 	"custom_animation_loop", "unit_drop_support_weapon", "player2_set_pitch", "player3_set_pitch", "object_set_vision_mode_render_default",
 	"unit_doesnt_drop_items", "units_set_desired_flashlight_state", "unit_set_maximum_vitality", "object_set_shield_stun_infinite",
-	"prepare_to_switch_to_zone_set", "unit_set_enterable_by_player", "device_set_never_appears_locked", "device_closes_automatically_set",
+	"prepare_to_switch_to_zone_set", "unit_set_enterable_by_player", "device_set_never_appears_locked",
 	"object_function_set", "object_dynamic_simulation_disable", "damage_object_effect", "motion_blur", "scenery_animation_start_relative",
 	"scenery_animation_start_at_frame_loop", "player_training_activate_flashlight",
 	NULL
@@ -388,6 +391,8 @@ enum
 	_step_ai_point_teleport, /* (object_teleport_to_ai_point of the player: a: the point) */
 	_step_ai_vehicle_exit,  /* (ai_vehicle_exit: a: the AI value) */
 	_step_vignette,         /* (round 4: custom_animation_relative: a: the object's expression, b: the anchor flag) */
+	_step_reserve_seat,     /* (h3-play: ai_vehicle_reserve_seat: a: the vehicle's expression, b: the seat's - the flag's after it) */
+	_step_device_flag,      /* (h3-play: a: the object name's index | which << 16 - 1 power, 2 operates automatically, 3 closes automatically -, b: the value's expression) */
 	NUMBER_OF_STEP_KINDS,
 };
 
@@ -983,6 +988,12 @@ static void scripts_dump(struct h3_cache *cache, unsigned long scenario)
 
 static void point_resolve(real_point3d const *point, short *cluster_index, long *surface_index);
 static void run_event(char const *kind, char const *format, ...);
+static boolean devices_position(long name, float *value);
+static void devices_flag(long name, long which, float value, char const *who);
+static void vehicle_reserve_seat(unsigned long vehicle_datum, unsigned long seat_datum, struct h3s_script const *thread);
+static boolean expression_is_other_player(unsigned char const *e, int depth);
+static float devices_power(long name);
+static boolean devices_automatic_position(long name, float *value);
 
 /* ---------- private code: objectives' places (migration)
 
@@ -1903,6 +1914,32 @@ static boolean expression_is_player(unsigned char const *e, int depth)
 	return FALSE;
 }
 
+/* (h3-play) a co-op player's: the static scripts player1..player3 (player_01..), (unit ..) of one */
+static boolean expression_is_other_player(unsigned char const *e, int depth)
+{
+	long script;
+
+	if (!e || depth > 4)
+		return FALSE;
+	script = expression_script(e);
+	if (script != NONE)
+	{
+		char const *n = h3s.scripts[script].name;
+
+		return !strcmp(n, "player1") || !strcmp(n, "player2") || !strcmp(n, "player3") || !strcmp(n, "player_01") || !strcmp(n, "player_02") ||
+			!strcmp(n, "player_03");
+	}
+	if (expression_is_group(e))
+	{
+		unsigned char const *name = expression_at(get32(e + 0x10));
+		char const *text = name ? expression_text(name) : "";
+
+		if (!strcmp(text, "unit") || !strcmp(text, "object_get_parent"))
+			return expression_is_other_player(expression_at(expression_next(name)), depth + 1);
+	}
+	return FALSE;
+}
+
 static long squad_living(long squad);
 static boolean spare_encounter(long squad, char const *who);
 
@@ -2230,6 +2267,13 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		*value = (float)sqrt((p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y) + (p.z - q.z) * (p.z - q.z));
 		return TRUE;
 	}
+	case _h3s_device_get_power:
+	{
+		unsigned char const *device = expression_at(argument);
+
+		*value = devices_power(expression_index(device));
+		return TRUE;
+	}
 	case _h3s_device_get_position:
 	{
 		unsigned char const *device = expression_at(argument);
@@ -2237,10 +2281,17 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 
 		if (!device || (get16(device + 6) & 0xFF) != H3S_EXPRESSION_VALUE || name >= H3S_MAXIMUM_DEVICES)
 			return FALSE;
-		if (!h3s.device_known[name])
-			return device_near_position((long)name, value);
-		*value = h3s.device_position[name];
-		return TRUE;
+		/* (h3_campaign_devices.inc: a machine of the level moved as the scripts
+		set it, or an automatic door: its moved position) */
+		if (h3s.device_known[name])
+		{
+			if (!devices_position((long)name, value))
+				*value = h3s.device_position[name];
+			return TRUE;
+		}
+		if (devices_automatic_position((long)name, value))
+			return TRUE;
+		return device_near_position((long)name, value);
 	}
 	case _h3s_object_get_health:
 	{
@@ -2337,6 +2388,12 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		{
 			unit = unit ? expression_at(expression_next(unit)) : NULL;
 			unit = unit ? expression_at(expression_next(unit)) : NULL;
+		}
+		/* (h3-play: player1..3 - co-op players this engine does not have -: in no seat; HALO_H3_COOP_SEATS=0: not known, as before) */
+		if (unit && expression_is_other_player(unit, 0) && !(getenv("HALO_H3_COOP_SEATS") && !atoi(getenv("HALO_H3_COOP_SEATS"))))
+		{
+			*value = 0.0f;
+			return TRUE;
 		}
 		if (!unit || !expression_is_player(unit, 0) || player_unit == NONE || !(object = object_try_and_get(player_unit)))
 			return FALSE;
@@ -2829,6 +2886,25 @@ static void flatten(unsigned long datum, int depth)
 
 		if (player0 && flag >= 0 && flag < h3s.flag_count)
 			step_add(_step_teleport, flag, 0);
+		break;
+	}
+	case _h3s_reserve_seat:
+	{
+		unsigned char const *vehicle = expression_at(argument);
+
+		if (vehicle && expression_at(expression_next(vehicle)))
+			step_add(_step_reserve_seat, (long)argument, (long)expression_next(vehicle));
+		break;
+	}
+	case _h3s_device_flag:
+	{
+		unsigned char const *head = expression_at(get32(e + 0x10));
+		unsigned char const *device = expression_at(argument);
+		char const *text = head ? expression_text(head) : "";
+		long index = expression_index(device), which = strstr(text, "power") ? 1 : strstr(text, "operates") ? 2 : 3;
+
+		if (index >= 0 && index < H3S_MAXIMUM_DEVICES && expression_at(expression_next(device)))
+			step_add(_step_device_flag, index | (which << 16), (long)expression_next(device));
 		break;
 	}
 	case _h3s_device_group_set:
@@ -3803,6 +3879,15 @@ static void script_run_steps(long script, long tick)
 			vehicle_vignette((unsigned long)step->a, step->b, s);
 			s->pc++;
 			break;
+		case _step_reserve_seat:
+			vehicle_reserve_seat((unsigned long)step->a, (unsigned long)step->b, s);
+			s->pc++;
+			break;
+		case _step_device_flag:
+			if (evaluate((unsigned long)step->b, &value, 0))
+				devices_flag(step->a & 0xFFFF, step->a >> 16, value, s->name);
+			s->pc++;
+			break;
 		case _step_device_group:
 			if (step->a >= 0 && step->a < H3S_MAXIMUM_DEVICE_GROUPS && evaluate((unsigned long)step->b, &value, 0))
 			{
@@ -4602,6 +4687,8 @@ static void totals_gather(void)
 
 /* ---------- private code: the scenario's named objects and cutscene flags */
 
+#include "h3_campaign_devices.inc"
+
 static void objects_gather(struct h3_cache *cache, unsigned long scenario)
 {
 	/* (each kind's placements: Object Names' kind -> its block, element size) */
@@ -4673,6 +4760,7 @@ static void objects_gather(struct h3_cache *cache, unsigned long scenario)
 	}
 	platform_log("h3 campaign: %ld named objects (%ld with a placement, %ld of those placed by the level), %ld cutscene flags",
 		h3s.object_count, positioned, placed, h3s.flag_count);
+	devices_gather(cache, scenario);
 }
 
 void h3_campaign_clear(void)
@@ -5573,6 +5661,8 @@ static long wait_ai(unsigned long datum, unsigned long *values, long maximum, lo
 	return count;
 }
 
+static void play_summary_line(void);
+
 static void run_summary_lines(char const *reason)
 {
 	long i, wanted = 0, created = 0, unmade = 0, vehicles = 0, running = 0, waiting = 0;
@@ -5602,6 +5692,7 @@ static void run_summary_lines(char const *reason)
 	run_event("summary", "round 4: parameters bound %ld (unbound %ld); vehicles: crews seated %ld, Phantom bolts %ld, vignettes flown %ld; "
 		"spare squads %ld, placed in other squads' encounters %ld (%ld lent by squads not in play, %ld given back)", h3s_parameters_bound, h3s_parameters_unbound, h3sv.crews_seated,
 		h3sv.bolts_fired, h3sv.vignettes, h3s.spare_count, h3s.spares_placed, h3s.encounters_lent, h3s.spares_given_back);
+	play_summary_line();
 	for (i = 0; i < H3S_MAXIMUM_UNKNOWN_NAMES && h3s.unknown_names[i].name[0]; i++)
 	{
 		length += snprintf(line + length, sizeof(line) - (size_t)length, " %s:%ld", h3s.unknown_names[i].name, h3s.unknown_names[i].count);
@@ -5725,6 +5816,8 @@ static void run_move(long unit, long volume, char const *why)
 		grounded ? "" : any != NONE && any != made ? ", another structure BSP" : ", no ground found", why);
 }
 
+#include "h3_campaign_play.inc"
+
 static void run_update(void)
 {
 	long player = local_player_get_player_index(0);
@@ -5736,20 +5829,21 @@ static void run_update(void)
 	{
 		char const *setting = getenv("HALO_H3_RUN");
 
-		if (h3r.began || !setting || strncmp(setting, "fast", 4))
+		if (h3r.began || !setting || (strncmp(setting, "fast", 4) && strncmp(setting, "play", 4)))
 		{
 			h3r.began = TRUE;
 			return;
 		}
-		h3r.mode = 1;
-		h3r.limit = (setting[4] == ':' ? atol(setting + 5) : 2700) * 30;
+		/* (HALO_H3_RUN=play: h3_campaign_play.inc - walked, nothing forced until a stall) */
+		h3r.mode = strncmp(setting, "play", 4) ? 1 : 2;
+		h3r.limit = (setting[4] == ':' ? atol(setting + 5) : h3r.mode == 2 ? 7200 : 2700) * 30;
 		h3r.shots = getenv("HALO_H3_RUN_SHOTS") && atoi(getenv("HALO_H3_RUN_SHOTS"));
 		h3r.passive = getenv("HALO_H3_RUN_PASSIVE") && atoi(getenv("HALO_H3_RUN_PASSIVE"));
 		h3r.hold = !getenv("HALO_H3_RUN_HOLD") || atoi(getenv("HALO_H3_RUN_HOLD"));
 		h3r.enemies_since = h3r.pending_volume = h3r.target_volume = h3r.in_vehicle_since = NONE;
 		h3r.last_cheat = -100000;
-		run_event("harness", "mission %s: fast, limit %ld s; %ld scripts, %ld beats (dormant scripts some wake names), %ld squads (%ld named by "
-			"ai_place), %ld trigger volumes, %ld zone sets", h3s.map, h3r.limit / 30, h3s.script_count, h3s.beats_total, h3s.squad_count,
+		run_event("harness", "mission %s: %s, limit %ld s; %ld scripts, %ld beats (dormant scripts some wake names), %ld squads (%ld named by "
+			"ai_place), %ld trigger volumes, %ld zone sets", h3s.map, h3r.mode == 2 ? "play" : "fast", h3r.limit / 30, h3s.script_count, h3s.beats_total, h3s.squad_count,
 			h3s.squads_named, h3s.volume_count, h3s.zone_set_count);
 	}
 	/* (HALO_H3_RUN_CHAIN: the next mission begun - the harness's counts begin again) */
@@ -5758,8 +5852,10 @@ static void run_update(void)
 		int shots = h3r.shots, passive = h3r.passive, hold = h3r.hold;
 		long limit = h3r.limit;
 
+		int mode = h3r.mode;
+
 		memset(&h3r, 0, sizeof(h3r));
-		h3r.mode = 1;
+		h3r.mode = mode;
 		h3r.began = TRUE;
 		h3r.shots = shots, h3r.passive = passive, h3r.hold = hold, h3r.limit = limit;
 		h3r.enemies_since = h3r.pending_volume = h3r.target_volume = h3r.in_vehicle_since = NONE;
@@ -5784,7 +5880,7 @@ static void run_update(void)
 	if (h3s.clock >= h3r.limit)
 		run_summary("the limit");
 	/* (the fight: the nearest seen enemy faced and shot at, as Halo 2's harness) */
-	if (!h3r.passive)
+	if (!h3r.passive && h3r.mode == 1)
 	{
 		if (h3s.clock % 60 == 0)
 			player_control_aim_test_command((h3s.clock / 60) % 10 == 5 ? "near fight" : "face visible fight");
@@ -5803,6 +5899,21 @@ static void run_update(void)
 			h3r.enemies_since = NONE;
 		if (h3r.in_vehicle_since > h3s.clock)
 			h3r.in_vehicle_since = h3s.clock;
+	}
+	/* (play mode: walked each tick; the mission's end as below) */
+	if (h3r.mode == 2)
+	{
+		if (!h3s.won)
+			play_update(unit);
+		else if (!(getenv("HALO_H3_RUN_CHAIN") && atoi(getenv("HALO_H3_RUN_CHAIN"))))
+			run_summary("won");
+		else if (!h3r.chained_for_won)
+		{
+			h3r.chained_for_won = TRUE;
+			snprintf(h3r.chained_map, sizeof(h3r.chained_map), "%s", h3s.map);
+			run_summary_lines("won (the next mission follows)");
+		}
+		return;
 	}
 	if (h3s.clock - h3r.last_step < 45)
 		return;
@@ -6405,6 +6516,7 @@ void h3_campaign_update(void)
 		}
 	}
 	vehicles_update();
+	devices_update();
 	giants_update();
 	vehicles_look_test();
 	test_tour();
@@ -6421,7 +6533,7 @@ void h3_campaign_update(void)
 	{
 		static char const *const kinds[NUMBER_OF_STEP_KINDS] = { "end", "wait", "sleep", "place", "erase", "kill", "wake", "call", "set", "jump", "jump unless",
 			"zone set", "allegiance", "objective", "won", "save", "device", "object", "teleport", "device group", "fly", "speed", "unload", "load", "enter",
-			"command script", "erase current", "unit kill", "player exit", "volume teleport", "point teleport", "vehicle exit" };
+			"command script", "erase current", "unit kill", "player exit", "volume teleport", "point teleport", "vehicle exit", "vignette", "reserve seat", "device flag" };
 
 		for (i = 0; i < h3s.script_count; i++)
 		{
