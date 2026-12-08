@@ -94,6 +94,24 @@ boolean h3_forge_ui_name_draw(
 	char const *description,
 	char const *name,
 	boolean caret);
+/* (round 16) the name screen with an on-screen keyboard under the name, for a controller: rows of
+keys (each key's label; "" no key), the focused key's row and column, and the legend's line (its
+words after each button glyph: A, X, Y, B, Start - "" leaves one out); FALSE when not drawn */
+enum { H3_FORGE_UI_KEY_ROWS = 6, H3_FORGE_UI_KEY_COLUMNS = 10 };
+struct h3_forge_ui_keyboard
+{
+	short row_count, focus_row, focus_column;
+	char keys[H3_FORGE_UI_KEY_ROWS][H3_FORGE_UI_KEY_COLUMNS][12];
+	/* (a key's width in columns: the space bar's and the others' on the last row) */
+	unsigned char span[H3_FORGE_UI_KEY_ROWS][H3_FORGE_UI_KEY_COLUMNS];
+	char legend[5][16];
+};
+boolean h3_forge_ui_keyboard_draw(
+	char const *title,
+	char const *description,
+	char const *name,
+	boolean caret,
+	struct h3_forge_ui_keyboard const *keyboard);
 /* the start menu's FORGE pane's sidebar items (game_editor\sidebar_items):
 the index-th one's name ("save_changes") and Halo 3's words for it ("SAVE
 CHANGES"); FALSE past the last */

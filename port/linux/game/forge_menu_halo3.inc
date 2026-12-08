@@ -49,7 +49,21 @@ static struct
 	/* (round 15) SAVE AS NEW MAP...'s name screen up, the name typed */
 	boolean naming;
 	char name[FORGE_FILE_TITLE_SIZE];
+	/* (round 16) the name screen's keyboard: its focused key, capitals or not */
+	short key_row, key_column;
+	boolean capitals;
+	/* (round 16) CHANGE GAME TYPE's choice for the next round (forge_halo3.inc's types), if one is chosen */
+	short game_type;
+	boolean game_type_chosen;
 } forge_menu_halo3;
+
+/* (round 16, forge_halo3.inc's) the game types and teams */
+short forge_halo3_game_type_count(void);
+char const *forge_halo3_game_type_words(short type);
+short forge_halo3_game_type_now(void);
+boolean forge_halo3_new_round_as(short type);
+short forge_halo3_team_now(void);
+boolean forge_halo3_team_set(short team);
 
 /* the FORGE pane's rows before the layouts, and LAYOUTS' row of a pane row */
 enum
@@ -58,9 +72,217 @@ enum
 	_h3_editor_save,
 	_h3_editor_save_new,
 	_h3_editor_new_round,
+	_h3_editor_game_type,
+	_h3_editor_teams,
 	_h3_editor_end_game,
 	NUMBER_OF_H3_EDITOR_ACTIONS
 };
+
+/* (round 16) the name screen's on-screen keyboard, for a controller: Halo 3 named a map variant on the
+Xbox 360's own keyboard (the system's, not on the disc): this one is the nearest in the screen's look -
+the letters in order, the digits, a few marks, then SPACE, DELETE, ABC (capitals on and off) and DONE across the last row;
+the d-pad moves, A types the key, X deletes, Y a space, B cancels, Start (Enter) is done; the keyboard
+types too. HALO_H3_FORGE_KEYBOARD=0: round 15's screen (the keyboard alone) */
+static char const *const forge_menu_halo3_key_rows[] = { "ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ-'.!", "1234567890" };
+enum
+{
+	H3_KEY_LETTER_ROWS = 4,
+	H3_KEY_ROWS = 5,
+	/* the last row's keys, each so many columns wide */
+	_h3_key_space = 0,
+	_h3_key_delete,
+	_h3_key_caps,
+	_h3_key_done,
+	NUMBER_OF_H3_KEYS_LAST
+};
+static unsigned char const forge_menu_halo3_key_spans[NUMBER_OF_H3_KEYS_LAST] = { 4, 2, 2, 2 };
+
+static boolean forge_menu_halo3_keyboard(
+	void)
+{
+	char const *setting = getenv("HALO_H3_FORGE_KEYBOARD");
+
+	return !(setting && !atoi(setting));
+}
+
+/* (round 16) whether the pane has CHANGE GAME TYPE and CHANGE TEAMS (HALO_H3_FORGE_GAME_TYPES=0: not -
+their rows say so and do nothing) */
+static boolean forge_menu_halo3_game_types(
+	void)
+{
+	char const *setting = getenv("HALO_H3_FORGE_GAME_TYPES");
+
+	return !(setting && !atoi(setting));
+}
+
+/* the last row's key under a column, and its first column */
+static short forge_menu_halo3_last_key(
+	short column)
+{
+	short key, first = 0;
+
+	for (key = 0; key < NUMBER_OF_H3_KEYS_LAST; key++)
+	{
+		first = (short)(first + forge_menu_halo3_key_spans[key]);
+		if (column < first)
+			return key;
+	}
+	return NUMBER_OF_H3_KEYS_LAST - 1;
+}
+
+static short forge_menu_halo3_last_key_column(
+	short key)
+{
+	short k, first = 0;
+
+	for (k = 0; k < key; k++)
+		first = (short)(first + forge_menu_halo3_key_spans[k]);
+	return first;
+}
+
+/* a character added to the name, a space too; FALSE when full */
+static boolean forge_menu_halo3_name_add(
+	char c)
+{
+	size_t length = strlen(forge_menu_halo3.name);
+
+	if (length + 1 >= sizeof(forge_menu_halo3.name))
+		return FALSE;
+	forge_menu_halo3.name[length] = c;
+	forge_menu_halo3.name[length + 1] = 0;
+	return TRUE;
+}
+
+static void forge_menu_halo3_naming_end(boolean keep);
+
+/* (round 16) the name screen's controls: the keyboard's, B cancels, Start is done */
+static void forge_menu_halo3_keyboard_handle(
+	unsigned int pressed)
+{
+	short *row = &forge_menu_halo3.key_row, *column = &forge_menu_halo3.key_column;
+	size_t length = strlen(forge_menu_halo3.name);
+	boolean done = (pressed & GUIDE_INPUT_START) != 0;
+
+	if (pressed & GUIDE_INPUT_B)
+	{
+		forge_menu_halo3_naming_end(FALSE);
+		return;
+	}
+	if (pressed & (GUIDE_INPUT_UP | GUIDE_INPUT_DOWN))
+	{
+		short was = *row;
+
+		*row = (short)((*row + ((pressed & GUIDE_INPUT_UP) ? H3_KEY_ROWS - 1 : 1)) % H3_KEY_ROWS);
+		/* (onto the last row: the key under the column; off it: that key's first column) */
+		if (was == H3_KEY_ROWS - 1 && *row != was)
+			*column = forge_menu_halo3_last_key_column(*column);
+		sound(SOUND_CURSOR);
+	}
+	if (pressed & (GUIDE_INPUT_LEFT | GUIDE_INPUT_RIGHT))
+	{
+		if (*row == H3_KEY_ROWS - 1)
+		{
+			short key = forge_menu_halo3_last_key(*column);
+
+			key = (short)((key + ((pressed & GUIDE_INPUT_LEFT) ? NUMBER_OF_H3_KEYS_LAST - 1 : 1)) % NUMBER_OF_H3_KEYS_LAST);
+			*column = forge_menu_halo3_last_key_column(key);
+		}
+		else
+			*column = (short)((*column + ((pressed & GUIDE_INPUT_LEFT) ? H3_FORGE_UI_KEY_COLUMNS - 1 : 1)) % H3_FORGE_UI_KEY_COLUMNS);
+		sound(SOUND_CURSOR);
+	}
+	if (pressed & GUIDE_INPUT_X)
+	{
+		if (length)
+			forge_menu_halo3.name[length - 1] = 0;
+		sound(length ? SOUND_CURSOR : SOUND_ERROR);
+	}
+	if (pressed & GUIDE_INPUT_Y)
+		sound(forge_menu_halo3_name_add(' ') ? SOUND_CURSOR : SOUND_ERROR);
+	if (pressed & GUIDE_INPUT_A)
+	{
+		if (*row < H3_KEY_LETTER_ROWS)
+		{
+			char c = forge_menu_halo3_key_rows[*row][PIN(*column, 0, H3_FORGE_UI_KEY_COLUMNS - 1)];
+
+			if (!forge_menu_halo3.capitals && c >= 'A' && c <= 'Z')
+				c = (char)(c - 'A' + 'a');
+			sound(forge_menu_halo3_name_add(c) ? SOUND_CURSOR : SOUND_ERROR);
+		}
+		else
+		{
+			switch (forge_menu_halo3_last_key(*column))
+			{
+			case _h3_key_space:
+				sound(forge_menu_halo3_name_add(' ') ? SOUND_CURSOR : SOUND_ERROR);
+				break;
+			case _h3_key_delete:
+				if (length)
+					forge_menu_halo3.name[length - 1] = 0;
+				sound(length ? SOUND_CURSOR : SOUND_ERROR);
+				break;
+			case _h3_key_caps:
+				forge_menu_halo3.capitals = !forge_menu_halo3.capitals;
+				sound(SOUND_CURSOR);
+				break;
+			default:
+				done = TRUE;
+				break;
+			}
+		}
+	}
+	if (done)
+	{
+		length = strlen(forge_menu_halo3.name);
+		while (length && forge_menu_halo3.name[length - 1] == ' ')
+			forge_menu_halo3.name[--length] = 0;
+		if (!length)
+			sound(SOUND_ERROR);
+		else
+			forge_menu_halo3_naming_end(TRUE);
+	}
+}
+
+/* (round 16) the keyboard as h3_forge_ui.c draws it */
+static void forge_menu_halo3_keyboard_view(
+	struct h3_forge_ui_keyboard *keyboard)
+{
+	static char const *const last[NUMBER_OF_H3_KEYS_LAST] = { "SPACE", "DELETE", "ABC", "DONE" };
+	short r, c;
+
+	memset(keyboard, 0, sizeof(*keyboard));
+	keyboard->row_count = H3_KEY_ROWS;
+	keyboard->focus_row = forge_menu_halo3.key_row;
+	keyboard->focus_column = forge_menu_halo3.key_column;
+	for (r = 0; r < H3_KEY_LETTER_ROWS; r++)
+	{
+		for (c = 0; c < H3_FORGE_UI_KEY_COLUMNS; c++)
+		{
+			char k = forge_menu_halo3_key_rows[r][c];
+
+			if (!forge_menu_halo3.capitals && k >= 'A' && k <= 'Z')
+				k = (char)(k - 'A' + 'a');
+			keyboard->keys[r][c][0] = k;
+			keyboard->span[r][c] = 1;
+		}
+	}
+	for (c = 0; c < NUMBER_OF_H3_KEYS_LAST; c++)
+	{
+		short column = forge_menu_halo3_last_key_column(c);
+
+		snprintf(keyboard->keys[H3_KEY_ROWS - 1][column], sizeof(keyboard->keys[0][0]), "%s", c == _h3_key_caps && forge_menu_halo3.capitals ?
+			"abc" : last[c]);
+		keyboard->span[H3_KEY_ROWS - 1][column] = forge_menu_halo3_key_spans[c];
+	}
+	/* (the focus on the last row: its key's first column) */
+	if (keyboard->focus_row == H3_KEY_ROWS - 1)
+		keyboard->focus_column = forge_menu_halo3_last_key_column(forge_menu_halo3_last_key(keyboard->focus_column));
+	snprintf(keyboard->legend[0], sizeof(keyboard->legend[0]), "Type");
+	snprintf(keyboard->legend[1], sizeof(keyboard->legend[1]), "Delete");
+	snprintf(keyboard->legend[2], sizeof(keyboard->legend[2]), "Space");
+	snprintf(keyboard->legend[3], sizeof(keyboard->legend[3]), "Cancel");
+	snprintf(keyboard->legend[4], sizeof(keyboard->legend[4]), "Done");
+}
 #define H3_EDITOR_END_GAME_ARMED 30000
 
 static short forge_menu_halo3_layouts_row(
@@ -139,6 +361,11 @@ static boolean forge_menu_halo3_editor_handle(
 	short rows = (short)(NUMBER_OF_H3_EDITOR_ACTIONS + (map_index != NONE ? map_entry_count(map_index) : 0));
 	short *row = &forge_menu_halo3.editor_row;
 
+	if (forge_menu_halo3.naming && forge_menu_halo3_keyboard())
+	{
+		forge_menu_halo3_keyboard_handle(pressed);
+		return TRUE;
+	}
 	if (forge_menu_halo3.naming)
 	{
 		if (pressed & (GUIDE_INPUT_A | GUIDE_INPUT_START))
@@ -166,10 +393,56 @@ static boolean forge_menu_halo3_editor_handle(
 		}
 		return TRUE;
 	}
+	/* (round 16: CHANGE GAME TYPE and CHANGE TEAMS are spinners, Halo 3's: left and right change them) */
+	if ((pressed & (GUIDE_INPUT_LEFT | GUIDE_INPUT_RIGHT)) && (*row == _h3_editor_game_type || *row == _h3_editor_teams))
+	{
+		short step = (short)((pressed & GUIDE_INPUT_LEFT) ? -1 : 1);
+
+		if (!forge_menu_halo3_game_types())
+			sound(SOUND_ERROR);
+		else if (*row == _h3_editor_game_type)
+		{
+			short count = forge_halo3_game_type_count();
+			short type = !forge_menu_halo3.game_type_chosen ? forge_halo3_game_type_now() : forge_menu_halo3.game_type;
+
+			forge_menu_halo3.game_type = (short)((type + step + count) % count);
+			forge_menu_halo3.game_type_chosen = TRUE;
+			platform_log("forge: Halo 3's CHANGE GAME TYPE: %s next round", forge_halo3_game_type_words(forge_menu_halo3.game_type));
+			sound(SOUND_CURSOR);
+		}
+		else
+		{
+			short team = forge_halo3_team_now();
+
+			sound(team != NONE && forge_halo3_team_set((short)(1 - team)) ? SOUND_CURSOR : SOUND_ERROR);
+		}
+		return TRUE;
+	}
 	if (pressed & GUIDE_INPUT_A)
 	{
 		switch (*row)
 		{
+		case _h3_editor_game_type:
+		case _h3_editor_teams:
+			/* (A on a spinner: its next value; the game type's taken as a new round now) */
+			if (!forge_menu_halo3_game_types())
+				sound(SOUND_ERROR);
+			else if (*row == _h3_editor_teams)
+			{
+				short team = forge_halo3_team_now();
+
+				sound(team != NONE && forge_halo3_team_set((short)(1 - team)) ? SOUND_CURSOR : SOUND_ERROR);
+			}
+			else
+			{
+				short type = !forge_menu_halo3.game_type_chosen ? forge_halo3_game_type_now() : forge_menu_halo3.game_type;
+
+				platform_log("forge: Halo 3's CHANGE GAME TYPE: a new round as %s", forge_halo3_game_type_words(type));
+				forge_menu_halo3.game_type_chosen = FALSE;
+				sound(forge_halo3_new_round_as(type) ? SOUND_FORWARD : SOUND_ERROR);
+				close_screen();
+			}
+			return TRUE;
 		case _h3_editor_player_mode:
 			platform_log("forge: Halo 3's GO TO PLAYER MODE");
 			forge_menu_ask(_forge_menu_ask_spartan, 0, 0, NULL);
@@ -182,6 +455,9 @@ static boolean forge_menu_halo3_editor_handle(
 
 			new_title(forge_menu_halo3.name, sizeof(forge_menu_halo3.name));
 			forge_menu_halo3.naming = TRUE;
+			forge_menu_halo3.key_row = 0;
+			forge_menu_halo3.key_column = 0;
+			forge_menu_halo3.capitals = FALSE;
 			while (input_get_key(&key))
 				;
 			platform_text_field(TRUE);
@@ -191,6 +467,18 @@ static boolean forge_menu_halo3_editor_handle(
 		}
 		case _h3_editor_new_round:
 			platform_log("forge: Halo 3's START NEW ROUND");
+			/* (round 16: the game type CHANGE GAME TYPE chose, if another) */
+			if (forge_menu_halo3_game_types() && forge_menu_halo3.game_type_chosen &&
+				forge_menu_halo3.game_type != forge_halo3_game_type_now())
+			{
+				short type = forge_menu_halo3.game_type;
+
+				forge_menu_halo3.game_type_chosen = FALSE;
+				sound(forge_halo3_new_round_as(type) ? SOUND_FORWARD : SOUND_ERROR);
+				close_screen();
+				return TRUE;
+			}
+			forge_menu_halo3.game_type_chosen = FALSE;
 			forge_menu_ask(_forge_menu_ask_round, 0, 0, NULL);
 			sound(SOUND_FORWARD);
 			close_screen();
@@ -552,11 +840,13 @@ boolean forge_menu_halo3_draw(
 
 		boolean own = forge_menu_halo3_pane_rows();
 		/* (round 15: its own rows, Halo 3's order - GO TO PLAYER MODE, SAVE CHANGES, SAVE AS NEW MAP...,
-		START NEW ROUND, END GAME; Privacy, the game type and teams spinners and LEAVE GAME are not offered) */
+		START NEW ROUND, (round 16) CHANGE GAME TYPE, CHANGE TEAMS, END GAME; Privacy and LEAVE GAME are not
+		offered) */
 		static struct { char const *name, *words; } const own_rows[NUMBER_OF_H3_EDITOR_ACTIONS] =
 		{
 			{ "exit_editor_mode", "GO TO PLAYER MODE" }, { "save_map", "SAVE CHANGES" }, { "save_map_as", "SAVE AS NEW MAP..." },
-			{ "reset_map", "START NEW ROUND" }, { "end_session", "END GAME" },
+			{ "reset_map", "START NEW ROUND" }, { "change_game_type", "CHANGE GAME TYPE" }, { "change_teams", "CHANGE TEAMS" },
+			{ "end_session", "END GAME" },
 		};
 		short first = own ? NUMBER_OF_H3_EDITOR_ACTIONS : NUMBER_OF_LAYOUTS_ACTIONS;
 
@@ -567,6 +857,13 @@ boolean forge_menu_halo3_draw(
 
 			forge_menu_halo3_words("MAP VARIANT NAME", title, sizeof(title));
 			forge_menu_halo3_words("Enter a name for your map variant.", line, sizeof(line));
+			if (forge_menu_halo3_keyboard())
+			{
+				struct h3_forge_ui_keyboard keyboard;
+
+				forge_menu_halo3_keyboard_view(&keyboard);
+				return h3_forge_ui_keyboard_draw(title, line, forge_menu_halo3.name, (system_milliseconds() / 500) % 2 == 0, &keyboard);
+			}
 			return h3_forge_ui_name_draw(title, line, forge_menu_halo3.name, (system_milliseconds() / 500) % 2 == 0);
 		}
 		view.screen = H3_FORGE_UI_EDITOR;
@@ -594,6 +891,33 @@ boolean forge_menu_halo3_draw(
 			for (j = 0; own && j < NUMBER_OF_H3_EDITOR_ACTIONS; j++)
 				if (!strcmp(name, own_rows[j].name))
 					snprintf(view.rows[j], sizeof(view.rows[0]), "%s", text);
+		}
+		/* (round 16: the spinners' values after their words - the game type the next round's, the team the
+		player's; between arrows while focused) */
+		if (own && forge_menu_halo3_game_types())
+		{
+			short type = !forge_menu_halo3.game_type_chosen ? forge_halo3_game_type_now() : forge_menu_halo3.game_type;
+			short team = forge_halo3_team_now();
+			char words[H3_FORGE_UI_NAME], value[48];
+			short j;
+
+			for (j = _h3_editor_game_type; j <= _h3_editor_teams; j++)
+			{
+				if (j == _h3_editor_game_type)
+					forge_menu_halo3_words(forge_halo3_game_type_words(type), value, sizeof(value));
+				else
+					snprintf(value, sizeof(value), "%s", team == NONE ? "No Teams" : team ? "Blue Team" : "Red Team");
+				snprintf(words, sizeof(words), "%s", view.rows[j]);
+				/* (the list's width holds about 28 characters: a long value alone between its arrows) */
+				if (j == view.focus && strlen(words) + strlen(value) + 6 > 28)
+					snprintf(view.rows[j], sizeof(view.rows[0]), "< %s >", value);
+				else if (j == view.focus)
+					snprintf(view.rows[j], sizeof(view.rows[0]), "%s  < %s >", words, value);
+				else if (strlen(words) + strlen(value) + 2 > 28 && !strncmp(words, "CHANGE ", 7))
+					snprintf(view.rows[j], sizeof(view.rows[0]), "%s: %s", words + 7, value);
+				else
+					snprintf(view.rows[j], sizeof(view.rows[0]), "%s: %s", words, value);
+			}
 		}
 		if (own && armed(H3_EDITOR_END_GAME_ARMED, GUIDE_INPUT_A))
 		{

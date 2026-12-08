@@ -66,6 +66,7 @@ boolean h3_forge_ui_editor_item(short index, char *name, int name_size, char *te
 boolean h3_forge_ui_string(unsigned long id, char *out, int size) { (void)id; if (size > 0) out[0] = 0; return FALSE; }
 boolean h3_forge_ui_words(char const *text, char *out, int size) { (void)text; if (size > 0) out[0] = 0; return FALSE; }
 boolean h3_forge_ui_name_draw(char const *title, char const *description, char const *name, boolean caret) { (void)title; (void)description; (void)name; (void)caret; return FALSE; }
+boolean h3_forge_ui_keyboard_draw(char const *title, char const *description, char const *name, boolean caret, struct h3_forge_ui_keyboard const *keyboard) { (void)title; (void)description; (void)name; (void)caret; (void)keyboard; return FALSE; }
 boolean h3_forge_ui_pickup_text(struct h3_cache *cache, char const *name, wchar_t *one, int one_size, wchar_t *many, int many_size) { (void)cache; (void)name; (void)one; (void)one_size; (void)many; (void)many_size; return FALSE; }
 
 #else
@@ -1950,6 +1951,16 @@ item text's place the title ("MAP VARIANT NAME"), its description's the line ("E
 variant."), the name typed in a focus bar under them, and a legend of Halo 3's glyphs */
 boolean h3_forge_ui_name_draw(char const *title, char const *description, char const *name, boolean caret)
 {
+	return h3_forge_ui_keyboard_draw(title, description, name, caret, NULL);
+}
+
+/* (round 16) the name screen, and under the name an on-screen keyboard (keyboard, NULL none): a grid
+of keys in the panel's width, the focused one on the focus bar's colour, the legend the keyboard's
+buttons. Not Halo 3's own (its keyboard is the Xbox 360's system one, not on the disc): its look is
+this screen's (the panel, the bar, the font) */
+boolean h3_forge_ui_keyboard_draw(char const *title, char const *description, char const *name, boolean caret,
+	struct h3_forge_ui_keyboard const *keyboard)
+{
 	struct h3fu_screen const *screen;
 	struct h3fu_text const *item = NULL, *line = NULL;
 	float width, height, argb[4], bar[4] = { 0.55f, 0.79f, 0.55f, 0.12f };
@@ -1997,14 +2008,72 @@ boolean h3_forge_ui_name_draw(char const *title, char const *description, char c
 	snprintf(shown, sizeof(shown), "%s%s", name, caret ? "_" : "");
 	text_color(item, 1.0f, argb);
 	text_draw_ascii(shown, bounds, argb, (item->flags & ~(FLAG(4) | FLAG(6))) | FLAG(3) | FLAG(18), item->font);
+	if (keyboard)
+	{
+		/* (the keys: rows under the name, as wide as the name's bar) */
+		float key_width = (float)(bounds[3] - bounds[1]) / (float)H3_FORGE_UI_KEY_COLUMNS, key_height = 30.0f;
+		float grid_top = (float)bounds[2] + 22.0f;
+		float plain[4] = { 0.35f, 0.30f, 0.33f, 0.38f }, edge[4] = { 0.5f, 0.55f, 0.62f, 0.70f };
+		short r, c;
+
+		for (r = 0; r < keyboard->row_count && r < H3_FORGE_UI_KEY_ROWS; r++)
+		{
+			float left = (float)bounds[1];
+
+			for (c = 0; c < H3_FORGE_UI_KEY_COLUMNS; c = (short)(c + (keyboard->span[r][c] ? keyboard->span[r][c] : 1)))
+			{
+				float span = (float)(keyboard->span[r][c] ? keyboard->span[r][c] : 1);
+				float top = grid_top + (float)r * (key_height + 4.0f), right = left + span * key_width;
+				boolean focused = r == keyboard->focus_row && c == keyboard->focus_column;
+				short key_bounds[4];
+
+				if (!keyboard->keys[r][c][0])
+				{
+					left = right;
+					continue;
+				}
+				rectangle_draw(top - 1.0f, left + 1.0f, top + key_height + 1.0f, right - 1.0f, focused ? bar : edge);
+				rectangle_draw(top, left + 2.0f, top + key_height, right - 2.0f, focused ? bar : plain);
+				key_bounds[0] = (short)(top + 3.0f);
+				key_bounds[1] = (short)left;
+				key_bounds[2] = (short)(top + key_height);
+				key_bounds[3] = (short)right;
+				text_color(item, 1.0f, argb);
+				text_draw_ascii(keyboard->keys[r][c], key_bounds, argb, (item->flags & ~(FLAG(3) | FLAG(4) | FLAG(6))) | FLAG(18), item->font);
+				left = right;
+			}
+		}
+	}
 	if (screen->legend_present)
 	{
-		static char const words[] = "A Done   B Cancel";
-		short n;
+		/* (A and B as Halo 3's glyphs, U+E100 and U+E101; the keyboard's: A, X, Y, B, Start - U+E100,
+		E102, E103, E101, E10C) */
+		static wchar_t const glyphs[5] = { 0xE100, 0xE102, 0xE103, 0xE101, 0xE10C };
+		short n = 0, k;
 
-		/* (A and B as Halo 3's glyphs, U+E100 and U+E101) */
-		for (n = 0; words[n] && n < (short)NUMBEROF(legend) - 1; n++)
-			legend[n] = (wchar_t)(n == 0 ? 0xE100 : n == 9 ? 0xE101 : (unsigned char)words[n]);
+		if (!keyboard)
+		{
+			static char const words[] = "A Done   B Cancel";
+
+			for (n = 0; words[n] && n < (short)NUMBEROF(legend) - 1; n++)
+				legend[n] = (wchar_t)(n == 0 ? 0xE100 : n == 9 ? 0xE101 : (unsigned char)words[n]);
+		}
+		else
+		{
+			for (k = 0; k < 5; k++)
+			{
+				char const *w = keyboard->legend[k];
+
+				if (!w[0] || n + 4 + (short)strlen(w) >= (short)NUMBEROF(legend) - 1)
+					continue;
+				if (n)
+					legend[n++] = ' ', legend[n++] = ' ';
+				legend[n++] = glyphs[k];
+				legend[n++] = ' ';
+				for (; *w; w++)
+					legend[n++] = (wchar_t)(unsigned char)*w;
+			}
+		}
 		legend[n] = 0;
 		text_color(&screen->legend, 1.0f, argb);
 		text_draw(legend, screen->legend.bounds, argb, screen->legend.flags, screen->legend.font);

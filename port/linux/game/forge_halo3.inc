@@ -369,6 +369,152 @@ static boolean forge_halo3_hud_draw(
 	return h3_hud_sandbox_draw(local_player_index, state, forge_halo3_spent(NONE, NULL), h3_forge_budget()) != 0;
 }
 
+/* (round 16) the FORGE pane's CHANGE GAME TYPE and CHANGE TEAMS (forge_menu_halo3.inc). Halo 3's Forge
+game is a game type of its own whose type can be changed - Slayer, Capture the Flag... - for the next
+round; this port's Forge game is its "Forge" variant (forge_variant_build: free for all slayer, no
+score reached), and the types are the engine's that a layout is played as (forge_play_types), each
+kept as a Forge game: no score reached, respawning at once. A new round of another type is a new
+game of the map with the layout as it stands now (taken as a save takes it, not written) - the
+engine's variant is set as a game starts, so a map reset cannot change it -, the monitor or the
+Spartan as before. Teams: the local player put on red or blue in a team type at once (its unit's
+team with it, no death), as Halo 3's Forge moves a player. HALO_H3_FORGE_GAME_TYPES=0: neither row */
+static struct
+{
+	char const *words;
+	short play_type;      /* (forge_play_types' index; NONE: forge_variant_build's own) */
+} const forge_halo3_game_types[] =
+{
+	{ "Forge", NONE },
+	{ "Slayer", 0 },
+	{ "Team Slayer", 1 },
+	{ "Capture the Flag", 2 },
+	{ "King of the Hill", 3 },
+	{ "Oddball", 4 },
+};
+
+short forge_halo3_game_type_count(void);
+char const *forge_halo3_game_type_words(short type);
+short forge_halo3_game_type_now(void);
+boolean forge_halo3_new_round_as(short type);
+short forge_halo3_team_now(void);
+boolean forge_halo3_team_set(short team);
+
+short forge_halo3_game_type_count(
+	void)
+{
+	return (short)NUMBEROF(forge_halo3_game_types);
+}
+
+char const *forge_halo3_game_type_words(
+	short type)
+{
+	return type >= 0 && type < (short)NUMBEROF(forge_halo3_game_types) ? forge_halo3_game_types[type].words : "";
+}
+
+/* the game's type now: its variant's engine and teams against each type's (the Forge variant by its name) */
+short forge_halo3_game_type_now(
+	void)
+{
+	struct game_variant const *now = game_engine_get_variant();
+	struct game_variant made;
+	struct game_variant forge;
+	short type;
+
+	if (!now || !forge_globals.game_active)
+		return 0;
+	forge_variant_build(&forge);
+	if (!csmemcmp(now->human_readable_game_description, forge.human_readable_game_description, sizeof(forge.human_readable_game_description)))
+		return 0;
+	for (type = 1; type < (short)NUMBEROF(forge_halo3_game_types); type++)
+	{
+		csmemset(&made, 0, sizeof(made));
+		forge_play_types[forge_halo3_game_types[type].play_type].build(&made);
+		if (made.game_engine_index == now->game_engine_index && !made.universal_variant.teams == !now->universal_variant.teams)
+			return type;
+	}
+	return 0;
+}
+
+/* a new round of a type: the same type, the engine's map reset (the round ask's); another, a new game of
+the map, the layout as it stands; FALSE if it can't be */
+boolean forge_halo3_new_round_as(
+	short type)
+{
+	struct game_variant variant;
+	char why[FORGE_STORE_WHY_SIZE];
+	short map_index;
+
+	if (type < 0 || type >= (short)NUMBEROF(forge_halo3_game_types) || !forge_globals.game_active || forge_globals.playing)
+		return FALSE;
+	if (type == forge_halo3_game_type_now())
+	{
+		forge_globals.round_requested = TRUE;
+		return TRUE;
+	}
+	map_index = forge_map_of_level(forge_globals.game_map);
+	if (map_index == NONE)
+		return FALSE;
+	if (object_try_and_get(forge_globals.held_object_index))
+		forge_drop();
+	forge_placed_update();
+	forge_homes_update();
+	why[0] = 0;
+	if (!forge_variant_capture(&forge_variant_layout, forge_globals.variant_title[0] ? forge_globals.variant_title : "New Round", NULL,
+		TRUE, why, sizeof(why)))
+	{
+		forge_menu_notice("%s", why[0] ? why : "The layout can't be taken to the new round.");
+		return FALSE;
+	}
+	forge_globals.variant_pending = TRUE;
+	if (forge_halo3_game_types[type].play_type == NONE)
+		forge_variant_build(&variant);
+	else
+	{
+		struct game_variant forge;
+
+		forge_play_types[forge_halo3_game_types[type].play_type].build(&variant);
+		/* (a Forge game still: no score reached, respawning at once) */
+		forge_variant_build(&forge);
+		variant.universal_variant.score_to_win = forge.universal_variant.score_to_win;
+		variant.universal_variant.respawn_time = 0;
+		variant.universal_variant.suicide_penalty = 0;
+	}
+	platform_log("forge: Halo 3's new round as %s: a new game of %s, the layout's %d records", forge_halo3_game_types[type].words,
+		forge_globals.game_map, forge_variant_layout.record_count);
+	forge_game_ask(map_index, &variant, FALSE);
+	return TRUE;
+}
+
+/* the local player's team (0 red, 1 blue), NONE in a game of no teams */
+short forge_halo3_team_now(
+	void)
+{
+	long player_index = local_player_get_player_index(0);
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+
+	if (!player || !forge_globals.game_active || !game_engine_has_teams())
+		return NONE;
+	return (short)(player->team_index == 1 ? 1 : 0);
+}
+
+boolean forge_halo3_team_set(
+	short team)
+{
+	long player_index = local_player_get_player_index(0);
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+	struct object_datum *unit;
+
+	if (!player || team < 0 || team > 1 || forge_halo3_team_now() == NONE)
+		return FALSE;
+	player->team_index = team;
+	player->network_player_data.team_index = (char)team;
+	unit = player->unit_index != NONE ? object_try_and_get(player->unit_index) : NULL;
+	if (unit)
+		unit->object.owner_team_index = team;
+	platform_log("forge: Halo 3's CHANGE TEAMS: the player on the %s team", team ? "blue" : "red");
+	return TRUE;
+}
+
 #else
 
 static boolean forge_halo3_hud_draw(short local_player_index) { (void)local_player_index; return FALSE; }
