@@ -830,7 +830,7 @@ void structure_render_diffuse_texture(
 			NULL,
 			NULL);
 
-		rasterizer_environment_diffuse_textures_end();
+		rasterizer_environment_diffuse_textures_end(); HALO2_HOOK_ENVIRONMENT_GLOW();
 	}
 
 	profile_exit(render_structure_diffuse_textures_section);

@@ -4039,6 +4039,10 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 /* ---------- private code: drawing */
 
 static float h3m_scale, h3m_left, h3m_top;   /* (the frame on the view: pixels a unit, its corner) */
+/* (round 25: pixels a unit down - the 360 scales its 1152 x 640 interface to fill the 16:9 screen, 1.111 across and
+1.125 down at 720p: Xenia's menu was 1.8% taller than ours, drawn at one scale with a 4.5-pixel band above and below.
+A view within 2% of 16:9 is filled so; others as before, one scale. HALO_H3_MENU_FILL=0: one scale) */
+static float h3m_scale_y;
 static float h3m_view_width, h3m_view_height;
 
 /* (d3d8_gl.c's: the frame's rectangle blurred in place - fractions of the
@@ -4070,9 +4074,9 @@ static void screen_blur_draw(struct h3m_bitmap const *b, float top, float left)
 		return;
 	}
 	x0 = (h3m_left + h3m_scale * left) / h3m_view_width;
-	y0 = (h3m_top + h3m_scale * top) / h3m_view_height;
+	y0 = (h3m_top + h3m_scale_y * top) / h3m_view_height;
 	x1 = x0 + h3m_scale * (float)(b->bounds[3] - b->bounds[1]) / h3m_view_width;
-	y1 = y0 + h3m_scale * (float)(b->bounds[2] - b->bounds[0]) / h3m_view_height;
+	y1 = y0 + h3m_scale_y * (float)(b->bounds[2] - b->bounds[0]) / h3m_view_height;
 	if (getenv("HALO_H3_MENU_LOG"))
 	{
 		static int logged;
@@ -4255,7 +4259,7 @@ static void bitmap_draw(struct h3m_bitmap const *b, float top, float left, short
 		high = (float)(b->bounds[2] - b->bounds[0]);
 	}
 	x0 = h3m_left + h3m_scale * left;
-	y0 = h3m_top + h3m_scale * top;
+	y0 = h3m_top + h3m_scale_y * top;
 	/* (its corners, in the widget's own units: scaled about its animation's origin, then turned
 	- clockwise, degrees - about its rotation's) */
 	for (corner = 0; corner < 4; corner++)
@@ -4278,7 +4282,7 @@ static void bitmap_draw(struct h3m_bitmap const *b, float top, float left, short
 			cy = oy + dx * sn + dy * c;
 		}
 		xs[corner] = x0 + h3m_scale * cx;
-		ys[corner] = y0 + h3m_scale * cy;
+		ys[corner] = y0 + h3m_scale_y * cy;
 	}
 	extra_reset();
 	quad_draw4(texture->bitmap, xs, ys,
@@ -4290,7 +4294,7 @@ static void bitmap_draw(struct h3m_bitmap const *b, float top, float left, short
 		/* (a lit glass's light, added: its fade in the colour - adding takes no alpha) */
 		float lit[4] = { 1.0f, argb[1] * argb[0] * argb[0], argb[2] * argb[0] * argb[0], argb[3] * argb[0] * argb[0] };
 
-		quad_draw(texture->glow, x0, y0, x0 + h3m_scale * wide, y0 + h3m_scale * high,
+		quad_draw(texture->glow, x0, y0, x0 + h3m_scale * wide, y0 + h3m_scale_y * high,
 			rect[0] * (float)texture->width / (float)texture->texture_width, rect[2] * (float)texture->height / (float)texture->texture_height,
 			rect[1] * (float)texture->width / (float)texture->texture_width, rect[3] * (float)texture->height / (float)texture->texture_height,
 			argb_of(lit), 3);
@@ -4373,11 +4377,11 @@ static struct h3m_picture const *picture_of(char const *name)
 static void picture_draw(char const *name, struct h3m_bitmap const *b, float top, float left, float const *argb)
 {
 	struct h3m_picture const *picture = picture_of(name);
-	float x0 = h3m_left + h3m_scale * left, y0 = h3m_top + h3m_scale * top;
+	float x0 = h3m_left + h3m_scale * left, y0 = h3m_top + h3m_scale_y * top;
 
 	if (!picture || argb[0] <= 0.0f || b->bounds[3] <= b->bounds[1] || b->bounds[2] <= b->bounds[0])
 		return;
-	quad_draw(picture->bitmap, x0, y0, x0 + h3m_scale * (float)(b->bounds[3] - b->bounds[1]), y0 + h3m_scale * (float)(b->bounds[2] - b->bounds[0]),
+	quad_draw(picture->bitmap, x0, y0, x0 + h3m_scale * (float)(b->bounds[3] - b->bounds[1]), y0 + h3m_scale_y * (float)(b->bounds[2] - b->bounds[0]),
 		0.0f, 0.0f, (float)picture->width / (float)picture->texture_width, (float)picture->height / (float)picture->texture_height, argb_of(argb), 0);
 }
 
@@ -4456,17 +4460,17 @@ static void text_draw(wchar_t const *source, short const *bounds, float const *o
 	if (transformed)
 	{
 		float wide = width, high = bottom - top, ox, oy, sx = 1.0f, sy = 1.0f, c = 1.0f, sn = 0.0f, px, py, qx, qy;
-		float bx = h3m_left + h3m_scale * left, by = h3m_top + h3m_scale * top;
+		float bx = h3m_left + h3m_scale * left, by = h3m_top + h3m_scale_y * top;
 
 		/* p' = R (S (p - o1) + o1 - o2) + o2, in the widget's units from its corner */
 		origin_of(h3m_extra.scale ? h3m_extra.scale_origin : 6, h3m_extra.scale_point, wide, high, &ox, &oy);
 		if (h3m_extra.scale)
 			sx = h3m_extra.factor[0], sy = h3m_extra.factor[1];
-		px = bx + h3m_scale * ox, py = by + h3m_scale * oy;
+		px = bx + h3m_scale * ox, py = by + h3m_scale_y * oy;
 		origin_of(h3m_extra.rotate ? h3m_extra.rotate_origin : 6, h3m_extra.rotate_point, wide, high, &ox, &oy);
 		if (h3m_extra.rotate)
 			c = cosf(h3m_extra.angle * 0.01745329f), sn = sinf(h3m_extra.angle * 0.01745329f);
-		qx = bx + h3m_scale * ox, qy = by + h3m_scale * oy;
+		qx = bx + h3m_scale * ox, qy = by + h3m_scale_y * oy;
 		matrix[0] = c * sx, matrix[1] = -sn * sy, matrix[2] = c * (px - sx * px - qx) - sn * (py - sy * py - qy) + qx;
 		matrix[3] = sn * sx, matrix[4] = c * sy, matrix[5] = sn * (px - sx * px - qx) + c * (py - sy * py - qy) + qy;
 	}
@@ -4481,7 +4485,7 @@ static void text_draw(wchar_t const *source, short const *bounds, float const *o
 	font = text_font(font_id, text);
 	if (font == NONE)
 	{
-		engine_text_draw(text, h3m_left + h3m_scale * left, h3m_top + h3m_scale * top, h3m_left + h3m_scale * right, h3m_top + h3m_scale * bottom,
+		engine_text_draw(text, h3m_left + h3m_scale * left, h3m_top + h3m_scale_y * top, h3m_left + h3m_scale * right, h3m_top + h3m_scale_y * bottom,
 			argb, justification);
 		if (transformed)
 			h3_font_transform(NULL);
@@ -4521,10 +4525,10 @@ static void text_draw(wchar_t const *source, short const *bounds, float const *o
 		{
 			shadow[0] = argb[0] * 0.75f;
 			shadow[1] = shadow[2] = shadow[3] = 0.0f;
-			h3_font_draw(font, text + start, end - start, h3m_left + h3m_scale * (x + 1.0f), h3m_top + h3m_scale * (baseline + 1.0f), h3m_scale,
+			h3_font_draw(font, text + start, end - start, h3m_left + h3m_scale * (x + 1.0f), h3m_top + h3m_scale_y * (baseline + 1.0f), h3m_scale,
 				argb_of(shadow), 0);
 		}
-		h3_font_draw(font, text + start, end - start, h3m_left + h3m_scale * x, h3m_top + h3m_scale * baseline, h3m_scale, color, 0);
+		h3_font_draw(font, text + start, end - start, h3m_left + h3m_scale * x, h3m_top + h3m_scale_y * baseline, h3m_scale, color, 0);
 		start = end;
 		if (start < n && text[start] == '\n')
 			start++;
@@ -5018,7 +5022,7 @@ static void emblem_lists_draw(struct h3m_screen const *screen, short focus)
 		{
 			short option = (short)(first + k);
 			float top = (float)(list->point[0] + list->row_top[k]) + list_offset[1], left = (float)(list->point[1] + list->row_left[k]) + list_offset[0];
-			float x0 = h3m_left + h3m_scale * left, y0 = h3m_top + h3m_scale * top;
+			float x0 = h3m_left + h3m_scale * left, y0 = h3m_top + h3m_scale_y * top;
 			boolean lit = option == chosen;
 			float argb[4] = { list_color[0], 1.0f, 1.0f, 1.0f }, box[4] = { list_color[0] * (lit ? (column == focus ? 0.45f : 0.18f) : 0.0f), 0.55f, 0.7f, 1.0f };
 			wchar_t name[64];
@@ -5026,7 +5030,7 @@ static void emblem_lists_draw(struct h3m_screen const *screen, short focus)
 			float none[2] = { 0.0f, 0.0f };
 
 			if (box[0] > 0.0f && h3m.white)
-				quad_draw(h3m.white, x0, y0, x0 + h3m_scale * 246.0f, y0 + h3m_scale * 72.0f, 0.0f, 0.0f, 1.0f, 1.0f, argb_of(box), 0);
+				quad_draw(h3m.white, x0, y0, x0 + h3m_scale * 246.0f, y0 + h3m_scale_y * 72.0f, 0.0f, 0.0f, 1.0f, 1.0f, argb_of(box), 0);
 			if (sheet && sheet->bitmap)
 			{
 				/* (the icons' sheet has its first and its forty-first sprites the other way round from the
@@ -5037,7 +5041,7 @@ static void emblem_lists_draw(struct h3m_screen const *screen, short focus)
 
 				if (!lit)
 					argb[0] *= 0.6f;
-				quad_draw(sheet->bitmap, x0 + h3m_scale * 4.0f, y0 + h3m_scale * 4.0f, x0 + h3m_scale * 68.0f, y0 + h3m_scale * 68.0f,
+				quad_draw(sheet->bitmap, x0 + h3m_scale * 4.0f, y0 + h3m_scale_y * 4.0f, x0 + h3m_scale * 68.0f, y0 + h3m_scale_y * 68.0f,
 					(u0 + 1.0f) / (float)sheet->texture_width, (v0 + 1.0f) / (float)sheet->texture_height,
 					(u0 + cell - 1.0f) / (float)sheet->texture_width, (v0 + cell - 1.0f) / (float)sheet->texture_height, argb_of(argb), 0);
 			}
@@ -5305,8 +5309,8 @@ static void screen_draw(short which, short focus)
 					matte && matte->height ? (float)matte->width / (float)matte->height : 1.0f);
 			}
 			if (band < 32767 && edge < 32767)
-				h3_menu_appearance_card_draw(h3m_left + h3m_scale * ((float)(inner[1] + edge) + offset[0]), h3m_top + h3m_scale * ((float)(inner[0] + edge) + offset[1]),
-					h3m_left + h3m_scale * ((float)(inner[3] - edge) + offset[0]), h3m_top + h3m_scale * ((float)band + offset[1]),
+				h3_menu_appearance_card_draw(h3m_left + h3m_scale * ((float)(inner[1] + edge) + offset[0]), h3m_top + h3m_scale_y * ((float)(inner[0] + edge) + offset[1]),
+					h3m_left + h3m_scale * ((float)(inner[3] - edge) + offset[0]), h3m_top + h3m_scale_y * ((float)band + offset[1]),
 					h3p.options[_h3m_slot_model][0] ? 1 : 0);
 		}
 		/* (the EMBLEM pane's grids of icons are not laid out - its rows are spinners -: their items' frames left out) */
@@ -6940,6 +6944,16 @@ int h3_menu_draw(void)
 	h3m_scale = width / (float)H3M_FRAME_WIDTH < height / (float)H3M_FRAME_HEIGHT ? width / (float)H3M_FRAME_WIDTH : height / (float)H3M_FRAME_HEIGHT;
 	h3m_left = 0.5f * (width - h3m_scale * (float)H3M_FRAME_WIDTH);
 	h3m_top = 0.5f * (height - h3m_scale * (float)H3M_FRAME_HEIGHT);
+	h3m_scale_y = h3m_scale;
+	{
+		float sx = width / (float)H3M_FRAME_WIDTH, sy = height / (float)H3M_FRAME_HEIGHT;
+
+		if (sy > sx && sy < sx * 1.02f && !(getenv("HALO_H3_MENU_FILL") && !atoi(getenv("HALO_H3_MENU_FILL"))))
+		{
+			h3m_scale_y = sy;
+			h3m_top = 0.0f;
+		}
+	}
 	h3m_view_width = width;
 	h3m_view_height = height;
 	screen = h3m.stack[h3m.depth - 1];

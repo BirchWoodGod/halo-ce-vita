@@ -155,6 +155,19 @@ lightmap as Halo 2's (port/linux/game/halo2/h2_render_port.c) */
 	(shader_environment)->environment.self_illumination.map.index, \
 	TEST_FLAG((shader_environment)->environment.flags, _shader_environment_alpha_tested_bit) ? 1 : 0, (lightmap_ok)); }
 
+/* (structure_render.c, after the environment's texture pass) a Halo 3
+level's self-illumination added, unlit and not times the base map, as Halo 3
+adds it (rasterizer_xbox_environment.c rasterizer_environment_glow_*: its
+materials of h3_level.c's _h2_material_glow_added_bit) */
+#define HALO2_HOOK_ENVIRONMENT_GLOW() \
+	{ extern boolean rasterizer_environment_glow_begin(void); extern void rasterizer_environment_glow_end(void); \
+	extern void rasterizer_environment_glow_lightmap_begin(struct bitmap_data const *); \
+	extern void rasterizer_environment_glow_draw(struct shader const *, short, long, long, long, struct vertex_buffer const *); \
+	if (rasterizer_environment_glow_begin()) { structure_render_pass(render.environment_surface_indices, \
+	render.environment_surface_count, structure_render_globals.environment_triangles_index, \
+	rasterizer_environment_glow_lightmap_begin, rasterizer_environment_glow_draw, NULL, NULL); \
+	rasterizer_environment_glow_end(); } }
+
 /* (rasterizer_xbox_environment.c, the texture pass) a Halo 2 material's
 detail maps: scaled along v apart from u, three of them blended */
 #define HALO2_HOOK_DETAIL_ASPECT(shader_environment, constants) \
@@ -413,6 +426,7 @@ void platform_log(const char *format, ...);
 #define HALO2_HUD_DRAWN(local_player_index, unit_index) 0
 #define HALO2_HUD_SHOWN() 0
 #define HALO2_HOOK_ENVIRONMENT_OVERBRIGHT(normal)
+#define HALO2_HOOK_ENVIRONMENT_GLOW()
 #define HALO2_HOOK_HS_FUNCTION(function_index)
 #define HALO2_HOOK_HS_POSTPROCESS(scenario, success, restore, saved)
 #define HALO2_HOOK_HS_UPDATE()

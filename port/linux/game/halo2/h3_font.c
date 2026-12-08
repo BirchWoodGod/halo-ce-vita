@@ -42,6 +42,8 @@ HALO_H3_FONT=0: this engine's interface font instead.
 #include <string.h>
 #include <math.h>
 
+static float font_wide(void);
+
 #include "h3_font.h"
 
 #if defined(HALO_VITA) || defined(HALO_GXM_NULL)
@@ -506,7 +508,27 @@ float h3_font_measure(short font_id, wchar_t const *text, long count)
 		if (k + 1 < count && text[k + 1])
 			width += (float)kerning(font, text[k], text[k + 1]);
 	}
-	return width;
+	return width * font_wide();
+}
+
+/* (round 25: the 360's text is wider than this build's by about 7% at the same height - Xenia's main menu rows
+against ours at the same camera, fitted per row by correlating their column profiles: START SOLO GAME 1.072,
+CAMPAIGN 1.075, MATCHMAKING 1.062, CUSTOM GAMES 1.075, THEATER 1.050, Settings 1.092; FORGE 1.135 left out).
+Its cause - a scale in the font package or the text widgets - is not found: a STAND-IN, the glyphs and their
+advances drawn and measured that much wider (so lines wrap as the 360's). HALO_H3_FONT_WIDE, 1 as before) */
+static float font_wide(void)
+{
+	static float wide = -1.0f;
+
+	if (wide < 0.0f)
+	{
+		char const *v = getenv("HALO_H3_FONT_WIDE");
+
+		wide = v ? (float)atof(v) : 1.07f;
+		if (!(wide > 0.5f && wide < 2.0f))
+			wide = 1.0f;
+	}
+	return wide;
 }
 
 /* (a transform of the view's pixels for the texts drawn next - x' = m0 x + m1 y + m2, y' = m3 x +
@@ -526,6 +548,7 @@ pixels a font pixel; FALSE without the font */
 boolean h3_font_draw(short font_id, wchar_t const *text, long count, float x, float baseline, float scale, pixel32 color, short blend)
 {
 	struct h3f_font const *font = font_of(font_id);
+	float across = scale * font_wide();
 	long k;
 
 	if (!font)
@@ -539,8 +562,8 @@ boolean h3_font_draw(short font_id, wchar_t const *text, long count, float x, fl
 			struct dynamic_screen_vertex vertices[4];
 			struct rasterizer_dynamic_screen_geometry_parameters parameters;
 			/* (origin x: the left bearing - the pen plus it; origin y: the baseline down from the top) */
-			float x0 = x + scale * (float)g->origin_x, y0 = baseline - scale * (float)g->origin_y;
-			float x1 = x0 + scale * (float)g->width, y1 = y0 + scale * (float)g->height;
+			float x0 = x + across * (float)g->origin_x, y0 = baseline - scale * (float)g->origin_y;
+			float x1 = x0 + across * (float)g->width, y1 = y0 + scale * (float)g->height;
 			float u0 = (float)g->x / (float)font->atlas_width, v0 = (float)g->y / (float)font->atlas_height;
 			float u1 = (float)(g->x + g->width) / (float)font->atlas_width, v1 = (float)(g->y + g->height) / (float)font->atlas_height;
 			float const xs[4] = { x0, x1, x1, x0 }, ys[4] = { y0, y0, y1, y1 };
@@ -562,9 +585,9 @@ boolean h3_font_draw(short font_id, wchar_t const *text, long count, float x, fl
 			parameters.map[0] = font->atlas;
 			rasterizer_psuedo_dynamic_screen_quad_draw(&parameters, vertices);
 		}
-		x += scale * (g ? (float)g->advance : (float)(font->ascend / 3));
+		x += across * (g ? (float)g->advance : (float)(font->ascend / 3));
 		if (k + 1 < count && text[k + 1])
-			x += scale * (float)kerning(font, text[k], text[k + 1]);
+			x += across * (float)kerning(font, text[k], text[k + 1]);
 	}
 	return TRUE;
 }

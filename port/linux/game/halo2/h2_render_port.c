@@ -37,6 +37,27 @@ void halo2_mode_material_lightmap(void const *shader, void *pixel_shader, short 
 		h2_material_lightmap_program(extension, ps, ps->final_combiner_constant_0, alpha_tested ? TRUE : FALSE);
 }
 
+/* (Halo 3 mode) whether a level's material has its self-illumination added
+after the texture pass (rasterizer_xbox_environment.c rasterizer_environment_glow_*):
+h3_level.c's opaque materials of _h2_material_glow_added_bit, not alpha
+tested - their lightmap pass leaves it out (above). Halo 2 levels' glow_added
+materials keep this fork's way (their glow left out of the lightmap pass) */
+boolean halo3_mode_material_glow(void const *shader)
+{
+	boolean halo3_mode_active(void);
+	struct h2_material_extension const *extension;
+	unsigned short flags;
+
+	if (!halo3_mode_active() || !(extension = h2_material_extension_get(shader)) ||
+		!(extension->flags & _h2_material_glow_added_bit))
+	{
+		return FALSE;
+	}
+	/* (senv flags at 0x28: alpha tested 1) */
+	flags = *(unsigned short const *)((unsigned char const *)shader + 0x28);
+	return !(flags & 1);
+}
+
 /* the environment's texture pass on a Halo 2 level: its detail maps scaled
 along v apart from u (_h2_material_detail_aspect_bit: Halo 2's scales are
 two, the beach's sand 128 x 64) - the detail transform's v terms */
