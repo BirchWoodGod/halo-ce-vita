@@ -97,6 +97,7 @@ def read_trace(path):
             rows[key] = row
     if columns is None:
         raise TraceError(f"{path}: no header row")
+    meta["_key"] = "player" if "player" in columns else "object"
     return meta, columns, rows
 
 
@@ -199,7 +200,7 @@ def compare(meta_a, cols_a, rows_a, meta_b, cols_b, rows_b, offset=0, fields=Non
                                         not difference(f, row_a[f], row_b[f])[1] and
                                         (difference(f, row_a[f], row_b[f])[0] is None or
                                          difference(f, row_a[f], row_b[f])[0] > tol.get(f, 0.0))]}
-    return {"matched": matched, "only_a": only_a, "only_b": only_b, "offset": offset, "exact": exact,
+    return {"key": meta_a.get("_key", "player"), "matched": matched, "only_a": only_a, "only_b": only_b, "offset": offset, "exact": exact,
             "fields": shared, "first": first, "summary": summary}
 
 
@@ -209,7 +210,7 @@ def report(result, name_a, name_b, out=sys.stdout):
           f"only in B: {result['only_b']}", file=out)
     first = result["first"]
     if first:
-        print(f"FIRST DIFFERENCE: tick {first['tick']} player {first['player']} field {first['field']}: "
+        print(f"FIRST DIFFERENCE: tick {first['tick']} {result.get('key', 'player')} {first['player']} field {first['field']}: "
               f"A={first['a']} B={first['b']}", file=out)
         if first["others"]:
             print(f"  also differing on that row: {', '.join(first['others'])}", file=out)

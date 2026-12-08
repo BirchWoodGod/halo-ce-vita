@@ -1,0 +1,5 @@
+# UndefinedBehaviorSanitizer suppressions for the verify runs (false positives / by design, see sanitizers.md)
+# the decompiled engine calls stdcall Win32-style callbacks and per-type tables through generic function pointers
+function:*
+# tag relocation moves pointers by an unsigned difference (wraps by design; the result is the intended address)
+pointer-overflow:tag_relocate.c
