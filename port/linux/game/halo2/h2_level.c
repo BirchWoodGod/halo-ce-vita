@@ -6235,7 +6235,15 @@ H2_ALIGN static void shader_bumps_make(struct build *build)
 		}
 		if (!s->material.known || !s->in_bsp || s->group != 'senv')
 			continue;
-		if ((d = shader_bump_make(build, s)) == NONE)
+		/* (the Xbox's bump maps are P8 (format 17), as its objects' are: the
+		structure's taken as the objects' are (bump_bitmap_make), not left
+		without one - Lockout's rocks and Zanzibar's ground were flat. The
+		Vita's tier as before; HALO_H2_XBOX_BSP_BUMP_OLD=1: none) */
+		build->bump_placeholder_models = h2_map_source_kind(build->cache) == _h2_map_source_xbox &&
+			h2_caps_tier() != _h2_caps_tier_vita && !getenv("HALO_H2_XBOX_BSP_BUMP_OLD");
+		d = shader_bump_make(build, s);
+		build->bump_placeholder_models = FALSE;
+		if (d == NONE)
 		{
 			/* (a Halo 2 shader without a bump map of its own - tex_env,
 			or its template's default_vector: Halo 2's flat normal) */
