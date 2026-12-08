@@ -390,6 +390,11 @@ void determinism_check_tick_end(
 	long object_count = 0;
 	long tick;
 
+#ifdef HALO_HALO2
+	/* (Halo 2 mode's per-tick state trace, HALO_STATE_TRACE: verification
+	only, with or without the check - port/linux/game/halo2/h2_state_trace.c) */
+	{ void h2_state_trace_tick(void); h2_state_trace_tick(); }
+#endif
 	if (!determinism_active() || !determinism_globals.started || main_menu_is_active())
 		return;
 	/* (the tick just run: game_time_get has moved past it) */
