@@ -712,6 +712,8 @@ symbols in this file:
 #include "halo_perf_log.h" /* port: console.perf_log */
 #ifdef HALO_GAME_BROWSER
 #include "host_rules.h" /* port: network.air_turn_aim */
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
 #endif
 
 /* port: the control and animation impulses the host's actors give their
@@ -1052,6 +1054,9 @@ void units_initialize_for_new_map(
 {
 	if (mcc_grenades_active()) mcc_grenades_reset();
 	memset(unit_globals, 0, offsetof(struct unit_globals, used_time));
+	/* port: the Shadowrun prototype's abilities (shadowrun_abilities.c) */
+	if (shadowrun_mode_active())
+		shadowrun_abilities_reset();
 
 	return;
 }
@@ -6490,6 +6495,11 @@ boolean unit_update(
 			}
 		}
 	}
+
+	/* port: the Shadowrun prototype's abilities, after the rest of the
+	unit's tick as its own executable has them (shadowrun_abilities.c) */
+	if (shadowrun_mode_active())
+		shadowrun_abilities_unit_update(unit_index);
 
 	unit_verify_vectors(unit_index, "unit-update-end");
 	

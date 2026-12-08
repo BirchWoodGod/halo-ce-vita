@@ -5808,7 +5808,7 @@ static int config_shadowrun_mode(void)
 {
 	long pack = config_setting_index("game.pack_menus");
 
-	return pack >= 0 && config_values[pack].string && !SDL_strcasecmp(config_values[pack].string, "s");
+	return pack >= 0 && config_values[pack].string && !SDL_strncasecmp(config_values[pack].string, "s", 2);
 }
 
 static void config_shadowrun_apply(void)
