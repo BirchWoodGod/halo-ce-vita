@@ -1427,7 +1427,7 @@ static void projectile_detonate(
 				}
 			}
 
-			effect_definition_index = definition->projectile.super_detonation.index;
+			effect_definition_index = definition->projectile.super_detonation.index; HALO2({ extern void h2_projectile_super_combined(long, long); h2_projectile_super_combined(projectile_index, projectile->object.parent_object_index); })
 			object_get_origin(projectile->object.parent_object_index, &parent_origin);
 			object_detach(projectile_index);
 			known_good_point = projectile->object.position;
