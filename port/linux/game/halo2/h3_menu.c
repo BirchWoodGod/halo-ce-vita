@@ -117,6 +117,7 @@ short h3_outside_objects_find(long *result, short maximum, boolean (*unmarked)(l
 
 boolean h3_menu_scene(void) { return FALSE; }
 boolean h3_menu_object_light(real_point3d const *position, real_vector3d *direction, float *light, float *ambient) { (void)position; (void)direction; (void)light; (void)ambient; return FALSE; }
+boolean h3_menu_flag_at(real_point3d const *position) { (void)position; return FALSE; }
 short h3_menu_camera_track(float *frame) { (void)frame; return NONE; }
 int h3_menu_draw(void) { return FALSE; }
 void h3_menu_update(void) {}
@@ -216,6 +217,10 @@ enum
 	_h3m_screen_settings_model,
 	_h3m_screen_settings_colors,
 	_h3m_screen_settings_emblem,
+	/* (round 23: a lobby's SWITCH LOBBY - its list of the five lobbies - and NETWORK - SELECT NETWORK MODE: Xbox LIVE, System
+	Link, Local; Local alone offered here) */
+	_h3m_screen_switch_lobby,
+	_h3m_screen_network,
 	NUMBER_OF_H3M_SCREENS
 };
 
@@ -242,6 +247,8 @@ static char const *const h3m_screen_tags[NUMBER_OF_H3M_SCREENS] =
 	"ui\\halox\\start_menu\\panes\\settings_appearance_model\\start_menu_settings_appearance_model",
 	"ui\\halox\\start_menu\\panes\\settings_appearance_colors\\start_menu_settings_appearance_colors",
 	"ui\\halox\\start_menu\\panes\\settings_appearance_emblem\\start_menu_settings_appearance_emblem",
+	"ui\\halox\\pregame_lobby\\switch_lobby\\pregame_switch_lobby",
+	"ui\\halox\\pregame_lobby\\selection\\pregame_selection",
 };
 
 /* the settings pane's sidebar (its datasource sidebar_items: each row's name, its description's) */
@@ -342,13 +349,14 @@ static char const *const (*pane_rows(short screen, short *count))[2]
 
 /* each screen's group shown of those initially hidden (group flag 3), and its legend (bkey) */
 static char const *const h3m_screen_groups[NUMBER_OF_H3M_SCREENS] = { NULL, NULL, NULL, NULL, "gametype_image", "map_image", "*", "*", "*",
-	"*", "*", NULL, NULL, NULL, NULL, NULL, "*", "*", "*", "*", "*" };
+	"*", "*", NULL, NULL, NULL, NULL, NULL, "*", "*", "*", "*", "*", NULL, NULL };
 static char const *const h3m_screen_legends[NUMBER_OF_H3M_SCREENS] =
 {
-	"main_menu_online", "a_select_b_back", "a_select_b_back", "pregame_lobby_offline", "a_select_b_cancel", "a_select_b_cancel",
+	"main_menu_offline", "a_select_b_back", "a_select_b_back", "pregame_lobby_offline", "a_select_b_cancel", "a_select_b_cancel",
 	"a_select_b_back", "a_select_b_done", "a_select_b_done", "a_select_b_done", "a_select_b_done", NULL,
 	"pregame_lobby_offline", "pregame_lobby_offline", "pregame_lobby_offline", "pregame_lobby_offline",
 	"a_confirm_b_cancel", "a_confirm_b_cancel", "a_select_b_done", "a_select_b_done", "a_select_b_done",
+	"a_select_b_cancel", "a_select_b_back",
 };
 
 /* (a lobby: its header, status, roster and the scene's screen effect) */
@@ -356,7 +364,7 @@ static char const *const h3m_screen_legends[NUMBER_OF_H3M_SCREENS] =
 #define H3M_IS_PANE(s) (((s) >= _h3m_screen_settings && (s) < _h3m_screen_settings + H3M_PANES) || (s) == _h3m_screen_settings_button || \
 	(s) == _h3m_screen_settings_stick || ((s) >= _h3m_screen_settings_model && (s) <= _h3m_screen_settings_emblem))
 #define H3M_IS_OVERLAY(s) ((s) == _h3m_screen_selection || (s) == _h3m_screen_selection_map || (s) == _h3m_screen_difficulty || \
-	(s) == _h3m_screen_level)
+	(s) == _h3m_screen_level || (s) == _h3m_screen_switch_lobby || (s) == _h3m_screen_network)
 #define H3M_IS_LOBBY(s) ((s) == _h3m_screen_lobby || (s) == _h3m_screen_lobby_forge || (s) == _h3m_screen_lobby_theater || \
 	(s) == _h3m_screen_lobby_campaign || (s) == _h3m_screen_lobby_matchmaking)
 
@@ -449,11 +457,26 @@ enum { _h3m_main_campaign, _h3m_main_matchmaking, _h3m_main_custom_games, _h3m_m
 /* the custom games lobby's rows (lobby_list_multiplayer, as a 360 shows it offline: SWITCH LOBBY and
 NETWORK: LOCAL shown, not offered here; GAME, MAP, START GAME) */
 enum { _h3m_lobby_switch, _h3m_lobby_network, _h3m_lobby_game, _h3m_lobby_map, _h3m_lobby_start, H3M_LOBBY_ROWS };
+/* (round 23: the Forge and Theater lobbies as Xenia shows them - SWITCH LOBBY, NETWORK: LOCAL, MAP / FILM, START FORGE / START
+FILM; before, the last two alone) */
+enum { _h3m_side_switch, _h3m_side_network, _h3m_side_choice, _h3m_side_start, H3M_SIDE_LOBBY_ROWS };
 
 /* draw_string's justifications (as ui_widget.c has them) */
 enum { _h3m_justification_left };
 
 static char const *const h3m_difficulties[] = { "Easy", "Normal", "Heroic", "Legendary" };
+/* (round 23: SWITCH LOBBY's rows and their descriptions, the disc's texts; the main menu's items' order) */
+static char const *const h3m_switch_lobbies[][2] =
+{
+	{ "CAMPAIGN", "Take your party directly to Campaign to defeat the Covenant, save the galaxy, and finish the fight!" },
+	{ "MATCHMAKING", "Take your party to Xbox LIVE and into the frenetic action of live combat, objective-based missions, and dangerous military exercises." },
+	{ "CUSTOM GAMES", "Take your party to combat and objective-based missions that you select and design. Your rules, your maps, your game." },
+	{ "FORGE", "Take your party to collaborate in real time to edit and play variations of your favorite maps, from the subtle to the insane." },
+	{ "THEATER", "Take your party to view and replay films and footage of your Halo 3 exploits, from Campaign, to Multiplayer, to Forge Mode." },
+};
+/* (SELECT NETWORK MODE's rows: Local alone offered, the others need Xbox LIVE or a network this front end does not run) */
+static char const *const h3m_networks[] = { "XBOX LIVE", "SYSTEM LINK", "LOCAL" };
+enum { H3M_NETWORK_LOCAL = 2 };
 static char const *const h3m_difficulty_descriptions[] =
 {
 	"Your foes cower at your approach.",
@@ -1327,12 +1350,29 @@ boolean h3_menu_object_light(real_point3d const *position, real_vector3d *direct
 	return TRUE;
 }
 
+/* (round 23: the custom games lobby's flag - its placement, for h3_object_light.c's backlit banner) */
+static struct { boolean found; real_point3d position; } h3m_flag;
+
+boolean h3_menu_flag_at(real_point3d const *position)
+{
+	float dx, dy, dz;
+
+	if (!h3m_flag.found)
+		return FALSE;
+	dx = position->x - h3m_flag.position.x, dy = position->y - h3m_flag.position.y, dz = position->z - h3m_flag.position.z;
+	return dx * dx + dy * dy + dz * dz < 0.5f * 0.5f;
+}
+
 static void actors_read(struct h3m_raw *raw)
 {
 	static struct { unsigned long block, size; } const blocks[] = { { 0xD4, 0x74 }, { 0x11C, 0xA8 }, { 0xBC, 0xB4 } };
 	static struct { char const *prefix; short scene; } const prefixes[] =
 	{
 		{ "campaign_", _h3m_main_campaign }, { "custom_", _h3m_main_custom_games }, { "editor_", _h3m_main_forge },
+		/* (round 23: cruiser3 - cov_cruiser_cheap at the Ark's marker, 464.8 136.7 -280 - the script destroys on the main
+		menu and in every lobby but the theater's (theater_cam: object_create cruiser3). Its placement is not placed by
+		h3_level.c (flag 1), so this holds it to the theater should it be; the theater's cruiser in Xenia is not made yet) */
+		{ "cruiser3", _h3m_main_theater },
 	};
 	unsigned long scenario = raw_find(raw, 'scnr', NULL);
 	unsigned char names[8], block[8], e[0x24], name[0x24];
@@ -1368,6 +1408,10 @@ static void actors_read(struct h3m_raw *raw)
 					h3m_actors.actors[h3m_actors.count].position.x = bef(e + 8);
 					h3m_actors.actors[h3m_actors.count].position.y = bef(e + 12);
 					h3m_actors.actors[h3m_actors.count].position.z = bef(e + 16);
+					if (b == 1 && strstr((char const *)name, "flag"))
+						h3m_flag.found = TRUE, h3m_flag.position = h3m_actors.actors[h3m_actors.count].position;
+					if (getenv("HALO_H3_MENU_LOG"))
+						platform_log("h3 menu: lobby actor %s at %.1f %.1f %.1f", (char const *)name, bef(e + 8), bef(e + 12), bef(e + 16));
 					h3m_actors.count++;
 				}
 			}
@@ -3556,8 +3600,10 @@ static short screen_row_count(short screen)
 	case _h3m_screen_difficulty: return (short)NUMBEROF(h3m_difficulties);
 	case _h3m_screen_level: return (short)NUMBEROF(h3m_missions);
 	case _h3m_screen_lobby: return H3M_LOBBY_ROWS;
-	case _h3m_screen_lobby_forge: return 2;
-	case _h3m_screen_lobby_theater: return 2;
+	case _h3m_screen_lobby_forge: return H3M_SIDE_LOBBY_ROWS;
+	case _h3m_screen_lobby_theater: return H3M_SIDE_LOBBY_ROWS;
+	case _h3m_screen_switch_lobby: return (short)NUMBEROF(h3m_switch_lobbies);
+	case _h3m_screen_network: return (short)NUMBEROF(h3m_networks);
 	case _h3m_screen_lobby_campaign: return H3M_LOBBY_ROWS;
 	case _h3m_screen_lobby_matchmaking: return 4;
 	case _h3m_screen_selection: return (short)NUMBEROF(h3m_games);
@@ -3717,7 +3763,7 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 	case _h3m_screen_lobby_matchmaking:
 		/* (the matchmaking lobby's rows as a 360's - SWITCH LOBBY, NETWORK, PLAYLIST, START
 		MATCHMAKING -: shown; this machine has no Xbox LIVE playlists, none is offered) */
-		wide_from_ascii(out, size, row == 0 ? "Switch Lobby" : row == 1 ? "Network: Local" : row == 2 ? "Playlist: None" : "Start Matchmaking");
+		wide_from_ascii(out, size, row == 0 ? "Switch Lobby" : row == 1 ? "Network: Local" : row == 2 ? "Playlist: (Not Available)" : "Start Matchmaking");
 		break;
 	case _h3m_screen_lobby_campaign:
 	{
@@ -3751,11 +3797,13 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 
 		/* (the Forge lobby: MAP, START FORGE - lobby_list_mapeditor's switch_mapeditor_map and
 		start_game; the Theater's: FILM, START - lobby_list_theater's switch_film, start_game) */
-		if (screen == _h3m_screen_lobby_forge)
-			wide_from_ascii(out, size, row == 0 ? "Map: " : "Start Forge");
+		if (row == _h3m_side_switch || row == _h3m_side_network)
+			wide_from_ascii(out, size, row == _h3m_side_switch ? "Switch Lobby" : "Network: Local");
+		else if (screen == _h3m_screen_lobby_forge)
+			wide_from_ascii(out, size, row == _h3m_side_choice ? "Map: " : "Start Forge");
 		else
-			wide_from_ascii(out, size, row == 0 ? "Film: None" : "Start Film");
-		if (screen == _h3m_screen_lobby_forge && row == 0)
+			wide_from_ascii(out, size, row == _h3m_side_choice ? "Film:" : "Start Film");
+		if (screen == _h3m_screen_lobby_forge && row == _h3m_side_choice)
 		{
 			for (n = 0; out[n]; n++)
 				;
@@ -3768,6 +3816,12 @@ static void row_text(short screen, short row, wchar_t *out, long size)
 	case _h3m_screen_selection_map:
 		memcpy(out, h3m.map_names[row], sizeof(wchar_t) * (size_t)MIN(size, 48));
 		out[size - 1] = 0;
+		break;
+	case _h3m_screen_switch_lobby:
+		wide_from_ascii(out, size, h3m_switch_lobbies[row][0]);
+		break;
+	case _h3m_screen_network:
+		wide_from_ascii(out, size, h3m_networks[row]);
 		break;
 	case _h3m_screen_selection:
 		wide_from_ascii(out, size, h3m_games[row][0]);
@@ -4432,9 +4486,14 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 				memcpy(text, h3m.map_descriptions[focus], sizeof(h3m.map_descriptions[0]));
 			else if (which == _h3m_screen_selection)
 				wide_from_ascii(text, H3M_TEXT, h3m_games[focus][2]);
+			else if (which == _h3m_screen_switch_lobby)
+				wide_from_ascii(text, H3M_TEXT, h3m_switch_lobbies[focus][1]);
+			else if (which == _h3m_screen_network && focus == H3M_NETWORK_LOCAL)
+				wide_from_ascii(text, H3M_TEXT, "Play only on this Xbox 360 console. Up to 4 players may play splitscreen.");
 		}
-		else if ((which == _h3m_screen_selection || which == _h3m_screen_selection_map) && !strcmp(t->name, "title"))
-			wide_from_ascii(text, H3M_TEXT, which == _h3m_screen_selection_map ? "SELECT MAP" : "SELECT GAME TYPE");
+		else if ((which == _h3m_screen_selection || which == _h3m_screen_selection_map || which == _h3m_screen_network) && !strcmp(t->name, "title"))
+			wide_from_ascii(text, H3M_TEXT, which == _h3m_screen_selection_map ? "SELECT MAP" : which == _h3m_screen_network ? "SELECT NETWORK MODE" :
+				"SELECT GAME TYPE");
 		else if (!strcmp(t->value_name, "multiplayer_game_name"))
 		{
 			/* ("Slayer on Construct", as a 360's lobby names the game under the map's picture) */
@@ -4451,8 +4510,40 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 		}
 		else if (!strcmp(t->value_name, "mapeditor_map_name"))
 		{
-			memcpy(text, h3m.map_names[h3m.map], sizeof(wchar_t) * 48);
-			text[47] = 0;
+			/* (round 23: "Edit Objects on Last Resort", as Xenia's Forge lobby names its map under the picture - was the map's
+			name alone) */
+			wchar_t on[48];
+			long n, j;
+
+			if (!string_by_text("Edit Objects on ", on, NUMBEROF(on)))
+				wide_from_ascii(on, NUMBEROF(on), "Edit Objects on ");
+			for (n = 0; on[n] && n < H3M_TEXT - 1; n++)
+				text[n] = on[n];
+			if (n && text[n - 1] != ' ' && n < H3M_TEXT - 1)
+				text[n++] = ' ';
+			for (j = 0; j < 48 && h3m.map_names[h3m.map][j] && n < H3M_TEXT - 1; j++)
+				text[n++] = h3m.map_names[h3m.map][j];
+			text[n] = 0;
+		}
+		/* (round 23: the campaign lobby's lines under the mission's picture - "Arrival on Easy", "at Mission Start", as Xenia
+		shows them; they were left empty) */
+		else if (!strcmp(t->value_name, "campaign_difficulty") && which == _h3m_screen_lobby_campaign)
+		{
+			long n, j;
+			char const *d = h3m_difficulties[h3m.difficulty];
+
+			for (n = 0; n < 48 && h3m.mission_names[h3m.mission][n] && n < H3M_TEXT - 1; n++)
+				text[n] = h3m.mission_names[h3m.mission][n];
+			for (j = 0; " on "[j] && n < H3M_TEXT - 1; j++)
+				text[n++] = (wchar_t)" on "[j];
+			for (j = 0; d[j] && n < H3M_TEXT - 1; j++)
+				text[n++] = (wchar_t)d[j];
+			text[n] = 0;
+		}
+		else if (!strcmp(t->value_name, "campaign_insertion_point") && which == _h3m_screen_lobby_campaign)
+		{
+			if (!string_by_text("at Mission Start", text, H3M_TEXT))
+				wide_from_ascii(text, H3M_TEXT, "at Mission Start");
 		}
 		else if (!strcmp(t->name, "game_name") || !strcmp(t->name, "theater_invalid_film"))
 			continue;
@@ -4485,7 +4576,7 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 				if (!strncmp(source, "<lobby-current-players/>", 24))
 					made[at++] = '1', source += 23;
 				else if (!strncmp(source, "<lobby-max-players/>", 20))
-					at += snprintf(made + at, sizeof(made) - (size_t)at, "%d", which == _h3m_screen_lobby_forge ? 8 : which == _h3m_screen_lobby_campaign ? 4 : 16), source += 19;
+					at += snprintf(made + at, sizeof(made) - (size_t)at, "%d", 16), source += 19; /* (round 23: Xenia's lobbies all say 16 max - campaign and Forge too) */
 				else
 					made[at++] = *source;
 			}
@@ -4501,8 +4592,20 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 			Matchmaking Options" - the 360's strings) */
 			if (!string_by_text(which == _h3m_screen_lobby ? "\xEE\x84\x82 Edit Game Options" : which == _h3m_screen_lobby_campaign ?
 				"\xEE\x84\x82 Edit Campaign Options" : which == _h3m_screen_lobby_matchmaking ? "\xEE\x84\x82 Edit Matchmaking Options" :
-				"\xEE\x84\x82 Edit no options", text, H3M_TEXT))
+				which == _h3m_screen_lobby_forge ? "\xEE\x84\x82 Edit Forge Options" : "\xEE\x84\x82 Edit no options", text, H3M_TEXT))
 				continue;
+		}
+		/* (round 23: the matchmaking and theater lobbies' status as Xenia's, dim - nothing to start there) */
+		else if (!strcmp(t->name, "lobby_status") && (which == _h3m_screen_lobby_matchmaking || which == _h3m_screen_lobby_theater))
+		{
+			wide_from_ascii(text, H3M_TEXT, which == _h3m_screen_lobby_matchmaking ?
+				"Matchmaking can only be played on Xbox LIVE. Go to Network and select Xbox LIVE to play." :
+				"No film was selected. Select a film in the film list.");
+			widget_state(t->animation, FALSE, animation, offset);
+			text_color(t, animation, argb);
+			argb[0] *= 0.45f;
+			text_draw(text, t->bounds, offset, argb, t->flags, t->font);
+			continue;
 		}
 		else if (!strcmp(t->name, "lobby_status"))
 		{
@@ -4532,14 +4635,18 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 		else if (!strncmp(t->value_name, "voice_guide_mismatch", 20))
 			continue;
 		/* (the custom games lobby's "LB Change Teams RB" under the roster, as the 360's) */
-		else if (!strcmp(t->name, "change_teams") && (which != _h3m_screen_lobby || !string_text(screen, t->value, text, H3M_TEXT)))
+		/* (round 23: as Xenia's - in the Forge lobby, and in the custom games lobby for a team game alone (Capture the Flag
+		here; Slayer is free for all: none)) */
+		else if (!strcmp(t->name, "change_teams") && ((which != _h3m_screen_lobby && which != _h3m_screen_lobby_forge) ||
+			(which == _h3m_screen_lobby && strcmp(h3m_games[h3m.game][1], "ctf")) || !string_text(screen, t->value, text, H3M_TEXT)))
 			continue;
 		else if (!strcmp(t->value_name, "version_number"))
 		{
 			/* (the main menu's small number over its legend, "<version_number/>": a 360 shows its
 			title update's there - 1.2 on the captures. This is the disc's own game, no update:
-			1.0; HALO_H3_MENU_VERSION another, empty none. Dim, as the captures) */
-			char const *version = getenv("HALO_H3_MENU_VERSION") ? getenv("HALO_H3_MENU_VERSION") : "1.0";
+			1.0; HALO_H3_MENU_VERSION another, empty none. Dim, as the captures. Round 23: none by default - Xenia, the
+			disc with no title update, shows nothing there) */
+			char const *version = getenv("HALO_H3_MENU_VERSION") ? getenv("HALO_H3_MENU_VERSION") : "";
 
 			if (!version[0])
 				continue;
@@ -4757,9 +4864,11 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 		float top, left, color[4], offset[2], argb[4];
 		short bounds[4];
 		wchar_t text[H3M_TEXT];
+		/* (round 23: as Xenia's lobbies - SWITCH LOBBY and NETWORK offered in every lobby; matchmaking's START
+		MATCHMAKING and the theater's START FILM dim, nothing to start; SELECT NETWORK MODE's Local alone) */
 		boolean offered = (which != _h3m_screen_main || h3m_main_offered[row]) &&
-			((which != _h3m_screen_lobby && which != _h3m_screen_lobby_campaign) || (row != _h3m_lobby_switch && row != _h3m_lobby_network)) &&
-			(which != _h3m_screen_lobby_matchmaking || row == 3), focused = row == focus;
+			(which != _h3m_screen_lobby_matchmaking || row != 3) && (which != _h3m_screen_lobby_theater || row != _h3m_side_start) &&
+			(which != _h3m_screen_network || row == H3M_NETWORK_LOCAL), focused = row == focus;
 
 		if (slot >= list->rows || row >= rows)
 			continue;
@@ -4873,8 +4982,10 @@ static void screen_draw(short which, short focus)
 				color[1 + c] *= (float)((rgb >> (16 - 8 * c)) & 0xFF) / 255.0f;
 		}
 		/* (the Forge lobby: no game type's picture; the Theater's: the unknown film's alone) */
+		/* (round 23: Forge's own - the sandbox engine's icon over the map's picture, as Xenia's - drawn below) */
 		if ((which == _h3m_screen_lobby_forge || which == _h3m_screen_lobby_theater || which == _h3m_screen_lobby_matchmaking) &&
-			(!strcmp(b->name, "gametype_image") || !strcmp(b->name, "difficulty_image") ||
+			((!strcmp(b->name, "gametype_image") && (which != _h3m_screen_lobby_forge || (getenv("HALO_H3_MENU_FORGE_ICON") && !atoi(getenv("HALO_H3_MENU_FORGE_ICON"))))) ||
+			!strcmp(b->name, "difficulty_image") ||
 			((which == _h3m_screen_lobby_theater || which == _h3m_screen_lobby_matchmaking) && !strcmp(b->name, "map_image"))))
 			continue;
 		/* the pictures: the map's (the lobby's, the map selection's), the mission's */
@@ -4975,8 +5086,10 @@ static void screen_draw(short which, short focus)
 		/* (the game type's: its sequence the game's) */
 		if (!strcmp(b->name, "gametype_image") || (which == _h3m_screen_selection && !strcmp(b->name, "flavor_image")))
 		{
+			/* (the Forge lobby's: the sheet's sprite 5, Halo 3's sandbox engine's - its engines' order: none, ctf, slayer,
+			oddball, king, sandbox... as the game types' sprites here) */
 			bitmap_draw(b, (float)b->bounds[0] + offset[1], (float)b->bounds[1] + offset[0], -1,
-				(short)(h3m_games[which == _h3m_screen_selection ? focus : h3m.game][3][0] - '0'), color);
+				which == _h3m_screen_lobby_forge ? (short)5 : (short)(h3m_games[which == _h3m_screen_selection ? focus : h3m.game][3][0] - '0'), color);
 			continue;
 		}
 		/* (a settings row's picture: its group's bitmap has no bounds of its own - the pane's
@@ -5124,7 +5237,10 @@ static void screen_draw(short which, short focus)
 			Halo 3's default steel - a STAND-IN) */
 			if (!strncmp(drawn[q]->name, "base_color", 10))
 			{
-				unsigned long rgb = player_color();
+				/* (round 23: in the Forge lobby the bar is the player's team's - red, as Xenia's (its bar 114 40 51 on the
+				screen; the steel's 0x5E6A73 is drawn 129 137 147 here, so 0x531D25) -, HALO_H3_FORGE_TEAM_COLOR RRGGBB) */
+				unsigned long rgb = which == _h3m_screen_lobby_forge ?
+					(getenv("HALO_H3_FORGE_TEAM_COLOR") ? strtoul(getenv("HALO_H3_FORGE_TEAM_COLOR"), NULL, 16) : 0x531D25UL) : player_color();
 				int c;
 
 				for (c = 0; c < 3; c++)
@@ -5756,6 +5872,52 @@ static void profile_changed(short slot, boolean changed)
 }
 
 /* (FALSE: nothing to accept there - the error's sound) */
+
+/* (round 23: a lobby's SWITCH LOBBY - the list of lobbies over it, its own lobby focused - and NETWORK - SELECT NETWORK
+MODE, Local focused) */
+static void lobby_row_open(boolean switching, short lobby)
+{
+	if (switching)
+		screen_open(_h3m_screen_switch_lobby, lobby);
+	else
+		screen_open(_h3m_screen_network, H3M_NETWORK_LOCAL);
+}
+
+/* (the lobby chosen in SWITCH LOBBY in the place of the one under the list - the party taken there, as the 360 does;
+the same lobby: the list closed) */
+static void lobby_switch(short lobby)
+{
+	static short const screens[] = { _h3m_screen_lobby_campaign, _h3m_screen_lobby_matchmaking, _h3m_screen_lobby, _h3m_screen_lobby_forge,
+		_h3m_screen_lobby_theater };
+	static short const focuses[] = { _h3m_lobby_start, 3, _h3m_lobby_start, _h3m_side_start, _h3m_side_start };
+	short k;
+
+	if (lobby < 0 || lobby >= (short)NUMBEROF(screens) || h3m.depth < 3)
+	{
+		screen_close();
+		return;
+	}
+	/* (the list goes; the lobby under it leaves as a screen does when another is opened over it) */
+	h3m.depth--;
+	if (h3m.stack[h3m.depth - 1] == screens[lobby])
+	{
+		h3m.screen_at = ui_now();
+		return;
+	}
+	screen_open(screens[lobby], focuses[lobby]);
+	/* (the old lobby out of the stack: the new one in its place over the main menu) */
+	if (h3m.depth >= 3)
+	{
+		k = (short)(h3m.depth - 2);
+		h3m.stack[k] = h3m.stack[k + 1];
+		h3m.focus[k] = h3m.focus[k + 1];
+		h3m.at[k] = h3m.at[k + 1];
+		h3m.revealed[k] = h3m.revealed[k + 1];
+		h3m.depth--;
+	}
+	platform_log("h3 menu: switch lobby: %s", h3m_switch_lobbies[lobby][0]);
+}
+
 static boolean accept(void)
 {
 	short screen = h3m.stack[h3m.depth - 1], focus = h3m.focus[h3m.depth - 1];
@@ -5794,9 +5956,9 @@ static boolean accept(void)
 		else if (focus == _h3m_main_matchmaking)
 			screen_open(_h3m_screen_lobby_matchmaking, 3);
 		else if (focus == _h3m_main_forge)
-			screen_open(_h3m_screen_lobby_forge, 1);
+			screen_open(_h3m_screen_lobby_forge, _h3m_side_start);
 		else if (focus == _h3m_main_theater)
-			screen_open(_h3m_screen_lobby_theater, 0);
+			screen_open(_h3m_screen_lobby_theater, _h3m_side_start);
 		else
 			platform_log("h3 menu: %s is not offered yet", h3m_main_items[focus + H3M_MAIN_FIRST]), accepted = FALSE;
 		break;
@@ -5812,7 +5974,7 @@ static boolean accept(void)
 		/* (the campaign lobby, as a 360's: the mission and the difficulty picked from its rows,
 		START GAME starts the mission) */
 		if (focus == _h3m_lobby_switch || focus == _h3m_lobby_network)
-			platform_log("h3 menu: lobby: %s is not offered yet", focus == _h3m_lobby_switch ? "switch lobby" : "network"), accepted = FALSE;
+			lobby_row_open(focus == _h3m_lobby_switch, _h3m_main_campaign);
 		else if (focus == _h3m_lobby_game)
 			screen_open(_h3m_screen_level, h3m.mission);
 		else if (focus == _h3m_lobby_map)
@@ -5830,7 +5992,7 @@ static boolean accept(void)
 		break;
 	case _h3m_screen_lobby:
 		if (focus == _h3m_lobby_switch || focus == _h3m_lobby_network)
-			platform_log("h3 menu: lobby: %s is not offered yet", focus == _h3m_lobby_switch ? "switch lobby" : "network"), accepted = FALSE;
+			lobby_row_open(focus == _h3m_lobby_switch, _h3m_main_custom_games);
 		else if (focus == _h3m_lobby_game || focus == _h3m_lobby_map)
 		{
 			h3m.selecting = focus == _h3m_lobby_map;
@@ -5847,7 +6009,9 @@ static boolean accept(void)
 		}
 		break;
 	case _h3m_screen_lobby_forge:
-		if (focus == 0)
+		if (focus == _h3m_side_switch || focus == _h3m_side_network)
+			lobby_row_open(focus == _h3m_side_switch, _h3m_main_forge);
+		else if (focus == _h3m_side_choice)
 			screen_open(_h3m_screen_selection_map, h3m.map);
 		else
 		{
@@ -5869,13 +6033,35 @@ static boolean accept(void)
 		}
 		break;
 	case _h3m_screen_lobby_matchmaking:
+		if (focus == 0 || focus == 1)
+		{
+			lobby_row_open(focus == 0, _h3m_main_matchmaking);
+			break;
+		}
 		platform_log("h3 menu: matchmaking: no Xbox LIVE playlists on this machine - nothing starts");
 		accepted = FALSE;
 		break;
 	case _h3m_screen_lobby_theater:
+		if (focus == _h3m_side_switch || focus == _h3m_side_network)
+		{
+			lobby_row_open(focus == _h3m_side_switch, _h3m_main_theater);
+			break;
+		}
 		/* (no films: this engine records none of Halo 3's - the lobby is shown, nothing starts) */
 		platform_log("h3 menu: theater: no films to choose or play");
 		accepted = FALSE;
+		break;
+	case _h3m_screen_switch_lobby:
+		lobby_switch(focus);
+		break;
+	case _h3m_screen_network:
+		if (focus != H3M_NETWORK_LOCAL)
+		{
+			platform_log("h3 menu: network: %s is not offered - Local only", h3m_networks[focus]);
+			accepted = FALSE;
+			break;
+		}
+		screen_close();
 		break;
 	case _h3m_screen_selection_map:
 		h3m.map = focus;

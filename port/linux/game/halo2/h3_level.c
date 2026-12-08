@@ -5279,7 +5279,14 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 			{
 				float unused[2];
 
-				if (shader_texture(build, postprocess, template_tag, "alpha_test_map", unused) != NONE)
+				long alpha_tag = shader_texture(build, postprocess, template_tag, "alpha_test_map", unused);
+
+				/* (round 23, the main menu: the custom games lobby's banner, flag_cloth_new, tests a map of its own
+				(alpha_test_map), not its base's alpha - this engine tests the base's, whose alpha keeps the emblem's
+				wing alone: the banner was a see-through frame where the 360 shows a whole cloth. A menu material
+				whose test map is not its base is drawn whole. HALO_H3_MENU_ALPHA_TEST_MAP=0: tested by the base, as before) */
+				if (alpha_tag != NONE && !(build->menu_level && alpha_tag != base_tag &&
+					env_float("HALO_H3_MENU_ALPHA_TEST_MAP", 1.0f) != 0.0f))
 					s->alpha_tested = TRUE;
 			}
 			/* (its bump map, at its scale over the base's; its cook-torrance
@@ -5488,9 +5495,11 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 			for (c = 0; c < 3; c++)
 				/* (HALO_H3_EARTH_DIM, 0.3 over its dark core - 0.35 before, without one: under the menu's screen effect and its gain the globe was a pale
 					wash; the 360's matchmaking lobby shows it dark navy with bright coasts and grid - a
-					STAND-IN fitted to that reference) */
+					STAND-IN fitted to that reference. Round 23: 1 - the tag's own colour and intensity. Against Xenia's lobby at
+					its resting camera the 0.3 globe was all but gone, faint coasts on the storm; at 1 its coasts, grid and dark
+					land are Xenia's) */
 					build->bitmaps[product].product_tint[c] = colour[c] * intensity[0] * env_float("HALO_H3_HALOGRAM_LAYERS", 1.0f) *
-						(build->menu_level ? env_float("HALO_H3_EARTH_DIM", 0.3f) : 1.0f);
+						(build->menu_level ? env_float("HALO_H3_EARTH_DIM", 1.0f) : 1.0f);
 			s = &build->shaders[build->shader_count];
 			s->bitmap = product;
 			base_tag = illum_tag;
@@ -6426,8 +6435,10 @@ flash_done:
 		/* (round 12, the skyline: its cards stand upright facing the cliff, square to the menu's low light - the fake
 		lightmap's light at such a normal is 0.088 0.088 0.085 (the objects' log: "square"), a ninth of the light on
 		a surface facing it, which the stand-in above gives them: a dark city, hazed in the make (haze_texel).
-		HALO_H3_MENU_SKYLINE_LIGHT=0: the stand-in) */
-		if (!strcmp(name, "skyline") && env_float("HALO_H3_MENU_SKYLINE_LIGHT", 1.0f) != 0.0f)
+		HALO_H3_MENU_SKYLINE_LIGHT=0: the stand-in. Round 23: the far fleet's cards, cruiser_plate, stand the same way - Xenia shows
+		them faint dark ships against the haze, the stand-in drew them a row of pale ones; HALO_H3_MENU_FLEET_LIGHT=0: the stand-in) */
+		if ((!strcmp(name, "skyline") || (!strcmp(name, "cruiser_plate") && env_float("HALO_H3_MENU_FLEET_LIGHT", 1.0f) != 0.0f)) &&
+			env_float("HALO_H3_MENU_SKYLINE_LIGHT", 1.0f) != 0.0f)
 		{
 			static float const square[3] = { 0.088f, 0.088f, 0.085f };
 
@@ -9192,7 +9203,21 @@ struct surface_ref
 	long surface;
 	float center;
 	float bounds[6];
+	boolean last;  /* (the main menu: a decorator's, ordered after the rest - menu_decorators_last) */
 };
+
+/* (round 23, the main menu: its level is ONE cluster of 122731 surfaces - 97930 of them the grass and stones kept as
+geometry (decorators_find, the menu's 200000-triangle share) - and this engine draws at most 32767 surfaces a frame
+(HALO_PORT_MAXIMUM_RENDERED_ENVIRONMENT_SURFACES) in the cluster's order: its surfaces were sorted along the level's
+long axis (y), so where the view took in the plain's grass at -y the budget ran out first and the ground, the road and
+the tether's wreck behind it were not drawn - the tracks' first and last frames (camera x -10..-3) showed decorators
+floating over nothing. The 360 draws them all. The decorators go last now, the nearest to the scene's anchor (the
+menu's xxxanchorxxx, the origin) first: past the budget only far grass is left out.
+HALO_H3_MENU_DECORATORS_LAST=0: the axis order, as before) */
+static boolean menu_decorators_last(struct build const *build)
+{
+	return build->menu_level && env_float("HALO_H3_MENU_DECORATORS_LAST", 1.0f) != 0.0f;
+}
 
 H3_ALIGN static int surface_ref_compare(void const *a, void const *b)
 {
@@ -10492,6 +10517,8 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 			s = &cluster_surfaces[c][cluster_surface_counts[c]++];
 			s->surface = material_first[i] + k;
 			memcpy(s->bounds, bounds + 6 * k, sizeof(s->bounds));
+			s->last = menu_decorators_last(build) && m->shader >= 0 &&
+				!strncmp(build->shaders[m->shader].path, "h3\\shaders\\decorator", 19);
 		}
 		bytes_free(&m->clusters);
 		bytes_free(&m->bounds);
@@ -10531,7 +10558,13 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		if (hi[2] - lo[2] > hi[axis] - lo[axis])
 			axis = 2;
 		for (k = 0; k < n && s; k++)
+		{
 			s[k].center = 0.5f * (s[k].bounds[axis] + s[k].bounds[3 + axis]);
+			/* (menu_decorators_last: after every other surface, the nearest to the scene's anchor first) */
+			if (s[k].last)
+				s[k].center = 1.0e7f + sqrtf(0.25f * (s[k].bounds[0] + s[k].bounds[3]) * (s[k].bounds[0] + s[k].bounds[3]) +
+					0.25f * (s[k].bounds[1] + s[k].bounds[4]) * (s[k].bounds[1] + s[k].bounds[4]));
+		}
 		if (n && s)
 			qsort(s, n, sizeof(*s), surface_ref_compare);
 		if (getenv("HALO_H3_DEBUG"))
@@ -18484,6 +18517,10 @@ H3_ALIGN static boolean level_read(struct build *build)
 					env_float("HALO_H3_MENU_TEXEL_HAZE", 1.0f) != 0.0f &&
 					(!strcmp(tag_short_name(h3_cache_tag_name(cache, sh->h3_tag)), "desert_mountains") ||
 					!strcmp(tag_short_name(h3_cache_tag_name(cache, sh->h3_tag)), "skyline") ||
+					/* (round 23: the sky's cruiser_plate - a far fleet of cruiser cards along the horizon, alpha blended -
+					was drawn as its map alone, a row of pale ships the 360's haze leaves out) */
+					(!strcmp(tag_short_name(h3_cache_tag_name(cache, sh->h3_tag)), "cruiser_plate") &&
+					env_float("HALO_H3_MENU_FLEET_HAZE", 1.0f) != 0.0f) ||
 					!strcmp(tag_short_name(h3_cache_tag_name(cache, sh->h3_tag)), "lava")))
 				{
 					struct bitmap *hb = &build->bitmaps[sh->bitmap];
