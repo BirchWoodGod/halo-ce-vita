@@ -1269,6 +1269,26 @@ unsigned long h2_rules_level_seen = ~0UL;
 long h2_rules_level_seen_index = NONE;
 boolean h2_rules_level_answer;
 
+/* (render round 1) whether the sky is fogged: a Halo 2 level's sky takes its
+atmospheric fog at the fog's maximum density, as if it were past the fog's
+opaque distance - Lockout's mountains in the Xbox's white haze, the main
+menu's cloud deck under its city in the same haze as the city (xemu). This
+engine leaves a sky unfogged (rasterizer_xbox_models.c: the sky model's
+fog density from its distance, 0 about the camera). HALO_H2_SKY_FOG=0: as
+before */
+boolean h2_rules_sky_fogged(void)
+{
+	static int setting = -1;
+
+	if (setting < 0)
+	{
+		char const *value = getenv("HALO_H2_SKY_FOG");
+
+		setting = !value || atoi(value) != 0;
+	}
+	return setting && h2_rules_level();
+}
+
 boolean h2_rules_level(void)
 {
 	/* (perf/ce-floor) the answer kept until the scenario changes

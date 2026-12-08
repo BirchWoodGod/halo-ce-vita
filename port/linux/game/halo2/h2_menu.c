@@ -213,10 +213,14 @@ tints; this engine's filter multiplies the scene's grey by the tint) */
 #define H2_MENU_GRADE_SCALE 2.0f
 /* (and each channel's: the owner's choice, the darker blue - the scene's
 mean about 9, 16, 35 over the loop, as the Xbox's -, over Halo 2
-Vista's paler grey-blue (its median 29, 40, 64: 1.34, 1.37, 1.21 here)) */
-#define H2_MENU_GRADE_RED 0.48f
+Vista's paler grey-blue (its median 29, 40, 64: 1.34, 1.37, 1.21 here).
+Render round 1: matched to the retail game in xemu over its six scene
+frames once the scene's patchy fog was drawn (h2_level.c,
+sky_atmospheric_fog) - red was 0.36 stop under, blue 0.28 over with 0.48,
+0.7, 0.82) */
+#define H2_MENU_GRADE_RED 0.61f
 #define H2_MENU_GRADE_GREEN 0.7f
-#define H2_MENU_GRADE_BLUE 0.82f
+#define H2_MENU_GRADE_BLUE 0.67f
 
 /* the game shell's background (game_shell_background: its frame 1303
 texels high, at 654, its bars' middles 97 and 1092 texels down, at a

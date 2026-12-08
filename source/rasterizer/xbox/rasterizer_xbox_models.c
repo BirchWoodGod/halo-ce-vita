@@ -554,6 +554,9 @@ static struct rasterizer_model_begin_parameters const *local_parameters = NULL;
 static boolean local_parameters_queued_flag = FALSE;
 static short local_model_effect_type = 0;
 static boolean local_sky_flag = FALSE;
+#ifdef HALO_HALO2
+boolean h2_rules_sky_fogged(void);   /* (port/linux/game/halo2/h2_rules.c) */
+#endif
 static boolean local_planar_fog_flag = FALSE;
 static boolean local_environment_fog_screen_flag = FALSE;
 static boolean local_do_not_change_z_stencil_states = FALSE;
@@ -1353,6 +1356,12 @@ void rasterizer_model_draw_environment_shader(
 				0.0f,
 				1.0f) *
 				global_window_parameters.fog.atmospheric_maximum_density;
+#ifdef HALO_HALO2
+			/* port: a Halo 2 level's sky fogged at the fog's maximum density
+			(h2_rules.c, h2_rules_sky_fogged) */
+			if (local_sky_flag && h2_rules_sky_fogged())
+				fog_density = global_window_parameters.fog.atmospheric_maximum_density;
+#endif
 
 			if (TEST_FLAG(
 					global_window_parameters.fog.fog_definition_flags,
@@ -2081,6 +2090,11 @@ void _rasterizer_model_draw(
 						0.0f,
 						1.0f) *
 						global_window_parameters.fog.atmospheric_maximum_density;
+#ifdef HALO_HALO2
+					/* port: as above */
+					if (local_sky_flag && h2_rules_sky_fogged())
+						fog_density = global_window_parameters.fog.atmospheric_maximum_density;
+#endif
 
 					if (TEST_FLAG(
 							global_window_parameters.fog.fog_definition_flags,

@@ -15029,6 +15029,8 @@ H2_ALIGN static boolean sky_atmospheric_fog(struct build *build, short which, fl
 	long count, i, fog_count;
 	unsigned long skies, fogs;
 	unsigned char const *p;
+	boolean atmospheric, patchy;
+	float patch[6];
 
 	if (!h2_cache_tag_get(cache, h2_cache_scenario_tag(cache), &scenario) ||
 		!h2_cache_block(cache, scenario.address + H2_SCENARIO_SKIES, 8, &count, &skies) || count <= which || which < 0)
@@ -15041,23 +15043,70 @@ H2_ALIGN static boolean sky_atmospheric_fog(struct build *build, short which, fl
 		for (i = 0; i + 1 < count && h2_cache_reference(cache, skies + 8 * i) == NONE; i++)
 			;
 	}
-	if (!h2_cache_tag_get(cache, h2_cache_reference(cache, skies + 8UL * (unsigned long)i), &sky) ||
-		!h2_cache_block(cache, sky.address + 0x48, 0x18, &fog_count, &fogs) || fog_count < 1 ||
-		(p = h2_cache_at(cache, fogs, 0x18)) == NULL)
-	{
+
+	if (!h2_cache_tag_get(cache, h2_cache_reference(cache, skies + 8UL * (unsigned long)i), &sky))
 		return FALSE;
-	}
-	for (i = 0; i < 6; i++)
-		fog[i] = readf(p + 4 * i);
-	/* (sane values only: colour and density 0..1, distances ordered) */
-	for (i = 0; i < 4; i++)
+	atmospheric = h2_cache_block(cache, sky.address + 0x48, 0x18, &fog_count, &fogs) && fog_count >= 1 &&
+		(p = h2_cache_at(cache, fogs, 0x18)) != NULL;
+	if (atmospheric)
 	{
-		if (!(fog[i] >= 0.0f && fog[i] <= 1.0f))
-			return FALSE;
+		for (i = 0; i < 6; i++)
+			fog[i] = readf(p + 4 * i);
+		/* (sane values only: colour and density 0..1, distances ordered) */
+		for (i = 0; i < 4; i++)
+		{
+			if (!(fog[i] >= 0.0f && fog[i] <= 1.0f))
+				atmospheric = FALSE;
+		}
+		if (!(fog[4] >= 0.0f && fog[5] > fog[4] && fog[5] < 100000.0f))
+			atmospheric = FALSE;
 	}
-	if (!(fog[4] >= 0.0f && fog[5] > fog[4] && fog[5] < 100000.0f))
-		return FALSE;
-	return TRUE;
+	/* (render round 1: and its patchy fog - the sky's block at 0x60: a
+	colour, a second colour, its density near and far (0x18, 0x1C), those
+	distances (0x20, 0x24). The main menu's, 0.52 0.49 0.42 from 0.1 at 0.1
+	units to 0.7 at 50, is the pale haze the Xbox's city and ship stand in
+	(xemu) - with the atmospheric fog alone, 0.5 at 150, ours was clear and
+	1-2.6 stops dark. As one fog with the atmospheric one: their densities
+	combined (1 - the product of what each lets through), the colour each's
+	share, opaque at the nearer far distance. HALO_H2_PATCHY_FOG=0: the
+	atmospheric fog alone) */
+	patchy = FALSE;
+	if (!getenv("HALO_H2_PATCHY_FOG") || atoi(getenv("HALO_H2_PATCHY_FOG")) != 0)
+	{
+		long patch_count;
+		unsigned long patches;
+		unsigned char const *q;
+
+		if (h2_cache_block(cache, sky.address + 0x60, 0x28, &patch_count, &patches) && patch_count >= 1 &&
+			(q = h2_cache_at(cache, patches, 0x28)) != NULL)
+		{
+			for (i = 0; i < 3; i++)
+				patch[i] = readf(q + 4 * i);
+			patch[3] = readf(q + 0x1C);
+			patch[4] = readf(q + 0x20);
+			patch[5] = readf(q + 0x24);
+			patchy = patch[0] >= 0.0f && patch[0] <= 1.0f && patch[1] >= 0.0f && patch[1] <= 1.0f &&
+				patch[2] >= 0.0f && patch[2] <= 1.0f && patch[3] > 0.0f && patch[3] <= 1.0f &&
+				patch[4] >= 0.0f && patch[5] > patch[4] && patch[5] < 100000.0f;
+		}
+	}
+	if (patchy && !atmospheric)
+	{
+		for (i = 0; i < 6; i++)
+			fog[i] = patch[i];
+		return TRUE;
+	}
+	if (patchy)
+	{
+		float density = 1.0f - (1.0f - fog[3]) * (1.0f - patch[3]);
+
+		for (i = 0; i < 3; i++)
+			fog[i] = (fog[i] * fog[3] + patch[i] * patch[3]) / (fog[3] + patch[3]);
+		fog[3] = density;
+		fog[4] = fog[4] < patch[4] ? fog[4] : patch[4];
+		fog[5] = fog[5] < patch[5] ? fog[5] : patch[5];
+	}
+	return atmospheric;
 }
 
 /* (a sky tag's BLOOM OVERRIDE into the built sky's padding: amount 0x68,
