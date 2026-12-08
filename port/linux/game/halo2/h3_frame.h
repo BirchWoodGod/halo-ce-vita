@@ -53,6 +53,9 @@ struct halo_h3_frame_parameters
 	engine draws as sky, without depth - the level's atmosphere is drawn over them as far as a level plane:
 	on, the plane's height, the inscatter's scale) */
 	float sky_ground[4];
+	/* (round 16: the most exposed light a sky pixel is shown at - the frame's one range, what a level surface
+	can be shown at; 0 none) */
+	float sky_most;
 };
 
 /* the pass; measured: the frame's weighted mean log2 intensity and log2 of
@@ -104,6 +107,10 @@ struct h3_frame_level
 	float sensitivity, anti_bloom;
 	float bloom_point, bloom_inherent, bloom_intensity;
 	float bloom_colors[3][3];       /* small, medium, large */
+	/* (round 16) its self-illumination exposure: the preferred stops (0xC8) and how much of the exposure's
+	change from them self-illumination follows (0xD8: 0 none, 1 all); self_illum_read FALSE: not read */
+	int self_illum_read;
+	float self_illum_preferred, self_illum_change;
 	/* (ODST: the map's vision mode, vmdx - the environment's outline color
 	times its intensity, the on-foot radius - and the level's vision mode
 	camera fx's exposure range, if it has one) */

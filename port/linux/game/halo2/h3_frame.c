@@ -50,6 +50,7 @@ HALO_H3_EXPOSURE_INSTANT=1 the exposure follows its meter at once (tests' still 
 HALO_H3_FRAME_DEBUG=n      1 the atmosphere's share, 2 the bloom alone, 3 the frame's light before the pass, 4 depth
 HALO_H3_FRAME_LOG=1        the exposure and the meter, once a second
 HALO_H3_SKY_WHITE=x        (round 5) the sky's ceiling: its brightest broad layer shown at no more than x (0.65; 0 off)
+HALO_H3_SKY_RANGE=x        (round 16) a sky pixel shown at no more than x times white at the bake's exposure (4, a level surface's most; 0 off)
 */
 
 #include "cseries/cseries.h"
@@ -562,12 +563,42 @@ void h3_frame_render(void)
 	tone curve); what Halo 3's sky shaders do that this engine's bake does
 	not is not known. A sky made as its inscatter alone (no sky model) is
 	not held. HALO_H3_SKY_WHITE=0: off, as before */
+	/* (round 16) the sky's pixels at the camera fx's SELF-ILLUMINATION exposure: Halo 3's camera fx keeps one
+	for self-illuminated surfaces - its preferred stops (0xC8) and how much of the exposure's change from them
+	it follows (0xD8: "0 means no change at all, 1 means it will equal the normal exposure", the kit's field
+	notes) - and a Halo 3 sky is self-illuminated (its layers' light is their own). Before, the sky was shown
+	at the frame's exposure: where a dark interior holds it at the camera fx's top - Construct's monitor
+	start, 1 stop, against its self-illumination's 0 preferred and 0.30 of the change, 0.3 stops - the sky
+	through the gap under the platform was shown 0.7 stop over its own and bloomed white. Not on the main
+	menu (its self-illumination scale is worked in its bake, menu_self_illum_of). HALO_H3_SKY_SELF_ILLUM=0:
+	the frame's exposure, as before */
+	if (f->self_illum_read && !h3_menu_scene() && setting_on("HALO_H3_SKY_SELF_ILLUM", TRUE))
+	{
+		float own = f->self_illum_preferred + f->self_illum_change * (frame_state.stops - f->self_illum_preferred);
+
+		parameters.sky_bake_exposure *= exp2f(frame_state.stops - own);
+	}
 	if (frame_state.sky_white > 0.0f && f->sky_light > 0.0f && !parameters.sky_inscatter)
 	{
 		float ceiling = frame_state.sky_white / f->sky_light;
 
 		if (parameters.exposure > ceiling)
 			parameters.sky_bake_exposure *= parameters.exposure / ceiling;
+	}
+	/* (round 16) the sky's pixels held to the frame's one range. Halo 3 draws its sky and its level into
+	the same target at the frame's exposure, a target of one range, and blooms and meters from it; here a
+	level surface holds up to 4 x white at the bake's exposure (its texel sqrt(light x exposure) / 2 through
+	the doubling texture pass), shown at exposure / bake's, while a sky pixel is shown at exposure / the
+	sky's bake's, with no such bound: Construct's sun-side clouds and the sun's additive layers seen
+	through the gap under the monitor's start (the exposure at the camera fx's top for the dark interior:
+	the sky at 2 / 0.18 of its bake) were 40 x white and bloomed into a white blob across the view. Now a
+	sky pixel is shown at no more than a level surface can be - 4 x the frame's exposure over the bake's -
+	which also bounds the bloom it gives (its source the frame). Not on the main menu (its sky is made to
+	the captures). HALO_H3_SKY_RANGE: the 4 (0 off) */
+	{
+		float range = setting_float("HALO_H3_SKY_RANGE", 4.0f);
+
+		parameters.sky_most = range > 0.0f && !h3_menu_scene() ? range * parameters.exposure / parameters.bake_exposure : 0.0f;
 	}
 	parameters.bloom_point = f->bloom_point;
 	parameters.bloom_inherent = f->bloom_inherent;

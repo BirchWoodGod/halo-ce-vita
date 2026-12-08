@@ -20033,6 +20033,13 @@ H3_ALIGN static boolean level_gather(struct build *build)
 				f->exposure_maximum = h3_cache_readf(cache, CFXS_AT(0x00) + 0x14);
 				f->exposure_target = h3_cache_readf(cache, CFXS_AT(0x00) + 0x18);
 				f->exposure_delay = h3_cache_readf(cache, CFXS_AT(0x00) + 0x1C);
+				/* (round 16: the self-illumination exposure, 0xC4 (flags, preferred stops) and 0xD4 (flags, its change's share)) */
+				f->self_illum_preferred = h3_cache_readf(cache, CFXS_AT(0xC4) + 4);
+				f->self_illum_change = h3_cache_readf(cache, CFXS_AT(0xD4) + 4);
+				f->self_illum_read = f->self_illum_preferred > -16.0f && f->self_illum_preferred < 16.0f &&
+					f->self_illum_change >= 0.0f && f->self_illum_change <= 1.0f;
+				platform_log("h3 level: camera fx: self-illumination exposure %.2f stops preferred, %.2f of the change (%s)", f->self_illum_preferred,
+					f->self_illum_change, f->self_illum_read ? "used for the sky" : "not used");
 				f->sensitivity = h3_cache_readf(cache, CFXS_AT(0x20) + 4);
 				f->anti_bloom = h3_cache_readf(cache, CFXS_AT(0x28) + 4);
 				f->bloom_point = h3_cache_readf(cache, CFXS_AT(0x30) + 4);
