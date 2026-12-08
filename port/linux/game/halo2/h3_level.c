@@ -9424,9 +9424,66 @@ navigation assist). Their surfaces are made breakable surface 254
 (H3_SEAM_BREAKABLE), which h3_campaign.c keeps broken: no collision.
 HALO_H3_SEAMS_OPEN=0: walls, as before. Per thread: parts are made on the
 worker */
-static __thread unsigned char h3_seam_materials[2048];
+enum { H3_SEAM_BREAKABLE = 254, H3_SEAM_BREAKABLE_FIRST = 200 };
+static __thread unsigned char h3_seam_materials[2048];   /* (its breakable surface index: 0 none) */
+
+/* (h3-play round 2) the map's order of the structure BSP on a seam's other side: the other sbsp whose seam identifiers
+(0x10, 0x28 each: a 16-byte ID first - Assembly's sbsp plugin) hold the ID of this one's seam_mapping'th; NONE none */
+H3_ALIGN static long seam_other_bsp(struct build *build, short seam_mapping)
+{
+	struct h3_cache *cache = build->cache;
+	long count = 0, t, order = 0;
+	unsigned long elements = 0;
+	unsigned char id[16];
+
+	if (!h3_cache_block(cache, build->sbsp + 0x10, 0x28, &count, &elements) || seam_mapping >= count ||
+		!h3_cache_read(cache, elements + 0x28 * (unsigned long)seam_mapping, 16, id))
+		return NONE;
+	for (t = 0; t < h3_cache_tag_count(cache); t++)
+	{
+		struct h3_cache_tag tag;
+		long n = 0, k;
+		unsigned long others = 0;
+
+		if (!h3_cache_tag_get(cache, t, &tag) || tag.group_tag != 'sbsp')
+			continue;
+		order++;
+		if (tag.address == build->sbsp || !h3_cache_block(cache, tag.address + 0x10, 0x28, &n, &others))
+			continue;
+		for (k = 0; k < n; k++)
+		{
+			unsigned char other[16];
+
+			if (h3_cache_read(cache, others + 0x28 * (unsigned long)k, 16, other) && !memcmp(id, other, 16))
+				return order - 1;
+		}
+	}
+	return NONE;
+}
 static __thread long h3_seam_material_count;
 long h3_level_seam_surfaces_made;
+
+static __thread long h3_level_seam_floors_kept;
+
+/* (h3-play round 2) whether a collision surface's plane (its index, the top bit: reversed) faces up or down */
+H3_ALIGN static boolean h3_seam_floor(struct collision_bsp const *bsp, unsigned short plane_field)
+{
+	static int open = -1;
+	long plane = (long)(plane_field & 0x7FFF);
+	float k;
+
+	if (open < 0)
+		open = getenv("HALO_H3_SEAM_FLOORS_OPEN") && atoi(getenv("HALO_H3_SEAM_FLOORS_OPEN"));
+	if (open || bsp->large || plane >= bsp->counts[1])
+		return FALSE;
+	k = readf(bsp->arrays[1] + h3_collision_sizes[1] * plane + 8);
+	if (fabsf(k) > 0.7f)
+	{
+		h3_level_seam_floors_kept++;
+		return TRUE;
+	}
+	return FALSE;
+}
 
 H3_ALIGN static boolean collision_convert(struct region *r, unsigned long field, struct collision_bsp const *bsp,
 	short material, long material_count, float scale)
@@ -9578,10 +9635,13 @@ H3_ALIGN static boolean collision_convert(struct region *r, unsigned long field,
 		else if (m < 0 || m >= material_count)
 			m = 0;
 		write16(o + 10, m);
-		if (material == NONE && m >= 0 && m < h3_seam_material_count && h3_seam_materials[m])
+		/* (h3-play round 2: a seam sealer's floor - a surface facing up or down, its plane's k over 0.7 - stays solid:
+		with one BSP made at a time it is the ground there, and opened the player sank through it at 010's grunt camp
+		and 120's valley seams and fell out of the world. HALO_H3_SEAM_FLOORS_OPEN=1: open too, as round 1) */
+		if (material == NONE && m >= 0 && m < h3_seam_material_count && h3_seam_materials[m] && !h3_seam_floor(bsp, read16(s)))
 		{
 			o[8] |= 8;      /* breakable */
-			o[9] = 254;     /* H3_SEAM_BREAKABLE */
+			o[9] = h3_seam_materials[m];    /* (H3_SEAM_BREAKABLE, or H3_SEAM_BREAKABLE_FIRST + the BSP on its other side) */
 			h3_level_seam_surfaces_made++;
 		}
 	}
@@ -10772,11 +10832,22 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 			short seam_mapping = i < count ? h3_cache_read16(cache, elements + H3_COLLISION_MATERIAL_SIZE * i + 0x14) : NONE;
 
 			h3_seam_materials[i] = (seam_mapping >= 0 || (name && (strstr(name, "seamsealer") || strstr(name, "seam_sealer")))) &&
-				!(getenv("HALO_H3_SEAMS_OPEN") && !atoi(getenv("HALO_H3_SEAMS_OPEN")));
+				!(getenv("HALO_H3_SEAMS_OPEN") && !atoi(getenv("HALO_H3_SEAMS_OPEN"))) ? H3_SEAM_BREAKABLE : 0;
+			/* (h3-play round 2: the BSP on the seam's other side - the one whose seam identifiers hold this seam's ID -: its
+			own breakable index, kept shut while the zone set does not load that BSP, as Halo 3's sealer stands there then
+			(h3_campaign_update). Fable F3. HALO_H3_SEAMS_BY_ZONE=0: every seam open, as round 1) */
+			if (h3_seam_materials[i] && seam_mapping >= 0)
+			{
+				long other = seam_other_bsp(build, seam_mapping);
+
+				if (other >= 0 && other < 32 && !(getenv("HALO_H3_SEAMS_BY_ZONE") && !atoi(getenv("HALO_H3_SEAMS_BY_ZONE"))))
+					h3_seam_materials[i] = (unsigned char)(H3_SEAM_BREAKABLE_FIRST + other);
+			}
 			h3_seam_material_count = i + 1;
 			if (h3_seam_materials[i])
-				platform_log("h3 level: collision material %ld is a seam sealer (seam mapping %d%s%s): its surfaces let the player through", i, (int)seam_mapping,
-					name && name[0] ? ", " : "", name ? name : "");
+				platform_log("h3 level: collision material %ld is a seam sealer (seam mapping %d%s%s): its surfaces let the player through%s%d", i, (int)seam_mapping,
+					name && name[0] ? ", " : "", name ? name : "", h3_seam_materials[i] != H3_SEAM_BREAKABLE ? " while the zone set loads BSP " : "; other side unknown ",
+					h3_seam_materials[i] != H3_SEAM_BREAKABLE ? (int)(h3_seam_materials[i] - H3_SEAM_BREAKABLE_FIRST) : -1);
 			else if (getenv("HALO_H3_MATERIAL_LOG"))
 				platform_log("h3 level: collision material %ld: %s (seam mapping %d)", i, name ? name : "(none)", (int)seam_mapping);
 		}
@@ -10789,11 +10860,14 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 	/* the collision BSP */
 	field = region_block(r, root + 0xB0, 1, 0x60);
 	have_merged = collision_merge(build, &merged);
+	h3_level_seam_surfaces_made = h3_level_seam_floors_kept = 0;
 	if (r->b.failed || !collision_convert(r, field, have_merged ? &merged.bsp : &build->collision, NONE, collision_material_count, 1.0f))
 	{
 		collision_merge_free(&merged);
 		return build_fail(build, "its collision BSP is damaged"), FALSE;
 	}
+	if (h3_level_seam_surfaces_made || h3_level_seam_floors_kept)
+		platform_log("h3 level: seam sealers: %ld surfaces let through, %ld floors kept solid", h3_level_seam_surfaces_made, h3_level_seam_floors_kept);
 	pathfinding_write(r, root, field);
 	pathfinding_close_objects(build, r, root, field);
 	{
