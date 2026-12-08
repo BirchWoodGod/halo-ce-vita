@@ -5698,6 +5698,10 @@ static void parts_switch_walked(long bsp, long installed, real_point3d const *po
 			long unit = player != NONE ? player_get(player)->unit_index : NONE;
 
 			h3s.switches_refused++;
+			/* (and not tried again here while he stays near) */
+			h3s.refused[h3s.refused_next % NUMBEROF(h3s.refused)].bsp = bsp;
+			h3s.refused[h3s.refused_next % NUMBEROF(h3s.refused)].at = *point;
+			h3s.refused_next++;
 			if (parts_switch_to(installed))
 			{
 				h3s.switches_back++;
@@ -5791,8 +5795,13 @@ static void parts_switch_check(real_point3d const *point)
 
 		from.z += 0.5f;
 		scenario_location_from_point(&location, &from);
+		/* (h3-play round 2: the part's instanced geometry and scenery are objects - a floor of them counts: r2d-120
+		stood on one at -130.6 -438.4 in BSP 5, was switched to BSP 3 every 3 ticks and back, 248 times) */
 		if (location.cluster_index != NONE &&
-			collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &from, &down, NONE, &collision))
+			collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+				(getenv("HALO_H3_SEAM_FLOOR_OBJECTS") && !atoi(getenv("HALO_H3_SEAM_FLOOR_OBJECTS")) ? 0 :
+				FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit)),
+				&from, &down, NONE, &collision))
 		{
 			h3s.outside_checks = 0;
 			return;
