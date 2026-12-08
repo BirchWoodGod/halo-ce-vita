@@ -89,8 +89,12 @@ destroyed; its sounds are not made; the power drainer does not stall
 vehicles; AI does not use equipment. (Round 15: its model's animations are
 played - h3e_animate -: shut while it flies, its deploy as it lands - the
 bubble's legs and arms open, the grav lift unfolds -, then its emitting
-loop; the bubble's dome does not grow, it is not in the animations, and no
-animation of its collapse is in the graph. Not sent over the network: each
+loop. Round 16: the bubble's dome - its model's "physical" region, on a node
+h3_level.c adds - is hidden while it flies, grows over half a second as it
+lands and, at its self destruct time, collapses in a quarter second (a made
+"any:collapse": Halo 3's graph has none; its effect's sphere particles do it
+there); its sphere to projectiles grows with it. HALO_H3_BUBBLE_DOME=0: the
+dome whole throughout, as before. Not sent over the network: each
 machine plays its own from the deployed object's landing.) The bubble is, to a projectile, a surface of this engine's
 force field material: what the projectile does there (ends, bounces) is its
 own response to that material.
@@ -252,6 +256,7 @@ struct h3e_deployed
 	short trigger_ticks;
 	long effects[H3E_MAXIMUM_EFFECTS];   /* (its effects' indices, NONE) */
 	short animation;                 /* (round 15: what its model plays - h3e_animate's H3E_ANIMATION_*) */
+	long rest_tick;                  /* (round 16: when it came to rest - the bubble's dome grows from then) */
 };
 
 static struct
@@ -1332,7 +1337,7 @@ static void h3e_fly(struct h3e_deployed *d, struct object_datum *object)
 		at.z += hit.plane.n.k * 0.01f;
 		if (hit.plane.n.k > 0.5f)
 		{
-			d->resting = TRUE;
+			d->resting = TRUE, d->rest_tick = game_time_get();
 			memset(&d->velocity, 0, sizeof(d->velocity));
 		}
 		else
@@ -1354,7 +1359,7 @@ static void h3e_fly(struct h3e_deployed *d, struct object_datum *object)
 	object_set_position(d->object_index, &at, NULL, NULL);
 	/* (fallen out of the level) */
 	if (at.z < -5000.0f)
-		d->resting = TRUE;
+		d->resting = TRUE, d->rest_tick = game_time_get();
 }
 
 static float h3e_distance(real_point3d const *a, float const *offset, real_point3d const *b)
@@ -1370,7 +1375,7 @@ of its nodes and its graph's animations, Halo 3's names): shut ("any:idle") whil
 deploy ("any:deploy": the bubble shield's petals open, the grav lift unfolds) once it lands, then
 "any:emitting" again and again while it works; after its self destruct time it holds where it is.
 HALO_H3_EQUIPMENT_ANIMATION=0: none (nor made) */
-enum { H3E_ANIMATION_NONE, H3E_ANIMATION_IDLE, H3E_ANIMATION_DEPLOY, H3E_ANIMATION_EMITTING, H3E_ANIMATION_DONE };
+enum { H3E_ANIMATION_NONE, H3E_ANIMATION_IDLE, H3E_ANIMATION_DEPLOY, H3E_ANIMATION_EMITTING, H3E_ANIMATION_DONE, H3E_ANIMATION_COLLAPSE };
 
 static boolean h3e_animation_start(struct h3e_deployed *d, char const *name)
 {
@@ -1392,6 +1397,13 @@ static void h3e_animate(struct h3e_deployed *d)
 {
 	if (d->animation == H3E_ANIMATION_DONE)
 		return;
+	/* (round 16: the bubble's dome's collapse - h3_level.c's made "any:collapse" - played once, then held) */
+	if (d->animation == H3E_ANIMATION_COLLAPSE)
+	{
+		if (scenery_get_animation_time(d->object_index) <= 0)
+			d->animation = H3E_ANIMATION_DONE;
+		return;
+	}
 	if (d->animation == H3E_ANIMATION_NONE)
 	{
 		d->animation = h3e_animation_start(d, "any:idle") ? H3E_ANIMATION_IDLE : H3E_ANIMATION_DONE;
@@ -1411,6 +1423,24 @@ static void h3e_animate(struct h3e_deployed *d)
 		else
 			d->animation = H3E_ANIMATION_EMITTING;
 	}
+}
+
+/* (round 16) the bubble's dome's size, 0..1: none while it flies, grown over half a second from
+where it came to rest (h3_level.c's prop_dome_growth, the deploy's first 15 frames), whole after;
+whole always with HALO_H3_BUBBLE_DOME=0 or with no animations (as before) */
+static float h3e_dome_size(struct h3e_deployed const *d)
+{
+	float t, u;
+
+	if (h3e_setting_off("HALO_H3_BUBBLE_DOME") || d->animation == H3E_ANIMATION_NONE || d->animation == H3E_ANIMATION_DONE)
+		return 1.0f;
+	if (!d->resting)
+		return 0.0f;
+	t = (float)(game_time_get() - d->rest_tick) / 15.0f;
+	if (t >= 1.0f)
+		return 1.0f;
+	u = 1.0f - t;
+	return 1.0f - u * u * u;
 }
 
 /* a unit's middle (its bounding sphere's) */
@@ -1609,9 +1639,14 @@ static void h3e_deployed_update(void)
 		if (!d->effects_stopped && kind->self_destruct > 0.0f && seconds >= kind->self_destruct)
 		{
 			h3e_effects_stop(d);
-			/* (one that does not explode - the bubble shield -: its end's effect as it shuts down) */
+			/* (one that does not explode - the bubble shield -: its end's effect as it shuts down,
+			and - round 16 - its dome's collapse, h3_level.c's, where its model has one) */
 			if (!kind->explosion.valid)
+			{
 				h3e_end_effect(d, object);
+				if (d->animation != H3E_ANIMATION_NONE && h3e_animation_start(d, "any:collapse"))
+					d->animation = H3E_ANIMATION_COLLAPSE;
+			}
 		}
 		h3e_effects_update(d);
 		if (kind->explosion.valid && kind->self_destruct > 0.0f && seconds >= kind->self_destruct && !d->exploded)
@@ -1751,20 +1786,25 @@ boolean h3_equipment_projectile_line(
 		struct h3e_deployed const *d = &h3e.deployed[i];
 		struct object_datum *object;
 		struct h3e_kind const *kind;
-		float c[3], f[3], v[3], a, b, cc, disc, t;
+		float c[3], f[3], v[3], a, b, cc, disc, t, grown;
 		int k;
 
 		if (d->kind == NONE || !h3e.kinds[d->kind].bubble || !h3e_working(d) || !(object = object_try_and_get(d->object_index)))
 			continue;
 		kind = &h3e.kinds[d->kind];
-		c[0] = object->object.position.x + kind->bubble_centre[0];
-		c[1] = object->object.position.y + kind->bubble_centre[1];
-		c[2] = object->object.position.z + kind->bubble_centre[2];
+		/* (round 16: as large as its dome is drawn - grown from where it came to rest, as h3_level.c's
+		deploy grows it, about the object's origin) */
+		grown = h3e_dome_size(d);
+		if (grown < 0.05f)
+			continue;
+		c[0] = object->object.position.x + kind->bubble_centre[0] * grown;
+		c[1] = object->object.position.y + kind->bubble_centre[1] * grown;
+		c[2] = object->object.position.z + kind->bubble_centre[2] * grown;
 		f[0] = from->x - c[0], f[1] = from->y - c[1], f[2] = from->z - c[2];
 		v[0] = to->x - from->x, v[1] = to->y - from->y, v[2] = to->z - from->z;
 		a = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
 		b = 2.0f * (f[0] * v[0] + f[1] * v[1] + f[2] * v[2]);
-		cc = f[0] * f[0] + f[1] * f[1] + f[2] * f[2] - kind->bubble_radius * kind->bubble_radius;
+		cc = f[0] * f[0] + f[1] * f[1] + f[2] * f[2] - kind->bubble_radius * kind->bubble_radius * grown * grown;
 		disc = b * b - 4.0f * a * cc;
 		if (a < 1e-12f || disc < 0.0f)
 			continue;

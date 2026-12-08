@@ -539,6 +539,9 @@ struct prop_nodes
 		unsigned long frames_size, defaults_size;
 	} animations[PROP_ANIMATIONS_MOST];
 	long graph;                 /* its graph's index among the level's graphs (NONE: none) */
+	/* (round 16: the bubble shield's dome - its render model's "physical" region's meshes - on a
+	node of its own, made here, that the animations scale: NONE none) */
+	short dome, dome_mesh_first, dome_mesh_count;
 };
 
 /* an instanced geometry definition made a model */
@@ -15700,6 +15703,190 @@ H3_ALIGN static short prop_compress_component(float v)
 	return (short)(x > 32767 ? 32767 : x < -32767 ? -32767 : x);
 }
 
+/* (round 16) the bubble shield dome's size in the deploy's frame f: grown in half a second -
+the shield effect's "pop" event's (0.5 s) - quickly at first, settling (ease out) */
+enum { PROP_DOME_GROWTH_FRAMES = 15, PROP_DOME_COLLAPSE_FRAMES = 10 };
+
+H3_ALIGN static float prop_dome_growth(long frame)
+{
+	float t = (float)frame / (float)PROP_DOME_GROWTH_FRAMES, u;
+
+	if (t >= 1.0f)
+		return 1.0f;
+	u = 1.0f - t;
+	return 1.0f - u * u * u;
+}
+
+/* (round 16) a render model's region's meshes by the region's name (its permutations' meshes,
+the first's to the last's): FALSE if it has none */
+H3_ALIGN static boolean prop_region_meshes(struct h3_cache *cache, long model, char const *name, short *first, short *count)
+{
+	struct h3_cache_tag t;
+	long region_count = 0, r, permutation_count = 0, j;
+	unsigned long regions = 0, permutations = 0;
+	short low = 0x7FFF, high = -1;
+
+	if (!h3_cache_tag_get(cache, model, &t) || !h3_cache_block(cache, t.address + 0xC, 0x10, &region_count, &regions))
+		return FALSE;
+	for (r = 0; r < region_count; r++)
+	{
+		char const *text = h3_cache_string(cache, h3_cache_read32(cache, regions + 0x10 * (unsigned long)r));
+
+		if (!text || strcmp(text, name) || !h3_cache_block(cache, regions + 0x10 * (unsigned long)r + 4, 0x18, &permutation_count, &permutations))
+			continue;
+		for (j = 0; j < permutation_count; j++)
+		{
+			unsigned char const *pm = h3_cache_at(cache, permutations + 0x18 * (unsigned long)j, 0x18);
+			short mesh = pm ? read16(pm + 4) : -1, n = pm ? read16(pm + 6) : 0;
+
+			if (mesh < 0 || n < 1)
+				continue;
+			low = mesh < low ? mesh : low;
+			high = (short)(mesh + n - 1) > high ? (short)(mesh + n - 1) : high;
+		}
+	}
+	if (high < 0)
+		return FALSE;
+	*first = low;
+	*count = (short)(high - low + 1);
+	return TRUE;
+}
+
+/* (round 16) one animation of a model of nodes written as this engine's (prop_animate's): its
+frames - each node's pose in each frame, in the model's nodes' order - made the entry, the
+frames and the defaults; FALSE if out of memory */
+H3_ALIGN static boolean prop_animation_write(struct prop_animation *a, struct prop_nodes const *p, char const *prop_name,
+	char const *text, struct h2_animation_pose const *model_poses, struct h2_animation_pose const *rest, long node_count, long frames)
+{
+	unsigned long long flags[3] = { 0, 0, 0 };
+	unsigned frame_size = 0, defaults_size = 0;
+	long f, n;
+	unsigned char *o;
+
+	/* (what moves: a part differing from the rest in some frame) */
+	for (n = 0; n < node_count; n++)
+	{
+		for (f = 0; f < frames; f++)
+		{
+			struct h2_animation_pose const *q = &model_poses[f * node_count + n];
+			float dot = q->rotation[0] * rest[n].rotation[0] + q->rotation[1] * rest[n].rotation[1] +
+				q->rotation[2] * rest[n].rotation[2] + q->rotation[3] * rest[n].rotation[3];
+			int c;
+
+			if (fabsf(dot) < 0.99999f)
+				flags[0] |= 1ULL << n;
+			for (c = 0; c < 3; c++)
+				if (fabsf(q->translation[c] - rest[n].translation[c]) > 1e-4f)
+					flags[1] |= 1ULL << n;
+			if (fabsf(q->scale - 1.0f) > 1e-4f)
+				flags[2] |= 1ULL << n;
+		}
+		frame_size += (flags[0] >> n & 1) ? 8 : 0;
+		frame_size += (flags[1] >> n & 1) ? 12 : 0;
+		frame_size += (flags[2] >> n & 1) ? 4 : 0;
+		defaults_size += (flags[0] >> n & 1) ? 0 : 8;
+		defaults_size += (flags[1] >> n & 1) ? 0 : 12;
+		defaults_size += (flags[2] >> n & 1) ? 0 : 4;
+	}
+	a->frames_size = (unsigned long)frame_size * (unsigned long)frames;
+	a->defaults_size = defaults_size;
+	a->frames = malloc(a->frames_size + 1);
+	a->defaults = malloc(a->defaults_size + 1);
+	if (!a->frames || !a->defaults)
+	{
+		free(a->frames);
+		free(a->defaults);
+		a->frames = a->defaults = NULL;
+		return FALSE;
+	}
+	o = a->frames;
+	for (f = 0; f < frames; f++)
+	{
+		for (n = 0; n < node_count; n++)
+		{
+			struct h2_animation_pose const *q = &model_poses[f * node_count + n];
+			int c;
+
+			if (flags[0] >> n & 1)
+			{
+				float length = sqrtf(q->rotation[0] * q->rotation[0] + q->rotation[1] * q->rotation[1] +
+					q->rotation[2] * q->rotation[2] + q->rotation[3] * q->rotation[3]);
+
+				if (length < 1e-6f)
+					length = 1.0f;
+				for (c = 0; c < 4; c++)
+					write16(o + 2 * c, prop_compress_component((c < 3 ? -q->rotation[c] : q->rotation[c]) / length));
+				o += 8;
+			}
+			if (flags[1] >> n & 1)
+			{
+				for (c = 0; c < 3; c++)
+					writef(o + 4 * c, q->translation[c]);
+				o += 12;
+			}
+			if (flags[2] >> n & 1)
+			{
+				writef(o, q->scale);
+				o += 4;
+			}
+		}
+	}
+	o = a->defaults;
+	for (n = 0; n < node_count; n++)
+	{
+		int c;
+
+		if (!(flags[0] >> n & 1))
+		{
+			for (c = 0; c < 4; c++)
+				write16(o + 2 * c, prop_compress_component(c < 3 ? -rest[n].rotation[c] : rest[n].rotation[c]));
+			o += 8;
+		}
+		if (!(flags[1] >> n & 1))
+		{
+			for (c = 0; c < 3; c++)
+				writef(o + 4 * c, rest[n].translation[c]);
+			o += 12;
+		}
+		if (!(flags[2] >> n & 1))
+		{
+			writef(o, 1.0f);
+			o += 4;
+		}
+	}
+	/* this engine's entry (the gear's and h2_objanim.c's): a base animation */
+	o = a->entry;
+	snprintf((char *)o, 32, "%s", text);
+	write16(o + 0x20, 0);
+	write16(o + 0x22, frames);
+	write16(o + 0x24, (unsigned short)frame_size);
+	write16(o + 0x2C, (unsigned short)node_count);
+	writef(o + 0x30, 1.0f);
+	write16(o + 0x38, -1);
+	write16(o + 0x3C, -1);
+	o[0x40] = o[0x41] = 0xFF;
+	write16(o + 0x42, -1);
+	writef(o + 0x44, 1.0f);
+	for (n = 0; n < 3; n++)
+	{
+		write32(o + 0x5C + 0x10 * n, (unsigned long)flags[n == 0 ? 1 : n == 1 ? 0 : 2]);
+		write32(o + 0x60 + 0x10 * n, (unsigned long)(flags[n == 0 ? 1 : n == 1 ? 0 : 2] >> 32));
+	}
+	if (getenv("HALO_H3_PROP_LOG"))
+	{
+		char moved[400];
+		int m = 0;
+
+		moved[0] = 0;
+		for (n = 0; n < node_count && m < 360; n++)
+			if ((flags[0] | flags[1] | flags[2]) >> n & 1)
+				m += snprintf(moved + m, sizeof(moved) - (size_t)m, " %s%s%s%s", (char const *)p->model_nodes[n],
+					(flags[0] >> n & 1) ? "/r" : "", (flags[1] >> n & 1) ? "/t" : "", (flags[2] >> n & 1) ? "/s" : "");
+		platform_log("h3 level: %s: %s, %d frames, %u bytes a frame: moves%s", prop_name, text, (int)frames, frame_size, moved);
+	}
+	return TRUE;
+}
+
 H3_ALIGN static void prop_animate(struct build *build, struct prop *prop, long model)
 {
 	struct h3_cache *cache = build->cache;
@@ -15715,6 +15902,8 @@ H3_ALIGN static void prop_animate(struct build *build, struct prop *prop, long m
 	char keys[PROP_NODES_MOST][40], why[160];
 	char list[512];
 	int used = 0;
+	struct h2_animation_pose held[PROP_NODES_MOST];
+	boolean held_set = FALSE;
 
 	if (build->menu_level || prop->equipment_kind == 0 || prop->equipment_role != 1 || prop->animated ||
 		env_float("HALO_H3_EQUIPMENT_ANIMATION", 1.0f) == 0.0f)
@@ -15793,6 +15982,48 @@ H3_ALIGN static void prop_animate(struct build *build, struct prop *prop, long m
 		writef(o + 0x44, readf(node + 0x5C));
 		memcpy(o + 0x68, node + 0x28, 52);
 	}
+	/* (round 16: the bubble shield's dome - the model's "physical" region: Halo 3 grows it as the
+	shield comes on, and its graph has no part of that (its effect's sphere particles do it there;
+	this engine draws the region's shell) - put on a node of its own at the object's origin, a
+	child of the root, whose scale the animations set. HALO_H3_BUBBLE_DOME=0: none, as before) */
+	p->dome = NONE;
+	if (node_count < PROP_NODES_MOST && env_float("HALO_H3_BUBBLE_DOME", 1.0f) != 0.0f &&
+		prop_region_meshes(cache, model, "physical", &p->dome_mesh_first, &p->dome_mesh_count))
+	{
+		unsigned char *o = p->model_nodes[node_count];
+		short last = read16(p->model_nodes[0] + 0x22);
+		static float const inverse[13] = { 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f };
+		int c;
+
+		p->dome = (short)node_count;
+		memset(o, 0, 0x9C);
+		snprintf((char *)o, 32, "bubble_shield_dome");
+		/* (the root's children's last its next sibling) */
+		while (last >= 0 && last < node_count && read16(p->model_nodes[last] + 0x20) >= 0)
+			last = read16(p->model_nodes[last] + 0x20);
+		if (last >= 0 && last < node_count)
+		{
+			write16(p->model_nodes[last] + 0x20, p->dome);
+			write16(p->graph_nodes[last] + 0x20, p->dome);
+		}
+		else
+		{
+			write16(p->model_nodes[0] + 0x22, p->dome);
+			write16(p->graph_nodes[0] + 0x22, p->dome);
+		}
+		write16(o + 0x20, -1);
+		write16(o + 0x22, -1);
+		write16(o + 0x24, 0);
+		writef(o + 0x34 + 12, 1.0f);
+		for (c = 0; c < 13; c++)
+			writef(o + 0x68 + 4 * c, inverse[c]);
+		memcpy(p->graph_nodes[node_count], o, 0x40);
+		memset(&rest[node_count], 0, sizeof(rest[node_count]));
+		rest[node_count].rotation[3] = 1.0f;
+		rest[node_count].scale = 1.0f;
+		snprintf(keys[node_count], sizeof(keys[node_count]), "\001dome");
+		p->node_count = (short)++node_count;
+	}
 	for (i = 0; i < graph_node_count; i++)
 	{
 		unsigned char const *e = source.at(source.context, graph_nodes + source.layout->node_size * (unsigned long)i, source.layout->node_size);
@@ -15818,10 +16049,7 @@ H3_ALIGN static void prop_animate(struct build *build, struct prop *prop, long m
 		char text[64] = "";
 		unsigned long id = 0;
 		short frames = 0;
-		unsigned long long flags[3] = { 0, 0, 0 };
-		unsigned frame_size = 0, defaults_size = 0;
 		long f;
-		unsigned char *o;
 
 		if (!e)
 			continue;
@@ -15867,132 +16095,55 @@ H3_ALIGN static void prop_animate(struct build *build, struct prop *prop, long m
 				for (n = 0; n < graph_node_count; n++)
 					if (model_of[n] != NONE)
 						model_poses[f * node_count + model_of[n]] = poses[f * graph_node_count + n];
+				/* (round 16: the dome - none while it flies, grown as it deploys, whole as it works) */
+				if (p->dome != NONE)
+					model_poses[f * node_count + p->dome].scale = !strcmp(text, "any:idle") ? 0.0f :
+						!strcmp(text, "any:deploy") ? prop_dome_growth(f) : 1.0f;
 			}
-			/* (what moves: a part differing from the rest in some frame) */
-			for (n = 0; n < node_count; n++)
+			/* (the pose the collapse starts from: the working loop's first, else the deploy's last) */
+			if (p->dome != NONE && (!strcmp(text, "any:emitting") || (!strcmp(text, "any:deploy") && !held_set)))
 			{
-				for (f = 0; f < frames; f++)
-				{
-					struct h2_animation_pose const *q = &model_poses[f * node_count + n];
-					float dot = q->rotation[0] * rest[n].rotation[0] + q->rotation[1] * rest[n].rotation[1] +
-						q->rotation[2] * rest[n].rotation[2] + q->rotation[3] * rest[n].rotation[3];
-					int c;
-
-					if (fabsf(dot) < 0.99999f)
-						flags[0] |= 1ULL << n;
-					for (c = 0; c < 3; c++)
-						if (fabsf(q->translation[c] - rest[n].translation[c]) > 1e-4f)
-							flags[1] |= 1ULL << n;
-					if (fabsf(q->scale - 1.0f) > 1e-4f)
-						flags[2] |= 1ULL << n;
-				}
-				frame_size += (flags[0] >> n & 1) ? 8 : 0;
-				frame_size += (flags[1] >> n & 1) ? 12 : 0;
-				frame_size += (flags[2] >> n & 1) ? 4 : 0;
-				defaults_size += (flags[0] >> n & 1) ? 0 : 8;
-				defaults_size += (flags[1] >> n & 1) ? 0 : 12;
-				defaults_size += (flags[2] >> n & 1) ? 0 : 4;
+				memcpy(held, model_poses + (!strcmp(text, "any:emitting") ? 0 : (frames - 1)) * node_count, (size_t)node_count * sizeof(*held));
+				held_set = TRUE;
 			}
-			a->frames_size = (unsigned long)frame_size * (unsigned long)frames;
-			a->defaults_size = defaults_size;
-			a->frames = malloc(a->frames_size + 1);
-			a->defaults = malloc(a->defaults_size + 1);
-			if (!a->frames || !a->defaults)
+			if (!prop_animation_write(a, p, prop->name, text, model_poses, rest, node_count, frames))
 			{
-				free(a->frames);
-				free(a->defaults);
-				a->frames = a->defaults = NULL;
 				free(model_poses);
 				break;
 			}
-			o = a->frames;
+			free(model_poses);
+		}
+		p->animation_count++;
+	}
+	/* (round 16: the dome's collapse, which Halo 3's graph has none of - its effect's,
+	objects\equipment\bubbleshield\fx\detonation, is a quarter second: the dome shrunk to nothing
+	in as long, the device as the working loop holds it; h3_equipment.c plays it at the self destruct
+	time) */
+	if (p->dome != NONE && held_set && p->animation_count < PROP_ANIMATIONS_MOST)
+	{
+		long frames = PROP_DOME_COLLAPSE_FRAMES, f;
+		struct h2_animation_pose *model_poses = calloc((size_t)frames * (size_t)node_count, sizeof(*model_poses));
+
+		if (model_poses)
+		{
 			for (f = 0; f < frames; f++)
 			{
-				for (n = 0; n < node_count; n++)
-				{
-					struct h2_animation_pose const *q = &model_poses[f * node_count + n];
-					int c;
+				/* (the last two frames nothing: the pose held after the animation is the one before its end) */
+				float t = f >= frames - 2 ? 1.0f : (float)(f + 1) / (float)(frames - 2);
 
-					if (flags[0] >> n & 1)
-					{
-						float length = sqrtf(q->rotation[0] * q->rotation[0] + q->rotation[1] * q->rotation[1] +
-							q->rotation[2] * q->rotation[2] + q->rotation[3] * q->rotation[3]);
-
-						if (length < 1e-6f)
-							length = 1.0f;
-						for (c = 0; c < 4; c++)
-							write16(o + 2 * c, prop_compress_component((c < 3 ? -q->rotation[c] : q->rotation[c]) / length));
-						o += 8;
-					}
-					if (flags[1] >> n & 1)
-					{
-						for (c = 0; c < 3; c++)
-							writef(o + 4 * c, q->translation[c]);
-						o += 12;
-					}
-					if (flags[2] >> n & 1)
-					{
-						writef(o, q->scale);
-						o += 4;
-					}
-				}
+				memcpy(model_poses + f * node_count, held, (size_t)node_count * sizeof(*held));
+				/* (a breath out, then in: the shell swells a little as it gives) */
+				model_poses[f * node_count + p->dome].scale = t < 0.25f ? 1.0f + 0.12f * t / 0.25f : 1.12f * (1.0f - (t - 0.25f) / 0.75f);
 			}
-			o = a->defaults;
-			for (n = 0; n < node_count; n++)
+			if (prop_animation_write(&p->animations[p->animation_count], p, prop->name, "any:collapse", model_poses, rest, node_count, frames))
 			{
-				int c;
-
-				if (!(flags[0] >> n & 1))
-				{
-					for (c = 0; c < 4; c++)
-						write16(o + 2 * c, prop_compress_component(c < 3 ? -rest[n].rotation[c] : rest[n].rotation[c]));
-					o += 8;
-				}
-				if (!(flags[1] >> n & 1))
-				{
-					for (c = 0; c < 3; c++)
-						writef(o + 4 * c, rest[n].translation[c]);
-					o += 12;
-				}
-				if (!(flags[2] >> n & 1))
-				{
-					writef(o, 1.0f);
-					o += 4;
-				}
+				p->animation_count++;
+				animation_count++;
+				if (used < (int)sizeof(list) - 1)
+					used += snprintf(list + used, sizeof(list) - (size_t)used, ", any:collapse (%ld, made)", frames);
 			}
 			free(model_poses);
 		}
-		/* this engine's entry (the gear's and h2_objanim.c's): a base animation */
-		o = a->entry;
-		snprintf((char *)o, 32, "%s", text);
-		write16(o + 0x20, 0);
-		write16(o + 0x22, frames);
-		write16(o + 0x24, (unsigned short)frame_size);
-		write16(o + 0x2C, (unsigned short)node_count);
-		writef(o + 0x30, 1.0f);
-		write16(o + 0x38, -1);
-		write16(o + 0x3C, -1);
-		o[0x40] = o[0x41] = 0xFF;
-		write16(o + 0x42, -1);
-		writef(o + 0x44, 1.0f);
-		for (n = 0; n < 3; n++)
-		{
-			write32(o + 0x5C + 0x10 * n, (unsigned long)flags[n == 0 ? 1 : n == 1 ? 0 : 2]);
-			write32(o + 0x60 + 0x10 * n, (unsigned long)(flags[n == 0 ? 1 : n == 1 ? 0 : 2] >> 32));
-		}
-		if (getenv("HALO_H3_PROP_LOG"))
-		{
-			char moved[400];
-			int m = 0;
-
-			moved[0] = 0;
-			for (n = 0; n < node_count && m < 360; n++)
-				if ((flags[0] | flags[1] | flags[2]) >> n & 1)
-					m += snprintf(moved + m, sizeof(moved) - (size_t)m, " %s%s%s%s", (char const *)p->model_nodes[n],
-						(flags[0] >> n & 1) ? "/r" : "", (flags[1] >> n & 1) ? "/t" : "", (flags[2] >> n & 1) ? "/s" : "");
-			platform_log("h3 level: %s: %s, %d frames, %u bytes a frame: moves%s", prop->name, text, (int)frames, frame_size, moved);
-		}
-		p->animation_count++;
 	}
 	if (getenv("HALO_H3_PROP_LOG") || p->animation_count)
 		platform_log("h3 level: %s: %ld nodes, %d of %ld animations made (%s)", prop->name, node_count, (int)p->animation_count,
@@ -16982,6 +17133,18 @@ theirs, found by a first pass) */
 
 		if ((mesh_left_out && mesh_left_out[i]) || !section_read(build, &prop->geometry, i, &s))
 			continue;
+		/* (round 16: the bubble shield's dome on its own node - prop_animate's) */
+		if (model_nodes_wanted && prop->animated && prop->animated->dome != NONE && s.skin_nodes && s.skin_weights &&
+			i >= prop->animated->dome_mesh_first && i < prop->animated->dome_mesh_first + prop->animated->dome_mesh_count)
+		{
+			for (v = 0; v < s.vertex_count; v++)
+			{
+				memset(s.skin_nodes + 4 * v, 0, 4);
+				memset(s.skin_weights + 4 * v, 0, 4);
+				s.skin_nodes[4 * v] = (unsigned char)prop->animated->dome;
+				s.skin_weights[4 * v] = 255;
+			}
+		}
 		model_sources_wanted = (character != NONE || storm) && s.rest && s.skin_nodes && s.skin_weights;
 		if (storm && getenv("HALO_H3_MENU_STORM_LOG") && s.rest && s.skin_nodes)
 		{
