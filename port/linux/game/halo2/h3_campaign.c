@@ -5572,12 +5572,14 @@ static void floor_describe(real_point3d const *point, char *text, size_t size)
 	from.z += 0.5f;
 	scenario_location_from_point(&location, &from);
 	if (found)
-		snprintf(text, size, "BSP %d: cluster %d, floor at z %.2f (%s %ld, material %d)%s", (int)global_structure_bsp_index, (int)location.cluster_index,
+		snprintf(text, size, "BSP %ld: cluster %d, floor at z %.2f (%s %ld, material %d)%s", h3_level_parts_installed(), (int)location.cluster_index,
 			hit.point.z, hit.type == _collision_result_object ? "object" : "surface", hit.type == _collision_result_object ? hit.object_index : hit.surface_index,
 			(int)hit.material_index, seam && seam_hit.point.z > hit.point.z + 0.05f ? "; a seam sealer over it" : "");
+	else if (seam)
+		snprintf(text, size, "BSP %ld: cluster %d, no floor within 10 units; a seam sealer's surface (kept open) at z %.2f", h3_level_parts_installed(),
+			(int)location.cluster_index, seam_hit.point.z);
 	else
-		snprintf(text, size, "BSP %d: cluster %d, no floor within 10 units%s%.2f", (int)global_structure_bsp_index, (int)location.cluster_index,
-			seam ? "; a seam sealer's surface (kept open) at z " : "", seam ? seam_hit.point.z : 0.0f);
+		snprintf(text, size, "BSP %ld: cluster %d, no floor within 10 units", h3_level_parts_installed(), (int)location.cluster_index);
 }
 
 static boolean parts_switch_refused_here(long bsp, real_point3d const *point)
