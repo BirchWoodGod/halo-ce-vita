@@ -17665,6 +17665,7 @@ H3_ALIGN static void props_find(struct build *build)
 						pose_turn(place + 3, axes[a], placement->basis + 3 * a);
 					placement->basis_set = TRUE;
 					h3_menu_scene_held(object_name, placement->position, placement->basis);
+					h3_menu_actor_held(object_name, placement->position);
 				}
 			}
 			/* (a weapon the menu's script puts in a hand: at its holder's marker in the holder's pose) */

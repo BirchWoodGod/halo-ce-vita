@@ -123,6 +123,7 @@ short h3_outside_objects_find(long *result, short maximum, boolean (*unmarked)(l
 boolean h3_menu_scene(void) { return FALSE; }
 boolean h3_menu_object_light(real_point3d const *position, real_vector3d *direction, float *light, float *ambient) { (void)position; (void)direction; (void)light; (void)ambient; return FALSE; }
 boolean h3_menu_flag_at(real_point3d const *position) { (void)position; return FALSE; }
+void h3_menu_actor_held(char const *name, float const *position) { (void)name; (void)position; }
 short h3_menu_camera_track(float *frame) { (void)frame; return NONE; }
 int h3_menu_draw(void) { return FALSE; }
 void h3_menu_update(void) {}
@@ -1244,8 +1245,45 @@ enum { H3M_MAXIMUM_ACTORS = 24 };
 static struct
 {
 	long count;
-	struct { short scene; real_point3d position; } actors[H3M_MAXIMUM_ACTORS];
+	struct { short scene; real_point3d position; char name[32]; } actors[H3M_MAXIMUM_ACTORS];
 } h3m_actors;
+
+/* (round 25: an actor h3_level.c holds at a marker of the sky - cruiser3 at ship_1, 791.2 183.0 172.5 - stands
+there, not at its placement (464.8 136.7 -280): matched by its placement, round 24's theater cruiser was never
+found, so never hidden, and stood beside the storm's eye on the main menu. Where it is held is kept by name here,
+whichever of the level's make and the menu's load comes first) */
+enum { H3M_MAXIMUM_HELD = 8 };
+static struct
+{
+	long count;
+	struct { char name[32]; real_point3d position; } held[H3M_MAXIMUM_HELD];
+} h3m_held;
+
+void h3_menu_actor_held(char const *name, float const *position)
+{
+	long i;
+
+	if (!name)
+		return;
+	for (i = 0; i < h3m_held.count && strcmp(h3m_held.held[i].name, name); i++)
+		;
+	if (i == h3m_held.count)
+	{
+		if (h3m_held.count >= H3M_MAXIMUM_HELD)
+			return;
+		h3m_held.count++;
+		snprintf(h3m_held.held[i].name, sizeof(h3m_held.held[i].name), "%s", name);
+	}
+	h3m_held.held[i].position.x = position[0], h3m_held.held[i].position.y = position[1], h3m_held.held[i].position.z = position[2];
+	for (i = 0; i < h3m_actors.count; i++)
+	{
+		if (!strcmp(h3m_actors.actors[i].name, name))
+		{
+			h3m_actors.actors[i].position.x = position[0], h3m_actors.actors[i].position.y = position[1];
+			h3m_actors.actors[i].position.z = position[2];
+		}
+	}
+}
 
 /* The lobbies' lights: the scenario's light placements (scnr 0x1D0, 0x8C each: palette index 0,
 position 8, yaw pitch roll 0x14; palette 0x1DC, 0x10 each (round 7: read as 0x30 before - the wrong tags past the first), a ligh) - levels\ui\mainmenu\
@@ -1438,6 +1476,17 @@ static void actors_read(struct h3m_raw *raw)
 					h3m_actors.actors[h3m_actors.count].position.x = bef(e + 8);
 					h3m_actors.actors[h3m_actors.count].position.y = bef(e + 12);
 					h3m_actors.actors[h3m_actors.count].position.z = bef(e + 16);
+					snprintf(h3m_actors.actors[h3m_actors.count].name, sizeof(h3m_actors.actors[h3m_actors.count].name), "%s",
+						(char const *)name);
+					{
+						long h;
+
+						for (h = 0; h < h3m_held.count; h++)
+						{
+							if (!strcmp(h3m_held.held[h].name, (char const *)name))
+								h3m_actors.actors[h3m_actors.count].position = h3m_held.held[h].position;
+						}
+					}
 					if (b == 1 && strstr((char const *)name, "flag"))
 						h3m_flag.found = TRUE, h3m_flag.position = h3m_actors.actors[h3m_actors.count].position;
 					if (getenv("HALO_H3_MENU_LOG"))
