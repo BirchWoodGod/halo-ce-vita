@@ -70,6 +70,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "h3_frame.h"
 #include "h3_object_light.h"
 #include "h3_equipment.h"
+#include "h3_gameplay.h"
 #include "h3_water.h"
 #include "h3_fx_tags.h"
 #include "h3_animation.h"
@@ -23819,6 +23820,21 @@ H3_ALIGN static void netgame_resolve(struct netgame *ng, struct h3_sandbox const
 		char const *wanted = !ng->multiplayer && ng->start_profile[i][0] && h3_sandbox_weapon(sandbox, ng->start_profile[i]) != NONE ?
 			ng->start_profile[i] : start[i];
 
+		/* (gameplay round 1: a multiplayer map's start is its own starting
+		profile's too - the assault rifle alone on every one of the disc's,
+		as Xenia spawns it; HALO_H3_MP_START_PROFILE=0: the magnum too, as
+		before) */
+		if (ng->multiplayer && ng->start_profile[0][0] && !(getenv("HALO_H3_MP_START_PROFILE") && !atoi(getenv("HALO_H3_MP_START_PROFILE"))))
+		{
+			if (!ng->start_profile[i][0])
+			{
+				ng->start_key[i] = NONE;
+				platform_log("h3 level: netgame: the map's starting profile has no %s", i ? "second weapon" : "weapon");
+				continue;
+			}
+			if (h3_sandbox_weapon(sandbox, ng->start_profile[i]) != NONE)
+				wanted = ng->start_profile[i];
+		}
 		memset(&p, 0, sizeof(p));
 		p.stand_in = (short)h3_stand_in(wanted);
 		p.path = netgame_path(ng, wanted);
@@ -24022,6 +24038,102 @@ H3_ALIGN static void netgame_write(struct region *tags, struct netgame const *ng
 		writef(region_at(tags, permutations + 0x20), 1.0f);
 		region_reference(tags, permutations + 0x24, ng->keys[i].group, netgame_key_id(tags, ng, i, instances, sandbox_first));
 	}
+}
+
+/* ---------- private code: the player's Halo 3 damage rules (gameplay round 1)
+
+The level's player is the kit's multiplayer cyborg, whose collision model is
+Halo CE's (body 75, shield 75, shields stunned 6 s and back in 4 s, no body
+recharge). Halo 3's player biped's model (mp_masterchief's, else the
+campaign's masterchief's) holds its own in its new damage info (MCC's layout,
+0xA4 each at hlmt 0x88: body 0xC, its minimum stun damage 0x10, stun 0x14,
+recharge time 0x18, recharge fraction 0x1C; shield 0x20, its minimum stun
+damage 0x28, stun 0x2C, recharge time 0x30): read here, written into the
+cyborg's collision model (h3_gameplay.c says how they were checked against
+the disc in Xenia). HALO_H3_PLAYER_RULES=0: Halo CE's, as before. */
+H3_ALIGN static void player_rules_write(struct build *build, struct region *tags, unsigned long instances, long biped)
+{
+	static char const *const models[] =
+	{
+		"objects\\characters\\masterchief\\mp_masterchief\\mp_masterchief", "objects\\characters\\masterchief\\masterchief"
+	};
+	struct h3_player_rules rules;
+	struct h3_cache_tag t;
+	unsigned long info = 0, biped_root, coll_root, coll_id;
+	long model = NONE, count = 0;
+	size_t i;
+
+	if (biped == NONE || (getenv("HALO_H3_PLAYER_RULES") && !atoi(getenv("HALO_H3_PLAYER_RULES"))))
+		return;
+	for (i = 0; i < sizeof(models) / sizeof(models[0]) && model == NONE; i++)
+		model = h3_cache_find_tag(build->cache, 0x686C6D74UL, models[i]);
+	if (model == NONE || !h3_cache_tag_get(build->cache, model, &t) || !t.address ||
+		!h3_cache_block(build->cache, t.address + 0x88, 0xA4, &count, &info) || count < 1)
+	{
+		platform_log("h3 level: the player's damage rules: no Halo 3 player model's damage info here: Halo CE's stay");
+		return;
+	}
+	memset(&rules, 0, sizeof(rules));
+	rules.have_damage = TRUE;
+	rules.body = h3_cache_readf(build->cache, info + 0xC);
+	rules.body_minimum_stun = h3_cache_readf(build->cache, info + 0x10);
+	rules.body_stun = h3_cache_readf(build->cache, info + 0x14);
+	rules.body_recharge = h3_cache_readf(build->cache, info + 0x18);
+	rules.body_fraction = h3_cache_readf(build->cache, info + 0x1C);
+	rules.shield = h3_cache_readf(build->cache, info + 0x20);
+	rules.shield_minimum_stun = h3_cache_readf(build->cache, info + 0x28);
+	rules.shield_stun = h3_cache_readf(build->cache, info + 0x2C);
+	rules.shield_recharge = h3_cache_readf(build->cache, info + 0x30);
+	if (!(rules.body > 0.0f && rules.body < 10000.0f && rules.shield >= 0.0f && rules.shield < 10000.0f))
+	{
+		platform_log("h3 level: the player's damage rules: %s's read as body %.1f shield %.1f: Halo CE's stay", h3_cache_tag_name(build->cache, model),
+			rules.body, rules.shield);
+		return;
+	}
+	/* its biped's jump, landings, camera and size (MCC's bipd: jump 0x2C8, the
+	landings' times 0x2CC/0x2D0 and speeds 0x2D4..0x2E0, camera heights
+	0x2E8/0x2EC, collision heights 0x340/0x344, radius 0x348) */
+	{
+		static char const *const bipeds[] =
+		{
+			"objects\\characters\\masterchief\\mp_masterchief\\mp_masterchief", "objects\\characters\\masterchief\\masterchief"
+		};
+		struct h3_cache_tag b;
+		long tag = NONE;
+
+		for (i = 0; i < sizeof(bipeds) / sizeof(bipeds[0]) && tag == NONE; i++)
+			tag = h3_cache_find_tag(build->cache, 0x62697064UL, bipeds[i]);
+		if (tag != NONE && h3_cache_tag_get(build->cache, tag, &b) && b.address && !(getenv("HALO_H3_PLAYER_BIPED") && !atoi(getenv("HALO_H3_PLAYER_BIPED"))))
+		{
+			rules.have_biped = TRUE;
+			rules.jump = h3_cache_readf(build->cache, b.address + 0x2C8);
+			rules.soft_landing_time = h3_cache_readf(build->cache, b.address + 0x2CC);
+			rules.hard_landing_time = h3_cache_readf(build->cache, b.address + 0x2D0);
+			rules.soft_landing = h3_cache_readf(build->cache, b.address + 0x2D4);
+			rules.hard_landing = h3_cache_readf(build->cache, b.address + 0x2D8);
+			rules.hard_landing_maximum = h3_cache_readf(build->cache, b.address + 0x2DC);
+			rules.death_landing = h3_cache_readf(build->cache, b.address + 0x2E0);
+			rules.camera_standing = h3_cache_readf(build->cache, b.address + 0x2E8);
+			rules.camera_crouching = h3_cache_readf(build->cache, b.address + 0x2EC);
+			rules.height_standing = h3_cache_readf(build->cache, b.address + 0x340);
+			rules.height_crouching = h3_cache_readf(build->cache, b.address + 0x344);
+			rules.radius = h3_cache_readf(build->cache, b.address + 0x348);
+			platform_log("h3 level: the player's biped from %s: jump %.2f, landings %.2f/%.2f s at %.2f/%.2f..%.2f (death %.2f), camera %.3f/%.3f,"
+				" height %.3f/%.3f radius %.3f", h3_cache_tag_name(build->cache, tag), rules.jump, rules.soft_landing_time, rules.hard_landing_time,
+				rules.soft_landing, rules.hard_landing, rules.hard_landing_maximum, rules.death_landing, rules.camera_standing,
+				rules.camera_crouching, rules.height_standing, rules.height_crouching, rules.radius);
+		}
+	}
+	biped_root = read32(region_at(tags, instances + XBOX_TAG_INSTANCE_SIZE * biped + 20)) - tags->link;
+	/* (object_definition.collision_model: a reference at 0x70, its datum at +0xC) */
+	coll_id = read32(region_at(tags, biped_root + 0x70 + 0xC));
+	if (coll_id == 0xFFFFFFFFUL)
+		return;
+	coll_root = read32(region_at(tags, instances + XBOX_TAG_INSTANCE_SIZE * (coll_id & 0xFFFF) + 20)) - tags->link;
+	h3_gameplay_player_rules_apply(region_at(tags, coll_root), region_at(tags, biped_root), &rules);
+	platform_log("h3 level: the player's damage rules from %s: body %.0f (stunned %.1f s, back in %.1f s to %.2f), shield %.0f (stunned %.1f s,"
+		" back in %.1f s)", h3_cache_tag_name(build->cache, model), rules.body, rules.body_stun, rules.body_recharge, rules.body_fraction,
+		rules.shield, rules.shield_stun, rules.shield_recharge);
 }
 
 /* ---------- private code: the Spartan's Halo 3 animation graph
@@ -25942,7 +26054,9 @@ part_sandbox_done:
 				long profile_count = 0, done = 0;
 				unsigned long h3_profiles = 0;
 
-				if (!ng->multiplayer && !getenv("HALO_H3_NO_PROFILES"))
+				/* (gameplay round 1: a multiplayer map's too - its spawn's
+				grenades are the first's, h3_gameplay.c) */
+				if (!getenv("HALO_H3_NO_PROFILES") && (!ng->multiplayer || !(getenv("HALO_H3_START_GRENADES") && !atoi(getenv("HALO_H3_START_GRENADES")))))
 					h3_cache_block(build->cache, build->scenario + H3_SCNR(0x240), 0x58, &profile_count, &h3_profiles);
 				if (profile_count > 32)
 					profile_count = 32;
@@ -26069,6 +26183,8 @@ part_sandbox_done:
 			platform_log("h3 level: the Spartan's Halo 3 graph written: tag %ld, the kit's %s plays it", spartan_graph_index,
 				cyborg_mp != NONE ? "cyborg_mp" : "(no cyborg_mp biped: nothing)");
 		}
+		/* the player's Halo 3 damage rules (gameplay round 1) */
+		player_rules_write(build, &tags, instances, cyborg_mp);
 
 		/* the part's shaders, bitmaps and lightmap tag (as above) */
 		if (!parts_mode && !part_tags_write_b(&writer))
