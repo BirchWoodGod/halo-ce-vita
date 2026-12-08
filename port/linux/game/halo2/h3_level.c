@@ -4227,6 +4227,10 @@ alpha: returned negative). Not for materials without an environment map.
 HALO_H3_ENV_AS_LIGHT: its scale (0: none, as before) */
 H3_ALIGN static boolean menu_cube_light(struct build *build, long tag, float light[3]);
 
+/* (round 16) Halo 3's team colours (the multiplayer globals'), read with the level: h3_level.h */
+float h3_level_team_colours[8][3];
+int h3_level_team_colour_count;
+
 /* (round 16) the light an opaque cook-torrance (1) or two-lobe phong (2) material's AREA specular gives back, as
 a share of the light that falls on it - Halo 3 evaluates the level's lightprobe about the mirror direction (the
 template's area_specular_contribution: "order3_area_specular" in its option names), times specular_coefficient x
@@ -20158,6 +20162,41 @@ H3_ALIGN static boolean level_gather(struct build *build)
 				build->exposure_range[1] - build->exposure_range[0] < 32.0f && fabsf(build->exposure_range[2]) < 32.0f;
 			platform_log("h3 level: camera fx %s: exposure stops %.2f..%.2f, target %.3f", h3_cache_tag_name(cache, chosen),
 				build->exposure_range[0], build->exposure_range[1], build->exposure_range[2]);
+		}
+		/* (round 16) Halo 3's own team colours: the multiplayer globals' (mulg) universal block (0xD0 each, MCC's
+		layout as the translator makes it; the 360's own is 0xB4), its team colours at 0x30 (0x20 on the 360; 0xC
+		each: red, green, blue) - for h3_team_colours_update */
+		h3_level_team_colour_count = 0;
+		for (n = 0; n < h3_cache_tag_count(cache); n++)
+		{
+			struct h3_cache_tag g;
+			long universal_count = 0, colour_count = 0, k;
+			unsigned long universal = 0, colours = 0;
+
+			if (!h3_cache_tag_get(cache, n, &g) || g.group_tag != 'mulg')
+				continue;
+			if (h3_cache_block(cache, g.address, 0xD0, &universal_count, &universal) && universal_count > 0 &&
+				h3_cache_block(cache, universal + 0x30, 0xC, &colour_count, &colours))
+			{
+				for (k = 0; k < colour_count && k < 8; k++)
+				{
+					int c;
+
+					for (c = 0; c < 3; c++)
+					{
+						float v = h3_cache_readf(cache, colours + 0xC * k + 4 * c);
+
+						h3_level_team_colours[k][c] = v >= 0.0f && v <= 1.0f ? v : 0.5f;
+					}
+				}
+				h3_level_team_colour_count = (int)(colour_count < 8 ? colour_count : 8);
+				platform_log("h3 level: %s: %d team colours (red %.2f %.2f %.2f, blue %.2f %.2f %.2f)", h3_cache_tag_name(cache, n),
+					h3_level_team_colour_count, h3_level_team_colours[0][0], h3_level_team_colours[0][1], h3_level_team_colours[0][2],
+					h3_level_team_colours[1][0], h3_level_team_colours[1][1], h3_level_team_colours[1][2]);
+			}
+			else
+				platform_log("h3 level: %s: its team colours not read (%ld universal)", h3_cache_tag_name(cache, n), universal_count);
+			break;
 		}
 		/* (h3/light-1) the whole camera fx for the frame pass (h3_frame.c). The
 		tag's layout from the kit's own tag (its field names): exposure 0x00

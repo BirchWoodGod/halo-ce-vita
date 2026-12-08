@@ -130,6 +130,8 @@ own response to that material.
 #include "units/units.h"
 #include "units/bipeds.h"
 #include "units/biped_definitions.h"
+#include "game/game_engine.h"
+#include "h3_level.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -1667,6 +1669,53 @@ static void h3e_deployed_update(void)
 	}
 }
 
+/* ---------- team colours (round 16) */
+
+/* (round 16) a team game's players in Halo 3's own team colours: the multiplayer globals' (h3_level.c reads
+them with the level - red 0, blue 1, ...) as their armour's primary colour, the change colour this engine's
+placement gives a player's unit (A) and the Spartan's and the Elite's multipurpose maps tint by the change
+colour map's red. Their secondary colour stays the player's own, as Halo 3's team games keep it. Before:
+this engine's own team red and blue (1 0 0, 0 0 1). HALO_H3_TEAM_COLOURS=0: as before */
+static void h3_team_colours_update(void)
+{
+	static int on = -1;
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	if (on < 0)
+		on = !getenv("HALO_H3_TEAM_COLOURS") || atoi(getenv("HALO_H3_TEAM_COLOURS")) != 0;
+	if (!on || h3_level_team_colour_count < 2 || !player_data || !game_engine_running() || !game_engine_has_teams())
+		return;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		struct object_datum *object;
+		real_rgb_color colour;
+
+		if (player->unit_index == NONE || player->team_index < 0 || player->team_index >= h3_level_team_colour_count ||
+			!(object = (struct object_datum *)object_try_and_get_and_verify_type(player->unit_index, _object_mask_unit)))
+		{
+			continue;
+		}
+		/* (the tag's colours are linear light; this engine's textures and the change colour that multiplies
+		them hold its square root) */
+		colour.red = sqrtf(h3_level_team_colours[player->team_index][0]);
+		colour.green = sqrtf(h3_level_team_colours[player->team_index][1]);
+		colour.blue = sqrtf(h3_level_team_colours[player->team_index][2]);
+		object->object.base_change_colors[0] = object->object.outgoing_change_colors[0] = colour;
+		{
+			static long said;
+
+			if (said < 8 && getenv("HALO_H3_TEAM_COLOURS_LOG"))
+			{
+				said++;
+				platform_log("h3 team colours: player %ld (team %d): its armour's primary %.2f %.2f %.2f", (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index),
+					(int)player->team_index, colour.red, colour.green, colour.blue);
+			}
+		}
+	}
+}
+
 /* ---------- public code: the game */
 
 void h3_equipment_update(void)
@@ -1674,6 +1723,7 @@ void h3_equipment_update(void)
 	static long seen_serial = NONE;
 	static long seen_scenario = NONE;
 
+	h3_team_colours_update();
 	/* (round 14: the spike's and firebomb's detonations) */
 	h3_grenades_update();
 	if (!h3e.any || !h3_level_direct_loaded())

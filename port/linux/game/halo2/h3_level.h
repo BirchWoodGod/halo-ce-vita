@@ -110,6 +110,9 @@ void h3_level_native_bitmaps_warm(void);
 void h3_level_direct_unload_named(char const *name);
 /* whether the level loaded now is a direct Halo 3 one */
 boolean h3_level_direct_loaded(void);
+/* (round 16) Halo 3's team colours, the multiplayer globals' (0..1 each; count 0: not read) */
+extern float h3_level_team_colours[8][3];
+extern int h3_level_team_colour_count;
 /* whether that level is a Halo 3: ODST map's */
 boolean h3_level_direct_odst(void);
 /* whether the map being made (or made last) is a Halo 3: ODST one */
