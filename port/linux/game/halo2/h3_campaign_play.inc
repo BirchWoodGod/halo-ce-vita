@@ -666,6 +666,37 @@ lives), and how near the allies keep to the player ("h3 run: ai: ..") */
 static signed char play_ai_grenades[PLAY_AI_SLOTS];
 static long play_ai_unit[PLAY_AI_SLOTS];
 
+/* (every half second) the grenades in the air: a projectile whose tag is a grenade's, new since the last look, counted on
+its thrower's side - this engine's actors have unlimited grenades (actor_has_unlimited_grenades), so their counts never go
+down and only the projectiles show a throw */
+static long play_grenade_seen[64];
+static int play_grenade_seen_next;
+static long play_grenades_by_side[2];
+
+static void play_grenade_watch(long unit)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+	short our_team = object_get(unit)->object.owner_team_index;
+
+	object_iterator_new(&iterator, _object_mask_projectile, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		struct object_datum *owner;
+		int k;
+
+		if (!strstr(tag_get_name(object->definition_index), "grenade") || object->object.owner_object_index == NONE ||
+			object->object.owner_object_index == unit || !(owner = object_try_and_get(object->object.owner_object_index)))
+			continue;
+		for (k = 0; k < 64 && play_grenade_seen[k] != iterator.index; k++)
+			;
+		if (k < 64)
+			continue;
+		play_grenade_seen[play_grenade_seen_next++ % 64] = iterator.index;
+		play_grenades_by_side[game_team_is_enemy(our_team, owner->object.owner_team_index) ? 0 : 1]++;
+	}
+}
+
 static void play_ai_census(long unit, real_point3d const *here)
 {
 	struct data_iterator iterator;
@@ -728,6 +759,8 @@ static void play_ai_census(long unit, real_point3d const *here)
 	}
 	for (side = 0; side < 2; side++)
 	{
+		static long play_grenades_reported_store[2];
+		long *play_grenades_reported = play_grenades_reported_store;
 		char text[400];
 		size_t at = 0;
 		static char const *const names[NUMBER_OF_ACTOR_ACTIONS] = { "none", "sleep", "alert", "fight", "flee", "uncover", "guard", "search",
@@ -739,9 +772,10 @@ static void play_ai_census(long unit, real_point3d const *here)
 			if (actions[side][k])
 				at += (size_t)snprintf(text + at, sizeof(text) - at, " %s %ld", names[k], actions[side][k]);
 		if (side_count[side])
-			run_event("ai", "%s: %ld alive (%ld active, %ld in combat):%s; sought cover %ld, berserk %ld, grenades thrown %ld (mission %ld; %ld carry some); "
+			run_event("ai", "%s: %ld alive (%ld active, %ld in combat):%s; sought cover %ld, berserk %ld, grenades in the air %ld (mission %ld; %ld carry some); "
 				"%ld within 15 units of the player, mean %.0f units; kinds:%s", side ? "allies" : "enemies", side_count[side], active[side], combat[side], text,
-				cover[side], berserk[side], thrown[side], thrown_total[side], carrying[side], near_player[side], distance[side] / (float)side_count[side], kinds[side]);
+				cover[side], berserk[side], play_grenades_by_side[side] - play_grenades_reported[side], play_grenades_by_side[side], carrying[side], near_player[side], distance[side] / (float)side_count[side], kinds[side]);
+		play_grenades_reported[side] = play_grenades_by_side[side];
 	}
 }
 
@@ -857,6 +891,8 @@ static void play_update(long unit)
 		}
 	}
 
+	if (h3s.clock % 15 == 3)
+		play_grenade_watch(unit);
 	if (h3s.clock % 900 == 450)
 		play_ai_census(unit, &here);
 	if (cinematic_in_progress())
