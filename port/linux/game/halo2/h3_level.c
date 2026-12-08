@@ -4423,6 +4423,33 @@ H3_ALIGN static float material_env_share(struct build *build, unsigned long post
 		return template_option(build, template_tag, 3) == 1 ? -area_share : area_share;
 	}
 	shader_constant(build, postprocess, template_tag, "env_tint_color", tint);
+	/* (round 19: times the material's own specular colour, as its area specular above already is. Halo 3's
+	two-lobe phong and cook-torrance hand the environment map the same reflectance their area and analytical
+	specular take - specular_coefficient x the specular tint, face-on (two-lobe phong: normal_specular_tint,
+	cook-torrance: specular_tint) blended toward grazing (glancing_specular_tint / fresnel_color) by
+	(1 - N.V)^fresnel_curve_steepness - with environment_map_specular_contribution and env_tint_color on top.
+	Round 11 left the specular tint out: Construct's metal (face-on 0.68 0.65 0.51, some 0.18 0.22 0.26) had its
+	reflection at 1.6 to 4.5 times. Folded as the blend's mean over the directions a surface is seen from,
+	cosine weighted: 2 / ((s + 1)(s + 2)) of the way to grazing (0.048 at the usual 5). Not on the main menu (its
+	scene was matched with round 11's share). HALO_H3_ENV_SPECULAR_TINT=0: as before) */
+	if (!build->menu_level && env_float("HALO_H3_ENV_SPECULAR_TINT", 1.0f) != 0.0f && (model == 1 || model == 2))
+	{
+		float face[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, grazing[4], steepness[4] = { 5.0f, 5.0f, 5.0f, 5.0f }, toward, mean = 0.0f;
+		int k;
+
+		shader_constant(build, postprocess, template_tag, model == 2 ? "normal_specular_tint" : "specular_tint", face);
+		memcpy(grazing, face, sizeof(grazing));
+		shader_constant(build, postprocess, template_tag, model == 2 ? "glancing_specular_tint" : "fresnel_color", grazing);
+		if (model == 2)
+			shader_constant(build, postprocess, template_tag, "fresnel_curve_steepness", steepness);
+		steepness[0] = steepness[0] < 0.0f ? 0.0f : steepness[0];
+		toward = 2.0f / ((steepness[0] + 1.0f) * (steepness[0] + 2.0f));
+		for (k = 0; k < 3; k++)
+			mean += face[k] + (grazing[k] - face[k]) * toward;
+		mean /= 3.0f;
+		for (k = 0; k < 3; k++)
+			tint[k] *= mean < 0.0f ? 0.0f : mean;
+	}
 	share = scale * coefficient[0] * contribution[0] * (tint[0] + tint[1] + tint[2]) / 3.0f;
 	share = share < 0.0f ? 0.0f : share > 1.0f ? 1.0f : share;
 	if (getenv("HALO_H3_ENV_LOG"))
