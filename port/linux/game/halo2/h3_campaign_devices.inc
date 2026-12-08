@@ -554,8 +554,16 @@ static void devices_update(void)
 			if (before == 0.0f)
 			{
 				h3d.opened++;
-				run_event("device", "%s (%s, %s) opens toward %.2f (%s)", m->name >= 0 && m->name < h3s.object_count ? h3s.objects[m->name].name :
-					"a machine", m->tag, m->type == 0 ? "door" : m->type == 1 ? "platform" : "gear", m->wanted, scripted ? "the scripts" : "someone near");
+				real_point3d here;
+				float near = 1.0e9f;
+
+				if (player_position(&here))
+					near = sqrtf((here.x - m->place[0]) * (here.x - m->place[0]) + (here.y - m->place[1]) * (here.y - m->place[1]) +
+						(here.z - m->place[2]) * (here.z - m->place[2]));
+				run_event("device", "%s (%s, %s) opens toward %.2f (%s)%s%.1f%s", m->name >= 0 && m->name < h3s.object_count ? h3s.objects[m->name].name :
+					"a machine", m->tag, m->type == 0 ? "door" : m->door_like ? "door-like platform" : m->type == 1 ? "platform" : "gear", m->wanted,
+					scripted ? "the scripts" : "someone near", near < 12.0f ? ", near the player (" : ", the player ", near < 1.0e8f ? near : -1.0f,
+					near < 12.0f ? " units)" : " units away");
 			}
 		}
 		if (m->object == NONE || !object_try_and_get(m->object))

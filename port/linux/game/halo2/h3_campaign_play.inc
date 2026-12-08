@@ -110,6 +110,7 @@ static struct
 } h3p;
 
 static struct path_state h3p_state;
+char play_wanted_seat[32];
 
 static float play_distance2d(real_point3d const *a, real_point3d const *b)
 {
@@ -247,11 +248,45 @@ static void play_waypoint(real_point3d const *here, real_point3d *waypoint)
 		h3p.path_clock = -100000;  /* (the path's end: searched again) */
 }
 
+/* (a wait's vehicle seat test) the vehicle it names - a vehicle made here, NONE - and the seat's name ("" any) */
+static long play_wait_vehicle(unsigned long datum, char *seat, size_t size, int depth)
+{
+	unsigned char const *e = expression_at(datum);
+	unsigned long argument;
+	short function;
+
+	if (!e || depth > 12 || !expression_is_group(e))
+		return NONE;
+	function = group_function(e, &argument);
+	if (function == _h3s_vehicle_test_seat)
+	{
+		long vehicle = vehicle_of_expression(argument, NULL);
+		unsigned char const *v = expression_at(argument);
+		unsigned char const *seat_e = v ? expression_at(expression_next(v)) : NULL;
+
+		if (vehicle != NONE && vehicle_there(&h3sv.vehicles[vehicle]))
+		{
+			snprintf(seat, size, "%s", seat_e && (get16(seat_e + 6) & 0xFF) == H3S_EXPRESSION_VALUE && strcmp(expression_text(seat_e), "?") ?
+				expression_text(seat_e) : "");
+			return vehicle;
+		}
+	}
+	for (; argument != 0xFFFFFFFFUL && expression_at(argument); argument = expression_next(expression_at(argument)))
+	{
+		long found = play_wait_vehicle(argument, seat, size, depth + 1);
+
+		if (found != NONE)
+			return found;
+	}
+	return NONE;
+}
+
 /* a vehicle's seat to walk to: its driver's seat when free, else the
 nearest free one - the engine's entrance point of it (the player enters
 from there: unit_find_nearby_seat) - FALSE none */
 static boolean play_seat_entrance(long unit, long vehicle, real_point3d const *here, real_point3d *at, short *chosen)
 {
+	extern char play_wanted_seat[32];
 	struct unit_definition *definition = unit_definition_get(object_get(vehicle)->definition_index);
 	float best = 1.0e9f;
 	short k;
@@ -265,7 +300,8 @@ static boolean play_seat_entrance(long unit, long vehicle, real_point3d const *h
 
 		if (unit_seat_filled(vehicle, k) || !seat->label[0] || !unit_get_seat_entrance_point(unit, vehicle, k, &entrance, &position, NULL))
 			continue;
-		d = sqrtf(distance_squared3d(&entrance, here)) - (TEST_FLAG(seat->flags, _unit_seat_driver_bit) ? 1000.0f : 0.0f);
+		d = sqrtf(distance_squared3d(&entrance, here)) - (TEST_FLAG(seat->flags, _unit_seat_driver_bit) ? 1000.0f : 0.0f) -
+			(play_wanted_seat[0] && vehicle_seat_is(seat, play_wanted_seat) ? 5000.0f : 0.0f);
 		if (d < best)
 			best = d, *at = entrance, *chosen = k;
 	}
@@ -412,9 +448,16 @@ static void play_choose(long unit, real_point3d const *here)
 
 			if (play_thread_waits(t, 150) && wait_mentions_vehicle((unsigned long)h3s.steps[t->pc].a, 0))
 			{
-				long vehicle = vehicle_nearest_drivable(here, 120.0f);
+				long vehicle = play_wait_vehicle((unsigned long)h3s.steps[t->pc].a, play_wanted_seat, sizeof(play_wanted_seat), 0);
 				int g;
 
+				if (vehicle != NONE)
+					vehicle = h3sv.vehicles[vehicle].object;
+				else
+				{
+					play_wanted_seat[0] = 0;
+					vehicle = vehicle_nearest_drivable(here, 120.0f);
+				}
 				for (g = 0; g < 16 && vehicle != NONE; g++)
 					if (h3p.vehicle_given_up[g] == vehicle)
 						vehicle = NONE;

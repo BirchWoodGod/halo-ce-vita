@@ -296,7 +296,7 @@ static struct
 	{ "random_range", _h3s_random_range }, { "real_random_range", _h3s_random_range },
 	{ "volume_test_object", _h3s_volume_test_object }, { "volume_test_objects", _h3s_volume_test_object },
 	{ "volume_test_objects_all", _h3s_volume_test_object },
-	{ "unit_in_vehicle", _h3s_unit_in_vehicle }, { "vehicle_test_seat", _h3s_vehicle_test_seat },
+	{ "unit_in_vehicle", _h3s_unit_in_vehicle }, { "vehicle_test_seat", _h3s_vehicle_test_seat }, { "vehicle_test_seat_list", _h3s_vehicle_test_seat },
 	{ "vehicle_test_seat_list", _h3s_vehicle_test_seat },
 	{ "device_set_position", _h3s_device_set_position }, { "device_set_position_immediate", _h3s_device_set_position },
 	{ "device_get_position", _h3s_device_get_position },
@@ -992,6 +992,7 @@ static boolean devices_position(long name, float *value);
 static void devices_flag(long name, long which, float value, char const *who);
 static void vehicle_reserve_seat(unsigned long vehicle_datum, unsigned long seat_datum, struct h3s_script const *thread);
 static boolean expression_is_other_player(unsigned char const *e, int depth);
+static boolean vehicle_seat_is(struct unit_seat const *seat, char const *h3_label);
 static float devices_power(long name);
 static boolean devices_automatic_position(long name, float *value);
 
@@ -1259,6 +1260,103 @@ static void functions_inventory(void)
 	platform_log("h3 campaign: %s's script functions: %ld; walked %ld (%ld calls), presentation %ld (%ld), AI orders %ld (%ld), missing %ld (%ld)",
 		h3s.map, count, kinds[0], calls[0], kinds[1], calls[1], kinds[2], calls[2], kinds[3], calls[3]);
 	platform_log("h3 campaign: %s's missing script functions, most called first:%s", h3s.map, line);
+	free(list);
+}
+
+/* (h3-play, HALO_H3_WAIT_AUDIT=1) every sleep_until in the mission's
+scripts whose condition holds something this walker has no answer for (a
+function not walked, a global no script sets, an engine global): in play
+such a wait passes at once (it may skip what it waits for), under a
+harness it stands until forced - the audit's "unimplemented script function
+or value" class, counted by the first unknown thing in each ("h3 wait
+audit: ..") */
+static char const *unknown_name(unsigned long datum, int depth);
+struct wait_audit_entry { char name[48]; long count; char example[40]; };
+
+static void wait_audit_walk(unsigned long datum, char const *script, int depth, long *waits, long *unknown,
+	struct wait_audit_entry *list, long *count)
+{
+	unsigned char const *e = expression_at(datum);
+	unsigned long argument;
+	unsigned char const *head;
+
+	if (!e || depth > 40 || !expression_is_group(e))
+		return;
+	group_function(e, &argument);
+	head = expression_at(get32(e + 0x10));
+	if (head && !strcmp(expression_text(head), "sleep_until") && expression_at(argument))
+	{
+		char const *what = unknown_name(argument, 0);
+
+		(*waits)++;
+		if (what)
+		{
+			long k;
+
+			(*unknown)++;
+			for (k = 0; k < *count && strcmp(list[k].name, what); k++)
+				;
+			if (k == *count && *count < 400)
+			{
+				snprintf(list[k].name, sizeof(list[k].name), "%s", what);
+				snprintf(list[k].example, sizeof(list[k].example), "%s", script);
+				(*count)++;
+			}
+			if (k < *count)
+				list[k].count++;
+		}
+	}
+	for (; argument != 0xFFFFFFFFUL && expression_at(argument); argument = expression_next(expression_at(argument)))
+		wait_audit_walk(argument, script, depth + 1, waits, unknown, list, count);
+}
+
+static void wait_audit(void)
+{
+	struct wait_audit_entry *list;
+	long i, count = 0, waits = 0, unknown = 0, length = 0;
+	char line[900];
+
+	if (!getenv("HALO_H3_WAIT_AUDIT") || !atoi(getenv("HALO_H3_WAIT_AUDIT")) || !(list = calloc(400, sizeof(*list))))
+		return;
+	/* (globals as the mission starts: those of a plain initial value known) */
+	for (i = 0; i < h3s.global_count; i++)
+		h3s.globals[i].known = h3s.globals[i].initial_known;
+	for (i = 0; i < h3s.script_count; i++)
+	{
+		unsigned char const *root = expression_at(h3s.scripts[i].root);
+		unsigned long body;
+
+		/* (the script's body: its statements after its name) */
+		if (!root)
+			continue;
+		if (expression_is_group(root))
+		{
+			group_function(root, &body);
+			for (; body != 0xFFFFFFFFUL && expression_at(body); body = expression_next(expression_at(body)))
+				wait_audit_walk(body, h3s.scripts[i].name, 0, &waits, &unknown, list, &count);
+		}
+		wait_audit_walk(h3s.scripts[i].root, h3s.scripts[i].name, 0, &waits, &unknown, list, &count);
+	}
+	for (i = 1; i < count; i++)
+	{
+		struct wait_audit_entry t = list[i];
+		long k;
+
+		for (k = i; k > 0 && list[k - 1].count < t.count; k--)
+			list[k] = list[k - 1];
+		list[k] = t;
+	}
+	platform_log("h3 wait audit: %s: %ld sleep_until (counted twice where a script's root is its body), %ld with something not known here, %ld kinds",
+		h3s.map, waits, unknown, count);
+	for (i = 0; i < count; i++)
+	{
+		length += snprintf(line + length, sizeof(line) - (size_t)length, " %s:%ld(%s)", list[i].name, list[i].count, list[i].example);
+		if (length > 700 || i == count - 1)
+		{
+			platform_log("h3 wait audit: %s:%s", h3s.map, line);
+			length = 0;
+		}
+	}
 	free(list);
 }
 
@@ -2094,6 +2192,23 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 			*value = 0.0f;
 			return TRUE;
 		}
+		/* (h3-play: the engine's combat status constants - asleep 0 .. dangerous 9, as _h3s_ai_combat_status answers;
+		010's ai_gc_activate_grunts waits for (>= (ai_combat_status gr_marines) ai_combat_status_dangerous)) */
+		if (index >= (unsigned long)h3s.global_count && !strncmp(expression_text(e), "ai_combat_status_", 17))
+		{
+			static char const *const names[] = { "asleep", "idle", "alert", "active", "uninspected", "definite", "certain", "visible", "clear_los",
+				"dangerous" };
+			int k;
+
+			for (k = 0; k < 10; k++)
+			{
+				if (!strcmp(expression_text(e) + 17, names[k]))
+				{
+					*value = (float)k;
+					return TRUE;
+				}
+			}
+		}
 		if (index >= (unsigned long)h3s.global_count || !h3s.globals[index].known || h3s.globals[index].unknowable)
 			return FALSE;
 		*value = h3s.globals[index].value;
@@ -2439,6 +2554,33 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		if (!unit || !expression_is_player(unit, 0) || player_unit == NONE || !(object = object_try_and_get(player_unit)))
 			return FALSE;
 		*value = object->object.parent_object_index != NONE ? 1.0f : 0.0f;
+		/* (h3-play: vehicle_test_seat(_list) of a vehicle made here: that vehicle, and the seat's kind - 040's
+		factory_a_start waits for the player in intro_hog's gunner's seat; before, any vehicle passed.
+		HALO_H3_SEAT_TEST_ANY=1: any vehicle, as before) */
+		if (function == _h3s_vehicle_test_seat && *value != 0.0f && !(getenv("HALO_H3_SEAT_TEST_ANY") && atoi(getenv("HALO_H3_SEAT_TEST_ANY"))))
+		{
+			long vehicle = vehicle_of_expression(argument, NULL);
+			unsigned char const *vehicle_e = expression_at(argument);
+			unsigned char const *seat_e = vehicle_e ? expression_at(expression_next(vehicle_e)) : NULL;
+
+			if (vehicle != NONE && vehicle_there(&h3sv.vehicles[vehicle]))
+			{
+				long parent = object->object.parent_object_index;
+
+				if (parent != h3sv.vehicles[vehicle].object)
+					*value = 0.0f;
+				else if (seat_e && (get16(seat_e + 6) & 0xFF) == H3S_EXPRESSION_VALUE && expression_text(seat_e)[0] &&
+					strcmp(expression_text(seat_e), "?"))
+				{
+					struct unit_definition *definition = unit_definition_get(object_get(parent)->definition_index);
+					short seat = ((struct unit_datum *)object)->unit.parent_seat_index;
+
+					if (seat >= 0 && seat < definition->unit.seats.count &&
+						!vehicle_seat_is(TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, seat, struct unit_seat), expression_text(seat_e)))
+						*value = 0.0f;
+				}
+			}
+		}
 		return TRUE;
 	}
 	case _h3s_ai_combat_status:
@@ -2714,8 +2856,12 @@ static char const *unknown_name(unsigned long datum, int depth)
 	{
 		unsigned long index = get32(e + 0x10);
 
+		float ignored;
+
+		if (index >= (unsigned long)h3s.global_count && evaluate(datum, &ignored, 0))
+			return NULL;
 		return index < (unsigned long)h3s.global_count && (!h3s.globals[index].known || h3s.globals[index].unknowable) ?
-			h3s.globals[index].name : index >= (unsigned long)h3s.global_count ? "(an engine global)" : NULL;
+			h3s.globals[index].name : index >= (unsigned long)h3s.global_count ? (expression_text(e)[0] ? expression_text(e) : "(an engine global)") : NULL;
 	}
 	case H3S_EXPRESSION_SCRIPT:
 	{
@@ -5082,6 +5228,7 @@ void h3_campaign_gather(
 	vehicles_gather(cache, scenario);
 	h3s.gathered = TRUE;
 	functions_inventory();
+	wait_audit();
 	scripts_dump(cache, scenario);
 	h3cin_gather(cache, scenario);
 	platform_log("h3 campaign: %s: %ld scripts, %ld expressions, %ld globals, %ld trigger volumes, %ld squads in %ld groups read",
