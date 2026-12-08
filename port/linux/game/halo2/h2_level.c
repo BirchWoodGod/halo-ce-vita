@@ -326,6 +326,10 @@ struct shader
 	boolean glow_by_object;     /* (soso) its glow the object's change colour A (an explosive's: whiter as it is hurt) */
 	boolean glow_added;         /* (senv) its glow map an illum_templates entry's, neither pure nor three channels: Halo 2 adds it, unlit (h2_materials.h _h2_material_glow_added_bit) */
 	float cube_tint[2][3], illum_color[3];
+	/* (soso, h2/xemu r1) its glow map's own hue, which the multipurpose
+	map's glow (its luminance alone) loses: its texels' colour over their
+	luminance, the glow's colour times it (glow_hue_read); 0 0 0 unread */
+	float glow_hue[3];
 	/* (senv, its environment map) Halo 2's own tints and brightnesses apart -
 	[0] glancing, [1] facing: rgb, brightness - this engine's reflection pass
 	draws them as Halo 2's (rasterizer_xbox_environment.c) */
@@ -5809,6 +5813,60 @@ H2_ALIGN static void water_maps(struct build *build, unsigned long shader_addres
 /* a model shader's multipurpose map made from a glow map (its brightness
 in green: this engine's model shaders' self-illumination mask), 32-bit,
 swizzled; NONE if not */
+/* (h2/xemu r1) a glow map's hue for the model shader's glow, which draws
+its multipurpose map's green - the map's luminance (multipurpose_from_glow)
+- times the glow colour: the texels' colour over their luminance, each
+weighted by its luminance (the glowing ones), so the glow's colour times it
+gives the map's own colours back for a map of one hue. 01a's calibration
+ring: ss_look_device_illum is red lamps, its self_illum_color 292929 grey -
+the Xbox's lamps dark red, this engine's (luminance x grey) near black.
+Decoded here whether or not the multipurpose map is (a described one is
+made at load), at most 512 a side; a grey map's hue is one, and none past
+the limit (left 0: unread, white). Scaled so its largest channel is at most
+8 (a pure blue's luminance is 0.11 of it). HALO_H2_GLOW_HUE_OLD=1: none */
+H2_ALIGN static void glow_hue_read(struct build *build, long tag, float hue[3])
+{
+	unsigned short w = 0, h = 0;
+	unsigned char *argb;
+	double sum[3] = { 0.0, 0.0, 0.0 }, luminance = 0.0;
+	unsigned long n, count;
+	int c;
+
+	hue[0] = hue[1] = hue[2] = 0.0f;
+	if (tag == NONE || getenv("HALO_H2_GLOW_HUE_OLD") || !(argb = image_decoded_limit(build, tag, &w, &h, 512)))
+		return;
+	count = (unsigned long)w * h;
+	for (n = 0; n < count; n++)
+	{
+		unsigned char const *q = argb + 4 * n;
+		/* (as multipurpose_from_glow weighs them: B G R) */
+		double l = (q[0] * 29 + q[1] * 150 + q[2] * 77) / 256.0;
+
+		luminance += l * l;
+		sum[0] += l * q[2];
+		sum[1] += l * q[1];
+		sum[2] += l * q[0];
+	}
+	free(argb);
+	if (luminance <= 0.0)
+		return;
+	{
+		float largest = 0.0f;
+
+		for (c = 0; c < 3; c++)
+		{
+			hue[c] = (float)(sum[c] / luminance);
+			if (hue[c] > largest)
+				largest = hue[c];
+		}
+		if (largest > 8.0f)
+			for (c = 0; c < 3; c++)
+				hue[c] *= 8.0f / largest;
+	}
+	if (getenv("HALO_H2_DEBUG"))
+		fprintf(stderr, "h2 level: glow hue of %s: %.2f %.2f %.2f\n", h2_cache_tag_name(build->cache, tag), hue[0], hue[1], hue[2]);
+}
+
 H2_ALIGN static long multipurpose_from_glow(struct build *build, long tag)
 {
 	unsigned short w = 0, h = 0, side_w, side_h;
@@ -9424,7 +9482,10 @@ plasma_done:;
 								s->illum_color[c] = illum_templates[illum_entry].three ? 1.0f : ((colour >> (16 - 8 * c)) & 255) / 255.0f;
 							h2_material_glow_colour(h2_cache_tag_name(build->cache, tag), s->illum_color);
 							if (!illum_templates[illum_entry].three)
+							{
 								s->multipurpose_bitmap = multipurpose_from_glow(build, b);
+								glow_hue_read(build, b, s->glow_hue);
+							}
 							/* (a glow alone: nothing lit under it) */
 							/* (a glow alone: its base is its glow map, which the
 							runtime properties name - kept, an object's model
@@ -9482,6 +9543,7 @@ plasma_done:;
 						only one end of - h2_materials.c's table) */
 						h2_material_glow_colour(h2_cache_tag_name(build->cache, tag), s->illum_color);
 						s->multipurpose_bitmap = multipurpose_from_glow(build, b);
+						glow_hue_read(build, b, s->glow_hue);
 						/* (plasma_one_channel_self_illumination: the raw map for the
 						renderer's pass, the fusion coils' channel colours whole -
 						h2_materials_render.c) */
@@ -16858,6 +16920,36 @@ H2_ALIGN static short object_for(struct build *build, long tag, boolean machine,
 	{
 		if (build->objects[i].h2_tag == tag && build->objects[i].variant == variant)
 			return (short)i;
+	}
+	/* (h2/xemu r1: a machine of no model whose attachments are all it is -
+	01a's looker_light_red and _green, a lens flare each on the calibration
+	ring's lamps, red lit lamps on the Xbox: made with no model, its
+	attachments placed at its origin - h2_effects.c; it had been left out,
+	the lamps black holes. HALO_H2_MODELLESS_OLD=1 leaves them out) */
+	if (machine && build->object_count < build->object_limit && h2_cache_tag_get(cache, tag, &t) &&
+		h2_cache_reference(cache, t.address + 0x34) == NONE && !getenv("HALO_H2_MODELLESS_OLD"))
+	{
+		long attachment_count;
+		unsigned long attachments;
+
+		if (h2_cache_block(cache, t.address + 0x94, 0x18, &attachment_count, &attachments) && attachment_count > 0 &&
+			(grown = realloc(build->objects, (build->object_count + 1) * sizeof(*grown))) != NULL)
+		{
+			build->objects = grown;
+			o = &build->objects[build->object_count];
+			memset(o, 0, sizeof(*o));
+			o->shield_damaged_shader = NONE;
+			o->h2_tag = tag;
+			o->group = 'mach';
+			o->model = NONE;
+			o->collision = NONE;
+			o->render_model = NONE;
+			o->stage_effect[0] = o->stage_effect[1] = o->stage_effect[2] = NONE;
+			snprintf(o->name, sizeof(o->name), "%s", tag_short_name(h2_cache_tag_name(cache, tag)));
+			if (getenv("HALO_H2_DEBUG"))
+				fprintf(stderr, "h2 level: object %s: no model, %ld attachments\n", o->name, attachment_count);
+			return (short)build->object_count++;
+		}
 	}
 	if (build->object_count >= build->object_limit || !h2_cache_tag_get(cache, tag, &t) ||
 		!h2_cache_tag_get(cache, h2_cache_reference(cache, t.address + 0x34), &model_tag))
@@ -24508,12 +24600,24 @@ H2_ALIGN static void soso_shader_write(struct build *build, struct region *r, un
 	if (sh->multipurpose_bitmap != NONE)
 	{
 		int c;
+		float colour[3], largest = 1.0f;
 
+		/* (times its map's hue - glow_hue_read -, kept within the colour's
+		0..1: the brightest channel at most one) */
+		for (c = 0; c < 3; c++)
+		{
+			colour[c] = sh->illum_color[c] * (sh->glow_hue[0] + sh->glow_hue[1] + sh->glow_hue[2] > 0.0f ? sh->glow_hue[c] : 1.0f);
+			if (colour[c] > largest)
+				largest = colour[c];
+		}
 		writef(o + 0x74, 1.0f);
 		for (c = 0; c < 3; c++)
 		{
-			writef(o + 0x78 + 4 * c, sh->glow_by_object ? 1.0f : sh->illum_color[c]);
-			writef(o + 0x84 + 4 * c, sh->glow_by_object ? 1.0f : sh->illum_color[c]);
+			float value = colour[c] / largest;
+
+			value = value < 0.0f ? 0.0f : value > 1.0f ? 1.0f : value;
+			writef(o + 0x78 + 4 * c, sh->glow_by_object ? 1.0f : value);
+			writef(o + 0x84 + 4 * c, sh->glow_by_object ? 1.0f : value);
 		}
 		/* (an explosive's: times its change colour A) */
 		if (sh->glow_by_object)
@@ -27726,14 +27830,15 @@ H2_ALIGN static boolean level_make(
 			struct object_made const *object = &build->objects[i];
 			boolean machine = object->group == 'mach' || object->group == 'ctrl';
 			unsigned long root = region_alloc(&tags, object->group == 'ctrl' ? H2_OBJANIM_CE_CONTROL_SIZE : machine ? 0x324 : 0x1FC);
-			float radius = build->models[object->model].radius;
+			float radius = object->model != NONE ? build->models[object->model].radius : 0.25f;
 			static unsigned long const object_nulls[] = { 0x28, 0x38, 0x70, 0x80, 0x90, 0xA0 };
 			long k;
 
 			write32(region_at(&tags, instances + XBOX_TAG_INSTANCE_SIZE * (object_first + i) + 20), tags.link + root);
 			for (k = 0; k < (long)(sizeof(object_nulls) / sizeof(object_nulls[0])); k++)
 				region_reference(&tags, root + object_nulls[k], 0, 0xFFFFFFFFUL);
-			region_reference(&tags, root + 0x28, 'mode', tag_id(model_first + object->model));
+			if (object->model != NONE)
+				region_reference(&tags, root + 0x28, 'mode', tag_id(model_first + object->model));
 			/* (an explosive: A in its body vitality; change colour A from white
 			(destroyed) to its glow (whole) by it) */
 			if (object->explosive)
@@ -27853,7 +27958,7 @@ H2_ALIGN static boolean level_make(
 			centre, and Halo 2 puts some origins in solid structure - two of
 			Zanzibar's hinge lights hang from origins inside the ceiling beam,
 			left outside the map, inactive and never drawn) */
-			if (!getenv("HALO_H2_ORIGIN_SPHERES"))
+			if (!getenv("HALO_H2_ORIGIN_SPHERES") && object->model != NONE)
 			{
 				struct model_made const *m = &build->models[object->model];
 				int c;
