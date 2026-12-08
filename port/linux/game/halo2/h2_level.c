@@ -5316,6 +5316,9 @@ H2_ALIGN static void water_maps(struct build *build, unsigned long shader_addres
 		unsigned short w = 0, h = 0, format = 0;
 		unsigned long size = 0;
 		unsigned char *dome = NULL;
+		boolean dome_decoded = FALSE;
+		int sea_dome_haze = getenv("HALO_H2_SEA_DOME_HAZE") ? atoi(getenv("HALO_H2_SEA_DOME_HAZE")) : 1;
+		int sea_dome_reflection = getenv("HALO_H2_SEA_DOME_REFLECTION") ? atoi(getenv("HALO_H2_SEA_DOME_REFLECTION")) : 0;
 		unsigned char *reflection_map = NULL;
 		unsigned short rw = 0, rh = 0;
 		/* (Halo 2's water_static/ocean_static pass (its combiner program and
@@ -5417,6 +5420,7 @@ H2_ALIGN static void water_maps(struct build *build, unsigned long shader_addres
 			/* (an Xbox map's dome decoded whole, linear B G R A - its DXT
 			ones too) */
 			dome = xbox_image_bgra_any(build, dome_tag, &w, &h, &format);
+			dome_decoded = dome != NULL;
 			if (dome)
 			{
 				format = 11;
@@ -5437,8 +5441,15 @@ H2_ALIGN static void water_maps(struct build *build, unsigned long shader_addres
 			dome = NULL;
 		}
 		/* (the horizon's haze: the dome's hazy rim, past its cloud band, its
-		colour the average about it - the generated sky's fog) */
-		if (dome && !getenv("HALO_H2_NO_HAZE"))
+		colour the average about it - the generated sky's fog. Render round
+		3 (Fable R2-C8): a dome only round 2's decoding read (DXT, the
+		Xbox's Zanzibar) gives its haze, not its reflection - reflected, the
+		sea at zanzibar-s2 went beige (140,137,126) where the Xbox's is blue
+		(71,95,108); not reflected (round 1's) it is blue again (128,142,158),
+		still too bright (open). The haze changes nothing there.
+		HALO_H2_SEA_DOME_REFLECTION=1 round 2's reflection,
+		HALO_H2_SEA_DOME_HAZE=0 no haze from it) */
+		if (dome && !getenv("HALO_H2_NO_HAZE") && !(dome_decoded && sea_dome_haze == 0))
 		{
 			double sum[3] = { 0.0, 0.0, 0.0 };
 			long samples = 0, a2;
@@ -5470,6 +5481,11 @@ H2_ALIGN static void water_maps(struct build *build, unsigned long shader_addres
 					fprintf(stderr, "h2 level: haze colour %.3f %.3f %.3f (the sky dome's rim)\n", build->haze_color[0],
 						build->haze_color[1], build->haze_color[2]);
 			}
+		}
+		if (dome && dome_decoded && sea_dome_reflection == 0)
+		{
+			free(dome);
+			dome = NULL;
 		}
 		for (face = 0; faces && linear && face < 6; face++)
 		{
@@ -27375,7 +27391,8 @@ H2_ALIGN static boolean level_make(
 							near-white haze over the mountains; its first colour,
 							0.51 0.588 0.8, is the sky's atmospheric fog's, which
 							round 2 used - its white cloud layers went blue.
-							None: the atmospheric fog's colour, h2_rules.c) */
+							None (black - Zanzibar's underwater fog, whose sky is
+							world-fixed too): its sky layers not fogged, h2_rules.c) */
 							{
 								long fog_count2;
 								unsigned long fogs2;
@@ -27398,7 +27415,7 @@ H2_ALIGN static boolean level_make(
 										else
 											rgb2[c2] = (unsigned char)(v2 * 255.0f + 0.5f);
 									}
-									if (rgb2[3])
+									if (rgb2[3] && (rgb2[0] || rgb2[1] || rgb2[2]))
 										memcpy(o + 0x68, rgb2, 4);
 								}
 							}

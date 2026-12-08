@@ -1295,8 +1295,10 @@ its haze (rasterizer_xbox_transparent_geometry.c: its texels toward the
 colour by the density, its alpha kept) - Lockout's mountains in the Xbox's
 haze. Only the sky in view (render.visible_sky_index; round 2 read sky 0)
 when its Halo 2 flag "fixed in world space" is set ('h2fw' at the built
-sky's 0x64, h2_level.c); the colour the level's fog tag's (0x68, R G B
-0xFF, h2_level.c), else the atmospheric fog's; the density the atmospheric
+sky's 0x64, h2_level.c) and the level's fog tag gives it a haze colour
+(0x68, R G B 0xFF, h2_level.c) - Zanzibar's sky is world-fixed too, but
+its fog tag is underwater, no haze colour: fogged by the atmospheric
+colour its sky went 0.3 stop dark of the Xbox's; the density the atmospheric
 fog's maximum by SKY_LAYER_FOG_SHARE - round 2's 1 and its blue fog colour
 took Lockout's white cloud layers out (near-white 4.1 % -> 0.0 %, xemu
 4.2 %); a half toward the fog tag's near-white puts them back (5.7 %), the
@@ -1317,6 +1319,7 @@ boolean h2_rules_sky_layer_fog_at(void const *shader, float maximum_density, flo
 	int k;
 
 	(void)shader;
+	(void)atmospheric;
 	if (share < 0.0f)
 	{
 		char const *value = getenv("HALO_H2_SKY_LAYER_FOG");
@@ -1351,11 +1354,11 @@ boolean h2_rules_sky_layer_fog_at(void const *shader, float maximum_density, flo
 		seen_scenario = global_scenario_index;
 		seen_sky = sky_index;
 	}
-	if (!fixed)
+	if (!fixed || (!haze_given && !colour_given))
 		return FALSE;
 	*density = maximum_density * share;
 	for (k = 0; k < 3; k++)
-		colour[k] = colour_given ? colour_set[k] : haze_given ? haze[k] : atmospheric[k];
+		colour[k] = colour_given ? colour_set[k] : haze[k];
 	return TRUE;
 }
 
