@@ -10,6 +10,7 @@ without. The Xbox address space goes above AddressSanitizer's shadow memory
 (xbox_address.h).
 
     python3 tools/sanitized_build.py [--build macos] [--jobs N]
+    python3 tools/sanitized_build.py --build linux   # the 32-bit build, Halo 2 / Halo 3 mode in
 
 The game then runs as any build does. AddressSanitizer's report goes to
 stderr and stops it; UndefinedBehaviorSanitizer's are reported and the game
@@ -69,7 +70,12 @@ def main():
     parser.add_argument("--build", default="macos")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     parser.add_argument("--clean", action="store_true", help="compile every unit again")
+    parser.add_argument("--recover", action="store_true",
+                        help="AddressSanitizer reports and goes on (ASAN_OPTIONS=halt_on_error=0), so that one run "
+                        "collects every report; give it with --clean the first time")
     options = parser.parse_args()
+    if options.recover:
+        SANITIZE.append("-fsanitize-recover=address")
 
     subprocess.run(["ninja", f"build/{options.build}/chupathingy"], cwd=ROOT, check=True)
     output_dir = Path(f"build/{options.build}-asan")
@@ -98,6 +104,10 @@ def main():
 
     # the link: its response file's objects, retargeted
     words = []
+    # (the link alone: the 32-bit Linux build's command goes on with a check
+    # of the linked executable after "&&")
+    if "&&" in link:
+        link = link[:link.index("&&")]
     for word in link:
         if word.startswith("@"):
             # (the response file's: the target's explicit inputs)
@@ -111,8 +121,12 @@ def main():
                 if not item.startswith("|"):
                     listed.append(item)
             prefix = f"build/{options.build}/obj/"
-            objects = [str(output_dir / "obj" / item[len(prefix):]) if item.startswith(prefix) else item
-                       for item in listed]
+            # (an object the build makes otherwise than by compiling it - the
+            # 32-bit Linux build's libh2d.o, a relocatable link - is linked as
+            # the build made it, without the sanitizers)
+            objects = [str(output_dir / "obj" / item[len(prefix):])
+                       if item.startswith(prefix) and (ROOT / output_dir / "obj" / item[len(prefix):]).exists()
+                       else item for item in listed]
             words += objects
         elif word.startswith("-flto") or word.startswith("-fprofile") or word.startswith("-Wl,-cache_path") or \
                 word.startswith("-Wl,--thinlto"):
@@ -122,6 +136,10 @@ def main():
         else:
             words.append(word)
     subprocess.run([*words, "-fsanitize=address,undefined"], cwd=ROOT, check=True)
+    # (the 32-bit Linux build finds its SDL beside it: $ORIGIN)
+    sdl = ROOT / f"build/{options.build}/libSDL3.so.0"
+    if sdl.exists() and not (ROOT / output_dir / "libSDL3.so.0").exists():
+        (ROOT / output_dir / "libSDL3.so.0").symlink_to(os.path.relpath(sdl, ROOT / output_dir))
     print(output_dir / "chupathingy")
 
 
