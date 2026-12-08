@@ -105,11 +105,17 @@ void menu_still_store(const unsigned char *pixels, unsigned long pitch, unsigned
 	(void)height;
 }
 
-/* the screen's brightness curve (display.brightness, 0 to 10, 5 the
-Xbox's): the exponent the renderer's last copy applies */
+/* the screen's brightness curve (display.brightness / HALO_BRIGHTNESS, 0 to
+10, 5 the picture as the game draws it): the strength k of the curve the
+renderer's last copy applies, c' = c + k * c * (1 - c) (vita_gxm.c blit):
+0 at 5, +0.15 a step above (lifts the darks and midtones), -0.15 a step
+below (deepens them), +-0.75 at the ends. (Until 2026-12-08 this returned an
+exponent-style 1 - (value - 5) * 0.08, 1 at the default where the blit wants
+0, and the setting was missing from the list so it read 0: k = 1.4, the
+picture far brighter than the PC's.) */
 float halo_brightness_curve(void)
 {
-	static float curve = 1.0f;
+	static float curve = 0.0f;
 	static unsigned long read_at = (unsigned long)-1;
 
 	if (read_at != config_changes())
@@ -119,7 +125,7 @@ float halo_brightness_curve(void)
 		read_at = config_changes();
 		if (value < 0 || value > 10)
 			value = 5;
-		curve = 1.0f - (float)(value - 5) * 0.08f;
+		curve = (float)(value - 5) * 0.15f;
 	}
 	return curve;
 }

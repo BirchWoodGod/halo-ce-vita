@@ -739,6 +739,7 @@ static void heartbeat_thread(void *unused)
 		snprintf(message, sizeof(message), "heartbeat: %lu frames presented; free user %d KB, cdram %d KB; "
 			"the game's heap %u KB", vita_presented_frames, info.size_user / 1024, info.size_cdram / 1024,
 			(unsigned int)(xbox_heap_used() >> 10));
+		vita_host_clocks_check();
 		vita_host_udp_line(message);
 		if (getenv("HALO_EVENTS"))
 			event_line(message);

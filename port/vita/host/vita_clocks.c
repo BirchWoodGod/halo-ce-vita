@@ -53,19 +53,18 @@ void vita_host_clocks_start(void)
 	/* the clocks the game needs as floors: raised to them, never lowered
 	from more (a 500 MHz profile of PSVshell or another overclocking plugin
 	stays; 444/222/222/166 are the system's highest otherwise) - from
-	Bruno Santana's modified build */
-	if (found[0] < 444)
-		scePowerSetArmClockFrequency(444);
-	if (found[1] < 222)
-		scePowerSetBusClockFrequency(222);
-	if (found[2] < 222)
-		scePowerSetGpuClockFrequency(222);
-	if (found[3] < 166)
-		scePowerSetGpuXbarClockFrequency(166);
-	play[0] = scePowerGetArmClockFrequency();
-	play[1] = scePowerGetBusClockFrequency();
-	play[2] = scePowerGetGpuClockFrequency();
-	play[3] = scePowerGetGpuXbarClockFrequency();
+	Bruno Santana's modified build. Asked for always, even when found
+	already there: on the dev Vita (2026-12-08) every other launch found the
+	GPU at 222 still from the game before, asked nothing, and the system then
+	put it back to its own 111 for the whole game (the GPU's time doubled) */
+	scePowerSetArmClockFrequency(at_least(found[0], 444));
+	scePowerSetBusClockFrequency(at_least(found[1], 222));
+	scePowerSetGpuClockFrequency(at_least(found[2], 222));
+	scePowerSetGpuXbarClockFrequency(at_least(found[3], 166));
+	play[0] = at_least(scePowerGetArmClockFrequency(), at_least(found[0], 444));
+	play[1] = at_least(scePowerGetBusClockFrequency(), at_least(found[1], 222));
+	play[2] = at_least(scePowerGetGpuClockFrequency(), at_least(found[2], 222));
+	play[3] = at_least(scePowerGetGpuXbarClockFrequency(), at_least(found[3], 166));
 	current = VITA_CLOCKS_PLAY;
 	started = 1;
 }
@@ -127,6 +126,40 @@ void vita_host_clocks_set(int level)
 	snprintf(message, sizeof(message), "clocks: %s, %d/%d/%d/%d now (set in %llu us)", names[level],
 		scePowerGetArmClockFrequency(), scePowerGetBusClockFrequency(), scePowerGetGpuClockFrequency(),
 		scePowerGetGpuXbarClockFrequency(), (unsigned long long)(sceKernelGetProcessTimeWide() - before));
+	vita_host_log(message);
+}
+
+/* (the heartbeat thread) the clocks of the level the game is at asked for
+again when the system has lowered one under it since (see
+vita_host_clocks_start), said in halo.log */
+void vita_host_clocks_check(void)
+{
+	const int *clocks;
+	int now[4];
+	char message[160];
+
+	if (!started || current < VITA_CLOCKS_PLAY || current > VITA_CLOCKS_IDLE)
+		return;
+	if (current != VITA_CLOCKS_PLAY)
+		lower_clocks_configure();
+	clocks = current == VITA_CLOCKS_PLAY ? play : current == VITA_CLOCKS_LOADING ? loading : idle;
+	now[0] = scePowerGetArmClockFrequency();
+	now[1] = scePowerGetBusClockFrequency();
+	now[2] = scePowerGetGpuClockFrequency();
+	now[3] = scePowerGetGpuXbarClockFrequency();
+	if (now[0] >= clocks[0] && now[1] >= clocks[1] && now[2] >= clocks[2] && now[3] >= clocks[3])
+		return;
+	if (now[0] < clocks[0])
+		scePowerSetArmClockFrequency(clocks[0]);
+	if (now[1] < clocks[1])
+		scePowerSetBusClockFrequency(clocks[1]);
+	if (now[2] < clocks[2])
+		scePowerSetGpuClockFrequency(clocks[2]);
+	if (now[3] < clocks[3])
+		scePowerSetGpuXbarClockFrequency(clocks[3]);
+	snprintf(message, sizeof(message), "clocks: found %d/%d/%d/%d under the level's %d/%d/%d/%d, asked again: %d/%d/%d/%d now",
+		now[0], now[1], now[2], now[3], clocks[0], clocks[1], clocks[2], clocks[3], scePowerGetArmClockFrequency(),
+		scePowerGetBusClockFrequency(), scePowerGetGpuClockFrequency(), scePowerGetGpuXbarClockFrequency());
 	vita_host_log(message);
 }
 

@@ -111,6 +111,9 @@ screen's (the GPU's lowered, the CPU's kept: the load is CPU work), idle's
 void vita_host_clocks_start(void);
 /* the clocks of that level set, if they are not already */
 void vita_host_clocks_set(int level);
+/* (the heartbeat thread) the level's clocks asked for again if the system
+lowered one */
+void vita_host_clocks_check(void);
 /* (the heartbeat thread) the battery's charge in halo.log once a minute,
 when HALO_BATTERY_LOG asks (unset: in a pre-release build) */
 void vita_host_battery_log(void);
