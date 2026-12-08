@@ -63,6 +63,22 @@ struct h3d_machine
 	boolean moves;              /* (a door lifted out of the way: a real door - see devices_gather) */
 	boolean door_like;      /* (a platform whose node does not move - 030's vault doors: its other nodes turn -: moved as a door) */
 	char tag[48];
+	/* (h3-play round 2) */
+	float travel;           /* (seconds from 0 to 1: the device's Position Transition Time 0x104; a platform without one: its position
+	                           animation's frames at 30 a second; else 1 s, STAND-IN) */
+	float depowered_travel; /* (Depowered Position Transition Time 0x10C; 0: an unpowered machine does not move) */
+	float stay_open;        /* (Door Open Time 0x194: how long an automatic door stays open with no one near before it closes) */
+	float raw_open_time, raw_transition;
+	unsigned short seen_serial, seen_group_serial;
+	long open_ticks;
+	float move_time;        /* (this move's time: device_animate_position's, else 0 = travel) */
+	boolean apply_once;     /* (after a revert or a rebind: its object set to its position once) */
+	boolean held;           /* (a closing door held open: a unit under it) */
+	real_vector3d center_offset;   /* (its bounding sphere's centre from its place, closed) */
+	float bounding_radius;
+	long held_count;
+	boolean riding;         /* (the player on it this move) */
+	long ride_log_at;       /* (half a second after it stops: where the player is) */
 };
 
 /* a door's opening: its position, or one less it when the placement's device flags say Position Reversed (bit 3 -
@@ -241,11 +257,25 @@ static void devices_gather(struct h3_cache *cache, unsigned long scenario)
 		m->type = h3_cache_read16(cache, t.address + 0x190);
 		m->tag_flags = (unsigned short)h3_cache_read16(cache, t.address + 0x192);
 		m->radius = h3_cache_readf(cache, t.address + 0x18C);
-		m->open_time = h3_cache_readf(cache, t.address + 0x194);
-		if (!(m->open_time > 0.0f))
-			m->open_time = h3_cache_readf(cache, t.address + 0x104);
-		if (!(m->open_time > 0.05f) || m->open_time > 30.0f)
-			m->open_time = 1.0f;
+		/* (h3-play round 2, Fable F6: round 1 took the Door Open Time - how long a door stays open, as Halo's
+		machine_update closes it - for the travel, falling back on the transition time, then 1 s: 020's evac elevator got
+		18 units in 0.1 s. Now the Position Transition Time is the travel; a platform without one takes its position
+		animation's length) */
+		m->raw_open_time = h3_cache_readf(cache, t.address + 0x194);
+		m->raw_transition = h3_cache_readf(cache, t.address + 0x104);
+		m->depowered_travel = h3_cache_readf(cache, t.address + 0x10C);
+		if (!(m->depowered_travel > 0.0f && m->depowered_travel < 600.0f))
+			m->depowered_travel = 0.0f;
+		m->stay_open = m->raw_open_time > 0.0f && m->raw_open_time < 600.0f ? m->raw_open_time : 0.0f;
+		m->travel = m->raw_transition > 0.05f && m->raw_transition < 600.0f ? m->raw_transition : 0.0f;
+		if (getenv("HALO_H3_DEVICE_TRAVEL") && !atoi(getenv("HALO_H3_DEVICE_TRAVEL")))
+		{
+			/* (round 1's) */
+			m->travel = m->raw_open_time > 0.0f ? m->raw_open_time : m->raw_transition;
+			if (!(m->travel > 0.05f) || m->travel > 30.0f)
+				m->travel = 1.0f;
+		}
+		m->open_time = m->travel;
 		m->position = m->wanted = (m->device_flags & 1) ? 1.0f : 0.0f;
 		m->power = (m->device_flags & 2) ? 0.0f : 1.0f;
 		m->object = NONE;
@@ -254,6 +284,32 @@ static void devices_gather(struct h3_cache *cache, unsigned long scenario)
 		snprintf(m->tag, sizeof(m->tag), "%s", path && strrchr(path, '\\') ? strrchr(path, '\\') + 1 : path ? path : "");
 		if (m->type == 1)
 			devices_platform_path(cache, m, t.address);
+		if (!(m->travel > 0.0f))
+			m->travel = m->type == 1 && m->path && m->path_frames > 1 ? (float)m->path_frames / 30.0f : 1.0f;
+		/* (a platform that would go faster than 3 world units a second - 020's evac lift: 18 units in 0.07 s by its
+		transition time, its exit lift 64 units in its 20 frames' 0.67 s: neither is how Halo 3 rides them, and a rider
+		set 18 units down in one tick was left in the air - takes its path's length at 3 units a second. STAND-IN: the
+		real ride times are not read (not known which field holds them); HALO_H3_PLATFORM_SPEED=n another speed, 0 none) */
+		if (m->type == 1 && m->path && m->path_frames > 1)
+		{
+			float length = 0.0f, speed = getenv("HALO_H3_PLATFORM_SPEED") ? (float)atof(getenv("HALO_H3_PLATFORM_SPEED")) : 3.0f;
+			long f;
+
+			for (f = 1; f < m->path_frames; f++)
+			{
+				float dx = m->path[f][0] - m->path[f - 1][0], dy = m->path[f][1] - m->path[f - 1][1], dz = m->path[f][2] - m->path[f - 1][2];
+
+				length += sqrtf(dx * dx + dy * dy + dz * dz);
+			}
+			if (speed > 0.0f && length / m->travel > speed)
+				m->travel = length / speed;
+		}
+		m->open_time = m->travel;
+		if (h3d.log || m->type == 1)
+			platform_log("h3 devices: %s (%s, type %d): travel %.2f s (transition time %.2f, door open time %.2f, depowered %.2f%s)",
+				m->name >= 0 && m->name < h3s.object_count ? h3s.objects[m->name].name : "(no name)", m->tag, (int)m->type, m->travel,
+				m->raw_transition, m->raw_open_time, m->depowered_travel, m->type == 1 && m->path && !(m->raw_transition > 0.05f) ?
+				"; its animation's length" : "");
 		/* (moved out of the way: a "door" that is one - a pathfinding obstacle not when open, a portal blocker, or named a
 		door/gate/shutter; Halo 3's type 0 holds lights and props that switch too (070's cov_portable_light): their
 		position is kept, nothing moved) */
@@ -319,11 +375,14 @@ static void devices_bind(void)
 
 			if (m->object != NONE)
 				continue;
-			/* (a moved door is found by its place less its lift) */
+			/* (found at its closed place - a part made again, or a revert's switch back, makes it there (Fable F10) -, else,
+			moved before, at its moved place less its lift) */
 			dx = object->object.position.x - m->place[0];
 			dy = object->object.position.y - m->place[1];
-			dz = object->object.position.z - m->place[2] - (m->moves && m->moved_ever ? m->lift * DEVICE_OPENING(m) : 0.0f);
-			if (m->type == 1 && m->path && m->moved_ever)
+			dz = object->object.position.z - m->place[2];
+			if (dx * dx + dy * dy + dz * dz > 0.05f * 0.05f && m->moves && m->moved_ever)
+				dz -= m->lift * DEVICE_OPENING(m);
+			if (dx * dx + dy * dy + dz * dz > 0.05f * 0.05f && m->type == 1 && m->path && m->moved_ever)
 			{
 				real_point3d moved;
 
@@ -332,6 +391,12 @@ static void devices_bind(void)
 			}
 			if (dx * dx + dy * dy + dz * dz > 0.05f * 0.05f)
 				continue;
+			/* (set to its position once: wherever it was found) */
+			m->apply_once = TRUE;
+			m->bounding_radius = object->object.bounding_sphere_radius;
+			m->center_offset.i = object->object.bounding_sphere_center.x - object->object.position.x;
+			m->center_offset.j = object->object.bounding_sphere_center.y - object->object.position.y;
+			m->center_offset.k = object->object.bounding_sphere_center.z - object->object.position.z;
 			m->object = iterator.index;
 			m->bound_segment = h3s.segments;
 			m->lift = 2.0f * object->object.bounding_sphere_radius;
@@ -372,16 +437,41 @@ static boolean devices_someone_near(struct h3d_machine const *m)
 			continue;
 		if (is_player ? (m->machine_flags & (1UL << 6)) != 0 : ((m->machine_flags & (1UL << 7)) != 0 || iterator.index == player_unit))
 			continue;
-		/* (an AI's: the player's own vehicle counted as him) */
-		dx = object->object.position.x - m->place[0];
-		dy = object->object.position.y - m->place[1];
-		dz = object->object.position.z - m->place[2];
+		/* (an AI's: the player's own vehicle counted as him; to the door's centre closed - Fable F14) */
+		dx = object->object.position.x - m->place[0] - m->center_offset.i;
+		dy = object->object.position.y - m->place[1] - m->center_offset.j;
+		dz = object->object.position.z - m->place[2] - m->center_offset.k;
 		if (dx * dx + dy * dy + dz * dz < r2)
 			return TRUE;
 	}
 	return FALSE;
 }
 
+
+/* (h3-play round 2) a living unit (biped or vehicle) in a door's way: within its bounding sphere at its closed place */
+static boolean devices_unit_under(struct h3d_machine const *m)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+	real_point3d centre;
+
+	if (getenv("HALO_H3_DEVICE_HOLD") && !atoi(getenv("HALO_H3_DEVICE_HOLD")))
+		return FALSE;
+	centre.x = m->place[0] + m->center_offset.i;
+	centre.y = m->place[1] + m->center_offset.j;
+	centre.z = m->place[2] + m->center_offset.k;
+	object_iterator_new(&iterator, _object_mask_unit, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		float reach = m->bounding_radius + 0.5f * object->object.bounding_sphere_radius;
+
+		if (TEST_FLAG(object->object.damage_flags, _object_dead_bit) || object->object.parent_object_index != NONE)
+			continue;
+		if (distance_squared3d(&object->object.bounding_sphere_center, &centre) < reach * reach)
+			return TRUE;
+	}
+	return FALSE;
+}
 
 /* (once a mission) every named object a script's device_* or object
 create/destroy call names: the audit's devices table ("h3 devices: uses")*/
@@ -510,6 +600,64 @@ static void devices_platform_move(struct h3d_machine *m, float before)
 	}
 	if (h3d.log && rider_count)
 		platform_log("h3 devices: platform %s at %.2f carries %ld units by %.2f %.2f %.2f", m->tag, m->position, rider_count, delta.i, delta.j, delta.k);
+	/* (h3-play round 2: the player's ride logged - its start, and where he is when the platform stops) */
+	{
+		long player = local_player_get_player_index(0);
+		long player_unit = player != NONE ? player_get(player)->unit_index : NONE;
+		boolean player_on = FALSE;
+
+		for (k = 0; k < rider_count; k++)
+			player_on |= riders[k] == player_unit;
+		if (player_on && !m->riding)
+			run_event("device", "%s (%s, platform) carries %ld units with the player, from %.2f toward %.2f", m->name >= 0 && m->name < h3s.object_count ?
+				h3s.objects[m->name].name : "a machine", m->tag, rider_count, before, m->wanted);
+		m->riding |= player_on;
+		if (m->riding && m->position == m->wanted && !m->ride_log_at)
+			m->ride_log_at = h3s.clock + 15;
+
+	}
+}
+
+/* (h3-play round 2, a test: HALO_H3_TEST_DEVICE="NAME SECONDS VALUE [create|immediate], ..") a named device's position set
+by hand at that clock second as a script's device_set_position would (create: the object created first, as object_create_anew)
+- an elevator ridden in a test (Fable C7) */
+static void devices_test_commands(void)
+{
+	char const *setting = getenv("HALO_H3_TEST_DEVICE");
+	char const *at = setting;
+
+	if (!setting || h3s.clock % 30)
+		return;
+	while (at && *at)
+	{
+		char name[64], how[16];
+		float seconds = 0.0f, value = 0.0f;
+		int n;
+		long i;
+
+		how[0] = 0;
+		n = sscanf(at, " %63s %f %f %15[a-z]", name, &seconds, &value, how);
+		at = strchr(at, ',');
+		if (at)
+			at++;
+		if (n < 3 || (long)(seconds * 30.0f + 0.5f) != h3s.clock)
+			continue;
+		for (i = 0; i < h3s.object_count && strcmp(h3s.objects[i].name, name); i++)
+			;
+		if (i == h3s.object_count || i >= H3S_MAXIMUM_DEVICES)
+		{
+			run_event("test", "device %s: no such named object", name);
+			continue;
+		}
+		if (!strcmp(how, "create"))
+			h3s.object_state[i] = H3S_OBJECT_CREATED;
+		h3s.device_position[i] = value;
+		h3s.device_known[i] = TRUE;
+		h3s.device_serial[i]++;
+		h3s.device_immediate[i] = !strcmp(how, "immediate");
+		h3s.device_time[i] = 0.0f;
+		run_event("test", "device %s set to %.2f%s", name, value, how[0] ? how : "");
+	}
 }
 
 /* (each tick) the machines moved; the destroyed named objects taken out */
@@ -524,6 +672,7 @@ static void devices_update(void)
 	}
 	if (!h3d.on || !h3d.count)
 		return;
+	devices_test_commands();
 	if (h3s.clock - h3d.bind_clock >= 60 || h3s.clock < h3d.bind_clock)
 	{
 		h3d.bind_clock = h3s.clock;
@@ -533,36 +682,100 @@ static void devices_update(void)
 	for (i = 0; i < h3d.count; i++)
 	{
 		struct h3d_machine *m = &h3d.machines[i];
-		float step = 1.0f / (30.0f * m->open_time), before = m->position;
-		boolean scripted = FALSE;
+		float before = m->position, step;
+		boolean scripted = FALSE, jump = FALSE, automatic;
+		static int round1 = -1;
 
+		/* (HALO_H3_DEVICE_EVENTS=0: round 1's rule - a position the scripts set held for good, automatic operation off) */
+		if (round1 < 0)
+			round1 = getenv("HALO_H3_DEVICE_EVENTS") && !atoi(getenv("HALO_H3_DEVICE_EVENTS"));
 		/* (its power group's power, device_group_set on it: an unnamed door of Floodgate or The Storm is powered so) */
 		if (m->power_group >= 0 && m->power_group < H3S_MAXIMUM_DEVICE_GROUPS && h3s.group_known[m->power_group])
 			m->power = h3s.group_value[m->power_group];
-		/* (the scripts': its name's position, else its position group's) */
+		automatic = m->type == 0 && m->radius > 0.0f && !(m->machine_flags & 1) && m->power > 0.0f;
+		/* (h3-play round 2, Fable F8: the scripts' device_set_position (or its position group's device_group_set) taken once,
+		as Halo's device_set_desired_position: the door's automatic operation goes on after it - an automatic door the
+		scripts opened closes again when no one is near for its open time, as machine_update does -, unless the scripts
+		turn it off (device_operates_automatically_set). _immediate jumps there) */
 		if (m->tour_open)
 			m->wanted = 1.0f, scripted = TRUE;
-		else if (m->name >= 0 && m->name < H3S_MAXIMUM_DEVICES && h3s.device_known[m->name])
-			m->wanted = h3s.device_position[m->name], scripted = TRUE;
-		else if (m->position_group >= 0 && m->position_group < H3S_MAXIMUM_DEVICE_GROUPS && h3s.group_known[m->position_group])
-			m->wanted = h3s.group_value[m->position_group], scripted = TRUE;
-		else if (m->type == 0 && m->radius > 0.0f && !(m->machine_flags & 1) && m->power > 0.0f && (h3s.clock % 10) == (i % 10))
+		else if (round1 && m->name >= 0 && m->name < H3S_MAXIMUM_DEVICES && h3s.device_known[m->name])
+			m->wanted = h3s.device_position[m->name], scripted = TRUE, automatic = FALSE;
+		else if (round1 && m->position_group >= 0 && m->position_group < H3S_MAXIMUM_DEVICE_GROUPS && h3s.group_known[m->position_group])
+			m->wanted = h3s.group_value[m->position_group], scripted = TRUE, automatic = FALSE;
+		else if (!round1 && m->name >= 0 && m->name < H3S_MAXIMUM_DEVICES && h3s.device_serial[m->name] != m->seen_serial)
 		{
-			boolean near = devices_someone_near(m);
-
-			if (near)
-				m->wanted = 1.0f;
-			else if (!(m->machine_flags & (1UL << 5)))
-				m->wanted = 0.0f;
+			m->seen_serial = h3s.device_serial[m->name];
+			m->wanted = h3s.device_position[m->name];
+			m->move_time = h3s.device_time[m->name];
+			jump = h3s.device_immediate[m->name];
+			scripted = TRUE;
 		}
+		else if (!round1 && m->position_group >= 0 && m->position_group < H3S_MAXIMUM_DEVICE_GROUPS &&
+			h3s.group_serial[m->position_group] != m->seen_group_serial)
+		{
+			m->seen_group_serial = h3s.group_serial[m->position_group];
+			m->wanted = h3s.group_value[m->position_group];
+			m->move_time = 0.0f;
+			jump = h3s.group_immediate[m->position_group];
+			scripted = TRUE;
+		}
+		/* (machine_update's: someone near opens it, every 10 ticks; open, with no one near for its open time, it closes
+		unless it does not close automatically) */
+		if (automatic && !m->tour_open && (h3s.clock % 10) == (i % 10) && devices_someone_near(m))
+		{
+			if (m->wanted < 1.0f)
+				m->move_time = 0.0f;
+			m->wanted = 1.0f;
+			m->open_ticks = -3;
+		}
+		if (m->type == 0 && m->position >= 1.0f && !round1)
+		{
+			m->open_ticks++;
+			if (automatic && !m->tour_open && m->open_ticks > (m->stay_open * 30.0f > 20.0f ? (long)(m->stay_open * 30.0f) : 20L) && !(m->machine_flags & (1UL << 5)) && m->wanted >= 1.0f)
+			{
+				m->wanted = 0.0f;
+				m->move_time = 0.0f;
+			}
+		}
+		else if (m->type == 0)
+			m->open_ticks = 0;
 		if (m->wanted < 0.0f)
 			m->wanted = 0.0f;
 		if (m->wanted > 1.0f)
 			m->wanted = 1.0f;
-		if (m->position < m->wanted)
+		/* (a door closing onto a unit is held where it is - and an automatic one opened again -: Halo's doors do not shut on
+		what stands in them; round 1 set the door down on it. Fable F7. HALO_H3_DEVICE_HOLD=0: not) */
+		if (m->moves && m->wanted < m->position && m->object != NONE && devices_unit_under(m))
+		{
+			if (!m->held)
+			{
+				m->held = TRUE;
+				m->held_count++;
+				run_event("device", "%s (%s) closing onto a unit: held at %.2f%s", m->name >= 0 && m->name < h3s.object_count ? h3s.objects[m->name].name :
+					"a machine", m->tag, m->position, automatic ? " (opened again)" : "");
+			}
+			if (automatic)
+				m->wanted = 1.0f, m->open_ticks = -3;
+			else
+				continue;
+		}
+		else
+			m->held = FALSE;
+		/* (unpowered: it moves at its depowered transition time, none - it stays - when it has none; HALO_H3_DEVICE_POWER=0:
+		power ignored, as round 1) */
+		step = 1.0f / (30.0f * (m->move_time > 0.0f ? m->move_time : m->travel));
+		if (m->power <= 0.0f && !(getenv("HALO_H3_DEVICE_POWER") && !atoi(getenv("HALO_H3_DEVICE_POWER"))) && !m->tour_open)
+			step = m->depowered_travel > 0.0f ? 1.0f / (30.0f * m->depowered_travel) : 0.0f;
+		if (jump)
+			m->position = m->wanted;
+		else if (m->position < m->wanted)
 			m->position = m->position + step > m->wanted ? m->wanted : m->position + step;
 		else if (m->position > m->wanted)
 			m->position = m->position - step < m->wanted ? m->wanted : m->position - step;
+		if (step == 0.0f && m->position != m->wanted && scripted)
+			run_event("device", "%s (%s) asked to %.2f while unpowered: it stays at %.2f (no depowered transition time)", m->name >= 0 &&
+				m->name < h3s.object_count ? h3s.objects[m->name].name : "a machine", m->tag, m->wanted, m->position);
 		if (m->position != before)
 		{
 			h3d.moves++;
@@ -580,16 +793,36 @@ static void devices_update(void)
 					h3d.look_point = object_get(m->object)->object.bounding_sphere_center;
 					h3d.look_until = h3s.clock + 120;
 				}
-				run_event("device", "%s (%s, %s) opens toward %.2f (%s)%s%.1f%s", m->name >= 0 && m->name < h3s.object_count ? h3s.objects[m->name].name :
+				run_event("device", "%s (%s, %s) opens toward %.2f (%s%s, %.1f s)%s%.1f%s", m->name >= 0 && m->name < h3s.object_count ? h3s.objects[m->name].name :
 					"a machine", m->tag, m->moves ? (m->type == 0 ? "door" : "door-like platform") : m->type == 0 ? "door type, not moved" :
 					m->type == 1 ? "platform" : "gear", m->wanted,
-					scripted ? "the scripts" : "someone near", near < 12.0f ? ", near the player (" : ", the player ", near < 1.0e8f ? near : -1.0f,
+					scripted ? "the scripts" : "someone near", jump ? ", at once" : "", jump ? 0.0f : m->move_time > 0.0f ? m->move_time : m->travel,
+					near < 12.0f ? ", near the player (" : ", the player ", near < 1.0e8f ? near : -1.0f,
 					near < 12.0f ? " units)" : " units away");
 			}
 		}
+		if (m->ride_log_at && h3s.clock >= m->ride_log_at)
+		{
+			long player = local_player_get_player_index(0);
+			long player_unit = player != NONE ? player_get(player)->unit_index : NONE;
+
+			if (player_unit != NONE && object_try_and_get(player_unit))
+			{
+				struct object_datum *p = object_get(player_unit);
+				struct collision_result hit;
+				boolean ground = floor_probe(&p->object.position, 1.0f, TRUE, FALSE, &hit);
+
+				run_event("device", "%s (%s, platform) stopped at %.2f half a second ago: the player at %.1f %.1f %.1f, %s", m->name >= 0 &&
+					m->name < h3s.object_count ? h3s.objects[m->name].name : "a machine", m->tag, m->position, p->object.position.x,
+					p->object.position.y, p->object.position.z, ground ? (hit.type == _collision_result_object && hit.object_index == m->object ?
+					"standing on it" : "standing") : "nothing under him");
+			}
+			m->riding = FALSE;
+			m->ride_log_at = 0;
+		}
 		if (m->object == NONE || !object_try_and_get(m->object))
 			continue;
-		if (m->moves && (m->position != before || !m->moved_ever) && (DEVICE_OPENING(m) > 0.0f || m->moved_ever))
+		if (m->moves && (m->position != before || !m->moved_ever || m->apply_once) && (DEVICE_OPENING(m) > 0.0f || m->moved_ever || m->apply_once))
 		{
 			real_point3d at;
 			real_vector3d forward, up;
@@ -601,14 +834,15 @@ static void devices_update(void)
 			object_set_position(m->object, &at, &forward, &up);
 			m->moved_ever = TRUE;
 		}
-		else if (m->type == 1 && m->path && (m->position != before || !m->moved_ever) && (m->position > 0.0f || m->moved_ever))
-			devices_platform_move(m, before);
+		else if (m->type == 1 && m->path && (m->position != before || !m->moved_ever || m->apply_once) && (m->position > 0.0f || m->moved_ever || m->apply_once))
+			devices_platform_move(m, m->apply_once ? m->position : before);
 		else if (m->type == 1 && !m->path && m->position != before && !m->logged)
 		{
 			m->logged = TRUE;
 			run_event("device", "%s (%s, platform) asked to move to %.2f: not moved here (its animation path is not read)",
 				m->name >= 0 && m->name < h3s.object_count ? h3s.objects[m->name].name : "a machine", m->tag, m->wanted);
 		}
+		m->apply_once = FALSE;
 	}
 	/* (named objects the scripts destroyed: their objects in the level deleted) */
 	for (i = 0; i < h3d.count; i++)
@@ -685,6 +919,11 @@ static struct
 	boolean axis_known;
 	real_point3d centre;
 	boolean in_bsp;
+	/* (h3-play round 2, Fable C9: part by part - each structure BSP's part switched to and its machines toured with it in;
+	a machine never found in any part is "not tested") */
+	long bsp, bsp_since;
+	unsigned char visited[H3D_MAXIMUM_MACHINES];
+	long not_tested;
 } h3dt;
 
 static boolean h3dt_with_level;
@@ -773,6 +1012,7 @@ static void devices_tour(void)
 		h3dt.on = 1;
 		h3dt.machine = -1;
 		h3dt.phase_clock = h3s.clock;
+		h3dt.bsp = h3_level_parts_on() ? -1 : 0;
 		platform_log("h3 devices: tour: %ld machines", h3d.count);
 	}
 	if (h3dt.on != 1 || unit == NONE || !object_try_and_get(unit) || h3s.clock - h3dt.phase_clock < 0)
@@ -788,18 +1028,44 @@ static void devices_tour(void)
 		an unnamed scripted door no script names stays shut in Halo 3 too) */
 		do
 			h3dt.machine++;
-		while (h3dt.machine < h3d.count && (h3d.machines[h3dt.machine].type > 1 ||
+		while (h3dt.machine < h3d.count && (h3d.machines[h3dt.machine].type > 1 || h3dt.visited[h3dt.machine] ||
 			(h3d.machines[h3dt.machine].name < 0 && h3d.machines[h3dt.machine].position_group < 0 &&
 			!(h3d.machines[h3dt.machine].radius > 0.0f && !(h3d.machines[h3dt.machine].machine_flags & 1))) ||
 			/* (in the structure BSP made now: one in a part not made stands in the void) */
 			h3d.machines[h3dt.machine].object == NONE || !h3d.machines[h3dt.machine].moves && h3d.machines[h3dt.machine].type == 0));
 		if (h3dt.machine >= h3d.count)
 		{
-			platform_log("h3 devices: tour: done - passable before %ld, after %ld, still blocked after %ld, not made here %ld", h3dt.passable_before,
-				h3dt.passable_after, h3dt.blocked_after, h3dt.not_made);
+			/* (the next part: switched to, its machines found - 3 s -, toured) */
+			if (h3_level_parts_on() && h3_level_part_scenario_index(h3dt.bsp + 1) != NONE)
+			{
+				h3dt.bsp++;
+				if (h3dt.bsp != h3_level_parts_installed() && !teleport_switch(h3dt.bsp))
+					platform_log("h3 devices: tour: structure BSP %ld's part could not be made", h3dt.bsp);
+				platform_log("h3 devices: tour: structure BSP %ld (in: %ld)", h3dt.bsp, h3_level_parts_installed());
+				h3d.bind_clock = h3s.clock - 60;
+				h3dt.machine = -1;
+				h3dt.phase_clock = h3s.clock + 90;
+				return;
+			}
+			{
+				long k;
+
+				for (k = 0; k < h3d.count; k++)
+					if (!h3dt.visited[k] && h3d.machines[k].type <= 1 && (h3d.machines[k].moves || h3d.machines[k].type == 1) &&
+						(h3d.machines[k].name >= 0 || h3d.machines[k].position_group >= 0 || (h3d.machines[k].radius > 0.0f && !(h3d.machines[k].machine_flags & 1))))
+					{
+						h3dt.not_tested++;
+						platform_log("h3 devices: tour: %s (%s) at %.1f %.1f %.1f: not tested (no object of it found in any part)", h3d.machines[k].name >= 0 &&
+							h3d.machines[k].name < h3s.object_count ? h3s.objects[h3d.machines[k].name].name : "(no name)", h3d.machines[k].tag,
+							h3d.machines[k].place[0], h3d.machines[k].place[1], h3d.machines[k].place[2]);
+					}
+			}
+			platform_log("h3 devices: tour: done - passable before %ld, after %ld, still blocked after %ld, not made here %ld, not tested %ld", h3dt.passable_before,
+				h3dt.passable_after, h3dt.blocked_after, h3dt.not_made, h3dt.not_tested);
 			h3dt.on = 2;
 			return;
 		}
+		h3dt.visited[h3dt.machine] = TRUE;
 		m = &h3d.machines[h3dt.machine];
 		{
 			float yaw = 0.0f;
@@ -814,14 +1080,22 @@ static void devices_tour(void)
 			/* (out of a vehicle first: a seated unit is not moved) */
 			if (object_get(unit)->object.parent_object_index != NONE)
 				unit_scripting_exit_vehicle(unit);
-			at.x = m->place[0] - 4.0f * forward.i, at.y = m->place[1] - 4.0f * forward.j, at.z = m->place[2] + 0.3f;
-			object_set_position(unit, &at, NULL, NULL);
-			yaw = atan2f(forward.j, forward.i);
 			{
+				real_point3d centre;
 				struct player_control *control = player_control_get(0);
+				float dz;
 
+				if (m->object != NONE && object_try_and_get(m->object))
+					centre = object_get(m->object)->object.bounding_sphere_center;
+				else
+					centre.x = m->place[0], centre.y = m->place[1], centre.z = m->place[2] + 1.0f;
+				/* (4 units before its centre, at its foot; the eye 0.6 over his feet looks at the centre) */
+				at.x = centre.x - 4.0f * forward.i, at.y = centre.y - 4.0f * forward.j, at.z = m->place[2] + 0.3f;
+				object_set_position(unit, &at, NULL, NULL);
+				yaw = atan2f(forward.j, forward.i);
+				dz = centre.z - (at.z + 0.6f);
 				control->desired_angles.yaw = yaw < 0.0f ? yaw + 2.0f * _pi : yaw;
-				control->desired_angles.pitch = 0.05f;
+				control->desired_angles.pitch = atan2f(dz, 4.0f);
 			}
 		}
 		h3dt.phase = 1;
@@ -918,7 +1192,7 @@ static void devices_take(long name, long object_index)
 	if (name >= 0 && name < H3S_MAXIMUM_DEVICES)
 	{
 		h3d.taken[name].definition = object->definition_index;
-		h3d.taken[name].segment = h3s.segments;
+		h3d.taken[name].segment = h3_level_parts_on() ? h3_level_parts_installed() : h3_level_made_bsp();
 		h3d.taken[name].position = object->object.position;
 		h3d.taken[name].forward = object->object.forward;
 		h3d.taken[name].up = object->object.up;
@@ -939,10 +1213,26 @@ static void devices_remake(void)
 
 		if (h3d.taken[i].definition == 0 || h3d.taken[i].definition == NONE || h3s.object_state[i] != H3S_OBJECT_CREATED)
 			continue;
-		if (h3d.taken[i].segment != h3s.segments)
-		{
-			h3d.taken[i].definition = NONE;
+		/* (h3-play round 2, Fable F11: kept across part switches - made when its part is in -, and not made twice: a part
+		made again makes its placed objects itself) */
+		if (h3d.taken[i].segment != (h3_level_parts_on() ? h3_level_parts_installed() : h3_level_made_bsp()))
 			continue;
+		{
+			struct object_iterator iterator;
+			struct object_datum *other;
+			boolean there = FALSE;
+
+			object_iterator_new(&iterator, _object_mask_all, 0);
+			while (!there && (other = object_iterator_next(&iterator)) != NULL)
+				there = other->definition_index == h3d.taken[i].definition &&
+					distance_squared3d(&other->object.position, &h3d.taken[i].position) < 0.05f * 0.05f;
+			if (there)
+			{
+				run_event("device", "%s created again by the scripts: its part made it again", h3s.objects[i].name);
+				h3d.taken[i].definition = NONE;
+				h3d.destroyed_done[i] = FALSE;
+				continue;
+			}
 		}
 		object_placement_data_new(&placement, h3d.taken[i].definition, NONE);
 		placement.position = h3d.taken[i].position;
@@ -1029,3 +1319,65 @@ static float devices_power(long name)
 			return h3d.machines[i].power;
 	return 1.0f;
 }
+
+/* (h3-play round 2, Fable F9/C11c) the machines' state, the objects taken out and the seats reserved, kept with a
+checkpoint (checkpoint_take) and put back with it (checkpoint_restore): before, a revert put the door objects back as saved
+while the machines kept their later positions, power and flags. On a restore each machine is found again (its object may be
+the saved game's or made again by the switch back) and set to its position once */
+static struct
+{
+	boolean kept;
+	struct { float position, wanted, power, move_time; unsigned long machine_flags; boolean moved_ever; long open_ticks; } machines[H3D_MAXIMUM_MACHINES];
+	struct { long definition, segment; real_point3d position; real_vector3d forward, up; } taken[H3S_MAXIMUM_DEVICES];
+	struct { long object; char seat[32]; } reserved[H3SV_MAXIMUM_RESERVED];
+	long reserved_count;
+} h3dc;
+
+static void devices_checkpoint(boolean restore)
+{
+	long i;
+
+	if (getenv("HALO_H3_CHECKPOINT_DEVICES") && !atoi(getenv("HALO_H3_CHECKPOINT_DEVICES")))
+		return;
+	if (!restore)
+	{
+		for (i = 0; i < h3d.count; i++)
+		{
+			struct h3d_machine const *m = &h3d.machines[i];
+
+			h3dc.machines[i].position = m->position, h3dc.machines[i].wanted = m->wanted, h3dc.machines[i].power = m->power;
+			h3dc.machines[i].move_time = m->move_time, h3dc.machines[i].machine_flags = m->machine_flags;
+			h3dc.machines[i].moved_ever = m->moved_ever, h3dc.machines[i].open_ticks = m->open_ticks;
+		}
+		memcpy(h3dc.taken, h3d.taken, sizeof(h3dc.taken));
+		memcpy(h3dc.reserved, h3sv_reserved, sizeof(h3dc.reserved));
+		h3dc.reserved_count = h3sv_reserved_count;
+		h3dc.kept = TRUE;
+		return;
+	}
+	if (!h3dc.kept)
+		return;
+	for (i = 0; i < h3d.count; i++)
+	{
+		struct h3d_machine *m = &h3d.machines[i];
+
+		m->position = h3dc.machines[i].position, m->wanted = h3dc.machines[i].wanted, m->power = h3dc.machines[i].power;
+		m->move_time = h3dc.machines[i].move_time, m->machine_flags = h3dc.machines[i].machine_flags;
+		m->moved_ever = h3dc.machines[i].moved_ever, m->open_ticks = h3dc.machines[i].open_ticks;
+		m->held = FALSE;
+		/* (the scripts' settings since are gone with them: none waiting to be taken) */
+		if (m->name >= 0 && m->name < H3S_MAXIMUM_DEVICES)
+			m->seen_serial = h3s.device_serial[m->name];
+		if (m->position_group >= 0 && m->position_group < H3S_MAXIMUM_DEVICE_GROUPS)
+			m->seen_group_serial = h3s.group_serial[m->position_group];
+		m->object = NONE;
+	}
+	memcpy(h3d.taken, h3dc.taken, sizeof(h3d.taken));
+	memcpy(h3sv_reserved, h3dc.reserved, sizeof(h3dc.reserved));
+	h3sv_reserved_count = h3dc.reserved_count;
+	memset(h3d.destroyed_done, 0, sizeof(h3d.destroyed_done));
+	/* (found again at once) */
+	h3d.bind_clock = h3s.clock - 60;
+	run_event("revert", "the machines (%ld), the objects taken out and the %ld seats reserved as they were", h3d.count, h3sv_reserved_count);
+}
+

@@ -46,10 +46,11 @@ enum
 	_play_goal_squad,
 	_play_goal_enemy,
 	_play_goal_giant,
+	_play_goal_point,       /* (h3-play round 2: HALO_H3_PLAY_ROUTE's next point) */
 	NUMBER_OF_PLAY_GOALS,
 };
 
-static char const *const play_goal_names[NUMBER_OF_PLAY_GOALS] = { "none", "trigger volume", "device", "vehicle", "squad", "enemy", "giant" };
+static char const *const play_goal_names[NUMBER_OF_PLAY_GOALS] = { "none", "trigger volume", "device", "vehicle", "squad", "enemy", "giant", "route point" };
 
 #define PLAY_BUTTON_FIRE 1
 #define PLAY_BUTTON_GRENADE 2
@@ -79,6 +80,14 @@ static struct
 	real_point3d headway_point;
 	long headway_clock;
 	long stuck_count, gave_up, jumps, fell, presses, grenades, nav_assists;
+	boolean fall_logged;
+	/* (h3-play round 2) deaths: each death of the player (any cause) and what came of it */
+	boolean was_dead;
+	long deaths;
+	/* (HALO_H3_PLAY_ROUTE="x y z; x y z; ..": a test - placed at the first point, walked through the others in turn) */
+	real_point3d route[16];
+	short route_count, route_index;
+	boolean route_placed, route_done;
 	float best_distance;
 	/* fight */
 	long enemy;
@@ -126,14 +135,28 @@ static void play_goal_set(short kind, long index, real_point3d const *at, char c
 		h3p.goal = *at;
 		return;
 	}
-	h3p.goal_kind = kind;
-	h3p.goal_index = index;
-	h3p.goal = *at;
-	h3p.goal_since = h3s.clock;
-	h3p.path_valid = FALSE;
-	h3p.path_clock = -100000;
-	h3p.best_distance = 1.0e9f;
-	h3p.headway_clock = h3s.clock;
+	/* (h3-play round 2, HALO_H3_PLAY_GOAL_HEADWAY=1: a goal within 5 units of the last keeps its headway clock - two waits
+	whose volumes lie side by side (050's tv_wh_13a and tv_cortana_01) took turns every 3 s and he was never found stuck in
+	800 s. Off by default: round 1's harness, for runs like for like) */
+	{
+		static int keep = -1;
+		boolean near;
+
+		if (keep < 0)
+			keep = getenv("HALO_H3_PLAY_GOAL_HEADWAY") && atoi(getenv("HALO_H3_PLAY_GOAL_HEADWAY"));
+		near = keep && h3p.goal_kind != _play_goal_none && sqrtf(distance_squared3d(at, &h3p.goal)) < 5.0f;
+		h3p.goal_kind = kind;
+		h3p.goal_index = index;
+		h3p.goal = *at;
+		h3p.goal_since = h3s.clock;
+		h3p.path_valid = FALSE;
+		h3p.path_clock = -100000;
+		if (!near)
+		{
+			h3p.best_distance = 1.0e9f;
+			h3p.headway_clock = h3s.clock;
+		}
+	}
 	h3p.vehicle_told = FALSE;
 	h3p.at_goal_since = NONE;
 	snprintf(h3p.goal_why, sizeof(h3p.goal_why), "%s", why);
@@ -457,10 +480,82 @@ static boolean play_thread_waits(struct h3s_script const *t, long at_least)
 }
 
 /* the goal chosen: what the scripts wait for, nearest first */
+static boolean teleport_switch(long bsp);
+
+/* (h3-play round 2, a test: HALO_H3_PLAY_ROUTE="x y z; x y z; ..") the player placed at the first point 2 s in (its BSP
+switched to as a script's teleport is), then walked through the others; "route: done" at the last. A seam, a door or a
+lift walked as a person would, without the mission's own way there */
+static boolean play_route(long unit, real_point3d const *here)
+{
+	char const *setting = getenv("HALO_H3_PLAY_ROUTE");
+
+	if (!setting || !setting[0] || h3p.route_done)
+		return FALSE;
+	if (!h3p.route_count)
+	{
+		char const *at = setting;
+
+		while (*at && h3p.route_count < 16)
+		{
+			real_point3d *p = &h3p.route[h3p.route_count];
+
+			if (sscanf(at, " %f %f %f", &p->x, &p->y, &p->z) != 3)
+				break;
+			h3p.route_count++;
+			at = strchr(at, ';');
+			if (!at)
+				break;
+			at++;
+		}
+		run_event("route", "%d points", (int)h3p.route_count);
+		if (!h3p.route_count)
+		{
+			h3p.route_done = TRUE;
+			return FALSE;
+		}
+	}
+	if (!h3p.route_placed)
+	{
+		float p[3];
+		long bsp;
+
+		if (h3s.clock < 60)
+			return TRUE;
+		p[0] = h3p.route[0].x, p[1] = h3p.route[0].y, p[2] = h3p.route[0].z + 0.3f;
+		bsp = h3_level_point_bsp(p, 0xFFFFFFFFUL);
+		if (bsp != NONE && h3_level_parts_on() && bsp != h3_level_parts_installed())
+			teleport_switch(bsp);
+		object_set_position(unit, &h3p.route[0], NULL, NULL);
+		h3p.route_placed = TRUE;
+		h3p.route_index = 1;
+		run_event("route", "the player placed at %.1f %.1f %.1f (structure BSP %ld)", h3p.route[0].x, h3p.route[0].y, h3p.route[0].z,
+			h3_level_parts_on() ? h3_level_parts_installed() : h3_level_made_bsp());
+		return TRUE;
+	}
+	if (h3p.route_index < h3p.route_count && play_distance2d(here, &h3p.route[h3p.route_index]) < 1.2f &&
+		fabsf(here->z - h3p.route[h3p.route_index].z) < 2.5f)
+	{
+		run_event("route", "point %d reached at %.1f %.1f %.1f", (int)h3p.route_index, here->x, here->y, here->z);
+		h3p.route_index++;
+	}
+	if (h3p.route_index >= h3p.route_count)
+	{
+		h3p.route_done = TRUE;
+		h3p.goal_kind = _play_goal_none;
+		run_event("route", "done");
+		return FALSE;
+	}
+	play_goal_set(_play_goal_point, h3p.route_index, &h3p.route[h3p.route_index], "the test route");
+	return TRUE;
+}
+
 static void play_choose(long unit, real_point3d const *here)
 {
 	long i;
 	char why[96];
+
+	if (play_route(unit, here))
+		return;
 
 	/* (a vehicle a script waits on him in, 5 s on: the nearest made he can drive) */
 	if (object_get(unit)->object.parent_object_index == NONE)
@@ -620,10 +715,92 @@ static void play_give_up(char const *why)
 		h3p.enemy_given_up[h3p.enemy_given_up_next++ % 32] = h3p.goal_index;
 	else if (h3p.goal_kind == _play_goal_vehicle)
 		h3p.vehicle_given_up[h3p.vehicle_given_up_next++ % 16] = h3p.goal_index;
+	else if (h3p.goal_kind == _play_goal_point)
+	{
+		h3p.route_done = TRUE;
+		run_event("route", "failed: point %d not reached (%s)", (int)h3p.route_index, why);
+	}
 	h3p.gave_up++;
 	run_event("stuck", "gave up the %s goal (%s)", play_goal_names[h3p.goal_kind], why);
 	h3p.goal_kind = _play_goal_none;
 	h3p.path_valid = FALSE;
+}
+
+/* (h3-play round 2, Fable C10) a forced wait's detail: for a kill or task count, the living actors of those squads - where,
+how far from the player, whether a path from him to them is found -; for a zone set wait, the zone sets' trigger volumes the
+player has entered and those he has not */
+static void play_forced_detail(unsigned long datum, real_point3d const *here)
+{
+	unsigned long values[8];
+	long count = wait_ai(datum, values, 8, 0, 0), listed = 0, alive = 0, q, v;
+
+	if (count > 0)
+	{
+		struct data_iterator iterator;
+		struct actor_datum *actor;
+
+		data_iterator_new(&iterator, actor_data);
+		while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			short encounter = (short)DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index);
+			struct object_datum *body = actor->meta.unit_index != NONE ? object_try_and_get(actor->meta.unit_index) : NULL;
+			boolean named = FALSE;
+			long which = NONE;
+
+			for (q = 0; q < h3s.squad_count && !named; q++)
+				if (h3s.squads[q].encounter == encounter && h3s.squads[q].placed)
+					for (v = 0; v < count && !named; v++)
+						if ((named = ai_value_names(values[v], q)) != FALSE)
+							which = q;
+			if (!named || !body || TEST_FLAG(body->object.damage_flags, _object_dead_bit))
+				continue;
+			alive++;
+			if (listed < 8)
+			{
+				real_point3d from, to;
+				long from_surface = play_ground(here, &from), to_surface = play_ground(&body->object.position, &to);
+				boolean path = FALSE;
+
+				if (from_surface != NONE && to_surface != NONE)
+				{
+					static struct path_state state;
+					struct path_input input;
+					long unit = player_get(local_player_get_player_index(0))->unit_index;
+
+					path_input_new(&input, 0.3f, FALSE, unit);
+					path_input_set_start(&input, &from, from_surface);
+					path_state_new(&input, &state, NULL);
+					path_state_destination(&state, &to, to_surface, 1000.0f);
+					path = from_surface == to_surface || path_state_find(&state);
+				}
+				run_event("forced", "  %s %s at %.1f %.1f %.1f, %.1f units from the player, %s, path %s", which != NONE ? h3s.squads[which].name : "?",
+					tag_get_name(body->definition_index), body->object.position.x, body->object.position.y, body->object.position.z,
+					sqrtf(distance_squared3d(&body->object.position, here)), body->object.location.cluster_index != NONE ? "in the made BSP" :
+					"outside the made BSP", path ? "found" : from_surface == NONE || to_surface == NONE ? "not searched (no ground)" : "none");
+				listed++;
+			}
+		}
+		run_event("forced", "  %ld living actors of its squads", alive);
+	}
+	if (wait_mentions_function(datum, _h3s_current_zone_set, 0))
+	{
+		char in[400], out[400];
+		size_t a = 0, b = 0;
+		long k;
+
+		in[0] = out[0] = 0;
+		for (k = 0; k < h3s.zone_set_volume_count; k++)
+		{
+			long volume = h3s.zone_set_volumes[k].volume;
+			char const *name = volume >= 0 && volume < h3s.volume_count ? h3s.volumes[volume].name : "?";
+
+			if (h3s.zone_set_volumes[k].ever && a < sizeof(in) - 64)
+				a += (size_t)snprintf(in + a, sizeof(in) - a, " %s(->%d)", name, (int)h3s.zone_set_volumes[k].zone_set);
+			else if (!h3s.zone_set_volumes[k].ever && b < sizeof(out) - 64)
+				b += (size_t)snprintf(out + b, sizeof(out) - b, " %s(->%d)", name, (int)h3s.zone_set_volumes[k].zone_set);
+		}
+		run_event("forced", "  zone set now %ld; its trigger volumes entered:%s; not entered:%s", h3s.zone_set, in, out);
+	}
 }
 
 /* nothing in the scripts moved for a while: each waiting encounter thread */
@@ -815,6 +992,20 @@ static void play_update(long unit)
 	object_get_origin(unit, &here);
 	eye = here;
 	eye.z += 0.6f;
+	/* (h3-play round 2: each death of the player counted - what follows says whether it went back to a checkpoint or began
+	the mission again) */
+	{
+		boolean dead = TEST_FLAG(object->object.damage_flags, _object_dead_bit);
+
+		if (dead && !h3p.was_dead)
+		{
+			h3p.deaths++;
+			run_event("death", "#%ld: the player died at %.1f %.1f %.1f (structure BSP %ld; the last checkpoint: game tick %ld in BSP %ld)", h3p.deaths,
+				here.x, here.y, here.z, h3_level_parts_on() ? h3_level_parts_installed() : h3_level_made_bsp(), h3s.checkpoint.taken ? h3s.checkpoint.tick : -1L,
+				h3s.checkpoint.taken ? h3s.checkpoint.bsp : -1L);
+		}
+		h3p.was_dead = dead;
+	}
 	if (h3s.clock < h3p.stall_since)
 		h3p.stall_since = h3s.clock;
 
@@ -861,6 +1052,7 @@ static void play_update(long unit)
 			run_event("forced", "(stall #%ld) %s, waiting since %.0f s (%s%s): %s; the player at %.1f %.1f %.1f", h3p.stalls, t->name,
 				(double)t->waiting_since / 30.0, known ? "false" : "not known here: ", known ? "" : what ? what : "a value", text, here.x, here.y,
 				here.z);
+			play_forced_detail((unsigned long)h3s.steps[t->pc].a, &here);
 			h3p.forced_unknown += !known;
 			h3r.forced_unknown += !known;
 			t->waiting_since = NONE;
@@ -877,8 +1069,20 @@ static void play_update(long unit)
 		real_point3d ground;
 
 		if (!seated && play_ground(&here, &ground) != NONE && here.z - ground.z < 1.0f)
-			h3p.ground = ground, h3p.ground_valid = TRUE;
-		if (h3p.ground_valid && here.z < h3p.ground.z - 40.0f && !TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+			h3p.ground = ground, h3p.ground_valid = TRUE, h3p.fall_logged = FALSE;
+		/* (HALO_H3_PLAY_FALL_KILL=0: the harness does not kill him - the game's own rule must: campaign_kills_update) */
+		if (h3p.ground_valid && here.z < h3p.ground.z - 40.0f && !TEST_FLAG(object->object.damage_flags, _object_dead_bit) &&
+			getenv("HALO_H3_PLAY_FALL_KILL") && !atoi(getenv("HALO_H3_PLAY_FALL_KILL")))
+		{
+			if (!h3p.fall_logged)
+			{
+				h3p.fall_logged = TRUE;
+				h3p.fell++;
+				run_event("fell", "the player fell to %.1f %.1f %.1f from the ground at %.1f %.1f %.1f (goal %s %s): the harness leaves him to the game",
+					here.x, here.y, here.z, h3p.ground.x, h3p.ground.y, h3p.ground.z, play_goal_names[h3p.goal_kind], h3p.goal_why);
+			}
+		}
+		else if (h3p.ground_valid && here.z < h3p.ground.z - 40.0f && !TEST_FLAG(object->object.damage_flags, _object_dead_bit))
 		{
 			h3p.fell++;
 			run_event("fell", "the player fell to %.1f %.1f %.1f from the ground at %.1f %.1f %.1f (goal %s %s): killed, back to the checkpoint",
