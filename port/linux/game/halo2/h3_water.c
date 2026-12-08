@@ -1954,6 +1954,34 @@ void h3_water_update(
 		}
 		}
 	}
+	/* (a test's, for views matched with a 360 capture: HALO_H3_VIEW="tick:x:y:z:yaw:pitch[:fov]" - from that
+	tick on, the camera held at x y z (the eye, as Xenia's camera block holds it) facing yaw/pitch degrees, the
+	view fov degrees across as this engine counts it (default 55.4: Halo 3's 70 across 16:9); the HUD and the
+	first-person weapon go with the scripted camera) */
+	{
+		char const *view = getenv("HALO_H3_VIEW");
+		long tick;
+		float x, y, z, yaw, pitch, fov = 55.4f;
+
+		if (view && halo3_mode_active() && sscanf(view, "%ld:%f:%f:%f:%f:%f:%f", &tick, &x, &y, &z, &yaw, &pitch, &fov) >= 6 &&
+			game_time_get() >= tick)
+		{
+			void director_script_camera(boolean scripted);
+			void scripted_camera_set_camera_point_absolute(real_point3d const *position, real_vector3d const *forward,
+				real_vector3d const *up, real field_of_view, word transition_time);
+			real_point3d at;
+			real_vector3d forward, up;
+			float a = yaw * 0.01745329f, p = pitch * 0.01745329f;
+
+			at.x = x, at.y = y, at.z = z;
+			forward.i = cosf(a) * cosf(p), forward.j = sinf(a) * cosf(p), forward.k = sinf(p);
+			up.i = -cosf(a) * sinf(p), up.j = -sinf(a) * sinf(p), up.k = cosf(p);
+			if (game_time_get() == tick)
+				platform_log("h3 view: camera at %.3f %.3f %.3f yaw %.2f pitch %.2f fov %.1f", x, y, z, yaw, pitch, fov);
+			director_script_camera(TRUE);
+			scripted_camera_set_camera_point_absolute(&at, &forward, &up, fov * 0.01745329f, 0);
+		}
+	}
 	/* (a test's: HALO_H3_WATER_ITEM="tick:x:y:z[:name];..." - at that tick
 	the loose weapon or equipment nearest there whose tag's name has name
 	put there, at rest no more: a dropped weapon) */

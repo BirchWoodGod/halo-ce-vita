@@ -5244,6 +5244,35 @@ static void track_update(unsigned long now, boolean restart)
 	real_point3d position;
 	real_vector3d forward, up;
 
+	/* (round 18, a test: HALO_H3_MENU_TRACK_DUMP=1 - every track's camera, every fifth frame, logged once as the
+	tracks place it: for matching the tracks against Xenia's camera) */
+	{
+		static boolean dumped;
+
+		if (!dumped && getenv("HALO_H3_MENU_TRACK_DUMP"))
+		{
+			short k;
+
+			dumped = TRUE;
+			for (k = 0; k < H3M_TRACKS; k++)
+			{
+				struct h3m_track const *d = &h3m_path.tracks[k];
+				long f;
+
+				for (f = 0; d->places && f < d->frames; f += 5)
+				{
+					float a[4] = { 0.0f, 0.0f, sinf(0.5f * h3m_path.anchor_yaw), cosf(0.5f * h3m_path.anchor_yaw) }, at[3], qq[4], fw[3];
+					static float const x_axis[3] = { 1.0f, 0.0f, 0.0f };
+
+					quaternion_turn(a, d->places[f], at);
+					quaternion_product(a, d->places[f] + 3, qq);
+					quaternion_turn(qq, x_axis, fw);
+					platform_log("h3 menu: track dump %d %ld %.2f %.2f %.2f %.2f %.2f", (int)k + 1, f, h3m_path.anchor.x + at[0],
+						h3m_path.anchor.y + at[1], h3m_path.anchor.z + at[2], atan2f(fw[1], fw[0]) * 57.29578f, asinf(fw[2] > 1.0f ? 1.0f : fw[2] < -1.0f ? -1.0f : fw[2]) * 57.29578f);
+				}
+			}
+		}
+	}
 	if (restart)
 		track = NONE;
 	if (track != NONE)
