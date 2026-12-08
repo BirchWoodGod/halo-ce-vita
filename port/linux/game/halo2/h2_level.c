@@ -3645,8 +3645,8 @@ H2_ALIGN static unsigned char *xbox_image_bgra(struct build *build, long tag, un
 		!h2_cache_tag_get(build->cache, tag, &t) ||
 		!h2_cache_block(build->cache, t.address + 0x44, IMAGE_SIZE(build), &count, &images) || count < 1 ||
 		!h2_map_source_bitmap_image(build->cache, t.address, image_of(build, count), &source) || source.type != 0 ||
-		!(source.format == 11 || source.format == 15 || source.format == 16 || source.format == 17 || source.format == 8 ||
-			source.format == 9 || source.format == 0 || source.format == 3) ||
+		!(source.format == 11 || source.format == 17 || source.format == 8 || source.format == 9 || source.format == 0 ||
+			source.format == 3) ||
 		(bgra = h2_map_source_bitmap_bgra(build->cache, &source)) == NULL)
 	{
 		return NULL;
