@@ -78,7 +78,7 @@ static struct
 	/* headway */
 	real_point3d headway_point;
 	long headway_clock;
-	long stuck_count, gave_up, jumps, fell, presses, grenades;
+	long stuck_count, gave_up, jumps, fell, presses, grenades, nav_assists;
 	float best_distance;
 	/* fight */
 	long enemy;
@@ -1088,7 +1088,23 @@ static void play_update(long unit)
 				run_event("stuck", "no headway toward the %s goal at %.1f %.1f %.1f for 25 s (%s); he is at %.1f %.1f %.1f, %.1f units away, path %s "
 					"(%d steps); ahead: %s", play_goal_names[h3p.goal_kind], h3p.goal.x, h3p.goal.y, h3p.goal.z, h3p.goal_why, here.x, here.y, here.z,
 					distance, h3p.path_valid ? "found" : "none (straight at it)", h3p.path_valid ? (int)h3p.path.step_count : 0, ahead);
-				play_give_up("nav limit");
+				/* (HALO_H3_PLAY_NAV_ASSIST=1: a trigger volume he cannot walk to - the harness's own navigation limit, or
+				something in the way the stuck line names - he is put in it, counted, so the run sees what comes after;
+				0 (the default): given up) */
+				if (h3p.goal_kind == _play_goal_volume && getenv("HALO_H3_PLAY_NAV_ASSIST") && atoi(getenv("HALO_H3_PLAY_NAV_ASSIST")))
+				{
+					long volume = h3p.goal_index;
+
+					h3p.nav_assists++;
+					run_event("assist", "nav #%ld: the player put in %s (no headway for 25 s; ahead: %s)", h3p.nav_assists, h3s.volumes[volume].name, ahead);
+					if (object_get(unit)->object.parent_object_index != NONE)
+						unit_scripting_exit_vehicle(unit);
+					run_move(unit, volume, "the play harness's navigation assist");
+					h3p.goal_kind = _play_goal_none;
+					h3p.path_valid = FALSE;
+				}
+				else
+					play_give_up("nav limit");
 			}
 		}
 	}
@@ -1100,6 +1116,7 @@ static void play_summary_line(void)
 {
 	if (!h3p.on)
 		return;
+	run_event("summary", "play: nav assists %ld", h3p.nav_assists);
 	run_event("summary", "play: stalls %ld, forced waits %ld (%ld of them on what is not known here), stuck %ld, goals given up %ld, "
 		"falls %ld, jumps %ld, action presses %ld, grenades %ld, path searches %ld (%ld found none, %ld walked unsmoothed)", h3p.stalls, h3p.forced,
 		h3p.forced_unknown, h3p.stuck_count, h3p.gave_up, h3p.fell, h3p.jumps, h3p.presses, h3p.grenades, h3p.path_searches,

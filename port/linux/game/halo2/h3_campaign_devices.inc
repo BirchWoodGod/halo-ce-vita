@@ -766,7 +766,9 @@ static void devices_tour(void)
 			h3dt.machine++;
 		while (h3dt.machine < h3d.count && (h3d.machines[h3dt.machine].type > 1 ||
 			(h3d.machines[h3dt.machine].name < 0 && h3d.machines[h3dt.machine].position_group < 0 &&
-			!(h3d.machines[h3dt.machine].radius > 0.0f && !(h3d.machines[h3dt.machine].machine_flags & 1)))));
+			!(h3d.machines[h3dt.machine].radius > 0.0f && !(h3d.machines[h3dt.machine].machine_flags & 1))) ||
+			/* (in the structure BSP made now: one in a part not made stands in the void) */
+			h3d.machines[h3dt.machine].object == NONE || !h3d.machines[h3dt.machine].moves && h3d.machines[h3dt.machine].type == 0));
 		if (h3dt.machine >= h3d.count)
 		{
 			platform_log("h3 devices: tour: done - passable before %ld, after %ld, still blocked after %ld, not made here %ld", h3dt.passable_before,
