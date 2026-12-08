@@ -394,6 +394,10 @@ struct shader
 	float illum_scale;          /* over the base map's */
 	float illum_colours[2][3];  /* the map's red's, green's */
 	float terrain_bump_scales[4][2];
+	/* (round 17) a static environment map (environment mapping per_pixel) drawn as this engine's reflection: its cube
+	(build->bitmaps' + 1, 0 none) and Halo 3's specular_coefficient x environment_map_specular_contribution, env_tint */
+	long env_cube_plus_one;
+	float env_reflection[4];
 };
 
 struct bitmap
@@ -4255,6 +4259,25 @@ H3_ALIGN static float material_area_share(struct build *build, unsigned long pos
 	return share < 0.0f ? 0.0f : share > 1.0f ? 1.0f : share;
 }
 
+/* (round 17) the last material_env_share's static cube drawn as a reflection: its tag (NONE none), brightness and tint */
+static long material_env_reflection_tag = NONE;
+static float material_env_reflection[4];
+
+/* (round 17) Halo 3's environment mapping per_pixel: a STATIC cube (Epitaph's Forerunner panels:
+levels\multi\snowbound\bitmaps\cube_icecave_a_cubemap) mirrored by the material - Halo 3 adds the cube's colour
+toward the reflected view times specular_coefficient x environment_map_specular_contribution x env_tint, whatever
+light falls on it, by the specular mask. Round 11 folded it into the base map as a share of the light on the surface
+(material_env_share), as for the dynamic maps; now it is this engine's own reflection pass (shader_environment's
+reflection: a flat or bumped cube map, its perpendicular/parallel brightness, the cube the level's made cube of the
+360's). Measured (round 17): Epitaph's spawn 0.2 stop darker than with the share (meter -5.95 against -5.73 at the
+same pinned 2 stops) - the cube is dark (its sides' mean 0.08) and the pass masks it by the base's alpha -, the chrome
+trims and rails mirror their cube. OFF by default (the interiors are the open problem); HALO_H3_ENV_REFLECTION=1 on
+(n: its brightness scaled), HALO_H3_ENV_REFLECTION_BUMPED=0 a flat cube map where the material has a bump map */
+H3_ALIGN static boolean material_env_reflection_wanted(struct build *build, int env, int model)
+{
+	return env == 1 && (model == 1 || model == 2) && !build->menu_level && env_float("HALO_H3_ENV_REFLECTION", 0.0f) > 0.0f;
+}
+
 H3_ALIGN static float material_env_share(struct build *build, unsigned long postprocess, long template_tag)
 {
 	float scale = env_float("HALO_H3_ENV_AS_LIGHT", 1.0f), coefficient[4], contribution[4], tint[4] = { 1.0f, 1.0f, 1.0f, 1.0f }, share;
@@ -4275,6 +4298,21 @@ H3_ALIGN static float material_env_share(struct build *build, unsigned long post
 	shader_constant(build, postprocess, template_tag, "env_tint_color", tint);
 	share = scale * coefficient[0] * contribution[0] * (tint[0] + tint[1] + tint[2]) / 3.0f;
 	share = share < 0.0f ? 0.0f : share > 1.0f ? 1.0f : share;
+	material_env_reflection_tag = NONE;
+	if (material_env_reflection_wanted(build, env, model))
+	{
+		float cube_scale[2];
+		long cube_tag = shader_texture(build, postprocess, template_tag, "environment_map", cube_scale);
+		unsigned char image[0x30];
+
+		if (cube_tag != NONE && bitmap_image_header(build, cube_tag, image) && water_cube_readable(image))
+		{
+			material_env_reflection_tag = cube_tag;
+			material_env_reflection[0] = coefficient[0] * contribution[0] * env_float("HALO_H3_ENV_REFLECTION", 0.0f);
+			memcpy(material_env_reflection + 1, tint, 3 * sizeof(float));
+			share = 0.0f;
+		}
+	}
 	share = share + area_share > 1.0f ? 1.0f : share + area_share;
 	/* (round 12: the Ark's dome's environment map is not the surroundings' light at the surface but its own sky
 	cube (ark_cheap_sky_cubemap, a per-pixel static map): what it gives back is the cube's light toward the
@@ -5906,6 +5944,25 @@ flash_done:
 				light[0], light[1], light[2], exposure);
 		}
 		bitmap_tint_set(tint, material_env_share(build, postprocess, template_tag));
+		if (material_env_reflection_tag != NONE)
+		{
+			char cube_path[160];
+			long cube;
+
+			snprintf(cube_path, sizeof(cube_path), "h3\\bitmaps\\%s reflection cube", tag_short_name(h3_cache_tag_name(build->cache, material_env_reflection_tag)));
+			cube = bitmap_generated(build, cube_path, 4);
+			if (cube != NONE)
+			{
+				build->bitmaps[cube].h3_tag = material_env_reflection_tag;
+				build->shaders[build->shader_count].env_cube_plus_one = cube + 1;
+				memcpy(build->shaders[build->shader_count].env_reflection, material_env_reflection, sizeof(material_env_reflection));
+				if (getenv("HALO_H3_SPECULAR_LOG"))
+					platform_log("h3 level: %s: its static cube %s as a reflection, brightness %.3f, tint %.2f %.2f %.2f", name,
+						h3_cache_tag_name(build->cache, material_env_reflection_tag), material_env_reflection[0], material_env_reflection[1],
+						material_env_reflection[2], material_env_reflection[3]);
+			}
+			material_env_reflection_tag = NONE;
+		}
 		/* (round 12, the white visor: a main menu character's material that the per-pixel pass will light
 		(h3_menu_characters.c) mirrors its environment there - the level's cube map. Folding the environment's share
 		into its base map as light as well (material_env_share: made for this engine's environment shader, which draws
@@ -6915,7 +6972,15 @@ ravi_order_2_with_dominant_light (the kit's spherical_harmonics.fx, read
 for its rule) - the order-2 spherical harmonics less the dominant light,
 the dominant light's cosine lobe. sh[c][k]: coefficient c (0 the
 constant, 1 2 3 the linear y z x as Halo 3 orders them), channel k;
-intensity the dominant light's; its direction the linear terms' luminance */
+intensity the dominant light's; its direction the linear terms' luminance.
+(round 17, checked) The dominant light's factor 0.281 is Halo 3's own: the owner's 360 maps' compiled lightmap
+pixel shaders carry it in their literal pools beside exactly this rule's other numbers - 0.282095 (Y00),
+-0.488602 (Y1), 0.886227 and -1.023328 (the irradiance's c4 and -2 c2), 0.31831 (1/pi) and the luminance weights
+0.212656 0.715158 0.072186 (the dominant direction) -, and the rule keeps the SH's energy: on 7 maps the median
+texel light with the split is within 6% of the order-2 SH's alone (HALO_H3_DOMINANT_STATS=1). The stored intensity
+is 0.6..0.9 of the least-squares fit of a directional light to the texel's SH, pi (Y00 L00 + Y1 |L1|) (the SIGGRAPH
+2008 "Lighting and Material of Halo 3" fit, order 2): the SH holds the dominant light and its range decodes right.
+Round 15's "x 3.5 lights the interiors" (~1/0.281) would add 2.5 x the dominant light's energy: not Halo 3's */
 H3_ALIGN static void ravi_light(float const sh[4][3], float const intensity[3], float const *normal, float light[3])
 {
 	float d[3], n[3], length, cosine;
@@ -6963,6 +7028,67 @@ H3_ALIGN static void ravi_light(float const sh[4][3], float const intensity[3], 
 
 		light[k] = (0.886227f * constant - 2.0f * 0.511664f * linear) / 3.1415926535f + cosine * intensity[k] * 0.281f;
 	}
+}
+
+/* (HALO_H3_DOMINANT_STATS=1, a test: how the lightmap's dominant intensity stands to its SH - the
+least-squares fit of a directional light to order-2 SH is c = pi (Y00 L00 + Y1 |L1|) -, the share of
+each texel's light the dominant term is, and the light with no dominant split at all, by luminance) */
+enum { DOMINANT_STATS_MOST = 1 << 20 };
+static float *dominant_stats[5];
+static long dominant_stats_count;
+
+H3_ALIGN static void dominant_stats_add(float const sh[4][3], float const intensity[3], float const *normal, float const light[3])
+{
+	static float const zero[3] = { 0.0f, 0.0f, 0.0f };
+	float l00, lx, ly, lz, l1, i_lum, fit, total, plain[3];
+	int k;
+
+	if (!dominant_stats[0])
+	{
+		for (k = 0; k < 5; k++)
+			dominant_stats[k] = malloc(DOMINANT_STATS_MOST * sizeof(float));
+		if (!dominant_stats[4])
+			return;
+	}
+	if (dominant_stats_count >= DOMINANT_STATS_MOST)
+		return;
+	l00 = 0.212656f * sh[0][0] + 0.715158f * sh[0][1] + 0.0721856f * sh[0][2];
+	lx = 0.212656f * sh[3][0] + 0.715158f * sh[3][1] + 0.0721856f * sh[3][2];
+	ly = 0.212656f * sh[1][0] + 0.715158f * sh[1][1] + 0.0721856f * sh[1][2];
+	lz = 0.212656f * sh[2][0] + 0.715158f * sh[2][1] + 0.0721856f * sh[2][2];
+	l1 = sqrtf(lx * lx + ly * ly + lz * lz);
+	i_lum = 0.212656f * intensity[0] + 0.715158f * intensity[1] + 0.0721856f * intensity[2];
+	fit = 3.1415926535f * (0.2820948f * l00 + 0.4886025f * l1);
+	total = 0.2126f * light[0] + 0.7152f * light[1] + 0.0722f * light[2];
+	ravi_light(sh, zero, normal, plain);
+	if (fit <= 1e-4f || total <= 1e-5f)
+		return;
+	dominant_stats[0][dominant_stats_count] = i_lum / fit;
+	dominant_stats[1][dominant_stats_count] = l00 > 1e-5f ? 0.2820948f * i_lum / l00 : 0.0f;
+	dominant_stats[2][dominant_stats_count] = total;
+	dominant_stats[3][dominant_stats_count] = 0.2126f * plain[0] + 0.7152f * plain[1] + 0.0722f * plain[2];
+	dominant_stats[4][dominant_stats_count] = l1 / (l00 > 1e-5f ? l00 : 1e-5f);
+	dominant_stats_count++;
+}
+
+H3_ALIGN static void dominant_stats_log(void)
+{
+	static char const *const names[5] = { "I / fit", "Y00 I / L00", "light", "light without the split", "|L1| / L00" };
+	long n = dominant_stats_count;
+	int k;
+
+	for (k = 0; k < 5 && n > 0 && dominant_stats[k]; k++)
+	{
+		qsort(dominant_stats[k], (size_t)n, sizeof(float), float_compare);
+		platform_log("h3 level: dominant stats: %s: p10 %.3f p25 %.3f median %.3f p75 %.3f p90 %.3f (%ld texels)", names[k], dominant_stats[k][n / 10],
+			dominant_stats[k][n / 4], dominant_stats[k][n / 2], dominant_stats[k][3 * n / 4], dominant_stats[k][9 * n / 10], n);
+	}
+	for (k = 0; k < 5; k++)
+	{
+		free(dominant_stats[k]);
+		dominant_stats[k] = NULL;
+	}
+	dominant_stats_count = 0;
 }
 
 /* a vertex's light from its per-vertex lighting (15 floats: intensity,
@@ -7273,6 +7399,18 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 						build->lightprobe_ranges[c], sh[c]);
 				}
 				luvw_decode(build->intensity_slices + at, build->intensity_slices + slice + at, build->lightprobe_ranges[4], intensity);
+				if (round == 0 && getenv("HALO_H3_DOMINANT_STATS") && (bx % 37) == 5 && (by % 41) == 7)
+				{
+					unsigned char a0[16], a1[16];
+					float c0[16][3], c1[16][3];
+
+					bc4_decode(build->lightprobe_slices + at, a0);
+					bc4_decode(build->lightprobe_slices + slice + at, a1);
+					dxt_colors(build->lightprobe_slices + at + 8, c0);
+					dxt_colors(build->lightprobe_slices + slice + at + 8, c1);
+					platform_log("h3 level: luvw raw %ld %ld: a0 %d %d %d %d a1 %d %d %d %d c0 %.3f %.3f %.3f c1 %.3f %.3f %.3f", bx, by, a0[0], a0[5], a0[10], a0[15],
+						a1[0], a1[5], a1[10], a1[15], c0[0][0], c0[0][1], c0[0][2], c1[0][0], c1[0][1], c1[0][2]);
+				}
 				for (t = 0; t < 16; t++)
 				{
 					long x = bx * 4 + (t & 3), y = by * 4 + (t >> 2);
@@ -7336,6 +7474,8 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 						for (k = 0; k < 3; k++)
 							build->fake_light_down[k] += faced[k];
 					}
+					if (round == 0 && normal && (normal[0] != 0.0f || normal[1] != 0.0f || normal[2] != 0.0f) && getenv("HALO_H3_DOMINANT_STATS"))
+						dominant_stats_add(texel_sh, intensity[t], lit_normal, light);
 					/* (the median of the texels of a surface: the exposure's) */
 					if (light_stats && normal && (normal[0] != 0.0f || normal[1] != 0.0f || normal[2] != 0.0f))
 						light_stats[stats_count++] = 0.2126f * light[0] + 0.7152f * light[1] + 0.0722f * light[2];
@@ -7345,6 +7485,8 @@ H3_ALIGN static void lightprobe_bake(struct build *build)
 				}
 			}
 		}
+		if (round == 0 && getenv("HALO_H3_DOMINANT_STATS"))
+			dominant_stats_log();
 		if (round == 0 && build->fake_light_count)
 			platform_log("h3 level: lighting: the fake lightmap's light %.3f %.3f %.3f (%ld texels)",
 				build->fake_light_sum[0] / build->fake_light_count, build->fake_light_sum[1] / build->fake_light_count,
@@ -20313,6 +20455,13 @@ H3_ALIGN static boolean level_gather(struct build *build)
 	}
 	for (i = 0; i < 5; i++)
 		build->lightprobe_ranges[i] = h3_cache_readf(cache, build->lbsp + 8 + 24 * i);
+	if (getenv("HALO_H3_DOMINANT_STATS"))
+	{
+		for (i = 0; i < 6; i++)
+			platform_log("h3 level: lbsp +%02lx: %.5g %.5g %.5g %.5g %.5g %.5g", (unsigned long)(24 * i), h3_cache_readf(cache, build->lbsp + 24 * i),
+				h3_cache_readf(cache, build->lbsp + 24 * i + 4), h3_cache_readf(cache, build->lbsp + 24 * i + 8), h3_cache_readf(cache, build->lbsp + 24 * i + 12),
+				h3_cache_readf(cache, build->lbsp + 24 * i + 16), h3_cache_readf(cache, build->lbsp + 24 * i + 20));
+	}
 	light_gamma = env_float("HALO_H3_LIGHTMAP_GAMMA", 1.0f);
 	light_texel_begin();
 	build->vertex_light_scale = env_float("HALO_H3_VERTEX_LIGHT_SCALE", 6.0f);
@@ -23502,6 +23651,42 @@ H3_ALIGN static boolean part_tags_write_b(struct part_writer const *wr)
 				writef(o + 0x2A8 + 4 * c, s->ce_specular[1 + c]);
 				writef(o + 0x2B4 + 4 * c, s->ce_specular[4 + c]);
 			}
+		}
+		/* (round 17: its static cube as this engine's reflection - shader_environment's reflection at 0x2D0: flags,
+		type 0x2D2 (0 bumped cube map, 1 flat), lightmap brightness scale 0x2D4 (0: the cube's own light, the lightmap
+		not over it; the pass runs under 1), perpendicular / parallel brightness 0x2F4 / 0x2F8 times the specular
+		block's colours 0x2A8 / 0x2B4 (shared with the highlight: where it has them, the brightness carries the env
+		tint's mean over theirs), the cube 0x324. The pass's colour bytes are 0..1: brightness clamped) */
+		if (s->env_cube_plus_one > 0 && !s->water && !s->dome && !s->blended && !wr->pt->b.failed)
+		{
+			unsigned char *o = region_at(wr->pt, root);
+			float tint_mean = (s->env_reflection[1] + s->env_reflection[2] + s->env_reflection[3]) / 3.0f, brightness[2];
+			int c, side;
+
+			if (s->ce_specular_flags)
+			{
+				for (side = 0; side < 2; side++)
+				{
+					float colour_mean = (s->ce_specular[1 + 3 * side] + s->ce_specular[2 + 3 * side] + s->ce_specular[3 + 3 * side]) / 3.0f;
+
+					brightness[side] = colour_mean > 0.01f ? s->env_reflection[0] * tint_mean / colour_mean : 0.0f;
+				}
+			}
+			else
+			{
+				for (c = 0; c < 3; c++)
+				{
+					writef(o + 0x2A8 + 4 * c, PIN(s->env_reflection[1 + c], 0.0f, 1.0f));
+					writef(o + 0x2B4 + 4 * c, PIN(s->env_reflection[1 + c], 0.0f, 1.0f));
+				}
+				brightness[0] = brightness[1] = s->env_reflection[0];
+			}
+			write16(o + 0x2D0, 0);
+			write16(o + 0x2D2, s->bump != NONE && env_float("HALO_H3_ENV_REFLECTION_BUMPED", 1.0f) != 0.0f ? 0 : 1);
+			writef(o + 0x2D4, 0.0f);
+			writef(o + 0x2F4, PIN(brightness[0], 0.0f, 1.0f));
+			writef(o + 0x2F8, PIN(brightness[1], 0.0f, 1.0f));
+			region_reference(wr->pt, root + 0x324, 'bitm', tag_id(bitmap_first + s->env_cube_plus_one - 1));
 		}
 		/* (Halo 3's material on it: its bump map, and the Halo 2 extension -
 		the lightmap's relief by Halo 3's dominant light, the detail's own
