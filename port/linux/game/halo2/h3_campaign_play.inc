@@ -671,7 +671,7 @@ static void play_ai_census(long unit, real_point3d const *here)
 	struct actor_datum *actor;
 	short our_team = object_get(unit)->object.owner_team_index;
 	long side_count[2] = { 0, 0 }, actions[2][NUMBER_OF_ACTOR_ACTIONS], cover[2] = { 0, 0 }, berserk[2] = { 0, 0 }, thrown[2] = { 0, 0 };
-	long near_player[2] = { 0, 0 }, active[2] = { 0, 0 }, combat[2] = { 0, 0 };
+	long near_player[2] = { 0, 0 }, active[2] = { 0, 0 }, combat[2] = { 0, 0 }, carrying[2] = { 0, 0 };
 	float distance[2] = { 0.0f, 0.0f };
 	char kinds[2][120] = { "", "" };
 	long now = (long)game_time_get();
@@ -719,6 +719,7 @@ static void play_ai_census(long unit, real_point3d const *here)
 		}
 		for (g = 0; g < NUMBER_OF_UNIT_GRENADE_TYPES; g++)
 			grenades += ((struct unit_datum *)object)->unit.grenade_counts[g];
+		carrying[side] += grenades > 0;
 		if (play_ai_unit[slot] == actor->meta.unit_index && grenades < play_ai_grenades[slot])
 			thrown[side] += play_ai_grenades[slot] - grenades;
 		play_ai_unit[slot] = actor->meta.unit_index;
@@ -737,9 +738,9 @@ static void play_ai_census(long unit, real_point3d const *here)
 			if (actions[side][k])
 				at += (size_t)snprintf(text + at, sizeof(text) - at, " %s %ld", names[k], actions[side][k]);
 		if (side_count[side])
-			run_event("ai", "%s: %ld alive (%ld active, %ld in combat):%s; sought cover %ld, berserk %ld, grenades thrown %ld (mission %ld); "
+			run_event("ai", "%s: %ld alive (%ld active, %ld in combat):%s; sought cover %ld, berserk %ld, grenades thrown %ld (mission %ld; %ld carry some); "
 				"%ld within 15 units of the player, mean %.0f units; kinds:%s", side ? "allies" : "enemies", side_count[side], active[side], combat[side], text,
-				cover[side], berserk[side], thrown[side], thrown_total[side], near_player[side], distance[side] / (float)side_count[side], kinds[side]);
+				cover[side], berserk[side], thrown[side], thrown_total[side], carrying[side], near_player[side], distance[side] / (float)side_count[side], kinds[side]);
 	}
 }
 
