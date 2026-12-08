@@ -569,7 +569,7 @@ static struct
 	long volume_count;
 	struct h3s_squad *squads;
 	long squad_count;
-	long spare_count, spares_placed, encounters_lent, spares_given_back;  /* (round 4: squads past the encounters' limit kept, placed in a finished squad's encounter) */
+	long spare_count, spares_placed, encounters_lent, spares_given_back, spare_teams_set;  /* (round 4: squads past the encounters' limit kept, placed in a finished squad's encounter) */
 	short group_parent[H3S_MAXIMUM_GROUPS];
 	long group_count;
 	struct h3s_step *steps;
@@ -6771,6 +6771,41 @@ void h3_campaign_update(void)
 	}
 	vehicles_update();
 	devices_update();
+	/* (h3-play: a spare squad's actors on its own team - the encounter record's team (encounter_write) did not reach all
+	of them: a brute and a jackal sniper placed in human squads' encounters still fought for the player on 070 and 100.
+	Once a second, an actor of a placed spare whose team is not the spare's is set to it. HALO_H3_SPARE_TEAM=0: not) */
+	if (h3s.clock % 30 == 7 && !(getenv("HALO_H3_SPARE_TEAM") && !atoi(getenv("HALO_H3_SPARE_TEAM"))))
+	{
+		struct data_iterator iterator;
+		struct actor_datum *actor;
+
+		data_iterator_new(&iterator, actor_data);
+		while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			short encounter = (short)DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index);
+			struct scenario *scenario = global_scenario_get();
+			char const *owner;
+			long q;
+
+			/* (the squad that holds the encounter now: the one whose name encounter_write gave it) */
+			if (!scenario || encounter < 0 || encounter >= scenario->ai_encounters.count)
+				continue;
+			owner = TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, encounter, struct encounter_definition)->name;
+			for (q = 0; q < h3s.squad_count; q++)
+			{
+				struct h3s_squad const *sq = &h3s.squads[q];
+
+				if (sq->encounter == encounter && sq->placed && sq->spare && !strcmp(sq->name, owner) && actor->meta.team_index != sq->spare->team)
+				{
+					actor_set_team(iterator.datum_index, sq->spare->team);
+					if (actor->meta.unit_index != NONE && object_try_and_get(actor->meta.unit_index))
+						object_get(actor->meta.unit_index)->object.owner_team_index = sq->spare->team;
+					h3s.spare_teams_set++;
+					break;
+				}
+			}
+		}
+	}
 	giants_update();
 	vehicles_look_test();
 	test_tour();
