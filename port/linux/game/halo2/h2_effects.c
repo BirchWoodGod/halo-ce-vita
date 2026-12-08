@@ -1650,12 +1650,26 @@ H2_ALIGN static boolean h2fx_emitter_make(struct build *build, struct h2fx_effec
 	{
 		float ticks = event_duration * 30.0f, n[2];
 		long most = h2fx.tier == H2_PARTICLE_STYLE_TIER_CAPPED ? 2 : H2FX_MAXIMUM_REPEATS;
+		/* (render round 2: Halo 2's rate read as particles a second over the
+		event, at least the rate itself for an event of a second or less - a
+		burst -, not particles a tick: Midship's grav lift (cov_lift, 12-15
+		streaks, 8 sparks, 8 smoke a looping event) drew a blown-out white and
+		blue blob over the lift where the Xbox (xemu) shows a thin cyan cone
+		and a few sparkles. HALO_H2_EMISSION_OLD=1 a tick's, as before;
+		HALO_H2_EMISSION_SCALE a test's factor on top) */
+		static float emission_scale = -1.0f;
+		static int emission_old = -1;
+		float seconds = event_duration > 1.0f ? event_duration : 1.0f;
 
+		if (emission_scale < 0.0f)
+			emission_scale = getenv("HALO_H2_EMISSION_SCALE") ? (float)atof(getenv("HALO_H2_EMISSION_SCALE")) : 1.0f;
+		if (emission_old < 0)
+			emission_old = getenv("HALO_H2_EMISSION_OLD") != NULL;
 		if (ticks < 1.0f)
 			ticks = 1.0f;
 		for (i = 0; i < 2; i++)
 		{
-			n[i] = bounds[i] * ticks;
+			n[i] = bounds[i] * (emission_old ? ticks : seconds) * emission_scale;
 			if (h2fx.tier == H2_PARTICLE_STYLE_TIER_CAPPED && n[i] > 1.0f)
 				n[i] *= 0.5f;
 			if (n[i] < 0.0f)
@@ -4072,6 +4086,11 @@ H2_ALIGN static void h2fx_purposes_gather(struct build *build)
 			char object_name[96];
 
 			snprintf(object_name, sizeof(object_name), "h2\\objects\\%s", build->objects[i].name);
+			/* (a test: HALO_H2_NO_ATTACHMENTS_OF=<name part>: those objects' none) */
+			if (getenv("HALO_H2_NO_ATTACHMENTS_OF") && strstr(object_name, getenv("HALO_H2_NO_ATTACHMENTS_OF")))
+				continue;
+			if (getenv("HALO_H2_ATTACHMENTS_LOG"))
+				platform_log("h2 effects: attachments of %s", object_name);
 			h2fx_attachment_purposes(build, build->objects[i].h2_tag, object_name, build->objects[i].group);
 		}
 	}
