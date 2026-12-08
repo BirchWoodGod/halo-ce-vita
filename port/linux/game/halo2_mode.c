@@ -1029,6 +1029,10 @@ void halo2_mode_menu_update(void)
 		/* (and a scripted harness run, HALO_TEST_COMMANDS: it loads its own
 		level) */
 		testing = (test && test[0]) || (getenv("HALO_TEST_COMMANDS") && getenv("HALO_TEST_COMMANDS")[0]);
+		/* (tests: HALO_TEST_COMMANDS_FRONT_END=1 keeps the front end with them - Halo 3's START FORGE driven
+		by HALO_TEST_H3_MENU, then "L<tick>:" commands in the level it starts) */
+		if (testing && !(test && test[0]) && getenv("HALO_TEST_COMMANDS_FRONT_END") && atoi(getenv("HALO_TEST_COMMANDS_FRONT_END")))
+			testing = 0;
 	}
 	/* (Halo 2's own front end asked for at once, as the hub asks for it -
 	not after this engine's main menu has stood 2.5 s, which showed it
