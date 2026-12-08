@@ -1,0 +1,41 @@
+/*
+H3_GAMEPLAY.H
+
+port: Halo 3's gameplay rules where this engine's differ, and gameplay round
+1's probe (h3_gameplay.c, which says what each is and how it was measured).
+*/
+
+#ifndef __H3_GAMEPLAY_H
+#define __H3_GAMEPLAY_H
+
+/* the player's Halo 3 damage rules (its biped's hlmt new damage info) */
+struct h3_player_rules
+{
+	boolean have_damage;
+	float body, body_minimum_stun, body_stun, body_recharge, body_fraction;
+	float shield, shield_minimum_stun, shield_stun, shield_recharge;
+	/* its biped's (bipd, a second's speeds; FALSE: as they are) */
+	boolean have_biped;
+	float jump, soft_landing_time, hard_landing_time, soft_landing, hard_landing, hard_landing_maximum, death_landing;
+	float camera_standing, camera_crouching, height_standing, height_crouching, radius;
+};
+
+/* (h3_level.c, as the level is made) Halo 3's rules written into the
+player's collision model (and biped definition: NULL none), this engine's
+tags' bytes */
+void h3_gameplay_player_rules_apply(unsigned char *collision_model, unsigned char *biped, struct h3_player_rules const *rules);
+
+/* (halo2_mode.c, a Halo 3 level loaded) Halo 3's gravity: 4.1712594 world
+units a second squared, Halo 2's (the constant sits in the disc's executable;
+a jump in Xenia falls at 4.24 +-2%), where Halo CE's is 3.2087 */
+void h3_gameplay_map_loaded(void);
+
+/* each tick (h3_equipment_update): the body's recharge, the probe */
+void h3_gameplay_update(void);
+/* "@equip gp ...": TRUE if it was one */
+boolean h3_gameplay_test_command(char const *command);
+/* (halo2_mode.c, a multiplayer spawn on a Halo 3 level) the spawn's grenades
+at most the scenario's first starting profile's; FALSE: as they are */
+boolean h3_gameplay_starting_grenades(long *fragmentation, long *plasma);
+
+#endif
