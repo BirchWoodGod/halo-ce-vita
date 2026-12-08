@@ -19093,15 +19093,16 @@ H2_ALIGN static boolean level_gather(struct build *build)
 		no page lit per vertex as the world read from the map lights it
 		(h2_world_load.inc, Halo 2's lightmap_pervertex: its bucket's baked
 		colours at its vertices, section_vertex_lit's own patch): the
-		cluster's sunlit light below lit 01a's ceiling beams flat and 1.3
-		stops over the Xbox's. The desktop's alone, as there;
-		HALO_H2_INSTANCE_VERTEX_MADE_OLD=1 the cluster's light, as before) */
+		cluster's sunlit light below. Opt-in, HALO_H2_INSTANCE_VERTEX_MADE=1
+		(the desktop's alone, as there): it darkens 01a's rooms toward the
+		Xbox's, but the ceiling's fluorescent fixtures (tex_bump_illum
+		instances) lose their glow and draw dark brown - open) */
 		boolean vertex_lit = FALSE;
 		struct section vertex_section;
 		long *vertex_corner = NULL;
 
 #if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
-		if (page->page < 0 && !HALO_ENV_ONCE("HALO_H2_INSTANCE_VERTEX_MADE_OLD"))
+		if (page->page < 0 && HALO_ENV_ONCE("HALO_H2_INSTANCE_VERTEX_MADE") && atoi(HALO_ENV_ONCE("HALO_H2_INSTANCE_VERTEX_MADE")))
 		{
 			unsigned long *colors = h2_lighting_instance_baked_colors(cache, build->lightmap_group, i, s->vertex_count);
 
