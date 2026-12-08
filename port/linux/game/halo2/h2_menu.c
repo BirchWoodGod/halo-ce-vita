@@ -2547,6 +2547,10 @@ static char const *h2_menu_browser_column(long item, long column);
 state's: the host's DONE, a joiner's LEAVE PARTY) */
 static char const *h2_menu_buttons_shown;
 
+/* (menu round 4: SELECT GAME / SELECT MAP drawn over the blurred lobby
+this frame - their own background left out) */
+static boolean h2_menu_dialog_over_blur;
+
 static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, unsigned long now, real seconds)
 {
 	/* (a game shell screen whose top would reach into the frame's top bar
@@ -2573,7 +2577,7 @@ static void h2_menu_draw_screen(struct h2_menu_frame const *bars, short index, u
 	/* (every screen but the main menu over the game shell's background:
 	its frame's bars at the screen's top and bottom, as Halo 2 shows them -
 	its frame and bands drawn at H2_MENU_BACKGROUND_SCALE) */
-	if (h2_menu_shell_screen(index) && !h2_menu_motion_out)
+	if (h2_menu_shell_screen(index) && !h2_menu_motion_out && !(H2_MENU_DIALOG_SCREEN(index) && h2_menu_dialog_over_blur))
 	{
 		struct h2_menu_frame background = *bars;
 
@@ -5476,6 +5480,24 @@ int h2_menu_draw(void)
 			h2_menu_fade = 1.0f;
 			h2_menu_blur_behind();
 		}
+		/* (menu round 4: SELECT GAME and SELECT MAP - full-screen dialogs -
+		over the pregame lobby blurred and tinted deep blue, as the retail
+		captures show them, not the frame's fill: the lobby drawn still, its
+		pointer targets dropped, then blurred; the dialogs' own background
+		left out, h2_menu_draw_screen. Where there is no blur (the Vita), the
+		fill as before) */
+		h2_menu_dialog_over_blur = FALSE;
+		if (h2_menu_xbox() && H2_MENU_DIALOG_SCREEN(index) && halo_menu_blur_pass && h2_menu_blur_on())
+		{
+			long targets = h2_menu_pointer.count;
+
+			h2_menu_motion_on = FALSE;
+			h2_menu_draw_screen(&frame, H2_MENU_SCREEN_LOBBY, now, seconds);
+			h2_menu_pointer.count = targets;
+			h2_menu_blur_behind();
+			h2_menu_blue_behind(&frame, 0.45f);
+			h2_menu_dialog_over_blur = TRUE;
+		}
 		/* (the screen just left: its elements' animations out, the files',
 		under the one opening - not the main menu under its dialog, kept
 		faint) */
@@ -5809,20 +5831,26 @@ Xbox game shows it (public captures, refs-web/menu appearance-*): the
 profile's model - mainmenu.map's own appearance bipeds, alpha_masterchief
 and alpha_elite (its scenario's palette; the Spartan's masterchief if the
 level has no such) - in the profile's armour colours, standing at the
-screen's right beside the list and turning slowly, over the screen (and
-under a chooser opened from it: the choice seen on it before it is taken).
-A biped made in the menu's level, out of the level's own drawing (its
-invisible flag) and held still in the air; drawn alone after the frame
-through a camera of its own (render_objects.c render_object_alone). The
-place, measured on the captures: its middle 488 pixels across, 228 down,
-330 tall. HALO_H2_MENU_MODEL=0: none; HALO_H2_MENU_MODEL_LOG=1 logs it. */
+screen's right beside the list, over the screen (and under a chooser
+opened from it: the choice seen on it before it is taken). A biped made in
+the menu's level, out of the level's own drawing (its invisible flag);
+drawn alone after the frame through a camera of its own (render_objects.c
+render_object_alone). The place, measured on the captures: its middle 488
+pixels across, 228 down, 330 tall. Menu round 4: the weapon the captures
+show in its hands (battle rifle, plasma rifle), stood on the level's
+ground and updated as a unit is (its idle, its aim, its hands on the
+weapon), held at the captures' angle, and lit by a light of its own.
+HALO_H2_MENU_MODEL=0: none; HALO_H2_MENU_MODEL_LOG=1 logs it (=2 its
+graph's animations too). */
 
 #include "objects/objects.h"
 #include "render/render_cameras.h"
 
 #include "h2_player_models.h"
+#include "models/model_animation_definitions.h"
+#include "physics/collisions.h"
 
-void render_object_alone(long object_index, struct render_camera const *camera);
+void render_object_alone(long object_index, struct render_camera const *camera, struct render_lighting const *lighting);
 
 enum
 {
@@ -5830,22 +5858,27 @@ enum
 	H2_MENU_MODEL_X = 336,
 	H2_MENU_MODEL_Y = 24,
 	H2_MENU_MODEL_TALL = 660,
-	H2_MENU_MODEL_VIEW_WIDE = 360,
+	H2_MENU_MODEL_VIEW_WIDE = 440,
 	H2_MENU_MODEL_VIEW_TALL = 720,
 	/* (a turn in this long) */
 	H2_MENU_MODEL_TURN_MS = 12000,
+	/* (its facing, from the camera's: as the captures show it) */
+	H2_MENU_MODEL_RETAIL_DEGREES = 310,
 };
 
 static struct
 {
 	long object;
 	long definition;
+	long weapon;
 	short model;
 	real_point3d position;
 	unsigned long started;
+	long ticked;
+	boolean grounded;
 	real height, middle;
 	short colors[2];
-} h2_menu_model = { NONE, NONE, -1 };
+} h2_menu_model = { NONE, NONE, NONE, -1 };
 
 static boolean h2_menu_model_wanted(void)
 {
@@ -5868,6 +5901,7 @@ static void h2_menu_model_delete(void)
 		object_delete(h2_menu_model.object);
 	h2_menu_model.object = NONE;
 	h2_menu_model.definition = NONE;
+	h2_menu_model.weapon = NONE;
 }
 
 /* the model's biped in this level: the appearance's own, else the Spartan */
@@ -5925,23 +5959,156 @@ static void h2_menu_model_update(void)
 			data.position.y = camera->position.y - camera->forward.j * 2.0f;
 			data.position.z = camera->position.z - camera->forward.k * 2.0f;
 		}
+		/* (menu round 4: stood on the level's ground below, if it has
+		level ground there - then updated as any unit is, its idle's aim
+		and its hands on the weapon (weapon IK) the unit's own; in the air
+		it would fall, so there it is posed here, its idle stepped) */
+		h2_menu_model.grounded = FALSE;
+		if (!getenv("HALO_H2_MENU_MODEL_AIR"))
+		{
+			struct collision_result collision;
+			real_vector3d down = { 0.0f, 0.0f, -2000.0f };
+
+			if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit),
+					&data.position, &down, NONE, &collision) && collision.plane.n.k > 0.8f)
+			{
+				data.position = collision.point;
+				data.position.z += 0.02f;
+				h2_menu_model.grounded = TRUE;
+			}
+		}
 		h2_menu_model.position = data.position;
 		h2_menu_model.object = object_new(&data);
 		h2_menu_model.definition = definition;
 		h2_menu_model.model = emblem.model;
 		if (!h2_menu_model.started)
 			h2_menu_model.started = system_milliseconds();
-		platform_log("h2 menu model: %s made (object %08lx) at %.2f %.2f %.2f", tag_get_name(definition), (unsigned long)h2_menu_model.object,
-			data.position.x, data.position.y, data.position.z);
+		platform_log("h2 menu model: %s made (object %08lx) at %.2f %.2f %.2f%s", tag_get_name(definition), (unsigned long)h2_menu_model.object,
+			data.position.x, data.position.y, data.position.z, h2_menu_model.grounded ? " (on the ground)" : " (in the air)");
 		if (h2_menu_model.object == NONE)
 			return;
+		/* (menu round 4: in its hands the weapon the retail captures show -
+		the battle rifle for the Spartan, the plasma rifle for the Elite -,
+		made in mainmenu.map's level for it (h2_weapons.c); none if not made) */
+		h2_menu_model.weapon = NONE;
+		{
+			long weapon_tag = tag_loaded('weap', emblem.model == 1 ? "h2\\weapons\\plasma_rifle" : "h2\\weapons\\battle_rifle");
+
+			if (weapon_tag != NONE)
+			{
+				struct object_placement_data weapon_data;
+				long weapon;
+
+				object_placement_data_new(&weapon_data, weapon_tag, h2_menu_model.object);
+				weapon_data.position = data.position;
+				weapon = object_new(&weapon_data);
+				if (weapon != NONE && !unit_add_weapon_to_inventory(h2_menu_model.object, weapon, _unit_add_weapon_replace))
+				{
+					object_delete(weapon);
+					weapon = NONE;
+				}
+				h2_menu_model.weapon = weapon;
+			}
+			if (log)
+				platform_log("h2 menu model: weapon %s (%08lx)", weapon_tag != NONE ? tag_get_name(weapon_tag) : "not made",
+					(unsigned long)h2_menu_model.weapon);
+		}
+		/* (standing idle holding it: its graph's idle for the weapon's
+		class, chosen as a unit's is - the object is never updated by the
+		level, out of every active cluster: its frames stepped here) */
+		if (h2_menu_model.weapon != NONE)
+			unit_port_ready_desired_weapon(h2_menu_model.object);
+		unit_port_animation_set_idle(h2_menu_model.object);
+		h2_menu_model.ticked = game_time_get();
+		if (log)
+		{
+			struct object_datum const *made = object_get(h2_menu_model.object);
+			long graph = made->object.animation.animation_graph_index;
+
+			if (graph != NONE && !strcmp(getenv("HALO_H2_MENU_MODEL_LOG"), "2"))
+			{
+				struct animation_graph const *definition = animation_graph_definition_get(graph);
+				long a;
+
+				for (a = 0; a < definition->animations.count; a++)
+					platform_log("h2 menu model: graph animation %ld %s (%d frames)", a,
+						TAG_BLOCK_GET_ELEMENT(&definition->animations, a, struct animation)->name,
+						TAG_BLOCK_GET_ELEMENT(&definition->animations, a, struct animation)->frame_count);
+			}
+			platform_log("h2 menu model: idle animation %d %s", made->object.animation.state.index,
+				graph != NONE && made->object.animation.state.index >= 0 ?
+				TAG_BLOCK_GET_ELEMENT(&animation_graph_definition_get(graph)->animations, made->object.animation.state.index, struct animation)->name : "-");
+		}
+	}
+	/* (its idle's frames, a tick at a time, looping) */
+	{
+		struct object_datum *animated = object_get(h2_menu_model.object);
+		long graph = animated->object.animation.animation_graph_index;
+		long now = game_time_get();
+
+		if (h2_menu_model.grounded)
+		{
+			SET_FLAG(object_header_get(h2_menu_model.object)->flags, _object_header_automatically_deactivate_bit, FALSE);
+			object_activate(h2_menu_model.object);
+		}
+		else if (graph != NONE && animated->object.animation.state.index >= 0 && now != h2_menu_model.ticked)
+		{
+			struct animation const *animation = TAG_BLOCK_GET_ELEMENT(&animation_graph_definition_get(graph)->animations,
+				animated->object.animation.state.index, struct animation);
+			long steps = now - h2_menu_model.ticked;
+
+			if (steps < 0 || steps > 30)
+				steps = 1;
+			h2_menu_model.ticked = now;
+			if (animation->frame_count > 0)
+				animated->object.animation.state.frame_index = (short)((animated->object.animation.state.frame_index + steps) % animation->frame_count);
+			object_compute_node_matrices_recursive(h2_menu_model.object);
+		}
 	}
 	object = object_get(h2_menu_model.object);
-	/* (out of the level's own drawing; still in the air) */
+	/* (out of the level's own drawing) */
 	SET_FLAG(object->object.flags, _object_invisible_bit, TRUE);
-	angle = (real)((system_milliseconds() - h2_menu_model.started) % H2_MENU_MODEL_TURN_MS) / (real)H2_MENU_MODEL_TURN_MS * 2.0f * 3.14159265f;
+	/* (menu round 4: held in the retail captures' pose - its left side to
+	the viewer, facing the screen's left, the weapon at the ready: every
+	retail still, across 50 s of one tour, shows it so. HALO_H2_MENU_MODEL_TURN=1
+	turns it once in 12 s as round 3 did; HALO_H2_MENU_MODEL_ANGLE=<degrees>
+	holds it at another angle) */
+	angle = (real)H2_MENU_MODEL_RETAIL_DEGREES / 57.29578f;
+	if (getenv("HALO_H2_MENU_MODEL_TURN") && strcmp(getenv("HALO_H2_MENU_MODEL_TURN"), "0"))
+		angle = (real)((system_milliseconds() - h2_menu_model.started) % H2_MENU_MODEL_TURN_MS) / (real)H2_MENU_MODEL_TURN_MS * 2.0f * 3.14159265f;
+	if (getenv("HALO_H2_MENU_MODEL_ANGLE"))
+		angle = (real)atof(getenv("HALO_H2_MENU_MODEL_ANGLE")) / 57.29578f;
 	forward.i = (real)cos(angle), forward.j = (real)sin(angle), forward.k = 0.0f;
-	object_set_position(h2_menu_model.object, &h2_menu_model.position, &forward, &up);
+	/* (on the ground: turned where it stands, its physics' place kept) */
+	object_set_position(h2_menu_model.object, h2_menu_model.grounded ? NULL : &h2_menu_model.position, &forward, &up);
+	if (h2_menu_model.grounded)
+	{
+		/* (controlled as a player's unit is: facing, aiming and looking the
+		turn's way, level, the weapon in hand, nothing pressed) */
+		struct h2_menu_model_control
+		{
+			char animation_state;
+			char aiming_speed;
+			word control_flags;
+			short weapon_index;
+			short grenade_index;
+			short zoom_level;
+			short pad;
+			real_vector3d throttle;
+			real primary_trigger;
+			real_vector3d facing_vector;
+			real_vector3d aiming_vector;
+			real_vector3d looking_vector;
+		} control;
+
+		memset(&control, 0, sizeof(control));
+		control.animation_state = _unit_animation_state_in_combat;
+		control.weapon_index = h2_menu_model.weapon != NONE ? 0 : NONE;
+		control.grenade_index = NONE;
+		control.zoom_level = NONE;
+		control.facing_vector = control.aiming_vector = control.looking_vector = forward;
+		unit_control(h2_menu_model.object, (struct unit_control_data const *)&control);
+	}
 	object->object.translational_velocity.i = object->object.translational_velocity.j = object->object.translational_velocity.k = 0.0f;
 	/* (the profile's armour colours: the appearance's primary and secondary) */
 	{
@@ -5967,10 +6134,22 @@ static void h2_menu_model_update(void)
 		if (system_milliseconds() - last > 1000)
 		{
 			last = system_milliseconds();
-			platform_log("h2 menu model: at %.2f %.2f %.2f, sphere %.2f %.2f %.2f r %.2f, angle %.0f", object->object.position.x,
+			platform_log("h2 menu model: at %.2f %.2f %.2f, sphere %.2f %.2f %.2f r %.2f, angle %.0f, animation %d frame %d, header %02x, "
+				"weapon %d, unit state %d, airborne %d", object->object.position.x,
 				object->object.position.y, object->object.position.z, object->object.bounding_sphere_center.x,
 				object->object.bounding_sphere_center.y, object->object.bounding_sphere_center.z, object->object.bounding_sphere_radius,
-				angle * 57.29578f);
+				angle * 57.29578f, object->object.animation.state.index, object->object.animation.state.frame_index,
+				(unsigned)object_header_get(h2_menu_model.object)->flags, ((struct unit_datum *)object)->unit.current_weapon_index,
+				((struct unit_datum *)object)->unit.animation.state, TEST_FLAG(object->object.flags, _object_on_ground_bit));
+			if (h2_menu_model.weapon != NONE && object_try_and_get(h2_menu_model.weapon))
+			{
+				struct object_datum const *weapon = object_get(h2_menu_model.weapon);
+
+				platform_log("h2 menu model: weapon at %.2f %.2f %.2f, parent %08lx, header %02x, flags %08lx, sphere r %.2f",
+					weapon->object.position.x, weapon->object.position.y, weapon->object.position.z,
+					(unsigned long)weapon->object.parent_object_index, (unsigned)object_header_get(h2_menu_model.weapon)->flags,
+					(unsigned long)weapon->object.flags, weapon->object.bounding_sphere_radius);
+			}
 		}
 	}
 }
@@ -6010,8 +6189,45 @@ void h2_menu_model_render(struct render_camera const *main_camera)
 	camera.mirrored = FALSE;
 	camera.z_near = 0.02f;
 	camera.z_far = distance + 4.0f * radius;
-	SET_FLAG(object->object.flags, _object_invisible_bit, FALSE);
-	render_object_alone(h2_menu_model.object, &camera);
+	/* (menu round 4: its own light, not the menu scene's lightmap where it
+	stands - that left it darker than the retail captures: an ambient, a key
+	light from the front, above and the screen's left, and a cool fill from
+	behind at the right, as the captures' highlights fall. Tests:
+	HALO_H2_MENU_MODEL_LIGHT="ambient,key,fill") */
+	{
+		struct render_lighting lighting;
+		real ambient = 0.34f, key = 0.95f, fill = 0.30f;
+		char const *setting = getenv("HALO_H2_MENU_MODEL_LIGHT");
+
+		if (setting)
+		{
+			float a, k, f;
+
+			if (sscanf(setting, "%f,%f,%f", &a, &k, &f) == 3)
+				ambient = a, key = k, fill = f;
+		}
+		memset(&lighting, 0, sizeof(lighting));
+		lighting.ambient_color.red = lighting.ambient_color.green = ambient;
+		lighting.ambient_color.blue = ambient * 1.08f;
+		lighting.distant_light_count = 2;
+		lighting.distant_lights[0].color.red = lighting.distant_lights[0].color.green = lighting.distant_lights[0].color.blue = key;
+		lighting.distant_lights[0].direction.i = -0.76f;
+		lighting.distant_lights[0].direction.j = 0.38f;
+		lighting.distant_lights[0].direction.k = -0.53f;
+		lighting.distant_lights[1].color.red = fill * 0.8f;
+		lighting.distant_lights[1].color.green = fill * 0.9f;
+		lighting.distant_lights[1].color.blue = fill;
+		lighting.distant_lights[1].direction.i = 0.60f;
+		lighting.distant_lights[1].direction.j = -0.64f;
+		lighting.distant_lights[1].direction.k = -0.48f;
+		lighting.reflection_tint_color.alpha = 1.0f;
+		lighting.reflection_tint_color.red = lighting.reflection_tint_color.green = lighting.reflection_tint_color.blue = 0.6f;
+		lighting.shadow_vector.k = -1.0f;
+		lighting.shadow_color.red = lighting.shadow_color.green = lighting.shadow_color.blue = 1.0f;
+		SET_FLAG(object->object.flags, _object_invisible_bit, FALSE);
+		render_object_alone(h2_menu_model.object, &camera, getenv("HALO_H2_MENU_MODEL_LIGHT") && !strcmp(getenv("HALO_H2_MENU_MODEL_LIGHT"), "scene") ?
+			NULL : &lighting);
+	}
 	SET_FLAG(object->object.flags, _object_invisible_bit, TRUE);
 }
 
@@ -6188,7 +6404,7 @@ enum
 	H2_PCR_TAB_PVP,
 	H2_PCR_TAB_MEDALS,
 	/* (menu round 3: the Xbox's sixth page, HIT STATS - the shots hit and
-	fired, their percentage; no head shots: this engine keeps none) */
+	fired, their percentage, and since round 4 the head shots, h2_medals.c) */
 	H2_PCR_TAB_HITS,
 	NUMBER_OF_H2_PCR_TABS,
 	H2_PCR_ROWS = 10,
@@ -6351,6 +6567,9 @@ boolean carnage_report_read(struct carnage_report *report)
 				row->shots_fired += member->shots_fired;
 				row->shots_hit += member->shots_hit;
 				row->h2_medal_total += member->h2_medal_total;
+				/* (menu round 4: the head shots, for HIT STATS) */
+				if (member->h2_known && row->h2.head_shots + member->h2.head_shots <= 0xFFFF)
+					row->h2.head_shots = (uint16_t)(row->h2.head_shots + member->h2.head_shots);
 			}
 			if (row->place == 0 && !row->tied)
 			{
@@ -6800,9 +7019,20 @@ static void h2_pcr_xbox_cell(struct carnage_report const *report, short tab, str
 		else if (column == 3)
 			snprintf(text, (size_t)size, "%ld%%", row->shots_fired > 0 ? (row->shots_hit * 100 + row->shots_fired / 2) / row->shots_fired : 0L);
 		else if (column == 4)
-			snprintf(text, (size_t)size, "-");
+			/* (menu round 4: kills by a shot to the head, h2_medals.c; the
+			host's on a joiner) */
+			snprintf(text, (size_t)size, "%ld", row->h2_known || row->team_row ? (long)row->h2.head_shots : 0L);
 		break;
 	}
+}
+
+/* (menu round 4) whether the report shows Y FRIENDS: a player signed in to
+Xbox Live alone, which this port never is (HALO_H2_PCR_FRIENDS=1: tests) */
+static boolean h2_pcr_friends_shown(void)
+{
+	char const *setting = getenv("HALO_H2_PCR_FRIENDS");
+
+	return setting && !strcmp(setting, "1");
 }
 
 static void h2_pcr_draw_xbox(unsigned long now, long count, short const *rows)
@@ -6847,6 +7077,16 @@ static void h2_pcr_draw_xbox(unsigned long now, long count, short const *rows)
 	h2_menu_draw_screen(&frame, H2_MENU_SCREEN_PCR, now, seconds);
 	h2_menu_motion_on = FALSE;
 	h2_menu_buttons_shown = NULL;
+	/* (menu round 4: Y FRIENDS at the bottom bar's left, as the retail
+	report shows it to a player signed in to Xbox Live - the captures of
+	Live and Insignia games -; a system link or split screen game's report,
+	offline, has none (the XLink Kai captures), and this port has no Live
+	sign-in: shown only for tests, HALO_H2_PCR_FRIENDS=1, where Y opens
+	nothing, as there is no friends list offline) */
+	if (h2_pcr_friends_shown())
+		h2_menu_lobby_text(&frame, body, 1, (short)(h2_menu_bar_y(FALSE) + 24), (short)h2_menu_bar_x(&frame, TRUE),
+			(short)(h2_menu_bar_y(FALSE) - 24), (short)(h2_menu_bar_x(&frame, TRUE) + 600), 1.0f, 1.0f, 1.0f,
+			h2_medals_word("y_friends", "\x83 FRIENDS"));
 	/* (the page's title and columns' names) */
 	memset(&title, 0, sizeof(title));
 	column_count = h2_pcr_xbox_columns(pane, &title, columns, H2_PCR_XBOX_COLUMNS);
@@ -7007,7 +7247,28 @@ static void h2_pcr_draw_xbox(unsigned long now, long count, short const *rows)
 	}
 }
 
+static int h2_menu_postgame_draw_inner(void);
+
+/* (game_engine.c, the postgame's interface pass) the report. That pass
+draws in the interface's 4:3 space, pillarboxed on a wider screen, while
+its camera's viewport is as wide as the screen's shape (852 x 480 at 16:9):
+laid out across that, the report ran off the screen's right - the MCC
+report's B DONE gone (menu round 4). Its frame is the 4:3 space's */
 int h2_menu_postgame_draw(void)
+{
+	rectangle2d saved = render.camera.viewport_bounds;
+	short height = (short)(saved.y1 - saved.y0);
+	short wide = (short)((long)height * 4 / 3);
+	int drawn;
+
+	if (saved.x1 - saved.x0 > wide && height > 0 && !getenv("HALO_H2_PCR_WIDE"))
+		render.camera.viewport_bounds.x1 = (short)(saved.x0 + wide);
+	drawn = h2_menu_postgame_draw_inner();
+	render.camera.viewport_bounds = saved;
+	return drawn;
+}
+
+static int h2_menu_postgame_draw_inner(void)
 {
 	struct h2_menu_frame frame;
 	unsigned long now = system_milliseconds();
@@ -7202,6 +7463,18 @@ int h2_menu_postgame_draw(void)
 	h2_menu_frame_get(&frame);
 	h2_menu_pointer_begin(h2_menu_pointer_margin());
 	half = h2_menu_half_width(&frame);
+	if (getenv("HALO_H2_PCR_LOG"))
+	{
+		static unsigned long said;
+
+		if (now - said > 3000)
+		{
+			said = now;
+			platform_log("h2 pcr: MCC frame x %.1f y %.1f scale %.3f half %.1f, viewport %d %d %d %d", frame.x, frame.y, frame.scale, half,
+				render.camera.viewport_bounds.x0, render.camera.viewport_bounds.y0, render.camera.viewport_bounds.x1,
+				render.camera.viewport_bounds.y1);
+		}
+	}
 	title = h2_menu_font_named("handel_gothic");
 	body = h2_menu_font_named("conduit");
 	/* (the game's last view darkened under it, as Halo 2's fades it) */

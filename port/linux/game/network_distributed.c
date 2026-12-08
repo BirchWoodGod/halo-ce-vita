@@ -100,7 +100,7 @@ int delta_peer_game_machine_identity_text(int machine_index, char *text, int siz
 #include "mcc_network.h"
 #include "mcc_script_effects.h"
 #include "mcc_game_speed.h"
-#include "mcc_object_names_network.h"
+#include "mcc_object_names_network.h" /* port (Halo 2 mode, port/linux/game/halo2: h2_medals.c, h2_emblem_net.c - one line, so that the mode-off build's line numbers stay) */ HALO2(void h2_medals_network_send(boolean refresh); void h2_medals_network_send_all(long machine_index); void h2_medals_network_handle(void const *entries, short count, long machine_index); unsigned short h2_medals_network_entry_size(void); void h2_emblem_net_host_tick(void); void h2_emblem_net_client_tick(void); void h2_emblem_net_send_all(long machine_index); void h2_emblem_net_handle(void const *entries, short count, long machine_index); unsigned short h2_emblem_net_entry_size(void);)
 
 #include <limits.h>
 #include <stdio.h>
@@ -4077,7 +4077,7 @@ static boolean distributed_kind_known(
 {
 	return (type >= _distributed_message_player_prediction && type <= _distributed_message_pings) ||
 		(type >= _distributed_message_actor_states && type <= _distributed_message_coop_device_states) ||
-		(type >= _distributed_message_chat_up && type < NUMBER_OF_DISTRIBUTED_MESSAGES);
+		(type >= _distributed_message_chat_up && type < NUMBER_OF_DISTRIBUTED_MESSAGES) HALO2(|| type == _distributed_message_h2_medals || type == _distributed_message_h2_emblems);
 }
 
 /* a message of a kind this build does not know, from the host (machine_index
@@ -4643,7 +4643,7 @@ void network_distributed_tick(
 		distributed_host_plan_players();
 		network_damage_host_tick();
 		if (distributed_statistics_due || game_time_get() % STATISTICS_INTERVAL_TICKS == 0)
-			distributed_send_statistics(game_time_get() % STATISTICS_REFRESH_TICKS == 0);
+			distributed_send_statistics(game_time_get() % STATISTICS_REFRESH_TICKS == 0); HALO2(h2_medals_network_send(game_time_get() % STATISTICS_REFRESH_TICKS == 0); h2_emblem_net_host_tick();)
 		distributed_statistics_due = FALSE;
 		if (game_time_get() % PING_INTERVAL_TICKS == 0)
 			distributed_send_pings();
@@ -4671,7 +4671,7 @@ void network_distributed_tick(
 		distributed_client_send_predictions();
 		network_objects_client_tick();
 		network_damage_client_tick();
-		network_coop_client_tick();
+		network_coop_client_tick(); HALO2(h2_emblem_net_client_tick();)
 	}
 	distributed_batches_flush();
 	distributed_machines.in_tick = FALSE;
@@ -4756,7 +4756,7 @@ static boolean distributed_message_stale(
 	case _distributed_message_coop_object_looks:
 	case _distributed_message_damage_animations:
 	case _distributed_message_coop_screen_effect:
-	case _distributed_message_coop_device_states:
+	case _distributed_message_coop_device_states: HALO2(case _distributed_message_h2_medals:)
 		break;
 	default:
 		return FALSE;
@@ -5955,7 +5955,7 @@ static word distributed_kind_entry_size(
 	case _distributed_message_coop_object_looks: size = network_coop_object_look_entry_size(); break;
 	case _distributed_message_damage_animations: size = network_objects_damage_animation_entry_size(); break;
 	case _distributed_message_coop_screen_effect: size = network_coop_screen_effect_entry_size(); break;
-	case _distributed_message_coop_device_states: size = network_coop_device_state_entry_size(); break;
+	case _distributed_message_coop_device_states: size = network_coop_device_state_entry_size(); break; HALO2(case _distributed_message_h2_medals: size = h2_medals_network_entry_size(); break; case _distributed_message_h2_emblems: size = h2_emblem_net_entry_size(); break;)
 	case _distributed_message_pickups: size = sizeof(struct distributed_pickup); break;
 	case _distributed_message_aim_assist_policy: size = NETWORK_RULES_AIM_ASSIST_SIZE - sizeof(struct distributed_message_header); break;
 	case _distributed_message_shield_effects: size = NETWORK_RULES_SHIELD_EFFECTS_SIZE - sizeof(struct distributed_message_header); break;
@@ -6134,7 +6134,7 @@ static void distributed_handle_message(
 			return;
 		}
 		break;
-	default:
+	HALO2(case _distributed_message_h2_emblems: if (machine_index == NONE ? network_connection_last_read_was_unreliable() : !distributed_handling_stream_message) { net_monitor_warning(_net_monitor_wrong_sender, header.type, size); return; } break;) default:
 		if (game_connection() != _game_connection_network_client)
 		{
 			net_monitor_warning(_net_monitor_wrong_sender, header.type, size);
@@ -6237,7 +6237,7 @@ static void distributed_handle_message(
 		break;
 	case _distributed_message_coop_device_states:
 		network_coop_handle_device_states(entries, header.count);
-		break;
+		break; HALO2(case _distributed_message_h2_medals: h2_medals_network_handle(entries, header.count, machine_index); break; case _distributed_message_h2_emblems: h2_emblem_net_handle(entries, header.count, machine_index); break;)
 	/* OpenCE's chat (chat.c): a client's line over its machine's stream
 	alone, the host's over the host's connection's stream alone (a datagram
 	from either address could be anyone's); the first entry, the rest let go */
@@ -6410,7 +6410,7 @@ static void distributed_handle_message(
 		{
 			distributed_send_all_statistics(machine_index);
 			distributed_send_game_state(machine_index);
-		}
+		} HALO2(h2_medals_network_send_all(machine_index); h2_emblem_net_send_all(machine_index);)
 		break;
 	}
 	case _distributed_message_damage_events:

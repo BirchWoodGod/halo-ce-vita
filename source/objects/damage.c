@@ -2070,6 +2070,9 @@ void object_cause_damage(
 					TEST_FLAG(being_damaged_flags, _object_being_damaged_body_depleted_bit));
 			}
 #endif
+			/* port (Halo 2 mode): a player killed by a shot to the head - the
+			carnage report's Head Shots (h2_medals.c) */
+			HALO2(if (TEST_FLAG(being_damaged_flags, _object_being_damaged_body_depleted_bit) && damage_material && TEST_FLAG(damage_material->flags, _damage_material_head_bit) && (TEST_FLAG(damage_definition->flags, _damage_can_cause_headshots_bit) || TEST_FLAG(damage_definition->flags, _damage_can_cause_multiplayer_headshots_bit)) && damage->owner_player_index != NONE && victim_player_index != NONE && !TEST_FLAG(object_get(current_object_index)->object.damage_flags, _object_dead_bit)) { extern void h2_medals_head_shot(long killing_player_index, long dead_player_index); h2_medals_head_shot(damage->owner_player_index, victim_player_index); })
 			object_damage_aftermath(
 				current_object_index,
 				damage,

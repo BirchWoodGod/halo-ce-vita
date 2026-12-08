@@ -344,6 +344,26 @@ void h2_medals_boarded(long player_index)
 		h2_medals_award(player_index, H2_MEDAL_BOARDED_VEHICLE);
 }
 
+/* (damage.c, a killing blow to a player's head by damage that can make a
+head shot; menu round 4) the killer's Head Shots - another player's
+death, not their own */
+void h2_medals_head_shot(long killing_player_index, long dead_player_index)
+{
+	struct h2_medal_record *record;
+
+	if (!h2_medals.counting || !h2_medals_level() || killing_player_index == dead_player_index ||
+		!(record = h2_medals_own(killing_player_index)))
+	{
+		return;
+	}
+	if (record->head_shots < 0xFFFF)
+		record->head_shots++;
+	h2_medals.due = TRUE;
+	if (getenv("HALO_H2_MEDAL_LOG"))
+		platform_log("h2 medals: player %ld: a head shot (%d)", (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(killing_player_index),
+			(int)record->head_shots);
+}
+
 static void h2_medals_type_count(long player_index, int which)
 {
 	struct h2_medal_record *record = h2_medals_own(player_index);
@@ -433,7 +453,9 @@ static void h2_medals_send_message(struct h2_medals_message *message, short coun
 {
 	word size = (word)(sizeof(message->header) + (size_t)count * sizeof(struct h2_medals_net_entry));
 
-#ifdef HALO_H2_ONLINE
+#if defined(HALO_H2_ONLINE) || defined(HALO_HALO2)
+	/* (menu round 4: Halo 2 mode's system link too - the joiner's report's
+	MEDALS and PLAYER VS. PLAYER pages are the host's counts) */
 	if (machine_index == NONE)
 		distributed_send(message, _distributed_message_h2_medals, count, size, _distributed_to_clients);
 	else

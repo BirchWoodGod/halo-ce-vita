@@ -65,6 +65,16 @@ enum
 	/* every player's ping as the host measures it, every two seconds, for
 	the scoreboard (unreliable) */
 	_distributed_message_pings,
+#ifdef HALO_HALO2
+	/* (Halo 2 mode, port/linux/game/halo2) a Halo 2 level's medals and
+	post-game counts, the host's, to its joiners as they change and once a
+	second (h2_medals.c, unreliable; 52 as Project Ark's); each machine's
+	players' Halo 2 emblems, a joiner's to the host and the host's table to
+	every joiner, reliably (h2_emblem_net.c). Only Halo 2 mode's builds send
+	them; a build without them drops them as kinds it does not know */
+	_distributed_message_h2_medals = 52,
+	_distributed_message_h2_emblems = 53,
+#endif
 	/* the host's actors' units: their control and state (network_actors.c).
 	A number of its own, clear of the kinds upstream adds: a build without
 	it drops the message as a kind it does not know, so the network version

@@ -59,7 +59,7 @@ kills between pairs are kept for (Halo 2's own sixteen: the report's
 #define H2_MEDALS_PLAYERS 128
 #define H2_MEDALS_VERSUS 16
 
-#define H2_MEDALS_NET_VERSION 1
+#define H2_MEDALS_NET_VERSION 2
 /* what a joiner takes of the host: this many entries at once, one more
 each H2_MEDALS_REFILL_MS (the host sends a player's entry twice a second
 when it changed, every player's once a second at most, and all of them
@@ -77,13 +77,15 @@ struct h2_medal_record
 {
 	uint8_t counts[H2_MEDAL_COUNT];
 	uint16_t best_spree;
-	uint16_t pad;
+	/* (menu round 4: was padding) the kills made by a shot to the head -
+	the report's HIT STATS Head Shots */
+	uint16_t head_shots;
 	uint32_t life_ticks;
 	uint8_t kills_of[H2_MEDALS_VERSUS];
 	uint16_t type_counts[2];
 };
 
-/* the host's entry for one player (52 bytes) */
+/* the host's entry for one player (56 bytes) */
 struct h2_medals_net_entry
 {
 	uint8_t version;
@@ -93,9 +95,12 @@ struct h2_medals_net_entry
 	uint8_t counts[H2_MEDAL_COUNT];
 	uint8_t kills_of[H2_MEDALS_VERSUS];
 	uint16_t type_counts[2];
+	/* (version 2, menu round 4) the head shots, and two bytes of 0 */
+	uint16_t head_shots;
+	uint16_t reserved;
 };
 
-typedef char h2_medals_net_entry_size_check[sizeof(struct h2_medals_net_entry) == 52 ? 1 : -1];
+typedef char h2_medals_net_entry_size_check[sizeof(struct h2_medals_net_entry) == 56 ? 1 : -1];
 
 struct h2_medals_rate
 {

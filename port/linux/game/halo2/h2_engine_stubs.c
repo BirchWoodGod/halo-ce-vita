@@ -413,13 +413,7 @@ size_t fsb_celt_decoder_bytes(int channels)
 	return 0;
 }
 
-/* (port/linux/game/emblem_net.c) */
-struct h2_emblem const* emblem_net_player(int machine, int controller)
-{
-	(void)machine;
-	(void)controller;
-	return 0;
-}
+/* (emblem_net_player: h2_emblem_net.c, menu round 4) */
 
 /* (port/linux/src/dsound_sdl.c) */
 int dsound_sdl_falloff_halo2;

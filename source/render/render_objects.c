@@ -1365,13 +1365,15 @@ static void process_rendered_objects(
 camera, over the frame drawn so far - nothing cleared but the depth - for
 Halo 2's APPEARANCE screen's turning player model (port/linux/game/halo2/
 h2_menu.c h2_menu_model_render). A window of its own: the camera's
-viewport and frustum, the object's own lighting */
+viewport and frustum; lit by lighting (the object and its children - a
+held weapon - alike), else by the object's own lighting at its place */
 #include <xtl.h>
 #include "rasterizer/xbox/rasterizer_xbox.h"
 
 void render_object_alone(
 	long object_index,
-	struct render_camera const *camera)
+	struct render_camera const *camera,
+	struct render_lighting const *lighting)
 {
 	struct rasterizer_window_begin_parameters parameters;
 	struct render_camera saved_camera = render.camera;
@@ -1398,7 +1400,19 @@ void render_object_alone(
 	memset(&data, 0, sizeof(data));
 	data.shadow = FALSE;
 	data.object_index = object_index;
-	render_object(&data);
+	if (lighting)
+	{
+		struct render_lighting own = *lighting;
+		struct render_model_effect model_effect;
+
+		memset(&model_effect, 0, sizeof(model_effect));
+		model_effect.type = _render_model_effect_type_none;
+		data.lighting = &own;
+		data.no_planar_fog = TRUE;
+		render_object_list(&data, &model_effect, object_index);
+	}
+	else
+		render_object(&data);
 	rasterizer_models_end();
 	rasterizer_window_end();
 	render.camera = saved_camera;

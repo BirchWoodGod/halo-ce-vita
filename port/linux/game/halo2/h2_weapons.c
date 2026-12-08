@@ -389,6 +389,9 @@ struct h2w_weapon
 	/* (an AI's held weapon of no first person: Halo 2's gravity hammer -
 	h2_weapons_gather, H2W_HELD_ONLY) */
 	boolean held_only;
+	/* (menu round 4: the main menu's APPEARANCE model's weapon - its world
+	model alone, no first person, no graph) */
+	boolean menu_only;
 	/* Halo 2's fields */
 	short rounds_initial, rounds_maximum, rounds_loaded;
 	float rounds_per_second, rounds_per_second_maximum;
@@ -5875,7 +5878,16 @@ H2_ALIGN static void h2_weapons_gather(struct build *build)
 		/* (a Halo 3 weapon's own row, h3pc7: never a Halo 2 level's) */
 		if (!strncmp(h2w_kinds[k].collection, "h3_", 3))
 			continue;
-		if (!h2w_kinds[k].ai_only && !h2w_level_uses(build->cache, h2w_kinds[k].h2) &&
+		/* (menu round 4: the Xbox's main menu - its APPEARANCE screen's
+		model holds the battle rifle (Spartan) or the plasma rifle (Elite), as
+		the retail captures show; mainmenu.map holds both weapons' models,
+		first-person models and graphs. HALO_H2_MENU_MODEL=0: neither) */
+		boolean menu_model_weapon = h2_level_is_main_menu(build->cache) &&
+			h2_map_source_kind(build->cache) == _h2_map_source_xbox &&
+			!(getenv("HALO_H2_MENU_MODEL") && !strcmp(getenv("HALO_H2_MENU_MODEL"), "0")) &&
+			(!strcmp(h2w_kinds[k].collection, "battle_rifle") || !strcmp(h2w_kinds[k].collection, "plasma_rifle"));
+
+		if (!h2w_kinds[k].ai_only && !h2w_level_uses(build->cache, h2w_kinds[k].h2) && !menu_model_weapon &&
 			strcmp(h2w_kinds[k].collection, "battle_rifle") && strcmp(h2w_kinds[k].collection, "smg") &&
 			/* (the oddball: the game type's own, in no collection) */
 			strcmp(h2w_kinds[k].collection, "ball") &&
@@ -5886,7 +5898,7 @@ H2_ALIGN static void h2_weapons_gather(struct build *build)
 		/* (Halo 2's main menu: its scene places no weapon and its map holds
 		no weapon's models - every one tried was "not made", the stand-in
 		kept: not tried, piece H) */
-		if (h2_level_is_main_menu(build->cache))
+		if (h2_level_is_main_menu(build->cache) && !menu_model_weapon)
 			continue;
 		if (build->gather_trim_bytes)
 			h2_cache_trim_past(build->cache, build->gather_trim_bytes);
@@ -5914,7 +5926,16 @@ H2_ALIGN static void h2_weapons_gather(struct build *build)
 		}
 		/* (one with a world model and its first-person model and animations
 		only: else the stand-in stays) */
-		if (w && ((w->world.model != NONE && w->first_person.model != NONE && w->graph) ||
+		/* (the main menu's APPEARANCE model's weapon: its world model alone -
+		mainmenu.map has no first-person arms; never a player's there) */
+		if (w && menu_model_weapon && w->world.model != NONE && (w->first_person.model == NONE || !w->graph))
+		{
+			if (w->first_person.model != NONE && !w->graph)
+				w->first_person.model = NONE;
+			w->menu_only = TRUE;
+			platform_log("h2 weapons: %s: the main menu's model's (its world model alone)", w->name);
+		}
+		if (w && ((w->world.model != NONE && w->first_person.model != NONE && w->graph) || w->menu_only ||
 			(h2w_kinds[k].ai_only && w->world.model == NONE) || w->held_only))
 		{
 			h2w.weapons[h2w.count++] = w;
@@ -9138,7 +9159,7 @@ H2_ALIGN static void h2_weapons_write(struct build *build, struct region *r, uns
 		else
 			platform_log("h2 weapons: %s made: world model %ld parts, first person %ld nodes %ld parts, %ld animations",
 				w->name, build->models[w->world.model].part_count, w->first_person.node_count,
-				build->models[w->first_person.model].part_count, w->graph->animation_count);
+				w->first_person.model != NONE ? build->models[w->first_person.model].part_count : 0, w->graph ? w->graph->animation_count : 0);
 	}
 	/* the vehicles' tags after the weapons' */
 	h2_vehicles_write(build, r, instances, first + h2w.count * H2W_TAGS_PER_WEAPON, model_first);
