@@ -387,6 +387,8 @@ forge_map_is_halo3 was tried first: tools/linux_link_check.py refuses a weak ref
 short forge_map_count(void);
 char const *forge_map_path(short map_index);
 boolean forge_game_start(short map_index, char const *variant_file, char *why, int why_size);
+int config_boolean(char const *name);
+int config_set(const char *name, const char *value);
 
 static boolean h3m_forge_start(char const *level)
 {
@@ -402,6 +404,10 @@ static boolean h3m_forge_start(char const *level)
 		if (!path || _stricmp(path, level))
 			continue;
 		why[0] = 0;
+		/* (integration build: Halo 3 Forge - its palette, budget, menus - runs only with Forge on (game.forge); START
+		FORGE turns it on for this run, as HALO_FORGE=1 would - config.toml is not changed) */
+		if (!config_boolean("game.forge") && config_set("game.forge", "true"))
+			platform_log("h3 menu: forge: Forge turned on for this run (game.forge)");
 		if (forge_game_start(map_index, NULL, why, sizeof(why)))
 		{
 			platform_log("h3 menu: forge: %s started as Halo 3's Forge", level);
