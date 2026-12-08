@@ -98,6 +98,7 @@ static void state_trace_open(
 		platform_log("state trace: can't write %s", path);
 		return;
 	}
+	platform_log("state trace: writing %s", path);
 	path = getenv("HALO_STATE_TRACE_OBJECTS");
 	if (path && path[0])
 	{
@@ -109,7 +110,6 @@ static void state_trace_open(
 	every = getenv("HALO_STATE_TRACE_EVERY");
 	state_trace_globals.every = every && atol(every) > 0 ? atol(every) : 1;
 	atexit(state_trace_close);
-	platform_log("state trace: writing %s", path);
 	fprintf(state_trace_globals.file, "# chupa-state-trace %d\n", STATE_TRACE_VERSION);
 	fprintf(state_trace_globals.file, "# source=chupathingy\n# tick_rate=%d\n", (int)TICKS_PER_SECOND);
 	platform_log("state trace: every %ld ticks%s", state_trace_globals.every,
