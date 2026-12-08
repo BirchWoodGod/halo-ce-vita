@@ -237,12 +237,20 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 			if (set)
 			{
 				float strength = set == 1 ? key_rim : key;
+				/* (round 23: the custom games lobby's banner - the flag's cloth, both faces - hangs between the light and the
+				camera: lit from behind it was a dark sheet where Xenia shows it pale, its light through the cloth. Its face
+				toward the camera is lit as the one toward the light. HALO_H3_MENU_FLAG_BACKLIT=0: as before) */
+				float way = sign;
+				boolean h3_menu_flag_at(real_point3d const *position);
+
+				if (h3_menu_flag_at(&object->object.position) && env_value("HALO_H3_MENU_FLAG_BACKLIT", 1.0f) != 0.0f)
+					way = -sign;
 
 				lighting->ambient_color.red = lighting->ambient_color.green = lighting->ambient_color.blue = fill;
 				lighting->distant_light_count = 2;
-				lighting->distant_lights[0].direction.i = sign * travel[0];
-				lighting->distant_lights[0].direction.j = sign * travel[1];
-				lighting->distant_lights[0].direction.k = sign * travel[2];
+				lighting->distant_lights[0].direction.i = way * travel[0];
+				lighting->distant_lights[0].direction.j = way * travel[1];
+				lighting->distant_lights[0].direction.k = way * travel[2];
 				lighting->distant_lights[1].direction.i = lighting->distant_lights[1].direction.j = 0.0f;
 				lighting->distant_lights[1].direction.k = -sign;
 				for (k = 0; k < 3; k++)
