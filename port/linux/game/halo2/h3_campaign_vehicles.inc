@@ -1263,13 +1263,44 @@ static boolean vehicle_seatable(long object)
 AI (Outskirts' elevator Warthog's driver's seat, kept for the player:
 before, its crew took it and the player could not drive) */
 
+/* whether a seat of this engine's vehicle is the Halo 3 seat a script names:
+its label, or - a kit stand-in's (W-driver, W-gunner, W-passenger) - by kind:
+Halo 3's _d the driver's seat (the driver flag), _g a gunner's, _p.. a passenger's */
+static boolean vehicle_seat_is(struct unit_seat const *seat, char const *h3_label)
+{
+	size_t length = strlen(h3_label);
+	char const *tail = length > 2 && h3_label[length - 2] == '_' ? h3_label + length - 1 : length > 3 && h3_label[length - 3] == '_' ?
+		h3_label + length - 2 : "";
+
+	if (!_stricmp(seat->label, h3_label))
+		return TRUE;
+	if (tail[0] == 'd')
+		return TEST_FLAG(seat->flags, _unit_seat_driver_bit) || strstr(seat->label, "driver") != NULL;
+	if (tail[0] == 'g')
+		return strstr(seat->label, "gunner") != NULL || strstr(seat->label, "_g") != NULL;
+	if (tail[0] == 'p')
+		return strstr(seat->label, "passenger") != NULL || strstr(seat->label, "_p") != NULL;
+	return FALSE;
+}
+
 static boolean vehicle_seat_reserved(long object, char const *label)
 {
 	long k;
+	struct unit_definition *definition = unit_definition_get(object_get(object)->definition_index);
+	short s;
 
 	for (k = 0; k < h3sv_reserved_count; k++)
-		if (h3sv_reserved[k].object == object && !_stricmp(h3sv_reserved[k].seat, label))
-			return TRUE;
+	{
+		if (h3sv_reserved[k].object != object)
+			continue;
+		for (s = 0; s < definition->unit.seats.count; s++)
+		{
+			struct unit_seat const *seat = TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, s, struct unit_seat);
+
+			if (!_stricmp(seat->label, label) && vehicle_seat_is(seat, h3sv_reserved[k].seat))
+				return TRUE;
+		}
+	}
 	return FALSE;
 }
 
@@ -1319,7 +1350,7 @@ static void vehicle_reserve_seat(unsigned long vehicle_datum, unsigned long seat
 
 			if (iterator.index == player_unit || object->object.parent_object_index != v->object || unit->unit.parent_seat_index < 0 ||
 				unit->unit.parent_seat_index >= definition->unit.seats.count ||
-				_stricmp(TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, unit->unit.parent_seat_index, struct unit_seat)->label, label))
+				!vehicle_seat_is(TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, unit->unit.parent_seat_index, struct unit_seat), label))
 				continue;
 			unit_scripting_exit_vehicle(iterator.index);
 			run_event("vehicle", "%s keeps the %s's %s for the player: its AI got out", thread ? thread->name : "a script", vehicle_short_name(v->palette), label);

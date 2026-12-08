@@ -57,6 +57,8 @@ struct h3d_machine
 	float (*path)[3];       /* (a platform: its elevator node's place at each frame of its position animation, NULL none) */
 	long path_frames;
 	short elevator_node;
+	boolean tour_open;      /* (HALO_H3_DEVICE_TOUR: held open) */
+	short power_group;
 	boolean door_like;      /* (a platform whose node does not move - 030's vault doors: its other nodes turn -: moved as a door) */
 	char tag[48];
 };
@@ -224,6 +226,7 @@ static void devices_gather(struct h3_cache *cache, unsigned long scenario)
 		m->name = (short)get16(e + 2);
 		m->place[0] = getf(e + 8), m->place[1] = getf(e + 12), m->place[2] = getf(e + 16);
 		m->position_group = (short)get16(e + 0x6E);
+		m->power_group = (short)get16(e + 0x6C);
 		m->device_flags = get32(e + 0x70);
 		m->machine_flags = get32(e + 0x74);
 		m->type = h3_cache_read16(cache, t.address + 0x190);
@@ -518,8 +521,13 @@ static void devices_update(void)
 		float step = 1.0f / (30.0f * m->open_time), before = m->position;
 		boolean scripted = FALSE;
 
+		/* (its power group's power, device_group_set on it: an unnamed door of Floodgate or The Storm is powered so) */
+		if (m->power_group >= 0 && m->power_group < H3S_MAXIMUM_DEVICE_GROUPS && h3s.group_known[m->power_group])
+			m->power = h3s.group_value[m->power_group];
 		/* (the scripts': its name's position, else its position group's) */
-		if (m->name >= 0 && m->name < H3S_MAXIMUM_DEVICES && h3s.device_known[m->name])
+		if (m->tour_open)
+			m->wanted = 1.0f, scripted = TRUE;
+		else if (m->name >= 0 && m->name < H3S_MAXIMUM_DEVICES && h3s.device_known[m->name])
 			m->wanted = h3s.device_position[m->name], scripted = TRUE;
 		else if (m->position_group >= 0 && m->position_group < H3S_MAXIMUM_DEVICE_GROUPS && h3s.group_known[m->position_group])
 			m->wanted = h3s.group_value[m->position_group], scripted = TRUE;
@@ -646,6 +654,7 @@ static struct
 	long passable_before, passable_after, blocked_after, not_made;
 	real_vector3d axis;
 	boolean axis_known;
+	real_point3d centre;
 } h3dt;
 
 static char const *devices_tour_ray(struct h3d_machine const *m, real_point3d const *from_side, real_vector3d const *across, float height,
@@ -656,7 +665,8 @@ static char const *devices_tour_ray(struct h3d_machine const *m, real_point3d co
 	real_vector3d to = *across;
 
 	from.z += height;
-	if (!collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
+	/* (objects alone - the machine, or another in the doorway: the structure about a door is its frame) */
+	if (!collision_test_vector(FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
 		FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_vehicles_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
 		FLAG(_collision_test_back_facing_surfaces_bit), &from, &to, ignore, &collision))
 		snprintf(out, size, "clear");
@@ -787,7 +797,16 @@ static void devices_tour(void)
 		h3dt.axis_known = TRUE;
 	}
 	forward = h3dt.axis;
-	side.x = m->place[0] - 2.5f * forward.i, side.y = m->place[1] - 2.5f * forward.j, side.z = m->place[2];
+	/* (through its closed middle: a door's origin can be at its frame's foot or top) */
+	if (h3dt.phase >= 1 && h3dt.phase <= 4)
+	{
+		h3dt.centre = object_get(m->object)->object.bounding_sphere_center;
+		if (h3dt.centre.z - m->place[2] > 0.6f)
+			h3dt.centre.z = m->place[2] + 0.6f;
+		if (h3dt.centre.z < m->place[2] + 0.3f)
+			h3dt.centre.z = m->place[2] + 0.3f;
+	}
+	side.x = h3dt.centre.x - 2.5f * forward.i, side.y = h3dt.centre.y - 2.5f * forward.j, side.z = h3dt.centre.z - 0.3f;
 	across.i = 5.0f * forward.i, across.j = 5.0f * forward.j, across.k = 0.0f;
 	if (h3dt.phase >= 1 && h3dt.phase <= 4)
 	{
@@ -799,8 +818,7 @@ static void devices_tour(void)
 		/* (opened as the scripts would) */
 		if (m->name >= 0 && m->name < H3S_MAXIMUM_DEVICES)
 			h3s.device_position[m->name] = 1.0f, h3s.device_known[m->name] = TRUE;
-		else
-			m->machine_flags &= ~1UL, m->radius = m->radius > 0.0f ? m->radius : 0.0f, m->wanted = 1.0f;
+		m->tour_open = TRUE;
 		m->power = 1.0f;
 		h3dt.phase = 5;
 		h3dt.phase_clock = h3s.clock + 30 + (long)(30.0f * (m->open_time < 4.0f ? m->open_time : 4.0f)) + 30;
@@ -808,9 +826,6 @@ static void devices_tour(void)
 	}
 	if (h3dt.phase == 5)
 	{
-		/* (an unnamed one: held open) */
-		if (!(m->name >= 0 && m->name < H3S_MAXIMUM_DEVICES))
-			m->wanted = 1.0f;
 		devices_tour_ray(m, &side, &across, 0.3f, unit, knee, sizeof(knee));
 		devices_tour_ray(m, &side, &across, 0.6f, unit, chest, sizeof(chest));
 		platform_log("h3 devices: tour shot: %ld-%s-after", h3dt.machine, m->name >= 0 && m->name < h3s.object_count ? h3s.objects[m->name].name : m->tag);

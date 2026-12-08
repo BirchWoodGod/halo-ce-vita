@@ -1426,6 +1426,28 @@ static boolean player_position(real_point3d *point)
 	return TRUE;
 }
 
+/* (h3-play) whether the player is in a trigger volume: his origin (the
+feet) or his middle (the bounding sphere's centre, as Halo 3 tests an
+object) - 020's cave_a_start_trig starts a little over the floor, and the
+player stood in its middle with his feet under it: before, his origin
+alone, and the mission waited. HALO_H3_VOLUME_FEET=1: the origin alone */
+static boolean player_in_volume(long volume)
+{
+	long player = local_player_get_player_index(0);
+	long unit = player != NONE ? player_get(player)->unit_index : NONE;
+	real_point3d point;
+
+	if (unit == NONE || !object_try_and_get(unit))
+		return FALSE;
+	object_get_origin(unit, &point);
+	if (volume_holds(volume, &point))
+		return TRUE;
+	if (getenv("HALO_H3_VOLUME_FEET") && atoi(getenv("HALO_H3_VOLUME_FEET")))
+		return FALSE;
+	return volume_holds(volume, &object_get(object_get(unit)->object.parent_object_index != NONE ? object_get(unit)->object.parent_object_index : unit)->object.bounding_sphere_center) ||
+		volume_holds(volume, &object_get(unit)->object.bounding_sphere_center);
+}
+
 /* an expression's value: FALSE if it is not known here */
 
 /* ---------- Halo 3's cinematics (h3/pc-acc8)
@@ -2209,7 +2231,7 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 
 		if (!volume)
 			return FALSE;
-		*value = player_position(&point) && volume_holds((long)(short)(get32(volume + 0x10) & 0xFFFF), &point) ? 1.0f : 0.0f;
+		*value = player_position(&point) && player_in_volume((long)(short)(get32(volume + 0x10) & 0xFFFF)) ? 1.0f : 0.0f;
 		return TRUE;
 	}
 	case _h3s_random_range:
@@ -2232,9 +2254,28 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		unsigned char const *object = volume ? expression_at(expression_next(volume)) : NULL;
 		real_point3d point;
 
-		if (!volume || !object || !expression_is_player(object, 0))
+		if (!volume || !object)
 			return FALSE;
-		*value = player_position(&point) && volume_holds((long)(short)(get32(volume + 0x10) & 0xFFFF), &point) ? 1.0f : 0.0f;
+		if (!expression_is_player(object, 0))
+		{
+			/* (h3-play: an AI's unit - (ai_get_object ..) - or a vehicle made here -
+			(ai_vehicle_get_from_starting_location ..): where it is; 040's
+			gauss_nav_intro waits for the intro Warthog in vol_intro_start.
+			HALO_H3_VOLUME_OBJECTS=0: not known, as before) */
+			long vehicle;
+
+			if (getenv("HALO_H3_VOLUME_OBJECTS") && !atoi(getenv("HALO_H3_VOLUME_OBJECTS")))
+				return FALSE;
+			if (expression_object_position(object, &point))
+				;
+			else if ((vehicle = vehicle_of_expression(expression_next(volume), NULL)) != NONE && vehicle_there(&h3sv.vehicles[vehicle]))
+				object_get_origin(h3sv.vehicles[vehicle].object, &point);
+			else
+				return FALSE;
+			*value = volume_holds((long)(short)(get32(volume + 0x10) & 0xFFFF), &point) ? 1.0f : 0.0f;
+			return TRUE;
+		}
+		*value = player_position(&point) && player_in_volume((long)(short)(get32(volume + 0x10) & 0xFFFF)) ? 1.0f : 0.0f;
 		return TRUE;
 	}
 	case _h3s_script_finished:

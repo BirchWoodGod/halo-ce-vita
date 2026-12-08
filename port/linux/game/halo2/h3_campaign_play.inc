@@ -69,8 +69,12 @@ static struct
 	/* the way */
 	struct path_result path;
 	boolean path_valid;
+	/* (the search's own surfaces' entry points, when the engine's smoothed path is refused - its obstacle avoidance among
+	the jungle's trees -: the bots' unsmoothed fallback) */
+	real_point3d way[64];
+	short way_count, way_index;
 	long path_clock;
-	long path_searches, path_failures, path_logged;
+	long path_searches, path_failures, path_logged, path_raw;
 	/* headway */
 	real_point3d headway_point;
 	long headway_clock;
@@ -80,6 +84,12 @@ static struct
 	long enemy;
 	long enemy_since;
 	long last_grenade;
+	boolean vehicle_told;
+	int vehicle_button;
+	boolean was_seated;
+	long at_goal_since;
+	long vehicle_given_up[16];
+	int vehicle_given_up_next;
 	long shots_held;
 	/* stalls */
 	unsigned long stall_progress;
@@ -123,6 +133,8 @@ static void play_goal_set(short kind, long index, real_point3d const *at, char c
 	h3p.path_clock = -100000;
 	h3p.best_distance = 1.0e9f;
 	h3p.headway_clock = h3s.clock;
+	h3p.vehicle_told = FALSE;
+	h3p.at_goal_since = NONE;
 	snprintf(h3p.goal_why, sizeof(h3p.goal_why), "%s", why);
 	if (kind != _play_goal_enemy)
 		run_event("goal", "%s %s at %.1f %.1f %.1f, %s", play_goal_names[kind],
@@ -172,9 +184,29 @@ static void play_path_search(long unit, real_point3d const *here)
 		boolean found = path_state_find(&h3p_state);
 
 		csmemset(&h3p.path, 0, sizeof(h3p.path));
+		h3p.way_count = h3p.way_index = 0;
 		if (path_state_build_path(&h3p_state, &h3p.path) && h3p.path.step_count > 0)
 			h3p.path_valid = TRUE;
-		else
+		else if (found || h3p_state.closest_node_index != NONE)
+		{
+			/* (the raw way: from the goal's surface's node - else the closest reached - back by the parents) */
+			short node = path_node_from_hash_table(&h3p_state, goal_surface), k, n = 0;
+			real_point3d reverse[64];
+
+			if (node == NONE)
+				node = h3p_state.closest_node_index;
+			for (k = 0; node != NONE && node >= 0 && node < h3p_state.node_count && n < 64 && k < 1100; k++)
+			{
+				reverse[n++] = h3p_state.node_list[node].entry_point;
+				node = h3p_state.node_list[node].parent_node_index;
+			}
+			for (k = 0; k < n; k++)
+				h3p.way[k] = reverse[n - 1 - k];
+			h3p.way_count = n;
+			h3p.path_valid = n > 0;
+			h3p.path_raw++;
+		}
+		if (!h3p.path_valid)
 		{
 			h3p.path_failures++;
 			if (h3s.clock - h3p.path_logged >= 300)
@@ -194,6 +226,16 @@ static void play_waypoint(real_point3d const *here, real_point3d *waypoint)
 	*waypoint = h3p.goal;
 	if (!h3p.path_valid)
 		return;
+	if (h3p.way_count > 0)
+	{
+		while (h3p.way_index < h3p.way_count && play_distance2d(here, &h3p.way[h3p.way_index]) < 0.8f)
+			h3p.way_index++;
+		if (h3p.way_index < h3p.way_count)
+			*waypoint = h3p.way[h3p.way_index];
+		else
+			h3p.path_clock = -100000;
+		return;
+	}
 	while (h3p.path.step_index < h3p.path.step_count &&
 		play_distance2d(here, &h3p.path.steps[(int)h3p.path.step_index].point) < 0.8f)
 	{
@@ -203,6 +245,31 @@ static void play_waypoint(real_point3d const *here, real_point3d *waypoint)
 		*waypoint = h3p.path.steps[(int)h3p.path.step_index].point;
 	else
 		h3p.path_clock = -100000;  /* (the path's end: searched again) */
+}
+
+/* a vehicle's seat to walk to: its driver's seat when free, else the
+nearest free one - the engine's entrance point of it (the player enters
+from there: unit_find_nearby_seat) - FALSE none */
+static boolean play_seat_entrance(long unit, long vehicle, real_point3d const *here, real_point3d *at, short *chosen)
+{
+	struct unit_definition *definition = unit_definition_get(object_get(vehicle)->definition_index);
+	float best = 1.0e9f;
+	short k;
+
+	*chosen = NONE;
+	for (k = 0; k < definition->unit.seats.count; k++)
+	{
+		struct unit_seat *seat = TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, k, struct unit_seat);
+		real_point3d entrance, position;
+		float d;
+
+		if (unit_seat_filled(vehicle, k) || !seat->label[0] || !unit_get_seat_entrance_point(unit, vehicle, k, &entrance, &position, NULL))
+			continue;
+		d = sqrtf(distance_squared3d(&entrance, here)) - (TEST_FLAG(seat->flags, _unit_seat_driver_bit) ? 1000.0f : 0.0f);
+		if (d < best)
+			best = d, *at = entrance, *chosen = k;
+	}
+	return *chosen != NONE;
 }
 
 /* the eye's line to a point is clear of the structure */
@@ -346,7 +413,11 @@ static void play_choose(long unit, real_point3d const *here)
 			if (play_thread_waits(t, 150) && wait_mentions_vehicle((unsigned long)h3s.steps[t->pc].a, 0))
 			{
 				long vehicle = vehicle_nearest_drivable(here, 120.0f);
+				int g;
 
+				for (g = 0; g < 16 && vehicle != NONE; g++)
+					if (h3p.vehicle_given_up[g] == vehicle)
+						vehicle = NONE;
 				if (vehicle != NONE)
 				{
 					real_point3d at;
@@ -399,7 +470,7 @@ static void play_choose(long unit, real_point3d const *here)
 				continue;
 			volume = wait_volume((unsigned long)h3s.steps[t->pc].a, h3p.volume_given_up, 0);
 			if (volume == NONE || strstr(h3s.volumes[volume].name, "out_of_bounds") || strstr(h3s.volumes[volume].name, "kill") ||
-				strstr(h3s.volumes[volume].name, "oob") || volume_holds(volume, here))
+				strstr(h3s.volumes[volume].name, "oob") || player_in_volume(volume))
 				continue;
 			volume_centre(volume, 0.5f, &middle);
 			score = sqrtf(distance_squared3d(&middle, here)) + (t->type == 0 ? 100000.0f : 0.0f);
@@ -481,6 +552,8 @@ static void play_give_up(char const *why)
 		h3p.device_given_up[h3p.goal_index] = TRUE;
 	else if (h3p.goal_kind == _play_goal_enemy)
 		h3p.enemy_given_up[h3p.enemy_given_up_next++ % 32] = h3p.goal_index;
+	else if (h3p.goal_kind == _play_goal_vehicle)
+		h3p.vehicle_given_up[h3p.vehicle_given_up_next++ % 16] = h3p.goal_index;
 	h3p.gave_up++;
 	run_event("stuck", "gave up the %s goal (%s)", play_goal_names[h3p.goal_kind], why);
 	h3p.goal_kind = _play_goal_none;
@@ -621,6 +694,8 @@ static void play_update(long unit)
 		h3p.stall_since = h3s.clock;
 		for (s = 0; s < 32; s++)
 			h3p.enemy_given_up[s] = NONE;
+		for (s = 0; s < 16; s++)
+			h3p.vehicle_given_up[s] = NONE;
 		run_event("harness", "play mode: walking, no forced waits until a stall of %ld s (%s)", h3p.force_seconds,
 			h3p.force_seconds ? "then the oldest wait is passed and counted" : "the run ends at the first stall");
 	}
@@ -759,6 +834,10 @@ static void play_update(long unit)
 	if (h3s.clock % 45 == 0 && (h3p.goal_kind != _play_goal_enemy))
 		play_choose(unit, &here);
 
+	if (seated && !h3p.was_seated)
+		run_event("vehicle", "the player is in the %s (seat %d; the button last pressed %d)", tag_get_name(object_get(object->object.parent_object_index)->definition_index),
+			(int)((struct unit_datum *)object)->unit.parent_seat_index, h3p.vehicle_button);
+	h3p.was_seated = seated;
 	/* in a vehicle the scripts no longer want him in: out (the action button) */
 	if (seated)
 	{
@@ -783,7 +862,12 @@ static void play_update(long unit)
 		if (h3p.goal_kind == _play_goal_enemy && object_try_and_get(h3p.goal_index))
 			h3p.goal = object_get(h3p.goal_index)->object.position;
 		else if (h3p.goal_kind == _play_goal_vehicle && object_try_and_get(h3p.goal_index))
-			object_get_origin(h3p.goal_index, &h3p.goal);
+		{
+			short seat;
+
+			if (!play_seat_entrance(unit, h3p.goal_index, &here, &h3p.goal, &seat))
+				object_get_origin(h3p.goal_index, &h3p.goal);
+		}
 		else if (h3p.goal_kind == _play_goal_giant && h3p.goal_index < h3sv.vehicle_count)
 		{
 			struct h3sv_vehicle const *v = &h3sv.vehicles[h3p.goal_index];
@@ -809,9 +893,9 @@ static void play_update(long unit)
 			play_path_search(unit, &here);
 		play_waypoint(&here, &waypoint);
 		distance = sqrtf(distance_squared3d(&here, &h3p.goal));
-		reach = h3p.goal_kind == _play_goal_device ? 1.2f : h3p.goal_kind == _play_goal_vehicle ? 2.5f : h3p.goal_kind == _play_goal_giant ? 12.0f : 1.0f;
+		reach = h3p.goal_kind == _play_goal_device ? 1.2f : h3p.goal_kind == _play_goal_vehicle ? 0.6f : h3p.goal_kind == _play_goal_giant ? 12.0f : 1.0f;
 		/* (a volume: in it is there) */
-		if (h3p.goal_kind == _play_goal_volume && volume_holds(h3p.goal_index, &here))
+		if (h3p.goal_kind == _play_goal_volume && player_in_volume(h3p.goal_index))
 			distance = 0.0f;
 		if (distance > reach)
 		{
@@ -834,13 +918,30 @@ static void play_update(long unit)
 		}
 		else if (h3p.goal_kind == _play_goal_device || h3p.goal_kind == _play_goal_vehicle)
 		{
+			if (h3p.at_goal_since == NONE || h3p.at_goal_since > h3s.clock)
+				h3p.at_goal_since = h3s.clock;
 			/* (there: the action button, as a player uses a switch or boards) */
 			if (h3s.clock % 30 < 10)
 			{
-				buttons |= PLAY_BUTTON_ACTION;
+				/* (a vehicle: the action button, else - none seats him in 3 s - the pad's other buttons in turn; the one that
+				did is logged) */
+				static int const others[5] = { PLAY_BUTTON_ACTION, 64, 16, 256, 512 };
+
+				h3p.vehicle_button = h3p.goal_kind == _play_goal_vehicle ? others[((h3s.clock - h3p.at_goal_since) / 90) % 5] : PLAY_BUTTON_ACTION;
+				buttons |= h3p.vehicle_button;
 				if (h3s.clock % 30 == 0)
 				{
 					h3p.presses++;
+					if (h3p.goal_kind == _play_goal_vehicle && !h3p.vehicle_told)
+					{
+						short seat = NONE, state = unit_find_nearby_seat(unit, h3p.goal_index, &seat);
+						struct unit_definition *definition = unit_definition_get(object_get(h3p.goal_index)->definition_index);
+
+						h3p.vehicle_told = TRUE;
+						run_event("vehicle", "the player at the %s's seat entrance presses the action button: the engine's nearby seat %s (state %d)",
+							tag_get_name(object_get(h3p.goal_index)->definition_index), seat >= 0 && seat < definition->unit.seats.count ?
+							TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, seat, struct unit_seat)->label : "none", (int)state);
+					}
 					if (h3p.goal_kind == _play_goal_device && !h3p.device_pressed[h3p.goal_index])
 					{
 						h3p.device_pressed[h3p.goal_index] = TRUE;
@@ -850,6 +951,9 @@ static void play_update(long unit)
 			}
 			if (h3s.clock - h3p.goal_since > 600 && h3p.goal_kind == _play_goal_device)
 				play_give_up("pressed 20 s, the script still waits");
+			/* (a vehicle he cannot get into: another goal - the wait's other way, a volume -) */
+			if (h3p.goal_kind == _play_goal_vehicle && h3p.vehicle_told && h3s.clock - h3p.at_goal_since > 600)
+				play_give_up("pressed 20 s at its seat, not in");
 		}
 
 		/* headway: the goal 1 unit nearer within 5 s; else jump, side-step; 25 s: given up */
@@ -900,7 +1004,7 @@ static void play_summary_line(void)
 	if (!h3p.on)
 		return;
 	run_event("summary", "play: stalls %ld, forced waits %ld (%ld of them on what is not known here), stuck %ld, goals given up %ld, "
-		"falls %ld, jumps %ld, action presses %ld, grenades %ld, path searches %ld (%ld found none)", h3p.stalls, h3p.forced,
+		"falls %ld, jumps %ld, action presses %ld, grenades %ld, path searches %ld (%ld found none, %ld walked unsmoothed)", h3p.stalls, h3p.forced,
 		h3p.forced_unknown, h3p.stuck_count, h3p.gave_up, h3p.fell, h3p.jumps, h3p.presses, h3p.grenades, h3p.path_searches,
-		h3p.path_failures);
+		h3p.path_failures, h3p.path_raw);
 }
