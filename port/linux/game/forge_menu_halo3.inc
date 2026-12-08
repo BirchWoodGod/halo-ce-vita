@@ -1161,7 +1161,7 @@ static boolean forge_menu_halo3_prompts_draw(
 	keyboard = ui_overlay_keyboard() != 0;
 	for (index = 0; index < count && length < (long)NUMBEROF(line) - 48; index++)
 	{
-		char const *word = prompts[index].word, *source;
+		char const *word = prompts[index].word, *source, *start;
 		char shown[64];
 		boolean upper = TRUE;
 		short w;
@@ -1207,12 +1207,15 @@ static boolean forge_menu_halo3_prompts_draw(
 			else if (!strncmp(source, "RS: ", 4))
 				source += 4;
 		}
-		/* (the port's capitals as Halo 3's words: "SPEED: SLOW" "Speed: Slow") */
-		for (; *source && length < (long)NUMBEROF(line) - 8; source++)
+		/* (the port's capitals as Halo 3's words: "SPEED: SLOW" "Speed: Slow";
+		the first letter is the start of whichever text is copied - the word,
+		a part of it, or Halo 3's word from the table, whose byte before is
+		not ours to read) */
+		for (start = source; *source && length < (long)NUMBEROF(line) - 8; source++)
 		{
 			unsigned char c = (unsigned char)*source;
 
-			if (source == word || source[-1] == ' ' || source[-1] == '/' || source[-1] == '(')
+			if (source == start || source[-1] == ' ' || source[-1] == '/' || source[-1] == '(')
 				upper = TRUE;
 			line[length++] = (wchar_t)(!upper && c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
 			upper = FALSE;
