@@ -11,10 +11,10 @@ Which user's code each piece is (round 17: three readers made one):
   bytes), with the water's modifier bytes and constant (0x18);
 - a type 8 curve walked: the campaign's (h3fx_segments_value: a segment's
   kind its word's top byte, else its bottom - MCC's); each user's answer to
-  a bad curve kept (the menu's value so far, the campaign's 1, the water's
-  curve left out: H3FXT_RULE_WHOLE_CURVES);
+  a bad curve: the menu's value so far (the water's too: its own - the
+  curve left out - made no difference on its maps), the campaign's 1;
 - the evaluation: the menu's (fxm_fraction, fxm_value, fxm_color), the
-  water's differences as rules (h3fxt.h's H3FXT_RULE_*); the campaign does
+  water's differences as rules (h3_fx_tags.h's H3FXT_RULE_*); the campaign does
   not evaluate here - it samples the functions into Halo 2's (h3_effects.inc);
 - a render method's option and map by name: the menu's and campaign's (the
   same code), the water's by-index read of the blend mode and black point
@@ -256,21 +256,16 @@ float h3fxt_fraction(struct h3fxt_function const *f, float const *inputs, long i
 	long used = 0, more = 0, segments = 0;
 	int status;
 
-	if ((rules & H3FXT_RULE_BASIC_OTHERS) && f->type != 8)
-		return basic;
 	switch (f->type)
 	{
 		case 1:
 			return basic;
 		case 8:
 			a = h3fxt_curve(f->words, f->word_count, x, &used, &split, &segments, &status);
-			if ((rules & H3FXT_RULE_WHOLE_CURVES) && (status != H3FXT_CURVE_OK || segments > 4))
-				return basic;
 			if (f->ranged && used < f->word_count)
 			{
 				b = h3fxt_curve(f->words + used, f->word_count - used, x, &more, &split, &segments, &status);
-				if (!(rules & H3FXT_RULE_WHOLE_CURVES) || (status == H3FXT_CURVE_OK && segments <= 4))
-					a += (b - a) * r;
+				a += (b - a) * r;
 			}
 			return (rules & H3FXT_RULE_UNCLAMPED) ? a : h3fxt_clamp01(a);
 		case 3:

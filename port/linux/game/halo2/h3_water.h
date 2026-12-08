@@ -44,6 +44,7 @@ Tests: HALO_H3_WATER_PLACE, _ITEM, _PITCH, HALO_H3_WATER_SHOTS (h3_water.c).
 #define __H3_WATER_H
 
 #include "cseries.h"
+#include "h3_fx_tags.h"
 
 enum
 {
@@ -140,9 +141,9 @@ sprite, billboard and functions) - the globals' moving-object ripples
 (fx\water\default_small/medium/large), and the grenades' detonations under
 the water (their effect's parts not "air only", the explosion's water
 splash and ripple).
-(Particle code: water-scoped. The functions, emitters and movement are the
-general Halo 3 particle data - h3_water_function_value could be shared with
-a general Halo 3 particle port later; see the notes) */
+(Particle code: water-scoped. The functions, emitters and particles are read
+by the shared Halo 3 effects reader, h3_fx_tags.c; the movement is the
+water's own) */
 enum
 {
 	H3_WATER_SPLASH_STEP_WALK,
@@ -170,7 +171,6 @@ enum
 	H3_WATER_SPLASH_EXPLOSION_RIPPLE,      /* fx\water\explosion_medium (rwrd) */
 	H3_WATER_SPLASH_KINDS,
 	H3_WATER_SPLASH_EMITTERS = 12,
-	H3_WATER_FUNCTION_SEGMENTS = 4,
 	H3_WATER_SPRITES = 16
 };
 
@@ -189,26 +189,14 @@ struct h3_water_ripple_definition
 	short foam_function;
 };
 
-/* a Halo 3 particle property's function (0x20: its input, range input,
-output modifier and its input; its data: byte 0 the type - 1 basic, 8 a
-curve -, byte 1 its flags - bit 0 ranged -, byte 2 a colour's, 4 and 8 the
-least and most (a colour's: A R G B at 4 and 0x10), from 0x20 its curves:
-each a count, then segments - a kind byte (4 linear: 2 terms, 7 cubic: 4),
-the end of its input, its terms -; all big-endian as the 360 stores them).
+/* a Halo 3 particle property's function: the shared Halo 3 effects reader's
+(h3_fx_tags.h, round 17: h3fxt_function_read), evaluated by its evaluator
+under the water's own rules (H3FXT_RULES_WATER: h3_water_function_value).
 Its inputs (h3_water.c H3_WATER_INPUT_*): Halo 3's particle age, system
 age, randoms, correlations, effect scales A and B ... */
 struct h3_water_function
 {
-	unsigned char input, range, modifier, modifier_input;
-	unsigned char type, ranged, colour, curve_count;
-	float lo, hi;
-	float colours[2][3];
-	unsigned char segment_count[2];
-	struct
-	{
-		unsigned char kind;              /* 4 a x + b, 7 a cubic of x, 10 a cubic of (x - start) / width */
-		float end, terms[4], start, width;
-	} segments[2][H3_WATER_FUNCTION_SEGMENTS];
+	struct h3fxt_function f;
 };
 
 /* a particle system's emitter: its particle's sprite and look, its

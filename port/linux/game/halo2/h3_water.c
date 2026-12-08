@@ -321,63 +321,19 @@ static boolean h3_water_splashes_on(void)
 	return on;
 }
 
-/* a curve's value at x: its segment whose end is past x (a linear one's
-terms a x + b, a cubic one's a x^3 + b x^2 + c x + d - of x itself, not of
-the segment's own span) */
-static float h3_water_curve(struct h3_water_function const *f, int curve, float x)
-{
-	int k;
-
-	for (k = 0; k < f->segment_count[curve]; k++)
-	{
-		if (x <= f->segments[curve][k].end || k == f->segment_count[curve] - 1)
-		{
-			float const *t = f->segments[curve][k].terms, w = f->segments[curve][k].width;
-
-			if (f->segments[curve][k].kind == 10)
-			{
-				float u = w > 0.0f ? (x - f->segments[curve][k].start) / w : 0.0f;
-
-				u = u < 0.0f ? 0.0f : u > 1.0f ? 1.0f : u;
-				return ((t[0] * u + t[1]) * u + t[2]) * u + t[3];
-			}
-			return f->segments[curve][k].kind == 4 ? t[0] * x + t[1] : ((t[0] * x + t[1]) * x + t[2]) * x + t[3];
-		}
-	}
-	return x;
-}
-
+/* a function's value (and its colour) at its inputs: the shared evaluator
+(h3_fx_tags.c) under the water's rules (H3FXT_RULES_WATER) - its fraction
+not held to 0..1, the output modifier, a colour from its first to its last,
+the constant when there is no data, an input past the inputs 0 (the range
+0.5); each needed for its splashes to stay as they were (round 17) */
 float h3_water_function_value(
 	struct h3_water_function const *f,
 	float const *inputs,
 	float rgb[3])
 {
-	float x = f->input < H3_WATER_INPUTS ? inputs[f->input] : 0.0f, range = f->range < H3_WATER_INPUTS ? inputs[f->range] : 0.5f, t, v;
-
-	/* (a basic one is its least - or, ranged, between its least and most by
-	its range input; a curve its curve - or, ranged, between its two curves -
-	from its least to its most) */
-	if (f->type == 8 && f->curve_count > 0)
-	{
-		t = h3_water_curve(f, 0, x);
-		if (f->ranged && f->curve_count > 1)
-			t += (h3_water_curve(f, 1, x) - t) * range;
-	}
-	else
-		t = f->ranged ? range : 0.0f;
-	v = f->lo + (f->hi - f->lo) * t;
 	if (rgb)
-	{
-		int c;
-
-		for (c = 0; c < 3; c++)
-			rgb[c] = f->colour ? f->colours[0][c] + (f->colours[1][c] - f->colours[0][c]) * (t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t) : 1.0f;
-	}
-	if (f->modifier == 1 && f->modifier_input < H3_WATER_INPUTS)
-		v += inputs[f->modifier_input];
-	else if (f->modifier == 2 && f->modifier_input < H3_WATER_INPUTS)
-		v *= inputs[f->modifier_input];
-	return v;
+		h3fxt_color(&f->f, inputs, H3_WATER_INPUTS, 0, H3FXT_RULES_WATER, rgb);
+	return h3fxt_value(&f->f, inputs, H3_WATER_INPUTS, 0, H3FXT_RULES_WATER);
 }
 
 /* a ripple of a kind stamped at x y (scaled) */

@@ -2780,88 +2780,24 @@ H3_ALIGN static unsigned char *bitmap_bytes_now(struct build *build, long tag, u
 
 /* ---------- private code: Halo 3's water splashes (h3_water.h) */
 
-/* (a particle property's function data: big-endian as the 360 stores it,
-even in the cache's layout) */
-H3_ALIGN static float splash_be_float(unsigned char const *p)
-{
-	unsigned char s[4] = { p[3], p[2], p[1], p[0] };
-
-	return readf(s);
-}
-
-H3_ALIGN static unsigned long splash_be32(unsigned char const *p)
-{
-	return ((unsigned long)p[0] << 24) | ((unsigned long)p[1] << 16) | ((unsigned long)p[2] << 8) | p[3];
-}
-
 /* a particle property (0x20: input, range input, output modifier and its
-input bytes, the function's data at 4, its constant at 0x18) read as Halo
-3's function (h3_water.h struct h3_water_function) */
+input bytes, the function's data at 4, its constant at 0x18) read by the
+shared Halo 3 effects reader (h3_fx_tags.c) */
 H3_ALIGN static void splash_function(struct h3_cache *cache, unsigned long at, struct h3_water_function *f)
 {
-	unsigned long size = 0, bytes = 0, o = 0x20;
-	unsigned char header[4], d[0x140];
-	int c;
+	h3fxt_function_read(cache, at, &f->f);
+}
 
-	memset(f, 0, sizeof(*f));
-	f->type = 1;
-	f->lo = f->hi = h3_cache_readf(cache, at + 0x18);
-	if (!h3_cache_read(cache, at, 4, header))
-		return;
-	f->input = header[0], f->range = header[1], f->modifier = header[2], f->modifier_input = header[3];
-	if (!h3_cache_data(cache, at + 4, &size, &bytes) || size < 0x20)
-		return;
-	if (size > sizeof(d))
-		size = sizeof(d);
-	if (!h3_cache_read(cache, bytes, size, d))
-		return;
-	f->type = d[0];
-	f->ranged = d[1] & 1;
-	f->colour = d[2];
-	f->lo = splash_be_float(d + 4);
-	f->hi = splash_be_float(d + 8);
-	if (!(fabsf(f->lo) < 1e6f) || !(fabsf(f->hi) < 1e6f))
-		f->lo = f->hi = 0.0f;
-	/* (a colour's: its first colour at 4, its last at 0x10 - A R G B) */
-	if (f->colour)
-	{
-		for (c = 0; c < 3; c++)
-		{
-			f->colours[0][c] = d[5 + c] / 255.0f;
-			f->colours[1][c] = d[0x11 + c] / 255.0f;
-		}
-	}
-	/* (a curve's: its curves - the ranged one's two - from 0x20) */
-	for (c = 0; f->type == 8 && c < 2 && o + 4 <= size; c++)
-	{
-		unsigned long count = splash_be32(d + o), k;
-
-		o += 4;
-		if (count < 1 || count > H3_WATER_FUNCTION_SEGMENTS)
-			break;
-		for (k = 0; k < count; k++)
-		{
-			unsigned char kind = d[o];
-			/* (kind 10, as the campaign's effects reader found it - h3_effects.inc
-			h3fx_segments_value: a cubic of the segment's own 0..1, then its start
-			x, its width and a word not read) */
-			int terms = kind == 4 ? 2 : kind == 7 ? 4 : kind == 10 ? 7 : 0, t;
-
-			if (!terms || o + 8 + 4 * terms > size)
-				break;
-			f->segments[c][k].kind = kind;
-			f->segments[c][k].end = splash_be_float(d + o + 4);
-			for (t = 0; t < terms && t < 4; t++)
-				f->segments[c][k].terms[t] = splash_be_float(d + o + 8 + 4 * t);
-			f->segments[c][k].start = kind == 10 ? splash_be_float(d + o + 8 + 16) : 0.0f;
-			f->segments[c][k].width = kind == 10 ? splash_be_float(d + o + 8 + 20) : 0.0f;
-			o += 8 + 4 * terms;
-		}
-		if (k < count)
-			break;
-		f->segment_count[c] = (unsigned char)count;
-		f->curve_count = (unsigned char)(c + 1);
-	}
+/* (a property's least and most as the water reads them: the constant when
+there is no data, both 0 past 1e6) */
+H3_ALIGN static void splash_bounds(struct h3_water_function const *f, float *lo, float *hi)
+{
+	if (!f->f.present)
+		*lo = *hi = f->f.constant;
+	else if (!(fabsf(f->f.minimum) < 1e6f) || !(fabsf(f->f.maximum) < 1e6f))
+		*lo = *hi = 0.0f;
+	else
+		*lo = f->f.minimum, *hi = f->f.maximum;
 }
 
 /* (a property's range, for the log: its least and most) */
@@ -2870,9 +2806,11 @@ H3_ALIGN static char const *splash_function_text(struct h3_water_function const 
 	static char text[16][96];
 	static int next;
 	char *t = text[next++ & 15];
+	float lo, hi;
 
-	snprintf(t, 96, "%s%d/%d %.3g..%.3g%s", f->type == 8 ? "curve" : "basic", f->input, f->range, f->lo, f->hi,
-		f->ranged ? " ranged" : "");
+	splash_bounds(f, &lo, &hi);
+	snprintf(t, 96, "%s%d/%d %.3g..%.3g%s", f->f.present && f->f.type == 8 ? "curve" : "basic", f->f.input, f->f.range, lo, hi,
+		f->f.present && f->f.ranged ? " ranged" : "");
 	return t;
 }
 
@@ -2927,38 +2865,30 @@ H3_ALIGN static long splash_particle(struct build *build, long prt3, struct h3_w
 {
 	struct h3_cache *cache = build->cache;
 	struct h3_cache_tag t;
-	long count = 0, i, bitmap = NONE, options = 0, first_sequence;
-	unsigned long params, at;
+	struct h3fxt_particle particle;
+	long i, bitmap = NONE;
+	unsigned long rm;
+	short blend;
+	char const *black;
 
 	m->additive = m->multiply = m->black_point = FALSE;
 	m->sprite_count = 0;
-	if (prt3 == NONE || !h3_cache_tag_get(cache, prt3, &t) || t.group_tag != 'prt3' || !t.address)
+	if (!h3fxt_particle_read(cache, prt3, &particle))
 		return NONE;
-	if (h3_cache_block(cache, t.address + 0x58, 0x3C, &count, &params))
-	{
-		for (i = 0; i < count && bitmap == NONE; i++)
-		{
-			char const *name = h3_cache_string(cache, h3_cache_read32(cache, params + 0x3C * i));
-
-			if (!strcmp(name, "base_map"))
-				bitmap = h3_cache_reference(cache, params + 0x3C * i + 8);
-		}
-	}
-	if (h3_cache_block(cache, t.address + 0x4C, 2, &options, &at) && options > 1)
-	{
-		short blend = h3_cache_read16(cache, at + 2);
-
-		m->additive = blend == 1 || blend == 6 || blend == 7 || blend == 8 || blend == 9;
-		m->multiply = blend == 2 || blend == 4;
-		m->black_point = options > 6 && h3_cache_read16(cache, at + 2 * 6) != 0;
-	}
-	m->billboard = h3_cache_read16(cache, t.address + 0x14);
-	first_sequence = h3_cache_read16(cache, t.address + 0x16);
-	m->random_rotation = (h3_cache_read32(cache, t.address + 0x10) & 4) != 0;
-	splash_function(cache, t.address + 0x9C, &m->colour);
-	splash_function(cache, t.address + 0xBC, &m->intensity);
-	splash_function(cache, t.address + 0xDC, &m->particle_alpha);
-	splash_function(cache, t.address + 0x100, &m->frame);
+	rm = particle.address + H3FXT_PRT3_DEFINITION;
+	bitmap = h3fxt_rm_bitmap(cache, rm, "base_map");
+	/* (its blend mode and black point by their names: the same as the
+	options' [1] and [6] of particle.rmdf) */
+	blend = h3fxt_rm_option(cache, rm, "blend_mode", NULL);
+	m->additive = blend == 1 || blend == 6 || blend == 7 || blend == 8 || blend == 9;
+	m->multiply = blend == 2 || blend == 4;
+	m->black_point = h3fxt_rm_option(cache, rm, "black_point", &black) > 0;
+	m->billboard = particle.billboard;
+	m->random_rotation = (particle.appearance & 4) != 0;
+	m->colour.f = particle.color;
+	m->intensity.f = particle.intensity;
+	m->particle_alpha.f = particle.alpha;
+	m->frame.f = particle.frame;
 	/* (its sprites: its first sequence's, those of the bitmap's first image;
 	its format - 0x60 its images, 0xC of the first: 1 y8, 2 ay8 - a grey one's
 	alpha its grey) */
@@ -2968,7 +2898,7 @@ H3_ALIGN static long splash_particle(struct build *build, long prt3, struct h3_w
 		long images = 0;
 		unsigned long image_at;
 
-		if (h3_cache_block(cache, t.address + 0x60, 0x30, &images, &image_at) && images > 0)
+		if (h3_cache_block(cache, t.address + H3FXT_BITM_IMAGES, H3FXT_BITM_IMAGE_SIZE, &images, &image_at) && images > 0)
 		{
 			short format = h3_cache_read16(cache, image_at + 0xC);
 
@@ -2977,27 +2907,15 @@ H3_ALIGN static long splash_particle(struct build *build, long prt3, struct h3_w
 	}
 	if (bitmap != NONE && h3_cache_tag_get(cache, bitmap, &t) && t.address)
 	{
-		long sequences = 0, sprites = 0, first = 0;
-		unsigned long sequence_at, sprite_at;
+		long sequences = h3fxt_sequence_count(cache, bitmap), first;
+		struct h3fxt_sprite sprites[H3_WATER_SPRITES];
 
-		if (h3_cache_block(cache, t.address + 0x54, 0x40, &sequences, &sequence_at) && sequences > 0)
+		if (sequences > 0)
 		{
-			first = first_sequence >= 0 && first_sequence < sequences ? first_sequence : 0;
-			if (h3_cache_block(cache, sequence_at + 0x40 * first + 0x34, 0x20, &sprites, &sprite_at))
-			{
-				for (i = 0; i < sprites && m->sprite_count < H3_WATER_SPRITES; i++)
-				{
-					unsigned long s = sprite_at + 0x20 * i;
-
-					if (h3_cache_read16(cache, s) != 0)
-						continue;
-					m->sprites[m->sprite_count][0] = h3_cache_readf(cache, s + 8);
-					m->sprites[m->sprite_count][1] = h3_cache_readf(cache, s + 0xC);
-					m->sprites[m->sprite_count][2] = h3_cache_readf(cache, s + 0x10);
-					m->sprites[m->sprite_count][3] = h3_cache_readf(cache, s + 0x14);
-					m->sprite_count++;
-				}
-			}
+			first = particle.first_sequence >= 0 && particle.first_sequence < sequences ? particle.first_sequence : 0;
+			m->sprite_count = (short)h3fxt_sprites(cache, bitmap, first, 0, sprites, H3_WATER_SPRITES);
+			for (i = 0; i < m->sprite_count; i++)
+				memcpy(m->sprites[i], sprites[i].bounds, sizeof(m->sprites[i]));
 		}
 		/* (one sprite over the whole image - a lone import's -: the image) */
 		if (m->sprite_count == 1)
@@ -3023,10 +2941,11 @@ H3_ALIGN static void splash_movement(struct h3_cache *cache, unsigned long block
 		{
 			struct h3_water_function f;
 			long id = (long)h3_cache_read32(cache, p + 0x24 * k);
-			float value;
+			float value, lo, hi;
 
 			splash_function(cache, p + 0x24 * k + 4, &f);
-			value = f.ranged ? 0.5f * (f.lo + f.hi) : f.lo;
+			splash_bounds(&f, &lo, &hi);
+			value = f.f.present && f.f.ranged ? 0.5f * (lo + hi) : lo;
 			if (id == 0)
 				*gravity = value;
 			else if (id == 1)
@@ -3055,8 +2974,8 @@ H3_ALIGN static void splash_fingerprint_function(struct h3fxt_hash *h, struct h3
 
 			for (k = 0; k < H3_WATER_INPUTS; k++)
 				in[k] = h3fxt_grid_x(xi);
-			if (f->range < H3_WATER_INPUTS && f->range != f->input)
-				in[f->range] = h3fxt_grid_range(ri);
+			if (f->f.range < H3_WATER_INPUTS && f->f.range != f->f.input)
+				in[f->f.range] = h3fxt_grid_range(ri);
 			h3fxt_hash_float(h, h3_water_function_value(f, in, rgb));
 			h3fxt_hash_bytes(h, rgb, sizeof(rgb));
 		}
@@ -3134,66 +3053,66 @@ H3_ALIGN static void splash_read(struct build *build, int kind, char const *name
 			platform_log("h3 water: splash %s: not in the map", name);
 		return;
 	}
-	if (!h3_cache_tag_get(cache, tag, &t) || !t.address || !h3_cache_block(cache, t.address + 0x2C, 0x44, &events, &event_at))
+	if (!h3_cache_tag_get(cache, tag, &t) || !t.address || !h3_cache_block(cache, t.address + H3FXT_EFFE_EVENTS, H3FXT_EVENT_SIZE, &events, &event_at))
 		return;
 	for (e = 0; e < events; e++)
 	{
-		unsigned long ev = event_at + 0x44 * e, parts_at, systems_at;
+		unsigned long ev = event_at + H3FXT_EVENT_SIZE * e, parts_at, systems_at;
 		long parts = 0, systems = 0, p;
-		float delay = h3_cache_readf(cache, ev + 0x10);
+		float delay = h3_cache_readf(cache, ev + H3FXT_EVENT_DELAY);
 
-		if (h3_cache_block(cache, ev + 0x20, 0x60, &parts, &parts_at))
+		if (h3_cache_block(cache, ev + H3FXT_EVENT_PARTS, H3FXT_PART_SIZE, &parts, &parts_at))
 		{
 			for (p = 0; p < parts && !s.has_ripple; p++)
-				s.has_ripple = splash_ripple(cache, h3_cache_reference(cache, parts_at + 0x60 * p + 0x10), &s.ripple);
+				s.has_ripple = splash_ripple(cache, h3_cache_reference(cache, parts_at + H3FXT_PART_SIZE * p + H3FXT_PART_TAG), &s.ripple);
 		}
-		if (!h3_cache_block(cache, ev + 0x38, 0x5C, &systems, &systems_at))
+		if (!h3_cache_block(cache, ev + H3FXT_EVENT_SYSTEMS, H3FXT_SYSTEM_SIZE, &systems, &systems_at))
 			continue;
 		for (p = 0; p < systems; p++)
 		{
-			unsigned long system = systems_at + 0x5C * p, emitters_at;
-			long emitters = 0, k, prt3 = h3_cache_reference(cache, system + 4);
-			short environment = h3_cache_read16(cache, system + 0x1A);
-			boolean inherit = (h3_cache_read16(cache, system + 0x22) & 0x40) != 0;
+			unsigned long system = systems_at + H3FXT_SYSTEM_SIZE * p, emitters_at;
+			long emitters = 0, k, prt3 = h3_cache_reference(cache, system + H3FXT_SYSTEM_PRT3);
+			short environment = h3_cache_read16(cache, system + H3FXT_SYSTEM_ENVIRONMENT);
+			boolean inherit = (h3_cache_read16(cache, system + H3FXT_SYSTEM_FLAGS) & 0x40) != 0;
 
-			if ((no_air && environment == 1) || !h3_cache_block(cache, system + 0x4C, 0x2F0, &emitters, &emitters_at))
+			if ((no_air && environment == 1) || !h3_cache_block(cache, system + H3FXT_SYSTEM_EMITTERS, H3FXT_EMITTER_SIZE, &emitters, &emitters_at))
 				continue;
 			for (k = 0; k < emitters && s.emitter_count < H3_WATER_SPLASH_EMITTERS; k++)
 			{
-				unsigned long a = emitters_at + 0x2F0 * k;
+				unsigned long a = emitters_at + H3FXT_EMITTER_SIZE * k;
 				struct h3_water_emitter *m = &s.emitters[s.emitter_count];
-				unsigned char shape = 0;
+				struct h3fxt_emitter emitter;
 
 				memset(m, 0, sizeof(*m));
 				m->bitmap = splash_particle(build, prt3, m);
 				m->environment = environment;
 				m->inherit_velocity = inherit;
 				m->delay = delay > 0.0f && delay < 5.0f ? delay : 0.0f;
-				h3_cache_read(cache, a + 4, 1, &shape);
-				m->shape = shape;
-				splash_function(cache, a + 0x88, &m->radius);
-				splash_function(cache, a + 0xA8, &m->angle);
-				splash_function(cache, a + 0xE8, &m->start);
-				splash_function(cache, a + 0x108, &m->maximum);
-				splash_function(cache, a + 0x128, &m->rate);
-				splash_function(cache, a + 0x148, &m->life);
-				splash_function(cache, a + 0x1C0, &m->velocity);
-				splash_function(cache, a + 0x1E0, &m->rotation);
-				splash_function(cache, a + 0x200, &m->spin);
-				splash_function(cache, a + 0x220, &m->size);
-				splash_function(cache, a + 0x240, &m->scale);
-				splash_function(cache, a + 0x260, &m->tint);
-				splash_function(cache, a + 0x280, &m->alpha);
-				splash_function(cache, a + 0x2A0, &m->alpha_black);
+				h3fxt_emitter_read(cache, a, &emitter);
+				m->shape = emitter.shape;
+				m->radius.f = emitter.radius;
+				m->angle.f = emitter.angle;
+				m->start.f = emitter.start;
+				m->maximum.f = emitter.maximum;
+				m->rate.f = emitter.rate;
+				m->life.f = emitter.life;
+				m->velocity.f = emitter.velocity;
+				m->rotation.f = emitter.rotation;
+				m->spin.f = emitter.spin;
+				m->size.f = emitter.size;
+				m->scale.f = emitter.scale;
+				m->tint.f = emitter.tint;
+				m->alpha.f = emitter.alpha;
+				m->alpha_black.f = emitter.black_point;
 				/* (its movement: the template's physics, then its own) */
 				m->gravity = 1.0f, m->drag = 0.0f;
 				{
-					long template_tag = h3_cache_reference(cache, a + 0x168);
+					long template_tag = emitter.physics;
 					struct h3_cache_tag template_t;
 
 					if (template_tag != NONE && h3_cache_tag_get(cache, template_tag, &template_t) && template_t.address)
 						splash_movement(cache, template_t.address + 0x14, &m->gravity, &m->drag);
-					splash_movement(cache, a + 0x17C, &m->gravity, &m->drag);
+					splash_movement(cache, a + H3FXT_EMITTER_MOVEMENTS, &m->gravity, &m->drag);
 				}
 				platform_log("h3 water: splash %s: %s emitter %ld shape %d env %d billboard %d%s%s%s: start %s rate %s life %s radius %s "
 					"angle %s speed %s size %s scale %s alpha %s black %s; gravity %.2f drag %.2f delay %.2f, sprite %ld (%d sprites)",

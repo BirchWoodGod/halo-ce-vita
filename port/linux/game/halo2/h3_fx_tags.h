@@ -165,12 +165,10 @@ enum
 	/* (the water's) a colour, whatever its count: from its first to its
 	last (the fourth slot) by the fraction held to 0..1 */
 	H3FXT_RULE_RAMP_TWO = 1 << 2,
-	/* (the water's) only a type 8 a curve, every other type basic (its
-	least, ranged by the range input) */
-	H3FXT_RULE_BASIC_OTHERS = 1 << 3,
-	/* (the water's) a curve of more than 4 segments, or not read whole,
-	not a curve: the first such basic, the second (ranged) left out */
-	H3FXT_RULE_WHOLE_CURVES = 1 << 4,
+	/* (1 << 3, 1 << 4: the water's basic other types and its curves of at
+	most 4 segments read whole - not needed: its splashes' functions on
+	Valhalla and Outskirts evaluate the same without them, so the menu's
+	rules are its) */
 	/* (the water's) no data: the property's constant (0x18); a least or
 	most over 1e6 (or not a number): both 0 */
 	H3FXT_RULE_CONSTANT = 1 << 5,
@@ -183,8 +181,7 @@ enum
 	/* (h3fxt_sprites) the sprites of the bitmap's other images kept (the menu's) */
 	H3FXT_RULE_ALL_IMAGES = 1 << 8,
 
-	H3FXT_RULES_WATER = H3FXT_RULE_UNCLAMPED | H3FXT_RULE_MODIFIER | H3FXT_RULE_RAMP_TWO | H3FXT_RULE_BASIC_OTHERS |
-		H3FXT_RULE_WHOLE_CURVES | H3FXT_RULE_CONSTANT | H3FXT_RULE_INPUT_BOUNDS
+	H3FXT_RULES_WATER = H3FXT_RULE_UNCLAMPED | H3FXT_RULE_MODIFIER | H3FXT_RULE_RAMP_TWO | H3FXT_RULE_CONSTANT | H3FXT_RULE_INPUT_BOUNDS
 };
 
 /* a property at address read (f zeroed, then what is there) */
