@@ -67,6 +67,7 @@ agree with Halo 2's meaning, else "?" and left alone):
 #include "h3_spartan.h"
 #include "h3_animation.h"
 #include "h3_grenades.h"
+#include "h3_forge_ui.h"
 
 /* ---------- constants */
 
@@ -1949,6 +1950,8 @@ H2_ALIGN static void h3_weapons_grenades_gather(struct build *build, struct h3_c
 			memset(x, 0, sizeof(*x));
 			snprintf(x->name, sizeof(x->name), "%s", tag_short_name(name));
 			snprintf(x->h3_projectile, sizeof(x->h3_projectile), "%s", name);
+			/* (its HUD pickup lines in Halo 3's words, h2_weapons.c) */
+			h3_forge_ui_pickup_text(cache, x->name, x->pickup[0], (int)NUMBEROF(x->pickup[0]), x->pickup[1], (int)NUMBEROF(x->pickup[1]));
 			x->maximum = maximum;
 			/* (one that sticks - Halo 3's attached damage - a copy of the kit's
 			plasma grenade, whose responses stick; else of the frag's) */

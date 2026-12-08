@@ -86,6 +86,9 @@ MCC's offset where this source has it - h2_map_source.h) */
 #include "h2_projectiles.h"
 #include "h2_vehicle_physics.h"
 #include "physics/physics_definitions.h"
+#include "interface/hud_definitions.h"
+#include "text/text_group.h"
+#include "text/unicode.h"
 #ifdef HALO_LINUX
 #include "h2_level_fast.h" /* (perf/ce-floor-2) the Halo 2 level tests inline */
 #endif
@@ -732,6 +735,9 @@ static struct
 		/* (Halo 3's projectile, and the effect its detonation takes - empty:
 		the projectile's own - h3_effects.inc's) */
 		char h3_projectile[128], h3_detonation[128];
+		/* (its HUD pickup lines, one and a count of them - Halo 3's words,
+		h3_weapons.c -: empty, the kit grenade's) */
+		wchar_t pickup[2][64];
 	} extra_grenade[H2W_EXTRA_GRENADE_MAXIMUM];
 	/* the weapons' sounds: tags of their own named sound\h2\<Halo 2's
 	sound's name> (h2_sound.c gives each that sound), made from the kit's
@@ -7313,6 +7319,61 @@ H2_ALIGN static void h2w_grenades_write(struct build *build, struct region *r, u
 	}
 }
 
+/* (h2w_extra_grenades_write) each extra grenade's own HUD pickup lines
+(h2w.extra_grenade[k].pickup: Halo 3's "Picked up a Spike Grenade" and its
+count line) added at the end of the kit HUD globals' item messages, and its
+equipment's message index made theirs; without lines, or with
+HALO_H3_GRENADE_PICKUP_TEXT=0, the kit grenade's it was copied from */
+H2_ALIGN static void h2w_extra_grenades_pickup_text(struct region *r, unsigned long instances, long first)
+{
+	unsigned long hud = 0, list, old, block;
+	long g, k, old_count, added = 0, ustr;
+
+	if (getenv("HALO_H3_GRENADE_PICKUP_TEXT") && !atoi(getenv("HALO_H3_GRENADE_PICKUP_TEXT")))
+		return;
+	for (g = 0; g < first && !hud; g++)
+	{
+		if (read32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * g)) == 'hudg')
+			hud = h2w_root(r, instances, g);
+	}
+	if (!hud)
+		return;
+	ustr = (long)(read32(region_at(r, hud + offsetof(struct hud_globals_definition, messaging.hud_item_messages) + 12)) & 0xFFFF);
+	if (read32(region_at(r, hud + offsetof(struct hud_globals_definition, messaging.hud_item_messages) + 12)) == 0xFFFFFFFFUL ||
+		ustr >= first || !(list = h2w_root(r, instances, ustr)))
+		return;
+	old_count = (long)read32(region_at(r, list + offsetof(struct string_list, strings)));
+	old = read32(region_at(r, list + offsetof(struct string_list, strings) + 4));
+	if (old_count < 0 || old_count > 30000 || (old_count && (!old || old - r->link >= r->b.size)))
+		return;
+	for (k = 0; k < h2w.extra_grenades; k++)
+		added += h2w.extra_grenade[k].pickup[0][0] && h2w.extra_grenade[k].pickup[1][0] ? 2 : 0;
+	if (!added)
+		return;
+	block = region_block(r, list + offsetof(struct string_list, strings), old_count + added, sizeof(struct string_list_entry));
+	if (r->b.failed)
+		return;
+	if (old_count)
+		memcpy(region_at(r, block), region_at(r, old - r->link), (size_t)old_count * sizeof(struct string_list_entry));
+	added = 0;
+	for (k = 0; k < h2w.extra_grenades && !r->b.failed; k++)
+	{
+		struct h2w_extra_grenade const *x = &h2w.extra_grenade[k];
+		long slot = first + h2w_extra_grenade_first() + H2W_EXTRA_GRENADE_TAGS * k, line;
+		unsigned long equipment = h2w_root(r, instances, slot);
+
+		if (!x->pickup[0][0] || !x->pickup[1][0] || !equipment)
+			continue;
+		for (line = 0; line < 2; line++)
+			region_data(r, block + sizeof(struct string_list_entry) * (unsigned long)(old_count + added + line) +
+				offsetof(struct string_list_entry, string), x->pickup[line], (unsigned long)((ustrlen(x->pickup[line]) + 1) * sizeof(wchar_t)));
+		write16(region_at(r, equipment + offsetof(struct item_definition, item.hud_message_index)), (unsigned short)(old_count + added));
+		platform_log("h3 grenades: %s's pickup text the item messages' %ld and %ld (of %ld)", x->name, old_count + added,
+			old_count + added + 1, old_count + added + 2);
+		added += 2;
+	}
+}
+
 /* a Halo 3 level's extra grenade types (h2w.extra_grenades, made by
 h3_weapons.c's h3_weapons_grenades_gather): each a kit-style pair of its
 own - the kit grenade's equipment and projectile (h2w.extra_grenade[k].base:
@@ -7450,6 +7511,7 @@ H2_ALIGN static void h2w_extra_grenades_write(struct build *build, struct region
 	}
 	platform_log("h3 grenades: the globals' grenades: %ld (the kit's %ld, then %s%s%s)", H2W_GRENADE_COUNT + h2w.extra_grenades, old_count,
 		h2w.extra_grenade[0].name, h2w.extra_grenades > 1 ? ", " : "", h2w.extra_grenades > 1 ? h2w.extra_grenade[1].name : "");
+	h2w_extra_grenades_pickup_text(r, instances, first);
 }
 
 /* a time in seconds as a fraction a tick (0: all at once) */

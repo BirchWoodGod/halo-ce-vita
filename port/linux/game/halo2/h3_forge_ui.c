@@ -63,6 +63,7 @@ boolean h3_forge_ui_hud_draw(char const *budget, char const *held) { (void)budge
 boolean h3_forge_ui_hints_draw(wchar_t const *line) { (void)line; return FALSE; }
 boolean h3_forge_ui_editor_item(short index, char *name, int name_size, char *text, int text_size) { (void)index; (void)name; (void)name_size; (void)text; (void)text_size; return FALSE; }
 boolean h3_forge_ui_string(unsigned long id, char *out, int size) { (void)id; if (size > 0) out[0] = 0; return FALSE; }
+boolean h3_forge_ui_pickup_text(struct h3_cache *cache, char const *name, wchar_t *one, int one_size, wchar_t *many, int many_size) { (void)cache; (void)name; (void)one; (void)one_size; (void)many; (void)many_size; return FALSE; }
 
 #else
 
@@ -1781,6 +1782,108 @@ boolean h3_forge_ui_string(unsigned long id, char *out, int size)
 		out[k] = text[k] < 0x80 ? (char)text[k] : '?';
 	out[k] = 0;
 	return out[0] != 0;
+}
+
+/* (h3_forge_ui_pickup_text) a locale string as wide text, Halo 3's count
+token (U+E425) made "%d"; FALSE when it does not fit */
+static boolean pickup_wide(char const *raw, wchar_t *out, int size)
+{
+	wchar_t text[H3FU_TEXT];
+	long k, n = 0;
+
+	wide_from_utf8(text, H3FU_TEXT, raw);
+	for (k = 0; text[k]; k++)
+	{
+		if (n + 3 >= size)
+			return FALSE;
+		if (text[k] == 0xE425)
+			out[n++] = L'%', out[n++] = L'd';
+		else
+			out[n++] = text[k];
+	}
+	out[n] = 0;
+	return n > 0;
+}
+
+boolean h3_forge_ui_pickup_text(struct h3_cache *cache, char const *name, wchar_t *one, int one_size, wchar_t *many, int many_size)
+{
+	struct h3fu_raw raw;
+	char display[96], want[128];
+	char const *found_one = NULL, *found_many = NULL;
+	boolean done = FALSE;
+	long i;
+	/* (the map's English strings read apart: h3fs is the level's, kept) */
+	struct h3fu_string *kept_strings = h3fs.strings;
+	long kept_count = h3fs.string_count;
+	char *kept_data = h3fs.string_data;
+	unsigned long kept_size = h3fs.string_data_size;
+
+	if (one_size > 0)
+		one[0] = 0;
+	if (many_size > 0)
+		many[0] = 0;
+	if (!cache || !name || !name[0] || !raw_open(&raw, h3_cache_name(cache)))
+		return FALSE;
+	h3fs.strings = NULL;
+	h3fs.string_data = NULL;
+	h3fs.string_count = 0;
+	strings_read(&raw);
+	raw_close(&raw);
+	/* its display name: the string id named as its tag ("claymore_grenade":
+	"Spike Grenade"; the longer of two, "Firebomb Grenade" over "Firebomb") */
+	display[0] = 0;
+	for (i = 0; i < h3fs.string_count; i++)
+	{
+		char const *id_name = h3_cache_string(cache, h3fs.strings[i].id);
+		char const *text = h3fs.string_data + h3fs.strings[i].offset;
+
+		if (id_name && !strcmp(id_name, name) && !string_has_token(text) && strlen(text) > strlen(display) && strlen(text) < sizeof(display))
+			snprintf(display, sizeof(display), "%s", text);
+	}
+	if (display[0])
+	{
+		/* its pickup lines as Halo 3 words them ("Picked up a Spike Grenade",
+		"Picked up <count> Spike Grenades"), else made in their pattern (the
+		firebomb has none) */
+		size_t length = strlen(display);
+
+		for (i = 0; i < h3fs.string_count; i++)
+		{
+			char const *text = h3fs.string_data + h3fs.strings[i].offset;
+
+			if (strncmp(text, "Picked up ", 10))
+				continue;
+			if (!found_one && (!strncmp(text + 10, "a ", 2) || !strncmp(text + 10, "an ", 3)) &&
+				!strcmp(text + 10 + (text[11] == ' ' ? 2 : 3), display))
+				found_one = text;
+			if (!found_many && !strncmp(text + 10, "\xEE\x90\xA5 ", 4) && !strncmp(text + 14, display, length) &&
+				!strcmp(text + 14 + length, "s"))
+				found_many = text;
+		}
+		if (found_one)
+			done = pickup_wide(found_one, one, one_size);
+		else
+		{
+			snprintf(want, sizeof(want), "Picked up %s %s", strchr("AEIOU", display[0]) ? "an" : "a", display);
+			done = pickup_wide(want, one, one_size);
+		}
+		if (found_many)
+			done = pickup_wide(found_many, many, many_size) && done;
+		else
+		{
+			snprintf(want, sizeof(want), "Picked up \xEE\x90\xA5 %ss", display);
+			done = pickup_wide(want, many, many_size) && done;
+		}
+		platform_log("h3 forge ui: %s's pickup text: \"%s\" (%s), %s", name, display, found_one ? "Halo 3's words" : "made in their pattern",
+			found_many ? "its count line Halo 3's" : "its count line made");
+	}
+	free(h3fs.strings);
+	free(h3fs.string_data);
+	h3fs.strings = kept_strings;
+	h3fs.string_count = kept_count;
+	h3fs.string_data = kept_data;
+	h3fs.string_data_size = kept_size;
+	return done;
 }
 
 boolean h3_forge_ui_hints_draw(wchar_t const *line)

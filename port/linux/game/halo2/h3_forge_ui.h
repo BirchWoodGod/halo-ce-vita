@@ -68,6 +68,19 @@ boolean h3_forge_ui_string(
 	unsigned long id,
 	char *out,
 	int size);
+/* a Halo 3 item's pickup lines, as the HUD's item messages take them (one;
+a count of them, "%d"): Halo 3's words from the map's English locale
+("Picked up a Spike Grenade") for the item whose string id is named name
+("claymore_grenade"), else made in their pattern; FALSE when the map has no
+words for name */
+struct h3_cache;
+boolean h3_forge_ui_pickup_text(
+	struct h3_cache *cache,
+	char const *name,
+	wchar_t *one,
+	int one_size,
+	wchar_t *many,
+	int many_size);
 /* the start menu's FORGE pane's sidebar items (game_editor\sidebar_items):
 the index-th one's name ("save_changes") and Halo 3's words for it ("SAVE
 CHANGES"); FALSE past the last */
