@@ -454,6 +454,8 @@ struct bitmap
 	short armor;                 /* (product option 110, the player's: its h3_menu_armors record + 1) */
 	short flash;                 /* (product option 103 on the main menu: its h3_menu_flashes record + 1 - made again as it flashes) */
 	float product_tint[3];       /* (product options 100, 101: a halogram's self-illumination) its colour times its intensity */
+	short layer_count;           /* (menu round 24, product option 102: the main menu's multilayer halogram) its layers, */
+	float layer_depth, layer_darken; /* their depth (uv) and each layer's darkening */
 	float product_light[3];      /* (the main menu's storm: a blended albedo product made in this light; 0 0 0: as it is) */
 	boolean sky_illum;           /* (ODST) a sky layer drawn by its self-illumination alone: held, then its light times illum_gain through the sky's atmosphere at the sky's exposure (sky_haze_write) */
 	boolean sky_lit;             /* (ODST) a blended sky layer's albedo made one map: held, then lit by the sky atmosphere's sun (sky_haze_write) */
@@ -677,6 +679,9 @@ struct build
 	boolean exposure_set;        /* HALO_H3_LIGHTMAP_SCALE given: no auto exposure */
 	float exposure;              /* the level's (lightprobe_bake) */
 	struct atmosphere atmosphere_level, atmosphere_sky;
+	/* (menu round 24: the sky's setting as the sky's lit layers and the storm's wall take their sun - round 20's reading on
+	the main menu, where those stand-ins were fitted with it; the sky's own elsewhere) */
+	struct atmosphere atmosphere_sky_lit;
 	double sky_extinction_sum;   /* (sky_add, h3/pc-acc) the sky setting's extinction to the sky model's vertices, rgb's mean, summed */
 	long sky_extinction_count;
 	float view_point[3];         /* (the atmosphere's) the level's middle */
@@ -1752,6 +1757,7 @@ static float character_armor_gain = 1.0f;
 static short character_light_set;
 static float character_colours[2][3];
 static boolean character_colours_set;
+static boolean menu_flag_colours;            /* (menu round 24: the custom games lobby's flag's materials asked) */
 static float bitmap_add_wanted;
 static boolean bitmap_add_by_alpha;
 
@@ -1766,6 +1772,38 @@ H3_ALIGN static boolean menu_pixel_light(void)
 {
 	return halo_custom_fragment_program != NULL && env_float("HALO_H3_MENU_PIXEL_LIGHT", 1.0f) != 0.0f;
 }
+/* (menu round 24) an object's own change colours: its change colours block (0xD4, 0x18 each), the first initial
+permutation (0x20 each: a weight, a colour's lower bound at 4) of the primary's and the secondary's, into
+character_colours; FALSE when it has none */
+H3_ALIGN static boolean object_change_colours(struct build *build, unsigned long object)
+{
+	struct h3_cache *cache = build->cache;
+	long colour_count = 0, c;
+	unsigned long colours_at = 0;
+
+	if (!h3_cache_block(cache, object + 0xD4, 0x18, &colour_count, &colours_at) || colour_count < 1)
+		return FALSE;
+	for (c = 0; c < 2; c++)
+	{
+		long permutation_count = 0;
+		unsigned long permutations_at = 0;
+		unsigned char const *first;
+
+		if (c >= colour_count || !h3_cache_block(cache, colours_at + 0x18 * (unsigned long)c, 0x20, &permutation_count, &permutations_at) ||
+			permutation_count < 1 || !(first = h3_cache_at(cache, permutations_at, 0x20)))
+		{
+			if (c == 0)
+				return FALSE;
+			character_colours[c][0] = character_colours[c][1] = character_colours[c][2] = 1.0f;
+			continue;
+		}
+		character_colours[c][0] = h3_cache_readf(cache, permutations_at + 4);
+		character_colours[c][1] = h3_cache_readf(cache, permutations_at + 8);
+		character_colours[c][2] = h3_cache_readf(cache, permutations_at + 12);
+	}
+	return TRUE;
+}
+
 /* (the armour maps' gain: round 6's stand-in for the specular light, 3; none when lit per pixel) */
 H3_ALIGN static float menu_armor_gain(void)
 {
@@ -5492,6 +5530,17 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 			shader_constant(build, postprocess, template_tag, "layer_contrast", contrast);
 			shader_constant(build, postprocess, template_tag, "layers_of_4", layers);
 			build->bitmaps[product].source_scales[2] = contrast[0] > 0.1f && contrast[0] < 10.0f ? contrast[0] : 1.0f;
+			/* (menu round 24: its layers - bitmap_product_write's option 102) */
+			if (build->menu_level && env_float("HALO_H3_EARTH_LAYERS", 1.0f) != 0.0f)
+			{
+				float depth[4] = { 0.0f, 0, 0, 0 }, darken[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+
+				shader_constant(build, postprocess, template_tag, "layer_depth", depth);
+				shader_constant(build, postprocess, template_tag, "depth_darken", darken);
+				build->bitmaps[product].layer_count = (short)(layers[0] >= 1.0f && layers[0] <= 16.0f ? 4.0f * layers[0] : 1.0f);
+				build->bitmaps[product].layer_depth = depth[0] > 0.0f && depth[0] < 0.5f ? depth[0] : 0.0f;
+				build->bitmaps[product].layer_darken = darken[0] > 0.5f && darken[0] < 2.0f ? darken[0] : 1.0f;
+			}
 			for (c = 0; c < 3; c++)
 				/* (HALO_H3_EARTH_DIM, 0.3 over its dark core - 0.35 before, without one: under the menu's screen effect and its gain the globe was a pale
 					wash; the 360's matchmaking lobby shows it dark navy with bright coasts and grid - a
@@ -5997,8 +6046,8 @@ flash_done:
 	green, the undersuit and the visor's own maps left as they are. The albedo made one map
 	so (bitmap_change_color). Before: every map of a character dyed whole in one colour.
 	HALO_H3_MENU_CHANGE_COLORS=0: the flat dye as before) */
-	if (build->menu_level && shader_asked_by_character && base_tag != NONE && s->bitmap == NONE && t.group_tag == 'rmsh' && count > 0 &&
-		env_float("HALO_H3_MENU_CHANGE_COLORS", 1.0f) != 0.0f)
+	if (build->menu_level && (shader_asked_by_character || (menu_flag_colours && !strcmp(name, "flag_cloth_new"))) && base_tag != NONE &&
+		s->bitmap == NONE && t.group_tag == 'rmsh' && count > 0 && env_float("HALO_H3_MENU_CHANGE_COLORS", 1.0f) != 0.0f)
 	{
 		float change_scale[2], diffuse[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
 		long change_tag = shader_texture(build, postprocess, template_tag, "change_color_map", change_scale);
@@ -6658,6 +6707,23 @@ flash_done:
 round 20's 1.9 stops and power were fitted with it, and with round 21's sun (5 x brighter, higher) under them the menu
 came out 1.1..2.7 stops over Xenia. Set by atmosphere_read) */
 static boolean atmosphere_menu_r20;
+H3_ALIGN static float menu_self_illum_of(struct build const *build);
+
+/* (round 24, menu round 24) the main menu's horizon: Xenia shows a bright haze band over the plain with the far mountains and
+the city as faint silhouettes; ours was a dark band - the sky atmosphere read as round 20 did (the sun 16 degrees over the
+horizon, its colour not made unit luminance) left the dome next to no inscatter where its extinction goes to nothing (horizon
+dome 0.02 against 0.1 overhead), so the far sky darkened toward the horizon where the 360's brightens. Now the menu's sky
+atmosphere is read as the 360 hands it over (round 21's reading: the sun from the zenith, unit luminance) under round 20's
+picture - the dome keeps its colour overhead (it is mostly extinction there) and takes the haze at the horizon. Its
+inscatter is drawn at the dome's scale everywhere it is added: the plain's (desert_mountains, haze_cells) and the frame
+pass's over the level's ground, which were at 1 / the self-illumination scale (3.3 x) - a white sheet under the horizon
+once the inscatter was 8 x. HALO_H3_MENU_ATMOSPHERE_DATA=0: as round 23 (2: the level's setting too) */
+H3_ALIGN static int menu_atmosphere_data(struct build const *build)
+{
+	if (!build->menu_level || h3_frame_menu_from_data())
+		return 0;
+	return (int)env_float("HALO_H3_MENU_ATMOSPHERE_DATA", 1.0f);
+}
 
 H3_ALIGN static void atmosphere_setting_read(struct h3_cache *cache, unsigned long at, struct atmosphere *a)
 {
@@ -6733,6 +6799,7 @@ H3_ALIGN static void atmosphere_read(struct build *build)
 	atmosphere_menu_r20 = build->menu_level && !h3_frame_menu_from_data();
 	memset(&build->atmosphere_level, 0, sizeof(build->atmosphere_level));
 	memset(&build->atmosphere_sky, 0, sizeof(build->atmosphere_sky));
+	memset(&build->atmosphere_sky_lit, 0, sizeof(build->atmosphere_sky_lit));
 	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || !h3_cache_block(cache, t.address + 0x34, 0xA4, &count, &settings) || count < 1)
 		return;
 	for (i = 0; i < count && sky == NONE; i++)
@@ -6744,7 +6811,19 @@ H3_ALIGN static void atmosphere_read(struct build *build)
 	{
 		struct atmosphere *a = i ? &build->atmosphere_sky : &build->atmosphere_level;
 
+		/* (menu round 24: the main menu's sky setting read as the 360 hands it over - menu_atmosphere_data) */
+		if (build->menu_level && !h3_frame_menu_from_data())
+			atmosphere_menu_r20 = menu_atmosphere_data(build) < (i ? 1 : 2);
 		atmosphere_setting_read(cache, settings + 0xA4 * (i && sky != NONE ? sky : 0), a);
+		if (i)
+		{
+			build->atmosphere_sky_lit = *a;
+			if (menu_atmosphere_data(build) >= 1)
+			{
+				atmosphere_menu_r20 = TRUE;
+				atmosphere_setting_read(cache, settings + 0xA4 * (sky != NONE ? sky : 0), &build->atmosphere_sky_lit);
+			}
+		}
 		platform_log("h3 level: atmosphere (%s) %s: %s, sun %.2f %.2f %.2f x %.2f %.2f %.2f, rayleigh %.5f %.5f %.5f height %.0f, mie %.5f %.5f %.5f height %.1f, g %.2f",
 			i ? "sky" : "level", a->name, a->on ? "on" : "off", a->sun[0], a->sun[1], a->sun[2], a->sun_intensity[0], a->sun_intensity[1],
 			a->sun_intensity[2], a->rayleigh[0], a->rayleigh[1], a->rayleigh[2], a->rayleigh_height, a->mie[0], a->mie[1], a->mie[2],
@@ -6800,7 +6879,19 @@ H3_ALIGN static void frame_atmospheres_write(struct build *build, struct h3_fram
 		struct atmosphere a;
 
 		memset(&a, 0, sizeof(a));
+		/* (menu round 24: the main menu's settings as its sky's - menu_atmosphere_data - their inscatter over the level's
+		ground at the dome's scale, the self-illumination scale; HALO_H3_MENU_FRAME_INSCATTER the factor) */
+		if (build->menu_level && !h3_frame_menu_from_data())
+			atmosphere_menu_r20 = menu_atmosphere_data(build) < 1;
 		atmosphere_setting_read(cache, settings + 0xA4 * i, &a);
+		if (menu_atmosphere_data(build) >= 1)
+		{
+			int k;
+			float scale = env_float("HALO_H3_MENU_FRAME_INSCATTER", menu_self_illum_of(build));
+
+			for (k = 0; k < 3; k++)
+				a.sun_intensity[k] *= scale;
+		}
 		frame_atmosphere_copy(&a, &f->settings[i]);
 		snprintf(f->setting_names[i], sizeof(f->setting_names[i]), "%s", a.name);
 	}
@@ -13273,7 +13364,7 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 				for (k = 0; k < 3; k++)
 				{
 					float light = b->held_rgba[4 * j + k] / 255.0f;
-					float sun = build->atmosphere_sky.on ? build->atmosphere_sky.sun_intensity[k] : 1.0f;
+					float sun = build->atmosphere_sky_lit.on ? build->atmosphere_sky_lit.sun_intensity[k] : 1.0f;
 					/* (what lights the sky's layers when the sun is out is not in any
 					tag read: a floor, HALO_ODST_SKY_AMBIENT - a STAND-IN fitted to
 					Mombasa Streets' cloud deck in ODST's own game) */
@@ -13523,7 +13614,7 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 				{
 					float cell_extinction = (c00[k] * (1 - fx) + c10[k] * fx) * (1 - fy) + (c01[k] * (1 - fx) + c11[k] * fx) * fy;
 					float cell_inscatter = ((c00[3 + k] * (1 - fx) + c10[3 + k] * fx) * (1 - fy) + (c01[3 + k] * (1 - fx) + c11[3 + k] * fx) * fy) *
-						told;
+						told * (menu_atmosphere_data(build) >= 1 && env_float("HALO_H3_MENU_PLAIN_HAZE_SI", 1.0f) != 0.0f ? menu_self_illum_of(build) : 1.0f);
 					float light = b->held_rgba[4 * j + k] / 255.0f;
 					float v = light * light * cell_extinction;
 
@@ -14650,6 +14741,9 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 	unsigned long made_size;
 	unsigned short format, mipmaps;
 	float m = detail_multiplier_drawn() * detail_multiplier_drawn();
+	float *layered = NULL;  /* (menu round 24: option 102's layers - its map to its contrast, */
+	long layer_tap[8 * 64][2], layer_taps = 0;  /* the layers' samples' texel steps */
+	float layer_weight[8 * 64];  /* and weights) */
 
 	if (!base->kept || (detail && !detail->kept) || (detail2 && !detail2->kept) || !w || !h)
 	{
@@ -14690,7 +14784,7 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 					float nx = (2.0f * sqrtf(d[0]) - 1.0f) * env_float("HALO_H3_MENU_STORM_WALL_BUMP", 1.0f);
 					float ny = (2.0f * sqrtf(d[1]) - 1.0f) * env_float("HALO_H3_MENU_STORM_WALL_BUMP", 1.0f) * env_float("HALO_H3_MENU_STORM_WALL_GREEN", 1.0f);
 					float nz = 1.0f - nx * nx - ny * ny, world[3], length, lit;
-					float const *sun = build->atmosphere_sky.on ? build->atmosphere_sky.sun : build->atmosphere_level.sun;
+					float const *sun = build->atmosphere_sky_lit.on ? build->atmosphere_sky_lit.sun : build->atmosphere_level.sun;
 
 					nz = (nz > 0.0f ? sqrtf(nz) : 0.0f) * env_float("HALO_H3_MENU_STORM_WALL_FACE", 1.0f);
 					world[0] = 0.9916f * nx + 0.1293f * ny;
@@ -14769,6 +14863,62 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 				this engine's square-root frame - additive_drawn) */
 				for (k = 0; k < 3; k++)
 					o[k] = powf(c[k] > 0.0f ? c[k] : 0.0f, b->source_scales[2]) * b->product_tint[k];
+				/* (menu round 24: its layers. Halo 3 samples the map layers_of_4 x 4 times, each layer a step deeper
+				along the view (layer_depth over the layers), darker the deeper (depth_darken a layer): the coasts and
+				grid come out thick soft glows smeared over the oceans, the cities' dots and the map's dark blocks
+				averaged away - Xenia's matchmaking Earth. One layer drew sharp dotted coasts, speckled land and
+				blocky oceans. The view's direction is not known to a made map: each layer's sample is taken round a
+				ring of 8 directions at its depth (isotropic) - a STAND-IN for the parallax's one-sided smear.
+				HALO_H3_EARTH_LAYERS=0: one layer, as before; HALO_H3_EARTH_LAYER_SPREAD the ring's reach over
+				layer_depth (0.6)) */
+				if (b->layer_count > 1)
+				{
+					long bw = base->made_width, bh = base->made_height, tx = (long)(u * bw), ty = (long)(v * bh), q;
+					float sum = 0.0f;
+
+					/* (once: the map to its contrast (a grey map - its red), and the layers' samples as texel steps
+					with their weights) */
+					if (!layered)
+					{
+						unsigned long i, count = (unsigned long)bw * bh;
+						float spread = env_float("HALO_H3_EARTH_LAYER_SPREAD", 0.6f), weight = 0.0f;
+						int layer, ring;
+
+						layered = malloc(count * sizeof(float));
+						for (i = 0; layered && i < count; i++)
+						{
+							float t = base->kept[4 * i] / 255.0f;
+
+							layered[i] = powf(t * t, b->source_scales[2]);
+						}
+						layer_taps = 0;
+						for (layer = 0; layer < b->layer_count && layer_taps < 8 * 64; layer++)
+						{
+							float reach = b->layer_depth * spread * layer / (b->layer_count - 1);
+							float fade = powf(b->layer_darken > 0.0f ? b->layer_darken : 1.0f, -(float)layer);
+
+							for (ring = 0; ring < (layer ? 8 : 1); ring++)
+							{
+								float angle = ring * 0.785398f + layer * 0.39f;
+
+								layer_tap[layer_taps][0] = (long)floorf(reach * cosf(angle) * bw + 0.5f);
+								layer_tap[layer_taps][1] = (long)floorf(2.0f * reach * sinf(angle) * bh + 0.5f);
+								layer_weight[layer_taps++] = fade * (layer ? 0.125f : 1.0f);
+							}
+							weight += fade;
+						}
+						for (q = 0; q < layer_taps; q++)
+							layer_weight[q] /= weight;
+					}
+					for (q = 0; layered && q < layer_taps; q++)
+					{
+						long sx = ((tx + layer_tap[q][0]) % bw + bw) % bw, sy = ((ty + layer_tap[q][1]) % bh + bh) % bh;
+
+						sum += layered[sy * bw + sx] * layer_weight[q];
+					}
+					for (k = 0; k < 3; k++)
+						o[k] = sum * b->product_tint[k];
+				}
 				if (additive_rule)
 					for (k = 0; k < 3; k++)
 						o[k] = additive_drawn(build, o[k] * sky_exposure_of(build));
@@ -14871,6 +15021,38 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 			(int)b->product_option, w, h, sum[0] / n / 255.0, sum[1] / n / 255.0, sum[2] / n / 255.0, sum[3] / n / 255.0, b->product_tint[0],
 			b->source_scales[2]);
 	}
+	free(layered);
+	/* (tests: HALO_H3_PRODUCT_PPM=part of a path - that made map and its base's kept texels written, product.ppm and
+	product-base.ppm in the working directory) */
+	if (getenv("HALO_H3_PRODUCT_PPM") && strstr(b->path, getenv("HALO_H3_PRODUCT_PPM")))
+	{
+		FILE *f = fopen("product.ppm", "wb");
+		unsigned long i;
+
+		if (f)
+		{
+			fprintf(f, "P6 %lu %lu 255\n", w, h);
+			for (i = 0; i < w * h; i++)
+				fwrite(rgba + 4 * i, 1, 3, f);
+			fclose(f);
+		}
+		f = fopen("product-base.ppm", "wb");
+		if (f)
+		{
+			fprintf(f, "P6 %d %d 255\n", (int)base->made_width, (int)base->made_height);
+			for (i = 0; i < (unsigned long)base->made_width * base->made_height; i++)
+				fwrite(base->kept + 4 * i, 1, 3, f);
+			fclose(f);
+		}
+		f = fopen("product-base-alpha.pgm", "wb");
+		if (f)
+		{
+			fprintf(f, "P5 %d %d 255\n", (int)base->made_width, (int)base->made_height);
+			for (i = 0; i < (unsigned long)base->made_width * base->made_height; i++)
+				fwrite(base->kept + 4 * i + 3, 1, 1, f);
+			fclose(f);
+		}
+	}
 	if (b->hazed)
 	{
 		/* (held for its haze: sky_haze_write) */
@@ -14879,7 +15061,9 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 		b->held_rgba = rgba;
 		return;
 	}
-	if ((b->product_option < 100 || b->product_option == 105 || b->flash ? image_encode_sky(build, rgba, w, h, &made, &made_size, &format, &mipmaps) : image_encode(rgba, w, h, &made, &made_size, &format, &mipmaps)))
+	/* (menu round 24: the layered Earth - a dim smooth glow - not DXT1: its 5-6 bit steps came out a pattern of
+	dark squares over the oceans under the hologram's gain) */
+	if ((b->product_option < 100 || b->product_option == 105 || b->flash || b->layer_count > 1 ? image_encode_sky(build, rgba, w, h, &made, &made_size, &format, &mipmaps) : image_encode(rgba, w, h, &made, &made_size, &format, &mipmaps)))
 	{
 		if (b->flash > 0 && b->flash <= h3_menu_flash_count)
 			h3_menu_flashes[b->flash - 1].argb = format == 11;
@@ -16865,6 +17049,16 @@ H3_ALIGN static void props_find(struct build *build)
 					platform_log("h3 level: the main menu's %s (script-created) placed", what);
 				}
 			}
+			/* (menu round 24: cruiser3 - the theater lobby's cov_cruiser_cheap, created by its script (theater_cam:
+			object_create cruiser3) and destroyed by every other lobby's - placed; it is held at the sky's marker ship_1
+			(791.2 183.0 172.5), 42 units up and left of the theater's camera, where Xenia shows a cruiser's belly close up.
+			h3_menu.c shows it in the theater lobby alone. HALO_H3_MENU_THEATER_CRUISER=0: not placed, as before) */
+			if (!under_start && menu_level && blocks[b].placements == H3_SCNR_SCENERY && !strcmp(object_name, "cruiser3") &&
+				env_float("HALO_H3_MENU_THEATER_CRUISER", 1.0f) != 0.0f)
+			{
+				under_start = TRUE;
+				platform_log("h3 level: the theater lobby's cruiser3 (script-created) placed");
+			}
 			if (under_start && !menu_level)
 				platform_log("h3 level: the machine under the player's start (script-created) placed: %s",
 					h3_cache_tag_name(cache, h3_cache_reference(cache, palette + 0x10 * index)));
@@ -16921,8 +17115,41 @@ H3_ALIGN static void props_find(struct build *build)
 				if (blocks[b].placements != H3_SCNR_EQUIPMENT)
 					prop_collision(build, prop, h3_cache_reference(cache, h.address + 0x10), model);
 				prop->equipment_kind = (short)(equipment_kind + 1);
+				/* (menu round 24: the custom games lobby's banner - the multiplayer flag, its cloth flag_cloth_new of
+				albedo two_change_color: the base (white cloth, gold eagle and border) times the primary colour by the
+				change colour map's red - the cloth whole, the eagle and border half. Drawn as its base alone the cloth
+				was as light as the eagle; Xenia's eagle is lighter than its cloth. Its colours the object's own change
+				colours (0xD4, the first permutation of each: object_change_colours). HALO_H3_MENU_FLAG_COLORS=0: as before) */
+				menu_flag_colours = FALSE;
+				if (menu_level && blocks[b].placements == H3_SCNR_WEAPONS && !strcmp(prop->name, "flag") &&
+					env_float("HALO_H3_MENU_FLAG_COLORS", 1.0f) != 0.0f)
+				{
+					menu_flag_colours = TRUE;
+					character_colours_set = object_change_colours(build, t.address);
+					/* (the flag's own are white - Halo 3 dyes it its team's at run time: a grey of the luminance that
+					makes the eagle 1.3 x its cloth as in Xenia's lobby (under the menu's desaturating screen effect only
+					the luminance shows), HALO_H3_MENU_FLAG_PRIMARY - a STAND-IN for the team colour) */
+					if (!character_colours_set || character_colours[0][0] + character_colours[0][1] + character_colours[0][2] > 2.9f)
+					{
+						float grey = env_float("HALO_H3_MENU_FLAG_PRIMARY", 0.45f);
+						int c3;
+
+						for (c3 = 0; c3 < 3; c3++)
+							character_colours[0][c3] = grey, character_colours[1][c3] = 1.0f;
+						character_colours_set = TRUE;
+					}
+					platform_log("h3 level: the lobby's flag in change colours %.2f %.2f %.2f / %.2f %.2f %.2f", character_colours[0][0],
+						character_colours[0][1], character_colours[0][2], character_colours[1][0], character_colours[1][1], character_colours[1][2]);
+					character_armor_gain = 1.0f / menu_armor_gain();
+				}
 				if (blocks[b].placements != 0xCC)
 					prop_shaders_ask(build, model);
+				if (menu_flag_colours)
+				{
+					menu_flag_colours = FALSE;
+					character_colours_set = FALSE;
+					character_armor_gain = 1.0f;
+				}
 				/* (round 12: a prop the per-pixel pass draws with the characters - the Spartans' assault rifle,
 				prop_character_variant - has its materials made again as a character's when its model is made, after
 				the bitmaps are read; those found the plain materials' maps until a character's maps stopped taking the
