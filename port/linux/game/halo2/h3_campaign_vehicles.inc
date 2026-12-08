@@ -1409,8 +1409,11 @@ static long vehicle_seat_squad(long vehicle, struct h3s_squad const *s, char con
 		}
 		for (k = 0; k < definition->unit.seats.count && chosen == NONE; k++)
 		{
-			if (seat && seat[0] && !_stricmp(TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, k, struct unit_seat)->label, seat) &&
-				!unit_seat_filled(v->object, k) && !vehicle_seat_reserved(v->object, seat))
+			/* (h3-play: by the seat's kind too - Halo 3's warthog_g is the kit Warthog's W-gunner) */
+			if (seat && seat[0] && (!_stricmp(TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, k, struct unit_seat)->label, seat) ||
+				(!(getenv("HALO_H3_SEAT_KINDS") && !atoi(getenv("HALO_H3_SEAT_KINDS"))) &&
+				vehicle_seat_is(TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, k, struct unit_seat), seat))) &&
+				!unit_seat_filled(v->object, k) && !vehicle_seat_reserved(v->object, TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, k, struct unit_seat)->label))
 				chosen = k;
 		}
 		for (k = 0; k < definition->unit.seats.count && chosen == NONE; k++)

@@ -941,9 +941,21 @@ static void play_update(long unit)
 			struct h3s_script const *t = &h3s.scripts[i];
 			float value;
 
+			long named = NONE;
+
 			out_wanted = play_thread_waits(t, 150) && wait_mentions_vehicle((unsigned long)h3s.steps[t->pc].a, 0) &&
 				evaluate((unsigned long)h3s.steps[t->pc].a, &value, 0) && value == 0.0f &&
-				play_wait_vehicle((unsigned long)h3s.steps[t->pc].a, play_wanted_seat, sizeof(play_wanted_seat), 0) == NONE;
+				(named = play_wait_vehicle((unsigned long)h3s.steps[t->pc].a, play_wanted_seat, sizeof(play_wanted_seat), 0)) == NONE;
+			/* (in the vehicle a wait names but another seat - 040's factory_a_start wants intro_hog's gunner -: out, to take it) */
+			if (!out_wanted && named != NONE && h3sv.vehicles[named].object == object->object.parent_object_index && play_wanted_seat[0] &&
+				play_thread_waits(t, 150))
+			{
+				struct unit_definition *definition = unit_definition_get(object_get(object->object.parent_object_index)->definition_index);
+				short seat = ((struct unit_datum *)object)->unit.parent_seat_index;
+
+				out_wanted = seat >= 0 && seat < definition->unit.seats.count &&
+					!vehicle_seat_is(TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, seat, struct unit_seat), play_wanted_seat);
+			}
 			/* (HALO_H3_PLAY_SEAT_LOG: why a vehicle wait does or does not want him out) */
 			if (getenv("HALO_H3_PLAY_SEAT_LOG") && h3s.clock % 300 == 0 && t->running && t->pc >= 0 && t->pc < h3s.step_count &&
 				h3s.steps[t->pc].kind == _step_wait && wait_mentions_vehicle((unsigned long)h3s.steps[t->pc].a, 0))

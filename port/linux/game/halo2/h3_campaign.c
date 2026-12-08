@@ -4152,7 +4152,28 @@ static void script_run_steps(long script, long tick)
 
 				if (unit != NONE && object_try_and_get(unit) && object_get(unit)->object.parent_object_index == NONE)
 				{
-					unit_scripting_enter_vehicle(unit, h3sv.vehicles[vehicle].object, seat_name);
+					/* (h3-play: the made vehicle's seat of that kind - Halo 3's warthog_p is the kit Warthog's W-passenger:
+					by its label alone the enter failed and he was put in the driver's seat, and 040's intro Warthog,
+					Johnson's to drive, was his. HALO_H3_SEAT_KINDS=0: as before) */
+					char const *label = seat_name;
+
+					if (!(getenv("HALO_H3_SEAT_KINDS") && !atoi(getenv("HALO_H3_SEAT_KINDS"))))
+					{
+						struct unit_definition *definition = unit_definition_get(object_get(h3sv.vehicles[vehicle].object)->definition_index);
+						short k;
+
+						for (k = 0; k < definition->unit.seats.count; k++)
+						{
+							struct unit_seat const *candidate = TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, k, struct unit_seat);
+
+							if (!unit_seat_filled(h3sv.vehicles[vehicle].object, k) && vehicle_seat_is(candidate, seat_name))
+							{
+								label = candidate->label;
+								break;
+							}
+						}
+					}
+					unit_scripting_enter_vehicle(unit, h3sv.vehicles[vehicle].object, label);
 					if (object_get(unit)->object.parent_object_index == NONE)
 						player_enter_vehicle(unit, h3sv.vehicles[vehicle].object);
 					run_event("vehicle", "%s: the player into the %s (%s): %s", s->name, vehicle_short_name(h3sv.vehicles[vehicle].palette), seat_name,
