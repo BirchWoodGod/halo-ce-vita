@@ -218,6 +218,17 @@ struct h3_frame_level *h3_frame_level(void)
 	return &frame_level;
 }
 
+/* (round 22) the main menu's picture: round 21's from the data (HALO_H3_MENU_FROM_DATA=1 - its camera fx's own 0 stops, the
+360's gamma 0.9 and Rec. 709 weights, the sky's self-illumination share, BT.709's encode; the bloom's alpha 1 now, as
+the 360's chain has it) or round 20's (default: 1.9 stops over the tag's, round 11's gamma, the power 1.3 before sRGB,
+the self-illumination 0.3). With the bloom fixed the data's menu is -0.93..+0.75 stops against Xenia, round 20's
+-0.6..+0.75 with a closer shape (the cells' spread 0.43..0.90 against 0.69..1.12): round 20's stays the default until
+the menu's own scene light (its sky and plain, h3_level.c) is right. Each round-20 knob below still overrides */
+int h3_frame_menu_from_data(void)
+{
+	return setting_on("HALO_H3_MENU_FROM_DATA", FALSE);
+}
+
 int h3_frame_enabled(void)
 {
 	frame_settings_read();
@@ -507,7 +518,7 @@ void h3_frame_render(void)
 		gamma, its encode, its sky's self-illumination share and the atmosphere's sun - see below and h3_level.c.
 		HALO_H3_FIXED_EXPOSURE_LIFT=stops over the tag's: tests; HALO_H3_MENU_STOPS_R20=1: round 20's) */
 		frame_state.stops = f->exposure_stops + (getenv("HALO_H3_FIXED_EXPOSURE_LIFT") ? setting_float("HALO_H3_FIXED_EXPOSURE_LIFT", 1.2f) :
-			setting_on("HALO_H3_MENU_STOPS_R20", FALSE) && f->exposure_maximum > f->exposure_stops && f->exposure_maximum <= 4.0f ?
+			setting_on("HALO_H3_MENU_STOPS_R20", !h3_frame_menu_from_data()) && f->exposure_maximum > f->exposure_stops && f->exposure_maximum <= 4.0f ?
 				f->exposure_maximum - f->exposure_stops - H3_MENU_EXPOSURE_UNDER_TOP : 0.0f);
 	}
 	else if (!frame_state.automatic)
@@ -562,7 +573,7 @@ void h3_frame_render(void)
 		for the menu's sefc (gamma reduce 0.1, enhance 0) - 1 + enhance - reduce, not round 11's (1 + enhance) / (1 + reduce),
 		1/1.1. HALO_H3_SCREEN_EFFECT_GAMMA_R20=1: round 11's) */
 		parameters.screen_filter[3] = getenv("HALO_H3_SCREEN_EFFECT_GAMMA") ? setting_float("HALO_H3_SCREEN_EFFECT_GAMMA", 1.0f) :
-			setting_on("HALO_H3_SCREEN_EFFECT_GAMMA_R20", FALSE) ? (1.0f + frame_screen_effect[2]) / (1.0f + frame_screen_effect[1]) :
+			setting_on("HALO_H3_SCREEN_EFFECT_GAMMA_R20", !h3_frame_menu_from_data()) ? (1.0f + frame_screen_effect[2]) / (1.0f + frame_screen_effect[1]) :
 			1.0f + frame_screen_effect[2] - frame_screen_effect[1];
 		/* (round 11, the screen's power under a screen effect: MEASURED from the two direct 360 captures, not
 		read from the game. Decoded as a screen shows them, both hold the scene's colour in ONE ratio at every
@@ -580,9 +591,9 @@ void h3_frame_render(void)
 		what the power 1.3 stood for - the menu's colours, decoded by sRGB, hold the filter's ratio to that power - is the
 		front end's encode, BT.709's curve (below, display_power -2). HALO_H3_SCREEN_POWER=1.3 with HALO_H3_MENU_BT709=0:
 		round 20's) */
-		parameters.screen_effect[2] = setting_float("HALO_H3_SCREEN_POWER", 0.0f);
+		parameters.screen_effect[2] = setting_float("HALO_H3_SCREEN_POWER", h3_frame_menu_from_data() ? 0.0f : 1.3f);
 		/* (round 21: the desaturation's weights: 1 Rec. 709's, as the 360's matrix; 0 round 20's 0.299 0.587 0.114) */
-		parameters.screen_effect[3] = setting_on("HALO_H3_SCREEN_709", TRUE) ? 1.0f : 0.0f;
+		parameters.screen_effect[3] = setting_on("HALO_H3_SCREEN_709", h3_frame_menu_from_data()) ? 1.0f : 0.0f;
 	}
 	/* (the player's SCREEN BRIGHTNESS, five steps about normal: the encoded picture to a power -
 	1.3, 1.15, none, 0.87, 0.77. The 360 changes its display's gamma by the setting (its
@@ -717,14 +728,27 @@ void h3_frame_render(void)
 	8-bit frame's: its colour the bloom curve's, its ALPHA the intensity) blurred once by kernel_5 at scale 1, and
 	final_composite takes frame x bloom.a + bloom. On a level the chain ends in "add", whose alpha is the small sizes'
 	(bloom_add_alpha1 writes 1): frame x 1 + bloom, as this pass did. HALO_H3_MENU_BLOOM_ALPHA=0: the level's way) */
-	parameters.bloom_alpha = h3_menu_scene() && frame_state.bloom && setting_on("HALO_H3_MENU_BLOOM_ALPHA", TRUE) ? 1.0f : 0.0f;
+	/* (round 22: NOT so. Every whole frame of the main menu in Xenia's command buffers (the post-process loads in order,
+	tools22/linwalk.py and pm4walk.py) runs the level's chain: downsample_4x4_block_bloom, the max pass, kernel_5,
+	bloom_add_alpha1, kernel_5, add, kernel_5, final_composite - so the menu's bloom.a is 1 as a level's. Round 21 read a
+	ring fragment where a frame's chain was cut short. With frame x I the picture was the blurred bloom alone where the
+	frame is dark (the menu 0.4..2 stops under Xenia, soft where Xenia's is sharp). HALO_H3_MENU_BLOOM_ALPHA=1: round 21's) */
+	parameters.bloom_alpha = h3_menu_scene() && frame_state.bloom && setting_on("HALO_H3_MENU_BLOOM_ALPHA", FALSE) ? 1.0f : 0.0f;
 	/* (round 21: the main menu's picture encoded by BT.709's curve: its colours, decoded as a PC screen does, hold the ui
 	effect's filter ratio (0.246 0.391 of blue) under BT.709's decode (0.258 0.397) where sRGB's gives 0.17 0.30 - what
 	rounds 11-20 made with the power 1.3 before sRGB. Xenia is told the display is BT.709 (kernel_display_gamma_type 2).
 	The levels' frames do not show it (their light against Xenia's is sRGB's: BT.709 would put every matched view 0.7
 	stop under) - where the 360 encodes the front end's picture differently is not traced. HALO_H3_MENU_BT709=0: sRGB) */
+	/* (round 22, traced: it does NOT encode it differently. On the main menu and on Epitaph alike final_composite writes a
+	2_10_10_10_FLOAT target (RB_COLOR_INFO 005304c0: exponent bias 5), the interface or HUD is drawn over it there
+	(005c04c0), the same memory is then taken as 2_10_10_10 (000a04c0) and resolved to the front buffer 04e20000
+	(RB_COPY_DEST_INFO 01000380) - one path, one encode for both. And the menu's colours decoded by sRGB hold ONE ratio
+	from dark to bright (R/B 0.167, G/B 0.301 for B 0.14..0.30 of white), where BT.709's decode drifts (0.271 -> 0.239):
+	the menu's colour is the filter to the power 1.28 at a constant ratio, not a different curve. What makes it is open
+	(candidate: the menu's interface passes after final_composite, copy_surface with a 32 x 32 map, not read). BT.709
+	stays only on the from-data menu, h3_frame_menu_from_data) */
 	if (h3_menu_scene() && parameters.screen_effect[0] > 0.0f && parameters.screen_effect[2] <= 0.0f && frame_state.display_power == 0.0f &&
-		setting_on("HALO_H3_MENU_BT709", TRUE))
+		setting_on("HALO_H3_MENU_BT709", h3_frame_menu_from_data()))
 		parameters.display_power = -2.0f;
 	parameters.meter_center = frame_state.meter_center;
 	parameters.debug = frame_state.debug;

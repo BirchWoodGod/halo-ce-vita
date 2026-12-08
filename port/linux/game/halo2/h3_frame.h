@@ -89,6 +89,8 @@ level has no fog of this engine's) */
 int h3_frame_atmosphere_enabled(void);
 /* whether the pass is on at all (HALO_H3_FRAME=0: off, the frame as before) */
 int h3_frame_enabled(void);
+/* (round 22: the main menu's picture from the data, round 21's, rather than round 20's - h3_frame.c) */
+int h3_frame_menu_from_data(void);
 
 /* (h3_level.c) the made level's values for the pass */
 enum { H3_FRAME_SETTINGS = 16, H3_FRAME_CLUSTERS = 512 };

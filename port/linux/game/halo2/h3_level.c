@@ -6643,6 +6643,11 @@ flash_done:
 /* ---------- private code: the atmosphere */
 
 /* one atmosphere setting (0xA4 bytes of the sky_atm_parameters' block) */
+/* (round 22: the main menu's atmosphere read as round 20 did while its picture is round 20's - h3_frame_menu_from_data:
+round 20's 1.9 stops and power were fitted with it, and with round 21's sun (5 x brighter, higher) under them the menu
+came out 1.1..2.7 stops over Xenia. Set by atmosphere_read) */
+static boolean atmosphere_menu_r20;
+
 H3_ALIGN static void atmosphere_setting_read(struct h3_cache *cache, unsigned long at, struct atmosphere *a)
 {
 	float pitch = h3_cache_readf(cache, at + 0x08) * 3.1415926535f / 180.0f;
@@ -6663,11 +6668,13 @@ H3_ALIGN static void atmosphere_setting_read(struct h3_cache *cache, unsigned lo
 	0.7152 0.0722) of each: 8.20 x 3, 5.02 x 4, 1.57 x 0.95). The vertex shader that reads them (the level templates':
 	cosine of the angle between the sun and the direction TO the eye, phase (1 + g + 2g cos)^-1.5) is this build's
 	formula. HALO_H3_ATMOSPHERE_R20=1: round 20's reading) */
-	static int r20 = -1;
+	static int r20_set = -1;
+	int r20;
 	float luminance;
 
-	if (r20 < 0)
-		r20 = getenv("HALO_H3_ATMOSPHERE_R20") && atoi(getenv("HALO_H3_ATMOSPHERE_R20"));
+	if (r20_set < 0)
+		r20_set = getenv("HALO_H3_ATMOSPHERE_R20") && atoi(getenv("HALO_H3_ATMOSPHERE_R20"));
+	r20 = r20_set || atmosphere_menu_r20;
 	luminance = 0.2126f * h3_cache_readf(cache, at + 0x10) + 0.7152f * h3_cache_readf(cache, at + 0x14) + 0.0722f * h3_cache_readf(cache, at + 0x18);
 	if (r20 || luminance <= 0.0f)
 		luminance = 1.0f;
@@ -6712,6 +6719,7 @@ H3_ALIGN static void atmosphere_read(struct build *build)
 	unsigned long settings;
 	struct h3_cache_tag t;
 
+	atmosphere_menu_r20 = build->menu_level && !h3_frame_menu_from_data();
 	memset(&build->atmosphere_level, 0, sizeof(build->atmosphere_level));
 	memset(&build->atmosphere_sky, 0, sizeof(build->atmosphere_sky));
 	if (tag == NONE || !h3_cache_tag_get(cache, tag, &t) || !h3_cache_block(cache, t.address + 0x34, 0xA4, &count, &settings) || count < 1)
@@ -7392,7 +7400,9 @@ H3_ALIGN static float menu_self_illum_of(struct build const *build)
 	follows (0xC8 its preferred stops): self-illuminated light is shown at preferred + share x (stops - preferred), i.e.
 	2^(that - stops) of the frame's exposure. The menu's exposure is now its tag's 0 stops (h3_frame.c), its preferred 0:
 	the sky at 1, where 0.3 took it 1.7 stops under. HALO_H3_MENU_SELF_ILLUM_R20=1: round 20's 0.3) */
-	if (getenv("HALO_H3_MENU_SELF_ILLUM_R20") && atoi(getenv("HALO_H3_MENU_SELF_ILLUM_R20")))
+	/* (round 22: round 20's by default, with the menu's round-20 picture - h3_frame_menu_from_data) */
+	if (getenv("HALO_H3_MENU_SELF_ILLUM_R20") && *getenv("HALO_H3_MENU_SELF_ILLUM_R20") ? atoi(getenv("HALO_H3_MENU_SELF_ILLUM_R20")) != 0 :
+		!h3_frame_menu_from_data())
 		return env_float("HALO_H3_MENU_SELF_ILLUM", build->self_illum_scale > 0.0f && build->self_illum_scale <= 1.0f ? build->self_illum_scale : 0.3f);
 	{
 		struct h3_frame_level const *f = h3_frame_level();
@@ -18388,6 +18398,14 @@ H3_ALIGN static boolean level_read(struct build *build)
 			build->view_point[0] = build->start_point[0];
 			build->view_point[1] = build->start_point[1];
 			build->view_point[2] = build->start_point[2] + 0.6f;
+		}
+		/* (round 22, tests: HALO_H3_ATMOSPHERE_VIEW="x y z" the atmosphere's view point) */
+		if (getenv("HALO_H3_ATMOSPHERE_VIEW"))
+		{
+			float p[3];
+
+			if (sscanf(getenv("HALO_H3_ATMOSPHERE_VIEW"), "%f %f %f", &p[0], &p[1], &p[2]) == 3)
+				memcpy(build->view_point, p, sizeof(p));
 		}
 	}
 	/* the BSP's materials' shaders and the collision materials' */
