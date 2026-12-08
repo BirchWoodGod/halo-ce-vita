@@ -6949,9 +6949,14 @@ H3_ALIGN static void luvw_decode(unsigned char const *block0, unsigned char cons
 	dxt_colors(block1 + 8, c1);
 	bc4_decode(block0, a0);
 	bc4_decode(block1, a1);
+	static int linear = -1;
+
+	if (linear < 0)
+		linear = (int)env_float("HALO_H3_LUVW_TEST", 0.0f);
 	for (i = 0; i < 16; i++)
 	{
-		float l = a0[i] / 255.0f * (a1[i] / 255.0f) * range;
+		float l = linear == 1 ? 0.5f * (a0[i] + a1[i]) / 255.0f * range : linear == 2 ? (a0[i] * 256.0f + a1[i]) / 65535.0f * range :
+			a0[i] / 255.0f * (a1[i] / 255.0f) * range;
 
 		for (k = 0; k < 3; k++)
 			out[i][k] = (c0[i][k] + c1[i][k]) * 2.0f - 2.0f;
@@ -7036,6 +7041,8 @@ each texel's light the dominant term is, and the light with no dominant split at
 enum { DOMINANT_STATS_MOST = 1 << 20 };
 static float *dominant_stats[5];
 static long dominant_stats_count;
+static float *vertex_stats;
+static long vertex_stats_count;
 
 H3_ALIGN static void dominant_stats_add(float const sh[4][3], float const intensity[3], float const *normal, float const light[3])
 {
@@ -7083,6 +7090,16 @@ H3_ALIGN static void dominant_stats_log(void)
 		platform_log("h3 level: dominant stats: %s: p10 %.3f p25 %.3f median %.3f p75 %.3f p90 %.3f (%ld texels)", names[k], dominant_stats[k][n / 10],
 			dominant_stats[k][n / 4], dominant_stats[k][n / 2], dominant_stats[k][3 * n / 4], dominant_stats[k][9 * n / 10], n);
 	}
+	if (vertex_stats_count > 0)
+	{
+		qsort(vertex_stats, (size_t)vertex_stats_count, sizeof(float), float_compare);
+		platform_log("h3 level: dominant stats: per-vertex light: p10 %.3f p25 %.3f median %.3f p75 %.3f p90 %.3f (%ld vertices)", vertex_stats[vertex_stats_count / 10],
+			vertex_stats[vertex_stats_count / 4], vertex_stats[vertex_stats_count / 2], vertex_stats[3 * vertex_stats_count / 4], vertex_stats[9 * vertex_stats_count / 10],
+			vertex_stats_count);
+	}
+	free(vertex_stats);
+	vertex_stats = NULL;
+	vertex_stats_count = 0;
 	for (k = 0; k < 5; k++)
 	{
 		free(dominant_stats[k]);
@@ -7102,6 +7119,14 @@ H3_ALIGN static void vertex_light(float const *vertex_sh, float const *normal, f
 		for (k = 0; k < 3; k++)
 			sh[c][k] = vertex_sh[3 + 3 * c + k];
 	ravi_light(sh, vertex_sh, normal, light);
+	/* (HALO_H3_DOMINANT_STATS: the per-vertex light - plain floats, no alpha encoding - for the lightmap's to be set against) */
+	if (getenv("HALO_H3_DOMINANT_STATS"))
+	{
+		if (!vertex_stats)
+			vertex_stats = malloc(DOMINANT_STATS_MOST * sizeof(float));
+		if (vertex_stats && vertex_stats_count < DOMINANT_STATS_MOST)
+			vertex_stats[vertex_stats_count++] = 0.2126f * light[0] + 0.7152f * light[1] + 0.0722f * light[2];
+	}
 }
 
 H3_ALIGN static float detail_multiplier_drawn(void);
