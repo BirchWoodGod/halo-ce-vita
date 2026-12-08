@@ -176,13 +176,19 @@ static int frame_visr;
 static int frame_screen_effect_on;
 static float frame_screen_effect[9];
 
+boolean h3_menu_scene(void);
+
 void h3_frame_effects_begin(void)
 {
 	static int effects = -1;
 
 	if (effects < 0)
 		effects = setting_on("HALO_H3_FRAME_EFFECTS", TRUE);
-	if (effects && halo_h3_frame_effects_mark && h3_frame_enabled())
+	/* (integration build: not on the main menu. Its lightning, digging beams and lobby characters are drawn in
+	h3_frame_render, after this mark: they were taken for the engine's effects and added after the exposure -
+	the bolts dim, the storm's lid and eye gone - where the menu's own pass (round 12: its kept frame) exposes them
+	with the scene) */
+	if (effects && halo_h3_frame_effects_mark && h3_frame_enabled() && !h3_menu_scene())
 		halo_h3_frame_effects_mark();
 }
 
