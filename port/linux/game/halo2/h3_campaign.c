@@ -53,6 +53,7 @@ a starting location of the squad in bits 16..28), the index below.
 #include "math/real_math.h"
 #include "ai/ai.h"
 #include "ai/actors.h"
+#include "ai/encounters.h"
 #include "cache/cache_files.h"
 #include "units/unit_definitions.h"
 #include "items/projectile_definitions.h"
@@ -3564,6 +3565,25 @@ static long encounter_write(short encounter, struct h3s_squad const *s, long roo
 	d->actor_palette_index = s->spare->variants[0];
 	d->min_count = d->max_count = (short)n;
 	e->team_index = s->spare->team;
+	/* (h3-play: the encounter's own record too - made with the lender's team as the level began, it gave the spare's
+	actors that team: 070's Covenant grunts placed in Johnson's encounter fought on the player's side.
+	HALO_H3_SPARE_TEAM=0: as before) */
+	if (!(getenv("HALO_H3_SPARE_TEAM") && !atoi(getenv("HALO_H3_SPARE_TEAM"))))
+	{
+		struct data_iterator iterator;
+		struct encounter_datum *runtime;
+
+		data_iterator_new(&iterator, encounter_data);
+		while ((runtime = (struct encounter_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			if (iterator.absolute_index == encounter && runtime->team_index != s->spare->team)
+			{
+				runtime->team_index = s->spare->team;
+				ai_update_team_status();
+				break;
+			}
+		}
+	}
 	snprintf(d->name, sizeof(d->name), "%s", s->name);
 	snprintf(e->name, sizeof(e->name), "%s", s->name);
 	return n;
