@@ -1486,7 +1486,9 @@ H3_ALIGN static short material_for(struct h3_cache *cache, struct h3_spartan *sp
 	{
 		float roughness = 0.3f;
 
-		method_argument(cache, method, "specular_coefficient", &coefficient);
+		/* (method_argument writes a value's four numbers: the coefficient is the first) */
+		if (method_argument(cache, method, "specular_coefficient", value))
+			coefficient = value[0];
 		if (method_argument(cache, method, "specular_tint", value))
 			memcpy(tint, value, sizeof(tint));
 		m->specular_color = colour_packed(tint, 1.0f);
@@ -1500,7 +1502,8 @@ H3_ALIGN static short material_for(struct h3_cache *cache, struct h3_spartan *sp
 		{
 			float contribution = 0.0f;
 
-			method_argument(cache, method, "environment_map_specular_contribution", &contribution);
+			if (method_argument(cache, method, "environment_map_specular_contribution", value))
+				contribution = value[0];
 			m->reflection = contribution * coefficient;
 			m->reflection_glancing = contribution > 0.0f ? 1.0f : 0.0f;
 			m->reflection_tint[0] = m->reflection_tint[1] = m->reflection_tint[2] = 1.0f;
