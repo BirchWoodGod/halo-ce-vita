@@ -1148,6 +1148,143 @@ static void fxm_targets_read(struct h3_cache *cache)
 	h3_animation_source_close(opened);
 }
 
+/* ---------- private code: the fingerprint (HALO_H3_FX_FINGERPRINT, h3_fx_tags.h) */
+
+/* a function evaluated on the grid: each input its x, its range input the
+range's (when another input); its value, fraction and colour */
+static void fxm_fingerprint_function(struct h3fxt_hash *h, struct fxm_function const *f)
+{
+	int xi, ri, k;
+
+	h3fxt_hash_long(h, f->present);
+	for (xi = 0; xi < H3FXT_GRID_X; xi++)
+	{
+		for (ri = 0; ri < H3FXT_GRID_RANGE; ri++)
+		{
+			float in[FXM_INPUTS], rgb[3];
+
+			for (k = 0; k < FXM_INPUTS; k++)
+				in[k] = h3fxt_grid_x(xi);
+			if ((f->range & (FXM_INPUTS - 1)) != (f->input & (FXM_INPUTS - 1)))
+				in[f->range & (FXM_INPUTS - 1)] = h3fxt_grid_range(ri);
+			h3fxt_hash_float(h, fxm_value(f, in, (unsigned long)(xi * H3FXT_GRID_RANGE + ri)));
+			h3fxt_hash_float(h, fxm_fraction(f, in, (unsigned long)(xi * H3FXT_GRID_RANGE + ri)));
+			fxm_color(f, in, rgb);
+			h3fxt_hash_bytes(h, rgb, sizeof(rgb));
+		}
+	}
+}
+
+static void fxm_fingerprint_effect(struct h3fxt_hash *h, struct fxm_effect const *effect)
+{
+	short e, s, k;
+
+	h3fxt_hash_long(h, effect->read);
+	h3fxt_hash_long(h, effect->parallel);
+	h3fxt_hash_long(h, effect->tag);
+	h3fxt_hash_string(h, effect->name);
+	h3fxt_hash_long(h, effect->location_count);
+	h3fxt_hash_long(h, effect->event_count);
+	for (k = 0; k < effect->location_count; k++)
+		h3fxt_hash_string(h, effect->locations[k]);
+	for (e = 0; e < effect->event_count; e++)
+	{
+		struct fxm_event const *event = &effect->events[e];
+
+		h3fxt_hash_float(h, event->skip);
+		h3fxt_hash_bytes(h, event->delay, sizeof(event->delay));
+		h3fxt_hash_bytes(h, event->duration, sizeof(event->duration));
+		h3fxt_hash_long(h, event->system_count);
+		h3fxt_hash_long(h, event->beam_count);
+		h3fxt_hash_long(h, event->sound);
+		for (s = 0; s < event->system_count; s++)
+		{
+			struct fxm_system const *system = &event->systems[s];
+			struct fxm_function const *functions[] = { &system->color, &system->intensity, &system->alpha, &system->frame, &system->offset, &system->radius,
+				&system->angle, &system->start, &system->rate, &system->life, &system->velocity, &system->size, &system->scale, &system->tint,
+				&system->emitter_alpha, &system->black };
+
+			h3fxt_hash_long(h, system->prt3);
+			h3fxt_hash_long(h, system->location);
+			h3fxt_hash_long(h, system->coordinate);
+			h3fxt_hash_long(h, system->billboard);
+			h3fxt_hash_long(h, system->sheet);
+			h3fxt_hash_long(h, (long)system->appearance);
+			h3fxt_hash_bytes(h, system->center, sizeof(system->center));
+			h3fxt_hash_long(h, system->shape);
+			h3fxt_hash_long(h, system->physics);
+			h3fxt_hash_bytes(h, system->offset_from, sizeof(system->offset_from));
+			h3fxt_hash_bytes(h, system->offset_to, sizeof(system->offset_to));
+			/* (read directly by the player: the black point's most) */
+			h3fxt_hash_float(h, system->black.minimum > system->black.maximum ? system->black.minimum : system->black.maximum);
+			for (k = 0; k < (short)NUMBEROF(functions); k++)
+				fxm_fingerprint_function(h, functions[k]);
+		}
+		for (s = 0; s < event->beam_count; s++)
+		{
+			struct fxm_beam const *beam = &event->beams[s];
+			struct fxm_function const *functions[] = { &beam->length, &beam->offset, &beam->thickness, &beam->color, &beam->alpha, &beam->intensity };
+
+			h3fxt_hash_long(h, beam->tag);
+			h3fxt_hash_long(h, beam->location);
+			h3fxt_hash_long(h, beam->second);
+			h3fxt_hash_long(h, beam->sheet);
+			h3fxt_hash_long(h, beam->shape);
+			h3fxt_hash_bytes(h, beam->tiling, sizeof(beam->tiling));
+			h3fxt_hash_bytes(h, beam->scrolling, sizeof(beam->scrolling));
+			for (k = 0; k < (short)NUMBEROF(functions); k++)
+				fxm_fingerprint_function(h, functions[k]);
+		}
+	}
+}
+
+static void fxm_fingerprint(void)
+{
+	struct h3fxt_hash all, piece;
+	short k;
+
+	if (!h3fxt_fingerprint_level())
+		return;
+	h3fxt_hash_begin(&all);
+	h3fxt_hash_begin(&piece);
+	fxm_fingerprint_effect(&piece, &fxm.lightning);
+	if (h3fxt_fingerprint_level() > 1)
+		h3fxt_hash_log("menu", "lightning", &piece);
+	h3fxt_hash_hash(&all, &piece);
+	h3fxt_hash_begin(&piece);
+	fxm_fingerprint_effect(&piece, &fxm.digging);
+	if (h3fxt_fingerprint_level() > 1)
+		h3fxt_hash_log("menu", "digging", &piece);
+	h3fxt_hash_hash(&all, &piece);
+	h3fxt_hash_begin(&piece);
+	h3fxt_hash_long(&piece, fxm.sheet_count);
+	for (k = 0; k < fxm.sheet_count; k++)
+	{
+		struct fxm_sheet const *sheet = &fxm.sheets[k];
+
+		h3fxt_hash_long(&piece, sheet->base);
+		h3fxt_hash_long(&piece, sheet->palette);
+		h3fxt_hash_long(&piece, sheet->alpha);
+		h3fxt_hash_long(&piece, sheet->palettized);
+		h3fxt_hash_long(&piece, sheet->alpha_mapped);
+		h3fxt_hash_long(&piece, sheet->black_point);
+		h3fxt_hash_long(&piece, sheet->added);
+		h3fxt_hash_float(&piece, sheet->palette_v);
+		h3fxt_hash_float(&piece, sheet->black_most);
+		h3fxt_hash_long(&piece, (long)sheet->width);
+		h3fxt_hash_long(&piece, (long)sheet->height);
+		h3fxt_hash_long(&piece, sheet->levels);
+		h3fxt_hash_long(&piece, sheet->sprite_count);
+		h3fxt_hash_bytes(&piece, sheet->sprites, sizeof(sheet->sprites[0]) * (unsigned long)sheet->sprite_count);
+		if (sheet->pixels)
+			h3fxt_hash_bytes(&piece, sheet->pixels, 4 * sheet->width * sheet->height);
+	}
+	if (h3fxt_fingerprint_level() > 1)
+		h3fxt_hash_log("menu", "sheets", &piece);
+	h3fxt_hash_hash(&all, &piece);
+	h3fxt_hash_log("menu", "all", &all);
+}
+
 static void fxm_read(struct h3_cache *cache)
 {
 	static char const beam_names[2][32] = { "fx_digging_beam", "fx_digging_beam_target" };
@@ -1187,6 +1324,7 @@ static void fxm_read(struct h3_cache *cache)
 		fxm_targets_read(cache);
 	else
 		platform_log("h3 menu effects: the cruisers' digging beam effect not read (the stand-in)");
+	fxm_fingerprint();
 }
 
 /* ---------- private code: the effects played */

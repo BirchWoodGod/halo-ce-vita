@@ -17,6 +17,7 @@ the map and the scenario's palettes.
 #include "h3_sandbox.h"
 #include "h3_level.h"
 #include "h3_grenades.h"
+#include "h3_fx_tags.h"
 
 /* Halo 3's effects (h3_effects.inc: on h2_effects.c's maker) */
 #include "h3_effects.inc"

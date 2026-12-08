@@ -3283,6 +3283,66 @@ H2_ALIGN static void h3_effects_targets_check(struct region *r, unsigned long in
 Halo 3's own effects, made here) */
 boolean h3_effects_water_impacts = FALSE;
 
+/* (HALO_H3_FX_FINGERPRINT, h3_fx_tags.h) what was made, hashed: the Halo 2
+effects, emitters, sheets (their baked bitmaps' bytes too), targets,
+contrails, lights, lens flares, light volumes and parts, each sheet's key,
+each emitter's native look and the counts. The arrays are zeroed as they
+grow (h2fx_room) and each entry is set field by field, so their bytes are
+their meaning (two runs of one binary give one hash) */
+H2_ALIGN static void h3fx_fingerprint(struct build *build, long first_bitmap)
+{
+	struct h3fxt_hash all, piece;
+	long i;
+
+	if (!h3fxt_fingerprint_level())
+		return;
+	h3fxt_hash_begin(&all);
+#define H3FX_PIECE(name, pointer, count) \
+	h3fxt_hash_begin(&piece); \
+	h3fxt_hash_long(&piece, (long)(count)); \
+	for (i = 0; i < (long)(count); i++) \
+		h3fxt_hash_bytes(&piece, &(pointer)[i], sizeof((pointer)[0])); \
+	if (h3fxt_fingerprint_level() > 1) \
+		h3fxt_hash_log("campaign", name, &piece); \
+	h3fxt_hash_hash(&all, &piece);
+	H3FX_PIECE("effects", h2fx.effects, h2fx.effect_count)
+	H3FX_PIECE("emitters", h2fx.emitters, h2fx.emitter_count)
+	H3FX_PIECE("sheets", h2fx.sheets, h2fx.sheet_count)
+	H3FX_PIECE("sheet keys", h3fx.keys, h2fx.sheet_count)
+	H3FX_PIECE("targets", h2fx.targets, h2fx.target_count)
+	H3FX_PIECE("contrails", h2fx.contrails, h2fx.contrail_count)
+	H3FX_PIECE("lights", h2fx.lights, h2fx.light_count)
+	H3FX_PIECE("lenses", h2fx.lenses, h2fx.lens_count)
+	H3FX_PIECE("volumes", h2fx.volumes, h2fx.volume_count)
+	H3FX_PIECE("parts", h2fx.parts, h2fx.part_count)
+	H3FX_PIECE("native", h3fx.native, h3fx.native ? h2fx.emitter_count : 0)
+#undef H3FX_PIECE
+	h3fxt_hash_begin(&piece);
+	for (i = first_bitmap; i < build->bitmap_count; i++)
+	{
+		h3fxt_hash_string(&piece, build->bitmaps[i].path);
+		h3fxt_hash_long(&piece, (long)build->bitmaps[i].pixels_size);
+		if (build->bitmaps[i].pixels)
+			h3fxt_hash_bytes(&piece, build->bitmaps[i].pixels, build->bitmaps[i].pixels_size);
+	}
+	if (h3fxt_fingerprint_level() > 1)
+		h3fxt_hash_log("campaign", "sheet bitmaps", &piece);
+	h3fxt_hash_hash(&all, &piece);
+	h3fxt_hash_begin(&piece);
+	{
+		long counts[] = { h3fx.models_made, h3fx.distortion_made, h3fx.beams_made, h3fx.contrails_made, h3fx.volumes_made, h3fx.left_out_meshes,
+			h3fx.left_out_distortion, h3fx.left_out_beams, h3fx.left_out_contrails, h3fx.left_out_volumes, h3fx.left_out_lights, h3fx.left_out_sheets,
+			h3fx.lenses_made, h2fx.left_out_emitters, h2fx.left_out_systems, h2fx.left_out_parts };
+
+		h3fxt_hash_bytes(&piece, counts, sizeof(counts));
+		h3fxt_hash_bytes(&piece, h3fx.function_types, sizeof(h3fx.function_types));
+	}
+	if (h3fxt_fingerprint_level() > 1)
+		h3fxt_hash_log("campaign", "counts", &piece);
+	h3fxt_hash_hash(&all, &piece);
+	h3fxt_hash_log("campaign", "all", &all);
+}
+
 /* the effects gathered (after the weapons: into the sandbox's build - its
 sheets' bitmaps among its bitmaps); FALSE: none made (the stand-ins stay) */
 H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *cache)
@@ -3370,6 +3430,7 @@ H2_ALIGN static boolean h3_effects_gather(struct build *build, struct h3_cache *
 		h3fx.function_types[1], h3fx.function_types[8], h3fx.function_types[0] + h3fx.function_types[2] + h3fx.function_types[3] +
 		h3fx.function_types[4] + h3fx.function_types[5] + h3fx.function_types[6] + h3fx.function_types[7] + h3fx.function_types[9] +
 		h3fx.function_types[10]);
+	h3fx_fingerprint(build, before);
 	if (!h2fx.target_count)
 	{
 		h2_effects_dispose();

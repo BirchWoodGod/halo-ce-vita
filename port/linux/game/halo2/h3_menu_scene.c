@@ -52,6 +52,7 @@ HALO_H3_MENU_SCENE=0: none of this. HALO_H3_MENU_SCENE_LOG=1: each mover's place
 #include "sound/sound_definitions.h"
 #include "h3_sound.h"
 #include "h3_frame.h"
+#include "h3_fx_tags.h"
 
 #include <math.h>
 #include <stdio.h>

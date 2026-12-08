@@ -71,6 +71,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "h3_object_light.h"
 #include "h3_equipment.h"
 #include "h3_water.h"
+#include "h3_fx_tags.h"
 #include "h3_animation.h"
 #include "h3_campaign.h"
 #include "h2_animation.h"
@@ -3034,6 +3035,82 @@ H3_ALIGN static void splash_movement(struct h3_cache *cache, unsigned long block
 	}
 }
 
+/* (HALO_H3_FX_FINGERPRINT, h3_fx_tags.h) the splashes read, hashed: each
+emitter's fields and its functions evaluated on the grid by
+h3_water_function_value - every input its x, the range input the range's
+(when another input) */
+static struct h3fxt_hash splash_fingerprint_all;
+
+enum { H3_WATER_INPUTS = 24 };   /* (h3_water.c's: the inputs h3_water_function_value reads) */
+
+H3_ALIGN static void splash_fingerprint_function(struct h3fxt_hash *h, struct h3_water_function const *f)
+{
+	int xi, ri, k;
+
+	for (xi = 0; xi < H3FXT_GRID_X; xi++)
+	{
+		for (ri = 0; ri < H3FXT_GRID_RANGE; ri++)
+		{
+			float in[H3_WATER_INPUTS], rgb[3];
+
+			for (k = 0; k < H3_WATER_INPUTS; k++)
+				in[k] = h3fxt_grid_x(xi);
+			if (f->range < H3_WATER_INPUTS && f->range != f->input)
+				in[f->range] = h3fxt_grid_range(ri);
+			h3fxt_hash_float(h, h3_water_function_value(f, in, rgb));
+			h3fxt_hash_bytes(h, rgb, sizeof(rgb));
+		}
+	}
+}
+
+H3_ALIGN static void splash_fingerprint(int kind, struct h3_water_splash const *s, boolean set)
+{
+	struct h3fxt_hash h;
+	long e;
+	int k;
+
+	if (!h3fxt_fingerprint_level())
+		return;
+	h3fxt_hash_begin(&h);
+	h3fxt_hash_long(&h, kind);
+	h3fxt_hash_string(&h, s->name);
+	h3fxt_hash_long(&h, set);
+	h3fxt_hash_long(&h, s->has_ripple);
+	if (s->has_ripple)
+	{
+		struct h3_water_ripple_definition const *r = &s->ripple;
+
+		h3fxt_hash_long(&h, (long)r->flags);
+		h3fxt_hash_float(&h, r->radius), h3fxt_hash_float(&h, r->amplitude), h3fxt_hash_float(&h, r->spread);
+		h3fxt_hash_float(&h, r->bias), h3fxt_hash_float(&h, r->random), h3fxt_hash_bytes(&h, r->duration, sizeof(r->duration));
+		h3fxt_hash_float(&h, r->rise), h3fxt_hash_long(&h, r->rise_function), h3fxt_hash_long(&h, r->descend_function);
+		h3fxt_hash_float(&h, r->phase_speed), h3fxt_hash_float(&h, r->phase_repeat), h3fxt_hash_bytes(&h, r->pattern, sizeof(r->pattern));
+		h3fxt_hash_long(&h, r->pattern_function), h3fxt_hash_float(&h, r->foam_radius), h3fxt_hash_float(&h, r->foam_fade);
+		h3fxt_hash_float(&h, r->foam_duration), h3fxt_hash_long(&h, r->foam_function);
+	}
+	h3fxt_hash_long(&h, s->emitter_count);
+	for (e = 0; e < s->emitter_count; e++)
+	{
+		struct h3_water_emitter const *m = &s->emitters[e];
+		struct h3_water_function const *functions[] = { &m->radius, &m->angle, &m->start, &m->rate, &m->maximum, &m->life, &m->velocity,
+			&m->rotation, &m->spin, &m->size, &m->scale, &m->tint, &m->alpha, &m->alpha_black, &m->colour, &m->intensity, &m->particle_alpha,
+			&m->frame };
+
+		h3fxt_hash_long(&h, m->bitmap);
+		h3fxt_hash_long(&h, m->shape), h3fxt_hash_long(&h, m->billboard), h3fxt_hash_long(&h, m->environment);
+		h3fxt_hash_long(&h, m->sprite_count);
+		h3fxt_hash_bytes(&h, m->sprites, sizeof(m->sprites[0]) * (unsigned long)m->sprite_count);
+		h3fxt_hash_long(&h, m->additive), h3fxt_hash_long(&h, m->multiply), h3fxt_hash_long(&h, m->black_point);
+		h3fxt_hash_long(&h, m->inherit_velocity), h3fxt_hash_long(&h, m->random_rotation), h3fxt_hash_long(&h, m->grey);
+		h3fxt_hash_float(&h, m->gravity), h3fxt_hash_float(&h, m->drag), h3fxt_hash_float(&h, m->delay);
+		for (k = 0; k < (int)(sizeof(functions) / sizeof(functions[0])); k++)
+			splash_fingerprint_function(&h, functions[k]);
+	}
+	if (h3fxt_fingerprint_level() > 1)
+		h3fxt_hash_log("water", s->name, &h);
+	h3fxt_hash_hash(&splash_fingerprint_all, &h);
+}
+
 /* one kind's effect (effe: its events' parts - a rwrd - and particle
 systems' emitters) or ripple read; no_air: its systems "air only" left out
 (a detonation under the water) */
@@ -3050,6 +3127,7 @@ H3_ALIGN static void splash_read(struct build *build, int kind, char const *name
 	if (tag == NONE)
 	{
 		s.has_ripple = splash_ripple(cache, h3_cache_find_tag(cache, 'rwrd', name), &s.ripple);
+		splash_fingerprint(kind, &s, s.has_ripple);
 		if (s.has_ripple)
 			h3_water_splash_set(kind, &s);
 		else
@@ -3135,6 +3213,7 @@ H3_ALIGN static void splash_read(struct build *build, int kind, char const *name
 			"pattern %.1f..%.1f, foam %.3f/%.3f %.2f s", name, s.ripple.radius, s.ripple.amplitude, s.ripple.spread, s.ripple.duration[0],
 			s.ripple.duration[1], s.ripple.flags, s.ripple.phase_speed, s.ripple.phase_repeat, s.ripple.pattern[0], s.ripple.pattern[1],
 			s.ripple.foam_radius, s.ripple.foam_fade, s.ripple.foam_duration);
+	splash_fingerprint(kind, &s, TRUE);
 	h3_water_splash_set(kind, &s);
 }
 
@@ -3297,8 +3376,11 @@ H3_ALIGN static void water_splashes_read(struct build *build)
 
 	if (env_float("HALO_H3_WATER_SPLASHES", 1.0f) == 0.0f)
 		return;
+	h3fxt_hash_begin(&splash_fingerprint_all);
 	for (i = 0; i < (int)(sizeof(kinds) / sizeof(kinds[0])); i++)
 		splash_read(build, kinds[i].kind, kinds[i].name, kinds[i].kind == H3_WATER_SPLASH_FRAG_DETONATION || kinds[i].kind == H3_WATER_SPLASH_PLASMA_DETONATION);
+	if (h3fxt_fingerprint_level())
+		h3fxt_hash_log("water", "all", &splash_fingerprint_all);
 	water_ripple_pattern_read(build);
 }
 
