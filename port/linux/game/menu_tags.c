@@ -3836,6 +3836,17 @@ boolean pc_menu_button_key_cap(
 	it, not drawn over the screen) */
 	if (button >= 0 && moderation_screen_active())
 		return TRUE;
+#ifdef HALO_HALO2
+	/* (Halo 2 mode, menu round 2: Halo 2's lobby over this engine's - its own
+	button key says the pad's buttons, so this lobby's prompts are drawn
+	over it only as the keyboard's key caps, while a keyboard is in use) */
+	{
+		extern int halo2_mode_menu_lobby_shown(void);
+
+		if (button >= 0 && halo2_mode_menu_lobby_shown() && !ui_overlay_keyboard())
+			return TRUE;
+	}
+#endif
 	if (button >= 0)
 	{
 		float width = ui_overlay_button_width(button, size);
@@ -3883,6 +3894,15 @@ boolean pc_menu_keyboard_prompt(
 		return FALSE;
 	if (which == NONE || moderation_screen_active())
 		return TRUE;
+#ifdef HALO_HALO2
+	/* (Halo 2 mode: as above) */
+	{
+		extern int halo2_mode_menu_lobby_shown(void);
+
+		if (halo2_mode_menu_lobby_shown() && !ui_overlay_keyboard())
+			return TRUE;
+	}
+#endif
 	size = UI_PROMPT_BUTTON_SIZE;
 	width = ui_overlay_button_width(button, size);
 	{

@@ -31,10 +31,10 @@ enum
 	/* the menu part's version (h2_level.h): 19 the pause menu with all of
 	Halo 2's fonts (was the builder's 275); a stale menu file is made again
 	alone when its level loads */
-	H2_MENU_FILE_VERSION = 21,   /* (20: the lobby's text places, h2_menu_file_screen lobby; 21: units) */
-	H2_MENU_MAXIMUM_BITMAPS = 512,
-	H2_MENU_MAXIMUM_TEXTS = 320,
-	H2_MENU_MAXIMUM_ITEMS = 32,
+	H2_MENU_FILE_VERSION = 22,   /* (20: the lobby's text places, h2_menu_file_screen lobby; 21: units; 22: menu round 2's screens) */
+	H2_MENU_MAXIMUM_BITMAPS = 1024,
+	H2_MENU_MAXIMUM_TEXTS = 640,
+	H2_MENU_MAXIMUM_ITEMS = 64,   /* (64: CHOOSE PLAYER EMBLEM's) */
 	H2_MENU_MAXIMUM_FONTS = 8,
 	H2_MENU_MAXIMUM_ANIMATIONS = 8,
 	/* the shared UI globals' element animations (wigl 0x120) and their keyframes */
@@ -55,7 +55,7 @@ enum
 	H2_MENU_LOBBY_PLAYER_COUNT = H2_MENU_LOBBY_OPTION + 6,   /* ("player_count2") */
 	H2_MENU_LOBBY_TEXTS,
 	H2_MENU_MOTION_KEYFRAMES = 6,
-	H2_MENU_MAXIMUM_SKINS = 8,
+	H2_MENU_MAXIMUM_SKINS = 16,
 	/* (the glyphs kept: characters 32..127, then the button icons U+E100..
 	U+E103 - A, B, X, Y - as the bytes 0x80..0x83) */
 	H2_MENU_FIRST_GLYPH = 32,
@@ -124,6 +124,20 @@ enum
 	APPEARANCE) */
 	H2_MENU_SCREEN_AUTO_CENTER,
 	H2_MENU_SCREEN_APPEARANCE,
+	/* (menu round 2, the Xbox's own: System Link's AVAILABLE GAMES - the
+	LAN's games listed, one joined, Create New Game -; APPEARANCE's choosers
+	- CHOOSE COLOR, CHOOSE PLAYER EMBLEM, CHOOSE EMBLEM BACKGROUND, PLAYER
+	MODEL -; the postgame carnage report; the profile picker; handicap; the
+	loading screen) */
+	H2_MENU_SCREEN_SQUAD_BROWSER,
+	H2_MENU_SCREEN_CHOOSE_COLOR,
+	H2_MENU_SCREEN_CHOOSE_EMBLEM,
+	H2_MENU_SCREEN_CHOOSE_EMBLEM_BACKGROUND,
+	H2_MENU_SCREEN_CHOOSE_MODEL,
+	H2_MENU_SCREEN_PCR,
+	H2_MENU_SCREEN_PROFILE_PICKER,
+	H2_MENU_SCREEN_HANDICAP,
+	H2_MENU_SCREEN_LOADING,
 	H2_MENU_SCREENS,
 	/* (the owner of the game shell's background - its frame and its
 	scrolling bands -, drawn under every screen but the main menu) */

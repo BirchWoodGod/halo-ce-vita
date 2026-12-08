@@ -1568,7 +1568,7 @@ void lights_preprocess_scene(
 							}
 						}
 						else if (object->object.type == _object_type_weapon
-							&& object->object.parent_object_index != NONE)
+							&& object->object.parent_object_index != NONE HALO2(&& object_try_and_get_and_verify_type(object->object.parent_object_index, _object_mask_unit) /* (port) Halo 2 mode: a script's weapon on a scenery or a machine (objects_attach: 03a's intro, the Scarab's turret firing) is no unit's - its muzzle light stays at its marker */))
 						{
 							adjusted = first_person_weapon_adjust_light(
 								light->object_index,

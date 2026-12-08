@@ -787,9 +787,9 @@ H2_ALIGN static void h2m_bitmaps(struct build *build, struct h2_menu_file *menu,
 				bitmap->tag_other[0] = 0;
 		}
 		if (bitmap->tag[0] && getenv("HALO_H2_DEBUG"))
-			platform_log("h2 menu: bitmap %d %s frame %d at %d %d, %dx%d of %dx%d, scale %.3f, blend %d, bias %d", owner, bitmap->tag,
+			platform_log("h2 menu: bitmap %d %s frame %d at %d %d, %dx%d of %dx%d, scale %.3f, blend %d, bias %d, animation %d", owner, bitmap->tag,
 				bitmap->frame, bitmap->x, bitmap->y, bitmap->width, bitmap->height, bitmap->canvas_width, bitmap->canvas_height,
-				bitmap->scale[0], bitmap->blend, bitmap->bias);
+				bitmap->scale[0], bitmap->blend, bitmap->bias, bitmap->animation);
 		if (bitmap->tag[0])
 			menu->bitmap_count++;
 	}
@@ -1261,6 +1261,18 @@ static struct
 	{ H2_MENU_SCREEN_CONTROLLER, "auto_center", "autocenter_description" },
 	{ H2_MENU_SCREEN_AUTO_CENTER, "enable", NULL },
 	{ H2_MENU_SCREEN_AUTO_CENTER, "disable", NULL },
+	/* (menu round 2: AVAILABLE GAMES' words - h2_menu.c makes its rows -) */
+	{ H2_MENU_SCREEN_SQUAD_BROWSER, "create_new_game", NULL },
+	{ H2_MENU_SCREEN_SQUAD_BROWSER, "unknown", NULL },
+	{ H2_MENU_SCREEN_SQUAD_BROWSER, "idle_open", NULL },
+	{ H2_MENU_SCREEN_SQUAD_BROWSER, "ingame_open", NULL },
+	{ H2_MENU_SCREEN_SQUAD_BROWSER, "none_closed", NULL },
+	{ H2_MENU_SCREEN_SQUAD_BROWSER, "slayer", NULL },
+	{ H2_MENU_SCREEN_SQUAD_BROWSER, "koth", NULL },
+	{ H2_MENU_SCREEN_SQUAD_BROWSER, "race", NULL },
+	{ H2_MENU_SCREEN_SQUAD_BROWSER, "oddball", NULL },
+	{ H2_MENU_SCREEN_SQUAD_BROWSER, "capture_the_flag", NULL },
+	{ H2_MENU_SCREEN_SQUAD_BROWSER, "assault", NULL },
 	{ H2_MENU_SCREEN_APPEARANCE, "player_model", NULL },
 	{ H2_MENU_SCREEN_APPEARANCE, "change_color0_name", NULL },
 	{ H2_MENU_SCREEN_APPEARANCE, "change_color1_name", NULL },
@@ -1321,6 +1333,15 @@ static char const *const h2m_screen_names[H2_MENU_SCREENS] =
 	"ui\\screens\\game_shell\\settings_screen\\about\\about_dialog",
 	"ui\\screens\\game_shell\\settings_screen\\player_profile\\aim_assist",
 	"ui\\screens\\game_shell\\settings_screen\\player_profile\\multiplayer_appearance_settings",
+	"ui\\screens\\game_shell\\network_squad_browser_screen\\network_squad_browser",
+	"ui\\screens\\game_shell\\settings_screen\\player_profile\\choose_primary_color",
+	"ui\\screens\\game_shell\\settings_screen\\player_profile\\choose_emblem",
+	"ui\\screens\\game_shell\\settings_screen\\player_profile\\choose_emblem_background",
+	"ui\\screens\\game_shell\\settings_screen\\player_profile\\choose_player_model",
+	"ui\\screens\\game_shell\\postgame_statistics\\pcr",
+	"ui\\screens\\game_shell\\profile_picker\\profile_picker",
+	"ui\\screens\\game_shell\\settings_screen\\player_profile\\handicap_settings",
+	"ui\\screens\\misc\\loading_screen\\loading_screen",
 };
 
 /* the campaign's levels the maps folder has (the player's own maps, as MCC
