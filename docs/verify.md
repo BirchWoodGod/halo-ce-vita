@@ -72,3 +72,22 @@ player and field (and the other fields that differ on that row), then a per-fiel
 tolerance, largest difference and its tick, first difference). Traces from the same source compare exactly; from different
 sources with default tolerances (position 0.01 wu, velocity 0.05 wu/s, angles 0.002 rad, vitality 0.005), without the
 digest columns. Exit status 0 = same, 1 = different, 2 = unreadable trace.
+
+## The scripts (`tools/verify/`)
+
+Local harness, configured by environment or `$VERIFY_DIR/verify.env` (`VERIFY_DIR` defaults to the folder holding the
+worktree; `MAPS_CE`, `MAPS_H2`, `MAPS_H3`, `XVFB`, `H3_SRC`/`H2_SRC` for the builds). Every run is in its own private
+network namespace, with HOME/XDG/Mesa/DXVK caches in its run folder and the log uploader pointed at a dead port.
+
+| Script | |
+|---|---|
+| `xvfb.sh start|stop N...` | Xvfb displays (the modes need an OpenGL window; SDL's dummy driver leaves them off) |
+| `run.sh MAP SECS NAME [ENV...]` | one run (`GAME=h3|h2`, `ASAN=1`, `DISP=`, `NSPID=` to share another run's namespace) |
+| `replay_check.sh determinism|baseline|check SCENARIO...` | record + two replays must agree; keep a baseline; replay a baseline with this build and diff (first tick/field) |
+| `sanitize.sh TAG h3|h2 [RUN...]` | the regression games on `build/linux-asan` (`tools/sanitized_build.py --build linux --clean --recover`) |
+| `asan_report.py --src ROOT RUNDIR...` | the sanitizer reports, deduplicated by kind and top frames |
+| `ubsan.supp` | UBSan suppressions: `function` (the decompiled engine's stdcall / per-type callbacks through generic pointers) and `pointer-overflow` in tag_relocate.c (relocation by an unsigned difference) |
+
+Determinism needs: the bots' path searches in the tick (`HALO_MPBOT_THREAD=0`; on their helper thread a result lands on
+any tick), and a campaign recording without the bot input's A press (it skips the opening cinematic, read from the pad,
+not from the recorded actions: the scripts record campaign levels with `look:7`).
