@@ -6813,6 +6813,8 @@ static void run_update(void)
 		run_event("harness", "mission %s (chained): %ld scripts, %ld beats, %ld squads", h3s.map, h3s.script_count, h3s.beats_total,
 			h3s.squad_count);
 	}
+	if (h3r.mode == 2)
+		play_death_watch(unit);
 	if (unit == NONE || h3s.switching || !object_try_and_get(unit))
 		return;
 	/* (again in each structure BSP's level: the player there is a new one) */
