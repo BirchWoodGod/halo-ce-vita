@@ -146,7 +146,7 @@ static struct
 	long route_time;
 	long routes, route_failures, route_none, route_logged_goal;
 	long choose_time;
-	long engine_routes;
+	long engine_routes, route_straight;
 	real goal_reach;
 	boolean goal_hold;        /* (a tutorial's prompt: he stays there, not given up) */
 	long look_logged;
@@ -160,6 +160,7 @@ static struct
 	boolean test_route_placed, test_route_done;
 	long test_route_logged;
 	long deathless_since;
+	boolean died_since_revert;
 	int encounter_in_play;
 	int goal_encounter;
 	long goal_wait_age;       /* (a volume goal's wait's age when chosen: a nav assist only for a wait begun in the last 3 minutes) */
@@ -1124,8 +1125,13 @@ static void choose(long unit, real_point3d const *here)
 
 		for (w = 0; w < wait_text_count; w++)
 		{
-			int number = encounter_number(wait_texts[w].script);
+			int number = encounter_number(wait_texts[w].script), later = -1;
+			char const *started = strstr(wait_texts[w].text, "g_e");
 
+			/* (a thread that waits on a later encounter's start - 03a's e1_main and e2_main on g_e3_started - is done with
+			its own: not the encounter in play) */
+			if (started && sscanf(started, "g_e%d_started", &later) == 1 && later > number)
+				continue;
 			if (number >= 0 && number < lowest && !script_is_housekeeping(wait_texts[w].script))
 				lowest = number;
 		}
@@ -1267,7 +1273,9 @@ static void choose(long unit, real_point3d const *here)
 				goal_set(GOAL_POINT, object, &at, text);
 				return;
 			}
-			if (kinds[n] == 1 && !given_up(GOAL_DEVICE, object) && now_tick() - hp.beat_time > 150)
+			/* (a door or a switch, not a tram or a Scarab: an object that big is no place to walk to) */
+			if (kinds[n] == 1 && !given_up(GOAL_DEVICE, object) && now_tick() - hp.beat_time > 150 &&
+				object_get(object)->object.bounding_sphere_radius < 5.0f)
 			{
 				snprintf(text, sizeof(text), "%s, whose position %.2f %s waits for", tag_get_name(object_get(object)->definition_index),
 					(double)values[n], object_scripts[n]);
@@ -1662,7 +1670,7 @@ void h2_play_update(void)
 	real_point3d here, eye, waypoint;
 	int buttons = 0;
 	real lx = 0.0f, ly = 0.0f, rx = 0.0f, ry = 0.0f;
-	boolean seated, in_cinematic = cinematic_in_progress();
+	boolean seated, in_cinematic = cinematic_in_progress(), straight = FALSE;
 
 	if (!hp.on)
 		return;
@@ -1676,8 +1684,14 @@ void h2_play_update(void)
 	{
 		hp.reverts++;
 		h2_run_log("play", "revert #%ld: the game went back from tick %ld to %ld", hp.reverts, hp.last_tick, now);
-		hp.reverts_here = labs(now - hp.revert_tick) < 30 ? hp.reverts_here + 1 : 1;
-		hp.revert_tick = now;
+		/* (only a revert after a death counts: a cinematic's skip goes back to its own save too - 04a's intro skipped
+		four times turned deathless on at tick 12, a6-04a) */
+		if (hp.died_since_revert)
+		{
+			hp.reverts_here = labs(now - hp.revert_tick) < 30 ? hp.reverts_here + 1 : 1;
+			hp.revert_tick = now;
+		}
+		hp.died_since_revert = FALSE;
 		if (hp.reverts_here >= 4 && !hp.deathless_on && !getenv("HALO_H2_PLAY_NEVER_DEATHLESS"))
 		{
 			hp.deathless_on = TRUE;
@@ -1724,7 +1738,7 @@ void h2_play_update(void)
 		if (!hp.dead && local_player_get_player_index(0) != NONE)
 		{
 			hp.dead = TRUE;
-			hp.deaths++;
+			hp.deaths++, hp.died_since_revert = TRUE;
 			h2_run_log("play", "death #%ld: the player's unit is gone (died) at %.1f %.1f %.1f (BSP %d; goal %s %s)", hp.deaths, hp.last_here.x,
 				hp.last_here.y, hp.last_here.z, (int)global_structure_bsp_index_get(), goal_names[hp.goal_kind],
 				hp.goal_kind != GOAL_NONE ? hp.goal_text : "");
@@ -1745,7 +1759,7 @@ void h2_play_update(void)
 		object_get_origin(unit, &here);
 		if (dead && !hp.dead)
 		{
-			hp.deaths++;
+			hp.deaths++, hp.died_since_revert = TRUE;
 			h2_run_log("play", "death #%ld: the player died at %.1f %.1f %.1f (BSP %d; goal %s %s)", hp.deaths, here.x, here.y, here.z,
 				(int)global_structure_bsp_index_get(), goal_names[hp.goal_kind], hp.goal_kind != GOAL_NONE ? hp.goal_text : "");
 		}
@@ -2014,9 +2028,16 @@ void h2_play_update(void)
 			hp.route_count = h2_ai_play_route(&here, &hp.goal, hp.route, ROUTE_POINTS, hp.kinds);
 			if (hp.route_count < 0)
 				hp.route_count = 0, hp.route_none++;
+			/* (off the mesh - on a lift, a tram -, the goal near: straight at it; the route snapped his start to a floor above
+			or below and led him into the lift's walls: 01a's armory elevator, f2-01a) */
+			straight = FALSE;
+			if (h2_ai_play_sector(&here) == NONE && sqrtf(distance_squared3d(&here, &hp.goal)) < 8.0f)
+				hp.route_count = 0, hp.route_straight++, straight = TRUE;
+			else if (hp.route_count > 0 && fabsf(hp.route[0].z - here.z) > 1.5f)
+				hp.route_count = 0, hp.route_straight++, straight = TRUE;
 			/* (none on the mesh, or its route ends short of the goal - the nearest it reached: 01b's balcony stairs -: the
 			engine's search, taken when it ends nearer) */
-			if (hp.route_count == 0 || sqrtf(distance_squared3d(&hp.route[hp.route_count - 1], &hp.goal)) > 2.0f)
+			if (!straight && (hp.route_count == 0 || sqrtf(distance_squared3d(&hp.route[hp.route_count - 1], &hp.goal)) > 2.0f))
 			{
 				real_point3d other[ROUTE_POINTS];
 				short count = engine_route(unit, &here, &hp.goal, other, ROUTE_POINTS);
@@ -2073,7 +2094,7 @@ void h2_play_update(void)
 		}
 		distance = sqrtf(distance_squared3d(&here, &hp.goal));
 		reach = hp.goal_kind == GOAL_DEVICE ? 1.2f : hp.goal_kind == GOAL_VEHICLE ? 0.7f : hp.goal_kind == GOAL_TARGET ? 10.0f :
-			hp.goal_kind == GOAL_POINT ? 1.5f : hp.goal_kind == GOAL_SQUAD ? 8.0f : 1.0f;
+			hp.goal_kind == GOAL_POINT ? 1.5f : hp.goal_kind == GOAL_SQUAD ? 8.0f : (hp.goal_kind == GOAL_VOLUME || hp.goal_kind == GOAL_SWITCH) ? 0.3f : 1.0f;
 		if (hp.goal_reach > 0.0f)
 			reach = hp.goal_reach;
 		if ((hp.goal_kind == GOAL_VOLUME || hp.goal_kind == GOAL_SWITCH) && scenario_trigger_volume_test_object((short)hp.goal_index, unit))
