@@ -11278,6 +11278,43 @@ cs_go_to / cs_go_by point straight on: steered at it (the driver's facing,
 aiming and looking, which its vehicle turns to) at full throttle, less as
 it nears a point it stops at or faces away from it; a driver going nowhere
 lets it roll to a stop. The driver of a dropship's cargo stays still */
+/* (h2-play3) a driver's order's place: the nearest position its squad's
+order allows it (h2_ai_firing_position_allowed - its areas active now) when
+that is more than 4 units from its vehicle; FALSE none. 06b's spec-ops Elite
+in the Spectre's driver seat sat for good, "at its destination" off the
+pathfinding surfaces, while its order (cov_drive_cov_def, the player at the
+gun) has its places 25 units on - retail's drives there at ~4 wu/s (xemu).
+HALO_H2_AI_ORDERS_DRIVE_OLD=1: none */
+H2_ALIGN static boolean driver_order_goal(long actor_index, struct actor_datum *actor, real_point3d const *origin, real_point3d *goal)
+{
+	struct encounter_definition *encounter;
+	struct squad_definition const *squad_of;
+	real best = 1e30f;
+	long f, chosen = NONE;
+
+	if (getenv("HALO_H2_AI_ORDERS_DRIVE_OLD") || actor->meta.encounter_index == NONE || actor->meta.squad_index == NONE ||
+		command_script_of_actor(actor_index))
+		return FALSE;
+	encounter = TAG_BLOCK_GET_ELEMENT(&global_scenario_get()->ai_encounters, DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index),
+		struct encounter_definition);
+	squad_of = TAG_BLOCK_GET_ELEMENT(&encounter->squads, actor->meta.squad_index, struct squad_definition);
+	for (f = 0; f < encounter->firing_positions.count; f++)
+	{
+		struct firing_position_definition const *fp = TAG_BLOCK_GET_ELEMENT(&encounter->firing_positions, f, struct firing_position_definition);
+		real d;
+
+		if (!TEST_FLAG(squad_of->firing_position_groups[0], fp->group_index) || !h2_ai_firing_position_allowed(actor_index, fp))
+			continue;
+		d = (fp->position.x - origin->x) * (fp->position.x - origin->x) + (fp->position.y - origin->y) * (fp->position.y - origin->y);
+		if (d < best)
+			best = d, chosen = f;
+	}
+	if (chosen == NONE || best <= 4.0f * 4.0f)
+		return FALSE;
+	*goal = TAG_BLOCK_GET_ELEMENT(&encounter->firing_positions, chosen, struct firing_position_definition)->position;
+	return TRUE;
+}
+
 H2_ALIGN void h2_ai_actor_output(
 	long actor_index)
 {
@@ -11839,8 +11876,21 @@ H2_ALIGN void h2_ai_actor_output(
 	if (actor->input.vehicle_driver_type != _actor_vehicle_driver_unknown)
 	{
 		long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index);
+		/* (h2-play3: or its orders send it somewhere - a squad's move
+		destination it has not reached - and this engine finds it no path:
+		06b's spec-ops Elite in the Spectre's driver seat sat there for good
+		under cov_drive_cov_def / cov_follow_cov_def, where retail's drives it
+		off at ~4 wu/s with the player at its gun (xemu).
+		HALO_H2_AI_ORDERS_DRIVE_OLD=1: a command script's move only) */
+		real_point3d order_goal, at;
+		boolean ordered;
 
-		if (absolute >= RT_MAXIMUM_ACTORS || !c || !(c->flags & CS_MOVE) || actor->control.path.path.valid)
+		object_get_origin(unit->object.parent_object_index, &at);
+		ordered = !getenv("HALO_H2_AI_ORDERS_DRIVE_OLD") && ((actor->orders.move.destination.destination_type != 0 &&
+			!actor->control.path.at_destination && actor->control.path.destination_orders.destination_type != 0) ||
+			driver_order_goal(actor_index, actor, &at, &order_goal));
+
+		if (absolute >= RT_MAXIMUM_ACTORS || (!(c && (c->flags & CS_MOVE)) && !ordered) || actor->control.path.path.valid)
 		{
 			if (absolute < RT_MAXIMUM_ACTORS)
 				rt.drive_pathless[absolute] = 0;
@@ -11848,7 +11898,7 @@ H2_ALIGN void h2_ai_actor_output(
 		}
 		/* (a scene's driver ignoring obstacles waits for nothing: 03a's Warthogs
 		sat 45 ticks of a shot) */
-		if (++rt.drive_pathless[absolute] < 30 && !(c->flags & CS_IGNORE_OBSTACLES))
+		if (++rt.drive_pathless[absolute] < 30 && !(c && (c->flags & CS_IGNORE_OBSTACLES)))
 			return;
 		if (rt.drive_pathless[absolute] == 30)
 			rt.drives_taken_over++;
@@ -11885,7 +11935,7 @@ H2_ALIGN void h2_ai_actor_output(
 		{
 			goal = actor->control.path.destination.point;
 		}
-		else
+		else if (!driver_order_goal(actor_index, actor, &origin, &goal))
 			return;
 		target = goal;
 		/* (Halo 2's own mesh: a route over its sectors, kept until its goal

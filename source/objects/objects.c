@@ -2032,7 +2032,7 @@ void object_reconnect_to_map(
 
 			if (bounding_sphere_location.cluster_index==NONE)
 			{
-				scenario_location_from_point(&bounding_sphere_location, &object->object.position);
+				scenario_location_from_point(&bounding_sphere_location, &object->object.position); HALO2(if (bounding_sphere_location.cluster_index==NONE) h2_instance_location_fallback(object_index, &bounding_sphere_location);)
 			}
 		}
 

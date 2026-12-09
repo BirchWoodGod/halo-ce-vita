@@ -537,6 +537,30 @@ static real h2_phantoms_kind_reach(struct phantom_kind const *kind)
 	return reach;
 }
 
+/* (h2-play3) a phantom owner's frame with its sphere grown to hold its
+phantoms: the object's bounding sphere is its model's, and a lift's phantom
+can reach far past it - 07a's high_jail_down, a tube's top, runs its phantom
+82 units down the shaft (type 0) and slows the rider over its last 4 (type
+1); its sphere (a few units about the top) let the tick pass over a rider
+under z -5, who fell the rest of the way and died. HALO_H2_PHANTOM_REACH_OLD=1:
+the object's own sphere, as before */
+static void h2_phantoms_object_frame(struct object_datum const *object, struct phantom_frame *frame);
+static void h2_phantoms_owner_frame(struct object_datum const *object, struct phantom_kind const *kind, struct phantom_frame *frame)
+{
+	real reach, off;
+
+	h2_phantoms_object_frame(object, frame);
+	if (getenv("HALO_H2_PHANTOM_REACH_OLD"))
+		return;
+	reach = frame->scale * h2_phantoms_kind_reach(kind);
+	off = distance3d(&frame->position, &frame->middle);
+	if (reach > frame->radius - off)
+	{
+		frame->radius = MAX(frame->radius + off, reach);
+		frame->middle = frame->position;
+	}
+}
+
 /* the level's objects of the phantoms' kinds (h2\objects\<kind>) */
 static void h2_phantoms_objects_find(void)
 {
@@ -1034,7 +1058,7 @@ void h2_phantoms_tick(
 
 			owner_present[o] = h2_phantoms_owner_acts(owner_object, h2_phantoms.objects[o]);
 			if (owner_object)
-				h2_phantoms_object_frame(owner_object, &owner_frames[o]);
+				h2_phantoms_owner_frame(owner_object, &h2_phantoms.kinds[h2_phantoms.object_kinds[o]], &owner_frames[o]);
 		}
 	}
 	/* (perf/vita-native) every unit and item against every phantom volume
@@ -1252,8 +1276,8 @@ void h2_phantoms_tick(
 
 				if (!h2_phantoms_owner_acts(owner_object, h2_phantoms.objects[o]))
 					continue;
-				h2_phantoms_object_frame(owner_object, &frame);
 				kind = &h2_phantoms.kinds[h2_phantoms.object_kinds[o]];
+				h2_phantoms_owner_frame(owner_object, kind, &frame);
 			}
 			else
 			{

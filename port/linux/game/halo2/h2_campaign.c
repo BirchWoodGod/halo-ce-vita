@@ -52,6 +52,79 @@ boolean h2_campaign_placement_bsps(
 	return TRUE;
 }
 
+/* (h2-play3) a placement of a level's instanced geometry is placed in its
+own BSP only. The level builder makes each BSP's instances placements of
+their own, marked with that BSP (h2_level.c); object_types.c gave every
+model-less object with collision every BSP it processed - the structure's
+open-space test fails for them -, so the first BSP held every BSP's
+instances: 01b's BSP 2 seals its doorway at 57.3 -37.3 behind the player
+with a closed door (h2\instances\145, int_door_hab_large_closed_19, the
+doors_large_poop shader) where BSP 0 has the open door the player walks
+through, and that closed door stood in BSP 0's open doorway. Retail RAM there
+shows only the door machines (xemu round 2). HALO_H2_INSTANCES_EVERY_BSP=1:
+as before */
+boolean h2_campaign_instance_off_bsp(
+	struct scenario_object_datum const *placement,
+	long definition_index,
+	short structure_bsp_index)
+{
+	unsigned short bsps;
+	static int old = -1;
+
+	if (old < 0)
+		old = getenv("HALO_H2_INSTANCES_EVERY_BSP") && atoi(getenv("HALO_H2_INSTANCES_EVERY_BSP")) ? 1 : 0;
+	if (old || structure_bsp_index < 0 || structure_bsp_index >= 15 || definition_index == NONE ||
+		strncmp(tag_get_name(definition_index), "h2\\instances\\", 13) || !h2_campaign_placement_bsps(placement, &bsps) ||
+		(bsps & H2_CAMPAIGN_PLACEMENT_STAYS))
+	{
+		return FALSE;
+	}
+	return !TEST_FLAG(bsps, structure_bsp_index);
+}
+
+/* (h2-play3, objects.c's object_reconnect_to_map) a level's instanced-geometry
+object whose sphere's middle and origin are both outside the structure's
+open space - set in a wall or floor - takes the first of the points half its
+radius from its middle along its forward, left and up (each way) that is in
+the open, else stays outside the map. Outside the map it is in no cluster
+and no collision test finds it: 01b's upside-down stairwell was so (fixed
+in the level builder, 319), and 13 of BSP 0's instances still were (the play
+harness's census). HALO_H2_INSTANCE_LOCATION_OLD=1: none */
+void h2_instance_location_fallback(
+	long object_index,
+	struct location *location)
+{
+	struct object_datum *object = object_get(object_index);
+	real_vector3d left;
+	real_vector3d const *axes[3];
+	int a, sign;
+	static int old = -1;
+
+	if (old < 0)
+		old = getenv("HALO_H2_INSTANCE_LOCATION_OLD") && atoi(getenv("HALO_H2_INSTANCE_LOCATION_OLD")) ? 1 : 0;
+	/* (a campaign level's only: multiplayer maps not checked with it, left as they were) */
+	if (old || !h2_rules_level() || global_scenario_index == NONE || global_scenario_get()->type != _scenario_type_solo ||
+		strncmp(tag_get_name(object->definition_index), "h2\\instances\\", 13))
+		return;
+	cross_product3d(&object->object.up, &object->object.forward, &left);
+	axes[0] = &object->object.forward, axes[1] = &left, axes[2] = &object->object.up;
+	for (a = 0; a < 3; a++)
+	{
+		for (sign = -1; sign <= 1; sign += 2)
+		{
+			real_point3d point;
+			real reach = 0.5f * object->object.bounding_sphere_radius * (real)sign;
+
+			point.x = object->object.bounding_sphere_center.x + axes[a]->i * reach;
+			point.y = object->object.bounding_sphere_center.y + axes[a]->j * reach;
+			point.z = object->object.bounding_sphere_center.z + axes[a]->k * reach;
+			scenario_location_from_point(location, &point);
+			if (location->cluster_index != NONE)
+				return;
+		}
+	}
+}
+
 /* an object made from a Halo 2 placement carries its placement's BSPs in
 its unused scenery_idx word (game state: kept by checkpoints and saves):
 the mark in the top byte, the BSPs in the low word, bit 16 set while the
