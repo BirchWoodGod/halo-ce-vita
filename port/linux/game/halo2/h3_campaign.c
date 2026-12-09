@@ -5844,22 +5844,35 @@ static void seam_hold(real_point3d const *point)
 		return;
 	was[0] = bits[6], was[1] = bits[7];
 	bits[6] = bits[7] = -1L;
-	for (k = 0; k < 3; k++)
+	/* (h3-camp4, Fable R7: and two more - from where he stood to 1 unit under the point, and straight down from over the point:
+	010's sealer at -62.6 36.0 lies under his feet at the edge, the three level rays met nothing, nothing was held, and he
+	walked off there again and fell 11 units with BSP 5 loaded. HALO_H3_SEAM_HOLD_LOW=0: the three, as round 3) */
+	int rays = getenv("HALO_H3_SEAM_HOLD_LOW") && !atoi(getenv("HALO_H3_SEAM_HOLD_LOW")) ? 3 : 5;
+
+	for (k = 0; k < rays; k++)
 	{
 		struct collision_result hit;
 		real_point3d from = h3s.inside;
 		real_vector3d across;
 		float d;
 
-		from.z += k == 0 ? 0.4f : k == 1 ? 1.0f : 1.6f;
+		from.z += k == 0 ? 0.4f : k == 1 ? 1.0f : k == 2 ? 1.6f : 0.4f;
 		across.i = point->x - h3s.inside.x;
 		across.j = point->y - h3s.inside.y;
-		across.k = point->z + (k == 0 ? 0.4f : k == 1 ? 1.0f : 1.6f) - from.z;
+		across.k = point->z + (k == 0 ? 0.4f : k == 1 ? 1.0f : k == 2 ? 1.6f : -1.0f) - from.z;
+		if (k == 4)
+		{
+			from = *point;
+			from.z += 1.0f;
+			across.i = across.j = 0.0f;
+			across.k = -3.0f;
+		}
 		d = sqrtf(across.i * across.i + across.j * across.j + across.k * across.k);
 		if (d < 0.01f)
 			break;
 		/* (on past the point by 2 units: the sealer may be just beyond where the switch came) */
-		across.i *= (d + 2.0f) / d, across.j *= (d + 2.0f) / d, across.k *= (d + 2.0f) / d;
+		if (k < 4)
+			across.i *= (d + 2.0f) / d, across.j *= (d + 2.0f) / d, across.k *= (d + 2.0f) / d;
 		if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
 			FLAG(_collision_test_back_facing_surfaces_bit), &from, &across, NONE, &hit) &&
 			hit.type == _collision_result_structure && (hit.flags & 8) && hit.breakable_surface_index >= 200)
