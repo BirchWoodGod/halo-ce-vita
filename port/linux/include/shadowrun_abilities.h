@@ -33,6 +33,14 @@ enum
 	numbers: enhanced vision 1, smartlink 2, gecko 4, glider 6, zoom 11,
 	hologram 12, hearing 13, 14) */
 	NUMBER_OF_SHADOWRUN_TECH = 16,
+	/* (its tech numbers, 0x162DA0's switch) */
+	SHADOWRUN_TECH_ENHANCED_VISION = 1,
+	SHADOWRUN_TECH_SMARTLINK = 2,
+	SHADOWRUN_TECH_GECKO = 4,
+	SHADOWRUN_TECH_GLIDER = 6,
+	SHADOWRUN_TECH_ZOOM = 11,
+	SHADOWRUN_TECH_HOLOGRAM = 12,
+	SHADOWRUN_TECH_HEARING = 13,
 };
 
 /* a unit's abilities for this tick, at the end of unit_update (its own
@@ -59,6 +67,10 @@ off while a stun lasts); after, the ground it stood on before the tick
 has no material (NONE: not decided this tick) */
 void shadowrun_abilities_biped_physics(long biped_index, boolean airborne, boolean *climbs);
 void shadowrun_abilities_biped_physics_done(long biped_index, real last_ground_k, boolean airborne, long no_material);
+
+/* a biped's gravity's scale in the air (its object's 0x1A4: Glider's;
+1 otherwise) */
+real shadowrun_abilities_gravity_scale(long biped_index);
 
 /* a biped's jump (its 0x1528A0): TRUE, with the direction it jumps, from
 steep ground (off the wall) */

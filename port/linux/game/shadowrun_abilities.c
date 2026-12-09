@@ -145,10 +145,13 @@ enum
 	SHADOWRUN_LEVEL_ESSENCE_DELAY = 0x408,       /* real, seconds */
 	/* the m1ed's level block's element (0x200 bytes): the cast's cost */
 	SHADOWRUN_MAGIC_LEVEL_SIZE = 0x200,
-	/* its tech numbers (its unit's 0x4D8 index): Gecko, and its t2ed's
-	byte that lets it climb with the artifact (0x94) */
-	SHADOWRUN_TECH_GECKO = 4,
+	/* its t2ed's byte that lets Gecko climb with the artifact (0x94) */
 	SHADOWRUN_GECKO_WITH_ARTIFACT = 0x94,
+	/* its t2ed's Glider: the fall's scale (0x284, 0.2) and its scenery
+	(0x288 "glider"); the srud level's scale (0x150) */
+	SHADOWRUN_GLIDER_SCALE = 0x284,
+	SHADOWRUN_GLIDER_SCENERY = 0x288,
+	SHADOWRUN_LEVEL_GLIDER_SCALE = 0x150,
 	SHADOWRUN_MAGIC_LEVEL_ESSENCE = 0x100,       /* long */
 };
 
@@ -220,6 +223,11 @@ struct shadowrun_unit_abilities
 	long casts_seen;
 	boolean client_spirit_animal;
 	boolean client_ghost;
+	/* Glider (its biped's 0xABC cooldown, its object's 0x1A4 gravity scale,
+	its glider scenery 0xAF0) */
+	long glider_cooldown;
+	real gravity_scale;
+	long glider_index;
 };
 
 /* ---------- globals */
@@ -294,6 +302,8 @@ static void shadowrun_creature_name(
 
 static long shadowrun_tech_held(struct unit_datum *unit, struct shadowrun_unit_abilities *abilities);
 static long shadowrun_tech_essence(struct unit_datum *unit, long tech);
+static byte const *shadowrun_tech_tag(struct unit_datum *unit, long which);
+static real shadowrun_glider_scale(struct unit_datum *unit);
 
 /* the player's unit's abilities, started again for a new unit */
 static struct shadowrun_unit_abilities *shadowrun_unit_abilities_get(
@@ -316,6 +326,8 @@ static struct shadowrun_unit_abilities *shadowrun_unit_abilities_get(
 		abilities->unit_index = unit_index;
 		abilities->tree_index = NONE;
 		abilities->looping_effect_index = NONE;
+		abilities->gravity_scale = 1.0f;
+		abilities->glider_index = NONE;
 		for (thorn = 0; thorn < MAXIMUM_SHADOWRUN_THORNS; thorn++)
 			abilities->thorn_indices[thorn] = NONE;
 		for (thorn = 0; thorn < MAXIMUM_SHADOWRUN_SUMMONS; thorn++)
@@ -2006,6 +2018,97 @@ static void shadowrun_client_unit_update(
 
 /* ---------- public code */
 
+/* Glider's fall (its 0x155B28): the t2ed's 0x284 (0.2), or the srud
+level's 0x150 when the unit has a srud level */
+static real shadowrun_glider_scale(
+	struct unit_datum *unit)
+{
+	byte const *tech2 = shadowrun_tech_tag(unit, 2);
+	byte const *level = shadowrun_unit_level(unit);
+
+	if (level)
+		return *(real const *)(level + SHADOWRUN_LEVEL_GLIDER_SCALE);
+	return tech2 ? *(real const *)(tech2 + SHADOWRUN_GLIDER_SCALE) : 1.0f;
+}
+
+/* its glider scenery off the unit (its 0x105200 / 0x15C820's delete) */
+static void shadowrun_glider_remove(
+	struct shadowrun_unit_abilities *abilities)
+{
+	if (abilities->glider_index != NONE && object_try_and_get(abilities->glider_index))
+		object_delete(abilities->glider_index);
+	abilities->glider_index = NONE;
+}
+
+/* Glider (its biped update 0x155ACD, 0x155993): on the ground it ends
+(gravity back to 1, the glider scenery gone); in the air the jump button,
+once its 30 ticks have passed, opens it (gravity to its scale, a glider
+scenery on the unit: 0x15C820, the t2ed's 0x288; a rise stopped) or
+closes it */
+static void shadowrun_glider_update(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities)
+{
+	if (TEST_FLAG(unit->object.flags, _object_on_ground_bit))
+	{
+		abilities->gravity_scale = 1.0f;
+		shadowrun_glider_remove(abilities);
+	}
+	if (abilities->glider_cooldown > 0)
+	{
+		abilities->glider_cooldown--;
+		return;
+	}
+	if (!TEST_FLAG(unit->unit.control_flags, _unit_control_jump_bit) ||
+		abilities->tech[SHADOWRUN_TECH_GLIDER] <= 0 || TEST_FLAG(unit->object.flags, _object_on_ground_bit))
+	{
+		return;
+	}
+	if (abilities->gravity_scale == 1.0f)
+	{
+		byte const *tech2 = shadowrun_tech_tag(unit, 2);
+		long scenery = tech2 ? shadowrun_magic_reference(tech2, SHADOWRUN_GLIDER_SCENERY) : NONE;
+
+		if (abilities->glider_index == NONE && scenery != NONE)
+		{
+			struct object_placement_data placement;
+
+			object_placement_data_new(&placement, scenery, unit_index);
+			placement.position = unit->object.position;
+			abilities->glider_index = object_new(&placement);
+			if (abilities->glider_index != NONE)
+				object_attach_to_marker(unit_index, "", abilities->glider_index, "");
+		}
+		abilities->gravity_scale = shadowrun_glider_scale(unit);
+		shadowrun_mode_log("player %08lX activated glider", (unsigned long)unit->unit.player_index);
+		if (unit->object.translational_velocity.k > 0.0f)
+			unit->object.translational_velocity.k = 0.0f;
+	}
+	else
+	{
+		shadowrun_glider_remove(abilities);
+		shadowrun_mode_log("player %08lX deactivated glider", (unsigned long)unit->unit.player_index);
+		abilities->gravity_scale = 1.0f;
+	}
+	abilities->glider_cooldown = 30;
+}
+
+real shadowrun_abilities_gravity_scale(
+	long biped_index)
+{
+	struct unit_datum *unit;
+	struct shadowrun_unit_abilities *abilities;
+
+	if (!shadowrun_mode_active())
+		return 1.0f;
+	unit = unit_get(biped_index);
+	if (unit->unit.player_index == NONE)
+		return 1.0f;
+	abilities = shadowrun_unit_abilities_get(biped_index, unit->unit.player_index);
+	return abilities ? abilities->gravity_scale : 1.0f;
+}
+
 void shadowrun_abilities_unit_update(
 	long unit_index)
 {
@@ -2033,6 +2136,7 @@ void shadowrun_abilities_unit_update(
 		return;
 	}
 	shadowrun_cast_made = FALSE;
+	shadowrun_glider_update(unit_index, unit, abilities);
 	shadowrun_test_spell(unit_index, unit, abilities);
 	shadowrun_test_antimagic(unit_index, unit);
 	teleport = shadowrun_teleport_definition(unit);
@@ -2084,6 +2188,7 @@ boolean shadowrun_abilities_network(
 	network->cooldown = abilities->cooldown;
 	network->ghost = abilities->ghost;
 	network->spirit_animal = abilities->spirit_animal;
+	network->gliding = abilities->gravity_scale < 1.0f;
 	network->casts = abilities->casts & 0xFF;
 	network->cast_slot = abilities->cast_slot;
 	return TRUE;
@@ -2112,6 +2217,9 @@ void shadowrun_abilities_network_set(
 	abilities->spirit_animal = network->spirit_animal;
 	abilities->casts = network->casts;
 	abilities->cast_slot = network->cast_slot;
+	/* (its glider scenery comes as the host's object) */
+	if (network->gliding != (abilities->gravity_scale < 1.0f))
+		abilities->gravity_scale = network->gliding ? shadowrun_glider_scale(unit_get(abilities->unit_index)) : 1.0f;
 }
 
 void shadowrun_abilities_player_control(
@@ -2453,24 +2561,17 @@ static long shadowrun_tech_essence(
 }
 
 /* what the unit's tech holds (its 0xA6C, added at a tech's purchase by its
-0x15CDC0 and taken off at its removal by 0x15CE10, unless the srud's
-0xFC has its bit 1): kept as the sum of what it owns */
+0x15CDC0 and taken off at its removal by 0x15CE10, unless the srud
+level's (0x156F10) 0xFC has its bit 1): kept as the sum of what it owns */
 static long shadowrun_tech_held(
 	struct unit_datum *unit,
 	struct shadowrun_unit_abilities *abilities)
 {
-	byte const *biped_definition;
-	byte const *unit_data;
-	long unit_data_index;
+	byte const *level = shadowrun_unit_level(unit);
 	long tech;
 	long held = 0;
 
-	if (unit->object.type != _object_type_biped)
-		return 0;
-	biped_definition = (byte const *)object_definition_get(unit->definition_index);
-	unit_data_index = *(long const *)(biped_definition + SHADOWRUN_BIPED_UNIT_DATA_INDEX);
-	unit_data = unit_data_index != NONE ? (byte const *)tag_get(SHADOWRUN_UNIT_DATA_TAG, unit_data_index) : NULL;
-	if (unit_data && TEST_FLAG(*(unit_data + 0xFC), 1))
+	if (level && TEST_FLAG(*(level + 0xFC), 1))
 		return 0;
 	for (tech = 0; tech < NUMBER_OF_SHADOWRUN_TECH; tech++)
 	{

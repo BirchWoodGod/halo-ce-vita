@@ -21,7 +21,7 @@ rounds won red/blue (u16 each), team lives red/blue (u8 each), phase
 start and round start (game ticks, i32 each), capture count (i16), the
 entries' count, then each entry (SHADOWRUN_NETWORK_ENTRY_SIZE): the
 player's absolute index, flags (last defender 0x01, zombie 0x02, ghost
-0x04, spirit animal 0x08, has a unit 0x10), money (i32), kills (u16),
+0x04, spirit animal 0x08, has a unit 0x10, gliding 0x20), money (i32), kills (u16),
 magic kills (u16), deaths (u8), death round (i16), selected slot (u8),
 abilities (u32, a bit each), tech levels (16 x u8), essence (u16, x256),
 held essence (u8), cooldown (u8), casts (u8), the last cast's slot (u8),
@@ -147,6 +147,7 @@ static int shadowrun_network_write_entry(
 	if (abilities.ghost) flags |= 0x04;
 	if (abilities.spirit_animal) flags |= 0x08;
 	if (has_unit) flags |= 0x10;
+	if (abilities.gliding) flags |= 0x20;
 	at[0] = (byte)absolute_index;
 	at[1] = flags;
 	put32(at + 2, round_player.money);
@@ -357,6 +358,7 @@ static void shadowrun_network_client_state(
 			continue;
 		abilities.ghost = (at[1] & 0x04) != 0;
 		abilities.spirit_animal = (at[1] & 0x08) != 0;
+		abilities.gliding = (at[1] & 0x20) != 0;
 		abilities.selected_slot = at[13];
 		abilities.charges = (unsigned long)(unsigned)get32(at + 14);
 		for (tech = 0; tech < 16; tech++)

@@ -2529,6 +2529,19 @@ static void biped_update_physics(
 #else
 		physics->new_velocity.k = physics->velocity.k - global_gravity;
 #endif
+		/* port: the Shadowrun prototype's Glider scales the fall (its
+		0x152E1A, the object's 0x1A4) and, while it does, holds a rise to
+		0.07 a tick (0x152E3C; shadowrun_abilities.c, Shadowrun mode only) */
+		{
+			real glide = shadowrun_abilities_gravity_scale(physics->biped_index);
+
+			if (glide != 1.f)
+			{
+				physics->new_velocity.k = physics->velocity.k - global_gravity*glide;
+				if (glide < 1.f && physics->new_velocity.k >= 0.07f)
+					physics->new_velocity.k = 0.07f;
+			}
+		}
 		physics->out_flags = TEST_FLAG(in_flags, _biped_physics_in_slipping_bit) ?
 			FLAG(_biped_physics_out_slipping_bit) : 0;
 	}

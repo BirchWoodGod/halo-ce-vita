@@ -72,6 +72,7 @@ struct shadowrun_network_abilities
 	long cooldown;
 	boolean ghost;
 	boolean spirit_animal;
+	boolean gliding;            /* its Glider (its object's 0x1A4 below 1) */
 	long casts;                 /* counted up a cast, its slot below */
 	long cast_slot;
 };

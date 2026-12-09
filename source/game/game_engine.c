@@ -638,6 +638,7 @@ boolean cache_file_tags_are_ce(void);
 #include "game_engine_playlist.h" /* port: the built-ins' builders */
 #include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 #include "shadowrun_buy_menu.h" /* port: port/linux/game/shadowrun_buy_menu.c */
+#include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
 #ifndef HALO_CONSOLE_NO_FORGE
 #include "forge.h" /* port: port/linux/game/forge.c */
 #endif
@@ -5840,6 +5841,17 @@ boolean game_engine_hud_draw_motion_sensor(
 	long player_index)
 {
 	boolean draw_motion_sensor = TRUE;
+
+	/* port: the Shadowrun prototype's motion sensor is its Hearing tech:
+	a player in a biped, in its game type or with none, has it only with
+	the tech (its 0x84A80: the biped's 0xAE1; shadowrun_abilities.c) */
+	if (shadowrun_mode_active() && (!game_engine || game_engine_shadowrun_running()) && player_index != NONE)
+	{
+		struct player_datum *player = player_try_and_get(player_index);
+
+		if (player && player->unit_index != NONE && object_get(player->unit_index)->object.type == _object_type_biped)
+			return shadowrun_abilities_tech_level(player_index, SHADOWRUN_TECH_HEARING) > 0;
+	}
 
 	if (game_engine)
 	{
