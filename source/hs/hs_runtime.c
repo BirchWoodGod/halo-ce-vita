@@ -4845,7 +4845,7 @@ static void hs_runtime_expression_text(
 	long used = (long)strlen(text);
 	char const *name;
 
-	if (expression_index == NONE || used >= size - 8 || depth > 12)
+	if (expression_index == NONE || used >= size - 8 || depth > (size > 1000 ? 40 : 12))
 		return;
 	node = hs_syntax_get(expression_index);
 	if (TEST_FLAG(node->flags, _hs_syntax_node_primitive_bit))
@@ -5295,6 +5295,113 @@ void hs_runtime_log_threads(
 			}
 		}
 	}
+}
+
+/* (h2-play, the play harness: h2_play.c) the stand-in functions an
+expression calls (h2_scripts.c's functions with no Halo 2 behaviour here),
+by name into text */
+boolean h2_scripts_function_is_stand_in(short function_index);
+
+static void hs_runtime_stand_ins(
+	long expression_index,
+	char *text,
+	long size,
+	int depth)
+{
+	struct hs_syntax_node *node;
+	long child;
+
+	if (expression_index == NONE || depth > 24)
+		return;
+	node = hs_syntax_get(expression_index);
+	if (TEST_FLAG(node->flags, _hs_syntax_node_primitive_bit) || TEST_FLAG(node->flags, _hs_syntax_node_script_bit))
+		return;
+	if (h2_scripts_function_is_stand_in(node->index))
+	{
+		char const *name = hs_function_get((word)node->index)->name;
+		long used = (long)strlen(text);
+
+		if (!strstr(text, name) && used + (long)strlen(name) + 2 < size)
+			snprintf(text + used, size - used, "%s%s", used ? " " : "", name);
+	}
+	if (node->data == NONE)
+		return;
+	for (child = hs_syntax_get(node->data)->next_node_index; child != NONE; child = hs_syntax_get(child)->next_node_index)
+		hs_runtime_stand_ins(child, text, size, depth + 1);
+}
+
+/* (h2-play's device census) every call in the scenario's scripts of a
+device_ or object_ function whose first argument is an object's name: the
+function's name and the name's index, given to the callback; how many */
+long hs_runtime_play_device_calls(
+	void (*callback)(char const *function, short name_index, void *data),
+	void *data)
+{
+	long index, count = 0;
+
+	for (index = data_next_index(hs_syntax_data, NONE); hs_runtime_globals.initialized && index != NONE;
+		index = data_next_index(hs_syntax_data, index))
+	{
+		struct hs_syntax_node *node = hs_syntax_get(index), *argument;
+		char const *name;
+		long child;
+
+		if (TEST_FLAG(node->flags, _hs_syntax_node_primitive_bit) || TEST_FLAG(node->flags, _hs_syntax_node_script_bit) ||
+			node->data == NONE || !(name = hs_runtime_node_function_name(index)) || strncmp(name, "device_", 7))
+			continue;
+		child = hs_syntax_get(node->data)->next_node_index;
+		if (child == NONE)
+			continue;
+		argument = hs_syntax_get(child);
+		if (!TEST_FLAG(argument->flags, _hs_syntax_node_primitive_bit) || TEST_FLAG(argument->flags, _hs_syntax_node_global_bit) ||
+			!(HS_TYPE_IS_OBJECT_NAME(argument->type) || HS_TYPE_IS_OBJECT(argument->type)) || argument->short_value < 0)
+			continue;
+		callback(name, argument->short_value, data);
+		count++;
+	}
+	return count;
+}
+
+/* (h2-play) every script thread sleeping in a sleep_until: its script's
+name ("" a command script's), the condition's text and the stand-in
+functions it calls, given to the callback; how many */
+long hs_runtime_play_waits(
+	void (*callback)(char const *script, char const *condition, char const *stand_ins, void *data),
+	void *data)
+{
+	long thread_index, count = 0;
+
+	for (thread_index = data_next_index(hs_thread_data, NONE);
+		hs_runtime_globals.initialized && thread_index != NONE;
+		thread_index = data_next_index(hs_thread_data, thread_index))
+	{
+		struct hs_thread_datum *thread = hs_thread_get(thread_index);
+		struct hs_stack_frame *frame;
+		int depth = 0;
+
+		if (thread->sleep_until <= 0)
+			continue;
+		for (frame = thread->stack;
+			frame && frame != (struct hs_stack_frame *)thread->stack_data && depth < 16;
+			frame = frame->previous, depth++)
+		{
+			char const *name = frame->expression_index != NONE ? hs_runtime_node_function_name(frame->expression_index) : NULL;
+
+			if (name && !strcmp(name, "sleep_until"))
+			{
+				char text[3000], stand_ins[200];
+				long condition = hs_syntax_get(hs_syntax_get(frame->expression_index)->data)->next_node_index;
+
+				text[0] = stand_ins[0] = 0;
+				hs_runtime_expression_text(condition, text, sizeof(text), 0);
+				hs_runtime_stand_ins(condition, stand_ins, sizeof(stand_ins), 0);
+				callback(thread->type == _hs_thread_type_script ? hs_thread_format(thread_index) : "", text, stand_ins, data);
+				count++;
+				break;
+			}
+		}
+	}
+	return count;
 }
 
 

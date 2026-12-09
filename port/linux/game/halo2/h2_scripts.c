@@ -962,6 +962,16 @@ boolean h2_scripts_function_index_valid(
 	return function_from_index(function_index) != NULL;
 }
 
+/* (h2-play's stall log) a function given only a stand-in here: no Halo 2
+behaviour, its type's default returned */
+boolean h2_scripts_function_is_stand_in(
+	short function_index)
+{
+	struct h2_function *function = function_from_index(function_index);
+
+	return function && function->kind != _kind_engine && function->kind != _kind_halo2 && function->kind != _kind_no_op;
+}
+
 struct hs_function_definition *h2_scripts_function_get(
 	short function_index)
 {

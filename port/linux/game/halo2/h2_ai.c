@@ -5564,6 +5564,133 @@ H2_ALIGN short h2_ai_harness_named(char const *name, boolean kill)
 	}
 	return living;
 }
+
+/* (h2-play: the play harness, h2_play.c) an ai value's living actors: how
+many, the nearest to a point (its unit and place) and the first squad's name.
+Nothing is changed */
+H2_ALIGN short h2_ai_play_living(long ai_index, real_point3d const *from, long *nearest_unit, real_point3d *at, char *squad_name,
+	size_t name_size)
+{
+	short squads[MAXIMUM_SQUADS], squad_count = squads_of(ai_index, squads, MAXIMUM_SQUADS), i, living = 0;
+	real best = 1.0e12f;
+
+	if (nearest_unit)
+		*nearest_unit = NONE;
+	if (squad_name && name_size)
+		snprintf(squad_name, name_size, "%s", squad_count > 0 ? rt.squads[squads[0]].name : "?");
+	for (i = 0; i < squad_count; i++)
+	{
+		long reference = squad_reference(squads[i]);
+		struct ai_script_actor_reference_iterator iterator;
+		struct actor_datum *actor;
+
+		if (reference == NONE)
+			continue;
+		ai_index_actor_iterator_new(reference, &iterator);
+		while ((actor = ai_index_actor_iterator_next(&iterator)) != NULL)
+		{
+			struct object_datum *body;
+			real d;
+
+			if (!actor_alive(iterator.actor_index) || actor->meta.unit_index == NONE ||
+				!(body = object_try_and_get(actor->meta.unit_index)) || TEST_FLAG(body->object.damage_flags, _object_dead_bit))
+				continue;
+			living++;
+			d = from ? distance_squared3d(from, &body->object.position) : 0.0f;
+			if (d < best)
+			{
+				best = d;
+				if (nearest_unit)
+					*nearest_unit = actor->meta.unit_index;
+				if (at)
+					*at = body->object.position;
+			}
+		}
+	}
+	return living;
+}
+
+/* (h2-play) a route on foot for the player over the loaded structure BSP's
+Halo 2 pathfinding mesh - the sector search its actors' foot routes take
+(nav_path, hops allowed: the jumps down, steps and crouch-height jumps and
+hoists a Spartan's jump takes) -: its points, and each point's hop kind (0
+walk, RT_HOP_JUMP 1, RT_HOP_HOIST 5, RT_HOP_WALL_JUMP 6) in kinds; -1: no
+mesh for this BSP */
+long h2_ai_play_route_loose;  /* (routes found only by the old foot rule) */
+H2_ALIGN short h2_ai_play_route(real_point3d const *from, real_point3d const *to, real_point3d *out, short room, unsigned char *kinds)
+{
+	struct rt_nav *n;
+	short count;
+
+	if (!rt.loaded || global_structure_bsp_index < 0 || global_structure_bsp_index >= RT_MAXIMUM_FRAME_BSPS ||
+		!(n = rt.nav[global_structure_bsp_index]))
+		return -1;
+	n->use_hops = TRUE;
+	n->filter_hops = TRUE;
+	n->settings.hint_types = 0xFF;
+	/* (down, step, crouch, stand: a Spartan's jump apex 1.09) */
+	n->settings.jump_heights = 0x0F;
+	n->settings.jump_any = FALSE;
+	n->settings.movement_hints = 0x400 | 0x800;
+	n->settings.radius = 0.3f;
+	n->foot_rules_old = FALSE;
+	n->search_limit = 0;
+	/* (a point off the mesh - a volume's middle in the air, the player on a
+	railing's edge or a lift -: the nearest point on it within 3 units) */
+	{
+		real_point3d ends[2];
+		int e;
+
+		ends[0] = *from, ends[1] = *to;
+		for (e = 0; e < 2; e++)
+		{
+			real ring, angle;
+			boolean found = nav_locate(n, &ends[e]) != NONE;
+
+			for (ring = 0.0f; !found && ring <= 3.01f; ring += 0.5f)
+			{
+				for (angle = 0.0f; !found && angle < 6.28f; angle += ring > 0.0f ? 0.785f : 7.0f)
+				{
+					real dz;
+
+					for (dz = -2.0f; !found && dz <= 1.01f; dz += 1.0f)
+					{
+						real_point3d p = e ? *to : *from;
+
+						p.x += ring * (real)cos(angle), p.y += ring * (real)sin(angle), p.z += dz;
+						if (nav_locate(n, &p) != NONE)
+							ends[e] = p, found = TRUE;
+					}
+				}
+			}
+		}
+		count = nav_path(n, &ends[0], &ends[1], 1.0f, out, room);
+		/* (none by the foot rules: again with the old rule - links as wide as the walker, no step-sector rule -, the
+		route kinds marked 0x80 so the log tells them apart) */
+		if (count == 0 && !getenv("HALO_H2_PLAY_ROUTE_STRICT"))
+		{
+			n->foot_rules_old = TRUE;
+			n->use_hops = TRUE;
+			count = nav_path(n, &ends[0], &ends[1], 0.6f, out, room);
+			n->foot_rules_old = FALSE;
+			h2_ai_play_route_loose += count > 0;
+		}
+	}
+	n->use_hops = FALSE;
+	n->filter_hops = FALSE;
+	if (kinds)
+		memcpy(kinds, n->kinds, MIN((size_t)room, sizeof(n->kinds)));
+	return count;
+}
+
+/* (h2-play) whether a point is on the loaded BSP's pathfinding mesh (its sector, NONE) */
+H2_ALIGN long h2_ai_play_sector(real_point3d const *point)
+{
+	if (!rt.loaded || global_structure_bsp_index < 0 || global_structure_bsp_index >= RT_MAXIMUM_FRAME_BSPS ||
+		!rt.nav[global_structure_bsp_index])
+		return NONE;
+	return nav_locate(rt.nav[global_structure_bsp_index], point);
+}
 #else
 /* (a release build has no harness: main.c's autoplay and its @clear and
 @waitsquad, compiled in every build, find nothing) */
