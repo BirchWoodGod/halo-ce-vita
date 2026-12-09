@@ -80,6 +80,7 @@ static struct
 	real_point3d headway_point;
 	long headway_clock;
 	long stuck_count, gave_up, jumps, fell, presses, grenades, nav_assists;
+	long seam_goal_logged;
 	boolean fall_logged;
 	/* (h3-play round 2) deaths: each death of the player (any cause) and what came of it */
 	boolean was_dead;
@@ -193,6 +194,30 @@ static void play_path_search(long unit, real_point3d const *here)
 	h3p.path_valid = FALSE;
 	start_surface = play_ground(here, &start);
 	goal_surface = play_ground(&h3p.goal, &goal);
+	/* (h3-camp3, Fable "nav assists toward zero": a goal over no ground of the made BSP - in the next BSP, past a seam -:
+	the made BSP's ground nearest it on the line back toward him, searched to, then straight on across the seam (before:
+	straight at the goal from where he stood, into walls, and a nav assist). HALO_H3_PLAY_SEAM_GOAL=0: as before) */
+	if (goal_surface == NONE && start_surface != NONE && !(getenv("HALO_H3_PLAY_SEAM_GOAL") && !atoi(getenv("HALO_H3_PLAY_SEAM_GOAL"))))
+	{
+		float dx = here->x - h3p.goal.x, dy = here->y - h3p.goal.y, dz = here->z - h3p.goal.z;
+		float d = sqrtf(dx * dx + dy * dy);
+		int k, steps = d > 2.0f ? (int)(d / 2.0f) : 1;
+
+		for (k = 1; k <= steps && goal_surface == NONE; k++)
+		{
+			real_point3d p;
+			float t = (float)k / (float)steps;
+
+			p.x = h3p.goal.x + dx * t, p.y = h3p.goal.y + dy * t, p.z = h3p.goal.z + dz * t;
+			goal_surface = play_ground(&p, &goal);
+		}
+		if (goal_surface != NONE && h3s.clock - h3p.seam_goal_logged >= 300)
+		{
+			h3p.seam_goal_logged = h3s.clock;
+			run_event("path", "the goal at %.1f %.1f %.1f is over no ground of BSP %ld: searched to its ground nearest it, %.1f %.1f %.1f, then on",
+				h3p.goal.x, h3p.goal.y, h3p.goal.z, h3_level_parts_installed(), goal.x, goal.y, goal.z);
+		}
+	}
 	/* (one surface: straight there) */
 	if (start_surface == NONE || goal_surface == NONE || start_surface == goal_surface)
 		return;
@@ -549,6 +574,36 @@ static boolean play_route(long unit, real_point3d const *here)
 	return TRUE;
 }
 
+/* (h3-camp3) a living enemy squad the wait counts (ai_living_count, ai_task_count ..) that he can walk toward: the squad, its
+actor's place in at; NONE none */
+static long play_wait_enemies(struct h3s_script const *t, real_point3d const *here, real_point3d *at)
+{
+	unsigned long values[16];
+	long count, k, squad;
+	real_point3d where;
+	struct scenario *scenario = global_scenario_get();
+
+	count = wait_ai((unsigned long)h3s.steps[t->pc].a, values, 16, 0, 0);
+	for (k = 0; k < count && scenario; k++)
+	{
+		for (squad = 0; squad < h3s.squad_count; squad++)
+		{
+			struct encounter_definition *encounter;
+
+			if (!ai_value_names(values[k], squad) || squad_living(squad) < 1 || !play_squad_actor(squad, here, &where) ||
+				h3s.squads[squad].encounter >= scenario->ai_encounters.count)
+				continue;
+			encounter = TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, h3s.squads[squad].encounter, struct encounter_definition);
+			if (encounter->team_index == CE_TEAM_HUMAN || encounter->team_index == CE_TEAM_PLAYER)
+				continue;
+			if (at)
+				*at = where;
+			return squad;
+		}
+	}
+	return NONE;
+}
+
 static void play_choose(long unit, real_point3d const *here)
 {
 	long i;
@@ -634,6 +689,12 @@ static void play_choose(long unit, real_point3d const *here)
 				strstr(h3s.volumes[volume].name, "oob") || player_in_volume(volume))
 				continue;
 			volume_centre(volume, 0.5f, &middle);
+			/* (h3-camp3: a wait on the volume and on enemy squads being few - 030's sc_drive_dialog_tether: (and (= (ai_task_count
+			obj_drive_cov/main_gate) 0) (volume_test_players tv_drive_vista)) - with him within 20 units of it and those squads
+			alive: the squads first (he stood 13 units off the volume for 400 s). HALO_H3_PLAY_FIGHT_FIRST=0: as before) */
+			if (play_thread_waits(t, 240) && distance_squared3d(&middle, here) < 20.0f * 20.0f && play_wait_enemies(t, here, NULL) != NONE &&
+				!(getenv("HALO_H3_PLAY_FIGHT_FIRST") && !atoi(getenv("HALO_H3_PLAY_FIGHT_FIRST"))))
+				continue;
 			score = sqrtf(distance_squared3d(&middle, here)) + (t->type == 0 ? 100000.0f : 0.0f);
 			if (best == NONE || score < best_score)
 				best = volume, best_score = score, by = i;
