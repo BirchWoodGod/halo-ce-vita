@@ -3440,7 +3440,7 @@ boolean weapon_update(
 				}
 			}
 
-			if ((triggers_down[trigger_index] HALO2(|| __extension__ ({ extern boolean h2_burst_continues(long, short); h2_burst_continues(weapon_index, trigger_index); }))) && weapon_trigger_can_fire_again(weapon_index, trigger_index))
+			if ((HALO2(__extension__ ({ extern boolean h2_burst_continues(long, short); h2_burst_continues(weapon_index, trigger_index); }) ||) triggers_down[trigger_index]) && weapon_trigger_can_fire_again(weapon_index, trigger_index))
 			{
 				weapon_trigger_begin_firing(weapon_index, trigger_index, FALSE);
 			}

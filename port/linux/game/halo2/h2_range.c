@@ -2518,6 +2518,32 @@ static boolean line_start(char const *line)
 		}
 		return FALSE;
 	}
+	/* "rounds LOADED [RESERVE]": the player's weapon's first magazine set (round 2: the retail runs wrote the
+	magazine of the host's weapon in xemu's memory the same way - a battle rifle with 1 or 2 rounds loaded, a
+	needler with N needles) */
+	if (!strcmp(word, "rounds"))
+	{
+		int loaded = -1, reserve = -1;
+
+		sscanf(line, "%*s %d %d", &loaded, &reserve);
+		if (player_unit_get())
+		{
+			struct unit_datum *u = unit_get(R.player_unit);
+			short slot = u->unit.current_weapon_index;
+			long w = slot >= 0 ? u->unit.weapon_object_indices[slot] : NONE;
+
+			if (w != NONE && object_try_and_get(w))
+			{
+				if (loaded >= 0)
+					weapon_get(w)->weapon.magazines[0].rounds_loaded = (short)loaded;
+				if (reserve >= 0)
+					weapon_get(w)->weapon.magazines[0].rounds_total = (short)reserve;
+				platform_log("range: rounds %d %d", (int)weapon_get(w)->weapon.magazines[0].rounds_loaded,
+					(int)weapon_get(w)->weapon.magazines[0].rounds_total);
+			}
+		}
+		return FALSE;
+	}
 	if (!strcmp(word, "heal"))
 	{
 		char name[32];
@@ -2623,7 +2649,7 @@ static boolean line_update(void)
 		char line[200];
 		real_point3d at;
 		long rounds = -1, reserve = -1;
-		int frags = -1, plasmas = -1;
+		int frags = -1, plasmas = -1, mag_state = -1, mag_timer = -1;
 
 		if (t > TR.ticks || TR.object_index == NONE || !(o = object_try_and_get(TR.object_index)))
 		{
@@ -2679,7 +2705,10 @@ static boolean line_update(void)
 		range_flags_now = (trace_press_now(t, "jump") ? FLAG(_unit_control_jump_bit) : 0) |
 			(trace_press_now(t, "crouch") ? FLAG(_unit_control_crouch_modifier_bit) : 0) |
 			(trace_press_now(t, "grenade") ? FLAG(_unit_control_throw_grenade_bit) : 0) |
-			(trace_press_now(t, "reload") ? FLAG(_unit_control_weapon_reload_bit) : 0);
+			(trace_press_now(t, "reload") ? FLAG(_unit_control_weapon_reload_bit) : 0) |
+			/* (melee: the player's melee button sets the unit's "use equipment" bit - player_control.c; round 1's
+			test_input_hold_melee alone never reached the unit) */
+			(trace_press_now(t, "melee") ? FLAG(_unit_control_use_equipment_bit) : 0);
 		range_forward_now = trace_press_now(t, "run") ? 1.0f : 0.0f;
 		{
 			extern void test_input_hold_melee(int hold);
@@ -2698,15 +2727,17 @@ static boolean line_update(void)
 			{
 				rounds = weapon_get(w)->weapon.magazines[0].rounds_loaded;
 				reserve = weapon_get(w)->weapon.magazines[0].rounds_total;
+				mag_state = weapon_get(w)->weapon.magazines[0].state;
+				mag_timer = weapon_get(w)->weapon.magazines[0].state_timer;
 			}
 			frags = u->unit.grenade_counts[0];
 			plasmas = u->unit.grenade_counts[1];
 		}
-		snprintf(line, sizeof(line), "shield %.3f body %.3f at %.3f %.3f %.3f v %.3f %.3f %.3f rounds %ld %ld grenades %d %d",
+		snprintf(line, sizeof(line), "shield %.3f body %.3f at %.3f %.3f %.3f v %.3f %.3f %.3f rounds %ld %ld grenades %d %d mag %d %d",
 			(double)(o->object.shield_vitality * o->object.maximum_shield_vitality), (double)(o->object.body_vitality * o->object.maximum_body_vitality),
 			(double)at.x, (double)at.y, (double)at.z, (double)o->object.translational_velocity.i * RANGE_TICKS_PER_SECOND,
 			(double)o->object.translational_velocity.j * RANGE_TICKS_PER_SECOND, (double)o->object.translational_velocity.k * RANGE_TICKS_PER_SECOND,
-			rounds, reserve, frags, plasmas);
+			rounds, reserve, frags, plasmas, mag_state, mag_timer);
 		if (strcmp(line, TR.last))
 		{
 			snprintf(TR.last, sizeof(TR.last), "%s", line);
