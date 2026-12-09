@@ -9041,12 +9041,57 @@ static void mpbots_report(void)
 	}
 }
 
-/* where bots play: a local (split screen) game's only, the one game
-mpbots_lobby.c adds them to. A hosted game has none, so it skips the walk
-over its players every tick */
+/* where bots play: a local (split screen) game's, the one game
+mpbots_lobby.c adds them to, and (Halo 3 mode) a system link game hosted
+from Halo 3's lobby, which mpbots_lobby.c adds them to too (h3_net.c).
+Any other hosted game has none, so it skips the walk over its players every
+tick */
+#ifdef HALO_HALO2
+int h3_net_bots_hosted(void);
+#endif
+static boolean mpbots_hosted_here(void)
+{
+#ifdef HALO_HALO2
+	return !network_game_is_splitscreen_local() && game_connection() == _game_connection_network_server &&
+		h3_net_bots_hosted();
+#else
+	return FALSE;
+#endif
+}
+
 static boolean mpbots_play_here(void)
 {
-	return network_game_is_splitscreen_local();
+	return network_game_is_splitscreen_local() || mpbots_hosted_here();
+}
+
+/* (a hosted game, Halo 3 mode) the bots' actions written into the host's
+update of this tick too, which it relays to the other machines as the
+players' input it ran (network_distributed.c): they drive the bots as the
+host does, between the host's places for them */
+static void mpbots_hosted_relay(struct player_action const *actions)
+{
+	long update_number = update_server_ticked_update_number();
+	struct player_action *update_actions;
+	struct data_iterator iterator;
+	struct player_datum *player;
+	short count = 0;
+
+	if (!mpbots_hosted_here() || update_number == NONE)
+		return;
+	update_actions = (struct player_action *)update_server_update_actions(update_number, &count);
+	if (!update_actions)
+		return;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index);
+
+		if (player->local_player_index == NONE && mpbots_machine_is_bot(player->network_player_data.machine_index) &&
+			absolute_index >= 0 && absolute_index < count && absolute_index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS)
+		{
+			update_actions[absolute_index] = actions[absolute_index];
+		}
+	}
 }
 
 void mpbots_update_actions(struct player_action *actions)
@@ -9131,6 +9176,8 @@ void mpbots_update_actions(struct player_action *actions)
 		count++;
 	}
 	mpbots_ground_memo.active = FALSE;
+	if (count)
+		mpbots_hosted_relay(actions);
 	if (count)
 	{
 		mpbots_globals.tick_us += mpbots_time_us() - started;

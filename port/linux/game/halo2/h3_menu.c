@@ -5317,7 +5317,7 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 				shown[3] = (short)(shown[1] + 300);
 				text_draw(value, shown, offset, argb, (list->skin_text_present ? list->skin_text.flags : FLAG(3)) | FLAG(18) | FLAG(6),
 					list->skin_text_present ? list->skin_text.font : 1);
-				if (focused && h3m_phase.top && !h3m_phase.out)
+				if (focused && h3m_phase.top && !h3m_phase.out && h3o_row_changes(row))
 					arrows_draw(value, shown, offset, list->skin_text_present ? list->skin_text.font : 1, argb[0]);
 			}
 			if (slot > 0 && slot != _h3m_slot_colors && row < H3M_PANE_ROWS && value_text(slot, row, value, NUMBEROF(value)))
@@ -6212,22 +6212,59 @@ static short test_press(void)
 {
 	char const *script = getenv("HALO_TEST_H3_MENU");
 	static long done;
-	long due, k;
+	static unsigned long shown;
+	static long segment = -1;
+	static unsigned long held_shown;
+	static long held_ms;
+	long due, k, step;
 	char const *p;
 
 	if (!script || !script[0] || !h3m.shown_at)
 		return NONE;
-	due = ((long)(system_milliseconds() - h3m.shown_at) - 4000) /
-		(getenv("HALO_TEST_H3_MENU_STEP_MS") && atol(getenv("HALO_TEST_H3_MENU_STEP_MS")) > 100 ? atol(getenv("HALO_TEST_H3_MENU_STEP_MS")) : 1500);
+	/* (";" parts: the first played as the front end is first shown, the next each time it is shown again - after a
+	game of its lobby's -, each from that show's fourth second) */
+	if (h3m.shown_at != shown)
+	{
+		shown = h3m.shown_at;
+		segment++;
+		done = 0;
+	}
+	for (p = script, k = 0; *p && k < segment; p++)
+	{
+		if (*p == ';')
+			k++;
+	}
+	script = p;
+	step = getenv("HALO_TEST_H3_MENU_STEP_MS") && atol(getenv("HALO_TEST_H3_MENU_STEP_MS")) > 100 ? atol(getenv("HALO_TEST_H3_MENU_STEP_MS")) : 1500;
+	if (h3m.shown_at != held_shown)
+		held_shown = h3m.shown_at, held_ms = 0;
+	due = ((long)(system_milliseconds() - h3m.shown_at) - 4000 - held_ms) / step;
 	if (due < done)
 		return NONE;
-	for (p = script, k = 0; *p && k < done; p++)
+	for (p = script, k = 0; *p && *p != ';' && k < done; p++)
 	{
 		if (*p == ',')
 			k++;
 	}
-	if (!*p)
+	if (!*p || *p == ';')
 		return NONE;
+	/* ("h": held there until another machine's player is in the lobby - on SYSTEM LINK GAMES, until a game is listed -,
+	the presses after it as far apart as before) */
+	if (*p == 'h')
+	{
+		struct h3_net_player players[16];
+		long count = h3_net_players(players, 16), j, others = 0;
+
+		for (j = 0; j < count; j++)
+			others += !players[j].local && !players[j].bot;
+		if (h3m.depth > 0 && h3m.stack[h3m.depth - 1] == _h3m_screen_browser)
+			others = h3o.listed_count;
+		if (!others)
+		{
+			held_ms = (long)(system_milliseconds() - h3m.shown_at) - 4000 - done * step;
+			return NONE;
+		}
+	}
 	done++;
 	platform_log("h3 menu: test press %c", *p);
 	switch (*p)
@@ -6248,6 +6285,14 @@ static short test_press(void)
 static boolean input_down(short input)
 {
 	struct gamepad_state const *pad = input_has_gamepad(0) ? input_get_gamepad_state(0) : NULL;
+	static int scripted_player = -1;
+
+	/* (tests: HALO_TEST_INPUT=bot:<seed>'s scripted pad plays the games the menus start - it walks, turns and fires -,
+	never the menus themselves, which HALO_TEST_H3_MENU's presses and the keyboard drive) */
+	if (scripted_player < 0)
+		scripted_player = getenv("HALO_TEST_INPUT") && !strncmp(getenv("HALO_TEST_INPUT"), "bot", 3);
+	if (scripted_player)
+		pad = NULL;
 
 	switch (input)
 	{
@@ -6478,13 +6523,16 @@ static boolean h3o_forge_hosted(char const *level)
 		if (h3_net_mode() != H3_NET_NONE)
 			h3_net_leave("START FORGE with bots");
 		why[0] = 0;
+		/* (the game hosted first: a Forge game asked for and no game hosted for it would load the next LOCAL custom
+		game of that map as Forge) */
+		if (!h3_net_host(H3_NET_LOCAL, &game))
+			return FALSE;
 		if (!forge_game_request_hosted(map_index, why, sizeof(why)))
 		{
 			platform_log("h3 menu: forge: %s with bots: %s", level, why[0] ? why : "not Forge's");
+			h3_net_leave("not a Forge map");
 			return FALSE;
 		}
-		if (!h3_net_host(H3_NET_LOCAL, &game))
-			return FALSE;
 		h3_net_lobby_forge(TRUE);
 		h3o.start_pending = TRUE;
 		h3o.start_asked = system_milliseconds();
@@ -6609,6 +6657,35 @@ static void h3o_update(short screen)
 			h3o.start_pending = FALSE;
 			platform_log("h3 menu: custom game: %ld players (%ld bots) in: started", count, bots);
 			h3_net_start();
+		}
+	}
+	/* (a joined machine's lobby shows the host's game: its map's name and picture, its game's icon - h3m.map and h3m.game
+	follow the host's as it changes them) */
+	if (h3_net_mode() == H3_NET_JOINED)
+	{
+		struct h3_net_game joined;
+
+		if (h3_net_game_get(&joined) && joined.map[0])
+		{
+			char const *file = strrchr(joined.map, '\\');
+			short k, game = NONE;
+
+			for (k = 0; k < (short)NUMBEROF(h3m_maps); k++)
+			{
+				if (!_stricmp(h3m_maps[k], file ? file + 1 : joined.map) && h3m.map != k)
+				{
+					h3m.map = k;
+					platform_log("h3 menu: the host's map: %s", h3m_maps[k]);
+				}
+			}
+			game = !strcmp(joined.variant, "slayer") ? 0 : !strcmp(joined.variant, "ctf") ? 1 : !strcmp(joined.variant, "oddball") ? 2 :
+				!strcmp(joined.variant, "king") ? 3 : !strcmp(joined.variant, "bomb") ? 4 : NONE;
+			if (game != NONE && (h3m.game != game || h3o.teams[game] != joined.teams))
+			{
+				h3m.game = game;
+				h3o.teams[game] = joined.teams;
+				platform_log("h3 menu: the host's game: %s", h3o_game_label());
+			}
 		}
 	}
 	if (screen == _h3m_screen_browser)
@@ -6766,7 +6843,11 @@ static boolean accept(void)
 		accepted = h3o_browser_accept(focus);
 		break;
 	case _h3m_screen_options:
-		h3o_change(focus, 1);
+		/* (a category's row opens its page; any other's value one on) */
+		if (h3o_open_page(focus))
+			h3m.focus[h3m.depth - 1] = 0;
+		else
+			h3o_change(focus, 1);
 		break;
 	case _h3m_screen_selection_map:
 		if (map_of_row(focus) < 0)
@@ -6919,13 +7000,13 @@ static boolean accept(void)
 		{
 			boolean teams = h3o.sub == 1;
 
-			if (teams != h3o.teams[h3m.game])
-			{
-				/* (the variant's own default score: Slayer 25, Team Slayer 50) */
-				h3o.teams[h3m.game] = teams;
-				h3o.score[h3m.game] = h3o_default_scores[h3m.game][teams ? 1 : 0];
-			}
+			/* (the variant picked: its own default score, as Halo 3's built-in variants have theirs - Slayer 25, Team
+			Slayer 50, Team Oddball 100, Team King 150 -, even picked again) */
+			h3o.teams[h3m.game] = teams;
+			h3o.score[h3m.game] = h3o_default_scores[h3m.game][teams ? 1 : 0];
 		}
+		else if (h3m.game >= 0 && h3m.game < H3O_GAMES)
+			h3o.score[h3m.game] = h3o_default_scores[h3m.game][0];
 		platform_log("h3 menu: select game type: %s (%s)", h3o_game_label(), h3o_variant(h3m.game));
 		h3o.sub = NONE;
 		screen_close();
@@ -6960,6 +7041,17 @@ static void back(void)
 	{
 		h3o.sub = NONE;
 		return;
+	}
+	/* (OPTIONS' B on a category's page: the first page again) */
+	if (h3m.stack[h3m.depth - 1] == _h3m_screen_options)
+	{
+		short row = h3o_close_page();
+
+		if (row != NONE)
+		{
+			h3m.focus[h3m.depth - 1] = row;
+			return;
+		}
 	}
 	/* (SYSTEM LINK GAMES' B, Cancel: no longer listening) */
 	if (h3m.stack[h3m.depth - 1] == _h3m_screen_browser)
@@ -7353,6 +7445,7 @@ void h3_menu_update(void)
 			if ((screen == _h3m_screen_lobby && h3_net_mode() != H3_NET_JOINED) || screen == _h3m_screen_lobby_forge)
 			{
 				h3o_defaults();
+				h3o.page = 0;
 				h3o_rows_make(screen == _h3m_screen_lobby_forge);
 				sound_play(H3_MENU_SOUND_ACCEPT);
 				platform_log("h3 menu: edit game options");
