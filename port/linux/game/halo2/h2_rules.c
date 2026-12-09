@@ -44,7 +44,8 @@ this port on the owner's maps.
         game of 9 or more players), plasma 0. Observe: a fresh spawn's
         grenades in MCC customs of 8 and of 9 players. RE-DERIVED for a
         2-player game (h2-game round 1, retail Xbox in xemu: 2 frag, 0
-        plasma, both games); 9+ players still open.
+        plasma, both games; round 2 traces keep it, the limit now read from
+        the map's globals); 9+ players still open.
   RUL-10 teleporters: one per key, its first entrance and exit; the nearest
         player within half a unit of an entrance, riding nothing, sent; the
         teleporter rests its recharge time; a filled exit holds him (message
@@ -1433,7 +1434,7 @@ void h2_rules_map_loaded(
 	h2_rules.loaded = TRUE;
 	snprintf(h2_rules.map_name, sizeof(h2_rules.map_name), "%s", map_name);
 	platform_log("h2 rules: %s: influences enemy %.2f..%.2f %.2f, friend %.2f..%.2f %.2f, dead ally %.2f..%.2f %.2f; heights %.2f/%.2f; "
-		"random %.2f; grenades %.2f %.2f..%.2f, vehicles %.2f; %ld respawn zones, %ld initial; mulg default grenades %d frag %d plasma (not used: Halo 2 starts a unit with 2 frags)",
+		"random %.2f; grenades %.2f %.2f..%.2f, vehicles %.2f; %ld respawn zones, %ld initial; mulg default grenades %d frag %d plasma (not used: a spawn's frags are the map's frag limit less 2)",
 		map_name, h2_rules.types[_influence_enemy].inner_radius, h2_rules.types[_influence_enemy].outer_radius, h2_rules.types[_influence_enemy].weight,
 		h2_rules.types[_influence_friend].inner_radius, h2_rules.types[_influence_friend].outer_radius, h2_rules.types[_influence_friend].weight,
 		h2_rules.types[_influence_dead_ally].inner_radius, h2_rules.types[_influence_dead_ally].outer_radius, h2_rules.types[_influence_dead_ally].weight,
@@ -1788,16 +1789,34 @@ boolean h2_rules_starting_grenades(
 	long *fragmentation,
 	long *plasma)
 {
+	static short logged_limit = -1;
+	struct game_globals *globals;
+	short limit = 4;
+
 	if (!h2_rules_game())
 		return FALSE;
-	/* (Halo 2's multiplayer spawn, RUL-9: the unit's starting
-	frag count is its limit - 2, 1 in a game of 9 or more players -, the
+	/* (Halo 2's multiplayer spawn, RUL-9: the unit's starting frag count
+	is its limit less 2 - less 3 in a game of 9 or more players -, the
 	plasma count 0; the scenario's starting equipment's flags, the variant's
-	and the weapon set then change them. The multiplayer globals' default
-	counts (mulg, 0 and 0) are not read there; the biped tag's grenade count
-	of 4 is the unit's before it) */
-	*fragmentation = nine_or_more_players ? 1 : 2;
+	and the weapon set then change them. The limit is the map's own: its
+	globals' fragmentation grenade's maximum count (4 on the Xbox maps), not
+	a number written here (round 2, the audit's C7). Observed (rounds 1 and
+	2, the retail game in xemu, Coagulation, 2 players): 2 frags, 0 plasma
+	(traces br-burst-1, needle6-1's player rows; HUD shots). 9 or more
+	players: not observed. The multiplayer globals' default counts (mulg,
+	0 and 0) are not read there; the Halo 2 maps' multiplayer scenarios
+	have no starting profiles (none of the 21 has one) */
+	globals = scenario_get_game_globals();
+	if (globals && globals->grenades.count > _unit_grenade_human_fragmentation)
+		limit = TAG_BLOCK_GET_ELEMENT(&globals->grenades, _unit_grenade_human_fragmentation, struct game_globals_grenade)->maximum_count;
+	*fragmentation = MAX(0, limit - (nine_or_more_players ? 3 : 2));
 	*plasma = 0;
+	if (logged_limit != limit)
+	{
+		logged_limit = limit;
+		platform_log("h2 rules: a spawn's grenades: %ld frag (the map's frag limit %d less %d), 0 plasma", *fragmentation, (int)limit,
+			nine_or_more_players ? 3 : 2);
+	}
 	return TRUE;
 }
 
