@@ -5873,9 +5873,15 @@ static void seam_hold(real_point3d const *point)
 		/* (on past the point by 2 units: the sealer may be just beyond where the switch came) */
 		if (k < 4)
 			across.i *= (d + 2.0f) / d, across.j *= (d + 2.0f) / d, across.k *= (d + 2.0f) / d;
-		if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
-			FLAG(_collision_test_back_facing_surfaces_bit), &from, &across, NONE, &hit) &&
-			hit.type == _collision_result_structure && (hit.flags & 8) && hit.breakable_surface_index >= 200)
+		boolean met = collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+			FLAG(_collision_test_back_facing_surfaces_bit), &from, &across, NONE, &hit);
+
+		/* (h3-camp4: each ray's hit logged with HALO_H3_SEAM_LOG - round 3's hold never fired) */
+		if (getenv("HALO_H3_SEAM_LOG"))
+			run_event("seam", "hold ray %d from %.1f %.1f %.1f: %s (type %d, flags %x, breakable %d) at %.1f %.1f %.1f", k, from.x, from.y, from.z,
+			met ? "met" : "nothing", met ? (int)hit.type : -1, met ? (unsigned)hit.flags : 0u, met ? (int)hit.breakable_surface_index : -1,
+			met ? hit.point.x : 0.0f, met ? hit.point.y : 0.0f, met ? hit.point.z : 0.0f);
+		if (met && hit.type == _collision_result_structure && hit.breakable_surface_index >= 200 && hit.breakable_surface_index <= 254)
 		{
 			h3s.held_seam = (short)hit.breakable_surface_index;
 			h3s.held_seam_bsp = global_structure_bsp_index;
@@ -5886,6 +5892,17 @@ static void seam_hold(real_point3d const *point)
 		}
 	}
 	bits[6] = was[0], bits[7] = was[1];
+	/* (h3-camp4, Fable R7: no sealer met by any ray - 010 at -62.6 36.0: the rays meet the floor's edge first, and he fell
+	through an open sealer a step on - every seam sealer is held shut while he stays within 10 units, as HALO_H3_SEAMS_OPEN=0
+	would have it there (with it he does not fall)) */
+	if (k >= rays && !(getenv("HALO_H3_SEAM_HOLD_ALL") && !atoi(getenv("HALO_H3_SEAM_HOLD_ALL"))))
+	{
+		h3s.held_seam = -1;
+		h3s.held_seam_bsp = global_structure_bsp_index;
+		h3s.held_seam_at = *point;
+		run_event("seam", "no sealer met by the hold's rays at %.1f %.1f %.1f: every sealer held shut while the player stays within 10 units",
+			point->x, point->y, point->z);
+	}
 }
 
 /* (h3-play round 2) the player walked into another BSP's clusters with no floor of the made one under him: switched to
@@ -7767,7 +7784,17 @@ void h3_campaign_update(void)
 				if (unit != NONE && object_try_and_get(unit) && h3s.held_seam_bsp == global_structure_bsp_index &&
 					(object_get_origin(unit, &at), distance_squared3d(&at, &h3s.held_seam_at) < 10.0f * 10.0f))
 				{
-					BIT_VECTOR_SET_FLAG(bits, h3s.held_seam, TRUE);
+				{
+					if (h3s.held_seam < 0)
+					{
+						long b2;
+
+						for (b2 = 200; b2 <= 254; b2++)
+							BIT_VECTOR_SET_FLAG(bits, b2, TRUE);
+					}
+					else
+						BIT_VECTOR_SET_FLAG(bits, h3s.held_seam, TRUE);
+				}
 				}
 				else
 				{
