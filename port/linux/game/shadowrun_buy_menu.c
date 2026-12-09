@@ -1172,6 +1172,7 @@ void shadowrun_buy_menu_rasterize(
 	long unit_index;
 	long player_index;
 	short line_height, width, middle;
+	short view;
 	real essence;
 	long essence_maximum;
 	char text[128];
@@ -1181,11 +1182,24 @@ void shadowrun_buy_menu_rasterize(
 	player_index = shadowrun_local_player(local_player_index, &unit_index);
 	if (player_index == NONE || unit_index == NONE)
 		return;
+	/* (its views: the window's place on the screen picks the layout, 0x90230:
+	0 top left, 1 top right, 2 bottom left, 3 bottom right, 4 full height;
+	then the window in its view's own coordinates, as 0xDE300 makes it) */
+	if (render.camera.window_bounds.y1 - render.camera.window_bounds.y0 > 400)
+		view = 4;
+	else if (render.camera.window_bounds.x0 < 50)
+		view = render.camera.window_bounds.y0 < 50 ? 0 : 2;
+	else
+		view = render.camera.window_bounds.y0 < 50 ? 1 : 3;
 	offset_rectangle2d(&window, -render.camera.viewport_bounds.x0, -render.camera.viewport_bounds.y0);
 	font = font_definition_get(font_index);
-	line_height = (short)(font->ascending_height + font->descending_height + font->leading_height);
+	/* (a line: its font's ascent, descent and leading; in split screen
+	without the descent, 0x8E230 and 0x95C60) */
+	line_height = (short)(font->ascending_height + font->leading_height +
+		(local_player_count() > 1 ? 0 : font->descending_height));
 	width = (short)(window.x1 - window.x0);
-	middle = (short)(window.x0 + width / 2);
+	/* (its middle is half the window's right, 0x8E6B9) */
+	middle = (short)(window.x1 / 2);
 
 	/* its game type's HUD (its engine's 0x95C60): two lines up from the
 	bottom, the phase's time centered in the left half, the capture's count
@@ -1222,15 +1236,13 @@ void shadowrun_buy_menu_rasterize(
 				else
 					snprintf(text, sizeof(text), "Sudden Death");
 			}
-			shadowrun_draw_text(font_index, 2, &time_color, top, window.x0, window.y1, (short)(window.x0 + width / 2),
-				text);
+			shadowrun_draw_text(font_index, 2, &time_color, top, window.x0, window.y1, middle, text);
 			/* (a zombie, red, centered in the right half: its 0x95F46) */
 			if (state.zombie)
 			{
 				static real_argb_color const zombie_red = { 0.75f, 1.0f, 0.0f, 0.0f };
 
-				shadowrun_draw_text(font_index, 2, &zombie_red, top, (short)(window.x0 + width / 2), window.y1,
-					window.x1, "Z O M B I E");
+				shadowrun_draw_text(font_index, 2, &zombie_red, top, middle, window.y1, window.x1, "Z O M B I E");
 			}
 			if (state.last_survivor || state.capturing)
 			{
@@ -1238,24 +1250,33 @@ void shadowrun_buy_menu_rasterize(
 					snprintf(text, sizeof(text), "Last Man Standing");
 				else
 					snprintf(text, sizeof(text), "Time to score:%02ld", state.capture_ticks / TICKS_PER_SECOND);
-				shadowrun_draw_text(font_index, 2, &capture_red, top, (short)(window.x0 + width / 2), window.y1,
-					window.x1, text);
+				shadowrun_draw_text(font_index, 2, &capture_red, top, middle, window.y1, window.x1, text);
 			}
 			snprintf(text, sizeof(text), "Lives:%ld", state.lives);
-			shadowrun_draw_text(font_index, 1, &phase_blue, top, (short)(window.x0 + width / 2), window.y1,
-				(short)(window.x1 - 25), text);
+			shadowrun_draw_text(font_index, 1, &phase_blue, top, middle, window.y1, (short)(window.x1 - 25), text);
 		}
 	}
 
-	/* the selected slot's name, top left (its 0x90230: "Grenade" for 0) */
-	shadowrun_draw_text(font_index, 0, &hud_blue, (short)(window.y0 + 3 * line_height + 5), (short)(window.x0 + 50),
-		(short)(window.y0 + 4 * line_height + 5), (short)(window.x0 + width),
-		shadowrun_abilities_slot_name(shadowrun_abilities_selected(player_index)));
+	/* the selected slot's name, top left (its 0x90230: "Grenade" for 0):
+	in from the screen's left edge 50 (a view on the left in split screen)
+	or 25, three lines down (one in a lower view), in the view's own
+	coordinates */
+	{
+		short left = view == 0 || view == 2 ? 50 : 25;
+		short top = (short)((view == 2 || view == 3 ? 1 : 3) * line_height + 5);
 
-	/* the essence meter: a pip each point of its most, full, part full or
-	empty (its 0x82410 and 0x82160), bottom left */
+		shadowrun_draw_text(font_index, 0, &hud_blue, top, left, window.y1, window.x1,
+			shadowrun_abilities_slot_name(shadowrun_abilities_selected(player_index)));
+	}
+
+	/* the essence meter (its 0x82410, pips 0x82160): 8 by 8, 11 apart,
+	right to left from 35 in from the window's right, 60 down (28 in a
+	lower view, 75 in a full height one); full, part full or empty, the
+	held ones (elementals', tech's) last */
 	if (shadowrun_abilities_essence(player_index, &essence, &essence_maximum))
 	{
+		short x = (short)(window.x1 - 35);
+		short top = view == 4 ? 75 : view == 2 || view == 3 ? 28 : 60;
 		long pip;
 
 		for (pip = 0; pip < essence_maximum && pip < 32; pip++)
@@ -1263,10 +1284,11 @@ void shadowrun_buy_menu_rasterize(
 			rectangle2d box;
 			real fill = PIN(essence - (real)pip, 0.0f, 1.0f);
 
-			box.x0 = (short)(window.x0 + 60 + pip * 12);
-			box.x1 = (short)(box.x0 + 10);
-			box.y1 = (short)(window.y1 - 35);
-			box.y0 = (short)(box.y1 - 10);
+			x -= 3;
+			box.x0 = x;
+			box.x1 = (short)(x + 8);
+			box.y0 = top;
+			box.y1 = (short)(top + 8);
 			/* (its frame, {0.7, 0.83, 1}; inside, dark blue; filled, {0.1, 0.58, 1}) */
 			draw_quad(&box, 0xC0B3D4FF);
 			box.x0++; box.y0++; box.x1--; box.y1--;
@@ -1276,6 +1298,7 @@ void shadowrun_buy_menu_rasterize(
 				box.x1 = (short)(box.x0 + (box.x1 - box.x0) * fill);
 				draw_quad(&box, 0xC01A94FF);
 			}
+			x -= 8;
 		}
 	}
 
@@ -1347,11 +1370,11 @@ void shadowrun_buy_menu_rasterize(
 			for (index = 0; index < (long)NUMBEROF(player->name) && player->name[index] && index < 63; index++)
 				name[index] = (char)player->name[index];
 			name[index] = 0;
-			shadowrun_draw_text(font_index, 1, &hud_blue, (short)(window.y0 + 2 * line_height), (short)(window.x0 + 20),
-				(short)(window.y0 + 3 * line_height), (short)(middle - 10), name);
+			shadowrun_draw_text(font_index, 1, &hud_blue, (short)(2 * line_height), (short)(window.x0 + 20),
+				window.y1, (short)(middle - 10), name);
 			snprintf(text, sizeof(text), "Avail: %ld", money);
-			shadowrun_draw_text(font_index, 0, &hud_blue, (short)(window.y0 + 2 * line_height), (short)(middle + 50),
-				(short)(window.y0 + 3 * line_height), (short)(window.x1 + 20), text);
+			shadowrun_draw_text(font_index, 0, &hud_blue, (short)(2 * line_height), (short)(middle + 50),
+				window.y1, (short)(window.x1 + 20), text);
 		}
 
 		/* (the cursor's blink, each 15 ticks) */
@@ -1365,7 +1388,9 @@ void shadowrun_buy_menu_rasterize(
 		first = MAX(cursor_row - 2, 0);
 		last = MIN(first + SHADOWRUN_MENU_ROWS - 1, count - 1);
 		first = MAX(MIN(first, last - (SHADOWRUN_MENU_ROWS - 1)), 0);
-		y = (real)(window.y0 + 3 * line_height + line_height / 2);
+		/* (from three and a half lines down the view, 1.5 lines apart: its
+		0x8E773, 0x21EAF0) */
+		y = (real)(3 * line_height + line_height / 2);
 		for (row = first; row <= last; row++)
 		{
 			real_argb_color color = hud_blue;
