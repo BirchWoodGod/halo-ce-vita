@@ -26,6 +26,7 @@ of trigger 0's marks a grenade press swallowed by a burst (round 4).
 #include "items/weapon_datum_flags.h"
 #include "units/units.h"
 #include "h2_level_fast.h"
+#include "render_epoch.h" /* HALO_ENV_ONCE */
 
 #define H2_ALIGN __attribute__((force_align_arg_pointer))
 
@@ -111,7 +112,9 @@ the burst fired by themselves after the reload; it is asked every tick,
 even with the trigger held, so a held trigger cannot fire them either. A
 melee or a grenade pressed inside the burst does not end it: the three
 rounds go, then the melee or the throw (br-melee-d150, br-melee-d250,
-br-grenade-d250) - so a busy user does not stop it. A weapon switch inside
+br-grenade-d250) - so a busy user does not stop it. (h2-r5: br-grenade-d250's
+press landed after the burst; a grenade press inside it can cut its last
+round - h2_burst_holds_grenade.) A weapon switch inside
 a burst was not seen (the press did not register): put away still ends it.
 Round 4: the magazine emptied by the burst ends it too (no dry round: see
 h2_burst_can_fire). */
@@ -199,7 +202,20 @@ ticks after its label, the fire press's label-to-first-round time):
 A press with the pull (no round fired yet) is not held back: the throw
 begins and the trigger cannot fire (the engine's busy unit), as retail's
 first case. Not observed: a press inside the burst still held when it
-ends (retail's 120 ms press was let go about then) */
+ends (retail's 120 ms press was let go about then).
+(h2-r5, R4-C12) Eleven more retail presses (xemu, Zanzibar split screen,
+the map's BR, input latency 3-5 ticks; work/h2-r5/xemu/results.md section
+5): in 7 the throw cut the burst - rounds 1 and 2 fired, round 3 never did,
+the grenade in the hand 3 ticks after round 2 (one after round 3 was due);
+in 3 the press was lost and the burst completed; one control after the
+burst threw 3 ticks after round 3. With that latency round 2's d250 press
+landed after the burst: it was the control's case, not one inside it. So
+here: a press first seen while the burst's last round is still to come
+cuts the burst (that round forgotten) and the throw goes on; one first seen
+earlier in the burst is lost as before. Where retail's boundary between
+the two lies is not settled (the press's arrival tick is +-2 at that
+latency). HALO_H2_BURST_GRENADE_R4=1: round 4's rule (every press inside
+a burst lost) */
 H2_ALIGN boolean h2_burst_holds_grenade(long unit_index, boolean pressed)
 {
 	long weapon_index = unit_inventory_get_weapon(unit_index, unit_get(unit_index)->unit.current_weapon_index);
@@ -214,7 +230,16 @@ H2_ALIGN boolean h2_burst_holds_grenade(long unit_index, boolean pressed)
 		trigger->flags &= ~held;
 		return FALSE;
 	}
-	if (!(trigger->flags & held) && h2_burst_left(trigger))
+	if (trigger->flags & held)
+		return TRUE;
+	/* (h2-r5) a press first seen with only the burst's last round to come
+	cuts the burst: that round is not fired and the throw goes on */
+	if (h2_burst_left(trigger) == 1 && !HALO_ENV_ONCE("HALO_H2_BURST_GRENADE_R4"))
+	{
+		h2_burst_stop(weapon_index, 0);
+		return FALSE;
+	}
+	if (h2_burst_left(trigger))
 		trigger->flags |= held;
 	return (trigger->flags & held) != 0;
 }
