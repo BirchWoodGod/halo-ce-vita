@@ -130,6 +130,12 @@ enum
 /* (the scenario's palettes, 0x28 each: scenery, crates, machines; and
 their placements: the block, the size of one) */
 static unsigned long const h2_scenario_palettes[] = { 0x58, 0x330, 0xB0 };
+
+/* (h2-r4) the scenario's crates' short names (its crate palette, 0x330): the
+objects h2_level.c makes of them are "h2\objects\<name>" scenery, which
+h2_crates_thrown_push moves when a blast throws them (retail's are physics
+objects: 01b's bulkhead blasts throw the trashcan and a chair, xemu) */
+static struct { short count; char names[96][48]; } h2_crate_names;
 static unsigned long const h2_scenario_placements[][2] = { { 0x50, 0x5C }, { 0x328, 0x4C }, { 0xA8, 0x48 } };
 
 /* ---------- structures */
@@ -855,6 +861,7 @@ void h2_phantoms_map_loaded(
 	short p;
 
 	memset(&h2_phantoms, 0, sizeof(h2_phantoms));
+	h2_crate_names.count = 0;
 	h2_phantoms.objects_found_at = NONE;
 	if (!map_name || !directory || !h2_level_is_halo2_map(directory, map_name) ||
 		(getenv("HALO_H2_PHANTOMS") && !atoi(getenv("HALO_H2_PHANTOMS"))))
@@ -879,6 +886,14 @@ void h2_phantoms_map_loaded(
 				long tag = h2_cache_reference(cache, palette + 0x28 * index);
 
 				palette_kinds[index] = tag != NONE ? h2_phantoms_kind_read(cache, tag) : NONE;
+				/* (h2-r4: the crates' names) */
+				if (p == 1 && tag != NONE && h2_crate_names.count < (short)NUMBEROF(h2_crate_names.names))
+				{
+					char const *name = h2_cache_tag_name(cache, tag), *leaf = name ? strrchr(name, '\\') : NULL;
+
+					if (name)
+						snprintf(h2_crate_names.names[h2_crate_names.count++], sizeof(h2_crate_names.names[0]), "%s", leaf ? leaf + 1 : name);
+				}
 			}
 			/* (and the palette's placements of them: placement flags at 4 -
 			not placed automatically 0, never placed 6 -, position 8,
@@ -938,6 +953,23 @@ void h2_phantoms_map_loaded(
 		}
 	}
 	h2_cache_close(cache);
+}
+
+/* (h2-r4) whether an object definition is one the level made of a scenario crate */
+boolean h2_phantoms_crate_definition(
+	long definition_index)
+{
+	char const *name = definition_index != NONE ? tag_get_name(definition_index) : NULL;
+	short k;
+
+	if (!name || strncmp(name, "h2\\objects\\", 11))
+		return FALSE;
+	for (k = 0; k < h2_crate_names.count; k++)
+	{
+		if (!strcmp(name + 11, h2_crate_names.names[k]))
+			return TRUE;
+	}
+	return FALSE;
 }
 
 long h2_phantoms_lift_slots(

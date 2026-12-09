@@ -2620,6 +2620,129 @@ H2_ALIGN static boolean point_enclosed_r3(real_point3d const *point, long *objec
 	return out >= 5 && *object != NONE && nearest <= 1.0f;
 }
 
+/* (h2-r4) the crates a damage_new blast throws. Retail's crates are physics
+objects; this engine's are scenery, which no area of effect moves. Retail
+(xemu, 01b's bulkhead blasts, flags 28/29): the trashcan 0.68 units from
+flag 28 leaves at 4.7 wu/s (2.35 -2.31 3.30: as far up as out), lands about
+a unit off; a chair 1.5-1.7 units off leaves at 3.3 wu/s, mostly up, and
+slides 2.5 units. Here a crate (h2_phantoms_crate_definition) within the
+blast's cutoff is given, per blast, the damage effect's instantaneous
+acceleration (Halo 2's frag: 2.25) times the damage falloff (1 within the
+falloff radius, to 0 at the cutoff), along the line from the blast, half of
+it again upward, then flies under Halo 2's gravity (4.17 wu/s^2), stopped
+by what it meets (its speed into a surface lost, a third of its speed along
+it kept on a floor), at rest when slow on a floor or after 4 s. An
+approximation of Halo 2's havok, fitted to that one observation: its spin,
+mass and friction are not Halo 2's. HALO_H2_CRATES_STILL=1: none thrown */
+#define H2_THROWN_MAXIMUM 16
+static struct { long object; real_vector3d velocity; long since; } h2_thrown[H2_THROWN_MAXIMUM];
+static short h2_thrown_count;
+boolean h2_phantoms_crate_definition(long definition_index);
+
+static void crates_thrown_push(struct damage_data const *damage, long effect)
+{
+	struct damage_effect_definition const *definition = damage_effect_definition_get(effect);
+	real cutoff = definition->cutoff_radius, falloff = definition->falloff_radius;
+	real acceleration = definition->damage.instantaneous_acceleration > 0.0f ? definition->damage.instantaneous_acceleration : 2.25f;
+	struct object_iterator iterator;
+	struct object_datum *object;
+
+	if (HALO_ENV_ONCE("HALO_H2_CRATES_STILL") || cutoff <= 0.0f)
+		return;
+	object_iterator_new(&iterator, _object_mask_scenery, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		real_vector3d away;
+		real d, scale, h;
+		short k;
+
+		if (object->object.bounding_sphere_radius > 1.2f || !h2_phantoms_crate_definition(object->definition_index))
+			continue;
+		d = distance3d(&object->object.bounding_sphere_center, &damage->origin);
+		if (d >= cutoff)
+			continue;
+		scale = d <= falloff ? 1.0f : 1.0f - (d - falloff) / MAX(cutoff - falloff, 0.01f);
+		away.i = object->object.bounding_sphere_center.x - damage->origin.x;
+		away.j = object->object.bounding_sphere_center.y - damage->origin.y;
+		h = sqrtf(away.i * away.i + away.j * away.j);
+		if (h < 0.01f)
+			away.i = 0.0f, away.j = 0.0f;
+		else
+			away.i /= h, away.j /= h;
+		for (k = 0; k < h2_thrown_count && h2_thrown[k].object != iterator.index; k++)
+			;
+		if (k >= h2_thrown_count)
+		{
+			if (h2_thrown_count >= H2_THROWN_MAXIMUM)
+				continue;
+			h2_thrown[k].object = iterator.index;
+			h2_thrown[k].velocity.i = h2_thrown[k].velocity.j = h2_thrown[k].velocity.k = 0.0f;
+			h2_thrown_count++;
+		}
+		h2_thrown[k].since = game_time_get();
+		h2_thrown[k].velocity.i += acceleration * scale * away.i;
+		h2_thrown[k].velocity.j += acceleration * scale * away.j;
+		h2_thrown[k].velocity.k += acceleration * scale * 0.5f + (h < 0.01f ? acceleration * scale * 0.5f : 0.0f);
+		if (HALO_ENV_ONCE("HALO_H2_DAMAGE_NEW_LOG"))
+			platform_log("h2 scripts: damage_new throws %s at %.2f %.2f %.2f (%.2f from the blast): %.2f %.2f %.2f wu/s",
+				tag_get_name(object->definition_index), object->object.position.x, object->object.position.y, object->object.position.z, d,
+				h2_thrown[k].velocity.i, h2_thrown[k].velocity.j, h2_thrown[k].velocity.k);
+	}
+}
+
+/* (each tick: the thrown crates' flight) */
+static void crates_thrown_update(void)
+{
+	short k;
+
+	for (k = 0; k < h2_thrown_count; k++)
+	{
+		struct object_datum *object = object_try_and_get(h2_thrown[k].object);
+		real_point3d at, to;
+		real_vector3d step, *v = &h2_thrown[k].velocity;
+		struct collision_result hit;
+		boolean rest = FALSE;
+
+		if (!object || game_time_get() - h2_thrown[k].since > 120 || game_time_get() < h2_thrown[k].since)
+			rest = TRUE;
+		else
+		{
+			v->k -= 4.17f / 30.0f;
+			step.i = v->i / 30.0f, step.j = v->j / 30.0f, step.k = v->k / 30.0f;
+			at = object->object.position;
+			/* (from a little above its foot: it stands on the floor) */
+			at.z += 0.05f;
+			if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+				FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit) |
+				FLAG(_collision_test_objects_vehicles_bit) | FLAG(_collision_test_objects_bipeds_bit), &at, &step, h2_thrown[k].object, &hit))
+			{
+				real into = v->i * hit.plane.n.i + v->j * hit.plane.n.j + v->k * hit.plane.n.k;
+
+				to = at;
+				to.x += step.i * hit.t * 0.9f, to.y += step.j * hit.t * 0.9f, to.z += step.k * hit.t * 0.9f - 0.05f;
+				if (into < 0.0f)
+					v->i -= into * hit.plane.n.i, v->j -= into * hit.plane.n.j, v->k -= into * hit.plane.n.k;
+				if (hit.plane.n.k > 0.7f)
+				{
+					v->i *= 0.33f, v->j *= 0.33f, v->k = MAX(v->k, 0.0f);
+					if (v->i * v->i + v->j * v->j < 0.2f * 0.2f)
+						rest = TRUE;
+				}
+			}
+			else
+				to = object->object.position, to.x += step.i, to.y += step.j, to.z += step.k;
+			object_set_position(h2_thrown[k].object, &to, NULL, NULL);
+		}
+		if (rest)
+		{
+			if (object && HALO_ENV_ONCE("HALO_H2_DAMAGE_NEW_LOG"))
+				platform_log("h2 scripts: %s thrown comes to rest at %.2f %.2f %.2f", tag_get_name(object->definition_index),
+					object->object.position.x, object->object.position.y, object->object.position.z);
+			h2_thrown[k--] = h2_thrown[--h2_thrown_count];
+		}
+	}
+}
+
 /* (damage_new <damage> <cutscene_flag>): hs_doc "causes the specified damage at
 the specified flag" (01b's grenade blasts); none loaded, nothing hurt.
 (h2-r4) An area of effect at the flag, as this engine deals a grenade's -
@@ -2703,7 +2826,10 @@ H2_ALIGN static void damage_new_evaluate(short function_index, long thread_index
 				}
 			}
 			if (!spared)
+			{
 				area_of_effect_cause_damage(&damage, NONE);
+				crates_thrown_push(&damage, found);
+			}
 			for (k2 = 0; k2 < unit_count; k2++)
 			{
 				struct object_datum *o = object_try_and_get(units[k2]);
@@ -5302,6 +5428,8 @@ void h2_scripts_update(void)
 
 	/* (the AI's orders and command scripts: h2_ai.c; its dialogue's delays, h2_dialogue.c) */
 	h2_scripts_split_mark(-1);
+	if (h2_thrown_count)
+		crates_thrown_update();
 	h2_ai_update();
 	h2_scripts_split_mark(_hs_split_h2_ai);
 	h2_dialogue_update();
