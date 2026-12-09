@@ -5144,6 +5144,10 @@ boolean h2_run_enabled(void);
 short h2_ai_harness_named(char const *name, boolean kill);
 int hs_runtime_script_ended_by_name(char const *name);
 static void main_test_h2run_update(void);
+/* (h2-play: the play harness, port/linux/game/halo2/h2_playtest.c) */
+void h2_play_level(char const *level);
+void h2_play_update(void);
+void h2_play_summary(char const *why);
 static struct { int kind; char what[96]; long started, until; } main_test_wait;
 void damage_kill_object_for_player(long object_index, long player_index);
 static unsigned long main_test_maps_loaded;
@@ -7374,6 +7378,7 @@ static void main_test_h2run_update(
 		return;
 	if (main_h2run_won && ++main_h2run_won > 3)
 	{
+		h2_play_summary("won");
 		h2_run_log("harness", "end: won");
 		exit(EXIT_SUCCESS);
 	}
@@ -7392,6 +7397,7 @@ static void main_test_h2run_update(
 		generation = main_test_maps_loaded;
 		if (levels_seen++ > 0)
 		{
+			h2_play_summary("the next level loaded");
 			h2_run_log("harness", "end: the next level loaded (%s)", slash ? slash + 1 : path);
 			exit(EXIT_SUCCESS);
 		}
@@ -7404,10 +7410,16 @@ static void main_test_h2run_update(
 		last_beats = h2_run_beats;
 		last_bsp = global_structure_bsp_index_get();
 		dead = in_cinematic = FALSE;
-		h2_run_log("harness", "level %s: %s mode, limit %ld s, bsp %d", level, main_h2run_mode == 2 ? "real" : "fast",
+		h2_run_log("harness", "level %s: %s mode, limit %ld s, bsp %d", level, main_h2run_mode == 3 ? "play" : main_h2run_mode == 2 ? "real" : "fast",
 			main_h2run_limit / 30, (int)last_bsp);
-		hs_compile_and_evaluate("cheat_deathless_player 1");
-		hs_compile_and_evaluate("cheat_infinite_ammo 1");
+		/* (h2-play: the play harness, h2_playtest.c - its own cheats) */
+		if (main_h2run_mode == 3)
+			h2_play_level(level);
+		else
+		{
+			hs_compile_and_evaluate("cheat_deathless_player 1");
+			hs_compile_and_evaluate("cheat_infinite_ammo 1");
+		}
 		/* (a Halo CE level: its scripts written out as h2_scripts.c's dump
 		does a Halo 2 level's - the expected timeline's source) */
 		if (!h2_scripts_level_fast() && getenv("HALO_H2_SCRIPT_DUMP_FILE"))
@@ -7470,7 +7482,8 @@ static void main_test_h2run_update(
 
 	if (now < cinematic_tried)
 		cinematic_tried = cinematic_said = -100000;
-	if (in_cinematic && main_h2run_mode == 1 && now - cinematic_since >= 30 && now - cinematic_tried >= 60)
+	if (in_cinematic && (main_h2run_mode == 1 || (main_h2run_mode == 3 && !HALO_ENV_ONCE("HALO_H2_PLAY_WATCH"))) &&
+		now - cinematic_since >= 30 && now - cinematic_tried >= 60)
 	{
 		extern boolean h2_run_skippable;
 		static long skipped_from = NONE;
@@ -7527,7 +7540,7 @@ static void main_test_h2run_update(
 
 		/* (only when nothing else moved the mission for 20 s, once in 10 s:
 		music and flavour scripts wait for volumes to be left too - 06a) */
-		if (local_player_get_player_index(0) != NONE && now - last_beat_tick >= 600 && now - stepped_out_at >= 300 &&
+		if (main_h2run_mode != 3 && local_player_get_player_index(0) != NONE && now - last_beat_tick >= 600 && now - stepped_out_at >= 300 &&
 			hs_runtime_waits_for_text("(not (volume_test_object") &&
 			player_get(local_player_get_player_index(0))->unit_index != NONE)
 		{
@@ -7563,7 +7576,7 @@ static void main_test_h2run_update(
 		the volume, the allies' own paths did not follow) */
 		static long allies_moved_at = -100000;
 
-		if (local_player_get_player_index(0) != NONE && now - last_beat_tick >= 1800 && now - allies_moved_at >= 900 &&
+		if (main_h2run_mode != 3 && local_player_get_player_index(0) != NONE && now - last_beat_tick >= 1800 && now - allies_moved_at >= 900 &&
 			hs_runtime_waits_for_text("(ai_get_object") && hs_runtime_waits_for_text("(volume_test_objects") &&
 			player_get(local_player_get_player_index(0))->unit_index != NONE)
 		{
@@ -7612,7 +7625,7 @@ static void main_test_h2run_update(
 			if (moved)
 				h2_run_log("harness", "assist: %d allies brought to the player (a script waits for an ally in a volume)", moved);
 		}
-		if (hs_runtime_waits_for_text("player_action_test"))
+		if (main_h2run_mode != 3 && hs_runtime_waits_for_text("player_action_test"))
 		{
 			player_control_action_test_pretend();
 			h2_run_log("harness", "input: every action pretended");
@@ -7620,7 +7633,7 @@ static void main_test_h2run_update(
 		/* (a wait for the player to look at someone - a10's tutorial: (
 		objects_can_see_object (player0) <the tech> 15) -: the player faced
 		at the living friendly bipeds within 20 m, the next one each time) */
-		if (control && hs_runtime_waits_for_text("objects_can_see_object (player") &&
+		if (main_h2run_mode != 3 && control && hs_runtime_waits_for_text("objects_can_see_object (player") &&
 			!hs_runtime_waits_for_text("player0_looking_up") && !hs_runtime_waits_for_text("player0_looking_down") &&
 			player_get(local_player_get_player_index(0))->unit_index != NONE)
 		{
@@ -7711,7 +7724,9 @@ static void main_test_h2run_update(
 	}
 	/* (the fight: the nearest seen enemy faced and shot at, as cmds.py's;
 	HALO_H2_RUN_PASSIVE=1: none - the H2EK reference runner's passive player) */
-	if (getenv("HALO_H2_RUN_PASSIVE") && atoi(getenv("HALO_H2_RUN_PASSIVE")))
+	if (main_h2run_mode == 3)
+		h2_play_update();
+	else if (getenv("HALO_H2_RUN_PASSIVE") && atoi(getenv("HALO_H2_RUN_PASSIVE")))
 		;
 	else if (!in_cinematic && now - last_fight >= 60)
 	{
@@ -7734,7 +7749,7 @@ static void main_test_h2run_update(
 	if (last_full_step > now)
 		last_full_step = now;
 	full_step = now - last_full_step >= (main_h2run_mode == 1 ? 225 : 450);
-	if (!in_cinematic && now - level_start >= 600 && (full_step || (main_h2run_mode == 1 && !h2_scripts_level_fast() && now - last_step >= 75)) &&
+	if (main_h2run_mode != 3 && !in_cinematic && now - level_start >= 600 && (full_step || (main_h2run_mode == 1 && !h2_scripts_level_fast() && now - last_step >= 75)) &&
 		(main_h2run_mode == 1 || now - last_beat_tick >= 45 * 30))
 	{
 		short killed = 0, near = 0;
@@ -7891,10 +7906,11 @@ static void main_test_h2run_update(
 	}
 	/* (stuck: no beat for 4 minutes - fast - or 10 - real: the script
 threads and what they wait on logged, and the run ends) */
-	if (now - last_beat_tick >= (main_h2run_mode == 1 ? 240 : 600) * 30)
+	if (now - last_beat_tick >= (main_h2run_mode == 1 ? 240 : main_h2run_mode == 3 ? (HALO_ENV_ONCE("HALO_H2_PLAY_END") ? atol(HALO_ENV_ONCE("HALO_H2_PLAY_END")) : 900) : 600) * 30)
 	{
 		void hs_runtime_log_threads(void);
 
+		h2_play_summary("stuck: no beat");
 		h2_run_log("harness", "end: stuck (no beat for %ld s)", (now - last_beat_tick) / 30);
 		hs_runtime_log_threads();
 		exit(4);
@@ -7903,6 +7919,7 @@ threads and what they wait on logged, and the run ends) */
 	{
 		void hs_runtime_log_threads(void);
 
+		h2_play_summary("the limit");
 		h2_run_log("harness", "end: the limit (%ld s) reached", main_h2run_limit / 30);
 		hs_runtime_log_threads();
 		exit(3);
@@ -8212,7 +8229,7 @@ void halo2_test_commands_update(
 			long seconds = 0;
 
 			sscanf(command + 7, "%15s %ld", mode, &seconds);
-			main_h2run_mode = !strcmp(mode, "real") ? 2 : 1;
+			main_h2run_mode = !strcmp(mode, "real") ? 2 : !strcmp(mode, "play") ? 3 : 1;
 			main_h2run_limit = seconds * 30;
 		}
 		else if (!strncmp(command, "@waitscript ", 12) || !strncmp(command, "@waitsquad ", 11) || !strncmp(command, "@waitlog ", 9))
