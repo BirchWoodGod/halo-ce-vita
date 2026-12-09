@@ -2215,6 +2215,42 @@ static boolean object_there(long name)
 	return h3s.object_state[name] == H3S_OBJECT_CREATED;
 }
 
+/* (h3-camp3) a (set GLOBAL VALUE) - or (if CONDITION (set ..)) - inside a waited expression done */
+static void evaluate_set(unsigned long datum, int depth)
+{
+	unsigned char const *e = expression_at(datum);
+	unsigned long argument;
+	float value;
+	int function;
+
+	if (!e || !expression_is_group(e) || depth > 32)
+		return;
+	function = group_function(e, &argument);
+	if (function == _h3s_if)
+	{
+		unsigned char const *condition = expression_at(argument);
+
+		if (condition && evaluate(argument, &value, depth + 1) && value != 0.0f)
+			evaluate_set(expression_next(condition), depth + 1);
+		return;
+	}
+	if (function == _h3s_set)
+	{
+		unsigned char const *global = expression_at(argument);
+
+		if (global && (get16(global + 6) & 0xFF) == H3S_EXPRESSION_GLOBAL)
+		{
+			long index = (long)get32(global + 0x10);
+
+			if (index >= 0 && index < h3s.global_count && evaluate(expression_next(global), &value, depth + 1))
+			{
+				h3s.globals[index].known = TRUE;
+				h3s.globals[index].value = value;
+			}
+		}
+	}
+}
+
 static boolean evaluate(unsigned long datum, float *value, int depth)
 {
 	unsigned char const *e = expression_at(datum);
@@ -2298,6 +2334,11 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 
 		while (argument != 0xFFFFFFFFUL && expression_at(argument))
 		{
+			/* (h3-camp3: a (set GLOBAL ..), or (if C (set GLOBAL ..)), before its last expression is done - a sleep_until on
+			a begin counts with them: 040's truth_flicker sets g_truth after seven flickers, and truth_channel waited for it for
+			good. HALO_H3_WAIT_SETS=0: the last expression alone, as before) */
+			if (last != 0xFFFFFFFFUL && !(getenv("HALO_H3_WAIT_SETS") && !atoi(getenv("HALO_H3_WAIT_SETS"))))
+				evaluate_set(last, depth + 1);
 			last = argument;
 			argument = expression_next(expression_at(argument));
 		}
