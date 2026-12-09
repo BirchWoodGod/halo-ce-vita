@@ -4141,12 +4141,16 @@ static short h2v_seat_text_gunner = NONE, h2v_seat_text_passenger = NONE;
 angle - the disc's: "angle from unit facing the marker must be", the
 Warthog driver's 70 degrees, the Mongoose's 50 - kept in the seat's unused
 words 4 (its cosine) and 5 (UNIT_SEAT_FACING_MAGIC) for units.c's
-unit_find_nearby_seat; HALO_H3_SEAT_FACING=0: none written, as before */
+unit_find_nearby_seat; HALO_H3_SEAT_FACING=1 to write it (off by default) */
 static void h2v_seat_facing_write(struct unit_seat *seat, float facing_angle)
 {
 	float c;
 
-	if (!(facing_angle > 0.05f && facing_angle < 3.1f) || (getenv("HALO_H3_SEAT_FACING") && !atoi(getenv("HALO_H3_SEAT_FACING"))))
+	/* (off by default: on, the final boarding run - work/h3-game3/runs/b2-* -
+	offered no seat of the Banshee, Elephant or most Mongoose drivers: the
+	unit's aim the test reads is not where the player was turned; to be
+	checked against the disc before it is on. HALO_H3_SEAT_FACING=1: on) */
+	if (!(facing_angle > 0.05f && facing_angle < 3.1f) || !(getenv("HALO_H3_SEAT_FACING") && atoi(getenv("HALO_H3_SEAT_FACING"))))
 		return;
 	c = cosf(facing_angle);
 	memcpy(&seat->unused[4], &c, sizeof(c));
