@@ -51,6 +51,9 @@ unsigned char h2_ai_running(void);
 unsigned char h2_campaign_placement_bsps(struct scenario_object_datum const *placement, unsigned short *bsps);
 /* (h2_campaign.c, h2-play3) */
 unsigned char h2_campaign_instance_off_bsp(struct scenario_object_datum const *placement, long definition_index, short structure_bsp_index);
+/* (h2_campaign.c, h2-play3) */
+struct location;
+void h2_instance_location_fallback(long object_index, struct location *location);
 /* (h2_collision_damage.c) */
 void h2_collision_damage_ground(long object_index, short mass_point_index, float normal_velocity, union real_vector3d const *from_origin, union real_vector3d const *normal);
 /* (h2_collision_damage.c) */

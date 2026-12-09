@@ -82,6 +82,47 @@ boolean h2_campaign_instance_off_bsp(
 	return !TEST_FLAG(bsps, structure_bsp_index);
 }
 
+/* (h2-play3, objects.c's object_reconnect_to_map) a level's instanced-geometry
+object whose sphere's middle and origin are both outside the structure's
+open space - set in a wall or floor - takes the first of the points half its
+radius from its middle along its forward, left and up (each way) that is in
+the open, else stays outside the map. Outside the map it is in no cluster
+and no collision test finds it: 01b's upside-down stairwell was so (fixed
+in the level builder, 319), and 13 of BSP 0's instances still were (the play
+harness's census). HALO_H2_INSTANCE_LOCATION_OLD=1: none */
+void h2_instance_location_fallback(
+	long object_index,
+	struct location *location)
+{
+	struct object_datum *object = object_get(object_index);
+	real_vector3d left;
+	real_vector3d const *axes[3];
+	int a, sign;
+	static int old = -1;
+
+	if (old < 0)
+		old = getenv("HALO_H2_INSTANCE_LOCATION_OLD") && atoi(getenv("HALO_H2_INSTANCE_LOCATION_OLD")) ? 1 : 0;
+	if (old || !h2_rules_level() || strncmp(tag_get_name(object->definition_index), "h2\\instances\\", 13))
+		return;
+	cross_product3d(&object->object.up, &object->object.forward, &left);
+	axes[0] = &object->object.forward, axes[1] = &left, axes[2] = &object->object.up;
+	for (a = 0; a < 3; a++)
+	{
+		for (sign = -1; sign <= 1; sign += 2)
+		{
+			real_point3d point;
+			real reach = 0.5f * object->object.bounding_sphere_radius * (real)sign;
+
+			point.x = object->object.bounding_sphere_center.x + axes[a]->i * reach;
+			point.y = object->object.bounding_sphere_center.y + axes[a]->j * reach;
+			point.z = object->object.bounding_sphere_center.z + axes[a]->k * reach;
+			scenario_location_from_point(location, &point);
+			if (location->cluster_index != NONE)
+				return;
+		}
+	}
+}
+
 /* an object made from a Halo 2 placement carries its placement's BSPs in
 its unused scenery_idx word (game state: kept by checkpoints and saves):
 the mark in the top byte, the BSPs in the low word, bit 16 set while the
