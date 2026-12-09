@@ -2591,8 +2591,9 @@ static long damage_tag_loaded(long handle)
 
 /* (h2-play3) whether a point is inside a solid - the structure's or an
 object's collision: of six rays 3 units long (the four level ways, up, down)
-at least five meet a back face (a surface facing away from them) of the same
-solid - a ray from open space meets front faces first and is not counted. The object it is in, if one, in
+at least five meet a back face (a surface facing away from them), the nearest
+of them an object's within a unit - a point in the open meets only the back
+faces of solids its rays pass through, farther off. The object it is in, if one, in
 *object */
 H2_ALIGN static boolean point_enclosed(real_point3d const *point, long *object)
 {
@@ -2600,34 +2601,32 @@ H2_ALIGN static boolean point_enclosed(real_point3d const *point, long *object)
 	unsigned long flags = FLAG(_collision_test_back_facing_surfaces_bit) | FLAG(_collision_test_structure_bit) |
 		FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit) |
 		FLAG(_collision_test_objects_vehicles_bit);
-	long solids[6];
-	int k, j, best = 0;
+	int k, out = 0;
+	real nearest = 1.0e9f;
+	char text[256];
+	int at = 0;
 
 	*object = NONE;
+	text[0] = 0;
 	for (k = 0; k < 6; k++)
 	{
 		struct collision_result back;
 		real_vector3d way;
 
 		way.i = ways[k][0], way.j = ways[k][1], way.k = ways[k][2];
-		solids[k] = -2;
 		if (collision_test_vector(flags, point, &way, NONE, &back))
-			solids[k] = back.type == _collision_result_object ? back.object_index : NONE;
+		{
+			out++;
+			if (back.type == _collision_result_object && back.t * 3.0f < nearest)
+				nearest = back.t * 3.0f, *object = back.object_index;
+			if (at < (int)sizeof(text) - 32)
+				at += snprintf(text + at, sizeof(text) - (size_t)at, " %d:%s@%.2f", k, back.type == _collision_result_object ? "obj" : "bsp", back.t * 3.0f);
+		}
 	}
-	/* (the same solid's back face met by five of the six: inside it - not
-	another object's back faces met by rays passing through it) */
-	for (k = 0; k < 6; k++)
-	{
-		int same = 0;
-
-		if (solids[k] == -2)
-			continue;
-		for (j = 0; j < 6; j++)
-			same += solids[j] == solids[k];
-		if (same > best)
-			best = same, *object = solids[k];
-	}
-	return best >= 5;
+		platform_log("h2 scripts: enclosure at %.2f %.2f %.2f: %d of 6 rays meet a back face;%s", point->x, point->y, point->z, out, text);
+	/* (five of six leave through a back face, the nearest an object's within a unit: inside that object - a ray
+	from open space passing through a wall farther off is not enough) */
+	return out >= 5 && *object != NONE && nearest <= 1.0f;
 }
 
 /* (damage_new <damage> <cutscene_flag>): hs_doc "causes the specified damage at
