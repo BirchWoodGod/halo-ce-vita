@@ -9495,16 +9495,12 @@ static __thread unsigned char h3_seam_materials[2048];   /* (its breakable surfa
 /* (h3-play round 2) the BSPs on a seam's other side, a bit each by the map's order: every other sbsp whose seam identifiers
 (0x10, 0x28 each: a 16-byte ID first - Assembly's sbsp plugin) hold the ID of this one's seam_mapping'th (010's grunt camp
 seam is shared by BSP 0 and BSP 12); 0 none */
-H3_ALIGN static unsigned long seam_other_bsps(struct build *build, short seam_mapping)
+H3_ALIGN static unsigned long seam_other_bsps_by_id(struct build *build, short seam_mapping, unsigned char const *id, long only_order)
 {
 	struct h3_cache *cache = build->cache;
-	long count = 0, t, order = 0;
-	unsigned long elements = 0, mask = 0;
-	unsigned char id[16];
+	long t, order = 0;
+	unsigned long mask = 0;
 
-	if (!h3_cache_block(cache, build->sbsp + 0x10, 0x28, &count, &elements) || seam_mapping >= count ||
-		!h3_cache_read(cache, elements + 0x28 * (unsigned long)seam_mapping, 16, id))
-		return 0;
 	for (t = 0; t < h3_cache_tag_count(cache); t++)
 	{
 		struct h3_cache_tag tag;
@@ -9514,7 +9510,8 @@ H3_ALIGN static unsigned long seam_other_bsps(struct build *build, short seam_ma
 		if (!h3_cache_tag_get(cache, t, &tag) || tag.group_tag != 'sbsp')
 			continue;
 		order++;
-		if (tag.address == build->sbsp || order > 32 || !h3_cache_block(cache, tag.address + 0x10, 0x28, &n, &others))
+		if (tag.address == build->sbsp || order > 32 || (only_order >= 0 && order - 1 != only_order) ||
+			!h3_cache_block(cache, tag.address + 0x10, 0x28, &n, &others))
 			continue;
 		for (k = 0; k < n; k++)
 		{
@@ -9538,9 +9535,6 @@ H3_ALIGN static unsigned long seam_other_bsps(struct build *build, short seam_ma
 					if (getenv("HALO_H3_SEAM_LOG"))
 						platform_log("h3 level: seam %d: BSP %ld (by the map's order) holds its ID with %ld edges, %ld clusters", (int)seam_mapping,
 							order - 1, edges, clusters);
-					/* (the clusters decide: every entry of 010's sbsps has edges - 13 to 35 of them -, while the clusters
-					are there only on the two BSPs a seam joins: 1 and 2, 4 and 5, 6 and 7, 2 and 3, 5 and 10 - read on the
-					disc with work/h3-camp3/tools/seamids.py) */
 					if (clusters <= 0)
 						break;
 				}
@@ -9549,6 +9543,64 @@ H3_ALIGN static unsigned long seam_other_bsps(struct build *build, short seam_ma
 			}
 		}
 	}
+	return mask;
+}
+
+/* (h3-camp4, Fable R1: the 16-byte seam ID is not unique - on 010 one ID is on eight seams, and the first entry holding it in
+another sbsp was most often another seam: 122 of 209 seams of the nine missions got a wrong far side (010's 3-4 seam came out
+"BSP 0 or 1"). Every sbsp of a map lists the same seams in the same order - edge counts equal index by index on all nine
+maps, read on the disc with work/h3-camp4/tools/seamidx.py - and the entry AT THE SAME INDEX has clusters only on the BSPs
+that border the seam (010: 0-1, 1-2, 5-10, 3-4, 5-6, 7-8, 4-5, 6-7, 8-9, 7-10, 9-10, 6-10, 2-3). So: the other sbsps whose
+entry at seam_mapping has clusters; an sbsp whose entry there has another edge count (or none: 070 lists 18 or 19) is
+logged and read by the ID as round 3. HALO_H3_SEAM_INDEX=0: by the ID for all, as round 3) */
+H3_ALIGN static unsigned long seam_other_bsps(struct build *build, short seam_mapping)
+{
+	struct h3_cache *cache = build->cache;
+	long count = 0, t, order = 0, own_order = -1, own_edges = 0;
+	unsigned long elements = 0, mask = 0, at = 0;
+	unsigned char id[16];
+	boolean by_index = !(getenv("HALO_H3_SEAM_INDEX") && !atoi(getenv("HALO_H3_SEAM_INDEX"))) &&
+		!(getenv("HALO_H3_SEAM_BORDER") && !atoi(getenv("HALO_H3_SEAM_BORDER")));
+
+	if (!h3_cache_block(cache, build->sbsp + 0x10, 0x28, &count, &elements) || seam_mapping >= count ||
+		!h3_cache_read(cache, elements + 0x28 * (unsigned long)seam_mapping, 16, id))
+		return 0;
+	if (!by_index)
+		return seam_other_bsps_by_id(build, seam_mapping, id, -1);
+	if (!h3_cache_block(cache, elements + 0x28 * (unsigned long)seam_mapping + 0x10, 4, &own_edges, &at))
+		own_edges = 0;
+	for (t = 0; t < h3_cache_tag_count(cache); t++)
+	{
+		struct h3_cache_tag tag;
+		long n = 0, edges = 0, clusters = 0;
+		unsigned long others = 0, entry;
+
+		if (!h3_cache_tag_get(cache, t, &tag) || tag.group_tag != 'sbsp')
+			continue;
+		order++;
+		if (tag.address == build->sbsp)
+		{
+			own_order = order - 1;
+			continue;
+		}
+		if (order > 32 || !h3_cache_block(cache, tag.address + 0x10, 0x28, &n, &others))
+			continue;
+		entry = others + 0x28 * (unsigned long)seam_mapping;
+		if (seam_mapping >= n || !h3_cache_block(cache, entry + 0x10, 4, &edges, &at) || edges != own_edges)
+		{
+			unsigned long by_id = seam_other_bsps_by_id(build, seam_mapping, id, order - 1);
+
+			platform_log("h3 level: seam %d: BSP %ld's entry %d has %ld edges (this BSP's %ld; it lists %ld): read by the ID (%s)",
+				(int)seam_mapping, order - 1, (int)seam_mapping, seam_mapping < n ? edges : -1L, own_edges, n, by_id ? "borders" : "does not border");
+			mask |= by_id;
+			continue;
+		}
+		if (!h3_cache_block(cache, entry + 0x1C, 0x10, &clusters, &at))
+			clusters = 0;
+		if (clusters > 0)
+			mask |= 1UL << (order - 1);
+	}
+	platform_log("h3 level: seam %d of structure BSP %ld (by the map's order): far side BSPs %lx (by the index)", (int)seam_mapping, own_order, mask);
 	return mask;
 }
 
