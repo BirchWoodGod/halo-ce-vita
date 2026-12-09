@@ -6291,7 +6291,10 @@ static boolean run_thread_counts(struct h3s_script const *t)
 		/* (round 4: the betrayal watchers - 030's sc_elev_betrayal waits for
 		the player to have turned the marines on himself: forced, the marines
 		turned) */
-		!strstr(t->name, "betrayal");
+		!strstr(t->name, "betrayal") &&
+		/* (h3-play round 2: a continuous script - a watcher that runs again every tick: 020's evac_hangar_kill_player was
+		forced in r2e-020 -, never mission progress) */
+		t->type != 2;
 }
 
 /* the AI values an expression counts the living of */
