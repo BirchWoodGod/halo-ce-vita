@@ -784,8 +784,11 @@ boolean h2_damage_rules_answer;
 
 /* (h2-r4, damage.c's area_of_effect_cause_damage_to_object, on a Halo 2
 level) an area of effect reaches a unit only along the straight line from
-its epicenter to the unit's middle: anything in the way of that line (the
-structure, a machine, a scenery object, a vehicle) keeps it off. Retail
+its epicenter to the unit's middle, and objects in the way of that line (a
+machine, a scenery object, a vehicle) keep it off as the structure does.
+This engine's own test sets the object types' bits without the objects bit
+itself, so it met the structure alone - Halo CE's explosions pass through
+objects. Retail
 (xemu, Normal, 01b's bulkhead blasts - frag_grenade_explosion, core radius
 0.75): a player 0.94 units from the blast with the loose trashcan on that
 line is unhurt, and killed at the same spot once the trashcan is moved; the
@@ -793,7 +796,7 @@ wave-1 Grunts 1.6 units off behind the closed bulkhead door all live. This
 engine also tries four lines from points the core radius to the sides of
 the epicenter and lets any clear one through - round small cover: here the
 same blasts killed the Grunts behind the door. HALO_H2_AOE_SPREAD_OLD=1:
-this engine's four lines */
+this engine's four lines, the structure alone */
 boolean h2_damage_aoe_direct(void)
 {
 	return !HALO_ENV_ONCE("HALO_H2_AOE_SPREAD_OLD");

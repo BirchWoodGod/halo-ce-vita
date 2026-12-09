@@ -2550,6 +2550,41 @@ void h2_play_update(void)
 		h2_run_log("play", "life: he has control at tick %ld at %.1f %.1f %.1f", now, here.x, here.y, here.z);
 		instance_census();
 	}
+	/* (h2-r4, a test: HALO_H2_PLAY_LINES="x y z x y z; ..." - every 15 ticks what each line meets first, front faces
+	(an area of effect's test) and back faces: whether 01b's bulkhead door stands between its blast flags and the Grunts) */
+	if (HALO_ENV_ONCE("HALO_H2_PLAY_LINES") && now % 15 == 0)
+	{
+		char const *at = HALO_ENV_ONCE("HALO_H2_PLAY_LINES");
+		int line = 0;
+
+		while (at && *at)
+		{
+			real_point3d a, b;
+			real_vector3d v;
+			int side;
+
+			if (sscanf(at, " %f %f %f %f %f %f", &a.x, &a.y, &a.z, &b.x, &b.y, &b.z) != 6)
+				break;
+			vector_from_points3d(&a, &b, &v);
+			for (side = 0; side < 2; side++)
+			{
+				struct collision_result r;
+				unsigned long flags = FLAG(side ? _collision_test_back_facing_surfaces_bit : _collision_test_front_facing_surfaces_bit) |
+					FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_vehicles_bit) |
+					FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit);
+
+				if (collision_test_vector(flags, &a, &v, NONE, &r))
+					h2_run_log("play", "line %d (%s faces): meets %s at %.2f", line, side ? "back" : "front",
+						r.type == _collision_result_object && object_try_and_get(r.object_index) ? tag_get_name(object_get(r.object_index)->definition_index) : "the structure", r.t);
+				else
+					h2_run_log("play", "line %d (%s faces): clear", line, side ? "back" : "front");
+			}
+			line++;
+			at = strchr(at, ';');
+			if (at)
+				at++;
+		}
+	}
 	/* (h2-r4) the instance census again at each BSP switch: every BSP's instances in one run */
 	if (hp.life_started && global_structure_bsp_index_get() != hp.census_bsp)
 		instance_census();
