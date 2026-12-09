@@ -57,6 +57,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
 #include "sound/game_sound.h"
+#include "text/text_group.h"
 #include "game/players.h"
 #include "game/game_engine.h"
 #include "ai/ai.h"
@@ -233,6 +234,15 @@ static real const shadowrun_teleport_points[NUMBER_OF_SHADOWRUN_TELEPORT_POINTS]
 
 static struct shadowrun_unit_abilities shadowrun_units[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 
+/* bipeds a Gust stunned (its biped's 0xAE8: ticks its climbing is off,
+counted down in its biped physics 0x152A70) */
+enum { MAXIMUM_SHADOWRUN_STUNS = 64 };
+static struct
+{
+	long object_index;
+	long ticks;
+} shadowrun_stuns[MAXIMUM_SHADOWRUN_STUNS];
+
 /* (a cast made this unit's update: its effects played) */
 static boolean shadowrun_cast_made;
 
@@ -246,7 +256,22 @@ static struct
 	long object_index;
 	long caster_player_index;
 	boolean raised;
+	short name_index;           /* its unit's 0x5CC (NONE: none) */
 } shadowrun_creatures[MAXIMUM_SHADOWRUN_CREATURES];
+
+/* a creature's name (its unit's 0x5CC) */
+static void shadowrun_creature_name(
+	long object_index,
+	short name_index)
+{
+	long creature;
+
+	for (creature = 0; creature < MAXIMUM_SHADOWRUN_CREATURES; creature++)
+	{
+		if (shadowrun_creatures[creature].object_index == object_index)
+			shadowrun_creatures[creature].name_index = name_index;
+	}
+}
 
 /* ---------- private code */
 
@@ -583,7 +608,7 @@ enum
 	/* Summon Elemental (its 0x160150, its actors 0x160030) */
 	SUMMON_COOLDOWN = 0x280, SUMMON_RANGE = 0x284, SUMMON_ENCOUNTER = 0x288, SUMMON_MAXIMUM = 0x2A8,
 	SUMMON_BIRTH_EFFECT = 0x2B0, SUMMON_DAMAGE = 0x2C0, SUMMON_PROJECTILE = 0x2D4, SUMMON_CAST_DAMAGE = 0x2E4,
-	SUMMON_CAST_EFFECT = 0x2F4, SUMMON_LEVELS = 0x308,
+	SUMMON_CAST_EFFECT = 0x2F4, SUMMON_LEVELS = 0x308, SUMMON_NAMES = 0x314,
 	/* the essence an elemental holds while it lives (its level element's
 	0x108) */
 	SHADOWRUN_MAGIC_LEVEL_HELD = 0x108,
@@ -907,6 +932,31 @@ static void shadowrun_cast_gust(
 			back.j = -unit->unit.aiming_vector.j;
 			back.k = -unit->unit.aiming_vector.k;
 			shadowrun_magic_damage(unit_index, iterator.index, shadowrun_magic_reference(magic, GUST_DAMAGE), &back);
+			/* (its stun, 0x16565A: the longer of what is left and the
+			tag's 0x204) */
+			{
+				long stun, free_stun = NONE, ticks = shadowrun_magic_long(magic, GUST_STUN_TICKS);
+
+				for (stun = 0; stun < MAXIMUM_SHADOWRUN_STUNS; stun++)
+				{
+					if (shadowrun_stuns[stun].object_index == iterator.index)
+						break;
+					if (free_stun == NONE && (shadowrun_stuns[stun].object_index == NONE ||
+						shadowrun_stuns[stun].ticks <= 0 || !object_try_and_get(shadowrun_stuns[stun].object_index)))
+					{
+						free_stun = stun;
+					}
+				}
+				if (stun == MAXIMUM_SHADOWRUN_STUNS)
+					stun = free_stun;
+				if (stun != NONE)
+				{
+					if (shadowrun_stuns[stun].object_index != iterator.index)
+						shadowrun_stuns[stun].ticks = 0;
+					shadowrun_stuns[stun].object_index = iterator.index;
+					shadowrun_stuns[stun].ticks = MAX(shadowrun_stuns[stun].ticks, ticks);
+				}
+			}
 		}
 		else
 		{
@@ -1176,6 +1226,7 @@ static void shadowrun_creature_add(
 	shadowrun_creatures[free_creature].object_index = unit_index;
 	shadowrun_creatures[free_creature].caster_player_index = caster_player_index;
 	shadowrun_creatures[free_creature].raised = raised;
+	shadowrun_creatures[free_creature].name_index = NONE;
 }
 
 /* an actor's unit, NONE when the actor or its unit is gone or dead (its
@@ -1560,8 +1611,30 @@ static void shadowrun_cast_summon_elemental(
 	if (unit->unit.player_index == NONE)
 		return;
 	shadowrun_creature_take(actor_index, unit->unit.player_index, FALSE);
-	/* (its name from the tag's string list, 0x320, its unit's 0x5CC and
-	0x1AC flag 4: not drawn here) */
+	/* (its name: one of the tag's string list's (0x314, index at 0x320),
+	at random (its 0xE0520/0xE06B0), kept at its unit's 0x5CC with 0x1AC
+	flag 4; its HUD draws it at the summon's nav point (0xC99E0 on, the nav
+	points 0x2C9F24, taken off as it dies: 0xC8EC0). Picked and logged here,
+	not drawn yet) */
+	{
+		long names_index = shadowrun_magic_reference(magic, SUMMON_NAMES);
+		struct tag_block const *names = names_index != NONE ?
+			(struct tag_block const *)tag_get(0x75737472 /* 'ustr' */, names_index) : NULL;
+
+		if (names && names->count > 0)
+		{
+			short name_index = (short)PIN((long)real_random_range(0.0f, (real)names->count), 0, names->count - 1);
+			wchar_t const *name = unicode_string_list_get_string(names_index, name_index);
+			char text[64];
+			long length;
+
+			for (length = 0; name && name[length] && length < (long)sizeof(text) - 1; length++)
+				text[length] = name[length] < 0x80 ? (char)name[length] : '?';
+			text[length] = 0;
+			shadowrun_creature_name(summon_unit_index, name_index);
+			shadowrun_mode_log("summon elemental: its name is \"%s\" (%d of %ld)", text, (int)name_index, names->count);
+		}
+	}
 	object_set_position(summon_unit_index, &point, NULL, NULL);
 	{
 		real_vector3d away;
@@ -2119,6 +2192,11 @@ void shadowrun_abilities_reset(
 
 	for (creature = 0; creature < MAXIMUM_SHADOWRUN_CREATURES; creature++)
 		shadowrun_creatures[creature].object_index = NONE;
+	for (creature = 0; creature < MAXIMUM_SHADOWRUN_STUNS; creature++)
+	{
+		shadowrun_stuns[creature].object_index = NONE;
+		shadowrun_stuns[creature].ticks = 0;
+	}
 	csmemset(shadowrun_units, 0, sizeof(shadowrun_units));
 }
 
@@ -2281,4 +2359,27 @@ char const *shadowrun_abilities_slot_name(
 	};
 
 	return slot >= 0 && slot <= NUMBER_OF_SHADOWRUN_ABILITIES ? names[slot] : "";
+}
+
+/* (its biped physics 0x152A70) a biped's climbing (Halo's climb-anything:
+its Gecko's wall walk) off while a Gust's stun lasts, the stun counted
+down. Its rule that 16 ticks of a state (its physics' 0x90 byte, 1) on
+the ground stun it for 60 is not ported: that byte is not identified */
+void shadowrun_abilities_biped_physics(
+	long biped_index,
+	boolean *climbs)
+{
+	long stun;
+
+	if (!shadowrun_mode_active())
+		return;
+	for (stun = 0; stun < MAXIMUM_SHADOWRUN_STUNS; stun++)
+	{
+		if (shadowrun_stuns[stun].object_index == biped_index && shadowrun_stuns[stun].ticks > 0)
+		{
+			shadowrun_stuns[stun].ticks--;
+			*climbs = FALSE;
+			return;
+		}
+	}
 }

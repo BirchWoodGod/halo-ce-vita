@@ -284,6 +284,7 @@ symbols in this file:
 #include "stubbs_player.h" /* port: port/linux/game/stubbs_player.c */
 #include "halo_perf_log.h" /* port: console.perf_log */
 #include "opensauce.h" /* port: port/linux/game/opensauce_map.c */
+#include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
 
 /* port: port/linux/game/network_objects.c's (a client deletes the host's
 objects on the host's word alone) */
@@ -4108,6 +4109,14 @@ static void biped_update_moving(
 		!TEST_FLAG(biped->object.damage_flags, _object_dead_bit))
 	{
 		SET_FLAG(in_flags, _biped_physics_in_climb_anything_bit, TRUE);
+	}
+	/* port: the Shadowrun prototype's Gust stun takes the climbing away
+	for its ticks (shadowrun_abilities.c; Shadowrun mode only) */
+	{
+		boolean climbs = TEST_FLAG(in_flags, _biped_physics_in_climb_anything_bit);
+
+		shadowrun_abilities_biped_physics(biped_index, &climbs);
+		SET_FLAG(in_flags, _biped_physics_in_climb_anything_bit, climbs);
 	}
 	physics.in_flags = in_flags;
 

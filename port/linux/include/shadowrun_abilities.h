@@ -52,6 +52,11 @@ long shadowrun_abilities_item_essence(long player_index, long item_id);
 0x163B6F: the magic3 tag's 0x84), NONE otherwise */
 long shadowrun_abilities_spirit_animal_melee(long unit_index);
 
+/* (bipeds.c, its physics' input) a biped's climbing taken while a Gust's
+stun lasts (its biped's 0xAE8, its 0x152A70): nothing outside Shadowrun
+mode */
+void shadowrun_abilities_biped_physics(long biped_index, boolean *climbs);
+
 /* every unit's abilities forgotten (a new map) */
 void shadowrun_abilities_reset(void);
 
