@@ -2591,30 +2591,30 @@ static long damage_tag_loaded(long handle)
 
 /* (h2-play3) whether a point is inside a solid - the structure's or an
 object's collision: of six rays 3 units long (the four level ways, up, down)
-at least five meet first a surface facing away from them, a back face (a ray
-from open space meets a front face first). The object it is in, if one, in
+at least five meet a surface facing away from them, a back face, before any
+facing them (a ray from open space meets a front face first). The object it is in, if one, in
 *object */
 H2_ALIGN static boolean point_enclosed(real_point3d const *point, long *object)
 {
 	static real const ways[6][3] = { { 3, 0, 0 }, { -3, 0, 0 }, { 0, 3, 0 }, { 0, -3, 0 }, { 0, 0, 3 }, { 0, 0, -3 } };
-	unsigned long flags = FLAG(_collision_test_back_facing_surfaces_bit) | FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit) |
-		FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit) |
-		FLAG(_collision_test_objects_vehicles_bit);
+	unsigned long solids = FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
+		FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_vehicles_bit);
 	int k, out = 0;
 
 	*object = NONE;
 	for (k = 0; k < 6; k++)
 	{
-		struct collision_result collision;
+		struct collision_result back, front;
 		real_vector3d way;
 
 		way.i = ways[k][0], way.j = ways[k][1], way.k = ways[k][2];
-		if (collision_test_vector(flags, point, &way, NONE, &collision) &&
-			collision.plane.n.i * way.i + collision.plane.n.j * way.j + collision.plane.n.k * way.k > 0.0f)
+		/* (a back face met, and no front face before it) */
+		if (collision_test_vector(solids | FLAG(_collision_test_back_facing_surfaces_bit), point, &way, NONE, &back) &&
+			(!collision_test_vector(solids | FLAG(_collision_test_front_facing_surfaces_bit), point, &way, NONE, &front) || front.t > back.t))
 		{
 			out++;
-			if (collision.type == _collision_result_object)
-				*object = collision.object_index;
+			if (back.type == _collision_result_object)
+				*object = back.object_index;
 		}
 	}
 	return out >= 5;
