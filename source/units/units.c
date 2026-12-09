@@ -9480,6 +9480,17 @@ void unit_cause_player_melee_damage(
 			}
 		}
 
+#ifdef HALO_GAME_BROWSER
+		/* port: the Shadowrun prototype's Spirit Animal: its blow while it
+		lasts (its 0x163B6F: its magic3 tag's 0x84 "spiritanimal") */
+		if (shadowrun_mode_active())
+		{
+			long spirit_damage_index = shadowrun_abilities_spirit_animal_melee(unit_index);
+
+			if (spirit_damage_index!=NONE)
+				melee_damage_effect_index = spirit_damage_index;
+		}
+#endif
 		if (melee_damage_effect_index==NONE)
 		{
 			melee_damage_effect_index = unit_definition->unit.melee_damage.index;

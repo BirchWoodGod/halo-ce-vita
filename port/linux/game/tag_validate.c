@@ -1332,6 +1332,17 @@ static struct tag_block const *block_index_target(
 
 /* a field's most elements or bytes in the layout being checked: the one
 given (the field's), or the layout's own (tag_schema_layout's field_maximum) */
+/* the layout of the mode's maps: Stubbs's, Shadowrun's, else the Xbox's */
+static struct tag_schema_layout const *tag_validate_mode_layout(
+	void)
+{
+	if (map_kind_mode_on(MAP_KIND_STUBBS))
+		return &tag_schema_stubbs_layout;
+	if (map_kind_mode_on(MAP_KIND_SHADOWRUN))
+		return &tag_schema_shadowrun_layout;
+	return &tag_schema_xbox_layout;
+}
+
 static long field_maximum(
 	struct tag_schema_field const *field,
 	long maximum)
@@ -1966,7 +1977,7 @@ boolean tag_validate_tags_in(
 	/* (the layout, with the map's tag cache: kept, as the checks of its
 	structure bsps read it after this returns) */
 	static struct tag_schema_layout sized_layout;
-	struct tag_schema_layout const *layout = map_kind_mode_on(MAP_KIND_STUBBS) ? &tag_schema_stubbs_layout : &tag_schema_xbox_layout;
+	struct tag_schema_layout const *layout = tag_validate_mode_layout();
 
 	if (tag_cache_size == layout->tag_cache_size)
 		return tag_validate_tags_layout(layout, tag_header, tag_data_size, file_length, map_name);
@@ -2099,7 +2110,7 @@ boolean tag_validate_other_tags(
 	memcpy(kept->claims, tag_validate_claims, sizeof(kept->claims));
 	memcpy(kept->shared_roots, tag_validate_shared_roots, sizeof(kept->shared_roots));
 	kept->copies = tag_validate_copies;
-	valid = tag_validate_tags_layout(map_kind_mode_on(MAP_KIND_STUBBS) ? &tag_schema_stubbs_layout : &tag_schema_xbox_layout,
+	valid = tag_validate_tags_layout(tag_validate_mode_layout(),
 		tag_header, tag_data_size, file_length, map_name);
 	tag_validate_globals = kept->globals;
 	memcpy(tag_validate_shared_tags, kept->shared_tags, sizeof(kept->shared_tags));

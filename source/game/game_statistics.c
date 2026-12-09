@@ -107,6 +107,9 @@ void game_statistics_record_kill(
 		{
 			long caster_player_index = shadowrun_abilities_creature_caster(killing_object_index);
 
+			shadowrun_mode_log("kill: unit %08lX by player %08lX, object %08lX (its caster %08lX)", (unsigned long)dead_unit_index,
+				(unsigned long)killing_player_index, (unsigned long)killing_object_index, (unsigned long)caster_player_index);
+
 			if (caster_player_index != NONE && player_try_and_get(caster_player_index))
 			{
 				killing_player_index = caster_player_index;

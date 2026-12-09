@@ -1163,6 +1163,9 @@ static void shadowrun_engine_player_killed_player(
 			shadowrun_add_team_money(team_index, again ? settings->team_money_magic_kill_again :
 				settings->team_money_magic_kill);
 			killer->magic_kills++;
+			shadowrun_mode_log("magic kill: player %08lX's creature %08lX killed player %08lX (%ld magic kills, money %ld)",
+				(unsigned long)killing_player_index, (unsigned long)killing_object_index, (unsigned long)dead_player_index,
+				killer->magic_kills, killer->money);
 		}
 		else
 		{

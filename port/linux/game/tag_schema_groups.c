@@ -90,3 +90,36 @@ struct tag_schema_layout const tag_schema_stubbs_layout =
 	0,
 	tag_schema_stubbs_field_maximum
 };
+
+/* the Shadowrun prototype's maps (port/linux/game/shadowrun_mode.c): the
+Xbox layout, but for its third grenade type, the anti-magic grenade (its
+globals' grenades and an equipment's or a unit's grenade type: its
+executable keeps three counts, its unit's 0x2E2..0x2E4), which the port's
+extra grenade types play (mcc_grenades.c) */
+enum
+{
+	SHADOWRUN_NUMBER_OF_GRENADE_TYPES = 3,
+};
+
+static long tag_schema_shadowrun_field_maximum(
+	struct tag_schema_field const *field,
+	long maximum)
+{
+	if (maximum == 2 && field->name &&
+		((field->type == _tag_schema_enum && !strcmp(field->name, "grenade_type")) ||
+		(field->type == _tag_schema_block && !strcmp(field->name, "grenades"))))
+	{
+		return SHADOWRUN_NUMBER_OF_GRENADE_TYPES;
+	}
+	return maximum;
+}
+
+struct tag_schema_layout const tag_schema_shadowrun_layout =
+{
+	"Shadowrun",
+	tag_schema_group_lists,
+	NULL,
+	TAG_CACHE_SIZE,
+	0,
+	tag_schema_shadowrun_field_maximum
+};

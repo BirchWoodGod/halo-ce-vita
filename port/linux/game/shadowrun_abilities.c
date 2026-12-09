@@ -69,6 +69,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "shadowrun_mode.h"
 #include "shadowrun_abilities.h"
 #include "shadowrun_buy_menu.h"
+#include "mcc_grenades.h"
 
 #include <stddef.h>
 
@@ -92,6 +93,8 @@ enum
 	the buym's sound for a cast it cannot pay (its reference at 0x6F0) */
 	SHADOWRUN_UNIT_DATA_BUY_MENU_INDEX = 0x4FC,
 	SHADOWRUN_BUY_MENU_TAG = 0x6275796D,    /* 'buym' */
+	/* its globals' third grenade, the anti-magic grenade (its unit's 0x2E4) */
+	SHADOWRUN_ANTIMAGIC_GRENADE_TYPE = 2,
 	SHADOWRUN_BUY_MENU_CAST_FAILED_SOUND_INDEX = 0x6FC,
 	/* the selected magic slots (its unit's 0x534): an ability's index + 1 */
 	SHADOWRUN_MAGIC_TELEPORT = 1,
@@ -167,7 +170,6 @@ struct shadowrun_unit_abilities
 	long tech[NUMBER_OF_SHADOWRUN_TECH];          /* 0x4D8 */
 	long selected_slot;                /* 0x534 */
 	boolean cast_requested;
-	char antimagic_grenades;           /* 0x2E4 */
 	real essence;                      /* 0xA74 */
 	long essence_ticks;                /* 0xA78 */
 	long cooldown;                     /* 0x43C */
@@ -1776,6 +1778,29 @@ static void shadowrun_test_spell(
 	abilities->cast_requested = TRUE;
 }
 
+/* a test's switch (HALO_SHADOWRUN_TEST_ANTIMAGIC=1, logged): the first
+player's unit gets two anti-magic grenades, once, with them in hand */
+static void shadowrun_test_antimagic(
+	long unit_index,
+	struct unit_datum *unit)
+{
+	static long given_unit_index = NONE;
+	char const *value = getenv("HALO_SHADOWRUN_TEST_ANTIMAGIC");
+
+	if (!value || atol(value) == 0 || DATUM_INDEX_TO_ABSOLUTE_INDEX(unit->unit.player_index) != 0 ||
+		given_unit_index == unit_index)
+	{
+		return;
+	}
+	given_unit_index = unit_index;
+	shadowrun_abilities_add_antimagic_grenade(unit->unit.player_index);
+	shadowrun_abilities_add_antimagic_grenade(unit->unit.player_index);
+	unit->unit.current_grenade_index = SHADOWRUN_ANTIMAGIC_GRENADE_TYPE;
+	unit->unit.desired_grenade_index = SHADOWRUN_ANTIMAGIC_GRENADE_TYPE;
+	shadowrun_mode_log("test: the first player has %ld anti-magic grenades in hand (HALO_SHADOWRUN_TEST_ANTIMAGIC)",
+		shadowrun_abilities_antimagic_grenades(unit->unit.player_index));
+}
+
 /* ---------- public code */
 
 void shadowrun_abilities_unit_update(
@@ -1796,6 +1821,7 @@ void shadowrun_abilities_unit_update(
 		return;
 	shadowrun_essence_update(unit, abilities);
 	shadowrun_test_spell(unit_index, unit, abilities);
+	shadowrun_test_antimagic(unit_index, unit);
 	teleport = shadowrun_teleport_definition(unit);
 	/* (the cast: its 0x169A87, the button with a magic selected) */
 	if (abilities->cast_requested && teleport &&
@@ -1874,6 +1900,27 @@ long shadowrun_abilities_item_essence(
 	return 0;
 }
 
+long shadowrun_abilities_spirit_animal_melee(
+	long unit_index)
+{
+	struct unit_datum *unit;
+	struct shadowrun_unit_abilities *abilities;
+	byte const *magic3;
+
+	if (!shadowrun_mode_active() || unit_index == NONE)
+		return NONE;
+	unit = unit_get(unit_index);
+	if (unit->unit.player_index == NONE || unit->object.type != _object_type_biped ||
+		TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+	{
+		return NONE;
+	}
+	abilities = shadowrun_unit_abilities_get(unit_index, unit->unit.player_index);
+	if (!abilities || !abilities->spirit_animal || !(magic3 = shadowrun_magic_tag(unit, 3)))
+		return NONE;
+	return shadowrun_magic_reference(magic3, SPIRIT_DAMAGE);
+}
+
 long shadowrun_abilities_creature_caster(
 	long object_index)
 {
@@ -1940,7 +1987,7 @@ long shadowrun_abilities_next(
 		if (unit_get_grenade_count(player->unit_index, grenade) > 0)
 			return 0;
 	}
-	if (abilities->antimagic_grenades > 0)
+	if (mcc_grenades_get(player->unit_index, SHADOWRUN_ANTIMAGIC_GRENADE_TYPE) > 0)
 		return 0;
 	for (slot = 0; slot <= abilities->selected_slot && slot < NUMBER_OF_SHADOWRUN_ABILITIES; slot++)
 	{
@@ -2002,18 +2049,24 @@ void shadowrun_abilities_give_tech(
 long shadowrun_abilities_antimagic_grenades(
 	long player_index)
 {
-	struct shadowrun_unit_abilities *abilities = shadowrun_player_abilities(player_index);
+	struct player_datum *player = shadowrun_mode_active() && player_index != NONE ? player_try_and_get(player_index) : NULL;
 
-	return abilities ? abilities->antimagic_grenades : 0;
+	return player && player->unit_index != NONE ? mcc_grenades_get(player->unit_index, SHADOWRUN_ANTIMAGIC_GRENADE_TYPE) : 0;
 }
 
+/* (its third grenade type, thrown and picked up as Halo's two through the
+port's extra grenade types, mcc_grenades.c) */
 void shadowrun_abilities_add_antimagic_grenade(
 	long player_index)
 {
-	struct shadowrun_unit_abilities *abilities = shadowrun_player_abilities(player_index);
+	struct player_datum *player = shadowrun_mode_active() && player_index != NONE ? player_try_and_get(player_index) : NULL;
+	short count;
 
-	if (abilities && abilities->antimagic_grenades < 2)
-		abilities->antimagic_grenades++;
+	if (!player || player->unit_index == NONE)
+		return;
+	count = mcc_grenades_get(player->unit_index, SHADOWRUN_ANTIMAGIC_GRENADE_TYPE);
+	if (count < 2)
+		mcc_grenades_set(player->unit_index, SHADOWRUN_ANTIMAGIC_GRENADE_TYPE, (short)(count + 1));
 }
 
 void shadowrun_abilities_request_cast(

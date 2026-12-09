@@ -901,6 +901,13 @@ void shadowrun_buy_menu_player_input(
 		SET_FLAG(*unit_control_flags, _unit_control_weapon_secondary_trigger_bit, FALSE);
 		SET_FLAG(*unit_control_flags, _unit_control_throw_grenade_bit, FALSE);
 	}
+	/* (a test's switch, HALO_SHADOWRUN_TEST_ANTIMAGIC: the first local
+	player throws every three seconds once the menu is shut) */
+	if (local_player_index == 0 && !menu->open && getenv("HALO_SHADOWRUN_TEST_ANTIMAGIC") &&
+		game_time_get() % (3 * TICKS_PER_SECOND) < 5)
+	{
+		SET_FLAG(*unit_control_flags, _unit_control_throw_grenade_bit, TRUE);
+	}
 	/* (the grenade button casts with a magic selected) */
 	if (TEST_FLAG(*unit_control_flags, _unit_control_throw_grenade_bit) && shadowrun_abilities_selected(player_index) != 0)
 	{
