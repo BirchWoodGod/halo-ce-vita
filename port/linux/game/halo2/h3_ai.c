@@ -40,6 +40,39 @@ short ai_scripting_living_count(long ai_reference);
 void ai_scripting_place(long ai_reference);
 void ai_scripting_magically_see_unit(long ai_reference, long unit_index);
 void unit_scripting_set_maximum_vitality(long unit_index, real body_vitality, real shield_vitality);
+boolean h3_campaign_encounter_commanded(short encounter);
+unsigned long long vita_host_time_us(void);
+
+/* (h3-camp3, Fable AC3/AC5) HALO_H3_AI_TIMING=1: every 900 ticks, the wall time per game tick, the span from the first to the
+last actor's update in a tick (actors.c calls h3_ai_actor_orders in each actor's update: the actors' updates, firing-position
+searches included, lie between) and h3_ai_update's own time */
+static struct
+{
+	int on;
+	long tick, ticks, actors;
+	unsigned long long first, last, previous, span_us, tick_us, own_us;
+} h3t = { .on = -1 };
+
+H2_ALIGN static void h3t_actor_mark(void)
+{
+	unsigned long long now;
+	long tick;
+
+	if (h3t.on < 0)
+		h3t.on = getenv("HALO_H3_AI_TIMING") && atoi(getenv("HALO_H3_AI_TIMING"));
+	if (!h3t.on)
+		return;
+	now = vita_host_time_us();
+	tick = (long)game_time_get();
+	if (tick != h3t.tick || !h3t.first)
+	{
+		h3t.tick = tick;
+		h3t.first = now;
+	}
+	h3t.last = now;
+	h3t.actors++;
+}
+boolean h3_campaign_point_killed(real_point3d const *point);
 
 enum
 {
@@ -175,6 +208,22 @@ H2_ALIGN static float h3a_random(void)
 	return (float)((h3b.seed >> 8) & 0xFFFF) / 65536.0f;
 }
 
+/* (h3-camp3, Fable AC6) a roll derived from the game's state - the tick, the actor and the roll's kind - not from a running
+seed: a revert that replays a tick rolls as the first time did, and a run from a checkpoint rolls as a fresh one
+(HALO_H3_BERSERK_SEEDED=1: the running seed, as before) */
+H2_ALIGN static float h3a_roll(long tick, long actor_index, int kind)
+{
+	unsigned long h;
+
+	if (getenv("HALO_H3_BERSERK_SEEDED") && atoi(getenv("HALO_H3_BERSERK_SEEDED")))
+		return h3a_random();
+	h = (unsigned long)tick * 2654435761UL ^ (unsigned long)actor_index * 2246822519UL ^ (unsigned long)(kind + 1) * 3266489917UL;
+	h ^= h >> 15;
+	h *= 2246822519UL;
+	h ^= h >> 13;
+	return (float)((h >> 8) & 0xFFFF) / 65536.0f;
+}
+
 /* the living actor's unit (NULL none or dead) */
 H2_ALIGN static struct object_datum *h3a_living_unit(struct actor_datum const *actor)
 {
@@ -199,11 +248,24 @@ H2_ALIGN static void h3a_berserk_update(void)
 	struct actor_datum *actor;
 	long tick = (long)game_time_get();
 	short difficulty = game_difficulty_level_get();
+	static long last_tick = -1;
+	static void const *scenario_seen;
+	long player = local_player_get_player_index(0);
+	long player_unit = player != NONE ? player_get(player)->unit_index : NONE;
+	struct object_datum *player_object = player_unit != NONE ? object_try_and_get(player_unit) : NULL;
 
 	if (h3b.wanted < 0)
 		h3b.wanted = !(getenv("HALO_H3_BERSERK") && !atoi(getenv("HALO_H3_BERSERK")));
 	if (!h3b.wanted || !h3b.count || !h3_level_direct_loaded())
 		return;
+	/* (h3-camp3, Fable AC6: the per-actor roll state let go when the game goes back - a revert - or another level comes: the
+	restored actors roll as from a fresh start, the rolls themselves derived from the tick: h3a_roll) */
+	if (tick < last_tick || scenario_seen != (void const *)global_scenario_get())
+	{
+		memset(h3b.actors, 0, sizeof(h3b.actors));
+		scenario_seen = global_scenario_get();
+	}
+	last_tick = tick;
 	if (difficulty < 0)
 		difficulty = 0;
 	if (difficulty > 3)
@@ -225,6 +287,13 @@ H2_ALIGN static void h3a_berserk_update(void)
 
 		if (absolute < 0 || absolute >= MAXIMUM_ACTORS || !b || !(unit = h3a_living_unit(actor)))
 			continue;
+		/* (h3-camp3, Fable AC6: only the player's enemies - Halo 3's Brutes and Grunts; its marines and Elites have no
+		berserk in their graphs here (STAND-IN: the graphs' modes are not read, the team decides). HALO_H3_BERSERK_ALLIES=1: as before) */
+		if (player_object && !game_team_is_enemy(unit->object.owner_team_index, player_object->object.owner_team_index) &&
+			!(getenv("HALO_H3_BERSERK_ALLIES") && atoi(getenv("HALO_H3_BERSERK_ALLIES"))))
+		{
+			continue;
+		}
 		if (h3b.actors[absolute].actor_index != iterator.datum_index)
 		{
 			memset(&h3b.actors[absolute], 0, sizeof(h3b.actors[absolute]));
@@ -341,7 +410,7 @@ H2_ALIGN static void h3a_berserk_update(void)
 		berserk made certain) */
 		if (getenv("HALO_H3_BERSERK_CHANCE"))
 			chance = (float)atof(getenv("HALO_H3_BERSERK_CHANCE"));
-		if (h3a_random() >= chance)
+		if (h3a_roll(tick, iterator.datum_index, charge ? 0 : roll_leader ? 1 : kamikaze ? 2 : 3) >= chance)
 		{
 			if (h3b_log())
 				platform_log("h3 berserk: tick %ld: actor %08lx (%s): %s, target at %.1f wu, not this time (chance %.2f)", tick,
@@ -729,6 +798,14 @@ enum
 #define H3A_FOLLOW_RUN 10.0f
 #define H3A_FOLLOW_RING 2.6f
 #define H3A_FOLLOW_LOST 45.0f
+/* (h3-camp3, Fable AC3) an ally joins the player - follows him, is put beside him when lost - once it has been this near him
+since it was placed: a squad placed ahead or told to wait (010's dock marines and prisoners, 020's posted marines, Johnson's
+squad 23-27 wu back in the disc's jungle walk, xenia x010-e) stays where its scripts put it until he comes. STAND-IN for
+Halo 3's objectives releasing a squad to follow (not run here). HALO_H3_ALLY_JOIN=0: every ally follows, as before */
+#define H3A_JOIN 20.0f
+/* (h3-camp3, AC3) encounters kept awake only within this of the player (let sleep again past H3A_AWAKE_FAR) */
+#define H3A_AWAKE_NEAR 40.0f
+#define H3A_AWAKE_FAR 50.0f
 
 static struct
 {
@@ -738,7 +815,15 @@ static struct
 	long best_time[H3A_ALLIES_MAXIMUM];     /* (when it came that near) */
 	float ground_z[H3A_ALLIES_MAXIMUM];     /* (h3-ai: where it last stood) */
 	long ground_tick[H3A_ALLIES_MAXIMUM];
+	long actor_index[H3A_ALLIES_MAXIMUM];   /* (h3-camp3: whose the slot is) */
+	boolean joined[H3A_ALLIES_MAXIMUM];     /* (h3-camp3: it came within H3A_JOIN of the player) */
 	long follows, arrivals, teleports, boardings;
+	long waiting, commanded;                /* (h3-camp3: follow ticks refused - not joined, under a command script) */
+	unsigned char forced[1024];             /* (h3-camp3: encounters this file forced active) */
+	unsigned char forced_actor[H3A_ALLIES_MAXIMUM];
+	long woken, let_sleep, awake_now;
+	long last_tick;
+	void const *scenario;
 } h3a_allies;
 
 H2_ALIGN static boolean h3a_allies_on(void)
@@ -769,6 +854,7 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 	long surface;
 	struct object_datum *unit, *player_object;
 
+	h3t_actor_mark();
 	if (!h3a_allies_on())
 		return;
 	actor = actor_get(actor_index);
@@ -777,6 +863,21 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 		return;
 	player = local_player_get_player_index(0);
 	player_unit = player != NONE ? player_get(player)->unit_index : NONE;
+	/* (h3-camp3: a new actor in the slot, or the game gone back - a revert -: its follow clocks begin again) */
+	if (h3a_allies.actor_index[absolute] != actor_index)
+	{
+		h3a_allies.actor_index[absolute] = actor_index;
+		h3a_allies.joined[absolute] = FALSE;
+		h3a_allies.following[absolute] = FALSE;
+		h3a_allies.since[absolute] = game_time_get();
+		h3a_allies.ground_tick[absolute] = 0;
+	}
+	else if (h3a_allies.since[absolute] > game_time_get() || h3a_allies.best_time[absolute] > game_time_get())
+	{
+		h3a_allies.following[absolute] = FALSE;
+		h3a_allies.since[absolute] = h3a_allies.best_time[absolute] = game_time_get();
+		h3a_allies.ground_tick[absolute] = 0;
+	}
 	if (player_unit == NONE || actor->meta.swarm || actor->meta.unit_index == NONE || actor->meta.unit_index == player_unit ||
 		!(unit = object_try_and_get(actor->meta.unit_index)) || !(player_object = object_try_and_get(player_unit)))
 	{
@@ -799,6 +900,27 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 	dy = origin.y - at.y;
 	distance = sqrtf(dx * dx + dy * dy + (origin.z - at.z) * (origin.z - at.z));
 	fighting = actor->state.action == _actor_action_fight || actor->state.action == _actor_action_charge;
+	/* (h3-camp3, Fable AC3: a squad a command script runs is the script's; one that has not met the player waits where its
+	scripts put it - neither follows nor is put beside him) */
+	if (actor->meta.encounter_index != NONE && h3_campaign_encounter_commanded((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index)))
+	{
+		h3a_allies.following[absolute] = FALSE;
+		h3a_allies.commanded++;
+		return;
+	}
+	if (distance < H3A_JOIN || (getenv("HALO_H3_ALLY_JOIN") && !atoi(getenv("HALO_H3_ALLY_JOIN"))))
+	{
+		if (!h3a_allies.joined[absolute] && h3a_ally_log())
+			platform_log("h3 allies: actor %lx (%s) %.1f from the player: joins him", (unsigned long)actor_index, tag_get_name(unit->definition_index), distance);
+		h3a_allies.joined[absolute] = TRUE;
+	}
+	if (!h3a_allies.joined[absolute])
+	{
+		h3a_allies.following[absolute] = FALSE;
+		h3a_allies.waiting++;
+		return;
+	}
+	/* (HALO_H3_ALLY_TELEPORT=0: never put beside the player - the matched fight's setting) */
 	/* (left far behind - another BSP's ground, a fall -: beside the player,
 	behind him) */
 	facing = atan2f(player_object->object.forward.j, player_object->object.forward.i);
@@ -820,7 +942,8 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 		h3a_allies.ground_z[absolute] = origin.z;
 		h3a_allies.ground_tick[absolute] = game_time_get() + 1;
 	}
-	if ((distance > H3A_FOLLOW_LOST || (h3a_allies.following[absolute] && game_time_get() - h3a_allies.best_time[absolute] > 240) ||
+	if (!(getenv("HALO_H3_ALLY_TELEPORT") && !atoi(getenv("HALO_H3_ALLY_TELEPORT"))) &&
+		(distance > H3A_FOLLOW_LOST || (h3a_allies.following[absolute] && game_time_get() - h3a_allies.best_time[absolute] > 240) ||
 		(actor->input.in_midair && origin.z < h3a_allies.ground_z[absolute] - 3.0f)) &&
 		(game_time_get() - h3a_allies.since[absolute] > 150 || origin.z < h3a_allies.ground_z[absolute] - 3.0f))
 	{
@@ -836,9 +959,9 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 			h3a_allies.since[absolute] = game_time_get();
 			h3a_allies.following[absolute] = FALSE;
 			actor_move_halt(actor_index);
-			if (h3a_ally_log())
-				platform_log("h3 allies: actor %lx %.1f behind the player: put beside him at %.1f %.1f %.1f", (unsigned long)actor_index,
-					distance, put.x, put.y, put.z);
+			/* (h3-camp3, AC3: every one logged - the number to bring to 0) */
+			platform_log("h3 allies: actor %lx (%s) %.1f behind the player: put beside him at %.1f %.1f %.1f (%ld so far)", (unsigned long)actor_index,
+				tag_get_name(unit->definition_index), distance, put.x, put.y, put.z, h3a_allies.teleports);
 			return;
 		}
 	}
@@ -898,9 +1021,41 @@ static struct
 	long pushing_until[MAXIMUM_ACTORS];
 	real_vector3d push[MAXIMUM_ACTORS];
 	real start_z[MAXIMUM_ACTORS];
-	long drops;
+	long provoked[MAXIMUM_ACTORS];          /* (h3-camp3: the tick it was shot or lost a squadmate, NONE not yet) */
+	short count_seen[1024];                 /* (h3-camp3: its encounter's most living actors seen) */
+	long drops, refused;
+	long last_tick;
+	void const *scenario;
+	short bsp;
 	short wanted, log;
 } h3l = { .wanted = -1, .log = -1 };
+
+/* (h3-camp3, Fable AC4) whether the ledge drop may push this actor: an enemy of the player's, on foot, not a sniper (its variant
+or weapon named so), not under a command script */
+H2_ALIGN static boolean h3l_may_push(struct actor_datum const *actor, struct object_datum const *unit)
+{
+	long player = local_player_get_player_index(0);
+	long player_unit = player != NONE ? player_get(player)->unit_index : NONE;
+	struct object_datum *player_object = player_unit != NONE ? object_try_and_get(player_unit) : NULL;
+	struct unit_datum const *u = (struct unit_datum const *)unit;
+	long weapon;
+	char const *name;
+
+	if (!player_object || !game_team_is_enemy(unit->object.owner_team_index, player_object->object.owner_team_index))
+		return FALSE;
+	name = actor->meta.variant_definition_index != NONE ? tag_get_name(actor->meta.variant_definition_index) : NULL;
+	if (name && strstr(name, "sniper"))
+		return FALSE;
+	weapon = u->unit.current_weapon_index >= 0 ? u->unit.weapon_object_indices[u->unit.current_weapon_index] : NONE;
+	if (weapon != NONE && object_try_and_get(weapon) && (name = tag_get_name(object_get(weapon)->definition_index)) != NULL &&
+		(strstr(name, "sniper") || strstr(name, "beam_rifle") || strstr(name, "turret")))
+	{
+		return FALSE;
+	}
+	if (actor->meta.encounter_index != NONE && h3_campaign_encounter_commanded((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index)))
+		return FALSE;
+	return TRUE;
+}
 
 H2_ALIGN static void h3a_ledge_update(void)
 {
@@ -913,8 +1068,26 @@ H2_ALIGN static void h3a_ledge_update(void)
 		h3l.wanted = !(getenv("HALO_H3_LEDGE_DROP") && !atoi(getenv("HALO_H3_LEDGE_DROP")));
 		h3l.log = getenv("HALO_H3_LEDGE_LOG") && atoi(getenv("HALO_H3_LEDGE_LOG"));
 	}
-	if (!h3l.wanted || !h3_level_direct_loaded())
+	if (!h3l.wanted || !h3_level_direct_loaded() || game_engine_running())
 		return;
+	/* (h3-camp3, Fable AC4: every push state let go when the game goes back - a revert - or the level or structure BSP changes:
+	a stale pushing_until kept pushing that actor slot until the old tick came round) */
+	if (tick < h3l.last_tick || h3l.scenario != (void const *)global_scenario_get() || h3l.bsp != global_structure_bsp_index)
+	{
+		long k;
+
+		for (k = 0; k < MAXIMUM_ACTORS; k++)
+		{
+			h3l.actor_index[k] = NONE;
+			h3l.pushing_until[k] = NONE;
+			h3l.was_tick[k] = NONE;
+			h3l.provoked[k] = NONE;
+		}
+		memset(h3l.count_seen, 0, sizeof(h3l.count_seen));
+		h3l.scenario = global_scenario_get();
+		h3l.bsp = global_structure_bsp_index;
+	}
+	h3l.last_tick = tick;
 	data_iterator_new(&iterator, actor_data);
 	while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
 	{
@@ -937,6 +1110,26 @@ H2_ALIGN static void h3a_ledge_update(void)
 			h3l.actor_index[absolute] = iterator.datum_index;
 			h3l.was_tick[absolute] = NONE;
 			h3l.pushing_until[absolute] = NONE;
+			h3l.provoked[absolute] = NONE;
+		}
+		/* (h3-camp3, Fable AC2: provoked - shot (its shield or body under full) or a squadmate gone. The disc's Brute captain on
+		its rock (xenia, the actors table's raw combat value h3_284 and behaviour h3_98/9a) stayed idle (2, 4/-1) on the rock for 82 s
+		while the player shot its Grunts (x010-c ticks 17874..20323), engaged (3, 13/21) at 20341 just after its second Grunt
+		died (20321), left the rock at 20416 and landed at 20508; in x010-e it engaged when first hit (shield 0.94 at 6058),
+		its shield went to 0 at 6321, two Grunts died (6217, 6334), it left the rock at 6403 and landed at 6485. Both: 2.5-3 s
+		after the last provocation. HALO_H3_LEDGE_PROVOKED=0: unseen alone, as round 1) */
+		{
+			long e = actor->meta.encounter_index != NONE ? DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) : NONE;
+			short living = 0;
+
+			if (e >= 0 && e < 1024 && encounter_data && (living = encounter_get(e)->current_count) > h3l.count_seen[e])
+				h3l.count_seen[e] = living;
+			if (h3l.provoked[absolute] == NONE &&
+				((unit->object.maximum_shield_vitality > 0.0f && unit->object.shield_vitality < 0.999f) || unit->object.body_vitality < 0.999f ||
+				(e >= 0 && e < 1024 && living < h3l.count_seen[e])))
+			{
+				h3l.provoked[absolute] = tick;
+			}
 		}
 		object_get_origin(actor->meta.unit_index, &here);
 		/* (being pushed: on until a second has gone or it has dropped) */
@@ -973,7 +1166,13 @@ H2_ALIGN static void h3a_ledge_update(void)
 		h3l.was_tick[absolute] = tick;
 		if (actor->target.target_prop_index == NONE || actor->state.combat_status < 2 || actor->input.in_midair ||
 			actor->state.action == _actor_action_flee || actor->state.action == _actor_action_vehicle ||
-			(actor->target.target_last_visible_time != NONE && tick - actor->target.target_last_visible_time < 90))
+			(actor->target.target_last_visible_time != NONE && tick - actor->target.target_last_visible_time < 90) ||
+			!h3l_may_push(actor, unit))
+		{
+			continue;
+		}
+		if (!(getenv("HALO_H3_LEDGE_PROVOKED") && !atoi(getenv("HALO_H3_LEDGE_PROVOKED"))) &&
+			(h3l.provoked[absolute] == NONE || tick - h3l.provoked[absolute] < 75))
 		{
 			continue;
 		}
@@ -1021,18 +1220,67 @@ H2_ALIGN static void h3a_ledge_update(void)
 				continue;
 			if (drop > 3.5f)
 				break;
+			/* (h3-camp3, Fable AC4: the whole push - 3.6 units -, not only to the landing: nothing in the way (structure or
+			objects), and every place on it with ground under it within 3.5 units of its feet, inside a cluster and outside
+			the campaign's kill volumes) */
+			{
+				real_vector3d whole;
+				real k;
+				boolean clear = TRUE;
+				struct location location;
+
+				whole.i = direction.i * 3.6f;
+				whole.j = direction.j * 3.6f;
+				whole.k = 0.0f;
+				if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+					FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit) |
+					FLAG(_collision_test_objects_vehicles_bit), &top, &whole, actor->meta.unit_index, &collision) &&
+					collision.t * 3.6f < ahead + 0.5f)
+				{
+					clear = FALSE;
+				}
+				for (k = ahead; clear && k <= 3.61f; k += 0.6f)
+				{
+					real_point3d at = top, ground;
+
+					at.x += direction.i * k;
+					at.y += direction.j * k;
+					down.i = down.j = 0.0f;
+					down.k = -4.5f;
+					if (!collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &at, &down, NONE,
+						&collision) || here.z - collision.point.z > 3.5f)
+					{
+						clear = FALSE;
+						break;
+					}
+					ground = collision.point;
+					ground.z += 0.3f;
+					scenario_location_from_point(&location, &ground);
+					if (location.cluster_index == NONE || h3_campaign_point_killed(&ground))
+						clear = FALSE;
+				}
+				if (!clear)
+				{
+					h3l.refused++;
+					if (h3l.log)
+						platform_log("h3 ledge: tick %ld: actor %08lx at %.2f %.2f %.2f: not pushed (the way past the edge is blocked, has no "
+							"ground, leaves the level or is a kill volume); %ld refused", tick, (unsigned long)iterator.datum_index, here.x, here.y,
+							here.z, h3l.refused);
+					break;
+				}
+			}
 			h3l.push[absolute].i = direction.i * 3.6f / TICKS_PER_SECOND;
 			h3l.push[absolute].j = direction.j * 3.6f / TICKS_PER_SECOND;
 			h3l.push[absolute].k = 0.0f;
 			h3l.start_z[absolute] = here.z;
 			h3l.pushing_until[absolute] = tick + TICKS_PER_SECOND;
 			h3l.drops++;
-			if (h3l.log)
+			/* (h3-camp3, AC4: every drop logged) */
 				platform_log("h3 ledge: tick %ld: actor %08lx (%s) at %.2f %.2f %.2f, its target %.1f across and %.1f under, unseen %.1f s: "
-					"pushed off toward it (the ground %.1f ahead, %.2f down); %ld drops", tick, (unsigned long)iterator.datum_index,
+					"pushed off toward it (the ground %.1f ahead, %.2f down; provoked %.1f s ago); %ld drops", tick, (unsigned long)iterator.datum_index,
 					tag_get_name(unit->definition_index), here.x, here.y, here.z, distance, -dz,
 					actor->target.target_last_visible_time != NONE ? (real)(tick - actor->target.target_last_visible_time) / TICKS_PER_SECOND : -1.0f,
-					ahead, drop, h3l.drops);
+					ahead, drop, h3l.provoked[absolute] != NONE ? (real)(tick - h3l.provoked[absolute]) / TICKS_PER_SECOND : -1.0f, h3l.drops);
 			break;
 		}
 	}
@@ -1054,40 +1302,87 @@ H2_ALIGN static void h3a_allies_awake_update(void)
 	static short wanted = -1;
 	long player = local_player_get_player_index(0), unit;
 	struct object_datum *player_object;
+	struct data_iterator iterator;
+	struct actor_datum *actor;
+	real_point3d at;
+	static float nearest[1024];
 	short i;
 
 	if (wanted < 0)
 		wanted = !(getenv("HALO_H3_ALLY_ACTIVE") && !atoi(getenv("HALO_H3_ALLY_ACTIVE")));
+	/* (h3-camp3: another level - its encounters are not the ones this file forced) */
+	if (h3a_allies.scenario != (void const *)scenario)
+	{
+		h3a_allies.scenario = scenario;
+		memset(h3a_allies.forced, 0, sizeof(h3a_allies.forced));
+		memset(h3a_allies.forced_actor, 0, sizeof(h3a_allies.forced_actor));
+	}
 	if (!wanted || !h3a_allies_on() || (game_time_get() % 15) != 0 || !scenario || !encounter_data || player == NONE ||
 		(unit = player_get(player)->unit_index) == NONE || !(player_object = object_try_and_get(unit)))
 	{
 		return;
 	}
-	for (i = 0; i < scenario->ai_encounters.count; i++)
+	/* (h3-camp3, Fable AC3: only near the player - an ally encounter with a living actor within H3A_AWAKE_NEAR of him is forced
+	active, let sleep again (the flag this file set cleared) once all are past H3A_AWAKE_FAR: allies far ahead or behind, other
+	teams made allies by ai_allegiance level-wide, no longer kept awake for good. HALO_H3_ALLY_AWAKE_RANGE=0: level-wide as before) */
+	object_get_origin(player_object->object.parent_object_index != NONE ? player_object->object.parent_object_index : unit, &at);
+	for (i = 0; i < 1024; i++)
+		nearest[i] = 1e9f;
+	h3a_allies.awake_now = 0;
+	data_iterator_new(&iterator, actor_data);
+	while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		long e = actor->meta.encounter_index != NONE ? DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) : NONE;
+		long a = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index);
+		real_point3d origin;
+		float d;
+
+		if (actor->meta.unit_index == NONE || !object_try_and_get(actor->meta.unit_index) || actor->meta.swarm)
+			continue;
+		object_get_origin(actor->meta.unit_index, &origin);
+		d = sqrtf(distance_squared3d(&origin, &at));
+		if (getenv("HALO_H3_ALLY_AWAKE_RANGE") && !atoi(getenv("HALO_H3_ALLY_AWAKE_RANGE")))
+			d = 0.0f;
+		if (e >= 0 && e < 1024 && d < nearest[e])
+			nearest[e] = d;
+		/* (an ally the structure BSP switch took out of its encounter - this engine's encounterless actors, as the
+		parts' switches leave them - is woken by its own flag: encounters.c's encounterless activation) */
+		if (actor->meta.encounterless && a >= 0 && a < H3A_ALLIES_MAXIMUM &&
+			!game_team_is_enemy(actor->meta.team_index, player_object->object.owner_team_index))
+		{
+			if (d < H3A_AWAKE_NEAR && !actor->meta.force_active)
+			{
+				actor->meta.force_active = TRUE;
+				h3a_allies.forced_actor[a] = 1;
+				h3a_allies.woken++;
+			}
+			else if (d > H3A_AWAKE_FAR && h3a_allies.forced_actor[a] && actor->meta.force_active)
+			{
+				actor->meta.force_active = FALSE;
+				h3a_allies.forced_actor[a] = 0;
+				h3a_allies.let_sleep++;
+			}
+		}
+	}
+	for (i = 0; i < scenario->ai_encounters.count && i < 1024; i++)
 	{
 		struct encounter_datum *encounter = encounter_get(i);
 
-		if (encounter->current_count > 0 && !encounter->force_active &&
-			!game_team_is_enemy(encounter->team_index, player_object->object.owner_team_index))
+		if (game_team_is_enemy(encounter->team_index, player_object->object.owner_team_index))
+			continue;
+		if (encounter->current_count > 0 && !encounter->force_active && nearest[i] < H3A_AWAKE_NEAR)
 		{
 			encounter->force_active = TRUE;
+			h3a_allies.forced[i] = 1;
+			h3a_allies.woken++;
 		}
-	}
-	/* (an ally the structure BSP switch took out of its encounter - this engine's encounterless actors, as the
-	parts' switches leave them - is woken by its own flag: encounters.c's encounterless activation) */
-	{
-		struct data_iterator iterator;
-		struct actor_datum *actor;
-
-		data_iterator_new(&iterator, actor_data);
-		while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+		else if (h3a_allies.forced[i] && encounter->force_active && (encounter->current_count <= 0 || nearest[i] > H3A_AWAKE_FAR))
 		{
-			if (actor->meta.encounterless && !actor->meta.force_active && !actor->meta.swarm &&
-				!game_team_is_enemy(actor->meta.team_index, player_object->object.owner_team_index))
-			{
-				actor->meta.force_active = TRUE;
-			}
+			encounter->force_active = FALSE;
+			h3a_allies.forced[i] = 0;
+			h3a_allies.let_sleep++;
 		}
+		h3a_allies.awake_now += h3a_allies.forced[i];
 	}
 }
 
@@ -1138,7 +1433,39 @@ H2_ALIGN static void h3a_boarding_update(void)
 	}
 }
 
+H2_ALIGN static void h3_ai_update_body(void);
+
 H2_ALIGN void h3_ai_update(void)
+{
+
+	unsigned long long began = 0;
+
+	if (h3t.on < 0)
+		h3t.on = getenv("HALO_H3_AI_TIMING") && atoi(getenv("HALO_H3_AI_TIMING"));
+	if (h3t.on)
+	{
+		began = vita_host_time_us();
+		if (h3t.first && h3t.last >= h3t.first)
+			h3t.span_us += h3t.last - h3t.first;
+		h3t.first = h3t.last = 0;
+		if (h3t.previous)
+			h3t.tick_us += began - h3t.previous;
+		h3t.previous = began;
+		if (++h3t.ticks >= 900)
+		{
+			platform_log("h3 ai: timing over %ld ticks: %.3f ms a tick (wall), actors' updates %.3f ms a tick (%.1f actor updates a tick), "
+				"h3_ai_update %.3f ms", h3t.ticks, h3t.tick_us / 1000.0 / h3t.ticks, h3t.span_us / 1000.0 / h3t.ticks, (double)h3t.actors / h3t.ticks,
+				h3t.own_us / 1000.0 / h3t.ticks);
+			h3t.ticks = h3t.actors = 0;
+			h3t.span_us = h3t.tick_us = h3t.own_us = 0;
+		}
+	}
+	h3_ai_update_body();
+	if (h3t.on)
+		h3t.own_us += vita_host_time_us() - began;
+}
+
+H2_ALIGN static void h3_ai_update_body(void)
 {
 	struct scenario *scenario;
 	struct encounter_definition *encounter;
@@ -1146,13 +1473,39 @@ H2_ALIGN void h3_ai_update(void)
 	struct object_datum *object;
 	static real last_shield = -1.0f, last_body = -1.0f;
 
+	/* (h3-camp3, Fable AC7: the AI switches of the run, once per level) */
+	{
+		static void const *logged;
+		extern char **environ;
+
+		if (h3_level_direct_loaded() && logged != (void const *)global_scenario_get())
+		{
+			char text[700];
+			size_t used = 0;
+			char **e;
+
+			logged = global_scenario_get();
+			text[0] = 0;
+			for (e = environ; e && *e; e++)
+				if ((!strncmp(*e, "HALO_H3_AI", 10) || !strncmp(*e, "HALO_H3_ALLY", 12) || !strncmp(*e, "HALO_H3_LEDGE", 13) ||
+					!strncmp(*e, "HALO_H3_BERSERK", 15)) && used + strlen(*e) + 2 < sizeof(text))
+				{
+					used += (size_t)snprintf(text + used, sizeof(text) - used, "%s%s", used ? " " : "", *e);
+				}
+			platform_log("h3 ai: switches: %s (defaults: allies awake within %.0f wu, join %.0f, ledge drop provoked, berserk enemies only, "
+				"rolls by tick)", text[0] ? text : "none set", H3A_AWAKE_NEAR, H3A_JOIN);
+		}
+	}
 	h3a_berserk_update();
 	h3a_ledge_update();
 	h3a_allies_awake_update();
 	h3a_boarding_update();
-	if (h3a_ally_log() && h3a_allies_on() && game_time_get() > 0 && (game_time_get() % 900) == 0)
-		platform_log("h3 allies: %ld follows, %ld arrivals, %ld put beside the player, %ld boardings", h3a_allies.follows, h3a_allies.arrivals,
-			h3a_allies.teleports, h3a_allies.boardings);
+	/* (h3-camp3, Fable AC3: the counts once a minute in every campaign run - teleports per mission are the number to bring to 0) */
+	if (h3a_allies_on() && game_time_get() > 0 && (game_time_get() % 1800) == 0)
+		platform_log("h3 allies: %ld follows, %ld arrivals, %ld put beside the player, %ld boardings; %ld encounters kept awake now "
+			"(%ld woken, %ld let sleep); follow ticks refused: %ld not joined, %ld under a command script; ledge drops %ld (%ld refused)",
+			h3a_allies.follows, h3a_allies.arrivals, h3a_allies.teleports, h3a_allies.boardings, h3a_allies.awake_now, h3a_allies.woken,
+			h3a_allies.let_sleep, h3a_allies.waiting, h3a_allies.commanded, h3l.drops, h3l.refused);
 
 	if (h3r.asked < 0)
 	{
@@ -1281,6 +1634,37 @@ H2_ALIGN void h3_ai_update(void)
 					h3r_encounter_prepare(also);
 					ai_scripting_place((long)i);
 					platform_log("h3 range: tick %ld: %s placed too: %d of them", tick, name, (int)ai_scripting_living_count((long)i));
+					/* (h3-camp3, Fable AC1: HALO_H3_AI_RANGE_ALSO_AT=squad@x,y,z@x,y,z;squad@..: its actors put at those places in
+					turn - where the disc had them when the fight began -, not left at their mission start for the follow to fetch) */
+					if (getenv("HALO_H3_AI_RANGE_ALSO_AT"))
+					{
+						char const *spec = strstr(getenv("HALO_H3_AI_RANGE_ALSO_AT"), name);
+						struct data_iterator actors;
+						struct actor_datum *actor;
+
+						if (spec && spec[strlen(name)] == '@')
+						{
+							spec += strlen(name);
+							data_iterator_new(&actors, actor_data);
+							while (spec && *spec == '@' && (actor = (struct actor_datum *)data_iterator_next(&actors)) != NULL)
+							{
+								real_point3d put;
+
+								if (actor->meta.encounter_index == NONE || DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) != i ||
+									actor->meta.unit_index == NONE || !object_try_and_get(actor->meta.unit_index))
+								{
+									continue;
+								}
+								if (sscanf(spec + 1, "%f,%f,%f", &put.x, &put.y, &put.z) != 3)
+									break;
+								put.z += 0.1f;
+								object_set_position(actor->meta.unit_index, &put, NULL, NULL);
+								platform_log("h3 range: tick %ld: %s's actor %08lx (%s) put at %.2f %.2f %.2f", tick, name, (unsigned long)actors.datum_index,
+									tag_get_name(object_get(actor->meta.unit_index)->definition_index), put.x, put.y, put.z);
+								spec = strpbrk(spec + 1, "@;");
+							}
+						}
+					}
 					break;
 				}
 			}

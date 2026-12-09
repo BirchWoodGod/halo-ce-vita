@@ -8216,6 +8216,39 @@ void h3_kill_volumes_update(void)
 	}
 }
 
+/* (h3-camp3, h3_ai.c) whether this engine's encounter is a squad a running command script commands (cs_run_command_script:
+its follow and teleport left to the script, Fable AC3/AC4) */
+boolean h3_campaign_encounter_commanded(short encounter)
+{
+	long i, squad;
+
+	if (encounter < 0 || !h3s.scripts)
+		return FALSE;
+	for (squad = 0; squad < h3s.squad_count; squad++)
+		if (h3s.squads[squad].encounter == encounter)
+			break;
+	if (squad >= h3s.squad_count)
+		return FALSE;
+	for (i = 0; i < h3s.script_count; i++)
+		if (h3s.scripts[i].running && h3s.scripts[i].cs_squad == (short)squad)
+			return TRUE;
+	return FALSE;
+}
+
+/* (h3-camp3, h3_ai.c) whether a point is inside a campaign kill trigger volume the scripts have not disabled (the ledge
+drop's landing, Fable AC4) */
+boolean h3_campaign_point_killed(real_point3d const *point)
+{
+	long k;
+
+	if (h3k.multiplayer)
+		return FALSE;
+	for (k = 0; k < h3k.count; k++)
+		if (h3k.index[k] >= 0 && h3k.index[k] < H3S_MAXIMUM_VOLUMES && !h3s.kill_volume_off[h3k.index[k]] && kill_volume_holds(&h3k.volumes[k], point))
+			return TRUE;
+	return FALSE;
+}
+
 #else
 
 void h3_campaign_gather(struct h3_cache *cache, unsigned long scenario)
@@ -8276,6 +8309,12 @@ void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario)
 
 void h3_kill_volumes_update(void)
 {
+}
+
+boolean h3_campaign_encounter_commanded(short encounter)
+{
+	(void)encounter;
+	return FALSE;
 }
 
 #endif
