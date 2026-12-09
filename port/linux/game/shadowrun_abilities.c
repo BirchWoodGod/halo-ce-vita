@@ -2109,6 +2109,83 @@ real shadowrun_abilities_gravity_scale(
 	return abilities ? abilities->gravity_scale : 1.0f;
 }
 
+void hud_activate_nav_point_with_object(short nav_index, long player_index, long object_index, float vertical_offset);
+void hud_deactivate_nav_point_with_object(long player_index, long object_index);
+
+/* Enhanced Vision (its 0x151850 at the purchase, 0x9F530 at a spawn,
+0x1683BB at a death; its nav point type 3, a player, 0xC8AB0): a local
+player with it has a nav point 0.4 over every other living player's unit,
+its kind by whether they are on its team (its 0x1518A8: 0 the same, 1 not);
+gone when either dies or the tech goes. Kept by the units' indexes, made
+again as they change (our nav points name objects) */
+enum { MAXIMUM_SHADOWRUN_VISION_TARGETS = 16 };
+static struct
+{
+	long viewer_player_index;
+	long target_units[MAXIMUM_SHADOWRUN_VISION_TARGETS];
+} shadowrun_vision[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
+
+static void shadowrun_vision_update(
+	void)
+{
+	short local_player_index;
+
+	for (local_player_index = 0; local_player_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local_player_index++)
+	{
+		long viewer_index = local_player_get_player_index(local_player_index);
+		struct player_datum *viewer = viewer_index != NONE ? player_try_and_get(viewer_index) : NULL;
+		boolean sees = viewer && viewer->unit_index != NONE &&
+			!TEST_FLAG(object_get(viewer->unit_index)->object.damage_flags, _object_dead_bit) &&
+			shadowrun_abilities_tech_level(viewer_index, SHADOWRUN_TECH_ENHANCED_VISION) > 0;
+		long wanted[MAXIMUM_SHADOWRUN_VISION_TARGETS];
+		long target;
+
+		for (target = 0; target < MAXIMUM_SHADOWRUN_VISION_TARGETS; target++)
+			wanted[target] = NONE;
+		if (sees)
+		{
+			struct data_iterator iterator;
+			struct player_datum *other;
+
+			data_iterator_new(&iterator, player_data);
+			while ((other = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+			{
+				long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index);
+
+				if (iterator.datum_index == viewer_index || other->unit_index == NONE ||
+					!VALID_INDEX(slot, MAXIMUM_SHADOWRUN_VISION_TARGETS) ||
+					TEST_FLAG(object_get(other->unit_index)->object.damage_flags, _object_dead_bit))
+				{
+					continue;
+				}
+				wanted[slot] = other->unit_index;
+				hud_activate_nav_point_with_object(other->team_index != viewer->team_index ? 1 : 0, viewer_index,
+					other->unit_index, 0.4f);
+			}
+		}
+		for (target = 0; target < MAXIMUM_SHADOWRUN_VISION_TARGETS; target++)
+		{
+			long old = shadowrun_vision[local_player_index].target_units[target];
+
+			if (old != NONE && old != wanted[target] && shadowrun_vision[local_player_index].viewer_player_index != NONE &&
+				player_try_and_get(shadowrun_vision[local_player_index].viewer_player_index))
+			{
+				hud_deactivate_nav_point_with_object(shadowrun_vision[local_player_index].viewer_player_index, old);
+			}
+			shadowrun_vision[local_player_index].target_units[target] = wanted[target];
+		}
+		shadowrun_vision[local_player_index].viewer_player_index = viewer_index;
+	}
+}
+
+void shadowrun_abilities_update(
+	void)
+{
+	if (!shadowrun_mode_active())
+		return;
+	shadowrun_vision_update();
+}
+
 void shadowrun_abilities_unit_update(
 	long unit_index)
 {
@@ -2338,6 +2415,14 @@ void shadowrun_abilities_reset(
 		shadowrun_creatures[creature].object_index = NONE;
 	for (creature = 0; creature < MAXIMUM_SHADOWRUN_CLIMBERS; creature++)
 		shadowrun_climbers[creature].object_index = NONE;
+	for (creature = 0; creature < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; creature++)
+	{
+		long target;
+
+		shadowrun_vision[creature].viewer_player_index = NONE;
+		for (target = 0; target < MAXIMUM_SHADOWRUN_VISION_TARGETS; target++)
+			shadowrun_vision[creature].target_units[target] = NONE;
+	}
 	csmemset(shadowrun_units, 0, sizeof(shadowrun_units));
 }
 

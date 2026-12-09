@@ -758,6 +758,8 @@ static void shadowrun_engine_update(
 
 	/* (the host's state to its clients; a client's requests to it) */
 	shadowrun_network_update();
+	/* (Enhanced Vision's nav points, on every machine for its own players) */
+	shadowrun_abilities_update();
 	/* (the host decides the rounds; a client has them from it, and opens
 	and closes its menus as its host's phases go: its 0x97D00 opens them
 	each tick of the buy phase on every machine) */

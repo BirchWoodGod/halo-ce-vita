@@ -76,6 +76,9 @@ real shadowrun_abilities_gravity_scale(long biped_index);
 steep ground (off the wall) */
 boolean shadowrun_abilities_biped_jump(long biped_index, real_plane3d const *ground_plane, real_vector3d *up);
 
+/* once a tick, after the units (Enhanced Vision's nav points) */
+void shadowrun_abilities_update(void);
+
 /* every unit's abilities forgotten (a new map) */
 void shadowrun_abilities_reset(void);
 
