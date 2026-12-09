@@ -1125,7 +1125,7 @@ static void forge_ai_move_update(
 	long biped = NONE;
 
 	forge_ai_move.active = FALSE;
-	if (!forge_globals.game_active || game_connection() != _game_connection_local)
+	if (!forge_globals.game_active || !forge_connection_local())
 	{
 		forge_ai_move.mover_count = 0;
 		forge_ai_move.pilot_count = 0;

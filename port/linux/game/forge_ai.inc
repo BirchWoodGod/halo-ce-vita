@@ -737,5 +737,5 @@ static void forge_ai_log(
 boolean forge_mission_off(
 	void)
 {
-	return forge_globals.campaign && forge_globals.game_active && game_connection() == _game_connection_local;
+	return forge_globals.campaign && forge_globals.game_active && forge_connection_local();
 }

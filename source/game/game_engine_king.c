@@ -496,7 +496,7 @@ static void king_engine_player_update(
 
 				king_globals.score[player->team_index]++;
 				king_globals.score_tick[player->team_index] = game_time_get();
-				score_to_win = game_engine_get_variant()->universal_variant.score_to_win*TICKS_PER_MINUTE;
+				score_to_win = game_engine_get_variant()->universal_variant.score_to_win*TICKS_PER_MINUTE; HALO2(if (__extension__ ({ int h3_net_score_seconds(void); h3_net_score_seconds(); })) score_to_win /= 60;)
 				score = king_globals.score[player->team_index];
 				if (score_to_win - score == HILL_30_SECOND_WARNING)
 				{
@@ -1188,7 +1188,7 @@ static void king_client_score_sounds(
 	long previous_score,
 	long score)
 {
-	long score_to_win = game_engine_get_variant()->universal_variant.score_to_win*TICKS_PER_MINUTE;
+	long score_to_win = game_engine_get_variant()->universal_variant.score_to_win*TICKS_PER_MINUTE; HALO2(if (__extension__ ({ int h3_net_score_seconds(void); h3_net_score_seconds(); })) score_to_win /= 60;)
 
 	if (score <= previous_score || previous_score < 0)
 		return;

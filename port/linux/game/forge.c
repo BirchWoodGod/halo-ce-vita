@@ -249,6 +249,25 @@ long hud_get_font_index(void);
 unsigned long system_milliseconds(void);
 /* ui_widget.c's: a menu, or a screen of code over them, takes the input */
 boolean ui_widgets_take_input(void);
+
+/* port: whether Forge's game is this machine's own: a local game - or, in Halo 3 mode, a split screen game hosted
+here, which no other machine joins (Halo 3's Forge lobby with bots: halo2/h3_net.c) */
+static boolean forge_connection_local(
+	void)
+{
+	if (game_connection() == _game_connection_local)
+		return TRUE;
+#ifdef HALO_HALO2
+	{
+		boolean halo3_mode_active(void);
+		boolean network_game_is_splitscreen_local(void);
+
+		if (halo3_mode_active() && game_connection() == _game_connection_network_server && network_game_is_splitscreen_local())
+			return TRUE;
+	}
+#endif
+	return FALSE;
+}
 /* game_engine.c's built-in game types */
 struct game_variant *build_game_variant_slayer(struct game_variant *variant);
 struct game_variant *build_game_variant_team_slayer(struct game_variant *variant);
@@ -3021,7 +3040,7 @@ static boolean forge_begin(
 
 	if (forge_globals.active)
 		return TRUE;
-	if (game_connection() != _game_connection_local || !forge_globals.game_active || forge_globals.playing)
+	if (!forge_connection_local() || !forge_globals.game_active || forge_globals.playing)
 	{
 		platform_log("forge: the monitor is only in a Forge game (forge start <map>)");
 		return FALSE;
@@ -4270,7 +4289,7 @@ static void forge_session_update(
 	if (forge_ai_tags_pending())
 		return;
 	/* (a local game only: never a network game's, hosted or joined) */
-	if (game_connection() != _game_connection_local)
+	if (!forge_connection_local())
 	{
 		forge_globals.game_active = FALSE;
 		forge_globals.game_requested = FALSE;
@@ -4618,6 +4637,35 @@ static void forge_game_ask(
 	main_menu_switch_to_single_player();
 }
 
+#ifdef HALO_HALO2
+/* port: (Halo 3 mode) a Forge game of the map asked for as forge_game_start asks, but its map loaded by the split
+screen game Halo 3's Forge lobby hosts (halo2/h3_net.c: the lobby's bots join it); FALSE with why if the map is not
+Forge's */
+boolean forge_game_request_hosted(
+	short map_index,
+	char *why,
+	int why_size)
+{
+	if (map_index < 0 || map_index >= forge_map_count())
+		return FALSE;
+	if (!forge_map_in_mode(map_index))
+	{
+		snprintf(why, (size_t)why_size, "%s is not a map of this game's mode", forge_maps[map_index].name);
+		return FALSE;
+	}
+	forge_globals.playing = FALSE;
+	forge_globals.variant_pending = FALSE;
+	forge_globals.variant_title[0] = 0;
+	forge_globals.variant_file[0] = 0;
+	csstrncpy(forge_globals.game_map, forge_maps[map_index].path, sizeof(forge_globals.game_map) - 1);
+	forge_globals.game_map[sizeof(forge_globals.game_map) - 1] = 0;
+	forge_globals.game_requested = TRUE;
+	forge_globals.reload_pending = forge_globals.game_active;
+	platform_log("forge: a Forge game of %s asked for (hosted, split screen)", forge_globals.game_map);
+	return TRUE;
+}
+#endif
+
 boolean forge_game_start(
 	short map_index,
 	char const *variant_file,
@@ -4888,7 +4936,7 @@ void forge_map_loaded(
 	/* (the map asked for is the one loaded, by its path; a local game only) */
 	forge_globals.reload_pending = FALSE;
 	forge_globals.game_active = forge_globals.game_requested && scenario_name &&
-		forge_level_same(scenario_name, forge_globals.game_map) && game_connection() == _game_connection_local;
+		forge_level_same(scenario_name, forge_globals.game_map) && forge_connection_local();
 	if (forge_globals.game_requested && !forge_globals.game_active)
 		platform_log("forge: a Forge game of %s was asked for, but %s loaded", forge_globals.game_map,
 			scenario_name ? scenario_name : "nothing");
@@ -5032,7 +5080,7 @@ boolean forge_ai_tags_wanted(
 	short map_index;
 
 	if (!forge_enabled() || !forge_globals.game_requested || !scenario_name ||
-		!forge_level_same(scenario_name, forge_globals.game_map) || game_connection() != _game_connection_local)
+		!forge_level_same(scenario_name, forge_globals.game_map) || !forge_connection_local())
 	{
 		return FALSE;
 	}
@@ -5388,7 +5436,7 @@ void forge_update(
 	{
 		forge_globals.round_requested = FALSE;
 		if (!forge_globals.game_requested && local_player_get_player_index(forge_globals.local_player_index) != NONE &&
-			game_connection() == _game_connection_local)
+			forge_connection_local())
 		{
 			forge_placed_update();
 			forge_homes_update();
@@ -5423,7 +5471,7 @@ void forge_update(
 		}
 	}
 	player_index = local_player_get_player_index(forge_globals.local_player_index);
-	if (player_index == NONE || game_connection() != _game_connection_local)
+	if (player_index == NONE || !forge_connection_local())
 	{
 		/* (no player, or not a local game: the monitor's state is gone; the
 		player's own camera is the director's again) */
