@@ -674,6 +674,7 @@ struct h2v_vehicle
 		char marker[32];        /* (its marker name, 8) */
 		float maximum_relative_velocity;
 		float entry_radius;         /* (0x98) how near a unit is to enter it (Halo 2's 1.25..2; this engine's 1) */
+		float facing_angle;         /* (Halo 3's, radians; 0 none) how far from the unit's facing its entrance may be */
 		unsigned long flags;
 		char camera_marker[32];     /* (0x60, as h2w_name writes it) its camera's marker */
 		float camera_pitch[2];      /* (0x6C, 0x70) its camera's pitch range */
@@ -4136,6 +4137,22 @@ static struct
 
 static short h2v_seat_text_gunner = NONE, h2v_seat_text_passenger = NONE;
 
+/* (port, Halo 3 mode, gameplay round 3) a Halo 3 seat's entry marker facing
+angle - the disc's: "angle from unit facing the marker must be", the
+Warthog driver's 70 degrees, the Mongoose's 50 - kept in the seat's unused
+words 4 (its cosine) and 5 (UNIT_SEAT_FACING_MAGIC) for units.c's
+unit_find_nearby_seat; HALO_H3_SEAT_FACING=0: none written, as before */
+static void h2v_seat_facing_write(struct unit_seat *seat, float facing_angle)
+{
+	float c;
+
+	if (!(facing_angle > 0.05f && facing_angle < 3.1f) || (getenv("HALO_H3_SEAT_FACING") && !atoi(getenv("HALO_H3_SEAT_FACING"))))
+		return;
+	c = cosf(facing_angle);
+	memcpy(&seat->unused[4], &c, sizeof(c));
+	seat->unused[5] = (long)UNIT_SEAT_FACING_MAGIC;
+}
+
 H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struct h2v_vehicle const *v, long track_index, long first)
 {
 	enum { MAXIMUM_BOARDED_SEATS = 8 };
@@ -4241,6 +4258,36 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 		if (n->marker)
 			snprintf(seats[i].marker_name, sizeof(seats[i].marker_name), "%s", n->marker);
 	}
+	/* (port, Halo 3 mode, gameplay round 3) a Halo 3 vehicle that names its
+	seats keeps those alone: the stand-in's others - the Mongoose's Warthog
+	gunner's seat (W-gunner: no gun, a Warthog gunner's sitting), the
+	Elephant's four Scorpion riders' (no animations: nobody sat there) - are
+	not Halo 3's, and a player at the Mongoose's back would have been put in
+	the gunner's. HALO_H3_SEAT_VALUES=0: kept, as before */
+	if (h2v_kinds[v->kind].h3 && h2v_kinds[v->kind].seat_names && !(getenv("HALO_H3_SEAT_VALUES") && !atoi(getenv("HALO_H3_SEAT_VALUES"))))
+	{
+		long kept = 0;
+
+		for (i = 0; i < count; i++)
+		{
+			struct h2v_seat_name const *n;
+			boolean named = FALSE;
+
+			for (n = h2v_kinds[v->kind].seat_names; n->ce && !named; n++)
+				named = !strcmp(n->h2, seats[i].label);
+			for (n = h2v_kinds[v->kind].extra_seats; n && n->ce && !named; n++)
+				named = !strcmp(n->h2, seats[i].label);
+			if (!named)
+			{
+				platform_log("h3 vehicles: %s: the stand-in's seat %s left out (not Halo 3's)", v->name, seats[i].label);
+				continue;
+			}
+			if (kept != i)
+				seats[kept] = seats[i];
+			kept++;
+		}
+		count = kept;
+	}
 	/* (h3pc7) a Halo 3 vehicle's seat whose marker its model has not - the
 	Hornet's pilot at the Ghost stand-in's "driver", its skid riders and the
 	Prowler's at Halo 3's underscored names, which its model's markers have
@@ -4327,7 +4374,28 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 	unit_can_enter_seat: the Scorpion's riders are none of the players') */
 	for (i = 0; i < count; i++)
 	{
-		for (k = 0; k < v->seat_count && strcmp(v->seats[k].label, seats[i].label); k++)
+		char const *label = seats[i].label;
+
+		/* (port, Halo 3 mode, gameplay round 3: a Halo 3 Warthog's and
+		Ghost's seats keep the stand-in's labels - W-driver... - and found
+		none of Halo 3's: their entry radius stayed this engine's 1.0, the
+		disc's 1.25 - work/h3-game3/tools/seats.py; HALO_H3_SEAT_VALUES=0:
+		as before) */
+		if (h2v_kinds[v->kind].h3 && !(getenv("HALO_H3_SEAT_VALUES") && !atoi(getenv("HALO_H3_SEAT_VALUES"))))
+		{
+			static char const *const stock[][2] =
+			{
+				{ "W-driver", "warthog_d" }, { "W-passenger", "warthog_p" }, { "W-gunner", "warthog_g" }, { "G-driver", "ghost_d" },
+			};
+			long l;
+
+			for (l = 0; l < (long)(sizeof(stock) / sizeof(stock[0])); l++)
+			{
+				if (!strcmp(label, stock[l][0]))
+					label = stock[l][1];
+			}
+		}
+		for (k = 0; k < v->seat_count && strcmp(v->seats[k].label, label); k++)
 			;
 		if (k < v->seat_count && !seats[i].unused[2])
 		{
@@ -4335,6 +4403,22 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 			seats[i].unused[2] = (long)UNIT_SEAT_H2_FLAGS_MAGIC;
 			/* (and its entry radius: units.c's unit_find_nearby_seat) */
 			memcpy(&seats[i].unused[3], &v->seats[k].entry_radius, sizeof(float));
+			h2v_seat_facing_write(&seats[i], v->seats[k].facing_angle);
+		}
+		/* (round 3: a Halo 3 gunner's seat is its turret's - a child's -: the
+		chaingun's 1.4) */
+		else if (k >= v->seat_count && h2v_kinds[v->kind].h3 && !seats[i].unused[2] &&
+			!(getenv("HALO_H3_SEAT_VALUES") && !atoi(getenv("HALO_H3_SEAT_VALUES"))))
+		{
+			for (k = 0; k < v->child_seat_count && strcmp(v->child_seats[k].label, label); k++)
+				;
+			if (k < v->child_seat_count)
+			{
+				seats[i].unused[1] = (long)v->child_seats[k].flags;
+				seats[i].unused[2] = (long)UNIT_SEAT_H2_FLAGS_MAGIC;
+				memcpy(&seats[i].unused[3], &v->child_seats[k].entry_radius, sizeof(float));
+				h2v_seat_facing_write(&seats[i], v->child_seats[k].facing_angle);
+			}
 		}
 	}
 	for (k = 0; k < (long)(sizeof(h2v_boarding_seats) / sizeof(h2v_boarding_seats[0])) && boarded < MAXIMUM_BOARDED_SEATS && h2_caps_boarding(); k++)

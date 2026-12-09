@@ -117,6 +117,10 @@ struct unit_seat
 its unused[0] this and the seat it boards (its index, the low byte);
 units.c's unit_seat_boarding_target */
 #define UNIT_SEAT_BOARDING_MAGIC 0x42524400UL
+/* port: (a made Halo 3 level's vehicles, gameplay round 3) the seat's entry
+facing angle's cosine in unused[4], this in unused[5]: units.c's
+unit_find_nearby_seat, h2_vehicles.c's h2v_seat_facing_write */
+#define UNIT_SEAT_FACING_MAGIC 0x46414345UL
 /* port: (a made Halo 2 level's tank) a boarding seat on its hull, whose
 boarder beats on the hatch or drops a grenade in rather than throwing the
 rider out (the Wraith's, the Scorpion's): its unused[0] this and the seat

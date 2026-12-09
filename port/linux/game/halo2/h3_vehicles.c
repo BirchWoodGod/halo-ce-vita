@@ -251,6 +251,8 @@ H2_ALIGN static boolean h3v_seat_read(struct h3_cache *cache, unsigned long at, 
 	snprintf(seat->marker, sizeof(seat->marker), "%s", text ? text : "");
 	seat->flags = h3_cache_read32(cache, at + H3V_SEAT_FLAGS);
 	seat->entry_radius = h3_cache_readf(cache, at + H3V_SEAT_ENTRY_RADIUS);
+	/* (round 3: the entry marker's facing angle, after its cone angle) */
+	seat->facing_angle = h3_cache_readf(cache, at + H3V_SEAT_ENTRY_RADIUS + 8);
 	h3w_name(cache, h3_cache_read32(cache, at + H3V_SEAT_CAMERA_MARKER), seat->camera_marker, sizeof(seat->camera_marker));
 	text = h3_cache_string(cache, h3_cache_read32(cache, at + H3V_SEAT_CAMERA_MARKER));
 	if (!text || !text[0])
