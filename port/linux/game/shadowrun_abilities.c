@@ -72,8 +72,12 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "shadowrun_buy_menu.h"
 #include "shadowrun_network.h"
 #include "mcc_grenades.h"
+#include "items/weapons.h"
 
 #include <stddef.h>
+
+/* its steep ground (0.707 at 0x241F44, -0.707 at 0x24DDDC) */
+#define SHADOWRUN_STEEP_GROUND_K 0.707f
 
 #include <math.h>
 #include <stdlib.h>
@@ -141,6 +145,10 @@ enum
 	SHADOWRUN_LEVEL_ESSENCE_DELAY = 0x408,       /* real, seconds */
 	/* the m1ed's level block's element (0x200 bytes): the cast's cost */
 	SHADOWRUN_MAGIC_LEVEL_SIZE = 0x200,
+	/* its tech numbers (its unit's 0x4D8 index): Gecko, and its t2ed's
+	byte that lets it climb with the artifact (0x94) */
+	SHADOWRUN_TECH_GECKO = 4,
+	SHADOWRUN_GECKO_WITH_ARTIFACT = 0x94,
 	SHADOWRUN_MAGIC_LEVEL_ESSENCE = 0x100,       /* long */
 };
 
@@ -234,14 +242,23 @@ static real const shadowrun_teleport_points[NUMBER_OF_SHADOWRUN_TELEPORT_POINTS]
 
 static struct shadowrun_unit_abilities shadowrun_units[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 
-/* bipeds a Gust stunned (its biped's 0xAE8: ticks its climbing is off,
-counted down in its biped physics 0x152A70) */
-enum { MAXIMUM_SHADOWRUN_STUNS = 64 };
-static struct
+/* the bipeds' climbing (its biped's 0xADC, 0xAE4, 0xAE8 and 0xAEC, past
+Halo's biped fields): a stun's ticks its climbing is off (0xAE8, a Gust's
+or a jump's from a wall, counted down in its biped physics 0x152A70), the
+ticks it stood on ground of no material (0xAE4), whether Gecko may climb
+(0xAEC: on a steep or no ground last tick) and whether its last ground had
+no material (0xADC, its physics' 0x90 byte; 1 for a new biped, 0x1545B9).
+A slot whose biped is gone is free again */
+enum { MAXIMUM_SHADOWRUN_CLIMBERS = 64 };
+static struct shadowrun_climber
 {
 	long object_index;
-	long ticks;
-} shadowrun_stuns[MAXIMUM_SHADOWRUN_STUNS];
+	long stun_ticks;
+	long standing_ticks;
+	boolean may_climb;
+	boolean no_material;
+	boolean climbing;           /* (logged as it starts and stops) */
+} shadowrun_climbers[MAXIMUM_SHADOWRUN_CLIMBERS];
 
 /* (a cast made this unit's update: its effects played) */
 static boolean shadowrun_cast_made;
@@ -274,6 +291,9 @@ static void shadowrun_creature_name(
 }
 
 /* ---------- private code */
+
+static long shadowrun_tech_held(struct unit_datum *unit, struct shadowrun_unit_abilities *abilities);
+static long shadowrun_tech_essence(struct unit_datum *unit, long tech);
 
 /* the player's unit's abilities, started again for a new unit */
 static struct shadowrun_unit_abilities *shadowrun_unit_abilities_get(
@@ -320,6 +340,35 @@ static struct shadowrun_unit_abilities *shadowrun_player_abilities(
 	return shadowrun_unit_abilities_get(player->unit_index, player_index);
 }
 
+/* a biped's climbing (started as its 0x154540 starts a biped's), NULL
+when every slot is taken */
+static struct shadowrun_climber *shadowrun_climber_get(
+	long biped_index)
+{
+	long climber;
+	long free_climber = NONE;
+
+	for (climber = 0; climber < MAXIMUM_SHADOWRUN_CLIMBERS; climber++)
+	{
+		if (shadowrun_climbers[climber].object_index == biped_index)
+			return &shadowrun_climbers[climber];
+		if (free_climber == NONE && (shadowrun_climbers[climber].object_index == NONE ||
+			!object_try_and_get(shadowrun_climbers[climber].object_index)))
+		{
+			free_climber = climber;
+		}
+	}
+	if (free_climber == NONE)
+		return NULL;
+	shadowrun_climbers[free_climber].object_index = biped_index;
+	shadowrun_climbers[free_climber].stun_ticks = 0;
+	shadowrun_climbers[free_climber].standing_ticks = 0;
+	shadowrun_climbers[free_climber].may_climb = FALSE;
+	shadowrun_climbers[free_climber].no_material = TRUE;
+	shadowrun_climbers[free_climber].climbing = FALSE;
+	return &shadowrun_climbers[free_climber];
+}
+
 /* a tag block's element, NULL past its count */
 static byte const *shadowrun_block_element(
 	struct tag_block const *block,
@@ -353,7 +402,7 @@ static byte const *shadowrun_unit_level(
 
 /* essence back (its 0x168B60): once the delay has passed since the last
 spend, the level's rate a second, up to its most less what its elementals
-hold (0xA7C; tech's 0xA6C: not yet); the delay counted before that */
+and its tech hold (0xA7C, 0xA6C); the delay counted before that */
 static void shadowrun_essence_update(
 	struct unit_datum *unit,
 	struct shadowrun_unit_abilities *abilities)
@@ -363,7 +412,7 @@ static void shadowrun_essence_update(
 	real per_second = level ? *(real const *)(level + SHADOWRUN_LEVEL_ESSENCE_PER_SECOND) : 0.0f;
 	real delay = level ? *(real const *)(level + SHADOWRUN_LEVEL_ESSENCE_DELAY) : 0.0f;
 
-	maximum = MAX(maximum - (real)abilities->essence_held, 0.0f);
+	maximum = MAX(maximum - (real)(abilities->essence_held + shadowrun_tech_held(unit, abilities)), 0.0f);
 	if ((real)abilities->essence_ticks >= delay * (real)TICKS_PER_SECOND)
 		abilities->essence = PIN(abilities->essence + per_second * (1.0f / (real)TICKS_PER_SECOND), 0.0f, maximum);
 	else
@@ -710,7 +759,7 @@ static void shadowrun_magic_cast_effects(
 
 /* the essence an elemental holds taken off its most (its 0x15CE50): FALSE,
 and none taken, without room under its level's most for it with what is
-held already (tech's 0xA6C: not yet) */
+held already, the elementals' and the tech's (0xA7C, 0xA6C) */
 static boolean shadowrun_essence_hold(
 	struct unit_datum *unit,
 	struct shadowrun_unit_abilities *abilities,
@@ -719,7 +768,7 @@ static boolean shadowrun_essence_hold(
 	byte const *level = shadowrun_unit_level(unit);
 	long maximum = level ? *(long const *)(level + SHADOWRUN_LEVEL_ESSENCE_MAXIMUM) : 0;
 
-	if ((real)maximum - ((real)abilities->essence_held + (real)held) < 0.0f)
+	if ((real)maximum - ((real)abilities->essence_held + (real)shadowrun_tech_held(unit, abilities) + (real)held) < 0.0f)
 		return FALSE;
 	abilities->essence_held += held;
 	return TRUE;
@@ -932,29 +981,16 @@ static void shadowrun_cast_gust(
 			back.j = -unit->unit.aiming_vector.j;
 			back.k = -unit->unit.aiming_vector.k;
 			shadowrun_magic_damage(unit_index, iterator.index, shadowrun_magic_reference(magic, GUST_DAMAGE), &back);
-			/* (its stun, 0x16565A: the longer of what is left and the
-			tag's 0x204) */
+			/* (its stun, 0x16565A: the tag's 0x204 when longer than
+			what is left, and no climbing until it is on a wall again) */
 			{
-				long stun, free_stun = NONE, ticks = shadowrun_magic_long(magic, GUST_STUN_TICKS);
+				struct shadowrun_climber *climber = shadowrun_climber_get(iterator.index);
+				long ticks = shadowrun_magic_long(magic, GUST_STUN_TICKS);
 
-				for (stun = 0; stun < MAXIMUM_SHADOWRUN_STUNS; stun++)
+				if (climber && ticks > climber->stun_ticks)
 				{
-					if (shadowrun_stuns[stun].object_index == iterator.index)
-						break;
-					if (free_stun == NONE && (shadowrun_stuns[stun].object_index == NONE ||
-						shadowrun_stuns[stun].ticks <= 0 || !object_try_and_get(shadowrun_stuns[stun].object_index)))
-					{
-						free_stun = stun;
-					}
-				}
-				if (stun == MAXIMUM_SHADOWRUN_STUNS)
-					stun = free_stun;
-				if (stun != NONE)
-				{
-					if (shadowrun_stuns[stun].object_index != iterator.index)
-						shadowrun_stuns[stun].ticks = 0;
-					shadowrun_stuns[stun].object_index = iterator.index;
-					shadowrun_stuns[stun].ticks = MAX(shadowrun_stuns[stun].ticks, ticks);
+					climber->stun_ticks = ticks;
+					climber->may_climb = FALSE;
 				}
 			}
 		}
@@ -1854,7 +1890,7 @@ static void shadowrun_test_spell(
 	abilities->selected_slot = slot;
 	/* (full: its most less what its elementals hold) */
 	if (!shadowrun_abilities_essence(unit->unit.player_index, &essence, &maximum) ||
-		essence < (real)(maximum - abilities->essence_held) ||
+		essence < (real)(maximum - abilities->essence_held - shadowrun_tech_held(unit, abilities)) ||
 		game_time_get() % (3 * TICKS_PER_SECOND) != 0)
 	{
 		return;
@@ -2192,11 +2228,8 @@ void shadowrun_abilities_reset(
 
 	for (creature = 0; creature < MAXIMUM_SHADOWRUN_CREATURES; creature++)
 		shadowrun_creatures[creature].object_index = NONE;
-	for (creature = 0; creature < MAXIMUM_SHADOWRUN_STUNS; creature++)
-	{
-		shadowrun_stuns[creature].object_index = NONE;
-		shadowrun_stuns[creature].ticks = 0;
-	}
+	for (creature = 0; creature < MAXIMUM_SHADOWRUN_CLIMBERS; creature++)
+		shadowrun_climbers[creature].object_index = NONE;
 	csmemset(shadowrun_units, 0, sizeof(shadowrun_units));
 }
 
@@ -2296,8 +2329,8 @@ void shadowrun_abilities_give_tech(
 	if (!abilities || !VALID_INDEX(tech, NUMBER_OF_SHADOWRUN_TECH))
 		return;
 	abilities->tech[tech] = MAX(abilities->tech[tech] + (add ? 1 : -1), 0);
-	shadowrun_mode_log("player %08lX tech %ld at level %ld (its effect: not yet)", (unsigned long)player_index, tech,
-		abilities->tech[tech]);
+	shadowrun_mode_log("player %08lX tech %ld at level %ld (holds %ld essence)", (unsigned long)player_index, tech,
+		abilities->tech[tech], abilities->unit_index != NONE ? shadowrun_tech_essence(unit_get(abilities->unit_index), tech) : 0);
 }
 
 long shadowrun_abilities_antimagic_grenades(
@@ -2361,25 +2394,203 @@ char const *shadowrun_abilities_slot_name(
 	return slot >= 0 && slot <= NUMBER_OF_SHADOWRUN_ABILITIES ? names[slot] : "";
 }
 
-/* (its biped physics 0x152A70) a biped's climbing (Halo's climb-anything:
-its Gecko's wall walk) off while a Gust's stun lasts, the stun counted
-down. Its rule that 16 ticks of a state (its physics' 0x90 byte, 1) on
-the ground stun it for 60 is not ported: that byte is not identified */
+/* the unit's tech tag (1 t1ed, 2 t2ed: the srud's 0x130 and 0x140; its
+0x157120, 0x157180), NULL without one */
+static byte const *shadowrun_tech_tag(
+	struct unit_datum *unit,
+	long which)
+{
+	static unsigned long const groups[2] = { 0x74316564 /* 't1ed' */, 0x74326564 /* 't2ed' */ };
+	byte const *biped_definition;
+	byte const *unit_data;
+	long unit_data_index;
+	long tech_index;
+
+	if (unit->object.type != _object_type_biped || which < 1 || which > 2)
+		return NULL;
+	biped_definition = (byte const *)object_definition_get(unit->definition_index);
+	unit_data_index = *(long const *)(biped_definition + SHADOWRUN_BIPED_UNIT_DATA_INDEX);
+	if (unit_data_index == NONE)
+		return NULL;
+	unit_data = (byte const *)tag_get(SHADOWRUN_UNIT_DATA_TAG, unit_data_index);
+	tech_index = unit_data ? *(long const *)(unit_data + 0x13C + (which - 1) * 0x10) : NONE;
+	return tech_index != NONE ? (byte const *)tag_get(groups[which - 1], tech_index) : NULL;
+}
+
+/* the essence a tech holds while the unit has it (its 0x157390: the
+tech's level block's element at the unit's level, 0 here, its 0x100;
+below 0 it gives essence back) */
+static long shadowrun_tech_essence(
+	struct unit_datum *unit,
+	long tech)
+{
+	/* (its tech numbers to their tag and level block) */
+	static struct { long tech; long which; long levels; } const techs[] =
+	{
+		{ 1, 1, 0x188 },    /* Enhanced Vision */
+		{ 2, 1, 0x290 },    /* Smartlink */
+		{ 4, 2, 0x88 },     /* Gecko */
+		{ 6, 2, 0x298 },    /* Glider */
+		{ 11, 1, 0x484 },   /* Zoom */
+		{ 12, 1, 0x584 },   /* Hologram */
+		{ 13, 2, 0x484 },   /* Hearing */
+		{ 14, 2, 0x604 },
+	};
+	long entry;
+
+	for (entry = 0; entry < (long)NUMBEROF(techs); entry++)
+	{
+		byte const *tag;
+		byte const *level;
+
+		if (techs[entry].tech != tech)
+			continue;
+		tag = shadowrun_tech_tag(unit, techs[entry].which);
+		level = tag ? shadowrun_magic_level(tag, techs[entry].levels) : NULL;
+		return level ? *(long const *)(level + SHADOWRUN_MAGIC_LEVEL_ESSENCE) : 0;
+	}
+	return 0;
+}
+
+/* what the unit's tech holds (its 0xA6C, added at a tech's purchase by its
+0x15CDC0 and taken off at its removal by 0x15CE10, unless the srud's
+0xFC has its bit 1): kept as the sum of what it owns */
+static long shadowrun_tech_held(
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities)
+{
+	byte const *biped_definition;
+	byte const *unit_data;
+	long unit_data_index;
+	long tech;
+	long held = 0;
+
+	if (unit->object.type != _object_type_biped)
+		return 0;
+	biped_definition = (byte const *)object_definition_get(unit->definition_index);
+	unit_data_index = *(long const *)(biped_definition + SHADOWRUN_BIPED_UNIT_DATA_INDEX);
+	unit_data = unit_data_index != NONE ? (byte const *)tag_get(SHADOWRUN_UNIT_DATA_TAG, unit_data_index) : NULL;
+	if (unit_data && TEST_FLAG(*(unit_data + 0xFC), 1))
+		return 0;
+	for (tech = 0; tech < NUMBER_OF_SHADOWRUN_TECH; tech++)
+	{
+		if (abilities->tech[tech] > 0)
+			held += shadowrun_tech_essence(unit, tech);
+	}
+	return held;
+}
+
+/* Gecko may climb (its 0x151680): the biped's unit has the Gecko (its
+biped's 0xADF, set by its 0x151740 at the purchase), unless it holds the
+artifact (its 0xD3000) and the t2ed's 0x94 is off */
+static boolean shadowrun_gecko_allowed(
+	long biped_index)
+{
+	struct unit_datum *unit = unit_get(biped_index);
+	struct shadowrun_unit_abilities *abilities;
+	long weapon_index;
+
+	if (unit->unit.player_index == NONE)
+		return FALSE;
+	abilities = shadowrun_unit_abilities_get(biped_index, unit->unit.player_index);
+	if (!abilities || abilities->tech[SHADOWRUN_TECH_GECKO] <= 0)
+		return FALSE;
+	weapon_index = unit->unit.current_weapon_index != NONE ?
+		unit_inventory_get_weapon(biped_index, unit->unit.current_weapon_index) : NONE;
+	if (weapon_index != NONE && weapon_is_flag(weapon_index))
+	{
+		byte const *tech2 = shadowrun_tech_tag(unit, 2);
+
+		if (!tech2 || !*(tech2 + SHADOWRUN_GECKO_WITH_ARTIFACT))
+			return FALSE;
+	}
+	return TRUE;
+}
+
 void shadowrun_abilities_biped_physics(
 	long biped_index,
+	boolean airborne,
 	boolean *climbs)
 {
-	long stun;
+	struct shadowrun_climber *climber;
 
-	if (!shadowrun_mode_active())
+	if (!shadowrun_mode_active() || !(climber = shadowrun_climber_get(biped_index)))
 		return;
-	for (stun = 0; stun < MAXIMUM_SHADOWRUN_STUNS; stun++)
+	/* (its 0x152AC9: Gecko climbs where it may; then a stun takes it
+	away, or 16 ticks standing on ground of no material start one of 60) */
+	if (shadowrun_gecko_allowed(biped_index) && climber->may_climb)
+		*climbs = TRUE;
+	if (climber->stun_ticks < 1)
 	{
-		if (shadowrun_stuns[stun].object_index == biped_index && shadowrun_stuns[stun].ticks > 0)
+		if (!airborne && climber->no_material)
 		{
-			shadowrun_stuns[stun].ticks--;
-			*climbs = FALSE;
-			return;
+			if (climber->standing_ticks < 16)
+			{
+				climber->standing_ticks++;
+			}
+			else
+			{
+				*climbs = FALSE;
+				climber->stun_ticks = 60;
+			}
+		}
+		else
+		{
+			climber->standing_ticks = 0;
 		}
 	}
+	else
+	{
+		*climbs = FALSE;
+		climber->stun_ticks--;
+	}
+	if (*climbs != climber->climbing && unit_get(biped_index)->unit.player_index != NONE)
+	{
+		struct object_datum *object = object_get(biped_index);
+
+		shadowrun_mode_log("gecko: unit %08lX %s climbing at (%.2f %.2f %.2f)%s", (unsigned long)biped_index,
+			*climbs ? "starts" : "stops", object->object.position.x, object->object.position.y,
+			object->object.position.z, climber->stun_ticks > 0 ? " (stunned)" : "");
+	}
+	climber->climbing = *climbs;
+}
+
+void shadowrun_abilities_biped_physics_done(
+	long biped_index,
+	real last_ground_k,
+	boolean airborne,
+	long no_material)
+{
+	struct shadowrun_climber *climber;
+
+	if (!shadowrun_mode_active() || !(climber = shadowrun_climber_get(biped_index)))
+		return;
+	if (no_material != NONE)
+		climber->no_material = no_material != 0;
+	/* (its 0x154151: Gecko may climb next tick when the ground it stood on
+	before this tick was steep (its normal's up at most 0.707) or it was
+	in the air; on a ceiling (below -0.707) it falls off, stunned for 15) */
+	climber->may_climb = last_ground_k <= SHADOWRUN_STEEP_GROUND_K || airborne;
+	if (climber->may_climb && last_ground_k < -SHADOWRUN_STEEP_GROUND_K)
+	{
+		climber->may_climb = FALSE;
+		climber->stun_ticks = 15;
+	}
+}
+
+boolean shadowrun_abilities_biped_jump(
+	long biped_index,
+	real_plane3d const *ground_plane,
+	real_vector3d *up)
+{
+	struct shadowrun_climber *climber;
+
+	/* (its jump 0x1528A0, with its 0x151700: from steep ground the jump is
+	along the ground's normal, off the wall, and climbing stops for 15) */
+	if (!shadowrun_mode_active() || ground_plane->n.k > SHADOWRUN_STEEP_GROUND_K)
+		return FALSE;
+	if ((climber = shadowrun_climber_get(biped_index)) != NULL)
+		climber->stun_ticks = 15;
+	*up = ground_plane->n;
+	return TRUE;
 }

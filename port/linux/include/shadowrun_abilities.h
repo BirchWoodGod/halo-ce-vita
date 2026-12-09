@@ -52,10 +52,17 @@ long shadowrun_abilities_item_essence(long player_index, long item_id);
 0x163B6F: the magic3 tag's 0x84), NONE otherwise */
 long shadowrun_abilities_spirit_animal_melee(long unit_index);
 
-/* (bipeds.c, its physics' input) a biped's climbing taken while a Gust's
-stun lasts (its biped's 0xAE8, its 0x152A70): nothing outside Shadowrun
-mode */
-void shadowrun_abilities_biped_physics(long biped_index, boolean *climbs);
+/* a biped's physics in Shadowrun mode (its biped physics 0x152A70):
+before, whether it climbs (Halo's climb-anything: its Gecko's wall walk,
+off while a stun lasts); after, the ground it stood on before the tick
+(its normal's up), whether it was in the air, and whether its new ground
+has no material (NONE: not decided this tick) */
+void shadowrun_abilities_biped_physics(long biped_index, boolean airborne, boolean *climbs);
+void shadowrun_abilities_biped_physics_done(long biped_index, real last_ground_k, boolean airborne, long no_material);
+
+/* a biped's jump (its 0x1528A0): TRUE, with the direction it jumps, from
+steep ground (off the wall) */
+boolean shadowrun_abilities_biped_jump(long biped_index, real_plane3d const *ground_plane, real_vector3d *up);
 
 /* every unit's abilities forgotten (a new map) */
 void shadowrun_abilities_reset(void);
