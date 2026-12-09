@@ -2396,7 +2396,7 @@ void h2_play_update(void)
 		{
 			struct object_iterator iterator;
 			struct object_datum *instance;
-			long count = 0, outside = 0;
+			long count = 0, outside = 0, disconnected = 0;
 
 			object_iterator_new(&iterator, _object_mask_scenery, 0);
 			while ((instance = object_iterator_next(&iterator)) != NULL)
@@ -2404,17 +2404,26 @@ void h2_play_update(void)
 				if (strncmp(tag_get_name(instance->definition_index), "h2\\instances\\", 13))
 					continue;
 				count++;
-				if (scenario_leaf_index_from_point(&instance->object.bounding_sphere_center) == NONE)
+				/* (outside the map: neither its middle nor its origin in the BSP - in no cluster, no collision test finds it) */
+				if (TEST_FLAG(instance->object.flags, _object_outside_of_map_bit))
 				{
-					if (outside++ < 6)
-						h2_run_log("play", "instances: %s at %.1f %.1f %.1f: its sphere's middle %.1f %.1f %.1f is outside the BSP",
+					if (disconnected++ < 6)
+						h2_run_log("play", "instances: %s at %.1f %.1f %.1f is outside the map (its middle %.1f %.1f %.1f): no collision test finds it",
+							tag_get_name(instance->definition_index), instance->object.position.x, instance->object.position.y,
+							instance->object.position.z, instance->object.bounding_sphere_center.x, instance->object.bounding_sphere_center.y,
+							instance->object.bounding_sphere_center.z);
+				}
+				else if (scenario_leaf_index_from_point(&instance->object.bounding_sphere_center) == NONE)
+				{
+					if (outside++ < 3)
+						h2_run_log("play", "instances: %s at %.1f %.1f %.1f: its sphere's middle %.1f %.1f %.1f is outside the BSP (placed by its origin)",
 							tag_get_name(instance->definition_index), instance->object.position.x, instance->object.position.y,
 							instance->object.position.z, instance->object.bounding_sphere_center.x, instance->object.bounding_sphere_center.y,
 							instance->object.bounding_sphere_center.z);
 				}
 			}
-			h2_run_log("play", "instances: %ld instanced-geometry objects in BSP %d, %ld with the sphere's middle outside the BSP", count,
-				(int)global_structure_bsp_index_get(), outside);
+			h2_run_log("play", "instances: %ld instanced-geometry objects in BSP %d: %ld outside the map (no collision), %ld more with the sphere's "
+				"middle outside the BSP (placed by their origin)", count, (int)global_structure_bsp_index_get(), disconnected, outside);
 		}
 	}
 	/* (P-T1/P-T4, a test: HALO_H2_PLAY_PROBE="x y z r; ..." and HALO_H2_PLAY_PROBE_VOLUMES="name name": 2 s after he has
