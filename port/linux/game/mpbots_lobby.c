@@ -122,6 +122,16 @@ static long mpbots_lobby_wanted(struct network_game_server *server, struct netwo
 #ifndef HALO_SERVER
 	if (network_game_is_splitscreen_local())
 		wanted = mpbots_wanted_count();
+#ifdef HALO_HALO2
+	/* (Halo 3 mode: a system link game hosted from Halo 3's Custom Games lobby takes them too - halo2/h3_net.c) */
+	else
+	{
+		int h3_net_bots_hosted(void);
+
+		if (h3_net_bots_hosted())
+			wanted = mpbots_wanted_count();
+	}
+#endif
 	/* (no bots before a person is in: the lobby's own first player) */
 	if (people <= 0)
 		wanted = 0;
