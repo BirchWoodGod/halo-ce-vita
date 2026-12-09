@@ -22334,6 +22334,63 @@ of Halo 3's angles, which instance_angles gives back) */
 				platform_log("h3 level: prop %s: no model made (its geometry %s, %ld meshes)", build->props[key->prop].name,
 					build->props[key->prop].geometry_open ? "read" : "not read",
 					build->props[key->prop].geometry_open ? (long)build->props[key->prop].geometry.mesh_count : -1L);
+			/* (h3-camp4, Fable R10: the object's bounding sphere - tested before its collision by a ray and a biped - was the
+			render model's alone: 020's door_standard 1.5 about its model's middle, elevator_hangar_door 0 (no model); a door's
+			panels, each a collision BSP of its own, lay outside it and nothing met them. Grown to hold every collision BSP's
+			vertices (with no model: their box). HALO_H3_PROP_SPHERE=0: the model's, as before) */
+			if (!(getenv("HALO_H3_PROP_SPHERE") && !atoi(getenv("HALO_H3_PROP_SPHERE"))))
+			{
+				struct prop const *pp = &build->props[key->prop];
+				float low[3] = { 1e30f, 1e30f, 1e30f }, high[3] = { -1e30f, -1e30f, -1e30f }, most = 0.0f, before = key->radius;
+				long b, v, total = 0;
+				int c;
+
+				for (b = -1; b < pp->more_collision_count; b++)
+				{
+					struct collision_bsp const *cb = b < 0 ? &pp->collision : &pp->more_collision[b];
+					unsigned long vs = cb->large ? 20 : 16;
+
+					for (v = 0; cb->arrays[7] && v < cb->counts[7]; v++, total++)
+						for (c = 0; c < 3; c++)
+						{
+							float x = readf(cb->arrays[7] + vs * v + 4 * c) * scale;
+
+							low[c] = x < low[c] ? x : low[c];
+							high[c] = x > high[c] ? x : high[c];
+						}
+				}
+				if (total)
+				{
+					if (key->radius <= 0.0f)
+						for (c = 0; c < 3; c++)
+							key->centre[c] = 0.5f * (low[c] + high[c]);
+					for (b = -1; b < pp->more_collision_count; b++)
+					{
+						struct collision_bsp const *cb = b < 0 ? &pp->collision : &pp->more_collision[b];
+						unsigned long vs = cb->large ? 20 : 16;
+
+						for (v = 0; cb->arrays[7] && v < cb->counts[7]; v++)
+						{
+							float d2 = 0.0f;
+
+							for (c = 0; c < 3; c++)
+							{
+								float d = readf(cb->arrays[7] + vs * v + 4 * c) * scale - key->centre[c];
+
+								d2 += d * d;
+							}
+							most = d2 > most ? d2 : most;
+						}
+					}
+					if (sqrtf(most) > key->radius + 0.01f)
+					{
+						key->radius = sqrtf(most);
+						platform_log("h3 level: prop %s: bounding radius %.2f -> %.2f to hold its %ld collision BSPs (centre %.2f %.2f %.2f; collision box "
+							"%.2f %.2f %.2f .. %.2f %.2f %.2f)", pp->name, before, key->radius, 1 + pp->more_collision_count, key->centre[0], key->centre[1],
+							key->centre[2], low[0], low[1], low[2], high[0], high[1], high[2]);
+					}
+				}
+			}
 			if (build->props[key->prop].equipment_kind && getenv("HALO_H3_PROP_LOG"))
 				platform_log("h3 level: equipment prop %s (role %d): %s, %ld meshes, %ld parts, radius %.2f", build->props[key->prop].name,
 					(int)build->props[key->prop].equipment_role, key->model != NONE ? "model made" : "NO MODEL",

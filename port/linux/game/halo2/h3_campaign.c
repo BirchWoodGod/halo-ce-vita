@@ -5015,6 +5015,7 @@ static unsigned long encounters_keep(unsigned char *out, boolean restore, unsign
 /* (the engine has saved the game) the scripts' state kept with it */
 static void checkpoint_take(void)
 {
+	h3s.remake_deaths = 0;
 	checkpoint_free();
 	h3s.checkpoint.scripts = malloc(sizeof(*h3s.scripts) * (size_t)(h3s.script_count + 1));
 	h3s.checkpoint.globals = malloc(sizeof(*h3s.globals) * (size_t)(h3s.global_count + 1));
@@ -7785,7 +7786,16 @@ void h3_campaign_update(void)
 	else if (h3s.started && game_state_port_revert_count() != h3s.checkpoint.reverts_seen && checkpoint_restore())
 		;
 	else if (h3s.started && tick < h3s.last_tick && h3s.arrival.taken)
+	{
 		arrival_restore();
+		/* (h3-camp4, Fable R5: 100's nav assist dropped him mid-air in BSP 2; the level made again there started him at that
+		point, he fell and died, and with no checkpoint since the remake the level began again at the same point - 111 deaths
+		at tick 152. The start is put on the ground again, and a second death from it is logged) */
+		h3s.remake_ground = TRUE;
+		if (++h3s.remake_deaths >= 2)
+			run_event("death", "the level made again on structure BSP %ld began again %ld times with no checkpoint since", h3_level_made_bsp(),
+				h3s.remake_deaths);
+	}
 	else if (!h3s.started || tick < h3s.last_tick)
 		campaign_start();
 	h3s.last_tick = tick;
@@ -7838,6 +7848,43 @@ void h3_campaign_update(void)
 	vehicles_update();
 	ground_drive_update();
 	devices_update();
+	/* (h3-camp4, Fable R5: a level made again starts the player where he was in the other one's space - often in the air
+	(a fall, a nav assist into a volume's middle): put on the ground under it, still; then a safe checkpoint asked 1 s on, so
+	that a death there goes back to it and not to the remade level's start. HALO_H3_REMAKE_GROUND=0: as before) */
+	if (h3s.remake_ground && !(getenv("HALO_H3_REMAKE_GROUND") && !atoi(getenv("HALO_H3_REMAKE_GROUND"))))
+	{
+		long player = local_player_get_player_index(0);
+		long unit = player != NONE ? player_get(player)->unit_index : NONE;
+		struct collision_result hit;
+
+		h3s.remake_ground = FALSE;
+		if (unit != NONE && object_try_and_get(unit) && object_get(unit)->object.parent_object_index == NONE)
+		{
+			real_point3d from = point;
+
+			from.z += 0.5f;
+			if (floor_probe(&from, 80.0f, TRUE, FALSE, &hit))
+			{
+				struct object_datum *body = object_get(unit);
+				real_point3d onto = hit.point;
+
+				onto.z += 0.05f;
+				if (point.z - onto.z > 0.3f)
+				{
+					object_set_position(unit, &onto, NULL, NULL);
+					body->object.translational_velocity.i = body->object.translational_velocity.j = body->object.translational_velocity.k = 0.0f;
+					h3s.lifted++;
+					run_event("seam", "the level made again on structure BSP %ld: the player's start %.1f %.1f %.1f put on the ground at %.1f (dropped %.1f)",
+						h3_level_made_bsp(), point.x, point.y, point.z, onto.z, point.z - onto.z);
+				}
+			}
+			else
+				run_event("seam", "the level made again on structure BSP %ld: no ground within 80 units under the player's start %.1f %.1f %.1f",
+					h3_level_made_bsp(), point.x, point.y, point.z);
+			if (!h3s.part_save_at)
+				h3s.part_save_at = h3s.clock + 30;
+		}
+	}
 	if (h3s.part_save_at && h3s.clock >= h3s.part_save_at)
 	{
 		/* (h3-play round 2, Fable C1: a safe save - main_save_map_no_timeout is Halo's game_save_no_timeout: the game saves
