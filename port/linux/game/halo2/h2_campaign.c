@@ -52,6 +52,36 @@ boolean h2_campaign_placement_bsps(
 	return TRUE;
 }
 
+/* (h2-play3) a placement of a level's instanced geometry is placed in its
+own BSP only. The level builder makes each BSP's instances placements of
+their own, marked with that BSP (h2_level.c); object_types.c gave every
+model-less object with collision every BSP it processed - the structure's
+open-space test fails for them -, so the first BSP held every BSP's
+instances: 01b's BSP 2 seals its doorway at 57.3 -37.3 behind the player
+with a closed door (h2\instances\145, int_door_hab_large_closed_19, the
+doors_large_poop shader) where BSP 0 has the open door the player walks
+through, and that closed door stood in BSP 0's open doorway. Retail RAM there
+shows only the door machines (xemu round 2). HALO_H2_INSTANCES_EVERY_BSP=1:
+as before */
+boolean h2_campaign_instance_off_bsp(
+	struct scenario_object_datum const *placement,
+	long definition_index,
+	short structure_bsp_index)
+{
+	unsigned short bsps;
+	static int old = -1;
+
+	if (old < 0)
+		old = getenv("HALO_H2_INSTANCES_EVERY_BSP") && atoi(getenv("HALO_H2_INSTANCES_EVERY_BSP")) ? 1 : 0;
+	if (old || structure_bsp_index < 0 || structure_bsp_index >= 15 || definition_index == NONE ||
+		strncmp(tag_get_name(definition_index), "h2\\instances\\", 13) || !h2_campaign_placement_bsps(placement, &bsps) ||
+		(bsps & H2_CAMPAIGN_PLACEMENT_STAYS))
+	{
+		return FALSE;
+	}
+	return !TEST_FLAG(bsps, structure_bsp_index);
+}
+
 /* an object made from a Halo 2 placement carries its placement's BSPs in
 its unused scenery_idx word (game state: kept by checkpoints and saves):
 the mark in the top byte, the BSPs in the low word, bit 16 set while the

@@ -36,6 +36,13 @@ enum
 
 struct scenario_object_datum;
 
+/* (h2-play3) whether a placement of a Halo 2 level's instanced geometry
+(h2\instances\N, made in its own BSP's placements) is another BSP's than
+structure_bsp_index: TRUE leaves it out of that BSP */
+boolean h2_campaign_instance_off_bsp(
+	struct scenario_object_datum const *placement,
+	long definition_index,
+	short structure_bsp_index);
 /* (object_types.c) TRUE and the BSPs a Halo 2 level's placement is in (bit
 k: BSP k), FALSE when it says none (not a Halo 2 level's, or an object
 placed as this engine always did) */
