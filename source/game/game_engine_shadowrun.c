@@ -324,7 +324,8 @@ static void shadowrun_add_team_money(
 	data_iterator_new(&iterator, player_data);
 	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
 	{
-		if (player->team_index == team_index)
+		/* (a player who quit is left out, as at a round's end) */
+		if (player->team_index == team_index && !player->quit_out_of_game)
 			shadowrun_add_money(iterator.datum_index, amount);
 	}
 }
