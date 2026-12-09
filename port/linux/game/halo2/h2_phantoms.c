@@ -550,7 +550,8 @@ static void h2_phantoms_owner_frame(struct object_datum const *object, struct ph
 	real reach, off;
 
 	h2_phantoms_object_frame(object, frame);
-	if (getenv("HALO_H2_PHANTOM_REACH_OLD"))
+	/* (read once a run: this is asked for each owner each tick - a cost on the Vita) */
+	if (HALO_ENV_ONCE("HALO_H2_PHANTOM_REACH_OLD"))
 		return;
 	reach = frame->scale * h2_phantoms_kind_reach(kind);
 	off = distance3d(&frame->position, &frame->middle);
@@ -614,7 +615,7 @@ static void h2_phantoms_objects_find(void)
 				h2_phantoms.placement_seen[p] = TRUE;
 			/* (a machine's: no fixed volume once its object was seen or when it starts off - HALO_H2_PHANTOM_POWER_OLD=1 as before) */
 			if (!covered && h2_phantoms.placement_device[p] && (h2_phantoms.placement_seen[p] || h2_phantoms.placement_initially_off[p]) &&
-				!(getenv("HALO_H2_PHANTOM_POWER_OLD") && atoi(getenv("HALO_H2_PHANTOM_POWER_OLD"))))
+				!(HALO_ENV_ONCE("HALO_H2_PHANTOM_POWER_OLD") && atoi(HALO_ENV_ONCE("HALO_H2_PHANTOM_POWER_OLD"))))
 			{
 				if (h2_phantoms_log_level() && h2_phantoms.placement_static[p])
 					platform_log("h2 phantoms: %s placed at %.2f %.2f %.2f: its machine is gone (or starts off): no fixed volume",

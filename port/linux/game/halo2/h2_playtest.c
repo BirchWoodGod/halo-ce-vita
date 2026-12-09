@@ -257,6 +257,7 @@ static struct
 	real device_start_position;
 	boolean device_moved_said;
 	long last_forced_revert;
+	short census_bsp;   /* (h2-r4) the BSP the instance census last counted */
 } hp;
 
 static real play_distance2d(real_point3d const *a, real_point3d const *b)
@@ -1217,6 +1218,91 @@ static boolean hunt_goal(long unit, real_point3d const *here, int encounter)
 }
 
 /* (a test) HALO_H2_PLAY_ROUTE's points: TRUE while it is walked */
+/* (h2-r4) the instance census - a real test, not the flag the location
+fallback clears (round 3 counted _object_outside_of_map_bit): for each of
+this BSP's instanced-geometry objects, from points in the open around it (its
+middle, its origin, and half its radius from its middle along its forward,
+left and up, each way), one ray at its middle through the world's collision
+(structure and objects, front faces): found when the first thing a ray meets
+is that object. "No point in the open": every point is in a solid or out of
+the BSP (a piece set whole into a wall: nothing to walk on). "Not found":
+there are points in the open but no ray from them meets it first - no
+collision test finds it from the playable side, or something else stands in
+front of it from every side. Logged at control and at each BSP switch
+("census:" lines); HALO_H2_PLAY_INSTANCE_CENSUS=2 names every one not found */
+static void instance_census(void)
+{
+	struct object_iterator iterator;
+	struct object_datum *instance;
+	long count = 0, found = 0, no_open = 0, not_found = 0, flagged = 0, named = 0;
+	int every = HALO_ENV_ONCE("HALO_H2_PLAY_INSTANCE_CENSUS") ? atoi(HALO_ENV_ONCE("HALO_H2_PLAY_INSTANCE_CENSUS")) : 0;
+
+	hp.census_bsp = global_structure_bsp_index_get();
+	object_iterator_new(&iterator, _object_mask_scenery | _object_mask_machine, 0);
+	while ((instance = object_iterator_next(&iterator)) != NULL)
+	{
+		real_point3d points[8];
+		real_vector3d left;
+		real_vector3d const *axes[3];
+		int k, a, open = 0, hit = 0;
+
+		if (strncmp(tag_get_name(instance->definition_index), "h2\\instances\\", 13))
+			continue;
+		count++;
+		flagged += TEST_FLAG(instance->object.flags, _object_outside_of_map_bit) != 0;
+		points[0] = instance->object.bounding_sphere_center;
+		points[1] = instance->object.position;
+		cross_product3d(&instance->object.up, &instance->object.forward, &left);
+		axes[0] = &instance->object.forward, axes[1] = &left, axes[2] = &instance->object.up;
+		for (a = 0; a < 3; a++)
+		{
+			for (k = 0; k < 2; k++)
+			{
+				real reach = 0.5f * instance->object.bounding_sphere_radius * (k ? 1.0f : -1.0f);
+				real_point3d *p = &points[2 + 2 * a + k];
+
+				p->x = instance->object.bounding_sphere_center.x + axes[a]->i * reach;
+				p->y = instance->object.bounding_sphere_center.y + axes[a]->j * reach;
+				p->z = instance->object.bounding_sphere_center.z + axes[a]->k * reach;
+			}
+		}
+		for (k = 0; k < 8 && !hit; k++)
+		{
+			struct collision_result result;
+			real_vector3d to;
+
+			if (scenario_leaf_index_from_point(&points[k]) == NONE)
+				continue;
+			open++;
+			if (k == 0)
+				continue;
+			to.i = 2.0f * (instance->object.bounding_sphere_center.x - points[k].x);
+			to.j = 2.0f * (instance->object.bounding_sphere_center.y - points[k].y);
+			to.k = 2.0f * (instance->object.bounding_sphere_center.z - points[k].z);
+			if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+				FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit),
+				&points[k], &to, NONE, &result) && result.type == _collision_result_object && result.object_index == iterator.index)
+			{
+				hit = 1;
+			}
+		}
+		if (hit)
+			found++;
+		else if (!open)
+			no_open++;
+		else
+		{
+			not_found++;
+			if (named++ < 6 || every >= 2)
+				h2_run_log("play", "census: instance %s at %.1f %.1f %.1f (radius %.1f) not found: %d of its points in the open, no ray from them meets it first%s",
+					tag_get_name(instance->definition_index), instance->object.position.x, instance->object.position.y, instance->object.position.z,
+					instance->object.bounding_sphere_radius, open, TEST_FLAG(instance->object.flags, _object_outside_of_map_bit) ? " (outside the map)" : "");
+		}
+	}
+	h2_run_log("play", "census: instances of BSP %d: %ld; found by a ray from the open %ld, not found %ld, no point in the open %ld "
+		"(outside-the-map flag set on %ld)", (int)hp.census_bsp, count, found, not_found, no_open, flagged);
+}
+
 static boolean route_test(long unit, real_point3d const *here)
 {
 	char const *setting = getenv("HALO_H2_PLAY_ROUTE");
@@ -2447,41 +2533,11 @@ void h2_play_update(void)
 		hp.life_started = TRUE;
 		hp.life_start = now;
 		h2_run_log("play", "life: he has control at tick %ld at %.1f %.1f %.1f", now, here.x, here.y, here.z);
-		/* (h2-play3) the instanced-geometry objects of this BSP whose sphere's middle is outside the BSP (01b's stairwell's
-		was, and no collision test found it): counted, the first few named */
-		{
-			struct object_iterator iterator;
-			struct object_datum *instance;
-			long count = 0, outside = 0, disconnected = 0;
-
-			object_iterator_new(&iterator, _object_mask_scenery, 0);
-			while ((instance = object_iterator_next(&iterator)) != NULL)
-			{
-				if (strncmp(tag_get_name(instance->definition_index), "h2\\instances\\", 13))
-					continue;
-				count++;
-				/* (outside the map: neither its middle nor its origin in the BSP - in no cluster, no collision test finds it) */
-				if (TEST_FLAG(instance->object.flags, _object_outside_of_map_bit))
-				{
-					if (disconnected++ < 6)
-						h2_run_log("play", "instances: %s at %.1f %.1f %.1f is outside the map (its middle %.1f %.1f %.1f): no collision test finds it",
-							tag_get_name(instance->definition_index), instance->object.position.x, instance->object.position.y,
-							instance->object.position.z, instance->object.bounding_sphere_center.x, instance->object.bounding_sphere_center.y,
-							instance->object.bounding_sphere_center.z);
-				}
-				else if (scenario_leaf_index_from_point(&instance->object.bounding_sphere_center) == NONE)
-				{
-					if (outside++ < 3)
-						h2_run_log("play", "instances: %s at %.1f %.1f %.1f: its sphere's middle %.1f %.1f %.1f is outside the BSP (placed by its origin)",
-							tag_get_name(instance->definition_index), instance->object.position.x, instance->object.position.y,
-							instance->object.position.z, instance->object.bounding_sphere_center.x, instance->object.bounding_sphere_center.y,
-							instance->object.bounding_sphere_center.z);
-				}
-			}
-			h2_run_log("play", "instances: %ld instanced-geometry objects in BSP %d: %ld outside the map (no collision), %ld more with the sphere's "
-				"middle outside the BSP (placed by their origin)", count, (int)global_structure_bsp_index_get(), disconnected, outside);
-		}
+		instance_census();
 	}
+	/* (h2-r4) the instance census again at each BSP switch: every BSP's instances in one run */
+	if (hp.life_started && global_structure_bsp_index_get() != hp.census_bsp)
+		instance_census();
 	/* (P-T1/P-T4, a test: HALO_H2_PLAY_PROBE="x y z r; ..." and HALO_H2_PLAY_PROBE_VOLUMES="name name": 2 s after he has
 	control, for each point the floor under it (50 units down: structure, or an object) and the objects within r (tag,
 	place, radius, collision model); for each volume its box, middle and the floor under the middle) */

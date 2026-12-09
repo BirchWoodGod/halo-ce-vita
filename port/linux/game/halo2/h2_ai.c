@@ -4402,7 +4402,7 @@ H2_ALIGN void h2_ai_map_loaded(
 				rt.path_characters[rt.path_character_count].jump_height = movement ? (short)(h2_cache_read32(cache, movement + 0x18) >> 16) : 0;
 				rt.path_characters[rt.path_character_count].movement_hints = movement ? h2_cache_read32(cache, movement + 0x1C) : 0;
 				rt.path_characters[rt.path_character_count].radius = readf_or(cache, movement ? movement + 0x04 : 0, 0.25f);
-				if (getenv("HALO_H2_AI_DEBUG"))
+				if (HALO_ENV_ONCE("HALO_H2_AI_DEBUG"))
 					platform_log("h2 ai: path settings %s: special %lx jump height %d hints %lx", rt.path_characters[rt.path_character_count].name,
 						(unsigned long)rt.path_characters[rt.path_character_count].special, (int)rt.path_characters[rt.path_character_count].jump_height,
 						rt.path_characters[rt.path_character_count].movement_hints);
@@ -5181,7 +5181,7 @@ H2_ALIGN static void squad_place(short h2_squad, short count, short location)
 			HALO_H2_OLD_VEHICLE_PLACE=1: one a location, as before) */
 			if (s->location_objects[k] != NONE && object_try_and_get(s->location_objects[k]) &&
 				object_get(s->location_objects[k])->definition_index == s->location_vehicles[k] &&
-				getenv("HALO_H2_OLD_VEHICLE_PLACE"))
+				HALO_ENV_ONCE("HALO_H2_OLD_VEHICLE_PLACE"))
 			{
 				continue;
 			}
@@ -5667,7 +5667,7 @@ H2_ALIGN short h2_ai_play_route(real_point3d const *from, real_point3d const *to
 		count = nav_path(n, &ends[0], &ends[1], 1.0f, out, room);
 		/* (none by the foot rules: again with the old rule - links as wide as the walker, no step-sector rule -, the
 		route kinds marked 0x80 so the log tells them apart) */
-		if (count == 0 && !getenv("HALO_H2_PLAY_ROUTE_STRICT"))
+		if (count == 0 && !HALO_ENV_ONCE("HALO_H2_PLAY_ROUTE_STRICT"))
 		{
 			n->foot_rules_old = TRUE;
 			n->use_hops = TRUE;
@@ -11292,7 +11292,7 @@ H2_ALIGN static boolean driver_order_goal(long actor_index, struct actor_datum *
 	real best = 1e30f;
 	long f, chosen = NONE;
 
-	if (getenv("HALO_H2_AI_ORDERS_DRIVE_OLD") || actor->meta.encounter_index == NONE || actor->meta.squad_index == NONE ||
+	if (HALO_ENV_ONCE("HALO_H2_AI_ORDERS_DRIVE_OLD") || actor->meta.encounter_index == NONE || actor->meta.squad_index == NONE ||
 		command_script_of_actor(actor_index))
 		return FALSE;
 	encounter = TAG_BLOCK_GET_ELEMENT(&global_scenario_get()->ai_encounters, DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index),
@@ -11886,7 +11886,7 @@ H2_ALIGN void h2_ai_actor_output(
 		boolean ordered;
 
 		object_get_origin(unit->object.parent_object_index, &at);
-		ordered = !getenv("HALO_H2_AI_ORDERS_DRIVE_OLD") && ((actor->orders.move.destination.destination_type != 0 &&
+		ordered = !HALO_ENV_ONCE("HALO_H2_AI_ORDERS_DRIVE_OLD") && ((actor->orders.move.destination.destination_type != 0 &&
 			!actor->control.path.at_destination && actor->control.path.destination_orders.destination_type != 0) ||
 			driver_order_goal(actor_index, actor, &at, &order_goal));
 
@@ -14272,7 +14272,7 @@ H2_ALIGN static void nav_read(struct h2_cache *cache)
 		{
 			long hint_count = 0, hop_room = 0, h;
 			unsigned long hints = 0;
-			boolean hops_old = getenv("HALO_H2_HOPS_OLD") != NULL;
+			boolean hops_old = HALO_ENV_ONCE("HALO_H2_HOPS_OLD") != NULL;
 
 			n->first_hop = malloc(sizeof(long) * (size_t)sector_count);
 			if (n->first_hop)
@@ -14343,7 +14343,7 @@ H2_ALIGN static void nav_read(struct h2_cache *cache)
 						hop->hint_type = RT_HOP_HOIST, hop->flags = p[0x0C], hop->heights = 0;
 						hop->next = n->first_hop[hop->from], n->first_hop[hop->from] = n->hop_count++;
 					}
-					if (getenv("HALO_H2_AI_DEBUG"))
+					if (HALO_ENV_ONCE("HALO_H2_AI_DEBUG"))
 						platform_log("h2 ai: bsp %ld hint %ld type %d flags %02x heights %02x sector %d from %.1f %.1f %.1f to %.1f %.1f %.1f", b, h, (int)type,
 							(unsigned)p[0x0C], (unsigned)p[0x0D], (int)(type == RT_HOP_HOIST ? get16(p + 4) : get16(p + 0x0E)), top.x, top.y, top.z, bottom.x, bottom.y, bottom.z);
 				}
@@ -14846,7 +14846,7 @@ static boolean actor_path_settings(long actor_index, struct rt_path_settings *se
 
 	settings->hint_types = 0xFF, settings->jump_heights = 0xFF, settings->jump_any = TRUE, settings->movement_hints = 0xFFFFFFFF;
 	settings->radius = 0.25f;
-	if (actor->meta.definition_index == NONE || getenv("HALO_H2_HOPS_OLD"))
+	if (actor->meta.definition_index == NONE || HALO_ENV_ONCE("HALO_H2_HOPS_OLD"))
 		return FALSE;
 	name = tag_get_name(actor->meta.definition_index);
 	name = strncmp(name, "h2\\ai\\", 6) ? name : name + 6;
