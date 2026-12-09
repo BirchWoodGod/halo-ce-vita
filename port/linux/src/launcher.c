@@ -3343,17 +3343,17 @@ static void cycle(const struct row *row, int step)
 		settings_row_change(row->setting, step);
 		if (settings_row_restart(row->setting))
 			launcher.restart_needed = 1;
-		if (!strcmp(settings_row_key(row->setting), "display.particle_limit"))
+		/* (display.preset: port_config.c's config_presets_apply) */
+		if (!strcmp(settings_row_key(row->setting), "display.preset"))
 		{
 			char now[72];
 
 			settings_row_value(row->setting, now, sizeof(now));
-			if (!strcmp(now, "POTATO"))
+			if (!strcmp(now, "PERFORMANCE"))
 				set_status(COLOR_WHITE, "Lower shadows, particles and lights, no anti-aliasing, drawn at 640x480.");
+			else if (!strcmp(now, "XBOX"))
+				set_status(COLOR_WHITE, "The original Xbox's shadows, lighting, HUD and scoreboard.");
 		}
-		/* (display.look: port_config.c's config_look_apply) */
-		if (!strcmp(settings_row_key(row->setting), "display.look") && !strcmp(config_string("display.look"), "xbox"))
-			set_status(COLOR_WHITE, "The original Xbox's shadows, lighting, HUD and scoreboard. Your own changes stay.");
 		return;
 	}
 	if (row->action == _action_setting_key)

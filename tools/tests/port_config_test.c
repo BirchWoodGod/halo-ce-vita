@@ -25,7 +25,11 @@ the C library (the test's SDL3/SDL.h and platform.h declare them).
 	port_config_test tuning                  prints "tuning_summary=<summary>"
 	                                         (config_tuning_summary), the
 	                                         "tuning: at=map" line, and the
-	                                         Potato preset's knobs
+	                                         Performance preset's knobs
+	port_config_test preset [word]           chooses the preset (with a
+	                                         word), then prints
+	                                         "preset_shown=<word or custom>"
+	                                         and each "preset_setting=<key>"
 	                                         ("potato.<setting>=<value>")
 */
 
@@ -201,10 +205,10 @@ int main(int argc, char **argv)
 		config_tuning_log("map");
 		for (knob_index = 0; (knob = config_tuning_knob(knob_index)) != NULL; knob_index++)
 		{
-			const char *value = *knob ? config_tuning_preset_value("potato", knob) : NULL;
+			const char *value = *knob ? config_tuning_preset_value("performance", knob) : NULL;
 
 			if (value)
-				printf("potato.%s=%s\n", knob, value);
+				printf("performance.%s=%s\n", knob, value);
 		}
 		return 0;
 	}
@@ -224,6 +228,20 @@ int main(int argc, char **argv)
 
 			printf("look_value.%s=%s\n", names[name], value ? value : "(none)");
 		}
+		return 0;
+	}
+	else if (argc >= 2 && !strcmp(argv[1], "preset"))
+	{
+		const char *shown, *name;
+		int setting;
+
+		/* (with a word: that preset chosen, as the PRESET row does) */
+		if (argc >= 3 && !config_preset_choose(argv[2]))
+			printf("choose failed\n");
+		shown = config_preset_shown();
+		printf("preset_shown=%s\n", shown ? shown : "(none)");
+		for (setting = 0; (name = config_preset_setting(setting)) != NULL; setting++)
+			printf("preset_setting=%s\n", name);
 		return 0;
 	}
 	else if (argc >= 2 && !strcmp(argv[1], "pending"))
@@ -311,7 +329,7 @@ int main(int argc, char **argv)
 	}
 	else if (argc < 2 || strcmp(argv[1], "get"))
 	{
-		fprintf(stderr, "usage: port_config_test get <setting>... | write <setting> <value> | reset <setting> | tuning | look | pending | answer <new|keep> | menus_retired | menus_retired_seen\n");
+		fprintf(stderr, "usage: port_config_test get <setting>... | write <setting> <value> | reset <setting> | tuning | look | preset [word] | pending | answer <new|keep> | menus_retired | menus_retired_seen\n");
 		return 2;
 	}
 	for (; index < argc; index++)

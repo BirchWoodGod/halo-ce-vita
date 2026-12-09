@@ -74,6 +74,12 @@ struct opensauce_header
 
 /* ---------- prototypes/OPENSAUCE_MAP.C */
 
+/* its hooks in the map code (map_kind.h: its header, maps_os and a mod's
+folder, its checks, tag cache and resource maps), registered at the start
+(shell_xbox.c), on every build */
+void opensauce_map_register(
+	void);
+
 /* whether a cache's header (its 0x800 bytes) has OpenSauce's, read into
 header if so */
 boolean opensauce_header_read(

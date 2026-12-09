@@ -101,11 +101,25 @@ void config_metal_ask_answer(int use_opengl);
 it again when this moves */
 unsigned long config_changes(void);
 
-/* ---------- [tuning]: performance presets and knobs that change only what
-is drawn (port_config.c's config_tuning_apply) */
+/* ---------- display.preset: one preset for how the game looks and what
+it costs to draw ("xbox", "chupathingy", "performance"), port_config.c's
+config_presets_apply */
+
+/* what the PRESET row shows: the preset's word, or "custom" when a setting
+it sets has another value than the preset gives it (the player's own);
+NULL on a build without display.preset */
+const char *config_preset_shown(void);
+/* the settings a preset sets on this build, in order: NULL past the last */
+const char *config_preset_setting(int index);
+/* the preset chosen: display.preset written, and each setting it sets
+back to following it (config_reset). Whether it was written */
+int config_preset_choose(const char *preset);
+
+/* ---------- [tuning]: knobs that change only what is drawn
+(port_config.c's config_tuning_apply), which Performance sets */
 
 /* every knob's value in one short line, the same in the log, the crash
-reports and Send my logs: "preset=potato lights=8(preset) particles=512(hand)
+reports and Send my logs: "preset=performance lights=8(preset) particles=512(hand)
 present=vblank ...", a value followed by where it came from when that is not
 the default: (preset), (hand), (clamped) or (invalid). Its length */
 int config_tuning_summary(char *text, size_t size);
@@ -114,17 +128,17 @@ void config_tuning_log(const char *where);
 /* the knobs' settings in order ("display.particle_limit", ...): NULL past
 the last, "" for one that is not this build's */
 const char *config_tuning_knob(int index);
-/* the value a preset ("lan-party", "potato") gives a knob, as text: NULL
-for none (it keeps its default) */
+/* the value a preset ("performance") gives a knob, as text: NULL for none
+(it keeps its default, or the look's) */
 const char *config_tuning_preset_value(const char *preset, const char *name);
 
-/* ---------- display.look: the look presets ("chupathingy", "xbox"),
-port_config.c's config_look_apply */
+/* ---------- the preset's look ("chupathingy", "xbox"; Performance keeps
+the build's own), port_config.c's config_look_apply */
 
 /* the look and its settings, as the log says them: "look=xbox
 shadows=128(look) doors_block_light=false(look) ...", a value followed by
 where it came from when that is not the default: (look), (hand) or
-(tuning). Its length (0 on a build without display.look) */
+(tuning). Its length (0 on a build without display.preset) */
 int config_look_summary(char *text, size_t size);
 /* the log's "look: at=<where> <summary>" line (at=map at each map's start) */
 void config_look_log(const char *where);

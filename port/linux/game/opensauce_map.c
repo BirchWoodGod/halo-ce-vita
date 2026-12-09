@@ -601,3 +601,173 @@ void opensauce_map_unloaded(
 }
 
 #endif
+
+/* ---------- its hooks in the map code (map_kind.h), and its menus' scripts
+
+On every build, whether or not it reads OpenSauce maps: the map code asks
+these hooks (map_kind.c, map_families.c, map_packs.c, ce_map_checks.c,
+ce_resources.c) rather than OpenSauce by name, and what a build without
+OpenSauce's maps says of them (opensauce_maps.h's, opensauce_survey.h's and
+opensauce_mod_sets.h's calls, fixed there) is the same as before. */
+
+#include "cseries.h"
+#include "halo_map_packs.h"
+#include "map_kind.h"
+#include "opensauce.h"
+#include "opensauce_maps.h"
+#include "opensauce_mod_sets.h"
+#include "opensauce_survey.h"
+#include "spv3_mode.h"
+
+#include <string.h>
+
+#ifdef HALO_CUSTOM_EDITION
+#ifndef HALO_CONSOLE_NO_TAG_VALIDATE
+/* whether a verified Halo PC cache's header has OpenSauce's: a build
+without the tag validator, a console's, can't check a map's tags against
+OpenSauce's layout, and plays its OpenSauce maps as Custom Edition maps */
+static boolean opensauce_map_kind_header_is(
+	void const *cache_header)
+{
+	return opensauce_header_read(cache_header, NULL);
+}
+#endif
+
+/* a Custom Edition map's checks start (ce_map_checks.c): the tag cache's
+size is this map's while it is checked, and no mod data set is asked for
+until its header names one */
+static void opensauce_map_kind_check_started(
+	char const *map_name)
+{
+	opensauce_maps_check_started();
+	opensauce_mod_set_check_started(map_name);
+}
+
+/* whether what the map's OpenSauce header asks for can be met: a mod data
+set's name, for the stock resource maps' check (opensauce_mod_sets.c), and
+the memory upgrades, read with the larger tag window, and nothing else
+(opensauce_maps.c) */
+static boolean opensauce_map_kind_header_accepts(
+	char const *map_name,
+	void const *header,
+	unsigned long size,
+	unsigned short flags)
+{
+	if ((flags & (1 << _opensauce_header_uses_mod_data_files_bit)) &&
+		!opensauce_mod_set_header((unsigned char const *)header, size))
+	{
+		return FALSE;
+	}
+	return opensauce_maps_accepts_header(map_name, flags);
+}
+
+/* whether a map whose OpenSauce header asks for flags may load in the
+session played now (opensauce_maps_online_rule) */
+static short opensauce_map_kind_online_rule(
+	char const *map_name,
+	unsigned short flags,
+	boolean multiplayer)
+{
+	struct opensauce_maps_session session;
+
+	opensauce_maps_session_now(&session);
+	switch (opensauce_maps_online_rule(map_name, flags, multiplayer, &session))
+	{
+	case _opensauce_online_allowed:
+		return _map_kind_online_allowed;
+	case _opensauce_online_wait:
+		return _map_kind_online_wait;
+	case _opensauce_online_needs_host_file:
+		return _map_kind_online_needs_host_file;
+	default:
+		return _map_kind_online_refused;
+	}
+}
+
+/* the checks end: the tag cache's size is the map loaded's again, and the
+map's mod data set its own if it passed */
+static void opensauce_map_kind_check_done(
+	boolean passed)
+{
+	opensauce_maps_check_done();
+	opensauce_mod_set_check_done(passed);
+}
+
+static void opensauce_map_kind_checked(
+	char const *map_name,
+	char const *refusal)
+{
+	opensauce_survey_checked(map_name, refusal);
+}
+
+static unsigned long opensauce_map_kind_tag_cache_size(
+	unsigned long size)
+{
+	return opensauce_maps_tag_cache_size(size);
+}
+
+static char const *opensauce_map_kind_stock_resource_set(
+	void)
+{
+	return opensauce_mod_set_stock();
+}
+
+static void opensauce_map_kind_resource_miss(
+	char const *kind,
+	char const *tag_name)
+{
+	opensauce_survey_note_resource_miss(kind, tag_name);
+}
+#endif
+
+void opensauce_map_register(
+	void)
+{
+	static struct map_kind_mode mode;
+
+	mode.kind = MAP_KIND_OPENSAUCE;
+#ifdef HALO_CUSTOM_EDITION
+#ifndef HALO_CONSOLE_NO_TAG_VALIDATE
+	mode.header_is = opensauce_map_kind_header_is;
+#endif
+#ifdef OPENSAUCE_MAPS
+	/* (with an OpenSauce mod's menus, its maps and resource maps first:
+	maps_<pack>; and any OpenSauce map's, maps_os, after Custom Edition's
+	own places, its campaigns listed too) */
+	mode.map_path_first = opensauce_maps_pack_map_path;
+	mode.map_path_last = opensauce_maps_folder_map_path;
+	mode.campaign_folder = OPENSAUCE_MAPS_FOLDER;
+	mode.resource_path = opensauce_maps_pack_resource;
+	mode.header_local_only = opensauce_maps_header_local_only;
+	mode.pack_present = opensauce_maps_pack_present;
+#endif
+	mode.tag_cache_size = opensauce_map_kind_tag_cache_size;
+	mode.check_started = opensauce_map_kind_check_started;
+	mode.header_accepts = opensauce_map_kind_header_accepts;
+	mode.online_rule = opensauce_map_kind_online_rule;
+	mode.check_done = opensauce_map_kind_check_done;
+	mode.checked = opensauce_map_kind_checked;
+#ifdef OPENSAUCE_SURVEY
+	mode.survey_tags_limit = OPENSAUCE_TAG_CACHE_SIZE;
+	mode.survey_wanted = opensauce_survey_wanted;
+	mode.survey = opensauce_survey_map;
+#endif
+	mode.stock_resource_set = opensauce_map_kind_stock_resource_set;
+	mode.resource_miss = opensauce_map_kind_resource_miss;
+#endif
+	map_kind_mode_register(&mode);
+}
+
+short opensauce_maps_menus_level_rule(
+	char const *map_name)
+{
+	if (!map_name || strcmp(map_name, "ui"))
+		return _opensauce_menus_may_not_change_level;
+	/* (the known pack's fingerprinted ui.map is the menus played only when
+	no OpenSauce mod's ui.yelo is: opensauce_maps.c) */
+	if (map_pack_menus_known() && !opensauce_maps_pack())
+		return _opensauce_menus_known_pack;
+	if (spv3_mode_own_ui_open(map_name))
+		return _opensauce_menus_spv3;
+	return _opensauce_menus_may_not_change_level;
+}

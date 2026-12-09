@@ -133,10 +133,13 @@ SCREENS = {
              [("OFF", "off"), ("FXAA", "fxaa"), ("MSAA 2X", "msaa2x"), ("MSAA 4X", "msaa4x")],
              "Smooth jagged edges.",
              "android", "anti_aliasing_android"),
-            # (display.look: port_config.c's config_look_apply sets the
-            # shadows, lights, HUD and scoreboard rows the player left alone)
-            ("LOOK:", "display.look", [("CHUPATHINGY", "chupathingy"), ("XBOX", "xbox")],
-             "Xbox draws the game as the original did.\nA setting you changed keeps your value.", None),
+            # (display.preset: port_config.c's config_presets_apply sets the
+            # shadows, lights, HUD, scoreboard and performance rows again;
+            # CUSTOM shows once one is the player's own, and choosing it
+            # keeps them: menu_functions.c's setting_text and setting_write)
+            ("PRESET:", "display.preset",
+             [("XBOX", "xbox"), ("CHUPATHINGY", "chupathingy"), ("PERFORMANCE", "performance"), ("CUSTOM", "custom")],
+             "Xbox looks like the original game.\nPerformance draws less for a higher frame rate.", None),
         ],
         # (rows that open a nested list in the same screen: VIEWS)
         "views": [

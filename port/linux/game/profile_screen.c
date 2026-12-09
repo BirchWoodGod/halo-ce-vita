@@ -3049,4 +3049,71 @@ void profile_screen_pointer(
 	}
 }
 
+/* ---------- Privacy's rows for the Chupathingy menus' page on the overlay
+(menu_screens.c): the same rows, values and help as this screen's */
+
+short profile_screen_privacy_count(
+	void)
+{
+	return (short)NUMBEROF(privacy_rows);
+}
+
+char const *profile_screen_privacy_label(
+	short row)
+{
+	return row >= 0 && row < (short)NUMBEROF(privacy_rows) ? privacy_rows[row].label : "";
+}
+
+char const *profile_screen_privacy_help(
+	short row)
+{
+	return row >= 0 && row < (short)NUMBEROF(privacy_rows) ? privacy_rows[row].help : NULL;
+}
+
+boolean profile_screen_privacy_site(
+	short row,
+	char const *field)
+{
+	return row >= 0 && row < (short)NUMBEROF(privacy_rows) && privacy_rows[row].kind == _privacy_site &&
+		(!field || !strcmp(privacy_rows[row].name, field));
+}
+
+short profile_screen_privacy_value_count(
+	short row)
+{
+	return row >= 0 && row < (short)NUMBEROF(privacy_rows) ? privacy_value_count(&privacy_rows[row]) : 0;
+}
+
+char const *profile_screen_privacy_value_name(
+	short row,
+	short value)
+{
+	if (row < 0 || row >= (short)NUMBEROF(privacy_rows) || value < 0 || value >= privacy_value_count(&privacy_rows[row]))
+		return "-";
+	return privacy_rows[row].shown[value];
+}
+
+short profile_screen_privacy_value_now(
+	short row)
+{
+	return row >= 0 && row < (short)NUMBEROF(privacy_rows) ? privacy_value(&privacy_rows[row]) : NONE;
+}
+
+boolean profile_screen_privacy_choose(
+	short row,
+	short value)
+{
+	struct privacy_row const *privacy;
+
+	if (row < 0 || row >= (short)NUMBEROF(privacy_rows) || value < 0 ||
+		value >= privacy_value_count(&privacy_rows[row]) || value == privacy_value(&privacy_rows[row]))
+	{
+		return FALSE;
+	}
+	privacy = &privacy_rows[row];
+	if (privacy->kind == _privacy_site)
+		return profile_screen_site_setting_write(privacy->name, privacy->values[value]);
+	return config_write(privacy->name, privacy->values[value]) != 0;
+}
+
 #endif

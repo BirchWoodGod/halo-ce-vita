@@ -1,0 +1,1423 @@
+/*
+MENU_SCREENS.C
+
+The Chupathingy menus' settings pages on the overlay (issue #1935): Video
+Setup, Audio Setup, Network Setup and Delta Privacy, drawn by code at the
+window's resolution as the Delta Guide is, in place of their pages of
+widgets (tools/port_settings.py's, chupathingy/settings_pages.xml) while
+display.menus_engine is "overlay". The settings hub's rows and Delta
+Profile's PRIVACY open them (ui_widget.c, menu_functions.c), in the main
+menu and over a game.
+
+The same look as the pages of widgets: the title, the band, a row for each
+setting with its label in the menus' blue and its value between arrows, the
+row chosen lit, the help of the row chosen under the rows and the prompts
+at the bottom. The rows are the settings rows the Guide and the setup
+screen show (settings_rows.c: label, values and help in one place), and
+Delta Privacy's are Delta Profile's (profile_screen.c). A row that opens a
+nested page (VIEW, ADVANCED, UPDATES, FRIENDS) opens it in the same screen.
+
+As the pages of widgets: left and right choose a value, which is written
+with the others when the page is accepted (A, or Enter), and applied (the
+window's mode and size too); B (Escape) cancels, or goes back out of a
+nested page; Y (Tab) shows the defaults. The pointer picks a row, a click
+on a value steps it, a click on a row that opens a page opens it, the wheel
+moves the choice and a right click is B.
+*/
+
+#include "halo_console_features.h"
+#include "halo_port_features.h"
+
+#ifdef HALO_GUIDE
+
+#include "cseries.h"
+#include "cseries/cseries_windows.h"
+#include "cseries/errors.h"
+#include "input/input.h"
+#include "interface/event_manager.h"
+#include "interface/ui_widget.h"
+#include "../src/settings_rows.h"
+#include "../src/ui_overlay.h"
+#include "../src/update.h"
+#ifdef HALO_PORT_MODERN_LIGHTING
+#include "../src/modern_lighting.h"
+#endif
+#include "halo_ui_pointer.h"
+#include "halo_menu_screens.h"
+#ifndef HALO_CONSOLE_NO_DELTA_PROFILE
+#include "halo_profile_screen.h"
+#endif
+
+#include <stdio.h>
+#include <string.h>
+
+char const *config_string(char const *name);
+int config_text(char const *name, char *text, size_t size);
+void platform_log(char const *format, ...);
+void platform_display_apply(void);
+boolean pc_menus_chupathingy(void);
+
+/* (the builds with the self-updater: as menu_functions.c's MENU_INSTALL_UPDATE) */
+#if !defined(HALO_CONSOLE_NO_UPDATER) && !defined(HALO_SERVER)
+#define SCREENS_INSTALL_UPDATE 1
+#endif
+
+/* ---------- constants */
+
+enum
+{
+	/* (event_manager.c's event types, which it keeps to itself) */
+	SCREENS_EVENT_LEFT_STICK = 1,
+	SCREENS_EVENT_BUTTON = 3,
+
+	SOUND_CURSOR = 1,
+	SOUND_FORWARD = 2,
+	SOUND_BACK = 3,
+	SOUND_ERROR = 4,
+
+	/* the screen takes no A this soon after it opens */
+	OPEN_SETTLE = 300,
+	STEP_FIRST_REPEAT_DELAY = 350,
+	STEP_REPEAT_INTERVAL = 110,
+	STEP_RELEASE_GAP = 150,
+
+	MAXIMUM_PAGES = 6,
+	MAXIMUM_LINES = 24,
+	MAXIMUM_STAGED = 96,
+	MAXIMUM_TARGETS = 40,
+};
+
+/* the look: the pages of widgets' (640 by 480; the band and the bar run on
+past the sides of a wide window) */
+enum
+{
+	COLOR_TITLE = 0x2E8BFFFF,
+	COLOR_TITLE_GLOW = 0x2E8BFF90,
+	COLOR_LABEL = 0x2E8BFFFF,
+	COLOR_LABEL_GLOW = 0x2E8BFF50,
+	COLOR_LABEL_OFF = 0x4A6A9AFF,
+	COLOR_VALUE = 0xE6EEF8FF,
+	COLOR_VALUE_OFF = 0x8FA6C8FF,
+	COLOR_ARROW = 0x2E8BFFFF,
+	COLOR_ROW = 0x061634A8,
+	COLOR_ROW_LIT = 0x0E2E66B0,
+	COLOR_ROW_EDGE = 0x6FB8FFFF,
+	COLOR_PLASMA = 0x2E8BFF38,
+	COLOR_HELP = 0xE6EEF8FF,
+	COLOR_NOTE = 0xF0A070FF,
+	COLOR_BAR = 0x2E8BFF80,
+	COLOR_BAR_THUMB = 0x6FB8FFFF,
+	/* (the widgets' pages' gradient over the band: the background darker) */
+	COLOR_BAND_SHADE = 0x00061870,
+};
+
+#define TITLE_X 68.0f
+#define TITLE_Y 44.0f
+#define TITLE_SIZE 17.5f
+#define BAND_TOP 70.0f
+#define BAR_TOP 408.0f
+#define BAR_BOTTOM 444.0f
+#define ROWS_X 55.0f
+#define ROWS_WIDTH 511.0f
+#define LABEL_X (ROWS_X + 14.0f)
+#define VALUE_X 450.0f
+#define VALUE_HALF 78.0f
+#define HELP_X 68.0f
+#define HELP_SIZE 18.0f
+#define HELP_LINE 18.5f
+#define HELP_WIDTH 500.0f
+#define PROMPT_Y 418.0f
+#define PROMPT_TEXT 19.0f
+
+/* ---------- the screens: their pages, each a list of lines */
+
+/* a page's line: a setting's config.toml key (a row of settings_rows.c),
+">name" a row that opens the screen's page of that name, "!update"
+INSTALL UPDATE, "~privacy" Delta Privacy's rows but the friends',
+"~friends" the friends' */
+struct screen_page
+{
+	char const *name;
+	/* the row that opens it: its label and help */
+	char const *label;
+	char const *help;
+	char const *const *lines;
+};
+
+struct screen
+{
+	char const *title;
+	/* the widgets' page it stands for */
+	char const *tag_name;
+	/* the debug.menu_open name ("settings/video") */
+	char const *debug_name;
+	float rows_top;
+	float spacing;
+	/* a row's height, its text's size */
+	float row_height;
+	float text_size;
+	float help_top;
+	short page_count;
+	struct screen_page const *pages;
+};
+
+/* (a key with no row in this build shows nothing: display.lighting until
+its LIGHTING row is in) */
+static char const *const video_main[] =
+{
+	"display.mode", "display.resolution", "display.window_size", "display.resolution_limit", "display.vsync",
+	"display.vrr", "display.max_fps", "display.anti_aliasing", "display.preset", "display.lighting",
+	">view", ">advanced", ">interface", ">hdr", ">lighting", NULL
+};
+static char const *const video_view[] =
+{
+	"display.field_of_view", "display.vehicle_field_of_view", "display.viewmodel_field_of_view",
+	"display.reticle_scales_with_fov", "display.reticle_scale", "display.first_person_weapon", NULL
+};
+static char const *const video_advanced[] =
+{
+	"display.resolution_scaling", "display.shadow_resolution", "display.shadow_filtering",
+	"display.per_pixel_lighting", "display.light_effects", "display.camo_weapon_fix", "display.doors_block_light",
+	"display.plasma_sparks", "display.full_model_detail", "display.anisotropic_filtering",
+	"display.far_clip_distance", "display.ragdolls", NULL
+};
+static char const *const video_interface[] =
+{
+	"display.menus", "display.title_font", "display.high_res_text", "display.high_res_hud", "display.hud_safe_zone",
+	"display.mcc_hud_safe_zone", "display.console_style", "input.button_style", "input.button_look",
+	"input.hud_buttons", "display.player_names", "display.player_name_scale", "display.scoreboard_team_layout",
+	"display.scoreboard_background", "display.scoreboard_icons", "display.powerup_timers", "display.match_timer",
+	"display.follow_camera", NULL
+};
+static char const *const video_hdr[] =
+{
+	"display.hdr", "display.hdr_output", "display.hdr_tone_mapping", "display.hdr_exposure",
+	"display.hdr_paper_white", "display.hdr_peak", "display.hdr_ui_nits", NULL
+};
+static char const *const video_lighting[] =
+{
+	"display.glow", "display.glow_intensity", "display.ray_tracing", "display.ray_tracing_quality", NULL
+};
+static struct screen_page const video_pages[] =
+{
+	{ "main", NULL, NULL, video_main },
+	{ "view", "VIEW", "The field of view, the weapon and the reticle.", video_view },
+	{ "advanced", "ADVANCED", "Shadows, lighting and detail.", video_advanced },
+	{ "interface", "INTERFACE", "The menus, text, buttons, HUD and scoreboard.", video_interface },
+	{ "hdr", "HDR SETUP", "HDR, the HDR display, tone mapping and brightness.", video_hdr },
+	{ "lighting", "MODERN LIGHTING", "Ray tracing and glow. Off looks like the Xbox.", video_lighting },
+};
+
+static char const *const audio_main[] =
+{
+	"audio.volume", "audio.music_volume", "audio.effects_volume", "audio.device", "audio.channels", "audio.hrtf",
+	"audio.reverb", "audio.doppler", "audio.hit_sounds", "game.mods", NULL
+};
+static struct screen_page const audio_pages[] =
+{
+	{ "main", NULL, NULL, audio_main },
+};
+
+static char const *const network_main[] =
+{
+	"network.online", "network.allow_upnp", "network.map_downloads", "network.map_downloads_from_host",
+	"network.join_from_clipboard", "network.copy_to_clipboard", "display.join_screen",
+	">updates", ">chat", ">privacy", NULL
+};
+static char const *const network_updates[] =
+{
+	"update.auto", "update.channel", "!update", NULL
+};
+static char const *const network_chat[] =
+{
+	"chat.enabled", "chat.show", "chat.filter", "chat.streamer_mode", NULL
+};
+static char const *const network_privacy[] =
+{
+	"network.report_hosted_games", "network.report_events", "network.report_joined_games", "crash_reports.upload",
+	"discord.presence", "discord.show_server_name", "discord.show_join", NULL
+};
+static struct screen_page const network_pages[] =
+{
+	{ "main", NULL, NULL, network_main },
+	{ "updates", "UPDATES", "Update checks, and which builds you get.", network_updates },
+	{ "chat", "CHAT", "Text chat and the word filter.", network_chat },
+	{ "privacy", "PRIVACY", "What stats and reports are sent.", network_privacy },
+};
+
+#ifndef HALO_CONSOLE_NO_DELTA_PROFILE
+static char const *const privacy_main[] = { "~privacy", ">friends", NULL };
+static char const *const privacy_friends[] = { "~friends", NULL };
+static struct screen_page const privacy_pages[] =
+{
+	{ "main", NULL, NULL, privacy_main },
+	{ "friends", "FRIENDS", "Who can reach you and see you on Delta.", privacy_friends },
+};
+#endif
+
+enum
+{
+	_screen_video,
+	_screen_audio,
+	_screen_network,
+#ifndef HALO_CONSOLE_NO_DELTA_PROFILE
+	_screen_privacy,
+#endif
+	NUMBER_OF_SCREENS
+};
+
+/* (the spacing and the help line's place: the pages of widgets',
+tools/port_settings.py) */
+static struct screen const screens[NUMBER_OF_SCREENS] =
+{
+	{ "VIDEO SETUP", "pc\\chupathingy\\settings\\video_settings_screen", "settings/video",
+		75.0f, 24.0f, 23.0f, 19.5f, 368.0f,
+		(short)NUMBEROF(video_pages), video_pages },
+	{ "AUDIO SETUP", "pc\\chupathingy\\settings\\audio_settings_screen", "settings/audio",
+		75.0f, 30.0f, 25.0f, 21.0f, 376.0f,
+		(short)NUMBEROF(audio_pages), audio_pages },
+	{ "NETWORK SETUP", "pc\\chupathingy\\settings\\network_setup_screen", "settings/network",
+		75.0f, 30.0f, 25.0f, 21.0f, 376.0f,
+		(short)NUMBEROF(network_pages), network_pages },
+#ifndef HALO_CONSOLE_NO_DELTA_PROFILE
+	{ "PRIVACY", "pc\\chupathingy\\settings\\delta_privacy_setup_screen", "settings/privacy",
+		75.0f, 30.0f, 25.0f, 21.0f, 376.0f,
+		(short)NUMBEROF(privacy_pages), privacy_pages },
+#endif
+};
+
+/* ---------- a page's rows as shown now */
+
+enum
+{
+	_line_setting,
+	_line_link,
+	_line_update,
+	_line_privacy,
+};
+
+struct line
+{
+	short kind;
+	struct settings_row const *row;
+	/* a link's page, a Delta Privacy row */
+	short index;
+};
+
+/* a value chosen and not written yet: a setting's row, or Delta
+Privacy's */
+struct staged
+{
+	struct settings_row const *row;
+	short privacy;
+	/* its index among the row's values: config.toml's (or the site's) when
+	the page opened, and the one shown (-1: none of them; NONE for a site's
+	not known yet) */
+	int loaded;
+	int chosen;
+};
+
+struct target
+{
+	float x0, y0, x1, y1;
+	short row;
+	short button;
+};
+
+static struct
+{
+	boolean active;
+	short screen;
+	short page;
+	short row[MAXIMUM_PAGES];
+	short first[MAXIMUM_PAGES];
+	unsigned long opened_time;
+	short staged_count;
+	struct staged staged[MAXIMUM_STAGED];
+	short target_count;
+	struct target targets[MAXIMUM_TARGETS];
+	boolean debug_opened;
+	/* the pointer's last place, while it picks rows */
+	short pointer_x, pointer_y;
+} menu_screens;
+
+static struct screen const *screen_now(
+	void)
+{
+	return &screens[menu_screens.screen];
+}
+
+static short page_named(
+	char const *name)
+{
+	short page;
+
+	for (page = 0; page < screen_now()->page_count; page++)
+	{
+		if (!strcmp(screen_now()->pages[page].name, name))
+			return page;
+	}
+	return NONE;
+}
+
+static struct staged *staged_of_row(
+	struct settings_row const *row)
+{
+	short index;
+
+	for (index = 0; index < menu_screens.staged_count; index++)
+	{
+		if (menu_screens.staged[index].row == row && row)
+			return &menu_screens.staged[index];
+	}
+	return NULL;
+}
+
+static struct staged *staged_of_privacy(
+	short privacy)
+{
+	short index;
+
+	for (index = 0; index < menu_screens.staged_count; index++)
+	{
+		if (!menu_screens.staged[index].row && menu_screens.staged[index].privacy == privacy)
+			return &menu_screens.staged[index];
+	}
+	return NULL;
+}
+
+/* the value DISPLAY MODE shows now (staged), for RESOLUTION or WINDOW SIZE */
+static boolean windowed_shown(
+	void)
+{
+	struct settings_row const *mode = settings_row_for_key("display.mode");
+	struct staged const *staged = mode ? staged_of_row(mode) : NULL;
+	char value[32];
+
+	if (!staged || staged->chosen < 0)
+		return FALSE;
+	settings_row_choice(mode, staged->chosen, value, sizeof(value), NULL, 0);
+	return !strcmp(value, "windowed");
+}
+
+#ifndef HALO_CONSOLE_NO_DELTA_PROFILE
+/* the friends' rows (the site's friends.py), on FRIENDS */
+static boolean privacy_friends_row(
+	short privacy)
+{
+	return profile_screen_privacy_site(privacy, "appear_offline") ||
+		profile_screen_privacy_site(privacy, "friend_requests") ||
+		profile_screen_privacy_site(privacy, "who_can_join") || profile_screen_privacy_site(privacy, "clan_presence");
+}
+#endif
+
+static short page_lines(
+	short page,
+	struct line *lines);
+
+/* a line of a page as a row: FALSE when it shows none in this build now */
+static short line_rows(
+	char const *text,
+	struct line *lines,
+	short count)
+{
+	if (count >= MAXIMUM_LINES)
+		return count;
+	if (text[0] == '>')
+	{
+		struct line inner[MAXIMUM_LINES];
+		short page = page_named(text + 1);
+
+		/* (a page with nothing on it here, MODERN LIGHTING on a Mac: no row) */
+		if (page == NONE || !page_lines(page, inner))
+			return count;
+		lines[count].kind = _line_link;
+		lines[count].row = NULL;
+		lines[count].index = page;
+		return (short)(count + 1);
+	}
+	if (text[0] == '!')
+	{
+#ifdef SCREENS_INSTALL_UPDATE
+		char latest[48];
+
+		if (updater_install_status(NULL, 0) == UPDATER_INSTALL_IDLE && !updater_ready(latest, sizeof(latest)))
+			return count;
+		lines[count].kind = _line_update;
+		lines[count].row = NULL;
+		lines[count].index = 0;
+		return (short)(count + 1);
+#else
+		return count;
+#endif
+	}
+	if (text[0] == '~')
+	{
+#ifndef HALO_CONSOLE_NO_DELTA_PROFILE
+		short privacy;
+		boolean friends = !strcmp(text, "~friends");
+
+		for (privacy = 0; privacy < profile_screen_privacy_count() && count < MAXIMUM_LINES; privacy++)
+		{
+			if (privacy_friends_row(privacy) != friends)
+				continue;
+			lines[count].kind = _line_privacy;
+			lines[count].row = NULL;
+			lines[count].index = privacy;
+			count++;
+		}
+#endif
+		return count;
+	}
+	{
+		struct settings_row const *row;
+
+		/* (RESOLUTION and WINDOW SIZE in one place: the one the DISPLAY MODE
+		shown uses, as the pages of widgets had them) */
+		if (!strcmp(text, "display.resolution") || !strcmp(text, "display.window_size"))
+		{
+			row = settings_row_for_key_any_mode(text);
+			if (row && windowed_shown() != !strcmp(text, "display.window_size"))
+				row = NULL;
+		}
+		else
+			row = settings_row_for_key(text);
+		if (!row)
+			return count;
+		lines[count].kind = _line_setting;
+		lines[count].row = row;
+		lines[count].index = 0;
+		return (short)(count + 1);
+	}
+}
+
+static short page_lines(
+	short page,
+	struct line *lines)
+{
+	char const *const *text;
+	short count = 0;
+
+	for (text = screen_now()->pages[page].lines; *text; text++)
+		count = line_rows(*text, lines, count);
+	return count;
+}
+
+/* ---------- the values chosen */
+
+static void stage_row(
+	struct settings_row const *row,
+	short privacy)
+{
+	struct staged *staged;
+
+	if (menu_screens.staged_count >= MAXIMUM_STAGED ||
+		(row ? staged_of_row(row) != NULL : staged_of_privacy(privacy) != NULL))
+	{
+		return;
+	}
+	/* (a row that acts at once, the preset: nothing to keep) */
+	if (row && !settings_row_choice_count(row))
+		return;
+	staged = &menu_screens.staged[menu_screens.staged_count++];
+	staged->row = row;
+	staged->privacy = privacy;
+#ifndef HALO_CONSOLE_NO_DELTA_PROFILE
+	staged->loaded = row ? settings_row_choice_now(row) : profile_screen_privacy_value_now(privacy);
+#else
+	staged->loaded = settings_row_choice_now(row);
+#endif
+	staged->chosen = staged->loaded;
+}
+
+/* every row of every page of the screen, their values as config.toml has
+them now */
+static void stage_all(
+	void)
+{
+	short page;
+
+	menu_screens.staged_count = 0;
+	for (page = 0; page < screen_now()->page_count; page++)
+	{
+		char const *const *text;
+
+		for (text = screen_now()->pages[page].lines; *text; text++)
+		{
+			if (!strcmp(*text, "display.resolution") || !strcmp(*text, "display.window_size"))
+			{
+				struct settings_row const *row = settings_row_for_key_any_mode(*text);
+
+				if (row)
+					stage_row(row, NONE);
+			}
+			else if ((*text)[0] == '~')
+			{
+#ifndef HALO_CONSOLE_NO_DELTA_PROFILE
+				short privacy;
+
+				for (privacy = 0; privacy < profile_screen_privacy_count(); privacy++)
+					stage_row(NULL, privacy);
+#endif
+			}
+			else if ((*text)[0] != '>' && (*text)[0] != '!')
+			{
+				struct settings_row const *row = settings_row_for_key(*text);
+
+				if (row)
+					stage_row(row, NONE);
+			}
+		}
+	}
+}
+
+/* the site's values, known once Delta Profile has the profile: taken
+then, as the page opened with them */
+static void stage_site_values(
+	void)
+{
+#ifndef HALO_CONSOLE_NO_DELTA_PROFILE
+	short index;
+
+	for (index = 0; index < menu_screens.staged_count; index++)
+	{
+		struct staged *staged = &menu_screens.staged[index];
+
+		if (!staged->row && staged->loaded == NONE)
+		{
+			staged->loaded = profile_screen_privacy_value_now(staged->privacy);
+			staged->chosen = staged->loaded;
+		}
+	}
+#endif
+}
+
+static int staged_count_of(
+	struct staged const *staged)
+{
+#ifndef HALO_CONSOLE_NO_DELTA_PROFILE
+	if (!staged->row)
+		return profile_screen_privacy_value_count(staged->privacy);
+#endif
+	return settings_row_choice_count(staged->row);
+}
+
+/* the values chosen written (and the window's mode and size applied, as
+the pages of widgets' OK did) */
+static void write_all(
+	void)
+{
+	short index;
+	boolean written = FALSE;
+
+	for (index = 0; index < menu_screens.staged_count; index++)
+	{
+		struct staged *staged = &menu_screens.staged[index];
+
+		if (staged->chosen == staged->loaded || staged->chosen < 0)
+			continue;
+		/* (a default chosen: the setting back to following the default, as
+config.toml has it with nothing chosen) */
+		if (staged->row && staged->chosen == settings_row_choice_default(staged->row))
+		{
+			settings_row_reset(staged->row);
+			platform_log("menus: %s back to its default", settings_row_key(staged->row));
+		}
+		else if (staged->row)
+		{
+			char value[96];
+
+			settings_row_choice(staged->row, staged->chosen, value, sizeof(value), NULL, 0);
+			if (settings_row_choose(staged->row, staged->chosen))
+				platform_log("menus: %s = %s", settings_row_key(staged->row), value);
+			else
+				platform_log("menus: could not set %s", settings_row_key(staged->row));
+		}
+#ifndef HALO_CONSOLE_NO_DELTA_PROFILE
+		else if (profile_screen_privacy_choose(staged->privacy, (short)staged->chosen))
+			platform_log("menus: Privacy's %s = %s", profile_screen_privacy_label(staged->privacy),
+				profile_screen_privacy_value_name(staged->privacy, (short)staged->chosen));
+#endif
+		staged->loaded = staged->chosen;
+		written = TRUE;
+	}
+	if (written)
+		platform_display_apply();
+}
+
+/* Y: the page's rows (the screen's own: every page's) at their defaults;
+the site's belong to the profile, and stay */
+static void defaults(
+	void)
+{
+	struct line lines[MAXIMUM_LINES];
+	short count, index, page;
+
+	for (page = 0; page < screen_now()->page_count; page++)
+	{
+		if (menu_screens.page != 0 && page != menu_screens.page)
+			continue;
+		count = page_lines(page, lines);
+		for (index = 0; index < count; index++)
+		{
+			struct staged *staged = NULL;
+
+			if (lines[index].kind == _line_setting)
+			{
+				staged = staged_of_row(lines[index].row);
+				if (staged && !settings_row_unavailable(staged->row))
+				{
+					int value = settings_row_choice_default(staged->row);
+
+					if (value >= 0)
+						staged->chosen = value;
+				}
+			}
+#ifndef HALO_CONSOLE_NO_DELTA_PROFILE
+			else if (lines[index].kind == _line_privacy && !profile_screen_privacy_site(lines[index].index, NULL))
+			{
+				staged = staged_of_privacy(lines[index].index);
+				if (staged)
+					staged->chosen = 0;
+			}
+#endif
+		}
+	}
+}
+
+/* ---------- opening and closing */
+
+static void open_screen(
+	short screen)
+{
+	memset(menu_screens.row, 0, sizeof(menu_screens.row));
+	memset(menu_screens.first, 0, sizeof(menu_screens.first));
+	menu_screens.active = TRUE;
+	menu_screens.screen = screen;
+	menu_screens.page = 0;
+	menu_screens.opened_time = system_milliseconds();
+	menu_screens.target_count = 0;
+	stage_all();
+	platform_log("menus: %s on the overlay", screens[screen].title);
+	/* (the A that opened it is not this screen's) */
+	event_manager_flush();
+}
+
+static void close_screen(
+	void)
+{
+	menu_screens.active = FALSE;
+}
+
+/* ---------- input */
+
+static short page_row_count(
+	void)
+{
+	struct line lines[MAXIMUM_LINES];
+
+	return page_lines(menu_screens.page, lines);
+}
+
+static boolean line_now(
+	struct line *line)
+{
+	struct line lines[MAXIMUM_LINES];
+	short count = page_lines(menu_screens.page, lines);
+	short row = menu_screens.row[menu_screens.page];
+
+	if (row < 0 || row >= count)
+		return FALSE;
+	*line = lines[row];
+	return TRUE;
+}
+
+static void step(
+	short direction)
+{
+	struct line line;
+	struct staged *staged;
+	int count;
+
+	if (!line_now(&line))
+		return;
+	if (line.kind == _line_setting)
+	{
+		if (settings_row_unavailable(line.row))
+		{
+			ui_play_audio_feedback_sound(SOUND_ERROR);
+			return;
+		}
+		/* (a row that opens something: none on these pages yet) */
+		if (!settings_row_choice_count(line.row))
+		{
+			settings_row_change(line.row, direction);
+			ui_play_audio_feedback_sound(SOUND_CURSOR);
+			return;
+		}
+		staged = staged_of_row(line.row);
+	}
+	else if (line.kind == _line_privacy)
+		staged = staged_of_privacy(line.index);
+	else
+		return;
+	/* (a site's value not known yet: nothing to step from) */
+	if (!staged || (count = staged_count_of(staged)) <= 0 || (!staged->row && staged->loaded == NONE))
+	{
+		ui_play_audio_feedback_sound(SOUND_ERROR);
+		return;
+	}
+	if (staged->chosen < 0)
+		staged->chosen = direction > 0 ? -1 : 0;
+	staged->chosen = ((staged->chosen + direction) % count + count) % count;
+	ui_play_audio_feedback_sound(SOUND_CURSOR);
+}
+
+static void open_page(
+	short page)
+{
+	menu_screens.page = page;
+	menu_screens.row[page] = 0;
+	menu_screens.first[page] = 0;
+	ui_play_audio_feedback_sound(SOUND_FORWARD);
+}
+
+static void back(
+	void)
+{
+	if (menu_screens.page != 0)
+	{
+		struct line lines[MAXIMUM_LINES];
+		short count = page_lines(0, lines), index;
+		short page = menu_screens.page;
+
+		menu_screens.page = 0;
+		for (index = 0; index < count; index++)
+		{
+			if (lines[index].kind == _line_link && lines[index].index == page)
+				menu_screens.row[0] = index;
+		}
+		ui_play_audio_feedback_sound(SOUND_BACK);
+		return;
+	}
+	ui_play_audio_feedback_sound(SOUND_BACK);
+	close_screen();
+}
+
+static void page_accept(
+	void)
+{
+	struct line line;
+
+	if (system_milliseconds() - menu_screens.opened_time < OPEN_SETTLE)
+		return;
+	if (line_now(&line) && line.kind == _line_link)
+	{
+		open_page(line.index);
+		return;
+	}
+#ifdef SCREENS_INSTALL_UPDATE
+	/* (INSTALL UPDATE: the page's values written first, the game restarts
+	into the new version; the screen stays, and shows how it goes) */
+	if (line_now(&line) && line.kind == _line_update)
+	{
+		int state = updater_install_status(NULL, 0);
+
+		write_all();
+		if (state == UPDATER_INSTALL_DOWNLOADING || state == UPDATER_INSTALL_INSTALLING ||
+			state == UPDATER_INSTALL_WAITING || !updater_install_begin())
+		{
+			ui_play_audio_feedback_sound(SOUND_ERROR);
+			return;
+		}
+		platform_log("menus: installing the update (Settings > Network Setup > Updates)");
+		ui_play_audio_feedback_sound(SOUND_FORWARD);
+		return;
+	}
+#endif
+	write_all();
+	ui_play_audio_feedback_sound(SOUND_FORWARD);
+	close_screen();
+}
+
+static void press(
+	short button)
+{
+	short rows = page_row_count();
+	short *row = &menu_screens.row[menu_screens.page];
+
+	switch (button)
+	{
+	case _gamepad_analog_button_a:
+	case _gamepad_binary_button_start:
+		page_accept();
+		break;
+	/* (X, and a click on the ACCEPT prompt: the values written and the
+	screen closed, whichever row is chosen) */
+	case _gamepad_analog_button_x:
+		if (system_milliseconds() - menu_screens.opened_time >= OPEN_SETTLE)
+		{
+			write_all();
+			ui_play_audio_feedback_sound(SOUND_FORWARD);
+			close_screen();
+		}
+		break;
+	case _gamepad_analog_button_b:
+	case _gamepad_binary_button_back:
+		back();
+		break;
+	case _gamepad_analog_button_y:
+		defaults();
+		ui_play_audio_feedback_sound(SOUND_CURSOR);
+		break;
+	case _gamepad_binary_button_dpad_up:
+		if (rows > 0)
+		{
+			*row = (short)((*row + rows - 1) % rows);
+			ui_play_audio_feedback_sound(SOUND_CURSOR);
+		}
+		break;
+	case _gamepad_binary_button_dpad_down:
+		if (rows > 0)
+		{
+			*row = (short)((*row + 1) % rows);
+			ui_play_audio_feedback_sound(SOUND_CURSOR);
+		}
+		break;
+	case _gamepad_binary_button_dpad_left:
+		step(-1);
+		break;
+	case _gamepad_binary_button_dpad_right:
+		step(1);
+		break;
+	default:
+		break;
+	}
+}
+
+static void held_press(
+	short button)
+{
+	static unsigned long last_event_time, last_press_time;
+	static short last_button;
+	static boolean repeating;
+	unsigned long now = system_milliseconds();
+
+	if (button != last_button || now - last_event_time > STEP_RELEASE_GAP)
+	{
+		press(button);
+		last_press_time = now;
+		repeating = FALSE;
+	}
+	else if (now - last_press_time >= (repeating ? STEP_REPEAT_INTERVAL : STEP_FIRST_REPEAT_DELAY))
+	{
+		press(button);
+		last_press_time = now;
+		repeating = TRUE;
+	}
+	last_button = button;
+	last_event_time = now;
+}
+
+/* ---------- drawing */
+
+static void add_target(
+	float x0,
+	float y0,
+	float x1,
+	float y1,
+	short row,
+	short button)
+{
+	struct target *target;
+
+	if (menu_screens.target_count >= MAXIMUM_TARGETS)
+		return;
+	target = &menu_screens.targets[menu_screens.target_count++];
+	target->x0 = x0;
+	target->y0 = y0;
+	target->x1 = x1;
+	target->y1 = y1;
+	target->row = row;
+	target->button = button;
+}
+
+/* a line's label, value (NULL: none, a row that opens a page), whether it
+steps (arrows), whether it can be used, and its help */
+static void line_shown(
+	struct line const *line,
+	char *label,
+	int label_size,
+	char *value,
+	int value_size,
+	boolean *arrows,
+	boolean *usable,
+	char const **help)
+{
+	*arrows = FALSE;
+	*usable = TRUE;
+	*help = NULL;
+	value[0] = '\0';
+	switch (line->kind)
+	{
+	case _line_link:
+	{
+		struct screen_page const *page = &screen_now()->pages[line->index];
+
+		snprintf(label, (size_t)label_size, "%s", page->label);
+		*help = page->help;
+#ifdef HALO_PORT_MODERN_LIGHTING
+		/* (MODERN LIGHTING shows what its page has on, as the values chosen
+		show it) */
+		if (!strcmp(page->name, "lighting"))
+		{
+			struct settings_row const *ray_tracing = settings_row_for_key("display.ray_tracing");
+			struct settings_row const *glow = settings_row_for_key("display.glow");
+			struct staged const *ray_tracing_staged = ray_tracing ? staged_of_row(ray_tracing) : NULL;
+			struct staged const *glow_staged = glow ? staged_of_row(glow) : NULL;
+			char ray_tracing_value[32], glow_value[32];
+
+			if (ray_tracing_staged && ray_tracing_staged->chosen >= 0)
+				settings_row_choice(ray_tracing, ray_tracing_staged->chosen, ray_tracing_value,
+					sizeof(ray_tracing_value), NULL, 0);
+			else
+				snprintf(ray_tracing_value, sizeof(ray_tracing_value), "%s", config_string("display.ray_tracing"));
+			if (glow_staged && glow_staged->chosen >= 0)
+				settings_row_choice(glow, glow_staged->chosen, glow_value, sizeof(glow_value), NULL, 0);
+			else
+				snprintf(glow_value, sizeof(glow_value), "%s", config_string("display.glow"));
+			halo_ml_settings_summary_of(ray_tracing_value, glow_value, value, value_size);
+			if (!halo_ml_ray_tracing_shown())
+				*help = "Glow. Off looks like the Xbox.";
+		}
+#endif
+		break;
+	}
+	case _line_update:
+#ifdef SCREENS_INSTALL_UPDATE
+	{
+		static char line_text[256];
+		char latest[48] = "";
+		int state = updater_install_status(line_text, sizeof(line_text));
+		int index;
+
+		snprintf(label, (size_t)label_size, "INSTALL UPDATE");
+		updater_ready(latest, sizeof(latest));
+		if (state == UPDATER_INSTALL_DOWNLOADING)
+			updater_install_amount(value, value_size);
+		else if (state == UPDATER_INSTALL_INSTALLING)
+			snprintf(value, (size_t)value_size, "RESTARTING");
+		else if (state == UPDATER_INSTALL_WAITING)
+			snprintf(value, (size_t)value_size, "AFTER THIS GAME");
+		else if (state == UPDATER_INSTALL_FAILED)
+			snprintf(value, (size_t)value_size, "TRY AGAIN");
+		else
+			snprintf(value, (size_t)value_size, "%s", latest);
+		for (index = 0; value[index]; index++)
+		{
+			if (value[index] >= 'a' && value[index] <= 'z')
+				value[index] = (char)(value[index] - 'a' + 'A');
+		}
+		*help = state != UPDATER_INSTALL_IDLE && line_text[0] ? line_text :
+			"Download the new version. Chupathingy restarts.";
+	}
+#endif
+		break;
+	case _line_privacy:
+#ifndef HALO_CONSOLE_NO_DELTA_PROFILE
+	{
+		struct staged const *staged = staged_of_privacy(line->index);
+
+		snprintf(label, (size_t)label_size, "%s", profile_screen_privacy_label(line->index));
+		*help = profile_screen_privacy_help(line->index);
+		if (!staged || staged->chosen < 0)
+		{
+			snprintf(value, (size_t)value_size, "-");
+			*usable = FALSE;
+		}
+		else
+		{
+			snprintf(value, (size_t)value_size, "%s",
+				profile_screen_privacy_value_name(line->index, (short)staged->chosen));
+			*arrows = TRUE;
+		}
+	}
+#endif
+		break;
+	default:
+	{
+		struct staged const *staged = staged_of_row(line->row);
+
+		snprintf(label, (size_t)label_size, "%s", settings_row_label(line->row));
+		*help = settings_row_help(line->row);
+		if (settings_row_unavailable(line->row))
+		{
+			settings_row_value(line->row, value, value_size);
+			*usable = FALSE;
+		}
+		else if (staged && staged->chosen >= 0)
+		{
+			settings_row_choice(line->row, staged->chosen, NULL, 0, value, value_size);
+			*arrows = TRUE;
+		}
+		else
+		{
+			settings_row_value(line->row, value, value_size);
+			*arrows = settings_row_arrows(line->row);
+		}
+		/* (why it can't be on here: RAY TRACING: NO RAY TRACING ON THIS GPU) */
+		if (settings_row_note(line->row))
+			*help = settings_row_note(line->row);
+		break;
+	}
+	}
+}
+
+/* a small triangle pointing left (direction -1) or right (1), centered on
+x, y its top: thin slices, sharp at any size, as the widgets' arrows */
+static void render_arrow(
+	float x,
+	float y,
+	short direction,
+	unsigned int color)
+{
+	float const width = 5.5f, height = 9.0f;
+	short const slices = 22;
+	short slice;
+
+	for (slice = 0; slice < slices; slice++)
+	{
+		float share = (slice + 0.5f) / slices;
+		float tall = height * (direction > 0 ? 1.0f - share : share);
+		float left = x - width * 0.5f + width * slice / slices;
+
+		ui_overlay_rect(left, y + (height - tall) * 0.5f, width / slices + 0.05f, tall, 0.0f, color);
+	}
+}
+
+/* text that fits width at size: made smaller, never cut */
+static float fitted_size(
+	int font,
+	float size,
+	float width,
+	char const *text)
+{
+	float drawn = ui_overlay_text_width(font, size, text);
+
+	return drawn > width && drawn > 0.0f ? size * width / drawn : size;
+}
+
+static void render_row(
+	struct line const *line,
+	short index,
+	float y,
+	boolean lit)
+{
+	char label[96], value[96], text[104];
+	boolean arrows, usable;
+	char const *help;
+	float height = screen_now()->row_height, size = screen_now()->text_size;
+	float text_y = y + (height - size) * 0.5f + 0.25f;
+	unsigned int time = (unsigned int)system_milliseconds();
+
+	line_shown(line, label, sizeof(label), value, sizeof(value), &arrows, &usable, &help);
+	ui_overlay_rect(ROWS_X, y, ROWS_WIDTH, height, height * 0.5f, lit ? COLOR_ROW_LIT : COLOR_ROW);
+	if (lit)
+	{
+		ui_overlay_plasma(ROWS_X, y, ROWS_WIDTH, height, height * 0.5f, COLOR_PLASMA, time);
+		ui_overlay_outline(ROWS_X - 1.0f, y - 1.0f, ROWS_WIDTH + 2.0f, height + 2.0f, height * 0.5f + 1.0f, 1.5f,
+			COLOR_ROW_EDGE);
+	}
+	/* (a setting's label ends in a colon, as the pages of widgets had it) */
+	snprintf(text, sizeof(text), "%s%s", label, line->kind == _line_link ? "" : ":");
+	ui_overlay_text_glow(UI_FONT_MENU, fitted_size(UI_FONT_MENU, size, VALUE_X - VALUE_HALF - LABEL_X - 14.0f, text),
+		LABEL_X, text_y, UI_ALIGN_LEFT, usable ? COLOR_LABEL : COLOR_LABEL_OFF, COLOR_LABEL_GLOW, text);
+	if (value[0])
+	{
+		float width = VALUE_HALF * 2.0f - 28.0f;
+
+		ui_overlay_text(UI_FONT_MENU, fitted_size(UI_FONT_MENU, size, width, value), VALUE_X, text_y, UI_ALIGN_CENTER,
+			usable ? COLOR_VALUE : COLOR_VALUE_OFF, value);
+		if (arrows && usable)
+		{
+			render_arrow(VALUE_X - VALUE_HALF, y + (height - 9.0f) * 0.5f, -1, COLOR_ARROW);
+			render_arrow(VALUE_X + VALUE_HALF, y + (height - 9.0f) * 0.5f, 1, COLOR_ARROW);
+		}
+	}
+	add_target(ROWS_X, y, ROWS_WIDTH + ROWS_X, y + height, index, NONE);
+}
+
+/* the help line of the row chosen, broken at its spaces to fit (two lines
+at most, as the pages of widgets had room for) */
+static void render_help(
+	char const *help,
+	float top,
+	unsigned int color)
+{
+	char line[160];
+	short lines = 0;
+
+	while (help && *help && lines < 3)
+	{
+		int length = 0, fit = 0;
+
+		while (help[length] && length < (int)sizeof(line) - 1)
+		{
+			if (help[length] == ' ' || !help[length + 1])
+			{
+				int end = help[length] == ' ' ? length : length + 1;
+
+				memcpy(line, help, (size_t)end);
+				line[end] = '\0';
+				if (ui_overlay_text_width(UI_FONT_MENU, HELP_SIZE, line) > HELP_WIDTH && fit)
+					break;
+				fit = end;
+			}
+			length++;
+		}
+		if (!fit)
+			fit = length;
+		memcpy(line, help, (size_t)fit);
+		line[fit] = '\0';
+		ui_overlay_text(UI_FONT_MENU, HELP_SIZE, HELP_X, top + lines * HELP_LINE, UI_ALIGN_LEFT, color, line);
+		help += fit;
+		while (*help == ' ')
+			help++;
+		lines++;
+	}
+}
+
+/* a prompt as the pages of widgets had it: the button, then "=WORD"; its
+width */
+static float prompt(
+	int glyph,
+	short button,
+	char const *word,
+	float x)
+{
+	float width;
+	char text[48];
+
+	width = ui_overlay_button(glyph, UI_PROMPT_BUTTON_SIZE * 0.9f, x, PROMPT_Y + 2.0f, 0xFFFFFFFF) + 2.0f;
+	snprintf(text, sizeof(text), "=%s", word);
+	width += ui_overlay_text_glow(UI_FONT_MENU, PROMPT_TEXT, x + width, PROMPT_Y - 1.0f, UI_ALIGN_LEFT, COLOR_LABEL,
+		COLOR_LABEL_GLOW, text);
+	add_target(x - 2.0f, PROMPT_Y - 4.0f, x + width + 2.0f, PROMPT_Y + 20.0f, NONE, button);
+	return width;
+}
+
+/* ---------- public code */
+
+boolean menu_screens_open_in_place_of(
+	char const *tag_name)
+{
+	short screen;
+
+	if (!tag_name || strcmp(config_string("display.menus_engine"), "overlay") || !pc_menus_chupathingy() ||
+		!ui_overlay_available())
+	{
+		return FALSE;
+	}
+	for (screen = 0; screen < NUMBER_OF_SCREENS; screen++)
+	{
+		if (!_stricmp(tag_name, screens[screen].tag_name))
+		{
+			open_screen(screen);
+			return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+boolean menu_screens_active(
+	void)
+{
+	return menu_screens.active;
+}
+
+/* each frame (ui_widget.c's process_ui_widgets), before the menus: the
+screen debug.menu_open names ("settings/video", with "#view=<page>" a
+nested page open), to look at it */
+void menu_screens_update(
+	boolean menu_open)
+{
+	char const *open = config_string("debug.menu_open");
+	short screen;
+
+	if (menu_screens.debug_opened || !menu_open || strncmp(open, "settings/", 9))
+		return;
+	menu_screens.debug_opened = TRUE;
+	for (screen = 0; screen < NUMBER_OF_SCREENS; screen++)
+	{
+		size_t length = strlen(screens[screen].debug_name);
+
+		if (!strncmp(open, screens[screen].debug_name, length) && (!open[length] || open[length] == '#'))
+		{
+			char const *view = strstr(open, "#view=");
+
+			open_screen(screen);
+			if (view && page_named(view + 6) != NONE)
+				menu_screens.page = page_named(view + 6);
+			return;
+		}
+	}
+}
+
+void menu_screens_process(
+	void)
+{
+	struct event_record event;
+
+	stage_site_values();
+	while (menu_screens.active && get_next_event(&event, NONE))
+	{
+		if (event.type == SCREENS_EVENT_BUTTON)
+		{
+			short button = event.data.button.index;
+
+			if (button >= _gamepad_binary_button_dpad_up && button <= _gamepad_binary_button_dpad_right)
+				held_press(button);
+			else if (event.data.button.value == 1)
+				press(button);
+		}
+		else if (event.type == SCREENS_EVENT_LEFT_STICK)
+		{
+			if (event.data.stick.y == SHORT_MAX)
+				held_press(_gamepad_binary_button_dpad_up);
+			else if (event.data.stick.y == SHORT_MIN)
+				held_press(_gamepad_binary_button_dpad_down);
+			else if (event.data.stick.x == SHORT_MIN)
+				held_press(_gamepad_binary_button_dpad_left);
+			else if (event.data.stick.x == SHORT_MAX)
+				held_press(_gamepad_binary_button_dpad_right);
+		}
+	}
+	/* (the menu behind takes nothing while the screen is up) */
+	event_manager_flush();
+}
+
+void menu_screens_pointer(
+	struct halo_ui_pointer const *pointer)
+{
+	short index;
+
+	if (!menu_screens.active)
+		return;
+	if (pointer->right_clicks)
+	{
+		press(_gamepad_analog_button_b);
+		return;
+	}
+	if (pointer->wheel_steps)
+		press(pointer->wheel_steps > 0 ? _gamepad_binary_button_dpad_up : _gamepad_binary_button_dpad_down);
+	/* (the pointer moved over a row: that row chosen, as the widgets' hover) */
+	if (pointer->moved && !pointer->touch &&
+		(pointer->x != menu_screens.pointer_x || pointer->y != menu_screens.pointer_y))
+	{
+		menu_screens.pointer_x = pointer->x;
+		menu_screens.pointer_y = pointer->y;
+		for (index = 0; index < menu_screens.target_count; index++)
+		{
+			struct target const *target = &menu_screens.targets[index];
+
+			if (target->row != NONE && pointer->x >= target->x0 && pointer->x < target->x1 && pointer->y >= target->y0 &&
+				pointer->y < target->y1 && menu_screens.row[menu_screens.page] != target->row)
+			{
+				menu_screens.row[menu_screens.page] = target->row;
+				ui_play_audio_feedback_sound(SOUND_CURSOR);
+				break;
+			}
+		}
+	}
+	if (!pointer->left_clicks)
+		return;
+	for (index = 0; index < menu_screens.target_count; index++)
+	{
+		struct target const *target = &menu_screens.targets[index];
+		struct line line;
+
+		if (pointer->click_x < target->x0 || pointer->click_x >= target->x1 || pointer->click_y < target->y0 ||
+			pointer->click_y >= target->y1)
+		{
+			continue;
+		}
+		if (target->button != NONE)
+		{
+			press(target->button);
+			return;
+		}
+		/* (a tap or a click on a row: it is chosen; then a row that opens a
+		page opens it, and a value steps, left of its middle back) */
+		menu_screens.row[menu_screens.page] = target->row;
+		if (!line_now(&line))
+			return;
+		if (line.kind == _line_link || line.kind == _line_update)
+			page_accept();
+		else if (pointer->click_x >= VALUE_X - VALUE_HALF - 12.0f)
+			step(pointer->click_x < VALUE_X ? -1 : 1);
+		return;
+	}
+}
+
+/* each frame (ui_widget.c's render_ui_widgets, the first player's) */
+void menu_screens_render(
+	void)
+{
+	struct screen const *screen;
+	struct line lines[MAXIMUM_LINES];
+	short count, index, shown, chosen, *first;
+	float x, bottom;
+	char label[96], value[96];
+	boolean arrows, usable;
+	char const *help = NULL;
+
+	if (!menu_screens.active || !ui_overlay_available())
+		return;
+	screen = screen_now();
+	menu_screens.target_count = 0;
+	ui_style_clock((unsigned int)system_milliseconds());
+	ui_overlay_text_glow(UI_FONT_TITLE, TITLE_SIZE, TITLE_X, TITLE_Y, UI_ALIGN_LEFT, COLOR_TITLE, COLOR_TITLE_GLOW,
+		screen->title);
+	ui_overlay_rect(-400.0f, BAND_TOP, 1440.0f, BAR_TOP - BAND_TOP, 0.0f, COLOR_BAND_SHADE);
+	ui_overlay_band(-400.0f, 1040.0f, BAND_TOP, BAR_TOP - 1.0f);
+	ui_overlay_prompt_bar(-400.0f, 1040.0f, BAR_TOP, BAR_BOTTOM);
+
+	count = page_lines(menu_screens.page, lines);
+	chosen = menu_screens.row[menu_screens.page];
+	if (chosen >= count)
+		chosen = menu_screens.row[menu_screens.page] = (short)(count ? count - 1 : 0);
+	/* (more rows than fit above the help: the window moves with the choice) */
+	bottom = screen->help_top - 4.0f;
+	shown = (short)((bottom - screen->rows_top + (screen->spacing - screen->row_height)) / screen->spacing);
+	first = &menu_screens.first[menu_screens.page];
+	if (chosen < *first)
+		*first = chosen;
+	else if (chosen >= *first + shown)
+		*first = (short)(chosen - shown + 1);
+	*first = (short)MAX(0, MIN(*first, MAX(0, count - shown)));
+	for (index = *first; index < count && index < *first + shown; index++)
+		render_row(&lines[index], index, screen->rows_top + (index - *first) * screen->spacing, index == chosen);
+	if (count > shown)
+	{
+		float track = shown * screen->spacing - (screen->spacing - screen->row_height);
+		float thumb = track * shown / count;
+
+		ui_overlay_rect(ROWS_X + ROWS_WIDTH + 6.0f, screen->rows_top, 3.0f, track, 1.5f, COLOR_BAR);
+		ui_overlay_rect(ROWS_X + ROWS_WIDTH + 5.0f, screen->rows_top + (track - thumb) * *first / (count - shown), 5.0f,
+			thumb, 2.5f, COLOR_BAR_THUMB);
+	}
+	if (chosen < count)
+	{
+		line_shown(&lines[chosen], label, sizeof(label), value, sizeof(value), &arrows, &usable, &help);
+		render_help(help, screen->help_top, lines[chosen].kind == _line_setting && settings_row_note(lines[chosen].row) ?
+			COLOR_NOTE : COLOR_HELP);
+	}
+
+	/* the prompts, where the pages of widgets had theirs */
+	prompt(UI_BUTTON_Y, _gamepad_analog_button_y, "DEFAULTS", 20.0f);
+	x = 330.0f;
+	x += prompt(UI_BUTTON_B, _gamepad_analog_button_b, menu_screens.page ? "BACK" : "CANCEL", x) + 22.0f;
+	prompt(UI_BUTTON_A, _gamepad_analog_button_x, "ACCEPT", MAX(x, 473.0f));
+}
+
+#endif

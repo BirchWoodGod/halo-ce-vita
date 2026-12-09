@@ -49,8 +49,7 @@ for one not there) they are found in Custom Edition's by their tags' paths
 #include "content_sha256.h"
 #include "halo_map_families.h"
 #include "halopc_bitmap_offsets.h"
-#include "opensauce_mod_sets.h"
-#include "opensauce_survey.h"
+#include "map_kind.h"
 #ifndef HALO_CONSOLE
 #include "ce_sound_pool.h"
 #endif
@@ -1363,7 +1362,7 @@ static boolean ce_retail_bitmaps(
 				if (*stood_in < 16)
 					error(_error_silent, "HaloMD map: bitmap %ld of %s is not in bitmaps.map: stood in for", index, name);
 				/* (an OpenSauce map's log counts every one: opensauce_survey.c) */
-				opensauce_survey_note_resource_miss("bitmap (not in bitmaps.map)", name);
+				map_kind_resource_miss("bitmap (not in bitmaps.map)", name);
 			}
 			(*stood_in)++;
 		}
@@ -1634,7 +1633,7 @@ static boolean ce_resources_place_read(
 	long stood_in = 0, silenced = 0, resized = 0, reindexed = 0, renamed = 0;
 	long halo_pc_bitmaps = 0, halo_pc_sounds = 0;
 	/* (an OpenSauce map's mod data set, read with these files) */
-	char const *mod_set = opensauce_mod_set_stock();
+	char const *mod_set = map_kind_stock_resource_set();
 
 	*copied = 0;
 	csmemset(types, 0, tag_count);
@@ -1886,7 +1885,7 @@ static boolean ce_bitmaps_check(
 {
 	boolean indexed = type != 0;
 	short file_type = type == _ce_resource_halo_pc_bitmaps + 1 ? _ce_resource_halo_pc_bitmaps : _ce_resource_bitmaps;
-	char const *mod_set = opensauce_mod_set_stock();
+	char const *mod_set = map_kind_stock_resource_set();
 	byte *group = ce_image_pointer(image, instance->base_address, CE_BITMAP_GROUP_SIZE);
 	char const *name = ce_image_tag_name(image, instance);
 	byte *bitmaps;
@@ -1956,7 +1955,7 @@ static boolean ce_sound_check(
 {
 	boolean indexed = type != 0;
 	short file_type = type == _ce_resource_halo_pc_sounds + 1 ? _ce_resource_halo_pc_sounds : _ce_resource_sounds;
-	char const *mod_set = opensauce_mod_set_stock();
+	char const *mod_set = map_kind_stock_resource_set();
 
 	byte *sound = ce_image_pointer(image, instance->base_address, CE_SOUND_HEADER_SIZE);
 	char const *name = ce_image_tag_name(image, instance);
@@ -3107,7 +3106,7 @@ static int ce_sound_job_decode(
 						}
 						error(_error_silent, "Custom Edition maps: %s: a long Ogg Vorbis permutation could not be "
 							"decoded; it does not play", ce_loaded_tag_name(job->instance));
-						opensauce_survey_note_resource_miss("sound (Ogg Vorbis permutation that does not play)",
+						map_kind_resource_miss("sound (Ogg Vorbis permutation that does not play)",
 							ce_loaded_tag_name(job->instance));
 						result = _ce_sound_failed;
 						break;
@@ -3191,7 +3190,7 @@ static int ce_sound_job_decode(
 				error(_error_silent, "Custom Edition maps: %s: an Ogg Vorbis permutation of %d channels at %d Hz "
 					"in a sound of %d at %d Hz; it does not play", ce_loaded_tag_name(job->instance),
 					channels, rate, job->encoding ? 2 : 1, job->played_rate);
-				opensauce_survey_note_resource_miss("sound (Ogg Vorbis permutation that does not play)",
+				map_kind_resource_miss("sound (Ogg Vorbis permutation that does not play)",
 					ce_loaded_tag_name(job->instance));
 				ce_vorbis_free(samples);
 				result = _ce_sound_failed;
@@ -3768,7 +3767,7 @@ static void ce_sounds_decode(
 						ce_loaded_tag_name(instance));
 					full_told = TRUE;
 				}
-				opensauce_survey_note_resource_miss("sound (no room in the decoded sounds' file)",
+				map_kind_resource_miss("sound (no room in the decoded sounds' file)",
 					ce_loaded_tag_name(instance));
 			}
 			ce_sound_job_free(&job);

@@ -774,6 +774,9 @@ void guide_render(void);
 /* the pause menu's DELTA with what waits in it ("DELTA 2"), for
 its text's string list; NULL to leave it */
 wchar_t const *guide_pause_label(long string_list_tag);
+/* port: the Chupathingy menus' settings pages on the overlay
+(port/linux/game/menu_screens.c), in place of their widgets' */
+#include "halo_menu_screens.h"
 #endif
 #if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
 /* port: the Forge menu (port/linux/game/forge_menu.c): the Multiplayer
@@ -2656,7 +2659,7 @@ static boolean ui_widget_screens_of_code_active(
 		lobby_screen_active();
 
 #ifdef HALO_GUIDE
-	active = active || guide_active();
+	active = active || guide_active() || menu_screens_active();
 #endif
 #if defined(HALO_GUIDE) && !defined(HALO_CONSOLE_NO_FORGE)
 	active = active || forge_menu_active();
@@ -4756,6 +4759,18 @@ static void event_handler_dispatch(
 	boolean close_current = FALSE;
 	boolean close_all = FALSE;
 
+#ifdef HALO_GUIDE
+	/* port: a row of the Chupathingy menus' SETTINGS that opens Video,
+	Audio or Network Setup: the page on the overlay instead, when
+	display.menus_engine says so (menu_screens.c) */
+	if (handler->widget_tag.index != NONE && pc_menu_tag(widget->definition_tag_index) &&
+		(handler->event_type == _gamepad_analog_button_a || handler->event_type == _gamepad_binary_button_start) &&
+		menu_screens_open_in_place_of(tag_get_name(handler->widget_tag.index)))
+	{
+		ui_play_audio_feedback_sound(_ui_audio_feedback_forward);
+		return;
+	}
+#endif
 #if defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_ONLINE_GAMES)
 	/* ONLINE GAMES (System Link's item copied): the game list's screen, not
 	System Link's */
@@ -9295,6 +9310,10 @@ static void ui_widgets_process_mouse(
 #endif
 	if (pointer_active && !keyboard_active && invite_prompt_active())
 		invite_prompt_pointer(&pointer);
+#ifdef HALO_GUIDE
+	else if (pointer_active && !keyboard_active && menu_screens_active())
+		menu_screens_pointer(&pointer);
+#endif
 #ifndef HALO_CONSOLE_NO_DELTA_PROFILE
 	else if (pointer_active && !keyboard_active && profile_screen_active())
 		profile_screen_pointer(&pointer);
@@ -10138,6 +10157,12 @@ void render_ui_widgets(
 				should_render = FALSE;
 				widget_instance_game_data_recursive(widget);
 			}
+#ifdef HALO_GUIDE
+			/* (the Chupathingy menus' settings pages on the overlay too: the
+			screen they were opened from is not drawn under them) */
+			if (should_render && menu_screens_active() && !widget->widget_is_error_dialog)
+				should_render = FALSE;
+#endif
 #ifndef HALO_CONSOLE_NO_DELTA_PROFILE
 			/* (Delta Profile's screen of code too; its dialogs alone are
 			drawn over the menus) */
@@ -10249,6 +10274,9 @@ void render_ui_widgets(
 #endif
 	if (first_players_render)
 	{
+#ifdef HALO_GUIDE
+		menu_screens_render();
+#endif
 #ifndef HALO_CONSOLE_NO_CONTROLS
 		controls_screen_render();
 #endif
@@ -11586,6 +11614,17 @@ void process_ui_widgets(
 	if (invite_prompt_active())
 	{
 		invite_prompt_process();
+
+		return;
+	}
+#endif
+#ifdef HALO_GUIDE
+	/* port: the Chupathingy menus' settings pages on the overlay, over the
+	settings or Delta Profile's screen they were opened from */
+	menu_screens_update(widget_globals.active_widgets[0] != NULL);
+	if (menu_screens_active())
+	{
+		menu_screens_process();
 
 		return;
 	}

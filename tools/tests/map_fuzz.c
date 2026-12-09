@@ -2073,59 +2073,82 @@ boolean pc_menu_owns(unsigned long address, long size)
 }
 
 #include "opensauce.h"
-#include "opensauce_maps.h"
 #include "opensauce_mod_sets.h"
-/* (SPV3 mode, spv3_mode.c, and OpenSauce's larger tag window,
-opensauce_maps.c, not in the harness: always off, so the checks see Custom
-Edition's own limits. A mod data set alone is accepted as opensauce_maps.c
-accepts it, its name read by opensauce_mod_sets.c, which is in the harness,
-and its resources checked against the stock files: ce_resources.c) */
-boolean spv3_mode_active(void) { return FALSE; }
-unsigned long opensauce_maps_tag_cache_size(unsigned long custom_edition_size) { return custom_edition_size; }
-boolean opensauce_maps_accepts_header(char const *map_name, unsigned short flags)
+#include "map_kind.h"
+/* (the modes' hooks, map_kind.c, not in the harness, nor the modes: SPV3
+mode, spv3_mode.c, Stubbs mode, stubbs_mode.c, and OpenSauce's larger tag
+window and its log, opensauce_maps.c and opensauce_survey.c. No mode is on,
+none owns tag data, and the checks see Custom Edition's own limits. A mod
+data set alone is accepted as opensauce_map.c's hooks accept it, its name
+read by opensauce_mod_sets.c, which is in the harness, and its resources
+checked against the stock files: ce_resources.c) */
+boolean map_kind_mode_on(unsigned long kinds)
+{
+	(void)kinds;
+	return FALSE;
+}
+boolean map_kind_owns_data(void const *address, long size)
+{
+	(void)address;
+	(void)size;
+	return FALSE;
+}
+unsigned long map_kind_tag_cache_size(unsigned long custom_edition_size) { return custom_edition_size; }
+/* (opensauce_mod_sets.c is in the Custom Edition target alone, as
+ce_map_checks.c and ce_resources.c, which call these, are) */
+void map_kind_check_started(char const *map_name)
+{
+#ifdef MAP_FUZZ_CE
+	opensauce_mod_set_check_started(map_name);
+#else
+	(void)map_name;
+#endif
+}
+boolean map_kind_header_accepted(char const *map_name, void const *header, unsigned long size, unsigned short flags)
 {
 	(void)map_name;
 #ifdef MAP_FUZZ_CE
+	if ((flags & (1 << _opensauce_header_uses_mod_data_files_bit)) &&
+		!opensauce_mod_set_header((unsigned char const *)header, size))
+	{
+		return FALSE;
+	}
 	return flags == (1 << _opensauce_header_uses_mod_data_files_bit) && opensauce_mod_set_accepted();
 #else
+	(void)header;
+	(void)size;
 	(void)flags;
 	return FALSE;
 #endif
 }
-void opensauce_maps_check_started(void) { }
-void opensauce_maps_session_now(struct opensauce_maps_session *session)
-{
-	memset(session, 0, sizeof(*session));
-}
-boolean opensauce_maps_online_allows(char const *map_name, unsigned short flags,
-	struct opensauce_maps_session const *session)
-{
-	(void)map_name;
-	(void)flags;
-	(void)session;
-	return TRUE;
-}
-short opensauce_maps_online_rule(char const *map_name, unsigned short flags, boolean multiplayer,
-	struct opensauce_maps_session const *session)
+short map_kind_online_rule(char const *map_name, unsigned short flags, boolean multiplayer)
 {
 	(void)map_name;
 	(void)flags;
 	(void)multiplayer;
-	(void)session;
-	return _opensauce_online_allowed;
+	return _map_kind_online_allowed;
 }
-void opensauce_maps_check_done(void) { }
-void spv3_mode_log(char const *format, ...) { (void)format; }
-
-/* (an OpenSauce map's log, opensauce_survey.c, not in the harness: nothing
-logged) */
-boolean opensauce_survey_wanted(void const *cache_header)
+void map_kind_check_done(boolean passed)
+{
+#ifdef MAP_FUZZ_CE
+	opensauce_mod_set_check_done(passed);
+#else
+	(void)passed;
+#endif
+}
+void map_kind_checked(char const *map_name, char const *refusal)
+{
+	(void)map_name;
+	(void)refusal;
+}
+unsigned long map_kind_survey_limit(void) { return 0; }
+boolean map_kind_survey_wanted(void const *cache_header)
 {
 	(void)cache_header;
 	return FALSE;
 }
-void opensauce_survey_map(char const *map_name, void const *cache_header, void const *tags,
-	unsigned long tag_data_size, unsigned long file_size)
+void map_kind_survey(char const *map_name, void const *cache_header, void const *tags, unsigned long tag_data_size,
+	unsigned long file_size)
 {
 	(void)map_name;
 	(void)cache_header;
@@ -2133,27 +2156,16 @@ void opensauce_survey_map(char const *map_name, void const *cache_header, void c
 	(void)tag_data_size;
 	(void)file_size;
 }
-void opensauce_survey_checked(char const *map_name, char const *refusal)
+char const *map_kind_stock_resource_set(void)
 {
-	(void)map_name;
-	(void)refusal;
+#ifdef MAP_FUZZ_CE
+	return opensauce_mod_set_stock();
+#else
+	return NULL;
+#endif
 }
-void opensauce_survey_note_resource_miss(char const *kind, char const *tag_name)
+void map_kind_resource_miss(char const *kind, char const *tag_name)
 {
 	(void)kind;
 	(void)tag_name;
-}
-
-/* (tag_validate.c asks whether tag data is Stubbs the Zombie's own, and
-whether Stubbs mode is on for its layout: stubbs_mode.c, not in the
-harness) */
-boolean stubbs_mode_owns_data(void const *address, long size)
-{
-	(void)address;
-	(void)size;
-	return FALSE;
-}
-boolean stubbs_mode_active(void)
-{
-	return FALSE;
 }

@@ -58,7 +58,7 @@ yet. If VULKAN still fails for you, tell us and send your logs.
 ### Older graphics cards
 
 The game skips Vulkan drivers that run badly on older computers and uses
-OpenGL. If the game is slow, set **PERFORMANCE** to **POTATO** in the
+OpenGL. If the game is slow, set **PRESET** to **PERFORMANCE** in the
 display settings, and try **LIGHT EFFECTS** at **LOW** or **OFF**. More in
 [docs/settings.md](settings.md#renderers).
 

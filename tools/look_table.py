@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 # SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The look presets' table (display.look), made from the code so it can't drift.
+"""The looks' table (display.preset's Xbox and Chupathingy), made from the code so it can't drift.
 
 Reads port/linux/src/port_config.c: the settings each look sets
 (config_look_knobs), each setting's builds and default (the 64-bit
@@ -44,6 +44,13 @@ SHOWS = {
     "display.high_res_hud": "The HUD drawn from the maps' own pictures.",
     "display.high_res_text": "The menus' and the HUD's text in the maps' own bitmap fonts.",
     "display.hud_safe_zone": "The HUD 48 and 36 in from the screen's edges in split screen too.",
+    "display.performance_mode": "Everything drawn: no performance mode at the start.",
+}
+
+# The builds a setting is on when its platform flags don't say it (a
+# console's own, under a HALO_CONSOLE_* define).
+BUILDS = {
+    "display.performance_mode": "Steam Link (HALO_CONSOLE_PERFORMANCE_MODE)",
 }
 
 
@@ -137,7 +144,7 @@ def rows():
         _, default, where = settings[knob["name"]]
         default = tuning_table.strip_quotes(macros.get(default, default).replace('\\"', '"'))
         result.append({
-            "name": knob["name"], "builds": builds(where), "default": default,
+            "name": knob["name"], "builds": BUILDS.get(knob["name"]) or builds(where), "default": default,
             "looks": [None if value is None or value == default else value for value in knob["looks"]],
             "shows": SHOWS[knob["name"]],
         })
@@ -150,7 +157,7 @@ def look_cell(value):
 
 def table():
     lines = [BEGIN, "",
-             "| Setting | Builds | Default | Chupathingy sets | Xbox sets | What the Xbox look shows |",
+             "| Setting | Builds | Default | Chupathingy sets | Xbox sets | What the Xbox preset shows |",
              "| --- | --- | --- | --- | --- | --- |"]
     for row in rows():
         lines.append(f"| `{row['name']}` | {row['builds']} | `{row['default']}` | {look_cell(row['looks'][0])} | "

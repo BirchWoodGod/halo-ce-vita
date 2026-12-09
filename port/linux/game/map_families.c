@@ -14,8 +14,7 @@ play it); the files are looked for only on the builds that play such maps
 #include "halo_join_reasons.h"
 #ifdef HALO_MAP_LIST
 #include "halo_map_packs.h"
-#include "spv3_mode.h"
-#include "opensauce_maps.h"
+#include "map_kind.h"
 #endif
 #include "../src/map_archive.h"
 #include "../src/map_file_hash.h"
@@ -622,21 +621,32 @@ static boolean cache_file_is(
 	return result;
 }
 
-#if defined(HALO_MAP_LIST) && defined(OPENSAUCE_MAPS)
-/* whether a cache is for local play only (opensauce_maps_header_local_only:
-an OpenSauce map whose header asks for something) */
+#ifdef HALO_MAP_LIST
+/* whether a mode says a cache is for local play only (struct map_kind_mode's
+header_local_only: an OpenSauce map whose header asks for something,
+opensauce_maps.c); the file is read only when a mode asks */
 static boolean cache_file_local_only(
 	char const *path)
 {
 	unsigned char header[0x78];
 	unsigned long bytes_read = 0;
-	HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+	HANDLE file;
 	boolean result = FALSE;
+	struct map_kind_mode const *mode;
+	long index;
 
+	for (index = 0; (mode = map_kind_mode_get(index)) != NULL && !mode->header_local_only; index++)
+		;
+	if (!mode)
+		return FALSE;
+	file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
 	if (file == INVALID_HANDLE_VALUE)
 		return FALSE;
 	if (ReadFile(file, header, sizeof(header), &bytes_read, NULL) && bytes_read == sizeof(header))
-		result = opensauce_maps_header_local_only(header);
+	{
+		for (index = 0; !result && (mode = map_kind_mode_get(index)) != NULL; index++)
+			result = mode->header_local_only && mode->header_local_only(header);
+	}
 	CloseHandle(file);
 	return result;
 }
@@ -757,20 +767,18 @@ static boolean place_file(
 {
 	long count, index;
 	struct map_family_place const *places = family_places(family, &count);
-
 #ifdef HALO_MAP_LIST
-	/* (in SPV3 mode, its maps first: maps_spv3\<file>.yelo, spv3_mode.c) */
-	if (family == _map_family_custom_edition && spv3_mode_map_path(file, path, size) &&
-		place_cache_file(path, size, family_cache_version(family)))
+	struct map_kind_mode const *mode;
+
+	/* (a mode's maps first: in SPV3 mode, maps_spv3\<file>.yelo, spv3_mode.c;
+	with an OpenSauce mod's menus, maps_<pack>\<file>.yelo, opensauce_maps.c) */
+	for (index = 0; family == _map_family_custom_edition && (mode = map_kind_mode_get(index)) != NULL; index++)
 	{
-		return TRUE;
-	}
-	/* (with an OpenSauce mod's menus, its maps first: maps_<pack>\<file>.yelo,
-	opensauce_maps.c) */
-	if (family == _map_family_custom_edition && opensauce_maps_pack_map_path(file, path, size) &&
-		place_cache_file(path, size, family_cache_version(family)))
-	{
-		return TRUE;
+		if (mode->map_path_first && mode->map_path_first(file, path, size) &&
+			place_cache_file(path, size, family_cache_version(family)))
+		{
+			return TRUE;
+		}
 	}
 #endif
 	for (index = 0; index < count; index++)
@@ -783,12 +791,15 @@ static boolean place_file(
 			return TRUE;
 	}
 #ifdef HALO_MAP_LIST
-	/* (then any OpenSauce map's: maps_os\<file>.yelo, after Custom Edition's
-	own places, so none of theirs changes: opensauce_maps.c) */
-	if (family == _map_family_custom_edition && opensauce_maps_folder_map_path(file, path, size) &&
-		place_cache_file(path, size, family_cache_version(family)))
+	/* (then a mode's after Custom Edition's own places, so none of theirs
+	changes: any OpenSauce map's, maps_os\<file>.yelo, opensauce_maps.c) */
+	for (index = 0; family == _map_family_custom_edition && (mode = map_kind_mode_get(index)) != NULL; index++)
 	{
-		return TRUE;
+		if (mode->map_path_last && mode->map_path_last(file, path, size) &&
+			place_cache_file(path, size, family_cache_version(family)))
+		{
+			return TRUE;
+		}
 	}
 #endif
 	return FALSE;
@@ -1064,24 +1075,18 @@ boolean map_family_resource(
 	long index;
 
 #ifdef HALO_MAP_LIST
-	/* (in SPV3 mode, SPV3's own: maps_spv3\bitmaps.map and the rest, which
-	its maps' resources are offsets into, spv3_mode.c) */
-	if (spv3_mode_active())
+	/* (a mode's own: in SPV3 mode, maps_spv3\bitmaps.map and the rest, which
+	its maps' resources are offsets into, spv3_mode.c; with an OpenSauce
+	mod's menus, its own, opensauce_maps.c) */
 	{
-		HANDLE file;
+		struct map_kind_mode const *mode;
 
-		snprintf(path, (size_t)size, "d:\\%s\\%s.map", SPV3_MODE_FOLDER, name);
-		file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-		if (file != INVALID_HANDLE_VALUE)
+		for (index = 0; (mode = map_kind_mode_get(index)) != NULL; index++)
 		{
-			CloseHandle(file);
-			return TRUE;
+			if (mode->resource_path && mode->resource_path(name, path, size))
+				return TRUE;
 		}
-		spv3_mode_log("%s.map is not in %s: Custom Edition's places are read instead", name, SPV3_MODE_FOLDER);
 	}
-	/* (with an OpenSauce mod's menus, its own: opensauce_maps.c) */
-	if (opensauce_maps_pack_resource(name, path, size))
-		return TRUE;
 #endif
 	for (index = 0; index < NUMBEROF(resource_places); index++)
 	{
@@ -1376,7 +1381,7 @@ static void list_files(
 			snprintf(path, sizeof(path), "%s%s", folder, data.cFileName);
 			if (!cache_file_is(path, version, type))
 				continue;
-#if defined(HALO_MAP_LIST) && defined(OPENSAUCE_MAPS)
+#ifdef HALO_MAP_LIST
 			/* (a map that needs OpenSauce's memory upgrades, which only
 			this game reads: never in the lists games are hosted from, for
 			now; Load Level lists the campaigns) */
@@ -1389,49 +1394,57 @@ static void list_files(
 		while (FindNextFileA(find, &data));
 		CloseHandle(find);
 	}
-#if defined(HALO_MAP_LIST) && defined(OPENSAUCE_MAPS)
-	/* (and the campaigns in maps_os, OpenSauce's, <file>.yelo or .map: in the
-	campaign's lists only, for now; opensauce_maps.c) */
+#ifdef HALO_MAP_LIST
+	/* (and the campaigns in a mode's folder, <file>.yelo or .map: maps_os,
+	OpenSauce's, in the campaign's lists only, for now; opensauce_maps.c) */
 	if (family == _map_family_custom_edition && version == family_cache_version(family) &&
 		type == CACHE_TYPE_CAMPAIGN)
 	{
-		static char const *const patterns[] = { "d:\\" OPENSAUCE_MAPS_FOLDER "\\*.yelo",
-			"d:\\" OPENSAUCE_MAPS_FOLDER "\\*.map" };
+		struct map_kind_mode const *mode;
+		long mode_index;
 
-		for (index = 0; index < (long)NUMBEROF(patterns); index++)
+		for (mode_index = 0; (mode = map_kind_mode_get(mode_index)) != NULL; mode_index++)
 		{
-			WIN32_FIND_DATAA data;
-			HANDLE find = FindFirstFileA(patterns[index], &data);
-			size_t ending = index ? 4 : 5;
-
-			if (find == INVALID_HANDLE_VALUE)
+			if (!mode->campaign_folder || !mode->map_path_last)
 				continue;
-			do
+			for (index = 0; index < 2; index++)
 			{
-				char file[MAP_FAMILY_FILE_LENGTH], path[384];
-				size_t length = strlen(data.cFileName);
-				long other;
+				WIN32_FIND_DATAA data;
+				char pattern[128];
+				HANDLE find;
+				size_t ending = index ? 4 : 5;
 
-				if (length <= ending || length - ending >= MAP_FAMILY_FILE_LENGTH ||
-					_stricmp(data.cFileName + length - ending, index ? ".map" : ".yelo"))
-				{
+				snprintf(pattern, sizeof(pattern), "d:\\%s\\*%s", mode->campaign_folder, index ? ".map" : ".yelo");
+				find = FindFirstFileA(pattern, &data);
+				if (find == INVALID_HANDLE_VALUE)
 					continue;
-				}
-				snprintf(file, sizeof(file), "%.*s", (int)(length - ending), data.cFileName);
-				for (other = 0; other < listed_count && _stricmp(listed[other], file); other++)
-					;
-				if (other < listed_count || listed_count >= MAXIMUM_LISTED_FILES ||
-					!opensauce_maps_folder_map_path(file, path, sizeof(path)) ||
-					_stricmp(path + strlen(path) - ending, data.cFileName + length - ending) ||
-					!cache_file_is(path, version, type))
+				do
 				{
-					continue;
+					char file[MAP_FAMILY_FILE_LENGTH], path[384];
+					size_t length = strlen(data.cFileName);
+					long other;
+
+					if (length <= ending || length - ending >= MAP_FAMILY_FILE_LENGTH ||
+						_stricmp(data.cFileName + length - ending, index ? ".map" : ".yelo"))
+					{
+						continue;
+					}
+					snprintf(file, sizeof(file), "%.*s", (int)(length - ending), data.cFileName);
+					for (other = 0; other < listed_count && _stricmp(listed[other], file); other++)
+						;
+					if (other < listed_count || listed_count >= MAXIMUM_LISTED_FILES ||
+						!mode->map_path_last(file, path, sizeof(path)) ||
+						_stricmp(path + strlen(path) - ending, data.cFileName + length - ending) ||
+						!cache_file_is(path, version, type))
+					{
+						continue;
+					}
+					snprintf(listed[listed_count++], MAP_FAMILY_FILE_LENGTH, "%s", file);
+					found(file, context);
 				}
-				snprintf(listed[listed_count++], MAP_FAMILY_FILE_LENGTH, "%s", file);
-				found(file, context);
+				while (FindNextFileA(find, &data));
+				CloseHandle(find);
 			}
-			while (FindNextFileA(find, &data));
-			CloseHandle(find);
 		}
 	}
 #endif

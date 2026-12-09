@@ -45,6 +45,7 @@ A few people look for most:
 | `display.interpolation` | `false` keeps the game's own 30 frames a second; Video Setup's Frame Rate at 30 (Xbox) sets it. |
 | `display.direct_camera` | Instant aim: the view turns the frame the mouse, stick or touch moves it. On by default; config.toml only. |
 | `display.menus` | `"chupathingy"` (the default: the Xbox's look with Halo PC's settings, profiles and more) or `"xbox"` (as close to the console as can be). The Gearbox menus were retired as a menu set: a file that says `"gearbox"` (or the older `"pc"`) gets the Xbox menus, with a one-time notice, and is then written as `"xbox"`. |
+| `display.menus_engine` | What draws the Chupathingy menus' Video Setup, Audio Setup, Network Setup and Delta Privacy pages: `"widgets"` (the default: Halo's menu engine, as before) or `"overlay"` (the Delta Guide's, drawn sharp at the window's own resolution, with the same rows, values and help as the Guide). Being tested ahead of the rest of the Chupathingy menus moving over (#1935). A change shows the next time one of those pages opens. |
 | `display.duct_tape_logo` | `true` puts duct tape over the Chupathingy menus' main menu logo. Off by default. The Konami code on the main menu (Up, Up, Down, Down, Left, Right, Left, Right, B, A) turns it on or off and writes it here. |
 | `display.theme` | The colors of the Delta Guide and the setup screen: `"blue"` (Halo Blue, the default), `"green"` (Dashboard Green), `"orange"` (Visor Orange), `"live"` (Live Orange) or `"red"` (Chupathingy Red). Change it in the setup screen's Display tab or in the Delta Guide's SETTINGS, where it shows at once. |
 | `delta.guide_background` | What the Delta Guide draws behind its panel: `"auto"` (the default: the Xbox dashboard's cellwall with Dashboard Green, a plain dark shade with the other themes), `"cellwall"` or `"plain"`. BACKGROUND in the Delta Guide's SETTINGS. |
@@ -158,33 +159,55 @@ overrides the file.
 
 Every setting, with its environment variable and default, is in [port/linux/README.md](../port/linux/README.md#settings).
 
-## Look
+## Preset
 
-`display.look` picks how the game looks: `"chupathingy"` (the default) or
-`"xbox"`. Video Setup's LOOK row, the setup screen and the Delta Guide's
-settings change it.
+`display.preset` sets how the game looks and what it costs to draw, all at
+once. Video Setup's PRESET row, the setup screen's Display tab and the Delta
+Guide's settings change it.
 
-- `"chupathingy"` is the best this port draws: every setting below at its
-  own default.
-- `"xbox"` is the original game's look: the settings below that differ go
-  back to the Xbox's.
+- `"xbox"` is the original game's look: the settings in the first table
+  below go back to the Xbox's.
+- `"chupathingy"` is the best this port draws: every setting at its own
+  default.
+- `"performance"` turns the heaviest drawing down for a higher frame rate:
+  the knobs in the second table below (Tuning), on top of the build's own
+  look.
 
-A look fills in only the settings you haven't set yourself, so you can
-still turn any of them on or off on top of it, and yours wins. It changes
-only what you see, never how the game plays, and neither look hides
-anything about play. It's separate from `[tuning]`, which is about
-frame rate; where a `[tuning]` preset sets one of the same settings (Potato
-sets 128 shadows), the preset's value wins.
+A preset fills in only the settings you haven't set yourself, so you can
+still change any of them on top of it, and yours wins. The PRESET row then
+shows CUSTOM. Choosing a preset in a menu sets its settings again (yours
+go back to following it); CUSTOM in Video Setup keeps them as they are. It
+changes only what you see, never how the game plays, and no preset hides
+anything about play.
 
 The original Xbox, the Xbox 360 and the Wii U start at `"xbox"`; the
-computers, Android and the Switch start at `"chupathingy"`. The log says the look and its settings when the game
-starts and at each map (`look: at=boot`, `look: at=map`), and each change
-(`look: change`). The table is made from the code by `tools/look_table.py`
-(`tools/test_look_table.py` checks it).
+Steam Link starts at `"performance"`; the computers, Android and the Switch
+start at `"chupathingy"`. A Steam Link that ran an older version without
+choosing is asked once ("Use the new settings" or "Keep mine"). The log says the
+preset's look and its settings when the game starts and at each map
+(`look: at=boot`, `look: at=map`), and each change (`look: change`); the
+Performance knobs are on the `tuning:` lines. The table is made from the
+code by `tools/look_table.py` (`tools/test_look_table.py` checks it).
+
+Until v0.9.3 this was two settings, `display.look` and `tuning.preset`. A
+settings file that has them is changed once, and the log says so:
+`look = "xbox"` becomes `preset = "xbox"`; `tuning.preset = "potato"`
+becomes `preset = "performance"` (over the look).
+`"lan-party"` and `"retail"` are taken out and the look's preset stays.
+Every setting stays what the two gave: where the new preset would change
+one, it is written as your own (CUSTOM). That is the Xbox look's settings
+Performance doesn't set when a file had `look = "xbox"` with `"potato"`,
+the Chupathingy look's on the original Xbox, the Xbox 360 and the Wii U
+when it had `look = "chupathingy"` with `"potato"`, and Performance mode
+on the Steam Link (no look's until v0.9.3) when it had `look = "xbox"`.
+Settings you set yourself stay set. `HALO_LOOK` and `HALO_TUNING_PRESET`
+still work for one run, the same way, when `HALO_PRESET` isn't set:
+`HALO_TUNING_PRESET` only for `"potato"` (Performance); its other words
+change nothing.
 
 <!-- look table: made by tools/look_table.py, don't edit by hand -->
 
-| Setting | Builds | Default | Chupathingy sets | Xbox sets | What the Xbox look shows |
+| Setting | Builds | Default | Chupathingy sets | Xbox sets | What the Xbox preset shows |
 | --- | --- | --- | --- | --- | --- |
 | `display.shadow_resolution` | desktop, Android | `256` | the default | `128` | Objects' shadows drawn into the Xbox's 128-pixel maps, with their soft, stepped edges. |
 | `display.light_effects` | desktop | `auto` | the default | `off` | No light from shots, muzzle flashes and glowing things: the Xbox's own lighting. |
@@ -193,11 +216,12 @@ starts and at each map (`look: at=boot`, `look: at=map`), and each change
 | `display.high_res_hud` | desktop, Android | `true` | the default | `false` | The HUD drawn from the maps' own pictures. |
 | `display.high_res_text` | desktop, Android | `true` | the default | `false` | The menus' and the HUD's text in the maps' own bitmap fonts. |
 | `display.hud_safe_zone` | desktop, Android, original Xbox | `auto` | the default | `xbox` | The HUD 48 and 36 in from the screen's edges in split screen too. |
+| `display.performance_mode` | Steam Link (HALO_CONSOLE_PERFORMANCE_MODE) | `true` | the default | `false` | Everything drawn: no performance mode at the start. |
 
 <!-- end of look table -->
 
-A look only sets what a build has and draws. On the consoles that start at
-`"xbox"`, that is:
+A preset only sets what a build has and draws. On the consoles that start
+at `"xbox"`, the Xbox preset's look is:
 
 - Original Xbox: no panel behind the scoreboard. Its shadows, lighting and
   text are the Xbox's already, and its HUD margins are the Xbox's by
@@ -211,10 +235,15 @@ A look only sets what a build has and draws. On the consoles that start at
   no Light effects, so those stay as they are, and its HUD margins are the
   Xbox's by default.
 
-Left out on purpose: the resolution, anti-aliasing, filtering, the frame
-rate and smooth motion change how sharp and smooth the picture is, not
-what it looks like, and the menus have their own setting
+Left out of the Xbox look on purpose: the resolution, anti-aliasing,
+filtering, the frame rate and smooth motion change how sharp and smooth the
+picture is, not what it looks like, and the menus have their own setting
 (`display.menus`).
+
+The Steam Link (`HALO_CONSOLE_PERFORMANCE_MODE`) also has
+`display.performance_mode`: the Xbox preset starts with it off, the
+others keep its default, on. A file with both `look = "xbox"` and
+`tuning.preset = "potato"` keeps it on, as it was.
 
 ## Tuning
 
@@ -222,9 +251,14 @@ The `[tuning]` section is for players who want more frames and don't mind
 the game looking a bit plainer. Nothing in it changes how the game plays:
 only what is drawn. Leave it alone and nothing changes.
 
+`display.preset = "performance"` (see Preset) sets the costliest knobs at
+once: 8 lights, 2 with shine, 1024 particles moved once a tick, smaller
+shadows, no anti-aliasing, the Xbox's own lighting and the picture drawn at
+640x480. It never raises a build's own limit. The original Xbox has its
+own Performance values: see below.
+
 | Setting | What it does |
 | --- | --- |
-| `tuning.preset` | `"retail"` (the default) changes nothing. `"lan-party"` caps the lights and particles of a big firefight (16 lights, 4 with shine, 2048 particles, particles moved once a tick) and shows a late frame at once (`present_mode = "adaptive"`). `"potato"` is the setup screen's POTATO: 8 lights, 2 with shine, 1024 particles, smaller shadows, no anti-aliasing, the Xbox's own lighting and the picture drawn at 640x480. A preset never raises a build's own limit. The original Xbox has presets of its own: see below. |
 | `tuning.present_mode` | With V-Sync on: `"vblank"` (the default) waits for the display before every frame. `"adaptive"` shows a frame that missed the display at once, with a tear, rather than a whole refresh later. OpenGL and Vulkan (bgfx's, and the Android Vulkan renderer's FIFO_RELAXED) on Windows, Linux and Android, and the original Xbox. Direct3D 11 waits, and the log says so. Not in the Mac's config.toml: neither OpenGL nor Metal there can. Read at start. |
 | `tuning.particle_thinning` | Draws one in this many of the loose particles in the world (sparks, debris, dust, the puffs of explosions), from 1 to 4. `1` (the default) draws every one. Particles on a weapon, player or vehicle are always drawn, and every particle still moves as before. |
 | `tuning.effects` | `"full"` (the default) draws every pass. `"reduced"` leaves out the shine of lights, metal and water, the reflections and mirrors, and the grass on the ground. `"minimal"` also leaves out decals, rain and snow. Lens flares (like a charging plasma pistol's glow) and contrails (like an overcharged bolt's trail) are always drawn. |
@@ -232,11 +266,10 @@ only what is drawn. Leave it alone and nothing changes.
 | `tuning.object_cull_pixels` | Leaves out objects that look smaller than this, in pixels across, before they're lit, from 0 to 16. `0` (the default) draws every one. Players, AI, vehicles, shots and grenades, and an object with something attached (a flag), are always drawn. |
 | `tuning.texture_cache` | Original Xbox only: the texture cache's size in MB, like `"20"`, or `"auto"` (the default) for the console's own. It's held between 19 MB and what the console's memory has room for. Read at start. |
 
-A preset fills in the settings it names only where you haven't set them
+Performance fills in the settings it names only where you haven't set them
 yourself. The limits stay where they always were (`display.dynamic_light_limit`,
 `display.specular_light_limit`, `display.particle_limit` and the rest), so a
-value you set there wins over the preset. Turning PERFORMANCE to POTATO on
-the setup screen writes `preset = "potato"`.
+value you set there wins over the preset.
 
 A value out of range is held in range, and a word the game doesn't know
 falls back to the default. Either way `logs/debug.txt` says so in a line
@@ -282,28 +315,23 @@ effects levels, the shadow size and leaving small objects out early follow
 the ideas in Bruno Santana's modified build of BirchWood's Vita port. Our
 versions are written from scratch.
 
-### Every knob, and what the presets do on the original Xbox
+### Every knob, and what Performance does on the original Xbox
 
 No knob changes the simulation: the game tick costs the same whatever they
 say. They change only the drawing, the waiting for the display, or memory.
 
-The original Xbox's own limits are already where the PC's presets would
-put them, so it has presets of its own, set below its own drawing:
+The original Xbox's own limits are already where the PC's Performance
+would put them, so it has values of its own, set below its own drawing:
 
-- `lan-party` is for big network games: `effects = "reduced"` (no shine,
-  reflections or mirrors; the grass stays in a network game), shadows only
-  from objects 60 pixels across or more, debris under 4 pixels left out,
-  and a late frame shown at once (`present_mode = "adaptive"`). Each of
-  these still counts in a network game. It keeps the console's own 8
-  dynamic lights, 2 with shine: a network game holds them there anyway.
-- `potato` goes further: `effects = "minimal"` (no decals either; outside
-  a network game also no grass, rain and snow), shadows from 120 pixels,
-  objects under 8 pixels left out (debris only in a network game), and
-  outside a network game 2 lights, 1 with shine, and 512 particles with
-  every other loose one drawn. A network game keeps 8 lights, 2 with
-  shine, and 1024 particles.
+- `performance`: `effects = "minimal"` (no shine, reflections or decals;
+  outside a network game also no grass, rain and snow), shadows from 120
+  pixels, objects under 8 pixels left out (debris only in a network game),
+  a late frame shown at once (`present_mode = "adaptive"`), and outside a
+  network game 2 lights, 1 with shine, and 512 particles with every other
+  loose one drawn. A network game keeps 8 lights, 2 with shine, and 1024
+  particles.
 - In big games (more than about 24 players) the original Xbox is held back
-  by the game tick, not the drawing. A preset takes the drawing's share of
+  by the game tick, not the drawing. Performance takes the drawing's share of
   the frame down, so it helps there too, but it can't make the tick itself
   faster.
 - `display.particle_limit` is the original Xbox's setting too: 1024, its
@@ -319,24 +347,24 @@ The table is made from the code by `tools/tuning_table.py`
 
 <!-- tuning table: made by tools/tuning_table.py, don't edit by hand -->
 
-| Setting | lan-party sets | potato sets | On the original Xbox | Xbox default and range | lan-party on the Xbox | potato on the Xbox | What it costs or saves |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| `display.dynamic_light_limit` | `16` | `8` | yes | `8`; 0 to 128 (0: no limit) | nothing | `2` | Drawing. Each dynamic light redraws the level it reaches twice; in a big firefight most of the GPU's time. Never under 8 in a network game, so on the consoles (whose default is 8) it cuts only outside one. |
-| `display.specular_light_limit` | `4` | `2` | yes | `2`; 0 to 128 (0: no limit) | nothing | `1` | Drawing. The shine pass of near lights, the costliest pass in a firefight. Never under 2 in a network game. |
-| `display.particle_limit` | `2048` | `1024` | yes | `1024`; 0 to 1024 (0: no limit) | nothing | `512` | CPU and drawing: each particle alive is moved, tested against the level and drawn. Never under 1024 in a network game, so on the original Xbox (whose most is 1024) it cuts only outside one. |
-| `display.particle_ticks` | `true` | `true` | no | | | | CPU a frame: moving loose particles once a tick saves two in three of their collision tests at 60 fps. |
-| `display.shadow_resolution` | nothing | `128` | no | | | | Drawing and video memory: bigger shadow maps. |
-| `display.anisotropic_filtering` | nothing | `0` | no | | | | Drawing: texture sampling on the GPU. |
-| `display.anti_aliasing` | nothing | `off` | no | | | | Drawing and video memory: extra samples or a filter pass. |
-| `display.per_pixel_lighting` | nothing | `false` | no | | | | Drawing: lighting work for each pixel instead of each vertex. |
-| `display.light_effects` | nothing | `off` | no | | | | Drawing: the projectile, muzzle and emitter lights, and their wall tests. |
-| `display.resolution_scaling` | nothing | `original` | no | | | | Drawing: "original" fills 640x480 instead of the window. |
-| `tuning.present_mode` | `adaptive` | nothing | yes | `vblank`; `vblank` or `adaptive` | `adaptive` | `adaptive` | Waiting, not work: "adaptive" shows a late frame at once, with a tear, instead of a refresh later. |
-| `tuning.particle_thinning` | nothing | nothing | yes | `1`; 1 to 4 | nothing | `2` | Drawing: fewer sprites of loose particles; each is still moved and counted as before. In a network game only past the Xbox's 1024. |
-| `tuning.effects` | nothing | nothing | yes | `full`; `full` or `reduced` or `minimal` | `reduced` | `minimal` | Drawing: "reduced" skips the shine, reflection and grass passes; "minimal" also decals and weather. Lens flares and contrails are always drawn; a network game keeps the grass and weather too. |
-| `tuning.shadow_pixels` | nothing | nothing | yes | `30`; 30 to 400 | `60` | `120` | Drawing: each object's shadow redraws the level under it; an object too small for one is not lit for it either. |
-| `tuning.object_cull_pixels` | nothing | nothing | yes | `0`; 0 to 16 | `4` | `8` | Drawing, and CPU a frame: small objects are neither lit nor drawn. Never units or projectiles; in a network game only debris. |
-| `tuning.texture_cache` | nothing | nothing | yes | `auto`; "auto", or 19 to 512 MB (and what memory has room for) | nothing | nothing | Memory: a bigger cache loads fewer textures from the disc, and leaves less free. |
+| Setting | performance sets | On the original Xbox | Xbox default and range | performance on the Xbox | What it costs or saves |
+| --- | --- | --- | --- | --- | --- |
+| `display.dynamic_light_limit` | `8` | yes | `8`; 0 to 128 (0: no limit) | `2` | Drawing. Each dynamic light redraws the level it reaches twice; in a big firefight most of the GPU's time. Never under 8 in a network game, so on the consoles (whose default is 8) it cuts only outside one. |
+| `display.specular_light_limit` | `2` | yes | `2`; 0 to 128 (0: no limit) | `1` | Drawing. The shine pass of near lights, the costliest pass in a firefight. Never under 2 in a network game. |
+| `display.particle_limit` | `1024` | yes | `1024`; 0 to 1024 (0: no limit) | `512` | CPU and drawing: each particle alive is moved, tested against the level and drawn. Never under 1024 in a network game, so on the original Xbox (whose most is 1024) it cuts only outside one. |
+| `display.particle_ticks` | `true` | no | | | CPU a frame: moving loose particles once a tick saves two in three of their collision tests at 60 fps. |
+| `display.shadow_resolution` | `128` | no | | | Drawing and video memory: bigger shadow maps. |
+| `display.anisotropic_filtering` | `0` | no | | | Drawing: texture sampling on the GPU. |
+| `display.anti_aliasing` | `off` | no | | | Drawing and video memory: extra samples or a filter pass. |
+| `display.per_pixel_lighting` | `false` | no | | | Drawing: lighting work for each pixel instead of each vertex. |
+| `display.light_effects` | `off` | no | | | Drawing: the projectile, muzzle and emitter lights, and their wall tests. |
+| `display.resolution_scaling` | `original` | no | | | Drawing: "original" fills 640x480 instead of the window. |
+| `tuning.present_mode` | nothing | yes | `vblank`; `vblank` or `adaptive` | `adaptive` | Waiting, not work: "adaptive" shows a late frame at once, with a tear, instead of a refresh later. |
+| `tuning.particle_thinning` | nothing | yes | `1`; 1 to 4 | `2` | Drawing: fewer sprites of loose particles; each is still moved and counted as before. In a network game only past the Xbox's 1024. |
+| `tuning.effects` | nothing | yes | `full`; `full` or `reduced` or `minimal` | `minimal` | Drawing: "reduced" skips the shine, reflection and grass passes; "minimal" also decals and weather. Lens flares and contrails are always drawn; a network game keeps the grass and weather too. |
+| `tuning.shadow_pixels` | nothing | yes | `30`; 30 to 400 | `120` | Drawing: each object's shadow redraws the level under it; an object too small for one is not lit for it either. |
+| `tuning.object_cull_pixels` | nothing | yes | `0`; 0 to 16 | `8` | Drawing, and CPU a frame: small objects are neither lit nor drawn. Never units or projectiles; in a network game only debris. |
+| `tuning.texture_cache` | nothing | yes | `auto`; "auto", or 19 to 512 MB (and what memory has room for) | nothing | Memory: a bigger cache loads fewer textures from the disc, and leaves less free. |
 
 <!-- end of tuning table -->
 

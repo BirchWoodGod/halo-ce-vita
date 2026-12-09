@@ -16,9 +16,7 @@ than a few KB kept.
 #include "halo_map_packs.h"
 #include "xbox_mod_maps.h"
 #include "content_map_header.h"
-#include "spv3_mode.h"
-#include "opensauce_maps.h"
-#include "stubbs_mode.h"
+#include "map_kind.h"
 
 /* port/linux/src/platform.h: the games in assets_<game> folders */
 const char *platform_game_assets_game(int index, const char **pack);
@@ -739,6 +737,38 @@ short map_pack_names(
 	return _map_pack_name_file;
 }
 
+/* whether a pack's levels are a mode's own campaign (struct map_kind_mode's
+own_campaign_pack), not in the packs' campaign list */
+static boolean mode_campaign_pack(
+	char const *pack)
+{
+	struct map_kind_mode const *mode;
+	long index;
+
+	for (index = 0; (mode = map_kind_mode_get(index)) != NULL; index++)
+	{
+		if (mode->own_campaign_pack && !_stricmp(pack, mode->own_campaign_pack))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* whether a mode says a pack's folder has its menus (struct map_kind_mode's
+pack_present), asked in the modes' order until one does */
+static boolean mode_pack_present(
+	char const *pack)
+{
+	struct map_kind_mode const *mode;
+	long index;
+
+	for (index = 0; (mode = map_kind_mode_get(index)) != NULL; index++)
+	{
+		if (mode->pack_present && mode->pack_present(pack))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 static void list_packs(
 	short type,
 	void (*found)(char const *pack, char const *file, void *context),
@@ -805,8 +835,9 @@ static void list_packs(
 #endif
 	for (index = 0; index < folder_count; index++)
 	{
-		/* (Stubbs mode's levels are its own campaign's: stubbs_mode.c) */
-		if (type == CACHE_TYPE_CAMPAIGN && !_stricmp(folders[index], STUBBS_MODE_PACK_ID))
+		/* (a mode's levels are its own campaign's: Stubbs mode's,
+		stubbs_mode.c) */
+		if (type == CACHE_TYPE_CAMPAIGN && mode_campaign_pack(folders[index]))
 			continue;
 		list_pack(folders[index], type, found, context);
 	}
@@ -885,10 +916,10 @@ char const *map_pack_menus(
 		if (value && value[0] && strlen(value) < sizeof(name))
 		{
 			folder_pack(value, name, sizeof(name));
-			/* (SPV3's menus are its ui.yelo, a Custom Edition map: spv3_mode.c;
-			and another OpenSauce mod's too: opensauce_maps.c) */
-			if (pack_valid(name) && (map_pack_present(name, "ui") || spv3_mode_pack_present(name) ||
-				opensauce_maps_pack_present(name)))
+			/* (a mode's menus may be its own: SPV3's are its ui.yelo, a Custom
+			Edition map, spv3_mode.c; and another OpenSauce mod's too,
+			opensauce_maps.c) */
+			if (pack_valid(name) && (map_pack_present(name, "ui") || mode_pack_present(name)))
 				snprintf(pack, sizeof(pack), "%s", name);
 		}
 	}
@@ -905,20 +936,6 @@ boolean map_pack_menus_known(
 		return FALSE;
 	known = map_pack_library_find(map_pack_fingerprint(pack, "ui"));
 	return known && !_stricmp(known->pack, pack) && !_stricmp(known->file, "ui");
-}
-
-short opensauce_maps_menus_level_rule(
-	char const *map_name)
-{
-	if (!map_name || strcmp(map_name, "ui"))
-		return _opensauce_menus_may_not_change_level;
-	/* (the known pack's fingerprinted ui.map is the menus played only when
-	no OpenSauce mod's ui.yelo is: opensauce_maps.c) */
-	if (map_pack_menus_known() && !opensauce_maps_pack())
-		return _opensauce_menus_known_pack;
-	if (spv3_mode_own_ui_open(map_name))
-		return _opensauce_menus_spv3;
-	return _opensauce_menus_may_not_change_level;
 }
 
 boolean map_pack_menus_movie_path(

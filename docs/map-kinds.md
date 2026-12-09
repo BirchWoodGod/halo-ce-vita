@@ -42,6 +42,22 @@ The log names each map's kinds as it loads: `map kind: b30: xbox`,
 `cache_file_tags_are_ce`, `opensauce_map_active` and `mcc_cache_tags_loaded`
 stay as the names the code calls, and each one now reads the map's kind.
 
+## The modes' hooks
+
+The map code (`map_kind.c`, `map_families.c`, `map_packs.c`,
+`ce_map_checks.c`, `ce_resources.c`, `tag_validate.c`) never asks a mode by
+name. Each mode fills in a `struct map_kind_mode` (`map_kind.h`) with what it
+changes, and registers it once at the start of `main` (`shell_xbox.c`),
+before anything lists or opens a map. They're asked in the order they
+registered: SPV3, OpenSauce, Stubbs. A hook a mode leaves out changes
+nothing.
+
+| Mode | What it hooks |
+| --- | --- |
+| SPV3 (`spv3_mode.c`) | On while SPV3 mode is. Its maps first (`maps_spv3`), its own resource maps, its menus (`ui.yelo`). |
+| OpenSauce (`opensauce_map.c`) | Its header. A mod's maps and resource maps first, `maps_os` after Custom Edition's places and in the campaign's lists, local-only maps, a mod's menus. The tag cache's size, a Custom Edition map's checks (its header's asks, the online rule, the survey), the mod data set and the resource misses. |
+| Stubbs (`stubbs_mode.c`) | On while Stubbs mode is. Its tag layout, its animation data, and its campaign kept out of the packs' list. |
+
 ## How long a kind lasts
 
 A map's kinds stand from its open until the next map opens. The OpenSauce

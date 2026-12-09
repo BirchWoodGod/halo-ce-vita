@@ -33,6 +33,11 @@ enum
 /* whether Shadowrun mode is on: with the s pack's menus */
 boolean shadowrun_mode_active(void);
 
+/* its hooks in the map code (map_kind.h: its kind, its menus in
+assets_shadowrun/maps, its levels its own campaign's), registered at the
+start (shell_xbox.c) */
+void shadowrun_mode_register(void);
+
 /* at the start, in Shadowrun mode: its saves in <save root>/shadowrun/,
 apart from Halo's, before the game opens any of its files there */
 void shadowrun_mode_initialize_saves(void);

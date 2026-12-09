@@ -40,6 +40,7 @@ symbols in this file:
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
 #include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "opensauce.h" /* port: port/linux/game/opensauce_map.c */
 
 /* ---------- prototypes */
 
@@ -120,7 +121,18 @@ int main(
 {
 #ifdef HALO_XBOX_CONSOLE
 	boolean preinitialized;
+#endif
 
+	/* port: the modes' hooks in the map code, before anything lists or
+	opens a map, on every build: SPV3's, OpenSauce's and Stubbs', asked in
+	that order (port/linux/include/map_kind.h) */
+	spv3_mode_register();
+	opensauce_map_register();
+	stubbs_mode_register();
+	/* SPIKE: Shadowrun's, last */
+	shadowrun_mode_register();
+
+#ifdef HALO_XBOX_CONSOLE
 	xbox_memory_startup();
 	/* (the stack's use, measured from here: port/xbox/src/xbox_stack.c) */
 	xbox_stack_startup();

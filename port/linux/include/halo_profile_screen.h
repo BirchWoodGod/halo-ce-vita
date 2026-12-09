@@ -89,6 +89,20 @@ FALSE while not known */
 boolean profile_screen_site_setting(char const *field, char *text, int size);
 boolean profile_screen_site_setting_write(char const *field, char const *value);
 
+/* Privacy's rows, for the Chupathingy menus' page on the overlay
+(menu_screens.c): their count, label, help, whether one is the site's
+(field: that one, NULL any), its values' count and names, the one now
+(NONE while the site's is not known; the default is the first) and one
+chosen, written (the site's sent to it) */
+short profile_screen_privacy_count(void);
+char const *profile_screen_privacy_label(short row);
+char const *profile_screen_privacy_help(short row);
+boolean profile_screen_privacy_site(short row, char const *field);
+short profile_screen_privacy_value_count(short row);
+char const *profile_screen_privacy_value_name(short row, short value);
+short profile_screen_privacy_value_now(short row);
+boolean profile_screen_privacy_choose(short row, short value);
+
 /* the name a player shows by on the scoreboard and in the lobby
 (profile_names.c): their Delta profile's, when they share it in a game on
 Delta and display.profile_names is on; FALSE: their game name, as before */

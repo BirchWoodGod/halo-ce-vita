@@ -23,6 +23,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "cseries/cseries_windows.h"
 #include "errors.h"
 #include "halo_map_packs.h"
+#include "map_kind.h"
 #include "shadowrun_mode.h"
 
 #include <stdarg.h>
@@ -72,4 +73,37 @@ void shadowrun_mode_log(
 	vsnprintf(text, sizeof(text), format, arguments);
 	va_end(arguments);
 	error(_error_silent, "shadowrun: %s", text);
+}
+
+/* ---------- its hooks in the map code (map_kind.h) */
+
+/* whether the s pack has its menus in a folder of its own,
+assets_shadowrun/maps (port/linux/src/xbox_files.c), where no maps_s has */
+static boolean shadowrun_mode_pack_present(
+	char const *pack)
+{
+#if defined(HALO_MAP_LIST) && !defined(HALO_CONSOLE_NO_STUBBS)
+	int platform_game_assets_present(const char *pack, char *game, unsigned long game_size);
+	char game[64];
+
+	return pack && !_stricmp(pack, SHADOWRUN_MODE_PACK_ID) &&
+		platform_game_assets_present(pack, game, sizeof(game)) ? TRUE : FALSE;
+#else
+	(void)pack;
+	return FALSE;
+#endif
+}
+
+void shadowrun_mode_register(
+	void)
+{
+	static struct map_kind_mode mode;
+
+	mode.kind = MAP_KIND_SHADOWRUN;
+	mode.active = shadowrun_mode_active;
+	mode.pack_present = shadowrun_mode_pack_present;
+	/* (its levels, sp2 and the multiplayer maps, are its own game's, never
+	in Halo's list of the packs' campaigns) */
+	mode.own_campaign_pack = SHADOWRUN_MODE_PACK_ID;
+	map_kind_mode_register(&mode);
 }

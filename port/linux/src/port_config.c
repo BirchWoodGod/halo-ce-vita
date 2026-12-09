@@ -200,13 +200,29 @@ anti-aliasing. The server draws nothing: the Xbox's. */
 #define DEFAULT_SHADOW_RESOLUTION "256"
 #endif
 
-/* display.look's default (config_look_apply): the Chupathingy look, which is
-the settings' own defaults, on the computers, Android and the Switch; the
-original game's look on the original Xbox, the Xbox 360 and the Wii U */
+/* display.preset's default (config_presets_apply): Chupathingy, the
+settings' own defaults, on the computers, Android and the Switch; Xbox, the
+original game's look, on the original Xbox, the Xbox 360 and the Wii U;
+Performance on a console too slow for the full picture (the Steam Link,
+HALO_CONSOLE_PERFORMANCE_MODE: from v0.9.3, asked about once,
+config_old_defaults). DEFAULT_LOOK is the build's own look, which
+Performance keeps (its cuts on top of it), and OLD_DEFAULT_LOOK
+display.look's default until v0.9.3 (config_renamed) */
 #if defined(HALO_XBOX_CONSOLE) || defined(HALO_XBOX360_CONSOLE) || defined(HALO_WIIU_CONSOLE)
-#define DEFAULT_LOOK "\"xbox\""
+#define DEFAULT_PRESET "\"xbox\""
+#define DEFAULT_PRESET_INDEX _preset_xbox
+#define DEFAULT_LOOK _look_xbox
+#define OLD_DEFAULT_LOOK "\"xbox\""
+#elif defined(HALO_CONSOLE_PERFORMANCE_MODE)
+#define DEFAULT_PRESET "\"performance\""
+#define DEFAULT_PRESET_INDEX _preset_performance
+#define DEFAULT_LOOK _look_chupathingy
+#define OLD_DEFAULT_LOOK "\"chupathingy\""
 #else
-#define DEFAULT_LOOK "\"chupathingy\""
+#define DEFAULT_PRESET "\"chupathingy\""
+#define DEFAULT_PRESET_INDEX _preset_chupathingy
+#define DEFAULT_LOOK _look_chupathingy
+#define OLD_DEFAULT_LOOK "\"chupathingy\""
 #endif
 
 /* Internet play's port when hosting (p2p_host_port.h): Halo's own, 2302,
@@ -481,15 +497,18 @@ static const struct config_setting config_settings[] =
 	{ "display.hdr_ui_nits", _config_integer, "0", "HALO_HDR_UI_NITS", _environment_value, _platform_desktop,
 		"With display.hdr_output: the HUD's and the menus' white, in nits, 80\n"
 		"to 500, no brighter than the peak. 0 is the paper white's." },
-	/* (config_look_apply: the look fills in the settings it names that the
-	player has not set) */
-	{ "display.look", _config_string, DEFAULT_LOOK, "HALO_LOOK", _environment_value, _platform_all | _platform_xbox,
-		"How the game looks. \"chupathingy\" is the best this port draws.\n"
-		"\"xbox\" is the original game's look: the settings below that\n"
-		"differ go back to the Xbox's (docs/settings.md lists them). A setting\n"
-		"you set yourself keeps your value. Drawing only. The original Xbox,\n"
-		"the Xbox 360 and the Wii U start at \"xbox\"; the others at\n"
-		"\"chupathingy\"." },
+	/* (config_presets_apply: the preset fills in the settings it names that
+	the player has not set; display.look and tuning.preset, until v0.9.3,
+	are read into it: config_retire_tuning_preset, config_renamed) */
+	{ "display.preset", _config_string, DEFAULT_PRESET, "HALO_PRESET", _environment_value,
+		_platform_all | _platform_xbox,
+		"How the game looks and what it costs to draw. \"xbox\" is the original\n"
+		"game's look. \"chupathingy\" is the best this port draws.\n"
+		"\"performance\" turns the heaviest drawing down. A setting you set\n"
+		"yourself keeps your value, and the menus show CUSTOM. Drawing only,\n"
+		"never how the game plays (docs/settings.md lists what each sets). The\n"
+		"original Xbox, the Xbox 360 and the Wii U start at \"xbox\", the Steam\n"
+		"Link at \"performance\", the others at \"chupathingy\". Changes at once." },
 	{ "display.shadow_resolution", _config_integer, DEFAULT_SHADOW_RESOLUTION, "HALO_SHADOW_RESOLUTION",
 		_environment_value, _platform_all,
 		"Shadow size in pixels: 128, 256, 512 or 1024. The Xbox used 128." },
@@ -597,6 +616,11 @@ static const struct config_setting config_settings[] =
 		"Which menus to use: \"chupathingy\" or \"xbox\".\n"
 		"Put your own menus in a menus folder next to config.toml.\n"
 		"Restart Chupathingy after a change." },
+	{ "display.menus_engine", _config_string, "\"widgets\"", "HALO_MENUS_ENGINE", _environment_value, _platform_all,
+		"What draws the Chupathingy menus' Video, Audio and Network Setup and\n"
+		"Delta Privacy: \"widgets\" (Halo's menu engine) or \"overlay\" (the\n"
+		"Delta Guide's, drawn at the window's resolution). Being tested. A\n"
+		"change shows the next time one of them opens." },
 	{ "display.duct_tape_logo", _config_boolean, "false", "HALO_DUCT_TAPE_LOGO", _environment_value, _platform_all,
 		"Tape over the main menu's logo, in the Chupathingy menus. A certain\n"
 		"code on the main menu changes it." },
@@ -1042,16 +1066,9 @@ static const struct config_setting config_settings[] =
 #endif
 
 	/* ---- tuning: performance knobs that change only what is drawn
-	(config_tuning_apply). The preset fills in the [display] limits it
-	names, and the knobs below, that the player has not set: those keys stay
-	the one place each value lives */
-	{ "tuning.preset", _config_string, "\"retail\"", "HALO_TUNING_PRESET", _environment_value,
-		_platform_all | _platform_xbox,
-		"Several of the costliest settings at once. \"retail\" changes nothing.\n"
-		"\"lan-party\" caps the lights and particles of a big firefight and shows\n"
-		"a late frame at once. \"potato\" turns the heaviest drawing down. A\n"
-		"setting you set yourself wins over the preset. Only how the game looks\n"
-		"changes, never how it plays. Changes at once." },
+	(config_tuning_apply). display.preset's Performance fills in the
+	[display] limits it names, and the knobs below, that the player has not
+	set: those keys stay the one place each value lives */
 	{ "tuning.present_mode", _config_string, "\"vblank\"", "HALO_PRESENT_MODE", _environment_value,
 		PRESENT_MODE_BUILDS | _platform_xbox,
 		"With V-Sync on: \"vblank\" waits for the display before every frame.\n"
@@ -2820,8 +2837,9 @@ static const struct
 		"The picture and what shows on screen. Video Setup in the menus\n"
 		"changes many of these. The first few are the ones most people change." },
 	{ "tuning", 0,
-		"Performance presets and knobs. Each changes only what is drawn, never\n"
-		"how the game plays. The log lists what differs from the defaults." },
+		"Performance knobs (display.preset's Performance sets some). Each\n"
+		"changes only what is drawn, never how the game plays. The log lists\n"
+		"what differs from the defaults." },
 	{ "audio", 0,
 		"Volumes, the sound output, surround and Headphone 3D. Audio Setup in\n"
 		"the menus changes most of these." },
@@ -3287,9 +3305,10 @@ camera, no team changes in games you host); 6, the Xbox's own resampler
 level (audio.loudness, v0.9.2); 9 was kept for the bgfx renderer's default
 (#2204) and never used; 10, Chimera's Lua scripts on (lua.scripts, v0.9.3);
 11, bgfx on the 64-bit builds (display.renderer, v0.9.3), after 10 so that
-it is asked. A file answered for an earlier generation is asked about the
-later ones only */
-#define CONFIG_DEFAULTS_GENERATION 11
+it is asked; 12, the Performance preset on the Steam Link (display.preset,
+v0.9.3). A file answered for an earlier generation is asked about the later
+ones only */
+#define CONFIG_DEFAULTS_GENERATION 12
 #define CONFIG_VERSION_LINE "config_version = 2\n"
 #define CONFIG_VERSION_LINES "# Chupathingy uses this line to update the file. Leave it as it is.\n" CONFIG_VERSION_LINE
 #define CONFIG_VERSION_TEXT "\n" CONFIG_VERSION_LINES
@@ -4081,6 +4100,12 @@ static const struct
 	{ "display.renderer", "\"gl\"", 0, "Vulkan renderer", 11 },
 #endif
 #endif
+#ifdef HALO_CONSOLE_PERFORMANCE_MODE
+	/* the Chupathingy look, the Steam Link's until 0.9.3 started it at the
+	Performance preset (a file that names a preset, or had display.look
+	"xbox" or tuning.preset "potato", keeps it) */
+	{ "display.preset", "\"chupathingy\"", 0, "The Performance preset", 12 },
+#endif
 };
 
 #define NUMBER_OF_CONFIG_OLD_DEFAULTS (sizeof(config_old_defaults) / sizeof(config_old_defaults[0]))
@@ -4126,6 +4151,12 @@ static const struct
 	or more the larger caches on its own (console.memory_class) */
 	{ "console.simulate_64mb", NULL, NULL, 0 },
 	{ "console.large_caches", NULL, NULL, 0 },
+	/* the look and the [tuning] preset, until v0.9.3: one preset now. The
+	look's word is the preset's ("xbox", "chupathingy"); tuning.preset's
+	"potato" is read first, as "performance" (config_retire_tuning_preset),
+	and its other words ("retail", "lan-party") leave the look's */
+	{ "display.look", "display.preset", OLD_DEFAULT_LOOK, 0 },
+	{ "tuning.preset", NULL, NULL, 0 },
 };
 
 #define NUMBER_OF_CONFIG_RENAMED (sizeof(config_renamed) / sizeof(config_renamed[0]))
@@ -4164,6 +4195,8 @@ static const struct
 	{ "HALO_GUIDE_SECTION", "HALO_DELTA_SECTION" },
 	{ "HALO_GUIDE_ROW", "HALO_DELTA_ROW" },
 	{ "HALO_GUIDE_TEST", "HALO_DELTA_TEST" },
+	/* (HALO_LOOK and HALO_TUNING_PRESET, display.look's and tuning.preset's
+	until v0.9.3, are read as display.preset by config_old_preset_environment) */
 };
 
 #define NUMBER_OF_CONFIG_ENVIRONMENT_RENAMED (sizeof(config_environment_renamed) / sizeof(config_environment_renamed[0]))
@@ -4982,6 +5015,59 @@ static char *config_retire_centered_crosshair(const char *text, toml_datum_t tab
 	return result;
 }
 
+static int config_old_look(const char *word);
+static char *config_old_look_by_hand(char *text, toml_datum_t table, int old_look, int potato);
+#ifndef HALO_XBOX_CONSOLE
+static void config_old_preset_environment(void);
+#endif
+
+/* display.look and tuning.preset (until v0.9.3) are display.preset now.
+tuning.preset "potato" is "performance": a file with it and no
+display.preset gets that, with its help text, before display.look is
+forwarded (config_forward_renamed, which then only takes the look's lines
+out: Performance keeps the build's own look). Its other words, "retail" and
+"lan-party", leave the look's preset ("lan-party" only capped the lights
+and particles and showed a late frame at once). Where the preset's look now
+gives a setting another value than the old look and preset gave it (the
+Xbox look with "potato" on a computer, the Chupathingy look with "potato"
+on the original Xbox, the Xbox 360 and the Wii U, the Steam Link's
+Performance mode under the Xbox look), the old value is written as the
+player's own (config_old_look_by_hand), so that every setting stays what
+it was, and the PRESET row shows CUSTOM. Said in the log. Returns the new
+text, or NULL if there was nothing to change */
+static char *config_retire_tuning_preset(const char *text, toml_datum_t table)
+{
+	toml_datum_t preset = toml_seek(table, "tuning.preset");
+	toml_datum_t look = toml_seek(table, "display.look");
+	long index = config_setting_index("display.preset");
+	int potato;
+	char *result = NULL, *by_hand;
+
+	if (index < 0 || toml_seek(table, "display.preset").type != TOML_UNKNOWN)
+		return NULL;
+	potato = preset.type == TOML_STRING && !SDL_strncasecmp(preset.u.s, "potato", 7);
+	if (preset.type == TOML_STRING && !SDL_strncasecmp(preset.u.s, "lan-party", 10))
+		platform_log("settings: tuning.preset = \"lan-party\" is retired; display.preset follows display.look");
+	if (!potato && look.type != TOML_STRING)
+		return NULL;
+	if (potato)
+	{
+		result = config_text_with_setting(text, &config_settings[index], "\"performance\"");
+		if (!result)
+			result = config_text_with_line(text, "display.preset", "preset = \"performance\"\n");
+		if (result)
+			platform_log("settings: tuning.preset = \"potato\" is retired; it is display.preset = \"performance\" now");
+	}
+	by_hand = config_old_look_by_hand(result ? result : strdup(text), table,
+		config_old_look(look.type == TOML_STRING ? look.u.s : NULL), potato);
+	if (!result && by_hand && !strcmp(by_hand, text))
+	{
+		free(by_hand);
+		return NULL;
+	}
+	return by_hand;
+}
+
 /* a file that holds a setting under its older name (config_renamed): that
 name's lines are taken out of it (its value, and its line commented out at
 the default with its help text of that day, each with the comment above it
@@ -5186,6 +5272,7 @@ static const struct
 	/* ("gearbox" and the older "pc", Gearbox's retired menus, are read as
 	"xbox", and the player told once: config_menus_retired_pending) */
 	{ "display.menus", { "xbox", "gearbox", "pc", "chupathingy", NULL }, NULL },
+	{ "display.menus_engine", { "widgets", "overlay", NULL }, "\"widgets\"" },
 	{ "display.title_font", { "classic", "cyborg", "halo", NULL }, "\"classic\"" },
 	{ "display.console_style", { "dropdown", "classic", NULL }, "\"dropdown\"" },
 	{ "input.button_style", { "auto", "duke", "xbox", "playstation", "switch", NULL }, "\"auto\"" },
@@ -5205,13 +5292,11 @@ static const struct
 	/* (two numbers, "24 18", are taken too: the log line for anything else
 	is hud_draw.c's hud_safe_zone_margins) */
 	{ "display.hud_safe_zone", { "xbox", "pc", "auto", NULL }, NULL },
-	/* (the log line for another word is config_look_apply's, which uses the default) */
-	{ "display.look", { "chupathingy", "xbox", NULL }, NULL },
+	/* (the log line for another word is config_preset_read's, which uses the default) */
+	{ "display.preset", { "xbox", "chupathingy", "performance", NULL }, NULL },
 #if HALO_MPBOTS
 	{ "mpbots.teams", { "even", "against", NULL }, "\"even\"" },
 #endif
-	/* (the log line for another word is config_tuning_apply's, which uses the default) */
-	{ "tuning.preset", { "retail", "lan-party", "potato", NULL }, NULL },
 	{ "tuning.present_mode", { "vblank", "adaptive", NULL }, NULL },
 	{ "tuning.effects", { "full", "reduced", "minimal", NULL }, NULL },
 	{ "audio.resampling", { "xbox", "sinc", "linear", NULL }, "\"xbox\"" },
@@ -5338,11 +5423,20 @@ static void config_check_words(void)
 	}
 }
 
-/* ---------- [tuning]
+/* ---------- display.preset and [tuning]
 
-tuning.preset fills in, for each knob below that config.toml and the
+display.preset is one preset for how the game looks and what it costs to
+draw: "xbox", the original game's look (config_look_knobs' Xbox column);
+"chupathingy", the best this port draws (every setting at its own
+default); "performance", the heaviest drawing turned down (the knobs' own
+column below, on top of the build's own look, DEFAULT_LOOK). Until v0.9.3
+these were two settings, display.look and tuning.preset ("retail",
+"lan-party", "potato"): config_retire_tuning_preset and config_renamed read
+an older file's into this one.
+
+The preset fills in, for each knob below that config.toml and the
 environment leave unset, the preset's value; a knob the player set keeps
-theirs. The knobs are the settings themselves: display.particle_limit and
+theirs (the menus then show CUSTOM: config_preset_shown). The knobs are the settings themselves: display.particle_limit and
 the others stay where they were, the one place each value lives, and a
 preset only changes what "unset" means. Every knob changes only what is
 drawn, never the simulation, so a game plays the same whatever they say
@@ -5365,21 +5459,47 @@ tracks. */
 
 enum
 {
-	_tuning_preset_retail,
-	_tuning_preset_lan_party,
-	_tuning_preset_potato,
-	NUMBER_OF_TUNING_PRESETS
+	_preset_xbox,
+	_preset_chupathingy,
+	_preset_performance,
+	NUMBER_OF_PRESETS
 };
 
-static const char *const config_tuning_presets[NUMBER_OF_TUNING_PRESETS] = { "retail", "lan-party", "potato" };
+static const char *const config_presets[NUMBER_OF_PRESETS] = { "xbox", "chupathingy", "performance" };
+
+/* the looks (config_look_knobs' columns) */
+enum
+{
+	_look_chupathingy,
+	_look_xbox,
+	NUMBER_OF_LOOKS
+};
+
+static const char *const config_looks[NUMBER_OF_LOOKS] = { "chupathingy", "xbox" };
+
+/* the preset now (config_preset_read), -1 before the file is read and on
+a build without display.preset */
+static int config_preset_now = -1;
+
+/* the build's default preset (DEFAULT_PRESET) */
+static int config_preset_default(void)
+{
+	return DEFAULT_PRESET_INDEX;
+}
+
+/* a preset's look: Performance keeps the build's own */
+static int config_preset_look(int preset)
+{
+	return preset == _preset_xbox ? _look_xbox : preset == _preset_chupathingy ? _look_chupathingy : DEFAULT_LOOK;
+}
 
 /* where a knob's value came from, as the summary writes it after the value */
 enum
 {
 	_tuning_default,
 	_tuning_preset,
-	/* the look's value (display.look, config_look_apply), which is the
-	knob's default under that look */
+	/* the look's value (the preset's look, config_look_apply), which is
+	the knob's default under that look */
 	_tuning_look,
 	_tuning_hand,
 	_tuning_clamped,
@@ -5391,7 +5511,7 @@ static const char *const config_tuning_sources[] = { "", "(preset)", "(look)", "
 enum
 {
 	/* a limit where 0 is none: a preset never raises the build's own
-	default (the Xbox 360's 1024 particles stay 1024 in "lan-party") */
+	default (the Xbox 360's 1024 particles stay 1024 in "performance") */
 	_tuning_limit = 1,
 	/* "auto", or a whole number of megabytes */
 	_tuning_megabytes = 2,
@@ -5410,9 +5530,8 @@ enum
 #define TUNING_MAXIMUM_PARTICLES 1024
 #endif
 
-/* The knobs, in the summary's order. The Potato preset is the setup
-screen's too (settings_rows.c). A knob that is not this build's setting is
-left out of everything. */
+/* The knobs, in the summary's order, with Performance's value for each. A
+knob that is not this build's setting is left out of everything. */
 static const struct
 {
 	const char *name;
@@ -5421,52 +5540,34 @@ static const struct
 	unsigned flags;
 	/* a whole number's range */
 	long minimum, maximum;
-	/* the value each preset gives it (retail none): NULL leaves the default */
-	const char *preset[NUMBER_OF_TUNING_PRESETS];
+	/* the value Performance gives it: NULL leaves the default (the Xbox
+	and Chupathingy presets set none) */
+	const char *performance;
 	/* the original Xbox's, whose own limits are already where the PC's
-	presets would put them: there "lan-party" is for big network games
-	(smaller shadows, no shine or reflections, a late frame shown at once:
-	only knobs that still count in one, so no light limit, which a network
-	game holds), and "potato" goes further below the
-	Xbox's own drawing (fewer particles, every other loose one drawn, the
-	decals and, outside network games, the grass and weather left out). A
-	network game holds the knobs that could hide a player or show one
-	(particles.c, object_lights.c, render.c's render_tuning) */
-	const char *xbox_preset[NUMBER_OF_TUNING_PRESETS];
+	Performance would put them: there it goes below the Xbox's own drawing
+	(fewer particles, every other loose one drawn, the decals and, outside
+	network games, the grass and weather left out). A network game holds
+	the knobs that could hide a player or show one (particles.c,
+	object_lights.c, render.c's render_tuning) */
+	const char *xbox_performance;
 } config_tuning_knobs[] =
 {
-	{ "display.dynamic_light_limit", "lights", _tuning_limit, 0, TUNING_MAXIMUM_LIGHTS, { NULL, "16", "8" },
-		{ NULL, NULL, "2" } },
-	{ "display.specular_light_limit", "specular", _tuning_limit, 0, TUNING_MAXIMUM_LIGHTS, { NULL, "4", "2" },
-		{ NULL, NULL, "1" } },
-	{ "display.particle_limit", "particles", _tuning_limit, 0, TUNING_MAXIMUM_PARTICLES, { NULL, "2048", "1024" },
-		{ NULL, NULL, "512" } },
-	{ "display.particle_ticks", "particle_ticks", 0, 0, 0, { NULL, "true", "true" },
-		{ NULL, NULL, NULL } },
-	{ "display.shadow_resolution", "shadows", 0, 0, 0, { NULL, NULL, "128" },
-		{ NULL, NULL, NULL } },
-	{ "display.anisotropic_filtering", "aniso", 0, 0, 0, { NULL, NULL, "0" },
-		{ NULL, NULL, NULL } },
-	{ "display.anti_aliasing", "aa", 0, 0, 0, { NULL, NULL, "off" },
-		{ NULL, NULL, NULL } },
-	{ "display.per_pixel_lighting", "per_pixel", 0, 0, 0, { NULL, NULL, "false" },
-		{ NULL, NULL, NULL } },
-	{ "display.light_effects", "light_effects", 0, 0, 0, { NULL, NULL, "off" },
-		{ NULL, NULL, NULL } },
-	{ "display.resolution_scaling", "scaling", 0, 0, 0, { NULL, NULL, "original" },
-		{ NULL, NULL, NULL } },
-	{ "tuning.present_mode", "present", _tuning_words, 0, 0, { NULL, "adaptive", NULL },
-		{ NULL, "adaptive", "adaptive" } },
-	{ "tuning.particle_thinning", "thinning", 0, 1, 4, { NULL, NULL, NULL },
-		{ NULL, NULL, "2" } },
-	{ "tuning.effects", "effects", _tuning_words, 0, 0, { NULL, NULL, NULL },
-		{ NULL, "reduced", "minimal" } },
-	{ "tuning.shadow_pixels", "shadow_pixels", 0, 30, 400, { NULL, NULL, NULL },
-		{ NULL, "60", "120" } },
-	{ "tuning.object_cull_pixels", "cull_pixels", 0, 0, 16, { NULL, NULL, NULL },
-		{ NULL, "4", "8" } },
-	{ "tuning.texture_cache", "texture_cache", _tuning_megabytes, 19, 512, { NULL, NULL, NULL },
-		{ NULL, NULL, NULL } },
+	{ "display.dynamic_light_limit", "lights", _tuning_limit, 0, TUNING_MAXIMUM_LIGHTS, "8", "2" },
+	{ "display.specular_light_limit", "specular", _tuning_limit, 0, TUNING_MAXIMUM_LIGHTS, "2", "1" },
+	{ "display.particle_limit", "particles", _tuning_limit, 0, TUNING_MAXIMUM_PARTICLES, "1024", "512" },
+	{ "display.particle_ticks", "particle_ticks", 0, 0, 0, "true", NULL },
+	{ "display.shadow_resolution", "shadows", 0, 0, 0, "128", NULL },
+	{ "display.anisotropic_filtering", "aniso", 0, 0, 0, "0", NULL },
+	{ "display.anti_aliasing", "aa", 0, 0, 0, "off", NULL },
+	{ "display.per_pixel_lighting", "per_pixel", 0, 0, 0, "false", NULL },
+	{ "display.light_effects", "light_effects", 0, 0, 0, "off", NULL },
+	{ "display.resolution_scaling", "scaling", 0, 0, 0, "original", NULL },
+	{ "tuning.present_mode", "present", _tuning_words, 0, 0, NULL, "adaptive" },
+	{ "tuning.particle_thinning", "thinning", 0, 1, 4, NULL, "2" },
+	{ "tuning.effects", "effects", _tuning_words, 0, 0, NULL, "minimal" },
+	{ "tuning.shadow_pixels", "shadow_pixels", 0, 30, 400, NULL, "120" },
+	{ "tuning.object_cull_pixels", "cull_pixels", 0, 0, 16, NULL, "8" },
+	{ "tuning.texture_cache", "texture_cache", _tuning_megabytes, 19, 512, NULL, NULL },
 };
 
 #define NUMBER_OF_TUNING_KNOBS (sizeof(config_tuning_knobs) / sizeof(config_tuning_knobs[0]))
@@ -5475,7 +5576,6 @@ static const struct
 #define TUNING_VALUE_SIZE 24
 #define TUNING_SUMMARY_SIZE 512
 
-static int config_tuning_preset_now = _tuning_preset_retail;
 static unsigned char config_tuning_source[NUMBER_OF_TUNING_KNOBS];
 /* the values the log last said, for its change lines */
 static char config_tuning_said[NUMBER_OF_TUNING_KNOBS][TUNING_VALUE_SIZE];
@@ -5488,10 +5588,12 @@ static signed char config_touched[NUMBER_OF_CONFIG_SETTINGS];
 /* the value a preset gives a knob on this build (NULL: its default) */
 static const char *config_tuning_knob_preset(size_t knob, int preset)
 {
+	if (preset != _preset_performance)
+		return NULL;
 #ifdef HALO_XBOX_CONSOLE
-	return config_tuning_knobs[knob].xbox_preset[preset];
+	return config_tuning_knobs[knob].xbox_performance;
 #else
-	return config_tuning_knobs[knob].preset[preset];
+	return config_tuning_knobs[knob].performance;
 #endif
 }
 
@@ -5572,7 +5674,7 @@ static int config_tuning_word(const char *name, const char *value)
 /* the summary: "preset=NAME" and each knob's "short=value", the value
 followed by where it came from when that is not the default; only those
 that differ from the defaults with changed (and no preset then unless it
-is one); its length */
+is not the build's default one); its length */
 static size_t config_tuning_text(char *text, size_t size, int changed)
 {
 	size_t length = 0, knob;
@@ -5580,8 +5682,8 @@ static size_t config_tuning_text(char *text, size_t size, int changed)
 	if (!size)
 		return 0;
 	text[0] = 0;
-	if (!changed || config_tuning_preset_now != _tuning_preset_retail)
-		length += (size_t)snprintf(text, size, "preset=%s", config_tuning_presets[config_tuning_preset_now]);
+	if (config_preset_now >= 0 && (!changed || config_preset_now != config_preset_default()))
+		length += (size_t)snprintf(text, size, "preset=%s", config_presets[config_preset_now]);
 	for (knob = 0; knob < NUMBER_OF_TUNING_KNOBS && length < size; knob++)
 	{
 		long index = config_tuning_setting(knob);
@@ -5610,32 +5712,22 @@ static size_t config_tuning_text(char *text, size_t size, int changed)
 	return length;
 }
 
-/* ---------- display.look
+/* ---------- the looks
 
-The look presets: "chupathingy", the best this port draws (the settings'
-own defaults), and "xbox", the original game's look. Like a [tuning]
-preset, the look gives each setting below that config.toml, the
-environment and the menus leave unset its value; one the player set keeps
-theirs. They are a separate thing from [tuning]: a look is how the game
-looks, [tuning] what it costs to draw. Where both name a setting
-(display.shadow_resolution, display.light_effects), the [tuning] preset
-comes first and the look's value is the setting's default under it
+A preset's look: "chupathingy", the best this port draws (the settings'
+own defaults), and "xbox", the original game's look; Performance keeps the
+build's own (DEFAULT_LOOK). The look gives each setting below that
+config.toml, the environment and the menus leave unset its value; one the
+player set keeps theirs. Where Performance and the look both name a
+setting (display.shadow_resolution, display.light_effects), Performance's
+value comes first and the look's is the setting's default under it
 (config_tuning_apply). Every setting here changes only what is drawn for
-this player; none hides or shows anything about play that the other
-look doesn't (the scoreboard's panel is only its background).
+this player; none hides or shows anything about play that the other look
+doesn't (the scoreboard's panel is only its background).
 
 The log says the look and its settings at the start ("look: at=boot"), at
 each map's start ("look: at=map", config_look_log) and at each change
 ("look: change"). */
-
-enum
-{
-	_look_chupathingy,
-	_look_xbox,
-	NUMBER_OF_LOOKS
-};
-
-static const char *const config_looks[NUMBER_OF_LOOKS] = { "chupathingy", "xbox" };
 
 /* The settings a look sets, in the log's order: each look's value, NULL
 for the setting's own default (the Chupathingy look's, for now, are all
@@ -5644,7 +5736,9 @@ one that draws nothing on a build that has it: the Light effects on the
 consoles (HALO_CONSOLE_NO_LIGHT_EFFECTS), the high-res text and HUD where
 the maps' own are drawn (HALO_CONSOLE_NO_HIRES), and the high-res HUD on
 the Xbox 360, whose build has only the fonts (warthog-360's
-embed_assets --no-hud). */
+embed_assets --no-hud). Performance mode, on a console that has one
+(HALO_CONSOLE_PERFORMANCE_MODE: the Steam Link), is off in the Xbox look,
+which draws everything, and keeps the build's own default otherwise. */
 static const struct
 {
 	const char *name;
@@ -5666,6 +5760,9 @@ static const struct
 	{ "display.high_res_text", "high_res_text", { NULL, "false" } },
 #endif
 	{ "display.hud_safe_zone", "safe_zone", { NULL, "xbox" } },
+#ifdef HALO_CONSOLE_PERFORMANCE_MODE
+	{ "display.performance_mode", "performance_mode", { NULL, "false" } },
+#endif
 };
 
 #define NUMBER_OF_LOOK_KNOBS (sizeof(config_look_knobs) / sizeof(config_look_knobs[0]))
@@ -5703,14 +5800,41 @@ static const char *config_look_knob_value(long index)
 
 static void config_shadowrun_apply(void);
 
-/* The look and its settings worked out again, with config_lock held, before
-config_tuning_apply: at the start (changed -1) and after a setting changed
-(its index). A setting the player did not set takes the look's value, else
-its default; another word than a look's is the default look, said once. */
+/* display.preset read, with config_lock held: another word than a
+preset's is the build's default, said once (the file keeps it). Returns
+the preset, -1 on a build without display.preset */
+static int config_preset_read(void)
+{
+	long preset_setting = config_setting_index("display.preset");
+	int preset;
+
+	if (preset_setting < 0 || !(config_settings[preset_setting].platforms & CONFIG_PLATFORM))
+		return -1;
+	for (preset = 0; preset < NUMBER_OF_PRESETS; preset++)
+	{
+		if (!SDL_strncasecmp(config_values[preset_setting].string, config_presets[preset],
+			strlen(config_presets[preset]) + 1))
+		{
+			break;
+		}
+	}
+	if (preset == NUMBER_OF_PRESETS)
+	{
+		preset = config_preset_default();
+		platform_log("preset: display.preset = \"%s\" is not \"xbox\", \"chupathingy\" or \"performance\"; "
+			"using \"%s\"", config_values[preset_setting].string, config_presets[preset]);
+	}
+	config_value_set_text(preset_setting, config_presets[preset]);
+	return preset;
+}
+
+/* The preset's look and its settings worked out again, with config_lock
+held, before config_tuning_apply: at the start (changed -1) and after a
+setting changed (its index). A setting the player did not set takes the
+look's value, else its default. */
 static void config_look_apply(long changed)
 {
-	long look_setting = config_setting_index("display.look");
-	int look, found = 0;
+	int look;
 	size_t knob;
 
 	(void)changed;
@@ -5718,29 +5842,10 @@ static void config_look_apply(long changed)
 	/* (the dedicated server draws nothing) */
 	return;
 #endif
-	if (look_setting < 0 || !(config_settings[look_setting].platforms & CONFIG_PLATFORM))
+	config_preset_now = config_preset_read();
+	if (config_preset_now < 0)
 		return;
-	for (look = 0; look < NUMBER_OF_LOOKS && !found; look++)
-	{
-		found = !SDL_strncasecmp(config_values[look_setting].string, config_looks[look],
-			strlen(config_looks[look]) + 1);
-	}
-	if (found)
-	{
-		look--;
-	}
-	else
-	{
-		char fallback[TUNING_VALUE_SIZE];
-
-		config_default_as_text(look_setting, fallback, sizeof(fallback));
-		for (look = 0; look < NUMBER_OF_LOOKS - 1 && strcmp(config_looks[look], fallback); look++)
-		{
-		}
-		platform_log("look: display.look = \"%s\" is not \"chupathingy\" or \"xbox\"; using \"%s\"",
-			config_values[look_setting].string, config_looks[look]);
-	}
-	config_value_set_text(look_setting, config_looks[look]);
+	look = config_preset_look(config_preset_now);
 	config_look_now = look;
 	for (knob = 0; knob < NUMBER_OF_LOOK_KNOBS; knob++)
 	{
@@ -5786,6 +5891,7 @@ static const struct
 	{ "display.high_res_text_fields", "false" },
 	{ "display.hud_safe_zone", "xbox" },
 	{ "display.menus", "xbox" },
+	{ "display.menus_engine", "widgets" },
 	{ "display.title_font", "classic" },
 	{ "display.developer_flames", "false" },
 	{ "display.version_watermark", "false" },
@@ -5888,7 +5994,7 @@ static void config_look_say(long changed)
 	}
 	else if (config_look_said_look != config_look_now)
 	{
-		platform_log("look: change look=%s->%s", config_looks[config_look_said_look < 0 ? _look_chupathingy :
+		platform_log("look: change look=%s->%s", config_looks[config_look_said_look < 0 ? DEFAULT_LOOK :
 			config_look_said_look], config_looks[config_look_now]);
 	}
 	for (knob = 0; knob < NUMBER_OF_LOOK_KNOBS; knob++)
@@ -5911,36 +6017,23 @@ static void config_look_say(long changed)
 	config_look_said_look = config_look_now;
 }
 
-/* The preset and the knobs worked out again, with config_lock held: at
-the start (changed -1), and after a setting changed (its index). A knob
-the player did not set takes the preset's value, else its default; a value
-out of range or not one of its words is put right and said once. Then the
-log says what changed, or at the start every knob. */
+/* The preset's knobs worked out again, with config_lock held, after
+config_look_apply (which read the preset): at the start (changed -1), and
+after a setting changed (its index). A knob the player did not set takes
+the preset's value, else its default; a value out of range or not one of
+its words is put right and said once. Then the log says what changed, or
+at the start every knob. */
 static void config_tuning_apply(long changed)
 {
-	long preset_setting = config_setting_index("tuning.preset");
-	int preset = _tuning_preset_retail, found = 0, start = changed < 0;
+	int preset = config_preset_now, start = changed < 0;
 	size_t knob;
 
 #ifdef HALO_SERVER
 	/* (the dedicated server draws nothing: it has no knobs to say) */
 	return;
 #endif
-	if (preset_setting < 0 || !(config_settings[preset_setting].platforms & CONFIG_PLATFORM))
+	if (preset < 0)
 		return;
-	for (preset = 0; preset < NUMBER_OF_TUNING_PRESETS && !found; preset++)
-	{
-		found = !SDL_strncasecmp(config_values[preset_setting].string, config_tuning_presets[preset],
-			strlen(config_tuning_presets[preset]) + 1);
-	}
-	preset = found ? preset - 1 : _tuning_preset_retail;
-	if (!found)
-	{
-		platform_log("tuning: tuning.preset = \"%s\" is not \"retail\", \"lan-party\" or \"potato\"; using \"retail\"",
-			config_values[preset_setting].string);
-	}
-	config_value_set_text(preset_setting, config_tuning_presets[preset]);
-	config_tuning_preset_now = preset;
 	for (knob = 0; knob < NUMBER_OF_TUNING_KNOBS; knob++)
 	{
 		long index = config_tuning_setting(knob);
@@ -6048,13 +6141,13 @@ static void config_tuning_apply(long changed)
 		}
 		else if (config_tuning_said_preset != preset)
 		{
-			platform_log("tuning: change preset=%s->%s", config_tuning_presets[config_tuning_said_preset < 0 ?
-				_tuning_preset_retail : config_tuning_said_preset], config_tuning_presets[preset]);
+			platform_log("tuning: change preset=%s->%s", config_presets[config_tuning_said_preset < 0 ?
+				config_preset_default() : config_tuning_said_preset], config_presets[preset]);
 		}
-		/* a preset that sets nothing on this build (every knob it names
+		/* Performance setting nothing on this build (every knob it names
 		set by hand, or its limits this build's own) says so, rather than
 		look like it did something */
-		if (preset != _tuning_preset_retail && (start || config_tuning_said_preset != preset))
+		if (preset == _preset_performance && (start || config_tuning_said_preset != preset))
 		{
 			int preset_set = 0;
 
@@ -6063,7 +6156,7 @@ static void config_tuning_apply(long changed)
 			if (!preset_set)
 			{
 				platform_log("tuning: preset=%s changes nothing on this %s: its values are this build's own, "
-					"set by hand or not its settings (docs/settings.md)", config_tuning_presets[preset],
+					"set by hand or not its settings (docs/settings.md)", config_presets[preset],
 #if defined(HALO_XBOX_CONSOLE) || defined(HALO_CONSOLE_GL_LAYER) || defined(HALO_SWITCH_CONSOLE)
 					"console"
 #else
@@ -6091,8 +6184,9 @@ static void config_tuning_apply(long changed)
 	}
 }
 
-/* display.look, then [tuning], worked out again, with config_lock held (at
-the start, changed -1; after a change, its setting's index) */
+/* display.preset's look, then its [tuning] knobs, worked out again, with
+config_lock held (at the start, changed -1; after a change, its setting's
+index) */
 static void config_presets_apply(long changed)
 {
 	config_look_apply(changed);
@@ -6378,6 +6472,30 @@ static void config_load(void)
 				}
 			}
 			{
+				/* (tuning.preset's "potato", the Performance preset now:
+				before display.look is forwarded) */
+				char *retired = config_retire_tuning_preset(text, result.toptab);
+				toml_result_t retired_result;
+
+				if (retired)
+				{
+					retired_result = toml_parse(retired, (int)strlen(retired));
+					if (retired_result.ok)
+					{
+						toml_free(result);
+						free(text);
+						result = retired_result;
+						text = retired;
+						updated = text;
+					}
+					else
+					{
+						toml_free(retired_result);
+						free(retired);
+					}
+				}
+			}
+			{
 				/* (a value under a setting's older name, forwarded) */
 				char *forwarded = config_forward_renamed(text, result.toptab);
 				toml_result_t forwarded_result;
@@ -6535,6 +6653,9 @@ static void config_load(void)
 			platform_log("settings: a packaged install: update.auto is off (the package manager updates the game)");
 		}
 	}
+#endif
+#ifndef HALO_XBOX_CONSOLE
+	config_old_preset_environment();
 #endif
 	config_check_words();
 	/* (the look and the [tuning] preset filled in, and every knob said once) */
@@ -7348,14 +7469,14 @@ int config_reset(const char *name)
 	return succeeded;
 }
 
-/* ---------- display.look (config_look_apply) */
+/* ---------- the look (config_look_apply) */
 
 int config_look_summary(char *text, size_t size)
 {
 	size_t length;
 
 	/* (the file read first) */
-	config_value("display.look", _config_string);
+	config_value("display.preset", _config_string);
 	pthread_mutex_lock(&config_lock);
 	length = config_look_text(text, size);
 	pthread_mutex_unlock(&config_lock);
@@ -7381,7 +7502,7 @@ const char *config_look_value(const char *name)
 
 	if (index < 0)
 		return NULL;
-	config_value("display.look", _config_string);
+	config_value("display.preset", _config_string);
 	pthread_mutex_lock(&config_lock);
 	value = config_look_knob_value(index);
 	pthread_mutex_unlock(&config_lock);
@@ -7395,7 +7516,7 @@ int config_tuning_summary(char *text, size_t size)
 	size_t length;
 
 	/* (the file read first) */
-	config_value("tuning.preset", _config_string);
+	config_value("display.preset", _config_string);
 	pthread_mutex_lock(&config_lock);
 	length = config_tuning_text(text, size, 0);
 	pthread_mutex_unlock(&config_lock);
@@ -7429,10 +7550,10 @@ const char *config_tuning_preset_value(const char *preset, const char *name)
 	size_t knob;
 	int index;
 
-	for (index = 0; index < NUMBER_OF_TUNING_PRESETS && strcmp(config_tuning_presets[index], preset); index++)
+	for (index = 0; index < NUMBER_OF_PRESETS && strcmp(config_presets[index], preset); index++)
 	{
 	}
-	if (index == NUMBER_OF_TUNING_PRESETS)
+	if (index == NUMBER_OF_PRESETS)
 		return NULL;
 	for (knob = 0; knob < NUMBER_OF_TUNING_KNOBS; knob++)
 	{
@@ -7440,4 +7561,274 @@ const char *config_tuning_preset_value(const char *preset, const char *name)
 			return config_tuning_knob_preset(knob, index);
 	}
 	return NULL;
+}
+
+/* ---------- display.preset (config_presets_apply) */
+
+/* display.look's word (until v0.9.3) as a look: another word, or none,
+was the build's own look */
+static int config_old_look(const char *word)
+{
+	int look;
+
+	for (look = 0; word && look < NUMBER_OF_LOOKS; look++)
+	{
+		if (!SDL_strncasecmp(word, config_looks[look], strlen(config_looks[look]) + 1))
+			return look;
+	}
+	return DEFAULT_LOOK;
+}
+
+/* the value a look setting (knob) had before v0.9.3, under old_look with
+tuning.preset "potato" or not, into value as text, when the preset that
+the two are read as now (config_retire_tuning_preset) gives it another;
+whether it does. Performance's own value, where it set one, came first then
+as now; Performance mode on the Steam Link was no look's until v0.9.3, and
+kept the build's own */
+static int config_old_look_value(size_t knob, int old_look, int potato, char *value, size_t size)
+{
+	long index = config_look_setting(knob);
+	int preset = potato ? _preset_performance : old_look == _look_xbox ? _preset_xbox : _preset_chupathingy;
+	const char *old_value, *new_value = config_look_knobs[knob].look[config_preset_look(preset)];
+	size_t other;
+
+	if (index < 0)
+		return 0;
+	old_value = strcmp(config_look_knobs[knob].name, "display.performance_mode") ?
+		config_look_knobs[knob].look[old_look] : NULL;
+	for (other = 0; potato && other < NUMBER_OF_TUNING_KNOBS; other++)
+	{
+		if (config_tuning_setting(other) == index && config_tuning_knob_preset(other, _preset_performance))
+			return 0;
+	}
+	if (old_value == new_value || (old_value && new_value && !strcmp(old_value, new_value)))
+		return 0;
+	if (old_value)
+		snprintf(value, size, "%s", old_value);
+	else
+		config_default_as_text(index, value, size);
+	return 1;
+}
+
+/* An older file's display.look and tuning.preset (config_retire_tuning_preset):
+each look setting the file leaves unset whose value the preset now changes
+(config_old_look_value) is written into text as the player's, so that it
+stays what it was. Takes text, returns the text to use */
+static char *config_old_look_by_hand(char *text, toml_datum_t table, int old_look, int potato)
+{
+	size_t knob;
+
+	for (knob = 0; text && knob < NUMBER_OF_LOOK_KNOBS; knob++)
+	{
+		long index = config_look_setting(knob);
+		const char *name = config_look_knobs[knob].name;
+		char line[128], value[TUNING_VALUE_SIZE * 2];
+		char *next;
+
+		if (index < 0 || toml_seek(table, name).type != TOML_UNKNOWN ||
+			!config_old_look_value(knob, old_look, potato, value, sizeof(value)))
+		{
+			continue;
+		}
+		snprintf(line, sizeof(line), config_settings[index].type == _config_string ? "%s = \"%s\"\n" : "%s = %s\n",
+			strchr(name, '.') + 1, value);
+		next = config_text_with_line(text, name, line);
+		if (!next)
+			continue;
+		free(text);
+		text = next;
+		platform_log("settings: display.look = \"%s\"%s (until v0.9.3): %s = %s kept", config_looks[old_look],
+			potato ? " with tuning.preset = \"potato\"" : "", name, value);
+	}
+	return text;
+}
+
+#ifndef HALO_XBOX_CONSOLE
+/* HALO_LOOK and HALO_TUNING_PRESET, display.look's and tuning.preset's
+variables until v0.9.3, read as display.preset when HALO_PRESET is not set,
+the way an older file's two are (config_retire_tuning_preset): HALO_LOOK
+the look (else the file's preset's), HALO_TUNING_PRESET "potato" (or the
+file's Performance) Performance; its other words change nothing, as
+"retail" did. The look settings whose value would differ from what the two
+gave are set as the player's for this run (config_old_look_value) */
+static void config_old_preset_environment(void)
+{
+	long index = config_setting_index("display.preset");
+	const char *look = getenv("HALO_LOOK"), *tuning = getenv("HALO_TUNING_PRESET");
+	int potato = tuning && !SDL_strncasecmp(tuning, "potato", 7);
+	int file_preset, old_look, preset;
+	size_t knob;
+
+	if (index < 0 || !(config_settings[index].platforms & CONFIG_PLATFORM) || getenv("HALO_PRESET") ||
+		(!look && !potato))
+	{
+		return;
+	}
+	for (file_preset = 0; file_preset < NUMBER_OF_PRESETS && SDL_strncasecmp(config_values[index].string,
+		config_presets[file_preset], strlen(config_presets[file_preset]) + 1); file_preset++)
+	{
+	}
+	if (file_preset == NUMBER_OF_PRESETS)
+		file_preset = config_preset_default();
+	old_look = look ? config_old_look(look) : config_preset_look(file_preset);
+	potato = potato || (config_given[index] && file_preset == _preset_performance);
+	preset = potato ? _preset_performance : old_look == _look_xbox ? _preset_xbox : _preset_chupathingy;
+	platform_log("settings: %s%s%s are retired; display.preset = \"%s\" for this run", look ? "HALO_LOOK" : "",
+		look && tuning ? " and " : "", tuning ? "HALO_TUNING_PRESET" : "", config_presets[preset]);
+	config_value_set_text(index, config_presets[preset]);
+	config_given[index] = 1;
+	for (knob = 0; knob < NUMBER_OF_LOOK_KNOBS; knob++)
+	{
+		long setting = config_look_setting(knob);
+		char value[TUNING_VALUE_SIZE * 2];
+
+		if (setting < 0 || config_given[setting] ||
+			!config_old_look_value(knob, old_look, potato, value, sizeof(value)))
+		{
+			continue;
+		}
+		config_value_set_text(setting, value);
+		config_given[setting] = 1;
+		platform_log("settings: display.look = \"%s\"%s (until v0.9.3): %s = %s kept", config_looks[old_look],
+			potato ? " with tuning.preset = \"potato\"" : "", config_look_knobs[knob].name, value);
+	}
+}
+#endif
+
+/* the most settings a preset sets: the look's and the knobs' */
+#define MAXIMUM_PRESET_SETTINGS (NUMBER_OF_LOOK_KNOBS + NUMBER_OF_TUNING_KNOBS)
+
+/* the value a preset gives a setting (its index) the player has not set,
+as config_look_apply and config_tuning_apply work it out, into text (with
+config_lock held) */
+static void config_preset_expected(int preset, long index, char *text, size_t size)
+{
+	const char *value = NULL;
+	size_t knob;
+
+	config_default_as_text(index, text, size);
+	for (knob = 0; knob < NUMBER_OF_LOOK_KNOBS; knob++)
+	{
+		if (config_look_setting(knob) == index && config_look_knobs[knob].look[config_preset_look(preset)])
+			snprintf(text, size, "%s", config_look_knobs[knob].look[config_preset_look(preset)]);
+	}
+	for (knob = 0; knob < NUMBER_OF_TUNING_KNOBS; knob++)
+	{
+		if (config_tuning_setting(knob) != index)
+			continue;
+		value = config_tuning_knob_preset(knob, preset);
+		if (value && (config_tuning_knobs[knob].flags & _tuning_limit))
+		{
+			long build_default = strtol(text, NULL, 10);
+
+			if (build_default > 0 && build_default <= strtol(value, NULL, 10))
+				value = NULL;
+		}
+	}
+	if (value)
+		snprintf(text, size, "%s", value);
+}
+
+/* the settings a preset sets on this build: those that some preset gives
+a value other than their default (with config_lock held); how many */
+static size_t config_preset_settings(long *settings)
+{
+	size_t count = 0, knob, other;
+	long candidates[MAXIMUM_PRESET_SETTINGS];
+	size_t candidate_count = 0;
+
+	for (knob = 0; knob < NUMBER_OF_LOOK_KNOBS; knob++)
+		candidates[candidate_count++] = config_look_setting(knob);
+	for (knob = 0; knob < NUMBER_OF_TUNING_KNOBS; knob++)
+		candidates[candidate_count++] = config_tuning_setting(knob);
+	for (knob = 0; knob < candidate_count; knob++)
+	{
+		long index = candidates[knob];
+		char fallback[TUNING_VALUE_SIZE * 2], value[TUNING_VALUE_SIZE * 2];
+		int preset, sets = 0;
+
+		if (index < 0)
+			continue;
+		for (other = 0; other < count && settings[other] != index; other++)
+		{
+		}
+		if (other < count)
+			continue;
+		config_default_as_text(index, fallback, sizeof(fallback));
+		for (preset = 0; preset < NUMBER_OF_PRESETS && !sets; preset++)
+		{
+			config_preset_expected(preset, index, value, sizeof(value));
+			sets = SDL_strncasecmp(value, fallback, sizeof(value)) != 0;
+		}
+		if (sets)
+			settings[count++] = index;
+	}
+	return count;
+}
+
+const char *config_preset_shown(void)
+{
+	long settings[MAXIMUM_PRESET_SETTINGS];
+	size_t count, setting;
+	const char *shown;
+
+	/* (the file read first) */
+	config_value("display.preset", _config_string);
+	pthread_mutex_lock(&config_lock);
+	if (config_preset_now < 0)
+	{
+		pthread_mutex_unlock(&config_lock);
+		return NULL;
+	}
+	shown = config_presets[config_preset_now];
+	count = config_preset_settings(settings);
+	for (setting = 0; setting < count; setting++)
+	{
+		char wanted[TUNING_VALUE_SIZE * 2], value[TUNING_VALUE_SIZE * 2];
+
+		config_preset_expected(config_preset_now, settings[setting], wanted, sizeof(wanted));
+		config_value_as_text(settings[setting], value, sizeof(value));
+		if (SDL_strncasecmp(value, wanted, sizeof(value)))
+		{
+			shown = "custom";
+			break;
+		}
+	}
+	pthread_mutex_unlock(&config_lock);
+	return shown;
+}
+
+const char *config_preset_setting(int index)
+{
+	long settings[MAXIMUM_PRESET_SETTINGS];
+	size_t count;
+	const char *name = NULL;
+
+	config_value("display.preset", _config_string);
+	pthread_mutex_lock(&config_lock);
+	count = config_preset_now < 0 ? 0 : config_preset_settings(settings);
+	if (index >= 0 && (size_t)index < count)
+		name = config_settings[settings[index]].name;
+	pthread_mutex_unlock(&config_lock);
+	return name;
+}
+
+int config_preset_choose(const char *preset)
+{
+	const char *names[MAXIMUM_PRESET_SETTINGS];
+	int index, count = 0, written;
+
+	for (index = 0; index < NUMBER_OF_PRESETS && SDL_strncasecmp(config_presets[index], preset,
+		strlen(config_presets[index]) + 1); index++)
+	{
+	}
+	if (index == NUMBER_OF_PRESETS)
+		return 0;
+	/* (the settings it sets, each back to following it: config_reset) */
+	while (count < (int)MAXIMUM_PRESET_SETTINGS && (names[count] = config_preset_setting(count)) != NULL)
+		count++;
+	written = config_write("display.preset", config_presets[index]);
+	for (index = 0; index < count; index++)
+		config_reset(names[index]);
+	return written;
 }

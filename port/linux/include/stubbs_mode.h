@@ -23,6 +23,10 @@ has a header and a file of its own, so work on one never touches another's:
 /* whether Stubbs mode is on: with the stubbs pack's menus */
 boolean stubbs_mode_active(void);
 
+/* its hooks in the map code (map_kind.h: its layout, its own data and its
+campaign), registered at the start (shell_xbox.c) */
+void stubbs_mode_register(void);
+
 /* the tag cache's address: Stubbs's in Stubbs mode, else halo_base */
 unsigned long stubbs_mode_tag_cache_base(unsigned long halo_base);
 
