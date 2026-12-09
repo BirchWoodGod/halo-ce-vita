@@ -15,6 +15,17 @@ HALO_STATE_TRACE_LABEL=<s>   a "# label=" line (the harness's name for the run)
 HALO_STATE_TRACE_OBJECTS=<file>  also every object, a row each tick (finding which object a
                              digest difference comes from): tick,object,tag,parent,x,y,z,
                              vx,vy,vz,body,shield (the same CSV rules; "object" keys the rows)
+HALO_STATE_TRACE_ACTORS=<file>   (Halo 2 levels) every AI actor, a row each tick:
+                             tick,actor,character,squad,team,x,y,z,speed,status,beh,action,
+                             target,distance,body,shield,fire - status on the spec's 0..9
+                             scale, beh the spec's behaviour name (h2_ai_spec.inc); works
+                             without HALO_STATE_TRACE
+HALO_STATE_TRACE_EVENTS=<file>   (Halo 2 levels) events as they happen:
+                             tick,kind,id,other,a,b,c,d,text - status (actor, target, old,
+                             new), beh (actor, -, old, new, shield, body, "old>new who"),
+                             tell (actor told, source, delay), fire (actor, weapon object,
+                             text weapon), damage (object, owner, shield before/after, body
+                             before/after in points, text effect|victim|max shield|max body)
 
 Each tick, after it has run (determinism_check.c's tick end, the same place
 the determinism check hashes the state), one row per player with a unit:
@@ -61,6 +72,8 @@ static struct
 	boolean read;
 	FILE *file;
 	FILE *objects;
+	FILE *actors;
+	FILE *events;
 	long every;
 	long rows;
 } state_trace_globals;
@@ -78,6 +91,16 @@ static void state_trace_close(
 		fclose(state_trace_globals.objects);
 		state_trace_globals.objects = NULL;
 	}
+	if (state_trace_globals.actors)
+	{
+		fclose(state_trace_globals.actors);
+		state_trace_globals.actors = NULL;
+	}
+	if (state_trace_globals.events)
+	{
+		fclose(state_trace_globals.events);
+		state_trace_globals.events = NULL;
+	}
 }
 
 static void state_trace_open(
@@ -89,6 +112,17 @@ static void state_trace_open(
 	if (state_trace_globals.read)
 		return;
 	state_trace_globals.read = TRUE;
+	path = getenv("HALO_STATE_TRACE_ACTORS");
+	if (path && path[0] && (state_trace_globals.actors = fopen(path, "w")) != NULL)
+		fprintf(state_trace_globals.actors, "# chupa-state-trace %d\n# source=chupathingy\n# kind=actors\n# tick_rate=%d\n"
+			"tick,actor,character,squad,team,x,y,z,speed,status,beh,action,target,distance,body,shield,fire\n",
+			STATE_TRACE_VERSION, (int)TICKS_PER_SECOND);
+	path = getenv("HALO_STATE_TRACE_EVENTS");
+	if (path && path[0] && (state_trace_globals.events = fopen(path, "w")) != NULL)
+		fprintf(state_trace_globals.events, "# chupa-state-trace %d\n# source=chupathingy\n# kind=events\n# tick_rate=%d\n"
+			"tick,kind,id,other,a,b,c,d,text\n", STATE_TRACE_VERSION, (int)TICKS_PER_SECOND);
+	if (state_trace_globals.actors || state_trace_globals.events)
+		atexit(state_trace_close);
 	path = getenv("HALO_STATE_TRACE");
 	if (!path || !path[0])
 		return;
@@ -109,11 +143,50 @@ static void state_trace_open(
 	}
 	every = getenv("HALO_STATE_TRACE_EVERY");
 	state_trace_globals.every = every && atol(every) > 0 ? atol(every) : 1;
-	atexit(state_trace_close);
+	if (!state_trace_globals.actors && !state_trace_globals.events)
+		atexit(state_trace_close);
 	fprintf(state_trace_globals.file, "# chupa-state-trace %d\n", STATE_TRACE_VERSION);
 	fprintf(state_trace_globals.file, "# source=chupathingy\n# tick_rate=%d\n", (int)TICKS_PER_SECOND);
 	platform_log("state trace: every %ld ticks%s", state_trace_globals.every,
 		state_trace_globals.objects ? ", and every object" : "");
+}
+
+boolean h2_ai_spec_actor_row(long actor_index, char *out, size_t size);
+
+/* (h2_ai.c, h2_ai_spec.inc) whether events are written */
+boolean h2_state_trace_events_on(
+	void)
+{
+	state_trace_open();
+	return state_trace_globals.events != NULL;
+}
+
+/* (h2_ai.c, h2_ai_spec.inc) one event, at the tick being run (the actors' rows of the same tick carry the same
+number); an actor id is its absolute index, as in the actors' rows */
+void h2_state_trace_event(
+	char const *kind,
+	long id,
+	long other,
+	double a,
+	double b,
+	double c,
+	double d,
+	char const *text)
+{
+	char clean[200];
+	size_t k;
+
+	if (!h2_state_trace_events_on())
+		return;
+	snprintf(clean, sizeof(clean), "%s", text ? text : "");
+	for (k = 0; clean[k]; k++)
+	{
+		if (clean[k] == ',' || clean[k] == '\n')
+			clean[k] = ';';
+	}
+	fprintf(state_trace_globals.events, "%ld,%s,%ld,%ld,%.6g,%.6g,%.6g,%.6g,%s\n", (long)game_time_get(), kind,
+		id != NONE && strcmp(kind, "damage") ? (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(id) : id,
+		other, a, b, c, d, clean);
 }
 
 /* FNV-1a, 64 bits (as determinism_check.c's) */
@@ -151,6 +224,23 @@ void h2_state_trace_tick(
 	boolean any = FALSE;
 
 	state_trace_open();
+	if (state_trace_globals.actors && actor_data && !main_menu_is_active() && halo2_mode_active())
+	{
+		struct data_iterator iterator;
+		char row[400];
+
+		data_iterator_new(&iterator, actor_data);
+		while (data_iterator_next(&iterator) != NULL)
+		{
+			if (h2_ai_spec_actor_row(iterator.datum_index, row, sizeof(row)))
+				fprintf(state_trace_globals.actors, "%ld,%ld,%s\n", (long)game_time_get() - 1,
+					(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index), row);
+		}
+		if ((game_time_get() & 31) == 0)
+			fflush(state_trace_globals.actors);
+	}
+	if (state_trace_globals.events && (game_time_get() & 31) == 0)
+		fflush(state_trace_globals.events);
 	file = state_trace_globals.file;
 	if (!file || main_menu_is_active())
 		return;

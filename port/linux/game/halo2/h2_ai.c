@@ -2234,6 +2234,12 @@ H2_ALIGN static void deck_carry(void);
 #include "render_epoch.h"
 #endif
 
+/* (h2_ai_spec.inc, h2_state_trace.c) */
+static void spec_actor_update(long actor_index);
+static void spec_actor_hit(long actor_index);
+void h2_state_trace_event(char const *kind, long id, long other, double a, double b, double c, double d, char const *text);
+boolean h2_state_trace_events_on(void);
+
 char const *cache_files_map_directory(void);
 long *hs_runtime_arguments_evaluate_all(long thread_index, short maximum, short *count, boolean initialize);
 long hs_runtime_command_script_new(short script_index);
@@ -6463,6 +6469,8 @@ alert, active, uninspected, definite, certain, visible, clear_los, dangerous
 outright (AI-13). An actor whose script keeps it from targeting stays at
 what it merely perceives - observed in the H2EK's tag build, 05a, Elites under forever_pause and
 stay_shooting read 4 at most, the same Elites fighting 8 */
+static short spec_status_of(long actor_index, short fallback);
+
 H2_ALIGN static short actor_combat_status(long actor_index)
 {
 	struct actor_datum *actor = actor_get(actor_index);
@@ -6502,6 +6510,8 @@ H2_ALIGN static short actor_combat_status(long actor_index)
 			actor->state.action == _actor_action_uncover ? 2 : 1;
 		break;
 	}
+	/* (the status kept by the spec's rules - h2_ai_spec.inc; spec h2/ai-model.md R-AS1..R-AS5) */
+	level = spec_status_of(actor_index, level);
 	if (c && level > 4 && (command_script_in_atom(c) || !(c->flags & CS_TARGETING)))
 		level = 4;
 	/* (its order's Force combat status: the least it may be, AI-13) */
@@ -9257,6 +9267,15 @@ H2_ALIGN void h2_ai_fire_log_shot(
 		return;
 	}
 	h2f_reset();
+	/* (HALO_STATE_TRACE_EVENTS: each round an actor fires, by weapon - spec h2/weapons.md's cadence measure) */
+	if (rt.loaded && h2_state_trace_events_on() && actor_try_and_get(actor_index))
+	{
+		long held = actor_get_weapon(actor_index);
+		char const *name = held != NONE && object_try_and_get(held) ? tag_get_name(object_get(held)->definition_index) : "-";
+		char const *slash = name ? strrchr(name, '\\') : NULL;
+
+		h2_state_trace_event("fire", actor_index, held, 0, 0, 0, 0, slash ? slash + 1 : name);
+	}
 	if (!rt.loaded || !h2f.log || absolute < 0 || absolute >= MAXIMUM_ACTORS)
 		return;
 	if (h2f.actors[absolute].actor_index == actor_index)
@@ -9289,6 +9308,27 @@ H2_ALIGN void h2_ai_fire_log_hit(
 		return;
 	}
 	h2f_reset();
+	if (rt.loaded && (object = object_try_and_get(object_index)) != NULL)
+	{
+		/* (a hit actor: when and at which status - spec h2/ai-grunt.md G-R2) */
+		if (TEST_FLAG(_object_mask_unit, object->object.type) && ((struct unit_datum *)object)->unit.actor_index != NONE)
+			spec_actor_hit(((struct unit_datum *)object)->unit.actor_index);
+		/* (HALO_STATE_TRACE_EVENTS: each damage, points before and after - spec h2/combat-damage.md's measure) */
+		if (h2_state_trace_events_on())
+		{
+			char text[200];
+			char const *effect = definition_index != NONE ? tag_get_name(definition_index) : "-";
+			char const *victim = tag_get_name(object->definition_index);
+
+			snprintf(text, sizeof(text), "%s|%s|%.3f|%.3f", effect ? effect : "-", victim ? victim : "-",
+				object->object.maximum_shield_vitality, object->object.maximum_body_vitality);
+			h2_state_trace_event("damage", object_index, owner_object_index,
+				shield_before * object->object.maximum_shield_vitality,
+				object->object.shield_vitality * object->object.maximum_shield_vitality,
+				body_before * object->object.maximum_body_vitality,
+				object->object.body_vitality * object->object.maximum_body_vitality, text);
+		}
+	}
 	if (!rt.loaded || !h2f.log || !(object = object_try_and_get(object_index)) || object->object.type != _object_type_biped)
 		return;
 	owner = owner_object_index != NONE ? object_try_and_get(owner_object_index) : NULL;
@@ -9505,6 +9545,8 @@ H2_ALIGN void h2_ai_magic_sight_update(
 
 	if (!rt.loaded)
 		return;
+	/* (the spec's status, cover switch and behaviour log - h2_ai_spec.inc) */
+	spec_actor_update(actor_index);
 	for (k = 0; k < (int)NUMBEROF(magic_sight); k++)
 	{
 		if (magic_sight[k].actor_index != actor_index || !magic_sight[k].start)
@@ -9700,6 +9742,9 @@ H2_ALIGN boolean h2_ai_presearch_hold(
 			now - presearch[absolute].start);
 	return !presearch[absolute].over;
 }
+
+/* (Halo 2 behaviour spec round 1: docs/spec/h2/, the alert status, the wave's shared knowledge, the cover switches) */
+#include "h2_ai_spec.inc"
 
 H2_ALIGN static boolean clump_actor_counts(struct actor_datum const *actor)
 {

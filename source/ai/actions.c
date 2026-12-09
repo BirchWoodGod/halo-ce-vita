@@ -2177,7 +2177,7 @@ boolean actor_action_allow_cover_seeking(
 	struct actor_datum *actor = actor_get(actor_index);
 	struct actor_definition *definition =
 		actor_definition_get(actor->meta.definition_index);
-	boolean allow = TRUE;
+	boolean allow = TRUE; HALO2({ extern short h2_ai_spec_cover_allowed(long actor_index); short h2_spec_cover = unopposable ? -1 : h2_ai_spec_cover_allowed(actor_index); if (h2_spec_cover >= 0) return h2_spec_cover != 0; })
 
 	if (!unopposable && !actor->external_orders.playfighting)
 	{

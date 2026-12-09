@@ -618,7 +618,7 @@ static void actor_start_pause(
 		burst_separation *= 1.7f;
 	} HALO2({ extern real const *h2_ai_fire_pattern(long actor_index); real const *h2_pattern = h2_ai_fire_pattern(actor_index); if (h2_pattern) { burst_separation = actor_combat_real_random_range_inline(h2_pattern[10], h2_pattern[11])* game_difficulty_get_team_value( _game_difficulty_value_burst_separation, actor->meta.team_index); } })
 
-	actor->control.fire_state_timer = (short)(burst_separation*TICKS_PER_SECOND);
+	actor->control.fire_state_timer = (short)(burst_separation*TICKS_PER_SECOND); HALO2({ extern void h2_ai_spec_burst_pause(long actor_index); h2_ai_spec_burst_pause(actor_index); })
 
 	return;
 }
@@ -1268,7 +1268,7 @@ static void actor_start_burst(
 				burst_duration *= 0.6f;
 			}
 		}
-		actor->control.fire_state_timer = (short)(burst_duration*TICKS_PER_SECOND);
+		actor->control.fire_state_timer = (short)(burst_duration*TICKS_PER_SECOND); HALO2({ extern void h2_ai_spec_burst_begin(long actor_index); h2_ai_spec_burst_begin(actor_index); })
 	}
 
 	{
@@ -1352,7 +1352,7 @@ static void actor_start_burst(
 		}
 		actor->control.burst_error +=
 			firing_variant_definition->ranged_combat.special_projectile_error;
-	}
+	} HALO2({ extern boolean h2_ai_spec_full_damage(void); if (h2_ai_spec_full_damage()) actor->control.burst_damage_modifier = 0.0f; })
 
 	if (firing_variant_definition->ranged_combat.weapon_bombardment_range > 0.0f &&
 		actor->control.current_fire_target_type == _actor_fire_target_prop)
@@ -2377,7 +2377,7 @@ void actor_combat_update(
 
 			if (fire_primary)
 			{
-				real rate_of_fire = firing_variant_definition->ranged_combat.rate_of_fire; HALO2(extern real const *h2_ai_fire_pattern(long actor_index); real const *h2_pattern = h2_ai_fire_pattern(actor_index); if (h2_pattern) { rate_of_fire = h2_pattern[0] < 0.0001f ? 0.0f : h2_pattern[0]; })
+				real rate_of_fire = firing_variant_definition->ranged_combat.rate_of_fire; HALO2(extern real const *h2_ai_fire_pattern(long actor_index); real const *h2_pattern = h2_ai_fire_pattern(actor_index); if (h2_pattern) { rate_of_fire = h2_pattern[0] < 0.0001f ? 0.0f : h2_pattern[0]; }) HALO2({ extern real h2_ai_spec_rate_of_fire(long actor_index, real rate_of_fire); rate_of_fire = h2_ai_spec_rate_of_fire(actor_index, rate_of_fire); })
 
 				if (actor->control.overcharging_weapon)
 				{
@@ -2409,7 +2409,7 @@ void actor_combat_update(
 						rate_of_fire *= firing_pattern->rate_of_fire_modifier;
 					}
 					actor_debug_info->shooting_rof = rate_of_fire;
-					trigger_delay = (short)fast_ftol(TICKS_PER_SECOND/rate_of_fire);
+					trigger_delay = (short)fast_ftol(TICKS_PER_SECOND/rate_of_fire); HALO2({ extern short h2_ai_spec_trigger_delay(long actor_index, short ticks); trigger_delay = h2_ai_spec_trigger_delay(actor_index, trigger_delay); })
 					actor->control.trigger_delay_timer = MAX(2, trigger_delay);
 				}
 			}

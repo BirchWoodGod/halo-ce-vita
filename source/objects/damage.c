@@ -951,7 +951,7 @@ static void object_damage_shield(
 				real difficulty =
 					game_difficulty_get_value(_game_difficulty_value_enemy_damage);
 
-				if (difficulty > 0.f)
+				if (difficulty > 0.f HALO2(&& !__extension__ ({ boolean h2_ai_spec_full_damage(void); h2_ai_spec_full_damage(); })))
 					shield_damage /= difficulty;
 			}
 
@@ -965,7 +965,7 @@ static void object_damage_shield(
 				"damage_resistance->shield_material_type>=0 && damage_resistance->shield_material_type<NUMBER_OF_MATERIAL_TYPES");
 			/* port: a material the modifiers have, or no modifier (a map's type;
 			retail's are 0-30) */
-			if (VALID_INDEX(damage_resistance->shield_material_type, NUMBER_OF_MATERIAL_TYPES))
+			HALO2(if (__extension__ ({ boolean h2_damage_class_scale(void const *definition, unsigned short armor_class, real *damage); h2_damage_class_scale(damage_definition, damage_resistance->pad0, &actual_shield_damage); })) { } else) if (VALID_INDEX(damage_resistance->shield_material_type, NUMBER_OF_MATERIAL_TYPES))
 			{
 				actual_shield_damage *= damage_definition->material_modifiers[
 					damage_resistance->shield_material_type];
@@ -1334,7 +1334,7 @@ static void object_damage_body(
 		{
 			real difficulty = game_difficulty_get_value(_game_difficulty_value_enemy_damage);
 
-			if (difficulty > 0.f)
+			if (difficulty > 0.f HALO2(&& !__extension__ ({ boolean h2_ai_spec_full_damage(void); h2_ai_spec_full_damage(); })))
 				actual_damage /= difficulty;
 		}
 	}
@@ -1347,7 +1347,7 @@ static void object_damage_body(
 		"damage_material->type>=0 && damage_material->type<NUMBER_OF_MATERIAL_TYPES");
 	/* port: a material the modifiers have, or no modifier (a map's type;
 	retail's are 0-32) */
-	if (VALID_INDEX(damage_material->material_type, NUMBER_OF_MATERIAL_TYPES))
+	HALO2(if (__extension__ ({ boolean h2_damage_class_scale(void const *definition, unsigned short armor_class, real *damage); h2_damage_class_scale(damage_definition, damage_material->pad, &actual_damage); })) { } else) if (VALID_INDEX(damage_material->material_type, NUMBER_OF_MATERIAL_TYPES))
 	{
 		actual_damage *= damage_definition->material_modifiers[damage_material->material_type];
 	}
@@ -2300,7 +2300,7 @@ void object_damage_update(
 
 				shield_recharge *= game_difficulty_get_team_value(
 						_game_difficulty_value_enemy_recharge,
-						object->object.owner_team_index);
+						object->object.owner_team_index); HALO2({ extern real h2_ai_spec_shield_recharge(long object_index, real base, real velocity); shield_recharge = h2_ai_spec_shield_recharge(object_index, collision_model->resistance.runtime_shield_recharge_velocity, shield_recharge); })
 
 				if (TEST_FLAG(
 					object->object.damage_flags,

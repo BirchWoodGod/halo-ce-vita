@@ -1075,3 +1075,26 @@ void h2_damage_log(long object_index, long definition_index, real shield_before,
 		object->object.body_vitality * object->object.maximum_body_vitality, object->object.maximum_body_vitality,
 		TEST_FLAG(object->object.damage_flags, _object_dead_bit) || object->object.body_vitality <= 0.f ? " (dead)" : "");
 }
+
+/* (damage.c, a shield's or a body material's modifier) a Halo 2 character's collision material or shield names its
+armor class (pad: class + 1, h2_biped.c) and a damage effect made from Halo 2's carries the damage table's multiplier
+for each class (h2_damage_modifiers_write): the class's multiplier in place of this engine's material type's. A Marine's
+flesh is this engine's material type 21 (for its hit effects), whose modifier is the multiplayer Spartan's body's
+(x0.6 for the plasma pistol): a Grunt's plasma pistol bolt did 2.94 to a Marine where the spec has 4.9 (spec
+h2/combat-damage.md D-1, ai-marine.md M-V1: "plain marines on foot took full damage"); its class (soft organic flesh)
+is x1 in the table. With the spec's rules on (h2_ai_spec_full_damage; HALO_H2_AI_SPEC=0: the material type's, as
+before). TRUE: scaled here */
+H2_ALIGN boolean h2_damage_class_scale(void const *definition, unsigned short armor_class, real *damage)
+{
+	extern boolean h2_ai_spec_full_damage(void);
+	struct h2_class_modifiers const *modifiers;
+
+	if (armor_class == 0 || armor_class > H2_MAXIMUM_ARMOR_CLASSES || !definition || !h2_ai_spec_full_damage())
+		return FALSE;
+	modifiers = (struct h2_class_modifiers const *)((char const *)definition -
+		offsetof(struct damage_effect_definition, damage) + H2_CLASS_MODIFIERS_OFFSET);
+	if (modifiers->magic != H2_CLASS_MODIFIERS_MAGIC)
+		return FALSE;
+	*damage *= (real)modifiers->multiplier[armor_class - 1] * (1.0f / 1024.0f);
+	return TRUE;
+}

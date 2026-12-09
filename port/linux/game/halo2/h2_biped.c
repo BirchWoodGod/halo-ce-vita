@@ -5763,6 +5763,18 @@ H2_ALIGN static void globals_write(struct h2_biped_host const *host, long kit_gl
 				d->values[_game_difficulty_value_enemy_recharge][3], d->values[_game_difficulty_value_rate_of_fire][0],
 				d->values[_game_difficulty_value_rate_of_fire][1], d->values[_game_difficulty_value_rate_of_fire][2],
 				d->values[_game_difficulty_value_rate_of_fire][3]);
+			platform_log("h2 difficulty: friends' scales (damage %.2f/%.2f/%.2f/%.2f, vitality %.2f/%.2f/%.2f/%.2f, shield "
+				"%.2f/%.2f/%.2f/%.2f); enemy vitality %.2f/%.2f/%.2f/%.2f, shield %.2f/%.2f/%.2f/%.2f",
+				d->values[_game_difficulty_value_friend_damage][0], d->values[_game_difficulty_value_friend_damage][1],
+				d->values[_game_difficulty_value_friend_damage][2], d->values[_game_difficulty_value_friend_damage][3],
+				d->values[_game_difficulty_value_friend_vitality][0], d->values[_game_difficulty_value_friend_vitality][1],
+				d->values[_game_difficulty_value_friend_vitality][2], d->values[_game_difficulty_value_friend_vitality][3],
+				d->values[_game_difficulty_value_friend_shield][0], d->values[_game_difficulty_value_friend_shield][1],
+				d->values[_game_difficulty_value_friend_shield][2], d->values[_game_difficulty_value_friend_shield][3],
+				d->values[_game_difficulty_value_enemy_vitality][0], d->values[_game_difficulty_value_enemy_vitality][1],
+				d->values[_game_difficulty_value_enemy_vitality][2], d->values[_game_difficulty_value_enemy_vitality][3],
+				d->values[_game_difficulty_value_enemy_shield][0], d->values[_game_difficulty_value_enemy_shield][1],
+				d->values[_game_difficulty_value_enemy_shield][2], d->values[_game_difficulty_value_enemy_shield][3]);
 		}
 		else
 			platform_log("h2 difficulty: Halo 2's block not taken (count %ld, first %.2f..%.2f)", count, easy, legendary);

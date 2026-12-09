@@ -3927,7 +3927,7 @@ static void biped_update_moving(
 				stun_scale =
 					-(player_information->stun_movement_penalty *
 						biped->unit.body_stun - 1.f) *
-					body_stun_scale * movement_scale;
+					body_stun_scale * movement_scale; HALO2({ extern real h2_ai_spec_speed_scale(long unit_index, real run_forward_speed); stun_scale *= h2_ai_spec_speed_scale(biped_index, player_information->run_forward_speed); })
 				if (biped->unit.throttle.i <= 0.f)
 				{
 					forward_speed = player_information->sneak_backward_speed;
