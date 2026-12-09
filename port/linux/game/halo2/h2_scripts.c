@@ -91,6 +91,7 @@ is used for. No Bungie text is kept here.
 #include "devices/devices.h"
 #include "devices/device_machines.h"
 #include "physics/physics.h"
+#include "physics/collisions.h"
 #include "effects/effects.h"
 #include "interface/interface.h"
 #include "interface/hud_definitions.h"
@@ -2588,8 +2589,47 @@ static long damage_tag_loaded(long handle)
 	return NONE;
 }
 
+/* (h2-play3) whether a point is inside a solid - the structure's or an
+object's collision: of six rays 3 units long (the four level ways, up, down)
+at least five meet first a surface facing away from them, a back face (a ray
+from open space meets a front face first). The object it is in, if one, in
+*object */
+H2_ALIGN static boolean point_enclosed(real_point3d const *point, long *object)
+{
+	static real const ways[6][3] = { { 3, 0, 0 }, { -3, 0, 0 }, { 0, 3, 0 }, { 0, -3, 0 }, { 0, 0, 3 }, { 0, 0, -3 } };
+	unsigned long flags = FLAG(_collision_test_back_facing_surfaces_bit) | FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit) |
+		FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit) |
+		FLAG(_collision_test_objects_vehicles_bit);
+	int k, out = 0;
+
+	*object = NONE;
+	for (k = 0; k < 6; k++)
+	{
+		struct collision_result collision;
+		real_vector3d way;
+
+		way.i = ways[k][0], way.j = ways[k][1], way.k = ways[k][2];
+		if (collision_test_vector(flags, point, &way, NONE, &collision) &&
+			collision.plane.n.i * way.i + collision.plane.n.j * way.j + collision.plane.n.k * way.k > 0.0f)
+		{
+			out++;
+			if (collision.type == _collision_result_object)
+				*object = collision.object_index;
+		}
+	}
+	return out >= 5;
+}
+
 /* (damage_new <damage> <cutscene_flag>): hs_doc "causes the specified damage at
-the specified flag" (01b's grenade blasts); none loaded, nothing hurt */
+the specified flag" (01b's grenade blasts); none loaded, nothing hurt.
+(h2-play3) A flag inside a solid - 01b's bulkhead blasts, flags 28/29 inside
+the closed ss_door_int_mech_large the script then blows open - hurts no one:
+retail (xemu, Normal) leaves a player at 0.3 and at 0.9 units from those flags
+unhurt and unmoved and all four wave-1 Grunts alive, while the crates beside
+them are thrown; here this engine's area damage, which tests front faces
+only, reached out of the door and killed the player and three Grunts. Halo
+2's own blast effect still goes off (the script's effect_new / sound).
+HALO_H2_DAMAGE_NEW_OLD=1: dealt as before */
 H2_ALIGN static void damage_new_evaluate(short function_index, long thread_index, boolean initialize)
 {
 	long *a = arguments_any(function_index, thread_index, 2, initialize);
@@ -2604,13 +2644,49 @@ H2_ALIGN static void damage_new_evaluate(short function_index, long thread_index
 			CE_CUTSCENE_FLAG_SIZE * argument_short(a, 1);
 		struct damage_data damage;
 
+		long inside = NONE;
+		boolean enclosed, remembered = FALSE;
+
 		damage_data_new(&damage, found);
 		memcpy(&damage.origin, flag + 0x24, sizeof(damage.origin));
 		damage.epicenter = damage.origin;
 		scenario_location_from_point(&damage.location, &damage.origin);
-		area_of_effect_cause_damage(&damage, NONE);
-		platform_log("h2 scripts: damage_new %s at flag %d (%.1f %.1f %.1f)", tag_get_name(found), (int)argument_short(a, 1),
-			damage.origin.x, damage.origin.y, damage.origin.z);
+		enclosed = point_enclosed(&damage.origin, &inside);
+		/* (and the same flag's blasts for a second after: 01b's script blows the
+		bulkhead's damage section 4 ticks after its first two blasts and fires
+		two more at the same flags - retail, those hurt no one either: its four
+		wave-1 Grunts all lived 140 ticks past them (xemu, Covenant count 4
+		from the placement until marine fire) and the player 0.9 units off was
+		unhurt; here the door's collision went with its section and they killed
+		two Grunts) */
+		{
+			static short shut_flags[8];
+			static long shut_times[8];
+			short flag_index = argument_short(a, 1), k;
+
+			if (enclosed)
+			{
+				for (k = 0; k < 7 && shut_flags[k] && shut_flags[k] != flag_index + 1; k++)
+					;
+				shut_flags[k] = flag_index + 1;
+				shut_times[k] = game_time_get();
+			}
+			else
+			{
+				for (k = 0; k < 8; k++)
+				{
+					if (shut_flags[k] == flag_index + 1 && game_time_get() - shut_times[k] >= 0 && game_time_get() - shut_times[k] <= 30)
+						remembered = TRUE;
+				}
+			}
+		}
+		if ((!enclosed && !remembered) || getenv("HALO_H2_DAMAGE_NEW_OLD"))
+			area_of_effect_cause_damage(&damage, NONE);
+		platform_log("h2 scripts: damage_new %s at flag %d (%.1f %.1f %.1f)%s%s%s%s", tag_get_name(found), (int)argument_short(a, 1),
+			damage.origin.x, damage.origin.y, damage.origin.z, enclosed ? ": the flag is inside a solid (" : "",
+			enclosed ? (inside != NONE && object_try_and_get(inside) ? tag_get_name(object_get(inside)->definition_index) : "the structure") : "",
+			enclosed ? ")" : remembered ? ": the flag was inside a solid within the last second" : "",
+			(enclosed || remembered) ? (getenv("HALO_H2_DAMAGE_NEW_OLD") ? ", dealt anyway (old)" : " - no one hurt") : "");
 	}
 	hs_return(thread_index, 0);
 }
