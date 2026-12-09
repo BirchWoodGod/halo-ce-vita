@@ -3883,7 +3883,9 @@ static char const *h2_menu_variant(char const *game)
 		{ "oddball", "oddball" },
 		{ "juggernaut", "juggernaut" },
 		{ "ctf", "ctf" },
-		{ "territories", "territories" },
+		/* (Territories: not offered - h2_territories.c is held back (h2_port_stubs.c), and the name
+		is no variant of this engine's: it started a game with no game engine, nothing to score;
+		Assault likewise is not offered) */
 	};
 	long k;
 
