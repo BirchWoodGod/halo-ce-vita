@@ -1221,10 +1221,10 @@ static boolean hunt_goal(long unit, real_point3d const *here, int encounter)
 /* (h2-r4) the instance census - a real test, not the flag the location
 fallback clears (round 3 counted _object_outside_of_map_bit): for each of
 this BSP's instanced-geometry objects, from points in the open around it (its
-middle, its origin, and half its radius from its middle along its forward,
-left and up, each way), one ray at its middle through the world's collision
-(structure and objects, front faces): found when the first thing a ray meets
-is that object. "No point in the open": every point is in a solid or out of
+sphere's middle, its origin, and half its radius from that middle along its
+forward, left and up, each way), rays through the world's collision
+(structure and objects, front faces) at its origin, at its sphere's middle,
+and down and up: found when the first thing a ray meets is that object. "No point in the open": every point is in a solid or out of
 the BSP (a piece set whole into a wall: nothing to walk on). "Not found":
 there are points in the open but no ray from them meets it first - no
 collision test finds it from the playable side, or something else stands in
@@ -1266,24 +1266,36 @@ static void instance_census(void)
 				p->z = instance->object.bounding_sphere_center.z + axes[a]->k * reach;
 			}
 		}
+		/* (rays from each point in the open: at its origin, at its sphere's middle - which the level builder puts above
+		its top, not in its geometry -, and from that middle straight down and up; and from each point down and up) */
 		for (k = 0; k < 8 && !hit; k++)
 		{
-			struct collision_result result;
-			real_vector3d to;
+			int r;
 
 			if (scenario_leaf_index_from_point(&points[k]) == NONE)
 				continue;
 			open++;
-			if (k == 0)
-				continue;
-			to.i = 2.0f * (instance->object.bounding_sphere_center.x - points[k].x);
-			to.j = 2.0f * (instance->object.bounding_sphere_center.y - points[k].y);
-			to.k = 2.0f * (instance->object.bounding_sphere_center.z - points[k].z);
-			if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
-				FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit),
-				&points[k], &to, NONE, &result) && result.type == _collision_result_object && result.object_index == iterator.index)
+			for (r = 0; r < 4 && !hit; r++)
 			{
-				hit = 1;
+				struct collision_result result;
+				real_vector3d to;
+				real_point3d const *target = r == 0 ? &instance->object.position : &instance->object.bounding_sphere_center;
+				real span = 2.0f * instance->object.bounding_sphere_radius;
+
+				if (r < 2)
+				{
+					to.i = 2.0f * (target->x - points[k].x), to.j = 2.0f * (target->y - points[k].y), to.k = 2.0f * (target->z - points[k].z);
+					if (to.i * to.i + to.j * to.j + to.k * to.k < 0.01f)
+						continue;
+				}
+				else
+					to.i = 0.0f, to.j = 0.0f, to.k = r == 2 ? -span : span;
+				if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+					FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit),
+					&points[k], &to, NONE, &result) && result.type == _collision_result_object && result.object_index == iterator.index)
+				{
+					hit = 1;
+				}
 			}
 		}
 		if (hit)
