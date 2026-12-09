@@ -2960,7 +2960,15 @@ static void run_event(char const *kind, char const *format, ...)
 	char text[1000];
 	va_list arguments;
 
-	if (!h3r.mode)
+	/* (h3-camp4, Fable R10: before the harness's first tick - the scripts run first on tick 1 - events were dropped: 050's
+	gs_door_positions set the warehouse doors at tick 1 (gs_wt_doors, gs_wh_doors: HALO_H3_CALL_LOG shows both called with
+	their steps), the set was not logged, and its "once per value" mark kept every later set of the same value silent - the
+	doors looked never set. Now written whenever HALO_H3_RUN asks for a harness) */
+	static int wanted = -1;
+
+	if (wanted < 0)
+		wanted = getenv("HALO_H3_RUN") && (!strncmp(getenv("HALO_H3_RUN"), "fast", 4) || !strncmp(getenv("HALO_H3_RUN"), "play", 4));
+	if (!h3r.mode && !wanted)
 		return;
 	va_start(arguments, format);
 	vsnprintf(text, sizeof(text), format, arguments);
