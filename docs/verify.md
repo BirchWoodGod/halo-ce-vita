@@ -61,6 +61,31 @@ tick,player,x,y,z,vx,vy,vz,yaw,pitch,body,shield,dead,weapon,mag,reserve,frags,p
 The last five are this build's own digests: compared between two traces of this build, left out against an emulator's.
 Floats are printed with 9 significant digits, so they read back to the same bits.
 
+## The actors table (`HALO_STATE_TRACE_ACTORS`, kind=actors)
+
+AI behaviour beside the emulator's: a row per AI actor per traced tick, the same CSV rules ("actor" keys the rows; the
+tool diffs it like the objects file). This build writes every column; an emulator trace writes what its memory gives
+(Halo 3 in Xenia: `work/h3-ai/tools/xtrace.py`, local, from raw recordings) and leaves the rest empty.
+
+| Column | Meaning |
+|---|---|
+| `actor`, `unit` | the actor's and its unit's datum (index; the emulator's own numbering) |
+| `char` | the unit's tag name, last part (`marine ma1`, `brute captain_major`, Xenia: `brute`) |
+| `team` | this engine's team number; an emulator writes `human` / `covenant` by character |
+| `x y z body shield dead` | the unit's position and vitality fractions, as the player columns |
+| `action combat` | this engine's actor action (actors.h: 3 fight, 4 flee, 5 uncover, 6 guard, 7 search, 9 vehicle, 10 charge) and combat status |
+| `target target_dist` | the target prop's unit (-1 none) and its distance |
+| `fire` | this build: the actor's fire state; Xenia: rounds its weapon fired since the row before (the weapon's shot counter) |
+| `mag heat` | the held weapon's rounds loaded and heat (rounds fired: the drops of one, the rises of the other) |
+| `gthrow` | this build: the unit's grenade throw state (0 idle); Xenia: grenades that appeared beside it since the row before |
+| `cover flee berserk` | it sought cover in the last second, it flees, it berserks (1/0) |
+| `vehicle seat` | its parent object (-1 on foot) and seat |
+| `h3_*` | (Xenia only) raw actor fields read by observation, not compared |
+
+`tools/ai_trace_metrics.py ACTORS.csv PLAYER.csv` sums an encounter from either source: each enemy's reaction (first round
+after the player's first shot), rounds, bursts (rounds 0.3 s apart or nearer: count, mean length and duration), grenades,
+nearest approach; the allies' rounds and distance to the player; the player's hits taken.
+
 ## The diff tool
 
     python3 tools/state_trace_diff.py A.csv B.csv                     # ours vs ours: exact

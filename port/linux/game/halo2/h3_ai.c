@@ -16,6 +16,7 @@ Halo 3's own AI data at run time (see h3_ai.h).
 #include "physics/collisions.h"
 #include "ai/ai.h"
 #include "ai/actors.h"
+#include "ai/encounters.h"
 #include "ai/props.h"
 #include "ai/actor_definitions.h"
 #include "ai/ai_scenario_definitions.h"
@@ -71,20 +72,31 @@ static struct
 	short old;
 } h3a = { .log = -1, .old = -1 };
 
-/* (h3pc6) Halo 3's berserking, from its characters' charge properties
-(h3_characters.c h3_ai_berserk_add): an actor goes berserk - this
-engine's berserk, actor_berserk: its roar (a Halo 3 graph's go_berserk,
+/* (h3pc6, rules again in h3-ai) Halo 3's berserking, from its characters'
+charge properties (h3_characters.c h3_ai_berserk_add; the fields' meanings
+from the public tag layout's descriptions, h3_ai.h). An actor goes berserk -
+this engine's berserk, actor_berserk: its roar (a Halo 3 graph's go_berserk,
 h2_animation.c) and its charge - when
-- its shield goes down (a Brute's power armor) with its target within the
-  shield-down ranges: by the shield-down chance, its bounds' lower on
-  easy to the upper on legendary;
-- its squad's leader dies: by the leader-abandoned chance, once (the
-  leader: the living actor of its encounter with the most body vitality,
-  more than its own - a captain or chieftain over minors; a stand-in for
-  Halo 3's squad leader, which is its own data);
-no more berserking at once than the difficulty's most, and none sooner
-than the cooldown after the last one began. HALO_H3_BERSERK=0: none of it
-(this engine's own berserk rules alone, as before) */
+- its shield goes down (a Brute's power armor) with a target: by the
+  shield-down chance at its target's distance, the upper bound at the
+  ranges' near end and under, the lower at the far end and over, a line
+  between (h3pc6 took the bounds as easy..legendary and refused any target
+  outside the ranges: the census never saw one, the logs show the rolls
+  refused at 0.3..2.5 units);
+- it leads (the living actor of its encounter with the most body vitality,
+  over others - a captain or chieftain over minors and grunts; a stand-in
+  for Halo 3's squad leader) and its last follower dies: by the
+  leader-abandoned chance, once (h3pc6 rolled the followers when the leader
+  died: the field says the leader's);
+- (a follower whose leader dies: by its broken kamikaze chance, once - a
+  Grunt's kamikaze run, here this engine's charge, STAND-IN: no grenades
+  in hand)
+- it charges, with "berserk whenever charge" set;
+never with "don't use berserk mode", no more in an encounter (a clump) at
+once than the difficulty's most (kamikazes their own most); it stops after
+the cooldown with no target ("time I stay berserk after losing my target";
+h3pc6 took it as the time between two). HALO_H3_BERSERK=0: none of it (this
+engine's own rules alone); HALO_H3_BERSERK_LOG=1: every roll logged */
 enum { H3A_MAXIMUM_BERSERKS = 48 };
 
 static struct
@@ -92,21 +104,20 @@ static struct
 	struct h3a_berserk
 	{
 		char name[64];
-		float leader_chance, shield_chance[2], shield_range[2], cooldown, body_vitality;
-		short most[4];
+		struct h3_ai_charge c;
 	} records[H3A_MAXIMUM_BERSERKS];
 	short count;
 	struct
 	{
 		long actor_index;
-		boolean shield_was_down, leader_seen, leader_rolled;
-		long encounter;
+		boolean shield_was_down, leader_seen, leader_rolled, followers_seen, followers_rolled, kamikaze;
+		long no_target_since;
 	} actors[MAXIMUM_ACTORS];
-	long last_start_tick;
 	unsigned long seed;
-	long shield_rolls, shield_starts, leader_rolls, leader_starts, refused_most;
+	long shield_rolls, shield_starts, leader_rolls, leader_starts, kamikaze_rolls, kamikaze_starts, charge_starts, ended, refused_most;
 	short wanted;   /* -1 not asked */
-} h3b = { .wanted = -1, .last_start_tick = -100000, .seed = 0x1234567UL };
+	short log;
+} h3b = { .wanted = -1, .log = -1, .seed = 0x1234567UL };
 
 static boolean h3a_log(void)
 {
@@ -115,10 +126,16 @@ static boolean h3a_log(void)
 	return h3a.log > 0;
 }
 
+static boolean h3b_log(void)
+{
+	if (h3b.log < 0)
+		h3b.log = getenv("HALO_H3_BERSERK_LOG") && atoi(getenv("HALO_H3_BERSERK_LOG")) ? 1 : 0;
+	return h3b.log > 0;
+}
+
 /* ---------- the sources */
 
-H2_ALIGN long h3_ai_berserk_add(char const *name, float leader_chance, float const shield_chance[2], float const shield_range[2], float cooldown,
-	short const most[4], float body_vitality)
+H2_ALIGN long h3_ai_berserk_add(char const *name, struct h3_ai_charge const *charge)
 {
 	struct h3a_berserk *b;
 
@@ -127,15 +144,13 @@ H2_ALIGN long h3_ai_berserk_add(char const *name, float leader_chance, float con
 	b = &h3b.records[h3b.count];
 	memset(b, 0, sizeof(*b));
 	snprintf(b->name, sizeof(b->name), "%s", name ? name : "?");
-	b->leader_chance = leader_chance;
-	memcpy(b->shield_chance, shield_chance, sizeof(b->shield_chance));
-	memcpy(b->shield_range, shield_range, sizeof(b->shield_range));
-	b->cooldown = cooldown;
-	memcpy(b->most, most, sizeof(b->most));
-	b->body_vitality = body_vitality;
-	platform_log("h3 berserk: %d %s: leader abandoned %.2f, shield down %.2f..%.2f within %.1f..%.1f wu, cooldown %.1f s, most %d %d %d %d",
-		(int)h3b.count, b->name, b->leader_chance, b->shield_chance[0], b->shield_chance[1], b->shield_range[0], b->shield_range[1],
-		b->cooldown, (int)most[0], (int)most[1], (int)most[2], (int)most[3]);
+	b->c = *charge;
+	platform_log("h3 berserk: %d %s: flags %lx, leader abandoned %.2f, shield down %.2f (far) .. %.2f (near) over %.1f..%.1f wu, "
+		"cooldown %.1f s, broken kamikaze %.2f, most berserking %d %d %d %d, kamikazing %d %d %d %d",
+		(int)h3b.count, b->name, b->c.flags, b->c.leader_chance, b->c.shield_chance[0], b->c.shield_chance[1], b->c.shield_range[0],
+		b->c.shield_range[1], b->c.cooldown, b->c.kamikaze_chance, (int)b->c.most_berserk[0], (int)b->c.most_berserk[1],
+		(int)b->c.most_berserk[2], (int)b->c.most_berserk[3], (int)b->c.most_kamikaze[0], (int)b->c.most_kamikaze[1],
+		(int)b->c.most_kamikaze[2], (int)b->c.most_kamikaze[3]);
 	return h3b.count++;
 }
 
@@ -160,11 +175,29 @@ H2_ALIGN static float h3a_random(void)
 	return (float)((h3b.seed >> 8) & 0xFFFF) / 65536.0f;
 }
 
+/* the living actor's unit (NULL none or dead) */
+H2_ALIGN static struct object_datum *h3a_living_unit(struct actor_datum const *actor)
+{
+	struct object_datum *unit;
+
+	if (actor->meta.unit_index == NONE || !(unit = object_try_and_get(actor->meta.unit_index)) || TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+		return NULL;
+	return unit;
+}
+
+/* (a leader: the most body vitality of the living actors of its encounter, more than another's) */
+H2_ALIGN static real h3a_vitality(struct actor_datum const *actor, struct object_datum const *unit)
+{
+	struct h3a_berserk const *b = h3a_berserk_of(actor);
+
+	return b && b->c.body_vitality > 0.0f ? b->c.body_vitality : unit->object.maximum_body_vitality;
+}
+
 H2_ALIGN static void h3a_berserk_update(void)
 {
 	struct data_iterator iterator;
 	struct actor_datum *actor;
-	long tick = (long)game_time_get(), berserking = 0;
+	long tick = (long)game_time_get();
 	short difficulty = game_difficulty_level_get();
 
 	if (h3b.wanted < 0)
@@ -178,87 +211,130 @@ H2_ALIGN static void h3a_berserk_update(void)
 	data_iterator_new(&iterator, actor_data);
 	while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
 	{
-		if (actor->emotions.berserk)
-			berserking++;
-	}
-	data_iterator_new(&iterator, actor_data);
-	while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
-	{
 		long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index);
 		struct h3a_berserk const *b = h3a_berserk_of(actor);
 		struct object_datum *unit;
-		boolean shield_down, leader_alive = FALSE, roll_leader = FALSE, roll_shield = FALSE;
+		struct data_iterator others;
+		struct actor_datum *other;
+		boolean shield_down, leader_alive = FALSE, follower_alive = FALSE, roll_leader = FALSE, roll_shield = FALSE, roll_kamikaze = FALSE,
+			charge = FALSE, kamikaze = FALSE;
+		long berserking = 0, kamikazing = 0;
+		real vitality, distance = -1.0f;
 		float chance = 0.0f;
 		char const *why = NULL;
 
-		if (absolute < 0 || absolute >= MAXIMUM_ACTORS || !b || actor->meta.unit_index == NONE ||
-			!(unit = object_try_and_get(actor->meta.unit_index)) || TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
-		{
+		if (absolute < 0 || absolute >= MAXIMUM_ACTORS || !b || !(unit = h3a_living_unit(actor)))
 			continue;
-		}
 		if (h3b.actors[absolute].actor_index != iterator.datum_index)
 		{
 			memset(&h3b.actors[absolute], 0, sizeof(h3b.actors[absolute]));
 			h3b.actors[absolute].actor_index = iterator.datum_index;
 			h3b.actors[absolute].shield_was_down = TRUE;
+			h3b.actors[absolute].no_target_since = NONE;
+		}
+		if (actor->target.target_prop_index != NONE)
+			distance = prop_get(actor->target.target_prop_index)->distance;
+		/* (berserking: it stops after the cooldown with no target) */
+		if (actor->emotions.berserk)
+		{
+			if (distance >= 0.0f)
+				h3b.actors[absolute].no_target_since = NONE;
+			else if (h3b.actors[absolute].no_target_since == NONE)
+				h3b.actors[absolute].no_target_since = tick;
+			else if (b->c.cooldown > 0.0f && tick - h3b.actors[absolute].no_target_since > (long)(b->c.cooldown * TICKS_PER_SECOND))
+			{
+				actor_berserk(iterator.datum_index, FALSE);
+				h3b.actors[absolute].kamikaze = FALSE;
+				h3b.ended++;
+				if (h3b_log())
+					platform_log("h3 berserk: tick %ld: actor %08lx (%s) stops: no target for %.1f s", tick, (unsigned long)iterator.datum_index,
+						b->name, b->c.cooldown);
+			}
+			continue;
 		}
 		/* its shield down now, up before (a unit with none never) */
 		shield_down = unit->object.maximum_shield_vitality > 0.0f && TEST_FLAG(unit->object.damage_flags, _object_shield_depleted_bit);
-		if (shield_down && !h3b.actors[absolute].shield_was_down && b->shield_chance[1] > 0.0f)
+		if (shield_down && !h3b.actors[absolute].shield_was_down && b->c.shield_chance[1] > 0.0f && distance >= 0.0f)
 			roll_shield = TRUE;
 		h3b.actors[absolute].shield_was_down = shield_down || unit->object.maximum_shield_vitality <= 0.0f;
-		/* its leader: a living actor of its encounter of more body vitality */
-		if (b->leader_chance > 0.0f && actor->meta.encounter_index != NONE && !h3b.actors[absolute].leader_rolled)
+		/* its encounter: a leader alive over it, followers under it, the berserking and kamikazing */
+		vitality = h3a_vitality(actor, unit);
+		if (actor->meta.encounter_index != NONE)
 		{
-			struct data_iterator others;
-			struct actor_datum *other;
-
 			data_iterator_new(&others, actor_data);
-			while ((other = (struct actor_datum *)data_iterator_next(&others)) != NULL && !leader_alive)
+			while ((other = (struct actor_datum *)data_iterator_next(&others)) != NULL)
 			{
-				struct h3a_berserk const *ob;
 				struct object_datum *other_unit;
+				long other_absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(others.datum_index);
+				real other_vitality;
 
-				if (other == actor || other->meta.encounter_index != actor->meta.encounter_index || other->meta.unit_index == NONE ||
-					!(other_unit = object_try_and_get(other->meta.unit_index)) || TEST_FLAG(other_unit->object.damage_flags, _object_dead_bit))
-				{
+				if (other == actor || other->meta.encounter_index != actor->meta.encounter_index || !(other_unit = h3a_living_unit(other)))
 					continue;
+				if (other->emotions.berserk)
+				{
+					if (other_absolute >= 0 && other_absolute < MAXIMUM_ACTORS && h3b.actors[other_absolute].actor_index == others.datum_index &&
+						h3b.actors[other_absolute].kamikaze)
+					{
+						kamikazing++;
+					}
+					else
+						berserking++;
 				}
-				ob = h3a_berserk_of(other);
-				if (other_unit->object.maximum_body_vitality > unit->object.maximum_body_vitality + 1.0f || (ob && ob->body_vitality > b->body_vitality + 1.0f))
+				other_vitality = h3a_vitality(other, other_unit);
+				if (other_vitality > vitality + 1.0f)
 					leader_alive = TRUE;
+				else if (other_vitality + 1.0f < vitality)
+					follower_alive = TRUE;
 			}
-			if (leader_alive)
-				h3b.actors[absolute].leader_seen = TRUE;
-			else if (h3b.actors[absolute].leader_seen)
-				roll_leader = TRUE;
 		}
-		if (actor->emotions.berserk || (!roll_shield && !roll_leader))
+		/* (a follower: its leader seen alive, now dead) */
+		if (leader_alive)
+			h3b.actors[absolute].leader_seen = TRUE;
+		else if (h3b.actors[absolute].leader_seen && !h3b.actors[absolute].leader_rolled && b->c.kamikaze_chance > 0.0f)
+			roll_kamikaze = TRUE;
+		/* (a leader: a follower seen alive, now none) */
+		if (follower_alive)
+			h3b.actors[absolute].followers_seen = TRUE;
+		else if (h3b.actors[absolute].followers_seen && !h3b.actors[absolute].followers_rolled && b->c.leader_chance > 0.0f && !leader_alive)
+			roll_leader = TRUE;
+		if ((b->c.flags & 2) && actor->state.action == _actor_action_charge)
+			charge = TRUE;
+		if (!roll_shield && !roll_leader && !roll_kamikaze && !charge)
 			continue;
-		if (roll_leader)
+		if (b->c.flags & 4)
+			continue;
+		if (charge)
+		{
+			chance = 1.0f;
+			why = "it charges (berserk whenever charge)";
+		}
+		else if (roll_leader)
+		{
+			h3b.actors[absolute].followers_rolled = TRUE;
+			h3b.leader_rolls++;
+			chance = b->c.leader_chance;
+			why = "its last follower died";
+		}
+		else if (roll_kamikaze)
 		{
 			h3b.actors[absolute].leader_rolled = TRUE;
-			h3b.leader_rolls++;
-			chance = b->leader_chance;
-			why = "its leader died";
+			h3b.kamikaze_rolls++;
+			chance = b->c.kamikaze_chance;
+			kamikaze = TRUE;
+			why = "its leader died (kamikaze)";
 		}
 		else
 		{
-			real distance = -1.0f;
+			float near = b->c.shield_range[0] < b->c.shield_range[1] ? b->c.shield_range[0] : b->c.shield_range[1];
+			float far = b->c.shield_range[0] < b->c.shield_range[1] ? b->c.shield_range[1] : b->c.shield_range[0];
+			float t = far > near ? (distance - near) / (far - near) : 0.0f;
 
-			if (actor->target.target_prop_index != NONE)
-				distance = prop_get(actor->target.target_prop_index)->distance;
-			if (distance < b->shield_range[0] || distance > b->shield_range[1])
-			{
-				static long logged;
-
-				if (logged++ < 16)
-					platform_log("h3 berserk: tick %ld: actor %08lx (%s): its shield went down, its target at %.1f wu (not within %.1f..%.1f)",
-						tick, (unsigned long)iterator.datum_index, b->name, distance, b->shield_range[0], b->shield_range[1]);
-				continue;
-			}
+			if (t < 0.0f)
+				t = 0.0f;
+			if (t > 1.0f)
+				t = 1.0f;
 			h3b.shield_rolls++;
-			chance = b->shield_chance[0] + (b->shield_chance[1] - b->shield_chance[0]) * (float)difficulty / 3.0f;
+			chance = b->c.shield_chance[1] + (b->c.shield_chance[0] - b->c.shield_chance[1]) * t;
 			why = "its shield went down";
 		}
 		/* (test) HALO_H3_BERSERK_CHANCE=<0..1>: every roll's chance (a clip's
@@ -267,28 +343,34 @@ H2_ALIGN static void h3a_berserk_update(void)
 			chance = (float)atof(getenv("HALO_H3_BERSERK_CHANCE"));
 		if (h3a_random() >= chance)
 		{
-			static long logged;
-
-			if (logged++ < 16)
-				platform_log("h3 berserk: tick %ld: actor %08lx (%s): %s, not this time (chance %.2f)", tick, (unsigned long)iterator.datum_index,
-					b->name, why, chance);
+			if (h3b_log())
+				platform_log("h3 berserk: tick %ld: actor %08lx (%s): %s, target at %.1f wu, not this time (chance %.2f)", tick,
+					(unsigned long)iterator.datum_index, b->name, why, distance, chance);
 			continue;
 		}
-		if (berserking >= b->most[difficulty] || tick - h3b.last_start_tick < (long)(b->cooldown * TICKS_PER_SECOND))
+		if (kamikaze ? kamikazing >= b->c.most_kamikaze[difficulty] : berserking >= b->c.most_berserk[difficulty])
 		{
 			h3b.refused_most++;
+			if (h3b_log())
+				platform_log("h3 berserk: tick %ld: actor %08lx (%s): %s: its encounter has its most (%ld)", tick,
+					(unsigned long)iterator.datum_index, b->name, why, kamikaze ? kamikazing : berserking);
 			continue;
 		}
 		actor_berserk(iterator.datum_index, TRUE);
-		berserking++;
-		h3b.last_start_tick = tick;
-		if (roll_leader)
+		h3b.actors[absolute].kamikaze = kamikaze;
+		h3b.actors[absolute].no_target_since = NONE;
+		if (charge)
+			h3b.charge_starts++;
+		else if (roll_leader)
 			h3b.leader_starts++;
+		else if (kamikaze)
+			h3b.kamikaze_starts++;
 		else
 			h3b.shield_starts++;
-		platform_log("h3 berserk: tick %ld: actor %08lx (%s) goes berserk: %s (chance %.2f); %ld berserking; rolls shield %ld leader %ld, "
-			"started %ld / %ld, refused %ld", tick, (unsigned long)iterator.datum_index, b->name, why, chance, berserking, h3b.shield_rolls,
-			h3b.leader_rolls, h3b.shield_starts, h3b.leader_starts, h3b.refused_most);
+		platform_log("h3 berserk: tick %ld: actor %08lx (%s) goes berserk: %s, target at %.1f wu (chance %.2f); started: shield %ld of %ld, "
+			"leader %ld of %ld, kamikaze %ld of %ld, charge %ld; refused (most) %ld, ended %ld", tick, (unsigned long)iterator.datum_index, b->name,
+			why, distance, chance, h3b.shield_starts, h3b.shield_rolls, h3b.leader_starts, h3b.leader_rolls, h3b.kamikaze_starts, h3b.kamikaze_rolls,
+			h3b.charge_starts, h3b.refused_most, h3b.ended);
 	}
 }
 
@@ -317,7 +399,6 @@ H2_ALIGN void h3_ai_sources_reset(void)
 	long i;
 
 	h3b.count = 0;
-	h3b.last_start_tick = -100000;
 	for (i = 0; i < MAXIMUM_ACTORS; i++)
 		h3b.actors[i].actor_index = NONE;
 
@@ -655,6 +736,8 @@ static struct
 	long since[H3A_ALLIES_MAXIMUM];
 	float best[H3A_ALLIES_MAXIMUM];         /* (its nearest to the player since it began to follow) */
 	long best_time[H3A_ALLIES_MAXIMUM];     /* (when it came that near) */
+	float ground_z[H3A_ALLIES_MAXIMUM];     /* (h3-ai: where it last stood) */
+	long ground_tick[H3A_ALLIES_MAXIMUM];
 	long follows, arrivals, teleports, boardings;
 } h3a_allies;
 
@@ -730,8 +813,16 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 		h3a_allies.best[absolute] = distance;
 		h3a_allies.best_time[absolute] = game_time_get();
 	}
-	if ((distance > H3A_FOLLOW_LOST || (h3a_allies.following[absolute] && game_time_get() - h3a_allies.best_time[absolute] > 240)) &&
-		game_time_get() - h3a_allies.since[absolute] > 150)
+	/* (h3-ai: falling - its ground gone with a structure BSP part left behind, the allies kept awake below - 3 units
+	under the last ground it stood on: put behind the player at once) */
+	if (!actor->input.in_midair || h3a_allies.ground_tick[absolute] == 0)
+	{
+		h3a_allies.ground_z[absolute] = origin.z;
+		h3a_allies.ground_tick[absolute] = game_time_get() + 1;
+	}
+	if ((distance > H3A_FOLLOW_LOST || (h3a_allies.following[absolute] && game_time_get() - h3a_allies.best_time[absolute] > 240) ||
+		(actor->input.in_midair && origin.z < h3a_allies.ground_z[absolute] - 3.0f)) &&
+		(game_time_get() - h3a_allies.since[absolute] > 150 || origin.z < h3a_allies.ground_z[absolute] - 3.0f))
 	{
 		real_point3d put = place;
 
@@ -740,6 +831,7 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 		{
 			put.z += 0.2f;
 			object_set_position(actor->meta.unit_index, &put, NULL, NULL);
+			h3a_allies.ground_z[absolute] = put.z;
 			h3a_allies.teleports++;
 			h3a_allies.since[absolute] = game_time_get();
 			h3a_allies.following[absolute] = FALSE;
@@ -782,6 +874,221 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 	actor_move_to_point(actor_index, &place, surface, NONE);
 	actor->orders.move.override_movement_type = distance > H3A_FOLLOW_RUN || fighting ? _actor_movement_type_combat :
 		_actor_movement_type_alert;
+}
+
+/* (h3-ai) the ledge drop - a STAND-IN for Halo 3's pathfinding jump
+hints: Halo 3's actors step and jump down ledges along its navigation
+data's hints, which this engine's path search (the BSP's surfaces, no
+links down a ledge) does not have, so an actor on a rock or a walkway over
+its target stood there for good (Sierra 117's jungle walk: the disc's
+Brute captain dropped 2 units from its rock to the player's level within
+4 s of seeing him and fired from 9 units, xenia x010-c; ours stood on the
+rock uncovering for 2 minutes and never fired, r1). An actor that has a
+target, has not seen it for 3 s, has moved less than half a unit in 2 s and
+is over it (1 unit or more higher, 3..25 units away across) is pushed off
+the edge toward it when the ground 1..3 units ahead is 0.8..3.5 units below
+its feet with nothing in the way: 3.6 units a second for up to a second,
+gravity doing the rest. HALO_H3_LEDGE_DROP=0: none (as before);
+HALO_H3_LEDGE_LOG=1: each drop logged */
+static struct
+{
+	long actor_index[MAXIMUM_ACTORS];
+	real_point3d was[MAXIMUM_ACTORS];
+	long was_tick[MAXIMUM_ACTORS];
+	long pushing_until[MAXIMUM_ACTORS];
+	real_vector3d push[MAXIMUM_ACTORS];
+	real start_z[MAXIMUM_ACTORS];
+	long drops;
+	short wanted, log;
+} h3l = { .wanted = -1, .log = -1 };
+
+H2_ALIGN static void h3a_ledge_update(void)
+{
+	struct data_iterator iterator;
+	struct actor_datum *actor;
+	long tick = (long)game_time_get();
+
+	if (h3l.wanted < 0)
+	{
+		h3l.wanted = !(getenv("HALO_H3_LEDGE_DROP") && !atoi(getenv("HALO_H3_LEDGE_DROP")));
+		h3l.log = getenv("HALO_H3_LEDGE_LOG") && atoi(getenv("HALO_H3_LEDGE_LOG"));
+	}
+	if (!h3l.wanted || !h3_level_direct_loaded())
+		return;
+	data_iterator_new(&iterator, actor_data);
+	while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index);
+		struct object_datum *unit, *target;
+		struct prop_datum *prop;
+		real_point3d here, there, probe, top;
+		real_vector3d direction, down, across;
+		struct collision_result collision;
+		real distance, dz;
+		int step;
+
+		if (absolute < 0 || absolute >= MAXIMUM_ACTORS || actor->meta.swarm || !(unit = h3a_living_unit(actor)) ||
+			unit->object.parent_object_index != NONE)
+		{
+			continue;
+		}
+		if (h3l.actor_index[absolute] != iterator.datum_index)
+		{
+			h3l.actor_index[absolute] = iterator.datum_index;
+			h3l.was_tick[absolute] = NONE;
+			h3l.pushing_until[absolute] = NONE;
+		}
+		object_get_origin(actor->meta.unit_index, &here);
+		/* (being pushed: on until a second has gone or it has dropped) */
+		if (h3l.pushing_until[absolute] != NONE)
+		{
+			if (tick < h3l.pushing_until[absolute] && here.z > h3l.start_z[absolute] - 0.7f)
+			{
+				unit->object.translational_velocity.i = h3l.push[absolute].i;
+				unit->object.translational_velocity.j = h3l.push[absolute].j;
+				if (unit->object.translational_velocity.k > 0.0f)
+					unit->object.translational_velocity.k = 0.0f;
+				continue;
+			}
+			h3l.pushing_until[absolute] = NONE;
+			h3l.was_tick[absolute] = NONE;
+			if (h3l.log)
+				platform_log("h3 ledge: tick %ld: actor %08lx at %.2f %.2f %.2f, %.2f under where it began", tick, (unsigned long)iterator.datum_index,
+					here.x, here.y, here.z, h3l.start_z[absolute] - here.z);
+		}
+		/* (where it stood 2 s ago) */
+		if (h3l.was_tick[absolute] == NONE || tick - h3l.was_tick[absolute] > 60 || tick < h3l.was_tick[absolute])
+		{
+			if (h3l.was_tick[absolute] != NONE && tick - h3l.was_tick[absolute] <= 90 && tick >= h3l.was_tick[absolute] &&
+				distance_squared3d(&here, &h3l.was[absolute]) < 0.25f)
+			{
+				goto stuck;
+			}
+			h3l.was[absolute] = here;
+			h3l.was_tick[absolute] = tick;
+		}
+		continue;
+	stuck:
+		h3l.was[absolute] = here;
+		h3l.was_tick[absolute] = tick;
+		if (actor->target.target_prop_index == NONE || actor->state.combat_status < 2 || actor->input.in_midair ||
+			actor->state.action == _actor_action_flee || actor->state.action == _actor_action_vehicle ||
+			(actor->target.target_last_visible_time != NONE && tick - actor->target.target_last_visible_time < 90))
+		{
+			continue;
+		}
+		prop = prop_get(actor->target.target_prop_index);
+		if (prop->unit_index == NONE || !(target = object_try_and_get(prop->unit_index)))
+			continue;
+		object_get_origin(prop->unit_index, &there);
+		direction.i = there.x - here.x;
+		direction.j = there.y - here.y;
+		direction.k = 0.0f;
+		distance = sqrtf(direction.i * direction.i + direction.j * direction.j);
+		dz = there.z - here.z;
+		if (dz > -1.0f || distance < 3.0f || distance > 25.0f)
+			continue;
+		direction.i /= distance;
+		direction.j /= distance;
+		for (step = 0; step < 4; step++)
+		{
+			real ahead = 1.0f + 0.6f * (real)step;
+			real drop;
+
+			top = here;
+			top.z += 0.5f;
+			across.i = direction.i * ahead;
+			across.j = direction.j * ahead;
+			across.k = 0.0f;
+			/* (nothing in the way at its middle) */
+			if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &top, &across, NONE,
+				&collision))
+			{
+				break;
+			}
+			probe.x = top.x + across.i;
+			probe.y = top.y + across.j;
+			probe.z = top.z;
+			down.i = down.j = 0.0f;
+			down.k = -4.5f;
+			if (!collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &probe, &down, NONE,
+				&collision))
+			{
+				continue;
+			}
+			drop = here.z - collision.point.z;
+			if (drop < 0.8f)
+				continue;
+			if (drop > 3.5f)
+				break;
+			h3l.push[absolute].i = direction.i * 3.6f / TICKS_PER_SECOND;
+			h3l.push[absolute].j = direction.j * 3.6f / TICKS_PER_SECOND;
+			h3l.push[absolute].k = 0.0f;
+			h3l.start_z[absolute] = here.z;
+			h3l.pushing_until[absolute] = tick + TICKS_PER_SECOND;
+			h3l.drops++;
+			if (h3l.log)
+				platform_log("h3 ledge: tick %ld: actor %08lx (%s) at %.2f %.2f %.2f, its target %.1f across and %.1f under, unseen %.1f s: "
+					"pushed off toward it (the ground %.1f ahead, %.2f down); %ld drops", tick, (unsigned long)iterator.datum_index,
+					tag_get_name(unit->definition_index), here.x, here.y, here.z, distance, -dz,
+					actor->target.target_last_visible_time != NONE ? (real)(tick - actor->target.target_last_visible_time) / TICKS_PER_SECOND : -1.0f,
+					ahead, drop, h3l.drops);
+			break;
+		}
+	}
+}
+
+/* (h3-ai) the player's allies kept awake: this engine lets an encounter
+whose actors no player can see go dormant (encounters.c: no update, no
+orders), so the follow above never ran for allies left out of sight - a
+mission's allies placed where the player is not yet (matched fight r5: all 9
+stood 25..35 units away, action none, for the whole fight, while the disc's
+sq_marines came to the player and fired 100 rounds, xenia x010-e) or left
+behind by a revert or a teleport (r2: 6 of 9 never moved again). Halo 3's
+allies follow the player's progress through their tasks wherever he is; an
+encounter not of an enemy team with living actors is forced active, once a
+half second. HALO_H3_ALLY_ACTIVE=0: as before */
+H2_ALIGN static void h3a_allies_awake_update(void)
+{
+	struct scenario *scenario = global_scenario_get();
+	static short wanted = -1;
+	long player = local_player_get_player_index(0), unit;
+	struct object_datum *player_object;
+	short i;
+
+	if (wanted < 0)
+		wanted = !(getenv("HALO_H3_ALLY_ACTIVE") && !atoi(getenv("HALO_H3_ALLY_ACTIVE")));
+	if (!wanted || !h3a_allies_on() || (game_time_get() % 15) != 0 || !scenario || !encounter_data || player == NONE ||
+		(unit = player_get(player)->unit_index) == NONE || !(player_object = object_try_and_get(unit)))
+	{
+		return;
+	}
+	for (i = 0; i < scenario->ai_encounters.count; i++)
+	{
+		struct encounter_datum *encounter = encounter_get(i);
+
+		if (encounter->current_count > 0 && !encounter->force_active &&
+			!game_team_is_enemy(encounter->team_index, player_object->object.owner_team_index))
+		{
+			encounter->force_active = TRUE;
+		}
+	}
+	/* (an ally the structure BSP switch took out of its encounter - this engine's encounterless actors, as the
+	parts' switches leave them - is woken by its own flag: encounters.c's encounterless activation) */
+	{
+		struct data_iterator iterator;
+		struct actor_datum *actor;
+
+		data_iterator_new(&iterator, actor_data);
+		while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			if (actor->meta.encounterless && !actor->meta.force_active && !actor->meta.swarm &&
+				!game_team_is_enemy(actor->meta.team_index, player_object->object.owner_team_index))
+			{
+				actor->meta.force_active = TRUE;
+			}
+		}
+	}
 }
 
 /* (each tick) the player's vehicle standing: the allies near it take its seats */
@@ -840,6 +1147,8 @@ H2_ALIGN void h3_ai_update(void)
 	static real last_shield = -1.0f, last_body = -1.0f;
 
 	h3a_berserk_update();
+	h3a_ledge_update();
+	h3a_allies_awake_update();
 	h3a_boarding_update();
 	if (h3a_ally_log() && h3a_allies_on() && game_time_get() > 0 && (game_time_get() % 900) == 0)
 		platform_log("h3 allies: %ld follows, %ld arrivals, %ld put beside the player, %ld boardings", h3a_allies.follows, h3a_allies.arrivals,
@@ -902,7 +1211,25 @@ H2_ALIGN void h3_ai_update(void)
 			return;
 		}
 		encounter = TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, i, struct encounter_definition);
-		if (encounter->squads.count < 1 || !h3r_place_find(encounter, &place, &middle))
+		/* (HALO_H3_AI_RANGE_AT: the player's place given - the squad's middle
+		still faced; no place of its own needed) */
+		if (encounter->squads.count >= 1 && h3r.at_given && !h3r_place_find(encounter, &place, &middle))
+		{
+			struct squad_definition *squad = TAG_BLOCK_GET_ELEMENT(&encounter->squads, 0, struct squad_definition);
+			long k;
+
+			middle.x = middle.y = middle.z = 0.0f;
+			for (k = 0; k < squad->starting_locations.count; k++)
+			{
+				struct actor_starting_location *l = TAG_BLOCK_GET_ELEMENT(&squad->starting_locations, k, struct actor_starting_location);
+
+				middle.x += l->position.x / squad->starting_locations.count;
+				middle.y += l->position.y / squad->starting_locations.count;
+				middle.z += l->position.z / squad->starting_locations.count;
+			}
+			place = h3r.at;
+		}
+		else if (encounter->squads.count < 1 || !h3r_place_find(encounter, &place, &middle))
 		{
 			platform_log("h3 range: no place for the player near %s", h3r.squad);
 			h3r.asked = 0;
@@ -935,6 +1262,29 @@ H2_ALIGN void h3_ai_update(void)
 		ai_scripting_place((long)h3r.encounter);
 		h3r.placed_tick = tick;
 		platform_log("h3 range: tick %ld: %s placed: %d of them", tick, h3r.squad, (int)ai_scripting_living_count((long)h3r.encounter));
+		/* (HALO_H3_AI_RANGE_ALSO=squad,squad..: those placed too, where they start - the allies of a matched fight, whom
+		the follow brings to the player) */
+		if (getenv("HALO_H3_AI_RANGE_ALSO"))
+		{
+			char list[256], *name, *save = NULL;
+			short i;
+
+			snprintf(list, sizeof(list), "%s", getenv("HALO_H3_AI_RANGE_ALSO"));
+			for (name = strtok_r(list, ",", &save); name; name = strtok_r(NULL, ",", &save))
+			{
+				for (i = 0; i < scenario->ai_encounters.count; i++)
+				{
+					struct encounter_definition *also = TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, i, struct encounter_definition);
+
+					if (strcmp(also->name, name))
+						continue;
+					h3r_encounter_prepare(also);
+					ai_scripting_place((long)i);
+					platform_log("h3 range: tick %ld: %s placed too: %d of them", tick, name, (int)ai_scripting_living_count((long)i));
+					break;
+				}
+			}
+		}
 	}
 	if (h3r.placed_tick && !h3r.seen && tick >= h3r.placed_tick + (long)(h3r.see_seconds * TICKS_PER_SECOND))
 	{
@@ -1067,16 +1417,10 @@ void h3_ai_fire_log_hit(long object_index, long owner_object_index, long definit
 	(void)body_before;
 }
 
-long h3_ai_berserk_add(char const *name, float leader_chance, float const shield_chance[2], float const shield_range[2], float cooldown,
-	short const most[4], float body_vitality)
+long h3_ai_berserk_add(char const *name, struct h3_ai_charge const *charge)
 {
 	(void)name;
-	(void)leader_chance;
-	(void)shield_chance;
-	(void)shield_range;
-	(void)cooldown;
-	(void)most;
-	(void)body_vitality;
+	(void)charge;
 	return NONE;
 }
 

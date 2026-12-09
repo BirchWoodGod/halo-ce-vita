@@ -15,6 +15,10 @@ HALO_STATE_TRACE_LABEL=<s>   a "# label=" line (the harness's name for the run)
 HALO_STATE_TRACE_OBJECTS=<file>  also every object, a row each tick (finding which object a
                              digest difference comes from): tick,object,tag,parent,x,y,z,
                              vx,vy,vz,body,shield (the same CSV rules; "object" keys the rows)
+HALO_STATE_TRACE_ACTORS=<file>   also every AI actor, a row each tick (AI behaviour against an
+                             emulator's: docs/verify.md "actors table"): tick,actor,unit,char,
+                             team,x,y,z,body,shield,dead,action,combat,target,target_dist,fire,
+                             mag,heat,gthrow,cover,flee,berserk,vehicle,seat ("actor" keys the rows)
 
 Each tick, after it has run (determinism_check.c's tick end, the same place
 the determinism check hashes the state), one row per player with a unit:
@@ -35,6 +39,7 @@ The main menu's ticks are left out, as the determinism check's are.
 #include "units/units.h"
 #include "items/weapons.h"
 #include "ai/actors.h"
+#include "ai/props.h"
 #include "main/main.h"
 #include "math/real_math.h"
 #include "interface/ui_widget.h"
@@ -61,6 +66,7 @@ static struct
 	boolean read;
 	FILE *file;
 	FILE *objects;
+	FILE *actors;
 	long every;
 	long rows;
 } state_trace_globals;
@@ -77,6 +83,11 @@ static void state_trace_close(
 	{
 		fclose(state_trace_globals.objects);
 		state_trace_globals.objects = NULL;
+	}
+	if (state_trace_globals.actors)
+	{
+		fclose(state_trace_globals.actors);
+		state_trace_globals.actors = NULL;
 	}
 }
 
@@ -107,6 +118,15 @@ static void state_trace_open(
 			fprintf(state_trace_globals.objects, "# chupa-state-trace %d\n# source=chupathingy\n# kind=objects\n"
 				"tick,object,tag,parent,x,y,z,vx,vy,vz,body,shield\n", STATE_TRACE_VERSION);
 	}
+	path = getenv("HALO_STATE_TRACE_ACTORS");
+	if (path && path[0])
+	{
+		state_trace_globals.actors = fopen(path, "w");
+		if (state_trace_globals.actors)
+			fprintf(state_trace_globals.actors, "# chupa-state-trace %d\n# source=chupathingy\n# kind=actors\n# tick_rate=%d\n"
+				"tick,actor,unit,char,team,x,y,z,body,shield,dead,action,combat,target,target_dist,fire,mag,heat,gthrow,cover,flee,"
+				"berserk,vehicle,seat\n", STATE_TRACE_VERSION, (int)TICKS_PER_SECOND);
+	}
 	every = getenv("HALO_STATE_TRACE_EVERY");
 	state_trace_globals.every = every && atol(every) > 0 ? atol(every) : 1;
 	atexit(state_trace_close);
@@ -135,6 +155,73 @@ static unsigned long long state_trace_hash(
 
 #define TRACE_HASH_START 0xCBF29CE484222325ULL
 #define TRACE_HASH(hash, field) ((hash) = state_trace_hash((hash), &(field), sizeof(field)))
+
+/* (HALO_STATE_TRACE_ACTORS) one actor's row: its unit's character (the
+unit's tag name, last part), team, position, vitality fractions, this
+engine's action (actors.h _actor_action_*: 3 fight, 4 flee, 5 uncover, 6
+guard, 7 search, 9 vehicle, 10 charge) and combat status, its target
+(the target prop's object, -1 none) and distance, its fire state, the held
+weapon's rounds loaded and heat (shots are the drops of one, the rises of
+the other), the unit's grenade throw state (0 idle), whether it sought
+cover in the last second, flees, berserks, and its vehicle and seat */
+static void state_trace_actor_row(
+	FILE *file,
+	long tick,
+	long actor_index,
+	struct actor_datum *actor)
+{
+	struct unit_datum *unit = actor->meta.unit_index != NONE ? (struct unit_datum *)object_try_and_get(actor->meta.unit_index) : NULL;
+	struct weapon_datum *weapon = NULL;
+	char const *name = "";
+	long target = NONE;
+	real target_distance = -1.0f;
+	long now = game_time_get();
+	long cover_time;
+	int mag = -1;
+	real heat = 0.0f;
+
+	if (!unit || !TEST_FLAG(_object_mask_unit, unit->object.type))
+	{
+		fprintf(file, "%ld,%ld,%ld,,%d,,,,,,,%d,%d,,,,,,,,,,,\n", tick, (long)actor_index, (long)actor->meta.unit_index,
+			(int)actor->meta.team_index, (int)actor->state.action, (int)actor->state.combat_status);
+		return;
+	}
+	{
+		char const *tag = tag_get_name(unit->definition_index);
+		char const *slash = tag ? strrchr(tag, '\\') : NULL;
+
+		name = slash ? slash + 1 : tag ? tag : "";
+	}
+	if (actor->target.target_prop_index != NONE)
+	{
+		struct prop_datum *prop = prop_get(actor->target.target_prop_index);
+
+		target = prop->unit_index;
+		target_distance = prop->distance;
+	}
+	{
+		short slot = unit->unit.current_weapon_index;
+
+		if (slot >= 0 && slot < MAXIMUM_WEAPONS_PER_UNIT && unit->unit.weapon_object_indices[slot] != NONE)
+			weapon = weapon_try_and_get(unit->unit.weapon_object_indices[slot]);
+		if (weapon)
+		{
+			mag = weapon->weapon.magazines[0].rounds_loaded;
+			heat = weapon->weapon.heat;
+		}
+	}
+	cover_time = MAX(actor->emotions.last_defensive_cover_seeking_time, actor->emotions.last_active_cover_seeking_time);
+	fprintf(file, "%ld,%ld,%ld,%s,%d,%.9g,%.9g,%.9g,%.9g,%.9g,%d,%d,%d,%ld,%.9g,%d,%d,%.9g,%d,%d,%d,%d,%ld,%d\n",
+		tick, (long)actor_index, (long)actor->meta.unit_index, name, (int)actor->meta.team_index,
+		unit->object.position.x, unit->object.position.y, unit->object.position.z,
+		unit->object.body_vitality, unit->object.shield_vitality,
+		TEST_FLAG(unit->object.damage_flags, _object_dead_bit) ? 1 : 0,
+		(int)actor->state.action, (int)actor->state.combat_status, target, target_distance,
+		(int)actor->control.fire_state, mag, heat, (int)unit->unit.grenade_throw_state,
+		cover_time > 0 && now - cover_time < TICKS_PER_SECOND ? 1 : 0,
+		actor->state.action == _actor_action_flee ? 1 : 0, actor->emotions.berserk ? 1 : 0,
+		(long)unit->object.parent_object_index, (int)unit->unit.parent_seat_index);
+}
 
 /* the tick loop's end, through determinism_check_tick_end (Halo 2 mode only) */
 void h2_state_trace_tick(
@@ -226,6 +313,8 @@ void h2_state_trace_tick(
 			TRACE_HASH(actors_hash, actor->state.mode);
 			TRACE_HASH(actors_hash, actor->state.action);
 			TRACE_HASH(actors_hash, actor->state.combat_status);
+			if (state_trace_globals.actors)
+				state_trace_actor_row(state_trace_globals.actors, tick, iterator.datum_index, actor);
 			actor_count++;
 		}
 	}
