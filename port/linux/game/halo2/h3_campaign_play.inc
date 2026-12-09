@@ -634,6 +634,17 @@ static void play_choose(long unit, real_point3d const *here)
 				for (g = 0; g < 16 && vehicle != NONE; g++)
 					if (h3p.vehicle_given_up[g] == vehicle)
 						vehicle = NONE;
+				/* (h3-camp3: a vehicle over no ground within 6 units - 070's background Banshees, flying - is not walked to:
+				a-070 (bin/c4) went between one and its trigger volume every 4 s for 450 s, which kept the stuck clock from
+				ever running out. HALO_H3_PLAY_AIR_VEHICLES=1: walked to, as before) */
+				if (vehicle != NONE && !(getenv("HALO_H3_PLAY_AIR_VEHICLES") && atoi(getenv("HALO_H3_PLAY_AIR_VEHICLES"))))
+				{
+					real_point3d at, ground;
+
+					object_get_origin(vehicle, &at);
+					if (play_ground(&at, &ground) == NONE || at.z - ground.z > 6.0f)
+						vehicle = NONE;
+				}
 				if (vehicle != NONE)
 				{
 					real_point3d at;
