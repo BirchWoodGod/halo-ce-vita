@@ -698,11 +698,25 @@ static real h2_phantoms_segment_distance(real_point3d const *point, real_point3d
 
 /* velocity (world units a second) along unit vector `toward` brought up to
 `most` at `acceleration` a tick (no further than `most`, and not slowed) */
+/* (h2-r4) a negative acceleration is one the other way along the direction:
+07a's high_jail_down tube reads -10 (most 5) along its marker's up, its
+bottom part -5 (most 2) - a lift down. Before, a negative one did nothing:
+gravity negated in the tube, a rider kept whatever vertical speed he came
+in with - he fell down the shaft at the 3.6 wu/s he entered with, and a
+jump at its floor carried him back up it at 1.8 wu/s for good (t9g, round
+3's "rider back up the shaft"). HALO_H2_PHANTOM_NEGATIVE_OLD=1: as before */
 static void h2_phantoms_accelerate(real_vector3d *velocity, real_vector3d const *toward, real acceleration, real most)
 {
-	real along = dot_product3d(velocity, toward);
-	real wanted;
+	real along, wanted;
+	real_vector3d backward;
 
+	if (acceleration < 0.f && !HALO_ENV_ONCE("HALO_H2_PHANTOM_NEGATIVE_OLD"))
+	{
+		backward.i = -toward->i, backward.j = -toward->j, backward.k = -toward->k;
+		toward = &backward;
+		acceleration = -acceleration;
+	}
+	along = dot_product3d(velocity, toward);
 	if (acceleration <= 0.f || most <= 0.f || along >= most)
 		return;
 	wanted = MIN(most, along + acceleration / TICKS_PER_SECOND);
@@ -1020,8 +1034,9 @@ boolean h2_phantoms_lift_get(
 	type = &kind->types[shape->type];
 	/* (one that lifts a player: up, and none of players, bipeds) */
 	if ((type->flags & (FLAG(_h2_phantom_ignores_players_bit) | FLAG(_h2_phantom_ignores_bipeds_bit))) ||
-		type->direction_maximum <= 0.f)
+		type->direction_maximum <= 0.f || (type->direction_acceleration < 0.f && !HALO_ENV_ONCE("HALO_H2_PHANTOM_NEGATIVE_OLD")))
 	{
+		/* (h2-r4: a negative acceleration takes riders down - no lift up) */
 		return FALSE;
 	}
 	h2_phantoms_to_world(&frame, &type->marker_position, &marker);
