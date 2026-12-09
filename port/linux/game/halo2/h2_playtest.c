@@ -2055,8 +2055,10 @@ void h2_play_update(void)
 	{
 		boolean wanted = waits_text("vehicle_test_seat") || waits_text("unit_in_vehicle");
 
-		if (!wanted && hp.goal_kind != GOAL_NONE && hp.goal_kind != GOAL_VEHICLE && now - hp.last_exit > 300 &&
-			(hp.goal_kind == GOAL_DEVICE || now - hp.headway_time > 600))
+		/* (a vehicle no script asks him to be in: out for a switch or after 20 s without headway; one a script waits on
+		him in: out after 60 s without headway - 08b's walker sat in a Spectre 15 minutes, a8-08b) */
+		if (hp.goal_kind != GOAL_NONE && hp.goal_kind != GOAL_VEHICLE && now - hp.last_exit > 300 &&
+			((!wanted && (hp.goal_kind == GOAL_DEVICE || now - hp.headway_time > 600)) || now - hp.headway_time > 1800))
 		{
 			hp.last_exit = now;
 			h2_run_log("play", "vehicle: the player gets out (%s; walking to the %s goal)", hp.goal_kind == GOAL_DEVICE ? "a switch" :
