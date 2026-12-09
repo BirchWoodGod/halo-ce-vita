@@ -4509,6 +4509,15 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 					memcpy(&b->unused2[0], &per_tick, sizeof(per_tick));
 					b->unused2[1] = (long)UNIT_SEAT_BOARDING_SPEED_MAGIC;
 				}
+				/* (vehicles round 2, the review's V7: a Halo 3 boarding seat's own
+				entry radius - the disc's Banshee 2.50, Warthog/Ghost/Chopper
+				1.50, tanks 1.75-2.00 -, not its target seat's copied with it
+				(1.25: no Banshee board offered from beside its wing).
+				HALO_H3_SEAT_VALUES=0: the target's, as before) */
+				if (!strcmp(v->seats[q].label, b->label) && h2v_kinds[v->kind].h3 && v->seats[q].entry_radius > 0.5f &&
+					v->seats[q].entry_radius < 5.0f && (unsigned long)b->unused[2] == UNIT_SEAT_H2_FLAGS_MAGIC &&
+					!(getenv("HALO_H3_SEAT_VALUES") && !atoi(getenv("HALO_H3_SEAT_VALUES"))))
+					memcpy(&b->unused[3], &v->seats[q].entry_radius, sizeof(float));
 			}
 		}
 		/* (no seat huds, no built-in actor) */
@@ -5604,6 +5613,15 @@ physics did not - its weight tipped it over on the ground) */
 				writef(region_at(r, body + offsetof(struct physics_definition, center_of_mass.y)), v->physics.center_of_mass[1]);
 				count = (long)read32(region_at(r, body + offsetof(struct physics_definition, mass_points)));
 				points = read32(region_at(r, body + offsetof(struct physics_definition, mass_points) + 4));
+				for (m = 0; m < count && points && getenv("HALO_H3_MASS_POINT_LOG"); m++)
+				{
+					struct mass_point_definition const *mp = (struct mass_point_definition const *)region_at(r, points - r->link +
+						sizeof(struct mass_point_definition) * (unsigned long)m);
+
+					platform_log("h2 vehicles: %s: stand-in mass point %ld '%s' at %.3f %.3f %.3f radius %.3f powered %d node %d mass %.3f flags %lx",
+						v->name, m, mp->name, mp->position.x, mp->position.y, mp->position.z, mp->radius, (int)mp->powered_mass_point_index,
+						(int)mp->model_node_index, mp->relative_mass, (unsigned long)mp->flags);
+				}
 				for (m = 0; m < count && points; m++)
 				{
 					unsigned long at = points - r->link + sizeof(struct mass_point_definition) * (unsigned long)m;
@@ -5714,6 +5732,11 @@ Halo 2's is) */
 			write16(region_at(r, root + 0x2F4), 6);
 			region_reference(r, root + offsetof(struct unit_definition, object.physics), 0, 0xFFFFFFFFUL);
 		}
+		/* (vehicles round 2, a test: HALO_H3_NO_VEHICLE_COLLISION=NAME - that
+		vehicle without a collision model, to tell whether its stand-in's
+		pushes a neighbour apart at spawn) */
+		if (getenv("HALO_H3_NO_VEHICLE_COLLISION") && !strcmp(getenv("HALO_H3_NO_VEHICLE_COLLISION"), v->name))
+			region_reference(r, root + offsetof(struct unit_definition, object.collision_model), 0, 0xFFFFFFFFUL);
 		if (h2v_turret(v))
 		{
 			write16(region_at(r, root + 0x2F4), 6);

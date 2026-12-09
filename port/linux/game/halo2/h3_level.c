@@ -23691,6 +23691,7 @@ struct netgame_placement
 {
 	float position[3];
 	float yaw;
+	float pitch, roll;      /* (vehicles round 2: a vehicle's placed tilt - the Valhalla Banshees' nose up) */
 	short stand_in;         /* h3_stand_ins' (a start: its game type); NONE none */
 	short path;             /* its palette's path (ng->paths) */
 	short key;              /* (resolved) the collection it places, ng->keys'; NONE left out */
@@ -23920,6 +23921,8 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 			path = h3_cache_tag_name(cache, h3_cache_reference(cache, palette + 0x10 * index));
 			memcpy(p.position, e + 8, 12);
 			p.yaw = readf(e + 0x14);
+			p.pitch = readf(e + 0x18);
+			p.roll = readf(e + 0x1C);
 			p.key = NONE;
 			p.path = NONE;
 			if (blocks[b].kind == 0)
@@ -24324,6 +24327,18 @@ H3_ALIGN static void netgame_write(struct region *tags, struct netgame const *ng
 		write16(o + 6, -1);
 		memcpy(o + 8, ng->vehicles[i].position, 12);
 		writef(o + 0x14, ng->vehicles[i].yaw);
+		/* (vehicles round 2: its pitch and roll as placed - the disc parks
+		Valhalla's Banshees nose up on their folded wings, the placement's
+		tilt; HALO_H3_PLACEMENT_TILT=0: level, as before) */
+		if (!(getenv("HALO_H3_PLACEMENT_TILT") && !atoi(getenv("HALO_H3_PLACEMENT_TILT"))) &&
+			fabsf(ng->vehicles[i].pitch) < 1.6f && fabsf(ng->vehicles[i].roll) < 1.6f)
+		{
+			writef(o + 0x18, ng->vehicles[i].pitch);
+			writef(o + 0x1C, ng->vehicles[i].roll);
+			if (fabsf(ng->vehicles[i].pitch) > 0.01f || fabsf(ng->vehicles[i].roll) > 0.01f)
+				platform_log("h3 level: netgame: vehicle %ld at %.1f %.1f %.1f tilted pitch %.1f roll %.1f deg", i, ng->vehicles[i].position[0],
+					ng->vehicles[i].position[1], ng->vehicles[i].position[2], ng->vehicles[i].pitch * 57.29578f, ng->vehicles[i].roll * 57.29578f);
+		}
 		o[0x24] = 0xFF;
 		writef(o + 0x48, 1.0f);
 		/* (its multiplayer spawn flags: every game type, placed by default) */

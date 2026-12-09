@@ -481,7 +481,12 @@ static struct
 	real board_out;             /* ("board"'s stand-off from the entrance: "boardout D") */
 	float hold_sticks[4];       /* ("hold B N LX LY RX RY": the sticks held with the buttons) */
 	long rider;                 /* (round 4: "hijack"'s rider, for "riderlog") */
-} gp = { 0, -1, -1.0f, -1.0f, NONE, "", 0, 0, 0, NONE, -1, -1, 0.0f, { 0.0f, 0.0f, 0.0f, 0.0f }, NONE };
+	boolean board_direct;       /* (round 4: "hijack": gp_board's hold started by the caller) */
+	long hold_delay;            /* (round 4: "hijack": ticks before its hold of hold_buttons, 45 ticks) */
+	long freeze_vehicle, freeze_ticks;  /* (round 4: "hijack": the boarded vehicle held where it was while its bot rider sits) */
+	real_point3d freeze_position;
+	real_vector3d freeze_forward, freeze_up;
+} gp = { 0, -1, -1.0f, -1.0f, NONE, "", 0, 0, 0, NONE, -1, -1, 0.0f, { 0.0f, 0.0f, 0.0f, 0.0f }, NONE, FALSE, 0, NONE, 0 };
 
 void test_input_hold_pad(float lx, float ly, float rx, float ry, int trigger, int reads);
 
@@ -653,6 +658,12 @@ static void gp_update(void)
 
 	/* (a hold kept up a game tick at a time: the pad's own hold counts its
 	reads, several a tick and fewer when the frame rate falls) */
+	if (gp.hold_delay > 0 && --gp.hold_delay == 0)
+	{
+		gp.hold_ticks = 45;
+		gp.hold_sticks[0] = gp.hold_sticks[1] = gp.hold_sticks[2] = gp.hold_sticks[3] = 0.0f;
+		platform_log("gp %ld: hold %ld for 45 ticks", tick, gp.hold_buttons);
+	}
 	if (gp.hold_ticks > 0)
 	{
 		gp.hold_ticks--;
@@ -662,6 +673,18 @@ static void gp_update(void)
 			platform_log("gp %ld: hold %ld ends", tick, gp.hold_buttons);
 	}
 	gp_watch(tick);
+	if (gp.freeze_ticks > 0)
+	{
+		struct object_datum *vehicle = gp.freeze_vehicle != NONE ? object_try_and_get(gp.freeze_vehicle) : NULL;
+
+		gp.freeze_ticks--;
+		if (vehicle)
+		{
+			object_set_position(gp.freeze_vehicle, &gp.freeze_position, &gp.freeze_forward, &gp.freeze_up);
+			vehicle->object.translational_velocity.i = vehicle->object.translational_velocity.j = vehicle->object.translational_velocity.k = 0.0f;
+			vehicle->object.angular_velocity.i = vehicle->object.angular_velocity.j = vehicle->object.angular_velocity.k = 0.0f;
+		}
+	}
 	if (gp.armed[0] && (unit = gp_unit(&unit_index)) != NULL && unit->unit.current_weapon_index >= 0 && tick > 30)
 	{
 		platform_log("gp %ld: armed script starts", tick);
@@ -845,7 +868,8 @@ static void gp_board(long unit_index, struct unit_datum *unit, long n, short sea
 	platform_log("gp board: %ld %s seat %d: the player put at %.2f %.2f %.2f (%.2f from its centre), holding %ld", n,
 		tag_get_name(vehicle->definition_index), (int)seat_index, at.x, at.y, at.z, distance3d(&at, &vehicle->object.position), buttons);
 	snprintf(hold, sizeof(hold), "@equip gp hold %ld 45", buttons);
-	h2_range_inject(hold, 3);
+	if (!gp.board_direct)
+		h2_range_inject(hold, 3);
 	gp.watch_ticks = 90;
 	gp.watch_last_parent = -2;
 }
@@ -1201,13 +1225,124 @@ static boolean gp_test_command(char const *command)
 			long t;
 
 			gp.rider = rider;
+			/* (held where it stands 150 ticks: the bot drove or flew it off
+			before the board - a parked enemy, as a test) */
+			gp.freeze_vehicle = vehicle_index;
+			gp.freeze_ticks = getenv("HALO_GP_HIJACK_FREEZE") ? atol(getenv("HALO_GP_HIJACK_FREEZE")) : 150;
+			gp.freeze_position = object_get(vehicle_index)->object.position;
+			gp.freeze_forward = object_get(vehicle_index)->object.forward;
+			gp.freeze_up = object_get(vehicle_index)->object.up;
 			platform_log("gp hijack: %s (unit %08lx) put in %s seat %d: %s; boarding seat %d", tag_get_name(object_get(rider)->definition_index),
 				(unsigned long)rider, tag_get_name(object_get(vehicle_index)->definition_index), seat,
 				unit_enter_seat(rider, vehicle_index, (short)seat) ? "in" : "not in", (int)boarding);
-			snprintf(line, sizeof(line), "@equip gp board %ld %d %ld", n, (int)boarding, buttons);
-			h2_range_inject(line, 4);
+			/* (a bot in that seat already: he is the one boarded) */
+			if (unit_seat_occupant(vehicle_index, (short)seat) != NONE && unit_seat_occupant(vehicle_index, (short)seat) != rider)
+			{
+				gp.rider = unit_seat_occupant(vehicle_index, (short)seat);
+				platform_log("gp hijack: the seat's rider is unit %08lx", (unsigned long)gp.rider);
+			}
+			/* (the player stood at the boarding seat's entrance and the button
+			held in this same tick: an injected command waits for the queue's
+			next pass, ~30 ticks, and a bot had flown the Banshee off by then) */
+			(void)line;
+			gp.board_direct = TRUE;
+			gp_board(unit_index, unit, n, boarding, buttons);
+			gp.board_direct = FALSE;
+			/* (the button pressed 3 ticks after he stands there: pressed in
+			the same tick, before his action was found, it was not taken) */
+			gp.hold_buttons = buttons;
+			gp.hold_delay = 3;
 			for (t = 0; t <= 300; t += 10)
 				h2_range_inject("@equip gp riderlog", 4 + t);
+			h2_range_inject("@equip gp boardwhy", 2);
+		}
+	}
+	else if (!strcmp(command, "vehsave") || !strcmp(command, "vehload"))
+	{
+		/* ("vehsave" / "vehload", round 4 - the review's V9: the vehicle the
+		player sits in kept where it is, then put back there at rest, for
+		the same drive repeated from the same start) */
+		static real_point3d saved_position;
+		static real_vector3d saved_forward, saved_up;
+		static boolean saved;
+		long vehicle_index = unit->object.parent_object_index;
+
+		if (vehicle_index != NONE && !strcmp(command, "vehsave"))
+		{
+			struct object_datum *vehicle = object_get(vehicle_index);
+
+			saved_position = vehicle->object.position;
+			saved_forward = vehicle->object.forward;
+			saved_up = vehicle->object.up;
+			saved = TRUE;
+		}
+		else if (vehicle_index != NONE && saved)
+		{
+			struct object_datum *vehicle = object_get(vehicle_index);
+
+			object_set_position(vehicle_index, &saved_position, &saved_forward, &saved_up);
+			vehicle->object.translational_velocity.i = vehicle->object.translational_velocity.j = vehicle->object.translational_velocity.k = 0.0f;
+			vehicle->object.angular_velocity.i = vehicle->object.angular_velocity.j = vehicle->object.angular_velocity.k = 0.0f;
+		}
+		platform_log("gp %ld %s: %s", (long)game_time_get(), command, vehicle_index != NONE ? "done" : "not in a vehicle");
+	}
+	else if (!strcmp(command, "lookveh"))
+	{
+		/* ("lookveh", round 4 - the review's V9: the player's look turned to
+		the heading of the vehicle he sits in, so a drive starts with the
+		camera and the vehicle the same way, as the disc's did) */
+		if (unit->object.parent_object_index != NONE)
+		{
+			void player_control_set_facing(short local_player_index, real_vector3d const *facing);
+			real_vector3d facing = object_get(unit->object.parent_object_index)->object.forward;
+
+			facing.k = 0.0f;
+			if (normalize3d(&facing) > 0.01f)
+			{
+				player_control_set_facing(0, &facing);
+				platform_log("gp %ld lookveh: %.2f", (long)game_time_get(), (double)atan2f(facing.j, facing.i) * 57.29578);
+			}
+		}
+	}
+	else if (!strcmp(command, "boardwhy"))
+	{
+		/* ("boardwhy", round 4: the hijack's target - unit_find_nearby_seat's
+		boarding tests one by one, and what it offers) */
+		boolean unit_boarding_allowed(long unit_index, long occupant_index);
+		boolean unit_has_animation_to_enter_seat(long unit_index, long target_unit_index, short seat_index);
+		boolean unit_can_enter_seat(long unit_index, long target_unit_index, short seat_index, long *occupant_unit_index);
+		short unit_seat_boarding_seat_nearest(long unit_index, long vehicle_index, short seat_index);
+		long occupant = gp.rider != NONE && unit_try_and_get(gp.rider) ? gp.rider : NONE;
+		long vehicle_index = occupant != NONE ? object_get(occupant)->object.parent_object_index : NONE;
+
+		if (vehicle_index == NONE)
+			platform_log("gp %ld boardwhy: no rider in a vehicle", (long)game_time_get());
+		else
+		{
+			short target = unit_get(occupant)->unit.parent_seat_index, b = unit_seat_boarding_seat_nearest(unit_index, vehicle_index, target), found = NONE;
+			real_point3d entrance, seat_point;
+			long blocker = NONE;
+			boolean has_entrance = b != NONE && unit_get_seat_entrance_point(unit_index, vehicle_index, b, &entrance, &seat_point, NULL);
+			boolean can = b != NONE && unit_can_enter_seat(unit_index, vehicle_index, b, &blocker);
+
+			unit_find_nearby_seat(unit_index, vehicle_index, &found);
+			{
+				struct object_datum *vo = object_get(vehicle_index);
+
+				platform_log("gp %ld boardwhy: spheres: player %.2f at %.2f %.2f %.2f, vehicle %.2f at %.2f %.2f %.2f: %.2f apart; player speed %.3f, vehicle turn %.4f, up %.2f",
+					(long)game_time_get(), unit->object.bounding_sphere_radius, unit->object.bounding_sphere_center.x,
+					unit->object.bounding_sphere_center.y, unit->object.bounding_sphere_center.z, vo->object.bounding_sphere_radius,
+					vo->object.bounding_sphere_center.x, vo->object.bounding_sphere_center.y, vo->object.bounding_sphere_center.z,
+					distance3d(&unit->object.bounding_sphere_center, &vo->object.bounding_sphere_center),
+					magnitude3d(&unit->object.translational_velocity), magnitude3d(&vo->object.angular_velocity), vo->object.up.k);
+			}
+			platform_log("gp %ld boardwhy: target seat %d, boarding seat %d, entrance %s (%.2f away), allowed %d (vehicle %.3f wu/tick), animation %d, can enter %d (blocker %08lx), radius %.2f; nearby seat offered %d",
+				(long)game_time_get(), (int)target, (int)b, has_entrance ? "yes" : "no",
+				has_entrance ? distance3d(&entrance, &unit->object.bounding_sphere_center) : -1.0f,
+				(int)unit_boarding_allowed(unit_index, occupant), magnitude3d(&object_get(vehicle_index)->object.translational_velocity),
+				b != NONE ? (int)unit_has_animation_to_enter_seat(unit_index, vehicle_index, b) : -1, (int)can, (unsigned long)blocker,
+				b != NONE ? unit_seat_entry_radius_h2(TAG_BLOCK_GET_ELEMENT(&unit_definition_get(object_get(vehicle_index)->definition_index)->unit.seats, b, struct unit_seat)) : 0.0f,
+				(int)found);
 		}
 	}
 	else if (!strcmp(command, "riderlog"))
@@ -1215,10 +1350,15 @@ static boolean gp_test_command(char const *command)
 		struct unit_datum *rider = gp.rider != NONE ? unit_try_and_get(gp.rider) : NULL;
 
 		if (rider)
-			platform_log("gp %ld rider %08lx: body %.3f shield %.3f in %s seat %d; player in %s seat %d", (long)game_time_get(),
+			platform_log("gp %ld rider %08lx: body %.3f shield %.3f in %s seat %d (at %.2f %.2f %.2f, %.2f wu/s); player in %s seat %d", (long)game_time_get(),
 				(unsigned long)gp.rider, rider->object.body_vitality, rider->object.shield_vitality,
 				rider->object.parent_object_index != NONE ? gp_short_name(object_get(rider->object.parent_object_index)->definition_index) : "-",
 				(int)rider->unit.parent_seat_index,
+				rider->object.parent_object_index != NONE ? object_get(rider->object.parent_object_index)->object.position.x : rider->object.position.x,
+				rider->object.parent_object_index != NONE ? object_get(rider->object.parent_object_index)->object.position.y : rider->object.position.y,
+				rider->object.parent_object_index != NONE ? object_get(rider->object.parent_object_index)->object.position.z : rider->object.position.z,
+				rider->object.parent_object_index != NONE ?
+					magnitude3d(&object_get(rider->object.parent_object_index)->object.translational_velocity) * TICKS_PER_SECOND : 0.0f,
 				unit->object.parent_object_index != NONE ? gp_short_name(object_get(unit->object.parent_object_index)->definition_index) : "-",
 				(int)unit->unit.parent_seat_index);
 		else

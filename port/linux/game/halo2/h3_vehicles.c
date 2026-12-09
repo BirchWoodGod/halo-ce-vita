@@ -512,6 +512,57 @@ H2_ALIGN static void h3v_phmo_read(struct h3_cache *cache, struct h2v_vehicle *v
 		p->mass = total;
 }
 
+/* (vehicles round 2, the review's Banshee lead 1) its physics model's
+shapes as the boxes h2_vehicles.c fills with hull spheres besides the
+stand-in's mass points - the Halo 2 reader's v->shapes, which only Halo 2
+vehicles had: a Halo 3 Banshee rested on the Ghost's five points under its
+middle, level and 0.5 low, its wings through the pad (the disc's stands on
+its folded wings, nose up). Each shape's box its vertices' bounds in the
+model's space. Only the vehicles whose stand-in is another's shape - the
+Banshee, Hornet, Chopper, Wraith on the Ghost's body, the Mongoose and the
+Prowler on the Warthog's; HALO_H3_HULL_SPHERES=0: none, as before */
+H2_ALIGN static void h3v_hull_boxes(struct h2v_vehicle *v)
+{
+	static char const *const wanted[] = { "banshee", "hornet", "brute_chopper", "wraith", "mongoose", "mauler" };
+	struct h2vp_definition const *p = &v->physics;
+	long s, w;
+
+	v->shape_count = 0;
+	if (getenv("HALO_H3_HULL_SPHERES") && !atoi(getenv("HALO_H3_HULL_SPHERES")))
+		return;
+	for (w = 0; w < (long)(sizeof(wanted) / sizeof(wanted[0])) && strcmp(v->name, wanted[w]); w++)
+		;
+	if (w == (long)(sizeof(wanted) / sizeof(wanted[0])))
+		return;
+	for (s = 0; s < p->hull_shape_count && v->shape_count < 12; s++)
+	{
+		float low[3] = { 1e9f, 1e9f, 1e9f }, high[3] = { -1e9f, -1e9f, -1e9f }, *box = v->shapes[v->shape_count];
+		long k;
+		int c;
+
+		for (k = 0; k < p->hull_shapes[s].vertex_count; k++)
+		{
+			float const *x = p->hull_vertices[p->hull_shapes[s].first_vertex + k];
+
+			for (c = 0; c < 3; c++)
+			{
+				low[c] = x[c] < low[c] ? x[c] : low[c];
+				high[c] = x[c] > high[c] ? x[c] : high[c];
+			}
+		}
+		for (c = 0; c < 3; c++)
+		{
+			box[c] = 0.5f * (low[c] + high[c]);
+			box[3 + c] = 0.5f * (high[c] - low[c]);
+		}
+		if (box[3] <= 0.0f || box[4] <= 0.0f || box[5] <= 0.0f || box[3] > 10.0f || box[4] > 10.0f || box[5] > 10.0f)
+			continue;
+		platform_log("h3 vehicles: %s: hull shape %ld box centre %.3f %.3f %.3f half %.3f %.3f %.3f", v->name, s, box[0], box[1], box[2],
+			box[3], box[4], box[5]);
+		v->shape_count++;
+	}
+}
+
 /* the vehicle's force model values from its vehi (h2v_physics_read's Halo 3
 twin): the physics type block it has, the havok vehicle physics, its points
 at the model's markers, its gears */
@@ -890,6 +941,11 @@ H2_ALIGN static struct h2w_graph *h3v_graph_make(struct build *build, struct h3_
 			}
 		}
 	}
+	for (n = 0; n < graph->node_count && getenv("HALO_H3_ANIMATION_DUMP") && !strcmp(getenv("HALO_H3_ANIMATION_DUMP"), v->name); n++)
+		platform_log("h3 vehicles: %s: node %ld '%s' parent %d default rot %.4f %.4f %.4f %.4f trans %.3f %.3f %.3f", v->name, n,
+			v->model.nodes[n].name, (int)v->model.nodes[n].parent, v->model.nodes[n].rotation[0], v->model.nodes[n].rotation[1],
+			v->model.nodes[n].rotation[2], v->model.nodes[n].rotation[3], v->model.nodes[n].translation[0], v->model.nodes[n].translation[1],
+			v->model.nodes[n].translation[2]);
 	for (p = 0; p < h3->piece_count; p++)
 	{
 		struct h2_graph_source source;
@@ -958,6 +1014,27 @@ H2_ALIGN static struct h2w_graph *h3v_graph_make(struct build *build, struct h3_
 			{
 				if (s.rotation[n] && s.rotation_animated[n] && fabsf(s.rotation[n][3]) < 0.9995f)
 					starts_at_rest = FALSE;
+			}
+			/* (vehicles round 2: HALO_H3_ANIMATION_DUMP=VEHICLE - each node's
+			first and last frame as the source has them, the Banshee's
+			opening/closing pose read) */
+			if (getenv("HALO_H3_ANIMATION_DUMP") && !strcmp(getenv("HALO_H3_ANIMATION_DUMP"), v->name))
+			{
+				for (n = 0; n < node_count; n++)
+				{
+					float const *q0 = s.rotation[n], *t0 = s.translation[n];
+					long last = s.frames - 1;
+
+					if (!q0 && !t0)
+						continue;
+					platform_log("h3 vehicles: %s: %s type %d node %ld (model %d '%s')%s%s rot %.4f %.4f %.4f %.4f -> %.4f %.4f %.4f %.4f trans %.3f %.3f %.3f -> %.3f %.3f %.3f",
+						v->name, h3_name, type, n, (int)map[n], map[n] >= 0 ? v->model.nodes[map[n]].name : "-",
+						q0 && s.rotation_animated[n] ? " R" : "", t0 && s.translation_animated[n] ? " T" : "",
+						q0 ? q0[0] : 0.0f, q0 ? q0[1] : 0.0f, q0 ? q0[2] : 0.0f, q0 ? q0[3] : 1.0f,
+						q0 ? q0[4 * last] : 0.0f, q0 ? q0[4 * last + 1] : 0.0f, q0 ? q0[4 * last + 2] : 0.0f, q0 ? q0[4 * last + 3] : 1.0f,
+						t0 ? t0[0] : 0.0f, t0 ? t0[1] : 0.0f, t0 ? t0[2] : 0.0f,
+						t0 ? t0[3 * last] : 0.0f, t0 ? t0[3 * last + 1] : 0.0f, t0 ? t0[3 * last + 2] : 0.0f);
+				}
 			}
 			memset(&kept, 0, sizeof(kept));
 			kept.frames = s.frames;
@@ -1287,6 +1364,7 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 	/* its physics (the model's markers placed: after the model) */
 	h3v_physics_read(cache, v, h3, vt.address);
 	h3v_phmo_read(cache, v, &v->physics, h3_cache_reference(cache, ht.address + H3V_HLMT_PHYSICS));
+	h3v_hull_boxes(v);
 	v->physics.secondary_on_melee = v->gun2_rate > 0.0f;
 	/* its vitality (the hlmt's damage info) */
 	if (h3_cache_block(cache, ht.address + H3V_HLMT_DAMAGE_INFO, 4, &count, &block) && count > 0)
