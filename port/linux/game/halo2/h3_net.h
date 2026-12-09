@@ -31,6 +31,7 @@ struct h3_net_game
 	long score_to_win;           /* (0: the variant's) */
 	short time_limit;            /* minutes, 0 none */
 	boolean teams;
+	boolean no_friendly_fire;    /* (GENERAL SETTINGS' FRIENDLY FIRE: DISABLED) */
 };
 
 #define H3_NET_NAME 32
@@ -51,6 +52,8 @@ struct h3_net_listed
 	short engine;                /* this engine's game engine (1 ctf, 2 slayer, 3 oddball, 4 king, 5 race, 6 bomb) */
 	short players, maximum;
 	boolean open, playing, compatible;
+	/* (the game itself: its host's session key id and address, as advertised - two hosts may have one name) */
+	unsigned char id[20];
 };
 
 short h3_net_mode(void);

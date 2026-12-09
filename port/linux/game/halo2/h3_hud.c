@@ -1816,6 +1816,20 @@ static void score_meter_draw(short local_player_index)
 	}
 	if (best_other == NONE)
 		scores[1] = 0;
+	/* (King of the Hill's and a timed Oddball's scores are ticks held: shown in seconds, as Halo 3's points are, against
+	the goal in seconds - a game of Halo 3's lobby counts its score to win in seconds (h3_net_score_seconds), any
+	other in this engine's minutes) */
+	if (global_variant.game_engine_index == game_engine_king ||
+		(global_variant.game_engine_index == game_engine_oddball &&
+			global_variant.game_engine_variant.oddball.oddball_ball_type != 2 /* (_oddball_terminator: scored by kills) */))
+	{
+		int h3_net_score_seconds(void);
+
+		scores[0] /= TICKS_PER_SECOND;
+		scores[1] /= TICKS_PER_SECOND;
+		if (!h3_net_score_seconds())
+			goal *= 60;
+	}
 	most = goal > 0 ? goal : MAX(MAX(scores[0], scores[1]), 1);
 	/* (the top row the other's, the bottom row the player's) */
 	for (row = 0; row < 2; row++)

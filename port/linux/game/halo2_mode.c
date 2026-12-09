@@ -1109,7 +1109,16 @@ void halo2_mode_menu_update(void)
 			menu_since = 0;
 		else if (!menu_since)
 			menu_since = system_milliseconds();
-		menu_ready = menu_since && system_milliseconds() - menu_since >= 2500;
+		{
+			/* (back from a game of Halo 3's Custom Games lobby - halo2/h3_net.c -: the front end asked for after a
+			few frames, not 2.5 s, which showed this engine's own lobby screen between the scores and Halo 3's
+			lobby; HALO_H3_LOBBY_BACK_MS sets it) */
+			boolean h3_net_lobby_kept(boolean *forge);
+			char const *back = getenv("HALO_H3_LOBBY_BACK_MS");
+			unsigned long wait = h3_net_lobby_kept(NULL) ? (back && back[0] ? (unsigned long)atol(back) : 200UL) : 2500UL;
+
+			menu_ready = menu_since && system_milliseconds() - menu_since >= wait;
+		}
 		if (!main_menu_is_active())
 			menu_asked = FALSE;
 		else if (!menu_asked && menu_ready && (!asked_mission || !asked_mission[0]) && h3_menu_wanted())

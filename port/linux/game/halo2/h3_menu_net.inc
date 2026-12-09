@@ -14,8 +14,8 @@ The custom games lobby's network and options, as Halo 3's (Xenia, the owner's di
   Guide name SPLIT SCREEN BOTS and BOT SKILL (mpbots.count, mpbots.skill), the same settings. Halo 3 has no bots; the
   360's OPTIONS has more categories (respawn, traits, weapons) not offered here.
 - Halo 3's built-in variants' defaults as Xenia's OPTIONS shows them: Slayer 25 to win, Team Slayer 50, Oddball 50
-  points, King of the Hill 100 points (points are seconds held), Multi Flag 3 captures, Assault 3 detonations; one
-  round, no time limit.
+  points, Team Oddball 100, Crazy King 100 points, Team King 150 (points are seconds held), Multi Flag 3 captures,
+  Assault 3 detonations; one round, no time limit. TEAM <TYPE> turned on or off in OPTIONS keeps the score to win.
 
 The lobby's game is this engine's network game (h3_net.c): LOCAL a split screen game of this machine (hosted at START
 GAME, kept after it), SYSTEM LINK hosted at HOST GAME, or joined.
@@ -32,20 +32,31 @@ static long const h3o_scores[H3O_GAMES][H3O_SCORES] =
 	{ 25, 50, 75, 100, 150, 200, 250, 300, 500, 0 },
 	{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0 },
 };
-static long const h3o_default_scores[H3O_GAMES][2] = { { 25, 50 }, { 3, 3 }, { 50, 50 }, { 100, 100 }, { 3, 3 } };
+/* (Xenia, the disc's built-in variants, 12-09: Slayer 25 / Team Slayer 50, Multi Flag 3, Oddball 50 / TEAM ODDBALL 100,
+Crazy King 100 / TEAM KING 150 - "Hold the Hill as a team ... 150 points to win." -, Assault 3) */
+static long const h3o_default_scores[H3O_GAMES][2] = { { 25, 50 }, { 3, 3 }, { 50, 100 }, { 100, 150 }, { 3, 3 } };
 /* (TIME LIMIT's: minutes, 0 No Limit) */
 static short const h3o_time_limits[] = { 0, 1, 2, 3, 4, 5, 8, 10, 15, 20, 25, 30, 45, 60 };
 static char const *const h3o_skills[] = { "easy", "normal", "heroic", "legendary" };
 
+/* OPTIONS' rows, in pages as Halo 3's: the first SCORE TO WIN, TEAM <TYPE> and its categories (GENERAL SETTINGS, and
+this port's BOTS); GENERAL SETTINGS' NUMBER OF ROUNDS (one round here, this engine plays no more), TIME LIMIT, FRIENDLY
+FIRE (Xenia's page also has BASE PLAYER TRAITS, RESPAWN SETTINGS, TEAM CHANGING and BETRAYAL BOOTING: not offered); BOTS'
+BOTS and BOT SKILL. (<TYPE> SETTINGS and WEAPONS AND VEHICLES: not offered) */
 enum
 {
 	_h3o_score,
 	_h3o_teams,
+	_h3o_general,
+	_h3o_bots_page,
+	_h3o_rounds,
 	_h3o_time_limit,
+	_h3o_friendly_fire,
 	_h3o_bots,
 	_h3o_bot_skill,
 	NUMBER_OF_H3O_ROWS
 };
+enum { _h3o_page_main, _h3o_page_general, _h3o_page_bots };
 
 static struct
 {
@@ -57,9 +68,12 @@ static struct
 	long score[H3O_GAMES];
 	boolean teams[H3O_GAMES];
 	short time_limit;
-	/* OPTIONS' rows for the game */
+	boolean no_friendly_fire;
+	/* OPTIONS' rows for the game: its page's */
 	short rows[NUMBER_OF_H3O_ROWS];
 	short row_count;
+	short page;
+	boolean forge;
 	/* SYSTEM LINK GAMES' rows */
 	struct h3_net_listed listed[9];
 	long listed_count;
@@ -112,6 +126,7 @@ static void h3o_game(struct h3_net_game *out)
 	out->score_to_win = h3o.score[game];
 	out->time_limit = h3o.time_limit;
 	out->teams = h3o_team_game(game);
+	out->no_friendly_fire = h3o.no_friendly_fire;
 }
 
 /* (the host's lobby: its game set again as it is chosen) */
@@ -131,18 +146,53 @@ static void h3o_rows_make(boolean forge)
 	short game = (short)(h3m.game >= 0 && h3m.game < H3O_GAMES ? h3m.game : 0);
 
 	h3o.row_count = 0;
-	if (forge)
+	h3o.forge = forge;
+	if (forge || h3o.page == _h3o_page_bots)
 	{
 		h3o.rows[h3o.row_count++] = _h3o_bots;
 		h3o.rows[h3o.row_count++] = _h3o_bot_skill;
 		return;
 	}
+	if (h3o.page == _h3o_page_general)
+	{
+		h3o.rows[h3o.row_count++] = _h3o_rounds;
+		h3o.rows[h3o.row_count++] = _h3o_time_limit;
+		h3o.rows[h3o.row_count++] = _h3o_friendly_fire;
+		return;
+	}
 	h3o.rows[h3o.row_count++] = _h3o_score;
 	if (game == 0 || game == 2 || game == 3)
 		h3o.rows[h3o.row_count++] = _h3o_teams;
-	h3o.rows[h3o.row_count++] = _h3o_time_limit;
-	h3o.rows[h3o.row_count++] = _h3o_bots;
-	h3o.rows[h3o.row_count++] = _h3o_bot_skill;
+	h3o.rows[h3o.row_count++] = _h3o_general;
+	h3o.rows[h3o.row_count++] = _h3o_bots_page;
+}
+
+/* OPTIONS' A on a row: a category's page opened (TRUE), else the row's value one on */
+static boolean h3o_open_page(short row)
+{
+	short which = row >= 0 && row < h3o.row_count ? h3o.rows[row] : NONE;
+
+	if (which != _h3o_general && which != _h3o_bots_page)
+		return FALSE;
+	h3o.page = which == _h3o_general ? _h3o_page_general : _h3o_page_bots;
+	h3o_rows_make(FALSE);
+	platform_log("h3 menu: options: %s", which == _h3o_general ? "GENERAL SETTINGS" : "BOTS");
+	return TRUE;
+}
+
+/* OPTIONS' B on a category's page: the first page again, its row focused (the row's index; NONE: OPTIONS closed) */
+static short h3o_close_page(void)
+{
+	short from = h3o.page, k;
+
+	if (h3o.forge || from == _h3o_page_main)
+		return NONE;
+	h3o.page = _h3o_page_main;
+	h3o_rows_make(FALSE);
+	for (k = 0; k < h3o.row_count; k++)
+		if (h3o.rows[k] == (from == _h3o_page_general ? _h3o_general : _h3o_bots_page))
+			return k;
+	return 0;
 }
 
 static short h3o_skill(void)
@@ -165,6 +215,10 @@ static void h3o_row_name(short row, wchar_t *out, long size)
 	{
 	case _h3o_score: name = game == 1 ? "CAPTURES TO WIN" : game == 4 ? "DETONATIONS TO WIN" : "SCORE TO WIN"; break;
 	case _h3o_teams: name = game == 2 ? "TEAM ODDBALL" : game == 3 ? "TEAM KING OF THE HILL" : "TEAM SLAYER"; break;
+	case _h3o_general: name = "GENERAL SETTINGS"; break;
+	case _h3o_bots_page: name = "BOTS"; break;
+	case _h3o_rounds: name = "NUMBER OF ROUNDS"; break;
+	case _h3o_friendly_fire: name = "FRIENDLY FIRE"; break;
 	case _h3o_time_limit: name = "TIME LIMIT"; break;
 	case _h3o_bots: name = "BOTS"; break;
 	case _h3o_bot_skill: name = "BOT SKILL"; break;
@@ -182,6 +236,10 @@ static void h3o_row_value(short row, wchar_t *out, long size)
 	{
 	case _h3o_score: snprintf(made, sizeof(made), "%ld", h3o.score[game]); break;
 	case _h3o_teams: snprintf(made, sizeof(made), "%s", h3o.teams[game] ? "ENABLED" : "DISABLED"); break;
+	case _h3o_rounds: snprintf(made, sizeof(made), "1"); break;
+	/* (a category: Xenia's triangle, drawn as ">") */
+	case _h3o_general: case _h3o_bots_page: snprintf(made, sizeof(made), ">"); break;
+	case _h3o_friendly_fire: snprintf(made, sizeof(made), "%s", h3o.no_friendly_fire ? "DISABLED" : "ENABLED"); break;
 	case _h3o_time_limit:
 		if (h3o.time_limit)
 			snprintf(made, sizeof(made), "%d MINUTE%s", (int)h3o.time_limit, h3o.time_limit == 1 ? "" : "S");
@@ -215,11 +273,22 @@ static void h3o_row_description(short row, wchar_t *out, long size)
 	switch (row >= 0 && row < h3o.row_count ? h3o.rows[row] : NONE)
 	{
 	case _h3o_score:
-		if (string_by_text("The first player or team to earn this many points wins the round.", out, size))
+		/* (each game type's own, as Xenia's OPTIONS shows them: Slayer's "player or team", the rest "team") */
+		switch (h3m.game)
+		{
+		case 1: text = "The first team to capture this many flags wins the round."; break;
+		case 2: case 3: text = "The first team to earn this many points wins the round."; break;
+		case 4: text = "The first team to plant and detonate this many bombs wins the round."; break;
+		default: text = "The first player or team to earn this many points wins the round."; break;
+		}
+		if (string_by_text(text, out, size))
 			return;
-		text = "The first player or team to earn this many points wins the round.";
 		break;
 	case _h3o_teams: text = "Play the game in teams: red against blue."; break;
+	case _h3o_general: text = "Change the general settings: the time limit and friendly fire."; break;
+	case _h3o_bots_page: text = "Change how many bots join the game and how well they play."; break;
+	case _h3o_rounds: text = "The number of rounds in the game. This engine plays one."; break;
+	case _h3o_friendly_fire: text = "Teammates can damage each other."; break;
 	case _h3o_time_limit: text = "The length of each round. With no limit a round lasts until someone wins it."; break;
 	case _h3o_bots:
 		text = "Computer players who join your game - Halo CE's SPLIT SCREEN BOTS setting, which the Guide shows too. Halo 3 had none.";
@@ -245,10 +314,12 @@ static void h3o_change(short row, short delta)
 		k = (short)(k >= count ? 0 : (k + delta + count) % count);
 		h3o.score[game] = h3o_scores[game][k];
 		break;
+	case _h3o_friendly_fire:
+		h3o.no_friendly_fire = (boolean)!h3o.no_friendly_fire;
+		break;
 	case _h3o_teams:
-		/* (as Halo 3's: Slayer's 25 to win is Team Slayer's 50) */
-		if (h3o.score[game] == h3o_default_scores[game][h3o.teams[game] ? 1 : 0])
-			h3o.score[game] = h3o_default_scores[game][h3o.teams[game] ? 0 : 1];
+		/* (as Halo 3's OPTIONS: the score to win kept - Xenia's TEAM KING OF THE HILL turned DISABLED keeps 150; the
+		variant picked in SELECT GAME TYPE sets the default, h3_menu.c) */
 		h3o.teams[game] = (boolean)!h3o.teams[game];
 		break;
 	case _h3o_time_limit:

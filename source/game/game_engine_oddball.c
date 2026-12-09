@@ -713,7 +713,9 @@ static boolean oddball_engine_initialize_for_new_map(
 	csmemset(&oddball_events, 0, sizeof(oddball_events));
 	oddball_globals.score_to_win = game_engine_get_variant()->universal_variant.score_to_win;
 	if (accumulate_score_by_time())
+	{
 		oddball_globals.score_to_win *= ODDBALL_SCORE_TICKS_PER_UNIT; HALO2(if (__extension__ ({ int h3_net_score_seconds(void); h3_net_score_seconds(); })) oddball_globals.score_to_win /= 60;)
+	}
 
 	if (find_netgame_flag(NULL, 0.0f, 0.0f, _netgame_flag_oddball_ball_spawn, 0) == NONE)
 		error(_error_silent, "### failed to find ball spawn team id 0");
