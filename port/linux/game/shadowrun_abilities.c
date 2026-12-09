@@ -1309,6 +1309,64 @@ void shadowrun_abilities_unit_update(
 		abilities->cooldown--;
 }
 
+long shadowrun_abilities_item_essence(
+	long player_index,
+	long item_id)
+{
+	/* (its 0x87190 for the magic, 0x870B0 for the tech: the item's tag
+	and level block, the element's 0x100 at the player's level, 0x19C: 0
+	here) */
+	static struct { long id; unsigned long group; long reference; long levels; } const items[] =
+	{
+		{ 0x09, SHADOWRUN_MAGIC1_TAG, 0x10C, 0xF0 },       /* Teleport */
+		{ 0x0A, SHADOWRUN_MAGIC1_TAG, 0x10C, 0x30C },      /* Tree of Life */
+		{ 0x0B, SHADOWRUN_MAGIC2_TAG, 0x11C, 0x308 },      /* Summon Elemental */
+		{ 0x0C, SHADOWRUN_MAGIC2_TAG, 0x11C, 0x218 },      /* Strangle */
+		{ 0x0D, SHADOWRUN_MAGIC3_TAG, 0x12C, 0x2C8 },      /* Ghost */
+		{ 0x0E, SHADOWRUN_MAGIC1_TAG, 0x10C, 0x1E0 },      /* Gust */
+		{ 0x0F, SHADOWRUN_MAGIC2_TAG, 0x11C, 0x108 },      /* Resurrection */
+		{ 0x12, 0x74316564 /* 't1ed' */, 0x13C, 0x188 },  /* Enhanced Vision */
+		{ 0x13, 0x74326564 /* 't2ed' */, 0x14C, 0x298 },  /* Glider */
+		{ 0x14, 0x74326564, 0x14C, 0x88 },                 /* Gecko */
+		{ 0x15, 0x74316564, 0x13C, 0x484 },                /* Zoom */
+		{ 0x16, 0x74316564, 0x13C, 0x584 },                /* Hologram */
+		{ 0x17, 0x74326564, 0x14C, 0x484 },                /* Hearing */
+		{ 0x19, 0x74316564, 0x13C, 0x290 },                /* Smartlink */
+	};
+	struct player_datum *player;
+	struct unit_datum *unit;
+	byte const *biped_definition;
+	byte const *unit_data;
+	long unit_data_index;
+	long entry;
+
+	if (!shadowrun_mode_active() || player_index == NONE)
+		return 0;
+	player = player_get(player_index);
+	if (player->unit_index == NONE)
+		return 0;
+	unit = unit_get(player->unit_index);
+	if (unit->object.type != _object_type_biped)
+		return 0;
+	biped_definition = (byte const *)object_definition_get(unit->definition_index);
+	unit_data_index = *(long const *)(biped_definition + SHADOWRUN_BIPED_UNIT_DATA_INDEX);
+	unit_data = unit_data_index != NONE ? (byte const *)tag_get(SHADOWRUN_UNIT_DATA_TAG, unit_data_index) : NULL;
+	for (entry = 0; unit_data && entry < (long)NUMBEROF(items); entry++)
+	{
+		long tag_index;
+		byte const *tag;
+		byte const *level;
+
+		if (items[entry].id != item_id)
+			continue;
+		tag_index = *(long const *)(unit_data + items[entry].reference);
+		tag = tag_index != NONE ? (byte const *)tag_get(items[entry].group, tag_index) : NULL;
+		level = tag ? shadowrun_magic_level(tag, items[entry].levels) : NULL;
+		return level ? *(long const *)(level + SHADOWRUN_MAGIC_LEVEL_ESSENCE) : 0;
+	}
+	return 0;
+}
+
 long shadowrun_abilities_creature_caster(
 	long object_index)
 {

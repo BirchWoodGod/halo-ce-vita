@@ -44,6 +44,10 @@ void shadowrun_abilities_unit_update(long unit_index);
 kills are that player's magic kills), NONE for none */
 long shadowrun_abilities_creature_caster(long object_index);
 
+/* a buy menu item's essence (its row's bar): a magic's cast cost, a
+tech's held essence (its 0x87190, 0x870B0), 0 for the rest */
+long shadowrun_abilities_item_essence(long player_index, long item_id);
+
 /* every unit's abilities forgotten (a new map) */
 void shadowrun_abilities_reset(void);
 

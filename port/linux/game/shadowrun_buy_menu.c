@@ -81,6 +81,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
 
@@ -1121,6 +1122,26 @@ void shadowrun_buy_menu_rasterize(
 			{
 				shadowrun_draw_text(font_index, 0, &color, top, (short)(middle + 40), (short)(top + line_height),
 					(short)(window.x1 + 20), price);
+			}
+			/* its essence, a pip each, past the price (its 0x8ECDF: 0x82410 with
+			0x87190 or 0x870B0; placed approximately) */
+			if (!menu->gifts)
+			{
+				long essence = labs(shadowrun_abilities_item_essence(player_index, shadowrun_buy_items[items[row]].id));
+				long pip;
+
+				for (pip = 0; pip < essence && pip < 16; pip++)
+				{
+					rectangle2d box;
+
+					box.x0 = (short)(middle + 150 + pip * 12);
+					box.x1 = (short)(box.x0 + 10);
+					box.y0 = (short)(top + (line_height - 10) / 2);
+					box.y1 = (short)(box.y0 + 10);
+					draw_quad(&box, 0xC0B3D4FF);
+					box.x0++; box.y0++; box.x1--; box.y1--;
+					draw_quad(&box, 0xC01A94FF);
+				}
 			}
 			y += 1.5f * (real)line_height;
 		}
