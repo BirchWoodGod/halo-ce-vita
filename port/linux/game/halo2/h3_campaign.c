@@ -581,6 +581,7 @@ static struct
 	long spare_count, spares_placed, encounters_lent, spares_given_back, spare_teams_set;
 	long part_save_at;      /* (h3-play: a checkpoint asked at this clock after a walked part switch, 0 none) */
 	boolean remake_ground;  /* (h3-camp4, Fable R5: the player of a level made again on another BSP put on its ground next tick) */
+	long remake_ground_since;
 	long remake_deaths;     /* (h3-camp4: deaths since the level was made again with no checkpoint after it) */  /* (round 4: squads past the encounters' limit kept, placed in a finished squad's encounter) */
 	short group_parent[H3S_MAXIMUM_GROUPS];
 	long group_count;
@@ -7839,6 +7840,7 @@ void h3_campaign_update(void)
 		arrival_take();
 		arrival_place();
 		h3s.remake_ground = TRUE;
+		h3s.remake_ground_since = NONE;
 		h3s.remake_deaths = 0;
 	}
 	/* (the engine reverted to its last save - a death -: the scripts as they
@@ -7853,6 +7855,7 @@ void h3_campaign_update(void)
 		point, he fell and died, and with no checkpoint since the remake the level began again at the same point - 111 deaths
 		at tick 152. The start is put on the ground again, and a second death from it is logged) */
 		h3s.remake_ground = TRUE;
+		h3s.remake_ground_since = NONE;
 		if (++h3s.remake_deaths >= 2)
 			run_event("death", "the level made again on structure BSP %ld began again %ld times with no checkpoint since", h3_level_made_bsp(),
 				h3s.remake_deaths);
@@ -7917,14 +7920,20 @@ void h3_campaign_update(void)
 		long player = local_player_get_player_index(0);
 		long unit = player != NONE ? player_get(player)->unit_index : NONE;
 		struct collision_result hit;
+		real_point3d from = point;
+		boolean found;
 
+		/* (tried from its first tick for 3 s: on the first tick after the remake the ray met nothing in r5-t4-100) */
+		if (h3s.remake_ground_since == NONE || h3s.clock < h3s.remake_ground_since)
+			h3s.remake_ground_since = h3s.clock;
+		from.z += 0.5f;
+		found = floor_probe(&from, 80.0f, TRUE, FALSE, &hit);
+		if (!found && h3s.clock - h3s.remake_ground_since < 90)
+			goto remake_later;
 		h3s.remake_ground = FALSE;
 		if (unit != NONE && object_try_and_get(unit) && object_get(unit)->object.parent_object_index == NONE)
 		{
-			real_point3d from = point;
-
-			from.z += 0.5f;
-			if (floor_probe(&from, 80.0f, TRUE, FALSE, &hit))
+			if (found)
 			{
 				struct object_datum *body = object_get(unit);
 				real_point3d onto = hit.point;
@@ -7946,6 +7955,7 @@ void h3_campaign_update(void)
 				h3s.part_save_at = h3s.clock + 30;
 		}
 	}
+remake_later:
 	if (h3s.part_save_at && h3s.clock >= h3s.part_save_at)
 	{
 		/* (h3-play round 2, Fable C1: a safe save - main_save_map_no_timeout is Halo's game_save_no_timeout: the game saves
