@@ -5330,7 +5330,7 @@ short unit_find_nearby_seat(
 				seat_index,
 				struct unit_seat);
 			real_point3d unit_entrance_position;
-			real_point3d seat_position; HALO2(short h2_found_seat_index = seat_index; if (h2_boarding_rules() && unit_seat_boarding_target(target_unit_index, seat_index) != NONE) continue;)
+			real_point3d seat_position; HALO2(short h2_found_seat_index = seat_index; if (unit_seat_boarding_target(target_unit_index, seat_index) != NONE) continue; /* (port, gameplay round 3: a boarding seat is never sat in as a seat of its own - without the boarding rules a player took it, as a Halo 3 level's Warthog gunner, and had no way out) */)
 
 			if (unit_get_seat_entrance_point(
 				unit_index,
@@ -5346,7 +5346,7 @@ short unit_find_nearby_seat(
 				real seat_distance = distance3d(
 					&seat_position,
 					&unit->object.bounding_sphere_center);
-				real distance = MIN(entrance_distance, seat_distance); HALO2(if (h2_boarding_rules() && unit_seat_occupant(target_unit_index, seat_index) != NONE) { short h2_boarding_index = unit_seat_boarding_seat_nearest(unit_index, target_unit_index, seat_index); real_point3d h2_boarding_entrance, h2_boarding_seat_position; if (h2_boarding_index != NONE && unit_get_seat_entrance_point(unit_index, target_unit_index, h2_boarding_index, &h2_boarding_entrance, &h2_boarding_seat_position, NULL)) distance = MIN(distance, distance3d(&h2_boarding_entrance, &unit->object.bounding_sphere_center)); })
+				real distance = MIN(entrance_distance, seat_distance); HALO2({ extern boolean h3_gameplay_seat_faced(long, struct unit_seat const *, real_point3d const *) __attribute__((weak)); if (h3_gameplay_seat_faced && !h3_gameplay_seat_faced(unit_index, seat, &unit_entrance_position)) distance = REAL_MAX; /* (port, gameplay round 3: a Halo 3 seat is offered only if its entrance is within its facing angle of the unit's facing, as the disc's) */ }) HALO2(if (h2_boarding_rules() && unit_seat_occupant(target_unit_index, seat_index) != NONE) { short h2_boarding_index = unit_seat_boarding_seat_nearest(unit_index, target_unit_index, seat_index); real_point3d h2_boarding_entrance, h2_boarding_seat_position; if (h2_boarding_index != NONE && unit_get_seat_entrance_point(unit_index, target_unit_index, h2_boarding_index, &h2_boarding_entrance, &h2_boarding_seat_position, NULL)) distance = MIN(distance, distance3d(&h2_boarding_entrance, &unit->object.bounding_sphere_center)); })
 
 				if (distance < HALO2_ELSE(unit_seat_entry_radius_h2(seat), 1.f) &&
 					(!TEST_FLAG(seat->flags, _unit_seat_requires_driver_bit) ||
@@ -5392,6 +5392,11 @@ short unit_find_nearby_seat(
 
 						if (best_seat_is_driver && !seat_is_driver)
 							distance_scale = 1.5f;
+						/* (port, Halo 3 mode, gameplay round 3: Halo 3 offers the nearest
+						seat - at a Warthog's passenger door "Hold RB to ride in Warthog",
+						Xenia -, not the driver's from 1.5 times as far; HALO_H3_NEAREST_SEAT=0:
+						as before) */
+						HALO2({ extern boolean h3_gameplay_nearest_seat(void) __attribute__((weak)); if (h3_gameplay_nearest_seat && h3_gameplay_nearest_seat()) distance_scale = 1.f; })
 
 						if (best_seat_index == NONE ||
 							HALO2_ELSE(!h2_damage_rules_fast() && seat_state > best_state, seat_state > best_state) ||
@@ -12644,8 +12649,15 @@ boolean h2_boarding_rules(
 {
 	boolean h2_damage_rules(void);
 
+	/* (port, Halo 3 mode, gameplay round 3: a Halo 3 level's made vehicles
+	carry the same boarding seats - h2_vehicles.c's - and Halo 3 boards as
+	Halo 2 does ("Hold RB to board enemy Ghost"): its rules there too -
+	h3_gameplay.c; HALO_H3_BOARDING=0: not, as before) */
+	extern boolean h3_gameplay_boarding_level(void) __attribute__((weak));
+
 	/* (HALO_H2_BOARDING=0: none, as before) */
-	return h2_damage_rules_fast() && !(HALO_ENV_ONCE("HALO_H2_BOARDING") && !atoi(HALO_ENV_ONCE("HALO_H2_BOARDING")));
+	return (h2_damage_rules_fast() || (h3_gameplay_boarding_level && h3_gameplay_boarding_level())) &&
+		!(HALO_ENV_ONCE("HALO_H2_BOARDING") && !atoi(HALO_ENV_ONCE("HALO_H2_BOARDING")));
 }
 
 /* (unit_find_nearby_seat) a made Halo 2 vehicle's seat is entered within

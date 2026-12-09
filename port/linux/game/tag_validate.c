@@ -2692,6 +2692,17 @@ boolean tag_validate_halo2_block_lifted(
 	{
 		return TRUE;
 	}
+	/* (Halo 3 mode, gameplay round 3: and its player graph's unit seats past
+	the Xbox's 32, as a Halo 2 level's below - the Spartan's graph has 45:
+	Halo 3's own seats, then the stock vehicles' labels the made Warthog and
+	Ghost seats carry (W-driver, G-driver...); cut to 32, those went and no
+	player could drive a Warthog or Ghost, nor ride a Prowler or Elephant.
+	HALO_H3_GRAPH_SEATS=0: cut, as before) */
+	if (tag_validate_halo3_graph_animations && field->name && TEST_FLAG(field->flags, _tag_schema_tool_maximum_bit) &&
+		!strcmp(field->name, "unit_seats") && !(getenv("HALO_H3_GRAPH_SEATS") && !atoi(getenv("HALO_H3_GRAPH_SEATS"))))
+	{
+		return TRUE;
+	}
 	if (!tag_validate_halo2_tool_maximums || !field->name || validation->tag_index == NONE)
 		return FALSE;
 	/* (and, as Project Ark's tool maximums - h2_caps.h: a Halo 2 level made
