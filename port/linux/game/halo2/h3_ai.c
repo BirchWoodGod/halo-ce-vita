@@ -820,6 +820,9 @@ static struct
 	long follows, arrivals, teleports, boardings, stuck_stops;
 	long waiting, commanded;                /* (h3-camp3: follow ticks refused - not joined, under a command script) */
 	unsigned char forced[1024];             /* (h3-camp3: encounters this file forced active) */
+	unsigned char joined_encounter[1024];   /* (h3-camp4, Fable R9: an actor of it joined the player: the squad goes with him) */
+	long far_walks, far_stuck;              /* (h3-camp4: joined allies left more than H3A_FOLLOW_LOST behind walked, not put beside him) */
+	long retry[H3A_ALLIES_MAXIMUM];         /* (h3-camp4: a far ally that came no nearer waits until this tick) */
 	unsigned char forced_actor[H3A_ALLIES_MAXIMUM];
 	long woken, let_sleep, awake_now;
 	long last_tick;
@@ -914,6 +917,25 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 			platform_log("h3 allies: actor %lx (%s) %.1f from the player: joins him", (unsigned long)actor_index, tag_get_name(unit->definition_index), distance);
 		h3a_allies.joined[absolute] = TRUE;
 	}
+	/* (h3-camp4, Fable R9: a squad goes with the player once one of it has met him - its encounter marked; one of a joined
+	encounter joins too. HALO_H3_ALLY_SQUAD_JOIN=0: each actor by itself, as round 3) */
+	if (actor->meta.encounter_index != NONE && !(getenv("HALO_H3_ALLY_SQUAD_JOIN") && !atoi(getenv("HALO_H3_ALLY_SQUAD_JOIN"))))
+	{
+		long e = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index);
+
+		if (e >= 0 && e < 1024)
+		{
+			if (h3a_allies.joined[absolute])
+				h3a_allies.joined_encounter[e] = 1;
+			else if (h3a_allies.joined_encounter[e])
+			{
+				h3a_allies.joined[absolute] = TRUE;
+				if (h3a_ally_log())
+					platform_log("h3 allies: actor %lx (%s) %.1f from the player: joins him with its squad", (unsigned long)actor_index,
+						tag_get_name(unit->definition_index), distance);
+			}
+		}
+	}
 	if (!h3a_allies.joined[absolute])
 	{
 		h3a_allies.following[absolute] = FALSE;
@@ -955,7 +977,31 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 		actor_move_halt(actor_index);
 		return;
 	}
-	if (!(getenv("HALO_H3_ALLY_TELEPORT") && !atoi(getenv("HALO_H3_ALLY_TELEPORT"))) &&
+	/* (h3-camp4, Fable R9: one left more than H3A_FOLLOW_LOST behind walks to him (it is kept awake: h3a_awake_update) - the
+	teleport stays only for a fall; one that comes no nearer for 8 s that far stops and tries again 10 s on.
+	HALO_H3_ALLY_FAR_WALK=0: put beside him, as round 3) */
+	if (distance > 25.0f && !(actor->input.in_midair && origin.z < h3a_allies.ground_z[absolute] - 3.0f) &&
+		!(getenv("HALO_H3_ALLY_FAR_WALK") && !atoi(getenv("HALO_H3_ALLY_FAR_WALK"))))
+	{
+		if (h3a_allies.following[absolute] && game_time_get() - h3a_allies.best_time[absolute] > 240)
+		{
+			h3a_allies.following[absolute] = FALSE;
+			h3a_allies.retry[absolute] = game_time_get() + 300;
+			h3a_allies.far_stuck++;
+			actor_move_halt(actor_index);
+			if (h3a_ally_log())
+				platform_log("h3 allies: actor %lx (%s) %.1f behind the player came no nearer for 8 s: stops, tries again in 10 s",
+					(unsigned long)actor_index, tag_get_name(unit->definition_index), distance);
+			return;
+		}
+		if (h3a_allies.retry[absolute] - game_time_get() > 300)
+			h3a_allies.retry[absolute] = 0;
+		if (!h3a_allies.following[absolute] && game_time_get() < h3a_allies.retry[absolute])
+			return;
+		if (!h3a_allies.following[absolute])
+			h3a_allies.far_walks++;
+	}
+	else if (!(getenv("HALO_H3_ALLY_TELEPORT") && !atoi(getenv("HALO_H3_ALLY_TELEPORT"))) &&
 		(distance > H3A_FOLLOW_LOST || (h3a_allies.following[absolute] && game_time_get() - h3a_allies.best_time[absolute] > 240) ||
 		(actor->input.in_midair && origin.z < h3a_allies.ground_z[absolute] - 3.0f)) &&
 		(game_time_get() - h3a_allies.since[absolute] > 150 || origin.z < h3a_allies.ground_z[absolute] - 3.0f))
@@ -1360,6 +1406,7 @@ H2_ALIGN static void h3a_allies_awake_update(void)
 		h3a_allies.scenario = scenario;
 		memset(h3a_allies.forced, 0, sizeof(h3a_allies.forced));
 		memset(h3a_allies.forced_actor, 0, sizeof(h3a_allies.forced_actor));
+		memset(h3a_allies.joined_encounter, 0, sizeof(h3a_allies.joined_encounter));
 	}
 	if (!wanted || !h3a_allies_on() || (game_time_get() % 15) != 0 || !scenario || !encounter_data || player == NONE ||
 		(unit = player_get(player)->unit_index) == NONE || !(player_object = object_try_and_get(unit)))
@@ -1394,13 +1441,15 @@ H2_ALIGN static void h3a_allies_awake_update(void)
 		if (actor->meta.encounterless && a >= 0 && a < H3A_ALLIES_MAXIMUM &&
 			!game_team_is_enemy(actor->meta.team_index, player_object->object.owner_team_index))
 		{
-			if (d < H3A_AWAKE_NEAR && !actor->meta.force_active)
+			boolean keep = h3a_allies.joined[a] && !(getenv("HALO_H3_ALLY_FAR_WALK") && !atoi(getenv("HALO_H3_ALLY_FAR_WALK")));
+
+			if ((d < H3A_AWAKE_NEAR || keep) && !actor->meta.force_active)
 			{
 				actor->meta.force_active = TRUE;
 				h3a_allies.forced_actor[a] = 1;
 				h3a_allies.woken++;
 			}
-			else if (d > H3A_AWAKE_FAR && h3a_allies.forced_actor[a] && actor->meta.force_active)
+			else if (d > H3A_AWAKE_FAR && !keep && h3a_allies.forced_actor[a] && actor->meta.force_active)
 			{
 				actor->meta.force_active = FALSE;
 				h3a_allies.forced_actor[a] = 0;
@@ -1412,15 +1461,20 @@ H2_ALIGN static void h3a_allies_awake_update(void)
 	{
 		struct encounter_datum *encounter = encounter_get(i);
 
+		/* (h3-camp4, Fable R9: a squad that joined the player and no command script runs stays awake however far behind -
+		round 3 let it sleep past 50 wu, and nothing brought it on: 040 and 100 ran 900 s with no ally near him) */
+		boolean keep = h3a_allies.joined_encounter[i] && !h3_campaign_encounter_commanded((short)i) &&
+			!(getenv("HALO_H3_ALLY_FAR_WALK") && !atoi(getenv("HALO_H3_ALLY_FAR_WALK")));
+
 		if (game_team_is_enemy(encounter->team_index, player_object->object.owner_team_index))
 			continue;
-		if (encounter->current_count > 0 && !encounter->force_active && nearest[i] < H3A_AWAKE_NEAR)
+		if (encounter->current_count > 0 && !encounter->force_active && (nearest[i] < H3A_AWAKE_NEAR || keep))
 		{
 			encounter->force_active = TRUE;
 			h3a_allies.forced[i] = 1;
 			h3a_allies.woken++;
 		}
-		else if (h3a_allies.forced[i] && encounter->force_active && (encounter->current_count <= 0 || nearest[i] > H3A_AWAKE_FAR))
+		else if (h3a_allies.forced[i] && encounter->force_active && (encounter->current_count <= 0 || (nearest[i] > H3A_AWAKE_FAR && !keep)))
 		{
 			encounter->force_active = FALSE;
 			h3a_allies.forced[i] = 0;
@@ -1548,9 +1602,10 @@ H2_ALIGN static void h3_ai_update_body(void)
 	if (h3a_allies_on() && game_time_get() > 0 && (game_time_get() % 1800) == 0)
 		platform_log("h3 allies: %ld follows, %ld arrivals, %ld put beside the player, %ld boardings; %ld encounters kept awake now "
 			"(%ld woken, %ld let sleep); follow ticks refused: %ld not joined, %ld under a command script; ledge drops %ld (%ld refused); "
-			"stopped following when stuck near him %ld",
+			"stopped following when stuck near him %ld; far behind walked %ld, stopped there %ld",
 			h3a_allies.follows, h3a_allies.arrivals, h3a_allies.teleports, h3a_allies.boardings, h3a_allies.awake_now, h3a_allies.woken,
-			h3a_allies.let_sleep, h3a_allies.waiting, h3a_allies.commanded, h3l.drops, h3l.refused, h3a_allies.stuck_stops);
+			h3a_allies.let_sleep, h3a_allies.waiting, h3a_allies.commanded, h3l.drops, h3l.refused, h3a_allies.stuck_stops,
+			h3a_allies.far_walks, h3a_allies.far_stuck);
 
 	if (h3r.asked < 0)
 	{
