@@ -27595,8 +27595,9 @@ H2_ALIGN static boolean level_make(
 				n = build->definition_scenery[instance->definition];
 				machine = n >= build->scenery_split;
 				/* (h2-play2: a mirrored instance - its forward, left and up left-handed - cannot be an object's frame: yaw,
-				pitch and roll turn it, so its collision stands upside down or flipped (01b's stairwell by the security
-				room, h2\instances\84 up 0 0 -1); said, not mended) */
+				pitch and roll turn it, so its collision would stand flipped; said, not mended. None on 01b or 07b: 01b's
+				stairwell, h2\instances\84 up 0 0 -1, is a true half turn, and its missing stairs were its bounding point -
+				h2-play3, below) */
 				{
 					float const *u = instance->matrix + 6;
 					float det = f[0] * (l[1] * u[2] - l[2] * u[1]) - f[1] * (l[0] * u[2] - l[2] * u[0]) + f[2] * (l[0] * u[1] - l[1] * u[0]);
@@ -27748,6 +27749,22 @@ H2_ALIGN static boolean level_make(
 					}
 				}
 			}
+			/* (HALO_H2_DEBUG: its collision vertices' box in its own frame, and each placement's frame) */
+			if (getenv("HALO_H2_DEBUG"))
+			{
+				long j;
+
+				platform_log("h2 level: bsp %ld instance definition %ld (h2\\instances\\%d): %ld collision vertices, box %.2f..%.2f %.2f..%.2f %.2f..%.2f",
+					bsp_k, i, (int)n, vertex_count, low[0], high[0], low[1], high[1], low[2], high[2]);
+				for (j = 0; j < build->instance_count; j++)
+				{
+					float const *m = build->instances[j].matrix;
+
+					if (build->instances[j].definition == i)
+						platform_log("h2 level:   placed at %.2f %.2f %.2f forward %.2f %.2f %.2f left %.2f %.2f %.2f up %.2f %.2f %.2f",
+							m[9], m[10], m[11], m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8]);
+				}
+			}
 			/* the collision model: one node, region and permutation, its BSP
 			Halo 2's, its materials the structure's */
 			root = region_alloc(&tags, 664);
@@ -27860,12 +27877,49 @@ H2_ALIGN static boolean level_make(
 				/* (just above its top: in the open even where its middle is in
 				a cliff - ten of Zanzibar's, slabs and walls set into the rock -;
 				the sphere about that point grown to hold every vertex) */
-				float offset[3], reach = 0.0f;
+				float offset[3], reach = 0.0f, world_up[3] = { 0.0f, 0.0f, 1.0f };
 				int c;
+				long j;
 
-				offset[0] = 0.5f * (low[0] + high[0]);
-				offset[1] = 0.5f * (low[1] + high[1]);
-				offset[2] = high[2] + 0.05f;
+				/* (h2-play3: "above its top" in the world, not in the
+				definition's own frame: the world's up in its frame - the
+				z of its first placement's forward, left and up. 01b's
+				stairwell by the security room, h2\instances\84, is placed
+				upside down (up 0 0 -1): its own top is the world's
+				bottom, the point fell under the hangar floor, out of the
+				BSP, and the object - its sphere's middle there - was in
+				no cluster: no collision test found its stairs.
+				HALO_H2_INSTANCE_TOP_OLD=1: its own top, as before) */
+				for (j = 0; j < build->instance_count && !getenv("HALO_H2_INSTANCE_TOP_OLD"); j++)
+				{
+					if (build->instances[j].definition == i)
+					{
+						world_up[0] = build->instances[j].matrix[2];
+						world_up[1] = build->instances[j].matrix[5];
+						world_up[2] = build->instances[j].matrix[8];
+						break;
+					}
+				}
+				for (c = 0; c < 3; c++)
+					offset[c] = 0.5f * (low[c] + high[c]) + world_up[c] * (0.5f * (high[c] - low[c]) + 0.05f);
+				/* (said: each definition placed other than upright, and
+				each of its placements turned otherwise than its first) */
+				if (world_up[2] < 0.99f)
+				{
+					long others = 0, count = 0;
+
+					for (j = 0; j < build->instance_count; j++)
+					{
+						if (build->instances[j].definition != i)
+							continue;
+						count++;
+						others += fabsf(build->instances[j].matrix[2] - world_up[0]) + fabsf(build->instances[j].matrix[5] - world_up[1]) +
+							fabsf(build->instances[j].matrix[8] - world_up[2]) > 0.05f;
+					}
+					platform_log("h2 level: bsp %ld instance definition %ld (h2\\instances\\%d), %ld placed: up in its frame %.2f %.2f %.2f, "
+						"its bounding point above its top that way%s", bsp_k, i, (int)n, count, world_up[0], world_up[1], world_up[2],
+						others ? " (some placements turned otherwise: theirs is not)" : "");
+				}
 				for (k = 0; k < vertex_count; k++)
 				{
 					float const *v = h2_cache_at(build->cache, vertices + 16 * k, 12);
