@@ -582,6 +582,8 @@ static struct h3d_machine const *devices_player_platform(void)
 	real_vector3d down = { 0.0f, 0.0f, -1.2f };
 	long i, n, under = NONE;
 
+	if (getenv("HALO_H3_RIDE_LOG"))
+		platform_log("h3 devices: ride check at clock %ld: %ld machines", h3s.clock, h3d.count);
 	if (unit == NONE || !object_try_and_get(unit) || object_get(unit)->object.parent_object_index != NONE)
 		return NULL;
 	start = object_get(unit)->object.position;
@@ -593,7 +595,7 @@ static struct h3d_machine const *devices_player_platform(void)
 	{
 		struct h3d_machine const *m = &h3d.machines[i];
 
-		if (getenv("HALO_H3_RIDE_LOG") && m->type == 1 && (h3s.clock % 15) == 0)
+		if (getenv("HALO_H3_RIDE_LOG") && m->type == 1)
 			platform_log("h3 devices: ride check: under %08lx (%d), platform %s object %08lx position %.2f wanted %.2f riders %ld, the player %08lx at z %.2f",
 				(unsigned long)under, (int)collision.type, m->tag, (unsigned long)m->object, m->position, m->wanted, (long)m->sticky_count,
 				(unsigned long)unit, start.z - 0.3f);
