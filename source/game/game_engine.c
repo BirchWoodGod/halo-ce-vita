@@ -656,6 +656,7 @@ boolean network_game_distributed_client(void);
 void network_distributed_player_killed(long *killing_player_index, long *killing_object_index,
 	long dead_player_index, boolean *friendly_fire);
 void distributed_announce_multiple_kills(long player_index, short multiple_kills);
+void distributed_announce_kills_in_a_row(long player_index, short kills_in_a_row);
 /* port/linux/game/network_damage.c's */
 boolean network_damage_killer_score(long player_index, long *score);
 /* port/linux/game/team_change.c's */
@@ -5955,13 +5956,19 @@ void game_engine_player_killed(
 				? _game_engine_message_killed_enemy
 				: _game_engine_message_ten_kills_in_a_row;
 		}
-		/* port: the host tells everyone's chat a multi-kill, as the
-		announcer names it (network_distributed.c) */
+		/* port: the host tells everyone's chat a multi-kill or kills in a
+		row, as the announcer names them (network_distributed.c) */
 		if (message == _game_engine_message_double_kill || message == _game_engine_message_triple_kill ||
 			message == _game_engine_message_multi_kill)
 		{
 			distributed_announce_multiple_kills(killing_player_index,
 				killing_player->statistics.multiple_kills);
+		}
+		else if (message == _game_engine_message_five_kills_in_row ||
+			message == _game_engine_message_ten_kills_in_a_row)
+		{
+			distributed_announce_kills_in_a_row(killing_player_index,
+				killing_player->statistics.kills_in_a_row);
 		}
 
 		game_show_score_extended(

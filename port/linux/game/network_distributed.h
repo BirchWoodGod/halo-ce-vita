@@ -233,6 +233,10 @@ announcer names it (game_engine.c): two kills a Double Kill, three a Triple
 Kill, four or more a Killtacular; nothing on a client, or with the host's
 announcer setting off (chat.h's chat_host_announcer) */
 void distributed_announce_multiple_kills(long player_index, short multiple_kills);
+/* (the host) a player's kills in a row among everyone's chat lines, as the
+announcer names them: five a Killing Spree, each five more Running Riot;
+nothing on a client, or with the announcer setting off */
+void distributed_announce_kills_in_a_row(long player_index, short kills_in_a_row);
 /* the player at an absolute index, or NULL */
 struct player_datum *distributed_player(short player_index);
 /* a player's absolute index for a message, NO_PLAYER for none; and back */
