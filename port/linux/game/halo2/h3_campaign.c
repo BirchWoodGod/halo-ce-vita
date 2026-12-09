@@ -400,6 +400,7 @@ enum
 	_step_device_flag,      /* (h3-play: a: the object name's index | which << 16 - 1 power, 2 operates automatically, 3 closes automatically -, b: the value's expression) */
 	_step_kill_volume,      /* (h3-play round 2: a: the trigger volume, b: 1 enable, 0 disable) */
 	_step_ai_grenades,      /* (h3-ai: ai_grenades: a: the expression of the boolean) */
+	_step_sleep_other,      /* (h3-camp3: sleep_forever of a named script: a: the script) */
 	NUMBER_OF_STEP_KINDS,
 };
 
@@ -634,6 +635,11 @@ static struct
 	long refused_next, switches_refused, switches_back, last_switch_clock, last_switch_from, put_back, lifted;
 	real_point3d inside;            /* (where the player last stood on a floor inside a cluster of the BSP in) */
 	boolean inside_valid;
+	/* (h3-camp3, Fable PC3) a seam sealer held shut after a refused switch through it while the player stays near: its
+	breakable index (0 none), where, in which BSP */
+	short held_seam;
+	long held_seam_bsp;
+	real_point3d held_seam_at;
 	/* (h3-play round 2) the scenario's kill trigger volumes the scripts enabled/disabled (campaign: on unless disabled) */
 	unsigned char kill_volume_off[H3S_MAXIMUM_VOLUMES];
 } h3s;
@@ -3193,9 +3199,17 @@ static void flatten(unsigned long datum, int depth)
 		step_add(_step_sleep, (long)argument, 0);
 		break;
 	case _h3s_sleep_forever:
-		/* (with a script named: that script's, not walked; alone: this one ends) */
+		/* (alone: this one ends - a continuous one dormant until a wake. h3-camp3, Fable P6/PC10: with a script named, that
+		script is put to sleep for ever - it was not walked, so a continuous script the mission stops, a kill watcher, ran on) */
 		if (!expression_at(argument))
 			step_add(_step_end, 0, 1);
+		else
+		{
+			unsigned char const *script = expression_at(argument);
+
+			if ((get16(script + 6) & 0xFF) != H3S_EXPRESSION_GLOBAL && !(getenv("HALO_H3_SLEEP_NAMED") && !atoi(getenv("HALO_H3_SLEEP_NAMED"))))
+				step_add(_step_sleep_other, (long)(get32(script + 0x10) & 0xFFFF), 0);
+		}
 		break;
 	case _h3s_wake:
 	{
@@ -4142,6 +4156,31 @@ static void script_run_steps(long script, long tick)
 		case _step_erase:
 		case _step_kill:
 			ai_act(step->kind, (unsigned long)step->a, s->name);
+			s->pc++;
+			break;
+		case _step_sleep_other:
+			/* (h3-camp3: another script asleep for ever - a continuous one goes on where it was when woken; it, or this
+			one, stops here) */
+			if (step->a >= 0 && step->a < h3s.script_count)
+			{
+				struct h3s_script *w = &h3s.scripts[step->a];
+
+				s->pc++;
+				if (w == s)
+				{
+					s->running = FALSE;
+					s->resume_pc = s->type == 2 ? s->pc : 0;
+					run_event("beat", "%s puts itself to sleep for ever (named)", s->name);
+					return;
+				}
+				if (w->running)
+				{
+					w->running = FALSE;
+					w->resume_pc = w->type == 2 && w->pc > 0 ? w->pc : 0;
+					run_event("beat", "%s puts %s to sleep for ever (type %d)", s->name, w->name, (int)w->type);
+				}
+				break;
+			}
 			s->pc++;
 			break;
 		case _step_wake:
@@ -5630,7 +5669,9 @@ static boolean parts_switch_refused_here(long bsp, real_point3d const *point)
 {
 	long k;
 
-	for (k = 0; k < (long)NUMBEROF(h3s.refused); k++)
+	/* (h3-camp3, Fable PC10/P7: only the entries written - the ring was zeroed, so eight "BSP 0 at 0 0 0" refused a walked
+	switch to BSP 0 near the origin until it filled) */
+	for (k = 0; k < (long)NUMBEROF(h3s.refused) && k < h3s.refused_next; k++)
 	{
 		real_point3d const *at = &h3s.refused[k].at;
 		float dx = point->x - at->x, dy = point->y - at->y, dz = point->z - at->z;
@@ -5671,6 +5712,51 @@ static boolean teleport_switch(long bsp)
 		return FALSE;
 	h3s.outside_checks = 0;
 	return parts_switch_to(bsp);
+}
+
+/* (h3-camp3, Fable PC3: 010 at -62.6 36.0 - the switch refused, he was put back, then walked through the same opened
+sealer four times and fell to z -34) the sealer between where he last stood and where the switch was refused held shut
+- a wall, as Halo 3's sealer is with nothing loaded past it - while he stays within 10 units. HALO_H3_SEAM_HOLD=0: not */
+static void seam_hold(real_point3d const *point)
+{
+	extern unsigned char *breakable_surface_flags_get(void);
+	long *bits = global_structure_bsp_index >= 0 ? (long *)breakable_surface_flags_get() : NULL;
+	long was[2];
+	int k;
+
+	if (!bits || !h3s.inside_valid || (getenv("HALO_H3_SEAM_HOLD") && !atoi(getenv("HALO_H3_SEAM_HOLD"))))
+		return;
+	was[0] = bits[6], was[1] = bits[7];
+	bits[6] = bits[7] = -1L;
+	for (k = 0; k < 3; k++)
+	{
+		struct collision_result hit;
+		real_point3d from = h3s.inside;
+		real_vector3d across;
+		float d;
+
+		from.z += k == 0 ? 0.4f : k == 1 ? 1.0f : 1.6f;
+		across.i = point->x - h3s.inside.x;
+		across.j = point->y - h3s.inside.y;
+		across.k = point->z + (k == 0 ? 0.4f : k == 1 ? 1.0f : 1.6f) - from.z;
+		d = sqrtf(across.i * across.i + across.j * across.j + across.k * across.k);
+		if (d < 0.01f)
+			break;
+		/* (on past the point by 2 units: the sealer may be just beyond where the switch came) */
+		across.i *= (d + 2.0f) / d, across.j *= (d + 2.0f) / d, across.k *= (d + 2.0f) / d;
+		if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+			FLAG(_collision_test_back_facing_surfaces_bit), &from, &across, NONE, &hit) &&
+			hit.type == _collision_result_structure && (hit.flags & 8) && hit.breakable_surface_index >= 200)
+		{
+			h3s.held_seam = (short)hit.breakable_surface_index;
+			h3s.held_seam_bsp = global_structure_bsp_index;
+			h3s.held_seam_at = *point;
+			run_event("seam", "the sealer (breakable %d) at %.1f %.1f %.1f held shut while the player stays within 10 units", (int)h3s.held_seam,
+				hit.point.x, hit.point.y, hit.point.z);
+			break;
+		}
+	}
+	bits[6] = was[0], bits[7] = was[1];
 }
 
 /* (h3-play round 2) the player walked into another BSP's clusters with no floor of the made one under him: switched to
@@ -5764,6 +5850,7 @@ static void parts_switch_walked(long bsp, long installed, real_point3d const *po
 				run_event("zone", "structure BSP %ld switched back to (from %ld): the player at %.1f %.1f %.1f is in no cluster of either BSP and has "
 					"no floor - put back at %.1f %.1f %.1f, where he last stood in the level (the seam sealer a wall there)", installed, bsp,
 					point->x, point->y, point->z, h3s.inside.x, h3s.inside.y, h3s.inside.z);
+				seam_hold(point);
 			}
 			return;
 		}
@@ -5779,6 +5866,7 @@ static void parts_switch_walked(long bsp, long installed, real_point3d const *po
 			h3s.switches_back++;
 			run_event("zone", "structure BSP %ld switched back to (from %ld): BSP %ld has no floor within 40 units under the player at %.1f %.1f %.1f "
 				"and BSP %ld has (refused here while he stays within 2.5 units)", installed, bsp, bsp, point->x, point->y, point->z, installed);
+			seam_hold(point);
 		}
 		return;
 	}
@@ -5849,11 +5937,18 @@ static void parts_switch_check(real_point3d const *point)
 			collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
 				(getenv("HALO_H3_SEAM_FLOOR_OBJECTS") && !atoi(getenv("HALO_H3_SEAM_FLOOR_OBJECTS")) ? 0 :
 				FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit)),
-				&from, &down, NONE, &collision))
+				&from, &down, NONE, &collision) &&
+			/* (h3-camp3, Fable PC9: a kept seam floor - h3_level.c marks it 0x80 - is not the made BSP's ground while he is
+			inside a loaded BSP's clusters across it: that BSP's own floor is. HALO_H3_SEAM_FLOOR_SWITCH=0: as round 2) */
+			!(collision.type == _collision_result_structure && (collision.flags & 0x80) &&
+				!(getenv("HALO_H3_SEAM_FLOOR_SWITCH") && !atoi(getenv("HALO_H3_SEAM_FLOOR_SWITCH")))))
 		{
 			h3s.outside_checks = 0;
 			return;
 		}
+		if (location.cluster_index != NONE && collision.type == _collision_result_structure && (collision.flags & 0x80) && h3s.outside_checks == 0)
+			run_event("seam", "the player at %.1f %.1f %.1f stands on BSP %ld's kept seam floor (z %.2f) inside BSP %ld's clusters: that BSP's "
+				"floor is his", point->x, point->y, point->z, installed, collision.point.z, bsp);
 	}
 	if (!h3s.outside_checks)
 		h3s.outside_bsp = bsp;
@@ -6504,6 +6599,33 @@ static void run_move(long unit, long volume, char const *why)
 	}
 	if (!grounded)
 		place = middle;
+	/* (h3-camp3, Fable PC7/P10: in the made BSP with no ground found in the volume - the nav assist dropped him in mid-air
+	over 120's valley and at 010's jungle (deaths that were the harness's) -: the ground under its middle within 30 units,
+	where there is one in a cluster. HALO_H3_ASSIST_GROUND=0: as before) */
+	if (!grounded && (any == made || any == NONE) && !(getenv("HALO_H3_ASSIST_GROUND") && !atoi(getenv("HALO_H3_ASSIST_GROUND"))))
+	{
+		struct collision_result hit;
+		struct location location;
+		real_point3d top = middle;
+
+		top.z += 1.0f;
+		if (floor_probe(&top, 31.0f, TRUE, FALSE, &hit))
+		{
+			real_point3d on = hit.point;
+
+			on.z += 0.3f;
+			scenario_location_from_point(&location, &on);
+			/* (a drop of up to 5 units into the volume is kept - he passes through it as he lands, unhurt -; a higher one
+			puts him on the ground under it instead) */
+			if (location.cluster_index != NONE && middle.z - hit.point.z > 5.0f)
+			{
+				place = hit.point;
+				place.z += 0.05f;
+				grounded = TRUE;
+				run_event("move", "%s: no ground inside it - put on the ground under its middle (%.1f under)", h3s.volumes[volume].name, middle.z - place.z);
+			}
+		}
+	}
 	object_set_position(unit, &place, NULL, NULL);
 	h3r.target = place;
 	h3r.target_volume = volume;
@@ -7368,6 +7490,24 @@ void h3_campaign_update(void)
 
 				BIT_VECTOR_SET_FLAG(bits, 200 + b, far && (loaded & far) == 0);
 			}
+			/* (h3-camp3, PC3: a sealer held shut after a refused switch, while he stays near it in that BSP) */
+			if (h3s.held_seam)
+			{
+				long player = local_player_get_player_index(0);
+				long unit = player != NONE ? player_get(player)->unit_index : NONE;
+				real_point3d at;
+
+				if (unit != NONE && object_try_and_get(unit) && h3s.held_seam_bsp == global_structure_bsp_index &&
+					(object_get_origin(unit, &at), distance_squared3d(&at, &h3s.held_seam_at) < 10.0f * 10.0f))
+				{
+					BIT_VECTOR_SET_FLAG(bits, h3s.held_seam, TRUE);
+				}
+				else
+				{
+					run_event("seam", "the sealer (breakable %d) let go: the player left it", (int)h3s.held_seam);
+					h3s.held_seam = 0;
+				}
+			}
 		}
 	}
 
@@ -7536,7 +7676,7 @@ void h3_campaign_update(void)
 		static char const *const kinds[] = { "end", "wait", "sleep", "place", "erase", "kill", "wake", "call", "set", "jump", "jump unless",
 			"zone set", "allegiance", "objective", "won", "save", "device", "object", "teleport", "device group", "fly", "speed", "unload", "load", "enter",
 			"command script", "erase current", "unit kill", "player exit", "volume teleport", "point teleport", "vehicle exit", "vignette", "reserve seat", "device flag",
-			"kill volume", "ai grenades" };
+			"kill volume", "ai grenades", "sleep other" };
 		typedef char kinds_names_every_step_kind[NUMBEROF(kinds) == NUMBER_OF_STEP_KINDS ? 1 : -1];
 
 		for (i = 0; i < h3s.script_count; i++)
@@ -7719,6 +7859,13 @@ static void campaign_kills_update(void)
 	static short ground_ticks;
 	static void const *scenario_seen;
 	static long logged_bsp = -100;
+	/* (h3-camp3, Fable P3/PC10: the clear places of the last 8 s, one a second; a put-back again within 10 s goes one
+	older each time - 120's put-back spot sat on the edge he fell from: 1680 put-backs in 337 s. And all of it forgotten
+	on a revert or a BSP switch: a place from before them is not one to put him back to) */
+	static real_point3d clear_ring[8];
+	static long clear_ring_count, clear_ring_tick, last_put_back = -1000, put_back_run;
+	static unsigned long reverts_seen;
+	static short bsp_seen = -100;
 	long player = local_player_get_player_index(0);
 	long unit = player != NONE ? player_get(player)->unit_index : NONE;
 	struct object_datum *object = unit != NONE ? object_try_and_get(unit) : NULL;
@@ -7727,11 +7874,15 @@ static void campaign_kills_update(void)
 	boolean below = FALSE;
 	long k, in = NONE;
 
-	if (scenario_seen != global_scenario_get())
+	if (scenario_seen != global_scenario_get() || reverts_seen != game_state_port_revert_count() || bsp_seen != global_structure_bsp_index)
 	{
 		scenario_seen = global_scenario_get();
+		reverts_seen = game_state_port_revert_count();
+		bsp_seen = global_structure_bsp_index;
 		clear_seen = FALSE;
 		ground_ticks = 0;
+		clear_ring_count = 0;
+		put_back_run = 0;
 	}
 	if (!object || TEST_FLAG(object->object.damage_flags, _object_dead_bit) || h3s.switching || !bsp)
 		return;
@@ -7756,13 +7907,31 @@ static void campaign_kills_update(void)
 		else if (ground_ticks < SHORT_MAX)
 			ground_ticks++;
 		if (object->object.location.cluster_index != NONE && ground_ticks >= 30)
+		{
 			last_clear = object->object.position, clear_seen = TRUE;
+			if (h3s.clock - clear_ring_tick >= 30 || h3s.clock < clear_ring_tick)
+			{
+				clear_ring_tick = h3s.clock;
+				clear_ring[clear_ring_count % 8] = last_clear;
+				clear_ring_count++;
+			}
+		}
 		return;
 	}
 	if (cheat.deathless_player)
 	{
 		if (clear_seen && object->object.parent_object_index == NONE)
 		{
+			put_back_run = h3s.clock - last_put_back < 300 && h3s.clock >= last_put_back ? put_back_run + 1 : 0;
+			last_put_back = h3s.clock;
+			if (put_back_run > 0 && clear_ring_count > 1)
+			{
+				long back = put_back_run < clear_ring_count ? put_back_run : clear_ring_count - 1;
+
+				if (back > 7)
+					back = 7;
+				last_clear = clear_ring[(clear_ring_count - 1 - back) % 8];
+			}
 			h3k.campaign_put_back++;
 			/* (h3-camp3, Fable PC1: the volume and the place named - 2313 put-backs could not be told apart) */
 			run_event("death", "the player %s%s at %.1f %.1f %.1f (z %.1f, structure BSP %d): deathless - put back at %.1f %.1f %.1f",

@@ -77,6 +77,7 @@ struct h3d_machine
 	real_vector3d center_offset;   /* (its bounding sphere's centre from its place, closed) */
 	float bounding_radius;
 	long held_count;
+	long held_since;        /* (h3-camp3: the clock the hold began) */
 	boolean riding;         /* (the player on it this move) */
 	long ride_log_at;       /* (half a second after it stops: where the player is) */
 	long sticky[8];         /* (this move's riders and their height over the platform's place) */
@@ -777,11 +778,22 @@ static void devices_update(void)
 			m->wanted = 1.0f;
 		/* (a door closing onto a unit is held where it is - and an automatic one opened again -: Halo's doors do not shut on
 		what stands in them; round 1 set the door down on it. Fable F7. HALO_H3_DEVICE_HOLD=0: not) */
-		if (m->moves && m->wanted < m->position && m->object != NONE && devices_unit_under(m))
+		/* (h3-camp3, Fable P9/PC10: a scripted door is held 10 s at most - a living unit anywhere in its bounding sphere held
+		it for good, and a script waiting on its position hung. HALO_H3_DEVICE_HOLD_LIMIT=0: no limit) */
+		if (m->moves && m->wanted < m->position && m->object != NONE && m->held && !automatic && h3s.clock - m->held_since > 300 &&
+			!(getenv("HALO_H3_DEVICE_HOLD_LIMIT") && !atoi(getenv("HALO_H3_DEVICE_HOLD_LIMIT"))))
+		{
+			if (m->held != 2)
+				run_event("device", "%s (%s) held 10 s by a unit under it: closes (time limit)", m->name >= 0 && m->name < h3s.object_count ?
+					h3s.objects[m->name].name : "a machine", m->tag);
+			m->held = 2;
+		}
+		else if (m->moves && m->wanted < m->position && m->object != NONE && devices_unit_under(m))
 		{
 			if (!m->held)
 			{
 				m->held = TRUE;
+				m->held_since = h3s.clock;
 				m->held_count++;
 				run_event("device", "%s (%s) closing onto a unit: held at %.2f%s", m->name >= 0 && m->name < h3s.object_count ? h3s.objects[m->name].name :
 					"a machine", m->tag, m->position, automatic ? " (opened again)" : "");
