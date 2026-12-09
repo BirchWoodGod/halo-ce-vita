@@ -24604,7 +24604,8 @@ H3_ALIGN static boolean graph_host_failed(void *context)
 
 /* the graph written as the level's antr tag index, the kit biped (its
 tag index) given it; FALSE if it could not be */
-H3_ALIGN static boolean spartan_graph_write(struct region *tags, unsigned long instances, struct h2_graph *graph, long index, long biped)
+H3_ALIGN static boolean spartan_graph_write(struct region *tags, unsigned long instances, struct h2_graph *graph, long index, long biped,
+	long cyborg_sp)
 {
 	struct h2_biped_host host;
 	unsigned long root;
@@ -24627,6 +24628,20 @@ H3_ALIGN static boolean spartan_graph_write(struct region *tags, unsigned long i
 
 		/* (object_definition.animation_graph) */
 		region_reference(tags, biped_root + 0x38, 'antr', tag_id(index));
+	}
+	/* (vehicles round 2) and the kit's single-player cyborg, a mission's
+	player - its graph was Halo CE's, with no mode for a Halo 3 vehicle's own
+	seats: on a mission the player had no way into a Mongoose (070's: its
+	seat mongoose_d "entrance NONE"), Banshee, Hornet, Chopper, Prowler,
+	Wraith, Scorpion or Elephant, only the Warthog's and Ghost's stock
+	labels. The same model (characters\cyborg\cyborg) the graph is made on.
+	HALO_H3_MISSION_SPARTAN_GRAPH=0: Halo CE's, as before */
+	if (cyborg_sp != NONE && !(getenv("HALO_H3_MISSION_SPARTAN_GRAPH") && !atoi(getenv("HALO_H3_MISSION_SPARTAN_GRAPH"))))
+	{
+		unsigned long sp_root = read32(region_at(tags, instances + XBOX_TAG_INSTANCE_SIZE * cyborg_sp + 20)) - tags->link;
+
+		region_reference(tags, sp_root + 0x38, 'antr', tag_id(index));
+		platform_log("h3 level: the Spartan's Halo 3 graph on the single-player cyborg too (a mission's player)");
 	}
 	return !tags->b.failed;
 }
@@ -25488,7 +25503,7 @@ H3_ALIGN static boolean level_make(
 	struct netgame *ng = NULL;
 	struct h3_sandbox *sandbox = NULL;
 	struct h2_graph *spartan_graph = NULL;
-	long itmc_first = NONE, sandbox_first = NONE, spartan_graph_index = NONE, cyborg_mp = NONE;
+	long itmc_first = NONE, sandbox_first = NONE, spartan_graph_index = NONE, cyborg_mp = NONE, cyborg_sp = NONE;
 	unsigned long kit_data_offset, bsp_file_offset, instances_offset = 0;
 	long h3_first, scenario_index, sbsp_index, lightmap_index, shader_first, bitmap_first, tag_count;
 	long collision_first, collision_count = 0;
@@ -25806,6 +25821,7 @@ H3_ALIGN static boolean level_make(
 	/* the Spartan's Halo 3 animation graph on the kit's cyborg */
 	spartan_graph = spartan_graph_make(build, kit);
 	cyborg_mp = scene_pack_find(kit, 'bipd', "characters\\cyborg_mp\\cyborg_mp");
+	cyborg_sp = scene_pack_find(kit, 'bipd', "characters\\cyborg\\cyborg");
 	parts.kit_count = kit_count;
 	/* (h3vita: the kit's 6 MB of tags are the writes' - and the sandbox's -:
 	let go through the level's read, gather and lighting, read again from the
@@ -26556,7 +26572,7 @@ part_sandbox_done:
 		/* the Spartan's Halo 3 graph: the kit's multiplayer cyborg plays it */
 		if (spartan_graph)
 		{
-			if (!spartan_graph_write(&tags, instances, spartan_graph, spartan_graph_index, cyborg_mp))
+			if (!spartan_graph_write(&tags, instances, spartan_graph, spartan_graph_index, cyborg_mp, cyborg_sp))
 			{
 				build_fail(build, "the Spartan's Halo 3 animation graph could not be written");
 				goto done;
