@@ -2823,6 +2823,21 @@ H2_ALIGN static void damage_new_evaluate(short function_index, long thread_index
 					units[unit_count] = iterator.index;
 					before[unit_count][0] = o->object.body_vitality, before[unit_count][1] = o->object.shield_vitality;
 					unit_count++;
+					/* (what the straight line from the blast to it meets first, before the blast: the area of effect's own test) */
+					{
+						struct collision_result line;
+						real_vector3d to;
+
+						vector_from_points3d(&damage.epicenter, &o->object.bounding_sphere_center, &to);
+						if (collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit) |
+							FLAG(_collision_test_objects_vehicles_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit),
+							&damage.epicenter, &to, object_get_ultimate_parent(iterator.index), &line))
+							platform_log("h2 scripts: damage_new flag %d: the line to %s meets %s at %.2f", (int)argument_short(a, 1), tag_get_name(o->definition_index),
+								line.type == _collision_result_object && object_try_and_get(line.object_index) ? tag_get_name(object_get(line.object_index)->definition_index) : "the structure",
+								line.t);
+						else
+							platform_log("h2 scripts: damage_new flag %d: the line to %s is clear", (int)argument_short(a, 1), tag_get_name(o->definition_index));
+					}
 				}
 			}
 			if (!spared)
