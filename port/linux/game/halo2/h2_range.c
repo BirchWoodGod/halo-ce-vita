@@ -889,7 +889,7 @@ static boolean object_refill(long object_index)
 /* "trace NAME|player TICKS [press=fire|melee|grenade|jump|reload@TICK:HOLD,...]": every tick something changes, a line
 with the tick, the object's shield and body points, its place and speed, and (the player) its weapon's rounds and its
 grenades - the same numbers h2-game's xemu reader takes from the retail game, for timings and damage over time */
-static struct { long object_index; long start, ticks; char name[32]; char last[300]; char presses[160]; char aimat[32]; float aimz; char plast[400]; float pitch; int have_pitch; } TR = { NONE };
+static struct { long object_index; long start, ticks; char name[32]; char last[300]; char presses[160]; char aimat[32]; float aimz; char plast[400]; float pitch; int have_pitch; char also[32]; } TR = { NONE };
 static int trace_press_now(long t, char const *what)
 {
 	char const *p = TR.presses;
@@ -2240,6 +2240,9 @@ static boolean line_start(char const *line)
 			TR.have_pitch = sscanf(k, "%f", &TR.pitch) == 1;
 		if ((k = arg_value(line, "aimat=")) != NULL)
 			sscanf(k, "%31[^: ]:%f", TR.aimat, &TR.aimz);
+		/* (also=NAME: a layout thing's shield and body on the same lines - a melee's damage while the player is traced) */
+		if ((k = arg_value(line, "also=")) != NULL)
+			sscanf(k, "%31s", TR.also);
 		if (!strcmp(TR.name, "player") && player_unit_get())
 			TR.object_index = R.player_unit;
 		else if ((thing = thing_find(TR.name)) != NULL)
@@ -2757,6 +2760,15 @@ static boolean line_update(void)
 			(double)at.x, (double)at.y, (double)at.z, (double)o->object.translational_velocity.i * RANGE_TICKS_PER_SECOND,
 			(double)o->object.translational_velocity.j * RANGE_TICKS_PER_SECOND, (double)o->object.translational_velocity.k * RANGE_TICKS_PER_SECOND,
 			rounds, reserve, frags, plasmas, mag_state, mag_timer, ctl, melee_ticks, throw_state, trig_state, trig_flags, no_melee);
+		if (TR.also[0])
+		{
+			struct range_thing *also = thing_find(TR.also);
+			struct object_datum *ao = also && also->object_index != NONE ? object_try_and_get(also->object_index) : NULL;
+
+			if (ao)
+				snprintf(line + strlen(line), sizeof(line) - strlen(line), " %s %.3f %.3f", TR.also,
+					(double)(ao->object.shield_vitality * ao->object.maximum_shield_vitality), (double)(ao->object.body_vitality * ao->object.maximum_body_vitality));
+		}
 		if (strcmp(line, TR.last))
 		{
 			snprintf(TR.last, sizeof(TR.last), "%s", line);
