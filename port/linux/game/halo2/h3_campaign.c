@@ -579,7 +579,9 @@ static struct
 	struct h3s_squad *squads;
 	long squad_count;
 	long spare_count, spares_placed, encounters_lent, spares_given_back, spare_teams_set;
-	long part_save_at;      /* (h3-play: a checkpoint asked at this clock after a walked part switch, 0 none) */  /* (round 4: squads past the encounters' limit kept, placed in a finished squad's encounter) */
+	long part_save_at;      /* (h3-play: a checkpoint asked at this clock after a walked part switch, 0 none) */
+	boolean remake_ground;  /* (h3-camp4, Fable R5: the player of a level made again on another BSP put on its ground next tick) */
+	long remake_deaths;     /* (h3-camp4: deaths since the level was made again with no checkpoint after it) */  /* (round 4: squads past the encounters' limit kept, placed in a finished squad's encounter) */
 	short group_parent[H3S_MAXIMUM_GROUPS];
 	long group_count;
 	struct h3s_step *steps;
@@ -3152,6 +3154,10 @@ static void flatten(unsigned long datum, int depth)
 
 		if (device && (get16(device + 6) & 0xFF) == H3S_EXPRESSION_VALUE && expression_at(expression_next(device)))
 			step_add(_step_device, (long)(get32(device + 0x10) & 0xFFFF) | kind, (long)expression_next(device));
+		/* (h3-camp4, Fable R10: a device set with no step was silent) */
+		else
+			platform_log("h3 campaign: %s %s: no step (its device is %s, kind %d)", text, device ? expression_text(device) : "?",
+				device ? "not a value" : "missing", device ? (int)(get16(device + 6) & 0xFF) : -1);
 		break;
 	}
 	case _h3s_object_create:
@@ -4330,6 +4336,9 @@ static void script_run_steps(long script, long tick)
 		{
 			long name = step->a & 0xFFFF;
 
+			if (!(name >= 0 && name < H3S_MAXIMUM_DEVICES && evaluate((unsigned long)step->b, &value, 0)) && getenv("HALO_H3_CALL_LOG"))
+				platform_log("h3 campaign: tick %ld: %s: a device set of name %ld skipped (%s)", tick, s->name, name,
+					name >= H3S_MAXIMUM_DEVICES ? "name past the table" : "its value not known here");
 			if (name >= 0 && name < H3S_MAXIMUM_DEVICES && evaluate((unsigned long)step->b, &value, 0))
 			{
 				float time = 0.0f;
@@ -4642,6 +4651,16 @@ static void script_run_steps(long script, long tick)
 					}
 				}
 				script_flatten(step->a);
+				/* (h3-camp4, Fable R10: each call - its callee's first step and steps - when HALO_H3_CALL_LOG is set) */
+				if (getenv("HALO_H3_CALL_LOG"))
+				{
+					long last = h3s.scripts[step->a].first_step;
+
+					while (last >= 0 && last < h3s.step_count && h3s.steps[last].kind != _step_end)
+						last++;
+					platform_log("h3 campaign: tick %ld: %s calls %s: first step %ld, %ld steps", tick, s->name, h3s.scripts[step->a].name,
+						h3s.scripts[step->a].first_step, last - h3s.scripts[step->a].first_step);
+				}
 				/* (the steps table may have moved nothing: it is one block) */
 				s->stack[s->depth++] = s->pc + 1;
 				s->pc = h3s.scripts[step->a].first_step;
@@ -7779,6 +7798,8 @@ void h3_campaign_update(void)
 		h3_level_segment_arrived();
 		arrival_take();
 		arrival_place();
+		h3s.remake_ground = TRUE;
+		h3s.remake_deaths = 0;
 	}
 	/* (the engine reverted to its last save - a death -: the scripts as they
 	were when it saved, if it saved in this level made; else from their
