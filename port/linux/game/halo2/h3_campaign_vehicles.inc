@@ -1413,12 +1413,16 @@ static long vehicle_seat_squad(long vehicle, struct h3s_squad const *s, char con
 			if (seat && seat[0] && (!_stricmp(TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, k, struct unit_seat)->label, seat) ||
 				(!(getenv("HALO_H3_SEAT_KINDS") && !atoi(getenv("HALO_H3_SEAT_KINDS"))) &&
 				vehicle_seat_is(TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, k, struct unit_seat), seat))) &&
-				!unit_seat_filled(v->object, k) && !vehicle_seat_reserved(v->object, TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, k, struct unit_seat)->label))
+				!unit_seat_filled(v->object, k) && unit_seat_boarding_target(v->object, k) == NONE &&
+				!vehicle_seat_reserved(v->object, TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, k, struct unit_seat)->label))
 				chosen = k;
 		}
 		for (k = 0; k < definition->unit.seats.count && chosen == NONE; k++)
 		{
-			if (!unit_seat_filled(v->object, k) && !vehicle_seat_reserved(v->object, TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, k, struct unit_seat)->label))
+			/* (vehicles round 2, the review's F5: never a boarding seat - warthog_b_g
+			matched "_g" - whose rider the boarding rules put out again) */
+			if (!unit_seat_filled(v->object, k) && unit_seat_boarding_target(v->object, k) == NONE &&
+				!vehicle_seat_reserved(v->object, TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, k, struct unit_seat)->label))
 				chosen = k;
 		}
 		if (chosen == NONE)

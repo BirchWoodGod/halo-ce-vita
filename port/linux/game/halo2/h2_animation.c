@@ -2734,10 +2734,41 @@ H2_ALIGN static void graph_tables(struct h2_graph *graph)
 		/* (the last: every other seat and class there is room for) */
 		if (!class_priorities[p].mode)
 		{
+			/* (Halo 3 mode, vehicles round 2 - the review's F1: a Halo 3 graph's
+			seats room kept for the stock vehicles' labels the seats made get
+			(the aliases below: W-driver, G-driver... - the made Warthog and
+			Ghost seats carry them); a seat that would take that room is left
+			out and logged instead of the alias being dropped unseen: the
+			Spartan's graph is at 56 seats on Sandtrap. HALO_H3_GRAPH_ALIAS_ROOM=0:
+			not, as before) */
+			boolean room_kept = LAYOUT(graph)->names_loose &&
+				!(getenv("HALO_H3_GRAPH_ALIAS_ROOM") && !atoi(getenv("HALO_H3_GRAPH_ALIAS_ROOM")));
+			long aliases = 0, k;
+
+			for (k = 0; room_kept && k < graph->seat_count; k++)
+			{
+				int l;
+
+				for (l = 1; l < 4 && mode_labels[graph->seats[k].mode_label].labels[l]; l++)
+					aliases++;
+			}
 			for (i = ESSENTIAL_MODES; i < (long)(sizeof(mode_labels) / sizeof(mode_labels[0])); i++)
 			{
-				if (mode_addresses[i] && graph->animation_count < MAXIMUM_CE_ANIMATIONS - 8)
-					seat_make(graph, i, mode_addresses[i], combat);
+				long own = 0;
+
+				while (room_kept && own < 3 && mode_labels[i].labels[own + 1])
+					own++;
+				if (mode_addresses[i] && room_kept && graph->seat_count + 1 + aliases + own > SEATS_LIMIT)
+				{
+					graph->report.missing++;
+					platform_log("h2 animation: graph seats full (%d of %ld, %ld kept for the stock labels): seat %s left out",
+						(int)graph->seat_count, (long)SEATS_LIMIT, aliases, mode_labels[i].labels[0]);
+				}
+				else if (mode_addresses[i] && graph->animation_count < MAXIMUM_CE_ANIMATIONS - 8)
+				{
+					if (seat_make(graph, i, mode_addresses[i], combat))
+						aliases += own;
+				}
 				else if (mode_addresses[i])
 					graph->report.missing++;
 			}
@@ -2835,6 +2866,25 @@ H2_ALIGN static void graph_tables(struct h2_graph *graph)
 			snprintf(alias->label, sizeof(alias->label), "%s", mode_labels[graph->seats[s].mode_label].labels[l]);
 			alias->alias = TRUE;
 			alias->alias_of = (short)s;
+		}
+	}
+	/* (vehicles round 2, the review's F1: an alias the full graph had no
+	room for named, once a graph - it was dropped unseen) */
+	for (s = 0, i = graph->seat_count; graph->seat_count >= SEATS_LIMIT && s < i; s++)
+	{
+		int l;
+
+		if (graph->seats[s].alias)
+			continue;
+		for (l = 1; l < 4 && mode_labels[graph->seats[s].mode_label].labels[l]; l++)
+		{
+			long k;
+
+			for (k = 0; k < i && strcmp(graph->seats[k].label, mode_labels[graph->seats[s].mode_label].labels[l]); k++)
+				;
+			if (k == i)
+				platform_log("h2 animation: graph seats full (%d): the stock label %s (seat %s) left out",
+					(int)graph->seat_count, mode_labels[graph->seats[s].mode_label].labels[l], graph->seats[s].label);
 		}
 	}
 	for (s = 0; getenv("HALO_H2_DEBUG") && s < graph->seat_count; s++)

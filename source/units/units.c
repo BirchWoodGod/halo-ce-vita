@@ -5330,7 +5330,7 @@ short unit_find_nearby_seat(
 				seat_index,
 				struct unit_seat);
 			real_point3d unit_entrance_position;
-			real_point3d seat_position; HALO2(short h2_found_seat_index = seat_index; if (unit_seat_boarding_target(target_unit_index, seat_index) != NONE) continue; /* (port, gameplay round 3: a boarding seat is never sat in as a seat of its own - without the boarding rules a player took it, as a Halo 3 level's Warthog gunner, and had no way out) */)
+			real_point3d seat_position; HALO2(short h2_found_seat_index = seat_index; extern boolean h3_gameplay_boarding_seats_skipped(void) __attribute__((weak)); if ((h2_boarding_rules() || (h3_gameplay_boarding_seats_skipped && h3_gameplay_boarding_seats_skipped())) && unit_seat_boarding_target(target_unit_index, seat_index) != NONE) continue; /* (port, gameplay rounds 3/4: a boarding seat is never sat in as a seat of its own - with the boarding rules, and on a Halo 3 level whatever HALO_H3_BOARDING says: there without the rules a player took it, as a Warthog's gunner, and had no way out; h3_gameplay.c) */)
 
 			if (unit_get_seat_entrance_point(
 				unit_index,

@@ -4268,14 +4268,46 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 	Elephant's four Scorpion riders' (no animations: nobody sat there) - are
 	not Halo 3's, and a player at the Mongoose's back would have been put in
 	the gunner's. HALO_H3_SEAT_VALUES=0: kept, as before */
+	/* (vehicles round 2, the review's F8: the troop Warthog - the stand-in's
+	labels kept, no table - loses the stand-in's W-gunner the same way: the
+	disc's troop variant carries the troop bench (three riders), no gun) */
+	if (h2v_kinds[v->kind].h3 && !strcmp(h2v_kinds[v->kind].collection, "warthog_troop") &&
+		!(getenv("HALO_H3_SEAT_VALUES") && !atoi(getenv("HALO_H3_SEAT_VALUES"))))
+	{
+		long kept = 0, extra_kept = extra_first;
+
+		for (i = 0; i < count; i++)
+		{
+			if (i == extra_first)
+				extra_kept = kept;
+			if (!strcmp(seats[i].label, "W-gunner"))
+			{
+				platform_log("h3 vehicles: %s: the stand-in's seat %s left out (not Halo 3's)", v->name, seats[i].label);
+				continue;
+			}
+			if (kept != i)
+				seats[kept] = seats[i];
+			kept++;
+		}
+		if (extra_first != NONE && extra_first >= count)
+			extra_kept = kept;
+		extra_first = extra_kept;
+		count = kept;
+	}
 	if (h2v_kinds[v->kind].h3 && h2v_kinds[v->kind].seat_names && !(getenv("HALO_H3_SEAT_VALUES") && !atoi(getenv("HALO_H3_SEAT_VALUES"))))
 	{
-		long kept = 0;
+		long kept = 0, extra_kept = extra_first;
 
 		for (i = 0; i < count; i++)
 		{
 			struct h2v_seat_name const *n;
 			boolean named = FALSE;
+
+			/* (vehicles round 2, the review's F9: the extra seats' first moved
+			down with the seats left out before it - their camera tracks are
+			copied from there below) */
+			if (i == extra_first)
+				extra_kept = kept;
 
 			for (n = h2v_kinds[v->kind].seat_names; n->ce && !named; n++)
 				named = !strcmp(n->h2, seats[i].label);
@@ -4290,6 +4322,9 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 				seats[kept] = seats[i];
 			kept++;
 		}
+		if (extra_first != NONE && extra_first >= count)
+			extra_kept = kept;
+		extra_first = extra_kept;
 		count = kept;
 	}
 	/* (h3pc7) a Halo 3 vehicle's seat whose marker its model has not - the

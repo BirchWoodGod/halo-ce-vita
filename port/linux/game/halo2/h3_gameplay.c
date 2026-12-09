@@ -153,6 +153,20 @@ boolean h3_gameplay_boarding_level(void)
 	return !off && h3_gameplay_boarding_level_any();
 }
 
+/* (units.c's unit_find_nearby_seat, round 4 of the review's V5) a Halo 3
+level's boarding seats are never offered as seats of their own, even with
+HALO_H3_BOARDING=0 (without the rules a player sat in the Warthog's
+boarding seat and could not get out). HALO_H3_BOARDING_SEATS=0 together
+with HALO_H3_BOARDING=0: offered, exactly as before round 3 */
+boolean h3_gameplay_boarding_seats_skipped(void)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_BOARDING_SEATS") && !atoi(getenv("HALO_H3_BOARDING_SEATS"));
+	return !off && h3_gameplay_boarding_level_any();
+}
+
 /* (units.c's unit_find_nearby_seat) a Halo 3 level's nearest seat offered,
 the driver's no nearer than it is (Xenia: at a Warthog's passenger door the
 disc offers "Hold RB to ride in Warthog"). HALO_H3_NEAREST_SEAT=0: the
@@ -466,7 +480,8 @@ static struct
 	short watch_last_result, watch_last_seat;
 	real board_out;             /* ("board"'s stand-off from the entrance: "boardout D") */
 	float hold_sticks[4];       /* ("hold B N LX LY RX RY": the sticks held with the buttons) */
-} gp = { 0, -1, -1.0f, -1.0f, NONE, "", 0, 0, 0, NONE, -1, -1, 0.0f, { 0.0f, 0.0f, 0.0f, 0.0f } };
+	long rider;                 /* (round 4: "hijack"'s rider, for "riderlog") */
+} gp = { 0, -1, -1.0f, -1.0f, NONE, "", 0, 0, 0, NONE, -1, -1, 0.0f, { 0.0f, 0.0f, 0.0f, 0.0f }, NONE };
 
 void test_input_hold_pad(float lx, float ly, float rx, float ry, int trigger, int reads);
 
@@ -1085,17 +1100,19 @@ static boolean gp_test_command(char const *command)
 		void h2_range_inject(char const *command, long delay);
 		struct object_iterator iterator;
 		struct object_datum *object;
-		long buttons = 128, i = 0, delay = 5;
+		long buttons = 128, i = 0, delay = 5, from = 0, to = 1000;
 		char line[96];
 
-		sscanf(command + 8, "%ld", &buttons);
+		/* ("boardall BUTTONS FROM TO": vehicles FROM..TO alone - round 4 split
+		the long levels' runs) */
+		sscanf(command + 8, "%ld %ld %ld", &buttons, &from, &to);
 		object_iterator_new(&iterator, _object_mask_vehicle, 0);
 		while ((object = object_iterator_next(&iterator)) != NULL)
 		{
 			struct unit_definition *definition = unit_definition_get(object->definition_index);
 			short seat_index;
 
-			for (seat_index = 0; seat_index < definition->unit.seats.count; seat_index++)
+			for (seat_index = 0; seat_index < definition->unit.seats.count && i >= from && i <= to; seat_index++)
 			{
 				if (unit_seat_boarding_target(iterator.index, seat_index) != NONE)
 					continue;
@@ -1134,6 +1151,71 @@ static boolean gp_test_command(char const *command)
 			platform_log("gp rider: %s put in %s seat %d: %s", tag_get_name(object_get(rider)->definition_index),
 				tag_get_name(object_get(vehicle_index)->definition_index), seat,
 				unit_enter_seat(rider, vehicle_index, (short)seat) ? "in" : "not in");
+	}
+	else if (!strncmp(command, "hijack ", 7))
+	{
+		/* ("hijack N SEAT [BUTTONS]", round 4: another living biped - a bot on
+		foot - put in vehicle N's seat SEAT, then the player stood at the
+		entrance of the boarding seat that boards it and BUTTONS (X) held:
+		"boarding: ... thrown out" and the player in SEAT expected; the rider
+		logged every 10 ticks for 300 ("riderlog")) */
+		struct object_iterator iterator;
+		struct object_datum *object;
+		void h2_range_inject(char const *command, long delay);
+		long vehicle_index, rider = NONE, buttons = 128;
+		int seat = 0;
+		short k, boarding = NONE;
+		char line[96];
+
+		sscanf(command + 7, "%ld %d %ld", &n, &seat, &buttons);
+		vehicle_index = gp_vehicle_nth(n);
+		object_iterator_new(&iterator, _object_mask_biped, 0);
+		while ((object = object_iterator_next(&iterator)) != NULL && rider == NONE)
+		{
+			if (iterator.index != unit_index && object->object.parent_object_index == NONE &&
+				!TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+				rider = iterator.index;
+		}
+		if (vehicle_index != NONE)
+		{
+			struct unit_definition *definition = unit_definition_get(object_get(vehicle_index)->definition_index);
+
+			for (k = 0; k < definition->unit.seats.count && boarding == NONE; k++)
+			{
+				if (unit_seat_boarding_target(vehicle_index, k) == seat)
+					boarding = k;
+			}
+		}
+		if (vehicle_index == NONE || rider == NONE || boarding == NONE)
+			platform_log("gp hijack: vehicle %ld %lx, rider %lx, boarding seat %d: none", n, (unsigned long)vehicle_index,
+				(unsigned long)rider, (int)boarding);
+		else
+		{
+			long t;
+
+			gp.rider = rider;
+			platform_log("gp hijack: %s (unit %08lx) put in %s seat %d: %s; boarding seat %d", tag_get_name(object_get(rider)->definition_index),
+				(unsigned long)rider, tag_get_name(object_get(vehicle_index)->definition_index), seat,
+				unit_enter_seat(rider, vehicle_index, (short)seat) ? "in" : "not in", (int)boarding);
+			snprintf(line, sizeof(line), "@equip gp board %ld %d %ld", n, (int)boarding, buttons);
+			h2_range_inject(line, 4);
+			for (t = 0; t <= 300; t += 10)
+				h2_range_inject("@equip gp riderlog", 4 + t);
+		}
+	}
+	else if (!strcmp(command, "riderlog"))
+	{
+		struct unit_datum *rider = gp.rider != NONE ? unit_try_and_get(gp.rider) : NULL;
+
+		if (rider)
+			platform_log("gp %ld rider %08lx: body %.3f shield %.3f in %s seat %d; player in %s seat %d", (long)game_time_get(),
+				(unsigned long)gp.rider, rider->object.body_vitality, rider->object.shield_vitality,
+				rider->object.parent_object_index != NONE ? gp_short_name(object_get(rider->object.parent_object_index)->definition_index) : "-",
+				(int)rider->unit.parent_seat_index,
+				unit->object.parent_object_index != NONE ? gp_short_name(object_get(unit->object.parent_object_index)->definition_index) : "-",
+				(int)unit->unit.parent_seat_index);
+		else
+			platform_log("gp %ld rider %08lx: gone", (long)game_time_get(), (unsigned long)gp.rider);
 	}
 	else if (sscanf(command, "watch %ld", &n) == 1)
 	{
