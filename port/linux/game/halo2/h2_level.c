@@ -27951,6 +27951,13 @@ H2_ALIGN static boolean level_make(
 						break;
 					}
 				}
+				/* (only an upside-down one - its first placement's world up
+				in its frame mostly down: a definition on its side keeps its
+				own top, which the instance census found the better: the
+				world's up for them too put 31 of 01b's BSP 0 instances
+				outside the map against 15) */
+				if (world_up[2] > -0.5f)
+					world_up[0] = 0.0f, world_up[1] = 0.0f, world_up[2] = 1.0f;
 				for (c = 0; c < 3; c++)
 					offset[c] = 0.5f * (low[c] + high[c]) + world_up[c] * (0.5f * (high[c] - low[c]) + 0.05f);
 				/* (said: each definition placed other than upright, and
