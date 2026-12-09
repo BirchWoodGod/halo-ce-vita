@@ -9522,6 +9522,28 @@ H3_ALIGN static unsigned long seam_other_bsps(struct build *build, short seam_ma
 
 			if (h3_cache_read(cache, others + 0x28 * (unsigned long)k, 16, other) && !memcmp(id, other, 16))
 			{
+				/* (h3-camp3, Fable PC2/P1: every sbsp lists nearly every seam identifier of the map - 010's masks came
+				out 3ff, 7fd: the rule shut nothing. Only a BSP whose entry for it has clusters - its Cluster Mapping
+				(0x1C, 0x10 each: the clusters on the seam; Assembly's sbsp plugin) - borders it.
+				HALO_H3_SEAM_BORDER=0: any BSP holding the ID, as round 2) */
+				long edges = 0, clusters = 0;
+				unsigned long at = 0;
+
+				if (!(getenv("HALO_H3_SEAM_BORDER") && !atoi(getenv("HALO_H3_SEAM_BORDER"))))
+				{
+					if (!h3_cache_block(cache, others + 0x28 * (unsigned long)k + 0x10, 4, &edges, &at))
+						edges = 0;
+					if (!h3_cache_block(cache, others + 0x28 * (unsigned long)k + 0x1C, 0x10, &clusters, &at))
+						clusters = 0;
+					if (getenv("HALO_H3_SEAM_LOG"))
+						platform_log("h3 level: seam %d: BSP %ld (by the map's order) holds its ID with %ld edges, %ld clusters", (int)seam_mapping,
+							order - 1, edges, clusters);
+					/* (the clusters decide: every entry of 010's sbsps has edges - 13 to 35 of them -, while the clusters
+					are there only on the two BSPs a seam joins: 1 and 2, 4 and 5, 6 and 7, 2 and 3, 5 and 10 - read on the
+					disc with work/h3-camp3/tools/seamids.py) */
+					if (clusters <= 0)
+						break;
+				}
 				mask |= 1UL << (order - 1);
 				break;
 			}
@@ -9541,24 +9563,33 @@ H3_ALIGN static long seam_slot(struct h3_cache *cache, unsigned long mask)
 {
 	long k;
 
+	/* (h3-camp3, Fable P8: the one worker writes, the game's tick reads - a slot's mask is stored before the count that
+	publishes it, with release/acquire order; a full table is logged, its seams always open) */
 	if (h3_seam_slots_cache != (void const *)cache)
 	{
 		h3_seam_slots_cache = cache;
-		h3_seam_slot_count = 0;
+		__atomic_store_n(&h3_seam_slot_count, 0, __ATOMIC_RELEASE);
 	}
 	for (k = 0; k < h3_seam_slot_count; k++)
 		if (h3_seam_slot_masks[k] == mask)
 			return k;
 	if (h3_seam_slot_count >= H3_SEAM_SLOTS)
+	{
+		platform_log("h3 level: the seam slots are full (%d): a seam to BSPs %lx stays open", (int)H3_SEAM_SLOTS, mask);
 		return NONE;
-	h3_seam_slot_masks[h3_seam_slot_count] = mask;
-	return h3_seam_slot_count++;
+	}
+	k = h3_seam_slot_count;
+	__atomic_store_n(&h3_seam_slot_masks[k], mask, __ATOMIC_RELAXED);
+	__atomic_store_n(&h3_seam_slot_count, k + 1, __ATOMIC_RELEASE);
+	return k;
 }
 
 /* (h3_campaign.c) a seam slot's far-side BSPs (0: no slot) */
 unsigned long h3_level_seam_slot_mask(long slot)
 {
-	return slot >= 0 && slot < h3_seam_slot_count ? h3_seam_slot_masks[slot] : 0;
+	long count = __atomic_load_n(&h3_seam_slot_count, __ATOMIC_ACQUIRE);
+
+	return slot >= 0 && slot < count ? __atomic_load_n(&h3_seam_slot_masks[slot], __ATOMIC_RELAXED) : 0;
 }
 static __thread long h3_seam_material_count;
 long h3_level_seam_surfaces_made;
@@ -9594,12 +9625,15 @@ H3_ALIGN static boolean collision_convert(struct region *r, unsigned long field,
 
 	struct collision_split split;
 	long extra_surfaces;
+	long floor_count[64];
+	float floor_box[64][6];
 
 	for (k = 0; k < 8; k++)
 	{
 		if (bsp->counts[k] && !bsp->arrays[k])
 			return FALSE;
 	}
+	memset(floor_count, 0, sizeof(floor_count));
 	extra_surfaces = collision_split_count(bsp, &split);
 	for (k = 0; k < 8; k++)
 	{
@@ -9738,13 +9772,42 @@ H3_ALIGN static boolean collision_convert(struct region *r, unsigned long field,
 		/* (h3-play round 2: a seam sealer's floor - a surface facing up or down, its plane's k over 0.7 - stays solid:
 		with one BSP made at a time it is the ground there, and opened the player sank through it at 010's grunt camp
 		and 120's valley seams and fell out of the world. HALO_H3_SEAM_FLOORS_OPEN=1: open too, as round 1) */
-		if (material == NONE && m >= 0 && m < h3_seam_material_count && h3_seam_materials[m] && !h3_seam_floor(bsp, read16(s)))
+		if (material == NONE && m >= 0 && m < h3_seam_material_count && h3_seam_materials[m] && h3_seam_floor(bsp, read16(s)))
+		{
+			/* (h3-camp3, Fable PC9/P2: a kept seam floor is marked - surface flag 0x80, which this engine's collision does not
+			read - so h3_campaign.c does not take it for the made BSP's ground when the player stands on it inside a loaded BSP's
+			clusters: a drop or a lift shaft's seam floor was an invisible floor that stopped the switch. And each is listed) */
+			long e = INDEX16(read16(s + 2));
+
+			o[8] |= 0x80;
+			if (m < 64 && e >= 0 && e < bsp->counts[6])
+			{
+				long v = INDEX16(read16(H3_AT(6, e)));
+
+				if (v >= 0 && v < bsp->counts[7])
+				{
+					float x = readf(H3_AT(7, v)) * scale, y = readf(H3_AT(7, v) + 4) * scale, z = readf(H3_AT(7, v) + 8) * scale;
+
+					if (!floor_count[m]++)
+						floor_box[m][0] = floor_box[m][1] = x, floor_box[m][2] = floor_box[m][3] = y, floor_box[m][4] = floor_box[m][5] = z;
+					floor_box[m][0] = fminf(floor_box[m][0], x), floor_box[m][1] = fmaxf(floor_box[m][1], x);
+					floor_box[m][2] = fminf(floor_box[m][2], y), floor_box[m][3] = fmaxf(floor_box[m][3], y);
+					floor_box[m][4] = fminf(floor_box[m][4], z), floor_box[m][5] = fmaxf(floor_box[m][5], z);
+				}
+			}
+		}
+		else if (material == NONE && m >= 0 && m < h3_seam_material_count && h3_seam_materials[m])
 		{
 			o[8] |= 8;      /* breakable */
 			o[9] = h3_seam_materials[m];    /* (H3_SEAM_BREAKABLE, or H3_SEAM_BREAKABLE_FIRST + the BSP on its other side) */
 			h3_level_seam_surfaces_made++;
 		}
 	}
+	for (i = 0; i < 64; i++)
+		if (floor_count[i])
+			platform_log("h3 level: seam floor kept (material %ld, %s): %ld surfaces about x %.1f..%.1f y %.1f..%.1f z %.1f..%.1f", i,
+				h3_seam_materials[i] == H3_SEAM_BREAKABLE ? "other side unknown" : "far side known", floor_count[i], floor_box[i][0],
+				floor_box[i][1], floor_box[i][2], floor_box[i][3], floor_box[i][4], floor_box[i][5]);
 	for (i = 0; i < bsp->counts[6]; i++)
 	{
 		unsigned char const *e = H3_AT(6, i);
@@ -16321,6 +16384,9 @@ H3_ALIGN static boolean collision_turn(struct collision_bsp *bsp, float const T[
 }
 
 static boolean prop_collision_turned_wanted;
+/* (h3-camp3) a machine's collision being read: a turned node's BSP is taken too (its door panel's node is turned at its
+default pose) - HALO_H3_MACHINE_TURNED=0: not, as before; HALO_H3_PROP_COLLISION_LOG=1: every prop's BSPs logged */
+static __thread boolean prop_collision_machine;
 
 H3_ALIGN static boolean prop_collision_read(struct build *build, struct prop *prop, unsigned long base, boolean turned,
 	float const turn[3][3], float const offset[3], long surfaces, struct collision_bsp *out);
@@ -16390,6 +16456,19 @@ H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, long
 			considered++;
 			if (node >= 0 && node < node_count && !node_place(cache, nodes, node, turn, offset, &turned))
 				continue;
+			if (getenv("HALO_H3_PROP_COLLISION_LOG") && atoi(getenv("HALO_H3_PROP_COLLISION_LOG")))
+				platform_log("h3 level: %s%s: collision region %ld BSP %ld: node %d, %ld surfaces, turned %d", prop->name,
+					prop_collision_machine ? " (machine)" : "", r, b, (int)node, surfaces, (int)turned);
+			if (turned && prop_collision_machine && !prop_collision_turned_wanted && surfaces > best_surfaces &&
+				!(getenv("HALO_H3_MACHINE_TURNED") && !atoi(getenv("HALO_H3_MACHINE_TURNED"))))
+			{
+				best_surfaces = surfaces;
+				best = base;
+				best_turned = turned;
+				memcpy(best_offset, offset, sizeof(best_offset));
+				memcpy(best_turn, turn, sizeof(best_turn));
+				continue;
+			}
 			if (prop_collision_turned_wanted && getenv("HALO_H3_GIANT_LOG"))
 				platform_log("h3 level: %s: collision region %ld BSP %ld: node %d, %ld surfaces, turned %d (f %.2f %.2f %.2f l %.2f %.2f %.2f u %.2f %.2f %.2f)",
 					prop->name, r, b, (int)node, surfaces, (int)turned, turn[0][0], turn[0][1], turn[0][2], turn[1][0], turn[1][1], turn[1][2],
@@ -16404,12 +16483,18 @@ H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, long
 		}
 	}
 	prop->collision_bsps_left_out = considered - (best ? 1 : 0);
+	if (getenv("HALO_H3_PROP_COLLISION_LOG") && atoi(getenv("HALO_H3_PROP_COLLISION_LOG")))
+		platform_log("h3 level: %s%s: collision of %ld BSPs: %s (%ld surfaces%s)", prop->name, prop_collision_machine ? " (machine)" : "", considered,
+			best ? "one taken" : "none taken", best_surfaces, best_turned ? ", its node turned" : "");
 	if (!best || !prop_collision_read(build, prop, best, best_turned, (float const (*)[3])best_turn, best_offset, best_surfaces, &prop->collision))
 		return;
 	/* (round 6: a giant's - prop_collision_turned_wanted - other BSPs too,
 	each its own node's: the Scarab's legs and turret. HALO_H3_GIANT_LEGS=0:
 	its hull alone, as round 5) */
-	if (prop_collision_turned_wanted && !(getenv("HALO_H3_GIANT_LEGS") && !atoi(getenv("HALO_H3_GIANT_LEGS"))))
+	/* (h3-camp3: a machine's too - a door's panels are a BSP each on its own node: waste_door_small 3, the forerunner grand
+	door 10; one was taken, the rest of the door let everything through. HALO_H3_MACHINE_ALL_COLLISION=0: the largest alone) */
+	if ((prop_collision_turned_wanted && !(getenv("HALO_H3_GIANT_LEGS") && !atoi(getenv("HALO_H3_GIANT_LEGS")))) ||
+		(prop_collision_machine && !(getenv("HALO_H3_MACHINE_ALL_COLLISION") && !atoi(getenv("HALO_H3_MACHINE_ALL_COLLISION")))))
 	{
 		for (r = 0; r < region_count; r++)
 		{
@@ -16444,7 +16529,8 @@ H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, long
 				}
 			}
 		}
-		platform_log("h3 level: %s: %ld more collision BSPs (legs, turret) at their nodes' default places", prop->name, prop->more_collision_count);
+		platform_log("h3 level: %s: %ld more collision BSPs (%s) at their nodes' default places", prop->name, prop->more_collision_count,
+			prop_collision_machine ? "a machine's other parts" : "legs, turret");
 	}
 }
 
@@ -17655,7 +17741,11 @@ H3_ALIGN static void props_find(struct build *build)
 				prop->object_tag = object;
 				snprintf(prop->name, sizeof(prop->name), "%s", tag_short_name(h3_cache_tag_name(cache, object)));
 				if (blocks[b].placements != H3_SCNR_EQUIPMENT)
+				{
+					prop_collision_machine = blocks[b].placements == H3_SCNR_MACHINES;
 					prop_collision(build, prop, h3_cache_reference(cache, h.address + 0x10), model);
+					prop_collision_machine = FALSE;
+				}
 				prop->equipment_kind = (short)(equipment_kind + 1);
 				/* (menu round 24: the custom games lobby's banner - the multiplayer flag, its cloth flag_cloth_new of
 				albedo two_change_color: the base (white cloth, gold eagle and border) times the primary colour by the

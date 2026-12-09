@@ -77,6 +77,7 @@ struct h3d_machine
 	real_vector3d center_offset;   /* (its bounding sphere's centre from its place, closed) */
 	float bounding_radius;
 	long held_count;
+	long held_since;        /* (h3-camp3: the clock the hold began) */
 	boolean riding;         /* (the player on it this move) */
 	long ride_log_at;       /* (half a second after it stops: where the player is) */
 	long sticky[8];         /* (this move's riders and their height over the platform's place) */
@@ -557,6 +558,59 @@ static void devices_platform_place(struct h3d_machine const *m, float position, 
 	at->z = m->place[2] + d[0] * forward->k + d[1] * left.k + d[2] * up->k;
 }
 
+/* (h3-camp3) whether a machine of the level made now is bound to the object name */
+static boolean devices_bound(long name)
+{
+	long i;
+
+	for (i = 0; i < h3d.count; i++)
+		if (h3d.machines[i].name == name && h3d.machines[i].object != NONE)
+			return TRUE;
+	return FALSE;
+}
+
+/* (h3-camp3) the platform the player rides now: one moving whose riders of this move hold him, or whose object is the
+ground under his feet (a ray down 1.2 units); NULL none. The part switch waits while he rides one - 100's citadel lift
+carried him 5 units, then the shaft took him into BSP 4's clusters, the switch let BSP 3's part (and its lift) go and he
+stood on BSP 4's seam floor for the rest of the run (ride3-100) */
+static struct h3d_machine const *devices_player_platform(void)
+{
+	long player = local_player_get_player_index(0);
+	long unit = player != NONE ? player_get(player)->unit_index : NONE;
+	struct collision_result collision;
+	real_point3d start;
+	real_vector3d down = { 0.0f, 0.0f, -2.0f };
+	long i, n, under = NONE;
+
+	if (getenv("HALO_H3_RIDE_LOG"))
+		platform_log("h3 devices: ride check at clock %ld: %ld machines", h3s.clock, h3d.count);
+	if (unit == NONE || !object_try_and_get(unit) || object_get(unit)->object.parent_object_index != NONE)
+		return NULL;
+	start = object_get(unit)->object.position;
+	start.z += 0.8f;
+	if (collision_test_vector(FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_scenery_bit) |
+		FLAG(_collision_test_front_facing_surfaces_bit), &start, &down, unit, &collision) && collision.type == _collision_result_object)
+		under = collision.object_index;
+	for (i = 0; i < h3d.count; i++)
+	{
+		struct h3d_machine const *m = &h3d.machines[i];
+
+		if (getenv("HALO_H3_RIDE_LOG") && m->type == 1)
+			platform_log("h3 devices: ride check: under %08lx (%d), platform %s object %08lx position %.2f wanted %.2f riders %ld, the player %08lx at z %.2f",
+				(unsigned long)under, (int)collision.type, m->tag, (unsigned long)m->object, m->position, m->wanted, (long)m->sticky_count,
+				(unsigned long)unit, start.z - 0.3f);
+
+		if (m->type != 1 || m->object == NONE)
+			continue;
+		if (m->object == under)
+			return m;
+		for (n = 0; n < m->sticky_count && m->position != m->wanted; n++)
+			if (m->sticky[n] == unit)
+				return m;
+	}
+	return NULL;
+}
+
 /* a platform moved, and the units standing on it carried with it (a unit
 whose ground, a ray down 1 unit, is the platform) */
 static void devices_platform_move(struct h3d_machine *m, float before)
@@ -572,19 +626,27 @@ static void devices_platform_move(struct h3d_machine *m, float before)
 
 	devices_platform_place(m, before, &forward, &up, &from);
 	devices_platform_place(m, m->position, &forward, &up, &to);
+	if (getenv("HALO_H3_RIDE_LOG"))
+		platform_log("h3 devices: platform %s %08lx moves %.3f -> %.3f: z %.2f -> %.2f, its object at %.2f %.2f %.2f radius %.1f", m->tag,
+			(unsigned long)m->object, before, m->position, from.z, to.z, object->object.position.x, object->object.position.y,
+			object->object.position.z, object->object.bounding_sphere_radius);
 	delta.i = to.x - from.x, delta.j = to.y - from.y, delta.k = to.z - from.z;
 	object_iterator_new(&iterator, _object_mask_unit, 0);
 	while ((other = object_iterator_next(&iterator)) != NULL && rider_count < 16)
 	{
 		struct collision_result collision;
 		real_point3d start = other->object.position;
-		real_vector3d down = { 0.0f, 0.0f, -1.2f };
+		real_vector3d down = { 0.0f, 0.0f, -2.0f };
 		float dx = other->object.position.x - object->object.position.x, dy = other->object.position.y - object->object.position.y;
 
 		if (other->object.parent_object_index != NONE || dx * dx + dy * dy > (object->object.bounding_sphere_radius + 1.0f) *
 			(object->object.bounding_sphere_radius + 1.0f))
 			continue;
-		start.z += 0.3f;
+		/* (h3-camp3: the level's machines are made as scenery objects here - the machines bit alone never met one, so no
+		platform ever carried anyone by this test; 020's evac lift by its rider list) */
+		/* (h3-camp3: from 0.8 over his origin, 2 down - the citadel lift's floor rose into him faster than he stood on it: its
+		top 0.4 over his origin, the ray from 0.3 missed it, he was never its rider and the switch let it go, ride3-100) */
+		start.z += 0.8f;
 		/* (h3-play round 2: a rider of this move stays one while it stays at its height over the platform - 020's evac lift
 		lost the player half way down, its path's speed rising past the ray's reach; HALO_H3_PLATFORM_STICKY=0: not) */
 		{
@@ -599,11 +661,22 @@ static void devices_platform_move(struct h3d_machine *m, float before)
 				continue;
 			}
 		}
-		if (collision_test_vector(FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_machines_bit) |
+		{
+			boolean hit = collision_test_vector(FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_scenery_bit) |
+				FLAG(_collision_test_front_facing_surfaces_bit), &start, &down, iterator.index, &collision);
+
+			if (getenv("HALO_H3_RIDE_LOG"))
+				platform_log("h3 devices: rider test: platform %s %08lx at z %.2f, unit %08lx at %.2f %.2f %.2f: %s %d %08lx at z %.2f", m->tag,
+					(unsigned long)m->object, from.z, (unsigned long)iterator.index, other->object.position.x, other->object.position.y,
+					other->object.position.z, hit ? "hit" : "no hit", (int)collision.type, (unsigned long)(hit ? collision.object_index : NONE),
+					hit ? collision.point.z : 0.0f);
+		}
+		if (collision_test_vector(FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_scenery_bit) |
 			FLAG(_collision_test_front_facing_surfaces_bit), &start, &down, iterator.index, &collision) &&
 			collision.type == _collision_result_object && collision.object_index == m->object)
 		{
-			rider_dz[rider_count] = other->object.position.z - from.z;
+			/* (h3-camp3: on its floor, not sunk in it) */
+			rider_dz[rider_count] = (other->object.position.z > collision.point.z + 0.02f ? other->object.position.z : collision.point.z + 0.02f) - from.z;
 			if (m->sticky_count < (long)NUMBEROF(m->sticky) && !(getenv("HALO_H3_PLATFORM_STICKY") && !atoi(getenv("HALO_H3_PLATFORM_STICKY"))))
 			{
 				m->sticky_dz[m->sticky_count] = rider_dz[rider_count];
@@ -777,11 +850,22 @@ static void devices_update(void)
 			m->wanted = 1.0f;
 		/* (a door closing onto a unit is held where it is - and an automatic one opened again -: Halo's doors do not shut on
 		what stands in them; round 1 set the door down on it. Fable F7. HALO_H3_DEVICE_HOLD=0: not) */
-		if (m->moves && m->wanted < m->position && m->object != NONE && devices_unit_under(m))
+		/* (h3-camp3, Fable P9/PC10: a scripted door is held 10 s at most - a living unit anywhere in its bounding sphere held
+		it for good, and a script waiting on its position hung. HALO_H3_DEVICE_HOLD_LIMIT=0: no limit) */
+		if (m->moves && m->wanted < m->position && m->object != NONE && m->held && !automatic && h3s.clock - m->held_since > 300 &&
+			!(getenv("HALO_H3_DEVICE_HOLD_LIMIT") && !atoi(getenv("HALO_H3_DEVICE_HOLD_LIMIT"))))
+		{
+			if (m->held != 2)
+				run_event("device", "%s (%s) held 10 s by a unit under it: closes (time limit)", m->name >= 0 && m->name < h3s.object_count ?
+					h3s.objects[m->name].name : "a machine", m->tag);
+			m->held = 2;
+		}
+		else if (m->moves && m->wanted < m->position && m->object != NONE && devices_unit_under(m))
 		{
 			if (!m->held)
 			{
 				m->held = TRUE;
+				m->held_since = h3s.clock;
 				m->held_count++;
 				run_event("device", "%s (%s) closing onto a unit: held at %.2f%s", m->name >= 0 && m->name < h3s.object_count ? h3s.objects[m->name].name :
 					"a machine", m->tag, m->position, automatic ? " (opened again)" : "");
