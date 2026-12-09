@@ -28,6 +28,23 @@ long game_engine_shadowrun_magic_kills(long player_index);
 rounds) */
 boolean game_engine_shadowrun_menus_held(void);
 
+/* what its game type's HUD (its engine's 0x95C60) shows a player: the
+phase's time left (0 the round, 1 the buy phase, 2 between rounds), whether
+the artifact is out (sudden death at the round's time), a capture's count,
+whether the player is the last defender near the artifact, and the team's
+lives (its 0x2A2444 + 1) */
+struct shadowrun_hud_state
+{
+	long phase;
+	long ticks_left;
+	boolean artifact_taken;
+	boolean capturing;
+	long capture_ticks;
+	boolean last_survivor;
+	long lives;
+};
+boolean game_engine_shadowrun_hud_state(long player_index, struct shadowrun_hud_state *state);
+
 /* ---------- the buy menu's (shadowrun_buy_menu.c) */
 
 /* a local player's menu opened (its 0x86B00), closed (0x86BF0), and

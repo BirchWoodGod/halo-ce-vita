@@ -846,6 +846,21 @@ void game_engine_objective_weapon_deleted(
 long get_flag_definition_index(
 	void);
 
+/* port: game_engine_ctf.c's, shared with the Shadowrun prototype's game type
+(its artifact is CTF's flag: game_engine_shadowrun.c) */
+struct scenario_netgame_flag;
+long ctf_create_flag_object(
+	struct scenario_netgame_flag *flag);
+long ctf_find_flag_carrier(
+	long weapon_index);
+boolean ctf_format_message_with_scores(
+	long const *scores,
+	long player_index,
+	long message,
+	long parameter2,
+	wchar_t *buffer,
+	long buffer_size);
+
 long get_ball_definition_index(
 	void);
 

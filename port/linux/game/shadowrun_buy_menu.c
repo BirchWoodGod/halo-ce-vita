@@ -893,6 +893,58 @@ void shadowrun_buy_menu_rasterize(
 	width = (short)(window.x1 - window.x0);
 	middle = (short)(window.x0 + width / 2);
 
+	/* its game type's HUD (its engine's 0x95C60): two lines up from the
+	bottom, the phase's time centered in the left half, the capture's count
+	(or "Last Man Standing") centered in the right, the team's lives to the
+	right */
+	{
+		struct shadowrun_hud_state state;
+
+		if (game_engine_shadowrun_hud_state(player_index, &state))
+		{
+			static real_argb_color const phase_blue = { 0.75f, 0.45882353f, 0.7294118f, 1.0f };
+			static real_argb_color const capture_red = { 0.5f, 1.0f, 0.0f, 0.0f };
+			real_argb_color time_color = { 0.75f, 0.0f, 0.5f, 0.0f };
+			long seconds = state.ticks_left / TICKS_PER_SECOND;
+			long minutes = seconds / 60;
+			short top = (short)(window.y1 - 2 * line_height);
+
+			seconds %= 60;
+			if (state.phase != 0)
+			{
+				time_color = phase_blue;
+				snprintf(text, sizeof(text), state.phase == 1 ? "Start Round: %ld:%02ld" : "End Round: %ld:%02ld",
+					minutes, seconds);
+			}
+			else
+			{
+				if (minutes < 1 && seconds < 31)
+				{
+					time_color.red = 0.5f;
+					time_color.green = seconds < 11 ? 0.0f : 0.5f;
+				}
+				if (minutes > 0 || seconds > 0 || !state.artifact_taken)
+					snprintf(text, sizeof(text), "%ld:%02ld", minutes, seconds);
+				else
+					snprintf(text, sizeof(text), "Sudden Death");
+			}
+			shadowrun_draw_text(font_index, 2, &time_color, top, window.x0, window.y1, (short)(window.x0 + width / 2),
+				text);
+			if (state.last_survivor || state.capturing)
+			{
+				if (state.last_survivor)
+					snprintf(text, sizeof(text), "Last Man Standing");
+				else
+					snprintf(text, sizeof(text), "Time to score:%02ld", state.capture_ticks / TICKS_PER_SECOND);
+				shadowrun_draw_text(font_index, 2, &capture_red, top, (short)(window.x0 + width / 2), window.y1,
+					window.x1, text);
+			}
+			snprintf(text, sizeof(text), "Lives:%ld", state.lives);
+			shadowrun_draw_text(font_index, 1, &phase_blue, top, (short)(window.x0 + width / 2), window.y1,
+				(short)(window.x1 - 25), text);
+		}
+	}
+
 	/* the selected slot's name, top left (its 0x90230: "Grenade" for 0) */
 	shadowrun_draw_text(font_index, 0, &hud_blue, (short)(window.y0 + 3 * line_height + 5), (short)(window.x0 + 50),
 		(short)(window.y0 + 4 * line_height + 5), (short)(window.x0 + width),

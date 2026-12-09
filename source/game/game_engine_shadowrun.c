@@ -37,6 +37,9 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/game.h"
 #include "game/players.h"
 #include "game/players_runtime.h"
+#include "items/items.h"
+#include "items/weapons.h"
+#include "units/units.h"
 #include "tag_files/tag_files.h"
 #include "text/text_group.h"
 #include "memory/data.h"
@@ -49,8 +52,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "shadowrun_mode.h"
 #include "shadowrun_buy_menu.h"
 
+#include <math.h>
 #include <stddef.h>
 #include <stdlib.h>
+#include <string.h>
 
 /* ---------- constants */
 
@@ -59,6 +64,48 @@ enum
 	NUMBER_OF_SHADOWRUN_TEAMS = 2,
 	/* where the globals tag keeps its Shadowrun block (Halo's unused0) */
 	SHADOWRUN_GLOBALS_SETTINGS_OFFSET = 0xEC,
+	/* its artifacts: one at each of red's CTF flags (five at most), brought
+	to blue's (its 0x2A2340, 0x2A2354, 0x2A2368) */
+	MAXIMUM_SHADOWRUN_ARTIFACTS = 5,
+	/* the artifact's team (its 0x95770 sets the object's 0x68 to it):
+	blue defends it */
+	SHADOWRUN_ARTIFACT_TEAM = 1,
+	/* the weapon's runtime flag CTF's flag has when taken (0x1EC, 0x40) */
+	_shadowrun_artifact_taken_bit = 6,
+	SHADOWRUN_ARTIFACT_FAILURE_SOUND_INTERVAL = 4 * TICKS_PER_SECOND,
+	SHADOWRUN_ARTIFACT_WARNING_INTERVAL = 600,
+};
+
+/* the multiplayer sounds its engine plays (CTF's: Halo's globals' list) */
+enum
+{
+	_shadowrun_sound_blue_team_has_the_flag = 0x8,
+	_shadowrun_sound_blue_team_flag_returned = 0x9,
+	_shadowrun_sound_blue_team_score = 0xA,
+	_shadowrun_sound_red_team_has_the_flag = 0xB,
+	_shadowrun_sound_red_team_flag_returned = 0xC,
+	_shadowrun_sound_red_team_score = 0xD,
+	_shadowrun_sound_flag_failure = 0x1C,
+	_shadowrun_sound_red_team_ctf = 0x26,
+};
+
+/* its messages (CTF's numbers: its format_message 0x96BE0 is CTF's on its
+rounds won) */
+enum
+{
+	_shadowrun_message_you_scored = 0x1F,
+	_shadowrun_message_enemy_scored,
+	_shadowrun_message_good_guys_scored,
+	_shadowrun_message_you_returned = 0x23,
+	_shadowrun_message_enemy_has_it,
+	_shadowrun_message_enemy_returned = 0x26,
+	_shadowrun_message_good_guys_have_it,
+	_shadowrun_message_good_guys_returned,
+	_shadowrun_message_yours_was_returned,
+	_shadowrun_message_enemys_was_returned,
+	_shadowrun_message_time_expired,
+	_shadowrun_message_you_are_on_attack,
+	_shadowrun_message_you_are_on_defense,
 };
 
 /* ---------- structures */
@@ -81,24 +128,39 @@ struct shadowrun_settings
 	long money_kill;            /* 0x28 a kill of a player's first life */
 	long money_kill_again;      /* 0x2C of a later one */
 	long money_team_kill;       /* 0x30 */
-	long unknown34[(0x60 - 0x34) / 4];
+	long money_artifact_scored; /* 0x34 the carrier's, the artifact brought in */
+	long money_artifact_grabbed;/* 0x38 its first grab of a round */
+	long money_artifact_returned;/* 0x3C a defender's return */
+	real unknown40[3];          /* 0x40 (its HUD's lives line picks a format by 0x40/0x48) */
+	real last_survivor_radius;  /* 0x4C the last defender this near the artifact */
+	long money_last_survivor;   /* 0x50 is paid this */
+	long last_survivor_seconds; /* 0x54 each this long */
+	long money_callback98;      /* 0x58 (its engine's 0x98: from a death, 0x96A00) */
+	long money_callback9C;      /* 0x5C (0x9C: 0x96A50) */
 	long money_magic_kill;      /* 0x60 a kill its magic made (the caster's) */
 	long money_magic_kill_again;/* 0x64 */
 	long team_money_kill;       /* 0x68 the killer's team's, a kill */
-	long unknown6C;
+	long team_money_artifact_scored; /* 0x6C */
 	long team_money_magic_kill; /* 0x70 */
 	long team_money_kill_again; /* 0x74 */
 	long team_money_magic_kill_again; /* 0x78 */
-	long unknown7C;
+	long team_money_artifact_grabbed; /* 0x7C */
 	long team_money_team_kill;  /* 0x80 */
-	long unknown84[3];
+	long team_money_callback98; /* 0x84 */
+	long team_money_artifact_returned; /* 0x88 */
+	long team_money_held_out;   /* 0x8C blue's, a round held to its time */
 	long controller_preset;     /* 0x90 its controller preset (15) */
 	long starting_money;        /* 0x94 a player's money as they join */
 	long rounds_to_win;         /* 0x98 */
+	struct tag_reference unknown9C; /* 0x9C */
+	long artifact_return_seconds; /* 0xAC an artifact left lying goes home (0: never) */
+	boolean artifact_touch_return; /* 0xB0 a defender's touch sends it home */
 };
 
 typedef char verify_shadowrun_settings_rounds_to_win[
 	offsetof(struct shadowrun_settings, rounds_to_win) == 0x98 ? 1 : -1];
+typedef char verify_shadowrun_settings_artifact_touch_return[
+	offsetof(struct shadowrun_settings, artifact_touch_return) == 0xB0 ? 1 : -1];
 
 /* a player's round, as its own engine keeps it (sixteen of them there) */
 struct shadowrun_player
@@ -108,6 +170,9 @@ struct shadowrun_player
 	long kills;
 	long money;                 /* its player's 0x178 */
 	long income;                /* 0x1B8: paid each new round */
+	long grab_round;            /* its 0x2A2474: the round of its last paid grab */
+	boolean last_survivor;      /* 0x2A246C: the last defender near the artifact */
+	long last_survivor_time;    /* 0x2A2470: when it was last paid for it */
 };
 
 /* ---------- prototypes */
@@ -132,13 +197,28 @@ static struct
 	long phase_start_time;
 	long round_start_time;
 	struct shadowrun_player players[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	/* the artifacts (its 0x2A2340 homes, 0x2A2354 objects, 0x2A2368 the
+	places they are brought to) */
+	struct scenario_netgame_flag *artifact_homes[MAXIMUM_SHADOWRUN_ARTIFACTS];
+	long artifacts[MAXIMUM_SHADOWRUN_ARTIFACTS];
+	struct scenario_netgame_flag *capture_points[MAXIMUM_SHADOWRUN_ARTIFACTS];
+	boolean artifact_taken;     /* 0x2A2434: its timeout waits (sudden death) */
+	boolean artifact_warning;   /* 0x2A2388: red has it, a sound each 600 ticks */
+	long artifact_warning_ticks;/* 0x2A238C */
+	boolean capturing;          /* 0x2A243C: a carrier reached a capture point */
+	long capture_point;         /* 0x2A2440 */
+	long capture_ticks;         /* 0x2A2438: counted down there to the round */
+	long next_failure_sound_time; /* 0x2A2390 */
 } shadowrun_globals;
 
 /* the rules its own maps play by, where a map has no block */
 static struct shadowrun_settings const shadowrun_default_settings =
 {
-	13, 300, FALSE, { 0 }, 1, 1, 8, 5, 30, 1000, 1000, 500, 250, -1000, { 0 },
-	0, 0, 0, 0, 0, 0, 0, 0, 0, { 0 }, 15, 0, 7
+	.round_count = 13, .round_seconds = 300, .lives_blue = 1, .lives_red = 1, .buy_seconds = 8,
+	.between_rounds_seconds = 5, .buy_menu_seconds = 30, .money_round_won = 1000, .money_round_lost = 1000,
+	.money_kill = 500, .money_kill_again = 250, .money_team_kill = -1000, .last_survivor_radius = 3.5f,
+	.money_last_survivor = 100, .last_survivor_seconds = 4, .controller_preset = 15, .rounds_to_win = 7,
+	.artifact_return_seconds = 60,
 };
 
 /* ---------- private code */
@@ -184,6 +264,15 @@ static void shadowrun_read_settings(
 		shadowrun_globals.settings.money_kill, shadowrun_globals.settings.money_kill_again,
 		shadowrun_globals.settings.money_team_kill, shadowrun_globals.settings.team_money_kill,
 		shadowrun_globals.settings.team_money_kill_again, shadowrun_globals.settings.team_money_team_kill);
+	shadowrun_mode_log("artifact money: scored %ld (team %ld), grabbed %ld (team %ld), returned %ld (team %ld), "
+		"last defender %ld each %ld s within %.2f, held to time team %ld; home after %ld s%s",
+		shadowrun_globals.settings.money_artifact_scored, shadowrun_globals.settings.team_money_artifact_scored,
+		shadowrun_globals.settings.money_artifact_grabbed, shadowrun_globals.settings.team_money_artifact_grabbed,
+		shadowrun_globals.settings.money_artifact_returned, shadowrun_globals.settings.team_money_artifact_returned,
+		shadowrun_globals.settings.money_last_survivor, shadowrun_globals.settings.last_survivor_seconds,
+		shadowrun_globals.settings.last_survivor_radius, shadowrun_globals.settings.team_money_held_out,
+		shadowrun_globals.settings.artifact_return_seconds,
+		shadowrun_globals.settings.artifact_touch_return ? ", a defender's touch returns it" : "");
 	/* (a test's switch: a solo test's round runs, as no one is on blue) */
 	if (getenv("HALO_SHADOWRUN_TEST_NO_ELIMINATION"))
 	{
@@ -228,15 +317,124 @@ static void shadowrun_add_team_money(
 	}
 }
 
+/* the netgame flag's own two values past Halo's (its weapon group's place):
+how long a carrier stays at a capture point (0x24, seconds) and how near
+(0x28, against the squared distance) */
+static real shadowrun_capture_point_seconds(
+	struct scenario_netgame_flag const *flag)
+{
+	return *(real const *)((byte const *)flag + 0x24);
+}
+
+static real shadowrun_capture_point_radius(
+	struct scenario_netgame_flag const *flag)
+{
+	return *(real const *)((byte const *)flag + 0x28);
+}
+
+/* the artifact sent home (its 0x972C0): not taken, no capture going */
+static void shadowrun_artifact_reset(
+	long weapon_index)
+{
+	long artifact;
+
+	shadowrun_globals.artifact_taken = FALSE;
+	shadowrun_globals.artifact_warning = FALSE;
+	shadowrun_globals.artifact_warning_ticks = 0;
+	for (artifact = 0; artifact < MAXIMUM_SHADOWRUN_ARTIFACTS; artifact++)
+	{
+		if (shadowrun_globals.artifacts[artifact] == weapon_index && shadowrun_globals.artifact_homes[artifact])
+		{
+			struct weapon_datum *weapon = weapon_get(weapon_index);
+
+			game_engine_flag_reset(weapon_index, &shadowrun_globals.artifact_homes[artifact]->position);
+			SET_FLAG(weapon->weapon.flags, _shadowrun_artifact_taken_bit, FALSE);
+		}
+	}
+	shadowrun_globals.capturing = FALSE;
+	shadowrun_globals.capture_ticks = 0;
+}
+
+/* the first capture point a position is within the radius of, NONE for none
+(its 0x96490 and 0x96400; none between rounds) */
+static long shadowrun_capture_point_near(
+	real_point3d const *position,
+	real radius)
+{
+	long point;
+
+	if (shadowrun_globals.between_rounds)
+		return NONE;
+	for (point = 0; point < MAXIMUM_SHADOWRUN_ARTIFACTS; point++)
+	{
+		struct scenario_netgame_flag const *flag = shadowrun_globals.capture_points[point];
+
+		if (flag && distance_squared3d(&flag->position, position) < radius * radius)
+			return point;
+	}
+	return NONE;
+}
+
+/* the squared distance to the nearest artifact lying loose (its 0x96680) */
+static real shadowrun_nearest_loose_artifact(
+	real_point3d const *position)
+{
+	real nearest = 3.4028235e+38f;
+	long artifact;
+
+	for (artifact = 0; artifact < MAXIMUM_SHADOWRUN_ARTIFACTS; artifact++)
+	{
+		long weapon_index = shadowrun_globals.artifacts[artifact];
+		struct object_datum *object = weapon_index != NONE ? object_try_and_get(weapon_index) : NULL;
+
+		if (object && object->object.parent_object_index == NONE)
+			nearest = MIN(nearest, distance_squared3d(&object->object.position, position));
+	}
+	return nearest;
+}
+
+/* a defender touching its taken artifact when touches do not return it
+(its 0x96630): the failure sound, for a local player, each 4 s */
+static void shadowrun_artifact_failure_sound(
+	long player_index)
+{
+	if (game_time_get() > shadowrun_globals.next_failure_sound_time && player_index != NONE &&
+		player_get(player_index)->local_player_index != NONE)
+	{
+		game_engine_play_multiplayer_sound(_shadowrun_sound_flag_failure);
+		shadowrun_globals.next_failure_sound_time = game_time_get() + SHADOWRUN_ARTIFACT_FAILURE_SOUND_INTERVAL;
+	}
+}
+
+static void shadowrun_round_ended(long winning_team);
+
+/* the artifact brought in (its 0x96370): the team wins the round, the
+carrier and the team are paid */
+static void shadowrun_artifact_scored(
+	long player_index,
+	long team_index)
+{
+	if (shadowrun_globals.between_rounds)
+		return;
+	shadowrun_globals.team_rounds[team_index]++;
+	shadowrun_add_money(player_index, shadowrun_globals.settings.money_artifact_scored);
+	shadowrun_add_team_money(team_index, shadowrun_globals.settings.team_money_artifact_scored);
+	game_engine_play_multiplayer_sound(team_index != 0 ? _shadowrun_sound_blue_team_score : _shadowrun_sound_red_team_score);
+	game_show_score_you_ally_enemy(player_index, _shadowrun_message_you_scored, _shadowrun_message_good_guys_scored,
+		_shadowrun_message_enemy_scored, player_index);
+	shadowrun_mode_log("artifact: player %08lX brought it in for %s", (unsigned long)player_index,
+		team_index == 0 ? "red" : "blue");
+	shadowrun_round_ended(team_index);
+}
+
 /* a round over: the winners' money and the losers', and the pause before
-the next (its own engine's 0x95580) */
+the next (its own engine's 0x95580; its callers count the round won first) */
 static void shadowrun_round_ended(
 	long winning_team)
 {
 	struct data_iterator iterator;
 	struct player_datum *player;
 
-	shadowrun_globals.team_rounds[winning_team]++;
 	data_iterator_new(&iterator, player_data);
 	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
 	{
@@ -268,6 +466,7 @@ static void shadowrun_new_round(
 		if (round_player)
 		{
 			round_player->deaths = 0;
+			round_player->last_survivor = FALSE;
 			/* (its income, 0 unless its level block gave one: 0x97A82) */
 			round_player->money += round_player->income;
 		}
@@ -285,6 +484,32 @@ static void shadowrun_new_round(
 					player_get_starting_location((short)location_index));
 			}
 		}
+	}
+	/* the artifacts home, dropped by a carrier (its 0x97B80), the round's
+	goals cleared and the sides told (0x97BDF) */
+	{
+		long artifact;
+
+		for (artifact = 0; artifact < MAXIMUM_SHADOWRUN_ARTIFACTS; artifact++)
+		{
+			long weapon_index = shadowrun_globals.artifacts[artifact];
+			long carrier;
+
+			if (weapon_index == NONE || !object_try_and_get(weapon_index))
+				continue;
+			carrier = ctf_find_flag_carrier(weapon_index);
+			if (carrier != NONE)
+				unit_drop_current_weapon(player_get(carrier)->unit_index, TRUE);
+			shadowrun_artifact_reset(weapon_index);
+		}
+		game_show_score(NONE, _shadowrun_message_time_expired);
+		game_engine_clear_goal_position(0);
+		game_engine_clear_goal_position(1);
+		game_engine_play_multiplayer_sound(_shadowrun_sound_red_team_ctf);
+		game_engine_clear_goal_position(2);
+		game_engine_clear_goal_position(3);
+		game_show_score_team(1, _shadowrun_message_you_are_on_defense);
+		game_show_score_team(0, _shadowrun_message_you_are_on_attack);
 	}
 	shadowrun_globals.team_lives[0] = shadowrun_globals.team_lives[1] = 0;
 	shadowrun_globals.buy_menus_closed = FALSE;
@@ -334,6 +559,48 @@ static boolean shadowrun_engine_initialize_for_new_map(
 		error(_error_silent, "shadowrun started up without teams");
 	csmemset(&shadowrun_globals, 0, sizeof(shadowrun_globals));
 	shadowrun_read_settings();
+	/* the artifacts at red's CTF flags, to be brought to blue's (its 0x95A67
+	and 0x95770) */
+	{
+		struct scenario *scenario = global_scenario_get();
+		long flag_indices[MAXIMUM_SHADOWRUN_ARTIFACTS];
+		long count, index;
+
+		for (index = 0; index < MAXIMUM_SHADOWRUN_ARTIFACTS; index++)
+			shadowrun_globals.artifacts[index] = NONE;
+		count = find_netgame_flags(NULL, 0.0f, 0.0f, _netgame_flag_ctf_flag, 1, MAXIMUM_SHADOWRUN_ARTIFACTS, flag_indices);
+		for (index = 0; index < count; index++)
+		{
+			shadowrun_globals.capture_points[index] = TAG_BLOCK_GET_ELEMENT(&scenario->netgame_flags, flag_indices[index],
+				struct scenario_netgame_flag);
+			shadowrun_mode_log("artifact: capture point %ld (%.2f %.2f %.2f), %.2f s within %.2f", index,
+				shadowrun_globals.capture_points[index]->position.x, shadowrun_globals.capture_points[index]->position.y,
+				shadowrun_globals.capture_points[index]->position.z,
+				shadowrun_capture_point_seconds(shadowrun_globals.capture_points[index]),
+				shadowrun_capture_point_radius(shadowrun_globals.capture_points[index]));
+		}
+		count = find_netgame_flags(NULL, 0.0f, 0.0f, _netgame_flag_ctf_flag, 0, MAXIMUM_SHADOWRUN_ARTIFACTS, flag_indices);
+		for (index = 0; index < count; index++)
+		{
+			struct scenario_netgame_flag *home = TAG_BLOCK_GET_ELEMENT(&scenario->netgame_flags, flag_indices[index],
+				struct scenario_netgame_flag);
+			long weapon_index;
+
+			shadowrun_globals.artifact_homes[index] = home;
+			weapon_index = ctf_create_flag_object(home);
+			if (weapon_index == NONE)
+			{
+				error(_error_silent, "failed to create the flag");
+				continue;
+			}
+			weapon_get(weapon_index)->object.owner_team_index = SHADOWRUN_ARTIFACT_TEAM;
+			shadowrun_globals.artifacts[index] = weapon_index;
+			shadowrun_mode_log("artifact: %ld at (%.2f %.2f %.2f)", index, home->position.x, home->position.y,
+				home->position.z);
+		}
+		game_show_score_team(1, _shadowrun_message_you_are_on_defense);
+		game_show_score_team(0, _shadowrun_message_you_are_on_attack);
+	}
 	/* (the game starts with the first round's buy phase) */
 	shadowrun_globals.buy_phase = TRUE;
 	shadowrun_globals.phase_start_time = game_time_get();
@@ -361,6 +628,7 @@ static void shadowrun_engine_player_added(
 		csmemset(player, 0, sizeof(*player));
 		/* (its 0x9ED9F: the globals' starting money, income none) */
 		player->money = shadowrun_globals.settings.starting_money;
+		player->grab_round = NONE;
 	}
 }
 
@@ -374,6 +642,57 @@ static void shadowrun_engine_statistics_append(
 	long statistic)
 {
 	(void)statistic;
+}
+
+/* a test's switch (HALO_SHADOWRUN_TEST_ARTIFACT, logged): in a round, the
+first player is moved onto the first artifact, then, carrying it, onto the
+first capture point, so the pickup and the capture run as in play
+("carry": only onto the artifact) */
+static void shadowrun_test_artifact_run(
+	void)
+{
+	static boolean logged = FALSE;
+	struct data_iterator iterator;
+	struct player_datum *player;
+	struct unit_datum *unit;
+	real_point3d const *target = NULL;
+
+	if (!getenv("HALO_SHADOWRUN_TEST_ARTIFACT") || shadowrun_globals.buy_phase || shadowrun_globals.between_rounds ||
+		shadowrun_globals.artifacts[0] == NONE || !shadowrun_globals.capture_points[0])
+	{
+		return;
+	}
+	if (!logged)
+	{
+		shadowrun_mode_log("test: the first player is moved to the artifact and its capture point "
+			"(HALO_SHADOWRUN_TEST_ARTIFACT)");
+		logged = TRUE;
+	}
+	data_iterator_new(&iterator, player_data);
+	player = (struct player_datum *)data_iterator_next(&iterator);
+	if (!player || player->unit_index == NONE)
+		return;
+	unit = unit_get(player->unit_index);
+	if (unit_has_weapon(player->unit_index, shadowrun_globals.artifacts[0]))
+	{
+		/* ("carry": only taken, never brought in) */
+		if (!strcmp(getenv("HALO_SHADOWRUN_TEST_ARTIFACT"), "carry"))
+			return;
+		if (distance_squared3d(&unit->object.position, &shadowrun_globals.capture_points[0]->position) > 0.25f)
+			target = &shadowrun_globals.capture_points[0]->position;
+	}
+	else if (!TEST_FLAG(weapon_get(shadowrun_globals.artifacts[0])->weapon.flags, _shadowrun_artifact_taken_bit) &&
+		distance_squared3d(&unit->object.position, &shadowrun_globals.artifact_homes[0]->position) > 0.25f)
+	{
+		target = &shadowrun_globals.artifact_homes[0]->position;
+	}
+	if (target)
+	{
+		real_point3d position = *target;
+
+		position.z += 0.1f;
+		object_set_position(player->unit_index, &position, NULL, NULL);
+	}
 }
 
 static void shadowrun_engine_update(
@@ -394,6 +713,17 @@ static void shadowrun_engine_update(
 		shadowrun_globals.game_over = TRUE;
 		game_engine_end_game();
 		return;
+	}
+	/* red has the artifact: a sound each 600 ticks (its 0x97E34, in every
+	phase) */
+	if (shadowrun_globals.artifact_warning)
+	{
+		if (shadowrun_globals.artifact_warning_ticks > SHADOWRUN_ARTIFACT_WARNING_INTERVAL)
+		{
+			game_engine_play_multiplayer_sound(_shadowrun_sound_red_team_has_the_flag);
+			shadowrun_globals.artifact_warning_ticks = 0;
+		}
+		shadowrun_globals.artifact_warning_ticks++;
 	}
 	if (shadowrun_globals.buy_phase)
 	{
@@ -439,10 +769,14 @@ static void shadowrun_engine_update(
 				shadowrun_buy_menu_close(local_player_index);
 		}
 	}
-	/* blue holds out to the round's time */
-	if (settings->round_seconds > 0 &&
+	shadowrun_test_artifact_run();
+	/* blue holds out to the round's time, unless the artifact is out of its
+	home (sudden death: its HUD says so), and is paid for it (0x97D97) */
+	if (settings->round_seconds > 0 && !shadowrun_globals.artifact_taken &&
 		now > shadowrun_globals.round_start_time + settings->round_seconds * TICKS_PER_SECOND)
 	{
+		shadowrun_add_team_money(1, settings->team_money_held_out);
+		shadowrun_globals.team_rounds[1]++;
 		shadowrun_round_ended(1);
 		return;
 	}
@@ -454,10 +788,264 @@ static void shadowrun_engine_update(
 
 		shadowrun_teams_alive(alive);
 		if (!alive[0] && alive[1])
+		{
+			shadowrun_globals.team_rounds[1]++;
 			shadowrun_round_ended(1);
+		}
 		else if (!(alive[0] && alive[1]))
+		{
+			shadowrun_globals.team_rounds[0]++;
 			shadowrun_round_ended(0);
+		}
 	}
+}
+
+/* each player, each tick (its own engine's 0x97360): the last defender
+near a loose artifact is paid now and then; a carrier at a capture point
+starts its count, and brings it in at its end while still near enough */
+static void shadowrun_engine_player_update(
+	long player_index)
+{
+	struct player_datum *player = player_get(player_index);
+	struct shadowrun_player *round_player = shadowrun_player_get(player_index);
+	struct shadowrun_settings const *settings = &shadowrun_globals.settings;
+	struct unit_datum *unit;
+	long weapon_index;
+
+	if (game_engine_player_has_flag(player_index))
+		game_engine_player_depower_active_camo(player_index);
+	/* (the host decides it; a client has the round from it) */
+	if (network_game_distributed_client() || player->unit_index == NONE)
+		return;
+	unit = unit_get(player->unit_index);
+
+	/* (the last of blue alive, 0x973F9) */
+	if (player->team_index == 1 && round_player)
+	{
+		struct data_iterator iterator;
+		struct player_datum *other;
+		long defenders = 0;
+
+		data_iterator_new(&iterator, player_data);
+		while ((other = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			if (other->team_index == 1 && other->unit_index != NONE)
+				defenders++;
+		}
+		if (defenders == 1)
+		{
+			if (settings->last_survivor_radius * settings->last_survivor_radius <=
+				shadowrun_nearest_loose_artifact(&unit->object.position))
+			{
+				round_player->last_survivor = FALSE;
+			}
+			else
+			{
+				if (!round_player->last_survivor)
+					round_player->last_survivor_time = game_time_get();
+				round_player->last_survivor = TRUE;
+				if (round_player->last_survivor_time + settings->last_survivor_seconds * TICKS_PER_SECOND <
+					game_time_get())
+				{
+					shadowrun_add_money(player_index, settings->money_last_survivor);
+					round_player->last_survivor_time = game_time_get();
+				}
+			}
+		}
+	}
+
+	/* (the carrier, 0x97517) */
+	if (unit->unit.current_weapon_index == NONE)
+		return;
+	weapon_index = unit->unit.weapon_object_indices[unit->unit.current_weapon_index];
+	if (weapon_index == NONE || !game_engine_can_score() || !weapon_is_flag(weapon_index))
+		return;
+	if (!shadowrun_globals.capturing)
+	{
+		long point = shadowrun_capture_point_near(&unit->object.position, 1.0f);
+
+		if (point == NONE)
+			return;
+		shadowrun_globals.capturing = TRUE;
+		shadowrun_globals.capture_point = point;
+		/* (its 0x1A8D40: rounded as the FPU rounds) */
+		shadowrun_globals.capture_ticks = (long)lrintf(
+			shadowrun_capture_point_seconds(shadowrun_globals.capture_points[point]) * (real)TICKS_PER_SECOND - 0.5f);
+		shadowrun_mode_log("artifact: player %08lX at capture point %ld, %ld ticks", (unsigned long)player_index, point,
+			shadowrun_globals.capture_ticks);
+	}
+	{
+		struct scenario_netgame_flag const *point = shadowrun_globals.capture_points[shadowrun_globals.capture_point];
+		real radius = shadowrun_capture_point_radius(point);
+
+		/* (the radius is held against the squared distance, as its own) */
+		if ((radius == 0.0f || distance_squared3d(&point->position, &unit->object.position) < radius) &&
+			--shadowrun_globals.capture_ticks < 0)
+		{
+			shadowrun_artifact_scored(player_index, player->team_index);
+			unit_drop_current_weapon(player->unit_index, TRUE);
+			shadowrun_artifact_reset(weapon_index);
+		}
+	}
+}
+
+/* the artifact each tick (its own engine's 0x97650): home after the
+settings' time lying loose; its waypoints (CTF's) */
+static void shadowrun_engine_weapon_update(
+	long weapon_index,
+	struct weapon_datum *weapon)
+{
+	unsigned long return_ticks = (unsigned long)shadowrun_globals.settings.artifact_return_seconds * TICKS_PER_SECOND;
+	long carrier_player_index;
+	long team_index = weapon->object.owner_team_index;
+	long other_team_index = (team_index + 1) % 2;
+	real_point3d position;
+
+	if (!network_game_distributed_client() && return_ticks != 0 &&
+		(unsigned long)(game_time_get() - weapon->item.last_owned_time) > return_ticks &&
+		weapon_is_flag(weapon_index) && TEST_FLAG(weapon->object.flags, _object_connected_to_map_bit) &&
+		weapon->object.parent_object_index == NONE)
+	{
+		if (TEST_FLAG(weapon->weapon.flags, _shadowrun_artifact_taken_bit))
+		{
+			game_engine_play_multiplayer_sound(team_index != 0 ? _shadowrun_sound_blue_team_flag_returned :
+				_shadowrun_sound_red_team_flag_returned);
+			shadowrun_globals.artifact_warning = FALSE;
+			shadowrun_globals.artifact_warning_ticks = 0;
+			game_show_score_team(team_index, _shadowrun_message_yours_was_returned);
+			game_show_score_team(other_team_index, _shadowrun_message_enemys_was_returned);
+			shadowrun_mode_log("artifact: left lying, back home");
+		}
+		shadowrun_artifact_reset(weapon_index);
+	}
+
+	carrier_player_index = ctf_find_flag_carrier(weapon_index);
+	item_get_position_even_if_in_inventory(weapon_index, &position);
+	game_engine_set_goal_position((short)team_index, &position, 0.0f, "flag_blue", NONE, (short)other_team_index,
+		carrier_player_index);
+	if (carrier_player_index != NONE)
+	{
+		long artifact;
+
+		/* (the carrier's: its home, half a unit up y, as CTF's) */
+		for (artifact = 0; artifact < MAXIMUM_SHADOWRUN_ARTIFACTS; artifact++)
+		{
+			if (shadowrun_globals.artifacts[artifact] == weapon_index && shadowrun_globals.artifact_homes[artifact])
+				position = shadowrun_globals.artifact_homes[artifact]->position;
+		}
+		position.y += 0.5f;
+		game_engine_set_goal_position((short)(team_index + 2), &position, 0.0f, "default", carrier_player_index, NONE,
+			NONE);
+	}
+	else
+	{
+		game_engine_clear_goal_position((short)(team_index + 2));
+	}
+}
+
+/* a player touching the artifact (its own engine's 0x97820): blue's touch
+returns it (when the settings let it, 0xB0), red takes it */
+static boolean shadowrun_engine_picking_up(
+	long weapon_index,
+	long player_index)
+{
+	struct weapon_datum *weapon = weapon_get(weapon_index);
+	struct shadowrun_settings const *settings = &shadowrun_globals.settings;
+	struct player_datum *player;
+
+	if (player_index == NONE)
+		return TRUE;
+	player = player_get(player_index);
+	if (weapon->object.owner_team_index == player->team_index)
+	{
+		if (!settings->artifact_touch_return)
+		{
+			if (TEST_FLAG(weapon->weapon.flags, _shadowrun_artifact_taken_bit))
+				shadowrun_artifact_failure_sound(player_index);
+			return FALSE;
+		}
+		if (TEST_FLAG(weapon->weapon.flags, _shadowrun_artifact_taken_bit) && game_engine_can_score())
+		{
+			shadowrun_globals.artifact_warning = FALSE;
+			shadowrun_globals.artifact_warning_ticks = 0;
+			player->statistics.multiplayer_statistics.ctf_statistics.flag_returns++;
+			game_show_score_you_ally_enemy(player_index, _shadowrun_message_you_returned,
+				_shadowrun_message_good_guys_returned, _shadowrun_message_enemy_returned, player_index);
+			game_engine_play_multiplayer_sound(player->team_index != 0 ? _shadowrun_sound_blue_team_flag_returned :
+				_shadowrun_sound_red_team_flag_returned);
+			shadowrun_add_money(player_index, settings->money_artifact_returned);
+			shadowrun_add_team_money(player->team_index, settings->team_money_artifact_returned);
+			shadowrun_mode_log("artifact: returned by player %08lX", (unsigned long)player_index);
+		}
+		shadowrun_globals.artifact_taken = FALSE;
+		shadowrun_artifact_reset(weapon_index);
+		return FALSE;
+	}
+	if (!TEST_FLAG(weapon->weapon.flags, _shadowrun_artifact_taken_bit) && game_engine_can_score())
+	{
+		struct shadowrun_player *round_player = shadowrun_player_get(player_index);
+
+		player->statistics.multiplayer_statistics.ctf_statistics.flag_grabs++;
+		/* (paid for its first grab of a round) */
+		if (round_player && round_player->grab_round != shadowrun_globals.round)
+		{
+			shadowrun_add_money(player_index, settings->money_artifact_grabbed);
+			shadowrun_add_team_money(player->team_index, settings->team_money_artifact_grabbed);
+		}
+		shadowrun_globals.artifact_taken = TRUE;
+		if (round_player)
+			round_player->grab_round = shadowrun_globals.round;
+		game_engine_play_multiplayer_sound(player->team_index != 0 ? _shadowrun_sound_blue_team_has_the_flag :
+			_shadowrun_sound_red_team_has_the_flag);
+		if (!game_engine_get_variant()->game_engine_variant.ctf.assault)
+		{
+			shadowrun_globals.artifact_warning = TRUE;
+			shadowrun_globals.artifact_warning_ticks = 0;
+			game_show_score_you_ally_enemy(player_index, NONE, _shadowrun_message_good_guys_have_it,
+				_shadowrun_message_enemy_has_it, player_index);
+		}
+		shadowrun_mode_log("artifact: taken by player %08lX", (unsigned long)player_index);
+	}
+	SET_FLAG(weapon->weapon.flags, _shadowrun_artifact_taken_bit, TRUE);
+	return TRUE;
+}
+
+/* whether a unit may pick up a weapon (its own engine's 0x96960): not the
+artifact between rounds, and blue not its own at home */
+static boolean shadowrun_engine_allow_pick_up(
+	long unit_index,
+	long weapon_index)
+{
+	long player_index = player_index_from_unit_index(unit_index);
+	struct weapon_datum *weapon;
+
+	if (player_index == NONE || weapon_index == NONE)
+		return TRUE;
+	weapon = weapon_try_and_get(weapon_index);
+	if (!weapon || !weapon_is_flag(weapon_index))
+		return TRUE;
+	if (shadowrun_globals.between_rounds)
+		return FALSE;
+	return TEST_FLAG(weapon->weapon.flags, _shadowrun_artifact_taken_bit) ||
+		weapon->object.owner_team_index != player_get(player_index)->team_index;
+}
+
+static void shadowrun_engine_weapon_dropped(
+	long weapon_index)
+{
+	(void)weapon_index;
+}
+
+/* its messages (its own engine's 0x96BE0: CTF's, on its rounds won) */
+static boolean shadowrun_engine_format_message(
+	long player_index,
+	long message,
+	long message_data,
+	wchar_t *buffer,
+	long buffer_size)
+{
+	return ctf_format_message_with_scores(shadowrun_globals.team_rounds, player_index, message, message_data, buffer,
+		buffer_size);
 }
 
 static long shadowrun_get_score(
@@ -641,6 +1229,40 @@ boolean game_engine_shadowrun_menus_held(
 	return game_engine_shadowrun_running() && (shadowrun_globals.buy_phase || shadowrun_globals.between_rounds);
 }
 
+boolean game_engine_shadowrun_hud_state(
+	long player_index,
+	struct shadowrun_hud_state *state)
+{
+	struct shadowrun_player *round_player = game_engine_shadowrun_running() ? shadowrun_player_get(player_index) : NULL;
+	struct shadowrun_settings const *settings = &shadowrun_globals.settings;
+	long end;
+
+	if (!round_player)
+		return FALSE;
+	csmemset(state, 0, sizeof(*state));
+	if (shadowrun_globals.buy_phase)
+	{
+		state->phase = 1;
+		end = shadowrun_globals.phase_start_time + settings->buy_seconds * TICKS_PER_SECOND;
+	}
+	else if (shadowrun_globals.between_rounds)
+	{
+		state->phase = 2;
+		end = shadowrun_globals.phase_start_time + settings->between_rounds_seconds * TICKS_PER_SECOND;
+	}
+	else
+	{
+		end = shadowrun_globals.round_start_time + settings->round_seconds * TICKS_PER_SECOND;
+	}
+	state->ticks_left = end - game_time_get();
+	state->artifact_taken = shadowrun_globals.artifact_taken;
+	state->capturing = shadowrun_globals.capturing;
+	state->capture_ticks = shadowrun_globals.capture_ticks;
+	state->last_survivor = round_player->last_survivor;
+	state->lives = shadowrun_globals.team_lives[shadowrun_team(player_get(player_index)->team_index)] + 1;
+	return TRUE;
+}
+
 /* its own executable's default gametype (its first): ShadowRun, teams,
 friendly waypoints, no shields, double health, 60-tick respawns */
 struct game_variant *build_game_variant_shadowrun(
@@ -678,19 +1300,19 @@ struct game_engine shadowrun_engine =
 	shadowrun_engine_handle_message,
 	shadowrun_engine_nothing,
 	shadowrun_engine_nothing,
-	NULL,
-	NULL,
-	NULL,
-	NULL,
+	shadowrun_engine_player_update,
+	shadowrun_engine_weapon_update,
+	shadowrun_engine_picking_up,
+	shadowrun_engine_weapon_dropped,
 	shadowrun_engine_update,
 	shadowrun_get_score,
 	shadowrun_format_player_score,
 	shadowrun_format_score_name,
 	shadowrun_format_team_name,
-	NULL,
+	shadowrun_engine_allow_pick_up,
 	shadowrun_engine_player_damaged_player,
 	shadowrun_engine_player_killed_player,
-	NULL,
+	shadowrun_engine_format_message,
 	shadowrun_engine_starting_location_rating,
 	shadowrun_engine_prespawn_player_update,
 	NULL,
