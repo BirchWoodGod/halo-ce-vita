@@ -11376,11 +11376,40 @@ H2_ALIGN static boolean driver_order_goal(long actor_index, struct actor_datum *
 		struct object_datum const *driver = actor->meta.unit_index != NONE ? object_try_and_get(actor->meta.unit_index) : NULL;
 		struct object_datum const *vehicle = driver ? object_try_and_get(driver->object.parent_object_index) : NULL;
 
+		/* (h2-r5, R4-C11: the order's allowed places as a whole, and the one nearest the first player - where retail's 03b
+		Ghosts stop, 30 units past ours, is to be found among them or not) */
+		long allowed = 0, near_player = NONE;
+		real near_best = 1e30f, x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
+		struct player_datum const *player = data_next_index(player_data, NONE) != NONE ? player_get(data_next_index(player_data, NONE)) : NULL;
+		struct object_datum const *player_unit = player && player->unit_index != NONE ? object_try_and_get(player->unit_index) : NULL;
+
+		for (f = 0; f < encounter->firing_positions.count; f++)
+		{
+			struct firing_position_definition const *fp = TAG_BLOCK_GET_ELEMENT(&encounter->firing_positions, f, struct firing_position_definition);
+
+			if (!TEST_FLAG(squad_of->firing_position_groups[0], fp->group_index) || !h2_ai_firing_position_allowed(actor_index, fp))
+				continue;
+			allowed++;
+			x0 = MIN(x0, fp->position.x), x1 = MAX(x1, fp->position.x), y0 = MIN(y0, fp->position.y), y1 = MAX(y1, fp->position.y);
+			if (player_unit)
+			{
+				real d = distance3d(&fp->position, &player_unit->object.position);
+
+				if (d < near_best)
+					near_best = d, near_player = f;
+			}
+		}
 		rt.drive_goal_logged[absolute] = TRUE;
 		platform_log("h2 ai: driver census: %s (actor %lx) drives %s from %.1f %.1f %.1f to its order's place %.1f %.1f %.1f "
-			"(%.0f units; combat status %d, order %s%s)", rs ? rs->name : "?", (unsigned long)actor_index,
+			"(%.0f units; combat status %d, order %s%s); %ld places allowed, x %.1f..%.1f y %.1f..%.1f; nearest the player (%.1f %.1f %.1f): %.1f %.1f %.1f",
+			rs ? rs->name : "?", (unsigned long)actor_index,
 			vehicle ? tag_get_name(vehicle->definition_index) : "?", origin->x, origin->y, origin->z, goal->x, goal->y, goal->z, sqrtf(best),
-			(int)status, rs && rs->order_scripted ? "given by a script" : "its placement's", r3 ? ", round 3's rule" : "");
+			(int)status, rs && rs->order_scripted ? "given by a script" : "its placement's", r3 ? ", round 3's rule" : "",
+			allowed, x0, x1, y0, y1, player_unit ? player_unit->object.position.x : 0.0f, player_unit ? player_unit->object.position.y : 0.0f,
+			player_unit ? player_unit->object.position.z : 0.0f,
+			near_player != NONE ? TAG_BLOCK_GET_ELEMENT(&encounter->firing_positions, near_player, struct firing_position_definition)->position.x : 0.0f,
+			near_player != NONE ? TAG_BLOCK_GET_ELEMENT(&encounter->firing_positions, near_player, struct firing_position_definition)->position.y : 0.0f,
+			near_player != NONE ? TAG_BLOCK_GET_ELEMENT(&encounter->firing_positions, near_player, struct firing_position_definition)->position.z : 0.0f);
 	}
 	return TRUE;
 }
