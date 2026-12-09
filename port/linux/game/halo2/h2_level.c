@@ -27756,6 +27756,57 @@ H2_ALIGN static boolean level_make(
 
 				platform_log("h2 level: bsp %ld instance definition %ld (h2\\instances\\%d): %ld collision vertices, box %.2f..%.2f %.2f..%.2f %.2f..%.2f",
 					bsp_k, i, (int)n, vertex_count, low[0], high[0], low[1], high[1], low[2], high[2]);
+				/* (its collision surfaces: their flags and materials, a material's shader) */
+				{
+					long surface_count = 0, k2;
+					unsigned long surfaces = 0;
+					short seen[4] = { -2, -2, -2, -2 };
+					unsigned flags_or = 0;
+
+					if (h2_cache_block(build->cache, definition + 0x70 + 8 * 5, 8, &surface_count, &surfaces))
+					{
+						for (k2 = 0; k2 < surface_count; k2++)
+						{
+							unsigned char const *q = h2_cache_at(build->cache, surfaces + 8 * (unsigned long)k2, 8);
+							short m;
+							int z;
+
+							if (!q)
+								continue;
+							flags_or |= q[4];
+							m = (short)read16(q + 6);
+							for (z = 0; z < 4 && seen[z] != -2 && seen[z] != m; z++)
+								;
+							if (z < 4 && seen[z] == -2)
+							{
+								long count = 0, shader_tag = NONE;
+								unsigned long elements = 0;
+
+								seen[z] = m;
+								if (m >= 0 && h2_cache_block(build->cache, build->sbsp + H2_SBSP_COLLISION_MATERIALS, H2_COLLISION_MATERIAL_SIZE,
+									&count, &elements) && m < count)
+								{
+									shader_tag = h2_cache_reference(build->cache, elements + H2_COLLISION_MATERIAL_SIZE * (unsigned long)m + 0x0C);
+									if (shader_tag == NONE)
+										shader_tag = h2_cache_reference(build->cache, elements + H2_COLLISION_MATERIAL_SIZE * (unsigned long)m);
+								}
+								{
+									long same = 0, k3;
+
+									for (k3 = 0; k3 < surface_count; k3++)
+									{
+										unsigned char const *q3 = h2_cache_at(build->cache, surfaces + 8 * (unsigned long)k3, 8);
+
+										same += q3 && (short)read16(q3 + 6) == m;
+									}
+									platform_log("h2 level:   %ld surfaces of material %d: shader %s, type %d", same, (int)m,
+										shader_tag != NONE ? h2_cache_tag_name(build->cache, shader_tag) : "none", (int)sbsp_collision_material_type(build, m));
+								}
+							}
+						}
+						platform_log("h2 level:   %ld surfaces, their flags together %02x", surface_count, flags_or);
+					}
+				}
 				for (j = 0; j < build->instance_count; j++)
 				{
 					float const *m = build->instances[j].matrix;

@@ -216,6 +216,8 @@ static struct
 	long census_time;
 	long vehicles_time;      /* (h2-play3: HALO_H2_PLAY_VEHICLES, the last vehicles line) */
 	int drive_point;         /* (h2-play3: HALO_H2_PLAY_DRIVE_TO's next waypoint) */
+	short dead_groups[16];   /* (h2-play3: device groups whose controls the game offers no action on) */
+	int dead_group_count;
 	boolean seated;
 	long seated_vehicle;
 	long last_exit;
@@ -1285,6 +1287,12 @@ static long control_for_group(short group, real_point3d const *here, real within
 	{
 		real d = distance_squared3d(&control->object.position, here);
 
+		int k;
+
+		for (k = 0; k < hp.dead_group_count && hp.dead_groups[k] != group; k++)
+			;
+		if (k < hp.dead_group_count)
+			return NONE;
 		if (((struct device_datum *)control)->device.position_group_index == group && d < best_d && !given_up(GOAL_DEVICE, iterator.index) &&
 			device_get_power(iterator.index) > 0.0f && device_can_change_position(iterator.index))
 			best_d = d, best = iterator.index;
@@ -2383,6 +2391,31 @@ void h2_play_update(void)
 		hp.life_started = TRUE;
 		hp.life_start = now;
 		h2_run_log("play", "life: he has control at tick %ld at %.1f %.1f %.1f", now, here.x, here.y, here.z);
+		/* (h2-play3) the instanced-geometry objects of this BSP whose sphere's middle is outside the BSP (01b's stairwell's
+		was, and no collision test found it): counted, the first few named */
+		{
+			struct object_iterator iterator;
+			struct object_datum *instance;
+			long count = 0, outside = 0;
+
+			object_iterator_new(&iterator, _object_mask_scenery, 0);
+			while ((instance = object_iterator_next(&iterator)) != NULL)
+			{
+				if (strncmp(tag_get_name(instance->definition_index), "h2\\instances\\", 13))
+					continue;
+				count++;
+				if (scenario_leaf_index_from_point(&instance->object.bounding_sphere_center) == NONE)
+				{
+					if (outside++ < 6)
+						h2_run_log("play", "instances: %s at %.1f %.1f %.1f: its sphere's middle %.1f %.1f %.1f is outside the BSP",
+							tag_get_name(instance->definition_index), instance->object.position.x, instance->object.position.y,
+							instance->object.position.z, instance->object.bounding_sphere_center.x, instance->object.bounding_sphere_center.y,
+							instance->object.bounding_sphere_center.z);
+				}
+			}
+			h2_run_log("play", "instances: %ld instanced-geometry objects in BSP %d, %ld with the sphere's middle outside the BSP", count,
+				(int)global_structure_bsp_index_get(), outside);
+		}
 	}
 	/* (P-T1/P-T4, a test: HALO_H2_PLAY_PROBE="x y z r; ..." and HALO_H2_PLAY_PROBE_VOLUMES="name name": 2 s after he has
 	control, for each point the floor under it (50 units down: structure, or an object) and the objects within r (tag,
@@ -2963,7 +2996,25 @@ void h2_play_update(void)
 							player->action_object_index == hp.goal_index ? "this device" : player->action_object_index == NONE ? "nothing" : "another object");
 					}
 				}
-				if (now - hp.at_goal_since > 600)
+				/* (h2-play3: a control the game offers no action on after 3 s of pressing - 06a's bullshit_switch on the piston's
+				absorber ring, "action 0 on nothing"; retail's X there did nothing either (xemu) - its whole group given up: the
+				scripts' other way, the absorber's shield shot down, is then the goal. HALO_H2_PLAY_DEAD_CONTROLS_OLD=1: each
+				control tried 20 s, as before) */
+				if (hp.goal_kind == GOAL_DEVICE && hp.goal_index != NONE && now - hp.at_goal_since > 90 && !getenv("HALO_H2_PLAY_DEAD_CONTROLS_OLD") &&
+					(FLAG(object_get(hp.goal_index)->object.type) & _object_mask_control) &&
+					player_get(local_player_get_player_index(0))->action_object_index != hp.goal_index)
+				{
+					short group = ((struct device_datum *)object_get(hp.goal_index))->device.position_group_index;
+
+					if (group != NONE && hp.dead_group_count < 16)
+					{
+						hp.dead_groups[hp.dead_group_count++] = group;
+						h2_run_log("play", "device: the game offers no action at %s (group %d) after 3 s: the group's controls given up",
+							tag_get_name(object_get(hp.goal_index)->definition_index), (int)group);
+					}
+					give_up("the game offers no action there");
+				}
+				else if (now - hp.at_goal_since > 600)
 					give_up(hp.goal_kind == GOAL_DEVICE ? "pressed X there 20 s, the script still waits" : "pressed X at its seat 20 s, not in");
 			}
 			else if (hp.goal_kind == GOAL_TARGET)
