@@ -1073,6 +1073,22 @@ H2_ALIGN static void h3a_allies_awake_update(void)
 			encounter->force_active = TRUE;
 		}
 	}
+	/* (an ally the structure BSP switch took out of its encounter - this engine's encounterless actors, as the
+	parts' switches leave them - is woken by its own flag: encounters.c's encounterless activation) */
+	{
+		struct data_iterator iterator;
+		struct actor_datum *actor;
+
+		data_iterator_new(&iterator, actor_data);
+		while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			if (actor->meta.encounterless && !actor->meta.force_active && !actor->meta.swarm &&
+				!game_team_is_enemy(actor->meta.team_index, player_object->object.owner_team_index))
+			{
+				actor->meta.force_active = TRUE;
+			}
+		}
+	}
 }
 
 /* (each tick) the player's vehicle standing: the allies near it take its seats */
