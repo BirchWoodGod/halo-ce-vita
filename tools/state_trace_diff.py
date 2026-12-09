@@ -58,6 +58,9 @@ TOLERANCES = {
 }
 
 
+REVERT_PASS = 1000000
+
+
 class TraceError(Exception):
     pass
 
@@ -67,6 +70,11 @@ def read_trace(path):
     meta = {}
     columns = None
     rows = {}
+    # (a game that reverts - a cinematic skip, a checkpoint revert - plays its ticks again: a row whose tick is below
+    # the one before starts a new pass, and its key's tick is pass * REVERT_PASS + tick, so the passes are compared
+    # each with its own and none is overwritten)
+    passes = 0
+    last_tick = None
     with open(path, encoding="utf-8", errors="replace") as file:
         for number, line in enumerate(file, 1):
             line = line.rstrip("\r\n")
@@ -91,13 +99,18 @@ def read_trace(path):
                 raise TraceError(f"{path}:{number}: {len(cells)} cells, the header has {len(columns)}")
             row = dict(zip(columns, cells))
             try:
-                key = (int(row["tick"]), int(row[second] or 0))
+                tick = int(row["tick"])
+                if last_tick is not None and tick < last_tick:
+                    passes += 1
+                last_tick = tick
+                key = (passes * REVERT_PASS + tick, int(row[second] or 0))
             except ValueError:
                 raise TraceError(f"{path}:{number}: tick/player not integers") from None
             rows[key] = row
     if columns is None:
         raise TraceError(f"{path}: no header row")
     meta["_key"] = "player" if "player" in columns else "object"
+    meta["_reverts"] = passes
     return meta, columns, rows
 
 
@@ -204,13 +217,18 @@ def compare(meta_a, cols_a, rows_a, meta_b, cols_b, rows_b, offset=0, fields=Non
             "fields": shared, "first": first, "summary": summary}
 
 
+def tick_text(tick):
+    """a key's tick: 'T', or 'T (pass N)' for one played again after the game's Nth revert"""
+    return f"{tick % REVERT_PASS} (pass {tick // REVERT_PASS})" if tick >= REVERT_PASS else f"{tick}"
+
+
 def report(result, name_a, name_b, out=sys.stdout):
     print(f"compared {result['matched']} rows ({name_a} vs {name_b}, B ticks {result['offset']:+d}, "
           f"{'exact' if result['exact'] else 'with tolerances'}); only in A: {result['only_a']}, "
           f"only in B: {result['only_b']}", file=out)
     first = result["first"]
     if first:
-        print(f"FIRST DIFFERENCE: tick {first['tick']} {result.get('key', 'player')} {first['player']} field {first['field']}: "
+        print(f"FIRST DIFFERENCE: tick {tick_text(first['tick'])} {result.get('key', 'player')} {first['player']} field {first['field']}: "
               f"A={first['a']} B={first['b']}", file=out)
         if first["others"]:
             print(f"  also differing on that row: {', '.join(first['others'])}", file=out)
@@ -265,6 +283,8 @@ def main(argv=None):
                      fields=set(args.fields.split(",")) if args.fields else None,
                      ignore=set(filter(None, args.ignore.split(","))), tolerances=parse_tolerances(args.tol),
                      exact=True if args.exact else None, player_map=player_map)
+    if meta_a.get("_reverts") or meta_b.get("_reverts"):
+        print(f"reverts (ticks played again): A {meta_a.get('_reverts', 0)}, B {meta_b.get('_reverts', 0)}")
     report(result, args.a, args.b)
     if args.json:
         with open(args.json, "w", encoding="utf-8") as file:
