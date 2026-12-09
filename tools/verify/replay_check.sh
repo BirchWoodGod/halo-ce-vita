@@ -116,7 +116,8 @@ one() {
     scenario_env $scen || return 1
     # (as many ticks as the baseline: a 5400-tick baseline checked with 1800 compared a third of it and passed,
     # "only in A: 3600" - review 1209 section 4)
-    local bt=$(grep -v '^#' $b/trace.csv | tail -1 | cut -d, -f1)
+    # (the ticks the recording ran: one per change of the tick column, so a revert's repeated ticks count too)
+    local bt=$(grep -v '^#' $b/trace.csv | tail -n +2 | cut -d, -f1 | awk 'NR == 1 || $1 != p { n++ } { p = $1 } END { print n + 0 }')
     echo "  baseline: $(grep -m1 '^commit\|^[0-9a-f]\{40\}' $b/build.txt | cut -c1-80), $bt ticks" >> $SUM
     bin_info $GAME | sed 's/^/  checked with /' >> $SUM
     mkdir -p $base
