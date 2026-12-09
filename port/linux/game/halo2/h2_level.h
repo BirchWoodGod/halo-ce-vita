@@ -105,7 +105,11 @@ enum
 	h2_level_network_compat) in place of the builders' versions, which go with
 	the builder. Bump it when what the make gives a game that plays changes
 	(what two machines in one game must share) */
-	H2_MAKE_VERSION = 1,
+	/* (2, h2-r5: builder 320 (round 4) gives an instance definition placed
+	both upside down and not a second scenery - more tags, every Halo 2
+	level, multiplayer too: a round-4 build and one before it made the same
+	level differently while naming it compatible) */
+	H2_MAKE_VERSION = 2,
 	H2_LEVEL_HEADER_LIBRARY_IDENTITY = 0x738,
 	H2_LEVEL_HEADER_PART_TABLE = 0x740,
 	H2_LEVEL_PART_TABLE_SIGNATURE = 0x74703268,   /* 'h2pt' */
@@ -119,8 +123,12 @@ enum h2_level_part
 	_h2_level_part_menu,           /* .h2menu/.h2art: H2_MENU_FILE_VERSION */
 	_h2_level_part_hud,            /* .h2hud: H2_HUD_FILE_VERSION (made with the world) */
 	_h2_level_part_library,        /* the shared library (feat/h2-globals-direct): its version */
+	_h2_level_part_build_switches, /* (h2-r5) the build-time test switches it was made with (h2_level_build_switches), when any */
 	NUMBER_OF_H2_LEVEL_PARTS
 };
+
+/* (h2-r5) the build-time test switches set, as bits (h2_level.c) */
+unsigned long h2_level_build_switches(void);
 
 /* a made level's header: what `part` was made at (its table's), 0 if not said */
 unsigned long h2_level_header_part_version(

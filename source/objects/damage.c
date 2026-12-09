@@ -2167,7 +2167,7 @@ void area_of_effect_cause_damage(
 				object_indices[object_number],
 				FALSE);
 		}
-	} HALO2(if (h2_damage_rules_fast()) { struct h2_area_shake const *area = (struct h2_area_shake const *)definition->area_of_effect_unused; if (area->magic == H2_AREA_SHAKE_MAGIC && area->shake_radius > definition->cutoff_radius) { long player_index; for (player_index = data_next_index(player_data, NONE); player_index != NONE; player_index = data_next_index(player_data, player_index)) { struct player_datum *player = player_get(player_index); struct unit_datum *unit = player->unit_index != NONE ? unit_try_and_get(player->unit_index) : NULL; struct object_datum *root; real distance, inner, outer, shake_scale; struct damage_data shake_damage; if (!unit) continue; root = object_get(object_get_ultimate_parent(player->unit_index)); distance = distance3d(&root->object.bounding_sphere_center, &damage->origin); inner = definition->cutoff_radius + root->object.bounding_sphere_radius; outer = area->shake_radius + root->object.bounding_sphere_radius; if (distance <= inner || distance > outer) continue; shake_scale = 1.0f - PIN(distance / area->shake_radius, 0.0f, 1.0f); if (shake_scale <= 0.0f) continue; shake_damage = *damage; shake_damage.scale = shake_scale; vector_from_points3d(&damage->origin, &root->object.bounding_sphere_center, &shake_damage.direction); if (normalize3d(&shake_damage.direction) <= 0.0f) shake_damage.direction = damage->direction; network_damage_player_effect(player_index, &shake_damage, -1.0f); if (!network_damage_replaying_kill()) player_effect_start(player_index, &shake_damage, &shake_damage.direction, shake_scale, -1.0f); if (HALO_ENV_ONCE("HALO_H2_SHAKE_LOG")) { void platform_log(char const *format, ...); platform_log("h2 damage: %s shakes player %ld at %.2f (%.2f of its shake radius %.2f, damage radius %.2f)", tag_get_name(damage->definition_index), player_index & 0xFFFF, shake_scale, distance, area->shake_radius, definition->cutoff_radius); } } } })
+	} HALO2(if (h2_damage_rules_fast()) { void h2_crates_area_of_effect(struct damage_data const *); h2_crates_area_of_effect(damage); } if (h2_damage_rules_fast()) { struct h2_area_shake const *area = (struct h2_area_shake const *)definition->area_of_effect_unused; if (area->magic == H2_AREA_SHAKE_MAGIC && area->shake_radius > definition->cutoff_radius) { long player_index; for (player_index = data_next_index(player_data, NONE); player_index != NONE; player_index = data_next_index(player_data, player_index)) { struct player_datum *player = player_get(player_index); struct unit_datum *unit = player->unit_index != NONE ? unit_try_and_get(player->unit_index) : NULL; struct object_datum *root; real distance, inner, outer, shake_scale; struct damage_data shake_damage; if (!unit) continue; root = object_get(object_get_ultimate_parent(player->unit_index)); distance = distance3d(&root->object.bounding_sphere_center, &damage->origin); inner = definition->cutoff_radius + root->object.bounding_sphere_radius; outer = area->shake_radius + root->object.bounding_sphere_radius; if (distance <= inner || distance > outer) continue; shake_scale = 1.0f - PIN(distance / area->shake_radius, 0.0f, 1.0f); if (shake_scale <= 0.0f) continue; shake_damage = *damage; shake_damage.scale = shake_scale; vector_from_points3d(&damage->origin, &root->object.bounding_sphere_center, &shake_damage.direction); if (normalize3d(&shake_damage.direction) <= 0.0f) shake_damage.direction = damage->direction; network_damage_player_effect(player_index, &shake_damage, -1.0f); if (!network_damage_replaying_kill()) player_effect_start(player_index, &shake_damage, &shake_damage.direction, shake_scale, -1.0f); if (HALO_ENV_ONCE("HALO_H2_SHAKE_LOG")) { void platform_log(char const *format, ...); platform_log("h2 damage: %s shakes player %ld at %.2f (%.2f of its shake radius %.2f, damage radius %.2f)", tag_get_name(damage->definition_index), player_index & 0xFFFF, shake_scale, distance, area->shake_radius, definition->cutoff_radius); } } } })
 
 	breakable_surface_damage_area_of_effect(damage);
 	area_of_effect_nesting--;
@@ -2679,7 +2679,7 @@ static void area_of_effect_cause_damage_to_object(
 			}
 
 			collision_test_vector(
-				_damage_area_of_effect_collision_flags,
+				_damage_area_of_effect_collision_flags HALO2(| (h2_damage_rules_fast() ? __extension__ ({ unsigned long h2_damage_aoe_flags(void); h2_damage_aoe_flags(); }) : 0)),
 				epicenter,
 				&collision_vector,
 				object_get_ultimate_parent(object_index),
@@ -2687,7 +2687,7 @@ static void area_of_effect_cause_damage_to_object(
 			offset_point = spread_collision.point;
 			ultimate_parent_index = object_get_ultimate_parent(object_index);
 			if (!collision_test_vector(
-				_damage_area_of_effect_collision_flags,
+				_damage_area_of_effect_collision_flags HALO2(| (h2_damage_rules_fast() ? __extension__ ({ unsigned long h2_damage_aoe_flags(void); h2_damage_aoe_flags(); }) : 0)),
 				&offset_point,
 				vector_from_points3d(
 					&offset_point,
@@ -2707,7 +2707,7 @@ static void area_of_effect_cause_damage_to_object(
 		ultimate_parent_index = object_get_ultimate_parent(object_index);
 		epicenter = &damage->epicenter;
 		collision_blocked = collision_test_vector(
-			_damage_area_of_effect_collision_flags HALO2(| (h2_damage_rules_fast() && __extension__ ({ boolean h2_damage_aoe_direct(void); h2_damage_aoe_direct(); }) ? FLAG(_collision_test_objects_bit) : 0)),
+			_damage_area_of_effect_collision_flags HALO2(| (h2_damage_rules_fast() ? __extension__ ({ unsigned long h2_damage_aoe_flags(void); h2_damage_aoe_flags(); }) : 0)),
 			epicenter,
 			vector_from_points3d(
 				epicenter,
@@ -2717,7 +2717,7 @@ static void area_of_effect_cause_damage_to_object(
 			&direct_collision);
 	}
 
-	if (collision_blocked)
+	HALO2(if (h2_damage_rules_fast()) { void h2_damage_aoe_note(struct damage_data const *, long, boolean); h2_damage_aoe_note(damage, object_index, collision_blocked); }) if (collision_blocked)
 		can_damage = FALSE;
 
 	match_assert(

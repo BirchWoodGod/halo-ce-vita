@@ -358,6 +358,20 @@ static short h2_phantoms_kind_read(struct h2_cache *cache, long tag)
 		type->marker_forward = *global_up3d;
 		type->marker_found = type->marker[0] && render.address &&
 			h2_phantoms_marker(cache, render.address, type->marker, &type->marker_position, &type->marker_forward);
+		/* (h2-r5, R4-C10: every phantom type with a negative value, as the
+		level loads - round 4 made a negative direction acceleration push
+		the other way (h2_phantoms_accelerate); a negative axis
+		acceleration is still ignored by h2_phantoms_pull) */
+		if (type->center_acceleration < 0.0f || type->axis_acceleration < 0.0f || type->direction_acceleration < 0.0f ||
+			type->center_maximum < 0.0f || type->axis_maximum < 0.0f || type->direction_maximum < 0.0f)
+		{
+			platform_log("h2 phantoms: %s type %ld (marker '%s'%s) has a negative value: centre %.2f/%.2f axis %.2f/%.2f "
+				"direction %.2f/%.2f%s", kind->name, k, type->marker, type->marker_found ? "" : ", not found",
+				type->center_acceleration, type->center_maximum, type->axis_acceleration, type->axis_maximum,
+				type->direction_acceleration, type->direction_maximum,
+				type->direction_acceleration < 0.0f && !HALO_ENV_ONCE("HALO_H2_PHANTOM_NEGATIVE_OLD") ?
+					": its direction pushes the other way (h2-r4)" : type->axis_acceleration < 0.0f ? ": its axis value is ignored" : "");
+		}
 		kind->type_count++;
 	}
 	/* (the shapes whose material has a phantom type: pills) */

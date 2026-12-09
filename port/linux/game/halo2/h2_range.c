@@ -32,6 +32,8 @@ The measurements are the same ones the real engine's scripts produce (tools/h2ra
 #include "game/player_control.h"
 #include "hs/hs.h"
 #include "objects/damage.h"
+#include "game/game_globals.h"
+#include "objects/damage_effect_definitions.h"
 #include "objects/damage_resistances.h"
 #include "objects/object_definitions.h"
 #include "objects/objects.h"
@@ -467,6 +469,13 @@ static long tag_find_named(long group, char const *needle)
 	struct tag_iterator tags;
 	long tag_index, found = NONE;
 
+	/* (h2-r5: a whole name first - "h2\vehicles\warthog" is also the start of the gauss hog's) */
+	tag_iterator_new(&tags, group);
+	while ((tag_index = tag_iterator_next(&tags)) != NONE)
+	{
+		if (!strcmp(tag_get_name(tag_index), needle))
+			return tag_index;
+	}
 	tag_iterator_new(&tags, group);
 	while ((tag_index = tag_iterator_next(&tags)) != NONE)
 	{
@@ -2209,6 +2218,73 @@ static boolean line_start(char const *line)
 	}
 	if (!strcmp(word, "wait"))
 		return TRUE;
+	/* (h2-r5, R4-C2/C4) "put NAME X Y Z": a layout thing moved to that point (its connection to the map made again, so an
+	area of effect finds it there); "blast EFFECT X Y Z": the damage effect (a tag name or part of one, 'jpt!') goes off
+	at that point as an explosion would (no owner), the targets' vitality before and after logged ("range: blast") */
+	if (!strcmp(word, "put"))
+	{
+		char name[32];
+		real_point3d at;
+		struct range_thing *thing;
+
+		if (sscanf(line, "%*s %31s %f %f %f", name, &at.x, &at.y, &at.z) == 4 && (thing = thing_find(name)) != NULL &&
+			thing->object_index != NONE && object_try_and_get(thing->object_index))
+		{
+			object_set_position(thing->object_index, &at, NULL, NULL);
+			object_get(thing->object_index)->object.translational_velocity.i = 0.0f;
+			object_get(thing->object_index)->object.translational_velocity.j = 0.0f;
+			object_get(thing->object_index)->object.translational_velocity.k = 0.0f;
+			platform_log("range: put %s at %.3f %.3f %.3f (cluster %d)", name, at.x, at.y, at.z,
+				(int)object_get(thing->object_index)->object.location.cluster_index);
+		}
+		return FALSE;
+	}
+	if (!strcmp(word, "blast"))
+	{
+		char what[160] = "";
+		real_point3d at;
+		long effect;
+		int i;
+
+		char *plus;
+
+		if (sscanf(line, "%*s %159s %f %f %f", what, &at.x, &at.y, &at.z) == 4)
+			for (plus = what; (plus = strchr(plus, '+')) != NULL; )
+				*plus = ' ';   /* ("+" a space in a tag name: "weapons\frag+grenade\explosion") */
+		if (what[0] && (effect = tag_find_named('jpt!', what)) != NONE)
+		{
+			struct damage_data damage;
+			real before[RANGE_MAXIMUM_THINGS][2];
+
+			for (i = 0; i < R.thing_count; i++)
+			{
+				struct object_datum *o = R.things[i].object_index != NONE ? object_try_and_get(R.things[i].object_index) : NULL;
+
+				before[i][0] = o ? o->object.shield_vitality : -1.0f, before[i][1] = o ? o->object.body_vitality : -1.0f;
+			}
+			damage_data_new(&damage, effect);
+			damage.origin = at;
+			damage.epicenter = at;
+			scenario_location_from_point(&damage.location, &at);
+			area_of_effect_cause_damage(&damage, NONE);
+			for (i = 0; i < R.thing_count; i++)
+			{
+				struct object_datum *o = R.things[i].object_index != NONE ? object_try_and_get(R.things[i].object_index) : NULL;
+
+				if (!o)
+					continue;
+				platform_log("range: blast %s (radius %.2f..%.2f) at %.3f %.3f %.3f: %s (middle %.3f %.3f %.3f, %.2f off) shield %.3f -> %.3f body %.3f -> %.3f%s",
+					tag_get_name(effect), damage_effect_definition_get(effect)->falloff_radius, damage_effect_definition_get(effect)->cutoff_radius,
+					at.x, at.y, at.z, R.things[i].name, o->object.bounding_sphere_center.x,
+					o->object.bounding_sphere_center.y, o->object.bounding_sphere_center.z, distance3d(&at, &o->object.bounding_sphere_center),
+					before[i][0], o->object.shield_vitality, before[i][1], o->object.body_vitality,
+					o->object.shield_vitality < before[i][0] || o->object.body_vitality < before[i][1] ? " HURT" : " spared");
+			}
+		}
+		else
+			platform_log("range: blast: no damage effect \"%s\" or no point", what);
+		return FALSE;
+	}
 	if (!strcmp(word, "vitality"))
 	{
 		/* "vitality NAME SHIELD BODY": a layout thing's shield and body set (fractions of its maximums) */

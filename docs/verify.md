@@ -94,11 +94,23 @@ Determinism needs: the bots' path searches in the tick (`HALO_MPBOT_THREAD=0`; o
 any tick), and a campaign recording without the bot input's A press (it skips the opening cinematic, read from the pad,
 not from the recorded actions: the scripts record campaign levels with `look:7`).
 
-Scenarios: `h3-guardian`, `h3-guardian-solo`, `h3-sierra`; `h2-lockout` (Lockout slayer, the scripted bot), `h2-01a-cage`
-(01a, the player put beside the unpowered zapper cage, no input), `h2-03a` (03a, its intro cinematic skipped by a test
-command at the same tick in the recording and every replay, then the scripted landing among live Marines; `look:7`).
-`h2-01b` is retired: its player falls out of the world at tick 564 and no actor lives, so it checks nothing.
+Scenarios, and what each can and cannot catch (a scenario only catches a change in what it runs):
 
-A baseline's `build.txt` names the binary that recorded it - path, md5 and commit (`BIN_COMMIT=`, else the
-`README.txt` line `NAME md5 commit ...` next to the binary, else the worktree's HEAD marked as such) - and every
-summary names the binary checked. A baseline recorded again is first copied to `baselines/SCENARIO.old-<time>/`.
+| Scenario | What runs | Catches | Cannot catch |
+|---|---|---|---|
+| `h3-guardian` (`-solo`) | Guardian slayer, the scripted bot (+3 bots) | H3 multiplayer movement, weapons, damage between players, bots' AI | campaign AI, vehicles |
+| `h3-sierra` | Sierra 117 start, `look:7` | H3 campaign load, scripts, the opening's actors | fights (no shot fired by the player) |
+| `h2-lockout` | Lockout slayer, the scripted bot (`bot:7`) | H2 multiplayer movement, weapons, shots and damage on a player, respawns, the level's objects | AI, vehicles, explosions beside cover |
+| `h2-01a-cage` | 01a, the player put beside the unpowered zapper cage at tick 300, no input | phantoms (a powered-off device's must not pull), 01a's training scripts | weapons, damage, AI fights |
+| `h2-03a` | 03a, intro skipped at L60, the play harness (`@h2run play`) walks the Chief from L90 into e1's first fight (Grunts/Jackals from ~tick 860), no pad input | H2 campaign AI (enemies and Marines), the player's shots, damage both ways, the harness's route choice, scripts, BSP switches | vehicles, explosions beside cover (only if a grenade lands near one), multiplayer |
+| `h2-03a-still` | round 4's `h2-03a`: intro skipped, the player stands (`look:7`) | loads, object counts, scripts, the revert path | any AI, weapon or damage rule (no shot, no damage; the actors' digest is constant after row 63) |
+| `h2-01b-blast` | 01b, intro skipped at L60, the harness from L90 walks round 4's stand route to 76.80 -32.60 behind the loose trashcan; the bulkhead's two `damage_new` frag blasts (~tick 1178); the can thrown; wave 1 placed; 1700 ticks (the route test ends the game after its stay) | area damage against cover (the trashcan on the line keeps him unhurt - retail's outcome; under `HALO_H2_AOE_SPREAD_OLD=1` or `HALO_H2_AOE_NO_OBJECTS=1` he dies and the trace differs from the blast's tick), crates thrown, wave 1's placement and first moves | multiplayer explosions, partial structure cover, vehicles |
+
+`h2-01b` is retired: its player falls out of the world at tick 564 and no actor lives, so it checks nothing. A scenario run
+by the play harness reads no pad: the recording holds no input and every replay runs the same harness, so it checks the
+harness's choices with the game's.
+
+A baseline's `build.txt` names the binary that recorded it - path, md5 and commit (`BIN_COMMIT_H2=` / `BIN_COMMIT_H3=`,
+else the `README.txt` line next to the binary that carries its md5 - "unknown" when no line does -, else the worktree's
+HEAD marked as such) - and every summary names the binary checked. The binary is hashed before each run and after it: a
+binary rebuilt during a run fails the run. A baseline recorded again is first copied to `baselines/SCENARIO.old-<time>/`.

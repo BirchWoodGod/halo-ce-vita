@@ -95,6 +95,8 @@ at its middle, at its origin, down or up - meets a front face of its own
 collision - the side its surfaces face, where a player is. Round 3 took the first in the open,
 which for a piece set in a wall between two spaces can be the far side.
 None such: it stays outside the map (said with HALO_H2_INSTANCE_LOG).
+(h2-r5) After the six, its sphere's middle and its origin, as the census
+tries them (HALO_H2_INSTANCE_LOCATION_SIX=1: the six alone, as round 4).
 HALO_H2_INSTANCE_LOCATION_ANY_SIDE=1: round 3's first point in the open;
 HALO_H2_INSTANCE_LOCATION_OLD=1: none */
 #include "physics/collision_models.h"
@@ -111,10 +113,11 @@ void h2_instance_location_fallback(
 	real_vector3d left;
 	real_vector3d const *axes[3];
 	int a, sign;
-	static int old = -1, any_side = -1, log = -1;
+	static int old = -1, any_side = -1, log = -1, six = -1;
 
 	if (old < 0)
 	{
+		six = getenv("HALO_H2_INSTANCE_LOCATION_SIX") && atoi(getenv("HALO_H2_INSTANCE_LOCATION_SIX")) ? 1 : 0;
 		old = getenv("HALO_H2_INSTANCE_LOCATION_OLD") && atoi(getenv("HALO_H2_INSTANCE_LOCATION_OLD")) ? 1 : 0;
 		any_side = getenv("HALO_H2_INSTANCE_LOCATION_ANY_SIDE") && atoi(getenv("HALO_H2_INSTANCE_LOCATION_ANY_SIDE")) ? 1 : 0;
 		log = getenv("HALO_H2_INSTANCE_LOG") ? 1 : 0;
@@ -126,7 +129,11 @@ void h2_instance_location_fallback(
 	have_model = collision_model_instance_new(&model, object_index);
 	cross_product3d(&object->object.up, &object->object.forward, &left);
 	axes[0] = &object->object.forward, axes[1] = &left, axes[2] = &object->object.up;
-	for (a = 0; a < 3; a++)
+	/* (h2-r5, R4-C8: and then, as the census does, its sphere's middle and its
+	origin themselves - a = 3, 4. Round 4's six points alone left pieces
+	outside the map that a census ray from the middle or the origin finds
+	on their facing side: 06a found 540 against round 3's 590) */
+	for (a = 0; a < 5; a++)
 	{
 		for (sign = -1; sign <= 1; sign += 2)
 		{
@@ -134,9 +141,18 @@ void h2_instance_location_fallback(
 			real reach = 0.5f * object->object.bounding_sphere_radius * (real)sign;
 			struct location at;
 
-			point.x = object->object.bounding_sphere_center.x + axes[a]->i * reach;
-			point.y = object->object.bounding_sphere_center.y + axes[a]->j * reach;
-			point.z = object->object.bounding_sphere_center.z + axes[a]->k * reach;
+			if (a >= 3 && (sign > 0 || any_side || six))
+				continue;
+			if (a == 3)
+				point = object->object.bounding_sphere_center;
+			else if (a == 4)
+				point = object->object.position;
+			else
+			{
+				point.x = object->object.bounding_sphere_center.x + axes[a]->i * reach;
+				point.y = object->object.bounding_sphere_center.y + axes[a]->j * reach;
+				point.z = object->object.bounding_sphere_center.z + axes[a]->k * reach;
+			}
 			scenario_location_from_point(&at, &point);
 			if (at.cluster_index == NONE)
 				continue;
@@ -168,7 +184,7 @@ void h2_instance_location_fallback(
 			if (log)
 				platform_log("h2 instances: %s at %.1f %.1f %.1f connected from %.1f %.1f %.1f (its %s, %s)", tag_get_name(object->definition_index),
 					object->object.position.x, object->object.position.y, object->object.position.z, point.x, point.y, point.z,
-					a == 0 ? "forward" : a == 1 ? "left" : "up", sign < 0 ? "back" : "ahead");
+					a == 0 ? "forward" : a == 1 ? "left" : a == 2 ? "up" : a == 3 ? "sphere's middle" : "origin", a >= 3 ? "itself" : sign < 0 ? "back" : "ahead");
 			return;
 		}
 	}
