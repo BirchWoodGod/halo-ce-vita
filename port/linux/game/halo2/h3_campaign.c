@@ -1024,6 +1024,7 @@ static void scripts_dump(struct h3_cache *cache, unsigned long scenario)
 static void point_resolve(real_point3d const *point, short *cluster_index, long *surface_index);
 static void run_event(char const *kind, char const *format, ...);
 static boolean devices_bound(long name);
+static boolean begin_sets(unsigned long datum);
 static boolean devices_position(long name, float *value);
 static void devices_flag(long name, long which, float value, char const *who);
 static void vehicle_reserve_seat(unsigned long vehicle_datum, unsigned long seat_datum, struct h3s_script const *thread);
@@ -2215,6 +2216,37 @@ static boolean object_there(long name)
 	return h3s.object_state[name] == H3S_OBJECT_CREATED;
 }
 
+/* (h3-camp3) whether a begin holds a (set ..) or an (if C (set ..)) among its statements */
+static boolean begin_sets(unsigned long datum)
+{
+	unsigned char const *e = expression_at(datum);
+	unsigned long argument;
+
+	if (!e || !expression_is_group(e) || group_function(e, &argument) != _h3s_begin)
+		return FALSE;
+	for (; argument != 0xFFFFFFFFUL && expression_at(argument); argument = expression_next(expression_at(argument)))
+	{
+		unsigned char const *c = expression_at(argument);
+		unsigned long inner;
+		short f;
+
+		if (!expression_is_group(c))
+			continue;
+		f = group_function(c, &inner);
+		if (f == _h3s_set)
+			return TRUE;
+		if (f == _h3s_if && expression_at(inner))
+		{
+			unsigned char const *then_expression = expression_at(expression_next(expression_at(inner)));
+			unsigned long x;
+
+			if (then_expression && expression_is_group(then_expression) && group_function(then_expression, &x) == _h3s_set)
+				return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 /* (h3-camp3) a (set GLOBAL VALUE) - or (if CONDITION (set ..)) - inside a waited expression done */
 static void evaluate_set(unsigned long datum, int depth)
 {
@@ -3083,7 +3115,11 @@ static void flatten(unsigned long datum, int depth)
 			break;
 		if (!expression_at(timeout) || (getenv("HALO_H3_WAIT_TIMEOUTS") && !atoi(getenv("HALO_H3_WAIT_TIMEOUTS"))))
 			timeout = 0xFFFFFFFFUL;
-		while (expression_is_group(condition) && group_function(condition, &inner) == _h3s_begin)
+		/* (h3-camp3: a begin that sets a global - 040's truth_flicker counts its flickers in g_truth_count until it sets
+		g_truth - is the condition whole: evaluate does its sets at each test; flattened, they ran once and the wait never
+		passed. HALO_H3_WAIT_SETS=0: flattened, as before) */
+		while (expression_is_group(condition) && group_function(condition, &inner) == _h3s_begin &&
+			!(begin_sets(argument) && !(getenv("HALO_H3_WAIT_SETS") && !atoi(getenv("HALO_H3_WAIT_SETS")))))
 		{
 			unsigned long last = 0xFFFFFFFFUL;
 
@@ -7500,6 +7536,10 @@ static void ground_drive_update(void)
 					path_state_destination(&state, &to, to_surface, 1000.0f);
 					path_state_find(&state);
 					node = path_node_from_hash_table(&state, to_surface);
+					/* (a search that reached within 15 units of the volume's ground: its closest node, then on - 040's intro
+					Warthog is driven so; one that stopped farther: refused) */
+					if (node == NONE && state.closest_node_index != NONE && state.closest_distance < 15.0f)
+						node = state.closest_node_index;
 					if (node == NONE && strict)
 					{
 						long r;
@@ -7510,8 +7550,8 @@ static void ground_drive_update(void)
 						{
 							h3gds.no_way++;
 							snprintf(h3gds.refused[h3gds.no_way % 4], sizeof(h3gds.refused[0]), "%s", t->name);
-							run_event("drive", "%s waits for the %s in %s: not driven - the path search found no way there (STAND-IN gives up)",
-								t->name, vehicle_short_name(v->palette), h3s.volumes[volume].name);
+							run_event("drive", "%s waits for the %s in %s: not driven - the path search found no way there (its nearest %.0f units off; STAND-IN gives up)",
+								t->name, vehicle_short_name(v->palette), h3s.volumes[volume].name, (double)state.closest_distance);
 						}
 						continue;
 					}
