@@ -228,6 +228,11 @@ its host's notices there, its chat (_distributed_message_notice, as OpenCE's
 servers send their server messages): printable ASCII, cut to the notice's
 159 characters */
 void distributed_send_notice_to_machine(long machine_index, char const *text);
+/* (the host) a player's multi-kill as everyone's chat shows it, as the
+announcer names it (game_engine.c): two kills a Double Kill, three a Triple
+Kill, four or more a Killtacular; nothing on a client, or with the host's
+announcer setting off (chat.h's chat_host_announcer) */
+void distributed_announce_multiple_kills(long player_index, short multiple_kills);
 /* the player at an absolute index, or NULL */
 struct player_datum *distributed_player(short player_index);
 /* a player's absolute index for a message, NO_PLAYER for none; and back */
