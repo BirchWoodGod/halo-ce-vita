@@ -33,6 +33,9 @@ Xenia:
   @equip gp hurt POINTS    POINTS of plain damage on the player (no effect, no direction)
   @equip gp heal           shields and body full
   @equip gp line           one line now
+  @equip gp script FILE    FILE's "TICKS COMMAND" lines, each that many ticks on
+  @equip gp armed FILE     the same, once the player holds a weapon in a game
+  @equip gp hold B N       the pad's buttons B ("@aim pad"'s) held N game ticks
 */
 
 #include "cseries.h"
@@ -115,6 +118,11 @@ void h3_gameplay_player_rules_apply(
 
 void h3_gameplay_map_loaded(void)
 {
+	/* (gameplay round 2: the grenades' damage table multipliers on the
+	Spartan, h3_weapons.c) */
+	void h3_weapons_grenade_damage_apply(void);
+
+	h3_weapons_grenade_damage_apply();
 	if (getenv("HALO_H3_GRAVITY") && !atoi(getenv("HALO_H3_GRAVITY")))
 		return;
 	global_gravity = 4.1712594f / (real)(TICKS_PER_SECOND * TICKS_PER_SECOND);
@@ -215,6 +223,136 @@ static void gr_update(void)
 	}
 }
 
+/* ---------- a reload's rounds in and its end (gameplay round 2) */
+
+#include "models/model_animation_definitions.h"
+#include "game/cheats.h"
+#include "mcc_campaign.h"
+
+boolean halo3_mode_active(void);
+
+/* (weapons.c's own TU-local block element: the graph's first-person set) */
+struct animation_graph_first_person_weapon_animations
+{
+	long unused1[4];
+	struct tag_block animations;
+};
+struct animation_graph_weapon_animations
+{
+	long unused1[4];
+	struct tag_block animations;
+};
+
+/* the ticks this engine's weapon spends between a reload's end and its next
+round: its own (third-person) graph's primary chamber animation, played as
+the magazine is chambered (the magnum's 4; none on the AR) */
+static short rl_chamber_ticks(struct weapon_definition *definition)
+{
+	struct animation_graph *graph;
+	struct animation_graph_weapon_animations *set;
+	short index;
+
+	if (definition->object.animation_graph.index == NONE)
+		return 0;
+	graph = animation_graph_definition_get(definition->object.animation_graph.index);
+	if (graph->weapon_animations.count < 1)
+		return 0;
+	set = TAG_BLOCK_GET_ELEMENT(&graph->weapon_animations, 0, struct animation_graph_weapon_animations);
+	if (!set || set->animations.count <= 5)
+		return 0;
+	index = animation_graph_animation_index_get(&set->animations)[5].animation_index;
+	if (index == NONE || index >= graph->animations.count)
+		return 0;
+	return TAG_BLOCK_GET_ELEMENT(&graph->animations, index, struct animation)->frame_count;
+}
+
+/* a weapon's Halo 3 reload frames: its first-person reload animation's (the
+"reload while empty" one weapons.c times every reload by) length, key frame
+(the rounds go in) and second key frame (h3_weapons.c keeps the reload's type
+4 event there: the frame the weapon may fire again); FALSE if it has none, is
+a shotgun (a round a reload) or the rule is off (HALO_H3_RELOAD_KEY=0) */
+static boolean rl_frames(long weapon_index, short *frames, short *key, short *fire, short *end)
+{
+	struct weapon_datum *weapon = weapon_get(weapon_index);
+	struct weapon_definition *definition = weapon_definition_get(weapon->definition_index);
+	struct animation_graph *graph;
+	struct animation_graph_first_person_weapon_animations *set;
+	struct animation *animation;
+	short index;
+
+	if (!halo3_mode_active() || (getenv("HALO_H3_RELOAD_KEY") && !atoi(getenv("HALO_H3_RELOAD_KEY"))))
+		return FALSE;
+	if (definition->weapon.weapon_type == _weapon_type_shotgun ||
+		definition->weapon.interface_definition.first_person_animations.index == NONE)
+		return FALSE;
+	graph = animation_graph_definition_get(definition->weapon.interface_definition.first_person_animations.index);
+	if (graph->first_person_weapon_animations.count < 1)
+		return FALSE;
+	set = TAG_BLOCK_GET_ELEMENT(&graph->first_person_weapon_animations, 0, struct animation_graph_first_person_weapon_animations);
+	if (!set || set->animations.count <= _first_person_weapon_animation_reload_while_empty)
+		return FALSE;
+	index = animation_graph_animation_index_get(&set->animations)[_first_person_weapon_animation_reload_while_empty].animation_index;
+	if (index == NONE || index >= graph->animations.count)
+		return FALSE;
+	animation = TAG_BLOCK_GET_ELEMENT(&graph->animations, index, struct animation);
+	*frames = animation->frame_count;
+	*key = animation->private_key_frame_index;
+	*fire = animation->private_second_key_frame_index;
+	*end = (short)(*fire - rl_chamber_ticks(definition));
+	return *key > 0 && *end > *key && *fire < *frames;
+}
+
+/* Halo 3 (Xenia, the disc's own magazine timers read each tick: AR, BR,
+magnum, carbine; work/h3-game2/results.md) puts the rounds in at the reload
+animation's key frame (AR 34 of 58) and lets the weapon fire again at its
+type 4 event (AR 52), the animation's rest cut short by the shot; this
+engine put the rounds in and let it fire at the animation's end. The reload
+(the magazine's reloading state) now ends so that the next round leaves on
+the type 4 frame's tick, as the disc's did (ticks after the reload began:
+needler 34, SMG 40, spiker 45, magnum 47, carbine 63 - each its type 4 frame
+-; AR and BR 51, a tick before theirs, 52): this engine's reload end takes
+the tick it ends on to chamber, and the weapon's own chamber animation's
+ticks (the magnum 4), before it fires again. */
+short h3_gameplay_reload_ticks(long weapon_index, short magazine_index, short ticks)
+{
+	short frames, key, fire, end;
+
+	(void)magazine_index;
+	if (!rl_frames(weapon_index, &frames, &key, &fire, &end) || ticks != frames)
+		return ticks;
+	return end;
+}
+
+/* each tick of a reload so shortened (weapons.c, the magazine reloading,
+before its end is tested): on the tick its key frame is reached, the rounds
+go in as weapons.c's reload end puts them (its end then moves none more).
+The reload began the tick its timer was set and counted down that tick, so
+tick n of it has the timer at original - 1 - n; the rounds go in at
+n = key - 1, as Xenia's (AR: 33 ticks in, the timer at 24 of 57) */
+void h3_gameplay_reload_update(long weapon_index, short magazine_index)
+{
+	struct weapon_datum *weapon = weapon_get(weapon_index);
+	struct weapon_definition *definition = weapon_definition_get(weapon->definition_index);
+	struct weapon_magazine *magazine = magazine_index >= 0 && magazine_index < 2 && magazine_index < definition->weapon.magazines.count ?
+		&weapon->weapon.magazines[magazine_index] : NULL;
+	struct weapon_magazine_definition *m;
+	short frames, key, fire, end, rounds_to_load, rounds_loaded;
+
+	if (!magazine || !rl_frames(weapon_index, &frames, &key, &fire, &end) || magazine->original_time != end ||
+		magazine->state_timer != magazine->original_time - key)
+		return;
+	m = TAG_BLOCK_GET_ELEMENT(&definition->weapon.magazines, magazine_index, struct weapon_magazine_definition);
+	/* (a magazine that wastes its rounds - flag 0 - left to the end: none of
+	Halo 3's made weapons has it) */
+	if (!m || TEST_FLAG(m->flags, 0))
+		return;
+	rounds_to_load = m->rounds_reloaded > magazine->rounds_total ? magazine->rounds_total : m->rounds_reloaded;
+	rounds_loaded = (short)MIN(magazine->rounds_loaded + rounds_to_load, m->rounds_loaded_maximum);
+	if (!(cheat.infinite_ammo || mcc_campaign_unlimited_ammo()) && TEST_FLAG(weapon->item.flags, 1))
+		magazine->rounds_total = (short)(magazine->rounds_total - rounds_loaded + magazine->rounds_loaded);
+	magazine->rounds_loaded = rounds_loaded;
+}
+
 /* ---------- a multiplayer spawn's grenades */
 
 boolean h3_gameplay_starting_grenades(long *fragmentation, long *plasma)
@@ -242,7 +380,37 @@ static struct
 	long last_tick;
 	real last_shield, last_body;
 	long last_unit;
-} gp = { 0, -1, -1.0f, -1.0f, NONE };
+	char armed[256];            /* ("armed FILE": a script run once the player holds a weapon in a game) */
+	long hold_buttons, hold_ticks; /* ("hold BUTTONS TICKS": the pad's buttons held that many game ticks) */
+} gp = { 0, -1, -1.0f, -1.0f, NONE, "", 0, 0 };
+
+void test_input_hold_pad(float lx, float ly, float rx, float ry, int trigger, int reads);
+
+static void gp_script(char const *path)
+{
+	/* (its lines "TICKS COMMAND" each run that many ticks from now, through
+	main.c's test commands) */
+	void h2_range_inject(char const *command, long delay);
+#undef fopen
+	FILE *file = fopen(path, "r");
+	char line[160];
+	long delay, count = 0;
+	int used;
+
+	if (!file)
+		platform_log("gp: script %s: not there", path);
+	while (file && fgets(line, sizeof(line), file))
+	{
+		line[strcspn(line, "\r\n")] = 0;
+		if (line[0] == '#' || sscanf(line, "%ld %n", &delay, &used) < 1 || !line[used])
+			continue;
+		h2_range_inject(line + used, delay);
+		count++;
+	}
+	if (file)
+		fclose(file);
+	platform_log("gp: script %s: %ld commands", path, count);
+}
 
 static struct unit_datum *gp_unit(long *unit_index)
 {
@@ -302,6 +470,21 @@ static void gp_line(long unit_index, struct unit_datum *unit, char const *why)
 		unit->object.type == _object_type_biped ? (int)biped->biped.opensauce_grenade_counts[0] : 0,
 		unit->object.type == _object_type_biped ? (int)biped->biped.opensauce_grenade_counts[1] : 0,
 		(int)unit->unit.current_grenade_index);
+	/* (round 2: the vehicle he sits in - its position and speed) */
+	if (unit->object.parent_object_index != NONE)
+	{
+		struct object_datum *vehicle = object_try_and_get(unit->object.parent_object_index);
+
+		if (vehicle)
+		{
+			char const *name = tag_get_name(vehicle->definition_index), *slash = name ? strrchr(name, '\\') : NULL;
+			real_vector3d const *v = &vehicle->object.translational_velocity;
+
+			platform_log("gp %ld veh %s: pos %.3f %.3f %.3f speed %.3f xy %.3f", (long)game_time_get(), slash ? slash + 1 : name,
+				vehicle->object.position.x, vehicle->object.position.y, vehicle->object.position.z,
+				sqrtf(v->i * v->i + v->j * v->j + v->k * v->k) * TICKS_PER_SECOND, sqrtf(v->i * v->i + v->j * v->j) * TICKS_PER_SECOND);
+		}
+	}
 	(void)unit_index;
 }
 
@@ -359,6 +542,21 @@ static void gp_update(void)
 	struct unit_datum *unit;
 	boolean changed;
 
+	/* (a hold kept up a game tick at a time: the pad's own hold counts its
+	reads, several a tick and fewer when the frame rate falls) */
+	if (gp.hold_ticks > 0)
+	{
+		gp.hold_ticks--;
+		test_input_hold_pad(0.0f, 0.0f, 0.0f, 0.0f, (int)gp.hold_buttons, gp.hold_ticks > 0 ? 1000 : 0);
+		if (!gp.hold_ticks)
+			platform_log("gp %ld: hold %ld ends", tick, gp.hold_buttons);
+	}
+	if (gp.armed[0] && (unit = gp_unit(&unit_index)) != NULL && unit->unit.current_weapon_index >= 0 && tick > 30)
+	{
+		platform_log("gp %ld: armed script starts", tick);
+		gp_script(gp.armed);
+		gp.armed[0] = 0;
+	}
 	if (!gp.every)
 		return;
 	unit = gp_unit(&unit_index);
@@ -406,29 +604,18 @@ static boolean gp_test_command(char const *command)
 		platform_log("gp: trace every %ld ticks", n);
 	}
 	else if (!strncmp(command, "script ", 7))
+		gp_script(command + 7);
+	else if (sscanf(command, "hold %ld %ld", &gp.hold_buttons, &n) == 2)
 	{
-		/* ("script FILE": its lines "TICKS COMMAND" each run that many ticks
-		from now, through main.c's test commands) */
-		void h2_range_inject(char const *command, long delay);
-#undef fopen
-		FILE *file = fopen(command + 7, "r");
-		char line[160];
-		long delay, count = 0;
-		int used;
-
-		if (!file)
-			platform_log("gp: script %s: not there", command + 7);
-		while (file && fgets(line, sizeof(line), file))
-		{
-			line[strcspn(line, "\r\n")] = 0;
-			if (line[0] == '#' || sscanf(line, "%ld %n", &delay, &used) < 1 || !line[used])
-				continue;
-			h2_range_inject(line + used, delay);
-			count++;
-		}
-		if (file)
-			fclose(file);
-		platform_log("gp: script %s: %ld commands", command + 7, count);
+		/* (buttons as "@aim pad"'s: 1 RT, 2 LT, 8 A, 16 B, 64 Y, 128 X, 256 white/LB, 512 black/RB) */
+		gp.hold_ticks = n;
+		test_input_hold_pad(0.0f, 0.0f, 0.0f, 0.0f, (int)gp.hold_buttons, n > 0 ? 1000 : 0);
+		platform_log("gp: hold %ld for %ld ticks", gp.hold_buttons, n);
+	}
+	else if (!strncmp(command, "armed ", 6))
+	{
+		snprintf(gp.armed, sizeof(gp.armed), "%s", command + 6);
+		platform_log("gp: armed %s (run once the player holds a weapon)", gp.armed);
 	}
 	else if (!unit)
 		platform_log("gp: %s: no player unit", command);
@@ -506,6 +693,80 @@ static boolean gp_test_command(char const *command)
 				unit->object.shield_vitality, unit->object.body_vitality);
 		}
 	}
+	else if (!strncmp(command, "weapon ", 7))
+	{
+		/* ("weapon NAME": the weapon whose tag name holds NAME made at the
+		player and given him in place of the one in hand, as a pickup) */
+		boolean unit_drop_current_weapon(long unit_index, boolean force);
+		struct tag_iterator tags;
+		long tag_index, found = NONE;
+
+		tag_iterator_new(&tags, 'weap');
+		while ((tag_index = tag_iterator_next(&tags)) != NONE && found == NONE)
+		{
+			char const *name = tag_get_name(tag_index), *slash = name ? strrchr(name, '\\') : NULL;
+
+			if (slash && !strcmp(slash + 1, command + 7))
+				found = tag_index;
+		}
+		if (found == NONE)
+			platform_log("gp: weapon %s: none", command + 7);
+		else
+		{
+			struct object_placement_data data;
+			long weapon_index;
+
+			object_placement_data_new(&data, found, NONE);
+			data.position = unit->object.position;
+			weapon_index = object_new(&data);
+			if (weapon_index != NONE)
+			{
+				unit_drop_current_weapon(unit_index, TRUE);
+				platform_log("gp: weapon %s: %s", tag_get_name(found),
+					unit_add_weapon_to_inventory(unit_index, weapon_index, TRUE) ? "given" : "not taken");
+			}
+		}
+	}
+	else if (!strncmp(command, "vehicle ", 8))
+	{
+		/* ("vehicle NAME": the vehicle whose tag name ends in NAME made 3 world
+		units in front of the player and he put in its driver's seat - the
+		first seat unit_find_nearby_seat gives him) */
+		struct tag_iterator tags;
+		long tag_index, found = NONE;
+
+		tag_iterator_new(&tags, 'vehi');
+		while ((tag_index = tag_iterator_next(&tags)) != NONE && found == NONE)
+		{
+			char const *name = tag_get_name(tag_index), *slash = name ? strrchr(name, '\\') : NULL;
+
+			if (slash && !strcmp(slash + 1, command + 8))
+				found = tag_index;
+		}
+		if (found == NONE)
+			platform_log("gp: vehicle %s: none", command + 8);
+		else
+		{
+			struct object_placement_data data;
+			long vehicle_index;
+			short seat = NONE;
+
+			object_placement_data_new(&data, found, NONE);
+			data.position = unit->object.position;
+			data.position.x += unit->unit.aiming_vector.i * 3.0f;
+			data.position.y += unit->unit.aiming_vector.j * 3.0f;
+			data.position.z += 0.5f;
+			data.forward.i = unit->unit.aiming_vector.i;
+			data.forward.j = unit->unit.aiming_vector.j;
+			data.forward.k = 0.0f;
+			vehicle_index = object_new(&data);
+			if (vehicle_index != NONE && unit_find_nearby_seat(unit_index, vehicle_index, &seat) != NONE && seat != NONE)
+				platform_log("gp: vehicle %s: seat %d: %s", tag_get_name(found), (int)seat,
+					unit_enter_seat(unit_index, vehicle_index, seat) ? "in" : "not in");
+			else
+				platform_log("gp: vehicle %s: made %lx, no seat (%d)", tag_get_name(found), (unsigned long)vehicle_index, (int)seat);
+		}
+	}
 	else if (!strcmp(command, "heal"))
 	{
 		unit->object.shield_vitality = 1.0f;
@@ -534,6 +795,21 @@ static boolean gp_test_command(char const *command)
 
 void h3_gameplay_update(void)
 {
+	/* (gameplay round 2: the grenades' damage table multipliers on the
+	Spartan, h3_weapons.c - once a level, on its first tick, the level made
+	and its globals loaded by then) */
+	{
+		extern unsigned long halo_map_generation;
+		extern struct game_globals *global_game_globals;
+		void h3_weapons_grenade_damage_apply(void);
+		static unsigned long applied = ~0UL;
+
+		if (applied != halo_map_generation && global_game_globals)
+		{
+			applied = halo_map_generation;
+			h3_weapons_grenade_damage_apply();
+		}
+	}
 	gr_update();
 	gp_update();
 }
