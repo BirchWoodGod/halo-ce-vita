@@ -71,6 +71,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "h3_object_light.h"
 #include "h3_equipment.h"
 #include "h3_gameplay.h"
+#include "math/real_math.h"
 #include "h3_water.h"
 #include "h3_fx_tags.h"
 #include "h3_animation.h"
@@ -24109,6 +24110,17 @@ H3_ALIGN static short netgame_key(struct netgame *ng, struct h3_sandbox const *s
 	return (short)ng->key_count++;
 }
 
+/* (vehicles round 2) the multiplayer vehicles placed tilted - place, then
+forward and up as placed -, for h3_gameplay.c's parked hold */
+static float h3_level_tilted[32][9];
+static long h3_level_tilted_count;
+
+long h3_level_tilted_placements(float const (**placements)[9])
+{
+	*placements = (float const (*)[9])h3_level_tilted;
+	return h3_level_tilted_count;
+}
+
 /* every placement given its collection: the sandbox's Halo 3 weapon or
 vehicle where one is made (h3_sandbox.c), else the kit's STAND-IN (logged),
 else left out (logged) */
@@ -24318,6 +24330,7 @@ H3_ALIGN static void netgame_write(struct region *tags, struct netgame const *ng
 			region_reference(tags, palette + 48 * ng->vehicle_slot[i], 'vehi', netgame_key_id(tags, ng, i, instances, sandbox_first));
 	}
 	vehicles = region_block(tags, scenario_root + 0x240, ng->vehicle_count, 120);
+	h3_level_tilted_count = 0;
 	for (i = 0; i < ng->vehicle_count && !tags->b.failed; i++)
 	{
 		unsigned char *o = region_at(tags, vehicles + 120 * i);
@@ -24331,13 +24344,50 @@ H3_ALIGN static void netgame_write(struct region *tags, struct netgame const *ng
 		Valhalla's Banshees nose up on their folded wings, the placement's
 		tilt; HALO_H3_PLACEMENT_TILT=0: level, as before) */
 		if (!(getenv("HALO_H3_PLACEMENT_TILT") && !atoi(getenv("HALO_H3_PLACEMENT_TILT"))) &&
-			fabsf(ng->vehicles[i].pitch) < 1.6f && fabsf(ng->vehicles[i].roll) < 1.6f)
+			fabsf(ng->vehicles[i].pitch) < 1.6f && fabsf(ng->vehicles[i].roll) < 1.6f &&
+			(fabsf(ng->vehicles[i].pitch) > 0.001f || fabsf(ng->vehicles[i].roll) > 0.001f))
 		{
-			writef(o + 0x18, ng->vehicles[i].pitch);
-			writef(o + 0x1C, ng->vehicles[i].roll);
-			if (fabsf(ng->vehicles[i].pitch) > 0.01f || fabsf(ng->vehicles[i].roll) > 0.01f)
-				platform_log("h3 level: netgame: vehicle %ld at %.1f %.1f %.1f tilted pitch %.1f roll %.1f deg", i, ng->vehicles[i].position[0],
-					ng->vehicles[i].position[1], ng->vehicles[i].position[2], ng->vehicles[i].pitch * 57.29578f, ng->vehicles[i].roll * 57.29578f);
+			/* (Halo 3's angles turn about the world's axes - yaw about z, then
+			pitch about y, then roll about x: Valhalla's Banshees, placed yaw 90
+			roll 29.3 and yaw -90 roll -29.0, both stand 29 degrees nose up on
+			the disc (Xenia, work/h3-veh2/xenia-physics.md) -; this engine's
+			yaw, pitch and roll are the vehicle's own: the same turn made
+			them) */
+			float y = ng->vehicles[i].yaw, pt = ng->vehicles[i].pitch, rl = ng->vehicles[i].roll;
+			float fw[3] = { cosf(y), sinf(y), 0.0f }, upv[3] = { 0.0f, 0.0f, 1.0f }, t[3];
+			real_matrix4x3 m;
+			real_vector3d f3, u3;
+			real_euler_angles3d angles;
+
+			/* (about y by pitch: x' = x cos + z sin, z' = -x sin + z cos) */
+			t[0] = fw[0] * cosf(pt) + fw[2] * sinf(pt); t[2] = -fw[0] * sinf(pt) + fw[2] * cosf(pt); fw[0] = t[0]; fw[2] = t[2];
+			t[0] = upv[0] * cosf(pt) + upv[2] * sinf(pt); t[2] = -upv[0] * sinf(pt) + upv[2] * cosf(pt); upv[0] = t[0]; upv[2] = t[2];
+			/* (about x by roll: y' = y cos - z sin, z' = y sin + z cos) */
+			t[1] = fw[1] * cosf(rl) - fw[2] * sinf(rl); t[2] = fw[1] * sinf(rl) + fw[2] * cosf(rl); fw[1] = t[1]; fw[2] = t[2];
+			t[1] = upv[1] * cosf(rl) - upv[2] * sinf(rl); t[2] = upv[1] * sinf(rl) + upv[2] * cosf(rl); upv[1] = t[1]; upv[2] = t[2];
+			f3.i = fw[0], f3.j = fw[1], f3.k = fw[2];
+			u3.i = upv[0], u3.j = upv[1], u3.k = upv[2];
+			matrix4x3_rotation_from_vectors(&m, &f3, &u3);
+			matrix4x3_rotation_to_angles(&m, &angles);
+			writef(o + 0x14, angles.yaw);
+			writef(o + 0x18, angles.pitch);
+			writef(o + 0x1C, angles.roll);
+			/* (kept for h3_gameplay.c's parked hold: the place and turn as placed) */
+			if (h3_level_tilted_count < (long)(sizeof(h3_level_tilted) / sizeof(h3_level_tilted[0])))
+			{
+				float *k = h3_level_tilted[h3_level_tilted_count++];
+
+				memcpy(k, ng->vehicles[i].position, sizeof(float) * 3);
+				k[3] = f3.i, k[4] = f3.j, k[5] = f3.k, k[6] = u3.i, k[7] = u3.j, k[8] = u3.k;
+			}
+			{
+				real_vector3d f4, u4;
+
+				vectors3d_from_euler_angles3d(&f4, &u4, &angles);
+				platform_log("h3 level: netgame: vehicle %ld at %.1f %.1f %.1f placed yaw %.1f pitch %.1f roll %.1f deg: forward %.2f %.2f %.2f up %.2f %.2f %.2f (made %.2f %.2f %.2f / %.2f %.2f %.2f)",
+					i, ng->vehicles[i].position[0], ng->vehicles[i].position[1], ng->vehicles[i].position[2], y * 57.29578f, pt * 57.29578f,
+					rl * 57.29578f, f3.i, f3.j, f3.k, u3.i, u3.j, u3.k, f4.i, f4.j, f4.k, u4.i, u4.j, u4.k);
+			}
 		}
 		o[0x24] = 0xFF;
 		writef(o + 0x48, 1.0f);

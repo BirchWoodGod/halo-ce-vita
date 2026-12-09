@@ -167,6 +167,20 @@ boolean h3_gameplay_boarding_seats_skipped(void)
 	return !off && h3_gameplay_boarding_level_any();
 }
 
+/* (players.c's player_examine_nearby_objects, vehicles round 2) a Halo 3
+level's vehicles looked at 1 world unit past the bounding spheres' touch:
+the disc offers a seat within the seat's own entry radius of its entrance
+(the Banshee's boarding 2.5), and a Banshee's rear boarding entrance lay
+outside the spheres' touch. HALO_H3_VEHICLE_REACH=0: as before */
+boolean h3_gameplay_vehicle_reach(void)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_VEHICLE_REACH") && !atoi(getenv("HALO_H3_VEHICLE_REACH"));
+	return !off && h3_gameplay_boarding_level_any();
+}
+
 /* (units.c's unit_find_nearby_seat) a Halo 3 level's nearest seat offered,
 the driver's no nearer than it is (Xenia: at a Warthog's passenger door the
 disc offers "Hold RB to ride in Warthog"). HALO_H3_NEAREST_SEAT=0: the
@@ -1395,6 +1409,126 @@ static boolean gp_test_command(char const *command)
 
 #endif
 
+/* ---------- parked hover vehicles (vehicles round 2) */
+
+/* A Halo 3 Banshee placed tilted - Valhalla's two, 29 degrees nose up on
+their folded wings (the placement's turn; Xenia: both stand so, the
+origin 0.125 over the pad) - rests there on the disc on its hull. Here it
+runs on its stand-in's hover physics (the Ghost's: alien scout), which
+lifts it level the moment the level starts. So a hover vehicle (scout or
+fighter) placed more than 15 degrees off level is held where it was
+placed until anyone gets in or it is hurt (a STAND-IN for the disc's hull
+resting: its resting pose is the placement's; a push by another vehicle
+does not move it). HALO_H3_PARKED_HOLD=0: not held, as before */
+enum { PK_MAXIMUM = 32 };
+
+static struct
+{
+	unsigned long generation;
+	long scenario;
+	long count;
+	struct
+	{
+		long vehicle;
+		real_point3d position;
+		real_vector3d forward, up;
+		real body, shield;
+	} held[PK_MAXIMUM];
+	boolean looked;
+} pk = { ~0UL, NONE, 0 };
+
+static void pk_update(void)
+{
+	extern unsigned long halo_map_generation;
+	long i;
+
+	if (getenv("HALO_H3_PARKED_HOLD") && !atoi(getenv("HALO_H3_PARKED_HOLD")))
+		return;
+	if (pk.generation != halo_map_generation || pk.scenario != global_scenario_index)
+	{
+		pk.generation = halo_map_generation;
+		pk.scenario = global_scenario_index;
+		pk.count = 0;
+		pk.looked = FALSE;
+	}
+	if (!pk.looked)
+	{
+		struct object_iterator iterator;
+		struct object_datum *object;
+		char const *name = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
+
+		pk.looked = TRUE;
+		if (!name || strncmp(name, "h3\\", 3))
+			return;
+		object_iterator_new(&iterator, _object_mask_vehicle, 0);
+		while ((object = object_iterator_next(&iterator)) != NULL && pk.count < PK_MAXIMUM)
+		{
+			void *definition = tag_get('vehi', object->definition_index);
+			short type = definition ? *(short const *)((char const *)definition + 0x2F4) : -1;
+
+			if ((type != 4 && type != 5) || object->object.up.k > 0.966f || object->object.parent_object_index != NONE)
+				continue;
+			pk.held[pk.count].vehicle = iterator.index;
+			pk.held[pk.count].position = object->object.position;
+			pk.held[pk.count].forward = object->object.forward;
+			pk.held[pk.count].up = object->object.up;
+			/* (its placement's own place and turn, h3_level.c's: the stand-in's
+			hover had lifted it 0.7 off the pad by the first tick seen) */
+			{
+				extern long h3_level_tilted_placements(float const (**placements)[9]) __attribute__((weak));
+				float const (*placed)[9] = NULL;
+				long k, n = h3_level_tilted_placements ? h3_level_tilted_placements(&placed) : 0;
+
+				for (k = 0; k < n; k++)
+				{
+					real dx = placed[k][0] - object->object.position.x, dy = placed[k][1] - object->object.position.y;
+
+					if (dx * dx + dy * dy < 1.0f)
+					{
+						pk.held[pk.count].position.x = placed[k][0], pk.held[pk.count].position.y = placed[k][1];
+						pk.held[pk.count].position.z = placed[k][2];
+						pk.held[pk.count].forward.i = placed[k][3], pk.held[pk.count].forward.j = placed[k][4], pk.held[pk.count].forward.k = placed[k][5];
+						pk.held[pk.count].up.i = placed[k][6], pk.held[pk.count].up.j = placed[k][7], pk.held[pk.count].up.k = placed[k][8];
+						break;
+					}
+				}
+			}
+			pk.held[pk.count].body = object->object.body_vitality;
+			pk.held[pk.count].shield = object->object.shield_vitality;
+			platform_log("h3 gameplay: %s held parked at %.2f %.2f %.2f (found at %.2f), %.1f degrees off level", tag_get_name(object->definition_index),
+				pk.held[pk.count].position.x, pk.held[pk.count].position.y, pk.held[pk.count].position.z, object->object.position.z,
+				(double)acosf(PIN(pk.held[pk.count].up.k, -1.0f, 1.0f)) * 57.29578);
+			pk.count++;
+		}
+	}
+	for (i = 0; i < pk.count; i++)
+	{
+		long vehicle_index = pk.held[i].vehicle;
+		struct object_datum *object = vehicle_index != NONE ? object_try_and_get(vehicle_index) : NULL;
+
+		if (!object)
+		{
+			pk.held[i].vehicle = NONE;
+			continue;
+		}
+		boolean ridden = FALSE;
+		long child;
+
+		for (child = object->object.first_child_object_index; child != NONE && !ridden; child = object_get(child)->object.next_object_index)
+			ridden = TEST_FLAG(_object_mask_unit, object_get(child)->object.type);
+		if (ridden || object->object.body_vitality < pk.held[i].body || object->object.shield_vitality < pk.held[i].shield)
+		{
+			platform_log("h3 gameplay: %s let go at tick %ld (%s)", tag_get_name(object->definition_index), (long)game_time_get(),
+				ridden ? "entered" : "hurt");
+			pk.held[i].vehicle = NONE;
+			continue;
+		}
+		object_set_position(vehicle_index, &pk.held[i].position, &pk.held[i].forward, &pk.held[i].up);
+		object->object.translational_velocity.i = object->object.translational_velocity.j = object->object.translational_velocity.k = 0.0f;
+		object->object.angular_velocity.i = object->object.angular_velocity.j = object->object.angular_velocity.k = 0.0f;
+	}
+}
+
 void h3_gameplay_update(void)
 {
 	/* (gameplay round 2: the grenades' damage table multipliers on the
@@ -1413,6 +1547,7 @@ void h3_gameplay_update(void)
 		}
 	}
 	gr_update();
+	pk_update();
 	gp_update();
 }
 

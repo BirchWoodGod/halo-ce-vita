@@ -658,6 +658,12 @@ struct h2v_vehicle
 	/* Halo 2's driving (h2v_vehicle_make) */
 	float driving[9];
 	boolean has_driving;
+	/* (vehicles round 2, a Halo 3 vehicle on another's shape - the Mongoose
+	on the Warthog's -) its own collision model made from the disc's: its
+	tag after its body's; h3_collision the Halo 3 map's coll (has_h3_collision
+	0: the stand-in's) */
+	boolean has_h3_collision;
+	long h3_collision;
 	float vitality;             /* (Halo 2's model's damage info's maximum vitality) */
 	float body_regeneration[4]; /* (its damage info's) minimum stun damage, stun time, recharge time, recharge fraction */
 	float shield[4];            /* (its damage info's) shield vitality, minimum stun damage, stun time, recharge time (none: 0) */
@@ -3753,19 +3759,21 @@ H2_ALIGN static boolean h2v_own_collision(struct h2v_vehicle const *v)
 	return h2v_kinds[v->kind].own_collision && v->h2_collision != NONE && v->h2_render_model != NONE && v->camera_point_count > 0;
 }
 
+H2_ALIGN static boolean h3v_collision_write(struct region *r, unsigned long instances, unsigned long root, long tag, struct h2v_vehicle const *v);
+
 H2_ALIGN static long h2v_tags(struct h2v_vehicle const *v)
 {
 	/* (its vehicle, its gun's, its force model's values, and (own
 	collision) its collision model and its seat's camera track) */
 	return (h2v_kinds[v->kind].gun ? 1 + H2V_GUN_TAGS : 1) + 1 + (h2v_own_collision(v) ? 2 : 0) + (h2v_kinds[v->kind].own_body ? 1 : 0) +
-		(v->graph ? 1 : 0) + (v->gun2_rate > 0.0f ? H2V_BOMB_TAGS : 0) + v->seat_track_count;
+		(v->has_h3_collision ? 1 : 0) + (v->graph ? 1 : 0) + (v->gun2_rate > 0.0f ? H2V_BOMB_TAGS : 0) + v->seat_track_count;
 }
 
 /* (own graph) its graph's tag: after its body's */
 H2_ALIGN static long h2v_body_tag(struct h2v_vehicle const *v);
 H2_ALIGN static long h2v_graph_tag(struct h2v_vehicle const *v)
 {
-	return h2v_body_tag(v) + (h2v_kinds[v->kind].own_body ? 1 : 0);
+	return h2v_body_tag(v) + (h2v_kinds[v->kind].own_body ? 1 : 0) + (v->has_h3_collision ? 1 : 0);
 }
 
 /* (a second barrel) its projectile's tag: after its graph's */
@@ -3951,6 +3959,12 @@ H2_ALIGN static void h2_vehicles_tag_name(long index, unsigned long *group, char
 		snprintf(text, size, "h2\\vehicles\\%s body", h2v.vehicles[i]->name);
 		return;
 	}
+	if (h2v.vehicles[i]->has_h3_collision && index == h2v_body_tag(h2v.vehicles[i]) + (h2v_kinds[h2v.vehicles[i]->kind].own_body ? 1 : 0))
+	{
+		*group = 'coll';
+		snprintf(text, size, "h2\\vehicles\\%s own collision", h2v.vehicles[i]->name);
+		return;
+	}
 	if (index == h2v_physics_tag(h2v.vehicles[i]) + 1)
 	{
 		*group = 'coll';
@@ -4105,6 +4119,7 @@ static struct
 	knows its grenade marker by its label) */
 	boolean beats;
 	char const *grenade_marker;     /* (Halo 2's; h2_vehicle_damage.c's table the same) */
+	boolean h3_only;                /* (vehicles round 2) a Halo 3 vehicle's alone: never a Halo 2 level's */
 } const h2v_boarding_seats[] =
 {
 	{ "warthog", "W-driver", "warthog_b_d", "warthog b d enter board" },
@@ -4133,6 +4148,19 @@ static struct
 	"training_melee") */
 	{ "gravity_throne", "throne_d", "throne_b_l", "throne b l", TRUE, "driver grenade" },
 	{ "gravity_throne", "throne_d", "throne_b_r", "throne b r", TRUE, "driver grenade" },
+	/* (vehicles round 2, the review's V7: the Halo 3 vehicles' own boarding
+	seats the disc carries and the Spartan's graph has a mode for - the
+	Chopper's from behind and the front, the Hornet pilot's from either side
+	("boarding enters seat", flags 0x2810: the rider thrown out); the
+	Wraith's from behind, on its hull (0x4810). Not made: the Prowler's -
+	the graph has no mauler_b_* mode -, the Hornet's passengers' (0x810,
+	no "enters seat"), the Banshee's, Ghost's and Chopper's hull seats
+	(0x5810)) */
+	{ "brute_chopper", "chopper_d", "chopper_b_b", "chopper b b enter board", FALSE, NULL, TRUE },
+	{ "brute_chopper", "chopper_d", "chopper_b_f", "chopper b f enter board", FALSE, NULL, TRUE },
+	{ "hornet", "hornet_d", "hornet_b_d_l", "hornet b d l enter board", FALSE, NULL, TRUE },
+	{ "hornet", "hornet_d", "hornet_b_d_r", "hornet b d r enter board", FALSE, NULL, TRUE },
+	{ "wraith", "wraith_d", "wraith_b_b", "wraith b b enter board", TRUE, "grenade driver", TRUE },
 };
 
 static short h2v_seat_text_gunner = NONE, h2v_seat_text_passenger = NONE;
@@ -4462,7 +4490,8 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 	}
 	for (k = 0; k < (long)(sizeof(h2v_boarding_seats) / sizeof(h2v_boarding_seats[0])) && boarded < MAXIMUM_BOARDED_SEATS && h2_caps_boarding(); k++)
 	{
-		if (strncmp(v->name, h2v_boarding_seats[k].collection_prefix, strlen(h2v_boarding_seats[k].collection_prefix)))
+		if (strncmp(v->name, h2v_boarding_seats[k].collection_prefix, strlen(h2v_boarding_seats[k].collection_prefix)) ||
+			(h2v_boarding_seats[k].h3_only && (!h2v_kinds[v->kind].h3 || (getenv("HALO_H3_BOARDING_MORE") && !atoi(getenv("HALO_H3_BOARDING_MORE"))))))
 			continue;
 		for (i = 0; i < count; i++)
 		{
@@ -5551,6 +5580,21 @@ H2_ALIGN static void h2_vehicles_write(struct build *build, struct region *r, un
 					writef(region_at(r, root + offsetof(struct unit_definition, object.render_bounding_radius)), wanted);
 				platform_log("h2 vehicles: %s: its bounding radius %.2f (the stand-in's %.2f)", v->name, wanted, radius);
 			}
+		}
+		/* (vehicles round 2) a Halo 3 vehicle's own collision model, made
+from the disc's (h3_vehicles.c's h3v_collision_write) in its own tag after
+its body's, in place of the stand-in's: the Mongoose's was the Warthog's -
+two parked 1.3 apart (Valhalla's garage, nose to tail) were thrown apart
+and over at the level's start, shots and players met a Warthog's shape -,
+and its vitality the Warthog's shared copy's */
+		if (v->has_h3_collision)
+		{
+			long coll_tag = first + h2v_body_tag(v) + (h2v_kinds[v->kind].own_body ? 1 : 0);
+
+			if (h3v_collision_write(r, instances, root, coll_tag, v))
+				region_reference(r, root + offsetof(struct unit_definition, object.collision_model), 'coll', tag_id(coll_tag));
+			if (r->b.failed)
+				break;
 		}
 		/* its collision model's damage (the stand-in's, this level's copy):
 		Halo 2's vehicles smoke when hurt and blow up in fire when killed

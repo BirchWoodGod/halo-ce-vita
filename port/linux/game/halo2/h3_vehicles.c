@@ -512,6 +512,209 @@ H2_ALIGN static void h3v_phmo_read(struct h3_cache *cache, struct h2v_vehicle *v
 		p->mass = total;
 }
 
+#include "physics/collision_model_definitions.h"
+
+/* (vehicles round 2) a Halo 3 vehicle's own collision model (h2_vehicles.c
+writes it in its own tag, has_h3_collision): the stand-in's copied - its
+damage resistance, its regions - with the vehicle's nodes, the disc's
+collision BSPs on them (each region's first permutation's; a node turned in
+its default left out - its BSP is in the node's own frame, which the rig may
+have unturned) and its pathfinding spheres; FALSE (the stand-in's kept) if
+none could be made. As h3_characters.c's h3c_collision_write */
+enum
+{
+	H3V_COLL_MATERIALS = 0x14,
+	H3V_COLL_REGIONS = 0x20,
+	H3V_COLL_SPHERES = 0x2C,
+	H3V_COLL_NODES = 0x38,
+};
+
+boolean h3_level_collision_bsp_write(void *region, unsigned long field, struct h3_cache *cache, unsigned long address, long material_count);
+
+H2_ALIGN static boolean h3v_collision_write(struct region *r, unsigned long instances, unsigned long root, long tag, struct h2v_vehicle const *v)
+{
+	struct h3_cache *cache = h3w_level.cache;
+	struct h2w_model const *model = &v->model;
+	struct h3_cache_tag t;
+	long kit = (short)read16(region_at(r, root + offsetof(struct unit_definition, object.collision_model) + 12));
+	unsigned long kit_root = kit >= 0 ? h2w_root(r, instances, kit) : 0;
+	unsigned long coll, nodes, h3_nodes, h3_regions, h3_materials, h3_spheres, kit_materials, field;
+	long node_count = 0, region_count = 0, material_count = 0, kit_material_count, sphere_count = 0, i, kept = 0, left_out = 0;
+	short coll_node[64];
+
+	if (!cache || !kit_root || v->h3_collision == NONE || !h3_cache_tag_get(cache, v->h3_collision, &t) || !t.address || model->node_count < 1)
+		return FALSE;
+	coll = h2w_tag_copy(r, kit_root, sizeof(struct collision_model), 'coll');
+	if (r->b.failed)
+		return FALSE;
+	write32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * tag + 20), r->link + coll);
+	if (h3_cache_block(cache, t.address + H3V_COLL_NODES, 0xC, &node_count, &h3_nodes))
+	{
+		for (i = 0; i < node_count && i < 64; i++)
+		{
+			char name[32];
+
+			h3w_name(cache, h3_cache_read32(cache, h3_nodes + 0xC * (unsigned long)i), name, sizeof(name));
+			coll_node[i] = h2w_model_node(model, name);
+		}
+	}
+	if (node_count > 64)
+		node_count = 64;
+	/* its materials: as many as Halo 3's (its surfaces keep their indices),
+	each the stand-in's first */
+	kit_material_count = (long)read32(region_at(r, coll + offsetof(struct collision_model, resistance.materials)));
+	kit_materials = read32(region_at(r, coll + offsetof(struct collision_model, resistance.materials) + 4));
+	if (h3_cache_block(cache, t.address + H3V_COLL_MATERIALS, 4, &material_count, &h3_materials) && material_count > 0 &&
+		kit_material_count >= 1 && kit_materials >= r->link)
+	{
+		struct damage_resistance_material first;
+		unsigned long out;
+
+		memcpy(&first, region_at(r, kit_materials - r->link), sizeof(first));
+		out = region_block(r, coll + offsetof(struct collision_model, resistance.materials), material_count,
+			sizeof(struct damage_resistance_material));
+		if (r->b.failed)
+			return FALSE;
+		for (i = 0; i < material_count; i++)
+		{
+			struct damage_resistance_material *m = (struct damage_resistance_material *)region_at(r,
+				out + sizeof(struct damage_resistance_material) * (unsigned long)i);
+			char const *name = h3_cache_string(cache, h3_cache_read32(cache, h3_materials + 4 * (unsigned long)i));
+
+			*m = first;
+			snprintf(m->name, sizeof(m->name), "%s", name && name[0] ? name : "body");
+		}
+		write16(region_at(r, coll + offsetof(struct collision_model, resistance.indirect_damage_material_index)), 0);
+	}
+	else
+		material_count = kit_material_count;
+	nodes = region_block(r, coll + offsetof(struct collision_model, nodes), model->node_count, 64);
+	if (r->b.failed)
+		return FALSE;
+	for (i = 0; i < model->node_count; i++)
+	{
+		unsigned long node = nodes + 64 * (unsigned long)i;
+		long child, sibling;
+
+		snprintf((char *)region_at(r, node), 32, "%s", model->nodes[i].name);
+		write16(region_at(r, node + 0x20), (unsigned short)-1);
+		write16(region_at(r, node + 0x22), (unsigned short)model->nodes[i].parent);
+		for (sibling = i + 1; sibling < model->node_count && model->nodes[sibling].parent != model->nodes[i].parent; sibling++)
+			;
+		for (child = 0; child < model->node_count && model->nodes[child].parent != i; child++)
+			;
+		write16(region_at(r, node + 0x24), (unsigned short)(sibling < model->node_count ? sibling : -1));
+		write16(region_at(r, node + 0x26), (unsigned short)(child < model->node_count ? child : -1));
+	}
+	if (h3_cache_block(cache, t.address + H3V_COLL_REGIONS, 0x10, &region_count, &h3_regions))
+	{
+		for (i = 0; i < region_count; i++)
+		{
+			long permutation_count, bsp_count, b;
+			unsigned long permutations, bsps;
+
+			if (!h3_cache_block(cache, h3_regions + 0x10 * (unsigned long)i + 4, 0x28, &permutation_count, &permutations) ||
+				permutation_count < 1 || !h3_cache_block(cache, permutations + 4, 0x64, &bsp_count, &bsps))
+			{
+				continue;
+			}
+			for (b = 0; b < bsp_count; b++)
+			{
+				unsigned long bsp = bsps + 0x64 * (unsigned long)b, node, out;
+				short h3_node = h3_cache_read16(cache, bsp), n;
+				float const *inv;
+
+				n = h3_node >= 0 && h3_node < node_count ? coll_node[h3_node] : NONE;
+				inv = n != NONE ? model->nodes[n].inverse : NULL;
+				if (n == NONE || fabsf(inv[0] - 1.0f) > 1e-3f || fabsf(inv[4] - 1.0f) > 1e-3f || fabsf(inv[8] - 1.0f) > 1e-3f)
+				{
+					left_out++;
+					continue;
+				}
+				node = nodes + 64 * (unsigned long)n;
+				if (read32(region_at(r, node + 0x34)))
+				{
+					left_out++;
+					continue;
+				}
+				out = region_block(r, node + 0x34, 1, 0x60);
+				if (r->b.failed)
+					return FALSE;
+				if (!h3_level_collision_bsp_write(r, out, cache, bsp + 4, material_count))
+				{
+					memset(region_at(r, node + 0x34), 0, 12);
+					left_out++;
+					continue;
+				}
+				write16(region_at(r, node + 0x20), 0);
+				kept++;
+			}
+		}
+	}
+	field = coll + offsetof(struct collision_model, pathfinding_spheres);
+	memset(region_at(r, field), 0, 12);
+	if (h3_cache_block(cache, t.address + H3V_COLL_SPHERES, 0x14, &sphere_count, &h3_spheres) && sphere_count > 0)
+	{
+		unsigned long out = region_block(r, field, sphere_count, sizeof(struct pathfinding_sphere));
+
+		for (i = 0; i < sphere_count && !r->b.failed; i++)
+		{
+			unsigned char const *sp = h3_cache_at(cache, h3_spheres + 0x14 * (unsigned long)i, 0x14);
+			struct pathfinding_sphere *o = (struct pathfinding_sphere *)region_at(r, out + sizeof(struct pathfinding_sphere) * (unsigned long)i);
+			short h3_node = sp ? (short)read16(sp) : NONE;
+
+			o->node_index = h3_node >= 0 && h3_node < node_count && coll_node[h3_node] != NONE ? coll_node[h3_node] : 0;
+			if (sp)
+			{
+				memcpy(&o->center, sp + 4, 12);
+				memcpy(&o->radius, sp + 0x10, 4);
+			}
+		}
+	}
+	platform_log("h3 vehicles: %s: its own collision model: %ld of Halo 3's BSPs on its nodes (%ld left out), %ld materials, %ld spheres",
+		v->name, kept, left_out, material_count, sphere_count);
+	return !r->b.failed && kept > 0;
+}
+
+/* (vehicles round 2, the Banshee's render) a model whose root node's default
+is turned - the Banshee's 'body', 180 degrees about (0,-1,-1), its place
+0.652 above the origin - made an unturned rig, as the turret is
+(h2v_model_unturn: each node's default none, its place the model's, the
+markers moved with them), its markers' turns into the model's frame too.
+Kept turned, h2v_native_finish took each place as its inverse's position
+(right only for a node not turned) and the turned defaults stayed: the
+body drew 0.65 low and to its left, the cab and fins away from it (the
+"detached cab"). Only a turned root: every other vehicle's draws right as
+it is. HALO_H3_UNTURN=0: as before; =all: every Halo 3 vehicle */
+H2_ALIGN static void h3v_model_unturn_root(struct h2v_vehicle *v)
+{
+	struct h2w_model *m = &v->model;
+	char const *setting = getenv("HALO_H3_UNTURN");
+	float inv[9];
+	long i;
+
+	if (m->node_count < 1 || (setting && !strcmp(setting, "0")))
+		return;
+	memcpy(inv, m->nodes[0].inverse, sizeof(inv));
+	if (!(setting && !strcmp(setting, "all")) && fabsf(inv[0] - 1.0f) < 1e-3f && fabsf(inv[4] - 1.0f) < 1e-3f && fabsf(inv[8] - 1.0f) < 1e-3f)
+		return;
+	/* (each marker's turn: its node's local-to-model turn times its own) */
+	for (i = 0; i < m->marker_count; i++)
+	{
+		struct h2w_marker *mk = &m->markers[i];
+		float r[9], w[9];
+
+		if (mk->node < 0 || mk->node >= m->node_count)
+			continue;
+		h2v_quaternion_matrix(mk->rotation, v->convention, r);
+		h2v_matrix_multiply(m->nodes[mk->node].inverse, r, w);
+		h2v_matrix_quaternion(w, v->convention, mk->rotation);
+	}
+	h2v_model_unturn(m);
+	platform_log("h3 vehicles: %s: its root node turned (%.2f %.2f %.2f): the rig unturned, %ld markers turned with it", v->name,
+		inv[0], inv[4], inv[8], m->marker_count);
+}
+
 /* (vehicles round 2, the review's Banshee lead 1) its physics model's
 shapes as the boxes h2_vehicles.c fills with hull spheres besides the
 stand-in's mass points - the Halo 2 reader's v->shapes, which only Halo 2
@@ -622,6 +825,46 @@ H2_ALIGN static void h3v_physics_read(struct h3_cache *cache, struct h2v_vehicle
 			v->driving[5] = h3_cache_readf(cache, at + 0xC);
 			v->driving[6] = p->wheel_circumference;
 			v->driving[7] = h3_cache_readf(cache, at + 0x10);
+			/* (vehicles round 2: a Halo 3 level drives its jeeps on this
+			engine's own jeep - h2_vehicle_physics.c's force model is a Halo 2
+			level's alone (h2vp_level: an h2\ scenario), so the speeds above
+			are never read there - with the stand-in Warthog's values: 7.65
+			wu/s, reverse 3.0, steering 30 degrees at 180 a second. Its own
+			from the disc: top speed the engine's most angular velocity times
+			its top gear's ratio (Mongoose 8.0 x 1.1 = 8.8 wu/s; Warthog 9.5 x
+			1.2 = 11.4), reverse times the reverse gear's (Mongoose 4.0 - Xenia
+			3.5 uphill, 4.1-4.7 down -; Warthog 4.75), steering its turn angles
+			(55, 60 degrees) at its turn rate (360, 540 a second), its wheel.
+			The acceleration stays the stand-in's 2.7 wu/s/s (STAND-IN: the
+			disc's 2.2-2.5 a second over the first 2 s, Xenia). The Chopper's
+			stand-in is a hover vehicle: left as it is. HALO_H3_JEEP_DRIVING=0:
+			the stand-in's, as before) */
+			if (types[q].offset == H3V_VEHI_JEEP && p->engine_maximum_angular_velocity > 0.0f && p->gear_count > 0 &&
+				!(getenv("HALO_H3_JEEP_DRIVING") && !atoi(getenv("HALO_H3_JEEP_DRIVING"))))
+			{
+				float top = 0.0f, back = 0.0f;
+				long g;
+
+				for (g = 0; g < p->gear_count; g++)
+				{
+					if (p->gears[g].ratio > top)
+						top = p->gears[g].ratio;
+					if (-p->gears[g].ratio > back)
+						back = -p->gears[g].ratio;
+				}
+				v->driving[0] = p->engine_maximum_angular_velocity * top;
+				v->driving[1] = p->engine_maximum_angular_velocity * back;
+				v->driving[2] = 0.003f * 900.0f;
+				v->driving[3] = 0.011f * 900.0f;
+				v->driving[4] = p->turn_angles[0];
+				v->driving[5] = p->turn_angles[1];
+				v->driving[6] = p->wheel_circumference > 0.0f ? p->wheel_circumference : 1.0f;
+				v->driving[7] = p->turn_rate;
+				v->driving[8] = 0.08f * 30.0f;
+				v->has_driving = v->driving[0] > 0.5f;
+				platform_log("h3 vehicles: %s: driven on this engine's jeep: top %.2f wu/s, reverse %.2f, steering %.1f..%.1f degrees at %.0f a second, wheel %.2f",
+					v->name, v->driving[0], v->driving[1], v->driving[4], v->driving[5], v->driving[7], v->driving[6]);
+			}
 		}
 		else if (types[q].offset == H3V_VEHI_SCOUT)
 		{
@@ -1294,6 +1537,7 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 		}
 	}
 	h2v_native_begin(v);
+	h3v_model_unturn_root(v);
 	h2v_native_finish(v);
 	if (!h2w_model_finish(build, &v->model))
 	{
@@ -1365,6 +1609,15 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 	h3v_physics_read(cache, v, h3, vt.address);
 	h3v_phmo_read(cache, v, &v->physics, h3_cache_reference(cache, ht.address + H3V_HLMT_PHYSICS));
 	h3v_hull_boxes(v);
+	/* (vehicles round 2) its own collision model, the disc's: the Mongoose
+	(on the Warthog's), HALO_H3_OWN_COLLISION=all every Halo 3 vehicle, =0 none */
+	{
+		char const *setting = getenv("HALO_H3_OWN_COLLISION");
+
+		v->h3_collision = h3_cache_reference(cache, ht.address + H3V_HLMT_COLLISION);
+		v->has_h3_collision = v->h3_collision != NONE && h3w_level.cache == cache && !(setting && !strcmp(setting, "0")) &&
+			((setting && !strcmp(setting, "all")) || !strcmp(v->name, "mongoose"));
+	}
 	v->physics.secondary_on_melee = v->gun2_rate > 0.0f;
 	/* its vitality (the hlmt's damage info) */
 	if (h3_cache_block(cache, ht.address + H3V_HLMT_DAMAGE_INFO, 4, &count, &block) && count > 0)
