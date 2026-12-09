@@ -929,6 +929,10 @@ struct mpbots_bot
 	real_point3d stuck_goal_point;
 	long stuck_goal_tick;
 	short stuck_goal_count;
+	/* (and, Halo 3 mode, the spot it was last stuck at, when, how often in a row there) */
+	real_point3d wedge_point;
+	long wedge_tick;
+	short wedge_count;
 #endif
 	long unstick_until_tick;
 	real unstick_direction;
@@ -7132,6 +7136,46 @@ static void mpbots_goal_give_up(struct mpbots_bot *bot, struct mpbots_tick *tick
 		mpbots_pick_roam_goal(bot, &tick->position);
 }
 
+#ifdef HALO_HALO2
+/* port, Halo 3 mode: a bot stuck at the same spot again and again against something tall: the Halo 3
+instanced geometry object it is pressed against (the nearest whose bounding sphere reaches it, not what
+it stands on) is closed to the searches as the learnt objects are - mpbots_paths_learn leaves a Halo 3
+level's instances alone (h3_ai.h: their surfaces were tested as the level was made), but a thin one
+(High Ground's chain-link fences) leaves the floor under it open, and a bot walked into it for the whole
+game. Returns the object closed, NONE for none */
+static long mpbots_wedge_close(struct mpbots_tick *tick)
+{
+	struct object_iterator iterator;
+	long best = NONE;
+	real best_distance = REAL_MAX;
+
+	object_iterator_new(&iterator, _object_mask_scenery | _object_mask_machine, 0);
+	while (object_iterator_next(&iterator))
+	{
+		struct object_datum *object = object_get(iterator.index);
+		struct object_definition *definition = object_definition_get(object->definition_index);
+		real distance = mpbots_distance2d(&object->object.bounding_sphere_center, &tick->position);
+
+		if (!h3_ai_nav_object_tested(object->definition_index) || definition->object.collision_model.index == NONE ||
+			distance > object->object.bounding_sphere_radius + 1.0f ||
+			fabs(object->object.bounding_sphere_center.z - tick->position.z) > object->object.bounding_sphere_radius + 1.5f ||
+			mpbots_object_supports(iterator.index, &tick->position) || mpbots_paths_learned(iterator.index) ||
+			mpbots_object_marks_place(object))
+		{
+			continue;
+		}
+		if (distance - object->object.bounding_sphere_radius < best_distance)
+		{
+			best_distance = distance - object->object.bounding_sphere_radius;
+			best = iterator.index;
+		}
+	}
+	if (best != NONE)
+		mpbots_paths_close_object(best, "wedged against");
+	return best;
+}
+#endif
+
 /* stuck: not moving for a second while it walks - port: what stands before
 it looked at, and got past as a player does: a low wall (a crate, a step, a
 railing) jumped, the feet tucked; a tall one walked round, to the side that
@@ -7151,6 +7195,10 @@ static void mpbots_bot_unstick(struct mpbots_bot *bot, struct mpbots_tick *tick)
 		(bot->via_teleporter && bot->via_index >= 0 && bot->via_index < mpbots_globals.teleporter_count &&
 			!mpbots_globals.teleporters[bot->via_index].ladder && mpbots_distance2d(&bot->via_point, &tick->position) < 2.0f);
 	boolean hop = bot->hop_index != NONE && bot->hop_take_tick;
+#ifdef HALO_HALO2
+	boolean escape = FALSE;
+	real escape_direction = 0.0f;
+#endif
 	real speed = (real)sqrt(tick->object->object.translational_velocity.i * tick->object->object.translational_velocity.i +
 		tick->object->object.translational_velocity.j * tick->object->object.translational_velocity.j);
 
@@ -7228,6 +7276,8 @@ static void mpbots_bot_unstick(struct mpbots_bot *bot, struct mpbots_tick *tick)
 			bot->path.valid = FALSE;
 			bot->unstick_jump = FALSE;
 #ifdef HALO_HALO2
+			escape = FALSE;
+			escape_direction = 0.0f;
 			/* (port, Halo 2/3 mode: stuck again and again going for the same goal - a second
 			free between, so stuck_count starts over each time -: given up all the same at the
 			fourth within 20 s of the one before. On the Halo 3 and Halo 2 levels a bot walked
@@ -7246,6 +7296,46 @@ static void mpbots_bot_unstick(struct mpbots_bot *bot, struct mpbots_tick *tick)
 					bot->stuck_goal_count = 1;
 				bot->stuck_goal_point = bot->goal_point;
 				bot->stuck_goal_tick = now;
+				if (halo3_mode_active())
+				{
+					if (bot->wedge_count > 0 && now - bot->wedge_tick <= TICKS_PER_SECOND * 30 &&
+						mpbots_distance2d(&bot->wedge_point, &tick->position) < 0.6f)
+					{
+						bot->wedge_count++;
+					}
+					else
+						bot->wedge_count = 1;
+					bot->wedge_point = tick->position;
+					bot->wedge_tick = now;
+					if (bot->wedge_count >= 3 && obstacle == _mpbots_obstacle_tall)
+					{
+						long closed = mpbots_wedge_close(tick);
+
+						if (getenv("HALO_MPBOT_STUCK_LOG"))
+							platform_log("mpbots: stuck bot %ld: wedged at (%.1f %.1f %.1f) %d times: %s", (long)(bot - mpbots_globals.bots) + 1,
+								tick->position.x, tick->position.y, tick->position.z, (int)bot->wedge_count,
+								closed != NONE ? tag_get_name(object_get(closed)->definition_index) : "no instance to close");
+						/* (and out of the nook a way that is open, walked for a second and a half: a bot spawned in
+						Epitaph's slot beside the middle's pillars at (+-4.7, 1, -0.3), whose floor is on no walkable
+						surface - no path -, walked into the walls towards its goal the whole game) */
+						{
+							short k;
+
+							for (k = 0; k < 8; k++)
+							{
+								real direction = tick->move_direction + MPBOTS_PI + (real)((k + 1) / 2) * (k & 1 ? 1.0f : -1.0f) * MPBOTS_PI * 0.25f;
+
+								if (mpbots_side_open(tick, direction))
+								{
+									escape = TRUE;
+									escape_direction = direction;
+									break;
+								}
+							}
+						}
+						bot->wedge_count = 0;
+					}
+				}
 				if (bot->stuck_goal_count >= 4 && bot->stuck_count < 3)
 				{
 					if (getenv("HALO_MPBOT_STUCK_LOG"))
@@ -7287,6 +7377,15 @@ static void mpbots_bot_unstick(struct mpbots_bot *bot, struct mpbots_tick *tick)
 					bot->unstick_jump = TRUE;
 				}
 			}
+#ifdef HALO_HALO2
+			/* (Halo 3 mode, wedged: out of the nook, above, in place of going round) */
+			if (escape)
+			{
+				bot->unstick_direction = escape_direction;
+				bot->unstick_until_tick = now + TICKS_PER_SECOND * 3 / 2;
+				bot->unstick_jump = FALSE;
+			}
+#endif
 			bot->unstick_from_tick = now;
 		}
 		else
