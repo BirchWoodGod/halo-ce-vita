@@ -16488,7 +16488,10 @@ H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, long
 	/* (round 6: a giant's - prop_collision_turned_wanted - other BSPs too,
 	each its own node's: the Scarab's legs and turret. HALO_H3_GIANT_LEGS=0:
 	its hull alone, as round 5) */
-	if (prop_collision_turned_wanted && !(getenv("HALO_H3_GIANT_LEGS") && !atoi(getenv("HALO_H3_GIANT_LEGS"))))
+	/* (h3-camp3: a machine's too - a door's panels are a BSP each on its own node: waste_door_small 3, the forerunner grand
+	door 10; one was taken, the rest of the door let everything through. HALO_H3_MACHINE_ALL_COLLISION=0: the largest alone) */
+	if ((prop_collision_turned_wanted && !(getenv("HALO_H3_GIANT_LEGS") && !atoi(getenv("HALO_H3_GIANT_LEGS")))) ||
+		(prop_collision_machine && !(getenv("HALO_H3_MACHINE_ALL_COLLISION") && !atoi(getenv("HALO_H3_MACHINE_ALL_COLLISION")))))
 	{
 		for (r = 0; r < region_count; r++)
 		{
@@ -16523,7 +16526,8 @@ H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, long
 				}
 			}
 		}
-		platform_log("h3 level: %s: %ld more collision BSPs (legs, turret) at their nodes' default places", prop->name, prop->more_collision_count);
+		platform_log("h3 level: %s: %ld more collision BSPs (%s) at their nodes' default places", prop->name, prop->more_collision_count,
+			prop_collision_machine ? "a machine's other parts" : "legs, turret");
 	}
 }
 
