@@ -1815,6 +1815,8 @@ static void weapon_magazine_start_reload(
 
 				magazine->state = _magazine_reloading;
 				magazine->original_time = magazine->state_timer = weapon_get_first_person_animation_time(weapon_index, 0, _first_person_weapon_animation_reload_while_empty, reload_type);
+				/* port: a Halo 3 reload ends at its animation's type 4 frame (port/linux/game/halo2/h3_gameplay.c) */
+				HALO2({ extern short h3_gameplay_reload_ticks(long, short, short); magazine->original_time = magazine->state_timer = h3_gameplay_reload_ticks(weapon_index, magazine_index, magazine->state_timer); })
 			}
 
 			weapon->weapon.flags &= ~FLAG(3);
@@ -3345,6 +3347,8 @@ boolean weapon_update(
 		switch (magazine->state)
 		{
 		case _magazine_reloading:
+			/* port: a Halo 3 reload's rounds go in at its animation's key frame (port/linux/game/halo2/h3_gameplay.c) */
+			HALO2({ extern void h3_gameplay_reload_update(long, short); h3_gameplay_reload_update(weapon_index, magazine_index); })
 			if (magazine->state_timer-1<=0)
 			{
 				weapon_magazine_finish_reload(weapon_index, magazine_index);

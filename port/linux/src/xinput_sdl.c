@@ -3328,10 +3328,28 @@ void halo2_test_pad_apply(XINPUT_GAMEPAD *pad)
 {
 	extern unsigned char cinematic_in_progress(void);
 
+	static int held;
+
 	if (halo2_test_pad_hold.reads > 0 && cinematic_in_progress())
 		halo2_test_pad_hold.reads = 0;
 	if (halo2_test_pad_hold.reads <= 0)
+	{
+		/* (a hold ended: what it set let go - the state is the caller's,
+		kept from read to read, and nothing else clears a trigger or a
+		button that no pad holds; Halo 3 gameplay round 2) */
+		if (held)
+		{
+			int b;
+
+			held = 0;
+			pad->sThumbLX = pad->sThumbLY = pad->sThumbRX = pad->sThumbRY = 0;
+			for (b = 0; b < 8; b++)
+				pad->bAnalogButtons[b] = 0;
+			pad->wButtons &= (WORD)~(XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB);
+		}
 		return;
+	}
+	held = 1;
 	halo2_test_pad_hold.reads--;
 	pad->sThumbLX = (SHORT)(halo2_test_pad_hold.sticks[0] * 32767.0f);
 	pad->sThumbLY = (SHORT)(halo2_test_pad_hold.sticks[1] * 32767.0f);

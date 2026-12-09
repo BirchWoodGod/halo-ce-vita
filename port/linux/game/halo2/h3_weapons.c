@@ -311,6 +311,9 @@ struct h3w_jpt
 	short side_effect;
 	char category[32];
 	char name[64];
+	/* (gameplay round 2) Halo 3's damage table's multiplier for it on a
+	Spartan's shield [0] and body [1] (h3w_spartan_multipliers) */
+	float spartan[2];
 };
 
 /* what a Halo 3 weapon keeps beside h2w_weapon's fields */
@@ -1215,10 +1218,31 @@ H2_ALIGN static struct h2w_graph *h3w_graph_make(struct h2_graph_source const *s
 
 					if (!q)
 						continue;
+					if (getenv("HALO_H3_WEAPON_EVENTS"))
+						platform_log("h3 weapon events: %s %s frames %d: event %ld type %d frame %d", source->tag_name(source->context, jmad),
+							name, (int)frames, ev, (int)read16(q), (int)read16(q + 2));
 					if (read16(q) == 0)
 						a->key_frame = read16(q + 2);
 					else if (read16(q) == 1)
 						a->second_key_frame = read16(q + 2);
+				}
+				/* (a reload's: its type 4 event - the frame the disc lets the
+				weapon fire again, the reload's rest cut short: AR/BR 52 of
+				58, magnum 47 of 50, carbine 63 of 69 in Xenia - held as its
+				second key frame, which a reload has none of otherwise:
+				h3_gameplay_reload_ticks) */
+				if ((slot == 7 || slot == 8) && a->second_key_frame == NONE)
+				{
+					for (ev = 0; ev < event_count; ev++)
+					{
+						unsigned char const *q = source->at(source->context, events + 4 * (unsigned long)ev, 4);
+
+						if (q && read16(q) == 4 && read16(q + 2) > 0 && read16(q + 2) < frames)
+						{
+							a->second_key_frame = read16(q + 2);
+							break;
+						}
+					}
 				}
 			}
 		}
@@ -1355,6 +1379,121 @@ H2_ALIGN static boolean h3w_damage_read(struct h3_cache *cache, long tag, float 
 	return TRUE;
 }
 
+/* (gameplay round 2) Halo 3's damage table on a Spartan: a damage
+effect's multiplier on the player's shield [0] and body [1]. Halo 3 scales
+each damage by its damage group's multiplier for the armor of the material
+it lands on (the globals' damage table: groups by name, each an armor
+modifier list; a global material names its general and specific armor);
+this engine's damage effects have one modifier a material type, and the
+player is the kit's cyborg (shield: its energy shield type, body: its
+cyborg type), so a made damage effect carries the Spartan's two.
+Read (MCC layouts, Assembly's Halo3MCC matg): matg 0x3EC the damage table
+(0xC each: groups 0x10 each - name, armor modifiers 8 each: name,
+multiplier), 0x464 the global materials (0x170 each: name, general armor
+0xC, specific armor 0x10); the Spartan's materials the mp_masterchief
+hlmt's on every map (energy_shield_thin_hum_masterchief for the shield,
+hard_metal_thin_hum_masterchief for the body: armors energy_shield_thin /
+hard_metal_thin, specific *_player). A damage effect's groups: its general
+(jpt 0x50) and specific (0x54) damage. Rule (INFERRED - the table's
+lookup is not documented): the specific group if the table lists the
+armor under it, else the general group; the specific armor before the
+general; 1 if none. Table 0 of the two the globals hold (table 1 gives a
+bullet x4 on the "_player" shield armor, which no Xenia game shows).
+Observed in Xenia (Guardian, a frag at the player's feet): 80 points of
+the explosion's 160 - explosion_small's 0.5 on both. HALO_H3_DAMAGE_TABLE=0:
+the stand-in's modifiers, as before. */
+static struct
+{
+	void const *cache;
+	boolean read;
+	unsigned long table;        /* (table 0's groups block's element address, its count) */
+	long group_count;
+	char armor[2][2][48];       /* [shield, body][general, specific] */
+} h3w_dt;
+
+H2_ALIGN static void h3w_spartan_multipliers(struct h3_cache *cache, char const *general, char const *specific, float *out)
+{
+	static char const *const materials[2] = { "energy_shield_thin_hum_masterchief", "hard_metal_thin_hum_masterchief" };
+	long side;
+
+	/* (-1: none - the stand-in's modifiers stay) */
+	out[0] = out[1] = -1.0f;
+	if (getenv("HALO_H3_DAMAGE_TABLE") && !atoi(getenv("HALO_H3_DAMAGE_TABLE")))
+		return;
+	if (h3w_dt.cache != cache)
+	{
+		long matg = h3_cache_find_tag(cache, 'matg', NULL), count, i, k;
+		unsigned long tables, elements;
+		struct h3_cache_tag t;
+
+		memset(&h3w_dt, 0, sizeof(h3w_dt));
+		h3w_dt.cache = cache;
+		if (matg != NONE && h3_cache_tag_get(cache, matg, &t) && t.address &&
+			h3_cache_block(cache, t.address + 0x3EC, 0xC, &count, &tables) && count > 0 &&
+			h3_cache_block(cache, tables, 0x10, &h3w_dt.group_count, &h3w_dt.table) &&
+			h3_cache_block(cache, t.address + 0x464, 0x170, &count, &elements))
+		{
+			for (i = 0; i < count; i++)
+			{
+				char const *name = h3_cache_string(cache, h3_cache_read32(cache, elements + 0x170 * (unsigned long)i));
+
+				for (k = 0; k < 2; k++)
+				{
+					if (!strcmp(name, materials[k]))
+					{
+						snprintf(h3w_dt.armor[k][0], sizeof(h3w_dt.armor[k][0]), "%s",
+							h3_cache_string(cache, h3_cache_read32(cache, elements + 0x170 * (unsigned long)i + 0xC)));
+						snprintf(h3w_dt.armor[k][1], sizeof(h3w_dt.armor[k][1]), "%s",
+							h3_cache_string(cache, h3_cache_read32(cache, elements + 0x170 * (unsigned long)i + 0x10)));
+					}
+				}
+			}
+			h3w_dt.read = h3w_dt.armor[0][0][0] && h3w_dt.armor[1][0][0];
+		}
+		platform_log("h3 weapons: damage table: %s (%ld groups); the Spartan's shield %s/%s, body %s/%s",
+			h3w_dt.read ? "read" : "NOT read (the stand-ins' modifiers stay)", h3w_dt.group_count,
+			h3w_dt.armor[0][0], h3w_dt.armor[0][1], h3w_dt.armor[1][0], h3w_dt.armor[1][1]);
+	}
+	if (!h3w_dt.read)
+		return;
+	out[0] = out[1] = 1.0f;
+	for (side = 0; side < 2; side++)
+	{
+		char const *groups[2] = { specific, general };
+		long g, e, a, found = 0;
+
+		for (g = 0; g < 2 && !found; g++)
+		{
+			if (!groups[g] || !groups[g][0])
+				continue;
+			for (e = 0; e < h3w_dt.group_count && !found; e++)
+			{
+				unsigned long group = h3w_dt.table + 0x10 * (unsigned long)e, modifiers;
+				long modifier_count;
+
+				if (strcmp(h3_cache_string(cache, h3_cache_read32(cache, group)), groups[g]) ||
+					!h3_cache_block(cache, group + 4, 8, &modifier_count, &modifiers))
+					continue;
+				for (a = 1; a >= 0 && !found; a--)
+				{
+					long m;
+
+					for (m = 0; m < modifier_count; m++)
+					{
+						if (h3w_dt.armor[side][a][0] &&
+							!strcmp(h3_cache_string(cache, h3_cache_read32(cache, modifiers + 8 * (unsigned long)m)), h3w_dt.armor[side][a]))
+						{
+							out[side] = h3_cache_readf(cache, modifiers + 8 * (unsigned long)m + 4);
+							found = 1;
+							break;
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
 /* a Halo 3 damage effect read whole (h3w_jpt): FALSE (valid FALSE) if
 there is none */
 H2_ALIGN static boolean h3w_jpt_read(struct h3_cache *cache, long tag, struct h3w_jpt *j)
@@ -1377,6 +1516,8 @@ H2_ALIGN static boolean h3w_jpt_read(struct h3_cache *cache, long tag, struct h3
 	j->acceleration = d[3];
 	j->side_effect = h3_cache_read16(cache, t.address + 0x10);
 	snprintf(j->name, sizeof(j->name), "%s", tag_short_name(h3_cache_tag_name(cache, tag)));
+	h3w_spartan_multipliers(cache, j->category, h3_cache_string(cache, h3_cache_read32(cache, t.address + H3W_JPT_CATEGORY + 4)),
+		j->spartan);
 	j->valid = TRUE;
 	return TRUE;
 }
@@ -1724,6 +1865,31 @@ H2_ALIGN static struct h2w_weapon *h3w_weapon_make(struct build *build, struct h
 		w->projectile_velocity[0], w->projectile_velocity[1], w->projectile_range, w->damage[1], w->damage[2], w->h3->impact[0].category,
 		w->damage_flags, w->heat_per_round, w->heat[0], w->heat[1], w->heat[4], w->heat[6], w->age_per_round, w->melee_hit[2],
 		w->melee_pyramid[0], w->melee_pyramid[1], w->melee_pyramid[2]);
+	/* (its first-person timings: each slot's first animation's frames and
+	key frames - reload empty 7, full 8, ready 10, put away 11, melee 13 -,
+	held alone and dual wielded) */
+	if (w->graph)
+	{
+		static short const slots[] = { 7, 8, 10, 11, 13, 23, 24, 25 };
+		char line[512];
+		size_t at = 0;
+		long s, set;
+
+		for (set = 0; set < 2; set++)
+		{
+			for (s = 0; s < (long)(sizeof(slots) / sizeof(slots[0])); s++)
+			{
+				short a = w->graph->slots[set][slots[s]];
+
+				if (a != NONE && at < sizeof(line) - 64)
+					at += (size_t)snprintf(line + at, sizeof(line) - at, " %s%d:%s %d (key %d, %d)", set ? "dual " : "", (int)slots[s],
+						w->graph->animations[a].name, (int)w->graph->animations[a].frame_count,
+						(int)w->graph->animations[a].key_frame, (int)w->graph->animations[a].second_key_frame);
+			}
+		}
+		line[at] = 0;
+		platform_log("h3 weapon timings: %s: reload time %.2f s;%s", w->name, w->reload_time, line);
+	}
 	for (i = 0; i < 2; i++)
 	{
 		struct h3w_jpt const *js[4] = { &w->h3->detonation[i], &w->h3->attached[i], &w->h3->super_[i], &w->h3->attached_super[i] };
@@ -1783,6 +1949,9 @@ spike (claymore_grenade) and firebomb grenades too, the third and fourth
 types (h2w.grenades[2..3]: h3_weapons_extra_grenades below, h2_weapons.c's
 h2w_extra_grenades_write) */
 static boolean h3w_grenades_made;
+/* (gameplay round 2) each made grenade's Halo 3 multipliers on the Spartan:
+[grenade][explosion, stuck][shield, body], -1 none (h3w_spartan_multipliers) */
+static float h3w_grenade_spartan[8][2][2];
 
 /* Halo 3's globals' grenades block (MCC's matg layout, the 360's
 translated: 0x41C, 0x34 each - maximum count 0, equipment 0x14, projectile
@@ -2015,6 +2184,17 @@ H2_ALIGN static void h3_weapons_grenades_gather(struct build *build, struct h3_c
 		g->explosion.damage_upper[0] = explosion.damage[1];
 		g->explosion.damage_upper[1] = explosion.damage[2];
 		g->explosion.acceleration = explosion.acceleration;
+		/* (gameplay round 2: its damage table multipliers on the Spartan, put
+		into its loaded damage effects by h3_weapons_grenade_damage_apply) */
+		if (k < (long)NUMBEROF(h3w_grenade_spartan))
+		{
+			h3w_grenade_spartan[k][0][0] = explosion.spartan[0];
+			h3w_grenade_spartan[k][0][1] = explosion.spartan[1];
+			h3w_grenade_spartan[k][1][0] = attached.valid ? attached.spartan[0] : -1.0f;
+			h3w_grenade_spartan[k][1][1] = attached.valid ? attached.spartan[1] : -1.0f;
+			platform_log("h3 weapons: grenade %ld %s: the Spartan's explosion x%.3g/x%.3g (shield/body), stuck x%.3g/x%.3g", k,
+				tag_short_name(name), explosion.spartan[0], explosion.spartan[1], h3w_grenade_spartan[k][1][0], h3w_grenade_spartan[k][1][1]);
+		}
 		g->attached.valid = attached.valid;
 		g->attached.tag = NONE;
 		if (attached.valid)
@@ -2085,6 +2265,14 @@ H2_ALIGN static void h3_weapons_gather(struct build *build)
 
 	h3w_bitmaps.count = 0;
 	h3w_grenades_made = FALSE;
+	{
+		long a, b, c;
+
+		for (a = 0; a < 8; a++)
+			for (b = 0; b < 2; b++)
+				for (c = 0; c < 2; c++)
+					h3w_grenade_spartan[a][b][c] = -1.0f;
+	}
 	h2w.extra_grenades = 0;
 	if (!h3_weapons_on() || (!h3w_level.on && (!h2_cache_is_mcc(build->cache) || h2_level_is_main_menu(build->cache))))
 		return;
@@ -2194,6 +2382,14 @@ H2_ALIGN static void h3w_jpt_write(struct region *r, unsigned long root, struct 
 	if (j->side_effect >= 0 && j->side_effect <= 3)
 		write16(region_at(r, root + offsetof(struct damage_effect_definition, damage.side_effect)), (unsigned short)j->side_effect);
 	write32(region_at(r, root + offsetof(struct damage_effect_definition, damage.flags)), flags);
+	/* (its Halo 3 multipliers on the Spartan: the player's energy shield and
+	cyborg material types, h3w_spartan_multipliers; none read: the stand-in's) */
+	if (j->spartan[0] < 0.0f)
+		return;
+	platform_log("h3 weapons: damage %s (%s): the Spartan's shield x%.3g, body x%.3g", j->name, j->category, j->spartan[0], j->spartan[1]);
+	writef(region_at(r, root + offsetof(struct damage_effect_definition, damage.material_modifiers) + 4 * _material_cyborg_energy_shield),
+		j->spartan[0]);
+	writef(region_at(r, root + offsetof(struct damage_effect_definition, damage.material_modifiers) + 4 * _material_cyborg), j->spartan[1]);
 }
 
 /* a Halo 3 damage effect made in a slot of the weapon's tags: the base
@@ -2449,9 +2645,82 @@ long h3_weapons_for(char const *h3_name)
 	return NONE;
 }
 
+/* (gameplay round 2; halo2_mode.c's Halo 3 level loaded, h3_gameplay_map_loaded)
+each globals grenade's damage effects - its projectile's detonation effect's
+damage parts and its stuck damage - given that grenade's Halo 3 multipliers
+on the Spartan (the kit's grenade projectiles carry Halo 3's values,
+h2_weapons.c writes them; their material modifiers were the kit's: a frag
+at the feet took 160 of a Spartan's 115 in this engine, 80 in Xenia) */
+void h3_weapons_grenade_damage_apply(void)
+{
+	/* (the globals as loaded, NULL before - halo2_mode.c calls this as the
+	level's tags come in; scenario_get_game_globals asserts on none) */
+	struct game_globals *globals = global_game_globals;
+	long k;
+
+	if (!globals)
+		return;
+	for (k = 0; k < globals->grenades.count && k < (long)NUMBEROF(h3w_grenade_spartan); k++)
+	{
+		struct game_globals_grenade *grenade = TAG_BLOCK_GET_ELEMENT(&globals->grenades, k, struct game_globals_grenade);
+		struct projectile_definition *projectile;
+		long side, e, p, written = 0;
+
+		if (!grenade || grenade->projectile.index == NONE || h3w_grenade_spartan[k][0][0] < 0.0f)
+			continue;
+		projectile = (struct projectile_definition *)tag_get('proj', grenade->projectile.index);
+		for (side = 0; side < 2; side++)
+		{
+			float const *m = h3w_grenade_spartan[k][side];
+
+			if (m[0] < 0.0f)
+				continue;
+			if (side == 1)
+			{
+				if (projectile->projectile.attached_detonation_damage.index != NONE)
+				{
+					struct damage_effect_definition *d = damage_effect_definition_get(projectile->projectile.attached_detonation_damage.index);
+
+					d->damage.material_modifiers[_material_cyborg_energy_shield] = m[0];
+					d->damage.material_modifiers[_material_cyborg] = m[1];
+					written++;
+				}
+				continue;
+			}
+			if (projectile->projectile.effect.index == NONE)
+				continue;
+			{
+				struct effect_definition *effect = (struct effect_definition *)tag_get('effe', projectile->projectile.effect.index);
+
+				for (e = 0; e < effect->events.count; e++)
+				{
+					struct effect_event_definition *event = TAG_BLOCK_GET_ELEMENT(&effect->events, e, struct effect_event_definition);
+
+					for (p = 0; event && p < event->parts.count; p++)
+					{
+						struct effect_part_definition *part = TAG_BLOCK_GET_ELEMENT(&event->parts, p, struct effect_part_definition);
+
+						if (part && part->reference.group_tag == 'jpt!' && part->reference.index != NONE)
+						{
+							struct damage_effect_definition *d = damage_effect_definition_get(part->reference.index);
+
+							d->damage.material_modifiers[_material_cyborg_energy_shield] = m[0];
+							d->damage.material_modifiers[_material_cyborg] = m[1];
+							written++;
+						}
+					}
+				}
+			}
+		}
+		platform_log("h3 weapons: grenade %ld (%s): %ld damage effects given the Spartan's multipliers", k,
+			tag_get_name(grenade->projectile.index), written);
+	}
+}
+
 #else
 
 /* (built alone: nothing - h2_level.c compiles it) */
 typedef int h3_weapons_compiled_in_h2_level;
+
 
 #endif
