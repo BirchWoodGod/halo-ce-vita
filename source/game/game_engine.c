@@ -637,6 +637,7 @@ boolean cache_file_tags_are_ce(void);
 #include "game_modes.h" /* port: the game modes layer (docs/modes.md) */
 #include "game_engine_playlist.h" /* port: the built-ins' builders */
 #include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
+#include "shadowrun_buy_menu.h" /* port: port/linux/game/shadowrun_buy_menu.c */
 #ifndef HALO_CONSOLE_NO_FORGE
 #include "forge.h" /* port: port/linux/game/forge.c */
 #endif
@@ -4285,6 +4286,10 @@ static void game_engine_post_rasterize_in_game(
 	if (game_engine && player)
 		game_engine_bomb_rasterize(player_index);
 #endif
+	/* port: the Shadowrun prototype's HUD and buy menu, its game type's
+	(port/linux/game/shadowrun_buy_menu.c) */
+	if (game_engine && player && shadowrun_mode_active())
+		shadowrun_buy_menu_rasterize((short)local_player_index);
 
 	gamepad = input_get_gamepad_state(local_player_index);
 	fade = game_engine_globals.hud_message_timers[local_player_index];

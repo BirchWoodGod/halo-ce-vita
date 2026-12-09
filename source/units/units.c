@@ -714,6 +714,7 @@ symbols in this file:
 #include "host_rules.h" /* port: network.air_turn_aim */
 #include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 #include "shadowrun_abilities.h" /* port: port/linux/game/shadowrun_abilities.c */
+#include "shadowrun_buy_menu.h" /* port: port/linux/game/shadowrun_buy_menu.c */
 #endif
 
 /* port: the control and animation impulses the host's actors give their
@@ -1056,7 +1057,10 @@ void units_initialize_for_new_map(
 	memset(unit_globals, 0, offsetof(struct unit_globals, used_time));
 	/* port: the Shadowrun prototype's abilities (shadowrun_abilities.c) */
 	if (shadowrun_mode_active())
+	{
 		shadowrun_abilities_reset();
+		shadowrun_buy_menu_reset();
+	}
 
 	return;
 }

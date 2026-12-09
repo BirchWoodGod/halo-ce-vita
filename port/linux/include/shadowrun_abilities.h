@@ -2,7 +2,9 @@
 SHADOWRUN_ABILITIES.H
 
 The Shadowrun prototype's magic and tech on its units
-(port/linux/game/shadowrun_abilities.c), in Shadowrun mode only.
+(port/linux/game/shadowrun_abilities.c), in Shadowrun mode only: what a
+player's unit owns (its executable's unit object 0x490 on), the magic or
+grenade it has selected (0x534), its essence (0xA74) and the casts.
 
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
@@ -12,6 +14,27 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #ifndef SHADOWRUN_ABILITIES_H
 #define SHADOWRUN_ABILITIES_H
 
+/* its abilities (its unit object's 0x490 int[18], by these), its selected
+slot being one more (0: the grenade) */
+enum
+{
+	_shadowrun_magic_teleport = 0,
+	_shadowrun_magic_gust,
+	_shadowrun_magic_tree_of_life,
+	_shadowrun_magic_resurrection,
+	_shadowrun_magic_strangle,
+	_shadowrun_magic_summon_elemental,
+	_shadowrun_magic_spirit_animal,
+	_shadowrun_magic_pillar_of_salt,
+	_shadowrun_magic_ghost,
+	NUMBER_OF_SHADOWRUN_ABILITIES = 18,
+
+	/* its tech's levels (its unit object's 0x4D8 int[16], by its tech
+	numbers: enhanced vision 1, smartlink 2, gecko 4, glider 6, zoom 11,
+	hologram 12, hearing 13, 14) */
+	NUMBER_OF_SHADOWRUN_TECH = 16,
+};
+
 /* a unit's abilities for this tick, at the end of unit_update (its own
 executable's unit update casts and moves them there, 0x169A87 on): nothing
 outside Shadowrun mode */
@@ -19,5 +42,35 @@ void shadowrun_abilities_unit_update(long unit_index);
 
 /* every unit's abilities forgotten (a new map) */
 void shadowrun_abilities_reset(void);
+
+/* the player's unit's: how many of an ability it has; its selected slot
+(0 the grenade, an ability's index + 1); the next it has after the
+selected one, as its 0x15D050 picks it (0 when none); its tech's level */
+long shadowrun_abilities_count(long player_index, long ability);
+long shadowrun_abilities_selected(long player_index);
+long shadowrun_abilities_next(long player_index);
+void shadowrun_abilities_select(long player_index, long slot);
+long shadowrun_abilities_tech_level(long player_index, long tech);
+
+/* the unit is given an ability (its 0x15CF70: one) or a tech level (its
+0x162DA0 adds one, 0x162BD0 takes one): FALSE when it has the ability */
+boolean shadowrun_abilities_give(long player_index, long ability);
+void shadowrun_abilities_give_tech(long player_index, long tech, boolean add);
+
+/* its anti-magic grenades (its unit object's 0x2E4, a third grenade Halo's
+units have no room for) */
+long shadowrun_abilities_antimagic_grenades(long player_index);
+void shadowrun_abilities_add_antimagic_grenade(long player_index);
+
+/* the player's cast button this tick (the grenade button with a magic
+selected: its 0x9B810 turns it from a throw into a cast) */
+void shadowrun_abilities_request_cast(long player_index);
+
+/* its essence (its unit object's 0xA74) and its level's most (its srud's
+level block, 0x400): FALSE when the player has no unit */
+boolean shadowrun_abilities_essence(long player_index, real *essence, long *maximum);
+
+/* the HUD's name of a slot (its table at 0x28F3CC + 0x18) */
+char const *shadowrun_abilities_slot_name(long slot);
 
 #endif

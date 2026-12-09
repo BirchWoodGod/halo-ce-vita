@@ -47,8 +47,10 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "text/unicode.h"
 #include "halo_port_limits.h"
 #include "shadowrun_mode.h"
+#include "shadowrun_buy_menu.h"
 
 #include <stddef.h>
+#include <stdlib.h>
 
 /* ---------- constants */
 
@@ -79,7 +81,19 @@ struct shadowrun_settings
 	long money_kill;            /* 0x28 a kill of a player's first life */
 	long money_kill_again;      /* 0x2C of a later one */
 	long money_team_kill;       /* 0x30 */
-	byte unknown34[0x98 - 0x34];
+	long unknown34[(0x60 - 0x34) / 4];
+	long money_magic_kill;      /* 0x60 a kill its magic made (the caster's) */
+	long money_magic_kill_again;/* 0x64 */
+	long team_money_kill;       /* 0x68 the killer's team's, a kill */
+	long unknown6C;
+	long team_money_magic_kill; /* 0x70 */
+	long team_money_kill_again; /* 0x74 */
+	long team_money_magic_kill_again; /* 0x78 */
+	long unknown7C;
+	long team_money_team_kill;  /* 0x80 */
+	long unknown84[3];
+	long controller_preset;     /* 0x90 its controller preset (15) */
+	long starting_money;        /* 0x94 a player's money as they join */
 	long rounds_to_win;         /* 0x98 */
 };
 
@@ -92,7 +106,8 @@ struct shadowrun_player
 	long death_round;
 	long deaths;
 	long kills;
-	long money;
+	long money;                 /* its player's 0x178 */
+	long income;                /* 0x1B8: paid each new round */
 };
 
 /* ---------- prototypes */
@@ -122,7 +137,8 @@ static struct
 /* the rules its own maps play by, where a map has no block */
 static struct shadowrun_settings const shadowrun_default_settings =
 {
-	13, 300, FALSE, { 0 }, 1, 1, 8, 5, 30, 1000, 1000, 500, 250, -1000, { 0 }, 7
+	13, 300, FALSE, { 0 }, 1, 1, 8, 5, 30, 1000, 1000, 500, 250, -1000, { 0 },
+	0, 0, 0, 0, 0, 0, 0, 0, 0, { 0 }, 15, 0, 7
 };
 
 /* ---------- private code */
@@ -162,6 +178,23 @@ static void shadowrun_read_settings(
 	{
 		shadowrun_mode_log("the globals have no Shadowrun rules: its own maps' are played");
 	}
+	shadowrun_mode_log("money: start %ld, round won %ld lost %ld, kill %ld (again %ld, team kill %ld), "
+		"team's share %ld (again %ld, team kill %ld)", shadowrun_globals.settings.starting_money,
+		shadowrun_globals.settings.money_round_won, shadowrun_globals.settings.money_round_lost,
+		shadowrun_globals.settings.money_kill, shadowrun_globals.settings.money_kill_again,
+		shadowrun_globals.settings.money_team_kill, shadowrun_globals.settings.team_money_kill,
+		shadowrun_globals.settings.team_money_kill_again, shadowrun_globals.settings.team_money_team_kill);
+	/* (a test's switch: a solo test's round runs, as no one is on blue) */
+	if (getenv("HALO_SHADOWRUN_TEST_NO_ELIMINATION"))
+	{
+		shadowrun_globals.settings.no_elimination = TRUE;
+		shadowrun_mode_log("test: no elimination (HALO_SHADOWRUN_TEST_NO_ELIMINATION)");
+	}
+	if (getenv("HALO_SHADOWRUN_TEST_MONEY"))
+	{
+		shadowrun_globals.settings.starting_money = atol(getenv("HALO_SHADOWRUN_TEST_MONEY"));
+		shadowrun_mode_log("test: starting money %ld (HALO_SHADOWRUN_TEST_MONEY)", shadowrun_globals.settings.starting_money);
+	}
 	/* (none of them below one) */
 	shadowrun_globals.settings.round_count = MAX(shadowrun_globals.settings.round_count, 1);
 	shadowrun_globals.settings.rounds_to_win = MAX(shadowrun_globals.settings.rounds_to_win, 1);
@@ -177,6 +210,22 @@ static void shadowrun_add_money(
 
 	if (player)
 		player->money = MAX(player->money + amount, 0);
+}
+
+/* every player of a team given money (its 0x95520) */
+static void shadowrun_add_team_money(
+	long team_index,
+	long amount)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (player->team_index == team_index)
+			shadowrun_add_money(iterator.datum_index, amount);
+	}
 }
 
 /* a round over: the winners' money and the losers', and the pause before
@@ -217,7 +266,11 @@ static void shadowrun_new_round(
 		struct shadowrun_player *round_player = shadowrun_player_get(iterator.datum_index);
 
 		if (round_player)
+		{
 			round_player->deaths = 0;
+			/* (its income, 0 unless its level block gave one: 0x97A82) */
+			round_player->money += round_player->income;
+		}
 		if (player->unit_index != NONE)
 		{
 			struct object_datum *unit = object_get(player->unit_index);
@@ -304,7 +357,11 @@ static void shadowrun_engine_player_added(
 	struct shadowrun_player *player = shadowrun_player_get(player_index);
 
 	if (player)
+	{
 		csmemset(player, 0, sizeof(*player));
+		/* (its 0x9ED9F: the globals' starting money, income none) */
+		player->money = shadowrun_globals.settings.starting_money;
+	}
 }
 
 static void shadowrun_engine_handle_message(
@@ -340,7 +397,17 @@ static void shadowrun_engine_update(
 	}
 	if (shadowrun_globals.buy_phase)
 	{
-		/* (the buy menus are open the whole phase: not drawn yet) */
+		/* (the buy menus are opened each tick of the phase: its 0x97D00
+		calls 0x86B00 for each local player) */
+		{
+			short local_player_index;
+
+			for (local_player_index = 0; local_player_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local_player_index++)
+			{
+				if (local_player_get_player_index(local_player_index) != NONE)
+					shadowrun_buy_menu_open(local_player_index);
+			}
+		}
 		if (now > shadowrun_globals.phase_start_time + settings->buy_seconds * TICKS_PER_SECOND)
 		{
 			shadowrun_globals.buy_phase = FALSE;
@@ -364,6 +431,13 @@ static void shadowrun_engine_update(
 		now > shadowrun_globals.round_start_time + settings->buy_menu_seconds * TICKS_PER_SECOND)
 	{
 		shadowrun_globals.buy_menus_closed = TRUE;
+		/* (its 0x86BF0 for each local player) */
+		{
+			short local_player_index;
+
+			for (local_player_index = 0; local_player_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local_player_index++)
+				shadowrun_buy_menu_close(local_player_index);
+		}
 	}
 	/* blue holds out to the round's time */
 	if (settings->round_seconds > 0 &&
@@ -451,14 +525,23 @@ static void shadowrun_engine_player_killed_player(
 	(void)killing_object_index;
 	if (shadowrun_globals.between_rounds)
 		return;
+	/* (its own 0x96A90; a kill its magic made pays the caster at 0x60/0x64
+	and the team at 0x70/0x78: no magic kills here yet) */
 	if (killer && killing_player_index != dead_player_index)
 	{
+		struct shadowrun_settings const *settings = &shadowrun_globals.settings;
+		boolean again = dead && dead->death_round == shadowrun_globals.round;
+
 		if (friendly_fire)
-			shadowrun_add_money(killing_player_index, shadowrun_globals.settings.money_team_kill);
+		{
+			shadowrun_add_money(killing_player_index, settings->money_team_kill);
+			shadowrun_add_team_money(player_get(killing_player_index)->team_index, settings->team_money_team_kill);
+		}
 		else
 		{
-			shadowrun_add_money(killing_player_index, dead && dead->death_round == shadowrun_globals.round ?
-				shadowrun_globals.settings.money_kill_again : shadowrun_globals.settings.money_kill);
+			shadowrun_add_money(killing_player_index, again ? settings->money_kill_again : settings->money_kill);
+			shadowrun_add_team_money(player_get(killing_player_index)->team_index,
+				again ? settings->team_money_kill_again : settings->team_money_kill);
 			killer->kills++;
 		}
 	}
@@ -520,6 +603,36 @@ static boolean shadowrun_engine_player_may_spawn(
 }
 
 /* ---------- public code */
+
+boolean game_engine_shadowrun_running(
+	void)
+{
+	return shadowrun_mode_active() && game_engine && game_engine->type == game_engine_shadowrun;
+}
+
+long game_engine_shadowrun_money(
+	long player_index)
+{
+	struct shadowrun_player *player = game_engine_shadowrun_running() ? shadowrun_player_get(player_index) : NULL;
+
+	return player ? player->money : 0;
+}
+
+void game_engine_shadowrun_set_money(
+	long player_index,
+	long money)
+{
+	struct shadowrun_player *player = game_engine_shadowrun_running() ? shadowrun_player_get(player_index) : NULL;
+
+	if (player)
+		player->money = money;
+}
+
+boolean game_engine_shadowrun_menus_held(
+	void)
+{
+	return game_engine_shadowrun_running() && (shadowrun_globals.buy_phase || shadowrun_globals.between_rounds);
+}
 
 /* its own executable's default gametype (its first): ShadowRun, teams,
 friendly waypoints, no shields, double health, 60-tick respawns */

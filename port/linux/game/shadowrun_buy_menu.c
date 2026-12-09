@@ -1,0 +1,1076 @@
+/*
+SHADOWRUN_BUY_MENU.C
+
+The Shadowrun prototype's buy menu, its magic wheel and its HUD, in
+Shadowrun mode's ShadowRun game type only (shadowrun_mode.c,
+source/game/game_engine_shadowrun.c). Read from its executable in Ghidra
+and written fresh on our engine.
+
+Its executable draws them itself, over the HUD (0x90230, its game type's
+part of the post-rasterize), with Halo's text and its own quads: not
+ui.map's widgets. Each local player has a menu (its 0x3F5720, 0x34 bytes
+a player): open (0x724), its page (0x728: 0 the top, 1 tech, 2 magic, 3
+weapons, 4 gifts), the gift page's flag (0x72C), the item under the
+cursor (0x730), the stick's latches (0x734 to 0x737), the cursor's blink
+(0x738, 0x73C) and the last purchase's time (0x748: one each 30 ticks).
+
+Its items are one table (0x280F74, 29 of 24 bytes): an id, a category (0
+the top page's, 1 tech, 2 magic, 3 weapons), a price (100 there, each
+filled from the unit's srud: 0x86850), a name, and a tech's second price,
+its removal's. The top page is Weapon, Tech, Magic, Gift and Done.
+
+Its input (0x9B810 with 0x81B20, 0x8D670, 0x8E0C0): the move stick down
+past half (and not sideways) is the next item of the page, up the one
+before, each once until the stick is back in the middle; the menu's
+select (abstract button 15, A) buys what is under the cursor (0x8D670),
+its back (16, B) goes back to the top page or closes it (0x8E0C0), and 14
+(Black) opens or closes it. Neither Done nor back closes it while its game
+type holds it open (the buy phase and between rounds: 0x95840). The open
+menu takes the player's movement (0x9C186). Here the keyboard's are the
+jump key (select), the key on B (back) and B for the toggle.
+
+A purchase is paid at once (the player's money, 0x178) and the item comes
+with the player's next update (its player action, applied at 0xA0380 and
+in the unit's update 0x168929): a weapon (the srud's reference, 0x43C
+on) into the hands, dropping the one held when two are carried (0x167200);
+a grenade (two at most); a magic (one of each: 0x15CF70); a tech's level
+(a second purchase of one removes it). A gift is 250 to a teammate. Money
+it cannot pay, or a weapon held already, is a refusal and its sound.
+
+The magic wheel (0x725, its controller preset 15's): melee (B) held opens
+it, the move stick points at one of eight places (0x81B20's radial: up the
+grenade, right Teleport, up right Tree of Life, down right Summon
+Elemental, down Ghost, down left Resurrection, left Gust, up left
+Strangle), taken when the unit has it, and letting go selects it. With a
+magic selected the grenade button casts it (0x9B810).
+
+Approximate here, not read yet: the menu's exact layout (0x8E230 sizes it
+by the font: the header two lines down, five rows a line and a half
+apart around the cursor, names right-aligned to the middle, prices from
+40 pixels past it), its essence cost bars (0x82410 per row), the wheel's
+art (0x88560), the race menu (0x745, never opened in this build) and the
+rack purchase (abstract 17, 0x86670).
+
+SPDX-FileCopyrightText: 2026 The Chupathingy contributors
+SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
+SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#include "cseries.h"
+#include "cseries/errors.h"
+#include "game/game.h"
+#include "game/players.h"
+#include "interface/hud.h"
+#include "interface/hud_messaging.h"
+#include "input/input.h"
+#include "math/real_math.h"
+#include "objects/objects.h"
+#include "objects/object_definitions.h"
+#include "rasterizer/rasterizer.h"
+#include "render/render.h"
+#include "sound/game_sound.h"
+#include "tag_files/tag_groups.h"
+#include "text/draw_string.h"
+#include "text/font_group.h"
+#include "units/units.h"
+#include "items/weapons.h"
+#include "halo_port_limits.h"
+#include "shadowrun_mode.h"
+#include "shadowrun_abilities.h"
+#include "shadowrun_buy_menu.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include <wchar.h>
+
+/* ---------- constants */
+
+enum
+{
+	SHADOWRUN_UNIT_DATA_TAG = 0x73727564,   /* 'srud' */
+	SHADOWRUN_BUY_MENU_TAG = 0x6275796D,    /* 'buym' */
+	SHADOWRUN_BIPED_UNIT_DATA_INDEX = 0x468,
+	/* the srud's buym reference's index (its reference at 0x4F0) */
+	SHADOWRUN_UNIT_DATA_BUY_MENU_INDEX = 0x4FC,
+
+	NUMBER_OF_SHADOWRUN_BUY_ITEMS = 29,
+	/* one purchase each 30 ticks (0x748) */
+	SHADOWRUN_BUY_TICKS = 30,
+	/* the cursor's blink (0x73C + 15) */
+	SHADOWRUN_BLINK_TICKS = 15,
+	SHADOWRUN_GIFT_MONEY = 250,
+	SHADOWRUN_MENU_ROWS = 5,
+};
+
+/* its categories (the table's second field, and the page shown) */
+enum
+{
+	_shadowrun_page_top = 0,
+	_shadowrun_page_tech,
+	_shadowrun_page_magic,
+	_shadowrun_page_weapons,
+	_shadowrun_page_gifts,
+};
+
+/* its buym's sounds (references; the index at +0xC), as 0x8D670 and the
+others play them */
+enum
+{
+	_shadowrun_sound_open = 0x00,
+	_shadowrun_sound_close = 0x10,
+	_shadowrun_sound_page = 0x20,
+	_shadowrun_sound_bought = 0x30,
+	_shadowrun_sound_magic = 0x40,
+	_shadowrun_sound_tech = 0x50,
+	_shadowrun_sound_cannot_pay = 0x60,
+	_shadowrun_sound_move = 0x70,
+	_shadowrun_sound_refused = 0x80,
+	_shadowrun_sound_grenade = 0xA0,
+};
+
+/* ---------- structures */
+
+struct shadowrun_buy_item
+{
+	long id;
+	long category;
+	long price;
+	char const *name;
+	long second_price;
+	/* where the srud has its price (and the tech's second), and a weapon's
+	reference's index (0x86850, 0x8D670) */
+	short price_offset;
+	short second_price_offset;
+	short weapon_offset;
+};
+
+struct shadowrun_buy_menu
+{
+	boolean open;              /* 0x724 */
+	boolean wheel_open;        /* 0x725 */
+	boolean gifts;             /* 0x72C */
+	boolean blink;             /* 0x738 */
+	long page;                 /* 0x728 */
+	long cursor;               /* 0x730 */
+	boolean up_latch, down_latch; /* 0x735, 0x737 */
+	long blink_time;           /* 0x73C */
+	long purchase_time;        /* 0x748 */
+	long wheel_slot;           /* 0x74C */
+	long wheel_place;
+	/* (this port: a frame's input is taken once a tick, and the buttons'
+	presses as edges) */
+	long input_time;
+	boolean accept_held, back_held, toggle_held;
+	boolean accept_pressed, back_pressed, toggle_pressed;
+};
+
+/* ---------- globals */
+
+/* its table, 0x280F74, in its order; the prices its srud gives (0x86850) */
+static struct shadowrun_buy_item shadowrun_buy_items[NUMBER_OF_SHADOWRUN_BUY_ITEMS] =
+{
+	{ 0x04, 0, 0, "Weapon", 0, -1, -1, -1 },
+	{ 0x02, 0, 0, "Tech", 0, -1, -1, -1 },
+	{ 0x03, 0, 0, "Magic", 0, -1, -1, -1 },
+	{ 0x06, 0, 0, "Gift", 0, -1, -1, -1 },
+	{ 0x00, 0, 0, "Done", 0, -1, -1, -1 },
+	{ 0x0D, 2, 100, "Ghost", 0, 0x544, -1, -1 },
+	{ 0x0E, 2, 100, "Gust", 0, 0x540, -1, -1 },
+	{ 0x0F, 2, 100, "Resurrection", 0, 0x59C, -1, -1 },
+	{ 0x0C, 2, 100, "Strangle", 0, 0x510, -1, -1 },
+	{ 0x09, 2, 100, "Teleport", 0, 0x504, -1, -1 },
+	{ 0x0A, 2, 100, "Tree of Life", 0, 0x508, -1, -1 },
+	{ 0x0B, 2, 100, "Summon Elemental", 0, 0x50C, -1, -1 },
+	{ 0x1A, 3, 100, "Assault Rifle", 0, 0x52C, -1, 0x43C },
+	{ 0x1E, 3, 100, "Flechette Pistol", 0, 0x528, -1, 0x47C },
+	{ 0x10, 3, 100, "Razorclaws", 0, 0x514, -1, 0x49C },
+	{ 0x11, 3, 100, "Katana", 0, 0x5A0, -1, 0x4AC },
+	{ 0x1F, 3, 100, "Shotgun", 0, 0x53C, -1, 0x48C },
+	{ 0x1C, 3, 100, "Mini Gun", 0, 0x534, -1, 0x45C },
+	{ 0x1B, 3, 100, "Sniper Rifle", 0, 0x530, -1, 0x44C },
+	{ 0x1D, 3, 100, "Rocket Launcher", 0, 0x538, -1, 0x46C },
+	{ 0x07, 3, 100, "Grenade", 0, 0x524, -1, -1 },
+	{ 0x08, 3, 100, "Anti-Magic Grenade", 0, 0x570, -1, -1 },
+	{ 0x15, 1, 100, "Zoom", 0, 0x574, 0x588, -1 },
+	{ 0x14, 1, 100, "Gecko", 0, 0x520, 0x56C, -1 },
+	{ 0x13, 1, 100, "Glider", 0, 0x51C, 0x568, -1 },
+	{ 0x17, 1, 100, "Hearing", 0, 0x57C, 0x590, -1 },
+	{ 0x16, 1, 100, "Hologram", 0, 0x578, 0x58C, -1 },
+	{ 0x19, 1, 100, "Smartlink", 0, 0x584, 0x598, -1 },
+	{ 0x12, 1, 100, "Enhanced Vision", 0, 0x518, 0x564, -1 },
+};
+
+/* the magic wheel's places (0x280F04: the slot of each; none in the
+middle) */
+static long const shadowrun_wheel_slots[9] = { -1, 0, 3, 1, 6, 9, 4, 2, 5 };
+
+static struct shadowrun_buy_menu shadowrun_buy_menus[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
+
+/* ---------- private code */
+
+static struct shadowrun_buy_menu *shadowrun_buy_menu_get(
+	short local_player_index)
+{
+	return VALID_INDEX(local_player_index, MAXIMUM_NUMBER_OF_LOCAL_PLAYERS) ?
+		&shadowrun_buy_menus[local_player_index] : NULL;
+}
+
+/* the local player's player and unit (NONE when none) */
+static long shadowrun_local_player(
+	short local_player_index,
+	long *unit_index)
+{
+	long player_index = local_player_get_player_index(local_player_index);
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+
+	*unit_index = player ? player->unit_index : NONE;
+	return player ? player_index : NONE;
+}
+
+/* the unit's srud (its biped's reference), NULL when none */
+static byte const *shadowrun_unit_data(
+	long unit_index)
+{
+	struct unit_datum *unit;
+	byte const *biped_definition;
+	long unit_data_index;
+
+	if (unit_index == NONE)
+		return NULL;
+	unit = unit_get(unit_index);
+	if (unit->object.type != _object_type_biped)
+		return NULL;
+	biped_definition = (byte const *)object_definition_get(unit->definition_index);
+	unit_data_index = *(long const *)(biped_definition + SHADOWRUN_BIPED_UNIT_DATA_INDEX);
+	return unit_data_index != NONE ? (byte const *)tag_get(SHADOWRUN_UNIT_DATA_TAG, unit_data_index) : NULL;
+}
+
+/* one of its buym's sounds, for the local player */
+static void shadowrun_buy_menu_sound(
+	long unit_index,
+	long sound)
+{
+	byte const *unit_data = shadowrun_unit_data(unit_index);
+	long menu_index = unit_data ? *(long const *)(unit_data + SHADOWRUN_UNIT_DATA_BUY_MENU_INDEX) : NONE;
+	byte const *menu;
+	long sound_index;
+
+	if (menu_index == NONE)
+		return;
+	menu = (byte const *)tag_get(SHADOWRUN_BUY_MENU_TAG, menu_index);
+	sound_index = menu ? *(long const *)(menu + sound + 0xC) : NONE;
+	if (sound_index != NONE)
+		unspatialized_impulse_sound_new(sound_index, 1.0f);
+}
+
+/* the prices from the unit's srud (0x86850) */
+static void shadowrun_buy_menu_prices(
+	long unit_index)
+{
+	byte const *unit_data = shadowrun_unit_data(unit_index);
+	long item;
+
+	if (!unit_data)
+		return;
+	for (item = 0; item < NUMBER_OF_SHADOWRUN_BUY_ITEMS; item++)
+	{
+		struct shadowrun_buy_item *entry = &shadowrun_buy_items[item];
+
+		if (entry->price_offset >= 0)
+			entry->price = *(long const *)(unit_data + entry->price_offset);
+		if (entry->second_price_offset >= 0)
+			entry->second_price = *(long const *)(unit_data + entry->second_price_offset);
+	}
+}
+
+/* a weapon's definition the srud names for an item, NONE when none */
+static long shadowrun_buy_weapon_definition(
+	long unit_index,
+	struct shadowrun_buy_item const *entry)
+{
+	byte const *unit_data = shadowrun_unit_data(unit_index);
+
+	return unit_data && entry->weapon_offset >= 0 ? *(long const *)(unit_data + entry->weapon_offset) : NONE;
+}
+
+/* whether the unit carries a weapon of the definition (its 0x15D2B0) */
+static boolean shadowrun_unit_has_weapon(
+	long unit_index,
+	long definition_index)
+{
+	short slot;
+
+	if (unit_index == NONE || definition_index == NONE)
+		return FALSE;
+	for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+	{
+		long weapon_index = unit_inventory_get_weapon(unit_index, slot);
+
+		if (weapon_index != NONE && object_get(weapon_index)->definition_index == definition_index)
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* the ability (its unit's 0x490 index) a magic item gives, or the tech
+number a tech item does (0x8D670's two switches) */
+static long shadowrun_buy_item_ability(
+	long id)
+{
+	switch (id)
+	{
+	case 0x09: return _shadowrun_magic_teleport;
+	case 0x0A: return _shadowrun_magic_tree_of_life;
+	case 0x0B: return _shadowrun_magic_summon_elemental;
+	case 0x0C: return _shadowrun_magic_strangle;
+	case 0x0D: return _shadowrun_magic_ghost;
+	case 0x0E: return _shadowrun_magic_gust;
+	case 0x0F: return _shadowrun_magic_resurrection;
+	case 0x12: return 1;
+	case 0x13: return 6;
+	case 0x14: return 4;
+	case 0x15: return 11;
+	case 0x16: return 12;
+	case 0x17: return 13;
+	case 0x18: return 14;
+	case 0x19: return 2;
+	default: return NONE;
+	}
+}
+
+/* how many of an item the unit has (0x86F20) */
+static long shadowrun_buy_item_owned(
+	long player_index,
+	long unit_index,
+	struct shadowrun_buy_item const *entry)
+{
+	switch (entry->category)
+	{
+	case _shadowrun_page_magic:
+		return shadowrun_abilities_count(player_index, shadowrun_buy_item_ability(entry->id));
+	case _shadowrun_page_tech:
+		return shadowrun_abilities_tech_level(player_index, shadowrun_buy_item_ability(entry->id));
+	case _shadowrun_page_weapons:
+		if (entry->id == 0x07)
+			return unit_index != NONE ? unit_get_grenade_count(unit_index, 0) : 0;
+		if (entry->id == 0x08)
+			return shadowrun_abilities_antimagic_grenades(player_index);
+		return shadowrun_unit_has_weapon(unit_index, shadowrun_buy_weapon_definition(unit_index, entry)) ? 1 : 0;
+	default:
+		return 0;
+	}
+}
+
+/* whether the unit may buy an item (0x86CC0): grenades below two, magic
+and tech not had; weapons always (refused at the purchase) */
+static boolean shadowrun_buy_item_available(
+	long player_index,
+	long unit_index,
+	struct shadowrun_buy_item const *entry)
+{
+	switch (entry->category)
+	{
+	case _shadowrun_page_magic:
+	case _shadowrun_page_tech:
+		return shadowrun_buy_item_owned(player_index, unit_index, entry) < 1;
+	case _shadowrun_page_weapons:
+		if (entry->id == 0x07 || entry->id == 0x08)
+			return shadowrun_buy_item_owned(player_index, unit_index, entry) < 2;
+		return TRUE;
+	default:
+		return TRUE;
+	}
+}
+
+/* the first item of a page (the cursor as a page opens) */
+static long shadowrun_buy_page_first(
+	long page)
+{
+	long item;
+
+	for (item = 0; item < NUMBER_OF_SHADOWRUN_BUY_ITEMS; item++)
+	{
+		if (shadowrun_buy_items[item].category == page)
+			return item;
+	}
+	return 0;
+}
+
+/* the player's teammates in the order its gift page lists them, the
+count; the one at ordinal into *teammate (NONE past them) */
+static long shadowrun_buy_teammates(
+	long player_index,
+	long ordinal,
+	long *teammate)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+	struct player_datum *self = player_get(player_index);
+	long count = 0;
+
+	if (teammate)
+		*teammate = NONE;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (iterator.datum_index == player_index || player->team_index != self->team_index)
+			continue;
+		if (teammate && count == ordinal)
+			*teammate = iterator.datum_index;
+		count++;
+	}
+	return count;
+}
+
+/* a weapon into the unit's hands (0x167200: the one held dropped when two
+are carried) */
+static boolean shadowrun_buy_give_weapon(
+	long unit_index,
+	long definition_index)
+{
+	struct object_placement_data placement_data;
+	long weapon_index;
+
+	object_placement_data_new(&placement_data, definition_index, NONE);
+	weapon_index = object_new(&placement_data);
+	if (weapon_index == NONE)
+		return FALSE;
+	if (!unit_add_weapon_to_inventory(unit_index, weapon_index,
+		unit_get_weapon_count(unit_index) >= 2 ? _unit_add_weapon_replace : _unit_add_weapon_starting))
+	{
+		object_delete(weapon_index);
+		return FALSE;
+	}
+	return TRUE;
+}
+
+/* the select button (0x8D670) */
+static void shadowrun_buy_menu_select(
+	short local_player_index,
+	struct shadowrun_buy_menu *menu)
+{
+	long unit_index;
+	long player_index = shadowrun_local_player(local_player_index, &unit_index);
+	long now = game_time_get();
+	long money, owned, price;
+	struct shadowrun_buy_item *entry;
+	boolean refund = FALSE;
+
+	if (player_index == NONE || unit_index == NONE || !shadowrun_unit_data(unit_index))
+	{
+		shadowrun_buy_menu_close(local_player_index);
+		return;
+	}
+	money = game_engine_shadowrun_money(player_index);
+	/* (a gift: 250 to the teammate under the cursor) */
+	if (menu->gifts)
+	{
+		long teammate;
+
+		if (money < SHADOWRUN_GIFT_MONEY)
+		{
+			shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_cannot_pay);
+			return;
+		}
+		if (now < menu->purchase_time + SHADOWRUN_BUY_TICKS)
+			return;
+		shadowrun_buy_teammates(player_index, menu->cursor, &teammate);
+		if (teammate == NONE)
+			return;
+		game_engine_shadowrun_set_money(player_index, money - SHADOWRUN_GIFT_MONEY);
+		game_engine_shadowrun_set_money(teammate, game_engine_shadowrun_money(teammate) + SHADOWRUN_GIFT_MONEY);
+		menu->purchase_time = now;
+		shadowrun_mode_log("buy menu: player %08lX gave %d to %08lX", (unsigned long)player_index, SHADOWRUN_GIFT_MONEY,
+			(unsigned long)teammate);
+		return;
+	}
+	entry = &shadowrun_buy_items[PIN(menu->cursor, 0, NUMBER_OF_SHADOWRUN_BUY_ITEMS - 1)];
+	owned = shadowrun_buy_item_owned(player_index, unit_index, entry);
+	price = owned && entry->category == _shadowrun_page_tech ? entry->second_price : entry->price;
+	if (money < price && price > 0)
+	{
+		shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_cannot_pay);
+		return;
+	}
+	money -= price;
+	menu->gifts = FALSE;
+	switch (entry->id)
+	{
+	case 0x00:
+		/* Done (its game type may hold the menu open) */
+		if (!game_engine_shadowrun_menus_held())
+			shadowrun_buy_menu_close(local_player_index);
+		return;
+	case 0x02:
+	case 0x03:
+	case 0x04:
+	case 0x05:
+	case 0x06:
+		shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_page);
+		menu->page = entry->id == 0x02 ? _shadowrun_page_tech : entry->id == 0x03 ? _shadowrun_page_magic :
+			entry->id == 0x04 ? _shadowrun_page_weapons : entry->id == 0x06 ? _shadowrun_page_gifts : _shadowrun_page_top;
+		menu->gifts = entry->id == 0x06;
+		menu->cursor = menu->gifts ? 0 : shadowrun_buy_page_first(menu->page);
+		return;
+	default:
+		break;
+	}
+	if (now < menu->purchase_time + SHADOWRUN_BUY_TICKS)
+		return;
+	if (entry->category == _shadowrun_page_magic)
+	{
+		if (owned || !shadowrun_abilities_give(player_index, shadowrun_buy_item_ability(entry->id)))
+			refund = TRUE;
+		else
+			shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_magic);
+	}
+	else if (entry->category == _shadowrun_page_tech)
+	{
+		/* (a second purchase removes it, at its second price) */
+		shadowrun_abilities_give_tech(player_index, shadowrun_buy_item_ability(entry->id), !owned);
+		shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_tech);
+	}
+	else if (entry->id == 0x07 || entry->id == 0x08)
+	{
+		if (owned >= 2)
+			refund = TRUE;
+		else if (entry->id == 0x07)
+		{
+			struct unit_datum *unit = unit_get(unit_index);
+
+			unit->unit.grenade_counts[0]++;
+			shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_grenade);
+		}
+		else
+		{
+			shadowrun_abilities_add_antimagic_grenade(player_index);
+			shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_grenade);
+		}
+	}
+	else
+	{
+		long definition_index = shadowrun_buy_weapon_definition(unit_index, entry);
+
+		/* (its 0x162960: a weapon its srud names, not carried) */
+		if (definition_index == NONE || shadowrun_unit_has_weapon(unit_index, definition_index) ||
+			!shadowrun_buy_give_weapon(unit_index, definition_index))
+		{
+			refund = TRUE;
+		}
+		else
+			shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_bought);
+	}
+	if (refund)
+	{
+		shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_refused);
+		shadowrun_mode_log("buy menu: player %08lX can't have %s", (unsigned long)player_index, entry->name);
+		return;
+	}
+	game_engine_shadowrun_set_money(player_index, money);
+	menu->purchase_time = now;
+	shadowrun_mode_log("buy menu: player %08lX bought %s for %ld, %ld left", (unsigned long)player_index, entry->name,
+		price, money);
+}
+
+/* the back button (0x8E0C0): a page back to the top; the top closes,
+unless its game type holds it open */
+static void shadowrun_buy_menu_back(
+	short local_player_index,
+	struct shadowrun_buy_menu *menu)
+{
+	long unit_index;
+
+	shadowrun_local_player(local_player_index, &unit_index);
+	menu->gifts = FALSE;
+	if (menu->page == _shadowrun_page_top)
+	{
+		if (!game_engine_shadowrun_menus_held())
+			shadowrun_buy_menu_close(local_player_index);
+		return;
+	}
+	shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_page);
+	menu->page = _shadowrun_page_top;
+	menu->cursor = 0;
+}
+
+/* the stick on the open menu (0x81B20): down the next item of the page,
+up the one before, round its ends; the gift page's by one */
+static void shadowrun_buy_menu_move(
+	short local_player_index,
+	struct shadowrun_buy_menu *menu,
+	real forward,
+	real left)
+{
+	long unit_index;
+	long direction = 0;
+
+	shadowrun_local_player(local_player_index, &unit_index);
+	if (fabsf(forward) < 0.25f && fabsf(left) < 0.25f)
+	{
+		menu->up_latch = FALSE;
+		menu->down_latch = FALSE;
+	}
+	if (forward < -0.5f && fabsf(left) < 0.25f && !menu->down_latch)
+	{
+		direction = 1;
+		menu->down_latch = TRUE;
+	}
+	else if (forward > 0.5f && fabsf(left) < 0.25f && !menu->up_latch)
+	{
+		direction = -1;
+		menu->up_latch = TRUE;
+	}
+	if (!direction)
+		return;
+	if (menu->gifts)
+	{
+		long count = shadowrun_buy_teammates(local_player_get_player_index(local_player_index), 0, NULL);
+
+		menu->cursor = count > 0 ? (menu->cursor + direction + count) % count : 0;
+	}
+	else
+	{
+		long category = shadowrun_buy_items[menu->cursor].category;
+		long item = menu->cursor;
+
+		do
+		{
+			item = (item + direction + NUMBER_OF_SHADOWRUN_BUY_ITEMS) % NUMBER_OF_SHADOWRUN_BUY_ITEMS;
+		}
+		while (shadowrun_buy_items[item].category != category);
+		menu->cursor = item;
+	}
+	shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_move);
+}
+
+/* the wheel's place the stick points at (0x81B20's radial), -1 for none */
+static long shadowrun_wheel_place(
+	real forward,
+	real left)
+{
+	if (forward > 0.4f)
+	{
+		if (fabsf(left) < 0.25f)
+			return 1;
+		return left < -0.4f ? 2 : left > 0.4f ? 8 : -1;
+	}
+	if (forward < -0.4f)
+	{
+		if (fabsf(left) < 0.25f)
+			return 5;
+		return left < -0.4f ? 4 : left > 0.4f ? 6 : -1;
+	}
+	if (fabsf(forward) < 0.25f && left < -0.4f)
+		return 3;
+	if (fabsf(forward) < 0.25f && left > 0.4f)
+		return 7;
+	if (fabsf(forward) < 0.25f && fabsf(left) < 0.25f)
+		return 0;
+	return -1;
+}
+
+/* ---------- public code */
+
+void shadowrun_buy_menu_open(
+	short local_player_index)
+{
+	struct shadowrun_buy_menu *menu = shadowrun_buy_menu_get(local_player_index);
+	long unit_index;
+
+	if (!menu || menu->open || !game_engine_shadowrun_running())
+		return;
+	shadowrun_local_player(local_player_index, &unit_index);
+	shadowrun_buy_menu_prices(unit_index);
+	shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_open);
+	menu->open = TRUE;
+	menu->cursor = 0;
+	menu->page = _shadowrun_page_top;
+	menu->gifts = FALSE;
+	/* (a stick held as it opens moves nothing until let go) */
+	menu->up_latch = menu->down_latch = TRUE;
+	menu->blink_time = game_time_get();
+	menu->blink = TRUE;
+	menu->purchase_time = game_time_get();
+}
+
+void shadowrun_buy_menu_close(
+	short local_player_index)
+{
+	struct shadowrun_buy_menu *menu = shadowrun_buy_menu_get(local_player_index);
+	long unit_index;
+
+	if (!menu || !menu->open)
+		return;
+	shadowrun_local_player(local_player_index, &unit_index);
+	shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_close);
+	menu->open = FALSE;
+}
+
+boolean shadowrun_buy_menu_is_open(
+	short local_player_index)
+{
+	struct shadowrun_buy_menu *menu = shadowrun_buy_menu_get(local_player_index);
+
+	return menu && menu->open;
+}
+
+void shadowrun_buy_menu_reset(
+	void)
+{
+	csmemset(shadowrun_buy_menus, 0, sizeof(shadowrun_buy_menus));
+}
+
+void shadowrun_buy_menu_player_input(
+	short local_player_index,
+	real *throttle_forward,
+	real *throttle_left,
+	unsigned long *unit_control_flags,
+	boolean accept,
+	boolean back)
+{
+	struct shadowrun_buy_menu *menu = shadowrun_buy_menu_get(local_player_index);
+	struct gamepad_state const *gamepad;
+	long unit_index;
+	long player_index;
+	boolean toggle, wheel;
+	boolean new_tick;
+
+	if (!menu || !game_engine_shadowrun_running())
+		return;
+	player_index = shadowrun_local_player(local_player_index, &unit_index);
+	if (player_index == NONE)
+		return;
+	/* (each tick once: this is called each frame) */
+	new_tick = menu->input_time != game_time_get();
+	menu->input_time = game_time_get();
+	gamepad = input_get_gamepad_state(local_player_index);
+	/* (A and B, or the keyboard's jump key and its key for B: the
+	player's input's accept and back) */
+	toggle = (gamepad && gamepad->analog_buttons[_gamepad_analog_button_black] > gamepad->analog_button_thresholds[_gamepad_analog_button_black]) ||
+		(local_player_index == 0 && input_key_is_down(_key_b));
+	wheel = TEST_FLAG(*unit_control_flags, _unit_control_use_equipment_bit);
+
+	/* (a press seen in any frame, acted on at the tick) */
+	menu->accept_pressed |= accept && !menu->accept_held;
+	menu->back_pressed |= back && !menu->back_held;
+	menu->toggle_pressed |= toggle && !menu->toggle_held;
+	menu->accept_held = accept;
+	menu->back_held = back;
+	menu->toggle_held = toggle;
+	if (new_tick)
+	{
+		/* (abstract 14: open or close) */
+		if (menu->toggle_pressed)
+		{
+			if (menu->open)
+				shadowrun_buy_menu_close(local_player_index);
+			else
+				shadowrun_buy_menu_open(local_player_index);
+		}
+		if (menu->open)
+		{
+			if (menu->accept_pressed)
+				shadowrun_buy_menu_select(local_player_index, menu);
+			else if (menu->back_pressed)
+				shadowrun_buy_menu_back(local_player_index, menu);
+			if (menu->open)
+				shadowrun_buy_menu_move(local_player_index, menu, *throttle_forward, *throttle_left);
+		}
+		else
+		{
+			/* (preset 15's wheel: melee held, its 0x9B810; the menu shut) */
+			if (wheel && !menu->wheel_open)
+			{
+				menu->wheel_open = TRUE;
+				menu->wheel_slot = shadowrun_abilities_selected(player_index);
+				menu->wheel_place = 0;
+			}
+			else if (wheel && menu->wheel_open)
+			{
+				long place = shadowrun_wheel_place(*throttle_forward, *throttle_left);
+
+				if (place > 0 && place != menu->wheel_place)
+				{
+					long slot = shadowrun_wheel_slots[place];
+
+					menu->wheel_place = place;
+					if (slot == 0 || shadowrun_abilities_count(player_index, slot - 1) > 0)
+						menu->wheel_slot = slot;
+				}
+			}
+			else if (!wheel && menu->wheel_open)
+			{
+				menu->wheel_open = FALSE;
+				shadowrun_abilities_select(player_index, menu->wheel_slot);
+				shadowrun_mode_log("magic: player %08lX selected %s", (unsigned long)player_index,
+					shadowrun_abilities_slot_name(shadowrun_abilities_selected(player_index)));
+			}
+		}
+		menu->accept_pressed = menu->back_pressed = menu->toggle_pressed = FALSE;
+	}
+
+	/* (preset 15: melee is the wheel's) */
+	SET_FLAG(*unit_control_flags, _unit_control_use_equipment_bit, FALSE);
+	/* (the open menu or wheel takes the stick, and here the buttons it
+	reads) */
+	if (menu->open || menu->wheel_open)
+	{
+		*throttle_forward = 0.0f;
+		*throttle_left = 0.0f;
+	}
+	if (menu->open)
+	{
+		SET_FLAG(*unit_control_flags, _unit_control_jump_bit, FALSE);
+		SET_FLAG(*unit_control_flags, _unit_control_action_bit, FALSE);
+		SET_FLAG(*unit_control_flags, _unit_control_weapon_primary_trigger_bit, FALSE);
+		SET_FLAG(*unit_control_flags, _unit_control_weapon_secondary_trigger_bit, FALSE);
+		SET_FLAG(*unit_control_flags, _unit_control_throw_grenade_bit, FALSE);
+	}
+	/* (the grenade button casts with a magic selected) */
+	if (TEST_FLAG(*unit_control_flags, _unit_control_throw_grenade_bit) && shadowrun_abilities_selected(player_index) != 0)
+	{
+		SET_FLAG(*unit_control_flags, _unit_control_throw_grenade_bit, FALSE);
+		shadowrun_abilities_request_cast(player_index);
+	}
+}
+
+/* a line of text at a rectangle (Halo's text, its 0x14C9D0 and 0x11C6F0) */
+static void shadowrun_draw_text(
+	long font_index,
+	short justification,
+	real_argb_color const *color,
+	short top,
+	short left,
+	short bottom,
+	short right,
+	char const *text)
+{
+	rectangle2d bounds;
+	wchar_t wide[128];
+	long index;
+
+	bounds.y0 = top;
+	bounds.x0 = left;
+	bounds.y1 = bottom;
+	bounds.x1 = right;
+	for (index = 0; text[index] && index < (long)NUMBEROF(wide) - 1; index++)
+		wide[index] = (wchar_t)(unsigned char)text[index];
+	wide[index] = 0;
+	draw_string_set_draw_mode(font_index, NONE, justification, 0, color);
+	rasterizer_draw_unicode_string(&bounds, NULL, NULL, 0, wide);
+}
+
+void draw_quad(rectangle2d *rectangle, pixel32 color);
+
+void shadowrun_buy_menu_rasterize(
+	short local_player_index)
+{
+	struct shadowrun_buy_menu *menu = shadowrun_buy_menu_get(local_player_index);
+	static real_argb_color const hud_blue = { 0.75f, 0.45882353f, 0.7294118f, 1.0f };
+	static real_argb_color const white = { 0.75f, 1.0f, 1.0f, 1.0f };
+	static real_argb_color const black = { 0.75f, 0.0f, 0.0f, 0.0f };
+	static real_argb_color const green = { 0.75f, 0.0f, 1.0f, 0.0f };
+	static real_argb_color const grey = { 0.5f, 0.25f, 0.25f, 0.25f };
+	rectangle2d window = render.camera.window_bounds;
+	long font_index = hud_get_font_index();
+	struct font_header *font;
+	long unit_index;
+	long player_index;
+	short line_height, width, middle;
+	real essence;
+	long essence_maximum;
+	char text[128];
+
+	if (!menu || !game_engine_shadowrun_running() || font_index == NONE)
+		return;
+	player_index = shadowrun_local_player(local_player_index, &unit_index);
+	if (player_index == NONE || unit_index == NONE)
+		return;
+	offset_rectangle2d(&window, -render.camera.viewport_bounds.x0, -render.camera.viewport_bounds.y0);
+	font = font_definition_get(font_index);
+	line_height = (short)(font->ascending_height + font->descending_height + font->leading_height);
+	width = (short)(window.x1 - window.x0);
+	middle = (short)(window.x0 + width / 2);
+
+	/* the selected slot's name, top left (its 0x90230: "Grenade" for 0) */
+	shadowrun_draw_text(font_index, 0, &hud_blue, (short)(window.y0 + 3 * line_height + 5), (short)(window.x0 + 50),
+		(short)(window.y0 + 4 * line_height + 5), (short)(window.x0 + width),
+		shadowrun_abilities_slot_name(shadowrun_abilities_selected(player_index)));
+
+	/* the essence meter: a pip each point of its most, full, part full or
+	empty (its 0x82410 and 0x82160), bottom left */
+	if (shadowrun_abilities_essence(player_index, &essence, &essence_maximum))
+	{
+		long pip;
+
+		for (pip = 0; pip < essence_maximum && pip < 32; pip++)
+		{
+			rectangle2d box;
+			real fill = PIN(essence - (real)pip, 0.0f, 1.0f);
+
+			box.x0 = (short)(window.x0 + 60 + pip * 12);
+			box.x1 = (short)(box.x0 + 10);
+			box.y1 = (short)(window.y1 - 35);
+			box.y0 = (short)(box.y1 - 10);
+			/* (its frame, {0.7, 0.83, 1}; inside, dark blue; filled, {0.1, 0.58, 1}) */
+			draw_quad(&box, 0xC0B3D4FF);
+			box.x0++; box.y0++; box.x1--; box.y1--;
+			draw_quad(&box, 0xC000001A);
+			if (fill > 0.0f)
+			{
+				box.x1 = (short)(box.x0 + (box.x1 - box.x0) * fill);
+				draw_quad(&box, 0xC01A94FF);
+			}
+		}
+	}
+
+	/* the magic wheel (its 0x88560, its art not read yet: the eight
+	places' names around the middle, the one taken in white) */
+	if (menu->wheel_open)
+	{
+		static short const place_x[9] = { 0, 0, 1, 1, 1, 0, -1, -1, -1 };
+		static short const place_y[9] = { 0, -1, -1, 0, 1, 1, 1, 0, -1 };
+		short center_y = (short)((window.y0 + window.y1) / 2);
+		long place;
+
+		for (place = 1; place < 9; place++)
+		{
+			long slot = shadowrun_wheel_slots[place];
+			boolean owned = slot == 0 || shadowrun_abilities_count(player_index, slot - 1) > 0;
+			short x = (short)(middle + place_x[place] * 110);
+			short y = (short)(center_y + place_y[place] * 3 * line_height);
+
+			shadowrun_draw_text(font_index, 2, slot == menu->wheel_slot ? &white : owned ? &hud_blue : &grey,
+				y, (short)(x - 100), (short)(y + line_height), (short)(x + 100), shadowrun_abilities_slot_name(slot));
+		}
+	}
+
+	if (!menu->open)
+		return;
+
+	/* the menu (its 0x8E230) */
+	{
+		long items[NUMBER_OF_SHADOWRUN_BUY_ITEMS + 16];
+		long count = 0;
+		long cursor_row = 0;
+		long first, last, row;
+		real y;
+		struct player_datum *player = player_get(player_index);
+		long money = game_engine_shadowrun_money(player_index);
+
+		if (menu->gifts)
+		{
+			count = shadowrun_buy_teammates(player_index, 0, NULL);
+			if (count == 0)
+			{
+				shadowrun_buy_menu_back(local_player_index, menu);
+				return;
+			}
+			menu->cursor = menu->cursor % count;
+			cursor_row = menu->cursor;
+		}
+		else
+		{
+			long item;
+
+			for (item = 0; item < NUMBER_OF_SHADOWRUN_BUY_ITEMS; item++)
+			{
+				if (shadowrun_buy_items[item].category == menu->page)
+				{
+					if (item == menu->cursor)
+						cursor_row = count;
+					items[count++] = item;
+				}
+			}
+		}
+
+		/* the header: the player's name to the middle, the money past it */
+		{
+			char name[64];
+			long index;
+
+			for (index = 0; index < (long)NUMBEROF(player->name) && player->name[index] && index < 63; index++)
+				name[index] = (char)player->name[index];
+			name[index] = 0;
+			shadowrun_draw_text(font_index, 1, &hud_blue, (short)(window.y0 + 2 * line_height), (short)(window.x0 + 20),
+				(short)(window.y0 + 3 * line_height), (short)(middle - 10), name);
+			snprintf(text, sizeof(text), "Avail: %ld", money);
+			shadowrun_draw_text(font_index, 0, &hud_blue, (short)(window.y0 + 2 * line_height), (short)(middle + 50),
+				(short)(window.y0 + 3 * line_height), (short)(window.x1 + 20), text);
+		}
+
+		/* (the cursor's blink, each 15 ticks) */
+		if (game_time_get() > menu->blink_time + SHADOWRUN_BLINK_TICKS)
+		{
+			menu->blink_time = game_time_get();
+			menu->blink = !menu->blink;
+		}
+
+		/* five rows around the cursor */
+		first = MAX(cursor_row - 2, 0);
+		last = MIN(first + SHADOWRUN_MENU_ROWS - 1, count - 1);
+		first = MAX(MIN(first, last - (SHADOWRUN_MENU_ROWS - 1)), 0);
+		y = (real)(window.y0 + 3 * line_height + line_height / 2);
+		for (row = first; row <= last; row++)
+		{
+			real_argb_color color = hud_blue;
+			char name[96];
+			char price[32];
+			short top = (short)y;
+
+			if (menu->gifts)
+			{
+				long teammate;
+				struct player_datum *other;
+				long index;
+
+				shadowrun_buy_teammates(player_index, row, &teammate);
+				other = teammate != NONE ? player_get(teammate) : NULL;
+				for (index = 0; other && index < (long)NUMBEROF(other->name) && other->name[index] && index < 63; index++)
+					name[index] = (char)other->name[index];
+				name[index] = 0;
+				snprintf(price, sizeof(price), "%d", SHADOWRUN_GIFT_MONEY);
+				if (row == cursor_row)
+					color = menu->blink ? white : black;
+				else if (money < SHADOWRUN_GIFT_MONEY)
+					color = grey;
+			}
+			else
+			{
+				struct shadowrun_buy_item const *entry = &shadowrun_buy_items[items[row]];
+				long owned = entry->category != _shadowrun_page_top ?
+					shadowrun_buy_item_owned(player_index, unit_index, entry) : 0;
+				long stars;
+
+				/* (a star for each owned) */
+				snprintf(name, sizeof(name), "%s", entry->name);
+				for (stars = 0; stars < owned && strlen(name) + 1 < sizeof(name); stars++)
+					strcat(name, "*");
+				if (owned && entry->category == _shadowrun_page_tech)
+					snprintf(price, sizeof(price), "%ld remove", entry->second_price);
+				else
+					snprintf(price, sizeof(price), "%ld", entry->price);
+				if (row == cursor_row)
+					color = menu->blink ? white : black;
+				else if (money < entry->price)
+					color = grey;
+				else if (owned)
+					color = green;
+				if (!shadowrun_buy_item_available(player_index, unit_index, entry))
+					color.alpha = 0.5f;
+				/* (the top page's have no price) */
+				if (entry->category == _shadowrun_page_top || entry->price == 0)
+					price[0] = 0;
+			}
+			shadowrun_draw_text(font_index, 1, &color, top, (short)(window.x0 + 20), (short)(top + line_height),
+				middle, name);
+			if (price[0])
+			{
+				shadowrun_draw_text(font_index, 0, &color, top, (short)(middle + 40), (short)(top + line_height),
+					(short)(window.x1 + 20), price);
+			}
+			y += 1.5f * (real)line_height;
+		}
+	}
+}
