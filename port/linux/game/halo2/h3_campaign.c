@@ -642,6 +642,7 @@ static struct
 	real_point3d held_seam_at;
 	/* (h3-play round 2) the scenario's kill trigger volumes the scripts enabled/disabled (campaign: on unless disabled) */
 	unsigned char kill_volume_off[H3S_MAXIMUM_VOLUMES];
+	float device_logged[H3S_MAXIMUM_DEVICES];      /* (h3-camp3: the last value logged + 1000, 0 none) */
 } h3s;
 
 /* (h3_campaign_vehicles.inc: its types, then its code below) */
@@ -1022,6 +1023,7 @@ static void scripts_dump(struct h3_cache *cache, unsigned long scenario)
 
 static void point_resolve(real_point3d const *point, short *cluster_index, long *surface_index);
 static void run_event(char const *kind, char const *format, ...);
+static boolean devices_bound(long name);
 static boolean devices_position(long name, float *value);
 static void devices_flag(long name, long which, float value, char const *who);
 static void vehicle_reserve_seat(unsigned long vehicle_datum, unsigned long seat_datum, struct h3s_script const *thread);
@@ -4261,6 +4263,14 @@ static void script_run_steps(long script, long tick)
 						time = 0.0f;
 				}
 				h3s.device_time[name] = time;
+				/* (h3-camp3, Fable PC4: every scripted set logged once per change of value, bound to a machine or not - 050's
+				warehouse doors door_sm_wh06/07 left no line) */
+				if (h3s.device_logged[name] != value + 1000.0f)
+				{
+					h3s.device_logged[name] = value + 1000.0f;
+					run_event("device", "%s sets %s to %.2f%s%s", s->name, name < h3s.object_count ? h3s.objects[name].name : "?", value,
+						h3s.device_immediate[name] ? " (immediate)" : "", devices_bound(name) ? "" : "; no machine of the level bound to it now");
+				}
 			}
 			s->pc++;
 			break;
@@ -5050,6 +5060,7 @@ static void campaign_start(void)
 	h3s.won = FALSE;
 	h3s.next_asked = FALSE;
 	memset(h3s.device_known, 0, sizeof(h3s.device_known));
+	memset(h3s.device_logged, 0, sizeof(h3s.device_logged));
 	memset(h3s.device_immediate, 0, sizeof(h3s.device_immediate));
 	memset(h3s.device_time, 0, sizeof(h3s.device_time));
 	memset(h3s.kill_volume_off, 0, sizeof(h3s.kill_volume_off));
@@ -5916,6 +5927,23 @@ static void parts_switch_check(real_point3d const *point)
 	{
 		h3s.outside_checks = 0;
 		return;
+	}
+	/* (h3-camp3: riding a platform - its part's object - the switch waits until he steps off: a switch let the lift go
+	under him. HALO_H3_RIDE_HOLDS_SWITCH=0: not) */
+	{
+		static long told_clock = -1000;
+		struct h3d_machine const *ride = devices_player_platform();
+
+		if (ride && !(getenv("HALO_H3_RIDE_HOLDS_SWITCH") && !atoi(getenv("HALO_H3_RIDE_HOLDS_SWITCH"))))
+		{
+			if (h3s.clock - told_clock > 300 || h3s.clock < told_clock)
+				run_event("zone", "the player rides %s (%s) at %.1f %.1f %.1f into BSP %ld's clusters: the switch waits until he steps off",
+					ride->name >= 0 && ride->name < h3s.object_count ? h3s.objects[ride->name].name : "a platform", ride->tag, point->x, point->y,
+					point->z, bsp);
+			told_clock = h3s.clock;
+			h3s.outside_checks = 0;
+			return;
+		}
 	}
 	/* (the seam: another BSP's clusters' bounds reach over the loaded one's
 	ground - Sierra 117's crater edge -, where Halo 3 has both loaded: the
@@ -7275,7 +7303,12 @@ static struct
 	short count, index;
 	float height;
 	boolean on;
+	short blocked;          /* (h3-camp3: ticks in a row something stood in its way) */
 } h3gd[GROUND_DRIVES];
+/* (h3-camp3, Fable PC8: the waits it served, the drives given up - no way found, or held 3 s by what stands ahead -, and
+the revert count it last saw: a revert ends every drive, the waits start them again from where the checkpoint put the
+vehicle) */
+static struct { long served, no_way, blocked, reverts_seen; char refused[4][48]; } h3gds;
 
 /* (a wait) its (volume_test_object VOLUME vehicle) of a vehicle made here: the vehicle; NONE none */
 static long ground_drive_wait(unsigned long datum, struct h3s_script const *t, long *volume, int depth)
@@ -7338,6 +7371,17 @@ static void ground_drive_update(void)
 
 	if (getenv("HALO_H3_GROUND_DRIVE") && !atoi(getenv("HALO_H3_GROUND_DRIVE")))
 		return;
+	if (h3gds.reverts_seen != (long)game_state_port_revert_count())
+	{
+		h3gds.reverts_seen = (long)game_state_port_revert_count();
+		for (k = 0; k < GROUND_DRIVES; k++)
+		{
+			if (h3gd[k].on)
+				run_event("drive", "the %s's drive ended by the revert (the checkpoint's place kept)", vehicle_short_name(h3sv.vehicles[h3gd[k].vehicle].palette));
+			h3gd[k].on = FALSE;
+		}
+		memset(h3gds.refused, 0, sizeof(h3gds.refused));
+	}
 	/* (once a second: the waits) */
 	if (h3s.clock % 30 == 11)
 	{
@@ -7385,7 +7429,25 @@ static void ground_drive_update(void)
 				struct path_input input;
 				real_point3d from, to;
 				long from_surface = play_ground(&at, &from), to_surface = play_ground(&goal_ground, &to);
+				boolean strict = !(getenv("HALO_H3_GROUND_DRIVE_STRICT") && !atoi(getenv("HALO_H3_GROUND_DRIVE_STRICT")));
 
+				/* (h3-camp3, PC8: no ground to search from or to, or a search that does not reach the volume's ground: not
+				driven - straight at it went through rock. Logged once a wait. HALO_H3_GROUND_DRIVE_STRICT=0: as round 2) */
+				if (strict && (from_surface == NONE || to_surface == NONE))
+				{
+					long r;
+
+					for (r = 0; r < 4 && strcmp(h3gds.refused[r], t->name); r++)
+						;
+					if (r == 4)
+					{
+						h3gds.no_way++;
+						snprintf(h3gds.refused[h3gds.no_way % 4], sizeof(h3gds.refused[0]), "%s", t->name);
+						run_event("drive", "%s waits for the %s in %s: not driven - no ground under %s (STAND-IN gives up)", t->name,
+							vehicle_short_name(v->palette), h3s.volumes[volume].name, from_surface == NONE ? "it" : "the volume");
+					}
+					continue;
+				}
 				if (from_surface != NONE && to_surface != NONE && from_surface != to_surface)
 				{
 					short node, n = 0;
@@ -7397,6 +7459,21 @@ static void ground_drive_update(void)
 					path_state_destination(&state, &to, to_surface, 1000.0f);
 					path_state_find(&state);
 					node = path_node_from_hash_table(&state, to_surface);
+					if (node == NONE && strict)
+					{
+						long r;
+
+						for (r = 0; r < 4 && strcmp(h3gds.refused[r], t->name); r++)
+							;
+						if (r == 4)
+						{
+							h3gds.no_way++;
+							snprintf(h3gds.refused[h3gds.no_way % 4], sizeof(h3gds.refused[0]), "%s", t->name);
+							run_event("drive", "%s waits for the %s in %s: not driven - the path search found no way there (STAND-IN gives up)",
+								t->name, vehicle_short_name(v->palette), h3s.volumes[volume].name);
+						}
+						continue;
+					}
 					if (node == NONE)
 						node = state.closest_node_index;
 					for (; node != NONE && node >= 0 && node < state.node_count && n < GROUND_DRIVE_WAY - 1; node = state.node_list[node].parent_node_index)
@@ -7407,8 +7484,9 @@ static void ground_drive_update(void)
 				h3gd[k].way[h3gd[k].count++] = goal_ground;
 			}
 			h3gd[k].on = TRUE;
-			run_event("drive", "%s waits for the %s in %s: driven there by its AI driver (%d points of way, %.0f units)", t->name,
-				vehicle_short_name(v->palette), h3s.volumes[volume].name, (int)h3gd[k].count, sqrtf(distance_squared3d(&at, &goal_ground)));
+			h3gds.served++;
+			run_event("drive", "%s waits for the %s in %s: driven there by its AI driver (%d points of way, %.0f units; STAND-IN drive #%ld)", t->name,
+				vehicle_short_name(v->palette), h3s.volumes[volume].name, (int)h3gd[k].count, sqrtf(distance_squared3d(&at, &goal_ground)), h3gds.served);
 		}
 	}
 	for (k = 0; k < GROUND_DRIVES; k++)
@@ -7446,6 +7524,60 @@ static void ground_drive_update(void)
 		}
 		forward.i = dx / d, forward.j = dy / d, forward.k = 0.0f;
 		next.x = here.x + forward.i * (step < d ? step : d), next.y = here.y + forward.j * (step < d ? step : d), next.z = here.z + 2.0f;
+		/* (h3-camp3, PC8: what stands ahead - the level, objects and units but its own crew - within its radius stops it;
+		3 s held: given up. It goes over the ground at the ground's slope. HALO_H3_GROUND_DRIVE_STRICT=0: as round 2) */
+		if (!(getenv("HALO_H3_GROUND_DRIVE_STRICT") && !atoi(getenv("HALO_H3_GROUND_DRIVE_STRICT"))))
+		{
+			struct collision_result hit;
+			real_point3d eye = here;
+			real_vector3d ahead;
+			float reach = object->object.bounding_sphere_radius * 0.8f + step;
+			boolean in_way = FALSE;
+
+			eye.z += h3gd[k].height + 0.6f;
+			ahead.i = forward.i * reach, ahead.j = forward.j * reach, ahead.k = 0.0f;
+			if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+				FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_bipeds_bit) | FLAG(_collision_test_objects_vehicles_bit) |
+				FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit), &eye, &ahead, v->object, &hit))
+			{
+				long o = hit.type == _collision_result_object ? hit.object_index : NONE;
+
+				/* (its own riders do not count) */
+				while (o != NONE && o != v->object && object_try_and_get(o))
+					o = object_get(o)->object.parent_object_index;
+				in_way = o != v->object;
+			}
+			if (in_way)
+			{
+				if (++h3gd[k].blocked >= 90)
+				{
+					h3gd[k].on = FALSE;
+					h3gds.blocked++;
+					run_event("drive", "the %s gave up at %.1f %.1f %.1f: %s in its way for 3 s (STAND-IN)", vehicle_short_name(v->palette),
+						here.x, here.y, here.z, hit.type == _collision_result_object ? "an object" : "the level");
+				}
+				object->object.translational_velocity.i = object->object.translational_velocity.j = object->object.translational_velocity.k = 0.0f;
+				continue;
+			}
+			h3gd[k].blocked = 0;
+			{
+				struct collision_result floor;
+				real_point3d top = next;
+				real_vector3d down = { 0.0f, 0.0f, -6.0f };
+
+				if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &top, &down,
+					v->object, &floor) && floor.plane.n.k > 0.5f)
+				{
+					real_vector3d n = floor.plane.n, side;
+
+					/* (forward along the slope: its up the ground's normal) */
+					cross_product3d(&n, &forward, &side);
+					cross_product3d(&side, &n, &forward);
+					normalize3d(&forward);
+					up = n;
+				}
+			}
+		}
 		if (ground_under(&next, &ground))
 			next.z = ground.z - 0.2f + h3gd[k].height;
 		else

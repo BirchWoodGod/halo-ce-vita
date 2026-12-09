@@ -16381,6 +16381,9 @@ H3_ALIGN static boolean collision_turn(struct collision_bsp *bsp, float const T[
 }
 
 static boolean prop_collision_turned_wanted;
+/* (h3-camp3) a machine's collision being read: a turned node's BSP is taken too (its door panel's node is turned at its
+default pose) - HALO_H3_MACHINE_TURNED=0: not, as before; HALO_H3_PROP_COLLISION_LOG=1: every prop's BSPs logged */
+static __thread boolean prop_collision_machine;
 
 H3_ALIGN static boolean prop_collision_read(struct build *build, struct prop *prop, unsigned long base, boolean turned,
 	float const turn[3][3], float const offset[3], long surfaces, struct collision_bsp *out);
@@ -16450,6 +16453,19 @@ H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, long
 			considered++;
 			if (node >= 0 && node < node_count && !node_place(cache, nodes, node, turn, offset, &turned))
 				continue;
+			if (getenv("HALO_H3_PROP_COLLISION_LOG") && atoi(getenv("HALO_H3_PROP_COLLISION_LOG")))
+				platform_log("h3 level: %s%s: collision region %ld BSP %ld: node %d, %ld surfaces, turned %d", prop->name,
+					prop_collision_machine ? " (machine)" : "", r, b, (int)node, surfaces, (int)turned);
+			if (turned && prop_collision_machine && !prop_collision_turned_wanted && surfaces > best_surfaces &&
+				!(getenv("HALO_H3_MACHINE_TURNED") && !atoi(getenv("HALO_H3_MACHINE_TURNED"))))
+			{
+				best_surfaces = surfaces;
+				best = base;
+				best_turned = turned;
+				memcpy(best_offset, offset, sizeof(best_offset));
+				memcpy(best_turn, turn, sizeof(best_turn));
+				continue;
+			}
 			if (prop_collision_turned_wanted && getenv("HALO_H3_GIANT_LOG"))
 				platform_log("h3 level: %s: collision region %ld BSP %ld: node %d, %ld surfaces, turned %d (f %.2f %.2f %.2f l %.2f %.2f %.2f u %.2f %.2f %.2f)",
 					prop->name, r, b, (int)node, surfaces, (int)turned, turn[0][0], turn[0][1], turn[0][2], turn[1][0], turn[1][1], turn[1][2],
@@ -16464,6 +16480,9 @@ H3_ALIGN static void prop_collision(struct build *build, struct prop *prop, long
 		}
 	}
 	prop->collision_bsps_left_out = considered - (best ? 1 : 0);
+	if (getenv("HALO_H3_PROP_COLLISION_LOG") && atoi(getenv("HALO_H3_PROP_COLLISION_LOG")))
+		platform_log("h3 level: %s%s: collision of %ld BSPs: %s (%ld surfaces%s)", prop->name, prop_collision_machine ? " (machine)" : "", considered,
+			best ? "one taken" : "none taken", best_surfaces, best_turned ? ", its node turned" : "");
 	if (!best || !prop_collision_read(build, prop, best, best_turned, (float const (*)[3])best_turn, best_offset, best_surfaces, &prop->collision))
 		return;
 	/* (round 6: a giant's - prop_collision_turned_wanted - other BSPs too,
@@ -17715,7 +17734,11 @@ H3_ALIGN static void props_find(struct build *build)
 				prop->object_tag = object;
 				snprintf(prop->name, sizeof(prop->name), "%s", tag_short_name(h3_cache_tag_name(cache, object)));
 				if (blocks[b].placements != H3_SCNR_EQUIPMENT)
+				{
+					prop_collision_machine = blocks[b].placements == H3_SCNR_MACHINES;
 					prop_collision(build, prop, h3_cache_reference(cache, h.address + 0x10), model);
+					prop_collision_machine = FALSE;
+				}
 				prop->equipment_kind = (short)(equipment_kind + 1);
 				/* (menu round 24: the custom games lobby's banner - the multiplayer flag, its cloth flag_cloth_new of
 				albedo two_change_color: the base (white cloth, gold eagle and border) times the primary colour by the

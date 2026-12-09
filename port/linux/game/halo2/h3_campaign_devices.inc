@@ -558,6 +558,52 @@ static void devices_platform_place(struct h3d_machine const *m, float position, 
 	at->z = m->place[2] + d[0] * forward->k + d[1] * left.k + d[2] * up->k;
 }
 
+/* (h3-camp3) whether a machine of the level made now is bound to the object name */
+static boolean devices_bound(long name)
+{
+	long i;
+
+	for (i = 0; i < h3d.count; i++)
+		if (h3d.machines[i].name == name && h3d.machines[i].object != NONE)
+			return TRUE;
+	return FALSE;
+}
+
+/* (h3-camp3) the platform the player rides now: one moving whose riders of this move hold him, or whose object is the
+ground under his feet (a ray down 1.2 units); NULL none. The part switch waits while he rides one - 100's citadel lift
+carried him 5 units, then the shaft took him into BSP 4's clusters, the switch let BSP 3's part (and its lift) go and he
+stood on BSP 4's seam floor for the rest of the run (ride3-100) */
+static struct h3d_machine const *devices_player_platform(void)
+{
+	long player = local_player_get_player_index(0);
+	long unit = player != NONE ? player_get(player)->unit_index : NONE;
+	struct collision_result collision;
+	real_point3d start;
+	real_vector3d down = { 0.0f, 0.0f, -1.2f };
+	long i, n, under = NONE;
+
+	if (unit == NONE || !object_try_and_get(unit) || object_get(unit)->object.parent_object_index != NONE)
+		return NULL;
+	start = object_get(unit)->object.position;
+	start.z += 0.3f;
+	if (collision_test_vector(FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_machines_bit) |
+		FLAG(_collision_test_front_facing_surfaces_bit), &start, &down, unit, &collision) && collision.type == _collision_result_object)
+		under = collision.object_index;
+	for (i = 0; i < h3d.count; i++)
+	{
+		struct h3d_machine const *m = &h3d.machines[i];
+
+		if (m->type != 1 || m->object == NONE)
+			continue;
+		if (m->object == under)
+			return m;
+		for (n = 0; n < m->sticky_count && m->position != m->wanted; n++)
+			if (m->sticky[n] == unit)
+				return m;
+	}
+	return NULL;
+}
+
 /* a platform moved, and the units standing on it carried with it (a unit
 whose ground, a ray down 1 unit, is the platform) */
 static void devices_platform_move(struct h3d_machine *m, float before)
