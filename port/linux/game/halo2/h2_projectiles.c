@@ -482,3 +482,31 @@ void h2_projectile_super_combined(long projectile_index, long parent_index)
 	damage.owner_team_index = projectile->object.owner_team_index;
 	object_cause_damage(&damage, parent_index, NONE, NONE, NONE, NULL);
 }
+
+/* (projectiles.c's grenade hook) a frag grenade: arming from its throw
+and its timer from its first bounce off any surface (h2-game round 1); in
+round 2 the retail game in xemu went off 39 ticks after the release
+whenever it landed early (arming decides: traces fuse-feet-3/4, fuse-p1/2)
+and 15 ticks after the first bounce when that came late (fuse-p3) - ours
+the same release-to-detonation (runs/r2-fuse2). The hook sets the
+counting-down bit itself at the first collision, which is why the
+after-first-bounce case's fall-through into the at-rest case in
+projectile_update no longer matters for it. HALO_H2_GRENADE_ARM_FROM_BOUNCE=1
+(exactly "1", test builds only; the audit's F2) brings back the old rule:
+arming restarted at the first floor bounce, the timer only at rest. */
+boolean h2_grenade_arm_from_bounce_old(void)
+{
+#if defined(HALO_RELEASE) || defined(HALO_VITA)
+	return FALSE;
+#else
+	static int value = -1;
+
+	if (value < 0)
+	{
+		char const *e = getenv("HALO_H2_GRENADE_ARM_FROM_BOUNCE");
+
+		value = e && !strcmp(e, "1");
+	}
+	return value != 0;
+#endif
+}
