@@ -37,6 +37,8 @@ HALO_H2_NO_VEHICLE_DAMAGE: none of it.
 #include "text/text_group.h"
 #include "units/units.h"
 #include "units/unit_definitions.h"
+#include "items/weapons.h"
+#include "items/weapon_definitions.h"
 #include "game/game_globals.h"
 #include "items/projectiles.h"
 #include "models/model_animation_definitions.h"
@@ -1779,6 +1781,24 @@ static void h2vd_hull_blow(long unit_index, long occupant_index, boolean past_sh
 	long damage_index = tag_loaded('jpt!', "h2\\vehicles\\boarding melee");
 	struct damage_data damage;
 
+	/* (vehicles round 2: a Halo 3 level makes no "boarding melee" - the
+	disc's masterchief_boarding_melee is not made -: the blow the boarder's
+	weapon's own melee damage, a STAND-IN (the Wraith's hull boarder beat
+	on its hatch and nothing happened); HALO_H3_HULL_BLOW=0: none, as before) */
+	if (damage_index == NONE && !(getenv("HALO_H3_HULL_BLOW") && !atoi(getenv("HALO_H3_HULL_BLOW"))))
+	{
+		extern boolean h3_gameplay_boarding_seats_skipped(void) __attribute__((weak));
+		long weapon_index = VALID_INDEX(unit->unit.current_weapon_index, MAXIMUM_WEAPONS_PER_UNIT) ?
+			unit->unit.weapon_object_indices[unit->unit.current_weapon_index] : NONE;
+		short w;
+
+		/* (seated on the hull he holds none: his first carried weapon's) */
+		for (w = 0; w < MAXIMUM_WEAPONS_PER_UNIT && weapon_index == NONE; w++)
+			weapon_index = unit->unit.weapon_object_indices[w];
+
+		if (weapon_index != NONE && h3_gameplay_boarding_seats_skipped && h3_gameplay_boarding_seats_skipped())
+			damage_index = weapon_definition_get(object_get(weapon_index)->definition_index)->weapon.melee_attack_damage.index;
+	}
 	if (damage_index == NONE)
 		return;
 	damage_data_new(&damage, damage_index);

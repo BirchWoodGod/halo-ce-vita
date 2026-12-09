@@ -4484,6 +4484,7 @@ static void player_examine_nearby_objects(
 					break;
 				}
 			}
+			HALO2({ extern boolean h3_gameplay_vehicle_reach(void) __attribute__((weak)); if (h3_gameplay_vehicle_reach && h3_gameplay_vehicle_reach()) { long h3_far[16]; short h3_far_count = objects_in_sphere(0, _object_mask_vehicle, &unit->object.location, &unit->object.bounding_sphere_center, unit->object.bounding_sphere_radius + 1.0f, h3_far, NUMBEROF(h3_far)), h3_k, h3_n; for (h3_k = 0; h3_k < h3_far_count; h3_k++) { for (h3_n = 0; h3_n < object_count && object_indices[h3_n] != h3_far[h3_k]; h3_n++) ; if (h3_n == object_count) player_examine_nearby_vehicle(player_index, h3_far[h3_k]); } } /* (port, Halo 3 mode, vehicles round 2: a Halo 3 level's vehicles looked at 1 world unit past the bounding spheres' touch - the disc offers a seat within its own entry radius of the entrance, the Banshee's boarding 2.5: here a Banshee's rear boarding entrance lay outside the spheres' touch and no board was offered; unit_find_nearby_seat still holds each seat to its radius) */ })
 		}
 	}
 

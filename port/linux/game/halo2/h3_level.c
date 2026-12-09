@@ -71,6 +71,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "h3_object_light.h"
 #include "h3_equipment.h"
 #include "h3_gameplay.h"
+#include "math/real_math.h"
 #include "h3_water.h"
 #include "h3_fx_tags.h"
 #include "h3_animation.h"
@@ -23691,6 +23692,7 @@ struct netgame_placement
 {
 	float position[3];
 	float yaw;
+	float pitch, roll;      /* (vehicles round 2: a vehicle's placed tilt - the Valhalla Banshees' nose up) */
 	short stand_in;         /* h3_stand_ins' (a start: its game type); NONE none */
 	short path;             /* its palette's path (ng->paths) */
 	short key;              /* (resolved) the collection it places, ng->keys'; NONE left out */
@@ -23920,6 +23922,8 @@ H3_ALIGN static void netgame_gather(struct build *build, unsigned char *kit, str
 			path = h3_cache_tag_name(cache, h3_cache_reference(cache, palette + 0x10 * index));
 			memcpy(p.position, e + 8, 12);
 			p.yaw = readf(e + 0x14);
+			p.pitch = readf(e + 0x18);
+			p.roll = readf(e + 0x1C);
 			p.key = NONE;
 			p.path = NONE;
 			if (blocks[b].kind == 0)
@@ -24104,6 +24108,17 @@ H3_ALIGN static short netgame_key(struct netgame *ng, struct h3_sandbox const *s
 		ng->vehicle_slot[ng->key_count] = NONE;
 	}
 	return (short)ng->key_count++;
+}
+
+/* (vehicles round 2) the multiplayer vehicles placed tilted - place, then
+forward and up as placed -, for h3_gameplay.c's parked hold */
+static float h3_level_tilted[32][9];
+static long h3_level_tilted_count;
+
+long h3_level_tilted_placements(float const (**placements)[9])
+{
+	*placements = (float const (*)[9])h3_level_tilted;
+	return h3_level_tilted_count;
 }
 
 /* every placement given its collection: the sandbox's Halo 3 weapon or
@@ -24315,6 +24330,7 @@ H3_ALIGN static void netgame_write(struct region *tags, struct netgame const *ng
 			region_reference(tags, palette + 48 * ng->vehicle_slot[i], 'vehi', netgame_key_id(tags, ng, i, instances, sandbox_first));
 	}
 	vehicles = region_block(tags, scenario_root + 0x240, ng->vehicle_count, 120);
+	h3_level_tilted_count = 0;
 	for (i = 0; i < ng->vehicle_count && !tags->b.failed; i++)
 	{
 		unsigned char *o = region_at(tags, vehicles + 120 * i);
@@ -24324,6 +24340,57 @@ H3_ALIGN static void netgame_write(struct region *tags, struct netgame const *ng
 		write16(o + 6, -1);
 		memcpy(o + 8, ng->vehicles[i].position, 12);
 		writef(o + 0x14, ng->vehicles[i].yaw);
+		/* (vehicles round 2: its pitch and roll as placed - the disc parks
+		Valhalla's Banshees nose up on their folded wings, the placement's
+		tilt; HALO_H3_PLACEMENT_TILT=0: level, as before) */
+		if (!(getenv("HALO_H3_PLACEMENT_TILT") && !atoi(getenv("HALO_H3_PLACEMENT_TILT"))) &&
+			fabsf(ng->vehicles[i].pitch) < 1.6f && fabsf(ng->vehicles[i].roll) < 1.6f &&
+			(fabsf(ng->vehicles[i].pitch) > 0.001f || fabsf(ng->vehicles[i].roll) > 0.001f))
+		{
+			/* (Halo 3's angles turn about the world's axes - yaw about z, then
+			pitch about y (its sign turned), then roll about x - the one order of
+			the 96 tried that puts both of Valhalla's Banshees (placed yaw 86.9
+			pitch 1.7 roll 29.3, yaw -91.6 pitch -0.9 roll -29.0) where the disc
+			has them, 29 degrees nose up, no roll (Xenia, guest memory: within
+			0.003 of their forward and up) -; this engine's
+			yaw, pitch and roll are the vehicle's own: the same turn made
+			them) */
+			float y = ng->vehicles[i].yaw, pt = -ng->vehicles[i].pitch, rl = ng->vehicles[i].roll;
+			float fw[3] = { cosf(y), sinf(y), 0.0f }, upv[3] = { 0.0f, 0.0f, 1.0f }, t[3];
+			real_matrix4x3 m;
+			real_vector3d f3, u3;
+			real_euler_angles3d angles;
+
+			/* (about y by pitch: x' = x cos + z sin, z' = -x sin + z cos) */
+			t[0] = fw[0] * cosf(pt) + fw[2] * sinf(pt); t[2] = -fw[0] * sinf(pt) + fw[2] * cosf(pt); fw[0] = t[0]; fw[2] = t[2];
+			t[0] = upv[0] * cosf(pt) + upv[2] * sinf(pt); t[2] = -upv[0] * sinf(pt) + upv[2] * cosf(pt); upv[0] = t[0]; upv[2] = t[2];
+			/* (about x by roll: y' = y cos - z sin, z' = y sin + z cos) */
+			t[1] = fw[1] * cosf(rl) - fw[2] * sinf(rl); t[2] = fw[1] * sinf(rl) + fw[2] * cosf(rl); fw[1] = t[1]; fw[2] = t[2];
+			t[1] = upv[1] * cosf(rl) - upv[2] * sinf(rl); t[2] = upv[1] * sinf(rl) + upv[2] * cosf(rl); upv[1] = t[1]; upv[2] = t[2];
+			f3.i = fw[0], f3.j = fw[1], f3.k = fw[2];
+			u3.i = upv[0], u3.j = upv[1], u3.k = upv[2];
+			matrix4x3_rotation_from_vectors(&m, &f3, &u3);
+			matrix4x3_rotation_to_angles(&m, &angles);
+			writef(o + 0x14, angles.yaw);
+			writef(o + 0x18, angles.pitch);
+			writef(o + 0x1C, angles.roll);
+			/* (kept for h3_gameplay.c's parked hold: the place and turn as placed) */
+			if (h3_level_tilted_count < (long)(sizeof(h3_level_tilted) / sizeof(h3_level_tilted[0])))
+			{
+				float *k = h3_level_tilted[h3_level_tilted_count++];
+
+				memcpy(k, ng->vehicles[i].position, sizeof(float) * 3);
+				k[3] = f3.i, k[4] = f3.j, k[5] = f3.k, k[6] = u3.i, k[7] = u3.j, k[8] = u3.k;
+			}
+			{
+				real_vector3d f4, u4;
+
+				vectors3d_from_euler_angles3d(&f4, &u4, &angles);
+				platform_log("h3 level: netgame: vehicle %ld at %.1f %.1f %.1f placed yaw %.1f pitch %.1f roll %.1f deg: forward %.2f %.2f %.2f up %.2f %.2f %.2f (made %.2f %.2f %.2f / %.2f %.2f %.2f)",
+					i, ng->vehicles[i].position[0], ng->vehicles[i].position[1], ng->vehicles[i].position[2], y * 57.29578f, pt * 57.29578f,
+					rl * 57.29578f, f3.i, f3.j, f3.k, u3.i, u3.j, u3.k, f4.i, f4.j, f4.k, u4.i, u4.j, u4.k);
+			}
+		}
 		o[0x24] = 0xFF;
 		writef(o + 0x48, 1.0f);
 		/* (its multiplayer spawn flags: every game type, placed by default) */
@@ -24537,7 +24604,8 @@ H3_ALIGN static boolean graph_host_failed(void *context)
 
 /* the graph written as the level's antr tag index, the kit biped (its
 tag index) given it; FALSE if it could not be */
-H3_ALIGN static boolean spartan_graph_write(struct region *tags, unsigned long instances, struct h2_graph *graph, long index, long biped)
+H3_ALIGN static boolean spartan_graph_write(struct region *tags, unsigned long instances, struct h2_graph *graph, long index, long biped,
+	long cyborg_sp)
 {
 	struct h2_biped_host host;
 	unsigned long root;
@@ -24560,6 +24628,20 @@ H3_ALIGN static boolean spartan_graph_write(struct region *tags, unsigned long i
 
 		/* (object_definition.animation_graph) */
 		region_reference(tags, biped_root + 0x38, 'antr', tag_id(index));
+	}
+	/* (vehicles round 2) and the kit's single-player cyborg, a mission's
+	player - its graph was Halo CE's, with no mode for a Halo 3 vehicle's own
+	seats: on a mission the player had no way into a Mongoose (070's: its
+	seat mongoose_d "entrance NONE"), Banshee, Hornet, Chopper, Prowler,
+	Wraith, Scorpion or Elephant, only the Warthog's and Ghost's stock
+	labels. The same model (characters\cyborg\cyborg) the graph is made on.
+	HALO_H3_MISSION_SPARTAN_GRAPH=0: Halo CE's, as before */
+	if (cyborg_sp != NONE && !(getenv("HALO_H3_MISSION_SPARTAN_GRAPH") && !atoi(getenv("HALO_H3_MISSION_SPARTAN_GRAPH"))))
+	{
+		unsigned long sp_root = read32(region_at(tags, instances + XBOX_TAG_INSTANCE_SIZE * cyborg_sp + 20)) - tags->link;
+
+		region_reference(tags, sp_root + 0x38, 'antr', tag_id(index));
+		platform_log("h3 level: the Spartan's Halo 3 graph on the single-player cyborg too (a mission's player)");
 	}
 	return !tags->b.failed;
 }
@@ -25421,7 +25503,7 @@ H3_ALIGN static boolean level_make(
 	struct netgame *ng = NULL;
 	struct h3_sandbox *sandbox = NULL;
 	struct h2_graph *spartan_graph = NULL;
-	long itmc_first = NONE, sandbox_first = NONE, spartan_graph_index = NONE, cyborg_mp = NONE;
+	long itmc_first = NONE, sandbox_first = NONE, spartan_graph_index = NONE, cyborg_mp = NONE, cyborg_sp = NONE;
 	unsigned long kit_data_offset, bsp_file_offset, instances_offset = 0;
 	long h3_first, scenario_index, sbsp_index, lightmap_index, shader_first, bitmap_first, tag_count;
 	long collision_first, collision_count = 0;
@@ -25739,6 +25821,7 @@ H3_ALIGN static boolean level_make(
 	/* the Spartan's Halo 3 animation graph on the kit's cyborg */
 	spartan_graph = spartan_graph_make(build, kit);
 	cyborg_mp = scene_pack_find(kit, 'bipd', "characters\\cyborg_mp\\cyborg_mp");
+	cyborg_sp = scene_pack_find(kit, 'bipd', "characters\\cyborg\\cyborg");
 	parts.kit_count = kit_count;
 	/* (h3vita: the kit's 6 MB of tags are the writes' - and the sandbox's -:
 	let go through the level's read, gather and lighting, read again from the
@@ -26489,7 +26572,7 @@ part_sandbox_done:
 		/* the Spartan's Halo 3 graph: the kit's multiplayer cyborg plays it */
 		if (spartan_graph)
 		{
-			if (!spartan_graph_write(&tags, instances, spartan_graph, spartan_graph_index, cyborg_mp))
+			if (!spartan_graph_write(&tags, instances, spartan_graph, spartan_graph_index, cyborg_mp, cyborg_sp))
 			{
 				build_fail(build, "the Spartan's Halo 3 animation graph could not be written");
 				goto done;

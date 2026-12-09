@@ -1857,6 +1857,22 @@ static struct
 	{ 40.0f, 0.8f, 10.0f, 10.0f, 5.0f },
 };
 
+/* port, Halo 2/3 mode: a made vehicle's boarding seat (h2_vehicles.c's
+warthog_b_d ...: no driver/gunner flag, so it looked like a passenger's
+seat) is never one a bot takes as its own - with the boarding rules on a
+Halo 3 level the bot is put out of it again (units_boarding_update) and
+tried again every few seconds. FALSE on every other level and build */
+static boolean mpbots_seat_boarding(long vehicle_index, short seat_index)
+{
+#ifdef HALO_HALO2
+	return unit_seat_boarding_target(vehicle_index, seat_index) != NONE;
+#else
+	(void)vehicle_index;
+	(void)seat_index;
+	return FALSE;
+#endif
+}
+
 /* port: the seat of a turret a bot mans: a vehicle that does not move, its
 gun its gunner's - the vehicle type turret, or one with a gunner's seat and
 no driver's (a Shade, a Custom Edition map's gun tower) - its first gunner's
@@ -1871,6 +1887,8 @@ static short mpbots_turret_seat(long vehicle_index)
 
 	for (seat_index = 0; seat_index < definition->unit.seats.count; seat_index++)
 	{
+		if (mpbots_seat_boarding(vehicle_index, seat_index))
+			continue;
 		if (unit_seat_is_gunner(vehicle_index, seat_index) && gunner == NONE)
 			gunner = seat_index;
 		if (unit_seat_is_driver(vehicle_index, seat_index) && driver == NONE)
@@ -7521,6 +7539,8 @@ static void mpbots_vehicle_consider(struct mpbots_bot *bot, struct mpbots_tick *
 			real score = distance;
 			struct mpbots_bot *claimer;
 
+			if (mpbots_seat_boarding(iterator.index, seat_index))
+				continue;
 			if (seat_kind == _mpbots_seat_driver)
 			{
 				if (vehicle->unit.driver_object_index != NONE || speed > 0.03f)

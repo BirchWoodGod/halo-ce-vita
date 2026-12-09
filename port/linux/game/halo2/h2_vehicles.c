@@ -658,6 +658,19 @@ struct h2v_vehicle
 	/* Halo 2's driving (h2v_vehicle_make) */
 	float driving[9];
 	boolean has_driving;
+	/* (vehicles round 2, a Halo 3 vehicle on another's shape - the Mongoose
+	on the Warthog's -) its own collision model made from the disc's: its
+	tag after its body's; h3_collision the Halo 3 map's coll (has_h3_collision
+	0: the stand-in's) */
+	boolean has_h3_collision;
+	long h3_collision;
+	/* (vehicles round 2) a Halo 3 vehicle's own change colours, the disc's
+	object's (has_h3_change_colors 0: the stand-in's): up to 4, each up to 4
+	permutations of weight, lower and upper colour */
+	boolean has_h3_change_colors;
+	long h3_change_color_count;
+	long h3_change_color_permutations[4];
+	float h3_change_colors[4][4][7];
 	float vitality;             /* (Halo 2's model's damage info's maximum vitality) */
 	float body_regeneration[4]; /* (its damage info's) minimum stun damage, stun time, recharge time, recharge fraction */
 	float shield[4];            /* (its damage info's) shield vitality, minimum stun damage, stun time, recharge time (none: 0) */
@@ -3753,19 +3766,21 @@ H2_ALIGN static boolean h2v_own_collision(struct h2v_vehicle const *v)
 	return h2v_kinds[v->kind].own_collision && v->h2_collision != NONE && v->h2_render_model != NONE && v->camera_point_count > 0;
 }
 
+H2_ALIGN static boolean h3v_collision_write(struct region *r, unsigned long instances, unsigned long root, long tag, struct h2v_vehicle const *v);
+
 H2_ALIGN static long h2v_tags(struct h2v_vehicle const *v)
 {
 	/* (its vehicle, its gun's, its force model's values, and (own
 	collision) its collision model and its seat's camera track) */
 	return (h2v_kinds[v->kind].gun ? 1 + H2V_GUN_TAGS : 1) + 1 + (h2v_own_collision(v) ? 2 : 0) + (h2v_kinds[v->kind].own_body ? 1 : 0) +
-		(v->graph ? 1 : 0) + (v->gun2_rate > 0.0f ? H2V_BOMB_TAGS : 0) + v->seat_track_count;
+		(v->has_h3_collision ? 1 : 0) + (v->graph ? 1 : 0) + (v->gun2_rate > 0.0f ? H2V_BOMB_TAGS : 0) + v->seat_track_count;
 }
 
 /* (own graph) its graph's tag: after its body's */
 H2_ALIGN static long h2v_body_tag(struct h2v_vehicle const *v);
 H2_ALIGN static long h2v_graph_tag(struct h2v_vehicle const *v)
 {
-	return h2v_body_tag(v) + (h2v_kinds[v->kind].own_body ? 1 : 0);
+	return h2v_body_tag(v) + (h2v_kinds[v->kind].own_body ? 1 : 0) + (v->has_h3_collision ? 1 : 0);
 }
 
 /* (a second barrel) its projectile's tag: after its graph's */
@@ -3951,6 +3966,12 @@ H2_ALIGN static void h2_vehicles_tag_name(long index, unsigned long *group, char
 		snprintf(text, size, "h2\\vehicles\\%s body", h2v.vehicles[i]->name);
 		return;
 	}
+	if (h2v.vehicles[i]->has_h3_collision && index == h2v_body_tag(h2v.vehicles[i]) + (h2v_kinds[h2v.vehicles[i]->kind].own_body ? 1 : 0))
+	{
+		*group = 'coll';
+		snprintf(text, size, "h2\\vehicles\\%s own collision", h2v.vehicles[i]->name);
+		return;
+	}
 	if (index == h2v_physics_tag(h2v.vehicles[i]) + 1)
 	{
 		*group = 'coll';
@@ -4105,6 +4126,7 @@ static struct
 	knows its grenade marker by its label) */
 	boolean beats;
 	char const *grenade_marker;     /* (Halo 2's; h2_vehicle_damage.c's table the same) */
+	boolean h3_only;                /* (vehicles round 2) a Halo 3 vehicle's alone: never a Halo 2 level's */
 } const h2v_boarding_seats[] =
 {
 	{ "warthog", "W-driver", "warthog_b_d", "warthog b d enter board" },
@@ -4133,6 +4155,19 @@ static struct
 	"training_melee") */
 	{ "gravity_throne", "throne_d", "throne_b_l", "throne b l", TRUE, "driver grenade" },
 	{ "gravity_throne", "throne_d", "throne_b_r", "throne b r", TRUE, "driver grenade" },
+	/* (vehicles round 2, the review's V7: the Halo 3 vehicles' own boarding
+	seats the disc carries and the Spartan's graph has a mode for - the
+	Chopper's from behind and the front, the Hornet pilot's from either side
+	("boarding enters seat", flags 0x2810: the rider thrown out); the
+	Wraith's from behind, on its hull (0x4810). Not made: the Prowler's -
+	the graph has no mauler_b_* mode -, the Hornet's passengers' (0x810,
+	no "enters seat"), the Banshee's, Ghost's and Chopper's hull seats
+	(0x5810)) */
+	{ "brute_chopper", "chopper_d", "chopper_b_b", "chopper b b enter board", FALSE, NULL, TRUE },
+	{ "brute_chopper", "chopper_d", "chopper_b_f", "chopper b f enter board", FALSE, NULL, TRUE },
+	{ "hornet", "hornet_d", "hornet_b_d_l", "hornet b d l enter board", FALSE, NULL, TRUE },
+	{ "hornet", "hornet_d", "hornet_b_d_r", "hornet b d r enter board", FALSE, NULL, TRUE },
+	{ "wraith", "wraith_d", "wraith_b_b", "wraith b b enter board", TRUE, "grenade driver", TRUE },
 };
 
 static short h2v_seat_text_gunner = NONE, h2v_seat_text_passenger = NONE;
@@ -4268,14 +4303,46 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 	Elephant's four Scorpion riders' (no animations: nobody sat there) - are
 	not Halo 3's, and a player at the Mongoose's back would have been put in
 	the gunner's. HALO_H3_SEAT_VALUES=0: kept, as before */
+	/* (vehicles round 2, the review's F8: the troop Warthog - the stand-in's
+	labels kept, no table - loses the stand-in's W-gunner the same way: the
+	disc's troop variant carries the troop bench (three riders), no gun) */
+	if (h2v_kinds[v->kind].h3 && !strcmp(h2v_kinds[v->kind].collection, "warthog_troop") &&
+		!(getenv("HALO_H3_SEAT_VALUES") && !atoi(getenv("HALO_H3_SEAT_VALUES"))))
+	{
+		long kept = 0, extra_kept = extra_first;
+
+		for (i = 0; i < count; i++)
+		{
+			if (i == extra_first)
+				extra_kept = kept;
+			if (!strcmp(seats[i].label, "W-gunner"))
+			{
+				platform_log("h3 vehicles: %s: the stand-in's seat %s left out (not Halo 3's)", v->name, seats[i].label);
+				continue;
+			}
+			if (kept != i)
+				seats[kept] = seats[i];
+			kept++;
+		}
+		if (extra_first != NONE && extra_first >= count)
+			extra_kept = kept;
+		extra_first = extra_kept;
+		count = kept;
+	}
 	if (h2v_kinds[v->kind].h3 && h2v_kinds[v->kind].seat_names && !(getenv("HALO_H3_SEAT_VALUES") && !atoi(getenv("HALO_H3_SEAT_VALUES"))))
 	{
-		long kept = 0;
+		long kept = 0, extra_kept = extra_first;
 
 		for (i = 0; i < count; i++)
 		{
 			struct h2v_seat_name const *n;
 			boolean named = FALSE;
+
+			/* (vehicles round 2, the review's F9: the extra seats' first moved
+			down with the seats left out before it - their camera tracks are
+			copied from there below) */
+			if (i == extra_first)
+				extra_kept = kept;
 
 			for (n = h2v_kinds[v->kind].seat_names; n->ce && !named; n++)
 				named = !strcmp(n->h2, seats[i].label);
@@ -4290,6 +4357,9 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 				seats[kept] = seats[i];
 			kept++;
 		}
+		if (extra_first != NONE && extra_first >= count)
+			extra_kept = kept;
+		extra_first = extra_kept;
 		count = kept;
 	}
 	/* (h3pc7) a Halo 3 vehicle's seat whose marker its model has not - the
@@ -4427,7 +4497,8 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 	}
 	for (k = 0; k < (long)(sizeof(h2v_boarding_seats) / sizeof(h2v_boarding_seats[0])) && boarded < MAXIMUM_BOARDED_SEATS && h2_caps_boarding(); k++)
 	{
-		if (strncmp(v->name, h2v_boarding_seats[k].collection_prefix, strlen(h2v_boarding_seats[k].collection_prefix)))
+		if (strncmp(v->name, h2v_boarding_seats[k].collection_prefix, strlen(h2v_boarding_seats[k].collection_prefix)) ||
+			(h2v_boarding_seats[k].h3_only && (!h2v_kinds[v->kind].h3 || (getenv("HALO_H3_BOARDING_MORE") && !atoi(getenv("HALO_H3_BOARDING_MORE"))))))
 			continue;
 		for (i = 0; i < count; i++)
 		{
@@ -4474,6 +4545,15 @@ H2_ALIGN static void h2v_seats_write(struct region *r, unsigned long root, struc
 					memcpy(&b->unused2[0], &per_tick, sizeof(per_tick));
 					b->unused2[1] = (long)UNIT_SEAT_BOARDING_SPEED_MAGIC;
 				}
+				/* (vehicles round 2, the review's V7: a Halo 3 boarding seat's own
+				entry radius - the disc's Banshee 2.50, Warthog/Ghost/Chopper
+				1.50, tanks 1.75-2.00 -, not its target seat's copied with it
+				(1.25: no Banshee board offered from beside its wing).
+				HALO_H3_SEAT_VALUES=0: the target's, as before) */
+				if (!strcmp(v->seats[q].label, b->label) && h2v_kinds[v->kind].h3 && v->seats[q].entry_radius > 0.5f &&
+					v->seats[q].entry_radius < 5.0f && (unsigned long)b->unused[2] == UNIT_SEAT_H2_FLAGS_MAGIC &&
+					!(getenv("HALO_H3_SEAT_VALUES") && !atoi(getenv("HALO_H3_SEAT_VALUES"))))
+					memcpy(&b->unused[3], &v->seats[q].entry_radius, sizeof(float));
 			}
 		}
 		/* (no seat huds, no built-in actor) */
@@ -5508,6 +5588,59 @@ H2_ALIGN static void h2_vehicles_write(struct build *build, struct region *r, un
 				platform_log("h2 vehicles: %s: its bounding radius %.2f (the stand-in's %.2f)", v->name, wanted, radius);
 			}
 		}
+		/* (vehicles round 2) a Halo 3 vehicle's change colours the disc's
+		object's, not the stand-in's: the Wraith, on the Ghost's, drew the
+		Ghost's bright blue where the disc's - no change colours - is its
+		own dark metal. HALO_H3_CHANGE_COLORS=0: the stand-in's */
+		if (v->has_h3_change_colors && !(getenv("HALO_H3_CHANGE_COLORS") && !atoi(getenv("HALO_H3_CHANGE_COLORS"))))
+		{
+			unsigned long field = root + offsetof(struct unit_definition, object.change_colors);
+
+			memset(region_at(r, field), 0, 12);
+			if (v->h3_change_color_count > 0)
+			{
+				unsigned long ccs = region_block(r, field, v->h3_change_color_count, sizeof(struct object_change_color_definition));
+				long c, q;
+
+				for (c = 0; c < v->h3_change_color_count && !r->b.failed; c++)
+				{
+					unsigned long cc = ccs + sizeof(struct object_change_color_definition) * (unsigned long)c, perms;
+
+					memset(region_at(r, cc), 0, sizeof(struct object_change_color_definition));
+					write16(region_at(r, cc + offsetof(struct object_change_color_definition, darken_by)), (unsigned short)-1);
+					write16(region_at(r, cc + offsetof(struct object_change_color_definition, scaled_by)), (unsigned short)-1);
+					if (v->h3_change_color_permutations[c] <= 0)
+						continue;
+					perms = region_block(r, cc + offsetof(struct object_change_color_definition, permutations), v->h3_change_color_permutations[c],
+						sizeof(struct object_change_color_permutation));
+					for (q = 0; q < v->h3_change_color_permutations[c] && !r->b.failed; q++)
+					{
+						int k;
+
+						for (k = 0; k < 7; k++)
+							writef(region_at(r, perms + sizeof(struct object_change_color_permutation) * (unsigned long)q + 4 * (unsigned long)k),
+								v->h3_change_colors[c][q][k]);
+					}
+				}
+			}
+			if (r->b.failed)
+				break;
+		}
+		/* (vehicles round 2) a Halo 3 vehicle's own collision model, made
+from the disc's (h3_vehicles.c's h3v_collision_write) in its own tag after
+its body's, in place of the stand-in's: the Mongoose's was the Warthog's -
+two parked 1.3 apart (Valhalla's garage, nose to tail) were thrown apart
+and over at the level's start, shots and players met a Warthog's shape -,
+and its vitality the Warthog's shared copy's */
+		if (v->has_h3_collision)
+		{
+			long coll_tag = first + h2v_body_tag(v) + (h2v_kinds[v->kind].own_body ? 1 : 0);
+
+			if (h3v_collision_write(r, instances, root, coll_tag, v))
+				region_reference(r, root + offsetof(struct unit_definition, object.collision_model), 'coll', tag_id(coll_tag));
+			if (r->b.failed)
+				break;
+		}
 		/* its collision model's damage (the stand-in's, this level's copy):
 		Halo 2's vehicles smoke when hurt and blow up in fire when killed
 		(the owner's MCC frames) - the frag grenade's smoke and fire
@@ -5569,6 +5702,32 @@ physics did not - its weight tipped it over on the ground) */
 				writef(region_at(r, body + offsetof(struct physics_definition, center_of_mass.y)), v->physics.center_of_mass[1]);
 				count = (long)read32(region_at(r, body + offsetof(struct physics_definition, mass_points)));
 				points = read32(region_at(r, body + offsetof(struct physics_definition, mass_points) + 4));
+				for (m = 0; m < count && points && getenv("HALO_H3_MASS_POINT_LOG"); m++)
+				{
+					struct mass_point_definition const *mp = (struct mass_point_definition const *)region_at(r, points - r->link +
+						sizeof(struct mass_point_definition) * (unsigned long)m);
+
+					platform_log("h2 vehicles: %s: stand-in mass point %ld '%s' at %.3f %.3f %.3f radius %.3f powered %d node %d mass %.3f flags %lx",
+						v->name, m, mp->name, mp->position.x, mp->position.y, mp->position.z, mp->radius, (int)mp->powered_mass_point_index,
+						(int)mp->model_node_index, mp->relative_mass, (unsigned long)mp->flags);
+				}
+				/* (vehicles round 2: a Halo 3 vehicle's points moved in its own copy
+				of the block - the body root is this vehicle's copy, its points the
+				stand-in's shared ones: the Mongoose's and the Halo 3 Warthog's
+				moves added up in the kit Warthog's. HALO_H3_OWN_POINTS=0: as before) */
+				if (h2v_kinds[v->kind].h3 && count > 0 && points && count <= MAXIMUM_MASS_POINTS_PER_PHYSICS &&
+					!(getenv("HALO_H3_OWN_POINTS") && !atoi(getenv("HALO_H3_OWN_POINTS"))))
+				{
+					static unsigned char copy[MAXIMUM_MASS_POINTS_PER_PHYSICS][sizeof(struct mass_point_definition)];
+					unsigned long own;
+
+					memcpy(copy, region_at(r, points - r->link), sizeof(struct mass_point_definition) * (unsigned long)count);
+					own = region_block(r, body + offsetof(struct physics_definition, mass_points), count, sizeof(struct mass_point_definition));
+					if (r->b.failed)
+						break;
+					memcpy(region_at(r, own), copy, sizeof(struct mass_point_definition) * (unsigned long)count);
+					points = r->link + own;
+				}
 				for (m = 0; m < count && points; m++)
 				{
 					unsigned long at = points - r->link + sizeof(struct mass_point_definition) * (unsigned long)m;
@@ -5593,6 +5752,84 @@ physics did not - its weight tipped it over on the ground) */
 					memcpy(template_point, region_at(r, points - r->link), sizeof(template_point));
 					for (m = 0; m < count && m < MAXIMUM_MASS_POINTS_PER_PHYSICS; m++)
 						memcpy(made[m], region_at(r, points - r->link + sizeof(struct mass_point_definition) * (unsigned long)m), sizeof(made[m]));
+					/* (vehicles round 2) a Halo 3 jeep with its own collision model
+					(the Mongoose on the Warthog's body): the stand-in's points
+					fitted to its own wheels - the stand-in's tires (its powered
+					points) onto Halo 3's friction points' span, every point
+					scaled with them, the tires Halo 3's radius and height, the
+					others' radii by the smaller scale. The Warthog's 2.2 long
+					points under a Mongoose reached into the next parked one's
+					(Valhalla's garage: 1.33 apart, nose to tail) and threw both
+					over. HALO_H3_FIT_POINTS=0: the stand-in's as they are */
+					if (h2v_kinds[v->kind].h3 && v->has_h3_collision && v->physics.friction_count >= 4 &&
+						!(getenv("HALO_H3_FIT_POINTS") && !atoi(getenv("HALO_H3_FIT_POINTS"))))
+					{
+						float lo[2] = { 1e9f, 1e9f }, hi[2] = { -1e9f, -1e9f }, wlo[2] = { 1e9f, 1e9f }, whi[2] = { -1e9f, -1e9f };
+						float wheel_z = 0.0f, wheel_r = 0.0f, scale[2], centre[2], wcentre[2], least;
+						long f, tires = 0;
+						int c;
+
+						for (m = 0; m < count && m < MAXIMUM_MASS_POINTS_PER_PHYSICS; m++)
+						{
+							struct mass_point_definition const *mp = (struct mass_point_definition const *)made[m];
+
+							if (mp->powered_mass_point_index < 0)
+								continue;
+							tires++;
+							for (c = 0; c < 2; c++)
+							{
+								float x = (&mp->position.x)[c];
+
+								lo[c] = x < lo[c] ? x : lo[c];
+								hi[c] = x > hi[c] ? x : hi[c];
+							}
+						}
+						for (f = 0; f < v->physics.friction_count; f++)
+						{
+							for (c = 0; c < 2; c++)
+							{
+								float x = v->physics.friction[f].position[c];
+
+								wlo[c] = x < wlo[c] ? x : wlo[c];
+								whi[c] = x > whi[c] ? x : whi[c];
+							}
+							wheel_z += v->physics.friction[f].position[2] / (float)v->physics.friction_count;
+							wheel_r += v->physics.friction[f].radius / (float)v->physics.friction_count;
+						}
+						if (tires >= 2 && hi[0] - lo[0] > 0.1f && hi[1] - lo[1] > 0.1f && whi[0] - wlo[0] > 0.1f && whi[1] - wlo[1] > 0.1f)
+						{
+							for (c = 0; c < 2; c++)
+							{
+								scale[c] = (whi[c] - wlo[c]) / (hi[c] - lo[c]);
+								centre[c] = 0.5f * (hi[c] + lo[c]);
+								wcentre[c] = 0.5f * (whi[c] + wlo[c]);
+							}
+							least = scale[0] < scale[1] ? scale[0] : scale[1];
+							for (m = 0; m < count && m < MAXIMUM_MASS_POINTS_PER_PHYSICS; m++)
+							{
+								struct mass_point_definition *mp = (struct mass_point_definition *)made[m];
+
+								for (c = 0; c < 2; c++)
+									(&mp->position.x)[c] = wcentre[c] + ((&mp->position.x)[c] - centre[c]) * scale[c];
+								if (mp->powered_mass_point_index >= 0)
+								{
+									mp->position.z = wheel_z;
+									if (wheel_r > 0.05f)
+										mp->radius = wheel_r;
+								}
+								else
+									mp->radius *= least;
+							}
+							/* (and its centre of mass as low as Halo 3's - the Mongoose's 0.202,
+							not the stand-in's 0.322 -: on the narrower wheels the higher one
+							rolled it over coasting down a slope) */
+							if (v->physics.center_of_mass[2] < readf(region_at(r, body + offsetof(struct physics_definition, center_of_mass.z))))
+								writef(region_at(r, body + offsetof(struct physics_definition, center_of_mass.z)), v->physics.center_of_mass[2]);
+							platform_log("h2 vehicles: %s: the stand-in's %ld points fitted to its own wheels: x%.3f y%.3f (tires at %.2f..%.2f, %.2f..%.2f; radius %.2f at %.2f), centre of mass z %.3f",
+								v->name, count, scale[0], scale[1], wlo[0], whi[0], wlo[1], whi[1], wheel_r, wheel_z,
+								readf(region_at(r, body + offsetof(struct physics_definition, center_of_mass.z))));
+						}
+					}
 					for (sh = 0; sh < v->shape_count; sh++)
 					{
 						float const *box = v->shapes[sh];
@@ -5679,6 +5916,11 @@ Halo 2's is) */
 			write16(region_at(r, root + 0x2F4), 6);
 			region_reference(r, root + offsetof(struct unit_definition, object.physics), 0, 0xFFFFFFFFUL);
 		}
+		/* (vehicles round 2, a test: HALO_H3_NO_VEHICLE_COLLISION=NAME - that
+		vehicle without a collision model, to tell whether its stand-in's
+		pushes a neighbour apart at spawn) */
+		if (getenv("HALO_H3_NO_VEHICLE_COLLISION") && !strcmp(getenv("HALO_H3_NO_VEHICLE_COLLISION"), v->name))
+			region_reference(r, root + offsetof(struct unit_definition, object.collision_model), 0, 0xFFFFFFFFUL);
 		if (h2v_turret(v))
 		{
 			write16(region_at(r, root + 0x2F4), 6);
