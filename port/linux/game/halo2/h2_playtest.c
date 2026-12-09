@@ -710,6 +710,62 @@ static void wait_text_add(char const *script, char const *condition, char const 
 	wait_text_count++;
 }
 
+/* (h2-r4) whether a script's wait on a volume is held by something else it
+needs first: "(and <global> .. (volume_test_objects V (players)))" with one of
+those globals false - 01b's 1st_mission waits for "(and mark_1st_blast
+(volume_test_objects tv_1st_exit (players)))", the room behind the bulkhead
+before it is blown; the walker went for that volume, pressed against the
+closed door and died at its blast every time (retail kills a player there too:
+xemu, h2-r4). A player does not walk to a door before it opens.
+HALO_H2_PLAY_AND_WAIT_OLD=1: as before (the volume a goal whatever else) */
+short hs_runtime_scenario_global(char const *name, long **value);
+
+static boolean volume_wait_held(char const *script, char const *volume)
+{
+	int w;
+
+	if (HALO_ENV_ONCE("HALO_H2_PLAY_AND_WAIT_OLD"))
+		return FALSE;
+	for (w = 0; w < wait_text_count; w++)
+	{
+		char needle[96];
+		char const *at, *and_at, *p;
+
+		if (strcmp(wait_texts[w].script, script ? script : ""))
+			continue;
+		snprintf(needle, sizeof(needle), "(volume_test_objects %s ", volume);
+		if (!(at = strstr(wait_texts[w].text, needle)))
+			continue;
+		/* (the nearest "(and " before it, with only plain names between) */
+		for (and_at = NULL, p = wait_texts[w].text; (p = strstr(p, "(and ")) != NULL && p < at; p++)
+			and_at = p;
+		if (!and_at)
+			continue;
+		for (p = and_at + 5; p < at; )
+		{
+			char name[64];
+			size_t n;
+			long *value;
+			short type;
+
+			while (p < at && *p == ' ')
+				p++;
+			if (p >= at || *p == '(' || *p == ')')
+				break;
+			n = strcspn(p, " ()");
+			if (n == 0 || n >= sizeof(name))
+				break;
+			memcpy(name, p, n);
+			name[n] = 0;
+			p += n;
+			type = hs_runtime_scenario_global(name, &value);
+			if (type == _hs_type_boolean && value && !(*value & 0xFF))
+				return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 /* (gathered at most every 10 ticks - writing out every sleeping wait is costly, and the harness asks many times a frame:
 before this, 19 tutorial tests a frame each wrote them all) */
 static long wait_texts_tick = -100000;
@@ -1436,7 +1492,7 @@ static void choose(long unit, real_point3d const *here)
 		boolean inside;
 
 		if (volumes[k] < 0 || volumes[k] >= scenario->trigger_volumes.count || script_is_housekeeping(script) ||
-			given_up(GOAL_VOLUME, volumes[k]))
+			given_up(GOAL_VOLUME, volumes[k]) || volume_wait_held(script, volume_name(volumes[k])))
 			continue;
 		/* (one he stands in, its wait not yet met - something else in it to come: 01b's bulkhead waits for the blast too -:
 		he stays there first, 20 s, before he goes elsewhere; before, he walked between it and the next for good) */
@@ -2441,6 +2497,10 @@ void h2_play_update(void)
 		vehicles_log(unit, &here);
 	}
 	if (getenv("HALO_H2_PLAY_IDLE") && atoi(getenv("HALO_H2_PLAY_IDLE")))
+		return;
+	/* (h2-r4, a test: HALO_H2_PLAY_ROUTE_STAY=1 - once his test route is walked he stands there, no input: 01b's
+	bulkhead blast against a player standing at a spot, as retail's stand tests in xemu) */
+	if (HALO_ENV_ONCE("HALO_H2_PLAY_ROUTE_STAY") && hp.test_route_done)
 		return;
 	/* (h2-play3, a test: HALO_H2_PLAY_DRIVE_AFTER=<tick> - he stands still until that game tick, then the drive test boards:
 	06b's Spectre once the spec-ops Elites hold its driver seat, as retail's player found it) */
