@@ -2248,42 +2248,6 @@ static boolean begin_sets(unsigned long datum)
 	return FALSE;
 }
 
-/* (h3-camp3) a (set GLOBAL VALUE) - or (if CONDITION (set ..)) - inside a waited expression done */
-static void evaluate_set(unsigned long datum, int depth)
-{
-	unsigned char const *e = expression_at(datum);
-	unsigned long argument;
-	float value;
-	int function;
-
-	if (!e || !expression_is_group(e) || depth > 32)
-		return;
-	function = group_function(e, &argument);
-	if (function == _h3s_if)
-	{
-		unsigned char const *condition = expression_at(argument);
-
-		if (condition && evaluate(argument, &value, depth + 1) && value != 0.0f)
-			evaluate_set(expression_next(condition), depth + 1);
-		return;
-	}
-	if (function == _h3s_set)
-	{
-		unsigned char const *global = expression_at(argument);
-
-		if (global && (get16(global + 6) & 0xFF) == H3S_EXPRESSION_GLOBAL)
-		{
-			long index = (long)get32(global + 0x10);
-
-			if (index >= 0 && index < h3s.global_count && evaluate(expression_next(global), &value, depth + 1))
-			{
-				h3s.globals[index].known = TRUE;
-				h3s.globals[index].value = value;
-			}
-		}
-	}
-}
-
 static boolean evaluate(unsigned long datum, float *value, int depth)
 {
 	unsigned char const *e = expression_at(datum);
@@ -2365,13 +2329,11 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		/* (its last expression's) */
 		unsigned long last = 0xFFFFFFFFUL;
 
+		/* (h3-camp4, Fable R8: evaluate has no side effects again - round 3 did a begin's sets here, so 040's truth_flicker
+		counted once per evaluation, from the wait step, the harness's goal search and its stall dump alike. A sleep_until on a
+		begin that sets is now steps of its thread: flatten's _h3s_sleep_until) */
 		while (argument != 0xFFFFFFFFUL && expression_at(argument))
 		{
-			/* (h3-camp3: a (set GLOBAL ..), or (if C (set GLOBAL ..)), before its last expression is done - a sleep_until on
-			a begin counts with them: 040's truth_flicker sets g_truth after seven flickers, and truth_channel waited for it for
-			good. HALO_H3_WAIT_SETS=0: the last expression alone, as before) */
-			if (last != 0xFFFFFFFFUL && !(getenv("HALO_H3_WAIT_SETS") && !atoi(getenv("HALO_H3_WAIT_SETS"))))
-				evaluate_set(last, depth + 1);
 			last = argument;
 			argument = expression_next(expression_at(argument));
 		}
@@ -3127,8 +3089,39 @@ static void flatten(unsigned long datum, int depth)
 		/* (h3-camp3: a begin that sets a global - 040's truth_flicker counts its flickers in g_truth_count until it sets
 		g_truth - is the condition whole: evaluate does its sets at each test; flattened, they ran once and the wait never
 		passed. HALO_H3_WAIT_SETS=0: flattened, as before) */
-		while (expression_is_group(condition) && group_function(condition, &inner) == _h3s_begin &&
-			!(begin_sets(argument) && !(getenv("HALO_H3_WAIT_SETS") && !atoi(getenv("HALO_H3_WAIT_SETS")))))
+		/* (h3-camp4, Fable R8: a begin that sets a global - 040's truth_flicker: show, sleep 4-15 ticks, hide, count, set
+		g_truth at the limit, test g_truth - is a loop of the waiting thread: its statements as steps, its last expression
+		tested, then the sleep_until's period (30 ticks when none: "checking once per second unless a different number of
+		ticks is specified") and again. Round 3 evaluated the begin whole at every test, its sets with it. A timeout of such a
+		wait is not kept (none of the nine missions' begins with sets has one: logged if met). HALO_H3_WAIT_SETS=0: flattened
+		once, as round 2) */
+		if (expression_is_group(condition) && group_function(condition, &inner) == _h3s_begin && begin_sets(argument) &&
+			!(getenv("HALO_H3_WAIT_SETS") && !atoi(getenv("HALO_H3_WAIT_SETS"))))
+		{
+			long top = h3s.step_count, skip, over;
+			unsigned long last = 0xFFFFFFFFUL;
+
+			for (; inner != 0xFFFFFFFFUL && expression_at(inner); inner = expression_next(expression_at(inner)))
+			{
+				if (last != 0xFFFFFFFFUL)
+					flatten(last, depth + 1);
+				last = inner;
+			}
+			if (last == 0xFFFFFFFFUL)
+				break;
+			if (timeout != 0xFFFFFFFFUL)
+				platform_log("h3 campaign: a sleep_until on a begin that sets has a timeout: not kept");
+			skip = step_add(_step_jump_unless, 0, (long)last);
+			over = step_add(_step_jump, 0, 0);
+			if (skip >= 0)
+				h3s.steps[skip].a = h3s.step_count;
+			step_add(_step_sleep, period ? (long)expression_next(condition) : (long)0xFFFFFFFFUL, 30);
+			step_add(_step_jump, top, 0);
+			if (over >= 0)
+				h3s.steps[over].a = h3s.step_count;
+			break;
+		}
+		while (expression_is_group(condition) && group_function(condition, &inner) == _h3s_begin)
 		{
 			unsigned long last = 0xFFFFFFFFUL;
 
@@ -4237,6 +4230,12 @@ static void script_run_steps(long script, long tick)
 			if (evaluate((unsigned long)step->a, &value, 0) && value > 0.0f)
 			{
 				s->wake_tick = tick + (long)value;
+				return;
+			}
+			/* (h3-camp4: a waited begin's period - b ticks when it has none, or one not known here: never no sleep in its loop) */
+			if (step->b > 0)
+			{
+				s->wake_tick = tick + step->b;
 				return;
 			}
 			break;
