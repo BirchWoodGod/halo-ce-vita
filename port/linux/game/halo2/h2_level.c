@@ -27594,6 +27594,22 @@ H2_ALIGN static boolean level_make(
 				}
 				n = build->definition_scenery[instance->definition];
 				machine = n >= build->scenery_split;
+				/* (h2-play2: a mirrored instance - its forward, left and up left-handed - cannot be an object's frame: yaw,
+				pitch and roll turn it, so its collision stands upside down or flipped (01b's stairwell by the security
+				room, h2\instances\84 up 0 0 -1); said, not mended) */
+				{
+					float const *u = instance->matrix + 6;
+					float det = f[0] * (l[1] * u[2] - l[2] * u[1]) - f[1] * (l[0] * u[2] - l[2] * u[0]) + f[2] * (l[0] * u[1] - l[1] * u[0]);
+
+					if (det < 0.0f)
+					{
+						static long mirrored;
+
+						if (mirrored++ < 40)
+							platform_log("h2 level: bsp %ld instance %ld (h2\\instances\\%d) at %.1f %.1f %.1f is mirrored (det %.2f): its collision object is not",
+								bsp_k, i, (int)(machine ? n : n), instance->matrix[9], instance->matrix[10], instance->matrix[11], det);
+					}
+				}
 				o = region_at(&tags, placements[machine] + (machine ? 64 : 72) * done[machine]++);
 				write16(o, machine ? n - build->scenery_split : n);
 				write16(o + 2, -1);

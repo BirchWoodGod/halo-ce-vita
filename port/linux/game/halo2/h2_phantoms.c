@@ -78,7 +78,7 @@ enum
 	PHANTOM_OBJECTS_MAXIMUM = 32,
 	/* the scenario's placements of the kinds (those the level has no
 	object for kept: static_frames) */
-	PHANTOM_PLACEMENTS_MAXIMUM = 32,
+	PHANTOM_PLACEMENTS_MAXIMUM = 64, /* (04a has 34 phantom machine placements: 32 dropped the last ones - h2-play2) */
 	/* who is in one, remembered for the log */
 	PHANTOM_RIDERS_MAXIMUM = 64
 };
@@ -209,6 +209,12 @@ static struct
 	short placement_kinds[PHANTOM_PLACEMENTS_MAXIMUM];
 	struct phantom_frame placements[PHANTOM_PLACEMENTS_MAXIMUM];
 	boolean placement_static[PHANTOM_PLACEMENTS_MAXIMUM];
+	/* (h2-play2) a machine's placement: never a fixed volume once its object was seen (destroyed, or its BSP unloaded),
+	nor when the placement starts "initially off" - a powered-off device does not come back as an always-on phantom */
+	boolean placement_device[PHANTOM_PLACEMENTS_MAXIMUM];
+	boolean placement_initially_off[PHANTOM_PLACEMENTS_MAXIMUM];
+	boolean placement_seen[PHANTOM_PLACEMENTS_MAXIMUM];
+	short placements_dropped;
 	/* (the log) who was in one last tick */
 	short rider_count;
 	long riders[PHANTOM_RIDERS_MAXIMUM];
@@ -580,6 +586,19 @@ static void h2_phantoms_objects_find(void)
 				covered = owner && h2_phantoms.object_kinds[o] == h2_phantoms.placement_kinds[p] &&
 					distance3d(&owner->object.position, &h2_phantoms.placements[p].position) < 1.f;
 			}
+			if (covered)
+				h2_phantoms.placement_seen[p] = TRUE;
+			/* (a machine's: no fixed volume once its object was seen or when it starts off - HALO_H2_PHANTOM_POWER_OLD=1 as before) */
+			if (!covered && h2_phantoms.placement_device[p] && (h2_phantoms.placement_seen[p] || h2_phantoms.placement_initially_off[p]) &&
+				!(getenv("HALO_H2_PHANTOM_POWER_OLD") && atoi(getenv("HALO_H2_PHANTOM_POWER_OLD"))))
+			{
+				if (h2_phantoms_log_level() && h2_phantoms.placement_static[p])
+					platform_log("h2 phantoms: %s placed at %.2f %.2f %.2f: its machine is gone (or starts off): no fixed volume",
+						h2_phantoms.kinds[h2_phantoms.placement_kinds[p]].name, (double)h2_phantoms.placements[p].position.x,
+						(double)h2_phantoms.placements[p].position.y, (double)h2_phantoms.placements[p].position.z);
+				h2_phantoms.placement_static[p] = FALSE;
+				continue;
+			}
 			if (h2_phantoms_log_level() && h2_phantoms.placement_static[p] != !covered)
 			{
 				platform_log("h2 phantoms: %s placed at %.2f %.2f %.2f forward %.2f %.2f %.2f: %s",
@@ -844,7 +863,7 @@ void h2_phantoms_map_loaded(
 			{
 				continue;
 			}
-			for (index = 0; index < placed && h2_phantoms.placement_count < PHANTOM_PLACEMENTS_MAXIMUM; index++)
+			for (index = 0; index < placed; index++)
 			{
 				unsigned long at = placements + h2_scenario_placements[p][1] * index;
 				short entry = h2_phantoms_read_short(cache, at);
@@ -855,6 +874,13 @@ void h2_phantoms_map_loaded(
 				if (entry < 0 || entry >= count || entry >= (short)NUMBEROF(palette_kinds) || palette_kinds[entry] == NONE ||
 					(h2_cache_read32(cache, at + 4) & ((1 << 0) | (1 << 6))))
 				{
+					continue;
+				}
+				if (h2_phantoms.placement_count >= PHANTOM_PLACEMENTS_MAXIMUM)
+				{
+					/* (h2-play2: said, not dropped silently) */
+					if (!h2_phantoms.placements_dropped++)
+						platform_log("h2 phantoms: more than %d phantom placements on %s: the rest are left out", PHANTOM_PLACEMENTS_MAXIMUM, map_name);
 					continue;
 				}
 				h2_phantoms_read_point(cache, at + 8, &frame->position);
@@ -878,6 +904,10 @@ void h2_phantoms_map_loaded(
 				frame->radius = frame->scale * h2_phantoms_kind_reach(&h2_phantoms.kinds[palette_kinds[entry]]);
 				h2_phantoms.placement_kinds[h2_phantoms.placement_count] = palette_kinds[entry];
 				h2_phantoms.placement_static[h2_phantoms.placement_count] = FALSE;
+				/* (the machines' palette, p 2: its placement's device flags at 0x38, "initially off" bit 1) */
+				h2_phantoms.placement_device[h2_phantoms.placement_count] = p == 2;
+				h2_phantoms.placement_initially_off[h2_phantoms.placement_count] = p == 2 && (h2_cache_read32(cache, at + 0x38) & (1 << 1)) != 0;
+				h2_phantoms.placement_seen[h2_phantoms.placement_count] = FALSE;
 				h2_phantoms.placement_count++;
 			}
 		}
@@ -912,7 +942,8 @@ boolean h2_phantoms_lift_get(
 	{
 		struct object_datum const *owner_object = object_try_and_get(h2_phantoms.objects[o]);
 
-		if (!owner_object)
+		/* (h2-play2: a device without power lifts no one - as h2_phantoms_owner_acts) */
+		if (!owner_object || !h2_phantoms_owner_acts(owner_object, h2_phantoms.objects[o]))
 			return FALSE;
 		h2_phantoms_object_frame(owner_object, &frame);
 		kind = &h2_phantoms.kinds[h2_phantoms.object_kinds[o]];
