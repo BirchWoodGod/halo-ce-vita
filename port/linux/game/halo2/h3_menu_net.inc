@@ -400,3 +400,13 @@ static boolean h3o_variant_offered(short type, short variant)
 	}
 	return FALSE;
 }
+
+/* whether the lobby's game is a team game (a joined machine's: the host's) */
+static boolean h3o_lobby_teams(void)
+{
+	struct h3_net_game joined;
+
+	if (h3_net_mode() == H3_NET_JOINED && h3_net_game_get(&joined))
+		return joined.teams;
+	return h3o_team_game(h3m.game);
+}

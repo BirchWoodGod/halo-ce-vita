@@ -4967,7 +4967,7 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 		/* (round 23: as Xenia's - in the Forge lobby, and in the custom games lobby for a team game alone (Capture the Flag
 		here; Slayer is free for all: none)) */
 		else if (!strcmp(t->name, "change_teams") && ((which != _h3m_screen_lobby && which != _h3m_screen_lobby_forge) ||
-			(which == _h3m_screen_lobby && !h3o_team_game(h3m.game)) || !string_text(screen, t->value, text, H3M_TEXT)))
+			(which == _h3m_screen_lobby && !h3o_lobby_teams()) || !string_text(screen, t->value, text, H3M_TEXT)))
 			continue;
 		else if (!strcmp(t->value_name, "version_number"))
 		{
@@ -7364,7 +7364,7 @@ void h3_menu_update(void)
 			break;
 		/* (LB / RB: Change Teams, a team game's) */
 		case _h3m_change_teams:
-			if (screen == _h3m_screen_lobby && h3o_team_game(h3m.game))
+			if (screen == _h3m_screen_lobby && h3o_lobby_teams())
 			{
 				boolean changed = h3_net_change_team();
 

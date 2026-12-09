@@ -67,6 +67,7 @@ int h3_net_score_seconds(void) { return 0; }
 #include "networking/network_game_manager.h"
 #include "networking/network_client_manager.h"
 #include "networking/network_server_manager.h"
+#include "networking/network_server_manager_internal.h"
 #include "networking/network_game_protocol.h"
 #include "bungie_net/network/transport.h"
 #include "bungie_net/network/transport_endpoint_winsock.h"
@@ -140,6 +141,13 @@ static struct
 	long listed_count;
 	long said_count;
 	long said_players;
+	boolean join_initiated;
+	boolean named;
+	/* (SYSTEM LINK GAMES' rows kept a few seconds after their game was last heard) */
+	struct h3_net_listed kept[H3_NET_ADVERTISED_GAMES];
+	short kept_listed[H3_NET_ADVERTISED_GAMES];
+	long kept_count;
+	unsigned long kept_at;
 	unsigned long said_time;
 } h3n = { H3_NET_NONE };
 
@@ -180,6 +188,10 @@ boolean h3_net_host(short mode, struct h3_net_game const *game)
 	/* (as this engine's lobby makes its game - network_test.c's server without a lobby screen -: the playlist begun,
 	the server and its client made; LOCAL takes no remote machine) */
 	let_go();
+	/* (this machine's player joined to multiplayer first, as a player picking their profile: the game is then named
+	after that profile - its Delta handle where it is linked -, the name SYSTEM LINK GAMES lists as its Party Leader;
+	else the system's nickname) */
+	player_ui_local_player_joined_multiplayer_game(0);
 	game_engine_playlist_initialize();
 	network_game_accept_remote_connections(mode == H3_NET_SYSTEM_LINK);
 	if (!create_global_network_game_server() || !create_global_network_game_client())
@@ -351,18 +363,26 @@ long h3_net_games(struct h3_net_listed *games, long maximum)
 		h3n.listed[count] = (short)k;
 		count++;
 	}
+	/* (a game not heard a moment - its host loading, a packet lost - is listed as it was for 5 s) */
+	if (count > 0 || system_milliseconds() - h3n.kept_at > 5000)
+	{
+		memcpy(h3n.kept, games, sizeof(*games) * (size_t)count);
+		memcpy(h3n.kept_listed, h3n.listed, sizeof(h3n.listed[0]) * (size_t)count);
+		h3n.kept_count = count;
+		if (count > 0)
+			h3n.kept_at = system_milliseconds();
+	}
+	else if (h3n.kept_count > 0 && h3n.kept_count <= maximum)
+	{
+		count = h3n.kept_count;
+		memcpy(games, h3n.kept, sizeof(*games) * (size_t)count);
+		memcpy(h3n.listed, h3n.kept_listed, sizeof(h3n.listed[0]) * (size_t)count);
+	}
 	h3n.listed_count = count;
 	if (count != h3n.said_count)
 	{
 		h3n.said_count = count;
 		platform_log("h3 net: SYSTEM LINK GAMES: %ld heard", count);
-		for (k = 0; k < count && advertised; k++)
-		{
-			wchar_t const *w = advertised[h3n.listed[k]].game_name;
-
-			platform_log("h3 net: SYSTEM LINK GAMES: row %ld's name %04x %04x %04x %04x %04x %04x", k, (unsigned)w[0], (unsigned)w[1],
-				(unsigned)w[2], (unsigned)w[3], (unsigned)w[4], (unsigned)w[5]);
-		}
 		for (k = 0; k < count; k++)
 			platform_log("h3 net: SYSTEM LINK GAMES: \"%s\" %s, engine %d, %d/%d players, %s%s", games[k].leader, games[k].map,
 				(int)games[k].engine, (int)games[k].players, (int)games[k].maximum, games[k].open ? "open" : "closed",
@@ -421,8 +441,27 @@ boolean h3_net_join(long row)
 		return FALSE;
 	advertised = (struct h3_net_advertised *)network_game_client_get_available_games(client);
 	game = &advertised[h3n.listed[row]];
+	ascii_of(h3n.kept_count > row ? h3n.kept[row].leader : "", name, sizeof(name), 16);
+	if (!network_game_client_advertised_game_is_valid((struct network_advertised_game *)game))
+	{
+		/* (lapsed a moment: its name kept, joined once heard again) */
+		long c;
+
+		memset(h3n.join_name, 0, sizeof(h3n.join_name));
+		for (c = 0; c < 15 && name[c]; c++)
+			h3n.join_name[c] = (wchar_t)(unsigned char)name[c];
+		player_ui_local_player_joined_multiplayer_game(0);
+		h3n.join_initiated = FALSE;
+		h3n.mode = H3_NET_JOINED;
+		h3n.connection = _game_connection_network_client;
+		h3n.join_time = h3n.since = system_milliseconds();
+		h3n.player_added = FALSE;
+		h3n.said_players = NONE;
+		platform_log("h3 net: \"%s\" not heard just now: joining once it is", name);
+		return h3n.join_name[0] != 0;
+	}
 	ascii_of(game->game_name, name, sizeof(name), 16);
-	if (!network_game_client_advertised_game_is_valid((struct network_advertised_game *)game) || !game->open ||
+	if (!game->open ||
 		!network_game_client_advertised_game_compatible(client, (struct network_advertised_game const *)game, TRUE))
 	{
 		platform_log("h3 net: \"%s\" can't be joined (%s)", name, game->open ? "another version" : "closed");
@@ -431,11 +470,11 @@ boolean h3_net_join(long row)
 	memcpy(h3n.join_name, game->game_name, sizeof(h3n.join_name));
 	/* (this machine's player joined to multiplayer first, as a player picking their profile) */
 	player_ui_local_player_joined_multiplayer_game(0);
-	if (!join_named(client))
-	{
-		platform_log("h3 net: \"%s\" was not joined", name);
-		return FALSE;
-	}
+	/* (joined once its advertisement is heard - now, or again within H3_NET_JOIN_MS: a host busy loading or a lost
+	packet lets the advertisement lapse a moment, h3_net_update) */
+	h3n.join_initiated = join_named(client);
+	if (!h3n.join_initiated)
+		platform_log("h3 net: \"%s\" not heard just now: joining once it is", name);
 	h3n.mode = H3_NET_JOINED;
 	h3n.connection = _game_connection_network_client;
 	h3n.join_time = h3n.since = system_milliseconds();
@@ -488,9 +527,19 @@ boolean h3_net_change_team(void)
 {
 	struct network_game *game = lobby_game();
 
+	struct h3_net_player players[16];
+	long count, k;
+
 	if (!game || !game->variant.universal_variant.teams)
 		return FALSE;
-	return network_game_client_set_team(NONE);
+	/* (this machine's player to the team it is not on: NONE would be "the other team from the host's") */
+	count = h3_net_players(players, 16);
+	for (k = 0; k < count; k++)
+	{
+		if (players[k].local && !players[k].bot)
+			return network_game_client_set_team((char)(players[k].team == 1 ? 0 : 1));
+	}
+	return FALSE;
 }
 
 boolean h3_net_is_host(void)
@@ -646,10 +695,41 @@ void h3_net_update(void)
 			if (h3n.player_added)
 				platform_log("h3 net: this machine's player is in the lobby");
 		}
+		/* (the game named after its host's player - SYSTEM LINK GAMES' Party Leader, as Halo 3 lists a party by its
+		leader's gamertag -: this engine names it after the machine, its system's nickname when no profile is linked) */
+		if (h3n.player_added && server && !h3n.named)
+		{
+			struct network_game *game = network_game_server_get_game(server);
+			long slot;
+
+			for (slot = 0; game && slot < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; slot++)
+			{
+				if (network_player_is_valid(&game->players[slot]) && game->players[slot].machine_index == 0 &&
+					game->players[slot].name[0])
+				{
+					char name[16];
+
+					memset(game->name, 0, sizeof(game->name));
+					memcpy(game->name, game->players[slot].name, sizeof(game->players[slot].name));
+					network_game_server_send_game_data_pregame(server);
+					h3n.named = TRUE;
+					ascii_of(game->name, name, sizeof(name), 12);
+					platform_log("h3 net: the game named after its host: %s", name);
+					break;
+				}
+			}
+		}
 	}
 	else if (h3n.mode == H3_NET_JOINED)
 	{
 		short state = network_game_client_get_state(client, NULL);
+
+		if (!h3n.join_initiated && state < 1)
+		{
+			h3n.join_initiated = join_named(client);
+			if (h3n.join_initiated)
+				platform_log("h3 net: joining (its advertisement heard again)");
+		}
 
 		/* (joined: its player added once the client is in the host's lobby) */
 		if (!h3n.player_added && state >= 2)
