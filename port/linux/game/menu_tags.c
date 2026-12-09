@@ -36,6 +36,7 @@ or Custom Edition map has (MCC's or Halo PC's own, a keyboard and a mouse).
 */
 
 #include "cseries.h"
+#include "shadowrun_mode.h"
 #include "cseries_windows.h"
 #include "bitmaps/bitmap_group.h"
 #include "bitmaps/bitmaps.h"
@@ -3361,8 +3362,9 @@ void menu_tags_loaded(
 	if (menus_chosen() == _menus_xbox)
 	{
 #ifdef HALO_GAME_BROWSER
-		/* (ui.map: the game type editor's MODE and HARDCORE) */
-		if (!game_map)
+		/* (ui.map: the game type editor's MODE and HARDCORE; SPIKE: not the
+		Shadowrun prototype's ui.map, shadowrun_mode.c) */
+		if (!game_map && !shadowrun_mode_active())
 			editor_rows_xbox();
 #endif
 		if (game_map && (pause_controls_offered() || (tag_loaded(UI_WIDGET_DEFINITION_TAG, SOLO_PAUSE_SCREEN) != NONE &&

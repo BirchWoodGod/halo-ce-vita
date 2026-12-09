@@ -3903,6 +3903,14 @@ static void main_version_watermark_render(
 		shown = main_version_box_frame == render.frame_index;
 	else
 		shown = config_boolean("display.version_watermark") && !ui_widgets_active();
+	/* (SPIKE: not over the Shadowrun prototype's menus, which are its own:
+	port/linux/game/shadowrun_mode.c) */
+	{
+		extern boolean shadowrun_mode_active(void);
+
+		if (shadowrun_mode_active())
+			shown = FALSE;
+	}
 #ifdef HALO_GUIDE
 	{
 		/* (the Delta Guide over it: hidden, not peeking out under its panel) */

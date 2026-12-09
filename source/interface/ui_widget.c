@@ -698,6 +698,7 @@ struct widget_instance;
 #include "mcc_ui.h"
 #include "mcc_ui_network.h"
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 #include "spv3_mode.h" /* port: port/linux/game/spv3_mode.c */
 #include "stubbs_multiplayer.h" /* port: port/linux/game/stubbs_multiplayer.c */
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
@@ -4195,6 +4196,10 @@ void ui_widget_online_games_tags_loaded(
 
 	online_games.list_tag = NONE;
 	online_games.description_text_tag = tag_loaded(UI_WIDGET_DEFINITION_TAG, ONLINE_GAMES_DESCRIPTION_TEXT);
+	/* (SPIKE: the Shadowrun prototype's menus are its ui.map's as they are:
+	no ONLINE GAMES, no SETUP, port/linux/game/shadowrun_mode.c) */
+	if (shadowrun_mode_active())
+		return;
 #ifdef HALO_GAME_BROWSER
 	/* (and the Xbox's EDIT PROFILE SETTINGS' SETUP, below) */
 	ui_widget_setup_entry_tags_loaded();

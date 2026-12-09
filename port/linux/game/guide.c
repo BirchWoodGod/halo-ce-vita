@@ -149,6 +149,7 @@ DELTA counts what waits ("DELTA 2": invites and requests).
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include "shadowrun_mode.h"
 
 int config_boolean(char const *name);
 long config_integer(char const *name);
@@ -3665,7 +3666,9 @@ static void hint_update(boolean menu_open)
 	unsigned long now = system_milliseconds();
 	int shown;
 
-	if (!menu_open || !main_menu_is_active())
+	/* (SPIKE: none over the Shadowrun prototype's own main menu,
+	shadowrun_mode.c) */
+	if (!menu_open || !main_menu_is_active() || shadowrun_mode_active())
 	{
 		noted = FALSE;
 		since = 0;
