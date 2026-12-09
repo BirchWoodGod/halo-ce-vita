@@ -2855,6 +2855,10 @@ void game_engine_post_rasterize_post_game(
 	tab_stops[3] = 350;
 	tab_stops[4] = 410;
 	tab_stops[5] = 500;
+	/* port: the Shadowrun prototype's report (its 0x8F300) has its kills
+	column at 330, for its "kills/magic kills" */
+	if (game_engine_shadowrun_running())
+		tab_stops[3] = 330;
 
 	font_index = hud_globals->messaging.single_player_font.index;
 	get_postgame_hilite_colors(
@@ -3081,6 +3085,18 @@ void game_engine_post_rasterize_post_game(
 
 		if (!postgame_statistic_get_rating(player_index, _postgame_statistic_kills, FALSE))
 			draw_string_set_color(&hilite_color);
+		/* port: the Shadowrun prototype's, kills and its magic's kills
+		(its player's 0x98 and 0xA8: 0x8F300) */
+		if (game_engine_shadowrun_running())
+		{
+			usnprintf(
+				row_string,
+				NUMBEROF(row_string),
+				L" \t \t \t \t%d/%d",
+				(long)player->statistics.kills[0],
+				game_engine_shadowrun_magic_kills(player_index));
+		}
+		else
 		usnprintf(
 			row_string,
 			NUMBEROF(row_string),

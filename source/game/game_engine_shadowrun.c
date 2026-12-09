@@ -628,6 +628,13 @@ void game_engine_shadowrun_set_money(
 		player->money = money;
 }
 
+long game_engine_shadowrun_magic_kills(
+	long player_index)
+{
+	(void)player_index;
+	return 0;
+}
+
 boolean game_engine_shadowrun_menus_held(
 	void)
 {

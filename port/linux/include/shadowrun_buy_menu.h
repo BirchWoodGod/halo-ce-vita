@@ -21,6 +21,9 @@ boolean game_engine_shadowrun_running(void);
 /* a player's money (its player's 0x178), and set */
 long game_engine_shadowrun_money(long player_index);
 void game_engine_shadowrun_set_money(long player_index, long money);
+/* a player's kills its magic made (its player's 0xA8: none yet, no magic
+kills are told apart here) */
+long game_engine_shadowrun_magic_kills(long player_index);
 /* whether its menus stay open (its 0x95840: the buy phase, or between
 rounds) */
 boolean game_engine_shadowrun_menus_held(void);
