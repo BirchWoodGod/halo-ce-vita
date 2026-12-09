@@ -90,9 +90,9 @@ cluster and no collision test finds it: 01b's upside-down stairwell was so
 (fixed in the level builder, 319/320), and 13 of BSP 0's instances still
 were (the play harness's census).
 (h2-r4) The point: of the six half its radius from its middle along its
-forward, left and up (each way), the first in the open from which a ray at
-its middle meets a front face of its own collision first - the side its
-surfaces face, where a player is. Round 3 took the first in the open,
+forward, left and up (each way), the first in the open from which a ray -
+at its middle, at its origin, down or up - meets a front face of its own
+collision - the side its surfaces face, where a player is. Round 3 took the first in the open,
 which for a piece set in a wall between two spaces can be the far side.
 None such: it stays outside the map (said with HALO_H2_INSTANCE_LOG).
 HALO_H2_INSTANCE_LOCATION_ANY_SIDE=1: round 3's first point in the open;
@@ -142,14 +142,26 @@ void h2_instance_location_fallback(
 				continue;
 			if (!any_side)
 			{
-				struct collision_model_test_vector_result hit;
-				real_vector3d to;
+				/* (rays from the point at its middle, at its origin - its middle is above its top, not in its geometry -,
+				down and up: one meeting a front face of its own collision; the census's rays, h2_playtest.c) */
+				int r;
+				boolean facing = FALSE;
 
-				/* (past the middle: the whole piece on that line) */
-				to.i = 2.0f * (object->object.bounding_sphere_center.x - point.x);
-				to.j = 2.0f * (object->object.bounding_sphere_center.y - point.y);
-				to.k = 2.0f * (object->object.bounding_sphere_center.z - point.z);
-				if (!have_model || !collision_model_test_vector(&model, FLAG(_collision_test_front_facing_surfaces_bit), &point, &to, &hit))
+				for (r = 0; r < 4 && have_model && !facing; r++)
+				{
+					struct collision_model_test_vector_result hit;
+					real_point3d const *target = r == 1 ? &object->object.position : &object->object.bounding_sphere_center;
+					real_vector3d to;
+
+					if (r < 2)
+						to.i = 2.0f * (target->x - point.x), to.j = 2.0f * (target->y - point.y), to.k = 2.0f * (target->z - point.z);
+					else
+						to.i = 0.0f, to.j = 0.0f, to.k = (r == 2 ? -2.0f : 2.0f) * object->object.bounding_sphere_radius;
+					if (to.i * to.i + to.j * to.j + to.k * to.k < 0.01f)
+						continue;
+					facing = collision_model_test_vector(&model, FLAG(_collision_test_front_facing_surfaces_bit), &point, &to, &hit);
+				}
+				if (!facing)
 					continue;
 			}
 			*location = at;
