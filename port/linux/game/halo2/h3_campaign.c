@@ -7963,8 +7963,14 @@ remake_later:
 		Off unless HALO_H3_PART_CHECKPOINT=1: with a part switch no longer voiding the last checkpoint (checkpoint_restore)
 		Halo 3's own saves are kept as they are) */
 		struct collision_result hit;
+		long player = local_player_get_player_index(0);
+		long unit = player != NONE ? player_get(player)->unit_index : NONE;
+		/* (h3-camp4: or standing - not airborne - by the biped's own count: in a-100 the level made again on BSP 2 at 244 s,
+		the ray down met nothing within 80 units under the standing player and no checkpoint was ever asked) */
+		boolean standing = unit != NONE && object_try_and_get(unit) && object_get(unit)->object.type == _object_type_biped &&
+			object_get(unit)->object.parent_object_index == NONE && biped_get(unit)->biped.airborne_ticks == 0;
 
-		if (floor_probe(&point, 1.5f, TRUE, FALSE, &hit))
+		if (floor_probe(&point, 1.5f, TRUE, FALSE, &hit) || standing)
 		{
 			h3s.part_save_at = 0;
 			main_save_map_no_timeout();
