@@ -309,6 +309,7 @@ and left, the defenders' posts. The map's teleporters are logged once.
 #ifdef HALO_HALO2
 #include "halo2/h3_ai.h"
 boolean halo3_mode_active(void);
+boolean halo2_mode_active(void);
 #endif
 
 /* the platform layer's */
@@ -922,6 +923,13 @@ struct mpbots_bot
 	real_point3d stuck_position;
 	long stuck_tick;
 	short stuck_count;
+#ifdef HALO_HALO2
+	/* port, Halo 2/3 mode: the goal it was last stuck going for, when, and how
+	often in a row of stucks (mpbots_bot_unstick) */
+	real_point3d stuck_goal_point;
+	long stuck_goal_tick;
+	short stuck_goal_count;
+#endif
 	long unstick_until_tick;
 	real unstick_direction;
 	/* port: since when it gets past, and whether with a jump */
@@ -7219,6 +7227,36 @@ static void mpbots_bot_unstick(struct mpbots_bot *bot, struct mpbots_tick *tick)
 					bot->path.steps[(long)bot->path.step_index].point.z, now - bot->path_tick, (int)bot->shortcut_phase);
 			bot->path.valid = FALSE;
 			bot->unstick_jump = FALSE;
+#ifdef HALO_HALO2
+			/* (port, Halo 2/3 mode: stuck again and again going for the same goal - a second
+			free between, so stuck_count starts over each time -: given up all the same at the
+			fourth within 20 s of the one before. On the Halo 3 and Halo 2 levels a bot walked
+			for minutes into the wall under an item it stood above (Construct's middle at
+			(0, -2, 10.6) for the one at (0, -1, 6.4), 47 times, High Ground's (-6, 18, 10),
+			Valhalla's (90, -116, 3)), its path a straight step the search gave for want of a
+			way down: multiplayer playability pass) */
+			if (halo2_mode_active())
+			{
+				if (bot->stuck_goal_count > 0 && now - bot->stuck_goal_tick <= TICKS_PER_SECOND * 20 &&
+					mpbots_distance3d(&bot->stuck_goal_point, &bot->goal_point) < 1.5f)
+				{
+					bot->stuck_goal_count++;
+				}
+				else
+					bot->stuck_goal_count = 1;
+				bot->stuck_goal_point = bot->goal_point;
+				bot->stuck_goal_tick = now;
+				if (bot->stuck_goal_count >= 4 && bot->stuck_count < 3)
+				{
+					if (getenv("HALO_MPBOT_STUCK_LOG"))
+						platform_log("mpbots: stuck bot %ld: goal %d (%.1f %.1f %.1f) given up after %d stucks going for it",
+							(long)(bot - mpbots_globals.bots) + 1, (int)bot->goal_kind, bot->goal_point.x, bot->goal_point.y,
+							bot->goal_point.z, (int)bot->stuck_goal_count);
+					bot->stuck_goal_count = 0;
+					bot->stuck_count = 3;
+				}
+			}
+#endif
 			if (bot->stuck_count >= 3)
 				mpbots_goal_give_up(bot, tick);
 			else if (bot->stuck_count == 1 && obstacle == _mpbots_obstacle_low)
