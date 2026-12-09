@@ -1789,33 +1789,32 @@ boolean h2_rules_starting_grenades(
 	long *fragmentation,
 	long *plasma)
 {
-	static short logged_limit = -1;
-	struct game_globals *globals;
-	short limit = 4;
+	static boolean logged;
 
 	if (!h2_rules_game())
 		return FALSE;
-	/* (Halo 2's multiplayer spawn, RUL-9: the unit's starting frag count
-	is its limit less 2 - less 3 in a game of 9 or more players -, the
-	plasma count 0; the scenario's starting equipment's flags, the variant's
-	and the weapon set then change them. The limit is the map's own: its
-	globals' fragmentation grenade's maximum count (4 on the Xbox maps), not
-	a number written here (round 2, the audit's C7). Observed (rounds 1 and
-	2, the retail game in xemu, Coagulation, 2 players): 2 frags, 0 plasma
-	(traces br-burst-1, needle6-1's player rows; HUD shots). 9 or more
-	players: not observed. The multiplayer globals' default counts (mulg,
-	0 and 0) are not read there; the Halo 2 maps' multiplayer scenarios
-	have no starting profiles (none of the 21 has one) */
-	globals = scenario_get_game_globals();
-	if (globals && globals->grenades.count > _unit_grenade_human_fragmentation)
-		limit = TAG_BLOCK_GET_ELEMENT(&globals->grenades, _unit_grenade_human_fragmentation, struct game_globals_grenade)->maximum_count;
-	*fragmentation = MAX(0, limit - (nine_or_more_players ? 3 : 2));
+	/* (Halo 2's multiplayer spawn, RUL-9: 2 frags, 0 plasma - a constant,
+	as observed, not a rule derived from data. Observed (rounds 1 and 2, the
+	retail game in xemu, Coagulation, 2 players): 2 frags, 0 plasma (every
+	A/B trace's first rows, HUD shots). Round 4 (2026-12-09) looked for it in
+	the owner's maps (work/h2-r4/game/tools/h2_grenade_sources.py,
+	matg_grenades.py): the globals' grenade block (matg +0x100, 0x2C each)
+	holds a maximum of 4 for both kinds and 0 beside it; the multiplayer
+	bipeds' grenade count is 4 (masterchief_mp frag, elite_mp plasma); the
+	multiplayer scenarios have no starting profile, except Foundation's
+	unnamed one (3 frags, 3 plasma - not observed in a game); the campaign's
+	starting profiles are read by h2_level.c (03a's 4 frags, which its HUD
+	showed in xemu). No field gives 2, so round 2's "the frag limit less 2"
+	(4 - 2) was a guess that happened to fit: dropped. Not observed: a game
+	of 9 or more players (the rig cannot reach one), other game types and
+	variants - they get 2 as well */
+	(void)nine_or_more_players;
+	*fragmentation = 2;
 	*plasma = 0;
-	if (logged_limit != limit)
+	if (!logged)
 	{
-		logged_limit = limit;
-		platform_log("h2 rules: a spawn's grenades: %ld frag (the map's frag limit %d less %d), 0 plasma", *fragmentation, (int)limit,
-			nine_or_more_players ? 3 : 2);
+		logged = TRUE;
+		platform_log("h2 rules: a spawn's grenades: 2 frag, 0 plasma (observed constant)");
 	}
 	return TRUE;
 }

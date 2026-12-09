@@ -2627,7 +2627,7 @@ static void area_of_effect_cause_damage_to_object(
 
 	if (can_damage &&
 		TEST_FLAG(_object_mask_unit, object->object.type) &&
-		damage_effect->damage.area_of_effect_core_radius > _real_epsilon)
+		damage_effect->damage.area_of_effect_core_radius > _real_epsilon HALO2(&& !(h2_damage_rules_fast() && __extension__ ({ boolean h2_damage_aoe_direct(void); h2_damage_aoe_direct(); }))))
 	{
 		long ray_index;
 		long rays_remaining;
@@ -2707,7 +2707,7 @@ static void area_of_effect_cause_damage_to_object(
 		ultimate_parent_index = object_get_ultimate_parent(object_index);
 		epicenter = &damage->epicenter;
 		collision_blocked = collision_test_vector(
-			_damage_area_of_effect_collision_flags,
+			_damage_area_of_effect_collision_flags HALO2(| (h2_damage_rules_fast() && __extension__ ({ boolean h2_damage_aoe_direct(void); h2_damage_aoe_direct(); }) ? FLAG(_collision_test_objects_bit) : 0)),
 			epicenter,
 			vector_from_points3d(
 				epicenter,

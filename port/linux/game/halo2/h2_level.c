@@ -977,6 +977,9 @@ a maker that makes more than one may leave out what that one does not need */
 	long definition_count;
 	unsigned long definitions;
 	short *definition_scenery;
+	/* (h2-r4) a definition placed both upside down and not: the scenery made
+	for its placements turned otherwise than its first (NONE: none) */
+	short *definition_scenery_flip;
 	short scenery_count;
 
 	unsigned long bump_bytes;   /* (the bump maps made: their P8 bytes, against HALO_H2_BUMP_BUDGET) */
@@ -1068,6 +1071,7 @@ struct bsp_made
 	long definition_count;
 	unsigned long definitions;
 	short *definition_scenery;
+	short *definition_scenery_flip;
 	short water_cluster;
 };
 
@@ -1076,7 +1080,7 @@ struct bsp_made
 	X(sbsp) X(lightmap) X(lightmap_group) X(palette_count) X(palettes) X(pages) X(page_count) \
 	X(material_count) X(material_shader) X(materials) X(ce_material_count) X(ce_material_capacity) \
 	X(placed) X(placed_count) X(placed_capacity) X(cluster_count) X(leaf_cluster) X(leaf_count) \
-	X(instance_count) X(instances) X(definition_count) X(definitions) X(definition_scenery) X(water_cluster)
+	X(instance_count) X(instances) X(definition_count) X(definitions) X(definition_scenery) X(definition_scenery_flip) X(water_cluster)
 
 /* the build's structure BSP state put away in b, the build's fields left empty */
 static void bsp_state_put(struct build *build, struct bsp_made *b)
@@ -17624,6 +17628,28 @@ H2_ALIGN static void decals_gather(struct build *build)
 	platform_log("h2 level: %ld decal palette entries, %ld decals made", count, build->decal_count);
 }
 
+/* (h2-r4) the scenery an instance placement is made of: its definition's,
+or the definition's second one (definition_scenery_flip) when it is turned
+otherwise than the definition's first placement - upside down where that is
+not, or not where that is; NONE: none */
+H2_ALIGN static short instance_scenery(struct build const *build, long index)
+{
+	struct instance const *instance = &build->instances[index];
+	short d = instance->definition, n;
+	long j;
+
+	if (d < 0 || d >= build->definition_count || !build->definition_scenery)
+		return NONE;
+	n = build->definition_scenery[d];
+	if (n == NONE || !build->definition_scenery_flip || build->definition_scenery_flip[d] == NONE)
+		return n;
+	for (j = 0; j < build->instance_count && build->instances[j].definition != d; j++)
+		;
+	if (j < build->instance_count && (build->instances[j].matrix[8] < -0.5f) != (instance->matrix[8] < -0.5f))
+		return build->definition_scenery_flip[d];
+	return n;
+}
+
 H2_ALIGN static void objects_gather(struct build *build)
 {
 	struct h2_cache *cache = build->cache;
@@ -19243,6 +19269,47 @@ H2_ALIGN static boolean level_gather(struct build *build)
 		section_free(&definition_sections[i]);
 	free(definition_sections);
 	free(definition_read);
+	/* (h2-r4) a definition placed both upside down and not - its first
+	placement's world up in its frame (forward, left and up's z) down, another
+	placement's up, or the other way -: a second scenery for the placements
+	turned otherwise than its first, so each has its bounding point above its
+	top in the world (319 gave the first placement's point to every placement
+	of the definition: the others' fell under their floor). Seven of 01b's
+	definitions are placed both ways. HALO_H2_INSTANCE_POINT_PER_DEFINITION=1:
+	one scenery a definition, as 319 */
+	free(build->definition_scenery_flip);
+	build->definition_scenery_flip = malloc((definition_count + 1) * sizeof(short));
+	if (build->definition_scenery_flip)
+	{
+		long split = 0;
+
+		for (i = 0; i < definition_count; i++)
+			build->definition_scenery_flip[i] = NONE;
+		for (i = 0; build->definition_scenery && i < definition_count && !getenv("HALO_H2_INSTANCE_POINT_PER_DEFINITION") &&
+			!getenv("HALO_H2_INSTANCE_TOP_OLD"); i++)
+		{
+			long j, first = NONE;
+
+			if (build->definition_scenery[i] == NONE)
+				continue;
+			for (j = 0; j < build->instance_count; j++)
+			{
+				if (build->instances[j].definition != i)
+					continue;
+				if (first == NONE)
+					first = j;
+				else if ((build->instances[j].matrix[8] < -0.5f) != (build->instances[first].matrix[8] < -0.5f))
+					break;
+			}
+			if (j < build->instance_count && build->scenery_count < build->scenery_limit)
+			{
+				build->definition_scenery_flip[i] = build->scenery_count++;
+				split++;
+			}
+		}
+		if (split)
+			platform_log("h2 level: %ld instance definitions placed both upside down and not: a second scenery each for its other placements", split);
+	}
 
 	if (getenv("HALO_H2_WORLD_INVENTORY"))
 	{
@@ -19310,6 +19377,7 @@ H2_ALIGN static void bsp_state_free(struct build *build)
 	free(build->leaf_cluster);
 	free(build->instances);
 	free(build->definition_scenery);
+	free(build->definition_scenery_flip);
 	{
 		struct bsp_made empty;
 
@@ -27562,10 +27630,10 @@ H2_ALIGN static boolean level_make(
 				bsp_select(build, bsp_k);
 				for (i = 0; i < build->instance_count; i++)
 				{
-					short d = build->instances[i].definition;
+					short scenery = instance_scenery(build, i);
 
-					if (d >= 0 && d < build->definition_count && build->definition_scenery[d] != NONE)
-						placed[build->definition_scenery[d] >= build->scenery_split]++;
+					if (scenery != NONE)
+						placed[scenery >= build->scenery_split]++;
 				}
 			}
 			bsp_select(build, 0);
@@ -27587,12 +27655,9 @@ H2_ALIGN static boolean level_make(
 				float angles[3];
 				short n, machine;
 
-				if (instance->definition < 0 || instance->definition >= build->definition_count ||
-					build->definition_scenery[instance->definition] == NONE)
-				{
+				if (instance_scenery(build, i) == NONE)
 					continue;
-				}
-				n = build->definition_scenery[instance->definition];
+				n = instance_scenery(build, i);
 				machine = n >= build->scenery_split;
 				/* (h2-play2: a mirrored instance - its forward, left and up left-handed - cannot be an object's frame: yaw,
 				pitch and roll turn it, so its collision would stand flipped; said, not mended. None on 01b or 07b: 01b's
@@ -27718,10 +27783,13 @@ H2_ALIGN static boolean level_make(
 		if (build->bsps && !build->bsps[bsp_k].gathered)
 			continue;
 		bsp_select(build, bsp_k);
-		for (i = 0; i < build->definition_count && !tags.b.failed; i++)
+		/* (each definition twice: its scenery, then the second one of a
+		definition placed both upside down and not - h2-r4) */
+		for (long flip_pass = 0; flip_pass < 2 * build->definition_count && !tags.b.failed; flip_pass++)
 		{
-			short n = build->definition_scenery[i];
-			unsigned long definition = build->definitions + H2_INSTANCE_DEFINITION_SIZE * i;
+			short n = (flip_pass & 1) ? (build->definition_scenery_flip ? build->definition_scenery_flip[flip_pass >> 1] : NONE) :
+				build->definition_scenery[flip_pass >> 1];
+			unsigned long definition = build->definitions + H2_INSTANCE_DEFINITION_SIZE * (flip_pass >> 1);
 			unsigned long root, field, nodes;
 			float radius = 0.0f, low[3] = { 1e30f, 1e30f, 1e30f }, high[3] = { -1e30f, -1e30f, -1e30f };
 			long vertex_count = 0, materials, k;
@@ -27729,6 +27797,7 @@ H2_ALIGN static boolean level_make(
 			static unsigned long const collision_nulls[] = { 0x70, 0x84, 0x98, 0xA8, 0xBC, 0x188, 0x198, 0x1A8 };
 			static unsigned long const scenery_nulls[] = { 0x28, 0x38, 0x80, 0x90, 0xA0 };
 
+			i = flip_pass >> 1;
 			if (n == NONE)
 				continue;
 			/* its size */
@@ -27941,10 +28010,19 @@ H2_ALIGN static boolean level_make(
 				BSP, and the object - its sphere's middle there - was in
 				no cluster: no collision test found its stairs.
 				HALO_H2_INSTANCE_TOP_OLD=1: its own top, as before) */
-				for (j = 0; j < build->instance_count && !getenv("HALO_H2_INSTANCE_TOP_OLD"); j++)
+				/* (h2-r4: the second scenery of a definition placed both ways
+				takes the first placement turned otherwise than its first) */
 				{
-					if (build->instances[j].definition == i)
+					long first = NONE;
+
+					for (j = 0; j < build->instance_count && !getenv("HALO_H2_INSTANCE_TOP_OLD"); j++)
 					{
+						if (build->instances[j].definition != i)
+							continue;
+						if (first == NONE)
+							first = j;
+						if ((flip_pass & 1) && (build->instances[j].matrix[8] < -0.5f) == (build->instances[first].matrix[8] < -0.5f))
+							continue;
 						world_up[0] = build->instances[j].matrix[2];
 						world_up[1] = build->instances[j].matrix[5];
 						world_up[2] = build->instances[j].matrix[8];
@@ -27971,12 +28049,14 @@ H2_ALIGN static boolean level_make(
 						if (build->instances[j].definition != i)
 							continue;
 						count++;
+						if (instance_scenery(build, j) != n)
+							continue;
 						others += fabsf(build->instances[j].matrix[2] - world_up[0]) + fabsf(build->instances[j].matrix[5] - world_up[1]) +
 							fabsf(build->instances[j].matrix[8] - world_up[2]) > 0.05f;
 					}
-					platform_log("h2 level: bsp %ld instance definition %ld (h2\\instances\\%d), %ld placed: up in its frame %.2f %.2f %.2f, "
-						"its bounding point above its top that way%s", bsp_k, i, (int)n, count, world_up[0], world_up[1], world_up[2],
-						others ? " (some placements turned otherwise: theirs is not)" : "");
+					platform_log("h2 level: bsp %ld instance definition %ld (h2\\instances\\%d%s), %ld placed: up in its frame %.2f %.2f %.2f, "
+						"its bounding point above its top that way%s", bsp_k, i, (int)n, (flip_pass & 1) ? ", its second scenery" : "", count,
+						world_up[0], world_up[1], world_up[2], others ? " (some of these placements turned a little otherwise)" : "");
 				}
 				for (k = 0; k < vertex_count; k++)
 				{
@@ -29320,6 +29400,7 @@ done:
 	free(build->leaf_cluster);
 	free(build->instances);
 	free(build->definition_scenery);
+	free(build->definition_scenery_flip);
 	free(build->pane_polygons);
 	free(build->instance_pane_polygons);
 	free(build);

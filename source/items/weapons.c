@@ -3431,7 +3431,7 @@ boolean weapon_update(
 			{
 				struct weapon_magazine *magazine= weapon_magazine_get(weapon, trigger_definition->magazine_index);
 
-				if (magazine &&
+				if (magazine && HALO2(!__extension__ ({ extern boolean h2_burst_reload_waits(long, short); h2_burst_reload_waits(weapon_index, trigger_index); }) &&)
 					((magazine->rounds_loaded<trigger_definition->rounds_per_shot && !TEST_FLAG(trigger_definition->flags, _weapon_trigger_can_fire_with_partial_ammunition_bit)) ||
 					magazine->rounds_loaded<trigger_definition->minimum_rounds_loaded_per_shot ||
 					magazine->rounds_loaded==0))

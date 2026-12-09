@@ -84,28 +84,46 @@ boolean h2_campaign_instance_off_bsp(
 
 /* (h2-play3, objects.c's object_reconnect_to_map) a level's instanced-geometry
 object whose sphere's middle and origin are both outside the structure's
-open space - set in a wall or floor - takes the first of the points half its
-radius from its middle along its forward, left and up (each way) that is in
-the open, else stays outside the map. Outside the map it is in no cluster
-and no collision test finds it: 01b's upside-down stairwell was so (fixed
-in the level builder, 319), and 13 of BSP 0's instances still were (the play
-harness's census). HALO_H2_INSTANCE_LOCATION_OLD=1: none */
+open space - set in a wall or floor - is connected from a point in the
+open beside it, else stays outside the map. Outside the map it is in no
+cluster and no collision test finds it: 01b's upside-down stairwell was so
+(fixed in the level builder, 319/320), and 13 of BSP 0's instances still
+were (the play harness's census).
+(h2-r4) The point: of the six half its radius from its middle along its
+forward, left and up (each way), the first in the open from which a ray -
+at its middle, at its origin, down or up - meets a front face of its own
+collision - the side its surfaces face, where a player is. Round 3 took the first in the open,
+which for a piece set in a wall between two spaces can be the far side.
+None such: it stays outside the map (said with HALO_H2_INSTANCE_LOG).
+HALO_H2_INSTANCE_LOCATION_ANY_SIDE=1: round 3's first point in the open;
+HALO_H2_INSTANCE_LOCATION_OLD=1: none */
+#include "physics/collision_models.h"
+#include "physics/collision_bsp.h"
+#include "physics/collisions.h"
+
 void h2_instance_location_fallback(
 	long object_index,
 	struct location *location)
 {
 	struct object_datum *object = object_get(object_index);
+	struct collision_model_instance model;
+	boolean have_model;
 	real_vector3d left;
 	real_vector3d const *axes[3];
 	int a, sign;
-	static int old = -1;
+	static int old = -1, any_side = -1, log = -1;
 
 	if (old < 0)
+	{
 		old = getenv("HALO_H2_INSTANCE_LOCATION_OLD") && atoi(getenv("HALO_H2_INSTANCE_LOCATION_OLD")) ? 1 : 0;
+		any_side = getenv("HALO_H2_INSTANCE_LOCATION_ANY_SIDE") && atoi(getenv("HALO_H2_INSTANCE_LOCATION_ANY_SIDE")) ? 1 : 0;
+		log = getenv("HALO_H2_INSTANCE_LOG") ? 1 : 0;
+	}
 	/* (a campaign level's only: multiplayer maps not checked with it, left as they were) */
 	if (old || !h2_rules_level() || global_scenario_index == NONE || global_scenario_get()->type != _scenario_type_solo ||
 		strncmp(tag_get_name(object->definition_index), "h2\\instances\\", 13))
 		return;
+	have_model = collision_model_instance_new(&model, object_index);
 	cross_product3d(&object->object.up, &object->object.forward, &left);
 	axes[0] = &object->object.forward, axes[1] = &left, axes[2] = &object->object.up;
 	for (a = 0; a < 3; a++)
@@ -114,15 +132,49 @@ void h2_instance_location_fallback(
 		{
 			real_point3d point;
 			real reach = 0.5f * object->object.bounding_sphere_radius * (real)sign;
+			struct location at;
 
 			point.x = object->object.bounding_sphere_center.x + axes[a]->i * reach;
 			point.y = object->object.bounding_sphere_center.y + axes[a]->j * reach;
 			point.z = object->object.bounding_sphere_center.z + axes[a]->k * reach;
-			scenario_location_from_point(location, &point);
-			if (location->cluster_index != NONE)
-				return;
+			scenario_location_from_point(&at, &point);
+			if (at.cluster_index == NONE)
+				continue;
+			if (!any_side)
+			{
+				/* (rays from the point at its middle, at its origin - its middle is above its top, not in its geometry -,
+				down and up: one meeting a front face of its own collision; the census's rays, h2_playtest.c) */
+				int r;
+				boolean facing = FALSE;
+
+				for (r = 0; r < 4 && have_model && !facing; r++)
+				{
+					struct collision_model_test_vector_result hit;
+					real_point3d const *target = r == 1 ? &object->object.position : &object->object.bounding_sphere_center;
+					real_vector3d to;
+
+					if (r < 2)
+						to.i = 2.0f * (target->x - point.x), to.j = 2.0f * (target->y - point.y), to.k = 2.0f * (target->z - point.z);
+					else
+						to.i = 0.0f, to.j = 0.0f, to.k = (r == 2 ? -2.0f : 2.0f) * object->object.bounding_sphere_radius;
+					if (to.i * to.i + to.j * to.j + to.k * to.k < 0.01f)
+						continue;
+					facing = collision_model_test_vector(&model, FLAG(_collision_test_front_facing_surfaces_bit), &point, &to, &hit);
+				}
+				if (!facing)
+					continue;
+			}
+			*location = at;
+			if (log)
+				platform_log("h2 instances: %s at %.1f %.1f %.1f connected from %.1f %.1f %.1f (its %s, %s)", tag_get_name(object->definition_index),
+					object->object.position.x, object->object.position.y, object->object.position.z, point.x, point.y, point.z,
+					a == 0 ? "forward" : a == 1 ? "left" : "up", sign < 0 ? "back" : "ahead");
+			return;
 		}
 	}
+	if (log)
+		platform_log("h2 instances: %s at %.1f %.1f %.1f: no point in the open beside it facing its surfaces - outside the map",
+			tag_get_name(object->definition_index), object->object.position.x, object->object.position.y, object->object.position.z);
 }
 
 /* an object made from a Halo 2 placement carries its placement's BSPs in

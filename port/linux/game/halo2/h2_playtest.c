@@ -257,6 +257,7 @@ static struct
 	real device_start_position;
 	boolean device_moved_said;
 	long last_forced_revert;
+	short census_bsp;   /* (h2-r4) the BSP the instance census last counted */
 } hp;
 
 static real play_distance2d(real_point3d const *a, real_point3d const *b)
@@ -710,6 +711,62 @@ static void wait_text_add(char const *script, char const *condition, char const 
 	wait_text_count++;
 }
 
+/* (h2-r4) whether a script's wait on a volume is held by something else it
+needs first: "(and <global> .. (volume_test_objects V (players)))" with one of
+those globals false - 01b's 1st_mission waits for "(and mark_1st_blast
+(volume_test_objects tv_1st_exit (players)))", the room behind the bulkhead
+before it is blown; the walker went for that volume, pressed against the
+closed door and died at its blast every time (retail kills a player there too:
+xemu, h2-r4). A player does not walk to a door before it opens.
+HALO_H2_PLAY_AND_WAIT_OLD=1: as before (the volume a goal whatever else) */
+short hs_runtime_scenario_global(char const *name, long **value);
+
+static boolean volume_wait_held(char const *script, char const *volume)
+{
+	int w;
+
+	if (HALO_ENV_ONCE("HALO_H2_PLAY_AND_WAIT_OLD"))
+		return FALSE;
+	for (w = 0; w < wait_text_count; w++)
+	{
+		char needle[96];
+		char const *at, *and_at, *p;
+
+		if (strcmp(wait_texts[w].script, script ? script : ""))
+			continue;
+		snprintf(needle, sizeof(needle), "(volume_test_objects %s ", volume);
+		if (!(at = strstr(wait_texts[w].text, needle)))
+			continue;
+		/* (the nearest "(and " before it, with only plain names between) */
+		for (and_at = NULL, p = wait_texts[w].text; (p = strstr(p, "(and ")) != NULL && p < at; p++)
+			and_at = p;
+		if (!and_at)
+			continue;
+		for (p = and_at + 5; p < at; )
+		{
+			char name[64];
+			size_t n;
+			long *value;
+			short type;
+
+			while (p < at && *p == ' ')
+				p++;
+			if (p >= at || *p == '(' || *p == ')')
+				break;
+			n = strcspn(p, " ()");
+			if (n == 0 || n >= sizeof(name))
+				break;
+			memcpy(name, p, n);
+			name[n] = 0;
+			p += n;
+			type = hs_runtime_scenario_global(name, &value);
+			if (type == _hs_type_boolean && value && !(*value & 0xFF))
+				return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 /* (gathered at most every 10 ticks - writing out every sleeping wait is costly, and the harness asks many times a frame:
 before this, 19 tutorial tests a frame each wrote them all) */
 static long wait_texts_tick = -100000;
@@ -1161,6 +1218,103 @@ static boolean hunt_goal(long unit, real_point3d const *here, int encounter)
 }
 
 /* (a test) HALO_H2_PLAY_ROUTE's points: TRUE while it is walked */
+/* (h2-r4) the instance census - a real test, not the flag the location
+fallback clears (round 3 counted _object_outside_of_map_bit): for each of
+this BSP's instanced-geometry objects, from points in the open around it (its
+sphere's middle, its origin, and half its radius from that middle along its
+forward, left and up, each way), rays through the world's collision
+(structure and objects, front faces) at its origin, at its sphere's middle,
+and down and up: found when the first thing a ray meets is that object. "No point in the open": every point is in a solid or out of
+the BSP (a piece set whole into a wall: nothing to walk on). "Not found":
+there are points in the open but no ray from them meets it first - no
+collision test finds it from the playable side, or something else stands in
+front of it from every side. Logged at control and at each BSP switch
+("census:" lines); HALO_H2_PLAY_INSTANCE_CENSUS=2 names every one not found */
+static void instance_census(void)
+{
+	struct object_iterator iterator;
+	struct object_datum *instance;
+	long count = 0, found = 0, no_open = 0, not_found = 0, flagged = 0, named = 0;
+	int every = HALO_ENV_ONCE("HALO_H2_PLAY_INSTANCE_CENSUS") ? atoi(HALO_ENV_ONCE("HALO_H2_PLAY_INSTANCE_CENSUS")) : 0;
+
+	hp.census_bsp = global_structure_bsp_index_get();
+	object_iterator_new(&iterator, _object_mask_scenery | _object_mask_machine, 0);
+	while ((instance = object_iterator_next(&iterator)) != NULL)
+	{
+		real_point3d points[8];
+		real_vector3d left;
+		real_vector3d const *axes[3];
+		int k, a, open = 0, hit = 0;
+
+		if (strncmp(tag_get_name(instance->definition_index), "h2\\instances\\", 13))
+			continue;
+		count++;
+		flagged += TEST_FLAG(instance->object.flags, _object_outside_of_map_bit) != 0;
+		points[0] = instance->object.bounding_sphere_center;
+		points[1] = instance->object.position;
+		cross_product3d(&instance->object.up, &instance->object.forward, &left);
+		axes[0] = &instance->object.forward, axes[1] = &left, axes[2] = &instance->object.up;
+		for (a = 0; a < 3; a++)
+		{
+			for (k = 0; k < 2; k++)
+			{
+				real reach = 0.5f * instance->object.bounding_sphere_radius * (k ? 1.0f : -1.0f);
+				real_point3d *p = &points[2 + 2 * a + k];
+
+				p->x = instance->object.bounding_sphere_center.x + axes[a]->i * reach;
+				p->y = instance->object.bounding_sphere_center.y + axes[a]->j * reach;
+				p->z = instance->object.bounding_sphere_center.z + axes[a]->k * reach;
+			}
+		}
+		/* (rays from each point in the open: at its origin, at its sphere's middle - which the level builder puts above
+		its top, not in its geometry -, and from that middle straight down and up; and from each point down and up) */
+		for (k = 0; k < 8 && !hit; k++)
+		{
+			int r;
+
+			if (scenario_leaf_index_from_point(&points[k]) == NONE)
+				continue;
+			open++;
+			for (r = 0; r < 4 && !hit; r++)
+			{
+				struct collision_result result;
+				real_vector3d to;
+				real_point3d const *target = r == 0 ? &instance->object.position : &instance->object.bounding_sphere_center;
+				real span = 2.0f * instance->object.bounding_sphere_radius;
+
+				if (r < 2)
+				{
+					to.i = 2.0f * (target->x - points[k].x), to.j = 2.0f * (target->y - points[k].y), to.k = 2.0f * (target->z - points[k].z);
+					if (to.i * to.i + to.j * to.j + to.k * to.k < 0.01f)
+						continue;
+				}
+				else
+					to.i = 0.0f, to.j = 0.0f, to.k = r == 2 ? -span : span;
+				if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+					FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit),
+					&points[k], &to, NONE, &result) && result.type == _collision_result_object && result.object_index == iterator.index)
+				{
+					hit = 1;
+				}
+			}
+		}
+		if (hit)
+			found++;
+		else if (!open)
+			no_open++;
+		else
+		{
+			not_found++;
+			if (named++ < 6 || every >= 2)
+				h2_run_log("play", "census: instance %s at %.1f %.1f %.1f (radius %.1f) not found: %d of its points in the open, no ray from them meets it first%s",
+					tag_get_name(instance->definition_index), instance->object.position.x, instance->object.position.y, instance->object.position.z,
+					instance->object.bounding_sphere_radius, open, TEST_FLAG(instance->object.flags, _object_outside_of_map_bit) ? " (outside the map)" : "");
+		}
+	}
+	h2_run_log("play", "census: instances of BSP %d: %ld; found by a ray from the open %ld, not found %ld, no point in the open %ld "
+		"(outside-the-map flag set on %ld)", (int)hp.census_bsp, count, found, not_found, no_open, flagged);
+}
+
 static boolean route_test(long unit, real_point3d const *here)
 {
 	char const *setting = getenv("HALO_H2_PLAY_ROUTE");
@@ -1253,6 +1407,9 @@ static boolean route_test(long unit, real_point3d const *here)
 
 		if (getenv("HALO_H2_PLAY_ROUTE_REACH"))
 			sscanf(getenv("HALO_H2_PLAY_ROUTE_REACH"), "%f %f", &reach_xy, &reach_z);
+		/* (h2-r4: HALO_H2_PLAY_ROUTE_REACH_LAST="xy z" - the last point's own: a stand test's spot to a tenth) */
+		if (getenv("HALO_H2_PLAY_ROUTE_REACH_LAST") && hp.test_route_index == hp.test_route_count - 1)
+			sscanf(getenv("HALO_H2_PLAY_ROUTE_REACH_LAST"), "%f %f", &reach_xy, &reach_z);
 	if (hp.test_route_index < hp.test_route_count && play_distance2d(here, &hp.test_route[hp.test_route_index]) < reach_xy &&
 		fabsf(here->z - hp.test_route[hp.test_route_index].z) < reach_z)
 	{
@@ -1436,7 +1593,7 @@ static void choose(long unit, real_point3d const *here)
 		boolean inside;
 
 		if (volumes[k] < 0 || volumes[k] >= scenario->trigger_volumes.count || script_is_housekeeping(script) ||
-			given_up(GOAL_VOLUME, volumes[k]))
+			given_up(GOAL_VOLUME, volumes[k]) || volume_wait_held(script, volume_name(volumes[k])))
 			continue;
 		/* (one he stands in, its wait not yet met - something else in it to come: 01b's bulkhead waits for the blast too -:
 		he stays there first, 20 s, before he goes elsewhere; before, he walked between it and the next for good) */
@@ -2391,41 +2548,46 @@ void h2_play_update(void)
 		hp.life_started = TRUE;
 		hp.life_start = now;
 		h2_run_log("play", "life: he has control at tick %ld at %.1f %.1f %.1f", now, here.x, here.y, here.z);
-		/* (h2-play3) the instanced-geometry objects of this BSP whose sphere's middle is outside the BSP (01b's stairwell's
-		was, and no collision test found it): counted, the first few named */
-		{
-			struct object_iterator iterator;
-			struct object_datum *instance;
-			long count = 0, outside = 0, disconnected = 0;
+		instance_census();
+	}
+	/* (h2-r4, a test: HALO_H2_PLAY_LINES="x y z x y z; ..." - every 15 ticks what each line meets first, front faces
+	(an area of effect's test) and back faces: whether 01b's bulkhead door stands between its blast flags and the Grunts) */
+	if (HALO_ENV_ONCE("HALO_H2_PLAY_LINES") && now % 15 == 0)
+	{
+		char const *at = HALO_ENV_ONCE("HALO_H2_PLAY_LINES");
+		int line = 0;
 
-			object_iterator_new(&iterator, _object_mask_scenery, 0);
-			while ((instance = object_iterator_next(&iterator)) != NULL)
+		while (at && *at)
+		{
+			real_point3d a, b;
+			real_vector3d v;
+			int side;
+
+			if (sscanf(at, " %f %f %f %f %f %f", &a.x, &a.y, &a.z, &b.x, &b.y, &b.z) != 6)
+				break;
+			vector_from_points3d(&a, &b, &v);
+			for (side = 0; side < 2; side++)
 			{
-				if (strncmp(tag_get_name(instance->definition_index), "h2\\instances\\", 13))
-					continue;
-				count++;
-				/* (outside the map: neither its middle nor its origin in the BSP - in no cluster, no collision test finds it) */
-				if (TEST_FLAG(instance->object.flags, _object_outside_of_map_bit))
-				{
-					if (disconnected++ < 6)
-						h2_run_log("play", "instances: %s at %.1f %.1f %.1f is outside the map (its middle %.1f %.1f %.1f): no collision test finds it",
-							tag_get_name(instance->definition_index), instance->object.position.x, instance->object.position.y,
-							instance->object.position.z, instance->object.bounding_sphere_center.x, instance->object.bounding_sphere_center.y,
-							instance->object.bounding_sphere_center.z);
-				}
-				else if (scenario_leaf_index_from_point(&instance->object.bounding_sphere_center) == NONE)
-				{
-					if (outside++ < 3)
-						h2_run_log("play", "instances: %s at %.1f %.1f %.1f: its sphere's middle %.1f %.1f %.1f is outside the BSP (placed by its origin)",
-							tag_get_name(instance->definition_index), instance->object.position.x, instance->object.position.y,
-							instance->object.position.z, instance->object.bounding_sphere_center.x, instance->object.bounding_sphere_center.y,
-							instance->object.bounding_sphere_center.z);
-				}
+				struct collision_result r;
+				unsigned long flags = FLAG(side ? _collision_test_back_facing_surfaces_bit : _collision_test_front_facing_surfaces_bit) |
+					FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_vehicles_bit) |
+					FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit);
+
+				if (collision_test_vector(flags, &a, &v, NONE, &r))
+					h2_run_log("play", "line %d (%s faces): meets %s at %.2f", line, side ? "back" : "front",
+						r.type == _collision_result_object && object_try_and_get(r.object_index) ? tag_get_name(object_get(r.object_index)->definition_index) : "the structure", r.t);
+				else
+					h2_run_log("play", "line %d (%s faces): clear", line, side ? "back" : "front");
 			}
-			h2_run_log("play", "instances: %ld instanced-geometry objects in BSP %d: %ld outside the map (no collision), %ld more with the sphere's "
-				"middle outside the BSP (placed by their origin)", count, (int)global_structure_bsp_index_get(), disconnected, outside);
+			line++;
+			at = strchr(at, ';');
+			if (at)
+				at++;
 		}
 	}
+	/* (h2-r4) the instance census again at each BSP switch: every BSP's instances in one run */
+	if (hp.life_started && global_structure_bsp_index_get() != hp.census_bsp)
+		instance_census();
 	/* (P-T1/P-T4, a test: HALO_H2_PLAY_PROBE="x y z r; ..." and HALO_H2_PLAY_PROBE_VOLUMES="name name": 2 s after he has
 	control, for each point the floor under it (50 units down: structure, or an object) and the objects within r (tag,
 	place, radius, collision model); for each volume its box, middle and the floor under the middle) */
@@ -2442,6 +2604,22 @@ void h2_play_update(void)
 	}
 	if (getenv("HALO_H2_PLAY_IDLE") && atoi(getenv("HALO_H2_PLAY_IDLE")))
 		return;
+	/* (h2-r4, a test: HALO_H2_PLAY_ROUTE_STAY=1 - once his test route is walked he stands there, no input: 01b's
+	bulkhead blast against a player standing at a spot, as retail's stand tests in xemu) */
+	if (HALO_ENV_ONCE("HALO_H2_PLAY_ROUTE_STAY") && hp.test_route_done)
+	{
+		/* (a value over 1: that many ticks, then the run ends) */
+		static long stay_since = -1;
+
+		if (stay_since < 0)
+			stay_since = now_tick();
+		if (atol(HALO_ENV_ONCE("HALO_H2_PLAY_ROUTE_STAY")) > 1 && now_tick() - stay_since > atol(HALO_ENV_ONCE("HALO_H2_PLAY_ROUTE_STAY")))
+		{
+			h2_play_summary("route stay over");
+			exit(EXIT_SUCCESS);
+		}
+		return;
+	}
 	/* (h2-play3, a test: HALO_H2_PLAY_DRIVE_AFTER=<tick> - he stands still until that game tick, then the drive test boards:
 	06b's Spectre once the spec-ops Elites hold its driver seat, as retail's player found it) */
 	if (getenv("HALO_H2_PLAY_DRIVE_AFTER") && now_tick() < atol(getenv("HALO_H2_PLAY_DRIVE_AFTER")))
@@ -3229,7 +3407,34 @@ pad:
 			}
 			else if (hp.goal_kind == GOAL_NONE || hp.goal_kind == GOAL_ENEMY)
 			{
-				lx = ((now / 45) % 2) ? 0.8f : -0.8f;
+				/* (h2-r4: a side-step only onto a floor - on 07b's ramp and 04b's ledges round 3's stepped him off them -,
+				the other way if that side has none, none if neither; and none within 4 units of the enemy - 08a's Brutes
+				charged and meleed him while he strafed in their reach: there he only steps back.
+				HALO_H2_PLAY_SIDESTEP_R3=1: round 3's side-steps) */
+				if (HALO_ENV_ONCE("HALO_H2_PLAY_SIDESTEP_R3"))
+					lx = ((now / 45) % 2) ? 0.8f : -0.8f;
+				else if (d >= 4.0f)
+				{
+					int tries;
+					real side = ((now / 45) % 2) ? 1.0f : -1.0f;
+
+					for (tries = 0; tries < 2; tries++, side = -side)
+					{
+						struct collision_result below;
+						real_point3d from = here;
+						real_vector3d down = { 0.0f, 0.0f, -1.6f };
+
+						/* (right of his facing is +lx: forward (cos, sin), right (sin, -cos)) */
+						from.x += side * 1.2f * sinf(yaw), from.y -= side * 1.2f * cosf(yaw), from.z += 0.6f;
+						if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit) |
+							FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit) |
+							FLAG(_collision_test_front_facing_surfaces_bit), &from, &down, unit, &below) && below.point.z > here.z - 0.7f)
+						{
+							lx = 0.8f * side;
+							break;
+						}
+					}
+				}
 				if (d < 4.0f)
 					ly = -0.6f;
 			}

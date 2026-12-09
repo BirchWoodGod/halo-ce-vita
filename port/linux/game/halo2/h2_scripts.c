@@ -2589,13 +2589,12 @@ static long damage_tag_loaded(long handle)
 	return NONE;
 }
 
-/* (h2-play3) whether a point is inside a solid - the structure's or an
-object's collision: of six rays 3 units long (the four level ways, up, down)
-at least five meet a back face (a surface facing away from them), the nearest
-of them an object's within a unit - a point in the open meets only the back
-faces of solids its rays pass through, farther off. The object it is in, if one, in
-*object */
-H2_ALIGN static boolean point_enclosed(real_point3d const *point, long *object)
+/* (h2-play3, kept only behind HALO_H2_DAMAGE_NEW_R3=1 for like-for-like runs)
+round 3's "is the flag inside a solid" test: of six rays 3 units long at least
+five meet a back face, the nearest an object's within a unit. It tests no
+"inside" (a back face is met by any ray that passes through a thin solid),
+and the bulkhead flags it was fitted to are in the open (h2-r4, below) */
+H2_ALIGN static boolean point_enclosed_r3(real_point3d const *point, long *object)
 {
 	static real const ways[6][3] = { { 3, 0, 0 }, { -3, 0, 0 }, { 0, 3, 0 }, { 0, -3, 0 }, { 0, 0, 3 }, { 0, 0, -3 } };
 	unsigned long flags = FLAG(_collision_test_back_facing_surfaces_bit) | FLAG(_collision_test_structure_bit) |
@@ -2603,11 +2602,8 @@ H2_ALIGN static boolean point_enclosed(real_point3d const *point, long *object)
 		FLAG(_collision_test_objects_vehicles_bit);
 	int k, out = 0;
 	real nearest = 1.0e9f;
-	char text[256];
-	int at = 0;
 
 	*object = NONE;
-	text[0] = 0;
 	for (k = 0; k < 6; k++)
 	{
 		struct collision_result back;
@@ -2619,26 +2615,149 @@ H2_ALIGN static boolean point_enclosed(real_point3d const *point, long *object)
 			out++;
 			if (back.type == _collision_result_object && back.t * 3.0f < nearest)
 				nearest = back.t * 3.0f, *object = back.object_index;
-			if (at < (int)sizeof(text) - 32)
-				at += snprintf(text + at, sizeof(text) - (size_t)at, " %d:%s@%.2f", k, back.type == _collision_result_object ? "obj" : "bsp", back.t * 3.0f);
 		}
 	}
-		platform_log("h2 scripts: enclosure at %.2f %.2f %.2f: %d of 6 rays meet a back face;%s", point->x, point->y, point->z, out, text);
-	/* (five of six leave through a back face, the nearest an object's within a unit: inside that object - a ray
-	from open space passing through a wall farther off is not enough) */
 	return out >= 5 && *object != NONE && nearest <= 1.0f;
+}
+
+/* (h2-r4) the crates a damage_new blast throws. Retail's crates are physics
+objects; this engine's are scenery, which no area of effect moves. Retail
+(xemu, 01b's bulkhead blasts, flags 28/29): the trashcan 0.68 units from
+flag 28 leaves at 4.7 wu/s (2.35 -2.31 3.30: as far up as out), lands about
+a unit off; a chair 1.5-1.7 units off leaves at 3.3 wu/s, mostly up, and
+slides 2.5 units. Here a crate (h2_phantoms_crate_definition) within the
+blast's cutoff is given, per blast, the damage effect's instantaneous
+acceleration (Halo 2's frag: 2.25) times the damage falloff (1 within the
+falloff radius, to 0 at the cutoff), along the line from the blast, half of
+it again upward, then flies under Halo 2's gravity (4.17 wu/s^2), stopped
+by what it meets (its speed into a surface lost, a third of its speed along
+it kept on a floor), at rest when slow on a floor or after 4 s. An
+approximation of Halo 2's havok, fitted to that one observation: its spin,
+mass and friction are not Halo 2's. HALO_H2_CRATES_STILL=1: none thrown */
+#define H2_THROWN_MAXIMUM 16
+static struct { long object; real_vector3d velocity; long since; } h2_thrown[H2_THROWN_MAXIMUM];
+static short h2_thrown_count;
+boolean h2_phantoms_crate_definition(long definition_index);
+
+static void crates_thrown_push(struct damage_data const *damage, long effect)
+{
+	struct damage_effect_definition const *definition = damage_effect_definition_get(effect);
+	real cutoff = definition->cutoff_radius, falloff = definition->falloff_radius;
+	real acceleration = definition->damage.instantaneous_acceleration > 0.0f ? definition->damage.instantaneous_acceleration : 2.25f;
+	struct object_iterator iterator;
+	struct object_datum *object;
+
+	if (HALO_ENV_ONCE("HALO_H2_CRATES_STILL") || cutoff <= 0.0f)
+		return;
+	object_iterator_new(&iterator, _object_mask_scenery, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		real_vector3d away;
+		real d, scale, h;
+		short k;
+
+		if (object->object.bounding_sphere_radius > 1.2f || !h2_phantoms_crate_definition(object->definition_index))
+			continue;
+		d = distance3d(&object->object.bounding_sphere_center, &damage->origin);
+		if (d >= cutoff)
+			continue;
+		scale = d <= falloff ? 1.0f : 1.0f - (d - falloff) / MAX(cutoff - falloff, 0.01f);
+		away.i = object->object.bounding_sphere_center.x - damage->origin.x;
+		away.j = object->object.bounding_sphere_center.y - damage->origin.y;
+		h = sqrtf(away.i * away.i + away.j * away.j);
+		if (h < 0.01f)
+			away.i = 0.0f, away.j = 0.0f;
+		else
+			away.i /= h, away.j /= h;
+		for (k = 0; k < h2_thrown_count && h2_thrown[k].object != iterator.index; k++)
+			;
+		if (k >= h2_thrown_count)
+		{
+			if (h2_thrown_count >= H2_THROWN_MAXIMUM)
+				continue;
+			h2_thrown[k].object = iterator.index;
+			h2_thrown[k].velocity.i = h2_thrown[k].velocity.j = h2_thrown[k].velocity.k = 0.0f;
+			h2_thrown_count++;
+		}
+		h2_thrown[k].since = game_time_get();
+		h2_thrown[k].velocity.i += acceleration * scale * away.i;
+		h2_thrown[k].velocity.j += acceleration * scale * away.j;
+		h2_thrown[k].velocity.k += acceleration * scale * 0.5f + (h < 0.01f ? acceleration * scale * 0.5f : 0.0f);
+		if (HALO_ENV_ONCE("HALO_H2_DAMAGE_NEW_LOG"))
+			platform_log("h2 scripts: damage_new throws %s at %.2f %.2f %.2f (%.2f from the blast): %.2f %.2f %.2f wu/s",
+				tag_get_name(object->definition_index), object->object.position.x, object->object.position.y, object->object.position.z, d,
+				h2_thrown[k].velocity.i, h2_thrown[k].velocity.j, h2_thrown[k].velocity.k);
+	}
+}
+
+/* (each tick: the thrown crates' flight) */
+static void crates_thrown_update(void)
+{
+	short k;
+
+	for (k = 0; k < h2_thrown_count; k++)
+	{
+		struct object_datum *object = object_try_and_get(h2_thrown[k].object);
+		real_point3d at, to;
+		real_vector3d step, *v = &h2_thrown[k].velocity;
+		struct collision_result hit;
+		boolean rest = FALSE;
+
+		if (!object || game_time_get() - h2_thrown[k].since > 120 || game_time_get() < h2_thrown[k].since)
+			rest = TRUE;
+		else
+		{
+			v->k -= 4.17f / 30.0f;
+			step.i = v->i / 30.0f, step.j = v->j / 30.0f, step.k = v->k / 30.0f;
+			at = object->object.position;
+			/* (from a little above its foot: it stands on the floor) */
+			at.z += 0.05f;
+			if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+				FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit) |
+				FLAG(_collision_test_objects_vehicles_bit) | FLAG(_collision_test_objects_bipeds_bit), &at, &step, h2_thrown[k].object, &hit))
+			{
+				real into = v->i * hit.plane.n.i + v->j * hit.plane.n.j + v->k * hit.plane.n.k;
+
+				to = at;
+				to.x += step.i * hit.t * 0.9f, to.y += step.j * hit.t * 0.9f, to.z += step.k * hit.t * 0.9f - 0.05f;
+				if (into < 0.0f)
+					v->i -= into * hit.plane.n.i, v->j -= into * hit.plane.n.j, v->k -= into * hit.plane.n.k;
+				if (hit.plane.n.k > 0.7f)
+				{
+					v->i *= 0.33f, v->j *= 0.33f, v->k = MAX(v->k, 0.0f);
+					if (v->i * v->i + v->j * v->j < 0.2f * 0.2f)
+						rest = TRUE;
+				}
+			}
+			else
+				to = object->object.position, to.x += step.i, to.y += step.j, to.z += step.k;
+			object_set_position(h2_thrown[k].object, &to, NULL, NULL);
+		}
+		if (rest)
+		{
+			if (object && HALO_ENV_ONCE("HALO_H2_DAMAGE_NEW_LOG"))
+				platform_log("h2 scripts: %s thrown comes to rest at %.2f %.2f %.2f", tag_get_name(object->definition_index),
+					object->object.position.x, object->object.position.y, object->object.position.z);
+			h2_thrown[k--] = h2_thrown[--h2_thrown_count];
+		}
+	}
 }
 
 /* (damage_new <damage> <cutscene_flag>): hs_doc "causes the specified damage at
 the specified flag" (01b's grenade blasts); none loaded, nothing hurt.
-(h2-play3) A flag inside a solid - 01b's bulkhead blasts, flags 28/29 inside
-the closed ss_door_int_mech_large the script then blows open - hurts no one:
-retail (xemu, Normal) leaves a player at 0.3 and at 0.9 units from those flags
-unhurt and unmoved and all four wave-1 Grunts alive, while the crates beside
-them are thrown; here this engine's area damage, which tests front faces
-only, reached out of the door and killed the player and three Grunts. Halo
-2's own blast effect still goes off (the script's effect_new / sound).
-HALO_H2_DAMAGE_NEW_OLD=1: dealt as before */
+(h2-r4) An area of effect at the flag, as this engine deals a grenade's -
+nothing more, nothing less. Retail (xemu, Normal, 01b's bulkhead blasts at
+flags 28/29, frag_grenade_explosion: radius 0.75 to 1.75, 150 damage): a
+player standing on flag 28 is killed by the first pair, one 0.96 units off
+in the open killed too; one 0.94 units off with the loose trashcan crate
+between him and both flags (the spot round 3 tested) is unhurt - and killed
+at that same spot once the trashcan is moved out of the way. What spares
+him is the crate on the line from the blast (an area of effect does not
+reach through an object in its way), not anything of damage_new; the
+wave-1 Grunts live because they wait behind the closed door, 2.5 units or
+more from the flags. Round 3's "the flag is inside a solid: no one hurt"
+rule and its "for a second after" rule are gone. HALO_H2_DAMAGE_NEW_R3=1:
+round 3's rules (a like-for-like test); HALO_H2_DAMAGE_NEW_LOG=1 logs each */
 H2_ALIGN static void damage_new_evaluate(short function_index, long thread_index, boolean initialize)
 {
 	long *a = arguments_any(function_index, thread_index, 2, initialize);
@@ -2652,51 +2771,97 @@ H2_ALIGN static void damage_new_evaluate(short function_index, long thread_index
 		unsigned char const *flag = (unsigned char const *)global_scenario_get()->cutscene_flags.address +
 			CE_CUTSCENE_FLAG_SIZE * argument_short(a, 1);
 		struct damage_data damage;
-
-		long inside = NONE;
-		boolean enclosed, remembered = FALSE;
+		boolean r3 = HALO_ENV_ONCE("HALO_H2_DAMAGE_NEW_R3") != NULL, spared = FALSE;
 
 		damage_data_new(&damage, found);
 		memcpy(&damage.origin, flag + 0x24, sizeof(damage.origin));
 		damage.epicenter = damage.origin;
 		scenario_location_from_point(&damage.location, &damage.origin);
-		enclosed = point_enclosed(&damage.origin, &inside);
-		/* (and the same flag's blasts for a second after: 01b's script blows the
-		bulkhead's damage section 4 ticks after its first two blasts and fires
-		two more at the same flags - retail, those hurt no one either: its four
-		wave-1 Grunts all lived 140 ticks past them (xemu, Covenant count 4
-		from the placement until marine fire) and the player 0.9 units off was
-		unhurt; here the door's collision went with its section and they killed
-		two Grunts) */
+		if (r3)
 		{
+			/* (round 3: a flag "inside a solid" hurt no one, nor that flag's blasts for a second after) */
 			static short shut_flags[8];
 			static long shut_times[8];
 			short flag_index = argument_short(a, 1), k;
+			long inside = NONE;
 
-			if (enclosed)
+			if (point_enclosed_r3(&damage.origin, &inside))
 			{
 				for (k = 0; k < 7 && shut_flags[k] && shut_flags[k] != flag_index + 1; k++)
 					;
 				shut_flags[k] = flag_index + 1;
 				shut_times[k] = game_time_get();
+				spared = TRUE;
 			}
 			else
 			{
 				for (k = 0; k < 8; k++)
 				{
 					if (shut_flags[k] == flag_index + 1 && game_time_get() - shut_times[k] >= 0 && game_time_get() - shut_times[k] <= 30)
-						remembered = TRUE;
+						spared = TRUE;
 				}
 			}
 		}
-		if ((!enclosed && !remembered) || getenv("HALO_H2_DAMAGE_NEW_OLD"))
-			area_of_effect_cause_damage(&damage, NONE);
-		platform_log("h2 scripts: damage_new %s at flag %d (%.1f %.1f %.1f)%s%s%s%s", tag_get_name(found), (int)argument_short(a, 1),
-			damage.origin.x, damage.origin.y, damage.origin.z, enclosed ? ": the flag is inside a solid (" : "",
-			enclosed ? (inside != NONE && object_try_and_get(inside) ? tag_get_name(object_get(inside)->definition_index) : "the structure") : "",
-			enclosed ? ")" : remembered ? ": the flag was inside a solid within the last second" : "",
-			(enclosed || remembered) ? (getenv("HALO_H2_DAMAGE_NEW_OLD") ? ", dealt anyway (old)" : " - no one hurt") : "");
+		/* (HALO_H2_DAMAGE_NEW_LOG: each unit within the blast's reach before and after - where it stood, how far, its
+		body and shield: the P3-C3 table's) */
+		{
+			long units[16], k2, unit_count = 0;
+			real before[16][2];
+			boolean logging = HALO_ENV_ONCE("HALO_H2_DAMAGE_NEW_LOG") != NULL;
+			real reach = damage_effect_definition_get(found)->cutoff_radius;
+
+			if (logging)
+			{
+				struct object_iterator iterator;
+				struct object_datum *o;
+
+				object_iterator_new(&iterator, _object_mask_unit, 0);
+				while ((o = object_iterator_next(&iterator)) != NULL && unit_count < 16)
+				{
+					if (distance3d(&o->object.bounding_sphere_center, &damage.origin) > reach + o->object.bounding_sphere_radius + 1.0f)
+						continue;
+					units[unit_count] = iterator.index;
+					before[unit_count][0] = o->object.body_vitality, before[unit_count][1] = o->object.shield_vitality;
+					unit_count++;
+					/* (what the straight line from the blast to it meets first, before the blast: the area of effect's own test) */
+					{
+						struct collision_result line;
+						real_vector3d to;
+
+						vector_from_points3d(&damage.epicenter, &o->object.bounding_sphere_center, &to);
+						if (collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit) |
+							FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_vehicles_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit),
+							&damage.epicenter, &to, object_get_ultimate_parent(iterator.index), &line))
+							platform_log("h2 scripts: damage_new flag %d: the line to %s meets %s at %.2f", (int)argument_short(a, 1), tag_get_name(o->definition_index),
+								line.type == _collision_result_object && object_try_and_get(line.object_index) ? tag_get_name(object_get(line.object_index)->definition_index) : "the structure",
+								line.t);
+						else
+							platform_log("h2 scripts: damage_new flag %d: the line to %s is clear", (int)argument_short(a, 1), tag_get_name(o->definition_index));
+					}
+				}
+			}
+			if (!spared)
+			{
+				area_of_effect_cause_damage(&damage, NONE);
+				crates_thrown_push(&damage, found);
+			}
+			for (k2 = 0; k2 < unit_count; k2++)
+			{
+				struct object_datum *o = object_try_and_get(units[k2]);
+
+				if (o)
+					platform_log("h2 scripts: damage_new flag %d (reach %.2f): %s at %.2f %.2f %.2f, %.2f from it (middle %.2f): body %.2f->%.2f shield %.2f->%.2f",
+						(int)argument_short(a, 1), reach, tag_get_name(o->definition_index), o->object.position.x, o->object.position.y,
+						o->object.position.z, distance3d(&o->object.position, &damage.origin), distance3d(&o->object.bounding_sphere_center, &damage.origin),
+						before[k2][0], o->object.body_vitality, before[k2][1], o->object.shield_vitality);
+			}
+		}
+		if (HALO_ENV_ONCE("HALO_H2_DAMAGE_NEW_LOG") || r3)
+			platform_log("h2 scripts: damage_new %s at flag %d (%.2f %.2f %.2f)%s", tag_get_name(found), (int)argument_short(a, 1),
+				damage.origin.x, damage.origin.y, damage.origin.z, spared ? ": round 3's inside-a-solid rule - no one hurt (HALO_H2_DAMAGE_NEW_R3)" : "");
 	}
+	else if (HALO_ENV_ONCE("HALO_H2_DAMAGE_NEW_LOG"))
+		platform_log("h2 scripts: damage_new: no damage effect loaded or no flag %d - nothing", a ? (int)argument_short(a, 1) : -1);
 	hs_return(thread_index, 0);
 }
 
@@ -5278,6 +5443,8 @@ void h2_scripts_update(void)
 
 	/* (the AI's orders and command scripts: h2_ai.c; its dialogue's delays, h2_dialogue.c) */
 	h2_scripts_split_mark(-1);
+	if (h2_thrown_count)
+		crates_thrown_update();
 	h2_ai_update();
 	h2_scripts_split_mark(_hs_split_h2_ai);
 	h2_dialogue_update();

@@ -2354,6 +2354,7 @@ struct rt_squad
 	short living_seen;    /* (the log: deaths) */
 	short order;          /* its order now (NONE) */
 	long order_time;      /* when it was given */
+	boolean order_scripted; /* (h2-r4: an ai_set_orders call gave it its order, not its placement) */
 	short engaged_order;  /* (the order "engaged" holds for: "suppress combat until engaged") */
 	boolean engaged;
 	/* (a follow order: which of its areas are active, when that was worked
@@ -2734,6 +2735,10 @@ static struct
 	/* (a driver this engine drives: its ticks without a path to its command
 	script's point) */
 	short drive_pathless[RT_MAXIMUM_ACTORS];
+	/* (h2-r4, driver_order_goal) the place last found and when (every half second), whether it was logged */
+	long drive_goal_tick[RT_MAXIMUM_ACTORS];
+	real_point3d drive_goal_at[RT_MAXIMUM_ACTORS];
+	boolean drive_goal_found[RT_MAXIMUM_ACTORS], drive_goal_logged[RT_MAXIMUM_ACTORS];
 	struct rt_command_script command_scripts[RT_MAXIMUM_COMMAND_SCRIPTS];
 	struct rt_scene *scene_table;
 	short scene_table_count;
@@ -4402,7 +4407,7 @@ H2_ALIGN void h2_ai_map_loaded(
 				rt.path_characters[rt.path_character_count].jump_height = movement ? (short)(h2_cache_read32(cache, movement + 0x18) >> 16) : 0;
 				rt.path_characters[rt.path_character_count].movement_hints = movement ? h2_cache_read32(cache, movement + 0x1C) : 0;
 				rt.path_characters[rt.path_character_count].radius = readf_or(cache, movement ? movement + 0x04 : 0, 0.25f);
-				if (getenv("HALO_H2_AI_DEBUG"))
+				if (HALO_ENV_ONCE("HALO_H2_AI_DEBUG"))
 					platform_log("h2 ai: path settings %s: special %lx jump height %d hints %lx", rt.path_characters[rt.path_character_count].name,
 						(unsigned long)rt.path_characters[rt.path_character_count].special, (int)rt.path_characters[rt.path_character_count].jump_height,
 						rt.path_characters[rt.path_character_count].movement_hints);
@@ -5181,7 +5186,7 @@ H2_ALIGN static void squad_place(short h2_squad, short count, short location)
 			HALO_H2_OLD_VEHICLE_PLACE=1: one a location, as before) */
 			if (s->location_objects[k] != NONE && object_try_and_get(s->location_objects[k]) &&
 				object_get(s->location_objects[k])->definition_index == s->location_vehicles[k] &&
-				getenv("HALO_H2_OLD_VEHICLE_PLACE"))
+				HALO_ENV_ONCE("HALO_H2_OLD_VEHICLE_PLACE"))
 			{
 				continue;
 			}
@@ -5667,7 +5672,7 @@ H2_ALIGN short h2_ai_play_route(real_point3d const *from, real_point3d const *to
 		count = nav_path(n, &ends[0], &ends[1], 1.0f, out, room);
 		/* (none by the foot rules: again with the old rule - links as wide as the walker, no step-sector rule -, the
 		route kinds marked 0x80 so the log tells them apart) */
-		if (count == 0 && !getenv("HALO_H2_PLAY_ROUTE_STRICT"))
+		if (count == 0 && !HALO_ENV_ONCE("HALO_H2_PLAY_ROUTE_STRICT"))
 		{
 			n->foot_rules_old = TRUE;
 			n->use_hops = TRUE;
@@ -6132,7 +6137,10 @@ H2_ALIGN static void ai_set_orders_evaluate(short function_index, long thread_in
 	for (i = 0; i < squad_count && order != NONE; i++)
 	{
 		if (squad_order_set(squads[i], order))
+		{
 			rt.orders_set++;
+			rt.squads[squads[i]].order_scripted = TRUE;
+		}
 		else
 			rt.orders_unknown++;
 	}
@@ -11285,16 +11293,60 @@ in the Spectre's driver seat sat for good, "at its destination" off the
 pathfinding surfaces, while its order (cov_drive_cov_def, the player at the
 gun) has its places 25 units on - retail's drives there at ~4 wu/s (xemu).
 HALO_H2_AI_ORDERS_DRIVE_OLD=1: none */
+/* (h2-r4) not a flier's pilot (a Banshee's - round 3 steered one over the
+ground mesh; fliers keep their own logic). A driver already within 4 units
+of a place its order allows stays put (parked). Retail (xemu, Normal, the
+player idle at the level's start): 03b's two e14 Ghosts drive from the
+bridge (-298.6 319.3, -278.8 321.7) toward him at 6-8 wu/s from the start
+and stop near -356 320 - its order's places, as here, with their combat
+status idle; 08b's Spectre and Wraith with Elites in their seats stay where
+they are placed, as here. HALO_H2_AI_ORDERS_DRIVE_ENGAGED=1: only a driver
+whose squad's order came from a script or that is in the fight (combat
+status active or more) - tried this round: it held 03b's second Ghost back
+until it saw the player, which retail does not. The search runs at most
+every half second an actor and never while a command script moves it; each
+driver it moves is said once ("driver census"). HALO_H2_AI_ORDERS_DRIVE_R3=1:
+round 3's rule (fliers too); HALO_H2_AI_ORDERS_DRIVE_OLD=1: none */
 H2_ALIGN static boolean driver_order_goal(long actor_index, struct actor_datum *actor, real_point3d const *origin, real_point3d *goal)
 {
 	struct encounter_definition *encounter;
 	struct squad_definition const *squad_of;
+	struct rt_squad const *rs = NULL;
+	struct object_datum const *unit;
 	real best = 1e30f;
-	long f, chosen = NONE;
+	long f, chosen = NONE, absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index);
+	boolean r3 = HALO_ENV_ONCE("HALO_H2_AI_ORDERS_DRIVE_R3") != NULL;
+	short k, status;
 
-	if (getenv("HALO_H2_AI_ORDERS_DRIVE_OLD") || actor->meta.encounter_index == NONE || actor->meta.squad_index == NONE ||
+	if (HALO_ENV_ONCE("HALO_H2_AI_ORDERS_DRIVE_OLD") || actor->meta.encounter_index == NONE || actor->meta.squad_index == NONE ||
 		command_script_of_actor(actor_index))
 		return FALSE;
+	for (k = 0; k < rt.squad_count && rt.squads; k++)
+	{
+		if (rt.squads[k].encounter == DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) && rt.squads[k].squad == actor->meta.squad_index)
+		{
+			rs = &rt.squads[k];
+			break;
+		}
+	}
+	status = actor_combat_status(actor_index);
+	if (!r3)
+	{
+		unit = actor->meta.unit_index != NONE ? object_try_and_get(actor->meta.unit_index) : NULL;
+		if (!unit || actor->input.vehicle_driver_type == _actor_vehicle_driver_directional_flying ||
+			vehicle_scripted_flier(unit->object.parent_object_index))
+			return FALSE;
+		if (HALO_ENV_ONCE("HALO_H2_AI_ORDERS_DRIVE_ENGAGED") && !(rs && rs->order_scripted) && status < 3)
+			return FALSE;
+	}
+	/* (the place found within the last half second) */
+	if (absolute < RT_MAXIMUM_ACTORS && rt.drive_goal_tick[absolute] > 0 && game_time_get() - rt.drive_goal_tick[absolute] >= 0 &&
+		game_time_get() - rt.drive_goal_tick[absolute] < 15)
+	{
+		*goal = rt.drive_goal_at[absolute];
+		return rt.drive_goal_found[absolute] &&
+			(goal->x - origin->x) * (goal->x - origin->x) + (goal->y - origin->y) * (goal->y - origin->y) > 4.0f * 4.0f;
+	}
 	encounter = TAG_BLOCK_GET_ELEMENT(&global_scenario_get()->ai_encounters, DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index),
 		struct encounter_definition);
 	squad_of = TAG_BLOCK_GET_ELEMENT(&encounter->squads, actor->meta.squad_index, struct squad_definition);
@@ -11309,9 +11361,27 @@ H2_ALIGN static boolean driver_order_goal(long actor_index, struct actor_datum *
 		if (d < best)
 			best = d, chosen = f;
 	}
+	if (absolute < RT_MAXIMUM_ACTORS)
+	{
+		rt.drive_goal_tick[absolute] = game_time_get() > 0 ? game_time_get() : 1;
+		rt.drive_goal_found[absolute] = chosen != NONE;
+		if (chosen != NONE)
+			rt.drive_goal_at[absolute] = TAG_BLOCK_GET_ELEMENT(&encounter->firing_positions, chosen, struct firing_position_definition)->position;
+	}
 	if (chosen == NONE || best <= 4.0f * 4.0f)
 		return FALSE;
 	*goal = TAG_BLOCK_GET_ELEMENT(&encounter->firing_positions, chosen, struct firing_position_definition)->position;
+	if (absolute < RT_MAXIMUM_ACTORS && !rt.drive_goal_logged[absolute])
+	{
+		struct object_datum const *driver = actor->meta.unit_index != NONE ? object_try_and_get(actor->meta.unit_index) : NULL;
+		struct object_datum const *vehicle = driver ? object_try_and_get(driver->object.parent_object_index) : NULL;
+
+		rt.drive_goal_logged[absolute] = TRUE;
+		platform_log("h2 ai: driver census: %s (actor %lx) drives %s from %.1f %.1f %.1f to its order's place %.1f %.1f %.1f "
+			"(%.0f units; combat status %d, order %s%s)", rs ? rs->name : "?", (unsigned long)actor_index,
+			vehicle ? tag_get_name(vehicle->definition_index) : "?", origin->x, origin->y, origin->z, goal->x, goal->y, goal->z, sqrtf(best),
+			(int)status, rs && rs->order_scripted ? "given by a script" : "its placement's", r3 ? ", round 3's rule" : "");
+	}
 	return TRUE;
 }
 
@@ -11886,7 +11956,7 @@ H2_ALIGN void h2_ai_actor_output(
 		boolean ordered;
 
 		object_get_origin(unit->object.parent_object_index, &at);
-		ordered = !getenv("HALO_H2_AI_ORDERS_DRIVE_OLD") && ((actor->orders.move.destination.destination_type != 0 &&
+		ordered = !HALO_ENV_ONCE("HALO_H2_AI_ORDERS_DRIVE_OLD") && ((actor->orders.move.destination.destination_type != 0 &&
 			!actor->control.path.at_destination && actor->control.path.destination_orders.destination_type != 0) ||
 			driver_order_goal(actor_index, actor, &at, &order_goal));
 
@@ -14272,7 +14342,7 @@ H2_ALIGN static void nav_read(struct h2_cache *cache)
 		{
 			long hint_count = 0, hop_room = 0, h;
 			unsigned long hints = 0;
-			boolean hops_old = getenv("HALO_H2_HOPS_OLD") != NULL;
+			boolean hops_old = HALO_ENV_ONCE("HALO_H2_HOPS_OLD") != NULL;
 
 			n->first_hop = malloc(sizeof(long) * (size_t)sector_count);
 			if (n->first_hop)
@@ -14343,7 +14413,7 @@ H2_ALIGN static void nav_read(struct h2_cache *cache)
 						hop->hint_type = RT_HOP_HOIST, hop->flags = p[0x0C], hop->heights = 0;
 						hop->next = n->first_hop[hop->from], n->first_hop[hop->from] = n->hop_count++;
 					}
-					if (getenv("HALO_H2_AI_DEBUG"))
+					if (HALO_ENV_ONCE("HALO_H2_AI_DEBUG"))
 						platform_log("h2 ai: bsp %ld hint %ld type %d flags %02x heights %02x sector %d from %.1f %.1f %.1f to %.1f %.1f %.1f", b, h, (int)type,
 							(unsigned)p[0x0C], (unsigned)p[0x0D], (int)(type == RT_HOP_HOIST ? get16(p + 4) : get16(p + 0x0E)), top.x, top.y, top.z, bottom.x, bottom.y, bottom.z);
 				}
@@ -14846,7 +14916,7 @@ static boolean actor_path_settings(long actor_index, struct rt_path_settings *se
 
 	settings->hint_types = 0xFF, settings->jump_heights = 0xFF, settings->jump_any = TRUE, settings->movement_hints = 0xFFFFFFFF;
 	settings->radius = 0.25f;
-	if (actor->meta.definition_index == NONE || getenv("HALO_H2_HOPS_OLD"))
+	if (actor->meta.definition_index == NONE || HALO_ENV_ONCE("HALO_H2_HOPS_OLD"))
 		return FALSE;
 	name = tag_get_name(actor->meta.definition_index);
 	name = strncmp(name, "h2\\ai\\", 6) ? name : name + 6;
