@@ -9479,6 +9479,112 @@ done:
 
 /* this engine's collision BSP (0x60 bytes) at field from a Halo 3 one (its
 arrays read), its surfaces' material material unless NONE */
+/* (h3-play) the structure BSP's collision materials that are seam sealers
+(their render method's name holds "seamsealer"/"seam_sealer"): Halo 3 has
+the BSPs on both sides of a seam loaded and its collision lets the player
+through there; this engine has one loaded, and the sealer was a wall at
+every seam - a player could not walk from one structure BSP into the next
+(every BSP change of this round's play runs came by the harness's
+navigation assist). Their surfaces are made breakable surface 254
+(H3_SEAM_BREAKABLE), which h3_campaign.c keeps broken: no collision.
+HALO_H3_SEAMS_OPEN=0: walls, as before. Per thread: parts are made on the
+worker */
+enum { H3_SEAM_BREAKABLE = 254, H3_SEAM_BREAKABLE_FIRST = 200 };
+static __thread unsigned char h3_seam_materials[2048];   /* (its breakable surface index: 0 none) */
+
+/* (h3-play round 2) the BSPs on a seam's other side, a bit each by the map's order: every other sbsp whose seam identifiers
+(0x10, 0x28 each: a 16-byte ID first - Assembly's sbsp plugin) hold the ID of this one's seam_mapping'th (010's grunt camp
+seam is shared by BSP 0 and BSP 12); 0 none */
+H3_ALIGN static unsigned long seam_other_bsps(struct build *build, short seam_mapping)
+{
+	struct h3_cache *cache = build->cache;
+	long count = 0, t, order = 0;
+	unsigned long elements = 0, mask = 0;
+	unsigned char id[16];
+
+	if (!h3_cache_block(cache, build->sbsp + 0x10, 0x28, &count, &elements) || seam_mapping >= count ||
+		!h3_cache_read(cache, elements + 0x28 * (unsigned long)seam_mapping, 16, id))
+		return 0;
+	for (t = 0; t < h3_cache_tag_count(cache); t++)
+	{
+		struct h3_cache_tag tag;
+		long n = 0, k;
+		unsigned long others = 0;
+
+		if (!h3_cache_tag_get(cache, t, &tag) || tag.group_tag != 'sbsp')
+			continue;
+		order++;
+		if (tag.address == build->sbsp || order > 32 || !h3_cache_block(cache, tag.address + 0x10, 0x28, &n, &others))
+			continue;
+		for (k = 0; k < n; k++)
+		{
+			unsigned char other[16];
+
+			if (h3_cache_read(cache, others + 0x28 * (unsigned long)k, 16, other) && !memcmp(id, other, 16))
+			{
+				mask |= 1UL << (order - 1);
+				break;
+			}
+		}
+	}
+	return mask;
+}
+
+/* (h3-play round 2) the far sides' masks, each a breakable index 200 + its slot (h3_campaign.c opens a slot's surfaces
+while the zone set loads any BSP of its mask); slots shared by every part of the map made (the worker makes them in turn) */
+enum { H3_SEAM_SLOTS = 54 };
+static unsigned long h3_seam_slot_masks[H3_SEAM_SLOTS];
+static long h3_seam_slot_count;
+static void const *h3_seam_slots_cache;
+
+H3_ALIGN static long seam_slot(struct h3_cache *cache, unsigned long mask)
+{
+	long k;
+
+	if (h3_seam_slots_cache != (void const *)cache)
+	{
+		h3_seam_slots_cache = cache;
+		h3_seam_slot_count = 0;
+	}
+	for (k = 0; k < h3_seam_slot_count; k++)
+		if (h3_seam_slot_masks[k] == mask)
+			return k;
+	if (h3_seam_slot_count >= H3_SEAM_SLOTS)
+		return NONE;
+	h3_seam_slot_masks[h3_seam_slot_count] = mask;
+	return h3_seam_slot_count++;
+}
+
+/* (h3_campaign.c) a seam slot's far-side BSPs (0: no slot) */
+unsigned long h3_level_seam_slot_mask(long slot)
+{
+	return slot >= 0 && slot < h3_seam_slot_count ? h3_seam_slot_masks[slot] : 0;
+}
+static __thread long h3_seam_material_count;
+long h3_level_seam_surfaces_made;
+
+static __thread long h3_level_seam_floors_kept;
+
+/* (h3-play round 2) whether a collision surface's plane (its index, the top bit: reversed) faces up or down */
+H3_ALIGN static boolean h3_seam_floor(struct collision_bsp const *bsp, unsigned short plane_field)
+{
+	static int open = -1;
+	long plane = (long)(plane_field & 0x7FFF);
+	float k;
+
+	if (open < 0)
+		open = getenv("HALO_H3_SEAM_FLOORS_OPEN") && atoi(getenv("HALO_H3_SEAM_FLOORS_OPEN"));
+	if (open || bsp->large || plane >= bsp->counts[1])
+		return FALSE;
+	k = readf(bsp->arrays[1] + h3_collision_sizes[1] * plane + 8);
+	if (fabsf(k) > 0.7f)
+	{
+		h3_level_seam_floors_kept++;
+		return TRUE;
+	}
+	return FALSE;
+}
+
 H3_ALIGN static boolean collision_convert(struct region *r, unsigned long field, struct collision_bsp const *bsp,
 	short material, long material_count, float scale)
 {
@@ -9629,6 +9735,15 @@ H3_ALIGN static boolean collision_convert(struct region *r, unsigned long field,
 		else if (m < 0 || m >= material_count)
 			m = 0;
 		write16(o + 10, m);
+		/* (h3-play round 2: a seam sealer's floor - a surface facing up or down, its plane's k over 0.7 - stays solid:
+		with one BSP made at a time it is the ground there, and opened the player sank through it at 010's grunt camp
+		and 120's valley seams and fell out of the world. HALO_H3_SEAM_FLOORS_OPEN=1: open too, as round 1) */
+		if (material == NONE && m >= 0 && m < h3_seam_material_count && h3_seam_materials[m] && !h3_seam_floor(bsp, read16(s)))
+		{
+			o[8] |= 8;      /* breakable */
+			o[9] = h3_seam_materials[m];    /* (H3_SEAM_BREAKABLE, or H3_SEAM_BREAKABLE_FIRST + the BSP on its other side) */
+			h3_level_seam_surfaces_made++;
+		}
 	}
 	for (i = 0; i < bsp->counts[6]; i++)
 	{
@@ -10802,9 +10917,41 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		return build_fail(build, "its collision materials are damaged"), FALSE;
 	collision_material_count = count ? count : 1;
 	field = region_block(r, root + 0xA4, collision_material_count, 20);
+	h3_seam_material_count = 0;
 	for (i = 0; i < collision_material_count; i++)
 	{
 		short shader = i < count ? shader_index(build, h3_cache_reference(cache, elements + H3_COLLISION_MATERIAL_SIZE * i)) : NONE;
+
+		/* (h3-play: a seam sealer's material) */
+		if (i < (long)sizeof(h3_seam_materials))
+		{
+			char const *name = i < count ? h3_cache_tag_name(cache, h3_cache_reference(cache, elements + H3_COLLISION_MATERIAL_SIZE * i)) : NULL;
+
+			/* (a collision material with a seam mapping index - Assembly's sbsp plugin: Collision Materials 0x28, 0x18 each,
+			Seam Mapping Index at 0x14 -: the seam's sealer; or one named so) */
+			short seam_mapping = i < count ? h3_cache_read16(cache, elements + H3_COLLISION_MATERIAL_SIZE * i + 0x14) : NONE;
+
+			h3_seam_materials[i] = (seam_mapping >= 0 || (name && (strstr(name, "seamsealer") || strstr(name, "seam_sealer")))) &&
+				!(getenv("HALO_H3_SEAMS_OPEN") && !atoi(getenv("HALO_H3_SEAMS_OPEN"))) ? H3_SEAM_BREAKABLE : 0;
+			/* (h3-play round 2: the BSP on the seam's other side - the one whose seam identifiers hold this seam's ID -: its
+			own breakable index, kept shut while the zone set does not load that BSP, as Halo 3's sealer stands there then
+			(h3_campaign_update). Fable F3. HALO_H3_SEAMS_BY_ZONE=0: every seam open, as round 1) */
+			if (h3_seam_materials[i] && seam_mapping >= 0)
+			{
+				unsigned long others = seam_other_bsps(build, seam_mapping);
+				long slot = others ? seam_slot(cache, others) : NONE;
+
+				if (slot != NONE && !(getenv("HALO_H3_SEAMS_BY_ZONE") && !atoi(getenv("HALO_H3_SEAMS_BY_ZONE"))))
+					h3_seam_materials[i] = (unsigned char)(H3_SEAM_BREAKABLE_FIRST + slot);
+			}
+			h3_seam_material_count = i + 1;
+			if (h3_seam_materials[i])
+				platform_log("h3 level: collision material %ld is a seam sealer (seam mapping %d%s%s): its surfaces let the player through%s%x", i, (int)seam_mapping,
+					name && name[0] ? ", " : "", name ? name : "", h3_seam_materials[i] != H3_SEAM_BREAKABLE ? " while the zone set loads a BSP of " : "; other side unknown ",
+					h3_seam_materials[i] != H3_SEAM_BREAKABLE ? (int)h3_seam_slot_masks[h3_seam_materials[i] - H3_SEAM_BREAKABLE_FIRST] : -1);
+			else if (getenv("HALO_H3_MATERIAL_LOG"))
+				platform_log("h3 level: collision material %ld: %s (seam mapping %d)", i, name ? name : "(none)", (int)seam_mapping);
+		}
 
 		if (shader == NONE)
 			shader = 0;
@@ -10814,11 +10961,14 @@ H3_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 	/* the collision BSP */
 	field = region_block(r, root + 0xB0, 1, 0x60);
 	have_merged = collision_merge(build, &merged);
+	h3_level_seam_surfaces_made = h3_level_seam_floors_kept = 0;
 	if (r->b.failed || !collision_convert(r, field, have_merged ? &merged.bsp : &build->collision, NONE, collision_material_count, 1.0f))
 	{
 		collision_merge_free(&merged);
 		return build_fail(build, "its collision BSP is damaged"), FALSE;
 	}
+	if (h3_level_seam_surfaces_made || h3_level_seam_floors_kept)
+		platform_log("h3 level: seam sealers: %ld surfaces let through, %ld floors kept solid", h3_level_seam_surfaces_made, h3_level_seam_floors_kept);
 	pathfinding_write(r, root, field);
 	pathfinding_close_objects(build, r, root, field);
 	{

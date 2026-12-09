@@ -593,10 +593,17 @@ static long vignette_path_find(char const *graph, char const *animation)
 	return NONE;
 }
 
+/* (h3-play: ai_vehicle_reserve_seat's seats, vehicle_reserve_seat) */
+#define H3SV_MAXIMUM_RESERVED 48
+static struct { long object; char seat[32]; } h3sv_reserved[H3SV_MAXIMUM_RESERVED];
+static long h3sv_reserved_count;
+
 static void vehicles_gather(struct h3_cache *cache, unsigned long scenario)
 {
 	long count, i;
 	unsigned long elements;
+
+	h3sv_reserved_count = 0;
 
 	vehicles_clear();
 	h3sv.on = !h3s_odst && !(getenv("HALO_H3_SQUAD_VEHICLES") && !atoi(getenv("HALO_H3_SQUAD_VEHICLES")));
@@ -1252,6 +1259,106 @@ static boolean vehicle_seatable(long object)
 	return d && d->object.collision_model.index != NONE;
 }
 
+/* (h3-play) ai_vehicle_reserve_seat: the seats the scripts keep from the
+AI (Outskirts' elevator Warthog's driver's seat, kept for the player:
+before, its crew took it and the player could not drive) */
+
+/* whether a seat of this engine's vehicle is the Halo 3 seat a script names:
+its label, or - a kit stand-in's (W-driver, W-gunner, W-passenger) - by kind:
+Halo 3's _d the driver's seat (the driver flag), _g a gunner's, _p.. a passenger's */
+static boolean vehicle_seat_is(struct unit_seat const *seat, char const *h3_label)
+{
+	size_t length = strlen(h3_label);
+	char const *tail = length > 2 && h3_label[length - 2] == '_' ? h3_label + length - 1 : length > 3 && h3_label[length - 3] == '_' ?
+		h3_label + length - 2 : "";
+
+	if (!_stricmp(seat->label, h3_label))
+		return TRUE;
+	if (tail[0] == 'd')
+		return TEST_FLAG(seat->flags, _unit_seat_driver_bit) || strstr(seat->label, "driver") != NULL;
+	if (tail[0] == 'g')
+		return strstr(seat->label, "gunner") != NULL || strstr(seat->label, "_g") != NULL;
+	if (tail[0] == 'p')
+		return strstr(seat->label, "passenger") != NULL || strstr(seat->label, "_p") != NULL;
+	return FALSE;
+}
+
+static boolean vehicle_seat_reserved(long object, char const *label)
+{
+	long k;
+	struct unit_definition *definition = unit_definition_get(object_get(object)->definition_index);
+	short s;
+
+	for (k = 0; k < h3sv_reserved_count; k++)
+	{
+		if (h3sv_reserved[k].object != object)
+			continue;
+		for (s = 0; s < definition->unit.seats.count; s++)
+		{
+			struct unit_seat const *seat = TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, s, struct unit_seat);
+
+			if (!_stricmp(seat->label, label) && vehicle_seat_is(seat, h3sv_reserved[k].seat))
+				return TRUE;
+		}
+	}
+	return FALSE;
+}
+
+static void vehicle_reserve_seat(unsigned long vehicle_datum, unsigned long seat_datum, struct h3s_script const *thread)
+{
+	long vehicle = vehicle_of_expression(vehicle_datum, thread), k;
+	unsigned char const *seat = expression_at(seat_datum);
+	unsigned char const *flag = seat ? expression_at(expression_next(seat)) : NULL;
+	char const *label = seat ? expression_text(seat) : "";
+	float on = 1.0f;
+	struct h3sv_vehicle const *v;
+
+	/* (HALO_H3_RESERVE_SEATS=0: none kept, as before) */
+	if (vehicle == NONE || !label[0] || (getenv("HALO_H3_RESERVE_SEATS") && !atoi(getenv("HALO_H3_RESERVE_SEATS"))))
+		return;
+	v = &h3sv.vehicles[vehicle];
+	if (!vehicle_there(v))
+		return;
+	if (flag)
+		evaluate(expression_next(seat), &on, 0);
+	for (k = 0; k < h3sv_reserved_count && !(h3sv_reserved[k].object == v->object && !_stricmp(h3sv_reserved[k].seat, label)); k++)
+		;
+	if (on == 0.0f)
+	{
+		if (k < h3sv_reserved_count)
+			h3sv_reserved[k] = h3sv_reserved[--h3sv_reserved_count];
+		return;
+	}
+	if (k == h3sv_reserved_count && h3sv_reserved_count < H3SV_MAXIMUM_RESERVED)
+	{
+		h3sv_reserved[k].object = v->object;
+		snprintf(h3sv_reserved[k].seat, sizeof(h3sv_reserved[k].seat), "%s", label);
+		h3sv_reserved_count++;
+	}
+	/* (an AI already in it: out) */
+	{
+		struct object_iterator iterator;
+		struct object_datum *object;
+		long player = local_player_get_player_index(0);
+		long player_unit = player != NONE ? player_get(player)->unit_index : NONE;
+		struct unit_definition *definition = unit_definition_get(object_get(v->object)->definition_index);
+
+		object_iterator_new(&iterator, _object_mask_biped, 0);
+		while ((object = object_iterator_next(&iterator)) != NULL)
+		{
+			struct unit_datum *unit = (struct unit_datum *)object;
+
+			if (iterator.index == player_unit || object->object.parent_object_index != v->object || unit->unit.parent_seat_index < 0 ||
+				unit->unit.parent_seat_index >= definition->unit.seats.count ||
+				!vehicle_seat_is(TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, unit->unit.parent_seat_index, struct unit_seat), label))
+				continue;
+			unit_scripting_exit_vehicle(iterator.index);
+			run_event("vehicle", "%s keeps the %s's %s for the player: its AI got out", thread ? thread->name : "a script", vehicle_short_name(v->palette), label);
+		}
+	}
+	run_event("vehicle", "%s reserves the %s's %s seat", thread ? thread->name : "a script", vehicle_short_name(v->palette), label);
+}
+
 static long vehicle_seat_squad(long vehicle, struct h3s_squad const *s, char const *seat)
 {
 	struct h3sv_vehicle const *v = &h3sv.vehicles[vehicle];
@@ -1302,13 +1409,16 @@ static long vehicle_seat_squad(long vehicle, struct h3s_squad const *s, char con
 		}
 		for (k = 0; k < definition->unit.seats.count && chosen == NONE; k++)
 		{
-			if (seat && seat[0] && !_stricmp(TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, k, struct unit_seat)->label, seat) &&
-				!unit_seat_filled(v->object, k))
+			/* (h3-play: by the seat's kind too - Halo 3's warthog_g is the kit Warthog's W-gunner) */
+			if (seat && seat[0] && (!_stricmp(TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, k, struct unit_seat)->label, seat) ||
+				(!(getenv("HALO_H3_SEAT_KINDS") && !atoi(getenv("HALO_H3_SEAT_KINDS"))) &&
+				vehicle_seat_is(TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, k, struct unit_seat), seat))) &&
+				!unit_seat_filled(v->object, k) && !vehicle_seat_reserved(v->object, TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, k, struct unit_seat)->label))
 				chosen = k;
 		}
 		for (k = 0; k < definition->unit.seats.count && chosen == NONE; k++)
 		{
-			if (!unit_seat_filled(v->object, k))
+			if (!unit_seat_filled(v->object, k) && !vehicle_seat_reserved(v->object, TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, k, struct unit_seat)->label))
 				chosen = k;
 		}
 		if (chosen == NONE)
@@ -2330,7 +2440,7 @@ static void giants_update(void)
 	}
 	/* (the harness, which does not shoot: the player on its back 20 s
 	does it - HALO_H3_RUN's assist, logged as one) */
-	if (!near || !h3r.mode)
+	if (!near || h3r.mode != 1)
 		h3sv.boarded_since = NONE;
 	else if (h3sv.boarded_since == NONE)
 		h3sv.boarded_since = h3s.clock;
