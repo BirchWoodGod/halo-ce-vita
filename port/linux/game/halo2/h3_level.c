@@ -9523,8 +9523,8 @@ H3_ALIGN static unsigned long seam_other_bsps(struct build *build, short seam_ma
 			if (h3_cache_read(cache, others + 0x28 * (unsigned long)k, 16, other) && !memcmp(id, other, 16))
 			{
 				/* (h3-camp3, Fable PC2/P1: every sbsp lists nearly every seam identifier of the map - 010's masks came
-				out 3ff, 7fd: the rule shut nothing. Only a BSP whose entry for it has data - its Edge Mapping (0x10, 4
-				each) or Cluster Mapping (0x1C, 0x10 each: the clusters on the seam; Assembly's sbsp plugin) - borders it.
+				out 3ff, 7fd: the rule shut nothing. Only a BSP whose entry for it has clusters - its Cluster Mapping
+				(0x1C, 0x10 each: the clusters on the seam; Assembly's sbsp plugin) - borders it.
 				HALO_H3_SEAM_BORDER=0: any BSP holding the ID, as round 2) */
 				long edges = 0, clusters = 0;
 				unsigned long at = 0;
@@ -9538,7 +9538,10 @@ H3_ALIGN static unsigned long seam_other_bsps(struct build *build, short seam_ma
 					if (getenv("HALO_H3_SEAM_LOG"))
 						platform_log("h3 level: seam %d: BSP %ld (by the map's order) holds its ID with %ld edges, %ld clusters", (int)seam_mapping,
 							order - 1, edges, clusters);
-					if (edges <= 0 && clusters <= 0)
+					/* (the clusters decide: every entry of 010's sbsps has edges - 13 to 35 of them -, while the clusters
+					are there only on the two BSPs a seam joins: 1 and 2, 4 and 5, 6 and 7, 2 and 3, 5 and 10 - read on the
+					disc with work/h3-camp3/tools/seamids.py) */
+					if (clusters <= 0)
 						break;
 				}
 				mask |= 1UL << (order - 1);
