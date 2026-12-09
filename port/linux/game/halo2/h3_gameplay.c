@@ -579,10 +579,17 @@ static void gp_line(long unit_index, struct unit_datum *unit, char const *why)
 			char const *name = tag_get_name(vehicle->definition_index), *slash = name ? strrchr(name, '\\') : NULL;
 			real_vector3d const *v = &vehicle->object.translational_velocity;
 
-			platform_log("gp %ld veh %s: pos %.3f %.3f %.3f speed %.3f xy %.3f yaw %.2f", (long)game_time_get(), slash ? slash + 1 : name,
+			/* (round 4, the review's V9: the driver's desired facing and
+			aiming yaw beside the vehicle's, and its pitch / roll) */
+			platform_log("gp %ld veh %s: pos %.3f %.3f %.3f speed %.3f xy %.3f yaw %.2f | dfacing %.2f daim %.2f pitch %.2f upz %.3f thr %.2f %.2f",
+				(long)game_time_get(), slash ? slash + 1 : name,
 				vehicle->object.position.x, vehicle->object.position.y, vehicle->object.position.z,
 				sqrtf(v->i * v->i + v->j * v->j + v->k * v->k) * TICKS_PER_SECOND, sqrtf(v->i * v->i + v->j * v->j) * TICKS_PER_SECOND,
-				(double)atan2f(vehicle->object.forward.j, vehicle->object.forward.i) * 57.29578);
+				(double)atan2f(vehicle->object.forward.j, vehicle->object.forward.i) * 57.29578,
+				(double)atan2f(unit->unit.desired_facing_vector.j, unit->unit.desired_facing_vector.i) * 57.29578,
+				(double)atan2f(unit->unit.desired_aiming_vector.j, unit->unit.desired_aiming_vector.i) * 57.29578,
+				(double)asinf(PIN(vehicle->object.forward.k, -1.0f, 1.0f)) * 57.29578, vehicle->object.up.k,
+				((struct unit_datum *)vehicle)->unit.throttle.i, ((struct unit_datum *)vehicle)->unit.throttle.j);
 		}
 	}
 	(void)unit_index;
