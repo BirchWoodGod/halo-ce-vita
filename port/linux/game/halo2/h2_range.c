@@ -41,6 +41,8 @@ The measurements are the same ones the real engine's scripts produce (tools/h2ra
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
 #include "items/projectiles.h"
+#include "items/weapons.h"
+#include "models/model_definitions.h"
 #include "items/projectile_definitions.h"
 #include "math/real_math.h"
 #include "devices/devices.h"
@@ -77,7 +79,7 @@ void main_skip_cinematic(void);
 #define RANGE_MAXIMUM_LINES 256
 #define RANGE_TICKS_PER_SECOND 30
 
-enum { THING_ACTOR = 1, THING_WEAPON, THING_VEHICLE };
+enum { THING_ACTOR = 1, THING_WEAPON, THING_VEHICLE, THING_UNIT };
 
 struct range_thing
 {
@@ -322,6 +324,21 @@ H2_ALIGN void h2_range_shot(long projectile_index, struct collision_result const
 			err_degrees = (real)(atan2((double)magnitude3d(&across), (double)dot) * 180.0 / 3.14159265358979);
 		}
 	}
+	{
+		/* (where the round met the target, wu above its feet, and where it set out from, above the player's) */
+		real_point3d feet = { 0 }, me = { 0 };
+
+		if (T.target_object != NONE && object_try_and_get(T.target_object))
+			object_get_origin(T.target_object, &feet);
+		if (R.player_unit != NONE && object_try_and_get(R.player_unit))
+			object_get_origin(R.player_unit, &me);
+		real_point3d camera = me;
+
+		if (R.player_unit != NONE && object_try_and_get(R.player_unit))
+			unit_get_camera_position(R.player_unit, &camera);
+		rounds_line("shot-at\t%ld\thit %.3f above the target's feet\tthe player's camera %.3f above its feet", (long)game_time_get(),
+			(double)(collision->point.z - feet.z), (double)(camera.z - me.z));
+	}
 	rounds_line("shot\t%ld\t%s\t%s\t%s\tregion=%s\tmaterial=%s\tnode=%d\tdist=%.2f\terr=%.2f", (long)game_time_get(), tag_short(projectile->definition_index), what,
 		collision->type == _collision_result_object && collision->object_index != NONE && object_try_and_get(collision->object_index) ?
 		tag_short(object_get(collision->object_index)->definition_index) : (collision->type == _collision_result_structure ? "bsp" : "-"),
@@ -344,6 +361,12 @@ H2_ALIGN void h2_range_damage(long object_index, struct damage_data const *damag
 		return;
 	/* (in units of the object's maximum vitality, so both engines' numbers are alike) */
 	/* (what was there to take: a body past empty is not damage dealt) */
+	/* (and from what was left: a body already past empty - a second hit in the killing tick - takes nothing more;
+	round 1's needler kill summed -507 for its pull from those - the audit's C4) */
+	if (shield_before < 0.0f)
+		shield_before = 0.0f;
+	if (body_before < 0.0f)
+		body_before = 0.0f;
 	shield_loss = (double)(shield_before - (object->object.shield_vitality > 0.0f ? object->object.shield_vitality : 0.0f)) * object->object.maximum_shield_vitality;
 	body_loss = (double)(body_before - (object->object.body_vitality > 0.0f ? object->object.body_vitality : 0.0f)) * object->object.maximum_body_vitality;
 	T.damage_events++;
@@ -364,6 +387,16 @@ H2_ALIGN void h2_range_damage(long object_index, struct damage_data const *damag
 		(double)(body_before * object->object.maximum_body_vitality), (double)(object->object.body_vitality * object->object.maximum_body_vitality),
 		region_name(object_index, region_index), material_name(object_index, material_index), direct ? "direct" : "parent",
 		region_index >= 0 ? (int)object_region_damage_get(object_index, region_index) : -1, (unsigned)object->object.regions_destroyed_flags);
+}
+
+/* (player_control.c, the range's line) the trace's presses this tick: jump, crouch, grenade, reload as the unit's
+control flags, "run" as the forward throttle */
+static unsigned long range_flags_now;
+static real range_forward_now;
+H2_ALIGN unsigned long h2_range_control_flags(real *forward)
+{
+	*forward = R.env_started ? range_forward_now : 0.0f;
+	return R.env_started ? range_flags_now : 0;
 }
 
 H2_ALIGN real h2_range_trigger_override(void)
@@ -510,7 +543,7 @@ static boolean thing_spawn(struct range_thing *thing)
 	}
 	else
 	{
-		long definition = tag_find_named(thing->kind == THING_WEAPON ? 'weap' : 'vehi', thing->what1);
+		long definition = tag_find_named(thing->kind == THING_WEAPON ? 'weap' : thing->kind == THING_UNIT ? 'bipd' : 'vehi', thing->what1);
 		struct object_placement_data placement;
 		real yaw;
 
@@ -521,7 +554,7 @@ static boolean thing_spawn(struct range_thing *thing)
 		}
 		object_placement_data_new(&placement, definition, NONE);
 		placement.position = at;
-		placement.position.z += thing->kind == THING_WEAPON ? 0.15f : 0.4f;
+		placement.position.z += thing->kind == THING_WEAPON ? 0.15f : thing->kind == THING_UNIT ? 0.05f : 0.4f;
 		yaw = thing->face >= 1000.0f ? (real)atan2(R.origin.y - at.y, R.origin.x - at.x) : thing->face * (real)(3.14159265358979 / 180.0);
 		if (thing->face == 1001.0f)
 			yaw += (real)3.14159265358979;
@@ -537,7 +570,7 @@ static boolean thing_spawn(struct range_thing *thing)
 			return FALSE;
 		}
 	}
-	platform_log("range: spawned %s %s at %.2f %.2f %.2f (%.1f wu, %.0f deg)%s%s", thing->kind == THING_ACTOR ? "actor" : thing->kind == THING_WEAPON ? "weapon" : "vehicle",
+	platform_log("range: spawned %s %s at %.2f %.2f %.2f (%.1f wu, %.0f deg)%s%s", thing->kind == THING_ACTOR ? "actor" : thing->kind == THING_WEAPON ? "weapon" : thing->kind == THING_UNIT ? "unit" : "vehicle",
 		thing->name, (double)at.x, (double)at.y, (double)at.z, (double)thing->distance, (double)thing->bearing,
 		thing->object_index != NONE ? ": " : "", thing->object_index != NONE ? tag_get_name(object_get(thing->object_index)->definition_index) : "");
 	return TRUE;
@@ -594,7 +627,7 @@ static boolean layout_read(char const *name)
 				R.origin_fixed = TRUE;
 			}
 		}
-		else if (!strcmp(word, "actor") || !strcmp(word, "weapon") || !strcmp(word, "vehicle"))
+		else if (!strcmp(word, "actor") || !strcmp(word, "weapon") || !strcmp(word, "vehicle") || !strcmp(word, "unit"))
 		{
 			struct range_thing *t;
 			char const *rest;
@@ -619,7 +652,7 @@ static boolean layout_read(char const *name)
 			}
 			else
 			{
-				t->kind = !strcmp(word, "weapon") ? THING_WEAPON : THING_VEHICLE;
+				t->kind = !strcmp(word, "weapon") ? THING_WEAPON : !strcmp(word, "unit") ? THING_UNIT : THING_VEHICLE;
 				fields = sscanf(line, "%*s %*s %63s %f %f", t->what1, &t->distance, &t->bearing);
 				if (fields < 3)
 					continue;
@@ -852,6 +885,33 @@ static boolean object_refill(long object_index)
 	return TRUE;
 }
 
+/* "trace NAME|player TICKS [press=fire|melee|grenade|jump|reload@TICK:HOLD,...]": every tick something changes, a line
+with the tick, the object's shield and body points, its place and speed, and (the player) its weapon's rounds and its
+grenades - the same numbers h2-game's xemu reader takes from the retail game, for timings and damage over time */
+static struct { long object_index; long start, ticks; char name[32]; char last[200]; char presses[160]; char aimat[32]; float aimz; char plast[400]; float pitch; int have_pitch; } TR = { NONE };
+static int trace_press_now(long t, char const *what)
+{
+	char const *p = TR.presses;
+
+	while ((p = strstr(p, what)) != NULL)
+	{
+		long at = 0, hold = 1;
+
+		if (sscanf(p + strlen(what), "@%ld:%ld", &at, &hold) >= 1 && t >= at && t < at + hold)
+			return 1;
+		p += strlen(what);
+	}
+	return 0;
+}
+
+static short model_get_node_count_for_range(long definition_index)
+{
+	struct object_definition *od = object_definition_get(definition_index);
+	struct model *model = od->object.model.index != NONE ? model_definition_get(od->object.model.index) : NULL;
+
+	return model ? (short)model->nodes.count : 0;
+}
+
 /* ------------------------------------------------------------------ the tests */
 
 static void aim_point_of(struct range_thing const *thing, char const *aim, real_point3d *point)
@@ -866,6 +926,13 @@ static void aim_point_of(struct range_thing const *thing, char const *aim, real_
 
 		if (object_get_marker_by_name(thing->object_index, aim + 2, &marker, 1) > 0)
 			*point = marker.matrix.position;
+		return;
+	}
+	/* (aim=z:H: H wu above its feet, as h2-game's xemu runs aim - tools/combat.py CHEST) */
+	if (!strncmp(aim, "z:", 2))
+	{
+		object_get_origin(thing->object_index, point);
+		point->z += (real)atof(aim + 2);
 		return;
 	}
 	if (!strcmp(aim, "head"))
@@ -1000,7 +1067,7 @@ static boolean test_fire_update(void)
 		}
 		if (thing->object_index == NONE || !object_try_and_get(thing->object_index))
 			thing_spawn(thing);
-		else
+		else if (!strstr(R.current, " keep"))   /* ("keep": the target as the last test left it) */
 			object_refill(thing->object_index);
 		if (thing->object_index == NONE || !object_try_and_get(thing->object_index))
 		{
@@ -1027,6 +1094,17 @@ static boolean test_fire_update(void)
 			object_get_origin(thing->object_index, &feet);
 			platform_log("range: target %s: %s, shield %.1f body %.1f, centre %.2f above its feet, radius %.2f", F.target, tag_get_name(o->definition_index),
 				(double)T.maximum_shield, (double)T.maximum_body, (double)(o->object.bounding_sphere_center.z - feet.z), (double)o->object.bounding_sphere_radius);
+			{
+				/* (its nodes' heights above its feet: the head's against the retail game's, h2-game round 1) */
+				real_matrix4x3 *nodes = object_get_node_matrices(thing->object_index);
+				struct object_definition *od = object_definition_get(o->definition_index);
+				char heights[400] = "";
+				short n, count = od->object.model.index != NONE ? model_get_node_count_for_range(o->definition_index) : 0;
+
+				for (n = 0; n < count && strlen(heights) < sizeof(heights) - 12; n++)
+					snprintf(heights + strlen(heights), sizeof(heights) - strlen(heights), " %d:%.2f", n, (double)(nodes[n].position.z - feet.z));
+				platform_log("range: target %s nodes above its feet:%s", F.target, heights);
+			}
 		}
 		/* (the player where the layout puts it, facing the target; the weapon in its hands) */
 		{
@@ -2130,6 +2208,44 @@ static boolean line_start(char const *line)
 	}
 	if (!strcmp(word, "wait"))
 		return TRUE;
+	if (!strcmp(word, "vitality"))
+	{
+		/* "vitality NAME SHIELD BODY": a layout thing's shield and body set (fractions of its maximums) */
+		char name[32];
+		float shield, body;
+		struct range_thing *thing;
+
+		if (sscanf(line, "%*s %31s %f %f", name, &shield, &body) == 3 && (thing = thing_find(name)) != NULL &&
+			thing->object_index != NONE && object_try_and_get(thing->object_index))
+		{
+			object_get(thing->object_index)->object.shield_vitality = shield;
+			object_get(thing->object_index)->object.body_vitality = body;
+		}
+		return FALSE;
+	}
+	if (!strcmp(word, "trace"))
+	{
+		char const *k;
+		struct range_thing *thing;
+
+		memset(&TR, 0, sizeof(TR));
+		TR.object_index = NONE;
+		TR.ticks = 150;
+		if (sscanf(line, "%*s %31s %ld", TR.name, &TR.ticks) < 1)
+			return FALSE;
+		if ((k = arg_value(line, "press=")) != NULL)
+			sscanf(k, "%159s", TR.presses);
+		if ((k = arg_value(line, "pitch=")) != NULL)
+			TR.have_pitch = sscanf(k, "%f", &TR.pitch) == 1;
+		if ((k = arg_value(line, "aimat=")) != NULL)
+			sscanf(k, "%31[^: ]:%f", TR.aimat, &TR.aimz);
+		if (!strcmp(TR.name, "player") && player_unit_get())
+			TR.object_index = R.player_unit;
+		else if ((thing = thing_find(TR.name)) != NULL)
+			TR.object_index = thing->object_index;
+		TR.start = game_time_get();
+		return TR.object_index != NONE;
+	}
 	if (!strcmp(word, "stand"))
 	{
 		/* "stand x y z yaw": the player put there (a place to look at or fire from) */
@@ -2408,6 +2524,32 @@ static boolean line_start(char const *line)
 		}
 		return FALSE;
 	}
+	/* "rounds LOADED [RESERVE]": the player's weapon's first magazine set (round 2: the retail runs wrote the
+	magazine of the host's weapon in xemu's memory the same way - a battle rifle with 1 or 2 rounds loaded, a
+	needler with N needles) */
+	if (!strcmp(word, "rounds"))
+	{
+		int loaded = -1, reserve = -1;
+
+		sscanf(line, "%*s %d %d", &loaded, &reserve);
+		if (player_unit_get())
+		{
+			struct unit_datum *u = unit_get(R.player_unit);
+			short slot = u->unit.current_weapon_index;
+			long w = slot >= 0 ? u->unit.weapon_object_indices[slot] : NONE;
+
+			if (w != NONE && object_try_and_get(w))
+			{
+				if (loaded >= 0)
+					weapon_get(w)->weapon.magazines[0].rounds_loaded = (short)loaded;
+				if (reserve >= 0)
+					weapon_get(w)->weapon.magazines[0].rounds_total = (short)reserve;
+				platform_log("range: rounds %d %d", (int)weapon_get(w)->weapon.magazines[0].rounds_loaded,
+					(int)weapon_get(w)->weapon.magazines[0].rounds_total);
+			}
+		}
+		return FALSE;
+	}
 	if (!strcmp(word, "heal"))
 	{
 		char name[32];
@@ -2506,6 +2648,109 @@ static boolean line_update(void)
 		return test_fight_update();
 	if (!strcmp(word, "watch"))
 		return W.name[0] == '@' ? test_watch_squad_update() : test_watch_update();
+	if (!strcmp(word, "trace"))
+	{
+		struct object_datum *o;
+		long t = now - TR.start;
+		char line[200];
+		real_point3d at;
+		long rounds = -1, reserve = -1;
+		int frags = -1, plasmas = -1, mag_state = -1, mag_timer = -1;
+
+		if (t > TR.ticks || TR.object_index == NONE || !(o = object_try_and_get(TR.object_index)))
+		{
+			extern void test_input_hold_melee(int hold);
+			extern void test_input_hold_action(int hold);
+
+			R.trigger = -1.0f;
+			range_flags_now = 0;
+			range_forward_now = 0.0f;
+			test_input_hold_melee(0);
+			return FALSE;
+		}
+		/* (aimat=NAME:H - the player aimed H wu above a layout thing's feet each tick) */
+		if (TR.aimat[0] && player_unit_get())
+		{
+			struct range_thing *aim_thing = thing_find(TR.aimat);
+
+			if (aim_thing && aim_thing->object_index != NONE && object_try_and_get(aim_thing->object_index))
+			{
+				real_point3d aim_at;
+
+				object_get_origin(aim_thing->object_index, &aim_at);
+				aim_at.z += TR.aimz;
+				player_aim_at(&aim_at);
+			}
+		}
+		/* (pitch=DEG: the player's look raised that far, its yaw kept) */
+		if (TR.have_pitch && player_unit_get())
+		{
+			real yaw = player_control_get(0)->desired_angles.yaw, p = TR.pitch * (real)(3.14159265358979 / 180.0);
+			real_vector3d look;
+
+			look.i = (real)(cos(yaw) * cos(p)), look.j = (real)(sin(yaw) * cos(p)), look.k = (real)sin(p);
+			player_control_set_facing(0, &look);
+		}
+		/* (the projectiles in flight - a grenade's path and where it goes off) */
+		{
+			struct object_iterator projectiles;
+			struct object_datum *projectile;
+			char places[400] = "";
+
+			object_iterator_new(&projectiles, _object_mask_projectile, 0);
+			while ((projectile = object_iterator_next(&projectiles)) != NULL && strlen(places) < sizeof(places) - 60)
+				snprintf(places + strlen(places), sizeof(places) - strlen(places), " %s %.3f %.3f %.3f", tag_short(projectile->definition_index),
+					(double)projectile->object.position.x, (double)projectile->object.position.y, (double)projectile->object.position.z);
+			if (strcmp(places, TR.plast))
+			{
+				snprintf(TR.plast, sizeof(TR.plast), "%s", places);
+				platform_log("range: projectiles\t%ld\t%ld\t%s", now, t, places[0] ? places : " none");
+			}
+		}
+		R.trigger = trace_press_now(t, "fire") ? 1.0f : 0.0f;
+		range_flags_now = (trace_press_now(t, "jump") ? FLAG(_unit_control_jump_bit) : 0) |
+			(trace_press_now(t, "crouch") ? FLAG(_unit_control_crouch_modifier_bit) : 0) |
+			(trace_press_now(t, "grenade") ? FLAG(_unit_control_throw_grenade_bit) : 0) |
+			(trace_press_now(t, "reload") ? FLAG(_unit_control_weapon_reload_bit) : 0) |
+			/* (melee: the player's melee button sets the unit's "use equipment" bit - player_control.c; round 1's
+			test_input_hold_melee alone never reached the unit) */
+			(trace_press_now(t, "melee") ? FLAG(_unit_control_use_equipment_bit) : 0);
+		range_forward_now = trace_press_now(t, "run") ? 1.0f : 0.0f;
+		{
+			extern void test_input_hold_melee(int hold);
+			extern void test_input_hold_action(int hold);
+
+			test_input_hold_melee(trace_press_now(t, "melee"));
+		}
+		object_get_origin(TR.object_index, &at);
+		if (o->object.type == _object_type_biped || o->object.type == _object_type_vehicle)
+		{
+			struct unit_datum *u = unit_get(TR.object_index);
+			short slot = u->unit.current_weapon_index;
+			long w = slot >= 0 ? u->unit.weapon_object_indices[slot] : NONE;
+
+			if (w != NONE && object_try_and_get(w))
+			{
+				rounds = weapon_get(w)->weapon.magazines[0].rounds_loaded;
+				reserve = weapon_get(w)->weapon.magazines[0].rounds_total;
+				mag_state = weapon_get(w)->weapon.magazines[0].state;
+				mag_timer = weapon_get(w)->weapon.magazines[0].state_timer;
+			}
+			frags = u->unit.grenade_counts[0];
+			plasmas = u->unit.grenade_counts[1];
+		}
+		snprintf(line, sizeof(line), "shield %.3f body %.3f at %.3f %.3f %.3f v %.3f %.3f %.3f rounds %ld %ld grenades %d %d mag %d %d",
+			(double)(o->object.shield_vitality * o->object.maximum_shield_vitality), (double)(o->object.body_vitality * o->object.maximum_body_vitality),
+			(double)at.x, (double)at.y, (double)at.z, (double)o->object.translational_velocity.i * RANGE_TICKS_PER_SECOND,
+			(double)o->object.translational_velocity.j * RANGE_TICKS_PER_SECOND, (double)o->object.translational_velocity.k * RANGE_TICKS_PER_SECOND,
+			rounds, reserve, frags, plasmas, mag_state, mag_timer);
+		if (strcmp(line, TR.last))
+		{
+			snprintf(TR.last, sizeof(TR.last), "%s", line);
+			platform_log("range: trace\t%ld\t%ld\t%s\t%s", now, t, TR.name, line);
+		}
+		return TRUE;
+	}
 	return FALSE;
 }
 

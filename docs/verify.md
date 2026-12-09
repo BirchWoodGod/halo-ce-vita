@@ -37,8 +37,9 @@ tick,player,x,y,z,vx,vy,vz,yaw,pitch,body,shield,dead,weapon,mag,reserve,frags,p
 - `#` lines: `key=value` metadata (any other comment is ignored). The first non-comment line is the header; the order of
   columns is free and columns may be left out, so an emulator trace can hold only what its memory reads give.
 - A cell may be empty (not known): it is not compared.
-- `tick`: the game's tick (30 a second). An emulator trace uses the game's own tick counter (Halo 2 on the Xbox: guest
-  phys `0x0365870c` / 2, not the 60 Hz counter); line two traces up with the diff tool's `--offset` or `--align auto`.
+- `tick`: the game's tick (30 a second). An emulator trace uses the game's own tick counter (Halo 2 on the Xbox: the u32 at
+  guest phys `0x02d498f0`, the last field of the game-time globals - short 1, short 30, float 1/30, ticks - checked by
+  gravity in gameplay round 2; round 1's `0x0365870c` / 2 does not move on every map); line two traces up with the diff tool's `--offset` or `--align auto`.
 - `player`: the player's absolute index (0 first). A row with `player` -1 holds only the globals of a tick with no player
   unit.
 
