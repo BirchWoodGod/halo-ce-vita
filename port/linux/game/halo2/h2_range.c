@@ -40,6 +40,7 @@ The measurements are the same ones the real engine's scripts produce (tools/h2ra
 #include "scenario/scenario.h"
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
+#include "units/bipeds.h"
 #include "items/projectiles.h"
 #include "items/weapons.h"
 #include "models/model_definitions.h"
@@ -888,7 +889,7 @@ static boolean object_refill(long object_index)
 /* "trace NAME|player TICKS [press=fire|melee|grenade|jump|reload@TICK:HOLD,...]": every tick something changes, a line
 with the tick, the object's shield and body points, its place and speed, and (the player) its weapon's rounds and its
 grenades - the same numbers h2-game's xemu reader takes from the retail game, for timings and damage over time */
-static struct { long object_index; long start, ticks; char name[32]; char last[200]; char presses[160]; char aimat[32]; float aimz; char plast[400]; float pitch; int have_pitch; } TR = { NONE };
+static struct { long object_index; long start, ticks; char name[32]; char last[300]; char presses[160]; char aimat[32]; float aimz; char plast[400]; float pitch; int have_pitch; char also[32]; } TR = { NONE };
 static int trace_press_now(long t, char const *what)
 {
 	char const *p = TR.presses;
@@ -2239,6 +2240,9 @@ static boolean line_start(char const *line)
 			TR.have_pitch = sscanf(k, "%f", &TR.pitch) == 1;
 		if ((k = arg_value(line, "aimat=")) != NULL)
 			sscanf(k, "%31[^: ]:%f", TR.aimat, &TR.aimz);
+		/* (also=NAME: a layout thing's shield and body on the same lines - a melee's damage while the player is traced) */
+		if ((k = arg_value(line, "also=")) != NULL)
+			sscanf(k, "%31s", TR.also);
 		if (!strcmp(TR.name, "player") && player_unit_get())
 			TR.object_index = R.player_unit;
 		else if ((thing = thing_find(TR.name)) != NULL)
@@ -2652,10 +2656,14 @@ static boolean line_update(void)
 	{
 		struct object_datum *o;
 		long t = now - TR.start;
-		char line[200];
+		char line[300];
 		real_point3d at;
 		long rounds = -1, reserve = -1;
 		int frags = -1, plasmas = -1, mag_state = -1, mag_timer = -1;
+		/* (round 4: the unit's control flags, its melee ticks (bipeds), grenade throw state, the weapon's
+		trigger 0 state and flags - to see what a press inside a burst does) */
+		unsigned long ctl = 0, trig_flags = 0;
+		int melee_ticks = -1, throw_state = -1, trig_state = -1, no_melee = -1;
 
 		if (t > TR.ticks || TR.object_index == NONE || !(o = object_try_and_get(TR.object_index)))
 		{
@@ -2735,15 +2743,32 @@ static boolean line_update(void)
 				reserve = weapon_get(w)->weapon.magazines[0].rounds_total;
 				mag_state = weapon_get(w)->weapon.magazines[0].state;
 				mag_timer = weapon_get(w)->weapon.magazines[0].state_timer;
+				trig_state = weapon_get(w)->weapon.triggers[0].state;
+				trig_flags = weapon_get(w)->weapon.triggers[0].flags;
+				no_melee = weapon_prevents_melee_attack(w);
 			}
 			frags = u->unit.grenade_counts[0];
 			plasmas = u->unit.grenade_counts[1];
+			ctl = u->unit.control_flags;
+			throw_state = u->unit.grenade_throw_state;
+			if (o->object.type == _object_type_biped)
+				melee_ticks = ((struct biped_datum *)u)->biped.player_melee_ticks;
 		}
-		snprintf(line, sizeof(line), "shield %.3f body %.3f at %.3f %.3f %.3f v %.3f %.3f %.3f rounds %ld %ld grenades %d %d mag %d %d",
+		snprintf(line, sizeof(line), "shield %.3f body %.3f at %.3f %.3f %.3f v %.3f %.3f %.3f rounds %ld %ld grenades %d %d mag %d %d"
+			" ctl %lx melee %d throw %d trig %d %lx nomelee %d",
 			(double)(o->object.shield_vitality * o->object.maximum_shield_vitality), (double)(o->object.body_vitality * o->object.maximum_body_vitality),
 			(double)at.x, (double)at.y, (double)at.z, (double)o->object.translational_velocity.i * RANGE_TICKS_PER_SECOND,
 			(double)o->object.translational_velocity.j * RANGE_TICKS_PER_SECOND, (double)o->object.translational_velocity.k * RANGE_TICKS_PER_SECOND,
-			rounds, reserve, frags, plasmas, mag_state, mag_timer);
+			rounds, reserve, frags, plasmas, mag_state, mag_timer, ctl, melee_ticks, throw_state, trig_state, trig_flags, no_melee);
+		if (TR.also[0])
+		{
+			struct range_thing *also = thing_find(TR.also);
+			struct object_datum *ao = also && also->object_index != NONE ? object_try_and_get(also->object_index) : NULL;
+
+			if (ao)
+				snprintf(line + strlen(line), sizeof(line) - strlen(line), " %s %.3f %.3f", TR.also,
+					(double)(ao->object.shield_vitality * ao->object.maximum_shield_vitality), (double)(ao->object.body_vitality * ao->object.maximum_body_vitality));
+		}
 		if (strcmp(line, TR.last))
 		{
 			snprintf(TR.last, sizeof(TR.last), "%s", line);

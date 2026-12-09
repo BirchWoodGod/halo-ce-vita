@@ -68,7 +68,8 @@ Floats are printed with 9 significant digits, so they read back to the same bits
     python3 tools/state_trace_diff.py ours.csv xemu.csv --align auto  # ours vs an emulator: tolerances
     python3 tools/state_trace_diff.py A.csv B.csv --fields x,y,z,body --tol x=0.05 --offset -412 --json out.json
 
-It matches rows by (tick + offset, player), compares every column both traces have, and prints the first differing tick,
+It matches rows by (tick + offset, player) - a trace whose game reverted (a cinematic skip, a checkpoint revert) plays
+ticks again, and each pass after a revert is kept apart and matched with the other trace's same pass -, compares every column both traces have, and prints the first differing tick,
 player and field (and the other fields that differ on that row), then a per-field summary (rows compared, rows over the
 tolerance, largest difference and its tick, first difference). Traces from the same source compare exactly; from different
 sources with default tolerances (position 0.01 wu, velocity 0.05 wu/s, angles 0.002 rad, vitality 0.005), without the
@@ -84,7 +85,7 @@ network namespace, with HOME/XDG/Mesa/DXVK caches in its run folder and the log 
 |---|---|
 | `xvfb.sh start|stop N...` | Xvfb displays (the modes need an OpenGL window; SDL's dummy driver leaves them off) |
 | `run.sh MAP SECS NAME [ENV...]` | one run (`GAME=h3|h2`, `ASAN=1`, `DISP=`, `NSPID=` to share another run's namespace) |
-| `replay_check.sh determinism|baseline|check SCENARIO...` | record + two replays must agree; keep a baseline; replay a baseline with this build and diff (first tick/field) |
+| `replay_check.sh determinism|baseline|check SCENARIO...` | record + two replays must agree; keep a baseline; replay a baseline with this build and diff (first tick/field); `check` replays as many ticks as the baseline holds and fails when the row counts differ |
 | `sanitize.sh TAG h3|h2 [RUN...]` | the regression games on `build/linux-asan` (`tools/sanitized_build.py --build linux --clean --recover`) |
 | `asan_report.py --src ROOT RUNDIR...` | the sanitizer reports, deduplicated by kind and top frames |
 | `ubsan.supp` | UBSan suppressions: `function` (the decompiled engine's stdcall / per-type callbacks through generic pointers) and `pointer-overflow` in tag_relocate.c (relocation by an unsigned difference) |
@@ -92,3 +93,12 @@ network namespace, with HOME/XDG/Mesa/DXVK caches in its run folder and the log 
 Determinism needs: the bots' path searches in the tick (`HALO_MPBOT_THREAD=0`; on their helper thread a result lands on
 any tick), and a campaign recording without the bot input's A press (it skips the opening cinematic, read from the pad,
 not from the recorded actions: the scripts record campaign levels with `look:7`).
+
+Scenarios: `h3-guardian`, `h3-guardian-solo`, `h3-sierra`; `h2-lockout` (Lockout slayer, the scripted bot), `h2-01a-cage`
+(01a, the player put beside the unpowered zapper cage, no input), `h2-03a` (03a, its intro cinematic skipped by a test
+command at the same tick in the recording and every replay, then the scripted landing among live Marines; `look:7`).
+`h2-01b` is retired: its player falls out of the world at tick 564 and no actor lives, so it checks nothing.
+
+A baseline's `build.txt` names the binary that recorded it - path, md5 and commit (`BIN_COMMIT=`, else the
+`README.txt` line `NAME md5 commit ...` next to the binary, else the worktree's HEAD marked as such) - and every
+summary names the binary checked. A baseline recorded again is first copied to `baselines/SCENARIO.old-<time>/`.
