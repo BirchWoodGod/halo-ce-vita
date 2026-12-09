@@ -2889,6 +2889,11 @@ void h2_play_update(void)
 			hp.goal_kind == GOAL_ROUTE && !getenv("HALO_H2_PLAY_ROUTE_REACH_OLD") ? 0.3f : 1.0f;
 		if (hp.goal_reach > 0.0f)
 			reach = hp.goal_reach;
+		/* (h2-play3: a squad he cannot see from 8 units is walked to within 1.5 - 07a's council Brutes stood 7.5 units
+		off behind the chamber's floor pieces, unseen and unfought, and the council door waited on them for good.
+		HALO_H2_PLAY_SQUAD_REACH_OLD=1: 8 units) */
+		if (hp.goal_kind == GOAL_SQUAD && hp.enemy == NONE && !getenv("HALO_H2_PLAY_SQUAD_REACH_OLD"))
+			reach = 1.5f;
 		/* (P-C7: a trigger volume reached 1 unit inside its sides - at most a quarter of its width -, not at its edge; a BSP
 		switch volume once in it) */
 		if ((hp.goal_kind == GOAL_SWITCH && scenario_trigger_volume_test_object((short)hp.goal_index, unit)) ||
