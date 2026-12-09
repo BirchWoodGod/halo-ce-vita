@@ -2591,33 +2591,43 @@ static long damage_tag_loaded(long handle)
 
 /* (h2-play3) whether a point is inside a solid - the structure's or an
 object's collision: of six rays 3 units long (the four level ways, up, down)
-at least five meet a surface facing away from them, a back face, before any
-facing them (a ray from open space meets a front face first). The object it is in, if one, in
+at least five meet a back face (a surface facing away from them) of the same
+solid - a ray from open space meets front faces first and is not counted. The object it is in, if one, in
 *object */
 H2_ALIGN static boolean point_enclosed(real_point3d const *point, long *object)
 {
 	static real const ways[6][3] = { { 3, 0, 0 }, { -3, 0, 0 }, { 0, 3, 0 }, { 0, -3, 0 }, { 0, 0, 3 }, { 0, 0, -3 } };
-	unsigned long solids = FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
-		FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_vehicles_bit);
-	int k, out = 0;
+	unsigned long flags = FLAG(_collision_test_back_facing_surfaces_bit) | FLAG(_collision_test_structure_bit) |
+		FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit) |
+		FLAG(_collision_test_objects_vehicles_bit);
+	long solids[6];
+	int k, j, best = 0;
 
 	*object = NONE;
 	for (k = 0; k < 6; k++)
 	{
-		struct collision_result back, front;
+		struct collision_result back;
 		real_vector3d way;
 
 		way.i = ways[k][0], way.j = ways[k][1], way.k = ways[k][2];
-		/* (a back face met, and no front face before it) */
-		if (collision_test_vector(solids | FLAG(_collision_test_back_facing_surfaces_bit), point, &way, NONE, &back) &&
-			(!collision_test_vector(solids | FLAG(_collision_test_front_facing_surfaces_bit), point, &way, NONE, &front) || front.t > back.t))
-		{
-			out++;
-			if (back.type == _collision_result_object)
-				*object = back.object_index;
-		}
+		solids[k] = -2;
+		if (collision_test_vector(flags, point, &way, NONE, &back))
+			solids[k] = back.type == _collision_result_object ? back.object_index : NONE;
 	}
-	return out >= 5;
+	/* (the same solid's back face met by five of the six: inside it - not
+	another object's back faces met by rays passing through it) */
+	for (k = 0; k < 6; k++)
+	{
+		int same = 0;
+
+		if (solids[k] == -2)
+			continue;
+		for (j = 0; j < 6; j++)
+			same += solids[j] == solids[k];
+		if (same > best)
+			best = same, *object = solids[k];
+	}
+	return best >= 5;
 }
 
 /* (damage_new <damage> <cutscene_flag>): hs_doc "causes the specified damage at
