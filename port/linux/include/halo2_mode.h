@@ -139,12 +139,15 @@ boolean halo2_mode_map_picture(short frame, void **bitmap);
 /* Halo 2's own name for the map file (zanzibar: Zanzibar), else file */
 char const *halo2_mode_map_title(char const *file);
 
-/* whether a game on another machine is not joined: every one in Halo 2
-mode, which plays offline and split screen for now (the player is told) */
-boolean halo2_mode_join_refused(char const *map_name);
+/* whether a game on another machine is not joined: in Halo 2 mode, one
+whose host is not on this network (system link plays: the host's address
+private, link-local or loopback - network_rules_address_is_local); online
+games not yet (the player is told) */
+struct network_game_client;
+boolean halo2_mode_join_refused(char const *map_name, struct network_game_client *client);
 
-/* whether a machine from elsewhere is kept out of this one's game: every
-one in Halo 2 mode */
-boolean halo2_mode_remote_machine_refused(void);
+/* whether a machine from elsewhere is kept out of this one's game: in Halo
+2 mode, one whose address (host order) is not on this network */
+boolean halo2_mode_remote_machine_refused(unsigned long address);
 
 #endif
