@@ -11298,9 +11298,16 @@ ground mesh; fliers keep their own logic). A driver already within 4 units
 of a place its order allows stays put (parked). Retail (xemu, Normal, the
 player idle at the level's start): 03b's two e14 Ghosts drive from the
 bridge (-298.6 319.3, -278.8 321.7) toward him at 6-8 wu/s from the start
-and stop near -356 320 - its order's places, as here, with their combat
-status idle; 08b's Spectre and Wraith with Elites in their seats stay where
-they are placed, as here. HALO_H2_AI_ORDERS_DRIVE_ENGAGED=1: only a driver
+and stop at -352.8 322.3 and -364.1 318.4 with their combat status idle;
+08b's Spectre and Wraith with Elites in their seats stay where they are
+placed, as here. (h2-r5, R4-C11: round 4 said "its order's places, as
+here", which overstated it. Here with the player idle at the start the
+first Ghost is driven by its placement script's cs_go_to - not by this
+rule - to -364.9 316.6, as retail's; the second stays at -299.3 316.7,
+within 4 units of an allowed place: this rule does not move it, retail's
+goes 53 units on. Round 4's "-325.9" was this rule in runs where the
+walker went forward, not the idle case. Scope as it is: any campaign
+driver of a ground vehicle with no path for 30 ticks, allies included.) HALO_H2_AI_ORDERS_DRIVE_ENGAGED=1: only a driver
 whose squad's order came from a script or that is in the fight (combat
 status active or more) - tried this round: it held 03b's second Ghost back
 until it saw the player, which retail does not. The search runs at most
