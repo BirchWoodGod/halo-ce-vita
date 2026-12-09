@@ -181,6 +181,21 @@ boolean h3_gameplay_vehicle_reach(void)
 	return !off && h3_gameplay_boarding_level_any();
 }
 
+/* (units.c's unit_find_nearby_seat, vehicles round 2) a Halo 3 level's seat
+measured by its entrance alone (this engine takes the nearer of the
+entrance and the seat itself: at the Warthog's back the driver's seat in the
+middle came nearer than the turret's entrance - the round's boarding runs
+gave the driver's seat from the gunner's stand-off on 7 of 10 Warthogs; the
+disc offers the turret from behind). HALO_H3_SEAT_BY_ENTRANCE=0: as before */
+boolean h3_gameplay_seat_by_entrance(void)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_SEAT_BY_ENTRANCE") && !atoi(getenv("HALO_H3_SEAT_BY_ENTRANCE"));
+	return !off && h3_gameplay_boarding_level_any();
+}
+
 /* (units.c's unit_find_nearby_seat) a Halo 3 level's nearest seat offered,
 the driver's no nearer than it is (Xenia: at a Warthog's passenger door the
 disc offers "Hold RB to ride in Warthog"). HALO_H3_NEAREST_SEAT=0: the
