@@ -181,6 +181,7 @@ struct shadowrun_player
 	boolean zombie;             /* its player's 0x3F (Halo's pad byte there):
 		playing on past its lives this round, with the settings' 0x08 on
 		(its HUD's "Z O M B I E") */
+	long quit_logged_round;     /* (the round its quit was logged in, + 1) */
 };
 
 /* ---------- prototypes */
@@ -783,6 +784,26 @@ static void shadowrun_engine_update(
 	}
 	if (shadowrun_globals.game_over)
 		return;
+	/* (a test's switch, HALO_SHADOWRUN_TEST_TRACE: each player's unit
+	every two seconds, a machine that left among them) */
+	if (getenv("HALO_SHADOWRUN_TEST_TRACE") && now % (2 * TICKS_PER_SECOND) == 0)
+	{
+		struct data_iterator iterator;
+		struct player_datum *player;
+
+		data_iterator_new(&iterator, player_data);
+		while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			struct object_datum *unit = player->unit_index != NONE ? object_try_and_get(player->unit_index) : NULL;
+
+			shadowrun_mode_log("trace: player %08lX %s, machine %d, unit %08lX%s at (%.2f %.2f %.2f)",
+				(unsigned long)iterator.datum_index, player->quit_out_of_game ? "quit" : "in",
+				(int)player->network_player_data.machine_index, (unsigned long)player->unit_index,
+				unit && TEST_FLAG(unit->object.damage_flags, _object_dead_bit) ? " (dead)" : "",
+				unit ? unit->object.position.x : 0.0f, unit ? unit->object.position.y : 0.0f,
+				unit ? unit->object.position.z : 0.0f);
+		}
+	}
 	if (shadowrun_globals.round >= settings->round_count ||
 		shadowrun_globals.team_rounds[0] >= settings->rounds_to_win ||
 		shadowrun_globals.team_rounds[1] >= settings->rounds_to_win)
@@ -1279,9 +1300,19 @@ static boolean shadowrun_engine_player_may_spawn(
 	long team = shadowrun_team(player->team_index);
 	long lives = team == 1 ? shadowrun_globals.settings.lives_blue : shadowrun_globals.settings.lives_red;
 
-	/* (its own engine lets even a player who quit spawn here: not ours) */
+	/* (its own engine lets even a player who quit spawn here: its 0x971A0
+	returns TRUE in the buy phase whatever should_spawn says, so a machine
+	that left comes back each round as a ghost on its last input. Not ours) */
 	if (player->quit_out_of_game)
+	{
+		if (round_player && round_player->quit_logged_round != shadowrun_globals.round + 1)
+		{
+			round_player->quit_logged_round = shadowrun_globals.round + 1;
+			shadowrun_mode_log("player %08lX quit: not spawned (round %ld%s)", (unsigned long)player_index,
+				shadowrun_globals.round + 1, shadowrun_globals.buy_phase ? ", the buy phase" : "");
+		}
 		return FALSE;
+	}
 	if (shadowrun_globals.buy_phase || (round_player && round_player->resurrected))
 		return TRUE;
 	if (!should_spawn)
