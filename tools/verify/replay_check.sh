@@ -28,7 +28,8 @@ STAMP=$(date +%m%d-%H%M%S)
 SUM=$V/runs/replay-$MODE-$STAMP.txt
 : > $SUM
 
-scenario_env() {   # sets GAME, MAP, ENVS for $1
+scenario_env() {   # sets GAME, MAP, ENVS (and SCEN_TICKS, a scenario's own length) for $1
+  SCEN_TICKS=; SCEN_NOINPUT=
   case $1 in
     h3-guardian) GAME=h3; MAP=""; ENVS=(HALO_H3_MENU=0 HALO_NET_ADDRESS=127.0.0.1 HALO_NET_BROADCAST=127.0.0.1
                    HALO_NETWORK_TEST=host:guardian:slayer HALO_NETWORK_TEST_SPLITSCREEN=1 HALO_MPBOTS_COUNT=3
@@ -39,9 +40,11 @@ scenario_env() {   # sets GAME, MAP, ENVS for $1
     h2-lockout)  GAME=h2; MAP=""; ENVS=(HALO_NET_ADDRESS=127.0.0.1 HALO_NET_BROADCAST=127.0.0.1
                    HALO_NETWORK_TEST=host:lockout:slayer HALO_NETWORK_TEST_START=3 HALO_SOLO_GAME=true) ;;
     h2-01b)      GAME=h2; MAP=01b_spacestation; ENVS=() ;;
-    # (h2-play2, P-C16: the player put half a unit beside 01a's zapper cage - a powered-off device's phantom - at tick 60;
+    # (h2-play2, P-C16: the player put half a unit beside 01a's zapper cage - a powered-off device's phantom - at tick 300;
     # with the phantom on whatever its power, HALO_H2_PHANTOM_POWER_OLD=1, it pulls him to its marker: the trace differs)
-    h2-01a-cage) GAME=h2; MAP=01a_tutorial; ENVS=("HALO_TEST_COMMANDS=L60:@goto 32.6 -46.2 3.2 0") ;;
+    h2-01a-cage) GAME=h2; MAP=01a_tutorial; ENVS=("HALO_TEST_COMMANDS=L300:@goto 32.6 -46.2 3.2 0"); SCEN_NOINPUT=1 ;;
+    # (no test input: 01a's training tests read the pad itself, which a replay does not feed - the record and its replay
+    # parted at tick 460 with look:7)
     *) echo "unknown scenario $1"; return 1 ;;
   esac
 }
@@ -50,6 +53,7 @@ scenario_env() {   # sets GAME, MAP, ENVS for $1
 play() {
   local name=$1 scen=$2 dmode=$3 inputs=$4 r=$V/runs/$1
   scenario_env $scen || return 1
+  local SECS=$SECS; [ -n "$SCEN_TICKS" ] && SECS=$((SCEN_TICKS / 2 + 400))
   local bin=""; [ $GAME = h3 ] && bin=$BIN_H3; [ $GAME = h2 ] && bin=$BIN_H2
   mkdir -p $r; rm -f $r/trace.csv $r/hashes.txt
   # (the recording's player: the scripted bot in multiplayer; in a campaign level "look" (turning only), since the bot's
@@ -57,10 +61,11 @@ play() {
   # not skip it)
   local input=(); [ $dmode = record ] && { case $scen in *-guardian*|*-lockout*) input=(HALO_TEST_INPUT=bot:7);; *) input=(HALO_TEST_INPUT=${CAMPAIGN_INPUT:-look:7});; esac; }
   # DEBUG=1: every object's row (objects.csv) and every global random() caller by tick (rng.txt, debug builds that log it)
+  [ -n "$SCEN_NOINPUT" ] && input=()
   [ -n "$DEBUG" ] && input+=(HALO_STATE_TRACE_OBJECTS=$r/objects.csv HALO_RNG_LOG=$r/rng.txt)
   input+=($XENV)
   BIN=$bin GAME=$GAME $T/run.sh "$MAP" $SECS $name "${ENVS[@]}" "${input[@]}" \
-    HALO_DETERMINISM=$dmode:$inputs HALO_DETERMINISM_HASHES=$r/hashes.txt HALO_DETERMINISM_TICKS=$TICKS \
+    HALO_DETERMINISM=$dmode:$inputs HALO_DETERMINISM_HASHES=$r/hashes.txt HALO_DETERMINISM_TICKS=${SCEN_TICKS:-$TICKS} \
     HALO_DETERMINISM_SEED=1 HALO_STATE_TRACE=$r/trace.csv HALO_STATE_TRACE_LABEL=$scen > $r/exit.txt
   local rows=$(grep -vc '^#' $r/trace.csv 2>/dev/null)
   echo "  $name: $(cat $r/exit.txt), $(grep -a 'determinism: ' $r/out.log | tail -1 | sed 's/.*determinism: //'), trace rows $rows" >> $SUM

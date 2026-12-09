@@ -220,7 +220,8 @@ static struct
 	boolean census_done;
 	/* (round 2) deathless for a while only (P-C2): the tick it goes off; mortal and deathless ticks counted apart; a fall
 	of 10 units or out of the world while deathless ends the life (a forced revert, counted) */
-	long deathless_until;
+	long deathless_left;      /* (ticks of play left) */
+	long outside_ticks;       /* (ticks in a row his middle has been outside the BSP) */
 	long mortal_ticks, deathless_ticks, forced_reverts;
 	long life_start;          /* (the first tick he has control after the start or a revert: time to death) */
 	boolean life_started;
@@ -375,6 +376,18 @@ static void goal_set(short kind, long index, real_point3d const *at, char const 
 		h2_run_log("play", "goal: %s at %.1f %.1f %.1f, %s", goal_names[kind], at->x, at->y, at->z, text);
 }
 
+/* (HALO_H2_PLAY_ROUTE_EXIT=1: the run ends with its route test) */
+void h2_play_summary(char const *why);
+
+static void route_test_end_maybe(void)
+{
+	if (getenv("HALO_H2_PLAY_ROUTE_EXIT") && atoi(getenv("HALO_H2_PLAY_ROUTE_EXIT")))
+	{
+		h2_play_summary("route test over");
+		exit(EXIT_SUCCESS);
+	}
+}
+
 static void give_up(char const *why)
 {
 	hp.given_up[hp.given_up_next % GIVEN_UP].kind = hp.goal_kind;
@@ -387,6 +400,7 @@ static void give_up(char const *why)
 	{
 		hp.test_route_done = TRUE;
 		h2_run_log("play", "route test: failed at point %d (%s)", (int)hp.test_route_index, why);
+		route_test_end_maybe();
 	}
 	/* (what is around him: 8 ways at three heights, both faces, 2.5 units - the first thing met and how far) */
 	{
@@ -1170,6 +1184,7 @@ static boolean route_test(long unit, real_point3d const *here)
 		hp.test_route_done = TRUE;
 		hp.goal_kind = GOAL_NONE;
 		h2_run_log("play", "route test: done");
+		route_test_end_maybe();
 		return FALSE;
 	}
 	goal_set(GOAL_ROUTE, hp.test_route_index, &hp.test_route[hp.test_route_index], "the test route");
@@ -2116,7 +2131,7 @@ void h2_play_update(void)
 
 			hp.deathless_on = TRUE;
 			hp.deathless_since = now;
-			hp.deathless_until = now + seconds * 30;
+			hp.deathless_left = seconds * 30;
 			hp.reverts_here = 0;
 			if (hp.first_deathless == NONE)
 				hp.first_deathless = now;
@@ -2151,8 +2166,11 @@ void h2_play_update(void)
 			hp.deathless_ticks += now - hp.last_tick;
 		else
 			hp.mortal_ticks += now - hp.last_tick;
+		/* (game time played, not the tick: a revert sends the tick back) */
+		if (hp.deathless_on)
+			hp.deathless_left -= now - hp.last_tick;
 	}
-	if (hp.deathless_on && now >= hp.deathless_until)
+	if (hp.deathless_on && hp.deathless_left <= 0)
 	{
 		hp.deathless_on = FALSE;
 		hs_compile_and_evaluate("cheat_deathless_player 0");
@@ -2264,15 +2282,24 @@ void h2_play_update(void)
 		}
 		/* (P-C2: deathless, a fall of 10 units or out of the world ends the life - the game's revert, forced and counted -:
 		a mortal player would have died there) */
+		/* (outside: his middle, 0.6 over his feet, outside the loaded BSP for 2 s in a row - his feet's point on a roof's
+		floor read as outside on 03a's rooftop, s1-03a) */
+		{
+			real_point3d middle = here;
+
+			middle.z += 0.6f;
+			hp.outside_ticks = scenario_leaf_index_from_point(&middle) == NONE ? hp.outside_ticks + 1 : 0;
+		}
 		if ((hp.deathless_on || hp.deathless_whole_run) && !seated && now - hp.last_forced_revert > 90 &&
-			((hp.ground_valid && here.z < hp.ground.z - 10.0f) || scenario_leaf_index_from_point(&here) == NONE))
+			((hp.ground_valid && here.z < hp.ground.z - 10.0f) || hp.outside_ticks > 60))
 		{
 			hp.last_forced_revert = now;
 			hp.forced_reverts++;
 			if (hp.first_fall == NONE)
 				hp.first_fall = now;
 			h2_run_log("play", "deathless fall: at %.1f %.1f %.1f, %s: the life ends (game_revert forced #%ld, a harness action)", here.x, here.y, here.z,
-				scenario_leaf_index_from_point(&here) == NONE ? "out of the world" : "10 units under his last ground", hp.forced_reverts);
+				hp.outside_ticks > 60 ? "outside the BSP 2 s" : "10 units under his last ground", hp.forced_reverts);
+			hp.outside_ticks = 0;
 			hp.deaths++, hp.died_since_revert = TRUE;
 			hs_compile_and_evaluate("game_revert");
 			return;

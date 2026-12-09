@@ -8224,6 +8224,9 @@ void halo2_test_commands_update(
 			csstrncpy(halo_screenshot_name, command + 6, sizeof(halo_screenshot_name) - 1);
 		else if (!strncmp(command, "@tv ", 4))
 			main_test_trigger_volume(command + 4, FALSE);
+		/* (h2-play2: "@goto x y z [yaw]" and "@pos" as test commands too - the replay check's h2-01a-cage places the player) */
+		else if (!strncmp(command, "@goto ", 6) || !strcmp(command, "@pos"))
+			main_test_goto(command);
 		else if (!strcmp(command, "@autoplay") || !strcmp(command, "@next"))
 			main_test_autoplay();
 		else if (!strncmp(command, "@h2run ", 7))
