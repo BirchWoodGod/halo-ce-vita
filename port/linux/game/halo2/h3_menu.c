@@ -465,6 +465,8 @@ the map's strings -, the game's sprite in gametypes_large_ui: Halo 3's game engi
 static char const *const h3m_games[][4] =
 {
 	{ "Slayer", "slayer", "", "2" }, { "Capture the Flag", "ctf", "", "1" }, { "Oddball", "oddball", "", "3" }, { "King of the Hill", "king", "", "4" },
+	/* (Assault: this engine's Bomb - its goals at the CTF stands, one bomb a team: Multi Bomb) */
+	{ "Assault", "bomb", "", "9" },
 };
 /* (menu round 24) SELECT GAME TYPE as Xenia's: RECENT GAMES and FILE SHARE (Xbox LIVE's file share, not offered here), then
 Halo 3's nine game types in the disc's order, each with its built-in variants listed beside it (dim: a variant is not picked
@@ -478,7 +480,7 @@ static struct { char const *name; short game, sprite; char const *description; c
 	{ "Oddball", 2, 3, "Hold the skull to earn points.", { "ODDBALL", "TEAM ODDBALL", "LOWBALL", "NINJABALL", "ROCKETBALL" } },
 	{ "King of the Hill", 3, 4, "Control the hill to earn points.", { "CRAZY KING", "TEAM KING", "MOSH PIT" } },
 	{ "Capture the Flag", 1, 1, "Invade your opponent's stronghold", { "MULTI FLAG", "ONE FLAG", "TANK FLAG", "ATTRITION CTF" } },
-	{ "Assault", -1, 9, "Carry your bomb to the enemy base", { "ASSAULT", "NEUTRAL BOMB", "ONE BOMB", "ATTRITION BOMB" } },
+	{ "Assault", 4, 9, "Carry your bomb to the enemy base", { "ASSAULT", "NEUTRAL BOMB", "ONE BOMB", "ATTRITION BOMB" } },
 	{ "Territories", -1, 8, "Defend your territory and control the land.", { "TERRITORIES", "LAND GRAB", "FLAG RALLY" } },
 	{ "Juggernaut", -1, 7, "If you meet the Juggernaut", { "JUGGERNAUT", "MAD DASH", "NINJANAUT" } },
 	{ "Infection", -1, 10, "The timeless struggle of human versus zombie.", { "INFECTION", "SAVE ONE BULLET", "ALPHA ZOMBIE", "HIDE AND SEEK" } },
@@ -4863,7 +4865,7 @@ static void screen_texts_draw(short which, struct h3m_screen const *screen, shor
 			char const *source = NULL;
 
 			struct h3_net_player players[16];
-			long present = which == _h3m_screen_lobby ? h3o_roster(players, 16) : 1;
+			long present = which == _h3m_screen_lobby || which == _h3m_screen_lobby_forge ? h3o_roster(players, 16) : 1;
 
 			/* (the lobby's players: this engine's network game's, else this machine's and the bots to come -
 			"2 Players (16 max)", the disc's plural) */
@@ -5638,7 +5640,7 @@ static void screen_draw(short which, short focus)
 		/* (the custom games lobby's players, a row each - its network game's: other machines', the bots -, as the
 		360's roster lists its party; the other lobbies this machine's player alone) */
 		struct h3_net_player players[16];
-		long player_count = which == _h3m_screen_lobby ? h3o_roster(players, 16) : 0, r;
+		long player_count = which == _h3m_screen_lobby || which == _h3m_screen_lobby_forge ? h3o_roster(players, 16) : 0, r;
 
 		if (player_count > roster->rows && roster->rows > 0)
 			player_count = roster->rows;
@@ -5713,7 +5715,7 @@ static void screen_draw(short which, short focus)
 				service_tag_now(tag, sizeof(tag));
 				wide_from_ascii(text, NUMBEROF(text), tag);
 			}
-			else if (which == _h3m_screen_lobby && players[r].name[0])
+			else if ((which == _h3m_screen_lobby || which == _h3m_screen_lobby_forge) && players[r].name[0])
 			{
 				memcpy(text, players[r].name, sizeof(players[r].name));
 				text[15] = 0;

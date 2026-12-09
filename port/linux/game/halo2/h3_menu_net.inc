@@ -325,7 +325,7 @@ static long h3o_roster(struct h3_net_player *players, long maximum)
 	memset(&players[0], 0, sizeof(players[0]));
 	local_profile_name(players[0].name, NUMBEROF(players[0].name));
 	players[0].local = players[0].host = TRUE;
-	players[0].team = h3o_team_game(h3m.game) ? 0 : (char)NONE;
+	players[0].team = h3m.stack[h3m.depth - 1] == _h3m_screen_lobby_forge ? (char)NONE : h3o_team_game(h3m.game) ? 0 : (char)NONE;
 	count = 1;
 	if (h3o.network == H3_NET_LOCAL)
 	{
@@ -339,7 +339,7 @@ static long h3o_roster(struct h3_net_player *players, long maximum)
 			for (c = 0; c < 12 && bot.name[c]; c++)
 				players[count].name[c] = bot.name[c];
 			players[count].bot = TRUE;
-			players[count].team = h3o_team_game(h3m.game) ? (char)(count & 1) : (char)NONE;
+			players[count].team = players[0].team == NONE ? (char)NONE : (char)(count & 1);
 			count++;
 		}
 	}

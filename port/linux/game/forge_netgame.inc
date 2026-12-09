@@ -133,7 +133,7 @@ static boolean forge_netgame_wanted(
 {
 	/* (a local game's only: a network game, hosted or joined, always has
 	the map's own flags, whatever Forge last did) */
-	return forge_globals.game_active && game_connection() == _game_connection_local;
+	return forge_globals.game_active && forge_connection_local();
 }
 
 static boolean forge_spawn_is_teleporter(
