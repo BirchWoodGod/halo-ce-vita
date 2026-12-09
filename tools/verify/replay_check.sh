@@ -68,7 +68,9 @@ scenario_env() {   # sets GAME, MAP, ENVS (and SCEN_TICKS, a scenario's own leng
     # behind the loose trashcan; the bulkhead's damage_new blasts at flags 28/29 go off; the trashcan on the line keeps
     # him unhurt (retail: unhurt, xemu E3), the can is thrown; then the Grunts come through (the route test ends the game ~tick 1736). Under HALO_H2_AOE_SPREAD_OLD=1 or
     # HALO_H2_AOE_NO_OBJECTS=1 he is killed there: the trace differs from the blast's tick)
-    h2-01b-blast) GAME=h2; MAP=01b_spacestation; ENVS=("HALO_TEST_COMMANDS=L30:@h2run play 4000" HALO_H2_RUN=1
+    # (its opening cinematic skipped by a test command at L60, as h2-03a's: the harness's own skip lands on any tick and a
+    # replay then parts from the recording at its start - 2 of 7 runs did)
+    h2-01b-blast) GAME=h2; MAP=01b_spacestation; ENVS=("HALO_TEST_COMMANDS=L60:@skip;L90:@h2run play 4000" HALO_H2_RUN=1
                    "HALO_H2_PLAY_ROUTE=68.6 -14.0 5.0; 73.1 -16.0 5.0; 77.7 -18.3 5.0; 80.4 -21.3 4.0; 79.0 -25.8 3.0; 77.1 -27.2 3.0; 77.6 -29.5 3.0; 77.6 -33.0 3.0; 76.80 -32.60 3.0"
                    "HALO_H2_PLAY_ROUTE_REACH_LAST=0.12 0.5" HALO_H2_PLAY_ROUTE_STAY=1100)
                  SCEN_TICKS=1700; SCEN_NOINPUT=1 ;;   # (the route test ends the game after its stay, ~tick 1736; the blast ~1178)
