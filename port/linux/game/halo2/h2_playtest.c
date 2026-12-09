@@ -1407,6 +1407,9 @@ static boolean route_test(long unit, real_point3d const *here)
 
 		if (getenv("HALO_H2_PLAY_ROUTE_REACH"))
 			sscanf(getenv("HALO_H2_PLAY_ROUTE_REACH"), "%f %f", &reach_xy, &reach_z);
+		/* (h2-r4: HALO_H2_PLAY_ROUTE_REACH_LAST="xy z" - the last point's own: a stand test's spot to a tenth) */
+		if (getenv("HALO_H2_PLAY_ROUTE_REACH_LAST") && hp.test_route_index == hp.test_route_count - 1)
+			sscanf(getenv("HALO_H2_PLAY_ROUTE_REACH_LAST"), "%f %f", &reach_xy, &reach_z);
 	if (hp.test_route_index < hp.test_route_count && play_distance2d(here, &hp.test_route[hp.test_route_index]) < reach_xy &&
 		fabsf(here->z - hp.test_route[hp.test_route_index].z) < reach_z)
 	{
