@@ -11293,15 +11293,20 @@ in the Spectre's driver seat sat for good, "at its destination" off the
 pathfinding surfaces, while its order (cov_drive_cov_def, the player at the
 gun) has its places 25 units on - retail's drives there at ~4 wu/s (xemu).
 HALO_H2_AI_ORDERS_DRIVE_OLD=1: none */
-/* (h2-r4) only a driver that should move: not a flier's pilot (a Banshee's -
-round 3 steered one over the ground mesh; fliers keep their own logic), and
-only once its squad was given an order by a script (ai_set_orders - 06b's
-cov_drive_cov_def) or it is in the fight (combat status active or more): a
-driver placed in its vehicle and left there - a parked one - stays put until
-then. The search runs at most every half second an actor and never while a
-command script moves it. Each driver it moves is said once ("driver census").
-HALO_H2_AI_ORDERS_DRIVE_R3=1: round 3's rule (any pathless driver, fliers
-too); HALO_H2_AI_ORDERS_DRIVE_OLD=1: none */
+/* (h2-r4) not a flier's pilot (a Banshee's - round 3 steered one over the
+ground mesh; fliers keep their own logic). A driver already within 4 units
+of a place its order allows stays put (parked). Retail (xemu, Normal, the
+player idle at the level's start): 03b's two e14 Ghosts drive from the
+bridge (-298.6 319.3, -278.8 321.7) toward him at 6-8 wu/s from the start
+and stop near -356 320 - its order's places, as here, with their combat
+status idle; 08b's Spectre and Wraith with Elites in their seats stay where
+they are placed, as here. HALO_H2_AI_ORDERS_DRIVE_ENGAGED=1: only a driver
+whose squad's order came from a script or that is in the fight (combat
+status active or more) - tried this round: it held 03b's second Ghost back
+until it saw the player, which retail does not. The search runs at most
+every half second an actor and never while a command script moves it; each
+driver it moves is said once ("driver census"). HALO_H2_AI_ORDERS_DRIVE_R3=1:
+round 3's rule (fliers too); HALO_H2_AI_ORDERS_DRIVE_OLD=1: none */
 H2_ALIGN static boolean driver_order_goal(long actor_index, struct actor_datum *actor, real_point3d const *origin, real_point3d *goal)
 {
 	struct encounter_definition *encounter;
@@ -11331,7 +11336,7 @@ H2_ALIGN static boolean driver_order_goal(long actor_index, struct actor_datum *
 		if (!unit || actor->input.vehicle_driver_type == _actor_vehicle_driver_directional_flying ||
 			vehicle_scripted_flier(unit->object.parent_object_index))
 			return FALSE;
-		if (!(rs && rs->order_scripted) && status < 3)
+		if (HALO_ENV_ONCE("HALO_H2_AI_ORDERS_DRIVE_ENGAGED") && !(rs && rs->order_scripted) && status < 3)
 			return FALSE;
 	}
 	/* (the place found within the last half second) */
