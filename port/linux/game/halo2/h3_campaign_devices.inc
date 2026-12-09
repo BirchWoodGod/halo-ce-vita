@@ -579,7 +579,7 @@ static struct h3d_machine const *devices_player_platform(void)
 	long unit = player != NONE ? player_get(player)->unit_index : NONE;
 	struct collision_result collision;
 	real_point3d start;
-	real_vector3d down = { 0.0f, 0.0f, -1.2f };
+	real_vector3d down = { 0.0f, 0.0f, -2.0f };
 	long i, n, under = NONE;
 
 	if (getenv("HALO_H3_RIDE_LOG"))
@@ -587,7 +587,7 @@ static struct h3d_machine const *devices_player_platform(void)
 	if (unit == NONE || !object_try_and_get(unit) || object_get(unit)->object.parent_object_index != NONE)
 		return NULL;
 	start = object_get(unit)->object.position;
-	start.z += 0.3f;
+	start.z += 0.8f;
 	if (collision_test_vector(FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_machines_bit) |
 		FLAG(_collision_test_front_facing_surfaces_bit), &start, &down, unit, &collision) && collision.type == _collision_result_object)
 		under = collision.object_index;
@@ -632,13 +632,15 @@ static void devices_platform_move(struct h3d_machine *m, float before)
 	{
 		struct collision_result collision;
 		real_point3d start = other->object.position;
-		real_vector3d down = { 0.0f, 0.0f, -1.2f };
+		real_vector3d down = { 0.0f, 0.0f, -2.0f };
 		float dx = other->object.position.x - object->object.position.x, dy = other->object.position.y - object->object.position.y;
 
 		if (other->object.parent_object_index != NONE || dx * dx + dy * dy > (object->object.bounding_sphere_radius + 1.0f) *
 			(object->object.bounding_sphere_radius + 1.0f))
 			continue;
-		start.z += 0.3f;
+		/* (h3-camp3: from 0.8 over his origin, 2 down - the citadel lift's floor rose into him faster than he stood on it: its
+		top 0.4 over his origin, the ray from 0.3 missed it, he was never its rider and the switch let it go, ride3-100) */
+		start.z += 0.8f;
 		/* (h3-play round 2: a rider of this move stays one while it stays at its height over the platform - 020's evac lift
 		lost the player half way down, its path's speed rising past the ray's reach; HALO_H3_PLATFORM_STICKY=0: not) */
 		{
@@ -657,7 +659,8 @@ static void devices_platform_move(struct h3d_machine *m, float before)
 			FLAG(_collision_test_front_facing_surfaces_bit), &start, &down, iterator.index, &collision) &&
 			collision.type == _collision_result_object && collision.object_index == m->object)
 		{
-			rider_dz[rider_count] = other->object.position.z - from.z;
+			/* (h3-camp3: on its floor, not sunk in it) */
+			rider_dz[rider_count] = (other->object.position.z > collision.point.z + 0.02f ? other->object.position.z : collision.point.z + 0.02f) - from.z;
 			if (m->sticky_count < (long)NUMBEROF(m->sticky) && !(getenv("HALO_H3_PLATFORM_STICKY") && !atoi(getenv("HALO_H3_PLATFORM_STICKY"))))
 			{
 				m->sticky_dz[m->sticky_count] = rider_dz[rider_count];
