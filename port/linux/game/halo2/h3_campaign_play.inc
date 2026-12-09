@@ -93,6 +93,7 @@ static struct
 	long loop_checkpoint, loop_count;
 	real_point3d last_alive;
 	boolean alive_seen;
+	long edge_refusals, edge_logged;    /* (h3-camp4: steps not taken toward a kill volume) */
 	/* (HALO_H3_PLAY_ROUTE="x y z; x y z; ..": a test - placed at the first point, walked through the others in turn) */
 	real_point3d route[16];
 	short route_count, route_index;
@@ -1517,6 +1518,38 @@ static void play_update(long unit)
 				else
 					play_give_up("nav limit");
 			}
+		}
+	}
+	/* (h3-camp4, Fable R6: 050's dock - from round 3's ally rules on (e12f8f0f2: with HALO_H3_ALLY_JOIN=0 and
+	HALO_H3_ALLY_AWAKE_RANGE=0 the same binary walks it), the Arbiter no longer at his side, the walker stepped off the dock
+	edge into kill_volume_workertown on the way to tv_wt_05, 38 times in a row in the mortal run. A player does not walk
+	into a kill volume: a step whose ground 1.2 units ahead - or, with none within 40, the point 8 units under it - is in an
+	enabled kill volume is not taken (the stick let go; the headway rule's side-steps and the nav limit go on).
+	HALO_H3_PLAY_EDGE_GUARD=0: not) */
+	if ((lx != 0.0f || ly != 0.0f) && !seated && !(getenv("HALO_H3_PLAY_EDGE_GUARD") && !atoi(getenv("HALO_H3_PLAY_EDGE_GUARD"))))
+	{
+		float yaw = (float)player_control_get(0)->desired_angles.yaw + atan2f(-lx, ly);
+		real_point3d ahead = here, land;
+		struct collision_result hit;
+
+		ahead.x += 1.2f * cosf(yaw);
+		ahead.y += 1.2f * sinf(yaw);
+		ahead.z += 1.0f;
+		if (floor_probe(&ahead, 40.0f, TRUE, FALSE, &hit))
+			land = hit.point;
+		else
+			land = ahead, land.z -= 9.0f;
+		land.z += 0.3f;
+		if (h3_campaign_point_killed(&land))
+		{
+			h3p.edge_refusals++;
+			if (h3s.clock - h3p.edge_logged >= 300 || h3s.clock < h3p.edge_logged)
+			{
+				h3p.edge_logged = h3s.clock;
+				run_event("edge", "the step toward %.1f %.1f %.1f is not taken: the ground ahead (%.1f %.1f %.1f) is in a kill volume (%ld so far)",
+					ahead.x, ahead.y, ahead.z - 1.0f, land.x, land.y, land.z - 0.3f, h3p.edge_refusals);
+			}
+			lx = ly = 0.0f;
 		}
 	}
 	if (lx != 0.0f || ly != 0.0f || buttons)

@@ -1034,6 +1034,7 @@ static float devices_power(long name);
 static void devices_checkpoint(boolean restore);
 struct collision_result;
 static boolean floor_probe(real_point3d const *point, float depth, boolean objects, boolean seams, struct collision_result *hit);
+boolean h3_campaign_point_killed(real_point3d const *point);
 static boolean devices_automatic_position(long name, float *value);
 
 /* ---------- private code: objectives' places (migration)
