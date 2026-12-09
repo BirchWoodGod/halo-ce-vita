@@ -3345,7 +3345,34 @@ pad:
 			}
 			else if (hp.goal_kind == GOAL_NONE || hp.goal_kind == GOAL_ENEMY)
 			{
-				lx = ((now / 45) % 2) ? 0.8f : -0.8f;
+				/* (h2-r4: a side-step only onto a floor - on 07b's ramp and 04b's ledges round 3's stepped him off them -,
+				the other way if that side has none, none if neither; and none within 4 units of the enemy - 08a's Brutes
+				charged and meleed him while he strafed in their reach: there he only steps back.
+				HALO_H2_PLAY_SIDESTEP_R3=1: round 3's side-steps) */
+				if (HALO_ENV_ONCE("HALO_H2_PLAY_SIDESTEP_R3"))
+					lx = ((now / 45) % 2) ? 0.8f : -0.8f;
+				else if (d >= 4.0f)
+				{
+					int tries;
+					real side = ((now / 45) % 2) ? 1.0f : -1.0f;
+
+					for (tries = 0; tries < 2; tries++, side = -side)
+					{
+						struct collision_result below;
+						real_point3d from = here;
+						real_vector3d down = { 0.0f, 0.0f, -1.6f };
+
+						/* (right of his facing is +lx: forward (cos, sin), right (sin, -cos)) */
+						from.x += side * 1.2f * sinf(yaw), from.y -= side * 1.2f * cosf(yaw), from.z += 0.6f;
+						if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit) |
+							FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit) |
+							FLAG(_collision_test_front_facing_surfaces_bit), &from, &down, unit, &below) && below.point.z > here.z - 0.7f)
+						{
+							lx = 0.8f * side;
+							break;
+						}
+					}
+				}
 				if (d < 4.0f)
 					ly = -0.6f;
 			}
