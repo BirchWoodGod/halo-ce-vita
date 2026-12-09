@@ -73,6 +73,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "shadowrun_network.h"
 #include "mcc_grenades.h"
 #include "items/weapons.h"
+#include "text/unicode.h"
 
 #include <stddef.h>
 
@@ -150,6 +151,8 @@ enum
 	/* its t2ed's Glider: the fall's scale (0x284, 0.2) and its scenery
 	(0x288 "glider"); the srud level's scale (0x150) */
 	SHADOWRUN_GLIDER_SCALE = 0x284,
+	/* its t1ed's Enhanced Vision range (0x180, real) */
+	SHADOWRUN_VISION_RANGE = 0x180,
 	SHADOWRUN_GLIDER_SCENERY = 0x288,
 	SHADOWRUN_LEVEL_GLIDER_SCALE = 0x150,
 	SHADOWRUN_MAGIC_LEVEL_ESSENCE = 0x100,       /* long */
@@ -2123,6 +2126,10 @@ static struct
 {
 	long viewer_player_index;
 	long target_units[MAXIMUM_SHADOWRUN_VISION_TARGETS];
+	/* Summon Elemental's (its unit_update 0x169A14: nav point type 5, nav
+	index 6, 0.4 over each of the caster's five while Summon is its
+	selected slot; their names drawn by 0xC99E7) */
+	long summon_units[MAXIMUM_SHADOWRUN_SUMMONS];
 } shadowrun_vision[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS];
 
 static void shadowrun_vision_update(
@@ -2158,6 +2165,18 @@ static void shadowrun_vision_update(
 				{
 					continue;
 				}
+				/* (drawn only within the t1ed's 0x180, 14.82 on its maps:
+				its custom_render_nav_point 0xC9253, from the viewer's eye) */
+				{
+					byte const *tech1 = shadowrun_tech_tag(unit_get(viewer->unit_index), 1);
+					real range = tech1 ? *(real const *)(tech1 + SHADOWRUN_VISION_RANGE) : 0.0f;
+					real_point3d eye;
+					real_point3d const *at = &object_get(other->unit_index)->object.position;
+
+					unit_get_camera_position(viewer->unit_index, &eye);
+					if (distance_squared3d(&eye, at) > range * range)
+						continue;
+				}
 				wanted[slot] = other->unit_index;
 				hud_activate_nav_point_with_object(other->team_index != viewer->team_index ? 1 : 0, viewer_index,
 					other->unit_index, 0.4f);
@@ -2174,8 +2193,85 @@ static void shadowrun_vision_update(
 			}
 			shadowrun_vision[local_player_index].target_units[target] = wanted[target];
 		}
+		/* the caster's elementals while Summon Elemental is selected */
+		{
+			struct shadowrun_unit_abilities *abilities = sees || (viewer && viewer->unit_index != NONE) ?
+				shadowrun_player_abilities(viewer_index) : NULL;
+			boolean summoning = abilities && abilities->selected_slot == SHADOWRUN_MAGIC_SUMMON_ELEMENTAL &&
+				!TEST_FLAG(object_get(viewer->unit_index)->object.damage_flags, _object_dead_bit);
+			long summon;
+
+			for (summon = 0; summon < MAXIMUM_SHADOWRUN_SUMMONS; summon++)
+			{
+				long old = shadowrun_vision[local_player_index].summon_units[summon];
+				long actor_index = summoning ? abilities->summon_actor_indices[summon] : NONE;
+				long now = actor_index != NONE && actor_try_and_get(actor_index) ?
+					actor_get(actor_index)->meta.unit_index : NONE;
+
+				if (now != NONE && (!object_try_and_get(now) ||
+					TEST_FLAG(object_get(now)->object.damage_flags, _object_dead_bit)))
+				{
+					now = NONE;
+				}
+				if (old != NONE && old != now && shadowrun_vision[local_player_index].viewer_player_index != NONE &&
+					player_try_and_get(shadowrun_vision[local_player_index].viewer_player_index))
+				{
+					hud_deactivate_nav_point_with_object(shadowrun_vision[local_player_index].viewer_player_index, old);
+				}
+				if (now != NONE)
+					hud_activate_nav_point_with_object(6, viewer_index, now, 0.4f);
+				shadowrun_vision[local_player_index].summon_units[summon] = now;
+			}
+		}
 		shadowrun_vision[local_player_index].viewer_player_index = viewer_index;
 	}
+}
+
+boolean shadowrun_abilities_summon_label(
+	short local_player_index,
+	long summon,
+	real_point3d *position,
+	wchar_t *name,
+	long name_size)
+{
+	long unit_index;
+	long creature;
+
+	if (!shadowrun_mode_active() || local_player_index < 0 || local_player_index >= MAXIMUM_NUMBER_OF_LOCAL_PLAYERS ||
+		summon < 0 || summon >= MAXIMUM_SHADOWRUN_SUMMONS)
+	{
+		return FALSE;
+	}
+	unit_index = shadowrun_vision[local_player_index].summon_units[summon];
+	if (unit_index == NONE || !object_try_and_get(unit_index))
+		return FALSE;
+	for (creature = 0; creature < MAXIMUM_SHADOWRUN_CREATURES; creature++)
+	{
+		struct unit_datum *caster_unit;
+		struct player_datum *caster;
+		byte const *magic;
+		long names_index;
+		wchar_t const *text;
+
+		if (shadowrun_creatures[creature].object_index != unit_index || shadowrun_creatures[creature].name_index == NONE)
+			continue;
+		caster = player_try_and_get(shadowrun_creatures[creature].caster_player_index);
+		caster_unit = caster && caster->unit_index != NONE ? unit_get(caster->unit_index) : NULL;
+		magic = caster_unit ? shadowrun_magic_tag(caster_unit, 2) : NULL;
+		names_index = magic ? shadowrun_magic_reference(magic, SUMMON_NAMES) : NONE;
+		text = names_index != NONE ?
+			unicode_string_list_get_string(names_index, shadowrun_creatures[creature].name_index) : NULL;
+		if (!text)
+			return FALSE;
+		ustrncpy(name, text, name_size - 1);
+		name[name_size - 1] = 0;
+		/* (where its nav point's arrow is: the bounding sphere's center,
+		0.4 up, as hud_nav_points.c places an object's) */
+		*position = object_get(unit_index)->object.bounding_sphere_center;
+		position->z += 0.4f;
+		return TRUE;
+	}
+	return FALSE;
 }
 
 void shadowrun_abilities_update(
@@ -2422,6 +2518,8 @@ void shadowrun_abilities_reset(
 		shadowrun_vision[creature].viewer_player_index = NONE;
 		for (target = 0; target < MAXIMUM_SHADOWRUN_VISION_TARGETS; target++)
 			shadowrun_vision[creature].target_units[target] = NONE;
+		for (target = 0; target < MAXIMUM_SHADOWRUN_SUMMONS; target++)
+			shadowrun_vision[creature].summon_units[target] = NONE;
 	}
 	csmemset(shadowrun_units, 0, sizeof(shadowrun_units));
 }

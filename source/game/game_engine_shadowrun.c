@@ -450,6 +450,10 @@ static void shadowrun_round_ended(
 	data_iterator_new(&iterator, player_data);
 	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
 	{
+		/* (a player who quit is not paid: its own 0x95580 pays every player
+		of its table, quit or not; ours leaves them out) */
+		if (player->quit_out_of_game)
+			continue;
 		shadowrun_add_money(iterator.datum_index, player->team_index == winning_team ?
 			shadowrun_globals.settings.money_round_won : shadowrun_globals.settings.money_round_lost);
 	}

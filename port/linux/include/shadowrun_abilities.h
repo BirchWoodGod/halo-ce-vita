@@ -79,6 +79,12 @@ boolean shadowrun_abilities_biped_jump(long biped_index, real_plane3d const *gro
 /* once a tick, after the units (Enhanced Vision's nav points) */
 void shadowrun_abilities_update(void);
 
+/* (a local player's HUD) its elemental's name and where it stands, while
+Summon Elemental is its selected slot (its 0xC99E7: summon from 0 to 4);
+FALSE when that one has none */
+boolean shadowrun_abilities_summon_label(short local_player_index, long summon, real_point3d *position,
+	wchar_t *name, long name_size);
+
 /* every unit's abilities forgotten (a new map) */
 void shadowrun_abilities_reset(void);
 

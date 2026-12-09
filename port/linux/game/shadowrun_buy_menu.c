@@ -68,6 +68,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/object_definitions.h"
 #include "rasterizer/rasterizer.h"
 #include "render/render.h"
+#include "render/render_camera_projection.h"
 #include "sound/game_sound.h"
 #include "tag_files/tag_groups.h"
 #include "text/draw_string.h"
@@ -85,6 +86,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <limits.h>
 #include <wchar.h>
 
 /* ---------- constants */
@@ -870,13 +872,49 @@ static void shadowrun_buy_menu_rack(
 
 /* (the host: shadowrun_network.c) another machine's player's purchase,
 gift and rack, checked as their own menus check them */
+/* (the host) a remote player's purchases 30 ticks apart, as its own menu
+keeps them (its 0x3F5748, per local player there: the requests' players
+here, by their absolute index). FALSE, and nothing kept, when too soon */
+static boolean shadowrun_buy_remote_spacing(
+	long player_index)
+{
+	static long last_purchase[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+	static boolean started;
+	long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index);
+	long now = game_time_get();
+
+	if (!started)
+	{
+		long index;
+
+		for (index = 0; index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+			last_purchase[index] = LONG_MIN / 2;
+		started = TRUE;
+	}
+	if (!VALID_INDEX(absolute_index, HALO_PORT_MAXIMUM_NETWORK_PLAYERS))
+		return FALSE;
+	/* (a new game's clock starts again) */
+	if (last_purchase[absolute_index] > now)
+		last_purchase[absolute_index] = LONG_MIN / 2;
+	/* (6 ticks of slack, a request's resend time: two asked 30 apart by
+	the client may reach the host closer together) */
+	if (now < last_purchase[absolute_index] + SHADOWRUN_BUY_TICKS - 6)
+	{
+		shadowrun_mode_log("buy menu: player %08lX asked again within %d ticks: refused", (unsigned long)player_index,
+			SHADOWRUN_BUY_TICKS);
+		return FALSE;
+	}
+	last_purchase[absolute_index] = now;
+	return TRUE;
+}
+
 boolean shadowrun_buy_menu_apply_item(
 	long player_index,
 	long item)
 {
 	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
 
-	if (!player || !game_engine_shadowrun_running())
+	if (!player || !game_engine_shadowrun_running() || !shadowrun_buy_remote_spacing(player_index))
 		return FALSE;
 	return shadowrun_buy_item(player_index, player->unit_index, item, TRUE);
 }
@@ -890,7 +928,7 @@ boolean shadowrun_buy_menu_apply_gift(
 	long money;
 
 	if (!player || !teammate || teammate_player_index == player_index || teammate->team_index != player->team_index ||
-		!game_engine_shadowrun_running())
+		!game_engine_shadowrun_running() || !shadowrun_buy_remote_spacing(player_index))
 	{
 		return FALSE;
 	}
@@ -910,8 +948,11 @@ boolean shadowrun_buy_menu_apply_rack(
 {
 	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
 
-	if (!player || player->unit_index == NONE || !game_engine_shadowrun_running())
+	if (!player || player->unit_index == NONE || !game_engine_shadowrun_running() ||
+		!shadowrun_buy_remote_spacing(player_index))
+	{
 		return FALSE;
+	}
 	return shadowrun_buy_rack(player_index, player->unit_index, TRUE);
 }
 
@@ -1299,6 +1340,36 @@ void shadowrun_buy_menu_rasterize(
 				draw_quad(&box, 0xC01A94FF);
 			}
 			x -= 8;
+		}
+	}
+
+	/* its elementals' names over them while Summon Elemental is selected
+	(its nav points of type 5, 0xC99E7 -> 0xC9090 with the name; placed
+	approximately: centered a line above the point) */
+	{
+		long summon;
+
+		for (summon = 0; summon < 5; summon++)
+		{
+			real_point3d position;
+			real_point3d view_point;
+			real_point2d screen;
+			wchar_t name[48];
+			char ascii[48];
+			long index;
+
+			if (!shadowrun_abilities_summon_label(local_player_index, summon, &position, name, NUMBEROF(name)))
+				continue;
+			matrix4x3_transform_point(&render.frustum.world_to_view, &position, &view_point);
+			if (!render_camera_view_to_screen(&render.camera, &render.frustum, &view_point, &screen))
+				continue;
+			screen.x -= (real)render.camera.viewport_bounds.x0;
+			screen.y -= (real)render.camera.viewport_bounds.y0;
+			for (index = 0; name[index] && index < (long)NUMBEROF(ascii) - 1; index++)
+				ascii[index] = name[index] < 0x80 ? (char)name[index] : '?';
+			ascii[index] = 0;
+			shadowrun_draw_text(font_index, 2, &hud_blue, (short)(screen.y - 2 * line_height),
+				(short)(screen.x - 100), (short)(screen.y - line_height), (short)(screen.x + 100), ascii);
 		}
 	}
 
