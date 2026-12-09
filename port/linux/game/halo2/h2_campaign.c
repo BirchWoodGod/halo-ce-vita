@@ -102,7 +102,7 @@ void h2_instance_location_fallback(
 
 	if (old < 0)
 		old = getenv("HALO_H2_INSTANCE_LOCATION_OLD") && atoi(getenv("HALO_H2_INSTANCE_LOCATION_OLD")) ? 1 : 0;
-	/* (a campaign level's only: on Lockout it changed a replay from tick 188 - unchecked there, so left as it was) */
+	/* (a campaign level's only: multiplayer maps not checked with it, left as they were) */
 	if (old || !h2_rules_level() || global_scenario_index == NONE || global_scenario_get()->type != _scenario_type_solo ||
 		strncmp(tag_get_name(object->definition_index), "h2\\instances\\", 13))
 		return;
