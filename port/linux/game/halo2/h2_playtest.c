@@ -1291,6 +1291,40 @@ static void choose(long unit, real_point3d const *here)
 			}
 		}
 	}
+	/* (an object a script waits to lose its shield or its health - 06a's piston, (<= (object_get_shield piston) 0) -: shot) */
+	{
+		int w;
+
+		for (w = 0; w < wait_text_count; w++)
+		{
+			static char const *const patterns[] = { "(<= (object_get_shield ", "(<= (object_get_health " };
+			int k;
+
+			if (script_is_housekeeping(wait_texts[w].script))
+				continue;
+			for (k = 0; k < 2; k++)
+			{
+				char const *at = strstr(wait_texts[w].text, patterns[k]);
+				long constant, object;
+
+				if (!at || sscanf(at + strlen(patterns[k]), "%ld", &constant) != 1)
+					continue;
+				object = object_index_from_name_index((short)(constant & 0xFFFF));
+				if (object == NONE || !object_try_and_get(object) || given_up(GOAL_TARGET, object) ||
+					(k == 0 ? object_get(object)->object.shield_vitality : object_get(object)->object.body_vitality) <= 0.0f)
+					continue;
+				{
+					real_point3d at_point;
+
+					object_get_origin(object, &at_point);
+					snprintf(text, sizeof(text), "%s, whose %s %s waits to be spent", tag_get_name(object_get(object)->definition_index),
+						k == 0 ? "shield" : "health", wait_texts[w].script[0] ? wait_texts[w].script : "a script");
+					goal_set(GOAL_TARGET, object, &at_point, text);
+					return;
+				}
+			}
+		}
+	}
 	/* (the enemy squads a script waits to be few, 8 s on: toward the nearest) */
 	if (now_tick() - hp.beat_time > 240)
 	{
@@ -1476,35 +1510,61 @@ static void device_call(char const *function, short name_index, void *data)
 		device_named_by_scripts[name_index] = 1;
 }
 
-/* rays through a device's middle along one of its axes (0 forward, 1 side), at three heights (its middle and 0.4 of its
-radius under and over it): how many meet it (of 3) */
+/* rays along one of a device's axes (0 forward, 1 side) through a grid across its middle - 5 offsets across, at 0.15,
+0.3, 0.45 and 0.6 world units over its base (a Spartan's height) -: how many of the 20 meet it. A doorway's axis is the
+one whose rays a shut door stops and an open one lets through */
 static int device_rays(long device, int axis)
 {
 	struct object_datum *object = object_get(device);
 	real r = MAX(object->object.bounding_sphere_radius, 0.5f);
-	real_vector3d direction;
-	int hits = 0, h;
+	real_vector3d direction, across;
+	int hits = 0, h, o;
 
 	if (axis == 0)
 		direction = object->object.forward;
 	else
 		cross_product3d(&object->object.up, &object->object.forward, &direction);
-	for (h = -1; h <= 1; h++)
+	cross_product3d(&object->object.up, &direction, &across);
+	for (h = 1; h <= 4; h++)
 	{
-		struct collision_result collision;
-		real_point3d from = object->object.bounding_sphere_center;
-		real_vector3d line;
+		for (o = -2; o <= 2; o++)
+		{
+			struct collision_result collision;
+			real_point3d from = object->object.position;
+			real_vector3d line;
+			real lateral = 0.12f * r * (real)o;
 
-		from.z += 0.4f * r * (real)h;
-		from.x -= direction.i * 1.3f * r, from.y -= direction.j * 1.3f * r, from.z -= direction.k * 1.3f * r;
-		line.i = direction.i * 2.6f * r, line.j = direction.j * 2.6f * r, line.k = direction.k * 2.6f * r;
-		if (collision_test_vector(FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_machines_bit) |
-			FLAG(_collision_test_objects_controls_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
-			FLAG(_collision_test_back_facing_surfaces_bit), &from, &line, NONE, &collision) &&
-			collision.type == _collision_result_object && collision.object_index == device)
-			hits++;
+			from.z += 0.15f * (real)h;
+			from.x += across.i * lateral - direction.i * 1.3f * r;
+			from.y += across.j * lateral - direction.j * 1.3f * r;
+			line.i = direction.i * 2.6f * r, line.j = direction.j * 2.6f * r, line.k = direction.k * 2.6f * r;
+			if (collision_test_vector(FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_machines_bit) |
+				FLAG(_collision_test_objects_controls_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+				FLAG(_collision_test_back_facing_surfaces_bit), &from, &line, NONE, &collision) &&
+				collision.type == _collision_result_object && collision.object_index == device)
+				hits++;
+		}
 	}
 	return hits;
+}
+
+/* a device put at a position now: through its position group, or (none: an automatic door's, a Scarab's) its own - as
+h2_scripts.c's scripts move one */
+void h2_object_sleep_wake(long object_index);
+
+static void census_position_set(long device_index, real position)
+{
+	struct device_datum *device = device_get(device_index);
+
+	h2_object_sleep_wake(device_index);
+	if (device->device.position_group_index != NONE)
+		device_set_actual_position(device_index, position);
+	else
+	{
+		device->device.position = position;
+		device->device.position_velocity = 0.0f;
+		device->device.flags |= FLAG(2);
+	}
 }
 
 static struct
@@ -1517,6 +1577,7 @@ static struct
 	boolean could_change;
 	real power;
 	int rays[2][2];
+	real position[2];
 	real_point3d centre[2];
 } hd;
 
@@ -1599,30 +1660,37 @@ static void devices_census_update(void)
 				hd.index++;
 				return;
 			}
-			device_set_actual_position(device, 0.0f);
+			census_position_set(device, 0.0f);
 			hd.phase = 1;
 			hd.phase_time = now_tick();
 			return;
 		}
-		/* (two ticks on: its nodes and collision at the forced position) */
-		if (now_tick() - hd.phase_time < 3 && now_tick() >= hd.phase_time)
+		/* (ten ticks on: its nodes and collision at the forced position - set again each tick, an automatic door's own
+		update would shut it with no one near) */
+		if (now_tick() - hd.phase_time < 10 && now_tick() >= hd.phase_time)
+		{
+			census_position_set(device, hd.phase == 1 ? 0.0f : 1.0f);
 			return;
+		}
 		if (hd.phase == 1)
 		{
+			hd.position[0] = device_get_position(device);
 			hd.rays[0][0] = device_rays(device, 0), hd.rays[0][1] = device_rays(device, 1);
 			hd.centre[0] = object->object.bounding_sphere_center;
-			device_set_actual_position(device, 1.0f);
+			census_position_set(device, 1.0f);
 			hd.phase = 2;
 			hd.phase_time = now_tick();
 			return;
 		}
+		hd.position[1] = device_get_position(device);
 		hd.rays[1][0] = device_rays(device, 0), hd.rays[1][1] = device_rays(device, 1);
 		hd.centre[1] = object->object.bounding_sphere_center;
-		device_set_actual_position(device, hd.start_position);
-		h2_run_log("play", "device: machine %s %s at %.1f %.1f %.1f, radius %.1f%s; starts at %.2f, power %.2f, can change %d; at 0: rays forward %d/3 "
-			"side %d/3; at 1: forward %d/3 side %d/3; middle moved %.2f", name_text, tag_get_name(object->definition_index), object->object.position.x,
+		census_position_set(device, hd.start_position);
+		h2_run_log("play", "device: machine %s %s at %.1f %.1f %.1f, radius %.1f%s; starts at %.2f, power %.2f, can change %d; at 0: rays forward %d/20 "
+			"side %d/20; at 1: forward %d/20 side %d/20; middle moved %.2f; read %.2f and %.2f", name_text, tag_get_name(object->definition_index), object->object.position.x,
 			object->object.position.y, object->object.position.z, object->object.bounding_sphere_radius, named, hd.start_position, hd.power,
-			(int)hd.could_change, hd.rays[0][0], hd.rays[0][1], hd.rays[1][0], hd.rays[1][1], sqrtf(distance_squared3d(&hd.centre[0], &hd.centre[1])));
+			(int)hd.could_change, hd.rays[0][0], hd.rays[0][1], hd.rays[1][0], hd.rays[1][1], sqrtf(distance_squared3d(&hd.centre[0], &hd.centre[1])),
+			hd.position[0], hd.position[1]);
 		hd.index++;
 		hd.phase = 0;
 	}
