@@ -167,6 +167,14 @@ static void h3o_rows_make(boolean forge)
 	h3o.rows[h3o.row_count++] = _h3o_bots_page;
 }
 
+/* whether a row's value is changed with left and right (its arrows drawn): not a category's, not NUMBER OF ROUNDS */
+static boolean h3o_row_changes(short row)
+{
+	short which = row >= 0 && row < h3o.row_count ? h3o.rows[row] : NONE;
+
+	return which != NONE && which != _h3o_general && which != _h3o_bots_page && which != _h3o_rounds;
+}
+
 /* OPTIONS' A on a row: a category's page opened (TRUE), else the row's value one on */
 static boolean h3o_open_page(short row)
 {

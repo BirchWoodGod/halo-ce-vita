@@ -1125,7 +1125,8 @@ void halo2_mode_menu_update(void)
 		{
 			menu_asked = TRUE;
 			started = TRUE;
-			platform_log("halo3: Halo 3's front end (mainmenu.map)");
+			platform_log("halo3: Halo 3's front end (mainmenu.map), this engine's main menu up %lu ms",
+				system_milliseconds() - menu_since);
 			{
 				/* (a Custom Games lobby kept through a network game: the level loaded as the local game it plays
 				under - halo2/h3_net.c) */

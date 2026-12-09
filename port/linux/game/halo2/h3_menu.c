@@ -4647,12 +4647,6 @@ static void text_color(struct h3m_text const *t, float const *animation, float *
 
 /* the local player's name: its active profile's (this engine's profiles), else player 1's last
 one's, else the player's in the level */
-/* (h3_net.c) the name this machine's player plays under: the hosted game is named after it */
-void h3_menu_profile_name(wchar_t *out, long size)
-{
-	local_profile_name(out, size);
-}
-
 static void local_profile_name(wchar_t *out, long size)
 {
 	long player = local_player_get_player_index(0);
@@ -5323,7 +5317,7 @@ static void list_draw(short which, struct h3m_list const *list, short rows, shor
 				shown[3] = (short)(shown[1] + 300);
 				text_draw(value, shown, offset, argb, (list->skin_text_present ? list->skin_text.flags : FLAG(3)) | FLAG(18) | FLAG(6),
 					list->skin_text_present ? list->skin_text.font : 1);
-				if (focused && h3m_phase.top && !h3m_phase.out && value[0] && value[0] != '>')
+				if (focused && h3m_phase.top && !h3m_phase.out && h3o_row_changes(row))
 					arrows_draw(value, shown, offset, list->skin_text_present ? list->skin_text.font : 1, argb[0]);
 			}
 			if (slot > 0 && slot != _h3m_slot_colors && row < H3M_PANE_ROWS && value_text(slot, row, value, NUMBEROF(value)))
@@ -6220,7 +6214,9 @@ static short test_press(void)
 	static long done;
 	static unsigned long shown;
 	static long segment = -1;
-	long due, k;
+	static unsigned long held_shown;
+	static long held_ms;
+	long due, k, step;
 	char const *p;
 
 	if (!script || !script[0] || !h3m.shown_at)
@@ -6239,8 +6235,10 @@ static short test_press(void)
 			k++;
 	}
 	script = p;
-	due = ((long)(system_milliseconds() - h3m.shown_at) - 4000) /
-		(getenv("HALO_TEST_H3_MENU_STEP_MS") && atol(getenv("HALO_TEST_H3_MENU_STEP_MS")) > 100 ? atol(getenv("HALO_TEST_H3_MENU_STEP_MS")) : 1500);
+	step = getenv("HALO_TEST_H3_MENU_STEP_MS") && atol(getenv("HALO_TEST_H3_MENU_STEP_MS")) > 100 ? atol(getenv("HALO_TEST_H3_MENU_STEP_MS")) : 1500;
+	if (h3m.shown_at != held_shown)
+		held_shown = h3m.shown_at, held_ms = 0;
+	due = ((long)(system_milliseconds() - h3m.shown_at) - 4000 - held_ms) / step;
 	if (due < done)
 		return NONE;
 	for (p = script, k = 0; *p && *p != ';' && k < done; p++)
@@ -6250,6 +6248,23 @@ static short test_press(void)
 	}
 	if (!*p || *p == ';')
 		return NONE;
+	/* ("h": held there until another machine's player is in the lobby - on SYSTEM LINK GAMES, until a game is listed -,
+	the presses after it as far apart as before) */
+	if (*p == 'h')
+	{
+		struct h3_net_player players[16];
+		long count = h3_net_players(players, 16), j, others = 0;
+
+		for (j = 0; j < count; j++)
+			others += !players[j].local && !players[j].bot;
+		if (h3m.depth > 0 && h3m.stack[h3m.depth - 1] == _h3m_screen_browser)
+			others = h3o.listed_count;
+		if (!others)
+		{
+			held_ms = (long)(system_milliseconds() - h3m.shown_at) - 4000 - done * step;
+			return NONE;
+		}
+	}
 	done++;
 	platform_log("h3 menu: test press %c", *p);
 	switch (*p)

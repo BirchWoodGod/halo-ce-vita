@@ -60,6 +60,7 @@ int h3_net_score_seconds(void) { return 0; }
 #include "game/game_engine.h"
 #include "game/players.h"
 #include "interface/player_ui.h"
+#include "saved games/player_profile.h"
 #include "interface/ui_widget.h"
 #include "main/main.h"
 #include "cache/cache_files.h"
@@ -82,7 +83,6 @@ void platform_log(char const *format, ...);
 unsigned long system_milliseconds(void);
 boolean halo3_mode_active(void);
 boolean h3_menu_scene(void);
-void h3_menu_profile_name(wchar_t *out, long size);
 boolean main_menu_is_active(void);
 void forge_variant_build(struct game_variant *variant);
 
@@ -254,10 +254,29 @@ static void game_apply(void)
 	if (!h3n.named)
 	{
 		struct network_game *game = network_game_server_get_game(server);
+		struct player_profile profile;
 		wchar_t name[16];
 
+		/* (the name network_game_client_add_player gives this machine's player: its active profile's, or its Delta
+		profile's handle where linked) */
 		memset(name, 0, sizeof(name));
-		h3_menu_profile_name(name, NUMBEROF(name));
+		memset(&profile, 0, sizeof(profile));
+		player_ui_get_active_player_profile(0, &profile);
+		memcpy(name, profile.player_name, sizeof(name) - sizeof(wchar_t));
+#if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_DELTA_PROFILE)
+		{
+			extern boolean profile_names_local_game_name(long local_player, wchar_t *name, long size);
+
+			profile_names_local_game_name(0, name, NUMBEROF(name));
+		}
+#endif
+		/* (no name: the server's for a nameless player, network_game_server_clean_name's "Player") */
+		if (!name[0])
+		{
+			static wchar_t const nameless[] = { 'P', 'l', 'a', 'y', 'e', 'r', 0 };
+
+			memcpy(name, nameless, sizeof(nameless));
+		}
 		if (game && name[0])
 		{
 			memset(game->name, 0, sizeof(game->name));
@@ -372,7 +391,9 @@ long h3_net_games(struct h3_net_listed *games, long maximum)
 		struct h3_net_listed *row = &games[count];
 		char const *name;
 
-		if (!network_game_client_advertised_game_is_valid((struct network_advertised_game *)game))
+		/* (a game whose host has not set it up yet - no game engine, its name the system's: "???" - is not listed:
+		its host sets it up within a second) */
+		if (!network_game_client_advertised_game_is_valid((struct network_advertised_game *)game) || game->engine_type <= 0)
 			continue;
 		memset(row, 0, sizeof(*row));
 		ascii_of(game->game_name, row->leader, sizeof(row->leader), 16);
