@@ -1300,6 +1300,29 @@ static boolean gp_test_command(char const *command)
 		}
 		platform_log("gp %ld %s: %s", (long)game_time_get(), command, vehicle_index != NONE ? "done" : "not in a vehicle");
 	}
+	else if (!strncmp(command, "vehyaw ", 7))
+	{
+		/* ("vehyaw DEGREES", round 4: the vehicle the player sits in turned to
+		that heading, level, at rest where it is - the disc runs' start R,
+		the middle Mongoose turned to -92) */
+		long vehicle_index = unit->object.parent_object_index;
+		float yaw = (float)atof(command + 7) * 0.0174533f;
+
+		if (vehicle_index != NONE)
+		{
+			struct object_datum *vehicle = object_get(vehicle_index);
+			real_point3d at = vehicle->object.position;
+			real_vector3d forward, up;
+
+			forward.i = cosf(yaw), forward.j = sinf(yaw), forward.k = 0.0f;
+			up.i = 0.0f, up.j = 0.0f, up.k = 1.0f;
+			at.z += 0.05f;
+			object_set_position(vehicle_index, &at, &forward, &up);
+			vehicle->object.translational_velocity.i = vehicle->object.translational_velocity.j = vehicle->object.translational_velocity.k = 0.0f;
+			vehicle->object.angular_velocity.i = vehicle->object.angular_velocity.j = vehicle->object.angular_velocity.k = 0.0f;
+			platform_log("gp %ld vehyaw: %.1f", (long)game_time_get(), (double)yaw * 57.29578);
+		}
+	}
 	else if (!strcmp(command, "lookveh"))
 	{
 		/* ("lookveh", round 4 - the review's V9: the player's look turned to

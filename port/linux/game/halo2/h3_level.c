@@ -24348,12 +24348,14 @@ H3_ALIGN static void netgame_write(struct region *tags, struct netgame const *ng
 			(fabsf(ng->vehicles[i].pitch) > 0.001f || fabsf(ng->vehicles[i].roll) > 0.001f))
 		{
 			/* (Halo 3's angles turn about the world's axes - yaw about z, then
-			pitch about y, then roll about x: Valhalla's Banshees, placed yaw 90
-			roll 29.3 and yaw -90 roll -29.0, both stand 29 degrees nose up on
-			the disc (Xenia, work/h3-veh2/xenia-physics.md) -; this engine's
+			pitch about y (its sign turned), then roll about x - the one order of
+			the 96 tried that puts both of Valhalla's Banshees (placed yaw 86.9
+			pitch 1.7 roll 29.3, yaw -91.6 pitch -0.9 roll -29.0) where the disc
+			has them, 29 degrees nose up, no roll (Xenia, guest memory: within
+			0.003 of their forward and up) -; this engine's
 			yaw, pitch and roll are the vehicle's own: the same turn made
 			them) */
-			float y = ng->vehicles[i].yaw, pt = ng->vehicles[i].pitch, rl = ng->vehicles[i].roll;
+			float y = ng->vehicles[i].yaw, pt = -ng->vehicles[i].pitch, rl = ng->vehicles[i].roll;
 			float fw[3] = { cosf(y), sinf(y), 0.0f }, upv[3] = { 0.0f, 0.0f, 1.0f }, t[3];
 			real_matrix4x3 m;
 			real_vector3d f3, u3;

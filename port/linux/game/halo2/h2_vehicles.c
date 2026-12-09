@@ -664,6 +664,13 @@ struct h2v_vehicle
 	0: the stand-in's) */
 	boolean has_h3_collision;
 	long h3_collision;
+	/* (vehicles round 2) a Halo 3 vehicle's own change colours, the disc's
+	object's (has_h3_change_colors 0: the stand-in's): up to 4, each up to 4
+	permutations of weight, lower and upper colour */
+	boolean has_h3_change_colors;
+	long h3_change_color_count;
+	long h3_change_color_permutations[4];
+	float h3_change_colors[4][4][7];
 	float vitality;             /* (Halo 2's model's damage info's maximum vitality) */
 	float body_regeneration[4]; /* (its damage info's) minimum stun damage, stun time, recharge time, recharge fraction */
 	float shield[4];            /* (its damage info's) shield vitality, minimum stun damage, stun time, recharge time (none: 0) */
@@ -5581,6 +5588,44 @@ H2_ALIGN static void h2_vehicles_write(struct build *build, struct region *r, un
 				platform_log("h2 vehicles: %s: its bounding radius %.2f (the stand-in's %.2f)", v->name, wanted, radius);
 			}
 		}
+		/* (vehicles round 2) a Halo 3 vehicle's change colours the disc's
+		object's, not the stand-in's: the Wraith, on the Ghost's, drew the
+		Ghost's bright blue where the disc's - no change colours - is its
+		own dark metal. HALO_H3_CHANGE_COLORS=0: the stand-in's */
+		if (v->has_h3_change_colors && !(getenv("HALO_H3_CHANGE_COLORS") && !atoi(getenv("HALO_H3_CHANGE_COLORS"))))
+		{
+			unsigned long field = root + offsetof(struct unit_definition, object.change_colors);
+
+			memset(region_at(r, field), 0, 12);
+			if (v->h3_change_color_count > 0)
+			{
+				unsigned long ccs = region_block(r, field, v->h3_change_color_count, sizeof(struct object_change_color_definition));
+				long c, q;
+
+				for (c = 0; c < v->h3_change_color_count && !r->b.failed; c++)
+				{
+					unsigned long cc = ccs + sizeof(struct object_change_color_definition) * (unsigned long)c, perms;
+
+					memset(region_at(r, cc), 0, sizeof(struct object_change_color_definition));
+					write16(region_at(r, cc + offsetof(struct object_change_color_definition, darken_by)), (unsigned short)-1);
+					write16(region_at(r, cc + offsetof(struct object_change_color_definition, scaled_by)), (unsigned short)-1);
+					if (v->h3_change_color_permutations[c] <= 0)
+						continue;
+					perms = region_block(r, cc + offsetof(struct object_change_color_definition, permutations), v->h3_change_color_permutations[c],
+						sizeof(struct object_change_color_permutation));
+					for (q = 0; q < v->h3_change_color_permutations[c] && !r->b.failed; q++)
+					{
+						int k;
+
+						for (k = 0; k < 7; k++)
+							writef(region_at(r, perms + sizeof(struct object_change_color_permutation) * (unsigned long)q + 4 * (unsigned long)k),
+								v->h3_change_colors[c][q][k]);
+					}
+				}
+			}
+			if (r->b.failed)
+				break;
+		}
 		/* (vehicles round 2) a Halo 3 vehicle's own collision model, made
 from the disc's (h3_vehicles.c's h3v_collision_write) in its own tag after
 its body's, in place of the stand-in's: the Mongoose's was the Warthog's -
@@ -5666,6 +5711,23 @@ physics did not - its weight tipped it over on the ground) */
 						v->name, m, mp->name, mp->position.x, mp->position.y, mp->position.z, mp->radius, (int)mp->powered_mass_point_index,
 						(int)mp->model_node_index, mp->relative_mass, (unsigned long)mp->flags);
 				}
+				/* (vehicles round 2: a Halo 3 vehicle's points moved in its own copy
+				of the block - the body root is this vehicle's copy, its points the
+				stand-in's shared ones: the Mongoose's and the Halo 3 Warthog's
+				moves added up in the kit Warthog's. HALO_H3_OWN_POINTS=0: as before) */
+				if (h2v_kinds[v->kind].h3 && count > 0 && points && count <= MAXIMUM_MASS_POINTS_PER_PHYSICS &&
+					!(getenv("HALO_H3_OWN_POINTS") && !atoi(getenv("HALO_H3_OWN_POINTS"))))
+				{
+					static unsigned char copy[MAXIMUM_MASS_POINTS_PER_PHYSICS][sizeof(struct mass_point_definition)];
+					unsigned long own;
+
+					memcpy(copy, region_at(r, points - r->link), sizeof(struct mass_point_definition) * (unsigned long)count);
+					own = region_block(r, body + offsetof(struct physics_definition, mass_points), count, sizeof(struct mass_point_definition));
+					if (r->b.failed)
+						break;
+					memcpy(region_at(r, own), copy, sizeof(struct mass_point_definition) * (unsigned long)count);
+					points = r->link + own;
+				}
 				for (m = 0; m < count && points; m++)
 				{
 					unsigned long at = points - r->link + sizeof(struct mass_point_definition) * (unsigned long)m;
@@ -5690,6 +5752,84 @@ physics did not - its weight tipped it over on the ground) */
 					memcpy(template_point, region_at(r, points - r->link), sizeof(template_point));
 					for (m = 0; m < count && m < MAXIMUM_MASS_POINTS_PER_PHYSICS; m++)
 						memcpy(made[m], region_at(r, points - r->link + sizeof(struct mass_point_definition) * (unsigned long)m), sizeof(made[m]));
+					/* (vehicles round 2) a Halo 3 jeep with its own collision model
+					(the Mongoose on the Warthog's body): the stand-in's points
+					fitted to its own wheels - the stand-in's tires (its powered
+					points) onto Halo 3's friction points' span, every point
+					scaled with them, the tires Halo 3's radius and height, the
+					others' radii by the smaller scale. The Warthog's 2.2 long
+					points under a Mongoose reached into the next parked one's
+					(Valhalla's garage: 1.33 apart, nose to tail) and threw both
+					over. HALO_H3_FIT_POINTS=0: the stand-in's as they are */
+					if (h2v_kinds[v->kind].h3 && v->has_h3_collision && v->physics.friction_count >= 4 &&
+						!(getenv("HALO_H3_FIT_POINTS") && !atoi(getenv("HALO_H3_FIT_POINTS"))))
+					{
+						float lo[2] = { 1e9f, 1e9f }, hi[2] = { -1e9f, -1e9f }, wlo[2] = { 1e9f, 1e9f }, whi[2] = { -1e9f, -1e9f };
+						float wheel_z = 0.0f, wheel_r = 0.0f, scale[2], centre[2], wcentre[2], least;
+						long f, tires = 0;
+						int c;
+
+						for (m = 0; m < count && m < MAXIMUM_MASS_POINTS_PER_PHYSICS; m++)
+						{
+							struct mass_point_definition const *mp = (struct mass_point_definition const *)made[m];
+
+							if (mp->powered_mass_point_index < 0)
+								continue;
+							tires++;
+							for (c = 0; c < 2; c++)
+							{
+								float x = (&mp->position.x)[c];
+
+								lo[c] = x < lo[c] ? x : lo[c];
+								hi[c] = x > hi[c] ? x : hi[c];
+							}
+						}
+						for (f = 0; f < v->physics.friction_count; f++)
+						{
+							for (c = 0; c < 2; c++)
+							{
+								float x = v->physics.friction[f].position[c];
+
+								wlo[c] = x < wlo[c] ? x : wlo[c];
+								whi[c] = x > whi[c] ? x : whi[c];
+							}
+							wheel_z += v->physics.friction[f].position[2] / (float)v->physics.friction_count;
+							wheel_r += v->physics.friction[f].radius / (float)v->physics.friction_count;
+						}
+						if (tires >= 2 && hi[0] - lo[0] > 0.1f && hi[1] - lo[1] > 0.1f && whi[0] - wlo[0] > 0.1f && whi[1] - wlo[1] > 0.1f)
+						{
+							for (c = 0; c < 2; c++)
+							{
+								scale[c] = (whi[c] - wlo[c]) / (hi[c] - lo[c]);
+								centre[c] = 0.5f * (hi[c] + lo[c]);
+								wcentre[c] = 0.5f * (whi[c] + wlo[c]);
+							}
+							least = scale[0] < scale[1] ? scale[0] : scale[1];
+							for (m = 0; m < count && m < MAXIMUM_MASS_POINTS_PER_PHYSICS; m++)
+							{
+								struct mass_point_definition *mp = (struct mass_point_definition *)made[m];
+
+								for (c = 0; c < 2; c++)
+									(&mp->position.x)[c] = wcentre[c] + ((&mp->position.x)[c] - centre[c]) * scale[c];
+								if (mp->powered_mass_point_index >= 0)
+								{
+									mp->position.z = wheel_z;
+									if (wheel_r > 0.05f)
+										mp->radius = wheel_r;
+								}
+								else
+									mp->radius *= least;
+							}
+							/* (and its centre of mass as low as Halo 3's - the Mongoose's 0.202,
+							not the stand-in's 0.322 -: on the narrower wheels the higher one
+							rolled it over coasting down a slope) */
+							if (v->physics.center_of_mass[2] < readf(region_at(r, body + offsetof(struct physics_definition, center_of_mass.z))))
+								writef(region_at(r, body + offsetof(struct physics_definition, center_of_mass.z)), v->physics.center_of_mass[2]);
+							platform_log("h2 vehicles: %s: the stand-in's %ld points fitted to its own wheels: x%.3f y%.3f (tires at %.2f..%.2f, %.2f..%.2f; radius %.2f at %.2f), centre of mass z %.3f",
+								v->name, count, scale[0], scale[1], wlo[0], whi[0], wlo[1], whi[1], wheel_r, wheel_z,
+								readf(region_at(r, body + offsetof(struct physics_definition, center_of_mass.z))));
+						}
+					}
 					for (sh = 0; sh < v->shape_count; sh++)
 					{
 						float const *box = v->shapes[sh];

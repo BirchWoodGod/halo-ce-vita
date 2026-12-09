@@ -531,9 +531,11 @@ enum
 
 boolean h3_level_collision_bsp_write(void *region, unsigned long field, struct h3_cache *cache, unsigned long address, long material_count);
 
+static struct h3_cache *h3v_level_cache;    /* (the level's own map, open from the gather through the write: the sandbox's) */
+
 H2_ALIGN static boolean h3v_collision_write(struct region *r, unsigned long instances, unsigned long root, long tag, struct h2v_vehicle const *v)
 {
-	struct h3_cache *cache = h3w_level.cache;
+	struct h3_cache *cache = h3v_level_cache;
 	struct h2w_model const *model = &v->model;
 	struct h3_cache_tag t;
 	long kit = (short)read16(region_at(r, root + offsetof(struct unit_definition, object.collision_model) + 12));
@@ -542,12 +544,18 @@ H2_ALIGN static boolean h3v_collision_write(struct region *r, unsigned long inst
 	long node_count = 0, region_count = 0, material_count = 0, kit_material_count, sphere_count = 0, i, kept = 0, left_out = 0;
 	short coll_node[64];
 
-	if (!cache || !kit_root || v->h3_collision == NONE || !h3_cache_tag_get(cache, v->h3_collision, &t) || !t.address || model->node_count < 1)
-		return FALSE;
-	coll = h2w_tag_copy(r, kit_root, sizeof(struct collision_model), 'coll');
+	/* (the tag is counted: it gets the stand-in's copy at least - an empty
+	tag refuses the whole level) */
+	coll = kit_root ? h2w_tag_copy(r, kit_root, sizeof(struct collision_model), 'coll') : region_alloc(r, sizeof(struct collision_model));
 	if (r->b.failed)
 		return FALSE;
 	write32(region_at(r, instances + XBOX_TAG_INSTANCE_SIZE * tag + 20), r->link + coll);
+	if (!cache || !kit_root || v->h3_collision == NONE || !h3_cache_tag_get(cache, v->h3_collision, &t) || !t.address || model->node_count < 1)
+	{
+		platform_log("h3 vehicles: %s: its own collision model not made (cache %d, stand-in's %d, the disc's %ld): the stand-in's copy",
+			v->name, cache != NULL, kit_root != 0, v->h3_collision);
+		return kit_root != 0;
+	}
 	if (h3_cache_block(cache, t.address + H3V_COLL_NODES, 0xC, &node_count, &h3_nodes))
 	{
 		for (i = 0; i < node_count && i < 64; i++)
@@ -1609,6 +1617,37 @@ H2_ALIGN static struct h2v_vehicle *h3v_vehicle_make(struct build *build, struct
 	h3v_physics_read(cache, v, h3, vt.address);
 	h3v_phmo_read(cache, v, &v->physics, h3_cache_reference(cache, ht.address + H3V_HLMT_PHYSICS));
 	h3v_hull_boxes(v);
+	/* (vehicles round 2) its change colours, the disc's object's (obje 0xD4:
+	0x18 each, their initial permutations 0x20: weight, lower, upper) */
+	{
+		long cc_count = 0, c;
+		unsigned long ccs;
+
+		v->has_h3_change_colors = TRUE;
+		v->h3_change_color_count = 0;
+		if (h3_cache_block(cache, vt.address + 0xD4, 0x18, &cc_count, &ccs))
+		{
+			for (c = 0; c < cc_count && c < 4; c++)
+			{
+				long perm_count = 0, q;
+				unsigned long perms;
+
+				v->h3_change_color_permutations[c] = 0;
+				if (h3_cache_block(cache, ccs + 0x18 * (unsigned long)c, 0x20, &perm_count, &perms))
+				{
+					for (q = 0; q < perm_count && q < 4; q++)
+					{
+						int k;
+
+						for (k = 0; k < 7; k++)
+							v->h3_change_colors[c][q][k] = h3_cache_readf(cache, perms + 0x20 * (unsigned long)q + 4 * (unsigned long)k);
+						v->h3_change_color_permutations[c]++;
+					}
+				}
+				v->h3_change_color_count++;
+			}
+		}
+	}
 	/* (vehicles round 2) its own collision model, the disc's: the Mongoose
 	(on the Warthog's), HALO_H3_OWN_COLLISION=all every Halo 3 vehicle, =0 none */
 	{
@@ -1689,6 +1728,7 @@ H2_ALIGN static void h3_vehicles_gather(struct build *build)
 	long k;
 
 	h3v_made_count = 0;
+	h3v_level_cache = h3w_level.on ? h3w_level.cache : NULL;
 	if (!h3_vehicles_on() || (!h3w_level.on && (!h2_cache_is_mcc(build->cache) || h2_level_is_main_menu(build->cache))))
 		return;
 	why[0] = 0;
