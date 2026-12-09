@@ -43,6 +43,7 @@ HALO_H2_PHANTOM_LOG=1 logs the phantoms found and each object entering one;
 #include "objects/objects.h"
 #include "objects/object_definitions.h"
 #include "units/units.h"
+#include "devices/devices.h"
 #include "units/bipeds.h"
 #include "units/biped_definitions.h"
 #include "game/game.h"
@@ -767,6 +768,25 @@ static boolean h2_phantoms_shape_contains(struct phantom_kind const *kind, struc
 	return TRUE;
 }
 
+/* (h2-play) an owner whose phantoms act now: present, and a device only while it has power. Observed: 01a's zapper cage
+(player_cage_strict, a machine with no collision model whose physics model's phantom holds a player at its marker) is
+powered by the scripts for the shield test and unpowered after it, before the player is sent to the elevator - the power
+is the cage's only switch -, and it is unpowered from the level's start, when the player walks into the charger; with
+its phantom always on, a player who stepped into the charger was held there for good and the mission waited on him at
+the elevator (h2-play runs a3-01a, rt7..rt12-01a). HALO_H2_PHANTOM_POWER_OLD=1: every owner's phantoms on, as before */
+static boolean h2_phantoms_owner_acts(struct object_datum const *owner, long owner_index)
+{
+	static int old = -1;
+
+	if (!owner)
+		return FALSE;
+	if (old < 0)
+		old = getenv("HALO_H2_PHANTOM_POWER_OLD") && atoi(getenv("HALO_H2_PHANTOM_POWER_OLD"));
+	if (old || !(FLAG(owner->object.type) & _object_mask_device))
+		return TRUE;
+	return device_get_power(owner_index) > 0.0f;
+}
+
 static boolean h2_phantoms_was_riding(long object_index)
 {
 	short k;
@@ -981,7 +1001,7 @@ void h2_phantoms_tick(
 		{
 			struct object_datum const *owner_object = object_try_and_get(h2_phantoms.objects[o]);
 
-			owner_present[o] = owner_object != NULL;
+			owner_present[o] = h2_phantoms_owner_acts(owner_object, h2_phantoms.objects[o]);
 			if (owner_object)
 				h2_phantoms_object_frame(owner_object, &owner_frames[o]);
 		}
@@ -1199,7 +1219,7 @@ void h2_phantoms_tick(
 			{
 				struct object_datum const *owner_object = object_try_and_get(h2_phantoms.objects[o]);
 
-				if (!owner_object)
+				if (!h2_phantoms_owner_acts(owner_object, h2_phantoms.objects[o]))
 					continue;
 				h2_phantoms_object_frame(owner_object, &frame);
 				kind = &h2_phantoms.kinds[h2_phantoms.object_kinds[o]];
