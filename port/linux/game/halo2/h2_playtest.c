@@ -163,7 +163,9 @@ static struct
 	boolean died_since_revert;
 	int encounter_in_play;
 	int goal_encounter;
-	long goal_wait_age;       /* (a volume goal's wait's age when chosen: a nav assist only for a wait begun in the last 3 minutes) */
+	long goal_wait_age;       /* (a volume goal's wait's age when chosen: a nav assist only for a wait begun in the last 3 minutes, of a
+	numbered encounter thread no later than the one in play - never the mission thread's: a8-07b was assisted into
+	tv_e12_end, 07b's end volume, 6 minutes in, and "won") */
 	/* (where he died: a walker that stands where he died again dies again - 01b's scripted grenades at the door) */
 	real_point3d death_places[8];
 	int death_place_count;
@@ -2291,7 +2293,7 @@ void h2_play_update(void)
 						volume ? volume->up.i : 0.0f, volume ? volume->up.j : 0.0f, volume ? volume->up.k : 0.0f);
 				}
 				if (hp.goal_kind == GOAL_VOLUME && getenv("HALO_H2_PLAY_NAV_ASSIST") && atoi(getenv("HALO_H2_PLAY_NAV_ASSIST")) &&
-					hp.goal_wait_age < 180 * 30 && (hp.goal_encounter < 0 || hp.goal_encounter <= hp.encounter_in_play))
+					hp.goal_wait_age < 180 * 30 && hp.goal_encounter >= 0 && hp.goal_encounter <= hp.encounter_in_play)
 				{
 					real_point3d middle;
 
