@@ -817,7 +817,7 @@ static struct
 	long ground_tick[H3A_ALLIES_MAXIMUM];
 	long actor_index[H3A_ALLIES_MAXIMUM];   /* (h3-camp3: whose the slot is) */
 	boolean joined[H3A_ALLIES_MAXIMUM];     /* (h3-camp3: it came within H3A_JOIN of the player) */
-	long follows, arrivals, teleports, boardings;
+	long follows, arrivals, teleports, boardings, stuck_stops;
 	long waiting, commanded;                /* (h3-camp3: follow ticks refused - not joined, under a command script) */
 	unsigned char forced[1024];             /* (h3-camp3: encounters this file forced active) */
 	unsigned char forced_actor[H3A_ALLIES_MAXIMUM];
@@ -941,6 +941,19 @@ H2_ALIGN void h3_ai_actor_orders(long actor_index)
 	{
 		h3a_allies.ground_z[absolute] = origin.z;
 		h3a_allies.ground_tick[absolute] = game_time_get() + 1;
+	}
+	/* (h3-camp3: one stuck while following - no nearer for 8 s - within 25 units of the player stops following where it is
+	instead of being put beside him: on 020 the stuck rule put allies 6-16 units behind him beside him 169 times in 900 s
+	(a-020, bin/c2). HALO_H3_ALLY_STUCK_TELEPORT=1: as before) */
+	if (h3a_allies.following[absolute] && game_time_get() - h3a_allies.best_time[absolute] > 240 && distance <= 25.0f &&
+		!(actor->input.in_midair && origin.z < h3a_allies.ground_z[absolute] - 3.0f) &&
+		!(getenv("HALO_H3_ALLY_STUCK_TELEPORT") && atoi(getenv("HALO_H3_ALLY_STUCK_TELEPORT"))))
+	{
+		h3a_allies.following[absolute] = FALSE;
+		h3a_allies.since[absolute] = game_time_get();
+		h3a_allies.stuck_stops++;
+		actor_move_halt(actor_index);
+		return;
 	}
 	if (!(getenv("HALO_H3_ALLY_TELEPORT") && !atoi(getenv("HALO_H3_ALLY_TELEPORT"))) &&
 		(distance > H3A_FOLLOW_LOST || (h3a_allies.following[absolute] && game_time_get() - h3a_allies.best_time[absolute] > 240) ||
@@ -1503,9 +1516,10 @@ H2_ALIGN static void h3_ai_update_body(void)
 	/* (h3-camp3, Fable AC3: the counts once a minute in every campaign run - teleports per mission are the number to bring to 0) */
 	if (h3a_allies_on() && game_time_get() > 0 && (game_time_get() % 1800) == 0)
 		platform_log("h3 allies: %ld follows, %ld arrivals, %ld put beside the player, %ld boardings; %ld encounters kept awake now "
-			"(%ld woken, %ld let sleep); follow ticks refused: %ld not joined, %ld under a command script; ledge drops %ld (%ld refused)",
+			"(%ld woken, %ld let sleep); follow ticks refused: %ld not joined, %ld under a command script; ledge drops %ld (%ld refused); "
+			"stopped following when stuck near him %ld",
 			h3a_allies.follows, h3a_allies.arrivals, h3a_allies.teleports, h3a_allies.boardings, h3a_allies.awake_now, h3a_allies.woken,
-			h3a_allies.let_sleep, h3a_allies.waiting, h3a_allies.commanded, h3l.drops, h3l.refused);
+			h3a_allies.let_sleep, h3a_allies.waiting, h3a_allies.commanded, h3l.drops, h3l.refused, h3a_allies.stuck_stops);
 
 	if (h3r.asked < 0)
 	{
