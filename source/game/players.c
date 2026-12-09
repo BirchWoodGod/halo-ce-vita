@@ -292,6 +292,7 @@ symbols in this file:
 #if HALO_MPBOTS
 #include "mpbots.h" /* port: port/linux/game/mpbots.c */
 #endif
+#include "shadowrun_network.h" /* port: port/linux/game/shadowrun_abilities.c */
 
 /* network_game_globals.c's */
 boolean network_game_distributed_client(void);
@@ -4862,6 +4863,10 @@ void players_update_before_game(
 
 					control_data.control_flags =
 						(word)(action->control_flags & ~FLAG(UNIT_CONTROL_PORT_ACTION_ONLY_BIT));
+					/* port: the Shadowrun prototype's grenade button casts with a
+					magic selected (its 0x9B810), for every machine's players
+					(shadowrun_abilities.c; Shadowrun mode only) */
+					shadowrun_abilities_player_control(iterator.datum_index, &control_data.control_flags);
 					player_aiming_vector_from_facing(
 						iterator.datum_index,
 						&control_data.aiming_vector,

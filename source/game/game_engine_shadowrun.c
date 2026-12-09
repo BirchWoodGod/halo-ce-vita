@@ -52,6 +52,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "shadowrun_mode.h"
 #include "shadowrun_buy_menu.h"
 #include "shadowrun_abilities.h"
+#include "shadowrun_network.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -216,6 +217,8 @@ static struct
 	long capture_point;         /* 0x2A2440 */
 	long capture_ticks;         /* 0x2A2438: counted down there to the round */
 	long next_failure_sound_time; /* 0x2A2390 */
+	/* (a network client: its menus closed for the round, as its host's) */
+	boolean client_menus_closed;
 } shadowrun_globals;
 
 /* the rules its own maps play by, where a map has no block */
@@ -304,7 +307,8 @@ static void shadowrun_add_money(
 {
 	struct shadowrun_player *player = shadowrun_player_get(player_index);
 
-	if (player)
+	/* (a network client has its money from its host) */
+	if (player && !network_game_distributed_client())
 		player->money = MAX(player->money + amount, 0);
 }
 
@@ -453,6 +457,17 @@ static void shadowrun_round_ended(
 	shadowrun_globals.phase_start_time = game_time_get();
 	shadowrun_mode_log("round %ld ended: %s wins it, red %ld blue %ld", shadowrun_globals.round + 1,
 		winning_team == 0 ? "red" : "blue", shadowrun_globals.team_rounds[0], shadowrun_globals.team_rounds[1]);
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		struct shadowrun_player *round_player = shadowrun_player_get(iterator.datum_index);
+
+		if (round_player)
+		{
+			shadowrun_mode_log("round %ld ended: player %08lX (%s) has %ld", shadowrun_globals.round + 1,
+				(unsigned long)iterator.datum_index, player->team_index == 0 ? "red" : "blue", round_player->money);
+		}
+	}
 }
 
 /* the next round (its own engine's 0x97a10): everyone's deaths forgotten,
@@ -575,6 +590,7 @@ static boolean shadowrun_engine_initialize_for_new_map(
 		error(_error_silent, "shadowrun started up without teams");
 	csmemset(&shadowrun_globals, 0, sizeof(shadowrun_globals));
 	shadowrun_read_settings();
+	shadowrun_network_reset();
 	/* the artifacts at red's CTF flags, to be brought to blue's (its 0x95A67
 	and 0x95770) */
 	{
@@ -668,13 +684,16 @@ static void shadowrun_test_artifact_run(
 	void)
 {
 	static boolean logged = FALSE;
+	static boolean logged_players = FALSE;
 	struct data_iterator iterator;
 	struct player_datum *player;
 	struct unit_datum *unit;
 	real_point3d const *target = NULL;
 
 	if (!getenv("HALO_SHADOWRUN_TEST_ARTIFACT") || shadowrun_globals.buy_phase || shadowrun_globals.between_rounds ||
-		shadowrun_globals.artifacts[0] == NONE || !shadowrun_globals.capture_points[0])
+		shadowrun_globals.artifacts[0] == NONE || !shadowrun_globals.capture_points[0] ||
+		(getenv("HALO_SHADOWRUN_TEST_ARTIFACT_AFTER") && game_time_get() < shadowrun_globals.round_start_time +
+			atol(getenv("HALO_SHADOWRUN_TEST_ARTIFACT_AFTER")) * TICKS_PER_SECOND))
 	{
 		return;
 	}
@@ -684,8 +703,20 @@ static void shadowrun_test_artifact_run(
 			"(HALO_SHADOWRUN_TEST_ARTIFACT)");
 		logged = TRUE;
 	}
+	/* (HALO_SHADOWRUN_TEST_ARTIFACT_PLAYER=remote: the first player of
+	another machine on red instead, a network client's) */
 	data_iterator_new(&iterator, player_data);
-	player = (struct player_datum *)data_iterator_next(&iterator);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (!logged_players && getenv("HALO_SHADOWRUN_TEST_ARTIFACT_PLAYER"))
+		{
+			shadowrun_mode_log("test: player %08lX team %d local %d unit %08lX", (unsigned long)iterator.datum_index,
+				(int)player->team_index, (int)player->local_player_index, (unsigned long)player->unit_index);
+		}
+		if (!getenv("HALO_SHADOWRUN_TEST_ARTIFACT_PLAYER") || (player->local_player_index == NONE && player->team_index == 0))
+			break;
+	}
+	logged_players = TRUE;
 	if (!player || player->unit_index == NONE)
 		return;
 	unit = unit_get(player->unit_index);
@@ -708,6 +739,13 @@ static void shadowrun_test_artifact_run(
 
 		position.z += 0.1f;
 		object_set_position(player->unit_index, &position, NULL, NULL);
+		if (game_time_get() % TICKS_PER_SECOND == 0)
+		{
+			shadowrun_mode_log("test: player %08lX (team %d, %s) moved to (%.2f %.2f %.2f), at (%.2f %.2f %.2f)",
+				(unsigned long)player_index_from_unit_index(player->unit_index), (int)player->team_index,
+				player->local_player_index == NONE ? "remote" : "local", position.x, position.y, position.z,
+				unit->object.position.x, unit->object.position.y, unit->object.position.z);
+		}
 	}
 }
 
@@ -717,8 +755,33 @@ static void shadowrun_engine_update(
 	long now = game_time_get();
 	struct shadowrun_settings const *settings = &shadowrun_globals.settings;
 
-	/* (the host decides the rounds; a client has the scores from it) */
-	if (network_game_distributed_client() || shadowrun_globals.game_over)
+	/* (the host's state to its clients; a client's requests to it) */
+	shadowrun_network_update();
+	/* (the host decides the rounds; a client has them from it, and opens
+	and closes its menus as its host's phases go: its 0x97D00 opens them
+	each tick of the buy phase on every machine) */
+	if (network_game_distributed_client())
+	{
+		short local_player_index;
+
+		if (shadowrun_globals.game_over)
+			return;
+		if (!shadowrun_globals.buy_menus_closed)
+			shadowrun_globals.client_menus_closed = FALSE;
+		for (local_player_index = 0; local_player_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local_player_index++)
+		{
+			if (local_player_get_player_index(local_player_index) == NONE)
+				continue;
+			if (shadowrun_globals.buy_phase)
+				shadowrun_buy_menu_open(local_player_index);
+			else if (shadowrun_globals.buy_menus_closed && !shadowrun_globals.client_menus_closed)
+				shadowrun_buy_menu_close(local_player_index);
+		}
+		if (shadowrun_globals.buy_menus_closed)
+			shadowrun_globals.client_menus_closed = TRUE;
+		return;
+	}
+	if (shadowrun_globals.game_over)
 		return;
 	if (shadowrun_globals.round >= settings->round_count ||
 		shadowrun_globals.team_rounds[0] >= settings->rounds_to_win ||
@@ -1144,7 +1207,8 @@ static void shadowrun_engine_player_killed_player(
 	if (magic)
 		killing_player_index = caster_player_index;
 	killer = shadowrun_player_get(killing_player_index);
-	if (shadowrun_globals.between_rounds)
+	/* (a network client has the counts and money from its host) */
+	if (shadowrun_globals.between_rounds || network_game_distributed_client())
 		return;
 	if (killer && killing_player_index != dead_player_index)
 	{
@@ -1320,6 +1384,96 @@ boolean game_engine_shadowrun_hud_state(
 	state->zombie = state->phase == 0 && round_player->zombie;
 	state->lives = shadowrun_globals.team_lives[shadowrun_team(player_get(player_index)->team_index)] + 1;
 	return TRUE;
+}
+
+/* (shadowrun_network.c) its round and a player's, as the host sends them
+and a client takes them */
+void game_engine_shadowrun_network_round(
+	struct shadowrun_network_round *round)
+{
+	csmemset(round, 0, sizeof(*round));
+	round->round = shadowrun_globals.round;
+	round->team_rounds[0] = shadowrun_globals.team_rounds[0];
+	round->team_rounds[1] = shadowrun_globals.team_rounds[1];
+	round->team_lives[0] = shadowrun_globals.team_lives[0];
+	round->team_lives[1] = shadowrun_globals.team_lives[1];
+	round->buy_phase = shadowrun_globals.buy_phase;
+	round->between_rounds = shadowrun_globals.between_rounds;
+	round->buy_menus_closed = shadowrun_globals.buy_menus_closed;
+	round->game_over = shadowrun_globals.game_over;
+	round->artifact_taken = shadowrun_globals.artifact_taken;
+	round->capturing = shadowrun_globals.capturing;
+	round->phase_start_time = shadowrun_globals.phase_start_time;
+	round->round_start_time = shadowrun_globals.round_start_time;
+	round->capture_ticks = shadowrun_globals.capture_ticks;
+}
+
+void game_engine_shadowrun_network_set_round(
+	struct shadowrun_network_round const *round)
+{
+	if (!game_engine_shadowrun_running())
+		return;
+	if (round->round != shadowrun_globals.round || round->buy_phase != shadowrun_globals.buy_phase ||
+		round->between_rounds != shadowrun_globals.between_rounds)
+	{
+		shadowrun_mode_log("network: round %ld, %s (red %ld blue %ld)", round->round + 1,
+			round->buy_phase ? "the buy phase" : round->between_rounds ? "between rounds" : "in play",
+			round->team_rounds[0], round->team_rounds[1]);
+	}
+	shadowrun_globals.round = round->round;
+	shadowrun_globals.team_rounds[0] = round->team_rounds[0];
+	shadowrun_globals.team_rounds[1] = round->team_rounds[1];
+	shadowrun_globals.team_lives[0] = round->team_lives[0];
+	shadowrun_globals.team_lives[1] = round->team_lives[1];
+	shadowrun_globals.buy_phase = round->buy_phase;
+	shadowrun_globals.between_rounds = round->between_rounds;
+	shadowrun_globals.buy_menus_closed = round->buy_menus_closed;
+	shadowrun_globals.game_over = round->game_over;
+	shadowrun_globals.artifact_taken = round->artifact_taken;
+	shadowrun_globals.capturing = round->capturing;
+	shadowrun_globals.phase_start_time = round->phase_start_time;
+	shadowrun_globals.round_start_time = round->round_start_time;
+	shadowrun_globals.capture_ticks = round->capture_ticks;
+}
+
+boolean game_engine_shadowrun_network_player(
+	long player_index,
+	struct shadowrun_network_player *player)
+{
+	struct shadowrun_player *round_player = game_engine_shadowrun_running() ? shadowrun_player_get(player_index) : NULL;
+
+	if (!round_player)
+		return FALSE;
+	player->money = round_player->money;
+	player->kills = round_player->kills;
+	player->magic_kills = round_player->magic_kills;
+	player->deaths = round_player->deaths;
+	player->death_round = round_player->death_round;
+	player->last_survivor = round_player->last_survivor;
+	player->zombie = round_player->zombie;
+	return TRUE;
+}
+
+void game_engine_shadowrun_network_set_player(
+	long player_index,
+	struct shadowrun_network_player const *player)
+{
+	struct shadowrun_player *round_player = game_engine_shadowrun_running() ? shadowrun_player_get(player_index) : NULL;
+
+	if (!round_player)
+		return;
+	if (round_player->money != player->money)
+	{
+		shadowrun_mode_log("network: player %08lX's money %ld (was %ld)", (unsigned long)player_index, player->money,
+			round_player->money);
+	}
+	round_player->money = player->money;
+	round_player->kills = player->kills;
+	round_player->magic_kills = player->magic_kills;
+	round_player->deaths = player->deaths;
+	round_player->death_round = player->death_round;
+	round_player->last_survivor = player->last_survivor;
+	round_player->zombie = player->zombie;
 }
 
 /* its own executable's default gametype (its first): ShadowRun, teams,

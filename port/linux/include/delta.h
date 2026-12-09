@@ -252,6 +252,13 @@ enum delta_capability
 	into one, only while every machine in its game has it. No message of
 	its own */
 	_delta_capability_biped_seats = 28,
+	/* the Shadowrun prototype's game type (port/linux/game/shadowrun_network.c):
+	its host's round, money and magic (SHADOWRUN_STATE) and a client's
+	purchases and magic selections (SHADOWRUN_REQUEST). Offered only by a
+	machine in Shadowrun mode (its handlers set); any other offers nothing
+	and its messages are unchanged. A local spike's number, not in the
+	registry */
+	_delta_capability_shadowrun = 29,
 
 	NUMBER_OF_DELTA_CAPABILITIES
 };

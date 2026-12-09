@@ -79,6 +79,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "shadowrun_mode.h"
 #include "shadowrun_abilities.h"
 #include "shadowrun_buy_menu.h"
+#include "shadowrun_network.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -258,10 +259,13 @@ static void shadowrun_buy_menu_sound(
 {
 	byte const *unit_data = shadowrun_unit_data(unit_index);
 	long menu_index = unit_data ? *(long const *)(unit_data + SHADOWRUN_UNIT_DATA_BUY_MENU_INDEX) : NONE;
+	long player_index = unit_index != NONE ? unit_get(unit_index)->unit.player_index : NONE;
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
 	byte const *menu;
 	long sound_index;
 
-	if (menu_index == NONE)
+	/* (a host applying another machine's purchase plays nothing) */
+	if (menu_index == NONE || !player || player->local_player_index == NONE)
 		return;
 	menu = (byte const *)tag_get(SHADOWRUN_BUY_MENU_TAG, menu_index);
 	sound_index = menu ? *(long const *)(menu + sound + 0xC) : NONE;
@@ -450,6 +454,95 @@ static boolean shadowrun_buy_give_weapon(
 	return TRUE;
 }
 
+/* a purchase of an item of the table for a player (0x8D670 from its
+price on): made (apply), or only checked, as a network client does before
+it asks its host, the sound it would make played either way. TRUE when
+made (or it would be) */
+static boolean shadowrun_buy_item(
+	long player_index,
+	long unit_index,
+	long item,
+	boolean apply)
+{
+	struct shadowrun_buy_item *entry;
+	long money, owned, price;
+	boolean refund = FALSE;
+
+	if (!VALID_INDEX(item, NUMBER_OF_SHADOWRUN_BUY_ITEMS) || player_index == NONE || unit_index == NONE ||
+		!shadowrun_unit_data(unit_index))
+	{
+		return FALSE;
+	}
+	shadowrun_buy_menu_prices(unit_index);
+	entry = &shadowrun_buy_items[item];
+	if (entry->category != _shadowrun_page_magic && entry->category != _shadowrun_page_tech &&
+		entry->category != _shadowrun_page_weapons)
+	{
+		return FALSE;
+	}
+	money = game_engine_shadowrun_money(player_index);
+	owned = shadowrun_buy_item_owned(player_index, unit_index, entry);
+	price = owned && entry->category == _shadowrun_page_tech ? entry->second_price : entry->price;
+	if (money < price && price > 0)
+	{
+		shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_cannot_pay);
+		return FALSE;
+	}
+	money -= price;
+	if (entry->category == _shadowrun_page_magic)
+	{
+		if (owned || (apply && !shadowrun_abilities_give(player_index, shadowrun_buy_item_ability(entry->id))))
+			refund = TRUE;
+		else
+			shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_magic);
+	}
+	else if (entry->category == _shadowrun_page_tech)
+	{
+		/* (a second purchase removes it, at its second price) */
+		if (apply)
+			shadowrun_abilities_give_tech(player_index, shadowrun_buy_item_ability(entry->id), !owned);
+		shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_tech);
+	}
+	else if (entry->id == 0x07 || entry->id == 0x08)
+	{
+		if (owned >= 2)
+			refund = TRUE;
+		else
+		{
+			if (apply && entry->id == 0x07)
+				unit_get(unit_index)->unit.grenade_counts[0]++;
+			else if (apply)
+				shadowrun_abilities_add_antimagic_grenade(player_index);
+			shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_grenade);
+		}
+	}
+	else
+	{
+		long definition_index = shadowrun_buy_weapon_definition(unit_index, entry);
+
+		/* (its 0x162960: a weapon its srud names, not carried) */
+		if (definition_index == NONE || shadowrun_unit_has_weapon(unit_index, definition_index) ||
+			(apply && !shadowrun_buy_give_weapon(unit_index, definition_index)))
+		{
+			refund = TRUE;
+		}
+		else
+			shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_bought);
+	}
+	if (refund)
+	{
+		shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_refused);
+		shadowrun_mode_log("buy menu: player %08lX can't have %s", (unsigned long)player_index, entry->name);
+		return FALSE;
+	}
+	if (!apply)
+		return TRUE;
+	game_engine_shadowrun_set_money(player_index, money);
+	shadowrun_mode_log("buy menu: player %08lX bought %s for %ld, %ld left", (unsigned long)player_index, entry->name,
+		price, money);
+	return TRUE;
+}
+
 /* the select button (0x8D670) */
 static void shadowrun_buy_menu_select(
 	short local_player_index,
@@ -460,7 +553,6 @@ static void shadowrun_buy_menu_select(
 	long now = game_time_get();
 	long money, owned, price;
 	struct shadowrun_buy_item *entry;
-	boolean refund = FALSE;
 
 	if (player_index == NONE || unit_index == NONE || !shadowrun_unit_data(unit_index))
 	{
@@ -483,11 +575,12 @@ static void shadowrun_buy_menu_select(
 		shadowrun_buy_teammates(player_index, menu->cursor, &teammate);
 		if (teammate == NONE)
 			return;
-		game_engine_shadowrun_set_money(player_index, money - SHADOWRUN_GIFT_MONEY);
-		game_engine_shadowrun_set_money(teammate, game_engine_shadowrun_money(teammate) + SHADOWRUN_GIFT_MONEY);
+		/* (a network client asks its host) */
+		if (shadowrun_network_client())
+			shadowrun_network_request(player_index, _shadowrun_request_gift, DATUM_INDEX_TO_ABSOLUTE_INDEX(teammate));
+		else
+			shadowrun_buy_menu_apply_gift(player_index, teammate);
 		menu->purchase_time = now;
-		shadowrun_mode_log("buy menu: player %08lX gave %d to %08lX", (unsigned long)player_index, SHADOWRUN_GIFT_MONEY,
-			(unsigned long)teammate);
 		return;
 	}
 	entry = &shadowrun_buy_items[PIN(menu->cursor, 0, NUMBER_OF_SHADOWRUN_BUY_ITEMS - 1)];
@@ -498,7 +591,6 @@ static void shadowrun_buy_menu_select(
 		shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_cannot_pay);
 		return;
 	}
-	money -= price;
 	menu->gifts = FALSE;
 	switch (entry->id)
 	{
@@ -523,59 +615,18 @@ static void shadowrun_buy_menu_select(
 	}
 	if (now < menu->purchase_time + SHADOWRUN_BUY_TICKS)
 		return;
-	if (entry->category == _shadowrun_page_magic)
+	/* (a network client checks it as its host will, and asks) */
+	if (shadowrun_network_client())
 	{
-		if (owned || !shadowrun_abilities_give(player_index, shadowrun_buy_item_ability(entry->id)))
-			refund = TRUE;
-		else
-			shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_magic);
-	}
-	else if (entry->category == _shadowrun_page_tech)
-	{
-		/* (a second purchase removes it, at its second price) */
-		shadowrun_abilities_give_tech(player_index, shadowrun_buy_item_ability(entry->id), !owned);
-		shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_tech);
-	}
-	else if (entry->id == 0x07 || entry->id == 0x08)
-	{
-		if (owned >= 2)
-			refund = TRUE;
-		else if (entry->id == 0x07)
+		if (shadowrun_buy_item(player_index, unit_index, menu->cursor, FALSE))
 		{
-			struct unit_datum *unit = unit_get(unit_index);
-
-			unit->unit.grenade_counts[0]++;
-			shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_grenade);
+			shadowrun_network_request(player_index, _shadowrun_request_buy, menu->cursor);
+			menu->purchase_time = now;
 		}
-		else
-		{
-			shadowrun_abilities_add_antimagic_grenade(player_index);
-			shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_grenade);
-		}
-	}
-	else
-	{
-		long definition_index = shadowrun_buy_weapon_definition(unit_index, entry);
-
-		/* (its 0x162960: a weapon its srud names, not carried) */
-		if (definition_index == NONE || shadowrun_unit_has_weapon(unit_index, definition_index) ||
-			!shadowrun_buy_give_weapon(unit_index, definition_index))
-		{
-			refund = TRUE;
-		}
-		else
-			shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_bought);
-	}
-	if (refund)
-	{
-		shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_refused);
-		shadowrun_mode_log("buy menu: player %08lX can't have %s", (unsigned long)player_index, entry->name);
 		return;
 	}
-	game_engine_shadowrun_set_money(player_index, money);
-	menu->purchase_time = now;
-	shadowrun_mode_log("buy menu: player %08lX bought %s for %ld, %ld left", (unsigned long)player_index, entry->name,
-		price, money);
+	if (shadowrun_buy_item(player_index, unit_index, menu->cursor, TRUE))
+		menu->purchase_time = now;
 }
 
 /* the back button (0x8E0C0): a page back to the top; the top closes,
@@ -732,32 +783,31 @@ trigger with the menu open, abstract 17): the srud's price for that weapon
 0x558, shotgun 0x55C; none for the rest), a reload's rounds into its first
 magazine (four for a shotgun, weapon type 1) up to its most (its 0xD3C60),
 one each 30 ticks */
-static void shadowrun_buy_menu_rack(
-	short local_player_index,
-	struct shadowrun_buy_menu *menu)
+static boolean shadowrun_buy_rack(
+	long player_index,
+	long unit_index,
+	boolean apply)
 {
 	static long const racks[][2] =
 	{
 		{ 0x47C, 0x548 }, { 0x43C, 0x54C }, { 0x44C, 0x550 }, { 0x45C, 0x554 }, { 0x46C, 0x558 }, { 0x48C, 0x55C },
 	};
-	long unit_index;
-	long player_index = shadowrun_local_player(local_player_index, &unit_index);
 	byte const *unit_data = shadowrun_unit_data(unit_index);
 	struct unit_datum *unit;
 	struct weapon_datum *weapon;
 	struct weapon_definition *definition;
 	struct weapon_magazine_definition *magazine_definition;
-	long weapon_index, price = NONE, index, now = game_time_get();
+	long weapon_index, price = NONE, index;
 	short rounds;
 
-	if (player_index == NONE || !unit_data || now < menu->purchase_time + SHADOWRUN_BUY_TICKS)
-		return;
+	if (player_index == NONE || !unit_data)
+		return FALSE;
 	unit = unit_get(unit_index);
 	weapon_index = unit->unit.current_weapon_index >= 0 ?
 		unit->unit.weapon_object_indices[unit->unit.current_weapon_index] : NONE;
 	weapon = weapon_index != NONE ? weapon_get(weapon_index) : NULL;
 	if (!weapon)
-		return;
+		return FALSE;
 	for (index = 0; index < (long)NUMBEROF(racks); index++)
 	{
 		if (weapon->definition_index == *(long const *)(unit_data + racks[index][0]))
@@ -767,11 +817,11 @@ static void shadowrun_buy_menu_rack(
 		}
 	}
 	if (price < 0)
-		return;
+		return FALSE;
 	if (game_engine_shadowrun_money(player_index) < price)
 	{
 		shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_rack_refused);
-		return;
+		return FALSE;
 	}
 	definition = weapon_definition_get(weapon->definition_index);
 	if (definition->weapon.magazines.count < 1 ||
@@ -780,16 +830,176 @@ static void shadowrun_buy_menu_rack(
 				struct weapon_magazine_definition))->rounds_total_maximum)
 	{
 		shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_rack_refused);
-		return;
+		return FALSE;
 	}
+	shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_rack);
+	if (!apply)
+		return TRUE;
 	rounds = (short)(magazine_definition->rounds_reloaded * (definition->weapon.weapon_type == 1 ? 4 : 1));
 	weapon->weapon.magazines[0].rounds_total = (short)MIN(weapon->weapon.magazines[0].rounds_total + rounds,
 		magazine_definition->rounds_total_maximum);
-	shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_rack);
-	menu->purchase_time = now;
 	game_engine_shadowrun_set_money(player_index, game_engine_shadowrun_money(player_index) - price);
 	shadowrun_mode_log("buy menu: player %08lX bought a rack for %ld (%d rounds now)", (unsigned long)player_index, price,
 		(int)weapon->weapon.magazines[0].rounds_total);
+	return TRUE;
+}
+
+static void shadowrun_buy_menu_rack(
+	short local_player_index,
+	struct shadowrun_buy_menu *menu)
+{
+	long unit_index;
+	long player_index = shadowrun_local_player(local_player_index, &unit_index);
+	long now = game_time_get();
+
+	if (player_index == NONE || now < menu->purchase_time + SHADOWRUN_BUY_TICKS)
+		return;
+	/* (a network client checks it as its host will, and asks) */
+	if (shadowrun_network_client())
+	{
+		if (shadowrun_buy_rack(player_index, unit_index, FALSE))
+		{
+			shadowrun_network_request(player_index, _shadowrun_request_rack, 0);
+			menu->purchase_time = now;
+		}
+		return;
+	}
+	if (shadowrun_buy_rack(player_index, unit_index, TRUE))
+		menu->purchase_time = now;
+}
+
+/* (the host: shadowrun_network.c) another machine's player's purchase,
+gift and rack, checked as their own menus check them */
+boolean shadowrun_buy_menu_apply_item(
+	long player_index,
+	long item)
+{
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+
+	if (!player || !game_engine_shadowrun_running())
+		return FALSE;
+	return shadowrun_buy_item(player_index, player->unit_index, item, TRUE);
+}
+
+boolean shadowrun_buy_menu_apply_gift(
+	long player_index,
+	long teammate_player_index)
+{
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+	struct player_datum *teammate = teammate_player_index != NONE ? player_try_and_get(teammate_player_index) : NULL;
+	long money;
+
+	if (!player || !teammate || teammate_player_index == player_index || teammate->team_index != player->team_index ||
+		!game_engine_shadowrun_running())
+	{
+		return FALSE;
+	}
+	money = game_engine_shadowrun_money(player_index);
+	if (money < SHADOWRUN_GIFT_MONEY)
+		return FALSE;
+	game_engine_shadowrun_set_money(player_index, money - SHADOWRUN_GIFT_MONEY);
+	game_engine_shadowrun_set_money(teammate_player_index, game_engine_shadowrun_money(teammate_player_index) +
+		SHADOWRUN_GIFT_MONEY);
+	shadowrun_mode_log("buy menu: player %08lX gave %d to %08lX", (unsigned long)player_index, SHADOWRUN_GIFT_MONEY,
+		(unsigned long)teammate_player_index);
+	return TRUE;
+}
+
+boolean shadowrun_buy_menu_apply_rack(
+	long player_index)
+{
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+
+	if (!player || player->unit_index == NONE || !game_engine_shadowrun_running())
+		return FALSE;
+	return shadowrun_buy_rack(player_index, player->unit_index, TRUE);
+}
+
+/* a test's switch (HALO_SHADOWRUN_TEST_PLAN, logged): the first local
+player's steps, comma-separated, one each second and the next once it is
+done: buy:<item name> (bought through the open menu, as its select button
+does), round (waits for the round to be played), close (the menu shut),
+select:<slot> (the wheel's choice), cast (the grenade button, a few ticks),
+wait:<seconds>. Through the same calls as a player's buttons, so a network
+client's purchases and casts go to its host as a player's would */
+static void shadowrun_test_plan(
+	short local_player_index,
+	struct shadowrun_buy_menu *menu,
+	unsigned long *unit_control_flags)
+{
+	static char const *step = NULL;
+	static long next_time = 0;
+	static long cast_ticks = 0;
+	char const *plan = getenv("HALO_SHADOWRUN_TEST_PLAN");
+	long now = game_time_get();
+	long player_index, unit_index;
+	char text[64];
+	size_t length;
+	boolean done = TRUE;
+
+	if (!plan || local_player_index != 0)
+		return;
+	if (cast_ticks > 0)
+	{
+		cast_ticks--;
+		SET_FLAG(*unit_control_flags, _unit_control_throw_grenade_bit, TRUE);
+	}
+	if (!step)
+	{
+		step = plan;
+		next_time = now + TICKS_PER_SECOND;
+		shadowrun_mode_log("test: the first local player's plan \"%s\" (HALO_SHADOWRUN_TEST_PLAN)", plan);
+	}
+	player_index = shadowrun_local_player(local_player_index, &unit_index);
+	if (!*step || now < next_time || player_index == NONE || unit_index == NONE)
+		return;
+	length = strcspn(step, ",");
+	snprintf(text, sizeof(text), "%.*s", (int)MIN(length, sizeof(text) - 1), step);
+	if (!strncmp(text, "buy:", 4))
+	{
+		long item;
+
+		done = FALSE;
+		if (menu->open)
+		{
+			for (item = 0; item < NUMBER_OF_SHADOWRUN_BUY_ITEMS; item++)
+			{
+				if (!strcmp(shadowrun_buy_items[item].name, text + 4))
+					break;
+			}
+			if (item < NUMBER_OF_SHADOWRUN_BUY_ITEMS)
+			{
+				menu->gifts = FALSE;
+				menu->page = shadowrun_buy_items[item].category;
+				menu->cursor = item;
+				menu->purchase_time = now - SHADOWRUN_BUY_TICKS;
+				shadowrun_buy_menu_select(local_player_index, menu);
+			}
+			done = TRUE;
+		}
+	}
+	else if (!strcmp(text, "round"))
+		done = !game_engine_shadowrun_menus_held();
+	else if (!strcmp(text, "close"))
+		shadowrun_buy_menu_close(local_player_index);
+	else if (!strncmp(text, "select:", 7))
+	{
+		shadowrun_abilities_select(player_index, atol(text + 7));
+		if (shadowrun_network_client())
+			shadowrun_network_request(player_index, _shadowrun_request_select, atol(text + 7));
+	}
+	else if (!strcmp(text, "cast"))
+		cast_ticks = 4;
+	else if (!strncmp(text, "wait:", 5))
+		next_time = now + atol(text + 5) * TICKS_PER_SECOND;
+	if (!done)
+		return;
+	shadowrun_mode_log("test: plan step \"%s\"", text);
+	step += length;
+	if (*step == ',')
+		step++;
+	if (strncmp(text, "wait:", 5))
+		next_time = now + TICKS_PER_SECOND;
 }
 
 void shadowrun_buy_menu_player_input(
@@ -877,6 +1087,10 @@ void shadowrun_buy_menu_player_input(
 			{
 				menu->wheel_open = FALSE;
 				shadowrun_abilities_select(player_index, menu->wheel_slot);
+				/* (a network client asks its host too: its selection
+				stands meanwhile) */
+				if (shadowrun_network_client())
+					shadowrun_network_request(player_index, _shadowrun_request_select, menu->wheel_slot);
 				shadowrun_mode_log("magic: player %08lX selected %s", (unsigned long)player_index,
 					shadowrun_abilities_slot_name(shadowrun_abilities_selected(player_index)));
 			}
@@ -901,6 +1115,7 @@ void shadowrun_buy_menu_player_input(
 		SET_FLAG(*unit_control_flags, _unit_control_weapon_secondary_trigger_bit, FALSE);
 		SET_FLAG(*unit_control_flags, _unit_control_throw_grenade_bit, FALSE);
 	}
+	shadowrun_test_plan(local_player_index, menu, unit_control_flags);
 	/* (a test's switch, HALO_SHADOWRUN_TEST_ANTIMAGIC: the first local
 	player throws every three seconds once the menu is shut) */
 	if (local_player_index == 0 && !menu->open && getenv("HALO_SHADOWRUN_TEST_ANTIMAGIC") &&
@@ -908,12 +1123,10 @@ void shadowrun_buy_menu_player_input(
 	{
 		SET_FLAG(*unit_control_flags, _unit_control_throw_grenade_bit, TRUE);
 	}
-	/* (the grenade button casts with a magic selected) */
-	if (TEST_FLAG(*unit_control_flags, _unit_control_throw_grenade_bit) && shadowrun_abilities_selected(player_index) != 0)
-	{
-		SET_FLAG(*unit_control_flags, _unit_control_throw_grenade_bit, FALSE);
-		shadowrun_abilities_request_cast(player_index);
-	}
+	/* (the grenade button casts with a magic selected: as the player's
+	action reaches its unit, on every machine, shadowrun_abilities.c's
+	shadowrun_abilities_player_control, so a client's cast reaches its
+	host in its action) */
 }
 
 /* a line of text at a rectangle (Halo's text, its 0x14C9D0 and 0x11C6F0) */

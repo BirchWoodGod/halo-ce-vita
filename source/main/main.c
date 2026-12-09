@@ -731,6 +731,7 @@ typedef char screenshot_and_framerate_globals_framerate_samples_offset_assert[
 void network_test_update(boolean main_menu_loaded, real seconds);
 void audio_probe_update(unsigned char main_menu_loaded, float seconds);
 void team_change_update(void);
+void shadowrun_network_register(void);
 #endif
 #if HALO_MPBOTS
 /* port/linux/game/mpbots_lobby.c */
@@ -4758,6 +4759,9 @@ void main_loop(
 			network_test_update(main_globals.main_menu_scenario_loaded, main_globals.seconds_elapsed);
 			/* changing teams during a game (port/linux/game/team_change.c) */
 			team_change_update();
+			/* SPIKE: the Shadowrun game type's Delta Peer messages, once, in
+			Shadowrun mode only (port/linux/game/shadowrun_network.c) */
+			shadowrun_network_register();
 #endif
 #if HALO_MPBOTS
 			/* the multiplayer bots joining and leaving a split screen game's

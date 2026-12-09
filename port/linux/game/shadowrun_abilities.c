@@ -69,6 +69,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "shadowrun_mode.h"
 #include "shadowrun_abilities.h"
 #include "shadowrun_buy_menu.h"
+#include "shadowrun_network.h"
 #include "mcc_grenades.h"
 
 #include <stddef.h>
@@ -202,6 +203,14 @@ struct shadowrun_unit_abilities
 	long summon_actor_indices[MAXIMUM_SHADOWRUN_SUMMONS];
 	long zombie_actor_indices[MAXIMUM_SHADOWRUN_ZOMBIES];
 	long essence_held;                 /* 0xA7C */
+	/* (a network game) its casts counted, the last one's slot; a client's
+	count of them seen (their effects played) and its spirit animal's and
+	ghost's looks as its host's state has them */
+	long casts;
+	long cast_slot;
+	long casts_seen;
+	boolean client_spirit_animal;
+	boolean client_ghost;
 };
 
 /* ---------- globals */
@@ -223,6 +232,9 @@ static real const shadowrun_teleport_points[NUMBER_OF_SHADOWRUN_TELEPORT_POINTS]
 };
 
 static struct shadowrun_unit_abilities shadowrun_units[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
+
+/* (a cast made this unit's update: its effects played) */
+static boolean shadowrun_cast_made;
 
 /* the casters' creatures (its units' 0x5A5 summoned, 0x5A6 raised, the
 caster's player at 0x5C8): their kills are their casters' magic kills
@@ -452,6 +464,7 @@ static void shadowrun_teleport_cast(
 	}
 	abilities->cooldown = teleport->cooldown_ticks;
 	abilities->teleporting = TRUE;
+	shadowrun_cast_made = TRUE;
 	shadowrun_unit_effect(unit_index, &teleport->windup_effect);
 	shadowrun_mode_log("teleport: cast by unit %08lX, direction (%.2f %.2f %.2f)", (unsigned long)unit_index,
 		abilities->direction.i, abilities->direction.j, abilities->direction.k);
@@ -663,6 +676,7 @@ static void shadowrun_magic_cast_effects(
 	long damage_offset,
 	long effect_offset)
 {
+	shadowrun_cast_made = TRUE;
 	if (damage_offset != NONE)
 		shadowrun_magic_damage(unit_index, unit_index, shadowrun_magic_reference(magic, damage_offset), NULL);
 	if (effect_offset != NONE)
@@ -1801,6 +1815,86 @@ static void shadowrun_test_antimagic(
 		shadowrun_abilities_antimagic_grenades(unit->unit.player_index));
 }
 
+/* (a network client) a cast its host made, seen in its state: the cast's
+effect on the caster, nothing else (what it did comes with the host's
+objects) */
+static void shadowrun_client_cast_effect(
+	long unit_index,
+	struct unit_datum *unit,
+	long slot)
+{
+	struct shadowrun_teleport_definition const *teleport;
+	byte const *magic;
+	long effect_offset = NONE;
+
+	switch (slot)
+	{
+	case SHADOWRUN_MAGIC_TELEPORT:
+		teleport = shadowrun_teleport_definition(unit);
+		if (teleport)
+			shadowrun_unit_effect(unit_index, &teleport->windup_effect);
+		return;
+	case SHADOWRUN_MAGIC_GUST: magic = shadowrun_magic_tag(unit, 1); effect_offset = GUST_CAST_EFFECT; break;
+	case SHADOWRUN_MAGIC_TREE_OF_LIFE: magic = shadowrun_magic_tag(unit, 1); effect_offset = TREE_CAST_EFFECT; break;
+	case SHADOWRUN_MAGIC_RESURRECTION: magic = shadowrun_magic_tag(unit, 2); effect_offset = RESURRECTION_CAST_EFFECT; break;
+	case SHADOWRUN_MAGIC_STRANGLE: magic = shadowrun_magic_tag(unit, 2); effect_offset = STRANGLE_CAST_EFFECT; break;
+	case SHADOWRUN_MAGIC_SUMMON_ELEMENTAL: magic = shadowrun_magic_tag(unit, 2); effect_offset = SUMMON_CAST_EFFECT; break;
+	case SHADOWRUN_MAGIC_SPIRIT_ANIMAL: magic = shadowrun_magic_tag(unit, 3); effect_offset = SPIRIT_CAST_EFFECT; break;
+	case SHADOWRUN_MAGIC_GHOST: magic = shadowrun_magic_tag(unit, 3); effect_offset = GHOST_CAST_EFFECT; break;
+	default: return;
+	}
+	if (magic)
+		shadowrun_unit_effect(unit_index, (struct tag_reference const *)(magic + effect_offset));
+}
+
+/* (a network client) its host's casts, Ghost and Spirit Animal on its
+copy: the cast effects, the looping effects, Ghost's camouflage and the
+spirit's size; what the casts do comes with the host's objects */
+static void shadowrun_client_unit_update(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities)
+{
+	byte const *magic3 = shadowrun_magic_tag(unit, 3);
+	boolean looks_changed = FALSE;
+
+	if (abilities->casts_seen != abilities->casts)
+	{
+		abilities->casts_seen = abilities->casts;
+		shadowrun_client_cast_effect(unit_index, unit, abilities->cast_slot);
+		shadowrun_mode_log("network: unit %08lX cast %s (the host's)", (unsigned long)unit_index,
+			shadowrun_abilities_slot_name(abilities->cast_slot));
+	}
+	if (abilities->client_ghost != abilities->ghost)
+	{
+		abilities->client_ghost = abilities->ghost;
+		looks_changed = TRUE;
+		if (!abilities->ghost)
+			SET_FLAG(unit->unit.flags, _unit_active_camouflaged_bit, FALSE);
+	}
+	if (abilities->client_spirit_animal != abilities->spirit_animal)
+	{
+		abilities->client_spirit_animal = abilities->spirit_animal;
+		abilities->grow_ticks = 0;
+		looks_changed = TRUE;
+		if (!abilities->spirit_animal)
+			unit->object.scale = 1.0f;
+	}
+	if (looks_changed)
+	{
+		shadowrun_magic_looping_effect(unit_index, abilities, !magic3 ? NONE :
+			abilities->ghost ? shadowrun_magic_reference(magic3, GHOST_EFFECT) :
+			abilities->spirit_animal ? shadowrun_magic_reference(magic3, SPIRIT_EFFECT) : NONE);
+	}
+	if (abilities->ghost)
+		SET_FLAG(unit->unit.flags, _unit_active_camouflaged_bit, TRUE);
+	if (abilities->spirit_animal)
+	{
+		abilities->grow_ticks = MIN(abilities->grow_ticks + 1, 15);
+		unit->object.scale = 1.0f + (real)abilities->grow_ticks * 0.046666667f;
+	}
+}
+
 /* ---------- public code */
 
 void shadowrun_abilities_unit_update(
@@ -1820,6 +1914,16 @@ void shadowrun_abilities_unit_update(
 	if (!abilities)
 		return;
 	shadowrun_essence_update(unit, abilities);
+	/* (a network client: the host casts; its state says what it did) */
+	if (shadowrun_network_client())
+	{
+		abilities->cast_requested = FALSE;
+		shadowrun_client_unit_update(unit_index, unit, abilities);
+		if (abilities->cooldown > 0)
+			abilities->cooldown--;
+		return;
+	}
+	shadowrun_cast_made = FALSE;
 	shadowrun_test_spell(unit_index, unit, abilities);
 	shadowrun_test_antimagic(unit_index, unit);
 	teleport = shadowrun_teleport_definition(unit);
@@ -1836,10 +1940,82 @@ void shadowrun_abilities_unit_update(
 		abilities->selected_slot > SHADOWRUN_MAGIC_TELEPORT && abilities->selected_slot <= NUMBER_OF_SHADOWRUN_ABILITIES &&
 		abilities->charges[abilities->selected_slot - 1] > 0 && !TEST_FLAG(unit->object.damage_flags, _object_dead_bit));
 	abilities->cast_requested = FALSE;
+	if (shadowrun_cast_made)
+	{
+		abilities->casts++;
+		abilities->cast_slot = abilities->selected_slot;
+		shadowrun_cast_made = FALSE;
+	}
 	if (teleport && abilities->selected_slot == SHADOWRUN_MAGIC_TELEPORT)
 		shadowrun_teleport_update(unit_index, unit, abilities, teleport);
 	if (abilities->cooldown > 0)
 		abilities->cooldown--;
+}
+
+boolean shadowrun_abilities_network(
+	long player_index,
+	struct shadowrun_network_abilities *network)
+{
+	struct shadowrun_unit_abilities *abilities = shadowrun_player_abilities(player_index);
+	long index;
+
+	csmemset(network, 0, sizeof(*network));
+	if (!abilities)
+		return FALSE;
+	for (index = 0; index < NUMBER_OF_SHADOWRUN_ABILITIES; index++)
+	{
+		if (abilities->charges[index] > 0)
+			network->charges |= 1UL << index;
+	}
+	for (index = 0; index < NUMBER_OF_SHADOWRUN_TECH; index++)
+		network->tech[index] = (byte)PIN(abilities->tech[index], 0, 0xFF);
+	network->selected_slot = abilities->selected_slot;
+	network->essence = abilities->essence;
+	network->essence_held = abilities->essence_held;
+	network->cooldown = abilities->cooldown;
+	network->ghost = abilities->ghost;
+	network->spirit_animal = abilities->spirit_animal;
+	network->casts = abilities->casts & 0xFF;
+	network->cast_slot = abilities->cast_slot;
+	return TRUE;
+}
+
+void shadowrun_abilities_network_set(
+	long player_index,
+	struct shadowrun_network_abilities const *network,
+	boolean keep_selection)
+{
+	struct shadowrun_unit_abilities *abilities = shadowrun_player_abilities(player_index);
+	long index;
+
+	if (!abilities)
+		return;
+	for (index = 0; index < NUMBER_OF_SHADOWRUN_ABILITIES; index++)
+		abilities->charges[index] = (network->charges >> index) & 1 ? 1 : 0;
+	for (index = 0; index < NUMBER_OF_SHADOWRUN_TECH; index++)
+		abilities->tech[index] = network->tech[index];
+	if (!keep_selection)
+		abilities->selected_slot = network->selected_slot;
+	abilities->essence = network->essence;
+	abilities->essence_held = network->essence_held;
+	abilities->cooldown = network->cooldown;
+	abilities->ghost = network->ghost;
+	abilities->spirit_animal = network->spirit_animal;
+	abilities->casts = network->casts;
+	abilities->cast_slot = network->cast_slot;
+}
+
+void shadowrun_abilities_player_control(
+	long player_index,
+	word *control_flags)
+{
+	if (!shadowrun_mode_active() || !TEST_FLAG(*control_flags, _unit_control_throw_grenade_bit) ||
+		shadowrun_abilities_selected(player_index) == 0)
+	{
+		return;
+	}
+	SET_FLAG(*control_flags, _unit_control_throw_grenade_bit, FALSE);
+	shadowrun_abilities_request_cast(player_index);
 }
 
 long shadowrun_abilities_item_essence(

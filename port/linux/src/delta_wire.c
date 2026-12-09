@@ -2351,3 +2351,15 @@ int delta_rate_take(struct delta_rate *rate, delta_u32 now, int rate_per_second,
 	rate->tokens_milli -= 1000u;
 	return 1;
 }
+
+/* ---------- the Shadowrun game type's */
+
+int delta_wire_write_shadowrun(unsigned char *data, int type, delta_u32 session, const unsigned char *bytes, int size)
+{
+	if (!data || !bytes || size < 1 || size > DELTA_WIRE_MAXIMUM_PAYLOAD ||
+		(type != _delta_message_shadowrun_state && type != _delta_message_shadowrun_request))
+		return 0;
+	memcpy(data + DELTA_WIRE_HEADER_SIZE, bytes, (size_t)size);
+	delta_wire_write_header(data, DELTA_MAJOR, type, size, session);
+	return DELTA_WIRE_HEADER_SIZE + size;
+}

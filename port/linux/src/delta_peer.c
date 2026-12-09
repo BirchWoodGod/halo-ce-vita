@@ -104,6 +104,9 @@ static delta_u32 offered(const struct delta_peer *peer)
 	/* (nor verified names without a way to check a proof) */
 	if (!peer->env.identity_check)
 		capabilities &= ~CAPABILITY(_delta_capability_identity);
+	/* (nor the Shadowrun game type's without its handlers: Shadowrun mode) */
+	if (!peer->shadowrun)
+		capabilities &= ~CAPABILITY(_delta_capability_shadowrun);
 	/* (nor a badge without one) */
 	if (peer->mode == _mode_host && !peer->badge_host)
 		capabilities &= ~CAPABILITY(_delta_capability_server_badge);
@@ -2271,6 +2274,74 @@ void delta_peer_set_grenades_client(struct delta_peer *peer, const struct delta_
 	peer->grenades_client = client;
 }
 
+/* ---------- the Shadowrun game type's */
+
+void delta_peer_set_shadowrun(struct delta_peer *peer, const struct delta_peer_shadowrun *shadowrun)
+{
+	peer->shadowrun = shadowrun;
+}
+
+/* (whether a client's session takes the Shadowrun game type's state) */
+static int host_shadowrun_client(const struct delta_peer *peer, const struct delta_peer_host_peer *client)
+{
+	return peer->mode == _mode_host && client->used &&
+		(client->agreed & offered(peer) & CAPABILITY(_delta_capability_shadowrun));
+}
+
+int delta_peer_shadowrun_clients(const struct delta_peer *peer)
+{
+	int count = 0;
+	int index;
+
+	for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+	{
+		if (host_shadowrun_client(peer, &peer->peers[index]))
+			count++;
+	}
+	return count;
+}
+
+int delta_peer_send_shadowrun_state(struct delta_peer *peer, int machine_index, const unsigned char *bytes, int size)
+{
+	unsigned char data[DELTA_WIRE_MAXIMUM_DATAGRAM];
+	int sent = 0;
+	int index;
+
+	for (index = 0; index < DELTA_PEER_MAXIMUM_MACHINES; index++)
+	{
+		struct delta_peer_host_peer *client = &peer->peers[index];
+		int written;
+
+		if ((machine_index >= 0 && index != machine_index) || !host_shadowrun_client(peer, client))
+			continue;
+		written = delta_wire_write_shadowrun(data, _delta_message_shadowrun_state, client->session, bytes, size);
+		if (!written)
+			return sent;
+		peer_send(peer, client->ipv4, client->port, data, written);
+		sent++;
+	}
+	return sent;
+}
+
+int delta_peer_client_shadowrun_ready(const struct delta_peer *peer)
+{
+	return client_chatting(peer, _delta_capability_shadowrun);
+}
+
+int delta_peer_client_send_shadowrun_request(struct delta_peer *peer, const unsigned char *bytes, int size)
+{
+	unsigned char data[DELTA_WIRE_MAXIMUM_DATAGRAM];
+	int written;
+
+	if (!delta_peer_client_shadowrun_ready(peer))
+		return 0;
+	written = delta_wire_write_shadowrun(data, _delta_message_shadowrun_request, peer->session, bytes, size);
+	if (!written)
+		return 0;
+	peer_send(peer, peer->host_ipv4, peer->host_port, data, written);
+	return 1;
+}
+
 /* ---------- object sync */
 
 /* (whether a client's session takes object sync) */
@@ -2567,6 +2638,19 @@ static void host_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv4,
 			break;
 		}
 		host_team_request(peer, now, machine_index, &header, payload);
+		break;
+	}
+	case _delta_message_shadowrun_request:
+	{
+		int machine_index = host_find_session(peer, ipv4, header.session);
+
+		if (machine_index < 0 || !peer->shadowrun || !peer->shadowrun->request ||
+			!host_shadowrun_client(peer, &peer->peers[machine_index]) || header.length < 1)
+		{
+			peer->dropped++;
+			break;
+		}
+		peer->shadowrun->request(peer->shadowrun->context, machine_index, payload, header.length);
 		break;
 	}
 	case _delta_message_report:
@@ -3859,6 +3943,17 @@ static void client_receive(struct delta_peer *peer, delta_u32 now, delta_u32 ipv
 		}
 		if (peer->grenades_client->counts)
 			peer->grenades_client->counts(peer->grenades_client->context, &counts);
+		break;
+	}
+	case _delta_message_shadowrun_state:
+	{
+		if (peer->client_state != _delta_peer_client_delta || !peer->shadowrun || !peer->shadowrun->state ||
+			!(peer->agreed & offered(peer) & CAPABILITY(_delta_capability_shadowrun)) || header.length < 1)
+		{
+			peer->dropped++;
+			break;
+		}
+		peer->shadowrun->state(peer->shadowrun->context, payload, header.length);
 		break;
 	}
 	case _delta_message_traits:
