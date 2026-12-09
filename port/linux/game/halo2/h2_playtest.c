@@ -2557,7 +2557,19 @@ void h2_play_update(void)
 	/* (h2-r4, a test: HALO_H2_PLAY_ROUTE_STAY=1 - once his test route is walked he stands there, no input: 01b's
 	bulkhead blast against a player standing at a spot, as retail's stand tests in xemu) */
 	if (HALO_ENV_ONCE("HALO_H2_PLAY_ROUTE_STAY") && hp.test_route_done)
+	{
+		/* (a value over 1: that many ticks, then the run ends) */
+		static long stay_since = -1;
+
+		if (stay_since < 0)
+			stay_since = now_tick();
+		if (atol(HALO_ENV_ONCE("HALO_H2_PLAY_ROUTE_STAY")) > 1 && now_tick() - stay_since > atol(HALO_ENV_ONCE("HALO_H2_PLAY_ROUTE_STAY")))
+		{
+			h2_play_summary("route stay over");
+			exit(EXIT_SUCCESS);
+		}
 		return;
+	}
 	/* (h2-play3, a test: HALO_H2_PLAY_DRIVE_AFTER=<tick> - he stands still until that game tick, then the drive test boards:
 	06b's Spectre once the spec-ops Elites hold its driver seat, as retail's player found it) */
 	if (getenv("HALO_H2_PLAY_DRIVE_AFTER") && now_tick() < atol(getenv("HALO_H2_PLAY_DRIVE_AFTER")))
