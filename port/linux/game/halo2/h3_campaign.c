@@ -6544,6 +6544,19 @@ static void run_update(void)
 		run_event("harness", "mission %s: %s, limit %ld s; %ld scripts, %ld beats (dormant scripts some wake names), %ld squads (%ld named by "
 			"ai_place), %ld trigger volumes, %ld zone sets", h3s.map, h3r.mode == 2 ? "play" : "fast", h3r.limit / 30, h3s.script_count, h3s.beats_total, h3s.squad_count,
 			h3s.squads_named, h3s.volume_count, h3s.zone_set_count);
+		/* (h3-camp3, Fable PC5/AC7: the run's switches first - every HALO_H3_* / HALO_STATE_* set in the environment) */
+		{
+			extern char **environ;
+			char text[900];
+			size_t used = 0;
+			char **e;
+
+			text[0] = 0;
+			for (e = environ; e && *e; e++)
+				if ((!strncmp(*e, "HALO_H3_", 8) || !strncmp(*e, "HALO_STATE_", 11) || !strncmp(*e, "HALO_AI", 7)) && used + strlen(*e) + 2 < sizeof(text))
+					used += (size_t)snprintf(text + used, sizeof(text) - used, "%s%s", used ? " " : "", *e);
+			run_event("harness", "settings: %s", text[0] ? text : "(none)");
+		}
 	}
 	/* (HALO_H3_RUN_CHAIN: the next mission begun - the harness's counts begin again) */
 	if (h3r.chained_map[0] && strcmp(h3r.chained_map, h3s.map))
@@ -7518,10 +7531,13 @@ void h3_campaign_update(void)
 	/* (HALO_H3_AI_DEBUG: where each script's thread is, once it has settled) */
 	if (h3s.log && h3s.clock == 120)
 	{
-		static char const *const kinds[NUMBER_OF_STEP_KINDS] = { "end", "wait", "sleep", "place", "erase", "kill", "wake", "call", "set", "jump", "jump unless",
+		/* (h3-camp3: no size given, so the check below catches a step kind added without its name - the AI merge left
+		ai_grenades' NULL in the thread dump) */
+		static char const *const kinds[] = { "end", "wait", "sleep", "place", "erase", "kill", "wake", "call", "set", "jump", "jump unless",
 			"zone set", "allegiance", "objective", "won", "save", "device", "object", "teleport", "device group", "fly", "speed", "unload", "load", "enter",
 			"command script", "erase current", "unit kill", "player exit", "volume teleport", "point teleport", "vehicle exit", "vignette", "reserve seat", "device flag",
-			"kill volume" };
+			"kill volume", "ai grenades" };
+		typedef char kinds_names_every_step_kind[NUMBEROF(kinds) == NUMBER_OF_STEP_KINDS ? 1 : -1];
 
 		for (i = 0; i < h3s.script_count; i++)
 		{
@@ -7748,8 +7764,10 @@ static void campaign_kills_update(void)
 		if (clear_seen && object->object.parent_object_index == NONE)
 		{
 			h3k.campaign_put_back++;
-			run_event("death", "the player %s (z %.1f): deathless - put back at %.1f %.1f %.1f", below ? "is below the world" : "is in a kill volume",
-				center.z, last_clear.x, last_clear.y, last_clear.z);
+			/* (h3-camp3, Fable PC1: the volume and the place named - 2313 put-backs could not be told apart) */
+			run_event("death", "the player %s%s at %.1f %.1f %.1f (z %.1f, structure BSP %d): deathless - put back at %.1f %.1f %.1f",
+				below ? "is below the world" : "is in a kill volume ", below ? "" : h3k.volumes[in].name, center.x, center.y, center.z,
+				center.z, (int)global_structure_bsp_index, last_clear.x, last_clear.y, last_clear.z);
 			object_set_position(unit, &last_clear, NULL, NULL);
 		}
 		return;
