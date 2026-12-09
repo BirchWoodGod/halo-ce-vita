@@ -361,6 +361,12 @@ H2_ALIGN void h2_range_damage(long object_index, struct damage_data const *damag
 		return;
 	/* (in units of the object's maximum vitality, so both engines' numbers are alike) */
 	/* (what was there to take: a body past empty is not damage dealt) */
+	/* (and from what was left: a body already past empty - a second hit in the killing tick - takes nothing more;
+	round 1's needler kill summed -507 for its pull from those - the audit's C4) */
+	if (shield_before < 0.0f)
+		shield_before = 0.0f;
+	if (body_before < 0.0f)
+		body_before = 0.0f;
 	shield_loss = (double)(shield_before - (object->object.shield_vitality > 0.0f ? object->object.shield_vitality : 0.0f)) * object->object.maximum_shield_vitality;
 	body_loss = (double)(body_before - (object->object.body_vitality > 0.0f ? object->object.body_vitality : 0.0f)) * object->object.maximum_body_vitality;
 	T.damage_events++;
