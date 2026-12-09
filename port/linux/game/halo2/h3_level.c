@@ -16698,6 +16698,24 @@ H3_ALIGN static boolean prop_collision_read(struct build *build, struct prop *pr
 		}
 		free(done);
 	}
+	/* (h3-camp4, Fable R10: each collision BSP's box logged with HALO_H3_PROP_COLLISION_LOG - 020's doors stayed passable) */
+	if (getenv("HALO_H3_PROP_COLLISION_LOG") && atoi(getenv("HALO_H3_PROP_COLLISION_LOG")) && out->counts[7])
+	{
+		float low[3] = { 1e30f, 1e30f, 1e30f }, high[3] = { -1e30f, -1e30f, -1e30f };
+		unsigned long vs = out->large ? 20 : 16;
+		long v;
+
+		for (v = 0; v < out->counts[7]; v++)
+			for (k = 0; k < 3; k++)
+			{
+				float x = readf(out->arrays[7] + vs * v + 4 * k);
+
+				low[k] = x < low[k] ? x : low[k];
+				high[k] = x > high[k] ? x : high[k];
+			}
+		platform_log("h3 level: %s: a collision BSP of %ld surfaces%s: box %.2f %.2f %.2f .. %.2f %.2f %.2f", prop->name, surfaces,
+			turned ? " (turned node)" : "", low[0], low[1], low[2], high[0], high[1], high[2]);
+	}
 	return TRUE;
 }
 
@@ -23005,6 +23023,24 @@ H3_ALIGN static unsigned long slot_group(long slot)
 	return slot < MAXIMUM_OBJECT_PALETTE ? 'scen' : slot < 2 * MAXIMUM_OBJECT_PALETTE ? 'lifi' : 'mach';
 }
 
+/* (h3-camp4, Fable R10: 020's doors) how many collision nodes past the first a key's object gets: this engine's collision
+model takes ONE BSP of a node - the one its region's permutation names (collision_models.c: bsps[perm]) - so round 3's other
+BSPs of a machine, written into the one node, were never tested (16 of 17 closed doors passable). Each is its own node now,
+and the object's model gets as many nodes (identity, children of "frame") so the object has a node matrix for each. Not
+for a model with an animation graph (its own nodes) nor one with no model. HALO_H3_MACHINE_NODES=0: one node, as before */
+H3_ALIGN static long key_extra_nodes(struct build const *build, struct object_key const *key, struct tag_layout const *layout)
+{
+	struct model_made const *model;
+
+	if (key->prop == NONE || key->model == NONE || !build->props[key->prop].more_collision_count ||
+		(getenv("HALO_H3_MACHINE_NODES") && !atoi(getenv("HALO_H3_MACHINE_NODES"))))
+		return 0;
+	model = &build->models[key->model];
+	if (model->nodes && model->nodes->graph != NONE && layout->graph_first != NONE)
+		return 0;
+	return build->props[key->prop].more_collision_count;
+}
+
 /* the instanced geometry's objects written: each slot's collision model
 (its definition's BSP at its scale), each model, each slot's object, the
 scenario's palettes and placements; the models' vertices and strips in the
@@ -23053,14 +23089,47 @@ H3_ALIGN static void objects_write(struct build *build, struct region *ti, struc
 			if (!tags->b.failed)
 				memcpy(region_at(tags, permutation), "__base", 7);
 		}
-		nodes = region_block(tags, root + 0x28C, 1, 64);
-		if (tags->b.failed)
-			return;
-		memcpy(region_at(tags, nodes), "frame", 6);
-		write16(region_at(tags, nodes + 0x20), 0);
-		write16(region_at(tags, nodes + 0x22), -1);
-		write16(region_at(tags, nodes + 0x24), -1);
-		write16(region_at(tags, nodes + 0x26), -1);
+		{
+			long extra = key_extra_nodes(build, key, layout), j;
+
+			nodes = region_block(tags, root + 0x28C, 1 + extra, 64);
+			if (tags->b.failed)
+				return;
+			for (j = 0; j <= extra; j++)
+			{
+				unsigned long n = nodes + 64 * (unsigned long)j;
+
+				if (j)
+					snprintf((char *)region_at(tags, n), 32, "frame%ld", j);
+				else
+					memcpy(region_at(tags, n), "frame", 6);
+				write16(region_at(tags, n + 0x20), 0);
+				write16(region_at(tags, n + 0x22), j ? 0 : -1);
+				write16(region_at(tags, n + 0x24), j && j < extra ? (short)(j + 1) : -1);
+				write16(region_at(tags, n + 0x26), !j && extra ? 1 : -1);
+			}
+			if (extra)
+			{
+				struct prop const *kp = &build->props[key->prop];
+
+				field = region_block(tags, nodes + 0x34, 1, 0x60);
+				if (tags->b.failed || !collision_convert(tags, field, key_collision(build, key), 0, 1, key->scale / 100.0f))
+				{
+					build_fail(build, "an instance's collision BSP is damaged");
+					return;
+				}
+				for (j = 0; j < extra; j++)
+				{
+					field = region_block(tags, nodes + 64 * (unsigned long)(j + 1) + 0x34, 1, 0x60);
+					if (tags->b.failed || !collision_convert(tags, field, &kp->more_collision[j], 0, 1, key->scale / 100.0f))
+					{
+						build_fail(build, "a machine's collision BSP is damaged");
+						return;
+					}
+				}
+				continue;
+			}
+		}
 		/* (round 6: a giant's other BSPs after its first, the node's too) */
 		{
 			struct prop const *kp = key->prop != NONE ? &build->props[key->prop] : NULL;
@@ -23213,18 +23282,34 @@ models:
 					return;
 				goto model_nodes_done;
 			}
-			node = region_block(tags, root + 0xB8, 1, 0x9C);
-			if (tags->b.failed)
-				return;
-			memcpy(region_at(tags, node), "frame", 6);
-			write16(region_at(tags, node + 0x20), -1);
-			write16(region_at(tags, node + 0x22), -1);
-			write16(region_at(tags, node + 0x24), -1);
-			writef(region_at(tags, node + 0x34 + 12), 1.0f);
-			writef(region_at(tags, node + 0x68), 1.0f);
-			writef(region_at(tags, node + 0x68 + 4), 1.0f);
-			writef(region_at(tags, node + 0x68 + 20), 1.0f);
-			writef(region_at(tags, node + 0x68 + 36), 1.0f);
+			{
+				long extra = 0, q, j;
+
+				for (q = 0; q < build->key_count; q++)
+					if (build->keys[q].model == i && key_extra_nodes(build, &build->keys[q], layout) > extra)
+						extra = key_extra_nodes(build, &build->keys[q], layout);
+				node = region_block(tags, root + 0xB8, 1 + extra, 0x9C);
+				if (tags->b.failed)
+					return;
+				for (j = 0; j <= extra; j++)
+				{
+					unsigned long n = node + 0x9C * (unsigned long)j;
+
+					if (j)
+						snprintf((char *)region_at(tags, n), 32, "frame%ld", j);
+					else
+						memcpy(region_at(tags, n), "frame", 6);
+					/* (h3-camp4: the next sibling, first child, parent; the extra nodes children of the first, at its place) */
+					write16(region_at(tags, n + 0x20), j && j < extra ? (short)(j + 1) : -1);
+					write16(region_at(tags, n + 0x22), !j && extra ? 1 : -1);
+					write16(region_at(tags, n + 0x24), j ? 0 : -1);
+					writef(region_at(tags, n + 0x34 + 12), 1.0f);
+					writef(region_at(tags, n + 0x68), 1.0f);
+					writef(region_at(tags, n + 0x68 + 4), 1.0f);
+					writef(region_at(tags, n + 0x68 + 20), 1.0f);
+					writef(region_at(tags, n + 0x68 + 36), 1.0f);
+				}
+			}
 model_nodes_done:
 			/* (a model of more parts than a geometry's 32 - Assembly's,
 			Icebox's, Waterfall's biggest, 48 to 85 - a geometry of 32 a
