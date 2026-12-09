@@ -1348,6 +1348,15 @@ char const *cache_files_multiplayer_region(
 {
 	csstrncpy(build, cache_file_globals.header.build, 0x20);
 	build[0x1F] = 0;
+	/* port: the Shadowrun prototype's ui.map (build 02.03.22.0274) opens its
+	System Link menus in its own mode, as its maps play there
+	(cache_files_map_plays_multiplayer) */
+	if (shadowrun_mode_active() &&
+		content_map_build_of(cache_file_globals.header.build, sizeof(cache_file_globals.header.build)) ==
+			CONTENT_MAP_BUILD_SHADOWRUN)
+	{
+		return "NTSC";
+	}
 
 	return cache_files_build_region(cache_file_globals.header.build);
 }
