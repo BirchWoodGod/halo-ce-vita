@@ -931,6 +931,14 @@ void shadowrun_buy_menu_rasterize(
 			}
 			shadowrun_draw_text(font_index, 2, &time_color, top, window.x0, window.y1, (short)(window.x0 + width / 2),
 				text);
+			/* (a zombie, red, centered in the right half: its 0x95F46) */
+			if (state.zombie)
+			{
+				static real_argb_color const zombie_red = { 0.75f, 1.0f, 0.0f, 0.0f };
+
+				shadowrun_draw_text(font_index, 2, &zombie_red, top, (short)(window.x0 + width / 2), window.y1,
+					window.x1, "Z O M B I E");
+			}
 			if (state.last_survivor || state.capturing)
 			{
 				if (state.last_survivor)

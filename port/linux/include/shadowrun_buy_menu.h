@@ -30,8 +30,8 @@ boolean game_engine_shadowrun_menus_held(void);
 /* what its game type's HUD (its engine's 0x95C60) shows a player: the
 phase's time left (0 the round, 1 the buy phase, 2 between rounds), whether
 the artifact is out (sudden death at the round's time), a capture's count,
-whether the player is the last defender near the artifact, and the team's
-lives (its 0x2A2444 + 1) */
+whether the player is the last defender near the artifact, the team's
+lives (its 0x2A2444 + 1) and whether the player is a zombie */
 struct shadowrun_hud_state
 {
 	long phase;
@@ -41,6 +41,7 @@ struct shadowrun_hud_state
 	long capture_ticks;
 	boolean last_survivor;
 	long lives;
+	boolean zombie;   /* its player's 0x3F: "Z O M B I E" */
 };
 boolean game_engine_shadowrun_hud_state(long player_index, struct shadowrun_hud_state *state);
 

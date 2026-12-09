@@ -56,7 +56,15 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/damage.h"
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
+#include "sound/game_sound.h"
 #include "game/players.h"
+#include "game/game_engine.h"
+#include "ai/ai.h"
+#include "ai/actors.h"
+#include "ai/encounters.h"
+#include "ai/ai_script.h"
+#include "memory/data.h"
+#include "scenario/scenario.h"
 #include "halo_port_limits.h"
 #include "shadowrun_mode.h"
 #include "shadowrun_abilities.h"
@@ -80,6 +88,11 @@ enum
 	SHADOWRUN_BIPED_UNIT_DATA_INDEX = 0x468,
 	/* the srud's magic1 reference's index (its reference at 0x100) */
 	SHADOWRUN_UNIT_DATA_MAGIC1_INDEX = 0x10C,
+	/* the srud's buy menu reference's index (its reference at 0x4F0), and
+	the buym's sound for a cast it cannot pay (its reference at 0x6F0) */
+	SHADOWRUN_UNIT_DATA_BUY_MENU_INDEX = 0x4FC,
+	SHADOWRUN_BUY_MENU_TAG = 0x6275796D,    /* 'buym' */
+	SHADOWRUN_BUY_MENU_CAST_FAILED_SOUND_INDEX = 0x6FC,
 	/* the selected magic slots (its unit's 0x534): an ability's index + 1 */
 	SHADOWRUN_MAGIC_TELEPORT = 1,
 	SHADOWRUN_MAGIC_GUST = 2,
@@ -97,6 +110,13 @@ enum
 	(0x53C, ten) a caster has */
 	MAXIMUM_SHADOWRUN_TREES = 1,
 	MAXIMUM_SHADOWRUN_THORNS = 10,
+	/* the elementals (its unit's 0x5D0, five) and the raised dead (0x5E4,
+	twenty) a caster keeps */
+	MAXIMUM_SHADOWRUN_SUMMONS = 5,
+	MAXIMUM_SHADOWRUN_ZOMBIES = 20,
+	/* the summon's second line test, for where it stands (0x61: the
+	structure and water, front-facing) */
+	SHADOWRUN_SUMMON_PLACE_COLLISION_FLAGS = 0x61,
 	/* its collision tests' flags (front-facing surfaces, the structure and
 	water) */
 	SHADOWRUN_TELEPORT_COLLISION_FLAGS = 0x61,
@@ -174,6 +194,12 @@ struct shadowrun_unit_abilities
 	boolean spirit_animal;             /* 0x5A4 */
 	boolean ghost;                     /* 0x72C */
 	long looping_effect_index;         /* 0x700 */
+	/* Summon Elemental's actors (0x5D0) and Resurrection's raised dead
+	(0x5E4), and the essence the elementals hold (0xA7C: off its most
+	until they die) */
+	long summon_actor_indices[MAXIMUM_SHADOWRUN_SUMMONS];
+	long zombie_actor_indices[MAXIMUM_SHADOWRUN_ZOMBIES];
+	long essence_held;                 /* 0xA7C */
 };
 
 /* ---------- globals */
@@ -198,13 +224,14 @@ static struct shadowrun_unit_abilities shadowrun_units[HALO_PORT_MAXIMUM_NETWORK
 
 /* the casters' creatures (its units' 0x5A5 summoned, 0x5A6 raised, the
 caster's player at 0x5C8): their kills are their casters' magic kills
-(its 0x98CC0). Filled by Summon Elemental and Resurrection's raised dead,
-neither made here yet */
-enum { MAXIMUM_SHADOWRUN_CREATURES = 32 };
+(its 0x98CC0). Filled by Summon Elemental and Resurrection's raised dead;
+a slot whose unit is gone is free again */
+enum { MAXIMUM_SHADOWRUN_CREATURES = 64 };
 static struct
 {
 	long object_index;
 	long caster_player_index;
+	boolean raised;
 } shadowrun_creatures[MAXIMUM_SHADOWRUN_CREATURES];
 
 /* ---------- private code */
@@ -232,6 +259,10 @@ static struct shadowrun_unit_abilities *shadowrun_unit_abilities_get(
 		abilities->looping_effect_index = NONE;
 		for (thorn = 0; thorn < MAXIMUM_SHADOWRUN_THORNS; thorn++)
 			abilities->thorn_indices[thorn] = NONE;
+		for (thorn = 0; thorn < MAXIMUM_SHADOWRUN_SUMMONS; thorn++)
+			abilities->summon_actor_indices[thorn] = NONE;
+		for (thorn = 0; thorn < MAXIMUM_SHADOWRUN_ZOMBIES; thorn++)
+			abilities->zombie_actor_indices[thorn] = NONE;
 	}
 	return abilities;
 }
@@ -282,8 +313,8 @@ static byte const *shadowrun_unit_level(
 }
 
 /* essence back (its 0x168B60): once the delay has passed since the last
-spend, the level's rate a second, up to its most; the delay counted
-before that */
+spend, the level's rate a second, up to its most less what its elementals
+hold (0xA7C; tech's 0xA6C: not yet); the delay counted before that */
 static void shadowrun_essence_update(
 	struct unit_datum *unit,
 	struct shadowrun_unit_abilities *abilities)
@@ -293,6 +324,7 @@ static void shadowrun_essence_update(
 	real per_second = level ? *(real const *)(level + SHADOWRUN_LEVEL_ESSENCE_PER_SECOND) : 0.0f;
 	real delay = level ? *(real const *)(level + SHADOWRUN_LEVEL_ESSENCE_DELAY) : 0.0f;
 
+	maximum = MAX(maximum - (real)abilities->essence_held, 0.0f);
 	if ((real)abilities->essence_ticks >= delay * (real)TICKS_PER_SECOND)
 		abilities->essence = PIN(abilities->essence + per_second * (1.0f / (real)TICKS_PER_SECOND), 0.0f, maximum);
 	else
@@ -344,6 +376,28 @@ static void shadowrun_unit_effect(
 		effect_new_from_object(effect->index, unit_index, unit_index, NONE, 0.0f, 0.0f, NULL, NULL);
 }
 
+/* a cast it could not pay for (its 0x156FA0 and 0x178720): its buy menu
+tag's (the srud's 0x4F0) 0x6F0 sound, for a local player's unit */
+static void shadowrun_cast_failed(
+	struct unit_datum *unit)
+{
+	struct player_datum *player = unit->unit.player_index != NONE ? player_try_and_get(unit->unit.player_index) : NULL;
+	byte const *biped_definition;
+	byte const *unit_data;
+	long unit_data_index, menu_index;
+	byte const *menu;
+
+	if (!player || player->local_player_index == NONE || unit->object.type != _object_type_biped)
+		return;
+	biped_definition = (byte const *)object_definition_get(unit->definition_index);
+	unit_data_index = *(long const *)(biped_definition + SHADOWRUN_BIPED_UNIT_DATA_INDEX);
+	unit_data = unit_data_index != NONE ? (byte const *)tag_get(SHADOWRUN_UNIT_DATA_TAG, unit_data_index) : NULL;
+	menu_index = unit_data ? *(long const *)(unit_data + SHADOWRUN_UNIT_DATA_BUY_MENU_INDEX) : NONE;
+	menu = menu_index != NONE ? (byte const *)tag_get(SHADOWRUN_BUY_MENU_TAG, menu_index) : NULL;
+	if (menu && *(long const *)(menu + SHADOWRUN_BUY_MENU_CAST_FAILED_SOUND_INDEX) != NONE)
+		unspatialized_impulse_sound_new(*(long const *)(menu + SHADOWRUN_BUY_MENU_CAST_FAILED_SOUND_INDEX), 1.0f);
+}
+
 /* the cast (its 0x15FB50): the direction now, the blink in the tag's ticks */
 static void shadowrun_teleport_cast(
 	long unit_index,
@@ -366,6 +420,7 @@ static void shadowrun_teleport_cast(
 	{
 		shadowrun_mode_log("teleport: unit %08lX has %.2f essence, needs %.0f", (unsigned long)unit_index,
 			abilities->essence, cost);
+		shadowrun_cast_failed(unit);
 		return;
 	}
 	abilities->distance = 0.0f;
@@ -501,7 +556,9 @@ enum
 	TREE_CAST_EFFECT = 0x2F8, TREE_LEVELS = 0x30C,
 	/* Resurrection (its 0x1607F0) */
 	RESURRECTION_CAST_DAMAGE = 0x80, RESURRECTION_CAST_EFFECT = 0x90, RESURRECTION_COOLDOWN = 0xA0,
-	RESURRECTION_RADIUS = 0xA4, RESURRECTION_ZOMBIES = 0x104, RESURRECTION_LEVELS = 0x108,
+	RESURRECTION_RADIUS = 0xA4, RESURRECTION_ZOMBIE_ENCOUNTER = 0xA8, RESURRECTION_ZOMBIE_MAXIMUM = 0xC8,
+	RESURRECTION_ZOMBIE_EFFECT = 0xD0, RESURRECTION_ZOMBIE_DAMAGE = 0xE0, RESURRECTION_PROJECTILE = 0xF4,
+	RESURRECTION_ZOMBIES = 0x104, RESURRECTION_LEVELS = 0x108,
 	/* Strangle (its 0x164A30, growth 0x158210) */
 	STRANGLE_SCENERY = 0x180, STRANGLE_COOLDOWN = 0x190, STRANGLE_GROW_TICKS = 0x194, STRANGLE_RANGE = 0x19C,
 	STRANGLE_SPACING = 0x1A8, STRANGLE_JITTER = 0x1AC, STRANGLE_GROWN_SCALE = 0x1B8,
@@ -509,7 +566,12 @@ enum
 	STRANGLE_LIFETIME = 0x1CC, STRANGLE_DAMAGE = 0x1D8, STRANGLE_PROJECTILE = 0x1E8, STRANGLE_CAST_DAMAGE = 0x1F8,
 	STRANGLE_CAST_EFFECT = 0x208, STRANGLE_LEVELS = 0x218,
 	/* Summon Elemental (its 0x160150, its actors 0x160030) */
-	SUMMON_COOLDOWN = 0x280, SUMMON_CAST_DAMAGE = 0x2E4, SUMMON_CAST_EFFECT = 0x2F4, SUMMON_LEVELS = 0x308,
+	SUMMON_COOLDOWN = 0x280, SUMMON_RANGE = 0x284, SUMMON_ENCOUNTER = 0x288, SUMMON_MAXIMUM = 0x2A8,
+	SUMMON_BIRTH_EFFECT = 0x2B0, SUMMON_DAMAGE = 0x2C0, SUMMON_PROJECTILE = 0x2D4, SUMMON_CAST_DAMAGE = 0x2E4,
+	SUMMON_CAST_EFFECT = 0x2F4, SUMMON_LEVELS = 0x308,
+	/* the essence an elemental holds while it lives (its level element's
+	0x108) */
+	SHADOWRUN_MAGIC_LEVEL_HELD = 0x108,
 	/* Spirit Animal (its 0x1656C0, drain and growth 0x165830, end 0x160E40) */
 	SPIRIT_COOLDOWN = 0x80, SPIRIT_DAMAGE = 0x84, SPIRIT_EFFECT = 0x94, SPIRIT_CAST_DAMAGE = 0xA8,
 	SPIRIT_CAST_EFFECT = 0xB8, SPIRIT_LEVELS = 0xCC,
@@ -605,6 +667,82 @@ static void shadowrun_magic_cast_effects(
 		shadowrun_unit_effect(unit_index, (struct tag_reference const *)(magic + effect_offset));
 }
 
+/* the essence an elemental holds taken off its most (its 0x15CE50): FALSE,
+and none taken, without room under its level's most for it with what is
+held already (tech's 0xA6C: not yet) */
+static boolean shadowrun_essence_hold(
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities,
+	long held)
+{
+	byte const *level = shadowrun_unit_level(unit);
+	long maximum = level ? *(long const *)(level + SHADOWRUN_LEVEL_ESSENCE_MAXIMUM) : 0;
+
+	if ((real)maximum - ((real)abilities->essence_held + (real)held) < 0.0f)
+		return FALSE;
+	abilities->essence_held += held;
+	return TRUE;
+}
+
+/* a spell's projectile (its 0x15FEB0; Gust's, Tree of Life's, Strangle's
+and Summon Elemental's: what is seen flying from the caster): at the
+caster's "body" marker along its aim, its own speed from its tag, kept
+inside the world from the caster's eye as a player's shots are */
+static void shadowrun_magic_projectile(
+	long unit_index,
+	struct unit_datum *unit,
+	byte const *magic,
+	long projectile_offset)
+{
+	long definition_index = shadowrun_magic_reference(magic, projectile_offset);
+	struct object_marker marker;
+	struct object_placement_data data;
+	boolean player = unit->unit.player_index != NONE;
+	long projectile_index;
+
+	if (definition_index == NONE)
+		return;
+	object_placement_data_new(&data, definition_index, unit_index);
+	if (object_get_marker_by_name(unit_index, "body", &marker, 1) > 0)
+		data.position = marker.matrix.position;
+	else
+		data.position = unit->object.bounding_sphere_center;
+	data.forward = unit->unit.aiming_vector;
+	data.up = *global_up3d;
+	normalize3d(perpendicular3d(&data.forward, &data.up));
+	data.translational_velocity = *global_zero_vector3d;
+	if (player)
+		SET_FLAG(data.flags, _new_object_never_automatically_delete_bit, TRUE);
+	projectile_index = object_new(&data);
+	if (projectile_index != NONE && player)
+	{
+		real_point3d camera_position;
+
+		unit_get_camera_position(unit_index, &camera_position);
+		object_force_inside_bsp_ignoring(projectile_index, &camera_position, NONE);
+	}
+}
+
+/* whether Resurrection raises bodies as zombies (its tag's 0x104; off on
+its maps; HALO_SHADOWRUN_TEST_ZOMBIES=1, logged, turns it on to test) */
+static boolean shadowrun_resurrection_zombies(
+	byte const *magic)
+{
+	static boolean logged = FALSE;
+	char const *value = getenv("HALO_SHADOWRUN_TEST_ZOMBIES");
+
+	if (value && atol(value) != 0)
+	{
+		if (!logged)
+		{
+			shadowrun_mode_log("test: Resurrection raises zombies (HALO_SHADOWRUN_TEST_ZOMBIES)");
+			logged = TRUE;
+		}
+		return TRUE;
+	}
+	return (*(byte const *)(magic + 0x104)) != 0;
+}
+
 /* a cast's cost spent (none for an actor: its unit's 0x1B4), FALSE and
 nothing spent without enough */
 static boolean shadowrun_magic_pay(
@@ -622,6 +760,7 @@ static boolean shadowrun_magic_pay(
 		return TRUE;
 	shadowrun_mode_log("%s: unit %08lX has %.2f essence, needs %.0f", name, (unsigned long)unit_index, abilities->essence,
 		cost);
+	shadowrun_cast_failed(unit);
 	return FALSE;
 }
 
@@ -710,6 +849,7 @@ static void shadowrun_cast_gust(
 
 	if (!shadowrun_magic_pay(unit_index, unit, abilities, magic, GUST_LEVELS, "gust"))
 		return;
+	shadowrun_magic_projectile(unit_index, unit, magic, GUST_PROJECTILE);
 	shadowrun_magic_cast_effects(unit_index, magic, GUST_CAST_DAMAGE, GUST_CAST_EFFECT);
 	abilities->cooldown = shadowrun_magic_long(magic, GUST_COOLDOWN);
 	if (shadowrun_magic_aim(unit_index, unit, range, &origin, &collision))
@@ -795,8 +935,10 @@ static void shadowrun_cast_tree_of_life(
 		{
 			shadowrun_mode_log("tree of life: unit %08lX has %.2f essence, needs %.0f", (unsigned long)unit_index,
 				abilities->essence, cost);
+			shadowrun_cast_failed(unit);
 			return;
 		}
+		shadowrun_magic_projectile(unit_index, unit, magic, TREE_PROJECTILE);
 		shadowrun_magic_cast_effects(unit_index, magic, TREE_CAST_DAMAGE, TREE_CAST_EFFECT);
 		abilities->cooldown = shadowrun_magic_long(magic, TREE_COOLDOWN);
 		abilities->grow_ticks = 0;
@@ -890,6 +1032,7 @@ static void shadowrun_cast_strangle(
 
 	if (!shadowrun_magic_pay(unit_index, unit, abilities, magic, STRANGLE_LEVELS, "strangle"))
 		return;
+	shadowrun_magic_projectile(unit_index, unit, magic, STRANGLE_PROJECTILE);
 	shadowrun_magic_cast_effects(unit_index, magic, STRANGLE_CAST_DAMAGE, STRANGLE_CAST_EFFECT);
 	abilities->cooldown = shadowrun_magic_long(magic, STRANGLE_COOLDOWN);
 	abilities->grow_ticks = 0;
@@ -988,6 +1131,235 @@ static void shadowrun_strangle_update(
 	}
 }
 
+/* a creature of a caster's (its unit's 0x5A5 summoned or 0x5A6 raised,
+its caster's player at 0x5C8), a free slot taken */
+static void shadowrun_creature_add(
+	long unit_index,
+	long caster_player_index,
+	boolean raised)
+{
+	long creature;
+	long free_creature = NONE;
+
+	for (creature = 0; creature < MAXIMUM_SHADOWRUN_CREATURES; creature++)
+	{
+		long object_index = shadowrun_creatures[creature].object_index;
+
+		if (object_index == unit_index || object_index == NONE || !object_try_and_get(object_index))
+		{
+			free_creature = creature;
+			if (object_index == unit_index)
+				break;
+		}
+	}
+	if (free_creature == NONE)
+	{
+		shadowrun_mode_log("creatures: no room for unit %08lX", (unsigned long)unit_index);
+		return;
+	}
+	shadowrun_creatures[free_creature].object_index = unit_index;
+	shadowrun_creatures[free_creature].caster_player_index = caster_player_index;
+	shadowrun_creatures[free_creature].raised = raised;
+}
+
+/* an actor's unit, NONE when the actor or its unit is gone or dead (its
+0x160030's test) */
+static long shadowrun_actor_living_unit(
+	long actor_index)
+{
+	struct actor_datum *actor = actor_index != NONE ? actor_try_and_get(actor_index) : NULL;
+	struct object_datum *object = actor && actor->meta.unit_index != NONE ? object_try_and_get(actor->meta.unit_index) : NULL;
+
+	if (!object || TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+		return NONE;
+	return actor->meta.unit_index;
+}
+
+/* an actor from a scenario encounter (or its squad or platoon) by name, as
+its ai_place does (its 0x43030, then 0x4A210: Halo's encounter_create, there
+handing back the actor it placed last); NONE when it has none or placed
+none */
+static long shadowrun_actor_place(
+	char const *ai_name)
+{
+	long ai_reference = NONE;
+	long encounter_index, squad_index, platoon_index;
+	long before[64];
+	long before_count = 0;
+	struct data_iterator iterator;
+	struct actor_datum *actor;
+	long placed = NONE;
+
+	if (!ai_name[0] || !ai_index_from_string(global_scenario_get(), ai_name, &ai_reference) || ai_reference == NONE)
+		return NONE;
+	encounter_index = ai_reference & UNSIGNED_SHORT_MAX;
+	squad_index = ((unsigned long)ai_reference >> 30) == 2 ? (ai_reference >> 16) & UNSIGNED_CHAR_MAX : NONE;
+	platoon_index = ((unsigned long)ai_reference >> 30) == 1 ? (ai_reference >> 16) & UNSIGNED_CHAR_MAX : NONE;
+	/* (what the encounter had, to find the one it places) */
+	data_iterator_new(&iterator, actor_data);
+	while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) == encounter_index && before_count < NUMBEROF(before))
+			before[before_count++] = iterator.datum_index;
+	}
+	encounter_create(encounter_index, (short)platoon_index, (short)squad_index);
+	data_iterator_new(&iterator, actor_data);
+	while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		long index;
+
+		if (DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) != encounter_index)
+			continue;
+		for (index = 0; index < before_count && before[index] != iterator.datum_index; index++)
+			;
+		if (index == before_count)
+			placed = iterator.datum_index;
+	}
+	return placed;
+}
+
+/* a caster's creature made the caster's: its actor and unit on the
+caster's team, its colors the caster's (its 0x84770), counted as the
+caster's for its kills */
+static void shadowrun_creature_take(
+	long actor_index,
+	long caster_player_index,
+	boolean raised)
+{
+	struct actor_datum *actor = actor_get(actor_index);
+	long unit_index = actor->meta.unit_index;
+	struct player_datum *caster = caster_player_index != NONE ? player_try_and_get(caster_player_index) : NULL;
+	struct unit_datum *unit = unit_index != NONE ? unit_try_and_get(unit_index) : NULL;
+
+	if (!caster || !unit)
+		return;
+	actor->meta.team_index = (short)caster->team_index;
+	unit->object.owner_team_index = (short)caster->team_index;
+	shadowrun_creature_add(unit_index, caster_player_index, raised);
+	{
+		union real_rgb_color color;
+		short index;
+
+		game_engine_player_get_change_color(&color, caster_player_index);
+		for (index = 0; index < NUMBER_OF_OBJECT_CHANGE_COLORS; index++)
+			unit->object.base_change_colors[index] = color;
+	}
+}
+
+/* a caster's creatures no more alive let go (its 0x160030 for the
+elementals, giving back the essence each held; 0x1607F0's own loop for
+the raised): how many are left */
+static long shadowrun_summons_update(
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities,
+	byte const *magic)
+{
+	byte const *level = shadowrun_magic_level(magic, SUMMON_LEVELS);
+	long held = level && unit->unit.actor_index == NONE ? shadowrun_magic_long(level, SHADOWRUN_MAGIC_LEVEL_HELD) : 0;
+	long living = 0;
+	long index;
+
+	for (index = 0; index < MAXIMUM_SHADOWRUN_SUMMONS; index++)
+	{
+		long actor_index = abilities->summon_actor_indices[index];
+
+		if (actor_index == NONE)
+			continue;
+		if (shadowrun_actor_living_unit(actor_index) != NONE)
+		{
+			living++;
+			continue;
+		}
+		/* (its HUD's marker for it cleared too, 0xC8FC0: not drawn here) */
+		abilities->essence_held -= held;
+		abilities->summon_actor_indices[index] = NONE;
+		shadowrun_mode_log("summon elemental: actor %08lX gone, %ld essence back", (unsigned long)actor_index, held);
+	}
+	return living;
+}
+
+static long shadowrun_zombies_living(
+	struct shadowrun_unit_abilities *abilities)
+{
+	long living = 0;
+	long index;
+
+	for (index = 0; index < MAXIMUM_SHADOWRUN_ZOMBIES; index++)
+	{
+		if (abilities->zombie_actor_indices[index] == NONE)
+			continue;
+		if (shadowrun_actor_living_unit(abilities->zombie_actor_indices[index]) != NONE)
+			living++;
+		else
+			abilities->zombie_actor_indices[index] = NONE;
+	}
+	return living;
+}
+
+/* a body raised as the caster's zombie (its 0x158E70, Resurrection with
+its tag's 0x104 on): an actor of the encounter its tag names (0xA8) where
+the body lay, the caster's, with the tag's effect on it (0xD0) and its
+damage effect (0xE0); FALSE when none was placed */
+static boolean shadowrun_zombie_raise(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities,
+	byte const *magic,
+	real_point3d const *position)
+{
+	char name[TAG_STRING_LENGTH + 1];
+	long actor_index;
+	long zombie_unit_index;
+	long index;
+
+	csstrncpy(name, (char const *)(magic + RESURRECTION_ZOMBIE_ENCOUNTER), sizeof(name) - 1);
+	name[TAG_STRING_LENGTH] = 0;
+	actor_index = shadowrun_actor_place(name);
+	zombie_unit_index = actor_index != NONE ? actor_get(actor_index)->meta.unit_index : NONE;
+	if (zombie_unit_index == NONE)
+	{
+		shadowrun_mode_log("resurrection: no zombie placed from \"%s\"", name);
+		return FALSE;
+	}
+	for (index = 0; index < MAXIMUM_SHADOWRUN_ZOMBIES; index++)
+	{
+		if (abilities->zombie_actor_indices[index] == NONE)
+		{
+			abilities->zombie_actor_indices[index] = actor_index;
+			break;
+		}
+	}
+	if (unit->unit.player_index != NONE)
+	{
+		shadowrun_creature_take(actor_index, unit->unit.player_index, TRUE);
+		/* (its unit's 0x1AC flag 8: raised; its name and HUD: not here) */
+		object_set_position(zombie_unit_index, position, NULL, NULL);
+		shadowrun_magic_damage(unit_index, unit_index, shadowrun_magic_reference(magic, RESURRECTION_ZOMBIE_DAMAGE), NULL);
+		shadowrun_unit_effect(zombie_unit_index, (struct tag_reference const *)(magic + RESURRECTION_ZOMBIE_EFFECT));
+	}
+	shadowrun_mode_log("resurrection: zombie actor %08lX (unit %08lX) raised for player %08lX", (unsigned long)actor_index,
+		(unsigned long)zombie_unit_index, (unsigned long)unit->unit.player_index);
+	return TRUE;
+}
+
+/* the player a dead body was the unit of (its unit's 0x1DC): the player
+whose dead unit it is, else the unit's own */
+static long shadowrun_body_player(
+	long body_index,
+	struct unit_datum *body)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (player->dead_unit_index == body_index)
+			return iterator.datum_index;
+	}
+	return body->unit.player_index;
+}
+
 /* Resurrection (its 0x1607F0): the dead of the caster's team near it come
 back where they lie, their players spawned there at once (its tag's 0x104
 off: with it on, its own raises them as actors, not here), their bodies
@@ -1005,13 +1377,19 @@ static void shadowrun_cast_resurrection(
 	real cost = level && unit->unit.actor_index == NONE ? (real)*(long const *)(level + SHADOWRUN_MAGIC_LEVEL_ESSENCE) : 0.0f;
 	long raised = 0;
 
+	long zombies = shadowrun_zombies_living(abilities);
+
+	/* (no more than its tag's raised dead alive, twenty at most: 0x1608A0) */
+	if (zombies >= MAXIMUM_SHADOWRUN_ZOMBIES || zombies >= shadowrun_magic_long(magic, RESURRECTION_ZOMBIE_MAXIMUM))
+		return;
+	abilities->cooldown = shadowrun_magic_long(magic, RESURRECTION_COOLDOWN);
 	if (abilities->essence < cost)
 	{
 		shadowrun_mode_log("resurrection: unit %08lX has %.2f essence, needs %.0f", (unsigned long)unit_index,
 			abilities->essence, cost);
+		shadowrun_cast_failed(unit);
 		return;
 	}
-	abilities->cooldown = shadowrun_magic_long(magic, RESURRECTION_COOLDOWN);
 	shadowrun_magic_cast_effects(unit_index, magic, RESURRECTION_CAST_DAMAGE, RESURRECTION_CAST_EFFECT);
 	object_iterator_new(&iterator, FLAG(_object_type_biped), 0);
 	while ((object = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
@@ -1021,6 +1399,12 @@ static void shadowrun_cast_resurrection(
 		long player_index;
 		struct player_datum *player;
 
+		if (TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+		{
+			shadowrun_mode_log("resurrection: body %08lX team %d (caster's %d) %.2f away (within %.2f)",
+				(unsigned long)iterator.index, (int)object->object.owner_team_index, (int)unit->object.owner_team_index,
+				sqrtf(distance_squared3d(&object->object.bounding_sphere_center, &unit->object.bounding_sphere_center)), radius);
+		}
 		if (!TEST_FLAG(object->object.damage_flags, _object_dead_bit) ||
 			object->object.owner_team_index != unit->object.owner_team_index ||
 			distance_squared3d(&object->object.bounding_sphere_center, &unit->object.bounding_sphere_center) >
@@ -1028,14 +1412,35 @@ static void shadowrun_cast_resurrection(
 		{
 			continue;
 		}
-		if (shadowrun_magic_long(magic, RESURRECTION_ZOMBIES) & 0xFF)
+		/* (its tag's 0x104 on: any body of the team rises as the caster's
+		zombie, an actor, 0x158E70; off on its maps) */
+		if (shadowrun_resurrection_zombies(magic))
+		{
+			if (zombies < MAXIMUM_SHADOWRUN_ZOMBIES &&
+				shadowrun_zombie_raise(unit_index, unit, abilities, magic, &object->object.bounding_sphere_center))
+			{
+				object_delete(body_index);
+				raised++;
+				zombies++;
+			}
 			continue;
-		player_index = body->unit.player_index;
+		}
+		/* (its body's player, 0x1DC: ours is the player whose dead unit it
+		is) */
+		player_index = shadowrun_body_player(body_index, body);
 		player = player_index != NONE ? player_try_and_get(player_index) : NULL;
 		if (!player || player->unit_index != NONE)
+		{
+			shadowrun_mode_log("resurrection: body %08lX has no player waiting (%08lX)", (unsigned long)body_index,
+				(unsigned long)player_index);
 			continue;
+		}
 		if (!game_engine_shadowrun_resurrect(player_index, &object->object.bounding_sphere_center))
+		{
+			shadowrun_mode_log("resurrection: body %08lX: its player %08lX cannot spawn now", (unsigned long)body_index,
+				(unsigned long)player_index);
 			continue;
+		}
 		object_delete(body_index);
 		raised++;
 	}
@@ -1044,20 +1449,116 @@ static void shadowrun_cast_resurrection(
 	shadowrun_mode_log("resurrection: cast by unit %08lX, %ld raised", (unsigned long)unit_index, raised);
 }
 
-/* Summon Elemental (its 0x160150): its cost and effects; the elemental it
-calls is an actor from the map's encounters (its 0x160030 keeps five),
-not here */
+/* Summon Elemental (its 0x160150): an actor from the map's encounter its
+tag names (0x288, "elemental"), the caster's, standing where its aim meets
+the world within the tag's range (0x284), up to the tag's most alive
+(0x2A8, five at most: its unit's 0x5D0). It costs the level's essence and
+holds more (0x108) off its most until it dies (0x160030 gives it back).
+Aimed at one of the caster's own living elementals, the cast sends it away
+instead */
 static void shadowrun_cast_summon_elemental(
 	long unit_index,
 	struct unit_datum *unit,
 	struct shadowrun_unit_abilities *abilities,
 	byte const *magic)
 {
-	if (!shadowrun_magic_pay(unit_index, unit, abilities, magic, SUMMON_LEVELS, "summon elemental"))
+	byte const *level = shadowrun_magic_level(magic, SUMMON_LEVELS);
+	boolean paying = level && unit->unit.actor_index == NONE;
+	real cost = paying ? (real)shadowrun_magic_long(level, SHADOWRUN_MAGIC_LEVEL_ESSENCE) : 0.0f;
+	long held = paying ? shadowrun_magic_long(level, SHADOWRUN_MAGIC_LEVEL_HELD) : 0;
+	real range = shadowrun_magic_real(magic, SUMMON_RANGE);
+	long living = shadowrun_summons_update(unit, abilities, magic);
+	struct collision_result collision;
+	real_point3d origin, point;
+	char name[TAG_STRING_LENGTH + 1];
+	long actor_index, summon_unit_index, index;
+
+	if (living >= MAXIMUM_SHADOWRUN_SUMMONS)
+		return;
+	/* (aimed at its own: sent away, its essence back, 0x1603A4 on) */
+	if (shadowrun_magic_aim(unit_index, unit, range, &origin, &collision) && collision.type == _collision_result_object &&
+		collision.object_index != NONE)
+	{
+		for (index = 0; index < MAXIMUM_SHADOWRUN_SUMMONS; index++)
+		{
+			long actor = abilities->summon_actor_indices[index];
+
+			if (actor != NONE && shadowrun_actor_living_unit(actor) == collision.object_index)
+			{
+				actor_kill(actor, TRUE, FALSE);
+				abilities->essence_held -= held;
+				abilities->summon_actor_indices[index] = NONE;
+				abilities->cooldown = shadowrun_magic_long(magic, SUMMON_COOLDOWN);
+				shadowrun_mode_log("summon elemental: unit %08lX sent its elemental (actor %08lX) away", (unsigned long)unit_index,
+					(unsigned long)actor);
+				return;
+			}
+		}
+	}
+	/* (where it stands: the world along the aim, else the range's end) */
+	{
+		real_vector3d vector;
+
+		vector.i = unit->unit.aiming_vector.i * range;
+		vector.j = unit->unit.aiming_vector.j * range;
+		vector.k = unit->unit.aiming_vector.k * range;
+		if (collision_test_vector(SHADOWRUN_SUMMON_PLACE_COLLISION_FLAGS, &origin, &vector, unit_index, &collision))
+			point = collision.point;
+		else
+			point_from_line3d(&origin, &vector, 1.0f, &point);
+	}
+	if (living >= shadowrun_magic_long(magic, SUMMON_MAXIMUM))
 		return;
 	abilities->cooldown = shadowrun_magic_long(magic, SUMMON_COOLDOWN);
+	/* (enough essence, and room under its most for what it holds: 0x15CE50) */
+	if (abilities->essence - cost < 0.0f || !shadowrun_essence_hold(unit, abilities, held))
+	{
+		shadowrun_mode_log("summon elemental: unit %08lX has %.2f essence (%ld held), needs %.0f and %ld to hold",
+			(unsigned long)unit_index, abilities->essence, abilities->essence_held, cost, held);
+		shadowrun_cast_failed(unit);
+		return;
+	}
 	shadowrun_magic_cast_effects(unit_index, magic, SUMMON_CAST_DAMAGE, SUMMON_CAST_EFFECT);
-	shadowrun_mode_log("summon elemental: cast by unit %08lX (its elemental actor: not yet)", (unsigned long)unit_index);
+	csstrncpy(name, (char const *)(magic + SUMMON_ENCOUNTER), sizeof(name) - 1);
+	name[TAG_STRING_LENGTH] = 0;
+	actor_index = shadowrun_actor_place(name);
+	/* (its spell's projectile from the caster, 0x15FEB0) */
+	shadowrun_magic_projectile(unit_index, unit, magic, SUMMON_PROJECTILE);
+	summon_unit_index = actor_index != NONE ? actor_get(actor_index)->meta.unit_index : NONE;
+	if (summon_unit_index == NONE)
+	{
+		/* (its essence stays held: as its own, which gives it back only
+		when an elemental it keeps dies) */
+		shadowrun_mode_log("summon elemental: no actor placed from \"%s\"", name);
+		return;
+	}
+	shadowrun_essence_spend(abilities, cost);
+	for (index = 0; index < MAXIMUM_SHADOWRUN_SUMMONS; index++)
+	{
+		if (abilities->summon_actor_indices[index] == NONE)
+		{
+			abilities->summon_actor_indices[index] = actor_index;
+			break;
+		}
+	}
+	if (unit->unit.player_index == NONE)
+		return;
+	shadowrun_creature_take(actor_index, unit->unit.player_index, FALSE);
+	/* (its name from the tag's string list, 0x320, its unit's 0x5CC and
+	0x1AC flag 4: not drawn here) */
+	object_set_position(summon_unit_index, &point, NULL, NULL);
+	{
+		real_vector3d away;
+
+		away.i = -unit->unit.aiming_vector.i;
+		away.j = -unit->unit.aiming_vector.j;
+		away.k = -unit->unit.aiming_vector.k;
+		shadowrun_magic_damage(unit_index, unit_index, shadowrun_magic_reference(magic, SUMMON_DAMAGE), &away);
+	}
+	shadowrun_unit_effect(summon_unit_index, (struct tag_reference const *)(magic + SUMMON_BIRTH_EFFECT));
+	shadowrun_mode_log("summon elemental: unit %08lX summoned actor %08lX (unit %08lX) at (%.2f %.2f %.2f), %ld alive",
+		(unsigned long)unit_index, (unsigned long)actor_index, (unsigned long)summon_unit_index, point.x, point.y, point.z,
+		living + 1);
 }
 
 /* a lasting spell's looping effect on the caster (its 0x79160, kept at its
@@ -1227,7 +1728,11 @@ static void shadowrun_other_magic_update(
 	if (magic1)
 		shadowrun_tree_update(abilities, magic1);
 	if (magic2)
+	{
 		shadowrun_strangle_update(abilities, magic2);
+		/* (its elementals let go as they die, their essence back: 0x160030) */
+		shadowrun_summons_update(unit, abilities, magic2);
+	}
 	if (magic3)
 	{
 		shadowrun_ghost_update(unit_index, unit, abilities, magic3);
@@ -1258,7 +1763,9 @@ static void shadowrun_test_spell(
 	}
 	abilities->charges[slot - 1] = 1;
 	abilities->selected_slot = slot;
-	if (!shadowrun_abilities_essence(unit->unit.player_index, &essence, &maximum) || essence < (real)maximum ||
+	/* (full: its most less what its elementals hold) */
+	if (!shadowrun_abilities_essence(unit->unit.player_index, &essence, &maximum) ||
+		essence < (real)(maximum - abilities->essence_held) ||
 		game_time_get() % (3 * TICKS_PER_SECOND) != 0)
 	{
 		return;

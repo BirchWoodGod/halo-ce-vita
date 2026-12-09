@@ -177,6 +177,9 @@ struct shadowrun_player
 	long last_survivor_time;    /* 0x2A2470: when it was last paid for it */
 	boolean resurrected;        /* its player's 0x1AC: to spawn where it lay */
 	real_point3d resurrect_position; /* 0x1A0 */
+	boolean zombie;             /* its player's 0x3F (Halo's pad byte there):
+		playing on past its lives this round, with the settings' 0x08 on
+		(its HUD's "Z O M B I E") */
 };
 
 /* ---------- prototypes */
@@ -542,6 +545,15 @@ static void shadowrun_teams_alive(
 			shadowrun_globals.team_lives[team] > 0)
 		{
 			alive[team] = TRUE;
+			/* (its 0x97EAA on: one still in it past its lives this round,
+			outside the time between rounds, is a zombie when the settings'
+			0x08 says so; the rest are not) */
+			if (round_player)
+			{
+				round_player->zombie = round_player->deaths >= lives &&
+					round_player->death_round == shadowrun_globals.round && !shadowrun_globals.between_rounds &&
+					shadowrun_globals.settings.no_elimination;
+			}
 		}
 	}
 }
@@ -785,12 +797,14 @@ static void shadowrun_engine_update(
 		return;
 	}
 	/* a team left with none alive and no lives loses it (both: red wins,
-	as its own engine has it) */
-	if (!settings->no_elimination)
+	as its own engine has it); its players' zombie flags each update
+	(0x97E5A on), whatever the settings */
 	{
 		boolean alive[NUMBER_OF_SHADOWRUN_TEAMS];
 
 		shadowrun_teams_alive(alive);
+		if (settings->no_elimination)
+			return;
 		if (!alive[0] && alive[1])
 		{
 			shadowrun_globals.team_rounds[1]++;
@@ -1298,6 +1312,9 @@ boolean game_engine_shadowrun_hud_state(
 	state->capturing = shadowrun_globals.capturing;
 	state->capture_ticks = shadowrun_globals.capture_ticks;
 	state->last_survivor = round_player->last_survivor;
+	/* (its flag is worked out in every phase, false outside a round's;
+	this update's stops early outside one, so it is read in one only) */
+	state->zombie = state->phase == 0 && round_player->zombie;
 	state->lives = shadowrun_globals.team_lives[shadowrun_team(player_get(player_index)->team_index)] + 1;
 	return TRUE;
 }
