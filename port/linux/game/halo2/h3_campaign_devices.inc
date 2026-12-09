@@ -626,6 +626,10 @@ static void devices_platform_move(struct h3d_machine *m, float before)
 
 	devices_platform_place(m, before, &forward, &up, &from);
 	devices_platform_place(m, m->position, &forward, &up, &to);
+	if (getenv("HALO_H3_RIDE_LOG"))
+		platform_log("h3 devices: platform %s %08lx moves %.3f -> %.3f: z %.2f -> %.2f, its object at %.2f %.2f %.2f radius %.1f", m->tag,
+			(unsigned long)m->object, before, m->position, from.z, to.z, object->object.position.x, object->object.position.y,
+			object->object.position.z, object->object.bounding_sphere_radius);
 	delta.i = to.x - from.x, delta.j = to.y - from.y, delta.k = to.z - from.z;
 	object_iterator_new(&iterator, _object_mask_unit, 0);
 	while ((other = object_iterator_next(&iterator)) != NULL && rider_count < 16)
@@ -654,6 +658,16 @@ static void devices_platform_move(struct h3d_machine *m, float before)
 				riders[rider_count++] = iterator.index;
 				continue;
 			}
+		}
+		{
+			boolean hit = collision_test_vector(FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_machines_bit) |
+				FLAG(_collision_test_front_facing_surfaces_bit), &start, &down, iterator.index, &collision);
+
+			if (getenv("HALO_H3_RIDE_LOG"))
+				platform_log("h3 devices: rider test: platform %s %08lx at z %.2f, unit %08lx at %.2f %.2f %.2f: %s %d %08lx at z %.2f", m->tag,
+					(unsigned long)m->object, from.z, (unsigned long)iterator.index, other->object.position.x, other->object.position.y,
+					other->object.position.z, hit ? "hit" : "no hit", (int)collision.type, (unsigned long)(hit ? collision.object_index : NONE),
+					hit ? collision.point.z : 0.0f);
 		}
 		if (collision_test_vector(FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_machines_bit) |
 			FLAG(_collision_test_front_facing_surfaces_bit), &start, &down, iterator.index, &collision) &&
