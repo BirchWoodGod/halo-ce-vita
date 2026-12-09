@@ -2679,8 +2679,42 @@ H2_ALIGN static void damage_new_evaluate(short function_index, long thread_index
 				}
 			}
 		}
-		if (!spared)
-			area_of_effect_cause_damage(&damage, NONE);
+		/* (HALO_H2_DAMAGE_NEW_LOG: each unit within the blast's reach before and after - where it stood, how far, its
+		body and shield: the P3-C3 table's) */
+		{
+			long units[16], k2, unit_count = 0;
+			real before[16][2];
+			boolean logging = HALO_ENV_ONCE("HALO_H2_DAMAGE_NEW_LOG") != NULL;
+			real reach = damage_effect_definition_get(found)->cutoff_radius;
+
+			if (logging)
+			{
+				struct object_iterator iterator;
+				struct object_datum *o;
+
+				object_iterator_new(&iterator, _object_mask_unit, 0);
+				while ((o = object_iterator_next(&iterator)) != NULL && unit_count < 16)
+				{
+					if (distance3d(&o->object.bounding_sphere_center, &damage.origin) > reach + o->object.bounding_sphere_radius + 1.0f)
+						continue;
+					units[unit_count] = iterator.index;
+					before[unit_count][0] = o->object.body_vitality, before[unit_count][1] = o->object.shield_vitality;
+					unit_count++;
+				}
+			}
+			if (!spared)
+				area_of_effect_cause_damage(&damage, NONE);
+			for (k2 = 0; k2 < unit_count; k2++)
+			{
+				struct object_datum *o = object_try_and_get(units[k2]);
+
+				if (o)
+					platform_log("h2 scripts: damage_new flag %d (reach %.2f): %s at %.2f %.2f %.2f, %.2f from it (middle %.2f): body %.2f->%.2f shield %.2f->%.2f",
+						(int)argument_short(a, 1), reach, tag_get_name(o->definition_index), o->object.position.x, o->object.position.y,
+						o->object.position.z, distance3d(&o->object.position, &damage.origin), distance3d(&o->object.bounding_sphere_center, &damage.origin),
+						before[k2][0], o->object.body_vitality, before[k2][1], o->object.shield_vitality);
+			}
+		}
 		if (HALO_ENV_ONCE("HALO_H2_DAMAGE_NEW_LOG") || r3)
 			platform_log("h2 scripts: damage_new %s at flag %d (%.2f %.2f %.2f)%s", tag_get_name(found), (int)argument_short(a, 1),
 				damage.origin.x, damage.origin.y, damage.origin.z, spared ? ": round 3's inside-a-solid rule - no one hurt (HALO_H2_DAMAGE_NEW_R3)" : "");
