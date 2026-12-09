@@ -361,6 +361,7 @@ symbols in this file:
 #include "halo_menus.h" /* port: PC_MENU_FUNCTION_BASE */
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
 #include "stubbs_campaign.h" /* port: port/linux/game/stubbs_campaign.c */
+#include "shadowrun_mode.h" /* port: port/linux/game/shadowrun_mode.c */
 
 #ifdef HALO_MAP_LIST
 #include "halo_ui_map_list.h"
@@ -1537,6 +1538,22 @@ static void network_pregame_status_screen_update(
 {
 	struct network_game *game = network_game_get_game();
 
+	/* port: the Shadowrun prototype's ui.map (with Halo Classic Hub's 16
+	player lobby in it) lays this screen out its own way, which its own
+	executable fills (0xC0A20, not ported yet): left unfilled, never a
+	halt */
+	if (shadowrun_mode_active() && ui_widget_definition_get(widget->definition_tag_index)->child_count != 6)
+	{
+		static boolean logged = FALSE;
+
+		if (!logged)
+		{
+			shadowrun_mode_log("menus: the network pregame screen has %d parts, not Halo's 6: left unfilled",
+				(int)ui_widget_definition_get(widget->definition_tag_index)->child_count);
+			logged = TRUE;
+		}
+		return;
+	}
 	match_vassert(
 		"c:\\halo\\SOURCE\\interface\\ui_widget_game_data_input_functions.c",
 		0x3FC,

@@ -1421,6 +1421,13 @@ boolean cache_files_map_plays_multiplayer(
 		return TRUE;
 	if (!cache_files_map_xbox_header(map_name, &header, build, &pack))
 		return TRUE;
+	/* port: the Shadowrun prototype's maps (build 02.03.22.0274) in its own
+	mode, whose machines all play its pack's files (shadowrun_mode.c) */
+	if (shadowrun_mode_active() &&
+		content_map_build_of(header.build, sizeof(header.build)) == CONTENT_MAP_BUILD_SHADOWRUN)
+	{
+		return TRUE;
+	}
 
 	return cache_files_build_region(header.build) != NULL || pack;
 }
@@ -1478,6 +1485,17 @@ void cache_files_show_multiplayer_unavailable(
 			sizeof(message),
 			"Your maps (build %s) aren't supported for multiplayer yet.\n\nAsk in the Chupathingy Discord to get them added.",
 			build);
+	}
+	/* port: in Shadowrun mode, its name, and no word of ours on where to ask
+	(its own game has no such message) */
+	if (shadowrun_mode_active())
+	{
+		char *ask = strstr(message, "\n\n");
+
+		if (ask)
+			*ask = 0;
+		platform_show_message("Shadowrun: multiplayer unavailable", message);
+		return;
 	}
 	platform_show_message("Halo: multiplayer unavailable", message);
 
