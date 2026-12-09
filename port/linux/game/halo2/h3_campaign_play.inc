@@ -1526,22 +1526,34 @@ static void play_update(long unit)
 	into a kill volume: a step whose ground 1.2 units ahead - or, with none within 40, the point 8 units under it - is in an
 	enabled kill volume is not taken (the stick let go; the headway rule's side-steps and the nav limit go on).
 	HALO_H3_PLAY_EDGE_GUARD=0: not) */
+	/* (and at 2.5 units, and a jump not made then: 050's trace - he jumped at the dock's edge (the headway rule) and the jump
+	carried him over it with the stick let go) */
 	if ((lx != 0.0f || ly != 0.0f) && !seated && !(getenv("HALO_H3_PLAY_EDGE_GUARD") && !atoi(getenv("HALO_H3_PLAY_EDGE_GUARD"))))
 	{
 		float yaw = (float)player_control_get(0)->desired_angles.yaw + atan2f(-lx, ly);
-		real_point3d ahead = here, land;
+		real_point3d ahead = here, land = here;
 		struct collision_result hit;
+		boolean killed = FALSE;
+		int step;
 
-		ahead.x += 1.2f * cosf(yaw);
-		ahead.y += 1.2f * sinf(yaw);
-		ahead.z += 1.0f;
-		if (floor_probe(&ahead, 40.0f, TRUE, FALSE, &hit))
-			land = hit.point;
-		else
-			land = ahead, land.z -= 9.0f;
-		land.z += 0.3f;
-		if (h3_campaign_point_killed(&land))
+		for (step = 0; step < 2 && !killed; step++)
 		{
+			float reach = step ? 2.5f : 1.2f;
+
+			ahead = here;
+			ahead.x += reach * cosf(yaw);
+			ahead.y += reach * sinf(yaw);
+			ahead.z += 1.0f;
+			if (floor_probe(&ahead, 40.0f, TRUE, FALSE, &hit))
+				land = hit.point;
+			else
+				land = ahead, land.z -= 9.0f;
+			land.z += 0.3f;
+			killed = h3_campaign_point_killed(&land);
+		}
+		if (killed)
+		{
+			buttons &= ~PLAY_BUTTON_JUMP;
 			h3p.edge_refusals++;
 			if (h3s.clock - h3p.edge_logged >= 300 || h3s.clock < h3p.edge_logged)
 			{
