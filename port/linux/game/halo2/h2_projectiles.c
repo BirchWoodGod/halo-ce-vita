@@ -17,7 +17,10 @@ this port on the owner's maps.
         target in MCC: their spread of turning.
   PRJ-4 the super-combine at the tag's count of stuck projectiles, the
         parent then taking the attached super detonation damage. Observe:
-        needles counted into an Elite until it supercombines in MCC. */
+        needles counted into an Elite until it supercombines in MCC.
+        RE-DERIVED (h2-game round 1, retail Xbox game in xemu): the parent's
+        damage - needles stuck in a Spartan went off together, shield 47.5
+        to 0, body to -260 then -308 (work/h2-game/results.md row 19). */
 
 /*
 H2_PROJECTILES.C
@@ -33,6 +36,7 @@ the lock-on's states and the shots it fires.
 #include "game/game.h"
 #include "game/players.h"
 #include "items/projectile_definitions.h"
+#include "items/projectiles.h"
 #include "items/weapon_definitions.h"
 #include "items/weapons.h"
 #include "objects/object_definitions.h"
@@ -450,4 +454,31 @@ boolean h2_lock_on_hud(long weapon_index, boolean *lockable, boolean *locking, b
 		*target_index = NONE;
 	}
 	return TRUE;
+}
+
+/* (projectiles.c, a supercombine: the stuck projectiles' super detonation
+going off in their parent) the parent takes the projectile's attached super
+detonation damage - Halo 2's needler supercombine kills where this engine's
+super detonation effect alone took 25 shield points of a Spartan's 70.
+Observed in the retail Xbox game in xemu (h2-game round 1): the needles
+past the count stuck in a Spartan went off together, its shield 47.5 to 0
+and its body to -260 in one tick (PRJ-4, re-derived: the parent's damage) */
+#include "objects/damage.h"
+void h2_projectile_super_combined(long projectile_index, long parent_index)
+{
+	struct projectile_datum *projectile = projectile_get(projectile_index);
+	struct h2_projectile_port const *port = h2_projectile_port(projectile_definition_get(projectile->definition_index));
+	struct damage_data damage;
+
+	if (!port || port->attached_super_detonation_damage == NONE || parent_index == NONE || !object_try_and_get(parent_index))
+		return;
+	damage_data_new(&damage, port->attached_super_detonation_damage);
+	SET_FLAG(damage.flags, _damage_from_weapon_bit, TRUE);
+	object_get_orientation(projectile_index, &damage.direction, NULL);
+	object_get_origin(projectile_index, &damage.origin);
+	damage.epicenter = damage.origin;
+	damage.owner_object_index = projectile->object.owner_object_index;
+	damage.owner_player_index = projectile->object.owner_player_index;
+	damage.owner_team_index = projectile->object.owner_team_index;
+	object_cause_damage(&damage, parent_index, NONE, NONE, NONE, NULL);
 }

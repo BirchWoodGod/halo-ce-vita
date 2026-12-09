@@ -29,7 +29,14 @@ this port on the owner's maps.
         seat entry, the seat's transfer scale (maximum within its fall-off
         radius of the origin, else minimum) times the effect's. Observe: a
         Warthog gunner's and driver's health after rockets near and far from
-        them in MCC. */
+        them in MCC.
+  RE-DERIVED (h2-game round 1, the retail Xbox game in xemu against this
+  port, work/h2-game/results.md): DMG-2 (a Spartan's shield at 4 hit by a
+  6-point BR round: shield 0, body -2, both games), DMG-3 (shields down, a
+  BR round on the head kills; shields up, 6 to the shield, both games), and
+  DMG-1 for the BR, SMG, needle, plasma pistol on a Spartan's shield (6,
+  4.75, 1.5, 10.5) and the shield's recharge (151 ticks after the last
+  damage, 1/60 a tick). DMG-4..6 still open. */
 
 /*
 H2_DAMAGE.C

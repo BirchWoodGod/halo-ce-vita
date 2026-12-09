@@ -42,7 +42,9 @@ this port on the owner's maps.
         value changed each and diff the files; time a dropped flag's return.
   RUL-9 a multiplayer spawn's starting frag count is its limit - 2 (1 in a
         game of 9 or more players), plasma 0. Observe: a fresh spawn's
-        grenades in MCC customs of 8 and of 9 players.
+        grenades in MCC customs of 8 and of 9 players. RE-DERIVED for a
+        2-player game (h2-game round 1, retail Xbox in xemu: 2 frag, 0
+        plasma, both games); 9+ players still open.
   RUL-10 teleporters: one per key, its first entrance and exit; the nearest
         player within half a unit of an entrance, riding nothing, sent; the
         teleporter rests its recharge time; a filled exit holds him (message
