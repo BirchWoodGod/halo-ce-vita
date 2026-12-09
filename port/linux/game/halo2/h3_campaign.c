@@ -5675,16 +5675,20 @@ static void parts_switch_walked(long bsp, long installed, real_point3d const *po
 	/* (h3-play round 2: the switch comes 3 ticks after he left the old BSP's floor - he has dropped a few units by then:
 	r2c-010 fell 4 units past BSP 4's edge, where BSP 3's floor was over his head. The new BSP's floor up to 6 units over his
 	feet (a ray down from there) is where he would have walked onto it: he is put on it. HALO_H3_SEAM_LIFT=0: not) */
-	if (check && !floor_after && installed != NONE && !(getenv("HALO_H3_SEAM_LIFT") && !atoi(getenv("HALO_H3_SEAM_LIFT"))))
+	/* (and when the new BSP's floor is over his feet though under the probe's start - d14-120: switched to BSP 1 at
+	-281.0 -409.0 -8.5 with its floor at -8.11, 0.4 over his feet; he fell through it and died there six times) */
+	if (check && installed != NONE && !(getenv("HALO_H3_SEAM_LIFT") && !atoi(getenv("HALO_H3_SEAM_LIFT"))))
 	{
 		struct collision_result above;
 		real_point3d high = *point;
 		long player = local_player_get_player_index(0);
 		long unit = player != NONE ? player_get(player)->unit_index : NONE;
 
-		high.z += 6.0f;
+		/* (with a floor under him - he is a little under its surface - only up to 1.5 units over his feet: never onto a
+		bridge or a ceiling above) */
+		high.z += floor_after ? 1.5f : 6.0f;
 		if (unit != NONE && object_try_and_get(unit) && object_get(unit)->object.parent_object_index == NONE &&
-			floor_probe(&high, 6.5f, TRUE, FALSE, &above) && above.point.z > point->z)
+			floor_probe(&high, floor_after ? 2.0f : 6.5f, TRUE, FALSE, &above) && above.point.z > point->z + 0.05f)
 		{
 			struct object_datum *body = object_get(unit);
 			real_point3d onto = above.point;
