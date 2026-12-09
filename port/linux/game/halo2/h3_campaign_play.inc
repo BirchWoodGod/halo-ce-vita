@@ -554,6 +554,16 @@ static boolean play_route(long unit, real_point3d const *here)
 
 		if (h3s.clock < 60)
 			return TRUE;
+		/* (h3-camp4, Fable R7: HALO_H3_PLAY_ROUTE_ZONE_SET=n - the zone set switched to first, so a seam is walked with its far
+		BSP loaded or not) */
+		if (getenv("HALO_H3_PLAY_ROUTE_ZONE_SET"))
+		{
+			long z = atol(getenv("HALO_H3_PLAY_ROUTE_ZONE_SET"));
+
+			if (z >= 0 && z < h3s.zone_set_count && z != h3s.zone_set)
+				zone_set_switch(z, "the test route");
+			run_event("route", "zone set %ld: BSPs %lx", h3s.zone_set, h3s.zone_set >= 0 ? h3s.zone_set_bsps[h3s.zone_set] : 0UL);
+		}
 		p[0] = h3p.route[0].x, p[1] = h3p.route[0].y, p[2] = h3p.route[0].z + 0.3f;
 		bsp = h3_level_point_bsp(p, 0xFFFFFFFFUL);
 		if (bsp != NONE && h3_level_parts_on() && bsp != h3_level_parts_installed())
