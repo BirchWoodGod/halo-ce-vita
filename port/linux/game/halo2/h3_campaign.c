@@ -6707,7 +6707,17 @@ static void run_move(long unit, long volume, char const *why)
 	/* (h3-camp3, Fable PC7/P10: in the made BSP with no ground found in the volume - the nav assist dropped him in mid-air
 	over 120's valley and at 010's jungle (deaths that were the harness's) -: the ground under its middle within 30 units,
 	where there is one in a cluster. HALO_H3_ASSIST_GROUND=0: as before) */
-	if (!grounded && (any == made || any == NONE) && !(getenv("HALO_H3_ASSIST_GROUND") && !atoi(getenv("HALO_H3_ASSIST_GROUND"))))
+	/* (h3-camp3: the second assist into the same volume - put on the ground under it the first time, he was not in it and
+	110's tv_pr_02/03 took 19 assists in a row (a-110, bin/c5) - drops him into its middle as before, logged as such) */
+	static long last_ground_volume = NONE;
+
+	if (!grounded && (any == made || any == NONE) && volume == last_ground_volume)
+	{
+		last_ground_volume = NONE;
+		run_event("move", "%s: put on the ground under it last time and still not in it - dropped into its middle (the harness's)",
+			h3s.volumes[volume].name);
+	}
+	else if (!grounded && (any == made || any == NONE) && !(getenv("HALO_H3_ASSIST_GROUND") && !atoi(getenv("HALO_H3_ASSIST_GROUND"))))
 	{
 		struct collision_result hit;
 		struct location location;
@@ -6728,6 +6738,7 @@ static void run_move(long unit, long volume, char const *why)
 				place.z += 0.05f;
 				grounded = TRUE;
 				run_event("move", "%s: no ground inside it - put on the ground under its middle (%.1f under)", h3s.volumes[volume].name, middle.z - place.z);
+				last_ground_volume = volume;
 			}
 		}
 	}
