@@ -7951,7 +7951,7 @@ static struct
 	short index[H3K_MAXIMUM];       /* (the trigger volume's: the scripts' kill_volume_enable/disable name it) */
 	long kills, taken;
 	/* (h3-play round 2: a mission's - the player killed in an enabled kill trigger or below the made BSP's world) */
-	long campaign_kills, campaign_put_back;
+	long campaign_kills, campaign_put_back, campaign_unplaced;
 } h3k;
 
 void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario)
@@ -8090,6 +8090,8 @@ static void campaign_kills_update(void)
 	static long clear_ring_count, clear_ring_tick, last_put_back = -1000, put_back_run;
 	static unsigned long reverts_seen;
 	static short bsp_seen = -100;
+	/* (h3-camp4, Fable R2: an entry with no clear place yet - after a revert or a BSP switch - was silent: logged once an entry) */
+	static boolean inside_logged;
 	long player = local_player_get_player_index(0);
 	long unit = player != NONE ? player_get(player)->unit_index : NONE;
 	struct object_datum *object = unit != NONE ? object_try_and_get(unit) : NULL;
@@ -8126,6 +8128,7 @@ static void campaign_kills_update(void)
 		below = TRUE;
 	if (in == NONE && !below)
 	{
+		inside_logged = FALSE;
 		if (object->object.parent_object_index == NONE && biped_get(unit)->biped.airborne_ticks > 0)
 			ground_ticks = 0;
 		else if (ground_ticks < SHORT_MAX)
@@ -8162,6 +8165,14 @@ static void campaign_kills_update(void)
 				below ? "is below the world" : "is in a kill volume ", below ? "" : h3k.volumes[in].name, center.x, center.y, center.z,
 				center.z, (int)global_structure_bsp_index, last_clear.x, last_clear.y, last_clear.z);
 			object_set_position(unit, &last_clear, NULL, NULL);
+		}
+		else if (!inside_logged)
+		{
+			inside_logged = TRUE;
+			h3k.campaign_unplaced++;
+			run_event("death", "the player %s%s at %.1f %.1f %.1f (z %.1f, structure BSP %d): deathless - no clear place yet (%s) - left there",
+				below ? "is below the world" : "is in a kill volume ", below ? "" : h3k.volumes[in].name, center.x, center.y, center.z,
+				center.z, (int)global_structure_bsp_index, object->object.parent_object_index != NONE ? "in a seat" : "since a revert or a BSP switch");
 		}
 		return;
 	}

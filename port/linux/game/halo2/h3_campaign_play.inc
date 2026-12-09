@@ -85,6 +85,12 @@ static struct
 	/* (h3-play round 2) deaths: each death of the player (any cause) and what came of it */
 	boolean was_dead;
 	long deaths;
+	/* (h3-camp4, Fable R12/R6: his height the last 2 s, one a tick - the drop told with each death -, and the deaths at
+	one place from one checkpoint: the third ends the run "death loop") */
+	float z_ring[64];
+	long z_ring_count;
+	real_point3d loop_place;
+	long loop_checkpoint, loop_count;
 	/* (HALO_H3_PLAY_ROUTE="x y z; x y z; ..": a test - placed at the first point, walked through the others in turn) */
 	real_point3d route[16];
 	short route_count, route_index;
@@ -1071,11 +1077,34 @@ static void play_update(long unit)
 
 		if (dead && !h3p.was_dead)
 		{
+			float top = here.z;
+			long k, n = h3p.z_ring_count < 60 ? h3p.z_ring_count : 60;
+			long cp = h3s.checkpoint.taken ? h3s.checkpoint.tick : -1L;
+
+			for (k = 0; k < n; k++)
+				if (h3p.z_ring[(h3p.z_ring_count - 1 - k) % 64] > top)
+					top = h3p.z_ring[(h3p.z_ring_count - 1 - k) % 64];
 			h3p.deaths++;
-			run_event("death", "#%ld: the player died at %.1f %.1f %.1f (structure BSP %ld; the last checkpoint: game tick %ld in BSP %ld)", h3p.deaths,
-				here.x, here.y, here.z, h3_level_parts_on() ? h3_level_parts_installed() : h3_level_made_bsp(), h3s.checkpoint.taken ? h3s.checkpoint.tick : -1L,
-				h3s.checkpoint.taken ? h3s.checkpoint.bsp : -1L);
+			run_event("death", "#%ld: the player died at %.1f %.1f %.1f (structure BSP %ld; the last checkpoint: game tick %ld in BSP %ld; dropped %.1f "
+				"in the last 2 s)", h3p.deaths, here.x, here.y, here.z, h3_level_parts_on() ? h3_level_parts_installed() : h3_level_made_bsp(), cp,
+				h3s.checkpoint.taken ? h3s.checkpoint.bsp : -1L, top - here.z);
+			if (h3p.loop_count && cp == h3p.loop_checkpoint && play_distance2d(&here, &h3p.loop_place) < 5.0f)
+				h3p.loop_count++;
+			else
+			{
+				h3p.loop_count = 1;
+				h3p.loop_checkpoint = cp;
+				h3p.loop_place = here;
+			}
+			if (h3p.loop_count >= 3 && !(getenv("HALO_H3_PLAY_DEATH_LOOP") && !atoi(getenv("HALO_H3_PLAY_DEATH_LOOP"))))
+			{
+				run_event("death", "death loop: %ld deaths within 5 units of %.1f %.1f %.1f from the checkpoint of game tick %ld - the run ends",
+					h3p.loop_count, h3p.loop_place.x, h3p.loop_place.y, h3p.loop_place.z, cp);
+				run_summary("death loop");
+			}
 		}
+		if (!dead)
+			h3p.z_ring[h3p.z_ring_count++ % 64] = here.z;
 		h3p.was_dead = dead;
 	}
 	if (h3s.clock < h3p.stall_since)
