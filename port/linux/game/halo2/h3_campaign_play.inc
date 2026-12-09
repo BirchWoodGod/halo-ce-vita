@@ -93,6 +93,7 @@ static struct
 	long loop_checkpoint, loop_count;
 	real_point3d last_alive;
 	boolean alive_seen;
+	unsigned long reverts_seen;
 	long edge_refusals, edge_logged;    /* (h3-camp4: steps not taken toward a kill volume) */
 	/* (HALO_H3_PLAY_ROUTE="x y z; x y z; ..": a test - placed at the first point, walked through the others in turn) */
 	real_point3d route[16];
@@ -1058,6 +1059,12 @@ static void play_death_watch(long unit)
 
 	if (!h3p.on || strcmp(h3p.map, h3s.map) || h3s.switching)
 		return;
+	/* (h3-camp4: h3_campaign_update returns before the harness while no player stands in the level - a dead player's unit
+	is gone at once, so the dead tick was never seen here and a mortal run logged no death line (bd-010's six). A revert since
+	the last tick he was seen alive is his death) */
+	if (h3p.alive_seen && !h3p.was_dead && h3p.reverts_seen != game_state_port_revert_count())
+		dead = TRUE;
+	h3p.reverts_seen = game_state_port_revert_count();
 	if (!dead)
 	{
 		object_get_origin(unit, &here);
