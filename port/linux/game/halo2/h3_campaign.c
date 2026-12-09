@@ -1675,6 +1675,7 @@ boolean h3_level_parts_on(void);
 int h3_level_part_request(long bsp);
 int h3_level_part_request_urgent(long bsp);
 long h3_level_part_scenario_index(long bsp);
+void h3_level_parts_stop(void);
 long h3_level_parts_installed(void);
 unsigned long long vita_host_time_us(void);
 long h3_level_point_bsp(float const *point, unsigned long mask);
@@ -3967,6 +3968,23 @@ static void h3s_player_teleport(long flag, char const *who)
 
 		if (teleport_switch(bsp))
 			run_event("zone", "structure BSP %ld switched to (from %ld) for %s's teleport of the player", bsp, from, who);
+		/* (a part that cannot be made - 100's BSP 0: "117 MB of the virtual file are more than its window" -: the level
+		made again on that BSP with the player at the flag, as a walk into it does (segment_check's way)) */
+		else if (h3_level_part_scenario_index(bsp) == NONE || h3_level_part_request(bsp) == 3)
+		{
+			float facing = h3s.flags[flag][3];
+
+			run_event("zone", "%s's teleport into structure BSP %ld, whose part cannot be made: the level made again on it with the player at "
+				"the flag", who, bsp);
+			h3_level_parts_stop();
+			h3_level_segment_request(h3s.map, bsp, p, facing);
+			h3s.switching = TRUE;
+			h3s.segments++;
+			h3s.remakes++;
+			main_set_map_name(h3s.scenario_path);
+			h3s.teleports++;
+			return;
+		}
 	}
 	if (bsp == NONE || bsp != (h3_level_parts_on() ? h3_level_parts_installed() : h3_level_made_bsp()))
 	{
