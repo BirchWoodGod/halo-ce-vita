@@ -1035,6 +1035,8 @@ static struct
 	real_vector3d push[MAXIMUM_ACTORS];
 	real start_z[MAXIMUM_ACTORS];
 	long provoked[MAXIMUM_ACTORS];          /* (h3-camp3: the tick it was shot or lost a squadmate, NONE not yet) */
+	float last_shield[MAXIMUM_ACTORS], last_body[MAXIMUM_ACTORS];   /* (h3-camp4, Fable R11: as last seen - a new hit re-arms) */
+	short last_living[MAXIMUM_ACTORS];
 	short count_seen[1024];                 /* (h3-camp3: its encounter's most living actors seen) */
 	long drops, refused;
 	long last_tick;
@@ -1095,6 +1097,7 @@ H2_ALIGN static void h3a_ledge_update(void)
 			h3l.pushing_until[k] = NONE;
 			h3l.was_tick[k] = NONE;
 			h3l.provoked[k] = NONE;
+			h3l.last_living[k] = -1;
 		}
 		memset(h3l.count_seen, 0, sizeof(h3l.count_seen));
 		h3l.scenario = global_scenario_get();
@@ -1124,6 +1127,7 @@ H2_ALIGN static void h3a_ledge_update(void)
 			h3l.was_tick[absolute] = NONE;
 			h3l.pushing_until[absolute] = NONE;
 			h3l.provoked[absolute] = NONE;
+			h3l.last_living[absolute] = -1;
 		}
 		/* (h3-camp3, Fable AC2: provoked - shot (its shield or body under full) or a squadmate gone. The disc's Brute captain on
 		its rock (xenia, the actors table's raw combat value h3_284 and behaviour h3_98/9a) stayed idle (2, 4/-1) on the rock for 82 s
@@ -1137,11 +1141,37 @@ H2_ALIGN static void h3a_ledge_update(void)
 
 			if (e >= 0 && e < 1024 && encounter_data && (living = encounter_get(e)->current_count) > h3l.count_seen[e])
 				h3l.count_seen[e] = living;
-			if (h3l.provoked[absolute] == NONE &&
-				((unit->object.maximum_shield_vitality > 0.0f && unit->object.shield_vitality < 0.999f) || unit->object.body_vitality < 0.999f ||
-				(e >= 0 && e < 1024 && living < h3l.count_seen[e])))
+			/* (h3-camp4, Fable R11: round 3's was a latch - once shot, the 2.5 s gate stayed open for good. Now the LATEST
+			provocation: a new hit (shield or body lower than last seen) or a squadmate lost since, the gate open from 2.5 s to
+			7.5 s after it. HALO_H3_LEDGE_LATCH=1: the latch, as round 3) */
+			if (getenv("HALO_H3_LEDGE_LATCH") && atoi(getenv("HALO_H3_LEDGE_LATCH")))
 			{
-				h3l.provoked[absolute] = tick;
+				if (h3l.provoked[absolute] == NONE &&
+					((unit->object.maximum_shield_vitality > 0.0f && unit->object.shield_vitality < 0.999f) || unit->object.body_vitality < 0.999f ||
+					(e >= 0 && e < 1024 && living < h3l.count_seen[e])))
+				{
+					h3l.provoked[absolute] = tick;
+				}
+			}
+			else
+			{
+				if (h3l.provoked[absolute] == NONE && h3l.last_living[absolute] < 0)
+				{
+					/* (first seen: full is the reference; one met already hurt counts as provoked now) */
+					h3l.last_shield[absolute] = unit->object.maximum_shield_vitality > 0.0f ? 1.0f : 0.0f;
+					h3l.last_body[absolute] = 1.0f;
+					h3l.last_living[absolute] = e >= 0 && e < 1024 ? h3l.count_seen[e] : 0;
+				}
+				if ((unit->object.maximum_shield_vitality > 0.0f && unit->object.shield_vitality < h3l.last_shield[absolute] - 0.001f) ||
+					unit->object.body_vitality < h3l.last_body[absolute] - 0.001f ||
+					(e >= 0 && e < 1024 && living < h3l.last_living[absolute]))
+				{
+					h3l.provoked[absolute] = tick;
+				}
+				h3l.last_shield[absolute] = unit->object.shield_vitality;
+				h3l.last_body[absolute] = unit->object.body_vitality;
+				if (e >= 0 && e < 1024)
+					h3l.last_living[absolute] = living;
 			}
 		}
 		object_get_origin(actor->meta.unit_index, &here);
@@ -1185,7 +1215,8 @@ H2_ALIGN static void h3a_ledge_update(void)
 			continue;
 		}
 		if (!(getenv("HALO_H3_LEDGE_PROVOKED") && !atoi(getenv("HALO_H3_LEDGE_PROVOKED"))) &&
-			(h3l.provoked[absolute] == NONE || tick - h3l.provoked[absolute] < 75))
+			(h3l.provoked[absolute] == NONE || tick - h3l.provoked[absolute] < 75 ||
+			(tick - h3l.provoked[absolute] > 225 && !(getenv("HALO_H3_LEDGE_LATCH") && atoi(getenv("HALO_H3_LEDGE_LATCH"))))))
 		{
 			continue;
 		}
