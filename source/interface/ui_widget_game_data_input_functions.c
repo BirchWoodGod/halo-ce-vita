@@ -1533,28 +1533,75 @@ static void server_list_menu_update(
 	return;
 }
 
+/* port: (Shadowrun mode) whether the screen's first six parts are laid out
+as Halo's are: four machine panels of six parts (the local one's last four
+players of three: bitmap, text, spinner list), then the status and the
+countdown text */
+static boolean network_pregame_status_screen_shadowrun_layout(
+	struct widget_instance *widget)
+{
+	struct widget_instance *part = widget->child;
+	long index;
+
+	for (index = 0; index < 6; index++, part = part->next)
+	{
+		if (!part)
+			return FALSE;
+		if (index < 4 && ui_widget_definition_get(part->definition_tag_index)->child_count != 6)
+			return FALSE;
+		if (index >= 4 && part->type != _ui_widget_type_text_box)
+			return FALSE;
+	}
+	part = widget->child->child;
+	for (index = 0; index < 6; index++, part = part ? part->next : NULL)
+	{
+		struct widget_instance *bitmap;
+
+		if (!part)
+			return FALSE;
+		if (index < 2)
+			continue;
+		bitmap = part->child;
+		if (ui_widget_definition_get(part->definition_tag_index)->child_count != 3 ||
+			!bitmap || bitmap->type != _ui_widget_type_bitmap ||
+			!bitmap->next || bitmap->next->type != _ui_widget_type_text_box ||
+			!bitmap->next->next || bitmap->next->next->type != _ui_widget_type_spinner_list)
+		{
+			return FALSE;
+		}
+	}
+	return TRUE;
+}
+
 static void network_pregame_status_screen_update(
 	struct widget_instance *widget)
 {
 	struct network_game *game = network_game_get_game();
 
 	/* port: the Shadowrun prototype's ui.map (with Halo Classic Hub's 16
-	player lobby in it) lays this screen out its own way, which its own
-	executable fills (0xC0A20, not ported yet): left unfilled, never a
-	halt */
+	player lobby in it) has a seventh part past Halo's six. Its own
+	executable's filler (0xC0A20) is Halo's: it fills the first six as
+	Halo does (no count checked) and leaves the seventh, Halo Classic Hub's
+	lobby rows, to their code (not ported). Any other layout is left
+	unfilled, never a halt */
 	if (shadowrun_mode_active() && ui_widget_definition_get(widget->definition_tag_index)->child_count != 6)
 	{
 		static boolean logged = FALSE;
+		boolean filled = ui_widget_definition_get(widget->definition_tag_index)->child_count > 6 &&
+			network_pregame_status_screen_shadowrun_layout(widget);
 
 		if (!logged)
 		{
-			shadowrun_mode_log("menus: the network pregame screen has %d parts, not Halo's 6: left unfilled",
-				(int)ui_widget_definition_get(widget->definition_tag_index)->child_count);
+			shadowrun_mode_log("menus: the network pregame screen has %d parts, not Halo's 6: %s",
+				(int)ui_widget_definition_get(widget->definition_tag_index)->child_count,
+				filled ? "the first six filled as Halo's (its 0xC0A20), the rest left to Halo Classic Hub's lobby" :
+				"not laid out as Halo's, left unfilled");
 			logged = TRUE;
 		}
-		return;
+		if (!filled)
+			return;
 	}
-	match_vassert(
+	else match_vassert(
 		"c:\\halo\\SOURCE\\interface\\ui_widget_game_data_input_functions.c",
 		0x3FC,
 		ui_widget_definition_get(widget->definition_tag_index)->child_count == 6,
