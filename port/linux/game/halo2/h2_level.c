@@ -19274,14 +19274,16 @@ H2_ALIGN static boolean level_gather(struct build *build)
 	placement's up, or the other way -: a second scenery for the placements
 	turned otherwise than its first, so each has its bounding point above its
 	top in the world (319 gave the first placement's point to every placement
-	of the definition: the others' fell under their floor). Seven of 01b's
-	definitions are placed both ways. HALO_H2_INSTANCE_POINT_PER_DEFINITION=1:
-	one scenery a definition, as 319 */
+	of the definition: the others' fell under their floor). Two of 01b's
+	definitions are placed both ways (77 over the 14 campaign levels, Lockout
+	some too: every Halo 2 level, campaign and multiplayer, h2-r5 report).
+	HALO_H2_INSTANCE_POINT_PER_DEFINITION=1: one scenery a definition, as 319
+	(a build-time switch: h2_level_build_switches keys a level file by it) */
 	free(build->definition_scenery_flip);
 	build->definition_scenery_flip = malloc((definition_count + 1) * sizeof(short));
 	if (build->definition_scenery_flip)
 	{
-		long split = 0;
+		long split = 0, skipped = 0;
 
 		for (i = 0; i < definition_count; i++)
 			build->definition_scenery_flip[i] = NONE;
@@ -19306,9 +19308,15 @@ H2_ALIGN static boolean level_gather(struct build *build)
 				build->definition_scenery_flip[i] = build->scenery_count++;
 				split++;
 			}
+			else if (j < build->instance_count)
+				skipped++;
 		}
 		if (split)
 			platform_log("h2 level: %ld instance definitions placed both upside down and not: a second scenery each for its other placements", split);
+		/* (h2-r5, R4 review 3.3: no longer silent) */
+		if (skipped)
+			platform_log("h2 level: %ld more instance definitions placed both ways get no second scenery: the scenery limit (%ld) is reached - "
+				"their other placements keep the first's bounding point", skipped, (long)build->scenery_limit);
 	}
 
 	if (getenv("HALO_H2_WORLD_INVENTORY"))
@@ -24542,6 +24550,12 @@ H2_ALIGN static void level_header_write(unsigned char *header, struct level_head
 	write32(header + H2_LEVEL_HEADER_PART_TABLE + 20, H2_MENU_FILE_VERSION);
 	write32(header + H2_LEVEL_HEADER_PART_TABLE + 24, _h2_level_part_hud);
 	write32(header + H2_LEVEL_HEADER_PART_TABLE + 28, H2_HUD_FILE_VERSION);
+	if (h2_level_build_switches())
+	{
+		write32(header + H2_LEVEL_HEADER_PART_TABLE + 4, 4);
+		write32(header + H2_LEVEL_HEADER_PART_TABLE + 32, _h2_level_part_build_switches);
+		write32(header + H2_LEVEL_HEADER_PART_TABLE + 36, h2_level_build_switches());
+	}
 	write32(header + 0x7FC, 'foot');
 }
 
@@ -29717,6 +29731,18 @@ H2_ALIGN unsigned long h2_level_network_identity(
 	return hash ? hash : 1;
 }
 
+/* (h2-r5, R4-C9) the build-time test switches - read while a level is
+made, not as it plays - as bits: a level file made with one set is keyed by
+them (its part table, _h2_level_part_build_switches) and not reused by a run
+without it, nor one made without them by a run with one. A direct level
+(the default: no level file) is made at every load and needs none of this.
+  1 HALO_H2_INSTANCE_POINT_PER_DEFINITION   2 HALO_H2_INSTANCE_TOP_OLD */
+unsigned long h2_level_build_switches(void)
+{
+	return (getenv("HALO_H2_INSTANCE_POINT_PER_DEFINITION") ? 1UL : 0UL) |
+		(getenv("HALO_H2_INSTANCE_TOP_OLD") ? 2UL : 0UL);
+}
+
 /* this build's Halo 2 compatibility, as a join and a listing say it
 (network_wire.h's NETWORK_WIRE_JOIN_HALO2_MARK): what every level it makes
 depends on but the map itself - the engine's Halo 2 make version
@@ -30022,7 +30048,8 @@ H2_ALIGN boolean h2_level_cache_path(
 			read32(header + 0x718) == h2_effects_signature() &&
 			read32(header + 0x71C) == h2_caps_level_word() &&
 			(read32(header + 0x734) ? read32(header + 0x734) : 6) == (unsigned long)model_lod() &&
-			read32(header + 0x714) == H2_MATERIALS_BUILDER_VERSION;
+			read32(header + 0x714) == H2_MATERIALS_BUILDER_VERSION &&
+			h2_level_header_part_version(header, _h2_level_part_build_switches) == h2_level_build_switches();
 			fclose(file);
 			if (from_xbox && read32(header + 0x700) == 'h2lv' && h2_level_world_stamp_current(read32(header + 0x704)) &&
 				!h2_level_world_stamp_current_xbox(read32(header + 0x704)))
