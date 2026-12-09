@@ -61,6 +61,7 @@ damage effect, shield and body before and after).
 #include "objects/object_definitions.h"
 #include "objects/objects.h"
 #include "physics/collision_model_definitions.h"
+#include "physics/collisions.h"
 #include "scenario/scenario.h"
 #include "tag_files/tag_groups.h"
 #include "units/unit_definitions.h"
@@ -782,24 +783,93 @@ long h2_damage_rules_seen_scenario = NONE;
 unsigned long h2_damage_rules_seen_generation = ~0UL;
 boolean h2_damage_rules_answer;
 
-/* (h2-r4, damage.c's area_of_effect_cause_damage_to_object, on a Halo 2
-level) an area of effect reaches a unit only along the straight line from
-its epicenter to the unit's middle, and objects in the way of that line (a
-machine, a scenery object, a vehicle) keep it off as the structure does.
-This engine's own test sets the object types' bits without the objects bit
-itself, so it met the structure alone - Halo CE's explosions pass through
-objects. Retail
-(xemu, Normal, 01b's bulkhead blasts - frag_grenade_explosion, core radius
-0.75): a player 0.94 units from the blast with the loose trashcan on that
-line is unhurt, and killed at the same spot once the trashcan is moved; the
-wave-1 Grunts 1.6 units off behind the closed bulkhead door all live. This
-engine also tries four lines from points the core radius to the sides of
-the epicenter and lets any clear one through - round small cover: here the
-same blasts killed the Grunts behind the door. HALO_H2_AOE_SPREAD_OLD=1:
-this engine's four lines, the structure alone */
+/* (h2-r4, h2-r5; damage.c's area_of_effect_cause_damage_to_object, on a
+Halo 2 level) round 4 made two changes to how an area of effect reaches its
+target, and they are switched apart here (the r4 audit, R4-C1):
+ (a) one line: a unit is reached only along the straight line from the
+     epicenter to its middle - this engine's own test also tries four lines
+     from points the core radius to the sides of the epicenter and lets any
+     clear one through (round small cover);
+ (b) objects: the line(s) meet objects (vehicles, scenery - this port's
+     instances and crates are scenery - and machines) as well as the
+     structure. This engine's test sets the object types' bits without the
+     objects bit itself, so Halo CE's explosions pass through objects.
+Retail (xemu, Normal, 01b's bulkhead blasts - frag_grenade_explosion, core
+radius 0.75, cutoff 1.75): the player 0.94 units from flag 28 with the loose
+trashcan on the line is unhurt, and killed at the same spot once the can is
+moved; on the flag and 0.96 off in the open he is killed. Like for like here
+(h2-r5 report, 01b stand tests): (a) alone (one line, no objects) changes
+none of those outcomes - round 4's c5edeff07 message said otherwise; (b) is
+what keeps the trashcan's spot unhurt; whether (b) needs (a) is the
+"side lines + objects" run. The wave-1 Grunts are no retail evidence: at the
+blast they stand 2.4-3.4 units from the flags, outside the cutoff.
+  HALO_H2_AOE_SIDE_LINES=1  the four side lines again (objects kept)
+  HALO_H2_AOE_NO_OBJECTS=1  the structure alone (one line kept)
+  HALO_H2_AOE_SPREAD_OLD=1  both: this engine's test as before round 4 */
 boolean h2_damage_aoe_direct(void)
 {
-	return !HALO_ENV_ONCE("HALO_H2_AOE_SPREAD_OLD");
+	return !HALO_ENV_ONCE("HALO_H2_AOE_SPREAD_OLD") && !HALO_ENV_ONCE("HALO_H2_AOE_SIDE_LINES");
+}
+
+unsigned long h2_damage_aoe_flags(void)
+{
+	return HALO_ENV_ONCE("HALO_H2_AOE_SPREAD_OLD") || HALO_ENV_ONCE("HALO_H2_AOE_NO_OBJECTS") ? 0 : FLAG(_collision_test_objects_bit);
+}
+
+/* (h2-r5, test log) HALO_H2_AOE_LOG=1: each area of effect's verdict on each
+object in reach - distance, blocked or not, and what the straight line from
+the epicenter to the object's middle meets first (structure or an object,
+by name), and any object whose bounding sphere holds the epicenter (the
+blast starting on or inside it: a vehicle's death, a coil, a stuck plasma
+grenade). Logging only; nothing decided here */
+void h2_damage_aoe_note(struct damage_data const *damage, long object_index, boolean blocked)
+{
+	struct object_datum *object, *other;
+	struct object_iterator iterator;
+	struct collision_result hit;
+	real_vector3d line;
+	char inside[160];
+	long parent;
+	int n = 0;
+
+	if (!HALO_ENV_ONCE("HALO_H2_AOE_LOG"))
+		return;
+	object = object_get(object_index);
+	parent = object_get_ultimate_parent(object_index);
+	inside[0] = 0;
+	object_iterator_new(&iterator, FLAG(_object_type_vehicle) | FLAG(_object_type_scenery) | FLAG(_object_type_machine), 0);
+	while ((other = object_iterator_next(&iterator)) != NULL && n < (int)sizeof(inside) - 40)
+	{
+		/* (a small object's sphere only: a hinge or an instance tens of units across holds every blast near it) */
+		if (iterator.index != object_index && other->object.bounding_sphere_radius < 4.0f &&
+			distance3d(&other->object.bounding_sphere_center, &damage->epicenter) < other->object.bounding_sphere_radius)
+		{
+			char const *name = tag_get_name(other->definition_index);
+			char const *leaf = strrchr(name, '\\');
+			n += snprintf(inside + n, sizeof(inside) - n, " %08lx:%s", (unsigned long)iterator.index, leaf ? leaf + 1 : name);
+		}
+	}
+	vector_from_points3d(&damage->epicenter, &object->object.bounding_sphere_center, &line);
+	if (collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit) |
+		FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_vehicles_bit) | FLAG(_collision_test_objects_scenery_bit) |
+		FLAG(_collision_test_objects_machines_bit), &damage->epicenter, &line, parent, &hit))
+	{
+		char const *what = hit.type == _collision_result_object ? tag_get_name(object_get(hit.object_index)->definition_index) : "structure";
+		char const *leaf = strrchr(what, '\\');
+		platform_log("h2 damage: aoe %s at %.2f %.2f %.2f -> %08lx %s (%.2f %.2f %.2f, %.2f off): %s; line meets %s%s%08lx at %.2f%s%s",
+			tag_get_name(damage->definition_index), damage->epicenter.x, damage->epicenter.y, damage->epicenter.z,
+			(unsigned long)object_index, strrchr(tag_get_name(object->definition_index), '\\') ? strrchr(tag_get_name(object->definition_index), '\\') + 1 : "?",
+			object->object.bounding_sphere_center.x, object->object.bounding_sphere_center.y, object->object.bounding_sphere_center.z,
+			distance3d(&damage->epicenter, &object->object.bounding_sphere_center), blocked ? "BLOCKED" : "reached",
+			leaf ? leaf + 1 : what, hit.type == _collision_result_object ? " " : " ", hit.type == _collision_result_object ? (unsigned long)hit.object_index : 0UL,
+			hit.t, inside[0] ? "; epicenter inside" : "", inside);
+	}
+	else
+		platform_log("h2 damage: aoe %s at %.2f %.2f %.2f -> %08lx %s (%.2f off): %s; line clear%s%s",
+			tag_get_name(damage->definition_index), damage->epicenter.x, damage->epicenter.y, damage->epicenter.z,
+			(unsigned long)object_index, strrchr(tag_get_name(object->definition_index), '\\') ? strrchr(tag_get_name(object->definition_index), '\\') + 1 : "?",
+			distance3d(&damage->epicenter, &object->object.bounding_sphere_center), blocked ? "BLOCKED" : "reached",
+			inside[0] ? "; epicenter inside" : "", inside);
 }
 
 boolean h2_damage_rules(void)

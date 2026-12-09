@@ -2683,11 +2683,29 @@ static void crates_thrown_push(struct damage_data const *damage, long effect)
 		h2_thrown[k].velocity.i += acceleration * scale * away.i;
 		h2_thrown[k].velocity.j += acceleration * scale * away.j;
 		h2_thrown[k].velocity.k += acceleration * scale * 0.5f + (h < 0.01f ? acceleration * scale * 0.5f : 0.0f);
-		if (HALO_ENV_ONCE("HALO_H2_DAMAGE_NEW_LOG"))
-			platform_log("h2 scripts: damage_new throws %s at %.2f %.2f %.2f (%.2f from the blast): %.2f %.2f %.2f wu/s",
-				tag_get_name(object->definition_index), object->object.position.x, object->object.position.y, object->object.position.z, d,
+		if (HALO_ENV_ONCE("HALO_H2_DAMAGE_NEW_LOG") || HALO_ENV_ONCE("HALO_H2_AOE_LOG"))
+			platform_log("h2 scripts: %s throws %s at %.2f %.2f %.2f (%.2f from the blast): %.2f %.2f %.2f wu/s",
+				tag_get_name(effect), tag_get_name(object->definition_index), object->object.position.x, object->object.position.y, object->object.position.z, d,
 				h2_thrown[k].velocity.i, h2_thrown[k].velocity.j, h2_thrown[k].velocity.k);
 	}
+}
+
+/* (h2-r5, R4-C5; damage.c's area_of_effect_cause_damage, after the objects
+in reach are damaged) round 4 threw crates for damage_new only, so a
+player's grenade beside a crate moved nothing here and the crate then
+shielded for the whole game - retail's crates are physics objects every
+blast throws. Now every area of effect on a Halo 2 level (campaign and
+multiplayer) throws the scenario's crates in its cutoff, after it has
+damaged what is behind them (retail's trashcan shields the blast that
+throws it). Same approximate flight as round 4's. A crate here is scenery:
+on a System Link game each machine flies it by itself (check: whether a
+joiner runs the same area of effect). HALO_H2_CRATES_DAMAGE_NEW_ONLY=1:
+damage_new only, as round 4 */
+void h2_crates_area_of_effect(struct damage_data const *damage)
+{
+	if (HALO_ENV_ONCE("HALO_H2_CRATES_DAMAGE_NEW_ONLY") || damage->definition_index == NONE)
+		return;
+	crates_thrown_push(damage, damage->definition_index);
 }
 
 /* (each tick: the thrown crates' flight) */
@@ -2735,7 +2753,7 @@ static void crates_thrown_update(void)
 		}
 		if (rest)
 		{
-			if (object && HALO_ENV_ONCE("HALO_H2_DAMAGE_NEW_LOG"))
+			if (object && (HALO_ENV_ONCE("HALO_H2_DAMAGE_NEW_LOG") || HALO_ENV_ONCE("HALO_H2_AOE_LOG")))
 				platform_log("h2 scripts: %s thrown comes to rest at %.2f %.2f %.2f", tag_get_name(object->definition_index),
 					object->object.position.x, object->object.position.y, object->object.position.z);
 			h2_thrown[k--] = h2_thrown[--h2_thrown_count];
@@ -2843,7 +2861,11 @@ H2_ALIGN static void damage_new_evaluate(short function_index, long thread_index
 			if (!spared)
 			{
 				area_of_effect_cause_damage(&damage, NONE);
-				crates_thrown_push(&damage, found);
+				/* (h2-r5: every area of effect throws crates now - damage.c's
+				hook, h2_crates_area_of_effect; round 4's damage_new only
+				behind HALO_H2_CRATES_DAMAGE_NEW_ONLY=1) */
+				if (HALO_ENV_ONCE("HALO_H2_CRATES_DAMAGE_NEW_ONLY"))
+					crates_thrown_push(&damage, found);
 			}
 			for (k2 = 0; k2 < unit_count; k2++)
 			{
