@@ -3194,6 +3194,19 @@ pad:
 					real_point3d p = hp.trail[at];
 					real away = play_distance2d(&p, &here);
 
+					/* (only a place on his level with a floor under it now: 04b's silo platform carried him down and the old
+					places he backed off to were over the shaft - he walked off it to his death) */
+					{
+						struct collision_result below;
+						real_point3d from = p;
+						real_vector3d down = { 0.0f, 0.0f, -2.5f };
+
+						from.z = here.z + 1.0f;
+						if (fabsf(p.z - here.z) > 1.0f || !collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit) |
+							FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit) |
+							FLAG(_collision_test_front_facing_surfaces_bit), &from, &down, unit, &below) || below.point.z < here.z - 1.0f)
+							continue;
+					}
 					if (away > farthest_d)
 						farthest_d = away, farthest = at;
 					p.z += 0.6f;
