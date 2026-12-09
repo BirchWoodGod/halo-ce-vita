@@ -8170,6 +8170,8 @@ static void campaign_kills_update(void)
 	static short bsp_seen = -100;
 	/* (h3-camp4, Fable R2: an entry with no clear place yet - after a revert or a BSP switch - was silent: logged once an entry) */
 	static boolean inside_logged;
+	static real_point3d older_clear;
+	static boolean older_seen;
 	long player = local_player_get_player_index(0);
 	long unit = player != NONE ? player_get(player)->unit_index : NONE;
 	struct object_datum *object = unit != NONE ? object_try_and_get(unit) : NULL;
@@ -8180,6 +8182,10 @@ static void campaign_kills_update(void)
 
 	if (scenario_seen != global_scenario_get() || reverts_seen != game_state_port_revert_count() || bsp_seen != global_structure_bsp_index)
 	{
+		/* (h3-camp4, Fable R2: the last clear place kept as a fallback across a BSP switch - the same world space - not a
+		revert or another level) */
+		older_seen = clear_seen && scenario_seen == global_scenario_get() && reverts_seen == game_state_port_revert_count();
+		older_clear = last_clear;
 		scenario_seen = global_scenario_get();
 		reverts_seen = game_state_port_revert_count();
 		bsp_seen = global_structure_bsp_index;
@@ -8244,7 +8250,27 @@ static void campaign_kills_update(void)
 				center.z, (int)global_structure_bsp_index, last_clear.x, last_clear.y, last_clear.z);
 			object_set_position(unit, &last_clear, NULL, NULL);
 		}
-		else if (!inside_logged)
+		else if (older_seen && object->object.parent_object_index == NONE && !(getenv("HALO_H3_PUT_BACK_OLDER") && !atoi(getenv("HALO_H3_PUT_BACK_OLDER"))))
+		{
+			struct location location;
+			real_point3d up = older_clear;
+
+			/* (h3-camp4, Fable R2: no clear place yet since a BSP switch - the one from before it, when it is in a cluster of
+			the BSP made now. HALO_H3_PUT_BACK_OLDER=0: left there, logged, as the line below) */
+			up.z += 0.5f;
+			scenario_location_from_point(&location, &up);
+			if (location.cluster_index != NONE)
+			{
+				h3k.campaign_put_back++;
+				run_event("death", "the player %s%s at %.1f %.1f %.1f (z %.1f, structure BSP %d): deathless - put back at %.1f %.1f %.1f (where he "
+					"stood clear before the BSP switch)", below ? "is below the world" : "is in a kill volume ", below ? "" : h3k.volumes[in].name,
+					center.x, center.y, center.z, center.z, (int)global_structure_bsp_index, older_clear.x, older_clear.y, older_clear.z);
+				object_set_position(unit, &older_clear, NULL, NULL);
+				return;
+			}
+			older_seen = FALSE;
+		}
+		if (!(clear_seen && object->object.parent_object_index == NONE) && !inside_logged)
 		{
 			inside_logged = TRUE;
 			h3k.campaign_unplaced++;
