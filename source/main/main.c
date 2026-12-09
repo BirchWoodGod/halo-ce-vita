@@ -7521,7 +7521,10 @@ static void main_test_h2run_update(
 		void player_control_action_test_pretend(void);
 		struct player_control *control = local_player_get_player_index(0) != NONE ? player_control_get(0) : NULL;
 
-		if (control && hs_runtime_waits_for_text("player0_looking_up"))
+		/* (not in play mode: its walker pushes the right stick, h2_playtest.c) */
+		if (main_h2run_mode == 3)
+			;
+		else if (control && hs_runtime_waits_for_text("player0_looking_up"))
 		{
 			control->desired_angles.pitch = DEGREES_TO_RADIANS(40.0f);
 			h2_run_log("harness", "input: looked up");

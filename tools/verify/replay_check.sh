@@ -8,7 +8,7 @@
 #   check        replay baselines/SCENARIO's inputs with the current build and diff its trace against the baseline's:
 #                reports the first differing tick and field. Run after every change (a change that should not alter
 #                gameplay must pass; one that should, shows where it starts).
-# SCENARIO: h3-guardian (Guardian slayer, 3 bots), h3-sierra (Sierra 117), h2-lockout (Lockout slayer), h2-01b (01b),
+# SCENARIO: h3-guardian (Guardian slayer, 3 bots), h3-sierra (Sierra 117), h2-lockout (Lockout slayer), h2-01b (01b), h2-01a-cage (01a beside the unpowered cage),
 #           all (the four). TICKS=1800 (60 s) by default. BIN_H3/BIN_H2 override the binaries; ASAN=1 the sanitized ones.
 #           DISP=:891 (Xvfb from xvfb.sh). PAR=1: scenarios one after another (default), PAR=2.. that many at once.
 #           XENV="A=1 B=2": extra environment for every run. DEBUG=1: objects.csv (every object each tick) and rng.txt.
@@ -39,6 +39,9 @@ scenario_env() {   # sets GAME, MAP, ENVS for $1
     h2-lockout)  GAME=h2; MAP=""; ENVS=(HALO_NET_ADDRESS=127.0.0.1 HALO_NET_BROADCAST=127.0.0.1
                    HALO_NETWORK_TEST=host:lockout:slayer HALO_NETWORK_TEST_START=3 HALO_SOLO_GAME=true) ;;
     h2-01b)      GAME=h2; MAP=01b_spacestation; ENVS=() ;;
+    # (h2-play2, P-C16: the player put half a unit beside 01a's zapper cage - a powered-off device's phantom - at tick 60;
+    # with the phantom on whatever its power, HALO_H2_PHANTOM_POWER_OLD=1, it pulls him to its marker: the trace differs)
+    h2-01a-cage) GAME=h2; MAP=01a_tutorial; ENVS=("HALO_TEST_COMMANDS=L60:@goto 32.6 -46.2 3.2 0") ;;
     *) echo "unknown scenario $1"; return 1 ;;
   esac
 }

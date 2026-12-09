@@ -218,6 +218,32 @@ static struct
 	int action_turn;
 	/* the device census */
 	boolean census_done;
+	/* (round 2) deathless for a while only (P-C2): the tick it goes off; mortal and deathless ticks counted apart; a fall
+	of 10 units or out of the world while deathless ends the life (a forced revert, counted) */
+	long deathless_until;
+	long mortal_ticks, deathless_ticks, forced_reverts;
+	long life_start;          /* (the first tick he has control after the start or a revert: time to death) */
+	boolean life_started;
+	/* (P-C1) the first nav assist, deathless tick and fall: where "walked" ends */
+	long first_assist, first_deathless, first_fall;
+	/* (P-C8) steps refused at a drop */
+	long drop_refusals, drop_logged;
+	/* (P-C10) seated: headway and what is ahead; leaving by holding X */
+	long exit_hold_until;
+	long seated_since;
+	long seated_stuck;
+	/* (P-T6) the drive test */
+	long drive_since;
+	real_point3d drive_from;
+	long drive_logged;
+	boolean drive_done;
+	/* (P-C11) doors met */
+	long door_logged;
+	boolean deathless_whole_run;
+	long test_route_placed_at;
+	real device_start_position;
+	boolean device_moved_said;
+	long last_forced_revert;
 } hp;
 
 static real play_distance2d(real_point3d const *a, real_point3d const *b)
@@ -269,6 +295,34 @@ static struct scenario_trigger_volume *volume_get(long index)
 	return TAG_BLOCK_GET_ELEMENT(&scenario->trigger_volumes, index, struct scenario_trigger_volume);
 }
 
+/* (P-C7) whether a point is inside a volume and at least `margin` (at most a quarter of the volume's width) inside each
+of its sides across: a volume goal is reached at its middle, not at its edge - 04a's walker stood 0.4 inside
+vol_entering_facility in the automatic door's doorway, holding it open while the script waited for it to shut */
+static boolean volume_inside_inset(long index, real_point3d const *point, real margin)
+{
+	struct scenario_trigger_volume *volume = volume_get(index);
+	real_matrix4x3 matrix;
+	real_point3d local;
+	real mi, mj;
+
+	if (!volume || !scenario_trigger_volume_test_point((short)index, point))
+		return FALSE;
+	/* (a volume on a node, 0xB7B7: inside is enough) */
+	if (*(unsigned short const *)volume->unused == 0xB7B7)
+		return TRUE;
+	if (volume->type == _scenario_trigger_volume_type_axis_aligned)
+	{
+		mi = MIN(margin, (volume->bounds.x1 - volume->bounds.x0) / 4.0f);
+		mj = MIN(margin, (volume->bounds.y1 - volume->bounds.y0) / 4.0f);
+		return point->x >= volume->bounds.x0 + mi && point->x <= volume->bounds.x1 - mi && point->y >= volume->bounds.y0 + mj &&
+			point->y <= volume->bounds.y1 - mj;
+	}
+	matrix4x3_from_point_and_vectors(&matrix, &volume->position, &volume->forward, &volume->up);
+	matrix4x3_inverse_transform_point(&matrix, point, &local);
+	mi = MIN(margin, volume->extents.i / 4.0f), mj = MIN(margin, volume->extents.j / 4.0f);
+	return local.x >= mi && local.x <= volume->extents.i - mi && local.y >= mj && local.y <= volume->extents.j - mj;
+}
+
 /* a trigger volume's middle (its floor's middle, a little up: where a walker stands) */
 static void volume_middle(long index, real_point3d *middle)
 {
@@ -315,6 +369,7 @@ static void goal_set(short kind, long index, real_point3d const *at, char const 
 	hp.goal_hold = FALSE;
 	hp.goal_encounter = -1;
 	hp.goal_wait_age = 0;
+	hp.device_moved_said = FALSE;
 	snprintf(hp.goal_text, sizeof(hp.goal_text), "%s", text);
 	if (kind != GOAL_ENEMY)
 		h2_run_log("play", "goal: %s at %.1f %.1f %.1f, %s", goal_names[kind], at->x, at->y, at->z, text);
@@ -483,6 +538,21 @@ static void ahead_text(long unit, real_point3d const *here, real_point3d const *
 			&collision))
 			snprintf(out + at, size - at, "; no floor 2 units ahead within 5 down");
 	}
+}
+
+/* whether he sits in a driver's seat */
+static boolean unit_is_driver(long unit)
+{
+	struct object_datum *object = object_get(unit);
+	struct unit_definition *definition;
+	short seat = ((struct unit_datum *)object)->unit.parent_seat_index;
+
+	if (object->object.parent_object_index == NONE || seat == NONE)
+		return FALSE;
+	definition = unit_definition_get(object_get(object->object.parent_object_index)->definition_index);
+	if (seat < 0 || seat >= definition->unit.seats.count)
+		return FALSE;
+	return TEST_FLAG(TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, seat, struct unit_seat)->flags, _unit_seat_driver_bit);
 }
 
 /* a vehicle's seat to walk to: the driver's when free, else the nearest free (the engine's entrance point) */
@@ -1047,8 +1117,41 @@ static boolean route_test(long unit, real_point3d const *here)
 			h2_run_log("play", "route test: evaluated %s", getenv("HALO_H2_PLAY_ROUTE_EVAL"));
 			hs_compile_and_evaluate(getenv("HALO_H2_PLAY_ROUTE_EVAL"));
 		}
+		/* (HALO_H2_PLAY_ROUTE_DELETE="x y z r name": a test - the objects within r of the point whose tag name holds name
+		taken away, to tell whether they block the way: 01b's h2\instances\145) */
+		if (getenv("HALO_H2_PLAY_ROUTE_DELETE"))
+		{
+			struct object_iterator iterator;
+			struct object_datum *object;
+			real_point3d at;
+			float r;
+			char name[64];
+
+			if (sscanf(getenv("HALO_H2_PLAY_ROUTE_DELETE"), "%f %f %f %f %63s", &at.x, &at.y, &at.z, &r, name) == 5)
+			{
+				object_iterator_new(&iterator, 0xFFFFFFFFUL, 0);
+				while ((object = object_iterator_next(&iterator)) != NULL)
+				{
+					if (iterator.index == unit || !strstr(tag_get_name(object->definition_index), name) ||
+						distance_squared3d(&object->object.bounding_sphere_center, &at) > r * r)
+						continue;
+					h2_run_log("play", "route test: deleted %s at %.1f %.1f %.1f (radius %.1f)", tag_get_name(object->definition_index),
+						object->object.position.x, object->object.position.y, object->object.position.z, object->object.bounding_sphere_radius);
+					object_delete(iterator.index);
+				}
+			}
+		}
 		hp.test_route_index = 1;
+		hp.test_route_placed_at = now_tick();
 		h2_run_log("play", "route test: the player placed at %.1f %.1f %.1f (a test, not play)", p.x, p.y, p.z);
+		return TRUE;
+	}
+	/* (HALO_H2_PLAY_ROUTE_WAIT=<ticks>: he stands at the first point that long before walking - a test of what a while
+	there does: the phantoms' 10 s refresh after an object is taken away) */
+	if (getenv("HALO_H2_PLAY_ROUTE_WAIT") && now_tick() - hp.test_route_placed_at < atol(getenv("HALO_H2_PLAY_ROUTE_WAIT")) &&
+		now_tick() >= hp.test_route_placed_at)
+	{
+		hp.goal_kind = GOAL_NONE;
 		return TRUE;
 	}
 	if (now_tick() - hp.test_route_logged >= 30 || now_tick() < hp.test_route_logged)
@@ -1073,11 +1176,86 @@ static boolean route_test(long unit, real_point3d const *here)
 	return TRUE;
 }
 
+/* (P-C9) the nearest control of a device group he can use - powered, offering a change - within `within` units (NONE) */
+static long control_for_group(short group, real_point3d const *here, real within)
+{
+	struct object_iterator iterator;
+	struct object_datum *control;
+	long best = NONE;
+	real best_d = within * within;
+
+	if (group == NONE)
+		return NONE;
+	object_iterator_new(&iterator, _object_mask_control, 0);
+	while ((control = object_iterator_next(&iterator)) != NULL)
+	{
+		real d = distance_squared3d(&control->object.position, here);
+
+		if (((struct device_datum *)control)->device.position_group_index == group && d < best_d && !given_up(GOAL_DEVICE, iterator.index) &&
+			device_get_power(iterator.index) > 0.0f && device_can_change_position(iterator.index))
+			best_d = d, best = iterator.index;
+	}
+	return best;
+}
+
+/* (P-C9) a sleeping wait on a device group (its control's value) or on a machine's position whose group a control works:
+that control, within `within` units - FALSE: none */
+static boolean control_goal(real_point3d const *here, real within)
+{
+	short names[32];
+	char kinds[32];
+	real values[32];
+	char const *object_scripts[32];
+	long objects = hs_runtime_waited_object_values(names, kinds, values, object_scripts, 32), n;
+
+	for (n = 0; n < objects; n++)
+	{
+		short group = NONE;
+		long control, machine = NONE;
+		char text[160];
+		real_point3d at;
+
+		if (script_is_housekeeping(object_scripts[n]))
+			continue;
+		if (kinds[n] == 2)
+			group = names[n];
+		else if (kinds[n] == 1)
+		{
+			machine = object_index_from_name_index(names[n]);
+			if (machine != NONE && object_try_and_get(machine) && (FLAG(object_get(machine)->object.type) & _object_mask_device))
+				group = device_get(machine)->device.position_group_index;
+		}
+		control = control_for_group(group, here, within);
+		if (control == NONE)
+			continue;
+		object_get_origin(control, &at);
+		snprintf(text, sizeof(text), "the control of device group %d%s%s, which %s waits for (a control first)", (int)group,
+			machine != NONE ? " that moves " : "", machine != NONE ? tag_get_name(object_get(machine)->definition_index) : "", object_scripts[n]);
+		goal_set(GOAL_DEVICE, control, &at, text);
+		return TRUE;
+	}
+	return FALSE;
+}
+
 /* what the scripts wait for, walked to: chosen every 1.5 s */
 static void choose(long unit, real_point3d const *here)
 {
 	if (route_test(unit, here))
 		return;
+	/* (P-T6, a test: HALO_H2_PLAY_DRIVE=1 - the nearest vehicle with a free seat, the driver's first, boarded by X) */
+	if (getenv("HALO_H2_PLAY_DRIVE") && atoi(getenv("HALO_H2_PLAY_DRIVE")) && !hp.drive_done && object_get(unit)->object.parent_object_index == NONE)
+	{
+		long vehicle = vehicle_near(unit, here);
+
+		if (vehicle != NONE)
+		{
+			real_point3d at;
+
+			object_get_origin(vehicle, &at);
+			goal_set(GOAL_VEHICLE, vehicle, &at, "the drive test's vehicle");
+			return;
+		}
+	}
 	{
 	struct scenario *scenario = global_scenario_get();
 	short volumes[64];
@@ -1089,6 +1267,10 @@ static void choose(long unit, real_point3d const *here)
 
 	wait_texts_gather();
 	if (leave_goal(unit, here) || prompt_goal(unit, here))
+		return;
+	/* (P-C9: a control of a device group a wait names, within 10 units and powered: before any volume - 06a's piston
+	control 3 units from the spawn, 05a's bridge switch) */
+	if (!getenv("HALO_H2_PLAY_CONTROLS_OLD") && control_goal(here, 10.0f))
 		return;
 	/* (a vehicle he is waited in: 4 s on) */
 	if (!seated)
@@ -1275,6 +1457,9 @@ static void choose(long unit, real_point3d const *here)
 				goal_set(GOAL_POINT, object, &at, text);
 				return;
 			}
+			/* (P-C9: a machine a control works - 05a's da_bridge and its da_bridge_switch -: the control, at any distance) */
+			if (kinds[n] == 1 && !getenv("HALO_H2_PLAY_CONTROLS_OLD") && now_tick() - hp.beat_time > 150 && control_goal(here, 400.0f))
+				return;
 			/* (a door or a switch, not a tram or a Scarab: an object that big is no place to walk to) */
 			if (kinds[n] == 1 && !given_up(GOAL_DEVICE, object) && now_tick() - hp.beat_time > 150 &&
 				object_get(object)->object.bounding_sphere_radius < 5.0f)
@@ -1429,6 +1614,20 @@ static void bsp_changed(short from, short to)
 	hp.last_change_time = now_tick();
 }
 
+/* (P-C1) the tick a run stops counting as walked: its first nav assist, deathless tick or fall (-1: none) */
+static long h2_play_walked_until(void)
+{
+	long until = -1;
+
+	if (hp.first_assist != NONE)
+		until = hp.first_assist;
+	if (hp.first_deathless != NONE && (until < 0 || hp.first_deathless < until))
+		until = hp.first_deathless;
+	if (hp.first_fall != NONE && (until < 0 || hp.first_fall < until))
+		until = hp.first_fall;
+	return until;
+}
+
 void h2_play_summary(char const *why)
 {
 	char seams[400];
@@ -1444,6 +1643,9 @@ void h2_play_summary(char const *why)
 		"grenades %ld, melees %ld; routes %ld (none %ld, by the engine's search %ld)", why, (now_tick() - hp.start) / 30, hp.stalls, hp.nav_assists, hp.stuck, hp.gave_up,
 		hp.deaths, hp.reverts, hp.falls, hp.deathless_on ? hp.deathless_since : -1L, hp.bsp_changes, hp.flip_backs, hp.seam_count, seams, hp.boardings, hp.presses, hp.jumps, hp.grenades,
 		hp.melees, hp.routes, hp.route_none, hp.engine_routes);
+	h2_run_log("play", "summary (%s): mortal %ld s, deathless %ld s, forced reverts (deathless falls) %ld; walked until tick %ld (first nav assist %ld, "
+		"first deathless %ld, first fall %ld; -1 none); steps refused at a drop %ld", why, hp.mortal_ticks / 30, hp.deathless_ticks / 30, hp.forced_reverts,
+		h2_play_walked_until(), hp.first_assist, hp.first_deathless, hp.first_fall, hp.drop_refusals);
 }
 
 /* (the tutorial's tests) the buttons a waited player_action_test wants */
@@ -1470,6 +1672,9 @@ static int action_test_buttons(real *rx, real *ry, real *lx, real *ly)
 		{ "player_action_test_look_relative_right", 0, 1, 0, 0, 0 },
 		{ "player_action_test_look_relative_all", 0, 1, 1, 0, 0 },
 		{ "player_action_test_move_relative_all", 0, 0, 0, 1, 1 },
+		/* (round 2: the look training's up/down by the right stick, held - main.c's harness wrote the pitch before) */
+		{ "player0_looking_up", 0, 0, 1, 0, 0 },
+		{ "player0_looking_down", 0, 0, -1, 0, 0 },
 	};
 	int k;
 
@@ -1498,6 +1703,127 @@ static int action_test_buttons(real *rx, real *ry, real *lx, real *ly)
 		}
 	}
 	return 0;
+}
+
+/* (P-C11) a door met at a stuck: the scripts' device_ calls that name it */
+static struct { short name; char text[400]; int at; } door_calls;
+
+static void door_call(char const *function, short name_index, void *data)
+{
+	(void)data;
+	if (name_index == door_calls.name && door_calls.at < (int)sizeof(door_calls.text) - 48 && !strstr(door_calls.text, function))
+		door_calls.at += snprintf(door_calls.text + door_calls.at, sizeof(door_calls.text) - (size_t)door_calls.at, " %s", function);
+}
+
+/* (P-C11) the machines within 5 units of him at a stuck: name, place, position, power, whether it opens by itself for
+him, and the scripts' calls that name it */
+static void doors_log(long unit, real_point3d const *here)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+	struct scenario *scenario = global_scenario_get();
+	int logged = 0;
+
+	object_iterator_new(&iterator, _object_mask_machine, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL && logged < 4)
+	{
+		struct machine_datum *machine = (struct machine_datum *)object;
+		short name = object->object.name_index;
+		char const *name_text = name >= 0 && name < scenario->object_names.count ?
+			TAG_BLOCK_GET_ELEMENT(&scenario->object_names, name, struct scenario_object_name)->name : "(unnamed)";
+
+		if (distance_squared3d(&object->object.position, here) > 25.0f || iterator.index == unit)
+			continue;
+		memset(&door_calls, 0, sizeof(door_calls));
+		door_calls.name = name;
+		if (name >= 0)
+			hs_runtime_play_device_calls(door_call, NULL);
+		h2_run_log("play", "door: %s %s at %.1f %.1f %.1f, %.1f units off: position %.2f, power %.2f, group %d, %s, %s; the scripts name it in:%s",
+			name_text, tag_get_name(object->definition_index), object->object.position.x, object->object.position.y, object->object.position.z,
+			sqrtf(distance_squared3d(&object->object.position, here)), machine->device.position, machine->device.power,
+			(int)machine->device.position_group_index,
+			TEST_FLAG(machine->machine.flags, _machine_does_not_operate_automatically_bit) ? "does not open by itself" : "opens by itself (automatic)",
+			device_can_change_position(iterator.index) ? "can change" : "cannot change now", door_calls.text[0] ? door_calls.text : " nothing");
+		logged++;
+	}
+}
+
+static void probe_floor(long unit, real_point3d const *point, char const *what)
+{
+	struct collision_result collision;
+	real_point3d from = *point;
+	real_vector3d down = { 0.0f, 0.0f, -50.0f };
+
+	from.z += 0.5f;
+	if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &from, &down, unit, &collision))
+		h2_run_log("play", "probe: %s %.1f %.1f %.1f: structure floor at z %.2f (surface %ld, material %d, normal z %.2f)%s", what, point->x, point->y,
+			point->z, collision.point.z, collision.surface_index, (int)collision.material_index, collision.plane.n.k,
+			scenario_leaf_index_from_point(point) == NONE ? "; the point is outside the BSP" : "");
+	else
+		h2_run_log("play", "probe: %s %.1f %.1f %.1f: no structure floor within 50 under it%s", what, point->x, point->y, point->z,
+			scenario_leaf_index_from_point(point) == NONE ? "; the point is outside the BSP" : "");
+	if (collision_test_vector(FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit) |
+		FLAG(_collision_test_objects_controls_bit) | FLAG(_collision_test_objects_vehicles_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &from, &down,
+		unit, &collision) && collision.type == _collision_result_object && object_try_and_get(collision.object_index))
+		h2_run_log("play", "probe: %s: an object's floor at z %.2f: %s", what, collision.point.z, tag_get_name(object_get(collision.object_index)->definition_index));
+}
+
+static void probe_log(long unit)
+{
+	char const *setting = getenv("HALO_H2_PLAY_PROBE");
+
+	while (setting && *setting)
+	{
+		real_point3d point;
+		float r;
+		struct object_iterator iterator;
+		struct object_datum *object;
+		int listed = 0;
+
+		if (sscanf(setting, " %f %f %f %f", &point.x, &point.y, &point.z, &r) != 4)
+			break;
+		probe_floor(unit, &point, "point");
+		object_iterator_new(&iterator, 0xFFFFFFFFUL, 0);
+		while ((object = object_iterator_next(&iterator)) != NULL && listed < 24)
+		{
+			struct object_definition *definition = object_definition_get(object->definition_index);
+
+			if (distance_squared3d(&object->object.bounding_sphere_center, &point) > r * r)
+				continue;
+			listed++;
+			h2_run_log("play", "probe: near %.1f %.1f %.1f: %s (type %d) at %.1f %.1f %.1f, radius %.1f, collision model %s", point.x, point.y, point.z,
+				tag_get_name(object->definition_index), (int)object->object.type, object->object.position.x, object->object.position.y,
+				object->object.position.z, object->object.bounding_sphere_radius, definition->object.collision_model.index != NONE ? "yes" : "none");
+		}
+		setting = strchr(setting, ';');
+		if (setting)
+			setting++;
+	}
+	setting = getenv("HALO_H2_PLAY_PROBE_VOLUMES");
+	while (setting && *setting)
+	{
+		size_t length;
+		long v;
+
+		while (*setting == ' ')
+			setting++;
+		length = strcspn(setting, " ");
+		if (!length)
+			break;
+		v = volume_by_name(setting, length);
+		if (v != NONE)
+		{
+			struct scenario_trigger_volume *volume = volume_get(v);
+			real_point3d middle;
+
+			volume_middle(v, &middle);
+			h2_run_log("play", "probe: volume %s: corner %.1f %.1f %.1f, extents %.1f %.1f %.1f, forward %.2f %.2f %.2f, up %.2f %.2f %.2f; middle %.1f %.1f %.1f",
+				volume->name, volume->position.x, volume->position.y, volume->position.z, volume->extents.i, volume->extents.j, volume->extents.k,
+				volume->forward.i, volume->forward.j, volume->forward.k, volume->up.i, volume->up.j, volume->up.k, middle.x, middle.y, middle.z);
+			probe_floor(unit, &middle, volume->name);
+		}
+		setting += length;
+	}
 }
 
 /* ---------- the device census (HALO_H2_PLAY_DEVICES=1) */
@@ -1719,7 +2045,12 @@ void h2_play_level(char const *level)
 	hp.vehicle_wait_since = NONE;
 	hp.last_exit = -100000;
 	memset(hp.enemy_given_up, 0xFF, sizeof(hp.enemy_given_up));
+	hp.first_assist = hp.first_deathless = hp.first_fall = NONE;
+	hp.last_forced_revert = -100000;
 	setting = getenv("HALO_H2_PLAY_DEATHLESS");
+	hp.deathless_whole_run = setting && atoi(setting);
+	if (hp.deathless_whole_run)
+		hp.first_deathless = now_tick();
 	if (setting && atoi(setting))
 		hs_compile_and_evaluate("cheat_deathless_player 1");
 	else
@@ -1730,6 +2061,21 @@ void h2_play_level(char const *level)
 		"nav assist %s, stall after %ld s; BSP %d", level, getenv("HALO_H2_PLAY_DEATHLESS") && atoi(getenv("HALO_H2_PLAY_DEATHLESS")) ? "on" : "off",
 		!setting || atoi(setting) ? "on" : "off", getenv("HALO_H2_PLAY_NAV_ASSIST") && atoi(getenv("HALO_H2_PLAY_NAV_ASSIST")) ? "on" : "off",
 		hp.stall_seconds, (int)hp.bsp);
+	/* (P-C3) every HALO_H2_PLAY_* and HALO_H2_PHANTOM_* switch given */
+	{
+		extern char **environ;
+		char line[1200];
+		int at = 0;
+		char **e;
+
+		line[0] = 0;
+		for (e = environ; e && *e && at < (int)sizeof(line) - 80; e++)
+			if (!strncmp(*e, "HALO_H2_PLAY_", 13) || !strncmp(*e, "HALO_H2_PHANTOM", 15) || !strncmp(*e, "HALO_H2_RUN", 11))
+				at += snprintf(line + at, sizeof(line) - (size_t)at, " %.200s", *e);
+		h2_run_log("play", "switches:%s", at ? line : " (none)");
+		h2_run_log("play", "disclosed: aim is written into the player's desired angles (not the right stick); the look training's "
+			"stick (round 2: the right stick, no pitch write); a vehicle left by holding X; cinematics skipped as a player can");
+	}
 }
 
 /* main.c, mode 3: once a frame while a level plays */
@@ -1762,13 +2108,22 @@ void h2_play_update(void)
 			hp.revert_tick = now;
 		}
 		hp.died_since_revert = FALSE;
+		/* (P-C2: for HALO_H2_PLAY_DEATHLESS_SECONDS, 60, then mortal again - left on, a fall into a pit was no death and he
+		stood there for the rest of the run: a8-05a, a8-05b, a8-07b) */
 		if (hp.reverts_here >= 4 && !hp.deathless_on && !getenv("HALO_H2_PLAY_NEVER_DEATHLESS"))
 		{
+			long seconds = getenv("HALO_H2_PLAY_DEATHLESS_SECONDS") ? atol(getenv("HALO_H2_PLAY_DEATHLESS_SECONDS")) : 60;
+
 			hp.deathless_on = TRUE;
 			hp.deathless_since = now;
+			hp.deathless_until = now + seconds * 30;
+			hp.reverts_here = 0;
+			if (hp.first_deathless == NONE)
+				hp.first_deathless = now;
 			hs_compile_and_evaluate("cheat_deathless_player 1");
-			h2_run_log("play", "deathless: on from game tick %ld (4 deaths back to this checkpoint: the walker cannot win this fight)", now);
+			h2_run_log("play", "deathless: on from game tick %ld for %ld s (4 deaths back to this checkpoint: the walker cannot win this fight)", now, seconds);
 		}
+		hp.life_started = FALSE;
 		hp.beat_time = now;
 		hp.ground_valid = FALSE;
 		{
@@ -1788,6 +2143,20 @@ void h2_play_update(void)
 			hp.death_goal_kind = GOAL_NONE;
 		}
 		hp.goal_kind = GOAL_NONE;
+	}
+	/* (mortal and deathless game time apart; deathless off at its end - an explicit HALO_H2_PLAY_DEATHLESS=1 stays on) */
+	if (now > hp.last_tick && now - hp.last_tick < 30)
+	{
+		if (hp.deathless_on || hp.deathless_whole_run)
+			hp.deathless_ticks += now - hp.last_tick;
+		else
+			hp.mortal_ticks += now - hp.last_tick;
+	}
+	if (hp.deathless_on && now >= hp.deathless_until)
+	{
+		hp.deathless_on = FALSE;
+		hs_compile_and_evaluate("cheat_deathless_player 0");
+		h2_run_log("play", "deathless: off at game tick %ld (on since %ld): mortal again", now, hp.deathless_since);
 	}
 	hp.last_tick = now;
 	if (h2_run_beats != hp.beats)
@@ -1809,9 +2178,9 @@ void h2_play_update(void)
 		{
 			hp.dead = TRUE;
 			hp.deaths++, hp.died_since_revert = TRUE;
-			h2_run_log("play", "death #%ld: the player's unit is gone (died) at %.1f %.1f %.1f (BSP %d; goal %s %s)", hp.deaths, hp.last_here.x,
+			h2_run_log("play", "death #%ld: the player's unit is gone (died) at %.1f %.1f %.1f (BSP %d; goal %s %s); %ld ticks after he had control", hp.deaths, hp.last_here.x,
 				hp.last_here.y, hp.last_here.z, (int)global_structure_bsp_index_get(), goal_names[hp.goal_kind],
-				hp.goal_kind != GOAL_NONE ? hp.goal_text : "");
+				hp.goal_kind != GOAL_NONE ? hp.goal_text : "", hp.life_started ? now - hp.life_start : -1L);
 			if (hp.death_place_count < 8)
 				hp.death_places[hp.death_place_count++] = hp.last_here;
 			if (hp.goal_kind != GOAL_NONE && hp.goal_kind != GOAL_ENEMY && sqrtf(distance_squared3d(&hp.goal, &hp.last_here)) < 6.0f)
@@ -1830,8 +2199,9 @@ void h2_play_update(void)
 		if (dead && !hp.dead)
 		{
 			hp.deaths++, hp.died_since_revert = TRUE;
-			h2_run_log("play", "death #%ld: the player died at %.1f %.1f %.1f (BSP %d; goal %s %s)", hp.deaths, here.x, here.y, here.z,
-				(int)global_structure_bsp_index_get(), goal_names[hp.goal_kind], hp.goal_kind != GOAL_NONE ? hp.goal_text : "");
+			h2_run_log("play", "death #%ld: the player died at %.1f %.1f %.1f (BSP %d; goal %s %s); %ld ticks after he had control%s", hp.deaths, here.x, here.y, here.z,
+				(int)global_structure_bsp_index_get(), goal_names[hp.goal_kind], hp.goal_kind != GOAL_NONE ? hp.goal_text : "",
+				hp.life_started ? now - hp.life_start : -1L, hp.deathless_on ? " (deathless on)" : "");
 		}
 		if (dead && !hp.dead && hp.death_place_count < 8)
 			hp.death_places[hp.death_place_count++] = here;
@@ -1866,6 +2236,20 @@ void h2_play_update(void)
 		hp.beat_time = MAX(hp.beat_time, now - 30 * 5);
 		return;
 	}
+	if (!hp.life_started)
+	{
+		hp.life_started = TRUE;
+		hp.life_start = now;
+		h2_run_log("play", "life: he has control at tick %ld at %.1f %.1f %.1f", now, here.x, here.y, here.z);
+	}
+	/* (P-T1/P-T4, a test: HALO_H2_PLAY_PROBE="x y z r; ..." and HALO_H2_PLAY_PROBE_VOLUMES="name name": 2 s after he has
+	control, for each point the floor under it (50 units down: structure, or an object) and the objects within r (tag,
+	place, radius, collision model); for each volume its box, middle and the floor under the middle) */
+	if (hp.life_started && now - hp.life_start == 60)
+		probe_log(unit);
+	/* (P-T5: HALO_H2_PLAY_IDLE=1 - he stands still, no input: the time to death where he has control) */
+	if (getenv("HALO_H2_PLAY_IDLE") && atoi(getenv("HALO_H2_PLAY_IDLE")))
+		return;
 	/* the ground; a fall */
 	{
 		struct collision_result collision;
@@ -1878,10 +2262,27 @@ void h2_play_update(void)
 		{
 			hp.ground = collision.point, hp.ground_valid = TRUE, hp.fall_logged = FALSE;
 		}
+		/* (P-C2: deathless, a fall of 10 units or out of the world ends the life - the game's revert, forced and counted -:
+		a mortal player would have died there) */
+		if ((hp.deathless_on || hp.deathless_whole_run) && !seated && now - hp.last_forced_revert > 90 &&
+			((hp.ground_valid && here.z < hp.ground.z - 10.0f) || scenario_leaf_index_from_point(&here) == NONE))
+		{
+			hp.last_forced_revert = now;
+			hp.forced_reverts++;
+			if (hp.first_fall == NONE)
+				hp.first_fall = now;
+			h2_run_log("play", "deathless fall: at %.1f %.1f %.1f, %s: the life ends (game_revert forced #%ld, a harness action)", here.x, here.y, here.z,
+				scenario_leaf_index_from_point(&here) == NONE ? "out of the world" : "10 units under his last ground", hp.forced_reverts);
+			hp.deaths++, hp.died_since_revert = TRUE;
+			hs_compile_and_evaluate("game_revert");
+			return;
+		}
 		if (hp.ground_valid && !hp.fall_logged && here.z < hp.ground.z - 30.0f)
 		{
 			hp.fall_logged = TRUE;
 			hp.falls++;
+			if (hp.first_fall == NONE)
+				hp.first_fall = now;
 			h2_run_log("play", "fell #%ld: to %.1f %.1f %.1f from the ground at %.1f %.1f %.1f (goal %s %s)", hp.falls, here.x, here.y, here.z,
 				hp.ground.x, hp.ground.y, hp.ground.z, goal_names[hp.goal_kind], hp.goal_kind != GOAL_NONE ? hp.goal_text : "");
 		}
@@ -1916,7 +2317,7 @@ void h2_play_update(void)
 
 		face(&eye, &at);
 		buttons |= PAD_FIRE;
-		if (d > 6.0f && d < 20.0f && now - hp.last_grenade > 240 && !seated)
+		if (d > 6.0f && d < 20.0f && now - hp.last_grenade > 240 && !seated && !(getenv("HALO_H2_PLAY_GRENADES") && !atoi(getenv("HALO_H2_PLAY_GRENADES"))))
 		{
 			hp.last_grenade = now;
 			hp.grenades++;
@@ -2041,6 +2442,7 @@ void h2_play_update(void)
 	{
 		if (seated)
 		{
+			hp.seated_since = now;
 			hp.boardings++;
 			hp.seated_vehicle = object->object.parent_object_index;
 			h2_run_log("play", "vehicle: the player is in the %s (seat %d)", tag_get_name(object_get(object->object.parent_object_index)->definition_index),
@@ -2063,8 +2465,60 @@ void h2_play_update(void)
 			hp.last_exit = now;
 			h2_run_log("play", "vehicle: the player gets out (%s; walking to the %s goal)", hp.goal_kind == GOAL_DEVICE ? "a switch" :
 				"no headway", goal_names[hp.goal_kind]);
-			unit_scripting_exit_vehicle(unit);
+			/* (P-C6: by the pad - X, the game's own exit, bipeds.c - not unit_scripting_exit_vehicle) */
+			hp.exit_hold_until = now + 15;
 		}
+	}
+
+	/* (P-T6, a test) seated: 20 s of full throttle, then 40 s steered at HALO_H2_PLAY_DRIVE_TO="x y z" (if given); the
+	vehicle's place every second and the distance it covered */
+	if (seated && getenv("HALO_H2_PLAY_DRIVE") && atoi(getenv("HALO_H2_PLAY_DRIVE")) && !hp.drive_done)
+	{
+		long vehicle = object->object.parent_object_index;
+		real_point3d at;
+		long t;
+
+		object_get_origin(vehicle, &at);
+		if (!hp.drive_since)
+		{
+			hp.drive_since = now, hp.drive_from = at;
+			h2_run_log("play", "drive test: in the %s seat %d (driver %d) at %.1f %.1f %.1f", tag_get_name(object_get(vehicle)->definition_index),
+				(int)((struct unit_datum *)object)->unit.parent_seat_index, (int)unit_is_driver(unit), at.x, at.y, at.z);
+		}
+		t = now - hp.drive_since;
+		if (now - hp.drive_logged >= 30 || now < hp.drive_logged)
+		{
+			hp.drive_logged = now;
+			h2_run_log("play", "drive test: t %.1f s at %.1f %.1f %.1f, %.1f units from the start, speed %.2f", (double)t / 30.0, at.x, at.y, at.z,
+				sqrtf(distance_squared3d(&at, &hp.drive_from)), magnitude3d(&object_get(vehicle)->object.translational_velocity));
+		}
+		if (t < 600)
+		{
+			test_input_hold_pad(0.0f, 1.0f, 0.0f, 0.0f, 0, 3);
+			return;
+		}
+		if (t < 1800 && getenv("HALO_H2_PLAY_DRIVE_TO"))
+		{
+			real_point3d to;
+
+			if (sscanf(getenv("HALO_H2_PLAY_DRIVE_TO"), "%f %f %f", &to.x, &to.y, &to.z) == 3 && play_distance2d(&at, &to) > 3.0f)
+			{
+				real_vector3d forward = object_get(vehicle)->object.forward;
+				real off = atan2f(to.y - at.y, to.x - at.x) - atan2f(forward.j, forward.i);
+
+				while (off > (real)_pi)
+					off -= 2.0f * (real)_pi;
+				while (off < -(real)_pi)
+					off += 2.0f * (real)_pi;
+				to.z = eye.z;
+				face(&eye, &to);
+				test_input_hold_pad(0.0f, fabsf(off) < 1.05f ? 1.0f : 0.4f, 0.0f, 0.0f, 0, 3);
+				return;
+			}
+		}
+		hp.drive_done = TRUE;
+		h2_run_log("play", "drive test: done after %.1f s at %.1f %.1f %.1f, %.1f units from the start", (double)t / 30.0, at.x, at.y, at.z,
+			sqrtf(distance_squared3d(&at, &hp.drive_from)));
 	}
 
 	/* the walk */
@@ -2169,7 +2623,11 @@ void h2_play_update(void)
 			hp.goal_kind == GOAL_POINT ? 1.5f : hp.goal_kind == GOAL_SQUAD ? 8.0f : (hp.goal_kind == GOAL_VOLUME || hp.goal_kind == GOAL_SWITCH) ? 0.3f : 1.0f;
 		if (hp.goal_reach > 0.0f)
 			reach = hp.goal_reach;
-		if ((hp.goal_kind == GOAL_VOLUME || hp.goal_kind == GOAL_SWITCH) && scenario_trigger_volume_test_object((short)hp.goal_index, unit))
+		/* (P-C7: a trigger volume reached 1 unit inside its sides - at most a quarter of its width -, not at its edge; a BSP
+		switch volume once in it) */
+		if ((hp.goal_kind == GOAL_SWITCH && scenario_trigger_volume_test_object((short)hp.goal_index, unit)) ||
+			(hp.goal_kind == GOAL_VOLUME && (getenv("HALO_H2_PLAY_VOLUME_EDGE") ? scenario_trigger_volume_test_object((short)hp.goal_index, unit) :
+			volume_inside_inset(hp.goal_index, &here, 1.0f))))
 			distance = 0.0f;
 		if (hp.goal_kind == GOAL_LEAVE && !scenario_trigger_volume_test_object((short)hp.goal_index, unit) && distance < 2.5f)
 			distance = 0.0f;
@@ -2190,6 +2648,49 @@ void h2_play_update(void)
 			relative = move_yaw - face_yaw;
 			ly = cosf(relative);
 			lx = -sinf(relative);
+			/* (P-C8: no step toward a point 1 unit ahead with no floor within 3 units under it - structure or an object -
+			unless the route's point is a jump or hoist hint; only while he stands on ground (in a lift's column he is carried).
+			Refused steps logged and counted: 04a's and 07b's walkers walked off ledges toward volumes far below) */
+			if (!seated && !getenv("HALO_H2_PLAY_DROPS_OLD") && !(hp.route_index < hp.route_count && hp.route_index < 64 && hp.kinds[hp.route_index]))
+			{
+				unsigned long floor_flags = FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
+					FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_vehicles_bit) | FLAG(_collision_test_front_facing_surfaces_bit);
+				struct collision_result collision;
+				real_point3d from = here, ahead = here;
+				real_vector3d down = { 0.0f, 0.0f, -1.5f }, far_down = { 0.0f, 0.0f, -3.5f };
+
+				from.z += 0.3f;
+				ahead.x += cosf(move_yaw), ahead.y += sinf(move_yaw), ahead.z += 0.5f;
+				if (collision_test_vector(floor_flags, &from, &down, unit, &collision) &&
+					!collision_test_vector(floor_flags, &ahead, &far_down, unit, &collision))
+				{
+					hp.drop_refusals++;
+					if (now - hp.drop_logged > 300 || now < hp.drop_logged)
+					{
+						hp.drop_logged = now;
+						h2_run_log("play", "drop: no step at %.1f %.1f %.1f toward the %s goal (%s): no floor within 3 units 1 unit ahead (refused %ld)",
+							here.x, here.y, here.z, goal_names[hp.goal_kind], hp.goal_text, hp.drop_refusals);
+					}
+					lx = ly = 0.0f;
+				}
+			}
+			/* (P-C10: the driver steers by his aim - a Warthog, a Ghost turn toward where he looks -: he looks at the waypoint,
+			fires only straight ahead, and throttles fully once the vehicle points within 60 degrees of it, a little while it turns) */
+			if (seated && unit_is_driver(unit))
+			{
+				real_vector3d forward = object_get(object->object.parent_object_index)->object.forward;
+				real heading = atan2f(forward.j, forward.i), off = move_yaw - heading;
+				real_point3d look = waypoint;
+
+				while (off > (real)_pi)
+					off -= 2.0f * (real)_pi;
+				while (off < -(real)_pi)
+					off += 2.0f * (real)_pi;
+				look.z = eye.z;
+				face(&eye, &look);
+				lx = 0.0f;
+				ly = fabsf(off) < 1.05f ? 1.0f : 0.4f;
+			}
 		}
 		else
 		{
@@ -2202,7 +2703,19 @@ void h2_play_update(void)
 				/* (the engine offers a device to the action button when he aims at its bounding sphere) */
 				if (hp.enemy == NONE)
 					face(&eye, &at);
-				if ((now / 10) % 3 == 0)
+				/* (a device: pressed until its position moves - a control pressed again sends it back) */
+				if (hp.goal_kind == GOAL_DEVICE && hp.at_goal_since == now)
+					hp.device_start_position = device_get_position(hp.goal_index);
+				if (hp.goal_kind == GOAL_DEVICE && fabsf(device_get_position(hp.goal_index) - hp.device_start_position) > 0.01f)
+				{
+					if (!hp.device_moved_said)
+					{
+						hp.device_moved_said = TRUE;
+						h2_run_log("play", "device: %s moved (%.2f -> %.2f) after his press", tag_get_name(object_get(hp.goal_index)->definition_index),
+							hp.device_start_position, device_get_position(hp.goal_index));
+					}
+				}
+				else if ((now / 10) % 3 == 0)
 				{
 					buttons |= PAD_ACTION;
 					if (now - hp.action_time >= 30 || now < hp.action_time)
@@ -2252,6 +2765,32 @@ void h2_play_update(void)
 			hp.best_distance = distance;
 			hp.headway_time = now;
 		}
+		else if (distance > reach && now - hp.headway_time > 150 && seated)
+		{
+			/* (P-C10: seated, the stuck test too - what is ahead of the vehicle, logged after 25 s without headway; reversing
+			3 s of every 9 to get off what holds it) */
+			long stuck = now - hp.headway_time;
+			long vehicle = object->object.parent_object_index;
+
+			if ((stuck / 90) % 3 == 2)
+				ly = -ly, lx = -lx;
+			if (stuck > 750 && now - hp.seated_stuck > 750)
+			{
+				char ahead[300];
+				real_point3d at, toward;
+				real_vector3d forward = object_get(vehicle)->object.forward;
+
+				hp.seated_stuck = now;
+				hp.stuck++;
+				object_get_origin(vehicle, &at);
+				toward.x = at.x + forward.i * 3.0f, toward.y = at.y + forward.j * 3.0f, toward.z = at.z;
+				ahead_text(vehicle, &at, &toward, ahead, sizeof(ahead));
+				h2_run_log("play", "stuck #%ld (seated in the %s, seat %d): no headway toward the %s goal at %.1f %.1f %.1f for 25 s (%s); the vehicle at %.1f %.1f %.1f, "
+					"facing %.2f %.2f, speed %.2f, %.1f units away; ahead of the vehicle: %s", hp.stuck, tag_get_name(object_get(vehicle)->definition_index),
+					(int)((struct unit_datum *)object)->unit.parent_seat_index, goal_names[hp.goal_kind], hp.goal.x, hp.goal.y, hp.goal.z, hp.goal_text,
+					at.x, at.y, at.z, forward.i, forward.j, magnitude3d(&object_get(vehicle)->object.translational_velocity), distance, ahead);
+			}
+		}
 		else if (distance > reach && now - hp.headway_time > 150 && !seated)
 		{
 			long stuck = now - hp.headway_time;
@@ -2277,6 +2816,7 @@ void h2_play_update(void)
 					"sector %ld), %.1f units away, route %d points (point %d); ahead: %s", hp.stuck, goal_names[hp.goal_kind], hp.goal.x, hp.goal.y,
 					hp.goal.z, hp.goal_text, here.x, here.y, here.z, (int)global_structure_bsp_index_get(), h2_ai_play_sector(&here), distance,
 					(int)hp.route_count, (int)hp.route_index, ahead);
+				doors_log(unit, &here);
 				/* (the goal's place: the floor under it and, for a volume, its box) */
 				{
 					struct collision_result collision;
@@ -2300,6 +2840,8 @@ void h2_play_update(void)
 					real_point3d middle;
 
 					hp.nav_assists++;
+					if (hp.first_assist == NONE)
+						hp.first_assist = now;
 					volume_middle(hp.goal_index, &middle);
 					middle.z += 0.2f;
 					h2_run_log("play", "assist: nav #%ld: the player put in %s", hp.nav_assists, volume_name(hp.goal_index));
@@ -2335,6 +2877,9 @@ pad:
 			}
 		}
 	}
+	/* (leaving a vehicle: X held half a second, no stick) */
+	if (seated && now < hp.exit_hold_until)
+		buttons = PAD_ACTION, lx = ly = 0.0f;
 	if (lx != 0.0f || ly != 0.0f || buttons)
 		test_input_hold_pad(lx, ly, 0.0f, 0.0f, buttons, 3);
 }
