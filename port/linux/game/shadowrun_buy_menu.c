@@ -74,6 +74,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "text/font_group.h"
 #include "units/units.h"
 #include "items/weapons.h"
+#include "items/weapon_definitions.h"
 #include "halo_port_limits.h"
 #include "shadowrun_mode.h"
 #include "shadowrun_abilities.h"
@@ -128,6 +129,9 @@ enum
 	_shadowrun_sound_move = 0x70,
 	_shadowrun_sound_refused = 0x80,
 	_shadowrun_sound_grenade = 0xA0,
+	/* (a rack: ammunition bought, 0x86801; refused, 0x867BF and 0x8682D) */
+	_shadowrun_sound_rack = 0xB0,
+	_shadowrun_sound_rack_refused = 0xC0,
 };
 
 /* ---------- structures */
@@ -722,6 +726,72 @@ void shadowrun_buy_menu_reset(
 	csmemset(shadowrun_buy_menus, 0, sizeof(shadowrun_buy_menus));
 }
 
+/* a rack of ammunition for the weapon in hand (its 0x86670, the right
+trigger with the menu open, abstract 17): the srud's price for that weapon
+(flechette 0x548, assault rifle 0x54C, sniper 0x550, minigun 0x554, rocket
+0x558, shotgun 0x55C; none for the rest), a reload's rounds into its first
+magazine (four for a shotgun, weapon type 1) up to its most (its 0xD3C60),
+one each 30 ticks */
+static void shadowrun_buy_menu_rack(
+	short local_player_index,
+	struct shadowrun_buy_menu *menu)
+{
+	static long const racks[][2] =
+	{
+		{ 0x47C, 0x548 }, { 0x43C, 0x54C }, { 0x44C, 0x550 }, { 0x45C, 0x554 }, { 0x46C, 0x558 }, { 0x48C, 0x55C },
+	};
+	long unit_index;
+	long player_index = shadowrun_local_player(local_player_index, &unit_index);
+	byte const *unit_data = shadowrun_unit_data(unit_index);
+	struct unit_datum *unit;
+	struct weapon_datum *weapon;
+	struct weapon_definition *definition;
+	struct weapon_magazine_definition *magazine_definition;
+	long weapon_index, price = NONE, index, now = game_time_get();
+	short rounds;
+
+	if (player_index == NONE || !unit_data || now < menu->purchase_time + SHADOWRUN_BUY_TICKS)
+		return;
+	unit = unit_get(unit_index);
+	weapon_index = unit->unit.current_weapon_index >= 0 ?
+		unit->unit.weapon_object_indices[unit->unit.current_weapon_index] : NONE;
+	weapon = weapon_index != NONE ? weapon_get(weapon_index) : NULL;
+	if (!weapon)
+		return;
+	for (index = 0; index < (long)NUMBEROF(racks); index++)
+	{
+		if (weapon->definition_index == *(long const *)(unit_data + racks[index][0]))
+		{
+			price = *(long const *)(unit_data + racks[index][1]);
+			break;
+		}
+	}
+	if (price < 0)
+		return;
+	if (game_engine_shadowrun_money(player_index) < price)
+	{
+		shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_rack_refused);
+		return;
+	}
+	definition = weapon_definition_get(weapon->definition_index);
+	if (definition->weapon.magazines.count < 1 ||
+		weapon->weapon.magazines[0].rounds_total >=
+			(magazine_definition = TAG_BLOCK_GET_ELEMENT(&definition->weapon.magazines, 0,
+				struct weapon_magazine_definition))->rounds_total_maximum)
+	{
+		shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_rack_refused);
+		return;
+	}
+	rounds = (short)(magazine_definition->rounds_reloaded * (definition->weapon.weapon_type == 1 ? 4 : 1));
+	weapon->weapon.magazines[0].rounds_total = (short)MIN(weapon->weapon.magazines[0].rounds_total + rounds,
+		magazine_definition->rounds_total_maximum);
+	shadowrun_buy_menu_sound(unit_index, _shadowrun_sound_rack);
+	menu->purchase_time = now;
+	game_engine_shadowrun_set_money(player_index, game_engine_shadowrun_money(player_index) - price);
+	shadowrun_mode_log("buy menu: player %08lX bought a rack for %ld (%d rounds now)", (unsigned long)player_index, price,
+		(int)weapon->weapon.magazines[0].rounds_total);
+}
+
 void shadowrun_buy_menu_player_input(
 	short local_player_index,
 	real *throttle_forward,
@@ -777,6 +847,9 @@ void shadowrun_buy_menu_player_input(
 				shadowrun_buy_menu_back(local_player_index, menu);
 			if (menu->open)
 				shadowrun_buy_menu_move(local_player_index, menu, *throttle_forward, *throttle_left);
+			/* (abstract 17, the right trigger: a rack) */
+			if (menu->open && TEST_FLAG(*unit_control_flags, _unit_control_weapon_primary_trigger_bit))
+				shadowrun_buy_menu_rack(local_player_index, menu);
 		}
 		else
 		{
