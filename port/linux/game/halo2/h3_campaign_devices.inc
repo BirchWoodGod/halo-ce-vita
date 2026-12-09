@@ -588,7 +588,7 @@ static struct h3d_machine const *devices_player_platform(void)
 		return NULL;
 	start = object_get(unit)->object.position;
 	start.z += 0.8f;
-	if (collision_test_vector(FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_machines_bit) |
+	if (collision_test_vector(FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_scenery_bit) |
 		FLAG(_collision_test_front_facing_surfaces_bit), &start, &down, unit, &collision) && collision.type == _collision_result_object)
 		under = collision.object_index;
 	for (i = 0; i < h3d.count; i++)
@@ -642,6 +642,8 @@ static void devices_platform_move(struct h3d_machine *m, float before)
 		if (other->object.parent_object_index != NONE || dx * dx + dy * dy > (object->object.bounding_sphere_radius + 1.0f) *
 			(object->object.bounding_sphere_radius + 1.0f))
 			continue;
+		/* (h3-camp3: the level's machines are made as scenery objects here - the machines bit alone never met one, so no
+		platform ever carried anyone by this test; 020's evac lift by its rider list) */
 		/* (h3-camp3: from 0.8 over his origin, 2 down - the citadel lift's floor rose into him faster than he stood on it: its
 		top 0.4 over his origin, the ray from 0.3 missed it, he was never its rider and the switch let it go, ride3-100) */
 		start.z += 0.8f;
@@ -660,7 +662,7 @@ static void devices_platform_move(struct h3d_machine *m, float before)
 			}
 		}
 		{
-			boolean hit = collision_test_vector(FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_machines_bit) |
+			boolean hit = collision_test_vector(FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_scenery_bit) |
 				FLAG(_collision_test_front_facing_surfaces_bit), &start, &down, iterator.index, &collision);
 
 			if (getenv("HALO_H3_RIDE_LOG"))
@@ -669,7 +671,7 @@ static void devices_platform_move(struct h3d_machine *m, float before)
 					other->object.position.z, hit ? "hit" : "no hit", (int)collision.type, (unsigned long)(hit ? collision.object_index : NONE),
 					hit ? collision.point.z : 0.0f);
 		}
-		if (collision_test_vector(FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_machines_bit) |
+		if (collision_test_vector(FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_scenery_bit) |
 			FLAG(_collision_test_front_facing_surfaces_bit), &start, &down, iterator.index, &collision) &&
 			collision.type == _collision_result_object && collision.object_index == m->object)
 		{
