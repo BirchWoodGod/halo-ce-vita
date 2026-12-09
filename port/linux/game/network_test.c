@@ -122,6 +122,9 @@ network_test_update, which does nothing there */
 #include "halo_port_features.h"
 #include "ai_nav.h" /* port: port/linux/game/ai_nav.c (HALO_AI_NAV_TEST) */
 #include "game/game_engine.h"
+#ifdef HALO_HALO2
+#include "halo2_mode.h"
+#endif
 #include "game/game_modes.h" /* the game modes layer's built-ins (swat, hardcore, ...) */
 #include "game/players.h"
 #include "objects/objects.h"
@@ -2169,6 +2172,18 @@ void network_test_update(
 					network_game_server_change_map_name(global_network_game_server_get(), path);
 					/* the variant, as picking the game settings does */
 					variant = *game_engine_get_variant_by_name(&variant, variant_name);
+#ifdef HALO_HALO2
+					/* (Halo 2 mode: Halo 2's menu asks for Juggernaut, which the names
+					above don't hold - it came back an empty variant, a game with no
+					game engine, "playing to 0", no score: this engine's own built-in
+					Juggernaut. h2_rules.c then gives it MCC's 2-on-1 numbers) */
+					if (halo2_mode_active() && !strcmp(variant_name, "juggernaut"))
+					{
+						struct game_variant *build_game_variant_juggernaut(struct game_variant *variant);
+
+						build_game_variant_juggernaut(&variant);
+					}
+#endif
 					platform_log("network test: game %d, %s", network_test.variant_index + 1, variant_name);
 					/* debug.network_test_score: a short game, to test the next */
 					if (network_test.score_to_win > 0)
