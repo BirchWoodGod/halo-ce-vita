@@ -1581,8 +1581,8 @@ static void network_pregame_status_screen_update(
 	/* port: the Shadowrun prototype's ui.map (with Halo Classic Hub's 16
 	player lobby in it) has a seventh part past Halo's six. Its own
 	executable's filler (0xC0A20) is Halo's: it fills the first six as
-	Halo does (no count checked) and leaves the seventh, Halo Classic Hub's
-	lobby rows, to their code (not ported). Any other layout is left
+	Halo does (no count checked); Halo Classic Hub's code (0x404300) then
+	fills the seventh, their roster (shadowrun_lobby_roster_update). Any other layout is left
 	unfilled, never a halt */
 	if (shadowrun_mode_active() && ui_widget_definition_get(widget->definition_tag_index)->child_count != 6)
 	{
@@ -1594,7 +1594,7 @@ static void network_pregame_status_screen_update(
 		{
 			shadowrun_mode_log("menus: the network pregame screen has %d parts, not Halo's 6: %s",
 				(int)ui_widget_definition_get(widget->definition_tag_index)->child_count,
-				filled ? "the first six filled as Halo's (its 0xC0A20), the rest left to Halo Classic Hub's lobby" :
+				filled ? "the first six filled as Halo's (its 0xC0A20), the seventh Halo Classic Hub's roster (their 0x404300)" :
 				"not laid out as Halo's, left unfilled");
 			logged = TRUE;
 		}
@@ -2008,6 +2008,10 @@ static void network_pregame_status_screen_update(
 			}
 		}
 	}
+	/* port: Halo Classic Hub's 16 player roster in Shadowrun's seventh
+	part (shadowrun_mode.c; their 0x404300 runs after 0xC0A20) */
+	if (shadowrun_mode_active() && ui_widget_definition_get(widget->definition_tag_index)->child_count > 6)
+		shadowrun_lobby_roster_update(widget);
 	return;
 }
 

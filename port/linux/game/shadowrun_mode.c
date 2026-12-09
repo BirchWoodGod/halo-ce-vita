@@ -14,6 +14,12 @@ the build, and with this mode on the tag cache is placed there
 Everything here is a first look, and only with the s pack's own menus:
 stock Halo, Custom Edition and the other packs never take these paths.
 
+The 16 player lobby roster (shadowrun_lobby_roster_update) is Halo Classic
+Hub's: their patch to the prototype's executable (its .hch16 section, the
+function at 0x404300 its pregame screen's table entry 0x28F0E0 points to)
+fills the roster their ui.map adds to the pregame screen. Ported to our
+engine with their permission; thanks to Halo Classic Hub (Punny88).
+
 SPDX-FileCopyrightText: 2026 The Chupathingy contributors
 SPDX-FileCopyrightText: 2026 Milenko x Horrible Dev
 SPDX-License-Identifier: GPL-3.0-or-later
@@ -25,6 +31,14 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "halo_map_packs.h"
 #include "map_kind.h"
 #include "shadowrun_mode.h"
+#include "interface/ui_widget.h"
+#include "interface/ui_widget_instance.h"
+#include "networking/network_client_manager.h"
+#include "networking/network_game_globals.h"
+#include "networking/network_game_manager.h"
+#include "game/players.h"
+#include "tag_files/tag_groups.h"
+#include "tag_files/tag_files.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -106,4 +120,190 @@ void shadowrun_mode_register(
 	in Halo's list of the packs' campaigns) */
 	mode.own_campaign_pack = SHADOWRUN_MODE_PACK_ID;
 	map_kind_mode_register(&mode);
+}
+
+/* ---------- Halo Classic Hub's 16 player lobby (their 0x404300) */
+
+/* text a roster line, as their 0x4045C1 (ASCII) and 0x4045CE (a number up
+to 19) write it */
+static void shadowrun_roster_append(
+	wchar_t *text,
+	long *length,
+	long size,
+	char const *ascii)
+{
+	for (; *ascii && *length < size - 1; ascii++)
+		text[(*length)++] = (wchar_t)(unsigned char)*ascii;
+	text[*length] = 0;
+}
+
+static void shadowrun_roster_number(
+	wchar_t *text,
+	long *length,
+	long size,
+	long number)
+{
+	char digits[8];
+
+	/* (theirs writes "1" then the units for 10 to 19, as here) */
+	snprintf(digits, sizeof(digits), "%ld", number);
+	shadowrun_roster_append(text, length, size, digits);
+}
+
+/* a line's text (their 0x4045AE: 0x80 bytes, 64 characters) */
+static wchar_t *shadowrun_roster_text(
+	struct widget_instance *line)
+{
+	line->parameters.text_box.text = (wchar_t *)ui_widget_realloc(line->parameters.text_box.text, 0x80,
+		__FILE__, __LINE__);
+	return line->parameters.text_box.text;
+}
+
+#define SHADOWRUN_ROSTER_PANEL "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\sr16_panel"
+#define SHADOWRUN_ROSTER_LINE "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\sr16_"
+
+void shadowrun_lobby_roster_update(
+	struct widget_instance *screen)
+{
+	enum { ROSTER_LINES = 18, ROSTER_PLAYERS = 16, LINE_CHARACTERS = 0x40 };
+	struct widget_instance *roster = screen->child;
+	struct widget_instance *line;
+	struct widget_instance *header;
+	struct network_game *game;
+	char const *name;
+	long index, players = 0, red = 0, blue = 0, rows = 0;
+	short local_machine_index;
+	long neutral, red_line, blue_line;
+	wchar_t *text;
+	long length;
+
+	if (!shadowrun_mode_active())
+		return;
+	/* (their checks: the seventh part is the sr16_panel, named
+	SR16ROSTERv1, with 18 text lines and no more) */
+	for (index = 0; index < 6 && roster; index++)
+		roster = roster->next;
+	if (!roster)
+		return;
+	name = tag_get_name(roster->definition_tag_index);
+	if (!name || csstrcasecmp(name, SHADOWRUN_ROSTER_PANEL) || !roster->name ||
+		strncmp(roster->name, "SR16ROSTERv1", 12))
+	{
+		return;
+	}
+	for (index = 0, line = roster->child; index < ROSTER_LINES; index++, line = line->next)
+	{
+		if (!line || line->type != 1 /* a text box */)
+			return;
+	}
+	if (line)
+		return;
+	game = network_game_get_game();
+	if (!game)
+	{
+		roster->visible = FALSE;
+		return;
+	}
+	/* (it stands in for the four machines' panels: hidden) */
+	roster->visible = TRUE;
+	for (index = 0, line = screen->child; index < 4 && line; index++, line = line->next)
+		line->visible = FALSE;
+	local_machine_index = global_network_game_client_get() ?
+		network_game_client_get_machine_index(global_network_game_client_get()) : NONE;
+	neutral = tag_loaded('DeLa', SHADOWRUN_ROSTER_LINE "neutral");
+	red_line = tag_loaded('DeLa', SHADOWRUN_ROSTER_LINE "red");
+	blue_line = tag_loaded('DeLa', SHADOWRUN_ROSTER_LINE "blue");
+
+	/* a line each of the first 16 players (machine and controller in
+	range): "*" for this Xbox's, "R: " / "B: " / "?: " by team in a team
+	game, the name; its look the neutral, red or blue line's */
+	header = roster->child;
+	line = header->next;
+	for (index = 0; index < ROSTER_PLAYERS && index < HALO_PORT_MAXIMUM_NETWORK_PLAYERS; index++)
+	{
+		struct network_player const *player = &game->players[index];
+		long character;
+
+		if ((unsigned char)player->machine_index >= 0x10 || (unsigned char)player->controller_index >= 4)
+			continue;
+		players++;
+		line->visible = TRUE;
+		if (neutral != NONE)
+			line->definition_tag_index = neutral;
+		if (game->variant.universal_variant.teams)
+		{
+			if (player->team_index == 0)
+			{
+				red++;
+				if (red_line != NONE)
+					line->definition_tag_index = red_line;
+			}
+			else if (player->team_index == 1)
+			{
+				blue++;
+				if (blue_line != NONE)
+					line->definition_tag_index = blue_line;
+			}
+		}
+		if ((text = shadowrun_roster_text(line)) != NULL)
+		{
+			length = 0;
+			text[0] = 0;
+			if (player->machine_index == local_machine_index)
+				shadowrun_roster_append(text, &length, LINE_CHARACTERS, "*");
+			if (game->variant.universal_variant.teams)
+			{
+				shadowrun_roster_append(text, &length, LINE_CHARACTERS,
+					player->team_index == 0 ? "R" : player->team_index == 1 ? "B" : "?");
+				shadowrun_roster_append(text, &length, LINE_CHARACTERS, ": ");
+			}
+			for (character = 0; character < 12 && player->name[character] && length < LINE_CHARACTERS - 1;
+				character++)
+			{
+				text[length++] = player->name[character];
+			}
+			text[length] = 0;
+		}
+		rows++;
+		line = line->next;
+	}
+	/* the rest hidden and emptied */
+	for (index = rows; index < ROSTER_PLAYERS && line; index++, line = line->next)
+	{
+		line->visible = FALSE;
+		if (line->parameters.text_box.text)
+			line->parameters.text_box.text[0] = 0;
+	}
+	/* the last line: the keys */
+	if (line && (text = shadowrun_roster_text(line)) != NULL)
+	{
+		length = 0;
+		text[0] = 0;
+		shadowrun_roster_append(text, &length, LINE_CHARACTERS, game->variant.universal_variant.teams ?
+			"LEFT / RIGHT: CHANGE TEAM    * = THIS XBOX" : "* = THIS XBOX");
+	}
+	/* the first line: the counts */
+	if ((text = shadowrun_roster_text(header)) != NULL)
+	{
+		length = 0;
+		text[0] = 0;
+		shadowrun_roster_append(text, &length, LINE_CHARACTERS, "PLAYERS: ");
+		shadowrun_roster_number(text, &length, LINE_CHARACTERS, players);
+		if (game->variant.universal_variant.teams)
+		{
+			shadowrun_roster_append(text, &length, LINE_CHARACTERS, "   RED: ");
+			shadowrun_roster_number(text, &length, LINE_CHARACTERS, red);
+			shadowrun_roster_append(text, &length, LINE_CHARACTERS, "   BLUE: ");
+			shadowrun_roster_number(text, &length, LINE_CHARACTERS, blue);
+			if (players - red - blue)
+			{
+				shadowrun_roster_append(text, &length, LINE_CHARACTERS, "   OTHER: ");
+				shadowrun_roster_number(text, &length, LINE_CHARACTERS, players - red - blue);
+			}
+		}
+		else
+		{
+			shadowrun_roster_append(text, &length, LINE_CHARACTERS, "   FREE-FOR-ALL");
+		}
+	}
 }

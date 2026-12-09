@@ -45,4 +45,10 @@ void shadowrun_mode_initialize_saves(void);
 /* a line in debug.txt, "shadowrun: ...", in Shadowrun mode only */
 void shadowrun_mode_log(char const *format, ...);
 
+/* (the pregame screen, after Halo's filler) Halo Classic Hub's 16 player
+roster in its seventh part, from the network game's players (their
+0x404300; thanks to Halo Classic Hub, Punny88) */
+struct widget_instance;
+void shadowrun_lobby_roster_update(struct widget_instance *screen);
+
 #endif
