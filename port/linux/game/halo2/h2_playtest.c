@@ -241,6 +241,7 @@ static struct
 	/* (P-C11) doors met */
 	long door_logged;
 	boolean deathless_whole_run;
+	boolean probe_done;
 	long test_route_placed_at;
 	real device_start_position;
 	boolean device_moved_said;
@@ -960,6 +961,65 @@ static boolean prompt_goal(long unit, real_point3d const *here)
 		return TRUE;
 	}
 	return FALSE;
+}
+
+/* (round 2) whether he can walk straight to a point within 30 units: a floor (structure or an object - an instance's ramp,
+which Halo 2's mesh leaves out) under every 0.75 units of the line, each no more than 0.9 over or 1.5 under the last, and
+nothing in the way at knee and chest height. 07b's mesh route from the spawn led the walker onto the ledge by the pit
+(sectors 107 -> 99 -> 97) while the retail player walks straight up the ramp (h2\instances\12) to the first fight */
+static boolean straight_walkable(long unit, real_point3d const *here, real_point3d const *goal)
+{
+	unsigned long floor_flags = FLAG(_collision_test_structure_bit) | FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
+		FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_front_facing_surfaces_bit);
+	real length = play_distance2d(here, goal), z = here->z;
+	int steps, k;
+	real_point3d last = *here;
+
+	if (length < 1.0f || length > 30.0f)
+		return FALSE;
+	steps = (int)(length / 0.75f) + 1;
+	for (k = 1; k <= steps; k++)
+	{
+		struct collision_result collision;
+		real t = (real)k / (real)steps;
+		real_point3d p, from;
+		real_vector3d down = { 0.0f, 0.0f, -2.6f }, across;
+		int h;
+
+		p.x = here->x + (goal->x - here->x) * t, p.y = here->y + (goal->y - here->y) * t;
+		from = p, from.z = z + 1.1f;
+		if (!collision_test_vector(floor_flags, &from, &down, unit, &collision))
+		{
+			if (getenv("HALO_H2_PLAY_ROUTE_LOG"))
+				h2_run_log("play", "straight: no floor at %.1f %.1f under %.1f (step %d of %d)", p.x, p.y, from.z, k, steps);
+			return FALSE;
+		}
+		p.z = collision.point.z;
+		if (p.z > z + 0.9f || p.z < z - 1.5f)
+		{
+			if (getenv("HALO_H2_PLAY_ROUTE_LOG"))
+				h2_run_log("play", "straight: floor at %.1f %.1f is %.1f, last %.1f (step %d of %d)", p.x, p.y, p.z, z, k, steps);
+			return FALSE;
+		}
+		for (h = 0; h < 2; h++)
+		{
+			real_point3d a = last;
+
+			a.z += 0.5f + 0.6f * (real)h;
+			across.i = p.x - last.x, across.j = p.y - last.y, across.k = p.z - last.z;
+			if (collision_test_vector(floor_flags & ~FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_front_facing_surfaces_bit),
+				&a, &across, unit, &collision))
+			{
+				if (getenv("HALO_H2_PLAY_ROUTE_LOG"))
+					h2_run_log("play", "straight: %s in the way at %.1f %.1f %.1f (step %d of %d)", collision.type == _collision_result_object &&
+						object_try_and_get(collision.object_index) ? tag_get_name(object_get(collision.object_index)->definition_index) : "the structure",
+						collision.point.x, collision.point.y, collision.point.z, k, steps);
+				return FALSE;
+			}
+		}
+		z = p.z, last = p;
+	}
+	return TRUE;
 }
 
 /* (the H2 mesh found no route) the engine's own path search over the
@@ -1781,6 +1841,12 @@ static void probe_floor(long unit, real_point3d const *point, char const *what)
 		FLAG(_collision_test_objects_controls_bit) | FLAG(_collision_test_objects_vehicles_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &from, &down,
 		unit, &collision) && collision.type == _collision_result_object && object_try_and_get(collision.object_index))
 		h2_run_log("play", "probe: %s: an object's floor at z %.2f: %s", what, collision.point.z, tag_get_name(object_get(collision.object_index)->definition_index));
+	/* (and with back faces too: a mirrored instance's floor faces down) */
+	if (collision_test_vector(FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit) |
+		FLAG(_collision_test_back_facing_surfaces_bit), &from, &down, unit, &collision) && collision.type == _collision_result_object &&
+		object_try_and_get(collision.object_index))
+		h2_run_log("play", "probe: %s: an object's BACK face under it at z %.2f: %s", what, collision.point.z,
+			tag_get_name(object_get(collision.object_index)->definition_index));
 }
 
 static void probe_log(long unit)
@@ -1806,9 +1872,11 @@ static void probe_log(long unit)
 			if (distance_squared3d(&object->object.bounding_sphere_center, &point) > r * r)
 				continue;
 			listed++;
-			h2_run_log("play", "probe: near %.1f %.1f %.1f: %s (type %d) at %.1f %.1f %.1f, radius %.1f, collision model %s", point.x, point.y, point.z,
-				tag_get_name(object->definition_index), (int)object->object.type, object->object.position.x, object->object.position.y,
-				object->object.position.z, object->object.bounding_sphere_radius, definition->object.collision_model.index != NONE ? "yes" : "none");
+			h2_run_log("play", "probe: near %.1f %.1f %.1f: %s (type %d) at %.1f %.1f %.1f, radius %.1f, collision model %s; forward %.2f %.2f %.2f up %.2f %.2f %.2f scale %.2f",
+				point.x, point.y, point.z, tag_get_name(object->definition_index), (int)object->object.type, object->object.position.x, object->object.position.y,
+				object->object.position.z, object->object.bounding_sphere_radius, definition->object.collision_model.index != NONE ? "yes" : "none",
+				object->object.forward.i, object->object.forward.j, object->object.forward.k, object->object.up.i, object->object.up.j, object->object.up.k,
+				object->object.scale);
 		}
 		setting = strchr(setting, ';');
 		if (setting)
@@ -2263,8 +2331,11 @@ void h2_play_update(void)
 	/* (P-T1/P-T4, a test: HALO_H2_PLAY_PROBE="x y z r; ..." and HALO_H2_PLAY_PROBE_VOLUMES="name name": 2 s after he has
 	control, for each point the floor under it (50 units down: structure, or an object) and the objects within r (tag,
 	place, radius, collision model); for each volume its box, middle and the floor under the middle) */
-	if (hp.life_started && now - hp.life_start == 60)
+	if (hp.life_started && now - hp.life_start >= 60 && !hp.probe_done)
+	{
+		hp.probe_done = TRUE;
 		probe_log(unit);
+	}
 	/* (P-T5: HALO_H2_PLAY_IDLE=1 - he stands still, no input: the time to death where he has control) */
 	if (getenv("HALO_H2_PLAY_IDLE") && atoi(getenv("HALO_H2_PLAY_IDLE")))
 		return;
@@ -2584,7 +2655,39 @@ void h2_play_update(void)
 			/* (off the mesh - on a lift, a tram -, the goal near: straight at it; the route snapped his start to a floor above
 			or below and led him into the lift's walls: 01a's armory elevator, f2-01a) */
 			straight = FALSE;
-			if (h2_ai_play_sector(&here) == NONE && sqrtf(distance_squared3d(&here, &hp.goal)) < 8.0f)
+			if (!seated && !getenv("HALO_H2_PLAY_STRAIGHT_OLD") && straight_walkable(unit, &here, &hp.goal))
+				hp.route_count = 0, hp.route_straight++, straight = TRUE;
+			/* (or by one turn: a point to one side of the line - 2, 4 or 6 units at a third, half or two thirds of it - from
+			which both legs are straight walks: round the crates at 07b's spawn) */
+			else if (!seated && !getenv("HALO_H2_PLAY_STRAIGHT_OLD") && play_distance2d(&here, &hp.goal) <= 30.0f &&
+				play_distance2d(&here, &hp.goal) > 1.0f)
+			{
+				static real const along[3] = { 0.5f, 0.33f, 0.67f }, side[6] = { 2.0f, -2.0f, 4.0f, -4.0f, 6.0f, -6.0f };
+				real dx = hp.goal.x - here.x, dy = hp.goal.y - here.y, length = sqrtf(dx * dx + dy * dy);
+				int a, b;
+
+				for (a = 0; a < 3 && !straight; a++)
+				{
+					for (b = 0; b < 6 && !straight; b++)
+					{
+						real_point3d middle;
+
+						middle.x = here.x + dx * along[a] - dy / length * side[b];
+						middle.y = here.y + dy * along[a] + dx / length * side[b];
+						middle.z = here.z + (hp.goal.z - here.z) * along[a];
+						if (straight_walkable(unit, &here, &middle) && straight_walkable(unit, &middle, &hp.goal))
+						{
+							hp.route[0] = middle, hp.route[1] = hp.goal;
+							hp.route_count = 2;
+							memset(hp.kinds, 0, sizeof(hp.kinds));
+							hp.route_straight++, straight = TRUE;
+						}
+					}
+				}
+			}
+			if (straight)
+				;
+			else if (h2_ai_play_sector(&here) == NONE && sqrtf(distance_squared3d(&here, &hp.goal)) < 8.0f)
 				hp.route_count = 0, hp.route_straight++, straight = TRUE;
 			else if (hp.route_count > 0 && fabsf(hp.route[0].z - here.z) > 1.5f)
 				hp.route_count = 0, hp.route_straight++, straight = TRUE;
@@ -2618,7 +2721,7 @@ void h2_play_update(void)
 					here.x, here.y, here.z, h2_ai_play_sector(&here), hp.goal.x, hp.goal.y, hp.goal.z, h2_ai_play_sector(&hp.goal),
 					(int)hp.route_count, h2_ai_play_route_loose, hp.engine_routes, line);
 			}
-			else if (hp.route_count == 0)
+			else if (hp.route_count == 0 && !straight)
 			{
 				hp.route_failures++, hp.route_none++;
 				if (hp.route_logged_goal != hp.goal_since)
