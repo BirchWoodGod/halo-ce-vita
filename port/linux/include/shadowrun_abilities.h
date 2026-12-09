@@ -40,6 +40,10 @@ executable's unit update casts and moves them there, 0x169A87 on): nothing
 outside Shadowrun mode */
 void shadowrun_abilities_unit_update(long unit_index);
 
+/* the player whose magic made a creature (a summoned or raised unit: its
+kills are that player's magic kills), NONE for none */
+long shadowrun_abilities_creature_caster(long object_index);
+
 /* every unit's abilities forgotten (a new map) */
 void shadowrun_abilities_reset(void);
 

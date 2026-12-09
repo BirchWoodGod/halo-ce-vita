@@ -53,16 +53,19 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "objects/object_definitions.h"
 #include "objects/object_types.h"
 #include "physics/collisions.h"
+#include "objects/damage.h"
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
 #include "game/players.h"
 #include "halo_port_limits.h"
 #include "shadowrun_mode.h"
 #include "shadowrun_abilities.h"
+#include "shadowrun_buy_menu.h"
 
 #include <stddef.h>
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* ---------- constants */
@@ -71,12 +74,29 @@ enum
 {
 	SHADOWRUN_UNIT_DATA_TAG = 0x73727564,   /* 'srud' */
 	SHADOWRUN_MAGIC1_TAG = 0x6D316564,      /* 'm1ed' */
+	SHADOWRUN_MAGIC2_TAG = 0x6D326564,      /* 'm2ed' */
+	SHADOWRUN_MAGIC3_TAG = 0x6D336564,      /* 'm3ed' */
 	/* the biped's srud reference's index (its reference at 0x45C) */
 	SHADOWRUN_BIPED_UNIT_DATA_INDEX = 0x468,
 	/* the srud's magic1 reference's index (its reference at 0x100) */
 	SHADOWRUN_UNIT_DATA_MAGIC1_INDEX = 0x10C,
-	/* the selected magic slots (its unit's 0x534): 1 is Teleport */
+	/* the selected magic slots (its unit's 0x534): an ability's index + 1 */
 	SHADOWRUN_MAGIC_TELEPORT = 1,
+	SHADOWRUN_MAGIC_GUST = 2,
+	SHADOWRUN_MAGIC_TREE_OF_LIFE = 3,
+	SHADOWRUN_MAGIC_RESURRECTION = 4,
+	SHADOWRUN_MAGIC_STRANGLE = 5,
+	SHADOWRUN_MAGIC_SUMMON_ELEMENTAL = 6,
+	SHADOWRUN_MAGIC_SPIRIT_ANIMAL = 7,
+	SHADOWRUN_MAGIC_GHOST = 9,
+	/* its line tests for a cast's aim (0x1000E9: front-facing surfaces,
+	invisible ones left out, the structure, water, objects, keeping the
+	location valid) */
+	SHADOWRUN_CAST_COLLISION_FLAGS = 0x1000E9,
+	/* at most this many trees (its unit's 0x594, 0x5A0 < 1) and thorns
+	(0x53C, ten) a caster has */
+	MAXIMUM_SHADOWRUN_TREES = 1,
+	MAXIMUM_SHADOWRUN_THORNS = 10,
 	/* its collision tests' flags (front-facing surfaces, the structure and
 	water) */
 	SHADOWRUN_TELEPORT_COLLISION_FLAGS = 0x61,
@@ -138,6 +158,22 @@ struct shadowrun_unit_abilities
 	long unseen_ticks;                 /* 0x454 */
 	real_point3d start;                /* 0x464 */
 	real_vector3d forward;             /* 0x470 */
+	/* Tree of Life's tree (0x594 object, 0x598 its scale, 0x59C the
+	ticks it grows yet) and its heal's effect count (the list's 0xC) */
+	long tree_index;
+	real tree_scale;
+	long tree_grow_ticks;
+	long tree_effect_ticks;
+	/* Strangle's thorns (0x53C, their scales 0x564) and its growth (0x590,
+	shared with Spirit Animal's) */
+	long thorn_indices[MAXIMUM_SHADOWRUN_THORNS];
+	real thorn_scales[MAXIMUM_SHADOWRUN_THORNS];
+	long thorn_count;                  /* 0x58C */
+	long thorn_ticks;                  /* how long they stand (its 0x1CC) */
+	long grow_ticks;                   /* 0x590 */
+	boolean spirit_animal;             /* 0x5A4 */
+	boolean ghost;                     /* 0x72C */
+	long looping_effect_index;         /* 0x700 */
 };
 
 /* ---------- globals */
@@ -160,6 +196,17 @@ static real const shadowrun_teleport_points[NUMBER_OF_SHADOWRUN_TELEPORT_POINTS]
 
 static struct shadowrun_unit_abilities shadowrun_units[HALO_PORT_MAXIMUM_NETWORK_PLAYERS];
 
+/* the casters' creatures (its units' 0x5A5 summoned, 0x5A6 raised, the
+caster's player at 0x5C8): their kills are their casters' magic kills
+(its 0x98CC0). Filled by Summon Elemental and Resurrection's raised dead,
+neither made here yet */
+enum { MAXIMUM_SHADOWRUN_CREATURES = 32 };
+static struct
+{
+	long object_index;
+	long caster_player_index;
+} shadowrun_creatures[MAXIMUM_SHADOWRUN_CREATURES];
+
 /* ---------- private code */
 
 /* the player's unit's abilities, started again for a new unit */
@@ -177,8 +224,14 @@ static struct shadowrun_unit_abilities *shadowrun_unit_abilities_get(
 	unit's object) */
 	if (abilities->unit_index != unit_index)
 	{
+		long thorn;
+
 		csmemset(abilities, 0, sizeof(*abilities));
 		abilities->unit_index = unit_index;
+		abilities->tree_index = NONE;
+		abilities->looping_effect_index = NONE;
+		for (thorn = 0; thorn < MAXIMUM_SHADOWRUN_THORNS; thorn++)
+			abilities->thorn_indices[thorn] = NONE;
 	}
 	return abilities;
 }
@@ -427,6 +480,795 @@ static void shadowrun_teleport_update(
 	shadowrun_teleport_arrive(unit_index, unit, abilities, teleport);
 }
 
+/* ---------- the other magic (its cast table 0x16A340) */
+
+/* a spell's data in the unit's magic tags: m1ed (srud 0x100) holds
+Teleport (0x80), Gust (0x180) and Tree of Life (0x280); m2ed (0x110)
+Resurrection (0x80), Strangle (0x180) and Summon Elemental (0x280); m3ed
+(0x120) Spirit Animal (0x80) and Ghost (0x280). Each has its level block
+(0x200 an element, by the unit's level 0x730: 0 here): 0x100 the cast's
+cost, 0x104 a second's drain while it lasts, 0x108 the essence it holds */
+enum
+{
+	/* Gust (its 0x165180) */
+	GUST_CAST_DAMAGE = 0x180, GUST_CAST_EFFECT = 0x190, GUST_PROJECTILE = 0x1A0, GUST_COOLDOWN = 0x1C0,
+	GUST_RANGE = 0x1C8, GUST_RADIUS = 0x1CC, GUST_FULL_RADIUS = 0x1D0, GUST_FORCE = 0x1D4, GUST_EDGE_FORCE = 0x1D8,
+	GUST_VEHICLE_SCALE = 0x1DC, GUST_LEVELS = 0x1E0, GUST_DAMAGE = 0x1EC, GUST_STUN_TICKS = 0x204,
+	/* Tree of Life (its 0x164660, growth 0x157DA0, heal 0x157CA0) */
+	TREE_SCENERY = 0x280, TREE_COOLDOWN = 0x290, TREE_GROW_TICKS = 0x294, TREE_RANGE = 0x29C,
+	TREE_SCALE_MINIMUM = 0x2A4, TREE_SCALE_MAXIMUM = 0x2A8, TREE_HEAL_RADIUS = 0x2B0, TREE_HEAL_RATE = 0x2B4,
+	TREE_PROJECTILE = 0x2B8, TREE_HEAL_DAMAGE = 0x2C8, TREE_HEAL_EFFECT = 0x2D8, TREE_CAST_DAMAGE = 0x2E8,
+	TREE_CAST_EFFECT = 0x2F8, TREE_LEVELS = 0x30C,
+	/* Resurrection (its 0x1607F0) */
+	RESURRECTION_CAST_DAMAGE = 0x80, RESURRECTION_CAST_EFFECT = 0x90, RESURRECTION_COOLDOWN = 0xA0,
+	RESURRECTION_RADIUS = 0xA4, RESURRECTION_ZOMBIES = 0x104, RESURRECTION_LEVELS = 0x108,
+	/* Strangle (its 0x164A30, growth 0x158210) */
+	STRANGLE_SCENERY = 0x180, STRANGLE_COOLDOWN = 0x190, STRANGLE_GROW_TICKS = 0x194, STRANGLE_RANGE = 0x19C,
+	STRANGLE_SPACING = 0x1A8, STRANGLE_JITTER = 0x1AC, STRANGLE_GROWN_SCALE = 0x1B8,
+	STRANGLE_SCALE_MINIMUM = 0x1BC, STRANGLE_SCALE_MAXIMUM = 0x1C0, STRANGLE_DROP = 0x1C4, STRANGLE_COUNT = 0x1C8,
+	STRANGLE_LIFETIME = 0x1CC, STRANGLE_DAMAGE = 0x1D8, STRANGLE_PROJECTILE = 0x1E8, STRANGLE_CAST_DAMAGE = 0x1F8,
+	STRANGLE_CAST_EFFECT = 0x208, STRANGLE_LEVELS = 0x218,
+	/* Summon Elemental (its 0x160150, its actors 0x160030) */
+	SUMMON_COOLDOWN = 0x280, SUMMON_CAST_DAMAGE = 0x2E4, SUMMON_CAST_EFFECT = 0x2F4, SUMMON_LEVELS = 0x308,
+	/* Spirit Animal (its 0x1656C0, drain and growth 0x165830, end 0x160E40) */
+	SPIRIT_COOLDOWN = 0x80, SPIRIT_DAMAGE = 0x84, SPIRIT_EFFECT = 0x94, SPIRIT_CAST_DAMAGE = 0xA8,
+	SPIRIT_CAST_EFFECT = 0xB8, SPIRIT_LEVELS = 0xCC,
+	/* Ghost (its 0x15F8E0, drain 0x15F9C0, end 0x158300) */
+	GHOST_COOLDOWN = 0x280, GHOST_CAST_DAMAGE = 0x298, GHOST_EFFECT = 0x2A8, GHOST_CAST_EFFECT = 0x2B8,
+	GHOST_LEVELS = 0x2C8,
+
+	SHADOWRUN_MAGIC_LEVEL_DRAIN = 0x104,         /* real, a second */
+	/* the srud level's push a biped takes from Gust (0x160; 0x15C with its
+	0xA80 bit, not kept here) */
+	SHADOWRUN_LEVEL_GUST_RESISTANCE = 0x160,
+};
+
+/* the unit's magic tag (1 to 3), NULL without one */
+static byte const *shadowrun_magic_tag(
+	struct unit_datum *unit,
+	long which)
+{
+	static unsigned long const groups[3] = { SHADOWRUN_MAGIC1_TAG, SHADOWRUN_MAGIC2_TAG, SHADOWRUN_MAGIC3_TAG };
+	byte const *biped_definition;
+	byte const *unit_data;
+	long unit_data_index;
+	long magic_index;
+
+	if (unit->object.type != _object_type_biped || which < 1 || which > 3)
+		return NULL;
+	biped_definition = (byte const *)object_definition_get(unit->definition_index);
+	unit_data_index = *(long const *)(biped_definition + SHADOWRUN_BIPED_UNIT_DATA_INDEX);
+	if (unit_data_index == NONE)
+		return NULL;
+	unit_data = (byte const *)tag_get(SHADOWRUN_UNIT_DATA_TAG, unit_data_index);
+	magic_index = unit_data ? *(long const *)(unit_data + SHADOWRUN_UNIT_DATA_MAGIC1_INDEX + (which - 1) * 0x10) : NONE;
+	if (magic_index == NONE)
+		return NULL;
+	return (byte const *)tag_get(groups[which - 1], magic_index);
+}
+
+/* a field of a spell's level block's element (the unit's level, 0 here) */
+static byte const *shadowrun_magic_level(
+	byte const *magic,
+	long levels_offset)
+{
+	return shadowrun_block_element((struct tag_block const *)(magic + levels_offset), 0, SHADOWRUN_MAGIC_LEVEL_SIZE);
+}
+
+static long shadowrun_magic_reference(
+	byte const *magic,
+	long offset)
+{
+	return ((struct tag_reference const *)(magic + offset))->index;
+}
+
+static long shadowrun_magic_long(byte const *magic, long offset) { return *(long const *)(magic + offset); }
+static real shadowrun_magic_real(byte const *magic, long offset) { return *(real const *)(magic + offset); }
+
+/* a damage effect on an object by the caster (its 0xFB7F0 and 0xFCBE0; a
+kill it makes is the caster's own, not a magic kill) */
+static void shadowrun_magic_damage(
+	long caster_unit_index,
+	long object_index,
+	long damage_definition_index,
+	real_vector3d const *direction)
+{
+	struct unit_datum *caster = unit_get(caster_unit_index);
+	struct object_datum *object = object_try_and_get(object_index);
+	struct damage_data damage;
+
+	if (damage_definition_index == NONE || !object)
+		return;
+	damage_data_new(&damage, damage_definition_index);
+	damage.owner_player_index = caster->unit.player_index;
+	damage.owner_object_index = caster_unit_index;
+	damage.owner_team_index = caster->object.owner_team_index;
+	damage.location = object->object.location;
+	damage.origin = caster->object.position;
+	damage.epicenter = object->object.position;
+	if (direction)
+		damage.direction = *direction;
+	damage.scale = 1.0f;
+	object_cause_damage(&damage, object_index, NONE, NONE, NONE, NULL);
+}
+
+/* a cast's damage effect and effect on the caster (its 0x158DE0) */
+static void shadowrun_magic_cast_effects(
+	long unit_index,
+	byte const *magic,
+	long damage_offset,
+	long effect_offset)
+{
+	if (damage_offset != NONE)
+		shadowrun_magic_damage(unit_index, unit_index, shadowrun_magic_reference(magic, damage_offset), NULL);
+	if (effect_offset != NONE)
+		shadowrun_unit_effect(unit_index, (struct tag_reference const *)(magic + effect_offset));
+}
+
+/* a cast's cost spent (none for an actor: its unit's 0x1B4), FALSE and
+nothing spent without enough */
+static boolean shadowrun_magic_pay(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities,
+	byte const *magic,
+	long levels_offset,
+	char const *name)
+{
+	byte const *level = shadowrun_magic_level(magic, levels_offset);
+	real cost = level && unit->unit.actor_index == NONE ? (real)*(long const *)(level + SHADOWRUN_MAGIC_LEVEL_ESSENCE) : 0.0f;
+
+	if (shadowrun_essence_spend(abilities, cost))
+		return TRUE;
+	shadowrun_mode_log("%s: unit %08lX has %.2f essence, needs %.0f", name, (unsigned long)unit_index, abilities->essence,
+		cost);
+	return FALSE;
+}
+
+/* a while-it-lasts spell's drain this tick (Spirit Animal's and Ghost's:
+the level's 0x104 a second), FALSE without enough */
+static boolean shadowrun_magic_drain(
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities,
+	byte const *magic,
+	long levels_offset)
+{
+	byte const *level = shadowrun_magic_level(magic, levels_offset);
+	real drain = level && unit->unit.actor_index == NONE ? *(real const *)(level + SHADOWRUN_MAGIC_LEVEL_DRAIN) : 0.0f;
+
+	return shadowrun_essence_spend(abilities, drain * (1.0f / (real)TICKS_PER_SECOND));
+}
+
+/* where the caster's aim meets something within the range, from its eye a
+tenth along its aim (its 0x103DE0 and 0x112610) */
+static boolean shadowrun_magic_aim(
+	long unit_index,
+	struct unit_datum *unit,
+	real range,
+	real_point3d *origin,
+	struct collision_result *collision)
+{
+	real_vector3d vector;
+
+	unit_get_camera_position(unit_index, origin);
+	origin->x += unit->unit.aiming_vector.i * 0.1f;
+	origin->y += unit->unit.aiming_vector.j * 0.1f;
+	origin->z += unit->unit.aiming_vector.k * 0.1f;
+	vector.i = unit->unit.aiming_vector.i * range;
+	vector.j = unit->unit.aiming_vector.j * range;
+	vector.k = unit->unit.aiming_vector.k * range;
+	return collision_test_vector(SHADOWRUN_CAST_COLLISION_FLAGS, origin, &vector, unit_index, collision);
+}
+
+/* a scenery object of the spell's at a point, standing up, facing along the
+caster's aim, at a tenth of its scale to grow from (its 0x103BB0 and
+0x105BF0; NONE if not made) */
+static long shadowrun_magic_scenery_new(
+	long unit_index,
+	struct unit_datum *unit,
+	long definition_index,
+	real_point3d const *point,
+	real scale)
+{
+	struct object_placement_data placement;
+	long object_index;
+
+	if (definition_index == NONE)
+		return NONE;
+	object_placement_data_new(&placement, definition_index, unit_index);
+	placement.position = *point;
+	placement.forward = unit->unit.aiming_vector;
+	placement.forward.k = 0.0f;
+	if (normalize3d(&placement.forward) == 0.0f)
+		placement.forward = unit->object.forward;
+	placement.up = *global_up3d;
+	object_index = object_new(&placement);
+	if (object_index != NONE)
+		object_get(object_index)->object.scale = MAX(scale * 0.1f, 0.1f);
+	return object_index;
+}
+
+/* Gust (its 0x165180): a blast along the aim; what is near its line is
+pushed away from the caster and up, full within the inner radius, less to
+the edge; bipeds by their level's resistance, with its damage effect;
+vehicles less */
+static void shadowrun_cast_gust(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities,
+	byte const *magic)
+{
+	struct collision_result collision;
+	struct object_iterator iterator;
+	struct object_datum *object;
+	real_point3d origin, end;
+	real range = shadowrun_magic_real(magic, GUST_RANGE);
+	real reach = range;
+	real radius = shadowrun_magic_real(magic, GUST_RADIUS);
+	real full_radius = shadowrun_magic_real(magic, GUST_FULL_RADIUS);
+	long pushed = 0;
+
+	if (!shadowrun_magic_pay(unit_index, unit, abilities, magic, GUST_LEVELS, "gust"))
+		return;
+	shadowrun_magic_cast_effects(unit_index, magic, GUST_CAST_DAMAGE, GUST_CAST_EFFECT);
+	abilities->cooldown = shadowrun_magic_long(magic, GUST_COOLDOWN);
+	if (shadowrun_magic_aim(unit_index, unit, range, &origin, &collision))
+		reach = range * collision.t;
+	end.x = origin.x + unit->unit.aiming_vector.i * reach;
+	end.y = origin.y + unit->unit.aiming_vector.j * reach;
+	end.z = origin.z + unit->unit.aiming_vector.k * reach;
+	object_iterator_new(&iterator, FLAG(_object_type_biped) | FLAG(_object_type_vehicle), 0);
+	while ((object = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
+	{
+		real_vector3d line, away;
+		real distance, force;
+
+		/* (the caster too, when the blast hits within 2 of it) */
+		if (iterator.index == unit_index && reach > 2.0f)
+			continue;
+		line.i = end.x - origin.x;
+		line.j = end.y - origin.y;
+		line.k = end.z - origin.z;
+		distance = square_root(point_to_line_distance_squared3d(&object->object.position, &origin, &line));
+		if (distance >= radius)
+			continue;
+		force = distance < full_radius ? shadowrun_magic_real(magic, GUST_FORCE) :
+			shadowrun_magic_real(magic, GUST_FORCE) - (shadowrun_magic_real(magic, GUST_FORCE) -
+				shadowrun_magic_real(magic, GUST_EDGE_FORCE)) * ((distance - full_radius) / (radius - full_radius));
+		away.i = object->object.position.x - origin.x;
+		away.j = object->object.position.y - origin.y;
+		away.k = 0.0f;
+		normalize3d(&away);
+		away.k += 0.45f;
+		normalize3d(&away);
+		if (object->object.type == _object_type_biped)
+		{
+			byte const *level = shadowrun_unit_level((struct unit_datum *)object);
+			real_vector3d back;
+
+			force *= level ? *(real const *)(level + SHADOWRUN_LEVEL_GUST_RESISTANCE) : 1.0f;
+			back.i = -unit->unit.aiming_vector.i;
+			back.j = -unit->unit.aiming_vector.j;
+			back.k = -unit->unit.aiming_vector.k;
+			shadowrun_magic_damage(unit_index, iterator.index, shadowrun_magic_reference(magic, GUST_DAMAGE), &back);
+		}
+		else
+		{
+			force *= shadowrun_magic_real(magic, GUST_VEHICLE_SCALE);
+		}
+		object->object.translational_velocity.i += away.i * force;
+		object->object.translational_velocity.j += away.j * force;
+		object->object.translational_velocity.k += away.k * force;
+		pushed++;
+	}
+	shadowrun_mode_log("gust: cast by unit %08lX, %.1f along its aim, %ld pushed", (unsigned long)unit_index, reach,
+		pushed);
+}
+
+/* Tree of Life (its 0x164660): a tree where the aim meets the ground near
+by, of a random size it grows to; one at a time */
+static void shadowrun_cast_tree_of_life(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities,
+	byte const *magic)
+{
+	struct collision_result collision;
+	real_point3d origin;
+	real scale;
+	long tree_index;
+
+	if (abilities->tree_index != NONE && object_try_and_get(abilities->tree_index))
+		return;
+	abilities->tree_index = NONE;
+	if (!shadowrun_magic_aim(unit_index, unit, shadowrun_magic_real(magic, TREE_RANGE), &origin, &collision))
+	{
+		shadowrun_mode_log("tree of life: unit %08lX aims at nothing near", (unsigned long)unit_index);
+		return;
+	}
+	/* (its cost is checked first, spent once the tree stands) */
+	{
+		byte const *level = shadowrun_magic_level(magic, TREE_LEVELS);
+		real cost = level && unit->unit.actor_index == NONE ? (real)*(long const *)(level + SHADOWRUN_MAGIC_LEVEL_ESSENCE) : 0.0f;
+
+		if (abilities->essence < cost)
+		{
+			shadowrun_mode_log("tree of life: unit %08lX has %.2f essence, needs %.0f", (unsigned long)unit_index,
+				abilities->essence, cost);
+			return;
+		}
+		shadowrun_magic_cast_effects(unit_index, magic, TREE_CAST_DAMAGE, TREE_CAST_EFFECT);
+		abilities->cooldown = shadowrun_magic_long(magic, TREE_COOLDOWN);
+		abilities->grow_ticks = 0;
+		scale = real_random_range(shadowrun_magic_real(magic, TREE_SCALE_MINIMUM), shadowrun_magic_real(magic, TREE_SCALE_MAXIMUM));
+		tree_index = shadowrun_magic_scenery_new(unit_index, unit, shadowrun_magic_reference(magic, TREE_SCENERY),
+			&collision.point, scale);
+		if (tree_index == NONE)
+			return;
+		abilities->tree_index = tree_index;
+		abilities->tree_scale = scale;
+		abilities->tree_grow_ticks = shadowrun_magic_long(magic, TREE_GROW_TICKS);
+		abilities->tree_effect_ticks = 0;
+		shadowrun_essence_spend(abilities, cost);
+	}
+	shadowrun_mode_log("tree of life: unit %08lX planted a tree (%.2f) at (%.2f %.2f %.2f)", (unsigned long)unit_index,
+		scale, collision.point.x, collision.point.y, collision.point.z);
+}
+
+/* the tree's growth (its 0x157DA0) and its heal (0x157CA0, 0x157A50): each
+player's unit within its radius, hurt, is healed a little each tick, the
+tree giving up as much of its own; its damage effect and effect on them
+each second */
+static void shadowrun_tree_update(
+	struct shadowrun_unit_abilities *abilities,
+	byte const *magic)
+{
+	struct object_datum *tree = abilities->tree_index != NONE ? object_try_and_get(abilities->tree_index) : NULL;
+	long grow = shadowrun_magic_long(magic, TREE_GROW_TICKS);
+	real radius = shadowrun_magic_real(magic, TREE_HEAL_RADIUS);
+	real rate = shadowrun_magic_real(magic, TREE_HEAL_RATE);
+	boolean effects_now;
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	if (!tree)
+	{
+		abilities->tree_index = NONE;
+		return;
+	}
+	if (abilities->tree_grow_ticks > 0 && grow > 0)
+	{
+		abilities->tree_grow_ticks--;
+		tree->object.scale = MAX((real)(grow - abilities->tree_grow_ticks) / (real)grow * abilities->tree_scale, 0.1f);
+	}
+	effects_now = abilities->tree_effect_ticks == 0;
+	abilities->tree_effect_ticks = effects_now ? TICKS_PER_SECOND : abilities->tree_effect_ticks - 1;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		struct unit_datum *unit;
+		real heal;
+
+		if (player->unit_index == NONE)
+			continue;
+		unit = unit_get(player->unit_index);
+		if (TEST_FLAG(unit->object.damage_flags, _object_dead_bit) ||
+			distance3d(&unit->object.position, &tree->object.position) >= radius || unit->object.body_vitality >= 1.0f)
+		{
+			continue;
+		}
+		heal = MIN(rate, 1.0f - unit->object.body_vitality);
+		/* (its unit's 0x744 multiplies it: 1 here) */
+		unit->object.body_vitality += heal;
+		if (tree->object.maximum_body_vitality > 0.0f)
+			tree->object.body_vitality -= heal * unit->object.maximum_body_vitality / tree->object.maximum_body_vitality;
+		if (effects_now)
+		{
+			shadowrun_magic_damage(abilities->unit_index, player->unit_index,
+				shadowrun_magic_reference(magic, TREE_HEAL_DAMAGE), NULL);
+			shadowrun_unit_effect(player->unit_index, (struct tag_reference const *)(magic + TREE_HEAL_EFFECT));
+		}
+	}
+}
+
+/* Strangle (its 0x164A30): thorns rise around where the aim meets
+something, each at a random size, grown over the tag's ticks; they stand
+the tag's lifetime (its own lists them at 0x333DF0, cleared each round) */
+static void shadowrun_cast_strangle(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities,
+	byte const *magic)
+{
+	struct collision_result collision;
+	real_point3d origin;
+	real_vector3d side, ahead;
+	long count = MIN(shadowrun_magic_long(magic, STRANGLE_COUNT), MAXIMUM_SHADOWRUN_THORNS);
+	real spacing = shadowrun_magic_real(magic, STRANGLE_SPACING);
+	real jitter = shadowrun_magic_real(magic, STRANGLE_JITTER);
+	long thorn;
+
+	if (!shadowrun_magic_pay(unit_index, unit, abilities, magic, STRANGLE_LEVELS, "strangle"))
+		return;
+	shadowrun_magic_cast_effects(unit_index, magic, STRANGLE_CAST_DAMAGE, STRANGLE_CAST_EFFECT);
+	abilities->cooldown = shadowrun_magic_long(magic, STRANGLE_COOLDOWN);
+	abilities->grow_ticks = 0;
+	/* (the last cast's thorns go: its 0x157F50) */
+	for (thorn = 0; thorn < abilities->thorn_count; thorn++)
+	{
+		if (abilities->thorn_indices[thorn] != NONE && object_try_and_get(abilities->thorn_indices[thorn]))
+			object_delete(abilities->thorn_indices[thorn]);
+		abilities->thorn_indices[thorn] = NONE;
+	}
+	abilities->thorn_count = 0;
+	if (!shadowrun_magic_aim(unit_index, unit, shadowrun_magic_real(magic, STRANGLE_RANGE), &origin, &collision))
+	{
+		shadowrun_mode_log("strangle: unit %08lX aims at nothing in range", (unsigned long)unit_index);
+		return;
+	}
+	ahead = unit->unit.aiming_vector;
+	ahead.k = 0.0f;
+	if (normalize3d(&ahead) == 0.0f)
+		ahead = unit->object.forward;
+	side.i = -ahead.j;
+	side.j = ahead.i;
+	side.k = 0.0f;
+	/* (in a ring around the point, each dropped onto what is below) */
+	for (thorn = 0; thorn < count; thorn++)
+	{
+		real angle = (real)thorn * (2.0f * 3.14159265f) / (real)count;
+		real ring = 2.0f * spacing + real_random_range(-jitter, jitter);
+		real_point3d start;
+		real_vector3d drop;
+		struct collision_result ground;
+		long thorn_index;
+		real scale;
+
+		start.x = collision.point.x + (ahead.i * (real)cos(angle) + side.i * (real)sin(angle)) * ring;
+		start.y = collision.point.y + (ahead.j * (real)cos(angle) + side.j * (real)sin(angle)) * ring;
+		start.z = collision.point.z + 0.5f;
+		drop.i = 0.0f;
+		drop.j = 0.0f;
+		drop.k = -(shadowrun_magic_real(magic, STRANGLE_DROP) + 0.5f);
+		if (!collision_test_vector(SHADOWRUN_CAST_COLLISION_FLAGS, &start, &drop, unit_index, &ground))
+			continue;
+		scale = real_random_range(shadowrun_magic_real(magic, STRANGLE_SCALE_MINIMUM),
+			shadowrun_magic_real(magic, STRANGLE_SCALE_MAXIMUM));
+		thorn_index = shadowrun_magic_scenery_new(unit_index, unit, shadowrun_magic_reference(magic, STRANGLE_SCENERY),
+			&ground.point, scale);
+		if (thorn_index == NONE)
+			continue;
+		abilities->thorn_indices[abilities->thorn_count] = thorn_index;
+		abilities->thorn_scales[abilities->thorn_count] = scale;
+		abilities->thorn_count++;
+	}
+	abilities->thorn_ticks = shadowrun_magic_long(magic, STRANGLE_LIFETIME);
+	shadowrun_mode_log("strangle: cast by unit %08lX, %ld thorns at (%.2f %.2f %.2f)", (unsigned long)unit_index,
+		abilities->thorn_count, collision.point.x, collision.point.y, collision.point.z);
+}
+
+/* the thorns' growth while the cast's cooldown runs (its 0x158210: to the
+tag's grown scale over its ticks), and their end */
+static void shadowrun_strangle_update(
+	struct shadowrun_unit_abilities *abilities,
+	byte const *magic)
+{
+	long grow = MAX(shadowrun_magic_long(magic, STRANGLE_GROW_TICKS), 1);
+	long thorn;
+	real fraction;
+
+	if (abilities->thorn_count == 0)
+		return;
+	if (abilities->thorn_ticks > 0 && --abilities->thorn_ticks == 0)
+	{
+		for (thorn = 0; thorn < abilities->thorn_count; thorn++)
+		{
+			if (abilities->thorn_indices[thorn] != NONE && object_try_and_get(abilities->thorn_indices[thorn]))
+				object_delete(abilities->thorn_indices[thorn]);
+			abilities->thorn_indices[thorn] = NONE;
+		}
+		abilities->thorn_count = 0;
+		return;
+	}
+	if (abilities->cooldown <= 0)
+		return;
+	abilities->grow_ticks = MIN(abilities->grow_ticks + 1, grow);
+	fraction = (real)abilities->grow_ticks / (real)grow * shadowrun_magic_real(magic, STRANGLE_GROWN_SCALE);
+	for (thorn = 0; thorn < abilities->thorn_count; thorn++)
+	{
+		struct object_datum *object = abilities->thorn_indices[thorn] != NONE ?
+			object_try_and_get(abilities->thorn_indices[thorn]) : NULL;
+
+		if (!object)
+		{
+			abilities->thorn_indices[thorn] = NONE;
+			continue;
+		}
+		object->object.scale = MAX(fraction * abilities->thorn_scales[thorn], 0.1f);
+	}
+}
+
+/* Resurrection (its 0x1607F0): the dead of the caster's team near it come
+back where they lie, their players spawned there at once (its tag's 0x104
+off: with it on, its own raises them as actors, not here), their bodies
+gone */
+static void shadowrun_cast_resurrection(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities,
+	byte const *magic)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+	real radius = shadowrun_magic_real(magic, RESURRECTION_RADIUS) + unit->object.bounding_sphere_radius;
+	byte const *level = shadowrun_magic_level(magic, RESURRECTION_LEVELS);
+	real cost = level && unit->unit.actor_index == NONE ? (real)*(long const *)(level + SHADOWRUN_MAGIC_LEVEL_ESSENCE) : 0.0f;
+	long raised = 0;
+
+	if (abilities->essence < cost)
+	{
+		shadowrun_mode_log("resurrection: unit %08lX has %.2f essence, needs %.0f", (unsigned long)unit_index,
+			abilities->essence, cost);
+		return;
+	}
+	abilities->cooldown = shadowrun_magic_long(magic, RESURRECTION_COOLDOWN);
+	shadowrun_magic_cast_effects(unit_index, magic, RESURRECTION_CAST_DAMAGE, RESURRECTION_CAST_EFFECT);
+	object_iterator_new(&iterator, FLAG(_object_type_biped), 0);
+	while ((object = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
+	{
+		struct unit_datum *body = (struct unit_datum *)object;
+		long body_index = iterator.index;
+		long player_index;
+		struct player_datum *player;
+
+		if (!TEST_FLAG(object->object.damage_flags, _object_dead_bit) ||
+			object->object.owner_team_index != unit->object.owner_team_index ||
+			distance_squared3d(&object->object.bounding_sphere_center, &unit->object.bounding_sphere_center) >
+				radius * radius)
+		{
+			continue;
+		}
+		if (shadowrun_magic_long(magic, RESURRECTION_ZOMBIES) & 0xFF)
+			continue;
+		player_index = body->unit.player_index;
+		player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+		if (!player || player->unit_index != NONE)
+			continue;
+		if (!game_engine_shadowrun_resurrect(player_index, &object->object.bounding_sphere_center))
+			continue;
+		object_delete(body_index);
+		raised++;
+	}
+	if (raised > 0)
+		shadowrun_essence_spend(abilities, cost);
+	shadowrun_mode_log("resurrection: cast by unit %08lX, %ld raised", (unsigned long)unit_index, raised);
+}
+
+/* Summon Elemental (its 0x160150): its cost and effects; the elemental it
+calls is an actor from the map's encounters (its 0x160030 keeps five),
+not here */
+static void shadowrun_cast_summon_elemental(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities,
+	byte const *magic)
+{
+	if (!shadowrun_magic_pay(unit_index, unit, abilities, magic, SUMMON_LEVELS, "summon elemental"))
+		return;
+	abilities->cooldown = shadowrun_magic_long(magic, SUMMON_COOLDOWN);
+	shadowrun_magic_cast_effects(unit_index, magic, SUMMON_CAST_DAMAGE, SUMMON_CAST_EFFECT);
+	shadowrun_mode_log("summon elemental: cast by unit %08lX (its elemental actor: not yet)", (unsigned long)unit_index);
+}
+
+/* a lasting spell's looping effect on the caster (its 0x79160, kept at its
+0x700), or none */
+static void shadowrun_magic_looping_effect(
+	long unit_index,
+	struct shadowrun_unit_abilities *abilities,
+	long definition_index)
+{
+	if (abilities->looping_effect_index != NONE)
+		effect_stop(abilities->looping_effect_index, TRUE);
+	abilities->looping_effect_index = NONE;
+	if (definition_index != NONE)
+		abilities->looping_effect_index = effect_new_looping(definition_index, unit_index, NONE, NONE, NONE);
+}
+
+/* Spirit Animal's end (its 0x160E40): its size back */
+static void shadowrun_spirit_animal_end(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities)
+{
+	unit->object.scale = 1.0f;
+	abilities->spirit_animal = FALSE;
+	shadowrun_magic_looping_effect(unit_index, abilities, NONE);
+	shadowrun_mode_log("spirit animal: unit %08lX is itself again", (unsigned long)unit_index);
+}
+
+/* Spirit Animal (its 0x1656C0): cast again, it ends; else, paid, the
+caster becomes its beast: a looping effect, and it grows */
+static void shadowrun_cast_spirit_animal(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities,
+	byte const *magic)
+{
+	abilities->cooldown = shadowrun_magic_long(magic, SPIRIT_COOLDOWN);
+	if (abilities->spirit_animal)
+	{
+		shadowrun_spirit_animal_end(unit_index, unit, abilities);
+		return;
+	}
+	if (!shadowrun_magic_pay(unit_index, unit, abilities, magic, SPIRIT_LEVELS, "spirit animal"))
+		return;
+	shadowrun_magic_cast_effects(unit_index, magic, SPIRIT_CAST_DAMAGE, SPIRIT_CAST_EFFECT);
+	abilities->grow_ticks = 0;
+	abilities->spirit_animal = TRUE;
+	shadowrun_magic_looping_effect(unit_index, abilities, shadowrun_magic_reference(magic, SPIRIT_EFFECT));
+	shadowrun_mode_log("spirit animal: unit %08lX takes its spirit's shape", (unsigned long)unit_index);
+}
+
+/* while a spirit animal (its 0x165830): the drain, its end without the
+essence or with another slot taken; it grows to 1.7 over the cast's
+first fifteen ticks */
+static void shadowrun_spirit_animal_update(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities,
+	byte const *magic)
+{
+	if (!abilities->spirit_animal)
+		return;
+	if (!shadowrun_magic_drain(unit, abilities, magic, SPIRIT_LEVELS) ||
+		abilities->selected_slot != SHADOWRUN_MAGIC_SPIRIT_ANIMAL)
+	{
+		shadowrun_spirit_animal_end(unit_index, unit, abilities);
+		return;
+	}
+	if (abilities->cooldown > 0)
+	{
+		abilities->grow_ticks = MIN(abilities->grow_ticks + 1, 15);
+		unit->object.scale = 1.0f + (real)abilities->grow_ticks * 0.046666667f;
+	}
+}
+
+/* Ghost's end (its 0x158300): seen again, its shields' most back from its
+collision model, full if it has any */
+static void shadowrun_ghost_end(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities)
+{
+	struct object_definition const *definition = (struct object_definition const *)object_definition_get(unit->definition_index);
+	long collision_index = definition->object.collision_model.index;
+	byte const *collision_model = collision_index != NONE ? (byte const *)tag_get(0x636F6C6C /* 'coll' */, collision_index) : NULL;
+
+	abilities->ghost = FALSE;
+	SET_FLAG(unit->unit.flags, _unit_active_camouflaged_bit, FALSE);
+	shadowrun_magic_looping_effect(unit_index, abilities, NONE);
+	if (collision_model)
+	{
+		unit->object.maximum_shield_vitality = *(real const *)(collision_model + 0xCC);
+		unit->object.shield_vitality = unit->object.maximum_shield_vitality > 0.0f ? 1.0f : 0.0f;
+	}
+	shadowrun_mode_log("ghost: unit %08lX is seen again", (unsigned long)unit_index);
+}
+
+/* Ghost (its 0x15F8E0): cast again, it ends; else the caster is
+camouflaged (its unit's flag 4: Halo's active camouflage), with a looping
+effect; nothing paid at the cast */
+static void shadowrun_cast_ghost(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities,
+	byte const *magic)
+{
+	abilities->cooldown = shadowrun_magic_long(magic, GHOST_COOLDOWN);
+	if (abilities->ghost)
+	{
+		shadowrun_ghost_end(unit_index, unit, abilities);
+		return;
+	}
+	abilities->ghost = TRUE;
+	SET_FLAG(unit->unit.flags, _unit_active_camouflaged_bit, TRUE);
+	shadowrun_magic_cast_effects(unit_index, magic, GHOST_CAST_DAMAGE, GHOST_CAST_EFFECT);
+	shadowrun_magic_looping_effect(unit_index, abilities, shadowrun_magic_reference(magic, GHOST_EFFECT));
+	shadowrun_mode_log("ghost: unit %08lX is unseen", (unsigned long)unit_index);
+}
+
+/* while a ghost (its 0x15F9C0): the drain; it ends without the essence,
+when it melees or fires, or another slot is taken */
+static void shadowrun_ghost_update(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities,
+	byte const *magic)
+{
+	if (!abilities->ghost)
+		return;
+	if (!shadowrun_magic_drain(unit, abilities, magic, GHOST_LEVELS) ||
+		TEST_FLAG(unit->unit.control_flags, _unit_control_use_equipment_bit) ||
+		TEST_FLAG(unit->unit.control_flags, _unit_control_weapon_primary_trigger_bit) ||
+		abilities->selected_slot != SHADOWRUN_MAGIC_GHOST)
+	{
+		shadowrun_ghost_end(unit_index, unit, abilities);
+		return;
+	}
+	/* (kept on: Halo's camouflage would wear off) */
+	SET_FLAG(unit->unit.flags, _unit_active_camouflaged_bit, TRUE);
+}
+
+/* a cast of the selected magic other than Teleport (its table at
+0x16A340), and the lasting ones each tick (0x169B5E on) */
+static void shadowrun_other_magic_update(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities,
+	boolean cast)
+{
+	byte const *magic1 = shadowrun_magic_tag(unit, 1);
+	byte const *magic2 = shadowrun_magic_tag(unit, 2);
+	byte const *magic3 = shadowrun_magic_tag(unit, 3);
+
+	if (cast && abilities->cooldown < 1)
+	{
+		switch (abilities->selected_slot)
+		{
+		case SHADOWRUN_MAGIC_GUST: if (magic1) shadowrun_cast_gust(unit_index, unit, abilities, magic1); break;
+		case SHADOWRUN_MAGIC_TREE_OF_LIFE: if (magic1) shadowrun_cast_tree_of_life(unit_index, unit, abilities, magic1); break;
+		case SHADOWRUN_MAGIC_RESURRECTION: if (magic2) shadowrun_cast_resurrection(unit_index, unit, abilities, magic2); break;
+		case SHADOWRUN_MAGIC_STRANGLE: if (magic2) shadowrun_cast_strangle(unit_index, unit, abilities, magic2); break;
+		case SHADOWRUN_MAGIC_SUMMON_ELEMENTAL: if (magic2) shadowrun_cast_summon_elemental(unit_index, unit, abilities, magic2); break;
+		case SHADOWRUN_MAGIC_SPIRIT_ANIMAL: if (magic3) shadowrun_cast_spirit_animal(unit_index, unit, abilities, magic3); break;
+		case SHADOWRUN_MAGIC_GHOST: if (magic3) shadowrun_cast_ghost(unit_index, unit, abilities, magic3); break;
+		}
+	}
+	if (magic1)
+		shadowrun_tree_update(abilities, magic1);
+	if (magic2)
+		shadowrun_strangle_update(abilities, magic2);
+	if (magic3)
+	{
+		shadowrun_ghost_update(unit_index, unit, abilities, magic3);
+		shadowrun_spirit_animal_update(unit_index, unit, abilities, magic3);
+	}
+}
+
+/* a test's switch (HALO_SHADOWRUN_TEST_SPELL=<slot>, logged): the first
+player's unit has that magic, selected, and casts it every three seconds
+once its essence is full, aiming 45 degrees down */
+static void shadowrun_test_spell(
+	long unit_index,
+	struct unit_datum *unit,
+	struct shadowrun_unit_abilities *abilities)
+{
+	static boolean logged = FALSE;
+	char const *value = getenv("HALO_SHADOWRUN_TEST_SPELL");
+	long slot = value ? atol(value) : 0;
+	real essence;
+	long maximum;
+
+	if (slot < 1 || slot > NUMBER_OF_SHADOWRUN_ABILITIES || DATUM_INDEX_TO_ABSOLUTE_INDEX(unit->unit.player_index) != 0)
+		return;
+	if (!logged)
+	{
+		shadowrun_mode_log("test: the first player casts %s (HALO_SHADOWRUN_TEST_SPELL)", shadowrun_abilities_slot_name(slot));
+		logged = TRUE;
+	}
+	abilities->charges[slot - 1] = 1;
+	abilities->selected_slot = slot;
+	if (!shadowrun_abilities_essence(unit->unit.player_index, &essence, &maximum) || essence < (real)maximum ||
+		game_time_get() % (3 * TICKS_PER_SECOND) != 0)
+	{
+		return;
+	}
+	unit->unit.aiming_vector.i = unit->object.forward.i * 0.7071f;
+	unit->unit.aiming_vector.j = unit->object.forward.j * 0.7071f;
+	unit->unit.aiming_vector.k = -0.7071f;
+	abilities->cast_requested = TRUE;
+}
+
 /* ---------- public code */
 
 void shadowrun_abilities_unit_update(
@@ -446,6 +1288,7 @@ void shadowrun_abilities_unit_update(
 	if (!abilities)
 		return;
 	shadowrun_essence_update(unit, abilities);
+	shadowrun_test_spell(unit_index, unit, abilities);
 	teleport = shadowrun_teleport_definition(unit);
 	/* (the cast: its 0x169A87, the button with a magic selected) */
 	if (abilities->cast_requested && teleport &&
@@ -455,6 +1298,10 @@ void shadowrun_abilities_unit_update(
 	{
 		shadowrun_teleport_cast(unit_index, unit, abilities, teleport);
 	}
+	/* (the other magic: casts and what lasts) */
+	shadowrun_other_magic_update(unit_index, unit, abilities, abilities->cast_requested &&
+		abilities->selected_slot > SHADOWRUN_MAGIC_TELEPORT && abilities->selected_slot <= NUMBER_OF_SHADOWRUN_ABILITIES &&
+		abilities->charges[abilities->selected_slot - 1] > 0 && !TEST_FLAG(unit->object.damage_flags, _object_dead_bit));
 	abilities->cast_requested = FALSE;
 	if (teleport && abilities->selected_slot == SHADOWRUN_MAGIC_TELEPORT)
 		shadowrun_teleport_update(unit_index, unit, abilities, teleport);
@@ -462,9 +1309,28 @@ void shadowrun_abilities_unit_update(
 		abilities->cooldown--;
 }
 
+long shadowrun_abilities_creature_caster(
+	long object_index)
+{
+	long creature;
+
+	if (!shadowrun_mode_active() || object_index == NONE)
+		return NONE;
+	for (creature = 0; creature < MAXIMUM_SHADOWRUN_CREATURES; creature++)
+	{
+		if (shadowrun_creatures[creature].object_index == object_index)
+			return shadowrun_creatures[creature].caster_player_index;
+	}
+	return NONE;
+}
+
 void shadowrun_abilities_reset(
 	void)
 {
+	long creature;
+
+	for (creature = 0; creature < MAXIMUM_SHADOWRUN_CREATURES; creature++)
+		shadowrun_creatures[creature].object_index = NONE;
 	csmemset(shadowrun_units, 0, sizeof(shadowrun_units));
 }
 

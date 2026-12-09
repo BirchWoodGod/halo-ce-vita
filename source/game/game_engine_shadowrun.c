@@ -51,6 +51,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "halo_port_limits.h"
 #include "shadowrun_mode.h"
 #include "shadowrun_buy_menu.h"
+#include "shadowrun_abilities.h"
 
 #include <math.h>
 #include <stddef.h>
@@ -168,11 +169,14 @@ struct shadowrun_player
 	long death_round;
 	long deaths;
 	long kills;
+	long magic_kills;           /* its player's 0xA8: its creatures' kills */
 	long money;                 /* its player's 0x178 */
 	long income;                /* 0x1B8: paid each new round */
 	long grab_round;            /* its 0x2A2474: the round of its last paid grab */
 	boolean last_survivor;      /* 0x2A246C: the last defender near the artifact */
 	long last_survivor_time;    /* 0x2A2470: when it was last paid for it */
+	boolean resurrected;        /* its player's 0x1AC: to spawn where it lay */
+	real_point3d resurrect_position; /* 0x1A0 */
 };
 
 /* ---------- prototypes */
@@ -818,6 +822,14 @@ static void shadowrun_engine_player_update(
 	if (network_game_distributed_client() || player->unit_index == NONE)
 		return;
 	unit = unit_get(player->unit_index);
+	/* (resurrected: spawned where it lay) */
+	if (round_player && round_player->resurrected)
+	{
+		round_player->resurrected = FALSE;
+		object_set_position(player->unit_index, &round_player->resurrect_position, NULL, NULL);
+		shadowrun_mode_log("player %08lX resurrected at (%.2f %.2f %.2f)", (unsigned long)player_index,
+			round_player->resurrect_position.x, round_player->resurrect_position.y, round_player->resurrect_position.z);
+	}
 
 	/* (the last of blue alive, 0x973F9) */
 	if (player->team_index == 1 && round_player)
@@ -1100,7 +1112,10 @@ static void shadowrun_engine_player_damaged_player(
 }
 
 /* a death (its own engine's 0x96a90): counted against the round's lives;
-the killer's money */
+the killer's money. A kill a caster's creature made (its 0x98CC0: the
+killing unit's 0x5A5/0x5A6, its caster at 0x5C8) is the caster's magic
+kill (its player's 0xA8, not its kills at 0x98), paid at 0x60/0x64 and the
+team's 0x70/0x78 */
 static void shadowrun_engine_player_killed_player(
 	long killing_player_index,
 	long killing_object_index,
@@ -1108,28 +1123,37 @@ static void shadowrun_engine_player_killed_player(
 	boolean friendly_fire)
 {
 	struct shadowrun_player *dead = shadowrun_player_get(dead_player_index);
-	struct shadowrun_player *killer = shadowrun_player_get(killing_player_index);
+	long caster_player_index = shadowrun_abilities_creature_caster(killing_object_index);
+	boolean magic = caster_player_index != NONE;
+	struct shadowrun_player *killer;
 
-	(void)killing_object_index;
+	if (magic)
+		killing_player_index = caster_player_index;
+	killer = shadowrun_player_get(killing_player_index);
 	if (shadowrun_globals.between_rounds)
 		return;
-	/* (its own 0x96A90; a kill its magic made pays the caster at 0x60/0x64
-	and the team at 0x70/0x78: no magic kills here yet) */
 	if (killer && killing_player_index != dead_player_index)
 	{
 		struct shadowrun_settings const *settings = &shadowrun_globals.settings;
 		boolean again = dead && dead->death_round == shadowrun_globals.round;
+		long team_index = player_get(killing_player_index)->team_index;
 
 		if (friendly_fire)
 		{
 			shadowrun_add_money(killing_player_index, settings->money_team_kill);
-			shadowrun_add_team_money(player_get(killing_player_index)->team_index, settings->team_money_team_kill);
+			shadowrun_add_team_money(team_index, settings->team_money_team_kill);
+		}
+		else if (magic)
+		{
+			shadowrun_add_money(killing_player_index, again ? settings->money_magic_kill_again : settings->money_magic_kill);
+			shadowrun_add_team_money(team_index, again ? settings->team_money_magic_kill_again :
+				settings->team_money_magic_kill);
+			killer->magic_kills++;
 		}
 		else
 		{
 			shadowrun_add_money(killing_player_index, again ? settings->money_kill_again : settings->money_kill);
-			shadowrun_add_team_money(player_get(killing_player_index)->team_index,
-				again ? settings->team_money_kill_again : settings->team_money_kill);
+			shadowrun_add_team_money(team_index, again ? settings->team_money_kill_again : settings->team_money_kill);
 			killer->kills++;
 		}
 	}
@@ -1177,7 +1201,7 @@ static boolean shadowrun_engine_player_may_spawn(
 	/* (its own engine lets even a player who quit spawn here: not ours) */
 	if (player->quit_out_of_game)
 		return FALSE;
-	if (shadowrun_globals.buy_phase)
+	if (shadowrun_globals.buy_phase || (round_player && round_player->resurrected))
 		return TRUE;
 	if (!should_spawn)
 		return FALSE;
@@ -1219,14 +1243,29 @@ void game_engine_shadowrun_set_money(
 long game_engine_shadowrun_magic_kills(
 	long player_index)
 {
-	(void)player_index;
-	return 0;
+	struct shadowrun_player *player = game_engine_shadowrun_running() ? shadowrun_player_get(player_index) : NULL;
+
+	return player ? player->magic_kills : 0;
 }
 
 boolean game_engine_shadowrun_menus_held(
 	void)
 {
 	return game_engine_shadowrun_running() && (shadowrun_globals.buy_phase || shadowrun_globals.between_rounds);
+}
+
+boolean game_engine_shadowrun_resurrect(
+	long player_index,
+	real_point3d const *position)
+{
+	struct shadowrun_player *round_player = game_engine_shadowrun_running() ? shadowrun_player_get(player_index) : NULL;
+
+	if (!round_player)
+		return FALSE;
+	round_player->resurrected = TRUE;
+	round_player->resurrect_position = *position;
+	player_get(player_index)->respawn_timer = 0;
+	return TRUE;
 }
 
 boolean game_engine_shadowrun_hud_state(

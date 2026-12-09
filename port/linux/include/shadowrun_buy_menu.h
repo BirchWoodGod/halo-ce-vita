@@ -21,8 +21,7 @@ boolean game_engine_shadowrun_running(void);
 /* a player's money (its player's 0x178), and set */
 long game_engine_shadowrun_money(long player_index);
 void game_engine_shadowrun_set_money(long player_index, long money);
-/* a player's kills its magic made (its player's 0xA8: none yet, no magic
-kills are told apart here) */
+/* a player's magic kills (its player's 0xA8: its creatures' kills) */
 long game_engine_shadowrun_magic_kills(long player_index);
 /* whether its menus stay open (its 0x95840: the buy phase, or between
 rounds) */
@@ -44,6 +43,11 @@ struct shadowrun_hud_state
 	long lives;
 };
 boolean game_engine_shadowrun_hud_state(long player_index, struct shadowrun_hud_state *state);
+
+/* a dead player brought back where its body lay (Resurrection: its
+player's 0x1A0 place and 0x1AC flag, spawned at once): FALSE when its
+game type is not running */
+boolean game_engine_shadowrun_resurrect(long player_index, real_point3d const *position);
 
 /* ---------- the buy menu's (shadowrun_buy_menu.c) */
 
