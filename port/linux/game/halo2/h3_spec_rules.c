@@ -451,6 +451,18 @@ static void sr_burst_check(long i, long weapon_index)
 		weapon->weapon.magazines[0].rounds_loaded <= 0 || now - sr_weapons.pending_tick[i] > 6 || now < sr_weapons.pending_tick[i])
 	{
 		sr_weapons.pending[i] = 0;
+		return;
+	}
+	{
+		/* (a switch asked: the holder wants another weapon, or holds another) */
+		struct unit_datum *unit = (struct unit_datum *)object_get(sr_weapons.holder[i]);
+		short slot = unit->unit.current_weapon_index;
+
+		if (unit->unit.desired_weapon_index != slot || slot < 0 || slot >= MAXIMUM_WEAPONS_PER_UNIT ||
+			unit->unit.weapon_object_indices[slot] != weapon_index)
+		{
+			sr_weapons.pending[i] = 0;
+		}
 	}
 }
 
@@ -643,7 +655,10 @@ boolean h3_spec_player_fall(long biped_index, real collision_velocity, boolean i
 	struct damage_effect_definition *d;
 	struct damage_definition saved;
 	struct damage_data damage;
-	real v = collision_velocity * TICKS_PER_SECOND, s;
+	/* (this engine's collision speed is the touching tick's - one tick of
+	gravity past the spec's "last tick before the touch": measured, the
+	trace's last downward speed 8.85 against 8.99 here; INFERRED offset) */
+	real v = collision_velocity * TICKS_PER_SECOND - SR_FALL_GRAVITY_TICK, s;
 	long tick = (long)game_time_get(), k;
 
 	if (!h3_spec_rules() || h3_spec_multiplayer() || unit->unit.player_index == NONE || !(f = sr_falling_block()))
@@ -690,11 +705,18 @@ void h3_spec_player_fall_in_air(long biped_index)
 	{
 		return;
 	}
+	/* (checked before the objects move: a unit at 9.41 that touches down in
+	this tick's move lands - the 11-wu drop -, one still in the air past
+	9.479 dies - the 11.5-wu drop, ~0.4 wu up) */
 	down = -unit->object.translational_velocity.k * TICKS_PER_SECOND;
-	if (down + SR_FALL_GRAVITY_TICK <= SR_FALL_DEADLY)
+	if (down <= SR_FALL_DEADLY)
 		return;
 	damage_data_new(&damage, f->distance_damage.index);
 	object_cause_damage(&damage, biped_index, NONE, NONE, NONE, NULL);
+	/* (the spec's effect: 70 + 170, far past the vitality - this kit's
+	"distance" effect is less: the unit killed outright when it lives) */
+	if (!TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+		unit_kill(biped_index);
 	if (sr_fuse_log > 0)
 		platform_log("h3 spec: player %lx killed in the air at %.3f wu/s down", (unsigned long)biped_index, down);
 }

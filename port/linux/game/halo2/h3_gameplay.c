@@ -587,13 +587,19 @@ void h3_gameplay_test_actions(boolean dequeued, struct player_action *actions)
 		actions[DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index)].primary_trigger = 1.0f;
 	if (TEST_FLAG(gp_act.flags, _unit_control_swap_weapons_bit) && gp_act.first_tick == NONE)
 	{
-		/* (the swap is asked through the action's desired weapon, as the pad
-		asks it: the other of the first two weapons, on the press's tick) */
+		/* (the swap asked as the pad's rotate asks it: the local player's
+		control state's desired weapon - the other of the first two -, which
+		the next actions carry) */
 		struct player_datum *player = player_get(player_index);
 		struct unit_datum *u = player->unit_index != NONE ? (struct unit_datum *)object_try_and_get(player->unit_index) : NULL;
 
 		if (u && u->unit.weapon_object_indices[1] != NONE)
-			actions[DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index)].desired_weapon_index = (short)(u->unit.current_weapon_index == 0 ? 1 : 0);
+		{
+			struct player_control *player_control_get(short local_player_index);
+			short other = (short)(u->unit.current_weapon_index == 0 ? 1 : 0);
+
+			player_control_get(0)->desired_weapon_index = other;
+		}
 	}
 	if (gp_act.first_tick == NONE)
 	{

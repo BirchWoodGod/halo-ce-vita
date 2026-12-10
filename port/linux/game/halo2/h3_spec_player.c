@@ -48,6 +48,8 @@ static struct
 	long throw_tick[SP_MAXIMUM_UNITS];      /* the first tick of its last throw */
 	char throw_state[SP_MAXIMUM_UNITS];
 	long switch_tick[SP_MAXIMUM_UNITS];     /* the tick its weapon in hand changed */
+	long request_tick[SP_MAXIMUM_UNITS];    /* the tick the unit was first asked for another weapon (the press's action) */
+	short desired[SP_MAXIMUM_UNITS];
 	short slot[SP_MAXIMUM_UNITS];
 	long next;
 	short log;                              /* -1 not asked */
@@ -73,6 +75,8 @@ static long sp_find(long unit_index, boolean create)
 	sp.throw_tick[i] = NONE;
 	sp.throw_state[i] = 0;
 	sp.switch_tick[i] = NONE;
+	sp.request_tick[i] = NONE;
+	sp.desired[i] = -2;
 	sp.slot[i] = NONE;
 	return i;
 }
@@ -166,6 +170,33 @@ void h3_spec_player_update(void)
 				platform_log("h3 spec: unit %lx throw starts %ld", (unsigned long)player->unit_index, tick);
 		}
 		sp.throw_state[i] = unit->unit.grenade_throw_state;
+		/* the switch asked (W-13): the local player's control state's desired
+		weapon changed - the press's own tick (the unit follows 1-9 ticks
+		later); a remote player's: his unit's */
+		{
+			short desired = unit->unit.desired_weapon_index, local;
+
+			for (local = 0; local < 4; local++)
+			{
+				struct player_control *control = player_control_get(local);
+
+				if (control && control->unit_index == player->unit_index)
+				{
+					desired = control->desired_weapon_index;
+					break;
+				}
+			}
+			if (desired != sp.desired[i])
+			{
+				if (sp.desired[i] != -2)
+				{
+					sp.request_tick[i] = tick;
+					if (sp.log)
+						platform_log("h3 spec: unit %lx switch asked %ld", (unsigned long)player->unit_index, tick);
+				}
+				sp.desired[i] = desired;
+			}
+		}
 		/* the weapon in hand changed (W-13) */
 		if (weapon_index != sp.weapon[i])
 		{
@@ -215,11 +246,13 @@ held weapon's first round in update 37 (the throw state's first tick is
 update 1: 36 after it). spec h3/weapons.md W-13 (round 1's count, from the
 tick before update 0): the new weapon's first round 28 after the Y press
 (update 27), the sniper 29, the shotgun 31, the rocket launcher 34. This
-engine puts the new weapon in hand in update 1 (Halo 3: 10-11 after the
-press - the put-away not waited for, measured c3-switch), so the gate counts
-from the change's tick: first round at change - 2 + ready = update ready - 1 */
+engine puts the new weapon in hand 1-9 ticks after the press (Halo 3: 10-11
+- measured d1 runs: it waits on the old weapon's state, not on a put-away),
+so the gate counts from the switch's request - the tick the local player's
+desired weapon changed, the press's (update 0; logged "switch asked") -:
+first round at request + ready - 1 = update ready - 1 */
 #define SP_THROW_BUSY 36
-#define SP_SWITCH_PUT_AWAY 2
+#define SP_SWITCH_PUT_AWAY 1
 
 static short sp_switch_ready(long weapon_index)
 {
@@ -245,7 +278,8 @@ boolean h3_spec_player_may_fire(long weapon_index)
 	if (sp.throw_tick[i] != NONE && tick >= sp.throw_tick[i] && tick < sp.throw_tick[i] + SP_THROW_BUSY)
 		return FALSE;
 	if (sp.switch_tick[i] != NONE && sp.weapon[i] == weapon_index && tick >= sp.switch_tick[i] &&
-		tick < sp.switch_tick[i] + sp_switch_ready(weapon_index) - SP_SWITCH_PUT_AWAY)
+		tick < (sp.request_tick[i] != NONE && sp.request_tick[i] <= sp.switch_tick[i] ? sp.request_tick[i] : sp.switch_tick[i]) +
+			sp_switch_ready(weapon_index) - SP_SWITCH_PUT_AWAY)
 	{
 		return FALSE;
 	}

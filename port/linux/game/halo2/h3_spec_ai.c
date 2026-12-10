@@ -537,6 +537,12 @@ static void sa_bursts(long absolute, long actor_index, struct actor_datum *actor
 			actor->control.fire_state_timer = 0;
 		else if (state == _actor_fire_state_pausing && actor->control.fire_state_timer < 2)
 			actor->control.fire_state_timer = 2;
+		/* (and no pull meanwhile) */
+		if (actor->control.trigger_delay_timer < 2)
+			actor->control.trigger_delay_timer = 2;
+		sa_actors[absolute].previous_fire_state = actor->control.fire_state;
+		sa_actors[absolute].previous_trigger_delay = actor->control.trigger_delay_timer;
+		return;
 	}
 	/* (the engine pulls when its delay ran out, and sets it again: it rose) */
 	pulled = state == _actor_fire_state_bursting && timer > MAX(sa_actors[absolute].previous_trigger_delay - 1, 0);
