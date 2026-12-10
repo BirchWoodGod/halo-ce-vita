@@ -265,6 +265,15 @@ static short sp_switch_ready(long weapon_index)
 	return 28;
 }
 
+/* (h3_spec_rules.c, review B3: a BR burst ends when a switch was asked -
+the press - since its last round) */
+boolean h3_spec_player_switch_asked_since(long unit_index, long tick)
+{
+	long i = sp_find(unit_index, FALSE);
+
+	return i != NONE && sp.request_tick[i] != NONE && sp.request_tick[i] >= tick;
+}
+
 boolean h3_spec_player_may_fire(long weapon_index)
 {
 	struct object_datum *weapon = object_try_and_get(weapon_index);

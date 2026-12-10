@@ -454,11 +454,14 @@ static void sr_burst_check(long i, long weapon_index)
 		return;
 	}
 	{
-		/* (a switch asked: the holder wants another weapon, or holds another) */
+		/* (a switch asked - the press, or the unit's desired weapon -, or the
+		holder holds another) */
+		boolean h3_spec_player_switch_asked_since(long unit_index, long tick);
 		struct unit_datum *unit = (struct unit_datum *)object_get(sr_weapons.holder[i]);
 		short slot = unit->unit.current_weapon_index;
 
-		if (unit->unit.desired_weapon_index != slot || slot < 0 || slot >= MAXIMUM_WEAPONS_PER_UNIT ||
+		if (h3_spec_player_switch_asked_since(sr_weapons.holder[i], sr_weapons.pending_tick[i]) ||
+			unit->unit.desired_weapon_index != slot || slot < 0 || slot >= MAXIMUM_WEAPONS_PER_UNIT ||
 			unit->unit.weapon_object_indices[slot] != weapon_index)
 		{
 			sr_weapons.pending[i] = 0;
