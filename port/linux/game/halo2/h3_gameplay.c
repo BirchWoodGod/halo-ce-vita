@@ -585,6 +585,16 @@ void h3_gameplay_test_actions(boolean dequeued, struct player_action *actions)
 	actions[DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index)].control_flags |= gp_act.flags;
 	if (TEST_FLAG(gp_act.flags, _unit_control_weapon_primary_trigger_bit))
 		actions[DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index)].primary_trigger = 1.0f;
+	if (TEST_FLAG(gp_act.flags, _unit_control_swap_weapons_bit) && gp_act.first_tick == NONE)
+	{
+		/* (the swap is asked through the action's desired weapon, as the pad
+		asks it: the other of the first two weapons, on the press's tick) */
+		struct player_datum *player = player_get(player_index);
+		struct unit_datum *u = player->unit_index != NONE ? (struct unit_datum *)object_try_and_get(player->unit_index) : NULL;
+
+		if (u && u->unit.weapon_object_indices[1] != NONE)
+			actions[DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index)].desired_weapon_index = (short)(u->unit.current_weapon_index == 0 ? 1 : 0);
+	}
 	if (gp_act.first_tick == NONE)
 	{
 		struct player_datum *player = player_get(player_index);
@@ -1386,7 +1396,20 @@ static boolean gp_test_command(char const *command)
 			data.forward.j = unit->unit.aiming_vector.j;
 			data.forward.k = 0.0f;
 			vehicle_index = object_new(&data);
-			if (vehicle_index != NONE && unit_find_nearby_seat(unit_index, vehicle_index, &seat) != NONE && seat != NONE)
+			if (vehicle_index != NONE && (unit_find_nearby_seat(unit_index, vehicle_index, &seat) == NONE || seat == NONE))
+			{
+				/* (out of the seats' entry radius: the driver's seat taken directly) */
+				struct unit_definition *vd = unit_definition_get(found);
+				short k;
+
+				seat = NONE;
+				for (k = 0; k < vd->unit.seats.count && seat == NONE; k++)
+				{
+					if (TEST_FLAG(TAG_BLOCK_GET_ELEMENT(&vd->unit.seats, k, struct unit_seat)->flags, _unit_seat_driver_bit))
+						seat = k;
+				}
+			}
+			if (vehicle_index != NONE && seat != NONE)
 				platform_log("gp: vehicle %s: seat %d: %s", tag_get_name(found), (int)seat,
 					unit_enter_seat(unit_index, vehicle_index, seat) ? "in" : "not in");
 			else
@@ -1695,6 +1718,19 @@ static boolean gp_test_command(char const *command)
 		data.position.x += fi * d;
 		data.position.y += fj * d;
 		data.position.z += 0.05f;
+		{
+			/* (build round 2: put on the ground there, not at the player's height) */
+			real_point3d top = data.position;
+			real_vector3d down = { 0.0f, 0.0f, -300.0f };
+			struct collision_result collision;
+
+			top.z = 150.0f;
+			if (collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit), &top, &down,
+				NONE, &collision))
+			{
+				data.position.z = collision.point.z + 0.05f;
+			}
+		}
 		{
 			real c = cosf(yaw / 57.29578f), sn = sinf(yaw / 57.29578f);
 

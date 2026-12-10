@@ -825,6 +825,7 @@ static void biped_falling_damage(
 	/* port: MCC clients predict only the effect received from the host. */
 	if (!(cheat.jetpack || mcc_script_effect_enabled(MCC_EFFECT_JETPACK)) || biped->unit.player_index == NONE)
 	{
+		HALO2({ boolean h3_spec_player_fall(long, real, boolean); /* port: spec h3/damage.md D-17 (a player's landing, Halo 3 campaign) */ if (h3_spec_player_fall(biped_index, collision_velocity, immune)) return; })
 		if (collision_velocity > falling_damage->runtime_minimum_damage_velocity)
 		{
 #ifdef HALO_GAME_BROWSER

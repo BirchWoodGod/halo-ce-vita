@@ -490,6 +490,17 @@ static void sa_bursts(long absolute, long actor_index, struct actor_datum *actor
 	if (sa_actors[absolute].rule == NONE)
 		return;
 	rule = &sa_rules[sa_actors[absolute].rule];
+	/* spec h3/ai-brute.md B-5: a Brute with its target in reach never went
+	back to shooting: no burst while in the charge range (the engine's charge
+	check waits for the trigger to be off), the pause held there */
+	if (rule->character[0] == 'b' && actor->state.action != _actor_action_charge && actor->target.target_prop_index != NONE &&
+		prop_get(actor->target.target_prop_index)->distance <= SA_BRUTE_CHARGE_RANGE)
+	{
+		if (state == _actor_fire_state_bursting)
+			actor->control.fire_state_timer = 0;
+		else if (state == _actor_fire_state_pausing && actor->control.fire_state_timer < 2)
+			actor->control.fire_state_timer = 2;
+	}
 	/* (the engine pulls when its delay ran out, and sets it again: it rose) */
 	pulled = state == _actor_fire_state_bursting && timer > MAX(sa_actors[absolute].previous_trigger_delay - 1, 0);
 	if (state == _actor_fire_state_bursting && previous != _actor_fire_state_bursting)
@@ -601,7 +612,8 @@ static void sa_status(long absolute, long actor_index, struct actor_datum *actor
 		sa_actors[absolute].h3_status_tick = tick;
 	}
 	/* (the melees, for the B-5 cadence) */
-	if (actor->emotions.last_melee_attack_time != sa_actors[absolute].last_melee_time)
+	if (actor->emotions.last_melee_attack_time != sa_actors[absolute].last_melee_time &&
+		actor->emotions.last_melee_attack_time != sa_actors[absolute].last_melee_time + 1)
 	{
 		if (sa.log)
 			platform_log("h3 spec ai: melee %ld actor %lx (%ld after the last)", tick, (unsigned long)actor_index,

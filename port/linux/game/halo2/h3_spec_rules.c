@@ -464,8 +464,28 @@ boolean h3_spec_weapon_may_fire(long weapon_index)
 	/* (build round 2, h3_spec_player.c: after a throw or a switch) */
 	if (h3_spec_rules() && !h3_spec_player_may_fire(weapon_index))
 		return FALSE;
-	if (!h3_spec_rules() || sr_player_holder(weapon_index) == NONE || (interval = sr_weapon_interval(weapon_index)) <= 0)
+	if (!h3_spec_rules() || (interval = sr_weapon_interval(weapon_index)) <= 0)
 		return TRUE;
+	if (sr_player_holder(weapon_index) == NONE)
+	{
+		/* (review B4: an AI's weapon keeps the AI's rules, h3_spec_ai.c) */
+		static long logged[8];
+		struct object_datum *w = object_try_and_get(weapon_index);
+		long k;
+
+		if (sr_fuse_log > 0 && w && w->object.parent_object_index != NONE)
+		{
+			for (k = 0; k < 8 && logged[k] && logged[k] != w->definition_index + 1; k++)
+				;
+			if (k < 8 && !logged[k])
+			{
+				logged[k] = w->definition_index + 1;
+				platform_log("h3 spec: %s held by a non-player unit fires: the player's interval/burst rules not applied",
+					tag_get_name(w->definition_index));
+			}
+		}
+		return TRUE;
+	}
 	sr_weapons_validate();
 	now = (long)game_time_get();
 	for (i = 0; i < SR_MAXIMUM_WEAPONS; i++)
@@ -532,18 +552,17 @@ void h3_spec_weapon_fired(long weapon_index)
 up to 8.03 wu/s, 18.4 points (shield) at 9.00, a kill by 9.45 - the 13-wu
 drop).
 
-Review B8 (build round 2): the disc's own falling block is kept; what the
-port mapped wrongly is which of its speeds bound the damage. The disc's
-block gives three distances (harmful 6..10, deadly 14 on Halo 3's maps),
-whose speeds under Halo 3's gravity are 6.21 / 8.01 / 9.48 wu/s; the port
-put the damage between the first two (Halo CE's meaning: 7.53 wu/s took
-100.8), while the spec's measurement puts no damage to 8.03 and the kill by
-9.45: Halo 3's damage runs from its second speed to its third. So the
-damage velocities here are the disc's upper and deadly distances' speeds
-(the speeds the level's loader made from them), and the
-disc's falling damage effect as it is (its 26.9 points scaled 0.67 at 9.00
-= 18.1). The same block is every biped's (the AI's falls too, as the
-disc's block is). */
+Review B8 (build round 2): the disc's falling block stays as the level's
+loader wrote it (harmful 6..10, deadly 14: speeds 6.21 / 8.01 / 9.48 wu/s)
+and every other biped (the AI) lands under it as before - kept out of this
+rule. What the port got wrong is which of those speeds bound a player's
+damage: Halo CE's meaning (damage from the first to the second) gave 7.53
+wu/s 100.8 points. For a player on a campaign level the damage here runs
+from the disc's second speed (8.01: none at 8.03 is then the spec's) to its
+third (9.48: the deadly fall, the "distance" effect, a kill), linear between,
+with the fall's effect made linear from 0 for that one hit (and put back):
+18.4 points at 9.00 is scale 0.673 of 27.3 (INFERRED: one sample) */
+#define SR_FALL_POINTS 27.3f
 
 struct sr_falling_damage
 {
@@ -552,7 +571,8 @@ struct sr_falling_damage
 	struct tag_reference falling_damage;
 	long unused1[2];
 	real maximum_distance;
-	struct tag_reference references[5];
+	struct tag_reference distance_damage;
+	struct tag_reference references[4];
 	long unused7c[4];
 	real runtime_maximum_falling_velocity;
 	real runtime_minimum_damage_velocity;
@@ -570,16 +590,59 @@ static void sr_falls(void)
 		return;
 	done = halo_map_generation;
 	f = TAG_BLOCK_GET_ELEMENT(&globals->falling_damage, 0, struct sr_falling_damage);
-	/* (the loader's speeds from the disc's three distances: minimum damage =
-	the harmful lower, maximum damage = the harmful upper, the falling
-	maximum = the deadly; Halo 3's damage runs from the upper to the deadly) */
-	if (f->runtime_maximum_damage_velocity <= 0.0f || f->runtime_maximum_falling_velocity <= f->runtime_maximum_damage_velocity)
-		return;
-	f->runtime_minimum_damage_velocity = f->runtime_maximum_damage_velocity;
-	f->runtime_maximum_damage_velocity = f->runtime_maximum_falling_velocity;
 	if (sr_fuse_log)
-		platform_log("h3 spec: campaign falls: the disc's distances %.2f / %.2f: damage from %.2f wu/s, a kill at %.2f", f->distance_upper,
-			f->maximum_distance, f->runtime_minimum_damage_velocity * TICKS_PER_SECOND, f->runtime_maximum_damage_velocity * TICKS_PER_SECOND);
+		platform_log("h3 spec: campaign falls: the disc's distances %.2f / %.2f: a player's damage from %.2f wu/s, a kill at %.2f",
+			f->distance_upper, f->maximum_distance, f->runtime_maximum_damage_velocity * TICKS_PER_SECOND,
+			f->runtime_maximum_falling_velocity * TICKS_PER_SECOND);
+}
+
+/* (bipeds.c biped_falling_damage: TRUE when the landing was handled here) */
+boolean h3_spec_player_fall(long biped_index, real collision_velocity, boolean immune)
+{
+	struct game_globals *globals = global_game_globals;
+	struct unit_datum *unit = (struct unit_datum *)object_get(biped_index);
+	struct sr_falling_damage *f;
+	struct damage_data damage;
+	real lower, upper;
+
+	if (!h3_spec_rules() || h3_spec_multiplayer() || unit->unit.player_index == NONE || !globals || globals->falling_damage.count < 1)
+		return FALSE;
+	f = TAG_BLOCK_GET_ELEMENT(&globals->falling_damage, 0, struct sr_falling_damage);
+	lower = f->runtime_maximum_damage_velocity;
+	upper = f->runtime_maximum_falling_velocity;
+	if (lower <= 0.0f || upper <= lower)
+		return FALSE;
+	if (immune || collision_velocity <= lower)
+		return TRUE;
+	if (collision_velocity >= upper)
+	{
+		if (f->distance_damage.index == NONE)
+			return FALSE;
+		damage_data_new(&damage, f->distance_damage.index);
+		object_cause_damage(&damage, biped_index, NONE, NONE, NONE, NULL);
+	}
+	else
+	{
+		struct damage_effect_definition *d;
+		struct damage_definition saved;
+
+		if (f->falling_damage.index == NONE)
+			return FALSE;
+		d = damage_effect_definition_get(f->falling_damage.index);
+		saved = d->damage;
+		d->damage.damage_minimum = 0.0f;
+		d->damage.damage_lower_bound = d->damage.damage_upper_bound = SR_FALL_POINTS;
+		d->damage.material_modifiers[_material_cyborg_energy_shield] = 1.0f;
+		d->damage.material_modifiers[_material_cyborg] = 1.0f;
+		damage_data_new(&damage, f->falling_damage.index);
+		damage.scale = (collision_velocity - lower) / (upper - lower);
+		object_cause_damage(&damage, biped_index, NONE, NONE, NONE, NULL);
+		d->damage = saved;
+	}
+	if (sr_fuse_log)
+		platform_log("h3 spec: player fall %lx at %.2f wu/s: %s", (unsigned long)biped_index, collision_velocity * TICKS_PER_SECOND,
+			collision_velocity >= upper ? "deadly" : "scaled");
+	return TRUE;
 }
 
 void h3_spec_level_update(void)
