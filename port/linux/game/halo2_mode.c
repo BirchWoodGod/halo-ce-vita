@@ -50,6 +50,21 @@ void platform_log(char const *format, ...);
 void platform_show_message(char const *title, char const *text);
 
 int halo3_files_folder(char *path, unsigned long size);
+void controller_layout_set_game(int game);
+void controller_layout_set_game_preset(int game, int preset);
+int controller_layout_game_preset_named(int game, const char *name);
+const char *controller_layout_game_preset_title(int game, int preset);
+extern void (*controller_layout_game_preset_changed)(int game, int preset);
+int config_write(char const *name, char const *value);
+
+/* Halo 2's layout chosen (its menu's BUTTONS or the Controls screen): kept in
+controls_halo2.button_layout, by name, apart from Halo's profile */
+static void halo2_button_layout_changed(int game, int preset)
+{
+	if (game == 2)
+		platform_log("halo2: Halo 2's button layout %s (%s)", controller_layout_game_preset_title(2, preset),
+			config_write("controls_halo2.button_layout", controller_layout_game_preset_title(2, preset)) ? "saved" : "not saved");
+}
 
 int halo2_mode_game(
 	void)
@@ -88,6 +103,13 @@ int halo2_mode_game(
 			}
 			else
 				platform_log("halo3: Halo 3 mode is on (an early look: offline)");
+		}
+		/* (each game's own controls: port/linux/src/controller_layout.c) */
+		controller_layout_set_game(game);
+		if (game == 2)
+		{
+			controller_layout_set_game_preset(2, controller_layout_game_preset_named(2, config_string("controls_halo2.button_layout")));
+			controller_layout_game_preset_changed = halo2_button_layout_changed;
 		}
 	}
 	return game;

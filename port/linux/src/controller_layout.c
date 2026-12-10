@@ -163,11 +163,14 @@ static int button_named(const char *text, size_t length)
 	return -1;
 }
 
-int controller_layout_parse(const char *text, unsigned char layout[CONTROLLER_ACTION_COUNT])
+/* custom_text read onto a default (controller_layout_parse's, for Halo's or
+Halo 3's) */
+static int parse_onto(const unsigned char base[CONTROLLER_ACTION_COUNT], const char *text,
+	unsigned char layout[CONTROLLER_ACTION_COUNT])
 {
 	int taken = 0;
 
-	memcpy(layout, preset_layouts[CONTROLLER_PRESET_DEFAULT], CONTROLLER_ACTION_COUNT);
+	memcpy(layout, base, CONTROLLER_ACTION_COUNT);
 	while (text && *text)
 	{
 		size_t length = strcspn(text, ",;");
@@ -194,6 +197,11 @@ int controller_layout_parse(const char *text, unsigned char layout[CONTROLLER_AC
 			text++;
 	}
 	return taken;
+}
+
+int controller_layout_parse(const char *text, unsigned char layout[CONTROLLER_ACTION_COUNT])
+{
+	return parse_onto(preset_layouts[CONTROLLER_PRESET_DEFAULT], text, layout);
 }
 
 void controller_layout_format(const unsigned char layout[CONTROLLER_ACTION_COUNT], char *text, size_t size)
@@ -336,4 +344,215 @@ int controller_layout_kind(int sdl_type, const char *name)
 	case 6: return CONTROLLER_KIND_SWITCH_PRO;
 	default: return CONTROLLER_KIND_GENERIC;
 	}
+}
+
+/* ---------- each game's own controls (controller_layout.h) */
+
+/* Halo 2's (its disc's five, by the names its BUTTON LAYOUT gives them, the
+same five as Halo's; and Bumper Jumper as Halo's) and Halo 3's (its disc's
+six, in its BUTTON LAYOUT's order). Halo 3: RB is "Action/Reload Right
+Weapon", X "Use Equipment" (this engine's flashlight control, which Halo 3
+mode's equipment reads: h3_equipment.c), LB "Reload/Swap Left Weapon" (the
+grenades swapped: no dual wielding in this engine). work/h3-controls/notes.md
+gives each layout's source; INFERRED there marks a button the disc's
+description does not name */
+#define HALO3_PRESET_COUNT 6
+
+static const unsigned char halo3_layouts[HALO3_PRESET_COUNT][CONTROLLER_ACTION_COUNT] =
+{
+	/* jump, switch grenade, action, switch weapon, melee, flashlight (equipment), grenade, fire, start, back, crouch, zoom */
+	/* Default */
+	{ A, WHITE, BLACK, Y, B, X, LT, RT, START, BACK, LS, RS },
+	/* Southpaw: "the left and right controls are flipped" - the disc's picture of it flips the
+	triggers alone (LT "Use Right Weapon", RT "Use Left Weapon"; the bumpers as Default's) */
+	{ A, WHITE, BLACK, Y, B, X, RT, LT, START, BACK, LS, RS },
+	/* Boxer: the left trigger melees, B throws a grenade */
+	{ A, WHITE, BLACK, Y, LT, X, B, RT, START, BACK, LS, RS },
+	/* Green Thumb: the right stick melees, B zooms */
+	{ A, WHITE, BLACK, Y, RS, X, LT, RT, START, BACK, LS, B },
+	/* Bumper Jumper: LB jumps, RB melees (the disc's picture); A swaps grenades, B is action/reload
+	(INFERRED: the picture's face-button labels are not drawn by this port's menu) */
+	{ WHITE, A, B, Y, BLACK, X, LT, RT, START, BACK, LS, RS },
+	/* Walkie Talkie: team broadcast on LB; the disc's picture is Default's, and this
+	engine's controller has no broadcast control, so the buttons are Default's */
+	{ A, WHITE, BLACK, Y, B, X, LT, RT, START, BACK, LS, RS },
+};
+
+static const char *const halo3_preset_titles[HALO3_PRESET_COUNT + 1] =
+{
+	"DEFAULT", "SOUTHPAW", "BOXER", "GREEN THUMB", "BUMPER JUMPER", "WALKIE TALKIE", "CUSTOM",
+};
+
+static const char *const halo2_preset_titles[CONTROLLER_PRESET_COUNT] =
+{
+	"DEFAULT", "SOUTHPAW", "JUMPY", "BOXER", "GREEN THUMB", "BUMPER JUMPER", "CUSTOM",
+};
+
+static const char *const halo2_action_titles[CONTROLLER_ACTION_COUNT] =
+{
+	"JUMP", "SWAP GRENADES", "RELOAD / ACTION", "SWITCH WEAPONS", "MELEE", "FLASHLIGHT", "GRENADE", "FIRE", "PAUSE",
+	"SCOREBOARD", "CROUCH", "ZOOM",
+};
+
+static const char *const halo3_action_titles[CONTROLLER_ACTION_COUNT] =
+{
+	"JUMP", "SWAP GRENADES", "ACTION / RELOAD", "SWAP WEAPONS", "MELEE", "USE EQUIPMENT", "GRENADE", "FIRE", "PAUSE",
+	"SCOREBOARD", "CROUCH", "ZOOM",
+};
+
+static int layout_game = CONTROLLER_GAME_HALO;
+static int game_presets_chosen[2];
+
+void (*controller_layout_game_preset_changed)(int game, int preset);
+
+static int known_game(int game)
+{
+	return game == CONTROLLER_GAME_HALO2 || game == CONTROLLER_GAME_HALO3 ? game : CONTROLLER_GAME_HALO;
+}
+
+void controller_layout_set_game(int game)
+{
+	layout_game = known_game(game);
+}
+
+int controller_layout_game(void)
+{
+	return layout_game;
+}
+
+int controller_layout_game_preset_count(int game)
+{
+	return known_game(game) == CONTROLLER_GAME_HALO3 ? HALO3_PRESET_COUNT + 1 : CONTROLLER_PRESET_COUNT;
+}
+
+int controller_layout_game_custom_preset(int game)
+{
+	return controller_layout_game_preset_count(game) - 1;
+}
+
+const char *controller_layout_game_preset_title(int game, int preset)
+{
+	switch (known_game(game))
+	{
+	case CONTROLLER_GAME_HALO3:
+		return halo3_preset_titles[preset >= 0 && preset <= HALO3_PRESET_COUNT ? preset : 0];
+	case CONTROLLER_GAME_HALO2:
+		return halo2_preset_titles[preset >= 0 && preset < CONTROLLER_PRESET_COUNT ? preset : 0];
+	default:
+		return controller_layout_preset_title(preset);
+	}
+}
+
+int controller_layout_game_preset_named(int game, const char *name)
+{
+	int preset;
+
+	for (preset = 0; name && preset < controller_layout_game_preset_count(game); preset++)
+	{
+		const char *title = controller_layout_game_preset_title(game, preset);
+
+		if (same_name(name, strlen(name), title))
+			return preset;
+		/* ("Walkie-Talkie") */
+		if (strchr(name, '-'))
+		{
+			char spaced[48];
+			size_t index;
+
+			snprintf(spaced, sizeof(spaced), "%s", name);
+			for (index = 0; spaced[index]; index++)
+			{
+				if (spaced[index] == '-')
+					spaced[index] = ' ';
+			}
+			if (same_name(spaced, strlen(spaced), title))
+				return preset;
+		}
+	}
+	return -1;
+}
+
+int controller_layout_game_parse(int game, const char *text, unsigned char layout[CONTROLLER_ACTION_COUNT])
+{
+	if (known_game(game) != CONTROLLER_GAME_HALO3)
+		return controller_layout_parse(text, layout);
+	return parse_onto(halo3_layouts[0], text, layout);
+}
+
+void controller_layout_game_preset(int game, int preset, const char *custom_text,
+	unsigned char layout[CONTROLLER_ACTION_COUNT])
+{
+	if (known_game(game) != CONTROLLER_GAME_HALO3)
+	{
+		controller_layout_preset(preset, custom_text, layout);
+		return;
+	}
+	if (preset == HALO3_PRESET_COUNT)
+	{
+		controller_layout_game_parse(game, custom_text ? custom_text : "", layout);
+		return;
+	}
+	if (preset < 0 || preset > HALO3_PRESET_COUNT)
+		preset = 0;
+	memcpy(layout, halo3_layouts[preset], CONTROLLER_ACTION_COUNT);
+}
+
+const char *controller_layout_game_action_title(int game, int action)
+{
+	if (action < 0 || action >= CONTROLLER_ACTION_COUNT)
+		return "";
+	switch (known_game(game))
+	{
+	case CONTROLLER_GAME_HALO3: return halo3_action_titles[action];
+	case CONTROLLER_GAME_HALO2: return halo2_action_titles[action];
+	default: return action_titles[action];
+	}
+}
+
+const char *controller_layout_game_setting(int game, const char *setting)
+{
+	/* (every one of controls_halo2's and controls_halo3's, port_config.c) */
+	static char names[2][48][48];
+	static int used[2];
+	int slot, index;
+	const char *section;
+
+	game = known_game(game);
+	if (game == CONTROLLER_GAME_HALO || !setting || strncmp(setting, "controls.", 9))
+		return setting;
+	slot = game == CONTROLLER_GAME_HALO3;
+	section = slot ? "controls_halo3." : "controls_halo2.";
+	for (index = 0; index < used[slot]; index++)
+	{
+		if (!strcmp(names[slot][index] + strlen(section), setting + 9))
+			return names[slot][index];
+	}
+	if (used[slot] >= 48 || strlen(section) + strlen(setting + 9) >= sizeof(names[0][0]))
+		return setting;
+	snprintf(names[slot][used[slot]], sizeof(names[0][0]), "%s%s", section, setting + 9);
+	return names[slot][used[slot]++];
+}
+
+void controller_layout_set_game_preset(int game, int preset)
+{
+	game = known_game(game);
+	if (game == CONTROLLER_GAME_HALO)
+		return;
+	if (preset < 0 || preset >= controller_layout_game_preset_count(game))
+		preset = 0;
+	game_presets_chosen[game == CONTROLLER_GAME_HALO3] = preset;
+}
+
+int controller_layout_game_preset_chosen(int game)
+{
+	game = known_game(game);
+	return game == CONTROLLER_GAME_HALO ? 0 : game_presets_chosen[game == CONTROLLER_GAME_HALO3];
+}
+
+int controller_layout_game_buttons(const char *custom_text, unsigned char layout[CONTROLLER_ACTION_COUNT])
+{
+	if (layout_game == CONTROLLER_GAME_HALO)
+		return 0;
+	controller_layout_game_preset(layout_game, controller_layout_game_preset_chosen(layout_game), custom_text, layout);
+	return 1;
 }
