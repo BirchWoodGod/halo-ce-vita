@@ -1164,8 +1164,24 @@ wchar_t const *h2_vehicle_seat_prompt(long vehicle_index, short seat_index, bool
 	name = tag_get_name(vehicle->definition_index);
 	for (i = 0; i < h2vd_seat_prompt_count; i++)
 	{
-		if (!strcmp(h2vd_seat_prompts[i].vehicle, name))
-			return h2vd_seat_prompts[i].text[role][0] ? h2vd_seat_prompts[i].text[role] : NULL;
+		if (strcmp(h2vd_seat_prompts[i].vehicle, name))
+			continue;
+		/* (a turret's one seat: Halo 2 labels it the driver's - h_turret_mp_d,
+		c_turret_mp_d, its prompt "turret_enter", "pcannon_enter" - where this
+		engine's seat is the gunner's (its stand-in's flags); without the
+		driver's words here the HUD fell back to the stand-in's, "enter
+		gunner seat of Warthog" at 01b's hangar turret. A role with no words
+		of its own takes the other of driver and gunner's.
+		HALO_H2_SEAT_PROMPT_OLD=1: as before) */
+		if (!h2vd_seat_prompts[i].text[role][0] && (role == H2_SEAT_PROMPT_DRIVER || role == H2_SEAT_PROMPT_GUNNER) &&
+			!getenv("HALO_H2_SEAT_PROMPT_OLD"))
+		{
+			long other = role == H2_SEAT_PROMPT_DRIVER ? H2_SEAT_PROMPT_GUNNER : H2_SEAT_PROMPT_DRIVER;
+
+			if (h2vd_seat_prompts[i].text[other][0])
+				return h2vd_seat_prompts[i].text[other];
+		}
+		return h2vd_seat_prompts[i].text[role][0] ? h2vd_seat_prompts[i].text[role] : NULL;
 	}
 	return NULL;
 }

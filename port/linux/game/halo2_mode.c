@@ -1017,6 +1017,25 @@ int halo2_mode_rules_vehicle_placement(void const *placement, int *allowed)
 #endif
 }
 
+/* (game_engine.c game_engine_remap_vehicle) whether a Halo 2 level's
+vehicles are the ones its placements make (1), as Halo 2's "map default"
+vehicle set has them: Coagulation's Warthogs, Ghosts and Banshees. This
+engine's remap kept only the globals' three multiplayer vehicles (Halo
+CE's stand-ins) and, under the stock variants' Warthog set, the stand-in
+Warthog alone, so no Halo 2 vehicle was ever made in a multiplayer game.
+Which placements a game type gets is h2_rules_vehicle_placement_allowed's;
+a variant with no vehicles still has none */
+int halo2_mode_rules_vehicles_by_placement(void)
+{
+#ifdef HALO_HALO2
+	boolean h2_rules_level(void);
+
+	return halo2_mode_game() == 2 && h2_rules_level() && !getenv("HALO_H2_VEHICLE_REMAP_OLD");
+#else
+	return 0;
+#endif
+}
+
 int halo2_mode_rules_update_items(void)
 {
 #ifdef HALO_HALO2
