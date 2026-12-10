@@ -39,7 +39,7 @@ void halo_custom_edition_memory_free(void *address);
 /* (the fixed tag cache's; a large one, physical_memory_map.h, brings its
 own relocation bits) */
 #define XBOX_TAG_CACHE_SIZE ((unsigned long)TAG_CACHE_SIZE)
-#define WINDOW_WORDS (TAG_CACHE_MAXIMUM_SIZE / 4)
+#define WINDOW_WORDS (TAG_CACHE_LARGEST_SIZE / 4)
 
 enum
 {

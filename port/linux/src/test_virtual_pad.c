@@ -14,6 +14,10 @@ all get it the way they get a real pad (its Guide button too):
     hold BUTTON[+BUTTON..] MS    the same (for clarity in a script)
     stick left|right X Y MS      a stick at X Y (-1..1, y up) for MS, then centred
     mark TEXT                    a line in the log (screenshots are timed by it)
+    part                         the start of the next run's lines: the game started
+                                 again (SWITCH GAME, SETUP) plays the script from the
+                                 part after the one this run played
+                                 (HALO_TEST_VIRTUAL_PAD_PART counts, from 1)
 
 BUTTON: a b x y back start guide lb rb ls rs up down left right lt rt.
 Lines starting with # are left out. Every press is logged ("virtual pad:").
@@ -78,7 +82,14 @@ static int SDLCALL virtual_pad_thread(void *data)
 {
 	FILE *file = (FILE *)data;
 	char line[256];
+	const char *part_text = getenv("HALO_TEST_VIRTUAL_PAD_PART");
+	int part = part_text && atoi(part_text) > 0 ? atoi(part_text) : 1, at = 1;
+	char next[16];
 
+	/* (a start of the game from this one - exec - plays the next part) */
+	snprintf(next, sizeof(next), "%d", part + 1);
+	SDL_setenv_unsafe("HALO_TEST_VIRTUAL_PAD_PART", next, 1);
+	platform_log("virtual pad: playing part %d", part);
 	while (fgets(line, sizeof(line), file))
 	{
 		char verb[32] = "", what[160] = "";
@@ -89,6 +100,14 @@ static int SDLCALL virtual_pad_thread(void *data)
 		if (!line[0] || line[0] == '#')
 			continue;
 		if (sscanf(line, "%31s", verb) != 1)
+			continue;
+		if (!strcmp(verb, "part"))
+		{
+			if (++at > part)
+				break;
+			continue;
+		}
+		if (at != part)
 			continue;
 		if (!strcmp(verb, "wait") && sscanf(line, "%*s %ld", &ms) == 1)
 			SDL_Delay((Uint32)ms);

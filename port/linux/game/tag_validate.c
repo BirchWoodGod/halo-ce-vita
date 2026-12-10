@@ -86,14 +86,14 @@ enum
 	/* the claims: a bit for each byte of the largest tag cache a layout
 	has (a Custom Edition map's: cache_files.c's CE_TAG_CACHE_SIZE; on a
 	64-bit desktop, OpenSauce's, 0x02280000: tag_schema_opensauce.c; an
-	Xbox map's is at most physical_memory_map.h's TAG_CACHE_MAXIMUM_SIZE) */
+	Xbox map's is at most physical_memory_map.h's TAG_CACHE_LARGEST_SIZE) */
 	CLAIM_BITS = 32,
 #if defined(HALO_CUSTOM_EDITION) && defined(HALO_64BIT) && !defined(HALO_CONSOLE)
-	CLAIM_CACHE_SIZE = TAG_CACHE_MAXIMUM_SIZE > 0x02280000 ? TAG_CACHE_MAXIMUM_SIZE : 0x02280000,
+	CLAIM_CACHE_SIZE = TAG_CACHE_LARGEST_SIZE > 0x02280000 ? TAG_CACHE_LARGEST_SIZE : 0x02280000,
 #elif defined(HALO_CUSTOM_EDITION)
-	CLAIM_CACHE_SIZE = TAG_CACHE_MAXIMUM_SIZE > 0x01700000 ? TAG_CACHE_MAXIMUM_SIZE : 0x01700000,
+	CLAIM_CACHE_SIZE = TAG_CACHE_LARGEST_SIZE > 0x01700000 ? TAG_CACHE_LARGEST_SIZE : 0x01700000,
 #else
-	CLAIM_CACHE_SIZE = TAG_CACHE_MAXIMUM_SIZE,
+	CLAIM_CACHE_SIZE = TAG_CACHE_LARGEST_SIZE,
 #endif
 	CLAIM_WORDS = CLAIM_CACHE_SIZE / CLAIM_BITS,
 
@@ -291,7 +291,7 @@ static struct
 	/* some of them could not be remembered (overlap_walked): nothing more
 	is copied apart (overlap_copied) */
 	boolean overlaps_unremembered;
-} tag_validate_globals = { NULL, &tag_schema_xbox_layout, TAG_CACHE_MAXIMUM_SIZE };
+} tag_validate_globals = { NULL, &tag_schema_xbox_layout, TAG_CACHE_LARGEST_SIZE };
 
 /* the tags' and the loaded bsp's shared extents (shared_extent_claim): on
 the console made with the claims (claims_ready), where without them nothing
@@ -2171,7 +2171,7 @@ static boolean validate_tags_once(
 	/* (no more than the claims hold) */
 	tag_validate_globals.tag_cache_size = MIN(layout->tag_cache_size, (unsigned long)CLAIM_CACHE_SIZE);
 #ifdef HALO_HALO2
-	/* (the Xbox layout's is the largest a mode has, TAG_CACHE_MAXIMUM_SIZE:
+	/* (the Xbox layout's is the largest a mode has, TAG_CACHE_LARGEST_SIZE:
 	this run's, physical_memory_map.h) */
 	if (layout == &tag_schema_xbox_layout)
 		tag_validate_globals.tag_cache_size = MIN(tag_validate_globals.tag_cache_size, (unsigned long)TAG_CACHE_SIZE);
