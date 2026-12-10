@@ -5114,10 +5114,12 @@ static void h2_menu_update(unsigned long now)
 		boolean controls_screen_active(void);
 		void controls_screen_test_press(short button);
 		static unsigned long next_press;
+		static boolean was_up;
 		short k;
 
 		if (controls_screen_active())
 		{
+			was_up = TRUE;
 			char const *path = getenv("HALO_H2_MENU_PATH");
 			static char const *const names[] = { "cs_up", "cs_down", "cs_left", "cs_right", "cs_a", "cs_b", "cs_x", "cs_y" };
 			static short const buttons[] = { _gamepad_binary_button_dpad_up, _gamepad_binary_button_dpad_down,
@@ -5148,6 +5150,15 @@ static void h2_menu_update(unsigned long now)
 			for (k = 0; k < NUMBER_OF_H2_MENU_INPUTS; k++)
 				h2_menu.held[k] = TRUE;
 			return;
+		}
+		/* (closed: BUTTONS shows the layout it chose) */
+		if (was_up)
+		{
+			long current = h2_menu_current_choice(screen);
+
+			was_up = FALSE;
+			if (screen == H2_MENU_SCREEN_BUTTONS && current < count)
+				*focus = current;
 		}
 		if (screen == H2_MENU_SCREEN_BUTTONS && h2_menu_pressed(_h2_menu_x, now))
 		{
