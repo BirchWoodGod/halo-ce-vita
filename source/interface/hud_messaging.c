@@ -2127,28 +2127,7 @@ void hud_messaging_update(
 									if (element->data <= _icon_accept)
 									{
 										icon_index = preferences.game_control_to_xbox_buttons[
-											button_mappings[element->data - _icon_action]];
-#if defined(HALO_HALO2) && !defined(HALO_CONSOLE_NO_CONTROLS)
-										/* port: Halo 2 and Halo 3 modes name a bumper as their
-										pads do ("Hold RB to pick up"), not by the Duke's black
-										and white buttons' bitmaps (port/linux/src/controller_layout.c);
-										Halo keeps its bitmaps */
-										{
-											int controller_layout_game(void);
-
-											if (controller_layout_game() != 0 &&
-												(icon_index == 4 /* the black button: RB */ ||
-													icon_index == 5 /* the white button: LB */))
-											{
-												render_state_text(
-													&line_bounds,
-													&line_cursor,
-													icon_index == 4 ? L"RB" : L"LB",
-													FALSE);
-												break;
-											}
-										}
-#endif
+											button_mappings[element->data - _icon_action]]; HALO2({ wchar_t const *halo2_button = HALO2_PROMPT_BUTTON_TEXT(icon_index); if (halo2_button) { render_state_text(&line_bounds, &line_cursor, halo2_button, FALSE); break; } })
 									}
 									else
 									{

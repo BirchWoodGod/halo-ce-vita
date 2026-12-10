@@ -996,24 +996,6 @@ void halo_input_shown_name(const char *binding, char *shown, size_t size)
 #endif
 }
 
-/* an action's keys in the game played: Halo 2 and Halo 3 modes' own
-(controls_halo3.jump ...: controller_layout.c) where set, "none" for none,
-else Halo's - Halo's always in Halo */
-static const char *action_binding_text(int action)
-{
-	const char *setting = binding_settings[action];
-	const char *own = controller_layout_game_setting(controller_layout_game(), setting);
-
-	if (own != setting)
-	{
-		const char *text = config_string(own);
-
-		if (text && *text)
-			return !strcmp(text, "none") ? "" : text;
-	}
-	return config_string(setting);
-}
-
 /* the key of an action, as the menus show it (halo_input_shown_name): its
 first binding; 0 for an action with none */
 int halo_keyboard_action_shown(int action, char *shown, unsigned long size)
@@ -1024,7 +1006,7 @@ int halo_keyboard_action_shown(int action, char *shown, unsigned long size)
 
 	if (action < 0 || action >= NUMBER_OF_HALO_KEYBOARD_ACTIONS || !size)
 		return 0;
-	text = action_binding_text(action);
+	text = config_string(binding_settings[action]);
 	text += strspn(text, " ");
 	length = strcspn(text, ",");
 	while (length && text[length - 1] == ' ')
@@ -1049,8 +1031,9 @@ int halo_keyboard_prompts(void)
 }
 
 /* a setting's keys ("Left Ctrl, C") as inputs, -1 for none */
-static void binding_read(const char *setting, const char *text, int inputs[MAXIMUM_BINDINGS])
+static void binding_read(const char *setting, int inputs[MAXIMUM_BINDINGS])
 {
+	const char *text = config_string(setting);
 	int slot;
 
 	for (slot = 0; slot < MAXIMUM_BINDINGS; slot++)
@@ -1082,9 +1065,9 @@ static void bindings_read(void)
 		return;
 	bindings_read_at = config_changes();
 	for (action = 0; action < NUMBER_OF_HALO_KEYBOARD_ACTIONS; action++)
-		binding_read(binding_settings[action], action_binding_text(action), bindings[action]);
+		binding_read(binding_settings[action], bindings[action]);
 	for (action = 0; action < NUMBER_OF_HALO_FORGE_KEYS; action++)
-		binding_read(forge_binding_settings[action], config_string(forge_binding_settings[action]), forge_bindings[action]);
+		binding_read(forge_binding_settings[action], forge_bindings[action]);
 }
 
 int halo_keyboard_action_bound(int action)

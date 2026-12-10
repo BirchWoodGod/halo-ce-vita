@@ -31,15 +31,6 @@ an action's two keys (left and right choose which); A takes the next key or
 mouse button (Escape cancels, Delete clears it), and a key another action
 has is swapped with it, never dropped. Y puts every key back.
 
-In Halo 2 and Halo 3 modes the screen is the game's own, as Halo: The
-Master Chief Collection's controls are each game's (controller_layout.h):
-the game's layouts (Halo 3's disc's six and Custom), its actions' names
-(Halo 3's X USE EQUIPMENT), its custom layout in its own setting
-(controls_halo3.controller_layout) and its layout chosen in its own profile
-file (h3_menu.c: controller_layout_game_preset_changed); its keys are its
-own (controls_halo3.jump ...: one not set shows and uses Halo's, and Y puts
-Halo's back). Halo's profile, layout and keys are never touched there.
-
 X turns the page. Each change is in force and saved at once. The pointer
 (the mouse, or a touchscreen's taps) picks a row, and a second click on it
 presses A; a click on a prompt presses its button.
@@ -223,58 +214,13 @@ static struct
 
 /* ---------- private code */
 
-/* the game played (Halo 2 or Halo 3 mode's own controls), or Halo */
-static int game(
-	void)
-{
-	return controller_layout_game();
-}
-
-/* the game's own setting for one of Halo's controls settings */
-static char const *game_setting(
-	char const *setting)
-{
-	return controller_layout_game_setting(game(), setting);
-}
-
-/* the game's own look (Halo 2 and Halo 3 modes): opaque, its menus' blue
-pane, their pale small capitals and their amber bar on the row chosen, as
-Halo 3's GAME CONTROLS has them - not the Xbox Halo's glowing capsules */
-static boolean game_look(
-	void)
-{
-	return game() != CONTROLLER_GAME_HALO;
-}
-
-enum
-{
-	GAME_COLOR_BACK_TOP = 0x0B1838FF,
-	GAME_COLOR_BACK_BOTTOM = 0x050B1EFF,
-	GAME_COLOR_PANE_TOP = 0x22407AFF,
-	GAME_COLOR_PANE_BOTTOM = 0x142A58FF,
-	GAME_COLOR_STRIP = 0x0A1226FF,
-	GAME_COLOR_BAR_TOP = 0xA8693AFF,
-	GAME_COLOR_BAR_BOTTOM = 0x7C4A26FF,
-	GAME_COLOR_TEXT = 0xC9D6EDFF,
-	GAME_COLOR_WHITE = 0xF2F5FAFF,
-};
-
 static void read_controller(
 	void)
 {
 	player_ui_get_local_player_layouts(controls_screen.local_player, &controls_screen.button_preset,
 		&controls_screen.joystick_preset);
-	if (game() != CONTROLLER_GAME_HALO)
-	{
-		controls_screen.button_preset = (short)controller_layout_game_preset_chosen(game());
-		controller_layout_game_preset(game(), controls_screen.button_preset,
-			config_string(game_setting("controls.controller_layout")), controls_screen.layout);
-	}
-	else
-	{
-		controller_layout_preset(controls_screen.button_preset, config_string("controls.controller_layout"),
-			controls_screen.layout);
-	}
+	controller_layout_preset(controls_screen.button_preset, config_string("controls.controller_layout"),
+		controls_screen.layout);
 	controls_screen.kind = platform_gamepad_describe(-1, controls_screen.pad_name, sizeof(controls_screen.pad_name));
 }
 
@@ -308,27 +254,11 @@ static void write_key(
 {
 	char const *first = controls_screen.bindings[key][0];
 	char const *second = controls_screen.bindings[key][1];
-	char const *setting = game_setting(keys[key].setting);
 	char text[2 * KEY_NAME_LENGTH + 4];
 
 	snprintf(text, sizeof(text), "%s%s%s", *first ? first : second, *first && *second ? ", " : "", *first ? second : "");
-	/* (the game's own: none is "none", its empty being Halo's keys) */
-	if (setting != keys[key].setting && !text[0])
-		snprintf(text, sizeof(text), "none");
-	if (strcmp(text, config_string(setting)) && config_write(setting, text))
-		platform_log("controls: %s = %s", setting, text);
-}
-
-/* a key setting's keys in the game played: the game's own where set ("none"
-none), else Halo's (as xinput_sdl.c reads them) */
-static char const *key_text(
-	short key)
-{
-	char const *setting = game_setting(keys[key].setting);
-
-	if (setting != keys[key].setting && *config_string(setting))
-		return strcmp(config_string(setting), "none") ? config_string(setting) : "";
-	return config_string(keys[key].setting);
+	if (strcmp(text, config_string(keys[key].setting)) && config_write(keys[key].setting, text))
+		platform_log("controls: %s = %s", keys[key].setting, text);
 }
 
 /* the keyboard's group's nth action, or NONE */
@@ -360,18 +290,6 @@ static short page_rows(
 static void set_layouts(
 	short button_preset)
 {
-	if (game() != CONTROLLER_GAME_HALO)
-	{
-		/* (the game's own: its menus keep it; Halo's profile untouched) */
-		controller_layout_set_game_preset(game(), button_preset);
-		if (controller_layout_game_preset_changed)
-			controller_layout_game_preset_changed(game(), controller_layout_game_preset_chosen(game()));
-		platform_log("controls: game %d's button layout %s", game(),
-			controller_layout_game_preset_title(game(), controller_layout_game_preset_chosen(game())));
-		player_ui_custom_layout_changed();
-		read_controller();
-		return;
-	}
 	player_ui_set_local_player_layouts(controls_screen.local_player, button_preset, controls_screen.joystick_preset);
 	read_controller();
 }
@@ -386,10 +304,10 @@ static void capture_apply(
 	memcpy(layout, controls_screen.layout, sizeof(layout));
 	controller_layout_assign(layout, controls_screen.capture_action, controls_screen.capture_button);
 	controller_layout_format(layout, text, sizeof(text));
-	if (!config_write(game_setting("controls.controller_layout"), text))
+	if (!config_write("controls.controller_layout", text))
 		return;
-	platform_log("controls: %s = %s", game_setting("controls.controller_layout"), text);
-	set_layouts(game() != CONTROLLER_GAME_HALO ? (short)controller_layout_game_custom_preset(game()) : _button_preset_custom);
+	platform_log("controls: controls.controller_layout = %s", text);
+	set_layouts(_button_preset_custom);
 	player_ui_custom_layout_changed();
 }
 
@@ -516,8 +434,8 @@ static void step_side(
 	if (controls_screen.page == _page_controller)
 	{
 		if (row == 0)
-			set_layouts((short)((controls_screen.button_preset + direction + controller_layout_game_preset_count(game())) %
-				controller_layout_game_preset_count(game())));
+			set_layouts((short)((controls_screen.button_preset + direction + CONTROLLER_PRESET_COUNT) %
+				CONTROLLER_PRESET_COUNT));
 	}
 	else if (row == 0)
 		controls_screen.group = (short)((controls_screen.group + direction + NUMBEROF(key_groups)) % NUMBEROF(key_groups));
@@ -563,13 +481,6 @@ static void defaults(
 	{
 		char text[128];
 
-		/* (the game's own: back to Halo's keys) */
-		if (game() != CONTROLLER_GAME_HALO)
-		{
-			if (*config_string(game_setting(keys[key].setting)) && config_write(game_setting(keys[key].setting), ""))
-				read_key(key, config_string(keys[key].setting));
-			continue;
-		}
 		if (config_default(keys[key].setting, text, sizeof(text)))
 		{
 			read_key(key, text);
@@ -684,29 +595,6 @@ static void render_row(
 	boolean lit = row == controls_screen.row[controls_screen.page];
 	float y = ROWS_TOP + row * ROW_SPACING;
 
-	if (game_look())
-	{
-		if (lit)
-			ui_overlay_gradient(ROWS_X, y, ROWS_WIDTH, ROW_HEIGHT - 2, 0, GAME_COLOR_BAR_TOP, GAME_COLOR_BAR_BOTTOM);
-		ui_overlay_text(UI_FONT_REGULAR, 15.0f, ROWS_X + 10, y + 3.5f, UI_ALIGN_LEFT, lit ? GAME_COLOR_WHITE : GAME_COLOR_TEXT,
-			label);
-		if (second)
-		{
-			ui_overlay_text(UI_FONT_REGULAR, 15.0f, 360, y + 3.5f, UI_ALIGN_CENTER, GAME_COLOR_WHITE, first);
-			ui_overlay_text(UI_FONT_REGULAR, 15.0f, 490, y + 3.5f, UI_ALIGN_CENTER, GAME_COLOR_WHITE, second);
-		}
-		else
-		{
-			ui_overlay_text(UI_FONT_REGULAR, 15.0f, VALUE_X, y + 3.5f, UI_ALIGN_CENTER, GAME_COLOR_WHITE, first);
-			if (choice)
-			{
-				ui_overlay_text(UI_FONT_REGULAR, 15.0f, VALUE_X - 78, y + 3.5f, UI_ALIGN_CENTER, GAME_COLOR_WHITE, "\xE2\x80\xB9");
-				ui_overlay_text(UI_FONT_REGULAR, 15.0f, VALUE_X + 78, y + 3.5f, UI_ALIGN_CENTER, GAME_COLOR_WHITE, "\xE2\x80\xBA");
-			}
-		}
-		add_target(ROWS_X, y, ROWS_WIDTH, ROW_HEIGHT, row, NONE);
-		return;
-	}
 	ui_overlay_rect(ROWS_X, y, ROWS_WIDTH, ROW_HEIGHT, ROW_HEIGHT * 0.5f, lit ? COLOR_ROW_LIT : COLOR_ROW);
 	if (lit)
 		ui_overlay_outline(ROWS_X - 1, y - 1, ROWS_WIDTH + 2, ROW_HEIGHT + 2, ROW_HEIGHT * 0.5f + 1, 1.5f, COLOR_ROW_EDGE);
@@ -739,13 +627,6 @@ static float prompt(
 	char text[48];
 
 	width = ui_overlay_button(glyph, 13.0f, x, y + 1, 0xFFFFFFFF) + 3;
-	if (game_look())
-	{
-		/* (the game's own: "(A) Select", plain) */
-		width += 2 + ui_overlay_text(UI_FONT_REGULAR, 15.0f, x + width + 2, y - 1, UI_ALIGN_LEFT, GAME_COLOR_WHITE, word);
-		add_target(x - 2, y - 4, width + 4, 20, NONE, button);
-		return width + 22;
-	}
 	snprintf(text, sizeof(text), "=%s", word);
 	width += ui_overlay_text_glow(UI_FONT_MENU, 20.0f, x + width, y - 3, UI_ALIGN_LEFT, COLOR_LABEL, COLOR_LABEL_GLOW,
 		text);
@@ -758,13 +639,6 @@ static void render_help(
 	char const *first,
 	char const *second)
 {
-	if (game_look())
-	{
-		ui_overlay_text(UI_FONT_REGULAR, 14.0f, ROWS_X + 10, HELP_Y + 4, UI_ALIGN_LEFT, GAME_COLOR_TEXT, first);
-		if (second)
-			ui_overlay_text(UI_FONT_REGULAR, 14.0f, ROWS_X + 10, HELP_Y + 21, UI_ALIGN_LEFT, GAME_COLOR_TEXT, second);
-		return;
-	}
 	ui_overlay_text(UI_FONT_MENU, 18.0f, ROWS_X + 12, HELP_Y, UI_ALIGN_LEFT, COLOR_HELP, first);
 	if (second)
 		ui_overlay_text(UI_FONT_MENU, 18.0f, ROWS_X + 12, HELP_Y + 20, UI_ALIGN_LEFT, COLOR_HELP, second);
@@ -788,7 +662,7 @@ static void render_controller(
 	short other = NONE, index;
 	char text[128], help[128];
 
-	render_row(0, "BUTTON LAYOUT:", controller_layout_game_preset_title(game(), controls_screen.button_preset), NULL, TRUE);
+	render_row(0, "BUTTON LAYOUT:", controller_layout_preset_title(controls_screen.button_preset), NULL, TRUE);
 	if (controls_screen.capture >= _capture_confirm_release)
 		other = (short)controller_layout_action_on(controls_screen.layout, controls_screen.capture_button);
 	for (index = 0; index < BUTTON_ROWS; index++)
@@ -810,7 +684,7 @@ static void render_controller(
 		else
 			snprintf(text, sizeof(text), "%s", controller_layout_button_name(controls_screen.kind,
 				controls_screen.layout[action]));
-		snprintf(label, sizeof(label), "%s:", controller_layout_game_action_title(game(), action));
+		snprintf(label, sizeof(label), "%s:", controller_layout_action_title(action));
 		render_row((short)(index + 1), label, text, NULL, FALSE);
 	}
 
@@ -863,8 +737,7 @@ static void render_keyboard(
 			else
 				snprintf(shown[slot], sizeof(shown[slot]), "%s", name);
 		}
-		render_row(row, game() == CONTROLLER_GAME_HALO3 && !strcmp(keys[key].setting, "controls.flashlight") ?
-			"USE EQUIPMENT" : keys[key].label, shown[0], shown[1], FALSE);
+		render_row(row, keys[key].label, shown[0], shown[1], FALSE);
 	}
 	if (controls_screen.key_capturing)
 		render_help("Press a key or mouse button. Escape cancels,", "Delete clears.");
@@ -902,7 +775,7 @@ void controls_screen_open(
 	controls_screen.key_capturing = FALSE;
 	read_controller();
 	for (key = 0; key < KEY_COUNT; key++)
-		read_key(key, key_text(key));
+		read_key(key, config_string(keys[key].setting));
 	/* (the A that opened it is not this screen's) */
 	event_manager_flush();
 }
@@ -1008,15 +881,6 @@ void controls_screen_pointer(
 	}
 }
 
-/* (tests: a menu's scripted press while the screen is up - Halo 3's menu
-passes HALO_TEST_H3_MENU's on: h3_menu.c) */
-void controls_screen_test_press(
-	short button)
-{
-	if (controls_screen.active)
-		press(button);
-}
-
 /* each frame (ui_widget.c's render_ui_widgets, the first player's) */
 void controls_screen_render(
 	void)
@@ -1026,33 +890,8 @@ void controls_screen_render(
 	if (!controls_screen.active || !ui_overlay_available())
 		return;
 	controls_screen.target_count = 0;
-	if (game_look())
-	{
-		/* (opaque: nothing of the menu under it shows through) */
-		ui_overlay_gradient(-400, -100, 1440, 680, 0, GAME_COLOR_BACK_TOP, GAME_COLOR_BACK_BOTTOM);
-		ui_overlay_rect(ROWS_X - 22, 14, ROWS_WIDTH + 44, 20, 0, GAME_COLOR_STRIP);
-		ui_overlay_text(UI_FONT_REGULAR, 13.0f, ROWS_X - 10, 16, UI_ALIGN_LEFT, GAME_COLOR_WHITE,
-			game() == CONTROLLER_GAME_HALO3 ? "Halo 3" : "Halo 2");
-		ui_overlay_gradient(ROWS_X - 22, 34, ROWS_WIDTH + 44, BAR_TOP - 34, 0, GAME_COLOR_PANE_TOP, GAME_COLOR_PANE_BOTTOM);
-		ui_overlay_text(UI_FONT_REGULAR, 26.0f, ROWS_X + 4, 40, UI_ALIGN_LEFT, GAME_COLOR_WHITE,
-			controls_screen.page == _page_controller ? "BUTTON CONTROLS" : "KEYBOARD AND MOUSE");
-		ui_overlay_rect(ROWS_X - 22, BAR_TOP, ROWS_WIDTH + 44, 30, 0, GAME_COLOR_STRIP);
-		if (controls_screen.page == _page_controller)
-			render_controller();
-		else
-			render_keyboard();
-		x = ROWS_X;
-		x += prompt(UI_BUTTON_A, _gamepad_analog_button_a, "Change", x);
-		x += prompt(UI_BUTTON_B, _gamepad_analog_button_b, "Done", x);
-		x += prompt(UI_BUTTON_X, _gamepad_analog_button_x, controls_screen.page == _page_controller ? "Keyboard" : "Controller", x);
-		prompt(UI_BUTTON_Y, _gamepad_analog_button_y, "Defaults", x);
-		return;
-	}
 	ui_overlay_rect(-400, -100, 1440, 680, 0, COLOR_SHADE);
 	ui_overlay_text_glow(UI_FONT_TITLE, 21.0f, TITLE_X, 33, UI_ALIGN_LEFT, COLOR_LABEL, 0x2E8BFF90,
-		game() == CONTROLLER_GAME_HALO3 ? (controls_screen.page == _page_controller ? "HALO 3: CONTROLLER SETUP" :
-			"HALO 3: CONTROLS SETUP") : game() == CONTROLLER_GAME_HALO2 ? (controls_screen.page == _page_controller ?
-			"HALO 2: CONTROLLER SETUP" : "HALO 2: CONTROLS SETUP") :
 		controls_screen.page == _page_controller ? "CONTROLLER SETUP" : "CONTROLS SETUP");
 	ui_overlay_band(-400, 1040, 68, BAR_TOP - 2);
 	ui_overlay_prompt_bar(-400, 1040, BAR_TOP, BAR_TOP + 36);
