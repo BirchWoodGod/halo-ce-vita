@@ -715,7 +715,7 @@ void actor_stimulus_prop_just_killed(
 			prop_index,
 			TRUE);
 
-		if (prop->type == definition->panic.panic_leader_type &&
+		if (prop->type == definition->panic.panic_leader_type && HALO2_ELSE((__extension__ ({ extern boolean h2_ai_spec_leader_rule(long actor_index); !h2_ai_spec_leader_rule(actor_index); })), TRUE) &&
 			actor->stimuli.panic_type < _actor_panic_friend_leader_type_killed &&
 			real_seed_random(get_global_random_seed_address()) <
 				definition->panic.panic_chance_leader_type_killed)

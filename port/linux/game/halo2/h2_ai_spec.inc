@@ -124,6 +124,8 @@ static struct spec_actor
 	long seen_tick, clear_tick, threat_tick;
 	long threat_until;  /* (R-AS3c: status 9 while the tick is before it) */
 	long grenade_tick;  /* (G-F2: a grenade to throw at the leader's death, NONE) */
+	long panic_tick;    /* (G-F1: the leader's death tick - its flee starts on the next tick -, NONE) */
+	long panic_prop;
 	long tell_tick, tell_unit, tell_source, tell_from;
 	short burst_shot;   /* (the round of the burst about to be fired: the plasma rifle's 4/5 alternation) */
 	long cadence_weapon; /* (the held weapon its cadence was found for, NONE) */
@@ -274,7 +276,7 @@ H2_ALIGN static struct spec_actor *spec_actor_get(long actor_index)
 		s->status = spec_base_status(s, FALSE);
 		s->status_tick = game_time_get();
 		s->target_unit = NONE;
-		s->seen_tick = s->clear_tick = s->threat_tick = s->threat_until = s->grenade_tick = NONE;
+		s->seen_tick = s->clear_tick = s->threat_tick = s->threat_until = s->grenade_tick = s->panic_tick = NONE;
 		s->tell_tick = s->tell_unit = s->tell_source = NONE;
 		s->hit_tick = NONE;
 		s->cadence_weapon = NONE;
@@ -953,6 +955,7 @@ the length is drawn when the flee starts, by what started it - the leader's deat
 as its timeout, so this engine's flee ends at it, once. Other flees (damage 51, proximity 251, the short danger flee
 9-15: G-F1b) keep this engine's length. A spell is counted while the action is flee or the cower after it */
 static struct spec_cover_length const spec_flee_length = { { 184, 300, 400, 530, 596 } };
+#define SPEC_FLEE_LONGEST 596
 static struct spec_cover_length const spec_peer_flee_length = { { 207, 219, 266, 314, 326 } };
 H2_ALIGN static void spec_flee_hold(long actor_index, struct spec_actor *s, short behaviour)
 {
@@ -970,8 +973,18 @@ H2_ALIGN static void spec_flee_hold(long actor_index, struct spec_actor *s, shor
 			s->flee_tick = now;
 			s->flee_ticks = panic == 8 ? spec_cover_draw(&spec_flee_length) : panic == 3 ? spec_cover_draw(&spec_peer_flee_length) : 0;
 		}
+		/* (any other flee - danger, damage, proximity: this engine's length - ends by the longest spell the spec saw,
+		596 ticks: one Grunt hit while fighting fled 1005 ticks to the run's end, h2-build3 r-leader_other-d10) */
 		if (s->flee_ticks <= 0)
+		{
+			if (now - s->flee_tick >= SPEC_FLEE_LONGEST)
+			{
+				actor->stimuli.panic_type = 0;
+				if (actor->state.action == _actor_action_flee)
+					actor->state.action_data.flee.done_fleeing = TRUE;
+			}
 			return;
+		}
 		/* (the retreat's timeout: what is left of the drawn length) */
 		if (actor->state.action == _actor_action_flee && actor->state.action_data.flee.h2_retreat)
 		{
@@ -1425,12 +1438,20 @@ leader's death (tag retreat grenade chance 1.0 for grunts); G-F1: the decision 1
 of 5 kills. Every fleeing Grunt of the squad is a candidate; the first whose throw finds a target throws (this
 engine's grenade test: target, friends in the way, trajectory), the rest do not */
 static long spec_grenade_thrown_for = NONE;
-H2_ALIGN static void spec_leader_grenade(long actor_index)
+H2_ALIGN static void spec_leader_grenade(long actor_index, long threat)
 {
 	struct spec_actor *s = spec_actor_get(actor_index);
 
 	if (s && s->kind == SPEC_KIND_GRUNT)
+	{
 		s->grenade_tick = game_time_get();
+		/* (G-F1: "on the tick after the Elite's death (+1 tick in every case)": a panic put on at the death started
+		this engine's flee 2-3 ticks later at its next decision (h2-build3 r-leader_e1_cov_inf2_3-d6), or on the death
+		tick itself when forced there (c1) - here the panic is put on and the flee forced on the next tick, in
+		spec_actor_orders) */
+		s->panic_tick = game_time_get();
+		s->panic_prop = threat;
+	}
 }
 
 H2_ALIGN static boolean spec_retreat_grenade_planned(long actor_index)
@@ -1452,9 +1473,24 @@ H2_ALIGN static void spec_actor_orders(long actor_index)
 	struct actor_datum *actor;
 	long now = game_time_get();
 
-	if (!spec_on() || !(s = spec_actor_get(actor_index)) || s->grenade_tick == NONE)
+	if (!spec_on() || !(s = spec_actor_get(actor_index)))
 		return;
 	actor = actor_get(actor_index);
+	if (s->panic_tick != NONE && now > s->panic_tick)
+	{
+		extern boolean actor_action_try_to_panic(long actor_index, short panic_type, long panic_prop_index, boolean force_flee_transition);
+
+		if (actor->stimuli.panic_type < 8)
+		{
+			actor->stimuli.panic_type = 8;
+			actor->stimuli.panic_prop_index = s->panic_prop;
+			if (actor->state.action != _actor_action_flee)
+				actor_action_try_to_panic(actor_index, 8, s->panic_prop, TRUE);
+		}
+		s->panic_tick = NONE;
+	}
+	if (s->grenade_tick == NONE)
+		return;
 	if (now - s->grenade_tick > 2 || spec_grenade_thrown_for == s->grenade_tick || actor->meta.unit_index == NONE ||
 		actor->input.vehicle_index != NONE)
 	{
@@ -1533,4 +1569,17 @@ H2_ALIGN static short spec_jackal_crouch(long actor_index)
 	if (!spec_on() || !(s = spec_actor_get(actor_index)) || s->kind != SPEC_KIND_JACKAL || actor->meta.dormant)
 		return -1;
 	return actor->state.action == _actor_action_fight ? 1 : -1;
+}
+
+/* (actor_stimulus.c, a friend's death seen: this engine's "leader type killed" panic, any squad's) spec h2/ai-grunt.md
+G-F1 (rounds 2-3): the trigger is the death of the Elite in the Grunt's own squad, rolled once at the death, the flee
+on the next tick; an Elite of another squad is not a trigger (01b: 23 deaths, no flee). With the spec on the squad rule
+(h2_ai.c leader_dead_retreat) is the only one: this engine's own fired on the death tick for Grunts that saw it (+0,
+h2-build3 r-leader_e1_cov_inf2_1-d9) and for other squads' Grunts (h2-build2 n01b-b11). TRUE: this engine's is off */
+H2_ALIGN boolean h2_ai_spec_leader_rule(
+	long actor_index)
+{
+	struct actor_datum *actor;
+
+	return spec_on() && (actor = actor_try_and_get(actor_index)) != NULL && spec_covenant(actor);
 }

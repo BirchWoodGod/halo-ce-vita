@@ -2240,7 +2240,7 @@ static void spec_actor_update(long actor_index);
 static void spec_actor_hit(long actor_index);
 static void spec_reset(void);
 static void spec_actor_orders(long actor_index);
-static void spec_leader_grenade(long actor_index);
+static void spec_leader_grenade(long actor_index, long threat);
 void h2_state_trace_event(char const *kind, long id, long other, double a, double b, double c, double d, char const *text);
 boolean h2_state_trace_events_on(void);
 
@@ -13427,19 +13427,16 @@ H2_ALIGN static void leader_dead_retreat(long dead_unit_index, short dead_type, 
 		if (actor->stimuli.panic_type < 8 /* _actor_panic_friend_leader_type_killed */ &&
 			real_seed_random(get_global_random_seed_address()) < definition->panic.panic_chance_leader_type_killed)
 		{
-			actor->stimuli.panic_type = 8;
-			actor->stimuli.panic_prop_index = threat;
-			actor_set_dormant(iterator.datum_index, FALSE);
-			/* (spec h2/ai-grunt.md G-F2: one Grunt's plasma grenade on the way out; G-F1: the flee on the tick after the
-			death, every case - started here, not at the actor's next decision, 2 ticks later in h2-build3
-			r-leader_e1_cov_inf2_3-d6) */
+			/* (spec h2/ai-grunt.md G-F1: with the spec on the panic is put on the Grunt on the tick after the death and
+			its flee started then, G-F2: one Grunt's plasma grenade on the way out - h2_ai_spec.inc spec_leader_grenade) */
 			if (spec_on())
+				spec_leader_grenade(iterator.datum_index, threat);
+			else
 			{
-				extern boolean actor_action_try_to_panic(long actor_index, short panic_type, long panic_prop_index, boolean force_flee_transition);
-
-				actor_action_try_to_panic(iterator.datum_index, 8, threat, TRUE);
-				spec_leader_grenade(iterator.datum_index);
+				actor->stimuli.panic_type = 8;
+				actor->stimuli.panic_prop_index = threat;
 			}
+			actor_set_dormant(iterator.datum_index, FALSE);
 #if !defined(HALO_RELEASE) && !defined(HALO_VITA)
 			{
 				void h2_range_stat(long actor_index, char const *key, long value);
