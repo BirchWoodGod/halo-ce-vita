@@ -61,6 +61,7 @@ region) from a Halo 3 one in the map's tag data (its eight blocks at
 address); FALSE if it cannot be */
 boolean h3_level_collision_bsp_write(void *region, unsigned long field, struct h3_cache *cache, unsigned long address,
 	long material_count);
+boolean h3_spec_squad_wanted(char const *name);
 
 /* ---------- constants */
 
@@ -1507,6 +1508,14 @@ H2_ALIGN static void h3c_gather(struct build *build, struct h3_cache *cache, str
 		before) */
 		if (squad_count > H3C_MAXIMUM_SQUADS && !h3_campaign_squad_named(i) &&
 			!(getenv("HALO_H3_SQUADS_NAMED") && !atoi(getenv("HALO_H3_SQUADS_NAMED"))))
+		{
+			h3c.squads_unnamed++;
+			continue;
+		}
+		/* (tests, builder round 2: HALO_H3_SQUADS_ONLY=prefix,prefix..: only
+		the squads whose names begin so are made - a test range's squads when
+		the mission has more than the encounters' limit) */
+		if (getenv("HALO_H3_SQUADS_ONLY") && !h3_spec_squad_wanted(name)) /* (h3_spec_ai.c) */
 		{
 			h3c.squads_unnamed++;
 			continue;

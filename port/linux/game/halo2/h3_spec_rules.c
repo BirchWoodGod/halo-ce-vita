@@ -171,6 +171,7 @@ void h3_spec_log_explosion(long object_index, long definition_index, real distan
 #include "objects/damage_effect_definitions.h"
 #include "game/game.h"
 #include "items/projectiles.h"
+#include "items/weapons.h"
 #include "items/projectile_definitions.h"
 #include "memory/data.h"
 
@@ -262,6 +263,18 @@ void h3_spec_grenades_update(void)
 	if (sr_fuse_log < 0)
 		sr_fuse_log = getenv("HALO_H3_SPEC_LOG") && atoi(getenv("HALO_H3_SPEC_LOG"));
 	sr_grenade_gravity();
+	/* (review B5: a revert - time going back - or a new level forgets the
+	fuses; a grenade restored by a checkpoint counts from its next contact) */
+	{
+		extern unsigned long halo_map_generation;
+		static unsigned long generation = ~0UL;
+		static long last_tick = -1;
+
+		if (generation != halo_map_generation || tick < last_tick)
+			memset(&sr_nades, 0, sizeof(sr_nades));
+		generation = halo_map_generation;
+		last_tick = tick;
+	}
 	for (i = 0; i < SR_MAXIMUM_GRENADES; i++)
 		seen[i] = FALSE;
 	object_iterator_new(&iterator, _object_mask_projectile, 0);
@@ -363,8 +376,62 @@ static struct
 	long weapon[SR_MAXIMUM_WEAPONS];
 	long last_start[SR_MAXIMUM_WEAPONS];
 	short pending[SR_MAXIMUM_WEAPONS];
+	long holder[SR_MAXIMUM_WEAPONS];        /* (build round 2: the unit that pulled; a burst ends with it) */
+	long pending_tick[SR_MAXIMUM_WEAPONS];  /* (the last round of the burst) */
 	long next;
+	unsigned long generation;
+	long last_tick;
 } sr_weapons;
+
+/* (build round 2, review B3/B5: a new level or a revert - time going back -
+forgets every weapon's pace and pending burst: nothing carried into a
+checkpoint's past or another game) */
+static void sr_weapons_validate(void)
+{
+	extern unsigned long halo_map_generation;
+	long now = (long)game_time_get();
+
+	if (sr_weapons.generation != halo_map_generation || now < sr_weapons.last_tick)
+	{
+		memset(sr_weapons.weapon, 0, sizeof(sr_weapons.weapon));
+		memset(sr_weapons.pending, 0, sizeof(sr_weapons.pending));
+		sr_weapons.generation = halo_map_generation;
+	}
+	sr_weapons.last_tick = now;
+}
+
+/* (review B4: these intervals and bursts are the player's - spec
+h3/weapons.md measures the player; the AI fires by spec h3/ai-model.md
+AM-7, h3_spec_ai.c) the weapon's holder when a player's unit holds it */
+static long sr_player_holder(long weapon_index)
+{
+	struct object_datum *weapon = object_try_and_get(weapon_index);
+	struct unit_datum *unit;
+
+	if (!weapon || weapon->object.parent_object_index == NONE ||
+		!(unit = (struct unit_datum *)object_try_and_get(weapon->object.parent_object_index)) ||
+		!TEST_FLAG(_object_mask_unit, unit->object.type) || unit->unit.player_index == NONE)
+	{
+		return NONE;
+	}
+	return weapon->object.parent_object_index;
+}
+
+/* (review B3) a pending burst ends when its weapon changes holder or is
+dropped, reloads or runs dry, or no round followed for 6 ticks */
+static void sr_burst_check(long i, long weapon_index)
+{
+	struct weapon_datum *weapon = (struct weapon_datum *)object_try_and_get(weapon_index);
+	long now = (long)game_time_get();
+
+	if (sr_weapons.pending[i] <= 0)
+		return;
+	if (!weapon || sr_player_holder(weapon_index) != sr_weapons.holder[i] || weapon->weapon.magazines[0].state != 0 ||
+		weapon->weapon.magazines[0].rounds_loaded <= 0 || now - sr_weapons.pending_tick[i] > 6 || now < sr_weapons.pending_tick[i])
+	{
+		sr_weapons.pending[i] = 0;
+	}
+}
 
 static short sr_weapon_burst = 1;
 
@@ -387,18 +454,27 @@ static short sr_weapon_interval(long weapon_index)
 	return 0;
 }
 
+boolean h3_spec_player_may_fire(long weapon_index);
+
 boolean h3_spec_weapon_may_fire(long weapon_index)
 {
 	short interval;
 	long i, now;
 
-	if (!h3_spec_rules() || (interval = sr_weapon_interval(weapon_index)) <= 0)
+	/* (build round 2, h3_spec_player.c: after a throw or a switch) */
+	if (h3_spec_rules() && !h3_spec_player_may_fire(weapon_index))
+		return FALSE;
+	if (!h3_spec_rules() || sr_player_holder(weapon_index) == NONE || (interval = sr_weapon_interval(weapon_index)) <= 0)
 		return TRUE;
+	sr_weapons_validate();
 	now = (long)game_time_get();
 	for (i = 0; i < SR_MAXIMUM_WEAPONS; i++)
 	{
 		if (sr_weapons.weapon[i] == weapon_index)
+		{
+			sr_burst_check(i, weapon_index);
 			return sr_weapons.pending[i] > 0 || now - sr_weapons.last_start[i] >= interval || now < sr_weapons.last_start[i];
+		}
 	}
 	return TRUE;
 }
@@ -409,10 +485,14 @@ boolean h3_spec_weapon_burst_pending(long weapon_index)
 
 	if (!h3_spec_rules())
 		return FALSE;
+	sr_weapons_validate();
 	for (i = 0; i < SR_MAXIMUM_WEAPONS; i++)
 	{
 		if (sr_weapons.weapon[i] == weapon_index)
+		{
+			sr_burst_check(i, weapon_index);
 			return sr_weapons.pending[i] > 0;
+		}
 	}
 	return FALSE;
 }
@@ -421,8 +501,9 @@ void h3_spec_weapon_fired(long weapon_index)
 {
 	long i, now = (long)game_time_get();
 
-	if (!h3_spec_rules() || sr_weapon_interval(weapon_index) <= 0)
+	if (!h3_spec_rules() || sr_player_holder(weapon_index) == NONE || sr_weapon_interval(weapon_index) <= 0)
 		return;
+	sr_weapons_validate();
 	for (i = 0; i < SR_MAXIMUM_WEAPONS; i++)
 	{
 		if (sr_weapons.weapon[i] == weapon_index)
@@ -434,6 +515,7 @@ void h3_spec_weapon_fired(long weapon_index)
 		sr_weapons.weapon[i] = weapon_index;
 		sr_weapons.pending[i] = 0;
 	}
+	sr_burst_check(i, weapon_index);
 	if (sr_weapons.pending[i] > 0)
 		sr_weapons.pending[i]--;
 	else
@@ -441,20 +523,27 @@ void h3_spec_weapon_fired(long weapon_index)
 		/* (a new shot or burst: its first round) */
 		sr_weapons.last_start[i] = now;
 		sr_weapons.pending[i] = (short)(sr_weapon_burst - 1);
+		sr_weapons.holder[i] = sr_player_holder(weapon_index);
 	}
+	sr_weapons.pending_tick[i] = now;
 }
 
-/* ---------- campaign falls (spec h3/damage.md D-17): no damage landing at
-up to 8.03 wu/s, 18.4 points (shield) at 9.00, a kill by 9.45 (the 13-wu
-drop: "distance" damage). Written over the level's falling damage (the
-globals' block, this engine's speeds a tick's) once a level: damage from
-8.03, the whole falling damage at 9.45 and the kill there; the falling
-damage effect so scaled that 9.00 gives 18.4 points (its scale there is
-0.683; this engine's shield took 20.8 at 8.99 with 26.9, so 23.8 whole; one sample each - the curve between is the
-spec's gap) */
-#define SR_FALL_SAFE 8.03f
-#define SR_FALL_LETHAL 9.45f
-#define SR_FALL_POINTS 23.8f
+/* ---------- campaign falls (spec h3/damage.md D-17: no damage landing at
+up to 8.03 wu/s, 18.4 points (shield) at 9.00, a kill by 9.45 - the 13-wu
+drop).
+
+Review B8 (build round 2): the disc's own falling block is kept; what the
+port mapped wrongly is which of its speeds bound the damage. The disc's
+block gives three distances (harmful 6..10, deadly 14 on Halo 3's maps),
+whose speeds under Halo 3's gravity are 6.21 / 8.01 / 9.48 wu/s; the port
+put the damage between the first two (Halo CE's meaning: 7.53 wu/s took
+100.8), while the spec's measurement puts no damage to 8.03 and the kill by
+9.45: Halo 3's damage runs from its second speed to its third. So the
+damage velocities here are the disc's upper and deadly distances' speeds
+(the speeds the level's loader made from them), and the
+disc's falling damage effect as it is (its 26.9 points scaled 0.67 at 9.00
+= 18.1). The same block is every biped's (the AI's falls too, as the
+disc's block is). */
 
 struct sr_falling_damage
 {
@@ -481,21 +570,16 @@ static void sr_falls(void)
 		return;
 	done = halo_map_generation;
 	f = TAG_BLOCK_GET_ELEMENT(&globals->falling_damage, 0, struct sr_falling_damage);
-	f->runtime_minimum_damage_velocity = SR_FALL_SAFE / TICKS_PER_SECOND;
-	f->runtime_maximum_damage_velocity = SR_FALL_LETHAL / TICKS_PER_SECOND;
-	f->runtime_maximum_falling_velocity = SR_FALL_LETHAL / TICKS_PER_SECOND;
-	if (f->falling_damage.index != NONE)
-	{
-		struct damage_effect_definition *d = damage_effect_definition_get(f->falling_damage.index);
-
-		d->damage.damage_minimum = 0.0f;
-		d->damage.damage_lower_bound = d->damage.damage_upper_bound = SR_FALL_POINTS;
-		d->damage.material_modifiers[_material_cyborg_energy_shield] = 1.0f;
-		d->damage.material_modifiers[_material_cyborg] = 1.0f;
-	}
+	/* (the loader's speeds from the disc's three distances: minimum damage =
+	the harmful lower, maximum damage = the harmful upper, the falling
+	maximum = the deadly; Halo 3's damage runs from the upper to the deadly) */
+	if (f->runtime_maximum_damage_velocity <= 0.0f || f->runtime_maximum_falling_velocity <= f->runtime_maximum_damage_velocity)
+		return;
+	f->runtime_minimum_damage_velocity = f->runtime_maximum_damage_velocity;
+	f->runtime_maximum_damage_velocity = f->runtime_maximum_falling_velocity;
 	if (sr_fuse_log)
-		platform_log("h3 spec: campaign falls: damage from %.2f wu/s, a kill at %.2f, %.1f points whole", SR_FALL_SAFE, SR_FALL_LETHAL,
-			SR_FALL_POINTS);
+		platform_log("h3 spec: campaign falls: the disc's distances %.2f / %.2f: damage from %.2f wu/s, a kill at %.2f", f->distance_upper,
+			f->maximum_distance, f->runtime_minimum_damage_velocity * TICKS_PER_SECOND, f->runtime_maximum_damage_velocity * TICKS_PER_SECOND);
 }
 
 void h3_spec_level_update(void)

@@ -114,6 +114,7 @@ void h3_gameplay_player_rules_apply(
 /* ---------- gravity */
 
 #include "physics/physics.h"
+#include "physics/collisions.h"
 #include <stdlib.h>
 
 /* ---------- boarding (gameplay round 3) */
@@ -1230,6 +1231,70 @@ static boolean gp_test_command(char const *command)
 			}
 		}
 	}
+	else if (!strncmp(command, "tp ", 3))
+	{
+		/* ("tp X Y YAW", build round 2: the player put on the ground at X Y,
+		facing YAW degrees: the vehicle lane) */
+		float x = 0.0f, y = 0.0f, yaw = 0.0f;
+		real_point3d top, at;
+		real_vector3d down = { 0.0f, 0.0f, -300.0f }, forward, up = { 0.0f, 0.0f, 1.0f };
+		struct collision_result collision;
+
+		sscanf(command + 3, "%f %f %f", &x, &y, &yaw);
+		top.x = at.x = x;
+		top.y = at.y = y;
+		top.z = 150.0f;
+		at.z = unit->object.position.z;
+		if (collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit), &top, &down,
+			NONE, &collision))
+		{
+			at.z = collision.point.z + 0.1f;
+		}
+		forward.i = (real)cos(yaw * 0.017453292f);
+		forward.j = (real)sin(yaw * 0.017453292f);
+		forward.k = 0.0f;
+		object_set_position(unit_index, &at, &forward, &up);
+		{
+			struct player_control *player_control_get(short local_player_index);
+			struct player_control *control = player_control_get(0);
+
+			if (control)
+				control->desired_angles.yaw = yaw * 0.017453292f, control->desired_angles.pitch = 0.0f;
+		}
+		unit->unit.aiming_vector = forward;
+		platform_log("gp %ld: tp %.2f %.2f %.2f yaw %.1f", (long)game_time_get(), at.x, at.y, at.z, yaw);
+	}
+	else if (!strncmp(command, "give ", 5))
+	{
+		/* ("give NAME", build round 2: the weapon whose tag name ends in NAME
+		added to the player's weapons, the one in hand kept: a second weapon
+		for the switch test) */
+		struct tag_iterator tags;
+		long tag_index, found = NONE;
+
+		tag_iterator_new(&tags, 'weap');
+		while ((tag_index = tag_iterator_next(&tags)) != NONE && found == NONE)
+		{
+			char const *name = tag_get_name(tag_index), *slash = name ? strrchr(name, '\\') : NULL;
+
+			if (slash && !strcmp(slash + 1, command + 5))
+				found = tag_index;
+		}
+		if (found == NONE)
+			platform_log("gp: give %s: none", command + 5);
+		else
+		{
+			struct object_placement_data data;
+			long weapon_index;
+
+			object_placement_data_new(&data, found, NONE);
+			data.position = unit->object.position;
+			weapon_index = object_new(&data);
+			if (weapon_index != NONE)
+				platform_log("gp %ld: give %s: %s", (long)game_time_get(), tag_get_name(found),
+					unit_add_weapon_to_inventory(unit_index, weapon_index, FALSE) ? "given" : "not taken");
+		}
+	}
 	else if (!strncmp(command, "weapon ", 7))
 	{
 		/* ("weapon NAME": the weapon whose tag name holds NAME made at the
@@ -1889,9 +1954,19 @@ void h3_gameplay_update(void)
 		/* (build round 1: spec h3/grenades.md X-8, X-9) */
 		void h3_spec_grenades_update(void);
 		void h3_spec_level_update(void);
+		void h3_spec_ai_update(void);
+		void h3_spec_vehicles_update(void);
 
 		h3_spec_grenades_update();
 		h3_spec_level_update();
+		/* (build round 2: spec h3/ai-*.md, vehicles.md) */
+		h3_spec_ai_update();
+		h3_spec_vehicles_update();
+		{
+			void h3_spec_player_update(void);
+
+			h3_spec_player_update();
+		}
 	}
 	pk_update();
 	gp_update();

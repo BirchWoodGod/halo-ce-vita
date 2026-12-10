@@ -1969,6 +1969,13 @@ boolean h2_vehicle_physics_update(
 	}
 	s->gripping = step.gripping;
 	s->sliding = step.sliding;
+	{
+		/* (Halo 3 builder round 2: a driven Halo 3 vehicle's speed and turn
+		held to the spec's measured curve; nothing on a Halo 2 level) */
+		void h3_spec_vehicle_govern(long vehicle_index, boolean grounded);
+
+		h3_spec_vehicle_govern(vehicle_index, step.touching_friction || step.touching_antigrav || s->hull_points > 0);
+	}
 	s->last_velocity = vehicle->object.translational_velocity;
 	if (h2vp_wheel_log)
 	{
