@@ -475,6 +475,92 @@ H2_ALIGN static float material_value(unsigned long const *colours, long colour_c
 	return 1.0f;
 }
 
+/* (h2-mp1) the Xbox maps' vertex constants in MCC's order. The table above
+was read off MCC's constants; the retail Xbox maps (build 02.09.27.09809)
+keep the same values in another order for most templates with a detail
+map - the details' scales first, then the base's, the bump's last, where
+MCC has bump, base, details. Read as MCC's, Coagulation's ground
+(tex_bump_detail_blend_detail: Xbox 60 60 | 60 60 | 0 0 1 1 | 1 1 | 60 60,
+MCC 60 | 1 | 60 | 60 | 0 0 1 1) drew its grass detail once across the whole
+valley floor (giant blades) and its cliffs' overlay (coag_washere,
+tex_bump_detail_overlay) its sandstone detail at 1 where it is 60.
+Derived for every template by matching each shader's constants in the
+owner's Xbox maps against the same shader in MCC's (work/h2-mp1/tools/
+vc_solve.py, 21 maps: 12 multiplayer, 9 campaign). Each row: for MCC's
+constant k, the Xbox's index; where two Xbox constants always hold the
+same values (all 1 1) either is taken. Templates absent here read the
+same in both (tex_bump, tex_bump_shiny, tex_bump_env, tex_bump_detail_blend
+...) or keep the old reading (their colours also moved: the honor guard's,
+four change colour no lod's). HALO_H2_XBOX_CONSTANTS_OLD=1: as before */
+static struct
+{
+	char const *name;
+	signed char count;
+	signed char xbox_index[5];
+} const xbox_constant_orders[] =
+{
+	/* (bump, base, detail, secondary, overlay) */
+	{ "tex_bump_detail_blend_detail", 5, { 4, 3, 0, 1, 2 } },
+	/* (bump, base, detail a, b, c) */
+	{ "tex_bump_three_detail_blend", 5, { 4, 0, 1, 2, 3 } },
+	/* (bump, base, detail, secondary / overlay) */
+	{ "tex_bump_detail_overlay", 4, { 3, 2, 0, 1 } },
+	{ "tex_bump_detail_keep_blend", 4, { 3, 2, 0, 1 } },
+	{ "tex_bump_two_detail", 4, { 3, 2, 0, 1 } },
+	{ "tex_bump_tiling_specular", 4, { 3, 2, 0, 1 } },
+	{ "tex_bump_env_two_detail", 4, { 3, 2, 0, 1 } },
+	{ "tex_bump_env_two_detail_combined", 4, { 3, 2, 0, 1 } },
+	{ "tex_bump_env_detail_overlay", 4, { 3, 2, 0, 1 } },
+	{ "tex_bump_env_detail_overlay_combined", 4, { 3, 2, 0, 1 } },
+	{ "tex_bump_env_illum_tiling_specular", 4, { 3, 2, 0, 1 } },
+	/* (bump, base, detail) */
+	{ "tex_bump_env_combined", 3, { 2, 1, 0 } },
+	{ "tex_bump_env_illum_3_channel_combined", 3, { 2, 1, 0 } },
+	{ "tex_bump_env_illum_3_channel_occlusion_combined", 3, { 2, 1, 0 } },
+	{ "tex_bump_env_alpha_test", 3, { 2, 1, 0 } },
+	{ "tex_bump_env_alpha_test_combined", 3, { 2, 1, 0 } },
+	{ "tex_bump_illum_detail_honor_guard", 3, { 2, 1, 0 } },
+	/* (bump, base, detail; the change colour ones' Xbox constant 2 another
+	value) */
+	{ "tex_bump_two_change_color", 3, { 3, 1, 0 } },
+	{ "tex_bump_four_change_color", 3, { 3, 1, 0 } },
+	{ "tex_bump_env_two_change_color", 3, { 3, 1, 0 } },
+	{ "tex_bump_env_two_change_color_combined", 3, { 3, 1, 0 } },
+	{ "tex_bump_env_two_change_color_indexed", 3, { 3, 1, 0 } },
+	{ "tex_bump_env_four_change_color", 3, { 3, 1, 0 } },
+	{ "tex_bump_env_illum_two_change_color", 3, { 3, 1, 0 } },
+	{ "tex_bump_env_illum_two_change_color_combined", 3, { 3, 1, 0 } },
+};
+
+/* (an Xbox map's shader) its first vertex constants put in MCC's order */
+H2_ALIGN static void xbox_constants_reorder(char const *template_name, float (*constants)[4], long count)
+{
+	char const *slash = strrchr(template_name, '\\');
+	char const *name = slash ? slash + 1 : template_name;
+	float was[5][4];
+	long i;
+	int k;
+
+	for (i = 0; i < (long)(sizeof(xbox_constant_orders) / sizeof(xbox_constant_orders[0])); i++)
+	{
+		if (strcmp(xbox_constant_orders[i].name, name))
+			continue;
+		for (k = 0; k < xbox_constant_orders[i].count; k++)
+		{
+			if (k >= count || xbox_constant_orders[i].xbox_index[k] >= count)
+				return;
+		}
+		memcpy(was, constants, sizeof(float[4]) * (size_t)xbox_constant_orders[i].count);
+		for (k = 0; k < xbox_constant_orders[i].count; k++)
+		{
+			int from = xbox_constant_orders[i].xbox_index[k];
+
+			memcpy(constants[k], from < xbox_constant_orders[i].count ? was[from] : constants[from], sizeof(float[4]));
+		}
+		return;
+	}
+}
+
 /* ---------- public code */
 
 H2_ALIGN boolean h2_material_read(
@@ -522,6 +608,9 @@ H2_ALIGN boolean h2_material_read(
 	}
 	else
 		constant_count = 0;
+	/* (an Xbox map's: MCC's order, xbox_constant_orders) */
+	if (!h2_cache_is_mcc(cache) && !getenv("HALO_H2_XBOX_CONSTANTS_OLD"))
+		xbox_constants_reorder(template_name, scales, constant_count);
 	if (h2_cache_block(cache, definitions + 0x0C, 4, &colour_count, &colours))
 	{
 		if (colour_count > MAXIMUM_CONSTANTS)
