@@ -1302,6 +1302,15 @@ static void set_local_player_controls_from_player_profile(
 			break;
 	}
 
+#ifndef HALO_CONSOLE_NO_CONTROLS
+	/* port: Halo 2 and Halo 3 modes' own button layouts, each game's kept
+	apart from Halo's (port/linux/src/controller_layout.c); Halo's the
+	profile's, as above */
+	controller_layout_game_buttons(
+		config_string(controller_layout_game_setting(controller_layout_game(), "controls.controller_layout")),
+		preferences.game_control_to_xbox_buttons);
+
+#endif
 	preferences.invert_look = controls->invert_look;
 	preferences.invert_look_aircraft_control = controls->flight_stick_aircraft_controls;
 	controller_index = player_ui_globals.single_player_controller[local_player_index];
@@ -1433,7 +1442,8 @@ void player_ui_get_local_player_layouts(
 }
 
 /* port: the custom layout changed (config.toml's controls.controller_layout):
-every local player whose profile uses it takes it */
+every local player whose profile uses it takes it; in Halo 2 and Halo 3
+modes, every local player the game's own layout (controller_layout.c) */
 void player_ui_custom_layout_changed(
 	void)
 {
@@ -1442,7 +1452,11 @@ void player_ui_custom_layout_changed(
 	for (local_player_index = 0; local_player_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local_player_index++)
 	{
 		if (player_ui_globals.local_players[local_player_index].profile.controller_settings.button_preset ==
-			_button_preset_custom)
+			_button_preset_custom
+#ifndef HALO_CONSOLE_NO_CONTROLS
+			|| controller_layout_game() != CONTROLLER_GAME_HALO
+#endif
+			)
 		{
 			set_local_player_controls_from_player_profile(local_player_index);
 		}

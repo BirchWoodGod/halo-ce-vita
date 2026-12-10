@@ -138,4 +138,56 @@ const char *controller_layout_kind_title(int kind);
 Switch's) and the name the pad gives */
 int controller_layout_kind(int sdl_type, const char *name);
 
+/* ---------- each game's own controls (Halo 2 and Halo 3 modes)
+
+As Halo: The Master Chief Collection has them, each game keeps its own
+controls: its own button layouts (Halo 3's are its disc's six - Default,
+Southpaw, Boxer, Green Thumb, Bumper Jumper, Walkie Talkie - with its RB for
+action and reload and X for its equipment), its own custom layout
+(controls_halo3.controller_layout, controls_halo2.controller_layout) and its
+own keyboard and mouse keys (controls_halo3.jump ...: empty is Halo's own
+key). Halo (the game number 0) is the table above, its settings and its
+profile's button_preset, exactly as before: nothing here changes them. */
+enum
+{
+	CONTROLLER_GAME_HALO = 0,
+	CONTROLLER_GAME_HALO2 = 2,
+	CONTROLLER_GAME_HALO3 = 3,
+};
+
+/* the game whose controls are in force: halo2_mode.c's halo2_mode_game, set
+when the mode is picked (Halo until then, and always in a build without the
+modes) */
+void controller_layout_set_game(int game);
+int controller_layout_game(void);
+
+/* a game's button layouts, Custom the last (Halo: CONTROLLER_PRESET_COUNT) */
+int controller_layout_game_preset_count(int game);
+int controller_layout_game_custom_preset(int game);
+/* a game's layout by its name as its menus show it ("Green Thumb", any
+case), or -1 */
+int controller_layout_game_preset_named(int game, const char *name);
+const char *controller_layout_game_preset_title(int game, int preset);
+/* a game's preset's layout; Custom's is custom_text read onto the game's
+default (controller_layout_game_parse) */
+void controller_layout_game_preset(int game, int preset, const char *custom_text,
+	unsigned char layout[CONTROLLER_ACTION_COUNT]);
+int controller_layout_game_parse(int game, const char *text, unsigned char layout[CONTROLLER_ACTION_COUNT]);
+/* an action's name in the game ("USE EQUIPMENT" for Halo 3's flashlight) */
+const char *controller_layout_game_action_title(int game, int action);
+/* the config.toml setting of the game's own for one of Halo's controls
+settings ("controls.jump" -> "controls_halo3.jump"); Halo's own for Halo */
+const char *controller_layout_game_setting(int game, const char *setting);
+
+/* the layout the game's menus chose (Halo 2 and Halo 3: their own profile
+files keep it), and who to tell when the Controls screen chooses another */
+void controller_layout_set_game_preset(int game, int preset);
+int controller_layout_game_preset_chosen(int game);
+extern void (*controller_layout_game_preset_changed)(int game, int preset);
+
+/* player_ui.c: the buttons of the game in force, in place of the profile's
+(custom_text: its custom layout's setting). FALSE for Halo: the profile's
+own then, as before */
+int controller_layout_game_buttons(const char *custom_text, unsigned char layout[CONTROLLER_ACTION_COUNT]);
+
 #endif

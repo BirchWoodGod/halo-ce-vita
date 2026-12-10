@@ -78,6 +78,7 @@ this front end alone, never to this engine's menus or its Guide).
 #include "h3_font.h"
 #include "h3_frame.h"
 #include "h3_net.h"
+#include "../../src/controller_layout.h"
 #include "mpbots.h"
 #include "../../src/port_folders.h"
 #include "sound/game_sound.h"
@@ -2547,13 +2548,57 @@ static void profile_save(void)
 	platform_log("h3 menu: Halo 3's settings saved to %s", path);
 }
 
+/* BUTTON LAYOUT's option as Halo 3's layout (controller_layout.c's, by the option's name; the
+disc's order without the datasource), and back */
+static int button_layout_preset(short option)
+{
+	struct h3m_spinner const *spinner = &h3m_spinners[_h3m_slot_controls][2];
+	int preset = option >= 0 && option < spinner->count ?
+		controller_layout_game_preset_named(CONTROLLER_GAME_HALO3, spinner->options[option].name) : -1;
+
+	return preset >= 0 ? preset : option < 0 || option >= controller_layout_game_preset_count(CONTROLLER_GAME_HALO3) ? 0 : option;
+}
+
+static short button_layout_option(int preset)
+{
+	struct h3m_spinner const *spinner = &h3m_spinners[_h3m_slot_controls][2];
+	short k;
+
+	for (k = 0; k < spinner->count; k++)
+		if (controller_layout_game_preset_named(CONTROLLER_GAME_HALO3, spinner->options[k].name) == preset)
+			return k;
+	return (short)preset;
+}
+
+static void profile_save(void);
+
+/* Halo 3's button layout in force (each game's own, as MCC keeps them: controller_layout.c),
+the local players' controls made again */
+static void button_layout_apply(void)
+{
+	int preset = button_layout_preset(h3p.options[_h3m_slot_controls][2]);
+
+	controller_layout_set_game_preset(CONTROLLER_GAME_HALO3, preset);
+	player_ui_custom_layout_changed();
+	platform_log("h3 menu: Halo 3's button layout %s", controller_layout_game_preset_title(CONTROLLER_GAME_HALO3, preset));
+}
+
+/* (controls_screen.c: the Controls screen chose another of Halo 3's layouts - Custom after a
+button changed -: kept with Halo 3's settings) */
+static void button_layout_changed(int game, int preset)
+{
+	if (game != CONTROLLER_GAME_HALO3)
+		return;
+	h3p.options[_h3m_slot_controls][2] = button_layout_option(preset);
+	profile_save();
+}
+
 /* the game controls this engine's profile has too, set in it: look inversion, look sensitivity,
-auto look centering, the stick layout (the same four) and the button layout (Halo 3's southpaw,
-boxer, green thumb and bumper jumper as this engine's nearest presets; walkie talkie the default) */
+auto look centering and the stick layout (the same four). The button layout is Halo 3's own
+(button_layout_apply), no longer this engine's nearest preset written in Halo's profile, which
+keeps Halo's own */
 static void profile_controls_apply(void)
 {
-	static byte const buttons[6] = { _button_preset_standard, _button_preset_swap_triggers, _button_preset_swap_b_and_left_trigger,
-		_button_preset_swap_b_and_right_thumb, _button_preset_bumper_jumper, _button_preset_standard };
 	long profile_index = player_ui_get_active_player_profile_index(0);
 	struct player_profile profile;
 	short const *o = h3p.options[_h3m_slot_controls];
@@ -2564,13 +2609,12 @@ static void profile_controls_apply(void)
 		return;
 	profile.controller_settings.invert_look = o[0] != 0;
 	profile.controller_settings.look_sensitivity = (byte)((o[1] < 0 ? 0 : o[1] > 9 ? 9 : o[1]) + 1);
-	profile.controller_settings.button_preset = buttons[o[2] < 0 || o[2] > 5 ? 0 : o[2]];
 	profile.controller_settings.joystick_preset = (byte)(o[3] < 0 || o[3] >= NUMBER_OF_JOYSTICK_PRESETS ? 0 : o[3]);
 	profile.controller_settings.autocenter = o[4] != 0;
 	player_profile_save(profile_index, &profile);
-	platform_log("h3 menu: the profile's controls set (inverted %d, sensitivity %d, buttons %d, sticks %d, centering %d)", (int)(o[0] != 0),
-		(int)profile.controller_settings.look_sensitivity, (int)profile.controller_settings.button_preset,
-		(int)profile.controller_settings.joystick_preset, (int)(o[4] != 0));
+	platform_log("h3 menu: the profile's controls set (inverted %d, sensitivity %d, sticks %d, centering %d)", (int)(o[0] != 0),
+		(int)profile.controller_settings.look_sensitivity, (int)profile.controller_settings.joystick_preset, (int)(o[4] != 0));
+	button_layout_apply();
 }
 
 /* Halo 3's settings this mode acts on outside the front end: SCREEN BRIGHTNESS (the frame pass's:
@@ -2608,6 +2652,8 @@ static boolean crouch_filter(short local_player_index, boolean held)
 
 static void game_settings_apply(void)
 {
+	controller_layout_game_preset_changed = button_layout_changed;
+	button_layout_apply();
 	h3_frame_brightness_set(h3p.options[_h3m_slot_display][1]);
 	player_control_crouch_filter = crouch_filter;
 	platform_log("h3 menu: settings in the game: brightness %d, subtitles %s, crouch %s", (int)h3p.options[_h3m_slot_display][1],
@@ -3222,6 +3268,31 @@ static void spinners_read(struct h3_cache *cache)
 	h3m_spinners[_h3m_slot_emblem][2].count = 2;
 	h3m_spinners[_h3m_slot_emblem][2].options[0].name = "On";
 	h3m_spinners[_h3m_slot_emblem][2].options[1].name = "Off";
+	/* (BUTTON LAYOUT: the disc's six, then this port's Custom - Halo 3's own buttons, set on the
+	Controls screen that X opens: controller_layout.c, controls_screen.c) */
+	{
+		struct h3m_spinner *buttons = &h3m_spinners[_h3m_slot_controls][2];
+
+		if (buttons->count > 0 && buttons->count < H3M_MAXIMUM_OPTIONS &&
+			controller_layout_game_preset_named(CONTROLLER_GAME_HALO3, buttons->options[buttons->count - 1].name) !=
+				controller_layout_game_custom_preset(CONTROLLER_GAME_HALO3))
+		{
+			struct h3m_option *custom = &buttons->options[buttons->count++];
+
+			memset(custom, 0, sizeof(*custom));
+			custom->name = "Custom";
+			custom->description = "Custom. Your own buttons for Halo 3: press X to change them.";
+			snprintf(custom->key, sizeof(custom->key), "custom");
+		}
+		if (getenv("HALO_H3_MENU_LOG"))
+		{
+			short k;
+
+			for (k = 0; k < buttons->count; k++)
+				platform_log("h3 menu: button layout %d %s: preset %d", (int)k, buttons->options[k].name ? buttons->options[k].name : "-",
+					controller_layout_game_preset_named(CONTROLLER_GAME_HALO3, buttons->options[k].name));
+		}
+	}
 	for (row = 0; row < (short)NUMBEROF(model_rows); row++)
 		screen_string_by_text(model, model_rows[row], h3m.settings_texts[_h3m_slot_model][row], 48);
 	for (row = 0; row < (short)NUMBEROF(color_rows); row++)
@@ -7286,6 +7357,28 @@ void h3_menu_update(void)
 	if (attract_update(now, screen))
 		return;
 	rows = screen_row_count(screen);
+#if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_CONTROLS)
+	/* (the Controls screen over the menu takes the input: the buttons kept as held, so the one that
+	closes it is not the menu's too; the layout it chose shown on BUTTON LAYOUT's screen) */
+	{
+		boolean controls_screen_active(void);
+		static boolean was_up;
+
+		if (controls_screen_active())
+		{
+			for (input = 0; input < NUMBER_OF_H3M_INPUTS; input++)
+				h3m.held[input] = input_down((short)input);
+			was_up = TRUE;
+			return;
+		}
+		if (was_up)
+		{
+			was_up = FALSE;
+			if (screen == _h3m_screen_settings_button)
+				h3m.focus[h3m.depth - 1] = option_value(_h3m_slot_controls, 2);
+		}
+	}
+#endif
 	scripted = test_press();
 	for (input = 0; input < NUMBER_OF_H3M_INPUTS; input++)
 	{
@@ -7442,6 +7535,19 @@ void h3_menu_update(void)
 			return;
 		/* (the custom games lobby's X: Edit Game Options - the host's; the joined machine's party leader sets them) */
 		case _h3m_x:
+#if defined(HALO_GAME_BROWSER) && !defined(HALO_CONSOLE_NO_CONTROLS)
+			/* (GAME CONTROLS and BUTTON LAYOUT's X: Halo 3's own Controls screen - its buttons, Custom when one is
+			changed, and its keyboard and mouse keys: controls_screen.c, over the menu) */
+			if (screen == _h3m_screen_settings_button || (screen == _h3m_screen_settings_controls && !h3m.editing))
+			{
+				void controls_screen_open(short local_player_index, short page);
+
+				sound_play(H3_MENU_SOUND_ACCEPT);
+				platform_log("h3 menu: Halo 3's controls screen");
+				controls_screen_open(0, (short)(screen == _h3m_screen_settings_button ? 0 : -1));
+				return;
+			}
+#endif
 			if ((screen == _h3m_screen_lobby && h3_net_mode() != H3_NET_JOINED) || screen == _h3m_screen_lobby_forge)
 			{
 				h3o_defaults();
