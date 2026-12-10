@@ -47,10 +47,11 @@ enum
 	_play_goal_enemy,
 	_play_goal_giant,
 	_play_goal_point,       /* (h3-play round 2: HALO_H3_PLAY_ROUTE's next point) */
+	_play_goal_control,     /* (h3-camp5: the control that opens a closed door in his way) */
 	NUMBER_OF_PLAY_GOALS,
 };
 
-static char const *const play_goal_names[NUMBER_OF_PLAY_GOALS] = { "none", "trigger volume", "device", "vehicle", "squad", "enemy", "giant", "route point" };
+static char const *const play_goal_names[NUMBER_OF_PLAY_GOALS] = { "none", "trigger volume", "device", "vehicle", "squad", "enemy", "giant", "route point", "control" };
 
 #define PLAY_BUTTON_FIRE 1
 #define PLAY_BUTTON_GRENADE 2
@@ -95,6 +96,9 @@ static struct
 	boolean alive_seen;
 	unsigned long reverts_seen;
 	long edge_refusals, edge_logged;    /* (h3-camp4: steps not taken toward a kill volume) */
+	/* (h3-camp5, Fable camp4 C8: the last nav assist - its volume, clock and the put-backs then: one that ends in a put-back
+	within 3 s is not made again) */
+	long assist_volume, assist_clock, assist_put_backs;
 	/* (HALO_H3_PLAY_ROUTE="x y z; x y z; ..": a test - placed at the first point, walked through the others in turn) */
 	real_point3d route[16];
 	short route_count, route_index;
@@ -622,6 +626,36 @@ static long play_wait_enemies(struct h3s_script const *t, real_point3d const *he
 		}
 	}
 	return NONE;
+}
+
+static long campaign_put_backs(void);
+
+/* (h3-camp5, Fable camp4 C6) a closed door within 4 units of him whose position group a powered control works: that control
+(NONE), its place in at, the door's name in door */
+static long play_door_control(real_point3d const *here, real_point3d *at, char const **door)
+{
+	long i, k, best = NONE;
+	float best_d = 25.0f;
+
+	for (i = 0; i < h3d.count; i++)
+	{
+		struct h3d_machine const *m = &h3d.machines[i];
+		float dx = m->place[0] - here->x, dy = m->place[1] - here->y;
+
+		if (m->type != 0 || m->position_group < 0 || DEVICE_OPENING(m) > 0.5f || sqrtf(dx * dx + dy * dy) > 4.0f || fabsf(m->place[2] - here->z) > 3.0f)
+			continue;
+		for (k = 0; k < h3dk.count; k++)
+		{
+			float cx = h3dk.c[k].place[0] - here->x, cy = h3dk.c[k].place[1] - here->y, d = sqrtf(cx * cx + cy * cy);
+
+			if (h3dk.c[k].position_group != m->position_group || !devices_control_powered(k) || d >= best_d || h3s.clock - h3dk.c[k].last_use < 300)
+				continue;
+			best = k, best_d = d;
+			at->x = h3dk.c[k].place[0], at->y = h3dk.c[k].place[1], at->z = h3dk.c[k].place[2];
+			*door = m->name >= 0 && m->name < h3s.object_count ? h3s.objects[m->name].name : m->tag;
+		}
+	}
+	return best;
 }
 
 static void play_choose(long unit, real_point3d const *here)
@@ -1231,6 +1265,13 @@ static void play_update(long unit)
 		}
 	}
 
+	if (h3p.assist_volume != NONE && h3p.assist_clock && h3s.clock >= h3p.assist_clock && h3s.clock - h3p.assist_clock <= 90 &&
+		campaign_put_backs() != h3p.assist_put_backs && !(getenv("HALO_H3_ASSIST_REPEAT") && atoi(getenv("HALO_H3_ASSIST_REPEAT"))))
+	{
+		h3p.volume_given_up[h3p.assist_volume] = TRUE;
+		run_event("assist", "the assist into %s ended in a put-back: not made again (the volume given up)", h3s.volumes[h3p.assist_volume].name);
+		h3p.assist_volume = NONE;
+	}
 	if (h3s.clock % 15 == 3)
 		play_grenade_watch(unit);
 	if (h3s.clock % 900 == 450)
@@ -1293,7 +1334,7 @@ static void play_update(long unit)
 		return;
 	}
 	/* the goal, every 1.5 s */
-	if (h3s.clock % 45 == 0 && (h3p.goal_kind != _play_goal_enemy))
+	if (h3s.clock % 45 == 0 && h3p.goal_kind != _play_goal_enemy && h3p.goal_kind != _play_goal_control)
 		play_choose(unit, &here);
 
 	if (seated && !h3p.was_seated)
@@ -1409,7 +1450,7 @@ static void play_update(long unit)
 			play_path_search(unit, &here);
 		play_waypoint(&here, &waypoint);
 		distance = sqrtf(distance_squared3d(&here, &h3p.goal));
-		reach = h3p.goal_kind == _play_goal_device ? 1.2f : h3p.goal_kind == _play_goal_vehicle ? 0.6f : h3p.goal_kind == _play_goal_giant ? 12.0f : 1.0f;
+		reach = h3p.goal_kind == _play_goal_device ? 1.2f : h3p.goal_kind == _play_goal_control ? 1.3f : h3p.goal_kind == _play_goal_vehicle ? 0.6f : h3p.goal_kind == _play_goal_giant ? 12.0f : 1.0f;
 		/* (a volume: in it is there) */
 		if (h3p.goal_kind == _play_goal_volume && player_in_volume(h3p.goal_index))
 			distance = 0.0f;
@@ -1431,6 +1472,20 @@ static void play_update(long unit)
 			relative = move_yaw - face_yaw;
 			ly = cosf(relative);
 			lx = -sinf(relative);
+		}
+		else if (h3p.goal_kind == _play_goal_control)
+		{
+			/* (h3-camp5: at the control: the action button pressed once a second (a press, not held) until it is used) */
+			if (h3s.clock % 30 < 4)
+				buttons |= PLAY_BUTTON_ACTION;
+			if (h3dk.c[h3p.goal_index].last_use >= h3p.goal_since)
+			{
+				run_event("device", "the player opened the door by its control: walks on");
+				h3p.goal_kind = _play_goal_none;
+				h3p.path_valid = FALSE;
+			}
+			else if (h3s.clock - h3p.goal_since > 600)
+				play_give_up("pressed the control 20 s, nothing");
 		}
 		else if (h3p.goal_kind == _play_goal_device || h3p.goal_kind == _play_goal_vehicle)
 		{
@@ -1498,6 +1553,22 @@ static void play_update(long unit)
 			}
 			if (stuck == 151)
 				h3p.path_clock = -100000;
+			/* (h3-camp5, Fable camp4 C6: no headway for 8 s with a closed door beside him that a control works: the control
+			walked to and pressed, as a player opens it. HALO_H3_PLAY_DOOR_CONTROLS=0: not) */
+			if (stuck == 240 && h3p.goal_kind != _play_goal_control && !(getenv("HALO_H3_PLAY_DOOR_CONTROLS") && !atoi(getenv("HALO_H3_PLAY_DOOR_CONTROLS"))))
+			{
+				real_point3d at;
+				char const *door = "";
+				long control = play_door_control(&here, &at, &door);
+
+				if (control != NONE)
+				{
+					char why[96];
+
+					snprintf(why, sizeof(why), "which opens %s, shut in his way", door);
+					play_goal_set(_play_goal_control, control, &at, why);
+				}
+			}
 			if (stuck > 750)
 			{
 				char ahead[200];
@@ -1519,6 +1590,9 @@ static void play_update(long unit)
 					if (object_get(unit)->object.parent_object_index != NONE)
 						unit_scripting_exit_vehicle(unit);
 					run_move(unit, volume, "the play harness's navigation assist");
+					h3p.assist_volume = volume;
+					h3p.assist_clock = h3s.clock;
+					h3p.assist_put_backs = campaign_put_backs();
 					h3p.goal_kind = _play_goal_none;
 					h3p.path_valid = FALSE;
 				}

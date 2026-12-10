@@ -85,6 +85,23 @@ struct h3d_machine
 	long sticky_count;
 };
 
+/* (h3-camp5, Fable camp4 C6: Halo 3's controls - the switches and door panels the player presses -: the scenario's
+Controls (0x168, 0x78 each; the device part as the machines': power group 0x6C, position group 0x6E, device flags 0x70).
+As Halo's device_set_desired_position, a script's device_set_position of a control sets its position group (the door of
+that group follows); as Halo's control_toggle on a touch, the player's action button within H3D_CONTROL_REACH of a powered
+control toggles its group (type 0's rule: over a half -> 0, else 1; the control tag's type is not read, STAND-IN). 020's
+command-centre door (cave_a_door_command) opens only by its panel 020_01_c1a: the walker stood at it 25 s and was assisted.
+HALO_H3_CONTROLS=0: none, as before) */
+#define H3D_MAXIMUM_CONTROLS 256
+#define H3D_CONTROL_REACH 1.6f
+
+static struct
+{
+	long count, uses, script_sets;
+	struct { short name, power_group, position_group; unsigned long device_flags; float place[3]; float power; long last_use; } c[H3D_MAXIMUM_CONTROLS];
+	boolean action_was;
+} h3dk;
+
 /* a door's opening: its position, or one less it when the placement's device flags say Position Reversed (bit 3 -
 020's hangar_a_left/right_door: initially open, reversed: shut at 1) */
 #define DEVICE_OPENING(m) (((m)->device_flags & 8) ? 1.0f - (m)->position : (m)->position)
@@ -326,6 +343,131 @@ static void devices_gather(struct h3_cache *cache, unsigned long scenario)
 	}
 	platform_log("h3 devices: %ld machines the level places (%ld doors, %ld of them automatic; %ld platforms; %ld named)", h3d.count, doors,
 		automatic, platforms, named);
+	memset(&h3dk, 0, sizeof(h3dk));
+	if (!(getenv("HALO_H3_CONTROLS") && !atoi(getenv("HALO_H3_CONTROLS"))) && h3_cache_block(cache, scenario + 0x168, 0x78, &count, &placements))
+	{
+		for (i = 0; i < count && h3dk.count < H3D_MAXIMUM_CONTROLS; i++)
+		{
+			unsigned char e[0x78];
+			long k, doors_in_group = 0;
+			char first[64];
+
+			if (!h3_cache_read(cache, placements + 0x78 * (unsigned long)i, 0x78, e) || (short)get16(e) < 0 || (get32(e + 4) & 0x9))
+				continue;
+			h3dk.c[h3dk.count].name = (short)get16(e + 2);
+			h3dk.c[h3dk.count].place[0] = getf(e + 8), h3dk.c[h3dk.count].place[1] = getf(e + 12), h3dk.c[h3dk.count].place[2] = getf(e + 16);
+			h3dk.c[h3dk.count].power_group = (short)get16(e + 0x6C);
+			h3dk.c[h3dk.count].position_group = (short)get16(e + 0x6E);
+			h3dk.c[h3dk.count].device_flags = get32(e + 0x70);
+			h3dk.c[h3dk.count].power = (h3dk.c[h3dk.count].device_flags & 2) ? 0.0f : 1.0f;
+			h3dk.c[h3dk.count].last_use = -100000;
+			first[0] = 0;
+			for (k = 0; k < h3d.count; k++)
+				if (h3dk.c[h3dk.count].position_group >= 0 && h3d.machines[k].position_group == h3dk.c[h3dk.count].position_group)
+				{
+					if (!doors_in_group++)
+						snprintf(first, sizeof(first), "%s", h3d.machines[k].name >= 0 && h3d.machines[k].name < h3s.object_count ?
+							h3s.objects[h3d.machines[k].name].name : h3d.machines[k].tag);
+				}
+			if (h3d.log || doors_in_group)
+				platform_log("h3 devices: control %s at %.1f %.1f %.1f: power group %d, position group %d, flags %lx; machines of its group %ld (%s)",
+					h3dk.c[h3dk.count].name >= 0 && h3dk.c[h3dk.count].name < h3s.object_count ? h3s.objects[h3dk.c[h3dk.count].name].name : "(no name)",
+					h3dk.c[h3dk.count].place[0], h3dk.c[h3dk.count].place[1], h3dk.c[h3dk.count].place[2], (int)h3dk.c[h3dk.count].power_group,
+					(int)h3dk.c[h3dk.count].position_group, h3dk.c[h3dk.count].device_flags, doors_in_group, first);
+			h3dk.count++;
+		}
+		platform_log("h3 devices: %ld controls the level places", h3dk.count);
+	}
+}
+
+/* (h3-camp5) a control's power (its own, and its power group's when the scripts set one) */
+static boolean devices_control_powered(long k)
+{
+	short g = h3dk.c[k].power_group;
+
+	if (g >= 0 && g < H3S_MAXIMUM_DEVICE_GROUPS && h3s.group_known[g])
+		return h3s.group_value[g] > 0.0f;
+	return h3dk.c[k].power > 0.0f;
+}
+
+/* (h3-camp5, h3_campaign.c's device step) a script's device_set_position of a named control: its position group set */
+static void devices_control_set(long name, float value)
+{
+	long k;
+
+	for (k = 0; k < h3dk.count; k++)
+	{
+		short g = h3dk.c[k].position_group;
+
+		if (h3dk.c[k].name != name || g < 0 || g >= H3S_MAXIMUM_DEVICE_GROUPS)
+			continue;
+		h3s.group_value[g] = value;
+		h3s.group_known[g] = TRUE;
+		h3s.group_serial[g]++;
+		h3s.group_immediate[g] = FALSE;
+		h3dk.script_sets++;
+	}
+}
+
+/* (h3-camp5) the player's action button pressed (not held) within reach of a powered control with a position group: as
+Halo's control_toggle */
+static void devices_controls_update(void)
+{
+	long player = local_player_get_player_index(0);
+	long unit = player != NONE ? player_get(player)->unit_index : NONE;
+	struct object_datum *object = unit != NONE ? object_try_and_get(unit) : NULL;
+	boolean action;
+	real_point3d here;
+	long k, best = NONE;
+	float best_d = H3D_CONTROL_REACH;
+
+	if (!h3dk.count || !object || (object->object.type != _object_type_biped) || object->object.parent_object_index != NONE)
+	{
+		h3dk.action_was = FALSE;
+		return;
+	}
+	action = (((struct unit_datum *)object)->unit.control_flags & FLAG(_unit_control_action_bit)) != 0;
+	if (!action || h3dk.action_was)
+	{
+		h3dk.action_was = action;
+		return;
+	}
+	h3dk.action_was = TRUE;
+	object_get_origin(unit, &here);
+	for (k = 0; k < h3dk.count; k++)
+	{
+		float dx = h3dk.c[k].place[0] - here.x, dy = h3dk.c[k].place[1] - here.y, dz = h3dk.c[k].place[2] - here.z, d = sqrtf(dx * dx + dy * dy);
+
+		if (h3dk.c[k].position_group < 0 || h3dk.c[k].position_group >= H3S_MAXIMUM_DEVICE_GROUPS || fabsf(dz) > 2.0f || d >= best_d ||
+			!devices_control_powered(k) || h3s.clock - h3dk.c[k].last_use < 30)
+			continue;
+		best = k, best_d = d;
+	}
+	if (best == NONE)
+		return;
+	{
+		short g = h3dk.c[best].position_group, name = h3dk.c[best].name;
+		float now = h3s.group_known[g] ? h3s.group_value[g] : (name >= 0 && name < H3S_MAXIMUM_DEVICES && h3s.device_known[name] ? h3s.device_position[name] : 0.0f);
+		float value = now > 0.5f ? 0.0f : 1.0f;
+
+		h3s.group_value[g] = value;
+		h3s.group_known[g] = TRUE;
+		h3s.group_serial[g]++;
+		h3s.group_immediate[g] = FALSE;
+		if (name >= 0 && name < H3S_MAXIMUM_DEVICES)
+		{
+			h3s.device_position[name] = value;
+			h3s.device_known[name] = TRUE;
+			h3s.device_serial[name]++;
+			h3s.device_immediate[name] = FALSE;
+			h3s.device_time[name] = 0.0f;
+		}
+		h3dk.c[best].last_use = h3s.clock;
+		h3dk.uses++;
+		h3s.progress++;
+		run_event("device", "the player used the control %s (%.1f units away): its position group %d to %.0f", name >= 0 && name < h3s.object_count ?
+			h3s.objects[name].name : "(no name)", best_d, (int)g, value);
+	}
 }
 
 /* each machine's object in the level made now: found by its place */
@@ -776,6 +918,7 @@ static void devices_update(void)
 	}
 	if (!h3d.on || !h3d.count)
 		return;
+	devices_controls_update();
 	devices_test_commands();
 	if (h3s.clock - h3d.bind_clock >= 60 || h3s.clock < h3d.bind_clock)
 	{
@@ -1419,6 +1562,14 @@ static void devices_flag(long name, long which, float value, char const *who)
 		else
 			m->machine_flags = value != 0.0f ? m->machine_flags & ~(1UL << 5) : m->machine_flags | (1UL << 5);
 		changed++;
+	}
+	if (which == 1)
+	{
+		long k;
+
+		for (k = 0; k < h3dk.count; k++)
+			if (h3dk.c[k].name == name)
+				h3dk.c[k].power = value, changed++;
 	}
 	if (h3d.log && name >= 0 && name < h3s.object_count)
 		platform_log("h3 devices: %s: %s %s %.0f (%ld machines)", who, h3s.objects[name].name, which == 1 ? "power" : which == 2 ?
