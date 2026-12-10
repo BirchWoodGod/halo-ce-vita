@@ -1231,6 +1231,30 @@ static boolean gp_test_command(char const *command)
 			}
 		}
 	}
+	else if (!strncmp(command, "killai ", 7))
+	{
+		/* ("killai NAME", build round 2: every living actor whose variant's
+		name holds NAME killed - the leader-death test) */
+		struct object_iterator iterator;
+		struct object_datum *other;
+		long killed = 0;
+
+		object_iterator_new(&iterator, _object_mask_biped, 0);
+		while ((other = object_iterator_next(&iterator)) != NULL)
+		{
+			struct unit_datum *u = (struct unit_datum *)other;
+			char const *name = tag_get_name(other->definition_index);
+
+			if (iterator.index == unit_index || u->unit.actor_index == NONE || !name || !strstr(name, command + 7) ||
+				TEST_FLAG(other->object.damage_flags, _object_dead_bit))
+			{
+				continue;
+			}
+			unit_kill(iterator.index);
+			killed++;
+		}
+		platform_log("gp %ld: killai %s: %ld killed", (long)game_time_get(), command + 7, killed);
+	}
 	else if (!strncmp(command, "tp ", 3))
 	{
 		/* ("tp X Y YAW", build round 2: the player put on the ground at X Y,

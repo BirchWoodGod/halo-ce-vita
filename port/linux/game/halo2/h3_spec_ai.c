@@ -108,6 +108,7 @@ static struct sa_rule const sa_rules[] =
 };
 
 #define SA_RULE_COUNT ((long)NUMBEROF(sa_rules))
+#define SA_GAP_TICKS 11
 
 /* per actor (by its absolute index) */
 static struct
@@ -518,6 +519,18 @@ static void sa_bursts(long absolute, long actor_index, struct actor_datum *actor
 		}
 		else if (actor->control.fire_state_timer < interval + 2)
 			actor->control.fire_state_timer = (short)(interval + 2);
+	}
+	/* (a burst is the trigger's: when the actor stopped pulling - its aim
+	not on, its line blocked - for more than a round's gap and 3 ticks, its
+	burst ends there, as the counted bursts of AM-7 end at the trigger) */
+	if (!pulled && state == _actor_fire_state_bursting && sa_actors[absolute].rounds_fired > 0 &&
+		tick - sa_actors[absolute].last_round_tick > SA_GAP_TICKS)
+	{
+		actor->control.fire_state_timer = 0;
+		if (sa.log)
+			platform_log("h3 spec ai: burst %ld actor %lx rule %d: cut at %d rounds of %d (no pull for %ld ticks)", tick,
+				(unsigned long)actor_index, (int)sa_actors[absolute].rule, (int)sa_actors[absolute].rounds_fired,
+				(int)sa_actors[absolute].rounds_wanted, tick - sa_actors[absolute].last_round_tick);
 	}
 	if (state == _actor_fire_state_pausing && previous == _actor_fire_state_bursting)
 	{
