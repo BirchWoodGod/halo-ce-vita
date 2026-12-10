@@ -1625,7 +1625,7 @@ void object_cause_damage(
 	{
 		real random_damage = real_random_range(
 			damage_definition->damage_lower_bound,
-			damage_definition->damage_upper_bound);
+			damage_definition->damage_upper_bound); HALO2({ extern boolean h2_spec_damage_on(void); if (h2_spec_damage_on()) random_damage = damage_definition->category == _damage_category_melee ? damage_definition->damage_minimum : damage_definition->damage_upper_bound; })
 
 		total_damage =
 			((1.f - damage->scale) * damage_definition->damage_minimum +
@@ -2783,7 +2783,7 @@ static void area_of_effect_cause_damage_to_object(
 			epicenter,
 			&object->object.bounding_sphere_center,
 			&damage->direction);
-		distance = normalize3d(&damage->direction);
+		distance = normalize3d(&damage->direction); HALO2({ extern real h2_spec_area_distance(long object_index, real_point3d const *epicenter, real distance); distance = h2_spec_area_distance(object_index, epicenter, distance); })
 		/* port: MCC's Boom skull doubles an explosion's radii (mcc_skulls.c) */
 		radius_delta = (damage_effect->cutoff_radius - damage_effect->falloff_radius) * mcc_skulls_blast_scale();
 		if (radius_delta > 0.f)

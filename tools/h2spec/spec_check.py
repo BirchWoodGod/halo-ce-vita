@@ -21,6 +21,18 @@ Measures (spec rule -> what is counted here):
   E-V2   Elite shield recharge per tick                                 spec: 1/180 (0.00556)
   W-*    AI bursts per weapon: rounds, in-burst interval, pause         (weapons.md table)
   speeds moving speed median / p90 per kind in fight                    spec: grunt 1.0-1.2/1.76-1.88, elite 2.0-2.1/2.53, marine fixed 2.06
+Round 2 (answers.md, ai-perception.md, round-2 sections):
+  R-AS3b ticks from the target's last shot to 8 -> 9 (Covenant), from the last one to 9 -> 8   spec: next tick / ~20
+  R-AS6  first status of each actor (by squad)                          spec: the squad's, default 3
+  R-AS8  status after an unfound noise (4 -> 2 if it was 1, 4 -> 3 if 3)
+  R-AS10 ticks from an unseen (4) target's death to dropping it        spec: exactly 150
+  R-TK1b noise: hearers' distance, tell delay                          spec: <= ~22 wu, next tick, status 4
+  P-S1   sighting events (distance)                                     spec: at once within ~7 wu in front
+  G-F1   flee entries after an Elite's death: same squad / other squads  spec: grunt 8/8, grunt_major 3/6; other squads none
+  Q8     cover bout length by kind (p10/median/p90)                     spec: marine 91/165/368, grunt 74/140/295; elite 6-88
+  Q2     marine cover: status shares, share of ticks firing             spec: 4 50 %, fire 5.3 %
+  J-R1/2 Jackal crouch share, fight distance                           spec: 46-65 %, median 7.0-7.7 wu
+  R-AC1  plasma bolts that damaged the player / fired, by kind         spec: Jackal ~55 %, Grunt ~31 %, Elite PR 39-72 % (6-9 wu)
 """
 import csv, json, statistics, sys, collections
 
@@ -31,7 +43,7 @@ def rows(path):
     return [r for r in csv.DictReader(lines) if None not in r.values()]
 
 def kind_of(character):
-    for k in ('grunt', 'elite', 'marine'):
+    for k in ('grunt', 'elite', 'marine', 'jackal'):
         if character.startswith(k):
             return k
     return 'other'
@@ -203,6 +215,162 @@ def analyse(run):
             sp[kind_of(r['character'])].append(float(r['speed']))
     res['speeds (moving, fight/search)'] = {k: {'median': round(med(v), 2), 'p90': round(pct(v, 90), 2), 'max': round(max(v), 2), 'n': len(v)}
                                             for k, v in sp.items() if v}
+    res.update(round2(actors, events, kind))
+    return res
+
+def ab(x):
+    """a datum index as the events' ids print it (the absolute index: the low 16 bits)"""
+    try:
+        return str(int(float(x)) & 0xFFFF) if int(float(x)) != -1 else '-1'
+    except ValueError:
+        return x
+
+def round2(actors, events, kind):
+    res = {}
+    shots = collections.defaultdict(list)    # unit -> shot ticks
+    for e in events:
+        if e['kind'] == 'shot':
+            shots[ab(e['id'])].append(int(e['tick']))
+    def last_shot(unit, t):
+        xs = [s for s in shots.get(unit, []) if s < t]
+        return max(xs) if xs else None
+    up, down = collections.defaultdict(list), collections.defaultdict(list)
+    target = {}
+    for e in events:
+        if e['kind'] != 'status':
+            continue
+        a, old, new, t = e['id'], int(float(e['a'])), int(float(e['b'])), int(e['tick'])
+        k = kind.get(a, kind_of(e['text']))
+        if old == 8 and new == 9:
+            s = last_shot(ab(e['other']), t)
+            up[k].append(t - s if s is not None else -1)
+        if old == 9 and new == 8:
+            s = last_shot(ab(e['other']), t)
+            down[k].append(t - s if s is not None else -1)
+    for k in sorted(set(up) | set(down)):
+        res['R-AS3b 8->9 ticks after target shot ' + k] = summary(up[k])
+        res['R-AS3b 9->8 ticks after target shot ' + k] = summary(down[k])
+    first = {}
+    for r in actors:
+        key = (r['actor'], r.get('unit'))
+        if key not in first:
+            first[key] = (r['squad'], r['status'])
+    res['R-AS6 first status by squad'] = dict(collections.Counter('%s:%s' % v for v in first.values()))
+    # deaths (actors.csv: first row with body <= 0, else the last row seen if it stops before the end; damage events for any object)
+    deaths = collections.defaultdict(list)   # unit (absolute index: reused) -> death ticks
+    for e in events:
+        if e['kind'] == 'damage' and float(e['d']) <= 0 and float(e['c']) > 0:
+            deaths[ab(e['id'])].append(int(e['tick']))
+    unit_of, squad_of, char_of, dead_actor = {}, {}, {}, {}
+    last_row = {}
+    for r in actors:
+        a = r['actor']
+        unit_of[a] = ab(r['unit']) if r.get('unit') else None; squad_of[a] = r['squad']; char_of[a] = r['character']
+        if float(r['body']) <= 0 and a not in dead_actor:
+            dead_actor[a] = int(r['tick'])
+        last_row[a] = int(r['tick'])
+    end = max(last_row.values()) if last_row else 0
+    for a, t in last_row.items():
+        if a not in dead_actor and t < end - 2:
+            dead_actor[a] = t + 1
+    for a, t in dead_actor.items():
+        if unit_of.get(a) and not any(abs(x - t) < 3 for x in deaths[unit_of[a]]):
+            deaths[unit_of[a]].append(t)
+    def died_before(u, t):
+        xs = [x for x in deaths.get(u, []) if x <= t]
+        return max(xs) if xs else None
+    # R-AS8 / R-AS10
+    last_target, at4 = {}, {}
+    drop, after_noise = [], collections.Counter()
+    for e in events:
+        if e['kind'] != 'status':
+            continue
+        a, old, new, t = e['id'], int(float(e['a'])), int(float(e['b'])), int(e['tick'])
+        if e['other'] not in ('-1', ''):
+            last_target[a] = ab(e['other'])
+        if old == 4 and new <= 3:
+            d = died_before(last_target.get(a), t)
+            if d is not None:
+                drop.append(t - d)
+            else:
+                after_noise['4->%d' % new] += 1
+    res['R-AS10 unseen dead target dropped after (ticks)'] = summary(drop)
+    res['R-AS8 4 -> base, target alive'] = dict(after_noise)
+    hear = [(float(e['b'])) for e in events if e['kind'] == 'hear']
+    res['R-TK1b hear distances'] = summary([round(x, 1) for x in hear])
+    res['R-TK1b tell delays'] = summary([float(e['a']) for e in events if e['kind'] == 'tell'])
+    res['P-S1 sight-at-once distances'] = summary([round(float(e['a']), 2) for e in events if e['kind'] == 'sight'])
+    # G-F1 flee after an Elite's death
+    flee_at = collections.defaultdict(list)
+    for e in events:
+        if e['kind'] == 'beh' and '>flee' in e['text']:
+            flee_at[e['id']].append(int(e['tick']))
+    same, other = collections.Counter(), collections.Counter()
+    for a, t in dead_actor.items():
+        if not char_of.get(a, '').startswith('elite'):
+            continue
+        for b in char_of:
+            if not char_of[b].startswith('grunt') or b in dead_actor and dead_actor[b] <= t:
+                continue
+            c = char_of[b].split(' ')[0]
+            fled = any(t <= f <= t + 10 for f in flee_at.get(b, []))
+            (same if squad_of[b] == squad_of[a] else other)['%s %s' % (c, 'fled' if fled else 'stayed')] += 1
+    res['G-F1 grunts after an Elite death, same squad'] = dict(same)
+    res['G-F1 grunts after an Elite death, other squads'] = dict(other)
+    res['G-F flee ticks by kind'] = dict(collections.Counter(kind_of(r['character']) for r in actors if r['beh'] == 'flee' and float(r['body']) > 0))
+    # Q8 cover bouts
+    since, bouts = {}, collections.defaultdict(list)
+    for e in events:
+        if e['kind'] != 'beh':
+            continue
+        k = kind.get(e['id'], kind_of(e['text'].split(' ', 1)[1] if ' ' in e['text'] else ''))
+        if '>cover' in e['text']:
+            since[e['id']] = int(e['tick'])
+        elif e['text'].startswith('cover>') and e['id'] in since:
+            bouts[k].append(int(e['tick']) - since.pop(e['id']))
+    for k, v in bouts.items():
+        res['Q8 cover bouts ' + k] = {'n': len(v), 'p10': pct(v, 10), 'median': med(v), 'p90': pct(v, 90), 'min': min(v), 'max': max(v)}
+    # Q2 marines in cover
+    fired = collections.Counter((e['id'], int(e['tick'])) for e in events if e['kind'] == 'fire')
+    st, n, f = collections.Counter(), 0, 0
+    for r in actors:
+        if kind_of(r['character']) == 'marine' and r['beh'] == 'cover':
+            n += 1; st[r['status']] += 1; f += 1 if fired[(r['actor'], int(r['tick']))] else 0
+    if n:
+        res['Q2 marine cover: status shares'] = {s: round(100.0 * c / n, 1) for s, c in sorted(st.items())}
+        res['Q2 marine cover: ticks firing'] = '%d of %d (%.1f %%)' % (f, n, 100.0 * f / n)
+    # Jackals
+    jr = [r for r in actors if kind_of(r['character']) == 'jackal' and float(r['body']) > 0]
+    if jr:
+        res['J-R1 jackal crouch share'] = '%.1f %% of %d' % (100.0 * sum(1 for r in jr if r.get('crouch') == '1') / len(jr), len(jr))
+        res['J-R2 jackal fight distance'] = summary([round(float(r['distance']), 1) for r in jr if r['beh'] == 'fight' and float(r['distance']) > 0])
+    # accuracy against the player: rounds fired at him / rounds that damaged him, by kind and weapon
+    player_units = set()
+    for e in events:
+        if e['kind'] == 'damage' and ('masterchief' in e['text'].split('|')[1] or 'spartan' in e['text'].split('|')[1]):
+            player_units.add(ab(e['id']))
+    kind_by_unit = {unit_of[a]: kind.get(a) for a in unit_of}
+    tgt = {}
+    for r in actors:
+        tgt[(r['actor'], int(r['tick']))] = (ab(r['target']), float(r['distance']))
+    shotsk, hitsk, dist = collections.Counter(), collections.Counter(), collections.defaultdict(list)
+    for e in events:
+        if e['kind'] == 'fire' and e['text'].startswith('plasma'):
+            t, d = tgt.get((e['id'], int(e['tick'])), (None, -1))
+            if t in player_units:
+                k = (kind.get(e['id']), e['text'])
+                shotsk[k] += 1; dist[k].append(d)
+        if e['kind'] == 'damage' and ab(e['id']) in player_units and kind_by_unit.get(ab(e['other'])):
+            eff = e['text'].split('|')[0]
+            if 'plasma' in eff:
+                hitsk[kind_by_unit[ab(e['other'])]] += 1
+    acc = {}
+    for (k, w), c in shotsk.items():
+        acc['%s %s' % (k, w)] = 'fired %d at %.1f wu median' % (c, med(dist[(k, w)]))
+    for k, c in hitsk.items():
+        tot = sum(v for (kk, w), v in shotsk.items() if kk == k)
+        acc['%s hits' % k] = '%d of %d (%.0f %%)' % (c, tot, 100.0 * c / tot if tot else 0)
+    res['R-AC1 accuracy vs player'] = acc
     return res
 
 def summary(xs):

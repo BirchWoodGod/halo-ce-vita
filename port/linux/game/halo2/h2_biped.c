@@ -3486,6 +3486,13 @@ H2_ALIGN static void damage_write(struct h2_biped_host const *host, struct made_
 	writef(host->at(c, resistance + offsetof(struct damage_resistance, port_body_recharge_fraction)), info.body_recharge_fraction);
 	write16(host->at(c, resistance + offsetof(struct damage_resistance, shield_material_type)),
 		h2_damage_player_material_type(species, _h2_damage_shield));
+	/* (spec h2/combat-damage.md D-1, ai-elite.md E-R11, measured: on a campaign level the player's shield takes the
+	Covenant's plasma as the Elites' shields do - the plasma pistol's bolt 7.35, the plasma rifle's 10.5 (x1.5 of 4.9 / 7.0)
+	"on the player's shield and on Elite shields alike"; D-13: an explosion x0.5 on it. Here the species' multiplayer
+	material type gave 2.94 / 14.0 (01b, h2-build1's n01b-b7 trace). The shield's armor class: the energy shield class of
+	the Elite's and the Master Chief's shields (class 0, h2_damage.c), used by damage.c only with the spec's rules on in a
+	campaign level (h2_damage_class_scale) - multiplayer keeps the species' type) */
+	write16(host->at(c, resistance + offsetof(struct damage_resistance, pad0)), 0 + 1);
 	material_count = (long)read32(host->at(c, resistance + offsetof(struct damage_resistance, materials)));
 	materials = read32(host->at(c, resistance + offsetof(struct damage_resistance, materials) + 4));
 	for (i = 0; i < material_count && materials >= host->link; i++)

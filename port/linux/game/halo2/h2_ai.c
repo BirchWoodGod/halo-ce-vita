@@ -2356,6 +2356,7 @@ struct rt_squad
 	squad's - the scenario's script index, NONE) */
 	short location_scripts[MAXIMUM_CE_STARTING_LOCATIONS];
 	short script;
+	short start_status;   /* (spec h2/ai-model.md R-AS6: its actors' status before any contact, 1..3) */
 	short placed;         /* actors placed so far (ai_spawn_count) */
 	short living_seen;    /* (the log: deaths) */
 	short order;          /* its order now (NONE) */
@@ -4007,6 +4008,13 @@ H2_ALIGN void h2_ai_map_loaded(
 					s->location_swarms[k] = get16(l + 0x2E);
 				}
 			}
+			/* (spec h2/ai-model.md R-AS6, answers Q4: the status its actors have before any contact - level data, 1, 2 or 3,
+			default 3. The field the spec names, "squad +0x38: 1 in the squads that start at 3, 0 in those at 1 or 2",
+			reads 0xFFFF in every 03a squad here; the u16 that does follow the spec's 03a list (0 in e1_cov_inf0_0/0_1/0_3
+			and the Drones' e1_cov_inf2_4, 1 in the other e1 squads) is the one this port reads at +0x3C as the squad's
+			initial weapon - a weapon, not a status. Until the spec writer names the field (h2-build2 impl.md), the
+			spec's default, 3, for every squad: right for 01b (every actor) and most of 03a) */
+			s->start_status = 3;
 		}
 		if (!rt.squads)
 			rt.squad_count = 0;
@@ -9836,7 +9844,7 @@ H2_ALIGN static void clumps_update(void)
 from its target at the character's peer dead retreat chance (a Grunt's 0.25), at its second peer dead retreat chance (0.5)
 when the last peer died less than 2 s before; it tests no style switch. In place of this engine's friend-killed panic,
 which wanted the killer in view (actor_stimulus.c: h2_ai_peer_deaths_own) */
-H2_ALIGN static void peer_dead_retreat(long dead_unit_index, short dead_type, short dead_team, short dead_clump)
+H2_ALIGN static void peer_dead_retreat(long dead_unit_index, short dead_type, short dead_team, short dead_clump, short dead_squad)
 {
 	struct data_iterator iterator;
 	struct actor_datum *actor;
@@ -9859,9 +9867,13 @@ H2_ALIGN static void peer_dead_retreat(long dead_unit_index, short dead_type, sh
 		{
 			continue;
 		}
-		/* (the dead one's clump: its last one, clumps_update) */
-		if (dead_clump == NONE || clump_of_actor(iterator.datum_index) != dead_clump)
+		/* (the dead one's clump: its last one, clumps_update. Spec h2/ai-grunt.md G-F5 (answers Q1): its squad - a
+		squad mate's death) */
+		if (spec_on() ? dead_squad == NONE || actor_h2_squad(iterator.datum_index) != dead_squad :
+			dead_clump == NONE || clump_of_actor(iterator.datum_index) != dead_clump)
+		{
 			continue;
+		}
 		definition = actor_definition_get(actor->meta.definition_index);
 		chance = rt.peer_death_time[absolute] != 0 && now - rt.peer_death_time[absolute] < 2 * 30 ?
 			*(real const *)&definition->panic.unused[3] : definition->panic.panic_chance_friend_killed;
@@ -13341,7 +13353,7 @@ H2_ALIGN static boolean clump_has(long actor_index, short type, long excluded_un
 	return FALSE;
 }
 
-H2_ALIGN static void leader_dead_retreat(long dead_unit_index, short dead_type, short dead_team, short dead_clump)
+H2_ALIGN static void leader_dead_retreat(long dead_unit_index, short dead_type, short dead_team, short dead_clump, short dead_squad)
 {
 	struct data_iterator iterator;
 	struct actor_datum *actor;
@@ -13390,10 +13402,24 @@ H2_ALIGN static void leader_dead_retreat(long dead_unit_index, short dead_type, 
 		if (threat == NONE)
 			continue;
 		/* (the dead one was in its clump - its last one, clumps_update -, and none of its type is left there) */
-		if (dead_clump == NONE || clump_of_actor(iterator.datum_index) != dead_clump)
+		/* (spec h2/ai-grunt.md G-F1, answers Q1, measured: the death of the Elite in the Grunt's own squad - grunts 8 of 8,
+		grunt_majors 3 of 6, at 0.4-3.9 wu, no radius; an Elite of another squad is not their leader: 01b's waves put
+		Elite and Grunts in different squads and 23 Elite deaths gave no flee. Each Grunt rolls its character's leader
+		dead retreat chance below - grunt 1.0, grunt_major 0.5. Another of the leader's type left in the squad still
+		leads it, as before in the clump - the spec has no such case) */
+		if (spec_on())
+		{
+			if (dead_squad == NONE || actor_h2_squad(iterator.datum_index) != dead_squad ||
+				spec_squad_has(iterator.datum_index, dead_squad, dead_type, dead_unit_index))
+			{
+				continue;
+			}
+		}
+		else if (dead_clump == NONE || clump_of_actor(iterator.datum_index) != dead_clump ||
+			clump_has(iterator.datum_index, dead_type, dead_unit_index))
+		{
 			continue;
-		if (clump_has(iterator.datum_index, dead_type, dead_unit_index))
-			continue;
+		}
 		if (actor->stimuli.panic_type < 8 /* _actor_panic_friend_leader_type_killed */ &&
 			real_seed_random(get_global_random_seed_address()) < definition->panic.panic_chance_leader_type_killed)
 		{
@@ -13526,8 +13552,8 @@ H2_ALIGN static void kills_update(void)
 				;
 			if (rt.watched[k].squad != NONE && x == (short)NUMBEROF(rt.script_killed))
 			{
-				leader_dead_retreat(rt.watched[k].unit_index, rt.watched[k].type, rt.watched[k].team, rt.watched[k].clump);
-				peer_dead_retreat(rt.watched[k].unit_index, rt.watched[k].type, rt.watched[k].team, rt.watched[k].clump);
+				leader_dead_retreat(rt.watched[k].unit_index, rt.watched[k].type, rt.watched[k].team, rt.watched[k].clump, rt.watched[k].squad);
+				peer_dead_retreat(rt.watched[k].unit_index, rt.watched[k].type, rt.watched[k].team, rt.watched[k].clump, rt.watched[k].squad);
 			}
 		}
 		rt.watched[k] = rt.watched[--rt.watched_count];

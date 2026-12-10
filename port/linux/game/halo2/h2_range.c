@@ -2285,6 +2285,84 @@ static boolean line_start(char const *line)
 			platform_log("range: blast: no damage effect \"%s\" or no point", what);
 		return FALSE;
 	}
+	/* (h2-build2, spec h2 round 2) "killchar SQUAD PREFIX": the level squad's actors whose character starts with PREFIX
+	killed as by damage (unit_kill - not ai_kill, which a leader's Grunts ignore): ai-grunt.md G-F1's leader kill.
+	"blastat EFFECT NAME DX DY DZ": "blast" at a layout thing's origin + (DX, DY, DZ) - combat-damage.md D-12/D-14's
+	distances from the unit's origin */
+	/* (h2-build2) "place SQUAD" / "erase SQUAD": a level squad placed at its own starting points (as ai_place) / erased */
+	if (!strcmp(word, "place") || !strcmp(word, "erase"))
+	{
+		char squad[48];
+		long actors[32];
+
+		if (sscanf(line, "%*s %47s", squad) == 1)
+			platform_log("range: %s %s: %d actors", word, squad, (int)h2_ai_range_squad(squad, !strcmp(word, "place") ? 1 : 3, actors, 32));
+		return FALSE;
+	}
+	if (!strcmp(word, "killchar"))
+	{
+		char squad[48], prefix[32];
+		long actors[32];
+		short n, k;
+
+		if (sscanf(line, "%*s %47s %31s", squad, prefix) == 2 && (n = h2_ai_range_squad(squad, 0, actors, 32)) > 0)
+		{
+			for (k = 0; k < n; k++)
+			{
+				struct actor_datum *actor = actor_try_and_get(actors[k]);
+				char const *name = actor && actor->meta.variant_definition_index != NONE ? tag_get_name(actor->meta.variant_definition_index) : NULL;
+				char const *slash = name ? strrchr(name, '\\') : NULL;
+
+				if (!name || strncmp(slash ? slash + 1 : name, prefix, strlen(prefix)) || actor->meta.unit_index == NONE)
+					continue;
+				platform_log("range: killchar %s: %s (unit %08lx)", squad, slash ? slash + 1 : name, (unsigned long)actor->meta.unit_index);
+				track_line("event\t%ld\t0\t%s\tkillchar %s %08lx", (long)game_time_get(), squad, slash ? slash + 1 : name,
+					(unsigned long)actor->meta.unit_index);
+				unit_kill(actor->meta.unit_index);
+			}
+		}
+		return FALSE;
+	}
+	if (!strcmp(word, "blastat"))
+	{
+		char what[160] = "", name[32] = "", *plus;
+		float dx = 0.0f, dy = 0.0f, dz = 0.0f;
+		struct range_thing *thing;
+		long effect;
+
+		if (sscanf(line, "%*s %159s %31s %f %f %f", what, name, &dx, &dy, &dz) >= 2 && (thing = thing_find(name)) != NULL &&
+			thing->object_index != NONE && object_try_and_get(thing->object_index))
+		{
+			struct object_datum *o = object_get(thing->object_index);
+			real_point3d at;
+			real shield = o->object.shield_vitality, body = o->object.body_vitality;
+			struct damage_data damage;
+
+			for (plus = what; (plus = strchr(plus, '+')) != NULL; )
+				*plus = ' ';
+			if ((effect = tag_find_named('jpt!', what)) == NONE)
+			{
+				platform_log("range: blastat: no damage effect \"%s\"", what);
+				return FALSE;
+			}
+			at = o->object.position;
+			at.x += dx, at.y += dy, at.z += dz;
+			damage_data_new(&damage, effect);
+			damage.origin = at;
+			damage.epicenter = at;
+			scenario_location_from_point(&damage.location, &at);
+			area_of_effect_cause_damage(&damage, NONE);
+			o = object_get(thing->object_index);
+			platform_log("range: blastat %s (radius %.2f..%.2f) %s origin-distance %.3f middle-distance %.3f: shield %.4f -> %.4f body %.4f -> %.4f "
+				"(points: shield %.3f body %.3f; max %.1f/%.1f)",
+				tag_get_name(effect), damage_effect_definition_get(effect)->falloff_radius, damage_effect_definition_get(effect)->cutoff_radius,
+				name, distance3d(&at, &o->object.position), distance3d(&at, &o->object.bounding_sphere_center), shield, o->object.shield_vitality,
+				body, o->object.body_vitality, (shield - o->object.shield_vitality) * o->object.maximum_shield_vitality,
+				(body - o->object.body_vitality) * o->object.maximum_body_vitality, o->object.maximum_shield_vitality, o->object.maximum_body_vitality);
+			o->object.shield_vitality = shield, o->object.body_vitality = body;
+		}
+		return FALSE;
+	}
 	if (!strcmp(word, "vitality"))
 	{
 		/* "vitality NAME SHIELD BODY": a layout thing's shield and body set (fractions of its maximums) */

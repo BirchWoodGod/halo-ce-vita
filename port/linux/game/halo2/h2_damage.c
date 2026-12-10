@@ -1098,3 +1098,38 @@ H2_ALIGN boolean h2_damage_class_scale(void const *definition, unsigned short ar
 	*damage *= (real)modifiers->multiplier[armor_class - 1] * (1.0f / 1024.0f);
 	return TRUE;
 }
+
+/* the damage rules of the behaviour spec (spec h2/combat-damage.md round 2): a Halo 2 level's, campaign or
+multiplayer, unless HALO_H2_AI_SPEC=0 (as before) */
+H2_ALIGN boolean h2_spec_damage_on(void)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = HALO_ENV_ONCE("HALO_H2_AI_SPEC") && atoi(HALO_ENV_ONCE("HALO_H2_AI_SPEC")) == 0;
+	return !off && h2_damage_rules();
+}
+
+/* (damage.c, area_of_effect_cause_damage_to_object; damage.c's random_damage) spec h2/combat-damage.md D-9 (answers
+Q3, measured): a round does its damage effect's upper bound, fixed (spread 0 over every weapon in 17 traces; the SMG's
+lower bound is 0 and every round did 4.75) - the random draw is still made, so the game's random numbers run as
+before. D-16: the player's standing melee strike does the melee effect's lower bound (20; upper 60: "inferred: more with
+a lunge", not measured). Both in damage.c's own line.
+
+D-12/D-14 (measured): an explosion's damage at distance d is lower + (upper - lower) * clamp((r_max - d) / (r_max -
+r_min)), nothing beyond r_max - this engine's own falloff (damage.c: the minimum, the random part scaled, nothing at a
+scale of 0) with the radii read as r_min / r_max -, and d is measured to the target's surface, not its middle: on flat
+ground the retail table fits d = (the distance from the blast to the unit's origin) - 0.165 wu exactly (frag at 1.40 ->
+50.64 on the shield, at 1.90 -> 25.80, nothing at 1.95; plasma at 1.60 -> 28.00). Here d was the distance to the
+unit's bounding-sphere middle, ~0.2 wu farther (the rounds' "~10 points under"). Bipeds only (the spec's cases) */
+#define H2_SPEC_AREA_SURFACE 0.165f
+H2_ALIGN real h2_spec_area_distance(long object_index, real_point3d const *epicenter, real distance)
+{
+	struct object_datum *object;
+	real d;
+
+	if (!h2_spec_damage_on() || !(object = object_try_and_get(object_index)) || object->object.type != _object_type_biped)
+		return distance;
+	d = (real)sqrt(distance_squared3d(epicenter, &object->object.position)) - H2_SPEC_AREA_SURFACE;
+	return d > 0.0f ? d : 0.0f;
+}

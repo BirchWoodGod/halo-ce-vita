@@ -17,7 +17,7 @@ HALO_STATE_TRACE_OBJECTS=<file>  also every object, a row each tick (finding whi
                              vx,vy,vz,body,shield (the same CSV rules; "object" keys the rows)
 HALO_STATE_TRACE_ACTORS=<file>   (Halo 2 levels) every AI actor, a row each tick:
                              tick,actor,character,squad,team,x,y,z,speed,status,beh,action,
-                             target,distance,body,shield,fire - status on the spec's 0..9
+                             target,distance,body,shield,fire,unit,crouch - status on the spec's 0..9
                              scale, beh the spec's behaviour name (h2_ai_spec.inc); works
                              without HALO_STATE_TRACE
 HALO_STATE_TRACE_EVENTS=<file>   (Halo 2 levels) events as they happen:
@@ -115,7 +115,7 @@ static void state_trace_open(
 	path = getenv("HALO_STATE_TRACE_ACTORS");
 	if (path && path[0] && (state_trace_globals.actors = fopen(path, "w")) != NULL)
 		fprintf(state_trace_globals.actors, "# chupa-state-trace %d\n# source=chupathingy\n# kind=actors\n# tick_rate=%d\n"
-			"tick,actor,character,squad,team,x,y,z,speed,status,beh,action,target,distance,body,shield,fire\n",
+			"tick,actor,character,squad,team,x,y,z,speed,status,beh,action,target,distance,body,shield,fire,unit,crouch\n",
 			STATE_TRACE_VERSION, (int)TICKS_PER_SECOND);
 	path = getenv("HALO_STATE_TRACE_EVENTS");
 	if (path && path[0] && (state_trace_globals.events = fopen(path, "w")) != NULL)

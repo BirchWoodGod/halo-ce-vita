@@ -23,7 +23,27 @@ itself calls inferred, kept only where it is low-risk.
 
 HALO_H2_AI_SPEC=0: all of it off (the status read off this engine's target
 type, the cover rules this engine's), for before/after comparisons. The
-traces work either way. */
+traces work either way.
+
+Round 2 (docs/spec/h2/answers.md Q1-Q9, ai-perception.md, the round-2
+sections of every file):
+  - the status an actor has with no target is its squad's, from the level
+    (ai-model.md R-AS6, answers Q4: 1, 2 or 3, default 3); after a lost
+    target 1 -> 2, 3 stays 3 (R-AS8); a squad mate of a spotter wakes 1 -> 3
+    (R-AS9); an unseen dead target is dropped 150 ticks after its death
+    (R-AS10, answers Q2);
+  - status 9 on the tick after the target fires (allies: any enemy), back to 8
+    20 ticks after the last shot that counts (R-AS3b, answers Q6);
+  - a target spreads by gunfire, not by squad (R-TK1b, answers Q7): every
+    shot is a noise heard ~22 wu away (ai-perception.md P-H1..P-H3), the
+    Covenant hearers get the shooter (an enemy) or its target (a friend's
+    shot) as status 4 on the next tick - round 1's wave tell is gone;
+  - close and in front is seen at once (ai-perception.md P-S1);
+  - Grunts flee when the Elite of their own squad dies, peers by the same
+    squad (ai-grunt.md G-F1/G-F5, answers Q1; h2_ai.c's leader_dead_retreat);
+  - cover bouts by the measured lengths (answers Q8: Marines median 165,
+    Grunts 140; Elites leave with the shield still at 0);
+  - Jackals named (ai-jackal-brute.md round 2) for the traces and timers. */
 
 static real spec_random(void);
 
@@ -33,27 +53,40 @@ enum
 	SPEC_KIND_GRUNT,
 	SPEC_KIND_ELITE,
 	SPEC_KIND_MARINE,
+	SPEC_KIND_JACKAL,
 };
 
 /* the spec's timers, by character kind (ticks; 30 a second) */
 struct spec_timing
 {
-	short react;        /* clear_los (8) -> dangerous (9) after reaching 8, the target a threat: ai-model.md R-AS4 (median: grunts 20, marines 16, elites 24) */
-	short threat_hold;  /* dangerous (9) -> clear_los (8) without a new threat: ai-model.md R-AS3 (median: grunts 42, marines 29, elites 48) */
 	short visible;      /* visible (7) -> certain (6) without line of sight: ai-model.md R-AS1 (exactly 10) */
 	short certain;      /* certain (6) -> uninspected (4): ai-model.md R-AS2 (marines median 15, grunts 16) */
 };
 
 static struct spec_timing const spec_timings[] =
 {
-	{ 20, 40, 10, 15 },   /* (other characters: not measured - the grunt/marine middle) */
-	{ 20, 42, 10, 16 },   /* grunt */
-	{ 24, 48, 10, 15 },   /* elite (R-AS2: elites read 2-4 ticks in 3 cases, inferred interrupted; the marines' 15 kept) */
-	{ 16, 29, 10, 15 },   /* marine */
+	{ 10, 15 },   /* (other characters: not measured - the marines') */
+	{ 10, 16 },   /* grunt */
+	{ 10, 15 },   /* elite (R-AS2: elites read 2-4 ticks in 3 cases, inferred interrupted; the marines' 15 kept) */
+	{ 10, 15 },   /* marine */
+	{ 10, 16 },   /* jackal (not measured: the grunts') */
 };
 
-/* the wave's tell delay: 0..12 ticks (ai-model.md R-TK1) */
-#define SPEC_TELL_MAXIMUM_DELAY 12
+/* spec h2/ai-model.md R-AS3b (answers Q6, measured): 9 -> 8 about 20 ticks after the last shot that counts */
+#define SPEC_THREAT_HOLD 20
+/* spec h2/ai-perception.md P-H1 (measured): a battle-rifle burst is heard to ~22 wu (every actor within 21.6 wu
+reacted, none at 23.1 or more); an AI plasma pistol's at least 15 wu (answers Q7). Every shot's reach here */
+#define SPEC_HEARING_DISTANCE 22.0f
+/* spec h2/ai-model.md R-AS9 / ai-perception.md P-H5 (measured): a squad mate within ~2 wu of a spotter wakes 1 -> 3 in
+1-4 ticks */
+#define SPEC_WAKE_DISTANCE 2.0f
+/* spec h2/ai-model.md R-AS10 (measured): an unseen (status 4) target that died is dropped exactly 150 ticks after */
+#define SPEC_UNSEEN_DEAD_TICKS 150
+/* spec h2/ai-perception.md P-S1 (measured): asleep Jackals saw the player at 6.6-7.0 wu, 7 deg off their facing, in
+1-4 ticks; P-S2: not at 14-20 wu. Seen at once within this distance and angle (the angle: the generic character's
+last perception set's maximum angle, 50 deg - the spec's tag values, inferred) */
+#define SPEC_SIGHT_AT_ONCE_DISTANCE 7.5f
+#define SPEC_SIGHT_AT_ONCE_COSINE 0.6428f
 /* a grunt hit this recently while dangerous takes cover (ai-grunt.md G-R2: the hit 3-18 ticks before) */
 #define SPEC_GRUNT_HIT_TICKS 18
 
@@ -63,8 +96,12 @@ static struct spec_actor
 	long updated;
 	short kind;
 	short status;
+	short start_status; /* (its squad's status before any contact: R-AS6) */
+	boolean woken;      /* (R-AS9: woken 1 -> 3 by a squad mate's sighting) */
+	long wake_tick;
 	long status_tick;
 	long target_unit;
+	long dead_tick;     /* (R-AS10: when its unseen target was found dead) */
 	long seen_tick, clear_tick, threat_tick;
 	long tell_tick, tell_unit, tell_source, tell_from;
 	short burst_shot;   /* (the round of the burst about to be fired: the plasma rifle's 4/5 alternation) */
@@ -72,9 +109,23 @@ static struct spec_actor
 	short cover_ticks;  /* (how long it stays: drawn when it goes in) */
 	long hit_tick;
 	short hit_status;
+	long flee_tick;     /* (G-F2: when its flee began, NONE: not fleeing) */
+	short flee_ticks;   /* (how long it lasts: drawn when it begins) */
 	boolean had_target;
 	short behaviour;
 } spec_actors[RT_MAXIMUM_ACTORS];
+
+/* the shots fired lately (every unit's: the player's too), for the threat (R-AS3b) and the noise (R-TK1b) */
+#define SPEC_SHOTS 64
+static struct spec_shot
+{
+	long unit_index;
+	long tick;
+	short team;
+	real_point3d origin;
+	real_vector3d forward;
+} spec_shots[SPEC_SHOTS];
+static short spec_shot_next;
 
 H2_ALIGN static boolean spec_on(void)
 {
@@ -109,19 +160,36 @@ H2_ALIGN static short spec_kind_of(struct actor_datum const *actor)
 		return SPEC_KIND_ELITE;
 	if (!strncmp(name, "marine", 6))
 		return SPEC_KIND_MARINE;
+	if (!strncmp(name, "jackal", 6))
+		return SPEC_KIND_JACKAL;
 	return SPEC_KIND_OTHER;
 }
 
-/* a status with no target known: this engine's way as before (0 asleep, 1 idle, 2 alert), and 3 (active) once it has
-fought (ai-model.md section 1: "3 active: no target, the idle composite"; ai-marine.md M-R3: after the enemy is dead
-9 -> 3) */
-H2_ALIGN static short spec_base_status(struct actor_datum const *actor, boolean had_target)
+/* spec h2/ai-model.md R-AS6 (answers Q4, measured): the status before any contact is level data, set per squad at its
+placement: 1, 2 or 3, default 3 (01b: every actor). The squad's value (h2_ai.c, rt_squad start_status) is the spec's
+default for every squad for now: the field the spec names does not read as it says in this port (h2_ai.c). An actor
+not of a scenario squad (a test range's): 3 */
+H2_ALIGN static short spec_start_status(long actor_index)
 {
-	if (had_target || actor->state.action == _actor_action_fight)
+	short squad = actor_h2_squad(actor_index);
+
+	if (squad == NONE || squad >= rt.squad_count || !rt.squads)
 		return 3;
-	return actor->state.action == _actor_action_sleep ? 0 :
-		actor->state.action == _actor_action_alert || actor->state.action == _actor_action_search ||
-		actor->state.action == _actor_action_uncover ? 2 : 1;
+	return rt.squads[squad].start_status >= 1 && rt.squads[squad].start_status <= 3 ? rt.squads[squad].start_status : 3;
+}
+
+/* a status with no target known: the squad's (above); after a target, R-AS8 (measured): an actor that was at 1 goes
+back to 2, never to 1 by itself, one at 2 or 3 to its own; a squad mate's sighting wakes 1 -> 3 (R-AS9); ai-marine.md
+M-R3: after the enemy is dead 9 -> 3 */
+H2_ALIGN static short spec_base_status(struct spec_actor const *s, boolean had_target)
+{
+	short status = s->start_status;
+
+	if (s->woken && status < 3)
+		status = 3;
+	if (had_target && status == 1)
+		status = 2;
+	return status;
 }
 
 H2_ALIGN static struct spec_actor *spec_actor_get(long actor_index)
@@ -140,7 +208,9 @@ H2_ALIGN static struct spec_actor *spec_actor_get(long actor_index)
 		s->actor_index = actor_index;
 		s->updated = NONE;
 		s->kind = spec_kind_of(actor);
-		s->status = spec_base_status(actor, FALSE);
+		s->start_status = spec_start_status(actor_index);
+		s->wake_tick = s->dead_tick = NONE;
+		s->status = spec_base_status(s, FALSE);
 		s->status_tick = game_time_get();
 		s->target_unit = NONE;
 		s->seen_tick = s->clear_tick = s->threat_tick = NONE;
@@ -148,6 +218,7 @@ H2_ALIGN static struct spec_actor *spec_actor_get(long actor_index)
 		s->hit_tick = NONE;
 		s->behaviour = NONE;
 		s->cover_tick = NONE;
+		s->flee_tick = NONE;
 	}
 	return s;
 }
@@ -208,8 +279,13 @@ H2_ALIGN static short spec_behaviour_of(long actor_index)
 		/* (hiding after its cover seeking is still cover; a guard after a search is not) */
 		if (actor->target.target_prop_index == NONE)
 			return SPEC_BEH_IDLE;
-		return absolute >= 0 && absolute < RT_MAXIMUM_ACTORS && spec_actors[absolute].actor_index == actor_index &&
-			spec_actors[absolute].behaviour == SPEC_BEH_COVER ? SPEC_BEH_COVER : SPEC_BEH_GUARD;
+		/* (a cower after a flee is the flee's: spec h2/ai-grunt.md G-F2, 56/58 run or 56/59 cower) */
+		if (absolute >= 0 && absolute < RT_MAXIMUM_ACTORS && spec_actors[absolute].actor_index == actor_index &&
+			(spec_actors[absolute].behaviour == SPEC_BEH_COVER || spec_actors[absolute].behaviour == SPEC_BEH_FLEE))
+		{
+			return spec_actors[absolute].behaviour;
+		}
+		return SPEC_BEH_GUARD;
 	case _actor_action_charge:
 		return SPEC_BEH_CHARGE;
 	case _actor_action_vehicle:
@@ -224,53 +300,30 @@ H2_ALIGN static short spec_behaviour_of(long actor_index)
 	}
 }
 
-/* ai-model.md R-TK1 (measured): when one member of a wave first acquires a target (3 -> 8), the others get the same
-target within 0-12 ticks as uninspected (4), even in another squad. Which squads make one wave is spec-inferred: the
-squad itself and the squads of its parent squad group (01b's boarding waves: the Elite leader its own squad, its Grunts
-another). The delay is drawn per actor from the actor's own index and the tick (deterministic, 0..12) */
-H2_ALIGN static void spec_tell_wave(long actor_index, long unit_index, long now)
+/* whether a unit is dead or gone */
+H2_ALIGN static boolean spec_unit_dead(long unit_index)
 {
-	struct actor_datum *source = actor_get(actor_index);
-	short squad = actor_h2_squad(actor_index), group = squad != NONE ? rt.squads[squad].parent : NONE;
-	struct data_iterator iterator;
-	struct actor_datum *other;
+	struct object_datum *unit = unit_index != NONE ? object_try_and_get(unit_index) : NULL;
 
-	if (squad == NONE)
-		return;
-	data_iterator_new(&iterator, actor_data);
-	while ((other = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
-	{
-		short other_squad;
-		struct spec_actor *t;
-
-		if (iterator.datum_index == actor_index || other->meta.team_index != source->meta.team_index || other->meta.swarm ||
-			!actor_alive(iterator.datum_index))
-		{
-			continue;
-		}
-		other_squad = actor_h2_squad(iterator.datum_index);
-		if (other_squad == NONE || (other_squad != squad && (group == NONE || rt.squads[other_squad].parent != group)))
-			continue;
-		t = spec_actor_get(iterator.datum_index);
-		if (!t || t->status > 3 || t->tell_tick != NONE)
-			continue;
-		t->tell_tick = now + (DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index) * 7 + now) % (SPEC_TELL_MAXIMUM_DELAY + 1);
-		t->tell_from = now;
-		t->tell_unit = unit_index;
-		t->tell_source = actor_index;
-	}
+	return !unit || TEST_FLAG(unit->object.damage_flags, _object_dead_bit);
 }
 
-/* the told actor gets the target as a place it has not seen (this engine's uninspected orphan, as ai_magically_see's
-remembered place above): its status 4, and this engine's search/uncover walks it to the reported place (ai-grunt.md
-G-R1, ai-elite.md E-R3) */
+/* the Covenant side (spec h2/answers.md Q7, ai-perception.md: the hearers measured are Covenant actors): an enemy of
+the player's team */
+H2_ALIGN static boolean spec_covenant(struct actor_datum const *actor)
+{
+	return game_team_is_enemy((word)actor->meta.team_index, (word)_game_team_player);
+}
+
+/* spec h2/ai-model.md R-TK1b, ai-perception.md P-H2/P-H3 (measured): the actor gets a target it has not seen - a place
+known, status 4 - and this engine's search/uncover walks it there (ai-grunt.md G-R1, ai-elite.md E-R3) */
 H2_ALIGN static void spec_tell_apply(long actor_index, struct spec_actor *s, long now)
 {
 	struct actor_datum *actor = actor_get(actor_index);
 	long unit = s->tell_unit, source = s->tell_source, delay = now - s->tell_from;
 
 	s->tell_tick = s->tell_unit = s->tell_source = NONE;
-	if (!object_try_and_get_and_verify_type(unit, _object_mask_unit) || actor->target.target_prop_index != NONE)
+	if (!object_try_and_get_and_verify_type(unit, _object_mask_unit) || spec_unit_dead(unit) || actor->target.target_prop_index != NONE)
 		return;
 	if (actor->meta.encounter_index != NONE)
 		encounter_force_activate(actor->meta.encounter_index);
@@ -279,10 +332,250 @@ H2_ALIGN static void spec_tell_apply(long actor_index, struct spec_actor *s, lon
 	if (actor_perception_create_orphan_from_friend(actor_index, unit, NONE, NONE))
 	{
 		s->had_target = TRUE;
+		/* (status 4 now - "on the next tick" after the shot -, not when this engine takes the orphan as its target a
+		tick later) */
+		if (s->status <= 3)
+		{
+			if (h2_state_trace_events_on())
+				h2_state_trace_event("status", actor_index, unit, s->status, 4, 0, 0, spec_variant_name(actor));
+			s->status = 4;
+			s->status_tick = now;
+			s->target_unit = unit;
+		}
 		if (h2_state_trace_events_on())
 			h2_state_trace_event("tell", actor_index, source != NONE ? DATUM_INDEX_TO_ABSOLUTE_INDEX(source) : NONE, (double)delay,
 				(double)unit, 0, 0, spec_variant_name(actor));
 	}
+}
+
+/* (weapons.c, a round leaving a barrel - any unit's, the player's too) spec h2/answers.md Q7 / ai-model.md R-TK1b and
+ai-perception.md P-H1..P-H3 (measured): a shot is a noise. Every Covenant actor within earshot (SPEC_HEARING_DISTANCE,
+walls or not) that has no target yet gets one at status 4 on the next tick: the shooter when it is the hearer's enemy
+(the player firing into the air: P-H1), else the shooter's target when that is the hearer's enemy (a Jackal's first shot
+at the player told squads of other groups 4-15 wu away: Q7) - whatever its squad. With no shot nothing spreads.
+The shot is also kept for the threat rule (R-AS3b, spec_threat_tick) */
+H2_ALIGN void h2_ai_spec_shot(
+	long unit_index,
+	real_point3d const *origin,
+	real_vector3d const *forward)
+{
+	struct unit_datum *unit;
+	struct data_iterator iterator;
+	struct actor_datum *hearer, *shooter_actor = NULL;
+	struct spec_shot *shot;
+	long now = game_time_get(), target = NONE, k;
+	short team;
+
+	if (!spec_on() || !(unit = unit_try_and_get(unit_index)))
+		return;
+	/* (a gunner's turret: the gunner fired) */
+	if (unit->unit.gunner_object_index != NONE && unit_try_and_get(unit->unit.gunner_object_index))
+	{
+		unit_index = unit->unit.gunner_object_index;
+		unit = unit_get(unit_index);
+	}
+	team = unit->object.owner_team_index;
+	/* (one noise a shooter a tick: a burst's several projectiles, a weapon's several markers) */
+	for (k = 0; k < SPEC_SHOTS; k++)
+	{
+		if (spec_shots[k].unit_index == unit_index && spec_shots[k].tick == now)
+			return;
+	}
+	shot = &spec_shots[spec_shot_next];
+	spec_shot_next = (short)((spec_shot_next + 1) % SPEC_SHOTS);
+	shot->unit_index = unit_index;
+	shot->tick = now;
+	shot->team = team;
+	shot->origin = *origin;
+	shot->forward = *forward;
+	if (unit->unit.actor_index != NONE && (shooter_actor = actor_try_and_get(unit->unit.actor_index)) != NULL &&
+		shooter_actor->target.target_prop_index != NONE)
+	{
+		struct prop_datum *prop = prop_get(shooter_actor->target.target_prop_index);
+
+		if (prop && !prop->dead && prop->unit_index != NONE)
+			target = prop->unit_index;
+	}
+	if (h2_state_trace_events_on())
+		h2_state_trace_event("shot", unit_index, target, team, origin->x, origin->y, origin->z,
+			unit->unit.actor_index != NONE && shooter_actor ? spec_variant_name(shooter_actor) : "player");
+	data_iterator_new(&iterator, actor_data);
+	while ((hearer = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		struct object_datum *hearer_unit;
+		struct spec_actor *s;
+		long heard;
+
+		if (hearer->meta.swarm || hearer->meta.unit_index == NONE || hearer->meta.unit_index == unit_index ||
+			!actor_alive(iterator.datum_index) || !spec_covenant(hearer) || hearer->target.target_prop_index != NONE ||
+			!(hearer_unit = object_try_and_get(hearer->meta.unit_index)) ||
+			distance_squared3d(&hearer_unit->object.position, origin) > SPEC_HEARING_DISTANCE * SPEC_HEARING_DISTANCE)
+		{
+			continue;
+		}
+		if (game_team_is_enemy((word)hearer->meta.team_index, (word)team))
+			heard = unit_index;
+		else if (target != NONE && object_try_and_get(target) &&
+			game_team_is_enemy((word)hearer->meta.team_index, (word)object_get(target)->object.owner_team_index))
+		{
+			heard = target;
+		}
+		else
+			continue;
+		if (!(s = spec_actor_get(iterator.datum_index)) || s->status >= 4 || s->tell_tick != NONE)
+			continue;
+		s->tell_tick = now + 1;
+		s->tell_from = now;
+		s->tell_unit = heard;
+		s->tell_source = unit->unit.actor_index;
+		if (h2_state_trace_events_on())
+			h2_state_trace_event("hear", iterator.datum_index, heard, (double)s->status,
+				(real)sqrt(distance_squared3d(&hearer_unit->object.position, origin)), 0, 0, spec_variant_name(hearer));
+	}
+}
+
+/* spec h2/ai-model.md R-AS3b (answers Q6, measured): the last tick before now a shot that makes this actor's status 9
+was fired - for the Covenant, their target's (Elites 84 of 87, Grunts 232 of 245); for allies, any enemy's (64 of 75).
+"Not every shot refreshes it (inferred: only shots toward the actor)" and an armed player firing into the air raised
+no one at 8 (E-25): a Covenant actor's target's shot counts when it leaves within 45 deg of the line to the actor (the
+spec leaves the angle open; this one keeps the measured cases apart). An ally counts an enemy's shot it could hear */
+H2_ALIGN static long spec_threat_tick(struct actor_datum const *actor, long target_unit, long now)
+{
+	struct object_datum *unit = object_try_and_get(actor->meta.unit_index);
+	boolean ally = !spec_covenant(actor);
+	long best = NONE;
+	short k;
+
+	if (!unit)
+		return NONE;
+	for (k = 0; k < SPEC_SHOTS; k++)
+	{
+		struct spec_shot const *shot = &spec_shots[k];
+
+		if (shot->unit_index == NONE || shot->tick >= now || now - shot->tick > SPEC_THREAT_HOLD || shot->tick <= best)
+			continue;
+		if (ally)
+		{
+			if (!game_team_is_enemy((word)actor->meta.team_index, (word)shot->team) ||
+				distance_squared3d(&unit->object.position, &shot->origin) > SPEC_HEARING_DISTANCE * SPEC_HEARING_DISTANCE)
+			{
+				continue;
+			}
+		}
+		else
+		{
+			real_vector3d to;
+			real length, along;
+
+			if (shot->unit_index != target_unit)
+				continue;
+			vector_from_points3d(&shot->origin, &unit->object.bounding_sphere_center, &to);
+			length = magnitude3d(&to);
+			along = dot_product3d(&to, &shot->forward) / (magnitude3d(&shot->forward) > 0.0f ? magnitude3d(&shot->forward) : 1.0f);
+			if (length > 0.0f && along < 0.7071f * length)
+				continue;
+		}
+		best = shot->tick;
+	}
+	return best;
+}
+
+/* spec h2/ai-perception.md P-S1 (measured): close and in front is seen almost at once - asleep Jackals at ~7 wu, 7 deg
+off their facing, went 1 -> 8 in 1-4 ticks. A Covenant actor with no target sees a player inside that distance and
+angle with a clear line (the structure and scenery) on this tick: this engine's perception (its own times) is left
+for everything farther */
+H2_ALIGN static void spec_sight_at_once(long actor_index, struct actor_datum *actor)
+{
+	long players[16];
+	short count, i;
+
+	if (actor->target.target_prop_index != NONE || !spec_covenant(actor) || actor->meta.swarm || actor->meta.dormant)
+		return;
+	count = player_units(players, 16);
+	for (i = 0; i < count; i++)
+	{
+		struct object_datum *target = object_try_and_get(players[i]);
+		real_vector3d to, facing = actor->input.position.body_facing;
+		struct collision_result collision;
+		real length, flat;
+		long prop_index;
+
+		if (!target || TEST_FLAG(target->object.damage_flags, _object_dead_bit) ||
+			!game_team_is_enemy((word)actor->meta.team_index, (word)target->object.owner_team_index))
+		{
+			continue;
+		}
+		vector_from_points3d(&actor->input.position.head_position, &target->object.bounding_sphere_center, &to);
+		length = magnitude3d(&to);
+		if (length > SPEC_SIGHT_AT_ONCE_DISTANCE || length <= 0.0f)
+			continue;
+		flat = (real)sqrt(to.i * to.i + to.j * to.j) * (real)sqrt(facing.i * facing.i + facing.j * facing.j);
+		if (flat <= 0.0f || (to.i * facing.i + to.j * facing.j) < SPEC_SIGHT_AT_ONCE_COSINE * flat)
+			continue;
+		if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+			FLAG(_collision_test_objects_scenery_bit), &actor->input.position.head_position, &to, actor->meta.unit_index, &collision))
+		{
+			continue;
+		}
+		if (actor->meta.encounter_index != NONE)
+			encounter_force_activate(actor->meta.encounter_index);
+		prop_index = prop_get_base_by_unit_index(actor_index, players[i], TRUE, FALSE);
+		if (prop_index != NONE)
+		{
+			actor_handle_unit_effect(actor_index, prop_index, 3);   /* (_ai_unit_effect_magic_sight, ai.c) */
+			if (h2_state_trace_events_on())
+				h2_state_trace_event("sight", actor_index, players[i], length, 0, 0, 0, spec_variant_name(actor));
+		}
+		return;
+	}
+}
+
+/* spec h2/ai-model.md R-AS9 (measured): a squad mate within ~2 wu of an actor that sees a target wakes 1 -> 3 in 1-4
+ticks (no target yet) */
+H2_ALIGN static void spec_wake_squad(long actor_index, long now)
+{
+	short squad = actor_h2_squad(actor_index);
+	struct object_datum *unit = object_try_and_get(actor_get(actor_index)->meta.unit_index);
+	struct data_iterator iterator;
+	struct actor_datum *other;
+
+	if (squad == NONE || !unit)
+		return;
+	data_iterator_new(&iterator, actor_data);
+	while ((other = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		struct object_datum *other_unit;
+		struct spec_actor *t;
+
+		if (iterator.datum_index == actor_index || other->meta.unit_index == NONE || !actor_alive(iterator.datum_index) ||
+			actor_h2_squad(iterator.datum_index) != squad || !(other_unit = object_try_and_get(other->meta.unit_index)) ||
+			distance_squared3d(&other_unit->object.position, &unit->object.position) > SPEC_WAKE_DISTANCE * SPEC_WAKE_DISTANCE)
+		{
+			continue;
+		}
+		if ((t = spec_actor_get(iterator.datum_index)) != NULL && t->status == 1 && !t->woken && t->wake_tick == NONE)
+			t->wake_tick = now + 1 + DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index) % 4;
+	}
+}
+
+/* (h2_ai.c, leader_dead_retreat) whether another living actor of that type is in the squad (spec h2/ai-grunt.md G-F1:
+the squad's leader is its Elite) */
+H2_ALIGN static boolean spec_squad_has(long actor_index, short squad, short type, long excluded_unit)
+{
+	struct data_iterator iterator;
+	struct actor_datum *other;
+
+	data_iterator_new(&iterator, actor_data);
+	while ((other = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		if (iterator.datum_index != actor_index && other->meta.type == type && other->meta.unit_index != excluded_unit &&
+			other->meta.unit_index != NONE && actor_alive(iterator.datum_index) && !spec_unit_dead(other->meta.unit_index) &&
+			actor_h2_squad(iterator.datum_index) == squad)
+		{
+			return TRUE;
+		}
+	}
+	return FALSE;
 }
 
 /* each tick after the actor's perception (h2_ai_magic_sight_update): its status by the spec's rules */
@@ -299,31 +592,60 @@ H2_ALIGN static void spec_status_update(long actor_index)
 		return;
 	s->updated = now;
 	timing = &spec_timings[s->kind];
+	/* (a noise heard last tick: the target given now, R-TK1b - "status 4 on the next tick") */
+	if (s->tell_tick != NONE && now >= s->tell_tick)
+	{
+		if (actor->target.target_prop_index == NONE && s->status <= 3)
+			spec_tell_apply(actor_index, s, now);
+		else
+			s->tell_tick = s->tell_unit = s->tell_source = NONE;
+	}
+	if (s->wake_tick != NONE && now >= s->wake_tick)
+	{
+		s->woken = TRUE;
+		s->wake_tick = NONE;
+	}
+	/* (P-S1: close and in front, seen at once) */
+	if (actor->target.target_prop_index == NONE && s->status <= 3)
+		spec_sight_at_once(actor_index, actor);
 	old = status = s->status;
 	if (actor->target.target_prop_index != NONE)
 		prop = prop_get(actor->target.target_prop_index);
-	if (prop && (prop->dead || !prop->enemy || prop->unit_index == NONE))
+	if (prop && (!prop->enemy || prop->unit_index == NONE))
+		prop = NULL;
+	/* (R-AS10: an unseen target that died is dropped 150 ticks after its death; a seen one at once) */
+	if (prop && (prop->dead || spec_unit_dead(prop->unit_index)))
 		prop = NULL;
 	if (!prop)
 	{
-		status = spec_base_status(actor, s->had_target);
+		/* (a heard target given this tick or last: this engine makes it the actor's target a tick later) */
+		if (old == 4 && now - s->status_tick <= 2 && s->target_unit != NONE && !spec_unit_dead(s->target_unit))
+			return;
+		if (old == 4 && s->target_unit != NONE && spec_unit_dead(s->target_unit))
+		{
+			if (s->dead_tick == NONE)
+				s->dead_tick = now;
+			/* (found dead on the tick after its death) */
+			if (now - s->dead_tick < SPEC_UNSEEN_DEAD_TICKS - 1)
+				return;
+		}
+		status = spec_base_status(s, s->had_target);
 		s->target_unit = NONE;
+		s->dead_tick = NONE;
 	}
 	else
 	{
 		boolean orphan = prop->state >= _prop_state_uninspected_orphan && prop->state <= _prop_state_inspected_orphan;
 		boolean sees = !orphan && prop->visibility > _actor_perception_none;
 		boolean clear = sees && prop->line_of_sight == _ai_line_of_sight_clear;
+		long threat;
 
 		s->target_unit = prop->unit_index;
+		s->dead_tick = NONE;
 		s->had_target = TRUE;
-		/* (a threat, ai-model.md R-AS3: the target's fire noticed - a round it fired just now - or this actor hit.
-		Each is an event: 9 holds for the character's median after the last one, not while a shot's sound lingers) */
-		if ((prop->shooting && prop->unit_effect == 1 /* (_ai_unit_effect_shooting, ai.c) */ && prop->unit_effect_decay_ticks >= 28) ||
-			(s->hit_tick != NONE && now - s->hit_tick <= 1))
-		{
-			s->threat_tick = now;
-		}
+		/* (R-AS3b: the threat is a shot - the target's, toward this actor, for the Covenant; any enemy's for allies) */
+		if ((threat = spec_threat_tick(actor, prop->unit_index, now)) != NONE)
+			s->threat_tick = threat;
 		if (sees)
 			s->seen_tick = now;
 		if (sees && (clear || old <= 6))
@@ -334,14 +656,10 @@ H2_ALIGN static void spec_status_update(long actor_index)
 				status = 8;
 				s->clear_tick = now;
 			}
-			/* (R-AS4: 8 -> 9 once the target is a threat, the character's median after reaching 8; R-AS3: back to
-			8 after its hold without a new threat) */
-			if (s->threat_tick != NONE && now - s->threat_tick <= timing->threat_hold)
-			{
-				if (status == 8 && now - s->clear_tick >= timing->react)
-					status = 9;
-			}
-			else if (status == 9)
+			/* (R-AS3b: 9 on the tick after the shot, back to 8 SPEC_THREAT_HOLD ticks after the last one) */
+			else if (s->threat_tick != NONE && now - s->threat_tick < SPEC_THREAT_HOLD)
+				status = 9;
+			else
 				status = 8;
 		}
 		else if (sees)
@@ -369,7 +687,7 @@ H2_ALIGN static void spec_status_update(long actor_index)
 			case 4:
 				break;
 			default:
-				status = 4;   /* (R-AS5: a target it has not seen itself - told, 3 -> 4) */
+				status = 4;   /* (R-AS5, P-H3: a target it has not seen itself - heard, 1/2/3 -> 4) */
 				break;
 			}
 		}
@@ -380,18 +698,9 @@ H2_ALIGN static void spec_status_update(long actor_index)
 		s->status_tick = now;
 		if (h2_state_trace_events_on())
 			h2_state_trace_event("status", actor_index, s->target_unit, old, status, 0, 0, spec_variant_name(actor));
-	}
-	/* (R-TK1: the wave told of the first contact. The spec's first member goes 3 -> 8; here a first contact is often
-	this engine's partial sight or a sound - 4 -, and the spec's measured outcome is the whole wave knowing within
-	0-12 ticks of the first one, so any first contact of its own tells the wave; one it was told of does not) */
-	if (old <= 3 && status >= 4 && prop && s->tell_tick == NONE)
-		spec_tell_wave(actor_index, prop->unit_index, now);
-	if (s->tell_tick != NONE && now >= s->tell_tick)
-	{
-		if (!prop && s->status <= 3)
-			spec_tell_apply(actor_index, s, now);
-		else
-			s->tell_tick = s->tell_unit = s->tell_source = NONE;
+		/* (R-AS9: its first sighting wakes the squad mates next to it) */
+		if (old <= 3 && status >= 7)
+			spec_wake_squad(actor_index, now);
 	}
 }
 
@@ -450,19 +759,45 @@ H2_ALIGN static void spec_cover_update(long actor_index)
 	actor_action_handle_active_cover_seeking(actor_index, FALSE, FALSE);
 }
 
-/* ai-model.md 3.3 (measured): cover -> null -> emerge -> fight or search "after 8-140 ticks in cover"; ai-grunt.md G-R2:
-a Grunt stays 8-140 ticks. Here an Elite whose shield had come back stayed in cover for the rest of the fight (01b:
-4900 ticks, never out). A Grunt's or Elite's cover ends after a time drawn from 8..140 (uniform: the spec gives the
-range only); this engine's own hiding ends it sooner as before. Marines are left (their cover is their default stance,
-M-R1) */
-#define SPEC_COVER_MINIMUM_TICKS 8
-#define SPEC_COVER_MAXIMUM_TICKS 140
+/* spec h2/answers.md Q8 (measured; corrects ai-model.md 3.3's "8-140"): complete cover bouts (42/43 with the 42/2
+step) last, Marines (49): p10 91, median 165, p90 368, range 68-396; Grunts (15): p10 74, median 140, p90 295, range
+34-383. Each bout's length is drawn from those quantiles (straight lines between them); this engine's own hiding may end
+it sooner. Elites (ai-elite.md E-R10, n=4): they do not wait for the shield - all 4 left with the shield still at 0,
+9-41 ticks after the last damage, bouts 6-88 ticks: an Elite leaves a drawn 9..41 ticks after its last hit (at least 6
+ticks in, at most 88). Before (round 1) an Elite whose shield had come back stayed in cover for the rest of the fight */
+struct spec_cover_length
+{
+	short at[5];   /* (minimum, p10, median, p90, maximum) */
+};
+static struct spec_cover_length const spec_cover_lengths[] =
+{
+	{ { 0, 0, 0, 0, 0 } },          /* (other: not held) */
+	{ { 34, 74, 140, 295, 383 } },  /* grunt */
+	{ { 6, 6, 8, 88, 88 } },        /* elite (the bout's bounds; its end is the hit rule below) */
+	{ { 68, 91, 165, 368, 396 } },  /* marine */
+	{ { 0, 0, 0, 0, 0 } },          /* jackal (not measured) */
+};
+#define SPEC_ELITE_COVER_AFTER_HIT_MINIMUM 9
+#define SPEC_ELITE_COVER_AFTER_HIT_MAXIMUM 41
+H2_ALIGN static short spec_cover_draw(struct spec_cover_length const *length)
+{
+	static real const at[5] = { 0.0f, 0.10f, 0.50f, 0.90f, 1.0f };
+	real u = spec_random();
+	short k;
+
+	for (k = 0; k < 3 && u > at[k + 1]; k++)
+		;
+	return (short)(length->at[k] + (length->at[k + 1] - length->at[k]) * (u - at[k]) / (at[k + 1] - at[k]) + 0.5f);
+}
+
 H2_ALIGN static void spec_cover_hold(long actor_index, struct spec_actor *s, short behaviour)
 {
 	struct actor_datum *actor = actor_get(actor_index);
+	struct spec_cover_length const *length = &spec_cover_lengths[s->kind];
 	long now = game_time_get();
+	boolean out;
 
-	if (behaviour != SPEC_BEH_COVER || (s->kind != SPEC_KIND_GRUNT && s->kind != SPEC_KIND_ELITE))
+	if (behaviour != SPEC_BEH_COVER || length->at[4] == 0)
 	{
 		s->cover_tick = NONE;
 		return;
@@ -470,11 +805,20 @@ H2_ALIGN static void spec_cover_hold(long actor_index, struct spec_actor *s, sho
 	if (s->cover_tick == NONE)
 	{
 		s->cover_tick = now;
-		s->cover_ticks = (short)(SPEC_COVER_MINIMUM_TICKS +
-			spec_random() * (real)(SPEC_COVER_MAXIMUM_TICKS - SPEC_COVER_MINIMUM_TICKS));
+		s->cover_ticks = s->kind == SPEC_KIND_ELITE ?
+			(short)(SPEC_ELITE_COVER_AFTER_HIT_MINIMUM + spec_random() * (SPEC_ELITE_COVER_AFTER_HIT_MAXIMUM - SPEC_ELITE_COVER_AFTER_HIT_MINIMUM) + 0.5f) :
+			spec_cover_draw(length);
 		return;
 	}
-	if (now - s->cover_tick < s->cover_ticks)
+	if (s->kind == SPEC_KIND_ELITE)
+	{
+		long since = s->hit_tick != NONE && s->hit_tick > s->cover_tick ? s->hit_tick : s->cover_tick;
+
+		out = (now - s->cover_tick >= length->at[0] && now - since >= s->cover_ticks) || now - s->cover_tick >= length->at[4];
+	}
+	else
+		out = now - s->cover_tick >= s->cover_ticks;
+	if (!out)
 		return;
 	/* (out: the flee done - this engine then hides, or fights -, a hiding guard's wait over) */
 	if (actor->state.action == _actor_action_flee)
@@ -486,12 +830,57 @@ H2_ALIGN static void spec_cover_hold(long actor_index, struct spec_actor *s, sho
 	}
 }
 
+/* spec h2/ai-grunt.md G-F2 (measured, n=11): a Grunt's flee (run 56/58 or cower 56/59) lasts 81-596 ticks, median ~380,
+then 70/2 -> search. This engine's flee and its cower ended after 30-50 ticks (03a range, h2-build2 r-leader300-b4).
+The length drawn from the spec's minimum, median and maximum (p10 and p90 put a fifth of the way from the median to
+each end: the spec gives no others); a Grunt whose flee ends sooner while it still has a target flees again from it */
+static struct spec_cover_length const spec_flee_length = { { 81, 141, 380, 553, 596 } };
+H2_ALIGN static void spec_flee_hold(long actor_index, struct spec_actor *s, short behaviour)
+{
+	struct actor_datum *actor = actor_get(actor_index);
+	long now = game_time_get();
+
+	if (s->kind != SPEC_KIND_GRUNT)
+		return;
+	if (behaviour == SPEC_BEH_FLEE)
+	{
+		if (s->flee_tick == NONE)
+		{
+			s->flee_tick = now;
+			s->flee_ticks = spec_cover_draw(&spec_flee_length);
+		}
+		/* (its time up: the flee - or the cower after it - over; this engine's flee alone ran on past 800 ticks) */
+		else if (now - s->flee_tick >= s->flee_ticks)
+		{
+			actor->stimuli.panic_type = 0;
+			if (actor->state.action == _actor_action_flee)
+				actor->state.action_data.flee.done_fleeing = TRUE;
+			else if (actor->state.action == _actor_action_guard)
+			{
+				actor->state.action_data.guard.wait_ticks = 0;
+				actor->state.action_data.guard.cower = FALSE;
+			}
+		}
+		return;
+	}
+	if (s->flee_tick == NONE)
+		return;
+	if (now - s->flee_tick < s->flee_ticks && actor->target.target_prop_index != NONE && actor_alive(actor_index) &&
+		!actor->meta.dormant)
+	{
+		actor->stimuli.panic_type = 8;   /* (_actor_panic_friend_leader_type_killed: h2_ai.c's leader_dead_retreat) */
+		actor->stimuli.panic_prop_index = actor->target.target_prop_index;
+		return;
+	}
+	s->flee_tick = NONE;
+}
+
 /* the status an actor has by the spec (fallback: the one read off this engine's target type) */
 H2_ALIGN static short spec_status_of(long actor_index, short fallback)
 {
 	struct spec_actor *s;
 
-	if (!spec_on() || !(s = spec_actor_get(actor_index)) || s->updated == NONE)
+	if (!spec_on() || !(s = spec_actor_get(actor_index)))
 		return fallback;
 	return s->status;
 }
@@ -511,7 +900,10 @@ H2_ALIGN static void spec_actor_update(long actor_index)
 	}
 	behaviour = spec_behaviour_of(actor_index);
 	if (spec_on())
+	{
 		spec_cover_hold(actor_index, s, behaviour);
+		spec_flee_hold(actor_index, s, behaviour);
+	}
 	if (behaviour != s->behaviour)
 	{
 		if (h2_state_trace_events_on())
@@ -572,11 +964,13 @@ H2_ALIGN boolean h2_ai_spec_actor_row(
 			distance = (real)sqrt(distance_squared3d(&at, &unit->object.position));
 		}
 	}
-	snprintf(out, size, "%s,%s,%d,%.4f,%.4f,%.4f,%.3f,%d,%s,%d,%ld,%.3f,%.4f,%.4f,%d",
+	snprintf(out, size, "%s,%s,%d,%.4f,%.4f,%.4f,%.3f,%d,%s,%d,%ld,%.3f,%.4f,%.4f,%d,%ld,%d",
 		spec_variant_name(actor), squad != NONE ? rt.squads[squad].name : "-", (int)actor->meta.team_index,
 		unit->object.position.x, unit->object.position.y, unit->object.position.z, speed, (int)status,
 		spec_behaviour_names[spec_behaviour_of(actor_index)], (int)actor->state.action, target, distance,
-		unit->object.body_vitality, unit->object.shield_vitality, (int)actor->control.fire_state);
+		unit->object.body_vitality, unit->object.shield_vitality, (int)actor->control.fire_state, actor->meta.unit_index,
+		/* (crouching: ai-jackal-brute.md J-R1's measure) */
+		unit->object.type == _object_type_biped && ((struct biped_datum *)unit)->biped.crouch > 0.5f);
 	return TRUE;
 }
 
