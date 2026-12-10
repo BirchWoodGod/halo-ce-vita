@@ -388,9 +388,16 @@ static void sa_variants_update(void)
 
 		if (!name || strncmp(name, "h3\\ai\\", 6))
 			continue;
-		/* spec h3/ai-grunt.md G-9, ai-jackal.md J-6: no flee when both Brutes
-		die (Normal): neither the leader's death nor a friend's panics them */
-		if (!strncmp(name + 6, "grunt", 5) || !strncmp(name + 6, "jackal", 6))
+		/* spec h3/ai-grunt.md G-12 (round 2, character data): a Grunt retreats
+		when its leader dies with chance 0.25, when a second squadmate dies 0.2
+		(round 1's G-9, no flee in one run, consistent); ai-jackal.md J-6:
+		Jackals did not flee (no chance given: none) */
+		if (!strncmp(name + 6, "grunt", 5))
+		{
+			definition->panic.panic_chance_leader_type_killed = 0.25f;
+			definition->panic.panic_chance_friend_killed = 0.2f;
+		}
+		else if (!strncmp(name + 6, "jackal", 6))
 		{
 			definition->panic.panic_chance_leader_type_killed = 0.0f;
 			definition->panic.panic_chance_friend_killed = 0.0f;
