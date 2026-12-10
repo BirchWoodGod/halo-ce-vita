@@ -3529,6 +3529,7 @@ int config_boolean(const char *name);
 double config_real(const char *name);
 int config_write_boolean(const char *name, int value);
 int config_write_string(const char *name, const char *value);
+int config_write(const char *name, const char *value);
 const char *config_string(const char *name);
 int config_set_override(const char *name, const char *text);
 extern volatile unsigned long halo_settings_generation;
@@ -3653,16 +3654,17 @@ static struct
 	short autocenter;
 } h2_menu_profile_more = { -1, -1, -1, FALSE, -1 };
 
-/* (tests: the path's step its first "cs_" press is: h2_menu_update) */
-static long h2_menu_controls_step;
-
-/* Halo 2's button layout chosen, saved and in force */
+/* Halo 2's button layout chosen on BUTTONS: in force for every player, and
+kept (controls_halo2.button_layout, by its name) */
 static void h2_menu_button_layout(int preset)
 {
+	char const *title;
+
 	controller_layout_set_game_preset(2, preset);
-	if (controller_layout_game_preset_changed)
-		controller_layout_game_preset_changed(2, controller_layout_game_preset_chosen(2));
-	player_ui_custom_layout_changed();
+	title = controller_layout_game_preset_title(2, controller_layout_game_preset_chosen(2));
+	halo2_mode_controls_changed();
+	platform_log("h2 menu: Halo 2's button layout %s (%s)", title,
+		config_write("controls_halo2.button_layout", title) ? "saved" : "not saved");
 }
 
 static void h2_menu_profile_set(short look_sensitivity, short invert_look)
@@ -4229,12 +4231,11 @@ static void h2_menu_choose(short screen, long item)
 			h2_menu_back();
 			return;
 		case H2_MENU_SCREEN_BUTTONS:
-			/* (Default, Southpaw, Jumpy, Boxer, Green Thumb: this engine's
-			button presets - standard, swap triggers, swap A and left
-			trigger, swap B and left trigger, swap B and right thumb) */
-			/* (Halo 2's own layout, kept apart from Halo's profile, as MCC
-			keeps each game's: controller_layout.c; Halo's profile keeps its
-			own preset) */
+			/* (Default, Southpaw, Jumpy, Boxer, Green Thumb: Halo 2's own
+			layouts - Halo's tables, swap triggers, swap A and left trigger,
+			swap B and left trigger, swap B and right thumb -, kept apart from
+			Halo's profile as MCC keeps each game's: controller_layout.c,
+			halo2_mode.c; Halo's profile keeps its own preset) */
 			h2_menu_button_layout((int)(!strcmp(id, "south_paw") ? 1 : !strcmp(id, "jumpy") ? 2 : !strcmp(id, "boxer") ? 3 :
 				!strcmp(id, "green_thumb") ? 4 : 0));
 			h2_menu_back();
@@ -5105,72 +5106,6 @@ static void h2_menu_update(unsigned long now)
 
 	if (h2_menu.leaving)
 		return;
-#ifndef HALO_CONSOLE_NO_CONTROLS
-	/* (the Controls screen over the menu - X on BUTTONS: Halo 2's own
-	layouts, Custom and keys, controls_screen.c - takes the input, the
-	menu's buttons kept as held so the one closing it is not the menu's;
-	tests: HALO_H2_MENU_PATH's "cs_NAME" steps press NAME on it) */
-	{
-		boolean controls_screen_active(void);
-		void controls_screen_test_press(short button);
-		static unsigned long next_press;
-		static boolean was_up;
-		short k;
-
-		if (controls_screen_active())
-		{
-			was_up = TRUE;
-			char const *path = getenv("HALO_H2_MENU_PATH");
-			static char const *const names[] = { "cs_up", "cs_down", "cs_left", "cs_right", "cs_a", "cs_b", "cs_x", "cs_y" };
-			static short const buttons[] = { _gamepad_binary_button_dpad_up, _gamepad_binary_button_dpad_down,
-				_gamepad_binary_button_dpad_left, _gamepad_binary_button_dpad_right, _gamepad_analog_button_a,
-				_gamepad_analog_button_b, _gamepad_analog_button_x, _gamepad_analog_button_y };
-
-			if (path && h2_menu_controls_step && (long)(now - next_press) >= 0)
-			{
-				char const *p = path;
-				long n;
-
-				for (n = 0; n < h2_menu_controls_step && p; n++)
-					p = strchr(p, ','), p = p ? p + 1 : NULL;
-				for (n = 0; p && n < (long)NUMBEROF(names); n++)
-				{
-					size_t length = strlen(names[n]);
-
-					if (!strncmp(p, names[n], length) && (p[length] == ',' || !p[length]))
-					{
-						platform_log("h2 menu path: controls screen %s", names[n] + 3);
-						controls_screen_test_press(buttons[n]);
-						h2_menu_controls_step++;
-						next_press = now + 1500;
-						break;
-					}
-				}
-			}
-			for (k = 0; k < NUMBER_OF_H2_MENU_INPUTS; k++)
-				h2_menu.held[k] = TRUE;
-			return;
-		}
-		/* (closed: BUTTONS shows the layout it chose) */
-		if (was_up)
-		{
-			long current = h2_menu_current_choice(screen);
-
-			was_up = FALSE;
-			if (screen == H2_MENU_SCREEN_BUTTONS && current < count)
-				*focus = current;
-		}
-		if (screen == H2_MENU_SCREEN_BUTTONS && h2_menu_pressed(_h2_menu_x, now))
-		{
-			void controls_screen_open(short local_player_index, short page);
-
-			h2_menu_sound(_h2_menu_sound_forward);
-			controls_screen_open(0, 0);
-			next_press = now + 1500;
-			return;
-		}
-	}
-#endif
 	/* (AVAILABLE GAMES: its search on while it is the screen up, its rows
 	made again each frame) */
 	if (!h2_menu.pause)
@@ -5234,23 +5169,6 @@ static void h2_menu_update(unsigned long now)
 				/* ("wait": a step with nothing done) */
 				if (!strcmp(id, "wait"))
 					step++;
-#ifndef HALO_CONSOLE_NO_CONTROLS
-				/* ("X" on BUTTONS: the Controls screen; its "cs_" steps after it
-				are pressed there - h2_menu_update's start) */
-				else if (!strcmp(id, "X") && screen == H2_MENU_SCREEN_BUTTONS)
-				{
-					void controls_screen_open(short local_player_index, short page);
-
-					platform_log("h2 menu path: X (the Controls screen)");
-					controls_screen_open(0, 0);
-					step++;
-					h2_menu_controls_step = step;
-					for (p = strchr(p, ','); p && !strncmp(p + 1, "cs_", 3); p = strchr(p + 1, ','))
-						step++;
-					next_step = now + 2500;
-					return;
-				}
-#endif
 				else if (id[0] == '<')
 				{
 					platform_log("h2 menu path: back");

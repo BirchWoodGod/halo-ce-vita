@@ -303,6 +303,19 @@ control, and no idle chatter while a command script runs it */
 #define HALO2_AI_SPEAK_GATE(actor_index) \
 	if (!HALO2_AI_ACTIVE() || __extension__ ({ boolean h2_ai_actor_may_speak(long); h2_ai_actor_may_speak(actor_index); }))
 
+/* (input_abstraction.c's default controls, player_ui.c's controls from a
+profile) Halo 2 and Halo 3 modes' own button layout over Halo's, each game's
+chosen on its own menu (controller_layout.c, halo2_mode.c); Halo's own as
+the profile has it */
+#define HALO2_HOOK_GAME_BUTTONS(buttons) \
+	{ extern void halo2_mode_controls_buttons(unsigned char *); halo2_mode_controls_buttons(buttons); }
+
+/* (hud_messaging.c, a prompt's button) a bumper as the pad in use names it
+in Halo 2 and Halo 3 modes ("Hold RB to pick up", R1 on a DualSense), or
+NULL: the button's bitmap, as Halo draws it */
+#define HALO2_PROMPT_BUTTON_TEXT(button) \
+	(__extension__ ({ extern wchar_t const *halo2_mode_prompt_button_text(short); halo2_mode_prompt_button_text(button); }))
+
 /* Project Ark's Halo 2 code moved into an engine file on one of its own
 lines (tools: transplant): the code itself with the mode, nothing without */
 #define HALO2(...) __VA_ARGS__
@@ -430,6 +443,8 @@ void platform_log(const char *format, ...);
 #define HALO2_HOOK_HS_UPDATE()
 #define HALO2_HS_FUNCTION_VALID(function_index) 0
 #define HALO2_HOOK_MAIN_LOOP()
+#define HALO2_HOOK_GAME_BUTTONS(buttons)
+#define HALO2_PROMPT_BUTTON_TEXT(button) NULL
 #define HALO2_HOOK_LOST_MAP()
 #define HALO2_HOOK_PLAYER_SPAWN()
 #define HALO2_HOOK_CINEMATIC_LETTERBOX(letterbox)

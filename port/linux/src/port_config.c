@@ -1323,70 +1323,13 @@ static const struct config_setting config_settings[] =
 #endif
 
 #if defined(HALO_HALO2) && !defined(HALO_CONSOLE_NO_CONTROLS)
-	/* ---- Halo 2 and Halo 3 modes' own controls (port/linux/src/controller_layout.c,
-	as Halo: The Master Chief Collection keeps each game's): each game's custom
-	controller layout, and its keyboard and mouse keys - empty is Halo's own key
-	([controls]), "none" no key */
-#define GAME_CONTROLS(section, game, ENV) \
-	{ section ".button_layout", _config_string, "\"\"", "HALO_" ENV "_BUTTON_LAYOUT", _environment_value, \
-		_platform_desktop | _platform_unlisted, \
-		"The controller layout " game " plays with, by its name (\"Boxer\"), from its\n" \
-		"menu or Controls screen. Empty: Default. (Halo 3 keeps its own in its profile.)" }, \
-	{ section ".controller_layout", _config_string, "\"\"", "HALO_" ENV "_CONTROLLER_LAYOUT", _environment_value, \
-		_platform_desktop | _platform_unlisted, \
-		"The Custom controller layout of " game ", from its Controls screen:\n" \
-		"pairs like \"jump=LB,melee=RB\" on " game "'s Default layout." }, \
-	{ section ".move_forward", _config_string, "\"\"", "HALO_" ENV "_KEY_MOVE_FORWARD", _environment_value, \
-		_platform_desktop | _platform_unlisted, game ": [controls] move_forward for this game alone. Empty: Halo's." }, \
-	{ section ".move_backward", _config_string, "\"\"", "HALO_" ENV "_KEY_MOVE_BACKWARD", _environment_value, \
-		_platform_desktop | _platform_unlisted, game ": [controls] move_backward for this game alone. Empty: Halo's." }, \
-	{ section ".strafe_left", _config_string, "\"\"", "HALO_" ENV "_KEY_STRAFE_LEFT", _environment_value, \
-		_platform_desktop | _platform_unlisted, game ": [controls] strafe_left for this game alone. Empty: Halo's." }, \
-	{ section ".strafe_right", _config_string, "\"\"", "HALO_" ENV "_KEY_STRAFE_RIGHT", _environment_value, \
-		_platform_desktop | _platform_unlisted, game ": [controls] strafe_right for this game alone. Empty: Halo's." }, \
-	{ section ".jump", _config_string, "\"\"", "HALO_" ENV "_KEY_JUMP", _environment_value, \
-		_platform_desktop | _platform_unlisted, game ": [controls] jump for this game alone. Empty: Halo's." }, \
-	{ section ".crouch", _config_string, "\"\"", "HALO_" ENV "_KEY_CROUCH", _environment_value, \
-		_platform_desktop | _platform_unlisted, game ": [controls] crouch for this game alone. Empty: Halo's." }, \
-	{ section ".fire", _config_string, "\"\"", "HALO_" ENV "_KEY_FIRE", _environment_value, \
-		_platform_desktop | _platform_unlisted, game ": [controls] fire for this game alone. Empty: Halo's." }, \
-	{ section ".throw_grenade", _config_string, "\"\"", "HALO_" ENV "_KEY_THROW_GRENADE", _environment_value, \
-		_platform_desktop | _platform_unlisted, game ": [controls] throw_grenade for this game alone. Empty: Halo's." }, \
-	{ section ".melee", _config_string, "\"\"", "HALO_" ENV "_KEY_MELEE", _environment_value, \
-		_platform_desktop | _platform_unlisted, game ": [controls] melee for this game alone. Empty: Halo's." }, \
-	{ section ".reload", _config_string, "\"\"", "HALO_" ENV "_KEY_RELOAD", _environment_value, \
-		_platform_desktop | _platform_unlisted, game ": [controls] reload for this game alone. Empty: Halo's." }, \
-	{ section ".zoom", _config_string, "\"\"", "HALO_" ENV "_KEY_ZOOM", _environment_value, \
-		_platform_desktop | _platform_unlisted, game ": [controls] zoom for this game alone. Empty: Halo's." }, \
-	{ section ".switch_weapon", _config_string, "\"\"", "HALO_" ENV "_KEY_SWITCH_WEAPON", _environment_value, \
-		_platform_desktop | _platform_unlisted, game ": [controls] switch_weapon for this game alone. Empty: Halo's." }, \
-	{ section ".switch_grenade", _config_string, "\"\"", "HALO_" ENV "_KEY_SWITCH_GRENADE", _environment_value, \
-		_platform_desktop | _platform_unlisted, game ": [controls] switch_grenade for this game alone. Empty: Halo's." }, \
-	{ section ".action", _config_string, "\"\"", "HALO_" ENV "_KEY_ACTION", _environment_value, \
-		_platform_desktop | _platform_unlisted, game ": [controls] action for this game alone. Empty: Halo's." }, \
-	{ section ".flashlight", _config_string, "\"\"", "HALO_" ENV "_KEY_FLASHLIGHT", _environment_value, \
-		_platform_desktop | _platform_unlisted, game ": [controls] flashlight for this game alone. Empty: Halo's." }, \
-	{ section ".scoreboard", _config_string, "\"\"", "HALO_" ENV "_KEY_SCOREBOARD", _environment_value, \
-		_platform_desktop | _platform_unlisted, game ": [controls] scoreboard for this game alone. Empty: Halo's." }, \
-	{ section ".pause", _config_string, "\"\"", "HALO_" ENV "_KEY_PAUSE", _environment_value, \
-		_platform_desktop | _platform_unlisted, game ": [controls] pause for this game alone. Empty: Halo's." }, \
-	{ section ".chat_all", _config_string, "\"\"", "HALO_" ENV "_KEY_CHAT_ALL", _environment_value, \
-		_platform_desktop | _platform_unlisted, game ": [controls] chat_all for this game alone. Empty: Halo's." }, \
-	{ section ".chat_team", _config_string, "\"\"", "HALO_" ENV "_KEY_CHAT_TEAM", _environment_value, \
-		_platform_desktop | _platform_unlisted, game ": [controls] chat_team for this game alone. Empty: Halo's." }, \
-	{ section ".chat_log", _config_string, "\"\"", "HALO_" ENV "_KEY_CHAT_LOG", _environment_value, \
-		_platform_desktop | _platform_unlisted, game ": [controls] chat_log for this game alone. Empty: Halo's." }, \
-	{ section ".push_to_talk", _config_string, "\"\"", "HALO_" ENV "_KEY_PUSH_TO_TALK", _environment_value, \
-		_platform_desktop | _platform_unlisted, game ": [controls] push_to_talk for this game alone. Empty: Halo's." }, \
-	{ section ".voice_channel", _config_string, "\"\"", "HALO_" ENV "_KEY_VOICE_CHANNEL", _environment_value, \
-		_platform_desktop | _platform_unlisted, game ": [controls] voice_channel for this game alone. Empty: Halo's." }, \
-	{ section ".vehicle_secondary_fire", _config_string, "\"\"", "HALO_" ENV "_KEY_VEHICLE_SECONDARY_FIRE", _environment_value, \
-		_platform_desktop | _platform_unlisted, game ": [controls] vehicle_secondary_fire for this game alone. Empty: Halo's." }, \
-	{ section ".walk", _config_string, "\"\"", "HALO_" ENV "_KEY_WALK", _environment_value, \
-		_platform_desktop | _platform_unlisted, game ": [controls] walk for this game alone. Empty: Halo's." },
-	GAME_CONTROLS("controls_halo3", "Halo 3", "H3")
-	GAME_CONTROLS("controls_halo2", "Halo 2", "H2")
-#undef GAME_CONTROLS
+	/* ---- Halo 2 mode's own button layout (port/linux/src/controller_layout.c, as
+	Halo: The Master Chief Collection keeps each game's; Halo 3 mode keeps its
+	own in its profile) */
+	{ "controls_halo2.button_layout", _config_string, "\"\"", "HALO_H2_BUTTON_LAYOUT", _environment_value,
+		_platform_desktop | _platform_unlisted,
+		"Halo 2's button layout, by its name (\"Boxer\"), from Halo 2's BUTTONS\n"
+		"screen. Empty: Default. Halo's own is its profile's, apart from this." },
 #endif
 
 #ifndef HALO_CONSOLE_NO_FORGE
@@ -7227,14 +7170,17 @@ const char *config_setting_name(int index)
 {
 	if (index < 0 || (size_t)index >= NUMBER_OF_CONFIG_SETTINGS)
 		return NULL;
-	return config_settings[index].platforms & CONFIG_PLATFORM ? config_settings[index].name : "";
+	/* (an unlisted one: not a row of the setup screen's either) */
+	return config_settings[index].platforms & CONFIG_PLATFORM && !(config_settings[index].platforms & _platform_unlisted) ?
+		config_settings[index].name : "";
 }
 
 int config_setting_kind(const char *name)
 {
 	long index = config_setting_index(name);
 
-	if (index < 0 || !(config_settings[index].platforms & CONFIG_PLATFORM))
+	if (index < 0 || !(config_settings[index].platforms & CONFIG_PLATFORM) ||
+		(config_settings[index].platforms & _platform_unlisted))
 		return -1;
 	switch (config_settings[index].type)
 	{
