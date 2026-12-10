@@ -33,6 +33,11 @@ enum
 	/* the player's medals and totals (port/linux/game/guide_record.c) */
 	SOCIAL_SECTION_SERVICE_RECORD,
 	SOCIAL_SECTION_SETTINGS,
+#ifdef HALO_HALO2
+	/* port, the Halo 2 / Halo 3 build: SWITCH GAME, the setup screen's Play
+	(port/linux/game/guide_switch.c) */
+	SOCIAL_SECTION_SWITCH_GAME,
+#endif
 	NUMBER_OF_SOCIAL_SECTIONS
 };
 

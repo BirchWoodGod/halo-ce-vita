@@ -800,6 +800,14 @@ BOOL platform_sdl_initialize(void)
 #endif
 	}
 	platform_sdl_started = TRUE;
+#ifdef HALO_HALO2
+	/* (tests: HALO_TEST_VIRTUAL_PAD, a scripted controller - test_virtual_pad.c) */
+	{
+		void test_virtual_pad_start(void);
+
+		test_virtual_pad_start();
+	}
+#endif
 #if !defined(_WIN32) && !defined(HALO_ANDROID)
 	/* (after SDL_Init, whose handlers it passes the signals on to) */
 	quit_watchdog_start();

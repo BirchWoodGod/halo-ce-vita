@@ -69,6 +69,42 @@ stick): the press opens nothing and leaves no tap, until it is let go.
 Called before delta_back_hold_step, each read it is taken */
 void delta_back_hold_cancel(struct delta_back_hold *hold);
 
+/* ---------- Back and Start held together (port, the Halo 2 / Halo 3 build:
+HALO_HALO2): the Guide button's stand-in where Steam or the desktop takes
+that button. Both held DELTA_BACK_START_HOLD opens DELTA, once a hold, in a
+game or the menus. Back and Start together mean nothing in Halo, Halo 2 or
+Halo 3; so the games never act on half of the pair, from the moment both
+are down until both are let go neither reaches them (a Start pressed while
+Back is down never pauses; Start first, then Back, has already paused - the
+pause menu stays under DELTA, B closes both). */
+
+enum
+{
+	DELTA_BACK_START_HOLD = 1000,
+};
+
+struct delta_back_start
+{
+	/* both down since when; whether this hold opened DELTA; both kept
+	from the games until both are let go */
+	int both;
+	unsigned long since;
+	int opened;
+	int taken;
+};
+
+enum
+{
+	/* DELTA opens now */
+	DELTA_BACK_START_OPEN = 1,
+	/* the games get neither Back nor Start this poll */
+	DELTA_BACK_START_TAKE = 2,
+};
+
+/* each poll: Back and Start down now, whether the hold may open DELTA (on,
+nothing typed into), and a millisecond clock: DELTA_BACK_START_* flags */
+int delta_back_start_step(struct delta_back_start *hold, int back_down, int start_down, int armed, unsigned long now);
+
 /* ---------- the hint on reaching the main menu (with delta.menu_item off):
 "Press F3 for the Delta Guide" (its line: friends, party and settings), by the
 device used last, the first

@@ -139,6 +139,7 @@ DELTA counts what waits ("DELTA 2": invites and requests).
 #include "../src/delta_chat_game.h"
 #endif
 #include "../src/delta_input_rules.h"
+#include "guide_switch.h"
 #include "guide_record.h"
 #include "guide_workshop.h"
 #include "guide_logs.h"
@@ -3768,6 +3769,10 @@ static short section_rows(short section)
 		return settings_rows();
 	case SOCIAL_SECTION_SERVICE_RECORD:
 		return guide_record_rows();
+#ifdef HALO_GUIDE_SWITCH
+	case SOCIAL_SECTION_SWITCH_GAME:
+		return guide_switch_rows();
+#endif
 	case SOCIAL_SECTION_WORKSHOP:
 		return guide_workshop_rows();
 	case SOCIAL_SECTION_PARTY:
@@ -3802,6 +3807,15 @@ static boolean section_shown(short section)
 		return guide_workshop_shown();
 	if (section == SOCIAL_SECTION_PLAYERS_HERE)
 		return in_game();
+#ifdef HALO_HALO2
+#ifdef HALO_GUIDE_SWITCH
+	if (section == SOCIAL_SECTION_SWITCH_GAME)
+		return guide_switch_shown();
+#else
+	if (section == SOCIAL_SECTION_SWITCH_GAME)
+		return FALSE;
+#endif
+#endif
 	return TRUE;
 }
 
@@ -3832,6 +3846,9 @@ static void section_go(short section)
 		guide_record_open();
 	if (guide.section == SOCIAL_SECTION_WORKSHOP)
 		guide_workshop_open();
+#ifdef HALO_GUIDE_SWITCH
+	guide_switch_open();
+#endif
 }
 
 /* A on the chosen row */
@@ -3847,6 +3864,11 @@ static void activate(void)
 	case SOCIAL_SECTION_SERVICE_RECORD:
 		guide_record_activate();
 		return;
+#ifdef HALO_GUIDE_SWITCH
+	case SOCIAL_SECTION_SWITCH_GAME:
+		guide_switch_activate(in_game(), message_set);
+		return;
+#endif
 	case SOCIAL_SECTION_WORKSHOP:
 		guide_workshop_activate();
 		return;
@@ -5396,6 +5418,11 @@ static short prompts_build(struct ui_style_prompt *prompts)
 	case SOCIAL_SECTION_SERVICE_RECORD:
 		word = guide_record_prompt();
 		break;
+#ifdef HALO_GUIDE_SWITCH
+	case SOCIAL_SECTION_SWITCH_GAME:
+		word = guide_switch_prompt(in_game());
+		break;
+#endif
 	case SOCIAL_SECTION_WORKSHOP:
 		word = guide_workshop_prompt();
 		back = guide_workshop_in_page();
@@ -6751,6 +6778,11 @@ static void guide_render_frame(void)
 	case SOCIAL_SECTION_SERVICE_RECORD:
 		guide_record_render(CONTENT_LEFT, BODY_Y, CONTENT_RIGHT, BODY_BOTTOM, TRUE);
 		break;
+#ifdef HALO_GUIDE_SWITCH
+	case SOCIAL_SECTION_SWITCH_GAME:
+		guide_switch_render(CONTENT_LEFT, BODY_Y, CONTENT_RIGHT, BODY_BOTTOM, TRUE, in_game());
+		break;
+#endif
 	case SOCIAL_SECTION_WORKSHOP:
 		guide_workshop_render(CONTENT_LEFT, BODY_Y, CONTENT_RIGHT, BODY_BOTTOM, workshop_target);
 		break;

@@ -609,6 +609,9 @@ static void guide_asks(const struct platform_input_state *input, SDL_Gamepad *ga
 	static BOOL key_was, button_was;
 	static struct delta_back_hold back_hold;
 	int index, back;
+#ifdef HALO_HALO2
+	int back_was_down;
+#endif
 	BOOL typing_free = guide_capture || (!chat_typing && !text_typing);
 	BOOL key_down = !console_is_active() && typing_free && guide_key_down(input);
 	BOOL button_down = FALSE;
@@ -634,6 +637,9 @@ static void guide_asks(const struct platform_input_state *input, SDL_Gamepad *ga
 	if (capture_combination)
 		delta_back_hold_cancel(&back_hold);
 #endif
+#ifdef HALO_HALO2
+	back_was_down = (pad->wButtons & XINPUT_GAMEPAD_BACK) != 0;
+#endif
 	back = delta_back_hold_step(&back_hold, (pad->wButtons & XINPUT_GAMEPAD_BACK) != 0,
 		!guide_capture && input->menus && config_boolean("delta.hold_back"), (unsigned long)SDL_GetTicks());
 	if (back & DELTA_BACK_OPEN)
@@ -642,6 +648,33 @@ static void guide_asks(const struct platform_input_state *input, SDL_Gamepad *ga
 		pad->wButtons |= XINPUT_GAMEPAD_BACK;
 	else
 		pad->wButtons &= (WORD)~XINPUT_GAMEPAD_BACK;
+#ifdef HALO_HALO2
+	/* (port, the Halo 2 / Halo 3 build: Back and Start held together a second
+	open DELTA, for where Steam or the desktop takes the Guide button; the
+	pair is kept from the games - delta_input_rules.h. Read from the pad as
+	it came, before the hold of Back above took Back from it, so a hold in
+	the menus with delta.hold_back still counts. HALO_DELTA_BACK_START=0: off) */
+	{
+		static struct delta_back_start back_start;
+		static int off = -1;
+		int pair;
+
+		if (off < 0)
+			off = getenv("HALO_DELTA_BACK_START") && getenv("HALO_DELTA_BACK_START")[0] == '0';
+		pair = off ? 0 : delta_back_start_step(&back_start, back_was_down, (pad->wButtons & XINPUT_GAMEPAD_START) != 0,
+			typing_free && !console_is_active(), (unsigned long)SDL_GetTicks());
+		if (pair & DELTA_BACK_START_OPEN)
+		{
+			platform_log("delta: Back and Start held: the Delta Guide");
+			guide_toggles++;
+		}
+		if (pair & DELTA_BACK_START_TAKE)
+		{
+			pad->wButtons &= (WORD)~(XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_START);
+			delta_back_hold_cancel(&back_hold);
+		}
+	}
+#endif
 }
 
 #ifdef HALO_CAPTURE
