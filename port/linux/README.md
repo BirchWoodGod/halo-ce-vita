@@ -209,7 +209,10 @@ for: Back held at start, `--setup`, or SETUP. Runs nobody watches
 `debug.launcher_test` scripts it for tests and screenshots.
 
 Its Play section picks the mode: vanilla, or a pack with its own `ui.map`,
-played as `game.pack_menus` for that run. With two or more installed, the
+played as `game.pack_menus` for that run. In the Halo 2 / Halo 3 build
+(`--halo2`, the default), the Delta Guide's SWITCH GAME starts the game
+again on this section (as ADVANCED SETUP does), so a controller alone moves
+between Halo CE, Halo 2 and Halo 3 (port/linux/game/guide_switch.c). With two or more installed, the
 game asks once (`launcher.mode_choice`: "ask" or "default", with
 `launcher.default_mode`); "ask" opens Play at every start. Once a mode
 skips the setup screen (Halo CE+ Xbox's menus have no way back of their own),

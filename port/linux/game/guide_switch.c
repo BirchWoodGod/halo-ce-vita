@@ -13,8 +13,8 @@ profiles and saved games, Halo 2's ([controls_halo2] in config.toml and its
 own campaign saves) and Halo 3's (its profile file in saves/private) are
 apart; switching changes none of them.
 
-In a game (a campaign level or a multiplayer game) the row asks for a
-second A: the game ends, and the campaign goes back to its last checkpoint
+In a game (a campaign level or a multiplayer game; not Halo 2's or Halo
+3's menus, which are levels of their own) the row asks for a second A: the game ends, and the campaign goes back to its last checkpoint
 next time. Outside a game one A does it.
 
 The Guide opens with F3, the controller's Guide button, or Back and Start
@@ -38,6 +38,8 @@ takes the Guide button).
 
 int halo2_mode_game(void);
 extern boolean pc_menu_setup_offered(void);
+boolean h2_menu_scene(void);
+boolean h3_menu_scene(void);
 
 enum
 {
@@ -65,6 +67,21 @@ static char const *game_name(void)
 	}
 }
 
+/* in a game, not a front end: Halo 2's and Halo 3's menus are their main
+menu levels (h2_menu.c, h3_menu.c), which the Guide counts as a game */
+static boolean playing(boolean in_game)
+{
+	switch (halo2_mode_game())
+	{
+	case 2:
+		return in_game && !h2_menu_scene();
+	case 3:
+		return in_game && !h3_menu_scene();
+	default:
+		return in_game;
+	}
+}
+
 boolean guide_switch_shown(void)
 {
 	return pc_menu_setup_offered();
@@ -82,6 +99,7 @@ short guide_switch_rows(void)
 
 void guide_switch_activate(boolean in_game, void (*message)(char const *text))
 {
+	in_game = playing(in_game);
 	if (in_game && !guide_switch.armed)
 	{
 		guide_switch.armed = TRUE;
@@ -98,6 +116,7 @@ void guide_switch_activate(boolean in_game, void (*message)(char const *text))
 
 char const *guide_switch_prompt(boolean in_game)
 {
+	in_game = playing(in_game);
 	return in_game && guide_switch.armed ? "CONFIRM" : "SWITCH";
 }
 
@@ -106,14 +125,16 @@ void guide_switch_render(float left, float top, float right, float bottom, boole
 	float y = top, x = left + 12;
 	char text[96];
 
+	in_game = playing(in_game);
+
 	ui_style_glass(left, y, right - left, PANE_HEIGHT, 8, ui_style_color(UI_COLOR_PANE), ui_style_color(UI_COLOR_ROW_EDGE));
 	ui_style_text(UI_TEXT_LABEL, x, y + 8, UI_ALIGN_LEFT, "NOW PLAYING");
 	snprintf(text, sizeof(text), "%s", game_name());
 	ui_style_text(UI_TEXT_TITLE, x, y + 22, UI_ALIGN_LEFT, text);
 	y += 46;
-	ui_style_text(UI_TEXT_LINE, x, y, UI_ALIGN_LEFT, "Pick Halo: Combat Evolved, Halo 2 or Halo 3 in the");
-	ui_style_text(UI_TEXT_LINE, x, y + LINE_HEIGHT, UI_ALIGN_LEFT, "setup screen's Play list. Chupathingy starts again");
-	ui_style_text(UI_TEXT_LINE, x, y + 2 * LINE_HEIGHT, UI_ALIGN_LEFT, "in that game. Each game keeps its own saves and settings.");
+	ui_style_text(UI_TEXT_LINE, x, y, UI_ALIGN_LEFT, "Chupathingy starts again on the setup screen's Play list:");
+	ui_style_text(UI_TEXT_LINE, x, y + LINE_HEIGHT, UI_ALIGN_LEFT, "pick Halo: Combat Evolved, Halo 2 or Halo 3 there.");
+	ui_style_text(UI_TEXT_LINE, x, y + 2 * LINE_HEIGHT, UI_ALIGN_LEFT, "Each game keeps its own saves and settings.");
 	y = top + PANE_HEIGHT + 10;
 	ui_style_setting_opens();
 	ui_style_setting(left, y, right - left, ROW_HEIGHT, 1.0f, "SWITCH GAME", NULL,
@@ -126,7 +147,7 @@ void guide_switch_render(float left, float top, float right, float bottom, boole
 	ui_style_text(UI_TEXT_STATUS, left + 4, MAX(y, bottom - 2 * LINE_HEIGHT), UI_ALIGN_LEFT,
 		"In the Play list: up and down pick, A plays, X makes it the default, B goes back.");
 	ui_style_text(UI_TEXT_STATUS, left + 4, MAX(y, bottom - 2 * LINE_HEIGHT) + LINE_HEIGHT, UI_ALIGN_LEFT,
-		"Open this Guide: the Guide button, or hold Back and Start for a second.");
+		"Open this Guide: the Guide button, or hold Back and Start a second. LB from FRIENDS: here.");
 }
 
 #endif

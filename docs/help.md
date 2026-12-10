@@ -8,8 +8,9 @@ When you report a bug, send your logs. They tell us what happened.
 
 While the game is running, on Windows, Mac and Linux:
 
-1. Open the Delta Guide (**F3**, or a controller's Guide button) and go to
-   **SETTINGS**.
+1. Open the Delta Guide (**F3**, or a controller's Guide button; in the
+   Halo 2 / Halo 3 build also **Back and Start** held together for a second,
+   for when Steam takes the Guide button) and go to **SETTINGS**.
 2. Pick **SEND MY LOGS**. It asks first. Pick **SEND**.
 3. You get a short code. Pick **COPY** and paste it in #bug-reports on the
    Discord with your report.
@@ -32,6 +33,22 @@ Attach it to a post on the [Discord](https://discord.gg/chupathingy) or to an
 Tell us your system, your graphics card, which build you play (the version
 is at the bottom of the main menu), and what you did just before it went
 wrong.
+
+## Switch between Halo CE, Halo 2 and Halo 3
+
+In the Halo 2 / Halo 3 build, the Delta Guide's last section is **SWITCH
+GAME**. Open the Delta Guide (the Guide button, **Back and Start** held for a
+second, or **F3**), go down the sections to SWITCH GAME (or press **LB** once:
+from FRIENDS it goes round to the last section), and press **A**. In a
+campaign or multiplayer game it asks for a second A, because the game ends;
+in the menus one A does it. Chupathingy starts again
+on the setup screen's **Play** list: pick Halo: Combat Evolved, Halo 2 or
+Halo 3 with the d-pad or stick and press **A** to play it. **X** makes it the
+game Chupathingy starts in from then on, and **B** goes back.
+
+Each game keeps its own saves and settings: Halo's profiles and saved games,
+Halo 2's campaign progress and BUTTONS layout, and Halo 3's profile are kept
+apart, and switching changes none of them.
 
 ## Blank screen or a crash at start
 
