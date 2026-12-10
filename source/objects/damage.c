@@ -1625,7 +1625,7 @@ void object_cause_damage(
 	{
 		real random_damage = real_random_range(
 			damage_definition->damage_lower_bound,
-			damage_definition->damage_upper_bound); HALO2({ extern boolean h2_spec_damage_on(void); if (h2_spec_damage_on()) random_damage = damage_definition->category == _damage_category_melee ? damage_definition->damage_minimum : damage_definition->damage_upper_bound; })
+			damage_definition->damage_upper_bound); HALO2({ extern boolean h2_spec_damage_on(void); if (h2_spec_damage_on()) { if (damage_definition->category == _damage_category_melee) random_damage = damage_definition->damage_minimum; else if ((TEST_FLAG(damage->flags, _damage_from_weapon_bit) || TEST_FLAG(damage->flags, _damage_area_of_effect_bit)) && damage_definition->category != _damage_category_falling && damage_definition->category != _damage_category_vehicle) random_damage = damage_definition->damage_upper_bound; } })
 
 		total_damage =
 			((1.f - damage->scale) * damage_definition->damage_minimum +

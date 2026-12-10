@@ -1111,7 +1111,8 @@ H2_ALIGN boolean h2_spec_damage_on(void)
 }
 
 /* (damage.c, area_of_effect_cause_damage_to_object; damage.c's random_damage) spec h2/combat-damage.md D-9 (answers
-Q3, measured): a round does its damage effect's upper bound, fixed (spread 0 over every weapon in 17 traces; the SMG's
+Q3, measured): a round - a weapon's projectile, an explosion; not a fall or a collision, which the spec does not
+cover (a landing did 10 points in Lockout with it) - does its damage effect's upper bound, fixed (spread 0 over every weapon in 17 traces; the SMG's
 lower bound is 0 and every round did 4.75) - the random draw is still made, so the game's random numbers run as
 before. D-16: the player's standing melee strike does the melee effect's lower bound (20; upper 60: "inferred: more with
 a lunge", not measured). Both in damage.c's own line.
