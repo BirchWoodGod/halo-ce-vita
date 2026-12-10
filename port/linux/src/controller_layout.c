@@ -347,10 +347,9 @@ the same five as Halo's own tables. Halo 3's: its disc's six, in its BUTTON
 LAYOUT's order. Halo 3: RB is "Action/Reload Right Weapon", X "Use
 Equipment" (this engine's flashlight control, which Halo 3 mode's equipment
 reads: h3_equipment.c), LB "Reload/Swap Left Weapon" (the grenades swapped:
-no dual wielding in this engine). The tables are this port's reading of the
-disc's BUTTON LAYOUT pictures as this port's menu draws them
-(work/h3-controls/notes.md: what each rests on; INFERRED marks a button that
-drawing does not show) */
+no dual wielding in this engine). The tables are the retail game's BUTTON
+LAYOUT pictures, as Xenia shows them (work/h3-controls/notes.md; INFERRED
+marks a button this engine cannot place as the picture does) */
 #define HALO2_PRESET_COUNT 5
 #define HALO3_PRESET_COUNT 6
 
@@ -359,19 +358,21 @@ static const unsigned char halo3_layouts[HALO3_PRESET_COUNT][CONTROLLER_ACTION_C
 	/* jump, switch grenade, action, switch weapon, melee, flashlight (equipment), grenade, fire, start, back, crouch, zoom */
 	/* Default */
 	{ A, WHITE, BLACK, Y, B, X, LT, RT, START, BACK, LS, RS },
-	/* Southpaw: "the left and right controls are flipped" - the picture flips the triggers
-	alone (LT "Use Right Weapon", RT "Use Left Weapon"; the bumpers' labels as Default's) */
+	/* Southpaw: "For lefties." - the triggers flipped alone (LT "Use Right Weapon", RT "Use
+	Left Weapon"; the bumpers as Default's) */
 	{ A, WHITE, BLACK, Y, B, X, RT, LT, START, BACK, LS, RS },
 	/* Boxer: the left trigger melees, B throws a grenade */
 	{ A, WHITE, BLACK, Y, LT, X, B, RT, START, BACK, LS, RS },
 	/* Green Thumb: the right stick melees, B zooms */
 	{ A, WHITE, BLACK, Y, RS, X, LT, RT, START, BACK, LS, B },
-	/* Bumper Jumper: LB jumps, RB melees (the picture's bumpers); A swaps grenades, B is
-	action/reload (INFERRED: this port's drawing of the picture leaves its face buttons blank) */
+	/* Bumper Jumper: "Jump and Melee are on the bumpers" - LB jump, RB melee, B "Action/Reload
+	Right", A "Reload/Swap Left" (the grenades swapped) */
 	{ WHITE, A, B, Y, BLACK, X, LT, RT, START, BACK, LS, RS },
-	/* Walkie Talkie: team broadcast on LB; the picture is Default's, and this engine's
-	controller has no broadcast control, so the buttons are Default's */
-	{ A, WHITE, BLACK, Y, B, X, LT, RT, START, BACK, LS, RS },
+	/* Walkie Talkie: "Multiplayer team broadcasting is on the Left Bumper" - RB melee, B
+	"Action/Reload Right", X "Reload/Swap Left Weapon", the rest as Default's. Its "Use
+	Equipment" is on the d-pad, which walks in this engine, and LB's team chat has no pad
+	control here: the equipment on LB (INFERRED) */
+	{ A, X, B, Y, BLACK, WHITE, LT, RT, START, BACK, LS, RS },
 };
 
 static const char *const halo3_preset_titles[HALO3_PRESET_COUNT] =
