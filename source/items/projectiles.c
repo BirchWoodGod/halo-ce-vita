@@ -2175,6 +2175,7 @@ void projectile_attached_detonation_damage(
 		damage.owner_object_index = projectile->object.owner_object_index;
 		damage.owner_player_index = projectile->object.owner_player_index;
 		damage.owner_team_index = projectile->object.owner_team_index;
+		{ extern boolean h2_spec_stuck_kills(long object_index); if (h2_spec_stuck_kills(projectile->object.parent_object_index)) SET_FLAG(damage.flags, _damage_kill_instantly_bit, TRUE); }
 		object_cause_damage(&damage, projectile->object.parent_object_index, NONE, NONE, NONE, NULL);
 	}
 }

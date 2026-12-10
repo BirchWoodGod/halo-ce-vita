@@ -1234,3 +1234,16 @@ H2_ALIGN real h2_spec_area_distance(long object_index, real_point3d const *epice
 			TEST_FLAG(object->object.damage_flags, _object_dead_bit) ? " dead" : "", epicenter->z - object->object.position.z, d, distance);
 	return d > 0.0f ? d : 0.0f;
 }
+
+/* spec h2/combat-damage.md D-15b (round 3, measured: 25 of 25 sticks killed a full-health dummy): a plasma grenade
+stuck to a unit kills it outright with its attached-explosion damage, then the explosion hits everyone else by D-12.
+TRUE with the spec's damage rules on when the object it is stuck to is a unit (projectiles.c, Halo 2 mode's attached
+detonation damage) */
+boolean h2_spec_stuck_kills(long object_index)
+{
+	struct object_datum *object;
+
+	if (!h2_spec_damage_on() || object_index == NONE || (object = object_try_and_get(object_index)) == NULL)
+		return FALSE;
+	return TEST_FLAG(_object_mask_unit, object->object.type);
+}
