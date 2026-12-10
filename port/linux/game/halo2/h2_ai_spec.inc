@@ -1193,3 +1193,45 @@ H2_ALIGN boolean h2_ai_spec_full_damage(void)
 {
 	return spec_on();
 }
+
+/* (actors.c, an actor's unit given its vitality) spec h2/combat-damage.md D-11b (measured on Legendary): the characters'
+Legendary vitality - grunt_major 75 body, elite_major 60 / 150 (tags: grunt 40, jackal 60/60, jackal_major 90/90,
+elite 45/105, brute 250, marine 150); the player stays 30 / 70. The character's Legendary body and shield (its vitality
+block, h2_ai.c's variant) in place of its Normal ones; a character without them keeps its Normal ones. Before, every
+difficulty placed the Normal values (03a on Legendary: elite_major 45/105, grunt_major 50). Heroic is not in the spec:
+left at the Normal values */
+H2_ALIGN void h2_ai_spec_legendary_vitality(
+	long unit_index,
+	struct actor_variant_definition const *variant)
+{
+	real body = ((float const *)variant->unused2)[0], shield = ((float const *)variant->unused2)[1];
+
+	if (!spec_on() || game_difficulty_level_get() != _game_difficulty_level_impossible || (body <= 0.0f && shield <= 0.0f))
+		return;
+	object_initialize_vitality(unit_index, &body, &shield);
+}
+
+/* (actors.c, a unit's effect on an actor: its shooting heard) spec h2/ai-perception.md P-H1 (measured): a battle-rifle
+burst is heard to ~22 wu - no actor at 23.1 wu or more reacted (10 actors in 4 runs). This engine's own hearing of a
+shot reached the Drones and Elites 25-36 wu away (03a, h2-build2 r-hear-b7: 3 -> 4 two ticks after the player's burst
+at 26 wu). A Covenant actor does not hear a shot farther than the spec's reach (the spec's own noise rule,
+h2_ai_spec_shot, tells those within it). TRUE: deaf to it */
+H2_ALIGN boolean h2_ai_spec_deaf_to(
+	long actor_index,
+	long prop_index,
+	short effect_type)
+{
+	struct actor_datum *actor;
+	struct prop_datum *prop;
+	struct object_datum *hearer, *shooter;
+
+	if (effect_type != 1 /* (_ai_unit_effect_shooting) */ || !spec_on() || !(actor = actor_try_and_get(actor_index)) ||
+		!spec_covenant(actor) || actor->meta.unit_index == NONE || !(hearer = object_try_and_get(actor->meta.unit_index)))
+	{
+		return FALSE;
+	}
+	prop = prop_get(prop_index);
+	if (!prop || prop->unit_index == NONE || !(shooter = object_try_and_get(prop->unit_index)))
+		return FALSE;
+	return distance_squared3d(&hearer->object.position, &shooter->object.position) > SPEC_HEARING_DISTANCE * SPEC_HEARING_DISTANCE;
+}

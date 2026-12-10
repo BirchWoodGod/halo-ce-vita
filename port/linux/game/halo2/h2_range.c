@@ -2578,9 +2578,14 @@ static boolean line_start(char const *line)
 
 			if (TEST_FLAG(object->object.damage_flags, _object_dead_bit) || iterator.index == R.player_unit)
 				continue;
-			track_line("biped\t%ld\t%s\t%.2f\t%.2f\t%.2f\tactor %lx\tteam %d", (long)game_time_get(), tag_get_name(object->definition_index),
+			track_line("biped\t%ld\t%s\t%.2f\t%.2f\t%.2f\tactor %lx\tteam %d\tvitality %.1f/%.1f\t%s", (long)game_time_get(), tag_get_name(object->definition_index),
 				(double)object->object.position.x, (double)object->object.position.y, (double)object->object.position.z,
-				(unsigned long)unit->unit.actor_index, (int)object->object.owner_team_index);
+				(unsigned long)unit->unit.actor_index, (int)object->object.owner_team_index,
+				/* (h2-build2: its maximum body / shield and its actor variant - combat-damage.md D-11b's Legendary vitality) */
+				(double)object->object.maximum_body_vitality, (double)object->object.maximum_shield_vitality,
+				unit->unit.actor_index != NONE && actor_try_and_get(unit->unit.actor_index) &&
+					actor_get(unit->unit.actor_index)->meta.variant_definition_index != NONE ?
+					tag_get_name(actor_get(unit->unit.actor_index)->meta.variant_definition_index) : "-");
 		}
 		return FALSE;
 	}
