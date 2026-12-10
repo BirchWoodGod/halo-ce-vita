@@ -57,9 +57,9 @@ enum
 	/* replies a second, at most */
 	REPLIES_PER_SECOND = 200,
 	/* replies a second to one address, at most (a query's source can be
-	anyone's: the server is never turned on one address), and the places
-	kept for it (by a hash of the address: addresses that share a place in
-	the same second share its count) */
+	anyone's: the server is never turned on one address), and the addresses
+	kept for it, each by its exact address (one not seen this second gives
+	its place to another) */
 	REPLIES_PER_ADDRESS = 6,
 	REPLY_ADDRESSES = 256,
 	NOTICES = 16,
@@ -104,6 +104,7 @@ static struct
 	int replies;
 	struct
 	{
+		unsigned int address;
 		time_t second;
 		int replies;
 	} reply_addresses[REPLY_ADDRESSES];
@@ -633,7 +634,7 @@ void gamespy_challenge_response(const unsigned char *challenge, int length, char
 or 0 */
 int gamespy_reply_allowed(unsigned int address, long now)
 {
-	unsigned int place = (address * 2654435761u) >> 24;
+	int index, place = -1;
 
 	if ((time_t)now != listing.reply_second)
 	{
@@ -642,9 +643,34 @@ int gamespy_reply_allowed(unsigned int address, long now)
 	}
 	if (listing.replies >= REPLIES_PER_SECOND)
 		return 0;
-	/* (a new second starts the place again; within one, another address in
-	the place counts against it too, so taking turns with the place resets
-	nothing) */
+	/* (the address's own count: one address's replies are never another's) */
+	for (index = 0; index < REPLY_ADDRESSES; index++)
+	{
+		if (listing.reply_addresses[index].replies && listing.reply_addresses[index].address == address)
+		{
+			place = index;
+			break;
+		}
+	}
+	/* (a new address: a place not used this second, else the one used
+	longest ago) */
+	if (place < 0)
+	{
+		for (index = 0; index < REPLY_ADDRESSES; index++)
+		{
+			if (!listing.reply_addresses[index].replies ||
+				listing.reply_addresses[index].second != (time_t)now)
+			{
+				place = index;
+				break;
+			}
+		}
+		if (place < 0)
+			place = (int)((address * 2654435761u) >> 24) % REPLY_ADDRESSES;
+		listing.reply_addresses[place].address = address;
+		listing.reply_addresses[place].second = (time_t)now;
+		listing.reply_addresses[place].replies = 0;
+	}
 	if (listing.reply_addresses[place].second != (time_t)now)
 	{
 		listing.reply_addresses[place].second = (time_t)now;
@@ -910,12 +936,11 @@ static void *listing_thread(void *unused)
 				continue;
 			if (master_packet(packet, (int)length, &from))
 				continue;
-			/* (Custom Edition's join wire: its first packet, which is
-			answered, as limited as a query) */
+			/* (Custom Edition's join wire: it limits its own handshake
+			answers, by exact address and in all, apart from the queries'
+			replies, ce_transport.c) */
 			if (joins && have_status)
 			{
-				if (length >= 3 && packet[0] == 0xfe && packet[1] == 0xfe && packet[2] == 0x01 && !reply_allowed(&from))
-					continue;
 				if (ce_transport_packet(packet, (int)length, &from, milliseconds_now()))
 					continue;
 			}

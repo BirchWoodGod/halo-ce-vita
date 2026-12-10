@@ -698,13 +698,16 @@ void render_frame_pregame(
 
 		render_interface_bounds(&window->rasterizer_camera.viewport_bounds, &bounds);
 		render_interface_begin(TRUE);
+		/* port: (Halo 2 mode's loading screen up - a level's tags being made:
+		no menu drawn, it would read the scenario being loaded) */
+		HALO2(boolean h2_loading_active(void); if (!h2_loading_active()))
 		render_ui_widgets(0, &bounds);
 		render_interface_end(TRUE);
 	}
 	bink_playback_render();
 
 	{
-		real progress;
+		real progress; HALO2(boolean h2_loading_pregame_draw(void); if (!h2_loading_pregame_draw()))
 		if (game_map_loading_in_progress(&progress))
 		{
 			progress_bar_display(progress);
@@ -1378,6 +1381,9 @@ static void render_player_frame(
 		&rasterizer_frustum,
 		_render_target_primary,
 		has_mirror);
+	/* port: Halo 2 mode's APPEARANCE screen's turning player model over the
+	frame (port/linux/game/halo2/h2_menu.c) */
+	HALO2(void h2_menu_model_render(struct render_camera const *camera); h2_menu_model_render(&window->rasterizer_camera);)
 
 	return;
 }

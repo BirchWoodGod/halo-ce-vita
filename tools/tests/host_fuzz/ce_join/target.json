@@ -1,0 +1,8 @@
+{
+  "about": "our client's join of a Custom Edition server: what a server sends through a join (the handshake done as a real server does it, game messages, settings and begin game, unreliable payloads) and our side's loads, sends, leaves and timeouts",
+  "harness": "port/linux/tests/ce_join_fuzz.c",
+  "sources": ["port/linux/src/ce_join.c", "port/linux/src/ce_reader.c", "port/linux/src/ce_deltas.c", "port/linux/src/ce_client.c", "port/linux/src/ce_wire.c", "server/platform/ce_messages.c"],
+  "flags": ["-std=gnu11"],
+  "libraries": ["-lm"],
+  "max_len": 3000
+}

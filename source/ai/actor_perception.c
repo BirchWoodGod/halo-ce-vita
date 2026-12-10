@@ -275,6 +275,7 @@ symbols in this file:
 #include "units/vehicles.h"
 #include "units/biped_definitions.h"
 #include "mcc_skulls.h" /* port: MCC's skulls on MCC maps */
+#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 
 /* ---------- constants */
 
@@ -3815,6 +3816,11 @@ void prop_status_refresh(
 		real facing_distance;
 
 		prop->ignore = TEST_FLAG(unit->unit.flags, _unit_ignored_by_actors_bit);
+		/* port: or another rider of the actor's parent, in a seat its
+		riders ignore, OpenSauce's (only on an OpenSauce map:
+		port/linux/game/opensauce_units.c) */
+		if (opensauce_units_ignores_seated(actor->meta.unit_index, prop->unit_index))
+			prop->ignore = TRUE;
 		if (prop->player &&
 			game_connection() == _game_connection_local &&
 			ai_debug.ignore_player)
@@ -5500,6 +5506,7 @@ boolean actor_perception_create_orphan_from_friend(
 	long current_orphan_index;
 	boolean result;
 
+	HALO2({ extern boolean h2_ai_spec_no_friend_knowledge(long actor_index, long source_actor_index); if (h2_ai_spec_no_friend_knowledge(actor_index, source_actor_index)) return FALSE; })
 	result = TRUE;
 	current_prop_index =
 		prop_get_base_by_unit_index(

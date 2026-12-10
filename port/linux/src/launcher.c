@@ -153,6 +153,7 @@ enum
 	_tab_display,
 	_tab_sound,
 	_tab_game,
+	_tab_mods,
 	_tab_guide,
 	_tab_network,
 	_tab_paths,
@@ -161,8 +162,8 @@ enum
 	NUMBER_OF_TABS
 };
 
-static const char *const tab_names[NUMBER_OF_TABS] = { "DISPLAY", "SOUND", "GAME", "GUIDE", "NETWORK", "PATHS",
-	"UPDATES", "ALL" };
+static const char *const tab_names[NUMBER_OF_TABS] = { "DISPLAY", "SOUND", "GAME", "MODS", "GUIDE", "NETWORK",
+	"PATHS", "UPDATES", "ALL" };
 
 enum
 {
@@ -343,6 +344,10 @@ static struct
 	int shown;
 	int open_on_maps;
 	int done;
+	/* the player did something here that changed what it shows: focus
+	moved, a screen or dialog opened, a setting changed (closing_from_setup;
+	a quit or a stray click is not that, used_check) */
+	int used;
 
 	/* the first start: the game folder, which may change ("I already have a
 	maps folder") */
@@ -1604,6 +1609,9 @@ static void settings_rows_build(void)
 		break;
 	case _tab_game:
 		page_rows(SETTINGS_PAGE_GAME, -1);
+		break;
+	case _tab_mods:
+		page_rows(SETTINGS_PAGE_MODS, -1);
 		break;
 	case _tab_guide:
 		page_rows(SETTINGS_PAGE_GUIDE, -1);
@@ -3016,16 +3024,29 @@ static int executable_path(char *path, size_t size)
 }
 
 /* this screen starts the game again for a setting that needs it (#1665):
-a bgfx Vulkan start it closes that way isn't taken for one that didn't get
-going. Only these restarts clear it: Quit, Welcome's QUIT (B, Escape) and
-the window closed leave the note, since a Vulkan window that never shows a
-picture is left those ways too, and its next start must still go to OpenGL
-(#1046) */
+a bgfx start it closes that way isn't taken for one that didn't get going.
+Quit, Welcome's QUIT (B, Escape) and the window closed clear it only when
+the player used this screen (closing_from_setup), since a window that never
+shows a picture is left those ways too, and its next start must still go
+without that backend (#1046) */
 static void closing_on_purpose(void)
 {
 #ifdef HALO_BGFX
 	if (xgpu_bgfx)
 		xgpu_bgfx_start_note_clear();
+#endif
+}
+
+/* this screen closes the game (Quit, Welcome's QUIT, the window closed): a
+bgfx start the player could see and move through is not one that didn't
+get going, so its note goes once the screen drew steadily (game issue
+#2323: a tester who sent their logs and quit here was moved off Vulkan at
+the next start). One the player never used still leaves it (#1046) */
+static void closing_from_setup(void)
+{
+#ifdef HALO_BGFX
+	if (xgpu_bgfx)
+		xgpu_bgfx_setup_closing(launcher.used);
 #endif
 }
 
@@ -3335,6 +3356,9 @@ static void cycle(const struct row *row, int step)
 			if (!strcmp(now, "POTATO"))
 				set_status(COLOR_WHITE, "Lower shadows, particles and lights, no anti-aliasing, drawn at 640x480.");
 		}
+		/* (display.look: port_config.c's config_look_apply) */
+		if (!strcmp(settings_row_key(row->setting), "display.look") && !strcmp(config_string("display.look"), "xbox"))
+			set_status(COLOR_WHITE, "The original Xbox's shadows, lighting, HUD and scoreboard. Your own changes stay.");
 		return;
 	}
 	if (row->action == _action_setting_key)
@@ -3357,6 +3381,7 @@ static void back(void)
 	{
 	case _screen_welcome:
 		platform_log("launcher: quit from Welcome");
+		closing_from_setup();
 		exit(EXIT_SUCCESS);
 	case _screen_map_list:
 		launcher.screen = _screen_family;
@@ -3489,12 +3514,53 @@ static void dialog_input(int button)
 	}
 }
 
+static void input_taken(int button);
+
+/* what the screen shows, before an input: used_check compares it after */
+struct used_state
+{
+	int screen, section, in_panel, selected, dialog;
+	unsigned long changes;
+};
+
+static void used_state_read(struct used_state *state)
+{
+	/* (padding included: used_check compares the whole struct) */
+	memset(state, 0, sizeof(*state));
+	state->screen = launcher.screen;
+	state->section = launcher.section;
+	state->in_panel = launcher.in_panel;
+	state->selected = launcher.selected;
+	state->dialog = launcher.dialog;
+	state->changes = config_changes();
+}
+
+static void used_check(const struct used_state *before)
+{
+	struct used_state after;
+
+	used_state_read(&after);
+	if (memcmp(before, &after, sizeof(after)) != 0)
+		launcher.used = 1;
+}
+
 static void input(int button)
 {
-	const struct row *row;
+	struct used_state before;
 
 	if (button == _button_none)
 		return;
+	used_state_read(&before);
+	input_taken(button);
+	/* (B, Escape and a right click only go back: what a player facing a
+	window with no picture presses to get out, #1046) */
+	if (button != _button_b)
+		used_check(&before);
+}
+
+static void input_taken(int button)
+{
+	const struct row *row;
 	if (launcher.dialog)
 	{
 		dialog_input(button);
@@ -3523,6 +3589,7 @@ static void input(int button)
 				if (button == _button_a)
 				{
 					platform_log("launcher: quit");
+					closing_from_setup();
 					exit(EXIT_SUCCESS);
 				}
 				break;
@@ -3811,6 +3878,7 @@ static void events(void)
 		{
 		case SDL_EVENT_QUIT:
 		case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+			closing_from_setup();
 			platform_exit_window_closed();
 			break;
 		case SDL_EVENT_KEY_DOWN:
@@ -3871,7 +3939,13 @@ static void events(void)
 		case SDL_EVENT_MOUSE_BUTTON_DOWN:
 			platform_input_scheme_used(NULL);
 			if (event.button.button == SDL_BUTTON_LEFT)
+			{
+				struct used_state before;
+
+				used_state_read(&before);
 				point_at(event.button.x, event.button.y, 1);
+				used_check(&before);
+			}
 			else if (event.button.button == SDL_BUTTON_RIGHT)
 				input(_button_b);
 			break;

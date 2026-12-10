@@ -1,3 +1,27 @@
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked LIT-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  LIT-1 a PRT object's environment: the nearest sample and the nearest on
+        its far side, blended by where the position falls along the segment
+        between them. Observe: an object carried between two samples in MCC
+        (03b's Scarab deck, 08b's walkways) and its light frame by frame
+        against here.
+  LIT-2 the object light record (opt-in, HALO_H2_OBJECT_LIGHT_RECORD, off in
+        every build): the lightmap under the object, its directionality and
+        the ground's albedo by the global lighting tag. Observe: nothing
+        until it is turned on; then objects on lit and dark ground in MCC
+        frames.
+  LIT-3 a tag function's value for the linear (4) and linear key (5) types,
+        then its output bounds. Observe: the global lighting tags' curves
+        read off the maps against objects' light at known inputs.
+The PRT light itself (the environment's order-3 coefficients turned into the
+node's frame and dotted with the model's compressed basis) is D3DX's
+documented compressed PRT (the DirectX SDK's PRT documentation) and the
+maps' own prt_lightmap vertex shader; the lightmap pass is the owner's MCC
+map's own shader (h2_lighting.h). */
+
 /*
 H2_LIGHTING.C
 
@@ -272,6 +296,17 @@ its baked colour buffer too (MCC's 0x2E: a word a vertex, R G B A bytes;
 NULL none) */
 static float *bucket_read(struct h2_cache *cache, unsigned long bucket, long *vertex_count, unsigned long **colors);
 
+/* (bucket_read) a packed unit vector's component, as the Xbox packs its
+normals (bits wide, its top bit the sign: the rest over the mask, less 1
+when the sign is set - h2_map_source.c's packed_component) */
+static float h2_packed_component(unsigned long raw, int bits)
+{
+	unsigned long sign = 1UL << (bits - 1), mask = sign - 1;
+	float f = (float)(raw & mask) / (float)mask;
+
+	return (raw & sign) ? f - 1.0f : f;
+}
+
 static float *bucket_incident(struct h2_cache *cache, unsigned long bucket, long *vertex_count)
 {
 	return bucket_read(cache, bucket, vertex_count, NULL);
@@ -334,7 +369,49 @@ static float *bucket_read(struct h2_cache *cache, unsigned long bucket, long *ve
 		if (getenv("HALO_H2_BUCKET_DEBUG"))
 			fprintf(stderr, "h2 lighting: bucket %lx buffer %ld type %02x stride %d size %lu\n", bucket, i,
 				descriptors[32 * i], descriptors[32 * i + 1], buffer_sizes[i]);
-		if (descriptors[32 * i] == 0x2F && buffers[i] && !incident && (incident = malloc(buffer_sizes[i])) != NULL)
+		if (getenv("HALO_H2_BUCKET_DEBUG") && buffers[i] && buffer_sizes[i] >= 12)
+			fprintf(stderr, "h2 lighting: bucket %lx buffer %ld first bytes %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x\n",
+				bucket, i, buffers[i][0], buffers[i][1], buffers[i][2], buffers[i][3], buffers[i][4], buffers[i][5], buffers[i][6],
+				buffers[i][7], buffers[i][8], buffers[i][9], buffers[i][10], buffers[i][11]);
+		/* (the Xbox's buckets: the directions format 0x30, packed 11:11:10
+		as its normals (4 bytes a vertex), the colours format 0x2F, three
+		bytes a vertex R G B - made MCC's three floats and R G B A. Render
+		round 3: R G B, not round 2's B G R - 05a's 686 page-less instances
+		read both ways against MCC's 0x2E words: the same values in the same
+		vertex order, R and B swapped as round 2 read them (03a's tower blue
+		where the Xbox's is tan); HALO_H2_XBOX_BUCKET_BGR=1 round 2's order) */
+		if (descriptors[32 * i] == 0x30 && descriptors[32 * i + 1] == 4 && buffers[i] && !incident && !getenv("HALO_H2_XBOX_BUCKET_OLD") &&
+			(incident = malloc((buffer_sizes[i] / 4) * 12 + 4)) != NULL)
+		{
+			unsigned long v;
+
+			for (v = 0; v < buffer_sizes[i] / 4; v++)
+			{
+				unsigned long raw = le32(buffers[i] + 4 * v);
+
+				incident[3 * v] = h2_packed_component(raw & 0x7FF, 11);
+				incident[3 * v + 1] = h2_packed_component((raw >> 11) & 0x7FF, 11);
+				incident[3 * v + 2] = h2_packed_component((raw >> 22) & 0x3FF, 10);
+			}
+			*vertex_count = (long)(buffer_sizes[i] / 4);
+		}
+		else if (descriptors[32 * i] == 0x2F && descriptors[32 * i + 1] == 3 && colors && buffers[i] && !*colors &&
+			!getenv("HALO_H2_XBOX_BUCKET_OLD") && (*colors = malloc((buffer_sizes[i] / 3) * 4 + 4)) != NULL)
+		{
+			unsigned long v;
+			boolean bgr = getenv("HALO_H2_XBOX_BUCKET_BGR") != NULL;
+
+			for (v = 0; v < buffer_sizes[i] / 3; v++)
+			{
+				unsigned char const *c = buffers[i] + 3 * v;
+
+				(*colors)[v] = bgr ?
+					(unsigned long)c[2] | (unsigned long)c[1] << 8 | (unsigned long)c[0] << 16 | 0xFF000000UL :
+					(unsigned long)c[0] | (unsigned long)c[1] << 8 | (unsigned long)c[2] << 16 | 0xFF000000UL;
+			}
+			color_bytes = (buffer_sizes[i] / 3) * 4;
+		}
+		else if (descriptors[32 * i] == 0x2F && descriptors[32 * i + 1] != 3 && buffers[i] && !incident && (incident = malloc(buffer_sizes[i])) != NULL)
 		{
 			memcpy(incident, buffers[i], buffer_sizes[i]);
 			*vertex_count = (long)(buffer_sizes[i] / 12);
@@ -510,10 +587,16 @@ void h2_lighting_atlas_dither_565(unsigned char *rgb, long size)
 
 static float h2_lighting_sky[3];
 static boolean h2_lighting_sky_set;
+static boolean h2_lighting_indoor;
 
+/* (rgb: the object's cluster's sky's outdoor ambient; rgb[0] -1 an indoor
+cluster's - Halo 2's own sky of the cluster none (halo2_hooks.h): no sky's
+ambient, the fixed sky light h2_lighting_object_terms takes when the sky
+has none, scaled by HALO_H2_INDOOR_AMBIENT) */
 void h2_lighting_object_sky(float const rgb[3])
 {
-	h2_lighting_sky_set = rgb && rgb[0] + rgb[1] + rgb[2] > 0.0f && !HALO_ENV_ONCE("HALO_H2_FIXED_SKY_LIGHT");
+	h2_lighting_indoor = rgb && rgb[0] < 0.0f;
+	h2_lighting_sky_set = rgb && !h2_lighting_indoor && rgb[0] + rgb[1] + rgb[2] > 0.0f && !HALO_ENV_ONCE("HALO_H2_FIXED_SKY_LIGHT");
 	if (h2_lighting_sky_set)
 		memcpy(h2_lighting_sky, rgb, sizeof(h2_lighting_sky));
 }
@@ -628,14 +711,14 @@ Halo 2 lights a PRT object (prt_ templates: the Scarab's hull, legs and
 turrets, vehicles' and bipeds' PRT shaders) from the lighting environments
 of its structure BSP's lightmap group - sample points through the level,
 each with order-2 spherical harmonics of the light there -, not from the
-lightmap under it: function_23690 of the decompilation (GPL-3.0-or-later)
-takes, for every render section of the model, the world position of the
-section's node and asks function_22cf0 for the environment there: the
+lightmap under it. Here, for every render section of the model, the
+world position of the section's node takes the environment there: the
 nearest sample, and the nearest sample on the far side of it (the
 position's offset from the first projected on its offset to the other at
 or below zero), the two blended by where the position falls between them
-(function_022c30: the projection's fraction of the segment); with one
-sample that one, with none a default light. The level build averaged
+(the projection's fraction of the segment); with one sample that one, with
+none a default light. (TO RE-DERIVE LIT-1: that two-sample blend; what is
+observed is that the light follows the object's place - the BSP's average below is wrong.) The level build averaged
 every sample of the group into the BSP's default lighting - 03b's city
 average, dark and warm, lit the Scarab's interior black and its deck orange
 wherever it walked. The samples are read here as the level is resolved
@@ -781,7 +864,7 @@ boolean h2_lighting_prt_object_sh(short structure_bsp_index, float const positio
 	}
 	if (opposite != NONE)
 	{
-		/* (function_022c30: where the position falls along the segment
+		/* (LIT-1: where the position falls along the segment
 		from the first sample to the other) */
 		float segment[3], length2 = 0.0f, along = 0.0f;
 
@@ -821,14 +904,14 @@ boolean h2_lighting_prt_object(short structure_bsp_index, float const position[3
 	return TRUE;
 }
 
-/* ---------- the PRT vertices' light (Halo 2's CPCA, function_23690 / function_023ca0)
+/* ---------- the PRT vertices' light (Halo 2's CPCA: D3DX's compressed PRT)
 
 Halo 2's PRT models carry D3DX's compressed PRT: each vertex a cluster
 and four PCA weights, the model a basis - each cluster its mean transfer
 and four PCA vectors, each order-3 spherical harmonics (9 coefficients) a
 colour. The light of the section's environment (above) is turned into the
-node's frame (function_143600, D3DX's SH rotation) and dotted with every
-basis vector (function_023ca0): the vertex shader then sums its weights'
+node's frame (D3DX's SH rotation) and dotted with every basis vector
+(D3DX's documented compressed PRT): the vertex shader then sums its weights'
 dots - prt_lightmap: oD0 = (PCA_M + PCA_WEIGHTS . PCA_R/G/B) x prt scale -
 and the pass draws 2 oD0 x base. The dots here, as nv2a_vsh.c's prt[]:
 each cluster four vectors - the means' red, green, blue; the four PCA
@@ -965,14 +1048,19 @@ boolean h2_lighting_object_halo2(void)
 {
 	static int halo2 = -1;
 
+	/* (opt-in, HALO_H2_OBJECT_LIGHT_RECORD=1, off by default and TO
+	RE-DERIVE, LIT-2: the record below ran nowhere until objects found the
+	lightmap under them on a made level (structures.c's surface lookup,
+	h2_object_lighting.c); left off so that lookup brings in nothing
+	derived from one - objects take the terms in h2_lighting_object_terms) */
 	if (halo2 < 0)
-		halo2 = !getenv("HALO_H2_OBJECT_LIGHT_OLD");
+		halo2 = getenv("HALO_H2_OBJECT_LIGHT_RECORD") && atoi(getenv("HALO_H2_OBJECT_LIGHT_RECORD")) && !getenv("HALO_H2_OBJECT_LIGHT_OLD");
 	return halo2 && h2_lighting_overbright();
 }
 
-/* Halo 2's object light (its lighting record, function_d37f0 of the
-decompilation, GPL-3.0-or-later; the fallback function_d4080 when the tag has
-no entry for the type): built from the lightmap under the object - a ray
+/* Halo 2's object light (its lighting record; off by default, see
+h2_lighting_object_halo2 - TO RE-DERIVE, LIT-2;
+a fallback when the tag has no entry for the type): built from the lightmap under the object - a ray
 down - its light L (the texel, 0..1), its incident direction's length s (its
 directionality) and the ground's albedo A, with the parameters of the
 scenario's global lighting tag (scenario 0x338 "global lighting"; none: the
@@ -1018,7 +1106,7 @@ static float pin(float value, float lower, float upper)
 	return value < lower ? lower : value > upper ? upper : value;
 }
 
-/* a tag function's value (function_13b390, then its output bounds): the
+/* a tag function's value (LIT-3, then its output bounds): the
 types the global lighting tags use, the linear (4) and the linear key (5) */
 static float h2_lighting_function_value(struct h2_lighting_function const *f, float input)
 {
@@ -1058,10 +1146,11 @@ static boolean h2_lighting_function_read(struct h2_cache *cache, unsigned long a
 	f->flags = bytes[1];
 	memcpy(&f->lower, bytes + 4, 4);
 	memcpy(&f->upper, bytes + 8, 4);
-	/* (the parameters from byte 0x14, where Halo 2's evaluator reads them -
-	h2_material_scalar_curve, decompilation material_queries.c: p = curve +
-	0x14; linear: p+0x10 x input + p+0x14, linear key: its ramps at p+0x24,
-	p+0x34, p+0x40, p+0x44 - the indices above. Until session 16 of
+	/* (the parameters from byte 0x14 - linear: 0x10 on from there the
+	slope x input, 0x14 on the offset: read off the H2EK's
+	globals\global_lighting_multiplayer, below; linear key: its ramps 0x24,
+	0x34, 0x40, 0x44 on - the indices above, TO RE-DERIVE: not checked
+	against a tag. Until session 16 of
 	h2/render-accuracy they were read from byte 12, 8 bytes early: every
 	global lighting curve took the wrong words - the ambient's scale rose
 	with the light (0.3 + 0.7 luma) where Halo 2's falls (1 - 0.7 luma,
@@ -1165,10 +1254,8 @@ static void h2_lighting_halo2_terms(float const light[3], float s, float const d
 
 	if (gain < 0.0f)
 		gain = getenv("HALO_H2_OBJECT_LIGHT_GAIN") ? (float)atof(getenv("HALO_H2_OBJECT_LIGHT_GAIN")) : 2.0f;
-	/* (the record's lightmap sample: the page's texel itself - Halo 2's
-	h2_draw_lighting_evaluate (decompilation, draw_queue.c) packs the
-	texel h2_bitmap_lightmap_rgb reads (its palette's entry, 0..1) as the
-	sample's colour, no scale -; the light handed here is that texel
+	/* (the record's lightmap sample: the page's texel itself (its palette's
+	entry, 0..1), no scale - measured: the tag test below -; the light handed here is that texel
 	doubled (h2_lighting_object_lightmap_color, the light a surface facing
 	it has), so it is halved back. Until session 15 of h2/render-accuracy
 	the doubled light was the sample, set by eye to MCC frames: against the
@@ -1310,7 +1397,12 @@ boolean h2_lighting_object_terms(
 
 		if (sky_scale < 0.0f)
 			sky_scale = getenv("HALO_H2_SKY_AMBIENT_SCALE") ? (float)atof(getenv("HALO_H2_SKY_AMBIENT_SCALE")) : 0.5f;
-		ambient[k] = light[k] * terms[0] + (h2_lighting_sky_set ? h2_lighting_sky[k] * sky_scale : terms[3 + k]);
+		static float indoor_scale = -1.0f;
+
+		if (indoor_scale < 0.0f)
+			indoor_scale = getenv("HALO_H2_INDOOR_AMBIENT") ? (float)atof(getenv("HALO_H2_INDOOR_AMBIENT")) : 1.0f;
+		ambient[k] = light[k] * terms[0] + (h2_lighting_sky_set ? h2_lighting_sky[k] * sky_scale :
+			h2_lighting_indoor ? terms[3 + k] * indoor_scale : terms[3 + k]);
 		direct[k] = light[k] * terms[1] * a;
 		bounce[k] = diffuse[k] * brightness * terms[2];
 		/* (the shadow under it as the classic light's: from the texel's own

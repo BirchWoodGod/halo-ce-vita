@@ -69,6 +69,9 @@ changed (0: not yet, or not a Custom Edition player) */
 boolean server_ce_player(long machine_index, long controller_index, unsigned long *address);
 boolean server_ce_tell(long machine_index, long controller_index, char const *text);
 unsigned long server_ce_input_time(long machine_index, long controller_index);
+/* a Custom Edition player's ping (milliseconds, their client's round trip):
+NONE when the player isn't one, or none is known yet */
+long server_ce_player_ping(long player_index);
 /* a game type's settings as Custom Edition 1.0.10's servers report them
 for its server list's Rules panel (the status keys player_flags and
 game_flags), as Custom Edition players are shown the game: a game type they

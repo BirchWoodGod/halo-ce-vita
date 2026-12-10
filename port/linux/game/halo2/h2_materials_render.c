@@ -103,7 +103,7 @@ MCC's are matte with a faint line along the top edge, its Warthog a dark
 green with the hood's highlights alone); and their environment maps' gain
 (HALO_H2_MODEL_SPECULAR, HALO_H2_MODEL_ENV) */
 /* the level's lightmap relief (its bump map's directional term): Halo 2's
-term as disassembled (h2_lighting.h), scale 1. It was 2 from Oct, chosen by
+pass's term (h2_lighting.h: the map's own shader), scale 1. It was 2 from Oct, chosen by
 eye against the owner's MCC Zanzibar frames; measured against the real
 engine (the H2EK's halo2_tag_test, the same cameras, 26 views on 6 maps,
 ~/halo-test-out/h2acc-render-runs) scale 1 is the closer on every one: the
@@ -115,6 +115,8 @@ the cheap tier's pass has no relief. HALO_H2_LEVEL_RELIEF=2 the old look */
 #define H2_LEVEL_RELIEF 1
 
 #define H2_MODEL_SPECULAR_BRIGHTNESS 1.5f
+/* (first-person geometry's lightmap specular share: HALO_H2_FP_LIGHTMAP_SPECULAR) */
+#define H2_FP_LIGHTMAP_SPECULAR 2.0f
 #define H2_MODEL_SPECULAR_SKY 1.0f
 /* (an environment mapped template's specular share: Halo 2's object light
 pass reads the same program for every template, but its mask is the
@@ -553,8 +555,23 @@ static char const model_pass_fragment_source[] =
 	"			s = h2u[7].a < 0.5 ? 0.0 : h2u[7].a < 1.5 ? r8 : h2u[7].a < 2.5 ? r2 : clamp(4.0 * (r8 - 0.7529), 0.0, 1.0);\n"
 	"		}\n"
 	"		vec3 tint = ne * h2u[6].rgb + (1.0 - ne) * h2u[7].rgb;\n"
-	"		float mask = texture(tex0, xT0.xy * texture_scale[0].xy).a * clamp(8.0 * nl, 0.0, 1.0);\n"
-	"		fragment_color = vec4(cs * tint * (s * mask * h2u[6].a), 1.0);\n"
+	"		float alpha = texture(tex0, xT0.xy * texture_scale[0].xy).a;\n"
+	"		float mask = alpha * clamp(8.0 * nl, 0.0, 1.0);\n"
+	/* (first-person geometry: its lightmap specular too - the level's
+	light at the gun, its dominant direction ls and colour cs, R = 2(N.L)
+	(N.E) - L.E to the curve of the shader's own lightmap type - R^8, dull
+	R^2, shiny 4(R^8 - 192/255) - times its lightmap specular brightness
+	(h2u[4].w the type, h2u[5].w the brightness; both 0 elsewhere), the
+	tint the same, its mask the base map's alpha times 8 N.L) */
+	"		float lm = 0.0;\n"
+	"		if (h2u[4].w > 0.5)\n"
+	"		{\n"
+	"			float rl = clamp(2.0 * dot(n, ls) * ne - dot(ls, e), 0.0, 1.0);\n"
+	"			float rl2 = rl * rl, rl8 = rl2 * rl2 * rl2 * rl2;\n"
+	"			lm = (h2u[4].w < 1.5 ? rl8 : h2u[4].w < 2.5 ? rl2 : clamp(4.0 * (rl8 - 0.7529), 0.0, 1.0)) *\n"
+	"				h2u[5].w * alpha * clamp(8.0 * dot(n, ls), 0.0, 1.0);\n"
+	"		}\n"
+	"		fragment_color = vec4(cs * tint * (s * mask * h2u[6].a + lm), 1.0);\n"
 	"	}\n"
 	"}\n";
 
@@ -753,6 +770,28 @@ void h2_material_model_pass_program(
 	}
 	/* (the shader's specular type: the highlight's curve) */
 	uniforms[7][3] = (float)extension->specular_type;
+	/* (first-person geometry: its lightmap specular - the shader's own
+	lightmap type and lightmap specular brightness, h2_materials.h - times
+	HALO_H2_FP_LIGHTMAP_SPECULAR (live): the light's share, chosen by eye
+	against a public MCC frame of the SMG on Ascension: 2.0 - at 1.0 the
+	shroud's top barely lit, the frame's top edges grey) */
+	if (mode == _h2_model_pass_specular_first_person && !(extension->flags & _h2_model_material_env_specular_bit))
+	{
+		extern volatile unsigned long halo_settings_generation;
+		static unsigned long fp_seen;
+		static float fp_gain = -1.0f;
+		static float const brightnesses[4] = { 1.0f, 1.5f, 2.0f, 3.0f };
+
+		if (fp_gain < 0.0f || fp_seen != halo_settings_generation)
+		{
+			char const *setting = getenv("HALO_H2_FP_LIGHTMAP_SPECULAR");
+
+			fp_seen = halo_settings_generation;
+			fp_gain = setting ? (float)atof(setting) : H2_FP_LIGHTMAP_SPECULAR;
+		}
+		uniforms[4][3] = (float)((extension->flags >> _h2_model_material_lightmap_type_shift) & 3);
+		uniforms[5][3] = fp_gain * brightnesses[(extension->flags >> _h2_model_material_lightmap_brightness_shift) & 3];
+	}
 	memcpy(&uniforms[8][0], &extension->bump_scale[0], sizeof(float));
 	memcpy(&uniforms[8][1], &extension->bump_scale[1], sizeof(float));
 	uniforms[8][2] = (float)mode;

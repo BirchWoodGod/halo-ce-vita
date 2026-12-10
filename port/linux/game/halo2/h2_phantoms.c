@@ -43,6 +43,7 @@ HALO_H2_PHANTOM_LOG=1 logs the phantoms found and each object entering one;
 #include "objects/objects.h"
 #include "objects/object_definitions.h"
 #include "units/units.h"
+#include "devices/devices.h"
 #include "units/bipeds.h"
 #include "units/biped_definitions.h"
 #include "game/game.h"
@@ -79,7 +80,7 @@ enum
 	PHANTOM_OBJECTS_MAXIMUM = 32,
 	/* the scenario's placements of the kinds (those the level has no
 	object for kept: static_frames) */
-	PHANTOM_PLACEMENTS_MAXIMUM = 32,
+	PHANTOM_PLACEMENTS_MAXIMUM = 64, /* (04a has 34 phantom machine placements: 32 dropped the last ones - h2-play2) */
 	/* who is in one, remembered for the log */
 	PHANTOM_RIDERS_MAXIMUM = 64
 };
@@ -131,6 +132,12 @@ enum
 /* (the scenario's palettes, 0x28 each: scenery, crates, machines; and
 their placements: the block, the size of one) */
 static unsigned long const h2_scenario_palettes[] = { 0x58, 0x330, 0xB0 };
+
+/* (h2-r4) the scenario's crates' short names (its crate palette, 0x330): the
+objects h2_level.c makes of them are "h2\objects\<name>" scenery, which
+h2_crates_thrown_push moves when a blast throws them (retail's are physics
+objects: 01b's bulkhead blasts throw the trashcan and a chair, xemu) */
+static struct { short count; char names[96][48]; } h2_crate_names;
 static unsigned long const h2_scenario_placements[][2] = { { 0x50, 0x5C }, { 0x328, 0x4C }, { 0xA8, 0x48 } };
 
 /* ---------- structures */
@@ -210,6 +217,12 @@ static struct
 	short placement_kinds[PHANTOM_PLACEMENTS_MAXIMUM];
 	struct phantom_frame placements[PHANTOM_PLACEMENTS_MAXIMUM];
 	boolean placement_static[PHANTOM_PLACEMENTS_MAXIMUM];
+	/* (h2-play2) a machine's placement: never a fixed volume once its object was seen (destroyed, or its BSP unloaded),
+	nor when the placement starts "initially off" - a powered-off device does not come back as an always-on phantom */
+	boolean placement_device[PHANTOM_PLACEMENTS_MAXIMUM];
+	boolean placement_initially_off[PHANTOM_PLACEMENTS_MAXIMUM];
+	boolean placement_seen[PHANTOM_PLACEMENTS_MAXIMUM];
+	short placements_dropped;
 	/* (the log) who was in one last tick */
 	short rider_count;
 	long riders[PHANTOM_RIDERS_MAXIMUM];
@@ -347,6 +360,20 @@ static short h2_phantoms_kind_read(struct h2_cache *cache, long tag)
 		type->marker_forward = *global_up3d;
 		type->marker_found = type->marker[0] && render.address &&
 			h2_phantoms_marker(cache, render.address, type->marker, &type->marker_position, &type->marker_forward);
+		/* (h2-r5, R4-C10: every phantom type with a negative value, as the
+		level loads - round 4 made a negative direction acceleration push
+		the other way (h2_phantoms_accelerate); a negative axis
+		acceleration is still ignored by h2_phantoms_pull) */
+		if (type->center_acceleration < 0.0f || type->axis_acceleration < 0.0f || type->direction_acceleration < 0.0f ||
+			type->center_maximum < 0.0f || type->axis_maximum < 0.0f || type->direction_maximum < 0.0f)
+		{
+			platform_log("h2 phantoms: %s type %ld (marker '%s'%s) has a negative value: centre %.2f/%.2f axis %.2f/%.2f "
+				"direction %.2f/%.2f%s", kind->name, k, type->marker, type->marker_found ? "" : ", not found",
+				type->center_acceleration, type->center_maximum, type->axis_acceleration, type->axis_maximum,
+				type->direction_acceleration, type->direction_maximum,
+				type->direction_acceleration < 0.0f && !HALO_ENV_ONCE("HALO_H2_PHANTOM_NEGATIVE_OLD") ?
+					": its direction pushes the other way (h2-r4)" : type->axis_acceleration < 0.0f ? ": its axis value is ignored" : "");
+		}
 		kind->type_count++;
 	}
 	/* (the shapes whose material has a phantom type: pills) */
@@ -532,6 +559,31 @@ static real h2_phantoms_kind_reach(struct phantom_kind const *kind)
 	return reach;
 }
 
+/* (h2-play3) a phantom owner's frame with its sphere grown to hold its
+phantoms: the object's bounding sphere is its model's, and a lift's phantom
+can reach far past it - 07a's high_jail_down, a tube's top, runs its phantom
+82 units down the shaft (type 0) and slows the rider over its last 4 (type
+1); its sphere (a few units about the top) let the tick pass over a rider
+under z -5, who fell the rest of the way and died. HALO_H2_PHANTOM_REACH_OLD=1:
+the object's own sphere, as before */
+static void h2_phantoms_object_frame(struct object_datum const *object, struct phantom_frame *frame);
+static void h2_phantoms_owner_frame(struct object_datum const *object, struct phantom_kind const *kind, struct phantom_frame *frame)
+{
+	real reach, off;
+
+	h2_phantoms_object_frame(object, frame);
+	/* (read once a run: this is asked for each owner each tick - a cost on the Vita) */
+	if (HALO_ENV_ONCE("HALO_H2_PHANTOM_REACH_OLD"))
+		return;
+	reach = frame->scale * h2_phantoms_kind_reach(kind);
+	off = distance3d(&frame->position, &frame->middle);
+	if (reach > frame->radius - off)
+	{
+		frame->radius = MAX(frame->radius + off, reach);
+		frame->middle = frame->position;
+	}
+}
+
 /* the level's objects of the phantoms' kinds (h2\objects\<kind>) */
 static void h2_phantoms_objects_find(void)
 {
@@ -580,6 +632,19 @@ static void h2_phantoms_objects_find(void)
 
 				covered = owner && h2_phantoms.object_kinds[o] == h2_phantoms.placement_kinds[p] &&
 					distance3d(&owner->object.position, &h2_phantoms.placements[p].position) < 1.f;
+			}
+			if (covered)
+				h2_phantoms.placement_seen[p] = TRUE;
+			/* (a machine's: no fixed volume once its object was seen or when it starts off - HALO_H2_PHANTOM_POWER_OLD=1 as before) */
+			if (!covered && h2_phantoms.placement_device[p] && (h2_phantoms.placement_seen[p] || h2_phantoms.placement_initially_off[p]) &&
+				!(HALO_ENV_ONCE("HALO_H2_PHANTOM_POWER_OLD") && atoi(HALO_ENV_ONCE("HALO_H2_PHANTOM_POWER_OLD"))))
+			{
+				if (h2_phantoms_log_level() && h2_phantoms.placement_static[p])
+					platform_log("h2 phantoms: %s placed at %.2f %.2f %.2f: its machine is gone (or starts off): no fixed volume",
+						h2_phantoms.kinds[h2_phantoms.placement_kinds[p]].name, (double)h2_phantoms.placements[p].position.x,
+						(double)h2_phantoms.placements[p].position.y, (double)h2_phantoms.placements[p].position.z);
+				h2_phantoms.placement_static[p] = FALSE;
+				continue;
 			}
 			if (h2_phantoms_log_level() && h2_phantoms.placement_static[p] != !covered)
 			{
@@ -649,11 +714,25 @@ static real h2_phantoms_segment_distance(real_point3d const *point, real_point3d
 
 /* velocity (world units a second) along unit vector `toward` brought up to
 `most` at `acceleration` a tick (no further than `most`, and not slowed) */
+/* (h2-r4) a negative acceleration is one the other way along the direction:
+07a's high_jail_down tube reads -10 (most 5) along its marker's up, its
+bottom part -5 (most 2) - a lift down. Before, a negative one did nothing:
+gravity negated in the tube, a rider kept whatever vertical speed he came
+in with - he fell down the shaft at the 3.6 wu/s he entered with, and a
+jump at its floor carried him back up it at 1.8 wu/s for good (t9g, round
+3's "rider back up the shaft"). HALO_H2_PHANTOM_NEGATIVE_OLD=1: as before */
 static void h2_phantoms_accelerate(real_vector3d *velocity, real_vector3d const *toward, real acceleration, real most)
 {
-	real along = dot_product3d(velocity, toward);
-	real wanted;
+	real along, wanted;
+	real_vector3d backward;
 
+	if (acceleration < 0.f && !HALO_ENV_ONCE("HALO_H2_PHANTOM_NEGATIVE_OLD"))
+	{
+		backward.i = -toward->i, backward.j = -toward->j, backward.k = -toward->k;
+		toward = &backward;
+		acceleration = -acceleration;
+	}
+	along = dot_product3d(velocity, toward);
 	if (acceleration <= 0.f || most <= 0.f || along >= most)
 		return;
 	wanted = MIN(most, along + acceleration / TICKS_PER_SECOND);
@@ -769,6 +848,25 @@ static boolean h2_phantoms_shape_contains(struct phantom_kind const *kind, struc
 			return FALSE;
 	}
 	return TRUE;
+}
+
+/* (h2-play) an owner whose phantoms act now: present, and a device only while it has power. Observed: 01a's zapper cage
+(player_cage_strict, a machine with no collision model whose physics model's phantom holds a player at its marker) is
+powered by the scripts for the shield test and unpowered after it, before the player is sent to the elevator - the power
+is the cage's only switch -, and it is unpowered from the level's start, when the player walks into the charger; with
+its phantom always on, a player who stepped into the charger was held there for good and the mission waited on him at
+the elevator (h2-play runs a3-01a, rt7..rt12-01a). HALO_H2_PHANTOM_POWER_OLD=1: every owner's phantoms on, as before */
+static boolean h2_phantoms_owner_acts(struct object_datum const *owner, long owner_index)
+{
+	static int old = -1;
+
+	if (!owner)
+		return FALSE;
+	if (old < 0)
+		old = getenv("HALO_H2_PHANTOM_POWER_OLD") && atoi(getenv("HALO_H2_PHANTOM_POWER_OLD"));
+	if (old || !(FLAG(owner->object.type) & _object_mask_device))
+		return TRUE;
+	return device_get_power(owner_index) > 0.0f;
 }
 
 static boolean h2_phantoms_was_riding(long object_index)
@@ -1186,6 +1284,7 @@ void h2_phantoms_map_loaded(
 	short p;
 
 	memset(&h2_phantoms, 0, sizeof(h2_phantoms));
+	h2_crate_names.count = 0;
 	h2_phantoms.objects_found_at = NONE;
 	if (!map_name || !directory || !h2_level_is_halo2_map(directory, map_name) ||
 		(getenv("HALO_H2_PHANTOMS") && !atoi(getenv("HALO_H2_PHANTOMS"))))
@@ -1210,6 +1309,14 @@ void h2_phantoms_map_loaded(
 				long tag = h2_cache_reference(cache, palette + 0x28 * index);
 
 				palette_kinds[index] = tag != NONE ? h2_phantoms_kind_read(cache, tag) : NONE;
+				/* (h2-r4: the crates' names) */
+				if (p == 1 && tag != NONE && h2_crate_names.count < (short)NUMBEROF(h2_crate_names.names))
+				{
+					char const *name = h2_cache_tag_name(cache, tag), *leaf = name ? strrchr(name, '\\') : NULL;
+
+					if (name)
+						snprintf(h2_crate_names.names[h2_crate_names.count++], sizeof(h2_crate_names.names[0]), "%s", leaf ? leaf + 1 : name);
+				}
 			}
 			/* (and the palette's placements of them: placement flags at 4 -
 			not placed automatically 0, never placed 6 -, position 8,
@@ -1219,7 +1326,7 @@ void h2_phantoms_map_loaded(
 			{
 				continue;
 			}
-			for (index = 0; index < placed && h2_phantoms.placement_count < PHANTOM_PLACEMENTS_MAXIMUM; index++)
+			for (index = 0; index < placed; index++)
 			{
 				unsigned long at = placements + h2_scenario_placements[p][1] * index;
 				short entry = h2_phantoms_read_short(cache, at);
@@ -1230,6 +1337,13 @@ void h2_phantoms_map_loaded(
 				if (entry < 0 || entry >= count || entry >= (short)NUMBEROF(palette_kinds) || palette_kinds[entry] == NONE ||
 					(h2_cache_read32(cache, at + 4) & ((1 << 0) | (1 << 6))))
 				{
+					continue;
+				}
+				if (h2_phantoms.placement_count >= PHANTOM_PLACEMENTS_MAXIMUM)
+				{
+					/* (h2-play2: said, not dropped silently) */
+					if (!h2_phantoms.placements_dropped++)
+						platform_log("h2 phantoms: more than %d phantom placements on %s: the rest are left out", PHANTOM_PLACEMENTS_MAXIMUM, map_name);
 					continue;
 				}
 				h2_phantoms_read_point(cache, at + 8, &frame->position);
@@ -1253,11 +1367,32 @@ void h2_phantoms_map_loaded(
 				frame->radius = frame->scale * h2_phantoms_kind_reach(&h2_phantoms.kinds[palette_kinds[entry]]);
 				h2_phantoms.placement_kinds[h2_phantoms.placement_count] = palette_kinds[entry];
 				h2_phantoms.placement_static[h2_phantoms.placement_count] = FALSE;
+				/* (the machines' palette, p 2: its placement's device flags at 0x38, "initially off" bit 1) */
+				h2_phantoms.placement_device[h2_phantoms.placement_count] = p == 2;
+				h2_phantoms.placement_initially_off[h2_phantoms.placement_count] = p == 2 && (h2_cache_read32(cache, at + 0x38) & (1 << 1)) != 0;
+				h2_phantoms.placement_seen[h2_phantoms.placement_count] = FALSE;
 				h2_phantoms.placement_count++;
 			}
 		}
 	}
 	h2_cache_close(cache);
+}
+
+/* (h2-r4) whether an object definition is one the level made of a scenario crate */
+boolean h2_phantoms_crate_definition(
+	long definition_index)
+{
+	char const *name = definition_index != NONE ? tag_get_name(definition_index) : NULL;
+	short k;
+
+	if (!name || strncmp(name, "h2\\objects\\", 11))
+		return FALSE;
+	for (k = 0; k < h2_crate_names.count; k++)
+	{
+		if (!strcmp(name + 11, h2_crate_names.names[k]))
+			return TRUE;
+	}
+	return FALSE;
 }
 
 long h2_phantoms_lift_slots(
@@ -1287,7 +1422,8 @@ boolean h2_phantoms_lift_get(
 	{
 		struct object_datum const *owner_object = object_try_and_get(h2_phantoms.objects[o]);
 
-		if (!owner_object)
+		/* (h2-play2: a device without power lifts no one - as h2_phantoms_owner_acts) */
+		if (!owner_object || !h2_phantoms_owner_acts(owner_object, h2_phantoms.objects[o]))
 			return FALSE;
 		h2_phantoms_object_frame(owner_object, &frame);
 		kind = &h2_phantoms.kinds[h2_phantoms.object_kinds[o]];
@@ -1307,8 +1443,9 @@ boolean h2_phantoms_lift_get(
 	type = &kind->types[shape->type];
 	/* (one that lifts a player: up, and none of players, bipeds) */
 	if ((type->flags & (FLAG(_h2_phantom_ignores_players_bit) | FLAG(_h2_phantom_ignores_bipeds_bit))) ||
-		type->direction_maximum <= 0.f)
+		type->direction_maximum <= 0.f || (type->direction_acceleration < 0.f && !HALO_ENV_ONCE("HALO_H2_PHANTOM_NEGATIVE_OLD")))
 	{
+		/* (h2-r4: a negative acceleration takes riders down - no lift up) */
 		return FALSE;
 	}
 	h2_phantoms_to_world(&frame, &type->marker_position, &marker);
@@ -1376,9 +1513,9 @@ void h2_phantoms_tick(
 		{
 			struct object_datum const *owner_object = object_try_and_get(h2_phantoms.objects[o]);
 
-			owner_present[o] = owner_object != NULL;
+			owner_present[o] = h2_phantoms_owner_acts(owner_object, h2_phantoms.objects[o]);
 			if (owner_object)
-				h2_phantoms_object_frame(owner_object, &owner_frames[o]);
+				h2_phantoms_owner_frame(owner_object, &h2_phantoms.kinds[h2_phantoms.object_kinds[o]], &owner_frames[o]);
 		}
 	}
 	/* (perf/vita-native) every unit and item against every phantom volume
@@ -1594,10 +1731,10 @@ void h2_phantoms_tick(
 			{
 				struct object_datum const *owner_object = object_try_and_get(h2_phantoms.objects[o]);
 
-				if (!owner_object)
+				if (!h2_phantoms_owner_acts(owner_object, h2_phantoms.objects[o]))
 					continue;
-				h2_phantoms_object_frame(owner_object, &frame);
 				kind = &h2_phantoms.kinds[h2_phantoms.object_kinds[o]];
+				h2_phantoms_owner_frame(owner_object, kind, &frame);
 			}
 			else
 			{

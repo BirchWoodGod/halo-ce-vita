@@ -1618,3 +1618,28 @@ void game_engine_oddball_network_state_byte_swap(
 	GAME_ENGINE_NETWORK_STATE_SWAP(state, team_score, ball_spawn_timer, sizeof(long));
 }
 #endif
+
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+/* port: a Custom Edition server's Oddball state (port/linux/game/
+ce_game.c): scores (ticks) by team and by absolute player index, count of
+each, and the balls' carriers (player indices, NONE: none; NULL: as they
+are) */
+void game_engine_oddball_set_state(
+	long const *team_scores,
+	long const *individual_scores,
+	long count,
+	long const ball_owners[MAXIMUM_ODDBALLS])
+{
+	long index;
+
+	for (index = 0; index < count && index < (long)NUMBEROF(oddball_globals.team_score); index++)
+	{
+		if (team_scores)
+			oddball_globals.team_score[index] = team_scores[index];
+		if (individual_scores)
+			oddball_globals.individual_score[index] = individual_scores[index];
+	}
+	if (ball_owners)
+		csmemcpy(oddball_globals.current_ball_owner, ball_owners, sizeof(oddball_globals.current_ball_owner));
+}
+#endif

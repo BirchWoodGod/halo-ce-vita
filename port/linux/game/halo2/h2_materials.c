@@ -932,6 +932,17 @@ H2_ALIGN void h2_material_model_shader_write(
 		material->lightmap_type == _h2_lightmap_type_shiny ? _h2_specular_type_shiny : _h2_specular_type_default;
 	extension[25] = (material->has_env ? _h2_model_material_env_specular_bit : 0) |
 		(material->has_env && material->env_pass ? _h2_model_material_env_pass_bit : 0);
+	/* (its lightmap specular: the shader's own lightmap type - else the
+	template's - and its lightmap specular brightness, h2_materials.h) */
+	{
+		unsigned char type = material->shader_lightmap_type >= 0 ? (unsigned char)material->shader_lightmap_type :
+			(unsigned char)material->lightmap_type;
+		float b = material->lightmap_specular_brightness;
+		unsigned char code = b >= 2.75f ? 3 : b >= 1.75f ? 2 : b >= 1.25f ? 1 : 0;
+
+		extension[25] |= (unsigned char)(((type & 3) << _h2_model_material_lightmap_type_shift) |
+			(code << _h2_model_material_lightmap_brightness_shift));
+	}
 }
 
 H2_ALIGN void h2_material_model_detail_alpha_write(

@@ -39,6 +39,7 @@ it is here.
 #include "opensauce_postprocess.h"
 #include "opensauce_transforms.h"
 #include "opensauce_bsp_sets.h"
+#include "opensauce_shader_extensions.h"
 #include "game/game_globals.h"
 #include "game/players.h"
 #include "scenario/scenario.h"
@@ -47,6 +48,7 @@ it is here.
 #include <stdio.h>
 #include <string.h>
 #include "content_bytes.h"
+#include "map_kind.h"
 
 /* ---------- constants */
 
@@ -273,15 +275,11 @@ void opensauce_map_opened(
 	char const *map_name)
 {
 	opensauce_gravity_restore();
-#ifdef HALO_CONSOLE_NO_TAG_VALIDATE
-	/* (a build without the tag validator, a console's, can't check a map's
-	tags against OpenSauce's layout: its OpenSauce maps play as Custom
-	Edition maps, as they did before this module) */
-	(void)cache_header;
-	opensauce_globals.active = FALSE;
-#else
-	opensauce_globals.active = opensauce_header_read(cache_header, &opensauce_globals.header);
-#endif
+	/* (whether it is OpenSauce's is the map's kind, decided as it opened:
+	map_kind.c, which leaves it Custom Edition's in a build without the tag
+	validator, a console's) */
+	opensauce_globals.active = map_kind_is(MAP_KIND_OPENSAUCE) &&
+		opensauce_header_read(cache_header, &opensauce_globals.header);
 	snprintf(opensauce_globals.map_name, sizeof(opensauce_globals.map_name), "%s", map_name ? map_name : "");
 	if (opensauce_globals.active)
 	{
@@ -296,7 +294,7 @@ void opensauce_map_opened(
 boolean opensauce_map_active(
 	void)
 {
-	return opensauce_globals.active;
+	return map_kind_is(MAP_KIND_OPENSAUCE);
 }
 
 struct opensauce_header const *opensauce_map_header(
@@ -328,6 +326,10 @@ void opensauce_map_tags_loaded(
 #ifdef OPENSAUCE_BSP_SETS
 	/* (its BSPs' lightmap and sky sets: opensauce_bsp_sets.c) */
 	opensauce_bsp_sets_tags_loaded(tag_instances, tag_count, scenario_tag_index);
+#endif
+#ifdef OPENSAUCE_SHADER_EXTENSIONS
+	/* (its model shaders' extensions: opensauce_shader_extensions.c) */
+	opensauce_shader_extensions_tags_loaded(tag_instances, tag_count);
 #endif
 	/* (the scenario's first reference, its unused structure bsp's, is
 	OpenSauce's project_yellow: not in the scenario's schema, so checked
@@ -500,6 +502,24 @@ long opensauce_map_scripted_widget(
 	return tag_index;
 }
 
+boolean opensauce_map_tag_is_group(
+	long tag_index,
+	unsigned long group_tag)
+{
+	if (!opensauce_globals.active || !opensauce_globals.tag_instances || tag_index == NONE)
+		return FALSE;
+	return opensauce_tag_get(opensauce_globals.tag_instances, opensauce_globals.tag_count,
+		(unsigned long)tag_index, group_tag, 4) != NULL;
+}
+
+unsigned long opensauce_map_gameplay_flags(
+	void)
+{
+	if (!opensauce_globals.active || !opensauce_globals.yelo_root)
+		return 0;
+	return content_u32(opensauce_globals.yelo_root + YELO_GAMEPLAY_FLAGS_OFFSET);
+}
+
 boolean opensauce_map_four_grenades(
 	void)
 {
@@ -570,6 +590,9 @@ void opensauce_map_unloaded(
 #endif
 #ifdef OPENSAUCE_BSP_SETS
 		opensauce_bsp_sets_map_unloaded();
+#endif
+#ifdef OPENSAUCE_SHADER_EXTENSIONS
+		opensauce_shader_extensions_map_unloaded();
 #endif
 	}
 	opensauce_globals.active = FALSE;

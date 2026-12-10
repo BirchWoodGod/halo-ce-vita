@@ -1,3 +1,18 @@
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked CMP-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  CMP-1 the BSP switch for placed objects: an unparented placed object stays
+        when its policy says so (its own BSP, the manual BSPs, any) or a
+        player is in it; else a persistent kind (bipeds, vehicles, weapons,
+        equipment, garbage, machines, controls, crates, creatures) is hidden
+        and comes back when its BSP loads again. Observe: which placed
+        objects stay, go and come back over a mission's BSP switches in MCC
+        (08b's walkways over the boss room, 03b, 05a), and a Warthog driven
+        through a switch.
+The placement policy bit the level builder writes is LVL-3 (h2_level.c). */
+
 /*
 H2_CAMPAIGN.C
 
@@ -37,6 +52,147 @@ boolean h2_campaign_placement_bsps(
 	return TRUE;
 }
 
+/* (h2-play3) a placement of a level's instanced geometry is placed in its
+own BSP only. The level builder makes each BSP's instances placements of
+their own, marked with that BSP (h2_level.c); object_types.c gave every
+model-less object with collision every BSP it processed - the structure's
+open-space test fails for them -, so the first BSP held every BSP's
+instances: 01b's BSP 2 seals its doorway at 57.3 -37.3 behind the player
+with a closed door (h2\instances\145, int_door_hab_large_closed_19, the
+doors_large_poop shader) where BSP 0 has the open door the player walks
+through, and that closed door stood in BSP 0's open doorway. Retail RAM there
+shows only the door machines (xemu round 2). HALO_H2_INSTANCES_EVERY_BSP=1:
+as before */
+boolean h2_campaign_instance_off_bsp(
+	struct scenario_object_datum const *placement,
+	long definition_index,
+	short structure_bsp_index)
+{
+	unsigned short bsps;
+	static int old = -1;
+
+	if (old < 0)
+		old = getenv("HALO_H2_INSTANCES_EVERY_BSP") && atoi(getenv("HALO_H2_INSTANCES_EVERY_BSP")) ? 1 : 0;
+	if (old || structure_bsp_index < 0 || structure_bsp_index >= 15 || definition_index == NONE ||
+		strncmp(tag_get_name(definition_index), "h2\\instances\\", 13) || !h2_campaign_placement_bsps(placement, &bsps) ||
+		(bsps & H2_CAMPAIGN_PLACEMENT_STAYS))
+	{
+		return FALSE;
+	}
+	return !TEST_FLAG(bsps, structure_bsp_index);
+}
+
+/* (h2-play3, objects.c's object_reconnect_to_map) a level's instanced-geometry
+object whose sphere's middle and origin are both outside the structure's
+open space - set in a wall or floor - is connected from a point in the
+open beside it, else stays outside the map. Outside the map it is in no
+cluster and no collision test finds it: 01b's upside-down stairwell was so
+(fixed in the level builder, 319/320), and 13 of BSP 0's instances still
+were (the play harness's census).
+(h2-r4) The point: of the six half its radius from its middle along its
+forward, left and up (each way), the first in the open from which a ray -
+at its middle, at its origin, down or up - meets a front face of its own
+collision - the side its surfaces face, where a player is. Round 3 took the first in the open,
+which for a piece set in a wall between two spaces can be the far side.
+None such: it stays outside the map (said with HALO_H2_INSTANCE_LOG).
+(h2-r5) After the six, its sphere's middle and its origin, as the census
+tries them (HALO_H2_INSTANCE_LOCATION_SIX=1: the six alone, as round 4).
+HALO_H2_INSTANCE_LOCATION_ANY_SIDE=1: round 3's first point in the open;
+HALO_H2_INSTANCE_LOCATION_OLD=1: none */
+#include "physics/collision_models.h"
+#include "physics/collision_bsp.h"
+#include "physics/collisions.h"
+
+void h2_instance_location_fallback(
+	long object_index,
+	struct location *location)
+{
+	struct object_datum *object = object_get(object_index);
+	struct collision_model_instance model;
+	boolean have_model;
+	real_vector3d left;
+	real_vector3d const *axes[3];
+	int a, sign;
+	static int old = -1, any_side = -1, log = -1, six = -1;
+
+	if (old < 0)
+	{
+		six = getenv("HALO_H2_INSTANCE_LOCATION_SIX") && atoi(getenv("HALO_H2_INSTANCE_LOCATION_SIX")) ? 1 : 0;
+		old = getenv("HALO_H2_INSTANCE_LOCATION_OLD") && atoi(getenv("HALO_H2_INSTANCE_LOCATION_OLD")) ? 1 : 0;
+		any_side = getenv("HALO_H2_INSTANCE_LOCATION_ANY_SIDE") && atoi(getenv("HALO_H2_INSTANCE_LOCATION_ANY_SIDE")) ? 1 : 0;
+		log = getenv("HALO_H2_INSTANCE_LOG") ? 1 : 0;
+	}
+	/* (a campaign level's only: multiplayer maps not checked with it, left as they were) */
+	if (old || !h2_rules_level() || global_scenario_index == NONE || global_scenario_get()->type != _scenario_type_solo ||
+		strncmp(tag_get_name(object->definition_index), "h2\\instances\\", 13))
+		return;
+	have_model = collision_model_instance_new(&model, object_index);
+	cross_product3d(&object->object.up, &object->object.forward, &left);
+	axes[0] = &object->object.forward, axes[1] = &left, axes[2] = &object->object.up;
+	/* (h2-r5, R4-C8: and then, as the census does, its sphere's middle and its
+	origin themselves - a = 3, 4. Round 4's six points alone left pieces
+	outside the map that a census ray from the middle or the origin finds
+	on their facing side: 06a found 540 against round 3's 590) */
+	for (a = 0; a < 5; a++)
+	{
+		for (sign = -1; sign <= 1; sign += 2)
+		{
+			real_point3d point;
+			real reach = 0.5f * object->object.bounding_sphere_radius * (real)sign;
+			struct location at;
+
+			if (a >= 3 && (sign > 0 || any_side || six))
+				continue;
+			if (a == 3)
+				point = object->object.bounding_sphere_center;
+			else if (a == 4)
+				point = object->object.position;
+			else
+			{
+				point.x = object->object.bounding_sphere_center.x + axes[a]->i * reach;
+				point.y = object->object.bounding_sphere_center.y + axes[a]->j * reach;
+				point.z = object->object.bounding_sphere_center.z + axes[a]->k * reach;
+			}
+			scenario_location_from_point(&at, &point);
+			if (at.cluster_index == NONE)
+				continue;
+			if (!any_side)
+			{
+				/* (rays from the point at its middle, at its origin - its middle is above its top, not in its geometry -,
+				down and up: one meeting a front face of its own collision; the census's rays, h2_playtest.c) */
+				int r;
+				boolean facing = FALSE;
+
+				for (r = 0; r < 4 && have_model && !facing; r++)
+				{
+					struct collision_model_test_vector_result hit;
+					real_point3d const *target = r == 1 ? &object->object.position : &object->object.bounding_sphere_center;
+					real_vector3d to;
+
+					if (r < 2)
+						to.i = 2.0f * (target->x - point.x), to.j = 2.0f * (target->y - point.y), to.k = 2.0f * (target->z - point.z);
+					else
+						to.i = 0.0f, to.j = 0.0f, to.k = (r == 2 ? -2.0f : 2.0f) * object->object.bounding_sphere_radius;
+					if (to.i * to.i + to.j * to.j + to.k * to.k < 0.01f)
+						continue;
+					facing = collision_model_test_vector(&model, FLAG(_collision_test_front_facing_surfaces_bit), &point, &to, &hit);
+				}
+				if (!facing)
+					continue;
+			}
+			*location = at;
+			if (log)
+				platform_log("h2 instances: %s at %.1f %.1f %.1f connected from %.1f %.1f %.1f (its %s, %s)", tag_get_name(object->definition_index),
+					object->object.position.x, object->object.position.y, object->object.position.z, point.x, point.y, point.z,
+					a == 0 ? "forward" : a == 1 ? "left" : a == 2 ? "up" : a == 3 ? "sphere's middle" : "origin", a >= 3 ? "itself" : sign < 0 ? "back" : "ahead");
+			return;
+		}
+	}
+	if (log)
+		platform_log("h2 instances: %s at %.1f %.1f %.1f: no point in the open beside it facing its surfaces - outside the map",
+			tag_get_name(object->definition_index), object->object.position.x, object->object.position.y, object->object.position.z);
+}
+
 /* an object made from a Halo 2 placement carries its placement's BSPs in
 its unused scenery_idx word (game state: kept by checkpoints and saves):
 the mark in the top byte, the BSPs in the low word, bit 16 set while the
@@ -66,7 +222,7 @@ void h2_campaign_placement_made(
 	object->object.scenery_idx = (long)(H2_PLACED_MARK | bsps);
 }
 
-/* (Halo 2's 0xbeb30) a unit a player is in, or one of its children's or
+/* (CMP-1) a unit a player is in, or one of its children's or
 its children's children's */
 static boolean h2_campaign_object_has_player(
 	long object_index,
@@ -95,15 +251,13 @@ static boolean h2_campaign_object_has_player(
 	return FALSE;
 }
 
-/* Halo 2's structure BSP switch for the placed objects (halo2-decomp
-unknown_0b7300.cpp 0xd4e60): each placed object with no parent stays when
-its BSP policy says so (0xd54e0: "its own" - the origin BSP -, "manual" -
-the manual BSPs -; "any" stays, h2_level.c's bit 15 - its cluster test
-0xd5460 is not made: it always stays here) or a player is in it (0xbeb30);
-else it goes (0xd52b0): one of Halo 2's persistent kinds (0xd5990's mask
-0x199f: bipeds, vehicles, weapons, equipment, garbage, machines, controls,
-crates, creatures) is hidden - deactivated and taken off the map (0xb7300,
-0xb87b0) - and comes back when its BSP is loaded again (0xd4ff0). Hidden
+/* Halo 2's structure BSP switch for the placed objects (CMP-1): each placed
+object with no parent stays when its BSP policy says so ("its own" - the
+origin BSP -, "manual" - the manual BSPs -; "any" stays, h2_level.c's bit
+15 - its cluster test is not made: it always stays here) or a player is in
+it; else it goes: one of Halo 2's persistent kinds (mask 0x199f: bipeds, vehicles, weapons, equipment, garbage, machines, controls,
+crates, creatures) is hidden - deactivated and taken off the map - and comes
+back when its BSP is loaded again. Hidden
 here as this engine hides an object and keeps it on the map (its moves
 take it off and put it back, object_set_position): invisible (not drawn,
 met by no collision test - collisions.c), deactivated and kept so. This
@@ -144,7 +298,7 @@ void h2_campaign_bsp_switched(
 		{
 			if (!stays)
 				continue;
-			/* (back: Halo 2's 0xd4ff0) */
+			/* (back: CMP-1) */
 			if (!(mark & H2_PLACED_WAS_INACTIVE))
 				SET_FLAG(object->object.flags, _object_cannot_be_activated_bit, FALSE);
 			if (!(mark & H2_PLACED_WAS_INVISIBLE))
@@ -156,7 +310,7 @@ void h2_campaign_bsp_switched(
 		}
 		else if (!stays)
 		{
-			/* (gone: Halo 2's 0xd52b0, a persistent kind) */
+			/* (gone: CMP-1, a persistent kind) */
 			if (TEST_FLAG(object->object.flags, _object_cannot_be_activated_bit))
 				mark |= H2_PLACED_WAS_INACTIVE;
 			if (TEST_FLAG(object->object.flags, _object_invisible_bit))

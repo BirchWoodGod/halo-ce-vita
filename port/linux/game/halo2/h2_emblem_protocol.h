@@ -1,3 +1,6 @@
+/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked EPR-n here are
+listed, with how each could be observed, at the top of h2_emblem_protocol.c. */
+
 /*
 H2_EMBLEM_PROTOCOL.H
 
@@ -7,12 +10,11 @@ the appearance's checks, the message between this project's builds, the
 host's and a joiner's tables and the host's rate limit. emblem_net.c carries
 it in the game's messages; h2_emblem.c draws it.
 
-The appearance is Halo 2's (s_player_appearance; the checks function_153750,
-the decompilation's src/unknown_153750.cpp): four indices into the globals'
+The appearance is Halo 2's (the checks EPR-1): four indices into the globals'
 18 profile colours - primary and secondary player colour, primary and
 secondary emblem colour -, the player model, a foreground of 64, a background
 of 32 and its flags (bit 0: the foreground's "a" layer off, X on Halo 2's Choose Emblem
-screen, src/unknown_2c4e9c.cpp; bits 1 and 2 the map flips, 3 "show it in a
+screen, EPR-3; bits 1 and 2 the map flips, 3 "show it in a
 campaign", which this project's builds never set or take). Nothing else about
 a player's look crosses the network: no bitmap, no text, no colour value.
 */
@@ -27,7 +29,7 @@ a player's look crosses the network: no bitmap, no text, no colour value.
 #define H2_EMBLEM_COLORS 18
 #define H2_EMBLEM_CHANGE_COLORS 4
 /* (the player models Halo 2's Choose Player Model lists, c_choose_model_list:
-Spartan, Covenant Elite. function_153750 lets -1..3 by; a list of 2 picks) */
+Spartan, Covenant Elite. EPR-1 lets -1..3 by; a list of 2 picks) */
 #define H2_EMBLEM_MODELS 2
 /* (Halo 2's: the top four bits never set; below that, what this project's
 builds take: bit 3 dropped) */
@@ -94,15 +96,14 @@ struct emblem_net_rate
 	uint8_t started;
 };
 
-/* Halo 2's new profile's appearance (player_profile_initialize,
-src/player_profile_storage.cpp) */
+/* Halo 2's new profile's appearance (EPR-2) */
 void h2_emblem_default(struct h2_emblem *emblem);
-/* Halo 2's checks (function_153750), for what came from a file or the wire:
+/* Halo 2's checks (EPR-1), for what came from a file or the wire:
 every colour one of the 18, the model one of the 2, the foreground and
 background in range, no unknown flag. 0: not an emblem to keep */
 int h2_emblem_valid(struct h2_emblem const *emblem);
 /* a player the network does not name (a bot): an appearance of Halo 2's
-player_profile_make's ranges (16 colours, 64 foregrounds, 32 backgrounds)
+EPR-2's ranges (16 colours, 64 foregrounds, 32 backgrounds)
 from a seed every machine has alike */
 void h2_emblem_from_seed(unsigned long seed, struct h2_emblem *emblem);
 

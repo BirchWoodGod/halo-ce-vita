@@ -1,3 +1,6 @@
+/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked RUL-n here are
+listed, with how each could be observed, at the top of h2_rules.c. */
+
 /*
 H2_RULES.H
 
@@ -32,7 +35,7 @@ vehicles' respawn by Halo 2's rules: TRUE when done (a Halo 2 level) */
 boolean h2_rules_update_items(void);
 
 /* (game_engine.c game_engine_update) a Halo 2 level's teleporters for
-the tick, by Halo 2's rules (teleporters.cpp): each key's first entrance
+the tick, by Halo 2's rules (RUL-10): each key's first entrance
 and exit, the nearest player standing within half a unit of an entrance
 and riding nothing sent, a teleporter resting its recharge time after,
 a filled exit holding the player with its message every 4 seconds (no

@@ -85,7 +85,8 @@ enum
 
 	/* the claims: a bit for each byte of the largest tag cache a layout
 	has (a Custom Edition map's: cache_files.c's CE_TAG_CACHE_SIZE; on a
-	64-bit desktop, OpenSauce's, 0x02280000: tag_schema_opensauce.c) */
+	64-bit desktop, OpenSauce's, 0x02280000: tag_schema_opensauce.c; an
+	Xbox map's is at most physical_memory_map.h's TAG_CACHE_MAXIMUM_SIZE) */
 	CLAIM_BITS = 32,
 #if defined(HALO_CUSTOM_EDITION) && defined(HALO_64BIT) && !defined(HALO_CONSOLE)
 	CLAIM_CACHE_SIZE = TAG_CACHE_MAXIMUM_SIZE > 0x02280000 ? TAG_CACHE_MAXIMUM_SIZE : 0x02280000,
@@ -1989,8 +1990,27 @@ boolean tag_validate_tags(
 	long file_length,
 	char const *map_name)
 {
-	return tag_validate_tags_layout(stubbs_mode_active() ? &tag_schema_stubbs_layout : &tag_schema_xbox_layout,
-		tag_header, tag_data_size, file_length, map_name);
+	return tag_validate_tags_in(tag_header, tag_data_size, TAG_CACHE_SIZE, file_length, map_name);
+}
+
+boolean tag_validate_tags_in(
+	void *tag_header,
+	long tag_data_size,
+	unsigned long tag_cache_size,
+	long file_length,
+	char const *map_name)
+{
+	/* (the layout, with the map's tag cache: kept, as the checks of its
+	structure bsps read it after this returns) */
+	static struct tag_schema_layout sized_layout;
+	struct tag_schema_layout const *layout = stubbs_mode_active() ? &tag_schema_stubbs_layout : &tag_schema_xbox_layout;
+
+	if (tag_cache_size == layout->tag_cache_size)
+		return tag_validate_tags_layout(layout, tag_header, tag_data_size, file_length, map_name);
+	sized_layout = *layout;
+	sized_layout.tag_cache_size = tag_cache_size < (unsigned long)CLAIM_CACHE_SIZE ?
+		tag_cache_size : (unsigned long)CLAIM_CACHE_SIZE;
+	return tag_validate_tags_layout(&sized_layout, tag_header, tag_data_size, file_length, map_name);
 }
 
 static boolean validate_tags_once(

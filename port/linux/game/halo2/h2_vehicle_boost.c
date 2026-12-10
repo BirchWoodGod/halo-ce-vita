@@ -1,3 +1,19 @@
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked VBO-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  VBO-1 the ticks a Warthog has been braked: its handbrake held, or over 1
+        wu/s its throttle against its way; the tail lights' "jump" function
+        on for the first half second of a brake or while the handbrake is
+        held. Observe: the tag test's Warthog already shows its red flares
+        with the jump button held and none after; a short brake at speed in
+        MCC, timed.
+  VBO-2 a headlight's value: driver seat power by flashlights allowed, faded
+        over a second to the flag (LVL-1). Observe: the tag test's console
+        (game_can_use_flashlights) already turns its Warthog's lamps on and
+        off; the fade's length in a video. */
+
 /*
 H2_VEHICLE_BOOST.C
 
@@ -266,7 +282,7 @@ static void h2vb_sound_update(long slot, long vehicle_index, boolean boosting)
 
 /* ---------- public code */
 
-/* the ticks a Warthog has been braked, vehicles.cpp's function_f5bf0: its
+/* the ticks a Warthog has been braked, VBO-1: its
 handbrake (the jump button) held, or at over 1 wu/s its throttle against the way
 it moves. A vehicle with neither has no slot */
 static void h2vb_brake_update(long unit_index, struct unit_datum *unit)
@@ -590,8 +606,7 @@ void h2_vehicle_boost_local_update(long unit_index)
 }
 
 /* a vehicle's "jump" (0 or 1, the Warthog's tail lights' sixth function,
-object_get_function_value): vehicles.cpp's 0x4000580 and function_f5d70, the
-first half second of a brake or while the handbrake is held. The tag test's
+object_get_function_value): VBO-1, the first half second of a brake or while the handbrake is held. The tag test's
 Warthog shows its red flares with the jump button held and none after */
 real h2_vehicle_tail_value(long vehicle_index)
 {
@@ -621,7 +636,7 @@ void h2_vehicle_flashlights_set(boolean allowed)
 }
 
 /* a headlight's (the seventh function): driver_seat_power by flashlights_allowed,
-unknown_0bffa0.cpp's function_c18e0's second's fade to the flag */
+a second's fade to the flag (VBO-2) */
 real h2_vehicle_flashlight_value(long vehicle_index)
 {
 	struct unit_datum *unit = (struct unit_datum *)object_get(vehicle_index);
@@ -636,7 +651,7 @@ real h2_vehicle_flashlight_value(long vehicle_index)
 
 /* the Banshee's "wingtips" (0 .. 1, a contrail's fifth function, object_get_function_value): how hard it turns
 at speed, its wingtip contrails' scale. Halo 2's input is wingtip_contrail_new,
-which the decomp does not name: this is what the tag test shows, a white line off
+which is not named here: this is what the tag test shows, a white line off
 a tip in a hard banked turn at speed and none flying straight (its turn's
 acceleration, 10 wu/s/s full) */
 real h2_vehicle_wingtip_value(long vehicle_index)

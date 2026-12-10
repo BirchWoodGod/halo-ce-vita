@@ -109,11 +109,17 @@ static const char *const renderer_names[] = { "OPENGL ES", "VULKAN (BGFX, DEFAUL
 static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
 static const char *const renderer_names[] = { "OPENGL", "METAL (BGFX, DEFAULT)", NULL };
 #elif defined(_WIN32)
-static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", "d3d12", NULL };
-static const char *const renderer_names[] = { "OPENGL", "VULKAN (BGFX, DEFAULT)", "D3D11 (BGFX)", "D3D12 (BGFX)", NULL };
-#else
+/* ("bgfx-gl": bgfx's own OpenGL, Windows and Linux only, d3d8_bgfx.inl's
+BG_HAS_GL) */
+static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", "d3d12", "bgfx-gl", NULL };
+static const char *const renderer_names[] = { "OPENGL", "VULKAN (BGFX, DEFAULT)", "D3D11 (BGFX)", "D3D12 (BGFX)",
+	"OPENGL (BGFX)", NULL };
+#elif defined(__FreeBSD__)
 static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
 static const char *const renderer_names[] = { "OPENGL", "VULKAN (BGFX, DEFAULT)", NULL };
+#else
+static const char *const renderer_choices[] = { "gl", "bgfx", "bgfx-gl", NULL };
+static const char *const renderer_names[] = { "OPENGL", "VULKAN (BGFX, DEFAULT)", "OPENGL (BGFX)", NULL };
 #endif
 #elif defined(HALO_ANDROID)
 static const char *const renderer_choices[] = { "gl", "bgfx", "vulkan", NULL };
@@ -124,12 +130,17 @@ static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "METAL (BGFX, 
 #elif defined(_WIN32)
 /* ("d3d11" and "d3d12": bgfx on Direct3D 11 or 12, for testing; each falls
 back to OpenGL) */
-static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", "d3d12", NULL };
+static const char *const renderer_choices[] = { "gl", "bgfx", "d3d11", "d3d12", "bgfx-gl", NULL };
 static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "VULKAN (BGFX, TESTING)", "D3D11 (BGFX, TESTING)",
-	"D3D12 (BGFX, TESTING)", NULL };
-#else
+	"D3D12 (BGFX, TESTING)", "OPENGL (BGFX, TESTING)", NULL };
+#elif defined(__FreeBSD__)
 static const char *const renderer_choices[] = { "gl", "bgfx", NULL };
 static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "VULKAN (BGFX, TESTING)", NULL };
+#else
+/* ("bgfx-gl": bgfx's own OpenGL, as on Windows) */
+static const char *const renderer_choices[] = { "gl", "bgfx", "bgfx-gl", NULL };
+static const char *const renderer_names[] = { "OPENGL (DEFAULT)", "VULKAN (BGFX, TESTING)", "OPENGL (BGFX, TESTING)",
+	NULL };
 #endif
 #endif
 /* (Gearbox's menus, "gearbox" or the older "pc", are no longer one: such a
@@ -165,6 +176,8 @@ static const char *const theme_choices[] = { "blue", "green", "orange", "live", 
 the cellwall with Dashboard Green, the shade with the others) */
 static const char *const background_choices[] = { "auto", "plain", "cellwall", NULL };
 static const char *const background_names[] = { "AUTO", "PLAIN", "CELLWALL", NULL };
+/* display.look's (port_config.c's config_look_apply) */
+static const char *const look_choices[] = { "chupathingy", "xbox", NULL };
 /* display.light_effects' (port/linux/game/lighting_config.c) */
 static const char *const light_effects_choices[] = { "auto", "high", "low", "off", NULL };
 /* display.hdr's (d3d8_gl.c, xgpu_tone_map.h): the paper white and the UI's
@@ -243,6 +256,7 @@ static const struct settings_row settings_rows[] =
 #endif
 	{ _in_display | _in_guide, "SCOREBOARD ICONS", "display.scoreboard_icons", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_display | _in_guide, "PING METER", "display.ping_meter", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_display | _in_guide, "LOOK", "display.look", _kind_choices, look_choices, NULL, 0, 0 },
 	{ _in_display, "PERFORMANCE", "display.particle_limit", _kind_preset, NULL, NULL, 0, 0 },
 	{ _in_display, "LIGHT EFFECTS", "display.light_effects", _kind_choices, light_effects_choices, NULL, 0, 0 },
 	{ _in_display | _in_guide, "CAMO WEAPON FIX", "display.camo_weapon_fix", _kind_toggle, NULL, NULL, 0, 0 },
@@ -279,7 +293,14 @@ static const struct settings_row settings_rows[] =
 	{ _in_audio, "REVERB", "audio.reverb", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_audio, "DOPPLER", "audio.doppler", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_audio | _in_guide, "HIT SOUNDS", "audio.hit_sounds", _kind_toggle, NULL, NULL, 0, 0 },
-	{ _in_audio | _in_guide, "MODS", "game.mods", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_audio | _in_guide, "MODS FOLDER", "game.mods", _kind_toggle, NULL, NULL, 0, 0 },
+	/* (lua.scripts: the builds without Lua leave it out, as a key they
+	have not) */
+	{ _in_guide, "CHIMERA SCRIPTS", "lua.scripts", _kind_toggle, NULL, NULL, 0, 0 },
+	/* (OpenSauce's looks, drawn only on maps that carry them; a build
+	without the key leaves the row out) */
+	{ _in_guide, "OPENSAUCE EFFECTS", "display.opensauce_post_processing", _kind_toggle, NULL, NULL, 0, 0 },
+	{ _in_guide, "OPENSAUCE SHADERS", "display.opensauce_shaders", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_audio, "BUFFER SIZE", "audio.buffer_frames", _kind_choices, buffer_choices, NULL, 1, 0 },
 	{ _in_audio, "RESAMPLING", "audio.resampling", _kind_words, NULL, NULL, 0, 0 },
 
@@ -505,7 +526,7 @@ static int preset_now(void)
 {
 	char value[VALUE_SIZE], fallback[VALUE_SIZE];
 	int index, potato_all = 1, defaults_all = 1;
-	const char *key, *potato;
+	const char *key, *potato, *look;
 
 	for (index = 0; config_tuning_knob(index); index++)
 	{
@@ -514,7 +535,14 @@ static int preset_now(void)
 		current(key, value, sizeof(value));
 		if (!same(value, potato))
 			potato_all = 0;
-		if (!config_default(key, fallback, sizeof(fallback)) || !same(value, fallback))
+		/* (a knob the look sets has the look's value as its default:
+		display.look's Xbox shadows are not a preset of their own) */
+		look = config_look_value(key);
+		if (look)
+			snprintf(fallback, sizeof(fallback), "%s", look);
+		else if (!config_default(key, fallback, sizeof(fallback)))
+			fallback[0] = '\0';
+		if (!same(value, fallback))
 			defaults_all = 0;
 	}
 	return defaults_all ? _preset_default : potato_all ? _preset_potato : _preset_custom;
@@ -641,7 +669,7 @@ const struct settings_row *settings_row_for_key(const char *key)
 
 static const char *const page_names[NUMBER_OF_SETTINGS_PAGES] =
 {
-	"DISPLAY", "SOUND", "GAME", "GUIDE", "ABOUT",
+	"DISPLAY", "SOUND", "GAME", "MODS", "GUIDE", "ABOUT",
 };
 
 static const char *const display_lines[] =
@@ -666,7 +694,7 @@ static const char *const sound_lines[] =
 };
 static const char *const game_lines[] =
 {
-	"game.forge", "game.mods",
+	"game.forge",
 	"#CAPTURE", "clips.enabled", "clips.seconds",
 	"#WORKSHOP", "game.workshop_steam", "paths.steam_downloads", "game.workshop_maps", "network.workshop_downloads",
 	"game.mcc_campaigns",
@@ -674,6 +702,14 @@ static const char *const game_lines[] =
 	/* (the multiplayer bots: mpbots.c) */
 	"#BOTS", "mpbots.count", "mpbots.skill", "mpbots.teams", "mpbots.vehicles", "mpbots.routes",
 #endif
+	NULL
+};
+/* (every switch for mods in one place: Chimera's scripts and the mods
+folder, then OpenSauce's looks, which only its maps draw) */
+static const char *const mods_lines[] =
+{
+	"lua.scripts", "game.mods",
+	"#OPENSAUCE", "display.opensauce_post_processing", "display.opensauce_shaders",
 	NULL
 };
 static const char *const guide_lines[] =
@@ -693,7 +729,7 @@ static const char *const about_lines[] =
 };
 static const char *const *const page_lines[NUMBER_OF_SETTINGS_PAGES] =
 {
-	display_lines, sound_lines, game_lines, guide_lines, about_lines,
+	display_lines, sound_lines, game_lines, mods_lines, guide_lines, about_lines,
 };
 
 const char *const *settings_page_names(void)
@@ -732,7 +768,7 @@ const char *settings_row_label(const struct settings_row *row)
 int settings_row_unavailable(const struct settings_row *row)
 {
 #ifdef HALO_PORT_MODERN_LIGHTING
-	return halo_ml_setting_is_lighting(row->key) && halo_ml_unavailable();
+	return halo_ml_setting_unavailable(row->key);
 #else
 	(void)row;
 	return 0;
@@ -806,9 +842,9 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 		return;
 	}
 #ifdef HALO_PORT_MODERN_LIGHTING
-	/* (bgfx draws: UNAVAILABLE, settings_row_note says why; the setting
-	keeps its value for OpenGL) */
-	if (halo_ml_setting_is_lighting(row->key) && halo_ml_unavailable())
+	/* (bgfx draws, a ray tracing row: UNAVAILABLE, settings_row_note says
+	why; the setting keeps its value for OpenGL) */
+	if (halo_ml_setting_unavailable(row->key))
 	{
 		snprintf(text, (size_t)size, "UNAVAILABLE");
 		return;
@@ -888,7 +924,7 @@ void settings_row_change(const struct settings_row *row, int step)
 	}
 #ifdef HALO_PORT_MODERN_LIGHTING
 	/* (UNAVAILABLE: nothing to change, settings_row_note says why) */
-	if (halo_ml_setting_is_lighting(row->key) && halo_ml_unavailable())
+	if (halo_ml_setting_unavailable(row->key))
 		return;
 #endif
 	values_of(row, &values);

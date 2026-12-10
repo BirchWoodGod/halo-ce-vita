@@ -58,6 +58,14 @@ CONTENT_BYTES_INLINE uint32_t content_u32be(const void *at)
 
 /* ---------- in the processor's own order (memory the game holds) */
 
+CONTENT_BYTES_INLINE uint16_t content_u16(const void *at)
+{
+	uint16_t value;
+
+	memcpy(&value, at, sizeof(value));
+	return value;
+}
+
 CONTENT_BYTES_INLINE uint32_t content_u32(const void *at)
 {
 	uint32_t value;

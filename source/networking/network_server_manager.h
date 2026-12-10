@@ -155,6 +155,9 @@ boolean network_game_server_port_machine_is_virtual(
 	long machine_index);
 /* port: the machines in the game (the test host's lobby: network_test.c) */
 long network_game_server_machine_count(struct network_game_server *server);
+/* port: how many machines in the game hosted here lack a Delta capability
+(0 when no game is hosted here) */
+long network_game_server_machines_lacking(short capability);
 /* port: a dedicated server's playlist was read (MCC maps' games at the MCC number) */
 void network_game_server_mcc_playlist_changed(void);
 boolean network_game_server_change_map_name(

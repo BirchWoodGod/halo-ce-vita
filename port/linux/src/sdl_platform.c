@@ -2507,11 +2507,32 @@ BOOL platform_video_hdr(float *sdr_white, float *headroom)
 	return enabled;
 }
 
+#ifdef HALO_BGFX
+/* the RENDERER row written, to any value: the record of the bgfx backends
+that did not get going (d3d8_bgfx.inl, bgfx-failed.txt) goes, so each is
+tried again (game issue #2206). Here, not in the bgfx renderer, which a
+player on OpenGL never starts */
+const char *platform_save_root(void);
+
+static void platform_renderer_record_clear(void)
+{
+	char path[1024];
+
+	if (snprintf(path, sizeof(path), "%s/bgfx-failed.txt", platform_save_root()) >= (int)sizeof(path))
+		return;
+	if (remove(path) == 0)
+		platform_log("bgfx: display.renderer changed, so every bgfx backend left out is tried again");
+}
+#endif
+
 BOOL platform_video_initialize(unsigned long width, unsigned long height)
 {
 	int version;
 	char title[64];
 
+#ifdef HALO_BGFX
+	config_renderer_written = platform_renderer_record_clear;
+#endif
 	if (platform_window)
 		return TRUE;
 	if (!platform_sdl_initialize())
@@ -2834,7 +2855,7 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 	return TRUE;
 }
 
-/* (bg_start's question, platform_offer_opengl below) */
+/* (bg_initialize's question, platform_offer_renderer below) */
 static BOOL platform_opengl_offer_pending;
 
 #ifdef HALO_BGFX
@@ -3731,77 +3752,80 @@ static void platform_show_pending_message(void)
 #endif
 }
 
-/* a Vulkan start that did not get going (d3d8_bgfx.inl's bg_start): that
-start draws with OpenGL (on Windows, Direct3D 11 when it starts), and once
-the game's window is up the player is asked whether to stay on that for
-good. display.renderer changes only on a yes; a no leaves it, so the next start tries Vulkan again and asks again if
-it fails. A run nobody can answer (platform_run_is_quiet) logs it only
-(platform_opengl_offer_pending: declared above, with bgfx's fallback) */
+/* a bgfx start that did not get going (d3d8_bgfx.inl's bg_initialize): that
+start draws with the next renderer (on Windows Direct3D 11 in Vulkan's
+place, then bgfx's OpenGL, then OpenGL), and the one that did not get going
+stays left out at later starts. Once the game's window is up the player is
+asked whether to switch to what draws now for good (display.renderer), or
+to try the other again at the next start (xgpu_bgfx_try_again). Escape, or
+closing the box, changes nothing: the setting stays, and so does the
+fallback, until a renderer is picked on the RENDERER row. A run nobody can
+answer (platform_run_is_quiet) logs it only (platform_opengl_offer_pending:
+declared above, with bgfx's fallback). The buttons' labels are short: a
+system box on Windows cuts off a long one (game issue #2441) */
 
-void platform_offer_opengl(void)
+static char platform_offer_failed_name[32], platform_offer_failed_word[16];
+/* (left out since an earlier start, not the last one: asked again at each
+start while it is, so that Try again is always within reach) */
+static BOOL platform_offer_earlier;
+
+void platform_offer_renderer(const char *failed_name, const char *failed_word, int earlier)
 {
 	pthread_mutex_lock(&platform_message_lock);
+	platform_offer_earlier = earlier != 0;
+	snprintf(platform_offer_failed_name, sizeof(platform_offer_failed_name), "%s", failed_name);
+	snprintf(platform_offer_failed_word, sizeof(platform_offer_failed_word), "%s", failed_word);
 	platform_opengl_offer_pending = TRUE;
 	pthread_mutex_unlock(&platform_message_lock);
 }
 
 static void platform_opengl_offer(void)
 {
+	enum { _answer_none = 0, _answer_switch, _answer_try_again };
 	static const SDL_MessageBoxButtonData buttons[] = {
-		{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Switch to OpenGL" },
-		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Not now" },
+		{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, _answer_switch, "Switch" },
+		{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, _answer_none, "Not now" },
+		{ 0, _answer_try_again, "Try again" },
 	};
-	SDL_MessageBoxData question = { SDL_MESSAGEBOX_INFORMATION, NULL, "Chupathingy: renderer",
-#ifdef HALO_ANDROID
-		"Vulkan didn't get going last time, so the game is using OpenGL ES for now.\n\n"
-		"Switch to OpenGL ES for good? You can change it later in config.toml (display.renderer).",
-#else
-		"Vulkan didn't get going last time, so the game is using OpenGL for now.\n\n"
-		"Switch to OpenGL for good? You can change it later on the RENDERER row of the display settings.",
-#endif
-		2, buttons, NULL };
-	BOOL pending;
-	int answer = 0;
-#if defined(_WIN32) && defined(HALO_BGFX)
-	const char *renderer = "gl", *name = "OpenGL";
-#endif
+	SDL_MessageBoxData question = { SDL_MESSAGEBOX_INFORMATION, NULL, "Chupathingy: renderer", NULL, 3, buttons,
+		NULL };
+	char failed[32], word[16], message[512];
+	const char *name = "OpenGL", *setting = "gl";
+	BOOL pending, earlier;
+	int answer = _answer_none;
+
 	pthread_mutex_lock(&platform_message_lock);
 	pending = platform_opengl_offer_pending;
 	platform_opengl_offer_pending = FALSE;
+	snprintf(failed, sizeof(failed), "%s", platform_offer_failed_name[0] ? platform_offer_failed_name : "Vulkan");
+	snprintf(word, sizeof(word), "%s", platform_offer_failed_word[0] ? platform_offer_failed_word : "vulkan");
+	earlier = platform_offer_earlier;
 	pthread_mutex_unlock(&platform_message_lock);
 	if (!pending)
 		return;
-#if defined(_WIN32) && defined(HALO_BGFX)
-	/* (Windows: Direct3D 11 drawing in Vulkan's place, d3d8_bgfx.inl's
-	bg_initialize, and the offer is to stay on it) */
-	if (xgpu_bgfx)
-	{
-		static const SDL_MessageBoxButtonData d3d11_buttons[] = {
-			{ SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Switch to Direct3D 11" },
-			{ SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Not now" },
-		};
-
-		question.message = "Vulkan didn't get going last time, so the game is using Direct3D 11 for now.\n\n"
-			"Switch to Direct3D 11 for good? You can change it later on the RENDERER row of the display settings.";
-		question.buttons = d3d11_buttons;
-		renderer = "d3d11";
-		name = "Direct3D 11";
-	}
-	if (platform_run_is_quiet())
-	{
-		platform_log("bgfx: %s for this start only; display.renderer stays as it is (no one to ask)", name);
-		return;
-	}
-#else
-	if (platform_run_is_quiet())
-	{
-		platform_log("bgfx: OpenGL for this start only; display.renderer stays as it is (no one to ask)");
-		return;
-	}
+#ifdef HALO_ANDROID
+	name = "OpenGL ES";
 #endif
+#ifdef HALO_BGFX
+	/* (what draws now: a bgfx backend in the failed one's place, or the
+	OpenGL path when none started) */
+	if (xgpu_bgfx)
+		xgpu_bgfx_backend_now(&name, &setting);
+#endif
+	if (platform_run_is_quiet())
+	{
+		platform_log("bgfx: %s for this start; display.renderer stays as it is (no one to ask)", name);
+		return;
+	}
+	/* (bgfx's OpenGL, "bgfx-gl", is on the RENDERER row too: Switch keeps
+	it, and the question stops) */
+	snprintf(message, sizeof(message), "%s didn't get going %s, so the game is using %s.\n\n"
+		"Switch to %s for good, or try %s again at the next start? You can change it later on the RENDERER row "
+		"of the display settings.", failed, earlier ? "at an earlier start" : "last time", name, name, failed);
+	question.message = message;
 #ifdef HALO_ANDROID
 	if (!SDL_ShowMessageBox(&question, &answer))
-		answer = 0;
+		answer = _answer_none;
 #else
 	{
 		/* (a box cannot show above a fullscreen game) */
@@ -3811,23 +3835,26 @@ static void platform_opengl_offer(void)
 		if (fullscreen)
 			platform_window_set_fullscreen(FALSE);
 		if (!SDL_ShowMessageBox(&question, &answer))
-			answer = 0;
+			answer = _answer_none;
 		if (fullscreen)
 			platform_window_set_fullscreen(TRUE);
 	}
 #endif
-	if (answer == 1)
+	if (answer == _answer_switch)
 	{
-#if defined(_WIN32) && defined(HALO_BGFX)
-		config_write("display.renderer", renderer);
-		platform_log("bgfx: the player switched to %s for good (display.renderer = \"%s\")", name, renderer);
-#else
-		config_write("display.renderer", "gl");
-		platform_log("bgfx: the player switched to OpenGL for good (display.renderer = \"gl\")");
-#endif
+		config_write("display.renderer", setting);
+		platform_log("bgfx: the player switched to %s for good (display.renderer = \"%s\")", name, setting);
 	}
+#ifdef HALO_BGFX
+	else if (answer == _answer_try_again)
+	{
+		platform_log("bgfx: the player asked to try %s again", failed);
+		xgpu_bgfx_try_again(word);
+	}
+#endif
 	else
-		platform_log("bgfx: the player kept their renderer setting; Vulkan is tried again next start");
+		platform_log("bgfx: the player kept their renderer setting; %s stays left out, and is asked about again "
+			"at the next start, until it is tried again or a renderer is picked on the RENDERER row", failed);
 }
 
 /* ---------- events */

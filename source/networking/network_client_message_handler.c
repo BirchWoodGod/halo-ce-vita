@@ -764,7 +764,7 @@ boolean network_game_client_handle_message(
 					dropped below, as ever */
 					/* (port: OpenCE's MCC package answer, 104, which this
 					build never asks for: noted and dropped) */
-					if (network_distributed_mcc_share_message(NONE, message, message_size))
+					HALO2(if (__extension__ ({ boolean h2_emblem_net_lobby_message(long, void const *, long); h2_emblem_net_lobby_message(NONE, message, message_size); })) break;) if (network_distributed_mcc_share_message(NONE, message, message_size))
 						break;
 					if (!map_share_client_message(message, message_size,
 						!network_connection_last_read_was_unreliable()))

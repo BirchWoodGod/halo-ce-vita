@@ -33,6 +33,10 @@ unsigned char game_state_persistent_storage_exists(void);
 unsigned char game_team_is_enemy(short our_team_index, short other_team_index);
 /* (h2_ai.c) */
 unsigned char h2_ai_actors_always_active(void);
+/* (halo2_mode.c: main.c's harness) whether Halo 2's own main menu scene is up */
+int halo2_mode_menu_scene(void);
+/* (h2_cinematics.c: camera_scripting.c's scripted camera update) */
+unsigned char h2_cinematics_camera_frame(union real_point3d *position, union real_vector3d *forward, union real_vector3d *up, float *field_of_view);
 /* (h2_ai.c) */
 unsigned char h2_ai_behaviour_enabled(long actor_index, short behaviour);
 /* (h2_ai_budget.c) */
@@ -45,6 +49,11 @@ unsigned char h2_ai_encounter_relocate(long encounter_index);
 unsigned char h2_ai_running(void);
 /* (h2_campaign.c) */
 unsigned char h2_campaign_placement_bsps(struct scenario_object_datum const *placement, unsigned short *bsps);
+/* (h2_campaign.c, h2-play3) */
+unsigned char h2_campaign_instance_off_bsp(struct scenario_object_datum const *placement, long definition_index, short structure_bsp_index);
+/* (h2_campaign.c, h2-play3) */
+struct location;
+void h2_instance_location_fallback(long object_index, struct location *location);
 /* (h2_collision_damage.c) */
 void h2_collision_damage_ground(long object_index, short mass_point_index, float normal_velocity, union real_vector3d const *from_origin, union real_vector3d const *normal);
 /* (h2_collision_damage.c) */
@@ -71,6 +80,9 @@ float h2_item_spin_per_tick(float radians_per_second);
 void h2_lighting_object_lightmap_color(float color[3]);
 /* (h2_lighting.c) */
 unsigned char h2_lighting_object_reject(float const light[3]);
+/* (h2_object_lighting.c) */
+unsigned char h2_lighting_surface_at_point(union real_point3d const *point, short *lightmap_index, short *material_index,
+	long *surface_index, float *s, float *t);
 /* (h2_item_physics.c) */
 unsigned char h2_projectile_bounce_stops(float speed_squared);
 /* (h2_skulls.c) */

@@ -75,6 +75,10 @@ extern unsigned char network_aim_assist_blocked(void);
 /* port/linux/game/menu_functions.c: two or more players on this machine
 (co-op, or split screen in a network game) */
 extern unsigned char pc_menu_split_players(void);
+/* ... whether the split screen setup's SELECT PROFILE is up, and whether a
+controller has joined multiplayer on this machine (or plays in its game) */
+extern unsigned char pc_menu_split_setup_shown(void);
+extern unsigned char pc_menu_controller_joined(short controller);
 
 /* ---------- device tables */
 
@@ -2150,6 +2154,47 @@ ports follow the order the controllers were connected in */
 static SDL_JoystickID port_gamepad_ids[PORT_COUNT];
 /* the ports kept for controllers unplugged while people play */
 static BOOL port_gamepad_kept[PORT_COUNT];
+/* the gamepad made player 1's (platform_gamepad_make_first; 0 none), or the
+keyboard: the first port's while one person plays, kept once others join.
+Asked for, it waits for the gamepads to be at rest (sdl_gamepads): a
+button held as a gamepad changes port is pressed again on the new one */
+static SDL_JoystickID first_gamepad_id;
+static BOOL first_keyboard;
+static BOOL first_asked;
+static SDL_JoystickID first_asked_id;
+static BOOL first_asked_keyboard;
+
+/* the controller of the port made player 1's (-1: the keyboard and mouse,
+no gamepad on the first port then): whoever led the way to adding players
+(lobby_screen.c's ADD PLAYERS) is player 1 and the top-left quarter,
+whichever controller was connected first */
+void platform_gamepad_make_first(int port)
+{
+	if (port < 0)
+	{
+		first_asked_keyboard = TRUE;
+		first_asked_id = 0;
+		first_asked = TRUE;
+	}
+	else if (port < PORT_COUNT && port_gamepad_ids[port])
+	{
+		first_asked_keyboard = FALSE;
+		first_asked_id = port_gamepad_ids[port];
+		first_asked = TRUE;
+	}
+}
+
+/* the ports in connection order again, as before ADD PLAYERS (its preview
+backed out of, or the game it joined over): waits for the gamepads to be
+at rest, as platform_gamepad_make_first does */
+void platform_gamepad_first_reset(void)
+{
+	if (!first_gamepad_id && !first_keyboard && !first_asked)
+		return;
+	first_asked_keyboard = FALSE;
+	first_asked_id = 0;
+	first_asked = TRUE;
+}
 
 /* each listed gamepad's port (port_of; -1 for none), the gamepads listed in
 connection order; returns the number of ports in use: one past the last with
@@ -2163,15 +2208,34 @@ static int gamepad_ports_assign(const SDL_JoystickID *listed, int count, BOOL ke
 		port_of[index] = -1;
 	if (!keep)
 	{
-		/* (one person: the ports in connection order, none kept) */
+		/* (one person: the ports in connection order, none kept, but for
+		the gamepad made first, on the first port, or none there when the
+		keyboard was) */
+		int order[PORT_COUNT];
+		int ordered = 0, start = first_keyboard ? 1 : 0;
+
+		for (index = 0; index < count && index < PORT_COUNT; index++)
+		{
+			if (first_gamepad_id && listed[index] == first_gamepad_id)
+				order[ordered++] = index;
+		}
+		for (index = 0; index < count && index < PORT_COUNT; index++)
+		{
+			if (!first_gamepad_id || listed[index] != first_gamepad_id)
+				order[ordered++] = index;
+		}
 		for (port = 0; port < PORT_COUNT; port++)
 		{
-			port_gamepad_ids[port] = port < count ? listed[port] : 0;
+			port_gamepad_ids[port] = 0;
 			port_gamepad_kept[port] = FALSE;
-			if (port < count)
-				port_of[port] = port;
 		}
-		return count < PORT_COUNT ? count : PORT_COUNT;
+		for (index = 0; index < ordered && index + start < PORT_COUNT; index++)
+		{
+			port_gamepad_ids[index + start] = listed[order[index]];
+			port_of[order[index]] = index + start;
+			ports = index + start + 1;
+		}
+		return ports;
 	}
 	/* the controllers still connected keep their ports; an unplugged one's
 	port is kept for the next */
@@ -2248,6 +2312,8 @@ static BOOL gamepad_shares_first_port(int port, BOOL sharing, BOOL present, BOOL
 
 /* ---------- SDL gamepads */
 
+static BOOL gamepad_idle(SDL_Gamepad *gamepad);
+
 /* the SDL gamepads by port (NULL for a port with none: gamepad_ports_assign);
 returns the number of ports in use */
 static int sdl_gamepads(SDL_Gamepad *gamepads[PORT_COUNT])
@@ -2300,6 +2366,22 @@ static int sdl_gamepads(SDL_Gamepad *gamepads[PORT_COUNT])
 	}
 #endif
 	SDL_free(ids);
+	/* (player 1's gamepad, asked for, once every gamepad is at rest) */
+	if (first_asked)
+	{
+		BOOL idle = TRUE;
+
+		for (index = 0; index < found && idle; index++)
+			idle = gamepad_idle(listed[index]);
+		if (idle)
+		{
+			first_gamepad_id = first_asked_id;
+			first_keyboard = first_asked_keyboard;
+			first_asked = FALSE;
+			platform_log("gamepads: player 1 is %s now", first_keyboard ? "the keyboard and mouse" :
+				first_gamepad_id ? "the gamepad that led the way" : "port 1's, in connection order");
+		}
+	}
 	ports = gamepad_ports_assign(listed_ids, found, pc_menu_split_players() != 0, port_of);
 	for (index = 0; index < found; index++)
 	{
@@ -2410,16 +2492,48 @@ static BOOL gamepad_idle(SDL_Gamepad *gamepad)
 	return TRUE;
 }
 
+/* the split screen setup's SELECT PROFILE (a box for each controller):
+player 1 joined there with the keyboard or the mouse, not with the one
+gamepad, which is then its own controller, player 2's to join (#852); and
+whether player 1 had joined there at the last poll. Told apart by the
+gamepad: used in the second before player 1 joined, it was the one that
+joined; else the keyboard's Enter or a click of the mouse did (which goes
+to the menus straight, not through here: ui_widget.c) */
+static BOOL keyboard_joined_setup;
+static BOOL setup_player_1_joined;
+static Uint64 lone_gamepad_used_ms;
+
+/* whether the one gamepad is apart from the keyboard's controller while
+nobody else plays here: the keyboard joined the split screen setup as
+player 1, or the gamepad joined it (or plays) as player 2 */
+static BOOL lone_gamepad_apart(SDL_Gamepad *gamepad)
+{
+	BOOL joined = pc_menu_split_setup_shown() && pc_menu_controller_joined(0);
+	Uint64 now = SDL_GetTicks();
+
+	if (!gamepad_idle(gamepad))
+		lone_gamepad_used_ms = now;
+	if (!joined)
+		keyboard_joined_setup = FALSE;
+	else if (!setup_player_1_joined)
+		keyboard_joined_setup = !lone_gamepad_used_ms || now - lone_gamepad_used_ms > 1000;
+	setup_player_1_joined = joined;
+	return keyboard_joined_setup || pc_menu_controller_joined(1);
+}
+
 /* the gamepad of a port: the first shares port 0 with the keyboard, but for
-two or more players with one gamepad (co-op, split screen), port 1 has it
-(the keyboard's player is 1, the gamepad's 2). It changes port only at rest:
+two or more players with one gamepad (co-op, split screen, the keyboard's
+player in the split screen setup: lone_gamepad_apart), port 1 has it (the
+keyboard's player is 1, the gamepad's 2). It changes port only at rest:
 a button held across the change would be pressed again on the other port
 (the B that leaves a profile screen leaving the game as player 1's) */
 static SDL_Gamepad *port_gamepad(SDL_Gamepad *gamepads[PORT_COUNT], int count, int port)
 {
 	if (count == 1 && gamepads[0])
 	{
-		BOOL split = pc_menu_split_players() != 0;
+		/* (lone_gamepad_apart asked every time: it follows the joins) */
+		BOOL apart = lone_gamepad_apart(gamepads[0]);
+		BOOL split = pc_menu_split_players() != 0 || apart;
 
 		if (split != lone_gamepad_split && gamepad_idle(gamepads[0]))
 			lone_gamepad_split = split;

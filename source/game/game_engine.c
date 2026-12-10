@@ -541,6 +541,12 @@ symbols in this file:
 #include "errors.h"
 #include "aim_assist.h"
 #include "game_engine.h"
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+#include "ce_session.h" /* port: a Custom Edition server's game (port/linux/game/ce_session.c) */
+#define GAME_ENGINE_CE_SESSION() ce_session_active()
+#else
+#define GAME_ENGINE_CE_SESSION() FALSE
+#endif
 #include "game_engine_list.h"
 #include "game_engine_place.h"
 
@@ -4683,6 +4689,7 @@ void game_engine_post_rasterize(
 			break;
 		case game_engine_mode_postgame_rasterize_delay:
 		case game_engine_mode_postgame_rasterize:
+			HALO2(boolean h2_menu_postgame_wanted(void); if (!h2_menu_postgame_wanted()))
 			game_engine_post_rasterize_post_game();
 			break;
 		default:
@@ -4721,6 +4728,7 @@ void game_engine_nonplayer_post_rasterize(
 				rectangle2d window_bounds;
 				long local_player_index;
 
+				HALO2(int h2_menu_postgame_draw(void); if (!h2_menu_postgame_draw()))
 				game_engine_post_rasterize_post_game();
 				window_bounds.x0 = 0;
 				window_bounds.x1 = 640;
@@ -5553,7 +5561,7 @@ void game_engine_player_killed(
 	dead_player = player_get(dead_player_index);
 
 	/* (a team change's death says nothing: team_change.c tells the player) */
-	if (!team_change && !dead_player->quit_out_of_game)
+	HALO2(extern boolean h2_hud_kill_told(long, long, long, boolean); if (!team_change && !dead_player->quit_out_of_game && h2_hud_kill_told(killing_player_index, killing_object_index, dead_player_index, friendly_fire)) return;) if (!team_change && !dead_player->quit_out_of_game)
 	{
 		if (killing_player_index == NONE)
 		{
@@ -5694,6 +5702,9 @@ void game_engine_update_non_deterministic(
 			if (game_engine_globals.postgame_progress > 1.0f)
 				game_engine_globals.postgame_progress = 1.0f;
 
+			/* port: Halo 2's own report's choice when it is up (h2_menu.c:
+			1 the host's lobby, 2 leave), not the buttons */
+			HALO2({ boolean h2_menu_postgame_up(void); int h2_menu_postgame_take(void); if (h2_menu_postgame_up()) { int h2_action = h2_menu_postgame_take(); if (h2_action == 1 && global_network_game_server_get()) network_game_server_reset_to_pregame(global_network_game_server_get()); else if (h2_action == 2) network_game_abort(); postgame_prompt.pressed_button = NONE; break; } })
 			/* port: or a click or tap on the prompt's part
 			(postgame_prompt) */
 			if (test_any_gamepad_button(0) || test_any_gamepad_button(12) ||
@@ -8325,7 +8336,9 @@ void game_engine_player_added(
 
 		if (global_variant.universal_variant.teams)
 		{
-			if (global_network_game_client_get())
+			/* port: a client's team is its host's, a Custom Edition
+			server's too (ce_session.c) */
+			if (global_network_game_client_get() || GAME_ENGINE_CE_SESSION())
 			{
 				player->team_index =
 					PIN((signed char)player->network_player_data.team_index % 2, 0, 1);

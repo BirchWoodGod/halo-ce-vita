@@ -21,6 +21,13 @@ Conventions carried over from the Xbox:
 - Vertex data is read from guest memory at draw time.
 */
 
+/* (the call trace's alone: tools/test_render_device_calltrace.py links its
+own stand-in in place of this file. A game build that defined it would log
+through functions only that stand-in has) */
+#ifdef D3D8_CALLTRACE
+#error "D3D8_CALLTRACE is for the renderer interface's call trace only, never a game build"
+#endif
+
 #include "plasma_model_shader.h" /* the Light effects (port/linux/src/plasma_model_shader.c) */
 #include "plasma_occlusion.h"
 #include "xgpu.h"
@@ -33,6 +40,7 @@ Conventions carried over from the Xbox:
 #include "thread_stop.h"
 #include "xgpu_tone_map.h"
 #include "modern_lighting.h"
+#include "opensauce_shader_extensions.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -57,6 +65,9 @@ static void prep_vertex_program_made(struct vertex_shader_object *object);
 static void prep_note(unsigned long *noted, struct vertex_shader_object *object, BOOL immediate, BOOL lit,
 	BOOL plasma, BOOL depth_bias, unsigned long packed_mask, const struct nv2a_pixel_shader_key *pixel);
 static void prep_present(void);
+static void prep_note_pipeline(struct vertex_shader_object *object, BOOL immediate, BOOL lit, BOOL plasma,
+	BOOL depth_bias, unsigned long packed_mask, const struct nv2a_pixel_shader_key *pixel,
+	unsigned long long state, unsigned long long stencil, unsigned long target);
 #endif
 
 #ifdef HALO_BGFX
@@ -86,6 +97,9 @@ is HDR10 */
 static BOOL bg_hdr_targets(void);
 static void bg_tone_map(short x0, short y0, short x1, short y1);
 static BOOL bg_hdr10(void);
+/* display.glow's bloom over a window's 3D view (modern_lighting.c's
+halo_ml_bloom, drawn by bgfx) */
+static void bg_glow(short x0, short y0, short x1, short y1);
 #ifndef HALO_CONSOLE_NO_GPU_TRACE
 /* the draw list's frame (the tracing section): 0 its start, 1 its end, 2
 the next frame's end */
@@ -783,8 +797,10 @@ struct vertex_shader_object
 	unsigned char plasma_tried;
 #ifdef HALO_BGFX
 	/* as shader[], lit_shader[] and their Light effects forms, the bgfx
-	backend's (d3d8_bgfx.inl): [immediate + lit * 2 + plasma * 4] */
-	void *bg_shader[8];
+	backend's (d3d8_bgfx.inl): [immediate + lit * 2 + plasma * 4 + world * 8],
+	world the lit form that hands on the world position for OpenSauce's
+	shader extensions too */
+	void *bg_shader[16];
 #endif
 #ifdef HALO_VULKAN
 	/* the Vulkan backend's name for its program: a hash of its instructions
@@ -5190,6 +5206,46 @@ static BOOL per_pixel_lighting(void)
 	return enabled;
 }
 
+/* an OpenSauce map's model shader extensions for the model draws until the
+next call (opensauce_shader_extensions.h): drawn by bgfx alone
+(d3d8_bgfx.inl's bg_opensauce_model), never by OpenGL */
+static struct
+{
+	BOOL active;
+	struct opensauce_model_draw draw;
+} xgpu_opensauce_model;
+
+void xgpu_opensauce_model_draw(struct opensauce_model_draw const *draw)
+{
+	xgpu_opensauce_model.active = draw != NULL;
+	if (draw)
+		xgpu_opensauce_model.draw = *draw;
+}
+
+/* the same for an environment shader's lightmap draws: a BSP's directional
+lightmaps (d3d8_bgfx.inl's bg_opensauce_lightmap) */
+static struct
+{
+	BOOL active;
+	struct opensauce_model_draw draw;
+} xgpu_opensauce_lightmap;
+
+void xgpu_opensauce_lightmap_draw(struct opensauce_model_draw const *draw)
+{
+	xgpu_opensauce_lightmap.active = draw != NULL;
+	if (draw)
+		xgpu_opensauce_lightmap.draw = *draw;
+}
+
+int xgpu_opensauce_model_supported(void)
+{
+#ifdef HALO_BGFX
+	return xgpu_bgfx ? 1 : 0;
+#else
+	return 0;
+#endif
+}
+
 /* the vertex constant register of each of the per-pixel lighting's
 (XGPU_MODEL_LIGHT_COUNT) */
 static unsigned long model_light_register(int light)
@@ -5270,7 +5326,7 @@ static struct program_entry *prepare_draw(BOOL immediate)
 	entry = HALO2_CUSTOM_PROGRAM(program, immediate);
 	/* the Light effects' lights of the draw (plasma_model_shader.c): drawn
 	by shaders of their own while one lights it, the game's otherwise */
-	plasma_mask = program->plasma_model && !program->plasma_lighting_failed ? plasma_model_lighting_mask() : 0;
+	plasma_mask = HALO2_ELSE(!entry, 1) && program->plasma_model && !program->plasma_lighting_failed ? plasma_model_lighting_mask() : 0;
 	if (plasma_mask)
 	{
 		BOOL lit = program->lighting.lights && !program->lighting_failed && per_pixel_lighting();
@@ -5494,7 +5550,7 @@ static struct program_entry *prepare_draw(BOOL immediate)
 	}
 	/* and a program that has had them since needs none of them */
 	if (entry->uniforms_serial == draw_uniforms_serial)
-		return entry;
+		return HALO2_ELSE(halo2_custom_uniforms_then(entry), entry);
 	entry->uniforms_serial = draw_uniforms_serial;
 	uniform_vec4(entry->viewport_scale, entry->uniforms.viewport_scale, draw_uniforms.viewport_scale, 1);
 	uniform_vec4(entry->viewport_offset, entry->uniforms.viewport_offset, draw_uniforms.viewport_offset, 1);
@@ -7260,9 +7316,12 @@ void halo_screen_tone_map(short x0, short y0, short x1, short y1)
 	GLint corners[4];
 
 #ifdef HALO_BGFX
-	/* (bgfx's: a pass of its own, d3d8_bgfx.inl) */
+	/* (bgfx's: passes of its own, d3d8_bgfx.inl; display.glow's bloom first,
+	over the light past white, or over the 8-bit view without display.hdr) */
 	if (bg_active())
 	{
+		if (halo_ml_glow_on())
+			bg_glow(x0, y0, x1, y1);
 		if (hdr.active)
 			bg_tone_map(x0, y0, x1, y1);
 		return;
@@ -8864,16 +8923,80 @@ extern void (*halo_custom_fragment_extra)(int slot, int stage, int wrap);
 extern void (*halo_custom_fragment_image)(int slot, int width, int height, const unsigned char *rgba);
 extern void (*halo_custom_billboards)(const float *vertices, int vertex_count, int stage, int additive, const float *parameters);
 
+/* (port) Halo 2 mode: a pass's own vertex and fragment programs (Project
+Ark's d3d8_gl.c custom_program; h2_materials_render.c's per-pixel model
+pass): the draws while one is set use both, the vertex program reading the
+draw's attributes by their registers (v0..v15, a packed normal's as a uint)
+and the vertex constants as c[192], with viewport_scale, viewport_offset and
+screen_offset as the translated programs have them; the fragment program
+tex0..tex3 and texture_scale as theirs, and h2u: the caller's uniforms as
+they are (none filled here). NULL sources: the translated programs again */
+static struct
+{
+	const char *vertex_source;
+	const char *fragment_source;
+	GLuint vertex;
+	GLuint fragment;
+	const float *uniforms;
+	int uniform_count;
+} halo2_custom_pair;
+
+static GLuint halo2_custom_shader_get(GLenum type, const char *source, const char *what)
+{
+	GLuint shader;
+	int i;
+
+	for (i = 0; i < halo2_custom_shader_count; i++)
+	{
+		if (halo2_custom_shaders[i].source == source)
+			return halo2_custom_shaders[i].shader;
+	}
+	shader = xgpu_compile_shader(type, source, what);
+	if (halo2_custom_shader_count < HALO2_CUSTOM_SHADERS)
+	{
+		halo2_custom_shaders[halo2_custom_shader_count].source = source;
+		halo2_custom_shaders[halo2_custom_shader_count++].shader = shader;
+	}
+	return shader;
+}
+
+static void halo2_custom_pair_set(const char *vertex_source, const char *fragment_source, const float *uniforms,
+	int vec4_count)
+{
+	if (!vertex_source || !fragment_source)
+	{
+		halo2_custom_pair.vertex_source = halo2_custom_pair.fragment_source = NULL;
+		halo2_custom_pair.vertex = halo2_custom_pair.fragment = 0;
+		halo2_custom_pair.uniforms = NULL;
+		halo2_custom_pair.uniform_count = 0;
+		return;
+	}
+	halo2_custom_pair.vertex_source = vertex_source;
+	halo2_custom_pair.fragment_source = fragment_source;
+	halo2_custom_pair.vertex = halo2_custom_shader_get(GL_VERTEX_SHADER, vertex_source, "Halo 2 pass vertex");
+	halo2_custom_pair.fragment = halo2_custom_shader_get(GL_FRAGMENT_SHADER, fragment_source, "Halo 2 pass fragment");
+	halo2_custom_pair.uniforms = uniforms;
+	halo2_custom_pair.uniform_count = vec4_count;
+}
+
+/* (h2_materials_render.c's pointer: NULL until a device can run them) */
+extern void (*h2_materials_custom_program)(const char *vertex_source, const char *fragment_source,
+	const float *uniforms, int vec4_count);
+
 __attribute__((constructor)) static void halo2_custom_fragment_install(void)
 {
 	halo_custom_fragment_program = halo2_custom_fragment_set;
 	halo_custom_fragment_extra = halo2_custom_extra_set;
 	halo_custom_fragment_image = halo2_custom_extra_image;
 	halo_custom_billboards = halo2_custom_billboards;
+	h2_materials_custom_program = halo2_custom_pair_set;
 }
 
 struct program_entry *halo2_custom_program_entry(struct vertex_shader_object *program, BOOL immediate)
 {
+	if (halo2_custom_pair.vertex_source)
+		return halo2_custom_pair.vertex && halo2_custom_pair.fragment ?
+			program_get(halo2_custom_pair.vertex, halo2_custom_pair.fragment) : NULL;
 	if (!halo2_custom_fragment.source || !halo2_custom_fragment.fragment)
 		return NULL;
 	return program_get(vertex_shader_get(program, immediate, FALSE, FALSE), halo2_custom_fragment.fragment);
@@ -8884,6 +9007,27 @@ void halo2_custom_uniforms(struct program_entry *entry)
 	GLint location = -1;
 	int i;
 
+	/* (a pair's uniforms as the caller gave them) */
+	if (halo2_custom_pair.vertex_source && entry && entry->fragment_shader == halo2_custom_pair.fragment &&
+		entry->vertex_shader == halo2_custom_pair.vertex)
+	{
+		for (i = 0; i < halo2_custom_program_count && halo2_custom_programs[i].entry != entry; i++)
+			;
+		if (i < halo2_custom_program_count)
+			location = halo2_custom_programs[i].uniforms;
+		else
+		{
+			location = glGetUniformLocation(entry->program, "h2u");
+			if (halo2_custom_program_count < HALO2_CUSTOM_PROGRAMS)
+			{
+				halo2_custom_programs[halo2_custom_program_count].entry = entry;
+				halo2_custom_programs[halo2_custom_program_count++].uniforms = location;
+			}
+		}
+		if (location >= 0 && halo2_custom_pair.uniforms && halo2_custom_pair.uniform_count > 0)
+			glUniform4fv(location, halo2_custom_pair.uniform_count, halo2_custom_pair.uniforms);
+		return;
+	}
 	if (!halo2_custom_fragment.source || !entry || entry->fragment_shader != halo2_custom_fragment.fragment)
 		return;
 	for (i = 0; i < halo2_custom_program_count && halo2_custom_programs[i].entry != entry; i++)
@@ -8909,6 +9053,15 @@ void halo2_custom_uniforms(struct program_entry *entry)
 		halo2_custom_fragment.uniforms[0][1];
 	glUniform4fv(location, halo2_custom_fragment.uniform_count, &halo2_custom_fragment.uniforms[0][0]);
 	halo2_custom_extra_bind(entry);
+}
+
+/* (prepare_draw: a draw whose translated uniforms are the last draw's
+still takes a Halo 2 pass's own - a pass drawn twice with other h2u, the
+model pass's relief and specular, between the same states) */
+struct program_entry *halo2_custom_uniforms_then(struct program_entry *entry)
+{
+	halo2_custom_uniforms(entry);
+	return entry;
 }
 
 /* (port) Halo 2 mode: Halo 2's bloom over a Halo 2 level's frame (Project
@@ -9157,6 +9310,78 @@ extern void (*halo_bloom_pass)(float threshold, float brightness);
 __attribute__((constructor)) static void halo2_bloom_install(void)
 {
 	halo_bloom_pass = bloom_pass;
+}
+
+/* (port) Halo 2 mode, menu round 3: the Xbox's menus' blur - the screen a
+popup or a dialog is over, blurred under it (port/linux/game/halo2/h2_menu.c
+asks it once that screen is drawn). The frame so far at 480 lines (the four
+corner taps' mean), halved twice, blurred `passes` times with the bloom's
+widening taps, stretched back over the whole frame in its place */
+static void menu_blur_pass(float passes)
+{
+	struct render_target_entry *back_buffer;
+	GLuint *targets = bloom_pass_state.targets;
+	GLsizei frame_width, frame_height, width, height, small_width, small_height, half_width, half_height;
+	int source, destination, pass;
+	float step = 1.0f;
+
+	if (!device.gl_ready || !device.render_target || device.render_target->Data != device.back_buffer.Data)
+		return;
+	back_buffer = render_target_get(&device.back_buffer);
+	if (!back_buffer)
+		return;
+	frame_width = (GLsizei)back_buffer->target.gl_width;
+	frame_height = (GLsizei)back_buffer->target.gl_height;
+	if (frame_width <= 0 || frame_height <= 0)
+		return;
+	height = BLOOM_HEIGHT;
+	width = ((GLsizei)((float)BLOOM_HEIGHT * (float)frame_width / (float)frame_height + 0.5f) + 3) & ~3;
+	if (!bloom_pass_ready(width, height))
+		return;
+	half_width = width >> 1, half_height = height >> 1;
+	small_width = width >> 2, small_height = height >> 2;
+	glBindVertexArray(bloom_pass_state.vertex_array);
+	glDisable(GL_SCISSOR_TEST);
+	glDisable(GL_DEPTH_TEST);
+	glDisable(GL_STENCIL_TEST);
+	glDisable(GL_CULL_FACE);
+	glDisable(GL_BLEND);
+	glDepthMask(GL_FALSE);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	bloom_draw(BLOOM_BLUR_PROGRAM, framebuffer_get(targets[BLOOM_DOWNSAMPLED], 0), width, height, back_buffer->target.texture,
+		0.5f / (float)width, 0.5f / (float)height, 0.25f);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED], 0));
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED2], 0));
+	glBlitFramebuffer(0, 0, width, height, 0, 0, half_width, half_height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(targets[BLOOM_DOWNSAMPLED2], 0));
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(targets[BLOOM_PRIMARY], 0));
+	glBlitFramebuffer(0, 0, half_width, half_height, 0, 0, small_width, small_height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+	source = BLOOM_PRIMARY, destination = BLOOM_SECONDARY;
+	for (pass = 0; (float)pass < passes; pass++)
+	{
+		int swap = source;
+
+		bloom_draw(BLOOM_BLUR_PROGRAM, framebuffer_get(targets[destination], 0), small_width, small_height,
+			targets[source], 0.5f * step / (float)small_width, 0.5f * step / (float)small_height, 0.25f);
+		source = destination, destination = swap;
+		step *= 1.25f;
+	}
+	/* (in the frame's place: its colour replaced, its alpha kept) */
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
+	bloom_draw(BLOOM_COMPOSITE_PROGRAM, framebuffer_get(back_buffer->target.texture, 0), frame_width, frame_height,
+		targets[source], 0.0f, 0.0f, 0.5f);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	glDepthMask(GL_TRUE);
+	glBindVertexArray(device.vertex_array);
+	glBindSampler(0, 0);
+	xgpu_gl_state_invalidate();
+}
+
+extern void (*halo_menu_blur_pass)(float passes);
+
+__attribute__((constructor)) static void halo2_menu_blur_install(void)
+{
+	halo_menu_blur_pass = menu_blur_pass;
 }
 
 /* ---------- (port, Halo 3 mode: Project Ark's d3d8_gl.c, h3/light-1) */

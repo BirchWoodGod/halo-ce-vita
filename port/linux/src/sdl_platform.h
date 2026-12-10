@@ -190,8 +190,10 @@ elsewhere; on Android this is where finger events reach touch_input.c, which
 is why that module's state is only touched from the main thread */
 void platform_pump_events(void);
 void platform_show_message(const char *title, const char *message);
-/* after a Vulkan start that did not get going: asks whether to stay on OpenGL */
-void platform_offer_opengl(void);
+/* after a bgfx start that did not get going (failed_name, its backend's
+word), or while one is left out since an earlier start (earlier): asks
+whether to stay on the renderer drawing now, or try it again */
+void platform_offer_renderer(const char *failed_name, const char *failed_word, int earlier);
 /* a snapshot of the input state; consume_motion resets the mouse deltas */
 void platform_input_read(struct platform_input_state *state, BOOL consume_motion);
 /* a trigger past this (of SDL's 0 to 32767) is pulled */

@@ -1,3 +1,11 @@
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked MRD-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  MRD-1 a biped's jump keeps its ground's velocity. Observe: a player
+        jumping on 03b's walking Scarab in MCC: where he lands. */
+
 /*
 H2_MACHINE_RIDERS.C
 
@@ -28,7 +36,7 @@ street and under the bridges (h2_cinematics.c), its collision node by node
 (h2_objanim.c), and a player who drops onto its deck, or the Elites placed
 there, ride it. A rider that leaves - a jump, a step off its edge - keeps
 the machine's last move as its velocity, as Halo 2's jump keeps its
-ground's (halo2-decompiled bipeds.cpp 0xe4770).
+ground's (MRD-1).
 
 A converted Halo 2 level only (h2_shadows_level); HALO_H2_MACHINE_RIDE=0
 turns it off.
@@ -91,7 +99,7 @@ static struct
 	short ticks;
 	/* (the machine's move under it this tick: kept by a rider that leaves -
 	jumps, steps off -, as Halo 2's biped keeps its ground's velocity,
-	halo2-decompiled bipeds.cpp 0xe4770) */
+	MRD-1) */
 	real_vector3d carried;
 } riders[MAXIMUM_RIDERS];
 /* (perf/ce-floor-2) a rider was ever taken on: until then every biped's
@@ -227,7 +235,7 @@ void h2_machine_rider_no_contact(
 		{
 			/* (off the machine: its last move kept in the biped's velocity -
 			Halo 2's jump adds its ground's velocity to the jump's
-			(halo2-decompiled bipeds.cpp 0xe4770), so a player jumping on the
+			(MRD-1), so a player jumping on the
 			walking Scarab lands where he took off; this engine's velocities
 			are a tick's) */
 			velocity->i += riders[k].carried.i;

@@ -98,6 +98,16 @@ enum
 	/* (the map's effects and decals, placed as markers: forge_effects.inc) */
 	_forge_category_effects,
 	_forge_category_decals,
+	/* (game.forge_full_list: the full object list. DEVICES: the map's
+	machines, controls and light fixtures, which SCENERY holds otherwise
+	(light fixtures not at all); BIPEDS: the map's bipeds, as units that
+	stand; OTHER MAPS: the maps in the maps folder, and on one chosen the
+	objects of its that Forge brings in: forge_ai_tags.c's import. The
+	menu shows them only with the setting on, at their places in its order:
+	forge_category_at) */
+	_forge_category_devices,
+	_forge_category_bipeds,
+	_forge_category_other_maps,
 	NUMBER_OF_FORGE_CATEGORIES
 };
 
@@ -425,6 +435,27 @@ boolean forge_monitor_hides_prompt(
 /* (player_control.c) the mouse's look left for the monitor's camera */
 boolean forge_monitor_takes_mouse(
 	short local_player_index);
+
+/* the Forge menu's OBJECTS: how many categories it shows and the category
+of each of its rows (game.forge_full_list adds DEVICES, BIPEDS and OTHER
+MAPS) */
+short forge_category_count(
+	void);
+short forge_category_at(
+	short row);
+/* (OTHER MAPS) whether its items are a map's objects (else the maps); a
+map's row chosen: its objects listed instead (FALSE if it has none Forge
+can bring in); back to the maps (FALSE if they were listed already) */
+boolean forge_other_maps_in_map(
+	void);
+boolean forge_other_maps_open(
+	short item_index);
+boolean forge_other_maps_back(
+	void);
+/* (the Forge menu's OPTIONS) game.forge_full_list changed: the palette
+made again */
+void forge_full_list_changed(
+	void);
 
 /* the Forge menu's OBJECTS: a category's name, how many items it has, each
 item's name and placed count (FALSE past the end) */

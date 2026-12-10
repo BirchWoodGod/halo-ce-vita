@@ -250,6 +250,7 @@ symbols in this file:
 #include "units/unit_definitions.h"
 #include "units/vehicle_definitions.h"
 #include "units/vehicles.h"
+#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 
 /* ---------- constants */
 
@@ -2176,7 +2177,7 @@ boolean actor_action_allow_cover_seeking(
 	struct actor_datum *actor = actor_get(actor_index);
 	struct actor_definition *definition =
 		actor_definition_get(actor->meta.definition_index);
-	boolean allow = TRUE;
+	boolean allow = TRUE; HALO2({ extern short h2_ai_spec_cover_allowed(long actor_index); short h2_spec_cover = unopposable ? -1 : h2_ai_spec_cover_allowed(actor_index); if (h2_spec_cover >= 0) return h2_spec_cover != 0; })
 
 	if (!unopposable && !actor->external_orders.playfighting)
 	{
@@ -4205,6 +4206,10 @@ boolean actor_action_handle_vehicle_exit(
 				prop->state <= _prop_state_acknowledged &&
 				prop->player &&
 				prop->enemy &&
+				/* port: not an enemy boarding the actor's own seat,
+				OpenSauce's (only on an OpenSauce map:
+				port/linux/game/opensauce_units.c) */
+				!opensauce_units_boarder_of(actor->meta.unit_index, prop->unit_index) &&
 				prop->vehicle_index == actor->input.vehicle_index)
 			{
 				want_exit = TRUE;

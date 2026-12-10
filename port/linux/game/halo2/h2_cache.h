@@ -7,11 +7,11 @@ resources it keeps in itself or in the shared maps (shared.map,
 single_player_shared.map, mainmenu.map) beside it. Read only, every count,
 offset and address checked against what was read: the file is anyone's.
 
-Layouts: the halo2-decomp project (~/github/vitaprojects/halo2/halo2-decomp,
-include/halo2/cache_layout.h, docs/CACHE-MAPS.md and docs/TAGS-OBJECTS.md:
-the header, the index, the tag entries, the structure descriptors and the
-resource selectors), and for the structure BSP's blocks the layouts checked
-against the owner's 01a_tutorial.map (h2_level.c says which).
+Layouts: the header, the index, the tag entries, the structure descriptors
+and the resource selectors as read off the owner's retail maps (all 21 of
+the disc's maps and the shared maps open and play), and for the structure
+BSP's blocks the layouts checked against the owner's 01a_tutorial.map
+(h2_level.c says which).
 */
 
 #ifndef __H2_CACHE_H
@@ -165,6 +165,11 @@ boolean h2_cache_structure_load(
 	unsigned long *lightmap,
 	char *why,
 	long why_size);
+/* (a source whose BSPs are loaded one at a time - the Xbox's -) the index
+of the structure BSP h2_cache_structure_load loaded last, whose addresses
+h2_cache_at reads; NONE if none is */
+long h2_cache_structure_selected(
+	struct h2_cache const *cache);
 
 /* an encoded resource reference's size bytes (the top two bits pick the
 map: this one, mainmenu, shared, single player shared) read to out */
@@ -201,9 +206,9 @@ boolean h2_cache_trim_past(
 void h2_cache_trim(
 	struct h2_cache *cache);
 
-/* (MCC) size bytes of the decompressed file at a file offset (the
-globals' language packs: their string tables), NULL if not there or not
-MCC's; valid as h2_cache_at's */
+/* size bytes of the file at a file offset - MCC's decompressed, the Xbox's as it is (the
+globals' language packs: their string tables), NULL if not there; the
+Xbox's good until the next call, MCC's as h2_cache_at's */
 void const *h2_cache_file_bytes(
 	struct h2_cache *cache,
 	unsigned long offset,

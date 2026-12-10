@@ -362,7 +362,7 @@ void actor_stimulus_enter_combat_friend_in_combat(
 	long actor_index,
 	long prop_index)
 {
-	struct prop_datum *prop = prop_get(prop_index);
+	struct prop_datum *prop = prop_get(prop_index); HALO2({ extern boolean h2_ai_spec_no_friend_knowledge(long actor_index, long source_actor_index); if (h2_ai_spec_no_friend_knowledge(actor_index, prop->actor_index != NONE ? prop->actor_index : prop_index)) return; })
 
 	actor_stimulus_combat(
 		actor_index,
@@ -715,7 +715,7 @@ void actor_stimulus_prop_just_killed(
 			prop_index,
 			TRUE);
 
-		if (prop->type == definition->panic.panic_leader_type &&
+		if (prop->type == definition->panic.panic_leader_type && HALO2_ELSE((__extension__ ({ extern boolean h2_ai_spec_leader_rule(long actor_index); !h2_ai_spec_leader_rule(actor_index); })), TRUE) &&
 			actor->stimuli.panic_type < _actor_panic_friend_leader_type_killed &&
 			real_seed_random(get_global_random_seed_address()) <
 				definition->panic.panic_chance_leader_type_killed)

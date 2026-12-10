@@ -1,10 +1,19 @@
+/* TO RE-DERIVE (birchwood-h2 round 10): BLM-1 here - the bloom's threshold
+(0.9), brightness (0.5 x amount x (brightness + 1)) and the sky's BLOOM
+OVERRIDE pull - was read from MCC's and the H2EK's programs (their embedded
+shaders are data; their code is not), so it is marked. Observe: MCC frames
+of a bright sky and a plasma glow (Ascension, 03a's skybox) against here at
+the same spot, the bloom's spread and strength. BLM-2, the sky's gamma
+power and its weighing, likewise (the tag test's frames already show
+Street Sweeper's and Turf's 1.1). */
+
 /*
 H2_BLOOM.C
 
 Halo 2's bloom on a Halo 2 level (PC; the Vita has no halo_bloom_pass).
 
-The rule, read out of the embedded shaders and code of MCC's halo2.dll and the
-H2EK's sapien.exe (their screen effects, rasterizer_dx11_porn_dof.cpp): every
+The rule (BLM-1, TO RE-DERIVE: first read out of the embedded shaders and
+code of MCC's halo2.dll and the H2EK's sapien.exe): every
 frame, after the 3D and before the interface, whatever brightened past a
 threshold is blurred and laid over the frame. Threshold 0.9
 (rasterizer_bloom_default_threshold), brightness 0.5 x amount x (brightness + 1)
@@ -13,9 +22,9 @@ threshold, brightness) pulls both toward its own by its amount: zero on
 Zanzibar, Coagulation, Lockout, one on Backwash, 0.6 on Warlock. The pass is
 d3d8_gl.c's.
 
-The sky's BLOOM OVERRIDE also carries a gamma power (retail 0x12efb0: each
-sky with an amount over 0 weighs in its gamma power, 0 read as 1; 0x12a50:
-the frame's gamma moves from 1 toward it by the amount, and goes into the
+The sky's BLOOM OVERRIDE also carries a gamma power (BLM-2, TO RE-DERIVE;
+the tag test's frames below observe it: each sky with an amount over 0
+weighs in its gamma power, 0 read as 1; the frame's gamma moves from 1 toward it by the amount, and goes into the
 display's gamma ramp, pow(i / 255, gamma) - the whole frame). Street Sweeper's
 and Turf's 1.1, Desolation's 1.1 at 0.25, Tombstone's 0.7 at 0.6; every other
 multiplayer sky none. The H2EK's tag test draws it (Street Sweeper and Turf

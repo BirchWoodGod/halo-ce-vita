@@ -290,7 +290,7 @@ void sound_cache_sound_delete(
 	/* port: and a block that is this sound's */
 	if (sound_cache_sound_get_cache_sound(sound))
 	{
-		match_vassert(
+		HALO2({ extern void h2_sound_cache_forget(struct sound_permutation *); h2_sound_cache_forget(sound); }) match_vassert(
 			"c:\\halo\\SOURCE\\cache\\xbox_sound_cache.c",
 			173,
 			((struct xbox_cache_sound_datum *)datum_get(

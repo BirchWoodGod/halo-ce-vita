@@ -1789,3 +1789,20 @@ void game_engine_ctf_network_state_byte_swap(
 	GAME_ENGINE_NETWORK_STATE_SWAP(state, flag_team_indices, flag_team_indices, sizeof(short));
 }
 #endif
+
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+/* port: a Custom Edition server's Capture the Flag state (port/linux/game/
+ce_game.c): the teams' scores, and the flag swap timer (NONE: as it is) */
+void game_engine_ctf_set_state(
+	long const scores[2],
+	long flag_swap_timer)
+{
+	if (scores)
+	{
+		ctf_globals.scores[0] = scores[0];
+		ctf_globals.scores[1] = scores[1];
+	}
+	if (flag_swap_timer != NONE)
+		ctf_globals.flag_swap_timer = flag_swap_timer;
+}
+#endif

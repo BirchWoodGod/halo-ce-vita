@@ -1,21 +1,45 @@
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked EMB-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  EMB-1 the emblem composition: the foreground toggle (1 unless flags bit
+        0), the overlays' colour and alpha sums and the waypoint emblem's
+        background map placement. Observe: emblems with each layer on and
+        off in MCC's Choose Emblem screen and on the armour, frame against
+        frame.
+  EMB-2 an armour's colours: in a team game the primary is the team's colour
+        and the secondary the player's primary; the emblem's own two the
+        same in every game. Observe: a player's armour in MCC free for all
+        and in a team game.
+  EMB-3 a body keeps its player's emblem (the appearance copied into the
+        object). Observe: a dead player's body after he changes emblem (not
+        possible mid-game) - or bodies of two players with different emblems
+        in MCC.
+  EMB-4 emblems only in multiplayer; the campaign's armour has none.
+        Observe: the Chief's armour in a campaign mission in MCC.
+  EMB-5 the team colours read from the multiplayer globals' team colour
+        block (12 bytes each from 0x10). Observe: the values read off the
+        owner's maps against MCC's red and blue armour frames. */
+
 /*
 H2_EMBLEM.C
 
-Halo 2's player emblems: see h2_emblem.h. Halo 2's rules, from its maps and
-the decompilation (halo2-decomp, GPL-3.0-or-later):
+Halo 2's player emblems: see h2_emblem.h. Halo 2's rules, from its maps
+(and EMB-1..EMB-5, TO RE-DERIVE):
 
 - the maps' channels: red the a layer's value, green its alpha, blue the b
   layer's value, alpha the b layer's alpha (MCC's textures.dat holds them
   B G R A, 256 a side);
 - emblem_overlay_simple (the armour): colour = (1 - Aa t) Vb Cq + t Va Ct,
   alpha = (1 - Aa t) Ab + Aa t, t the toggle (emblem_toggle_foreground: 1
-  unless flags bit 0 is set, function_bc970, src/unknown_0bb760.cpp), Ct and
+  unless flags bit 0 is set, EMB-1), Ct and
   Cq the object's tertiary and quaternary change colours; the maps' scale
   1, MCC's mc_emblem's and elite_emblem's constants (neither turned nor moved);
 - hud\waypoint_emblem (a whole emblem): the background's colour Va Cp + Vb Cs,
   its alpha Aa + Ab, its map at uv x 1.2 - 0.1 with a border of nothing (the
   shader's constants), under the foreground as above;
-- an armour's colours: function_7f790, src/unknown_07f720.cpp: in a team game
+- an armour's colours (EMB-2): in a team game
   the primary is the team's colour and the secondary the player's primary
   (the emblem's own two are the same in every game).
 */
@@ -99,7 +123,7 @@ enum
 	H2_EMBLEM_MADE_A_FRAME = 4,
 #endif
 	/* the objects remembered (a body keeps its player's emblem, as Halo 2
-	copies the appearance into the object, function_14bfc0) */
+	copies the appearance into the object, EMB-3) */
 	H2_EMBLEM_OBJECTS = 128,
 	/* the menu widgets drawn as emblems */
 	H2_EMBLEM_WIDGETS = 64,
@@ -213,36 +237,66 @@ static boolean emblem_write(FILE *file, void const *data, unsigned long size)
 }
 
 /* image of a bitmap tag's images, B G R A at side a side, into out */
-H2_ALIGN static boolean h2_emblem_image_write(struct h2_cache *cache, unsigned long images, long index, FILE *file)
+H2_ALIGN static boolean h2_emblem_image_write(struct h2_cache *cache, unsigned long bitmap_address, long index, FILE *file)
 {
 	static unsigned char level[H2_EMBLEM_SIDE * H2_EMBLEM_SIDE * 4 * 4];
-	unsigned char const *image = h2_cache_at(cache, images + 0xA8 * (unsigned long)index, 0xA8);
-	unsigned long got = 0, side;
+	struct h2_map_bitmap_image source;
+	unsigned long side, x, y;
 	unsigned char *pixels;
-	boolean good = FALSE;
+	unsigned char const *from;
+	boolean good;
 
-	if (!image)
+	/* (square, 32 to 256 a side: MCC's 32-bit 256, the Xbox's 16-bit 128 -
+	a4r4g4b4, a1r5g5b5, r5g6b5 -, decoded to B G R A by the map source: the
+	same channels either way) */
+	if (!h2_map_source_bitmap_image(cache, bitmap_address, index, &source))
 		return FALSE;
-	side = *(unsigned short const *)(image + 4);
-	/* (32-bit, 256 a side: every one of MCC's) */
-	if (side != H2_EMBLEM_MAXIMUM_SIDE || *(unsigned short const *)(image + 6) != side ||
-		(*(unsigned short const *)(image + 0xC) != 10 && *(unsigned short const *)(image + 0xC) != 11) ||
-		!(pixels = h2_cache_texture_read(cache, *(unsigned long const *)(image + 0x38), *(unsigned long const *)(image + 0x50), &got)))
+	side = source.width;
+	if (side != source.height || side < 32 || side > H2_EMBLEM_MAXIMUM_SIDE || (side & (side - 1)) ||
+		!(pixels = h2_map_source_bitmap_bgra(cache, &source)))
 	{
 		return FALSE;
 	}
-	if (got >= side * side * 4)
+	from = pixels;
+	while (side > H2_EMBLEM_SIDE)
 	{
-		unsigned char const *from = pixels;
+		h2_emblem_box_half(from, side, level);
+		from = level;
+		side /= 2;
+	}
+	/* (a smaller one - the Xbox's - made the file's size, each texel
+	between its four nearest, bilinear, the edges held) */
+	if (side < H2_EMBLEM_SIDE)
+	{
+		static unsigned char grown[H2_EMBLEM_SIDE * H2_EMBLEM_SIDE * 4];
+		unsigned long factor = H2_EMBLEM_SIDE / side;
 
-		while (side > H2_EMBLEM_SIDE)
+		for (y = 0; y < H2_EMBLEM_SIDE; y++)
 		{
-			h2_emblem_box_half(from, side, level);
-			from = level;
-			side /= 2;
+			float fy = ((float)y + 0.5f) / (float)factor - 0.5f;
+			long y0 = fy < 0.0f ? 0 : (long)fy, y1 = y0 + 1 < (long)side ? y0 + 1 : y0;
+			float ty = fy < 0.0f ? 0.0f : fy - (float)y0;
+
+			for (x = 0; x < H2_EMBLEM_SIDE; x++)
+			{
+				float fx = ((float)x + 0.5f) / (float)factor - 0.5f;
+				long x0 = fx < 0.0f ? 0 : (long)fx, x1 = x0 + 1 < (long)side ? x0 + 1 : x0;
+				float tx = fx < 0.0f ? 0.0f : fx - (float)x0;
+				int k;
+
+				for (k = 0; k < 4; k++)
+				{
+					float top = from[4 * (y0 * side + x0) + k] * (1.0f - tx) + from[4 * (y0 * side + x1) + k] * tx;
+					float bottom = from[4 * (y1 * side + x0) + k] * (1.0f - tx) + from[4 * (y1 * side + x1) + k] * tx;
+
+					grown[4 * (y * H2_EMBLEM_SIDE + x) + k] = (unsigned char)(top * (1.0f - ty) + bottom * ty + 0.5f);
+				}
+			}
 		}
-		good = emblem_write(file, from, side * side * 4);
+		from = grown;
+		side = H2_EMBLEM_SIDE;
 	}
+	good = emblem_write(file, from, side * side * 4);
 	free(pixels);
 	return good;
 }
@@ -378,8 +432,8 @@ H2_ALIGN void h2_emblem_pack_make(char const *maps_directory)
 			good = FALSE;
 		}
 	}
-	/* the multiplayer globals' team colours (universal 0: team colors, the
-	decompilation's s_team_colors at 0x10, 12 bytes each) */
+	/* the multiplayer globals' team colours (universal 0: team colors, at
+	0x10, 12 bytes each - EMB-5) */
 	{
 		long globals = h2_cache_tag_find(cache, 'mulg', "multiplayer\\multiplayer_globals"), count = 0;
 		unsigned long universal = 0, colors = 0;
@@ -425,7 +479,8 @@ H2_ALIGN void h2_emblem_pack_make(char const *maps_directory)
 		long wanted = b ? H2_EMBLEM_BACKGROUNDS : H2_EMBLEM_FOREGROUNDS, count = 0, bitmap = h2_cache_tag_find(cache, 'bitm', bitmaps[b]);
 		unsigned long images = 0;
 
-		if (bitmap == NONE || !h2_cache_tag_get(cache, bitmap, &tag) || !h2_cache_block(cache, tag.address + 0x44, 0xA8, &count, &images) ||
+		if (bitmap == NONE || !h2_cache_tag_get(cache, bitmap, &tag) ||
+			!h2_cache_block(cache, tag.address + 0x44, h2_map_source_layout(cache)->bitmap_data_size, &count, &images) ||
 			count != wanted)
 		{
 			platform_log("h2 emblems: %s not found (%ld images)", bitmaps[b], count);
@@ -433,7 +488,7 @@ H2_ALIGN void h2_emblem_pack_make(char const *maps_directory)
 			break;
 		}
 		for (i = 0; i < wanted && good; i++)
-			good = h2_emblem_image_write(cache, images, i, file);
+			good = h2_emblem_image_write(cache, tag.address, i, file);
 		if (!good)
 			platform_log("h2 emblems: %s image %ld could not be read", bitmaps[b], i - 1);
 	}
@@ -1050,7 +1105,7 @@ static boolean h2_emblem_player_swatch(long player_index, struct player_datum *p
 	return TRUE;
 }
 
-/* a player's unit its Halo 2 colours (function_7f790: in a team game the
+/* a player's unit its Halo 2 colours (EMB-2: in a team game the
 primary the team's and the secondary the player's primary), over what the
 biped's variant chose: change colours C and D (h2_biped.c). emblem NULL:
 no emblems' pack (its colours and teams' table not made - a card without

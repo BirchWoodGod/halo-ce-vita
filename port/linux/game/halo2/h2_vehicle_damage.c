@@ -1,3 +1,24 @@
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked VDM-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  VDM-1 a response's effect at its effect marker (the effect's "replace"),
+        facing its way; else the region's middle; else the object's.
+        Observe: a Warthog shot apart in MCC: where each section's effects
+        start.
+  VDM-2 a section's responses fire as its health falls past them whatever
+        the damage (area or hit; the response's type not tested). Observe:
+        the owner's MCC frames already show a Ghost's bolts tearing the
+        Warthog's hull through its "area effect" responses; the rest by each
+        response kind.
+  VDM-3 garbage a response's transition effect throws: made at its
+        location's marker facing its way, its speed between the part's
+        velocity bounds along the marker's forward turned by up to its cone
+        angle, a random spin axis between its angular velocity bounds, the
+        effect's velocity added. Observe: a crate or a Warthog's panels
+        thrown in MCC, frame by frame. */
+
 /*
 H2_VEHICLE_DAMAGE.C
 
@@ -337,8 +358,7 @@ static void h2vd_random_direction(real_vector3d *direction)
 }
 
 /* a piece thrown off the vehicle. Halo 2's (piece, the part of the
-response's transition effect that throws it: effect_part_create's 'obje'
-case, unknown_175bd0.cpp 0x17a8a0 with 0x177d10 and 0x177f60) at its
+response's transition effect that throws it: VDM-3) at its
 location's marker, facing the marker's way, its speed between the part's
 velocity bounds along the marker's forward turned about a random axis by
 up to its cone angle, the vehicle's velocity added, spinning about a random
@@ -595,7 +615,7 @@ static long h2vd_effect_tag(struct h2vd_definition const *d, short name)
 }
 
 /* an effect at a point of the vehicle (at marker - Halo 2's response's
-effect marker, the effect's "replace" -, facing its way: function_d9d60;
+effect marker, the effect's "replace" -, facing its way: VDM-1;
 else its region's middle; its own middle) */
 static void h2vd_effect_at_marker(long effect, long vehicle_index, struct object_datum *object, struct model *model, short region,
 	char const *marker_name)
@@ -907,8 +927,8 @@ static void h2vd_definition_damage(long slot, struct object_datum *object, struc
 		{
 			struct h2vd_definition_response const *response = &section->responses[k];
 			/* (whatever the damage: Halo 2 fires a section's responses as its
-			health falls past them, area damage or a hit - damage.cpp
-			function_daaa0 and function_dae60 never test a response's type
+			health falls past them, area damage or a hit - VDM-2: a
+			response's type is not tested
 			(+0): a Ghost's bolts tear the Warthog's hull, its "receives area
 			effect damage" responses, and throw its sail panels and winch, the
 			owner's MCC frames. HALO_H2_RESPONSE_TYPES: only the damage its

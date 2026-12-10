@@ -158,15 +158,29 @@ void ce_payload_put_game_settings(struct ce_payload *payload, const struct ce_ga
 	put_bits(payload, (unsigned int)settings->local_data, 32);
 }
 
-void ce_payload_put_server_keep_alive(struct ce_payload *payload, int index, unsigned int value)
+void ce_payload_put_server_keep_alive(struct ce_payload *payload, const struct ce_ping *pings, int count)
 {
+	int index;
+
+	if (count > CE_PING_ENTRIES)
+		count = CE_PING_ENTRIES;
 	put_bits(payload, 1, 1);
 	put_bits(payload, 0, 1);
 	put_bits(payload, CE_DELTA_SERVER_KEEP_ALIVE, 6);
-	/* (entries less one, in 4 bits: a delta of up to 16 entries) */
-	put_bits(payload, 0, 4);
-	put_bits(payload, (unsigned int)index, 8);
-	put_bits(payload, value, 32);
+	/* (entries less one, in 4 bits: up to 16 entries) */
+	if (!pings || count <= 0)
+	{
+		put_bits(payload, 0, 4);
+		put_bits(payload, 0, 8);
+		put_bits(payload, 0, 32);
+		return;
+	}
+	put_bits(payload, (unsigned int)(count - 1), 4);
+	for (index = 0; index < count; index++)
+	{
+		put_bits(payload, (unsigned int)pings[index].player & 0xff, 8);
+		put_bits(payload, pings[index].ping, 32);
+	}
 }
 
 static void put_real(struct ce_payload *payload, float value)
@@ -1012,4 +1026,46 @@ void ce_status_flags(const struct ce_game_settings *settings, char *player_flags
 		*game_flags = 0;
 		break;
 	}
+}
+
+/* ---------- another player's place (ce_messages.h) */
+
+/* further than this in one tick: no running, driving or falling covers it
+(world units; a Warthog at full speed does about a third of one a tick) */
+#define PLACE_JUMP_DISTANCE 2.5f
+
+void ce_place_reset(struct ce_place_state *state)
+{
+	memset(state, 0, sizeof(*state));
+}
+
+int ce_place_due(struct ce_place_state *state, long tick, long unit, long parent, int seat, const float position[3],
+	int driving)
+{
+	long rate = driving ? CE_PLACE_VEHICLE_TICKS : CE_PLACE_TICKS;
+
+	if (!state->known || unit != state->unit || parent != state->parent || seat != state->seat)
+		state->forced = 1;
+	else
+	{
+		float dx = position[0] - state->last[0];
+		float dy = position[1] - state->last[1];
+		float dz = position[2] - state->last[2];
+
+		if (dx * dx + dy * dy + dz * dz > PLACE_JUMP_DISTANCE * PLACE_JUMP_DISTANCE)
+			state->forced = 1;
+	}
+	state->known = 1;
+	state->unit = unit;
+	state->parent = parent;
+	state->seat = seat;
+	memcpy(state->last, position, sizeof(state->last));
+	return state->forced || tick - state->told_tick >= rate || tick < state->told_tick;
+}
+
+void ce_place_told(struct ce_place_state *state, long tick)
+{
+	state->told_tick = tick;
+	state->forced = 0;
+	state->sequence = (state->sequence + 1) & 7;
 }

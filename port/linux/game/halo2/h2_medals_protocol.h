@@ -1,3 +1,6 @@
+/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked MDP-n here are
+listed, with how each could be observed, at the top of h2_medals_protocol.c. */
+
 /*
 H2_MEDALS_PROTOCOL.H
 
@@ -8,11 +11,9 @@ joiners between this project's builds, the joiner's table and its rate
 limit. h2_medals.c counts the records in the game and carries the entries
 in the distributed netcode's messages (never on the crossplay wire).
 
-The medals are Halo 2's own 24 (the medal counters function_1970a0 of the
-decompilation, src/unknown_196d20.cpp, is given: its awards in
-src/unknown_157450.cpp, unknown_241620.cpp and unknown_2420a0.cpp), in the
-order the postgame carnage report names them (src/unknown_232d43.cpp
-c_postgame_statistics_list_459500::fill_row's string ids): the chains of
+The medals are Halo 2's own 24 (the maps' medal event names and
+published rules, h2_medals.c), in the order the postgame carnage report
+names them (MDP-1): the chains of
 2..7+, sniper, collision, bash, stealth, vehicle destroyed, vehicle boarded,
 plasma stick, the sprees of 5, 10, 15, 20 and 25, flag grab, flag carrier
 kill, flag return, bomb plant, bomb carrier kill, bomb defused.
@@ -58,7 +59,7 @@ kills between pairs are kept for (Halo 2's own sixteen: the report's
 #define H2_MEDALS_PLAYERS 128
 #define H2_MEDALS_VERSUS 16
 
-#define H2_MEDALS_NET_VERSION 1
+#define H2_MEDALS_NET_VERSION 2
 /* what a joiner takes of the host: this many entries at once, one more
 each H2_MEDALS_REFILL_MS (the host sends a player's entry twice a second
 when it changed, every player's once a second at most, and all of them
@@ -76,13 +77,15 @@ struct h2_medal_record
 {
 	uint8_t counts[H2_MEDAL_COUNT];
 	uint16_t best_spree;
-	uint16_t pad;
+	/* (menu round 4: was padding) the kills made by a shot to the head -
+	the report's HIT STATS Head Shots */
+	uint16_t head_shots;
 	uint32_t life_ticks;
 	uint8_t kills_of[H2_MEDALS_VERSUS];
 	uint16_t type_counts[2];
 };
 
-/* the host's entry for one player (52 bytes) */
+/* the host's entry for one player (56 bytes) */
 struct h2_medals_net_entry
 {
 	uint8_t version;
@@ -92,9 +95,12 @@ struct h2_medals_net_entry
 	uint8_t counts[H2_MEDAL_COUNT];
 	uint8_t kills_of[H2_MEDALS_VERSUS];
 	uint16_t type_counts[2];
+	/* (version 2, menu round 4) the head shots, and two bytes of 0 */
+	uint16_t head_shots;
+	uint16_t reserved;
 };
 
-typedef char h2_medals_net_entry_size_check[sizeof(struct h2_medals_net_entry) == 52 ? 1 : -1];
+typedef char h2_medals_net_entry_size_check[sizeof(struct h2_medals_net_entry) == 56 ? 1 : -1];
 
 struct h2_medals_rate
 {

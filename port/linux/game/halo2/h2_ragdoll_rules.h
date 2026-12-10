@@ -1,8 +1,10 @@
+/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked RAG-n here are
+listed, with how each could be observed, at the top of h2_ragdoll_rules.c. */
+
 /*
 H2_RAGDOLL_RULES.H
 
-port: Halo 2's own rules for a dead biped's ragdoll (bipeds.cpp, Bungie's
-code; no Havok code): the push its bodies get when it falls over, and the
+port: Halo 2's own rules for a dead biped's ragdoll (no Havok code): the push its bodies get when it falls over, and the
 loose-then-tight schedule of its joints' limits and friction. Nothing here
 knows a solver: ragdolls.c applies them to its particles, and a rigid-body
 engine (Jolt: jolt/vita) can apply them to its bodies and constraints as they
@@ -15,7 +17,7 @@ are.
 #include "cseries.h"
 #include "real_math.h"
 
-/* (bipeds.cpp function_e0e00, unknown_1cec30.cpp function_1d35d0) the scale
+/* (RAG-1) the scale
 of every ragdoll joint's limits - a ragdoll constraint's twist, cone and
 plane, a limited hinge's range - and of its friction, `seconds` after the
 biped went limp: 1 + (1 - min(0.8 seconds, 1)) x 2, 1, 1.333 or 1.666 (by
@@ -29,7 +31,7 @@ real h2_ragdoll_settle_scale(
 /* the seconds the schedule lasts */
 #define H2_RAGDOLL_SETTLE_SECONDS 1.25f
 
-/* (bipeds.cpp function_e0ef0) the push of a body going limp, each body's
+/* (RAG-2) the push of a body going limp, each body's
 velocity change in world units a second in changes[]: with a killing blow
 (direction, its body hit) a spin about the mass centre - the blow made
 square to the line from the centre to the body hit, random 1.5 to 3.25 wu/s

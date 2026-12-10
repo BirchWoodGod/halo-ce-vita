@@ -19,8 +19,9 @@ lightmap tags; the block's own header has the structure BSP's address at +4,
 the lightmap's at +8 and 'sbsp' at +0xC. A resource reference's top two
 bits pick the file: 0 this map, 1 mainmenu.map, 2 shared.map,
 3 single_player_shared.map; its low 30 bits are the offset.
-(halo2-decomp: include/halo2/cache_layout.h, docs/CACHE-MAPS.md,
-docs/TAGS-OBJECTS.md.)
+(Each field as read off the owner's retail maps - the header, the index,
+the tag entries and the resource selectors: all 21 of the disc's maps and
+the shared maps open and play.)
 */
 
 /* ---------- headers */
@@ -108,6 +109,9 @@ struct h2_cache
 
 	unsigned char *index;
 	unsigned long index_size;
+	/* (h2_cache_file_bytes on an Xbox map: the bytes last read) */
+	unsigned char *file_bytes;
+	unsigned long file_bytes_size;
 	unsigned char *tag_data;
 	unsigned long tag_data_size;
 	unsigned long tag_data_address;
@@ -1555,6 +1559,7 @@ H2_ALIGN static void cache_close_real(
 		free(cache->chunk_sizes);
 		free(cache->chunk_offsets);
 	}
+	free(cache->file_bytes);
 	free(cache->compressed);
 	{
 		int k;
@@ -2220,6 +2225,19 @@ H2_ALIGN boolean h2_cache_structure_load(
 	return TRUE;
 }
 
+H2_ALIGN long h2_cache_structure_selected(
+	struct h2_cache const *cache)
+{
+	short k;
+
+	for (k = 0; cache && cache->bsp && k < H2_CACHE_MAXIMUM_BSPS; k++)
+	{
+		if (cache->bsps[k].data == cache->bsp)
+			return k;
+	}
+	return NONE;
+}
+
 /* (a raw resource that could not be read: why, the first few times) */
 H2_ALIGN static void resource_read_complaint(char const *format, ...)
 {
@@ -2411,7 +2429,24 @@ H2_ALIGN void const *h2_cache_file_bytes(
 	unsigned long offset,
 	unsigned long size)
 {
-	return cache && cache->mcc ? mcc_bytes(cache, offset, size) : NULL;
+	if (!cache)
+		return NULL;
+	if (cache->mcc)
+		return mcc_bytes(cache, offset, size);
+	/* (the Xbox's: the map file's own bytes, read into the cache's buffer -
+	good until the next call) */
+	if (!cache->files[0] || !size || offset > cache->file_sizes[0] || size > cache->file_sizes[0] - offset)
+		return NULL;
+	if (size > cache->file_bytes_size)
+	{
+		unsigned char *grown = realloc(cache->file_bytes, size);
+
+		if (!grown)
+			return NULL;
+		cache->file_bytes = grown;
+		cache->file_bytes_size = size;
+	}
+	return file_read_at(cache->files[0], offset, cache->file_bytes, size) ? cache->file_bytes : NULL;
 }
 
 H2_ALIGN boolean h2_cache_is_mcc(

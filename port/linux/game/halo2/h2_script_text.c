@@ -439,6 +439,23 @@ H2_ALIGN void h2_script_text_load(struct h2_cache *cache)
 				h2_text.titles[i].red = t[0x12] / 255.0f, h2_text.titles[i].green = t[0x11] / 255.0f, h2_text.titles[i].blue = t[0x10] / 255.0f;
 				h2_text.titles[i].fade_in = times[0], h2_text.titles[i].up = times[1], h2_text.titles[i].fade_out = times[2];
 				memcpy(h2_text.titles[i].bounds, t + 4, 8);
+				/* (the Xbox's bounds are the box itself on its 640x480 screen -
+				top, left, bottom, right: 00a's (350, 0, 480, 595) -, MCC's the
+				drawing's insets from the bottom and right - (225, 1024, 40, 80):
+				the Xbox's made MCC's, the box's top, bottom and right as the
+				distances from the screen's bottom and right. Read as MCC's, 00a's
+				title was drawn at the picture's top left, cut by the screen) */
+				if (h2_map_source_kind(cache) == _h2_map_source_xbox && !getenv("HALO_H2_TITLE_BOUNDS_OLD"))
+				{
+					short *b = h2_text.titles[i].bounds;
+
+					if (b[2] > b[0] && b[3] > b[1] && b[2] <= 480 && b[3] <= 640)
+					{
+						b[0] = (short)(480 - b[0]);
+						b[2] = (short)(480 - b[2]);
+						b[3] = (short)(640 - b[3]);
+					}
+				}
 				memcpy(&h2_text.titles[i].justification, t + 0xC, 2);
 				memcpy(&h2_text.titles[i].font, t + 0xE, 2);
 				h2_text.title_count = i + 1;
@@ -470,7 +487,10 @@ H2_ALIGN void h2_script_text_load(struct h2_cache *cache)
 
 				memcpy(&top, before + 4, 4);
 				memcpy(&uptime, before, 2);
-				if (top >= 0.0f && top < 200.0f && uptime >= 0)
+				/* (0 - both sources' default HUD globals, MCC's and the
+				Xbox's - is none given: the objective was drawn for no
+				ticks at all; this file's own uptime then) */
+				if (top >= 0.0f && top < 200.0f && uptime > 0)
 					h2_text.objective_ticks = uptime;
 				break;
 			}

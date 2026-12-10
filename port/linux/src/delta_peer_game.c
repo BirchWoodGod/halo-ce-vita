@@ -704,6 +704,11 @@ int delta_peer_protocol(void)
 		in a build with the game browser) */
 		local.capabilities |= (delta_u32)1 << _delta_capability_grenade_counts;
 #endif
+#if defined(HALO_CUSTOM_EDITION) && defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
+		/* (OpenSauce's seats on bipeds, which this build's seat messages
+		take: port/linux/game/opensauce_units.c, network_objects.c) */
+		local.capabilities |= (delta_u32)1 << _delta_capability_biped_seats;
+#endif
 #endif
 #endif
 #ifdef HALO_GAME_BROWSER

@@ -125,6 +125,11 @@ enum
 	sending from ever new ports has a few a second, not one a datagram */
 	PROXY_REPLACE_TIME = 1000,
 	MAXIMUM_STUN_SERVERS = 4,
+	/* the rounds of pings to a peer's addresses before one answers: the
+	first PUNCH_FAST_ROUNDS each PUNCH_INTERVAL, then further apart (the
+	addresses are anyone's who has the invite to give) */
+	PUNCH_FAST_ROUNDS = 10,
+	MAXIMUM_PUNCH_ROUNDS = 20,
 #ifndef P2P_JOINER_ONLY
 	STREAM_BUFFER_SIZE = 16384,
 #else
@@ -224,6 +229,8 @@ struct peer
 	unsigned long heard_time;
 	unsigned long endpoint_heard_time;
 	unsigned long sent_time;
+	/* the rounds of pings sent to its addresses (MAXIMUM_PUNCH_ROUNDS) */
+	int punch_rounds;
 	unsigned long round_trip;
 	/* the port the game's client sends this peer's game from when it is not
 	GAME_CLIENT_PORT (network byte order; 0: that port): a host of before
@@ -1031,8 +1038,53 @@ static int candidate_usable(const struct p2p_candidate *candidate)
 	return first != 0 && first < 224 && candidate->port != 0;
 }
 
+/* whether an address is one inside a network, not on the internet:
+loopback, private (RFC 1918), shared (RFC 6598) or link-local */
+static int address_inside(unsigned long address)
+{
+	unsigned long host = network_long(address);
+
+	return (host >> 24) == 127 || (host >> 24) == 10 || (host >> 20) == 0xAC1 || (host >> 16) == 0xC0A8 ||
+		(host >> 22) == (0x64400000UL >> 22) || (host >> 16) == 0xA9FE;
+}
+
+static int own_public_address(unsigned long address);
+static int public_address_known(void);
+
+/* whether a peer that gave these addresses (and those it gave before) is
+behind this machine's public address, or knows no public address of its
+own (it gave none outside a network, as p2p_local_candidates does then),
+or no public address is known here: then the addresses inside its network
+are worth reaching */
+static int peer_on_this_network(const struct peer *peer, const struct p2p_candidate *candidates, int count)
+{
+	int outside = 0;
+	int index;
+
+	if (!public_address_known())
+		return 1;
+	for (index = 0; index < count; index++)
+		outside |= candidate_usable(&candidates[index]) && !address_inside(candidates[index].address);
+	for (index = 0; index < peer->candidate_count; index++)
+		outside |= !address_inside(peer->candidates[index].address);
+	if (!outside)
+		return 1;
+	for (index = 0; index < count; index++)
+	{
+		if (own_public_address(candidates[index].address))
+			return 1;
+	}
+	for (index = 0; index < peer->candidate_count; index++)
+	{
+		if (own_public_address(peer->candidates[index].address))
+			return 1;
+	}
+	return 0;
+}
+
 static void add_candidates(struct peer *peer, const struct p2p_candidate *candidates, int count)
 {
+	int same_network = peer_on_this_network(peer, candidates, count);
 	int index;
 
 	for (index = 0; index < count; index++)
@@ -1040,6 +1092,10 @@ static void add_candidates(struct peer *peer, const struct p2p_candidate *candid
 		int known;
 
 		if (!candidate_usable(&candidates[index]))
+			continue;
+		/* (an address inside a network is another network's to anyone
+		else: it is not reached) */
+		if (!same_network && address_inside(candidates[index].address))
 			continue;
 		for (known = 0; known < peer->candidate_count; known++)
 		{
@@ -1053,6 +1109,9 @@ static void add_candidates(struct peer *peer, const struct p2p_candidate *candid
 			peer->candidates[peer->candidate_count++] = candidates[index];
 		else
 			peer->candidates[P2P_MAXIMUM_CANDIDATES - 1] = candidates[index];
+		/* (a new address, a late UPnP one say, gets the fast rounds too) */
+		peer->punch_rounds = 0;
+		peer->sent_time = 0;
 	}
 }
 
@@ -1184,6 +1243,19 @@ static void packet_received(struct peer *peer, unsigned long long counter)
 	peer->receive_window |= 1ULL << (peer->receive_highest - counter);
 }
 
+/* how long after the last round of pings to a peer's addresses the next
+goes: PUNCH_INTERVAL for the first rounds, while the other side starts
+its own (each side's pings open its router to the other's), then a
+second, two and four */
+static unsigned long punch_interval(const struct peer *peer)
+{
+	int slower = peer->punch_rounds - PUNCH_FAST_ROUNDS;
+
+	if (slower < 0)
+		return PUNCH_INTERVAL;
+	return 1000UL << (slower < 2 ? slower : 2);
+}
+
 /* newest: the packet is the highest numbered yet (a replayed or delayed one
 does not move the peer's endpoint) */
 static void peer_heard(struct peer *peer, unsigned long address, unsigned short port, int newest)
@@ -1256,17 +1328,18 @@ static void update_peers(void)
 			/* (a player reaches this host at its public address; it is
 			answered where it is heard from) */
 		}
-		else if (elapsed(peer->sent_time, PUNCH_INTERVAL))
+		else if (peer->punch_rounds < MAXIMUM_PUNCH_ROUNDS && elapsed(peer->sent_time, punch_interval(peer)))
 		{
 			int candidate;
 
 			/* (every address it gave, until a packet sealed by it arrives
 			from one: then only that one, above. The addresses are anyone's
 			who has the invite to give, so they are sent to no longer than
-			this) */
+			this, and a few times in all) */
 			for (candidate = 0; candidate < peer->candidate_count; candidate++)
 				peer_ping(peer, &peer->candidates[candidate]);
 			peer->sent_time = p2p_now();
+			peer->punch_rounds++;
 		}
 	}
 }

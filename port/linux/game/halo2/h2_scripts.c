@@ -1,3 +1,15 @@
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked SCR-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  SCR-1 the script runtime's scheduling and evaluation (threads, sleeps,
+        continuous and dormant scripts, as this engine's Halo CE runtime).
+        Observe: every mission's scripts run to their end here (round 7: all
+        15 won by the harness; rounds 8-9: cutscenes on both sources); a
+        script's timing against MCC's (a mission's scripted beats timed from
+        video). */
+
 /*
 H2_SCRIPTS.C
 
@@ -33,8 +45,7 @@ engine's is given only calls whose values it can take: none that takes
 an AI, a tag, a team or another of the kinds above (its values are Halo
 2's), and only with the arguments and types it is defined with.
 
-Upstream behaviour: halo2-upstream-work's hs_evaluation.cpp /
-hs_scheduler.cpp (the runtime is the same design as this engine's); the
+The runtime: this engine's own (Halo CE's hs, the same design; SCR-1); the
 functions' semantics from their documentation (hs_doc.txt, H2EK, private)
 and the levels' script sources (H2EK, private) read for what each call
 is used for. No Bungie text is kept here.
@@ -80,6 +91,7 @@ is used for. No Bungie text is kept here.
 #include "devices/devices.h"
 #include "devices/device_machines.h"
 #include "physics/physics.h"
+#include "physics/collisions.h"
 #include "effects/effects.h"
 #include "interface/interface.h"
 #include "interface/hud_definitions.h"
@@ -951,6 +963,16 @@ boolean h2_scripts_function_index_valid(
 	return function_from_index(function_index) != NULL;
 }
 
+/* (h2-play's stall log) a function given only a stand-in here: no Halo 2
+behaviour, its type's default returned */
+boolean h2_scripts_function_is_stand_in(
+	short function_index)
+{
+	struct h2_function *function = function_from_index(function_index);
+
+	return function && function->kind != _kind_engine && function->kind != _kind_halo2 && function->kind != _kind_no_op;
+}
+
 struct hs_function_definition *h2_scripts_function_get(
 	short function_index)
 {
@@ -1390,8 +1412,9 @@ H2_ALIGN static void thirty_evaluate(short function_index, long thread_index, bo
 }
 
 /* player0_looking_up, player0_looking_down (the training's look test): the
-first player's view pitched past 20 degrees up or down (Halo 2's own test
-is not in the decompilation yet: an approximation) */
+first player's view pitched past 20 degrees up or down (an approximation,
+the angle chosen: Halo 2's own threshold not derived; 01a's look training
+passes with it) */
 H2_ALIGN static void player0_looking_evaluate(short function_index, long thread_index, boolean initialize)
 {
 	long *a = arguments_get(function_index, thread_index, initialize);
@@ -1509,7 +1532,10 @@ H2_ALIGN static void sound_impulse_start_evaluate(short function_index, long thr
 		the speaker's own voice near it, as h2_ai.c's lines) */
 		struct h2_function *function = function_from_index(function_index);
 
-		if (function && function->definition.parameter_count > 3 && a[3] && (char const *)a[3] != (char const *)NONE &&
+		/* (only _start_effect's fourth is a name: _trigger's is its flags -
+07a's council cry, sound_impulse_trigger ... 1, read as a string at 0x1) */
+		if (function && function->definition.parameter_count > 3 &&
+			function->definition.parameter_types[3] == _hs_type_string && a[3] && (char const *)a[3] != (char const *)NONE &&
 			!strncmp((char const *)a[3], "radio_default", 13))
 		{
 			long i;
@@ -1641,7 +1667,7 @@ H2_ALIGN static void sound_impulse_language_time_evaluate(short function_index, 
 		ticks = (long)(seconds * 30.0f + 0.5f);
 	/* (a sound no pool sound carries: its length from the level's gestalt
 	(h2_sound_length_ticks), as Halo 2 reads every sound's from its tag
-	(function_18a1c0); one not even known: three seconds, a dialogue line's
+	(SND-3, h2_sound.c); one not even known: three seconds, a dialogue line's
 	length - 0 made `(sleep (- (sound_impulse_language_time line) 60))`
 	a sleep of negative ticks, forever: 01b's 1st_malta never docked the
 	boarding craft) */
@@ -1805,8 +1831,12 @@ H2_ALIGN static void device_animate_position_evaluate(short function_index, long
 /* device_set_position_track (device track interpolation): a new track
 starts at its beginning (the position goes back to 0, so a script's
 track-by-track walk - set track, animate to 1, wait for 1 - waits on each
-in turn); whether the device's graph has the track (halo2-decompiled
-devices.cpp 0x107ed0) */
+in turn). Observed, not derived: the missions' own scripts are written so -
+08b's e7 Scarab loop (set rear_idle, animate to 1, wait for 1, again) and
+03b's e22/e23 finale climbs only complete when each set restarts at 0
+(round 7 of birchwood-h2: both missions won with it, 08b's loop stuck
+mid-cycle without the tracks). Its boolean: whether the device's graph has
+the track (this port's choice; no script read checks it) */
 H2_ALIGN static void device_set_position_track_evaluate(short function_index, long thread_index, boolean initialize)
 {
 	long *a = arguments_get(function_index, thread_index, initialize);
@@ -1825,9 +1855,8 @@ H2_ALIGN static void device_set_position_track_evaluate(short function_index, lo
 		played = !getenv("HALO_H2_NO_DEVICE_TRACKS") &&
 			h2_cinematics_device_track(a[0], a[1] ? (char const *)a[1] : "", argument_real(a, 2));
 		device_animation_start(a[0], 0.0f, 0.0f);
-		/* (the device placed at the new track's start: Halo 2 sets its
-		motion's position to 0 before it re-places the device (devices.cpp
-		0x107ed0); h2_cinematics_device_track posed its nodes at the last
+		/* (the device placed at the new track's start - its position 0,
+		as above - before it is re-placed; h2_cinematics_device_track posed its nodes at the last
 		track's position - the new track's end - and a device at rest is not
 		posed again until it moves: 06b's Key stood at the top of its shaft
 		for the riders (its collision there) while the overlay turned and the
@@ -2560,8 +2589,193 @@ static long damage_tag_loaded(long handle)
 	return NONE;
 }
 
+/* (h2-play3, kept only behind HALO_H2_DAMAGE_NEW_R3=1 for like-for-like runs)
+round 3's "is the flag inside a solid" test: of six rays 3 units long at least
+five meet a back face, the nearest an object's within a unit. It tests no
+"inside" (a back face is met by any ray that passes through a thin solid),
+and the bulkhead flags it was fitted to are in the open (h2-r4, below) */
+H2_ALIGN static boolean point_enclosed_r3(real_point3d const *point, long *object)
+{
+	static real const ways[6][3] = { { 3, 0, 0 }, { -3, 0, 0 }, { 0, 3, 0 }, { 0, -3, 0 }, { 0, 0, 3 }, { 0, 0, -3 } };
+	unsigned long flags = FLAG(_collision_test_back_facing_surfaces_bit) | FLAG(_collision_test_structure_bit) |
+		FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit) |
+		FLAG(_collision_test_objects_vehicles_bit);
+	int k, out = 0;
+	real nearest = 1.0e9f;
+
+	*object = NONE;
+	for (k = 0; k < 6; k++)
+	{
+		struct collision_result back;
+		real_vector3d way;
+
+		way.i = ways[k][0], way.j = ways[k][1], way.k = ways[k][2];
+		if (collision_test_vector(flags, point, &way, NONE, &back))
+		{
+			out++;
+			if (back.type == _collision_result_object && back.t * 3.0f < nearest)
+				nearest = back.t * 3.0f, *object = back.object_index;
+		}
+	}
+	return out >= 5 && *object != NONE && nearest <= 1.0f;
+}
+
+/* (h2-r4) the crates a damage_new blast throws. Retail's crates are physics
+objects; this engine's are scenery, which no area of effect moves. Retail
+(xemu, 01b's bulkhead blasts, flags 28/29): the trashcan 0.68 units from
+flag 28 leaves at 4.7 wu/s (2.35 -2.31 3.30: as far up as out), lands about
+a unit off; a chair 1.5-1.7 units off leaves at 3.3 wu/s, mostly up, and
+slides 2.5 units. Here a crate (h2_phantoms_crate_definition) within the
+blast's cutoff is given, per blast, the damage effect's instantaneous
+acceleration (Halo 2's frag: 2.25) times the damage falloff (1 within the
+falloff radius, to 0 at the cutoff), along the line from the blast, half of
+it again upward, then flies under Halo 2's gravity (4.17 wu/s^2), stopped
+by what it meets (its speed into a surface lost, a third of its speed along
+it kept on a floor), at rest when slow on a floor or after 4 s. An
+approximation of Halo 2's havok, fitted to that one observation: its spin,
+mass and friction are not Halo 2's. HALO_H2_CRATES_STILL=1: none thrown */
+#define H2_THROWN_MAXIMUM 16
+static struct { long object; real_vector3d velocity; long since; } h2_thrown[H2_THROWN_MAXIMUM];
+static short h2_thrown_count;
+boolean h2_phantoms_crate_definition(long definition_index);
+
+static void crates_thrown_push(struct damage_data const *damage, long effect)
+{
+	struct damage_effect_definition const *definition = damage_effect_definition_get(effect);
+	real cutoff = definition->cutoff_radius, falloff = definition->falloff_radius;
+	real acceleration = definition->damage.instantaneous_acceleration > 0.0f ? definition->damage.instantaneous_acceleration : 2.25f;
+	struct object_iterator iterator;
+	struct object_datum *object;
+
+	if (HALO_ENV_ONCE("HALO_H2_CRATES_STILL") || cutoff <= 0.0f)
+		return;
+	object_iterator_new(&iterator, _object_mask_scenery, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		real_vector3d away;
+		real d, scale, h;
+		short k;
+
+		if (object->object.bounding_sphere_radius > 1.2f || !h2_phantoms_crate_definition(object->definition_index))
+			continue;
+		d = distance3d(&object->object.bounding_sphere_center, &damage->origin);
+		if (d >= cutoff)
+			continue;
+		scale = d <= falloff ? 1.0f : 1.0f - (d - falloff) / MAX(cutoff - falloff, 0.01f);
+		away.i = object->object.bounding_sphere_center.x - damage->origin.x;
+		away.j = object->object.bounding_sphere_center.y - damage->origin.y;
+		h = sqrtf(away.i * away.i + away.j * away.j);
+		if (h < 0.01f)
+			away.i = 0.0f, away.j = 0.0f;
+		else
+			away.i /= h, away.j /= h;
+		for (k = 0; k < h2_thrown_count && h2_thrown[k].object != iterator.index; k++)
+			;
+		if (k >= h2_thrown_count)
+		{
+			if (h2_thrown_count >= H2_THROWN_MAXIMUM)
+				continue;
+			h2_thrown[k].object = iterator.index;
+			h2_thrown[k].velocity.i = h2_thrown[k].velocity.j = h2_thrown[k].velocity.k = 0.0f;
+			h2_thrown_count++;
+		}
+		h2_thrown[k].since = game_time_get();
+		h2_thrown[k].velocity.i += acceleration * scale * away.i;
+		h2_thrown[k].velocity.j += acceleration * scale * away.j;
+		h2_thrown[k].velocity.k += acceleration * scale * 0.5f + (h < 0.01f ? acceleration * scale * 0.5f : 0.0f);
+		if (HALO_ENV_ONCE("HALO_H2_DAMAGE_NEW_LOG") || HALO_ENV_ONCE("HALO_H2_AOE_LOG"))
+			platform_log("h2 scripts: %s throws %s at %.2f %.2f %.2f (%.2f from the blast): %.2f %.2f %.2f wu/s",
+				tag_get_name(effect), tag_get_name(object->definition_index), object->object.position.x, object->object.position.y, object->object.position.z, d,
+				h2_thrown[k].velocity.i, h2_thrown[k].velocity.j, h2_thrown[k].velocity.k);
+	}
+}
+
+/* (h2-r5, R4-C5; damage.c's area_of_effect_cause_damage, after the objects
+in reach are damaged) round 4 threw crates for damage_new only, so a
+player's grenade beside a crate moved nothing here and the crate then
+shielded for the whole game - retail's crates are physics objects every
+blast throws. Now every area of effect on a Halo 2 level (campaign and
+multiplayer) throws the scenario's crates in its cutoff, after it has
+damaged what is behind them (retail's trashcan shields the blast that
+throws it). Same approximate flight as round 4's. A crate here is scenery:
+on a System Link game each machine flies it by itself (check: whether a
+joiner runs the same area of effect). HALO_H2_CRATES_DAMAGE_NEW_ONLY=1:
+damage_new only, as round 4 */
+void h2_crates_area_of_effect(struct damage_data const *damage)
+{
+	if (HALO_ENV_ONCE("HALO_H2_CRATES_DAMAGE_NEW_ONLY") || damage->definition_index == NONE)
+		return;
+	crates_thrown_push(damage, damage->definition_index);
+}
+
+/* (each tick: the thrown crates' flight) */
+static void crates_thrown_update(void)
+{
+	short k;
+
+	for (k = 0; k < h2_thrown_count; k++)
+	{
+		struct object_datum *object = object_try_and_get(h2_thrown[k].object);
+		real_point3d at, to;
+		real_vector3d step, *v = &h2_thrown[k].velocity;
+		struct collision_result hit;
+		boolean rest = FALSE;
+
+		if (!object || game_time_get() - h2_thrown[k].since > 120 || game_time_get() < h2_thrown[k].since)
+			rest = TRUE;
+		else
+		{
+			v->k -= 4.17f / 30.0f;
+			step.i = v->i / 30.0f, step.j = v->j / 30.0f, step.k = v->k / 30.0f;
+			at = object->object.position;
+			/* (from a little above its foot: it stands on the floor) */
+			at.z += 0.05f;
+			if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+				FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit) |
+				FLAG(_collision_test_objects_vehicles_bit) | FLAG(_collision_test_objects_bipeds_bit), &at, &step, h2_thrown[k].object, &hit))
+			{
+				real into = v->i * hit.plane.n.i + v->j * hit.plane.n.j + v->k * hit.plane.n.k;
+
+				to = at;
+				to.x += step.i * hit.t * 0.9f, to.y += step.j * hit.t * 0.9f, to.z += step.k * hit.t * 0.9f - 0.05f;
+				if (into < 0.0f)
+					v->i -= into * hit.plane.n.i, v->j -= into * hit.plane.n.j, v->k -= into * hit.plane.n.k;
+				if (hit.plane.n.k > 0.7f)
+				{
+					v->i *= 0.33f, v->j *= 0.33f, v->k = MAX(v->k, 0.0f);
+					if (v->i * v->i + v->j * v->j < 0.2f * 0.2f)
+						rest = TRUE;
+				}
+			}
+			else
+				to = object->object.position, to.x += step.i, to.y += step.j, to.z += step.k;
+			object_set_position(h2_thrown[k].object, &to, NULL, NULL);
+		}
+		if (rest)
+		{
+			if (object && (HALO_ENV_ONCE("HALO_H2_DAMAGE_NEW_LOG") || HALO_ENV_ONCE("HALO_H2_AOE_LOG")))
+				platform_log("h2 scripts: %s thrown comes to rest at %.2f %.2f %.2f", tag_get_name(object->definition_index),
+					object->object.position.x, object->object.position.y, object->object.position.z);
+			h2_thrown[k--] = h2_thrown[--h2_thrown_count];
+		}
+	}
+}
+
 /* (damage_new <damage> <cutscene_flag>): hs_doc "causes the specified damage at
-the specified flag" (01b's grenade blasts); none loaded, nothing hurt */
+the specified flag" (01b's grenade blasts); none loaded, nothing hurt.
+(h2-r4) An area of effect at the flag, as this engine deals a grenade's -
+nothing more, nothing less. Retail (xemu, Normal, 01b's bulkhead blasts at
+flags 28/29, frag_grenade_explosion: radius 0.75 to 1.75, 150 damage): a
+player standing on flag 28 is killed by the first pair, one 0.96 units off
+in the open killed too; one 0.94 units off with the loose trashcan crate
+between him and both flags (the spot round 3 tested) is unhurt - and killed
+at that same spot once the trashcan is moved out of the way. What spares
+him is the crate on the line from the blast (an area of effect does not
+reach through an object in its way), not anything of damage_new; the
+wave-1 Grunts live because they wait behind the closed door, 2.5 units or
+more from the flags. Round 3's "the flag is inside a solid: no one hurt"
+rule and its "for a second after" rule are gone. HALO_H2_DAMAGE_NEW_R3=1:
+round 3's rules (a like-for-like test); HALO_H2_DAMAGE_NEW_LOG=1 logs each */
 H2_ALIGN static void damage_new_evaluate(short function_index, long thread_index, boolean initialize)
 {
 	long *a = arguments_any(function_index, thread_index, 2, initialize);
@@ -2575,15 +2789,101 @@ H2_ALIGN static void damage_new_evaluate(short function_index, long thread_index
 		unsigned char const *flag = (unsigned char const *)global_scenario_get()->cutscene_flags.address +
 			CE_CUTSCENE_FLAG_SIZE * argument_short(a, 1);
 		struct damage_data damage;
+		boolean r3 = HALO_ENV_ONCE("HALO_H2_DAMAGE_NEW_R3") != NULL, spared = FALSE;
 
 		damage_data_new(&damage, found);
 		memcpy(&damage.origin, flag + 0x24, sizeof(damage.origin));
 		damage.epicenter = damage.origin;
 		scenario_location_from_point(&damage.location, &damage.origin);
-		area_of_effect_cause_damage(&damage, NONE);
-		platform_log("h2 scripts: damage_new %s at flag %d (%.1f %.1f %.1f)", tag_get_name(found), (int)argument_short(a, 1),
-			damage.origin.x, damage.origin.y, damage.origin.z);
+		if (r3)
+		{
+			/* (round 3: a flag "inside a solid" hurt no one, nor that flag's blasts for a second after) */
+			static short shut_flags[8];
+			static long shut_times[8];
+			short flag_index = argument_short(a, 1), k;
+			long inside = NONE;
+
+			if (point_enclosed_r3(&damage.origin, &inside))
+			{
+				for (k = 0; k < 7 && shut_flags[k] && shut_flags[k] != flag_index + 1; k++)
+					;
+				shut_flags[k] = flag_index + 1;
+				shut_times[k] = game_time_get();
+				spared = TRUE;
+			}
+			else
+			{
+				for (k = 0; k < 8; k++)
+				{
+					if (shut_flags[k] == flag_index + 1 && game_time_get() - shut_times[k] >= 0 && game_time_get() - shut_times[k] <= 30)
+						spared = TRUE;
+				}
+			}
+		}
+		/* (HALO_H2_DAMAGE_NEW_LOG: each unit within the blast's reach before and after - where it stood, how far, its
+		body and shield: the P3-C3 table's) */
+		{
+			long units[16], k2, unit_count = 0;
+			real before[16][2];
+			boolean logging = HALO_ENV_ONCE("HALO_H2_DAMAGE_NEW_LOG") != NULL;
+			real reach = damage_effect_definition_get(found)->cutoff_radius;
+
+			if (logging)
+			{
+				struct object_iterator iterator;
+				struct object_datum *o;
+
+				object_iterator_new(&iterator, _object_mask_unit, 0);
+				while ((o = object_iterator_next(&iterator)) != NULL && unit_count < 16)
+				{
+					if (distance3d(&o->object.bounding_sphere_center, &damage.origin) > reach + o->object.bounding_sphere_radius + 1.0f)
+						continue;
+					units[unit_count] = iterator.index;
+					before[unit_count][0] = o->object.body_vitality, before[unit_count][1] = o->object.shield_vitality;
+					unit_count++;
+					/* (what the straight line from the blast to it meets first, before the blast: the area of effect's own test) */
+					{
+						struct collision_result line;
+						real_vector3d to;
+
+						vector_from_points3d(&damage.epicenter, &o->object.bounding_sphere_center, &to);
+						if (collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit) |
+							FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_vehicles_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit),
+							&damage.epicenter, &to, object_get_ultimate_parent(iterator.index), &line))
+							platform_log("h2 scripts: damage_new flag %d: the line to %s meets %s at %.2f", (int)argument_short(a, 1), tag_get_name(o->definition_index),
+								line.type == _collision_result_object && object_try_and_get(line.object_index) ? tag_get_name(object_get(line.object_index)->definition_index) : "the structure",
+								line.t);
+						else
+							platform_log("h2 scripts: damage_new flag %d: the line to %s is clear", (int)argument_short(a, 1), tag_get_name(o->definition_index));
+					}
+				}
+			}
+			if (!spared)
+			{
+				area_of_effect_cause_damage(&damage, NONE);
+				/* (h2-r5: every area of effect throws crates now - damage.c's
+				hook, h2_crates_area_of_effect; round 4's damage_new only
+				behind HALO_H2_CRATES_DAMAGE_NEW_ONLY=1) */
+				if (HALO_ENV_ONCE("HALO_H2_CRATES_DAMAGE_NEW_ONLY"))
+					crates_thrown_push(&damage, found);
+			}
+			for (k2 = 0; k2 < unit_count; k2++)
+			{
+				struct object_datum *o = object_try_and_get(units[k2]);
+
+				if (o)
+					platform_log("h2 scripts: damage_new flag %d (reach %.2f): %s at %.2f %.2f %.2f, %.2f from it (middle %.2f): body %.2f->%.2f shield %.2f->%.2f",
+						(int)argument_short(a, 1), reach, tag_get_name(o->definition_index), o->object.position.x, o->object.position.y,
+						o->object.position.z, distance3d(&o->object.position, &damage.origin), distance3d(&o->object.bounding_sphere_center, &damage.origin),
+						before[k2][0], o->object.body_vitality, before[k2][1], o->object.shield_vitality);
+			}
+		}
+		if (HALO_ENV_ONCE("HALO_H2_DAMAGE_NEW_LOG") || r3)
+			platform_log("h2 scripts: damage_new %s at flag %d (%.2f %.2f %.2f)%s", tag_get_name(found), (int)argument_short(a, 1),
+				damage.origin.x, damage.origin.y, damage.origin.z, spared ? ": round 3's inside-a-solid rule - no one hurt (HALO_H2_DAMAGE_NEW_R3)" : "");
 	}
+	else if (HALO_ENV_ONCE("HALO_H2_DAMAGE_NEW_LOG"))
+		platform_log("h2 scripts: damage_new: no damage effect loaded or no flag %d - nothing", a ? (int)argument_short(a, 1) : -1);
 	hs_return(thread_index, 0);
 }
 
@@ -3068,8 +3368,9 @@ H2_ALIGN static void camera_field_of_view_evaluate(short function_index, long th
 	hs_return(thread_index, 0);
 }
 
-/* cinematic_show_letterbox_immediate (boolean): the bars at once
-(halo2-decompiled unknown_29f5b0.cpp 0x2a9810) */
+/* cinematic_show_letterbox_immediate (boolean): the bars at once (its
+name's meaning beside cinematic_show_letterbox, which slides them; the
+cutscenes that call it cut straight to a barred shot) */
 H2_ALIGN static void letterbox_immediate_evaluate(short function_index, long thread_index, boolean initialize)
 {
 	long *a = arguments_get(function_index, thread_index, initialize);
@@ -4907,11 +5208,13 @@ static void players_out_of_world_update(void)
 /* (the scenario loaded: its kill triggers enabled) Halo 2's scenario kill
 triggers (its scenario's block at 0x230, each a trigger volume; the
 volume's own kill index at 0x40, which h2_level.c marks in this engine's
-volume's unused bytes 0x2C) are all enabled as a level begins (upstream
-halo2-decompiled unknown_1eb8a0.cpp 0x1ec480: its disabled bits cleared);
+volume's unused bytes 0x2C) are all enabled as a level begins;
 kill_volume_disable sets a volume's bit, kill_volume_enable clears it. A
 multiplayer level's - Lockout's pit, Zanzibar's sea, Ascension's and
-Warlock's drops - as a campaign level's */
+Warlock's drops - as a campaign level's. Observed, not derived: Lockout's
+pit kills in Halo 2's multiplayer, and nothing enables its kill volume -
+the Xbox map's scenario has no script at all, one kill trigger (birchwood-h2
+round 8: "lockout: 0 scripts", "1 kill volume enabled") */
 static struct scenario const *kill_volumes_scenario_seen;
 
 static void kill_volumes_defaults(void)
@@ -4948,11 +5251,8 @@ static void kill_volumes_forget(void)
 	kill_volumes_scenario_seen = NULL;
 }
 
-/* Halo 2's kill volumes (upstream halo2-decompiled unknown_1eb8a0.cpp
-function_1ec500, bipeds.cpp 0x118b80's biped update, unknown_118e80.cpp
-0x118b80's object update): every biped in an enabled one - a player's, a
-bot's, an AI's, riding or not - dies (Halo 2 deals it the globals' kill
-damage); every other object with physics in one - a vehicle driven off
+/* Halo 2's kill volumes: every biped in an enabled one - a player's, a
+bot's, an AI's, riding or not - dies (unit_kill); every other object with physics in one - a vehicle driven off
 Zanzibar's sea wall, a weapon dropped into Lockout's pit - is flagged
 away and gone. The machine that runs the game alone: the deaths and the
 objects' going reach a joiner as every other's */
@@ -5165,6 +5465,8 @@ void h2_scripts_update(void)
 
 	/* (the AI's orders and command scripts: h2_ai.c; its dialogue's delays, h2_dialogue.c) */
 	h2_scripts_split_mark(-1);
+	if (h2_thrown_count)
+		crates_thrown_update();
 	h2_ai_update();
 	h2_scripts_split_mark(_hs_split_h2_ai);
 	h2_dialogue_update();
@@ -5240,6 +5542,23 @@ void h2_scripts_dispose_from_old_map(void)
 	kill_volumes_forget();
 }
 
+/* (h2_sound.c's readers of the loaded scenario's nodes, before its scripts
+are made ready) whether its script node array can be read to its count: an
+array this file wrote (syntax_write), its nodes and their maximum after its
+header. Its tag data's size is not looked at: past the shipped maps' 19001
+nodes (03a's 21684, 04b's...) the loaded scenario's says the shipped size,
+while the array - written whole, the strings after it - holds them all; a
+size check left both readers with nothing on those levels (no music) */
+static boolean syntax_array_readable(struct scenario const *scenario, struct data_array const *syntax, char const *strings)
+{
+	return syntax && strings && scenario->hs_syntax_data.size >= (long)sizeof(*syntax) && syntax->size == sizeof(struct hs_syntax_node) &&
+		syntax->signature == 0x64407440UL && syntax->count >= 0 && syntax->count <= syntax->maximum_count &&
+		syntax->maximum_count <= H2_SCRIPTS_MAXIMUM_NODES &&
+		(!scenario->hs_string_constants.address || (char const *)syntax + sizeof(*syntax) +
+			(size_t)syntax->maximum_count * sizeof(struct hs_syntax_node) <= strings ||
+			(char const *)syntax > strings);
+}
+
 /* (h2_sound.c, as a Halo 2 level loads, before its scripts are made
 ready) the sounds the loaded scenario's scripts name, each once, in their
 order, as the maps name them without "sound\\" */
@@ -5264,8 +5583,7 @@ long h2_scripts_sound_names(char const **names, long maximum)
 	syntax = (struct data_array const *)scenario->hs_syntax_data.address;
 	strings = scenario->hs_string_constants.address;
 	string_bytes = scenario->hs_string_constants.size;
-	if (!syntax || !strings || scenario->hs_syntax_data.size < (long)sizeof(*syntax) || syntax->size != sizeof(struct hs_syntax_node) ||
-		scenario->hs_syntax_data.size < (long)sizeof(*syntax) + syntax->count * (long)sizeof(struct hs_syntax_node))
+	if (!syntax_array_readable(scenario, syntax, strings))
 	{
 		return 0;
 	}
@@ -5322,8 +5640,7 @@ long h2_scripts_looping_sound_names(char const **names, long maximum)
 	syntax = (struct data_array const *)scenario->hs_syntax_data.address;
 	strings = scenario->hs_string_constants.address;
 	string_bytes = scenario->hs_string_constants.size;
-	if (!syntax || !strings || scenario->hs_syntax_data.size < (long)sizeof(*syntax) || syntax->size != sizeof(struct hs_syntax_node) ||
-		scenario->hs_syntax_data.size < (long)sizeof(*syntax) + syntax->count * (long)sizeof(struct hs_syntax_node))
+	if (!syntax_array_readable(scenario, syntax, strings))
 	{
 		return 0;
 	}

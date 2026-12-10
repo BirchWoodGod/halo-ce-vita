@@ -14,10 +14,9 @@ TAG_GROUPS.C
 void *ce_tags_pointer(unsigned long address, long size);
 boolean cache_file_tags_are_ce(void);
 boolean tag_index_is_group(long tag_index, long group_tag);
-/* (whether the map being loaded, or loaded, is a Custom Edition map:
-cache_files.c) */
-extern boolean cache_file_is_ce;
 #endif
+/* (whether the map being loaded, or loaded, is Halo PC's) */
+#include "map_kind.h"
 /* port: (cache_files.c) */
 long tag_index_holding_address(void const *address, unsigned long *offset);
 unsigned long tag_get_group_tag(long tag_index);
@@ -139,7 +138,7 @@ void* tag_data_get_pointer(
 #ifdef HALO_CUSTOM_EDITION
 	/* port: (a Custom Edition map's, only in its tag cache: ce_map_checks.c;
 	the other maps' as below, without the call) */
-	if (cache_file_is_ce)
+	if (map_kind_is(MAP_KIND_HALO_PC))
 		return ce_tags_pointer((unsigned long)data->address + offset, size);
 #endif
 #ifdef HALO_ADDRESS_TRANSLATED
@@ -160,7 +159,7 @@ void *tag_block_get_element_with_size(
 #ifdef HALO_CUSTOM_EDITION
 	/* port: a Custom Edition map's blocks keep the definitions' addresses in
 	Halo PC's executable, not this one's (cache_files.c) */
-	if (!cache_file_is_ce)
+	if (!map_kind_is(MAP_KIND_HALO_PC))
 #endif
 	match_assert("c:\\halo\\SOURCE\\tag_files\\tag_groups.c", 3086, !block->definition || block->definition->element_size==element_size);
 #endif
@@ -207,7 +206,7 @@ void *tag_block_get_element_with_size(
 #ifdef HALO_CUSTOM_EDITION
 	/* port: (a Custom Edition map's, only in its tag cache: ce_map_checks.c;
 	the other maps' as below, without the call) */
-	if (cache_file_is_ce)
+	if (map_kind_is(MAP_KIND_HALO_PC))
 		return ce_tags_pointer((unsigned long)block->address + index * element_size, element_size);
 #endif
 #ifdef HALO_ADDRESS_TRANSLATED

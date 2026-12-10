@@ -1,10 +1,24 @@
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked EPR-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  EPR-1 the appearance's checks: every colour one of the 18, the model -1..3
+        let by (a list of 2), the foreground of 64 and background of 32 in
+        range, no unknown flag. Observe: what MCC's profile editor offers
+        (its lists' lengths) - the checks only refuse what it cannot make.
+  EPR-2 a new profile's appearance and a bot's ranges (16 colours, 64
+        foregrounds, 32 backgrounds). Observe: a fresh profile's choices in
+        MCC (or on the Xbox).
+  EPR-3 the Appearance list's rows and the flags: bit 0 the foreground's "a"
+        layer off (X on Choose Emblem), bits 1 and 2 the flips, 3 "show in
+        campaign". Observe: MCC's Appearance and Choose Emblem screens. */
+
 /*
 H2_EMBLEM_PROTOCOL.C
 
-See h2_emblem_protocol.h. From the Halo 2 decompilation (halo2-decomp,
-GPL-3.0-or-later): function_153750 (src/unknown_153750.cpp), the appearance's
-checks, and player_profile_initialize's and player_profile_make's values
-(src/player_profile_storage.cpp).
+See h2_emblem_protocol.h. The appearance's checks (EPR-1) and a new
+profile's values (EPR-2), TO RE-DERIVE.
 */
 
 #include "h2_emblem_protocol.h"

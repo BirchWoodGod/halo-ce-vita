@@ -1,3 +1,23 @@
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked LVL-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  LVL-1 the vehicles' flashlights input: a second's fade to a flag that is
+        false from every level's start and that game_can_use_flashlights
+        sets. Observe: the tag test's console already shows the Warthog's
+        lamps follow it; MCC's Outskirts in its dark areas, and a level that
+        never calls it (MCC's Zanzibar Warthog has no pool of light ahead,
+        owner2/20261023065129).
+  LVL-2 a netgame placement's spawn time: its own, else its collection's,
+        else 0 (the default, 30 s). Observe: weapon and vehicle respawns
+        timed in MCC customs (RUL-6).
+  LVL-3 an editor placement of a biped, vehicle, weapon, equipment, garbage,
+        crate or creature stays at a BSP switch ("any BSP"); a structure
+        placement, or another type, lives in its origin BSP alone. Observe:
+        which placed objects stay, go and come back over a mission's BSP
+        switches in MCC (08b's walkways over the boss room, 03b, 05a). */
+
 /*
 H2_LEVEL.C
 
@@ -26,7 +46,8 @@ against the owner's 01a_tutorial.map; the cache itself: h2_cache.c):
   own), 0x1F lightmap coordinates (two signed 16-bit fractions);
 - a collision BSP (0x40 bytes: eight blocks): 3D nodes of 8 bytes (a plane,
   then the back and front children as 24-bit indices, a leaf's with the top
-  bit, 0xFFFFFF none - halo2-decomp src/collision.c h2_collision_leaf),
+  bit, 0xFFFFFF none - read off the maps' own BSPs: every child resolves to
+  a node or a leaf, and every level played collides),
   planes, leaves of 4 bytes, 2D references and nodes, surfaces of 8 bytes,
   edges of 12, vertices of 16: this engine's, with 16-bit indices whose top
   bit is the flag this engine keeps in its 32-bit indices' top bit;
@@ -34,10 +55,10 @@ against the owner's 01a_tutorial.map; the cache itself: h2_cache.c):
   each, BGRA), its bitmap (0x18), each cluster's page and palette (0x28,
   4 bytes each) and each instance's (0x48); a page is P8, swizzled as the
   Xbox swizzles.
-A lightmap texel's colour is its palette's entry, its channels in 0..1:
-halo2-decomp src/bitmap.c h2_bitmap_lightmap_rgb (the retail XBE's scale
-there is 1/255); the scale the environment shaders give it on top is the
-lightmap scale below (HALO_H2_LIGHTMAP_SCALE, 4: lightmaps_begin).
+A lightmap texel's colour is its palette's entry, its 8-bit channels over
+255 (0..1); the scale the environment shaders give it on top is the
+lightmap scale below (HALO_H2_LIGHTMAP_SCALE, 4: lightmaps_begin), chosen
+against the owner's MCC frames.
 */
 
 /* ---------- headers */
@@ -305,6 +326,10 @@ struct shader
 	boolean glow_by_object;     /* (soso) its glow the object's change colour A (an explosive's: whiter as it is hurt) */
 	boolean glow_added;         /* (senv) its glow map an illum_templates entry's, neither pure nor three channels: Halo 2 adds it, unlit (h2_materials.h _h2_material_glow_added_bit) */
 	float cube_tint[2][3], illum_color[3];
+	/* (soso, h2/xemu r1) its glow map's own hue, which the multipurpose
+	map's glow (its luminance alone) loses: its texels' colour over their
+	luminance, the glow's colour times it (glow_hue_read); 0 0 0 unread */
+	float glow_hue[3];
 	/* (senv, its environment map) Halo 2's own tints and brightnesses apart -
 	[0] glancing, [1] facing: rgb, brightness - this engine's reflection pass
 	draws them as Halo 2's (rasterizer_xbox_environment.c) */
@@ -513,8 +538,9 @@ struct bitmap
 /* a Halo 2 decal tag made this engine's (decals_gather): Halo 2's decal
 (0xAC bytes: flags 0, type 2, layer 4, next decal in chain 8, radius
 bounds 0x10, colour bounds 0x1C and 0x28, lifetime 0x34, decay time 0x3C,
-bitmap 0x88 - the layout halo2-decomp unknown_17d9a0.cpp and
-unknown_180d80.cpp read) and its bitmap */
+bitmap 0x88 - read off the owner's decal tags: 03a's bullet holes and blood
+splats, a 'deca' reference at 8, radii 0.03..0.20 at 0x10, lifetimes 180 at
+0x34, a 'bitm' reference at 0x88) and its bitmap */
 struct decal_made
 {
 	long h2_tag;
@@ -951,6 +977,9 @@ a maker that makes more than one may leave out what that one does not need */
 	long definition_count;
 	unsigned long definitions;
 	short *definition_scenery;
+	/* (h2-r4) a definition placed both upside down and not: the scenery made
+	for its placements turned otherwise than its first (NONE: none) */
+	short *definition_scenery_flip;
 	short scenery_count;
 
 	unsigned long bump_bytes;   /* (the bump maps made: their P8 bytes, against HALO_H2_BUMP_BUDGET) */
@@ -1042,6 +1071,7 @@ struct bsp_made
 	long definition_count;
 	unsigned long definitions;
 	short *definition_scenery;
+	short *definition_scenery_flip;
 	short water_cluster;
 };
 
@@ -1050,7 +1080,7 @@ struct bsp_made
 	X(sbsp) X(lightmap) X(lightmap_group) X(palette_count) X(palettes) X(pages) X(page_count) \
 	X(material_count) X(material_shader) X(materials) X(ce_material_count) X(ce_material_capacity) \
 	X(placed) X(placed_count) X(placed_capacity) X(cluster_count) X(leaf_cluster) X(leaf_count) \
-	X(instance_count) X(instances) X(definition_count) X(definitions) X(definition_scenery) X(water_cluster)
+	X(instance_count) X(instances) X(definition_count) X(definitions) X(definition_scenery) X(definition_scenery_flip) X(water_cluster)
 
 /* the build's structure BSP state put away in b, the build's fields left empty */
 static void bsp_state_put(struct build *build, struct bsp_made *b)
@@ -1982,7 +2012,7 @@ H2_ALIGN static boolean section_read_made(struct build *build, unsigned long geo
 		else if (type == 0 && primary == 0x38)
 			descriptors = raw + data + roffset, descriptors_size = rsize;
 		/* (the node map: a byte a section node, the model's node) */
-		else if (type == 0 && primary == 0x68)
+		else if (type == 0 && primary == h2_map_source_layout(cache)->section_node_map)
 			node_map = raw + data + roffset, node_map_size = rsize;
 		else if (type == 2 && element >= 0 && element < 8)
 			buffers[element] = raw + data + roffset, buffer_sizes[element] = rsize;
@@ -2793,11 +2823,33 @@ H2_ALIGN static boolean bitmap_describe(struct build *build, long tag, struct bi
 	{
 		b->type = 2;
 	}
+	/* (the Xbox's cube maps, DXT1/3/5 or 32-bit: their pixels already in
+	this engine's layout - each face's levels together, faces 128 bytes
+	aligned, the 32-bit ones swizzled -, read as they are: every Xbox cube
+	map's size is six of its face's levels rounded up to 128 bytes (Zanzibar
+	and shared.map: reflection_maps\*, 64 a side DXT1, 16896 bytes; the
+	32-bit vector_normalization, 131328). They were left out: no
+	environment map on the Xbox - weapons, vehicles, armour, glass and the
+	levels' shiny surfaces without their reflection, the SMG's bare metal
+	black where MCC's shows the gunmetal cube. HALO_H2_XBOX_NO_CUBES=1: as
+	before) */
+	else if (read16(image + 0xA) == 2 && !h2_map_source_has(build->cache, _h2_map_feature_textures_dat) &&
+		(b->format == 14 || b->format == 15 || b->format == 16 || b->format == 10 || b->format == 11) &&
+		b->size && b->reference != 0xFFFFFFFFUL && b->size <= 16 * 1024 * 1024 && b->width && b->width == b->height &&
+		!getenv("HALO_H2_XBOX_NO_CUBES"))
+	{
+		b->type = 2;
+	}
 	else if (read16(image + 0xA) != 0 || !b->size || b->reference == 0xFFFFFFFFUL || b->size > 16 * 1024 * 1024 ||
 		b->width == 0 || b->height == 0 || b->width > 4096 || b->height > 4096 ||
 		!(b->format == 14 || b->format == 15 || b->format == 16 || b->format == 0 || b->format == 1 || b->format == 22 ||
 			b->format == 2 || b->format == 3 || b->format == 6 || b->format == 8 || b->format == 9 ||
-			b->format == 10 || b->format == 11))
+			b->format == 10 || b->format == 11 ||
+			/* (the Xbox's P8 bump maps, asked for as an object's bump map:
+			bump_bitmap_make - this engine's own P8 bump format, each index
+			turned into its own palette's nearest: bitmap_pixels_made) */
+			(b->format == 17 && build->bump_placeholder_models && !h2_map_source_has(build->cache, _h2_map_feature_textures_dat) &&
+				!getenv("HALO_H2_NO_XBOX_BUMP"))))
 	{
 		return FALSE;
 	}
@@ -3577,15 +3629,79 @@ H2_ALIGN static unsigned char *image_pixels_top(struct build *build, long tag, u
 	}
 }
 
+/* (cutout_alpha, image_alpha) an Xbox map's image as linear B G R A
+texels (h2_map_source_bitmap_bgra: its 32-bit texels unswizzled, its P8
+bump maps' indices their palette's entries - the cut-out index 255 alpha
+0 -, DXT decoded), NULL for another source or format. The Xbox's alpha
+tested shaders keep their cut-out in their P8 bump map (Lockout's grates,
+Zanzibar's leaves and fronds): read raw, a P8 map has no alpha and a
+32-bit one's texels are swizzled */
+H2_ALIGN static unsigned char *xbox_image_bgra_formats(struct build *build, long tag, unsigned short *w, unsigned short *h,
+	unsigned short *format, boolean compressed)
+{
+	struct h2_cache_tag t;
+	struct h2_map_bitmap_image source;
+	long count;
+	unsigned long images;
+	unsigned char *bgra;
+
+	if (tag == NONE || h2_map_source_kind(build->cache) != _h2_map_source_xbox || getenv("HALO_H2_XBOX_CUTOUTS_OLD") ||
+		!h2_cache_tag_get(build->cache, tag, &t) ||
+		!h2_cache_block(build->cache, t.address + 0x44, IMAGE_SIZE(build), &count, &images) || count < 1 ||
+		!h2_map_source_bitmap_image(build->cache, t.address, image_of(build, count), &source) || source.type != 0 ||
+		!(source.format == 11 || source.format == 17 || source.format == 8 || source.format == 9 || source.format == 0 ||
+			source.format == 3 ||
+			(compressed && (source.format == 10 || source.format == 14 || source.format == 15 || source.format == 16))) ||
+		(bgra = h2_map_source_bitmap_bgra(build->cache, &source)) == NULL)
+	{
+		return NULL;
+	}
+	*w = source.width;
+	*h = source.height;
+	*format = source.format;
+	return bgra;
+}
+
+H2_ALIGN static unsigned char *xbox_image_bgra(struct build *build, long tag, unsigned short *w, unsigned short *h,
+	unsigned short *format)
+{
+	return xbox_image_bgra_formats(build, tag, w, h, format, FALSE);
+}
+
+/* (render round 2) the same with the Xbox's DXT maps decoded too (DXT1,
+3, 5), for the readers that want an image's colours whole - a glass's
+alpha blend map tinted (Midship's midship_glass), the sea's sky dome
+(Zanzibar's) -, not the cut-out and alpha readers above, which keep the
+uncompressed ones (with DXT3/5 there every alpha-blended sky layer read
+alpha 0 and drew black, render round 1).
+HALO_H2_XBOX_DXT_OLD=1: uncompressed alone, as before */
+H2_ALIGN static unsigned char *xbox_image_bgra_any(struct build *build, long tag, unsigned short *w, unsigned short *h,
+	unsigned short *format)
+{
+	return xbox_image_bgra_formats(build, tag, w, h, format, !getenv("HALO_H2_XBOX_DXT_OLD"));
+}
+
 /* (cutout_alpha) a Halo 2 map's alpha, each texel 0..255 at its own
 size (A8R8G8B8, DXT3, DXT5: the top level), NULL if none */
 H2_ALIGN static unsigned char *image_alpha(struct build *build, long tag, unsigned short *w, unsigned short *h)
 {
 	unsigned short format;
 	unsigned long size, bw, bh, x, y;
-	unsigned char *pixels = image_pixels(build, tag, w, h, &format, &size), *alpha;
+	unsigned char *pixels, *alpha;
 	int i;
 
+	/* (an Xbox map's: decoded whole, its alpha) */
+	if ((pixels = xbox_image_bgra(build, tag, w, h, &format)) != NULL)
+	{
+		if ((alpha = malloc((unsigned long)*w * *h)) != NULL)
+		{
+			for (x = 0; x < (unsigned long)*w * *h; x++)
+				alpha[x] = pixels[4 * x + 3];
+		}
+		free(pixels);
+		return alpha;
+	}
+	pixels = image_pixels(build, tag, w, h, &format, &size);
 	if (!pixels)
 		return NULL;
 	bw = (*w + 3) / 4;
@@ -3683,9 +3799,17 @@ H2_ALIGN static unsigned char *cutout_alpha_kept(struct build *build, long bump_
 {
 	unsigned short bw = 0, bh = 0, format = 0, aw = 0, ah = 0;
 	unsigned long size = 0, x, y, opaque = 0;
-	unsigned char *bump = bump_tag != NONE ? image_pixels(build, bump_tag, &bw, &bh, &format, &size) : NULL;
+	unsigned char *bump = bump_tag != NONE ? xbox_image_bgra(build, bump_tag, &bw, &bh, &format) : NULL;
 	unsigned char *test_alpha = NULL, *out = NULL;
 
+	/* (an Xbox bump map: its texels decoded, B G R A as a 32-bit one's) */
+	if (bump)
+	{
+		format = 11;
+		size = (unsigned long)bw * bh * 4;
+	}
+	else if (bump_tag != NONE)
+		bump = image_pixels(build, bump_tag, &bw, &bh, &format, &size);
 	if (bump && (format != 11 || size < (unsigned long)bw * bh * 4))
 	{
 		free(bump);
@@ -4065,7 +4189,12 @@ H2_ALIGN static long sky_dome_bitmap_tag(struct build *build)
 			{
 				continue;
 			}
-			if ((read16(image + 0xC) == 10 || read16(image + 0xC) == 11) &&
+			/* (render round 2: the Xbox's DXT ones too - Zanzibar's dome is
+			DXT, its sea reflected a fixed pale blue - decoded by
+			xbox_image_bgra_any at water_maps) */
+			if ((read16(image + 0xC) == 10 || read16(image + 0xC) == 11 ||
+				((read16(image + 0xC) == 14 || read16(image + 0xC) == 15 || read16(image + 0xC) == 16) &&
+					h2_map_source_kind(cache) == _h2_map_source_xbox && !getenv("HALO_H2_XBOX_DXT_OLD"))) &&
 				(unsigned long)read16(image + 4) * (unsigned long)read16(image + 6) > best_area)
 			{
 				best_area = (unsigned long)read16(image + 4) * (unsigned long)read16(image + 6);
@@ -5191,6 +5320,9 @@ H2_ALIGN static void water_maps(struct build *build, unsigned long shader_addres
 		unsigned short w = 0, h = 0, format = 0;
 		unsigned long size = 0;
 		unsigned char *dome = NULL;
+		boolean dome_decoded = FALSE;
+		int sea_dome_haze = getenv("HALO_H2_SEA_DOME_HAZE") ? atoi(getenv("HALO_H2_SEA_DOME_HAZE")) : 1;
+		int sea_dome_reflection = getenv("HALO_H2_SEA_DOME_REFLECTION") ? atoi(getenv("HALO_H2_SEA_DOME_REFLECTION")) : 0;
 		unsigned char *reflection_map = NULL;
 		unsigned short rw = 0, rh = 0;
 		/* (Halo 2's water_static/ocean_static pass (its combiner program and
@@ -5286,7 +5418,21 @@ H2_ALIGN static void water_maps(struct build *build, unsigned long shader_addres
 				reflection_map = NULL;
 			}
 		}
-		dome = image_pixels_top(build, sky_dome_bitmap_tag(build), &w, &h, &format, &size);
+		{
+			long dome_tag = sky_dome_bitmap_tag(build);
+
+			/* (an Xbox map's dome decoded whole, linear B G R A - its DXT
+			ones too) */
+			dome = xbox_image_bgra_any(build, dome_tag, &w, &h, &format);
+			dome_decoded = dome != NULL;
+			if (dome)
+			{
+				format = 11;
+				size = (unsigned long)w * h * 4;
+			}
+			else
+				dome = image_pixels_top(build, dome_tag, &w, &h, &format, &size);
+		}
 		unsigned char *faces = malloc(6UL * FACE * FACE * 4), *linear = malloc((unsigned long)FACE * FACE * 4);
 		int face;
 
@@ -5299,8 +5445,15 @@ H2_ALIGN static void water_maps(struct build *build, unsigned long shader_addres
 			dome = NULL;
 		}
 		/* (the horizon's haze: the dome's hazy rim, past its cloud band, its
-		colour the average about it - the generated sky's fog) */
-		if (dome && !getenv("HALO_H2_NO_HAZE"))
+		colour the average about it - the generated sky's fog. Render round
+		3 (Fable R2-C8): a dome only round 2's decoding read (DXT, the
+		Xbox's Zanzibar) gives its haze, not its reflection - reflected, the
+		sea at zanzibar-s2 went beige (140,137,126) where the Xbox's is blue
+		(71,95,108); not reflected (round 1's) it is blue again (128,142,158),
+		still too bright (open). The haze changes nothing there.
+		HALO_H2_SEA_DOME_REFLECTION=1 round 2's reflection,
+		HALO_H2_SEA_DOME_HAZE=0 no haze from it) */
+		if (dome && !getenv("HALO_H2_NO_HAZE") && !(dome_decoded && sea_dome_haze == 0))
 		{
 			double sum[3] = { 0.0, 0.0, 0.0 };
 			long samples = 0, a2;
@@ -5332,6 +5485,11 @@ H2_ALIGN static void water_maps(struct build *build, unsigned long shader_addres
 					fprintf(stderr, "h2 level: haze colour %.3f %.3f %.3f (the sky dome's rim)\n", build->haze_color[0],
 						build->haze_color[1], build->haze_color[2]);
 			}
+		}
+		if (dome && dome_decoded && sea_dome_reflection == 0)
+		{
+			free(dome);
+			dome = NULL;
 		}
 		for (face = 0; faces && linear && face < 6; face++)
 		{
@@ -5713,6 +5871,60 @@ H2_ALIGN static void water_maps(struct build *build, unsigned long shader_addres
 /* a model shader's multipurpose map made from a glow map (its brightness
 in green: this engine's model shaders' self-illumination mask), 32-bit,
 swizzled; NONE if not */
+/* (h2/xemu r1) a glow map's hue for the model shader's glow, which draws
+its multipurpose map's green - the map's luminance (multipurpose_from_glow)
+- times the glow colour: the texels' colour over their luminance, each
+weighted by its luminance (the glowing ones), so the glow's colour times it
+gives the map's own colours back for a map of one hue. 01a's calibration
+ring: ss_look_device_illum is red lamps, its self_illum_color 292929 grey -
+the Xbox's lamps dark red, this engine's (luminance x grey) near black.
+Decoded here whether or not the multipurpose map is (a described one is
+made at load), at most 512 a side; a grey map's hue is one, and none past
+the limit (left 0: unread, white). Scaled so its largest channel is at most
+8 (a pure blue's luminance is 0.11 of it). HALO_H2_GLOW_HUE_OLD=1: none */
+H2_ALIGN static void glow_hue_read(struct build *build, long tag, float hue[3])
+{
+	unsigned short w = 0, h = 0;
+	unsigned char *argb;
+	double sum[3] = { 0.0, 0.0, 0.0 }, luminance = 0.0;
+	unsigned long n, count;
+	int c;
+
+	hue[0] = hue[1] = hue[2] = 0.0f;
+	if (tag == NONE || getenv("HALO_H2_GLOW_HUE_OLD") || !(argb = image_decoded_limit(build, tag, &w, &h, 512)))
+		return;
+	count = (unsigned long)w * h;
+	for (n = 0; n < count; n++)
+	{
+		unsigned char const *q = argb + 4 * n;
+		/* (as multipurpose_from_glow weighs them: B G R) */
+		double l = (q[0] * 29 + q[1] * 150 + q[2] * 77) / 256.0;
+
+		luminance += l * l;
+		sum[0] += l * q[2];
+		sum[1] += l * q[1];
+		sum[2] += l * q[0];
+	}
+	free(argb);
+	if (luminance <= 0.0)
+		return;
+	{
+		float largest = 0.0f;
+
+		for (c = 0; c < 3; c++)
+		{
+			hue[c] = (float)(sum[c] / luminance);
+			if (hue[c] > largest)
+				largest = hue[c];
+		}
+		if (largest > 8.0f)
+			for (c = 0; c < 3; c++)
+				hue[c] *= 8.0f / largest;
+	}
+	if (getenv("HALO_H2_DEBUG"))
+		fprintf(stderr, "h2 level: glow hue of %s: %.2f %.2f %.2f\n", h2_cache_tag_name(build->cache, tag), hue[0], hue[1], hue[2]);
+}
+
 H2_ALIGN static long multipurpose_from_glow(struct build *build, long tag)
 {
 	unsigned short w = 0, h = 0, side_w, side_h;
@@ -5979,7 +6191,8 @@ H2_ALIGN static long bump_bitmap_make(struct build *build, long tag)
 	if (tag == NONE || getenv("HALO_H2_NO_BUMP") || getenv("HALO_H2_MATERIALS_OLD") || !h2_cache_tag_get(build->cache, tag, &t) ||
 		!h2_cache_block(build->cache, t.address + 0x44, IMAGE_SIZE(build), &image_count, &images) || image_count < 1 ||
 		(image = h2_cache_at(build->cache, images, IMAGE_SIZE(build))) == NULL || read16(image + 0xA) != 0 ||
-		(unsigned short)read16(image + 0xC) != 11)
+		((unsigned short)read16(image + 0xC) != 11 && !((unsigned short)read16(image + 0xC) == 17 && build->bump_placeholder_models &&
+			!h2_map_source_has(build->cache, _h2_map_feature_textures_dat) && !getenv("HALO_H2_NO_XBOX_BUMP"))))
 	{
 		return NONE;
 	}
@@ -6026,8 +6239,11 @@ H2_ALIGN static long bump_bitmap_make(struct build *build, long tag)
 		build->bump_placeholders[build->bump_placeholder_count++] = made;
 		return made;
 	}
-	if ((d = bitmap_for(build, tag)) == NONE || build->bitmaps[d].format != 11 || build->bitmaps[d].type != 0)
+	if ((d = bitmap_for(build, tag)) == NONE || (build->bitmaps[d].format != 11 && build->bitmaps[d].format != 17) ||
+		build->bitmaps[d].type != 0)
+	{
 		return NONE;
+	}
 	bytes = (unsigned long)build->bitmaps[d].width * build->bitmaps[d].height * 4 / 3;
 	if (build->bitmaps[d].usage != 5)
 	{
@@ -6135,7 +6351,15 @@ H2_ALIGN static void shader_bumps_make(struct build *build)
 		}
 		if (!s->material.known || !s->in_bsp || s->group != 'senv')
 			continue;
-		if ((d = shader_bump_make(build, s)) == NONE)
+		/* (the Xbox's bump maps are P8 (format 17), as its objects' are: the
+		structure's taken as the objects' are (bump_bitmap_make), not left
+		without one - Lockout's rocks and Zanzibar's ground were flat. The
+		Vita's tier as before; HALO_H2_XBOX_BSP_BUMP_OLD=1: none) */
+		build->bump_placeholder_models = h2_map_source_kind(build->cache) == _h2_map_source_xbox &&
+			h2_caps_tier() != _h2_caps_tier_vita && !getenv("HALO_H2_XBOX_BSP_BUMP_OLD");
+		d = shader_bump_make(build, s);
+		build->bump_placeholder_models = FALSE;
+		if (d == NONE)
 		{
 			/* (a Halo 2 shader without a bump map of its own - tex_env,
 			or its template's default_vector: Halo 2's flat normal) */
@@ -6947,23 +7171,29 @@ H2_ALIGN static signed char illum_template_colour(long entry)
 /* a bitmap's copy times a colour (R G B), 32-bit, made once a bitmap and
 colour: an overlay's tint (decal_letters_red/_blue over decal_letters);
 NONE if it cannot be */
-H2_ALIGN static long tinted_bitmap_made(struct build *build, long tag, unsigned long colour, boolean grey_by_alpha);
+H2_ALIGN static long tinted_bitmap_made(struct build *build, long tag, unsigned long colour, boolean grey_by_alpha, boolean compressed);
 
 H2_ALIGN static long tinted_bitmap(struct build *build, long tag, unsigned long colour)
 {
-	return tinted_bitmap_made(build, tag, colour, FALSE);
+	return tinted_bitmap_made(build, tag, colour, FALSE, FALSE);
 }
 
 /* (grey_by_alpha: Halo 2's decal_simple_double_multiply - the tinted map
 where its alpha is, mid grey (a double multiply's nothing) where not,
 opaque) */
-H2_ALIGN static long tinted_bitmap_made(struct build *build, long tag, unsigned long colour, boolean grey_by_alpha)
+H2_ALIGN static long tinted_bitmap_made(struct build *build, long tag, unsigned long colour, boolean grey_by_alpha, boolean compressed)
 {
 	unsigned short w = 0, h = 0;
 	unsigned char *rgba = image_decoded_alpha(build, tag, &w, &h), *out;
 	unsigned long k, n;
 	char path[256];
 	long i;
+	unsigned short xbox_format;
+
+	/* (render round 1: an Xbox map's own decode where the decoder has none -
+	Midship's glass map) */
+	if (!rgba)
+		rgba = compressed ? xbox_image_bgra_any(build, tag, &w, &h, &xbox_format) : xbox_image_bgra(build, tag, &w, &h, &xbox_format);
 
 	snprintf(path, sizeof(path), "h2\\bitmaps\\%s %06lx%s", tag_short_name(h2_cache_tag_name(build->cache, tag)), colour,
 		grey_by_alpha ? " decal" : "");
@@ -7267,9 +7497,8 @@ H2_ALIGN static short vehicle_input_fade_source(struct build *build, char const 
 
 /* whether a function of Halo 2's vehicles is scaled by flashlights_allowed:
 the Warthog's headlights, the Scorpion's headlight, the Ghost's and Wraith's
-antigrav light and boost light. That input (unknown_0bb760.cpp, 0x130006bb) is
-unknown_0bffa0.cpp's function_c18e0, a second's fade to g_5107e8's flag, false
-from every level's start. The script function game_can_use_flashlights sets it
+antigrav light and boost light. That input is (LVL-1) a second's fade to a
+flag, false from every level's start. The script function game_can_use_flashlights sets it
 (the tag test's console: its Warthog's lamps come on and go off with it), and
 only some campaign levels call it, Outskirts' for its dark areas. So on a level
 none of whose scripts calls it those parts are not made
@@ -8501,7 +8730,49 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 				platform_log("h2 level: glass %s: reflection %.2f %.2f %.2f to %.2f %.2f %.2f, cube %ld, alpha blend map %ld",
 					h2_cache_tag_name(build->cache, tag), s->shell_colors[0][0], s->shell_colors[0][1], s->shell_colors[0][2],
 					s->shell_colors[1][0], s->shell_colors[1][1], s->shell_colors[1][2], s->cube_bitmap, s->bitmap);
+			/* (render round 1: its alpha blend map in Halo 2's alpha blend
+			colour - the pass's second pixel constant: black for Midship's
+			windows, which darken the space behind them on the Xbox (xemu);
+			this engine's glass draws the map as it is - the white-violet
+			cloud over Midship's windows, +1.5 stops) */
+			if (s->glass_pass && s->bitmap != NONE && !getenv("HALO_H2_GLASS_BLEND_OLD") &&
+				(s->glass_alpha_blend[0] < 0.999f || s->glass_alpha_blend[1] < 0.999f || s->glass_alpha_blend[2] < 0.999f))
+			{
+				unsigned long colour = (unsigned long)(s->glass_alpha_blend[0] * 255.0f + 0.5f) << 16 |
+					(unsigned long)(s->glass_alpha_blend[1] * 255.0f + 0.5f) << 8 | (unsigned long)(s->glass_alpha_blend[2] * 255.0f + 0.5f);
+				long tinted = build->bitmaps[s->bitmap].h2_tag != NONE ?
+					tinted_bitmap_made(build, build->bitmaps[s->bitmap].h2_tag, colour, FALSE, TRUE) : NONE;
+
+				if (tinted != NONE)
+					s->bitmap = tinted;
+				if (getenv("HALO_H2_DEBUG"))
+					platform_log("h2 level: glass %s: its alpha blend map in %06lx (%s)", h2_cache_tag_name(build->cache, tag), colour,
+						tinted != NONE ? "made" : "not made");
+			}
 			goto transparent_done;
+		}
+
+		/* (render round 1: a one_alpha_env with no cube of its own and its
+		alpha blend opacity 0 - the third pixel constant's alpha - adds the
+		default cube's nothing and blends nothing: Midship's invisible_box,
+		scenarios\objects\special\invisible. Drawn as its white map it was
+		a white wall over Midship's middle, +1.5 stops. Not drawn;
+		HALO_H2_INVISIBLE_OLD=1 as before) */
+		if (strstr(template_name, "\\transparent\\one_alpha_env") && !strstr(template_name, "one_alpha_env_") &&
+			!getenv("HALO_H2_INVISIBLE_OLD") && !glass_cube_own(build, t.address))
+		{
+			long definition_count, constant_count;
+			unsigned long definitions, constants;
+
+			if (h2_cache_block(build->cache, t.address + 0x20, 0x7C, &definition_count, &definitions) && definition_count > 0 &&
+				h2_cache_block(build->cache, definitions + 0xC, 4, &constant_count, &constants) && constant_count > 2 &&
+				(h2_cache_read32(build->cache, constants + 8) >> 24) == 0)
+			{
+				if (getenv("HALO_H2_DEBUG"))
+					platform_log("h2 level: %s: one_alpha_env, no cube, opacity 0: not drawn", h2_cache_tag_name(build->cache, tag));
+				s->bitmap = NONE;
+				goto transparent_done;
+			}
 		}
 
 		/* (a three-channel hologram - 01b's tactical display, the bridge's
@@ -9104,6 +9375,19 @@ plasma_done:;
 		else if (foam && s->bitmap != NONE && build->bitmaps[s->bitmap].format == 16)
 			build->bitmaps[s->bitmap].alpha_scale = getenv("HALO_H2_FOAM_ALPHA") ? (float)atof(getenv("HALO_H2_FOAM_ALPHA")) : 1.0f;
 	transparent_done:
+		/* (a test: HALO_H2_HIDE_SHADERS="part,part": the transparent shaders
+		whose names hold one not drawn - finding a surface) */
+		if (getenv("HALO_H2_HIDE_SHADERS"))
+		{
+			char parts[256], *part, *rest = NULL;
+
+			snprintf(parts, sizeof(parts), "%s", getenv("HALO_H2_HIDE_SHADERS"));
+			for (part = strtok_r(parts, ",", &rest); part; part = strtok_r(NULL, ",", &rest))
+			{
+				if (*part && strstr(h2_cache_tag_name(build->cache, tag), part))
+					s->bitmap = NONE, s->plasma_pass = FALSE;
+			}
+		}
 		/* (a vehicle's lit parts and glows, by the function its parameters read) */
 		s->fade_source = shader_vehicle_fade_source(build, &t, tag);
 		if (shader_vehicle_flashlight_scaled(build, &t, tag))
@@ -9270,7 +9554,10 @@ plasma_done:;
 								s->illum_color[c] = illum_templates[illum_entry].three ? 1.0f : ((colour >> (16 - 8 * c)) & 255) / 255.0f;
 							h2_material_glow_colour(h2_cache_tag_name(build->cache, tag), s->illum_color);
 							if (!illum_templates[illum_entry].three)
+							{
 								s->multipurpose_bitmap = multipurpose_from_glow(build, b);
+								glow_hue_read(build, b, s->glow_hue);
+							}
 							/* (a glow alone: nothing lit under it) */
 							/* (a glow alone: its base is its glow map, which the
 							runtime properties name - kept, an object's model
@@ -9328,6 +9615,7 @@ plasma_done:;
 						only one end of - h2_materials.c's table) */
 						h2_material_glow_colour(h2_cache_tag_name(build->cache, tag), s->illum_color);
 						s->multipurpose_bitmap = multipurpose_from_glow(build, b);
+						glow_hue_read(build, b, s->glow_hue);
 						/* (plasma_one_channel_self_illumination: the raw map for the
 						renderer's pass, the fusion coils' channel colours whole -
 						h2_materials_render.c) */
@@ -9572,7 +9860,7 @@ plasma_done:;
 		if (h2_cache_block(build->cache, t.address + 0x20, 0x7C, &definition_count, &definitions) && definition_count > 0 &&
 			h2_cache_block(build->cache, definitions + 0xC, 4, &constant_count, &constants) && constant_count > 0)
 			colour = h2_cache_read32(build->cache, constants) & 0xFFFFFFUL;
-		made = tinted_bitmap_made(build, diffuse, colour, TRUE);
+		made = tinted_bitmap_made(build, diffuse, colour, TRUE, FALSE);
 		if (made != NONE)
 		{
 			memset(&s->material, 0, sizeof(s->material));
@@ -12570,8 +12858,8 @@ H2_ALIGN static void collision_translate(struct region *r, unsigned long field, 
 /* the yaw, pitch and roll a scenario object's placement holds for forward,
 left and up: the inverse of the matrix this engine's
 vectors3d_from_euler_angles3d builds (matrix4x3_rotation_from_angles), the
-same as Halo 2's (0x141ce0, halo2-decomp src/unknown_141590.cpp; its
-vectors' row order forward, left, up). There forward's z is not the sine of
+one that puts the instances where the structure draws them (its vectors'
+row order forward, left, up). There forward's z is not the sine of
 pitch but up's -x is: reading forward as (cos yaw cos pitch, sin yaw cos
 pitch, sin pitch) turned every instance both yawed and tilted to another
 place than the structure drew it (Gemini's and Sweeper's by up to 250 world
@@ -13966,6 +14254,14 @@ H2_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 		sea showed as the haze's flat grey) */
 		if (i == build->water_cluster && !getenv("HALO_H2_WATER_BY_PORTALS"))
 			write32(o + 0x10, 'h2wa');
+		/* (an indoor cluster: Halo 2's own sky of the cluster (0x6C) none,
+		though it may show one (its visible sky, 0x6E, which the sky drawn
+		and this engine's sky index follow) - 01a's station rooms, which
+		look out of a window at the space sky. Marked in its unused bytes
+		(0x18, 'h2in'): its objects take no sky's outdoor ambient light -
+		halo2_hooks.h HALO2_HOOK_OBJECT_SKY. HALO_H2_INDOOR_OLD=1: as before) */
+		if (h2 && (signed char)h2[0x6C] < 0 && !getenv("HALO_H2_INDOOR_OLD"))
+			write32(o + 0x18, 'h2in');
 		for (k = 0; k < n && s; k++)
 		{
 			int j;
@@ -14063,12 +14359,10 @@ H2_ALIGN static boolean bsp_write(struct build *build, struct region *r, struct 
 	"cluster data"; the data is two tables of clusters x ceil(clusters/32)
 	longs, 2 x 1744 bytes for 01b's 109 clusters: the PVS with every door
 	portal open first, then the PVS with every door closed, a subset of the
-	first - halo2-decomp draw_queue.c h2_visibility_build_sector_mask: a
-	cluster without the door flag reads the first; one with it starts from
-	the second and adds what its open doors show). The first table: exactly
-	Halo 2's for a cluster without doors, and what its door-aware PVS can
-	reach at most for one with (doors are not tracked here; keeping more
-	active is the accurate side). HALO_H2_PVS=0: every cluster sees every
+	first - on every map read the second a subset of the first). The first
+	table: what a cluster sees with every door open, the most it can see
+	(doors are not tracked here; keeping more active is the accurate side;
+	how Halo 2 picks between the tables per cluster is not derived here). HALO_H2_PVS=0: every cluster sees every
 	other, as before (the portals cull the drawing; nothing deactivates: 01b
 	updated ~1000 of its ~1050 objects every tick). HALO_H2_PVS=2: the
 	doors-closed table (a measure only, not Halo 2's) */
@@ -14986,6 +15280,8 @@ H2_ALIGN static boolean sky_atmospheric_fog(struct build *build, short which, fl
 	long count, i, fog_count;
 	unsigned long skies, fogs;
 	unsigned char const *p;
+	boolean atmospheric, patchy;
+	float patch[6];
 
 	if (!h2_cache_tag_get(cache, h2_cache_scenario_tag(cache), &scenario) ||
 		!h2_cache_block(cache, scenario.address + H2_SCENARIO_SKIES, 8, &count, &skies) || count <= which || which < 0)
@@ -14998,23 +15294,70 @@ H2_ALIGN static boolean sky_atmospheric_fog(struct build *build, short which, fl
 		for (i = 0; i + 1 < count && h2_cache_reference(cache, skies + 8 * i) == NONE; i++)
 			;
 	}
-	if (!h2_cache_tag_get(cache, h2_cache_reference(cache, skies + 8UL * (unsigned long)i), &sky) ||
-		!h2_cache_block(cache, sky.address + 0x48, 0x18, &fog_count, &fogs) || fog_count < 1 ||
-		(p = h2_cache_at(cache, fogs, 0x18)) == NULL)
-	{
+
+	if (!h2_cache_tag_get(cache, h2_cache_reference(cache, skies + 8UL * (unsigned long)i), &sky))
 		return FALSE;
-	}
-	for (i = 0; i < 6; i++)
-		fog[i] = readf(p + 4 * i);
-	/* (sane values only: colour and density 0..1, distances ordered) */
-	for (i = 0; i < 4; i++)
+	atmospheric = h2_cache_block(cache, sky.address + 0x48, 0x18, &fog_count, &fogs) && fog_count >= 1 &&
+		(p = h2_cache_at(cache, fogs, 0x18)) != NULL;
+	if (atmospheric)
 	{
-		if (!(fog[i] >= 0.0f && fog[i] <= 1.0f))
-			return FALSE;
+		for (i = 0; i < 6; i++)
+			fog[i] = readf(p + 4 * i);
+		/* (sane values only: colour and density 0..1, distances ordered) */
+		for (i = 0; i < 4; i++)
+		{
+			if (!(fog[i] >= 0.0f && fog[i] <= 1.0f))
+				atmospheric = FALSE;
+		}
+		if (!(fog[4] >= 0.0f && fog[5] > fog[4] && fog[5] < 100000.0f))
+			atmospheric = FALSE;
 	}
-	if (!(fog[4] >= 0.0f && fog[5] > fog[4] && fog[5] < 100000.0f))
-		return FALSE;
-	return TRUE;
+	/* (render round 1: and its patchy fog - the sky's block at 0x60: a
+	colour, a second colour, its density near and far (0x18, 0x1C), those
+	distances (0x20, 0x24). The main menu's, 0.52 0.49 0.42 from 0.1 at 0.1
+	units to 0.7 at 50, is the pale haze the Xbox's city and ship stand in
+	(xemu) - with the atmospheric fog alone, 0.5 at 150, ours was clear and
+	1-2.6 stops dark. As one fog with the atmospheric one: their densities
+	combined (1 - the product of what each lets through), the colour each's
+	share, opaque at the nearer far distance. HALO_H2_PATCHY_FOG=0: the
+	atmospheric fog alone) */
+	patchy = FALSE;
+	if (!getenv("HALO_H2_PATCHY_FOG") || atoi(getenv("HALO_H2_PATCHY_FOG")) != 0)
+	{
+		long patch_count;
+		unsigned long patches;
+		unsigned char const *q;
+
+		if (h2_cache_block(cache, sky.address + 0x60, 0x28, &patch_count, &patches) && patch_count >= 1 &&
+			(q = h2_cache_at(cache, patches, 0x28)) != NULL)
+		{
+			for (i = 0; i < 3; i++)
+				patch[i] = readf(q + 4 * i);
+			patch[3] = readf(q + 0x1C);
+			patch[4] = readf(q + 0x20);
+			patch[5] = readf(q + 0x24);
+			patchy = patch[0] >= 0.0f && patch[0] <= 1.0f && patch[1] >= 0.0f && patch[1] <= 1.0f &&
+				patch[2] >= 0.0f && patch[2] <= 1.0f && patch[3] > 0.0f && patch[3] <= 1.0f &&
+				patch[4] >= 0.0f && patch[5] > patch[4] && patch[5] < 100000.0f;
+		}
+	}
+	if (patchy && !atmospheric)
+	{
+		for (i = 0; i < 6; i++)
+			fog[i] = patch[i];
+		return TRUE;
+	}
+	if (patchy)
+	{
+		float density = 1.0f - (1.0f - fog[3]) * (1.0f - patch[3]);
+
+		for (i = 0; i < 3; i++)
+			fog[i] = (fog[i] * fog[3] + patch[i] * patch[3]) / (fog[3] + patch[3]);
+		fog[3] = density;
+		fog[4] = fog[4] < patch[4] ? fog[4] : patch[4];
+		fog[5] = fog[5] < patch[5] ? fog[5] : patch[5];
+	}
+	return atmospheric;
 }
 
 /* (a sky tag's BLOOM OVERRIDE into the built sky's padding: amount 0x68,
@@ -16660,6 +17003,36 @@ H2_ALIGN static short object_for(struct build *build, long tag, boolean machine,
 		if (build->objects[i].h2_tag == tag && build->objects[i].variant == variant)
 			return (short)i;
 	}
+	/* (h2/xemu r1: a machine of no model whose attachments are all it is -
+	01a's looker_light_red and _green, a lens flare each on the calibration
+	ring's lamps, red lit lamps on the Xbox: made with no model, its
+	attachments placed at its origin - h2_effects.c; it had been left out,
+	the lamps black holes. HALO_H2_MODELLESS_OLD=1 leaves them out) */
+	if (machine && build->object_count < build->object_limit && h2_cache_tag_get(cache, tag, &t) &&
+		h2_cache_reference(cache, t.address + 0x34) == NONE && !getenv("HALO_H2_MODELLESS_OLD"))
+	{
+		long attachment_count;
+		unsigned long attachments;
+
+		if (h2_cache_block(cache, t.address + 0x94, 0x18, &attachment_count, &attachments) && attachment_count > 0 &&
+			(grown = realloc(build->objects, (build->object_count + 1) * sizeof(*grown))) != NULL)
+		{
+			build->objects = grown;
+			o = &build->objects[build->object_count];
+			memset(o, 0, sizeof(*o));
+			o->shield_damaged_shader = NONE;
+			o->h2_tag = tag;
+			o->group = 'mach';
+			o->model = NONE;
+			o->collision = NONE;
+			o->render_model = NONE;
+			o->stage_effect[0] = o->stage_effect[1] = o->stage_effect[2] = NONE;
+			snprintf(o->name, sizeof(o->name), "%s", tag_short_name(h2_cache_tag_name(cache, tag)));
+			if (getenv("HALO_H2_DEBUG"))
+				fprintf(stderr, "h2 level: object %s: no model, %ld attachments\n", o->name, attachment_count);
+			return (short)build->object_count++;
+		}
+	}
 	if (build->object_count >= build->object_limit || !h2_cache_tag_get(cache, tag, &t) ||
 		!h2_cache_tag_get(cache, h2_cache_reference(cache, t.address + 0x34), &model_tag))
 	{
@@ -17069,12 +17442,13 @@ H2_ALIGN static unsigned short h2_placement_bsps(unsigned char const *p)
 			return manual;
 		break;
 	}
-	/* (the default policy is Halo 2's "any BSP" (halo2-decomp 0xd5a70: 0)
-	for an editor placement of a biped, vehicle, weapon, equipment, garbage,
-	crate or creature (type 0x2E, mask 0x181f; source 0x2F, 1 the editor):
+	/* (TO RE-DERIVE LVL-3: kept as it was until it is observed or derived
+	from tag data. The default policy
+	"any BSP" for an editor placement of a biped, vehicle, weapon, equipment,
+	garbage, crate or creature (type 0x2E, mask 0x181f; source 0x2F, 1 the editor):
 	H2_CAMPAIGN_PLACEMENT_STAYS (bit 15), kept at a BSP switch; a structure
 	placement's, or another type's, its origin BSP alone - h2_campaign.c's
-	switch rule, 0xd4e60. Placed as before: bit 15 is no BSP a campaign
+	switch rule. Placed as before: bit 15 is no BSP a campaign
 	level has) */
 	if (origin >= 0 && origin < 15 && p[0x2F] == 1 && p[0x2E] < 16 && ((1 << p[0x2E]) & 0x181f))
 		return (unsigned short)((1 << origin) | H2_CAMPAIGN_PLACEMENT_STAYS);
@@ -17089,13 +17463,13 @@ rotation (radians) at 0x14; palettes 0x28 each, the object at 0 */
 made this engine's decal tags, a bitmap each (its first image, the whole of
 it a sprite). The structure BSPs place them: their runtime decals (0xF4,
 16 bytes each, this engine's layout) and each cluster's first and count
-(0x7C, 0x7E) - bsp_write (halo2-decomp unknown_23aa70.cpp: Halo 2 makes a
-cluster's when it comes into view, as structure_runtime_decals.c does) */
+(0x7C, 0x7E) - bsp_write; this engine's structure_runtime_decals.c makes a
+cluster's when it comes into view */
 /* (h2/render-accuracy) a scenario decal whose bitmap is a sprite group
-(its tag's type 3) sized as Halo 2 sizes a sprite decal (halo2-decomp
-unknown_17cb00.cpp 0x17cb00: the sprite's bitmap's width and height times
+(its tag's type 3) sized by the sprite's bitmap's width and height times
 radius / the decal's +0xA4 - its "maximum sprite extent", 16 in every MCC
-decal -, about its registration point); a 2D bitmap's is +-radius, as this
+and Xbox decal read -, about its registration point: matched to the real
+engine's frames (the H2EK tag test at Cairo, below); a 2D bitmap's is +-radius, as this
 engine's decals.c draws a decal whose bitmap has no sprites. This engine's
 scenario decal draws its bitmap's first image whole at +-radius: a sprite's
 of one sprite over the whole image (the blast scorches' default_scorch, 64
@@ -17159,8 +17533,9 @@ H2_ALIGN static void decal_sprite_size(struct build *build, struct decal_made *d
 
 /* one of the scenario's decal tags made this engine's (build->decals'
 index, NONE if it cannot be), its "next decal in chain" (0x08) made after it
-and named: Halo 2 places the whole chain (halo2-decomp unknown_17d9a0.cpp
-0x17ee20), as this engine's decals.c does */
+and named: the whole chain placed, as this engine's decals.c places a
+Halo CE decal's chain (the field's name, "next decal in chain"; Halo 2's
+own placement of a chain not derived here) */
 H2_ALIGN static short decals_gather_one(struct build *build, long tag, int depth)
 {
 	struct h2_cache *cache = build->cache;
@@ -17251,6 +17626,28 @@ H2_ALIGN static void decals_gather(struct build *build)
 		build->decal_palette[k] = decals_gather_one(build, h2_cache_reference(cache, palette + 8UL * (unsigned long)k), 0);
 	build->decal_palette_count = count;
 	platform_log("h2 level: %ld decal palette entries, %ld decals made", count, build->decal_count);
+}
+
+/* (h2-r4) the scenery an instance placement is made of: its definition's,
+or the definition's second one (definition_scenery_flip) when it is turned
+otherwise than the definition's first placement - upside down where that is
+not, or not where that is; NONE: none */
+H2_ALIGN static short instance_scenery(struct build const *build, long index)
+{
+	struct instance const *instance = &build->instances[index];
+	short d = instance->definition, n;
+	long j;
+
+	if (d < 0 || d >= build->definition_count || !build->definition_scenery)
+		return NONE;
+	n = build->definition_scenery[d];
+	if (n == NONE || !build->definition_scenery_flip || build->definition_scenery_flip[d] == NONE)
+		return n;
+	for (j = 0; j < build->instance_count && build->instances[j].definition != d; j++)
+		;
+	if (j < build->instance_count && (build->instances[j].matrix[8] < -0.5f) != (instance->matrix[8] < -0.5f))
+		return build->definition_scenery_flip[d];
+	return n;
 }
 
 H2_ALIGN static void objects_gather(struct build *build)
@@ -18736,17 +19133,100 @@ H2_ALIGN static boolean level_gather(struct build *build)
 		vertices each: Halo 2's maps give them incident directions and no colour
 		we can read; flat grey they stood in the sun. Their cluster's sunlit
 		light, and their own directions) */
-		if (page->page < 0 && cluster >= 0 && cluster < 512 && cluster_light_known[cluster])
+		/* (render round 3: a made level's - the Xbox's maps' - instance with
+		no page lit by its bucket's baked colours (Halo 2's
+		lightmap_pervertex), their mean one patch. The colours are on the
+		right vertices - the bucket's incident directions face the section's
+		normals turned by the placement at 99-100 % of 05a's and 01b's
+		vertices, against 50 % shuffled -, but drawn per vertex
+		(section_vertex_lit's own patch, round 2) they light Cairo's railing
+		black where the Xbox's is grey ((8,8,8) against (47,47,49): the bar's
+		side away from the room's lamps is baked 24/255, its top 115) and
+		05a's boulders in black facets where the Xbox's are smooth grey: the
+		Xbox draws them flatter than the colours read as they are. Their
+		mean: the railing grey, the boulders grey. Not an instance with a
+		glowing part: that keeps its cluster's light (01a's fluorescent
+		fixtures drew dark brown lit by their colours).
+		HALO_H2_INSTANCE_VERTEX=1 per vertex (round 2),
+		HALO_H2_INSTANCE_VERTEX_MADE_OLD=1 the cluster's light (round 1).
+		The desktop's alone, as h2_world_load.inc's) */
+		boolean vertex_lit = FALSE;
+		struct section vertex_section;
+		long *vertex_corner = NULL;
+
+#if !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
+		boolean glows = FALSE;
+
+		{
+			long p2;
+
+			for (p2 = 0; p2 < s->part_count; p2++)
+			{
+				short material = s->parts[p2].material;
+				short shader = material >= 0 && material < build->material_count ? build->material_shader[material] : NONE;
+
+				if (shader != NONE && build->shaders[shader].illum_bitmap != NONE)
+					glows = TRUE;
+			}
+		}
+		if (page->page < 0 && !glows && !HALO_ENV_ONCE("HALO_H2_INSTANCE_VERTEX_MADE_OLD"))
+		{
+			float baked[3];
+
+			if (HALO_ENV_ONCE("HALO_H2_INSTANCE_VERTEX"))
+			{
+				unsigned long *colors = h2_lighting_instance_baked_colors(cache, build->lightmap_group, i, s->vertex_count);
+
+				if (colors)
+					vertex_lit = section_vertex_lit(build, s, colors, i, &vertex_section, &page, &vertex_corner);
+				if (HALO_ENV_ONCE("HALO_H2_INSTANCE_BAKED_DEBUG"))
+					platform_log("h2 level: instance %ld at %.1f %.1f %.1f, no page: per vertex %s", i, matrix[9], matrix[10], matrix[11],
+						vertex_lit ? "made" : colors ? "not made" : "no baked colours");
+				free(colors);
+			}
+			if (!vertex_lit && h2_lighting_instance_baked_mean(cache, build->lightmap_group, i, s->vertex_count, baked))
+			{
+				unsigned char rgb[3];
+				int k2;
+
+				lightmap_texel_write(build, baked, rgb);
+				for (k2 = 0; k2 < 3; k2++)
+					rgb[k2] = (unsigned char)(rgb[k2] & 0xF8);
+				page = page_of_cluster_light(build, rgb);
+				if (HALO_ENV_ONCE("HALO_H2_INSTANCE_BAKED_DEBUG"))
+					platform_log("h2 level: instance %ld at %.1f %.1f %.1f, no page: baked mean %.3f %.3f %.3f", i, matrix[9], matrix[10],
+						matrix[11], baked[0], baked[1], baked[2]);
+			}
+		}
+#endif
+		if (!vertex_lit && page->page < 0 && cluster >= 0 && cluster < 512 && cluster_light_known[cluster])
 			page = page_of_cluster_light(build, cluster_light[cluster]);
 		build->instance_incident = page->page >= 0 ?
 			h2_lighting_instance_incident(cache, build->lightmap_group, i, s->vertex_count) : NULL;
+		/* (a per-vertex lit instance's vertices made again, one a corner:
+		its incident directions with them) */
+		if (vertex_lit && build->instance_incident)
+		{
+			float *spread = malloc(vertex_section.vertex_count * 3 * sizeof(float));
+			long v;
+
+			for (v = 0; spread && v < vertex_section.vertex_count; v++)
+				memcpy(spread + 3 * v, build->instance_incident + 3 * vertex_corner[v], 3 * sizeof(float));
+			free(build->instance_incident);
+			build->instance_incident = spread;
+		}
 		/* (its own breakable panes split from it: 03a's windows) */
 		build->adding_instance_plus1 = i + 1;
 		build->adding_definition = definitions + H2_INSTANCE_DEFINITION_SIZE * definition;
-		geometry_add(build, s, cluster, matrix, page);
+		geometry_add(build, vertex_lit ? &vertex_section : s, cluster, matrix, page);
 		build->adding_instance_plus1 = 0;
 		free(build->instance_incident);
 		build->instance_incident = NULL;
+		if (vertex_lit)
+		{
+			section_free(&vertex_section);
+			free(vertex_corner);
+		}
 		build->result->instances++;
 		/* (and its collision: a scenery of its definition's collision model) */
 		if (build->instances)
@@ -18789,6 +19269,55 @@ H2_ALIGN static boolean level_gather(struct build *build)
 		section_free(&definition_sections[i]);
 	free(definition_sections);
 	free(definition_read);
+	/* (h2-r4) a definition placed both upside down and not - its first
+	placement's world up in its frame (forward, left and up's z) down, another
+	placement's up, or the other way -: a second scenery for the placements
+	turned otherwise than its first, so each has its bounding point above its
+	top in the world (319 gave the first placement's point to every placement
+	of the definition: the others' fell under their floor). Two of 01b's
+	definitions are placed both ways (77 over the 14 campaign levels, Lockout
+	some too: every Halo 2 level, campaign and multiplayer, h2-r5 report).
+	HALO_H2_INSTANCE_POINT_PER_DEFINITION=1: one scenery a definition, as 319
+	(a build-time switch: h2_level_build_switches keys a level file by it) */
+	free(build->definition_scenery_flip);
+	build->definition_scenery_flip = malloc((definition_count + 1) * sizeof(short));
+	if (build->definition_scenery_flip)
+	{
+		long split = 0, skipped = 0;
+
+		for (i = 0; i < definition_count; i++)
+			build->definition_scenery_flip[i] = NONE;
+		for (i = 0; build->definition_scenery && i < definition_count && !getenv("HALO_H2_INSTANCE_POINT_PER_DEFINITION") &&
+			!getenv("HALO_H2_INSTANCE_TOP_OLD"); i++)
+		{
+			long j, first = NONE;
+
+			if (build->definition_scenery[i] == NONE)
+				continue;
+			for (j = 0; j < build->instance_count; j++)
+			{
+				if (build->instances[j].definition != i)
+					continue;
+				if (first == NONE)
+					first = j;
+				else if ((build->instances[j].matrix[8] < -0.5f) != (build->instances[first].matrix[8] < -0.5f))
+					break;
+			}
+			if (j < build->instance_count && build->scenery_count < build->scenery_limit)
+			{
+				build->definition_scenery_flip[i] = build->scenery_count++;
+				split++;
+			}
+			else if (j < build->instance_count)
+				skipped++;
+		}
+		if (split)
+			platform_log("h2 level: %ld instance definitions placed both upside down and not: a second scenery each for its other placements", split);
+		/* (h2-r5, R4 review 3.3: no longer silent) */
+		if (skipped)
+			platform_log("h2 level: %ld more instance definitions placed both ways get no second scenery: the scenery limit (%ld) is reached - "
+				"their other placements keep the first's bounding point", skipped, (long)build->scenery_limit);
+	}
 
 	if (getenv("HALO_H2_WORLD_INVENTORY"))
 	{
@@ -18856,6 +19385,7 @@ H2_ALIGN static void bsp_state_free(struct build *build)
 	free(build->leaf_cluster);
 	free(build->instances);
 	free(build->definition_scenery);
+	free(build->definition_scenery_flip);
 	{
 		struct bsp_made empty;
 
@@ -19116,7 +19646,7 @@ static short h2_game_type(short game_type)
 
 /* a Halo 2 netgame placement's spawn time in seconds: its own (0x0E),
 else its item or vehicle collection's (0x08), else 0 (the default, 30;
-Halo 2's function_15ac50) */
+LVL-2) */
 static short h2_netgame_spawn_time(struct h2_cache *cache, unsigned char const *placement, long collection)
 {
 	short spawn_time = read16(placement + 0xE);
@@ -19268,13 +19798,10 @@ secondary light land, 3 primary heavy land, 4 primary flying, 5 secondary
 heavy land, 6 primary turret, 7 secondary turret), which the game variant's
 vehicle set fills ("map default"): Containment's two secondary light land,
 two primary heavy land (all games but CTF) and two secondary turret spots.
-What Halo 2 spawns there is the variant's choice for the classification
-(upstream halo2-decompiled unknown_157450.cpp c_engine_equipment::choose,
-0x15a4d0: the variant's vehicle options at 0x209..0x20f, one a
-classification - option 0, "map default", keeps the placement's own
-collection, which these spots have none of; the others pick the
-multiplayer globals' vehicles: Warthogs, Ghosts, Banshees, tanks...). MCC's
-stock variants play map default, so nothing stands on them, as here: each
+What Halo 2 spawns there is the game variant's vehicle set's choice (its
+vehicle options in the variant's menu; "map default" keeps the placement's
+own collection, which these spots have none of). MCC's stock variants play
+map default, so nothing stands on them, as here: each
 classification's vehicle collection's last name here (as
 "multiplayer\single_vehicles\<name>"), none for map default.
 HALO_H2_CLASS_VEHICLES="2:ghost,3:wraith,7:c_turret_mp" (a test's) sets
@@ -22304,6 +22831,42 @@ H2_ALIGN static boolean bitmap_pixels_made(struct build *build, struct bitmap *b
 			}
 		}
 	}
+	/* (an Xbox P8 bump map - its texels swizzled, its levels in the
+	order this engine's are -: each index made the engine's vector palette's
+	(bitmaps.c) nearest to the Xbox palette's entry, h2_map_source.c) */
+	if (!h2_map_source_has(build->cache, _h2_map_feature_textures_dat) && b->format == 17)
+	{
+		extern unsigned long global_vector_palette[];
+		static unsigned char remap[256];
+		static boolean remap_made;
+		unsigned long k;
+
+		if (!remap_made)
+		{
+			unsigned long const *xpal = h2_map_source_p8_bump_palette();
+			long i, j;
+
+			for (i = 0; i < 256; i++)
+			{
+				unsigned long best_distance = 0xFFFFFFFFUL;
+
+				for (j = 0; j < 256; j++)
+				{
+					long dr = (long)((global_vector_palette[j] >> 16) & 255) - (long)((xpal[i] >> 16) & 255);
+					long dg = (long)((global_vector_palette[j] >> 8) & 255) - (long)((xpal[i] >> 8) & 255);
+					long db = (long)(global_vector_palette[j] & 255) - (long)(xpal[i] & 255);
+					unsigned long distance = (unsigned long)(dr * dr + dg * dg + db * db);
+
+					if (distance < best_distance)
+						best_distance = distance, remap[i] = (unsigned char)j;
+				}
+			}
+			remap_made = TRUE;
+		}
+		for (k = 0; k < got; k++)
+			p[k] = remap[p[k]];
+		b->ce_flags = 0x8D;
+	}
 	/* (a detail map: both doubled as they are - Halo 2's pass is
 	2 base detail, unscaled, so a detail averaging above a half lifts its
 	surface: Containment's snow and rock read 1.3 times darker with theirs
@@ -23987,6 +24550,12 @@ H2_ALIGN static void level_header_write(unsigned char *header, struct level_head
 	write32(header + H2_LEVEL_HEADER_PART_TABLE + 20, H2_MENU_FILE_VERSION);
 	write32(header + H2_LEVEL_HEADER_PART_TABLE + 24, _h2_level_part_hud);
 	write32(header + H2_LEVEL_HEADER_PART_TABLE + 28, H2_HUD_FILE_VERSION);
+	if (h2_level_build_switches())
+	{
+		write32(header + H2_LEVEL_HEADER_PART_TABLE + 4, 4);
+		write32(header + H2_LEVEL_HEADER_PART_TABLE + 32, _h2_level_part_build_switches);
+		write32(header + H2_LEVEL_HEADER_PART_TABLE + 36, h2_level_build_switches());
+	}
 	write32(header + 0x7FC, 'foot');
 }
 
@@ -24248,32 +24817,50 @@ H2_ALIGN static void soso_shader_write(struct build *build, struct region *r, un
 	o = region_at(r, root);
 	/* (Halo 2's environment map on a model - the Ghost's carapace
 	sheen: this engine's model reflection, its perpendicular and
-	parallel tints Halo 2's two, at half and full of the parallel's
-	brightness, as the senv's) */
+	parallel tints Halo 2's two. Where the shader gave its tints and
+	brightnesses apart (cube_h2) they are written as they are - the
+	material path's below does the same; before round 8 of birchwood-h2
+	the tints went as tint x brightness and the brightnesses as a half and
+	the whole of that product's mean, the brightness counted twice (a
+	0.75 bright reflection drawn at 0.28). HALO_H2_MODEL_ENV_TWICE=1: as
+	before. Otherwise, the senv's: half and full of the parallel's mean) */
 	if (sh->cube_bitmap != NONE && !getenv("HALO_H2_NO_MODEL_ENV"))
 	{
 		int c;
 		float parallel = 0.0f;
+		boolean apart = (sh->cube_h2[0][3] > 0.0f || sh->cube_h2[1][3] > 0.0f) && !getenv("HALO_H2_MODEL_ENV_TWICE");
 
 		for (c = 0; c < 3; c++)
 		{
-			writef(o + 0x148 + 4 * c, sh->cube_tint[1][c]);
-			writef(o + 0x158 + 4 * c, sh->cube_tint[0][c]);
+			writef(o + 0x148 + 4 * c, apart ? sh->cube_h2[1][c] : sh->cube_tint[1][c]);
+			writef(o + 0x158 + 4 * c, apart ? sh->cube_h2[0][c] : sh->cube_tint[0][c]);
 			parallel += sh->cube_tint[0][c] / 3.0f;
 		}
-		writef(o + 0x144, 0.5f * parallel);
-		writef(o + 0x154, parallel);
+		writef(o + 0x144, apart ? sh->cube_h2[1][3] : 0.5f * parallel);
+		writef(o + 0x154, apart ? sh->cube_h2[0][3] : parallel);
 	}
 	/* (Halo 2's glow: the self-illumination colour, steady) */
 	if (sh->multipurpose_bitmap != NONE)
 	{
 		int c;
+		float colour[3], largest = 1.0f;
 
+		/* (times its map's hue - glow_hue_read -, kept within the colour's
+		0..1: the brightest channel at most one) */
+		for (c = 0; c < 3; c++)
+		{
+			colour[c] = sh->illum_color[c] * (sh->glow_hue[0] + sh->glow_hue[1] + sh->glow_hue[2] > 0.0f ? sh->glow_hue[c] : 1.0f);
+			if (colour[c] > largest)
+				largest = colour[c];
+		}
 		writef(o + 0x74, 1.0f);
 		for (c = 0; c < 3; c++)
 		{
-			writef(o + 0x78 + 4 * c, sh->glow_by_object ? 1.0f : sh->illum_color[c]);
-			writef(o + 0x84 + 4 * c, sh->glow_by_object ? 1.0f : sh->illum_color[c]);
+			float value = colour[c] / largest;
+
+			value = value < 0.0f ? 0.0f : value > 1.0f ? 1.0f : value;
+			writef(o + 0x78 + 4 * c, sh->glow_by_object ? 1.0f : value);
+			writef(o + 0x84 + 4 * c, sh->glow_by_object ? 1.0f : value);
 		}
 		/* (an explosive's: times its change colour A) */
 		if (sh->glow_by_object)
@@ -25969,8 +26556,8 @@ H2_ALIGN static boolean level_make(
 						kill trigger index at 0x40, none -1: Lockout's kill_pit,
 						Zanzibar's sea, Ascension's and Warlock's drops - kept
 						in the unused bytes 0x2C: a mark, the index; h2_scripts.c
-						enables them all as the level begins, as Halo 2 does -
-						upstream halo2-decompiled unknown_1eb8a0.cpp) */
+						enables them all as the level begins - as observed
+						there) */
 						if (h && read16(h + 0x40) >= 0)
 						{
 							write16(o + 0x2C, 0xB7B8);
@@ -26345,10 +26932,14 @@ H2_ALIGN static boolean level_make(
 					palette_count = 0;
 				if (palette_count > 256)
 					palette_count = 256;
+				/* (menu round 3: the main menu's bipeds - made for its APPEARANCE
+				screen's model alone - are never placed in its scene) */
+				boolean main_menu_scene = strstr(h2_cache_scenario_path(build->cache), "\\ui\\mainmenu\\") != NULL;
+
 				for (n = 0; n < palette_count; n++)
 				{
 					long tag = h2_cache_reference(build->cache, h2_palette + 0x28 * n);
-					short kind = tag != NONE ? h2_ai_biped_for_unit_name(h2_cache_tag_name(build->cache, tag)) : NONE;
+					short kind = tag != NONE && !main_menu_scene ? h2_ai_biped_for_unit_name(h2_cache_tag_name(build->cache, tag)) : NONE;
 					long made = kind != NONE ? h2_bipeds_biped_tag_planned(bipeds, kind, biped_first) : NONE;
 					long k;
 
@@ -26375,7 +26966,7 @@ H2_ALIGN static boolean level_make(
 				for (n = 0; n < vehicle_palette_count; n++)
 				{
 					long tag = h2_cache_reference(build->cache, h2_vehicle_palette + 0x28 * n);
-					short kind = tag != NONE ? h2_bipeds_for_unit_name(h2_cache_tag_name(build->cache, tag)) : NONE;
+					short kind = tag != NONE && !main_menu_scene ? h2_bipeds_for_unit_name(h2_cache_tag_name(build->cache, tag)) : NONE;
 					long made = kind != NONE ? h2_bipeds_biped_tag_planned(bipeds, kind, biped_first) : NONE;
 					long k;
 
@@ -26854,6 +27445,65 @@ H2_ALIGN static boolean level_make(
 					if (base_sky >= 0)
 						sky_bloom_override(build, which, o + H2_BLOOM_SKY_OFFSET);
 
+					/* (render round 2: Halo 2's sky flag "fixed in world space"
+					(its flags at 0x10, bit 0 - Lockout's, whose mountains stand
+					in the level's haze; 05a's, 01a's, Midship's skies not) marked
+					'h2fw' in the outdoor fog's unused bytes (0x64): its
+					alpha-blended layers take the atmospheric fog -
+					h2_rules_sky_layer_fog_at) */
+					if (base_sky >= 0)
+					{
+						struct h2_cache_tag scenario_tag2, sky_tag2;
+						long sky_total2;
+						unsigned long sky_block2;
+						unsigned char const *flags;
+
+						if (h2_cache_tag_get(build->cache, h2_cache_scenario_tag(build->cache), &scenario_tag2) &&
+							h2_cache_block(build->cache, scenario_tag2.address + H2_SCENARIO_SKIES, 8, &sky_total2, &sky_block2) &&
+							which >= 0 && which < sky_total2 &&
+							h2_cache_tag_get(build->cache, h2_cache_reference(build->cache, sky_block2 + 8UL * (unsigned long)which), &sky_tag2) &&
+							(flags = h2_cache_at(build->cache, sky_tag2.address + 0x10, 4)) != NULL && (flags[0] & 1))
+						{
+							write32(o + 0x64, 'h2fw');
+							/* (render round 3: its haze's colour, 0x68 R G B 0xFF
+							bytes - the level's first fog palette entry (the
+							scenario's block at 0x348, 16 bytes an entry: its
+							'fog ' tag at 4) and that tag's second colour, 0x60:
+							Lockout's mountain_fog 0.918 0.929 0.969, the Xbox's
+							near-white haze over the mountains; its first colour,
+							0.51 0.588 0.8, is the sky's atmospheric fog's, which
+							round 2 used - its white cloud layers went blue.
+							None (black - Zanzibar's underwater fog, whose sky is
+							world-fixed too): its sky layers not fogged, h2_rules.c) */
+							{
+								long fog_count2;
+								unsigned long fogs2;
+								struct h2_cache_tag fog_tag2;
+								unsigned char const *colour2;
+
+								if (h2_cache_block(build->cache, scenario_tag2.address + 0x348, 16, &fog_count2, &fogs2) && fog_count2 >= 1 &&
+									h2_cache_tag_get(build->cache, h2_cache_reference(build->cache, fogs2 + 4), &fog_tag2) &&
+									(colour2 = h2_cache_at(build->cache, fog_tag2.address + 0x60, 12)) != NULL)
+								{
+									unsigned char rgb2[4] = { 0, 0, 0, 0xFF };
+									int c2;
+
+									for (c2 = 0; c2 < 3; c2++)
+									{
+										float v2 = readf(colour2 + 4 * c2);
+
+										if (!(v2 >= 0.0f && v2 <= 1.0f))
+											rgb2[3] = 0;
+										else
+											rgb2[c2] = (unsigned char)(v2 * 255.0f + 0.5f);
+									}
+									if (rgb2[3] && (rgb2[0] || rgb2[1] || rgb2[2]))
+										memcpy(o + 0x68, rgb2, 4);
+								}
+							}
+						}
+					}
+
 					/* (its sun: Halo 2's sky tag's light with a lens flare -
 					Coagulation's sun_earthcity at yaw 5 pitch 28 - as this
 					engine's sky light (0xC4, 0x74: its lens flare 0, its
@@ -26994,10 +27644,10 @@ H2_ALIGN static boolean level_make(
 				bsp_select(build, bsp_k);
 				for (i = 0; i < build->instance_count; i++)
 				{
-					short d = build->instances[i].definition;
+					short scenery = instance_scenery(build, i);
 
-					if (d >= 0 && d < build->definition_count && build->definition_scenery[d] != NONE)
-						placed[build->definition_scenery[d] >= build->scenery_split]++;
+					if (scenery != NONE)
+						placed[scenery >= build->scenery_split]++;
 				}
 			}
 			bsp_select(build, 0);
@@ -27019,13 +27669,27 @@ H2_ALIGN static boolean level_make(
 				float angles[3];
 				short n, machine;
 
-				if (instance->definition < 0 || instance->definition >= build->definition_count ||
-					build->definition_scenery[instance->definition] == NONE)
-				{
+				if (instance_scenery(build, i) == NONE)
 					continue;
-				}
-				n = build->definition_scenery[instance->definition];
+				n = instance_scenery(build, i);
 				machine = n >= build->scenery_split;
+				/* (h2-play2: a mirrored instance - its forward, left and up left-handed - cannot be an object's frame: yaw,
+				pitch and roll turn it, so its collision would stand flipped; said, not mended. None on 01b or 07b: 01b's
+				stairwell, h2\instances\84 up 0 0 -1, is a true half turn, and its missing stairs were its bounding point -
+				h2-play3, below) */
+				{
+					float const *u = instance->matrix + 6;
+					float det = f[0] * (l[1] * u[2] - l[2] * u[1]) - f[1] * (l[0] * u[2] - l[2] * u[0]) + f[2] * (l[0] * u[1] - l[1] * u[0]);
+
+					if (det < 0.0f)
+					{
+						static long mirrored;
+
+						if (mirrored++ < 40)
+							platform_log("h2 level: bsp %ld instance %ld (h2\\instances\\%d) at %.1f %.1f %.1f is mirrored (det %.2f): its collision object is not",
+								bsp_k, i, (int)(machine ? n : n), instance->matrix[9], instance->matrix[10], instance->matrix[11], det);
+					}
+				}
 				o = region_at(&tags, placements[machine] + (machine ? 64 : 72) * done[machine]++);
 				write16(o, machine ? n - build->scenery_split : n);
 				write16(o + 2, -1);
@@ -27133,10 +27797,13 @@ H2_ALIGN static boolean level_make(
 		if (build->bsps && !build->bsps[bsp_k].gathered)
 			continue;
 		bsp_select(build, bsp_k);
-		for (i = 0; i < build->definition_count && !tags.b.failed; i++)
+		/* (each definition twice: its scenery, then the second one of a
+		definition placed both upside down and not - h2-r4) */
+		for (long flip_pass = 0; flip_pass < 2 * build->definition_count && !tags.b.failed; flip_pass++)
 		{
-			short n = build->definition_scenery[i];
-			unsigned long definition = build->definitions + H2_INSTANCE_DEFINITION_SIZE * i;
+			short n = (flip_pass & 1) ? (build->definition_scenery_flip ? build->definition_scenery_flip[flip_pass >> 1] : NONE) :
+				build->definition_scenery[flip_pass >> 1];
+			unsigned long definition = build->definitions + H2_INSTANCE_DEFINITION_SIZE * (flip_pass >> 1);
 			unsigned long root, field, nodes;
 			float radius = 0.0f, low[3] = { 1e30f, 1e30f, 1e30f }, high[3] = { -1e30f, -1e30f, -1e30f };
 			long vertex_count = 0, materials, k;
@@ -27144,6 +27811,7 @@ H2_ALIGN static boolean level_make(
 			static unsigned long const collision_nulls[] = { 0x70, 0x84, 0x98, 0xA8, 0xBC, 0x188, 0x198, 0x1A8 };
 			static unsigned long const scenery_nulls[] = { 0x28, 0x38, 0x80, 0x90, 0xA0 };
 
+			i = flip_pass >> 1;
 			if (n == NONE)
 				continue;
 			/* its size */
@@ -27162,6 +27830,73 @@ H2_ALIGN static boolean level_make(
 						low[c] = v[c] < low[c] ? v[c] : low[c];
 						high[c] = v[c] > high[c] ? v[c] : high[c];
 					}
+				}
+			}
+			/* (HALO_H2_DEBUG: its collision vertices' box in its own frame, and each placement's frame) */
+			if (getenv("HALO_H2_DEBUG"))
+			{
+				long j;
+
+				platform_log("h2 level: bsp %ld instance definition %ld (h2\\instances\\%d): %ld collision vertices, box %.2f..%.2f %.2f..%.2f %.2f..%.2f",
+					bsp_k, i, (int)n, vertex_count, low[0], high[0], low[1], high[1], low[2], high[2]);
+				/* (its collision surfaces: their flags and materials, a material's shader) */
+				{
+					long surface_count = 0, k2;
+					unsigned long surfaces = 0;
+					short seen[4] = { -2, -2, -2, -2 };
+					unsigned flags_or = 0;
+
+					if (h2_cache_block(build->cache, definition + 0x70 + 8 * 5, 8, &surface_count, &surfaces))
+					{
+						for (k2 = 0; k2 < surface_count; k2++)
+						{
+							unsigned char const *q = h2_cache_at(build->cache, surfaces + 8 * (unsigned long)k2, 8);
+							short m;
+							int z;
+
+							if (!q)
+								continue;
+							flags_or |= q[4];
+							m = (short)read16(q + 6);
+							for (z = 0; z < 4 && seen[z] != -2 && seen[z] != m; z++)
+								;
+							if (z < 4 && seen[z] == -2)
+							{
+								long count = 0, shader_tag = NONE;
+								unsigned long elements = 0;
+
+								seen[z] = m;
+								if (m >= 0 && h2_cache_block(build->cache, build->sbsp + H2_SBSP_COLLISION_MATERIALS, H2_COLLISION_MATERIAL_SIZE,
+									&count, &elements) && m < count)
+								{
+									shader_tag = h2_cache_reference(build->cache, elements + H2_COLLISION_MATERIAL_SIZE * (unsigned long)m + 0x0C);
+									if (shader_tag == NONE)
+										shader_tag = h2_cache_reference(build->cache, elements + H2_COLLISION_MATERIAL_SIZE * (unsigned long)m);
+								}
+								{
+									long same = 0, k3;
+
+									for (k3 = 0; k3 < surface_count; k3++)
+									{
+										unsigned char const *q3 = h2_cache_at(build->cache, surfaces + 8 * (unsigned long)k3, 8);
+
+										same += q3 && (short)read16(q3 + 6) == m;
+									}
+									platform_log("h2 level:   %ld surfaces of material %d: shader %s, type %d", same, (int)m,
+										shader_tag != NONE ? h2_cache_tag_name(build->cache, shader_tag) : "none", (int)sbsp_collision_material_type(build, m));
+								}
+							}
+						}
+						platform_log("h2 level:   %ld surfaces, their flags together %02x", surface_count, flags_or);
+					}
+				}
+				for (j = 0; j < build->instance_count; j++)
+				{
+					float const *m = build->instances[j].matrix;
+
+					if (build->instances[j].definition == i)
+						platform_log("h2 level:   placed at %.2f %.2f %.2f forward %.2f %.2f %.2f left %.2f %.2f %.2f up %.2f %.2f %.2f",
+							m[9], m[10], m[11], m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8]);
 				}
 			}
 			/* the collision model: one node, region and permutation, its BSP
@@ -27276,12 +28011,67 @@ H2_ALIGN static boolean level_make(
 				/* (just above its top: in the open even where its middle is in
 				a cliff - ten of Zanzibar's, slabs and walls set into the rock -;
 				the sphere about that point grown to hold every vertex) */
-				float offset[3], reach = 0.0f;
+				float offset[3], reach = 0.0f, world_up[3] = { 0.0f, 0.0f, 1.0f };
 				int c;
+				long j;
 
-				offset[0] = 0.5f * (low[0] + high[0]);
-				offset[1] = 0.5f * (low[1] + high[1]);
-				offset[2] = high[2] + 0.05f;
+				/* (h2-play3: "above its top" in the world, not in the
+				definition's own frame: the world's up in its frame - the
+				z of its first placement's forward, left and up. 01b's
+				stairwell by the security room, h2\instances\84, is placed
+				upside down (up 0 0 -1): its own top is the world's
+				bottom, the point fell under the hangar floor, out of the
+				BSP, and the object - its sphere's middle there - was in
+				no cluster: no collision test found its stairs.
+				HALO_H2_INSTANCE_TOP_OLD=1: its own top, as before) */
+				/* (h2-r4: the second scenery of a definition placed both ways
+				takes the first placement turned otherwise than its first) */
+				{
+					long first = NONE;
+
+					for (j = 0; j < build->instance_count && !getenv("HALO_H2_INSTANCE_TOP_OLD"); j++)
+					{
+						if (build->instances[j].definition != i)
+							continue;
+						if (first == NONE)
+							first = j;
+						if ((flip_pass & 1) && (build->instances[j].matrix[8] < -0.5f) == (build->instances[first].matrix[8] < -0.5f))
+							continue;
+						world_up[0] = build->instances[j].matrix[2];
+						world_up[1] = build->instances[j].matrix[5];
+						world_up[2] = build->instances[j].matrix[8];
+						break;
+					}
+				}
+				/* (only an upside-down one - its first placement's world up
+				in its frame mostly down: a definition on its side keeps its
+				own top, which the instance census found the better: the
+				world's up for them too put 31 of 01b's BSP 0 instances
+				outside the map against 15) */
+				if (world_up[2] > -0.5f)
+					world_up[0] = 0.0f, world_up[1] = 0.0f, world_up[2] = 1.0f;
+				for (c = 0; c < 3; c++)
+					offset[c] = 0.5f * (low[c] + high[c]) + world_up[c] * (0.5f * (high[c] - low[c]) + 0.05f);
+				/* (said: each definition placed other than upright, and
+				each of its placements turned otherwise than its first) */
+				if (world_up[2] < 0.99f)
+				{
+					long others = 0, count = 0;
+
+					for (j = 0; j < build->instance_count; j++)
+					{
+						if (build->instances[j].definition != i)
+							continue;
+						count++;
+						if (instance_scenery(build, j) != n)
+							continue;
+						others += fabsf(build->instances[j].matrix[2] - world_up[0]) + fabsf(build->instances[j].matrix[5] - world_up[1]) +
+							fabsf(build->instances[j].matrix[8] - world_up[2]) > 0.05f;
+					}
+					platform_log("h2 level: bsp %ld instance definition %ld (h2\\instances\\%d%s), %ld placed: up in its frame %.2f %.2f %.2f, "
+						"its bounding point above its top that way%s", bsp_k, i, (int)n, (flip_pass & 1) ? ", its second scenery" : "", count,
+						world_up[0], world_up[1], world_up[2], others ? " (some of these placements turned a little otherwise)" : "");
+				}
 				for (k = 0; k < vertex_count; k++)
 				{
 					float const *v = h2_cache_at(build->cache, vertices + 16 * k, 12);
@@ -27482,14 +28272,15 @@ H2_ALIGN static boolean level_make(
 			struct object_made const *object = &build->objects[i];
 			boolean machine = object->group == 'mach' || object->group == 'ctrl';
 			unsigned long root = region_alloc(&tags, object->group == 'ctrl' ? H2_OBJANIM_CE_CONTROL_SIZE : machine ? 0x324 : 0x1FC);
-			float radius = build->models[object->model].radius;
+			float radius = object->model != NONE ? build->models[object->model].radius : 0.25f;
 			static unsigned long const object_nulls[] = { 0x28, 0x38, 0x70, 0x80, 0x90, 0xA0 };
 			long k;
 
 			write32(region_at(&tags, instances + XBOX_TAG_INSTANCE_SIZE * (object_first + i) + 20), tags.link + root);
 			for (k = 0; k < (long)(sizeof(object_nulls) / sizeof(object_nulls[0])); k++)
 				region_reference(&tags, root + object_nulls[k], 0, 0xFFFFFFFFUL);
-			region_reference(&tags, root + 0x28, 'mode', tag_id(model_first + object->model));
+			if (object->model != NONE)
+				region_reference(&tags, root + 0x28, 'mode', tag_id(model_first + object->model));
 			/* (an explosive: A in its body vitality; change colour A from white
 			(destroyed) to its glow (whole) by it) */
 			if (object->explosive)
@@ -27609,7 +28400,7 @@ H2_ALIGN static boolean level_make(
 			centre, and Halo 2 puts some origins in solid structure - two of
 			Zanzibar's hinge lights hang from origins inside the ceiling beam,
 			left outside the map, inactive and never drawn) */
-			if (!getenv("HALO_H2_ORIGIN_SPHERES"))
+			if (!getenv("HALO_H2_ORIGIN_SPHERES") && object->model != NONE)
 			{
 				struct model_made const *m = &build->models[object->model];
 				int c;
@@ -28623,6 +29414,7 @@ done:
 	free(build->leaf_cluster);
 	free(build->instances);
 	free(build->definition_scenery);
+	free(build->definition_scenery_flip);
 	free(build->pane_polygons);
 	free(build->instance_pane_polygons);
 	free(build);
@@ -28939,6 +29731,18 @@ H2_ALIGN unsigned long h2_level_network_identity(
 	return hash ? hash : 1;
 }
 
+/* (h2-r5, R4-C9) the build-time test switches - read while a level is
+made, not as it plays - as bits: a level file made with one set is keyed by
+them (its part table, _h2_level_part_build_switches) and not reused by a run
+without it, nor one made without them by a run with one. A direct level
+(the default: no level file) is made at every load and needs none of this.
+  1 HALO_H2_INSTANCE_POINT_PER_DEFINITION   2 HALO_H2_INSTANCE_TOP_OLD */
+unsigned long h2_level_build_switches(void)
+{
+	return (getenv("HALO_H2_INSTANCE_POINT_PER_DEFINITION") ? 1UL : 0UL) |
+		(getenv("HALO_H2_INSTANCE_TOP_OLD") ? 2UL : 0UL);
+}
+
 /* this build's Halo 2 compatibility, as a join and a listing say it
 (network_wire.h's NETWORK_WIRE_JOIN_HALO2_MARK): what every level it makes
 depends on but the map itself - the engine's Halo 2 make version
@@ -29004,6 +29808,14 @@ H2_ALIGN static boolean h2_level_world_stamp_current(unsigned long stamp)
 	unsigned long others = 1000UL * H2_WEAPONS_BUILDER_VERSION + 100000UL * H2_OBJANIM_BUILDER_VERSION;
 
 	return stamp >= H2_LEVEL_WORLD_OLDEST + others && stamp <= H2_LEVEL_BUILDER_VERSION + others;
+}
+
+/* (and one made from an Xbox map: from H2_LEVEL_WORLD_OLDEST_XBOX) */
+H2_ALIGN static boolean h2_level_world_stamp_current_xbox(unsigned long stamp)
+{
+	unsigned long others = 1000UL * H2_WEAPONS_BUILDER_VERSION + 100000UL * H2_OBJANIM_BUILDER_VERSION;
+
+	return h2_level_world_stamp_current(stamp) && stamp >= H2_LEVEL_WORLD_OLDEST_XBOX + others;
 }
 
 /* a part's file beside the level's .map (`level_path`, ...\<name>.map):
@@ -29185,6 +29997,7 @@ H2_ALIGN boolean h2_level_cache_path(
 	boolean current = FALSE;
 	char source[512];
 	unsigned long source_size = 0;
+	boolean from_xbox;
 
 	/* (a name from another machine: a plain file name, never a path - the
 	level is made at t:\\h2\\<name>.map) */
@@ -29208,6 +30021,8 @@ H2_ALIGN boolean h2_level_cache_path(
 		source_size = (unsigned long)ftell(file);
 		fclose(file);
 	}
+	/* (an Xbox map's level: its own oldest world version, h2_level.h) */
+	from_xbox = source_size && !h2_cache_file_is_mcc(source) && h2_cache_file_is_halo2(source);
 	/* made by this builder from a map of that size - in Halo 2's own
 	folder, else in the old one (t:\\h2, a card set up before), read there
 	as it is; one made now goes to the new folder alone */
@@ -29226,14 +30041,22 @@ H2_ALIGN boolean h2_level_cache_path(
 			if (!file)
 				continue;
 			current = fread(header, 1, sizeof(header), file) == sizeof(header) &&
-			read32(header + 0x700) == 'h2lv' && h2_level_world_stamp_current(read32(header + 0x704)) &&
+			read32(header + 0x700) == 'h2lv' && (from_xbox ? h2_level_world_stamp_current_xbox(read32(header + 0x704)) :
+				h2_level_world_stamp_current(read32(header + 0x704))) &&
 			read32(header + 0x708) == source_size && read32(header + 0x70C) == kit_sound_dats(maps_directory) &&
 			read32(header + 0x710) == h2_lighting_build_key() &&
 			read32(header + 0x718) == h2_effects_signature() &&
 			read32(header + 0x71C) == h2_caps_level_word() &&
 			(read32(header + 0x734) ? read32(header + 0x734) : 6) == (unsigned long)model_lod() &&
-			read32(header + 0x714) == H2_MATERIALS_BUILDER_VERSION;
+			read32(header + 0x714) == H2_MATERIALS_BUILDER_VERSION &&
+			h2_level_header_part_version(header, _h2_level_part_build_switches) == h2_level_build_switches();
 			fclose(file);
+			if (from_xbox && read32(header + 0x700) == 'h2lv' && h2_level_world_stamp_current(read32(header + 0x704)) &&
+				!h2_level_world_stamp_current_xbox(read32(header + 0x704)))
+			{
+				platform_log("h2 level: %s (%s) was made from an Xbox map before its sections' node maps were read (stamp %lu): "
+					"the level made again", name, where, read32(header + 0x704));
+			}
 			/* (its HUD part: its sheets are the world's bitmaps, so a stale one
 			is a stale world; none with the HUD made at load, HALO_H2_HUD_AT_LOAD) */
 			if (current && !h2_level_switch("HALO_H2_HUD_AT_LOAD", H2_LEVEL_HUD_AT_LOAD_DEFAULT) &&

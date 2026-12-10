@@ -95,7 +95,7 @@ folder and load only their own modules.
 
 Only SPV3's own files run this way: the ones the setup screen installs,
 unchanged. A file that's been edited, or an extra `.lua` file dropped into
-`lua/spv3`, doesn't run unless you turn on `lua.scripts`.
+`lua/spv3`, doesn't run unless CHIMERA SCRIPTS (`lua.scripts`) is on.
 
 SPV3's scripts also read and change the game's memory, for things like its
 HUD and skulls. That goes through Twiddlings, which translates the Halo PC
@@ -103,8 +103,9 @@ addresses they use into this game's. The `lua.twiddlings` setting (on by
 default) controls it: turn it off and every read gives 0 and every write is
 refused, so those scripts' extras stop working.
 
-The `lua.scripts` setting in `config.toml` is for your own scripts in
-`lua/scripts`. It stays off unless you turn it on.
+CHIMERA SCRIPTS (`lua.scripts` in `config.toml`, on by default) is for
+your own scripts and for scripts that come inside a map. See
+[chimera-lua.md](chimera-lua.md).
 
 ## Play it
 
@@ -135,6 +136,7 @@ What works:
   d40.
 - All four grenade types, cluster and anti-matter included.
 - Enemies transform as SPV3 says, such as the Flood taking over Marines.
+- Seats on characters, such as your allies riding with you on d30 Evolved.
 - Its movies, at start and in the credits.
 
 Not working yet:

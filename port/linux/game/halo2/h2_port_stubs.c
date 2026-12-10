@@ -4,6 +4,8 @@
 	declares. */
 
 #include "cseries.h"
+#include <string.h>
+#include <stdio.h>
 #include "h2_cache.h"
 #include "h2_territories.h"
 
@@ -87,27 +89,158 @@ void forge_canvas_item_made(long equipment_index, long object_index)
 	(void)object_index;
 }
 
-/* (Ark's game_state_xbox.c: Halo 2 campaign saves in their own folder - the
-campaign is a later step) */
+/* the folder of player 1's profile (this engine's player profiles: the
+one in use - menus_campaign_profile_ensure takes one -, its blam.sav's
+folder, a separator last), where Halo 2's campaign progress is kept
+(h2_progress.c: campaign_h2.txt); FALSE with no profile in use */
+long player_ui_get_active_player_profile_index(short local_player_index);
+boolean player_profile_get_enclosing_directory_path(long profile, char *full_path);
+
 boolean game_state_port_profile_directory(char *path)
 {
-	(void)path;
-	return FALSE;
+	/* (the last profile found: a level begun after a win - 00a's game_won to
+	01a - has no active profile, and its progress (campaign_h2.txt), the
+	saved game's discard and its checkpoints found none: the profile the
+	run last had stands until another is active) */
+	static char last[256];
+	long profile_index = player_ui_get_active_player_profile_index(0);
+	size_t length;
+
+	path[0] = 0;
+	if (profile_index == NONE || !player_profile_get_enclosing_directory_path(profile_index, path) || !path[0])
+	{
+		path[0] = 0;
+		if (!last[0])
+			return FALSE;
+		strcpy(path, last);
+		return TRUE;
+	}
+	length = strlen(path);
+	if (path[length - 1] != '\\' && path[length - 1] != '/' && length + 1 < 256)
+		path[length] = '\\', path[length + 1] = 0;
+	snprintf(last, sizeof(last), "%s", path);
+	return TRUE;
+}
+
+int halo2_profile_directory(char *path)
+{
+	return game_state_port_profile_directory(path);
+}
+
+/* ---- Halo 2's campaign save (savegame_h2.bin in the profile's folder)
+
+A Halo 2 campaign level's game is saved as Halo 2 saves it: each checkpoint
+also written to the profile (game_state.c's game_state_save, the hook
+halo2_checkpoint_to_profile), and Save and Quit's (the pause menu,
+h2_menu.c) the last checkpoint's; CAMPAIGN OPTIONS' Resume reads its header
+(h2_progress_saved_game) and loads its level, whose start takes it
+(main.c's game_state_try_and_load_from_persistent_storage, the header's map
+and difficulty this level's). It is its own file beside the Halo CE
+campaign's savegame.bin (game_state_xbox.c asks halo2_save_file_name), so
+neither campaign's save takes the other's place. A new level begun (New
+Campaign, Select Level, the next level after a win) lets it go
+(h2_progress_level_begun). */
+#include <stdio.h>
+#include <stdlib.h>
+#include "game/game.h"
+#include "tag_files/tag_groups.h"
+#include "halo2_mode.h"
+void platform_log(char const *format, ...);
+
+static int h2_save_chosen;
+
+/* the folder of the save (the profile's) */
+static boolean h2_save_directory(char *path)
+{
+	return game_state_port_profile_directory(path);
+}
+
+static boolean h2_save_campaign_level(void)
+{
+	extern long global_scenario_index;
+	long h2_campaign_level_index(char const *map_name);
+	boolean h2_rules_level(void);
+
+	return halo2_mode_active() && global_scenario_index != NONE && h2_rules_level() &&
+		h2_campaign_level_index(tag_get_name(global_scenario_index)) != NONE;
+}
+
+char const *halo2_save_file_name(void)
+{
+	return h2_save_chosen == 2 || h2_save_campaign_level() ? "savegame_h2.bin" : "savegame.bin";
+}
+
+int halo2_checkpoint_to_profile(int begin)
+{
+	extern short player_spawn_count;
+	static int previous;
+	static unsigned long started;
+	unsigned long system_milliseconds(void);
+	char directory[256];
+
+	if (!begin)
+	{
+		h2_save_chosen = previous;
+		platform_log("h2 save: checkpoint at tick %ld written to the profile's savegame_h2.bin (%lu ms)", (long)game_time_get(),
+			system_milliseconds() - started);
+		return FALSE;
+	}
+	/* (one player's campaign, a profile chosen: co-op keeps none, as Save and Quit) */
+	if (!h2_save_campaign_level() || player_spawn_count != 1 || !h2_save_directory(directory) ||
+		getenv("HALO_H2_NO_CHECKPOINT_SAVE"))
+	{
+		return FALSE;
+	}
+	previous = h2_save_chosen;
+	h2_save_chosen = 2;
+	started = system_milliseconds();
+	return TRUE;
 }
 
 void game_state_port_discard_h2_save(void)
 {
+	char path[300];
+
+	if (!h2_save_directory(path) || strlen(path) > 250)
+		return;
+	strcat(path, "savegame_h2.bin");
+	if (remove(path) == 0)
+		platform_log("h2 save: the profile's savegame_h2.bin let go");
+	else if (getenv("HALO_H2_SAVE_LOG"))
+	{
+		void platform_translate_path(const char *xbox_path, char *host_path, unsigned long host_path_size);
+		char host[1200];
+
+		platform_translate_path(path, host, sizeof(host));
+		platform_log("h2 save: %s (%s) not removed", path, host);
+	}
 }
 
+/* (h2_progress.c) the save the persistent storage calls use: 2 Halo 2's,
+else as the level is; the previous choice returned for the caller to put
+back */
 boolean game_state_set_persistent_storage_custom(boolean custom)
 {
-	(void)custom;
-	return FALSE;
+	int previous = h2_save_chosen;
+
+	h2_save_chosen = custom == 2 ? 2 : 0;
+	return (boolean)previous;
 }
 
+/* whether the chosen save's file is there (opening it would make one) */
 boolean game_state_persistent_storage_exists(void)
 {
-	return FALSE;
+	char path[300];
+	FILE *file;
+
+	if (!h2_save_directory(path) || strlen(path) > 250)
+		return FALSE;
+	strcat(path, halo2_save_file_name());
+	file = fopen(path, "rb");
+	if (!file)
+		return FALSE;
+	fclose(file);
+	return TRUE;
 }
 
 /* (Ark's player profiles: the Halo 2 emblem a profile keeps - not kept yet) */
@@ -226,14 +359,9 @@ int h2_menu_offline_join(char const *id, char const *password)
 }
 
 /* (Ark's carnage_report.c: its postgame statistics, which this engine
-keeps otherwise; Halo 2's own report reads none yet - PLAN-next) */
+keeps otherwise; Halo 2's own report reads them itself, h2_menu.c
+carnage_report_read - menu round 3) */
 #include "carnage_report.h"
-boolean carnage_report_read(struct carnage_report *report)
-{
-	(void)report;
-	return FALSE;
-}
-
 void carnage_report_log(struct carnage_report const *report, char const *why)
 {
 	(void)report;
@@ -267,11 +395,23 @@ int config_write_real(const char *name, double value)
 engine's setup screen is the hub - none asked from here yet) */
 volatile int halo_hub_request;
 
-/* (Ark's menus.c: a profile for a campaign started from Halo 2's menu; this
-engine's default profile plays it) */
+/* a profile for a campaign started from Halo 2's menu (Halo 2 keeps a
+campaign's levels in the profile): player 1's in use, else the one last
+used or the first (player_ui_assign_player1_profile), else a new untitled
+one ("New001"), as the PC menus' Settings makes (menu_functions.c's
+pc_menu_profile_edit_begin, its edit left at once). FALSE if none */
+boolean player_ui_assign_player1_profile(void);
+boolean pc_menu_profile_edit_begin(void);
+void player_ui_end_editing_profile(void);
+
 boolean menus_campaign_profile_ensure(void)
 {
-	return TRUE;
+	if (player_ui_get_active_player_profile_index(0) != NONE || player_ui_assign_player1_profile())
+		return TRUE;
+	if (!pc_menu_profile_edit_begin())
+		return FALSE;
+	player_ui_end_editing_profile();
+	return player_ui_get_active_player_profile_index(0) != NONE;
 }
 
 /* (Ark's bots.c: no multiplayer bots on this engine yet) */

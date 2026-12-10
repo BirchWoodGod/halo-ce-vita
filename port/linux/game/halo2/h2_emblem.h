@@ -1,3 +1,6 @@
+/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked EMB-n here are
+listed, with how each could be observed, at the top of h2_emblem.c (EPR-n: h2_emblem_protocol.c). */
+
 /*
 H2_EMBLEM.H
 
@@ -23,8 +26,7 @@ and the result is an ordinary alpha blended texture: no new shader program
 A player's emblem is the profile's (h2_emblem_protocol.h says what it is,
 player_profile.c's extension keeps it, after the stock checksum), or what its
 machine told the host (emblem_net.c); a bot's is made from its name.
-Halo 2 draws emblems only in multiplayer (function_bc970: emblem_active is
-0 on a campaign scenario): the campaign's armour has no emblem pass.
+Halo 2 draws emblems only in multiplayer (EMB-4): the campaign's armour has no emblem pass.
 */
 
 #ifndef __H2_EMBLEM_H
@@ -46,7 +48,7 @@ enum
 	H2_EMBLEM_TEAMS = 8,
 
 	/* what a picker edits, Halo 2's Appearance list's rows after the model
-	(c_multiplayer_settings_edit_list::v20, src/unknown_2c4e9c.cpp) */
+	- EPR-3) */
 	H2_EMBLEM_ROW_PRIMARY = 0,
 	H2_EMBLEM_ROW_SECONDARY,
 	H2_EMBLEM_ROW_EMBLEM_PRIMARY,
@@ -113,7 +115,7 @@ boolean h2_emblem_player(long player_index, struct h2_emblem *emblem);
 boolean h2_emblem_network_player(struct network_player const *player, struct h2_emblem *emblem);
 
 /* the emblem's texture, in the appearance's own four colours (Halo 2's menus
-and HUD: function_7f790 with no team, function_1392f8, src/unknown_139296.cpp).
+and HUD: EMB-2 with no team).
 NULL while it is not made (at most a few are made a frame) or there is no
 file. Good for this frame */
 struct bitmap_data *h2_emblem_bitmap(struct h2_emblem const *emblem, short kind);

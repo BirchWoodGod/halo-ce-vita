@@ -947,6 +947,9 @@ def main():
     parser.add_argument("--max-tile", type=float, default=MAX_TILE,
                         help="the changed share allowed in any one of a 16x9 grid's parts")
     parser.add_argument("--bench", action="store_true", help="also measure frame time (tools/bench.py)")
+    parser.add_argument("--rd-hash", action="store_true",
+                        help="also check the rd_ draw hash (tools/test_rd_hash.py: it sees every part of the "
+                             "lowering, and none of the look or the window); bgfx builds")
     parser.add_argument("--bench-map", action="append", help="the maps bench.py plays (default bloodgulch)")
     parser.add_argument("--bench-runs", type=int, default=3)
     parser.add_argument("--bench-ticks", type=int, default=1800)
@@ -1090,6 +1093,16 @@ def main():
                 reasons.append(f"variant {row['variant']}/{row['key']}: {row['verdict']}"
                                + (f" ({'; '.join(row.get('reasons', []))})" if row.get("reasons") else ""))
         reasons += [f"failed: {failure}" for failure in all_failures]
+        if arguments.rd_hash and not arguments.from_pictures:
+            import test_rd_hash
+            rd_problems, rd_lines = test_rd_hash.check(binary, work=str(out / "rd-hash"), display=arguments.xvfb)
+            look_problems, look_line = test_rd_hash.check_invariance(binary, work=str(out / "rd-hash"),
+                                                                     display=arguments.xvfb)
+            for line in rd_lines + [look_line]:
+                log(f"rd hash: {line}")
+            reasons += [f"rd hash: {problem}" for problem in rd_problems + look_problems] or \
+                ["rd hash: sees every part of the lowering, and none of the look or the window"]
+            looks_ok = looks_ok and not rd_problems and not look_problems
         if looks_ok and speed_ok:
             verdict = "PASS"
         elif speed_ok is None and looks_ok:

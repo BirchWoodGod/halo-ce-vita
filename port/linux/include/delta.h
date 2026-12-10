@@ -245,6 +245,13 @@ enum delta_capability
 	(GRENADE_COUNTS) to each client that agreed to it; a machine without it
 	plays as it always did, and its third and fourth counts stay its own */
 	_delta_capability_grenade_counts = 27,
+	/* OpenSauce's seats on bipeds (docs/delta/peer.md, Biped seats): on an
+	OpenSauce map a unit may ride a biped's seat, which the game's seat
+	messages name as they name a vehicle's. A machine without it drops such
+	a seat entry, so a host lets units take a biped's seat, and sends its AI
+	into one, only while every machine in its game has it. No message of
+	its own */
+	_delta_capability_biped_seats = 28,
 
 	NUMBER_OF_DELTA_CAPABILITIES
 };

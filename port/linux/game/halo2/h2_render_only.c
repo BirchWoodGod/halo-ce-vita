@@ -1,3 +1,5 @@
+/* TO RE-DERIVE (birchwood-h2 round 10): RND-1 here, see h2_render_nodes.c. */
+
 /*
 H2_RENDER_ONLY.C
 
@@ -6,7 +8,7 @@ names, at 0xA4, the nodes nothing but its drawing needs (a character's
 fingers, toes, face and eyes, a weapon's moving bits: an Elite's 30 of 55,
 a Marine's 31 of 53). Halo 2's tick does not sample their animation (they
 keep the render model's default orientations) and its draw samples them
-for the objects it draws (the Xbox's 0xbd090 / 0xbd610).
+for the objects it draws (RND-1, h2_render_nodes.c).
 
 Here, a visual-only saving with the same gameplay: an object none of whose
 own or its parents' drawing was found in the last frames does not decode

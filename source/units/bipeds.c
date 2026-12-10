@@ -277,6 +277,7 @@ symbols in this file:
 #include "structures/structure_bsp_definitions.h"
 #include "network_coop.h" /* port: port/linux/game/network_coop.c */
 #include "mcc_seats.h" /* port: port/linux/game/mcc_seats.c */
+#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 #include "mcc_script_effects.h" /* port: MCC campaign effects and host-owned possession */
 #include "mcc_movement.h" /* port: MCC weapon-authored movement penalties */
 #include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
@@ -536,6 +537,11 @@ static void biped_snap_facing(
 
 boolean debug_biped_physics = FALSE;
 boolean debug_biped_skip_update = FALSE;
+/* port: TRUE while a Custom Edition server's correction runs our biped's
+ticks again (port/linux/game/ce_replay.c): its movement only, none of what
+it did to the world (footsteps, falling damage, bumps, melee), as the
+retail Custom Edition client's replay does */
+boolean biped_replaying = FALSE;
 boolean debug_biped_skip_collision = FALSE;
 boolean debug_biped_limp_body_disable = FALSE;
 boolean rider_ejection = TRUE;
@@ -822,6 +828,9 @@ static void biped_falling_damage(
 		TEST_FLAG(definition->biped.flags, _biped_immune_to_falling_damage_bit);
 	real falling_velocity = biped->object.translational_velocity.k;
 
+	/* (port: a replay's landing hurts no one: the server's did) */
+	if (biped_replaying)
+		return;
 	/* port: MCC clients predict only the effect received from the host. */
 	if (!(cheat.jetpack || mcc_script_effect_enabled(MCC_EFFECT_JETPACK)) || biped->unit.player_index == NONE)
 	{
@@ -2038,6 +2047,9 @@ static void biped_make_footstep(
 	struct biped_datum *biped = biped_get(biped_index);
 	struct biped_definition *definition = biped_definition_get(biped->definition_index);
 
+	/* (port: a replay's steps make none) */
+	if (biped_replaying)
+		return;
 	match_assert("c:\\halo\\SOURCE\\units\\bipeds.c", 3965, global_current_collision_user_depth < MAXIMUM_COLLISION_USER_STACK_DEPTH);
 	global_current_collision_users[global_current_collision_user_depth++] = _collision_user_bipeds;
 
@@ -3927,7 +3939,7 @@ static void biped_update_moving(
 				stun_scale =
 					-(player_information->stun_movement_penalty *
 						biped->unit.body_stun - 1.f) *
-					body_stun_scale * movement_scale;
+					body_stun_scale * movement_scale; HALO2({ extern real h2_ai_spec_speed_scale(long unit_index, real run_forward_speed); stun_scale *= h2_ai_spec_speed_scale(biped_index, player_information->run_forward_speed); })
 				if (biped->unit.throttle.i <= 0.f)
 				{
 					forward_speed = player_information->sneak_backward_speed;
@@ -4183,7 +4195,8 @@ static void biped_update_moving(
 		if (!TEST_FLAG(out_flags, _biped_physics_out_cannot_stand_bit))
 			biped_update_jumping(biped_index, animation);
 
-		if (biped->unit.melee_attack_state == _unit_melee_attack_impact &&
+		if (!biped_replaying &&
+			biped->unit.melee_attack_state == _unit_melee_attack_impact &&
 			biped->biped.impact_target_object_index != NONE)
 		{
 			struct object_datum *target = object_get(
@@ -4262,10 +4275,13 @@ static void biped_update_moving(
 			--global_current_collision_user_depth;
 		}
 
-		biped_bumped_object(
-			biped_index,
-			physics.bumped_object_index,
-			&physics.velocity);
+		if (!biped_replaying)
+		{
+			biped_bumped_object(
+				biped_index,
+				physics.bumped_object_index,
+				&physics.velocity);
+		}
 		biped_falling_damage(biped_index, physics.landing_velocity);
 
 		SET_FLAG(
@@ -4367,11 +4383,17 @@ boolean biped_update(
 	{
 		struct object_datum *parent = object_get(biped->object.parent_object_index);
 
-		if (parent->object.type==_object_type_vehicle)
+		/* port: OpenSauce lets bipeds have seats: on an OpenSauce map a
+		biped's rider is updated as a vehicle's, as OpenSauce has it
+		(port/linux/game/opensauce_units.c) */
+		if (parent->object.type==_object_type_vehicle || opensauce_units_rides_biped(biped_index))
 		{
-			struct unit_datum *vehicle = vehicle_get(biped->object.parent_object_index);
+			struct unit_datum *vehicle = parent->object.type==_object_type_vehicle ?
+				vehicle_get(biped->object.parent_object_index) : unit_get(biped->object.parent_object_index);
 
-			biped_vehicle_speech(biped_index);
+			/* (a vehicle's passengers' dialogue: a biped's riders have none) */
+			if (parent->object.type==_object_type_vehicle)
+				biped_vehicle_speech(biped_index);
 			if (TEST_FLAG(biped->unit.control_flags, _unit_control_action_bit))
 				unit_try_and_exit_seat(biped_index);
 
@@ -4489,6 +4511,10 @@ boolean biped_update(
 		HALO_PERF_END(_halo_perf_bipeds_movement);
 		biped_verify_object_vectors(biped_index, "post-dead/air/land/slip");
 
+		/* (port: not in a replay: its melee, footsteps and danger were the
+		first run's) */
+		if (biped_replaying)
+			goto movement_done;
 		if (!biped->biped.player_melee_ticks)
 		{
 			if (biped->unit.player_index!=NONE &&
@@ -4555,7 +4581,13 @@ boolean biped_update(
 		biped_try_to_make_footsteps(biped_index);
 		biped_falling_danger(biped_index);
 		biped_check_discard(biped_index);
+	movement_done:;
 	}
+
+	/* port: a seated player's melee from a seat that allows it, OpenSauce's
+	(only on an OpenSauce map: port/linux/game/opensauce_units.c) */
+	if (!biped_replaying)
+		opensauce_units_biped_seated_melee(biped_index);
 
 	HALO_PERF_BEGIN(_halo_perf_bipeds_animation);
 	if (unit_update_animation(biped_index, &animation)==1)

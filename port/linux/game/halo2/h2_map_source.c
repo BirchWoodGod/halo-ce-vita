@@ -73,10 +73,10 @@ static boolean const source_subsystems[k_h2_map_source_kind_count][k_h2_map_subs
 		TRUE,  /* weapons */
 		TRUE,  /* effects */
 		TRUE,  /* decorators */
-		FALSE, /* loading */
-		FALSE, /* script_text */
+		TRUE,  /* loading (mainmenu.map's globals\loading_screen bitmaps, decoded through the source) */
+		TRUE,  /* script_text (the globals' language pack: its offsets the map file's) */
 		FALSE, /* tag_window */
-		FALSE, /* emblems */
+		TRUE,  /* emblems (shared.map's 16-bit 128-texel ones, made the file's size) */
 		FALSE, /* bump_sidecar (textures.dat's) */
 		FALSE, /* texture_sidecar (textures.dat's) */
 		FALSE, /* bands */
@@ -93,9 +93,9 @@ static struct h2_map_layout const source_layouts[k_h2_map_source_kind_count] =
 {
 	/* the Xbox's: a bitmap data element of 0x74 bytes, its resource at 0x1C
 	and its size at 0x34; the lightmaps' palettes as they are */
-	{0x74, 0x1C, 0x34, 4.0f, 1.0f, 1.0f, 0x6C, 2},
+	{0x74, 0x1C, 0x34, 4.0f, 1.0f, 1.0f, 0x6C, 2, 2, 0x64},
 	/* MCC's: 0xA8, 0x38 and 0x50; its 32-bit pages toned down (h2_level.c) */
-	{0xA8, 0x38, 0x50, 2.4f, 1.3f, 1.6f, 0x60, 1},
+	{0xA8, 0x38, 0x50, 2.4f, 1.3f, 1.6f, 0x60, 1, 1, 0x68},
 };
 
 /* ---------- globals */
@@ -421,6 +421,54 @@ unsigned char *h2_map_source_section_vertices(
 
 /* ---------- public code: bitmaps */
 
+/* the Xbox's P8 bump maps' palette (format 17: a texel an index, the normal
+its entry's red, green, blue - x, y, z -, A8R8G8B8): not in the maps, read
+off them - each Xbox P8 bump texel's index against the same texel of MCC's
+32-bit copy of that bitmap (work/h2-xbox/tools/p8_palette.py: shared.map's
+bump maps, 9 of them, all 256 indices, no index with two colours). Not Halo
+CE's vector palette (bitmaps.c), whose flat normal is another index */
+static unsigned long const source_p8_bump_palette[256] =
+{
+	0xFF7E7EFF, 0xFF7E7FFF, 0xFF7E80FF, 0xFF7E81FF, 0xFF7F7EFF, 0xFF7F7FFF, 0xFF7F80FF, 0xFF7F81FF,
+	0xFF807EFF, 0xFF807FFF, 0xFF8080FF, 0xFF8081FF, 0xFF817EFF, 0xFF817FFF, 0xFF8180FF, 0xFF8181FF,
+	0xFF7F82FF, 0xFF837FFF, 0xFF7D7FFF, 0xFF8183FF, 0xFF817CFF, 0xFF7C82FF, 0xFF8481FF, 0xFF7D7CFF,
+	0xFF7F85FF, 0xFF847DFF, 0xFF7A80FF, 0xFF8484FF, 0xFF807AFF, 0xFF7C85FF, 0xFF877FFF, 0xFF7A7CFF,
+	0xFF8288FF, 0xFF8479FF, 0xFF7883FF, 0xFF8884FF, 0xFF7C77FF, 0xFF7D89FF, 0xFF897BFF, 0xFF767DFF,
+	0xFF8689FF, 0xFF8275FF, 0xFF7787FF, 0xFF8C81FF, 0xFF7877FF, 0xFF808DFF, 0xFF8977FF, 0xFF7381FF,
+	0xFF8B88FF, 0xFF7E72FF, 0xFF788CFF, 0xFF8E7CFF, 0xFF7379FF, 0xFF858EFF, 0xFF8671FF, 0xFF7187FE,
+	0xFF9085FE, 0xFF7871FE, 0xFF7C91FE, 0xFF8E76FE, 0xFF6E7EFE, 0xFF8C8EFE, 0xFF816DFE, 0xFF728EFE,
+	0xFF937FFE, 0xFF7173FE, 0xFF8394FE, 0xFF8C6FFE, 0xFF6B85FE, 0xFF938BFE, 0xFF796BFE, 0xFF7794FE,
+	0xFF9577FD, 0xFF6A78FD, 0xFF8B95FD, 0xFF8669FD, 0xFF6C8DFD, 0xFF9884FD, 0xFF716CFD, 0xFF7E99FD,
+	0xFF936FFD, 0xFF6680FD, 0xFF9392FD, 0xFF7E65FD, 0xFF6F96FD, 0xFF9B7BFC, 0xFF6871FC, 0xFF879BFC,
+	0xFF8D67FC, 0xFF658AFC, 0xFF9B8BFC, 0xFF7365FC, 0xFF779DFC, 0xFF9B71FC, 0xFF6279FC, 0xFF929AFC,
+	0xFF8460FB, 0xFF6795FB, 0xFFA181FB, 0xFF6969FB, 0xFF81A1FB, 0xFF9666FB, 0xFF5E84FB, 0xFF9C94FB,
+	0xFF785EFB, 0xFF6E9FFB, 0xFFA275FA, 0xFF5F71FA, 0xFF8EA2FA, 0xFF8D5DFA, 0xFF5F91FA, 0xFFA48AFA,
+	0xFF6C60FA, 0xFF79A6FA, 0xFF9F68F9, 0xFF597DF9, 0xFF9B9DF9, 0xFF8058F9, 0xFF659EF9, 0xFFA97CF9,
+	0xFF5F67F9, 0xFF87A9F8, 0xFF975CF8, 0xFF578BF8, 0xFFA694F8, 0xFF7157F8, 0xFF6FA8F8, 0xFFA86DF8,
+	0xFF5673F7, 0xFF96A7F7, 0xFF8A54F7, 0xFF5B9AF7, 0xFFAE86F7, 0xFF625CF7, 0xFF7EAFF7, 0xFFA25EF6,
+	0xFF5082F6, 0xFFA59FF6, 0xFF7A50F6, 0xFF64A8F6, 0xFFB075F6, 0xFF5567F5, 0xFF8FB0F5, 0xFF9552F5,
+	0xFF5194F5, 0xFFB092F5, 0xFF6852F4, 0xFF72B2F4, 0xFFAC64F4, 0xFF4C77F4, 0xFFA1AAF4, 0xFF854AF4,
+	0xFF58A5F3, 0xFFB780F3, 0xFF575BF3, 0xFF85B7F3, 0xFFA254F3, 0xFF498AF2, 0xFFB09EF2, 0xFF7149F2,
+	0xFF65B3F2, 0xFFB66CF2, 0xFF4A6AF1, 0xFF99B5F1, 0xFF9248F1, 0xFF4C9EF1, 0xFFBB8DF0, 0xFF5D4FF0,
+	0xFF78BCF0, 0xFFAF59F0, 0xFF427DF0, 0xFFACACEF, 0xFF7D42EF, 0xFF58B0EF, 0xFFBF78EF, 0xFF4C5CEE,
+	0xFF8EBFEE, 0xFFA048EE, 0xFF4294EE, 0xFFBB9CED, 0xFF6743ED, 0xFF69BEED, 0xFFBB61ED, 0xFF3F6FED,
+	0xFFA4B9EC, 0xFF8C3DEC, 0xFF4AAAEC, 0xFFC486EB, 0xFF514DEB, 0xFF80C5EB, 0xFFAF4DEB, 0xFF3A86EA,
+	0xFFB8ABEA, 0xFF743AEA, 0xFF5ABCEA, 0xFFC56DE9, 0xFF405FE9, 0xFF99C4E9, 0xFF9C3DE9, 0xFF3E9FE8,
+	0xFFC696E8, 0xFF5B40E8, 0xFF70C9E7, 0xFFBD55E7, 0xFF3576E7, 0xFFB1BAE7, 0xFF8334E6, 0xFF4AB6E6,
+	0xFFCD7DE6, 0xFF454EE5, 0xFF8ACDE5, 0xFFAD40E5, 0xFF3391E4, 0xFFC4A7E4, 0xFF6834E4, 0xFF5EC8E3,
+	0xFFCA61E3, 0xFF3465E3, 0xFFA5C8E3, 0xFF9531E2, 0xFF3BACE2, 0xFFD18EE2, 0xFF4E3FE1, 0xFF79D3E1,
+	0xFFBD48E1, 0xFF2C80E0, 0xFFBEB9E0, 0xFF792CE0, 0xFF4CC3DF, 0xFFD471DF, 0xFF3852DF, 0xFF96D3DE,
+	0xFFA833DE, 0xFF2F9EDD, 0xFFD1A1DD, 0xFF5B31DD, 0xFF66D4DC, 0xFFCC54DC, 0xFF296DDC, 0xFFB3C9DB,
+	0xFF8C27DB, 0xFF3BBADB, 0xFFDA84DA, 0xFF4040DA, 0xFF84DBD9, 0xFFBB3AD9, 0xFF258CD9, 0xFFCBB5D8,
+	0xFF6C26D8, 0xFF52D0D8, 0xFFD964D7, 0xFF2B59D7, 0xFFA4D7D6, 0xFFA027D6, 0xFF2CACD6, 0x008080FF,
+};
+
+unsigned long const *h2_map_source_p8_bump_palette(
+	void)
+{
+	return source_p8_bump_palette;
+}
+
 boolean h2_map_source_bitmap_image(
 	struct h2_cache *cache,
 	unsigned long bitmap_address,
@@ -605,8 +653,8 @@ unsigned char *h2_map_source_bitmap_bgra(
 	unsigned short format = image->format;
 	unsigned char *top, *out;
 
-	if (!(format == 0 || format == 1 || format == 3 || format == 6 || format == 8 || format == 9 || format == 10 ||
-			format == 11 || format == 14 || format == 15 || format == 16) ||
+	if (!(format == 0 || format == 1 || format == 2 || format == 3 || format == 6 || format == 8 || format == 9 || format == 10 ||
+			format == 11 || format == 14 || format == 15 || format == 16 || (format == 17 && h2_map_source_kind(cache) == _h2_map_source_xbox)) ||
 		!(top = h2_map_source_bitmap_top(cache, image, &bytes)))
 	{
 		return NULL;
@@ -655,11 +703,19 @@ unsigned char *h2_map_source_bitmap_bgra(
 				if (format == 10)
 					o[3] = 255;
 				break;
+			case 17:  /* the Xbox's p8 bump: its palette's entry (A R G B: index 255 the cut-out, alpha 0) */
+				v = (unsigned int)source_p8_bump_palette[top[i]];
+				o[0] = (unsigned char)(v & 255), o[1] = (unsigned char)(v >> 8 & 255);
+				o[2] = (unsigned char)(v >> 16 & 255), o[3] = (unsigned char)(v >> 24 & 255);
+				break;
 			case 0:   /* a8 */
 				o[0] = o[1] = o[2] = 255, o[3] = top[i];
 				break;
 			case 1:   /* y8 */
 				o[0] = o[1] = o[2] = top[i], o[3] = 255;
+				break;
+			case 2:   /* ay8: the one byte both */
+				o[0] = o[1] = o[2] = o[3] = top[i];
 				break;
 			case 3:   /* a8y8 */
 				p = top + 2 * i;

@@ -37,6 +37,114 @@ exports' field names; private references, nothing of them kept here):
   vehicle ...; a block a character leaves empty is its parent's.
 */
 
+/* TO RE-DERIVE (birchwood-h2 round 9). These rules were taken from Halo 2
+decompilations; the citations are gone and each rule is kept as it is until
+it is derived again from what can be observed - the real game (MCC, or the
+H2EK's tag test) against this port on the owner's maps. Each: the rule, and
+how it could be observed.
+  AI-1  squad counts by difficulty (easy/normal the normal count, heroic the
+        mean, legendary the insane one): count each squad's placed actors on
+        each difficulty at a mission's start (03a's e1 squads differ).
+  AI-2  starting location priority ("always place" 100, else the seat type;
+        ties random, freed when all were taken): a squad with more locations
+        than its count, noted which are filled over several starts.
+  AI-3  order endings each 2 s (the last ending that holds wins; its delay
+        counts down and then gives the order whatever the triggers do;
+        latching triggers; AND/OR): time a squad's move after its trigger in
+        the real game (03a's e1 to e2 fallbacks; a delayed ending).
+  AI-4  ai_disposable (the 25 m / 10 s rule, the model's disappear distance,
+        the PVS sight test, once a second, new actors not disposable): watch
+        a disposable squad's actors vanish as the player leaves (05a, 06b).
+  AI-5  a squad's secondary areas and its trigger: watch the squad move there
+        when the trigger holds, and say the set's dialogue.
+  AI-6  berserk (the charge's "berserk whenever charge"; the last Brute of a
+        squad): a Brute charge, and the 08a Brute pair with one shot dead
+        (the real survivor's "brsrk" line was heard).
+  AI-7  a starting location's ai index names its first placed actor (the
+        counts, ai_erase, ai_kill, ai_vehicle_exit, ai_migrate on it alone):
+        a script call naming "squad/location" after that actor died.
+  AI-8  ai_erase deletes the squad's vehicles but one a player is in: erase a
+        squad with vehicles with the player aboard one.
+  AI-9  a squad's strength over its actor count, the dead kept: ai_strength
+        printed in the real game's console while a squad is shot down.
+  AI-10 the order time (written at every order given): an "after A ticks"
+        ending re-given the same order.
+  AI-11 command scripts (HALO_H2_CS_IN_ACTOR, off by default; their overrides
+        all clear at the start; facing and aiming apart; cs_shoot's
+        engagement): a cs_ script's actor in the real game - 08b's Johnson
+        aiming at Tartarus is the observed case.
+  AI-12 "fighting" (status above alert, fresh within 20 s): ai_fighting_count
+        on 03a's e1 rooftop wave (the tag test read 5).
+  AI-13 cs_abort_on_* tests and the Force combat status floor: an order with
+        a force status, an actor's status read.
+  AI-14 actor activation (HALO_H2_ACTOR_ACTIVATION, off by default): actors
+        of another BSP after a switch - updated or asleep.
+  AI-15 cs_go_to ends on arrival or failure (pathfinding failsafe retries):
+        a go-to to an unreachable point.
+  AI-16 cs_approach (within <distance>; beyond <max> not approached).
+  AI-17 a hop's ballistic launch (least speed + 0.03, vertical >= 1.2): the
+        tag test's Tartarus over 08b's gap rose 0.65 and landed 2 s later.
+  AI-18 the actor types' leaders (Grunt: Elite; Brute: Prophet).
+  AI-19 path settings and hop rules (hints from their own sector; walkable
+        bit; step sectors; edge widths): actors' routes over jumps and
+        hoists in 05a/06a.
+  AI-20 an object's AI point (body marker; head when looking): aim at a
+        biped's body and look at its head (08b's Johnson).
+  AI-21 cs_grenade, cs_set_behavior, cs_deploy_turret's steps.
+  AI-22 firing patterns at run time (the accuracy ramp's blend; no weapon
+        entry fallback): a Jackal's or Elite's burst spread over time.
+  AI-23 which perception entry an actor sees with.
+  AI-24 the shield glow's damage sum and decay (look observed: veins, not a
+        white blob).
+  AI-25 ai_magically_see (5 s marks; awareness; remembered places): 03a's e8
+        Grunts read 4 within 2.6 s, visible by 7 s in the real engine.
+  AI-26 actors boarding the player's vehicle (12 wu, 24 for their squad,
+        health 0.5).
+  AI-27 combat dialogue of a command script's actor (cs_enable_dialogue).
+  AI-28 ai_scene and cs_switch.
+  AI-29 the AI's human plane (thrust scale).
+  AI-30 major upgrades walked up the major character chain.
+  AI-31 follow orders (each 2 s; 10 areas at most; positions out of the
+        active areas let go).
+  AI-32 the AI globals' danger values' order (0x20..0x2C).
+  AI-33 actor vitality by difficulty (heroic half way).
+  AI-34 clumps (6 wu, by team, a new one at the actor's own place).
+  AI-35 the leader-dead, peer-dead and scary-target retreats.
+  AI-36 the Flood's infect impulse.
+  AI-37 the grenade impulse at a target seen.
+  AI-38 danger crouch (behaviour 0x31: crouch over the engage properties'
+        crouch danger threshold, stand under the stand threshold; no engage
+        properties in the chain, none; "disallow crouch", never): Grunts
+        under fire in 03a's e1 in MCC, crouching and standing.
+  AI-39 presearch (an orphaned target guarded for a time drawn between the
+        character's presearch bounds, shared by the clump; ended early once
+        the target is past the min certainty radius; none for a place only
+        magically seen): 05a's ridge in MCC, the player out of sight.
+  AI-40 a unit's scariness (its character's, or the AI globals' player
+        scariness; plus its weapon's; plus berserk): AI-41's runs.
+  AI-41 the scary target retreat (the threshold, the facing test - aim
+        within 25 degrees or passing within 1.5 wu): the tag test's 05a ridge
+        Grunts against two ODSTs (5-15 flee lines in 2.5 s) observed it;
+        the threshold and the angle against other weapons and distances.
+Re-derived by observation (round 10, no longer TO RE-DERIVE):
+  AI-42 the ai index: its type in the top two bits - 0 a squad (its index
+        in the low 16 bits), 1 a squad group (low 16), 3 a starting location
+        (the squad in bits 16..29, the location in the low 16); 0xFFFF....
+        the ai_current_* specials. Observed: every compiled ai constant of
+        the owner's 15 Xbox campaign maps (7,964 of them) against its own
+        source text in the script string data - each squad's and group's
+        name, each "squad/location" (tools10/ai_index.py,
+        runs/r10-ai-index.txt; names compare without case). Type 2 (an
+        actor) is never compiled - it is only made at run time - so it is
+        this port's own use of the free value.
+The HALO_H2_DECOMP blocks (the oracle, h2d_leaves.c) are an opt-in test
+build against libh2d, off in every build; they add no rule. AI-38..AI-41
+were read from a disassembly of the H2EK's tag test program (code
+addresses 0xa....., not the H2EK's public tags), so they are marked here
+like the rest; their addresses and the actor and prop field offsets read
+with them are gone (round 10). Runs of the tag test (its console, its
+debug output, frames) are observations and stay cited. */
+
 /* ---------- headers */
 
 #include "cseries.h"
@@ -597,7 +705,8 @@ H2_ALIGN static short character_gather(struct h2_ai *ai, long tag)
 #if defined(HALO_H2_DECOMP)
 H2_ALIGN static unsigned long character_weapon_properties(struct h2_ai const *ai, struct character const *c, long weapon);
 
-/* (the decompilation's oracle, h2d_oracle.c) a character's (its char tag)
+/* (the opt-in comparison build only, HALO_H2_DECOMP: h2d_oracle.c compares
+this with libh2d's; no rule is taken from it) a character's (its char tag)
 chain as character_gather makes it, then: its block at field of
 element_size (property_find: the first element of the first non-empty one up
 the chain), or with weapon != NONE its weapons' entry for the weapon
@@ -650,7 +759,7 @@ H2_ALIGN unsigned long h2_ai_oracle_character(struct h2_cache *cache, long tag, 
 #endif
 
 /* a character's weapons properties for a weapon (that weapon's entry up the
-chain; 0 none: function_1e5280 has no fallback. A sniper's beam rifle has no
+chain; 0 none: no fallback - TO RE-DERIVE, AI-22. A sniper's beam rifle has no
 entry anywhere: given a plasma pistol's, it backed away from a player 5 wu off
 and did not fire, the real one stands and hits in 8.4 s) */
 H2_ALIGN static unsigned long character_weapon_properties(struct h2_ai const *ai, struct character const *c, long weapon)
@@ -1034,8 +1143,8 @@ H2_ALIGN struct h2_ai *h2_ai_gather(
 		}
 	}
 	/* each variant's rank above it: its character's major character (0x24,
-	halo2-upstream-work function_1e0850 walks the chain as a squad places an
-	actor, by the chances of its major upgrade), with the same weapon. The
+	walked as a squad places an actor, by the chances of its major upgrade -
+	TO RE-DERIVE, AI-30), with the same weapon. The
 	variants so added are walked in their turn: Grunt, major, ultra */
 	for (i = 0; i < ai->variant_count; i++)
 	{
@@ -1324,8 +1433,8 @@ H2_ALIGN static void actor_write(struct h2_ai const *ai, struct character const 
 		a->panic.cower_time_lower_bound = readf_or(cache, r ? r + 0x14 : 0, 2.0f);
 		a->panic.cower_time_upper_bound = readf_or(cache, r ? r + 0x18 : 0, 4.0f);
 		a->panic.panic_chance_friend_killed = readf_or(cache, r ? r + 0x30 : 0, 0.0f);
-		/* (the actor types' leaders, retail's table at 0x471088 - unknown_25d690.cpp -:
-		a Grunt's is the Elite, a Brute's the Prophet, no one else's) */
+		/* (the actor types' leaders: a Grunt's is the Elite, a Brute's the
+		Prophet, no one else's - TO RE-DERIVE, AI-18) */
 		a->panic.panic_leader_type = c->ce_type == _actor_grunt ? _actor_elite : _actor_none;
 		a->panic.panic_chance_leader_type_killed = readf_or(cache, r ? r + 0x2C : 0, 0.0f);
 		a->panic.panic_damage_threshold = 0.0f;
@@ -1388,7 +1497,7 @@ H2_ALIGN static void actor_write(struct h2_ai const *ai, struct character const 
 		+0: 1 "danger crouch allow movement", 0x40 "disallow crouch" -, which
 		this engine's definition has no field for: its unused firing position
 		words - h2_ai_danger_crouch. A character with no engage properties in
-		its chain is never crouched by danger: the getter, 0xa05800, gives none) */
+		its chain is never crouched by danger: AI-38) */
 		memset(a->firing_position.unused_firing_position, 0, sizeof(a->firing_position.unused_firing_position));
 		if (c->engage)
 		{
@@ -1633,7 +1742,7 @@ same, actor_combat.c; 4 a second only with no firing pattern at all -
 
 		n->grenade_type = read16(cache, g + 0x04);
 		n->trajectory_type = read16(cache, g + 0x06);
-		/* (Halo 2 throws at a target it sees - its grenade impulse, 0x1ae680 -:
+		/* (Halo 2 throws at a target it sees - its grenade impulse (AI-37) -:
 		this engine's "visible target" stimulus; 0 is "never") */
 		n->stimulus_type = 1;
 		n->minimum_enemy_count = read16(cache, g + 0x0A);
@@ -2024,10 +2133,9 @@ H2_ALIGN boolean h2_ai_write(
 				d->maneuver_squad_index = NONE;
 				/* (Halo 2's counts as they are: easy and normal the normal one,
 				heroic their mean, legendary the insane one - a count of 0 places
-				no one, whatever the squad's locations; halo2-decompiled
-				unknown_2003a0.cpp 0x201520, retail's jump table at 0x201a40.
-				This engine's encounter_create picks min, (min + max) / 2 and
-				max the same way) */
+				no one, whatever the squad's locations. TO RE-DERIVE (AI-1,
+				see the list at the top). This engine's encounter_create picks
+				min, (min + max) / 2 and max the same way) */
 				d->min_count = (short)MAX(s->normal_count, 0);
 				d->max_count = (short)MAX(s->insane_count, 0);
 				d->major_upgrade = s->major_upgrade >= 0 && s->major_upgrade < NUMBER_OF_ACTOR_MAJOR_UPGRADES ?
@@ -2090,6 +2198,7 @@ H2_ALIGN boolean h2_ai_write(
 #include "ai/ai_script.h"
 #include "ai/actions.h"
 #include "ai/props.h"
+#include "ai/ai_debug.h"
 #include "models/model_animation_definitions.h"
 #include "items/weapon_definitions.h"
 #include "units/unit_definitions.h"
@@ -2125,6 +2234,15 @@ H2_ALIGN static void deck_carry(void);
 #ifdef HALO_LINUX
 #include "render_epoch.h"
 #endif
+
+/* (h2_ai_spec.inc, h2_state_trace.c) */
+static void spec_actor_update(long actor_index);
+static void spec_actor_hit(long actor_index);
+static void spec_reset(void);
+static void spec_actor_orders(long actor_index);
+static void spec_leader_grenade(long actor_index, long threat);
+void h2_state_trace_event(char const *kind, long id, long other, double a, double b, double c, double d, char const *text);
+boolean h2_state_trace_events_on(void);
 
 char const *cache_files_map_directory(void);
 long *hs_runtime_arguments_evaluate_all(long thread_index, short maximum, short *count, boolean initialize);
@@ -2171,8 +2289,9 @@ enum
 	CE_REFERENCE_SQUAD = 2,
 
 	/* a command script's override of its actor's orders (all clear when it
-	begins: halo2-upstream-work's function_257d80 clears each of them, so an
-	actor running one does nothing by itself until the script enables it) */
+	begins, so an actor running one does nothing by itself until the script
+	enables it - TO RE-DERIVE, AI-11; the scripts' own cs_enable_* calls at
+	each script's top are written for it) */
 	CS_MOVE = 1,
 	CS_FACE = 2,
 	CS_AIM = 4,
@@ -2201,9 +2320,9 @@ enum
 	RT_MAXIMUM_ENDINGS = 8,
 	RT_MAXIMUM_ENDING_TRIGGERS = 8,
 	RT_MAXIMUM_CONDITIONS = 8,
-	RT_ORDER_TICKS = 60,          /* (0x201c80: twice the tick rate, at its tenth tick) */
+	RT_ORDER_TICKS = 60,          /* (twice the tick rate, at its tenth tick: AI-3) */
 	RT_ORDER_PHASE = 10,
-	RT_SQUAD_STATUS_TICKS = 15,   /* (0x201c80: half the tick rate) */
+	RT_SQUAD_STATUS_TICKS = 15,   /* (half the tick rate: AI-31) */
 };
 
 struct rt_squad
@@ -2232,8 +2351,7 @@ struct rt_squad
 	/* the reference frame each location is in (NONE: the world's) */
 	short location_frames[MAXIMUM_CE_STARTING_LOCATIONS];
 	/* (each location's placement priority: the "always place" flag 0x1C bit 3,
-	100, else its seat type 0x2A - halo2-decompiled unknown_2003a0.cpp
-	0x2039d0) */
+	100, else its seat type 0x2A - TO RE-DERIVE, AI-2) */
 	short location_priorities[MAXIMUM_CE_STARTING_LOCATIONS];
 	/* (each location's swarm count 0x2E: the infection forms a swarm character's location places - 04b's lab
 	infection squads, 4 locations of 5) */
@@ -2242,10 +2360,12 @@ struct rt_squad
 	squad's - the scenario's script index, NONE) */
 	short location_scripts[MAXIMUM_CE_STARTING_LOCATIONS];
 	short script;
+	short start_status;   /* (spec h2/ai-model.md R-AS6: its actors' status before any contact, 1..3) */
 	short placed;         /* actors placed so far (ai_spawn_count) */
 	short living_seen;    /* (the log: deaths) */
 	short order;          /* its order now (NONE) */
 	long order_time;      /* when it was given */
+	boolean order_scripted; /* (h2-r4: an ai_set_orders call gave it its order, not its placement) */
 	short engaged_order;  /* (the order "engaged" holds for: "suppress combat until engaged") */
 	boolean engaged;
 	/* (a follow order: which of its areas are active, when that was worked
@@ -2259,20 +2379,18 @@ struct rt_squad
 	/* (Halo 2's squad +0x62/+0x64/+0x66: an order an ending chose that waits
 	for its delay - the order, its countdown in ticks (less two seconds each
 	pass), the ending - NONE: none; cleared whenever the squad is given an
-	order. halo2-decompiled unknown_2003a0.cpp 0x202be0, 0x202720) */
+	order. TO RE-DERIVE, AI-3) */
 	short pending_order, pending_ending;
 	long pending_ticks;
-	/* (ai_disposable: Halo 2's clump's +0x38 - the last time one of its actors
-	saw an enemy within 25 m, NONE never - and +0x3c, a disposal pending;
-	halo2-decompiled unknown_26b230.cpp 0x268c90. Halo 2 keeps these per
-	clump - the actors that share their perception -; this engine has no
-	clumps: the squad stands in) */
+	/* (ai_disposable: the last time one of the squad's actors saw an enemy
+	within 25 m, NONE never, and a disposal pending - TO RE-DERIVE, AI-4.
+	This engine has no clumps (the actors that share their perception): the
+	squad stands in) */
 	long enemy_close_time;
 	boolean dispose_pending;
-	/* (Halo 2's squad +0x08: its actors - one more as one is put in it, placed
-	or migrated (0x203d70), one less as a living one leaves (0x203ed0), the
-	dead and the erased kept (0x1e1a00): ai_strength's and ai_living_fraction's
-	share) */
+	/* (the squad's actors - one more as one is put in it, placed or migrated,
+	one less as a living one leaves, the dead and the erased kept:
+	ai_strength's and ai_living_fraction's share; TO RE-DERIVE, AI-9) */
 	short actor_count;
 };
 
@@ -2291,7 +2409,7 @@ struct rt_trigger
 	short combination;          /* 0 OR, 1 AND */
 	short condition_count;
 	/* (its flags +0x20, bit 0 "latch on when true": once it held it holds
-	for the rest of the level - Halo 2's bit vector g_5044cc, 0x290e20) */
+	for the rest of the level - AI-3) */
 	unsigned long flags;
 	boolean latched;
 	struct rt_condition conditions[RT_MAXIMUM_CONDITIONS];
@@ -2318,8 +2436,8 @@ enum
 	H2_ORDER_ACTIVE_CAMO = 0x40,
 	H2_ORDER_SUPPRESS_COMBAT = 0x80,
 	RT_MAXIMUM_ORDER_AREAS = 32,
-	RT_FOLLOW_TICKS = 60,         /* (function_203bf0's 2 seconds) */
-	RT_MAXIMUM_ACTIVE_AREAS = 10, /* (function_204450) */
+	RT_FOLLOW_TICKS = 60,         /* (2 seconds - AI-31) */
+	RT_MAXIMUM_ACTIVE_AREAS = 10, /* (AI-31) */
 };
 
 struct rt_area
@@ -2350,9 +2468,9 @@ struct rt_order
 	short area_count;     /* (its primary area set's) */
 	struct rt_area areas[RT_MAXIMUM_ORDER_AREAS];
 	/* (its secondary area set, 0x5C, and the trigger that moves its squad to
-	it, 0x64 - combination, dialogue type, triggers: halo2-decompiled
-	unknown_2003a0.cpp 0x202be0; a squad's areas then the secondary ones,
-	squad +0x60, until it is given an order again, 0x202e90) */
+	it, 0x64 - combination, dialogue type, triggers: the blocks read off the
+	maps' orders; a squad's areas then the secondary ones until it is given
+	an order again - TO RE-DERIVE, AI-5) */
 	short area2_count;
 	struct rt_area areas2[RT_MAXIMUM_ORDER_AREAS];
 	short secondary_combination, secondary_dialogue, secondary_trigger_count;
@@ -2409,8 +2527,8 @@ vertices 0 1 the top edge, 2 3 the bottom one, byte 0x0C its flags, 0x0D the
 jump heights it takes (bit 0 down, 1 step, 2 crouch, 3 stand, 4 storey, 5 tower),
 0x0E the sector it lands in. Hoist link (5): 0 the sector on top, vertices 1 the
 bottom, 2 the top, 3 the facing; byte 0x0C its height, bit 0 step, 1 crouch, 2
-stand. Halo 2 (path.cpp 0x272020) takes a hint from the sector that owns it
-only: a jump goes down, a hoist up) */
+stand. A hint is taken from the sector that owns it only: a jump goes down,
+a hoist up - TO RE-DERIVE, AI-19) */
 enum { RT_HOP_JUMP = 1, RT_HOP_HOIST = 5, RT_HOP_WALL_JUMP = 6 };
 
 struct rt_nav_hop
@@ -2423,8 +2541,7 @@ struct rt_nav_hop
 	unsigned char heights;    /* (byte 0x0D: a jump's height bits) */
 };
 
-/* what an actor's route may take (Halo 2's path settings, unknown_1f9240.cpp
-0x1f9240): the hint types (bit k: type k; bit 0 the sectors' own links), the
+/* what an actor's route may take (its path settings, AI-19): the hint types (bit k: type k; bit 0 the sectors' own links), the
 jump heights (a mask; any: its jump height is infinite) and its movement hints
 (0x400 hoist step, 0x800 hoist crouch, 0x1000 hoist stand) */
 struct rt_path_settings
@@ -2449,7 +2566,7 @@ struct rt_nav
 	long search_limit;        /* (sectors a search may take, then the nearest reached; 0: all) */
 	unsigned char kinds[64];  /* (the last route's: a hop's type at its take-off) */
 	long *first_link;
-	unsigned short *sector_flags; /* (bit 0: a sector a route may enter - path.cpp 0x271630) */
+	unsigned short *sector_flags; /* (bit 0: a sector a route may enter - AI-19) */
 	struct rt_nav_link *links;
 	real_point3d *vertices;
 	float *bounds;            /* each sector's x0 y0 x1 y1 z0 z1 */
@@ -2507,9 +2624,8 @@ struct rt_cs_action
 };
 
 struct rt_command_script;
-/* an action's step, each tick until it is done: Halo 2's per-type arms of
-halo2-decompiled unknown_257d00.cpp 0x258cf0 / 0x259430 (CS_STEP_CONTINUE:
-it goes on, CS_STEP_DONE: the thread goes on) */
+/* an action's step, each tick until it is done (CS_STEP_CONTINUE: it goes
+on, CS_STEP_DONE: the thread goes on) */
 typedef short (*rt_cs_action_step)(struct rt_command_script *c, struct rt_cs_action *action);
 enum { CS_STEP_CONTINUE = 0, CS_STEP_DONE = 2 };
 
@@ -2537,8 +2653,7 @@ struct rt_command_script
 	short role_count;
 	long roles[RT_MAXIMUM_SCENE_ROLES]; /* (the actor of each of its roles) */
 	long start_time, run_time; /* (the tick its thread was made, last run by its actor's update) */
-	/* (a blocking cs_ function's action - Halo 2's cs->type and its values,
-	halo2-decompiled unknown_276f80.cpp: what the function was given, its
+	/* (a blocking cs_ function's action: what the function was given, its
 	start; action_step: NULL none, else the step its thread waits on with
 	HALO_H2_CS_IN_ACTOR, sleep -3) */
 	struct rt_cs_action action;
@@ -2548,8 +2663,8 @@ struct rt_command_script
 
 /* Halo 2's AI scenes (scenario 0x170, 0x18 each: name, flags, triggers 0x08,
 roles 0x10; a role 0x10: name, group 4 - which of ai_scene's ai it comes
-from): halo2-upstream-work unknown_290e20.cpp function_291b40 reads them, and
-MCC's maps have the same layout */
+from): the layout read off the maps (MCC's and the Xbox's alike: their
+names and roles' names are where it says) */
 struct rt_scene
 {
 	char name[48];
@@ -2631,6 +2746,10 @@ static struct
 	/* (a driver this engine drives: its ticks without a path to its command
 	script's point) */
 	short drive_pathless[RT_MAXIMUM_ACTORS];
+	/* (h2-r4, driver_order_goal) the place last found and when (every half second), whether it was logged */
+	long drive_goal_tick[RT_MAXIMUM_ACTORS];
+	real_point3d drive_goal_at[RT_MAXIMUM_ACTORS];
+	boolean drive_goal_found[RT_MAXIMUM_ACTORS], drive_goal_logged[RT_MAXIMUM_ACTORS];
 	struct rt_command_script command_scripts[RT_MAXIMUM_COMMAND_SCRIPTS];
 	struct rt_scene *scene_table;
 	short scene_table_count;
@@ -2704,7 +2823,7 @@ static struct
 	long clump_actor[RT_MAXIMUM_ACTORS];
 	struct { boolean used; short team; short count; real_point3d center; } clumps[RT_MAXIMUM_ACTORS];
 	/* (h2_ai_behaviour_enabled) the scenario's style palette and the characters' own styles: each style's five
-	behaviour bitfields (bit n: the behaviour of retail index n, re/behaviour names 0x46f0c8) */
+	behaviour bitfields (bit n: the behaviour of index n in the order of the behaviour names the maps hold) */
 	struct { unsigned long bits[5]; boolean valid; long special; } styles[16];
 	struct { char name[40]; unsigned long bits[5]; boolean valid; } character_styles[64];
 	/* (the path settings of each character, by name: its own style's special
@@ -2844,8 +2963,7 @@ static struct
 	short pinned;       /* (its default the biped's own default variant: its index + 1; 0 none) */
 	struct rt_variant *variants;
 	/* (this engine's biped made for it, and its Halo 2 model's (hlmt) disappear
-	distance, +0x28 - 0 none: ai_disposable's visibility, halo2-decompiled
-	unknown_0b8ca0.cpp 0xbba80) */
+	distance, +0x28 - 0 none: ai_disposable's visibility, TO RE-DERIVE, AI-4) */
 	long unit_definition;
 	real disappear_distance;
 } rt_variant_bipeds[RT_VARIANT_BIPEDS];
@@ -3494,6 +3612,48 @@ BSP's pathfinding data: scenario machines 0xA8 (0x48: palette 0, position
 8), machine palette 0xB0 (0x28: reference 0), a machine tag's pathfinding
 policy 0x130 (1 sectors); a structure BSP's pathfinding data 0xC4, its
 object refs 0x30 (0x1C: flags 0, nodes 0x14 - 4 each: frame index 0) */
+/* a structure BSP read for the AI: MCC's BSPs are tags; the Xbox's are each
+read from their own range of the map to the same addresses
+(h2_cache_structure_load), so the readers load each in turn and the one
+selected before is selected again at the end (as h2_sound.c's). Read as
+tags alone, the Xbox's BSPs gave the AI no reference frames - 01a's
+Johnson, placed in the tram elevator's frame, stood at its offset from the
+world's origin, fell into the shaft and out of the world - and no sectors.
+HALO_H2_XBOX_NO_BSP_AI=1: as before (none on the Xbox) */
+#include "h2_map_source.h"
+
+static long ai_structure_bsps_begin(struct h2_cache *cache)
+{
+	return h2_map_source_has(cache, _h2_map_feature_bsps_as_tags) ? NONE : h2_cache_structure_selected(cache);
+}
+
+static boolean ai_structure_bsp(struct h2_cache *cache, long index, struct h2_cache_tag *bsp)
+{
+	if (!h2_map_source_has(cache, _h2_map_feature_bsps_as_tags))
+	{
+		unsigned long address = 0, lightmap;
+		char why[H2_CACHE_WHY_SIZE];
+
+		if (getenv("HALO_H2_XBOX_NO_BSP_AI") || !h2_cache_structure_load(cache, index, &address, &lightmap, why, sizeof(why)) || !address)
+			return FALSE;
+		memset(bsp, 0, sizeof(*bsp));
+		bsp->address = address;
+		return TRUE;
+	}
+	return h2_cache_tag_get(cache, h2_cache_structure_tag(cache, index), bsp);
+}
+
+static void ai_structure_bsps_end(struct h2_cache *cache, long selected)
+{
+	if (selected != NONE && !h2_map_source_has(cache, _h2_map_feature_bsps_as_tags))
+	{
+		unsigned long address, lightmap;
+		char why[H2_CACHE_WHY_SIZE];
+
+		h2_cache_structure_load(cache, selected, &address, &lightmap, why, sizeof(why));
+	}
+}
+
 H2_ALIGN static void frames_read(struct h2_cache *cache, unsigned long scenario)
 {
 	enum { MAXIMUM_MOBILE = 64 };
@@ -3531,7 +3691,7 @@ H2_ALIGN static void frames_read(struct h2_cache *cache, unsigned long scenario)
 		unsigned long data, refs;
 		short m = 0;
 
-		if (!h2_cache_tag_get(cache, h2_cache_structure_tag(cache, b), &bsp) ||
+		if (!ai_structure_bsp(cache, b, &bsp) ||
 			!h2_cache_block(cache, bsp.address + 0xC4, 0x38, &data_count, &data) || data_count < 1 ||
 			!h2_cache_block(cache, data + 0x30, 0x1C, &ref_count, &refs))
 		{
@@ -3786,6 +3946,8 @@ H2_ALIGN void h2_ai_map_loaded(
 	unsigned long elements;
 
 	h2_ai_dispose_from_old_map();
+	/* (the spec layer's per-actor and per-shot state, h2_ai_spec.inc: none carried from the last level) */
+	spec_reset();
 	if (!map_name || !directory || !h2_level_is_halo2_map(directory, map_name))
 		return;
 	cache = h2_cache_open(directory, map_name, why, sizeof(why));
@@ -3852,6 +4014,9 @@ H2_ALIGN void h2_ai_map_loaded(
 					s->location_swarms[k] = get16(l + 0x2E);
 				}
 			}
+			/* (spec h2/ai-model.md R-AS6, round 3: the start status comes from the squad's initial order's force combat
+			status - h2_ai_spec.inc spec_start_status reads it; this field is no longer used, 3 kept as its old default) */
+			s->start_status = 3;
 		}
 		if (!rt.squads)
 			rt.squad_count = 0;
@@ -3950,7 +4115,7 @@ H2_ALIGN void h2_ai_map_loaded(
 						platform_log("h2 ai: order %s has %ld areas (%d kept)", rt.orders[i].name, area_count, (int)RT_MAXIMUM_ORDER_AREAS);
 				}
 				/* (the secondary set's trigger: its first element - 0xC: combination,
-				dialogue type, triggers (8: flags, trigger) -, 0x202be0) */
+				dialogue type, triggers (8: flags, trigger) -, read off the maps' orders) */
 				if (h2_cache_block(cache, elements + H2_ORDER_SIZE * i + 0x64, 0x0C, &trigger_count, &triggers) && trigger_count > 0)
 				{
 					unsigned char const *head = h2_cache_at(cache, triggers, 0x0C);
@@ -4144,7 +4309,12 @@ H2_ALIGN void h2_ai_map_loaded(
 	}
 	variants_read(cache);
 	dialogue_read(cache);
-	frames_read(cache, scenario.address);
+	{
+		long selected = ai_structure_bsps_begin(cache);
+
+		frames_read(cache, scenario.address);
+		ai_structure_bsps_end(cache, selected);
+	}
 	deck_read(cache, scenario.address);
 	zone_positions_read(cache, scenario.address);
 	/* (each weapon's AI scariness: h2_ai_scary_target_retreat) */
@@ -4182,7 +4352,12 @@ H2_ALIGN void h2_ai_map_loaded(
 		platform_log("h2 ai: %s: player scariness %.2f, berserking actor %.2f, %d weapons' AI scariness", map_name,
 			rt.player_scariness, rt.berserk_scariness, (int)rt.weapon_scariness_count);
 	}
-	nav_read(cache);
+	{
+		long selected = ai_structure_bsps_begin(cache);
+
+		nav_read(cache);
+		ai_structure_bsps_end(cache, selected);
+	}
 	flood_read(cache);
 	flood_feign_read(cache);
 	/* the styles (Halo 2's behaviour switches): the scenario's style palette (0x150, tag references) for the orders'
@@ -4220,8 +4395,7 @@ H2_ALIGN void h2_ai_map_loaded(
 
 			if (!h2_cache_tag_get(cache, k, &t) || t.group_tag != 'char')
 				continue;
-			/* (its path settings: its own style - not its parent's, 0x1f9240 reads the
-			character's -, the movement properties up its chain) */
+			/* (its path settings: its own style - not its parent's (AI-19) -, the movement properties up its chain) */
 			if (rt.path_character_count < (short)NUMBEROF(rt.path_characters))
 			{
 				long own = h2_cache_tag_from_handle(cache, read32(cache, t.address + 0x1C + 4)), chain[MAXIMUM_INHERITANCE], at = k;
@@ -4249,7 +4423,7 @@ H2_ALIGN void h2_ai_map_loaded(
 				rt.path_characters[rt.path_character_count].jump_height = movement ? (short)(h2_cache_read32(cache, movement + 0x18) >> 16) : 0;
 				rt.path_characters[rt.path_character_count].movement_hints = movement ? h2_cache_read32(cache, movement + 0x1C) : 0;
 				rt.path_characters[rt.path_character_count].radius = readf_or(cache, movement ? movement + 0x04 : 0, 0.25f);
-				if (getenv("HALO_H2_AI_DEBUG"))
+				if (HALO_ENV_ONCE("HALO_H2_AI_DEBUG"))
 					platform_log("h2 ai: path settings %s: special %lx jump height %d hints %lx", rt.path_characters[rt.path_character_count].name,
 						(unsigned long)rt.path_characters[rt.path_character_count].special, (int)rt.path_characters[rt.path_character_count].jump_height,
 						rt.path_characters[rt.path_character_count].movement_hints);
@@ -4276,7 +4450,7 @@ H2_ALIGN void h2_ai_map_loaded(
 	}
 	/* the AI globals' dangers (globals\\globals: its ai globals block at 0xC8 in MCC's layout; an actor's danger as it
 	sees an enemy face it, shoot near it, at it, come extremely close - at 0, 8, 0x10, 0x18 - and as it takes shield
-	damage, more of it, body damage, more of it - at 0x20, 0x24, 0x28, 0x2C: retail 0x267c50's table) */
+	damage, more of it, body damage, more of it - at 0x20, 0x24, 0x28, 0x2C: their order TO RE-DERIVE, AI-32) */
 	{
 		static real const defaults[8] = { 2.0f, 4.0f, 6.0f, 6.5f, 7.0f, 8.0f, 9.0f, 10.0f };
 		long matg = h2_cache_tag_find(cache, 'matg', "globals\\globals");
@@ -4352,8 +4526,8 @@ H2_ALIGN void h2_ai_map_loaded(
 	snprintf(rt.map_name, sizeof(rt.map_name), "%s", map_name);
 	memset(rt.actor_charging, 0, sizeof(rt.actor_charging));
 	ram_reset();
-	platform_log("h2 ai: %s: berserk: Halo 2's charge trigger (0x1aa990) ported; its last-of-type (0x1a9bc0), 0x1a9c50 and "
-		"behaviour 0x42 triggers are this engine's berserk rules, a stand-in until they are decompiled", map_name);
+	platform_log("h2 ai: %s: berserk: the charge's \"berserk whenever charge\" kept; Halo 2's other berserk triggers are "
+		"this engine's berserk rules, a stand-in (TO RE-DERIVE)", map_name);
 	rt.pending_bsp = NONE;
 	h2_scripts_set_bsp_switcher(bsp_switcher, bsp_current);
 	rt.loaded = rt.squad_count > 0;
@@ -4556,8 +4730,8 @@ static short actors_of(long ai_index, long *out, short room)
 			}
 			out[count++] = iterator.actor_index;
 			/* (a starting location names one actor: the first of its squad's
-			placed there - halo2-decompiled unknown_272b70.cpp 0x272b70; a dead
-			one's actor is gone in Halo 2, so it names none) */
+			placed there; a dead one's actor is gone, so it names none - TO
+			RE-DERIVE, AI-7) */
 			if (type == 3)
 				return count;
 		}
@@ -4565,12 +4739,12 @@ static short actors_of(long ai_index, long *out, short room)
 	return count;
 }
 
-/* whether an ai index names one actor, not squads: an actor (Halo 2's type
-2 - ai_current_actor, object_get_ai's) or a starting location (type 3,
-"squad/name"). halo2-decompiled unknown_272b70.cpp: the counts (0x273f30,
-0x274090), ai_erase (0x2736c0), ai_kill (0x273670), ai_vehicle_exit
-(0x274da0) and ai_migrate (0x274140) act on that actor alone; ai_spawn_count's
-squad walk (0x275d70) finds no squad in it */
+/* whether an ai index names one actor, not squads: an actor (type 2 -
+ai_current_actor, object_get_ai's) or a starting location (type 3,
+"squad/name"; the index's top two bits, as the maps' scripts' constants
+hold them). The counts, ai_erase, ai_kill, ai_vehicle_exit and ai_migrate
+act on that actor alone; ai_spawn_count finds no squad in it - TO
+RE-DERIVE, AI-7 */
 static boolean ai_index_names_actor(long ai_index)
 {
 	unsigned long type = (unsigned long)ai_index >> 30;
@@ -4759,9 +4933,8 @@ H2_ALIGN static void squad_vehicle_board(struct rt_squad *s, short location, lon
 			return;
 		rt.vehicles_made++;
 		s->last_vehicle = vehicle;
-		/* (the squad's vehicle, its location's: Halo 2's squad vehicle list,
-		each vehicle naming the starting location that made it - halo2-
-		decompiled unknown_272b70.cpp 0x272c90; ai_erase deletes them) */
+		/* (the squad's vehicle, its location's: each vehicle the starting
+		location that made it; ai_erase deletes them - TO RE-DERIVE, AI-8) */
 		s->location_objects[location] = vehicle;
 		seated = seat_take(unit_index, vehicle, seat == 3 || seat == 0 ? drivers : seat == 2 ? gunners : seat == 1 ? passengers : riders) ||
 			seat_take(unit_index, vehicle, any);
@@ -4838,15 +5011,14 @@ H2_ALIGN static void squad_place(short h2_squad, short count, short location)
 	}
 	else
 	{
-		/* (Halo 2 places its count one actor at a time, each at the location
-		of the highest priority not taken yet - the "always place" flag
-		(0x1C bit 3) 100, else the seat type (0x2A) -, ties at random, all of
-		them free again once each was taken: halo2-decompiled
-		unknown_2003a0.cpp 0x201520 (retail) -> 0x2039d0. The count: the
-		script's, else the difficulty's (0x201a40's table, as encounter_create's
-		min / mean / max). Not 1:1, flagged: a location whose emitter vehicle
-		(0x3C) is gone is not blocked here (0x201460 / 0x201400), and the
-		random tie draws this engine's random numbers) */
+		/* (the count placed one actor at a time, each at the location of
+		the highest priority not taken yet - the "always place" flag (0x1C
+		bit 3) 100, else the seat type (0x2A) -, ties at random, all of them
+		free again once each was taken - TO RE-DERIVE, AI-2. The count: the
+		script's, else the difficulty's (AI-1, as encounter_create's min /
+		mean / max). A location whose emitter vehicle (0x3C) is gone is not
+		blocked here, and the random tie draws this engine's random
+		numbers) */
 		struct tag_block locations = squad->starting_locations;
 		unsigned long available[(MAXIMUM_CE_STARTING_LOCATIONS + 31) / 32];
 		short n, total;
@@ -4920,7 +5092,7 @@ H2_ALIGN static void squad_place(short h2_squad, short count, short location)
 		if (absolute >= RT_MAXIMUM_ACTORS || (before[absolute / 32] & (1UL << (absolute % 32))))
 			continue;
 		placed++;
-		/* (a new actor is not disposable: halo2-decompiled ai.cpp 0x1dfb90) */
+		/* (a new actor is not disposable: AI-4) */
 		rt.actor_disposable[absolute] = NONE;
 		if (actor->meta.unit_index == NONE)
 			continue;
@@ -5030,7 +5202,7 @@ H2_ALIGN static void squad_place(short h2_squad, short count, short location)
 			HALO_H2_OLD_VEHICLE_PLACE=1: one a location, as before) */
 			if (s->location_objects[k] != NONE && object_try_and_get(s->location_objects[k]) &&
 				object_get(s->location_objects[k])->definition_index == s->location_vehicles[k] &&
-				getenv("HALO_H2_OLD_VEHICLE_PLACE"))
+				HALO_ENV_ONCE("HALO_H2_OLD_VEHICLE_PLACE"))
 			{
 				continue;
 			}
@@ -5208,10 +5380,9 @@ H2_ALIGN static void ai_count_evaluate(short function_index, long thread_index, 
 
 	if (!a)
 		return;
-	/* (one actor: halo2-decompiled unknown_272b70.cpp 0x273f30 - 1 if the
-	actor is there (each count), its unit's body vitality the strength, the
-	fraction 1/1; 0x274090 - fighting 1 if it fights; 0x275d70 - no squad,
-	no spawn count) */
+	/* (one actor - AI-7: 1 if the actor is there (each count), its unit's
+	body vitality the strength, the fraction 1/1; fighting 1 if it fights;
+	no squad, no spawn count) */
 	if (ai_index_names_actor(a[0]))
 	{
 		long actor_index;
@@ -5273,11 +5444,10 @@ H2_ALIGN static void ai_count_evaluate(short function_index, long thread_index, 
 			living = ai_scripting_nonswarm_count(reference);
 		else
 			living = ai_scripting_living_count(reference);
-		/* (ai_strength: halo2-decompiled unknown_2003a0.cpp 0x203360 - a squad's
-		+0x10 is its actors' body vitality summed over its actor count, the dead
-		kept in that count (0x1e1a00) - and unknown_272b70.cpp 0x273f30, a
-		group's: the squads' vitality weighted by their actor counts, so the
-		sum over all of them; no epsilon taken off) */
+		/* (ai_strength: a squad's is its actors' body vitality summed over its
+		actor count, the dead kept in that count; a group's the squads'
+		weighted by their actor counts, so the sum over all of them; no
+		epsilon taken off - TO RE-DERIVE, AI-9) */
 		if (!strcmp(name, "ai_strength"))
 		{
 			struct ai_script_actor_reference_iterator iterator;
@@ -5415,6 +5585,133 @@ H2_ALIGN short h2_ai_harness_named(char const *name, boolean kill)
 	}
 	return living;
 }
+
+/* (h2-play: the play harness, h2_play.c) an ai value's living actors: how
+many, the nearest to a point (its unit and place) and the first squad's name.
+Nothing is changed */
+H2_ALIGN short h2_ai_play_living(long ai_index, real_point3d const *from, long *nearest_unit, real_point3d *at, char *squad_name,
+	size_t name_size)
+{
+	short squads[MAXIMUM_SQUADS], squad_count = squads_of(ai_index, squads, MAXIMUM_SQUADS), i, living = 0;
+	real best = 1.0e12f;
+
+	if (nearest_unit)
+		*nearest_unit = NONE;
+	if (squad_name && name_size)
+		snprintf(squad_name, name_size, "%s", squad_count > 0 ? rt.squads[squads[0]].name : "?");
+	for (i = 0; i < squad_count; i++)
+	{
+		long reference = squad_reference(squads[i]);
+		struct ai_script_actor_reference_iterator iterator;
+		struct actor_datum *actor;
+
+		if (reference == NONE)
+			continue;
+		ai_index_actor_iterator_new(reference, &iterator);
+		while ((actor = ai_index_actor_iterator_next(&iterator)) != NULL)
+		{
+			struct object_datum *body;
+			real d;
+
+			if (!actor_alive(iterator.actor_index) || actor->meta.unit_index == NONE ||
+				!(body = object_try_and_get(actor->meta.unit_index)) || TEST_FLAG(body->object.damage_flags, _object_dead_bit))
+				continue;
+			living++;
+			d = from ? distance_squared3d(from, &body->object.position) : 0.0f;
+			if (d < best)
+			{
+				best = d;
+				if (nearest_unit)
+					*nearest_unit = actor->meta.unit_index;
+				if (at)
+					*at = body->object.position;
+			}
+		}
+	}
+	return living;
+}
+
+/* (h2-play) a route on foot for the player over the loaded structure BSP's
+Halo 2 pathfinding mesh - the sector search its actors' foot routes take
+(nav_path, hops allowed: the jumps down, steps and crouch-height jumps and
+hoists a Spartan's jump takes) -: its points, and each point's hop kind (0
+walk, RT_HOP_JUMP 1, RT_HOP_HOIST 5, RT_HOP_WALL_JUMP 6) in kinds; -1: no
+mesh for this BSP */
+long h2_ai_play_route_loose;  /* (routes found only by the old foot rule) */
+H2_ALIGN short h2_ai_play_route(real_point3d const *from, real_point3d const *to, real_point3d *out, short room, unsigned char *kinds)
+{
+	struct rt_nav *n;
+	short count;
+
+	if (!rt.loaded || global_structure_bsp_index < 0 || global_structure_bsp_index >= RT_MAXIMUM_FRAME_BSPS ||
+		!(n = rt.nav[global_structure_bsp_index]))
+		return -1;
+	n->use_hops = TRUE;
+	n->filter_hops = TRUE;
+	n->settings.hint_types = 0xFF;
+	/* (down, step, crouch, stand: a Spartan's jump apex 1.09) */
+	n->settings.jump_heights = 0x0F;
+	n->settings.jump_any = FALSE;
+	n->settings.movement_hints = 0x400 | 0x800;
+	n->settings.radius = 0.3f;
+	n->foot_rules_old = FALSE;
+	n->search_limit = 0;
+	/* (a point off the mesh - a volume's middle in the air, the player on a
+	railing's edge or a lift -: the nearest point on it within 3 units) */
+	{
+		real_point3d ends[2];
+		int e;
+
+		ends[0] = *from, ends[1] = *to;
+		for (e = 0; e < 2; e++)
+		{
+			real ring, angle;
+			boolean found = nav_locate(n, &ends[e]) != NONE;
+
+			for (ring = 0.0f; !found && ring <= 3.01f; ring += 0.5f)
+			{
+				for (angle = 0.0f; !found && angle < 6.28f; angle += ring > 0.0f ? 0.785f : 7.0f)
+				{
+					real dz;
+
+					for (dz = -2.0f; !found && dz <= 1.01f; dz += 1.0f)
+					{
+						real_point3d p = e ? *to : *from;
+
+						p.x += ring * (real)cos(angle), p.y += ring * (real)sin(angle), p.z += dz;
+						if (nav_locate(n, &p) != NONE)
+							ends[e] = p, found = TRUE;
+					}
+				}
+			}
+		}
+		count = nav_path(n, &ends[0], &ends[1], 1.0f, out, room);
+		/* (none by the foot rules: again with the old rule - links as wide as the walker, no step-sector rule -, the
+		route kinds marked 0x80 so the log tells them apart) */
+		if (count == 0 && !HALO_ENV_ONCE("HALO_H2_PLAY_ROUTE_STRICT"))
+		{
+			n->foot_rules_old = TRUE;
+			n->use_hops = TRUE;
+			count = nav_path(n, &ends[0], &ends[1], 0.6f, out, room);
+			n->foot_rules_old = FALSE;
+			h2_ai_play_route_loose += count > 0;
+		}
+	}
+	n->use_hops = FALSE;
+	n->filter_hops = FALSE;
+	if (kinds)
+		memcpy(kinds, n->kinds, MIN((size_t)room, sizeof(n->kinds)));
+	return count;
+}
+
+/* (h2-play) whether a point is on the loaded BSP's pathfinding mesh (its sector, NONE) */
+H2_ALIGN long h2_ai_play_sector(real_point3d const *point)
+{
+	if (!rt.loaded || global_structure_bsp_index < 0 || global_structure_bsp_index >= RT_MAXIMUM_FRAME_BSPS ||
+		!rt.nav[global_structure_bsp_index])
+		return NONE;
+	return nav_locate(rt.nav[global_structure_bsp_index], point);
+}
 #else
 /* (a release build has no harness: main.c's autoplay and its @clear and
 @waitsquad, compiled in every build, find nothing) */
@@ -5452,9 +5749,9 @@ H2_ALIGN short h2_ai_harness_kill(long ai_index)
 	return killed;
 }
 
-/* whether a player is in or on an object (halo2-decompiled unknown_0bbf40.cpp
-0xbeb30): it is a player's unit, or one of its children is, or one of its
-parents is a player's unit */
+/* whether a player is in or on an object (this port's test): it is a
+player's unit, or one of its children is, or one of its parents is a
+player's unit */
 static boolean object_held_by_player(long object_index)
 {
 	struct object_datum *object = object_get(object_index);
@@ -5475,8 +5772,8 @@ static boolean object_held_by_player(long object_index)
 	return FALSE;
 }
 
-/* (ai_erase of a squad or group: halo2-decompiled unknown_272b70.cpp 0x2736c0)
-the squad's vehicles deleted, those a player is in kept */
+/* (ai_erase of a squad or group: AI-8) the squad's vehicles deleted, those
+a player is in kept */
 static void squad_vehicles_erase(short h2_squad)
 {
 	struct rt_squad *s = &rt.squads[h2_squad];
@@ -5510,12 +5807,11 @@ H2_ALIGN static void ai_each_evaluate(short function_index, long thread_index, b
 	if (!a)
 		return;
 	/* (one actor - a starting location, ai_current_actor: that actor alone,
-	halo2-decompiled unknown_272b70.cpp: ai_erase 0x2736c0 (its actor and
-	unit), ai_kill / ai_kill_silent 0x273670, ai_vehicle_exit 0x274da0 (unit
-	request 0x1d: out of its seat), ai_braindead 0x274e70 (per actor). Halo
-	2's ai_renew, ai_set_blind / _deaf and ai_force_active are per actor too;
-	this engine keeps those per encounter (= squad): none of the campaign's
-	calls names a starting location) */
+	AI-7: ai_erase (its actor and unit), ai_kill / ai_kill_silent,
+	ai_vehicle_exit (out of its seat), ai_braindead. ai_renew, ai_set_blind /
+	_deaf and ai_force_active are kept per encounter (= squad): none of the
+	campaign's calls names a starting location - read off the 15 missions'
+	scripts) */
 	if (ai_index_names_actor(a[0]) &&
 		(!strcmp(name, "ai_erase") || !strcmp(name, "ai_kill") || !strcmp(name, "ai_kill_silent") ||
 		!strcmp(name, "ai_vehicle_exit") || (!strcmp(name, "ai_braindead") && count > 1)))
@@ -5814,11 +6110,10 @@ static boolean squad_order_set(short h2_squad, short order)
 		if (letter == NONE)
 			rt.orders_unpaged++;
 	}
-	/* (Halo 2's squad +0x2c, the time its order was last given - written
-	every time an order is given, the same one again too (ai_set_orders,
-	a placement, an ending), and nowhere else: the "after A ticks" rule's
-	clock. halo2-decompiled unknown_2003a0.cpp 0x202e90; 0x200c20 sets it
-	NONE at creation) */
+	/* (the time the squad's order was last given - written every time an
+	order is given, the same one again too (ai_set_orders, a placement, an
+	ending), and nowhere else: the "after A ticks" rule's clock; NONE at
+	creation - TO RE-DERIVE, AI-10) */
 	s->order = order;
 	s->order_time = game_time_get();
 	s->secondary = FALSE;
@@ -5858,7 +6153,10 @@ H2_ALIGN static void ai_set_orders_evaluate(short function_index, long thread_in
 	for (i = 0; i < squad_count && order != NONE; i++)
 	{
 		if (squad_order_set(squads[i], order))
+		{
 			rt.orders_set++;
+			rt.squads[squads[i]].order_scripted = TRUE;
+		}
 		else
 			rt.orders_unknown++;
 	}
@@ -5878,9 +6176,7 @@ H2_ALIGN static void ai_migrate_evaluate(short function_index, long thread_index
 	{
 		long target = squad_reference(targets[0]);
 
-		/* (one actor - a starting location: that actor's unit alone,
-		halo2-decompiled unknown_272b70.cpp 0x274140 - its actor iterator names
-		the one actor) */
+		/* (one actor - a starting location: that actor's unit alone, AI-7) */
 		if (ai_index_names_actor(a[0]))
 		{
 			long actor_index, list;
@@ -6097,11 +6393,10 @@ H2_ALIGN static void ai_vehicle_enter_evaluate(short function_index, long thread
 
 /* (ai_combat_status <ai>): Halo 2's levels (0 asleep, 1 idle, 2 alert, 3
 active, ... 7 visible) from this engine's actors' state */
-/* whether a command script's blocking function has its actor now (Halo 2's
-state 0: halo2-upstream-work function_258660 keeps current_cs_index set only
-then, so the command script behaviour's priority 3 - actor_behavior_x87.cpp -
-replaces the actor's own; while its thread only sleeps, the actor's own
-behaviour runs, as far as the script enables it) */
+/* whether a command script's blocking function has its actor now (then
+the command script's behaviour replaces the actor's own; while its thread
+only sleeps, the actor's own behaviour runs, as far as the script enables
+it - TO RE-DERIVE, AI-11) */
 static boolean command_script_in_atom(struct rt_command_script const *c)
 {
 	return game_time_get() - c->atom_time <= 1;
@@ -6120,14 +6415,10 @@ static void command_script_atom_wait(long thread_index)
 /* a blocking cs_ function (cs_pause, cs_go_to ..., cs_approach,
 cs_custom_animation ...): its arguments, then its action - step, given
 the function's arguments and the tick it began - each tick until done.
-HALO_H2_CS_IN_ACTOR, in a command script's thread: Halo 2's way - the
-action set on the command script (halo2-decompiled unknown_276f80.cpp sets
-cs->type and its values), the function returns at once and the thread
-sleeps -3 (unknown_29f5b0.cpp's evaluators: hs_thread_return_value, then
-hs_thread_set_sleep k_hs_sleep_command_script); its actor's update steps
-the action and wakes the thread once it is done (h2_ai_command_scripts_run:
-0x258660 -> 0x258b60(0x258cf0), the command script behaviour's 0x258a00 ->
-0x259430). Otherwise (switch off, or not a command script's thread) this
+HALO_H2_CS_IN_ACTOR (off by default; TO RE-DERIVE, AI-11), in a command
+script's thread: the action set on the command script, the function returns
+at once and the thread sleeps -3; its actor's update steps the action and
+wakes the thread once it is done (h2_ai_command_scripts_run). Otherwise (switch off, or not a command script's thread) this
 engine's way: the thread evaluates the function again each tick and the
 action is stepped there. The stack keeps what it kept before: whether the
 action was set up, and - no command script - the tick it began */
@@ -6185,10 +6476,11 @@ static void command_script_action_evaluate(short function_index, long thread_ind
 /* an actor's combat status, Halo 2's scale (ai_combat_status_asleep 0, idle,
 alert, active, uninspected, definite, certain, visible, clear_los, dangerous
 9), from this engine's target and action. cs_force_combat_status N is N - 1
-outright (function_2662f0). An actor whose script keeps it from targeting -
-function_258660 clears its target each tick - stays at what it merely
-perceives: the H2EK's tag build, 05a, Elites under forever_pause and
+outright (AI-13). An actor whose script keeps it from targeting stays at
+what it merely perceives - observed in the H2EK's tag build, 05a, Elites under forever_pause and
 stay_shooting read 4 at most, the same Elites fighting 8 */
+static short spec_status_of(long actor_index, short fallback);
+
 H2_ALIGN static short actor_combat_status(long actor_index)
 {
 	struct actor_datum *actor = actor_get(actor_index);
@@ -6228,9 +6520,11 @@ H2_ALIGN static short actor_combat_status(long actor_index)
 			actor->state.action == _actor_action_uncover ? 2 : 1;
 		break;
 	}
+	/* (the status kept by the spec's rules - h2_ai_spec.inc; spec h2/ai-model.md R-AS1..R-AS5) */
+	level = spec_status_of(actor_index, level);
 	if (c && level > 4 && (command_script_in_atom(c) || !(c->flags & CS_TARGETING)))
 		level = 4;
-	/* (its order's Force combat status: function_2662f0, the least it may be) */
+	/* (its order's Force combat status: the least it may be, AI-13) */
 	s = actor_h2_squad(actor_index);
 	if (s != NONE && rt.squads[s].order >= 0 && rt.squads[s].order < rt.order_count &&
 		level < rt.orders[rt.squads[s].order].force_status - 1)
@@ -6240,11 +6534,10 @@ H2_ALIGN static short actor_combat_status(long actor_index)
 	return level;
 }
 
-/* whether an actor counts as fighting (ai_fighting_count): Halo 2's
-(halo2-upstream-work actors_sse.cpp 0x1e1de0, a squad's +0x16 counter of
-unknown_2003a0.cpp) - an active actor whose combat status is above alert,
-raised within the last 20 s, and not in behaviour 0x38 (not decompiled:
-not checked here). This engine's status falls as its target goes stale
+/* whether an actor counts as fighting (ai_fighting_count): an active actor
+whose combat status is above alert (TO RE-DERIVE, AI-12: the status
+threshold, a 20 s freshness and a behaviour excluded are the rule as it was
+taken; the count itself is observed, below). This engine's status falls as its target goes stale
 (orphans 4-5, none 1-3), which stands in for the 20 s. Before: actors in
 this engine's fight action only - 03a e1's rooftop wave read 0-1 fighting
 where the H2EK tag test reads 5, and e1_cov_inf2's next wave (living <= 1,
@@ -6385,9 +6678,8 @@ static long current_actor(void)
 
 /* whether a command script ends on its actor's combat status
 (cs_abort_on_alert, cs_abort_on_combat_status) or its unit hurt
-(cs_abort_on_damage): Halo 2 tests these at the top of each pass of
-halo2-decompiled unknown_257d00.cpp 0x258660 (+0x79: actor +0x86 at least 2,
-+0x7c: at least that status, +0x7a: actor +0x2d8 or +0x2dc above 0) */
+(cs_abort_on_damage): tested at the top of each pass of the actor's command
+scripts - alert at least, at least that status, hurt - TO RE-DERIVE, AI-13 */
 static boolean command_script_aborts(struct rt_command_script const *c)
 {
 	if (c->abort_status != NONE && actor_combat_status(c->actor_index) >= c->abort_status)
@@ -6493,23 +6785,19 @@ boolean h2_ai_command_scripts_in_actor(void)
 	return rt.loaded && rt.cs_in_actor;
 }
 
-/* (HALO_H2_ACTOR_ACTIVATION; encounters.c's activation test) whether a Halo
-2 level's actors are all active: halo2-decompiled unknown_1e3920.cpp
-0x1e2f50 walks every actor and updates (0x1e34e0) each whose +0x84 is above
-0 - set to 3 when it is made (ai.cpp 0x1dfb90), 0 only by ai_braindead
-(unknown_272b70.cpp 0x274e70) - and whose +6 0x1e35f0 set: in the loaded BSP
-(+0x3e, or its BSP locations found again). Nothing there puts an actor to
-sleep by distance or by what the players see; it is deleted only when ai_erase
-(0x2736c0, +0xd for the actor being updated) or the disposal (ai_disposable)
-says so */
+/* (HALO_H2_ACTOR_ACTIVATION, off by default; encounters.c's activation
+test) whether a Halo 2 level's actors are all active: every actor not made
+braindead and in the loaded BSP is updated; none is put to sleep by
+distance or by what the players see, and one is deleted only by ai_erase or
+the disposal (ai_disposable) - TO RE-DERIVE, AI-14 */
 boolean h2_ai_actors_always_active(void)
 {
 	return rt.loaded && rt.actor_activation;
 }
 
-/* (HALO_H2_ACTOR_ACTIVATION) whether an actor is in the loaded BSP:
-halo2-decompiled 0x1e35f0 - an actor whose BSP (+0x3e, the one loaded when
-it was made) is the loaded one is; one of another BSP only if
+/* (HALO_H2_ACTOR_ACTIVATION) whether an actor is in the loaded BSP (AI-14):
+an actor whose BSP (the one loaded when it was made) is the loaded one is;
+one of another BSP only if
 actor_update_bsp_locations finds it in this one, and from then it is of
 this BSP. Found here: its unit's (or its vehicle's) location has a cluster
 of the loaded BSP (an object that none of its leaves holds has none:
@@ -6548,8 +6836,8 @@ static boolean actor_in_loaded_bsp(long actor_index, struct actor_datum const *a
 
 /* (HALO_H2_ACTOR_ACTIVATION; encounters.c, an encounter placed in another
 BSP than the loaded one) an encounter whose actors stand in the loaded BSP
-goes on there - Halo 2 updates each actor that 0x1e35f0 finds in the loaded
-BSP, whichever BSP it was placed in: the encounter moved to this BSP (its
+goes on there - Halo 2 is taken to update each actor in the loaded
+BSP (AI-14), whichever BSP it was placed in: the encounter moved to this BSP (its
 starting locations and firing positions found in it, encounter_prepare).
 TRUE: moved */
 boolean h2_ai_encounter_relocate(long encounter_index)
@@ -6574,7 +6862,7 @@ boolean h2_ai_encounter_relocate(long encounter_index)
 
 /* (HALO_H2_ACTOR_ACTIVATION; encounters.c, after its activation test) each
 actor of an active encounter active only while it is in the loaded BSP -
-Halo 2's +6 (0x1e35f0): one that is not there is not updated (here put to
+AI-14: one that is not there is not updated (here put to
 sleep, its unit with it, as this engine sleeps an encounter's), and goes on
 once it is found there again */
 void h2_ai_actors_activation_by_location(void)
@@ -6608,22 +6896,16 @@ boolean h2_ai_thread_is_command_script(long thread_index)
 	return rt.loaded && command_script_of_thread(thread_index) != NULL;
 }
 
-/* (HALO_H2_CS_IN_ACTOR; actors.c, each actor's update after its perception,
-before its decision - as halo2-decompiled unknown_1e3920.cpp 0x1e34e0 runs
-0x258660 before its behaviour) the actor's command script run: halo2-decompiled
-unknown_257d00.cpp 0x258660's loop over the actor's command scripts, its
-state 1 arm through 0x258880 (hs_thread_run_if_due, hs_scheduler.cpp 0x209580):
-run until it blocks. A script whose thread returned (0x258880's 0, state 2) is
-let go and the one queued after it runs at once, as 0x258660 goes round again
-(here one script an actor, its queue the c->queued script). 0x258880's
-result 1 - a blocking cs_ function set its action and the thread sleeps -3
-(command_script_action_evaluate) - steps the action at once (0x258cf0) and
-then each update (0x259430, the command script behaviour's) until done, the
-thread run on then. The finishing conditions at 0x258660's top
-(+0x79/+0x7a/+0x7c) are tested before each pass. Not ported (open): 0x258880's
-type 0x16 (run again at once) and 0x17 (done) results; the actions' steps are
-this engine's tests of each function (the cs_ evaluators' own), not yet the
-per-type arms of 0x259430. FALSE: the actor is gone (its script erased it) */
+/* (HALO_H2_CS_IN_ACTOR, off by default - TO RE-DERIVE, AI-11; actors.c,
+each actor's update after its perception, before its decision) the actor's
+command script run: run until it blocks. A script whose thread returned is
+let go and the one queued after it runs at once (here one script an actor,
+its queue the c->queued script). A blocking cs_ function sets its action
+and the thread sleeps -3 (command_script_action_evaluate); the action is
+stepped at once and then each update until done, the thread run on then.
+The finishing conditions (command_script_aborts) are tested before each
+pass. The actions' steps are this engine's tests of each function (the cs_
+evaluators' own). FALSE: the actor is gone (its script erased it) */
 boolean h2_ai_command_scripts_run(long actor_index)
 {
 	short passes;
@@ -6639,9 +6921,8 @@ boolean h2_ai_command_scripts_run(long actor_index)
 
 		if (!c)
 			break;
-		/* (its finishing conditions, before it runs: 0x258660's state 2 -
-		ended, and the next of the actor's scripts, the one queued after it,
-		runs as 0x258660 goes round again) */
+		/* (its finishing conditions, before it runs: AI-11 - ended, and the
+		next of the actor's scripts, the one queued after it, runs at once) */
 		if (actor_alive(actor_index) && command_script_aborts(c))
 		{
 			short queued = c->queued;
@@ -6652,18 +6933,16 @@ boolean h2_ai_command_scripts_run(long actor_index)
 				command_script_run(actor_index, queued, NONE);
 			continue;
 		}
-		/* (one still waiting for a thread - 0x258880's 3 - given one by
+		/* (one still waiting for a thread - AI-11 - given one by
 		h2_ai_update) */
 		if (c->thread_index == NONE)
 			break;
 		c->run_time = game_time_get();
-		/* (its thread waits on its action, sleep -3: 0x258660's state 0 -
-		the actor's own update steps the action, the command script
-		behaviour's 0x258a00 -> 0x259430; the first step, the tick the
+		/* (its thread waits on its action, sleep -3: AI-11 - the actor's own
+		update steps the action, the command script behaviour; the first step, the tick the
 		function set it, is 0x258660's state 1 -> 0x258b60(0x258cf0). The
 		action has the actor - current_cs_index, command_script_in_atom -
-		until it is done; then the thread runs on at once, as 0x258a00
-		goes round to state 1) */
+		until it is done; then the thread runs on at once (AI-11)) */
 		if (c->action_step && hs_runtime_thread_waits_on_command_script(c->thread_index))
 		{
 			rt.cs_action_steps++;
@@ -6686,7 +6965,7 @@ boolean h2_ai_command_scripts_run(long actor_index)
 		c = command_script_of_actor(actor_index);
 		if (!c)
 			break;
-		/* (0x258880's 1: it set an action and waits on it - stepped now) */
+		/* (AI-11: it set an action and waits on it - stepped now) */
 		if (result == 1 && c->action_step)
 			continue;
 		if (result != 0)
@@ -6716,10 +6995,9 @@ boolean h2_ai_thread_command_script_describe(long thread_index, short *script, l
 scheduler) the command scripts of living actors whose update did not run
 this tick: this engine updates only the actors of active encounters (an
 encounter is deactivated out of the players' potentially visible set,
-encounters.c), Halo 2 updates each active actor (unknown_1e3920.cpp walks
-every actor, 0x1e34e0 runs one whose +6 byte is set) - a flagged stand-in
-until that activation is ported: such an actor's script runs here, in actor
-order, as its update would have run it */
+encounters.c), Halo 2 is taken to update each active actor (AI-14) - a
+flagged stand-in: such an actor's script runs here, in actor order, as its
+update would have run it */
 void h2_ai_command_scripts_run_rest(void)
 {
 	struct data_iterator iterator;
@@ -7038,11 +7316,8 @@ H2_ALIGN static short cs_go_to_step(struct rt_command_script *c, struct rt_cs_ac
 	}
 	/* (no time limit: Halo 2's go-to ends when the actor arrives, or when its
 	movement fails - no path, and not moving - unless
-	cs_enable_pathfinding_failsafe holds it (the command script's +0x76),
-	which tries again: halo2-decompiled unknown_257d00.cpp 0x259430 (retail;
-	its go-to arm at 0x2595e9 reads the movement state 0x1f86f0 arrived,
-	0x1f8720 failed), 0x258cf0, the flag's setter unknown_29f5b0.cpp
-	0x2a8910. Failed here: this engine's path not valid and the actor not
+	cs_enable_pathfinding_failsafe holds it, which tries again - TO
+	RE-DERIVE, AI-15. Failed here: this engine's path not valid and the actor not
 	moving, once it has had a moment to find one and the straight walk above
 	does not take it) */
 	if (game_time_get() - action->started > 20 && !(c->flags & CS_FAILSAFE) && actor_alive(c->actor_index))
@@ -7106,20 +7381,20 @@ cs_crouch, cs_abort_on_damage: the actor's orders overridden for the rest
 of its command script */
 /* the point an actor looks, aims and fires at on an object (a command
 script's cs_face_object, cs_aim_object, cs_look_object, cs_shoot <object>):
-Halo 2's AI point of an object (ai.cpp 0x1caa40) - a biped's or vehicle's
-"body" marker (unit 0xcaf90, string id 0x40000bd), any other object's centre
-(Halo 2 a free physics object's centre of mass). Before: the object's origin
+a biped's or vehicle's "body" marker, any other object's centre (a free
+physics object's centre of mass) - TO RE-DERIVE, AI-20 (the observation
+below is what it fixed). Before: the object's origin
 raised 0.5: 08b's Johnson, told to face and aim at Tartarus, aimed 3-4
 degrees under his head and the fight's "objects_can_see_object .25" (from his
 head along his look to Tartarus's head) never passed while Tartarus stood.
 HALO_H2_CS_OBJECT_POINT_OLD=1: the old point.
-Looking (a facing or looking order, not aiming or shooting), Halo 2 takes a
-biped's or vehicle's HEAD instead: the target resolver 0x2967b0, case 6 (an
-object) with aiming false, reads unit 0xcaf60 - the "head" marker, string id
-0x4000095 - (a player's eye, 0xcafc0), and only the aiming arm 0x1caa40's body
+Looking (a facing or looking order, not aiming or shooting), a biped's or
+vehicle's HEAD instead (AI-20): (an
+object) with aiming false, takes the "head" marker (a player's eye), and only
+the aiming arm the body
 marker. 08b's Johnson thus looks at Tartarus's head, where the fight's
-objects_can_see_object .25 tests (0x29f7a0: the target's head marker, from the
-looker's head along its look); on the body point his look sat 1.6-2.2 degrees
+objects_can_see_object .25 tests (the target's head marker, from the
+looker's head along its look - AI-20); on the body point his look sat 1.6-2.2 degrees
 under it and FIRE waited for Tartarus to move through the line.
 HALO_H2_CS_LOOK_BODY=1: the body point for looking too (before) */
 static void cs_object_point(long object_index, real_point3d *point, boolean looking)
@@ -7215,8 +7490,7 @@ H2_ALIGN static void cs_override_evaluate(short function_index, long thread_inde
 		else if (shooting)
 		{
 			/* (cs_shoot true <object>, cs_shoot_point true <point>: aiming
-			there and firing at it, function_25a380's 0x48c fire point; with
-			neither, at the target it has) */
+			there and firing at it; with neither, at the target it has) */
 			c->flags &= ~CS_SHOOT_POINT;
 			if (count > 1 && on)
 			{
@@ -7718,12 +7992,10 @@ H2_ALIGN static void ai_place_in_vehicle_evaluate(short function_index, long thr
 
 boolean ai_globals_ai_active_get(void);
 
-/* ---------- the runtime: ai_disposable (halo2-decompiled unknown_272b70.cpp
-0x2738a0, unknown_26b230.cpp 0x268c90, unknown_0b8ca0.cpp 0xbba80) */
+/* ---------- the runtime: ai_disposable (TO RE-DERIVE, AI-4) */
 
 /* (ai_disposable <ai> <boolean>): each actor the index names is disposable
-(or not) - Halo 2's actor +0x0c -, and a disposable one's squad has a
-disposal pending (the clump's +0x3c) */
+(or not), and a disposable one's squad has a disposal pending */
 H2_ALIGN static void ai_disposable_evaluate(short function_index, long thread_index, boolean initialize)
 {
 	short count, actor_count, k;
@@ -7751,7 +8023,7 @@ H2_ALIGN static void ai_disposable_evaluate(short function_index, long thread_in
 	(void)function_index;
 }
 
-/* whether a player can see an object (0xbba80): its root object connected
+/* whether a player can see an object (AI-4): its root object connected
 to the map, in a cluster the players' PVS holds, and a player's head within
 its bounding radius, or within 1.2 times its model's disappear distance (40
 m with none) and the object inside 45 degrees (and its angular radius) of
@@ -7816,7 +8088,7 @@ H2_ALIGN static boolean disposal_visible_to_player(long object_index)
 	return FALSE;
 }
 
-/* (0x264330 -> 0x268c60) a squad's actors seeing an enemy within 25 m: the
+/* (AI-4) a squad's actors seeing an enemy within 25 m: the
 squad's time stamped (Halo 2's perception sight 0 or 1 - seen -: this
 engine's visibility partial or full) */
 H2_ALIGN static void disposal_enemy_close_update(void)
@@ -7844,7 +8116,7 @@ H2_ALIGN static void disposal_enemy_close_update(void)
 	}
 }
 
-/* (0x268c90, once a second) a squad with a disposal pending whose actors saw
+/* (AI-4, once a second) a squad with a disposal pending whose actors saw
 no enemy within 25 m for 10 s: each disposable actor erased with its unit
 (and its vehicle, unless a biped rides it), unless it is active and a player
 is within 15 m of it or sees its unit - then it waits for the next pass */
@@ -7941,11 +8213,11 @@ H2_ALIGN static void accepted_evaluate(short function_index, long thread_index, 
 	(void)function_index;
 }
 
-/* (cs_deploy_turret <point>): Halo 2's behaviour 0x82 (halo2-upstream-work
-unknown_1c10a0.cpp): a unit carrying a deployable weapon - its tag's "deployed
-vehicle": the heavy Grunts' c_turret_mp_item, the plasma cannon - turns to the
-point, unpacks it there and takes its gunner's seat (function_1c1160, the
-vehicle seat flagged bit 3). The scripts walk it to a go_p half a world unit
+/* (cs_deploy_turret <point>): a unit carrying a deployable weapon - its tag's
+"deployed vehicle": the heavy Grunts' c_turret_mp_item, the plasma cannon -
+turns to the point, unpacks it there and takes its gunner's seat (the
+vehicle seat flagged bit 3) - TO RE-DERIVE, AI-21, but for the seating,
+observed below. The scripts walk it to a go_p half a world unit
 behind each point first; the H2EK's tag build, 05a, w_path_turret_0: seated.
 Waits for all of that. The deploy animation (unit request 0x35) is not played */
 H2_ALIGN static short cs_deploy_turret_step(struct rt_command_script *c, struct rt_cs_action *action)
@@ -8007,8 +8279,7 @@ H2_ALIGN static void cs_deploy_turret_evaluate(short function_index, long thread
 	command_script_action_evaluate(function_index, thread_index, initialize, 1, cs_deploy_turret_step);
 }
 
-/* (cs_grenade <point> <short>): function_258cf0's and function_259430's case 5:
-the actor is given a grenade of its character's type, turns and throws it at
+/* (cs_grenade <point> <short>, TO RE-DERIVE, AI-21): the actor is given a grenade of its character's type, turns and throws it at
 the point (0 toss, 1 lob, 2 bounce: this engine's throw is the character's
 own), waits for it; 2 seconds at most */
 H2_ALIGN static short cs_grenade_step(struct rt_command_script *c, struct rt_cs_action *action)
@@ -8043,8 +8314,8 @@ H2_ALIGN static void cs_grenade_evaluate(short function_index, long thread_index
 	command_script_action_evaluate(function_index, thread_index, initialize, 2, cs_grenade_step);
 }
 
-/* (cs_set_behavior <ai_behavior>): function_259430's case 14 starts the
-behaviour under the script's and waits for it to end. The scripts' only one
+/* (cs_set_behavior <ai_behavior>): the behaviour started under the
+script's, waited for to end (AI-21). The scripts' only one
 is guard (28 calls, each followed by sleep_forever): the H2EK's tag build, 05a,
 stay_shooting: Elites walk to their post and stop, the LZ's turret gunners
 stay and fire, as cs_shoot true tells them */
@@ -8099,9 +8370,9 @@ H2_ALIGN static void ai_attach_units_evaluate(short function_index, long thread_
 mission dialogue's line spoken by the first living actor's unit (the
 object; the command script's actor); its length in ticks */
 /* (cs_play_line <line>): the command script's actor says the line and the
-script waits until it ends - Halo 2's evaluator (unknown_29f5b0.cpp 0x2a7cf0)
-plays it and puts the thread to its command-script sleep, which the actor's
-update ends with the line; here a step that is done when the line's ticks
+script waits until it ends (the line's length: the scripts' own
+"sleep (sound_impulse_language_time ...)" waits show the length is what a
+line holds); here a step that is done when the line's ticks
 have passed (the line's length from dialogue_play; a line not heard: its
 stand-in length) */
 H2_ALIGN static short cs_play_line_step(struct rt_command_script *c, struct rt_cs_action *action)
@@ -8179,8 +8450,8 @@ H2_ALIGN static short cs_pause_step(struct rt_command_script *c, struct rt_cs_ac
 
 	if (action->started == NONE)
 		action->started = game_time_get();
-	/* (a negative pause never ends: function_259430 counts its ticks down only
-	while they are above 0 - the maps' forever_pause, (cs_pause -1)) */
+	/* (a negative pause never ends: the maps' forever_pause, (cs_pause -1),
+	is written for it - a script that pauses forever, then is replaced) */
 	if (game_time_get() >= action->started + (long)(30.0f * seconds) + 1 && !(seconds < 0.0f))
 		return CS_STEP_DONE;
 	return CS_STEP_CONTINUE;
@@ -8203,8 +8474,10 @@ H2_ALIGN void h2_ai_actor_orders(
 
 	if (!rt.loaded)
 		return;
+	/* (the spec layer's orders: a Grunt's grenade at its leader's death, h2_ai_spec.inc) */
+	spec_actor_orders(actor_index);
 	actor = actor_get(actor_index);
-	/* (its order's Force combat status: the least it may be, function_2662f0:
+	/* (its order's Force combat status: the least it may be (AI-13):
 	in that stance whether or not it has seen anyone. Not a fleeing actor's:
 	the status is a floor, not a stance over a panic - a Grunt that broke
 	under such an order crept away in its crouch, 0.26 wu/s, instead of its
@@ -8409,7 +8682,7 @@ H2_ALIGN void h2_ai_actor_orders(
 	else if ((atom || !(c->flags & CS_MOVING)) && !(c->flags & CS_BEHAVIOR) && actor->state.action != _actor_action_vehicle &&
 		actor->control.path.destination_orders.destination_type != _destination_halt)
 	{
-		/* (function_25a380: no moving of its own unless enabled, and none at
+		/* (AI-11: no moving of its own unless enabled, and none at
 		all in a blocking function, whose behaviour replaces the actor's. A
 		walk to a vehicle is left alone: cs_go_to_vehicle's) */
 		actor_move_halt(actor_index);
@@ -8439,9 +8712,9 @@ H2_ALIGN void h2_ai_actor_orders(
 	shoot at it: cs_object_point) */
 	if (c->look_object != NONE && object_try_and_get(c->look_object))
 		cs_object_point(c->look_object, &c->look_point, (c->flags & (CS_FACE | CS_LOOK)) && !((c->flags & CS_SHOOT) && (c->flags & CS_SHOOT_POINT)));
-	/* (Halo 2 keeps a command script's facing and its aiming apart
-	(function_25a380: the facing direction at actor +0x430, the aiming at
-	+0x41c, each its own object or point): an actor told both to face and to
+	/* (a command script's facing and its aiming kept apart, each its own
+	object or point - TO RE-DERIVE, AI-11, but the 08b fix below is observed):
+	an actor told both to face and to
 	aim aims, its look held on the point (this engine's locked aiming, which
 	faces there too). Before, the facing won and the look stayed free: 08b's
 	Johnson, cs_face_object and cs_aim_object at Tartarus, looked off at the
@@ -8459,8 +8732,8 @@ H2_ALIGN void h2_ai_actor_orders(
 	}
 	else if (!atom && !(c->flags & CS_LOOKING))
 	{
-		/* (function_25a380: with the script between functions and looking
-		off, along the way it faces) */
+		/* (AI-11: with the script between functions and looking off, along
+		the way it faces) */
 		actor->orders.look.primary_priority = _primary_priority_aiming;
 		actor->orders.look.primary_direction.type = _direction_specification_vector;
 		actor->orders.look.primary_direction.vector = object_get(actor->meta.unit_index)->object.forward;
@@ -8470,7 +8743,7 @@ H2_ALIGN void h2_ai_actor_orders(
 		/* (no target to look at, the behaviour that turned it to one replaced) */
 		actor->orders.look.primary_priority = _primary_priority_none;
 	}
-	/* firing (function_25a380, function_258660): cs_shoot true fires, at what
+	/* firing (AI-11): cs_shoot true fires, at what
 	it names or at its target; without it an actor needs its own behaviour
 	(the script between functions) and its targeting on, which is what keeps
 	its target. A forced facing holds fire unless it is told to shoot */
@@ -8480,11 +8753,9 @@ H2_ALIGN void h2_ai_actor_orders(
 		actor->orders.combat.use_manual_target_point = TRUE;
 		actor->orders.combat.target_point = c->look_point;
 		actor->orders.combat.throw_grenade = FALSE;
-		/* Halo 2's command script apply (function_25a380, retail 0x25a380): shooting at a valid aim target sets the
-		actor's point target and its "engaged" byte (+0x48b), which the combat update reads to start no first-burst
-		delay (function_1fee20 0x1fee20: the delay is 0 once engaged) and to skip the burst-disable timer, the
-		locked-direction gate and both range gates (function_1fc7e0, 0x1fd1c0, 0x1fd1e7, 0x1fd2be, 0x1fd2dc). This
-		engine's own word for it is the command lists' shoot-at order's (action_obey.c). Without it a scripted
+		/* (TO RE-DERIVE, AI-11, but for the 08b observation below) shooting at a valid aim target sets the
+		actor's point target and an "engaged" state, which starts no first-burst delay and skips the burst-disable
+		timer, the locked-direction gate and both range gates. This engine's own word for it is the command lists' shoot-at order's (action_obey.c). Without it a scripted
 		shot waited out the weapon's first burst delay (0.25 to 1.25 s): 08b's Johnson, told to shoot Tartarus
 		three times for 5 ticks each, fired 19 beams in 49 tries, so the shield that the player's part of the
 		fight waits for almost never dropped. HALO_H2_CS_SHOOT_DELAYED=1: the old wait */
@@ -8524,16 +8795,15 @@ H2_ALIGN void h2_ai_actor_orders(
 A character's weapon has two firing patterns ("inaccurate" and "really
 accurate", the character's firing pattern properties for that weapon,
 0x40 each) and its weapons properties' accuracy ramp per difficulty (normal
-0x98, heroic 0xA4, legendary 0xB0: start, end, seconds). Each tick of an
-actor's combat (halo2-upstream-work unknown_1fc7e0.cpp, function_1fc7e0
-0x1fc7e0) its blend between the two goes back to the ramp's start when its
+0x98, heroic 0xA4, legendary 0xB0: start, end, seconds - the blocks read
+off the maps' characters). TO RE-DERIVE, AI-22: each tick of an actor's
+combat its blend between the two goes back to the ramp's start when its
 fire target changes or it is not firing (no fire, the first burst's delay,
 wild fire), else climbs toward the end over the ramp's seconds; the pattern
-used is the two blended (function_1fe1e0 0x1fe1e0): the rate of fire, the
-target tracking and leading of the burst, the burst's duration, geometry
-(origin radius and angle, return length and angle, capped by the maximum
-error angle: function_1fe620 0x1fe620), its projectile error and damage
-modifier, and the separation after it (function_1fed70 0x1fed70).
+used is the two blended: the rate of fire, the target tracking and leading
+of the burst, the burst's duration, geometry (origin radius and angle,
+return length and angle, capped by the maximum error angle), its projectile
+error and damage modifier, and the separation after it.
 The builder's actor variants carry their Halo 2 character and weapon
 (variant_write: 'h2fp' in unused[0]); with none, this engine's own pattern. */
 
@@ -8600,8 +8870,8 @@ H2_ALIGN static void h2f_reset(void)
 	h2f.log = HALO_ENV_ONCE("HALO_H2_FIRE_LOG") ? 1 : 0;
 }
 
-/* a character's patterns and ramps for a weapon (function_1e5280's and
-actor_get_character_weapon_extra's walks up the parents), its index (NONE) */
+/* a character's patterns and ramps for a weapon (walked up the parents,
+AI-22), its index (NONE) */
 H2_ALIGN static short h2f_source_get(long character, long weapon)
 {
 	struct h2_cache *cache = h2_scripts_cache();
@@ -8773,8 +9043,7 @@ H2_ALIGN void h2_ai_fire_update(
 }
 
 /* (actor_perception.c) the perception entry a Halo 2 actor sees with now
-(halo2-upstream-work character_tag_accessors.cpp function_1e51a0 0x1e51a0:
-the second when it has a target, the third at combat status 4 or more,
+(TO RE-DERIVE, AI-23: the second when it has a target, the third at combat status 4 or more,
 the fourth at 1 or less, else the first; each only if the character has
 that many - generic's: 30 wu and no delay alert, 90 wu with a target, 30
 wu searching, 20 wu idle); NULL: the definition's own. Fields as
@@ -8863,10 +9132,10 @@ H2_ALIGN real const *h2_ai_fire_pattern(
 Halo 2's shield hit pass (plasma_shield: the Elite's, the Chief's change
 colour) reads shield_glow_source, the biped's export of its current shield
 damage: what each hit takes (a share of its shield) added up to 1
-(damage.cpp 0xd8e70: f4 += the shield damage, at most 1), decaying after the
-character's current damage decay delay over its decay time (0xd8b50: the
-character's vitality properties, 0x30 and 0x34 - the Elite's 0.2 s and 0.2 s;
-a unit no actor drives 0 and 2 s). This engine's current shield damage is 1
+(at most 1), decaying after the character's current damage decay delay
+over its decay time (the character's vitality properties, 0x30 and 0x34 -
+the Elite's 0.2 s and 0.2 s; a unit no actor drives 0 and 2 s) - TO
+RE-DERIVE, AI-24, but for the look, observed below. This engine's current shield damage is 1
 after any hit and falls over 2 s: its shield pass drawn at full strength on a
 single battle rifle bullet, the Elite flared white whole (the owner's "blob"),
 where Halo 2's shows its veins over the armor. Kept beside the object (the
@@ -9010,6 +9279,15 @@ H2_ALIGN void h2_ai_fire_log_shot(
 		return;
 	}
 	h2f_reset();
+	/* (HALO_STATE_TRACE_EVENTS: each round an actor fires, by weapon - spec h2/weapons.md's cadence measure) */
+	if (rt.loaded && h2_state_trace_events_on() && actor_try_and_get(actor_index))
+	{
+		long held = actor_get_weapon(actor_index);
+		char const *name = held != NONE && object_try_and_get(held) ? tag_get_name(object_get(held)->definition_index) : "-";
+		char const *slash = name ? strrchr(name, '\\') : NULL;
+
+		h2_state_trace_event("fire", actor_index, held, 0, 0, 0, 0, slash ? slash + 1 : name);
+	}
 	if (!rt.loaded || !h2f.log || absolute < 0 || absolute >= MAXIMUM_ACTORS)
 		return;
 	if (h2f.actors[absolute].actor_index == actor_index)
@@ -9042,6 +9320,27 @@ H2_ALIGN void h2_ai_fire_log_hit(
 		return;
 	}
 	h2f_reset();
+	if (rt.loaded && (object = object_try_and_get(object_index)) != NULL)
+	{
+		/* (a hit actor: when and at which status - spec h2/ai-grunt.md G-R2) */
+		if (TEST_FLAG(_object_mask_unit, object->object.type) && ((struct unit_datum *)object)->unit.actor_index != NONE)
+			spec_actor_hit(((struct unit_datum *)object)->unit.actor_index);
+		/* (HALO_STATE_TRACE_EVENTS: each damage, points before and after - spec h2/combat-damage.md's measure) */
+		if (h2_state_trace_events_on())
+		{
+			char text[200];
+			char const *effect = definition_index != NONE ? tag_get_name(definition_index) : "-";
+			char const *victim = tag_get_name(object->definition_index);
+
+			snprintf(text, sizeof(text), "%s|%s|%.3f|%.3f", effect ? effect : "-", victim ? victim : "-",
+				object->object.maximum_shield_vitality, object->object.maximum_body_vitality);
+			h2_state_trace_event("damage", object_index, owner_object_index,
+				shield_before * object->object.maximum_shield_vitality,
+				object->object.shield_vitality * object->object.maximum_shield_vitality,
+				body_before * object->object.maximum_body_vitality,
+				object->object.body_vitality * object->object.maximum_body_vitality, text);
+		}
+	}
 	if (!rt.loaded || !h2f.log || !(object = object_try_and_get(object_index)) || object->object.type != _object_type_biped)
 		return;
 	owner = owner_object_index != NONE ? object_try_and_get(owner_object_index) : NULL;
@@ -9078,7 +9377,7 @@ H2_ALIGN void h2_ai_fire_log_hit(
 }
 
 /* (actors.c) the vitality an actor of a Halo 2 level is placed with, by
-difficulty (halo2-upstream-work function_1e04a0): easy and normal the
+difficulty (TO RE-DERIVE, AI-33): easy and normal the
 character's normal values, legendary its legendary ones, heroic half way -
 each its normal values if it has no legendary ones */
 H2_ALIGN void h2_ai_actor_vitality(
@@ -9156,10 +9455,9 @@ H2_ALIGN boolean h2_ai_vocalization_animation(
 	return TRUE;
 }
 
-/* Halo 2's clumps (0x502420, retail 0x268840 each tick): first each clump's centre is its members' centroid
-(0x268900); then each actor (0x2689d0) belongs to the first clump of its team (by index) whose centre is within
-6 wu of it (0x268bb0 scores a clump 0 beyond 6 wu and 1.0 inside: (short)(members * 10 / distance), at most 1),
-else to a new clump at its own position (0x269040). Squads play no part: a squad spread out is several clumps,
+/* Halo 2's clumps (TO RE-DERIVE, AI-34), each tick: first each clump's centre is its members' centroid; then
+each actor belongs to the first clump of its team (by index) whose centre is within 6 wu of it, else to a new
+clump at its own position. Squads play no part: a squad spread out is several clumps,
 two squads standing together one. The leader-dead and peer-dead retreats are the dead one's clump's */
 #define H2_CLUMP_RADIUS 6.0f
 
@@ -9170,23 +9468,15 @@ H2_ALIGN static short clump_of_actor(long actor_index)
 	return absolute >= 0 && absolute < RT_MAXIMUM_ACTORS ? (short)(rt.clump_of[absolute] - 1) : NONE;
 }
 
-/* Halo 2's ai_magically_see / ai_magically_see_object (halo2-upstream-work
-unknown_272b70.cpp function_273ac0 / function_273d30; the H2EK's 0xa4f110 ->
-0xa71260 alike): no sight. Each of the squad's prop_refs of the object gets
-+0x1c = 3 and +0x1e = 5 s of ticks (function_263670 counts it down, then
-+0x1c = NONE). While it is 3, function_25cca0 gives the prop_ref priority 3
-(function_264330: +0x26 = the larger of what the actor perceives and 3; +0x27,
-what it perceives, stays 0), and the perception loop (function_262ba0) then:
-- state 0 (not noticed): awareness (+0x10) grows by function_2683f0 at
-  priority 3 - g_44ae58[situation][3]: an actor at combat status 3 or more
-  (function_263d30's situation 2) at once, else at its perception entry's
-  non-combat awareness time - and at 1 notices it (function_25c230) and,
-  perceiving nothing (+0x27 < 1), remembers it (function_25c860: state 3);
-- state 1-2 (perceived): left to the perception;
-- state 3 (remembered): function_264330 brings the remembered place up to the
-  object's (function_25ccd0) each tick the mark lasts.
-A remembered object is what ai_combat_status calls an uninspected orphan (4:
-the H2EK's status names 0xec5bac), and the real engine's 03a e8 Grunts read 4
+/* Halo 2's ai_magically_see / ai_magically_see_object: no sight. TO
+RE-DERIVE, AI-25: for 5 s each of the squad's props of the object is
+marked; a marked prop not yet noticed grows the actor's awareness (at once
+for an actor at combat status 3 or more, else at its perception entry's
+non-combat awareness time), and once noticed with nothing perceived it is
+remembered, its remembered place brought up to the object's each tick the
+mark lasts.
+Observed: a remembered object is what ai_combat_status calls an uninspected
+orphan (4), and the real engine's 03a e8 Grunts read 4
 within 2.6 s of the see, then search/uncover at once (behaviour stack at 3 s)
 and see the player - 8 - by 7 s (audit16 perceive_03a_see). Here: the
 remembered place is this engine's uninspected orphan of the unit, not
@@ -9267,6 +9557,8 @@ H2_ALIGN void h2_ai_magic_sight_update(
 
 	if (!rt.loaded)
 		return;
+	/* (the spec's status, cover switch and behaviour log - h2_ai_spec.inc) */
+	spec_actor_update(actor_index);
 	for (k = 0; k < (int)NUMBEROF(magic_sight); k++)
 	{
 		if (magic_sight[k].actor_index != actor_index || !magic_sight[k].start)
@@ -9328,12 +9620,11 @@ static boolean magic_sight_unseen(long actor_index, long unit_index)
 }
 
 /* (actions.c, the lost-target choice before uncover and search) whether an
-actor holds where it is in Halo 2's PRESEARCH (the H2EK tag test's
-behavior_presearch.inl, 0xa175c0; engage.presearch.guard in the real 05a
-frames): when its target is lost - an orphan - it guards for the pre-search
+actor holds where it is in Halo 2's PRESEARCH (AI-39; engage.presearch.guard
+in the tag test's 05a run, its state names): when its target is lost - an orphan - it guards for the pre-search
 time before it uncovers or searches. A joint behaviour: the clump's members
 on the same target share one start time and one min/max (the first starts
-it, the rest join - the joint record's +0x80/+0x84/+0x86), each drawn from
+it, the rest join), each drawn from
 the character's min and max presearch time bounds. It ends once the max
 time is up, or once the min time is up while the target is in fact farther
 than the min certainty radius from where it was last known (the tag's field
@@ -9388,9 +9679,8 @@ H2_ALIGN boolean h2_ai_presearch_hold(
 	/* (a place it only remembers from ai_magically_see, the unit never in its
 	sight: the real engine's 03a e8 Grunts search and uncover at once - stack
 	engage/search/uncover 1 s after the see -, no presearch. INFERENCE from
-	that run and 0x1b4680's H2EK twin 0xa18f80 - presearch only for a
-	remembered prop whose view +0x69 is clear -: which flag keeps it out is
-	not read) */
+	that run (AI-39) - presearch only for a remembered prop that was once
+	seen -: which flag keeps it out is not read) */
 	if (magic_sight_unseen(actor_index, prop->unit_index))
 	{
 		presearch[absolute].target_unit_index = NONE;
@@ -9464,6 +9754,9 @@ H2_ALIGN boolean h2_ai_presearch_hold(
 			now - presearch[absolute].start);
 	return !presearch[absolute].over;
 }
+
+/* (Halo 2 behaviour spec round 1: docs/spec/h2/, the alert status, the wave's shared knowledge, the cover switches) */
+#include "h2_ai_spec.inc"
 
 H2_ALIGN static boolean clump_actor_counts(struct actor_datum const *actor)
 {
@@ -9551,11 +9844,11 @@ H2_ALIGN static void clumps_update(void)
 	}
 }
 
-/* Halo 2's peer-dead retreat (impulse 0x3f, retail 0x1b53a0): an actor of the dead one's type in its clump retreats
+/* Halo 2's peer-dead retreat (TO RE-DERIVE, AI-35; the chances are the maps' characters' fields): an actor of the dead one's type in its clump retreats
 from its target at the character's peer dead retreat chance (a Grunt's 0.25), at its second peer dead retreat chance (0.5)
 when the last peer died less than 2 s before; it tests no style switch. In place of this engine's friend-killed panic,
 which wanted the killer in view (actor_stimulus.c: h2_ai_peer_deaths_own) */
-H2_ALIGN static void peer_dead_retreat(long dead_unit_index, short dead_type, short dead_team, short dead_clump)
+H2_ALIGN static void peer_dead_retreat(long dead_unit_index, short dead_type, short dead_team, short dead_clump, short dead_squad)
 {
 	struct data_iterator iterator;
 	struct actor_datum *actor;
@@ -9578,9 +9871,13 @@ H2_ALIGN static void peer_dead_retreat(long dead_unit_index, short dead_type, sh
 		{
 			continue;
 		}
-		/* (the dead one's clump: its last one, clumps_update) */
-		if (dead_clump == NONE || clump_of_actor(iterator.datum_index) != dead_clump)
+		/* (the dead one's clump: its last one, clumps_update. Spec h2/ai-grunt.md G-F5 (answers Q1): its squad - a
+		squad mate's death) */
+		if (spec_on() ? dead_squad == NONE || actor_h2_squad(iterator.datum_index) != dead_squad :
+			dead_clump == NONE || clump_of_actor(iterator.datum_index) != dead_clump)
+		{
 			continue;
+		}
 		definition = actor_definition_get(actor->meta.definition_index);
 		chance = rt.peer_death_time[absolute] != 0 && now - rt.peer_death_time[absolute] < 2 * 30 ?
 			*(real const *)&definition->panic.unused[3] : definition->panic.panic_chance_friend_killed;
@@ -9632,7 +9929,7 @@ H2_ALIGN static real weapon_scariness(long weapon_index)
 	return 0.0f;
 }
 
-/* a unit's scariness (tag test 0xaa3a20): its character's (an actor's) or the AI globals' player scariness (a
+/* a unit's scariness (AI-40): its character's (an actor's) or the AI globals' player scariness (a
 player's), its weapon's AI scariness, the berserking actor scariness while berserk. Not ported: the vehicle seat's
 scariness and a second (dual wielded) weapon's */
 H2_ALIGN static real unit_scariness(long unit_index)
@@ -9660,10 +9957,9 @@ H2_ALIGN static real unit_scariness(long unit_index)
 	return scariness;
 }
 
-/* (actions.c) Halo 2's scary target retreat (impulse 0x3d, tag test 0xa22a40): an actor whose target is
-scarier than it by the character's retreat scary target threshold or more (target scariness minus its own, the
-prop's tracking 0x60: 0xaa6500) and is facing it - the tracking's 0x54 at 0.8: seen, and the target's aim
-within 25 degrees of it or passing within 1.5 wu (0xaa7da0's classes 0 and 1) - retreats from it (behaviour
+/* (actions.c) Halo 2's scary target retreat (AI-41): an actor whose target is
+scarier than it by the character's retreat scary target threshold or more (target scariness minus its own) and
+is facing it - seen, and the target's aim within 25 degrees of it or passing within 1.5 wu - retreats from it (behaviour
 0x38, dialogue retreat_from_scary_target). A threshold of 0 never does. 05a: the ridge Grunts placed without
 their Elites face two ODSTs with battle rifles and run (tag test ridge-n1..n5: 5-15 flee lines in 2.5 s) */
 H2_ALIGN boolean h2_ai_scary_target_retreat(
@@ -9697,7 +9993,7 @@ H2_ALIGN boolean h2_ai_scary_target_retreat(
 	difference = unit_scariness(prop->unit_index) - unit_scariness(actor->meta.unit_index);
 	if (difference < threshold)
 		return FALSE;
-	/* (the target facing it: 0xaa7da0) */
+	/* (the target facing it: AI-41) */
 	vector_from_points3d(&prop->body_position, &actor->input.position.body_position, &to_me);
 	distance = normalize3d(&to_me);
 	c = dot_product3d(&target->unit.aiming_vector, &to_me);
@@ -9725,7 +10021,7 @@ H2_ALIGN boolean h2_ai_peer_deaths_own(
 }
 
 /* (actor_stimulus.c) whether a friend's death counts as its leader's for an
-actor (function_1b52a0): a Brute is this engine's Elite but leads no Grunt,
+actor (AI-35): a Brute is this engine's Elite but leads no Grunt,
 and with another of the leader's type near the actor stays */
 H2_ALIGN boolean h2_ai_leader_killed(
 	long actor_index,
@@ -9764,7 +10060,7 @@ H2_ALIGN boolean h2_ai_firing_position_allowed(long actor_index, struct firing_p
 
 /* (squad_follow_update) whether an actor's firing position is one of its
 follow order's areas active now: else it is let go and the actor looks
-again (function_204450's actor loop, 0x2628f0) */
+again (AI-31) */
 H2_ALIGN static void actor_follow_position_check(long actor_index)
 {
 	struct actor_datum *actor;
@@ -9796,8 +10092,8 @@ H2_ALIGN static void actor_follow_position_check(long actor_index)
 		actor->state.action_data.guard.find_new_guard_position = TRUE;
 }
 
-/* a squad's follow order brought up to date (function_204450, each two
-seconds, function_203bf0): what it follows - the closest player, or the follow
+/* a squad's follow order brought up to date (each two seconds - TO
+RE-DERIVE, AI-31): what it follows - the closest player, or the follow
 squad's first actor -, its areas whose centre is within radius + follow radius
 of that (10 at most), else the nearest of them. What changed sends its guards
 to a new position */
@@ -9816,12 +10112,12 @@ H2_ALIGN static void squad_follow_update(short h2_squad)
 	if (s->order < 0 || s->order >= rt.order_count)
 		return;
 	o = &rt.orders[s->order];
-	/* (the squad's area set: the secondary one once its trigger held - 0x204450 reads squad +0x60) */
+	/* (the squad's area set: the secondary one once its trigger held - AI-5) */
 	set = s->secondary ? o->areas2 : o->areas;
 	set_count = s->secondary ? o->area2_count : o->area_count;
 	if (!(o->flags & (H2_ORDER_FOLLOW_CLOSEST_PLAYER | H2_ORDER_FOLLOW_SQUAD)) || set_count <= 0)
 		return;
-	/* (0x203360: again when more than 2 s went by) */
+	/* (AI-31: again when more than 2 s went by) */
 	if (s->follow_order == s->order && game_time_get() - s->follow_time <= RT_FOLLOW_TICKS)
 		return;
 	if (o->flags & H2_ORDER_FOLLOW_CLOSEST_PLAYER)
@@ -9867,8 +10163,8 @@ H2_ALIGN static void squad_follow_update(short h2_squad)
 	s->active_secondary = s->secondary;
 	s->follow_order = s->order;
 	s->follow_time = game_time_get();
-	/* (0x204450's end, each update: an actor whose firing position is not in
-	one of the areas active now - or that has none - loses it (0x2628f0) and
+	/* (AI-31, each update: an actor whose firing position is not in
+	one of the areas active now - or that has none - loses it and
 	looks again (actor +0x227 = 0); one whose position is still in them keeps
 	it) */
 	{
@@ -9899,8 +10195,8 @@ H2_ALIGN boolean h2_ai_firing_position_allowed(
 	if (order < 0 || order >= rt.order_count || (short)(position->unresolved[2] | (position->unresolved[3] << 8)) != order + 1)
 		return TRUE;
 	set = (position->unresolved[1] & 0x80) != 0;
-	/* (a follow order's: those of the areas active now - the list 0x204450
-	made from the squad's set at its last update, 0x205010) */
+	/* (a follow order's: those of the areas active now - the list made
+	from the squad's set at its last update, AI-31) */
 	if (rt.squads[s].follow_order == order && (rt.orders[order].flags & (H2_ORDER_FOLLOW_CLOSEST_PLAYER | H2_ORDER_FOLLOW_SQUAD)))
 	{
 		if (set != (rt.squads[s].active_secondary != FALSE))
@@ -9952,13 +10248,12 @@ H2_ALIGN boolean h2_ai_firing_position_search_area(
 
 boolean h2_ai_vehicle_reserved(long vehicle_index);
 
-/* the local player's vehicle: an actor goes to it (halo2-upstream-work
-unknown_1b8c80.cpp, function_1b9640, slot test 0x4d, "enter_friendly_vehicle"):
-an actor on foot with no command script, not an enemy of the player, boards the
-player's outermost vehicle if a seat is free for it and the vehicle is alive
-enough (function_1ba990: its health 0.5 at least), within 12 wu - twice that
-if it is the actor's own squad's - and not running away (speed^2 0.25 at most
-a tick). An order that inhibits vehicle use keeps its squad out */
+/* the local player's vehicle: an actor goes to it ("enter_friendly_vehicle",
+TO RE-DERIVE, AI-26): an actor on foot with no command script, not an enemy
+of the player, boards the player's outermost vehicle if a seat is free for
+it and the vehicle is alive enough (its health 0.5 at least), within 12 wu -
+twice that if it is the actor's own squad's - and not running away (speed^2
+0.25 at most a tick). An order that inhibits vehicle use keeps its squad out */
 H2_ALIGN static void player_vehicle_boarding_update(void)
 {
 	long player = local_player_get_player_index(0), unit, vehicle, parent;
@@ -10225,9 +10520,9 @@ H2_ALIGN static void stuck_report(void)
 	}
 }
 
-/* brute.style's last_man_berserk (retail 0x1a9bc0, halo2-upstream-work unknown_1a9b50.cpp): an actor of its
-squad with no other LIVING actor of its type left in that squad goes berserk (0x1e4650). The impulse tests nothing
-else; ours asks for an enemy known (Halo 2 combat status above 2), the impulse living under the engage
+/* brute.style's last_man_berserk (the style's impulse, named in the maps' brute style): an actor of its
+squad with no other LIVING actor of its type left in that squad goes berserk (TO RE-DERIVE, AI-6, but for the
+08a observation below). Ours asks for an enemy known (Halo 2 combat status above 2), the impulse living under the engage
 behaviours. The Brute pair on 08a with one shot dead: the real survivor's "brsrk" line, ours none - the dead one
 still counted (a dead unit's actor stays in the squad's list a while) and a current target asked for. Brutes only:
 the other styles that list it (elite, marine, sentinels...) are not measured (brute_no_berserk's orders and Tartarus
@@ -10303,8 +10598,7 @@ H2_ALIGN boolean h2_ai_running(
 }
 
 /* (actors.c) whether an actor may speak its own combat lines: a command
-script's actor only if cs_enable_dialogue says so (unknown_20fe20.cpp reads the
-flag for an actor with a script) */
+script's actor only if cs_enable_dialogue says so (TO RE-DERIVE, AI-27) */
 H2_ALIGN boolean h2_ai_actor_may_speak(
 	long actor_index)
 {
@@ -10690,8 +10984,7 @@ H2_ALIGN static boolean deck_walk(long actor_index, struct actor_datum *actor, s
 /* A driver whose character's vehicle properties for its vehicle give a
 vehicle ram timeout - the generic character's Ghost (3 s), Wraith (0.9 s)
 and Creep (3 s) - rams its target as Halo 2's vehicle_charge and
-vehicle_ram_behavior do. Halo 2's behaviour code is not in the
-decompilation; this follows what the H2EK's tag test shows (h2ekref
+vehicle_ram_behavior do. This follows what the H2EK's tag test shows (h2ekref
 behaviour/ghost_ramming.md, an Elite's Ghost against a mortal player on
 Zanzibar's beach) and the character's fields (the vehicle properties block,
 0xE4, 0xB4 each: ai throttle maximum 0x50, ai ideal turning radius 0x28, ai
@@ -11054,6 +11347,143 @@ cs_go_to / cs_go_by point straight on: steered at it (the driver's facing,
 aiming and looking, which its vehicle turns to) at full throttle, less as
 it nears a point it stops at or faces away from it; a driver going nowhere
 lets it roll to a stop. The driver of a dropship's cargo stays still */
+/* (h2-play3) a driver's order's place: the nearest position its squad's
+order allows it (h2_ai_firing_position_allowed - its areas active now) when
+that is more than 4 units from its vehicle; FALSE none. 06b's spec-ops Elite
+in the Spectre's driver seat sat for good, "at its destination" off the
+pathfinding surfaces, while its order (cov_drive_cov_def, the player at the
+gun) has its places 25 units on - retail's drives there at ~4 wu/s (xemu).
+HALO_H2_AI_ORDERS_DRIVE_OLD=1: none */
+/* (h2-r4) not a flier's pilot (a Banshee's - round 3 steered one over the
+ground mesh; fliers keep their own logic). A driver already within 4 units
+of a place its order allows stays put (parked). Retail (xemu, Normal, the
+player idle at the level's start): 03b's two e14 Ghosts drive from the
+bridge (-298.6 319.3, -278.8 321.7) toward him at 3-8 wu/s from the start,
+circle near the gate, and park at -352.8 322.3 and -355.5 323.0 (h2-r5,
+xemu, 108 s: round 4's -356 320 / -364 318 were points of the circling)
+with their combat status idle, and drive off when he reaches the gate;
+08b's Spectre and Wraith with Elites in their seats stay where they are
+placed, as here. (h2-r5, R4-C11: round 4 said "its order's places, as
+here", which overstated it. Here with the player idle at the start the
+first Ghost is driven by its placement script's cs_go_to - not by this
+rule - to -364.9 316.6 and parks there (retail's park 10-12 units short of
+that, -352.8/-355.5); the second stays at -299.3 316.7, within 4 units of an
+allowed place: this rule does not move it, retail's goes 56 units on. Round 4's "-325.9" was this rule in runs where the
+walker went forward, not the idle case. Scope as it is: any campaign
+driver of a ground vehicle with no path for 30 ticks, allies included.) HALO_H2_AI_ORDERS_DRIVE_ENGAGED=1: only a driver
+whose squad's order came from a script or that is in the fight (combat
+status active or more) - tried this round: it held 03b's second Ghost back
+until it saw the player, which retail does not. The search runs at most
+every half second an actor and never while a command script moves it; each
+driver it moves is said once ("driver census"). HALO_H2_AI_ORDERS_DRIVE_R3=1:
+round 3's rule (fliers too); HALO_H2_AI_ORDERS_DRIVE_OLD=1: none */
+H2_ALIGN static boolean driver_order_goal(long actor_index, struct actor_datum *actor, real_point3d const *origin, real_point3d *goal)
+{
+	struct encounter_definition *encounter;
+	struct squad_definition const *squad_of;
+	struct rt_squad const *rs = NULL;
+	struct object_datum const *unit;
+	real best = 1e30f;
+	long f, chosen = NONE, absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index);
+	boolean r3 = HALO_ENV_ONCE("HALO_H2_AI_ORDERS_DRIVE_R3") != NULL;
+	short k, status;
+
+	if (HALO_ENV_ONCE("HALO_H2_AI_ORDERS_DRIVE_OLD") || actor->meta.encounter_index == NONE || actor->meta.squad_index == NONE ||
+		command_script_of_actor(actor_index))
+		return FALSE;
+	for (k = 0; k < rt.squad_count && rt.squads; k++)
+	{
+		if (rt.squads[k].encounter == DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) && rt.squads[k].squad == actor->meta.squad_index)
+		{
+			rs = &rt.squads[k];
+			break;
+		}
+	}
+	status = actor_combat_status(actor_index);
+	if (!r3)
+	{
+		unit = actor->meta.unit_index != NONE ? object_try_and_get(actor->meta.unit_index) : NULL;
+		if (!unit || actor->input.vehicle_driver_type == _actor_vehicle_driver_directional_flying ||
+			vehicle_scripted_flier(unit->object.parent_object_index))
+			return FALSE;
+		if (HALO_ENV_ONCE("HALO_H2_AI_ORDERS_DRIVE_ENGAGED") && !(rs && rs->order_scripted) && status < 3)
+			return FALSE;
+	}
+	/* (the place found within the last half second) */
+	if (absolute < RT_MAXIMUM_ACTORS && rt.drive_goal_tick[absolute] > 0 && game_time_get() - rt.drive_goal_tick[absolute] >= 0 &&
+		game_time_get() - rt.drive_goal_tick[absolute] < 15)
+	{
+		*goal = rt.drive_goal_at[absolute];
+		return rt.drive_goal_found[absolute] &&
+			(goal->x - origin->x) * (goal->x - origin->x) + (goal->y - origin->y) * (goal->y - origin->y) > 4.0f * 4.0f;
+	}
+	encounter = TAG_BLOCK_GET_ELEMENT(&global_scenario_get()->ai_encounters, DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index),
+		struct encounter_definition);
+	squad_of = TAG_BLOCK_GET_ELEMENT(&encounter->squads, actor->meta.squad_index, struct squad_definition);
+	for (f = 0; f < encounter->firing_positions.count; f++)
+	{
+		struct firing_position_definition const *fp = TAG_BLOCK_GET_ELEMENT(&encounter->firing_positions, f, struct firing_position_definition);
+		real d;
+
+		if (!TEST_FLAG(squad_of->firing_position_groups[0], fp->group_index) || !h2_ai_firing_position_allowed(actor_index, fp))
+			continue;
+		d = (fp->position.x - origin->x) * (fp->position.x - origin->x) + (fp->position.y - origin->y) * (fp->position.y - origin->y);
+		if (d < best)
+			best = d, chosen = f;
+	}
+	if (absolute < RT_MAXIMUM_ACTORS)
+	{
+		rt.drive_goal_tick[absolute] = game_time_get() > 0 ? game_time_get() : 1;
+		rt.drive_goal_found[absolute] = chosen != NONE;
+		if (chosen != NONE)
+			rt.drive_goal_at[absolute] = TAG_BLOCK_GET_ELEMENT(&encounter->firing_positions, chosen, struct firing_position_definition)->position;
+	}
+	if (chosen == NONE || best <= 4.0f * 4.0f)
+		return FALSE;
+	*goal = TAG_BLOCK_GET_ELEMENT(&encounter->firing_positions, chosen, struct firing_position_definition)->position;
+	if (absolute < RT_MAXIMUM_ACTORS && !rt.drive_goal_logged[absolute])
+	{
+		struct object_datum const *driver = actor->meta.unit_index != NONE ? object_try_and_get(actor->meta.unit_index) : NULL;
+		struct object_datum const *vehicle = driver ? object_try_and_get(driver->object.parent_object_index) : NULL;
+
+		/* (h2-r5, R4-C11: the order's allowed places as a whole, and the one nearest the first player - where retail's 03b
+		Ghosts stop, 30 units past ours, is to be found among them or not) */
+		long allowed = 0, near_player = NONE;
+		real near_best = 1e30f, x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
+		struct player_datum const *player = data_next_index(player_data, NONE) != NONE ? player_get(data_next_index(player_data, NONE)) : NULL;
+		struct object_datum const *player_unit = player && player->unit_index != NONE ? object_try_and_get(player->unit_index) : NULL;
+
+		for (f = 0; f < encounter->firing_positions.count; f++)
+		{
+			struct firing_position_definition const *fp = TAG_BLOCK_GET_ELEMENT(&encounter->firing_positions, f, struct firing_position_definition);
+
+			if (!TEST_FLAG(squad_of->firing_position_groups[0], fp->group_index) || !h2_ai_firing_position_allowed(actor_index, fp))
+				continue;
+			allowed++;
+			x0 = MIN(x0, fp->position.x), x1 = MAX(x1, fp->position.x), y0 = MIN(y0, fp->position.y), y1 = MAX(y1, fp->position.y);
+			if (player_unit)
+			{
+				real d = distance3d(&fp->position, &player_unit->object.position);
+
+				if (d < near_best)
+					near_best = d, near_player = f;
+			}
+		}
+		rt.drive_goal_logged[absolute] = TRUE;
+		platform_log("h2 ai: driver census: %s (actor %lx) drives %s from %.1f %.1f %.1f to its order's place %.1f %.1f %.1f "
+			"(%.0f units; combat status %d, order %s%s); %ld places allowed, x %.1f..%.1f y %.1f..%.1f; nearest the player (%.1f %.1f %.1f): %.1f %.1f %.1f",
+			rs ? rs->name : "?", (unsigned long)actor_index,
+			vehicle ? tag_get_name(vehicle->definition_index) : "?", origin->x, origin->y, origin->z, goal->x, goal->y, goal->z, sqrtf(best),
+			(int)status, rs && rs->order_scripted ? "given by a script" : "its placement's", r3 ? ", round 3's rule" : "",
+			allowed, x0, x1, y0, y1, player_unit ? player_unit->object.position.x : 0.0f, player_unit ? player_unit->object.position.y : 0.0f,
+			player_unit ? player_unit->object.position.z : 0.0f,
+			near_player != NONE ? TAG_BLOCK_GET_ELEMENT(&encounter->firing_positions, near_player, struct firing_position_definition)->position.x : 0.0f,
+			near_player != NONE ? TAG_BLOCK_GET_ELEMENT(&encounter->firing_positions, near_player, struct firing_position_definition)->position.y : 0.0f,
+			near_player != NONE ? TAG_BLOCK_GET_ELEMENT(&encounter->firing_positions, near_player, struct firing_position_definition)->position.z : 0.0f);
+	}
+	return TRUE;
+}
+
 H2_ALIGN void h2_ai_actor_output(
 	long actor_index)
 {
@@ -11615,8 +12045,21 @@ H2_ALIGN void h2_ai_actor_output(
 	if (actor->input.vehicle_driver_type != _actor_vehicle_driver_unknown)
 	{
 		long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index);
+		/* (h2-play3: or its orders send it somewhere - a squad's move
+		destination it has not reached - and this engine finds it no path:
+		06b's spec-ops Elite in the Spectre's driver seat sat there for good
+		under cov_drive_cov_def / cov_follow_cov_def, where retail's drives it
+		off at ~4 wu/s with the player at its gun (xemu).
+		HALO_H2_AI_ORDERS_DRIVE_OLD=1: a command script's move only) */
+		real_point3d order_goal, at;
+		boolean ordered;
 
-		if (absolute >= RT_MAXIMUM_ACTORS || !c || !(c->flags & CS_MOVE) || actor->control.path.path.valid)
+		object_get_origin(unit->object.parent_object_index, &at);
+		ordered = !HALO_ENV_ONCE("HALO_H2_AI_ORDERS_DRIVE_OLD") && ((actor->orders.move.destination.destination_type != 0 &&
+			!actor->control.path.at_destination && actor->control.path.destination_orders.destination_type != 0) ||
+			driver_order_goal(actor_index, actor, &at, &order_goal));
+
+		if (absolute >= RT_MAXIMUM_ACTORS || (!(c && (c->flags & CS_MOVE)) && !ordered) || actor->control.path.path.valid)
 		{
 			if (absolute < RT_MAXIMUM_ACTORS)
 				rt.drive_pathless[absolute] = 0;
@@ -11624,7 +12067,7 @@ H2_ALIGN void h2_ai_actor_output(
 		}
 		/* (a scene's driver ignoring obstacles waits for nothing: 03a's Warthogs
 		sat 45 ticks of a shot) */
-		if (++rt.drive_pathless[absolute] < 30 && !(c->flags & CS_IGNORE_OBSTACLES))
+		if (++rt.drive_pathless[absolute] < 30 && !(c && (c->flags & CS_IGNORE_OBSTACLES)))
 			return;
 		if (rt.drive_pathless[absolute] == 30)
 			rt.drives_taken_over++;
@@ -11661,7 +12104,7 @@ H2_ALIGN void h2_ai_actor_output(
 		{
 			goal = actor->control.path.destination.point;
 		}
-		else
+		else if (!driver_order_goal(actor_index, actor, &origin, &goal))
 			return;
 		target = goal;
 		/* (Halo 2's own mesh: a route over its sectors, kept until its goal
@@ -12317,10 +12760,10 @@ H2_ALIGN static boolean condition_test(struct rt_condition const *c, short self)
 			strength += unit->object.body_vitality;
 			if (actor->state.action == _actor_action_fight)
 				fighting++;
-			/* (the squad's combat status, +0x26: the highest of its actors'
-			that track a target - halo2-decompiled unknown_2003a0.cpp 0x203360,
-			actor +0x86 -, the actors' status as ai_combat_status reads it
-			(actor_combat_status); one with no target adds nothing. Before: 7
+			/* (the squad's combat status: the highest of its actors' that
+			track a target, the actors' status as ai_combat_status reads it
+			(actor_combat_status); one with no target adds nothing - as
+			observed in the H2EK's tag test, below. Before: 7
 			for any fighting actor with a target - 03a's e8_cov_inf0 retreated
 			to its secondary areas 1.6 s after it saw the player, the real
 			squad reads 4 until its target is visible) */
@@ -12351,10 +12794,9 @@ H2_ALIGN static boolean condition_test(struct rt_condition const *c, short self)
 	case _rule_a_or_fewer_alive:
 		result = living <= c->a;
 		break;
-	/* (the squad's strength, +0x10: its living actors' body vitality summed
-	over its actor count, the dead kept in that count - halo2-decompiled
-	unknown_2003a0.cpp 0x203360, as ai_strength; a group's the same over its
-	squads. Before: over the living only, so a squad shot down to one
+	/* (the squad's strength: its living actors' body vitality summed over
+	its actor count, the dead kept in that count, as ai_strength (AI-9); a
+	group's the same over its squads. Before: over the living only, so a squad shot down to one
 	unhurt actor stayed at strength 1 - 03a's e1_cov_inf0_2 never fell back) */
 	case _rule_x_or_greater_strength:
 		result = members > 0 && strength / members >= c->x;
@@ -12367,7 +12809,7 @@ H2_ALIGN static boolean condition_test(struct rt_condition const *c, short self)
 		result = status >= 7;
 		break;
 	case _rule_after_a_ticks:
-		/* (Halo 2: game time > the squad's order time + A, 0x290f60 case 5;
+		/* (game time > the squad's order time + A - AI-10;
 		no squad - a scenario-wide test -: false) */
 		if (order_timer_old())
 			result = game_time_get() - rt.squads[self].order_time >= c->a;
@@ -12441,7 +12883,7 @@ H2_ALIGN static boolean trigger_test(short trigger, short self)
 	}
 	if (!order_timer_old())
 	{
-		/* (Halo 2, 0x290e20: OR needs one condition, AND all of them - an
+		/* (AI-3: OR needs one condition, AND all of them - an
 		AND of none holds; a latching trigger stays true once it held) */
 		boolean result = t->combination == 1 ? all : any;
 
@@ -12528,8 +12970,7 @@ H2_ALIGN static void squad_endings_update(short h2_squad)
 	order = &rt.orders[s->order];
 	if (!order_timer_old())
 	{
-		/* Halo 2 (halo2-decompiled unknown_2003a0.cpp 0x202720 -> 0x202be0,
-		unknown_290e20.cpp 0x290cd0), each pass (two seconds): a waiting order's
+		/* (TO RE-DERIVE, AI-3) each pass (two seconds): a waiting order's
 		countdown goes down by the pass's ticks and the order is given once it
 		is down to 0, whatever its triggers do by then; else every ending is
 		tested and the LAST one whose triggers hold is chosen - given at once
@@ -12583,7 +13024,7 @@ H2_ALIGN static void squad_endings_update(short h2_squad)
 			struct rt_ending const *ending = &order->endings[e];
 			short next = s->pending_order != NONE ? s->pending_order : ending->next_order;
 
-			/* (an ending with no next order: nothing given, 0x202be0) */
+			/* (an ending with no next order: nothing given, AI-3) */
 			if (next < 0 || next >= rt.order_count)
 				return;
 
@@ -12683,11 +13124,11 @@ H2_ALIGN static void squad_endings_update(short h2_squad)
 	}
 }
 
-/* (0x202be0's end) a squad on an order with a secondary area set: once the
+/* (AI-5) a squad on an order with a secondary area set: once the
 set's trigger holds (no order waiting, not already on it) the squad's areas
 are the secondary set's until it is given an order again - squad +0x60 -,
-each actor takes its order again (0x1e4570) and the squad says the set's
-dialogue (type + 0x6e, 0x1fb8a0). The trigger's rule: OR one of its triggers,
+each actor takes its order again and the squad says the set's
+dialogue (type + 0x6e). The trigger's rule: OR one of its triggers,
 AND all of them, each "not" by its flag bit 0 (as an ending's) */
 H2_ALIGN static void squad_secondary_update(short h2_squad)
 {
@@ -12833,9 +13274,9 @@ H2_ALIGN void h2_ai_unit_killed_by_script(
 	rt.script_killed_next = (short)((rt.script_killed_next + 1) % (short)NUMBEROF(rt.script_killed));
 }
 
-/* (source/ai) whether an actor's Halo 2 styles let it use a behaviour (retail index: 0x12 surprise, 0x13
-grenade_impulse, 0x2e evasion_impulse, 0x2f dive_impulse, 0x38 retreat, 0x3a flee, 0x3b cower, 0x3e leader_dead_retreat,
-0x40 danger_retreat ...): its squad's order's style (the scenario's palette) and its character's own both have its bit -
+/* (source/ai) whether an actor's Halo 2 styles let it use a behaviour (the style's bit index, the order of the
+behaviour names the maps' styles hold: 0x12 surprise, 0x13 grenade_impulse, 0x2e evasion_impulse, 0x2f dive_impulse,
+0x38 retreat, 0x3a flee, 0x3b cower, 0x3e leader_dead_retreat, 0x40 danger_retreat ...): its squad's order's style (the scenario's palette) and its character's own both have its bit -
 05a's ledge squads' "assaulting" has no retreat at all (the real ledge Grunts never retreat in a fight; the ridge's,
 "guarding", do), the Elite's style no grenade impulse, the Marine's no dive. TRUE on any other level */
 H2_ALIGN boolean h2_ai_behaviour_enabled(
@@ -12886,8 +13327,8 @@ H2_ALIGN boolean h2_ai_danger_values(
 	return TRUE;
 }
 
-/* Halo 2's leader-dead retreat (retail 0x1b52a0, the retreat impulse
-0x3e): when an actor of the type that leads an actor's type dies in its
+/* Halo 2's leader-dead retreat (the retreat impulse 0x3e; TO RE-DERIVE,
+AI-35, but for the tag test's observation below): when an actor of the type that leads an actor's type dies in its
 clump and no other of that type is left in it, the actor retreats (the
 character's leader dead retreat chance: a Grunt's 1.0) from its target -
 to cover, a cower, back to fighting (action_flee.c, action_guard.c). It
@@ -12896,8 +13337,8 @@ death scream or the corpse in view: an Elite shot by no one, or out of
 sight, left its Grunts fighting), and a scripted death (ai_kill, the act
 of god) leaves them be - the H2EK tag test's Grunts do not react to an
 ai_kill of their Elites and retreat 11 of 13 when they are shot. The
-clump (0x502420, its forming not decompiled) is taken as the actor's
-squad and the friends within 10 wu of it */
+clump (Halo 2's actors that share their perception; how it forms not
+derived) is taken as the actor's squad and the friends within 10 wu of it */
 H2_ALIGN static boolean clump_has(long actor_index, short type, long excluded_unit)
 {
 	struct data_iterator iterator;
@@ -12916,7 +13357,7 @@ H2_ALIGN static boolean clump_has(long actor_index, short type, long excluded_un
 	return FALSE;
 }
 
-H2_ALIGN static void leader_dead_retreat(long dead_unit_index, short dead_type, short dead_team, short dead_clump)
+H2_ALIGN static void leader_dead_retreat(long dead_unit_index, short dead_type, short dead_team, short dead_clump, short dead_squad)
 {
 	struct data_iterator iterator;
 	struct actor_datum *actor;
@@ -12939,11 +13380,11 @@ H2_ALIGN static void leader_dead_retreat(long dead_unit_index, short dead_type, 
 			continue;
 		}
 		definition = actor_definition_get(actor->meta.definition_index);
-		/* (the styles do not hold it back: the impulse, unlike the danger retreat's 0x1b50e0, tests no switch - the tag
+		/* (the styles do not hold it back: the impulse, unlike the danger retreat, tests no switch - the tag
 		test's ledge Grunts, "assaulting", which has no retreat, run and cower when their Elites are shot) */
 		if (definition->panic.panic_leader_type != dead_type)
 			continue;
-		/* (what it retreats from: its target, else the nearest enemy it knows of - none, no retreat: 0x1b56b0) */
+		/* (what it retreats from: its target, else the nearest enemy it knows of - none, no retreat: AI-35) */
 		threat = actor->target.target_prop_index;
 		if (threat == NONE)
 		{
@@ -12965,15 +13406,37 @@ H2_ALIGN static void leader_dead_retreat(long dead_unit_index, short dead_type, 
 		if (threat == NONE)
 			continue;
 		/* (the dead one was in its clump - its last one, clumps_update -, and none of its type is left there) */
-		if (dead_clump == NONE || clump_of_actor(iterator.datum_index) != dead_clump)
+		/* (spec h2/ai-grunt.md G-F1, answers Q1, measured: the death of the Elite in the Grunt's own squad - grunts 8 of 8,
+		grunt_majors 3 of 6, at 0.4-3.9 wu, no radius; an Elite of another squad is not their leader: 01b's waves put
+		Elite and Grunts in different squads and 23 Elite deaths gave no flee. Each Grunt rolls its character's leader
+		dead retreat chance below - grunt 1.0, grunt_major 0.5. Round 3 (G-F1, answers Q-E): a Grunt with no known enemy
+		- status 3 or lower - does not roll (0 of 16); an engaged Grunt rolls on any leader Elite's death whether or not
+		another Elite of its squad survives) */
+		if (spec_on())
+		{
+			if (dead_squad == NONE || actor_h2_squad(iterator.datum_index) != dead_squad ||
+				spec_status_of(iterator.datum_index, 4) <= 3)
+			{
+				continue;
+			}
+		}
+		else if (dead_clump == NONE || clump_of_actor(iterator.datum_index) != dead_clump ||
+			clump_has(iterator.datum_index, dead_type, dead_unit_index))
+		{
 			continue;
-		if (clump_has(iterator.datum_index, dead_type, dead_unit_index))
-			continue;
+		}
 		if (actor->stimuli.panic_type < 8 /* _actor_panic_friend_leader_type_killed */ &&
 			real_seed_random(get_global_random_seed_address()) < definition->panic.panic_chance_leader_type_killed)
 		{
-			actor->stimuli.panic_type = 8;
-			actor->stimuli.panic_prop_index = threat;
+			/* (spec h2/ai-grunt.md G-F1: with the spec on the panic is put on the Grunt on the tick after the death and
+			its flee started then, G-F2: one Grunt's plasma grenade on the way out - h2_ai_spec.inc spec_leader_grenade) */
+			if (spec_on())
+				spec_leader_grenade(iterator.datum_index, threat);
+			else
+			{
+				actor->stimuli.panic_type = 8;
+				actor->stimuli.panic_prop_index = threat;
+			}
 			actor_set_dormant(iterator.datum_index, FALSE);
 #if !defined(HALO_RELEASE) && !defined(HALO_VITA)
 			{
@@ -13101,8 +13564,8 @@ H2_ALIGN static void kills_update(void)
 				;
 			if (rt.watched[k].squad != NONE && x == (short)NUMBEROF(rt.script_killed))
 			{
-				leader_dead_retreat(rt.watched[k].unit_index, rt.watched[k].type, rt.watched[k].team, rt.watched[k].clump);
-				peer_dead_retreat(rt.watched[k].unit_index, rt.watched[k].type, rt.watched[k].team, rt.watched[k].clump);
+				leader_dead_retreat(rt.watched[k].unit_index, rt.watched[k].type, rt.watched[k].team, rt.watched[k].clump, rt.watched[k].squad);
+				peer_dead_retreat(rt.watched[k].unit_index, rt.watched[k].type, rt.watched[k].team, rt.watched[k].clump, rt.watched[k].squad);
 			}
 		}
 		rt.watched[k] = rt.watched[--rt.watched_count];
@@ -13110,14 +13573,13 @@ H2_ALIGN static void kills_update(void)
 	}
 }
 
-/* (ai_scene <name> <command script> <ai> [<ai>...]): Halo 2's scene
-(halo2-upstream-work unknown_290e20.cpp function_291b40, GPL-3.0-or-later):
-the scene named in the scenario, once a level unless its flag says again, when
+/* (ai_scene <name> <command script> <ai> [<ai>...]): Halo 2's scene (TO
+RE-DERIVE, AI-28): the scene named in the scenario, once a level unless its flag says again, when
 its trigger conditions hold; each role given a living actor of the ai its group
 names, none running a command script; one joint command script, led by the
-first role's actor, that cs_switch hands from role to role (function_2768d0).
-TRUE when it began. (Role scoring - function_291800's character variants - is
-not ported: the first free actor takes a role) */
+first role's actor, that cs_switch hands from role to role. TRUE when it
+began. (Role scoring by character variants is not done: the first free actor
+takes a role) */
 H2_ALIGN static void ai_scene_evaluate(short function_index, long thread_index, boolean initialize)
 {
 	short count, k, n;
@@ -13215,7 +13677,7 @@ H2_ALIGN static void ai_scene_evaluate(short function_index, long thread_index, 
 }
 
 /* (cs_switch <role>): the joint command script's control goes to the role's
-actor (function_2768d0); what it overrode was the last actor's */
+actor (AI-28); what it overrode was the last actor's */
 H2_ALIGN static void cs_switch_evaluate(short function_index, long thread_index, boolean initialize)
 {
 	short count;
@@ -13330,10 +13792,9 @@ H2_ALIGN static short cs_approach_step(struct rt_command_script *c, struct rt_cs
 	distance = (real)sqrt(distance_squared(&origin, &point));
 	if (action->started == NONE)
 		action->started = game_time_get();
-	/* (Halo 2's approach - halo2-decompiled unknown_272b70.cpp 0x276b40 sets it
-	up, type 0x14, the distances squared; retail 0x259430's arm at 0x259a7f
-	runs it: it ends once the actor got within <distance>; a target beyond
-	<max-distance> is not approached - the script waits on, no time limit) */
+	/* (cs_approach - TO RE-DERIVE, AI-16: it ends once the actor got within
+	<distance>; a target beyond <max-distance> is not approached - the script
+	waits on, no time limit) */
 	if (action->count > first && distance <= argument_real(action->arguments[first]))
 	{
 		c->flags &= ~CS_MOVE;
@@ -13390,7 +13851,7 @@ H2_ALIGN static void cs_approach_stop_evaluate(short function_index, long thread
 cs_enable_targeting, cs_enable_looking, cs_enable_dialogue,
 cs_suppress_dialogue_global, cs_ignore_obstacles, cs_vehicle_boost,
 cs_force_combat_status, cs_movement_mode (hs_doc: 0 no override, 1 asleep, 2
-idle, 3 alert, 4 active; the setters of unknown_29f5b0.cpp) */
+idle, 3 alert, 4 active) */
 H2_ALIGN static void cs_setting_evaluate(short function_index, long thread_index, boolean initialize)
 {
 	struct hs_function_definition const *function = h2_scripts_function_get(function_index);
@@ -13409,7 +13870,7 @@ H2_ALIGN static void cs_setting_evaluate(short function_index, long thread_index
 
 		if (!strcmp(name, "cs_force_combat_status"))
 		{
-			/* (function_2a88a0: 0 .. 4 taken, any other left as it was) */
+			/* (0 .. 4 taken, any other left as it was; the dumped scripts pass 2 .. 4) */
 			if (argument_short(a[0]) >= 0 && argument_short(a[0]) < 5)
 				c->force_status = argument_short(a[0]);
 		}
@@ -13921,7 +14382,7 @@ H2_ALIGN static void nav_read(struct h2_cache *cache)
 		unsigned long data, sectors, links, vertices;
 		struct rt_nav *n;
 
-		if (!h2_cache_tag_get(cache, h2_cache_structure_tag(cache, b), &bsp) ||
+		if (!ai_structure_bsp(cache, b, &bsp) ||
 			!h2_cache_block(cache, bsp.address + 0xC4, 0x38, &data_count, &data) || data_count < 1 ||
 			!h2_cache_block(cache, data, 8, &sector_count, &sectors) ||
 			!h2_cache_block(cache, data + 8, 0x10, &link_count, &links) ||
@@ -14002,7 +14463,7 @@ H2_ALIGN static void nav_read(struct h2_cache *cache)
 		{
 			long hint_count = 0, hop_room = 0, h;
 			unsigned long hints = 0;
-			boolean hops_old = getenv("HALO_H2_HOPS_OLD") != NULL;
+			boolean hops_old = HALO_ENV_ONCE("HALO_H2_HOPS_OLD") != NULL;
 
 			n->first_hop = malloc(sizeof(long) * (size_t)sector_count);
 			if (n->first_hop)
@@ -14073,7 +14534,7 @@ H2_ALIGN static void nav_read(struct h2_cache *cache)
 						hop->hint_type = RT_HOP_HOIST, hop->flags = p[0x0C], hop->heights = 0;
 						hop->next = n->first_hop[hop->from], n->first_hop[hop->from] = n->hop_count++;
 					}
-					if (getenv("HALO_H2_AI_DEBUG"))
+					if (HALO_ENV_ONCE("HALO_H2_AI_DEBUG"))
 						platform_log("h2 ai: bsp %ld hint %ld type %d flags %02x heights %02x sector %d from %.1f %.1f %.1f to %.1f %.1f %.1f", b, h, (int)type,
 							(unsigned)p[0x0C], (unsigned)p[0x0D], (int)(type == RT_HOP_HOIST ? get16(p + 4) : get16(p + 0x0E)), top.x, top.y, top.z, bottom.x, bottom.y, bottom.z);
 				}
@@ -14392,7 +14853,7 @@ static short nav_path_search(struct rt_nav *n, real_point3d const *from, real_po
 					continue;
 				nav_link_ends(n, current, ring[q], &a, &e);
 				length = (real)sqrt((a.x - e.x) * (a.x - e.x) + (a.y - e.y) * (a.y - e.y));
-				/* (on foot, Halo 2's rules (path.cpp 0x271630): a sector whose flags
+				/* (on foot (AI-19): a sector whose flags
 				lack bit 0 (walkable) is not entered, nor a step sector (0x1000) from
 				another; an edge of flag 0x80 narrower than the
 				actor's diameter (its pathfinding radius, at least 0.2) is not
@@ -14435,7 +14896,7 @@ static short nav_path_search(struct rt_nav *n, real_point3d const *from, real_po
 
 				if (n->state[hop->to] == 2)
 					continue;
-				/* (path.cpp 0x272020: the hint's type in the actor's settings; a jump
+				/* (AI-19: the hint's type in the actor's settings; a jump
 				of a height it takes - or any, an infinite jumper's; a hoist of a
 				height its movement hints have) */
 				if (n->filter_hops)
@@ -14561,11 +15022,11 @@ static short nav_path(struct rt_nav *n, real_point3d const *from, real_point3d c
 most so many a tick, and fewer on the Vita tier (the harness: 18-23 us a search,
 the worst 250 us, 11 in a tick; x60 on the Vita, whose Outskirts tick is 31 ms):
 one past its share gets no route and asks again when its actor's turn comes */
-/* an actor's path settings (Halo 2's 0x1f9240): its character's own style's
+/* an actor's path settings (AI-19): its character's own style's
 special movement (no style: every hint type), cut by its squad's order's special
 movement, else that order's style's; the sectors' own links always; the jump
 heights below its character's jump height; its movement hints. (A command
-script's style, 0x1f9240's first cut, is not read: this engine's command
+script's style is not read: this engine's command
 scripts carry none.) FALSE: no Halo 2 character - every hop allowed */
 static boolean actor_path_settings(long actor_index, struct rt_path_settings *settings)
 {
@@ -14576,7 +15037,7 @@ static boolean actor_path_settings(long actor_index, struct rt_path_settings *se
 
 	settings->hint_types = 0xFF, settings->jump_heights = 0xFF, settings->jump_any = TRUE, settings->movement_hints = 0xFFFFFFFF;
 	settings->radius = 0.25f;
-	if (actor->meta.definition_index == NONE || getenv("HALO_H2_HOPS_OLD"))
+	if (actor->meta.definition_index == NONE || HALO_ENV_ONCE("HALO_H2_HOPS_OLD"))
 		return FALSE;
 	name = tag_get_name(actor->meta.definition_index);
 	name = strncmp(name, "h2\\ai\\", 6) ? name : name + 6;
@@ -14611,11 +15072,10 @@ static boolean actor_path_settings(long actor_index, struct rt_path_settings *se
 }
 
 /* a route's jump (its sectors' link, a jump hint): Halo 2 launches the actor
-on a ballistic arc to the landing point - halo2-decomp unknown_1f5560.cpp,
-actor_try_ballistic_launch (retail 0x1f8160 inlines it): the arc at just over
-its least speed (0xfa1a0's minimum + 0.03), the vertical speed at least 1.2,
-stored on the actor (+0x464, +0x468: direction, horizontal, vertical), which
-the unit's jump then takes in place of its own (0xe4770 -> 0x1f5560). This
+on a ballistic arc to the landing point: the arc at just over its least
+speed (the minimum + 0.03), the vertical speed at least 1.2 (those two
+numbers TO RE-DERIVE, AI-17), which the unit's jump then takes in place of
+its own. This
 engine's targeted jump (actor_control_data.jumping_targeted, actor_aim_jump)
 the same, its clamp to the biped's jump speed passed over for it
 (h2_ai_route_launch). A plain hop - the Brute's jump, 1.8 wu/s along -
@@ -15052,7 +15512,7 @@ static void flood_update(void)
 		if (q == rt.flood_combat_count)
 			continue;
 		object_get_origin(body, &at);
-		/* (Halo 2's infect impulse, retail 0x256810: a body the swarm perceives with an infection marker - front, else back -
+		/* (Halo 2's infect impulse - TO RE-DERIVE, AI-36: a body the swarm perceives with an infection marker - front, else back -
 		facing up (only the combat forms' and the Juggernaut's models carry them: a Marine or an Elite is never taken), not
 		taken already, given to the nearest free form; the form must see it - within its vision, a clear line. Not ported:
 		the AI globals' cap of 13 at once, the props' own perception states) */
@@ -15359,8 +15819,8 @@ static void flyers_update(void)
 			f->speed = MIN(wanted, f->speed + acceleration);
 		else
 			f->speed = MAX(wanted, f->speed - deceleration);
-		/* (Halo 2's human plane, vehicles.cpp function_f2360, in a tick's units:
-		its velocity brought to its controls' by (controls' speed / most)^2 x its
+		/* (the human plane - TO RE-DERIVE, AI-29 -, in a tick's units: its
+		velocity brought to its controls' by (controls' speed / most)^2 x its
 		thrust scale 0x280 a second - the craft slides round a corner, which is
 		what banks it below) */
 		desired = step;
@@ -15377,7 +15837,7 @@ static void flyers_update(void)
 			real fraction = most > 0.0f ? MIN(1.0f, f->speed / most) : 1.0f;
 			real rate = MAX(0.03f, fraction * fraction * vehicle_definition_real(f->vehicle, 0x280, 1.5f) / 30.0f);
 
-			/* (stopping - f2360's friction with no control -: held firmly in
+			/* (stopping - AI-29's friction with no control -: held firmly in
 			its braking distance, or it swung about its point) */
 			if ((!moving || !(c->flags & CS_MOVE_BY)) && deceleration > 0.0f && distance < 0.75f + f->speed * f->speed / (2.0f * deceleration))
 				rate = MAX(rate, 0.2f);
@@ -15414,7 +15874,7 @@ static void flyers_update(void)
 					turn -= 2.0f * (real)M_PI;
 				while (turn < -(real)M_PI)
 					turn += 2.0f * (real)M_PI;
-				/* (120 degrees a second at most, 2 x the angle left: f2360's
+				/* (120 degrees a second at most, 2 x the angle left: AI-29's
 				rate) */
 				turn = MAX(-2.0943952f / 30.0f, MIN(2.0943952f / 30.0f, turn * 2.0f / 30.0f));
 				forward.i = (real)cos(current_yaw + turn), forward.j = (real)sin(current_yaw + turn), forward.k = 0.0f;
@@ -15426,7 +15886,7 @@ static void flyers_update(void)
 				forward.k = 0.0f;
 			}
 		}
-		/* (its attitude, f2360: nose along its climb or dive; banked by the
+		/* (its attitude, AI-29: nose along its climb or dive; banked by the
 		slip of its velocity across its facing and by its sideways control, up
 		to 90 degrees; turned to at 2 x the angle a second, 120 degrees a second
 		at most. Not its Havok body: placed here) */
@@ -15640,16 +16100,13 @@ H2_ALIGN void h2_ai_game_state_reverted(
 	rt.last_update_time = game_time_get();
 }
 
-/* berserk (halo2-decompiled unknown_1a9b50.cpp): Halo 2 has four triggers.
-Ported: the charge's (0x1aa990) - an actor whose character's charge has
-"berserk whenever charge" (flags bit 1) goes berserk as its charge starts
-(this engine's charge action begun). STAND-IN until the decomp has them:
-the last of its type in its clump (0x1a9bc0), the +0x358/+0x35e condition
-with its 50% flag (0x1a9c50) and behaviour 0x42 (0x1a9b50) are
-behaviour-tree entries whose activation is not decompiled; this engine's
-own berserk rules (damage, proximity and leader stimuli, stalking) stay on
-for Halo 2's actors in their place, and brutes_last_man_update stands in
-for 0x1a9bc0's Brutes */
+/* berserk: an actor whose character's charge has "berserk whenever charge"
+(flags bit 1) goes berserk as its charge starts (this engine's charge action
+begun) - TO RE-DERIVE, AI-6. Halo 2's other berserk triggers (the last of
+its type, a hurt condition, a behaviour) are not derived: this engine's own
+berserk rules (damage, proximity and leader stimuli, stalking) stay on for
+Halo 2's actors in their place, and brutes_last_man_update stands in for
+the last Brute's */
 /* the squads' actor counts kept as Halo 2 keeps them (rt_squad.actor_count) */
 static void squad_members_update(void)
 {
@@ -15661,8 +16118,8 @@ static void squad_members_update(void)
 		long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index);
 		short squad = actor_h2_squad(iterator.datum_index);
 
-		/* (Halo 2's actor +0x3e: the BSP loaded when it was made, ai.cpp
-		0x1dfb90 - HALO_H2_ACTOR_ACTIVATION, h2_ai_actors_activation_by_location) */
+		/* (the BSP loaded when the actor was made - AI-14,
+		HALO_H2_ACTOR_ACTIVATION, h2_ai_actors_activation_by_location) */
 		if (absolute < RT_MAXIMUM_ACTORS && rt.actor_bsp_datum[absolute] != iterator.datum_index)
 		{
 			rt.actor_bsp_datum[absolute] = iterator.datum_index;
@@ -15703,7 +16160,7 @@ H2_ALIGN static void h2_ai_berserk_update(void)
 			actor_berserk(iterator.datum_index, TRUE);
 			rt.charge_berserks++;
 			if (HALO_ENV_ONCE("HALO_H2_AI_INDEX_LOG"))
-				platform_log("h2 ai: berserk: actor %lx charges, its character berserks whenever it charges (0x1aa990)",
+				platform_log("h2 ai: berserk: actor %lx charges, its character berserks whenever it charges",
 					(unsigned long)iterator.datum_index);
 		}
 		rt.actor_charging[absolute] = charging;
@@ -15880,7 +16337,9 @@ H2_ALIGN void h2_ai_update(
 		}
 	}
 	clumps_update();
-	if (game_time_get() % 5 == 0)
+	/* (spec h2/ai-grunt.md G-F1: the squad's Grunts flee on the tick after their leader's death, every case - with the
+	spec on deaths are looked for every tick, not every 5th: h2-build3 r-leader_e1_cov_inf2_0-d5 fled 3-4 ticks late) */
+	if (game_time_get() % 5 == 0 || spec_on())
 		kills_update();
 	/* (tests) HALO_H2_AI_WATCH="name,name": each named object's index and
 	(a device's) position, every second */
@@ -16325,8 +16784,7 @@ H2_ALIGN void h2_ai_update(
 			}
 		}
 	}
-	/* ai_disposable's collector (halo2-decompiled unknown_26b230.cpp: the clumps'
-	update 0x268510 runs it when the tick is a whole second) */
+	/* ai_disposable's collector (AI-4: once a second) */
 	squad_members_update();
 	/* (HALO_H2_ACTOR_ACTIVATION: each tick, as Halo 2's walk tests +6 each
 	tick - an actor whose ground went with a BSP switch sleeps before it
@@ -16340,9 +16798,8 @@ H2_ALIGN void h2_ai_update(
 			disposal_update();
 	}
 	/* the orders' endings: every two seconds, at the tenth tick of the two
-	(halo2-decompiled unknown_2003a0.cpp 0x201c80 -> 0x202720); and each
-	squad's status - its follow order's areas (0x203360 -> 0x204450) - every
-	half second, squad by squad (the squad's index plus the tick) */
+	(AI-3); and each squad's status - its follow order's areas - every half
+	second, squad by squad (the squad's index plus the tick) */
 	if (game_time_get() % RT_ORDER_TICKS == RT_ORDER_PHASE)
 	{
 		for (i = 0; i < rt.squad_count; i++)
@@ -16420,8 +16877,8 @@ H2_ALIGN void h2_ai_update(
 		}
 		/* (HALO_H2_CS_IN_ACTOR: a thread due before this tick that its actor's
 		update did not run - an actor this engine does not update, as a
-		braindead one: Halo 2 would not run it either, 0x1e34e0 runs only
-		active actors - counted, and said the first times) */
+		braindead one: not run (AI-14: only active actors are
+		updated) - counted, and said the first times) */
 		if (rt.cs_in_actor && c->thread_index != NONE && c->run_time != game_time_get() && c->start_time != game_time_get() &&
 			hs_runtime_thread_due(c->thread_index))
 		{
@@ -16888,16 +17345,16 @@ char const *h2_ai_actor_order_name(long actor_index)
 	return rt.orders[rt.squads[h2_squad].order].name;
 }
 
-/* (actor_moving.c) Halo 2's danger crouch impulse (behaviour 0x31, the H2EK
-tag test's 0xa20070): never chosen, it sets the actor's crouch orders each
-time it is tested - an actor standing crouches when its danger (actor
-+0x3E0, this engine's perceived danger on Halo 2's scale) is over its engage
-properties' crouch danger threshold; one crouching (+0x5DC, the crouch last
-put on its unit) stands once the danger is under the stand threshold. Both
-its stationary and its moving crouch (+0x451, +0x452) are set to that; the
+/* (actor_moving.c) Halo 2's danger crouch impulse (behaviour 0x31, AI-38):
+never chosen, it sets the actor's crouch orders each time it is tested - an
+actor standing crouches when its danger (this engine's perceived danger on
+Halo 2's scale) is over its engage properties' crouch danger threshold; one
+crouching (the crouch last put on its unit) stands once the danger is under
+the stand threshold. Both its stationary and its moving crouch are set to
+that; the
 behaviours after it only ever set them (the fight's partial cover, a friend's
 line of fire), never clear them. A character without "danger crouch allow
-movement" crouching so is also held (+0x488; not ported: what holds it is
+movement" crouching so is also held (not ported: what holds it is
 not traced, and no campaign character but the Monitor - 0 and 0, flying - can
 pass a threshold of its generic 10). TRUE: crouch */
 H2_ALIGN boolean h2_ai_danger_crouch(
@@ -16914,6 +17371,9 @@ H2_ALIGN boolean h2_ai_danger_crouch(
 		off = HALO_ENV_ONCE("HALO_H2_DANGER_CROUCH_OFF") && atoi(HALO_ENV_ONCE("HALO_H2_DANGER_CROUCH_OFF")) != 0;
 	if (off || !rt.loaded || actor->meta.definition_index == NONE)
 		return FALSE;
+	/* (spec h2/ai-jackal-brute.md J-R1: a Jackal's fight stance, h2_ai_spec.inc) */
+	if (spec_jackal_crouch(actor_index) == 1)
+		return TRUE;
 	definition = actor_definition_get(actor->meta.definition_index);
 	if (definition->firing_position.unused_firing_position[0] != H2_DANGER_CROUCH_MARK)
 		return FALSE;
@@ -16926,7 +17386,7 @@ H2_ALIGN boolean h2_ai_danger_crouch(
 }
 
 /* (actor_moving.c) Halo 2's "disallow crouch" movement flag (0x40): such an
-actor's unit is never crouched (0xa6d5c2, as its orders are put on it) */
+actor's unit is never crouched (AI-38, as its orders are put on it) */
 H2_ALIGN boolean h2_ai_crouch_disallowed(
 	long actor_index)
 {

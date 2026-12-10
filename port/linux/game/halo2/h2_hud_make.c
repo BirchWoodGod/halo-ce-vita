@@ -333,10 +333,15 @@ H2_ALIGN static long h2h_image(struct build *build, long bitmap_tag, short image
 		(void)reference;
 		(void)size;
 		pixels = NULL;
-		if (w && h && w <= 1024 && h <= 1024 && (format == 10 || format == 11) &&
-			h2_map_source_bitmap_image(cache, t.address, image, &source))
+		/* (32-bit ones as they are; the rest - the Xbox's shield meter and
+		waypoints are a8y8, its arrows ay8 - decoded to B G R A, so a
+		HUD whose images are not all 32-bit draws them too) */
+		if (w && h && w <= 1024 && h <= 1024 && h2_map_source_bitmap_image(cache, t.address, image, &source))
 		{
-			pixels = h2_map_source_bitmap_top(cache, &source, &got);
+			if (format == 10 || format == 11)
+				pixels = h2_map_source_bitmap_top(cache, &source, &got);
+			else if ((pixels = h2_map_source_bitmap_bgra(cache, &source)) != NULL)
+				got = w * h * 4, format = 11;
 		}
 	}
 	if (!pixels || got < (unsigned long)w * h * 4)
@@ -614,6 +619,9 @@ H2_ALIGN static void h2h_write_hud(struct build *build, struct h2h_sink *sink, l
 			wd.special = (long)read32(c + 0x60);
 			wd.width = wd.height = 32;
 			wd.justification = strstr(wd.name, "_teams") != NULL;
+			/* (its offset in MCC's units, as the other widgets' below) */
+			wd.offset[0] = (short)(wd.offset[0] * h2_map_source_layout(cache)->hud_units);
+			wd.offset[1] = (short)(wd.offset[1] * h2_map_source_layout(cache)->hud_units);
 			h2h_put(sink, &wd, sizeof(wd));
 			continue;
 		}

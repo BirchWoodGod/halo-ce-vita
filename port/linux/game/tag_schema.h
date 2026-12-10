@@ -378,6 +378,17 @@ boolean tag_validate_tags(
 	long file_length,
 	char const *map_name);
 
+/* the same, for tags linked for a tag cache of tag_cache_size bytes (an
+Xbox map's build's: cache_files.c, cache_files_build_tag_cache_size), which
+their structure bsps are then checked against too; tag_validate_tags is
+this with the Xbox's */
+boolean tag_validate_tags_in(
+	void *tag_header,
+	long tag_data_size,
+	unsigned long tag_cache_size,
+	long file_length,
+	char const *map_name);
+
 /* the same for tags of another layout than the Xbox's (tag_validate_tags
 is this with tag_schema_xbox_layout). tag_data_size is all of the tags'
 bytes: a Custom Edition map's own, then its resource maps' tags copied in

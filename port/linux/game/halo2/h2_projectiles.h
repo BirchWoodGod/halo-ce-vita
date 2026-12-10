@@ -1,3 +1,6 @@
+/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked PRJ-n here are
+listed, with how each could be observed, at the top of h2_projectiles.c. */
+
 /*
 H2_PROJECTILES.H
 
@@ -9,21 +12,19 @@ vehicle's struct h2_lock_port, a weapon trigger its port_tracking_tag
 (items/weapon_definitions.h). Nothing else carries them: a Halo CE map's
 projectiles, vehicles and weapons behave as they always did.
 
-Projectiles (items/projectiles.c, the upstream decompilation's
-projectiles.cpp the rules): no speed falloff (Halo 2's air damage range is
+Projectiles (items/projectiles.c): no speed falloff (Halo 2's air damage range is
 a distance, not a deceleration); a speed that follows its acceleration
 range (the rocket: 8 to 20 world units a second over its first 20); damage
 scaled by the distance flown when "damage scales based on distance" (the
-shotgun: full at the muzzle, its lower bound at 8 world units -
-function_faa60); a guided angular velocity picked between its bounds for
-each projectile (function_f8200); the super-combine at the tag's count of
-stuck projectiles, the parent then taking the attached super detonation
-damage (function_fc330).
+shotgun: full at the muzzle, its lower bound at 8 world units - PRJ-2); a
+guided angular velocity picked between its bounds for each projectile
+(PRJ-3); the super-combine at the tag's count of stuck projectiles, the
+parent then taking the attached super detonation damage (PRJ-4, WPN-6).
 
-Lock-on (items/weapons.c, weapons.cpp's trigger behaviour 5, the
+Lock-on (items/weapons.c, PRJ-1: trigger behaviour 5, the
 rocket launcher's "latch-rocketlauncher"): a pull with a lockable target in
 the reticle starts locking (0.5 s) instead of firing; held on the same
-target the lock is made (function_103bd0) and kept while the target stays;
+target the lock is made and kept while the target stays;
 released while locked the rocket is fired at it (its locked barrel), while
 locking a rocket is fired unguided; a lost target ends the lock and its
 release fires nothing. Lockable (Halo 2's model targets): a vehicle whose

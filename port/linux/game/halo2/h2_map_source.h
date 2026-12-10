@@ -111,6 +111,16 @@ struct h2_map_layout
 	/* the HUD's units (nhdt offsets, its images' size) to MCC's: the Xbox's
 	half (640x480 to 1280x960) */
 	short hud_units;
+	/* the menus' units (the widgets' positions and bounds, their images'
+	and fonts' size) to MCC's: the Xbox's screens are 640x480 with fonts of
+	that size, MCC's 1280x960 with fonts twice as large - the Xbox's half */
+	short menu_units;
+	/* a render model section's node map (its section data's resource whose
+	primary offset this is: a skinned or rigid boned vertex's node numbers
+	the section's own, this map's entries the model's): the Xbox's 0x64,
+	MCC's 0x68 (work/h2-xbox/tools: 1050 of zanzibar.map's 1108 Xbox
+	sections carry one at 0x64, none at 0x68) */
+	unsigned short section_node_map;
 };
 
 /* ---------- prototypes/H2_MAP_SOURCE.C */
@@ -185,7 +195,7 @@ unsigned char *h2_map_source_bitmap_top(
 	unsigned long *bytes);
 
 /* (as h2_map_source_bitmap_top) its top level as B G R A bytes, width x
-height of them - DXT1/3/5, 32-bit, 16-bit and 8-bit formats decoded -; NULL
+height of them - DXT1/3/5, 32-bit, 16-bit and 8-bit formats (a8, y8, ay8) decoded -; NULL
 if not one of those */
 unsigned char *h2_map_source_bitmap_bgra(
 	struct h2_cache *cache,
@@ -214,5 +224,8 @@ boolean h2_map_source_file_supports(
 /* (logs) the subsystems on and off for a source, once per source a process */
 void h2_map_source_log(
 	struct h2_cache const *cache);
+
+/* the Xbox's P8 bump palette (format 17), 256 A8R8G8B8 normals */
+unsigned long const *h2_map_source_p8_bump_palette(void);
 
 #endif

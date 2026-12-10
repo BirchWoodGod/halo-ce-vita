@@ -403,7 +403,22 @@ void ce_payload_put_slayer_scores(struct ce_payload *payload, const int players[
 void ce_payload_put_player_statistics(struct ce_payload *payload, int player,
 	const struct ce_player_statistics *statistics);
 /* the server's keep-alive delta: one entry */
-void ce_payload_put_server_keep_alive(struct ce_payload *payload, int index, unsigned int value);
+/* a player's ping as the server's keep-alive carries it: the player's
+number in the client's roster (0 to 15) and milliseconds */
+struct ce_ping
+{
+	int player;
+	unsigned int ping;
+};
+
+enum
+{
+	CE_PING_ENTRIES = 16,
+};
+
+/* the server's keep-alive (53): each entry a player's ping, up to
+CE_PING_ENTRIES (none: a single entry of player 0, ping 0) */
+void ce_payload_put_server_keep_alive(struct ce_payload *payload, const struct ce_ping *pings, int count);
 /* the payload's length in bytes (written in its first 11 bits), or 0 */
 /* where the game is past its end (CE_DELTA_POSTGAME_MODE) */
 /* a game type's state (CE_DELTA_ODDBALL_UPDATE, ...): its numbers in order */
@@ -424,6 +439,42 @@ int ce_payload_end(struct ce_payload *payload);
 /* a free-for-all Slayer game's settings, as Custom Edition's own server
 sends them (name, map and players to fill in) */
 void ce_game_settings_slayer(struct ce_game_settings *settings);
+
+/* ---------- another player's place on a client's wire */
+
+/* when to tell a client another player's place (messages 39 and 40), as
+Custom Edition's own server does: every CE_PLACE_TICKS (a vehicle the player
+drives: CE_PLACE_VEHICLE_TICKS), its actions told every tick in between; at
+once for a new unit, one that got in or out or changed seats, and one moved
+further in a tick than running or driving could (a teleporter, a move by a
+command or script). Each player's sequence number steps once a place is told
+(3 bits) */
+enum
+{
+	CE_PLACE_TICKS = 30,
+	CE_PLACE_VEHICLE_TICKS = 15,
+};
+
+struct ce_place_state
+{
+	int known;
+	/* the place wanted at once (a new unit, seat, or a jump), until told */
+	int forced;
+	long told_tick;
+	long unit;
+	long parent;
+	int seat;
+	float last[3];
+	int sequence;
+};
+
+void ce_place_reset(struct ce_place_state *state);
+/* this tick's state of the player (its unit, the object it rides or NONE,
+its seat, its place, whether it drives): 1 when its place is due */
+int ce_place_due(struct ce_place_state *state, long tick, long unit, long parent, int seat, const float position[3],
+	int driving);
+/* its place told this tick (only once the payload carrying it was made) */
+void ce_place_told(struct ce_place_state *state, long tick);
 /* a game's settings as Custom Edition 1.0.10's servers put them in their
 status replies, for its server list's Rules panel: player_flags ("<n>,<n>":
 the universal settings, packed) and game_flags (the game type, 1 CTF to 5

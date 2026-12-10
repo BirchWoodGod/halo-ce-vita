@@ -267,6 +267,8 @@ symbols in this file:
 #include "render/render_debug.h"
 #include "players.h"
 #include "stubbs_horde.h" /* port: port/linux/game/stubbs_horde.c */
+#include "stubbs_mode.h" /* port: port/linux/game/stubbs_mode.c */
+#include "stubbs_functions.h" /* port: port/linux/game/stubbs_functions.c */
 #include "player_queues_new.h"
 #include "objects/objects.h"
 #include "saved games/game_state.h"
@@ -1928,6 +1930,10 @@ static void players_compute_combined_pvs(
 					activating_cluster_index),
 				combined_pvs);
 		}
+		/* port: the Stubbs scripts' activation list (Stubbs mode only:
+		port/linux/game/stubbs_functions.c) */
+		if (stubbs_mode_active())
+			stubbs_functions_activation_pvs(combined_pvs);
 	}
 	else
 	{

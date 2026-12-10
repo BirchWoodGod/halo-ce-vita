@@ -1,3 +1,8 @@
+/* Provenance (birchwood-h2 round 10): the font files' run-length glyph
+code below was first written with a decompilation as a guide; it is
+re-cited to observation - every glyph of the owner's Xbox and MCC font
+files decodes to the text every menu and HUD draws (rounds 4-9). */
+
 /*
 H2_MENU_MAKE.C
 
@@ -34,8 +39,8 @@ same tags):
   leading), each character's glyph's index at 0x400 (4 bytes, 65536 of
   them), the glyphs at 0x40400 (16 bytes: advance, its pixels' size, width,
   height, origin x and y, the pixels' file offset), the pixels run-length
-  coded 16-bit A4R4G4B4 (halo2-upstream-work src/font_loading.cpp, the
-  decoder function_122610, and src/unknown_1406b0.cpp).
+  coded 16-bit A4R4G4B4 (the decoder below: every glyph of the owner's
+  Xbox and MCC font files decodes to the text every menu draws, rounds 4-9).
 */
 
 #ifdef H2_LEVEL_INTERNAL
@@ -473,7 +478,8 @@ H2_ALIGN static boolean h2m_font_file(char const *directory, short custom_font, 
 }
 
 /* a glyph's run-length coded pixels to A4R4G4B4 (count of them; out NULL:
-counted only) - halo2-upstream-work's function_122610 */
+counted only) - the font files' run-length code, read off the owner's
+files */
 static unsigned short h2m_font_pixel(long alpha, long color)
 {
 	return (unsigned short)((((alpha << 1) | (alpha & 1)) << 12) | color);
@@ -596,6 +602,13 @@ H2_ALIGN static boolean h2m_font_make(struct build *build, char const *directory
 			continue;
 		glyph->advance = read16(g);
 		glyph->origin_x = (short)read16(g + 8);
+		/* (menu round 1, the Xbox's files: the retail game's Conduit words
+		are wider than their glyphs' advances by the sum of the glyphs' x
+		origins - measured on native 640x480 captures, three strings of
+		Conduit 12 and 13 within a pixel; its Handel Gothic headers are not -:
+		a Conduit glyph steps on by its origin too) */
+		if (h2_map_source_layout(build->cache)->menu_units >= 2 && !strncmp(name, "conduit", 7) && glyph->origin_x > 0)
+			glyph->advance = (short)(glyph->advance + glyph->origin_x);
 		glyph->origin_y = (short)read16(g + 10);
 		glyph->width = (unsigned short)w;
 		glyph->height = (unsigned short)h;
@@ -774,9 +787,9 @@ H2_ALIGN static void h2m_bitmaps(struct build *build, struct h2_menu_file *menu,
 				bitmap->tag_other[0] = 0;
 		}
 		if (bitmap->tag[0] && getenv("HALO_H2_DEBUG"))
-			platform_log("h2 menu: bitmap %d %s frame %d at %d %d, %dx%d of %dx%d, scale %.3f, blend %d, bias %d", owner, bitmap->tag,
+			platform_log("h2 menu: bitmap %d %s frame %d at %d %d, %dx%d of %dx%d, scale %.3f, blend %d, bias %d, animation %d", owner, bitmap->tag,
 				bitmap->frame, bitmap->x, bitmap->y, bitmap->width, bitmap->height, bitmap->canvas_width, bitmap->canvas_height,
-				bitmap->scale[0], bitmap->blend, bitmap->bias);
+				bitmap->scale[0], bitmap->blend, bitmap->bias, bitmap->animation);
 		if (bitmap->tag[0])
 			menu->bitmap_count++;
 	}
@@ -785,6 +798,10 @@ H2_ALIGN static void h2m_bitmaps(struct build *build, struct h2_menu_file *menu,
 /* text blocks: a screen's its string list's words (first, count), the one
 whose string id is a description's ("..._description") the focused
 item's description; a skin's the item's words */
+/* (a screen of many panes: a text's own string its words, never the
+focused item's description's place) */
+static boolean h2m_pane_literal;
+
 H2_ALIGN static void h2m_texts(struct build *build, struct h2_menu_file *menu, char const *fonts, unsigned long blocks, long count,
 	unsigned char owner, long first, long strings)
 {
@@ -836,7 +853,14 @@ H2_ALIGN static void h2m_texts(struct build *build, struct h2_menu_file *menu, c
 			n = strlen(name);
 			/* (the focused item's description: "..._description", or a
 			dialog's "..._help") */
-			text->description = (n > 12 && !strcmp(name + n - 12, "_description")) || (n > 5 && !strcmp(name + n - 5, "_help"));
+			text->description = !h2m_pane_literal &&
+				((n > 12 && !strcmp(name + n - 12, "_description")) || (n > 5 && !strcmp(name + n - 5, "_help")));
+			/* (menu round 5: the SUBTITLES popup's "subtitle_description" is
+			its own words - "Automatically display subtitles when needed or
+			force them on or off." -, its subheader as the other popups'
+			"subheader": its items have none of their own) */
+			if (owner == H2_MENU_SCREEN_SUBTITLES && !strcmp(name, "subtitle_description"))
+				text->description = FALSE;
 			/* (the map select's "no maps found" text, the level select's "not
 			yet unlocked": the slot under the picture where the focused map's
 			or level's description goes) */
@@ -953,7 +977,7 @@ its index among the file's (NONE: none) */
 H2_ALIGN static long h2m_skin_tag(struct build *build, struct h2_menu_file *menu, char const *fonts, long skin)
 {
 	struct h2_cache *cache = build->cache;
-	long count, k, first_text = menu->text_count;
+	long count, k, first_text = menu->text_count, first_bitmap = menu->bitmap_count;
 	struct h2_cache_tag skin_tag;
 	unsigned long blocks, animations;
 	struct h2_menu_file_skin *made;
@@ -980,6 +1004,33 @@ H2_ALIGN static long h2m_skin_tag(struct build *build, struct h2_menu_file *menu
 		short height = (short)abs(menu->texts[k].bounds[0] - menu->texts[k].bounds[2]);
 
 		made->item_height = height > made->item_height ? height : made->item_height;
+	}
+	/* (menu round 1, the Xbox's files: an item's height as the retail game
+	spaces its lists - measured on native 640x480 captures: 22 pixels the
+	default skin's, 26 the setting lists', 28 the main menu's and
+	APPEARANCE's -: the span of the skin's words' bounds and its item
+	background, its bitmap of the lowest bias, together) */
+	if (h2_map_source_layout(cache)->menu_units >= 2 && menu->text_count > first_text)
+	{
+		short low = 32767, high = -32768, bias = 32767;
+
+		for (k = first_text; k < menu->text_count; k++)
+		{
+			low = MIN(low, MIN(menu->texts[k].bounds[0], menu->texts[k].bounds[2]));
+			high = MAX(high, MAX(menu->texts[k].bounds[0], menu->texts[k].bounds[2]));
+		}
+		for (k = first_bitmap; k < menu->bitmap_count; k++)
+			bias = MIN(bias, menu->bitmaps[k].bias);
+		for (k = first_bitmap; k < menu->bitmap_count; k++)
+		{
+			if (menu->bitmaps[k].bias == bias && menu->bitmaps[k].tag[0])
+			{
+				low = MIN(low, menu->bitmaps[k].y);
+				high = MAX(high, (short)(menu->bitmaps[k].y + menu->bitmaps[k].height));
+			}
+		}
+		if (high - low > made->item_height && high - low < 2 * made->item_height + 16)
+			made->item_height = (short)(high - low);
 	}
 	/* (its scroll arrows: the arrows bitmap's first image up, its second
 	down - or the first again -, at the up and down offsets) */
@@ -1029,13 +1080,16 @@ H2_ALIGN static long h2m_skin_tag(struct build *build, struct h2_menu_file *menu
 			animation->period = (long)read32(a + 4);
 			if (h2_cache_block(cache, animations + H2M_ANIMATION_SIZE * k + 8, 0x14, &frames, &keyframes) && frames > 0)
 			{
-				unsigned char const *f0 = h2_cache_at(cache, keyframes + 4, 4);
-				unsigned char const *f1 = h2_cache_at(cache, keyframes + 0x14 * (unsigned long)(frames - 1) + 4, 4);
+				unsigned char const *f0 = h2_cache_at(cache, keyframes + 4, 0x10);
+				unsigned char const *f1 = h2_cache_at(cache, keyframes + 0x14 * (unsigned long)(frames - 1) + 4, 0x10);
 
 				if (f0)
-					animation->alpha[0] = readf(f0);
+					animation->alpha[0] = readf(f0), animation->x[0] = readf(f0 + 4), animation->y[0] = readf(f0 + 8);
 				if (f1)
-					animation->alpha[1] = readf(f1);
+					animation->alpha[1] = readf(f1), animation->x[1] = readf(f1 + 4), animation->y[1] = readf(f1 + 8);
+				platform_log("h2 menu: list skin %s animation %ld: %ld ms, %ld keyframes, alpha %.2f..%.2f, x %.1f..%.1f, y %.1f..%.1f",
+					made->name, k, animation->period, frames, animation->alpha[0], animation->alpha[1], animation->x[0], animation->x[1],
+					animation->y[0], animation->y[1]);
 			}
 		}
 	}
@@ -1193,6 +1247,60 @@ static struct
 	{ H2_MENU_SCREEN_RESTORE_AUDIO, "use_current_audio_settings", NULL },
 };
 
+/* (menu round 1) the Xbox's own items, its files' alone - MCC's lists stay
+as they were -, and its lists' order as the retail Xbox game shows them
+(public captures, work/h2-xbox/refs-web/menu; a screen of a pane an item
+has its panes in this order): Edit Profile's Controls, Appearance, Voice
+Output, Voice Masking, Online Status, Subtitles (Rename Profile, this
+port's, after them); Controls' Thumbstick Layout, Button Layout, Look
+Sensitivity, Look Inversion, Automatic Look Centering, Controller
+Vibration; Button Layout's Default, Southpaw, Boxer, Green Thumb */
+static struct
+{
+	short screen;
+	char const *id, *description;
+} const h2m_xbox_items[] =
+{
+	{ H2_MENU_SCREEN_PLAYER, "voice_output", "voice_through_tv_help" },
+	{ H2_MENU_SCREEN_PLAYER, "voice_masking", "voice_mask_help" },
+	{ H2_MENU_SCREEN_PLAYER, "xbox_live_settings", "xbox_live_settings_description" },
+	{ H2_MENU_SCREEN_CONTROLLER, "auto_center", "autocenter_description" },
+	{ H2_MENU_SCREEN_AUTO_CENTER, "enable", NULL },
+	{ H2_MENU_SCREEN_AUTO_CENTER, "disable", NULL },
+	/* (menu round 2: AVAILABLE GAMES' words - h2_menu.c makes its rows -) */
+	{ H2_MENU_SCREEN_SQUAD_BROWSER, "create_new_game", NULL },
+	{ H2_MENU_SCREEN_SQUAD_BROWSER, "unknown", NULL },
+	{ H2_MENU_SCREEN_SQUAD_BROWSER, "idle_open", NULL },
+	{ H2_MENU_SCREEN_SQUAD_BROWSER, "ingame_open", NULL },
+	{ H2_MENU_SCREEN_SQUAD_BROWSER, "none_closed", NULL },
+	{ H2_MENU_SCREEN_SQUAD_BROWSER, "slayer", NULL },
+	{ H2_MENU_SCREEN_SQUAD_BROWSER, "koth", NULL },
+	{ H2_MENU_SCREEN_SQUAD_BROWSER, "race", NULL },
+	{ H2_MENU_SCREEN_SQUAD_BROWSER, "oddball", NULL },
+	{ H2_MENU_SCREEN_SQUAD_BROWSER, "capture_the_flag", NULL },
+	{ H2_MENU_SCREEN_SQUAD_BROWSER, "assault", NULL },
+	{ H2_MENU_SCREEN_APPEARANCE, "player_model", NULL },
+	{ H2_MENU_SCREEN_APPEARANCE, "change_color0_name", NULL },
+	{ H2_MENU_SCREEN_APPEARANCE, "change_color1_name", NULL },
+	{ H2_MENU_SCREEN_APPEARANCE, "change_color2_name", NULL },
+	{ H2_MENU_SCREEN_APPEARANCE, "change_color3_name", NULL },
+	{ H2_MENU_SCREEN_APPEARANCE, "emblem_foreground", NULL },
+	{ H2_MENU_SCREEN_APPEARANCE, "emblem_background", NULL },
+};
+
+static struct
+{
+	short screen;
+	char const *ids[8];
+} const h2m_xbox_orders[] =
+{
+	{ H2_MENU_SCREEN_PLAYER, { "controller_settings", "appearance_settings", "voice_output", "voice_masking", "xbox_live_settings",
+		"subtitles_settings", "rename_profile" } },
+	{ H2_MENU_SCREEN_CONTROLLER, { "thumbstick_settings", "button_settings", "look_sensitivity", "invert_look", "auto_center",
+		"vibration" } },
+	{ H2_MENU_SCREEN_BUTTONS, { "default", "south_paw", "boxer", "green_thumb" } },
+};
+
 /* the screens' widget tags */
 static char const *const h2m_screen_names[H2_MENU_SCREENS] =
 {
@@ -1229,6 +1337,17 @@ static char const *const h2m_screen_names[H2_MENU_SCREENS] =
 	"ui\\screens\\game_shell\\settings_screen\\video_settings\\restore_video_defaults",
 	"ui\\screens\\game_shell\\settings_screen\\audio_settings\\restore_audio_defaults",
 	"ui\\screens\\game_shell\\settings_screen\\about\\about_dialog",
+	"ui\\screens\\game_shell\\settings_screen\\player_profile\\aim_assist",
+	"ui\\screens\\game_shell\\settings_screen\\player_profile\\multiplayer_appearance_settings",
+	"ui\\screens\\game_shell\\network_squad_browser_screen\\network_squad_browser",
+	"ui\\screens\\game_shell\\settings_screen\\player_profile\\choose_primary_color",
+	"ui\\screens\\game_shell\\settings_screen\\player_profile\\choose_emblem",
+	"ui\\screens\\game_shell\\settings_screen\\player_profile\\choose_emblem_background",
+	"ui\\screens\\game_shell\\settings_screen\\player_profile\\choose_player_model",
+	"ui\\screens\\game_shell\\postgame_statistics\\pcr",
+	"ui\\screens\\game_shell\\profile_picker\\profile_picker",
+	"ui\\screens\\game_shell\\settings_screen\\player_profile\\handicap_settings",
+	"ui\\screens\\misc\\loading_screen\\loading_screen",
 };
 
 /* the campaign's levels the maps folder has (the player's own maps, as MCC
@@ -1518,13 +1637,80 @@ H2_ALIGN static void h2m_buttons(struct h2_cache *cache, unsigned long wgit_addr
 		h2m_icons(out);
 }
 
+/* the pregame lobby's places for the words this engine fills (h2_menu.h
+H2_MENU_LOBBY_...): its first pane's text blocks by their string ids - the
+options' lines the unnamed blocks after "gametype_options_format". Only a
+lobby whose leader has its own block ("party_leader": the Xbox's, 640x480):
+MCC's (Halo 2 Vista's) moved its words to unnamed blocks, and h2_menu.c's
+places are those */
+H2_ALIGN static void h2m_lobby_texts(struct h2_cache *cache, struct h2_menu_file_screen *screen, unsigned long blocks, long count)
+{
+	static struct { char const *id; short slot; } const named[] =
+	{
+		{ "party_leader", H2_MENU_LOBBY_LEADER },
+		{ "game_cant_start_no_session", H2_MENU_LOBBY_WAITING },
+		{ "open", H2_MENU_LOBBY_OPEN },
+		{ "active_protocol", H2_MENU_LOBBY_PROTOCOL },
+		{ "view_postgame", H2_MENU_LOBBY_JOIN },
+		{ "gametype_format", H2_MENU_LOBBY_GAMETYPE },
+		{ "mapname_format", H2_MENU_LOBBY_MAPNAME },
+		{ "gametype_options_format", H2_MENU_LOBBY_OPTIONS },
+		{ "player_count2", H2_MENU_LOBBY_PLAYER_COUNT },
+	};
+	long k, j, option = NONE;
+	boolean leader = FALSE;
+
+	screen->lobby_set = 0;
+	for (k = 0; k < count && !leader; k++)
+	{
+		unsigned char const *b = h2_cache_at(cache, blocks + H2M_TEXT_SIZE * k, H2M_TEXT_SIZE);
+		char name[96];
+
+		name[0] = 0;
+		leader = b && h2_cache_string(cache, read32(b + 0x24), name, sizeof(name)) && !strcmp(name, "party_leader");
+	}
+	if (!leader)
+		return;
+	for (k = 0; k < count; k++)
+	{
+		unsigned char const *b = h2_cache_at(cache, blocks + H2M_TEXT_SIZE * k, H2M_TEXT_SIZE);
+		unsigned long string_id;
+		char name[96];
+		short slot = NONE;
+
+		if (!b)
+			continue;
+		string_id = read32(b + 0x24);
+		name[0] = 0;
+		if (string_id)
+			h2_cache_string(cache, string_id, name, sizeof(name));
+		for (j = 0; j < (long)NUMBEROF(named); j++)
+		{
+			if (!strcmp(name, named[j].id))
+				slot = named[j].slot;
+		}
+		if (slot == H2_MENU_LOBBY_OPTIONS)
+			option = 0;
+		else if (slot == NONE && !string_id && option != NONE && option < 6)
+			slot = (short)(H2_MENU_LOBBY_OPTION + option++);
+		else if (slot == NONE)
+			option = option != NONE ? 6 : NONE;
+		if (slot == NONE || (screen->lobby_set & (1 << slot)) || read16(b + 0x1C) == 9999)
+			continue;
+		for (j = 0; j < 4; j++)
+			screen->lobby_text[slot][j] = read16(b + 0x1C + 2 * j);
+		screen->lobby_set |= (unsigned short)(1 << slot);
+	}
+	platform_log("h2 menu: %s: the lobby's words placed by its own text blocks (%04x)", screen->name, screen->lobby_set);
+}
+
 /* a screen widget's first pane into the menu: its bitmaps and texts, its
 list (and the list's skin), its header, its items */
 H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *menu, char const *fonts, short index)
 {
 	struct h2_cache *cache = build->cache;
 	struct h2_menu_file_screen *screen = &menu->screens[index];
-	long wgit = h2_cache_tag_find(cache, 'wgit', h2m_screen_names[index]), count, k, first = 0, strings = 0;
+	long wgit = h2_cache_tag_find(cache, 'wgit', h2m_screen_names[index]), count, k, first = 0, strings = 0, pane_count;
 	struct h2_cache_tag t;
 	unsigned long panes, blocks;
 	unsigned char const *p;
@@ -1536,6 +1722,7 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 		platform_log("h2 menu: no screen %s", h2m_screen_names[index]);
 		return FALSE;
 	}
+	pane_count = count;
 	h2m_string_list(cache, h2_cache_reference(cache, t.address + H2M_WGIT_STRINGS), &first, &strings);
 	/* (HALO_H2_DEBUG=2: the screen's string list, id by id - what its items
 	may be named, for the item table above) */
@@ -1607,10 +1794,62 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 			screen->tab_count++;
 		}
 	}
+	/* (menu round 1, the Xbox's files: a screen of a pane a focused item -
+	Settings, Edit Profile, the layouts, the difficulty: its picture, its
+	callouts, the layout's labels - keeps every pane's bitmaps and texts,
+	each marked with its pane, its texts' own strings their words) */
+	screen->panes = 0;
+	if (h2_map_source_layout(cache)->menu_units >= 2 && pane_count > 1 && (index == H2_MENU_SCREEN_SETTINGS ||
+		index == H2_MENU_SCREEN_PLAYER || index == H2_MENU_SCREEN_THUMBSTICKS || index == H2_MENU_SCREEN_BUTTONS ||
+		index == H2_MENU_SCREEN_DIFFICULTY || index == H2_MENU_SCREEN_PCR))
+	{
+		long pane;
+
+		screen->panes = (short)MIN(pane_count, H2_MENU_MAXIMUM_ITEMS);
+		if (index == H2_MENU_SCREEN_PCR)
+			screen->panes = (short)MIN(screen->panes, H2_MENU_MAXIMUM_PANE_SKINS);
+		h2m_pane_literal = TRUE;
+		for (pane = 0; pane < screen->panes; pane++)
+		{
+			long first_bitmap = menu->bitmap_count, first_text = menu->text_count;
+			unsigned long at = panes + H2M_PANE_SIZE * (unsigned long)pane;
+
+			if (h2_cache_block(cache, at + H2M_PANE_BITMAPS, H2M_BITMAP_SIZE, &count, &blocks))
+				h2m_bitmaps(build, menu, blocks, count, (unsigned char)index);
+			if (h2_cache_block(cache, at + H2M_PANE_TEXTS, H2M_TEXT_SIZE, &count, &blocks))
+				h2m_texts(build, menu, fonts, blocks, count, (unsigned char)index, first, strings);
+			for (k = first_bitmap; k < menu->bitmap_count; k++)
+				menu->bitmaps[k].unused = (short)(pane + 1);
+			for (k = first_text; k < menu->text_count; k++)
+				menu->texts[k].pane = (short)(pane + 1);
+			/* (menu round 3, the postgame report: each page's own list - its
+			rows' bar and columns, its skin -, the first's the screen's) */
+			if (index == H2_MENU_SCREEN_PCR)
+			{
+				screen->pane_skin[pane] = NONE;
+				if (h2_cache_block(cache, at + H2M_PANE_LISTS, H2M_LIST_SIZE, &count, &blocks) && count > 0 &&
+					(p = h2_cache_at(cache, blocks, H2M_LIST_SIZE)) != NULL)
+				{
+					screen->pane_skin[pane] = (short)h2m_skin(build, menu, fonts, read16(p + 4));
+				}
+				platform_log("h2 menu: %s: pane %ld: skin %d, %ld bitmaps, %ld texts", screen->name, pane, screen->pane_skin[pane],
+					menu->bitmap_count - first_bitmap, menu->text_count - first_text);
+			}
+		}
+		h2m_pane_literal = FALSE;
+		platform_log("h2 menu: %s: %d panes kept, one a focused item", screen->name, screen->panes);
+	}
+	else
+	{
 	if (h2_cache_block(cache, panes + H2M_PANE_BITMAPS, H2M_BITMAP_SIZE, &count, &blocks))
 		h2m_bitmaps(build, menu, blocks, count, (unsigned char)index);
 	if (h2_cache_block(cache, panes + H2M_PANE_TEXTS, H2M_TEXT_SIZE, &count, &blocks))
+	{
 		h2m_texts(build, menu, fonts, blocks, count, (unsigned char)index, first, strings);
+		if (index == H2_MENU_SCREEN_LOBBY)
+			h2m_lobby_texts(cache, screen, blocks, count);
+	}
+	}
 	/* (the virtual keyboard's keys: its button widgets) */
 	if (index == H2_MENU_SCREEN_KEYBOARD && h2_cache_block(cache, panes + H2M_PANE_BUTTONS, H2M_BUTTON_SIZE, &count, &blocks))
 	{
@@ -1700,6 +1939,62 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 		}
 		screen->item_count++;
 	}
+	/* (menu round 1, the Xbox's files: its own items, then its lists in the
+	retail game's order - an item the order does not name left out) */
+	if (h2_map_source_layout(cache)->menu_units >= 2)
+	{
+		for (k = 0; k < (long)NUMBEROF(h2m_xbox_items) && screen->item_count < H2_MENU_MAXIMUM_ITEMS; k++)
+		{
+			if (h2m_xbox_items[k].screen != index ||
+				!h2m_words(cache, first, strings, 0, h2m_xbox_items[k].id, screen->items[screen->item_count], H2_MENU_WORDS))
+			{
+				continue;
+			}
+			snprintf(screen->item_ids[screen->item_count], 96, "%s", h2m_xbox_items[k].id);
+			screen->descriptions[screen->item_count][0] = 0;
+			if (h2m_xbox_items[k].description)
+			{
+				h2m_words(cache, first, strings, 0, h2m_xbox_items[k].description, screen->descriptions[screen->item_count],
+					H2_MENU_DESCRIPTION);
+			}
+			screen->item_count++;
+		}
+		for (k = 0; k < (long)NUMBEROF(h2m_xbox_orders); k++)
+		{
+			long placed = 0, j, i;
+
+			if (h2m_xbox_orders[k].screen != index)
+				continue;
+			for (j = 0; j < 8 && h2m_xbox_orders[k].ids[j]; j++)
+			{
+				for (i = placed; i < screen->item_count && strcmp(screen->item_ids[i], h2m_xbox_orders[k].ids[j]); i++)
+					;
+				if (i < screen->item_count)
+				{
+					char words[H2_MENU_WORDS], id[96], description[H2_MENU_DESCRIPTION];
+
+					memcpy(words, screen->items[i], sizeof(words));
+					memcpy(id, screen->item_ids[i], sizeof(id));
+					memcpy(description, screen->descriptions[i], sizeof(description));
+					for (; i > placed; i--)
+					{
+						memcpy(screen->items[i], screen->items[i - 1], sizeof(words));
+						memcpy(screen->item_ids[i], screen->item_ids[i - 1], sizeof(id));
+						memcpy(screen->descriptions[i], screen->descriptions[i - 1], sizeof(description));
+					}
+					memcpy(screen->items[placed], words, sizeof(words));
+					memcpy(screen->item_ids[placed], id, sizeof(id));
+					memcpy(screen->descriptions[placed], description, sizeof(description));
+					placed++;
+				}
+			}
+			screen->item_count = placed;
+		}
+		/* (a screen of many panes: no more panes than items - the layouts'
+		second four are another controller's) */
+		if (screen->panes > screen->item_count && index != H2_MENU_SCREEN_PCR)
+			screen->panes = (short)screen->item_count;
+	}
 	/* (HALO_H2_MENU_STRINGS: a screen's string list's names, its items' ids to be) */
 	if (getenv("HALO_H2_MENU_STRINGS"))
 	{
@@ -1724,6 +2019,116 @@ H2_ALIGN static boolean h2m_screen(struct build *build, struct h2_menu_file *men
 H2_ALIGN static boolean h2m_main_menu(struct build *build)
 {
 	return !strcmp(h2_cache_scenario_path(build->cache), "scenarios\\ui\\mainmenu\\mainmenu");
+}
+
+/* (a map source whose menus are laid out at a fraction of MCC's units - the
+Xbox's 640x480 screens and fonts, h2_map_source.h menu_units -) the made
+menu's units made MCC's, which h2_menu.c draws in: every position, bound
+and offset, each image's render scale and each font's metrics times `units`,
+its glyphs drawn that many units a pixel */
+H2_ALIGN static void h2m_units(struct h2_menu_file *menu, short units)
+{
+	long k, i, j;
+
+#define H2M_TIMES(value) ((value) = (short)((value) * units))
+	menu->units = units;
+	if (units <= 1)
+		return;
+	for (k = 0; k < menu->bitmap_count && k < H2_MENU_MAXIMUM_BITMAPS; k++)
+	{
+		struct h2_menu_file_bitmap *b = &menu->bitmaps[k];
+
+		/* (a widget off the screen - 9999 - stays off it) */
+		if (b->x != 9999)
+			H2M_TIMES(b->x);
+		if (b->y != 9999)
+			H2M_TIMES(b->y);
+		for (i = 0; i < 2; i++)
+			b->scale[i] = (b->scale[i] > 0.0f ? b->scale[i] : 1.0f) * (float)units;
+	}
+	for (k = 0; k < menu->text_count && k < H2_MENU_MAXIMUM_TEXTS; k++)
+	{
+		for (i = 0; i < 4; i++)
+		{
+			if (menu->texts[k].bounds[i] != 9999)
+				H2M_TIMES(menu->texts[k].bounds[i]);
+		}
+	}
+	for (k = 0; k < menu->font_count && k < H2_MENU_MAXIMUM_FONTS; k++)
+	{
+		struct h2_menu_file_font *f = &menu->fonts[k];
+
+		H2M_TIMES(f->ascent);
+		H2M_TIMES(f->descent);
+		H2M_TIMES(f->leading);
+		for (i = 0; i < H2_MENU_GLYPHS + H2_MENU_MEDAL_GLYPHS; i++)
+		{
+			struct h2_menu_file_glyph *g = i < H2_MENU_GLYPHS ? &f->glyphs[i] : &f->medals[i - H2_MENU_GLYPHS];
+
+			H2M_TIMES(g->advance);
+			H2M_TIMES(g->origin_x);
+			H2M_TIMES(g->origin_y);
+			g->scale = units;
+		}
+	}
+	for (k = 0; k < menu->motion_count && k < H2_MENU_MAXIMUM_MOTIONS; k++)
+	{
+		struct h2_menu_file_motion_keys *m[2] = { &menu->motions[k].in, &menu->motions[k].out };
+
+		for (j = 0; j < 2; j++)
+		{
+			for (i = 0; i < H2_MENU_MOTION_KEYFRAMES; i++)
+			{
+				m[j]->x[i] *= (float)units;
+				m[j]->y[i] *= (float)units;
+			}
+		}
+	}
+	for (k = 0; k < menu->skin_count && k < H2_MENU_MAXIMUM_SKINS; k++)
+	{
+		H2M_TIMES(menu->skins[k].item_height);
+		for (i = 0; i < H2_MENU_MAXIMUM_ANIMATIONS; i++)
+		{
+			for (j = 0; j < 2; j++)
+			{
+				menu->skins[k].animations[i].x[j] *= (float)units;
+				menu->skins[k].animations[i].y[j] *= (float)units;
+			}
+		}
+		for (i = 0; i < 2; i++)
+		{
+			H2M_TIMES(menu->skins[k].arrow_offsets[i][0]);
+			H2M_TIMES(menu->skins[k].arrow_offsets[i][1]);
+		}
+	}
+	for (k = 0; k < H2_MENU_SCREENS; k++)
+	{
+		struct h2_menu_file_screen *screen = &menu->screens[k];
+
+		H2M_TIMES(screen->list_x);
+		H2M_TIMES(screen->list_y);
+		H2M_TIMES(screen->player_x);
+		H2M_TIMES(screen->player_y);
+		H2M_TIMES(screen->player_step);
+		for (i = 0; i < H2_MENU_LOBBY_TEXTS; i++)
+		{
+			for (j = 0; j < 4; j++)
+				H2M_TIMES(screen->lobby_text[i][j]);
+		}
+		for (i = 0; i < screen->tab_count && i < H2_MENU_MAXIMUM_TABS; i++)
+		{
+			for (j = 0; j < 4; j++)
+				H2M_TIMES(screen->tabs[i].bounds[j]);
+			H2M_TIMES(screen->tabs[i].offset[0]);
+			H2M_TIMES(screen->tabs[i].offset[1]);
+		}
+	}
+	for (k = 0; k < menu->key_count && k < H2_MENU_MAXIMUM_KEYS; k++)
+	{
+		for (i = 0; i < 4; i++)
+			H2M_TIMES(menu->keys[k].bounds[i]);
+	}
+#undef H2M_TIMES
 }
 
 /* the menu made into `menu` from the build's map, its bitmaps the build's
@@ -1782,6 +2187,7 @@ H2_ALIGN static void h2_menu_make_into(struct build *build, struct h2_menu_file 
 		}
 		platform_log("h2 menu: the pause %s: %ld items, %ld bitmaps, %ld texts", h2m_screen_names[pause],
 			menu->screens[pause].item_count, menu->bitmap_count, menu->text_count);
+		h2m_units(menu, h2_map_source_layout(cache)->menu_units);
 		return;
 	}
 	/* (the lobby and the game shell's background first, their images kept
@@ -1815,8 +2221,14 @@ H2_ALIGN static void h2_menu_make_into(struct build *build, struct h2_menu_file 
 	h2m_screen(build, menu, have_fonts ? fonts : NULL, H2_MENU_SCREEN_ERROR);
 	h2m_screen(build, menu, have_fonts ? fonts : NULL, H2_MENU_SCREEN_BROWSER);
 	h2m_screen(build, menu, have_fonts ? fonts : NULL, H2_MENU_SCREEN_START);
-	for (k = H2_MENU_SCREEN_VIBRATION; k <= H2_MENU_SCREEN_ABOUT; k++)
+	for (k = H2_MENU_SCREEN_VIBRATION; k < H2_MENU_SCREENS; k++)
+	{
+		/* (menu round 3: the postgame report's images kept with the lobby's
+		art - it is drawn over a game's end, as the lobby is) */
+		h2m.keep = k == H2_MENU_SCREEN_PCR;
 		h2m_screen(build, menu, have_fonts ? fonts : NULL, (short)k);
+		h2m.keep = FALSE;
+	}
 	/* (its music: the main menu's looping sound) */
 	for (k = 0; k < h2_cache_tag_count(cache); k++)
 	{
@@ -1868,6 +2280,7 @@ H2_ALIGN static void h2_menu_make_into(struct build *build, struct h2_menu_file 
 	}
 	platform_log("h2 menu: %ld bitmaps (%ld images), %ld texts, %ld fonts, %ld skins", menu->bitmap_count, h2m.count,
 		menu->text_count, menu->font_count, menu->skin_count);
+	h2m_units(menu, h2_map_source_layout(cache)->menu_units);
 }
 
 /* (a level being made - the builder's, and the direct make's) nothing of

@@ -1,3 +1,6 @@
+/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked LIT-n here are
+listed, with how each could be observed, at the top of h2_lighting.c. */
+
 /*
 H2_LIGHTING.H
 
@@ -25,8 +28,10 @@ checked against the owner's zanzibar.map):
   (0xE8: 2).
 
 How Halo 2 (MCC's classic renderer) draws it - its lightmap pass's DX11
-pixel shader, shaders\shader_passes\lightmap\lightmap_tex_detail_no_alpha
-in zanzibar.map, disassembled (D3DDisassemble):
+pixel shader, shaders\shader_passes\lightmap\lightmap_tex_detail_no_alpha,
+as the owner's MCC zanzibar.map ships it (the map's own shader data, read
+with D3DDisassemble), its scale checked
+against the real engine's frames (h2_materials_render.c H2_LEVEL_RELIEF):
   light = saturate(L * (1 + |I| (n.i - i.z)))   L the lightmap texel, i
                                                 the incident direction in
                                                 tangent space (normalised),
@@ -173,14 +178,14 @@ none - the BSP's averaged default lighting as before) */
 void h2_lighting_environments_read(struct h2_cache *cache);
 /* (object_lights.c) a PRT object's light as Halo 2 gives it: the lighting
 environment at a position of the structure BSP - the nearest sample and the
-nearest on its far side, blended (function_22cf0) - as this engine's lighting
+nearest on its far side, blended (LIT-1) - as this engine's lighting
 (h2_lighting_prt_environment's layout); FALSE with no samples kept for the BSP */
 boolean h2_lighting_prt_object(short structure_bsp_index, float const position[3], float lighting[16]);
 /* the same environment's order-3 coefficients, each colour's nine (D3DX's
 order and signs, as the lightmap holds them) */
 boolean h2_lighting_prt_object_sh(short structure_bsp_index, float const position[3], float sh[3][9]);
 /* (rasterizer_xbox_models.c) a PRT model's vertex shader constants - Halo
-2's CPCA (function_023ca0): the environment's coefficients turned into the
+2's CPCA (D3DX's compressed PRT): the environment's coefficients turned into the
 node's frame (NULL: left in the world's) and dotted with the model's basis
 (h2_level.c's block: order, clusters, PCA vectors, 0, then each cluster its
 mean and PCA vectors, each 3 colours x order^2 coefficients), times gain;
@@ -189,8 +194,8 @@ constants, at most maximum; the number written */
 struct real_matrix4x3;
 long h2_lighting_prt_cluster_constants(float const sh[3][9], struct real_matrix4x3 const *node, float const *basis, long basis_count,
 	float gain, float (*constants)[4], long maximum);
-/* whether Halo 2's own object light is used (HALO_H2_OBJECT_LIGHT_OLD: the
-tuned shares): its secondary light then comes from the side away from its
+/* whether Halo 2's own object light record is used (opt-in,
+HALO_H2_OBJECT_LIGHT_RECORD=1; otherwise the tuned shares): its secondary light then comes from the side away from its
 primary - object_lights.c turns it */
 boolean h2_lighting_object_halo2(void);
 boolean h2_lighting_object_terms(float const light[3], float accuracy, float const diffuse[3],

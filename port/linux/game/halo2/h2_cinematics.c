@@ -1,3 +1,18 @@
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked CIN-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  CIN-1 a device's track: the last track's root motion so far kept, its pose
+        blended out over the new track's interpolation seconds (each node's
+        local pose). Observe: the missions' device scripts complete only so
+        (round 7: 03b's and 08b's Scarab walks); the blend itself, a
+        Scarab's or an elevator's track change in MCC frames.
+  CIN-2 a device's overlay (the Scarab's main gun opening, firing, closing):
+        channel 1, its poses deltas over the track's - rotations multiplied,
+        translations added (blend method 2) - at its own position. Observe:
+        the Scarab's gun in 03b and 08b against MCC frames. */
+
 /*
 H2_CINEMATICS.C
 
@@ -26,6 +41,7 @@ camera's forward and its z axis to its up.
 #include "h2_scripts.h"
 #include "h2_cache.h"
 #include "h2_animation.h"
+#include "h2_map_source.h"
 #include "h2_build_heap.h"
 #include "h2_biped.h"
 #include "h2_level.h"
@@ -75,10 +91,14 @@ enum
 	JMAD_NODES = 0x0C,
 	JMAD_NODE_SIZE = 0x20,
 	JMAD_ANIMATIONS = 0x2C,
-	JMAD_ANIMATION_SIZE = 0x60,
 	MAXIMUM_OBJECT_ANIMATIONS = 96,
 	CUTSCENE_FLAG_SIZE = 0x5C,
 };
+
+/* (an animation entry's size: MCC's 0x60, the Xbox's 0x6C - the name at 0
+in both. A fixed 0x60 found few names on the Xbox: 03b's and 08b's Scarab
+tracks were "no animation of the name") */
+#define JMAD_ANIMATION_SIZE (h2_map_source_layout(cache)->animation_size)
 
 /* ---------- structures */
 
@@ -144,8 +164,7 @@ struct object_animation
 	never let go while the device is there) */
 	boolean device_driven;
 	/* (the track before it, blended out over the track's interpolation
-	seconds: each model node's local pose then - halo2-decompiled
-	devices.cpp 0x107ed0, function_ba350) */
+	seconds: each model node's local pose then - CIN-1) */
 	long blend_start, blend_ticks;
 	float (*blend_rotation)[4];
 	float (*blend_translation)[3];
@@ -153,7 +172,7 @@ struct object_animation
 	/* (a device's overlay track - device_set_overlay_track: 03b's Scarab's
 	main gun opening, firing, closing -: Halo 2's channel 1, its poses
 	deltas over the track's - rotations multiplied, translations added
-	(halo2-decompiled unknown_279d80.cpp, blend method 2) -, its frame the
+	(CIN-2, blend method 2) -, its frame the
 	overlay's own position, device_animate_overlay's) */
 	struct track overlay;
 	short *overlay_map;
@@ -221,6 +240,10 @@ enum
 	FACE_KEYS = 1024,
 	FACE_EXTRA_INFOS = 14,
 	FACE_EXTRA_INFO_SIZE = 0x14C,
+	/* (the Xbox's gestalt: extra infos its block 10, 0x2C bytes each - the
+	eight bytes, then one geometry block info: no languages) */
+	FACE_XBOX_EXTRA_INFOS = 10,
+	FACE_XBOX_EXTRA_INFO_SIZE = 0x2C,
 };
 
 struct face
@@ -1325,11 +1348,11 @@ H2_ALIGN static boolean face_sound_read(struct h2_cache *cache, char const *soun
 {
 	long sound = h2_cache_tag_find(cache, 'snd!', sound_name), gestalt = NONE, i, count, resource_count;
 	struct h2_cache_tag t;
-	unsigned long infos, record, offset, size, section_size, resources, data;
+	unsigned long infos, record, offset, size, section_size, resources, data, reference;
 	unsigned short extra;
 	unsigned char *raw = NULL;
 	char path[512];
-	boolean read = FALSE;
+	boolean read = FALSE, from_xbox;
 
 	/* (the scripts' names leave "sound\\" off) */
 	if (sound == NONE)
@@ -1350,22 +1373,46 @@ H2_ALIGN static boolean face_sound_read(struct h2_cache *cache, char const *soun
 	if (extra == 0xFFFF)
 		return FALSE;
 	gestalt = face_gestalt(cache);
+	from_xbox = h2_map_source_kind(cache) == _h2_map_source_xbox;
 	if (gestalt == NONE || !h2_cache_tag_get(cache, gestalt, &t) ||
-		!h2_cache_block(cache, t.address + 8 * FACE_EXTRA_INFOS, FACE_EXTRA_INFO_SIZE, &count, &infos) || extra >= count)
+		!h2_cache_block(cache, t.address + 8 * (from_xbox ? FACE_XBOX_EXTRA_INFOS : FACE_EXTRA_INFOS),
+			from_xbox ? FACE_XBOX_EXTRA_INFO_SIZE : FACE_EXTRA_INFO_SIZE, &count, &infos) || extra >= count)
 	{
 		return FALSE;
 	}
-	/* (its English record: the first) */
-	record = infos + FACE_EXTRA_INFO_SIZE * (unsigned long)extra + 8;
-	offset = h2_cache_read32(cache, record) & 0x3FFFFFFFUL;
+	/* (its English record: the first, 8 into the element. The Xbox's
+	element is the eight bytes and one record - 0x2C; its data a resource of
+	the maps, the reference's top bits its file, not sounds_en.dat's. Read
+	off the owner's 01a: l01_0600_gun's extra info 53 is the element at
+	0x2C * 53 of block 10 (93 elements; the record's resource block at +0x18,
+	the gestalt's own tag id at +0x20, in every one; every element of 01a,
+	03a, 08b and 00a a 'hklb' block). Its blob, 748 bytes in 01a_tutorial.map,
+	is byte for byte the MCC sounds_en.dat's blob for the same line (90 of
+	01a's 93 are). HALO_H2_FACE_XBOX=0: the Xbox's faces stay still, as before) */
+	if (from_xbox && getenv("HALO_H2_FACE_XBOX") && !strcmp(getenv("HALO_H2_FACE_XBOX"), "0"))
+		return FALSE;
+	record = infos + (from_xbox ? FACE_XBOX_EXTRA_INFO_SIZE : FACE_EXTRA_INFO_SIZE) * (unsigned long)extra + 8;
+	reference = h2_cache_read32(cache, record);
+	offset = reference & 0x3FFFFFFFUL;
 	size = h2_cache_read32(cache, record + 4);
 	section_size = h2_cache_read32(cache, record + 8);
 	if (!size || size > 1024 * 1024 || 8 + section_size > size || !h2_cache_block(cache, record + 0x10, 16, &resource_count, &resources))
 		return FALSE;
-	snprintf(path, sizeof(path), "%ssounds_en.dat", h2_resource_directory(h2_level_maps_directory(), "sounds_en.dat"));
+	if (from_xbox)
+	{
+		snprintf(path, sizeof(path), "(the maps' resource %08lx)", reference);
+		raw = reference != 0xFFFFFFFFUL ? (unsigned char *)malloc(size) : NULL;
+		if (raw && !h2_cache_resource_read(cache, reference, raw, size))
+		{
+			free(raw);
+			raw = NULL;
+		}
+	}
+	else
 	{
 		boolean opened;
 
+		snprintf(path, sizeof(path), "%ssounds_en.dat", h2_resource_directory(h2_level_maps_directory(), "sounds_en.dat"));
 		raw = face_file_read(path, offset, size, &opened);
 	}
 	if (raw && !memcmp(raw, "hklb", 4))
@@ -2562,7 +2609,8 @@ long h2_cinematics_object_animation(long object_index, long graph_handle, char c
 			}
 			if (HALO_ENV_ONCE("HALO_H2_CINEMATIC_LOG") && animation->node_map)
 			{
-				for (n = 0; n < model->nodes.count && n < 8; n++)
+				/* (HALO_H2_CINEMATIC_LOG_NODES=1: every node, not the first 8) */
+				for (n = 0; n < model->nodes.count && (n < 8 || getenv("HALO_H2_CINEMATIC_LOG_NODES")); n++)
 				{
 					struct model_node const *node = TAG_BLOCK_GET_ELEMENT(&model->nodes, n, struct model_node);
 					short m = animation->node_map[n];
@@ -2574,6 +2622,29 @@ long h2_cinematics_object_animation(long object_index, long graph_handle, char c
 						pose ? pose->translation[0] : 0.0f, pose ? pose->translation[1] : 0.0f, pose ? pose->translation[2] : 0.0f,
 						pose ? pose->rotation[0] : 0.0f, pose ? pose->rotation[1] : 0.0f, pose ? pose->rotation[2] : 0.0f, pose ? pose->rotation[3] : 0.0f,
 						m != NONE ? animation->track.sets[m] : -1);
+				}
+				/* (and the face's nodes at later frames) */
+				if (getenv("HALO_H2_CINEMATIC_LOG_NODES"))
+				{
+					static long const frames[] = { 30, 90, 150, 240 };
+					int fi;
+
+					for (fi = 0; fi < 4; fi++)
+					{
+						for (n = 0; n < model->nodes.count && frames[fi] < animation->track.frame_count; n++)
+						{
+							struct model_node const *node = TAG_BLOCK_GET_ELEMENT(&model->nodes, n, struct model_node);
+							short m = animation->node_map[n];
+							struct h2_animation_pose pose;
+
+							if (m == NONE || (strncmp(node->name, "f_", 2) && strcmp(node->name, "jaw") && strcmp(node->name, "head")))
+								continue;
+							track_pose(&animation->track, frames[fi], m, &pose);
+							platform_log("h2 cinematics: frame %ld node %d %s: %.3f %.3f %.3f q %.3f %.3f %.3f %.3f s %.3f", frames[fi], n, node->name,
+								pose.translation[0], pose.translation[1], pose.translation[2], pose.rotation[0], pose.rotation[1], pose.rotation[2],
+								pose.rotation[3], pose.scale);
+						}
+					}
 				}
 			}
 		}
@@ -2705,7 +2776,7 @@ static int pending_overlay_find(long device_index, boolean make)
 	return free_slot;
 }
 
-/* (device_set_position_track: halo2-decompiled devices.cpp 0x107ed0) a
+/* (device_set_position_track, CIN-1) a
 device's track - an animation of its graph by name - played at its
 position from now on: the last track's root motion so far kept (the
 device moved by it, as Halo 2 moves the object by its root's way from
@@ -2847,7 +2918,7 @@ boolean h2_cinematics_device_track(long device_index, char const *name, real int
 	return TRUE;
 }
 
-/* (device_set_overlay_track: halo2-decompiled devices.cpp 0x108530) a
+/* (device_set_overlay_track, CIN-2) a
 device's overlay by name, at position 0 - its nodes the model's by name;
 FALSE: no such overlay, or the device plays no track to lay it over */
 boolean h2_cinematics_device_overlay(long device_index, char const *name)
@@ -3541,6 +3612,16 @@ __attribute__((noinline)) static void h2_cinematics_node_matrices_pose(long obje
 			place_from_quaternion(rotation, translation, &local);
 			local.scale = scale;
 			place_compose(parent >= 0 && parent < count ? &world[parent] : &a->anchor, &local, &world[i]);
+			/* (tests: HALO_H2_CINEMATIC_POSE_LOG=<a node name's start>: those
+			nodes' local and world places, a second apart) */
+			if (getenv("HALO_H2_CINEMATIC_POSE_LOG") && game_time_get() % 30 == 0 &&
+				!strncmp(node->name, getenv("HALO_H2_CINEMATIC_POSE_LOG"), strlen(getenv("HALO_H2_CINEMATIC_POSE_LOG"))))
+			{
+				platform_log("h2 cinematics: pose %08lx tick %ld node %ld %s k %d sets %d: local %.3f %.3f %.3f q %.3f %.3f %.3f %.3f s %.3f | world %.3f %.3f %.3f s %.3f",
+					(unsigned long)object_index, (long)game_time_get(), i, node->name, (int)k, k != NONE && k < a->track.node_count ? a->track.sets[k] : -1,
+					translation[0], translation[1], translation[2], rotation[0], rotation[1], rotation[2], rotation[3], scale,
+					world[i].position.x, world[i].position.y, world[i].position.z, world[i].scale);
+			}
 			done[i] = TRUE;
 		}
 		if (all)

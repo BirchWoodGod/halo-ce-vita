@@ -122,6 +122,9 @@ network_test_update, which does nothing there */
 #include "halo_port_features.h"
 #include "ai_nav.h" /* port: port/linux/game/ai_nav.c (HALO_AI_NAV_TEST) */
 #include "game/game_engine.h"
+#ifdef HALO_HALO2
+#include "halo2_mode.h"
+#endif
 #include "game/game_modes.h" /* the game modes layer's built-ins (swat, hardcore, ...) */
 #include "game/players.h"
 #include "objects/objects.h"
@@ -818,7 +821,7 @@ static void network_test_shoot(
 		damage.direction = direction;
 		damage.scale = 1.0f;
 		scenario_location_from_point(&damage.location, &damage.epicenter);
-		object_cause_damage(&damage, target->unit_index, NONE, NONE, NONE, NULL);
+		HALO2(if (!__extension__ ({ struct damage_data; boolean h2_medals_test_head_shot(struct damage_data *, long); h2_medals_test_head_shot(&damage, target->unit_index); }))) object_cause_damage(&damage, target->unit_index, NONE, NONE, NONE, NULL);
 		platform_log("network test: player %ld shoots player %ld%s",
 			(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index), (long)(target - (struct player_datum *)xbox_pointer(player_data->data)),
 			in_sight ? "" : " through a wall");
@@ -2041,7 +2044,7 @@ void network_test_update(
 				}
 				last = player;
 			}
-			if (last && last != first && last->unit_index != NONE && first->unit_index != NONE)
+			HALO2(if (getenv("HALO_H2_TEST_KILL_ALL") && first && first->unit_index != NONE) { struct data_iterator h2_iterator; struct player_datum *h2_player; data_iterator_new(&h2_iterator, player_data); while ((h2_player = (struct player_datum *)data_iterator_next(&h2_iterator)) != NULL) if (h2_player != first && h2_player != last && h2_player->unit_index != NONE) { platform_log("network test: the first player kills player %ld too", (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(h2_iterator.datum_index)); damage_kill_object_for_player(h2_player->unit_index, first_index); } }) if (last && last != first && last->unit_index != NONE && first->unit_index != NONE)
 			{
 				/* killed by the first player: a kill that scores */
 				platform_log("network test: the first player kills the last");
@@ -2255,6 +2258,18 @@ void network_test_update(
 					network_game_server_change_map_name(global_network_game_server_get(), path);
 					/* the variant, as picking the game settings does */
 					variant = *game_engine_get_variant_by_name(&variant, variant_name);
+#ifdef HALO_HALO2
+					/* (Halo 2 mode: Halo 2's menu asks for Juggernaut, which the names
+					above don't hold - it came back an empty variant, a game with no
+					game engine, "playing to 0", no score: this engine's own built-in
+					Juggernaut. h2_rules.c then gives it MCC's 2-on-1 numbers) */
+					if (halo2_mode_active() && !strcmp(variant_name, "juggernaut"))
+					{
+						struct game_variant *build_game_variant_juggernaut(struct game_variant *variant);
+
+						build_game_variant_juggernaut(&variant);
+					}
+#endif
 					platform_log("network test: game %d, %s", network_test.variant_index + 1, variant_name);
 					/* debug.network_test_score: a short game, to test the next */
 					if (network_test.score_to_win > 0)

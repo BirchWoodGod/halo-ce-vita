@@ -1,0 +1,26 @@
+name: Tests
+description: >-
+  The few tests that have caught real breaks, against the 32-bit Linux
+  build's tree: the console gates, the network version guard and the
+  platform layer's build checks, the server's control API, the Delta docs
+  against the code, the host's fuzz targets replaying their saved inputs
+  (fuzz.yml fuzzes them every night), the renderer interface's contract, the
+  lowering of the game's state to it and the call trace of the files moved
+  onto it, and the settings test.
+runs:
+  using: composite
+  steps:
+    # (HALO_SANITIZERS_REQUIRED: a test without its sanitizers' runtime or
+    # libFuzzer fails instead of building unsanitized or skipping)
+    - shell: bash
+      env:
+        HALO_SANITIZERS_REQUIRED: "1"
+      run: |
+        python3 -m pytest -q -n auto -rs --durations=10 \
+          tools/test_console_gates.py tools/test_linux_port.py tools/test_server_control.py \
+          tools/test_delta_docs.py tools/test_host_fuzz.py tools/test_ce_client.py tools/test_render_device.py \
+          tools/test_rd_lower.py tools/test_render_device_calltrace.py tools/test_draw_hash_forms.py
+    # (the settings' table and config.toml handling, for every kind of
+    # build; a script, not a pytest module: tools/test_port_config.py)
+    - shell: bash
+      run: python3 tools/test_port_config.py

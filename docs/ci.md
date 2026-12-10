@@ -1,52 +1,47 @@
 # How CI works
 
-The Build workflow (`.github/workflows/build.yml`) checks every change in tiers. The `plan` job picks the tier, and `ci-ok` is green when every job that tier needs passed.
-
-| Tier | When | Jobs |
+| Workflow | When | What |
 |---|---|---|
-| A | every push to a pull request | `linux`, `linux-tests`, `server` (x64), plus each platform whose own files changed |
-| B | the merge queue, on `main` with the pull request merged | A plus `linux64`, `windows`, `windows64`, `macos`, `android64`, `freebsd64` |
-| C | every push to a release branch, a push to `main` the merge queue didn't pass, `batch/*` pull requests, build plumbing changes | every job: also the x86 and arm64 servers, `server-windows`, `server-container` |
-| C (built once) | a push to `main` of a commit whose merge queue run passed | `linux` and `server` (x64) for the caches, plus any platform that run didn't pass or whose cache on `main` is a day old; no tests |
-| D | runs started by hand or by the release workflows (nightly, test builds, releases) | every job, plus debug builds and symbols |
+| PR (`pr.yml`) | every push to a pull request | the 32-bit Linux build and the tests against it, and the 64-bit Linux server with its start checks. `ci-ok` sums them up |
+| Build (`build.yml`) | the nightly, test builds and releases (started by the release workflows); pushes to release branches; any branch by hand | every platform: Linux 32- and 64-bit, Windows 32- and 64-bit, macOS, Android, FreeBSD, the servers (Linux x86, x64 and arm64, their container, Windows x64) |
+| No runner (`rerun-unacquired.yml`) | when a Build run fails | runs its jobs again, once, when GitHub gave one no runner (macOS at busy hours), so nightlies, test builds and releases don't need a rerun by hand |
+| Fuzz (`fuzz.yml`) | every night, and by hand | fuzzes the host's parsers, the Steam readers and the map loader |
+| Server image (`server-image.yml`) | each release | pushes the server's container image |
+| board status (`board-status.yml`) | issue and pull request events | keeps the Roadmap board's Status in step, and labels a pull request's areas (`.github/labeler.yml`) when it is opened or reopened (not on later pushes) |
 
-`main` requires `ci-ok`. A pull request that passes tier A goes into the merge queue (`gh pr merge --auto --merge`). The queue runs tier B on the merge result, and merges only if `ci-ok` passes again. The queue merges the very commit it built, so `main`'s push doesn't build and test it again: the queue's run is that commit's build (the plan job's log links it). A pull request that changes only documentation still runs tier A, because a test reads `docs/delta/`.
+## Pull requests
 
-In tier A, the platform jobs for changed files use the same areas as the PR labels (`.github/labeler.yml`):
+`main` requires `ci-ok`. A pull request's run uses GitHub's Linux runners only, so it never waits on a macOS, Windows or console runner, and `ci-ok` always reports (a failed or canceled job fails it). There is no merge queue: a reviewed pull request with a green `ci-ok` is merged directly. A newer push cancels the run still going.
 
-| Changed files | Extra jobs |
-|---|---|
-| `port/windows/`, `server/windows/`, `tools/windows_build.py` | `windows`, `windows64`, `server-windows` |
-| `port/android/`, `tools/android*` | `android64` |
-| `port/macos/`, `port/ios/`, `tools/macos_build.py` | `macos` |
-| `port/unix/`, `tools/unix64_build.py` | `freebsd64` |
-| `tools/linux64_build.py`, `tools/linux_sysroot.py`, `tools/bgfx-patches/`, the bgfx renderer files | `linux64` |
+A pull request isn't built for the other platforms. To build every platform for one before merging (a change to the build itself, say), start Build by hand on its branch: `gh workflow run build.yml --ref <branch>`.
 
-Build plumbing means `configure.py`, `VERSION`, or `tools/ci_build.py`, `version.py`, `download.py`, `ffmpeg_build.py`, `bgfx_build.py` or `third_party_notices.py`. To build every platform on a branch before then, start Build by hand on it (`gh workflow run build.yml --ref <branch>`). The old `ci: full` label does nothing now.
+GitHub doesn't run a pull request's checks while it has merge conflicts: merge `main` into it first.
+
+## main
+
+Pushes to `main` don't build. The nightly is `main`'s full build: ChupathingyCE/command starts Build on `main`'s head every night that `main` changed, and it builds every platform. A break on another platform shows up at the nightly at worst. When the nightly fails, someone looks into why, and the fix goes in as a new pull request. If it failed only because GitHub gave a job no runner (macOS's runners run short at busy hours), No runner runs those jobs again once.
+
+To build `main` sooner, start Build by hand on it: `gh workflow run build.yml --ref main -f debug=false`.
+
+A nightly, test build or release is built by its own Build run of that exact commit, with debug builds and symbols, and published only when every platform built and passed (ChupathingyCE/command checks each job).
 
 ## Which tests run
 
-Only tests that have caught a real break run in CI, and the server start checks in the server jobs. `linux-tests` runs the same short list on every run, against the `linux` job's build:
+Only tests that have caught a real break run in CI, and the server start checks in the server jobs. The tests (`.github/actions/linux-tests`) run against the 32-bit Linux build, on every pull request and in every Build:
 
 - `tools/test_console_gates.py`: the console builds calling only what they have;
 - `tools/test_linux_port.py`: the network version guard and the platform layer's build checks;
 - `tools/test_server_control.py`: the dedicated server's control API;
 - `tools/test_delta_docs.py`: the Delta docs against the code;
 - `tools/test_host_fuzz.py`: the host's fuzz targets, replaying their saved inputs only.
+- `tools/test_port_config.py`: the settings' table and `config.toml` handling, for every kind of build (it stopped compiling once without anyone seeing).
 
-A new test goes in only when it guards against a break that has really happened and could happen again.
+A new test goes in only when it guards against a break that has really happened and could happen again. Fuzz looks for new crashes every night, on `main`, never on someone else's pull request.
 
-A nightly, test build or release is published only from a tier D run of that exact commit where every platform built and passed.
+## Shared steps and caches
 
-## Runs and caches
-
-- A newer push to a pull request or a release branch cancels that branch's run still going. `main` is a queue of one: the run in progress always finishes, and only the newest push waits behind it. Runs started by hand are never canceled.
+- The steps the jobs share are composite actions in `.github/actions/`: the Linux toolchain (`apt`), the caches, the Windows toolchain, the server's start checks, the tests and the artifact uploads. Build takes them from its own commit, so a run that builds an older commit (a release branch's) still has them.
+- Compile caches (ccache) and downloads are saved by the nightly, at the end of each job that passed, and by a Build run by hand on `main`'s head. Pull requests and other runs only restore them, so every run starts from `main`'s newest. After a run that saved them, the `cache-prune` job deletes `main`'s older cache generations (never the newest) and anything pull requests left behind, which keeps the repository under GitHub's 10 GB cache limit. A nightly, test build or release restores no cache: what gets signed is built from a clean checkout.
+- The Linux jobs' Ubuntu packages (clang 22 from apt.llvm.org, the cross compilers, the test tools) are cached the same way, per runner image. With `main`'s cache a job installs them without downloading anything. Without it, apt downloads first, each try with a time limit, and a try that fails starts the next from another Ubuntu mirror. apt.llvm.org's key is checked against the one pinned in `.github/actions/apt/install.sh`.
+- Artifacts are kept for three days. A pull request's 32-bit Linux build and 64-bit Linux server can be downloaded from its run to test.
 - Tags don't build: releases and nightlies are built before they're tagged.
-- Compile caches (ccache) and downloads are saved only by `main`'s runs (tier C). A platform the push doesn't build keeps its cache until it is a day old; the next push to `main` then builds that platform to refresh it. Pull requests and the merge queue only restore them, so every run starts from `main`'s newest. After each push to `main`, the `cache-prune` job deletes `main`'s older cache generations (never the newest) and anything pull requests left behind, which keeps the repository under GitHub's 10 GB cache limit.
-- The Linux jobs' Ubuntu packages (clang 22 from apt.llvm.org, the cross compilers, the test tools) are cached the same way, per runner image. With `main`'s cache a job installs them without downloading anything. Without it, apt downloads first, each try with a time limit, and a try that fails starts the next from another Ubuntu mirror. apt.llvm.org's key is checked against the one pinned in the workflow.
-- When GitHub gives a job no runner (macOS's Apple silicon runners run short at busy hours, and such a job is canceled after 15 to 20 minutes in the queue), `.github/workflows/rerun-unacquired.yml` runs that Build's failed jobs again, once. On a pull request or in the merge queue, `ci-ok` passes such a platform job with a warning that names it, so the pull request stays in the queue; `main`'s push then builds that platform. Only a platform job counts (not `linux`, its tests or the x64 server), and only a cancel for no runner: any other cancel or failure still fails.
-- Artifacts are kept for three days. A pull request's builds can be downloaded from its run to test.
-
-## Nightly
-
-`fuzz.yml` (Fuzz) runs every night on GitHub's Linux runner, and can be started by hand from the Actions tab. It fuzzes the host's parsers, the Steam readers and the map loader; a crash it finds fails there, on `main`, never on someone else's pull request.

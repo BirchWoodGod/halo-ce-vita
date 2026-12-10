@@ -1297,3 +1297,32 @@ void game_engine_king_network_state_byte_swap(
 	GAME_ENGINE_NETWORK_STATE_SWAP(state, hill_point_count, hill_timer, sizeof(long));
 }
 #endif
+
+#if defined(HALO_GAME_BROWSER) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_CONSOLE) && !defined(HALO_SWITCH_CONSOLE)
+/* port: a Custom Edition server's King of the Hill scores (port/linux/
+game/ce_game.c): ticks, by team (a free-for-all's player its own), count
+of them */
+void game_engine_king_set_scores(
+	long const *scores,
+	long count)
+{
+	long index;
+
+	for (index = 0; index < count && index < (long)NUMBEROF(king_globals.score); index++)
+		king_globals.score[index] = scores[index];
+}
+
+/* port: and its hill (0 to 15), found here as a client of the distributed
+netcode finds the host's; sound: the hill's move is heard */
+void game_engine_king_set_hill(
+	long hill_id,
+	boolean sound)
+{
+	if (hill_id == king_globals.hill_id)
+		return;
+	king_globals.hill_id = hill_id;
+	find_hill();
+	if (sound)
+		game_engine_play_multiplayer_sound(_multiplayer_sound_hill_move);
+}
+#endif

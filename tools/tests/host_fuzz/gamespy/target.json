@@ -1,7 +1,7 @@
 {
   "about": "the GameSpy port: status queries (both forms), a master's packets, the challenge's answer, map names",
   "harness": "server/tests/gamespy_fuzz.c",
-  "sources": ["server/platform/ce_transport.c", "server/platform/ce_messages.c"],
+  "sources": ["server/platform/ce_transport.c", "server/platform/ce_messages.c", "port/linux/src/ce_wire.c"],
   "flags": ["-std=gnu11"],
   "libraries": ["-lpthread", "-lm"],
   "max_len": 1400

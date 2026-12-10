@@ -1,0 +1,53 @@
+name: Upload a build
+description: >-
+  A platform's builds as artifacts, named as ChupathingyCE/command takes
+  them: chupathingyce-<name>-release, -debug when the run builds debug
+  (BUILD_DEBUG), and the symbols only in runs started with
+  workflow_dispatch (the only runs a release takes). Kept three days.
+inputs:
+  name:
+    description: The platform (linux, windows64, server-linux-x64...)
+    required: true
+  release-artifact:
+    description: The release build's artifact name (chupathingyce-<name>-release)
+    default: ""
+  release-path:
+    description: Its path (dist/chupathingyce-<name>-release)
+    default: ""
+  debug-artifact:
+    description: The debug build's artifact name (chupathingyce-<name>-debug)
+    default: ""
+  debug-path:
+    description: Its path (dist/chupathingyce-<name>-debug)
+    default: ""
+  debug-symbols:
+    description: The debug build has symbols too (Windows)
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - if: env.BUILD_DEBUG == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.debug-artifact || format('chupathingyce-{0}-debug', inputs.name) }}
+        path: ${{ inputs.debug-path || format('dist/chupathingyce-{0}-debug', inputs.name) }}
+        retention-days: 3
+    - uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.release-artifact || format('chupathingyce-{0}-release', inputs.name) }}
+        path: ${{ inputs.release-path || format('dist/chupathingyce-{0}-release', inputs.name) }}
+        retention-days: 3
+    - if: env.BUILD_DEBUG == 'true' && inputs.debug-symbols == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: symbols-${{ inputs.name }}-debug
+        path: dist/chupathingyce-${{ inputs.name }}-debug-symbols
+        retention-days: 3
+    # (kept by ChupathingyCE's release for the crash reports, not a download)
+    - if: github.event_name == 'workflow_dispatch'
+      uses: actions/upload-artifact@v4
+      with:
+        name: symbols-${{ inputs.name }}-release
+        path: dist/chupathingyce-${{ inputs.name }}-release-symbols
+        if-no-files-found: ignore
+        retention-days: 3

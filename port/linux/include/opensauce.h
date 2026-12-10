@@ -147,6 +147,19 @@ of that name with a definition, or the map isn't OpenSauce's */
 long opensauce_map_scripted_widget(
 	char const *name);
 
+/* the loaded map's project_yellow gameplay flags (bit 0: multiteam vehicles
+prohibited), 0 if it has none or isn't OpenSauce's (opensauce_units.c) */
+#ifdef HALO_CUSTOM_EDITION
+unsigned long opensauce_map_gameplay_flags(
+	void);
+
+/* whether a tag handle read from an OpenSauce map's own data (padding the
+game's checks don't walk) is a loaded tag of that group */
+boolean opensauce_map_tag_is_group(
+	long tag_index,
+	unsigned long group_tag);
+#endif
+
 /* whether the loaded map is OpenSauce's and its globals list more than
 Halo's two grenade types (OpenSauce allows four): their counts are kept by
 the extra grenade types' layer (mcc_grenades.c) */

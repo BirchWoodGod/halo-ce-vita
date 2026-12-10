@@ -1,19 +1,43 @@
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked COL-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  COL-1 the other object's blow: over a quarter of the fixed impulse, the
+        other's share of the faster speed times its transfer scale times the
+        larger impulse is a force (none when both are under 1.5 wu/s), the
+        damage scale over the game acceleration limits, the other object
+        (its driver) owning the damage. Observe: a Warthog rammed by another
+        at known speeds in the H2EK tag test (debug_damage), the hits and
+        their owner.
+  COL-2 its own speed: faster than 4 wu/s and the larger impulse over the
+        minimum absolute acceleration, the damage scale over the absolute
+        limits. Observe: a Ghost driven into a wall at 3..20 wu/s in the tag
+        test, where damage starts and how it grows.
+  COL-3 a crash is the ticks within 0.35 s of its first damage (the window a
+        body's recent impulse is kept). Observe: a Ghost bounced along a
+        wall in the tag test: hits closer than 0.35 s apart counted once.
+  COL-4 each tick a body's largest contact impulse per mass against a fixed
+        body and against a moving one (and that object), its speed taken
+        from before the step. Observe: the tag test's crash runs (behaviour
+        notes vehicle_crash_damage: 0.24-0.39 of the speed into sand, 0.21
+        straight down) already agree; the moving-body half against two
+        vehicles. */
+
 /*
 H2_COLLISION_DAMAGE.C
 
-port: Halo 2's collision damage of a vehicle, by Bungie's rule over the
-contacts' impulses (the decompilation's unknown_1d96d0.cpp - the walk of a
-body's contacts each tick - and unknown_1da550.cpp function_1da6d0 and
-function_1da9e0; nothing of Havok's).
+port: Halo 2's collision damage of a vehicle, by Halo 2's rule over the
+contacts' impulses (COL-1..COL-4; nothing of Havok's).
 
-Halo 2, each tick, for a body with contacts (1d96d0): the body's speed; the
+Halo 2, each tick, for a body with contacts (COL-4): the body's speed; the
 largest contact impulse per mass (a velocity change, world units a second)
 against a fixed body - the world - and the largest against a moving object,
 and that object. Then, with the body's object definition's collision damage
 (obje 0x6C "apply collision damage scale", 0x70..0x7C the game acceleration
 limits and damage scales, 0x80..0x8C the absolute ones):
 
-- function_1da6d0, the other object's blow: when the moving impulse is over a
+- COL-1, the other object's blow: when the moving impulse is over a
   quarter of the fixed one, the other object's speed's share of the faster of
   the two speeds, times the other's transfer scale, times the larger impulse,
   is a force; none when both bodies are under 1.5 wu/s; the damage scale runs
@@ -21,7 +45,7 @@ limits and damage scales, 0x80..0x8C the absolute ones):
   minimum to the maximum game acceleration (none at or under the minimum);
   the other object (its driver) owns the damage. (physics.c's splatter is
   this rule with the biped as the body and the vehicle as the other.)
-- function_1da9e0, its own speed: when the body moves faster than 4 wu/s and
+- COL-2, its own speed: when the body moves faster than 4 wu/s and
   the larger impulse is over the minimum absolute acceleration, the damage
   scale runs over the absolute limits; the damage is its own, or the other
   object's when the first rule hit.
@@ -39,7 +63,7 @@ closing speed along their mass points' line, each body's share by the other's
 mass, on the tick they meet. Only Halo 2 force-model vehicles are noted
 (h2_vehicle_physics.c calls the tick).
 
-A contact's impulse in 1d96d0 is the body's velocity change from that one
+A contact's impulse (COL-4) is the body's velocity change from that one
 contact (its impulse over the body's mass): a point off the centre of mass
 turns the body as it stops it, so the centre loses only
 v_n / (1 + m n.((I^-1 (r x n)) x r)) of the point's speed into the surface
@@ -48,7 +72,7 @@ inertia: its physics' inverse inertia matrix) - the rigid-body law for one
 contact, nothing of Havok's code. The H2EK's tag test (h2ekref
 behaviour/vehicle_crash_damage.md) shows it: a Ghost pushed into the sand at
 10-30 wu/s took the damage of 0.24-0.39 of its speed. The body's speed in
-1d96d0 is the rigid body's from before the step resolved the contact (a Ghost
+COL-4 is the rigid body's from before the step resolved the contact (a Ghost
 pushed straight down at 10 wu/s stops dead and still takes 0.21 of its body):
 h2_collision_damage_tick is given the speed the vehicle had before its
 physics ran.
@@ -429,10 +453,9 @@ the wall by Zanzibar's gate at 12-20 wu/s, every angle, takes exactly one
 'collision' hit) -; this engine's hull is the stand-in's mass points on
 penalty springs, which stop the same crash over two to four ticks as its
 points meet the surfaces one after another (each tick its own blow by the
-decomp's rule: two to three hits, together up to 2.5x Halo 2's). A crash is
+rule: two to three hits, together up to 2.5x Halo 2's). A crash is
 the ticks within 0.35 s of its first damage (the window Halo 2 keeps a
-body's recent impulse for, unknown_1d96d0.cpp function_1d96d4: 0.35 x the
-ticks a second). HALO_H2_CRASH_EACH_TICK=1: every tick its whole blow
+body's recent impulse for, COL-3: 0.35 x the ticks a second). HALO_H2_CRASH_EACH_TICK=1: every tick its whole blow
 (before) */
 static real h2cd_crash_scale(struct h2cd_body *body, int rule, real scale)
 {
@@ -474,7 +497,7 @@ void h2_collision_damage_tick(long vehicle_index, float const collision[9], real
 
 	if (!body || body->tick != game_time_get() || !collision)
 		return;
-	/* (1d96d0's body speed: the rigid body's before the step) */
+	/* (COL-4's body speed: the rigid body's before the step) */
 	if (speed_before >= 0.0f)
 		speed = speed_before;
 	fixed = body->fixed;
@@ -490,7 +513,7 @@ void h2_collision_damage_tick(long vehicle_index, float const collision[9], real
 	if (collision_speed <= 0.0f)
 		return;
 
-	/* (function_1da6d0: the other object's blow) */
+	/* (COL-1: the other object's blow) */
 	if (other != NONE && moving > fixed * 0.25f)
 	{
 		struct object_datum const *other_object = object_get(other);
@@ -514,7 +537,7 @@ void h2_collision_damage_tick(long vehicle_index, float const collision[9], real
 		}
 	}
 
-	/* (function_1da9e0: its own speed against anything) */
+	/* (COL-2: its own speed against anything) */
 	if (speed > 4.0f && collision_speed > collision[5] && collision[6] - collision[5] >= 0.001f)
 	{
 		real scale = (collision_speed - collision[5]) * (collision[8] - collision[7]) / (collision[6] - collision[5]) + collision[7];

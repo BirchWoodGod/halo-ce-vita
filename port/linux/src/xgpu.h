@@ -158,6 +158,12 @@ struct nv2a_vertex_lighting
 	unsigned long normal_instruction, normal_register;
 	/* (with the point lights only) */
 	unsigned long position_instruction, position_register;
+	/* the world position the clip-space position is made from (the
+	product with the world-to-clip rows c[-96] to c[-93]), found in any
+	program: handed on too (as xWorldPosition) where world_wanted asks, for
+	OpenSauce's shader extensions (opensauce_shader_extensions.h) */
+	BOOL world_found, world_wanted;
+	unsigned long world_instruction, world_register;
 };
 
 /* finds them in a model lighting program, checking that it lights its
@@ -409,12 +415,24 @@ started, the window cleared to color (0xRRGGBBAA), the overlay over it in
 the picture's place (x, y its lower left corner) and the window saved to
 screenshot (a .bmp's path, or NULL); FALSE if bgfx does not start */
 BOOL xgpu_bgfx_launcher_frame(unsigned int color, int x, int y, int width, int height, const char *screenshot);
-/* the setup screen starts the game again for a setting: a Vulkan start's
+/* the setup screen starts the game again for a setting: a bgfx start's
 note goes (d3d8_bgfx.inl) */
 void xgpu_bgfx_start_note_clear(void);
-/* the player closes the game: a Vulkan start's note goes once the game has
-drawn enough frames (d3d8_bgfx.inl) */
+/* the player closes the game: a bgfx start's note goes once the game has
+drawn enough steady frames (d3d8_bgfx.inl) */
 void xgpu_bgfx_closing(void);
+/* the setup screen closes the game (launcher.c): the note goes when the
+player used it (used) and it drew enough steady frames */
+void xgpu_bgfx_setup_closing(int used);
+/* the renderer question's Try again (sdl_platform.c): the backend of that
+word ("vulkan", "d3d11", "d3d12", "gl") is tried again at the next start */
+void xgpu_bgfx_try_again(const char *word);
+/* the bgfx backend drawing now: its name, and the display.renderer value
+that picks it */
+void xgpu_bgfx_backend_now(const char **name, const char **setting);
+/* whether the view is dark on purpose now: a cinematic, or the scripts'
+screen fade (port/linux/game/view_dark.c) */
+int xgpu_view_dark_on_purpose(void);
 /* the overlay's quads (ui_overlay.c) over the window's picture at Present
 (plasma_shift: the plasma's second map's place, then its threads' color;
 cellwall: the cellwall's motion, side and front tints, ui_overlay_cellwall;

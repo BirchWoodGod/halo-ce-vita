@@ -1,3 +1,19 @@
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked WRK-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  WRK-1 a destroyed vehicle's respawn: its placement's spawn time (else 30
+        s); as the timer runs out, the wreck to be replaced is left while
+        anyone sits in it or a player stands near, tried again a second
+        later (RUL-6). Observe: a wreck left on Coagulation and Zanzibar in
+        MCC customs, timed, with and without a player beside it.
+  WRK-2 an effect's acceleration on its vehicle each tick of the event: a
+        direction between the cone's angles from the location's forward, at
+        the location, by its acceleration scale. Observe: the tag test's
+        Ghost (it rose 1.2 wu in 1.75 s) already gives the size; the
+        direction's spread over several Ghosts destroyed alike. */
+
 /*
 H2_VEHICLE_WRECKS.C
 
@@ -627,7 +643,7 @@ void h2_vehicle_wrecks_respawn(void)
 			continue;
 		/* (its placement's Halo 2 spawn time, h2_rules.c - Zanzibar's are
 		all 30 s, Coagulation's Warthogs 75 s -, else 30 s, Halo 2's default
-		(upstream halo2-decompiled unknown_157450.cpp function_15ac50)) */
+		(WRK-1)) */
 		{
 			extern long h2_rules_vehicle_respawn_ticks(long definition_index, real_point3d const *home, long ticks);
 			struct object_datum *dead = object_try_and_get(wreck->vehicle);
@@ -637,8 +653,7 @@ void h2_vehicle_wrecks_respawn(void)
 
 			if (now - wreck->died < ticks)
 				continue;
-			/* (Halo 2's rule as its timer runs out, upstream halo2-decompiled
-			unknown_157450.cpp function_15ae70: a vehicle to be destroyed for
+			/* (Halo 2's rule as its timer runs out, WRK-1: a vehicle to be destroyed for
 			the new one is left while anyone sits in it or a player stands
 			near it, the timer tried again a second later - h2_rules.c) */
 			{
@@ -710,7 +725,7 @@ long h2_vehicle_wreck_explosion_ignore(long owner_object_index)
 
 /* a Halo 2 effect's acceleration (effects.c) on the vehicle it is on, each tick
 of the event: a direction between the cone's angles from the location's forward,
-at the location, by its acceleration scale (unknown_175bd0.cpp's function_179fb0).
+at the location, by its acceleration scale (WRK-2).
 The Ghost's hull_destroyed_initial_damage holds them, at accel_left and
 accel_right, up its wings: a little for its first 6 s, then 0.4 for 1.75 s - it
 lifts and tumbles. The size is the tag test's Ghost's: it rose 1.2 wu in those

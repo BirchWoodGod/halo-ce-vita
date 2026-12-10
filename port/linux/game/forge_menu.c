@@ -76,6 +76,7 @@ void platform_log(char const *format, ...);
 unsigned long system_milliseconds(void);
 char const *config_string(char const *name);
 int config_write(char const *name, char const *value);
+int config_boolean(char const *name);
 boolean main_menu_is_active(void);
 boolean cache_files_map_installed(char const *map_name);
 /* ui_widget.c's: the menus' sounds (its _ui_audio_feedback_*) */
@@ -174,6 +175,7 @@ enum
 	_option_delete,
 	_option_grab_range,
 	_option_held_facing,
+	_option_full_list,
 	_option_undo,
 	_option_redo,
 	_option_round,
@@ -221,7 +223,7 @@ static struct
 
 static char const *const option_labels[NUMBER_OF_OPTIONS] =
 {
-	"SNAP", "MOVE SPEED", "ROTATION SNAP", "DELETE", "GRAB RANGE", "HELD FACING", "UNDO", "REDO", "NEW ROUND", "CLEAR DEAD AI",
+	"SNAP", "MOVE SPEED", "ROTATION SNAP", "DELETE", "GRAB RANGE", "HELD FACING", "FULL OBJECT LIST", "UNDO", "REDO", "NEW ROUND", "CLEAR DEAD AI",
 	"CLEAR ALL AI", "PLAY AS SPARTAN", "CONTROLS",
 };
 
@@ -652,7 +654,7 @@ static short game_list_rows(void)
 	switch (forge_menu.tab)
 	{
 	case _game_tab_objects:
-		return NUMBER_OF_FORGE_CATEGORIES;
+		return forge_category_count();
 	case _game_tab_properties:
 		return forge_property_count();
 	case _game_tab_layouts:
@@ -757,6 +759,13 @@ static void game_option_step(short row, short step)
 	case _option_held_facing:
 		config_write("game.forge_held_facing", held_facings[held_facing() ? 0 : 1]);
 		break;
+	case _option_full_list:
+		/* (game.forge_full_list: OBJECTS' rows change) */
+		config_write("game.forge_full_list", config_boolean("game.forge_full_list") ? "false" : "true");
+		forge_full_list_changed();
+		forge_menu.list_row[_game_tab_objects] = 0;
+		forge_menu.list_first = 0;
+		break;
 	default:
 		return;
 	}
@@ -773,6 +782,7 @@ static void game_option_choose(short row)
 	case _option_delete:
 	case _option_grab_range:
 	case _option_held_facing:
+	case _option_full_list:
 		game_option_step(row, 1);
 		return;
 	case _option_undo:
@@ -883,7 +893,14 @@ static void game_handle(unsigned int pressed)
 	{
 		sound(SOUND_BACK);
 		disarm();
-		if (forge_menu.pane)
+		/* (OTHER MAPS' objects of a map: back to the maps) */
+		if (forge_menu.pane && forge_menu.tab == _game_tab_objects &&
+			forge_category_at(*row) == _forge_category_other_maps && forge_other_maps_back())
+		{
+			forge_menu.pane_row = 0;
+			forge_menu.pane_first = 0;
+		}
+		else if (forge_menu.pane)
 			forge_menu.pane = FALSE;
 		else if (forge_menu.controls_shown)
 			forge_menu.controls_shown = FALSE;
@@ -895,7 +912,8 @@ static void game_handle(unsigned int pressed)
 	/* (OBJECTS' pane: the category's objects) */
 	if (forge_menu.tab == _game_tab_objects && forge_menu.pane)
 	{
-		short items = forge_category_item_count(*row);
+		short category = forge_category_at(*row);
+		short items = forge_category_item_count(category);
 
 		if (pressed & (GUIDE_INPUT_UP | GUIDE_INPUT_DOWN))
 		{
@@ -904,16 +922,36 @@ static void game_handle(unsigned int pressed)
 		}
 		if (pressed & GUIDE_INPUT_LEFT)
 		{
-			forge_menu.pane = FALSE;
+			/* (OTHER MAPS' objects of a map: back to the maps) */
+			if (category == _forge_category_other_maps && forge_other_maps_back())
+			{
+				forge_menu.pane_row = 0;
+				forge_menu.pane_first = 0;
+			}
+			else
+				forge_menu.pane = FALSE;
 			sound(SOUND_BACK);
+		}
+		else if ((pressed & GUIDE_INPUT_A) && forge_menu.pane_row < items && category == _forge_category_other_maps &&
+			!forge_other_maps_in_map())
+		{
+			/* (OTHER MAPS: a map chosen, its objects listed) */
+			if (forge_other_maps_open(forge_menu.pane_row))
+			{
+				forge_menu.pane_row = 0;
+				forge_menu.pane_first = 0;
+				sound(SOUND_FORWARD);
+			}
+			else
+				sound(SOUND_ERROR);
 		}
 		else if ((pressed & GUIDE_INPUT_A) && forge_menu.pane_row < items)
 		{
 			struct forge_item item;
 
-			if (forge_category_item(*row, forge_menu.pane_row, &item))
-				platform_log("forge: the menu's OBJECTS: %s, %s", forge_category_name(*row), item.name);
-			forge_menu_ask(_forge_menu_ask_place, *row, forge_menu.pane_row, NULL);
+			if (forge_category_item(category, forge_menu.pane_row, &item))
+				platform_log("forge: the menu's OBJECTS: %s, %s", forge_category_name(category), item.name);
+			forge_menu_ask(_forge_menu_ask_place, category, forge_menu.pane_row, NULL);
 			sound(SOUND_FORWARD);
 			close_screen();
 		}
@@ -932,7 +970,7 @@ static void game_handle(unsigned int pressed)
 	switch (forge_menu.tab)
 	{
 	case _game_tab_objects:
-		if ((pressed & (GUIDE_INPUT_A | GUIDE_INPUT_RIGHT)) && forge_category_item_count(*row) > 0)
+		if ((pressed & (GUIDE_INPUT_A | GUIDE_INPUT_RIGHT)) && forge_category_item_count(forge_category_at(*row)) > 0)
 		{
 			forge_menu.pane = TRUE;
 			forge_menu.pane_row = 0;
@@ -1357,18 +1395,21 @@ static void ai_sources_text(short category, char *text, int size)
 
 static void render_objects(void)
 {
-	short chosen = forge_menu.list_row[_game_tab_objects], index, shown = side_rows_shown(), first;
+	short row = forge_menu.list_row[_game_tab_objects], index, shown = side_rows_shown(), first;
+	short rows = forge_category_count();
+	/* (the row's category: game.forge_full_list adds rows) */
+	short chosen = forge_category_at(row);
 	float y = SIDE_LIST_Y;
 	char tag[16], line[64], name[FORGE_NAME_SIZE];
 
 	if (!forge_menu.pane)
 	{
 		side_heading("OBJECTS");
-		first = forge_menu.list_first = scrolled(forge_menu.list_first, chosen, NUMBER_OF_FORGE_CATEGORIES, shown);
-		for (index = first; index < NUMBER_OF_FORGE_CATEGORIES && index < first + shown; index++)
+		first = forge_menu.list_first = scrolled(forge_menu.list_first, row, rows, shown);
+		for (index = first; index < rows && index < first + shown; index++)
 		{
-			snprintf(tag, sizeof(tag), "%d", forge_category_item_count(index));
-			side_row(y, index == chosen, forge_category_name(index), tag, FALSE, _target_list, index);
+			snprintf(tag, sizeof(tag), "%d", forge_category_item_count(forge_category_at(index)));
+			side_row(y, index == row, forge_category_name(forge_category_at(index)), tag, FALSE, _target_list, index);
 			y += SIDE_ROW_HEIGHT + SIDE_ROW_GAP;
 		}
 		snprintf(line, sizeof(line), "%d to place", forge_category_item_count(chosen));
@@ -1407,7 +1448,15 @@ static void render_objects(void)
 					notes++;
 			}
 		}
-		side_heading(forge_category_name(chosen));
+		/* (OTHER MAPS: the map's name over its objects) */
+		if (chosen == _forge_category_other_maps && forge_other_maps_in_map() && forge_category_item(chosen, 0, &item))
+		{
+			snprintf(name, sizeof(name), "%s", item.from);
+			upper(name);
+			side_heading(name);
+		}
+		else
+			side_heading(forge_category_name(chosen));
 		first = forge_menu.pane_first = scrolled(forge_menu.pane_first, forge_menu.pane_row, items, shown);
 		if (notes && forge_menu.pane_row >= items - 1)
 			first = forge_menu.pane_first = (short)MAX(0, items + notes - shown);
@@ -1575,6 +1624,9 @@ static void option_row_text(short row, char *label, int label_size, char *value,
 	case _option_held_facing:
 		snprintf(value, (size_t)value_size, "%s", held_facing_names[held_facing()]);
 		break;
+	case _option_full_list:
+		snprintf(value, (size_t)value_size, "%s", config_boolean("game.forge_full_list") ? "ON" : "OFF");
+		break;
 	case _option_undo:
 		snprintf(label, (size_t)label_size, "UNDO (%d)", view->undo);
 		break;
@@ -1709,7 +1761,9 @@ static void render_game(void)
 	{
 	case _game_tab_objects:
 		render_objects();
-		prompt_add(prompts, &prompt_count, UI_BUTTON_A, "ENTER", forge_menu.pane ? "PLACE" : "SELECT");
+		prompt_add(prompts, &prompt_count, UI_BUTTON_A, "ENTER", !forge_menu.pane ? "SELECT" :
+			forge_category_at(forge_menu.list_row[_game_tab_objects]) == _forge_category_other_maps &&
+			!forge_other_maps_in_map() ? "OPEN" : "PLACE");
 		prompt_add(prompts, &prompt_count, UI_BUTTON_B, "ESC", forge_menu.pane ? "BACK" : "CLOSE");
 		break;
 	case _game_tab_properties:

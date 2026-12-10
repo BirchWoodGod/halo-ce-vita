@@ -11,14 +11,21 @@ found on a machine that draws with it.
 What it compiles, through the very functions a draw's shaders go through
 (bg_vulkan_glsl, bg_compile):
 
-- the port's own: the present's blit, HDR tone mapping, the copy, the CRT
-  filter, the overlay, FXAA and SMAA's three passes;
+- the port's own: the present's blit, HDR tone mapping, display.glow's four
+  passes, the copy, the CRT filter, the overlay, FXAA and SMAA's three
+  passes;
 - each of the game's vertex programs (rasterizer_xbox_vertex_shaders.c's
   table), as bg_vertex_shader translates them;
 - the pixel shader of every key in the stock maps' list
   (port/assets/shaders/stock.keys), as bg_fragment_shader is asked for it
   at a map's loading screen (d3d8_shader_prep.inl's prep_start), and again
-  without display.hdr's glow.
+  without display.hdr's glow;
+- an OpenSauce map's forms, which no stock key has (bg_check_opensauce):
+  each model lighting program lit for each pixel with its world position
+  handed on, and a model pixel key of the stock list with each mix of the
+  model shader extensions' parts (with the ambient and distant lights
+  alone, with the point lights, with the Light effects) and a lightmap pixel
+  key with the directional lightmaps (with and without the bump map).
 
 The backends: Vulkan (SPIR-V in bgfx's container) everywhere but macOS;
 Direct3D 11 on Windows (SPIRV-Cross's HLSL compiled by d3dcompiler_47.dll);
@@ -195,6 +202,96 @@ static struct xgpu_program_key *bg_check_stock_keys(unsigned long *count)
 	return keys;
 }
 
+/* an OpenSauce map's forms (opensauce_shader_extensions.h): the model lighting
+programs' lit forms that hand on the world position, and a model pixel key
+of the stock list (its reflection cube map at texture 3) with the
+extensions' parts */
+static void bg_check_opensauce(const struct xgpu_program_key *keys, unsigned long key_count)
+{
+	static const unsigned char models[] = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x08, 0x09, 0x0b, 0x0d, 0x0f };
+	const struct nv2a_pixel_shader_key *model = NULL, *lightmap = NULL;
+	unsigned long index, vertex = 0, pixel = 0;
+	char name[64];
+	int lights, form, combiner;
+
+	for (index = 0; index < BG_CHECK_VERTEX_PROGRAMS; index++)
+	{
+		const DWORD *code = vertex_shader_table[index].code;
+		struct nv2a_vertex_lighting lighting;
+		char *glsl;
+
+		if (!code || !nv2a_vertex_shader_lighting(code + 1, code[0] >> 16, &lighting) ||
+			(lighting.lights != 2 && !lighting.world_found))
+		{
+			continue;
+		}
+		lighting.world_wanted = TRUE;
+		glsl = nv2a_vertex_shader_to_glsl(code + 1, code[0] >> 16, 0, &lighting, FALSE);
+		snprintf(name, sizeof(name), "vertex_%02lu_opensauce", index);
+		bg_check_shader(glsl, FALSE, 0, name);
+		free(glsl);
+		vertex++;
+	}
+	for (index = 0; index < key_count && (!model || !lightmap); index++)
+	{
+		const struct nv2a_pixel_shader_key *key = &keys[index].pixel;
+		DWORD modes = key->texture_modes;
+
+		if (!model && ((modes >> 15) & 0x1f) == 0x03 && key->sampler_type[3] == _xgpu_sampler_cube)
+			model = key;
+		/* (the lightmap pass: its lightmap at texture 2, its bump against
+		the incident direction) */
+		for (combiner = 0; !lightmap && combiner < (int)(key->combiner_state[D3DRS_PSCOMBINERCOUNT] & 0xff) &&
+			combiner < 8; combiner++)
+		{
+			if (((modes >> 10) & 0x1f) == 0x01 && key->combiner_state[D3DRS_PSRGBINPUTS0 + combiner] == 0x484B0A01)
+				lightmap = key;
+		}
+	}
+	if (!model || !lightmap)
+	{
+		bg_check.failed++;
+		fprintf(bg_check.report, "%s: opensauce FAILED: the stock list has no %s key\n", bg_check.backend,
+			!model ? "model" : "lightmap");
+		return;
+	}
+	for (lights = 1; lights <= 3; lights++)
+	{
+		for (form = 0; form < (int)sizeof(models); form++)
+		{
+			struct nv2a_pixel_shader_key key = *model;
+			char *glsl;
+
+			/* (3: the point lights with the Light effects) */
+			key.per_pixel_lighting = (unsigned char)(lights == 1 ? 1 : 2);
+			key.plasma_model = lights == 3;
+			key.opensauce_model = models[form];
+			nv2a_pixel_shader_lod_bias = TRUE;
+			glsl = nv2a_pixel_shader_to_glsl(&key);
+			nv2a_pixel_shader_lod_bias = FALSE;
+			snprintf(name, sizeof(name), "pixel_opensauce_model_%d_%02x", lights, models[form]);
+			bg_check_shader(glsl, TRUE, 0, name);
+			free(glsl);
+			pixel++;
+		}
+	}
+	for (form = 0; form < 2; form++)
+	{
+		struct nv2a_pixel_shader_key key = *lightmap;
+		char *glsl;
+
+		key.opensauce_lightmap = (unsigned char)(form ? 0x11 : 0x10);
+		nv2a_pixel_shader_lod_bias = TRUE;
+		glsl = nv2a_pixel_shader_to_glsl(&key);
+		nv2a_pixel_shader_lod_bias = FALSE;
+		snprintf(name, sizeof(name), "pixel_opensauce_lightmap_%02x", key.opensauce_lightmap);
+		bg_check_shader(glsl, TRUE, 0, name);
+		free(glsl);
+		pixel++;
+	}
+	fprintf(bg_check.report, "%s: opensauce: %lu vertex, %lu pixel\n", bg_check.backend, vertex, pixel);
+}
+
 /* everything, on the backend now set (bg_vulkan, bg_d3d11, bg_gl) */
 static void bg_check_backend(const char *backend, const struct xgpu_program_key *keys, unsigned long key_count)
 {
@@ -210,6 +307,10 @@ static void bg_check_backend(const char *backend, const struct xgpu_program_key 
 	bg_check_shader(bg_blit_vertex_source, FALSE, 0, "blit_vertex");
 	bg_check_shader(bg_blit_fragment_source, TRUE, 0, "blit_pixel");
 	bg_check_shader(bg_tone_map_fragment_source, TRUE, 0, "tone_map_pixel");
+	bg_check_shader(bg_glow_bright_fragment_source, TRUE, 0, "glow_bright_pixel");
+	bg_check_shader(bg_glow_down_fragment_source, TRUE, 0, "glow_down_pixel");
+	bg_check_shader(bg_glow_up_fragment_source, TRUE, 0, "glow_up_pixel");
+	bg_check_shader(bg_glow_combine_fragment_source, TRUE, 0, "glow_combine_pixel");
 	bg_check_shader(bg_copy_fragment_source, TRUE, 0, "copy_pixel");
 	bg_check_shader(bg_crt_fragment_source, TRUE, 0, "crt_pixel");
 	bg_check_shader(bg_overlay_vertex_source, FALSE, 0, "overlay_vertex");
@@ -246,6 +347,7 @@ static void bg_check_backend(const char *backend, const struct xgpu_program_key 
 		bg_check_shader(glsl, TRUE, keys[index].flags & _xgpu_key_depth_bias_bit ? _bg_shader_depth_bias : 0, name);
 		free(glsl);
 	}
+	bg_check_opensauce(keys, key_count);
 	fprintf(bg_check.report, "%s: %lu shaders, %lu failed, %.1f s\n", backend,
 		bg_check.compiled + bg_check.failed - total_before, bg_check.failed - before, stats_seconds() - start);
 	fprintf(stderr, "bgfx shader check: %s: %lu shaders, %lu failed\n", backend,

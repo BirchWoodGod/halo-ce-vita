@@ -102,6 +102,9 @@ enum
 	REJOIN_WAIT_MILLISECONDS = 45000,
 	/* the welcome line, this long after a client first has the map loaded */
 	WELCOME_DELAY_MILLISECONDS = 60000,
+	/* the players' pings its keep-alives carry (every 3 seconds), made again
+	this often */
+	PING_TICKS = 30,
 };
 
 /* where a client is between games */
@@ -167,6 +170,9 @@ struct ce_client
 	long item_tick[NETWORK_OBJECTS + 1];
 	/* each player's vehicle and seat as it was told (NONE: on foot) */
 	long vehicle_sent[TRACKED_PLAYERS];
+	/* when each other player's place is told, and its sequence number
+	(ce_place_due, ce_messages.h) */
+	struct ce_place_state place[TRACKED_PLAYERS];
 	short seat_sent[TRACKED_PLAYERS];
 	/* in a free for all, the team each player has on its wire (ffa_teams):
 	given once, kept while the player stays in its roster, so a player's
@@ -175,7 +181,6 @@ struct ce_client
 	signed char ffa_team[TRACKED_PLAYERS];
 	long ffa_player[TRACKED_PLAYERS];
 	int update_id;
-	int sequence;
 	int local_sequence;
 	/* where its biped was as the update being played began (Custom
 	Edition's own server tells a client that, every half second: its game
@@ -251,6 +256,8 @@ struct ce_client
 	unsigned long phase_time;
 	int postgame_sent;
 	unsigned long keep_alive_time;
+	/* when its keep-alives' pings were last made (game ticks) */
+	long pings_tick;
 };
 
 static struct
@@ -1013,6 +1020,7 @@ static void client_reset(
 		client->unit_sent[index] = NONE;
 		client->body[index] = NONE;
 		client->vehicle_sent[index] = NONE;
+		ce_place_reset(&client->place[index]);
 	}
 	for (index = 0; index <= NETWORK_OBJECTS; index++)
 		client->item[index] = NONE;
@@ -2248,6 +2256,9 @@ static void update_client(
 	long own_player = client_player(client);
 	boolean any = FALSE;
 	int length, list;
+	/* (the players whose places this tick's payload carries) */
+	long told[TRACKED_PLAYERS];
+	int told_count = 0, index;
 
 	send_roster(client);
 	ce_payload_begin(&payload, out, sizeof(out));
@@ -2368,30 +2379,43 @@ static void update_client(
 			actions.grenade = unit->unit.current_grenade_index < 0 ? 0 : unit->unit.current_grenade_index & 3;
 			ce_payload_put_remote_player_actions(&payload, &actions);
 			/* (driving: the vehicle's place and motion; riding in another
-			seat: the vehicle's own updates carry it) */
+			seat: the vehicle's own updates carry it. At Custom Edition's
+			rates, or at once: ce_place_due. Marked told once the payload is
+			made: an overflowed one told nothing. Its place in the world: a
+			seated unit's own is its seat's, relative to the vehicle, which
+			doesn't show the vehicle's jumps) */
+			{
+				real_point3d origin;
+
+				object_get_origin(player->unit_index, &origin);
+				position[0] = origin.x;
+				position[1] = origin.y;
+				position[2] = origin.z;
+			}
 			if (unit->object.parent_object_index != NONE)
 			{
 				long vehicle_index = unit->object.parent_object_index;
 				int vehicle_number = network_object(vehicle_index, FALSE);
-
-				if (vehicle_number && client->item[vehicle_number] == vehicle_index &&
+				boolean driving = vehicle_number && client->item[vehicle_number] == vehicle_index &&
 					TEST_FLAG(_object_mask_vehicle, object_get(vehicle_index)->object.type) &&
-					unit_get(vehicle_index)->unit.driver_object_index == player->unit_index)
+					unit_get(vehicle_index)->unit.driver_object_index == player->unit_index;
+
+				if (ce_place_due(&client->place[absolute], game_time_get(), player->unit_index, vehicle_index,
+					unit->unit.parent_seat_index, position, driving) && driving)
 				{
 					struct ce_vehicle_motion motion;
 
 					vehicle_motion(vehicle_index, &motion);
 					ce_payload_put_remote_vehicle_position(&payload, actions.player, client->update_id,
-						client->sequence, vehicle_number, &motion);
+						client->place[absolute].sequence, vehicle_number, &motion);
+					told[told_count++] = absolute;
 				}
 			}
-			else
+			else if (ce_place_due(&client->place[absolute], game_time_get(), player->unit_index, NONE, -1, position, FALSE))
 			{
-				position[0] = unit->object.position.x;
-				position[1] = unit->object.position.y;
-				position[2] = unit->object.position.z;
-				ce_payload_put_remote_player_position(&payload, actions.player, client->update_id, client->sequence,
-					position);
+				ce_payload_put_remote_player_position(&payload, actions.player, client->update_id,
+					client->place[absolute].sequence, position);
+				told[told_count++] = absolute;
 			}
 			any = TRUE;
 		}
@@ -2404,7 +2428,9 @@ static void update_client(
 		length = ce_payload_end(&payload);
 		ce_transport_send(client->peer, out, length, FALSE);
 		client->update_id = (client->update_id + 1) & 63;
-		client->sequence = (client->sequence + 1) & 7;
+		/* (the places it carried: told) */
+		for (index = 0; length > 0 && index < told_count; index++)
+			ce_place_told(&client->place[told[index]], game_time_get());
 	}
 	update_items(client, &reliable);
 	data_iterator_new(&iterator, player_data);
@@ -2538,6 +2564,53 @@ static boolean between_games(
 }
 
 /* ---------- public code */
+
+static struct ce_client *client_of_player(long player_index);
+long distributed_player_ping(short player_index);
+
+long server_ce_player_ping(
+	long player_index)
+{
+	struct ce_client *client = client_of_player(player_index);
+	int ping;
+
+	if (!client || client->peer == NONE)
+		return NONE;
+	ping = ce_transport_ping(client->peer);
+	return ping < 0 ? NONE : ping;
+}
+
+/* each player's ping, by its slot in the roster a client was told, for
+its keep-alives to carry (its scoreboard's ping column, as Custom
+Edition's own server sends it): a Custom Edition player's its client's
+round trip, any other's the game's (the host's own players, and any not
+known yet: 0) */
+static void send_pings(
+	struct ce_client *client)
+{
+	struct ce_ping pings[CE_PING_ENTRIES];
+	int count = 0;
+	int slot;
+
+	if (client->peer == NONE)
+		return;
+	for (slot = 0; slot < client->roster_count && count < CE_PING_ENTRIES; slot++)
+	{
+		long player_index = client->roster_players[slot];
+		long ping;
+
+		if (player_index == NONE || !datum_try_and_get(player_data, player_index))
+			continue;
+		ping = server_ce_player_ping(player_index);
+		if (ping == NONE)
+			ping = distributed_player_ping((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index));
+		pings[count].player = slot;
+		pings[count].ping = ping == NONE || ping < 0 ? 0 : (unsigned int)ping;
+		count++;
+	}
+	ce_transport_set_pings(client->peer, pings, count);
+	client->pings_tick = game_time_get();
+}
 
 void server_ce_update(
 	void)
@@ -2696,6 +2769,11 @@ void server_ce_update(
 			(client->phase == CE_PHASE_ENDED && game_engine_postgame_mode() != 0)))
 		{
 			update_client(client);
+			if (client->pings_tick == 0 || game_time_get() - client->pings_tick >= PING_TICKS ||
+				game_time_get() < client->pings_tick)
+			{
+				send_pings(client);
+			}
 		}
 	}
 }

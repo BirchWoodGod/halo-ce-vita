@@ -2073,7 +2073,7 @@ static boolean weapon_trigger_can_fire_again(
 			required_ticks;
 	}
 
-	ticks_since_fire = trigger->idle_ticks;
+	ticks_since_fire = trigger->idle_ticks; HALO2({ extern int h2_burst_can_fire(long, short, real, boolean, boolean); int h2_burst = h2_burst_can_fire(weapon_index, trigger_index, required_ticks, TEST_FLAG(trigger_definition->flags, _weapon_trigger_latched_bit) && TEST_FLAG(weapon->item.flags, _item_belongs_to_player_bit), TEST_FLAG(trigger->flags, _weapon_trigger_released_since_last_shot_bit)); if (h2_burst >= 0) return h2_burst != 0; })
 	if ((real)ticks_since_fire + 1.0f >= required_ticks)
 		result = TRUE;
 
@@ -2591,7 +2591,7 @@ static void trigger_create_projectiles(
 			{
 				target_object_index= actor_aim_projectile(actor_index, &origin, &forward, &error); HALO2({ extern void h2_ai_fire_log_shot(long actor_index); h2_ai_fire_log_shot(actor_index); })
 			}
-		}
+		} HALO2({ extern void h2_ai_spec_shot(long unit_index, real_point3d const *origin, real_vector3d const *forward); h2_ai_spec_shot(owner_object_index, &origin, &forward); })
 
 		if (TEST_FLAG(trigger_definition->flags, _weapon_trigger_uses_weapon_origin_bit))
 		{
@@ -3007,7 +3007,7 @@ static void weapon_trigger_fire(
 		}
 	}
 
-	SET_FLAG(trigger->flags, _weapon_trigger_released_since_last_shot_bit, FALSE); HALO2(if (h2_weapon_fields_get(weapon->definition_index)) trigger->flags ^= FLAG(_weapon_trigger_half_tick_owed_bit);)
+	SET_FLAG(trigger->flags, _weapon_trigger_released_since_last_shot_bit, FALSE); HALO2(if (h2_weapon_fields_get(weapon->definition_index)) trigger->flags ^= FLAG(_weapon_trigger_half_tick_owed_bit); { extern void h2_burst_fired(long, short); extern void h2_burst_stop(long, short); if (fired && !misfired) h2_burst_fired(weapon_index, trigger_index); else h2_burst_stop(weapon_index, trigger_index); })
 	weapon_effect_new(weapon_index, effect_index, effect_scale, effect_error);
 
 	return;
@@ -3435,7 +3435,7 @@ boolean weapon_update(
 			{
 				struct weapon_magazine *magazine= weapon_magazine_get(weapon, trigger_definition->magazine_index);
 
-				if (magazine &&
+				if (magazine && HALO2(!__extension__ ({ extern boolean h2_burst_reload_waits(long, short); h2_burst_reload_waits(weapon_index, trigger_index); }) &&)
 					((magazine->rounds_loaded<trigger_definition->rounds_per_shot && !TEST_FLAG(trigger_definition->flags, _weapon_trigger_can_fire_with_partial_ammunition_bit)) ||
 					magazine->rounds_loaded<trigger_definition->minimum_rounds_loaded_per_shot ||
 					magazine->rounds_loaded==0))
@@ -3444,7 +3444,7 @@ boolean weapon_update(
 				}
 			}
 
-			if (triggers_down[trigger_index] && weapon_trigger_can_fire_again(weapon_index, trigger_index))
+			if ((HALO2(__extension__ ({ extern boolean h2_burst_continues(long, short); h2_burst_continues(weapon_index, trigger_index); }) ||) triggers_down[trigger_index]) && weapon_trigger_can_fire_again(weapon_index, trigger_index))
 			{
 				weapon_trigger_begin_firing(weapon_index, trigger_index, FALSE);
 			}

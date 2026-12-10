@@ -131,6 +131,15 @@ A multiplayer map has no AI characters in its files. Forge brings them in from y
 
 AI characters are saved in the layout with their AI team, AI and respawn (layout versions 2 and 3, which were already part of the format), and their BEHAVIOR, ROUTE and VEHICLES, the routes' points and areas, and a vehicle's AI ROUTE (version 12). A layout's characters are placed when the map has them or Forge brought them in. Any other is skipped, and the log says so.
 
+## The full object list and other maps' objects
+
+FULL OBJECT LIST in the Forge menu's OPTIONS (`game.forge_full_list = true`, `HALO_FORGE_FULL_LIST=1`; off by default) lists every object the map's tags have, and lets the monitor bring objects in from the other maps in your maps folder. Off, the Forge menu is as described above.
+
+- **This map's objects.** Two more categories: DEVICES (the map's machines, controls and light fixtures: doors, lifts, switches, lights; SCENERY then holds only scenery) and BIPEDS (the map's bipeds, each a body that stands where you put it, with no AI). A campaign mission's cinematic objects are listed too. What Forge never offers stays out: a vehicle's gun, the flag, the ball, a character's own weapon, the unfinished gravity rifle and flamethrower.
+- **OTHER MAPS.** Its rows are the other maps in your maps folder. A on one lists that map's vehicles, weapons, equipment, scenery, machines, controls, light fixtures and bipeds that this map doesn't have; B (or left) goes back to the maps. A on an object brings it in from that map's file, with everything it needs (its model, collision, shaders, bitmaps, sounds, effects, projectiles), and puts it in your hands. It then shows in its group's category too, marked "Other map". The first object from a map takes a second or two (a campaign map's tags are read whole and checked as the game checks a map's); nothing is copied off your machine, and its pixels and sounds go in a file in the cache folder that is deleted when the map ends. It works on the multiplayer maps and on the campaign missions, as a Forge game and as a layout played. Only the Xbox's map files are read.
+- **Layouts.** A layout with objects from other maps names those maps (its packs, see Layout files). When it is loaded or played with FULL OBJECT LIST on, those objects are brought in from the maps again before it is placed. With it off, or a map missing, they are skipped and the log says so. A build without this reads such a layout as before and skips only those objects.
+- **Limits.** At most 64 objects from other maps a game (each is read from its map on its own), within 64 MB of tags and 512 MB of pixels and sounds. Like the rest of Forge it is local: nothing of it is sent over the network.
+
 ## AI movement
 
 A character placed holds where you put it and fights from there, as before. Its PROPERTIES can send it moving instead. Characters find their way with the map's AI navigation (the multiplayer bots' knowledge of a map, as its own module): the walkable ground with its ramps, and the jumps and drops between areas the ground alone doesn't join. The engine's own path search and actor movement do the walking, so they steer, avoid each other and take cover as they do in the campaign.
@@ -168,6 +177,7 @@ In Halo 3 mode (`--mode halo3`, the Xbox 360 disc's maps), Forge edits Halo 3's 
 Layouts are saved in `forge/<map>/<name>.hmv` in the save root. The name is made from the title: lower-case letters, digits and `_`, with a number when another layout has it. Names Windows keeps for devices (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`) are never used: a layout titled `CON` is saved as `con_1.hmv`, and a file or map folder with one of those names is never opened. The format is small and fixed, so layouts can be shared as files:
 
 - a 64-byte header: `HFRG`, version, header size, flags, the map's short name, the map's checksum, the counts, the payload's size and its CRC-32;
+- the packs: the other maps the layout's objects were brought in from (recipe `omap`, the map's short name);
 - the tag paths the records place (never tag indices);
 - 48-byte records: kind, path index, team, position, yaw, pitch and roll, respawn time, game types, flags;
 - the map's own objects the layout takes away (version 11): each by its category and its index in the map's list;

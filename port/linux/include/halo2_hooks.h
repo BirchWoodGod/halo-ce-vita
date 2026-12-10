@@ -127,8 +127,9 @@ not the kit's globals' multiplayer vehicles the remap knows */
 
 /* (object_lights.c) a Halo 2 level's object lit as Halo 2 lights it
 (port/linux/game/halo2/h2_lighting.c): the lightmap under it at its full
-light, its cluster sky's ambient, and Halo 2's ambient, sun, bounce and
-shadow from that light */
+light, its cluster sky's ambient (an indoor cluster's - marked 'h2in' at
+0x18 by h2_level.c - handed as -1: no sky's), and Halo 2's ambient, sun,
+bounce and shadow from that light */
 #define HALO2_HOOK_OBJECT_LIGHTMAP(color) \
 	{ extern void halo2_mode_object_lightmap_color(float *); halo2_mode_object_lightmap_color(color); }
 #define HALO2_HOOK_OBJECT_SKY(position, structure_bsp) \
@@ -138,7 +139,9 @@ shadow from that light */
 	if (halo2_location.cluster_index != NONE && VALID_INDEX(halo2_location.cluster_index, (structure_bsp)->clusters.count)) { \
 	short halo2_sky_index = TAG_BLOCK_GET_ELEMENT(&(structure_bsp)->clusters, halo2_location.cluster_index, \
 	struct structure_cluster)->sky_index; struct sky *halo2_s = halo2_sky_index != NONE ? scenario_get_sky(halo2_sky_index) : NULL; \
-	if (halo2_s) memcpy(halo2_sky, (char const *)halo2_s + 0x48, sizeof(halo2_sky)); } halo2_mode_object_sky(halo2_sky); } }
+	if (halo2_s) memcpy(halo2_sky, (char const *)halo2_s + 0x48, sizeof(halo2_sky)); \
+	if (*(unsigned long const *)((char const *)TAG_BLOCK_GET_ELEMENT(&(structure_bsp)->clusters, halo2_location.cluster_index, \
+	struct structure_cluster) + 0x18) == 0x6832696EUL) halo2_sky[0] = -1.0f; } halo2_mode_object_sky(halo2_sky); } }
 #define HALO2_HOOK_OBJECT_TERMS(lighting, lightmap_color, accuracy, diffuse_color, radiosity_normal) \
 	{ extern int halo2_mode_object_terms(float const *, float, float const *, float *, float *, float *, float *, \
 	float *, float *); \
@@ -192,6 +195,26 @@ that program's uniforms (h2u) */
 	struct program_entry *halo2_custom_program_entry(struct vertex_shader_object *, BOOL); \
 	halo2_custom_program_entry((program), (immediate)); }))
 #define HALO2_CUSTOM_UNIFORMS(entry) { void halo2_custom_uniforms(struct program_entry *); halo2_custom_uniforms(entry); }
+struct program_entry;
+struct program_entry *halo2_custom_uniforms_then(struct program_entry *entry);
+/* (game_state_xbox.c) the profile's saved game file: savegame_h2.bin for a
+Halo 2 campaign level's (its checkpoints, Save and Quit, Resume), apart from
+the Halo CE campaign's savegame.bin (h2_port_stubs.c) */
+char const *halo2_save_file_name(void);
+/* (game_state_xbox.c) the profile's folder, a separator last: the active
+profile's, or in a game the last one found (h2_port_stubs.c) */
+int halo2_profile_directory(char *path);
+/* (game_state.c game_state_save) a Halo 2 campaign level's checkpoint, also
+written as the profile's saved game: TRUE (asked with TRUE) when it is one,
+savegame_h2.bin chosen until it is called again with FALSE */
+int halo2_checkpoint_to_profile(int begin);
+/* (rasterizer_xbox_models.c, an opaque model part drawn) a Halo 2
+material's per-pixel pass over it (bump, specular; the end of that file) */
+#define HALO2_MODEL_PASS(shader_model, permutation, triangles, dynamic_triangles, count, vertices, dynamic_vertices, \
+	decal) { void rasterizer_model_h2_pass_after_part(struct shader_model_definition const *, short, \
+	struct triangle_buffer const *, long, long, struct vertex_buffer const *, long, boolean); \
+	rasterizer_model_h2_pass_after_part((shader_model), (permutation), (triangles), (dynamic_triangles), (count), \
+	(vertices), (dynamic_vertices), (decal)); }
 
 /* (rasterizer_xbox_water.c) a Halo 2 level's water: no depth written
 (its flag 4, h2_level.c), and drawn by Halo 2's own pass (flag 5) - the
@@ -425,6 +448,7 @@ void platform_log(const char *format, ...);
 #define HALO2_HOOK_WATER_DRAW(group, water, vertex_type, permutation_index, write_depth)
 #define HALO2_CUSTOM_PROGRAM(program, immediate) NULL
 #define HALO2_CUSTOM_UNIFORMS(entry)
+#define HALO2_MODEL_PASS(shader_model, permutation, triangles, dynamic_triangles, count, vertices, dynamic_vertices, decal)
 #define HALO2_ANISOTROPY_FLOOR(anisotropy) (anisotropy)
 
 #define HALO2_HOOK_DETAIL_ASPECT(shader_environment, constants)

@@ -1,3 +1,15 @@
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked DLG-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  DLG-1 an actor in its retreat behaviour (flee, cower) says nothing under
+        scream priority. Observe: the H2EK tag test's lone e1 Grunt,
+        fleeing, said no newordr_fallback when its squad's order fell back
+        (already observed); other lines under scream priority while fleeing.
+The rest of this file's rules are the tags' fields and the H2EK tag test's
+measured behaviour (dlg10-runs/NOTES.md): observations. */
+
 /*
 H2_DIALOGUE.C
 
@@ -16,9 +28,7 @@ each type's range of patterns ("dialogue data") and the involuntary table
 panic - to the globals' vocalizations). A voice is a list of the same
 vocalization names, each with its sound tag or none.
 
-What the engine does with them is not in the Xbox decomp (only the script
-side, ai_play_line, is: unknown_291ea0.cpp); the rules here are what the
-tags' fields say and what the H2EK's engine was measured to do (the lane's
+The rules here are what the tags' fields say and what the H2EK's engine was measured to do (the lane's
 notes, dlg10-runs/NOTES.md): an event finds its type's patterns; each
 pattern whose conditions hold names a speaker (the subject, the cause, a
 friend, an enemy, a peer or squad mate, the leader, the vehicle's crew)
@@ -1370,8 +1380,7 @@ static void speak(long unit_index, short vocalization, short pattern, long liste
 #endif
 }
 
-/* Halo 2's dialogue queue is per TEAM (the H2EK tag test's ai_render_dialogue_queue_team; the queue code is not
-decompiled): an AI line - an event's, a behaviour's - waits its turn behind the team's line playing, and one that may
+/* Halo 2's dialogue queue is per TEAM (the H2EK tag test's ai_render_dialogue_queue_team display): an AI line - an event's, a behaviour's - waits its turn behind the team's line playing, and one that may
 not wait that long (its allowable queue delay) is not said. The real engine's 05a Grunts with their Elites shot: 13
 retreating, 0-1 fear_rtrt_ldrdead and 0-1 flee lines a watch, cower 6-11; with a per-unit repeat delay ours said 4-6
 of each and 23 cower. Involuntary lines (pain, death: the unit's own, unit_dialogue) do not queue.
@@ -1438,7 +1447,7 @@ static boolean speaker_may(long unit_index, short vocalization, short *line, uns
 
 		if (status > v->max_combat_status && v->max_combat_status > 0)
 			return FALSE;
-		/* (unknown_20fe20.cpp 0x20d8c0: an actor in its retreat behaviour (0x38 -
+		/* (DLG-1: an actor in its retreat behaviour (0x38 -
 		flee, cower: this engine's flee action) says nothing under scream
 		priority (13: flee, cower, fear lines, deaths) - the H2EK's lone e1 Grunt,
 		fleeing, says no newordr_fallback when its squad's order falls back.

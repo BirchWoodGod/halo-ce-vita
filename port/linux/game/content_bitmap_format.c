@@ -1,14 +1,129 @@
 /*
 CONTENT_BITMAP_FORMAT.C
 
-The game's one BC7 decoder (content_bitmap_format.h): Custom Edition maps'
-bitmaps in MCC's high-quality compression, as the renderer draws them
-(xbox_textures.c), and MCC's own (mcc_bitmaps.c). The format, BPTC, is not
+The game's one DXT decoder and one BC7 decoder (content_bitmap_format.h),
+for the renderer's decoding on the processor (xbox_textures.c) and MCC's
+bitmaps (mcc_bitmaps.c). BC7 is Custom Edition maps' bitmaps in MCC's
+high-quality compression. The format, BPTC, is not
 one every GL the port runs on has (ES 3.0, GL 3.3). Every bit is read a byte
 at a time, so a big-endian build reads a block as a little-endian one does.
 */
 
 #include "content_bitmap_format.h"
+
+/* ---------- DXT1, DXT3, DXT5 */
+
+static uint32_t dxt_argb(unsigned alpha, unsigned red, unsigned green, unsigned blue)
+{
+	return (uint32_t)alpha << 24 | (uint32_t)red << 16 | (uint32_t)green << 8 | blue;
+}
+
+/* a color block's four colors (8 bytes: two 5:6:5 ends, then the indices) */
+static void dxt_colors(const unsigned char *block, int four_colors, int rounding, uint32_t colors[4])
+{
+	unsigned c0 = block[0] | (unsigned)block[1] << 8, c1 = block[2] | (unsigned)block[3] << 8;
+	unsigned ends[2][3], wide[2][3], mixed[2][3];
+	int end, channel, four = four_colors || c0 > c1;
+	/* (each channel's top value: red and blue 5 bits, green 6) */
+	static const unsigned top[3] = { 31, 63, 31 };
+
+	for (end = 0; end < 2; end++)
+	{
+		unsigned value = end ? c1 : c0;
+
+		ends[end][0] = (value >> 11) & 31;
+		ends[end][1] = (value >> 5) & 63;
+		ends[end][2] = value & 31;
+		/* (retail: the top bits repeated below, as s3tc.c's RGBToColor;
+		PC: to the nearest, which is another value for a few of them) */
+		for (channel = 0; channel < 3; channel++)
+		{
+			unsigned bits = channel == 1 ? 6 : 5;
+
+			wide[end][channel] = rounding == _content_dxt_rounding_retail ?
+				(ends[end][channel] << (8 - bits)) | (ends[end][channel] >> (2 * bits - 8)) :
+				(ends[end][channel] * 255 + top[channel] / 2) / top[channel];
+		}
+	}
+	for (channel = 0; channel < 3; channel++)
+	{
+		if (rounding == _content_dxt_rounding_retail)
+		{
+			/* (s3tc.c's DecodeBlockRGB, on the widened values) */
+			if (four)
+			{
+				mixed[0][channel] = (2 * wide[0][channel] + wide[1][channel] + 1) / 3;
+				mixed[1][channel] = (2 * wide[1][channel] + wide[0][channel] + 1) / 3;
+			}
+			else
+				mixed[0][channel] = (wide[0][channel] + wide[1][channel]) / 2;
+		}
+		else
+		{
+			/* (from the 5:6:5 values, to the nearest 8-bit one) */
+			unsigned scale = four ? 3 * top[channel] : 2 * top[channel];
+
+			if (four)
+			{
+				mixed[0][channel] = ((2 * ends[0][channel] + ends[1][channel]) * 255 + scale / 2) / scale;
+				mixed[1][channel] = ((2 * ends[1][channel] + ends[0][channel]) * 255 + scale / 2) / scale;
+			}
+			else
+				mixed[0][channel] = ((ends[0][channel] + ends[1][channel]) * 255 + scale / 2) / scale;
+		}
+	}
+	colors[0] = dxt_argb(255, wide[0][0], wide[0][1], wide[0][2]);
+	colors[1] = dxt_argb(255, wide[1][0], wide[1][1], wide[1][2]);
+	colors[2] = dxt_argb(255, mixed[0][0], mixed[0][1], mixed[0][2]);
+	colors[3] = four ? dxt_argb(255, mixed[1][0], mixed[1][1], mixed[1][2]) : 0;
+}
+
+void content_dxt_decode_block(int format, const unsigned char *block, int rounding, uint32_t texels[16])
+{
+	const unsigned char *color_block = format == CONTENT_BITMAP_FORMAT_DXT1 ? block : block + 8;
+	uint32_t colors[4];
+	unsigned long indices = color_block[4] | (unsigned long)color_block[5] << 8 | (unsigned long)color_block[6] << 16 |
+		(unsigned long)color_block[7] << 24;
+	int texel;
+
+	dxt_colors(color_block, format != CONTENT_BITMAP_FORMAT_DXT1, rounding, colors);
+	for (texel = 0; texel < 16; texel++)
+		texels[texel] = colors[(indices >> (2 * texel)) & 3];
+	if (format == CONTENT_BITMAP_FORMAT_DXT1)
+		return;
+	if (format == CONTENT_BITMAP_FORMAT_DXT5)
+	{
+		unsigned alphas[8], a0 = block[0], a1 = block[1], index;
+		unsigned long long bits = 0;
+
+		for (index = 0; index < 6; index++)
+			bits |= (unsigned long long)block[2 + index] << (8 * index);
+		alphas[0] = a0;
+		alphas[1] = a1;
+		/* (both cut, in either rounding: s3tc.c's DecodeBlockAlpha3 as GPUs) */
+		if (a0 > a1)
+		{
+			for (index = 2; index < 8; index++)
+				alphas[index] = ((8 - index) * a0 + (index - 1) * a1) / 7;
+		}
+		else
+		{
+			for (index = 2; index < 6; index++)
+				alphas[index] = ((6 - index) * a0 + (index - 1) * a1) / 5;
+			alphas[6] = 0;
+			alphas[7] = 255;
+		}
+		for (texel = 0; texel < 16; texel++)
+			texels[texel] = (texels[texel] & 0x00ffffffu) | (uint32_t)alphas[(bits >> (3 * texel)) & 7] << 24;
+	}
+	else
+	{
+		/* (DXT3: 4 bits each, widened by repeating them) */
+		for (texel = 0; texel < 16; texel++)
+			texels[texel] = (texels[texel] & 0x00ffffffu) |
+				(uint32_t)(((block[texel / 2] >> ((texel & 1) * 4)) & 15) * 17) << 24;
+	}
+}
 
 /* ---------- BC7 */
 

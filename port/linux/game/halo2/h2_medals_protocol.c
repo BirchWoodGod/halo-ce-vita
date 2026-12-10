@@ -1,11 +1,20 @@
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked MDP-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  MDP-1 the medal counters' order: the postgame report's (string ids
+        0x741..0x758, each named by its length and the postgame string
+        list's ids). Observe: the string ids read off the owner's maps
+        already name each medal (round 6); the order, an MCC carnage
+        report's medal page with several medals. */
+
 /*
 H2_MEDALS_PROTOCOL.C
 
-See h2_medals_protocol.h. From the Halo 2 decompilation (halo2-decomp,
-GPL-3.0-or-later): the medal counters' order is the postgame report's
-(src/unknown_232d43.cpp, c_postgame_statistics_list_459500::fill_row: the
-string ids 0x741..0x758, each named by its length and the postgame string
-list's ids); nothing else of Halo 2's is here.
+See h2_medals_protocol.h. The medal counters' order is the postgame
+report's (MDP-1: the string ids 0x741..0x758, each named by its length and
+the postgame string list's ids); nothing else of Halo 2's is here.
 */
 
 #include "h2_medals_protocol.h"
@@ -52,6 +61,7 @@ void h2_medals_net_encode(struct h2_medals_net_entry *entry, int player, struct 
 	memcpy(entry->counts, record->counts, sizeof(entry->counts));
 	memcpy(entry->kills_of, record->kills_of, sizeof(entry->kills_of));
 	memcpy(entry->type_counts, record->type_counts, sizeof(entry->type_counts));
+	entry->head_shots = record->head_shots;
 }
 
 int h2_medals_net_decode(struct h2_medals_net_entry const *entry, int *player, struct h2_medal_record *record)
@@ -65,6 +75,7 @@ int h2_medals_net_decode(struct h2_medals_net_entry const *entry, int *player, s
 	memcpy(record->counts, entry->counts, sizeof(record->counts));
 	memcpy(record->kills_of, entry->kills_of, sizeof(record->kills_of));
 	memcpy(record->type_counts, entry->type_counts, sizeof(record->type_counts));
+	record->head_shots = entry->head_shots;
 	return 1;
 }
 

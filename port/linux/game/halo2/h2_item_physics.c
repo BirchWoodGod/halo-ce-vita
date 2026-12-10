@@ -1,3 +1,25 @@
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked ITM-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  ITM-1 an item's bounces: a slow impact (under 1.5 u/s) that does not rest
+        bounces back by 1.8 of its speed (fast ones and floors 1.4); over
+        1.0 u/s a slow impact bounces as a fast one; an object's bounce at
+        most 15 u/s; the tick it bounces it stays put. Observe: weapons
+        dropped onto walls, slopes and crates in MCC, frame by frame.
+  ITM-2 four slow impacts in a row and the item rests where it is. Observe:
+        a weapon dropped on a steep slope in MCC: whether it slides or
+        stops.
+  ITM-3 a push on an item at rest spins it about the ground's normal by up
+        to 90 degrees a second, the spin dying x0.9 a tick. Observe: a
+        weapon on the floor shot or grenaded in MCC, its spin timed.
+  ITM-4 a unit's drop at most 4 u/s. Observe: the player's weapon dropped
+        from a speeding Warthog (death) in MCC.
+  ITM-5 a bouncing projectile (a grenade) left under 0.3 u/s stops. Observe:
+        a frag grenade rolled on a flat floor in MCC: where it stops before
+        it goes off. */
+
 /*
 H2_ITEM_PHYSICS.C
 
@@ -7,8 +29,7 @@ the battle rifle's, the grenades' models have none); an item is a point that
 falls, bounces off what it meets and, slow enough on ground it can stand on,
 comes to rest laid on its "ground point" marker, spinning about the ground's
 normal until that spin dies (x0.9 a tick) - Halo CE's rule, which Halo 2
-kept with these changes (items.cpp function_10b850, function_10cf80, the
-upstream decompilation; the behaviour reimplemented here, not its code):
+kept, with these changes (ITM-1..ITM-5):
 
 - a slow impact (under 1.5 world units a second into the surface) that does
   not rest - a wall, a slope over 45 degrees, a crate or a vehicle - bounces
@@ -25,7 +46,7 @@ upstream decompilation; the behaviour reimplemented here, not its code):
 - a unit's drop at most 4 world units a second (a weapon dropped from a
   speeding vehicle);
 - a bouncing projectile (a grenade) left under 0.3 world units a second
-  stops (projectiles.cpp function_faa60; Halo CE's only at no speed at all,
+  stops (ITM-5; Halo CE's only at no speed at all,
   so a grenade crept along the ground until its timer ran out).
 
 The rest - gravity (Halo 2's, h2_player_physics.c), the random tumble a push
@@ -67,16 +88,16 @@ void platform_log(char const *format, ...);
 
 /* world units a tick from world units a second */
 #define H2_ITEM_PER_TICK(per_second) ((per_second) / (real)TICKS_PER_SECOND)
-/* (items.cpp) an impact slower than this into the surface is slow */
+/* (ITM-1) an impact slower than this into the surface is slow */
 #define H2_ITEM_SLOW_IMPACT H2_ITEM_PER_TICK(1.5f)
-/* (items.cpp) a slow impact faster than this bounces as a fast one does */
+/* (ITM-1) a slow impact faster than this bounces as a fast one does */
 #define H2_ITEM_FIRM_IMPACT H2_ITEM_PER_TICK(1.0f)
 #define H2_ITEM_BOUNCE 1.4f
 #define H2_ITEM_SLOW_BOUNCE 1.8f
 #define H2_ITEM_OBJECT_BOUNCE_MOST H2_ITEM_PER_TICK(15.0f)
-/* (unit_object_type.cpp) a drop's fastest */
+/* (ITM-4) a drop's fastest */
 #define H2_ITEM_DROP_MOST H2_ITEM_PER_TICK(4.0f)
-/* (projectiles.cpp) a bouncing projectile slower than this stops */
+/* (ITM-5) a bouncing projectile slower than this stops */
 #define H2_PROJECTILE_STOP_SPEED H2_ITEM_PER_TICK(0.3f)
 
 enum

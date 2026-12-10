@@ -597,6 +597,36 @@ void player_ui_activate_all_solo_levels(
 	return;
 }
 
+/* port: a level started from SPV3's menus is played as player 1's
+profile: the one in use, else the one used last, else the first, as Halo
+PC plays as the profile chosen last (the profiles of SPV3 mode's own save
+folder: spv3_mode.c). Those menus never ask for one, as the Xbox's do, and
+without one player 1 had none: the
+checkpoint "save and quit" keeps, and the saved game a level's start
+takes, are the profile's (game_state_xbox.c), so neither was. FALSE if
+there is no profile. */
+boolean player_ui_assign_player1_profile(
+	void)
+{
+	struct player_profile profile;
+	long profile_index = player_ui_globals.local_players[0].active_profile_index;
+
+	if (profile_index != NONE)
+		return TRUE;
+	profile_index = player_ui_get_player1_last_used_profile_index();
+	if (profile_index == NONE || !player_profile_get(profile_index, &profile))
+	{
+		word count = 1;
+
+		profile_index = NONE;
+		player_profiles_enumerate_available_to_local_player_index(NONE, &count, &profile_index, FALSE);
+		if ((short)count <= 0 || profile_index == NONE || !player_profile_get(profile_index, &profile))
+			return FALSE;
+	}
+	player_ui_set_active_player_profile(0, profile_index, &profile);
+	return TRUE;
+}
+
 /* port: the first player's profile (the one in use, else the one last
 used, else the first, as the PC menus' campaign has it) and its name; with
 reset, its campaign progress cleared (the levels and difficulties it

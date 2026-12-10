@@ -1,3 +1,6 @@
+/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked AI-n here are
+listed, with how each could be observed, at the top of h2_ai.c. */
+
 /*
 H2_AI.H
 
@@ -32,9 +35,8 @@ functions on it while the level runs (the runtime half):
   orders' endings, the AI script functions (ai_place, ai_living_count, ...)
   and command scripts (cs_run_command_script and the cs_ functions).
 
-Upstream behaviour: halo2-upstream-work's squads.cpp / unknown_272b70.cpp
-(the ai index: its type in the top two bits - squad, squad group, actor,
-starting location), the functions' semantics from their documentation
+The ai index (AI-42, observed on the owner's maps: its type in the top two bits - squad, squad group,
+actor, starting location), the functions' semantics from their documentation
 (hs_doc.txt, H2EK, private) and field names from the H2EK's tag exports
 (private). No Havok code, no Bungie data kept here.
 */

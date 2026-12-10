@@ -78,6 +78,11 @@ void draw_quad(
 	pixel32 color);
 void cinematic_set_title(
 	unsigned short title_index);
+boolean cinematic_title_get_times(
+	short title_index,
+	real *fade_in_time,
+	real *up_time,
+	real *fade_out_time);
 
 /* ---------- globals */
 

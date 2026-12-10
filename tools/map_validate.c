@@ -40,9 +40,12 @@ usage: map_validate [--strict] [--quiet] [--fuzz iterations [--seed n] [--log fi
 enum
 {
 	/* where the game reads a map's tags, and how many bytes there are room
-	for (physical_memory_map.c, physical_memory_map.h) */
+	for (physical_memory_map.c, physical_memory_map.h): the Xbox's 22 MB, or
+	the most a released build's maps use, the Japanese release's
+	(map_tag_cache_size) */
 	TAG_CACHE_BASE_ADDRESS = 0x803A6000,
 	TAG_CACHE_SIZE = 0x1600000,
+	TAG_CACHE_MAXIMUM_SIZE = 0x1648000,
 
 	CACHE_FILE_HEADER_SIZE = 0x800,
 	CACHE_FILE_HEADER_SIGNATURE = 'head',
@@ -115,10 +118,28 @@ typedef char verify_scenario_structure_bsp_reference_size[
 
 /* ---------- the validator's (port/linux/game/tag_validate.c) */
 
-unsigned char tag_validate_tags(void *tag_header, long tag_data_size, long file_length, char const *map_name);
+unsigned char tag_validate_tags_in(void *tag_header, long tag_data_size, unsigned long tag_cache_size,
+	long file_length, char const *map_name);
 unsigned char tag_validate_structure_bsp(long tag_index, void *base, long size);
 long tag_validate_corrections(void);
 unsigned char tag_validate_claimed(void const *address);
+
+/* the tag cache a map's build is linked for, as the game has it
+(cache_files.c, cache_files_build_tag_cache_size): the Japanese release's
+01.03.14.0009 is 288 KB larger, every other build the Xbox's */
+static unsigned long map_tag_cache_size(struct cache_file_header const *header)
+{
+	static char const japanese[] = "01.03.14.0009";
+	unsigned index;
+
+	/* (the build field need not end: compared to the name's end) */
+	for (index = 0; index < sizeof(japanese); index++)
+	{
+		if (header->build[index] != japanese[index])
+			return TAG_CACHE_SIZE;
+	}
+	return TAG_CACHE_MAXIMUM_SIZE;
+}
 
 static int quiet;
 /* (fuzzing: each bsp is checked twice, and whether a second check of one
@@ -299,10 +320,12 @@ static int map_check(struct cache_file_header const *header, unsigned char const
 	long index;
 	int refused = 0;
 
+	unsigned long tag_cache_size = map_tag_cache_size(header);
+
 	*corrections = 0;
-	memset(tag_cache, 0xCD, TAG_CACHE_SIZE);
+	memset(tag_cache, 0xCD, tag_cache_size);
 	memcpy(tag_cache, bytes + header->tag_data_offset, header->tag_data_size);
-	if (!tag_validate_tags(tag_cache, header->tag_data_size, header->file_length, name))
+	if (!tag_validate_tags_in(tag_cache, header->tag_data_size, tag_cache_size, header->file_length, name))
 		return 1;
 	*corrections = tag_validate_corrections();
 
@@ -338,15 +361,15 @@ static int map_check(struct cache_file_header const *header, unsigned char const
 		/* (what cache_file_structure_bsp_reference_verify checks) */
 		if (reference->file_offset < 0 || reference->file_size <= 0 ||
 			reference->file_offset > header->file_length - reference->file_size ||
-			load < (unsigned long)header->tag_data_size || load > TAG_CACHE_SIZE ||
-			read_size > TAG_CACHE_SIZE - load)
+			load < (unsigned long)header->tag_data_size || load > tag_cache_size ||
+			read_size > tag_cache_size - load)
 		{
 			if (!quiet)
 				printf("%s: its structure bsp %ld is outside it\n", name, index);
 			refused = 1;
 			break;
 		}
-		memset(tag_cache + header->tag_data_size, 0xCD, TAG_CACHE_SIZE - header->tag_data_size);
+		memset(tag_cache + header->tag_data_size, 0xCD, tag_cache_size - header->tag_data_size);
 		memcpy(reference->base_address, bytes + reference->file_offset, reference->file_size);
 		if (!tag_validate_structure_bsp(reference->tag_index, reference->base_address, reference->file_size))
 		{
@@ -384,7 +407,8 @@ static int map_validate(char const *path, unsigned char *tag_cache, long *correc
 		printf("%s: cannot be read\n", name);
 		return 1;
 	}
-	if (header.tag_data_offset < 0 || header.tag_data_size <= 0 || header.tag_data_size > TAG_CACHE_SIZE ||
+	if (header.tag_data_offset < 0 || header.tag_data_size <= 0 ||
+		(unsigned long)header.tag_data_size > map_tag_cache_size(&header) ||
 		header.tag_data_offset > header.file_length - header.tag_data_size)
 	{
 		printf("%s: its tag data is outside it\n", name);
@@ -438,7 +462,7 @@ static unsigned long fuzz_value(struct cache_file_header const *header)
 	case 5: return 0x7FFFFFFFUL;
 	case 6: return 0xFFFF;
 	case 7: return TAG_CACHE_BASE_ADDRESS + fuzz_random() % (unsigned long)header->tag_data_size;
-	default: return TAG_CACHE_BASE_ADDRESS + fuzz_random() % TAG_CACHE_SIZE;
+	default: return TAG_CACHE_BASE_ADDRESS + fuzz_random() % map_tag_cache_size(header);
 	}
 }
 
@@ -462,7 +486,8 @@ static int map_fuzz(char const *path, unsigned char *tag_cache, unsigned long se
 		printf("%s: cannot be read\n", name);
 		return 1;
 	}
-	if (header.tag_data_offset < 0 || header.tag_data_size <= 0 || header.tag_data_size > TAG_CACHE_SIZE ||
+	if (header.tag_data_offset < 0 || header.tag_data_size <= 0 ||
+		(unsigned long)header.tag_data_size > map_tag_cache_size(&header) ||
 		header.tag_data_offset > header.file_length - header.tag_data_size)
 	{
 		printf("%s: its tag data is outside it\n", name);
@@ -546,7 +571,8 @@ static int map_fuzz(char const *path, unsigned char *tag_cache, unsigned long se
 				}
 			}
 			/* (the tags as corrected, checked again: nothing more to correct) */
-			if (!tag_validate_tags(tag_cache, header.tag_data_size, header.file_length, name) ||
+			if (!tag_validate_tags_in(tag_cache, header.tag_data_size, map_tag_cache_size(&header), header.file_length,
+				name) ||
 				(again = tag_validate_corrections()) != 0)
 			{
 				printf("%s: fuzz seed %lu: the corrected tags are not clean when checked again:\n", name, fuzz_seed);
@@ -555,7 +581,8 @@ static int map_fuzz(char const *path, unsigned char *tag_cache, unsigned long se
 				quiet = 0;
 				map_check(&header, bytes, tag_cache, name, &corrections);
 				printf("checked again:\n");
-				tag_validate_tags(tag_cache, header.tag_data_size, header.file_length, name);
+				tag_validate_tags_in(tag_cache, header.tag_data_size, map_tag_cache_size(&header), header.file_length,
+					name);
 				quiet = 1;
 			}
 		}
@@ -585,7 +612,7 @@ int main(int argc, char **argv)
 	unsigned long seed = 1;
 	int argument;
 
-	tag_cache = mmap((void *)TAG_CACHE_BASE_ADDRESS, TAG_CACHE_SIZE, PROT_READ | PROT_WRITE,
+	tag_cache = mmap((void *)TAG_CACHE_BASE_ADDRESS, TAG_CACHE_MAXIMUM_SIZE, PROT_READ | PROT_WRITE,
 		MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 	if (tag_cache != (unsigned char *)TAG_CACHE_BASE_ADDRESS)
 	{

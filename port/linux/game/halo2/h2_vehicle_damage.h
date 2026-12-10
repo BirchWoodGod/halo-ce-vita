@@ -1,3 +1,6 @@
+/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked VDM-n here are
+listed, with how each could be observed, at the top of h2_vehicle_damage.c. */
+
 /*
 H2_VEHICLE_DAMAGE.H
 
@@ -67,8 +70,7 @@ enum
 /* ---------- structures */
 
 /* a piece of garbage a response's transition effect throws (Halo 2's
-effect part of a crate or garbage object: effect_part_create's 'obje' case,
-unknown_175bd0.cpp 0x17a8a0 - made at its location's marker, facing the
+effect part of a crate or garbage object, VDM-3 - made at its location's marker, facing the
 marker's way, its speed between the part's velocity bounds along the
 marker's forward turned by up to its cone angle, its spin a random axis at
 between its angular velocity bounds, the effect's velocity added) */

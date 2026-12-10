@@ -1,3 +1,28 @@
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked HUD-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  HUD-1 the score display: the charge meter ("player is arming bomb": the
+        bomb's arming or a territory's taking) and the Territories bars,
+        each in its holder's (else contender's) team colour, filled to its
+        fraction. Observe: MCC Territories frames while a territory is taken
+        and held (the bars' spacing is the image's own width here,
+        unobserved).
+  HUD-2 a score bar's fill: the owner's score over the score to win, or over
+        the higher score when there is none. Observe: MCC Slayer frames with
+        and without a score limit.
+  HUD-3 time and timed scores written m:ss, " :ss" under a minute. Observe:
+        MCC King and Oddball HUD frames under and over a minute.
+  HUD-4 the motion sensor shows a player's unit moving faster than 1.05 x
+        the globals' sneak forward speed (a crouched walk does not show);
+        others by the HUD globals' minimum. Observe: a crouch-walking and a
+        walking player on another player's motion sensor in MCC.
+  HUD-5 the rows' colours: a free for all's each player's armour primary, a
+        team game's the multiplayer globals' team colours; the leader's row
+        on top, a tie keeps the player's own on top. Observe: MCC
+        free-for-all and team frames, a tied score. */
+
 /*
 H2_HUD.C
 
@@ -15,6 +40,7 @@ the screen in four mirrored quarters, dim, red).
 
 #include "cseries.h"
 #include "h2_hud.h"
+#include "h2_medals.h"
 #include "render_epoch.h"
 #include "h2_emblem.h"
 #include "h2_player_models.h"
@@ -611,9 +637,9 @@ struct h2_hud_state
 	long player_index, rival_player_index;
 	real self_rgb[3], rival_rgb[3];
 	/* (King's, Oddball's and Territories' scores are times: Halo 2 writes
-	them m:ss, ":05" under a minute - game_engine_format_time, modes 3, 4, 8) */
+	them m:ss, ":05" under a minute - HUD-3, modes 3, 4, 8) */
 	boolean time_scores;
-	/* (Halo 2's s_player_score_display, unknown_157450.cpp function_15f3a0:)
+	/* (Halo 2's score display, HUD-1:)
 	the charge - the bomb's arming, or the player's taking of the territory
 	he stands in - the "player is arming bomb" flag's meter shows (its
 	fraction), and a Territories game's territories' bars: each one's colour
@@ -1084,9 +1110,8 @@ static void h2_hud_draw_bitmap(short local_player_index, struct h2_hud_widget co
 	type 7, at the crosshair anchor under the reticle): a bar a territory in
 	play, side by side about the widget's point, each the image dim and
 	filled from the left to its fraction in its holder's (or contender's)
-	side's colour - unknown_157450.cpp function_15f3a0's zone_colors and
-	zone_progress. (The bars' spacing is not in the decompilation: the
-	image's own width here) */
+	side's colour - HUD-1. (The bars' spacing is not observed: the image's
+	own width here) */
 	if (f->special == 7)
 	{
 		real w = (real)f->width * scale, h = (real)f->height * scale;
@@ -1133,7 +1158,7 @@ static void h2_hud_draw_bitmap(short local_player_index, struct h2_hud_widget co
 		leads or ties -, each bar outlined in its owner's colour over a dark
 		translucent inside, filled from the left in that colour to the
 		owner's score over the score to win - or the higher score where
-		there is none to win, unknown_157450.cpp -; the number in the HUD's
+		there is none to win, HUD-2 -; the number in the HUD's
 		own colour) */
 		if (f->inputs[0] == 0x40 || f->inputs[0] == 0x41)
 		{
@@ -1617,8 +1642,7 @@ static void h2_hud_draw_string(short local_player_index, struct h2_hud_file_widg
 	long i;
 
 	text[0] = 0;
-	/* (the time left of a timed game: Halo 2's game_engine_format_time,
-	unknown_1600f0.cpp - m:ss, under a minute " :ss") */
+	/* (the time left of a timed game: HUD-3 - m:ss, under a minute " :ss") */
 	if (f->text_input == H2_HUD_TEXT_TIME_LEFT)
 	{
 		if (state->time_left == NONE)
@@ -2235,10 +2259,10 @@ player's own map when a Halo 2 level's first event comes (MCC's shared.map:
 the runtime block at mulg 0x8, its event blocks at 0x98 on, 0xA8 bytes an
 event - event at 4, audience at 6, display string at 0xC, the English
 sound's reference at 0x44 (the sound flags at 0x40); the texts the globals' language pack,
-h2_cache_localized_string); nothing of Halo 2's is kept here. Halo 2's
-rules of the kill events: the decompilation's unknown_157450.cpp (the
-player's death: the kill event by its damage, then one flavor event - the
-chain's, else the streak's, else the broken spree's). */
+h2_cache_localized_string); nothing of Halo 2's is kept here. The event
+numbers below are the tag's own (each entry's display string id names it:
+gen_kill_melee_cause_player is general event 36; checked on the Xbox
+shared.map and MCC's). Which a kill tells: h2_hud_player_killed. */
 enum
 {
 	H2_HUD_EVENTS_GENERAL = 0,
@@ -2351,6 +2375,57 @@ static boolean h2_hud_mp_team_rgb(long team, real rgb[3])
 
 char const *cache_files_map_directory(void);
 void game_engine_play_h2_announcement(char const *h2_name);
+
+/* the announcer's lines of Halo 2's multiplayer events (flag taken, hill
+moved, bomb armed...): the level's vessel of each (h2_sound.c), played
+unspatialized one after another as the engine's own multiplayer sounds
+are queued (game_engine_multiplayer_sounds.c: a line waits for the one
+before, five at most). It was a stub here: every such line was silent */
+long unspatialized_impulse_sound_new(long definition_index, real scale);
+boolean h2_sound_script_sound(char const *h2_name, long *tag_index, real *seconds);
+
+static struct
+{
+	char names[5][96];
+	long count;
+	long busy_until;
+} h2_announcer;
+
+static void h2_hud_spree_update(void);
+
+void h2_hud_announcer_update(void)
+{
+	long now = game_time_get(), tag_index;
+	real seconds;
+
+	h2_hud_spree_update();
+	/* (a new game or map: the game time went back) */
+	if (h2_announcer.busy_until > now + 60 * 30)
+		h2_announcer.busy_until = 0;
+	while (h2_announcer.count > 0 && now >= h2_announcer.busy_until)
+	{
+		char name[96];
+
+		memcpy(name, h2_announcer.names[0], sizeof(name));
+		memmove(h2_announcer.names[0], h2_announcer.names[1], sizeof(h2_announcer.names[0]) * (size_t)(h2_announcer.count - 1));
+		h2_announcer.count--;
+		if (!h2_sound_script_sound(name, &tag_index, &seconds) || tag_index == NONE)
+			continue;
+		unspatialized_impulse_sound_new(tag_index, 1.0f);
+		h2_announcer.busy_until = now + (long)(seconds * 30.0f) + 5;
+		if (getenv("HALO_H2_EVENT_LOG"))
+			platform_log("h2 hud: announcer line %s played (%.2f s)", name, seconds);
+	}
+}
+
+void game_engine_play_h2_announcement(char const *h2_name)
+{
+	if (!h2_name || !h2_name[0])
+		return;
+	if (h2_announcer.count < (long)NUMBEROF(h2_announcer.names))
+		snprintf(h2_announcer.names[h2_announcer.count++], sizeof(h2_announcer.names[0]), "%s", h2_name);
+	h2_hud_announcer_update();
+}
 
 /* a pack string's UTF-8 as the game's characters, without Halo 2's medal
 glyphs (its private-use characters, a font this engine has not) and the
@@ -2704,7 +2779,7 @@ static void h2_hud_mp_line(struct h2_hud_mp_event const *event, long cause_playe
 /* (motion_sensor.c) the slowest speed a player's unit moves at to show on
 a Halo 2 level's motion sensor, world units a tick: 1.05 times the globals'
 player information's sneak forward speed (a crouched walk shows not;
-decompilation unknown_1a1c3e.cpp motion_sensor_object_moving: a biped or
+HUD-4: a biped or
 vehicle with a player against the globals' 0x134 block's +0x3C times 1.05,
 others against the HUD globals' minimum). FALSE: not a Halo 2 level or none
 read */
@@ -2866,25 +2941,50 @@ void h2_hud_mp_event_named(int kind, int event, long cause_player_index, long ef
 	h2_hud_mp_extra_name[0] = 0;
 }
 
-/* (game_engine.c) a Halo 2 level's kill told as Halo 2 tells it: the kill
-event of its damage - a melee's, a vehicle's (a splatter), the sniper
-rifle's or beam rifle's, a fall's, no one's -, a suicide's or a teammate's;
-then one flavor event, the chain's (a double kill and up, within the
-statistics' window), else the streak's (5, 10, 15, 20, then every 5), else
-the dead player's broken spree (5 and up): unknown_157450.cpp. The dead
-unit's last damage category tells the kill's kind (h2_weapons.c keeps Halo
-2's category in each damage effect, the sniper rifle's and beam rifle's
-damage the sniper's). */
+/* each player's kills in a row at the last tick (game_statistics.c has the
+dead player's at 0 by the time game_engine_player_killed runs; his broken
+spree is told from this): h2_hud_announcer_update keeps it */
+static short h2_hud_spree_last[16];
+
+static void h2_hud_spree_update(void)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	if (!player_data)
+		return;
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		long absolute = (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index);
+
+		if (absolute >= 0 && absolute < (long)NUMBEROF(h2_hud_spree_last))
+			h2_hud_spree_last[absolute] = player->statistics.kills_in_a_row;
+	}
+}
+
+/* (h2_hud_kill_told) a Halo 2 level's kill told as Halo 2 tells it, from
+the events the multiplayer globals list (read from the owner's maps: the
+general list's gen_kill_*, gen_killed_by_falling, gen_killed_by_unknown,
+gen_suicide, gen_kill_teammate; the flavor list's double_kill ..
+killimanjaro, killing_spree, running_riot, 15_kills, 20_kills, 25_kills,
+broke_killing_spree) and Halo 2's published medal rules (a chain of kills
+each within 4 s of the last: 2 a Double Kill up to 7 and more a
+Killimanjaro; kills without dying: 5, 10, 15, 20 and 25). The kill's own
+line by the dead unit's last damage (units.c's marks: the category in the
+low byte, bit 8 a stuck grenade's detonation, bit 9 a melee from behind):
+a melee's, a vehicle's (a splatter), a sniper's, a stick's, a fall's, no
+one's. Then each flavor that applies - the chain's, the spree's, the dead
+player's spree of 5 or more broken - in that order; the announcer queues
+their lines. */
 void h2_hud_player_killed(long killing_player_index, long killing_object_index, long dead_player_index, int friendly_fire,
 	short multiple_kills, short kills_in_a_row, short victim_kills_in_a_row)
 {
 	struct player_datum *dead = dead_player_index != NONE ? player_try_and_get(dead_player_index) : NULL;
 	struct unit_datum *dead_unit = dead && dead->unit_index != NONE ? unit_try_and_get(dead->unit_index) : NULL;
 	short marks = dead_unit ? dead_unit->unit.last_damage_category : 0;
-	/* (units.c: the category in the low byte, bit 8 a stuck grenade's
-	detonation, bit 9 a melee from behind) */
 	short category = (short)(marks & 0xFF);
-	int event = H2_HUD_GENERAL_KILL, flavor = NONE;
+	int event = H2_HUD_GENERAL_KILL;
 
 	(void)killing_object_index;
 	if (!dead)
@@ -2905,46 +3005,70 @@ void h2_hud_player_killed(long killing_player_index, long killing_object_index, 
 		h2_hud_mp_event(H2_HUD_EVENTS_GENERAL, H2_HUD_GENERAL_KILL_TEAMMATE, killing_player_index, dead_player_index);
 		return;
 	}
-	switch (category)
-	{
-		case H2_HUD_DAMAGE_MELEE: event = (marks & 0x200) ? H2_HUD_GENERAL_KILL_SNEAK_MELEE : H2_HUD_GENERAL_KILL_MELEE; break;
-		case H2_HUD_DAMAGE_VEHICLE: event = H2_HUD_GENERAL_KILL_COLLISION; break;
-		case H2_HUD_DAMAGE_SNIPER: event = H2_HUD_GENERAL_KILL_SNIPER; break;
-		default: break;
-	}
 	if (marks & 0x100)
 		event = H2_HUD_GENERAL_KILL_STICKY;
+	else if (category == H2_HUD_DAMAGE_MELEE)
+		event = (marks & 0x200) ? H2_HUD_GENERAL_KILL_SNEAK_MELEE : H2_HUD_GENERAL_KILL_MELEE;
+	else if (category == H2_HUD_DAMAGE_VEHICLE)
+		event = H2_HUD_GENERAL_KILL_COLLISION;
+	else if (category == H2_HUD_DAMAGE_SNIPER)
+		event = H2_HUD_GENERAL_KILL_SNIPER;
 	h2_hud_mp_event(H2_HUD_EVENTS_GENERAL, event, killing_player_index, dead_player_index);
-	if (multiple_kills >= 7)
-		flavor = H2_HUD_FLAVOR_KILLIMANJARO;
-	else if (multiple_kills == 6)
-		flavor = H2_HUD_FLAVOR_KILLTROCITY;
-	else if (multiple_kills == 5)
-		flavor = H2_HUD_FLAVOR_KILL_FRENZY;
-	else if (multiple_kills == 4)
-		flavor = H2_HUD_FLAVOR_KILLTACULAR;
-	else if (multiple_kills == 3)
-		flavor = H2_HUD_FLAVOR_TRIPLE_KILL;
-	else if (multiple_kills == 2)
-		flavor = H2_HUD_FLAVOR_DOUBLE_KILL;
-	else if (kills_in_a_row == 5)
-		flavor = H2_HUD_FLAVOR_KILLING_SPREE;
-	else if (kills_in_a_row == 10)
-		flavor = H2_HUD_FLAVOR_RUNNING_RIOT;
-	else if (kills_in_a_row == 15)
-		flavor = H2_HUD_FLAVOR_15_IN_A_ROW;
-	else if (kills_in_a_row == 20)
-		flavor = H2_HUD_FLAVOR_20_IN_A_ROW;
-	else if (kills_in_a_row > 20 && kills_in_a_row % 5 == 0)
-		flavor = H2_HUD_FLAVOR_25_IN_A_ROW;
-	else if (victim_kills_in_a_row >= 5)
-		flavor = H2_HUD_FLAVOR_BROKE_SPREE;
 	if (getenv("HALO_H2_EVENT_LOG"))
-		platform_log("h2 hud: kill by %08lx of %08lx: category %d -> event %d, chain %d streak %d victim's %d -> flavor %d",
-			(unsigned long)killing_player_index, (unsigned long)dead_player_index, (int)category, event, (int)multiple_kills,
-			(int)kills_in_a_row, (int)victim_kills_in_a_row, flavor);
-	if (flavor != NONE)
-		h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, flavor, killing_player_index, dead_player_index);
+		platform_log("h2 hud: kill by %08lx of %08lx: category %d marks %x -> event %d, chain %d streak %d victim's %d",
+			(unsigned long)killing_player_index, (unsigned long)dead_player_index, (int)category, (unsigned)marks, event,
+			(int)multiple_kills, (int)kills_in_a_row, (int)victim_kills_in_a_row);
+	if (multiple_kills >= 2)
+	{
+		static int const chain[] = { H2_HUD_FLAVOR_DOUBLE_KILL, H2_HUD_FLAVOR_TRIPLE_KILL, H2_HUD_FLAVOR_KILLTACULAR,
+			H2_HUD_FLAVOR_KILL_FRENZY, H2_HUD_FLAVOR_KILLTROCITY, H2_HUD_FLAVOR_KILLIMANJARO };
+
+		h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, chain[MIN(multiple_kills, 7) - 2], killing_player_index, dead_player_index);
+	}
+	switch (kills_in_a_row)
+	{
+		case 5: h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, H2_HUD_FLAVOR_KILLING_SPREE, killing_player_index, dead_player_index); break;
+		case 10: h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, H2_HUD_FLAVOR_RUNNING_RIOT, killing_player_index, dead_player_index); break;
+		case 15: h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, H2_HUD_FLAVOR_15_IN_A_ROW, killing_player_index, dead_player_index); break;
+		case 20: h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, H2_HUD_FLAVOR_20_IN_A_ROW, killing_player_index, dead_player_index); break;
+		case 25: h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, H2_HUD_FLAVOR_25_IN_A_ROW, killing_player_index, dead_player_index); break;
+		default: break;
+	}
+	if (victim_kills_in_a_row >= 5)
+		h2_hud_mp_event(H2_HUD_EVENTS_FLAVOR, H2_HUD_FLAVOR_BROKE_SPREE, killing_player_index, dead_player_index);
+}
+
+/* (game_engine.c game_engine_player_killed) a player's death on a Halo 2
+level is told Halo 2's way instead of the engine's Halo CE lines, medal
+icons and announcer (TRUE: told, the caller says nothing more); on a Halo
+CE level FALSE and the engine's own stand. The killer's chain and spree
+are game_statistics.c's, this kill counted; the dead player's spree the
+last tick's. */
+boolean h2_hud_kill_told(long killing_player_index, long killing_object_index, long dead_player_index, boolean friendly_fire)
+{
+	extern boolean h2_rules_level(void);
+	struct player_datum *killer = killing_player_index != NONE ? player_try_and_get(killing_player_index) : NULL;
+	long dead_absolute = dead_player_index != NONE ? (long)DATUM_INDEX_TO_ABSOLUTE_INDEX(dead_player_index) : NONE;
+	short victim_spree = dead_absolute >= 0 && dead_absolute < (long)NUMBEROF(h2_hud_spree_last) ? h2_hud_spree_last[dead_absolute] : 0;
+
+	if (!h2_rules_level() || !game_engine)
+		return FALSE;
+	if (dead_absolute >= 0 && dead_absolute < (long)NUMBEROF(h2_hud_spree_last))
+		h2_hud_spree_last[dead_absolute] = 0;
+	/* (the carnage report's medal counts, by the same rules: h2_medals.c;
+	the dead unit's marks read before the kill is told) */
+	{
+		struct player_datum *dead = dead_player_index != NONE ? player_try_and_get(dead_player_index) : NULL;
+		struct unit_datum *dead_unit = dead && dead->unit_index != NONE ? unit_try_and_get(dead->unit_index) : NULL;
+
+		if (!getenv("HALO_H2_NO_MEDAL_COUNTS"))
+			h2_medals_player_killed(killing_player_index, dead_player_index, friendly_fire,
+				killer ? killer->statistics.multiple_kills : 0, killer ? killer->statistics.kills_in_a_row : 0,
+				dead_unit ? dead_unit->unit.last_damage_category : 0);
+	}
+	h2_hud_player_killed(killing_player_index, killing_object_index, dead_player_index, friendly_fire,
+		killer ? killer->statistics.multiple_kills : 0, killer ? killer->statistics.kills_in_a_row : 0, victim_spree);
+	return TRUE;
 }
 
 /* the words' entry of a weapon definition (NONE: not Halo 2's) */
@@ -3611,8 +3735,8 @@ int h2_hud_draw(
 			}
 		}
 		/* the rows' colours: a free for all's the players' own (the armour's
-		primary, unknown_07f720.cpp function_7f790's colours[0]), a team
-		game's the multiplayer globals' team colours (function_7f720) */
+		primary), a team game's the multiplayer globals' team colours
+		(HUD-5) */
 		{
 			extern union real_rgb_color *game_engine_player_get_change_color(union real_rgb_color *change_color, long player_index);
 			real_rgb_color rgb;
@@ -3642,16 +3766,15 @@ int h2_hud_draw(
 			state.score_limit *= 60;
 			state.time_scores = TRUE;
 		}
-		/* (leading while no one has more: function_159460's; a tie keeps
+		/* (leading while no one has more, HUD-5; a tie keeps
 		this player's row on top) */
 		state.leading = state.score >= state.other_score;
 		state.engine |= state.leading ? 1 << 4 : 1 << 5;
 		state.engine |= state.other_score_valid ? 1 << 8 : 1 << 9;
 		/* a Territories game's bars and the player's charge (Halo 2's
-		s_player_score_display, unknown_157450.cpp function_15f3a0: each
-		territory's bar in its holder's - or, neutral, its contender's - team
-		colour, function_7f720's; a free for all's one default colour,
-		g_468714's, not read: the HUD's own mark colour here; a player taking
+		score display, HUD-1: each territory's bar in its holder's - or,
+		neutral, its contender's - team colour; a free for all's one default
+		colour, not read: the HUD's own mark colour here; a player taking
 		a territory has a charge, and the "player is arming bomb" flag's meter
 		shows it - there is no Assault here to arm a bomb in) */
 		{

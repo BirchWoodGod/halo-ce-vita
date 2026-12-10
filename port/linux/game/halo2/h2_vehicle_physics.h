@@ -1,3 +1,7 @@
+/* TO RE-DERIVE (birchwood-h2 round 10): the rules marked VPH-n and COL-n
+here are listed, with how each could be observed, at the top of
+h2_vehicle_physics.c and h2_collision_damage.c. */
+
 /*
 H2_VEHICLE_PHYSICS.H
 
@@ -207,9 +211,9 @@ struct h2vp_definition
 	long has_hatch;
 	/* (its collision damage, obje 0x6C..0x8C: "apply collision damage
 	scale" - what it passes to what it hits -, then the limits of what it
-	takes: from another body's blow (unknown_1da550.cpp function_1da6d0)
+	takes: from another body's blow (COL-1)
 	minimum and maximum game acceleration and damage scale, and from its own
-	speed against anything (function_1da9e0) minimum and maximum absolute
+	speed against anything (COL-2) minimum and maximum absolute
 	acceleration and damage scale; world units a second: Havok's contact
 	impulse per mass. h2_collision_damage.c; has_collision 0 not read) */
 	float collision[9];

@@ -31,6 +31,12 @@ Offline and split screen only for now, as Stubbs mode is.
 #include "input/input_abstraction.h"
 #include "../src/controller_layout.h"
 #endif
+#ifdef HALO_HALO2
+#include "math/real_math.h"
+#include "game/players.h"
+#include "objects/objects.h"
+#include <math.h>
+#endif
 
 #include <stdarg.h>
 #include <stdlib.h>
@@ -257,7 +263,17 @@ boolean halo2_mode_direct_header(
 
 	if (!halo2_mode_active() || !(name = halo2_mode_file_name(map_name, file, sizeof(file))))
 		return FALSE;
-	return halo3_mode_active() ? h3_level_direct_header(name, header) : h2_level_direct_header(name, header);
+	if (halo3_mode_active())
+		return h3_level_direct_header(name, header);
+	if (!h2_level_direct_header(name, header))
+		return FALSE;
+	/* (its load begins: Halo 2's loading screen up for it, h2_loading.c) */
+	{
+		void h2_loading_level_begin(char const *name);
+
+		h2_loading_level_begin(name);
+	}
+	return TRUE;
 #else
 	(void)map_name;
 	(void)header;
@@ -385,9 +401,17 @@ void halo2_mode_level_loaded(
 	char const *name;
 
 	/* (a map loaded: the mode's per-map answers asked again - consecutive
-	maps' scenarios can have the same tag index) */
+	maps' scenarios can have the same tag index; Halo 2's loading screen, if
+	it was up for the load, taken down) */
 	if (halo2_mode_active())
+	{
+		void game_loading_screen_end(void);
+
 		halo2_mode_map_loaded();
+		/* (combined build: Halo 3 keeps its own loading screen path) */
+		if (!halo3_mode_active())
+			game_loading_screen_end();
+	}
 	/* (a Halo 3 level's pixels are its make's, h3_level.c; its sounds are
 	given Halo 3's here, h3_sound.c) */
 	if (halo3_mode_active())
@@ -914,7 +938,28 @@ int halo2_mode_object_terms(float const *light, float accuracy, float const *dif
 	its reflection: its object env brightness doubled by its pass, the map,
 	the shader's tints and the fresnel alone colouring it) */
 	if (!h2_lighting_object_halo2())
+	{
+		/* (the reflection's strength the shader's alone: its env tints and
+		brightnesses - the soso's perpendicular and parallel - times the
+		cube, not this engine's reflection tint from the object's light
+		(object_lights.c: diffuse x3 + 0.5 by the lightmap x2 + 0.25, alpha
+		the brightness x1.5 + 0.25), which drew the SMG's bare metal at
+		about a third in shade. HALO_H2_MODEL_REFLECTION=ce: as before) */
+		static int ce = -1;
+
+		if (ce < 0)
+		{
+			char const *setting = getenv("HALO_H2_MODEL_REFLECTION");
+
+			ce = setting && !strcmp(setting, "ce");
+		}
+		if (!ce)
+		{
+			*reflection_alpha = 1.0f;
+			reflection_tint[0] = reflection_tint[1] = reflection_tint[2] = 1.0f;
+		}
 		return 0;
+	}
 	*reflection_alpha = 2.0f * h2_lighting_object_env();
 	reflection_tint[0] = reflection_tint[1] = reflection_tint[2] = 1.0f;
 	return 1;
@@ -1047,9 +1092,73 @@ int halo2_mode_lighting_overbright(void)
 #endif
 }
 
+#ifdef HALO_HALO2
+/* (a test's, for views matched with an xemu capture of the retail Xbox game:
+HALO_H2_VIEW="tick:x:y:z:yaw:pitch[:fov]" - from that game tick on, each
+pass, the camera held at x y z (the eye, as the Xbox's camera block holds
+it; work/emulators/tools/xemumem.py cam) facing yaw/pitch degrees, fov
+degrees across the 4:3 frame (default 64.08: the Xbox's projection, its
+tangent 0.6258 at rest - this engine's fov lines up with it as it is);
+the HUD and the first-person weapon go with the scripted camera. The first
+player's unit is kept 2 units behind the eye each pass, out of the view
+(its arm and body were in the frame; HALO_H2_VIEW_PLAYER=stay leaves it).
+Halo 2 mode only, main menu scene and levels alike) */
+static void halo2_mode_view_hold(void)
+{
+	static int parsed;
+	static long tick;
+	static float x, y, z, yaw, pitch, fov = 64.08f;
+	extern boolean game_in_progress(void);
+	extern long game_time_get(void);
+	void director_script_camera(boolean scripted);
+	void scripted_camera_set_camera_point_absolute(real_point3d const *position, real_vector3d const *forward,
+		real_vector3d const *up, real field_of_view, word transition_time);
+	real_point3d at;
+	real_vector3d forward, up;
+	float a, p;
+	static long said = -1;
+
+	if (!parsed)
+	{
+		char const *view = getenv("HALO_H2_VIEW");
+
+		parsed = view && sscanf(view, "%ld:%f:%f:%f:%f:%f:%f", &tick, &x, &y, &z, &yaw, &pitch, &fov) >= 6 ? 1 : -1;
+	}
+	if (parsed < 0 || halo2_mode_game() != 2 || !game_in_progress() || game_time_get() < tick)
+		return;
+	a = yaw * 0.01745329f, p = pitch * 0.01745329f;
+	at.x = x, at.y = y, at.z = z;
+	forward.i = cosf(a) * cosf(p), forward.j = sinf(a) * cosf(p), forward.k = sinf(p);
+	up.i = -cosf(a) * sinf(p), up.j = -sinf(a) * sinf(p), up.k = cosf(p);
+	if (said != tick)
+	{
+		said = tick;
+		platform_log("h2 view: camera at %.3f %.3f %.3f yaw %.2f pitch %.2f fov %.1f from tick %ld", x, y, z, yaw, pitch, fov, tick);
+	}
+	director_script_camera(TRUE);
+	scripted_camera_set_camera_point_absolute(&at, &forward, &up, fov * 0.01745329f, 0);
+	if (!(getenv("HALO_H2_VIEW_PLAYER") && !strcmp(getenv("HALO_H2_VIEW_PLAYER"), "stay")) && local_player_get_player_index(0) != NONE)
+	{
+		long unit = player_get(local_player_get_player_index(0))->unit_index;
+		struct object_datum *object = unit != NONE ? object_try_and_get(unit) : NULL;
+
+		if (object)
+		{
+			real_point3d behind;
+
+			behind.x = x - 2.0f * cosf(a), behind.y = y - 2.0f * sinf(a), behind.z = z - 0.6f;
+			object_set_position(unit, &behind, NULL, NULL);
+			object->object.translational_velocity.i = object->object.translational_velocity.j =
+				object->object.translational_velocity.k = 0.0f;
+		}
+	}
+}
+#endif
+
 void halo2_mode_menu_update(void)
 {
 #ifdef HALO_HALO2
+	halo2_mode_view_hold();
 #if defined(HALO_H2_DECOMP)
 	/* (test builds: HALO_H2_DECOMP_ORACLE, the decompilation's oracle,
 	halo2/h2d_oracle.c; once, at the first frame) */
@@ -1075,6 +1184,10 @@ void halo2_mode_menu_update(void)
 		by HALO_TEST_H3_MENU, then "L<tick>:" commands in the level it starts) */
 		if (testing && !(test && test[0]) && getenv("HALO_TEST_COMMANDS_FRONT_END") && atoi(getenv("HALO_TEST_COMMANDS_FRONT_END")))
 			testing = 0;
+		/* (HALO_TEST_FRONT_END=1: the front end all the same - the campaign
+		harness on levels begun from Halo 2's menus, the saved game's test) */
+		if (getenv("HALO_TEST_FRONT_END") && getenv("HALO_TEST_FRONT_END")[0] == '1' && !(test && test[0]))
+			testing = FALSE;
 	}
 	/* (Halo 2's own front end asked for at once, as the hub asks for it -
 	not after this engine's main menu has stood 2.5 s, which showed it

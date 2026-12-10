@@ -180,7 +180,8 @@ and, in a Custom Edition map, the element is in its tag cache
 (ce_tags_pointer's bounds, ce_map_checks.c). Anything else is the
 function's, which checks it again */
 #ifdef HALO_CUSTOM_EDITION
-extern boolean cache_file_is_ce;
+/* (whether the map is Halo PC's: port/linux/include/map_kind.h) */
+#include "map_kind.h"
 #endif
 
 static __inline__ void *tag_block_get_element_fast(
@@ -191,7 +192,7 @@ static __inline__ void *tag_block_get_element_fast(
 	if (index >= 0 && index < block->count && block->address)
 	{
 #ifdef HALO_CUSTOM_EDITION
-		if (cache_file_is_ce)
+		if (map_kind_is(MAP_KIND_HALO_PC))
 		{
 			unsigned long address = (unsigned long)block->address + index * element_size;
 
@@ -231,9 +232,6 @@ always */
 extern struct cache_file_tag_instance *global_tag_instances;
 /* (the loaded tags' count, 0 while none are: cache_files.c) */
 extern long const *cache_file_loaded_tag_count;
-#ifdef HALO_CUSTOM_EDITION
-extern boolean cache_file_is_ce;
-#endif
 
 static __inline__ void *tag_get_fast(
 	long group_tag,
@@ -247,7 +245,7 @@ static __inline__ void *tag_get_fast(
 
 		if ((!(tag_index & 0xFFFF0000) || tag_instance->tag_index == tag_index
 #ifdef HALO_CUSTOM_EDITION
-				|| cache_file_is_ce
+				|| map_kind_is(MAP_KIND_HALO_PC)
 #endif
 			) &&
 			(tag_instance->group_tag == group_tag ||

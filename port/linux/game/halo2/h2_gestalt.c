@@ -314,7 +314,10 @@ boolean h2_gestalt_sound(
 		return FALSE;
 	sound->flags = (unsigned short)((unsigned)p[0] | (unsigned)p[1] << 8);
 	sound->sound_class = p[2];
-	sound->codec = gestalt->is_xbox ? h2_gestalt_codec_triple(p + 3, 0xFF) : h2_gestalt_codec(gestalt, p[3]);
+	/* (the Xbox's: its encoding 2, "codec", a whole ASF file of WMA - the
+	announcer's compression 4, the main menu music's 1 -: h2_sound_codec.c) */
+	sound->codec = gestalt->is_xbox ? (p[4] == 2 ? H2_SOUND_CODEC_WMA : h2_gestalt_codec_triple(p + 3, 0xFF)) :
+		h2_gestalt_codec(gestalt, p[3]);
 	sound->playback_index = le16s(p + 6);
 	sound->first_range = le16s(p + 8);
 	sound->range_count = (signed char)p[10];

@@ -22,7 +22,21 @@ unsigned long halo2_mode_tag_cache_size(unsigned long halo_size);
 #define TAG_CACHE_MAXIMUM_SIZE 0x6000000
 #else
 #define TAG_CACHE_SIZE 0x1600000
+#endif
+
+/* port: the most a released build's maps use of it, at the same address:
+the Japanese release's (01.03.14.0009), whose executable made it 0x48000
+bytes (288 KB) larger, its maps' structure bsps loading to the top of that
+(cache_files.c, cache_files_build_tag_cache_size). The desktops and Android
+commit it, which ends below their game state (halo_port_capacity.h); the
+consoles keep the Xbox's 22 MB (HALO_CONSOLE_XBOX_TAG_CACHE,
+halo_console_features.h), and refuse those maps plainly */
+#ifdef HALO_HALO2
+/* (Halo 2 mode's: above) */
+#elif defined(HALO_CONSOLE_XBOX_TAG_CACHE)
 #define TAG_CACHE_MAXIMUM_SIZE TAG_CACHE_SIZE
+#else
+#define TAG_CACHE_MAXIMUM_SIZE 0x1648000
 #endif
 
 /* port: the sound cache's size (the Xbox's 4 MB); a platform may define its

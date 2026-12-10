@@ -128,8 +128,11 @@ public final class TouchControls extends View implements SensorEventListener, In
     private float logicalWidth = 960, logicalHeight = 540;
     private static native void nativeLook(float dx, float dy);
     private static native void nativeLookReset();
-    /** a gyroscope sample in the display's axes (GyroscopeAim), filtered and added to the view swipe */
-    private static native void nativeGyro(long time, float x, float y, float z, float scale, int restart,
+    /**
+     * a gyroscope sample in the display's axes (GyroscopeAim), filtered and added up for the game, which
+     * turns the view with it by input.gyro_sensitivity_* and input.gyro_invert_* (touch_input.c)
+     */
+    private static native void nativeGyro(long time, float x, float y, float z, int restart,
         boolean hasAccel, float ax, float ay, float az);
     private int dragPointer = -1, dragControl = -1;
     private float dragOffsetX, dragOffsetY;
@@ -558,8 +561,7 @@ public final class TouchControls extends View implements SensorEventListener, In
         int rotation = ((WindowManager)getContext().getSystemService(Context.WINDOW_SERVICE))
             .getDefaultDisplay().getRotation();
         if (gyroAim.sample(event.timestamp, event.values[0], event.values[1], event.values[2], rotation, gyroRates))
-            // as nativeLook, logical pixels (0.0022 radians per pixel).
-            nativeGyro(event.timestamp, gyroRates[0], gyroRates[1], gyroRates[2], sensitivity/0.0022f, gyroAim.restart,
+            nativeGyro(event.timestamp, gyroRates[0], gyroRates[1], gyroRates[2], gyroAim.restart,
                 hasAccel, accel[0], accel[1], accel[2]);
     }
 

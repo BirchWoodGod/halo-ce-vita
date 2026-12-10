@@ -37,8 +37,9 @@ tick,player,x,y,z,vx,vy,vz,yaw,pitch,body,shield,dead,weapon,mag,reserve,frags,p
 - `#` lines: `key=value` metadata (any other comment is ignored). The first non-comment line is the header; the order of
   columns is free and columns may be left out, so an emulator trace can hold only what its memory reads give.
 - A cell may be empty (not known): it is not compared.
-- `tick`: the game's tick (30 a second). An emulator trace uses the game's own tick counter (Halo 2 on the Xbox: guest
-  phys `0x0365870c` / 2, not the 60 Hz counter); line two traces up with the diff tool's `--offset` or `--align auto`.
+- `tick`: the game's tick (30 a second). An emulator trace uses the game's own tick counter (Halo 2 on the Xbox: the u32 at
+  guest phys `0x02d498f0`, the last field of the game-time globals - short 1, short 30, float 1/30, ticks - checked by
+  gravity in gameplay round 2; round 1's `0x0365870c` / 2 does not move on every map); line two traces up with the diff tool's `--offset` or `--align auto`.
 - `player`: the player's absolute index (0 first). A row with `player` -1 holds only the globals of a tick with no player
   unit.
 
@@ -63,7 +64,7 @@ Floats are printed with 9 significant digits, so they read back to the same bits
 
 ## The actors table (`HALO_STATE_TRACE_ACTORS`, kind=actors)
 
-AI behaviour beside the emulator's: a row per AI actor per traced tick, the same CSV rules ("actor" keys the rows; the
+Halo 3 levels: AI behaviour beside the emulator's, a row per AI actor per traced tick, the same CSV rules ("actor" keys the rows; the
 tool diffs it like the objects file). This build writes every column; an emulator trace writes what its memory gives
 (Halo 3 in Xenia: `work/h3-ai/tools/xtrace.py`, local, from raw recordings) and leaves the rest empty.
 
@@ -86,13 +87,19 @@ tool diffs it like the objects file). This build writes every column; an emulato
 after the player's first shot), rounds, bursts (rounds 0.3 s apart or nearer: count, mean length and duration), grenades,
 nearest approach; the allies' rounds and distance to the player; the player's hits taken.
 
+On a Halo 2 level the same file holds the Halo 2 AI spec's columns instead (`tick,actor,character,squad,team,x,y,z,speed,
+status,beh,action,target,distance,body,shield,fire,unit,crouch`: status on the spec's 0..9 scale, beh the spec's
+behaviour name, `h2_ai_spec.inc`), written without `HALO_STATE_TRACE` too, with `HALO_STATE_TRACE_EVENTS=<file>`'s
+event rows (`tick,kind,id,other,a,b,c,d,text`). The header is written with the first row, once the game is known.
+
 ## The diff tool
 
     python3 tools/state_trace_diff.py A.csv B.csv                     # ours vs ours: exact
     python3 tools/state_trace_diff.py ours.csv xemu.csv --align auto  # ours vs an emulator: tolerances
     python3 tools/state_trace_diff.py A.csv B.csv --fields x,y,z,body --tol x=0.05 --offset -412 --json out.json
 
-It matches rows by (tick + offset, player), compares every column both traces have, and prints the first differing tick,
+It matches rows by (tick + offset, player) - a trace whose game reverted (a cinematic skip, a checkpoint revert) plays
+ticks again, and each pass after a revert is kept apart and matched with the other trace's same pass -, compares every column both traces have, and prints the first differing tick,
 player and field (and the other fields that differ on that row), then a per-field summary (rows compared, rows over the
 tolerance, largest difference and its tick, first difference). Traces from the same source compare exactly; from different
 sources with default tolerances (position 0.01 wu, velocity 0.05 wu/s, angles 0.002 rad, vitality 0.005), without the
@@ -108,7 +115,7 @@ network namespace, with HOME/XDG/Mesa/DXVK caches in its run folder and the log 
 |---|---|
 | `xvfb.sh start|stop N...` | Xvfb displays (the modes need an OpenGL window; SDL's dummy driver leaves them off) |
 | `run.sh MAP SECS NAME [ENV...]` | one run (`GAME=h3|h2`, `ASAN=1`, `DISP=`, `NSPID=` to share another run's namespace) |
-| `replay_check.sh determinism|baseline|check SCENARIO...` | record + two replays must agree; keep a baseline; replay a baseline with this build and diff (first tick/field) |
+| `replay_check.sh determinism|baseline|check SCENARIO...` | record + two replays must agree; keep a baseline; replay a baseline with this build and diff (first tick/field); `check` replays as many ticks as the baseline holds and fails when the row counts differ |
 | `sanitize.sh TAG h3|h2 [RUN...]` | the regression games on `build/linux-asan` (`tools/sanitized_build.py --build linux --clean --recover`) |
 | `asan_report.py --src ROOT RUNDIR...` | the sanitizer reports, deduplicated by kind and top frames |
 | `ubsan.supp` | UBSan suppressions: `function` (the decompiled engine's stdcall / per-type callbacks through generic pointers) and `pointer-overflow` in tag_relocate.c (relocation by an unsigned difference) |
@@ -116,3 +123,24 @@ network namespace, with HOME/XDG/Mesa/DXVK caches in its run folder and the log 
 Determinism needs: the bots' path searches in the tick (`HALO_MPBOT_THREAD=0`; on their helper thread a result lands on
 any tick), and a campaign recording without the bot input's A press (it skips the opening cinematic, read from the pad,
 not from the recorded actions: the scripts record campaign levels with `look:7`).
+
+Scenarios, and what each can and cannot catch (a scenario only catches a change in what it runs):
+
+| Scenario | What runs | Catches | Cannot catch |
+|---|---|---|---|
+| `h3-guardian` (`-solo`) | Guardian slayer, the scripted bot (+3 bots) | H3 multiplayer movement, weapons, damage between players, bots' AI | campaign AI, vehicles |
+| `h3-sierra` | Sierra 117 start, `look:7` | H3 campaign load, scripts, the opening's actors | fights (no shot fired by the player) |
+| `h2-lockout` | Lockout slayer, the scripted bot (`bot:7`) | H2 multiplayer movement, weapons, shots and damage on a player, respawns, the level's objects | AI, vehicles, explosions beside cover |
+| `h2-01a-cage` | 01a, the player put beside the unpowered zapper cage at tick 300, no input | phantoms (a powered-off device's must not pull), 01a's training scripts | weapons, damage, AI fights |
+| `h2-03a` | 03a, intro skipped at L60, the play harness (`@h2run play`) walks the Chief from L90 into e1's first fight (Grunts/Jackals from ~tick 860), no pad input | H2 campaign AI (enemies and Marines), the player's shots, damage both ways, the harness's route choice, scripts, BSP switches | vehicles, explosions beside cover (only if a grenade lands near one), multiplayer |
+| `h2-03a-still` | round 4's `h2-03a`: intro skipped, the player stands (`look:7`) | loads, object counts, scripts, the revert path | any AI, weapon or damage rule (no shot, no damage; the actors' digest is constant after row 63) |
+| `h2-01b-blast` | 01b, intro skipped at L60, the harness from L90 walks round 4's stand route to 76.80 -32.60 behind the loose trashcan; the bulkhead's two `damage_new` frag blasts (~tick 1178); the can thrown; wave 1 placed; 1700 ticks (the route test ends the game after its stay) | area damage against cover (the trashcan on the line keeps him unhurt - retail's outcome; under `HALO_H2_AOE_SPREAD_OLD=1` or `HALO_H2_AOE_NO_OBJECTS=1` he dies and the trace differs from the blast's tick), crates thrown, wave 1's placement and first moves | multiplayer explosions, partial structure cover, vehicles |
+
+`h2-01b` is retired: its player falls out of the world at tick 564 and no actor lives, so it checks nothing. A scenario run
+by the play harness reads no pad: the recording holds no input and every replay runs the same harness, so it checks the
+harness's choices with the game's.
+
+A baseline's `build.txt` names the binary that recorded it - path, md5 and commit (`BIN_COMMIT_H2=` / `BIN_COMMIT_H3=`,
+else the `README.txt` line next to the binary that carries its md5 - "unknown" when no line does -, else the worktree's
+HEAD marked as such) - and every summary names the binary checked. The binary is hashed before each run and after it: a
+binary rebuilt during a run fails the run. A baseline recorded again is first copied to `baselines/SCENARIO.old-<time>/`.

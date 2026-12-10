@@ -18,6 +18,7 @@ NUMBER_OF_BITMAP_FORMATS); past them only the port's own marks */
 #define CONTENT_BITMAP_FORMATS 18
 /* the block-compressed ones (DXT1, DXT3, DXT5) */
 #define CONTENT_BITMAP_FORMAT_DXT1 14
+#define CONTENT_BITMAP_FORMAT_DXT3 15
 #define CONTENT_BITMAP_FORMAT_DXT5 16
 
 /* a format's bits per pixel, 0 for none or one past the table */
@@ -39,6 +40,26 @@ static inline int content_bitmap_format_bytes(int format)
 		return 0;
 	return content_bitmap_format_bits(format) / 8;
 }
+
+/* how a DXT block's mixed colors are rounded: as the retail game's own
+decoder rounds them (source/bitmaps/s3tc/s3tc.c: the 5:6:5 ends widened by
+repeating their top bits, then 2/3 a + 1/3 b rounded half up, (a + b) / 2
+cut), for the Xbox's content; or as a PC's GPU decodes them (each mixed
+color rounded to the nearest from the 5:6:5 values, as Halo PC's Direct3D
+and MCC draw them), for Custom Edition's and MCC's */
+enum
+{
+	_content_dxt_rounding_retail,
+	_content_dxt_rounding_pc,
+};
+
+/* one DXT1, DXT3 or DXT5 4x4 block's (CONTENT_BITMAP_FORMAT_DXT1 to _DXT5)
+16 texels, row by row, as 32-bit ARGB words (alpha in the top byte). DXT3's
+and DXT5's color blocks always have four colors, as GPUs decode them;
+DXT1's three-color blocks have a transparent black. Every value is read a
+byte at a time, so a big-endian build decodes a block as a little-endian
+one does. format must be one of the three */
+void content_dxt_decode_block(int format, const unsigned char *block, int rounding, uint32_t texels[16]);
 
 /* one BC7 4x4 block's 16 texels, row by row, as 32-bit ARGB words (alpha in
 the top byte); a block of the reserved mode is transparent black */

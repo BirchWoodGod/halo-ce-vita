@@ -207,6 +207,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "text/font_group.h"
 #include "units/unit_control_data.h"
 #include "units/bipeds.h"
+#include "units/biped_definitions.h"
 #include "units/units.h"
 #include "units/vehicle_definitions.h"
 #include "units/unit_definitions.h"
@@ -282,7 +283,7 @@ enum
 {
 	/* the palette's most tags (a multiplayer map has some 60 of these
 	groups' tags, a campaign mission some 300) */
-	MAXIMUM_FORGE_PALETTE_TAGS = 512,
+	MAXIMUM_FORGE_PALETTE_TAGS = 1024,
 	/* the movement speeds (White) */
 	_forge_speed_slow = 0,
 	_forge_speed_normal,
@@ -397,13 +398,24 @@ enum
 static char const *const forge_category_names[NUMBER_OF_FORGE_CATEGORIES] =
 {
 	"VEHICLES", "WEAPONS", "EQUIPMENT", "SCENERY", "AI", "CAMPAIGN VEHICLES", "CAMPAIGN OBJECTS", "TELEPORTERS",
-	"OBJECTIVES", "SPAWNING", "AI ROUTES", "VOLUMES", "EFFECTS", "DECALS",
+	"OBJECTIVES", "SPAWNING", "AI ROUTES", "VOLUMES", "EFFECTS", "DECALS", "DEVICES", "BIPEDS", "OTHER MAPS",
 };
 /* (the log's and the console's) */
 static char const *const forge_category_log_names[NUMBER_OF_FORGE_CATEGORIES] =
 {
 	"vehicles", "weapons", "equipment", "scenery", "ai", "campaign_vehicles", "campaign_objects", "teleporters",
-	"objectives", "spawning", "ai_routes", "volumes", "effects", "decals",
+	"objectives", "spawning", "ai_routes", "volumes", "effects", "decals", "devices", "bipeds", "other_maps",
+};
+/* (game.forge_full_list) the Forge menu's categories in its order: DEVICES
+and BIPEDS after SCENERY, OTHER MAPS after the campaign's. With it off, the
+first NUMBER_OF_FORGE_CATEGORIES - 3 in forge.h's order, as before */
+static short const forge_category_full_order[NUMBER_OF_FORGE_CATEGORIES] =
+{
+	_forge_category_vehicles, _forge_category_weapons, _forge_category_equipment, _forge_category_scenery,
+	_forge_category_devices, _forge_category_bipeds, _forge_category_ai, _forge_category_campaign_vehicles,
+	_forge_category_campaign_objects, _forge_category_other_maps, _forge_category_teleporters,
+	_forge_category_objectives, _forge_category_spawning, _forge_category_ai_routes, _forge_category_volumes,
+	_forge_category_effects, _forge_category_decals,
 };
 /* (forge_spawns.inc) the markers' categories' items (SPAWNING's,
 TELEPORTERS', OBJECTIVES'), its kinds' names */
@@ -1102,6 +1114,10 @@ static boolean forge_campaign_map_loaded(void);
 static short forge_campaign_spawn_location(long player_index, struct player_starting_location *location);
 static void forge_category_choose(short category, short item_index);
 static short forge_map_of_level(char const *level_name);
+static boolean forge_full_list(void);
+static void forge_campaign_seats_tune(void);
+static void forge_variant_capture_packs(struct forge_file_layout *layout);
+static void forge_variant_bring_in(struct forge_file_layout const *layout);
 static void forge_rotate_snap_text(char *text, size_t size);
 /* ---- the sky and fog (forge_environment.inc) */
 static void forge_environment_clear(void);
@@ -1160,17 +1176,18 @@ static void forge_name_words(
 	name[length] = 0;
 }
 
-/* a tag's readable name (forge_names, else its last part as words) */
-static void forge_tag_readable_name(
-	long tag_index,
+/* a tag path's readable name (forge_names, else its last part as words) */
+static void forge_path_readable_name(
+	char const *path,
 	char *name,
 	size_t size)
 {
 	char leaf[FORGE_NAME_SIZE];
 	char const *found;
+	char const *slash = path ? strrchr(path, '\\') : NULL;
 	size_t length;
 
-	csstrncpy(leaf, forge_tag_leaf(tag_index), sizeof(leaf) - 1);
+	csstrncpy(leaf, slash ? slash + 1 : (path ? path : "?"), sizeof(leaf) - 1);
 	leaf[sizeof(leaf) - 1] = 0;
 	length = strlen(leaf);
 	if (length > 3 && !strcmp(leaf + length - 3, "_mp"))
@@ -1194,6 +1211,15 @@ static void forge_tag_readable_name(
 		snprintf(name, size, "%s", found);
 	else
 		forge_name_words(leaf, name, size);
+}
+
+/* a tag's readable name (forge_names, else its last part as words) */
+static void forge_tag_readable_name(
+	long tag_index,
+	char *name,
+	size_t size)
+{
+	forge_path_readable_name(tag_get_name(tag_index), name, size);
 }
 
 /* whether no trigger of a weapon tag can be aimed (each fires along its
@@ -1271,21 +1297,30 @@ static short forge_tag_category(
 	unsigned long group_tag = tag_get_group_tag(tag_index);
 	char const *name = tag_get_name(tag_index);
 
-	if (!name || strstr(name, "cinematic"))
+	/* (game.forge_full_list: a cinematic's objects too, not its characters) */
+	if (!name || (strstr(name, "cinematic") && (!forge_full_list() || group_tag == ACTOR_VARIANT_DEFINITION_TAG)))
 		return NONE;
 	/* (a tag brought in from a campaign map: a character, or one of a
 	pack's own vehicles or objects, in the campaign's categories; what they
-	need - their weapons, effects - none: forge_ai_tags.c) */
+	need - their weapons, effects - none: forge_ai_tags.c. An object
+	brought in from another map by OTHER MAPS: in its group's category) */
 	if (forge_ai_tags_source_map(tag_index))
 	{
 		if (!forge_ai_tags_offered(tag_index))
 			return NONE;
-		if (group_tag == VEHICLE_DEFINITION_TAG)
-			return _forge_category_campaign_vehicles;
-		if (group_tag == FORGE_SCENERY_DEFINITION_TAG || group_tag == MACHINE_DEFINITION_TAG ||
-			group_tag == CONTROL_DEFINITION_TAG || group_tag == LIGHT_FIXTURE_DEFINITION_TAG)
+		if (!forge_ai_tags_imported(tag_index))
 		{
-			return _forge_category_campaign_objects;
+			/* (a faction's biped: its character is offered, not the body -
+			a hunter's biped is named as its actor variant is) */
+			if (group_tag == BIPED_DEFINITION_TAG)
+				return NONE;
+			if (group_tag == VEHICLE_DEFINITION_TAG)
+				return _forge_category_campaign_vehicles;
+			if (group_tag == FORGE_SCENERY_DEFINITION_TAG || group_tag == MACHINE_DEFINITION_TAG ||
+				group_tag == CONTROL_DEFINITION_TAG || group_tag == LIGHT_FIXTURE_DEFINITION_TAG)
+			{
+				return _forge_category_campaign_objects;
+			}
 		}
 	}
 	switch (group_tag)
@@ -1324,9 +1359,16 @@ static short forge_tag_category(
 			return NONE;
 		return strstr(name, "grenade") ? _forge_category_weapons : _forge_category_equipment;
 	case FORGE_SCENERY_DEFINITION_TAG:
+		return _forge_category_scenery;
 	case MACHINE_DEFINITION_TAG:
 	case CONTROL_DEFINITION_TAG:
-		return _forge_category_scenery;
+		return forge_full_list() ? _forge_category_devices : _forge_category_scenery;
+	/* (game.forge_full_list: the map's light fixtures, and its bipeds - each
+	a unit that stands where it is put, no AI -) */
+	case LIGHT_FIXTURE_DEFINITION_TAG:
+		return forge_full_list() ? _forge_category_devices : NONE;
+	case BIPED_DEFINITION_TAG:
+		return forge_full_list() ? _forge_category_bipeds : NONE;
 	case ACTOR_VARIANT_DEFINITION_TAG:
 		/* (an AI character: one that names its unit, not a vehicle's crew
 		- a dropship's gunner, a turret's) */
@@ -1358,6 +1400,7 @@ static void forge_palette_build(
 	{
 		VEHICLE_DEFINITION_TAG, WEAPON_DEFINITION_TAG, EQUIPMENT_DEFINITION_TAG, FORGE_SCENERY_DEFINITION_TAG,
 		MACHINE_DEFINITION_TAG, CONTROL_DEFINITION_TAG, ACTOR_VARIANT_DEFINITION_TAG, LIGHT_FIXTURE_DEFINITION_TAG,
+		BIPED_DEFINITION_TAG,
 	};
 	short group_index;
 	short index;
@@ -4004,6 +4047,8 @@ static boolean forge_variant_capture(
 		/* (the map's own objects it takes away) */
 		forge_map_objects_capture(layout);
 	}
+	/* (the maps its objects from other maps came from: OTHER MAPS) */
+	forge_variant_capture_packs(layout);
 	if (skipped)
 		platform_log("forge: %d placed objects left out of the layout", skipped);
 	snprintf(layout->title, sizeof(layout->title), "%s", title);
@@ -4094,7 +4139,10 @@ static void forge_variant_apply(
 	/* (its effects and decals of the campaign maps' tags, brought in after
 	the map's load: forge_effects.inc) */
 	if (!round)
+	{
 		forge_effects_from_layout_brought_in(layout);
+		forge_variant_bring_in(layout);
+	}
 	for (index = 0; index < layout->path_count && index < FORGE_FILE_MAXIMUM_PATHS; index++)
 	{
 		short entry;
@@ -4438,6 +4486,417 @@ boolean forge_enabled(
 	return config_boolean("game.forge") != 0;
 }
 
+/* game.forge_full_list (HALO_FORGE_FULL_LIST): the Forge menu lists every
+object the map's tags have (DEVICES, BIPEDS, a cinematic's objects), and
+OTHER MAPS brings in objects of the other maps in the maps folder
+(forge_ai_tags_import). Off, the menu is as it was */
+static boolean forge_full_list(
+	void)
+{
+	return forge_enabled() && config_boolean("game.forge_full_list") != 0;
+}
+
+/* (forge_ai_tags.c) objects of other maps brought in only with the setting
+on, in a Forge game or a layout played, local (as all of Forge is) */
+boolean forge_ai_tags_import_allowed(
+	void)
+{
+	return forge_full_list() && (forge_globals.game_active || forge_globals.game_requested) &&
+		game_connection() == _game_connection_local;
+}
+
+/* (forge_ai_tags.c) whether OTHER MAPS offers a tag of another map: one of
+the groups Forge places (not an AI character: the factions bring those),
+a path a layout can name, and none the palette leaves out by name (a
+vehicle's gun, the flag, the ball, a character's weapon, the unfinished
+gravity rifle, a cinematic's) */
+boolean forge_ai_tags_catalog_offers(
+	unsigned long group_tag,
+	char const *path)
+{
+	switch (group_tag)
+	{
+	case VEHICLE_DEFINITION_TAG:
+	case EQUIPMENT_DEFINITION_TAG:
+	case FORGE_SCENERY_DEFINITION_TAG:
+	case MACHINE_DEFINITION_TAG:
+	case CONTROL_DEFINITION_TAG:
+	case LIGHT_FIXTURE_DEFINITION_TAG:
+	case BIPED_DEFINITION_TAG:
+		break;
+	case WEAPON_DEFINITION_TAG:
+		if (!strncmp(path, "vehicles\\", 9) || !strncmp(path, "weapons\\flag\\", 13) ||
+			!strncmp(path, "weapons\\ball\\", 13) || !strncmp(path, "characters\\", 11) ||
+			!strncmp(path, "weapons\\gravity rifle\\", 22))
+		{
+			return FALSE;
+		}
+		break;
+	default:
+		return FALSE;
+	}
+	return !strstr(path, "cinematic") && forge_file_path_valid(path, (int)strlen(path));
+}
+
+/* ---- OTHER MAPS (game.forge_full_list): the maps in the maps folder, and
+the objects of the one chosen that Forge brings in */
+
+/* (forge_ai_tags.c's FORGE_AI_MAXIMUM_CATALOG) */
+#define FORGE_OTHER_MAP_MAXIMUM_ITEMS 1024
+
+static struct
+{
+	/* the maps listed (forge_maps' indices), once a session */
+	boolean listed;
+	short maps[NUMBEROF(forge_maps)];
+	short map_count;
+	/* the map chosen (forge_maps' index), NONE: the maps are listed */
+	short map;
+	/* its objects: the catalog's entries this map has not of its own, in
+	the order shown */
+	short items[FORGE_OTHER_MAP_MAXIMUM_ITEMS];
+	short item_count;
+} forge_other_maps = { FALSE, { 0 }, 0, NONE, { 0 }, 0 };
+
+static void forge_other_maps_reset(
+	void)
+{
+	forge_other_maps.listed = FALSE;
+	forge_other_maps.map_count = 0;
+	forge_other_maps.map = NONE;
+	forge_other_maps.item_count = 0;
+}
+
+/* the maps in the maps folder Forge reads objects from, but this one */
+static void forge_other_maps_list(
+	void)
+{
+	short map_index;
+	short current = forge_globals.game_active ? forge_map_of_level(forge_globals.game_map) : NONE;
+
+	if (forge_other_maps.listed)
+		return;
+	forge_other_maps.listed = TRUE;
+	forge_other_maps.map_count = 0;
+	for (map_index = 0; map_index < forge_map_count(); map_index++)
+	{
+		if (map_index != current && forge_ai_tags_map_readable(forge_map_short(map_index)))
+			forge_other_maps.maps[forge_other_maps.map_count++] = map_index;
+	}
+}
+
+/* (the order a map's objects are shown in) a group's place */
+static short forge_other_maps_group_order(
+	unsigned long group_tag)
+{
+	static unsigned long const groups[] =
+	{
+		VEHICLE_DEFINITION_TAG, WEAPON_DEFINITION_TAG, EQUIPMENT_DEFINITION_TAG, FORGE_SCENERY_DEFINITION_TAG,
+		MACHINE_DEFINITION_TAG, CONTROL_DEFINITION_TAG, LIGHT_FIXTURE_DEFINITION_TAG, BIPED_DEFINITION_TAG,
+	};
+	short index;
+
+	for (index = 0; index < (short)NUMBEROF(groups); index++)
+	{
+		if (groups[index] == group_tag)
+			return index;
+	}
+	return (short)NUMBEROF(groups);
+}
+
+static char const *forge_other_maps_group_name(
+	unsigned long group_tag)
+{
+	static char const *const names[] =
+	{
+		"Vehicle", "Weapon", "Equipment", "Scenery", "Machine", "Control", "Light", "Biped", "Object",
+	};
+
+	return names[forge_other_maps_group_order(group_tag)];
+}
+
+/* (sorting the items) the catalog sorted */
+static struct forge_ai_catalog_entry const *forge_other_maps_sorting;
+
+static int forge_other_maps_compare(
+	void const *a,
+	void const *b)
+{
+	struct forge_ai_catalog_entry const *left = &forge_other_maps_sorting[*(short const *)a];
+	struct forge_ai_catalog_entry const *right = &forge_other_maps_sorting[*(short const *)b];
+	short left_order = forge_other_maps_group_order(left->group_tag);
+	short right_order = forge_other_maps_group_order(right->group_tag);
+	char left_name[FORGE_NAME_SIZE];
+	char right_name[FORGE_NAME_SIZE];
+	int result;
+
+	if (left_order != right_order)
+		return left_order - right_order;
+	forge_path_readable_name(left->path, left_name, sizeof(left_name));
+	forge_path_readable_name(right->path, right_name, sizeof(right_name));
+	result = strcmp(left_name, right_name);
+	return result ? result : strcmp(left->path, right->path);
+}
+
+/* the chosen map's objects: those this map has not of its own (nor of the
+factions': the campaign's categories list those), or that were brought in
+from it */
+static boolean forge_other_maps_items(
+	short map_index)
+{
+	struct forge_ai_catalog_entry const *entries = NULL;
+	long count = forge_ai_tags_catalog(forge_map_short(map_index), &entries);
+	long index;
+
+	forge_other_maps.item_count = 0;
+	for (index = 0; entries && index < count && forge_other_maps.item_count < FORGE_OTHER_MAP_MAXIMUM_ITEMS; index++)
+	{
+		long tag_index = tag_loaded((long)entries[index].group_tag, entries[index].path);
+
+		if (tag_index == NONE || forge_ai_tags_imported(tag_index))
+			forge_other_maps.items[forge_other_maps.item_count++] = (short)index;
+	}
+	forge_other_maps_sorting = entries;
+	qsort(forge_other_maps.items, (size_t)forge_other_maps.item_count, sizeof(forge_other_maps.items[0]),
+		forge_other_maps_compare);
+	return forge_other_maps.item_count > 0;
+}
+
+boolean forge_other_maps_in_map(
+	void)
+{
+	return forge_other_maps.map != NONE;
+}
+
+boolean forge_other_maps_open(
+	short item_index)
+{
+	if (!forge_full_list() || forge_other_maps.map != NONE)
+		return FALSE;
+	forge_other_maps_list();
+	if (item_index < 0 || item_index >= forge_other_maps.map_count)
+		return FALSE;
+	if (!forge_other_maps_items(forge_other_maps.maps[item_index]))
+	{
+		forge_menu_notice(("No objects to bring in from %s"), forge_maps[forge_other_maps.maps[item_index]].name);
+		return FALSE;
+	}
+	forge_other_maps.map = forge_other_maps.maps[item_index];
+	platform_log("forge: OTHER MAPS: %s, %d objects to bring in", forge_map_short(forge_other_maps.map),
+		forge_other_maps.item_count);
+	return TRUE;
+}
+
+boolean forge_other_maps_back(
+	void)
+{
+	if (forge_other_maps.map == NONE)
+		return FALSE;
+	forge_other_maps.map = NONE;
+	forge_other_maps.item_count = 0;
+	return TRUE;
+}
+
+static short forge_other_maps_count(
+	void)
+{
+	if (!forge_full_list() || !forge_globals.game_active || forge_globals.playing)
+		return 0;
+	if (forge_other_maps.map != NONE)
+		return forge_other_maps.item_count;
+	forge_other_maps_list();
+	return forge_other_maps.map_count;
+}
+
+/* the catalog's entry of an item of the chosen map, NULL */
+static struct forge_ai_catalog_entry const *forge_other_maps_entry(
+	short item_index)
+{
+	struct forge_ai_catalog_entry const *entries = NULL;
+	long count;
+
+	if (forge_other_maps.map == NONE || item_index < 0 || item_index >= forge_other_maps.item_count)
+		return NULL;
+	count = forge_ai_tags_catalog(forge_map_short(forge_other_maps.map), &entries);
+	return entries && forge_other_maps.items[item_index] < count ? &entries[forge_other_maps.items[item_index]] : NULL;
+}
+
+static boolean forge_other_maps_item(
+	short item_index,
+	struct forge_item *item)
+{
+	struct forge_ai_catalog_entry const *entry;
+	long tag_index;
+
+	if (forge_other_maps.map == NONE)
+	{
+		short map_index;
+
+		if (item_index < 0 || item_index >= forge_other_maps.map_count)
+			return FALSE;
+		map_index = forge_other_maps.maps[item_index];
+		snprintf(item->name, sizeof(item->name), "%s", forge_maps[map_index].name);
+		snprintf(item->faction, sizeof(item->faction), "%s", forge_maps[map_index].campaign ? "Campaign" : "Multiplayer");
+		return TRUE;
+	}
+	entry = forge_other_maps_entry(item_index);
+	if (!entry)
+		return FALSE;
+	forge_path_readable_name(entry->path, item->name, sizeof(item->name));
+	snprintf(item->faction, sizeof(item->faction), "%s", forge_other_maps_group_name(entry->group_tag));
+	snprintf(item->from, sizeof(item->from), "%s", forge_maps[forge_other_maps.map].name);
+	tag_index = tag_loaded((long)entry->group_tag, entry->path);
+	item->placed = tag_index != NONE ? forge_placed_of_tag(tag_index) : 0;
+	return TRUE;
+}
+
+/* (the Forge menu's choice, the console's forge import) an object of
+another map brought in and placed in the monitor's hand: its tag, NONE */
+static long forge_other_maps_place(
+	short map_index,
+	unsigned long group_tag,
+	char const *path)
+{
+	char why[160];
+	char name[FORGE_NAME_SIZE];
+	long tag_index;
+
+	forge_path_readable_name(path, name, sizeof(name));
+	tag_index = forge_ai_tags_import(forge_map_short(map_index), group_tag, path, why, sizeof(why));
+	if (tag_index == NONE)
+	{
+		forge_menu_notice(("%s can't be brought in: %s"), name, why);
+		return NONE;
+	}
+	/* (the palette has it now; a Wraith's driver's seat a player's) */
+	forge_globals.palette_built = FALSE;
+	forge_palette_ready();
+	forge_campaign_seats_tune();
+	if (forge_palette_of_tag(tag_index) == NONE)
+	{
+		forge_menu_notice(("%s can't be placed"), name);
+		platform_log("forge: %s from %s is not one Forge places", path, forge_map_short(map_index));
+		return NONE;
+	}
+	if (forge_globals.held_marker_id)
+		forge_marker_drop();
+	if (object_try_and_get(forge_globals.held_object_index))
+		forge_drop();
+	return forge_spawn(tag_index);
+}
+
+/* (a layout read, before its paths are found) the objects of other maps it
+places, brought in from the maps its packs name (forge_files.h
+FORGE_FILE_PACK_RECIPE_MAP): each path this map lacks from the first of
+them that has it. With game.forge_full_list off they are skipped, said */
+static void forge_variant_bring_in(
+	struct forge_file_layout const *layout)
+{
+	short maps = 0;
+	short index;
+	short brought = 0;
+
+	for (index = 0; index < layout->pack_count; index++)
+		maps += layout->packs[index].recipe[0] == FORGE_FILE_PACK_RECIPE_MAP ? 1 : 0;
+	if (!maps)
+		return;
+	if (!forge_full_list())
+	{
+		platform_log("forge: the layout has objects from %d other maps: skipped (game.forge_full_list is off)", maps);
+		forge_warning_hud("This layout has objects from other maps: turn on FULL OBJECT LIST to place them.");
+		return;
+	}
+	for (index = 0; index < layout->path_count && index < FORGE_FILE_MAXIMUM_PATHS; index++)
+	{
+		struct forge_file_path const *path = &layout->paths[index];
+		short pack;
+
+		if (!forge_file_group_allowed(path->group_tag) || path->group_tag == (unsigned int)ACTOR_VARIANT_DEFINITION_TAG ||
+			tag_loaded((long)path->group_tag, path->path) != NONE)
+		{
+			continue;
+		}
+		for (pack = 0; pack < layout->pack_count; pack++)
+		{
+			char why[160];
+			short map_index;
+
+			if (layout->packs[pack].recipe[0] != FORGE_FILE_PACK_RECIPE_MAP)
+				continue;
+			map_index = forge_map_of_short(layout->packs[pack].name);
+			if (map_index == NONE || !forge_ai_tags_map_readable(layout->packs[pack].name))
+				continue;
+			if (forge_ai_tags_import(layout->packs[pack].name, (unsigned long)path->group_tag, path->path, why,
+				sizeof(why)) != NONE)
+			{
+				brought++;
+				break;
+			}
+		}
+	}
+	if (brought)
+	{
+		forge_globals.palette_built = FALSE;
+		forge_palette_ready();
+		forge_campaign_seats_tune();
+	}
+	platform_log("forge: the layout's objects from other maps: %d brought in", brought);
+}
+
+/* (a layout saved) the maps its objects from other maps came from, as its
+packs (forge_files.h FORGE_FILE_PACK_RECIPE_MAP; at most
+FORGE_FILE_MAXIMUM_PACKS: an object of a ninth map is saved, and skipped
+when read without it) */
+static void forge_variant_capture_packs(
+	struct forge_file_layout *layout)
+{
+	short index;
+
+	for (index = 0; index < layout->path_count; index++)
+	{
+		long tag_index = tag_loaded((long)layout->paths[index].group_tag, layout->paths[index].path);
+		char const *map = tag_index != NONE && forge_ai_tags_imported(tag_index) ? forge_ai_tags_source_map(tag_index) : NULL;
+		short pack;
+
+		if (!map)
+			continue;
+		for (pack = 0; pack < layout->pack_count && strcmp(layout->packs[pack].name, map); pack++)
+			;
+		if (pack < layout->pack_count || layout->pack_count >= FORGE_FILE_MAXIMUM_PACKS ||
+			strlen(map) > FORGE_FILE_PACK_NAME_SIZE)
+		{
+			continue;
+		}
+		layout->packs[pack].recipe[0] = FORGE_FILE_PACK_RECIPE_MAP;
+		layout->packs[pack].recipe[1] = 0;
+		snprintf(layout->packs[pack].name, sizeof(layout->packs[pack].name), "%s", map);
+		layout->pack_count++;
+	}
+}
+
+void forge_full_list_changed(
+	void)
+{
+	forge_globals.palette_built = FALSE;
+	forge_other_maps.map = NONE;
+	forge_other_maps.item_count = 0;
+	platform_log("forge: the full object list %s", config_boolean("game.forge_full_list") ? "on" : "off");
+}
+
+short forge_category_count(
+	void)
+{
+	return forge_full_list() ? (short)NUMBEROF(forge_category_full_order) : _forge_category_devices;
+}
+
+short forge_category_at(
+	short row)
+{
+	if (row < 0 || row >= forge_category_count())
+		return NONE;
+	return forge_full_list() ? forge_category_full_order[row] : row;
+}
+
 short forge_map_count(
 	void)
 {
@@ -4608,9 +5067,22 @@ static boolean forge_layout_read(
 	snprintf(forge_globals.variant_title, sizeof(forge_globals.variant_title), "%s", forge_variant_layout.title);
 	snprintf(forge_globals.variant_file, sizeof(forge_globals.variant_file), "%s", variant_file);
 	forge_globals.variant_pending = TRUE;
-	if (forge_variant_layout.pack_count)
-		platform_log("forge: the layout names %d scene packs, which this build has not: their objects are skipped",
-			forge_variant_layout.pack_count);
+	{
+		short pack;
+		short maps = 0;
+
+		for (pack = 0; pack < forge_variant_layout.pack_count; pack++)
+		{
+			if (forge_variant_layout.packs[pack].recipe[0] == FORGE_FILE_PACK_RECIPE_MAP)
+			{
+				maps++;
+				platform_log("forge: the layout has objects from %s", forge_variant_layout.packs[pack].name);
+			}
+		}
+		if (forge_variant_layout.pack_count > maps)
+			platform_log("forge: the layout names %d scene packs, which this build has not: their objects are skipped",
+				forge_variant_layout.pack_count - maps);
+	}
 	platform_log("forge: layout \"%s\" (%s, %d records)", forge_variant_layout.title, variant_file,
 		forge_variant_layout.record_count);
 	return TRUE;
@@ -4916,6 +5388,7 @@ void forge_map_loaded(
 	forge_globals.menu_status[0] = 0;
 	forge_globals.palette_built = FALSE;
 	forge_effect_palette_reset();
+	forge_other_maps_reset();
 	forge_globals.spawned_count = 0;
 	forge_globals.deleted_count = 0;
 	forge_globals.notice[0] = 0;
@@ -5023,6 +5496,9 @@ short forge_category_item_count(
 {
 	if (category < 0 || category >= NUMBER_OF_FORGE_CATEGORIES)
 		return 0;
+	/* (OTHER MAPS: the maps, or the chosen one's objects) */
+	if (category == _forge_category_other_maps)
+		return forge_other_maps_count();
 	/* (EFFECTS, DECALS: the map's, in a Forge game) */
 	if (category == _forge_category_effects || category == _forge_category_decals)
 		return forge_globals.game_active && !forge_globals.playing ? forge_effect_category_count(category) : 0;
@@ -5044,6 +5520,8 @@ boolean forge_category_item(
 	if (item_index < 0 || item_index >= forge_category_item_count(category))
 		return FALSE;
 	csmemset(item, 0, sizeof(*item));
+	if (category == _forge_category_other_maps)
+		return forge_other_maps_item(item_index, item);
 	if (category == _forge_category_effects || category == _forge_category_decals)
 		return forge_effect_category_item(category, item_index, item);
 	if (forge_marker_category_first(category) != NONE)
@@ -5060,7 +5538,15 @@ boolean forge_category_item(
 	/* (a Halo 3 map's kind: its price and most) */
 	forge_halo3_item_words(entry->tag_index, item->cost, sizeof(item->cost));
 	/* (brought in from a campaign map: its faction, or pack, and mission) */
-	if (forge_ai_tags_source_map(entry->tag_index))
+	if (forge_ai_tags_source_map(entry->tag_index) && forge_ai_tags_imported(entry->tag_index))
+	{
+		short map_index = forge_map_of_short(forge_ai_tags_source_map(entry->tag_index));
+
+		snprintf(item->faction, sizeof(item->faction), "%s", "Other map");
+		snprintf(item->from, sizeof(item->from), "%s", map_index != NONE ? forge_maps[map_index].name :
+			forge_ai_tags_source_map(entry->tag_index));
+	}
+	else if (forge_ai_tags_source_map(entry->tag_index))
 	{
 		short faction = forge_ai_tags_faction_of(entry->tag_index);
 		char const *name = "";
@@ -5214,6 +5700,18 @@ static void forge_category_choose(
 {
 	if (!forge_globals.active || item_index < 0 || item_index >= forge_category_item_count(category))
 		return;
+	/* (OTHER MAPS: a map's row opens its objects; an object is brought in
+	and placed) */
+	if (category == _forge_category_other_maps)
+	{
+		struct forge_ai_catalog_entry const *entry = forge_other_maps_entry(item_index);
+
+		if (forge_other_maps.map == NONE)
+			forge_other_maps_open(item_index);
+		else if (entry)
+			forge_other_maps_place(forge_other_maps.map, entry->group_tag, entry->path);
+		return;
+	}
 	if (forge_globals.held_marker_id)
 		forge_marker_drop();
 	if (object_try_and_get(forge_globals.held_object_index))
@@ -6079,7 +6577,21 @@ boolean forge_command(
 		{
 			platform_log("forge: palette %s: %d", forge_category_log_names[category],
 				forge_marker_category_first(category) != NONE ? forge_marker_category_count(category) :
-				forge_globals.palette_counts[category]);
+				category == _forge_category_other_maps ? forge_other_maps_count() : forge_globals.palette_counts[category]);
+			/* (OTHER MAPS: the maps, or the chosen one's objects) */
+			if (category == _forge_category_other_maps && !strcmp(rest, forge_category_log_names[category]))
+			{
+				struct forge_item item;
+
+				for (index = 0; index < forge_other_maps_count(); index++)
+				{
+					csmemset(&item, 0, sizeof(item));
+					if (forge_other_maps_item(index, &item))
+						platform_log("forge: other_maps %d: %s (%s%s%s)", index, item.name, item.faction, item.from[0] ? ", " : "",
+							item.from);
+				}
+				continue;
+			}
 			if (strcmp(rest, forge_category_log_names[category]) || forge_marker_category_first(category) != NONE)
 				continue;
 			for (index = 0; index < forge_globals.palette_counts[category]; index++)
@@ -6400,6 +6912,67 @@ boolean forge_command(
 		if (object_try_and_get(forge_globals.held_object_index))
 			forge_drop();
 		return forge_spawn(forge_globals.palette[entry].tag_index) != NONE;
+	}
+	if (!strcmp(word, "othermaps"))
+	{
+		/* (game.forge_full_list) "forge othermaps [<map>]": OTHER MAPS' maps
+		listed, or that map's objects (as the menu's A on its row), in the
+		log as "forge list other_maps" says them */
+		short map_index = rest[0] ? forge_map_of_word(rest) : NONE;
+		short row;
+
+		forge_other_maps_back();
+		if (map_index == NONE)
+			return forge_command("list other_maps");
+		forge_other_maps_list();
+		for (row = 0; row < forge_other_maps.map_count && forge_other_maps.maps[row] != map_index; row++)
+			;
+		return forge_other_maps_open(row) && forge_command("list other_maps");
+	}
+	if (!strcmp(word, "import"))
+	{
+		/* (game.forge_full_list) "forge import <map> <path or name>": an
+		object of another map brought in and held */
+		char map_word[32];
+		char const *what = rest;
+		struct forge_ai_catalog_entry const *entries = NULL;
+		short map_index;
+		long count;
+		long index;
+		long found = NONE;
+
+		if (!forge_globals.active || !forge_full_list())
+		{
+			platform_log("forge: import: needs the monitor and game.forge_full_list");
+			return FALSE;
+		}
+		if (!forge_word(&what, map_word, sizeof(map_word)) || (map_index = forge_map_of_word(map_word)) == NONE)
+		{
+			platform_log("forge: import: no map %s", map_word);
+			return FALSE;
+		}
+		while (*what == ' ')
+			what++;
+		count = forge_ai_tags_catalog(forge_map_short(map_index), &entries);
+		for (index = 0; entries && index < count && found == NONE; index++)
+		{
+			if (!_stricmp(entries[index].path, what))
+				found = index;
+		}
+		for (index = 0; entries && index < count && found == NONE; index++)
+		{
+			char name[FORGE_NAME_SIZE];
+
+			forge_path_readable_name(entries[index].path, name, sizeof(name));
+			if (!_stricmp(name, what) || strstr(entries[index].path, what))
+				found = index;
+		}
+		if (found == NONE)
+		{
+			platform_log("forge: import: %s has no %s to bring in", forge_map_short(map_index), what);
+			return FALSE;
+		}
+		return forge_other_maps_place(map_index, entries[found].group_tag, entries[found].path) != NONE;
 	}
 	if (!strcmp(word, "effect") || !strcmp(word, "decal"))
 	{

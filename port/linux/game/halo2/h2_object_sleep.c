@@ -1,7 +1,23 @@
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked SLP-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  SLP-1 an object is updated only while awake; activity from its type
+        update, damage update, change colours, animation and children, or a
+        creation countdown (6 ticks past the game's sixth, 0 for a machine),
+        keeps it awake; else, not woken this tick (velocity set, moved,
+        struck, attached to, animating, physics active), it sleeps. Observe:
+        objects at rest react the same when struck, pushed or reached by an
+        explosion with HALO_H2_OBJECT_SLEEP on and off (the same frames); in
+        MCC, a rack's weapons shot after a long idle.
+  SLP-2 a live biped is woken every tick; a dead one while its body's
+        physics run. Observe: a body's ragdoll in MCC coming to rest and
+        being shot again. */
+
 /* Halo 2's object sleep, on a Halo 2 level.
 
-Halo 2's tick (the Xbox decompilation, retail 0xb6f10, 0xbc470, 0xb7060,
-0xbba20, 0xb7360) updates an object only while a header flag says it is
+Halo 2's tick (SLP-1) updates an object only while a header flag says it is
 AWAKE. Its update collects "activity" from the type update (slot 0x40: a
 scenery's animation of more than one frame, an item not at rest or at rest
 on another object, a weapon's state timers, a machine's device state
@@ -9,7 +25,7 @@ changing, a live biped always), the damage update (shields recharging, stun
 ticks), the change colours, the animation blending and each child; while a
 creation countdown runs (6 ticks when the game is past its sixth, 0 for a
 machine) the object stays awake; with the countdown done, no activity and
-not WOKEN this tick (0xbba20: something set its velocity, moved it, struck it,
+not WOKEN this tick (SLP-1: something set its velocity, moved it, struck it,
 attached to it, its animation runs, its physics body is active) the object
 goes to sleep: the pass skips it, and nothing of it is recomputed, until
 something wakes it. The node matrices, bounding sphere and lights are
@@ -363,9 +379,9 @@ boolean h2_object_sleep_type_activity(
 	switch (type)
 	{
 	case _object_type_biped:
-		/* 0xdd360: a live biped is woken every tick; a dead one while its
+		/* SLP-2: a live biped is woken every tick; a dead one while its
 		animation runs (0x113e40) or its body moves - its havok bodies active
-		(0xbc5e0: physics_disabled clear) = here its ragdoll awake; a kept
+		(SLP-2: physics_disabled clear) = here its ragdoll awake; a kept
 		ragdoll asleep sleeps with it (HALO_H2_CORPSE_SLEEP=0: awake while it
 		has any ragdoll pose, as before) */
 		if (!TEST_FLAG(object->object.damage_flags, _object_dead_bit) ||
@@ -384,7 +400,7 @@ boolean h2_object_sleep_type_activity(
 		{
 			struct item_datum *item = (struct item_datum *)object;
 
-			/* 0x10b4d0: an item not at rest is woken every tick; at rest on
+			/* SLP-1: an item not at rest is woken every tick; at rest on
 			another object it stays awake (watching that object) */
 			if (!TEST_FLAG(object->object.flags, _object_at_rest_bit))
 			{
@@ -406,7 +422,7 @@ boolean h2_object_sleep_type_activity(
 		{
 			struct scenery_datum *scenery = (struct scenery_datum *)object;
 
-			/* 0x10a2f0: animating with more than one frame; (a Halo 2 prop
+			/* SLP-1: animating with more than one frame; (a Halo 2 prop
 			whose physics body moves, ragdolls_props.c) */
 			if (TEST_FLAG(scenery->flags, 0))
 			{
@@ -440,7 +456,7 @@ boolean h2_object_sleep_type_activity(
 		{
 			struct device_datum *device = (struct device_datum *)object;
 
-			/* 0x1152e0: moved -> woken; the device state changing -> active */
+			/* SLP-1: moved -> woken; the device state changing -> active */
 			if (device->device.position != snapshot->position || device->device.power != snapshot->power)
 			{
 				h2_object_sleep_wake(object_index);
@@ -448,7 +464,7 @@ boolean h2_object_sleep_type_activity(
 			}
 			if (device->device.position_velocity != 0.f || device->device.power_velocity != 0.f)
 				return TRUE;
-			/* 0x1152e0: a door machine operating automatically is active every
+			/* SLP-1: a door machine operating automatically is active every
 			update (it looks for units in its sphere every fourth tick), and one
 			fully open that closes by itself is active while it counts its open
 			time - a sleeping door never opened for a player at it (06a qz_door) */
@@ -490,7 +506,7 @@ boolean h2_object_sleep_object_activity(
 	struct object_definition *definition = object_definition_get(object->definition_index);
 	boolean active = FALSE;
 
-	/* the damage update (0xd5de0): shields charging, draining or stunned */
+	/* the damage update (SLP-1, DMG-4): shields charging, draining or stunned */
 	if (object->object.maximum_shield_vitality > 0.f &&
 		(object->object.shield_vitality != 1.f || object->object.shield_stun_ticks != 0 ||
 			TEST_FLAG(object->object.damage_flags, _object_shield_charging_bit) ||

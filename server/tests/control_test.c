@@ -1345,7 +1345,52 @@ static void test_accounts(void)
 		back.role == CONTROL_ROLE_ADMIN && back.has_totp && !memcmp(back.totp_secret, account.totp_secret, 20) &&
 		back.totp_last_step == 59704 && back.has_key && back.key[5] == 0xAB && back.created == 1791168674 &&
 		!memcmp(back.hash, account.hash, 32));
-	CHECK(control_account_check(&back, "correct horse battery") == 1);
+	CHECK(control_account_check(&back, "correct horse battery") == 1 && back.totp_clear);
+	/* (the second factor sealed with a key: not in clear in the line, read
+	back with the key, and not with another or none; the longest name fits) */
+	{
+		uint8_t totp_key[CONTROL_TOTP_KEY_BYTES];
+		char sealed_line[CONTROL_ACCOUNT_LINE];
+		char clear_secret[2 * CONTROL_TOTP_SECRET_BYTES + 1];
+		struct control_account longest = account;
+
+		memset(totp_key, 0x5A, sizeof(totp_key));
+		control_account_totp_key(totp_key);
+		CHECK(control_account_line(&account, sealed_line, sizeof(sealed_line)) > 0);
+		control_hex_text(account.totp_secret, CONTROL_TOTP_SECRET_BYTES, clear_secret);
+		CHECK(!strstr(sealed_line, clear_secret) && strstr(sealed_line, " s"));
+		CHECK(control_account_parse(sealed_line, &back) && back.has_totp && !back.totp_clear &&
+			!memcmp(back.totp_secret, account.totp_secret, 20));
+		/* (written the same each time) */
+		CHECK(control_account_line(&account, line, sizeof(line)) > 0 && !strcmp(line, sealed_line));
+		/* (an older line in clear is still read) */
+		control_account_totp_key(NULL);
+		CHECK(control_account_line(&account, line, sizeof(line)) > 0);
+		control_account_totp_key(totp_key);
+		CHECK(control_account_parse(line, &back) && back.totp_clear);
+		/* (another account's id, another key, or none: not opened) */
+		{
+			char *id_at = strstr(sealed_line, " 01020304 ");
+			char moved[CONTROL_ACCOUNT_LINE];
+
+			snprintf(moved, sizeof(moved), "%s", sealed_line);
+			memcpy(moved + (id_at - sealed_line), " 01020305 ", 10);
+			CHECK(!control_account_parse(moved, &back));
+		}
+		totp_key[0] ^= 1;
+		control_account_totp_key(totp_key);
+		CHECK(!control_account_parse(sealed_line, &back));
+		control_account_totp_key(NULL);
+		CHECK(!control_account_parse(sealed_line, &back));
+		totp_key[0] ^= 1;
+		control_account_totp_key(totp_key);
+		snprintf(longest.name, sizeof(longest.name), "%s", "abcdefghijklmnopqrstuvwxyz01234");
+		longest.created = 999999999999999999LL;
+		longest.totp_last_step = 999999999999999999LL;
+		CHECK(control_account_line(&longest, sealed_line, sizeof(sealed_line)) > 0 &&
+			control_account_parse(sealed_line, &back) && !strcmp(back.name, longest.name));
+		control_account_totp_key(NULL);
+	}
 	/* (a new password: the old one no longer) */
 	salt[0] = 10;
 	CHECK(control_account_set_password(&back, "another long password", salt, 8, 1));

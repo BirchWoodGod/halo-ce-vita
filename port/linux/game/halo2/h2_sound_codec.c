@@ -587,6 +587,329 @@ static uint32_t read_le(uint8_t const *p, int bytes)
 	return v;
 }
 
+/* (WMA, the Xbox's maps: each permutation's chunk a whole ASF file - the
+announcer's lines in shared.map, the main menu music in mainmenu.map. Read
+as the ASF specification lays one out: the header object's objects - the
+file properties' packet size, the audio stream properties' WAVEFORMATEX -,
+then the data object's packets of that size, each its error correction
+data, its length type and property flags, the lengths they say, then one
+payload or several (compressed ones: sub-payloads, each a byte's length);
+the stream's payload bytes, in order, are the WMA packets of block_align
+bytes the decoder takes) */
+enum
+{
+	ASF_OBJECT_HEADER_BYTES = 24,
+	ASF_DATA_HEADER_BYTES = 50,
+	ASF_MAXIMUM_HEADER_BYTES = 12 * 1024
+};
+
+static uint8_t const asf_header_guid[16] =
+	{ 0x30, 0x26, 0xB2, 0x75, 0x8E, 0x66, 0xCF, 0x11, 0xA6, 0xD9, 0x00, 0xAA, 0x00, 0x62, 0xCE, 0x6C };
+static uint8_t const asf_file_properties_guid[16] =
+	{ 0xA1, 0xDC, 0xAB, 0x8C, 0x47, 0xA9, 0xCF, 0x11, 0x8E, 0xE4, 0x00, 0xC0, 0x0C, 0x20, 0x53, 0x65 };
+static uint8_t const asf_stream_properties_guid[16] =
+	{ 0x91, 0x07, 0xDC, 0xB7, 0xB7, 0xA9, 0xCF, 0x11, 0x8E, 0xE6, 0x00, 0xC0, 0x0C, 0x20, 0x53, 0x65 };
+static uint8_t const asf_audio_media_guid[16] =
+	{ 0x40, 0x9E, 0x69, 0xF8, 0x4D, 0x5B, 0xCF, 0x11, 0xA8, 0xFD, 0x00, 0x80, 0x5F, 0x5C, 0x44, 0x2B };
+static uint8_t const asf_data_guid[16] =
+	{ 0x36, 0x26, 0xB2, 0x75, 0x8E, 0x66, 0xCF, 0x11, 0xA6, 0xD9, 0x00, 0xAA, 0x00, 0x62, 0xCE, 0x6C };
+
+struct asf_format
+{
+	int format, channels, rate, average;
+	uint32_t block_align;
+	uint8_t extra[32];
+	uint32_t extra_bytes;
+	int stream_number;
+	uint32_t packet_bytes;
+	/* (the data object's packets: where they start, how many bytes) */
+	uint32_t data, data_bytes;
+	/* (its length: the play duration less the preroll, in frames) */
+	uint32_t frames;
+};
+
+/* a value of an ASF length type (0 none, 1 a byte, 2 a word, 3 a dword) at
+*at, moved past; FALSE past end */
+static int asf_value(uint8_t const *p, uint32_t *at, uint32_t end, int type, uint32_t *value)
+{
+	static int const bytes[4] = { 0, 1, 2, 4 };
+	int n = bytes[type & 3];
+
+	if (*at > end || (uint32_t)n > end - *at)
+		return 0;
+	*value = n ? read_le(p + *at, n) : 0;
+	*at += (uint32_t)n;
+	return 1;
+}
+
+/* the ASF file's header read: its format and where its packets are; 0 if it
+is not one this file reads (one audio stream of WMA version 1 or 2) */
+static int asf_header_read(uint8_t const *h, uint32_t bytes, struct asf_format *f)
+{
+	uint32_t header_bytes, at;
+
+	memset(f, 0, sizeof(*f));
+	if (bytes < 30 || memcmp(h, asf_header_guid, 16))
+		return 0;
+	header_bytes = read_le(h + 16, 4);
+	if (read_le(h + 20, 4) || header_bytes < 30 || header_bytes > bytes - ASF_DATA_HEADER_BYTES)
+		return 0;
+	for (at = 30; at + ASF_OBJECT_HEADER_BYTES <= header_bytes;)
+	{
+		uint8_t const *o = h + at;
+		uint32_t size = read_le(o + 16, 4);
+
+		if (read_le(o + 20, 4) || size < ASF_OBJECT_HEADER_BYTES || size > header_bytes - at)
+			return 0;
+		if (!memcmp(o, asf_file_properties_guid, 16) && size >= 104)
+		{
+			/* (play duration and preroll: 100 ns units at 64, ms at 80;
+			the packets' size, fixed, at 92 and 96) */
+			uint32_t low = read_le(o + 64, 4), high = read_le(o + 68, 4);
+			double play = ((double)high * 4294967296.0 + (double)low) / 1.0e7 - (double)read_le(o + 80, 4) / 1000.0;
+
+			f->packet_bytes = read_le(o + 92, 4);
+			if (read_le(o + 96, 4) != f->packet_bytes)
+				return 0;
+			f->frames = play > 0.0 && play < 3600.0 ? (uint32_t)(play * 44100.0 + 0.5) : 0;
+		}
+		else if (!memcmp(o, asf_stream_properties_guid, 16) && size >= 78 && !memcmp(o + 24, asf_audio_media_guid, 16))
+		{
+			uint32_t type_bytes = read_le(o + 64, 4);
+			uint8_t const *w = o + 78;
+
+			if (f->stream_number || type_bytes < 18 || type_bytes > size - 78)
+				return 0;
+			f->stream_number = (int)(read_le(o + 72, 2) & 0x7F);
+			f->format = (int)read_le(w, 2);
+			f->channels = (int)read_le(w + 2, 2);
+			f->rate = (int)read_le(w + 4, 4);
+			f->average = (int)read_le(w + 8, 4);
+			f->block_align = read_le(w + 12, 2);
+			f->extra_bytes = read_le(w + 16, 2);
+			if (f->extra_bytes > sizeof(f->extra) || 18 + f->extra_bytes > type_bytes)
+				return 0;
+			memcpy(f->extra, w + 18, f->extra_bytes);
+		}
+		at += size;
+	}
+	if (header_bytes + ASF_DATA_HEADER_BYTES > bytes || memcmp(h + header_bytes, asf_data_guid, 16))
+		return 0;
+	f->data = header_bytes + ASF_DATA_HEADER_BYTES;
+	f->data_bytes = read_le(h + header_bytes + 16, 4);
+	if (read_le(h + header_bytes + 20, 4) || f->data_bytes < ASF_DATA_HEADER_BYTES)
+		return 0;
+	f->data_bytes -= ASF_DATA_HEADER_BYTES;
+	if (f->frames && f->rate > 0 && f->rate != 44100)
+		f->frames = (uint32_t)((double)f->frames * f->rate / 44100.0);
+	return f->stream_number && (f->format == 0x160 || f->format == 0x161) && f->block_align && f->block_align <= INPUT_BYTES &&
+		f->packet_bytes >= 16 && f->packet_bytes <= INPUT_BYTES;
+}
+
+/* (the payloads' bytes gathered into WMA packets of block_align bytes) */
+struct asf_gather
+{
+	struct wma_decoder *decoder;
+	struct wma_give *give;
+	uint8_t *packet;
+	uint32_t have, block_align;
+};
+
+static void asf_gather_bytes(struct asf_gather *g, uint8_t const *bytes, uint32_t count)
+{
+	while (count > 0)
+	{
+		uint32_t take = g->block_align - g->have < count ? g->block_align - g->have : count;
+
+		memcpy(g->packet + g->have, bytes, take);
+		g->have += take;
+		bytes += take;
+		count -= take;
+		if (g->have == g->block_align)
+		{
+			/* (a damaged packet: its frames lost, the stream goes on) */
+			wma_decoder_packet(g->decoder, g->packet, (int)g->block_align, wma_give_frames, g->give);
+			g->have = 0;
+		}
+	}
+}
+
+/* one ASF packet's payloads of the audio stream gathered; 0 if it is not
+one this reads */
+static int asf_packet_read(uint8_t const *p, uint32_t size, struct asf_format const *f, struct asf_gather *g)
+{
+	uint32_t at = 0, end, length = 0, sequence, padding = 0, payloads = 1;
+	int flags, properties, multiple, payload_type = 2;
+
+	if (!size)
+		return 0;
+	/* (error correction: its flags' low four bits its data's length) */
+	if (p[0] & 0x80)
+	{
+		if (p[0] & 0x60)
+			return 0;
+		at = 1 + (p[0] & 0x0F);
+	}
+	if (at + 2 > size)
+		return 0;
+	flags = p[at];
+	properties = p[at + 1];
+	at += 2;
+	multiple = flags & 1;
+	if (!asf_value(p, &at, size, flags >> 5, &length) || !asf_value(p, &at, size, flags >> 1, &sequence) ||
+		!asf_value(p, &at, size, flags >> 3, &padding) || at + 6 > size)
+	{
+		return 0;
+	}
+	at += 6;   /* (send time, duration) */
+	end = (length && length <= size ? length : size);
+	if (padding > end - at)
+		return 0;
+	end -= padding;
+	if (multiple)
+	{
+		if (at >= end)
+			return 0;
+		payloads = p[at] & 0x3F;
+		payload_type = p[at] >> 6;
+		at++;
+	}
+	for (; payloads > 0 && at < end; payloads--)
+	{
+		uint32_t stream, object, offset, replicated, bytes;
+
+		stream = p[at++] & 0x7F;
+		if (!asf_value(p, &at, end, properties >> 4, &object) || !asf_value(p, &at, end, properties >> 2, &offset) ||
+			!asf_value(p, &at, end, properties, &replicated) || replicated > end - at)
+		{
+			return 0;
+		}
+		at += replicated;
+		if (multiple)
+		{
+			if (!asf_value(p, &at, end, payload_type, &bytes))
+				return 0;
+		}
+		else
+			bytes = end - at;
+		if (bytes > end - at)
+			return 0;
+		(void)object;
+		/* (compressed: sub-payloads, each its length's byte and its bytes) */
+		if (replicated == 1)
+		{
+			uint32_t k = at + 1, stop = at + bytes;
+
+			while (k < stop)
+			{
+				uint32_t n = p[k++];
+
+				if (n > stop - k)
+					return 0;
+				if ((int)stream == f->stream_number)
+					asf_gather_bytes(g, p + k, n);
+				k += n;
+			}
+		}
+		else if ((int)stream == f->stream_number)
+			asf_gather_bytes(g, p + at, bytes);
+		at += bytes;
+	}
+	return 1;
+}
+
+/* an ASF chunk's stream decoded */
+static enum h2_sound_codec_status wma_asf_chunk(
+	struct h2_sound_codec_stream const *stream,
+	struct reader *reader,
+	struct frames const *frames_out,
+	void *decoder,
+	struct h2_sound_codec_chunk const *chunk,
+	uint32_t chunk_index)
+{
+	uint32_t end = chunk->offset + chunk->bytes, header_bytes, at, packet_end;
+	uint8_t const *h;
+	uint8_t *header = NULL, *packet = NULL, *gathered = NULL;
+	struct asf_format f;
+	struct wma_give give;
+	struct asf_gather g;
+	enum h2_sound_codec_status status = _h2_sound_codec_ok;
+
+	header_bytes = chunk->bytes < ASF_MAXIMUM_HEADER_BYTES ? chunk->bytes : ASF_MAXIMUM_HEADER_BYTES;
+	header = (uint8_t *)malloc(header_bytes);
+	if (!header)
+		return _h2_sound_codec_unsupported;
+	if (!(h = reader_get(reader, chunk->offset, header_bytes, end)))
+	{
+		free(header);
+		return reader->failed ? _h2_sound_codec_read_failed : _h2_sound_codec_bad_stream;
+	}
+	memcpy(header, h, header_bytes);
+	if (!asf_header_read(header, header_bytes, &f) || f.channels != stream->channels || f.rate != stream->rate ||
+		f.data > chunk->bytes || f.data_bytes > chunk->bytes - f.data)
+	{
+		free(header);
+		return _h2_sound_codec_bad_stream;
+	}
+	free(header);
+	packet = (uint8_t *)malloc(f.packet_bytes);
+	gathered = (uint8_t *)malloc(f.block_align);
+	if (!packet || !gathered || wma_decoder_init(decoder, f.format == 0x161 ? 2 : 1, f.channels, f.rate, f.average,
+		(int)f.block_align, f.extra, (int)f.extra_bytes) != 0)
+	{
+		free(packet);
+		free(gathered);
+		return _h2_sound_codec_unsupported;
+	}
+	give.frames_out = frames_out;
+	give.frame_len = wma_decoder_delay((struct wma_decoder const *)decoder) / 2;
+	give.index = 0;
+	give.valid_from = 0;
+	give.first = chunk_index == 0 ? (int64_t)stream->first_frame : 0;
+	g.decoder = (struct wma_decoder *)decoder;
+	g.give = &give;
+	g.packet = gathered;
+	g.have = 0;
+	g.block_align = f.block_align;
+	packet_end = chunk->offset + f.data + f.data_bytes;
+	for (at = chunk->offset + f.data; at + f.packet_bytes <= packet_end && !frames_out->done(frames_out->context); at += f.packet_bytes)
+	{
+		uint8_t const *p = reader_get(reader, at, f.packet_bytes, end);
+
+		if (!p)
+		{
+			status = reader->failed ? _h2_sound_codec_read_failed : _h2_sound_codec_bad_stream;
+			break;
+		}
+		memcpy(packet, p, f.packet_bytes);
+		if (!asf_packet_read(packet, f.packet_bytes, &f, &g))
+		{
+			status = _h2_sound_codec_bad_stream;
+			break;
+		}
+	}
+	if (status == _h2_sound_codec_ok)
+		wma_decoder_flush((struct wma_decoder *)decoder, wma_give_frames, &give);
+	free(packet);
+	free(gathered);
+	return status;
+}
+
+/* (h2_sound.c) an Xbox map's WMA chunk's length in frames, from its ASF
+header's first `bytes` bytes; 0 if it is not an ASF file this reads */
+uint32_t h2_sound_codec_asf_frames(void const *header, uint32_t bytes, int *channels, long *rate)
+{
+	struct asf_format f;
+
+	if (!asf_header_read((uint8_t const *)header, bytes, &f))
+		return 0;
+	if (channels)
+		*channels = f.channels;
+	if (rate)
+		*rate = f.rate;
+	return f.frames;
+}
+
 static enum h2_sound_codec_status wma_stream(
 	struct h2_sound_codec_stream const *stream,
 	struct reader *reader,
@@ -614,6 +937,21 @@ static enum h2_sound_codec_status wma_stream(
 			break;
 		}
 		end = chunk->offset + chunk->bytes;
+		/* (the Xbox's: a whole ASF file) */
+		{
+			uint8_t const *guid = reader_get(reader, chunk->offset, 16, end);
+
+			if (!guid)
+			{
+				status = reader->failed ? _h2_sound_codec_read_failed : _h2_sound_codec_bad_stream;
+				break;
+			}
+			if (!memcmp(guid, asf_header_guid, 16))
+			{
+				status = wma_asf_chunk(stream, reader, frames_out, decoder, chunk, chunk_index);
+				continue;
+			}
+		}
 		if (!(header = reader_get(reader, chunk->offset, 64 + 18, end)))
 		{
 			status = reader->failed ? _h2_sound_codec_read_failed : _h2_sound_codec_bad_stream;
@@ -716,6 +1054,12 @@ static enum h2_sound_codec_status wma_stream(
 {
 	(void)stream; (void)reader; (void)frames_out;
 	return _h2_sound_codec_unsupported;
+}
+
+uint32_t h2_sound_codec_asf_frames(void const *header, uint32_t bytes, int *channels, long *rate)
+{
+	(void)header; (void)bytes; (void)channels; (void)rate;
+	return 0;
 }
 #endif
 

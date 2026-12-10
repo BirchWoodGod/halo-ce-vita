@@ -324,6 +324,7 @@ symbols in this file:
 #ifndef HALO_CONSOLE_NO_FORGE
 #include "forge.h" /* port: port/linux/game/forge_ai_move.inc */
 #endif
+#include "opensauce_units.h" /* port: port/linux/game/opensauce_units.c */
 
 /* ---------- constants */
 
@@ -1796,7 +1797,10 @@ static void actor_input_update(
 						actor->meta.team_index,
 						threat->object.owner_team_index))
 				{
-					actor->input.melee_attacker_attached = TRUE;
+					/* port: unless it rides a seat of the unit's that
+					its own AI ignores, OpenSauce's (only on an OpenSauce
+					map: port/linux/game/opensauce_units.c) */
+					actor->input.melee_attacker_attached = opensauce_units_rider_alarms(threat_index);
 				}
 				else if (threat->object.type == _object_type_projectile)
 				{
@@ -2413,7 +2417,7 @@ void actor_customize_unit(
 			unit_index,
 			&actor_variant_definition->unit.maximum_body_vitality,
 			&actor_variant_definition->unit.maximum_shield_vitality);
-	}
+	} HALO2({ extern void h2_ai_spec_legendary_vitality(long unit_index, struct actor_variant_definition const *variant); h2_ai_spec_legendary_vitality(unit_index, actor_variant_definition); })
 
 	if (actor_variant_definition->unit.forced_shader_permutation_index)
 	{
@@ -3508,7 +3512,7 @@ void actor_handle_unit_effect(
 	if (game_connection() == _game_connection_local && ai_debug.deaf)
 	{
 		deaf = TRUE;
-	}
+	} HALO2({ extern boolean h2_ai_spec_deaf_to(long actor_index, long prop_index, short effect_type); if (h2_ai_spec_deaf_to(actor_index, prop_index, effect_type)) deaf = TRUE; })
 
 	if (prop->unit_effect == NONE || prop->unit_effect <= effect_type)
 	{

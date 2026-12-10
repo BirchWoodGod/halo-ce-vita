@@ -21,7 +21,8 @@ from tools.gamespy_fake_master import (  # noqa: E402
     CAPTURED_CHALLENGE, CAPTURED_RESPONSE, FakeMaster, challenge_response, parse_pairs, parse_qr2_sections)
 
 HARNESS_SOURCES = [ROOT / "server" / "tests" / "gamespy_harness.c", ROOT / "server" / "platform" / "gamespy_listing.c",
-                   ROOT / "server" / "platform" / "ce_transport.c", ROOT / "server" / "platform" / "ce_messages.c"]
+                   ROOT / "server" / "platform" / "ce_transport.c", ROOT / "server" / "platform" / "ce_messages.c",
+                   ROOT / "port" / "linux" / "src" / "ce_wire.c"]
 def compiler():
     for name in ("clang", "cc", "gcc"):
         path = shutil.which(name)
@@ -228,24 +229,24 @@ def test_replies_to_one_address_are_limited(server):
 
 
 
-def reply_place(address):
-    """the listing's place for an address (gamespy_listing.c, reply_allowed)"""
-    return ((address * 2654435761) & 0xFFFFFFFF) >> 24
-
-
-def test_addresses_in_one_place_share_a_limit(harness):
-    """Two addresses that hash to the same place, taking turns: neither
-    starts the other's count again, so between them they get no more than
-    one address's replies a second."""
+def test_addresses_have_their_own_limit(harness):
+    """Each address is counted by itself: two addresses taking turns get
+    one address's replies a second each, and neither's count is the
+    other's (an address can't use up a stranger's replies)."""
     first = 0x0100007F
-    second = next(address for address in range(first + 1, first + 0x1000000)
-                  if reply_place(address) == reply_place(first))
+    second = 0x0200007F
     out = subprocess.run([str(harness), "replies", "40", hex(first), hex(second)], capture_output=True, text=True,
                          check=True).stdout.split()
-    assert sum(map(int, out)) <= 6, out
+    assert out == ["6", "6"], out
     out = subprocess.run([str(harness), "replies", "40", hex(first)], capture_output=True, text=True,
                          check=True).stdout.split()
     assert out == ["6"], out
+    # (sixteen addresses at once: each its own six)
+    addresses = [hex(0x0A000001 + index) for index in range(16)]
+    out = subprocess.run([str(harness), "replies", "160", *addresses], capture_output=True, text=True,
+                         check=True).stdout.split()
+    assert out == ["6"] * 16, out
+
 
 def test_many_players(harness):
     started = Server(harness, players=36)

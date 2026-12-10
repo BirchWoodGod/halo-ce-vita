@@ -1,3 +1,15 @@
+/* TO RE-DERIVE (birchwood-h2 round 10). The rules marked BIP-n here were
+taken from Halo 2 decompilations; their citations are gone and each rule
+is kept as it is until it is derived again from what can be observed -
+the real game (MCC, or the H2EK's tag test run as a program) against
+this port on the owner's maps.
+  BIP-1 a unit holds its weapon by the marker its biped's preferred gun node
+        names where the weapon has it, else by its handle node (empty in
+        every Halo 2 weapon: its origin). Observe: weapons held by Elites,
+        Brutes and Marines in MCC frames against here.
+The head test is DMG-3 (h2_damage.c); emblems only in multiplayer, EMB-4
+(h2_emblem.c). */
+
 /*
 H2_BIPED.C
 
@@ -130,14 +142,23 @@ enum
 	MULTIPURPOSE_SIZE = 128,
 };
 
-/* the most nodes a made model keeps: this engine's whole model
-(MODEL_NODES), its parts skinned their own nodes at a time (the part
-palettes, which the Vita's renderer draws too - rasterizer_xbox.c's
-rasterizer_model_part_skinning is both's: the Vita kept 43, and the
-Prophets lost their faces, wattles and jaws' leaves - their cutscene faces
-still); HALO_H2_BIPED_COLLAPSE=1 what the renderer skins at once (the
-tests) */
-#define RENDERER_NODES ((short)(getenv("HALO_H2_BIPED_COLLAPSE") ? RENDERER_SKINNED_NODES : MODEL_NODES))
+/* the most nodes a made model keeps. With part palettes (a renderer that
+skins a part's own nodes at a time, H2_RENDERER_PART_PALETTES) this engine's
+whole model, MODEL_NODES; without them what the renderer skins at once,
+RENDERER_SKINNED_NODES (node_collapse). This tree's renderer has none:
+models.c gives it the first 43 node matrices and custom_edition_part_
+palette_add is h2_engine_stubs.c's no-op, so a vertex on a node past them
+was skinned by stale constants - the cutscene faces' spikes (Miranda's
+61 nodes, her lower lips on the jaw at 46 and 47; Johnson's and Hood's 53;
+birchwood-h2 round 10). HALO_H2_BIPED_COLLAPSE=0 keeps every node (the
+spikes, for tests), =1 collapses with palettes too */
+#if defined(H2_RENDERER_PART_PALETTES)
+#define RENDERER_NODES ((short)(getenv("HALO_H2_BIPED_COLLAPSE") && strcmp(getenv("HALO_H2_BIPED_COLLAPSE"), "0") ? \
+	RENDERER_SKINNED_NODES : MODEL_NODES))
+#else
+#define RENDERER_NODES ((short)(getenv("HALO_H2_BIPED_COLLAPSE") && !strcmp(getenv("HALO_H2_BIPED_COLLAPSE"), "0") ? \
+	MODEL_NODES : RENDERER_SKINNED_NODES))
+#endif
 
 /* ---------- structures */
 
@@ -1151,7 +1172,7 @@ H2_ALIGN static boolean section_raw_read(struct h2_cache *cache, unsigned long s
 			s->strips = p, s->strips_size = rsize;
 		else if (type == 0 && primary == 0x38)
 			s->descriptors = p, s->descriptors_size = rsize;
-		else if (type == 0 && primary == 0x68)
+		else if (type == 0 && primary == h2_map_source_layout(cache)->section_node_map)
 			s->node_map = p, s->node_map_size = rsize;
 		else if (type == 2 && element >= 0 && element < 8)
 			s->buffers[element] = p, s->buffer_sizes[element] = rsize;
@@ -1328,6 +1349,9 @@ H2_ALIGN static boolean geometry_make(struct h2_cache *cache, struct made_biped 
 						}
 						o->weight = second >= 0 && weights[best] + weights[second] > 0.0f ?
 							weights[best] / (weights[best] + weights[second]) : 1.0f;
+						/* (tests: HALO_H2_BIPED_ONE_NODE=1, each vertex on its heaviest node alone) */
+						if (getenv("HALO_H2_BIPED_ONE_NODE"))
+							o->nodes[1] = o->nodes[0], o->weight = 1.0f;
 					}
 				}
 				have_position = TRUE;
@@ -1792,7 +1816,7 @@ H2_ALIGN static short shader_make(struct h2_biped_host const *host, struct made_
 	/* (an emblem - opaque\\emblem_overlay_simple, mc_emblem and elite_emblem:
 	on a multiplayer level an alpha blended overlay of a stand-in that shows
 	nothing, the player's own emblem bound as it draws (h2_emblem.h); Halo 2
-	draws none in a campaign - function_bc970's emblem_active -: not made) */
+	draws none in a campaign - EMB-4 -: not made) */
 	/* (lit alpha blended hair - transparent\lit\transparent_lit_alpha_blend_*,
 	Tartarus' white mane: drawn here, its alpha_blend_map the base map cut
 	out by its alpha, its change colour map's mask tinting it) */
@@ -2096,10 +2120,31 @@ H2_ALIGN static void node_links(short const *parents, short count, short *childr
 	}
 }
 
+/* whether a node is a finger's (l_ or r_, index, middle, pinky, ring or
+thumb, then its joint's number) */
+static boolean finger_node_name(char const *name)
+{
+	static char const *const fingers[] = { "index", "middle", "pinky", "ring", "thumb" };
+	short f;
+
+	if ((name[0] != 'l' && name[0] != 'r') || name[1] != '_')
+		return FALSE;
+	for (f = 0; f < (short)(sizeof(fingers) / sizeof(fingers[0])); f++)
+	{
+		size_t length = strlen(fingers[f]);
+
+		if (!strncmp(name + 2, fingers[f], length) && name[2 + length] >= '0' && name[2 + length] <= '9' && !name[3 + length])
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* a skeleton of more nodes than this engine's renderer skins at once
 (RENDERER_NODES) made one it does: leaf nodes of the face (eyes, brows,
-lips, throat: the Elite's, animated in cinematics, not multiplayer) and
-physics helpers left out, their vertices their parents' (stand_ins.md) */
+lips, throat: the Elite's, animated in cinematics, not multiplayer), the
+fingers' last joints and physics helpers left out, their vertices their
+parents' (stand_ins.md); then, while there is room, the face's leaves the
+cutscenes move most and the fingers' joints back */
 H2_ALIGN static void node_collapse(struct made_biped *biped)
 {
 	short n, kept = 0, remap[MAXIMUM_NODES];
@@ -2114,8 +2159,8 @@ H2_ALIGN static void node_collapse(struct made_biped *biped)
 			char const *name = biped->node_names[n];
 			boolean leaf = biped->node_child[n] == NONE;
 
-			remap[n] = (leaf && n > 0 && (!strncmp(name, "f_", 2) || !strncmp(name, "eye_", 4) || !strcmp(name, "physics_control"))) ?
-				NONE : kept++;
+			remap[n] = (leaf && n > 0 && (!strncmp(name, "f_", 2) || !strncmp(name, "eye_", 4) || !strcmp(name, "physics_control") ||
+				(finger_node_name(name) && !getenv("HALO_H2_BIPED_KEEP_FINGERS")))) ? NONE : kept++;
 		}
 		/* (room left: the face's leaves the cutscenes' graphs move most -
 		lips, mouth corners, upper eyelids, inner brows, eyes - kept back,
@@ -2174,6 +2219,33 @@ H2_ALIGN static void node_collapse(struct made_biped *biped)
 					{
 						if (kept + back + 2 > RENDERER_NODES)
 							continue;
+						remap[m] = 0;
+						back++;
+					}
+					remap[n] = 0;
+					back++;
+				}
+			}
+			/* (the fingers' last joints, a left one with its right, while
+			there is room, after the face's: a 61-node Miranda keeps her
+			lips, mouth corners and upper eyelids and loses her fingertips'
+			bend; HALO_H2_BIPED_KEEP_FINGERS=1 keeps them first, as before) */
+			for (n = 0; n < count && kept + back < RENDERER_NODES; n++)
+			{
+				if (remap[n] == NONE && biped->node_child[n] == NONE && finger_node_name(biped->node_names[n]))
+				{
+					char mirror[32];
+					short m;
+
+					snprintf(mirror, sizeof(mirror), "%c%s", biped->node_names[n][0] == 'l' ? 'r' : 'l', biped->node_names[n] + 1);
+					for (m = 0; m < count && strcmp(biped->node_names[m], mirror); m++)
+						;
+					if (m == count || remap[m] != NONE || biped->node_child[m] != NONE)
+						m = NONE;
+					if (kept + back + (m != NONE ? 2 : 1) > RENDERER_NODES)
+						continue;
+					if (m != NONE)
+					{
 						remap[m] = 0;
 						back++;
 					}
@@ -3414,6 +3486,13 @@ H2_ALIGN static void damage_write(struct h2_biped_host const *host, struct made_
 	writef(host->at(c, resistance + offsetof(struct damage_resistance, port_body_recharge_fraction)), info.body_recharge_fraction);
 	write16(host->at(c, resistance + offsetof(struct damage_resistance, shield_material_type)),
 		h2_damage_player_material_type(species, _h2_damage_shield));
+	/* (spec h2/combat-damage.md D-1, ai-elite.md E-R11, measured: on a campaign level the player's shield takes the
+	Covenant's plasma as the Elites' shields do - the plasma pistol's bolt 7.35, the plasma rifle's 10.5 (x1.5 of 4.9 / 7.0)
+	"on the player's shield and on Elite shields alike"; D-13: an explosion x0.5 on it. Here the species' multiplayer
+	material type gave 2.94 / 14.0 (01b, h2-build1's n01b-b7 trace). The shield's armor class: the energy shield class of
+	the Elite's and the Master Chief's shields (class 0, h2_damage.c), used by damage.c only with the spec's rules on in a
+	campaign level (h2_damage_class_scale) - multiplayer keeps the species' type) */
+	write16(host->at(c, resistance + offsetof(struct damage_resistance, pad0)), 0 + 1);
 	material_count = (long)read32(host->at(c, resistance + offsetof(struct damage_resistance, materials)));
 	materials = read32(host->at(c, resistance + offsetof(struct damage_resistance, materials) + 4));
 	for (i = 0; i < material_count && materials >= host->link; i++)
@@ -3525,6 +3604,22 @@ H2_ALIGN static boolean collision_write(struct h2_biped_host const *host, struct
 			host->reference(c, root + offsetof(struct collision_model, resistance.area_damage_effect), 'effe', host->tag_id(c, blood));
 	}
 	damage_write(host, biped, root);
+	/* (spec h2/combat-damage.md D-2 / answers Q-I, round 3, measured: the campaign Master Chief's body takes plasma at
+	x0.35 - "hard thin metal", the human turret's class: plasma pistol 1.715 = 4.9 x 0.35 in 148 of 156 hits, plasma rifle
+	2.45 in 5; 2 hits did 4.9 on a spot not identified. The player species' body materials take the armor class of
+	Halo 2's hard_metal_thin_hum_masterchief, used by damage.c only with the spec's rules on in a campaign level
+	(h2_damage_class_scale; multiplayer keeps the species' material type). Before: the multiplayer species' x0.6 (2.94)) */
+	if (species == _h2_damage_spartan)
+	{
+		short body_class = h2_damage_armor_class_named(cache, "hard_metal_thin_hum_masterchief");
+		long body_count = (long)read32(host->at(c, root + offsetof(struct collision_model, resistance.materials)));
+		unsigned long body_materials = read32(host->at(c, root + offsetof(struct collision_model, resistance.materials) + 4));
+
+		platform_log("h2 bipeds: %s: body armor class %d (hard_metal_thin_hum_masterchief)", biped->name, (int)body_class);
+		for (i = 0; body_class != NONE && i < body_count && body_materials >= host->link; i++)
+			write16(host->at(c, body_materials - host->link + sizeof(struct damage_resistance_material) * i +
+				offsetof(struct damage_resistance_material, pad)), (unsigned short)(body_class + 1));
+	}
 	/* Halo 2's materials: the stock model's by name; a "shield" (the
 	Jackal's arm shield: Halo 2's damage section "shield", absorbs body
 	damage: it draws on the object's shield vitality, the character's 40,
@@ -3545,7 +3640,7 @@ H2_ALIGN static boolean collision_write(struct h2_biped_host const *host, struct
 			/* (the stock model's head material - its hits headshots, damage.c
 			_damage_material_head_bit - where the model's material is of a
 			damage section flagged headshotable, 0x80: Halo 2's head test,
-			damage.cpp function_d8cb0, by the struck material's section; not
+			DMG-3, by the struck material's section; not
 			by its name. A material the model does not name has no section,
 			no headshot) */
 			{
@@ -5273,8 +5368,7 @@ H2_ALIGN struct h2_bipeds *h2_bipeds_gather(
 	}
 	/* (Halo 2 holds a unit's weapon by the weapon's marker its biped's
 	preferred_gun_node names, where the weapon has it, else by its handle
-	node - empty in every weapon of Halo 2's: its origin (unit_object_type.cpp
-	0xd0870). Each graph's weapon classes carry the marker its bipeds name
+	node - empty in every weapon of Halo 2's: its origin (BIP-1). Each graph's weapon classes carry the marker its bipeds name
 	as their grip; the bipeds sharing a graph agree in Halo 2's tags - the
 	Brute and Tartarus right_hand_brute; the Elite graph's campaign Elite
 	names none, its Arbiter right_hand_elite: that biped's unit is not marked
@@ -5692,6 +5786,18 @@ H2_ALIGN static void globals_write(struct h2_biped_host const *host, long kit_gl
 				d->values[_game_difficulty_value_enemy_recharge][3], d->values[_game_difficulty_value_rate_of_fire][0],
 				d->values[_game_difficulty_value_rate_of_fire][1], d->values[_game_difficulty_value_rate_of_fire][2],
 				d->values[_game_difficulty_value_rate_of_fire][3]);
+			platform_log("h2 difficulty: friends' scales (damage %.2f/%.2f/%.2f/%.2f, vitality %.2f/%.2f/%.2f/%.2f, shield "
+				"%.2f/%.2f/%.2f/%.2f); enemy vitality %.2f/%.2f/%.2f/%.2f, shield %.2f/%.2f/%.2f/%.2f",
+				d->values[_game_difficulty_value_friend_damage][0], d->values[_game_difficulty_value_friend_damage][1],
+				d->values[_game_difficulty_value_friend_damage][2], d->values[_game_difficulty_value_friend_damage][3],
+				d->values[_game_difficulty_value_friend_vitality][0], d->values[_game_difficulty_value_friend_vitality][1],
+				d->values[_game_difficulty_value_friend_vitality][2], d->values[_game_difficulty_value_friend_vitality][3],
+				d->values[_game_difficulty_value_friend_shield][0], d->values[_game_difficulty_value_friend_shield][1],
+				d->values[_game_difficulty_value_friend_shield][2], d->values[_game_difficulty_value_friend_shield][3],
+				d->values[_game_difficulty_value_enemy_vitality][0], d->values[_game_difficulty_value_enemy_vitality][1],
+				d->values[_game_difficulty_value_enemy_vitality][2], d->values[_game_difficulty_value_enemy_vitality][3],
+				d->values[_game_difficulty_value_enemy_shield][0], d->values[_game_difficulty_value_enemy_shield][1],
+				d->values[_game_difficulty_value_enemy_shield][2], d->values[_game_difficulty_value_enemy_shield][3]);
 		}
 		else
 			platform_log("h2 difficulty: Halo 2's block not taken (count %ld, first %.2f..%.2f)", count, easy, legendary);
@@ -6102,6 +6208,19 @@ H2_ALIGN long h2_bipeds_made_from(
 	{
 		tag = h2_cache_tag_find(cache, 'bipd', biped == H2_BIPED_SPARTAN ? "objects\\characters\\masterchief\\masterchief" :
 			"objects\\characters\\dervish\\dervish");
+	}
+	/* (menu round 3: the main menu's - its APPEARANCE screen's turning
+	player model, h2_menu.c - its own appearance bipeds, alpha_masterchief
+	and alpha_elite; the Spartan's masterchief if it has no such -
+	on the Xbox's maps alone, whose menus are laid out as the Xbox's. HALO_H2_MENU_MODEL=0: none made) */
+	if ((biped == H2_BIPED_SPARTAN || biped == H2_BIPED_ELITE) && strstr(h2_cache_scenario_path(cache), "\\ui\\mainmenu\\") &&
+		h2_map_source_kind(cache) == _h2_map_source_xbox && !(getenv("HALO_H2_MENU_MODEL") && !strcmp(getenv("HALO_H2_MENU_MODEL"), "0")))
+	{
+		tag = h2_cache_tag_find(cache, 'bipd', biped == H2_BIPED_SPARTAN ? "scenarios\\ui\\mainmenu\\alpha_temp\\alpha_masterchief" :
+			"scenarios\\ui\\mainmenu\\alpha_temp\\alpha_elite");
+		if (tag == NONE && biped == H2_BIPED_SPARTAN)
+			tag = h2_cache_tag_find(cache, 'bipd', "objects\\characters\\masterchief\\masterchief");
+		return tag;
 	}
 	return tag != NONE ? tag : h2_cache_tag_find(cache, biped_sources[biped].group, biped_sources[biped].biped);
 }

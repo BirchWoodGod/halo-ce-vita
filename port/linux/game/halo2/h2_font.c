@@ -1,3 +1,6 @@
+/* Provenance (birchwood-h2 round 10): see h2_menu_make.c (the glyph code,
+re-cited to the owner's font files). */
+
 /*
 H2_FONT.C
 
@@ -112,8 +115,8 @@ static unsigned short h2f_font_pixel(long alpha, long color)
 	return (unsigned short)((((alpha << 1) | (alpha & 1)) << 12) | color);
 }
 
-/* a glyph's run-length coded pixels to A4R4G4B4 (halo2-upstream-work's
-function_122610, as h2m_font_decode) */
+/* a glyph's run-length coded pixels to A4R4G4B4 (as h2m_font_decode,
+h2_menu_make.c) */
 static long h2f_font_decode(unsigned char const *source, long size, unsigned short *out, long out_count)
 {
 	long count = 0, color = 0xFFF;
@@ -175,6 +178,11 @@ static long h2f_font_decode(unsigned char const *source, long size, unsigned sho
 /* the player's h2_fonts folder: HALO_H2_FONTS, Halo 2's own folder's
 (d:\\halo2\\h2_fonts), else beside the folder of the maps (as h2_menu_make.c
 finds it): FALSE if not there */
+/* (the font files' units, h2f_fonts_directory: the Xbox disc's fonts are
+made for its 640x480 screens - conduit-13's ascent 16 to MCC's h2_fonts' 32,
+the menus' menu_units, h2_map_source.h -, so drawn at twice their size) */
+static short h2f_fonts_units = 1;
+
 static boolean h2f_fonts_directory(char *out, long out_size)
 {
 	char const *override = getenv("HALO_H2_FONTS");
@@ -182,6 +190,7 @@ static boolean h2f_fonts_directory(char *out, long out_size)
 	char *slash;
 	FILE *file;
 
+	h2f_fonts_units = 1;
 	if (override && *override)
 	{
 		snprintf(out, (size_t)out_size, "%s", override);
@@ -238,7 +247,10 @@ static boolean h2f_fonts_directory(char *out, long out_size)
 	*slash = 0;
 	/* (the Xbox's: the disc's fonts folder in the maps folder - h2_map_source.h) */
 	if (h2_map_source_fonts_folder(resolved, out, out_size))
+	{
+		h2f_fonts_units = 2;
 		return TRUE;
+	}
 	if (!(slash = strrchr(resolved, '/')) && !(slash = strrchr(resolved, '\\')))
 		return FALSE;
 	*slash = 0;
@@ -279,8 +291,9 @@ static long h2f_glyph_char(long k)
 static boolean h2f_point(struct h2f_made *made, struct font_header *font);
 
 /* font `font` remade from Halo 2's font file at `scale` times its size */
-static boolean h2f_make(struct h2f_made *made, struct font_header *font, real scale)
+static boolean h2f_make(struct h2f_made *made, struct font_header *font, real requested)
 {
+	real scale = requested;
 	char directory[1024], name[64], path[1200];
 	FILE *file;
 	unsigned char head[12], record[16];
@@ -297,7 +310,9 @@ static boolean h2f_make(struct h2f_made *made, struct font_header *font, real sc
 	snprintf(path, sizeof(path), "%s/%s", directory, name);
 	if (!(file = fopen(path, "rb")))
 		return FALSE;
-	platform_log("h2 font: Halo 2's font file %s", path);
+	/* (the file's own units: h2f_fonts_units) */
+	scale = requested * (real)h2f_fonts_units;
+	platform_log("h2 font: Halo 2's font file %s (units %d)", path, (int)h2f_fonts_units);
 	fseek(file, 0, SEEK_END);
 	file_size = (unsigned long)ftell(file);
 	if (file_size <= H2F_FONT_GLYPHS || fseek(file, H2F_FONT_HEADER, SEEK_SET) != 0 || fread(head, 1, sizeof(head), file) != sizeof(head))
@@ -426,7 +441,7 @@ static boolean h2f_make(struct h2f_made *made, struct font_header *font, real sc
 	fclose(file);
 	made->pixels = pixels;
 	made->pixels_size = total;
-	made->scale = scale;
+	made->scale = requested;
 	made->ascent = (short)floor(scale * (real)ascent + 0.5f);
 	made->descent = (short)floor(scale * (real)descent + 0.5f);
 	made->leading = (short)floor(scale * (real)leading + 0.5f);

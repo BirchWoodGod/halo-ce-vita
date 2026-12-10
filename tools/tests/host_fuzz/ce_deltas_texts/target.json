@@ -1,0 +1,8 @@
+{
+  "about": "the object stream's text deltas, one at a time: chat, the message of the day and the remote console, read and written back to the same bits",
+  "harness": "port/linux/tests/ce_deltas_fuzz.c",
+  "sources": ["port/linux/src/ce_deltas.c", "port/linux/src/ce_wire.c"],
+  "flags": ["-std=gnu11", "-DCE_DELTA_GROUP=4"],
+  "libraries": ["-lm"],
+  "max_len": 1402
+}

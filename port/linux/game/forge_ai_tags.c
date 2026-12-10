@@ -41,7 +41,8 @@ second for a while):
 5. the bytes those tags take (their roots, blocks, data, names, their
    models' buffers, vertices and indices) are copied end to end into the
    tag cache's room past the map's tags, which its structure bsps' loads
-   leave alone (cache_files.c), or the heap's if there is no room; every
+   leave alone (cache_files.c), or contiguous memory if there is no room
+   (a model's buffers' data is a physical address to Direct3D); every
    pointer is made the copy's, every reference and tag index the game's
    table's;
 6. those tags are added to the map's tag table after its own (and the
@@ -109,7 +110,17 @@ enum
 	/* a mission's expanded size and tag data at most */
 	FORGE_AI_MAXIMUM_FILE = 512 * 1024 * 1024,
 	FORGE_AI_MAXIMUM_TAG_DATA = 0x01600000,
-	FORGE_AI_MAXIMUM_SOURCES = 6,
+	/* (the factions' missions, at most 6, and one for each object brought
+	in from another map: forge_ai_tags_import) */
+	FORGE_AI_MAXIMUM_SOURCES = 6 + 64,
+	FORGE_AI_MAXIMUM_IMPORTS = 64,
+	/* a map's objects listed for the Forge menu's OTHER MAPS */
+	FORGE_AI_MAXIMUM_CATALOG = 1024,
+	/* what the objects brought in from other maps may take at most, all
+	together: their tags' bytes, and their pixels and samples (a data file
+	of the cache folder each) */
+	FORGE_AI_MAXIMUM_IMPORT_KEPT = 64 * 1024 * 1024,
+	FORGE_AI_MAXIMUM_IMPORT_DATA = 512 * 1024 * 1024,
 	FORGE_AI_MAXIMUM_ROOTS = 16,
 	FORGE_AI_MAXIMUM_MAPS = 4,
 	/* the tags brought in, all factions together */
@@ -348,9 +359,11 @@ struct forge_ai_source
 	struct forge_ai_extent *extents;
 	long extent_count;
 	/* the bytes kept: the characters' tags' runs, end to end (in the tag
-	cache's room past the map's tags, or the heap's) */
+	cache's room past the map's tags, or contiguous memory) */
 	byte *kept;
 	boolean kept_in_room;
+	/* (kept in the window's memory: platform_contiguous_alloc) */
+	boolean kept_contiguous;
 	unsigned long kept_size;
 	unsigned long tags_brought;
 	/* its pixels and samples: in a data file of the cache folder (made as
@@ -358,6 +371,9 @@ struct forge_ai_source
 	holds */
 	HANDLE data_file;
 	char data_path[64];
+	/* (forge_ai_tags_import) its number among the maps another map's objects
+	came from, its data file named by it; NONE: a faction's mission */
+	short import_number;
 	struct forge_ai_range *ranges;
 	long range_count;
 	unsigned long data_bytes;
@@ -403,7 +419,27 @@ static struct
 	/* each added tag's source (by absolute index - first_index) */
 	short *tag_source;
 	unsigned long milliseconds;
+	/* (the table's) the salt of the tag indices added */
+	long salt;
+	/* the objects brought in from other maps (forge_ai_tags_import): each
+	one's group, path and source */
+	struct
+	{
+		unsigned long group_tag;
+		char path[128];
+		short source;
+	} imports[FORGE_AI_MAXIMUM_IMPORTS];
+	short import_count;
+	short import_sources;
 } forge_ai_tags;
+
+/* (the Forge menu's OTHER MAPS) the last map's objects listed */
+static struct
+{
+	char map[16];
+	struct forge_ai_catalog_entry *entries;
+	long count;
+} forge_ai_catalog;
 
 /* the tag cache's room past the map's tags the bytes kept go in, and how
 much of it they take */
@@ -412,6 +448,8 @@ static unsigned long forge_ai_tag_room_size;
 static unsigned long forge_ai_tag_room_used;
 void *cache_files_tag_room(unsigned long *size);
 extern unsigned long cache_files_reserved_after_tags;
+void *platform_contiguous_alloc(unsigned long size, unsigned long alignment, unsigned long physical_address, DWORD protect);
+void platform_contiguous_free(void *address);
 
 /* ---------- private code */
 
@@ -1443,7 +1481,11 @@ static boolean source_keep(
 	}
 	else
 	{
-		source->kept = malloc(kept + 16);
+		/* (contiguous memory, as the tag cache is: a model's vertex and
+		index buffers' data is a physical address to Direct3D - the heap's
+		is not one -; none left: out of memory) */
+		source->kept = platform_contiguous_alloc(kept + 16, 16, 0, PAGE_READWRITE);
+		source->kept_contiguous = source->kept != NULL;
 	}
 	source->buffers = malloc(FORGE_AI_MAXIMUM_BUFFERS * sizeof(unsigned long));
 	walk.visited = zeroed(kept / 32 + 1, sizeof(unsigned long));
@@ -1605,7 +1647,10 @@ static boolean source_data(
 		ranges[index].position = source->data_bytes;
 		source->data_bytes += ranges[index].size;
 	}
-	snprintf(source->data_path, sizeof(source->data_path), "z:\\forge_ai_%s.dat", source->map);
+	if (source->import_number != NONE)
+		snprintf(source->data_path, sizeof(source->data_path), "z:\\forge_ai_import_%02d.dat", source->import_number);
+	else
+		snprintf(source->data_path, sizeof(source->data_path), "z:\\forge_ai_%s.dat", source->map);
 	source->data_file = CreateFileA(source->data_path, GENERIC_READ | GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
 	if (source->data_file == INVALID_HANDLE_VALUE)
 	{
@@ -1637,6 +1682,7 @@ static boolean source_read(
 	boolean ok;
 
 	csmemset(source, 0, sizeof(*source));
+	source->import_number = NONE;
 	snprintf(source->map, sizeof(source->map), "%s", map);
 	file = source_open(map, source, why, why_size);
 	if (!file)
@@ -1704,7 +1750,9 @@ static void source_free(
 	}
 	release(source->ranges);
 	release(source->buffers);
-	if (!source->kept_in_room)
+	if (source->kept_contiguous)
+		platform_contiguous_free(source->kept);
+	else if (!source->kept_in_room)
 		release(source->kept);
 	csmemset(source, 0, sizeof(*source));
 }
@@ -1893,6 +1941,14 @@ static void forge_ai_tags_clear_leftovers(
 				platform_log("forge ai: %s left behind by an earlier run: deleted", path);
 		}
 	}
+	for (map = 0; map < FORGE_AI_MAXIMUM_SOURCES; map++)
+	{
+		char path[64];
+
+		snprintf(path, sizeof(path), "z:\\forge_ai_import_%02d.dat", map);
+		if (DeleteFileA(path))
+			platform_log("forge ai: %s left behind by an earlier run: deleted", path);
+	}
 }
 
 void forge_ai_tags_loaded(
@@ -1967,6 +2023,7 @@ static boolean forge_ai_tags_bring(
 		salt = MAX(salt, instance_salt);
 	}
 	salt = (salt + 1) & 0x7FFF;
+	forge_ai_tags.salt = salt;
 	table = malloc((size_t)(existing + FORGE_AI_MAXIMUM_TAGS) * sizeof(*table));
 	forge_ai_tags.tag_source = malloc(FORGE_AI_MAXIMUM_TAGS * sizeof(short));
 	if (!table || !forge_ai_tags.tag_source)
@@ -2093,7 +2150,7 @@ takes memory: a 32-bit build has little left in one piece) */
 
 		platform_log("forge ai: %s.map: %lu tags brought in (%lu KB of tags, in the %s; %lu KB of pixels and samples in its "
 			"data file, %ld buffers)", source->map, source->tags_brought, source->kept_size >> 10,
-			source->kept_in_room ? "tag cache's room" : "heap", source->data_bytes >> 10, source->buffer_count);
+			source->kept_in_room ? "tag cache's room" : "contiguous memory", source->data_bytes >> 10, source->buffer_count);
 	}
 	for (faction = 0; faction < NUMBER_OF_FORGE_AI_FACTIONS; faction++)
 	{
@@ -2302,11 +2359,12 @@ short forge_ai_tags_faction_category(
 /* whether the Forge menu offers a tag: the map's own, an actor variant, or
 one of a pack's own objects (not a tag they need: their weapons, effects,
 the campaign's energy sword) */
+boolean forge_ai_tags_imported(long tag_index);
 boolean forge_ai_tags_offered(
 	long tag_index)
 {
 	return !tag_source(tag_index) || tag_get_group_tag(tag_index) == FORGE_AI_ACTOR_VARIANT_TAG ||
-		forge_ai_tags_faction_of(tag_index) != NONE;
+		forge_ai_tags_faction_of(tag_index) != NONE || forge_ai_tags_imported(tag_index);
 }
 
 /* the faction a character's tag is of (its actor variant's name), NONE */
@@ -2354,6 +2412,376 @@ unsigned long forge_ai_tags_load_milliseconds(
 	void)
 {
 	return forge_ai_tags.milliseconds;
+}
+
+/* ---------- other maps' objects (forge_ai_tags_import) */
+
+/* forge.c's: whether objects of other maps may be brought into this game
+(game.forge_full_list on, a local Forge game, not a layout played by the
+network), and whether a group's tag of a path is one the Forge menu would
+offer from another map */
+boolean forge_ai_tags_import_allowed(void);
+boolean forge_ai_tags_catalog_offers(unsigned long group_tag, char const *path);
+
+/* the table ready for tags brought in at any time: the factions' if they
+were, else the map's (and the menus') copied with room after them. FALSE
+if it can't be: the game's table is no longer ours (something else swapped
+it since), or no memory */
+static boolean forge_ai_tags_table_ready(
+	void)
+{
+	struct cache_file_tag_instance *table;
+	long existing;
+	long index;
+	long salt = 0;
+	void *current;
+	long current_count;
+
+	current = cache_files_tag_instances(&current_count);
+	if (forge_ai_tags.loaded)
+	{
+		if (current != (void *)forge_ai_tags.instances || current_count != forge_ai_tags.first_index + forge_ai_tags.count)
+		{
+			platform_log("forge ai: the tag table was replaced since its tags were brought in: no more brought in");
+			return FALSE;
+		}
+		return TRUE;
+	}
+	if (forge_ai_tags.source_count)
+		return FALSE;
+	csmemset(&forge_ai_tags, 0, sizeof(forge_ai_tags));
+	for (index = 0; index < NUMBER_OF_FORGE_AI_FACTIONS; index++)
+		forge_ai_tags.faction_source[index] = NONE;
+	existing = current_count;
+	if (!current || existing <= 0 || existing >= UNSIGNED_SHORT_MAX)
+		return FALSE;
+	for (index = 0; index < existing; index++)
+	{
+		long instance_salt = (long)((unsigned long)((struct cache_file_tag_instance *)current)[index].tag_index >> 16);
+
+		salt = MAX(salt, instance_salt);
+	}
+	table = malloc((size_t)(existing + FORGE_AI_MAXIMUM_TAGS) * sizeof(*table));
+	forge_ai_tags.tag_source = malloc(FORGE_AI_MAXIMUM_TAGS * sizeof(short));
+	if (!table || !forge_ai_tags.tag_source)
+	{
+		release(table);
+		release(forge_ai_tags.tag_source);
+		forge_ai_tags.tag_source = NULL;
+		return FALSE;
+	}
+	csmemcpy(table, current, (size_t)existing * sizeof(*table));
+	forge_ai_tags.original_instances = current;
+	forge_ai_tags.original_count = existing;
+	forge_ai_tags.instances = table;
+	forge_ai_tags.first_index = existing;
+	forge_ai_tags.count = 0;
+	forge_ai_tags.salt = (salt + 1) & 0x7FFF;
+	forge_ai_tag_room = cache_files_tag_room(&forge_ai_tag_room_size);
+	forge_ai_tag_room_used = 0;
+	cache_files_set_tag_instances(table, existing);
+	forge_ai_tags.loaded = TRUE;
+	return TRUE;
+}
+
+/* whether a name is a tag path a layout may name, and none of a kind the
+Forge menu leaves out (forge.c forge_tag_category's by name: a vehicle's
+gun, the flag, the ball, a character's own weapon, the unfinished gravity
+rifle; anything of a cinematic's, an actor variant: the factions bring
+characters in) */
+static boolean catalog_path_offered(
+	unsigned long group_tag,
+	char const *path)
+{
+	return forge_ai_tags_catalog_offers(group_tag, path);
+}
+
+long forge_ai_tags_catalog(
+	char const *map,
+	struct forge_ai_catalog_entry const **entries)
+{
+	struct forge_ai_source probe;
+	struct forge_ai_range range;
+	struct forge_ai_sink sink;
+	struct forge_ai_tag_header const *header;
+	char why[160];
+	byte *tags;
+	HANDLE file;
+	long index;
+	unsigned long started = system_milliseconds();
+
+	*entries = NULL;
+	if (!map || !map[0] || strlen(map) >= sizeof(forge_ai_catalog.map))
+		return 0;
+	if (forge_ai_catalog.entries && !strcmp(forge_ai_catalog.map, map))
+	{
+		*entries = forge_ai_catalog.entries;
+		return forge_ai_catalog.count;
+	}
+	release(forge_ai_catalog.entries);
+	csmemset(&forge_ai_catalog, 0, sizeof(forge_ai_catalog));
+	csmemset(&probe, 0, sizeof(probe));
+	file = source_open(map, &probe, why, sizeof(why));
+	if (!file)
+	{
+		platform_log("forge ai: %s.map's objects can't be listed: %s", map, why);
+		return 0;
+	}
+	tags = malloc(probe.tag_data_size);
+	forge_ai_catalog.entries = malloc(FORGE_AI_MAXIMUM_CATALOG * sizeof(*forge_ai_catalog.entries));
+	if (!tags || !forge_ai_catalog.entries)
+	{
+		CloseHandle(file);
+		release(tags);
+		release(forge_ai_catalog.entries);
+		forge_ai_catalog.entries = NULL;
+		return 0;
+	}
+	range.offset = probe.tag_data_offset;
+	range.size = probe.tag_data_size;
+	range.position = 0;
+	sink.ranges = &range;
+	sink.range_count = 1;
+	sink.bytes = tags;
+	sink.file = NULL;
+	if (!source_expand(file, &sink, probe.file_length, why, sizeof(why)))
+	{
+		CloseHandle(file);
+		platform_log("forge ai: %s.map's objects can't be listed: %s", map, why);
+		release(tags);
+		release(forge_ai_catalog.entries);
+		forge_ai_catalog.entries = NULL;
+		return 0;
+	}
+	CloseHandle(file);
+	/* (only its table and names read, where the map links them: every
+	address checked to lie in its tags; nothing of it is used but the
+	names, which forge_ai_tags_import reads again with every check) */
+	header = (struct forge_ai_tag_header const *)tags;
+	if (header->signature == FORGE_AI_TAGS_SIGNATURE && header->tag_count > 0 && header->tag_count <= UNSIGNED_SHORT_MAX &&
+		source_contains(&probe, FORGE_AI_TAG_CACHE_BASE, (unsigned long)header->tag_instances,
+			(unsigned long)header->tag_count * sizeof(struct cache_file_tag_instance)))
+	{
+		struct cache_file_tag_instance const *instances = (struct cache_file_tag_instance const *)(tags +
+			((unsigned long)header->tag_instances - FORGE_AI_TAG_CACHE_BASE));
+
+		for (index = 0; index < header->tag_count && forge_ai_catalog.count < FORGE_AI_MAXIMUM_CATALOG; index++)
+		{
+			struct cache_file_tag_instance const *instance = &instances[index];
+			unsigned long group_tag = (unsigned long)instance->group_tag;
+			unsigned long name = (unsigned long)instance->name;
+			struct forge_ai_catalog_entry *entry;
+			char const *text;
+			size_t length;
+
+			if (!instance->base_address || !source_contains(&probe, FORGE_AI_TAG_CACHE_BASE, name, 1))
+				continue;
+			text = (char const *)tags + (name - FORGE_AI_TAG_CACHE_BASE);
+			length = strnlen(text, probe.tag_data_size - (name - FORGE_AI_TAG_CACHE_BASE));
+			if (length == 0 || length >= sizeof(entry->path) || !catalog_path_offered(group_tag, text))
+				continue;
+			entry = &forge_ai_catalog.entries[forge_ai_catalog.count++];
+			entry->group_tag = group_tag;
+			csmemcpy(entry->path, text, length);
+			entry->path[length] = 0;
+		}
+	}
+	release(tags);
+	snprintf(forge_ai_catalog.map, sizeof(forge_ai_catalog.map), "%s", map);
+	platform_log("forge ai: %s.map lists %ld objects to bring in (%lu ms)", map, forge_ai_catalog.count,
+		system_milliseconds() - started);
+	*entries = forge_ai_catalog.entries;
+	return forge_ai_catalog.count;
+}
+
+long forge_ai_tags_import(
+	char const *map,
+	unsigned long group_tag,
+	char const *path,
+	char *why,
+	int why_size)
+{
+	struct forge_ai_faction_definition definition;
+	struct forge_ai_source *source;
+	struct forge_ai_source probe;
+	char root[160];
+	unsigned long started = system_milliseconds();
+	unsigned long room_used;
+	unsigned long kept_total = 0;
+	unsigned long data_total = 0;
+	long tag_index;
+	long next;
+	long *pending;
+	short source_index;
+	short index;
+	HANDLE file;
+
+	why[0] = 0;
+	tag_index = tag_loaded((long)group_tag, path);
+	if (tag_index != NONE)
+		return tag_index;
+	if (!forge_ai_tags_import_allowed())
+	{
+		snprintf(why, (size_t)why_size, "%s", "other maps' objects are off");
+		return NONE;
+	}
+	if (!map || !map[0] || strlen(map) >= sizeof(source->map) || !path || strlen(path) + 6 >= sizeof(root) ||
+		!catalog_path_offered(group_tag, path))
+	{
+		snprintf(why, (size_t)why_size, "%s", "not an object Forge brings in");
+		return NONE;
+	}
+	if (forge_ai_tags.import_count >= FORGE_AI_MAXIMUM_IMPORTS || forge_ai_tags.source_count >= FORGE_AI_MAXIMUM_SOURCES)
+	{
+		snprintf(why, (size_t)why_size, "%s", "too many objects from other maps already");
+		return NONE;
+	}
+	for (index = 0; index < forge_ai_tags.source_count; index++)
+	{
+		if (forge_ai_tags.sources[index].import_number != NONE)
+		{
+			kept_total += forge_ai_tags.sources[index].kept_size;
+			data_total += forge_ai_tags.sources[index].data_bytes;
+		}
+	}
+	if (kept_total >= FORGE_AI_MAXIMUM_IMPORT_KEPT || data_total >= FORGE_AI_MAXIMUM_IMPORT_DATA)
+	{
+		snprintf(why, (size_t)why_size, "%s", "the objects from other maps take all the memory they may");
+		return NONE;
+	}
+	if (!forge_ai_tags_table_ready())
+	{
+		snprintf(why, (size_t)why_size, "%s", "no room for more tags");
+		return NONE;
+	}
+	csmemset(&probe, 0, sizeof(probe));
+	file = source_open(map, &probe, why, why_size);
+	if (!file)
+		return NONE;
+	CloseHandle(file);
+	forge_ai_room_size = probe.tag_data_size;
+	forge_ai_room = tag_validate_other_tags_room(TRUE) ? malloc(forge_ai_room_size) : NULL;
+	if (!forge_ai_room)
+	{
+		tag_validate_other_tags_room(FALSE);
+		forge_ai_room_size = 0;
+		snprintf(why, (size_t)why_size, "%s", "no memory to read its tags");
+		return NONE;
+	}
+	source_index = forge_ai_tags.source_count;
+	source = &forge_ai_tags.sources[source_index];
+	room_used = forge_ai_tag_room_used;
+	next = forge_ai_tags.first_index + forge_ai_tags.count;
+	pending = NULL;
+	file = NULL;
+	if (!source_read(source, map, why, why_size))
+		goto failed;
+	source->import_number = forge_ai_tags.import_sources;
+	/* (the object as a pack of one: its root and all it reaches) */
+	csmemset(&definition, 0, sizeof(definition));
+	definition.name = "Other maps";
+	snprintf(root, sizeof(root), "%c%c%c%c %s", (char)(group_tag >> 24), (char)(group_tag >> 16), (char)(group_tag >> 8),
+		(char)group_tag, path);
+	definition.roots[0] = root;
+	pending = malloc((size_t)source->tag_count * sizeof(long));
+	if (!pending)
+	{
+		snprintf(why, (size_t)why_size, "%s", "out of memory");
+		goto failed;
+	}
+	if (!source_reach(source, &definition, pending))
+	{
+		snprintf(why, (size_t)why_size, "%s", "not on that map");
+		goto failed;
+	}
+	release(pending);
+	pending = NULL;
+	if (!source_number(source_index, forge_ai_tags.instances, &next, forge_ai_tags.salt, why, why_size) ||
+		!source_keep(source, why, why_size) || !(file = source_open(source->map, source, why, why_size)) ||
+		!source_data(source, file, why, why_size))
+	{
+		goto failed;
+	}
+	CloseHandle(file);
+	file = NULL;
+	source_table(source, forge_ai_tags.instances);
+	source_done(source);
+	tag_validate_other_tags_room(FALSE);
+	release(forge_ai_room);
+	forge_ai_room = NULL;
+	forge_ai_room_size = 0;
+	forge_ai_tags.source_count++;
+	forge_ai_tags.import_sources++;
+	forge_ai_tags.count = next - forge_ai_tags.first_index;
+	cache_files_reserved_after_tags = forge_ai_tag_room_used;
+	cache_files_set_tag_instances(forge_ai_tags.instances, next);
+	tag_index = tag_loaded((long)group_tag, path);
+	if (tag_index != NONE)
+	{
+		forge_ai_tags.imports[forge_ai_tags.import_count].group_tag = group_tag;
+		snprintf(forge_ai_tags.imports[forge_ai_tags.import_count].path,
+			sizeof(forge_ai_tags.imports[forge_ai_tags.import_count].path), "%s", path);
+		forge_ai_tags.imports[forge_ai_tags.import_count].source = source_index;
+		forge_ai_tags.import_count++;
+	}
+	platform_log("forge ai: %s brought in from %s.map: %lu tags (%lu KB of tags in the %s, %lu KB of pixels and samples, "
+		"%ld buffers) in %lu ms", path, map, source->tags_brought, source->kept_size >> 10,
+		source->kept_in_room ? "tag cache's room" : "contiguous memory",
+		source->data_bytes >> 10, source->buffer_count, system_milliseconds() - started);
+	return tag_index;
+
+failed:
+	if (file)
+		CloseHandle(file);
+	release(pending);
+	platform_log("forge ai: %s can't be brought in from %s.map: %s", path, map, why);
+	/* (nothing of it in the table: its tags let go, the room it took back) */
+	source_free(source);
+	forge_ai_tag_room_used = room_used;
+	tag_validate_other_tags_room(FALSE);
+	release(forge_ai_room);
+	forge_ai_room = NULL;
+	forge_ai_room_size = 0;
+	return NONE;
+}
+
+boolean forge_ai_tags_imported(
+	long tag_index)
+{
+	char const *name = tag_index != NONE ? tag_get_name(tag_index) : NULL;
+	unsigned long group_tag = tag_index != NONE ? (unsigned long)tag_get_group_tag(tag_index) : 0;
+	short index;
+
+	if (!name || !forge_ai_tags_source_map(tag_index))
+		return FALSE;
+	for (index = 0; index < forge_ai_tags.import_count; index++)
+	{
+		if (forge_ai_tags.imports[index].group_tag == group_tag && !_stricmp(forge_ai_tags.imports[index].path, name))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+boolean forge_ai_tags_map_readable(
+	char const *map)
+{
+	struct forge_ai_source probe;
+	char why[160];
+	HANDLE file;
+
+	csmemset(&probe, 0, sizeof(probe));
+	file = map && map[0] ? source_open(map, &probe, why, sizeof(why)) : NULL;
+	if (!file)
+		return FALSE;
+	CloseHandle(file);
+	return TRUE;
+}
+
+void forge_ai_tags_catalog_forget(
+	void)
+{
+	release(forge_ai_catalog.entries);
+	csmemset(&forge_ai_catalog, 0, sizeof(forge_ai_catalog));
 }
 
 #endif

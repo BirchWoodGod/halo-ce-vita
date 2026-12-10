@@ -839,7 +839,9 @@ long structure_culling_gather_pairings(long const *list, long list_count, boolea
 	return count;
 }
 
-void structure_culling_dispose(void)
+/* (the names in parentheses: a build whose header makes these no-op macros,
+as the original Xbox's does, still compiles this file) */
+void (structure_culling_dispose)(void)
 {
 	/* debug_free rejects NULL, including before the first bsp load */
 	if (structure_culling.allocation)
@@ -966,7 +968,7 @@ void structure_culling_set_tests(long tests)
 	}
 }
 
-void structure_culling_load_settings(void)
+void (structure_culling_load_settings)(void)
 {
 	static long enabled_tests = NONE;
 
@@ -979,7 +981,7 @@ void structure_culling_load_settings(void)
 	structure_culling_tests = config_boolean("debug.structure_culling") ? enabled_tests : 0;
 }
 
-boolean structure_culling_traverse(struct structure_bsp *structure)
+boolean (structure_culling_traverse)(struct structure_bsp *structure)
 {
 	short order[MAXIMUM_RENDERED_CLUSTERS];
 	short c;
@@ -1149,7 +1151,7 @@ boolean structure_culling_traverse(struct structure_bsp *structure)
 	return TRUE;
 }
 
-void structure_culling_structure_bsp_loaded(void)
+void (structure_culling_structure_bsp_loaded)(void)
 {
 	unsigned long started = system_milliseconds();
 	struct structure_bsp *structure;
