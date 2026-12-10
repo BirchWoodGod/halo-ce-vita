@@ -64,6 +64,7 @@ damage effect, shield and body before and after).
 #include "physics/collisions.h"
 #include "scenario/scenario.h"
 #include "tag_files/tag_groups.h"
+#include "units/biped_definitions.h"
 #include "units/unit_definitions.h"
 #include "units/units.h"
 
@@ -459,6 +460,12 @@ H2_ALIGN short h2_damage_armor_class(struct h2_cache *cache, unsigned long globa
 			return (short)k;
 	}
 	return NONE;
+}
+
+/* a global material named by its name (not its string id): its class, NONE */
+H2_ALIGN short h2_damage_armor_class_named(struct h2_cache *cache, char const *name)
+{
+	return h2_damage_armor_class(cache, h2d_material_named(cache, name));
 }
 
 short h2_damage_vehicle_material_type(char const *name)
@@ -946,6 +953,24 @@ real h2_damage_rider_direct_scale(long definition_index, long rider_index)
 	return seat[0] * effect[0];
 }
 
+/* (damage.c, a hit on a unit itself) spec h2/ai-marine.md M-V2 / combat-damage.md D-5 (round 3): Johnson seated in
+the 01b turret took plasma x0.75 (120 hits, the turret not hit) or x0.5625 (33, the turret's own hits passed on);
+marines on foot took full damage. The seat's and the effect's direct scales (1.0 x 0.75 for plasma) give the first,
+the transfer (0.75 x 0.75) the second; the direct one was read but never used. Campaign with the spec on only */
+boolean h2_spec_damage_on(void);
+
+real h2_spec_rider_direct_scale(long definition_index, long object_index)
+{
+	struct object_datum *object;
+
+	if (!h2_spec_damage_on() || !(object = object_try_and_get(object_index)) || !TEST_FLAG(_object_mask_unit, object->object.type) ||
+		object->object.parent_object_index == NONE)
+	{
+		return 1.0f;
+	}
+	return h2_damage_rider_direct_scale(definition_index, object_index);
+}
+
 real h2_damage_rider_transfer_scale(long definition_index, long rider_index, real_point3d const *origin)
 {
 	real seat[4], effect[3] = { 1.0f, 1.0f, 1.0f };
@@ -1110,27 +1135,102 @@ H2_ALIGN boolean h2_spec_damage_on(void)
 	return !off && h2_damage_rules();
 }
 
-/* (damage.c, area_of_effect_cause_damage_to_object; damage.c's random_damage) spec h2/combat-damage.md D-9 (answers
-Q3, measured): a round - a weapon's projectile, an explosion; not a fall or a collision, which the spec does not
-cover (a landing did 10 points in Lockout with it) - does its damage effect's upper bound, fixed (spread 0 over every weapon in 17 traces; the SMG's
-lower bound is 0 and every round did 4.75) - the random draw is still made, so the game's random numbers run as
-before. D-16: the player's standing melee strike does the melee effect's lower bound (20; upper 60: "inferred: more with
-a lunge", not measured). Both in damage.c's own line.
+/* (damage.c, object_cause_damage's draw) spec h2/combat-damage.md D-16 (measured on the MP dummies): the player's
+standing melee strike (damage.c: a melee-category effect) does the melee effect's lower value, 20 (upper 60: "inferred: more with a lunge", not measured).
+Only the player's strike: AI melee, the energy sword and lunges were never measured (combat-damage.md section 8, ai-model.md
+"melee by any AI: never seen") and keep this engine's draw. TRUE: the strike does the lower value */
+H2_ALIGN boolean h2_spec_player_melee(struct damage_data const *damage, struct damage_definition const *definition)
+{
+	(void)definition;
+	return h2_spec_damage_on() && damage->owner_player_index != NONE &&
+		!TEST_FLAG(damage->flags, _damage_area_of_effect_bit);
+}
 
-D-12/D-14 (measured): an explosion's damage at distance d is lower + (upper - lower) * clamp((r_max - d) / (r_max -
-r_min)), nothing beyond r_max - this engine's own falloff (damage.c: the minimum, the random part scaled, nothing at a
-scale of 0) with the radii read as r_min / r_max -, and d is measured to the target's surface, not its middle: on flat
-ground the retail table fits d = (the distance from the blast to the unit's origin) - 0.165 wu exactly (frag at 1.40 ->
-50.64 on the shield, at 1.90 -> 25.80, nothing at 1.95; plasma at 1.60 -> 28.00). Here d was the distance to the
-unit's bounding-sphere middle, ~0.2 wu farther (the rounds' "~10 points under"). Bipeds only (the spec's cases) */
-#define H2_SPEC_AREA_SURFACE 0.165f
+/* (projectiles.c, a projectile's impact damage) spec h2/combat-damage.md D-9 / 3.1 (round 3, measured): a projectile hit
+does its damage effect's upper value every time - the lower bound is not used (the SMG, lower 0 / upper 4.75, did 4.75 a
+round at 3-6, 15.5 and 25.3 wu). This engine scales an impact toward the lower bound as the projectile slows (its
+speed between its initial and final velocity): with the spec's rules, full scale. The value itself is the draw between
+the effect's upper pair (damage.c, unchanged): every retail projectile effect has that pair equal (D-9), so the draw is
+the one upper value; a pair that differs here (none measured in the retail maps) keeps rolling. Explosions keep their
+scale: D-12 */
+H2_ALIGN real h2_spec_projectile_scale(real scale)
+{
+	return h2_spec_damage_on() ? 1.0f : scale;
+}
+
+/* (damage.c, area_of_effect_cause_damage_to_object) spec h2/combat-damage.md D-12/D-14 (round 3, measured; corrects
+round 2's "origin - 0.165"): an explosion's d is the distance from the blast to the target's collision capsule - a live
+biped is a vertical capsule of radius r whose axis runs from r to H above its origin (its feet): d = (the distance from
+the blast to the nearest point of that axis) - r, 0 inside. Measured: Master Chief (campaign and MP) and the MP Elite
+r 0.175, H 0.55; the campaign Elite r 0.175 (axis to at least 0.52: its top not measured - the Chief's 0.55 here);
+Grunt r 0.150 (top not measured); Marine r 0.12 (1 case). A corpse is a sphere resting on the feet, r 0.2975 for the
+Chief and Elites (Grunt corpses 0.20-0.26: 0.23 here). Not measured (Jackals, Brutes, Hunters, Drones, other bipeds,
+a Grunt's or Marine's top): the biped's own collision pill from its definition (its radius, its standing height - the
+spec's "collision capsule"), else the Chief's. Not bipeds: this engine's distance to the bounding-sphere middle, as
+before (D-14: "inferred: the object's bounding sphere"; vehicles and Hunters not measured) */
+struct h2_spec_capsule
+{
+	char const *name;   /* (the biped tag's last path part starts with it) */
+	real radius;        /* r (0: the definition's) */
+	real top;           /* H, the axis' top above the origin (0: the definition's) */
+	real dead;          /* a corpse's sphere radius (0: the Chief's) */
+};
+static struct h2_spec_capsule const h2_spec_capsules[] =
+{
+	{ "masterchief", 0.175f, 0.55f, 0.2975f },
+	{ "elite", 0.175f, 0.55f, 0.2975f },
+	{ "grunt", 0.150f, 0.0f, 0.23f },
+	{ "marine", 0.12f, 0.0f, 0.0f },
+};
+#define H2_SPEC_DEAD_RADIUS 0.2975f
 H2_ALIGN real h2_spec_area_distance(long object_index, real_point3d const *epicenter, real distance)
 {
 	struct object_datum *object;
-	real d;
+	struct biped_definition const *definition;
+	char const *name, *slash;
+	real radius = 0.0f, top = 0.0f, dead = 0.0f, z, d;
+	real_point3d axis;
+	size_t k;
 
 	if (!h2_spec_damage_on() || !(object = object_try_and_get(object_index)) || object->object.type != _object_type_biped)
 		return distance;
-	d = (real)sqrt(distance_squared3d(epicenter, &object->object.position)) - H2_SPEC_AREA_SURFACE;
+	name = tag_get_name(object->definition_index);
+	slash = name ? strrchr(name, '\\') : NULL;
+	name = slash ? slash + 1 : name ? name : "";
+	for (k = 0; k < NUMBEROF(h2_spec_capsules); k++)
+	{
+		if (!strncmp(name, h2_spec_capsules[k].name, strlen(h2_spec_capsules[k].name)))
+		{
+			radius = h2_spec_capsules[k].radius;
+			top = h2_spec_capsules[k].top;
+			dead = h2_spec_capsules[k].dead;
+			break;
+		}
+	}
+	definition = (struct biped_definition const *)tag_get('bipd', object->definition_index);
+	if (radius <= 0.0f)
+		radius = definition && definition->biped.collision_radius > 0.0f ? definition->biped.collision_radius : 0.175f;
+	if (top <= 0.0f)
+		top = definition && definition->biped.collision_height_standing > radius ? definition->biped.collision_height_standing - radius : 0.55f;
+	if (top < radius)
+		top = radius;
+	axis = object->object.position;
+	if (TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+	{
+		/* (a corpse: a sphere resting on its feet) */
+		radius = dead > 0.0f ? dead : H2_SPEC_DEAD_RADIUS;
+		z = radius;
+	}
+	else
+	{
+		z = epicenter->z - axis.z;
+		z = z < radius ? radius : z > top ? top : z;
+	}
+	axis.z += z;
+	d = (real)sqrt(distance_squared3d(epicenter, &axis)) - radius;
+	if (HALO_ENV_ONCE("HALO_H2_SPEC_AREA_LOG"))
+		platform_log("h2 spec area: %s r %.3f top %.3f (definition r %.3f h %.3f)%s blast %.3f above the origin: d %.4f (middle %.4f)", name,
+			radius, top, definition ? definition->biped.collision_radius : -1.0f, definition ? definition->biped.collision_height_standing : -1.0f,
+			TEST_FLAG(object->object.damage_flags, _object_dead_bit) ? " dead" : "", epicenter->z - object->object.position.z, d, distance);
 	return d > 0.0f ? d : 0.0f;
 }

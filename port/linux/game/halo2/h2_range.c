@@ -49,6 +49,7 @@ The measurements are the same ones the real engine's scripts produce (tools/h2ra
 #include "items/projectile_definitions.h"
 #include "math/real_math.h"
 #include "devices/devices.h"
+#include "h2_object_sleep.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -496,7 +497,11 @@ static void face_object(long object_index, real_point3d const *at, real degrees)
 	real_vector3d forward, up = { 0.0f, 0.0f, 1.0f };
 	real_point3d position;
 
-	if (degrees >= 1000.0f)
+	/* (h2-build3: "face=strike:N" - 3000 + N: the strike direction (from the player to the thing) turned by N degrees, so
+	the angle between a strike from the player and the thing's facing is N - spec h2/combat-damage.md D-17's measure) */
+	if (degrees >= 2000.0f)
+		yaw = (real)atan2(at->y - R.origin.y, at->x - R.origin.x) + (degrees - 3000.0f) * (real)(3.14159265358979 / 180.0);
+	else if (degrees >= 1000.0f)
 	{
 		real dx = (degrees == 1000.0f ? 1.0f : -1.0f) * (R.origin.x - at->x), dy = (degrees == 1000.0f ? 1.0f : -1.0f) * (R.origin.y - at->y);
 
@@ -539,7 +544,8 @@ static boolean thing_spawn(struct range_thing *thing)
 
 		lifted.z += 0.05f;
 		thing->object_index = h2_ai_range_spawn(thing->what1, thing->what2, &lifted,
-			(thing->face >= 1000.0f ? (real)atan2((thing->face == 1000.0f ? 1 : -1) * (R.origin.y - at.y), (thing->face == 1000.0f ? 1 : -1) * (R.origin.x - at.x)) :
+			(thing->face >= 2000.0f ? (real)atan2(at.y - R.origin.y, at.x - R.origin.x) + (thing->face - 3000.0f) * (real)(3.14159265358979 / 180.0) :
+				thing->face >= 1000.0f ? (real)atan2((thing->face == 1000.0f ? 1 : -1) * (R.origin.y - at.y), (thing->face == 1000.0f ? 1 : -1) * (R.origin.x - at.x)) :
 				thing->face * (real)(3.14159265358979 / 180.0)),
 			team, thing->rank, TRUE, &actor_index, why, sizeof(why));
 		thing->actor_index = actor_index;
@@ -679,7 +685,8 @@ static boolean layout_read(char const *name)
 				else if (!strncmp(tok, "group=", 6))
 					snprintf(t->group, sizeof(t->group), "%s", tok + 6);
 				else if (!strncmp(tok, "face=", 5))
-					t->face = !strcmp(tok + 5, "player") ? 1000.0f : !strcmp(tok + 5, "away") ? 1001.0f : (real)atof(tok + 5);
+					t->face = !strcmp(tok + 5, "player") ? 1000.0f : !strcmp(tok + 5, "away") ? 1001.0f :
+						!strncmp(tok + 5, "strike:", 7) ? 3000.0f + (real)atof(tok + 12) : (real)atof(tok + 5);
 			}
 			(void)rest;
 			(void)b; (void)c; (void)d; (void)e;
@@ -2318,7 +2325,39 @@ static boolean line_start(char const *line)
 				platform_log("range: killchar %s: %s (unit %08lx)", squad, slash ? slash + 1 : name, (unsigned long)actor->meta.unit_index);
 				track_line("event\t%ld\t0\t%s\tkillchar %s %08lx", (long)game_time_get(), squad, slash ? slash + 1 : name,
 					(unsigned long)actor->meta.unit_index);
-				unit_kill(actor->meta.unit_index);
+				/* (h2-build3: killed by the player's battle-rifle round with kill-instantly, as the spec's runs kill the
+				leader with the BR - unit_kill's act of god never came for an actor asleep in the object sleep, and a
+				death by damage is credited to the player; falls back to unit_kill) */
+				{
+					long effect = tag_find_named('jpt!', "h2\\weapons\\battle_rifle bullet damage");
+					long player_unit = R.player_unit != NONE && object_try_and_get(R.player_unit) ? R.player_unit : NONE;
+
+					if (effect != NONE)
+					{
+						struct damage_data damage;
+						struct object_datum *victim = object_get(actor->meta.unit_index);
+
+						h2_object_sleep_wake(actor->meta.unit_index);
+						damage_data_new(&damage, effect);
+						damage.scale = 1.0f;
+						SET_FLAG(damage.flags, _damage_kill_instantly_bit, TRUE);
+						damage.origin = victim->object.bounding_sphere_center;
+						damage.epicenter = damage.origin;
+						if (player_unit != NONE)
+						{
+							struct object_datum *p = object_get(player_unit);
+
+							damage.owner_object_index = player_unit;
+							damage.owner_player_index = unit_get(player_unit)->unit.player_index;
+							damage.owner_team_index = p->object.owner_team_index;
+							vector_from_points3d(&p->object.bounding_sphere_center, &victim->object.bounding_sphere_center, &damage.direction);
+							normalize3d(&damage.direction);
+						}
+						object_cause_damage(&damage, actor->meta.unit_index, NONE, NONE, NONE, NULL);
+					}
+					else
+						unit_kill(actor->meta.unit_index);
+				}
 			}
 		}
 		return FALSE;

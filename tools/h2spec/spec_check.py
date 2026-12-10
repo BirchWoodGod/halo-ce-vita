@@ -216,6 +216,7 @@ def analyse(run):
     res['speeds (moving, fight/search)'] = {k: {'median': round(med(v), 2), 'p90': round(pct(v, 90), 2), 'max': round(max(v), 2), 'n': len(v)}
                                             for k, v in sp.items() if v}
     res.update(round2(actors, events, kind))
+    res.update(round3(actors, events, kind))
     return res
 
 def ab(x):
@@ -371,6 +372,104 @@ def round2(actors, events, kind):
         tot = sum(v for (kk, w), v in shotsk.items() if kk == k)
         acc['%s hits' % k] = '%d of %d (%.0f %%)' % (c, tot, 100.0 * c / tot if tot else 0)
     res['R-AC1 accuracy vs player'] = acc
+    return res
+
+def round3(actors, events, kind):
+    """round-3 measures (work/spec/h2 round 3): R-AS3b's own statistic with the angle, R-AS3c spell lengths, G-F2 flee
+    spells counted as unbroken ticks, D-19 shield delay and refill per Elite rank, E-R10 cover bouts, G-F2 grenades"""
+    import math
+    res = {}
+    row = {}
+    for r in actors:
+        row[(r['actor'], int(r['tick']))] = r
+    # R-AS3b: every target shot (shot events) x every Covenant actor at 8 with that unit as its target on the shot's tick
+    by_bin = collections.defaultdict(lambda: [0, 0])
+    per_kind = collections.defaultdict(lambda: [0, 0])
+    actors_at = collections.defaultdict(list)
+    for r in actors:
+        if r['status'] == '8' and float(r['body']) > 0 and kind_of(r['character']) != 'marine':
+            actors_at[int(r['tick'])].append(r)
+    for e in events:
+        if e['kind'] != 'shot' or '|' not in e['text']:
+            continue
+        t = int(e['tick']); u = ab(e['id'])
+        o = (float(e['b']), float(e['c']), float(e['d']))
+        f = [float(x) for x in e['text'].split('|')[1].replace(';', ',').split(',')]
+        fl = math.sqrt(sum(x * x for x in f)) or 1.0
+        for r in actors_at.get(t, []):
+            if ab(r['target']) != u:
+                continue
+            v = (float(r['x']) - o[0], float(r['y']) - o[1], float(r['z']) + 0.35 - o[2])
+            vl = math.sqrt(sum(x * x for x in v)) or 1.0
+            ang = math.degrees(math.acos(max(-1.0, min(1.0, sum(a * b for a, b in zip(v, f)) / (vl * fl)))))
+            # (spec 6.1: "at 9 within 2 ticks")
+            ok = 1 if any(row.get((r['actor'], t + d)) is not None and row[(r['actor'], t + d)]['status'] == '9' for d in (1, 2)) else 0
+            b = '00-40' if ang <= 40 else '40-58' if ang <= 58 else '58-60' if ang <= 60 else '60-75' if ang <= 75 else '75+'
+            by_bin[b][0] += ok; by_bin[b][1] += 1
+            if ang <= 60:
+                k = kind_of(r['character']); per_kind[k][0] += ok; per_kind[k][1] += 1
+    res['R-AS3b shot at t -> 9 by t+2, by angle (spec 0-57.7: 55/56 + 236/241, >=59.8: 0/34)'] = {k: '%d/%d' % tuple(v) for k, v in sorted(by_bin.items())}
+    res['R-AS3b within 60 deg, by kind'] = {k: '%d/%d' % tuple(v) for k, v in sorted(per_kind.items())}
+    # R-AS3c spells
+    start, spells = {}, collections.defaultdict(list)
+    for e in events:
+        if e['kind'] != 'status':
+            continue
+        a, old, new, t = e['id'], int(float(e['a'])), int(float(e['b'])), int(e['tick'])
+        if new == 9:
+            start[a] = t
+        elif old == 9 and a in start:
+            spells[(kind.get(a, kind_of(e['text'])), new)].append(t - start.pop(a))
+    for (k, new), v in sorted(spells.items()):
+        res['R-AS3c 9 spells %s ending 9->%d (spec 29)' % (k, new)] = {'n': len(v), 'exactly 29': sum(1 for x in v if x == 29), 'median': med(v), 'min': min(v), 'max': max(v)}
+    # G-F2: flee spells as unbroken ticks (actors.csv rows), and flee -> other -> flee gaps of <= 10 ticks
+    runs_, gaps = collections.defaultdict(list), []
+    cur = {}
+    lastflee = {}
+    for r in actors:
+        if kind_of(r['character']) != 'grunt':
+            continue
+        a, t = r['actor'], int(r['tick'])
+        if r['beh'] == 'flee' and float(r['body']) > 0:
+            if a in cur and cur[a][1] == t - 1:
+                cur[a][1] = t
+            else:
+                if a in cur:
+                    runs_[a].append(cur[a][1] - cur[a][0] + 1)
+                if a in lastflee and 1 < t - lastflee[a] <= 11:
+                    gaps.append(t - lastflee[a] - 1)
+                cur[a] = [t, t]
+            lastflee[a] = t
+    for a, c in cur.items():
+        runs_[a].append(c[1] - c[0] + 1)
+    allruns = sorted(x for v in runs_.values() for x in v)
+    res['G-F2 grunt flee spells, unbroken ticks (spec leader 184-596, peer 207/326)'] = allruns
+    res['G-F2 flee -> other -> flee gaps <= 10 ticks (spec none)'] = gaps
+    res['G-F2 grenade events'] = sum(1 for e in events if e['kind'] == 'grenade')
+    # D-19 shield: per Elite/Jackal: ticks from its last damage to the first rise, and the rise per tick
+    dmgt = collections.defaultdict(list)
+    for e in events:
+        if e['kind'] == 'damage':
+            dmgt[ab(e['id'])].append(int(e['tick']))
+    prev = {}
+    delays, rises = collections.defaultdict(list), collections.defaultdict(collections.Counter)
+    for r in actors:
+        ch = r['character'].split(' ')[0]
+        if not (ch.startswith('elite') or ch.startswith('jackal')) or float(r['body']) <= 0:
+            continue
+        a, t, s = r['actor'], int(r['tick']), float(r['shield'])
+        u = ab(r['unit']) if r.get('unit') else None
+        if a in prev:
+            pt, ps = prev[a]
+            if pt == t - 1 and s > ps + 1e-6 and ps < 1.0:
+                rises[ch][round(s - ps, 5)] += 1
+                last = max([x for x in dmgt.get(u, []) if x < t] or [None]) if dmgt.get(u) else None
+                if last is not None and (a, 'rise', last) not in prev:
+                    delays[ch].append(t - last)
+                    prev[(a, 'rise', last)] = True
+        prev[a] = (t, s)
+    res['D-19 first shield rise after the last damage (ticks; spec elite 451, elite_major 301, ultra 151, jackal 361)'] = {k: summary(v) for k, v in delays.items()}
+    res['D-19 shield rise per tick (spec elite 1/180=0.00556, major 1/120=0.00833, ultra/jackal 1/60)'] = {k: v.most_common(2) for k, v in rises.items()}
     return res
 
 def summary(xs):

@@ -2198,6 +2198,7 @@ H2_ALIGN boolean h2_ai_write(
 #include "ai/ai_script.h"
 #include "ai/actions.h"
 #include "ai/props.h"
+#include "ai/ai_debug.h"
 #include "models/model_animation_definitions.h"
 #include "items/weapon_definitions.h"
 #include "units/unit_definitions.h"
@@ -2237,6 +2238,9 @@ H2_ALIGN static void deck_carry(void);
 /* (h2_ai_spec.inc, h2_state_trace.c) */
 static void spec_actor_update(long actor_index);
 static void spec_actor_hit(long actor_index);
+static void spec_reset(void);
+static void spec_actor_orders(long actor_index);
+static void spec_leader_grenade(long actor_index);
 void h2_state_trace_event(char const *kind, long id, long other, double a, double b, double c, double d, char const *text);
 boolean h2_state_trace_events_on(void);
 
@@ -3942,6 +3946,8 @@ H2_ALIGN void h2_ai_map_loaded(
 	unsigned long elements;
 
 	h2_ai_dispose_from_old_map();
+	/* (the spec layer's per-actor and per-shot state, h2_ai_spec.inc: none carried from the last level) */
+	spec_reset();
 	if (!map_name || !directory || !h2_level_is_halo2_map(directory, map_name))
 		return;
 	cache = h2_cache_open(directory, map_name, why, sizeof(why));
@@ -4008,12 +4014,8 @@ H2_ALIGN void h2_ai_map_loaded(
 					s->location_swarms[k] = get16(l + 0x2E);
 				}
 			}
-			/* (spec h2/ai-model.md R-AS6, answers Q4: the status its actors have before any contact - level data, 1, 2 or 3,
-			default 3. The field the spec names, "squad +0x38: 1 in the squads that start at 3, 0 in those at 1 or 2",
-			reads 0xFFFF in every 03a squad here; the u16 that does follow the spec's 03a list (0 in e1_cov_inf0_0/0_1/0_3
-			and the Drones' e1_cov_inf2_4, 1 in the other e1 squads) is the one this port reads at +0x3C as the squad's
-			initial weapon - a weapon, not a status. Until the spec writer names the field (h2-build2 impl.md), the
-			spec's default, 3, for every squad: right for 01b (every actor) and most of 03a) */
+			/* (spec h2/ai-model.md R-AS6, round 3: the start status comes from the squad's initial order's force combat
+			status - h2_ai_spec.inc spec_start_status reads it; this field is no longer used, 3 kept as its old default) */
 			s->start_status = 3;
 		}
 		if (!rt.squads)
@@ -8472,6 +8474,8 @@ H2_ALIGN void h2_ai_actor_orders(
 
 	if (!rt.loaded)
 		return;
+	/* (the spec layer's orders: a Grunt's grenade at its leader's death, h2_ai_spec.inc) */
+	spec_actor_orders(actor_index);
 	actor = actor_get(actor_index);
 	/* (its order's Force combat status: the least it may be (AI-13):
 	in that stance whether or not it has seen anyone. Not a fleeing actor's:
@@ -13426,6 +13430,16 @@ H2_ALIGN static void leader_dead_retreat(long dead_unit_index, short dead_type, 
 			actor->stimuli.panic_type = 8;
 			actor->stimuli.panic_prop_index = threat;
 			actor_set_dormant(iterator.datum_index, FALSE);
+			/* (spec h2/ai-grunt.md G-F2: one Grunt's plasma grenade on the way out; G-F1: the flee on the tick after the
+			death, every case - started here, not at the actor's next decision, 2 ticks later in h2-build3
+			r-leader_e1_cov_inf2_3-d6) */
+			if (spec_on())
+			{
+				extern boolean actor_action_try_to_panic(long actor_index, short panic_type, long panic_prop_index, boolean force_flee_transition);
+
+				actor_action_try_to_panic(iterator.datum_index, 8, threat, TRUE);
+				spec_leader_grenade(iterator.datum_index);
+			}
 #if !defined(HALO_RELEASE) && !defined(HALO_VITA)
 			{
 				void h2_range_stat(long actor_index, char const *key, long value);
@@ -16325,7 +16339,9 @@ H2_ALIGN void h2_ai_update(
 		}
 	}
 	clumps_update();
-	if (game_time_get() % 5 == 0)
+	/* (spec h2/ai-grunt.md G-F1: the squad's Grunts flee on the tick after their leader's death, every case - with the
+	spec on deaths are looked for every tick, not every 5th: h2-build3 r-leader_e1_cov_inf2_0-d5 fled 3-4 ticks late) */
+	if (game_time_get() % 5 == 0 || spec_on())
 		kills_update();
 	/* (tests) HALO_H2_AI_WATCH="name,name": each named object's index and
 	(a device's) position, every second */
@@ -17357,6 +17373,9 @@ H2_ALIGN boolean h2_ai_danger_crouch(
 		off = HALO_ENV_ONCE("HALO_H2_DANGER_CROUCH_OFF") && atoi(HALO_ENV_ONCE("HALO_H2_DANGER_CROUCH_OFF")) != 0;
 	if (off || !rt.loaded || actor->meta.definition_index == NONE)
 		return FALSE;
+	/* (spec h2/ai-jackal-brute.md J-R1: a Jackal's fight stance, h2_ai_spec.inc) */
+	if (spec_jackal_crouch(actor_index) == 1)
+		return TRUE;
 	definition = actor_definition_get(actor->meta.definition_index);
 	if (definition->firing_position.unused_firing_position[0] != H2_DANGER_CROUCH_MARK)
 		return FALSE;

@@ -129,6 +129,7 @@ real h2_damage_metal_multiplier(long definition_index, boolean thin);
 /* the armor class (0..23) of Halo 2's global material (a string id) that a
 character's collision material takes (h2_damage.c); NONE: none */
 short h2_damage_armor_class(struct h2_cache *cache, unsigned long global_material);
+short h2_damage_armor_class_named(struct h2_cache *cache, char const *name);
 /* the material type its hit effects take (the Hunter's armor, skin); NONE: the stock model's */
 short h2_damage_class_effect_type(short armor_class);
 

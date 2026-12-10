@@ -43,7 +43,18 @@ sections of every file):
     squad (ai-grunt.md G-F1/G-F5, answers Q1; h2_ai.c's leader_dead_retreat);
   - cover bouts by the measured lengths (answers Q8: Marines median 165,
     Grunts 140; Elites leave with the shield still at 0);
-  - Jackals named (ai-jackal-brute.md round 2) for the traces and timers. */
+  - Jackals named (ai-jackal-brute.md round 2) for the traces and timers.
+
+Round 3 (docs: work/spec/h2 round 3, 2026-12-10; the corrections of the round-1/2 audit):
+  - the starting status from the squad's initial order's force combat status (R-AS6);
+  - status 9 for 29 ticks from a target's shot within 40 deg of the line to the actor, not extended by
+    later shots (R-AS3b/R-AS3c);
+  - seen at once only as measured: idle Jackals, close, in front, not a camouflaged player (P-S1);
+  - Grunt flee spells unbroken, their lengths by what started them (G-F2), one grenade at the leader's
+    death (G-F2);
+  - shield delay and refill per Elite rank and for Jackals (D-19, E-V2);
+  - the shieldless Elite not sent to cover (E-R10); the unseen-dead-target hold only when nothing else is
+    known (R-AS10, weakened). */
 
 static real spec_random(void);
 
@@ -72,8 +83,14 @@ static struct spec_timing const spec_timings[] =
 	{ 10, 16 },   /* jackal (not measured: the grunts') */
 };
 
-/* spec h2/ai-model.md R-AS3b (answers Q6, measured): 9 -> 8 about 20 ticks after the last shot that counts */
-#define SPEC_THREAT_HOLD 20
+/* spec h2/ai-model.md R-AS3c (round 3, measured): a 9 spell lasts 29 ticks from the shot that set it; shots inside the
+spell do not extend it (Elites 64 of 73, Jackals 70 of 74 spells exactly 29) */
+#define SPEC_THREAT_SPELL 29
+/* spec h2/ai-model.md R-AS3b and section 6.1 (round 3, measured): a shot counts when its direction makes at most 60 deg
+with the line from the shooter to the actor's centre, 0.35 above its feet (cos >= 0.5): 0-57.7 deg 55 of 56 went 9,
+59.8 deg and more 0 of 34; whether the edge is 58 or 60 is open (the spec says build 60) */
+#define SPEC_THREAT_COSINE 0.5f
+#define SPEC_THREAT_CENTRE_HEIGHT 0.35f
 /* spec h2/ai-perception.md P-H1 (measured): a battle-rifle burst is heard to ~22 wu (every actor within 21.6 wu
 reacted, none at 23.1 or more); an AI plasma pistol's at least 15 wu (answers Q7). Every shot's reach here */
 #define SPEC_HEARING_DISTANCE 22.0f
@@ -82,11 +99,12 @@ reacted, none at 23.1 or more); an AI plasma pistol's at least 15 wu (answers Q7
 #define SPEC_WAKE_DISTANCE 2.0f
 /* spec h2/ai-model.md R-AS10 (measured): an unseen (status 4) target that died is dropped exactly 150 ticks after */
 #define SPEC_UNSEEN_DEAD_TICKS 150
-/* spec h2/ai-perception.md P-S1 (measured): asleep Jackals saw the player at 6.6-7.0 wu, 7 deg off their facing, in
-1-4 ticks; P-S2: not at 14-20 wu. Seen at once within this distance and angle (the angle: the generic character's
-last perception set's maximum angle, 50 deg - the spec's tag values, inferred) */
+/* spec h2/ai-perception.md P-S1 (measured): idle (1) Jackals saw the player at 6.6-7.4 wu, 7 deg off their facing, in
+1-4 ticks; P-S2: not at 14-20 wu. "Measured only for idle Jackals in front; not ... other characters, other angles, or
+a camouflaged player - do not extend it there". Seen at once within this distance and within the generic character's
+last perception set's central angle, 20 deg (tags, inferred: "sight beyond a few wu also needs the central cone") */
 #define SPEC_SIGHT_AT_ONCE_DISTANCE 7.5f
-#define SPEC_SIGHT_AT_ONCE_COSINE 0.6428f
+#define SPEC_SIGHT_AT_ONCE_COSINE 0.9397f
 /* a grunt hit this recently while dangerous takes cover (ai-grunt.md G-R2: the hit 3-18 ticks before) */
 #define SPEC_GRUNT_HIT_TICKS 18
 
@@ -95,6 +113,7 @@ static struct spec_actor
 	long actor_index;
 	long updated;
 	short kind;
+	short rank;         /* (SPEC_RANK_*: the character's rank - shield delay and refill, D-19) */
 	short status;
 	short start_status; /* (its squad's status before any contact: R-AS6) */
 	boolean woken;      /* (R-AS9: woken 1 -> 3 by a squad mate's sighting) */
@@ -103,8 +122,12 @@ static struct spec_actor
 	long target_unit;
 	long dead_tick;     /* (R-AS10: when its unseen target was found dead) */
 	long seen_tick, clear_tick, threat_tick;
+	long threat_until;  /* (R-AS3c: status 9 while the tick is before it) */
+	long grenade_tick;  /* (G-F2: a grenade to throw at the leader's death, NONE) */
 	long tell_tick, tell_unit, tell_source, tell_from;
 	short burst_shot;   /* (the round of the burst about to be fired: the plasma rifle's 4/5 alternation) */
+	long cadence_weapon; /* (the held weapon its cadence was found for, NONE) */
+	short cadence;       /* (its row in spec_cadences, NONE: none) */
 	long cover_tick;    /* (when it went into cover, NONE: not in cover) */
 	short cover_ticks;  /* (how long it stays: drawn when it goes in) */
 	long hit_tick;
@@ -150,6 +173,26 @@ H2_ALIGN static char const *spec_variant_name(struct actor_datum const *actor)
 
 /* grunt / elite / marine by the Halo 2 character the variant was made of (Brutes and Jackals are not in round 1:
 ai-jackal-brute.md - no rule is invented for them) */
+enum
+{
+	SPEC_RANK_PLAIN = 0,
+	SPEC_RANK_MAJOR,
+	SPEC_RANK_ULTRA,
+};
+
+H2_ALIGN static short spec_rank_of(struct actor_datum const *actor)
+{
+	char const *name = spec_variant_name(actor), *space = strchr(name, ' '), *rank = strchr(name, '_');
+
+	if (!rank || (space && rank > space))
+		return SPEC_RANK_PLAIN;
+	if (!strncmp(rank, "_major", 6))
+		return SPEC_RANK_MAJOR;
+	if (!strncmp(rank, "_ultra", 6))
+		return SPEC_RANK_ULTRA;
+	return SPEC_RANK_PLAIN;
+}
+
 H2_ALIGN static short spec_kind_of(struct actor_datum const *actor)
 {
 	char const *name = spec_variant_name(actor);
@@ -165,17 +208,34 @@ H2_ALIGN static short spec_kind_of(struct actor_datum const *actor)
 	return SPEC_KIND_OTHER;
 }
 
-/* spec h2/ai-model.md R-AS6 (answers Q4, measured): the status before any contact is level data, set per squad at its
-placement: 1, 2 or 3, default 3 (01b: every actor). The squad's value (h2_ai.c, rt_squad start_status) is the spec's
-default for every squad for now: the field the spec names does not read as it says in this port (h2_ai.c). An actor
-not of a scenario squad (a test range's): 3 */
+/* spec h2/ai-model.md R-AS6 (round 3, answers Q-A, measured): every actor is created at 1 (idle); the squad's initial
+order then sets it from the order's force combat status - asleep 0, idle 1, alert 2, active 3; "none" leaves 1 -
+before the first tick. The initial order is the squad's own, else its group's (as h2_ai.c places it). A squad with no
+initial order: 1 (created at 1, nothing sets it). An actor not of a scenario squad (a test range's): 3, as before */
 H2_ALIGN static short spec_start_status(long actor_index)
 {
-	short squad = actor_h2_squad(actor_index);
+	short squad = actor_h2_squad(actor_index), order, at, depth = 0;
 
 	if (squad == NONE || squad >= rt.squad_count || !rt.squads)
 		return 3;
-	return rt.squads[squad].start_status >= 1 && rt.squads[squad].start_status <= 3 ? rt.squads[squad].start_status : 3;
+	order = rt.squads[squad].initial_order;
+	at = rt.squads[squad].parent;
+	while (order == NONE && at >= 0 && at < rt.group_count && depth++ < 64)
+	{
+		order = rt.groups[at].initial_order;
+		at = rt.groups[at].parent;
+	}
+	if (order < 0 || order >= rt.order_count || !rt.orders)
+		return 1;
+	/* (force combat status: 0 none, 1 asleep, 2 idle, 3 alert, 4 active) */
+	switch (rt.orders[order].force_status)
+	{
+	case 1: return 0;
+	case 2: return 1;
+	case 3: return 2;
+	case 4: return 3;
+	default: return 1;
+	}
 }
 
 /* a status with no target known: the squad's (above); after a target, R-AS8 (measured): an actor that was at 1 goes
@@ -187,7 +247,7 @@ H2_ALIGN static short spec_base_status(struct spec_actor const *s, boolean had_t
 
 	if (s->woken && status < 3)
 		status = 3;
-	if (had_target && status == 1)
+	if (had_target && status <= 1)
 		status = 2;
 	return status;
 }
@@ -208,14 +268,17 @@ H2_ALIGN static struct spec_actor *spec_actor_get(long actor_index)
 		s->actor_index = actor_index;
 		s->updated = NONE;
 		s->kind = spec_kind_of(actor);
+		s->rank = spec_rank_of(actor);
 		s->start_status = spec_start_status(actor_index);
 		s->wake_tick = s->dead_tick = NONE;
 		s->status = spec_base_status(s, FALSE);
 		s->status_tick = game_time_get();
 		s->target_unit = NONE;
-		s->seen_tick = s->clear_tick = s->threat_tick = NONE;
+		s->seen_tick = s->clear_tick = s->threat_tick = s->threat_until = s->grenade_tick = NONE;
 		s->tell_tick = s->tell_unit = s->tell_source = NONE;
 		s->hit_tick = NONE;
+		s->cadence_weapon = NONE;
+		s->cadence = NONE;
 		s->behaviour = NONE;
 		s->cover_tick = NONE;
 		s->flee_tick = NONE;
@@ -397,8 +460,14 @@ H2_ALIGN void h2_ai_spec_shot(
 			target = prop->unit_index;
 	}
 	if (h2_state_trace_events_on())
-		h2_state_trace_event("shot", unit_index, target, team, origin->x, origin->y, origin->z,
-			unit->unit.actor_index != NONE && shooter_actor ? spec_variant_name(shooter_actor) : "player");
+	{
+		char text[128];
+
+		/* (its direction too: R-AS3b's angle) */
+		snprintf(text, sizeof(text), "%s|%.4f,%.4f,%.4f", unit->unit.actor_index != NONE && shooter_actor ? spec_variant_name(shooter_actor) : "player",
+			forward->i, forward->j, forward->k);
+		h2_state_trace_event("shot", unit_index, target, team, origin->x, origin->y, origin->z, text);
+	}
 	data_iterator_new(&iterator, actor_data);
 	while ((hearer = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
 	{
@@ -434,11 +503,11 @@ H2_ALIGN void h2_ai_spec_shot(
 	}
 }
 
-/* spec h2/ai-model.md R-AS3b (answers Q6, measured): the last tick before now a shot that makes this actor's status 9
-was fired - for the Covenant, their target's (Elites 84 of 87, Grunts 232 of 245); for allies, any enemy's (64 of 75).
-"Not every shot refreshes it (inferred: only shots toward the actor)" and an armed player firing into the air raised
-no one at 8 (E-25): a Covenant actor's target's shot counts when it leaves within 45 deg of the line to the actor (the
-spec leaves the angle open; this one keeps the measured cases apart). An ally counts an enemy's shot it could hear */
+/* spec h2/ai-model.md R-AS3b (round 3, answers Q-D, measured): the tick of the newest shot, fired on the tick before now
+(9 comes "on the tick after"; one tick more allowed for this engine's update order), that makes this actor's status 9 -
+for the Covenant, its target's live round whose direction is within 40 deg of the line from the shooter to the actor
+(misses passing near count); for allies, any enemy's shot (64 of 75 within 0-2 ticks; heard: within 22 wu). Dry
+trigger pulls never count: only rounds that left a barrel are kept (h2_ai_spec_shot). NONE: none */
 H2_ALIGN static long spec_threat_tick(struct actor_datum const *actor, long target_unit, long now)
 {
 	struct object_datum *unit = object_try_and_get(actor->meta.unit_index);
@@ -452,7 +521,7 @@ H2_ALIGN static long spec_threat_tick(struct actor_datum const *actor, long targ
 	{
 		struct spec_shot const *shot = &spec_shots[k];
 
-		if (shot->unit_index == NONE || shot->tick >= now || now - shot->tick > SPEC_THREAT_HOLD || shot->tick <= best)
+		if (shot->unit_index == NONE || shot->tick >= now || now - shot->tick > 2 || shot->tick <= best)
 			continue;
 		if (ally)
 		{
@@ -465,14 +534,19 @@ H2_ALIGN static long spec_threat_tick(struct actor_datum const *actor, long targ
 		else
 		{
 			real_vector3d to;
-			real length, along;
+			real length, along, forward = magnitude3d(&shot->forward);
 
 			if (shot->unit_index != target_unit)
 				continue;
-			vector_from_points3d(&shot->origin, &unit->object.bounding_sphere_center, &to);
+			{
+				real_point3d centre = unit->object.position;
+
+				centre.z += SPEC_THREAT_CENTRE_HEIGHT;
+				vector_from_points3d(&shot->origin, &centre, &to);
+			}
 			length = magnitude3d(&to);
-			along = dot_product3d(&to, &shot->forward) / (magnitude3d(&shot->forward) > 0.0f ? magnitude3d(&shot->forward) : 1.0f);
-			if (length > 0.0f && along < 0.7071f * length)
+			along = dot_product3d(&to, &shot->forward) / (forward > 0.0f ? forward : 1.0f);
+			if (length > 0.0f && along < SPEC_THREAT_COSINE * length)
 				continue;
 		}
 		best = shot->tick;
@@ -489,8 +563,14 @@ H2_ALIGN static void spec_sight_at_once(long actor_index, struct actor_datum *ac
 	long players[16];
 	short count, i;
 
-	if (actor->target.target_prop_index != NONE || !spec_covenant(actor) || actor->meta.swarm || actor->meta.dormant)
+	struct spec_actor const *s = spec_actor_get(actor_index);
+
+	/* (only the measured case: an idle (1) Jackal) */
+	if (actor->target.target_prop_index != NONE || !spec_covenant(actor) || actor->meta.swarm || actor->meta.dormant ||
+		!s || s->kind != SPEC_KIND_JACKAL || s->status != 1)
+	{
 		return;
+	}
 	count = player_units(players, 16);
 	for (i = 0; i < count; i++)
 	{
@@ -500,7 +580,9 @@ H2_ALIGN static void spec_sight_at_once(long actor_index, struct actor_datum *ac
 		real length, flat;
 		long prop_index;
 
+		/* (not a camouflaged player: P-S1 was not measured against one) */
 		if (!target || TEST_FLAG(target->object.damage_flags, _object_dead_bit) ||
+			!TEST_FLAG(_object_mask_unit, target->object.type) || ((struct unit_datum *)target)->unit.active_camouflage > 0.0f ||
 			!game_team_is_enemy((word)actor->meta.team_index, (word)target->object.owner_team_index))
 		{
 			continue;
@@ -578,6 +660,22 @@ H2_ALIGN static boolean spec_squad_has(long actor_index, short squad, short type
 	return FALSE;
 }
 
+/* (R-AS10) whether the actor knows a living enemy other than that unit (its props) */
+H2_ALIGN static boolean spec_knows_other_enemy(long actor_index, long unit_index)
+{
+	struct actor_datum *actor = actor_get(actor_index);
+	long prop_index;
+
+	for (prop_index = actor->meta.first_prop_index; prop_index != NONE; prop_index = prop_get(prop_index)->next_prop_index)
+	{
+		struct prop_datum *prop = prop_get(prop_index);
+
+		if (prop->enemy && !prop->dead && prop->unit_index != NONE && prop->unit_index != unit_index && !spec_unit_dead(prop->unit_index))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* each tick after the actor's perception (h2_ai_magic_sight_update): its status by the spec's rules */
 H2_ALIGN static void spec_status_update(long actor_index)
 {
@@ -621,7 +719,10 @@ H2_ALIGN static void spec_status_update(long actor_index)
 		/* (a heard target given this tick or last: this engine makes it the actor's target a tick later) */
 		if (old == 4 && now - s->status_tick <= 2 && s->target_unit != NONE && !spec_unit_dead(s->target_unit))
 			return;
-		if (old == 4 && s->target_unit != NONE && spec_unit_dead(s->target_unit))
+		/* (R-AS10, weakened in round 3: the 150 ticks only when nothing else is known - seen for marines in
+		cover; another known enemy ends it at once. Only the status is held: this engine drops the target itself
+		at once) */
+		if (old == 4 && s->target_unit != NONE && spec_unit_dead(s->target_unit) && !spec_knows_other_enemy(actor_index, s->target_unit))
 		{
 			if (s->dead_tick == NONE)
 				s->dead_tick = now;
@@ -643,9 +744,14 @@ H2_ALIGN static void spec_status_update(long actor_index)
 		s->target_unit = prop->unit_index;
 		s->dead_tick = NONE;
 		s->had_target = TRUE;
-		/* (R-AS3b: the threat is a shot - the target's, toward this actor, for the Covenant; any enemy's for allies) */
-		if ((threat = spec_threat_tick(actor, prop->unit_index, now)) != NONE)
+		/* (R-AS3b/R-AS3c: a counting shot after the last spell starts a 29-tick spell; shots inside it do not extend
+		it) */
+		if ((threat = spec_threat_tick(actor, prop->unit_index, now)) != NONE && (s->threat_until == NONE || now >= s->threat_until) &&
+			(s->threat_until == NONE || threat >= s->threat_until))
+		{
 			s->threat_tick = threat;
+			s->threat_until = threat + 1 + SPEC_THREAT_SPELL;
+		}
 		if (sees)
 			s->seen_tick = now;
 		if (sees && (clear || old <= 6))
@@ -656,8 +762,8 @@ H2_ALIGN static void spec_status_update(long actor_index)
 				status = 8;
 				s->clear_tick = now;
 			}
-			/* (R-AS3b: 9 on the tick after the shot, back to 8 SPEC_THREAT_HOLD ticks after the last one) */
-			else if (s->threat_tick != NONE && now - s->threat_tick < SPEC_THREAT_HOLD)
+			/* (R-AS3b/c: 9 from the tick after the shot, for the spell) */
+			else if (s->threat_until != NONE && now < s->threat_until)
 				status = 9;
 			else
 				status = 8;
@@ -674,6 +780,7 @@ H2_ALIGN static void spec_status_update(long actor_index)
 			case 9:
 			case 8:
 				status = 7;   /* (sight lost: 8/9 -> 7 first - the spec's commonest transitions 8->7, 9->7) */
+				s->threat_until = NONE;   /* (R-AS3c: a spell ends at once when the target is lost) */
 				break;
 			case 7:
 				if (now - s->status_tick >= timing->visible)
@@ -717,7 +824,14 @@ H2_ALIGN static short spec_cover_wanted(long actor_index)
 	switch (s->kind)
 	{
 	case SPEC_KIND_ELITE:
-		/* (E-R1, measured: cover only with the shield at 0 - 7 of 7 entries) */
+		/* (E-R1, measured: cover only with the shield at 0 - every entry in rounds 1-3. E-R10: re-entering cover in the
+		same shield-down spell is retail too. "A shieldless Elite type was never seen; do not extend the shield-0
+		trigger to characters without a shield": this engine's rule for one) */
+		if (actor->meta.unit_index == NONE || !object_try_and_get(actor->meta.unit_index) ||
+			object_get(actor->meta.unit_index)->object.maximum_shield_vitality <= 0.0f)
+		{
+			return -1;
+		}
 		return actor->input.shield_vitality <= 0.0f && s->status >= 6;
 	case SPEC_KIND_GRUNT:
 		/* (G-R2, measured: hit while at status 9, the hit 3-18 ticks before; no body threshold seen) */
@@ -830,11 +944,16 @@ H2_ALIGN static void spec_cover_hold(long actor_index, struct spec_actor *s, sho
 	}
 }
 
-/* spec h2/ai-grunt.md G-F2 (measured, n=11): a Grunt's flee (run 56/58 or cower 56/59) lasts 81-596 ticks, median ~380,
-then 70/2 -> search. This engine's flee and its cower ended after 30-50 ticks (03a range, h2-build2 r-leader300-b4).
-The length drawn from the spec's minimum, median and maximum (p10 and p90 put a fifth of the way from the median to
-each end: the spec gives no others); a Grunt whose flee ends sooner while it still has a target flees again from it */
-static struct spec_cover_length const spec_flee_length = { { 81, 141, 380, 553, 596 } };
+/* spec h2/ai-grunt.md G-F2 (round 3 recount, measured): a flee spell is one unbroken stretch - leader-death spells 184,
+355, 373, 384, 425, 432, 502, 596 ticks (median ~400), peer-death spells 207 and 326; no flee -> search -> flee gaps; it
+ends through the flee-exit step into search. This engine's flee (its Halo 2 retreat's timeout from the character's
+tags, action_flee.c) ended after 30-50 ticks and round 2's re-panic broke it into pieces (h2-build2 r-leader300-b7). Here
+the length is drawn when the flee starts, by what started it - the leader's death (panic 8): from the eight spells
+(min 184, p10 ~300, median ~400, p90 ~530, max 596); a squad mate's death (panic 3): 207..326 - and given to the retreat
+as its timeout, so this engine's flee ends at it, once. Other flees (damage 51, proximity 251, the short danger flee
+9-15: G-F1b) keep this engine's length. A spell is counted while the action is flee or the cower after it */
+static struct spec_cover_length const spec_flee_length = { { 184, 300, 400, 530, 596 } };
+static struct spec_cover_length const spec_peer_flee_length = { { 207, 219, 266, 314, 326 } };
 H2_ALIGN static void spec_flee_hold(long actor_index, struct spec_actor *s, short behaviour)
 {
 	struct actor_datum *actor = actor_get(actor_index);
@@ -846,11 +965,24 @@ H2_ALIGN static void spec_flee_hold(long actor_index, struct spec_actor *s, shor
 	{
 		if (s->flee_tick == NONE)
 		{
+			short panic = actor->state.action == _actor_action_flee ? actor->state.action_data.flee.panic_type : actor->stimuli.panic_type;
+
 			s->flee_tick = now;
-			s->flee_ticks = spec_cover_draw(&spec_flee_length);
+			s->flee_ticks = panic == 8 ? spec_cover_draw(&spec_flee_length) : panic == 3 ? spec_cover_draw(&spec_peer_flee_length) : 0;
 		}
-		/* (its time up: the flee - or the cower after it - over; this engine's flee alone ran on past 800 ticks) */
-		else if (now - s->flee_tick >= s->flee_ticks)
+		if (s->flee_ticks <= 0)
+			return;
+		/* (the retreat's timeout: what is left of the drawn length) */
+		if (actor->state.action == _actor_action_flee && actor->state.action_data.flee.h2_retreat)
+		{
+			long left = s->flee_ticks - (now - s->flee_tick);
+
+			actor->state.action_data.flee.h2_retreat_timeout_ticks = (short)(left > 1 ? left : 1);
+			if (actor->state.action_data.flee.h2_retreat_forced_ticks > actor->state.action_data.flee.h2_retreat_timeout_ticks)
+				actor->state.action_data.flee.h2_retreat_forced_ticks = actor->state.action_data.flee.h2_retreat_timeout_ticks;
+		}
+		/* (its time up: the flee - or the cower after it - over) */
+		if (now - s->flee_tick >= s->flee_ticks)
 		{
 			actor->stimuli.panic_type = 0;
 			if (actor->state.action == _actor_action_flee)
@@ -861,15 +993,6 @@ H2_ALIGN static void spec_flee_hold(long actor_index, struct spec_actor *s, shor
 				actor->state.action_data.guard.cower = FALSE;
 			}
 		}
-		return;
-	}
-	if (s->flee_tick == NONE)
-		return;
-	if (now - s->flee_tick < s->flee_ticks && actor->target.target_prop_index != NONE && actor_alive(actor_index) &&
-		!actor->meta.dormant)
-	{
-		actor->stimuli.panic_type = 8;   /* (_actor_panic_friend_leader_type_killed: h2_ai.c's leader_dead_retreat) */
-		actor->stimuli.panic_prop_index = actor->target.target_prop_index;
 		return;
 	}
 	s->flee_tick = NONE;
@@ -928,6 +1051,10 @@ H2_ALIGN static void spec_actor_hit(long actor_index)
 		return;
 	s->hit_tick = game_time_get();
 	s->hit_status = spec_on() ? s->status : NONE;
+	/* (spec h2/ai-model.md R-AS3c, build note: "keep it [9] while the actor keeps taking damage" - inferred from the
+	01b spells under sustained fire) */
+	if (spec_on() && s->status == 9 && s->threat_until != NONE && s->threat_until < s->hit_tick + 1 + SPEC_THREAT_SPELL)
+		s->threat_until = s->hit_tick + 1 + SPEC_THREAT_SPELL;
 }
 
 /* (h2_state_trace.c, HALO_STATE_TRACE_ACTORS) one actor's row: FALSE when it is not a Halo 2 level's actor.
@@ -1022,11 +1149,18 @@ H2_ALIGN static struct spec_cadence const *spec_cadence_of(long actor_index)
 	char const *name;
 	size_t length, k;
 
+	struct spec_actor *s;
+
 	if (!spec_on() || !actor_try_and_get(actor_index) || (held = actor_get_weapon(actor_index)) == NONE ||
-		!object_try_and_get(held))
+		!object_try_and_get(held) || !(s = spec_actor_get(actor_index)))
 	{
 		return NULL;
 	}
+	/* (the row found for this weapon before: no name compares a tick) */
+	if (s->cadence_weapon == held)
+		return s->cadence != NONE ? &spec_cadences[s->cadence] : NULL;
+	s->cadence_weapon = held;
+	s->cadence = NONE;
 	name = tag_get_name(object_get(held)->definition_index);
 	if (!name || !strstr(name, "h2\\"))
 		return NULL;
@@ -1036,7 +1170,10 @@ H2_ALIGN static struct spec_cadence const *spec_cadence_of(long actor_index)
 		size_t n = strlen(spec_cadences[k].weapon);
 
 		if (length >= n && !strcmp(name + length - n, spec_cadences[k].weapon))
+		{
+			s->cadence = (short)k;
 			return &spec_cadences[k];
+		}
 	}
 	return NULL;
 }
@@ -1132,25 +1269,71 @@ H2_ALIGN short h2_ai_spec_trigger_delay(
 	return c->interval[(s->burst_shot++) & 1];
 }
 
-/* (damage.c, a shield recharging) spec h2/ai-elite.md E-V2 (combat-damage.md D-6), measured: an Elite's shield, once
-recharging, rises 1/180 of full a tick (Normal; 30 of 30 recharges). This engine's difficulty factor on top is kept
-(1 on Normal). Measured on the minor "elite" only: the other Elite ranks get the same (not measured) */
+/* spec h2/combat-damage.md D-19 / ai-elite.md E-V2 (round 3): a campaign Elite's shield waits its character's own delay
+after the last damage, then refills at its own rate - "delay = tag seconds x 30 (+1 tick), rate = 1 / (tag recharge
+seconds x 30) of the full shield per tick": elite_major measured (first rise 301 ticks after the hit, then 1/120 a tick;
+tags 10 s / 4 s), the minor elite's refill 1/180 measured (round 1) and its delay the tag's 15 s ("no rise within 155
+ticks" in any natural fight), elite_ultra 5 s / 2 s (tags), Jackals 12 s / 2 s (tags). This engine counts the delay
+from the hit and rises on the tick after it ends (the player's 5 s gave 151, measured as the retail 151): the ticks
+here are the tag seconds x 30. Before (rounds 1-2) every Elite rose 151 ticks after damage, at 1/180 */
+struct spec_shield
+{
+	short kind, rank;
+	short delay;     /* ticks */
+	short refill;    /* ticks for a full shield */
+};
+static struct spec_shield const spec_shields[] =
+{
+	{ SPEC_KIND_ELITE, SPEC_RANK_PLAIN, 15 * 30, 6 * 30 },
+	{ SPEC_KIND_ELITE, SPEC_RANK_MAJOR, 10 * 30, 4 * 30 },
+	{ SPEC_KIND_ELITE, SPEC_RANK_ULTRA, 5 * 30, 2 * 30 },
+	{ SPEC_KIND_JACKAL, SPEC_RANK_PLAIN, 12 * 30, 2 * 30 },
+	{ SPEC_KIND_JACKAL, SPEC_RANK_MAJOR, 12 * 30, 2 * 30 },
+	{ SPEC_KIND_JACKAL, SPEC_RANK_ULTRA, 12 * 30, 2 * 30 },
+};
+
+H2_ALIGN static struct spec_shield const *spec_shield_of(long object_index)
+{
+	struct object_datum *object;
+	struct spec_actor *s;
+	long actor_index;
+	size_t k;
+
+	if (!spec_on() || !(object = object_try_and_get(object_index)) || !TEST_FLAG(_object_mask_unit, object->object.type) ||
+		(actor_index = ((struct unit_datum *)object)->unit.actor_index) == NONE || !(s = spec_actor_get(actor_index)))
+	{
+		return NULL;
+	}
+	for (k = 0; k < NUMBEROF(spec_shields); k++)
+	{
+		if (spec_shields[k].kind == s->kind && spec_shields[k].rank == s->rank)
+			return &spec_shields[k];
+	}
+	return NULL;
+}
+
+/* (damage.c, a shield damaged: its stun ticks) the character's delay */
+H2_ALIGN short h2_ai_spec_shield_delay(
+	long object_index,
+	short ticks)
+{
+	struct spec_shield const *shield = spec_shield_of(object_index);
+
+	return shield ? shield->delay : ticks;
+}
+
+/* (damage.c, a shield recharging) the character's refill a tick (this engine's difficulty factor on top kept: 1 on
+Normal) */
 H2_ALIGN real h2_ai_spec_shield_recharge(
 	long object_index,
 	real base,
 	real velocity)
 {
-	struct object_datum *object;
-	struct actor_datum *actor;
-	long actor_index;
+	struct spec_shield const *shield = spec_shield_of(object_index);
 
-	if (!spec_on() || !(object = object_try_and_get(object_index)) || !TEST_FLAG(_object_mask_unit, object->object.type) ||
-		(actor_index = ((struct unit_datum *)object)->unit.actor_index) == NONE || !(actor = actor_try_and_get(actor_index)) ||
-		spec_kind_of(actor) != SPEC_KIND_ELITE || base <= 0.0f)
-	{
+	if (!shield || base <= 0.0f)
 		return velocity;
-	}
-	return velocity / base * (1.0f / 180.0f);
+	return velocity / base * (1.0f / (real)shield->refill);
 }
 
 /* (bipeds.c, a biped's ground movement) an AI unit's run speed by character: spec h2/ai-marine.md (Movement: marines
@@ -1175,7 +1358,7 @@ H2_ALIGN real h2_ai_spec_speed_scale(
 	{
 		return 1.0f;
 	}
-	kind = spec_kind_of(actor);
+	kind = spec_actor_get(actor_index) ? spec_actor_get(actor_index)->kind : SPEC_KIND_OTHER;
 	if (kind == SPEC_KIND_MARINE)
 		return SPEC_MARINE_RUN_SPEED / run_forward_speed;
 	if (kind == SPEC_KIND_ELITE)
@@ -1234,4 +1417,120 @@ H2_ALIGN boolean h2_ai_spec_deaf_to(
 	if (!prop || prop->unit_index == NONE || !(shooter = object_try_and_get(prop->unit_index)))
 		return FALSE;
 	return distance_squared3d(&hearer->object.position, &shooter->object.position) > SPEC_HEARING_DISTANCE * SPEC_HEARING_DISTANCE;
+}
+
+/* (h2_ai.c, leader_dead_retreat: a Grunt that fled at its leader's death) spec h2/ai-grunt.md G-F2 (measured): "one
+grenade on the way out" - in 3 of 4 round-2 leader kills one Grunt threw a plasma grenade on the very tick of the
+leader's death (tag retreat grenade chance 1.0 for grunts); G-F1: the decision 1 tick after the death in 3 of 4 and 2
+of 5 kills. Every fleeing Grunt of the squad is a candidate; the first whose throw finds a target throws (this
+engine's grenade test: target, friends in the way, trajectory), the rest do not */
+static long spec_grenade_thrown_for = NONE;
+H2_ALIGN static void spec_leader_grenade(long actor_index)
+{
+	struct spec_actor *s = spec_actor_get(actor_index);
+
+	if (s && s->kind == SPEC_KIND_GRUNT)
+		s->grenade_tick = game_time_get();
+}
+
+H2_ALIGN static boolean spec_retreat_grenade_planned(long actor_index)
+{
+	struct actor_datum *actor = actor_get(actor_index);
+	struct actor_variant_definition *variant = actor_variant_definition_get(actor->meta.variant_definition_index);
+	real_point3d target;
+	long prop_index, ignore_index;
+
+	return variant->grenade_combat.grenade_type != NONE &&
+		actor_combat_find_grenade_target(actor_index, &target, &prop_index, &ignore_index) &&
+		actor_combat_plan_grenade_trajectory(actor_index, variant->grenade_combat.trajectory_type, &target, prop_index, ignore_index);
+}
+
+/* (h2_ai.c, h2_ai_actor_orders: every actor's orders, each tick) the candidate's throw */
+H2_ALIGN static void spec_actor_orders(long actor_index)
+{
+	struct spec_actor *s;
+	struct actor_datum *actor;
+	long now = game_time_get();
+
+	if (!spec_on() || !(s = spec_actor_get(actor_index)) || s->grenade_tick == NONE)
+		return;
+	actor = actor_get(actor_index);
+	if (now - s->grenade_tick > 2 || spec_grenade_thrown_for == s->grenade_tick || actor->meta.unit_index == NONE ||
+		actor->input.vehicle_index != NONE)
+	{
+		s->grenade_tick = NONE;
+		return;
+	}
+	/* (this engine's test, or - the retreat grenade, tag chance 1.0 - its target and trajectory alone: its enemy count
+	near the target found 0 enemies for every candidate at status 4, decision 7, h2-build3 r-leader_e1_cov_inf2_3-d6) */
+	if (actor_action_test_grenade(actor_index) || spec_retreat_grenade_planned(actor_index))
+	{
+		actor->orders.combat.throw_grenade = TRUE;
+		spec_grenade_thrown_for = s->grenade_tick;
+		s->grenade_tick = NONE;
+		if (h2_state_trace_events_on())
+			h2_state_trace_event("grenade", actor_index, NONE, 0, 0, 0, 0, spec_variant_name(actor));
+	}
+	else if (h2_state_trace_events_on())
+	{
+		/* (why not: this engine's grenade decision code - 5 encounter timeout, 7 too few enemies, 8 friends in the
+		way, 9 no trajectory, other: no target) */
+		h2_state_trace_event("nogrenade", actor_index, NONE, ACTOR_DEBUG_INFO_GET(actor_index)->grenade_decision, now - s->grenade_tick,
+			actor->state.action, 0, spec_variant_name(actor));
+	}
+}
+
+/* (h2_ai.c, a level loaded) the spec layer's per-actor and per-shot state cleared: nothing carried from the last
+level (an index from an old level must not match a new actor or shooter) */
+H2_ALIGN static void spec_reset(void)
+{
+	short k;
+
+	for (k = 0; k < RT_MAXIMUM_ACTORS; k++)
+	{
+		memset(&spec_actors[k], 0, sizeof(spec_actors[k]));
+		spec_actors[k].actor_index = NONE;
+	}
+	for (k = 0; k < SPEC_SHOTS; k++)
+	{
+		memset(&spec_shots[k], 0, sizeof(spec_shots[k]));
+		spec_shots[k].unit_index = NONE;
+		spec_shots[k].tick = NONE;
+	}
+	spec_shot_next = 0;
+	spec_grenade_thrown_for = NONE;
+}
+
+/* (actor_perception.c, a target's place learnt from a friend; actor_stimulus.c, a friend in combat) spec h2/ai-model.md
+R-TK1b and ai-perception.md P-H1b / answers Q-C (round 3, measured): "no squad or encounter sharing passes a noise on;
+only a shot at a target spreads that target" - actors 23.1-36.8 wu from a burst never changed status in 440-650 ticks.
+This engine's friends pass their targets on (encounter communication, a friend's target derived, a friend in combat
+putting the actor into combat with no target): round 2's Drone/Elite squad 26-50 wu away got the player 2-3 ticks after
+a burst into the air (h2-build2 r-hear-b10), Jackals at 23.7/27.2 wu (n03a-b10). With the spec's rules a Covenant actor
+takes none of it from a friend; the spec's gunfire rule (h2_ai_spec_shot) and level scripts' magic sight (no source
+actor) still give targets. TRUE: refused */
+H2_ALIGN boolean h2_ai_spec_no_friend_knowledge(
+	long actor_index,
+	long source_actor_index)
+{
+	struct actor_datum *actor;
+
+	if (source_actor_index == NONE || !spec_on() || !(actor = actor_try_and_get(actor_index)))
+		return FALSE;
+	return spec_covenant(actor);
+}
+
+/* (h2_ai_danger_crouch, actor_moving.c) spec h2/ai-jackal-brute.md J-R1 / answers Q-G (round 3, measured): crouch is a
+Jackal's fight stance - crouched in 11 380 of 12 903 fight ticks, the waits and the shield-hold, moving (0.43-0.53 wu/s)
+and firing crouched (86 % of firing ticks); standing to search (2 094 vs 13) and to run. This engine's Jackals crouched in
+1.7 % of their ticks (h2-build3 n03a-d1). Here a Jackal crouches (stationary and moving) while its action is fight; in
+any other action this engine's own rule decides. 1 crouch, -1 not the spec's case */
+H2_ALIGN static short spec_jackal_crouch(long actor_index)
+{
+	struct actor_datum *actor = actor_get(actor_index);
+	struct spec_actor *s;
+
+	if (!spec_on() || !(s = spec_actor_get(actor_index)) || s->kind != SPEC_KIND_JACKAL || actor->meta.dormant)
+		return -1;
+	return actor->state.action == _actor_action_fight ? 1 : -1;
 }

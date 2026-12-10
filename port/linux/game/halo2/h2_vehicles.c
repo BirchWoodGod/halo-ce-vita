@@ -3292,6 +3292,18 @@ H2_ALIGN static struct h2v_vehicle *h2v_vehicle_make(struct build *build, long k
 	{
 		long gun = h2v_tag_named(cache, 'weap', k->gun);
 		struct h2_cache_tag t, projectile_tag, damage_tag;
+
+		/* (spec h2/answers.md Q-B / combat-damage.md D-9, round 3, tags + measured: the campaign's mounted machine gun -
+		01b's, the vehicle objects\weapons\fixed\h_turret_mp - fires the damage effect h_turret_ap_bullet, 15 a round; its
+		map has no weapon by the multiplayer name above, so the stand-in gun's own damage was used (23.81 a round with the
+		spec's fixed damage, 16..23.81 before). With the spec's rules (HALO_H2_AI_SPEC=0: as before) the weapon the
+		campaign maps carry for it, the AP turret's) */
+		if (gun == NONE && !strcmp(k->collection, "h_turret_mp") &&
+			!(getenv("HALO_H2_AI_SPEC") && atoi(getenv("HALO_H2_AI_SPEC")) == 0))
+		{
+			gun = h2v_tag_named(cache, 'weap', "objects\\vehicles\\h_turret_ap\\weapon\\h_turret_ap");
+			platform_log("h2 vehicles: %s: its gun the AP turret's (%s)", v->name, gun != NONE ? "found" : "not found");
+		}
 		long count;
 		unsigned long block;
 
@@ -5755,7 +5767,10 @@ Halo 2's is) */
 						{
 							/* (Halo 2's damage and its multipliers on the
 							players, h2_damage.c) */
-							writef(region_at(r, damage_root + offsetof(struct damage_effect_definition, damage.damage_lower_bound)), v->gun_damage[0]);
+							/* (spec h2/combat-damage.md D-9: a round draws between the effect's upper pair - the lower
+							bound is not used; with the spec's rules the pair, before Halo 2's lower bound to the top) */
+							writef(region_at(r, damage_root + offsetof(struct damage_effect_definition, damage.damage_lower_bound)),
+								getenv("HALO_H2_AI_SPEC") && atoi(getenv("HALO_H2_AI_SPEC")) == 0 ? v->gun_damage[0] : v->gun_damage[1]);
 							writef(region_at(r, damage_root + offsetof(struct damage_effect_definition, damage.damage_upper_bound)), v->gun_damage[2]);
 							writef(region_at(r, damage_root + offsetof(struct damage_effect_definition, damage.damage_minimum)), v->gun_damage[0]);
 							h2w_damage_modifiers_write(build, r, damage_root, v->gun_damage_tag);

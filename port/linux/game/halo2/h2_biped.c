@@ -3604,6 +3604,22 @@ H2_ALIGN static boolean collision_write(struct h2_biped_host const *host, struct
 			host->reference(c, root + offsetof(struct collision_model, resistance.area_damage_effect), 'effe', host->tag_id(c, blood));
 	}
 	damage_write(host, biped, root);
+	/* (spec h2/combat-damage.md D-2 / answers Q-I, round 3, measured: the campaign Master Chief's body takes plasma at
+	x0.35 - "hard thin metal", the human turret's class: plasma pistol 1.715 = 4.9 x 0.35 in 148 of 156 hits, plasma rifle
+	2.45 in 5; 2 hits did 4.9 on a spot not identified. The player species' body materials take the armor class of
+	Halo 2's hard_metal_thin_hum_masterchief, used by damage.c only with the spec's rules on in a campaign level
+	(h2_damage_class_scale; multiplayer keeps the species' material type). Before: the multiplayer species' x0.6 (2.94)) */
+	if (species == _h2_damage_spartan)
+	{
+		short body_class = h2_damage_armor_class_named(cache, "hard_metal_thin_hum_masterchief");
+		long body_count = (long)read32(host->at(c, root + offsetof(struct collision_model, resistance.materials)));
+		unsigned long body_materials = read32(host->at(c, root + offsetof(struct collision_model, resistance.materials) + 4));
+
+		platform_log("h2 bipeds: %s: body armor class %d (hard_metal_thin_hum_masterchief)", biped->name, (int)body_class);
+		for (i = 0; body_class != NONE && i < body_count && body_materials >= host->link; i++)
+			write16(host->at(c, body_materials - host->link + sizeof(struct damage_resistance_material) * i +
+				offsetof(struct damage_resistance_material, pad)), (unsigned short)(body_class + 1));
+	}
 	/* Halo 2's materials: the stock model's by name; a "shield" (the
 	Jackal's arm shield: Halo 2's damage section "shield", absorbs body
 	damage: it draws on the object's shield vitality, the character's 40,

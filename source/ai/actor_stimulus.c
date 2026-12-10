@@ -362,7 +362,7 @@ void actor_stimulus_enter_combat_friend_in_combat(
 	long actor_index,
 	long prop_index)
 {
-	struct prop_datum *prop = prop_get(prop_index);
+	struct prop_datum *prop = prop_get(prop_index); HALO2({ extern boolean h2_ai_spec_no_friend_knowledge(long actor_index, long source_actor_index); if (h2_ai_spec_no_friend_knowledge(actor_index, prop->actor_index != NONE ? prop->actor_index : prop_index)) return; })
 
 	actor_stimulus_combat(
 		actor_index,

@@ -12595,22 +12595,7 @@ boolean unit_unsuspecting_h2(
 		{
 			if (csstrcmp(base_seat_labels[_unit_base_seat_asleep], unit_get_seat_label(unit_index)) == 0)
 				return TRUE;
-			/* (spec h2/combat-damage.md D-17, measured: a strike at 90 deg or more from the target's facing - side or
-			back - kills, one at 75 deg or less does its 20 (D-16); the cut-off between them, not measured, is taken
-			half way, 82.5 deg: the hit's direction within 97.5 deg of where the target looks) */
-			{
-				extern boolean h2_spec_damage_on(void);
-				real along = unit->unit.looking_vector.j * direction->j + direction->i * unit->unit.looking_vector.i;
-
-				if (h2_spec_damage_on())
-				{
-					real lengths = (real)sqrt((unit->unit.looking_vector.i * unit->unit.looking_vector.i +
-						unit->unit.looking_vector.j * unit->unit.looking_vector.j) * (direction->i * direction->i + direction->j * direction->j));
-
-					return lengths > 0.0f && along > -0.1305f * lengths;
-				}
-				return along > 0.0f;
-			}
+			return unit->unit.looking_vector.j * direction->j + direction->i * unit->unit.looking_vector.i > 0.0f;
 		}
 	}
 	return FALSE;

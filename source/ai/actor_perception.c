@@ -5506,6 +5506,7 @@ boolean actor_perception_create_orphan_from_friend(
 	long current_orphan_index;
 	boolean result;
 
+	HALO2({ extern boolean h2_ai_spec_no_friend_knowledge(long actor_index, long source_actor_index); if (h2_ai_spec_no_friend_knowledge(actor_index, source_actor_index)) return FALSE; })
 	result = TRUE;
 	current_prop_index =
 		prop_get_base_by_unit_index(

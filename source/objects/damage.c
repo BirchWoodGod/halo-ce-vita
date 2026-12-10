@@ -1056,7 +1056,7 @@ static void object_damage_shield(
 		object->object.shield_vitality == 0.f)
 	{
 		object->object.shield_stun_ticks =
-			damage_shield_stun_ticks(damage_resistance->shield_stun_time);
+			damage_shield_stun_ticks(damage_resistance->shield_stun_time); HALO2({ extern short h2_ai_spec_shield_delay(long object_index, short ticks); object->object.shield_stun_ticks = h2_ai_spec_shield_delay(object_index, object->object.shield_stun_ticks); })
 	}
 
 	*shield_damage_reference = shield_damage;
@@ -1625,12 +1625,12 @@ void object_cause_damage(
 	{
 		real random_damage = real_random_range(
 			damage_definition->damage_lower_bound,
-			damage_definition->damage_upper_bound); HALO2({ extern boolean h2_spec_damage_on(void); if (h2_spec_damage_on()) { if (damage_definition->category == _damage_category_melee) random_damage = damage_definition->damage_minimum; else if ((TEST_FLAG(damage->flags, _damage_from_weapon_bit) || TEST_FLAG(damage->flags, _damage_area_of_effect_bit)) && damage_definition->category != _damage_category_falling && damage_definition->category != _damage_category_vehicle) random_damage = damage_definition->damage_upper_bound; } })
+			damage_definition->damage_upper_bound); HALO2({ extern boolean h2_spec_player_melee(struct damage_data const *damage, struct damage_definition const *definition); if (damage_definition->category == _damage_category_melee && h2_spec_player_melee(damage, damage_definition)) random_damage = damage_definition->damage_minimum; })
 
 		total_damage =
 			((1.f - damage->scale) * damage_definition->damage_minimum +
 				random_damage * damage->scale) *
-			damage->multiplier;
+			damage->multiplier; HALO2({ extern real h2_spec_rider_direct_scale(long definition_index, long object_index); total_damage *= h2_spec_rider_direct_scale(damage->definition_index, object_index); })
 	}
 
 	if (damage->owner_object_index != NONE)
@@ -1954,6 +1954,7 @@ void object_cause_damage(
 					(friendly_damage == _friendly_damage_all || distributed_damage_authorized) &&
 					!TEST_FLAG(current_object->object.damage_flags, _object_dead_bit))
 				{
+					HALO2({ extern boolean h2_spec_damage_on(void); if (h2_spec_damage_on() && damage_definition->side_effect == _damage_side_effect_lethal_to_the_unsuspecting) current_object->object.shield_vitality = 0.f; })
 					current_object->object.body_vitality = 0.f;
 					object_deplete_body(current_object_index);
 					SET_FLAG(
