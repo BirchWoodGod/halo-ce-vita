@@ -1,0 +1,24 @@
+/*
+H3_SPEC_RULES.H
+
+port: Halo 3's gameplay rules from the written Halo 3 behaviour specs
+("spec h3/<file> <rule>"), h3_spec_rules.c says each; on a Halo 3 level only.
+*/
+
+#ifndef __H3_SPEC_RULES_H
+#define __H3_SPEC_RULES_H
+
+/* a Halo 3 level is played and HALO_H3_SPEC_RULES is not 0 */
+boolean h3_spec_rules(void);
+/* ... and it is a multiplayer game */
+boolean h3_spec_multiplayer(void);
+/* the damage effect stops at the shield: no spill-over into the body */
+boolean h3_spec_damage_stops_at_shield(long definition_index);
+/* the point of the object an explosion's distance is measured to */
+void h3_spec_explosion_point(long object_index, real_point3d *point);
+/* the explosion kills an object whose point is this near */
+boolean h3_spec_explosion_kills_inside(long definition_index, real distance);
+/* no falling damage */
+boolean h3_spec_no_falling_damage(void);
+
+#endif

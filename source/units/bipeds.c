@@ -819,7 +819,7 @@ static void biped_falling_damage(
 		struct game_globals_falling_damage);
 	boolean immune =
 		TEST_FLAG(biped->unit.flags, _unit_no_falling_damage_bit) ||
-		TEST_FLAG(definition->biped.flags, _biped_immune_to_falling_damage_bit);
+		TEST_FLAG(definition->biped.flags, _biped_immune_to_falling_damage_bit); HALO2({ boolean h3_spec_no_falling_damage(void); /* port: spec h3/damage.md D-16: none in Halo 3 multiplayer */ if (h3_spec_no_falling_damage()) immune = TRUE; })
 	real falling_velocity = biped->object.translational_velocity.k;
 
 	/* port: MCC clients predict only the effect received from the host. */
@@ -4528,7 +4528,7 @@ boolean biped_update(
 							_first_person_weapon_animation_melee,
 							NONE);
 
-					melee_speedup_ticks = biped->biped.player_melee_ticks >> 2;
+					melee_speedup_ticks = biped->biped.player_melee_ticks >> 2; HALO2({ boolean h3_spec_rules(void); /* port: spec h3/animation-gameplay.md A-4/A-6: Halo 3's melee runs its whole first-person animation (AR: ready again 31 ticks after the press), not 3/4 of it */ if (h3_spec_rules()) melee_speedup_ticks = 0; })
 					biped->biped.player_melee_ticks -= melee_speedup_ticks;
 					biped->biped.player_melee_attack_tick -= melee_speedup_ticks;
 				}

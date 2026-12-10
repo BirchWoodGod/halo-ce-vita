@@ -305,6 +305,15 @@ boolean determinism_check_actions(
 {
 	long tick;
 
+#if defined(HALO_HALO2) && !defined(HALO_RELEASE)
+	{
+		/* port (tests only): the Halo 3 probe's "gp act" buttons put in the
+		first local player's action by the game tick (h3_gameplay.c) */
+		void h3_gameplay_test_actions(boolean dequeued, struct player_action *actions);
+
+		h3_gameplay_test_actions(dequeued, actions);
+	}
+#endif
 	if (!determinism_active() || main_menu_is_active())
 		return dequeued;
 	determinism_globals.started = TRUE;
