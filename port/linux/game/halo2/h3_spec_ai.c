@@ -29,6 +29,7 @@ pausing); the rules here set what Halo 3's characters do inside them:
 
 #include "cache/cache_files.h"
 #include "game/game.h"
+#include "game/game_globals.h"
 #include "game/game_engine.h"
 #include "game/players.h"
 #include "objects/objects.h"
@@ -56,56 +57,77 @@ enum
 	SA_MAXIMUM_HISTOGRAM = 12,
 };
 
-/* one character with one weapon: its bursts as Halo 3 fires them */
+/* one character with one weapon: its bursts as Halo 3 fires them.
+spec h3/ai-model.md section 8 (round 2, disc data): each AI weapon's pattern
+has one value at accuracy 0 and one at accuracy 1 (interpolated): trigger
+pulls a second, burst length and pause between bursts (seconds, drawn
+between the bounds), aim error; section 8's accuracy rises from a low to a
+high bound over a time while the actor keeps its target (by difficulty). The
+measured round-1 bursts (AM-7: Grunt plasma pistol ~7 ticks between rounds,
+Brute spike 5, Jackal 5-7) fit these; round 1's "pause median 20" was the
+gap between pulls inside a burst. */
 struct sa_rule
 {
-	char const *character;      /* the character's name, or its start when it ends in '*' */
+	char const *character;      /* the character's name, or its start when it ends in '*' ("*": any) */
 	char const *weapon;
 	char const *cite;
-	/* rounds a burst: a histogram (counts of 1, 2, ...) when given, else
-	piecewise-linear quantiles p0/p10/p50/p90/p100 */
-	short histogram[SA_MAXIMUM_HISTOGRAM];
-	float rounds[SA_MAXIMUM_QUANTILES];
-	/* ticks between rounds: a cycle (0 ends it) or weighted choices */
-	short interval_cycle[6];
-	short interval_values[3];
-	float interval_weights[3];
-	/* the pause, trigger off -> on: quantiles p0/p10/p50/p90/p100, ticks */
-	float pause[SA_MAXIMUM_QUANTILES];
-	/* the error angle (degrees) and the grenade check delay (seconds, 0 the
-	variant's own) */
+	float rate[2];              /* trigger pulls a second at accuracy 0 / 1 (0: the weapon's own, held) */
+	float burst[2][2];          /* burst length (s): [accuracy 0][lower, upper], [accuracy 1][lower, upper] */
+	float pause[2][2];          /* pause between bursts (s), the same */
+	float error[2];             /* aim error (deg) at accuracy 0 / 1; 0: the variant's own or error_degrees */
+	/* (round 1, kept: the hit rate on the player (AM-8) by a fixed error
+	angle, and the grenade check delay (seconds, 0 the variant's own)) */
 	float error_degrees;
 	float grenade_delay;
 	float grenade_chance;
+	short held_interval;        /* ticks between rounds of a held automatic weapon (rate 0) */
 };
 
-/* (p0 and p100 are not in the spec: INFERRED ends for the quantile lines) */
 static struct sa_rule const sa_rules[] =
 {
-	/* spec h3/ai-model.md AM-7, ai-grunt.md G-5: plasma pistol, median 4
-	rounds (n=70: 5 x18, 4 x17, 1/2/3 x8 each, 6 x7, 4 of 7..10 - INFERRED
-	split 7 x2, 8 x1, 10 x1), 7.2 ticks apart (p10 7, p90 8: a 7,7,8,7,7
-	cycle), pause median 20 (p10 4, p90 106); G-7 grenades about one a Grunt
-	per 20-30 s of fighting */
-	{ "grunt*", "plasma_pistol", "AM-7 G-5", { 8, 8, 8, 17, 18, 7, 2, 1, 0, 1 }, { 0 }, { 7, 7, 8, 7, 7, 0 }, { 0 }, { 0 },
-		{ 2.0f, 4.0f, 20.0f, 106.0f, 150.0f }, 1.75f, 5.0f, 0.0f },
-	/* spec h3/ai-jackal.md J-2: median 6 rounds (p10 4, p90 9, max 10), 5-7
-	ticks apart (median 5: INFERRED weights 0.6/0.25/0.15), pause median 68
-	(p10 42, p90 215) */
-	{ "jackal", "plasma_pistol", "AM-7 J-2", { 0 }, { 3.0f, 4.0f, 6.0f, 9.0f, 10.0f }, { 0 }, { 5, 6, 7 }, { 0.6f, 0.25f, 0.15f },
-		{ 30.0f, 42.0f, 68.0f, 215.0f, 260.0f }, 1.75f, 0.0f, 0.0f },
-	{ "jackal_major", "plasma_pistol", "AM-7 J-2", { 0 }, { 3.0f, 4.0f, 6.0f, 9.0f, 10.0f }, { 0 }, { 5, 6, 7 }, { 0.6f, 0.25f, 0.15f },
-		{ 30.0f, 42.0f, 68.0f, 215.0f, 260.0f }, 1.75f, 0.0f, 0.0f },
-	/* spec h3/ai-brute.md B-2: spike rifle, median 6 spikes (p10 2, p90 9, max
-	11), 5 ticks apart (4-6: INFERRED weights 0.15/0.7/0.15), pause median 39
-	(p10 7, p90 162); B-4 a spike grenade every ~12-20 s of close fighting */
-	{ "brute*", "spike_rifle", "AM-7 B-2", { 0 }, { 1.0f, 2.0f, 6.0f, 9.0f, 11.0f }, { 0 }, { 4, 5, 6 }, { 0.15f, 0.7f, 0.15f },
-		{ 4.0f, 7.0f, 39.0f, 162.0f, 200.0f }, 0.75f, 4.0f, 0.0f },
-	/* spec h3/ai-allies.md AL-3: ODSTs' assault rifle, 9-10 rounds 3 ticks
-	apart, pauses ~107 (n=4: INFERRED spread 95..120) */
-	{ "marine_odst", "assault_rifle", "AL-3", { 0 }, { 9.0f, 9.0f, 9.5f, 10.0f, 10.0f }, { 3, 0 }, { 0 }, { 0 },
-		{ 95.0f, 100.0f, 107.0f, 114.0f, 120.0f }, 0.0f, 0.0f, 0.0f },
+	/* ai-model.md 8: plasma pistol 4 -> 9 pulls/s, bursts 0.8-1.6 s, pauses
+	2-3.6 -> 1.6-3.2 s; G-7 a grenade per Grunt per 20-30 s (delay 5 s) */
+	{ "grunt*", "plasma_pistol", "AM 8 / G-5", { 4.0f, 9.0f }, { { 0.8f, 1.6f }, { 0.8f, 1.6f } }, { { 2.0f, 3.6f }, { 1.6f, 3.2f } },
+		{ 0.0f, 0.0f }, 1.75f, 5.0f, 0.0f, 0 },
+	{ "jackal*", "plasma_pistol", "AM 8 / J-2", { 4.0f, 9.0f }, { { 0.8f, 1.6f }, { 0.8f, 1.6f } }, { { 2.0f, 3.6f }, { 1.6f, 3.2f } },
+		{ 0.0f, 0.0f }, 1.75f, 0.0f, 0.0f, 0 },
+	/* spike rifle 6 -> 10 pulls/s, bursts 0.6-1.6 s, pauses 1.4-2.8 s; B-4
+	a spike grenade every ~12-20 s close (delay 4 s) */
+	{ "brute*", "spike_rifle", "AM 8 / B-2", { 6.0f, 10.0f }, { { 0.6f, 1.6f }, { 0.6f, 1.6f } }, { { 1.4f, 2.8f }, { 1.4f, 2.8f } },
+		{ 0.0f, 0.0f }, 0.75f, 4.0f, 0.0f, 0 },
+	{ "*", "plasma_pistol", "AM 8", { 4.0f, 9.0f }, { { 0.8f, 1.6f }, { 0.8f, 1.6f } }, { { 2.0f, 3.6f }, { 1.6f, 3.2f } },
+		{ 0.0f, 0.0f }, 0.0f, 0.0f, 0.0f, 0 },
+	{ "*", "spike_rifle", "AM 8", { 6.0f, 10.0f }, { { 0.6f, 1.6f }, { 0.6f, 1.6f } }, { { 1.4f, 2.8f }, { 1.4f, 2.8f } },
+		{ 0.0f, 0.0f }, 0.0f, 0.0f, 0.0f, 0 },
+	/* battle rifle and carbine 3 -> 5.5 pulls/s (a pull = the weapon's own
+	burst), bursts 0.25-0.45 -> 0.4-0.6 s, pauses 1.2-1.4 -> 0.9-1.2 s,
+	error 0.5 -> 0.2 deg */
+	{ "*", "battle_rifle", "AM 8", { 3.0f, 5.5f }, { { 0.25f, 0.45f }, { 0.4f, 0.6f } }, { { 1.2f, 1.4f }, { 0.9f, 1.2f } },
+		{ 0.5f, 0.2f }, 0.0f, 0.0f, 0.0f, 0 },
+	{ "*", "covenant_carbine", "AM 8", { 3.0f, 5.5f }, { { 0.25f, 0.45f }, { 0.4f, 0.6f } }, { { 1.2f, 1.4f }, { 0.9f, 1.2f } },
+		{ 0.5f, 0.2f }, 0.0f, 0.0f, 0.0f, 0 },
+	/* sniper 1 -> 2, bursts 0.5-1.5 -> 1.5, pauses 5-7 -> 4-6; beam rifle the
+	same, pauses 5-7 -> 3-4.5 */
+	{ "*", "sniper_rifle", "AM 8", { 1.0f, 2.0f }, { { 0.5f, 1.5f }, { 1.5f, 1.5f } }, { { 5.0f, 7.0f }, { 4.0f, 6.0f } },
+		{ 0.0f, 0.0f }, 0.0f, 0.0f, 0.0f, 0 },
+	{ "*", "beam_rifle", "AM 8", { 1.0f, 2.0f }, { { 0.5f, 1.5f }, { 1.5f, 1.5f } }, { { 5.0f, 7.0f }, { 3.0f, 4.5f } },
+		{ 0.0f, 0.0f }, 0.0f, 0.0f, 0.0f, 0 },
+	/* brute shot 1 -> 3, bursts 0.1-1.2 -> 0.9-2, pauses 3-4 -> 2-3, error 3 -> 0 */
+	{ "*", "brute_shot", "AM 8", { 1.0f, 3.0f }, { { 0.1f, 1.2f }, { 0.9f, 2.0f } }, { { 3.0f, 4.0f }, { 2.0f, 3.0f } },
+		{ 3.0f, 0.0f }, 0.0f, 0.0f, 0.0f, 0 },
+	/* assault rifle held (full auto, 3 ticks: weapons.md), bursts 0.6-1.6 ->
+	0.5-0.7 s, pauses 1.4-2.8 -> 0.3-0.6 s (ODSTs: ai-allies.md AL-3) */
+	{ "*", "assault_rifle", "AM 8 / AL-3", { 0.0f, 0.0f }, { { 0.6f, 1.6f }, { 0.5f, 0.7f } }, { { 1.4f, 2.8f }, { 0.3f, 0.6f } },
+		{ 0.0f, 0.0f }, 0.0f, 0.0f, 0.0f, 3 },
+	/* magnum 1.5 -> 2.5 pulls/s (no burst values: one pull a burst) */
+	{ "*", "magnum", "AM 8", { 1.5f, 2.5f }, { { 0.0f, 0.0f }, { 0.0f, 0.0f } }, { { 0.0f, 0.0f }, { 0.0f, 0.0f } },
+		{ 0.0f, 0.0f }, 0.0f, 0.0f, 0.0f, 0 },
 };
+
+/* section 8's accuracy bounds and the time over which they are crossed, by
+difficulty (easy's not given: Normal's); ODSTs their own */
+static float const sa_accuracy[4][3] = { { 0.0f, 0.5f, 9.0f }, { 0.0f, 0.5f, 9.0f }, { 0.25f, 0.75f, 6.0f }, { 0.5f, 1.0f, 3.0f } };
+static float const sa_accuracy_odst[4][3] = { { 0.25f, 0.75f, 6.0f }, { 0.25f, 0.75f, 6.0f }, { 0.5f, 1.0f, 3.0f }, { 0.75f, 1.0f, 3.0f } };
 
 #define SA_RULE_COUNT ((long)NUMBEROF(sa_rules))
 #define SA_GAP_TICKS 11
@@ -119,6 +141,7 @@ static struct
 	short previous_trigger_delay;
 	short rounds_wanted, rounds_fired, interval_step;
 	long burst_tick, last_round_tick;
+	long accuracy_target, accuracy_tick;    /* (section 8: the target kept since this tick) */
 	/* Halo 3's combat status, reported */
 	short h3_status;
 	long h3_status_tick;
@@ -186,52 +209,48 @@ static real sa_draw(unsigned long a, unsigned long b, unsigned long c)
 	return (real)(h & 0xFFFFFFUL) / 16777216.0f;
 }
 
-/* a value from five quantiles (p0, p10, p50, p90, p100), a line between */
-static real sa_quantile(float const *q, real u)
-{
-	static real const at[SA_MAXIMUM_QUANTILES] = { 0.0f, 0.1f, 0.5f, 0.9f, 1.0f };
-	short k;
+/* ---------- section 8's pattern at an accuracy */
 
-	for (k = 1; k < SA_MAXIMUM_QUANTILES; k++)
-	{
-		if (u <= at[k])
-			return q[k - 1] + (q[k] - q[k - 1]) * (u - at[k - 1]) / (at[k] - at[k - 1]);
-	}
-	return q[SA_MAXIMUM_QUANTILES - 1];
+static real sa_lerp(real a, real b, real t)
+{
+	return a + (b - a) * t;
 }
 
-static short sa_rounds_draw(struct sa_rule const *rule, real u)
+/* the actor's accuracy now: from the low bound when it took its target to
+the high bound over the difficulty's time */
+static real sa_accuracy_now(long absolute, struct actor_datum *actor, long tick)
 {
-	long total = 0, k, sum = 0;
+	short d = PIN(game_difficulty_level_get(), 0, 3);
+	char const *variant = actor->meta.variant_definition_index != NONE ? tag_get_name(actor->meta.variant_definition_index) : NULL;
+	float const *bounds = variant && strstr(variant, "odst") ? sa_accuracy_odst[d] : sa_accuracy[d];
+	long target = actor->target.target_prop_index;
+	real t;
 
-	for (k = 0; k < SA_MAXIMUM_HISTOGRAM; k++)
-		total += rule->histogram[k];
-	if (total > 0)
+	if (target != sa_actors[absolute].accuracy_target)
 	{
-		for (k = 0; k < SA_MAXIMUM_HISTOGRAM; k++)
-		{
-			sum += rule->histogram[k];
-			if (u * total < sum)
-				return (short)(k + 1);
-		}
-		return SA_MAXIMUM_HISTOGRAM;
+		sa_actors[absolute].accuracy_target = target;
+		sa_actors[absolute].accuracy_tick = tick;
 	}
-	return (short)MAX(1, (long)floorf(sa_quantile(rule->rounds, u) + 0.5f));
+	t = PIN((real)(tick - sa_actors[absolute].accuracy_tick) / (bounds[2] * TICKS_PER_SECOND), 0.0f, 1.0f);
+	return sa_lerp(bounds[0], bounds[1], t);
 }
 
-static short sa_interval_draw(struct sa_rule const *rule, short step, real u)
+static short sa_interval_now(struct sa_rule const *rule, real accuracy)
 {
-	short cycle = 0;
+	real rate;
 
-	while (cycle < 6 && rule->interval_cycle[cycle] > 0)
-		cycle++;
-	if (cycle > 0)
-		return rule->interval_cycle[step % cycle];
-	if (u < rule->interval_weights[0])
-		return rule->interval_values[0];
-	if (u < rule->interval_weights[0] + rule->interval_weights[1])
-		return rule->interval_values[1];
-	return rule->interval_values[2];
+	if (rule->rate[0] <= 0.0f)
+		return rule->held_interval;
+	rate = sa_lerp(rule->rate[0], rule->rate[1], accuracy);
+	return (short)MAX(1.0f, floorf((real)TICKS_PER_SECOND / rate + 0.5f));
+}
+
+/* a length (ticks) drawn between the bounds at this accuracy */
+static short sa_span_draw(float const bounds[2][2], real accuracy, real u)
+{
+	real lower = sa_lerp(bounds[0][0], bounds[1][0], accuracy), upper = sa_lerp(bounds[0][1], bounds[1][1], accuracy);
+
+	return (short)floorf(sa_lerp(lower, upper, u) * TICKS_PER_SECOND + 0.5f);
 }
 
 /* ---------- the variants and characters, once a level */
@@ -327,8 +346,19 @@ static void sa_variants_update(void)
 			continue;
 		{
 			struct sa_rule const *rule = &sa_rules[r];
-			short first = rule->interval_cycle[0] > 0 ? rule->interval_cycle[0] : rule->interval_values[0];
+			short first = sa_interval_now(rule, 0.0f);
 			float error = sa_error_degrees(r);
+
+			if (rule->error[0] > 0.0f || rule->error[1] > 0.0f)
+			{
+				/* (section 8's error at the difficulty's settled accuracy: the
+				variant's angle is shared by its actors) */
+				short d = PIN(game_difficulty_level_get(), 0, 3);
+
+				error = sa_lerp(rule->error[0], rule->error[1], sa_accuracy[d][1]);
+				if (error <= 0.0f)
+					error = 0.01f;
+			}
 
 			/* (the engine's own pull spacing the rule's first interval; the
 			rules here end each burst and set each pull's next) */
@@ -365,9 +395,16 @@ static void sa_variants_update(void)
 			definition->panic.panic_chance_leader_type_killed = 0.0f;
 			definition->panic.panic_chance_friend_killed = 0.0f;
 		}
-		/* spec h3/ai-brute.md B-5: melees 37 ticks apart at the least */
+		/* spec h3/ai-brute.md B-5, B-15, B-19: swings 37 ticks apart at the
+		least on every difficulty (the disc's melee delay scale does not change
+		it): the engine's delay x scale + base made 37 ticks */
 		if (!strncmp(name + 6, "brute", 5))
-			definition->berserk.melee_attack_delay_timer = SA_BRUTE_MELEE_DELAY;
+		{
+			real scale = game_difficulty_get_value(_game_difficulty_value_melee_delay_scale);
+			real base = game_difficulty_get_value(_game_difficulty_value_melee_delay_base);
+
+			definition->berserk.melee_attack_delay_timer = scale > 0.01f ? MAX(0.0f, (SA_BRUTE_MELEE_DELAY - base) / scale) : SA_BRUTE_MELEE_DELAY;
+		}
 	}
 	if (sa.log)
 		platform_log("h3 spec ai: %ld variants on the spec's bursts", sa.variants_set);
@@ -493,7 +530,7 @@ static void sa_bursts(long absolute, long actor_index, struct actor_datum *actor
 	/* spec h3/ai-brute.md B-5: a Brute with its target in reach never went
 	back to shooting: no burst while in the charge range (the engine's charge
 	check waits for the trigger to be off), the pause held there */
-	if (rule->character[0] == 'b' && actor->state.action != _actor_action_charge && actor->target.target_prop_index != NONE &&
+	if (!strcmp(rule->character, "brute*") && actor->state.action != _actor_action_charge && actor->target.target_prop_index != NONE &&
 		prop_get(actor->target.target_prop_index)->distance <= SA_BRUTE_CHARGE_RANGE)
 	{
 		if (state == _actor_fire_state_bursting)
@@ -506,7 +543,15 @@ static void sa_bursts(long absolute, long actor_index, struct actor_datum *actor
 	if (state == _actor_fire_state_bursting && previous != _actor_fire_state_bursting)
 	{
 		/* a burst begins: its rounds drawn (AM-7) */
-		sa_actors[absolute].rounds_wanted = sa_rounds_draw(rule, sa_draw((unsigned long)actor_index, (unsigned long)tick, 1));
+		{
+			/* (section 8: the burst's length drawn at the accuracy now; the
+			rounds in it at the pull spacing now - at least one) */
+			real accuracy = sa_accuracy_now(absolute, actor, tick);
+			short length = sa_span_draw(rule->burst, accuracy, sa_draw((unsigned long)actor_index, (unsigned long)tick, 1));
+			short interval = sa_interval_now(rule, accuracy);
+
+			sa_actors[absolute].rounds_wanted = (short)(1 + (interval > 0 ? length / interval : 0));
+		}
 		sa_actors[absolute].rounds_fired = 0;
 		sa_actors[absolute].burst_tick = tick;
 		sa_actors[absolute].bursts++;
@@ -514,7 +559,7 @@ static void sa_bursts(long absolute, long actor_index, struct actor_datum *actor
 	}
 	if (pulled)
 	{
-		short interval = sa_interval_draw(rule, sa_actors[absolute].interval_step++, sa_draw((unsigned long)actor_index, (unsigned long)tick, 2));
+		short interval = sa_interval_now(rule, sa_accuracy_now(absolute, actor, tick));
 
 		sa_actors[absolute].rounds_fired++;
 		sa_actors[absolute].rounds++;
@@ -546,7 +591,8 @@ static void sa_bursts(long absolute, long actor_index, struct actor_datum *actor
 	if (state == _actor_fire_state_pausing && previous == _actor_fire_state_bursting)
 	{
 		/* the pause, trigger off -> on (AM-7) */
-		short pause = (short)MAX(1.0f, floorf(sa_quantile(rule->pause, sa_draw((unsigned long)actor_index, (unsigned long)tick, 3)) + 0.5f));
+		short pause = (short)MAX(1, sa_span_draw(rule->pause, sa_accuracy_now(absolute, actor, tick),
+			sa_draw((unsigned long)actor_index, (unsigned long)tick, 3)));
 
 		actor->control.fire_state_timer = pause;
 		if (sa.log)

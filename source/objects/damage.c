@@ -2755,7 +2755,7 @@ static void area_of_effect_cause_damage_to_object(
 			epicenter,
 			&object->object.bounding_sphere_center,
 			&damage->direction);
-		distance = normalize3d(&damage->direction); HALO2({ boolean h3_spec_rules(void); void h3_spec_explosion_point(long object_index, real_point3d *point); /* port: spec h3/grenades.md X-2: a biped's distance to its body point */ if (h3_spec_rules()) { real_point3d h3_point; h3_spec_explosion_point(object_index, &h3_point); vector_from_points3d(epicenter, &h3_point, &damage->direction); distance = normalize3d(&damage->direction); if (distance < _real_epsilon) vector_from_points3d(epicenter, &object->object.bounding_sphere_center, &damage->direction), normalize3d(&damage->direction); } })
+		distance = normalize3d(&damage->direction); HALO2({ boolean h3_spec_rules(void); real h3_spec_explosion_capsule(long object_index, real_point3d const *epicenter, real_point3d *point); /* port: spec h3/grenades.md X-2: a biped's distance to the surface of its body capsule */ if (h3_spec_rules()) { real_point3d h3_point; real h3_radius = h3_spec_explosion_capsule(object_index, epicenter, &h3_point); vector_from_points3d(epicenter, &h3_point, &damage->direction); distance = normalize3d(&damage->direction); distance = MAX(0.f, distance - h3_radius); if (distance < _real_epsilon) vector_from_points3d(epicenter, &object->object.bounding_sphere_center, &damage->direction), normalize3d(&damage->direction); } })
 		/* port: MCC's Boom skull doubles an explosion's radii (mcc_skulls.c) */
 		radius_delta = (damage_effect->cutoff_radius - damage_effect->falloff_radius) * mcc_skulls_blast_scale();
 		if (radius_delta > 0.f)

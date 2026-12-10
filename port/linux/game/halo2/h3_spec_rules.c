@@ -34,6 +34,7 @@ The rules here:
 #include "objects/objects.h"
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
+#include "units/bipeds.h"
 #include "h3_spec_rules.h"
 
 #include <math.h>
@@ -94,38 +95,58 @@ boolean h3_spec_damage_stops_at_shield(long definition_index)
 
 /* ---------- explosions */
 
-/* spec h3/grenades.md X-2: the point of a biped an explosion's distance is
-measured to: 0.35 above its feet, 0.22 behind its origin (the dummy facing
--x, origin x=24: explosions at 24.0/24.1/24.2/24.3 were 0.171/0.076/0.024/
-0.124 away). A crouched biped's point no higher than its bounding centre.
-Other objects: their bounding centre, as before. */
-#define SR_POINT_HEIGHT 0.35f
-#define SR_POINT_BEHIND 0.22f
+/* spec h3/grenades.md X-2 (round 2, replacing round 1's point 0.22 behind):
+an explosion's distance is to the surface of an upright capsule centred on
+the biped's origin - (distance to the nearest point of its axis) - radius,
+0 inside; facing does not matter. Spartan standing: radius 0.222, axis 0.235
+.. 0.520 above the feet; crouched 0.214, 0.210 .. 0.295; Brute 0.245, 0.2
+(the spec's "use 0.2") .. 0.52; Grunt 0.19, 0.00 .. 0.38. Other objects and
+other bipeds: their bounding centre, as before (radius 0). Returns the
+radius; point = the axis's nearest point to the epicenter. */
+struct sr_capsule { char const *name; real radius, bottom, top; };
+static struct sr_capsule const sr_capsules[] =
+{
+	{ "cyborg", 0.222f, 0.235f, 0.520f },
+	{ "brute", 0.245f, 0.2f, 0.52f },
+	{ "grunt", 0.19f, 0.0f, 0.38f },
+};
+static struct sr_capsule const sr_capsule_crouched = { "cyborg", 0.214f, 0.210f, 0.295f };
 
-void h3_spec_explosion_point(long object_index, real_point3d *point)
+real h3_spec_explosion_capsule(long object_index, real_point3d const *epicenter, real_point3d *point)
 {
 	struct object_datum *object = object_get(object_index);
-	real fi = object->object.forward.i, fj = object->object.forward.j, f;
+	char const *name;
+	struct sr_capsule const *c = NULL;
+	long k;
+	real z;
 
 	*point = object->object.bounding_sphere_center;
-	if (!h3_spec_rules() || object->object.type != _object_type_biped || object->object.parent_object_index != NONE)
-		return;
-	f = sqrtf(fi * fi + fj * fj);
-	if (f > 0.01f)
+	if (!h3_spec_rules() || object->object.type != _object_type_biped || object->object.parent_object_index != NONE ||
+		!(name = tag_get_name(object->definition_index)))
 	{
-		fi /= f;
-		fj /= f;
+		return 0.0f;
 	}
-	else
-		fi = 1.0f, fj = 0.0f;
-	point->x = object->object.position.x - fi * SR_POINT_BEHIND;
-	point->y = object->object.position.y - fj * SR_POINT_BEHIND;
-	point->z = MIN(object->object.position.z + SR_POINT_HEIGHT, object->object.bounding_sphere_center.z);
+	for (k = 0; k < (long)NUMBEROF(sr_capsules) && !c; k++)
+	{
+		if (strstr(name, sr_capsules[k].name))
+			c = &sr_capsules[k];
+	}
+	if (!c)
+		return 0.0f;
+	if (c == &sr_capsules[0] && ((struct biped_datum *)object)->biped.crouch > 0.5f)
+		c = &sr_capsule_crouched;
+	z = PIN(epicenter->z, object->object.position.z + c->bottom, object->object.position.z + c->top);
+	point->x = object->object.position.x;
+	point->y = object->object.position.y;
+	point->z = z;
+	return c->radius;
 }
 
 /* spec h3/grenades.md X-4: missile pod, Banshee bomb and Gauss explosions
-inside the body (within ~0.13 of the point) kill a full Spartan */
-#define SR_DIRECT_RADIUS 0.13f
+inside the body kill a full Spartan (round 2's capsule: distance 0 = inside;
+the same blasts 0.17-0.22 from round 1's centre point, near the surface, did
+not) */
+#define SR_DIRECT_RADIUS 0.0f
 
 boolean h3_spec_explosion_kills_inside(long definition_index, real distance)
 {
@@ -359,7 +380,7 @@ static struct sr_weapon_interval
 	short burst;
 } const sr_weapon_intervals[] =
 {
-	{ "h3_battle_rifle", 14, 3 },   /* W-3: a 3-round burst a pull (2 ticks apart: its own rate), the next burst 14 (-16) ticks after the last one's first round */
+	{ "h3_battle_rifle", 15, 3 },   /* W-3 (round 2): a pull in update U fires U, U+2, U+4; a single pull is ignored (not stored) to U+14, accepted from U+15 */
 	{ "h3_magnum", 14, 1 },
 	{ "h3_sniper_rifle", 24, 1 },
 	{ "h3_shotgun", 32, 1 },
@@ -548,21 +569,26 @@ void h3_spec_weapon_fired(long weapon_index)
 	sr_weapons.pending_tick[i] = now;
 }
 
-/* ---------- campaign falls (spec h3/damage.md D-17: no damage landing at
-up to 8.03 wu/s, 18.4 points (shield) at 9.00, a kill by 9.45 - the 13-wu
-drop).
+/* ---------- campaign falls: spec h3/damage.md D-17 / D-17b (round 2,
+replacing round 1's D-17 and this port's round-1 fit and round-2 first try).
 
-Review B8 (build round 2): the disc's falling block stays as the level's
-loader wrote it (harmful 6..10, deadly 14: speeds 6.21 / 8.01 / 9.48 wu/s)
-and every other biped (the AI) lands under it as before - kept out of this
-rule. What the port got wrong is which of those speeds bound a player's
-damage: Halo CE's meaning (damage from the first to the second) gave 7.53
-wu/s 100.8 points. For a player on a campaign level the damage here runs
-from the disc's second speed (8.01: none at 8.03 is then the spec's) to its
-third (9.48: the deadly fall, the "distance" effect, a kill), linear between,
-with the fall's effect made linear from 0 for that one hit (and put back):
-18.4 points at 9.00 is scale 0.673 of 27.3 (INFERRED: one sample) */
-#define SR_FALL_POINTS 27.3f
+D-17: a player's landing at downward speed v (the last tick before the touch)
+takes 115 x s, s = 0.4546 x (v - 8.648), to the SHIELD ONLY (never spilling
+into the body), applied only once s reaches the 9.00 wu/s value (0.16; 8.86's
+0.097 was not applied: the cut here at s = 0.13, between them - INFERRED);
+a second touch within 2 ticks takes nothing. D-17b: the tick a falling
+player's downward speed would pass 9.479 wu/s (the disc's maximum falling
+velocity) he dies in the air by the globals' "distance" effect (h3_spec_
+player.c's per-tick check calls h3_spec_player_fall_in_air). The AI keeps
+the level's block as before (kept out: AI falls not measured here). Done
+through the globals' falling damage effect made 115 points for the one hit
+(shield modifier 1, body modifier 0) and put back. */
+#define SR_FALL_VITALITY 115.0f
+#define SR_FALL_SLOPE 0.4546f
+#define SR_FALL_ZERO 8.648f
+#define SR_FALL_APPLIED 0.13f
+#define SR_FALL_DEADLY 9.479f
+#define SR_FALL_GRAVITY_TICK 0.13904f
 
 struct sr_falling_damage
 {
@@ -579,70 +605,98 @@ struct sr_falling_damage
 	real runtime_maximum_damage_velocity;
 };
 
+static struct
+{
+	long biped[8];
+	long tick[8];
+	long next;
+} sr_landings;
+
 static void sr_falls(void)
 {
 	extern unsigned long halo_map_generation;
 	static unsigned long done = ~0UL;
-	struct game_globals *globals = global_game_globals;
-	struct sr_falling_damage *f;
 
-	if (done == halo_map_generation || !globals || globals->falling_damage.count < 1 || h3_spec_multiplayer())
+	if (done == halo_map_generation)
 		return;
 	done = halo_map_generation;
-	f = TAG_BLOCK_GET_ELEMENT(&globals->falling_damage, 0, struct sr_falling_damage);
-	if (sr_fuse_log)
-		platform_log("h3 spec: campaign falls: the disc's distances %.2f / %.2f: a player's damage from %.2f wu/s, a kill at %.2f",
-			f->distance_upper, f->maximum_distance, f->runtime_maximum_damage_velocity * TICKS_PER_SECOND,
-			f->runtime_maximum_falling_velocity * TICKS_PER_SECOND);
+	memset(&sr_landings, 0, sizeof(sr_landings));
+	if (sr_fuse_log > 0 && !h3_spec_multiplayer())
+		platform_log("h3 spec: campaign falls: a player's landing hurts the shield from %.2f wu/s (115 x 0.4546 x (v - 8.648)), "
+			"death in the air past %.3f", SR_FALL_ZERO + SR_FALL_APPLIED / SR_FALL_SLOPE, SR_FALL_DEADLY);
+}
+
+static struct sr_falling_damage *sr_falling_block(void)
+{
+	struct game_globals *globals = global_game_globals;
+
+	if (!globals || globals->falling_damage.count < 1)
+		return NULL;
+	return TAG_BLOCK_GET_ELEMENT(&globals->falling_damage, 0, struct sr_falling_damage);
 }
 
 /* (bipeds.c biped_falling_damage: TRUE when the landing was handled here) */
 boolean h3_spec_player_fall(long biped_index, real collision_velocity, boolean immune)
 {
-	struct game_globals *globals = global_game_globals;
 	struct unit_datum *unit = (struct unit_datum *)object_get(biped_index);
 	struct sr_falling_damage *f;
+	struct damage_effect_definition *d;
+	struct damage_definition saved;
 	struct damage_data damage;
-	real lower, upper;
+	real v = collision_velocity * TICKS_PER_SECOND, s;
+	long tick = (long)game_time_get(), k;
 
-	if (!h3_spec_rules() || h3_spec_multiplayer() || unit->unit.player_index == NONE || !globals || globals->falling_damage.count < 1)
+	if (!h3_spec_rules() || h3_spec_multiplayer() || unit->unit.player_index == NONE || !(f = sr_falling_block()))
 		return FALSE;
-	f = TAG_BLOCK_GET_ELEMENT(&globals->falling_damage, 0, struct sr_falling_damage);
-	lower = f->runtime_maximum_damage_velocity;
-	upper = f->runtime_maximum_falling_velocity;
-	if (lower <= 0.0f || upper <= lower)
-		return FALSE;
-	if (immune || collision_velocity <= lower)
+	s = SR_FALL_SLOPE * (v - SR_FALL_ZERO);
+	if (immune || s < SR_FALL_APPLIED || f->falling_damage.index == NONE)
 		return TRUE;
-	if (collision_velocity >= upper)
+	/* (a second touch within 2 ticks: nothing) */
+	for (k = 0; k < 8; k++)
 	{
-		if (f->distance_damage.index == NONE)
-			return FALSE;
-		damage_data_new(&damage, f->distance_damage.index);
-		object_cause_damage(&damage, biped_index, NONE, NONE, NONE, NULL);
+		if (sr_landings.biped[k] == biped_index && tick - sr_landings.tick[k] <= 2 && tick >= sr_landings.tick[k])
+			return TRUE;
 	}
-	else
-	{
-		struct damage_effect_definition *d;
-		struct damage_definition saved;
-
-		if (f->falling_damage.index == NONE)
-			return FALSE;
-		d = damage_effect_definition_get(f->falling_damage.index);
-		saved = d->damage;
-		d->damage.damage_minimum = 0.0f;
-		d->damage.damage_lower_bound = d->damage.damage_upper_bound = SR_FALL_POINTS;
-		d->damage.material_modifiers[_material_cyborg_energy_shield] = 1.0f;
-		d->damage.material_modifiers[_material_cyborg] = 1.0f;
-		damage_data_new(&damage, f->falling_damage.index);
-		damage.scale = (collision_velocity - lower) / (upper - lower);
-		object_cause_damage(&damage, biped_index, NONE, NONE, NONE, NULL);
-		d->damage = saved;
-	}
-	if (sr_fuse_log)
-		platform_log("h3 spec: player fall %lx at %.2f wu/s: %s", (unsigned long)biped_index, collision_velocity * TICKS_PER_SECOND,
-			collision_velocity >= upper ? "deadly" : "scaled");
+	k = sr_landings.next++ % 8;
+	sr_landings.biped[k] = biped_index;
+	sr_landings.tick[k] = tick;
+	d = damage_effect_definition_get(f->falling_damage.index);
+	saved = d->damage;
+	d->damage.damage_minimum = 0.0f;
+	d->damage.damage_lower_bound = d->damage.damage_upper_bound = SR_FALL_VITALITY;
+	d->damage.material_modifiers[_material_cyborg_energy_shield] = 1.0f;
+	d->damage.material_modifiers[_material_cyborg] = 0.0f;
+	damage_data_new(&damage, f->falling_damage.index);
+	damage.scale = MIN(s, 1.0f);
+	object_cause_damage(&damage, biped_index, NONE, NONE, NONE, NULL);
+	d->damage = saved;
+	if (sr_fuse_log > 0)
+		platform_log("h3 spec: player fall %lx landing at %.3f wu/s: %.2f points to the shield", (unsigned long)biped_index, v,
+			SR_FALL_VITALITY * MIN(s, 1.0f));
 	return TRUE;
+}
+
+/* (h3_spec_player.c, each tick before the objects move: D-17b) */
+void h3_spec_player_fall_in_air(long biped_index)
+{
+	struct unit_datum *unit = (struct unit_datum *)object_try_and_get(biped_index);
+	struct sr_falling_damage *f;
+	struct damage_data damage;
+	real down;
+
+	if (!unit || unit->object.type != _object_type_biped || !h3_spec_rules() || h3_spec_multiplayer() ||
+		TEST_FLAG(unit->object.damage_flags, _object_dead_bit) || unit->object.parent_object_index != NONE ||
+		((struct biped_datum *)unit)->biped.airborne_ticks <= 0 || !(f = sr_falling_block()) || f->distance_damage.index == NONE)
+	{
+		return;
+	}
+	down = -unit->object.translational_velocity.k * TICKS_PER_SECOND;
+	if (down + SR_FALL_GRAVITY_TICK <= SR_FALL_DEADLY)
+		return;
+	damage_data_new(&damage, f->distance_damage.index);
+	object_cause_damage(&damage, biped_index, NONE, NONE, NONE, NULL);
+	if (sr_fuse_log > 0)
+		platform_log("h3 spec: player %lx killed in the air at %.3f wu/s down", (unsigned long)biped_index, down);
 }
 
 void h3_spec_level_update(void)

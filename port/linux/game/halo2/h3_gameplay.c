@@ -1228,15 +1228,15 @@ static boolean gp_test_command(char const *command)
 			data.direction.k = -1.0f;
 			area_of_effect_cause_damage(&data, NONE);
 			{
-				/* (build round 1: and from the body point, spec h3/grenades.md X-2) */
-				void h3_spec_explosion_point(long object_index, real_point3d *point);
+				/* (build round 1: and from the body capsule, spec h3/grenades.md X-2) */
+				real h3_spec_explosion_capsule(long object_index, real_point3d const *epicenter, real_point3d *point);
 				real_point3d point;
+				real radius = h3_spec_explosion_capsule(unit_index, &at, &point);
 
-				h3_spec_explosion_point(unit_index, &point);
-				platform_log("gp: blast %s %.2f from the feet (%.2f from the centre, %.3f from the body point): shield %.4f body %.4f points %.3f",
+				platform_log("gp: blast %s %.2f from the feet (%.2f from the centre, %.3f from the body capsule): shield %.4f body %.4f points %.3f",
 					tag_get_name(found), distance,
 					(real)sqrt(distance3d(&at, &unit->object.bounding_sphere_center) * distance3d(&at, &unit->object.bounding_sphere_center)),
-					(real)distance3d(&at, &point), unit->object.shield_vitality, unit->object.body_vitality,
+					MAX(0.0f, (real)distance3d(&at, &point) - radius), unit->object.shield_vitality, unit->object.body_vitality,
 					(1.0f - unit->object.shield_vitality) * unit->object.maximum_shield_vitality + (1.0f - unit->object.body_vitality) * unit->object.maximum_body_vitality);
 			}
 		}
@@ -1724,7 +1724,9 @@ static boolean gp_test_command(char const *command)
 			real_vector3d down = { 0.0f, 0.0f, -300.0f };
 			struct collision_result collision;
 
-			top.z = 150.0f;
+			/* (from 2 wu above the player's feet down 10: under any roof) */
+			top.z = unit->object.position.z + 2.0f;
+			down.k = -10.0f;
 			if (collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit), &top, &down,
 				NONE, &collision))
 			{

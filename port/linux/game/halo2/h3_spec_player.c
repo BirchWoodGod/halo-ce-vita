@@ -147,6 +147,12 @@ void h3_spec_player_update(void)
 		if (!unit || !TEST_FLAG(_object_mask_unit, unit->object.type))
 			continue;
 		i = sp_find(player->unit_index, TRUE);
+		{
+			/* spec h3/damage.md D-17b: a lethal fall kills in the air (h3_spec_rules.c) */
+			void h3_spec_player_fall_in_air(long biped_index);
+
+			h3_spec_player_fall_in_air(player->unit_index);
+		}
 		slot = unit->unit.current_weapon_index;
 		weapon_index = slot >= 0 && slot < MAXIMUM_WEAPONS_PER_UNIT ? unit->unit.weapon_object_indices[slot] : NONE;
 		weapon = weapon_index != NONE ? weapon_try_and_get(weapon_index) : NULL;
@@ -204,13 +210,16 @@ void h3_spec_player_update(void)
 	}
 }
 
-/* spec h3/animation-gameplay.md A-3: a throw's weapon fires again 38 ticks
-after the press (the throw state's first tick is the press's next: 37 after
-it); spec h3/weapons.md W-13: the new weapon's first round 28 ticks after
-the switch's press - 18 after the weapon in hand changes (10 after the
-press) -, the sniper 29, the shotgun 31, the rocket launcher 34 */
-#define SP_THROW_BUSY 37
-#define SP_SWITCH_PUT_AWAY 10
+/* spec h3/animation-gameplay.md A-3 (round 2): LT seen in update 0, the
+held weapon's first round in update 37 (the throw state's first tick is
+update 1: 36 after it). spec h3/weapons.md W-13 (round 1's count, from the
+tick before update 0): the new weapon's first round 28 after the Y press
+(update 27), the sniper 29, the shotgun 31, the rocket launcher 34. This
+engine puts the new weapon in hand in update 1 (Halo 3: 10-11 after the
+press - the put-away not waited for, measured c3-switch), so the gate counts
+from the change's tick: first round at change - 2 + ready = update ready - 1 */
+#define SP_THROW_BUSY 36
+#define SP_SWITCH_PUT_AWAY 2
 
 static short sp_switch_ready(long weapon_index)
 {
