@@ -136,6 +136,22 @@ def analyse(run):
     res['E-R1 elite cover entries (shield at entry)'] = [round(c[1], 3) for c in cover['elite']]
     res['G-R2 grunt cover entries (from)'] = collections.Counter(c[3] for c in cover['grunt'])
     res['M-R1 marine cover entries'] = len(cover['marine'])
+    # ai-model.md 3.3 / G-R2: ticks in cover before leaving it, by kind
+    since, dwell_cover = {}, collections.defaultdict(list)
+    for e in events:
+        if e['kind'] != 'beh':
+            continue
+        k = kind_of(e['text'].split(' ', 1)[1] if ' ' in e['text'] else '')
+        if '>cover' in e['text']:
+            since[e['id']] = int(e['tick'])
+        elif e['text'].startswith('cover>') and e['id'] in since:
+            dwell_cover[k].append(int(e['tick']) - since.pop(e['id']))
+    for k in ('grunt', 'elite', 'marine'):
+        res['3.3 cover dwell ticks ' + k] = summary(dwell_cover[k])
+    # M-R1: share of a marine's cover ticks it fires (fire events by actor while its row says cover)
+    fired = collections.Counter((e['id'], int(e['tick'])) for e in events if e['kind'] == 'fire')
+    cov = [(r['actor'], int(r['tick'])) for r in actors if kind_of(r['character']) == 'marine' and r['beh'] == 'cover']
+    res['M-R1 marine cover ticks with a round fired'] = '%d of %d' % (sum(1 for c in cov if fired[c]), len(cov))
     # --- damage per round by effect and victim
     dmg = collections.defaultdict(list)
     for e in events:

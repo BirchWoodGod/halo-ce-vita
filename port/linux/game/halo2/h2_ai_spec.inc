@@ -11,14 +11,21 @@ itself calls inferred, kept only where it is low-risk.
   - a wave's first sighting tells the rest of the wave (ai-model.md R-TK1):
     the others get the target as "uninspected" (4) 0..12 ticks later and go
     to search it;
-  - the self-preservation/cover switches (ai-elite.md E-R1, ai-grunt.md G-R2,
-    ai-marine.md M-R1) through this engine's cover seeking;
+  - the self-preservation/cover switches (ai-elite.md E-R1, ai-grunt.md G-R2)
+    through this engine's cover seeking, held 8..140 ticks (ai-model.md 3.3);
+    the Marines' default cover (ai-marine.md M-R1) is not done (see
+    spec_cover_wanted);
+  - AI fire cadence per weapon (weapons.md), AI damage per round
+    (combat-damage.md), the Elite's shield recharge (ai-elite.md E-V2), run
+    speeds by character (Movement sections);
   - an actor trace and an event log (h2_state_trace.c: HALO_STATE_TRACE_ACTORS,
     HALO_STATE_TRACE_EVENTS) that show these in the shared trace format.
 
 HALO_H2_AI_SPEC=0: all of it off (the status read off this engine's target
 type, the cover rules this engine's), for before/after comparisons. The
 traces work either way. */
+
+static real spec_random(void);
 
 enum
 {
@@ -61,6 +68,8 @@ static struct spec_actor
 	long seen_tick, clear_tick, threat_tick;
 	long tell_tick, tell_unit, tell_source, tell_from;
 	short burst_shot;   /* (the round of the burst about to be fired: the plasma rifle's 4/5 alternation) */
+	long cover_tick;    /* (when it went into cover, NONE: not in cover) */
+	short cover_ticks;  /* (how long it stays: drawn when it goes in) */
 	long hit_tick;
 	short hit_status;
 	boolean had_target;
@@ -138,6 +147,7 @@ H2_ALIGN static struct spec_actor *spec_actor_get(long actor_index)
 		s->tell_tick = s->tell_unit = s->tell_source = NONE;
 		s->hit_tick = NONE;
 		s->behaviour = NONE;
+		s->cover_tick = NONE;
 	}
 	return s;
 }
@@ -157,13 +167,14 @@ enum
 	SPEC_BEH_CHARGE,
 	SPEC_BEH_VEHICLE,       /* 4 */
 	SPEC_BEH_OBEY,
+	SPEC_BEH_GUARD,         /* (this engine's guard with a target, not after cover: holding a place after a search) */
 	SPEC_BEH_OTHER,
 	NUMBER_OF_SPEC_BEHAVIOURS
 };
 
 static char const *const spec_behaviour_names[NUMBER_OF_SPEC_BEHAVIOURS] =
 {
-	"idle", "asleep", "fight", "wait", "search", "investigate", "presearch", "cover", "flee", "charge", "vehicle", "obey", "other",
+	"idle", "asleep", "fight", "wait", "search", "investigate", "presearch", "cover", "flee", "charge", "vehicle", "obey", "guard", "other",
 };
 
 H2_ALIGN static short spec_behaviour_of(long actor_index)
@@ -171,6 +182,9 @@ H2_ALIGN static short spec_behaviour_of(long actor_index)
 	struct actor_datum *actor = actor_get(actor_index);
 	long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index);
 
+	/* (a seated actor - a turret's gunner, a driver - runs the vehicle composite, ai-model.md 3.2: 4/2) */
+	if (actor->input.vehicle_index != NONE && actor->state.action != _actor_action_sleep)
+		return SPEC_BEH_VEHICLE;
 	switch (actor->state.action)
 	{
 	case _actor_action_sleep:
@@ -191,7 +205,11 @@ H2_ALIGN static short spec_behaviour_of(long actor_index)
 	case _actor_action_flee:
 		return actor->state.action_data.flee.panic_type == 0 /* (no panic: cover seeking, actor_action_try_to_seek_cover) */ ? SPEC_BEH_COVER : SPEC_BEH_FLEE;
 	case _actor_action_guard:
-		return actor->target.target_prop_index != NONE ? SPEC_BEH_COVER : SPEC_BEH_IDLE;
+		/* (hiding after its cover seeking is still cover; a guard after a search is not) */
+		if (actor->target.target_prop_index == NONE)
+			return SPEC_BEH_IDLE;
+		return absolute >= 0 && absolute < RT_MAXIMUM_ACTORS && spec_actors[absolute].actor_index == actor_index &&
+			spec_actors[absolute].behaviour == SPEC_BEH_COVER ? SPEC_BEH_COVER : SPEC_BEH_GUARD;
 	case _actor_action_charge:
 		return SPEC_BEH_CHARGE;
 	case _actor_action_vehicle:
@@ -396,8 +414,11 @@ H2_ALIGN static short spec_cover_wanted(long actor_index)
 		/* (G-R2, measured: hit while at status 9, the hit 3-18 ticks before; no body threshold seen) */
 		return s->hit_tick != NONE && now - s->hit_tick <= SPEC_GRUNT_HIT_TICKS && s->hit_status == 9;
 	case SPEC_KIND_MARINE:
-		/* (M-R1, measured: with enemies around a marine's default stance is cover - 1692 cover ticks vs 34 fight) */
-		return s->status >= 6;
+		/* (M-R1, measured: with enemies around a marine's default stance is cover - 1692 cover ticks vs 34 fight - and
+		it fires about 10 % of ticks from there. Not done: this engine's cover hides the actor from its target, and
+		marines sent to it as their default stance fired in 1 of 21414 cover ticks (01b, b6), told to shoot or not.
+		Their own rule decides, as before) */
+		return -1;
 	default:
 		return -1;
 	}
@@ -413,20 +434,56 @@ H2_ALIGN short h2_ai_spec_cover_allowed(
 	return spec_cover_wanted(actor_index);
 }
 
-/* each tick, before the decision loop: grunts and marines have no active cover seeking of their own in this engine
-(only its Elites and Jackals ask for it, actor_type_elite.c / actor_type_jackal.c), so the spec's switch asks for it
-here: fight -> self-preservation/cover (ai-model.md 3.3) */
+/* each tick, before the decision loop: grunts have no active cover seeking of their own in this engine (only its
+Elites and Jackals ask for it, actor_type_elite.c / actor_type_jackal.c), so the spec's switch asks for it here:
+fight -> self-preservation/cover (ai-model.md 3.3, ai-grunt.md G-R2) */
 H2_ALIGN static void spec_cover_update(long actor_index)
 {
 	struct actor_datum *actor = actor_get(actor_index);
 	struct spec_actor *s = spec_actor_get(actor_index);
 
-	if (!s || (s->kind != SPEC_KIND_GRUNT && s->kind != SPEC_KIND_MARINE) || actor->meta.dormant ||
+	if (!s || s->kind != SPEC_KIND_GRUNT || actor->meta.dormant ||
 		actor->state.action != _actor_action_fight || spec_cover_wanted(actor_index) != 1)
 	{
 		return;
 	}
 	actor_action_handle_active_cover_seeking(actor_index, FALSE, FALSE);
+}
+
+/* ai-model.md 3.3 (measured): cover -> null -> emerge -> fight or search "after 8-140 ticks in cover"; ai-grunt.md G-R2:
+a Grunt stays 8-140 ticks. Here an Elite whose shield had come back stayed in cover for the rest of the fight (01b:
+4900 ticks, never out). A Grunt's or Elite's cover ends after a time drawn from 8..140 (uniform: the spec gives the
+range only); this engine's own hiding ends it sooner as before. Marines are left (their cover is their default stance,
+M-R1) */
+#define SPEC_COVER_MINIMUM_TICKS 8
+#define SPEC_COVER_MAXIMUM_TICKS 140
+H2_ALIGN static void spec_cover_hold(long actor_index, struct spec_actor *s, short behaviour)
+{
+	struct actor_datum *actor = actor_get(actor_index);
+	long now = game_time_get();
+
+	if (behaviour != SPEC_BEH_COVER || (s->kind != SPEC_KIND_GRUNT && s->kind != SPEC_KIND_ELITE))
+	{
+		s->cover_tick = NONE;
+		return;
+	}
+	if (s->cover_tick == NONE)
+	{
+		s->cover_tick = now;
+		s->cover_ticks = (short)(SPEC_COVER_MINIMUM_TICKS +
+			spec_random() * (real)(SPEC_COVER_MAXIMUM_TICKS - SPEC_COVER_MINIMUM_TICKS));
+		return;
+	}
+	if (now - s->cover_tick < s->cover_ticks)
+		return;
+	/* (out: the flee done - this engine then hides, or fights -, a hiding guard's wait over) */
+	if (actor->state.action == _actor_action_flee)
+		actor->state.action_data.flee.done_fleeing = TRUE;
+	else if (actor->state.action == _actor_action_guard)
+	{
+		actor->state.action_data.guard.wait_ticks = 0;
+		actor->state.action_data.guard.cower = FALSE;
+	}
 }
 
 /* the status an actor has by the spec (fallback: the one read off this engine's target type) */
@@ -453,6 +510,8 @@ H2_ALIGN static void spec_actor_update(long actor_index)
 		spec_cover_update(actor_index);
 	}
 	behaviour = spec_behaviour_of(actor_index);
+	if (spec_on())
+		spec_cover_hold(actor_index, s, behaviour);
 	if (behaviour != s->behaviour)
 	{
 		if (h2_state_trace_events_on())
