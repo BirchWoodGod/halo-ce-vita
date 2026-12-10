@@ -85,6 +85,16 @@ static struct
 	/* (h3-play round 2) deaths: each death of the player (any cause) and what came of it */
 	boolean was_dead;
 	long deaths;
+	/* (h3-camp4, Fable R12/R6: his height the last 2 s, one a tick - the drop told with each death -, and the deaths at
+	one place from one checkpoint: the third ends the run "death loop") */
+	float z_ring[64];
+	long z_ring_count;
+	real_point3d loop_place;
+	long loop_checkpoint, loop_count;
+	real_point3d last_alive;
+	boolean alive_seen;
+	unsigned long reverts_seen;
+	long edge_refusals, edge_logged;    /* (h3-camp4: steps not taken toward a kill volume) */
 	/* (HALO_H3_PLAY_ROUTE="x y z; x y z; ..": a test - placed at the first point, walked through the others in turn) */
 	real_point3d route[16];
 	short route_count, route_index;
@@ -546,6 +556,16 @@ static boolean play_route(long unit, real_point3d const *here)
 
 		if (h3s.clock < 60)
 			return TRUE;
+		/* (h3-camp4, Fable R7: HALO_H3_PLAY_ROUTE_ZONE_SET=n - the zone set switched to first, so a seam is walked with its far
+		BSP loaded or not) */
+		if (getenv("HALO_H3_PLAY_ROUTE_ZONE_SET"))
+		{
+			long z = atol(getenv("HALO_H3_PLAY_ROUTE_ZONE_SET"));
+
+			if (z >= 0 && z < h3s.zone_set_count && z != h3s.zone_set)
+				zone_set_switch(z, "the test route");
+			run_event("route", "zone set %ld: BSPs %lx", h3s.zone_set, h3s.zone_set >= 0 ? h3s.zone_set_bsps[h3s.zone_set] : 0UL);
+		}
 		p[0] = h3p.route[0].x, p[1] = h3p.route[0].y, p[2] = h3p.route[0].z + 0.3f;
 		bsp = h3_level_point_bsp(p, 0xFFFFFFFFUL);
 		if (bsp != NONE && h3_level_parts_on() && bsp != h3_level_parts_installed())
@@ -1028,6 +1048,64 @@ static void play_ai_census(long unit, real_point3d const *here)
 	}
 }
 
+/* (h3-play round 2: each death of the player counted - what follows says whether it went back to a checkpoint or began the
+mission again. h3-camp4: watched each tick before the harness's unit check - a dead player's unit is NONE at once, and round 3's
+mortal runs logged no death line of the harness at all; the place is where he last stood alive) */
+static void play_death_watch(long unit)
+{
+	struct object_datum *object = unit != NONE ? object_try_and_get(unit) : NULL;
+	boolean dead = !object || TEST_FLAG(object->object.damage_flags, _object_dead_bit);
+	real_point3d here;
+
+	if (!h3p.on || strcmp(h3p.map, h3s.map) || h3s.switching)
+		return;
+	/* (h3-camp4: h3_campaign_update returns before the harness while no player stands in the level - a dead player's unit
+	is gone at once, so the dead tick was never seen here and a mortal run logged no death line (bd-010's six). A revert since
+	the last tick he was seen alive is his death) */
+	if (h3p.alive_seen && !h3p.was_dead && h3p.reverts_seen != game_state_port_revert_count())
+		dead = TRUE;
+	h3p.reverts_seen = game_state_port_revert_count();
+	if (!dead)
+	{
+		object_get_origin(unit, &here);
+		h3p.last_alive = here;
+		h3p.alive_seen = TRUE;
+		h3p.z_ring[h3p.z_ring_count++ % 64] = here.z;
+		h3p.was_dead = FALSE;
+		return;
+	}
+	here = h3p.last_alive;
+	if (h3p.alive_seen && !h3p.was_dead)
+	{
+		float top = here.z;
+		long k, n = h3p.z_ring_count < 60 ? h3p.z_ring_count : 60;
+		long cp = h3s.checkpoint.taken ? h3s.checkpoint.tick : -1L;
+
+		for (k = 0; k < n; k++)
+			if (h3p.z_ring[(h3p.z_ring_count - 1 - k) % 64] > top)
+				top = h3p.z_ring[(h3p.z_ring_count - 1 - k) % 64];
+		h3p.deaths++;
+		run_event("death", "#%ld: the player died at %.1f %.1f %.1f (structure BSP %ld; the last checkpoint: game tick %ld in BSP %ld; dropped %.1f "
+			"in the last 2 s)", h3p.deaths, here.x, here.y, here.z, h3_level_parts_on() ? h3_level_parts_installed() : h3_level_made_bsp(), cp,
+			h3s.checkpoint.taken ? h3s.checkpoint.bsp : -1L, top - here.z);
+		if (h3p.loop_count && cp == h3p.loop_checkpoint && play_distance2d(&here, &h3p.loop_place) < 5.0f)
+			h3p.loop_count++;
+		else
+		{
+			h3p.loop_count = 1;
+			h3p.loop_checkpoint = cp;
+			h3p.loop_place = here;
+		}
+		if (h3p.loop_count >= 3 && !(getenv("HALO_H3_PLAY_DEATH_LOOP") && !atoi(getenv("HALO_H3_PLAY_DEATH_LOOP"))))
+		{
+			run_event("death", "death loop: %ld deaths within 5 units of %.1f %.1f %.1f from the checkpoint of game tick %ld - the run ends",
+				h3p.loop_count, h3p.loop_place.x, h3p.loop_place.y, h3p.loop_place.z, cp);
+			run_summary("death loop");
+		}
+	}
+	h3p.was_dead = TRUE;
+}
+
 /* (each tick in play mode) */
 static void play_update(long unit)
 {
@@ -1064,20 +1142,6 @@ static void play_update(long unit)
 	object_get_origin(unit, &here);
 	eye = here;
 	eye.z += 0.6f;
-	/* (h3-play round 2: each death of the player counted - what follows says whether it went back to a checkpoint or began
-	the mission again) */
-	{
-		boolean dead = TEST_FLAG(object->object.damage_flags, _object_dead_bit);
-
-		if (dead && !h3p.was_dead)
-		{
-			h3p.deaths++;
-			run_event("death", "#%ld: the player died at %.1f %.1f %.1f (structure BSP %ld; the last checkpoint: game tick %ld in BSP %ld)", h3p.deaths,
-				here.x, here.y, here.z, h3_level_parts_on() ? h3_level_parts_installed() : h3_level_made_bsp(), h3s.checkpoint.taken ? h3s.checkpoint.tick : -1L,
-				h3s.checkpoint.taken ? h3s.checkpoint.bsp : -1L);
-		}
-		h3p.was_dead = dead;
-	}
 	if (h3s.clock < h3p.stall_since)
 		h3p.stall_since = h3s.clock;
 
@@ -1461,6 +1525,50 @@ static void play_update(long unit)
 				else
 					play_give_up("nav limit");
 			}
+		}
+	}
+	/* (h3-camp4, Fable R6: 050's dock - from round 3's ally rules on (e12f8f0f2: with HALO_H3_ALLY_JOIN=0 and
+	HALO_H3_ALLY_AWAKE_RANGE=0 the same binary walks it), the Arbiter no longer at his side, the walker stepped off the dock
+	edge into kill_volume_workertown on the way to tv_wt_05, 38 times in a row in the mortal run. A player does not walk
+	into a kill volume: a step whose ground 1.2 units ahead - or, with none within 40, the point 8 units under it - is in an
+	enabled kill volume is not taken (the stick let go; the headway rule's side-steps and the nav limit go on).
+	HALO_H3_PLAY_EDGE_GUARD=0: not) */
+	/* (and at 2.5 units, and a jump not made then: 050's trace - he jumped at the dock's edge (the headway rule) and the jump
+	carried him over it with the stick let go) */
+	if ((lx != 0.0f || ly != 0.0f) && !seated && !(getenv("HALO_H3_PLAY_EDGE_GUARD") && !atoi(getenv("HALO_H3_PLAY_EDGE_GUARD"))))
+	{
+		float yaw = (float)player_control_get(0)->desired_angles.yaw + atan2f(-lx, ly);
+		real_point3d ahead = here, land = here;
+		struct collision_result hit;
+		boolean killed = FALSE;
+		int step;
+
+		for (step = 0; step < 2 && !killed; step++)
+		{
+			float reach = step ? 2.5f : 1.2f;
+
+			ahead = here;
+			ahead.x += reach * cosf(yaw);
+			ahead.y += reach * sinf(yaw);
+			ahead.z += 1.0f;
+			if (floor_probe(&ahead, 40.0f, TRUE, FALSE, &hit))
+				land = hit.point;
+			else
+				land = ahead, land.z -= 9.0f;
+			land.z += 0.3f;
+			killed = h3_campaign_point_killed(&land);
+		}
+		if (killed)
+		{
+			buttons &= ~PLAY_BUTTON_JUMP;
+			h3p.edge_refusals++;
+			if (h3s.clock - h3p.edge_logged >= 300 || h3s.clock < h3p.edge_logged)
+			{
+				h3p.edge_logged = h3s.clock;
+				run_event("edge", "the step toward %.1f %.1f %.1f is not taken: the ground ahead (%.1f %.1f %.1f) is in a kill volume (%ld so far)",
+					ahead.x, ahead.y, ahead.z - 1.0f, land.x, land.y, land.z - 0.3f, h3p.edge_refusals);
+			}
+			lx = ly = 0.0f;
 		}
 	}
 	if (lx != 0.0f || ly != 0.0f || buttons)
