@@ -108,6 +108,8 @@ last perception set's central angle, 20 deg (tags, inferred: "sight beyond a few
 /* a grunt hit this recently while dangerous takes cover (ai-grunt.md G-R2: the hit 3-18 ticks before) */
 #define SPEC_GRUNT_HIT_TICKS 18
 
+/* (ai-grunt.md G-F2: the longest flee spell the spec saw) */
+#define SPEC_FLEE_LONGEST 596
 static struct spec_actor
 {
 	long actor_index;
@@ -348,7 +350,16 @@ H2_ALIGN static short spec_behaviour_of(long actor_index)
 		if (absolute >= 0 && absolute < RT_MAXIMUM_ACTORS && spec_actors[absolute].actor_index == actor_index &&
 			(spec_actors[absolute].behaviour == SPEC_BEH_COVER || spec_actors[absolute].behaviour == SPEC_BEH_FLEE))
 		{
-			return spec_actors[absolute].behaviour;
+			struct spec_actor const *f = &spec_actors[absolute];
+
+			/* (G-F2: a flee's time up, the guard it left the Grunt in is a guard - h2-build3 r-leader_two-c4's Grunts,
+			who never saw the player, stood 700 ticks in a guard counted as the flee) */
+			if (f->behaviour == SPEC_BEH_FLEE && f->flee_tick != NONE &&
+				game_time_get() - f->flee_tick >= (f->flee_ticks > 0 ? f->flee_ticks : SPEC_FLEE_LONGEST))
+			{
+				return SPEC_BEH_GUARD;
+			}
+			return f->behaviour;
 		}
 		return SPEC_BEH_GUARD;
 	case _actor_action_charge:
@@ -387,14 +398,27 @@ H2_ALIGN static void spec_tell_apply(long actor_index, struct spec_actor *s, lon
 	struct actor_datum *actor = actor_get(actor_index);
 	long unit = s->tell_unit, source = s->tell_source, delay = now - s->tell_from;
 
+	short why = 0;
+
 	s->tell_tick = s->tell_unit = s->tell_source = NONE;
 	if (!object_try_and_get_and_verify_type(unit, _object_mask_unit) || spec_unit_dead(unit) || actor->target.target_prop_index != NONE)
+		why = 1;
+	else
+	{
+		if (actor->meta.encounter_index != NONE)
+			encounter_force_activate(actor->meta.encounter_index);
+		if (prop_get_base_by_unit_index(actor_index, unit, TRUE, FALSE) == NONE)
+			why = 2;
+		else if (!actor_perception_create_orphan_from_friend(actor_index, unit, NONE, NONE))
+			why = 3;
+	}
+	/* (the trace: a heard noise that gave no target, and why - 1 no live unit / a target already, 2 no prop, 3 no orphan) */
+	if (why)
+	{
+		if (h2_state_trace_events_on())
+			h2_state_trace_event("nottold", actor_index, unit, (double)why, (double)delay, 0, 0, spec_variant_name(actor));
 		return;
-	if (actor->meta.encounter_index != NONE)
-		encounter_force_activate(actor->meta.encounter_index);
-	if (prop_get_base_by_unit_index(actor_index, unit, TRUE, FALSE) == NONE)
-		return;
-	if (actor_perception_create_orphan_from_friend(actor_index, unit, NONE, NONE))
+	}
 	{
 		s->had_target = TRUE;
 		/* (status 4 now - "on the next tick" after the shot -, not when this engine takes the orphan as its target a
@@ -499,6 +523,13 @@ H2_ALIGN void h2_ai_spec_shot(
 		s->tell_from = now;
 		s->tell_unit = heard;
 		s->tell_source = unit->unit.actor_index;
+		/* (a hearer this engine has put to rest - its encounter inactive, the actor dormant - gets no update to take
+		the noise in: woken by it, as a noise wakes it in P-H1. h2-build3 r-hear_15-c4: five hearers at 18.9-21 wu
+		stayed at 3) */
+		if (hearer->meta.encounter_index != NONE)
+			encounter_force_activate(hearer->meta.encounter_index);
+		if (hearer->meta.dormant)
+			actor_set_dormant(iterator.datum_index, FALSE);
 		if (h2_state_trace_events_on())
 			h2_state_trace_event("hear", iterator.datum_index, heard, (double)s->status,
 				(real)sqrt(distance_squared3d(&hearer_unit->object.position, origin)), 0, 0, spec_variant_name(hearer));
@@ -879,8 +910,9 @@ H2_ALIGN static void spec_cover_update(long actor_index)
 step) last, Marines (49): p10 91, median 165, p90 368, range 68-396; Grunts (15): p10 74, median 140, p90 295, range
 34-383. Each bout's length is drawn from those quantiles (straight lines between them); this engine's own hiding may end
 it sooner. Elites (ai-elite.md E-R10, n=4): they do not wait for the shield - all 4 left with the shield still at 0,
-9-41 ticks after the last damage, bouts 6-88 ticks: an Elite leaves a drawn 9..41 ticks after its last hit (at least 6
-ticks in, at most 88). Before (round 1) an Elite whose shield had come back stayed in cover for the rest of the fight */
+9-41 ticks after the last damage, bouts 6-88 ticks; round 3's table (7 bouts) adds the exits at a full shield and after
+~100 ticks without damage: spec_cover_hold. Before (round 1) an Elite whose shield had come back stayed in cover for
+the rest of the fight */
 struct spec_cover_length
 {
 	short at[5];   /* (minimum, p10, median, p90, maximum) */
@@ -962,7 +994,6 @@ the length is drawn when the flee starts, by what started it - the leader's deat
 as its timeout, so this engine's flee ends at it, once. Other flees (damage 51, proximity 251, the short danger flee
 9-15: G-F1b) keep this engine's length. A spell is counted while the action is flee or the cower after it */
 static struct spec_cover_length const spec_flee_length = { { 184, 300, 400, 530, 596 } };
-#define SPEC_FLEE_LONGEST 596
 static struct spec_cover_length const spec_peer_flee_length = { { 207, 219, 266, 314, 326 } };
 H2_ALIGN static void spec_flee_hold(long actor_index, struct spec_actor *s, short behaviour)
 {

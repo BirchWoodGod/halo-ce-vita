@@ -307,15 +307,36 @@ def round2(actors, events, kind):
         if e['kind'] == 'beh' and '>flee' in e['text']:
             flee_at[e['id']].append(int(e['tick']))
     same, other = collections.Counter(), collections.Counter()
-    for a, t in dead_actor.items():
-        if not char_of.get(a, '').startswith('elite'):
+    # (actor slots are reused: an Elite's slot can later hold a Grunt, so who stood where is read from the rows of the
+    # tick before the death, not from the last character seen in the slot)
+    rows_by_tick = collections.defaultdict(dict)
+    for r in actors:
+        rows_by_tick[int(r['tick'])][r['actor']] = r
+    # (deaths per slot life: a row at body <= 0, or the slot's rows stopping - a gap of more than 2 ticks or the end)
+    slot_deaths = []
+    seen_last, dead_now = {}, set()
+    for tk in sorted(rows_by_tick):
+        for a, r in rows_by_tick[tk].items():
+            if a in seen_last and tk - seen_last[a] > 2 and a not in dead_now:
+                slot_deaths.append((a, seen_last[a] + 1))
+            if a in seen_last and tk - seen_last[a] > 2:
+                dead_now.discard(a)
+            if float(r['body']) <= 0 and a not in dead_now:
+                slot_deaths.append((a, tk)); dead_now.add(a)
+            seen_last[a] = tk
+    for a, tk in seen_last.items():
+        if tk < end - 2 and a not in dead_now:
+            slot_deaths.append((a, tk + 1))
+    for a, t in sorted(set(slot_deaths), key=lambda x: x[1]):
+        before = rows_by_tick.get(t - 1, {})
+        if a not in before or not before[a]['character'].startswith('elite'):
             continue
-        for b in char_of:
-            if not char_of[b].startswith('grunt') or b in dead_actor and dead_actor[b] <= t:
+        for b, rb in before.items():
+            if b == a or not rb['character'].startswith('grunt') or float(rb['body']) <= 0:
                 continue
-            c = char_of[b].split(' ')[0]
+            c = rb['character'].split(' ')[0]
             fled = any(t <= f <= t + 10 for f in flee_at.get(b, []))
-            (same if squad_of[b] == squad_of[a] else other)['%s %s' % (c, 'fled' if fled else 'stayed')] += 1
+            (same if rb['squad'] == before[a]['squad'] else other)['%s %s' % (c, 'fled' if fled else 'stayed')] += 1
     res['G-F1 grunts after an Elite death, same squad'] = dict(same)
     res['G-F1 grunts after an Elite death, other squads'] = dict(other)
     res['G-F flee ticks by kind'] = dict(collections.Counter(kind_of(r['character']) for r in actors if r['beh'] == 'flee' and float(r['body']) > 0))
