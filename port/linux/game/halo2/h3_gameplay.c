@@ -1062,6 +1062,39 @@ static boolean gp_test_command(char const *command)
 				unit->object.shield_vitality, unit->object.body_vitality);
 		}
 	}
+	else if (!strncmp(command, "ground ", 7))
+	{
+		/* ("ground NAME": the weapon whose tag name holds NAME made at the
+		player's feet, a little before him and above the ground (it falls), not given: for a pickup by
+		the action button - the controls' test, work/h3-controls) */
+		struct tag_iterator tags;
+		long tag_index, found = NONE;
+
+		tag_iterator_new(&tags, 'weap');
+		while ((tag_index = tag_iterator_next(&tags)) != NONE && found == NONE)
+		{
+			char const *name = tag_get_name(tag_index), *slash = name ? strrchr(name, '\\') : NULL;
+
+			if (slash && !strcmp(slash + 1, command + 7))
+				found = tag_index;
+		}
+		if (found == NONE)
+			platform_log("gp: ground %s: none", command + 7);
+		else
+		{
+			struct object_placement_data data;
+			long weapon_index;
+
+			object_placement_data_new(&data, found, NONE);
+			data.position = unit->object.position;
+			data.position.x += unit->object.forward.i * 0.3f;
+			data.position.y += unit->object.forward.j * 0.3f;
+			data.position.z += 0.3f;
+			weapon_index = object_new(&data);
+			platform_log("gp: ground %s: %s at %.2f %.2f %.2f", tag_get_name(found), weapon_index != NONE ? "made" : "not made",
+				data.position.x, data.position.y, data.position.z);
+		}
+	}
 	else if (!strncmp(command, "weapon ", 7))
 	{
 		/* ("weapon NAME": the weapon whose tag name holds NAME made at the

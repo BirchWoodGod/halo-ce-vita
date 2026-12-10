@@ -45,6 +45,7 @@ void platform_show_message(char const *title, char const *text);
 
 int halo3_files_folder(char *path, unsigned long size);
 void h3_memory_mode_started(void);
+void controller_layout_set_game(int game);
 
 int halo2_mode_game(
 	void)
@@ -89,6 +90,8 @@ int halo2_mode_game(
 				h3_memory_mode_started();
 			}
 		}
+		/* (each game's own controls: port/linux/src/controller_layout.c) */
+		controller_layout_set_game(game);
 	}
 	return game;
 #endif
