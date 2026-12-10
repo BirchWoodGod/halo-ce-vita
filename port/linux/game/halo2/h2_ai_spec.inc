@@ -895,6 +895,7 @@ static struct spec_cover_length const spec_cover_lengths[] =
 };
 #define SPEC_ELITE_COVER_AFTER_HIT_MINIMUM 9
 #define SPEC_ELITE_COVER_AFTER_HIT_MAXIMUM 41
+#define SPEC_ELITE_COVER_QUIET_TICKS 108
 H2_ALIGN static short spec_cover_draw(struct spec_cover_length const *length)
 {
 	static real const at[5] = { 0.0f, 0.10f, 0.50f, 0.90f, 1.0f };
@@ -930,7 +931,13 @@ H2_ALIGN static void spec_cover_hold(long actor_index, struct spec_actor *s, sho
 	{
 		long since = s->hit_tick != NONE && s->hit_tick > s->cover_tick ? s->hit_tick : s->cover_tick;
 
-		out = (now - s->cover_tick >= length->at[0] && now - since >= s->cover_ticks) || now - s->cover_tick >= length->at[4];
+		/* (ai-elite.md E-R10 round-3 table and build rule (inferred from 7 bouts): out (a) to fight when its target is
+		in view or threatens it - status 8/9 -, a drawn 9..41 ticks after its last damage and at least 6 ticks in
+		(Elite B: bouts 8, 8, 6; exits 9, 25, 41 after its last damage), (b) when its shield is full again, on that
+		tick (C, D: bouts 379 and 610), (c) ~100 ticks without damage (A: 108 after its last damage, one case). Round
+		2's 88-tick bound is gone) */
+		out = (now - s->cover_tick >= length->at[0] && s->status >= 8 && now - since >= s->cover_ticks) ||
+			actor->input.shield_vitality >= 1.0f || now - since >= SPEC_ELITE_COVER_QUIET_TICKS;
 	}
 	else
 		out = now - s->cover_tick >= s->cover_ticks;

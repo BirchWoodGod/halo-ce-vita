@@ -410,6 +410,26 @@ def round3(actors, events, kind):
                 k = kind_of(r['character']); per_kind[k][0] += ok; per_kind[k][1] += 1
     res['R-AS3b shot at t -> 9 by t+2, by angle (spec 0-57.7: 55/56 + 236/241, >=59.8: 0/34)'] = {k: '%d/%d' % tuple(v) for k, v in sorted(by_bin.items())}
     res['R-AS3b within 60 deg, by kind'] = {k: '%d/%d' % tuple(v) for k, v in sorted(per_kind.items())}
+    # allies (marines): any enemy shot within 22 wu at t -> 9 by t+2 (spec: 64 of 75 within 0-2 ticks)
+    allies = [0, 0]
+    marine_at8 = collections.defaultdict(list)
+    for r in actors:
+        if r['status'] == '8' and float(r['body']) > 0 and kind_of(r['character']) == 'marine':
+            marine_at8[int(r['tick'])].append(r)
+    seen = set()
+    for e in events:
+        if e['kind'] != 'shot' or e['text'].startswith('marine') or e['text'].startswith('player'):
+            continue
+        t = int(e['tick']); o = (float(e['b']), float(e['c']), float(e['d']))
+        for r in marine_at8.get(t, []):
+            if (r['actor'], t) in seen:
+                continue
+            if sum((float(r[a]) - b) ** 2 for a, b in zip(('x', 'y', 'z'), o)) > 22.0 ** 2:
+                continue
+            seen.add((r['actor'], t))
+            allies[1] += 1
+            allies[0] += 1 if any(row.get((r['actor'], t + d)) is not None and row[(r['actor'], t + d)]['status'] == '9' for d in (1, 2)) else 0
+    res['R-AS3b allies: enemy shot within 22 wu -> 9 by t+2 (spec 64/75)'] = '%d/%d' % tuple(allies)
     # R-AS3c spells
     start, spells = {}, collections.defaultdict(list)
     for e in events:

@@ -13409,12 +13409,13 @@ H2_ALIGN static void leader_dead_retreat(long dead_unit_index, short dead_type, 
 		/* (spec h2/ai-grunt.md G-F1, answers Q1, measured: the death of the Elite in the Grunt's own squad - grunts 8 of 8,
 		grunt_majors 3 of 6, at 0.4-3.9 wu, no radius; an Elite of another squad is not their leader: 01b's waves put
 		Elite and Grunts in different squads and 23 Elite deaths gave no flee. Each Grunt rolls its character's leader
-		dead retreat chance below - grunt 1.0, grunt_major 0.5. Another of the leader's type left in the squad still
-		leads it, as before in the clump - the spec has no such case) */
+		dead retreat chance below - grunt 1.0, grunt_major 0.5. Round 3 (G-F1, answers Q-E): a Grunt with no known enemy
+		- status 3 or lower - does not roll (0 of 16); an engaged Grunt rolls on any leader Elite's death whether or not
+		another Elite of its squad survives) */
 		if (spec_on())
 		{
 			if (dead_squad == NONE || actor_h2_squad(iterator.datum_index) != dead_squad ||
-				spec_squad_has(iterator.datum_index, dead_squad, dead_type, dead_unit_index))
+				spec_status_of(iterator.datum_index, 4) <= 3)
 			{
 				continue;
 			}
