@@ -8470,7 +8470,17 @@ H2_ALIGN static short shader_index_made(struct build *build, long tag)
 					if (h2_cache_block(build->cache, t.address + 0x20, 0x7C, &definition_count2, &definitions2) && definition_count2 > 0 &&
 						h2_cache_block(build->cache, definitions2 + 0xC, 4, &constant_count, &constants) && constant_count > 1)
 					{
-						unsigned long colour = h2_cache_read32(build->cache, constants + 4) & 0xFFFFFFUL;
+						/* (h2-mp1) the Xbox's maps keep it third, MCC's second: every
+						sky_one_alpha_env shader of the owner's Xbox maps is white
+						there and ff000000 second (MCC's third) - read second, every
+						Xbox sky layer was tinted black: Coagulation's blue dome a
+						black void, its moons and glow gone, its fog band a dark
+						smear. Matched shader by shader against MCC's maps
+						(work/h2-mp1/tools/pc_cmp.py, 14 maps). HALO_H2_XBOX_SKY_TINT_OLD=1:
+						as before */
+						int tint_index = !h2_cache_is_mcc(build->cache) && !getenv("HALO_H2_XBOX_SKY_TINT_OLD") ? 2 : 1;
+						unsigned long colour = constant_count > tint_index ?
+							h2_cache_read32(build->cache, constants + 4 * tint_index) & 0xFFFFFFUL : 0xFFFFFFUL;
 
 						if (colour != 0xFFFFFFUL)
 						{
@@ -15598,6 +15608,10 @@ H2_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 				s.parts[p].first = start;
 				s.parts[p].count = used - start;
 				s.parts[p].type = 4;
+				if (getenv("HALO_H2_DEBUG") && s.parts[p].material >= 0 && s.parts[p].material < material_count && shaders[s.parts[p].material] != NONE)
+					fprintf(stderr, "h2 level: sky section %ld part %ld: %ld triangles, shader %s (kind %d, blend %d)\n", i, p, (used - start) / 3,
+						h2_cache_tag_name(cache, build->shaders[shaders[s.parts[p].material]].h2_tag), build->shaders[shaders[s.parts[p].material]].sky_kind,
+						build->shaders[shaders[s.parts[p].material]].blend);
 			}
 			free(s.indices);
 			s.indices = list;
