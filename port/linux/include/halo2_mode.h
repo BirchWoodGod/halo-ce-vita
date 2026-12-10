@@ -33,6 +33,9 @@ when the data root has none) */
 /* which of Project Ark's games' modes is on: 2 Halo 2's, 3 Halo 3's, 0 none
 (picked, in this build, with the player's files here) */
 int halo2_mode_game(void);
+/* (h2_menu.c, h3_menu.c) the game's button layout changed on its own menu:
+every controller's buttons made again (controller_layout.c) */
+void halo2_mode_controls_changed(void);
 /* whether one of them is on (the two share the mode's memory layout, its
 offline rules and its fixed tick); halo3_mode_active: Halo 3's */
 boolean halo2_mode_active(void);

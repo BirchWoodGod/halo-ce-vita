@@ -57,6 +57,7 @@ skin's words' height below the one before.
 #include "scenario/scenario_definitions.h"
 #include "interface/player_ui.h"
 #include "saved games/player_profile.h"
+#include "../../src/controller_layout.h"
 #include "h2_map_picture.h"
 #include "h2_campaign.h"
 #include "h2_progress.h"
@@ -2525,6 +2526,7 @@ int config_boolean(const char *name);
 double config_real(const char *name);
 int config_write_boolean(const char *name, int value);
 int config_write_string(const char *name, const char *value);
+int config_write(const char *name, const char *value);
 const char *config_string(const char *name);
 int config_set_override(const char *name, const char *text);
 extern volatile unsigned long halo_settings_generation;
@@ -2578,7 +2580,20 @@ static long h2_menu_current_choice(short screen)
 				return profile.controller_settings.vibration_disabled ? 1 : 0;
 			if (screen == H2_MENU_SCREEN_THUMBSTICKS)
 				return MIN(3, profile.controller_settings.joystick_preset);
-			return MIN(4, profile.controller_settings.button_preset);
+			/* (Halo 2's own layout, not Halo's profile's: controller_layout.c;
+			its row by the preset's name among the screen's ids) */
+			{
+				struct h2_menu_file_screen const *buttons = &h2_menu.file->screens[H2_MENU_SCREEN_BUTTONS];
+				int preset = controller_layout_game_preset_chosen(2);
+				long row;
+
+				for (row = 0; row < buttons->item_count; row++)
+				{
+					if (controller_layout_game_preset_named(2, buttons->item_ids[row]) == preset)
+						return row;
+				}
+				return MIN(4, preset);
+			}
 		}
 		case H2_MENU_SCREEN_BRIGHTNESS:
 		{
@@ -2625,6 +2640,19 @@ static struct
 	short vibration_disabled, joystick_preset, button_preset;
 	boolean name;               /* (the profile's name: h2_menu_keyboard.code) */
 } h2_menu_profile_more = { -1, -1, -1 };
+
+/* Halo 2's button layout chosen on BUTTONS: in force for every player, and
+kept (controls_halo2.button_layout, by its name) */
+static void h2_menu_button_layout(int preset)
+{
+	char const *title;
+
+	controller_layout_set_game_preset(2, preset);
+	title = controller_layout_game_preset_title(2, controller_layout_game_preset_chosen(2));
+	halo2_mode_controls_changed();
+	platform_log("h2 menu: Halo 2's button layout %s (%s)", title,
+		config_write("controls_halo2.button_layout", title) ? "saved" : "not saved");
+}
 
 static void h2_menu_profile_set(short look_sensitivity, short invert_look)
 {
@@ -3173,8 +3201,14 @@ static void h2_menu_choose(short screen, long item)
 			/* (Default, Southpaw, Jumpy, Boxer, Green Thumb: this engine's
 			button presets - standard, swap triggers, swap A and left
 			trigger, swap B and left trigger, swap B and right thumb) */
-			h2_menu_profile_more.button_preset = (short)MIN(4, item);
-			h2_menu_profile_set(0, -1);
+			/* (Halo 2's own layout, kept apart from Halo's profile as MCC keeps
+			each game's: controller_layout.c, halo2_mode.c - Halo's profile
+			keeps its own preset; the row's id names it, else its place) */
+			{
+				int preset = controller_layout_game_preset_named(2, id);
+
+				h2_menu_button_layout(preset >= 0 ? preset : (int)MIN(4, item));
+			}
 			h2_menu_back();
 			return;
 		case H2_MENU_SCREEN_RESTORE_CONTROLLER:
@@ -3182,7 +3216,7 @@ static void h2_menu_choose(short screen, long item)
 			{
 				h2_menu_profile_more.vibration_disabled = 0;
 				h2_menu_profile_more.joystick_preset = 0;
-				h2_menu_profile_more.button_preset = 0;
+				h2_menu_button_layout(0);
 				h2_menu_profile_set(3, 0);
 				h2_menu_set("input.mouse_sensitivity", "1.0");
 				platform_log("h2 menu: input.invert_mouse = false (%s)",

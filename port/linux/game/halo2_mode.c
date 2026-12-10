@@ -26,6 +26,11 @@ Offline and split screen only for now, as Stubbs mode is.
 #include "bungie_net/network/transport.h"
 #include "networking/network_client_manager.h"
 #include "network_rules.h"
+#if defined(HALO_HALO2)
+#include "input/input.h"
+#include "input/input_abstraction.h"
+#include "../src/controller_layout.h"
+#endif
 
 #include <stdarg.h>
 #include <stdlib.h>
@@ -45,7 +50,7 @@ void platform_show_message(char const *title, char const *text);
 
 int halo3_files_folder(char *path, unsigned long size);
 void h3_memory_mode_started(void);
-void controller_layout_set_game(int game);
+int platform_gamepad_describe(int index, char *name, size_t size);
 
 int halo2_mode_game(
 	void)
@@ -90,8 +95,11 @@ int halo2_mode_game(
 				h3_memory_mode_started();
 			}
 		}
-		/* (each game's own controls: port/linux/src/controller_layout.c) */
+		/* (each game's own controls: port/linux/src/controller_layout.c; Halo 2's
+		layout kept in config.toml, Halo 3's in its profile - h3_menu.c) */
 		controller_layout_set_game(game);
+		if (game == 2)
+			controller_layout_set_game_preset(2, controller_layout_game_preset_named(2, config_string("controls_halo2.button_layout")));
 	}
 	return game;
 #endif
@@ -1302,5 +1310,66 @@ boolean halo2_cheat_deathless(
 	void)
 {
 	return cheat.deathless_player;
+}
+#endif
+
+/* ---- each game's own controls (controller_layout.c), as Halo: The Master
+Chief Collection keeps them: Halo 2's chosen on its BUTTONS screen, Halo 3's
+on its BUTTON LAYOUT. One layout per game for every local player (Halo 2's
+split screen too: its players share it, as this mode's one Halo 2 profile).
+Halo's own stays its profile's, untouched */
+
+#if defined(HALO_HALO2)
+/* (HALO2_HOOK_GAME_BUTTONS: input_abstraction.c's defaults, player_ui.c's
+controls from a profile) the game's buttons in place of Halo's */
+void halo2_mode_controls_buttons(
+	unsigned char *buttons)
+{
+	if (halo2_mode_game() != 0)
+		controller_layout_game_buttons(buttons);
+}
+
+/* the game's layout changed on its menu: every controller's buttons */
+void halo2_mode_controls_changed(
+	void)
+{
+	short controller_index;
+
+	if (halo2_mode_game() == 0)
+		return;
+	for (controller_index = 0; controller_index < MAXIMUM_GAMEPADS; controller_index++)
+	{
+		struct game_input_preferences preferences;
+
+		input_abstraction_get_local_player_preferences(controller_index, &preferences);
+		controller_layout_game_buttons(preferences.game_control_to_xbox_buttons);
+		input_abstraction_update_local_player_preferences(controller_index, &preferences);
+	}
+}
+
+/* (HALO2_PROMPT_BUTTON_TEXT: hud_messaging.c) a bumper in a prompt as the pad
+in use names it - RB on an Xbox pad, R1 on a PlayStation one, R on a
+Switch's - in place of Halo's bitmap of the Duke's black or white button
+(which shows a black blob there); NULL for any other button, for Halo, and
+for a Duke or Controller S, whose black and white buttons the bitmaps are */
+wchar_t const *halo2_mode_prompt_button_text(
+	short button)
+{
+	static wchar_t text[16];
+	char const *name;
+	int kind, k;
+
+	if (halo2_mode_game() == 0 || (button != CONTROLLER_BUTTON_BLACK && button != CONTROLLER_BUTTON_WHITE))
+		return NULL;
+	kind = platform_gamepad_describe(-1, NULL, 0);
+	if (kind == CONTROLLER_KIND_DUKE || kind == CONTROLLER_KIND_CONTROLLER_S)
+		return NULL;
+	if (kind < 0)
+		kind = CONTROLLER_KIND_XBOX_360;
+	name = controller_layout_button_name(kind, button);
+	for (k = 0; name[k] && k < (int)NUMBEROF(text) - 1; k++)
+		text[k] = (wchar_t)(unsigned char)name[k];
+	text[k] = 0;
+	return text;
 }
 #endif

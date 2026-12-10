@@ -1237,24 +1237,7 @@ static void set_default_game_input_preferences(
 	preferences->game_control_to_xbox_buttons[_game_control_zoom] = _gamepad_binary_button_right_thumb;
 	preferences->joystick_controls = _joystick_controls_default;
 	preferences->invert_look = FALSE;
-	preferences->invert_look_aircraft_control = FALSE;
-#if defined(HALO_HALO2) && !defined(HALO_CONSOLE_NO_CONTROLS)
-	{
-		/* port: Halo 2 and Halo 3 modes' own buttons before any profile
-		sets them (a game started without one: tests, a level asked for);
-		Halo's stay the table above (port/linux/src/controller_layout.c) */
-		int halo2_mode_game(void);
-		char const *config_string(char const *name);
-		void controller_layout_set_game(int game);
-		char const *controller_layout_game_setting(int game, char const *setting);
-		int controller_layout_game_buttons(char const *custom_text, unsigned char *layout);
-
-		controller_layout_set_game(halo2_mode_game());
-		controller_layout_game_buttons(
-			config_string(controller_layout_game_setting(halo2_mode_game(), "controls.controller_layout")),
-			preferences->game_control_to_xbox_buttons);
-	}
-#endif
+	preferences->invert_look_aircraft_control = FALSE; HALO2_HOOK_GAME_BUTTONS(preferences->game_control_to_xbox_buttons)
 
 	return;
 }
