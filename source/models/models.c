@@ -87,6 +87,7 @@ symbols in this file:
 #include "rasterizer/rasterizer_model_types.h"
 #include "cache/cache_files.h"
 #include "items/equipment_definitions.h"
+#include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c (halo3_mode_sky_depth) */
 #include <float.h>
 #include <xtl.h>
 /* port: model tags and static enclosure recognition at map initialization. */
@@ -1541,6 +1542,10 @@ void render_model(
 				FLAG(_rasterizer_geometry_no_fog_bit) |
 				FLAG(_rasterizer_geometry_no_zbuffer_bit) |
 				FLAG(_rasterizer_geometry_sky_bit);
+			/* port: (Halo 3 mode) its sky depth-tested (halo3_mode_sky_depth; render_window clears the
+			depth after it) */
+			if (halo3_mode_sky_depth())
+				SET_FLAG(model_parameters.geometry_flags, _rasterizer_geometry_no_zbuffer_bit, FALSE);
 		}
 		SET_FLAG(model_parameters.geometry_flags, _rasterizer_geometry_atmospheric_fog_but_no_planar_fog_bit, TEST_FLAG(flags, _render_model_no_planar_fog_bit));
 		SET_FLAG(model_parameters.geometry_flags, _rasterizer_geometry_first_person_bit, TEST_FLAG(flags, _render_model_first_person_bit));

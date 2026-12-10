@@ -40,6 +40,10 @@ void halo2_mode_controls_changed(void);
 offline rules and its fixed tick); halo3_mode_active: Halo 3's */
 boolean halo2_mode_active(void);
 boolean halo3_mode_active(void);
+/* (render.c, models.c) Halo 3 mode: the sky model drawn depth-tested - its parts hide one another
+by distance (a level's backdrop mountains in front of its cloud layers and dome) - before the scene,
+the depth cleared after it. HALO_H3_SKY_DEPTH=0: drawn as Halo CE draws a sky, in part order */
+boolean halo3_mode_sky_depth(void);
 
 /* a line in debug.txt, in Halo 2 mode only */
 void halo2_mode_log(char const *format, ...);
