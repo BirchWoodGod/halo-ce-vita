@@ -700,8 +700,8 @@ static void render_row(
 			ui_overlay_text(UI_FONT_REGULAR, 15.0f, VALUE_X, y + 3.5f, UI_ALIGN_CENTER, GAME_COLOR_WHITE, first);
 			if (choice)
 			{
-				ui_overlay_text(UI_FONT_REGULAR, 15.0f, VALUE_X - 78, y + 3.5f, UI_ALIGN_CENTER, GAME_COLOR_WHITE, "\xE2\x97\x80");
-				ui_overlay_text(UI_FONT_REGULAR, 15.0f, VALUE_X + 78, y + 3.5f, UI_ALIGN_CENTER, GAME_COLOR_WHITE, "\xE2\x96\xB6");
+				ui_overlay_text(UI_FONT_REGULAR, 15.0f, VALUE_X - 78, y + 3.5f, UI_ALIGN_CENTER, GAME_COLOR_WHITE, "\xE2\x80\xB9");
+				ui_overlay_text(UI_FONT_REGULAR, 15.0f, VALUE_X + 78, y + 3.5f, UI_ALIGN_CENTER, GAME_COLOR_WHITE, "\xE2\x80\xBA");
 			}
 		}
 		add_target(ROWS_X, y, ROWS_WIDTH, ROW_HEIGHT, row, NONE);
