@@ -7366,6 +7366,15 @@ void h3_menu_update(void)
 
 		if (controls_screen_active())
 		{
+			void controls_screen_test_press(short button);
+			/* (tests: HALO_TEST_H3_MENU's presses go to the screen - Start as its Y, DEFAULTS) */
+			static short const buttons[NUMBER_OF_H3M_INPUTS] = { _gamepad_binary_button_dpad_up, _gamepad_binary_button_dpad_down,
+				_gamepad_analog_button_a, _gamepad_analog_button_b, _gamepad_analog_button_y, _gamepad_binary_button_dpad_left,
+				_gamepad_binary_button_dpad_right, _gamepad_analog_button_x, _gamepad_analog_button_black };
+			short press = test_press();
+
+			if (press >= 0 && press < NUMBER_OF_H3M_INPUTS)
+				controls_screen_test_press(buttons[press]);
 			for (input = 0; input < NUMBER_OF_H3M_INPUTS; input++)
 				h3m.held[input] = input_down((short)input);
 			was_up = TRUE;

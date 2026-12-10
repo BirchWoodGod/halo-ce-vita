@@ -363,16 +363,18 @@ static const unsigned char halo3_layouts[HALO3_PRESET_COUNT][CONTROLLER_ACTION_C
 	/* jump, switch grenade, action, switch weapon, melee, flashlight (equipment), grenade, fire, start, back, crouch, zoom */
 	/* Default */
 	{ A, WHITE, BLACK, Y, B, X, LT, RT, START, BACK, LS, RS },
-	/* Southpaw: "the left and right controls are flipped" (the triggers and the bumpers) */
-	{ A, BLACK, WHITE, Y, B, X, RT, LT, START, BACK, LS, RS },
+	/* Southpaw: "the left and right controls are flipped" - the disc's picture of it flips the
+	triggers alone (LT "Use Right Weapon", RT "Use Left Weapon"; the bumpers as Default's) */
+	{ A, WHITE, BLACK, Y, B, X, RT, LT, START, BACK, LS, RS },
 	/* Boxer: the left trigger melees, B throws a grenade */
 	{ A, WHITE, BLACK, Y, LT, X, B, RT, START, BACK, LS, RS },
 	/* Green Thumb: the right stick melees, B zooms */
 	{ A, WHITE, BLACK, Y, RS, X, LT, RT, START, BACK, LS, B },
-	/* Bumper Jumper: LB jumps, RB melees; A swaps grenades, B is action/reload (INFERRED) */
+	/* Bumper Jumper: LB jumps, RB melees (the disc's picture); A swaps grenades, B is action/reload
+	(INFERRED: the picture's face-button labels are not drawn by this port's menu) */
 	{ WHITE, A, B, Y, BLACK, X, LT, RT, START, BACK, LS, RS },
-	/* Walkie Talkie: team broadcast on LB; this engine's controller has no
-	broadcast control, so the buttons are Default's (INFERRED) */
+	/* Walkie Talkie: team broadcast on LB; the disc's picture is Default's, and this
+	engine's controller has no broadcast control, so the buttons are Default's */
 	{ A, WHITE, BLACK, Y, B, X, LT, RT, START, BACK, LS, RS },
 };
 

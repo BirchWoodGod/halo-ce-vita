@@ -1451,6 +1451,27 @@ void player_ui_custom_layout_changed(
 
 	for (local_player_index = 0; local_player_index < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local_player_index++)
 	{
+#ifndef HALO_CONSOLE_NO_CONTROLS
+		if (controller_layout_game() != CONTROLLER_GAME_HALO &&
+			player_ui_globals.local_players[local_player_index].active_profile_index == NONE)
+		{
+			/* (no profile: its buttons alone, the rest of its controls as
+			they are) */
+			struct game_input_preferences preferences;
+			short controller_index = player_ui_globals.single_player_controller[local_player_index];
+
+			if (controller_index == NONE)
+				controller_index = local_player_index;
+			if (controller_index < 0 || controller_index >= MAXIMUM_GAMEPADS)
+				continue;
+			input_abstraction_get_local_player_preferences(controller_index, &preferences);
+			controller_layout_game_buttons(
+				config_string(controller_layout_game_setting(controller_layout_game(), "controls.controller_layout")),
+				preferences.game_control_to_xbox_buttons);
+			input_abstraction_update_local_player_preferences(controller_index, &preferences);
+			continue;
+		}
+#endif
 		if (player_ui_globals.local_players[local_player_index].profile.controller_settings.button_preset ==
 			_button_preset_custom
 #ifndef HALO_CONSOLE_NO_CONTROLS
