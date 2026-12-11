@@ -923,6 +923,21 @@ real h3_spec_vehicle_body_damage(long object_index, long damage_definition_index
 				engine_scale = 1.0f;
 		}
 	}
+	/* (h3-build9 audit M-3: the laser's beam is area damage now - h3_spec_weapons.c, 114 laser points an update:
+	V2-H2's "114 per beam update on Warthog/Mongoose/Chopper/Prowler/Banshee, 57 on Scorpion/Wraith") */
+	{
+		boolean h3_spec_round9(void);
+		char const *beam = damage_definition_index != NONE ? tag_get_name(damage_definition_index) : NULL;
+
+		if (area && beam && strstr(beam, "h3_spartan_laser") && strstr(beam, "detonation") && h3_spec_round9())
+		{
+			points = v->tank ? 0.5f * spartan_points : spartan_points;
+			if (sv.log || getenv("HALO_H3_SPEC_LOG"))
+				platform_log("h3 spec vehicle damage %ld: %s hit by the laser's beam: %.2f points of %.0f (beam %.1f)", (long)game_time_get(),
+					v->name, points, v->vitality, spartan_points);
+			return points / v->vitality * engine_scale;
+		}
+	}
 	if (area || damage_definition_index == NONE || !(name = tag_get_name(damage_definition_index)))
 		return damage;
 	if (strstr(name, "h3_spartan_laser"))

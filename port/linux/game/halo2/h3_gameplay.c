@@ -1742,6 +1742,73 @@ static boolean gp_test_command(char const *command)
 			platform_log("gp %ld lookdummy: pitch %.1f", (long)game_time_get(), asinf(PIN(to.k, -1.0f, 1.0f)) * 57.29578f);
 		}
 	}
+	else if (!strncmp(command, "aigive ", 7))
+	{
+		/* ("aigive WEAPON [NAME]", h3-build9: the nearest living AI biped (its name holding NAME) loses its weapons and is
+		given WEAPON as its only one - a Brute with a gravity hammer for the blow's hammer limit; a probe) */
+		char weapon_name[64] = "", who[32] = "";
+		struct object_iterator iterator;
+		struct object_datum *object, *target = NULL;
+		long target_index = NONE, found = NONE, tag_index;
+		real best = 1e9f;
+		struct tag_iterator tags;
+
+		sscanf(command + 7, "%63s %31s", weapon_name, who);
+		object_iterator_new(&iterator, _object_mask_biped, 0);
+		while ((object = object_iterator_next(&iterator)) != NULL)
+		{
+			real distance = distance3d(&object->object.position, &unit->object.position);
+			char const *tag = tag_get_name(object->definition_index);
+
+			if (iterator.index == unit_index || TEST_FLAG(object->object.damage_flags, _object_dead_bit) ||
+				((struct unit_datum *)object)->unit.player_index != NONE || (who[0] && (!tag || !strstr(tag, who))))
+				continue;
+			if (distance < best)
+				best = distance, target = object, target_index = iterator.index;
+		}
+		tag_iterator_new(&tags, 'weap');
+		while ((tag_index = tag_iterator_next(&tags)) != NONE && found == NONE)
+		{
+			char const *name = tag_get_name(tag_index), *slash = name ? strrchr(name, '\\') : NULL;
+
+			if (slash && !strcmp(slash + 1, weapon_name))
+				found = tag_index;
+		}
+		if (target && found != NONE)
+		{
+			struct object_placement_data data;
+			long weapon_index;
+
+			unit_delete_all_weapons(target_index);
+			object_placement_data_new(&data, found, NONE);
+			data.position = target->object.position;
+			weapon_index = object_new(&data);
+			platform_log("gp %ld: aigive %s to %s %lx: %s", (long)game_time_get(), tag_get_name(found), tag_get_name(target->definition_index),
+				(unsigned long)target_index, weapon_index != NONE && unit_add_weapon_to_inventory(target_index, weapon_index, 1) ? "given" : "not taken");
+		}
+		else
+			platform_log("gp %ld: aigive %s: no AI or no weapon", (long)game_time_get(), weapon_name);
+	}
+	else if (!strcmp(command, "lookpark"))
+	{
+		/* ("lookpark", h3-build9: the look turned to the middle of the vehicle parkfront made - the laser on vehicles) */
+		struct object_datum *vehicle = gp3.park_vehicle != NONE && gp3.park_vehicle != 0 ? object_try_and_get(gp3.park_vehicle) : NULL;
+
+		if (vehicle)
+		{
+			void player_control_set_facing(short local_player_index, real_vector3d const *facing);
+			real_point3d eye;
+			real_vector3d to;
+
+			unit_get_camera_position(unit_index, &eye);
+			to.i = vehicle->object.bounding_sphere_center.x - eye.x;
+			to.j = vehicle->object.bounding_sphere_center.y - eye.y;
+			to.k = vehicle->object.bounding_sphere_center.z - eye.z;
+			normalize3d(&to);
+			player_control_set_facing(0, &to);
+			platform_log("gp %ld lookpark: pitch %.1f", (long)game_time_get(), asinf(PIN(to.k, -1.0f, 1.0f)) * 57.29578f);
+		}
+	}
 	else if (!strncmp(command, "behindai ", 9))
 	{
 		/* ("behindai D [NAME]", h3-build9: the player, on foot, stood D wu behind the nearest living biped of no player

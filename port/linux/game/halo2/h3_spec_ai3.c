@@ -621,8 +621,17 @@ static boolean a3_holds_melee_weapon(long unit_index, struct unit_datum *unit)
 	struct object_datum *weapon = weapon_index != NONE ? object_try_and_get(weapon_index) : NULL;
 	char const *name = weapon ? tag_get_name(weapon->definition_index) : NULL;
 
-	/* (HALO_H3_SPEC_ROUND9=0: as round 5, whatever it holds) */
-	return h3_spec_round9() && name && (strstr(name, "gravity_hammer") || strstr(name, "energy_blade") || strstr(name, "energy_sword"));
+	/* (HALO_H3_SPEC_ROUND9=0: as round 5, whatever it holds.
+	h3-build9 audit M-1, run d8-hammer (a 070 Brute given the hammer by the probe `gp aigive`): handed back to the
+	engine, the hammer swing hit the player for 775 points (the made Brute melee stand-in: a kill from full) - the
+	engine's AI melee takes the unit's melee damage, not the hammer's strike explosion. So the hammer Brute keeps the
+	blow (34.9 on Normal at full contact, round 5's STAND-IN; the spec has no hammer-Brute number, ai-brute.md gaps);
+	HALO_H3_AI3_HAMMER_ENGINE=1 hands it to the engine as round 9's first commit did) */
+	static int engine = -1;
+
+	if (engine < 0)
+		engine = getenv("HALO_H3_AI3_HAMMER_ENGINE") && atoi(getenv("HALO_H3_AI3_HAMMER_ENGINE"));
+	return engine && h3_spec_round9() && name && (strstr(name, "gravity_hammer") || strstr(name, "energy_blade") || strstr(name, "energy_sword"));
 }
 
 H2_ALIGN boolean h3_ai3_blow_owns(long unit_index)

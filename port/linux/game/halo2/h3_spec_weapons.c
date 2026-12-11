@@ -433,7 +433,7 @@ measured; the beam's length past them is not measured: STAND-IN 3) */
 
 #define SW_LASER_POINTS 114.0f   /* (the effect's raw points an update: 57 / 0.5) */
 #define SW_LASER_UPDATES 3
-#define SW_LASER_MAXIMUM 8
+#define SW_LASER_MAXIMUM 16   /* (build round 9 audit L-8/M-3: was 8) */
 
 static struct
 {
@@ -470,6 +470,16 @@ real h3_spec_laser_beam(long object_index, struct damage_data const *damage)
 		!(definition = (struct damage_effect_definition *)tag_get('jpt!', damage->definition_index)))
 	{
 		return 1.0f;
+	}
+	/* (h3-build9 audit M-3: the shooter takes nothing from his own beam - a
+	beam into a wall or a target closer than the area's 0.6 wu put him
+	inside it: 57 three times, dead from full. The spec says nothing of a
+	beam at arm's length: the shooter left out, INFERRED) */
+	if (object_index == damage->owner_object_index)
+	{
+		if (sw_log())
+			platform_log("h3 spec: laser beam on its own shooter %lx at %ld: nothing", (unsigned long)object_index, (long)game_time_get());
+		return 0.0f;
 	}
 	/* (the engine's (1 - scale) x minimum + scale x upper: the 114 at any scale) */
 	most = (1.0f - damage->scale) * definition->damage.damage_minimum + damage->scale * definition->damage.damage_upper_bound;
