@@ -94,12 +94,14 @@ command-centre door (cave_a_door_command) opens only by its panel 020_01_c1a: th
 HALO_H3_CONTROLS=0: none, as before) */
 #define H3D_MAXIMUM_CONTROLS 256
 #define H3D_CONTROL_REACH 1.6f
+#define H3D_CONTROL_FRONT 0.05f
 
 static struct
 {
 	long count, uses, script_sets;
-	struct { short name, power_group, position_group; unsigned long device_flags; float place[3]; float power; long last_use; } c[H3D_MAXIMUM_CONTROLS];
+	struct { short name, power_group, position_group; unsigned long device_flags; float place[3]; float power; long last_use; float yaw; } c[H3D_MAXIMUM_CONTROLS];
 	boolean action_was;
+	long front_refused;
 } h3dk;
 
 /* a door's opening: its position, or one less it when the placement's device flags say Position Reversed (bit 3 -
@@ -356,6 +358,8 @@ static void devices_gather(struct h3_cache *cache, unsigned long scenario)
 				continue;
 			h3dk.c[h3dk.count].name = (short)get16(e + 2);
 			h3dk.c[h3dk.count].place[0] = getf(e + 8), h3dk.c[h3dk.count].place[1] = getf(e + 12), h3dk.c[h3dk.count].place[2] = getf(e + 16);
+			/* (h3-camp7: its placement's yaw - the rotation after the position - for the front-side test) */
+			h3dk.c[h3dk.count].yaw = getf(e + 0x14);
 			h3dk.c[h3dk.count].power_group = (short)get16(e + 0x6C);
 			h3dk.c[h3dk.count].position_group = (short)get16(e + 0x6E);
 			h3dk.c[h3dk.count].device_flags = get32(e + 0x70);
@@ -370,9 +374,9 @@ static void devices_gather(struct h3_cache *cache, unsigned long scenario)
 							h3s.objects[h3d.machines[k].name].name : h3d.machines[k].tag);
 				}
 			if (h3d.log || doors_in_group)
-				platform_log("h3 devices: control %s at %.1f %.1f %.1f: power group %d, position group %d, flags %lx; machines of its group %ld (%s)",
+				platform_log("h3 devices: control %s at %.1f %.1f %.1f yaw %.2f: power group %d, position group %d, flags %lx; machines of its group %ld (%s)",
 					h3dk.c[h3dk.count].name >= 0 && h3dk.c[h3dk.count].name < h3s.object_count ? h3s.objects[h3dk.c[h3dk.count].name].name : "(no name)",
-					h3dk.c[h3dk.count].place[0], h3dk.c[h3dk.count].place[1], h3dk.c[h3dk.count].place[2], (int)h3dk.c[h3dk.count].power_group,
+					h3dk.c[h3dk.count].place[0], h3dk.c[h3dk.count].place[1], h3dk.c[h3dk.count].place[2], h3dk.c[h3dk.count].yaw, (int)h3dk.c[h3dk.count].power_group,
 					(int)h3dk.c[h3dk.count].position_group, h3dk.c[h3dk.count].device_flags, doors_in_group, first);
 			h3dk.count++;
 		}
@@ -407,6 +411,16 @@ static void devices_control_set(long name, float value)
 		h3s.group_immediate[g] = FALSE;
 		h3dk.script_sets++;
 	}
+}
+
+/* (h3-camp7, audit F-4) the front-side test: 1 the placement's facing is the front, -1 the other way, 0 off (HALO_H3_CONTROLS_FRONT) */
+static int controls_front(void)
+{
+	static int on = -2;
+
+	if (on == -2)
+		on = getenv("HALO_H3_CONTROLS_FRONT") ? atoi(getenv("HALO_H3_CONTROLS_FRONT")) : 1;
+	return on;
 }
 
 /* (h3-camp5) the player's action button pressed (not held) within reach of a powered control with a position group: as
@@ -461,6 +475,17 @@ static void devices_controls_update(void)
 
 			if (d > 0.05f && flat > 0.01f && (aim->i * dx + aim->j * dy) / (flat * d) < 0.5f)
 				continue;
+			/* (h3-camp7, the camp6 audit F-4: the player in front of the panel - on the side its placement faces, at least
+			H3D_CONTROL_FRONT units out from its plane -, so a panel on the far face of a thin wall or frame is not pressed
+			through it. HALO_H3_CONTROLS_FRONT=0: no such test, as round 6; -1: the other side counts as the front) */
+			if (controls_front() && (-dx * cosf(h3dk.c[k].yaw) - dy * sinf(h3dk.c[k].yaw)) * (float)controls_front() < H3D_CONTROL_FRONT)
+			{
+				if (h3dk.front_refused++ < 16)
+					run_event("device", "a press of the control %s refused: the player at %.2f %.2f is behind it (%.2f units out along its facing)",
+						h3dk.c[k].name >= 0 && h3dk.c[k].name < h3s.object_count ? h3s.objects[h3dk.c[k].name].name : "(no name)", here.x, here.y,
+						-dx * cosf(h3dk.c[k].yaw) - dy * sinf(h3dk.c[k].yaw));
+				continue;
+			}
 			eye.z += 0.6f;
 			panel.x = h3dk.c[k].place[0];
 			panel.y = h3dk.c[k].place[1];
@@ -489,7 +514,10 @@ static void devices_controls_update(void)
 		return;
 	{
 		short g = h3dk.c[best].position_group, name = h3dk.c[best].name;
-		float now = h3s.group_known[g] ? h3s.group_value[g] : (name >= 0 && name < H3S_MAXIMUM_DEVICES && h3s.device_known[name] ? h3s.device_position[name] : 0.0f);
+		/* (h3-camp7: a group never set - its initial value, not 0: 010's generator control is on at the start, and the
+		press turns it off) */
+		float now = h3s.group_known[g] ? h3s.group_value[g] : group_initial_on() && h3s.group_initial_known[g] ? h3s.group_initial[g] :
+			(name >= 0 && name < H3S_MAXIMUM_DEVICES && h3s.device_known[name] ? h3s.device_position[name] : 0.0f);
 		float value = now > 0.5f ? 0.0f : 1.0f;
 
 		h3s.group_value[g] = value;
@@ -507,8 +535,9 @@ static void devices_controls_update(void)
 		h3dk.c[best].last_use = h3s.clock;
 		h3dk.uses++;
 		h3s.progress++;
-		run_event("device", "the player used the control %s (%.1f units away): its position group %d to %.0f", name >= 0 && name < h3s.object_count ?
-			h3s.objects[name].name : "(no name)", best_d, (int)g, value);
+		run_event("device", "the player at %.2f %.2f used the control %s (%.1f units away, %.2f out along its facing): its position group %d to %.0f",
+			here.x, here.y, name >= 0 && name < h3s.object_count ? h3s.objects[name].name : "(no name)", best_d,
+			(here.x - h3dk.c[best].place[0]) * cosf(h3dk.c[best].yaw) + (here.y - h3dk.c[best].place[1]) * sinf(h3dk.c[best].yaw), (int)g, value);
 	}
 }
 
@@ -1689,3 +1718,179 @@ static void devices_checkpoint(boolean restore)
 	run_event("revert", "the machines (%ld), the objects taken out and the %ld seats reserved as they were", h3d.count, h3sv_reserved_count);
 }
 
+
+/* ---------- (h3-camp7, the camp6 audit F-1) a scripted machine's stand-in shield: 120's monitor_boss_device
+
+The scripts make monitor_boss_device (no machine of the level is bound to it), attach it to 343 Guilty Spark, make Spark
+unable to take damage, and wait three times for (< (object_get_shield monitor_boss_device) 0.2), setting it back to 1 with
+object_set_shield between the phases. This engine does not make the machine, so its shield is a number kept here: 1 when the
+scripts make it, what object_set_shield sets, lowered only by the damage the player deals the boss since then - the
+boss's unit's attacker records (units.c's unit_record_damage, which runs whether or not the boss can take damage) - in
+units of the boss's whole vitality (its body and shield points). The boss is the nearest living actor not on the player's
+side within 25 units of the machine's place; it is made unable to take damage, as the scripts ask (object_cannot_take_damage
+is not done here for named objects). STAND-IN: how much damage the real machine's shield takes is not measured (spec
+devices.md has no number); one phase = one whole vitality of the boss from the player. HALO_H3_DEVICE_SHIELD_ACTOR=0: off
+(the shield is not known; the scripts' waits never pass, round 5's dead end) */
+static boolean stand_in_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = !(getenv("HALO_H3_DEVICE_SHIELD_ACTOR") && !atoi(getenv("HALO_H3_DEVICE_SHIELD_ACTOR")));
+	return on != 0;
+}
+
+static float stand_in_dealt(long boss)
+{
+	struct object_datum *o = object_try_and_get(boss);
+	float dealt = 0.0f;
+	int k;
+
+	if (!o || !TEST_FLAG(_object_mask_unit, o->object.type))
+		return 0.0f;
+	for (k = 0; k < MAXIMUM_ATTACKERS_PER_UNIT; k++)
+	{
+		struct unit_attacker const *attacker = &((struct unit_datum *)o)->unit.attackers[k];
+
+		/* (an unused record is all NONE bytes: its damage is not a number) */
+		if (attacker->game_time_stamp != (unsigned long)NONE && attacker->player_index != NONE && attacker->damage_inflicted > 0.0f)
+			dealt += attacker->damage_inflicted;
+	}
+	return dealt;
+}
+
+static long stand_in_find(long name)
+{
+	long i;
+
+	for (i = 0; i < h3s.stand_in_count; i++)
+	{
+		if (h3s.stand_in[i].name == name)
+			return i;
+	}
+	return NONE;
+}
+
+static void stand_in_shield_set(long name, float value, char const *who)
+{
+	long i;
+
+	if (!stand_in_on() || name < 0 || name >= h3s.object_count || h3s.objects[name].type != 7 || !h3s.objects[name].has_position ||
+		devices_bound(name))
+		return;
+	if ((i = stand_in_find(name)) == NONE)
+	{
+		if (h3s.stand_in_count >= (long)NUMBEROF(h3s.stand_in))
+			return;
+		i = h3s.stand_in_count++;
+		h3s.stand_in[i].name = name;
+		h3s.stand_in[i].boss = NONE;
+	}
+	if (value < 0.0f)
+		value = 0.0f;
+	h3s.stand_in[i].shield = value;
+	h3s.stand_in[i].logged = value;
+	if (h3s.stand_in[i].boss != NONE)
+		h3s.stand_in[i].base = stand_in_dealt(h3s.stand_in[i].boss);
+	run_event("device", "%s: %s's stand-in shield %.2f (lowered only by the player's damage on the boss)", who, h3s.objects[name].name, value);
+}
+
+static boolean stand_in_shield_get(long name, float *value)
+{
+	long i = stand_in_on() ? stand_in_find(name) : NONE;
+	struct object_datum *boss;
+	float now;
+
+	if (i == NONE || !object_there(name))
+		return FALSE;
+	boss = h3s.stand_in[i].boss != NONE ? object_try_and_get(h3s.stand_in[i].boss) : NULL;
+	if (h3s.stand_in[i].boss != NONE && (!boss || boss->object.type != _object_type_biped))
+	{
+		/* (the boss gone: what was dealt stays dealt) */
+		h3s.stand_in[i].shield = h3s.stand_in[i].logged;
+		h3s.stand_in[i].boss = NONE, boss = NULL;
+	}
+	if (!boss)
+	{
+		struct object_iterator iterator;
+		struct object_datum *other;
+		real_point3d at;
+		float best = 25.0f * 25.0f;
+
+		at.x = h3s.objects[name].position[0], at.y = h3s.objects[name].position[1], at.z = h3s.objects[name].position[2];
+		object_iterator_new(&iterator, _object_mask_biped, 0);
+		while ((other = object_iterator_next(&iterator)) != NULL)
+		{
+			float d = distance_squared3d(&other->object.position, &at);
+
+			if (d >= best || TEST_FLAG(other->object.damage_flags, _object_dead_bit) || other->object.owner_team_index == CE_TEAM_PLAYER ||
+				other->object.owner_team_index == CE_TEAM_HUMAN || ((struct unit_datum *)other)->unit.actor_index == NONE)
+				continue;
+			best = d, boss = other;
+			h3s.stand_in[i].boss = iterator.index;
+		}
+		if (boss)
+		{
+			long b = h3s.stand_in[i].boss;
+
+			h3s.stand_in[i].base = stand_in_dealt(b);
+			h3s.stand_in[i].scale = object_get_maximum_body_vitality(b, TRUE) + object_get_maximum_shield_vitality(b, TRUE);
+			if (h3s.stand_in[i].scale < 1.0f)
+				h3s.stand_in[i].scale = 1.0f;
+			SET_FLAG(boss->object.damage_flags, _object_cannot_take_damage_bit, TRUE);
+			run_event("device", "%s's stand-in shield stands for %s %lx (%.0f points a phase), made unable to take damage", h3s.objects[name].name,
+				tag_get_name(boss->definition_index), (unsigned long)b, h3s.stand_in[i].scale);
+		}
+	}
+	now = h3s.stand_in[i].shield;
+	if (boss)
+		now -= (stand_in_dealt(h3s.stand_in[i].boss) - h3s.stand_in[i].base) / h3s.stand_in[i].scale;
+	if (now < 0.0f)
+		now = 0.0f;
+	/* (logged at each quarter it loses) */
+	if (now <= h3s.stand_in[i].logged - 0.25f || (now < 0.2f && h3s.stand_in[i].logged >= 0.2f))
+	{
+		h3s.stand_in[i].logged = now;
+		run_event("device", "%s's stand-in shield %.2f (the player's damage on the boss)", h3s.objects[name].name, now);
+	}
+	*value = now;
+	return TRUE;
+}
+
+/* ---------- (h3-camp7) the scenario's device groups' initial values */
+static boolean group_initial_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = !(getenv("HALO_H3_GROUP_INITIAL") && !atoi(getenv("HALO_H3_GROUP_INITIAL")));
+	return on != 0;
+}
+
+static void groups_gather(struct h3_cache *cache, unsigned long scenario)
+{
+	long count, i, on = 0;
+	unsigned long elements;
+
+	memset(h3s.group_initial_known, 0, sizeof(h3s.group_initial_known));
+	h3s.group_initial_count = 0;
+	if (!h3_cache_block(cache, scenario + 0x12C, 0x28, &count, &elements))
+		return;
+	for (i = 0; i < count && i < H3S_MAXIMUM_DEVICE_GROUPS; i++)
+	{
+		char name[33];
+
+		if (!h3_cache_read(cache, elements + 0x28 * (unsigned long)i, 32, name))
+			break;
+		name[32] = 0;
+		h3s.group_initial[i] = h3_cache_readf(cache, elements + 0x28 * (unsigned long)i + 0x20);
+		if (!(h3s.group_initial[i] >= 0.0f && h3s.group_initial[i] <= 1.0f))
+			h3s.group_initial[i] = 0.0f;
+		h3s.group_initial_known[i] = TRUE;
+		h3s.group_initial_count++;
+		on += h3s.group_initial[i] > 0.5f;
+		if (h3d.log || i < 4)
+			platform_log("h3 devices: device group %ld %s: initial value %.2f", i, name, h3s.group_initial[i]);
+	}
+	platform_log("h3 devices: %ld device groups (%ld of them start on)", h3s.group_initial_count, on);
+}

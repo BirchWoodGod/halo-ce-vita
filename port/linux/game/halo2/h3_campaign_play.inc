@@ -107,7 +107,7 @@ static struct
 	boolean alive_seen;
 	unsigned long reverts_seen;
 	long edge_refusals, edge_logged;    /* (h3-camp4: steps not taken toward a kill volume) */
-	long drop_refusals, drop_logged;    /* (h3-camp6: steps not taken off a drop) */
+	long drop_refusals, drop_logged, drop_sidesteps;    /* (h3-camp6: steps not taken off a drop) */
 	long steer_ticks, steer_jumps, steer_logged;  /* (h3-camp6: obstacles walked around / jumped) */
 	long seam_place_since;              /* (h3-camp6: the goal_since the seam place below was found for) */
 	short seam_place_kind;
@@ -649,9 +649,16 @@ static boolean play_squad_actor(long squad, real_point3d const *here, real_point
 		if ((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) != q->encounter || actor->meta.unit_index == NONE ||
 			!(object = object_try_and_get(actor->meta.unit_index)) || TEST_FLAG(object->object.damage_flags, _object_dead_bit))
 			continue;
-		d = distance_squared3d(&object->object.position, here);
-		if (d < best)
-			best = d, *at = object->object.position, found = TRUE;
+		/* (h3-camp7, the camp6 audit's L-3: a rider's object.position is its seat's - m-040's goal "tank_a_cov_ghosts at
+		0.0 0.0 0.0": its world place) */
+		{
+			real_point3d world;
+
+			object_get_origin(actor->meta.unit_index, &world);
+			d = distance_squared3d(&world, here);
+			if (d < best)
+				best = d, *at = world, found = TRUE;
+		}
 	}
 	return found;
 }
@@ -794,12 +801,27 @@ static long play_door_control(real_point3d const *here, real_point3d *at, char c
 
 			if (h3dk.c[k].position_group != m->position_group || !devices_control_powered(k) || d >= best_d || h3s.clock - h3dk.c[k].last_use < 300)
 				continue;
+			/* (h3-camp7: with the panels' front-side rule (h3_campaign_devices.inc), a control on his side of the door - in
+			front of it -, and the place 0.7 units out in front of it as the goal) */
+			if (controls_front() && (-cx * cosf(h3dk.c[k].yaw) - cy * sinf(h3dk.c[k].yaw)) * (float)controls_front() < -0.2f)
+				continue;
 			best = k, best_d = d;
 			at->x = h3dk.c[k].place[0], at->y = h3dk.c[k].place[1], at->z = h3dk.c[k].place[2];
+			if (controls_front())
+				at->x += 0.7f * (float)controls_front() * cosf(h3dk.c[k].yaw), at->y += 0.7f * (float)controls_front() * sinf(h3dk.c[k].yaw);
 			*door = m->name >= 0 && m->name < h3s.object_count ? h3s.objects[m->name].name : m->tag;
 		}
 	}
 	return best;
+}
+
+static boolean play_newer_waits(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = !(getenv("HALO_H3_PLAY_NEWER_WAITS") && !atoi(getenv("HALO_H3_PLAY_NEWER_WAITS")));
+	return on != 0;
 }
 
 static void play_choose(long unit, real_point3d const *here)
@@ -886,7 +908,7 @@ static void play_choose(long unit, real_point3d const *here)
 		static int keep = -1;
 
 		if (keep < 0)
-			keep = !(getenv("HALO_H3_PLAY_GOAL_KEEP") && !atoi(getenv("HALO_H3_PLAY_GOAL_KEEP")));
+			keep = getenv("HALO_H3_PLAY_GOAL_KEEP") ? (atoi(getenv("HALO_H3_PLAY_GOAL_KEEP")) == 1 ? 30 : atoi(getenv("HALO_H3_PLAY_GOAL_KEEP"))) : 30;
 		for (i = 0; i < h3s.script_count; i++)
 		{
 			struct h3s_script const *t = &h3s.scripts[i];
@@ -910,14 +932,35 @@ static void play_choose(long unit, real_point3d const *here)
 				!(getenv("HALO_H3_PLAY_FIGHT_FIRST") && !atoi(getenv("HALO_H3_PLAY_FIGHT_FIRST"))))
 				continue;
 			score = sqrtf(distance_squared3d(&middle, here)) + (t->type == 0 ? 100000.0f : 0.0f);
+			/* (h3-camp7: a wait's age counts against it - 0.2 units a second waited: L0-100 at 711 s went back 210 units to
+			the beach's vol_beach_banshee_fight (waited since 231 s) from lock A, where lock_a_nav_button waited for the tower's
+			switch. HALO_H3_PLAY_NEWER_WAITS=0: by distance alone, as round 6) */
+			if (play_newer_waits() && t->waiting_since != NONE && h3s.clock > t->waiting_since)
+				score += 0.2f * (float)(h3s.clock - t->waiting_since) / 30.0f;
 			if (best == NONE || score < best_score)
 				best = volume, best_score = score, by = i;
 		}
 		/* (h3-camp6: a volume goal still waited for is kept 10 s - h-030 went between tv_drive_vista and tv_drive_oc4 every
 		1.5 s from 285 s to 405 s (the fight-first rule took vista out within 20 units of it, back in beyond), so the headway
 		clock never ran out and nothing was reached: 120 s and a forced wait. HALO_H3_PLAY_GOAL_KEEP=0: as before) */
-		if (keep && kept_by != NONE && best != h3p.goal_index && h3s.clock >= h3p.goal_since && h3s.clock - h3p.goal_since < 300)
+		/* (h3-camp7, the camp6 audit's item 9: m-100 went between vol_patha_flyby and vol_beach_banshee_fight every 10.5 s
+		from 603 s to 900 s - each keep ran out before the 25 s headway clock could. Kept 30 s now, past that clock, so a goal
+		not reached gets its assist or is given up. HALO_H3_PLAY_GOAL_KEEP=10: 10 s, as round 6) */
+		if (keep && kept_by != NONE && best != h3p.goal_index && h3s.clock >= h3p.goal_since && h3s.clock - h3p.goal_since < 30 * keep)
 			best = h3p.goal_index, by = kept_by;
+		/* (h3-camp7: a door or switch a thread began waiting on a minute or more after the chosen volume's: the device
+		first - below) */
+		if (best != NONE && play_newer_waits())
+		{
+			for (i = 0; i < h3s.script_count && best != NONE; i++)
+			{
+				struct h3s_script const *t = &h3s.scripts[i];
+
+				if (play_thread_waits(t, 150) && t->waiting_since > h3s.scripts[by].waiting_since + 1800 &&
+					wait_device((unsigned long)h3s.steps[t->pc].a, h3p.device_given_up, 0) != NONE)
+					best = NONE;
+			}
+		}
 		if (best != NONE)
 		{
 			real_point3d middle;
@@ -1076,7 +1119,7 @@ static void play_forced_detail(unsigned long datum, real_point3d const *here)
 					;
 				if (v == count)
 					continue;
-				n = h3s.squads[q].vehicles && vehicles_squad_known(q) ? vehicles_living(q) : h3s.squads[q].vehicles ? -1 : squad_living(q);
+				n = h3s.squads[q].vehicles && vehicles_squad_known(q) ? vehicles_squad_count(q) : h3s.squads[q].vehicles ? -1 : squad_living(q);
 				if (n != 0)
 					at += (size_t)snprintf(line + at, sizeof(line) - at, " %s:%ld%s%s", h3s.squads[q].name, n, h3s.squads[q].vehicles ? "(vehicles)" : "",
 						h3s.squads[q].placed ? "" : "(not placed)");
@@ -1825,6 +1868,8 @@ static void play_update(long unit)
 			{
 				real_point3d panel = h3p.goal;
 
+				/* (h3-camp7: the goal is the place in front of it: faced is the panel itself) */
+				panel.x = h3dk.c[h3p.goal_index].place[0], panel.y = h3dk.c[h3p.goal_index].place[1], panel.z = h3dk.c[h3p.goal_index].place[2];
 				play_face(&eye, &panel);
 			}
 			if (h3s.clock % 30 < 4)
@@ -2007,6 +2052,49 @@ static void play_update(long unit)
 			land.z += 0.3f;
 			killed = h3_campaign_point_killed(&land) || (drop_guard && play_script_killed(&land));
 		}
+		/* (h3-camp7, the camp6 audit's item 9: m-110 refused 1209 steps, m-120 1688, and stood until the assist. A refused
+		step tries the ways 45 and 90 degrees to either side first: the first with ground within 4 units under it and no kill
+		volume is walked. HALO_H3_PLAY_DROP_SIDESTEP=0: not, as round 6) */
+		if (drop && !killed && !(getenv("HALO_H3_PLAY_DROP_SIDESTEP") && !atoi(getenv("HALO_H3_PLAY_DROP_SIDESTEP"))))
+		{
+			static float const turns[4] = { 0.785f, -0.785f, 1.571f, -1.571f };
+			int t;
+
+			for (t = 0; t < 4; t++)
+			{
+				float side = yaw + turns[t];
+				boolean bad = FALSE;
+
+				for (step = 0; step < 2 && !bad; step++)
+				{
+					real_point3d probe = here;
+					struct collision_result under;
+
+					probe.x += (step ? 2.5f : 1.2f) * cosf(side);
+					probe.y += (step ? 2.5f : 1.2f) * sinf(side);
+					probe.z += 1.0f;
+					if (!floor_probe(&probe, 40.0f, TRUE, FALSE, &under) || here.z - under.point.z > 4.0f)
+						bad = TRUE;
+					else
+					{
+						under.point.z += 0.3f;
+						bad = h3_campaign_point_killed(&under.point) || play_script_killed(&under.point);
+					}
+				}
+				if (!bad)
+				{
+					float c = cosf(turns[t]), sn = sinf(turns[t]), nx, ny;
+
+					/* (the stick turned by the same angle: yaw + atan2(-lx, ly)) */
+					nx = lx * c - ly * sn;
+					ny = lx * sn + ly * c;
+					lx = nx, ly = ny;
+					h3p.drop_sidesteps++;
+					drop = FALSE;
+					break;
+				}
+			}
+		}
 		if (drop && !killed)
 		{
 			buttons &= ~PLAY_BUTTON_JUMP;
@@ -2032,6 +2120,15 @@ static void play_update(long unit)
 			lx = ly = 0.0f;
 		}
 	}
+	/* (h3-camp7, a test: HALO_H3_PLAY_HOLD_FIRE=1 - he never fires or throws: 120's boss fight must not end without a shot) */
+	{
+		static int hold_fire = -1;
+
+		if (hold_fire < 0)
+			hold_fire = getenv("HALO_H3_PLAY_HOLD_FIRE") && atoi(getenv("HALO_H3_PLAY_HOLD_FIRE"));
+		if (hold_fire)
+			buttons &= ~(unsigned long)(PLAY_BUTTON_FIRE | PLAY_BUTTON_GRENADE);
+	}
 	if (lx != 0.0f || ly != 0.0f || buttons)
 		test_input_hold_pad(lx, ly, 0.0f, 0.0f, buttons, 3);
 }
@@ -2041,7 +2138,8 @@ static void play_summary_line(void)
 	if (!h3p.on)
 		return;
 	run_event("summary", "play: nav assists %ld", h3p.nav_assists);
-	run_event("summary", "play: steered around %ld ticks, hopped %ld, drops refused %ld", h3p.steer_ticks, h3p.steer_jumps, h3p.drop_refusals);
+	run_event("summary", "play: steered around %ld ticks, hopped %ld, drops refused %ld (side steps %ld)", h3p.steer_ticks, h3p.steer_jumps,
+		h3p.drop_refusals, h3p.drop_sidesteps);
 	run_event("summary", "play: stalls %ld, forced waits %ld (%ld of them on what is not known here), stuck %ld, goals given up %ld, "
 		"falls %ld, jumps %ld, action presses %ld, grenades %ld, path searches %ld (%ld found none, %ld walked unsmoothed)", h3p.stalls, h3p.forced,
 		h3p.forced_unknown, h3p.stuck_count, h3p.gave_up, h3p.fell, h3p.jumps, h3p.presses, h3p.grenades, h3p.path_searches,

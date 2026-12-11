@@ -1129,33 +1129,25 @@ static long vehicles_living(long squad)
 	return n;
 }
 
-/* (h3-camp6) a vehicles' squad's vehicles there with someone living in a seat (a dropship: there) - what Halo's AI counts
-count of it: its crew, not the vehicle. n-040's button_pusher01, (<= (ai_task_count factory_a_covenant_obj/factory_a_button_
-guard02) 0), was held at 1 by tank_a_cov_ghosts' Ghost while no actor of the objective lived (forced at 454 s). */
+/* (h3-camp6, h3-camp7 rebuilt - the camp6 audit F-3) what Halo's AI counts of a vehicles' squad: its own living actors, seated
+or not, not its vehicles. n-040's button_pusher01, (<= (ai_task_count factory_a_covenant_obj/factory_a_button_guard02) 0), was
+held at 1 by tank_a_cov_ghosts' empty Ghost (forced at 454 s). Round 6 counted the vehicles with a living rider: a crew
+standing beside a turret it could not take counted 0, the player in the squad's Ghost 1, a Wraith's driver and gunner 1,
+and a vehicle in its first ticks (crew not seated yet) 0. Now: the squad's actors - its encounter's, which are its own (a
+spare's lent encounter is the spare's; the player and other teams' riders are no actor of it) -, or the dropships and
+flown vehicles of it there when more (a dropship's pilot may not be made) */
 static long vehicles_crewed(long squad)
 {
-	long i, n = 0;
+	struct h3s_squad const *s = &h3s.squads[squad];
+	long i, n = s->placed && s->encounter != NONE && !s->retired ? squad_living(squad) : 0, flown = 0;
 
 	for (i = 0; i < h3sv.vehicle_count; i++)
 	{
 		struct h3sv_vehicle const *v = &h3sv.vehicles[i];
-		struct object_iterator iterator;
-		struct object_datum *rider;
-		boolean crewed = FALSE;
 
-		if (!v->live || v->squad != squad || !vehicle_there(v))
-			continue;
-		if (v->dropship || v->flown)
-		{
-			n++;
-			continue;
-		}
-		object_iterator_new(&iterator, _object_mask_biped, 0);
-		while (!crewed && (rider = object_iterator_next(&iterator)) != NULL)
-			crewed = rider->object.parent_object_index == v->object && !TEST_FLAG(rider->object.damage_flags, _object_dead_bit);
-		n += crewed;
+		flown += v->live && v->squad == squad && vehicle_there(v) && (v->dropship || v->flown);
 	}
-	return n;
+	return n > flown ? n : flown;
 }
 
 /* whether a squad that is all vehicles has had them made (its count is known) */

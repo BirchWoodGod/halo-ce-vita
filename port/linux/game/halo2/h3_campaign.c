@@ -45,6 +45,7 @@ boolean h3_spec_rules(void);
 #include "tag_files/tag_groups.h"
 #include "game/game_allegiance.h"
 #include "units/units.h"
+#include "objects/damage.h"
 #include "units/bipeds.h"
 #include "hs/hs.h"
 #include "game/cheats.h"
@@ -264,6 +265,7 @@ enum
 	_h3s_ai_vehicle_exit,   /* (ai_vehicle_exit: the squads aboard a vehicle set down) */
 	_h3s_target_destroyed,  /* (object_model_target(s)_destroyed of a giant: h3_campaign_vehicles.inc's boarding; else not known) */
 	_h3s_kill_volume,       /* (h3-play round 2: kill_volume_enable / kill_volume_disable: the scenario's kill trigger volume on or off) */
+	_h3s_object_set_shield, /* (h3-camp7: object_set_shield of a machine the scripts made that this engine does not make: its stand-in shield) */
 	NUMBER_OF_H3S_FUNCTIONS,
 };
 
@@ -336,6 +338,7 @@ static struct
 	{ "unit_get_custom_animation_time", _h3s_vignette_time }, { "device_get_power", _h3s_device_get_power }, { "device_set_power", _h3s_device_flag }, { "device_operates_automatically_set", _h3s_device_flag }, { "device_closes_automatically_set", _h3s_device_flag }, { "device_animate_position", _h3s_device_set_position },
 	{ "object_model_target_destroyed", _h3s_target_destroyed }, { "object_model_targets_destroyed", _h3s_target_destroyed },
 	{ "object_buckling_magnitude_get", _h3s_answer_zero },
+	{ "object_set_shield", _h3s_object_set_shield },
 };
 
 /* (round 3) statements that do nothing here on purpose: this engine's
@@ -348,7 +351,7 @@ static char const *const h3s_noop_names[] =
 	"object_can_take_damage", "object_cannot_take_damage", "object_cannot_die", "object_can_die", "unit_open", "unit_close",
 	"device_group_change_only_once_more_set", "object_set_phantom_power",
 	"unit_set_integrated_flashlight", "object_set_always_active", "object_set_persistent", "unit_set_active_camo",
-	"unit_only_takes_damage_from_players_team", "object_set_shield", "damage_players",
+	"unit_only_takes_damage_from_players_team", "damage_players",
 	"game_save_cancel", "unit_falling_damage_disable", "unit_add_equipment", "object_damage_damage_section", "object_set_custom_animation_speed",
 	"unit_limit_lipsync_to_mouth_only", "vehicle_auto_turret", "object_set_collision_damage_armor_scale", "object_clear_function_variable",
 	"units_set_current_vitality", "units_set_maximum_vitality", "biped_morph", "scenery_animation_start", "scenery_animation_start_loop",
@@ -402,6 +405,7 @@ enum
 	_step_kill_volume,      /* (h3-play round 2: a: the trigger volume, b: 1 enable, 0 disable) */
 	_step_ai_grenades,      /* (h3-ai: ai_grenades: a: the expression of the boolean) */
 	_step_sleep_other,      /* (h3-camp3: sleep_forever of a named script: a: the script) */
+	_step_shield,           /* (h3-camp7: object_set_shield: a: the object name's index, b: the expression of its value) */
 	NUMBER_OF_STEP_KINDS,
 };
 
@@ -584,6 +588,11 @@ static struct
 	boolean remake_ground;  /* (h3-camp4, Fable R5: the player of a level made again on another BSP put on its ground next tick) */
 	long remake_ground_since;
 	long remake_fallback_at, remake_saves_at;  /* (h3-camp5: the not-safe save's clock after a remake, the saves seen then) */
+	/* (h3-camp7, the camp6 audit F-2) the last remake: its clock, the BSP made before it; the start left with no ground
+	(no checkpoint asked while he stands there); the remakes back refused */
+	long remake_clock, remake_from, remakes_back_refused;
+	real_point3d remake_no_ground;
+	boolean remake_no_ground_valid;
 	long remake_holds;      /* (h3-camp5: ticks the made BSP was kept at another's bounds, segment_check) */
 	long remake_deaths;     /* (h3-camp4: deaths since the level was made again with no checkpoint after it) */  /* (round 4: squads past the encounters' limit kept, placed in a finished squad's encounter) */
 	short group_parent[H3S_MAXIMUM_GROUPS];
@@ -649,6 +658,16 @@ static struct
 	/* (h3-play round 2) the scenario's kill trigger volumes the scripts enabled/disabled (campaign: on unless disabled) */
 	unsigned char kill_volume_off[H3S_MAXIMUM_VOLUMES];
 	float device_logged[H3S_MAXIMUM_DEVICES];      /* (h3-camp3: the last value logged + 1000, 0 none) */
+	/* (h3-camp7, the camp6 audit F-1) a machine the scripts made that this engine does not make, tested by its shield
+	(120's monitor_boss_device): its stand-in shield, the boss it stands for, the player's damage on that boss when the
+	shield was last set */
+	struct { long name, boss; float shield, base, scale, logged; } stand_in[4];
+	long stand_in_count;
+	/* (h3-camp7) each device group's initial value - the scenario's Device Groups (0x12C, 0x28 each: the name, the initial
+	value at 0x20) - answered by device_group_get until the scripts or a control set it */
+	float group_initial[H3S_MAXIMUM_DEVICE_GROUPS];
+	unsigned char group_initial_known[H3S_MAXIMUM_DEVICE_GROUPS];
+	long group_initial_count;
 } h3s;
 
 /* (h3_campaign_vehicles.inc: its types, then its code below) */
@@ -661,6 +680,8 @@ static boolean vehicle_there(struct h3sv_vehicle const *v);
 static boolean vehicle_of_ai(unsigned long ai, float *value);
 static long vehicles_living(long squad);
 static long vehicles_crewed(long squad);
+static boolean crews_counted(void);
+static long vehicles_squad_count(long squad);
 static boolean vehicles_squad_known(long squad);
 static long point_named(char const *text);
 static unsigned long ai_value_of(unsigned char const *e);
@@ -1031,6 +1052,10 @@ static void scripts_dump(struct h3_cache *cache, unsigned long scenario)
 static void point_resolve(real_point3d const *point, short *cluster_index, long *surface_index);
 static void run_event(char const *kind, char const *format, ...);
 static boolean devices_bound(long name);
+static void stand_in_shield_set(long name, float value, char const *who);
+static boolean group_initial_on(void);
+static void groups_gather(struct h3_cache *cache, unsigned long scenario);
+static boolean stand_in_shield_get(long name, float *value);
 static boolean begin_sets(unsigned long datum);
 static boolean devices_position(long name, float *value);
 static void devices_flag(long name, long which, float value, char const *who);
@@ -1478,6 +1503,22 @@ static long squad_living(long squad)
 	struct h3s_squad const *s = &h3s.squads[squad];
 
 	return s->placed && s->encounter != NONE ? (long)ai_scripting_living_count((long)s->encounter) : 0;
+}
+
+/* (h3-camp7, audit F-3/L-4) whether a vehicles' squad is counted by its actors (HALO_H3_TASK_COUNT_CREWS, read once) */
+static boolean crews_counted(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = !(getenv("HALO_H3_TASK_COUNT_CREWS") && !atoi(getenv("HALO_H3_TASK_COUNT_CREWS")));
+	return on != 0;
+}
+
+/* (h3-camp7) a vehicles' squad's count, the one every AI count and the play log's forced-wait line use */
+static long vehicles_squad_count(long squad)
+{
+	return crews_counted() ? vehicles_crewed(squad) : vehicles_living(squad);
 }
 
 /* ---------- private code: an encounter made ready
@@ -2601,36 +2642,14 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 				return TRUE;
 			}
 		}
-		/* (h3-camp6, STAND-IN: a machine the scripts made that this engine does not make - 120's monitor_boss_device, 343 Guilty
-		Spark's body in the control room, which the scripts attach the boss to and test with (< (object_get_shield
-		monitor_boss_device) 0.2) at the mission's end: forced in round 5's h-120 - reads the shield of the nearest living
-		actor not on the player's side within 25 units of its place, the boss the player fights here. None there: not known,
-		as before. HALO_H3_DEVICE_SHIELD_ACTOR=0: not known) */
-		if (index >= 0 && index < h3s.object_count && object_there(index) && h3s.objects[index].type == 7 && h3s.objects[index].has_position &&
-			name && !strcmp(expression_text(name), "object_get_shield") &&
-			!(getenv("HALO_H3_DEVICE_SHIELD_ACTOR") && !atoi(getenv("HALO_H3_DEVICE_SHIELD_ACTOR"))))
-		{
-			struct object_iterator iterator;
-			struct object_datum *other;
-			real_point3d at;
-			float best = 25.0f * 25.0f;
-			boolean found = FALSE;
-
-			at.x = h3s.objects[index].position[0], at.y = h3s.objects[index].position[1], at.z = h3s.objects[index].position[2];
-			object_iterator_new(&iterator, _object_mask_biped, 0);
-			while ((other = object_iterator_next(&iterator)) != NULL)
-			{
-				float d = distance_squared3d(&other->object.position, &at);
-
-				if (d >= best || TEST_FLAG(other->object.damage_flags, _object_dead_bit) || other->object.owner_team_index == CE_TEAM_PLAYER ||
-					other->object.owner_team_index == CE_TEAM_HUMAN || ((struct unit_datum *)other)->unit.actor_index == NONE)
-					continue;
-				best = d, found = TRUE;
-				*value = other->object.shield_vitality;
-			}
-			if (found)
-				return TRUE;
-		}
+		/* (h3-camp6, STAND-IN, h3-camp7 rebuilt (the camp6 audit F-1): a machine the scripts made that this engine does not
+		make - 120's monitor_boss_device, 343 Guilty Spark's shield in the control room, tested with (< (object_get_shield
+		monitor_boss_device) 0.2) in each of the fight's three phases - answers its own stand-in shield: 1 when made and what
+		object_set_shield sets, lowered only by the damage the player deals the boss (the nearest living actor not on the
+		player's side within 25 units of it) since then. Round 6 read the boss's own shield, under 0.2 from the start: every
+		phase passed with no shot. HALO_H3_DEVICE_SHIELD_ACTOR=0: not known, as round 5 - the fight never ends) */
+		if (name && !strcmp(expression_text(name), "object_get_shield") && stand_in_shield_get(index, value))
+			return TRUE;
 		if (index == NONE || index >= h3s.object_count || object_there(index))
 			return FALSE;
 		*value = -1.0f;
@@ -2672,8 +2691,18 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 	{
 		long group = expression_index(expression_at(argument));
 
-		if (group < 0 || group >= H3S_MAXIMUM_DEVICE_GROUPS || !h3s.group_known[group])
+		if (group < 0 || group >= H3S_MAXIMUM_DEVICE_GROUPS)
 			return FALSE;
+		/* (h3-camp7: one the scripts never set - 010's dg_cov_dam_generator, which the player turns off at the dam's
+		control: its initial value. md-010 waited on (<= (device_group_get dg_cov_dam_generator) 0) from 819 s to the end,
+		"not known", and the pressed control toggled it from 0 to 1. HALO_H3_GROUP_INITIAL=0: not known, as round 6) */
+		if (!h3s.group_known[group])
+		{
+			if (!group_initial_on() || !h3s.group_initial_known[group])
+				return FALSE;
+			*value = h3s.group_initial[group];
+			return TRUE;
+		}
 		*value = h3s.group_value[group];
 		return TRUE;
 	}
@@ -2794,14 +2823,15 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 					/* (a squad that is all vehicles': its vehicles made here - h3_campaign_vehicles.inc -, else not known) */
 					if (h3s.squads[squad].vehicles && vehicles_squad_known(squad))
 					{
-						/* (h3-camp6: a task count counts the crews - an empty Ghost is no actor. HALO_H3_TASK_COUNT_CREWS=0: the
-						vehicles, as before) */
-						long n = function == _h3s_ai_task_count && !(getenv("HALO_H3_TASK_COUNT_CREWS") && !atoi(getenv("HALO_H3_TASK_COUNT_CREWS"))) ?
-							vehicles_crewed(squad) : vehicles_living(squad);
+						/* (h3-camp6: a task count counts the crews - an empty Ghost is no actor. h3-camp7 (audit F-3): the squad's
+						own living actors (vehicles_crewed), for ai_living_count, ai_living_fraction and ai_spawn_count too.
+						HALO_H3_TASK_COUNT_CREWS=0: the vehicles, as round 5) */
+						long n = vehicles_squad_count(squad);
 
 						real++;
 						living += n;
-						spawned += n > 0 || h3s.squads[squad].created ? (n > 0 ? n : 1) : 0;
+						spawned += crews_counted() && h3s.squads[squad].spawned > 0 ? h3s.squads[squad].spawned :
+							n > 0 || h3s.squads[squad].created ? (n > 0 ? n : 1) : 0;
 						continue;
 					}
 					if (h3s.squads[squad].vehicles)
@@ -3228,6 +3258,15 @@ static void flatten(unsigned long datum, int depth)
 
 		if (index >= 0 && index < h3s.object_count)
 			step_add(_step_object, index, function == _h3s_object_create ? H3S_OBJECT_DO_CREATE : H3S_OBJECT_DO_DESTROY);
+		break;
+	}
+	case _h3s_object_set_shield:
+	{
+		unsigned char const *object = expression_at(argument);
+		long index = expression_index(object);
+
+		if (object && index >= 0 && index < h3s.object_count && expression_at(expression_next(object)))
+			step_add(_step_shield, index, (long)expression_next(object));
 		break;
 	}
 	case _h3s_object_create_folder:
@@ -3913,6 +3952,13 @@ static boolean spare_encounter(long squad, char const *who)
 				why[5]++;
 				continue;
 			}
+			/* (h3-camp7, the camp6 audit's L-5: an encounter lent before whose borrower still has living actors in it is not
+			lent again - the spare-team fixer would turn them to the new borrower's team) */
+			if (q->retired && ai_scripting_living_count((long)q->encounter) > 0)
+			{
+				why[3]++;
+				continue;
+			}
 			{
 				long v;
 				boolean crew = FALSE;
@@ -4075,6 +4121,8 @@ static void object_step(long a, long b, char const *who)
 		{
 			h3s.object_state[a] = b == H3S_OBJECT_DO_CREATE ? H3S_OBJECT_CREATED : H3S_OBJECT_DESTROYED, changed = 1;
 			vehicle_named(a, b == H3S_OBJECT_DO_CREATE, who);
+			if (b == H3S_OBJECT_DO_CREATE)
+				stand_in_shield_set(a, 1.0f, who);
 		}
 	}
 	else if (b == H3S_OBJECT_DO_CREATE_FOLDER || b == H3S_OBJECT_DO_DESTROY_FOLDER)
@@ -4433,6 +4481,11 @@ static void script_run_steps(long script, long tick)
 		}
 		case _step_object:
 			object_step(step->a, step->b, s->name);
+			s->pc++;
+			break;
+		case _step_shield:
+			if (evaluate((unsigned long)step->b, &value, 0))
+				stand_in_shield_set(step->a, value, s->name);
 			s->pc++;
 			break;
 		case _step_teleport:
@@ -5419,6 +5472,7 @@ static void objects_gather(struct h3_cache *cache, unsigned long scenario)
 	platform_log("h3 campaign: %ld named objects (%ld with a placement, %ld of those placed by the level), %ld cutscene flags",
 		h3s.object_count, positioned, placed, h3s.flag_count);
 	devices_gather(cache, scenario);
+	groups_gather(cache, scenario);
 }
 
 void h3_campaign_clear(void)
@@ -5821,6 +5875,21 @@ static boolean floor_probe(real_point3d const *point, float depth, boolean objec
 	return found;
 }
 
+/* (h3-camp7, the camp6 audit F-2/B-4: md-100 died 13 times in lock A's fight after a walked crossing into BSP 3 with no
+checkpoint in the new segment - each death began the segment again at its start (12 restarts, a death loop): the safe save
+asked 1 s on was refused while enemies fought near him, the fallback 11 s on never ran. Now a save that does not wait for
+the engine's safety rule is asked as soon as the remade level's start is on ground - before its enemies wake, as Halo 3
+saves at its zone loads - and a death goes back to it with the scripts as they were. The safe save and the fallback stay.
+HALO_H3_REMAKE_SAVE_AT_ONCE=0: as round 6) */
+static void remake_save_now(void)
+{
+	if (getenv("HALO_H3_REMAKE_SAVE_AT_ONCE") && !atoi(getenv("HALO_H3_REMAKE_SAVE_AT_ONCE")))
+		return;
+	main_save_map_nonsafe();
+	h3s.checkpoint.asked++;
+	run_event("save", "a checkpoint asked at once (not safe) as the level was made again on structure BSP %ld, its start on ground", h3_level_made_bsp());
+}
+
 /* (h3-play round 2) one line on the floor under a point in the BSP made now: the seam diagnosis (Fable C3) */
 static void floor_describe(real_point3d const *point, char *text, size_t size)
 {
@@ -6120,6 +6189,32 @@ static void parts_switch_check(real_point3d const *point)
 	p[1] = point->y;
 	p[2] = point->z + 0.3f;
 	bsp = h3_level_point_bsp(p, mask);
+	/* (h3-camp7: 020's evacuation hallway - BSP 1 in, the player walking west toward cave_a_hwy_marines01_trig fell 40 units
+	at -33.9 14.1 in every run (n-020 x3, m-020, p1-020): the point is inside BSP 1's cluster bounds as well as another
+	loaded BSP's, BSP 1 answered first, and BSP 1 has no floor there. The installed BSP has no floor within 3 units under
+	him and he is in the air: the other BSP whose clusters hold the point is switched to (the same 3-tick and seam rules).
+	HALO_H3_PARTS_NO_FLOOR_SWITCH=0: not, as round 6) */
+	if (bsp == installed && installed >= 0 && installed < 32 && !(getenv("HALO_H3_PARTS_NO_FLOOR_SWITCH") && !atoi(getenv("HALO_H3_PARTS_NO_FLOOR_SWITCH"))))
+	{
+		struct collision_result under;
+		long player0 = local_player_get_player_index(0);
+		long unit0 = player0 != NONE ? player_get(player0)->unit_index : NONE;
+		boolean airborne = unit0 != NONE && object_try_and_get(unit0) && object_get(unit0)->object.type == _object_type_biped &&
+			object_get(unit0)->object.parent_object_index == NONE && biped_get(unit0)->biped.airborne_ticks > 2;
+
+		if (airborne && !floor_probe(point, 3.0f, TRUE, FALSE, &under))
+		{
+			long other = h3_level_point_bsp(p, mask & ~(1UL << installed));
+
+			if (other != NONE && other != installed)
+			{
+				if (h3s.outside_checks == 0)
+					run_event("seam", "the player at %.1f %.1f %.1f is in the air with no floor of BSP %ld under him; BSP %ld's clusters hold "
+						"him too: switched to", point->x, point->y, point->z, installed, other);
+				bsp = other;
+			}
+		}
+	}
 	if (bsp == NONE || bsp == installed || (h3s.outside_checks > 0 && bsp != h3s.outside_bsp))
 	{
 		h3s.outside_checks = 0;
@@ -6311,6 +6406,29 @@ static void segment_check(real_point3d const *point)
 			return;
 		}
 	}
+	/* (h3-camp7, the camp6 audit F-2: m-100 at 524.5 s - made again on BSP 3 at lock A's entry door, put on the opening door,
+	carried up into BSP 2's bounds and made again on BSP 2 1.1 s later with no ground under him. The level is not made again
+	on the BSP it was just made from within 5 s of that, while the made one has a floor within 4 units under him (structure,
+	or an object that is not a machine). HALO_H3_REMAKE_BACK_HOLD=0: as round 6) */
+	if (bsp == h3s.remake_from && h3s.remake_clock && h3s.clock - h3s.remake_clock < 150 && h3s.clock >= h3s.remake_clock &&
+		!(getenv("HALO_H3_REMAKE_BACK_HOLD") && !atoi(getenv("HALO_H3_REMAKE_BACK_HOLD"))))
+	{
+		struct collision_result floor;
+		real_point3d feet = *point;
+		boolean held = floor_probe(&feet, 4.0f, TRUE, FALSE, &floor) &&
+			!(floor.type == _collision_result_object && object_try_and_get(floor.object_index) &&
+				object_get(floor.object_index)->object.type == _object_type_machine);
+
+		if (held)
+		{
+			if (h3s.remakes_back_refused++ < 40)
+				run_event("seam", "the player at %.1f %.1f %.1f is in structure BSP %ld's bounds %.1f s after the level was made from it on BSP %ld: "
+					"not made back (floor at z %.2f under him)", point->x, point->y, point->z, bsp, (h3s.clock - h3s.remake_clock) / 30.0f, made,
+					floor.point.z);
+			h3s.outside_checks = 0;
+			return;
+		}
+	}
 	if (!h3s.outside_checks)
 	{
 		memcpy(h3s.outside_point, p, sizeof(h3s.outside_point));
@@ -6327,6 +6445,8 @@ static void segment_check(real_point3d const *point)
 
 		platform_log("h3 campaign: the player at %.2f %.2f %.2f is in structure BSP %ld (this level is %ld): the level made again on it",
 			point->x, point->y, point->z, bsp, made);
+		h3s.remake_from = made;
+		h3s.remake_clock = h3s.clock;
 		h3_level_segment_request(h3s.map, bsp, p, facing);
 		h3s.switching = TRUE;
 		h3s.outside_checks = 0;
@@ -7935,6 +8055,7 @@ void h3_campaign_update(void)
 		h3s.remake_ground = TRUE;
 		h3s.remake_ground_since = NONE;
 		h3s.remake_deaths = 0;
+		h3s.remake_no_ground_valid = FALSE;
 	}
 	/* (the engine reverted to its last save - a death -: the scripts as they
 	were when it saved, if it saved in this level made; else from their
@@ -8046,6 +8167,12 @@ void h3_campaign_update(void)
 					top.z += 6.0f;
 					if (!floor_probe(&top, 86.0f, TRUE, FALSE, &probe))
 						continue;
+					/* (h3-camp7, audit F-2: not a machine - m-100's lock A entry door, opening, carried him up into BSP 2's
+					bounds. HALO_H3_REMAKE_GROUND_MACHINES=1: a machine counts, as round 6) */
+					if (probe.type == _collision_result_object && object_try_and_get(probe.object_index) &&
+						object_get(probe.object_index)->object.type == _object_type_machine &&
+						!(getenv("HALO_H3_REMAKE_GROUND_MACHINES") && atoi(getenv("HALO_H3_REMAKE_GROUND_MACHINES"))))
+						continue;
 					{
 						struct location at;
 						real_point3d on = probe.point;
@@ -8082,6 +8209,7 @@ void h3_campaign_update(void)
 						"(raised %.1f)", h3_level_made_bsp(), point.x, point.y, point.z, onto.x, onto.y, onto.z, onto.z - point.z);
 				}
 				h3s.remake_ground = FALSE;
+				remake_save_now();
 				if (!h3s.part_save_at)
 					h3s.part_save_at = h3s.clock + 30;
 				h3s.remake_fallback_at = h3s.clock + 330;
@@ -8110,8 +8238,15 @@ void h3_campaign_update(void)
 				}
 			}
 			else
+			{
 				run_event("seam", "the level made again on structure BSP %ld: no ground within 80 units under the player's start %.1f %.1f %.1f",
 					h3_level_made_bsp(), point.x, point.y, point.z);
+				/* (h3-camp7, audit F-2: no checkpoint while he stays there - m-100 asked one at 529.6 s hanging over nothing) */
+				h3s.remake_no_ground = point;
+				h3s.remake_no_ground_valid = TRUE;
+			}
+			if (found)
+				remake_save_now();
 			if (!h3s.part_save_at)
 				h3s.part_save_at = h3s.clock + 30;
 			h3s.remake_fallback_at = h3s.clock + 330;
@@ -8193,6 +8328,11 @@ remake_later:
 		boolean standing = unit != NONE && object_try_and_get(unit) && object_get(unit)->object.type == _object_type_biped &&
 			object_get(unit)->object.parent_object_index == NONE && biped_get(unit)->biped.airborne_ticks == 0;
 
+		/* (h3-camp7, audit F-2: not while he is within a unit of a start that had no ground under it) */
+		if (h3s.remake_no_ground_valid && distance_squared3d(&point, &h3s.remake_no_ground) < 1.0f && !floor_probe(&point, 1.5f, TRUE, FALSE, &hit))
+			standing = FALSE;
+		else if (h3s.remake_no_ground_valid && distance_squared3d(&point, &h3s.remake_no_ground) >= 1.0f)
+			h3s.remake_no_ground_valid = FALSE;
 		if (floor_probe(&point, 1.5f, TRUE, FALSE, &hit) || standing)
 		{
 			h3s.part_save_at = 0;
@@ -8271,7 +8411,7 @@ remake_later:
 		static char const *const kinds[] = { "end", "wait", "sleep", "place", "erase", "kill", "wake", "call", "set", "jump", "jump unless",
 			"zone set", "allegiance", "objective", "won", "save", "device", "object", "teleport", "device group", "fly", "speed", "unload", "load", "enter",
 			"command script", "erase current", "unit kill", "player exit", "volume teleport", "point teleport", "vehicle exit", "vignette", "reserve seat", "device flag",
-			"kill volume", "ai grenades", "sleep other" };
+			"kill volume", "ai grenades", "sleep other", "shield" };
 		typedef char kinds_names_every_step_kind[NUMBEROF(kinds) == NUMBER_OF_STEP_KINDS ? 1 : -1];
 
 		for (i = 0; i < h3s.script_count; i++)
