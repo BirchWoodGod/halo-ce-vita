@@ -53,6 +53,7 @@ a pad held as a player would hold it.
 #include "units/bipeds.h"
 #include "physics/collisions.h"
 #include "models/model_animation_definitions.h"
+#include "game/game_allegiance.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -64,6 +65,7 @@ a pad held as a player would hold it.
 void platform_log(char const *format, ...);
 void test_input_hold_pad(float lx, float ly, float rx, float ry, int trigger, int reads);
 void h2_range_inject(char const *command, long delay);
+struct player_control *player_control_get(short local_player_index);
 
 enum { PROBE_MAXIMUM_LINES = 256 };
 
@@ -253,7 +255,7 @@ static void probe_line(long tick, long unit_index)
 		platform_log("h2 probe %ld: grenade %lx gone (%ld ticks after it was made)", tick, (unsigned long)pr.grenade, tick - pr.grenade_since);
 		pr.grenade = NONE;
 	}
-	platform_log("probe %ld: pos %.3f %.3f %.3f spd %.3f fwd %.3f thr %.2f %.2f ctl %lx | base %s act %s ov %s | w%d %s ld %d tot %d st %d/%d ms %d/%d | gr %d %d th %d | sh %.3f bo %.3f dead %d crouch %.2f%s | pvz %.3f",
+	platform_log("probe %ld: pos %.3f %.3f %.3f spd %.3f fwd %.3f thr %.2f %.2f ctl %lx | base %s act %s ov %s | w%d %s ld %d tot %d st %d/%d ms %d/%d | gr %d %d th %d | sh %.3f bo %.3f dead %d crouch %.2f%s | pvz %.3f | lk %.3f",
 		tick, unit->object.position.x, unit->object.position.y, unit->object.position.z, speed, forward_speed, unit->unit.throttle.i,
 		unit->unit.throttle.j, (unsigned long)unit->unit.control_flags, base, action, overlay, (int)slot,
 		weapon ? probe_short_name(weapon->definition_index) : "-", weapon ? (int)weapon->weapon.magazines[0].rounds_loaded : -1,
@@ -263,7 +265,9 @@ static void probe_line(long tick, long unit_index)
 		(int)unit->unit.grenade_throw_state, unit->object.shield_vitality, unit->object.body_vitality,
 		TEST_FLAG(unit->object.damage_flags, _object_dead_bit) ? 1 : 0,
 		unit->object.type == _object_type_biped ? ((struct biped_datum *)unit)->biped.crouch : 0.0f, vtext,
-		unit->object.translational_velocity.k * TICKS_PER_SECOND);
+		unit->object.translational_velocity.k * TICKS_PER_SECOND,
+		/* (h2-build7: the camera's yaw, degrees - the look rate per update at any frame rate) */
+		player_control_get(0)->desired_angles.yaw * 57.29578f);
 }
 
 static void probe_spawn(long unit_index, char const *name, real distance, tag group)
@@ -318,6 +322,24 @@ static void probe_spawn(long unit_index, char const *name, real distance, tag gr
 			/* (its facing and aim the same way, so its body stays turned) */
 			if (made)
 			{
+				/* (h2-build7: an enemy of the player's - the lunge now takes enemies only, audit M-6) */
+				struct unit_datum *me = unit_try_and_get(unit_index);
+
+				if (me && !game_team_is_enemy(me->object.owner_team_index, made->object.owner_team_index))
+				{
+					short t;
+
+					for (t = 0; t < 10; t++)
+					{
+						if (game_team_is_enemy(me->object.owner_team_index, t))
+						{
+							platform_log("h2 probe: dummy team %d -> %d (the player's %d)", (int)made->object.owner_team_index, (int)t,
+								(int)me->object.owner_team_index);
+							made->object.owner_team_index = t;
+							break;
+						}
+					}
+				}
 				made->unit.desired_facing_vector = placement.forward;
 				made->unit.aiming_vector = placement.forward;
 				made->unit.desired_aiming_vector = placement.forward;
@@ -437,7 +459,23 @@ static void probe_command(long tick, long unit_index, char const *text)
 		"plasmaat veh") middle, flying into it at 6 wu/s, thrown by the player - it sticks) */
 		struct tag_iterator tags;
 		long tag_index, found = NONE, target = strstr(text + used, "veh") ? pr.vehicle : pr.dummy;
-		struct object_datum *object = target != NONE ? object_try_and_get(target) : NULL;
+		struct object_datum *object;
+
+		/* (h2-build7: "plasmaat player" - the first other player's unit, a network game's other machine) */
+		if (strstr(text + used, "player"))
+		{
+			struct data_iterator players;
+			struct player_datum *other;
+
+			target = NONE;
+			data_iterator_new(&players, player_data);
+			while ((other = (struct player_datum *)data_iterator_next(&players)) != NULL)
+			{
+				if (other->unit_index != NONE && other->unit_index != unit_index && target == NONE)
+					target = other->unit_index;
+			}
+		}
+		object = target != NONE ? object_try_and_get(target) : NULL;
 		struct unit_datum *unit = unit_try_and_get(unit_index);
 
 		tag_iterator_new(&tags, 'proj');
@@ -486,6 +524,41 @@ static void probe_command(long tick, long unit_index, char const *text)
 		}
 		else
 			platform_log("h2 probe: plasmaat: no plasma grenade tag (%ld) or no target", found);
+	}
+	else if (!strcmp(word, "dummyteam"))
+	{
+		/* (h2-build7: "dummyteam ally" - the last dummy on the player's team, an ally) */
+		struct object_datum *dummy = pr.dummy != NONE ? object_try_and_get(pr.dummy) : NULL;
+		struct unit_datum *me = unit_try_and_get(unit_index);
+
+		if (dummy && me)
+			dummy->object.owner_team_index = me->object.owner_team_index;
+		platform_log("h2 probe %ld: dummy team %d (the player's %d)", tick, dummy ? (int)dummy->object.owner_team_index : -1,
+			me ? (int)me->object.owner_team_index : -1);
+	}
+	else if (!strcmp(word, "dummyshield"))
+	{
+		/* (h2-build7, audit item 10: the last dummy's shield set to F of its maximum - 3.0 an overshield) */
+		struct object_datum *dummy = pr.dummy != NONE ? object_try_and_get(pr.dummy) : NULL;
+
+		if (dummy)
+			dummy->object.shield_vitality = (real)atof(text + used);
+		platform_log("h2 probe %ld: dummy shield %.2f (%s)", tick, dummy ? dummy->object.shield_vitality : -1.0f, dummy ? "set" : "no dummy");
+	}
+	else if (!strcmp(word, "vpush"))
+	{
+		/* (h2-build7, audit item 8: the last spawned vehicle sent along its forward at V wu/s - a vehicle run into a
+		standing dummy without a driver's line to hold) */
+		struct object_datum *vehicle = pr.vehicle != NONE ? object_try_and_get(pr.vehicle) : NULL;
+		real v = (real)atof(text + used);
+
+		if (vehicle)
+		{
+			vehicle->object.translational_velocity.i = vehicle->object.forward.i * v / TICKS_PER_SECOND;
+			vehicle->object.translational_velocity.j = vehicle->object.forward.j * v / TICKS_PER_SECOND;
+			SET_FLAG(vehicle->object.flags, _object_at_rest_bit, FALSE);
+		}
+		platform_log("h2 probe %ld: vpush %.2f (%s)", tick, v, vehicle ? "sent" : "no vehicle");
 	}
 	else if (!strcmp(word, "overturn"))
 	{
