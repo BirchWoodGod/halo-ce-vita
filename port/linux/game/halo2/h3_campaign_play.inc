@@ -825,6 +825,23 @@ static boolean play_newer_waits(void)
 	return on != 0;
 }
 
+/* (h3-camp7) a boss fight under way: a scripted machine's stand-in shield (120's monitor_boss_device) still up, its boss
+alive - that boss (NONE) */
+static long play_boss(void)
+{
+	long i;
+
+	for (i = 0; i < h3s.stand_in_count; i++)
+	{
+		long boss = h3s.stand_in[i].boss;
+
+		if (boss != NONE && object_there(h3s.stand_in[i].name) && h3s.stand_in[i].logged >= 0.2f && object_try_and_get(boss) &&
+			!TEST_FLAG(object_get(boss)->object.damage_flags, _object_dead_bit))
+			return boss;
+	}
+	return NONE;
+}
+
 static void play_choose(long unit, real_point3d const *here)
 {
 	long i;
@@ -1679,6 +1696,27 @@ static void play_update(long unit)
 			h3p.enemy = NONE;
 		}
 	}
+	/* (h3-camp7: in a boss fight the boss is fought - t6-120 walked out of the control room to an older wait's volume while
+		Guilty Spark's shield waits stood. HALO_H3_PLAY_BOSS=0: not) */
+	{
+		static int boss_on = -1;
+		long boss;
+
+		if (boss_on < 0)
+			boss_on = !(getenv("HALO_H3_PLAY_BOSS") && !atoi(getenv("HALO_H3_PLAY_BOSS")));
+		if (boss_on && (boss = play_boss()) != NONE)
+		{
+			real_point3d at;
+
+			object_get_origin(boss, &at);
+			if (distance_squared3d(&at, &here) < 40.0f * 40.0f)
+			{
+				h3p.enemy = boss;
+				if (h3p.goal_kind != _play_goal_enemy || h3p.goal_index != boss)
+					play_goal_set(_play_goal_enemy, boss, &at, "the boss whose stand-in shield the scripts wait on");
+			}
+		}
+	}
 	if (h3p.enemy != NONE && object_try_and_get(h3p.enemy) && !TEST_FLAG(object_get(h3p.enemy)->object.damage_flags, _object_dead_bit))
 	{
 		real_point3d at = object_get(h3p.enemy)->object.bounding_sphere_center;
@@ -1698,7 +1736,7 @@ static void play_update(long unit)
 		{
 			if (d > 12.0f)
 				play_goal_set(_play_goal_enemy, h3p.enemy, &object_get(h3p.enemy)->object.position, "an enemy he sees");
-			else if (h3p.goal_kind == _play_goal_enemy)
+			else if (h3p.goal_kind == _play_goal_enemy && h3p.enemy != play_boss())
 				h3p.goal_kind = _play_goal_none;
 		}
 	}
@@ -1725,7 +1763,7 @@ static void play_update(long unit)
 
 	if (enemy_hold < 0)
 		enemy_hold = getenv("HALO_H3_PLAY_ENEMY_HOLD") && atoi(getenv("HALO_H3_PLAY_ENEMY_HOLD"));
-	if (h3s.clock % 45 == 0 && h3p.goal_kind != _play_goal_control &&
+	if (h3s.clock % 45 == 0 && h3p.goal_kind != _play_goal_control && !(h3p.goal_kind == _play_goal_enemy && h3p.goal_index == play_boss()) &&
 		(h3p.goal_kind != _play_goal_enemy || (!enemy_hold && h3s.clock >= h3p.goal_since && h3s.clock - h3p.goal_since > 300)))
 		play_choose(unit, &here);
 

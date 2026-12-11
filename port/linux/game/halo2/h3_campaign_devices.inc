@@ -1775,7 +1775,7 @@ boss's unit's attacker records (units.c's unit_record_damage, which runs whether
 units of the boss's whole vitality (its body and shield points). The boss is the nearest living actor not on the player's
 side within 25 units of the machine's place; it is made unable to take damage, as the scripts ask (object_cannot_take_damage
 is not done here for named objects). STAND-IN: how much damage the real machine's shield takes is not measured (spec
-devices.md has no number); one phase = one whole vitality of the boss from the player. HALO_H3_DEVICE_SHIELD_ACTOR=0: off
+devices.md has no number); one phase = a quarter of the boss's whole vitality from the player. HALO_H3_DEVICE_SHIELD_ACTOR=0: off
 (the shield is not known; the scripts' waits never pass, round 5's dead end) */
 static boolean stand_in_on(void)
 {
@@ -1880,7 +1880,9 @@ static boolean stand_in_shield_get(long name, float *value)
 			long b = h3s.stand_in[i].boss;
 
 			h3s.stand_in[i].base = stand_in_dealt(b);
-			h3s.stand_in[i].scale = object_get_maximum_body_vitality(b, TRUE) + object_get_maximum_shield_vitality(b, TRUE);
+			/* (a quarter of the boss's whole vitality a phase: 343 Guilty Spark's is 2000 points here (t6-120) - a
+			whole one would be some 300 rifle rounds a phase. STAND-IN) */
+			h3s.stand_in[i].scale = 0.25f * (object_get_maximum_body_vitality(b, TRUE) + object_get_maximum_shield_vitality(b, TRUE));
 			if (h3s.stand_in[i].scale < 1.0f)
 				h3s.stand_in[i].scale = 1.0f;
 			SET_FLAG(boss->object.damage_flags, _object_cannot_take_damage_bit, TRUE);
@@ -1939,4 +1941,38 @@ static void groups_gather(struct h3_cache *cache, unsigned long scenario)
 			platform_log("h3 devices: device group %ld %s: initial value %.2f", i, name, h3s.group_initial[i]);
 	}
 	platform_log("h3 devices: %ld device groups (%ld of them start on)", h3s.group_initial_count, on);
+}
+
+/* ---------- (h3-camp7) unit_add_equipment of the player: the scenario's starting profile given (players.c's
+player_add_equipment - its weapons, rounds and grenades; reset: what he had taken first) */
+static void equipment_give(short profile, boolean reset, char const *who)
+{
+	struct scenario *scenario = global_scenario_get();
+	long player = local_player_get_player_index(0);
+	long unit = player != NONE ? player_get(player)->unit_index : NONE;
+	struct scenario_starting_profile const *p;
+
+	if (!scenario || profile < 0 || profile >= scenario->starting_profiles.count)
+	{
+		run_event("equipment", "%s: starting profile %d not in this level (%ld): nothing given", who, (int)profile,
+			scenario ? (long)scenario->starting_profiles.count : 0L);
+		h3s.equipment_pending = 0;
+		return;
+	}
+	if (unit == NONE || !object_try_and_get(unit) || TEST_FLAG(object_get(unit)->object.damage_flags, _object_dead_bit))
+	{
+		h3s.equipment_pending = (short)(profile + 1);
+		h3s.equipment_pending_reset = reset;
+		return;
+	}
+	h3s.equipment_pending = 0;
+	p = TAG_BLOCK_GET_ELEMENT(&scenario->starting_profiles, profile, struct scenario_starting_profile);
+	player_add_equipment(unit, profile, reset);
+	/* (players.c's reset empties his vitality and the profile adds its modifiers back: never left at none) */
+	if (object_get(unit)->object.body_vitality <= 0.0f)
+		object_get(unit)->object.body_vitality = 1.0f;
+	h3s.equipment_given++;
+	run_event("equipment", "%s gives the player starting profile %d '%.31s'%s: %s, %s", who, (int)profile, p->name, reset ? " (reset)" : "",
+		p->primary_weapon.weapon.index != NONE ? tag_get_name(p->primary_weapon.weapon.index) : "no first weapon",
+		p->secondary_weapon.weapon.index != NONE ? tag_get_name(p->secondary_weapon.weapon.index) : "no second weapon");
 }

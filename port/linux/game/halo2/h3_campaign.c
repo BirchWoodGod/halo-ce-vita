@@ -265,6 +265,7 @@ enum
 	_h3s_ai_vehicle_exit,   /* (ai_vehicle_exit: the squads aboard a vehicle set down) */
 	_h3s_target_destroyed,  /* (object_model_target(s)_destroyed of a giant: h3_campaign_vehicles.inc's boarding; else not known) */
 	_h3s_kill_volume,       /* (h3-play round 2: kill_volume_enable / kill_volume_disable: the scenario's kill trigger volume on or off) */
+	_h3s_unit_add_equipment, /* (h3-camp7: unit_add_equipment of the player: a starting profile's weapons and grenades) */
 	_h3s_object_set_shield, /* (h3-camp7: object_set_shield of a machine the scripts made that this engine does not make: its stand-in shield) */
 	NUMBER_OF_H3S_FUNCTIONS,
 };
@@ -338,7 +339,7 @@ static struct
 	{ "unit_get_custom_animation_time", _h3s_vignette_time }, { "device_get_power", _h3s_device_get_power }, { "device_set_power", _h3s_device_flag }, { "device_operates_automatically_set", _h3s_device_flag }, { "device_closes_automatically_set", _h3s_device_flag }, { "device_animate_position", _h3s_device_set_position },
 	{ "object_model_target_destroyed", _h3s_target_destroyed }, { "object_model_targets_destroyed", _h3s_target_destroyed },
 	{ "object_buckling_magnitude_get", _h3s_answer_zero },
-	{ "object_set_shield", _h3s_object_set_shield },
+	{ "object_set_shield", _h3s_object_set_shield }, { "unit_add_equipment", _h3s_unit_add_equipment },
 };
 
 /* (round 3) statements that do nothing here on purpose: this engine's
@@ -352,7 +353,7 @@ static char const *const h3s_noop_names[] =
 	"device_group_change_only_once_more_set", "object_set_phantom_power",
 	"unit_set_integrated_flashlight", "object_set_always_active", "object_set_persistent", "unit_set_active_camo",
 	"unit_only_takes_damage_from_players_team", "damage_players",
-	"game_save_cancel", "unit_falling_damage_disable", "unit_add_equipment", "object_damage_damage_section", "object_set_custom_animation_speed",
+	"game_save_cancel", "unit_falling_damage_disable", "object_damage_damage_section", "object_set_custom_animation_speed",
 	"unit_limit_lipsync_to_mouth_only", "vehicle_auto_turret", "object_set_collision_damage_armor_scale", "object_clear_function_variable",
 	"units_set_current_vitality", "units_set_maximum_vitality", "biped_morph", "scenery_animation_start", "scenery_animation_start_loop",
 	"scenery_animation_start_at_frame", "device_animate_overlay", "device_set_position_track", "device_set_overlay_track", "custom_animation",
@@ -406,6 +407,7 @@ enum
 	_step_ai_grenades,      /* (h3-ai: ai_grenades: a: the expression of the boolean) */
 	_step_sleep_other,      /* (h3-camp3: sleep_forever of a named script: a: the script) */
 	_step_shield,           /* (h3-camp7: object_set_shield: a: the object name's index, b: the expression of its value) */
+	_step_equipment,        /* (h3-camp7: unit_add_equipment of the player: a: the starting profile, b: the expression of its reset) */
 	NUMBER_OF_STEP_KINDS,
 };
 
@@ -668,6 +670,10 @@ static struct
 	float group_initial[H3S_MAXIMUM_DEVICE_GROUPS];
 	unsigned char group_initial_known[H3S_MAXIMUM_DEVICE_GROUPS];
 	long group_initial_count;
+	/* (h3-camp7) a starting profile the scripts gave the player before his unit was there: its index + 1, its reset */
+	short equipment_pending;
+	boolean equipment_pending_reset;
+	long equipment_given;
 } h3s;
 
 /* (h3_campaign_vehicles.inc: its types, then its code below) */
@@ -1053,6 +1059,7 @@ static void point_resolve(real_point3d const *point, short *cluster_index, long 
 static void run_event(char const *kind, char const *format, ...);
 static boolean devices_bound(long name);
 static void stand_in_shield_set(long name, float value, char const *who);
+static void equipment_give(short profile, boolean reset, char const *who);
 static boolean group_initial_on(void);
 static void groups_gather(struct h3_cache *cache, unsigned long scenario);
 static boolean stand_in_shield_get(long name, float *value);
@@ -3260,6 +3267,20 @@ static void flatten(unsigned long datum, int depth)
 			step_add(_step_object, index, function == _h3s_object_create ? H3S_OBJECT_DO_CREATE : H3S_OBJECT_DO_DESTROY);
 		break;
 	}
+	case _h3s_unit_add_equipment:
+	{
+		/* (h3-camp7: (unit_add_equipment UNIT PROFILE RESET ..) - 020's Crow's Nest starts the player unarmed and gives him
+		chief_insertion; 040, 050, 120 the same way. The player's only: the profile's index is the scenario's, and this
+		level's starting profiles are Halo 3's in its order (h3_level.c). Another unit's (070's Guilty Spark): nothing, as
+		before. HALO_H3_ADD_EQUIPMENT=0: nothing, as round 6) */
+		unsigned char const *unit = expression_at(argument);
+		unsigned char const *profile = unit ? expression_at(expression_next(unit)) : NULL;
+		long index = profile ? expression_index(profile) : NONE;
+
+		if (unit && expression_is_player(unit, 0) && index >= 0 && !(getenv("HALO_H3_ADD_EQUIPMENT") && !atoi(getenv("HALO_H3_ADD_EQUIPMENT"))))
+			step_add(_step_equipment, index, expression_at(expression_next(profile)) ? (long)expression_next(profile) : (long)0xFFFFFFFFUL);
+		break;
+	}
 	case _h3s_object_set_shield:
 	{
 		unsigned char const *object = expression_at(argument);
@@ -4483,6 +4504,16 @@ static void script_run_steps(long script, long tick)
 			object_step(step->a, step->b, s->name);
 			s->pc++;
 			break;
+		case _step_equipment:
+		{
+			float reset = 1.0f;
+
+			if ((unsigned long)step->b != 0xFFFFFFFFUL && !evaluate((unsigned long)step->b, &reset, 0))
+				reset = 1.0f;
+			equipment_give((short)step->a, reset != 0.0f, s->name);
+			s->pc++;
+			break;
+		}
 		case _step_shield:
 			if (evaluate((unsigned long)step->b, &value, 0))
 				stand_in_shield_set(step->a, value, s->name);
@@ -8109,6 +8140,8 @@ void h3_campaign_update(void)
 	if (!player_position(&point))
 		return;
 	h3s.clock++;
+	if (h3s.equipment_pending)
+		equipment_give(h3s.equipment_pending - 1, h3s.equipment_pending_reset, "a script, before the player was there");
 	/* (HALO_H3_SCRIPTS_HOLD=1, a test: the scripts held where they start - a route or a device set by hand alone) */
 	for (i = 0; i < h3s.script_count && !test_tour_on() && !(getenv("HALO_H3_SCRIPTS_HOLD") && atoi(getenv("HALO_H3_SCRIPTS_HOLD"))); i++)
 	{
@@ -8431,7 +8464,7 @@ remake_later:
 		static char const *const kinds[] = { "end", "wait", "sleep", "place", "erase", "kill", "wake", "call", "set", "jump", "jump unless",
 			"zone set", "allegiance", "objective", "won", "save", "device", "object", "teleport", "device group", "fly", "speed", "unload", "load", "enter",
 			"command script", "erase current", "unit kill", "player exit", "volume teleport", "point teleport", "vehicle exit", "vignette", "reserve seat", "device flag",
-			"kill volume", "ai grenades", "sleep other", "shield" };
+			"kill volume", "ai grenades", "sleep other", "shield", "equipment" };
 		typedef char kinds_names_every_step_kind[NUMBEROF(kinds) == NUMBER_OF_STEP_KINDS ? 1 : -1];
 
 		for (i = 0; i < h3s.script_count; i++)
