@@ -253,8 +253,9 @@ void h3_phys_jumped(long biped_index)
 h3/physics.md P-5 / animation.md AN-43: a player landing from a fall (not
 his own jump) has the stick ignored for 1 update at 4.0 wu/s, 2 at 4.4, 3
 from 5.2 (the disc's hard landing from 3.8, 0.1 s), ground friction 0.32 a
-update meanwhile (h3_phys_movement), land_hard for up to 2 updates, then
-idle; a jump's landing nothing at all (P-2: no slow-down). The edges
+update meanwhile (h3_phys_movement), land_hard for an update (the engine's
+hard landing, 2 updates of its counter), then
+idle (h3_phys_landing_over); a jump's landing nothing at all (P-2: no slow-down). The edges
 between the measured speeds are INFERRED: 3.8 / 4.2 / 4.8. TRUE: the
 engine's own landing is not started */
 boolean h3_phys_landing(long biped_index, real landing_velocity)
@@ -283,7 +284,7 @@ boolean h3_phys_landing(long biped_index, real landing_velocity)
 	{
 		biped->biped.landing = 1;
 		biped->biped.landing_recovery_counter = 0;
-		biped->biped.landing_recovery_time = (char)MIN(lock, 2);
+		biped->biped.landing_recovery_time = 2;
 	}
 	else
 	{
@@ -293,6 +294,20 @@ boolean h3_phys_landing(long biped_index, real landing_velocity)
 		platform_log("h3 phys %ld: %lx lands at %.2f wu/s (%s): stick off %d updates", (long)game_time_get(), (unsigned long)biped_index, v,
 			jumped ? "its jump" : "a fall", (int)lock);
 	return TRUE;
+}
+
+/* (bipeds.c biped_update_landing, the engine's landing just over) AN-43:
+after land_hard the base plays idle for an update (the engine's own
+choice there is land_soft), then the move cycle if the stick is held */
+boolean h3_phys_landing_over(long biped_index)
+{
+	struct biped_datum *biped = (struct biped_datum *)object_try_and_get(biped_index);
+	long slot;
+
+	if (!biped || biped->unit.player_index == NONE || !ph_on(PH_LANDING))
+		return FALSE;
+	slot = ph_slot(biped_index);
+	return ph_units.lock_tick[slot] != NONE && (long)game_time_get() - ph_units.lock_tick[slot] <= 3;
 }
 
 /* (bipeds.c biped_update_moving, a player's movement before the physics:

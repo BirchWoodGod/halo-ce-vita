@@ -2260,6 +2260,7 @@ static void biped_update_landing(
 		biped_make_footstep(biped_index, _material_effect_biped_jump_land, 1);
 	}
 
+	HALO2(if (biped->biped.landing==NONE && __extension__ ({ boolean h3_phys_landing_over(long); /* port: spec h3/animation.md AN-43: idle after land_hard (h3_spec_physics.c) */ h3_phys_landing_over(biped_index); })) animation->state_desired = _unit_state_idle; else)
 	animation->state_desired = biped->biped.landing==1
 		? _unit_state_land_hard
 		: _unit_state_land_soft;
