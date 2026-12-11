@@ -528,8 +528,36 @@ static void devices_controls_update(void)
 		}
 		best = k, best_d = d;
 	}
+	/* (h3-camp7: a press that worked nothing within 3 units of a control: why, once in 5 s - the play log) */
 	if (best == NONE)
+	{
+		static long told = -1000;
+		long nearest = NONE;
+		float nd = 3.0f;
+
+		for (k = 0; k < h3dk.count; k++)
+		{
+			float dx = h3dk.c[k].place[0] - here.x, dy = h3dk.c[k].place[1] - here.y, d = sqrtf(dx * dx + dy * dy);
+
+			if (d < nd && fabsf(h3dk.c[k].place[2] - here.z) < 3.0f)
+				nd = d, nearest = k;
+		}
+		if (nearest != NONE && (h3s.clock - told > 150 || h3s.clock < told))
+		{
+			real_vector3d const *aim = &((struct unit_datum *)object)->unit.aiming_vector;
+			float dx = h3dk.c[nearest].place[0] - here.x, dy = h3dk.c[nearest].place[1] - here.y;
+			float flat = sqrtf(aim->i * aim->i + aim->j * aim->j);
+
+			told = h3s.clock;
+			run_event("device", "a press near the control %s did nothing: %.2f units away (reach %.1f), %.2f up, aim %.2f (0.5 needed), "
+				"%.2f out along its facing, powered %d, last use %ld ticks ago", h3dk.c[nearest].name >= 0 && h3dk.c[nearest].name < h3s.object_count ?
+				h3s.objects[h3dk.c[nearest].name].name : "(no name)", nd, H3D_CONTROL_REACH, h3dk.c[nearest].place[2] - here.z,
+				nd > 0.05f && flat > 0.01f ? (aim->i * dx + aim->j * dy) / (flat * nd) : 1.0f,
+				-dx * cosf(h3dk.c[nearest].yaw) - dy * sinf(h3dk.c[nearest].yaw), (int)devices_control_powered(nearest),
+				h3s.clock - h3dk.c[nearest].last_use);
+		}
 		return;
+	}
 	{
 		short g = h3dk.c[best].position_group, name = h3dk.c[best].name;
 		/* (h3-camp7: a group never set - its initial value, not 0: 010's generator control is on at the start, and the

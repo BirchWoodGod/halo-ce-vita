@@ -1860,7 +1860,10 @@ static void play_update(long unit)
 		play_waypoint(&here, &waypoint);
 		waypoint_z = waypoint.z, waypoint_z_ok = TRUE;
 		distance = sqrtf(distance_squared3d(&here, &h3p.goal));
-		reach = h3p.goal_kind == _play_goal_device ? 1.2f : h3p.goal_kind == _play_goal_control ? 1.3f : h3p.goal_kind == _play_goal_vehicle ? 0.6f : h3p.goal_kind == _play_goal_giant ? 12.0f : 1.0f;
+		/* (h3-camp7: a device goal that is the place in front of a control: stood on - the press reaches 1.6 units from the
+		control, 0.7 of them in front: g6-010i pressed the dam generator's from 1.9 units for 20 s) */
+		reach = h3p.goal_kind == _play_goal_device && (h3p.goal_face.x != h3p.goal.x || h3p.goal_face.y != h3p.goal.y) ? 0.5f :
+			h3p.goal_kind == _play_goal_device ? 1.2f : h3p.goal_kind == _play_goal_control ? 1.3f : h3p.goal_kind == _play_goal_vehicle ? 0.6f : h3p.goal_kind == _play_goal_giant ? 12.0f : 1.0f;
 		/* (a volume: in it is there) */
 		if (h3p.goal_kind == _play_goal_volume && player_in_volume(h3p.goal_index))
 			distance = 0.0f;
