@@ -1412,7 +1412,7 @@ static void get_local_player_input_blob(
 						real facing_scale = time_delta_sec * TICKS_PER_SECOND;
 
 						input->facing_delta.yaw = facing_scale * look_delta.yaw;
-						input->facing_delta.pitch = facing_scale * look_delta.pitch;
+						input->facing_delta.pitch = facing_scale * look_delta.pitch; HALO2({ void h2_spec_seat_look(long, short, real, real, real *); /* port: spec h2/vehicles.md V-4b, animation.md AN-L3: a Halo 2 driver's look rate (h2_spec_play.c) */ h2_spec_seat_look(player->unit_index, local_player_index, clamped_yaw, facing_scale, &input->facing_delta.yaw); })
 					}
 					{
 						/* direct mouse aim (port/linux/src/xinput_sdl.c) */
