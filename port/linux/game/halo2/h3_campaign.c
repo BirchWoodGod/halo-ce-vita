@@ -1073,6 +1073,8 @@ static boolean begin_sets(unsigned long datum);
 static boolean devices_position(long name, float *value);
 static void devices_flag(long name, long which, float value, char const *who);
 static void vehicle_reserve_seat(unsigned long vehicle_datum, unsigned long seat_datum, struct h3s_script const *thread);
+static boolean dropship_aboard_is(long vehicle);
+static void dropship_board_update(void);
 static boolean expression_is_other_player(unsigned char const *e, int depth);
 static boolean vehicle_seat_is(struct unit_seat const *seat, char const *h3_label);
 static float devices_power(long name);
@@ -2802,6 +2804,15 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		if (!unit || !expression_is_player(unit, 0) || player_unit == NONE || !(object = object_try_and_get(player_unit)))
 			return FALSE;
 		*value = object->object.parent_object_index != NONE ? 1.0f : 0.0f;
+		/* (h3-camp8: aboard a Pelican stand-in - dropship_board_update -: in it) */
+		if (*value == 0.0f && dropship_aboard_is(NONE))
+		{
+			long vehicle = function == _h3s_vehicle_test_seat ? vehicle_of_expression(argument, NULL) : NONE;
+
+			if (vehicle == NONE || dropship_aboard_is(vehicle))
+				*value = 1.0f;
+			return TRUE;
+		}
 		/* (h3-play: vehicle_test_seat(_list) of a vehicle made here: that vehicle, and the seat's kind - 040's
 		factory_a_start waits for the player in intro_hog's gunner's seat; before, any vehicle passed.
 		HALO_H3_SEAT_TEST_ANY=1: any vehicle, as before) */

@@ -501,11 +501,17 @@ from there: unit_find_nearby_seat) - FALSE none */
 static boolean play_seat_entrance(long unit, long vehicle, real_point3d const *here, real_point3d *at, short *chosen)
 {
 	extern char play_wanted_seat[32];
-	struct unit_definition *definition = unit_definition_get(object_get(vehicle)->definition_index);
+	struct unit_definition *definition;
 	float best = 1.0e9f;
 	short k;
 
 	*chosen = NONE;
+	/* (h3-camp8: a dropship stand-in is scenery, no unit: no seats. The walker's vehicle goal on 010's Pelican read its
+	definition as a unit's - tag_get's halt, the "freeze" of round 7's t4-010i and this round's g8-010 (gdb: halt_and_catch_fire
+	from tag_get('unit') in play_seat_entrance, 403.5 s) */
+	if (!object_try_and_get(vehicle) || !((1 << object_get(vehicle)->object.type) & _object_mask_unit))
+		return FALSE;
+	definition = unit_definition_get(object_get(vehicle)->definition_index);
 	for (k = 0; k < definition->unit.seats.count; k++)
 	{
 		struct unit_seat *seat = TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, k, struct unit_seat);
@@ -2087,6 +2093,12 @@ static void play_update(long unit)
 		if (h3p.goal_kind == _play_goal_vehicle && fabsf(here.z - h3p.goal.z) < 2.2f && play_distance2d(&here, &h3p.goal) < 0.9f &&
 			!(getenv("HALO_H3_PLAY_SEAT_REACH") && !atoi(getenv("HALO_H3_PLAY_SEAT_REACH"))))
 			distance = 0.0f;
+		/* (h3-camp8: a dropship stand-in (no seats) is reached under it - within 4 units across, up to 8 under: the action
+		button there boards it, dropship_board_update) */
+		if (h3p.goal_kind == _play_goal_vehicle && object_try_and_get(h3p.goal_index) &&
+			!((1 << object_get(h3p.goal_index)->object.type) & _object_mask_unit) && play_distance2d(&here, &h3p.goal) < 4.0f &&
+			h3p.goal.z - here.z > -2.0f && h3p.goal.z - here.z < 8.0f)
+			distance = 0.0f;
 		/* (h3-camp8: a platform stood on - the goal its place -: within 1 unit across and 1 up or down) */
 		if (h3p.goal_kind == _play_goal_device && h3p.lift_machine > 0 && h3p.lift_machine <= h3d.count &&
 			h3d.machines[h3p.lift_machine - 1].name == h3p.goal_index && fabsf(here.z - h3p.goal.z) < 1.0f && play_distance2d(&here, &h3p.goal) < 1.0f)
@@ -2171,7 +2183,8 @@ static void play_update(long unit)
 				if (h3s.clock % 30 == 0)
 				{
 					h3p.presses++;
-					if (h3p.goal_kind == _play_goal_vehicle && !h3p.vehicle_told)
+					if (h3p.goal_kind == _play_goal_vehicle && !h3p.vehicle_told &&
+						((1 << object_get(h3p.goal_index)->object.type) & _object_mask_unit))
 					{
 						short seat = NONE, state = unit_find_nearby_seat(unit, h3p.goal_index, &seat);
 						struct unit_definition *definition = unit_definition_get(object_get(h3p.goal_index)->definition_index);

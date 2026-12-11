@@ -2291,6 +2291,75 @@ static void vehicles_update(void)
 		}
 	}
 	dropship_pilots_update();
+	dropship_board_update();
+}
+
+/* (h3-camp8) the Pelican boarded: a dropship here is a scenery stand-in with no seats (h3_level.c), so 010's end -
+010_jungle_mission_won waits for (vehicle_test_seat dam_pelican ? (unit (player0))) - could not be met but by any other
+vehicle (round 7: forced). The action button pressed (not held) within 5 units across of a made Pelican, from 2 under its
+origin to 8 under it (it hovers low for him), seats him "aboard" it: vehicle_test_seat / unit_in_vehicle of that Pelican
+(and any vehicle) answer yes while he stays within 12 units of it. He is not carried. HALO_H3_PELICAN_BOARD=0: not */
+static long dropship_aboard = NONE;
+static void const *dropship_aboard_scenario;
+
+static boolean dropship_aboard_is(long vehicle)
+{
+	return dropship_aboard != NONE && dropship_aboard_scenario == global_scenario_get() && (vehicle == NONE || vehicle == dropship_aboard);
+}
+
+static void dropship_board_update(void)
+{
+	static boolean action_was;
+	static int on = -1;
+	long player = local_player_get_player_index(0);
+	long unit = player != NONE ? player_get(player)->unit_index : NONE;
+	struct object_datum *object = unit != NONE ? object_try_and_get(unit) : NULL;
+	boolean action;
+	real_point3d here;
+	long i;
+
+	if (on < 0)
+		on = !(getenv("HALO_H3_PELICAN_BOARD") && !atoi(getenv("HALO_H3_PELICAN_BOARD")));
+	if (dropship_aboard_scenario != global_scenario_get())
+		dropship_aboard = NONE;
+	if (!on || !object || TEST_FLAG(object->object.damage_flags, _object_dead_bit) || object->object.parent_object_index != NONE)
+	{
+		action_was = FALSE;
+		return;
+	}
+	object_get_origin(unit, &here);
+	if (dropship_aboard != NONE)
+	{
+		struct h3sv_vehicle const *v = &h3sv.vehicles[dropship_aboard];
+		float dx = here.x - v->position[0], dy = here.y - v->position[1], dz = here.z - v->position[2];
+
+		if (!vehicle_there(v) || dx * dx + dy * dy + dz * dz > 12.0f * 12.0f)
+		{
+			run_event("vehicle", "the player is no longer aboard the %s (left it)", vehicle_short_name(v->palette));
+			dropship_aboard = NONE;
+		}
+	}
+	action = (((struct unit_datum *)object)->unit.control_flags & FLAG(_unit_control_action_bit)) != 0;
+	if (!action || action_was)
+	{
+		action_was = action;
+		return;
+	}
+	action_was = TRUE;
+	for (i = 0; i < h3sv.vehicle_count && dropship_aboard == NONE; i++)
+	{
+		struct h3sv_vehicle const *v = &h3sv.vehicles[i];
+		float dx = here.x - v->position[0], dy = here.y - v->position[1], under = v->position[2] - here.z;
+
+		if (!v->live || !v->dropship || !vehicle_there(v) || strcmp(vehicle_short_name(v->palette), "pelican") ||
+			dx * dx + dy * dy > 5.0f * 5.0f || under < -2.0f || under > 8.0f)
+			continue;
+		dropship_aboard = i;
+		dropship_aboard_scenario = global_scenario_get();
+		h3s.progress++;
+		run_event("vehicle", "the player boards the pelican at %.1f %.1f %.1f (the action button %.1f across, %.1f under it; a stand-in: it has no seats here)",
+			v->position[0], v->position[1], v->position[2], sqrtf(dx * dx + dy * dy), under);
+	}
 }
 
 /* (h3-camp8) a giant's engine destroyed: its squad's actors (its pilot, character 15 on 040) killed - the giant dies, as
