@@ -1213,7 +1213,13 @@ static void a3_packs_update(long tick)
 				continue;
 			}
 			since = tick - a3.u[slot].kamikaze_since;
-			if (target && a3_distance((struct object_datum *)unit, target) <= 1.6f)
+			/* (build round 5: the 1.6-wu blow only once go_kamikaze has played and the run begun - G-14d: go_kamikaze always plays
+			first; a Grunt already beside the player blew in the update its leader died, run p2-kamikaze-revert) */
+			/* (the distance over the ground, within 2 wu of height: a run that came to 1.26 wu of a player standing a step
+			above it read 1.67 by the origins and went on to the timer, run dev13b-kamikaze) */
+			if (target && since >= A3_KAMIKAZE_START && fabsf(target->object.position.z - unit->object.position.z) < 2.0f &&
+				sqrtf((target->object.position.x - unit->object.position.x) * (target->object.position.x - unit->object.position.x) +
+					(target->object.position.y - unit->object.position.y) * (target->object.position.y - unit->object.position.y)) <= 1.6f)
 				a3_kamikaze_blow(actor->meta.unit_index, (struct object_datum *)unit, "within 1.6 wu of its target");
 			else if (since >= A3_KAMIKAZE_TIMEOUT)
 				a3_kamikaze_blow(actor->meta.unit_index, (struct object_datum *)unit, "192 updates after its grenades");
