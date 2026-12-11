@@ -659,6 +659,7 @@ static long vehicle_of_expression(unsigned long datum, struct h3s_script const *
 static boolean vehicle_there(struct h3sv_vehicle const *v);
 static boolean vehicle_of_ai(unsigned long ai, float *value);
 static long vehicles_living(long squad);
+static long vehicles_crewed(long squad);
 static boolean vehicles_squad_known(long squad);
 static long point_named(char const *text);
 static unsigned long ai_value_of(unsigned char const *e);
@@ -2770,7 +2771,10 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 					/* (a squad that is all vehicles': its vehicles made here - h3_campaign_vehicles.inc -, else not known) */
 					if (h3s.squads[squad].vehicles && vehicles_squad_known(squad))
 					{
-						long n = vehicles_living(squad);
+						/* (h3-camp6: a task count counts the crews - an empty Ghost is no actor. HALO_H3_TASK_COUNT_CREWS=0: the
+						vehicles, as before) */
+						long n = function == _h3s_ai_task_count && !(getenv("HALO_H3_TASK_COUNT_CREWS") && !atoi(getenv("HALO_H3_TASK_COUNT_CREWS"))) ?
+							vehicles_crewed(squad) : vehicles_living(squad);
 
 						real++;
 						living += n;
