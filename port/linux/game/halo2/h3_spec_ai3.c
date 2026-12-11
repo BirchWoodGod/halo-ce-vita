@@ -26,9 +26,10 @@ builder round 2. On a Halo 3 campaign level only.
   steering round cover) and blows up as a plasma grenade (its detonation
   effect) within 1.6 wu of it or 200 updates after the leader's death
   (G-14, G-12);
-- jackal: a Jackal turns to its target; its arm shield stops rounds arriving
-  6-60 deg off its facing, 5 of 34 within 5 deg, 2 of 11 at 61-120: no
-  damage, no reaction (spec h3/ai-jackal.md J-8; round 3);
+- jackal: a Jackal turns to its target; its arm shield stops rounds by the
+  side they come from against its facing the update before (J-8d: -35..+15
+  deg 2 in 3, its left never): no damage, no reaction (spec h3/ai-jackal.md
+  J-8, J-8d; rounds 3-4);
 - hunter: a Hunter's front (within 72 deg of its facing, INFERRED between the
   measured 45 and 99) and its back plates (hits 0.9 wu or more above its
   feet from behind) take no damage from rounds; its sides and back take them
@@ -71,7 +72,6 @@ HALO_H3_AI3_LOG=1: each event logged.
 #include "items/weapon_definitions.h"
 #include "units/unit_definitions.h"
 #include "models/model_animation_definitions.h"
-#include "game/game_allegiance.h"
 #include "items/projectiles.h"
 #include "items/projectile_definitions.h"
 #include "effects/effects.h"
@@ -90,10 +90,9 @@ boolean h3_level_direct_loaded(void);
 /* (work notes, not the spec: the rules OFF by default until a test shows
 them on one committed binary) */
 /* (animation round 3, the Fable anim2 audit: stuck (H-2) and kamikaze (M-1)
-fixed and shown - back ON; jackal (H-3) fixed, its centred rounds shown (30
-of 37 reach the body, J-8 29 of 34), but the "about half of front rounds"
-over a Jackal still turning to its shooter is not shown, and the turn to
-the target changes how Jackals fight: OFF until it is) */
+fixed and shown - back ON; jackal (H-3) rebuilt to spec round 4's J-8d,
+shares drawn per round (not yet the shield as geometry), and the turn to
+the target changes how Jackals fight: OFF until it is shown) */
 #define A3_OFF_BY_DEFAULT "allies", "tackle", "hunter", "accuracy", "jackal"
 
 enum
@@ -124,9 +123,11 @@ static struct
 	{
 		long leader_unit;           /* (a living Brute of a Grunt pack) */
 		boolean drawn;
+		real_point3d fallback;      /* (G-13d: where the pack walks when its Brute dies) */
 	} e[A3_ENCOUNTERS];
 	long melee_hits;
 	long berserks, rolls, blocked_jackal, blocked_hunter, packs, kamikazes, blasts;
+	long rounds_seen;
 } a3 = { .on = -1 };
 
 H2_ALIGN boolean h3_ai3_on(char const *rule)
@@ -370,14 +371,44 @@ H2_ALIGN boolean h3_ai3_damage_blocked(struct damage_data const *damage, long ob
 	fy = object->object.forward.j;
 	if (jackal)
 	{
-		/* (animation round 3, the Fable anim2 audit's H-3: J-8 measures
-		against a Jackal that turns to face its shooter - 29 of 34 rounds
-		arrived within 5 deg; this engine's Jackals fought with the body 8-53
-		deg off, and every front round was stopped. Now the Jackal is turned
-		to its target (a3_jackal_update) and the angle is read, as J-8 says,
-		against its facing; rounds only - no melee, vehicle or blast) */
-		if (!a3_is_round(damage))
+		/* (spec round 4, J-8d - correcting round 3's 6-60 deg, which read the
+		facing a hard ping had already turned: the arc is read against the
+		Jackal's body facing in the update before the round; + = from its left)
+		-35..+15 deg about 2 in 3 stopped (29 / 44), -60..-35 1 in 2, its left
+		and back-left (+15..+180) never (0 / 41), right side and back-right 4 in
+		24; rounds only (melee is not stopped, J-12), and none under 0.3 wu of
+		its feet. The spec asks for geometry (a shield part in front of it);
+		drawn here per round from those shares (a3_roll on the tick, the unit
+		and the round), a STAND-IN */
+		boolean h3_anim_facing_before(long unit_index, real *i, real *j);
+		real bx, by, signed_angle, draw, share;
+		boolean stopped;
+
+		if (!a3_is_round(damage) || damage->epicenter.z - object->object.position.z < 0.3f)
 			return FALSE;
+		if (h3_anim_facing_before(object_index, &bx, &by) && bx * bx + by * by > 1e-4f)
+		{
+			fx = bx;
+			fy = by;
+		}
+		dx = -damage->direction.i;
+		dy = -damage->direction.j;
+		if (dx * dx + dy * dy < 1e-6f || fx * fx + fy * fy < 1e-6f)
+			return FALSE;
+		/* (from the facing to where the round came from, counter-clockwise = its left) */
+		signed_angle = atan2f(fx * dy - fy * dx, fx * dx + fy * dy) * 57.29578f;
+		share = signed_angle > 15.0f ? 0.0f : signed_angle >= -35.0f ? 29.0f / 44.0f : signed_angle >= -60.0f ? 0.5f : 4.0f / 24.0f;
+		/* (each round its own draw: the rounds counted into the hash - the tick and the direction alone
+		drew alike for the rounds of a burst, 65 of 80 front rounds stopped against the spec's 2 in 3) */
+		draw = a3_roll((long)game_time_get() * 64 + (a3.rounds_seen++ & 63), object_index, 3);
+		stopped = draw < share;
+		if (a3.log)
+			platform_log("h3 ai3 %ld: jackal %lx: a round %+.0f deg off its facing (+ its left) %s", (long)game_time_get(),
+				(unsigned long)object_index, signed_angle, stopped ? "stopped by the arm shield" : "reaches the body");
+		if (!stopped)
+			return FALSE;
+		a3.blocked_jackal++;
+		return TRUE;
 	}
 	dx = -damage->direction.i;
 	dy = -damage->direction.j;
@@ -385,23 +416,6 @@ H2_ALIGN boolean h3_ai3_damage_blocked(struct damage_data const *damage, long ob
 	if (length < 1e-4f)
 		return FALSE;
 	angle = acosf(PIN((fx * dx + fy * dy) / length, -1.0f, 1.0f)) * 57.29578f;
-	if (jackal)
-	{
-		/* J-8: within 5 deg 5 of 34 stopped (the shield's middle lets most
-		centred rounds through), 6-60 deg every one, 61-120 2 of 11, from
-		behind none. The two partial shares drawn per round (a3_roll on the
-		tick, the unit and the round's direction) */
-		real draw = a3_roll((long)game_time_get(), object_index ^ (long)(damage->direction.i * 4096.0f), 3);
-		boolean stopped = angle < 6.0f ? draw < 5.0f / 34.0f : angle <= 60.0f ? TRUE : angle <= 120.0f ? draw < 2.0f / 11.0f : FALSE;
-
-		if (a3.log)
-			platform_log("h3 ai3 %ld: jackal %lx: a round %.0f deg off its facing %s", (long)game_time_get(),
-				(unsigned long)object_index, angle, stopped ? "stopped by the arm shield" : "reaches the body");
-		if (!stopped)
-			return FALSE;
-		a3.blocked_jackal++;
-		return TRUE;
-	}
 	if (angle > 72.0f && !(angle > 108.0f && damage->epicenter.z - object->object.position.z >= 0.9f))
 		return FALSE;
 	a3.blocked_hunter++;
@@ -457,9 +471,10 @@ static void a3_variants_update(void)
 /* B-21: a grenade stuck to a Brute. (animation round 3, the Fable anim2
 audit's H-2: a grenade being thrown is made attached to the thrower's hand -
 units.c's throw - so "a projectile whose parent is a Brute" was every Brute's
-own grenade: every Brute that threw went berserk.) Stuck = a grenade
-projectile attached to the Brute that is not the one in its hand, thrown by
-someone else of an enemy team (its owner object not the Brute) */
+own grenade: every Brute that threw went berserk.) Stuck (spec round 4,
+B-21d) = a live grenade projectile attached to the Brute, whoever threw it -
+never the one it holds or is throwing (from its making in the throw until
+it leaves the hand: units.c's grenade_object_index while the throw is on) */
 static void a3_stuck_update(void)
 {
 	struct object_iterator iterator;
@@ -474,8 +489,7 @@ static void a3_stuck_update(void)
 
 		if (!host || !TEST_FLAG(_object_mask_unit, host->object.type) || !a3_is((struct object_datum *)host, "brute") ||
 			!strstr(a3_short_name(object->definition_index), "grenade") || iterator.index == host->unit.grenade_object_index ||
-			object->object.owner_object_index == host_index ||
-			!game_team_is_enemy(host->object.owner_team_index, object->object.owner_team_index))
+			(object->object.owner_object_index == host_index && host->unit.animation.state == _unit_state_throw_grenade))
 		{
 			continue;
 		}
@@ -701,12 +715,78 @@ static void a3_move(long unit_index, struct unit_datum *unit, real dx, real dy, 
 	a3_moves.speed[slot] = speed;
 }
 
+static void a3_move_speed_set(long unit_index, real speed, long tick)
+{
+	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index) & (A3_UNITS - 1);
+
+	a3_moves.unit[slot] = unit_index;
+	a3_moves.tick[slot] = tick;
+	a3_moves.speed[slot] = speed;
+}
+
 /* G-14's timing: the kamikaze plays go_kamikaze (39 updates) where it
 stands, then runs at its target; it blows up within 1.6 wu of it, or 200
 updates after the leader's death */
-#define A3_KAMIKAZE_START 39
-#define A3_KAMIKAZE_RUN 1.75f
-#define A3_BACK_OFF 0.27f
+/* (spec round 4, G-14d: it stops, turns to face the player (14 updates),
+plays go_kamikaze (39; the grenades in its hands at its frame 6), then runs
+straight at ~1.8 wu/s; it blew up 191-192 updates after the grenades
+appeared, ~1.5 wu from the player: within 1.6 wu or 192 updates after the
+grenades, whichever first (inferred)) */
+#define A3_KAMIKAZE_TURN 14
+#define A3_KAMIKAZE_START (A3_KAMIKAZE_TURN + 39)
+#define A3_KAMIKAZE_TIMEOUT (A3_KAMIKAZE_TURN + 6 + 192)
+#define A3_KAMIKAZE_RUN 1.8f
+/* (G-13d: ~1 s crouched still, speeding up over 4 s, then a 1.2 wu/s walk) */
+#define A3_BACK_OFF 1.2f
+#define A3_BACK_OFF_STILL 30
+#define A3_BACK_OFF_RAMP 120
+
+/* (G-13d, G-14d) the way (rx, ry) a unit runs to a point d wu off: straight,
+or where cover stands in the way - a line 1.5 wu out from its chest meets the
+level or a scenery/instance object - the nearest way round of 30, 60, 90,
+120 deg, on the side it took last. A local steer, no path search: a STAND-IN
+for the engine's own path, which these runs never took (the engine's
+berserk Grunt stood where it was, c2-pack-k) */
+static void a3_steer(long unit_index, struct unit_datum *unit, long slot, real *rx, real *ry, real d, char const *what, long tick)
+{
+	static real const offsets[] = { 0.0f, 30.0f, 60.0f, 90.0f, 120.0f };
+	int k, side;
+	long flags = FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+		FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
+		FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_vehicles_bit);
+	boolean found = FALSE;
+	real x = *rx, y = *ry;
+
+	for (k = 0; k < (int)NUMBEROF(offsets) && !found; k++)
+	{
+		for (side = 0; side < (k ? 2 : 1) && !found; side++)
+		{
+			real sign = (real)(a3.u[slot].detour_side ? a3.u[slot].detour_side : 1) * (side ? -1.0f : 1.0f);
+			real angle = offsets[k] * 0.017453292f * sign;
+			real ox = x * cosf(angle) - y * sinf(angle), oy = x * sinf(angle) + y * cosf(angle);
+			real reach = MIN(1.5f, d);
+			real_vector3d ray;
+			struct collision_result collision;
+
+			ray.i = ox * reach;
+			ray.j = oy * reach;
+			ray.k = 0.0f;
+			if (!collision_test_vector(flags, &unit->object.bounding_sphere_center, &ray, unit_index, &collision))
+			{
+				found = TRUE;
+				if (k)
+				{
+					if (a3.log && a3.u[slot].detour_side != (int)sign)
+						platform_log("h3 ai3 %ld: %s grunt %lx: cover ahead %.2f wu from where it goes, round it %.0f deg to the %s", tick, what,
+							(unsigned long)unit_index, d, offsets[k], sign > 0.0f ? "left" : "right");
+					a3.u[slot].detour_side = (int)sign;
+				}
+				*rx = ox;
+				*ry = oy;
+			}
+		}
+	}
+}
 
 static void a3_packs_update(long tick)
 {
@@ -758,6 +838,56 @@ static void a3_packs_update(long tick)
 		}
 		/* G-13: the pack's Brute died this update */
 		a3.packs++;
+		/* (G-13d: the pack's fallback place - its Grunts' middle moved 13 wu
+		on the side away from their targets' middle (the spec: "a common point
+		12-15 wu away on the side away from the threat", for a build without
+		the encounter's firing positions)) */
+		{
+			real cx = 0.0f, cy = 0.0f, cz = 0.0f, tx = 0.0f, ty = 0.0f, dx, dy, d;
+			long n = 0, nt = 0;
+
+			data_iterator_new(&iterator, actor_data);
+			while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+			{
+				struct object_datum *unit = a3_living(actor->meta.unit_index), *target;
+
+				if (!unit || actor->meta.encounter_index == NONE || DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) != e ||
+					!a3_is(unit, "grunt"))
+					continue;
+				cx += unit->object.position.x;
+				cy += unit->object.position.y;
+				cz += unit->object.position.z;
+				n++;
+				if ((target = a3_living(a3_target_unit(actor))) != NULL)
+				{
+					tx += target->object.position.x;
+					ty += target->object.position.y;
+					nt++;
+				}
+			}
+			if (n)
+			{
+				cx /= n;
+				cy /= n;
+				cz /= n;
+				if (nt)
+				{
+					dx = cx - tx / nt;
+					dy = cy - ty / nt;
+				}
+				else
+				{
+					dx = cx - was->object.position.x;
+					dy = cy - was->object.position.y;
+				}
+				d = sqrtf(dx * dx + dy * dy);
+				if (d < 0.01f)
+					dx = 1.0f, dy = 0.0f, d = 1.0f;
+				a3.e[e].fallback.x = cx + dx / d * 13.0f;
+				a3.e[e].fallback.y = cy + dy / d * 13.0f;
+				a3.e[e].fallback.z = cz;
+			}
+		}
 		data_iterator_new(&iterator, actor_data);
 		while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
 		{
@@ -781,12 +911,13 @@ static void a3_packs_update(long tick)
 				kamikaze_unit = actor->meta.unit_index;
 			}
 		}
-		platform_log("h3 ai3 %ld: encounter %ld: its Brute %lx died: %ld Grunts back off (G-13)", tick, e, (unsigned long)a3.e[e].leader_unit,
-			count);
-		/* G-14: drawn once a pack (INFERRED from 2 of 18 packs and the disc's 0.15); no draw where the difficulty allows none */
+		platform_log("h3 ai3 %ld: encounter %ld: its Brute %lx died: %ld Grunts fall back to %.2f %.2f (G-13d)", tick, e,
+			(unsigned long)a3.e[e].leader_unit, count, a3.e[e].fallback.x, a3.e[e].fallback.y);
+		/* G-14e: about 1 in 30 packs (2 in 58 leader deaths; the disc's 0.15 is not a per-pack draw at face value),
+		drawn once a pack; no draw where the difficulty allows none */
 		if (h3_ai3_on("kamikaze") && !a3.e[e].drawn && kamikaze_unit != NONE && kamikazing < most_kamikaze[a3_difficulty()])
 		{
-			real chance = 0.15f;
+			real chance = 1.0f / 30.0f;
 
 			if (getenv("HALO_H3_AI3_KAMIKAZE_CHANCE"))
 				chance = (real)atof(getenv("HALO_H3_AI3_KAMIKAZE_CHANCE"));
@@ -825,13 +956,28 @@ static void a3_packs_update(long tick)
 
 			if (target && a3_distance((struct object_datum *)unit, target) <= 1.6f)
 				a3_kamikaze_blow(actor->meta.unit_index, (struct object_datum *)unit, "within 1.6 wu of its target");
-			else if (since >= 200)
-				a3_kamikaze_blow(actor->meta.unit_index, (struct object_datum *)unit, "200 updates after its leader's death");
+			else if (since >= A3_KAMIKAZE_TIMEOUT)
+				a3_kamikaze_blow(actor->meta.unit_index, (struct object_datum *)unit, "192 updates after its grenades");
 			else
 			{
-				/* (the run: turned to its target, full throttle at the flee
-				run's speed - the engine's berserk Grunt stood where it was,
-				move_front at speed 0, c2-pack-k) */
+				/* (G-14d: first it stops and turns in place to face its target,
+				then go_kamikaze plays where it stands) */
+				if (target && since < A3_KAMIKAZE_START && !scripted)
+				{
+					real dx = target->object.position.x - unit->object.position.x, dy = target->object.position.y - unit->object.position.y;
+					real d = sqrtf(dx * dx + dy * dy);
+
+					if (d > 0.01f)
+					{
+						unit->unit.desired_facing_vector.i = dx / d;
+						unit->unit.desired_facing_vector.j = dy / d;
+						unit->unit.desired_facing_vector.k = 0.0f;
+					}
+					unit->unit.throttle.i = unit->unit.throttle.j = unit->unit.throttle.k = 0.0f;
+				}
+				/* (the run: turned to its target, full throttle at ~1.8 wu/s -
+				the engine's berserk Grunt stood where it was, move_front at
+				speed 0, c2-pack-k) */
 				if (target && since >= A3_KAMIKAZE_START && !scripted)
 				{
 					real dx = target->object.position.x - unit->object.position.x, dy = target->object.position.y - unit->object.position.y;
@@ -839,47 +985,9 @@ static void a3_packs_update(long tick)
 
 					if (d > 0.01f)
 					{
-						/* (straight at it; where cover stands in the way - a line 1.5 wu out from its chest meets the
-						level or a scenery/instance object - the nearest way round of 30, 60, 90 deg, on the side it
-						took last: a local steer, no path search - a STAND-IN for the engine's own path to the
-						target, which its berserk charge never took (it stood where it was, c2-pack-k)) */
 						real rx = dx / d, ry = dy / d;
-						static real const offsets[] = { 0.0f, 30.0f, 60.0f, 90.0f, 120.0f };
-						int k, side;
-						long flags = FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
-							FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
-							FLAG(_collision_test_objects_machines_bit) | FLAG(_collision_test_objects_vehicles_bit);
-						boolean found = FALSE;
 
-						for (k = 0; k < (int)NUMBEROF(offsets) && !found; k++)
-						{
-							for (side = 0; side < (k ? 2 : 1) && !found; side++)
-							{
-								real sign = (real)(a3.u[slot].detour_side ? a3.u[slot].detour_side : 1) * (side ? -1.0f : 1.0f);
-								real angle = offsets[k] * 0.017453292f * sign;
-								real ox = rx * cosf(angle) - ry * sinf(angle), oy = rx * sinf(angle) + ry * cosf(angle);
-								real reach = MIN(1.5f, d);
-								real_vector3d ray;
-								struct collision_result collision;
-
-								ray.i = ox * reach;
-								ray.j = oy * reach;
-								ray.k = 0.0f;
-								if (!collision_test_vector(flags, &unit->object.bounding_sphere_center, &ray, actor->meta.unit_index, &collision))
-								{
-									found = TRUE;
-									if (k)
-									{
-										if (a3.log && a3.u[slot].detour_side != (int)sign)
-											platform_log("h3 ai3 %ld: kamikaze grunt %lx: cover ahead %.2f wu from its target, round it %.0f deg to the %s", tick,
-												(unsigned long)actor->meta.unit_index, d, offsets[k], sign > 0.0f ? "left" : "right");
-										a3.u[slot].detour_side = (int)sign;
-									}
-									rx = ox;
-									ry = oy;
-								}
-							}
-						}
+						a3_steer(actor->meta.unit_index, unit, slot, &rx, &ry, d, "kamikaze", tick);
 						unit->unit.desired_facing_vector.i = rx;
 						unit->unit.desired_facing_vector.j = ry;
 						unit->unit.desired_facing_vector.k = 0.0f;
@@ -901,20 +1009,44 @@ static void a3_packs_update(long tick)
 			continue;
 		/* (no grenade: the check never comes) */
 		actor->control.grenade_last_check_time = tick;
-		/* (backing off: straight away from its target at ~0.27 wu/s, its facing kept on the target) */
-		if (target && !scripted)
+		/* (G-13d: the pack walks together to its fallback place - ~1 s still,
+		speeding up over 4 s, then 1.2 wu/s, facing the way it walks; at the
+		place it stands. Round 3's 0.27 wu/s straight away was the rate the
+		distance to the player grew, not the walk) */
+		if (!scripted)
 		{
-			real dx = unit->object.position.x - target->object.position.x, dy = unit->object.position.y - target->object.position.y;
+			long e = actor->meta.encounter_index != NONE ? DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) : NONE;
+			long since = tick - (a3.u[slot].leaderless_until - 15 * TICKS_PER_SECOND);
+			real dx, dy, d, speed;
 
-			a3_move(actor->meta.unit_index, unit, dx, dy, A3_BACK_OFF, tick);
+			if (e < 0 || e >= A3_ENCOUNTERS)
+				continue;
+			dx = a3.e[e].fallback.x - unit->object.position.x;
+			dy = a3.e[e].fallback.y - unit->object.position.y;
+			d = sqrtf(dx * dx + dy * dy);
+			speed = since < A3_BACK_OFF_STILL ? 0.0f :
+				A3_BACK_OFF * MIN(1.0f, (real)(since - A3_BACK_OFF_STILL) / (real)A3_BACK_OFF_RAMP);
+			if (d < 1.0f || speed <= 0.0f)
+			{
+				unit->unit.throttle.i = unit->unit.throttle.j = unit->unit.throttle.k = 0.0f;
+				a3_move_speed_set(actor->meta.unit_index, 0.04f, tick);
+			}
+			else
+			{
+				real rx = dx / d, ry = dy / d;
+
+				a3_steer(actor->meta.unit_index, unit, slot, &rx, &ry, d, "pack", tick);
+				unit->unit.desired_facing_vector.i = rx;
+				unit->unit.desired_facing_vector.j = ry;
+				unit->unit.desired_facing_vector.k = 0.0f;
+				a3_move(actor->meta.unit_index, unit, rx, ry, speed, tick);
+			}
 			if (a3.log && tick % 15 == 0)
 			{
 				real vx = unit->object.translational_velocity.i, vy = unit->object.translational_velocity.j;
-				real v = sqrtf(vx * vx + vy * vy), d = sqrtf(dx * dx + dy * dy);
 
-				platform_log("h3 ai3 %ld: grunt %lx backs off: %.2f wu from its target, %.3f wu/s, %.0f deg off straight away", tick,
-					(unsigned long)actor->meta.unit_index, d, v * TICKS_PER_SECOND,
-					v > 1e-4f && d > 1e-4f ? acosf(PIN((vx * dx + vy * dy) / (v * d), -1.0f, 1.0f)) * 57.29578f : -1.0f);
+				platform_log("h3 ai3 %ld: grunt %lx falls back: %.2f wu from the place, %.3f wu/s (wanted %.2f)", tick,
+					(unsigned long)actor->meta.unit_index, d, sqrtf(vx * vx + vy * vy) * TICKS_PER_SECOND, speed);
 			}
 		}
 	}

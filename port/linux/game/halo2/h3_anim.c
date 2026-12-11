@@ -1018,7 +1018,14 @@ void h3_anim_ai_move_speeds(long biped_index, real *forward_speed, real *sideway
 				median = 0.53f, low = 0.27f, high = 0.61f;
 		}
 		else if (kind == AN_KIND_BRUTE && !(actor && actor->emotions.berserk))
-			median = 1.15f, low = 0.15f, high = 1.94f;
+		{
+			/* (spec round 4, AN-16d: armoured fighting 1.0-1.4, p90 1.9; not fighting -
+			searching - median 1.1-1.35, p90 1.6-1.9; p10 not given: round 3's 0.15) */
+			if (fighting)
+				median = 1.2f, low = 0.15f, high = 1.9f;
+			else
+				median = 1.22f, low = 0.15f, high = 1.75f;
+		}
 		else if (kind == AN_KIND_HUMAN)
 		{
 			if (fighting)
@@ -1108,7 +1115,11 @@ boolean h3_anim_bullet_push(long object_index, unsigned long damage_flags, real_
 		return FALSE;
 	if (TEST_FLAG(unit_definition_get(biped->definition_index)->unit.flags, _unit_is_special_bit))
 		return TRUE;
-	scale = dead ? 1.0f : 0.5f;
+	/* (spec round 4, AN-31: bullets do not push, turn or lift a living biped
+	at all - 0.00 wu/s along the round on 167 hits, 11 weapons; round 3 kept
+	the push's velocity: no more. The round that kills it keeps the engine's
+	dead push on the body) */
+	scale = dead ? 1.0f : 0.0f;
 	biped->object.translational_velocity.i += acceleration->i * scale;
 	biped->object.translational_velocity.j += acceleration->j * scale;
 	biped->object.translational_velocity.k += acceleration->k * scale;
@@ -1169,6 +1180,19 @@ static void an_facings_update(void)
 		an_facings.forward[slot].i = unit->object.forward.i;
 		an_facings.forward[slot].j = unit->object.forward.j;
 	}
+}
+
+/* (h3_spec_ai3.c, spec round 4 J-8d) the unit's facing in the update before
+this one's objects moved: FALSE when not known */
+boolean h3_anim_facing_before(long unit_index, real *i, real *j)
+{
+	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index) & (AN_UNITS - 1);
+
+	if (an_facings.unit[slot] != unit_index || (long)game_time_get() - an_facings.tick[slot] > 1)
+		return FALSE;
+	*i = an_facings.forward[slot].i;
+	*j = an_facings.forward[slot].j;
+	return TRUE;
 }
 
 void h3_ai3_unit_damaged(long unit_index, long owner_index, unsigned long being_damaged_flags, boolean area);
@@ -1249,6 +1273,7 @@ direction 0 front 1 left 2 right 3 back)
   hard one on a heavier round (carbine 0.40 of its body; AR 0.30 soft): hard
   past 0.35 of its body in one hit (INFERRED, the measured edge lies between);
   the Jackal a hard base reaction on every hit that reaches its body (J-9);
+  (round 4, AN-29d: the Grunt's edge is 1/3 of its maximum body);
   the Brute, the ODST/Marine, the Elite and the Arbiter (EL-5), the Hunter on
   its open sides (H-7) a soft overlay on every hit; the campaign Master Chief
   soft on hits (AN-11c); the multiplayer Spartan none (AN-11), an Elite player
@@ -1323,7 +1348,8 @@ void h3_anim_ping_rules(long unit_index, boolean killed, boolean *ping, boolean 
 	{
 	case AN_KIND_GRUNT:
 		*ping = body > 0.0f || shield > 0.0f;
-		*hard_ping = body > 0.35f;
+		/* (spec round 4, AN-29d: from one third of its maximum body; round 2 used 0.35, INFERRED) */
+		*hard_ping = body >= 0.333f;
 		break;
 	case AN_KIND_JACKAL:
 		*ping = *hard_ping = body > 0.0f;

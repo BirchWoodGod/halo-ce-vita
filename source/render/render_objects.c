@@ -1099,7 +1099,7 @@ static void object_render_state_refresh(
 		if (velocity.i != 0.f ||
 			velocity.j != 0.f ||
 			velocity.k != 0.f ||
-			object_try_and_get_and_verify_type(object_index, _object_mask_machine) HALO2(|| __extension__ ({ boolean h3_object_light_settles(long); /* port: a Halo 3 level's unit standing still since its spawn still comes to its light (h3_object_light.c) */ h3_object_light_settles(object_index); })))
+			object_try_and_get_and_verify_type(object_index, _object_mask_machine))
 		{
 			interpolate_real_rgb_color(
 				&lighting->ambient_color,

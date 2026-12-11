@@ -172,28 +172,29 @@ static float env_value(char const *name, float fallback)
 	return value && *value ? (float)atof(value) : fallback;
 }
 
-/* (render_objects.c object_render_state_refresh, animation round 3: fix1's
-black first-person weapon at the spawns it missed) an object's drawn light
-eases toward its newly computed light only while it moves (or is a
-machine); a render state is built with the light of the frame it is first
-drawn. A player who spawned and stood still kept that first light - on
-Construct at two spawns pure black on the first-person weapon (82-85 %),
-where the same spot after a move draws it 1 % black (runs lt9/lt10): the
-first light was taken before the Halo 3 probe under him was. On a Halo 3
-level a unit's light eases toward its new one standing still too.
-HALO_H3_OBJECT_LIGHT_SETTLE=0: as before */
-boolean h3_level_direct_loaded(void);
-
-boolean h3_object_light_settles(long object_index)
+/* (first_person_weapons.c, animation round 3: fix1's black first-person
+weapon at the spawns it missed) the first-person weapon and arms are lit by
+the player's cached render light - a render state is refreshed only when
+its object is drawn, and in first person the player's body is not: a player
+who spawned and stood still kept the light of the frame his state was made
+in (Construct, Last Resort: the weapon 82-86 % pure black at a spawn, 5-11 %
+at the same spot once moved - runs lt9, lz, the 4bcd92c05 sweep). On a Halo 3
+level the first-person view takes the player's light computed this frame.
+HALO_H3_FIRST_PERSON_LIGHT=0: the cached one, as before */
+struct render_lighting *h3_first_person_lighting(long unit_index, struct render_lighting *cached)
 {
-	static int settle = -1;
-	struct object_datum *object;
+	static int fresh = -1;
+	static struct render_lighting lighting;
+	void lights_prepare_for_object_static(long object_index, struct render_lighting *lighting);
+	void lights_prepare_for_object_dynamic(long object_index, struct render_lighting *lighting);
 
-	if (settle < 0)
-		settle = !(getenv("HALO_H3_OBJECT_LIGHT_SETTLE") && !atoi(getenv("HALO_H3_OBJECT_LIGHT_SETTLE")));
-	if (!settle || !h3_level_direct_loaded() || !(object = object_try_and_get(object_index)))
-		return FALSE;
-	return TEST_FLAG(_object_mask_unit, object->object.type) != 0;
+	if (fresh < 0)
+		fresh = !(getenv("HALO_H3_FIRST_PERSON_LIGHT") && !atoi(getenv("HALO_H3_FIRST_PERSON_LIGHT")));
+	if (!fresh || !h3_level_direct_loaded() || unit_index == NONE || !object_try_and_get(unit_index))
+		return cached;
+	lights_prepare_for_object_static(unit_index, &lighting);
+	lights_prepare_for_object_dynamic(unit_index, &lighting);
+	return &lighting;
 }
 
 boolean h3_object_light(long object_index, struct render_lighting *lighting, boolean sampled, short lightmap_bitmap,
@@ -576,7 +577,7 @@ void h3_object_light_end(float exposure, short lightprobe_atlas)
 	(void)exposure; (void)lightprobe_atlas;
 }
 
-boolean h3_object_light_settles(long object_index) { (void)object_index; return FALSE; }
+struct render_lighting *h3_first_person_lighting(long unit_index, struct render_lighting *cached) { (void)unit_index; return cached; }
 boolean h3_object_light(long object_index, struct render_lighting *lighting, boolean sampled, short lightmap_bitmap,
 	float u, float v)
 {
