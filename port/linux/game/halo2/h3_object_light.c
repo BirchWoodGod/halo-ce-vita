@@ -194,6 +194,25 @@ struct render_lighting *h3_first_person_lighting(long unit_index, struct render_
 		return cached;
 	lights_prepare_for_object_static(unit_index, &lighting);
 	lights_prepare_for_object_dynamic(unit_index, &lighting);
+	/* (and where the lightprobe under the player is dark - High Ground's
+	shaded spawn (L00 0.03-0.13), Construct's - the first-person weapon, a
+	dark model, drew 56-82 % pure black at an ambient of 0.15-0.25, 7 % at
+	0.35 (runs lhg-*); Xenia draws the same weapon dark but not black (about
+	20 % black at Construct, fix1). Halo 3 brings a dark place up by its own
+	exposure, which this renderer does not have. The first-person view keeps
+	an ambient of at least HALO_H3_FIRST_PERSON_AMBIENT (0.35; 0 none) -
+	STAND-IN, tuned to the sweep's weapon check; the player's body as others
+	see it is untouched) */
+	{
+		static float floor = -1.0f;
+		int k;
+
+		if (floor < 0.0f)
+			floor = env_value("HALO_H3_FIRST_PERSON_AMBIENT", 0.35f);
+		for (k = 0; k < 3; k++)
+			if (lighting.ambient_color.n[k] < floor)
+				lighting.ambient_color.n[k] = floor;
+	}
 	return &lighting;
 }
 
@@ -509,39 +528,6 @@ boolean h3_object_light(long object_index, struct render_lighting *lighting, boo
 		/* (a distant light's direction is the way its light travels) */
 		lighting->distant_lights[0].direction.n[k] = -d[k];
 		lighting->distant_lights[1].direction.n[k] = d[k];
-	}
-	/* (animation round 3: fix1's black first-person weapon at the spawns it
-	missed - Construct, Last Resort, Isolation by spawn: the player stands
-	where the lightprobe texel under him is dark (L00 0.03-0.06; the fitted
-	ambient 0.02-0.07), and the first-person weapon and arms, lit by the
-	player's light, drew 77-91 % pure black - Xenia draws the same weapon
-	there dark but not black (about 20 % black, fix1). Halo 3 brings a dark
-	place up by its own exposure, which this renderer does not have. So a
-	player's unit - what the first-person view is lit by - keeps an ambient
-	of at least HALO_H3_OBJECT_LIGHT_PLAYER_FLOOR (0.15; 0: none), its lights
-	as fitted. STAND-IN, tuned to the sweep's weapon check and the Xenia
-	note; other objects untouched) */
-	{
-		static float player_floor = -1.0f;
-
-		if (player_floor < 0.0f)
-			player_floor = env_value("HALO_H3_OBJECT_LIGHT_PLAYER_FLOOR", 0.15f);
-		if (player_floor > 0.0f && TEST_FLAG(_object_mask_unit, object->object.type) &&
-			((struct unit_datum *)object)->unit.player_index != NONE)
-		{
-			boolean raised = FALSE;
-
-			for (k = 0; k < 3; k++)
-			{
-				if (lighting->ambient_color.n[k] < player_floor)
-				{
-					lighting->ambient_color.n[k] = player_floor;
-					raised = TRUE;
-				}
-			}
-			if (raised && log_on)
-				platform_log("h3 object light: %s (a player's): ambient raised to %.2f", tag_get_name(object->definition_index), player_floor);
-		}
 	}
 	if (log_on)
 	{
