@@ -804,12 +804,12 @@ static long play_door_control(real_point3d const *here, real_point3d *at, char c
 				continue;
 			/* (h3-camp7: with the panels' front-side rule (h3_campaign_devices.inc), a control on his side of the door - in
 			front of it -, and the place 0.7 units out in front of it as the goal) */
-			if (controls_front() && (-cx * cosf(h3dk.c[k].yaw) - cy * sinf(h3dk.c[k].yaw)) * (float)controls_front() < -0.2f)
+			if (control_front_sign(k) && (-cx * cosf(h3dk.c[k].yaw) - cy * sinf(h3dk.c[k].yaw)) * (float)control_front_sign(k) < -0.2f)
 				continue;
 			best = k, best_d = d;
 			at->x = h3dk.c[k].place[0], at->y = h3dk.c[k].place[1], at->z = h3dk.c[k].place[2];
-			if (controls_front())
-				at->x += 0.7f * (float)controls_front() * cosf(h3dk.c[k].yaw), at->y += 0.7f * (float)controls_front() * sinf(h3dk.c[k].yaw);
+			if (control_front_sign(k))
+				at->x += 0.7f * (float)control_front_sign(k) * cosf(h3dk.c[k].yaw), at->y += 0.7f * (float)control_front_sign(k) * sinf(h3dk.c[k].yaw);
 			*door = m->name >= 0 && m->name < h3s.object_count ? h3s.objects[m->name].name : m->tag;
 		}
 	}
@@ -1026,8 +1026,8 @@ static void play_choose(long unit, real_point3d const *here)
 			{
 				at.x = h3dk.c[best].place[0], at.y = h3dk.c[best].place[1], at.z = h3dk.c[best].place[2];
 				h3p.goal_face = at;
-				if (controls_front())
-					at.x += 0.7f * (float)controls_front() * cosf(h3dk.c[best].yaw), at.y += 0.7f * (float)controls_front() * sinf(h3dk.c[best].yaw);
+				if (control_front_sign(best))
+					at.x += 0.7f * (float)control_front_sign(best) * cosf(h3dk.c[best].yaw), at.y += 0.7f * (float)control_front_sign(best) * sinf(h3dk.c[best].yaw);
 			}
 		}
 		snprintf(why, sizeof(why), "whose position %s waits for", t->name);
@@ -1901,6 +1901,7 @@ static void play_update(long unit)
 		/* (h3-camp7: a device goal that is the place in front of a control: stood on - the press reaches 1.6 units from the
 		control, 0.7 of them in front: g6-010i pressed the dam generator's from 1.9 units for 20 s) */
 		reach = h3p.goal_kind == _play_goal_device && (h3p.goal_face.x != h3p.goal.x || h3p.goal_face.y != h3p.goal.y) ? 0.5f :
+			h3p.goal_kind == _play_goal_control && control_front_sign(h3p.goal_index) ? 0.5f :
 			h3p.goal_kind == _play_goal_device ? 1.2f : h3p.goal_kind == _play_goal_control ? 1.3f : h3p.goal_kind == _play_goal_vehicle ? 0.6f : h3p.goal_kind == _play_goal_giant ? 12.0f : 1.0f;
 		/* (a volume: in it is there) */
 		if (h3p.goal_kind == _play_goal_volume && player_in_volume(h3p.goal_index))
@@ -1934,7 +1935,8 @@ static void play_update(long unit)
 		{
 			/* (h3-camp5: at the control: the action button pressed once a second (a press, not held) until it is used.
 			h3-camp6: facing it - the combined build's panels need the player's aim within 60 degrees (the audit's B-3)) */
-			if (h3p.enemy == NONE)
+			/* (h3-camp7: faced while pressed even with an enemy in sight - t13-040 fired at a Grunt with the switch at aim
+			0.07 for 20 s) */
 			{
 				real_point3d panel = h3p.goal;
 
@@ -1944,6 +1946,15 @@ static void play_update(long unit)
 			}
 			if (h3s.clock % 30 < 4)
 				buttons |= PLAY_BUTTON_ACTION;
+			if (h3p.at_goal_since == NONE || h3p.at_goal_since > h3s.clock)
+				h3p.at_goal_since = h3s.clock;
+			/* (h3-camp7: pressed 5 s from 0.7 units in front with nothing - a-040's factory_a_middle_switch03 -: from 1.3) */
+			if (control_front_sign(h3p.goal_index) && h3p.at_goal_since != NONE && h3s.clock - h3p.at_goal_since == 150)
+			{
+				h3p.goal.x = h3dk.c[h3p.goal_index].place[0] + 1.3f * (float)control_front_sign(h3p.goal_index) * cosf(h3dk.c[h3p.goal_index].yaw);
+				h3p.goal.y = h3dk.c[h3p.goal_index].place[1] + 1.3f * (float)control_front_sign(h3p.goal_index) * sinf(h3dk.c[h3p.goal_index].yaw);
+				h3p.path_valid = FALSE;
+			}
 			if (h3dk.c[h3p.goal_index].last_use >= h3p.goal_since)
 			{
 				run_event("device", "the player opened the door by its control: walks on");
@@ -1958,7 +1969,7 @@ static void play_update(long unit)
 			if (h3p.at_goal_since == NONE || h3p.at_goal_since > h3s.clock)
 				h3p.at_goal_since = h3s.clock;
 			/* (h3-camp6: a switch faced while pressed, as a control) */
-			if (h3p.goal_kind == _play_goal_device && h3p.enemy == NONE)
+			if (h3p.goal_kind == _play_goal_device && (h3p.enemy == NONE || h3p.goal_face.x != h3p.goal.x || h3p.goal_face.y != h3p.goal.y))
 			{
 				/* (h3-camp7: the goal may be the place in front of a control: faced is the control) */
 				real_point3d device = h3p.goal_face;

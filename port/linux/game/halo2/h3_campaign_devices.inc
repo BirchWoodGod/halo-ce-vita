@@ -441,6 +441,45 @@ static int controls_front(void)
 	return on;
 }
 
+/* (h3-camp7, head) which side of control k is its front: the side away from the wall it is mounted on. Rays of 0.6 units
+from its place along its placement's facing and against it (any facing of the structure); the side whose ray meets the
+structure first is the back. 1: the facing is the front, -1: the other way, 0: not told apart (no front test). n3's fixed
+"+facing" was wrong on 040's factory_a_middle switches (a-040, t12/t13-040: the walker's front place was in the wall).
+Cached per control while its BSP is in */
+static int control_front_sign(long k)
+{
+	static signed char side[H3D_MAXIMUM_CONTROLS];
+	static long side_bsp[H3D_MAXIMUM_CONTROLS];
+	long bsp = h3_level_parts_on() ? h3_level_parts_installed() : h3_level_made_bsp();
+	int t;
+	float hit_at[2];
+
+	if (!controls_front() || k < 0 || k >= H3D_MAXIMUM_CONTROLS)
+		return 0;
+	if (side[k] != 0 && side_bsp[k] == bsp)
+		return side[k] == 2 ? 0 : side[k];
+	for (t = 0; t < 2; t++)
+	{
+		real_point3d from;
+		real_vector3d ray;
+		struct collision_result hit;
+		float sign = t ? -1.0f : 1.0f;
+
+		from.x = h3dk.c[k].place[0], from.y = h3dk.c[k].place[1], from.z = h3dk.c[k].place[2] + 0.05f;
+		ray.i = 0.6f * sign * cosf(h3dk.c[k].yaw), ray.j = 0.6f * sign * sinf(h3dk.c[k].yaw), ray.k = 0.0f;
+		/* (the structure and the level's instanced geometry - objects here -, not units) */
+		hit_at[t] = collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+			FLAG(_collision_test_back_facing_surfaces_bit) | FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) |
+			FLAG(_collision_test_objects_machines_bit), &from, &ray, NONE, &hit) ? hit.t : 2.0f;
+	}
+	side_bsp[k] = bsp;
+	side[k] = hit_at[1] + 0.15f < hit_at[0] ? 1 : hit_at[0] + 0.15f < hit_at[1] ? -1 : 2;
+	run_event("device", "control %s: front side %s (a surface along its facing at %.2f, against it at %.2f; 1.20 none)", h3dk.c[k].name >= 0 &&
+		h3dk.c[k].name < h3s.object_count ? h3s.objects[h3dk.c[k].name].name : "(no name)", side[k] == 1 ? "its facing" : side[k] == -1 ?
+		"against its facing" : "not told apart", hit_at[0] * 0.6f, hit_at[1] * 0.6f);
+	return side[k] == 2 ? 0 : side[k];
+}
+
 /* (h3-camp5) the player's action button pressed (not held) within reach of a powered control with a position group: as
 Halo's control_toggle */
 static void devices_controls_update(void)
@@ -496,7 +535,7 @@ static void devices_controls_update(void)
 			/* (h3-camp7, the camp6 audit F-4: the player in front of the panel - on the side its placement faces, at least
 			H3D_CONTROL_FRONT units out from its plane -, so a panel on the far face of a thin wall or frame is not pressed
 			through it. HALO_H3_CONTROLS_FRONT=0: no such test, as round 6; -1: the other side counts as the front) */
-			if (controls_front() && (-dx * cosf(h3dk.c[k].yaw) - dy * sinf(h3dk.c[k].yaw)) * (float)controls_front() < H3D_CONTROL_FRONT)
+			if (control_front_sign(k) && (-dx * cosf(h3dk.c[k].yaw) - dy * sinf(h3dk.c[k].yaw)) * (float)control_front_sign(k) < H3D_CONTROL_FRONT)
 			{
 				if (h3dk.front_refused++ < 16)
 					run_event("device", "a press of the control %s refused: the player at %.2f %.2f is behind it (%.2f units out along its facing)",
@@ -528,33 +567,45 @@ static void devices_controls_update(void)
 		}
 		best = k, best_d = d;
 	}
-	/* (h3-camp7: a press that worked nothing within 3 units of a control: why, once in 5 s - the play log) */
+	/* (h3-camp7: a press that worked nothing within 2 units of controls: each one's failing test, once in 5 s - the play log) */
 	if (best == NONE)
 	{
 		static long told = -1000;
-		long nearest = NONE;
-		float nd = 3.0f;
 
-		for (k = 0; k < h3dk.count; k++)
-		{
-			float dx = h3dk.c[k].place[0] - here.x, dy = h3dk.c[k].place[1] - here.y, d = sqrtf(dx * dx + dy * dy);
-
-			if (d < nd && fabsf(h3dk.c[k].place[2] - here.z) < 3.0f)
-				nd = d, nearest = k;
-		}
-		if (nearest != NONE && (h3s.clock - told > 150 || h3s.clock < told))
+		if (h3s.clock - told > 150 || h3s.clock < told)
 		{
 			real_vector3d const *aim = &((struct unit_datum *)object)->unit.aiming_vector;
-			float dx = h3dk.c[nearest].place[0] - here.x, dy = h3dk.c[nearest].place[1] - here.y;
 			float flat = sqrtf(aim->i * aim->i + aim->j * aim->j);
 
-			told = h3s.clock;
-			run_event("device", "a press near the control %s did nothing: %.2f units away (reach %.1f), %.2f up, aim %.2f (0.5 needed), "
-				"%.2f out along its facing, powered %d, last use %ld ticks ago", h3dk.c[nearest].name >= 0 && h3dk.c[nearest].name < h3s.object_count ?
-				h3s.objects[h3dk.c[nearest].name].name : "(no name)", nd, H3D_CONTROL_REACH, h3dk.c[nearest].place[2] - here.z,
-				nd > 0.05f && flat > 0.01f ? (aim->i * dx + aim->j * dy) / (flat * nd) : 1.0f,
-				-dx * cosf(h3dk.c[nearest].yaw) - dy * sinf(h3dk.c[nearest].yaw), (int)devices_control_powered(nearest),
-				h3s.clock - h3dk.c[nearest].last_use);
+			for (k = 0; k < h3dk.count; k++)
+			{
+				float dx = h3dk.c[k].place[0] - here.x, dy = h3dk.c[k].place[1] - here.y, dz = h3dk.c[k].place[2] - here.z;
+				float d = sqrtf(dx * dx + dy * dy), facing, out;
+				char const *why;
+				real_point3d eye = here, panel;
+				real_vector3d ray;
+				struct collision_result hit;
+				float length, keep;
+
+				if (d > 2.0f || fabsf(dz) > 3.0f)
+					continue;
+				told = h3s.clock;
+				facing = d > 0.05f && flat > 0.01f ? (aim->i * dx + aim->j * dy) / (flat * d) : 1.0f;
+				out = -dx * cosf(h3dk.c[k].yaw) - dy * sinf(h3dk.c[k].yaw);
+				eye.z += 0.6f;
+				panel.x = h3dk.c[k].place[0], panel.y = h3dk.c[k].place[1], panel.z = h3dk.c[k].place[2];
+				vector_from_points3d(&eye, &panel, &ray);
+				length = sqrtf(ray.i * ray.i + ray.j * ray.j + ray.k * ray.k);
+				keep = length > 0.4f ? (length - 0.35f) / length : 0.0f;
+				ray.i *= keep, ray.j *= keep, ray.k *= keep;
+				why = h3dk.c[k].position_group < 0 ? "no position group" : fabsf(dz) > 2.0f ? "too far up or down" : d >= H3D_CONTROL_REACH ? "out of reach" :
+					!devices_control_powered(k) ? "not powered" : h3s.clock - h3dk.c[k].last_use < 30 ? "used under 1 s ago" : facing < 0.5f ? "not faced" :
+					control_front_sign(k) && out * (float)control_front_sign(k) < H3D_CONTROL_FRONT ? "behind it" :
+					collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &eye, &ray, unit, &hit) ?
+					"the structure between" : "?";
+				run_event("device", "a press near the control %s did nothing: %s (%.2f away, %.2f up, aim %.2f, %.2f out along its facing)",
+					h3dk.c[k].name >= 0 && h3dk.c[k].name < h3s.object_count ? h3s.objects[h3dk.c[k].name].name : "(no name)", why, d, dz, facing, out);
+			}
 		}
 		return;
 	}
