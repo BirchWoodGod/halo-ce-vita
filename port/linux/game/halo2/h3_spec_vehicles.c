@@ -1277,6 +1277,24 @@ void h3_spec_vehicles_update(void)
 	}
 }
 
+/* (director.c) V2-C7: a Halo 3 vehicle's every seat third person (the disc's seats all are; the stand-in's passenger
+seats were not). HALO_H3_SPEC_CAMERA=0: the seat's own flag */
+boolean h3_vehicle_seat_third_person(long vehicle_index)
+{
+	struct object_datum *vehicle = vehicle_index != NONE ? object_try_and_get(vehicle_index) : NULL;
+	char const *name;
+	long r;
+
+	if (!vehicle || vehicle->object.type != _object_type_vehicle || !sc_on() || !(name = tag_get_name(vehicle->definition_index)))
+		return FALSE;
+	for (r = 0; r < (long)NUMBEROF(sc_rules); r++)
+	{
+		if (strstr(name, sc_rules[r].name))
+			return TRUE;
+	}
+	return FALSE;
+}
+
 /* (hud.c) the flip prompt's words after the button with the Halo 3
 vehicle's own name: the stand-in rig's name ("flip Ghost" on a Wraith) is
 not the vehicle's. NULL: the stock prompt */
@@ -1346,6 +1364,12 @@ boolean h3_chase_camera_place(long vehicle_index, short seat_index, real *pitch,
 boolean h3_camera_switch_by_pad(void)
 {
 	return TRUE;
+}
+
+boolean h3_vehicle_seat_third_person(long vehicle_index)
+{
+	(void)vehicle_index;
+	return FALSE;
 }
 
 wchar_t const *h3_vehicle_flip_prompt(long vehicle_index)

@@ -449,6 +449,9 @@ short director_desired_perspective(
 				third_person_on_enter = TEST_FLAG(seat->flags, _unit_seat_third_person_on_enter_bit);
 				if (TEST_FLAG(seat->flags, _unit_seat_third_person_camera_bit))
 					following = TRUE;
+				HALO2({ /* port: every seat of a Halo 3 vehicle is third person (spec h3/vehicles.md V2-C7; the Mongoose's
+					passenger seat, its stand-in's, was first person) */ boolean h3_vehicle_seat_third_person(long vehicle_index);
+					if (h3_vehicle_seat_third_person(unit->object.parent_object_index)) following = TRUE; })
 				if (third_person_on_enter)
 				{
 					if (unit->unit.animation.state == _unit_state_entering_seat)
