@@ -856,6 +856,23 @@ static long play_boss(void)
 	return NONE;
 }
 
+/* (h3-camp8) a thread waits 5 s or more for him in a vehicle while he is in none: the vehicle is chosen over an enemy goal -
+t12-010 fought the dam's Brutes from 377 s to the forced wait at 498 s while 010_jungle_mission_won waited for him in the
+Pelican (an enemy goal is re-chosen only once 10 s old, and each new enemy seen made it new) */
+static boolean play_vehicle_waited(void)
+{
+	long i, player = local_player_get_player_index(0), unit = player != NONE ? player_get(player)->unit_index : NONE;
+
+	if (unit == NONE || !object_try_and_get(unit) || object_get(unit)->object.parent_object_index != NONE ||
+		(getenv("HALO_H3_PLAY_VEHICLE_FIRST") && !atoi(getenv("HALO_H3_PLAY_VEHICLE_FIRST"))))
+		return FALSE;
+	for (i = 0; i < h3s.script_count; i++)
+		if (play_thread_waits(&h3s.scripts[i], 150) && play_wait_player_vehicle((unsigned long)h3s.steps[h3s.scripts[i].pc].a, 0) &&
+			play_wait_vehicle((unsigned long)h3s.steps[h3s.scripts[i].pc].a, play_wanted_seat, sizeof(play_wanted_seat), 0) != NONE)
+			return h3p.goal_kind != _play_goal_vehicle;
+	return FALSE;
+}
+
 static void play_choose(long unit, real_point3d const *here)
 {
 	long i;
@@ -889,7 +906,11 @@ static void play_choose(long unit, real_point3d const *here)
 				/* (h3-camp3: a vehicle over no ground within 6 units - 070's background Banshees, flying - is not walked to:
 				a-070 (bin/c4) went between one and its trigger volume every 4 s for 450 s, which kept the stuck clock from
 				ever running out. HALO_H3_PLAY_AIR_VEHICLES=1: walked to, as before) */
-				if (vehicle != NONE && !(getenv("HALO_H3_PLAY_AIR_VEHICLES") && atoi(getenv("HALO_H3_PLAY_AIR_VEHICLES"))))
+				/* (h3-camp8: not a dropship stand-in - 010's dam Pelican hovers at mid02 beside the dam's edge, over no ground:
+				t11-010 dropped it as a goal 1.5 s after choosing it; it is walked toward - the path's "nearest ground" rule - and
+				boarded from the edge) */
+				if (vehicle != NONE && !(getenv("HALO_H3_PLAY_AIR_VEHICLES") && atoi(getenv("HALO_H3_PLAY_AIR_VEHICLES"))) &&
+					((1 << object_get(vehicle)->object.type) & _object_mask_unit))
 				{
 					real_point3d at, ground;
 
@@ -961,6 +982,14 @@ static void play_choose(long unit, real_point3d const *here)
 				return;
 		}
 	}
+	/* (head after m1: a squad goal - enemies a thread waits to be few - kept 30 s while that squad lives, as a volume goal
+	is: a-020 (m1) went between hangar_a_cov_phantom01_drop_a and loop01_return_start_trig every 1.5-4.5 s from 543 s on (the
+	fight-first rule drops the volume within 20 units of it, the squad goal was never kept), and neither was reached or
+	assisted. HALO_H3_PLAY_SQUAD_KEEP=0: as m1) */
+	if (h3p.goal_kind == _play_goal_squad && h3s.clock >= h3p.goal_since && h3s.clock - h3p.goal_since < 900 &&
+		h3p.goal_index >= 0 && h3p.goal_index < h3s.squad_count && squad_living(h3p.goal_index) > 0 &&
+		!(getenv("HALO_H3_PLAY_SQUAD_KEEP") && !atoi(getenv("HALO_H3_PLAY_SQUAD_KEEP"))))
+		return;
 	/* (a trigger volume a waiting script tests him in: an encounter's own before the main thread's) */
 	{
 		long best = NONE, by = NONE, kept_by = NONE;
@@ -1608,7 +1637,9 @@ static boolean play_hop_drop(real_point3d const *here, float yaw)
 		beyond.x += (n ? 2.6f : 1.8f) * cosf(yaw), beyond.y += (n ? 2.6f : 1.8f) * sinf(yaw), beyond.z += 1.2f;
 		boolean found = floor_probe(&beyond, 7.2f, TRUE, FALSE, &hit);
 
-		if (!found || here->z - hit.point.z > 1.5f)
+		/* (head after m1: only ground found and more than 1.5 under - "not within 6" refused hops over 010's crater logs
+		(object 91: the probe starts inside the log) and the sweep's 010 run gave tv_cc_08 up at 68 s) */
+		if (found && here->z - hit.point.z > 1.5f)
 		{
 			if (h3s.clock - h3p.hop_logged >= 300 || h3s.clock < h3p.hop_logged)
 			{
@@ -1639,8 +1670,8 @@ static void play_steer(long unit, real_point3d const *here, float *lx, float *ly
 		return;
 	/* (h3-camp8: not a lip at a ledge's edge - i1-050 (050's lakebed start, bin c0) hopped the knee-high lip of the ledge
 	at -36.3 14.6 toward tv_lb_03 and the jump carried him down the slope into the lakebed's kill script, 3 times from one
-	checkpoint: no hop where the ground 1.8 and 2.6 units on is more than 1.5 under his feet or not found within 6 - he walks
-	around it (below) as a player stays on the ledge. HALO_H3_PLAY_HOP_GUARD=0: hopped, as round 7) */
+	checkpoint: no hop where the ground 1.8 or 2.6 units on is more than 1.5 under his feet - he walks around it (below) as a
+	player stays on the ledge. HALO_H3_PLAY_HOP_GUARD=0: hopped, as round 7) */
 	if (!play_blocked(unit, here, yaw, 1.0f, 1.2f, NULL) && !play_blocked(unit, here, yaw, 1.6f, 1.2f, NULL) && !play_hop_drop(here, yaw))
 	{
 		if (h3s.clock % 15 < 4)
@@ -1938,7 +1969,8 @@ static void play_update(long unit)
 	if (enemy_hold < 0)
 		enemy_hold = getenv("HALO_H3_PLAY_ENEMY_HOLD") && atoi(getenv("HALO_H3_PLAY_ENEMY_HOLD"));
 	if (h3s.clock % 45 == 0 && h3p.goal_kind != _play_goal_control && !(h3p.goal_kind == _play_goal_enemy && h3p.goal_index == play_boss()) &&
-		(h3p.goal_kind != _play_goal_enemy || (!enemy_hold && h3s.clock >= h3p.goal_since && h3s.clock - h3p.goal_since > 300)))
+		(h3p.goal_kind != _play_goal_enemy || (!enemy_hold && h3s.clock >= h3p.goal_since && h3s.clock - h3p.goal_since > 300) ||
+		play_vehicle_waited()))
 		play_choose(unit, &here);
 
 	if (seated && !h3p.was_seated)
@@ -2093,10 +2125,10 @@ static void play_update(long unit)
 		if (h3p.goal_kind == _play_goal_vehicle && fabsf(here.z - h3p.goal.z) < 2.2f && play_distance2d(&here, &h3p.goal) < 0.9f &&
 			!(getenv("HALO_H3_PLAY_SEAT_REACH") && !atoi(getenv("HALO_H3_PLAY_SEAT_REACH"))))
 			distance = 0.0f;
-		/* (h3-camp8: a dropship stand-in (no seats) is reached under it - within 4 units across, up to 8 under: the action
+		/* (h3-camp8: a dropship stand-in (no seats) is reached under it - within 6.5 units across, up to 8 under: the action
 		button there boards it, dropship_board_update) */
 		if (h3p.goal_kind == _play_goal_vehicle && object_try_and_get(h3p.goal_index) &&
-			!((1 << object_get(h3p.goal_index)->object.type) & _object_mask_unit) && play_distance2d(&here, &h3p.goal) < 4.0f &&
+			!((1 << object_get(h3p.goal_index)->object.type) & _object_mask_unit) && play_distance2d(&here, &h3p.goal) < 6.5f &&
 			h3p.goal.z - here.z > -2.0f && h3p.goal.z - here.z < 8.0f)
 			distance = 0.0f;
 		/* (h3-camp8: a platform stood on - the goal its place -: within 1 unit across and 1 up or down) */

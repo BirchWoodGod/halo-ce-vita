@@ -2296,8 +2296,8 @@ static void vehicles_update(void)
 
 /* (h3-camp8) the Pelican boarded: a dropship here is a scenery stand-in with no seats (h3_level.c), so 010's end -
 010_jungle_mission_won waits for (vehicle_test_seat dam_pelican ? (unit (player0))) - could not be met but by any other
-vehicle (round 7: forced). The action button pressed (not held) within 5 units across of a made Pelican, from 2 under its
-origin to 8 under it (it hovers low for him), seats him "aboard" it: vehicle_test_seat / unit_in_vehicle of that Pelican
+vehicle (round 7: forced). The action button pressed (not held) within 7 units across of a made Pelican (its bay's ramp
+reaches the dam's edge from mid02), from 2 under its origin to 8 under it (it hovers low for him), seats him "aboard" it: vehicle_test_seat / unit_in_vehicle of that Pelican
 (and any vehicle) answer yes while he stays within 12 units of it. He is not carried. HALO_H3_PELICAN_BOARD=0: not */
 static long dropship_aboard = NONE;
 static void const *dropship_aboard_scenario;
@@ -2352,7 +2352,7 @@ static void dropship_board_update(void)
 		float dx = here.x - v->position[0], dy = here.y - v->position[1], under = v->position[2] - here.z;
 
 		if (!v->live || !v->dropship || !vehicle_there(v) || strcmp(vehicle_short_name(v->palette), "pelican") ||
-			dx * dx + dy * dy > 5.0f * 5.0f || under < -2.0f || under > 8.0f)
+			dx * dx + dy * dy > 7.0f * 7.0f || under < -2.0f || under > 8.0f)
 			continue;
 		dropship_aboard = i;
 		dropship_aboard_scenario = global_scenario_get();
