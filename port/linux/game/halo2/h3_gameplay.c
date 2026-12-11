@@ -444,6 +444,14 @@ static boolean rl_frames(long weapon_index, short *frames, short *key, short *fi
 	*frames = animation->frame_count;
 	*key = animation->private_key_frame_index;
 	*fire = animation->private_second_key_frame_index;
+	{
+		/* (animation round 1, spec h3/animation.md AN-6: usable at the
+		first-person allow-interrupt frame or the third-person reload's
+		end, the earlier - AR/BR 51 -; h3_anim.c) */
+		short h3_anim_reload_ready_cap(long weapon_index, short fire);
+
+		*fire = h3_anim_reload_ready_cap(weapon_index, *fire);
+	}
 	*end = (short)(*fire - rl_chamber_ticks(definition));
 	return *key > 0 && *end > *key && *fire < *frames;
 }

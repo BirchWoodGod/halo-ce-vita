@@ -3641,6 +3641,7 @@ static void biped_update_turning(
 				TEST_FLAG(biped->unit.control_flags, _unit_control_exact_facing_bit) ?
 				0.99000001f : definition->biped.runtime_cosine_stationary_turning_threshold;
 
+			HALO2({ boolean h3_anim_turn_threshold(long, real *); /* port: spec h3/animation.md AN-3: the Spartan turns in place past 80 degrees */ h3_anim_turn_threshold(biped_index, &stationary_turning_threshold); })
 			if (facing_alignment<stationary_turning_threshold &&
 				!TEST_FLAG(definition->unit.flags, _unit_is_special_bit))
 			{
@@ -3963,6 +3964,7 @@ static void biped_update_moving(
 						0.f : player_information->walking_speed;
 					sideways_speed = 0.f;
 				}
+				HALO2({ void h3_anim_ai_move_speeds(long, real *, real *); /* port: spec h3/animation.md AN-16: Halo 3's AI move at their animation's own speed */ h3_anim_ai_move_speeds(biped_index, &forward_speed, &sideways_speed); })
 
 				physics.acceleration_maximum = acceleration / TICKS_PER_SECOND;
 				physics.movement_desired.i =
@@ -4558,6 +4560,7 @@ boolean biped_update(
 					melee_speedup_ticks = biped->biped.player_melee_ticks >> 2; HALO2({ boolean h3_spec_rules(void); /* port: spec h3/animation-gameplay.md A-4/A-6: Halo 3's melee runs its whole first-person animation (AR: ready again 31 ticks after the press), not 3/4 of it */ if (h3_spec_rules()) melee_speedup_ticks = 0; })
 					biped->biped.player_melee_ticks -= melee_speedup_ticks;
 					biped->biped.player_melee_attack_tick -= melee_speedup_ticks;
+					HALO2({ void h3_anim_player_melee(long, long, char *, char *); /* port: spec h3/animation.md AN-7: ready again when both strikes are over */ h3_anim_player_melee(biped_index, weapon_index, &biped->biped.player_melee_ticks, &biped->biped.player_melee_attack_tick); })
 				}
 				/* port: Stubbs mode's melee, his hands (port/linux/game/stubbs_player.c) */
 				else if (stubbs_mode_active())
