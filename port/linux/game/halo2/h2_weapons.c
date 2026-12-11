@@ -263,6 +263,10 @@ struct h2w_model
 	its first render model's distances the object's (made.h2_reduce, once
 	reduce_known) */
 	boolean levels, reduce_known;
+	/* (rfix3, a Halo 3 character's - h3_characters.c) its "right hand" written on its first region's first
+	permutation as well: a marker written on "every permutation" (0xFF) is found by none - models.c matches an
+	object's permutation exactly -, and a unit's weapon taken in hand was put at its first node, its pelvis */
+	boolean hand_on_first_permutation;
 };
 
 /* a render model section's vertices, skinned */
@@ -3404,22 +3408,25 @@ H2_ALIGN static void h2w_model_write(struct region *r, unsigned long root, struc
 		long count = 0, done = 0;
 
 		memcpy(region_at(r, markers + sizeof(struct model_marker) * k), names[k], strlen(names[k]) + 1);
+		int copies = m->hand_on_first_permutation && !strcmp(names[k], "right hand") ? 2 : 1, copy;
+
 		for (i = 0; i < m->marker_count; i++)
-			count += !strcmp(m->markers[i].name, names[k]);
+			count += !strcmp(m->markers[i].name, names[k]) ? copies : 0;
 		instances = region_block(r, markers + sizeof(struct model_marker) * k + offsetof(struct model_marker, instances),
 			count, sizeof(struct model_marker_instance));
-		for (i = 0; i < m->marker_count && !r->b.failed; i++)
+		for (i = 0; i < m->marker_count * copies && !r->b.failed; i++)
 		{
-			struct h2w_marker const *mk = &m->markers[i];
+			struct h2w_marker const *mk = &m->markers[i % m->marker_count];
 			unsigned long o = instances + sizeof(struct model_marker_instance) * done;
 			int c;
 
+			copy = (int)(i / m->marker_count);
 			if (strcmp(mk->name, names[k]))
 				continue;
 			done++;
 			region_at(r, o)[0] = 0;
-			/* (any permutation of it: models.c) */
-			region_at(r, o)[1] = 0xFF;
+			/* (any permutation of it: models.c; rfix3: the second copy its first permutation's) */
+			region_at(r, o)[1] = copy ? 0 : 0xFF;
 			region_at(r, o)[2] = (unsigned char)mk->node;
 			for (c = 0; c < 3; c++)
 				writef(region_at(r, o + offsetof(struct model_marker_instance, translation) + 4 * c), mk->translation[c]);

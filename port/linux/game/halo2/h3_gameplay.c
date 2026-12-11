@@ -47,6 +47,9 @@ Xenia:
 #include "objects/objects.h"
 #include "physics/collision_model_definitions.h"
 #include "tag_files/tag_groups.h"
+#include "tag_files/tag_files.h"
+#include "models/models.h"
+#include "models/model_definitions.h"
 #include "units/unit_definitions.h"
 #include "units/biped_definitions.h"
 
@@ -109,6 +112,19 @@ void h3_gameplay_player_rules_apply(
 			gp_write(biped + offsetof(struct biped_definition, biped.collision_radius), rules->radius);
 		}
 	}
+}
+
+#include <stdlib.h>
+
+/* (rfix3) whether a Halo 3 character's "right hand" marker is written where models.c finds it (h3_characters.c,
+h2_weapons.c h2w_model_write): HALO_H3_HELD_WEAPON_HAND=0 not, as before */
+int h3_held_weapon_hand_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = !(getenv("HALO_H3_HELD_WEAPON_HAND") && !atoi(getenv("HALO_H3_HELD_WEAPON_HAND")));
+	return on;
 }
 
 /* ---------- gravity */
@@ -1368,6 +1384,79 @@ static boolean gp_test_command(char const *command)
 	{
 		snprintf(gp.armed, sizeof(gp.armed), "%s", command + 6);
 		platform_log("gp: armed %s (run once the player holds a weapon)", gp.armed);
+	}
+	else if (!strncmp(command, "marker ", 7))
+	{
+		/* ("marker NAME MARKER", rfix3: every object whose tag name holds NAME - how many of its marker MARKER are found
+		on it as it is, and where the first is) */
+		char name[96] = "", marker[64] = "";
+		struct object_iterator it;
+		struct object_datum *o;
+
+		sscanf(command + 7, "%95s %63[^\n]", name, marker);
+		object_iterator_new(&it, _object_mask_all, 0);
+		while ((o = object_iterator_next(&it)) != NULL)
+		{
+			char const *tag = tag_get_name(o->definition_index);
+			struct object_marker m;
+			short found;
+
+			if (!tag || !strstr(tag, name))
+				continue;
+			found = object_get_marker_by_name(it.index, marker, &m, 1);
+			platform_log("gp %ld: marker %s '%s': %d found, node %d at %.2f %.2f %.2f", (long)game_time_get(), tag, marker, (int)found,
+				(int)m.node_index, m.matrix.position.x, m.matrix.position.y, m.matrix.position.z);
+		}
+	}
+	else if (!strncmp(command, "nodes ", 6))
+	{
+		/* ("nodes NAME", rfix3: every object whose tag name holds NAME - its position, its parent, its first node's
+		origin in the world and the parent's - the held-weapon check: where a unit's weapon is drawn) */
+		struct object_iterator it;
+		struct object_datum *o;
+
+		object_iterator_new(&it, _object_mask_all, 0);
+		while ((o = object_iterator_next(&it)) != NULL)
+		{
+			char const *name = tag_get_name(o->definition_index);
+			real_matrix4x3 const *m = object_get_node_matrix(it.index, 0);
+			real_matrix4x3 const *pm = o->object.parent_object_index != NONE ? object_get_node_matrix(o->object.parent_object_index, 0) : NULL;
+
+			if (!name || !strstr(name, command + 6))
+				continue;
+			if (o->object.parent_object_index != NONE)
+			{
+				struct object_marker hand;
+				short found = object_get_marker_by_name(o->object.parent_object_index, "right hand", &hand, 1);
+
+				platform_log("gp %ld: nodes: its holder's \"right hand\": %d found, node %d", (long)game_time_get(), (int)found, (int)hand.node_index);
+				{
+					struct object_datum *holder = object_get(o->object.parent_object_index);
+					struct object_definition *hd = (struct object_definition *)tag_get('obje', holder->definition_index);
+					short mi = model_find_marker(hd->object.model.index, "right hand");
+					short rc;
+					byte const *perms = object_get_region_permutations(o->object.parent_object_index, &rc);
+
+					if (mi != NONE)
+					{
+						struct model *model = (struct model *)tag_get('mode', hd->object.model.index);
+						struct model_marker *mk = TAG_BLOCK_GET_ELEMENT(&model->markers, mi, struct model_marker);
+						struct model_marker_instance *in = mk->instances.count ? TAG_BLOCK_GET_ELEMENT(&mk->instances, 0, struct model_marker_instance) : NULL;
+
+						platform_log("gp: nodes: holder's model marker %d '%s': %ld instances, first region %d permutation %d node %d; the holder's region 0 permutation %d, %d nodes",
+							(int)mi, mk->name, (long)mk->instances.count, in ? (int)in->region_index : -1, in ? (int)in->permutation_index : -1,
+							in ? (int)in->node_index : -1, perms ? (int)perms[0] : -1, (int)model->nodes.count);
+					}
+					else
+						platform_log("gp: nodes: holder's model has no \"right hand\" marker by name");
+				}
+			}
+			platform_log("gp %ld: nodes %s %08lx: position %.2f %.2f %.2f parent %08lx node 0 at %.2f %.2f %.2f scale %.2f (parent's %.2f %.2f %.2f)",
+				(long)game_time_get(), name, (unsigned long)it.index, o->object.position.x, o->object.position.y, o->object.position.z,
+				(unsigned long)o->object.parent_object_index, m ? m->position.x : 0.0f, m ? m->position.y : 0.0f,
+				m ? m->position.z : 0.0f, m ? m->scale : 0.0f, pm ? pm->position.x : 0.0f, pm ? pm->position.y : 0.0f,
+				pm ? pm->position.z : 0.0f);
+		}
 	}
 	else if (!unit)
 		platform_log("gp: %s: no player unit", command);
