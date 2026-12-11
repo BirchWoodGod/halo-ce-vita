@@ -1682,6 +1682,12 @@ static void play_update(long unit)
 		/* (a volume: in it is there) */
 		if (h3p.goal_kind == _play_goal_volume && player_in_volume(h3p.goal_index))
 			distance = 0.0f;
+		/* (h3-camp6: a seat's entrance over the vehicle's bed - 040's intro_hog gunner, warthog_g - is reached standing beside
+		it: within 0.9 units across and 2.2 up or down, as a player presses the action button there; h-040 stood 2.4 units
+		off it 25 s and gave the vehicle up. HALO_H3_PLAY_SEAT_REACH=0: 0.6 units in space, as before) */
+		if (h3p.goal_kind == _play_goal_vehicle && fabsf(here.z - h3p.goal.z) < 2.2f && play_distance2d(&here, &h3p.goal) < 0.9f &&
+			!(getenv("HALO_H3_PLAY_SEAT_REACH") && !atoi(getenv("HALO_H3_PLAY_SEAT_REACH"))))
+			distance = 0.0f;
 		if (distance > reach)
 		{
 			float move_yaw = atan2f(waypoint.y - here.y, waypoint.x - here.x);
