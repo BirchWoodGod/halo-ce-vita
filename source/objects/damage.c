@@ -1349,7 +1349,7 @@ static void object_damage_body(
 		"damage_material->type>=0 && damage_material->type<NUMBER_OF_MATERIAL_TYPES");
 	/* port: a material the modifiers have, or no modifier (a map's type;
 	retail's are 0-32) */
-	HALO2(if (__extension__ ({ boolean h2_damage_class_scale(void const *definition, unsigned short armor_class, real *damage); h2_damage_class_scale(damage_definition, damage_material->pad, &actual_damage); })) { } else) if (VALID_INDEX(damage_material->material_type, NUMBER_OF_MATERIAL_TYPES))
+		HALO2(if (__extension__ ({ boolean h3_spec_damage_class_scale(void const *definition, struct damage_resistance_material const *material, real *damage); /* port: spec h3/data-weapons.md DW-2, data-characters.md DC-2: a Halo 3 character's body armor class (h3_spec_weapons.c) */ h3_spec_damage_class_scale(damage_definition, damage_material, &actual_damage); })) { } else) HALO2(if (__extension__ ({ boolean h2_damage_class_scale(void const *definition, unsigned short armor_class, real *damage); h2_damage_class_scale(damage_definition, damage_material->pad, &actual_damage); })) { } else) if (VALID_INDEX(damage_material->material_type, NUMBER_OF_MATERIAL_TYPES))
 	{
 		actual_damage *= damage_definition->material_modifiers[damage_material->material_type];
 	}
@@ -2112,7 +2112,7 @@ void object_cause_damage(
 				current_object_index == object_index ? node_index : NONE,
 				current_object_index == object_index ? region_index : NONE,
 				current_object_index == object_index ? material_index : NONE,
-				victim_player_index); HALO2({ void h2_damage_log(long object_index, long definition_index, real shield_before, real body_before); extern void h2_ai_fire_log_hit(long object_index, long owner_object_index, long definition_index, real shield_before, real body_before); h2_damage_log(current_object_index, damage->definition_index, h2_shield_before, h2_body_before); h2_ai_fire_log_hit(current_object_index, damage->owner_object_index, damage->definition_index, h2_shield_before, h2_body_before); }) HALO2_RANGE({ extern void h2_range_damage(long object_index, struct damage_data const *damage, real shield_before, real body_before, short node_index, short region_index, short material_index, boolean direct); h2_range_damage(current_object_index, damage, h2_shield_before, h2_body_before, node_index, region_index, material_index, current_object_index == object_index); })
+				victim_player_index); HALO2({ void h2_damage_log(long object_index, long definition_index, real shield_before, real body_before); extern void h2_ai_fire_log_hit(long object_index, long owner_object_index, long definition_index, real shield_before, real body_before); h2_damage_log(current_object_index, damage->definition_index, h2_shield_before, h2_body_before); { void h3_spec_hit_log(long, long, real, real, short); h3_spec_hit_log(current_object_index, damage->definition_index, h2_shield_before, h2_body_before, material_index); } h2_ai_fire_log_hit(current_object_index, damage->owner_object_index, damage->definition_index, h2_shield_before, h2_body_before); }) HALO2_RANGE({ extern void h2_range_damage(long object_index, struct damage_data const *damage, real shield_before, real body_before, short node_index, short region_index, short material_index, boolean direct); h2_range_damage(current_object_index, damage, h2_shield_before, h2_body_before, node_index, region_index, material_index, current_object_index == object_index); })
 			if (TEST_FLAG(
 				being_damaged_flags,
 				_object_being_damaged_body_destroyed_bit))
