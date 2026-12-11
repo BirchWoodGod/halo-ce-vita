@@ -29,8 +29,8 @@ Rules here:
 - RELOAD: rounds go in when the weapon's reload time ends, counted from the
   reload's start (AN-R table 2.2): BR 57, SMG 49, magnum 46, needler 43,
   carbine 61, sniper 70, brute shot 70, rocket launcher 104.
-- FRAG: a player's frag grenade explodes 51 updates after the throw's
-  action update when it lands early (AN-G, n = 14 on flat ground).
+- FRAG: a player's frag grenade explodes at the later of the throw's action
+  update + 46 and its first contact + 15 (AN-G, spec round 4; was + 51).
 - BOOST_LT: a driver's left trigger is the boost of a vehicle that has one
   (spec h2/vehicles.md V-3 "LT held"): given to the vehicle as its crouch,
   the boost control (h2_vehicle_boost.c).
@@ -512,7 +512,14 @@ void h2_spec_vehicle_cap(long vehicle_index, boolean grounded)
 	if (boost > 0.0f)
 		limit = cap->boosted > 0.0f ? cap->forward + (cap->boosted - cap->forward) * boost : 0.0f;
 	if (limit > 0.0f && forward > limit)
+	{
 		off = (forward - limit) / TICKS_PER_SECOND;
+		/* (below the full cap the stick's lower one is reached gradually: V-1c / V-1g, round 4 - the Banshee released
+		from 4.50 is at 1.80 in 7 updates, 0.386 wu/s an update; the same slope used for every hover vehicle and every
+		stick change, inferred) */
+		if (sw.stick && boost <= 0.0f && forward <= cap->forward + 0.05f && off > 0.386f / TICKS_PER_SECOND)
+			off = 0.386f / TICKS_PER_SECOND;
+	}
 	else if (reverse > 0.0f && forward < -reverse)
 		off = (forward + reverse) / TICKS_PER_SECOND;
 	/* (the speed cap level and upright only - not a dive, a drop, a tumble) */
@@ -869,6 +876,9 @@ static struct
 	short ready_weapon;         /* the slot whose ready was set */
 	boolean reloading[MAXIMUM_WEAPONS_PER_UNIT];
 	boolean grenade_done;
+	long impact_tick;           /* (h2-build5, AN-G round 4: the frag's first contact; NONE none yet) */
+	real_vector3d grenade_velocity;
+	boolean have_velocity;
 } te[SPEC_MAXIMUM_PLAYERS];
 
 static void spec_reload_check(long slot, short k, long weapon_index)
@@ -916,6 +926,8 @@ static void spec_frag_check(long slot, struct unit_datum *unit, long tick)
 	{
 		te[slot].grenade = unit->unit.grenade_object_index;
 		te[slot].grenade_done = FALSE;
+		te[slot].impact_tick = NONE;
+		te[slot].have_velocity = FALSE;
 	}
 	if (te[slot].grenade == NONE || te[slot].grenade_done)
 		return;
@@ -926,22 +938,43 @@ static void spec_frag_check(long slot, struct unit_datum *unit, long tick)
 		te[slot].grenade_done = TRUE;
 		return;
 	}
-	/* (its arming counts from its release - out of the hand -: from then stretched to end at the throw's action
-	update + 51, when it goes off if it landed early; calibrated in this engine: it is gone the update after its
-	arming ends) */
+	/* (spec h2/animation.md AN-G, round 4: it explodes at the later of the throw's action update + 46 and its first
+	contact + 15 (n 9; round 1's "+51" was a grenade that landed at +36). From its release - out of the hand - each
+	update its arming is set to end then; calibrated in this engine: it is gone the update after its arming ends. The
+	first contact is read from its velocity: the update it changes by more than a third of itself - a bounce or a
+	stop -, gravity alone changes it far less) */
 	if (grenade->object.parent_object_index != NONE)
 		return;
-	te[slot].grenade_done = TRUE;
 	{
-		long left = te[slot].throw_tick + 51 - tick;
+		real_vector3d const *v = &grenade->object.translational_velocity;
+		long end;
 
-		if (left > 1)
+		if (te[slot].have_velocity && te[slot].impact_tick == NONE)
 		{
-			grenade->projectile.arming_time = 0.0f;
-			grenade->projectile.arming_time_delta = 1.0f / (real)left;
-			if (sw.log)
-				platform_log("h2 spec play %ld: frag %lx released, armed in %ld (throw %ld)", tick, (unsigned long)te[slot].grenade, left,
-					te[slot].throw_tick);
+			real_vector3d const *w = &te[slot].grenade_velocity;
+			real dx = v->i - w->i, dy = v->j - w->j, dz = v->k - w->k;
+			real before = w->i * w->i + w->j * w->j + w->k * w->k;
+
+			if (before > 0.0f && dx * dx + dy * dy + dz * dz > before / 9.0f)
+			{
+				te[slot].impact_tick = tick;
+				if (sw.log)
+					platform_log("h2 spec play %ld: frag %lx first contact (throw %ld)", tick, (unsigned long)te[slot].grenade, te[slot].throw_tick);
+			}
+		}
+		te[slot].grenade_velocity = *v;
+		te[slot].have_velocity = TRUE;
+		end = te[slot].throw_tick + 46;
+		if (te[slot].impact_tick != NONE && te[slot].impact_tick + 15 > end)
+			end = te[slot].impact_tick + 15;
+		if (end - tick > 1 && grenade->projectile.arming_time < 1.0f)
+		{
+			real delta = (1.0f - grenade->projectile.arming_time) / (real)(end - tick);
+
+			if (sw.log && (delta < grenade->projectile.arming_time_delta - 0.0001f || delta > grenade->projectile.arming_time_delta + 0.0001f))
+				platform_log("h2 spec play %ld: frag %lx armed at %ld (throw %ld, contact %ld)", tick, (unsigned long)te[slot].grenade, end,
+					te[slot].throw_tick, te[slot].impact_tick);
+			grenade->projectile.arming_time_delta = delta;
 		}
 	}
 }
