@@ -1983,3 +1983,38 @@ static void equipment_give(short profile, boolean reset, char const *who)
 		p->primary_weapon.weapon.index != NONE ? tag_get_name(p->primary_weapon.weapon.index) : "no first weapon",
 		p->secondary_weapon.weapon.index != NONE ? tag_get_name(p->secondary_weapon.weapon.index) : "no second weapon");
 }
+
+/* (h3-camp7, the coordinator's 020 item) the level's first starting profile has no weapon - 020's 'player starting profile_0':
+Crow's Nest began unarmed; its scripts give the player no profile (the barracks Marines' only) - while a profile of the
+Master Chief's (a name beginning "chief") has one: that profile given at the start. STAND-IN for how Halo 3 picks a
+campaign player's starting profile (not measured). The profiles are logged. HALO_H3_SPAWN_PROFILE=0: as round 6 */
+static void equipment_spawn_check(void)
+{
+	struct scenario *scenario = global_scenario_get();
+	long k, chosen = NONE;
+	char names[400];
+	size_t at = 0;
+
+	static char done_for[64];
+
+	if (!scenario || scenario->starting_profiles.count < 1 || (getenv("HALO_H3_SPAWN_PROFILE") && !atoi(getenv("HALO_H3_SPAWN_PROFILE"))))
+		return;
+	/* (once a mission: its clock starts again with a level made again, and a revert) */
+	if (!strcmp(done_for, h3s.map))
+		return;
+	snprintf(done_for, sizeof(done_for), "%s", h3s.map);
+	names[0] = 0;
+	for (k = 0; k < scenario->starting_profiles.count; k++)
+	{
+		struct scenario_starting_profile const *p = TAG_BLOCK_GET_ELEMENT(&scenario->starting_profiles, k, struct scenario_starting_profile);
+
+		if (at < sizeof(names) - 40)
+			at += (size_t)snprintf(names + at, sizeof(names) - at, " %ld:%.31s%s", k, p->name, p->primary_weapon.weapon.index != NONE ? "(armed)" : "");
+		if (chosen == NONE && k > 0 && !strncmp(p->name, "chief", 5) && p->primary_weapon.weapon.index != NONE)
+			chosen = k;
+	}
+	run_event("equipment", "starting profiles:%s", names);
+	if (TAG_BLOCK_GET_ELEMENT(&scenario->starting_profiles, 0, struct scenario_starting_profile)->primary_weapon.weapon.index == NONE &&
+		chosen != NONE)
+		equipment_give((short)chosen, TRUE, "the start (its first profile has no weapon)");
+}

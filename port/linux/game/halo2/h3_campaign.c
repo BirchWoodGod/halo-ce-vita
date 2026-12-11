@@ -1060,6 +1060,7 @@ static void run_event(char const *kind, char const *format, ...);
 static boolean devices_bound(long name);
 static void stand_in_shield_set(long name, float value, char const *who);
 static void equipment_give(short profile, boolean reset, char const *who);
+static void equipment_spawn_check(void);
 static boolean group_initial_on(void);
 static void groups_gather(struct h3_cache *cache, unsigned long scenario);
 static boolean stand_in_shield_get(long name, float *value);
@@ -8142,6 +8143,8 @@ void h3_campaign_update(void)
 	h3s.clock++;
 	if (h3s.equipment_pending)
 		equipment_give(h3s.equipment_pending - 1, h3s.equipment_pending_reset, "a script, before the player was there");
+	if (h3s.clock == 2)
+		equipment_spawn_check();
 	/* (HALO_H3_SCRIPTS_HOLD=1, a test: the scripts held where they start - a route or a device set by hand alone) */
 	for (i = 0; i < h3s.script_count && !test_tour_on() && !(getenv("HALO_H3_SCRIPTS_HOLD") && atoi(getenv("HALO_H3_SCRIPTS_HOLD"))); i++)
 	{
