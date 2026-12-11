@@ -144,6 +144,7 @@ struct h3_level_water
 	float exposure;
 	float light[3];                  /* the lightmap's light on it (the lightprobe's first coefficient, its water vertices' mean) */
 	float cube_mips;                 /* its environment map's mip levels under the first (the reflection's most blur) */
+	int cube_curve;                  /* (rfix1) its environment map's gamma curve (the bitmap's 0x15: 3 linear, else gamma), -1 none */
 };
 
 /* the water of a made level's shader tag, NULL if it is not one */

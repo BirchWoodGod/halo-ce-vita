@@ -1082,6 +1082,13 @@ H2_ALIGN static short h3c_biped_for(struct build *build, struct h3_cache *cache,
 		biped->camera_standing = h3_cache_readf(cache, bt.address + camera);
 		biped->camera_crouching = h3_cache_readf(cache, bt.address + camera + (h3c_odst() ? 8 : 4));
 	}
+	if (getenv("HALO_H3_AI_DEBUG"))
+	{
+		long k;
+
+		for (k = 0; k < biped->model.marker_count; k++)
+			platform_log("h3 characters: %s: marker '%s' node %d", biped->name, biped->model.markers[k].name, (int)biped->model.markers[k].node);
+	}
 	platform_log("h3 characters: %s (%s): %ld nodes, %ld markers, look '%s', pill %.2f/%.2f radius %.2f, camera %.2f/%.2f", biped->name,
 		path, biped->model.node_count, biped->model.marker_count, look, biped->standing, biped->crouching, biped->radius,
 		biped->camera_standing, biped->camera_crouching);

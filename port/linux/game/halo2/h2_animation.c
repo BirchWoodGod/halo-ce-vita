@@ -3078,8 +3078,16 @@ H2_ALIGN static void graph_tables(struct h2_graph *graph)
 		}
 	}
 	for (s = 0; getenv("HALO_H2_DEBUG") && s < graph->seat_count; s++)
-		platform_log("h2 animation: seat %s: %d classes%s", graph->seats[s].label, (int)graph->seats[s].class_count,
-			graph->seats[s].alias ? " (another's)" : "");
+	{
+		char labels[512];
+		long length = 0, c;
+
+		labels[0] = 0;
+		for (c = 0; c < graph->seats[s].class_count && length < (long)sizeof(labels) - 40; c++)
+			length += snprintf(labels + length, sizeof(labels) - (size_t)length, " %s", graph->seats[s].classes[c].label);
+		platform_log("h2 animation: seat %s: %d classes%s:%s", graph->seats[s].label, (int)graph->seats[s].class_count,
+			graph->seats[s].alias ? " (another's)" : "", labels);
+	}
 }
 
 H2_ALIGN static short ce_animation_new(struct h2_graph *graph)

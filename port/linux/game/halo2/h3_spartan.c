@@ -1434,7 +1434,12 @@ H3_ALIGN static short material_for(struct h3_cache *cache, struct h3_spartan *sp
 			return i;
 	}
 	if (!h3_cache_tag_get(cache, method, &t) || t.group_tag != 'rmsh' || spartan->material_count >= H3_SPARTAN_MAXIMUM_MATERIALS)
+	{
+		if (getenv("HALO_H3_DISPLAY_LOG") && method != NONE && h3_cache_tag_get(cache, method, &t))
+			platform_log("h3 spartan: material %s: group %c%c%c%c - not drawn", h3_cache_tag_name(cache, method),
+				(int)(t.group_tag >> 24) & 255, (int)(t.group_tag >> 16) & 255, (int)(t.group_tag >> 8) & 255, (int)t.group_tag & 255);
 		return NONE;
+	}
 	path = h3_cache_tag_name(cache, method);
 	name = strrchr(path, '\\');
 	name = name ? name + 1 : path;
