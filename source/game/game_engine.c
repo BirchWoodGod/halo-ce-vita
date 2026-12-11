@@ -8696,7 +8696,7 @@ real game_engine_get_damage_multiplier(
 long game_engine_remap_vehicle(
 	long vehicle_definition_index)
 {
-	long result = vehicle_definition_index; HALO2(extern int halo2_mode_rules_vehicles_by_placement(void); if (halo2_mode_rules_vehicles_by_placement()) return global_variant.universal_variant.vehicle_set == _game_engine_vehicles_none ? NONE : result;)
+	long result = vehicle_definition_index; HALO2(extern long halo2_mode_rules_vehicle_set_remap(long, int, int, int); long h2_remapped = game_engine ? halo2_mode_rules_vehicle_set_remap(result, global_variant.universal_variant.vehicle_set, game_variant_options_get()->vehicle_set[0], game_variant_options_get()->vehicle_set[1]) : -2; if (h2_remapped != -2) return h2_remapped;)
 
 	HALO2(HALO2_HOOK_VEHICLE_REMAP(result)) if (mcc_vehicle_placement_rules())
 		return result;

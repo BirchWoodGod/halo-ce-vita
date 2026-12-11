@@ -1036,6 +1036,53 @@ int halo2_mode_rules_vehicles_by_placement(void)
 #endif
 }
 
+/* (game_engine.c game_engine_remap_vehicle, combined build - the Fable milestone A audit's B-2) the vehicle a Halo 2
+level's placement makes under the variant's vehicle set, or -2 where Halo's own remap decides: "none" makes none; the
+stock sets - "map default", and the Warthog set the stock Slayer/CTF variants carry with their teams' sets untouched -
+make the map's own vehicles (h2_rules picks them per game type); a set the variant names - Ghosts, the tank, or the
+Warthog set with its teams' sets changed - keeps the Halo 2 vehicles of that kind only (Warthog: "warthog"; Ghost:
+"ghost"; tank: "scorpion" or "wraith"). set: universal_variant's (game_engine_race.c's _game_engine_vehicles_*:
+0 default, 1 none, 2 warthog, 3 ghost, 4 tank); team0/team1: the per-team sets (0 untouched).
+HALO_H2_VEHICLE_SET_ALL=1: every placement whatever the set, as mp1 had it */
+long halo2_mode_rules_vehicle_set_remap(long vehicle_definition_index, int set, int team0, int team1)
+{
+#ifdef HALO_HALO2
+	char const *name;
+	char const *kinds[2] = { NULL, NULL };
+
+	if (!halo2_mode_rules_vehicles_by_placement())
+		return -2;
+	if (set == 1)
+		return NONE;
+	if (set == 0 || (set == 2 && team0 == 0 && team1 == 0) ||
+		(getenv("HALO_H2_VEHICLE_SET_ALL") && atoi(getenv("HALO_H2_VEHICLE_SET_ALL"))))
+	{
+		return vehicle_definition_index;
+	}
+	if (set == 2)
+		kinds[0] = "warthog";
+	else if (set == 3)
+		kinds[0] = "ghost";
+	else if (set == 4)
+	{
+		kinds[0] = "scorpion";
+		kinds[1] = "wraith";
+	}
+	else
+		return vehicle_definition_index;
+	name = vehicle_definition_index != NONE ? tag_get_name(vehicle_definition_index) : NULL;
+	if (name && ((kinds[0] && strstr(name, kinds[0])) || (kinds[1] && strstr(name, kinds[1]))))
+		return vehicle_definition_index;
+	return NONE;
+#else
+	(void)vehicle_definition_index;
+	(void)set;
+	(void)team0;
+	(void)team1;
+	return -2;
+#endif
+}
+
 int halo2_mode_rules_update_items(void)
 {
 #ifdef HALO_HALO2

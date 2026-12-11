@@ -1158,6 +1158,35 @@ H2_ALIGN real h2_spec_projectile_scale(real scale)
 	return h2_spec_damage_on() ? 1.0f : scale;
 }
 
+/* (projectiles.c) the same, for the weapons the spec measured only - combined build, the Fable milestone A audit's
+A-2: measured were the SMG (to 25 wu), magnum, battle rifle, plasma pistol, plasma rifle and the human turret; the
+others (shotgun pellets, needles, the carbine, beam rifle, Brute weapons, vehicle guns...) keep this engine's falloff
+until measured. A Halo 2 projectile tag is named "<weapon> bullet" (h2_weapons.c). HALO_H2_FULL_SCALE_ALL=1: every
+projectile, as round 3 had it */
+H2_ALIGN real h2_spec_projectile_scale_for(long projectile_definition_index, real scale)
+{
+	static char const *const measured[] = { "smg bullet", "magnum bullet", "battle_rifle bullet", "plasma_pistol bullet",
+		"plasma_rifle bullet" };
+	char const *name, *last;
+	size_t k;
+
+	if (!h2_spec_damage_on())
+		return scale;
+	if (getenv("HALO_H2_FULL_SCALE_ALL") && atoi(getenv("HALO_H2_FULL_SCALE_ALL")))
+		return 1.0f;
+	name = projectile_definition_index != NONE ? tag_get_name(projectile_definition_index) : NULL;
+	if (!name)
+		return scale;
+	last = strrchr(name, '\\');
+	last = last ? last + 1 : name;
+	for (k = 0; k < sizeof(measured) / sizeof(measured[0]); k++)
+	{
+		if (!strcmp(last, measured[k]))
+			return 1.0f;
+	}
+	return strstr(last, "turret") ? 1.0f : scale;
+}
+
 /* (damage.c, area_of_effect_cause_damage_to_object) spec h2/combat-damage.md D-12/D-14 (round 3, measured; corrects
 round 2's "origin - 0.165"): an explosion's d is the distance from the blast to the target's collision capsule - a live
 biped is a vertical capsule of radius r whose axis runs from r to H above its origin (its feet): d = (the distance from
@@ -1237,13 +1266,21 @@ H2_ALIGN real h2_spec_area_distance(long object_index, real_point3d const *epice
 
 /* spec h2/combat-damage.md D-15b (round 3, measured: 25 of 25 sticks killed a full-health dummy): a plasma grenade
 stuck to a unit kills it outright with its attached-explosion damage, then the explosion hits everyone else by D-12.
-TRUE with the spec's damage rules on when the object it is stuck to is a unit (projectiles.c, Halo 2 mode's attached
-detonation damage) */
+TRUE with the spec's damage rules on when the object it is stuck to is an infantry biped (projectiles.c, Halo 2
+mode's attached detonation damage). Combined build, the Fable milestone A audit's A-1: the spec measured bipeds only,
+so vehicles (a Scorpion, Wraith, Banshee, Phantom, turret) and Hunters (never measured) take the grenade's ordinary
+damage. HALO_H2_STUCK_KILLS_ALL_UNITS=1: every unit, as round 3 had it */
 boolean h2_spec_stuck_kills(long object_index)
 {
 	struct object_datum *object;
+	char const *name;
 
 	if (!h2_spec_damage_on() || object_index == NONE || (object = object_try_and_get(object_index)) == NULL)
 		return FALSE;
-	return TEST_FLAG(_object_mask_unit, object->object.type);
+	if (getenv("HALO_H2_STUCK_KILLS_ALL_UNITS") && atoi(getenv("HALO_H2_STUCK_KILLS_ALL_UNITS")))
+		return TEST_FLAG(_object_mask_unit, object->object.type);
+	if (object->object.type != _object_type_biped)
+		return FALSE;
+	name = tag_get_name(object->definition_index);
+	return !(name && strstr(name, "hunter"));
 }

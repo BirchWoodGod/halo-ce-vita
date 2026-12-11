@@ -1355,6 +1355,19 @@ H2_ALIGN static struct spec_shield const *spec_shield_of(long object_index)
 	{
 		return NULL;
 	}
+	/* (combined build, the Fable milestone A audit's A-6: the plain row is the minor Elite's, which the spec measured;
+	an Elite of another character - stealth, spec-ops, honor guard, zealot, heretic: a variant named "elite_<other>" -
+	keeps its tag's shield timing. HALO_H2_SPEC_SHIELDS_ALL_ELITES=1: every non-major/ultra Elite, as round 3) */
+	if (s->kind == SPEC_KIND_ELITE && s->rank == SPEC_RANK_PLAIN &&
+		!(getenv("HALO_H2_SPEC_SHIELDS_ALL_ELITES") && atoi(getenv("HALO_H2_SPEC_SHIELDS_ALL_ELITES"))))
+	{
+		struct actor_datum *actor = actor_try_and_get(actor_index);
+		char const *name = actor ? spec_variant_name(actor) : "-";
+		char const *rank = strchr(name, '_'), *space = strchr(name, ' ');
+
+		if (rank && (!space || rank < space) && strncmp(rank, "_minor", 6))
+			return NULL;
+	}
 	for (k = 0; k < NUMBEROF(spec_shields); k++)
 	{
 		if (spec_shields[k].kind == s->kind && spec_shields[k].rank == s->rank)
@@ -1589,8 +1602,19 @@ H2_ALIGN boolean h2_ai_spec_no_friend_knowledge(
 {
 	struct actor_datum *actor;
 
+	short kind;
+
 	if (source_actor_index == NONE || !spec_on() || !(actor = actor_try_and_get(actor_index)))
 		return FALSE;
+	/* (combined build, the Fable milestone A audit's A-3: only the kinds the spec measured - Covenant Grunts, Elites
+	and Jackals; Flood, Sentinels, Brutes, Hunters and the rest keep this engine's sharing. HALO_H2_SPEC_FRIENDS_ALL=1:
+	every Covenant actor, as round 3) */
+	kind = spec_kind_of(actor);
+	if (!(getenv("HALO_H2_SPEC_FRIENDS_ALL") && atoi(getenv("HALO_H2_SPEC_FRIENDS_ALL"))) &&
+		kind != SPEC_KIND_GRUNT && kind != SPEC_KIND_ELITE && kind != SPEC_KIND_JACKAL)
+	{
+		return FALSE;
+	}
 	return spec_covenant(actor);
 }
 
@@ -1618,6 +1642,14 @@ H2_ALIGN boolean h2_ai_spec_leader_rule(
 	long actor_index)
 {
 	struct actor_datum *actor;
+	short kind;
 
-	return spec_on() && (actor = actor_try_and_get(actor_index)) != NULL && spec_covenant(actor);
+	if (!spec_on() || (actor = actor_try_and_get(actor_index)) == NULL || !spec_covenant(actor))
+		return FALSE;
+	/* (combined build, the Fable milestone A audit's A-4: off only where the spec has the answer - Grunts, whose squad
+	rule replaces it, and Jackals, of whom none fled; Elites, Brutes, Hunters, Flood and the rest keep this engine's
+	panic, as the replacement does nothing for them. HALO_H2_SPEC_LEADER_ALL=1: every Covenant actor, as round 3) */
+	kind = spec_kind_of(actor);
+	return kind == SPEC_KIND_GRUNT || kind == SPEC_KIND_JACKAL ||
+		(getenv("HALO_H2_SPEC_LEADER_ALL") && atoi(getenv("HALO_H2_SPEC_LEADER_ALL")));
 }

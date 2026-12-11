@@ -1574,7 +1574,7 @@ static void projectile_collision(
 
 		damage_data_new(&damage, definition->projectile.impact_damage.index);
 		SET_FLAG(damage.flags, _damage_from_weapon_bit, TRUE);
-		damage.scale = damage_scale; HALO2({ extern real h2_spec_projectile_scale(real scale); damage.scale = h2_spec_projectile_scale(damage.scale); })
+		damage.scale = damage_scale; HALO2({ extern real h2_spec_projectile_scale_for(long projectile_definition_index, real scale); damage.scale = h2_spec_projectile_scale_for(projectile->definition_index, damage.scale); })
 		damage.owner_player_index = projectile->object.owner_player_index;
 		damage.owner_object_index = projectile->object.owner_object_index;
 		damage.owner_team_index = projectile->object.owner_team_index;
