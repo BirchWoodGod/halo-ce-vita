@@ -540,7 +540,9 @@ short h3_anim_swap_ticks_extra(long unit_index, short engine_ticks, short held)
 	if (counts.tick[k] != now)
 	{
 		/* (a gap - a revert, a tick missed - starts again) */
-		counts.updates[k] = held > 0 ? (counts.tick[k] == now - 1 ? counts.updates[k] + 1 : 1) : 0;
+		/* (an update or two without a read - a busy frame - still counts as held) */
+		counts.updates[k] = held > 0 ? (counts.updates[k] > 0 && counts.tick[k] != NONE && now - counts.tick[k] <= 3 && now > counts.tick[k] ?
+			counts.updates[k] + (short)(now - counts.tick[k]) : 1) : 0;
 		counts.tick[k] = now;
 	}
 	player = player_try_and_get(unit->unit.player_index);
@@ -1008,39 +1010,6 @@ static struct
 	long tick[AN_UNITS];
 	real_vector2d forward[AN_UNITS];
 } an_facings;
-
-/* spec h3/animation.md AN-30: an AI's death animation plays to its last
-frame (frames - 1 updates) and holds it - no relaxation pose. This engine
-held the frame before the last (the dying animation's end steps one back):
-a dead AI's finished death (the engine's "ignore translation" mark) is put
-on its last frame. Rule "deaths" (AI only: the player's Spartan hands over
-to its relaxation pose, AN-12). */
-static void an_deaths_update(void)
-{
-	struct object_iterator iterator;
-	struct unit_datum *unit;
-
-	object_iterator_new(&iterator, _object_mask_biped, 0);
-	while ((unit = (struct unit_datum *)object_iterator_next(&iterator)) != NULL)
-	{
-		struct animation const *animation;
-
-		if (!TEST_FLAG(unit->object.damage_flags, _object_dead_bit) || unit->unit.player_index != NONE ||
-			unit->unit.animation.state != _unit_state_dying ||
-			!TEST_FLAG(unit->unit.animation.flags, _unit_animation_ignore_translation_bit))
-		{
-			continue;
-		}
-		animation = an_animation(unit->object.animation.animation_graph_index, unit->object.animation.state.index);
-		if (animation && animation->frame_count >= 2 && unit->object.animation.state.frame_index == animation->frame_count - 2)
-		{
-			unit->object.animation.state.frame_index = (short)(animation->frame_count - 1);
-			if (an_log())
-				platform_log("h3 anim %ld: unit %lx holds its death's last frame %d", (long)game_time_get(), (unsigned long)iterator.index,
-					(int)animation->frame_count - 1);
-		}
-	}
-}
 
 static void an_facings_update(void)
 {
@@ -1543,7 +1512,33 @@ short h3_anim_base_steps(long unit_index, struct animation_state const *state)
 	real rate, walk, before;
 	short steps;
 
-	if (!an_on("cycles") || !(unit = unit_try_and_get(unit_index)) || state != &unit->object.animation.state)
+	if (!(unit = unit_try_and_get(unit_index)) || state != &unit->object.animation.state)
+		return 1;
+	/* spec h3/animation.md AN-30: an AI's death animation plays to its last
+	frame (frames - 1 updates) and holds it - no relaxation pose. This engine's
+	finished death (its "ignore translation" mark) steps on each update and is
+	put back a frame - the frame before the last, held. Here a finished AI
+	death is put on its last frame and not stepped again. Rule "deaths" (AI
+	only: the player's Spartan hands over to its relaxation pose, AN-12). */
+	if (unit->unit.player_index == NONE && unit->unit.animation.state == _unit_state_dying &&
+		TEST_FLAG(unit->object.damage_flags, _object_dead_bit) &&
+		TEST_FLAG(unit->unit.animation.flags, _unit_animation_ignore_translation_bit) && an_on("deaths"))
+	{
+		struct animation const *animation = an_animation(unit->object.animation.animation_graph_index, state->index);
+
+		if (animation && animation->frame_count >= 2 && state->frame_index >= animation->frame_count - 2)
+		{
+			if (state->frame_index == animation->frame_count - 2)
+			{
+				((struct animation_state *)state)->frame_index = (short)(animation->frame_count - 1);
+				if (an_log())
+					platform_log("h3 anim %ld: unit %lx holds its death's last frame %d", (long)game_time_get(), (unsigned long)unit_index,
+						(int)animation->frame_count - 1);
+			}
+			return 0;
+		}
+	}
+	if (!an_on("cycles"))
 		return 1;
 	slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index) & (AN_UNITS - 1);
 	if (!an_cycle_rate(unit, &rate, &walk))
@@ -1684,8 +1679,6 @@ void h3_anim_update(void)
 	if (!h3_level_direct_loaded())
 		return;
 	an_facings_update();
-	if (an_on("deaths"))
-		an_deaths_update();
 	if (an_on("seats"))
 		an_seats_update();
 	an_script_update();

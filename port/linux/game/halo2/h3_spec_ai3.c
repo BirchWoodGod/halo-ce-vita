@@ -665,8 +665,8 @@ static void a3_packs_update(long tick)
 			continue;
 		/* (no grenade: the check never comes) */
 		actor->control.grenade_last_check_time = tick;
-		/* (backing off: away from its target at ~0.27 wu/s - a throttle of 0.37 here (0.22 gave 0.16 wu/s, run
-		ai-pack-p4; INFERRED, tuned to the measured speed) */
+		/* (backing off: away from its target at ~0.27 wu/s - a throttle of 0.52 here (0.22 gave 0.16 wu/s, run
+		ai-pack-p4; 0.37 gave 0.19-0.21, run c1-pack; INFERRED, tuned to the measured speed) */
 		if (target)
 		{
 			real dx = unit->object.position.x - target->object.position.x, dy = unit->object.position.y - target->object.position.y;
@@ -674,8 +674,8 @@ static void a3_packs_update(long tick)
 
 			if (d > 0.01f)
 			{
-				unit->unit.throttle.i = dx / d * 0.37f;
-				unit->unit.throttle.j = dy / d * 0.37f;
+				unit->unit.throttle.i = dx / d * 0.52f;
+				unit->unit.throttle.j = dy / d * 0.52f;
 				unit->unit.throttle.k = 0.0f;
 			}
 		}
