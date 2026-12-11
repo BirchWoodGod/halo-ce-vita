@@ -139,6 +139,27 @@ void h3_spec_player_update(void)
 		return;
 	if (sp.log < 0)
 		sp.log = getenv("HALO_H3_SPEC_LOG") && atoi(getenv("HALO_H3_SPEC_LOG"));
+	/* (combined build, the Fable h3-build2 audit's F4 / B4: a new level or a revert - time going back - forgets every
+	unit's state: a switch request's tick left in a checkpoint's future cut every battle rifle burst to one round) */
+	{
+		extern unsigned long halo_map_generation;
+		static unsigned long generation = ~0UL;
+		static long last_tick = -1;
+		long i;
+
+		if (generation != halo_map_generation || tick < last_tick)
+		{
+			for (i = 0; i < SP_MAXIMUM_UNITS; i++)
+			{
+				sp.unit[i] = NONE;
+				sp.request_tick[i] = NONE;
+				sp.switch_tick[i] = NONE;
+			}
+			sp.next = 0;
+		}
+		generation = halo_map_generation;
+		last_tick = tick;
+	}
 	data_iterator_new(&iterator, player_data);
 	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
 	{

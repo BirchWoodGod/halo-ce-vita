@@ -172,6 +172,19 @@ boolean h3_spec_ai(void)
 	return sa.on && h3_spec_rules() && !game_engine_running();
 }
 
+/* (combined build, the Fable h3-build2 audit's F3) the AI firing patterns - the variants' rate of fire, burst
+length and error by the variant's name, and the bursts ended here - OFF by default: keyed on the variant name they
+also drove turret and vehicle weapons, and the Grunt plasma pistol moved away from the measured pattern. The other AI
+rules (status, Brute charge and melee delay, panic chances) stay. HALO_H3_SPEC_AI_FIRE=1: on, as round 2 */
+static boolean sa_fire_patterns(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = getenv("HALO_H3_SPEC_AI_FIRE") && atoi(getenv("HALO_H3_SPEC_AI_FIRE"));
+	return on;
+}
+
 /* (tests, h3_characters.c) HALO_H3_SQUADS_ONLY=prefix,prefix..: a squad
 whose name begins with one of them is made, no other */
 boolean h3_spec_squad_wanted(char const *name)
@@ -342,7 +355,7 @@ static void sa_variants_update(void)
 			variant->ranged_combat.melee_range = SA_BRUTE_CHARGE_RANGE;
 			variant->ranged_combat.melee_abort_range = MAX(variant->ranged_combat.melee_abort_range, SA_BRUTE_CHARGE_RANGE + 1.0f);
 		}
-		if (r == NONE)
+		if (r == NONE || !sa_fire_patterns())
 			continue;
 		{
 			struct sa_rule const *rule = &sa_rules[r];
@@ -691,6 +704,22 @@ H2_ALIGN void h3_spec_ai_update(void)
 		return;
 	sa_variants_update();
 	tick = (long)game_time_get();
+	/* (combined build, the Fable h3-build2 audit's F4: a new level or a revert - time going back - starts every
+	actor's state again; its accuracy's clock otherwise lay in the checkpoint's future) */
+	{
+		extern unsigned long halo_map_generation;
+		static unsigned long generation = ~0UL;
+		static long last_tick = -1;
+		long k;
+
+		if (generation != halo_map_generation || tick < last_tick)
+		{
+			for (k = 0; k < MAXIMUM_ACTORS; k++)
+				sa_actors[k].actor_index = NONE;
+		}
+		generation = halo_map_generation;
+		last_tick = tick;
+	}
 	data_iterator_new(&iterator, actor_data);
 	while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
 	{
@@ -700,7 +729,8 @@ H2_ALIGN void h3_spec_ai_update(void)
 			continue;
 		if (sa_actors[absolute].actor_index != iterator.datum_index)
 			sa_actor_new(absolute, iterator.datum_index, actor);
-		sa_bursts(absolute, iterator.datum_index, actor, tick);
+		if (sa_fire_patterns())
+			sa_bursts(absolute, iterator.datum_index, actor, tick);
 		sa_status(absolute, iterator.datum_index, actor, tick);
 	}
 }

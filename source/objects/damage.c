@@ -2810,7 +2810,7 @@ static void area_of_effect_cause_damage_to_object(
 
 		HALO2({ void h3_spec_log_explosion(long object_index, long definition_index, real distance, real scale); h3_spec_log_explosion(object_index, damage->definition_index, distance, scale); })
 		if (scale > 0.f)
-		{ HALO2(real h3_multiplier = damage->multiplier; { boolean h3_spec_explosion_kills_inside(long definition_index, real distance); /* port: spec h3/grenades.md X-4: inside the body, a kill */ if (h3_spec_explosion_kills_inside(damage->definition_index, distance)) damage->multiplier *= 1000.f; })
+		{ HALO2(real h3_multiplier = damage->multiplier; { boolean h3_spec_explosion_kills_inside_object(long object_index, long definition_index, real distance); /* port: spec h3/grenades.md X-4: inside the body, a kill (a Spartan only) */ if (h3_spec_explosion_kills_inside_object(object_index, damage->definition_index, distance)) damage->multiplier *= 1000.f; })
 			object_cause_damage(
 				damage,
 				object_index,

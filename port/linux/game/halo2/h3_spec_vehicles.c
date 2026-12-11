@@ -122,7 +122,11 @@ static boolean sv_on(void)
 {
 	if (sv.on < 0)
 	{
-		sv.on = !(getenv("HALO_H3_SPEC_VEHICLES") && !atoi(getenv("HALO_H3_SPEC_VEHICLES")));
+		/* (combined build, the Fable h3-build2 audit's F1/F2: OFF by default - the governor drove AI and bot
+		drivers at full throttle, took any stick past 0.1 as full, shoved vehicles into walls and up slopes and
+		doubled an aircraft's speed along a pitched nose; the stock physics drive until a vehicle round fixes it.
+		HALO_H3_SPEC_VEHICLES=1: on, as round 2 had it) */
+		sv.on = getenv("HALO_H3_SPEC_VEHICLES") && atoi(getenv("HALO_H3_SPEC_VEHICLES"));
 		sv.log = getenv("HALO_H3_SPEC_VEHICLE_LOG") && atoi(getenv("HALO_H3_SPEC_VEHICLE_LOG"));
 	}
 	return sv.on && h3_spec_rules();

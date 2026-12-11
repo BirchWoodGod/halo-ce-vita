@@ -159,6 +159,24 @@ boolean h3_spec_explosion_kills_inside(long definition_index, real distance)
 		strstr(name, "gauss"));
 }
 
+/* (damage.c) the same for one object - combined build, the Fable h3-build2 audit's F6: the spec measured the kill on a
+full Spartan only, so only a Spartan biped (the player's: masterchief / spartan in its tag's name) is killed inside;
+Brutes, Grunts, Elites, Hunters and the rest take the blast as before. HALO_H3_INSIDE_KILL_ALL=1: anyone, as round 2 */
+boolean h3_spec_explosion_kills_inside_object(long object_index, long definition_index, real distance)
+{
+	struct object_datum *object;
+	char const *name;
+
+	if (!h3_spec_explosion_kills_inside(definition_index, distance))
+		return FALSE;
+	if (getenv("HALO_H3_INSIDE_KILL_ALL") && atoi(getenv("HALO_H3_INSIDE_KILL_ALL")))
+		return TRUE;
+	if (object_index == NONE || !(object = object_try_and_get(object_index)) || object->object.type != _object_type_biped)
+		return FALSE;
+	name = tag_get_name(object->definition_index);
+	return name && (strstr(name, "masterchief") || strstr(name, "spartan"));
+}
+
 /* ---------- falls */
 
 /* spec h3/damage.md D-16: multiplayer (Slayer defaults) takes no falling
@@ -191,6 +209,8 @@ void h3_spec_log_explosion(long object_index, long definition_index, real distan
 #include "game/game_globals.h"
 #include "objects/damage_effect_definitions.h"
 #include "game/game.h"
+#include "game/cheats.h"
+#include "units/biped_definitions.h"
 #include "items/projectiles.h"
 #include "items/weapons.h"
 #include "items/projectile_definitions.h"
@@ -667,7 +687,11 @@ boolean h3_spec_player_fall(long biped_index, real collision_velocity, boolean i
 	if (!h3_spec_rules() || h3_spec_multiplayer() || unit->unit.player_index == NONE || !(f = sr_falling_block()))
 		return FALSE;
 	s = SR_FALL_SLOPE * (v - SR_FALL_ZERO);
-	if (immune || s < SR_FALL_APPLIED || f->falling_damage.index == NONE)
+	/* (combined build, the Fable h3-build2 audit's F5: an immune unit - no-falling-damage, a biped immune to it,
+	the deathless harness - goes the engine's own way, which honours it) */
+	if (immune)
+		return FALSE;
+	if (s < SR_FALL_APPLIED || f->falling_damage.index == NONE)
 		return TRUE;
 	/* (a second touch within 2 ticks: nothing) */
 	for (k = 0; k < 8; k++)
@@ -714,6 +738,32 @@ void h3_spec_player_fall_in_air(long biped_index)
 	down = -unit->object.translational_velocity.k * TICKS_PER_SECOND;
 	if (down <= SR_FALL_DEADLY)
 		return;
+	/* (combined build, the Fable h3-build2 audit's F5: what the engine's own falling kill honours - the unit's
+	no-falling-damage flag, a biped immune to falling damage, the deathless cheat (the campaign harness) -, and
+	the death only through the damage system: the "distance" effect, made deadly for this one hit as the landing's
+	effect is above, not a bare unit_kill. HALO_H3_FALL_KILL_OLD=1: as round 2) */
+	if (!(getenv("HALO_H3_FALL_KILL_OLD") && atoi(getenv("HALO_H3_FALL_KILL_OLD"))))
+	{
+		struct biped_definition *biped_definition = biped_definition_get(unit->definition_index);
+		struct damage_effect_definition *d;
+		struct damage_definition saved;
+
+		if (TEST_FLAG(unit->unit.flags, _unit_no_falling_damage_bit) ||
+			TEST_FLAG(biped_definition->biped.flags, _biped_immune_to_falling_damage_bit) || cheat.deathless_player)
+		{
+			return;
+		}
+		d = damage_effect_definition_get(f->distance_damage.index);
+		saved = d->damage;
+		d->damage.damage_minimum = 0.0f;
+		d->damage.damage_lower_bound = d->damage.damage_upper_bound = 1000.0f;
+		damage_data_new(&damage, f->distance_damage.index);
+		object_cause_damage(&damage, biped_index, NONE, NONE, NONE, NULL);
+		d->damage = saved;
+		if (sr_fuse_log > 0)
+			platform_log("h3 spec: player %lx: deadly fall in the air at %.3f wu/s down", (unsigned long)biped_index, down);
+		return;
+	}
 	damage_data_new(&damage, f->distance_damage.index);
 	object_cause_damage(&damage, biped_index, NONE, NONE, NONE, NULL);
 	/* (the spec's effect: 70 + 170, far past the vitality - this kit's
