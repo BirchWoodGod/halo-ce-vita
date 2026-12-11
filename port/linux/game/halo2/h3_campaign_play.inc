@@ -215,6 +215,45 @@ static void play_path_search(long unit, real_point3d const *here)
 	/* (h3-camp3, Fable "nav assists toward zero": a goal over no ground of the made BSP - in the next BSP, past a seam -:
 	the made BSP's ground nearest it on the line back toward him, searched to, then straight on across the seam (before:
 	straight at the goal from where he stood, into walls, and a nav assist). HALO_H3_PLAY_SEAM_GOAL=0: as before) */
+	/* (h3-camp6, round 5's C2/C4: the line back from such a goal met the made BSP's ground beside him - 100's beach: -207 108,
+	under a cliff, 62 units from vol_cell_a_start; 010's 4>5: -62.6 36.0, a gap in both BSPs - and he walked at the cliff
+	until an assist. A player goes the way the level opens: the zone-set trigger volume whose zone set holds the goal's BSP,
+	on the made BSP's ground, nearest by him-to-it plus it-to-the-goal, is walked to first. HALO_H3_PLAY_SEAM_ZONE=0: not) */
+	if (goal_surface == NONE && start_surface != NONE && !(getenv("HALO_H3_PLAY_SEAM_ZONE") && !atoi(getenv("HALO_H3_PLAY_SEAM_ZONE"))))
+	{
+		float p[3] = { h3p.goal.x, h3p.goal.y, h3p.goal.z + 0.3f };
+		long goal_bsp = h3_level_point_bsp(p, 0xFFFFFFFFUL), k, best = NONE;
+		float best_score = 1.0e9f;
+		real_point3d best_ground;
+
+		for (k = 0; goal_bsp >= 0 && goal_bsp < 32 && k < h3s.zone_set_volume_count; k++)
+		{
+			long volume = h3s.zone_set_volumes[k].volume, zone_set = h3s.zone_set_volumes[k].zone_set;
+			real_point3d middle, ground;
+			float score;
+
+			if (volume < 0 || volume >= h3s.volume_count || zone_set < 0 || zone_set >= h3s.zone_set_count || zone_set == h3s.zone_set ||
+				!(h3s.zone_set_bsps[zone_set] & (1UL << goal_bsp)) || h3p.volume_given_up[volume] || player_in_volume(volume))
+				continue;
+			volume_centre(volume, 0.5f, &middle);
+			if (play_ground(&middle, &ground) == NONE || fabsf(ground.z - middle.z) > 6.0f)
+				continue;
+			score = sqrtf(distance_squared3d(here, &ground)) + sqrtf(distance_squared3d(&ground, &h3p.goal));
+			if (score < best_score)
+				best = volume, best_score = score, best_ground = ground;
+		}
+		if (best != NONE && best_score < 2.5f * sqrtf(distance_squared3d(here, &h3p.goal)) + 20.0f)
+		{
+			goal = best_ground;
+			goal_surface = play_ground(&best_ground, &goal);
+			if (h3s.clock - h3p.seam_goal_logged >= 300)
+			{
+				h3p.seam_goal_logged = h3s.clock;
+				run_event("path", "the goal at %.1f %.1f %.1f is in BSP %ld, not made: walks first to %s (zone set %s's trigger volume) at %.1f %.1f %.1f",
+					h3p.goal.x, h3p.goal.y, h3p.goal.z, goal_bsp, h3s.volumes[best].name, "the next", goal.x, goal.y, goal.z);
+			}
+		}
+	}
 	if (goal_surface == NONE && start_surface != NONE && !(getenv("HALO_H3_PLAY_SEAM_GOAL") && !atoi(getenv("HALO_H3_PLAY_SEAM_GOAL"))))
 	{
 		float dx = here->x - h3p.goal.x, dy = here->y - h3p.goal.y, dz = here->z - h3p.goal.z;
