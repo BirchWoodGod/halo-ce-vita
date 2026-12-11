@@ -1,0 +1,1018 @@
+/*
+H3_ANIM.C
+
+port: Halo 3's animation rules that change play, from the written Halo 3
+behaviour specs (clean-room builder, animation round 1: spec h3/animation.md,
+animation-graphs.md, animation-gameplay.md). On a Halo 3 level only;
+HALO_H3_ANIM_SPEC=0 turns every rule here off (the engine's own timing, as
+before this round). The animations' lengths and key frames are the made
+graphs' own (h3_animation.c reads them from the disc's graphs).
+
+- grenade: in the hand in update 1, let go on the third-person key frame
+  (update 8), the weapon back on the throw's last frame (37)  (AN-8, A-3, A-7)
+- melee: ready again at max(first-person, third-person - 1) frames  (AN-7, A-9)
+- reload: usable at the first-person allow-interrupt frame or the
+  third-person reload's end, the earlier  (AN-6, A-8; h3_gameplay.c's reload)
+- switch: begins on Y's release; put-away, then in the hand, then ready
+  (25 / 24 updates)  (AN-9, A-10; player_control.c, units.c)
+- seats: the exit animation from its frame 0, the unit let go on its last
+  frame  (AN-14, A-11)
+- movement: the move cycle's playback rate by speed (AN-1 table), crouching
+  at a full stick (AN-2), turning in place past 80 degrees (AN-3)
+- poses: the upper body 60 degrees off the body running forward, the head
+  45 (AN-4, pose only)
+- hits: Spartans never flinch (AN-11)
+- AI: an AI biped moves at its move animation's own speed (AN-16)
+
+Logs: HALO_H3_ANIM_LOG=1 (2: also the AI's speeds).
+
+The animation trace (tests only): HALO_H3_ANIM_TRACE=FILE writes a CSV row
+per tick per player unit (HALO_H3_ANIM_TRACE_AI=1: every biped) - the unit's
+animation state, its base / action / overlay animations and frames, its
+speed, facing, aim and look relative to the body, its weapon's state and the
+grenade/melee/seat state, its soft ping. A row is written before the tick's
+objects update: the animations are those after the update before, the
+control flags this tick's.
+
+The probe (HALO_TEST_COMMANDS, through h3_equipment.c's "@equip"):
+  @equip an script FILE    FILE's "TICKS COMMAND" lines, on the tick, from
+                           when the player first holds a weapon
+  @equip an press B N [LX LY RX RY]  pad buttons (1 RT, 2 LT, 4 LS, 8 A, 16 B,
+                           64 Y, 128 X, 512 RB) and sticks held N ticks
+  @equip an give NAME      a weapon added to the player's
+  @equip an screens        the player's aim/look screens
+  @equip an movespeeds     each biped kind's move animations' own speeds
+*/
+
+#include "cseries.h"
+#include "h3_anim.h"
+
+#include "cache/cache_files.h"
+#include "game/game.h"
+#include "game/players.h"
+#include "items/weapons.h"
+#include "models/model_animation_definitions.h"
+#include "objects/objects.h"
+#include "tag_files/tag_groups.h"
+#include "units/bipeds.h"
+#include "units/units.h"
+#include "units/unit_definitions.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+void platform_log(char const *format, ...);
+boolean h3_level_direct_loaded(void);
+
+/* ---------- the switch */
+
+boolean h3_anim_spec(void)
+{
+	static int asked = -1;
+
+	if (asked < 0)
+	{
+		char const *value = getenv("HALO_H3_ANIM_SPEC");
+
+		asked = !(value && value[0] == '0');
+	}
+	return asked && h3_level_direct_loaded();
+}
+
+/* ---------- names */
+
+static char const *an_short_name(long definition_index)
+{
+	char const *name = definition_index != NONE ? tag_get_name(definition_index) : NULL;
+	char const *slash = name ? strrchr(name, '\\') : NULL;
+
+	return slash ? slash + 1 : name ? name : "-";
+}
+
+static struct animation const *an_animation(long graph_index, short animation_index)
+{
+	struct animation_graph *graph;
+
+	if (graph_index == NONE || animation_index == NONE)
+		return NULL;
+	graph = animation_graph_definition_get(graph_index);
+	if (!graph || animation_index < 0 || animation_index >= graph->animations.count)
+		return NULL;
+	return TAG_BLOCK_GET_ELEMENT(&graph->animations, animation_index, struct animation);
+}
+
+/* ---------- the unit's animations by the engine's lookup (its stance:
+seat, weapon class, weapon type), h3_animation.c's graph made from the
+disc's */
+
+static struct animation_graph_weapon_class *an_weapon_class(struct unit_datum *unit, struct animation_graph **graph_out)
+{
+	long graph_index = unit_definition_get(unit->definition_index)->object.animation_graph.index;
+	struct animation_graph *graph;
+	struct animation_graph_unit_seat *seat;
+
+	if (graph_index == NONE)
+		return NULL;
+	graph = animation_graph_definition_get(graph_index);
+	if (unit->unit.animation.seat_index < 0 || unit->unit.animation.seat_index >= graph->unit_seats.count)
+		return NULL;
+	seat = TAG_BLOCK_GET_ELEMENT(&graph->unit_seats, unit->unit.animation.seat_index, struct animation_graph_unit_seat);
+	if (unit->unit.animation.weapon_index < 0 || unit->unit.animation.weapon_index >= seat->weapon_classes.count)
+		return NULL;
+	*graph_out = graph;
+	return TAG_BLOCK_GET_ELEMENT(&seat->weapon_classes, unit->unit.animation.weapon_index, struct animation_graph_weapon_class);
+}
+
+/* the frame count of the stance's weapon class animation (units.h
+_unit_weapon_class_animation_...), 0 none */
+static short an_class_frames(struct unit_datum *unit, short which)
+{
+	struct animation_graph *graph = NULL;
+	struct animation_graph_weapon_class *weapon_class = an_weapon_class(unit, &graph);
+	short index;
+
+	if (!weapon_class || which >= weapon_class->animations.count)
+		return 0;
+	index = animation_graph_animation_index_get(&weapon_class->animations)[which].animation_index;
+	if (index == NONE || index >= graph->animations.count)
+		return 0;
+	return TAG_BLOCK_GET_ELEMENT(&graph->animations, index, struct animation)->frame_count;
+}
+
+/* the same of the stance's weapon type animation (0 reload, 8 melee) */
+static short an_type_frames(struct unit_datum *unit, short which)
+{
+	struct animation_graph *graph = NULL;
+	struct animation_graph_weapon_class *weapon_class = an_weapon_class(unit, &graph);
+	struct animation_graph_weapon_type *weapon_type;
+	short index;
+
+	if (!weapon_class || unit->unit.animation.weapon_type_index < 0 ||
+		unit->unit.animation.weapon_type_index >= weapon_class->weapon_types.count)
+		return 0;
+	weapon_type = TAG_BLOCK_GET_ELEMENT(&weapon_class->weapon_types, unit->unit.animation.weapon_type_index, struct animation_graph_weapon_type);
+	if (which >= weapon_type->animations.count)
+		return 0;
+	index = animation_graph_animation_index_get(&weapon_type->animations)[which].animation_index;
+	if (index == NONE || index >= graph->animations.count)
+		return 0;
+	return TAG_BLOCK_GET_ELEMENT(&graph->animations, index, struct animation)->frame_count;
+}
+
+static int an_log(void)
+{
+	static int asked = -1;
+
+	if (asked < 0)
+		asked = getenv("HALO_H3_ANIM_LOG") ? atoi(getenv("HALO_H3_ANIM_LOG")) : 0;
+	return asked;
+}
+
+/* ---------- player weapon actions (spec h3/animation.md AN-6..AN-9,
+animation-gameplay.md A-3, A-7..A-10) */
+
+/* spec h3/animation-gameplay.md A-3, animation.md AN-8: on a Halo 3 level
+the grenade is in the hand in update 1 and leaves it on the third-person
+throw's key frame (update 8, frame 8 of 38) - this engine made it in update
+2 and let go on the update before the key frame was shown (7) */
+boolean h3_anim_throw_rules(long unit_index)
+{
+	(void)unit_index;
+	return h3_anim_spec();
+}
+
+boolean h3_anim_throw_release(long unit_index)
+{
+	struct unit_datum *unit = unit_try_and_get(unit_index);
+	struct animation const *animation;
+
+	if (!unit || !h3_anim_spec() || unit->unit.animation.state != _unit_state_throw_grenade)
+		return FALSE;
+	animation = an_animation(unit->object.animation.animation_graph_index, unit->object.animation.state.index);
+	if (!animation || animation->private_key_frame_index <= 0 ||
+		unit->object.animation.state.frame_index < animation->private_key_frame_index)
+	{
+		return FALSE;
+	}
+	if (an_log())
+		platform_log("h3 anim %ld: unit %lx lets go of the grenade at frame %d (key %d)", (long)game_time_get(),
+			(unsigned long)unit_index, (int)unit->object.animation.state.frame_index, (int)animation->private_key_frame_index);
+	return TRUE;
+}
+
+/* spec h3/animation.md AN-7, animation-gameplay.md A-9: the weapon is
+ready again in update max(first-person strike frames, third-person strike
+frames - 1) - AR 30, magnum 29 -; this engine's player melee ran 3/4 of the
+first-person strike (AR 23). The strike's hit keeps its update (the ticks
+before the attack tick stay as they were). The busy ticks end the update
+before the weapon fires (ticks N: the first round in update N + 1). */
+void h3_anim_player_melee(long biped_index, long weapon_index, char *ticks, char *attack_tick)
+{
+	struct unit_datum *unit = unit_try_and_get(biped_index);
+	short first_person, third_person = 0, ready, hit;
+
+	if (!unit || !h3_anim_spec() || weapon_index == NONE)
+		return;
+	first_person = weapon_get_first_person_animation_time(weapon_index, _weapon_first_person_animation_time_frame_count,
+		_first_person_weapon_animation_melee, NONE);
+	if (unit->unit.animation.action == 7)
+	{
+		struct animation const *animation = an_animation(unit_definition_get(unit->definition_index)->object.animation_graph.index,
+			unit->unit.animation.action_animation.index);
+
+		if (animation)
+			third_person = animation->frame_count;
+	}
+	ready = MAX(first_person, (short)(third_person - 1));
+	if (ready <= 1 || ready > 127)
+		return;
+	hit = (short)(*ticks - *attack_tick);
+	*ticks = (char)(ready - 1);
+	*attack_tick = (char)MAX(0, *ticks - hit);
+	if (an_log())
+		platform_log("h3 anim %ld: unit %lx melee: first person %d, third person %d frames: ready in update %d (hit %d)",
+			(long)game_time_get(), (unsigned long)biped_index, (int)first_person, (int)third_person, (int)ready, (int)hit);
+}
+
+/* spec h3/animation.md AN-6, animation-gameplay.md A-8: a reload lets the
+weapon fire at the first-person allow-interrupt frame (FIRE) or at the end
+of the holder's third-person reload, whichever comes first (AR/BR: frame 52
+and a 51-frame reload: 51; the magnum 47 of 51, sniper 55 of 73 ...) */
+short h3_anim_reload_ready_cap(long weapon_index, short fire)
+{
+	struct object_datum *weapon = weapon_index != NONE ? object_try_and_get(weapon_index) : NULL;
+	struct unit_datum *unit = weapon && weapon->object.parent_object_index != NONE ?
+		unit_try_and_get(weapon->object.parent_object_index) : NULL;
+	short third_person;
+
+	if (!unit || !h3_anim_spec())
+		return fire;
+	third_person = an_type_frames(unit, 0);
+	if (third_person > 0 && third_person < fire)
+	{
+		if (an_log())
+			platform_log("h3 anim %ld: reload ready at %d (third person's end) not %d", (long)game_time_get(), (int)third_person, (int)fire);
+		return third_person;
+	}
+	return fire;
+}
+
+/* spec h3/animation.md AN-9, animation-gameplay.md A-10: a switch puts the
+old weapon away (the stance's put_away, rifle 6 / pistol 5 frames) and the
+new one is in the hand when that ends; it fires once the new stance's ready
+(19 frames) is over: 25 updates rifle -> pistol, 24 pistol -> rifle from the
+update the switch began (player_control.c: Y's release). This engine
+swapped at once and readied by the weapon's own first-person ready (the
+magnum 22). Players only (the rules were measured on the player). */
+#define AN_SWITCHERS 16
+
+static struct
+{
+	long unit[AN_SWITCHERS];
+	long until[AN_SWITCHERS];      /* the put-away's end (NONE: none playing) */
+	short desired[AN_SWITCHERS];
+	long next;
+} an_switch;
+
+static long an_switch_find(long unit_index, boolean create)
+{
+	long i;
+
+	for (i = 0; i < AN_SWITCHERS; i++)
+	{
+		if (an_switch.unit[i] == unit_index && unit_index != 0)
+			return i;
+	}
+	if (!create)
+		return NONE;
+	i = an_switch.next++ % AN_SWITCHERS;
+	an_switch.unit[i] = unit_index;
+	an_switch.until[i] = NONE;
+	an_switch.desired[i] = NONE;
+	return i;
+}
+
+boolean h3_anim_switch_put_away(long unit_index)
+{
+	struct unit_datum *unit = unit_try_and_get(unit_index);
+	long now = (long)game_time_get(), i;
+
+	if (!unit || !h3_anim_spec() || unit->unit.player_index == NONE || unit->unit.current_weapon_index == NONE)
+		return FALSE;
+	i = an_switch_find(unit_index, TRUE);
+	if (an_switch.until[i] == NONE || an_switch.desired[i] != unit->unit.desired_weapon_index || now > an_switch.until[i] + 60)
+	{
+		short frames = an_class_frames(unit, _unit_weapon_class_animation_put_away);
+
+		an_switch.until[i] = now + frames;
+		an_switch.desired[i] = unit->unit.desired_weapon_index;
+		if (frames > 0)
+			unit_animation_start_action(unit_index, 4);
+		if (an_log())
+			platform_log("h3 anim %ld: unit %lx switch: put-away %d frames", now, (unsigned long)unit_index, (int)frames);
+	}
+	return now < an_switch.until[i];
+}
+
+void h3_anim_switch_ready(long unit_index)
+{
+	struct unit_datum *unit = unit_try_and_get(unit_index);
+	long i = an_switch_find(unit_index, FALSE);
+	short frames;
+	struct weapon_datum *weapon;
+
+	if (i != NONE)
+		an_switch.until[i] = NONE;
+	if (!unit || !h3_anim_spec() || unit->unit.player_index == NONE || unit->unit.current_weapon_index == NONE ||
+		unit->unit.weapon_object_indices[unit->unit.current_weapon_index] == NONE)
+	{
+		return;
+	}
+	frames = an_class_frames(unit, _unit_weapon_class_animation_ready);
+	weapon = weapon_try_and_get(unit->unit.weapon_object_indices[unit->unit.current_weapon_index]);
+	if (frames <= 0 || !weapon)
+		return;
+	weapon->weapon.state_timer = frames;
+	unit_animation_start_action(unit_index, 3);
+	if (an_log())
+		platform_log("h3 anim %ld: unit %lx switch: in hand, ready %d frames", (long)game_time_get(), (unsigned long)unit_index, (int)frames);
+}
+
+/* (player_control.c, each read of a pad) spec h3/animation.md AN-9: the
+switch begins in the first update that sees Y released, not on the press:
+TRUE and *rotate (Y just let go) on a Halo 3 level, FALSE where this
+engine's press rule stays */
+boolean h3_anim_switch_on_release(short gamepad_index, byte held, boolean *rotate)
+{
+	static byte last[4];
+	byte before;
+
+	if (gamepad_index < 0 || gamepad_index >= 4)
+		return FALSE;
+	before = last[gamepad_index];
+	last[gamepad_index] = held;
+	if (!h3_anim_spec())
+		return FALSE;
+	*rotate = before > 0 && held == 0;
+	if (*rotate && an_log())
+		platform_log("h3 anim %ld: pad %d: Y let go after %d", (long)game_time_get(), (int)gamepad_index, (int)before);
+	return TRUE;
+}
+
+/* ---------- the trace */
+
+static struct
+{
+	FILE *file;
+	int asked;      /* -1 not yet */
+	int all;        /* every biped, not only the players' */
+	long last_tick;
+} an_trace = { NULL, -1, 0, -1 };
+
+static real an_yaw(real_vector3d const *v)
+{
+	return (real)atan2(v->j, v->i) * 57.29578f;
+}
+
+static real an_pitch(real_vector3d const *v)
+{
+	real h = sqrtf(v->i * v->i + v->j * v->j);
+
+	return (real)atan2(v->k, h) * 57.29578f;
+}
+
+static real an_wrap(real degrees)
+{
+	while (degrees > 180.0f)
+		degrees -= 360.0f;
+	while (degrees < -180.0f)
+		degrees += 360.0f;
+	return degrees;
+}
+
+static void an_trace_animation(char *out, size_t size, long graph_index, struct animation_state const *state)
+{
+	struct animation const *animation = an_animation(graph_index, state->index);
+
+	if (!animation)
+		snprintf(out, size, "-,,");
+	else
+		snprintf(out, size, "%s,%d,%d", animation->name, (int)state->frame_index, (int)animation->frame_count);
+}
+
+static void an_trace_unit(long tick, long unit_index, struct unit_datum *unit)
+{
+	char base[96], action[96], overlay[96];
+	long graph_index = unit_definition_get(unit->definition_index)->object.animation_graph.index;
+	struct weapon_datum *weapon = NULL;
+	short slot = unit->unit.current_weapon_index;
+	real speed = sqrtf(unit->object.translational_velocity.i * unit->object.translational_velocity.i +
+		unit->object.translational_velocity.j * unit->object.translational_velocity.j) * TICKS_PER_SECOND;
+	real facing = an_yaw(&unit->object.forward);
+	int melee_ticks = -1, airborne = -1;
+	real crouch = 0.0f;
+
+	if (slot >= 0 && slot < MAXIMUM_WEAPONS_PER_UNIT && unit->unit.weapon_object_indices[slot] != NONE)
+		weapon = weapon_try_and_get(unit->unit.weapon_object_indices[slot]);
+	if (unit->object.type == _object_type_biped)
+	{
+		struct biped_datum *biped = (struct biped_datum *)unit;
+
+		melee_ticks = biped->biped.player_melee_ticks;
+		airborne = biped->biped.airborne_ticks;
+		crouch = biped->biped.crouch;
+	}
+	an_trace_animation(base, sizeof(base), unit->object.animation.animation_graph_index, &unit->object.animation.state);
+	an_trace_animation(action, sizeof(action), graph_index, &unit->unit.animation.action_animation);
+	an_trace_animation(overlay, sizeof(overlay), graph_index, &unit->unit.animation.overlay_action_animation);
+	fprintf(an_trace.file,
+		"%ld,%08lx,%s,%d,%d,%d,%d,%s,%s,%s,%.3f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.2f,%d,%d,%lx,%s\n",
+		tick, (unsigned long)unit_index, an_short_name(unit->definition_index), unit->unit.player_index != NONE,
+		TEST_FLAG(unit->object.damage_flags, _object_dead_bit) ? 1 : 0, (int)unit->unit.animation.state,
+		(int)unit->unit.animation.action, base, action, overlay, speed, facing,
+		an_wrap(an_yaw(&unit->unit.aiming_vector) - facing), an_pitch(&unit->unit.aiming_vector),
+		an_wrap(an_yaw(&unit->unit.looking_vector) - facing), an_pitch(&unit->unit.looking_vector),
+		an_wrap(an_yaw(&unit->unit.desired_aiming_vector) - facing),
+		weapon ? an_short_name(weapon->definition_index) : "-", weapon ? (int)weapon->weapon.state : -1,
+		weapon ? (int)weapon->weapon.state_timer : -1, weapon ? (int)weapon->weapon.magazines[0].state : -1,
+		weapon ? (int)weapon->weapon.magazines[0].state_timer : -1, weapon ? (int)weapon->weapon.magazines[0].rounds_loaded : -1,
+		(int)unit->unit.grenade_throw_state, melee_ticks, (int)unit->unit.parent_seat_index, airborne, crouch,
+		(int)unit->unit.current_weapon_index, (int)unit->unit.desired_weapon_index, (unsigned long)unit->unit.control_flags,
+		an_animation(graph_index, unit->unit.animation.soft_ping_animation.index) ?
+			an_animation(graph_index, unit->unit.animation.soft_ping_animation.index)->name : "-");
+}
+
+static void an_trace_update(void)
+{
+	long tick = (long)game_time_get();
+	struct object_iterator iterator;
+	struct unit_datum *unit;
+
+	if (an_trace.asked < 0)
+	{
+		char const *path = getenv("HALO_H3_ANIM_TRACE");
+
+		an_trace.asked = 1;
+		an_trace.all = getenv("HALO_H3_ANIM_TRACE_AI") && atoi(getenv("HALO_H3_ANIM_TRACE_AI"));
+		if (path && path[0])
+		{
+#undef fopen
+			an_trace.file = fopen(path, "w");
+			if (an_trace.file)
+				fprintf(an_trace.file, "#chupa-h3-anim-trace 1\ntick,unit,def,player,dead,ustate,action,base,bframe,bcount,act,aframe,"
+					"acount,ovl,oframe,ocount,speed,facing,aim_yaw,aim_pitch,look_yaw,look_pitch,daim_yaw,weapon,wstate,wtimer,"
+					"mstate,mtimer,rounds,throw,melee,seat,air,crouch,slot,dslot,cflags,sping\n");
+			platform_log("h3 anim: trace %s %s", path, an_trace.file ? "open" : "NOT open");
+		}
+	}
+	if (!an_trace.file || tick == an_trace.last_tick)
+		return;
+	an_trace.last_tick = tick;
+	object_iterator_new(&iterator, _object_mask_biped, 0);
+	while ((unit = (struct unit_datum *)object_iterator_next(&iterator)) != NULL)
+	{
+		if (!an_trace.all && unit->unit.player_index == NONE)
+			continue;
+		an_trace_unit(tick, iterator.index, unit);
+	}
+	if ((tick & 31) == 0)
+		fflush(an_trace.file);
+}
+
+/* ---------- the probe's presses (tests only): "@equip an press B N [LX LY
+RX RY]" holds the pad's buttons B ("@aim pad"'s: 1 RT, 2 LT, 8 A, 16 B, 64 Y,
+128 X, 256 LB, 512 RB) and sticks N game ticks from the next; up to four at
+once, their buttons together */
+
+void test_input_hold_pad(float lx, float ly, float rx, float ry, int trigger, int reads);
+
+#define AN_PRESSES 4
+
+static struct
+{
+	long buttons[AN_PRESSES];
+	long ticks[AN_PRESSES];
+	float sticks[AN_PRESSES][4];
+	boolean held;
+} an_press;
+
+static void an_press_update(void)
+{
+	long buttons = 0;
+	float sticks[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	boolean any = FALSE;
+	int i, k;
+
+	for (i = 0; i < AN_PRESSES; i++)
+	{
+		if (an_press.ticks[i] <= 0)
+			continue;
+		an_press.ticks[i]--;
+		any = TRUE;
+		buttons |= an_press.buttons[i];
+		for (k = 0; k < 4; k++)
+		{
+			if (an_press.sticks[i][k] != 0.0f)
+				sticks[k] = an_press.sticks[i][k];
+		}
+	}
+	if (any || an_press.held)
+		test_input_hold_pad(sticks[0], sticks[1], sticks[2], sticks[3], (int)buttons, any ? 1000 : 0);
+	an_press.held = any;
+}
+
+/* ---------- the probe's script (tests only): "@equip an script FILE" runs
+FILE's "TICKS COMMAND" lines (test commands: "@equip ...") that many game
+ticks after the player first holds a weapon (and the level is 30 ticks
+old), on the tick */
+
+#define AN_SCRIPT_LINES 512
+
+static struct
+{
+	char path[256];
+	boolean started;
+	long count, next;
+	long tick[AN_SCRIPT_LINES];
+	char line[AN_SCRIPT_LINES][120];
+} an_script;
+
+boolean h3_equipment_test_command(char const *command);
+
+static void an_script_update(void)
+{
+	long tick = (long)game_time_get();
+
+	if (an_script.path[0] && !an_script.started)
+	{
+		long player_index = local_player_get_player_index(0);
+		struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+		struct unit_datum *unit = player && player->unit_index != NONE ? unit_try_and_get(player->unit_index) : NULL;
+#undef fopen
+		FILE *file;
+		char text[160];
+		long delay;
+		int used;
+
+		if (!unit || unit->unit.current_weapon_index < 0 || tick <= 30)
+			return;
+		an_script.started = TRUE;
+		an_script.count = an_script.next = 0;
+		file = fopen(an_script.path, "r");
+		while (file && fgets(text, sizeof(text), file) && an_script.count < AN_SCRIPT_LINES)
+		{
+			text[strcspn(text, "\r\n")] = 0;
+			if (text[0] == '#' || sscanf(text, "%ld %n", &delay, &used) < 1 || !text[used])
+				continue;
+			an_script.tick[an_script.count] = tick + delay;
+			snprintf(an_script.line[an_script.count], sizeof(an_script.line[0]), "%s", text + used);
+			an_script.count++;
+		}
+		if (file)
+			fclose(file);
+		platform_log("h3 anim %ld: script %s: %ld commands from now", tick, an_script.path, an_script.count);
+	}
+	while (an_script.next < an_script.count && an_script.tick[an_script.next] <= tick)
+	{
+		platform_log("h3 anim %ld: script: %s", tick, an_script.line[an_script.next]);
+		h3_equipment_test_command(an_script.line[an_script.next]);
+		an_script.next++;
+	}
+}
+
+/* ---------- turning in place (spec h3/animation.md AN-3) */
+
+/* (bipeds.c, a standing biped's turn) the legs stay put while the aim
+swings until aim - facing exceeds 80 degrees (the disc's Spartan
+"stationary turning threshold"; this engine's made biped turned past 60),
+then the 8-frame turn (90 degrees, 11.25 an update) plays. Players only
+(measured on the Spartan); exact-facing turns keep the engine's. */
+boolean h3_anim_turn_threshold(long biped_index, real *cosine_threshold)
+{
+	struct unit_datum *unit = unit_try_and_get(biped_index);
+
+	if (!unit || !h3_anim_spec() || unit->unit.player_index == NONE || *cosine_threshold > 0.98f)
+		return FALSE;
+	*cosine_threshold = 0.17364818f; /* cos 80 */
+	return TRUE;
+}
+
+/* ---------- AI movement (spec h3/animation.md AN-16) */
+
+/* an animation's own speed, wu/s at a frame an update: the root motion its
+frame info carries (dx, dy a frame), over its frames; 0 none */
+static real an_root_speed(long graph_index, short animation_index)
+{
+	static struct
+	{
+		long graph;
+		short animation;
+		real speed;
+	} cache[256];
+	struct animation const *animation = an_animation(graph_index, animation_index);
+	unsigned slot;
+	real dx = 0.0f, dy = 0.0f;
+	short f, size;
+
+	if (!animation || animation->frame_count <= 0)
+		return 0.0f;
+	slot = ((unsigned)graph_index * 31u + (unsigned)animation_index) & 255u;
+	if (cache[slot].graph == graph_index && cache[slot].animation == animation_index && graph_index != 0)
+		return cache[slot].speed;
+	size = animation->frame_info_type == 1 ? 8 : animation->frame_info_type == 2 ? 12 : animation->frame_info_type == 3 ? 16 : 0;
+	for (f = 0; size && f < animation->frame_count; f++)
+	{
+		real const *info = (real const *)animation_get_frame_info(animation, f, size);
+
+		dx += info[0];
+		dy += info[1];
+	}
+	cache[slot].graph = graph_index;
+	cache[slot].animation = animation_index;
+	cache[slot].speed = sqrtf(dx * dx + dy * dy) / animation->frame_count * TICKS_PER_SECOND;
+	return cache[slot].speed;
+}
+
+/* (bipeds.c, an AI biped on this engine's player physics - Halo 3's made
+characters) the AI's speed is its move animation's own, at playback rate 1
+(AN-16: ODST run 1.59, Brute 1.64, Grunt var1 0.90 / var0 0.63, Grunt flee
+run 1.74, Arbiter 2.08 ...): the playing move cycle's root motion (its
+variation's), else the stance's move animation for the way the throttle
+points. This engine moved them at the player's 2.25 / 2.0. Players keep
+theirs (AN-1). */
+void h3_anim_ai_move_speeds(long biped_index, real *forward_speed, real *sideways_speed)
+{
+	struct unit_datum *unit = unit_try_and_get(biped_index);
+	long graph_index;
+	short index = NONE;
+	real speed;
+	static long logged_tick = -1000;
+
+	if (!unit || unit->unit.player_index != NONE || !h3_anim_spec())
+		return;
+	graph_index = unit_definition_get(unit->definition_index)->object.animation_graph.index;
+	if (unit->unit.animation.state >= _unit_state_move_front && unit->unit.animation.state <= _unit_state_move_right)
+		index = unit->object.animation.state.index;
+	else
+	{
+		struct animation_graph *graph = NULL;
+		struct animation_graph_weapon_class *weapon_class = an_weapon_class(unit, &graph);
+		short which = fabsf(unit->unit.throttle.i) >= fabsf(unit->unit.throttle.j) ?
+			(unit->unit.throttle.i >= 0.0f ? _unit_weapon_class_animation_moving_front : _unit_weapon_class_animation_moving_back) :
+			(unit->unit.throttle.j >= 0.0f ? _unit_weapon_class_animation_moving_left : _unit_weapon_class_animation_moving_right);
+
+		if (weapon_class && which < weapon_class->animations.count)
+			index = animation_graph_animation_index_get(&weapon_class->animations)[which].animation_index;
+	}
+	speed = index != NONE ? an_root_speed(graph_index, index) : 0.0f;
+	if (speed < 0.05f)
+		return;
+	*forward_speed = speed;
+	*sideways_speed = speed;
+	if (an_log() > 1 && (long)game_time_get() - logged_tick >= 30)
+	{
+		logged_tick = (long)game_time_get();
+		platform_log("h3 anim %ld: AI %lx (%s) moves at %.2f wu/s (its %s)", logged_tick, (unsigned long)biped_index,
+			an_short_name(unit->definition_index), speed, an_animation(graph_index, index) ? an_animation(graph_index, index)->name : "-");
+	}
+}
+
+/* ---------- hits (spec h3/animation.md AN-11) */
+
+/* a Spartan (a player's unit, a multiplayer bot's, the masterchief/
+Spartan bipeds) plays no soft or hard ping when hit and not killed - 24
+assault-rifle hits and blasts on a Spartan, none; the disc's Spartan ping
+thresholds are 0 (none). This engine pinged it on any damage (a hard ping
+replaces the base: it cut a throw or a melee). Deaths keep theirs. */
+boolean h3_anim_no_flinch(long unit_index)
+{
+	struct unit_datum *unit = unit_try_and_get(unit_index);
+	char const *name;
+
+	if (!unit || !h3_anim_spec())
+		return FALSE;
+	if (unit->unit.player_index != NONE)
+		return TRUE;
+	name = tag_get_name(unit->definition_index);
+	return name && (strstr(name, "spartan") || strstr(name, "masterchief") || strstr(name, "cyborg"));
+}
+
+/* ---------- aim and look poses (spec h3/animation.md AN-4) */
+
+/* (units.c, as the pose is made: angles in radians, relative to the body -
+the head's relative to the upper body's aim) the Spartan's upper body aims
+at most 60 degrees off the body while running forward (the disc's
+base60movefrontrifle screen; 90 standing, the graph's own), the head looks
+at most 45 degrees (yaw and pitch, measured clamp 0.785 rad; this engine's
+graph screen gave 90). The pose only: the unit's aim, the view and the
+shots are not clamped here. Players only (measured on the Spartan). */
+void h3_anim_pose_screen(long unit_index, real *yaw, real *pitch, boolean head)
+{
+	struct unit_datum *unit = unit_try_and_get(unit_index);
+
+	if (!unit || unit->unit.player_index == NONE || !h3_anim_spec())
+		return;
+	real was_yaw = *yaw, was_pitch = *pitch;
+	static long logged = -1000;
+
+	if (head)
+	{
+		*yaw = PIN(*yaw, -0.7853982f, 0.7853982f);
+		*pitch = PIN(*pitch, -0.7853982f, 0.7853982f);
+	}
+	else if (unit->unit.animation.state == _unit_state_move_front)
+		*yaw = PIN(*yaw, -1.0471976f, 1.0471976f);
+	if ((*yaw != was_yaw || *pitch != was_pitch) && an_log() && (long)game_time_get() - logged >= 30)
+	{
+		logged = (long)game_time_get();
+		platform_log("h3 anim %ld: unit %lx %s pose clamped: yaw %.1f -> %.1f, pitch %.1f -> %.1f deg", logged, (unsigned long)unit_index,
+			head ? "head" : "upper body", was_yaw * 57.29578f, *yaw * 57.29578f, was_pitch * 57.29578f, *pitch * 57.29578f);
+	}
+}
+
+/* ---------- vehicle seats (spec h3/animation.md AN-13..AN-15,
+animation-gameplay.md A-11) */
+
+/* the units' animation states of the last tick (by the object's absolute
+index) */
+#define AN_UNITS 2048
+
+static struct
+{
+	char state[AN_UNITS];
+	unsigned long generation;
+} an_units;
+
+/* AN-14: the seat's exit animation starts in update 0 and the unit is let
+go on its last frame, exit frames - 1 updates later (Warthog driver 26
+frames: update 25). This engine showed the exit's frame 1 after update 0
+and let go a frame early (update 24): an exit just begun starts again at
+its frame 0. (The enter needs nothing: attached in the update of the
+press's action, the seat idle frames - 1 updates later, as AN-13.) */
+static void an_seats_update(void)
+{
+	extern unsigned long halo_map_generation;
+	struct object_iterator iterator;
+	struct unit_datum *unit;
+
+	if (an_units.generation != halo_map_generation)
+	{
+		an_units.generation = halo_map_generation;
+		memset(an_units.state, 0, sizeof(an_units.state));
+	}
+	object_iterator_new(&iterator, _object_mask_biped, 0);
+	while ((unit = (struct unit_datum *)object_iterator_next(&iterator)) != NULL)
+	{
+		long slot = iterator.absolute_index & (AN_UNITS - 1);
+		char state = unit->unit.animation.state;
+
+		if (state == _unit_state_exiting_seat && an_units.state[slot] != _unit_state_exiting_seat &&
+			unit->object.animation.state.frame_index == 1)
+		{
+			unit->object.animation.state.frame_index = 0;
+			if (an_log())
+				platform_log("h3 anim %ld: unit %lx exit: from its frame 0", (long)game_time_get(), (unsigned long)iterator.index);
+		}
+		an_units.state[slot] = state;
+	}
+}
+
+/* ---------- the player's movement cycles (spec h3/animation.md AN-1,
+AN-2): one playback rate drives the cycle - forward by AN-1's table of
+speed and rate (0.30 wu/s 0.30 ... 2.23 wu/s 1.00), sideways and back 2.00
+wu/s at 1.05; crouched 0.90 wu/s at rate 1.10. This engine played every move cycle a frame
+an update whatever the speed (a 0.3 wu/s walk ran its legs at full run).
+The disc blends the walk cycle in under ~1.5 wu/s (walk share 1.0 .. 0); this
+engine plays one base animation at a time, so only the rate is kept here
+(the blend: not done). */
+#define AN_RUN_FRONT 2.24f
+#define AN_RUN_SIDE 1.90f
+#define AN_CROUCH 0.82f
+
+/* AN-1's table, forward (speed wu/s -> playback rate of the run/walk
+blend; interpolated between, as the spec says) */
+#define AN_FULL_FRONT 2.23f
+#define AN_FULL_SIDE 2.00f
+
+static real an_rate_by_speed(real speed)
+{
+	static real const table[][2] = { { 0.0f, 0.25f }, { 0.15f, 0.25f }, { 0.30f, 0.30f }, { 0.75f, 0.59f }, { 1.05f, 0.73f },
+		{ 1.53f, 0.88f }, { 2.23f, 1.00f } };
+	int i;
+
+	if (speed <= 0.0f)
+		return 0.0f;
+	for (i = 1; i < (int)NUMBEROF(table); i++)
+	{
+		if (speed <= table[i][0])
+			return table[i - 1][1] + (table[i][1] - table[i - 1][1]) * (speed - table[i - 1][0]) / (table[i][0] - table[i - 1][0]);
+	}
+	return table[NUMBEROF(table) - 1][1] * speed / AN_FULL_FRONT;
+}
+
+static struct
+{
+	short animation[AN_UNITS];
+	real phase[AN_UNITS];
+} an_cycles;
+
+static void an_cycles_update(void)
+{
+	long player_index;
+	struct data_iterator iterator;
+	struct player_datum *player;
+
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		struct biped_datum *biped = player->unit_index != NONE ? biped_try_and_get(player->unit_index) : NULL;
+		struct animation const *animation;
+		long slot;
+		char state;
+		real speed, rate, cycle;
+		short frame;
+
+		(void)player_index;
+		if (!biped || TEST_FLAG(biped->object.damage_flags, _object_dead_bit) || biped->unit.parent_seat_index != NONE)
+			continue;
+		slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(player->unit_index) & (AN_UNITS - 1);
+		state = biped->unit.animation.state;
+		animation = an_animation(biped->object.animation.animation_graph_index, biped->object.animation.state.index);
+		if (state < _unit_state_move_front || state > _unit_state_move_right || !animation || animation->frame_count < 2)
+		{
+			an_cycles.animation[slot] = NONE;
+			continue;
+		}
+		speed = sqrtf(biped->object.translational_velocity.i * biped->object.translational_velocity.i +
+			biped->object.translational_velocity.j * biped->object.translational_velocity.j) * TICKS_PER_SECOND;
+		if (biped->biped.crouch > 0.5f)
+			rate = PIN(speed / AN_CROUCH, 0.0f, 1.5f);
+		else if (state == _unit_state_move_front)
+			rate = an_rate_by_speed(speed);
+		else
+			/* (INFERRED: sideways and back the forward table at the speed
+			scaled to their full 2.00 wu/s, full = rate 1.05) */
+			rate = an_rate_by_speed(speed * AN_FULL_FRONT / AN_FULL_SIDE) * 1.05f;
+		(void)cycle;
+		if (an_cycles.animation[slot] != biped->object.animation.state.index)
+		{
+			an_cycles.animation[slot] = biped->object.animation.state.index;
+			an_cycles.phase[slot] = (real)biped->object.animation.state.frame_index;
+		}
+		/* (the engine moves it one frame on in this update: it is put a
+		frame back of where the rate takes it) */
+		an_cycles.phase[slot] += rate;
+		while (an_cycles.phase[slot] >= (real)animation->frame_count)
+			an_cycles.phase[slot] -= (real)animation->frame_count;
+		frame = (short)an_cycles.phase[slot] - 1;
+		if (frame < 0)
+			frame += animation->frame_count;
+		biped->object.animation.state.frame_index = frame;
+	}
+}
+
+/* ---------- public code */
+
+void h3_anim_update(void)
+{
+	if (!h3_level_direct_loaded())
+		return;
+	if (h3_anim_spec())
+	{
+		an_seats_update();
+		an_cycles_update();
+	}
+	an_script_update();
+	an_press_update();
+	an_trace_update();
+}
+
+boolean h3_anim_test_command(char const *command)
+{
+	if (strncmp(command, "@equip an ", 10))
+		return FALSE;
+	command += 10;
+	if (!strncmp(command, "script ", 7))
+	{
+		snprintf(an_script.path, sizeof(an_script.path), "%s", command + 7);
+		an_script.started = FALSE;
+		platform_log("h3 anim: script %s (once the player holds a weapon)", an_script.path);
+		return TRUE;
+	}
+	if (!strncmp(command, "press ", 6))
+	{
+		long buttons = 0, ticks = 0;
+		float sticks[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+		int i;
+
+		sscanf(command + 6, "%ld %ld %f %f %f %f", &buttons, &ticks, &sticks[0], &sticks[1], &sticks[2], &sticks[3]);
+		for (i = 0; i < AN_PRESSES && an_press.ticks[i] > 0; i++)
+			;
+		if (i == AN_PRESSES)
+			i = 0;
+		an_press.buttons[i] = buttons;
+		an_press.ticks[i] = ticks;
+		memcpy(an_press.sticks[i], sticks, sizeof(sticks));
+		platform_log("h3 anim %ld: press %ld for %ld ticks", (long)game_time_get(), buttons, ticks);
+		return TRUE;
+	}
+	if (!strcmp(command, "movespeeds"))
+	{
+		/* (each biped kind's move animations: frame count, frame info kind,
+		the speed their root motion carries, wu/s at a frame an update) */
+		struct object_iterator iterator;
+		struct unit_datum *unit;
+		long seen[32];
+		int seen_count = 0, i;
+
+		object_iterator_new(&iterator, _object_mask_biped, 0);
+		while ((unit = (struct unit_datum *)object_iterator_next(&iterator)) != NULL)
+		{
+			long graph_index = unit_definition_get(unit->definition_index)->object.animation_graph.index;
+			struct animation_graph *graph;
+			short a;
+
+			for (i = 0; i < seen_count && seen[i] != unit->definition_index; i++)
+				;
+			if (i < seen_count || seen_count == 32 || graph_index == NONE)
+				continue;
+			seen[seen_count++] = unit->definition_index;
+			graph = animation_graph_definition_get(graph_index);
+			for (a = 0; a < graph->animations.count; a++)
+			{
+				struct animation const *animation = TAG_BLOCK_GET_ELEMENT(&graph->animations, a, struct animation);
+				real dx = 0.0f, dy = 0.0f;
+				short f, size = animation->frame_info_type == 1 ? 8 : animation->frame_info_type == 2 ? 12 : animation->frame_info_type == 3 ? 16 : 0;
+
+				if (!strstr(animation->name, "move_") && !strstr(animation->name, "walk_"))
+					continue;
+				for (f = 0; size && f < animation->frame_count; f++)
+				{
+					real const *info = (real const *)animation_get_frame_info(animation, f, size);
+
+					dx += info[0];
+					dy += info[1];
+				}
+				platform_log("h3 anim: movespeeds: %s %s fr %d info %d speed %.3f", an_short_name(unit->definition_index), animation->name,
+					(int)animation->frame_count, (int)animation->frame_info_type,
+					animation->frame_count > 0 ? sqrtf(dx * dx + dy * dy) / animation->frame_count * TICKS_PER_SECOND : 0.0f);
+			}
+		}
+		return TRUE;
+	}
+	if (!strcmp(command, "screens"))
+	{
+		/* (the first local player's aim and look screens, degrees: the
+		animation's clamps on the upper body and the head) */
+		long player_index = local_player_get_player_index(0);
+		struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+		struct unit_datum *unit = player && player->unit_index != NONE ? unit_try_and_get(player->unit_index) : NULL;
+
+		if (unit)
+		{
+			real_rectangle2d const *a = &unit->unit.animation.aiming_screen_bounds, *l = &unit->unit.animation.looking_screen_bounds;
+
+			platform_log("h3 anim %ld: screens (state %d, euler %d/%d): aim yaw %.1f..%.1f pitch %.1f..%.1f, look yaw %.1f..%.1f pitch %.1f..%.1f",
+				(long)game_time_get(), (int)unit->unit.animation.state, (int)unit->unit.animation.aiming_with_euler_screen,
+				(int)unit->unit.animation.looking_with_euler_screen, a->x0 * 57.29578f, a->x1 * 57.29578f, a->y0 * 57.29578f,
+				a->y1 * 57.29578f, l->x0 * 57.29578f, l->x1 * 57.29578f, l->y0 * 57.29578f, l->y1 * 57.29578f);
+		}
+		return TRUE;
+	}
+	if (!strncmp(command, "give ", 5))
+	{
+		/* ("give NAME": the weapon whose tag name ends in NAME added to the
+		first local player's weapons, the one in hand kept) */
+		long player_index = local_player_get_player_index(0);
+		struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+		struct unit_datum *unit = player && player->unit_index != NONE ? unit_try_and_get(player->unit_index) : NULL;
+		struct tag_iterator tags;
+		long tag_index, found = NONE;
+
+		tag_iterator_new(&tags, 'weap');
+		while ((tag_index = tag_iterator_next(&tags)) != NONE && found == NONE)
+		{
+			if (!strcmp(an_short_name(tag_index), command + 5))
+				found = tag_index;
+		}
+		if (found == NONE || !unit)
+			platform_log("h3 anim: give %s: no %s", command + 5, unit ? "weapon" : "player");
+		else
+		{
+			struct object_placement_data data;
+			long weapon_index;
+
+			object_placement_data_new(&data, found, NONE);
+			data.position = unit->object.position;
+			weapon_index = object_new(&data);
+			if (weapon_index != NONE)
+				platform_log("h3 anim %ld: give %s: %s", (long)game_time_get(), command + 5,
+					unit_add_weapon_to_inventory(player->unit_index, weapon_index, FALSE) ? "given" : "not taken");
+		}
+		return TRUE;
+	}
+	platform_log("h3 anim: %s: unknown", command);
+	return TRUE;
+}

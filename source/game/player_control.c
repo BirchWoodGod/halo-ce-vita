@@ -1539,7 +1539,7 @@ static void get_local_player_input_blob(
 						(controls_enable_crouch ||
 						TEST_FLAG(biped->biped.flags, _biped_airborne_bit) ||
 						magnitude_squared2d(&input->throttle) < 0.98f * 0.98f ||
-						input_abstraction_port_crouch(gamepad_index)))
+						input_abstraction_port_crouch(gamepad_index) HALO2(|| __extension__ ({ boolean h3_anim_spec(void); /* port: spec h3/animation.md AN-2: Halo 3 crouches at a full stick (crouch-walk 0.90 wu/s) */ h3_anim_spec(); }))))
 					{
 						SET_FLAG(
 							input->unit_control_flags,
@@ -1609,6 +1609,7 @@ static void get_local_player_input_blob(
 					input->player_control_flags,
 					_player_control_rotate_weapons_bit,
 					effective_buttons[_button_switch_weapon] == TRUE);
+				HALO2({ boolean h3_anim_switch_on_release(short gamepad_index, byte held, boolean *rotate); boolean h3_rotate = FALSE; /* port: spec h3/animation.md AN-9: Halo 3's switch begins on Y's release */ if (h3_anim_switch_on_release((short)gamepad_index, effective_buttons[_button_switch_weapon], &h3_rotate)) SET_FLAG(input->player_control_flags, _player_control_rotate_weapons_bit, h3_rotate); })
 				SET_FLAG(
 					input->player_control_flags,
 					_player_control_rotate_grenades_bit,

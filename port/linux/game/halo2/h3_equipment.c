@@ -104,6 +104,7 @@ own response to that material.
 #include "h3_equipment.h"
 #include "h3_grenades.h"
 #include "h3_gameplay.h"
+#include "h3_anim.h"
 
 #if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 
@@ -1974,6 +1975,8 @@ void h3_equipment_update(void)
 
 	/* (gameplay round 1's probe, tests only: h3_gameplay.c) */
 	h3_gameplay_update();
+	/* (animation round 1: Halo 3's animation rules, h3_anim.c) */
+	h3_anim_update();
 	h3_team_colours_update();
 	/* (round 14: the spike's and firebomb's detonations) */
 	h3_grenades_update();
@@ -2212,7 +2215,7 @@ boolean h3_equipment_test_command(
 
 	if (strncmp(command, "@equip", 6))
 		return FALSE;
-	if (h3_gameplay_test_command(command))
+	if (h3_gameplay_test_command(command) || h3_anim_test_command(command))
 		return TRUE;
 	if (!h3e.any || !h3e.resolved)
 	{

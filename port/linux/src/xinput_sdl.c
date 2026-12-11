@@ -3328,7 +3328,7 @@ void halo2_test_pad_apply(XINPUT_GAMEPAD *pad)
 {
 	extern unsigned char cinematic_in_progress(void);
 
-	static int held;
+	static int held, held_trigger;
 
 	if (halo2_test_pad_hold.reads > 0 && cinematic_in_progress())
 		halo2_test_pad_hold.reads = 0;
@@ -3349,6 +3349,18 @@ void halo2_test_pad_apply(XINPUT_GAMEPAD *pad)
 		}
 		return;
 	}
+	/* (Halo 3 animation round 1: a hold whose buttons changed lets go of
+	the ones it no longer holds - they stayed down before, as a release does
+	not come from anywhere else) */
+	if (held && halo2_test_pad_hold.trigger != held_trigger)
+	{
+		int b;
+
+		for (b = 0; b < 8; b++)
+			pad->bAnalogButtons[b] = 0;
+		pad->wButtons &= (WORD)~(XINPUT_GAMEPAD_LEFT_THUMB | XINPUT_GAMEPAD_RIGHT_THUMB);
+	}
+	held_trigger = halo2_test_pad_hold.trigger;
 	held = 1;
 	halo2_test_pad_hold.reads--;
 	pad->sThumbLX = (SHORT)(halo2_test_pad_hold.sticks[0] * 32767.0f);

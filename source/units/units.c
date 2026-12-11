@@ -5924,9 +5924,10 @@ boolean unit_update(
 			{
 				long weapon_index = unit_get_desired_weapon_index(unit_index);
 
-				if (weapon_index!=NONE && unit_can_use_weapon(unit_index, weapon_index))
+				if (weapon_index!=NONE && unit_can_use_weapon(unit_index, weapon_index) HALO2(&& __extension__ ({ boolean h3_anim_switch_put_away(long); /* port: spec h3/animation.md AN-9: the old weapon's put-away plays first */ !h3_anim_switch_put_away(unit_index); })))
 				{
 					unit_ready_desired_weapon(unit_index, TRUE);
+					HALO2({ void h3_anim_switch_ready(long); h3_anim_switch_ready(unit_index); })
 				}
 			}
 
@@ -6138,7 +6139,7 @@ boolean unit_update(
 				}
 				break;
 			case _unit_grenade_throw_wind_up:
-				if (unit->object.animation.state.frame_index>=2)
+				if (unit->object.animation.state.frame_index>=2 HALO2(|| (unit->object.animation.state.frame_index>=1 && __extension__ ({ boolean h3_anim_throw_rules(long); /* port: spec h3/animation-gameplay.md A-3: the grenade in the hand in update 1 */ h3_anim_throw_rules(unit_index); }))))
 				{
 					unit_throw_grenade_move_to_hand(unit_index);
 				}
@@ -6155,6 +6156,7 @@ boolean unit_update(
 				{
 					unit_throw_grenade_release(unit_index, TRUE);
 				}
+				HALO2(else { boolean h3_anim_throw_release(long); /* port: spec h3/animation.md AN-8: released on the throw's key frame, update 8 */ if (h3_anim_throw_release(unit_index)) unit_throw_grenade_release(unit_index, FALSE); })
 				break;
 			default:
 				break;
@@ -6782,6 +6784,7 @@ static void unit_ping_animation(
 		hard_ping = TRUE;
 		ping = TRUE;
 	}
+	HALO2({ boolean h3_anim_no_flinch(long); /* port: spec h3/animation.md AN-11: Halo 3's Spartans never flinch */ if (!killed && h3_anim_no_flinch(unit_index)) ping = hard_ping = FALSE; })
 
 	if (damage_part==NONE)
 	{
@@ -10627,6 +10630,7 @@ short unit_update_animation(
 			switch (unit->unit.animation.state)
 			{
 			case _unit_state_throw_grenade:
+				HALO2(if (__extension__ ({ boolean h3_anim_throw_rules(long); h3_anim_throw_rules(unit_index); })) break; /* (port: a Halo 3 throw lets go in the grenade's own update, h3_anim.c) */)
 				unit_throw_grenade_release(unit_index, FALSE);
 				break;
 			case _unit_state_user_animation:
@@ -11483,6 +11487,7 @@ void unit_preprocess_node_orientations(
 				unit->unit.animation.aiming_screen_bounds.y1 =
 					aiming_bounds->positive_pitch_frame_count *
 					aiming_bounds->positive_pitch_delta;
+				HALO2({ void h3_anim_pose_screen(long, real *, real *, boolean); /* port: spec h3/animation.md AN-4: the upper body's pose clamps (pose only) */ h3_anim_pose_screen(unit_index, &relative_aiming_angles.yaw, &relative_aiming_angles.pitch, FALSE); })
 				aiming_screen_apply(
 					animation,
 					aiming_bounds,
@@ -11552,6 +11557,7 @@ void unit_preprocess_node_orientations(
 					unit->unit.animation.looking_screen_bounds.y1 =
 						looking_bounds->positive_pitch_frame_count *
 						looking_bounds->positive_pitch_delta;
+					HALO2({ void h3_anim_pose_screen(long, real *, real *, boolean); /* port: spec h3/animation.md AN-4: the head's pose clamps (pose only) */ h3_anim_pose_screen(unit_index, &relative_looking_angles.yaw, &relative_looking_angles.pitch, TRUE); })
 					aiming_screen_apply(
 						animation,
 						looking_bounds,
