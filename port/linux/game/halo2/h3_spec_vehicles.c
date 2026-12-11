@@ -218,8 +218,9 @@ static real sv_reverse_acceleration(struct sv_rule const *rule, real v)
 or roof, or rolling over: it pushed an overturned Warthog to 5.97 wu/s along a river bed. The spec's lowest "lies" tilt is
 the Warthog's 80 deg (V2-F1); 60 here so a vehicle on its way over is not shoved either - INFERRED) */
 #define SV_UPRIGHT_UP 0.5f
-/* (the turn limit only on an upright vehicle: a spin from a crash or a blast is not a turn the driver asked) */
-#define SV_YAW_UPRIGHT_UP 0.85f
+/* (the turn limit only on a vehicle the right way up - within the 60 deg the governor acts in: a spin of one tumbling
+from a crash or a blast is not a turn the driver asked; 0.85 let a Wraith tilted on a dune turn at 94 deg/s) */
+#define SV_YAW_UPRIGHT_UP SV_UPRIGHT_UP
 /* (round 4: no push up the curve on a vehicle tilted past ~30 deg, nor down a face steeper than ~27 deg - a Ghost sliding
 down Valhalla's river cliff was pushed along it; the caps still hold) */
 #define SV_PUSH_UP 0.85f
@@ -555,7 +556,10 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 	wanted = v;
 	if (rule->kind == SV_BANSHEE && grounded && input <= 0.1f && boost <= 0.0f && v < 1.0f)
 	{
-		/* (parked on the ground with the stick released: left as it is - the 3.7 is the released stick in flight) */
+		/* (parked on the ground with the stick released: left as it is - the 3.7 is the released stick in flight; round
+		4: with the stick back it does not back away either - V2 table: "never reverses" - its force model backed at 5) */
+		if (v < 0.0f && input < -0.1f)
+			wanted = 0.0f, capping = TRUE;
 	}
 	else if (rule->kind == SV_BANSHEE)
 	{
@@ -583,8 +587,12 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 		none past it - audit F6: nothing is capped downhill) */
 		if (input > 0.95f && boost <= 0.0f && grade < 0.0f)
 			cap = asked * (1.0f + (more->downhill - 1.0f) * MIN(-grade / 0.037f, 1.0f));
-		if (previous < -0.05f)
+		/* (round 4: a brake only on the ground - an airborne Prowler's backward speed was zeroed off a ledge) */
+		if (previous < -0.05f && (grounded || rule->kind == SV_HORNET))
 			wanted = MIN(previous + rule->brake / TICKS_PER_SECOND, 0.0f), pushed = TRUE;
+		else if (previous < -0.05f)
+		{
+		}
 		else
 		{
 			real a = rule->kind == SV_HOVER_LINEAR ? 2.0f : sv_acceleration(rule, MAX(previous, 0.0f));
@@ -622,8 +630,11 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 	{
 		real asked = MIN(-input, 1.0f) * rule->reverse_top;
 
-		if (previous > 0.05f)
+		if (previous > 0.05f && (grounded || rule->kind == SV_HORNET))
 			wanted = MAX(previous - rule->brake / TICKS_PER_SECOND, 0.0f), pushed = TRUE;
+		else if (previous > 0.05f)
+		{
+		}
 		else
 		{
 			/* (round 4, V3-2: the measured reverse curve from rest; the Wraith its 2.0 a second before; the Hornet the
