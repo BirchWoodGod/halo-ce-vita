@@ -554,19 +554,21 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 	top = sv_top(rule);
 	boost = sv_boost(rule, slot, driver, top, tick);
 	wanted = v;
-	if (rule->kind == SV_BANSHEE && grounded && input <= 0.1f && boost <= 0.0f && v < 1.0f)
+	if (rule->kind == SV_BANSHEE && grounded && input < -0.1f && boost <= 0.0f && v < 1.0f)
 	{
-		/* (parked on the ground with the stick released: left as it is - the 3.7 is the released stick in flight; round
-		4: with the stick back it does not back away either - V2 table: "never reverses" - its force model backed at 5) */
-		if (v < 0.0f && input < -0.1f)
+		/* (parked on the ground with the stick back: it does not back away - V2 table: "never reverses" - its force model
+		backed at 5. Released, it lifts off and cruises at 3.65 like the released stick in flight: spec round 4 V4-3,
+		replacing round 3's "left parked") */
+		if (v < 0.0f)
 			wanted = 0.0f, capping = TRUE;
 	}
 	else if (rule->kind == SV_BANSHEE)
 	{
 		/* V2-FL1: cruise 4.84 with the stick, 0.75 x 5.0 without, slowed by the stick back but never backwards;
 		LT 12.5 (reached in ~0.6 s); the tricks */
+		/* (the released stick 3.65: V4-3's parked lift-off, V2-FL1's 3.7 in flight) */
 		real cruise = input > 0.1f ? 4.84f * MIN(input / 0.9f, 1.0f) + 3.7f * (1.0f - MIN(input / 0.9f, 1.0f)) :
-			input < -0.1f ? 3.7f - (3.7f - 2.8f) * MIN(-input, 1.0f) : 3.7f;
+			input < -0.1f ? 3.7f - (3.7f - 2.8f) * MIN(-input, 1.0f) : 3.65f;
 		real rate = boost > 0.0f ? (12.5f - 4.84f) / rule->boost_rise : 6.0f;
 		real goal = boost > 0.0f ? boost : cruise;
 		real trick_speed;
@@ -803,6 +805,23 @@ real h3_spec_vehicle_body_damage(long object_index, long damage_definition_index
 		return damage;
 	if (v->vitality <= 0.0f)
 		return 0.0f;
+	/* (an empty vehicle is nobody's teammate: this engine counts a hit on an unoccupied one as friendly - x0.9 on a parked
+	Warthog, where the spec measured the full 1.875 - so the engine's scale is kept only while someone sits in it, unless
+	it is 0: "only hurt while occupied") */
+	{
+		struct unit_datum *unit = (struct unit_datum *)object_get(object_index);
+
+		if (unit->unit.driver_object_index == NONE && engine_scale > 0.0f)
+		{
+			long child;
+			boolean ridden = FALSE;
+
+			for (child = unit->object.first_child_object_index; child != NONE && !ridden; child = object_get(child)->object.next_object_index)
+				ridden = object_get(child)->object.type == _object_type_biped;
+			if (!ridden)
+				engine_scale = 1.0f;
+		}
+	}
 	if (area || damage_definition_index == NONE || !(name = tag_get_name(damage_definition_index)))
 		return damage;
 	if (strstr(name, "h3_spartan_laser"))
@@ -995,7 +1014,7 @@ static boolean sf_on(void)
 }
 
 /* (round 4, audit F3: lying flat on its roof the underside faces up, so no side was "the underside's" and it could never
-be righted; within this of fully inverted RB rights it from any side - INFERRED, the spec writer's S2 is open) */
+be righted; within this of fully inverted RB rights it from either side - spec round 4 V4-7: measured at 170-190 deg) */
 #define SF_ROOF_UP -0.866f
 
 /* (players.c) V2-F3: RB rights it only from the side its underside faces (0 of 24 from the other side, the front or
@@ -1008,13 +1027,19 @@ boolean h3_spec_vehicle_flip_allowed(long vehicle_index, long unit_index)
 
 	if (!vehicle || !unit || !sf_on() || sf_rule(vehicle->definition_index) < 0)
 		return TRUE;
+	to.i = unit->object.position.x - vehicle->object.position.x;
+	to.j = unit->object.position.y - vehicle->object.position.y;
+	to.k = 0.0f;
 	if (vehicle->object.up.k < SF_ROOF_UP)
-		allowed = TRUE;
+	{
+		/* (spec round 4, V4-7: on its roof from either SIDE - never from the front or the back, 0 of 12) */
+		real along = (real)fabs(to.i * vehicle->object.forward.i + to.j * vehicle->object.forward.j);
+		real across = (real)fabs(-to.i * vehicle->object.forward.j + to.j * vehicle->object.forward.i);
+
+		allowed = across > along && along < 1.5f;
+	}
 	else
 	{
-		to.i = unit->object.position.x - vehicle->object.position.x;
-		to.j = unit->object.position.y - vehicle->object.position.y;
-		to.k = 0.0f;
 		/* (the underside faces -up; across, not along its length: the side) */
 		allowed = -(to.i * vehicle->object.up.i + to.j * vehicle->object.up.j) > 0.3f &&
 			fabs(to.i * vehicle->object.forward.i + to.j * vehicle->object.forward.j) < 1.5f;
@@ -1140,20 +1165,21 @@ current does not pull it (h3_water.c); the shallow river is driven on its
 bed at full speed (V2-W3). HALO_H3_SPEC_WATER=0: water lifts and drags
 vehicles again.
 
-V2-W3: deep water's edge is an invisible wall a vehicle stops dead against
-(Valhalla's pool, no damage, no bounce). The map's structure design soft
-ceilings of the first kind (each sddt's 0x10 block - 0 name, 4 kind, 8
-triangles: plane, bounding sphere, three corners; h3_level.c reads them)
-were taken in round 3 as walls everywhere - the Fable h3-build3 audit's F1:
-every level's kind-0 ceilings became hard walls to every vehicle (Sandtrap's
-open sand, The Ark's mission route, a roof for flyers), measured at one
-place only. Round 4 (own switch, HALO_H3_SPEC_WALLS): by default only where
-the spec measured them - Valhalla, the pool's south edge (y -40.0..-40.8,
-the wall triangles there: centres x 62..98, y -47..-38, upright, below the
-z 12 roof), and only to ground vehicles; HALO_H3_SPEC_WALLS=0 none,
-=1 every level's (round 3, tests only). Whether "kind 0" is a wall at all
-elsewhere is the spec writer's question (S1). The scripts' soft_ceiling_
-statements are not modelled: no mission level has walls by default. */
+V2-W3 / spec h3/soft-ceilings.md (round 4): the map's structure design soft
+ceilings (each sddt's 0x10 block - 0 name, 4 kind, 8 triangles: plane,
+bounding sphere, three corners; h3_level.c reads them with their list
+entry) of the acceleration kind (0) are a hard stop from either side (SC-1:
+no push to overpower, no bounce, no damage, sliding along) - but only the
+entries the spec saw act (SC-2): Valhalla entry 0 (the valley's walls, the
+pool edge, the roof at ~z 20.5 that holds a Banshee), High Ground entry 0
+(the beach and base-cliff walls), Sandtrap entry 1's roof (flyers held at
+z 14-16); Sandtrap entry 0 stops nothing in the original, Last Resort and
+the missions are untested: none. They stop vehicles and the players on
+foot. Round 3 made every level's kind-0 ceilings walls (the Fable audit's
+F1); HALO_H3_SPEC_WALLS=0 none, =1 that round-3 set (tests only). Soft
+kill (kind 1) and slip surfaces (kind 2) are not applied (soft kill: not
+tested on vehicles; a player above it dies - not built). The scripts'
+soft_ceiling_ statements are not modelled (no mission has walls). */
 
 enum
 {
@@ -1170,6 +1196,7 @@ stopped with their origins at y -40.0..-40.8 against the pool wall at
 
 struct sw_triangle
 {
+	short entry, roof_only_for_flyers;
 	float plane[4];
 	float sphere[4];
 	float corner[3][3];
@@ -1186,14 +1213,30 @@ static boolean sw_on(void)
 	return !sw_off && h3_spec_rules();
 }
 
-/* (round 4, audit M1) the walls' own switch: 0 none, 1 every level's kind-0 ceilings (round 3), 2 (default) Valhalla's
-pool edge alone */
+/* (round 4) the walls' own switch: 0 none, 1 every level's kind-0 ceilings (round 3), 2 (default) the entries
+soft-ceilings.md saw act, on the maps it names */
 static int sw_walls_mode = -1;
+
+/* the entry that acts on this map (soft-ceilings.md "What a build should do"): NONE none; *roof: flyers only, downward
+faces only (Sandtrap entry 1) */
+static long sw_map_entry(boolean *roof)
+{
+	extern long global_scenario_index;
+	char const *scenario = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
+
+	*roof = FALSE;
+	if (!scenario)
+		return NONE;
+	if (strstr(scenario, "riverworld") || strstr(scenario, "deadlock"))
+		return 0;
+	if (strstr(scenario, "shrine"))
+		return *roof = TRUE, 1;
+	return NONE;
+}
 
 static int sw_walls_on(void)
 {
-	extern long global_scenario_index;
-	char const *scenario;
+	boolean roof;
 
 	if (sw_walls_mode < 0)
 		sw_walls_mode = getenv("HALO_H3_SPEC_WALLS") ? atoi(getenv("HALO_H3_SPEC_WALLS")) : 2;
@@ -1201,15 +1244,7 @@ static int sw_walls_on(void)
 		return 0;
 	if (sw_walls_mode == 1)
 		return 1;
-	scenario = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
-	return scenario && strstr(scenario, "riverworld") ? 2 : 0;
-}
-
-/* (the measured wall: Valhalla's pool, its south edge where the spec's four vehicles stopped) */
-static boolean sw_pool_edge(struct sw_triangle const *t)
-{
-	return t->sphere[0] > 62.0f && t->sphere[0] < 98.0f && t->sphere[1] > -47.0f && t->sphere[1] < -38.0f &&
-		t->sphere[2] < 12.0f && fabs(t->plane[2]) < 0.5f;
+	return sw_map_entry(&roof) != NONE ? 2 : 0;
 }
 
 /* (h3_level.c, a level's make) */
@@ -1222,10 +1257,15 @@ void h3_soft_ceilings_begin(void)
 void h3_soft_ceiling_add(long kind, float const values[17])
 {
 	struct sw_triangle *t;
+	long entry = kind >> 8;
 
+	/* (round 4: KIND carries the list entry in bits 8 and up) */
+	kind &= 0xFF;
 	if (kind != 0 || sw_staged_count >= SW_MAXIMUM_TRIANGLES)
 		return;
 	t = &sw_staged[sw_staged_count++];
+	t->entry = (short)entry;
+	t->roof_only_for_flyers = FALSE;
 	memcpy(t->plane, values, sizeof(t->plane));
 	memcpy(t->sphere, values + 4, sizeof(t->sphere));
 	memcpy(t->corner, values + 8, sizeof(t->corner));
@@ -1289,72 +1329,72 @@ static boolean sw_inside(struct sw_triangle const *t, float const p[3])
 	return TRUE;
 }
 
-/* (h3_spec_vehicle_govern, each moving vehicle's tick, after its force
-model) V2-W3: a vehicle moving into a wall triangle from its front loses
-the speed into it (a dead stop driving straight in, no bounce, no damage) */
-static void sw_walls(long vehicle_index, struct object_datum *vehicle)
+/* (h3_spec_vehicle_govern, each moving vehicle's tick after its force model; h3_spec_vehicles_update, each player on
+foot) SC-1: an object moving into an acting ceiling triangle from either side loses the speed into it (a dead stop
+driving straight in, sliding along it otherwise) and is kept SW_MARGIN on the side it came from */
+static void sw_walls(long object_index, struct object_datum *object)
 {
-	float c[3] = { vehicle->object.position.x, vehicle->object.position.y, vehicle->object.position.z };
-	real_vector3d *u = &vehicle->object.translational_velocity;
-	long i;
-
+	float c[3] = { object->object.position.x, object->object.position.y, object->object.position.z };
+	real_vector3d *u = &object->object.translational_velocity;
+	long i, entry = NONE;
 	int mode;
+	boolean flyer = FALSE, roof = FALSE;
 	struct sv_rule const *rule;
 
 	if (!sw_live_count || !(mode = sw_walls_on()))
 		return;
-	/* (round 4: ground vehicles only - a downward ceiling was a hard roof for the flyers (audit F1), and the spec's wall
-	was met by four ground vehicles) */
-	if ((rule = sv_rule_of(vehicle->definition_index)) != NULL && (rule->kind == SV_BANSHEE || rule->kind == SV_HORNET))
-		return;
+	if (object->object.type == _object_type_vehicle && (rule = sv_rule_of(object->definition_index)) != NULL)
+		flyer = rule->kind == SV_BANSHEE || rule->kind == SV_HORNET;
+	if (mode == 2)
+	{
+		entry = sw_map_entry(&roof);
+		if (roof && !flyer)
+			return;
+	}
 	for (i = 0; i < sw_live_count; i++)
 	{
 		struct sw_triangle const *t = &sw_live[i];
-
-		if (mode == 2 && !sw_pool_edge(t))
-			continue;
 		float d[3] = { c[0] - t->sphere[0], c[1] - t->sphere[1], c[2] - t->sphere[2] };
 		float reach = t->sphere[3] + SW_MARGIN + 1.0f;
-		float s0, into, s1, p[3];
+		float s0, into, s1, side, p[3];
 
+		if (mode == 2 && (t->entry != entry || (roof && t->plane[2] > -0.5f)))
+			continue;
 		if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > reach * reach)
 			continue;
 		s0 = t->plane[0] * c[0] + t->plane[1] * c[1] + t->plane[2] * c[2] - t->plane[3];
 		into = t->plane[0] * u->i + t->plane[1] * u->j + t->plane[2] * u->k;
 		s1 = s0 + into;
-		/* (on its front - or pushed a little through it since, by gravity down a slope or the ground's contact after this
-		tick's check: up to SW_DEPTH behind -, moving toward it or behind the margin) */
-		if (s0 < -SW_DEPTH || (s1 > SW_MARGIN && s0 >= SW_MARGIN) || (into >= 0.0f && s0 >= SW_MARGIN))
+		side = s0 >= 0.0f ? 1.0f : -1.0f;
+		/* (near it and moving toward it, or about to cross it this tick; a vehicle at rest beside it is left alone -
+		round 3 corrected a parked Banshee every tick) */
+		if (fabsf(s0) >= SW_MARGIN && s1 * side > 0.0f)
 			continue;
-		/* (round 4, audit B2: a vehicle at rest in front of it is left alone - not corrected every tick) */
-		if (s0 >= 0.0f && into > -0.05f / TICKS_PER_SECOND)
+		if (into * side >= 0.0f)
 			continue;
 		p[0] = c[0] - t->plane[0] * s0;
 		p[1] = c[1] - t->plane[1] * s0;
 		p[2] = c[2] - t->plane[2] * s0;
 		if (!sw_inside(t, p))
 			continue;
-		if (into < 0.0f)
+		u->i -= t->plane[0] * into;
+		u->j -= t->plane[1] * into;
+		u->k -= t->plane[2] * into;
+		if (fabsf(s0) < SW_MARGIN)
 		{
-			u->i -= t->plane[0] * into;
-			u->j -= t->plane[1] * into;
-			u->k -= t->plane[2] * into;
-		}
-		if (s0 < SW_MARGIN)
-		{
-			/* (back out in front of it, by its normal) */
-			real_point3d back = vehicle->object.position;
-			real out = SW_MARGIN - s0;
+			/* (back out to the margin on its own side, by the normal) */
+			real_point3d back = object->object.position;
+			real out = side * SW_MARGIN - s0;
 
 			back.x += t->plane[0] * out;
 			back.y += t->plane[1] * out;
 			back.z += t->plane[2] * out;
-			object_set_position(vehicle_index, &back, NULL, NULL);
+			object_set_position(object_index, &back, NULL, NULL);
 			c[0] = back.x, c[1] = back.y, c[2] = back.z;
 		}
 		if (sv.log)
-			platform_log("h3 spec wall %ld: %s stopped against a soft ceiling at %.2f %.2f %.2f (%.2f wu/s into it)", (long)game_time_get(),
-				tag_get_name(vehicle->definition_index), c[0], c[1], c[2], -into * TICKS_PER_SECOND);
+			platform_log("h3 spec wall %ld: %s stopped against soft ceiling entry %d at %.2f %.2f %.2f (%.2f wu/s into it)", (long)game_time_get(),
+				tag_get_name(object->definition_index), (int)t->entry, c[0], c[1], c[2], -into * side * TICKS_PER_SECOND);
 	}
 }
 
@@ -1561,6 +1601,17 @@ void h3_spec_vehicles_update(void)
 
 	if (sf_on())
 		sf_update();
+	/* (round 4, spec h3/soft-ceilings.md: the acting ceilings stop players on foot too - "on foot stopped at the pool
+	edge", High Ground's beach) */
+	for (local = 0; local < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local++)
+	{
+		long player_index = local_player_get_player_index(local);
+		struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+		struct object_datum *unit = player && player->unit_index != NONE ? object_try_and_get(player->unit_index) : NULL;
+
+		if (unit && unit->object.parent_object_index == NONE && !TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+			sw_walls(player->unit_index, unit);
+	}
 	if (!sc_on())
 		return;
 	for (local = 0; local < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local++)

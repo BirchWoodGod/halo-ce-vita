@@ -8417,16 +8417,16 @@ void h3_kill_volumes_update(void)
 		}
 		else if (object->object.parent_object_index != NONE)
 			continue;
-		/* (V2-W1: the vehicle itself stays - rolled on and stopped, not taken. Round 4, the Fable h3-build3 audit's F7: one
-		driven or pushed past an edge with no floor fell without end - "beyond the shoreline dropped objects fall without
-		end" (V2-W1) - so once it is below the world, empty (its riders below the world are killed first, by the biped
-		rule), it is taken as before round 3) */
+		/* (V2-W1: the vehicle itself stays - rolled on and stopped, not taken; spec round 4 V4-10: a kill volume does
+		nothing to a vehicle (Last Resort's sea floor: undamaged) and one past a floorless edge falls without end,
+		undamaged (z -836 after 20 s). Round 4, the Fable h3-build3 audit's F7: so it falls on, and only once it is
+		far out of anyone's sight - 1000 wu below the world, empty - is it taken, so none falls for the rest of a match) */
 		else if (object->object.type == _object_type_vehicle && h3_spec_rules())
 		{
 			long child;
 			boolean ridden = FALSE;
 
-			if (!floor_rule || !bsp || object->object.position.z >= bsp->world_bounds.z0 - 5.0f)
+			if (!floor_rule || !bsp || object->object.position.z >= bsp->world_bounds.z0 - 1000.0f)
 				continue;
 			for (child = object->object.first_child_object_index; child != NONE && !ridden; child = object_get(child)->object.next_object_index)
 			{
@@ -8446,6 +8446,18 @@ void h3_kill_volumes_update(void)
 			;
 		if (biped && floor_rule && bsp && object->object.position.z < bsp->world_bounds.z0 - 5.0f)
 			below = TRUE;
+		/* (build round 4, spec h3/vehicles.md V4-1: High Ground's shoreline is a vertical kill plane at y -49.4 (+-0.1)
+		from x -25 to +5 (measured; no further), every height, that kills any biped crossing it - a rider or on foot - in
+		the same update, whatever its vitality; vehicles are not touched. Its own rule, apart from kill_water2's box, which
+		lies below the rider. Shown as that box's kill. The bounding centre: a rider's own position is its seat's) */
+		if (biped && k == h3k.count && !below && h3_spec_rules() && strstr(h3k.map, "deadlock") && center.y < -49.4f &&
+			center.x > -25.5f && center.x < 5.5f)
+		{
+			for (k = 0; k < h3k.count && strcmp(h3k.volumes[k].name, "kill_water2"); k++)
+				;
+			if (k == h3k.count)
+				below = TRUE;
+		}
 		if (k == h3k.count && !below)
 		{
 			/* (on its feet a second running: a place taken mid-fall over

@@ -3631,7 +3631,7 @@ H3_ALIGN static void water_volumes_read(struct h3_cache *cache, unsigned long sc
 
 						for (q = 0; q < 17; q++)
 							values[q] = h3_cache_readf(cache, triangles + 0x44 * k + 4 * q);
-						h3_soft_ceiling_add(kind, values);
+						h3_soft_ceiling_add(kind | (c << 8), values); /* (build round 4: the list entry in bits 8+, spec h3/soft-ceilings.md is per entry) */
 					}
 				}
 			}
