@@ -455,9 +455,10 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 			{
 				if (rule->exact_cap || grade > -0.02f || boost > 0.0f)
 				{
-					/* (after a boost: back at the coast rate; a part stick held to its share at once - the force
-					model's own throttle is not the stick's) */
-					wanted = v > MAX(top, asked) ? MAX(asked, v - MAX(rule->coast, 2.0f) / TICKS_PER_SECOND) : asked;
+					/* (after a boost, or the stick eased off: down to the share asked at the coast rate, then held
+					there - the force model's own throttle is not the stick's) */
+					wanted = v > MAX(top, asked) ? MAX(asked, v - MAX(rule->coast, 2.0f) / TICKS_PER_SECOND) :
+						MAX(asked, MIN(v, previous) - rule->coast / TICKS_PER_SECOND);
 				}
 			}
 			else if (v < upper && (grounded || rule->kind == SV_HORNET) && grade < SV_PUSH_GRADE && tick >= sv.wall_until[slot])

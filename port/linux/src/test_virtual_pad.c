@@ -159,7 +159,16 @@ static int SDLCALL virtual_pad_thread(void *data)
 			SDL_SetJoystickVirtualAxis(virtual_pad, right ? SDL_GAMEPAD_AXIS_RIGHTY : SDL_GAMEPAD_AXIS_LEFTY, (Sint16)(-y * 32767.0));
 		}
 		else if (!strcmp(verb, "mark"))
+		{
 			platform_log("virtual pad: mark %s", line + 5);
+			/* (build round 3: "mark shot..." also saves the next frame to debug.screenshot_directory) */
+			if (!strncmp(line + 5, "shot", 4))
+			{
+				void halo_test_screenshot(void);
+
+				halo_test_screenshot();
+			}
+		}
 		else
 			platform_log("virtual pad: line not understood: %s", line);
 	}

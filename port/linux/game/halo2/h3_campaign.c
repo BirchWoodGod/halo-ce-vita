@@ -29,6 +29,7 @@ a starting location of the squad in bits 16..28), the index below.
 
 #include "cseries.h"
 #include "h3_campaign.h"
+boolean h3_spec_rules(void);
 
 #if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 
@@ -2006,8 +2007,8 @@ static void h3cin_update(void)
 			the worker's wall-clock time (54-80 on The Ark), so a recorded campaign could not replay exactly. Under the
 			determinism check - HALO_DETERMINISM, or HALO_H3_PARTS_WAIT=1 - the game waits for the part here, as a
 			teleport's switch and the return switch do: the switch at the tick the scene asks, every run. Play
-			otherwise holds the frame while the game ticks, as before) */
-			if (state != 2 && state != 3 && ((getenv("HALO_DETERMINISM") && *getenv("HALO_DETERMINISM")) ||
+			otherwise holds the frame while the game ticks, as before; HALO_H3_SPEC_RULES=0 too) */
+			if (state != 2 && state != 3 && h3_spec_rules() && ((getenv("HALO_DETERMINISM") && *getenv("HALO_DETERMINISM")) ||
 				(getenv("HALO_H3_PARTS_WAIT") && atoi(getenv("HALO_H3_PARTS_WAIT")))))
 			{
 				unsigned long long waited = vita_host_time_us();
@@ -8366,7 +8367,6 @@ static void campaign_kills_update(void)
 	unit_kill(unit);
 }
 
-boolean h3_spec_rules(void);
 void h3_kill_volumes_update(void)
 {
 	enum { PLAYERS = 16 };

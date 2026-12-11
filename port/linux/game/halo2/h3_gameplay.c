@@ -1675,6 +1675,50 @@ static boolean gp_test_command(char const *command)
 				platform_log("gp parkfront: no vehicle %s", name);
 		}
 	}
+	else if (!strcmp(command, "lookdummy"))
+	{
+		/* (build round 3, the audit's B6: the look turned to the dummy's middle - round 2's points run missed it) */
+		struct object_datum *dummy = gp.dummy != NONE && gp.dummy != 0 ? object_try_and_get(gp.dummy) : NULL;
+
+		if (dummy)
+		{
+			void player_control_set_facing(short local_player_index, real_vector3d const *facing);
+			real_point3d eye;
+			real_vector3d to;
+
+			unit_get_camera_position(unit_index, &eye);
+			to.i = dummy->object.bounding_sphere_center.x - eye.x;
+			to.j = dummy->object.bounding_sphere_center.y - eye.y;
+			to.k = dummy->object.bounding_sphere_center.z - eye.z;
+			normalize3d(&to);
+			player_control_set_facing(0, &to);
+			platform_log("gp %ld lookdummy: pitch %.1f", (long)game_time_get(), asinf(PIN(to.k, -1.0f, 1.0f)) * 57.29578f);
+		}
+	}
+	else if (!strncmp(command, "tilt ", 5))
+	{
+		/* ("tilt DEG": the vehicle the player sits in rolled DEG about its length, at rest, 1 wu up - V2-F1's trials) */
+		long vehicle_index = unit->object.parent_object_index;
+		float roll = (float)atof(command + 5) * 0.0174533f;
+
+		if (vehicle_index != NONE)
+		{
+			struct object_datum *vehicle = object_get(vehicle_index);
+			real_point3d at = vehicle->object.position;
+			real_vector3d forward = vehicle->object.forward, left, up;
+
+			forward.k = 0.0f;
+			normalize3d(&forward);
+			left.i = -forward.j, left.j = forward.i, left.k = 0.0f;
+			up.i = left.i * -sinf(roll), up.j = left.j * -sinf(roll), up.k = cosf(roll);
+			at.z += 1.0f;
+			object_set_position(vehicle_index, &at, &forward, &up);
+			vehicle->object.translational_velocity.i = vehicle->object.translational_velocity.j = vehicle->object.translational_velocity.k = 0.0f;
+			vehicle->object.angular_velocity.i = vehicle->object.angular_velocity.j = vehicle->object.angular_velocity.k = 0.0f;
+			SET_FLAG(vehicle->object.flags, _object_at_rest_bit, FALSE);
+			platform_log("gp %ld tilt: %s rolled %.0f deg", (long)game_time_get(), tag_get_name(vehicle->definition_index), roll * 57.29578f);
+		}
+	}
 	else if (!strncmp(command, "wallboard ", 10))
 	{
 		/* ("wallboard SEAT BUTTONS": "board" the vehicle "wallpark" made) */
