@@ -235,7 +235,7 @@ static struct
 /* (Halo 3 physics round 8) man cannon launches under way: h3_launch_continue */
 #define H3_LAUNCHES 32
 #define H3_LAUNCH_INSIDE_LEAST 3   /* (updates pushed inside the volume before a run-on is due: a graze is no launch - INFERRED) */
-#define H3_LAUNCH_RUN_ON 1         /* (updates of push after the volume let go - INFERRED, see h3_launch_continue) */
+#define H3_LAUNCH_PUSHES 10        /* (a launch's pushes in all, inside and after: P-15's evidence, ~10 updates of +0.86 - INFERRED, see h3_launch_continue) */
 static struct
 {
 	long object[H3_LAUNCHES];
@@ -1515,9 +1515,10 @@ boolean h2_phantoms_riding(
 /* (Halo 3 man cannons, physics rounds 8-9: spec h3/physics.md P-15) a
 standing rider leaves the mini cannon at 8.8-9.0 wu/s (top 9) after +0.86 an
 update for ~10 updates; this port's volume lets go of him after 9 updates at
-7.95. So a rider the cannon's strongest push moved for at least
-H3_LAUNCH_INSIDE_LEAST updates, still short of its top speed when the volume
-lets go, gets that push for H3_LAUNCH_RUN_ON more update(s) while airborne -
+7.95 (8 when he stands higher on the pad). So a rider the cannon's strongest
+push moved for at least H3_LAUNCH_INSIDE_LEAST updates, still short of its
+top speed when the volume lets go, gets that push until H3_LAUNCH_PUSHES
+pushes in all while airborne -
 bipeds only, and never again once the top speed was reached (round 9, the
 Fable h3-build8 audit's N-1: round 8 topped the speed up against gravity
 for 14 updates and sent the main cannons 4 wu long; N-4: a graze or a
@@ -1569,7 +1570,7 @@ static boolean h3_launch_continue(long object_index, struct object_datum const *
 	{
 		if (h3_launches.object[k] != object_index || h3_launches.last_tick[k] != tick - 1)
 			continue;
-		if (h3_launches.done[k] || h3_launches.inside[k] < H3_LAUNCH_INSIDE_LEAST || h3_launches.run_on[k] >= H3_LAUNCH_RUN_ON ||
+		if (h3_launches.done[k] || h3_launches.inside[k] < H3_LAUNCH_INSIDE_LEAST || h3_launches.inside[k] + h3_launches.run_on[k] >= H3_LAUNCH_PUSHES ||
 			dot_product3d(velocity, &h3_launches.direction[k]) >= h3_launches.maximum[k] ||
 			!TEST_FLAG(((struct biped_datum const *)object)->biped.flags, _biped_airborne_bit))
 		{
