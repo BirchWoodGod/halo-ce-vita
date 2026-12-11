@@ -6824,6 +6824,7 @@ static void unit_ping_animation(
 	{
 		damage_direction = _unit_damage_direction_left;
 	}
+	HALO2({ void h3_anim_ping_rules(long, boolean, boolean *, boolean *, short *); /* port: spec h3/animation.md AN-29, AN-30: Halo 3's hit reactions and deaths per character */ h3_anim_ping_rules(unit_index, killed, &ping, &hard_ping, &damage_direction); })
 
 	if (!ping && !killed)
 	{
@@ -7188,6 +7189,7 @@ void unit_damage_aftermath(
 	unit_definition = unit_definition_get(unit->definition_index);
 	damage_definition = &damage_effect_definition_get(
 		damage_data->definition_index)->damage;
+	HALO2({ void h3_anim_hit_note(long, unsigned long, long, unsigned long, real, real, real_vector3d const *); /* port: the hit's kind and owner for Halo 3's reactions and AI rules (h3_anim.c) */ h3_anim_hit_note(unit_index, damage_data->flags, damage_data->owner_object_index, damage_flags, shield_damage, body_damage, &damage_data->direction); })
 	total_damage = shield_damage + body_damage;
 	lethal = TEST_FLAG(
 		damage_flags,

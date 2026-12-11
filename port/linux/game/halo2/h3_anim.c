@@ -49,6 +49,7 @@ The probe (HALO_TEST_COMMANDS, through h3_equipment.c's "@equip"):
 
 #include "cache/cache_files.h"
 #include "game/game.h"
+#include "game/game_engine.h"
 #include "game/players.h"
 #include "items/weapons.h"
 #include "models/model_animation_definitions.h"
@@ -65,6 +66,8 @@ The probe (HALO_TEST_COMMANDS, through h3_equipment.c's "@equip"):
 
 void platform_log(char const *format, ...);
 boolean h3_level_direct_loaded(void);
+
+#define AN_UNITS 2048
 
 /* ---------- the switch */
 
@@ -934,6 +937,255 @@ void h3_anim_ai_move_speeds(long biped_index, real *forward_speed, real *sideway
 	}
 }
 
+/* ---------- hit reactions and deaths per character (spec h3/animation.md
+AN-11c, AN-29, AN-30; ai-jackal.md J-9, ai-hunter.md H-7, ai-elite.md EL-5) */
+
+/* the last hit of each unit (units.c unit_damage_aftermath, before its ping):
+blast or not, its owner, when */
+static struct
+{
+	long unit[AN_UNITS];
+	long tick[AN_UNITS];
+	boolean area[AN_UNITS];
+	long owner[AN_UNITS];
+	real shield[AN_UNITS], body[AN_UNITS];
+	real_vector2d travel[AN_UNITS];
+} an_hits;
+
+/* each biped's facing as the tick began (h3_anim_update, before the objects'
+update): the hit's side is read against it - during the objects' update a
+unit hit can read a forward turned about (a hard ping's or a death's
+alignment earlier in the tick; seen: the facing 180 deg off its aim at the
+hit, every hit read "from behind", runs ai-*-d3c) */
+static struct
+{
+	long unit[AN_UNITS];
+	long tick[AN_UNITS];
+	real_vector2d forward[AN_UNITS];
+} an_facings;
+
+/* spec h3/animation.md AN-30: an AI's death animation plays to its last
+frame (frames - 1 updates) and holds it - no relaxation pose. This engine
+held the frame before the last (the dying animation's end steps one back):
+a dead AI's finished death (the engine's "ignore translation" mark) is put
+on its last frame. Rule "deaths" (AI only: the player's Spartan hands over
+to its relaxation pose, AN-12). */
+static void an_deaths_update(void)
+{
+	struct object_iterator iterator;
+	struct unit_datum *unit;
+
+	object_iterator_new(&iterator, _object_mask_biped, 0);
+	while ((unit = (struct unit_datum *)object_iterator_next(&iterator)) != NULL)
+	{
+		struct animation const *animation;
+
+		if (!TEST_FLAG(unit->object.damage_flags, _object_dead_bit) || unit->unit.player_index != NONE ||
+			unit->unit.animation.state != _unit_state_dying ||
+			!TEST_FLAG(unit->unit.animation.flags, _unit_animation_ignore_translation_bit))
+		{
+			continue;
+		}
+		animation = an_animation(unit->object.animation.animation_graph_index, unit->object.animation.state.index);
+		if (animation && animation->frame_count >= 2 && unit->object.animation.state.frame_index == animation->frame_count - 2)
+		{
+			unit->object.animation.state.frame_index = (short)(animation->frame_count - 1);
+			if (an_log())
+				platform_log("h3 anim %ld: unit %lx holds its death's last frame %d", (long)game_time_get(), (unsigned long)iterator.index,
+					(int)animation->frame_count - 1);
+		}
+	}
+}
+
+static void an_facings_update(void)
+{
+	struct object_iterator iterator;
+	struct unit_datum *unit;
+	long tick = (long)game_time_get();
+
+	object_iterator_new(&iterator, _object_mask_biped, 0);
+	while ((unit = (struct unit_datum *)object_iterator_next(&iterator)) != NULL)
+	{
+		long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.index) & (AN_UNITS - 1);
+
+		an_facings.unit[slot] = iterator.index;
+		an_facings.tick[slot] = tick;
+		an_facings.forward[slot].i = unit->object.forward.i;
+		an_facings.forward[slot].j = unit->object.forward.j;
+	}
+}
+
+void h3_ai3_unit_damaged(long unit_index, long owner_index, unsigned long being_damaged_flags, boolean area);
+
+void h3_anim_hit_note(long unit_index, unsigned long damage_flags, long owner_index, unsigned long being_damaged_flags, real shield_damage,
+	real body_damage, real_vector3d const *direction)
+{
+	long slot;
+	struct object_datum *object = object_try_and_get(unit_index);
+
+	if (an_log() > 2 && object)
+		platform_log("h3 anim %ld (facing tick %ld): hit %lx: travel %.2f %.2f, forward %.2f %.2f (aim %.2f %.2f), from %.0f deg of the facing", (long)game_time_get(),
+			an_facings.tick[DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index) & (AN_UNITS - 1)],
+			(unsigned long)unit_index, direction->i, direction->j, object->object.forward.i, object->object.forward.j,
+			((struct unit_datum *)object)->unit.aiming_vector.i, ((struct unit_datum *)object)->unit.aiming_vector.j,
+			acosf(PIN(-(direction->i * object->object.forward.i + direction->j * object->object.forward.j) /
+				MAX(1e-4f, sqrtf(direction->i * direction->i + direction->j * direction->j)), -1.0f, 1.0f)) * 57.29578f);
+
+	if (!h3_level_direct_loaded())
+		return;
+	slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index) & (AN_UNITS - 1);
+	an_hits.unit[slot] = unit_index;
+	an_hits.tick[slot] = (long)game_time_get();
+	an_hits.area[slot] = TEST_FLAG(damage_flags, 0) != 0; /* (damage.h _damage_area_of_effect_bit) */
+	an_hits.owner[slot] = owner_index;
+	an_hits.shield[slot] = shield_damage;
+	an_hits.body[slot] = body_damage;
+	an_hits.travel[slot].i = direction->i;
+	an_hits.travel[slot].j = direction->j;
+	h3_ai3_unit_damaged(unit_index, owner_index, being_damaged_flags, an_hits.area[slot]);
+}
+
+static boolean an_hit_is_blast(long unit_index)
+{
+	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index) & (AN_UNITS - 1);
+
+	return an_hits.unit[slot] == unit_index && an_hits.tick[slot] == (long)game_time_get() && an_hits.area[slot];
+}
+
+/* (the unit's kind by its biped's tag name: h3_characters.c's "grunt
+minor", "jackal minor", "brute ...", "hunter", "marine ...", "odst",
+"elite"/"dervish" (the Arbiter); the player's "cyborg" / masterchief /
+spartan, an Elite player's "elite") */
+enum
+{
+	AN_KIND_OTHER = 0,
+	AN_KIND_GRUNT,
+	AN_KIND_JACKAL,
+	AN_KIND_BRUTE,
+	AN_KIND_HUNTER,
+	AN_KIND_HUMAN,
+	AN_KIND_ELITE,
+	AN_KIND_SPARTAN,
+};
+
+static int an_kind(struct unit_datum *unit)
+{
+	char const *name = an_short_name(unit->definition_index);
+
+	if (strstr(name, "grunt"))
+		return AN_KIND_GRUNT;
+	if (strstr(name, "jackal"))
+		return AN_KIND_JACKAL;
+	if (strstr(name, "brute"))
+		return AN_KIND_BRUTE;
+	if (strstr(name, "hunter"))
+		return AN_KIND_HUNTER;
+	if (strstr(name, "marine") || strstr(name, "odst"))
+		return AN_KIND_HUMAN;
+	if (strstr(name, "elite") || strstr(name, "dervish") || strstr(name, "arbiter"))
+		return AN_KIND_ELITE;
+	if (unit->unit.player_index != NONE || strstr(name, "spartan") || strstr(name, "masterchief") || strstr(name, "cyborg"))
+		return AN_KIND_SPARTAN;
+	return AN_KIND_OTHER;
+}
+
+/* (units.c unit_ping_animation, after the engine chose: ping, hard_ping,
+direction 0 front 1 left 2 right 3 back)
+- AN-29 (aimed AR rounds): the Grunt plays a soft overlay on every hit and a
+  hard one on a heavier round (carbine 0.40 of its body; AR 0.30 soft): hard
+  past 0.35 of its body in one hit (INFERRED, the measured edge lies between);
+  the Jackal a hard base reaction on every hit that reaches its body (J-9);
+  the Brute, the ODST/Marine, the Elite and the Arbiter (EL-5), the Hunter on
+  its open sides (H-7) a soft overlay on every hit; the campaign Master Chief
+  soft on hits (AN-11c); the multiplayer Spartan none (AN-11), an Elite player
+  soft. A blast that does not kill keeps the engine's choice (AN-17: airborne
+  or a hard ping);
+- AN-30: a Grunt killed from behind plays the right-side death (it has no
+  back death).
+Rule groups "reactions" and "deaths". */
+void h3_anim_ping_rules(long unit_index, boolean killed, boolean *ping, boolean *hard_ping, short *damage_direction)
+{
+	struct unit_datum *unit = unit_try_and_get(unit_index);
+	int kind;
+	real body, shield;
+
+	if (!unit)
+		return;
+	kind = an_kind(unit);
+	/* (the side the round came from, against the facing the tick began
+	with: spec h3/animation.md AN-29 "direction word = side the round came
+	from") */
+	if (an_on("sides"))
+	{
+		long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index) & (AN_UNITS - 1);
+
+		if (an_hits.unit[slot] == unit_index && an_hits.tick[slot] == (long)game_time_get() && an_facings.unit[slot] == unit_index &&
+			(long)game_time_get() - an_facings.tick[slot] <= 1)
+		{
+			real_vector2d travel = an_hits.travel[slot], forward = an_facings.forward[slot];
+
+			if (normalize2d(&travel) > 0.0f && normalize2d(&forward) > 0.0f)
+			{
+				real angle = signed_angle_between_vectors2d(&travel, &forward);
+				short was = *damage_direction;
+
+				/* (units.c's cones: within 45 deg of the facing's back, behind; past 123.75, in front) */
+				*damage_direction = fabsf(angle) < 0.7853982f ? 3 : fabsf(angle) > 2.159845f ? 0 : angle > 0.0f ? 1 : 2;
+				if (an_log() > 1 && was != *damage_direction)
+					platform_log("h3 anim %ld: unit %lx hit from side %d (the engine read %d)", (long)game_time_get(), (unsigned long)unit_index,
+						(int)*damage_direction, (int)was);
+			}
+		}
+	}
+	if (killed)
+	{
+		if (an_on("deaths") && kind == AN_KIND_GRUNT && *damage_direction == 3)
+		{
+			*damage_direction = 2;
+			if (an_log())
+				platform_log("h3 anim %ld: grunt %lx killed from behind: the right-side death", (long)game_time_get(), (unsigned long)unit_index);
+		}
+		return;
+	}
+	if (!an_on("reactions") || an_hit_is_blast(unit_index))
+		return;
+	/* (this hit's own share: units.c's current damage adds up the recent hits) */
+	{
+		long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index) & (AN_UNITS - 1);
+		boolean this_hit = an_hits.unit[slot] == unit_index && an_hits.tick[slot] == (long)game_time_get();
+
+		body = this_hit ? an_hits.body[slot] / MAX(1.0f, unit->object.maximum_body_vitality) : unit->object.current_body_damage;
+		shield = this_hit ? an_hits.shield[slot] / MAX(1.0f, unit->object.maximum_shield_vitality) : unit->object.current_shield_damage;
+	}
+	switch (kind)
+	{
+	case AN_KIND_GRUNT:
+		*ping = body > 0.0f || shield > 0.0f;
+		*hard_ping = body > 0.35f;
+		break;
+	case AN_KIND_JACKAL:
+		*ping = *hard_ping = body > 0.0f;
+		break;
+	case AN_KIND_BRUTE:
+	case AN_KIND_HUMAN:
+	case AN_KIND_ELITE:
+	case AN_KIND_HUNTER:
+		*ping = body > 0.0f || shield > 0.0f;
+		*hard_ping = FALSE;
+		break;
+	case AN_KIND_SPARTAN:
+		/* (the multiplayer Spartan: h3_anim_no_flinch; here the campaign's) */
+		*ping = (body > 0.0f || shield > 0.0f) && !game_engine_running();
+		*hard_ping = FALSE;
+		break;
+	default:
+		return;
+	}
+	if (an_log() > 1)
+		platform_log("h3 anim %ld: unit %lx (%s) hit: body %.3f shield %.3f dir %d -> %s", (long)game_time_get(), (unsigned long)unit_index,
+			an_short_name(unit->definition_index), body, shield, (int)*damage_direction, *hard_ping ? "hard" : *ping ? "soft" : "none");
+}
+
 /* ---------- hits (spec h3/animation.md AN-11) */
 
 /* a Spartan (a player's unit, a multiplayer bot's, the masterchief/
@@ -948,6 +1200,10 @@ boolean h3_anim_no_flinch(long unit_index)
 
 	if (!unit || !an_on("flinch"))
 		return FALSE;
+	/* (round 2, spec h3/animation.md AN-11c: only the multiplayer Spartan;
+	the campaign Master Chief and an Elite player flinch - h3_anim_ping_rules) */
+	if (an_on("reactions"))
+		return game_engine_running() && an_kind(unit) == AN_KIND_SPARTAN;
 	if (unit->unit.player_index != NONE)
 		return TRUE;
 	name = tag_get_name(unit->definition_index);
@@ -992,7 +1248,6 @@ animation-gameplay.md A-11) */
 
 /* the units' animation states of the last tick (by the object's absolute
 index) */
-#define AN_UNITS 2048
 
 static struct
 {
@@ -1134,6 +1389,9 @@ void h3_anim_update(void)
 {
 	if (!h3_level_direct_loaded())
 		return;
+	an_facings_update();
+	if (an_on("deaths"))
+		an_deaths_update();
 	if (an_on("seats"))
 		an_seats_update();
 	if (an_on("cycles"))

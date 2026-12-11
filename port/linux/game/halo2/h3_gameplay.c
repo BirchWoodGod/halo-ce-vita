@@ -2074,6 +2074,12 @@ void h3_gameplay_update(void)
 		h3_spec_level_update();
 		/* (build round 2: spec h3/ai-*.md, vehicles.md) */
 		h3_spec_ai_update();
+		{
+			/* (animation + AI round 2: spec h3/ai-*.md round 3, h3_spec_ai3.c) */
+			void h3_ai3_update(void);
+
+			h3_ai3_update();
+		}
 		h3_spec_vehicles_update();
 		{
 			void h3_spec_player_update(void);
