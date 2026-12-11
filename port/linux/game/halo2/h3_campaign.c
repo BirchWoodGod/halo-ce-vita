@@ -8372,6 +8372,19 @@ static boolean h3_out_of_world_on(void)
 	return setting != 0;
 }
 
+/* (h3-camp6, the camp5 audit's B1 "110": a put-back kept the fall's speed - h-110 was put back at 28.3 65.9 25.6 and was in
+kill_reactor_goo 12 units away and 18 lower within half a second, 135 times -: he is put back standing still, as a player who
+respawns. HALO_H3_PUT_BACK_STILL=0: the speed kept, as before) */
+static void campaign_put_back_still(long unit)
+{
+	struct object_datum *object = object_try_and_get(unit);
+
+	if (!object || (getenv("HALO_H3_PUT_BACK_STILL") && !atoi(getenv("HALO_H3_PUT_BACK_STILL"))))
+		return;
+	object->object.translational_velocity.i = object->object.translational_velocity.j = object->object.translational_velocity.k = 0.0f;
+	object->object.angular_velocity.i = object->object.angular_velocity.j = object->object.angular_velocity.k = 0.0f;
+}
+
 /* (h3-play round 2, Fable C4/F2: before, a mission had no death below the world - h3_kill_volumes_update returned unless
 multiplayer - and a player who fell out of the level fell for ever: the "killed" in round 1's logs was the play harness's own)
 the player of a mission killed in a kill trigger volume the scripts have not disabled, or below the made structure BSP's world
@@ -8479,6 +8492,7 @@ static void campaign_kills_update(void)
 				below ? "is below the world" : "is in a kill volume ", below ? "" : h3k.volumes[in].name, center.x, center.y, center.z,
 				center.z, (int)global_structure_bsp_index, last_clear.x, last_clear.y, last_clear.z);
 			object_set_position(unit, &last_clear, NULL, NULL);
+			campaign_put_back_still(unit);
 		}
 		else if (older_seen && object->object.parent_object_index == NONE && !(getenv("HALO_H3_PUT_BACK_OLDER") && !atoi(getenv("HALO_H3_PUT_BACK_OLDER"))))
 		{
@@ -8496,6 +8510,7 @@ static void campaign_kills_update(void)
 					"stood clear before the BSP switch)", below ? "is below the world" : "is in a kill volume ", below ? "" : h3k.volumes[in].name,
 					center.x, center.y, center.z, center.z, (int)global_structure_bsp_index, older_clear.x, older_clear.y, older_clear.z);
 				object_set_position(unit, &older_clear, NULL, NULL);
+				campaign_put_back_still(unit);
 				return;
 			}
 			older_seen = FALSE;
