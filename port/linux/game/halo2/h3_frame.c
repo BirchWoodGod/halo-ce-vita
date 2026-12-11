@@ -102,7 +102,7 @@ range's top - measured against Xenia's frames of the menu: h3_frame_render */
 static struct
 {
 	boolean read;
-	boolean on, atmosphere, bloom, tone, automatic, instant, log;
+	boolean on, atmosphere, bloom, tone, automatic, instant, log, at_least;
 	boolean stops_set;
 	float stops_fixed;
 	float display_power, exposure_follow, meter_center, bloom_scale, sky_white;
@@ -196,6 +196,7 @@ static void frame_settings_read(void)
 	frame_state.tone = setting_on("HALO_H3_FRAME_TONE", TRUE);
 	frame_state.automatic = setting_on("HALO_H3_FRAME_AUTO", TRUE);
 	frame_state.instant = setting_on("HALO_H3_EXPOSURE_INSTANT", FALSE);
+	frame_state.at_least = setting_on("HALO_H3_EXPOSURE_AT_LEAST", TRUE);
 	frame_state.log = setting_on("HALO_H3_FRAME_LOG", FALSE);
 	frame_state.stops_set = getenv("HALO_H3_EXPOSURE_STOPS") != NULL;
 	frame_state.stops_fixed = setting_float("HALO_H3_EXPOSURE_STOPS", 0.0f);
@@ -477,8 +478,8 @@ void h3_frame_render(void)
 	{
 		frame_state.generation = halo_map_generation;
 		frame_state.started = TRUE;
-		/* (the first frame's: the bake's, within the camera fx's range) */
-		frame_state.stops = bake_stops < least ? least : bake_stops > most ? most : bake_stops;
+		/* (the first frame's: the bake's, within the camera fx's range; rfix2: the range's least, where it settles) */
+		frame_state.stops = frame_state.at_least ? least : bake_stops < least ? least : bake_stops > most ? most : bake_stops;
 		frame_state.last_time = frame_seconds();
 		frame_state.history_count = frame_state.history_next = 0;
 		frame_state.atmosphere_setting = -1;
@@ -831,6 +832,17 @@ void h3_frame_render(void)
 			wanted = least;
 		if (wanted > most)
 			wanted = most;
+		/* (rfix2) the exposure Halo 3 settles at is its camera fx's LEAST stops: in all 27 views the graphics
+		factory captured on 9 levels (Valhalla, Sandtrap, Guardian, The Pit, Construct, Sierra 117, Crow's Nest, The
+		Storm, The Ark; spec render-frame.md RF-5 and the draw diff's g_exposure.x), dark interiors and bright
+		sand alike, the original's exposure was the range's bottom within 0.1 stop (Crow's Nest 0.00 of 0.00..3.50,
+		The Pit 0.44-0.47 of 0.50..2.50, Guardian 1.13-1.21 of 1.25..2.50, Construct -0.40/-0.46 of -0.50..1.00,
+		Sandtrap 0.22 of 0.25..2.50) - where this meter (round 20) drove the dark levels to the range's TOP (The Pit
+		2.49: the frame +2 stops; Crow's Nest +2.97, Sierra 117 +2.78 in the factory's scores). INFERRED as a rule:
+		no view had the original above its least, so its meter wants less than that everywhere measured.
+		HALO_H3_EXPOSURE_AT_LEAST=0: the meter's, as before */
+		if (frame_state.at_least)
+			wanted = least;
 		if (frame_state.automatic && !fixed_by_tag && !frame_state.stops_set && measured[1] > -15.0f)
 		{
 			if (frame_state.instant)
