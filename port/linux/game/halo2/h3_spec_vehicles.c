@@ -116,17 +116,18 @@ static struct sv_rule const sv_rules[] =
 	bursts to 8.4-9.0 (8.7) in 0.8 s, back to 4.0 over 1.8 s, every 4.2 s */
 	{ "wraith", SV_HOVER_LINEAR, { { 0, 0 }, { 2, 4.0f } }, 2,
 		2.0f, 3.9f / 1.74f, 1.5f, 46.7f, TRUE, SV_BOOST_BURSTS, 8.7f, 0.8f, 1.8f, 4.2f, 0 },
-	/* Elephant: 1.23 at 1 s, 1.57 at 2, highest 1.58; coast 1.5 in 0.8 s, brake 1.5 in 0.17 s, reverse 1.55 */
+	/* Elephant: 1.23 at 1 s, 1.57 at 2, highest 1.58 (held on every lane); coast 1.5 in 0.8 s, brake 1.5 in 0.17 s,
+	reverse 1.55; turns 7-11 deg/s with the left stick, no measurable turn by the camera (V2-D4, V-5): capped at 11 */
 	{ "behemoth", SV_GROUND, { { 0, 0 }, { 0.71f, 0.79f }, { 1, 1.23f }, { 2, 1.57f }, { 3, 1.58f } }, 5,
-		1.5f / 0.8f, 1.5f / 0.17f, 1.55f, 0.0f, FALSE, SV_BOOST_NONE, 0, 0, 0, 0, 0 },
+		1.5f / 0.8f, 1.5f / 0.17f, 1.55f, 11.0f, TRUE, SV_BOOST_NONE, 0, 0, 0, 0, 0 },
 	/* Banshee: cruise 4.84 with the stick (3.7 = 0.75 of 5.0 without), never backwards, 12.5 with LT in ~0.6 s;
 	turn 127 */
 	{ "banshee", SV_BANSHEE, { { 0, 0 }, { 0.5f, 4.84f } }, 2,
 		0.0f, 0.0f, 0.0f, 127.0f, FALSE, SV_BOOST_HELD, 12.5f, 0, 0, 0, 0.6f },
-	/* Hornet: 5.68/7.80/8.57/8.94/9.00, top 9.00; eases out released (7.8 -> 1.0 in 2 s: x0.36 a second), brake 8.7
+	/* Hornet: 5.68/7.80/8.57/8.94/9.00, top 9.00 exactly (4 of 5 trials); eases out released (7.8 -> 1.0 in 2 s: x0.36 a second), brake 8.7
 	in 0.56 s, reverse 8.85; turn 92 */
 	{ "hornet", SV_HORNET, { { 0, 0 }, { 0.61f, 4.5f }, { 1, 5.68f }, { 2, 7.80f }, { 3, 8.57f }, { 5, 8.94f }, { 8, 9.0f } }, 7,
-		1.03f, 8.7f / 0.56f, 8.85f, 92.0f, FALSE, SV_BOOST_NONE, 0, 0, 0, 0, 0 },
+		1.03f, 8.7f / 0.56f, 8.85f, 92.0f, TRUE, SV_BOOST_NONE, 0, 0, 0, 0, 0 },
 };
 
 /* (the grade past which no push up the curve: the spec's lanes averaged +2..+6 % with dunes to ~10 %, V2-G1 - INFERRED) */
@@ -418,7 +419,11 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 	top = sv_top(rule);
 	boost = sv_boost(rule, slot, driver, top, tick);
 	wanted = v;
-	if (rule->kind == SV_BANSHEE)
+	if (rule->kind == SV_BANSHEE && grounded && input <= 0.1f && boost <= 0.0f && v < 1.0f)
+	{
+		/* (parked on the ground with the stick released: left as it is - the 3.7 is the released stick in flight) */
+	}
+	else if (rule->kind == SV_BANSHEE)
 	{
 		/* V2-FL1: cruise 4.84 with the stick, 0.75 x 5.0 without, slowed by the stick back but never backwards;
 		LT 12.5 (reached in ~0.6 s); the tricks */
@@ -453,7 +458,9 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 			exactly (the tanks) */
 			if (v > asked)
 			{
-				if (rule->exact_cap || grade > -0.02f || boost > 0.0f)
+				if (rule->exact_cap && boost <= 0.0f && v > top)
+					wanted = MAX(top, v - rule->brake / TICKS_PER_SECOND);
+				else if (rule->exact_cap || grade > -0.02f || boost > 0.0f)
 				{
 					/* (after a boost, or the stick eased off: down to the share asked at the coast rate, then held
 					there - the force model's own throttle is not the stick's) */
@@ -478,7 +485,7 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 			real lower = MAX(MIN(previous, 0.0f) - a / TICKS_PER_SECOND, -asked);
 
 			if (v < -asked)
-				wanted = MIN(-asked, v + MAX(rule->coast, 2.0f) / TICKS_PER_SECOND);
+				wanted = rule->exact_cap ? -asked : MIN(-asked, v + MAX(rule->coast, 2.0f) / TICKS_PER_SECOND);
 			else if (v > lower && (grounded || rule->kind == SV_HORNET) && grade > -SV_PUSH_GRADE && tick >= sv.wall_until[slot])
 				wanted = lower, pushed = TRUE;
 		}
@@ -501,10 +508,24 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 	if (wanted != v)
 	{
 		real change = (wanted - v) / TICKS_PER_SECOND;
+		boolean h2_jolt_hull_of(long object_index);
 
-		vehicle->object.translational_velocity.i += forward.i * change;
-		vehicle->object.translational_velocity.j += forward.j * change;
-		vehicle->object.translational_velocity.k += forward.k * change;
+		if (h2_jolt_hull_of(vehicle_index))
+		{
+			/* (a vehicle on a rigid hull, Halo 2's force model - the Banshee: its body's velocity is the hull's, so the
+			change given to the hull as an acceleration over the next step) */
+			void h2_jolt_hull_push(long vehicle_index, real_vector3d const *acceleration, real_vector3d const *turning);
+			real_vector3d acceleration, none = { 0.0f, 0.0f, 0.0f };
+
+			scale_vector3d(&forward, (wanted - v) * TICKS_PER_SECOND, &acceleration);
+			h2_jolt_hull_push(vehicle_index, &acceleration, &none);
+		}
+		else
+		{
+			vehicle->object.translational_velocity.i += forward.i * change;
+			vehicle->object.translational_velocity.j += forward.j * change;
+			vehicle->object.translational_velocity.k += forward.k * change;
+		}
 	}
 	sv.speed[slot] = wanted;
 	sv.tick[slot] = tick;
