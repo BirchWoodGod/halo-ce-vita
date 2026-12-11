@@ -6225,8 +6225,12 @@ static void segment_check(real_point3d const *point)
 	/* (h3-camp5, Fable camp4 C2: the made BSP kept while he is in one of its clusters with its floor within 4 units under him -
 	the parts' seam rule (parts_switch_check) for a mission made a BSP at a time. On 100 the other BSP's cluster bounds reach
 	over the made one's ground: the level was made again on BSP 2 where BSP 2 has no floor under him (every run at 244 s),
-	and five times in 80 s between BSP 2 and 3 around lock A. HALO_H3_REMAKE_SEAM_FLOOR=0: at the other's bounds, as before) */
-	if (!(getenv("HALO_H3_REMAKE_SEAM_FLOOR") && !atoi(getenv("HALO_H3_REMAKE_SEAM_FLOOR"))))
+	and five times in 80 s between BSP 2 and 3 around lock A. HALO_H3_REMAKE_SEAM_FLOOR=0: at the other's bounds, as before)
+	(h3-camp6, the camp5 audit's B-5: OFF by default now. The hold kept BSP 0 at the beach's far end and the player met its
+	wall: no way into cell A but a nav assist (t5-100 at 258 s, hold on). With it off the level is made again on BSP 2 there,
+	the start put on BSP 2's floor beside him (the wide ground rule, 0.4 up), and he walked into vol_cell_a_start at 282 s
+	(s1-100). HALO_H3_REMAKE_SEAM_FLOOR=1: the hold, as round 5) */
+	if (getenv("HALO_H3_REMAKE_SEAM_FLOOR") && atoi(getenv("HALO_H3_REMAKE_SEAM_FLOOR")))
 	{
 		struct location location;
 		struct collision_result collision;
