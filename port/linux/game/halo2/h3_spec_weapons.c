@@ -18,7 +18,12 @@ its own switch, HALO_H3_SPEC_<GROUP>=0 off / =1 on, its default below.
   projectile whose damage range starts past 0 (the shotgun's 2..4, the
   mauler's 2.5..5) falls off, from the damage's upper bound at the near end
   to its lower bound at the far end, by the distance the pellet flew;
-- SEMI (DW-6, DW-16): see h3_spec_rules.c (the semi-automatic intervals).
+- PRESS (DW-5, W-3b): a new press of an automatic weapon fires 3 updates
+  after the last round, whatever its rate (taps every 2 -> every 4);
+- LASER (DW-18): the Spartan laser's charge let go 76 updates into a hold;
+- SHELLS (DW-8): the shotgun's shells go in at 26, then every 16;
+- SEMI (DW-6, DW-16): see h3_spec_rules.c (the semi-automatic intervals);
+- DAMAGE_TABLE (DW-2, DC-2): the damage table on Halo 3 characters' bodies.
 
 HALO_H3_SPEC_LOG=1: every round (its weapon, tick, magazine, projectiles) and
 every hit on a biped (its damage effect, material, shield and body before
@@ -58,6 +63,9 @@ enum
 	_sw_falloff,
 	_sw_semi,
 	_sw_table,
+	_sw_press,
+	_sw_laser,
+	_sw_shells,
 	NUMBER_OF_SW
 };
 
@@ -72,11 +80,14 @@ static struct
 	{ "HALO_H3_SPEC_FALLOFF", 1 },
 	{ "HALO_H3_SPEC_SEMI", 1 },
 	{ "HALO_H3_SPEC_DAMAGE_TABLE", 1 },
+	{ "HALO_H3_SPEC_PRESS", 1 },
+	{ "HALO_H3_SPEC_LASER", 1 },
+	{ "HALO_H3_SPEC_SHELLS", 1 },
 };
 
 static boolean sw_on(int which)
 {
-	static int value[NUMBER_OF_SW] = { -1, -1, -1, -1, -1 };
+	static int value[NUMBER_OF_SW] = { -1, -1, -1, -1, -1, -1, -1, -1 };
 
 	if (value[which] < 0)
 	{
@@ -123,6 +134,8 @@ static struct
 {
 	long weapon[SW_MAXIMUM_WEAPONS];
 	long down_since[SW_MAXIMUM_WEAPONS];    /* first update of the trigger's current hold, NONE up */
+	long shell_due[SW_MAXIMUM_WEAPONS];     /* (DW-8) the update its shell timer set last runs out, NONE none */
+	long discharged[SW_MAXIMUM_WEAPONS];    /* (DW-18) the hold whose charge was let go (its down_since), NONE none */
 	long last_down[SW_MAXIMUM_WEAPONS];     /* the last update it was seen down */
 	long last_round[SW_MAXIMUM_WEAPONS];    /* the update of its last round */
 	long next;
@@ -159,6 +172,8 @@ static long sw_weapon_find(long weapon_index, boolean create)
 	sw_weapons.down_since[i] = NONE;
 	sw_weapons.last_down[i] = NONE;
 	sw_weapons.last_round[i] = NONE;
+	sw_weapons.discharged[i] = NONE;
+	sw_weapons.shell_due[i] = NONE;
 	return i;
 }
 
@@ -185,7 +200,7 @@ void h3_spec_weapon_trigger_note(long weapon_index, short trigger_index, boolean
 {
 	long i, now;
 
-	if (trigger_index != 0 || !sw_on(_sw_release) || !sw_player_h3_weapon(weapon_index))
+	if (trigger_index != 0 || !(sw_on(_sw_release) || sw_on(_sw_press) || sw_on(_sw_laser)) || !sw_player_h3_weapon(weapon_index))
 		return;
 	now = (long)game_time_get();
 	i = sw_weapon_find(weapon_index, down);
@@ -224,6 +239,96 @@ boolean h3_spec_weapon_release_round(long weapon_index, short trigger_index, boo
 		return FALSE;
 	}
 	return TRUE;
+}
+
+/* spec h3/data-weapons.md DW-5 / weapons.md W-3b, the range table's "taps
+every 2" column: tapped every 2nd update, every automatic weapon fires every
+4 updates - the SMG (2 updates held), the needler and plasma rifle (4, 5 at
+the start of a hold), the spike rifle, the turrets (6 at the start) alike.
+A new press (the trigger let go since the last round) fires once 3 updates
+have passed since the last round, whatever the weapon's rate (3 or 4: on the
+2-update grid both give 4; 3 = the assault rifle's own interval - inferred);
+a hold keeps the weapon's own rate and spin-up (DW-10, the engine's). -1:
+no rule (the engine's answer), else whether the trigger may fire */
+int h3_spec_weapon_press_rule(long weapon_index, short trigger_index, boolean latched)
+{
+	long i, now;
+
+	if (trigger_index != 0 || latched || !sw_on(_sw_press) || !sw_player_h3_weapon(weapon_index))
+		return -1;
+	now = (long)game_time_get();
+	i = sw_weapon_find(weapon_index, FALSE);
+	if (i == NONE || sw_weapons.last_round[i] == NONE || now < sw_weapons.last_round[i] || sw_weapons.last_down[i] != now ||
+		sw_weapons.down_since[i] == NONE || sw_weapons.down_since[i] <= sw_weapons.last_round[i])
+	{
+		return -1;
+	}
+	return now - sw_weapons.last_round[i] >= 3;
+}
+
+/* spec h3/data-weapons.md DW-18: "Spartan laser charge = the trigger's
+charging time + 1 update: data 2.5 s (75 updates); the beam leaves 76
+updates after the trigger goes down" (weapons.md: 76, held). This engine's
+made laser fires on the release (its charge's overcharged action is not
+run); here the charge is let go - the trigger seen up - in the 76th update
+of the hold (data charging time x 30 + 1), once a hold: held on, the trigger
+stays up for this engine until it is let go. TRUE: the trigger up this
+update */
+boolean h3_spec_weapon_discharge(long weapon_index, short trigger_index, boolean down, boolean charging)
+{
+	struct object_datum *weapon;
+	char const *name;
+	long i, now;
+
+	if (trigger_index != 0 || !down || !sw_on(_sw_laser) || !sw_player_h3_weapon(weapon_index) ||
+		!(weapon = object_try_and_get(weapon_index)) || !(name = tag_get_name(weapon->definition_index)) ||
+		strcmp(name, "h2\\weapons\\h3_spartan_laser") || (i = sw_weapon_find(weapon_index, FALSE)) == NONE ||
+		sw_weapons.down_since[i] == NONE)
+	{
+		return FALSE;
+	}
+	now = (long)game_time_get();
+	if (sw_weapons.discharged[i] == sw_weapons.down_since[i])
+		return TRUE;
+	if (charging && now - sw_weapons.down_since[i] >= 76)
+	{
+		sw_weapons.discharged[i] = sw_weapons.down_since[i];
+		if (sw_log())
+			platform_log("h3 spec: laser let go at %ld (held from %ld)", now, sw_weapons.down_since[i]);
+		return TRUE;
+	}
+	return FALSE;
+}
+
+/* spec h3/data-weapons.md DW-8 + weapons.md section 2: the shotgun's reload
+"one shell per cycle: first shell 26 ticks after the reload starts, then one
+every 16 ticks (4 shells: 26, 42, 58, 74)" - not the data's 0.4 s a shell
+(this engine's timer put the first shell in at 12). weapons.c's reload start
+(each shell's): the timer for this shell - the first of a reload 29 (set in
+the update before the reload's first, it lands 2 short of it: 26 after the
+start), one that follows the last shell 17 (set in that shell's update, it
+lands 1 short: 16 later). Measured on this engine (d5-shells: 28 / 16 gave
+25 / 15). Other weapons: ticks as they were */
+short h3_spec_weapon_shell_ticks(long weapon_index, short magazine_index, short ticks)
+{
+	struct object_datum *weapon;
+	char const *name;
+	long i, now;
+	boolean follows;
+
+	if (magazine_index != 0 || !sw_on(_sw_shells) || !sw_player_h3_weapon(weapon_index) || !(weapon = object_try_and_get(weapon_index)) ||
+		!(name = tag_get_name(weapon->definition_index)) || strcmp(name, "h2\\weapons\\h3_shotgun") ||
+		(i = sw_weapon_find(weapon_index, TRUE)) == NONE)
+	{
+		return ticks;
+	}
+	now = (long)game_time_get();
+	follows = sw_weapons.shell_due[i] != NONE && now >= sw_weapons.shell_due[i] - 1 && now <= sw_weapons.shell_due[i] + 1;
+	ticks = follows ? 17 : 29;
+	sw_weapons.shell_due[i] = now + ticks - (follows ? 1 : 2);
+	if (sw_log())
+		platform_log("h3 spec: shotgun shell timer %d at %ld (%s)", (int)ticks, now, follows ? "next shell" : "first shell");
+	return ticks;
 }
 
 /* (weapons.c weapon_trigger_fire, after its projectiles) a round fired */
@@ -341,7 +446,7 @@ real h3_spec_projectile_scale(long projectile_index, real_point3d const *point, 
 	/* (the weapon that fired it: its owner's weapon in hand is not known
 	here; the projectile's own name - h2\weapons\h3_<weapon> <part> - is) */
 	name = tag_get_name(projectile->definition_index);
-	if (!name || strncmp(name, "h2\\weapons\\", 11))
+	if (!name || strncmp(name, "h2\\weapons\\h3_", 14))
 		return scale;
 	for (i = 0; i < (long)NUMBEROF(sw_falloff); i++)
 	{
@@ -350,8 +455,11 @@ real h3_spec_projectile_scale(long projectile_index, real_point3d const *point, 
 		if (!strncmp(name + 11, sw_falloff[i].name, length) && (name[11 + length] == ' ' || name[11 + length] == 0))
 			break;
 	}
+	/* (DW-3: every other Halo 3 round full - this engine scales an impact by
+	the projectile's speed between its initial and final velocity, which took
+	the spike rifle's slowing spike from 9 to 7.8 at 2 wu and 5.2 at 5 wu) */
 	if (i == (long)NUMBEROF(sw_falloff))
-		return scale;
+		return 1.0f;
 	flown = projectile->projectile.odometer + distance3d(&projectile->object.position, point);
 	s = 1.0f - (flown - sw_falloff[i].full) / (sw_falloff[i].lower - sw_falloff[i].full);
 	s = PIN(s, 0.0f, 1.0f);

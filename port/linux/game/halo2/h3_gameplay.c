@@ -2248,6 +2248,8 @@ static boolean gp_test_command(char const *command)
 		{
 			dummy->object.shield_vitality = gp.dummy_shield = sh;
 			dummy->object.body_vitality = gp.dummy_body = bo;
+			/* (a set shield starts no recharge delay - spec damage D-12 -: held at the set value for 5 s) */
+			dummy->object.shield_stun_ticks = 150;
 		}
 	}
 	else if (!strcmp(command, "dummyheal"))
