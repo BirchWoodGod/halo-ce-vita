@@ -1406,8 +1406,8 @@ run at one fixed 2.06 wu/s - the 90th percentile and the max both 2.06) and ai-e
 run speed (Halo 2's 2.25); a Grunt's top in the spec, 2.15-2.3, is that already. The Elite's run here is the bottom of
 its measured top, 2.6 (its moving median comes out near the spec's: see the round's results). Grunts' and others' 1.
 (h2-build4) spec h2/animation.md AN-14 / AN-AI (section 4) replaces that: every AI move cycle plays at 1.00 frame an
-update, so each animation has one speed - the unit's move animation now gives it (HALO_H2_SPEC_AI_SPEEDS=0: the round 3
-rule above) */
+update, so each animation has one speed - the unit's move animation then gives it. h2-build5 (audit M-2): OFF by default
+(HALO_H2_SPEC_AI_SPEEDS=1 on) until a trace shows the speeds per animation in this engine: work/h2-build5/impl.md */
 #define SPEC_MARINE_RUN_SPEED 2.06f
 #define SPEC_ELITE_RUN_SPEED 2.6f
 
@@ -1462,7 +1462,7 @@ H2_ALIGN real h2_ai_spec_speed_scale(
 	}
 	kind = spec_actor_get(actor_index) ? spec_actor_get(actor_index)->kind : SPEC_KIND_OTHER;
 	if (by_animation < 0)
-		by_animation = !(getenv("HALO_H2_SPEC_AI_SPEEDS") && !atoi(getenv("HALO_H2_SPEC_AI_SPEEDS")));
+		by_animation = getenv("HALO_H2_SPEC_AI_SPEEDS") && atoi(getenv("HALO_H2_SPEC_AI_SPEEDS"));
 	if (by_animation && object->object.animation.animation_graph_index != NONE && object->object.animation.state.index >= 0)
 	{
 		struct animation_graph *graph = animation_graph_definition_get(object->object.animation.animation_graph_index);

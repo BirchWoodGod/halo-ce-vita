@@ -3936,7 +3936,7 @@ static void biped_update_moving(
 						player_get(biped->unit.player_index)->speed_multiplier;
 				}
 
-				crouch = biped->biped.crouch;
+				crouch = biped->biped.crouch; HALO2({ real h2_spec_speed_crouch(long, real); /* port: spec h2/animation.md AN-1b / AN-2 (h2_spec_play.c) */ crouch = h2_spec_speed_crouch(biped_index, crouch); })
 				uncrouch = 1.f - crouch;
 				stun_scale =
 					-(player_information->stun_movement_penalty *

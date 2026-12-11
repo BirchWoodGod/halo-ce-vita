@@ -7330,7 +7330,7 @@ void unit_damage_aftermath(
 		damage_direction.i = damage_data->direction.i;
 		damage_direction.j = damage_data->direction.j;
 		unit_forward.i = unit->object.forward.i;
-		unit_forward.j = unit->object.forward.j;
+		unit_forward.j = unit->object.forward.j; HALO2({ void h2_spec_death_facing(long, real_vector2d *); /* port: spec h2/animation.md AN-H4 (h2_spec_play.c) */ h2_spec_death_facing(unit_index, &unit_forward); })
 		resists_pings = FALSE;
 		animation_flag = FALSE;
 		direction_valid = FALSE;
@@ -7365,7 +7365,7 @@ void unit_damage_aftermath(
 			animation_flag = TRUE;
 		}
 
-		HALO2({ void h2_spec_death_cause(long, boolean, boolean); /* port: spec h2/animation.md AN-H4 (h2_spec_play.c) */ h2_spec_death_cause(unit_index, lethal, TEST_FLAG(damage_data->flags, _damage_area_of_effect_bit)); })
+		HALO2({ void h2_spec_death_cause(long, boolean, boolean, short, real, boolean); /* port: spec h2/animation.md AN-H4 (h2_spec_play.c) */ h2_spec_death_cause(unit_index, lethal, TEST_FLAG(damage_data->flags, _damage_area_of_effect_bit), damage_definition->category, angle, direction_valid); })
 		unit_ping_animation(
 			unit_index,
 			lethal,

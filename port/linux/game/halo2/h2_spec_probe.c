@@ -22,6 +22,18 @@ a pad held as a player would hold it.
     vhurt POINTS             POINTS off the body of the vehicle he sits in
     vkill                    the vehicle he sits in destroyed (its body to 0)
     say TEXT                 a log line
+  (h2-build5)
+    dummy NAME [DIST [TURN]] a biped DIST ahead, facing the player turned TURN
+                             deg (0 faces him, 180 its back to him, 90 / -90 a side)
+    seatdummy SEAT           the last dummy put in the last spawned vehicle's seat
+    lookveh                  the player's look on the last spawned vehicle
+    vehhurt POINTS           POINTS off the last spawned vehicle's body (left above 0)
+    vkillby                  the last spawned vehicle killed by damage owned by the player
+    killme                   the player's unit killed (an act of god)
+    stopall                  the pad let go
+  HALO_H2_PROBE_AI_SPEEDS=1 (with or without a probe file): every AI biped's
+  speed per update by its base animation, summed per character and animation
+  and logged every 600 ticks ("h2 probe ai speed")
 */
 
 #if !defined(HALO_RELEASE) && !defined(HALO_VITA)
@@ -34,6 +46,8 @@ a pad held as a player would hold it.
 #include "items/weapons.h"
 #include "objects/objects.h"
 #include "objects/damage.h"
+#include "scenario/scenario.h"
+#include "game/game_globals.h"
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
 #include "units/bipeds.h"
@@ -69,7 +83,11 @@ static struct
 	long dummy;                 /* the last biped spawned (a target) */
 	long grenade;               /* the player's thrown grenade, followed until it is gone */
 	long grenade_since;
-} pr = { 0, NONE, 0, 0, 0, { 0 }, { { 0 } }, NONE, NONE, 0.0f, FALSE, NONE, NONE, NONE, NONE };
+	real turn;                  /* (the next dummy's turn from facing the player) */
+	real_vector3d dummy_facing; /* (held each update, as a unit's controller holds its facing: a hit's push turns it) */
+	real_point3d last_vehicle_position;
+	boolean have_vehicle_position;
+} pr = { 0, NONE, 0, 0, 0, { 0 }, { { 0 } }, NONE, NONE, 0.0f, FALSE, NONE, NONE, NONE, NONE, 0.0f, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, FALSE };
 
 static void probe_read(void)
 {
@@ -136,7 +154,7 @@ static void probe_line(long tick, long unit_index)
 {
 	struct unit_datum *unit = unit_try_and_get(unit_index);
 	struct weapon_datum *weapon = NULL;
-	char base[72], action[72], overlay[72], vtext[400] = "";
+	char base[72], action[72], overlay[72], vtext[600] = "";
 	short slot;
 	real speed, forward_speed, yaw;
 	long graph;
@@ -176,14 +194,31 @@ static void probe_line(long tick, long unit_index)
 			}
 			pr.last_yaw = yaw;
 			pr.have_yaw = TRUE;
-			snprintf(vtext, sizeof(vtext), " | veh %s seat %d spd %.3f fwd %.3f vz %.3f yaw %.2f rate %.1f body %.4f dead %d", probe_short_name(vehicle->definition_index),
-				(int)unit->unit.parent_seat_index, sqrtf(v->i * v->i + v->j * v->j + v->k * v->k) * TICKS_PER_SECOND, vforward,
-				v->k * TICKS_PER_SECOND, yaw, rate, vehicle->object.body_vitality,
-				TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) ? 1 : 0);
+			{
+				/* (h2-build5: the speed the vehicle really moved this update, from its position - the cap's proof -,
+				along its forward and in all) */
+				real dfwd = 0.0f, dall = 0.0f;
+				real_point3d const *p = &vehicle->object.position;
+
+				if (pr.have_vehicle_position)
+				{
+					real dx = p->x - pr.last_vehicle_position.x, dy = p->y - pr.last_vehicle_position.y, dz = p->z - pr.last_vehicle_position.z;
+
+					dall = sqrtf(dx * dx + dy * dy + dz * dz) * TICKS_PER_SECOND;
+					dfwd = (dx * vehicle->object.forward.i + dy * vehicle->object.forward.j + dz * vehicle->object.forward.k) * TICKS_PER_SECOND;
+				}
+				pr.last_vehicle_position = *p;
+				pr.have_vehicle_position = TRUE;
+				snprintf(vtext, sizeof(vtext), " | veh %s seat %d spd %.3f fwd %.3f moved %.3f mfwd %.3f vz %.3f yaw %.2f rate %.1f wz %.1f up %.2f fk %.2f body %.4f dead %d",
+					probe_short_name(vehicle->definition_index), (int)unit->unit.parent_seat_index,
+					sqrtf(v->i * v->i + v->j * v->j + v->k * v->k) * TICKS_PER_SECOND, vforward, dall, dfwd, v->k * TICKS_PER_SECOND, yaw, rate,
+					vehicle->object.angular_velocity.k * TICKS_PER_SECOND * 57.29578f, vehicle->object.up.k, vehicle->object.forward.k,
+					vehicle->object.body_vitality, TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) ? 1 : 0);
+			}
 		}
 	}
 	else
-		pr.have_yaw = FALSE;
+		pr.have_yaw = FALSE, pr.have_vehicle_position = FALSE;
 	{
 		struct object_datum *dummy = pr.dummy != NONE ? object_try_and_get(pr.dummy) : NULL;
 
@@ -192,10 +227,18 @@ static void probe_line(long tick, long unit_index)
 			char danim[72];
 
 			probe_animation_name(dummy->object.animation.animation_graph_index, &dummy->object.animation.state, danim, sizeof(danim));
-			snprintf(vtext + strlen(vtext), sizeof(vtext) - strlen(vtext), " | dummy sh %.3f bo %.3f dead %d anim %s z %.2f vz %.2f",
+			snprintf(vtext + strlen(vtext), sizeof(vtext) - strlen(vtext), " | dummy sh %.3f bo %.3f dead %d anim %s fwd %.2f %.2f z %.2f vz %.2f",
 				dummy->object.shield_vitality, dummy->object.body_vitality, TEST_FLAG(dummy->object.damage_flags, _object_dead_bit) ? 1 : 0, danim,
+				dummy->object.forward.i, dummy->object.forward.j,
 				dummy->object.position.z, dummy->object.translational_velocity.k * TICKS_PER_SECOND);
 		}
+	}
+	if (unit->object.parent_object_index == NONE && pr.vehicle != NONE && object_try_and_get(pr.vehicle))
+	{
+		struct object_datum *spawned = object_get(pr.vehicle);
+
+		snprintf(vtext + strlen(vtext), sizeof(vtext) - strlen(vtext), " | spawned %s body %.3f dead %d", probe_short_name(spawned->definition_index),
+			spawned->object.body_vitality, TEST_FLAG(spawned->object.damage_flags, _object_dead_bit) ? 1 : 0);
 	}
 	if (unit->unit.grenade_object_index != NONE && unit->unit.grenade_object_index != pr.grenade)
 	{
@@ -260,9 +303,27 @@ static void probe_spawn(long unit_index, char const *name, real distance, tag gr
 	}
 	else
 	{
-		/* (a target facing the player) */
-		placement.forward.i = -placement.forward.i, placement.forward.j = -placement.forward.j;
+		/* (a target facing the player, turned pr.turn deg) */
+		real c = cosf(pr.turn * 0.0174532925f), sn = sinf(pr.turn * 0.0174532925f), fi = -placement.forward.i, fj = -placement.forward.j;
+
+		placement.forward.i = fi * c - fj * sn, placement.forward.j = fi * sn + fj * c;
 		pr.dummy = object_new(&placement);
+		pr.dummy_facing = placement.forward;
+		if (pr.dummy != NONE)
+		{
+			struct unit_datum *made = unit_try_and_get(pr.dummy);
+
+			/* (its facing and aim the same way, so its body stays turned) */
+			if (made)
+			{
+				made->unit.desired_facing_vector = placement.forward;
+				made->unit.aiming_vector = placement.forward;
+				made->unit.desired_aiming_vector = placement.forward;
+				made->unit.looking_vector = placement.forward;
+				made->unit.desired_looking_vector = placement.forward;
+			}
+			platform_log("h2 probe: dummy faces %.3f %.3f (turned %.0f from the player)", placement.forward.i, placement.forward.j, pr.turn);
+		}
 	}
 	{
 		struct object_datum *made = object_try_and_get(group == 'vehi' ? pr.vehicle : pr.dummy);
@@ -352,10 +413,82 @@ static void probe_command(long tick, long unit_index, char const *text)
 	else if (!strcmp(word, "dummy"))
 	{
 		char name[64] = "";
-		float distance = 1.1f;
+		float distance = 1.1f, turn = 0.0f;
 
-		sscanf(text + used, "%63s %f", name, &distance);
+		sscanf(text + used, "%63s %f %f", name, &distance, &turn);
+		pr.turn = turn;
 		probe_spawn(unit_index, name, distance, 'bipd');
+		pr.turn = 0.0f;
+	}
+	else if (!strcmp(word, "seatdummy"))
+	{
+		boolean unit_enter_seat_ignoring_enemies(long unit_index, long target_unit_index, short seat_index);
+		short seat = (short)atoi(text + used);
+		boolean done = pr.dummy != NONE && pr.vehicle != NONE && object_try_and_get(pr.dummy) && object_try_and_get(pr.vehicle) &&
+			unit_enter_seat_ignoring_enemies(pr.dummy, pr.vehicle, seat);
+
+		platform_log("h2 probe: seatdummy %lx in %lx seat %d: %s", (unsigned long)pr.dummy, (unsigned long)pr.vehicle, (int)seat, done ? "seated" : "failed");
+	}
+	else if (!strcmp(word, "lookveh"))
+	{
+		struct object_datum *vehicle = pr.vehicle != NONE ? object_try_and_get(pr.vehicle) : NULL;
+		struct unit_datum *unit = unit_try_and_get(unit_index);
+
+		if (vehicle && unit)
+		{
+			real_point3d eye = unit->object.position;
+			real_vector3d look;
+
+			eye.z += 0.6f;
+			/* (its body low, under the riders: its origin + 0.4) */
+			look.i = vehicle->object.position.x - eye.x;
+			look.j = vehicle->object.position.y - eye.y;
+			look.k = vehicle->object.position.z + 0.4f - eye.z;
+			if (normalize3d(&look) > 0.0f)
+				player_control_set_facing(0, &look);
+		}
+	}
+	else if (!strcmp(word, "vehhurt"))
+	{
+		/* (POINTS off the body of the last spawned vehicle, not to 0: the kill left to real damage) */
+		struct object_datum *vehicle = pr.vehicle != NONE ? object_try_and_get(pr.vehicle) : NULL;
+		real points = (real)atof(text + used);
+
+		if (vehicle && vehicle->object.maximum_body_vitality > 0.0f)
+			vehicle->object.body_vitality = MAX(0.01f, vehicle->object.body_vitality - points / vehicle->object.maximum_body_vitality);
+		platform_log("h2 probe: vehhurt: body %.3f", vehicle ? vehicle->object.body_vitality : -1.0f);
+	}
+	else if (!strcmp(word, "vkillby"))
+	{
+		/* (the last spawned vehicle destroyed through the damage path, the player its attacker: a kill-instantly damage
+		owned by him - the riders rule's credited path, which a script's kill no longer takes) */
+		struct object_datum *vehicle = pr.vehicle != NONE ? object_try_and_get(pr.vehicle) : NULL;
+		struct unit_datum *unit = unit_try_and_get(unit_index);
+		struct spec_falling { long unused0[2]; real lower, upper; struct tag_reference falling_damage; };
+		struct spec_falling const *falling = scenario_get_game_globals()->falling_damage.count > 0 ?
+			TAG_BLOCK_GET_ELEMENT(&scenario_get_game_globals()->falling_damage, 0, struct spec_falling) : NULL;
+
+		if (vehicle && unit && falling && falling->falling_damage.index != NONE)
+		{
+			struct damage_data damage;
+
+			damage_data_new(&damage, falling->falling_damage.index);
+			damage.scale = 1.0f;
+			SET_FLAG(damage.flags, _damage_kill_instantly_bit, TRUE);
+			damage.owner_object_index = unit_index;
+			damage.owner_player_index = unit->unit.player_index;
+			damage.owner_team_index = unit->object.owner_team_index;
+			object_cause_damage(&damage, pr.vehicle, NONE, NONE, NONE, NULL);
+		}
+		platform_log("h2 probe: vkillby: %s dead %d", vehicle ? probe_short_name(vehicle->definition_index) : "-",
+			vehicle && TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) ? 1 : 0);
+	}
+	else if (!strcmp(word, "killme"))
+		unit_kill(unit_index);
+	else if (!strcmp(word, "stopall"))
+	{
+		test_input_hold_pad(0.0f, 0.0f, 0.0f, 0.0f, 0, 0);
+		pr.hold_until = NONE;
 	}
 	else if (!strcmp(word, "face"))
 	{
@@ -415,6 +548,20 @@ void h2_spec_probe_update(void)
 		platform_log("h2 probe: tick 0 = game tick %ld", tick);
 	}
 	tick -= pr.start;
+	{
+		/* (the dummy's facing held - this engine's push turns a biped to face the way it is pushed, and a dummy has
+		no controller to turn it back) */
+		struct unit_datum *dummy = pr.dummy != NONE ? unit_try_and_get(pr.dummy) : NULL;
+
+		if (dummy && dummy->object.type == _object_type_biped && dummy->object.parent_object_index == NONE && !TEST_FLAG(dummy->object.damage_flags, _object_dead_bit) &&
+			(pr.dummy_facing.i != 0.0f || pr.dummy_facing.j != 0.0f))
+		{
+			dummy->object.forward = pr.dummy_facing;
+			dummy->unit.desired_facing_vector = pr.dummy_facing;
+			dummy->unit.desired_aiming_vector = pr.dummy_facing;
+			dummy->unit.aiming_vector = pr.dummy_facing;
+		}
+	}
 	if (pr.hold_until != NONE && tick >= pr.hold_until)
 	{
 		test_input_hold_pad(0.0f, 0.0f, 0.0f, 0.0f, 0, 0);
@@ -471,11 +618,108 @@ static void probe_deaths_update(long tick)
 	}
 }
 
+/* (HALO_H2_PROBE_AI_SPEEDS=1) every AI biped's horizontal speed per update by its character and base animation
+(spec h2/animation.md AN-14 / section 4: each AI move cycle has one speed), and how many frames the animation advanced */
+static struct { char key[112]; long n, moving, one_frame; double sum, sum2, top; short last_frame; } ai_speeds[256];
+static int ai_speed_count;
+static struct { long object; short index, frame; } ai_last[64];
+
+static void probe_ai_speeds(long tick)
+{
+	static int on = -1;
+	struct object_iterator iterator;
+	struct object_datum *object;
+	int k;
+
+	if (on < 0)
+		on = getenv("HALO_H2_PROBE_AI_SPEEDS") && atoi(getenv("HALO_H2_PROBE_AI_SPEEDS"));
+	if (!on)
+		return;
+	object_iterator_new(&iterator, _object_mask_biped, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		struct unit_datum *unit = (struct unit_datum *)object;
+		char anim[72], key[112];
+		real speed;
+		int slot = -1, last = -1;
+		boolean advanced_one = FALSE;
+
+		if (unit->unit.player_index != NONE || TEST_FLAG(object->object.damage_flags, _object_dead_bit) || object->object.parent_object_index != NONE ||
+			object->object.animation.state.index < 0)
+		{
+			continue;
+		}
+		probe_animation_name(object->object.animation.animation_graph_index, &object->object.animation.state, anim, sizeof(anim));
+		*strrchr(anim, '@') = 0;
+		for (k = 0; k < 64; k++)
+		{
+			if (ai_last[k].object == iterator.index)
+				last = k;
+		}
+		if (last >= 0 && ai_last[last].index == object->object.animation.state.index)
+			advanced_one = object->object.animation.state.frame_index == ai_last[last].frame + 1;
+		if (last < 0)
+		{
+			for (k = 0; k < 64 && last < 0; k++)
+			{
+				if (ai_last[k].object == 0 || !object_try_and_get(ai_last[k].object))
+					last = k;
+			}
+		}
+		if (last >= 0)
+		{
+			ai_last[last].object = iterator.index;
+			ai_last[last].index = object->object.animation.state.index;
+			ai_last[last].frame = object->object.animation.state.frame_index;
+		}
+		speed = sqrtf(object->object.translational_velocity.i * object->object.translational_velocity.i +
+			object->object.translational_velocity.j * object->object.translational_velocity.j) * TICKS_PER_SECOND;
+		snprintf(key, sizeof(key), "%s %s", probe_short_name(object->definition_index), anim);
+		for (k = 0; k < ai_speed_count; k++)
+		{
+			if (!strcmp(ai_speeds[k].key, key))
+				slot = k;
+		}
+		if (slot < 0 && ai_speed_count < 256)
+		{
+			slot = ai_speed_count++;
+			snprintf(ai_speeds[slot].key, sizeof(ai_speeds[slot].key), "%s", key);
+		}
+		if (slot < 0)
+			continue;
+		ai_speeds[slot].n++;
+		if (speed > 0.05f)
+		{
+			ai_speeds[slot].moving++;
+			ai_speeds[slot].sum += speed;
+			ai_speeds[slot].sum2 += (double)speed * speed;
+			if (speed > ai_speeds[slot].top)
+				ai_speeds[slot].top = speed;
+		}
+		if (advanced_one)
+			ai_speeds[slot].one_frame++;
+	}
+	if (tick % 600 == 0 && ai_speed_count > 0)
+	{
+		platform_log("h2 probe ai speed at %ld: %d keys (character animation: updates, moving updates, mean / sd / top wu/s while moving, updates advancing one frame)", tick,
+			ai_speed_count);
+		for (k = 0; k < ai_speed_count; k++)
+		{
+			double mean = ai_speeds[k].moving ? ai_speeds[k].sum / ai_speeds[k].moving : 0.0;
+			double var = ai_speeds[k].moving ? ai_speeds[k].sum2 / ai_speeds[k].moving - mean * mean : 0.0;
+
+			platform_log("h2 probe ai speed: %s: n %ld moving %ld mean %.3f sd %.3f top %.3f one-frame %ld", ai_speeds[k].key, ai_speeds[k].n,
+				ai_speeds[k].moving, mean, var > 0.0 ? sqrt(var) : 0.0, ai_speeds[k].top, ai_speeds[k].one_frame);
+		}
+	}
+}
+
 /* (after the tick's objects moved: the line shows this tick's result) */
 void h2_spec_probe_tick_end(void)
 {
 	long tick = (long)game_time_get();
 
+	probe_ai_speeds(tick);
 	if (pr.loaded <= 0 || pr.start == NONE || pr.generation != halo_map_generation_now())
 		return;
 	tick -= pr.start;

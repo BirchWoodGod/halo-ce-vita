@@ -56,6 +56,7 @@ Rules here:
 #include "h2_level_fast.h"
 #include "models/model_animation_definitions.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -67,12 +68,16 @@ boolean h2_vehicle_boost_capable(long vehicle_index);
 enum
 {
 	SPEC_MAXIMUM_PLAYERS = 16,
-	/* (the delayed bits: the action button, CE's melee bit 7, reload, primary and secondary triggers, grenade,
-	the keyboard's action key - UNIT_CONTROL_PORT_ACTION_ONLY_BIT) */
-	SPEC_DELAYED_FLAGS = FLAG(_unit_control_action_bit) | FLAG(7) | FLAG(_unit_control_weapon_reload_bit) |
+	/* (the unit control bit Halo CE's melee is: bit 7, named "use equipment" in units.h's Halo 3 list) */
+	SPEC_MELEE_BIT = 7,
+	/* (the delayed bits: the action button, melee, reload, primary and secondary triggers, grenade, the keyboard's
+	action key - UNIT_CONTROL_PORT_ACTION_ONLY_BIT) */
+	SPEC_DELAYED_FLAGS = FLAG(_unit_control_action_bit) | FLAG(SPEC_MELEE_BIT) | FLAG(_unit_control_weapon_reload_bit) |
 		FLAG(_unit_control_weapon_primary_trigger_bit) | FLAG(_unit_control_weapon_secondary_trigger_bit) |
-		FLAG(_unit_control_throw_grenade_bit) | FLAG(15),
+		FLAG(_unit_control_throw_grenade_bit) | FLAG(UNIT_CONTROL_PORT_ACTION_ONLY_BIT),
 	SPEC_SWITCH_START = 3,
+	/* (h2-build5, audit H-1/H-2: each player's presses kept by the tick they were seen, 8 ticks back) */
+	SPEC_ACTION_RING = 8,
 };
 
 /* ---------- the switches */
@@ -94,7 +99,7 @@ static int spec_switch(char const *name, int fallback)
 static struct
 {
 	int read;
-	int move, action, swap, reload, frag, boost_lt, melee, boost, riders, caps, deaths, log;
+	int move, action, swap, reload, frag, boost_lt, melee, boost, riders, caps, yaw, deaths, hatch, vbo, action_remote, log;
 } sw;
 
 static void spec_switches(void)
@@ -112,10 +117,22 @@ static void spec_switches(void)
 	sw.boost = spec_switch("BOOST", 1);
 	sw.riders = spec_switch("RIDERS", 1);
 	sw.caps = spec_switch("VEHICLE_CAPS", 1);
+	/* (h2-build5: the yaw part of the caps its own switch - the Banshee turned 207 deg/s past it in h2-build4's c1-vb,
+	the step's turn not held; held now, the heading itself: Banshee 142.0, Ghost 167.0 at full look stick, d8-tb /
+	d8-tg in work/h2-build5/impl.md) */
+	sw.yaw = spec_switch("VEHICLE_YAW", 1);
 	sw.deaths = spec_switch("DEATHS", 1);
-	sw.log = getenv("HALO_H2_SPEC_PLAY_LOG") && atoi(getenv("HALO_H2_SPEC_PLAY_LOG"));
-	platform_log("h2 spec play: move %d action %d switch %d reload %d frag %d boost_lt %d melee %d boost %d riders %d caps %d deaths %d",
-		sw.move, sw.action, sw.swap, sw.reload, sw.frag, sw.boost_lt, sw.melee, sw.boost, sw.riders, sw.caps, sw.deaths);
+	/* (h2-build5: OFF by default, opt-in - the Banshee's canopy / hatches (not a measured rule), and VBO-1 / VBO-2 of
+	h2_vehicle_boost.c, the brake-light and headlight rules marked as taken from decompilations: the owner's rule keeps
+	decompilation-derived code opt-in) */
+	sw.hatch = spec_switch("VEHICLE_HATCH", 0);
+	sw.vbo = getenv("HALO_H2_VBO_DECOMP") && atoi(getenv("HALO_H2_VBO_DECOMP"));
+	/* (HALO_H2_SPEC_ACTION_REMOTE=0: the action delay for this machine's own players only) */
+	sw.action_remote = spec_switch("ACTION_REMOTE", 1);
+	sw.log = getenv("HALO_H2_SPEC_PLAY_LOG") ? atoi(getenv("HALO_H2_SPEC_PLAY_LOG")) : 0;
+	platform_log("h2 spec play: move %d action %d (remote players %d) switch %d reload %d frag %d boost_lt %d melee %d boost %d riders %d caps %d yaw %d deaths %d hatch %d vbo(decompilation-derived) %d",
+		sw.move, sw.action, sw.action_remote, sw.swap, sw.reload, sw.frag, sw.boost_lt, sw.melee, sw.boost, sw.riders, sw.caps, sw.yaw, sw.deaths,
+		sw.hatch, sw.vbo);
 }
 
 static boolean spec_level(void)
@@ -146,6 +163,29 @@ short h2_spec_left_stick_dead_range(short fallback)
 	return sw.move ? (short)8192 : fallback;
 }
 
+/* (player_control.c) whether a full stick keeps the crouch button (this engine's Xbox rule drops it past 0.98 of
+the stick): spec h2/animation.md AN-1's table crouches at stick 1.0 (0.90 wu/s, ramp 0.155) - h2-build5, the audit's
+L-6 (the probe's crouch at full stick never held) */
+boolean h2_spec_crouch_full_stick(void)
+{
+	return spec_level() && sw.move;
+}
+
+/* (bipeds.c, a player's biped's movement: the crouch its speeds and acceleration are blended by) spec
+h2/animation.md AN-2: crouched in update 0 itself (no transition), standing the update after the release, and
+AN-1b: crouched speed ramps 0.155 a tick from rest to 0.90 - this engine blends by its crouch value, which takes the
+biped's crouch transition time to arrive (h2-build5's d5-move85: 1.44 after 5 updates, then down to 0.90). On a Halo
+2 level a player's speeds use the crouch the biped is in now (its seat), 1 or 0; the body's height still moves by
+the engine's transition */
+real h2_spec_speed_crouch(long biped_index, real crouch)
+{
+	struct unit_datum *unit;
+
+	if (!spec_level() || !sw.move || !(unit = unit_try_and_get(biped_index)) || unit->unit.player_index == NONE)
+		return crouch;
+	return unit->unit.animation.base_seat_index == _unit_base_seat_crouch ? 1.0f : 0.0f;
+}
+
 /* (bipeds.c, a player's biped's movement) strafe 1.71 standing (Halo 2's
 globals say 2.0; measured 1.71, spec h2/animation.md AN-1c), its ramp 0.27
 a tick where the forward ramp is 0.32: the standing sideways part scaled
@@ -173,19 +213,35 @@ void h2_spec_player_move(long biped_index, real crouch, real run_sideways_speed,
 /* ---------- BOOST (spec h2/vehicles.md V-3) */
 
 /* (units.c, each unit's update, before its controls are used) Halo 2's boost (h2_vehicle_boost.c: the rise,
-peak, fall and dead time of a vehicle that has one, its sound, and the Banshee's hatch / the Warthog's brake
-lights its update also runs) - written for Project Ark's units.c and never called in this engine before:
-held, the driver's crouch (BOOST_LT: his left trigger) and the stick forward */
+peak, fall and dead time of a vehicle that has one, and its sound) - written for Project Ark's units.c and never
+called in this engine before: held, the driver's crouch (BOOST_LT: his left trigger) and the stick forward.
+h2-build5 (audit M-3 / M-4): only the boost power runs by default, and only for a player's driving (spec
+h2/vehicles.md V-3 measures a player holding LT; it says nothing of AI drivers boosting); the hatch / canopy
+(HALO_H2_SPEC_VEHICLE_HATCH=1) and the brake-tick rule VBO-1 (HALO_H2_VBO_DECOMP=1: taken from decompilations)
+are opt-in */
 void h2_spec_vehicle_unit_update(long unit_index)
 {
-	void h2_vehicle_boost_update(long unit_index);
+	void h2_vehicle_boost_update_parts(long unit_index, unsigned long parts);
+	struct unit_datum *vehicle, *driver;
+	unsigned long parts = 4;    /* (h2_vehicle_boost.c's H2VB_PART_BOOST) */
 
-	if (!spec_level() || !sw.boost)
+	if (!spec_level() || !sw.boost || !(vehicle = unit_try_and_get(unit_index)) || vehicle->object.type != _object_type_vehicle)
 		return;
-	h2_vehicle_boost_update(unit_index);
+	driver = vehicle->unit.driver_object_index != NONE ? unit_try_and_get(vehicle->unit.driver_object_index) : NULL;
+	if (driver && driver->unit.player_index != NONE)
+		parts |= 8;             /* (H2VB_PART_DRIVER_MAY_BOOST) */
+	if (sw.hatch)
+		parts |= 1;             /* (H2VB_PART_HATCH) */
+	if (sw.vbo)
+		parts |= 2;             /* (H2VB_PART_BRAKE, VBO-1) */
+	h2_vehicle_boost_update_parts(unit_index, parts);
 }
 
 /* ---------- RIDERS (spec h2/vehicles.md V-6) */
+
+/* (a rider the riders rule kills: thrown, airborne_dead until it lands, then landing_dead - V-6; read by
+h2_spec_death_airborne) */
+static struct { long unit; long tick; } spec_rider_death = { NONE, 0 };
 
 /* (units.c, a unit's death) a Halo 2 level's vehicle destroyed: every rider dies in the same update, credited to
 whoever destroyed the vehicle (its last attacker), the body thrown up 1.5 wu/s */
@@ -200,6 +256,30 @@ void h2_spec_vehicle_died(long unit_index, boolean feigned)
 
 	if (feigned || !spec_level() || !sw.riders || !(vehicle = unit_try_and_get(unit_index)) || vehicle->object.type != _object_type_vehicle)
 		return;
+	/* (h2-build5, audit M-7) only the vehicles the spec covers (spec h2/vehicles.md: Warthog, Ghost, Banshee, Spectre,
+	Wraith, Scorpion) - not a turret, which the spec did not measure -, and only destroyed by damage: a script's kill
+	(unit_kill and the like: an act of god, drop pods, set pieces) keeps the engine's own way */
+	{
+		static char const *const covered[] = { "warthog", "ghost", "banshee", "spectre", "wraith", "scorpion" };
+		char const *name = spec_short_name(vehicle->definition_index);
+		boolean found = FALSE;
+
+		for (k = 0; k < (short)(sizeof(covered) / sizeof(covered[0])); k++)
+		{
+			size_t n = strlen(covered[k]);
+
+			if (!strncmp(name, covered[k], n) && (name[n] == 0 || name[n] == '_'))
+				found = TRUE;
+		}
+		if (!found || (vehicle->object.damage_flags & (FLAG(_object_die_act_of_god_bit) | FLAG(_object_die_act_of_god_silent_bit) |
+			FLAG(_object_die_act_of_god_no_statistics_bit))))
+		{
+			if (sw.log)
+				platform_log("h2 spec play %ld: %s destroyed: riders rule not applied (%s)", (long)game_time_get(), name,
+					found ? "a script's kill" : "not a vehicle the spec covers");
+			return;
+		}
+	}
 	definition = unit_definition_get(vehicle->definition_index);
 	for (k = 0; k < MAXIMUM_ATTACKERS_PER_UNIT; k++)
 	{
@@ -222,6 +302,8 @@ void h2_spec_vehicle_died(long unit_index, boolean feigned)
 		the kill credited to the player who destroyed the vehicle, or, with no such player, by the globals'
 		falling damage as an act of god's death is) */
 		unit_exit_seat_end(rider_index);
+		spec_rider_death.unit = rider_index;
+		spec_rider_death.tick = (long)game_time_get();
 		if (killer_player != NONE)
 			damage_kill_object_for_player(rider_index, killer_player);
 		else
@@ -257,16 +339,56 @@ void h2_spec_vehicle_died(long unit_index, boolean feigned)
 
 static struct { long unit; long tick; boolean area; } spec_death_cause;
 
-/* (units.c, a unit's damage, before its ping or death animation is chosen) */
-void h2_spec_death_cause(long unit_index, boolean lethal, boolean area)
+/* (units.c, a unit's damage, before its ping or death animation is chosen) area: the damage is an area's - this
+engine deals a melee blow as one too (units.c), and a vehicle's collision; category: the damage effect's (damage.c's
+list: 3 grenade, 4 high explosive, 6 melee, 1 falling, 9 vehicle). h2-build5 (audit M-8): a blast is an area damage
+that is neither a melee blow nor a collision, or a grenade's or high explosive's hit (a rocket's direct impact) - spec
+h2/animation.md AN-H4 names frag, rocket and vehicle explosion. angle / valid: the angle
+units.c computed between the damage's way and the unit's facing (0 = from behind), logged for the death probe */
+void h2_spec_death_cause(long unit_index, boolean lethal, boolean area, short category, real angle, boolean valid)
 {
+	boolean blast = (area && category != 6 && category != 1 && category != 9) || category == 3 || category == 4;
+
+	if (sw.log && (lethal || sw.log > 1))
+	{
+		struct object_datum *object = object_try_and_get(unit_index);
+
+		platform_log("h2 spec play %ld: %lx %s damage (area %d category %d -> blast %d) angle %.1f deg (%s) facing %.3f %.3f",
+			(long)game_time_get(), (unsigned long)unit_index, lethal ? "lethal" : "non-lethal", (int)area, (int)category, (int)blast, angle * 57.29578f,
+			valid ? "valid" : "no direction", object ? object->object.forward.i : 0.0f, object ? object->object.forward.j : 0.0f);
+	}
 	if (!lethal)
 		return;
-	if (sw.log)
-		platform_log("h2 spec play %ld: %lx lethal damage (area %d)", (long)game_time_get(), (unsigned long)unit_index, (int)area);
 	spec_death_cause.unit = unit_index;
 	spec_death_cause.tick = (long)game_time_get();
-	spec_death_cause.area = area;
+	spec_death_cause.area = (!spec_level() || sw.deaths) ? blast : area;
+}
+
+/* (damage.c, a biped pushed by a hit, before the push) this engine's push (bipeds.c, biped_accelerate) turns a
+biped on foot to face the way it is pushed - before units.c reads the hit's direction against its facing, so every
+pushed hit read as from behind (h2-build4's d9: every kill a :back: cell; its c1-death frontal kill s_kill:back).
+h2-build5: the facing before the push kept for that reading (DEATHS) */
+static struct { long unit; long tick; real_vector2d forward; } spec_push = { NONE, 0, { 0.0f, 0.0f } };
+
+void h2_spec_death_push(long biped_index)
+{
+	struct object_datum *object = object_try_and_get(biped_index);
+
+	if (!object || !spec_level() || !sw.deaths)
+		return;
+	spec_push.unit = biped_index;
+	spec_push.tick = (long)game_time_get();
+	spec_push.forward.i = object->object.forward.i;
+	spec_push.forward.j = object->object.forward.j;
+}
+
+/* (units.c, the facing a hit's direction is read against) */
+void h2_spec_death_facing(long unit_index, real_vector2d *forward)
+{
+	if (spec_push.unit != unit_index || spec_push.tick != (long)game_time_get() || !spec_level() || !sw.deaths)
+		return;
+	*forward = spec_push.forward;
+	spec_push.unit = NONE;
 }
 
 /* (units.c, a biped killed) whether it dies "airborne" - airborne_dead, then landing_dead when it lands: on a
@@ -281,6 +403,8 @@ boolean h2_spec_death_airborne(long unit_index, boolean airborne)
 	if (!spec_level() || !sw.deaths || !(object = object_try_and_get(unit_index)) || object->object.type != _object_type_biped)
 		return airborne;
 	if (spec_death_cause.unit == unit_index && spec_death_cause.tick == (long)game_time_get() && spec_death_cause.area)
+		return TRUE;
+	if (spec_rider_death.unit == unit_index && spec_rider_death.tick == (long)game_time_get())
 		return TRUE;
 	return airborne && ((struct biped_datum *)object)->biped.airborne_ticks >= 3;
 }
@@ -324,23 +448,28 @@ long h2_spec_damage_animation_gut(long unit_index, void *animation_graph, short 
 /* ---------- VEHICLE CAPS (spec h2/vehicles.md V-1, V-3, V-4) */
 
 /* the measured caps a player's driving holds (wu/s along the vehicle's forward, deg/s): forward, reverse,
-boosted forward (0: none), yaw rate; the Warthog has none (V-2: wheel physics, not capped) */
-static struct spec_vehicle_cap { char const *name; real forward, reverse, boosted, yaw; } const spec_vehicle_caps[] = {
-	{ "ghost", 5.2f, 2.51f, 0.0f, 167.0f },       /* V-1 5.0-5.2 steady, reverse 2.51; V-3 boost not capped (8.1-9.9); V-4 167 */
-	{ "banshee", 4.50f, 0.0f, 11.24f, 142.0f },   /* V-1 4.50, no reverse; V-3 11.24; V-4 142 */
-	{ "spectre", 4.51f, 2.00f, 0.0f, 157.0f },    /* V-1 4.51 / 2.00; V-4 157 */
-	{ "wraith", 3.70f, 2.30f, 0.0f, 181.0f },     /* V-1 3.70 / 2.30; V-4 181 (V-3's dash not built) */
-	{ "scorpion", 2.63f, 2.62f, 0.0f, 77.0f },    /* V-1e 2.4-2.6 (highest 0.5 s 2.63), reverse 2.62; V-4 77 */
+boosted forward (0: none), yaw rate, whether it flies; the Warthog has none (V-2: wheel physics, not capped), nor
+the Scorpion (h2-build5, audit M-6: V-1 says the rule does not cover it - its 2.4-2.6 is "not explained") */
+static struct spec_vehicle_cap { char const *name; real forward, reverse, boosted, yaw; boolean flies; } const spec_vehicle_caps[] = {
+	{ "ghost", 5.2f, 2.51f, 0.0f, 167.0f, FALSE },       /* V-1 5.0-5.2 steady, reverse 2.51; V-3 boost not capped (8.1-9.9); V-4 167 */
+	{ "banshee", 4.50f, 0.0f, 11.24f, 142.0f, TRUE },    /* V-1 4.50, no reverse; V-3 11.24; V-4 142 */
+	{ "spectre", 4.51f, 2.00f, 0.0f, 157.0f, FALSE },    /* V-1 4.51 / 2.00; V-4 157 */
+	{ "wraith", 3.70f, 2.30f, 0.0f, 181.0f, FALSE },     /* V-1 3.70 / 2.30; V-4 181 (V-3's dash not built) */
 };
 
-/* (h2_vehicle_physics.c, a Halo 2 vehicle's force model update, its velocities set for the update's move) */
-void h2_spec_vehicle_cap(long vehicle_index)
+/* (h2_vehicle_physics.c, a Halo 2 vehicle's force model update, after its physics step: the step has already moved
+and turned the vehicle by the velocities it had then, so a cap set on the velocities alone would only show in them -
+h2-build4's yaw cap: the Banshee still turned 207 deg/s. h2-build5 takes the excess off the step's move and turn as
+well.) grounded: its pads or hull touch the ground. The spec's caps are flat-ground values (V-1: valley lanes): held
+only upright (up.k > 0.7) and level within 15 deg (|forward.k| < 0.26), a hovering vehicle only on the ground - not
+thrown, falling, nose-down off a drop, nor a Banshee in a dive (audit M-6; the spec has no value there) */
+void h2_spec_vehicle_cap(long vehicle_index, boolean grounded)
 {
 	real h2_vehicle_boost_value(long vehicle_index);
 	struct unit_datum *vehicle, *driver;
 	struct spec_vehicle_cap const *cap = NULL;
 	char const *name;
-	real forward, limit, rate, yaw_limit, boost;
+	real forward, limit, rate, yaw_limit, boost, off = 0.0f;
 	int k;
 
 	if (!spec_level() || !sw.caps || !(vehicle = unit_try_and_get(vehicle_index)) || vehicle->object.type != _object_type_vehicle ||
@@ -359,6 +488,8 @@ void h2_spec_vehicle_cap(long vehicle_index)
 	}
 	if (!cap)
 		return;
+	if ((!cap->flies && !grounded) || vehicle->object.up.k <= 0.0f)
+		return;
 	/* (only ever slowed to the cap: a driver below it - easing, uphill - is left alone) */
 	forward = dot_product3d(&vehicle->object.translational_velocity, &vehicle->object.forward) * TICKS_PER_SECOND;
 	boost = h2_vehicle_boost_value(vehicle_index);
@@ -366,26 +497,83 @@ void h2_spec_vehicle_cap(long vehicle_index)
 	if (boost > 0.0f)
 		limit = cap->boosted > 0.0f ? cap->forward + (cap->boosted - cap->forward) * boost : 0.0f;
 	if (limit > 0.0f && forward > limit)
+		off = (forward - limit) / TICKS_PER_SECOND;
+	else if (cap->reverse > 0.0f && forward < -cap->reverse)
+		off = (forward + cap->reverse) / TICKS_PER_SECOND;
+	/* (the speed cap level and upright only - not a dive, a drop, a tumble) */
+	if (vehicle->object.up.k <= (cap->flies ? 0.5f : 0.7f) || vehicle->object.forward.k >= 0.26f || vehicle->object.forward.k <= -0.26f)
+		off = 0.0f;
+	if (off != 0.0f)
 	{
-		real off = (forward - limit) / TICKS_PER_SECOND;
+		real_point3d position = vehicle->object.position;
+		struct location location;
 
 		vehicle->object.translational_velocity.i -= vehicle->object.forward.i * off;
 		vehicle->object.translational_velocity.j -= vehicle->object.forward.j * off;
 		vehicle->object.translational_velocity.k -= vehicle->object.forward.k * off;
+		/* (the step's move along the way it came back by the excess) */
+		position.x -= vehicle->object.forward.i * off;
+		position.y -= vehicle->object.forward.j * off;
+		position.z -= vehicle->object.forward.k * off;
+		scenario_location_from_line(&location, &vehicle->object.location, &vehicle->object.position, &position);
+		object_translate(vehicle_index, &position, &location);
 	}
-	else if (cap->reverse > 0.0f && forward < -cap->reverse)
-	{
-		real off = (-cap->reverse - forward) / TICKS_PER_SECOND;
-
-		vehicle->object.translational_velocity.i += vehicle->object.forward.i * off;
-		vehicle->object.translational_velocity.j += vehicle->object.forward.j * off;
-		vehicle->object.translational_velocity.k += vehicle->object.forward.k * off;
-	}
-	/* (the yaw rate the driver steers, upright only - a vehicle spun or tumbled by a blast is not held) */
+	/* (V-4, the yaw rate the driver steers: its own switch, VEHICLE_YAW, OFF by default; any bank of a flying one, a
+	hovering one upright - not tumbled by a blast) */
+	if (!sw.yaw || (!cap->flies && vehicle->object.up.k <= 0.5f))
+		return;
 	yaw_limit = cap->yaw * 0.0174532925f / TICKS_PER_SECOND;
 	rate = vehicle->object.angular_velocity.k;
-	if (vehicle->object.up.k > 0.5f && (rate > yaw_limit || rate < -yaw_limit))
+	if (rate > yaw_limit || rate < -yaw_limit)
 		vehicle->object.angular_velocity.k = rate > 0.0f ? yaw_limit : -yaw_limit;
+	/* (the heading's own change this update - what V-4 measured: the turn about the other axes of a tilted or banked
+	vehicle turns its heading too (h2-build5's d7-tg: the Ghost's heading 183 deg/s with its yaw velocity at 167) -
+	held to the cap by turning the step's result back about the vertical) */
+	{
+		static struct { long vehicle; long tick; real heading; } last[16];
+		long tick = (long)game_time_get();
+		real heading = atan2f(vehicle->object.forward.j, vehicle->object.forward.i);
+		int slot = -1, free_slot = -1;
+
+		for (k = 0; k < 16; k++)
+		{
+			if (last[k].vehicle == vehicle_index)
+				slot = k;
+			else if (free_slot < 0 && (last[k].vehicle == 0 || last[k].tick < tick - 30))
+				free_slot = k;
+		}
+		if (slot < 0)
+			slot = free_slot;
+		if (slot >= 0)
+		{
+			if (last[slot].vehicle == vehicle_index && last[slot].tick == tick - 1)
+			{
+				real delta = heading - last[slot].heading, excess;
+
+				while (delta > 3.14159265f)
+					delta -= 6.2831853f;
+				while (delta < -3.14159265f)
+					delta += 6.2831853f;
+				excess = delta > yaw_limit ? delta - yaw_limit : delta < -yaw_limit ? delta + yaw_limit : 0.0f;
+				if (excess != 0.0f)
+				{
+					real_vector3d const z = { 0.0f, 0.0f, 1.0f };
+					real sine_value = sinf(-excess), cosine_value = cosf(-excess);
+
+					rotate_vector_about_axis(&vehicle->object.forward, &z, sine_value, cosine_value);
+					rotate_vector_about_axis(&vehicle->object.up, &z, sine_value, cosine_value);
+					normalize3d(&vehicle->object.forward);
+					normalize3d(&vehicle->object.up);
+					heading -= excess;
+					if (sw.log && (tick % 15) == 0)
+						platform_log("h2 spec play %ld: %s heading %.1f deg/s held to %.1f", tick, name, delta * TICKS_PER_SECOND * 57.29578f, cap->yaw);
+				}
+			}
+			last[slot].vehicle = vehicle_index;
+			last[slot].tick = tick;
+			last[slot].heading = heading;
+		}
+	}
 }
 
 /* ---------- ACTION and SWITCH (spec h2/animation.md AN-0, AN-W) */
@@ -394,8 +582,14 @@ static struct
 {
 	long unit;
 	boolean have;
-	unsigned long flags;        /* last update's delayed bits */
-	real trigger;
+	/* (h2-build5, audit H-1/H-2) the presses seen, by tick: the update gives the unit the presses seen in the
+	update before it - only when that update ran for this player. After a skipped update (a cutscene, input off, a
+	death), a revert or a load there is none, so nothing pressed before it acts again (the phantom press); a tick
+	run again gives what that tick's update before gave, so a replayed tick is given the same */
+	struct { long tick; unsigned long flags; real trigger; } seen[SPEC_ACTION_RING];
+	long action_tick;           /* the last update the action hook ran for this player */
+	long control_tick;          /* the last update the control hook ran */
+	unsigned long generation;   /* the map's (a load) */
 	/* (the switch) */
 	short weapon_seen;          /* the desired weapon the player asked for last update */
 	short weapon_given;         /* what the unit is told */
@@ -404,6 +598,29 @@ static struct
 	short switch_from;          /* the slot in hand when it was asked */
 	long switch_current;        /* the update the new weapon is put in hand */
 } pa[SPEC_MAXIMUM_PLAYERS];
+
+static unsigned long spec_generation(void)
+{
+	extern unsigned long halo_map_generation;
+
+	return halo_map_generation;
+}
+
+static void spec_action_reset(long slot, long unit_index)
+{
+	int k;
+
+	memset(&pa[slot], 0, sizeof(pa[slot]));
+	pa[slot].unit = unit_index;
+	pa[slot].have = TRUE;
+	pa[slot].switch_request = NONE;
+	pa[slot].weapon_seen = -2;
+	pa[slot].action_tick = NONE;
+	pa[slot].control_tick = NONE;
+	pa[slot].generation = spec_generation();
+	for (k = 0; k < SPEC_ACTION_RING; k++)
+		pa[slot].seen[k].tick = -0x7FFFFFFF;
+}
 
 /* the put_away frames of the weapon class in the unit's hands (animation-graphs.md: rifle 4,
 sword 4, pistol 5, missile 5, support 5, the plasma rifle's own 5) */
@@ -443,24 +660,45 @@ void h2_spec_player_action(long player_index, long unit_index, void *player_acti
 		if (vehicle && vehicle->unit.driver_object_index == unit_index && h2_vehicle_boost_capable(unit->object.parent_object_index))
 			action->control_flags |= FLAG(_unit_control_crouch_modifier_bit);
 	}
-	if (pa[slot].unit != unit_index || !pa[slot].have)
-	{
-		memset(&pa[slot], 0, sizeof(pa[slot]));
-		pa[slot].unit = unit_index;
-		pa[slot].have = TRUE;
-		pa[slot].switch_request = NONE;
-		pa[slot].weapon_seen = -2;
-	}
+	if (pa[slot].unit != unit_index || !pa[slot].have || pa[slot].generation != spec_generation())
+		spec_action_reset(slot, unit_index);
 	/* ACTION: this update's presses kept for the next; last update's given now - fire, melee, grenade, reload
-	and the action button (a seat entered, a rider's exit, its reload) */
-	if (sw.action)
+	and the action button (a seat entered, a rider's exit, its reload). HALO_H2_SPEC_ACTION_REMOTE=0: this
+	machine's own players only */
+	if (sw.action && (sw.action_remote || (player_try_and_get(player_index) && player_try_and_get(player_index)->local_player_index != NONE)))
 	{
+		long tick = (long)game_time_get();
+		unsigned long given_flags = 0;
+		real given_trigger = 0.0f;
+		int before = (int)((unsigned long)(tick - 1) % SPEC_ACTION_RING), now = (int)((unsigned long)tick % SPEC_ACTION_RING);
+
 		now_flags = action->control_flags & SPEC_DELAYED_FLAGS;
 		now_trigger = action->primary_trigger;
-		action->control_flags = (action->control_flags & ~(unsigned long)SPEC_DELAYED_FLAGS) | (pa[slot].flags & SPEC_DELAYED_FLAGS);
-		action->primary_trigger = pa[slot].trigger;
-		pa[slot].flags = now_flags;
-		pa[slot].trigger = now_trigger;
+		if (pa[slot].seen[before].tick == tick - 1)
+		{
+			given_flags = pa[slot].seen[before].flags;
+			given_trigger = pa[slot].seen[before].trigger;
+		}
+		else if (sw.log && pa[slot].action_tick != NONE && (pa[slot].seen[(unsigned long)pa[slot].action_tick % SPEC_ACTION_RING].flags ||
+			pa[slot].seen[(unsigned long)pa[slot].action_tick % SPEC_ACTION_RING].trigger > 0.0f))
+		{
+			platform_log("h2 spec play %ld: player %ld: update %ld did not run for him (last %ld): the presses seen then (%lx) dropped",
+				tick, slot, tick - 1, pa[slot].action_tick, pa[slot].seen[(unsigned long)pa[slot].action_tick % SPEC_ACTION_RING].flags);
+		}
+		if (sw.log)
+		{
+			int two = (int)((unsigned long)(tick - 2) % SPEC_ACTION_RING);
+			unsigned long rising = given_flags & ~(pa[slot].seen[two].tick == tick - 2 ? pa[slot].seen[two].flags : 0UL);
+
+			if (rising)
+				platform_log("h2 spec play %ld: player %ld given %lx (pressed in %ld)", tick, slot, rising, tick - 1);
+		}
+		action->control_flags = (action->control_flags & ~(unsigned long)SPEC_DELAYED_FLAGS) | (given_flags & SPEC_DELAYED_FLAGS);
+		action->primary_trigger = given_trigger;
+		pa[slot].seen[now].tick = tick;
+		pa[slot].seen[now].flags = now_flags;
+		pa[slot].seen[now].trigger = now_trigger;
+		pa[slot].action_tick = tick;
 	}
 }
 
@@ -475,6 +713,17 @@ void h2_spec_player_control(long player_index, long unit_index, void *control_da
 	if (!spec_level() || slot < 0 || slot >= SPEC_MAXIMUM_PLAYERS || !(unit = unit_try_and_get(unit_index)) || pa[slot].unit != unit_index)
 		return;
 	seated = unit->object.parent_object_index != NONE;
+	/* (h2-build5, audit L-5 / H-1: after an update that did not run for him - a revert, a cutscene, a death - the
+	switch in progress is dropped and the weapon asked for read again) */
+	if (pa[slot].control_tick != NONE && pa[slot].control_tick != tick - 1)
+	{
+		if (sw.log && pa[slot].switch_request != NONE)
+			platform_log("h2 spec play %ld: player %ld: the switch asked at %ld dropped (last update %ld)", tick, slot, pa[slot].switch_request,
+				pa[slot].control_tick);
+		pa[slot].switch_request = NONE;
+		pa[slot].weapon_seen = -2;
+	}
+	pa[slot].control_tick = tick;
 	if (pa[slot].weapon_seen == -2)
 	{
 		pa[slot].weapon_seen = control->weapon_index;
@@ -512,7 +761,7 @@ void h2_spec_player_control(long player_index, long unit_index, void *control_da
 				if (tick >= pa[slot].switch_request + SPEC_SWITCH_START)
 				{
 					control->control_flags &= (word)~(FLAG(_unit_control_weapon_primary_trigger_bit) | FLAG(_unit_control_weapon_secondary_trigger_bit) |
-						FLAG(7) | FLAG(_unit_control_throw_grenade_bit) | FLAG(_unit_control_weapon_reload_bit));
+						FLAG(SPEC_MELEE_BIT) | FLAG(_unit_control_throw_grenade_bit) | FLAG(_unit_control_weapon_reload_bit));
 					control->primary_trigger = 0.0f;
 				}
 			}
@@ -600,6 +849,8 @@ static struct
 	char throw_state;
 	long throw_tick;            /* the throw's first update (the action update) */
 	long grenade;
+	long last_tick;             /* (h2-build5: the last tick end it ran for this player - a gap, a revert: reset) */
+	unsigned long generation;
 	short ready_weapon;         /* the slot whose ready was set */
 	boolean reloading[MAXIMUM_WEAPONS_PER_UNIT];
 	boolean grenade_done;
@@ -698,14 +949,23 @@ void h2_spec_play_tick_end(void)
 
 		if (!unit || slot < 0 || slot >= SPEC_MAXIMUM_PLAYERS)
 			continue;
-		if (te[slot].unit != player->unit_index)
+		if (te[slot].unit != player->unit_index || te[slot].generation != spec_generation() || te[slot].last_tick != tick - 1)
 		{
 			memset(&te[slot], 0, sizeof(te[slot]));
 			te[slot].unit = player->unit_index;
 			te[slot].throw_tick = NONE;
 			te[slot].grenade = NONE;
 			te[slot].ready_weapon = NONE;
+			te[slot].generation = spec_generation();
+			/* (a reload already running - a revert's restored state - is not timed again) */
+			for (k = 0; k < MAXIMUM_WEAPONS_PER_UNIT; k++)
+			{
+				struct weapon_datum *weapon = unit->unit.weapon_object_indices[k] != NONE ? weapon_try_and_get(unit->unit.weapon_object_indices[k]) : NULL;
+
+				te[slot].reloading[k] = weapon && weapon->weapon.magazines[0].state == _magazine_reloading;
+			}
 		}
+		te[slot].last_tick = tick;
 		if (sw.reload)
 		{
 			for (k = 0; k < MAXIMUM_WEAPONS_PER_UNIT; k++)
