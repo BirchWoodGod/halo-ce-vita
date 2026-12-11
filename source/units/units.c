@@ -9222,6 +9222,7 @@ void unit_cause_melee_damage(
 			damage_data.origin = melee_position;
 			damage_data.epicenter = unit->object.bounding_sphere_center;
 
+			HALO2({ void h3_phys_not_blast(boolean); /* port: a melee blow, not a blast (spec h3/physics.md P-10; h3_spec_physics.c) */ h3_phys_not_blast(TRUE); })
 			if (target_object_index==NONE)
 			{
 				area_of_effect_cause_damage(&damage_data, NONE);
@@ -9236,6 +9237,7 @@ void unit_cause_melee_damage(
 					material_index,
 					object_normal);
 			}
+			HALO2({ void h3_phys_not_blast(boolean); h3_phys_not_blast(FALSE); })
 
 			if (!melee_hit && damage_data.material_type!=NONE)
 			{

@@ -4197,7 +4197,7 @@ static void biped_update_moving(
 				definition->biped.flags,
 				_biped_passes_through_bipeds_bit));
 
-		biped->biped.ground_plane = physics.ground_plane;
+		biped->biped.ground_plane = physics.ground_plane; HALO2({ void h3_phys_crouch_velocity(long, real); /* port: spec h3/physics.md P-5: the stance's share of the landing speed (h3_spec_physics.c) */ h3_phys_crouch_velocity(biped_index, physics.crouch_velocity); })
 		if (physics.landing_velocity > 0.f)
 			biped_start_landing(biped_index, physics.landing_velocity);
 		if (!TEST_FLAG(out_flags, _biped_physics_out_cannot_stand_bit))

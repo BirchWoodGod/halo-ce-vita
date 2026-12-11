@@ -232,9 +232,13 @@ void h3_phys_throttle(real_vector2d *throttle, short gamepad_index, long unit_in
 
 	if (!ph_on(PH_STICK))
 		return;
+	boolean input_abstraction_default_stick_layout(short controller_index);
+
 	input_left_stick_raw(gamepad_index, &raw_x, &raw_y);
 	ph_engine_throttle(raw_x, raw_y, (short)PH_DEAD, &from_stick);
-	stick = fabsf(from_stick.i - throttle->i) < 1e-3f && fabsf(from_stick.j - throttle->j) < 1e-3f;
+	/* (round 9, audit L-b: only where the left stick moves - southpaw / legacy layouts take the keys' path) */
+	stick = input_abstraction_default_stick_layout(gamepad_index) &&
+		fabsf(from_stick.i - throttle->i) < 1e-3f && fabsf(from_stick.j - throttle->j) < 1e-3f;
 	if (ph_seated(unit_index))
 	{
 		if (stick)
@@ -246,14 +250,19 @@ void h3_phys_throttle(real_vector2d *throttle, short gamepad_index, long unit_in
 		real rx = PIN(raw_x * (1.0f / 32767.0f), -1.0f, 1.0f), ry = PIN(raw_y * (1.0f / 32767.0f), -1.0f, 1.0f);
 
 		s = MIN(1.0f, sqrtf(rx * rx + ry * ry));
-		if (s <= PH_DEAD_FRACTION)
+		/* (round 9, the Fable h3-build8 audit's N-3, the coordinator's call: the heading per axis - a side
+		axis inside the dead range is no side at all, so a full-forward stick with a small side value walks
+		straight, as before round 8 - from the engine's own per-axis throttle (continuous); the length, so the
+		speed, from the round stick s. INFERRED: P-6's trials are all on an axis or at 45 deg, where both
+		readings agree) */
+		if (s <= PH_DEAD_FRACTION || (from_stick.i == 0.0f && from_stick.j == 0.0f))
 		{
 			throttle->i = throttle->j = 0.0f;
 			return;
 		}
 		q = floorf(15.0f * (s - PH_DEAD_FRACTION) / (1.0f - PH_DEAD_FRACTION) + 0.5f) / 15.0f;
 		q = PIN(q, 0.0f, 1.0f);
-		angle = atan2f(-rx, ry);
+		angle = atan2f(from_stick.j, from_stick.i);
 	}
 	else
 	{
@@ -309,6 +318,7 @@ boolean h3_phys_small_throttle(long biped_index, real magnitude)
 	return unit && unit->unit.player_index != NONE;
 }
 
+unsigned long halo2_test_keys; /* (xinput_sdl.c's halo_keyboard_actions, tests only: "phys keys") */
 /* (the probes' state, tests only: "@equip gp phys ...", at the end of the file) */
 static struct
 {
@@ -355,6 +365,9 @@ static void ph_tables_check(void)
 			ph_units.soft_tick[k] = NONE;
 		}
 		ph_nades_forget();
+		/* (tests: keys held by "phys keys" let go on a new map - audit L-h) */
+		if (generation != halo_map_generation)
+			halo2_test_keys = 0, ph_probe.keys_ticks = 0;
 		if (ph_log() && last_tick >= 0)
 			platform_log("h3 phys %ld: tables forgotten (%s)", tick, generation != halo_map_generation ? "new map" : "time went back");
 	}
@@ -375,6 +388,33 @@ static long ph_slot(long unit_index)
 		ph_units.soft_tick[slot] = NONE;
 	}
 	return slot;
+}
+
+/* (bipeds.c, each biped's physics update before its landing: the
+crouch's change of the feet this update, wu a tick - the engine adds it to
+the velocity its landing speed is taken from) round 9, the Fable h3-build8
+audit's N-2: P-5's impact speed is the body's fall; a crouch let go in the
+air lowers the feet 1.125 wu/s on top of it (a crouch-jump on level ground
+read 4.40 for a 3.18 fall and locked the stick) */
+static struct { long unit[64]; long tick[64]; real velocity[64]; } ph_crouch;
+
+void h3_phys_crouch_velocity(long biped_index, real crouch_velocity)
+{
+	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(biped_index) & 63;
+
+	ph_crouch.unit[slot] = biped_index;
+	ph_crouch.tick[slot] = (long)game_time_get();
+	ph_crouch.velocity[slot] = crouch_velocity;
+}
+
+static real ph_crouch_share(long biped_index, real ground_k)
+{
+	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(biped_index) & 63;
+
+	if (ph_crouch.unit[slot] != biped_index || ph_crouch.tick[slot] != (long)game_time_get())
+		return 0.0f;
+	/* (landing speed = -(v + crouch k) . n: the crouch's part is -crouch x n.k) */
+	return -ph_crouch.velocity[slot] * ground_k;
 }
 
 /* (bipeds.c biped_jump, a jump made) kept for the hook; build round 8 (audit
@@ -416,7 +456,7 @@ boolean h3_phys_landing(long biped_index, real *landing_velocity)
 {
 	struct biped_datum *biped = (struct biped_datum *)object_try_and_get(biped_index);
 	long slot;
-	real v = *landing_velocity * TICKS_PER_SECOND;
+	real v;
 	short lock;
 
 	if (!biped || biped->unit.player_index == NONE || !ph_on(PH_LANDING))
@@ -425,6 +465,11 @@ boolean h3_phys_landing(long biped_index, real *landing_velocity)
 	/* (the ground's own contacts call again every update: a landing's lock runs out first) */
 	if (ph_landing_age(slot) != NONE)
 		return TRUE;
+	/* (the body's fall, the crouch's change taken out: round 9, N-2) */
+	v = (*landing_velocity - ph_crouch_share(biped_index, biped->biped.ground_plane.n.k)) * TICKS_PER_SECOND;
+	if (ph_log() && fabsf(*landing_velocity * TICKS_PER_SECOND - v) > 0.01f)
+		platform_log("h3 phys %ld: %lx landing speed %.2f wu/s of which the crouch %.2f: fall %.2f", (long)game_time_get(),
+			(unsigned long)biped_index, *landing_velocity * TICKS_PER_SECOND, *landing_velocity * TICKS_PER_SECOND - v, v);
 	lock = v < 3.8f ? 0 : v < 4.2f ? 1 : v < 4.8f ? 2 : 3;
 	ph_units.lock[slot] = lock;
 	ph_units.lock_tick[slot] = lock > 0 ? (long)game_time_get() : NONE;
@@ -952,9 +997,6 @@ void h3_phys_death_rules(long unit_index, boolean killed, boolean *hard_ping)
 /* ---------- probes (tests only, "@equip gp phys ...": h3_gameplay.c) */
 
 
-/* (xinput_sdl.c's halo_keyboard_actions, tests only) the keyboard's movement
-keys "phys keys w+d N" holds for N game ticks (halo_keyboard.h's bits) */
-unsigned long halo2_test_keys;
 
 boolean h3_phys_test_command(char const *command, long unit_index, struct unit_datum *unit)
 {
@@ -1065,6 +1107,8 @@ void h3_phys_probe_update(void)
 	struct object_datum *object;
 	long tick = (long)game_time_get();
 
+	/* (round 9, the Fable h3-build8 audit's L-a: a revert or a new map is seen every tick, not only inside a rule) */
+	ph_tables_check();
 	if (ph_probe.keys_ticks > 0 && --ph_probe.keys_ticks == 0)
 	{
 		halo2_test_keys = 0;
