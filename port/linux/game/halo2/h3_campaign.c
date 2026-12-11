@@ -7018,7 +7018,9 @@ static void run_move(long unit, long volume, char const *why)
 	h3r.target = place;
 	h3r.target_volume = volume;
 	h3r.pending_volume = !grounded && any != NONE && any != made ? volume : NONE;
-	h3r.pending_made = made;
+	/* (h3-camp7: a mission made in parts switches the installed part, not the made BSP - 120's assist into
+	120_03_flood_attack (md-120) was never put on the ground and fell 10.8 units to his death) */
+	h3r.pending_made = h3_level_parts_on() ? h3_level_parts_installed() : made;
 	h3r.moves++;
 	h3r.last_move = h3s.clock;
 	run_event("move", "the player to %s (%.1f %.1f %.1f%s), %s", h3s.volumes[volume].name, place.x, place.y, place.z,
@@ -7126,6 +7128,26 @@ static void run_update(void)
 		if (h3r.in_vehicle_since > h3s.clock)
 			h3r.in_vehicle_since = h3s.clock;
 	}
+	/* (a move into another structure BSP arrived: onto its ground. h3-camp7: looked at every tick - at the 1.5 s step he had
+	already fallen - and by the installed part in a mission made in parts) */
+	if (h3r.pending_volume != NONE && (h3_level_parts_on() ? h3_level_parts_installed() : h3_level_made_bsp()) != h3r.pending_made)
+	{
+		real_point3d place;
+
+		if (volume_ground(h3r.pending_volume, &place))
+		{
+			object_set_position(unit, &place, NULL, NULL);
+			h3r.target = place;
+			run_event("move", "arrived in structure BSP %ld: on the ground of %s (%.1f %.1f %.1f)", h3_level_made_bsp(),
+				h3s.volumes[h3r.pending_volume].name, place.x, place.y, place.z);
+		}
+		else
+			run_event("move", "arrived in structure BSP %ld: no ground found under %s", h3_level_made_bsp(), h3s.volumes[h3r.pending_volume].name);
+		h3r.pending_volume = NONE;
+		h3r.last_move = h3s.clock;
+		if (h3r.mode != 2)
+			return;
+	}
 	/* (play mode: walked each tick; the mission's end as below) */
 	if (h3r.mode == 2)
 	{
@@ -7145,24 +7167,6 @@ static void run_update(void)
 		return;
 	h3r.last_step = h3s.clock;
 	object_get_origin(unit, &here);
-	/* (a move into another structure BSP arrived: onto its ground) */
-	if (h3r.pending_volume != NONE && h3_level_made_bsp() != h3r.pending_made)
-	{
-		real_point3d place;
-
-		if (volume_ground(h3r.pending_volume, &place))
-		{
-			object_set_position(unit, &place, NULL, NULL);
-			h3r.target = place;
-			run_event("move", "arrived in structure BSP %ld: on the ground of %s (%.1f %.1f %.1f)", h3_level_made_bsp(),
-				h3s.volumes[h3r.pending_volume].name, place.x, place.y, place.z);
-		}
-		else
-			run_event("move", "arrived in structure BSP %ld: no ground found under %s", h3_level_made_bsp(), h3s.volumes[h3r.pending_volume].name);
-		h3r.pending_volume = NONE;
-		h3r.last_move = h3s.clock;
-		return;
-	}
 	/* (fallen out of the level: back where the last move put him) */
 	if (h3r.target_volume != h3r_rescue_volume)
 	{

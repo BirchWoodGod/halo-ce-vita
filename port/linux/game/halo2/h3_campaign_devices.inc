@@ -411,6 +411,24 @@ static void devices_control_set(long name, float value)
 		h3s.group_immediate[g] = FALSE;
 		h3dk.script_sets++;
 	}
+	/* (h3-camp7: a named machine's too - in Halo a device's position is its position group's value. 010's dam: the scripts
+	set dam_jail to 1 in the jail cinematic, which turns dg_cov_dam_generator on (initial 0); the player's press at
+	dc_cov_dam_generator turns it off and vs_dam_jail_rescue goes on. HALO_H3_MACHINE_SETS_GROUP=0: controls only, as round 6) */
+	if (!(getenv("HALO_H3_MACHINE_SETS_GROUP") && !atoi(getenv("HALO_H3_MACHINE_SETS_GROUP"))))
+	{
+		for (k = 0; k < h3d.count; k++)
+		{
+			short g = h3d.machines[k].position_group;
+
+			if (h3d.machines[k].name != name || g < 0 || g >= H3S_MAXIMUM_DEVICE_GROUPS || (h3s.group_known[g] && h3s.group_value[g] == value))
+				continue;
+			h3s.group_value[g] = value;
+			h3s.group_known[g] = TRUE;
+			h3s.group_serial[g]++;
+			h3s.group_immediate[g] = FALSE;
+			h3dk.script_sets++;
+		}
+	}
 }
 
 /* (h3-camp7, audit F-4) the front-side test: 1 the placement's facing is the front, -1 the other way, 0 off (HALO_H3_CONTROLS_FRONT) */
@@ -1776,7 +1794,7 @@ static void stand_in_shield_set(long name, float value, char const *who)
 	long i;
 
 	if (!stand_in_on() || name < 0 || name >= h3s.object_count || h3s.objects[name].type != 7 || !h3s.objects[name].has_position ||
-		devices_bound(name))
+		h3s.objects[name].placed || devices_bound(name))
 		return;
 	if ((i = stand_in_find(name)) == NONE)
 	{
