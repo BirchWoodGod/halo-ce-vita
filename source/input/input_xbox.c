@@ -1275,3 +1275,5 @@ boolean input_initialize(
 
 	return TRUE;
 }
+
+HALO2(void input_left_stick_raw(short gamepad_index, short *x, short *y) { /* port: the left stick as the pad gave it, before the dead range (spec h3/physics.md P-6's stick length: h3_spec_physics.c) */ *x = *y = 0; if (gamepad_index >= 0 && gamepad_index < MAXIMUM_GAMEPADS) { *x = input_globals.raw_gamepad_states[gamepad_index].sticks[_gamepad_stick_left].x; *y = input_globals.raw_gamepad_states[gamepad_index].sticks[_gamepad_stick_left].y; } })

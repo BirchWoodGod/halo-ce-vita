@@ -183,6 +183,8 @@ struct phantom_kind
 	struct phantom_shape shapes[PHANTOM_SHAPES_MAXIMUM];
 	short plane_count;
 	real planes[PHANTOM_PLANES_MAXIMUM][4];
+	boolean tick_start; /* (Halo 3 man cannons, physics round 8: the launch runs on to the top speed - h3_phys_cannon_kind) */
+	real launch_maximum; /* (... of its strongest direction push, the cannon's own: the one that runs on) */
 };
 
 /* where a phantom's object is: its place, its axes and scale, and the
@@ -226,7 +228,20 @@ static struct
 	/* (the log) who was in one last tick */
 	short rider_count;
 	long riders[PHANTOM_RIDERS_MAXIMUM];
+	/* (Halo 3 physics round 8) a man cannon among the kinds: h3_launch_continue asked */
+	boolean h3_launch_kinds;
 } h2_phantoms;
+
+/* (Halo 3 physics round 8) man cannon launches under way: h3_launch_continue */
+#define H3_LAUNCHES 16
+#define H3_LAUNCH_UPDATES 14
+static struct
+{
+	long object[H3_LAUNCHES];
+	long first_tick[H3_LAUNCHES], last_tick[H3_LAUNCHES];
+	real_vector3d direction[H3_LAUNCHES];
+	real acceleration[H3_LAUNCHES], maximum[H3_LAUNCHES];
+} h3_launches;
 
 /* ---------- private code */
 
@@ -1008,7 +1023,14 @@ static short h3_phantoms_kind_read(struct h3_cache *cache, long tag)
 			/* (builder round 7: spec h3/physics.md P-15's man cannons - h3_spec_physics.c) */
 			void h3_phys_cannon_type(char const *kind_name, real *acceleration, real *maximum);
 
+			boolean h3_phys_cannon_kind(char const *kind_name);
+
 			h3_phys_cannon_type(kind->name, &type->direction_acceleration, &type->direction_maximum);
+			kind->tick_start = h3_phys_cannon_kind(kind->name);
+			if (kind->tick_start)
+				h2_phantoms.h3_launch_kinds = TRUE;
+			if (type->direction_acceleration > 0.f && type->direction_maximum > kind->launch_maximum)
+				kind->launch_maximum = type->direction_maximum;
 		}
 		/* (tests: HALO_H3_PHANTOM_ACCEL=k - a Halo 3 phantom type's three
 		accelerations times k) */
@@ -1271,6 +1293,7 @@ void h3_phantoms_level_loaded(
 	char const *map_name)
 {
 	memset(&h2_phantoms, 0, sizeof(h2_phantoms));
+	memset(&h3_launches, 0, sizeof(h3_launches));
 	h2_phantoms.objects_found_at = NONE;
 	/* (on: Guardian's holy light lift, man cannons and minilift;
 	HALO_H3_PHANTOMS=0 off) */
@@ -1483,6 +1506,67 @@ boolean h2_phantoms_riding(
 	long object_index)
 {
 	return h2_phantoms.kind_count && h2_phantoms_was_riding(object_index);
+}
+
+/* (Halo 3 man cannons, physics round 8: spec h3/physics.md P-15) a man
+cannon's launch runs on to the cannon's top speed: a rider its direction
+push moved in the last update keeps that push (its direction, rate and top
+speed) after he leaves the volume, while airborne, until he is at the top
+speed along it - at most H3_LAUNCH_UPDATES updates from the first push.
+P-15: the riders leave at 10.9-11.2 (main, top 11) and 8.8-9.0 wu/s (mini,
+top 9) after +0.86 an update for ~10 updates; the volume here let go of the
+mini cannon's rider after 8-9 updates (7.1-7.95 wu/s) */
+
+static void h3_launch_note(long object_index, real_vector3d const *direction, real acceleration, real maximum)
+{
+	long tick = (long)game_time_get(), k, slot = NONE, oldest = 0;
+
+	for (k = 0; k < H3_LAUNCHES && slot == NONE; k++)
+	{
+		if (h3_launches.object[k] == object_index && h3_launches.last_tick[k] >= tick - 1 && h3_launches.last_tick[k] <= tick)
+			slot = k;
+	}
+	if (slot == NONE)
+	{
+		for (k = 1; k < H3_LAUNCHES; k++)
+		{
+			if (h3_launches.last_tick[k] < h3_launches.last_tick[oldest])
+				oldest = k;
+		}
+		slot = oldest;
+		h3_launches.object[slot] = object_index;
+		h3_launches.first_tick[slot] = tick;
+	}
+	h3_launches.last_tick[slot] = tick;
+	h3_launches.direction[slot] = *direction;
+	h3_launches.acceleration[slot] = acceleration;
+	h3_launches.maximum[slot] = maximum;
+}
+
+/* TRUE: the rider's launch went on this update (velocity in wu/s changed) */
+static boolean h3_launch_continue(long object_index, struct object_datum const *object, boolean biped, real_vector3d *velocity)
+{
+	long tick = (long)game_time_get(), k;
+
+	for (k = 0; k < H3_LAUNCHES; k++)
+	{
+		if (h3_launches.object[k] != object_index || h3_launches.last_tick[k] != tick - 1)
+			continue;
+		if (tick - h3_launches.first_tick[k] >= H3_LAUNCH_UPDATES ||
+			dot_product3d(velocity, &h3_launches.direction[k]) >= h3_launches.maximum[k] ||
+			(biped && !TEST_FLAG(((struct biped_datum const *)object)->biped.flags, _biped_airborne_bit)))
+		{
+			h3_launches.last_tick[k] = NONE;
+			return FALSE;
+		}
+		h2_phantoms_accelerate(velocity, &h3_launches.direction[k], h3_launches.acceleration[k], h3_launches.maximum[k]);
+		h3_launches.last_tick[k] = tick;
+		if (h2_phantoms_log_level())
+			platform_log("h2 phantoms: tick %ld %08lx: man cannon launch goes on (update %ld): %.2f wu/s along", tick,
+				(unsigned long)object_index, tick - h3_launches.first_tick[k], (double)dot_product3d(velocity, &h3_launches.direction[k]));
+		return TRUE;
+	}
+	return FALSE;
 }
 
 void h2_phantoms_tick(
@@ -1805,6 +1889,9 @@ void h2_phantoms_tick(
 				h2_phantoms_pull(&velocity, &offset, type->center_acceleration, type->center_maximum, type->dead_radius);
 				h2_phantoms_pull(&velocity, &axis_offset, type->axis_acceleration, type->axis_maximum, type->dead_radius);
 				h2_phantoms_accelerate(&velocity, &direction, type->direction_acceleration, type->direction_maximum);
+				if (kind->tick_start && type->direction_acceleration > 0.f && type->direction_maximum > 0.f &&
+					type->direction_maximum >= kind->launch_maximum)
+					h3_launch_note(iterator.index, &direction, type->direction_acceleration, type->direction_maximum);
 				if (h2_phantoms_log_level() >= 2 || (h2_phantoms_log_level() && !h2_phantoms_was_riding(iterator.index)))
 				{
 					platform_log("h2 phantoms: tick %ld %08lx %s in %s shape %d at %.2f %.2f %.2f: velocity %.2f %.2f %.2f -> %.2f %.2f %.2f wu/s",
@@ -1818,6 +1905,8 @@ void h2_phantoms_tick(
 			}
 		}
 		}
+		if (!in && h2_phantoms.h3_launch_kinds && h3_launch_continue(iterator.index, object, biped, &velocity))
+			in = TRUE;
 		if (!in)
 			continue;
 		/* (gravity undone: the game's own, a tick's, given back) */

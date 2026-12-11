@@ -930,7 +930,7 @@ static void biped_start_landing(
 	real velocity_range;
 	real recovery_time;
 
-	HALO2({ boolean h3_phys_landing(long, real); /* port: spec h3/physics.md P-5, animation.md AN-43: a Halo 3 player's landing (h3_spec_physics.c) */ if (h3_phys_landing(biped_index, landing_velocity)) return; })
+	HALO2({ boolean h3_phys_landing(long, real *); /* port: spec h3/physics.md P-5, animation.md AN-43: a Halo 3 player's landing (h3_spec_physics.c) */ if (h3_phys_landing(biped_index, &landing_velocity)) return; })
 	if (landing_velocity < minimum_soft_landing_velocity)
 		return;
 
@@ -2260,7 +2260,7 @@ static void biped_update_landing(
 		biped_make_footstep(biped_index, _material_effect_biped_jump_land, 1);
 	}
 
-	HALO2(if (biped->biped.landing==NONE && __extension__ ({ boolean h3_phys_landing_over(long); /* port: spec h3/animation.md AN-43: idle after land_hard (h3_spec_physics.c) */ h3_phys_landing_over(biped_index); })) animation->state_desired = _unit_state_idle; else)
+	HALO2(if (__extension__ ({ boolean h3_phys_landing_animation(long, char *); /* port: spec h3/animation.md AN-43: land_hard, idle, then the move cycle (h3_spec_physics.c) */ h3_phys_landing_animation(biped_index, &animation->state_desired); })) { } else)
 	animation->state_desired = biped->biped.landing==1
 		? _unit_state_land_hard
 		: _unit_state_land_soft;

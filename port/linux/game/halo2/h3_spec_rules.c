@@ -416,6 +416,15 @@ void h3_spec_grenades_update(void)
 		{
 			if (sr_nades.contact_tick[slot] == NONE)
 				sr_nades.contact_tick[slot] = tick;
+			/* (physics round 8, the Fable h3-build7 audit's L-1: P-23's grenades are at rest 1-12 updates after their
+			first contact - one still moving then, on a moving floor or a slope, counts from there) */
+			if (sr_nades.detonate_tick[slot] == NONE && tick - sr_nades.contact_tick[slot] >= 12)
+			{
+				sr_nades.detonate_tick[slot] = tick - 1 + (kind == 1 ? 27 : 20);
+				if (sr_fuse_log)
+					platform_log("h3 spec: grenade %lx kind %d not at rest 12 updates after its first contact: detonates at %ld",
+						(unsigned long)iterator.index, (int)kind, sr_nades.detonate_tick[slot]);
+			}
 			if (sr_nades.detonate_tick[slot] == NONE)
 			{
 				/* (its own timer held back until it rests) */

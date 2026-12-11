@@ -1242,7 +1242,7 @@ static void get_local_player_input_blob(
 			}
 
 			input->throttle.i = input_state->forward_movement;
-			input->throttle.j = input_state->strafe; HALO2({ void h3_phys_throttle(real_vector2d *); /* port: spec h3/physics.md P-6: the stick in fifteenths (h3_spec_physics.c) */ h3_phys_throttle(&input->throttle); })
+			input->throttle.j = input_state->strafe; HALO2({ void h3_phys_throttle(real_vector2d *, short, long); /* port: spec h3/physics.md P-6: the stick in fifteenths (h3_spec_physics.c) */ h3_phys_throttle(&input->throttle, gamepad_index, player->unit_index); })
 			{
 				real absolute_pitch = fabs(input_state->pitch);
 				real absolute_yaw = fabs(input_state->yaw);
@@ -1728,7 +1728,7 @@ static void get_local_player_input_blob(
 			_unit_control_user_animation2_bit,
 			input_key_is_down(_key_2) == TRUE);
 
-		if (magnitude_squared2d(&input->throttle) > 1.f HALO2(&& magnitude_squared2d(&input->throttle) > __extension__ ({ real h3_phys_throttle_most(void); /* port: spec h3/physics.md P-6: a full diagonal 2.244 wu/s (h3_spec_physics.c) */ h3_phys_throttle_most(); })))
+		if (magnitude_squared2d(&input->throttle) > 1.f HALO2(&& magnitude_squared2d(&input->throttle) > __extension__ ({ real h3_phys_throttle_most(long); /* port: spec h3/physics.md P-6: a full diagonal 2.244 wu/s (h3_spec_physics.c) */ h3_phys_throttle_most(player->unit_index); })))
 		{
 			real scale = 1.f / square_root(magnitude_squared2d(&input->throttle));
 

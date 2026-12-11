@@ -14,11 +14,21 @@ stick (P-6), steps (P-7, h3_anim.c's cycles), landing (P-5, AN-43), blast
 (P-10, P-11), bodies (P-12, OFF), nadegrav (P-20), flight (P-21), bounce
 and fuse (P-23), cannon (P-15), deaths (AN-46, AN-47's h_kill).
 
+Round 8 (the Fable h3-build7 audit, H-1 and M-1..M-7): the tables here
+forget everything on a revert or a new map (ph_tables_check); the blast
+push only for explosions; the stick read round from the raw stick, the
+keys and vehicles kept off its steps (h3_phys_throttle); landings by speed
+alone, with the engine's footstep and AN-43's animation offsets
+(h3_phys_landing, h3_phys_landing_animation); the man cannons on the
+disc's values, their launch running on to the top speed (h2_phantoms.c);
+the rest fuse limited to 12 updates after the first contact (L-1).
+
 Already true before this round (measured, nothing changed): P-1 gravity
 4.1712594 for units (h3_gameplay.c), P-2 the jump (3.08, apex 1.085 after
 22 updates), P-3 air control (0.035 wu/s per update toward the stick's
 target), P-4 crouch in the air (+0.225 over 6 updates, apex 1.31), P-15's
 main cannons (the disc's phantom: 5 updates to 11.0 at 48 deg).
+Tests only: "@equip gp phys place|ledge|keys|revertland|otrace|object|unitset".
 */
 
 #include "cseries.h"
@@ -37,6 +47,7 @@ main cannons (the disc's phantom: 5 updates to 11.0 at 48 deg).
 #include "units/bipeds.h"
 #include "units/biped_definitions.h"
 #include "h3_spec_rules.h"
+#include "halo_keyboard.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -127,9 +138,12 @@ axis by input_xbox.c's dead range; this game's own was 9000) */
 #define PH_DEAD 7849
 #define PH_DEAD_FRACTION (7849.0f / 32767.0f)
 
+static short ph_engine_dead = 9000; /* (input_xbox.c's own dead range, as it asks below) */
+
 /* (input_xbox.c) the left stick's dead range on a Halo 3 level */
 short h3_phys_left_stick_dead_range(short fallback)
 {
+	ph_engine_dead = fallback;
 	return ph_on(PH_STICK) ? (short)PH_DEAD : fallback;
 }
 
@@ -151,56 +165,136 @@ static real ph_diagonal_speed(real s)
 	return speed[NUMBEROF(speed) - 1];
 }
 
-/* (player_control.c, a gamepad's throttle: forward, left; each axis already
-past the dead range above) spec h3/physics.md P-6: the target speed is the
-full speed x round(15 x (s - d) / (1 - d)) / 15, s the stick's length; the
-diagonals follow P-6's measured row (between an axis and the diagonal: by
-|sin 2 angle| - INFERRED, only the axes and the 45 deg line were measured) */
-void h3_phys_throttle(real_vector2d *throttle)
+/* the throttle input_abstraction.c makes of a left stick at RAW_X, RAW_Y
+(-32768..32767) with a dead range DEAD on each axis: fix_dead_zone, then
+the square stretched onto the disc (1 / max(|sin|, |cos|)); i forward, j left */
+static void ph_engine_throttle(short raw_x, short raw_y, short dead, real_vector2d *throttle)
 {
-	real raw_i, raw_j, s, q, angle, w, axis_speed, diagonal_speed, f_speed, s_speed, ratio;
+	short fix_dead_zone(short value, short dead_range);
+	real x = fix_dead_zone(raw_x, dead) * (1.0f / 32767.0f);
+	real y = fix_dead_zone(raw_y, dead) * (1.0f / 32767.0f);
+	real a = atan2f(y, x);
+	real scale = 1.0f / MAX(fabsf(sinf(a)), fabsf(cosf(a)));
 
-	if (!ph_on(PH_STICK) || (throttle->i == 0.0f && throttle->j == 0.0f))
+	x = PIN(x * scale, -1.0f, 1.0f);
+	y = PIN(y * scale, -1.0f, 1.0f);
+	throttle->i = y;
+	throttle->j = -x;
+}
+
+static boolean ph_seated(long unit_index)
+{
+	struct unit_datum *unit = unit_index != NONE ? (struct unit_datum *)object_try_and_get(unit_index) : NULL;
+
+	return unit && TEST_FLAG(_object_mask_unit, unit->object.type) && unit->object.parent_object_index != NONE &&
+		unit->unit.parent_seat_index != NONE;
+}
+
+/* the speed (wu/s) a throttle of length Q at heading ANGLE (0 forward, +-pi/2 sideways)
+gets in bipeds.c's player block: 2.25 forward, 2 back and sideways (an ellipse) */
+static real ph_engine_speed(real q, real angle)
+{
+	real f = cosf(angle) * q * (cosf(angle) >= 0.0f ? 2.25f : 2.0f);
+	real side = sinf(angle) * q * 2.0f;
+
+	return sqrtf(f * f + side * side);
+}
+
+/* (player_control.c, a gamepad player's throttle: i forward, j left, as
+input_abstraction.c made it from the stick, the d-pad or the keys; the
+player's gamepad and unit) spec h3/physics.md P-6.
+
+- A stick (the throttle is the one the left stick at its raw position
+  gives): the stick's length s (round, from the raw stick - P-6's "stick
+  deflection") sets the target full speed x round(15 x (s - d) / (1 - d)) /
+  15 with d = 7849; the heading is the stick's own (no per-axis dead zone:
+  build round 8, the Fable h3-build7 audit's M-5 - round 7's per-axis
+  reading turned the heading 0 -> 14-33 deg at one count over the dead
+  range; whether retail's dead zone is round or per axis is a question for
+  the spec writer). Diagonals follow P-6's measured forward-right row,
+  between an axis and the diagonal by |sin 2 angle| (INFERRED; the back
+  diagonals at the row x 2 / 2.25, INFERRED). Continuous around the circle:
+  the throttle may reach 1.08 (h3_phys_throttle_most), so the engine's cut
+  to 1 no longer drops 47-73 deg (audit M-5).
+- Keys and the d-pad (audit M-2): no stick to undo, no fifteenths; a
+  diagonal key pair is a full stick on the diagonal - P-6's 2.244 wu/s
+  (W+D; round 7 gave 2.04, the engine 2.13); single keys are unchanged.
+- Seated in a vehicle (audit M-3): the engine's own throttle, as before
+  round 7 (its dead range 9000, no steps, no diagonal row): the vehicles'
+  part-stick curve (h3_spec_vehicles.c, V3-1) was measured on it. */
+void h3_phys_throttle(real_vector2d *throttle, short gamepad_index, long unit_index)
+{
+	void input_left_stick_raw(short gamepad_index, short *x, short *y);
+	real_vector2d from_stick;
+	short raw_x, raw_y;
+	boolean stick;
+	real s, q, angle, w, target, diagonal, length;
+
+	if (!ph_on(PH_STICK))
 		return;
-	/* (input_abstraction.c stretched the stick's square onto the disc: 1 / max(|sin|, |cos|) - undone) */
+	input_left_stick_raw(gamepad_index, &raw_x, &raw_y);
+	ph_engine_throttle(raw_x, raw_y, (short)PH_DEAD, &from_stick);
+	stick = fabsf(from_stick.i - throttle->i) < 1e-3f && fabsf(from_stick.j - throttle->j) < 1e-3f;
+	if (ph_seated(unit_index))
 	{
-		real a = atan2f(throttle->j, throttle->i);
-		real stretch = MAX(fabsf(sinf(a)), fabsf(cosf(a)));
-
-		throttle->i *= stretch;
-		throttle->j *= stretch;
+		if (stick)
+			ph_engine_throttle(raw_x, raw_y, ph_engine_dead, throttle);
+		return;
 	}
-	/* (the stick's own value back from past the dead range) */
-	raw_i = throttle->i == 0.0f ? 0.0f : (throttle->i > 0.0f ? 1.0f : -1.0f) * (fabsf(throttle->i) * (1.0f - PH_DEAD_FRACTION) + PH_DEAD_FRACTION);
-	raw_j = throttle->j == 0.0f ? 0.0f : (throttle->j > 0.0f ? 1.0f : -1.0f) * (fabsf(throttle->j) * (1.0f - PH_DEAD_FRACTION) + PH_DEAD_FRACTION);
-	s = sqrtf(raw_i * raw_i + raw_j * raw_j);
-	if (s > 1.0f)
-		s = 1.0f;
-	q = floorf(15.0f * (s - PH_DEAD_FRACTION) / (1.0f - PH_DEAD_FRACTION) + 0.5f) / 15.0f;
-	q = PIN(q, 0.0f, 1.0f);
-	angle = atan2f(raw_j, raw_i);
+	if (stick)
+	{
+		real rx = PIN(raw_x * (1.0f / 32767.0f), -1.0f, 1.0f), ry = PIN(raw_y * (1.0f / 32767.0f), -1.0f, 1.0f);
+
+		s = MIN(1.0f, sqrtf(rx * rx + ry * ry));
+		if (s <= PH_DEAD_FRACTION)
+		{
+			throttle->i = throttle->j = 0.0f;
+			return;
+		}
+		q = floorf(15.0f * (s - PH_DEAD_FRACTION) / (1.0f - PH_DEAD_FRACTION) + 0.5f) / 15.0f;
+		q = PIN(q, 0.0f, 1.0f);
+		angle = atan2f(-rx, ry);
+	}
+	else
+	{
+		/* (keys / d-pad: their own length - 1, or 0.5 walking - is the stick's past the dead zone) */
+		q = sqrtf(throttle->i * throttle->i + throttle->j * throttle->j);
+		if (q <= 0.0f)
+			return;
+		q = MIN(q, 1.0f);
+		s = PH_DEAD_FRACTION + q * (1.0f - PH_DEAD_FRACTION);
+		angle = atan2f(throttle->j, throttle->i);
+	}
 	throttle->i = q * cosf(angle);
 	throttle->j = q * sinf(angle);
 	w = fabsf(sinf(2.0f * angle));
 	if (q <= 0.0f || w < 0.001f)
 		return;
-	/* (the speeds this game gives a throttle: bipeds.c's player block - 2.25 forward, 2 back and sideways) */
-	f_speed = 2.25f;
-	s_speed = 2.0f;
-	axis_speed = sqrtf(throttle->i * f_speed * throttle->i * f_speed + throttle->j * s_speed * throttle->j * s_speed);
-	diagonal_speed = ph_diagonal_speed(s);
-	if (axis_speed < 0.001f)
+	target = ph_engine_speed(q, angle);
+	if (target < 0.001f)
 		return;
-	ratio = ((1.0f - w) * axis_speed + w * diagonal_speed) / axis_speed;
-	throttle->i *= ratio;
-	throttle->j *= ratio;
+	diagonal = stick ? ph_diagonal_speed(s) : q * ph_diagonal_speed(1.0f);
+	if (cosf(angle) < 0.0f)
+		diagonal *= 2.0f / 2.25f;
+	length = ((1.0f - w) * target + w * diagonal) / target;
+	throttle->i *= length;
+	throttle->j *= length;
+	/* (no longer than h3_phys_throttle_most lets through) */
+	length = sqrtf(throttle->i * throttle->i + throttle->j * throttle->j);
+	if (length > 1.08f)
+	{
+		throttle->i *= 1.08f / length;
+		throttle->j *= 1.08f / length;
+	}
 }
 
 /* (player_control.c: a throttle longer than this is cut to 1, squared) P-6's
-diagonal row runs to 2.244 wu/s, 1.054 of the throttle the axes give */
-real h3_phys_throttle_most(void)
+diagonal row runs to 2.244 wu/s, 1.054 of the throttle the axes give at 45
+deg and up to 1.076 between 45 and 90 (h3_phys_throttle's blend): 1.08, so
+the speed is continuous around the stick's circle. A seated player: 1 */
+real h3_phys_throttle_most(long unit_index)
 {
-	return ph_on(PH_STICK) ? 1.06f * 1.06f : 1.0f;
+	return ph_on(PH_STICK) && !ph_seated(unit_index) ? 1.08f * 1.08f : 1.0f;
 }
 
 /* (bipeds.c: a throttle under 0.1 is no throttle) the first fifteenth (0.067) moves a
@@ -215,6 +309,15 @@ boolean h3_phys_small_throttle(long biped_index, real magnitude)
 	return unit && unit->unit.player_index != NONE;
 }
 
+/* (the probes' state, tests only: "@equip gp phys ...", at the end of the file) */
+static struct
+{
+	boolean trace;
+	long object;
+	long keys_ticks;
+	boolean revert_landing;
+} ph_probe = { FALSE, NONE, 0, FALSE };
+
 /* ---------- units: per biped state */
 
 enum { PH_UNITS = 64 };
@@ -222,92 +325,173 @@ enum { PH_UNITS = 64 };
 static struct
 {
 	long unit[PH_UNITS];
-	boolean jumped[PH_UNITS];        /* airborne by its own jump */
 	short lock[PH_UNITS];            /* P-5: updates the stick is still ignored */
 	long lock_tick[PH_UNITS];
+	long soft_tick[PH_UNITS];        /* AN-10: a landing with no lock - its footstep, then idle */
 } ph_units;
+
+static void ph_nades_forget(void);
+
+/* (build round 8, the Fable h3-build7 audit's H-1) the tables here are keyed
+by object index: a checkpoint revert or a new round restores the same
+indices, so a revert (game time going back) or a new map forgets them all -
+as h3_spec_rules.c's fuse table does. Called by every entry that reads them */
+static void ph_tables_check(void)
+{
+	extern unsigned long halo_map_generation;
+	static unsigned long generation = ~0UL;
+	static long last_tick = -1;
+	long tick = (long)game_time_get();
+
+	if (generation != halo_map_generation || tick < last_tick)
+	{
+		long k;
+
+		for (k = 0; k < PH_UNITS; k++)
+		{
+			ph_units.unit[k] = NONE;
+			ph_units.lock[k] = 0;
+			ph_units.lock_tick[k] = NONE;
+			ph_units.soft_tick[k] = NONE;
+		}
+		ph_nades_forget();
+		if (ph_log() && last_tick >= 0)
+			platform_log("h3 phys %ld: tables forgotten (%s)", tick, generation != halo_map_generation ? "new map" : "time went back");
+	}
+	generation = halo_map_generation;
+	last_tick = tick;
+}
 
 static long ph_slot(long unit_index)
 {
 	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index) & (PH_UNITS - 1);
 
+	ph_tables_check();
 	if (ph_units.unit[slot] != unit_index)
 	{
 		ph_units.unit[slot] = unit_index;
-		ph_units.jumped[slot] = FALSE;
 		ph_units.lock[slot] = 0;
 		ph_units.lock_tick[slot] = NONE;
+		ph_units.soft_tick[slot] = NONE;
 	}
 	return slot;
 }
 
-/* (bipeds.c biped_jump, a jump made) */
+/* (bipeds.c biped_jump, a jump made) kept for the hook; build round 8 (audit
+M-6): a landing is judged by its speed alone - P-2's jump lands at 3.2 wu/s,
+already under P-5's 3.8, and a jump onto a man cannon pad landing at 7 wu/s
+is a fall's landing too */
 void h3_phys_jumped(long biped_index)
 {
-	if (!h3_level_direct_loaded())
-		return;
-	ph_units.jumped[ph_slot(biped_index)] = TRUE;
+	(void)biped_index;
 }
 
-/* (bipeds.c biped_start_landing, its landing speed in wu a tick) spec
-h3/physics.md P-5 / animation.md AN-43: a player landing from a fall (not
-his own jump) has the stick ignored for 1 update at 4.0 wu/s, 2 at 4.4, 3
-from 5.2 (the disc's hard landing from 3.8, 0.1 s), ground friction 0.32 a
-update meanwhile (h3_phys_movement), land_hard for an update (the engine's
-hard landing, 2 updates of its counter), then
-idle (h3_phys_landing_over); a jump's landing nothing at all (P-2: no slow-down). The edges
-between the measured speeds are INFERRED: 3.8 / 4.2 / 4.8. TRUE: the
-engine's own landing is not started */
-boolean h3_phys_landing(long biped_index, real landing_velocity)
+/* the updates since the landing's touch-down (0 = that update) when a landing with a lock is still running, else NONE */
+static long ph_landing_age(long slot)
+{
+	long age;
+
+	if (ph_units.lock[slot] <= 0 || ph_units.lock_tick[slot] == NONE)
+		return NONE;
+	age = (long)game_time_get() - ph_units.lock_tick[slot];
+	return age >= 0 && age <= ph_units.lock[slot] ? age : NONE;
+}
+
+/* (bipeds.c biped_start_landing, its landing speed in wu a tick - which
+the caller's own landing then uses) spec h3/physics.md P-5 / animation.md
+AN-43: a player landing at 3.8 wu/s or more has the stick ignored for 1
+update (4.0 wu/s measured), 2 (4.4) or 3 (5.2 and up) - the disc's hard
+landing from 3.8, 0.1 s; the edges between the measured speeds INFERRED:
+3.8 / 4.2 / 4.8. By the speed alone (build round 8, audit M-6: no "its own
+jump" exception). Ground friction 0.32 a update meanwhile
+(h3_phys_movement); the engine's hard landing state runs to the lock's
+last update (its footstep at its counter's 2, h3_phys_landing_animation
+the animation). Under 3.8 (audit M-4): the engine's soft landing state for
+one update - its landing footstep (round 7 had none: the Guardian replay's
+tick-9 random number) - with nothing slowed (P-2 / P-5) and no landing
+animation: animation.md AN-10, straight to idle, then the move cycle (the
+disc's Spartan soft landing recovery 0 s). TRUE: the engine's own landing
+is not started */
+boolean h3_phys_landing(long biped_index, real *landing_velocity)
 {
 	struct biped_datum *biped = (struct biped_datum *)object_try_and_get(biped_index);
 	long slot;
-	real v = landing_velocity * TICKS_PER_SECOND;
+	real v = *landing_velocity * TICKS_PER_SECOND;
 	short lock;
-	boolean jumped;
 
 	if (!biped || biped->unit.player_index == NONE || !ph_on(PH_LANDING))
 		return FALSE;
 	slot = ph_slot(biped_index);
 	/* (the ground's own contacts call again every update: a landing's lock runs out first) */
-	if (ph_units.lock[slot] > 0 && ph_units.lock_tick[slot] != NONE && (long)game_time_get() - ph_units.lock_tick[slot] <= ph_units.lock[slot])
+	if (ph_landing_age(slot) != NONE)
 		return TRUE;
-	/* (standing or walking on the ground: no landing) */
-	if (v < 1.0f && !ph_units.jumped[slot])
-		return TRUE;
-	jumped = ph_units.jumped[slot];
-	ph_units.jumped[slot] = FALSE;
-	lock = jumped || v < 3.8f ? 0 : v < 4.2f ? 1 : v < 4.8f ? 2 : 3;
+	lock = v < 3.8f ? 0 : v < 4.2f ? 1 : v < 4.8f ? 2 : 3;
 	ph_units.lock[slot] = lock;
-	ph_units.lock_tick[slot] = (long)game_time_get();
+	ph_units.lock_tick[slot] = lock > 0 ? (long)game_time_get() : NONE;
 	if (lock > 0)
 	{
 		biped->biped.landing = 1;
 		biped->biped.landing_recovery_counter = 0;
-		biped->biped.landing_recovery_time = 2;
+		biped->biped.landing_recovery_time = (char)(lock + 1);
 	}
 	else
 	{
-		biped->biped.landing = NONE;
+		/* (the engine's soft landing at its least: above its soft landing speed, recovery 0 - biped_update_landing
+		ends it in its first update, with the landing footstep) */
+		struct biped_definition *definition = biped_definition_get(biped->definition_index);
+
+		if (*landing_velocity < definition->biped.minimum_soft_landing_velocity * (1.0f / TICKS_PER_SECOND))
+			return TRUE;
+		biped->biped.landing = 0;
+		biped->biped.landing_recovery_counter = 0;
+		biped->biped.landing_recovery_time = 0;
+		ph_units.soft_tick[slot] = (long)game_time_get();
 	}
-	if (ph_log())
-		platform_log("h3 phys %ld: %lx lands at %.2f wu/s (%s): stick off %d updates", (long)game_time_get(), (unsigned long)biped_index, v,
-			jumped ? "its jump" : "a fall", (int)lock);
+	if (lock > 0 && ph_probe.revert_landing)
+	{
+		/* (tests, "phys revertland": the game reverted the update after a locked landing - the Fable h3-build7 audit's H-1) */
+		void h2_range_inject(char const *command, long delay);
+
+		ph_probe.revert_landing = FALSE;
+		h2_range_inject("game_revert", 1);
+		platform_log("gp %ld phys: revertland: game_revert asked", (long)game_time_get());
+	}
+	if (ph_log() && v >= 1.0f)
+		platform_log("h3 phys %ld: %lx lands at %.2f wu/s: stick off %d updates%s", (long)game_time_get(), (unsigned long)biped_index, v,
+			(int)lock, lock ? "" : " (the engine's soft landing)");
 	return TRUE;
 }
 
-/* (bipeds.c biped_update_landing, the engine's landing just over) AN-43:
-after land_hard the base plays idle for an update (the engine's own
-choice there is land_soft), then the move cycle if the stick is held */
-boolean h3_phys_landing_over(long biped_index)
+/* (bipeds.c biped_update_landing, after its counter moved: the animation
+state it asks) AN-43: on a landing with a lock of L updates the base plays
+land_hard up to update L - 1 after the touch-down, idle at L, the move
+cycle from L + 1 (the stick is ignored to L). Retail's 3-update landing
+plays land_hard at +1 and +2 only: its touch-down update keeps what was
+playing (the evidence's +1 / +2 per the audit; P-5's "+0 only" for the
+1-update one; the 2-update one +0 and +1 - INFERRED). TRUE: the state set */
+boolean h3_phys_landing_animation(long biped_index, char *state_desired)
 {
 	struct biped_datum *biped = (struct biped_datum *)object_try_and_get(biped_index);
-	long slot;
+	long slot, age;
 
 	if (!biped || biped->unit.player_index == NONE || !ph_on(PH_LANDING))
 		return FALSE;
 	slot = ph_slot(biped_index);
-	return ph_units.lock_tick[slot] != NONE && (long)game_time_get() - ph_units.lock_tick[slot] <= 3;
+	if (ph_units.soft_tick[slot] != NONE && (long)game_time_get() - ph_units.soft_tick[slot] <= 1)
+	{
+		/* (AN-10: no landing animation - idle, the move cycle next) */
+		*state_desired = _unit_state_idle;
+		return TRUE;
+	}
+	if ((age = ph_landing_age(slot)) == NONE)
+		return FALSE;
+	if (age >= ph_units.lock[slot])
+		*state_desired = _unit_state_idle;
+	else if (age == 0 && ph_units.lock[slot] >= 3)
+		*state_desired = biped->unit.animation.state;
+	else
+		*state_desired = _unit_state_land_hard;
+	return TRUE;
 }
 
 /* (bipeds.c biped_update_moving, a player's movement before the physics:
@@ -316,21 +500,21 @@ wu a tick) the landing's updates with the stick ignored, the ground's own
 void h3_phys_movement(long biped_index, real_vector3d *movement_desired, real *acceleration_maximum)
 {
 	struct biped_datum *biped = (struct biped_datum *)object_try_and_get(biped_index);
-	long slot, tick = (long)game_time_get();
+	long slot, age;
 
 	if (!biped || biped->unit.player_index == NONE || !ph_on(PH_LANDING))
 		return;
 	slot = ph_slot(biped_index);
-	if (!TEST_FLAG(biped->biped.flags, _biped_airborne_bit) && biped->biped.landing == 1 && ph_units.lock[slot] <= 0)
-		biped->biped.landing = NONE;
-	if (ph_units.lock[slot] <= 0 || ph_units.lock_tick[slot] == NONE)
-		return;
-	/* (the updates after the touch-down one: lock of them) */
-	if (tick - ph_units.lock_tick[slot] > ph_units.lock[slot])
+	age = ph_landing_age(slot);
+	if (age == NONE)
 	{
 		ph_units.lock[slot] = 0;
+		/* (a hard landing state left over - a revert, a lock run out: not ours to keep) */
+		if (!TEST_FLAG(biped->biped.flags, _biped_airborne_bit) && biped->biped.landing == 1 && ph_units.lock_tick[slot] != NONE)
+			biped->biped.landing = NONE;
 		return;
 	}
+	/* (the touch-down update and the lock's updates after it) */
 	movement_desired->i = movement_desired->j = movement_desired->k = 0.0f;
 	*acceleration_maximum = 9.6f / (TICKS_PER_SECOND * TICKS_PER_SECOND);
 }
@@ -392,6 +576,17 @@ static real ph_biped_scale(long definition_index, real fallback)
 	return fallback;
 }
 
+static int ph_not_blast_depth; /* (h3_phys_not_blast: a melee blow made as area damage is under way) */
+
+/* (h3_spec_ai3.c, around the Brute's blow - B-23d's melee made as area
+damage, origin and epicentre alike) not a blast: the engine's push */
+void h3_phys_not_blast(boolean begin)
+{
+	ph_not_blast_depth += begin ? 1 : -1;
+	if (ph_not_blast_depth < 0)
+		ph_not_blast_depth = 0;
+}
+
 /* (damage.c object_damage_aftermath, a biped hit by area damage, before
 bipeds.c's biped_accelerate halves it for a living one: wu a tick) spec
 h3/physics.md P-10: a blast pushes a living unit by 0.5 x its acceleration
@@ -399,19 +594,34 @@ scale x the effect's instantaneous acceleration, wherever it stands inside
 the damage radius (outside: none - only damaged units come here); P-11:
 away from the blast, aimed at a point 1.4 wu above the feet (1.07 for a
 blast 0.75 away: between them by the distance - INFERRED). Dead bodies
-(P-12) keep the engine's push unless "bodies" is on */
-void h3_phys_blast_push(long object_index, long definition_index, unsigned long damage_flags, real_point3d const *epicenter,
-	real_vector3d *acceleration)
+(P-12) keep the engine's push unless "bodies" is on.
+Explosions only (build round 8, the Fable h3-build7 audit's M-1): an
+explosion's damage starts at its epicentre (effects.c, the kamikaze
+blast, the grenades' own: origin = epicentre); a player's melee
+(units.c: origin the swing's ray, epicentre his centre), a vehicle running
+into a biped (physics.c: origin the biped, epicentre the vehicle) and the
+Brute's blow (h3_phys_not_blast) also carry the area bit but keep the
+engine's push - P-10 measured blasts only (spec question: melee / bumps) */
+void h3_phys_blast_push(long object_index, struct damage_data const *damage, real_vector3d *acceleration)
 {
 	struct biped_datum *biped = (struct biped_datum *)object_try_and_get(object_index);
 	struct damage_effect_definition *effect;
 	real_vector3d direction;
 	real horizontal, height, magnitude;
 	boolean dead;
+	long definition_index = damage->definition_index;
+	real_point3d const *epicenter = &damage->epicenter;
 
-	if (!biped || biped->object.type != _object_type_biped || !TEST_FLAG(damage_flags, 0) /* (_damage_area_of_effect_bit) */ ||
+	if (!biped || biped->object.type != _object_type_biped || !TEST_FLAG(damage->flags, 0) /* (_damage_area_of_effect_bit) */ ||
 		definition_index == NONE || !ph_on(PH_BLAST))
 	{
+		return;
+	}
+	if (ph_not_blast_depth > 0 || distance_squared3d(&damage->origin, &damage->epicenter) > 1e-6f)
+	{
+		if (ph_log())
+			platform_log("h3 phys %ld: %lx hit by %s: area damage, not a blast (%s): the engine's push", (long)game_time_get(),
+				(unsigned long)object_index, tag_get_name(definition_index), ph_not_blast_depth > 0 ? "a melee blow" : "origin off the epicentre");
 		return;
 	}
 	dead = TEST_FLAG(biped->object.damage_flags, _object_dead_bit) != 0;
@@ -571,23 +781,28 @@ boolean h3_phys_grenade_at_rest(long projectile_index, short kind, long *detonat
 /* ---------- P-15: man cannons */
 
 /* (h2_phantoms.c, a Halo 3 phantom type read: wu/s^2 and wu/s along its
-direction) spec h3/physics.md P-15: a man cannon accelerates the unit for
-5-6 updates and it leaves at 10.9-11.2 wu/s (main) / 8.8-9.0 (mini). The
-disc's main cannon (60 wu/s^2 up to 11) already does (measured: +1.86 a
-update for 5 updates, 11.0 at 48 deg); the mini (30 up to 9) gave 8 updates
-to 7.95 - its push here 48 wu/s^2 (9 in ~6 updates, gravity's share
-included: INFERRED from P-15's speeds and count; P-15's "+0.85 a update" is
-read as one horizontal axis's share) */
+direction) spec h3/physics.md P-15: a man cannon accelerates the unit and
+it leaves at 10.9-11.2 wu/s (main) / 8.8-9.0 (mini). The disc's values
+stand (build round 8, the Fable h3-build7 audit's M-7: round 7's 48 wu/s^2
+stand-in for the mini cannon is gone): main 60 up to 11 (+1.86 a update,
+11.0 at 48 deg - measured), mini 30 up to 9 (+0.87 a update in total speed
+with gravity's share, retail's +0.86; P-15's "about 26 wu/s^2"). The mini's
+shortfall (9 updates to 7.95) was the volume letting go one update early:
+h3_phys_cannon_kind */
 void h3_phys_cannon_type(char const *kind_name, real *acceleration, real *maximum)
 {
-	if (!kind_name || !strstr(kind_name, "man_cannon_river_short") || !ph_on(PH_CANNON))
+	if (!kind_name || !strstr(kind_name, "man_cannon") || !ph_on(PH_CANNON) || !ph_log())
 		return;
-	if (*acceleration > 25.0f && *acceleration < 35.0f && *maximum > 8.5f && *maximum < 9.5f)
-	{
-		*acceleration = 48.0f;
-		if (ph_log())
-			platform_log("h3 phys: %s: direction push 48 wu/s^2 up to %.1f", kind_name, *maximum);
-	}
+	platform_log("h3 phys: %s: direction push %.1f wu/s^2 up to %.1f (the disc's)", kind_name, *acceleration, *maximum);
+}
+
+/* (h2_phantoms.c, a Halo 3 phantom kind read) P-15: a man cannon's volume
+pushes a rider in the update he leaves it too (inside where the update's
+move started) - the mini cannon then pushes ~10 updates to 8.8 wu/s at 47
+deg like retail (the main cannon is at its 11 by then: unchanged) */
+boolean h3_phys_cannon_kind(char const *kind_name)
+{
+	return kind_name && strstr(kind_name, "man_cannon") && ph_on(PH_CANNON);
 }
 
 /* ---------- P-23: a grenade's contacts */
@@ -602,6 +817,14 @@ static struct
 	long first_contact_tick[PH_NADES];
 	boolean rested[PH_NADES];
 } ph_nades;
+
+static void ph_nades_forget(void)
+{
+	long k;
+
+	for (k = 0; k < PH_NADES; k++)
+		ph_nades.object[k] = NONE;
+}
 
 /* (h3_spec_rules.c, each thrown frag / plasma grenade each tick after the
 projectiles moved) spec h3/physics.md P-23: at its first contact the
@@ -622,6 +845,7 @@ void h3_phys_grenade_contact(long projectile_index, boolean attached)
 
 	if (!projectile || !ph_on(PH_BOUNCE))
 		return;
+	ph_tables_check();
 	v = &projectile->object.translational_velocity;
 	if (ph_nades.object[slot] != projectile_index)
 	{
@@ -727,11 +951,10 @@ void h3_phys_death_rules(long unit_index, boolean killed, boolean *hard_ping)
 
 /* ---------- probes (tests only, "@equip gp phys ...": h3_gameplay.c) */
 
-static struct
-{
-	boolean trace;
-	long object;
-} ph_probe = { FALSE, NONE };
+
+/* (xinput_sdl.c's halo_keyboard_actions, tests only) the keyboard's movement
+keys "phys keys w+d N" holds for N game ticks (halo_keyboard.h's bits) */
+unsigned long halo2_test_keys;
 
 boolean h3_phys_test_command(char const *command, long unit_index, struct unit_datum *unit)
 {
@@ -770,6 +993,32 @@ boolean h3_phys_test_command(char const *command, long unit_index, struct unit_d
 		object_set_position(unit_index, &at, NULL, NULL);
 		unit->object.translational_velocity = velocity;
 		platform_log("gp %ld phys: ledge %.2f", (long)game_time_get(), a);
+	}
+	else if (!strncmp(command, "keys ", 5))
+	{
+		/* ("keys w+d N": the keyboard's W A S D held N game ticks, as a player's keys - KB/M tests) */
+		char names[32] = "";
+		long n = 0;
+		char const *c;
+
+		sscanf(command + 5, "%31s %ld", names, &n);
+		halo2_test_keys = 0;
+		for (c = names; *c; c++)
+		{
+			if (*c == 'w') halo2_test_keys |= 1UL << HALO_KEYBOARD_MOVE_FORWARD;
+			if (*c == 's') halo2_test_keys |= 1UL << HALO_KEYBOARD_MOVE_BACKWARD;
+			if (*c == 'a') halo2_test_keys |= 1UL << HALO_KEYBOARD_STRAFE_LEFT;
+			if (*c == 'd') halo2_test_keys |= 1UL << HALO_KEYBOARD_STRAFE_RIGHT;
+		}
+		ph_probe.keys_ticks = n;
+		if (n <= 0)
+			halo2_test_keys = 0;
+		platform_log("gp %ld phys: keys %s (%lx) for %ld ticks", (long)game_time_get(), names, halo2_test_keys, n);
+	}
+	else if (!strcmp(command, "revertland"))
+	{
+		ph_probe.revert_landing = TRUE;
+		platform_log("gp %ld phys: revertland armed", (long)game_time_get());
 	}
 	else if (sscanf(command, "otrace %f", &a) == 1)
 	{
@@ -816,6 +1065,11 @@ void h3_phys_probe_update(void)
 	struct object_datum *object;
 	long tick = (long)game_time_get();
 
+	if (ph_probe.keys_ticks > 0 && --ph_probe.keys_ticks == 0)
+	{
+		halo2_test_keys = 0;
+		platform_log("gp %ld phys: keys let go", tick);
+	}
 	if (!ph_probe.trace)
 		return;
 	/* (every biped but the player's, every object of the traced index) */
