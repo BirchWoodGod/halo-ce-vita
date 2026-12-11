@@ -2017,8 +2017,10 @@ static void biped_update_dead(
 	}
 
 	if (biped->biped.airborne_ticks>=3 &&
-		!TEST_FLAG(definition->biped.flags, _biped_has_no_dying_airborne_bit))
+		!TEST_FLAG(definition->biped.flags, _biped_has_no_dying_airborne_bit) HALO2(&& __extension__ ({ boolean unit_halo3_dying_airborne_animated(long); unit_halo3_dying_airborne_animated(biped_index); })))
 	{
+		/* (port, Halo 3: not without the seat's airborne_dead - units.c
+		unit_halo3_dying_airborne_animated) */
 		if (biped->unit.animation.state==_unit_state_dying_airborne)
 			biped_apply_rotation(biped_index);
 		animation->state_desired = _unit_state_dying_airborne;
