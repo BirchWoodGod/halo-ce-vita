@@ -984,7 +984,7 @@ static void object_damage_shield(
 			{
 				real excess_damage =
 					actual_shield_damage -
-					maximum_shield_vitality * object->object.shield_vitality; HALO2(if (h2_damage_rules_fast() && shield_damage > _real_epsilon && actual_shield_damage > _real_epsilon) excess_damage *= shield_damage / actual_shield_damage;)
+					maximum_shield_vitality * object->object.shield_vitality; HALO2({ boolean h3_spec_rules(void); boolean h3_spec_damage_stops_at_shield(long definition_index); /* port: spec h3/damage.md D-2, D-4: the spill-over 1:1 at the body's rate on a Halo 3 level too; A-5 / grenades X-3: rifle/pistol melee, Banshee bomb stop at the shield */ if ((h2_damage_rules_fast() || h3_spec_rules()) && shield_damage > _real_epsilon && actual_shield_damage > _real_epsilon) excess_damage *= shield_damage / actual_shield_damage; if (h3_spec_damage_stops_at_shield(damage->definition_index)) excess_damage = 0.f; })
 
 				if (excess_damage > 0.f)
 					total_damage += excess_damage;
@@ -2784,7 +2784,7 @@ static void area_of_effect_cause_damage_to_object(
 			epicenter,
 			&object->object.bounding_sphere_center,
 			&damage->direction);
-		distance = normalize3d(&damage->direction); HALO2({ extern real h2_spec_area_distance(long object_index, real_point3d const *epicenter, real distance); distance = h2_spec_area_distance(object_index, epicenter, distance); })
+		distance = normalize3d(&damage->direction); HALO2({ extern real h2_spec_area_distance(long object_index, real_point3d const *epicenter, real distance); distance = h2_spec_area_distance(object_index, epicenter, distance); }) HALO2({ boolean h3_spec_rules(void); real h3_spec_explosion_capsule(long object_index, real_point3d const *epicenter, real_point3d *point); /* port: spec h3/grenades.md X-2: a biped's distance to the surface of its body capsule */ if (h3_spec_rules()) { real_point3d h3_point; real h3_radius = h3_spec_explosion_capsule(object_index, epicenter, &h3_point); vector_from_points3d(epicenter, &h3_point, &damage->direction); distance = normalize3d(&damage->direction); distance = MAX(0.f, distance - h3_radius); if (distance < _real_epsilon) vector_from_points3d(epicenter, &object->object.bounding_sphere_center, &damage->direction), normalize3d(&damage->direction); } })
 		/* port: MCC's Boom skull doubles an explosion's radii (mcc_skulls.c) */
 		radius_delta = (damage_effect->cutoff_radius - damage_effect->falloff_radius) * mcc_skulls_blast_scale();
 		if (radius_delta > 0.f)
@@ -2808,8 +2808,9 @@ static void area_of_effect_cause_damage_to_object(
 			damage->scale = scale;
 		}
 
+		HALO2({ void h3_spec_log_explosion(long object_index, long definition_index, real distance, real scale); h3_spec_log_explosion(object_index, damage->definition_index, distance, scale); })
 		if (scale > 0.f)
-		{
+		{ HALO2(real h3_multiplier = damage->multiplier; { boolean h3_spec_explosion_kills_inside(long definition_index, real distance); /* port: spec h3/grenades.md X-4: inside the body, a kill */ if (h3_spec_explosion_kills_inside(damage->definition_index, distance)) damage->multiplier *= 1000.f; })
 			object_cause_damage(
 				damage,
 				object_index,
@@ -2817,7 +2818,7 @@ static void area_of_effect_cause_damage_to_object(
 				NONE,
 				NONE,
 				NULL);
-				did_damage = TRUE;
+				did_damage = TRUE; HALO2(damage->multiplier = h3_multiplier;)
 		}
 
 		if (object_definition->object.collision_model.index != NONE)

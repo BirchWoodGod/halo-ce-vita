@@ -114,6 +114,7 @@ void h3_gameplay_player_rules_apply(
 /* ---------- gravity */
 
 #include "physics/physics.h"
+#include "physics/collisions.h"
 #include <stdlib.h>
 
 /* ---------- boarding (gameplay round 3) */
@@ -282,7 +283,14 @@ static struct
 	long object[MAXIMUM_OBJECTS_PER_MAP];
 	short stun_ticks[MAXIMUM_OBJECTS_PER_MAP];
 	real last_body[MAXIMUM_OBJECTS_PER_MAP];
+	/* (spec h3/damage.md D-11) ticks the shield has been full */
+	short full_ticks[MAXIMUM_OBJECTS_PER_MAP];
 } gr = { NONE, ~0UL };
+
+/* spec h3/damage.md D-11: multiplayer body regeneration starts 90 ticks
+after the shield is full again (1/150 of the body a tick, the rate the
+rules already give: 5 s from empty) */
+#define GR_SPEC_BODY_DELAY 89
 
 static struct damage_resistance const *gr_resistance(struct object_datum const *object)
 {
@@ -298,6 +306,8 @@ static void gr_update(void)
 	extern unsigned long halo_map_generation;
 	struct object_iterator iterator;
 	struct object_datum *object;
+	boolean h3_spec_multiplayer(void);
+	boolean spec = h3_spec_multiplayer();
 
 	if (getenv("HALO_H3_BODY_RECHARGE") && !atoi(getenv("HALO_H3_BODY_RECHARGE")))
 		return;
@@ -323,6 +333,7 @@ static void gr_update(void)
 		{
 			gr.object[slot] = iterator.index;
 			gr.stun_ticks[slot] = 0;
+			gr.full_ticks[slot] = 0;
 			gr.last_body[slot] = object->object.body_vitality;
 		}
 		if (TEST_FLAG(object->object.damage_flags, _object_dead_bit) || object->object.body_vitality <= 0.0f)
@@ -337,7 +348,20 @@ static void gr_update(void)
 			gr.stun_ticks[slot] = (short)(r->port_body_stun_time * TICKS_PER_SECOND + 0.5f);
 		}
 		fraction = r->port_body_recharge_fraction > 0.0f ? r->port_body_recharge_fraction : 1.0f;
-		if (gr.stun_ticks[slot] > 0)
+		if (spec && object->object.maximum_shield_vitality > 0.0f)
+		{
+			/* spec h3/damage.md D-11: the shield full 90 ticks, then the body
+			(full: its 60th tick of refill leaves 0.9999997; this runs before
+			the objects' update, so it sees a tick's shield one tick late:
+			89 here is the body's first tick 90 after the shield's last) */
+			if (object->object.shield_vitality < 0.9999f)
+				gr.full_ticks[slot] = 0;
+			else if (gr.full_ticks[slot] < GR_SPEC_BODY_DELAY)
+				gr.full_ticks[slot]++;
+			else if (object->object.body_vitality < fraction)
+				object->object.body_vitality = MIN(fraction, object->object.body_vitality + r->port_body_recharge_velocity);
+		}
+		else if (gr.stun_ticks[slot] > 0)
 			gr.stun_ticks[slot]--;
 		else if (object->object.body_vitality < fraction)
 			object->object.body_vitality = MIN(fraction, object->object.body_vitality + r->port_body_recharge_velocity);
@@ -515,9 +539,105 @@ static struct
 	long freeze_vehicle, freeze_ticks;  /* (round 4: "hijack": the boarded vehicle held where it was while its bot rider sits) */
 	real_point3d freeze_position;
 	real_vector3d freeze_forward, freeze_up;
-} gp = { 0, -1, -1.0f, -1.0f, NONE, "", 0, 0, 0, NONE, -1, -1, 0.0f, { 0.0f, 0.0f, 0.0f, 0.0f }, NONE, FALSE, 0, NONE, 0 };
+	/* (build round 1: "dummy D": a Spartan biped with no player D in front;
+	its vitality logged on every change; "nades": every projectile logged each tick) */
+	long dummy;
+	real dummy_shield, dummy_body;
+	boolean nades;
+} gp = { 0, -1, -1.0f, -1.0f, NONE, "", 0, 0, 0, NONE, -1, -1, 0.0f, { 0.0f, 0.0f, 0.0f, 0.0f }, NONE, FALSE, 0, NONE, 0, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, NONE, 1.0f, 1.0f, FALSE };
 
 void test_input_hold_pad(float lx, float ly, float rx, float ry, int trigger, int reads);
+
+/* (build round 1) a script's "@equip gp" lines run by the game tick, here:
+main.c's test commands run in passes ~30 ticks apart, too coarse for a
+press and a hold some ticks later. HALO_GP_SCRIPT_COARSE=1: as before */
+#define GP_QUEUE_SIZE 256
+static struct
+{
+	long count;
+	long tick[GP_QUEUE_SIZE];
+	char command[GP_QUEUE_SIZE][160];
+} gp_queue;
+
+static boolean gp_test_command(char const *command);
+
+/* ("act FLAGS TICKS [TRIGGER]", build round 1) the first local player's
+action's control flags (units.h: 7 melee, 10 reload, 11 primary trigger,
+13 grenade, 14 swap) set for TICKS game ticks from the next, in place of
+the pad's (determinism_check.c's hook, players_update_before_game): a
+press on a known tick */
+static struct
+{
+	unsigned long flags;
+	long ticks;
+	long first_tick;
+} gp_act;
+
+void h3_gameplay_test_actions(boolean dequeued, struct player_action *actions)
+{
+	long player_index;
+
+	if (!dequeued || gp_act.ticks <= 0 || !actions)
+		return;
+	player_index = local_player_get_player_index(0);
+	if (player_index == NONE)
+		return;
+	actions[DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index)].control_flags |= gp_act.flags;
+	if (TEST_FLAG(gp_act.flags, _unit_control_weapon_primary_trigger_bit))
+		actions[DATUM_INDEX_TO_ABSOLUTE_INDEX(player_index)].primary_trigger = 1.0f;
+	if (TEST_FLAG(gp_act.flags, _unit_control_swap_weapons_bit) && gp_act.first_tick == NONE)
+	{
+		/* (the swap asked as the pad's rotate asks it: the local player's
+		control state's desired weapon - the other of the first two -, which
+		the next actions carry) */
+		struct player_datum *player = player_get(player_index);
+		struct unit_datum *u = player->unit_index != NONE ? (struct unit_datum *)object_try_and_get(player->unit_index) : NULL;
+
+		if (u && u->unit.weapon_object_indices[1] != NONE)
+		{
+			struct player_control *player_control_get(short local_player_index);
+			short other = (short)(u->unit.current_weapon_index == 0 ? 1 : 0);
+
+			player_control_get(0)->desired_weapon_index = other;
+		}
+	}
+	if (gp_act.first_tick == NONE)
+	{
+		struct player_datum *player = player_get(player_index);
+		struct biped_datum *biped = player->unit_index != NONE ? (struct biped_datum *)object_try_and_get(player->unit_index) : NULL;
+
+		gp_act.first_tick = (long)game_time_get();
+		platform_log("gp %ld: act %lx down (melee ticks %d, zoom %d, weapon %d)", gp_act.first_tick, gp_act.flags,
+			biped && biped->object.type == _object_type_biped ? (int)biped->biped.player_melee_ticks : -1,
+			biped ? (int)biped->unit.current_zoom_level : -9, biped ? (int)biped->unit.current_weapon_index : -9);
+	}
+	if (--gp_act.ticks == 0)
+		platform_log("gp %ld: act %lx last tick", (long)game_time_get(), gp_act.flags);
+}
+
+static void gp_queue_run(long now)
+{
+	long i, j;
+
+	for (i = 0; i < gp_queue.count;)
+	{
+		if (gp_queue.tick[i] <= now)
+		{
+			char command[160];
+
+			strcpy(command, gp_queue.command[i]);
+			for (j = i + 1; j < gp_queue.count; j++)
+			{
+				gp_queue.tick[j - 1] = gp_queue.tick[j];
+				strcpy(gp_queue.command[j - 1], gp_queue.command[j]);
+			}
+			gp_queue.count--;
+			gp_test_command(command);
+		}
+		else
+			i++;
+	}
+}
 
 static void gp_script(char const *path)
 {
@@ -537,7 +657,15 @@ static void gp_script(char const *path)
 		line[strcspn(line, "\r\n")] = 0;
 		if (line[0] == '#' || sscanf(line, "%ld %n", &delay, &used) < 1 || !line[used])
 			continue;
-		h2_range_inject(line + used, delay);
+		if (!strncmp(line + used, "@equip gp ", 10) && gp_queue.count < GP_QUEUE_SIZE && !getenv("HALO_GP_SCRIPT_COARSE"))
+		{
+			/* (kept in order: equal ticks run as written) */
+			gp_queue.tick[gp_queue.count] = (long)game_time_get() + delay;
+			snprintf(gp_queue.command[gp_queue.count], sizeof(gp_queue.command[0]), "%s", line + used);
+			gp_queue.count++;
+		}
+		else
+			h2_range_inject(line + used, delay);
 		count++;
 	}
 	if (file)
@@ -679,6 +807,52 @@ static void gp_stats(long unit_index, struct unit_datum *unit)
 
 static void gp_watch(long tick);
 
+/* (build round 1) the dummy's vitality on every change, every projectile a tick */
+static void gp_spec_watch(long tick)
+{
+	struct object_datum *dummy = gp.dummy != NONE && gp.dummy != 0 ? object_try_and_get(gp.dummy) : NULL;
+
+	if (dummy && (fabsf(dummy->object.shield_vitality - gp.dummy_shield) > 1e-6f || fabsf(dummy->object.body_vitality - gp.dummy_body) > 1e-6f))
+	{
+		platform_log("gp %ld dummy: shield %.4f (-%.3f) body %.4f (-%.3f) dead %d pos %.3f %.3f %.3f", tick,
+			dummy->object.shield_vitality, (gp.dummy_shield - dummy->object.shield_vitality) * dummy->object.maximum_shield_vitality,
+			dummy->object.body_vitality, (gp.dummy_body - dummy->object.body_vitality) * dummy->object.maximum_body_vitality,
+			TEST_FLAG(dummy->object.damage_flags, _object_dead_bit) ? 1 : 0,
+			dummy->object.position.x, dummy->object.position.y, dummy->object.position.z);
+		gp.dummy_shield = dummy->object.shield_vitality;
+		gp.dummy_body = dummy->object.body_vitality;
+	}
+	{
+		/* (the player's melee: its start and end) */
+		static int last_melee = 0;
+		long unit_index;
+		struct unit_datum *unit = gp_unit(&unit_index);
+		int melee = unit && unit->object.type == _object_type_biped ? (int)((struct biped_datum *)unit)->biped.player_melee_ticks : 0;
+
+		if ((melee != 0) != (last_melee != 0))
+			platform_log("gp %ld melee: ticks %d (attack tick %d) pos %.3f %.3f %.3f", tick, melee,
+				unit ? (int)((struct biped_datum *)unit)->biped.player_melee_attack_tick : -1,
+				unit ? unit->object.position.x : 0.0f, unit ? unit->object.position.y : 0.0f, unit ? unit->object.position.z : 0.0f);
+		last_melee = melee;
+	}
+	if (gp.nades)
+	{
+		struct object_iterator iterator;
+		struct object_datum *object;
+
+		object_iterator_new(&iterator, _object_mask_projectile, 0);
+		while ((object = object_iterator_next(&iterator)) != NULL)
+		{
+			char const *name = tag_get_name(object->definition_index), *slash = name ? strrchr(name, '\\') : NULL;
+
+			platform_log("gp %ld proj %lx %s: pos %.3f %.3f %.3f vel %.3f %.3f %.3f parent %lx", tick, (unsigned long)iterator.index,
+				slash ? slash + 1 : name, object->object.position.x, object->object.position.y, object->object.position.z,
+				object->object.translational_velocity.i * TICKS_PER_SECOND, object->object.translational_velocity.j * TICKS_PER_SECOND,
+				object->object.translational_velocity.k * TICKS_PER_SECOND, (unsigned long)object->object.parent_object_index);
+		}
+	}
+}
+
 static void gp_update(void)
 {
 	long unit_index, tick = (long)game_time_get();
@@ -714,6 +888,8 @@ static void gp_update(void)
 			vehicle->object.angular_velocity.i = vehicle->object.angular_velocity.j = vehicle->object.angular_velocity.k = 0.0f;
 		}
 	}
+	gp_queue_run(tick);
+	gp_spec_watch(tick);
 	if (gp.armed[0] && (unit = gp_unit(&unit_index)) != NULL && unit->unit.current_weapon_index >= 0 && tick > 30)
 	{
 		platform_log("gp %ld: armed script starts", tick);
@@ -979,7 +1155,7 @@ static boolean gp_test_command(char const *command)
 		gp.hold_sticks[0] = gp.hold_sticks[1] = gp.hold_sticks[2] = gp.hold_sticks[3] = 0.0f;
 		sscanf(command, "hold %*ld %*ld %f %f %f %f", &gp.hold_sticks[0], &gp.hold_sticks[1], &gp.hold_sticks[2], &gp.hold_sticks[3]);
 		test_input_hold_pad(gp.hold_sticks[0], gp.hold_sticks[1], gp.hold_sticks[2], gp.hold_sticks[3], (int)gp.hold_buttons, n > 0 ? 1000 : 0);
-		platform_log("gp: hold %ld for %ld ticks", gp.hold_buttons, n);
+		platform_log("gp %ld: press %ld for %ld ticks", (long)game_time_get(), gp.hold_buttons, n);
 	}
 	else if (!strncmp(command, "armed ", 6))
 	{
@@ -1057,9 +1233,106 @@ static boolean gp_test_command(char const *command)
 			data.direction.i = data.direction.j = 0.0f;
 			data.direction.k = -1.0f;
 			area_of_effect_cause_damage(&data, NONE);
-			platform_log("gp: blast %s %.2f from the feet (%.2f from the centre): shield %.4f body %.4f", tag_get_name(found), distance,
-				(real)sqrt(distance3d(&at, &unit->object.bounding_sphere_center) * distance3d(&at, &unit->object.bounding_sphere_center)),
-				unit->object.shield_vitality, unit->object.body_vitality);
+			{
+				/* (build round 1: and from the body capsule, spec h3/grenades.md X-2) */
+				real h3_spec_explosion_capsule(long object_index, real_point3d const *epicenter, real_point3d *point);
+				real_point3d point;
+				real radius = h3_spec_explosion_capsule(unit_index, &at, &point);
+
+				platform_log("gp: blast %s %.2f from the feet (%.2f from the centre, %.3f from the body capsule): shield %.4f body %.4f points %.3f",
+					tag_get_name(found), distance,
+					(real)sqrt(distance3d(&at, &unit->object.bounding_sphere_center) * distance3d(&at, &unit->object.bounding_sphere_center)),
+					MAX(0.0f, (real)distance3d(&at, &point) - radius), unit->object.shield_vitality, unit->object.body_vitality,
+					(1.0f - unit->object.shield_vitality) * unit->object.maximum_shield_vitality + (1.0f - unit->object.body_vitality) * unit->object.maximum_body_vitality);
+			}
+		}
+	}
+	else if (!strncmp(command, "killai ", 7))
+	{
+		/* ("killai NAME", build round 2: every living actor whose variant's
+		name holds NAME killed - the leader-death test) */
+		struct object_iterator iterator;
+		struct object_datum *other;
+		long killed = 0;
+
+		object_iterator_new(&iterator, _object_mask_biped, 0);
+		while ((other = object_iterator_next(&iterator)) != NULL)
+		{
+			struct unit_datum *u = (struct unit_datum *)other;
+			char const *name = tag_get_name(other->definition_index);
+
+			if (iterator.index == unit_index || u->unit.actor_index == NONE || !name || !strstr(name, command + 7) ||
+				TEST_FLAG(other->object.damage_flags, _object_dead_bit))
+			{
+				continue;
+			}
+			unit_kill(iterator.index);
+			killed++;
+		}
+		platform_log("gp %ld: killai %s: %ld killed", (long)game_time_get(), command + 7, killed);
+	}
+	else if (!strncmp(command, "tp ", 3))
+	{
+		/* ("tp X Y YAW", build round 2: the player put on the ground at X Y,
+		facing YAW degrees: the vehicle lane) */
+		float x = 0.0f, y = 0.0f, yaw = 0.0f;
+		real_point3d top, at;
+		real_vector3d down = { 0.0f, 0.0f, -300.0f }, forward, up = { 0.0f, 0.0f, 1.0f };
+		struct collision_result collision;
+
+		sscanf(command + 3, "%f %f %f", &x, &y, &yaw);
+		top.x = at.x = x;
+		top.y = at.y = y;
+		top.z = 150.0f;
+		at.z = unit->object.position.z;
+		if (collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit), &top, &down,
+			NONE, &collision))
+		{
+			at.z = collision.point.z + 0.1f;
+		}
+		forward.i = (real)cos(yaw * 0.017453292f);
+		forward.j = (real)sin(yaw * 0.017453292f);
+		forward.k = 0.0f;
+		object_set_position(unit_index, &at, &forward, &up);
+		{
+			struct player_control *player_control_get(short local_player_index);
+			struct player_control *control = player_control_get(0);
+
+			if (control)
+				control->desired_angles.yaw = yaw * 0.017453292f, control->desired_angles.pitch = 0.0f;
+		}
+		unit->unit.aiming_vector = forward;
+		platform_log("gp %ld: tp %.2f %.2f %.2f yaw %.1f", (long)game_time_get(), at.x, at.y, at.z, yaw);
+	}
+	else if (!strncmp(command, "give ", 5))
+	{
+		/* ("give NAME", build round 2: the weapon whose tag name ends in NAME
+		added to the player's weapons, the one in hand kept: a second weapon
+		for the switch test) */
+		struct tag_iterator tags;
+		long tag_index, found = NONE;
+
+		tag_iterator_new(&tags, 'weap');
+		while ((tag_index = tag_iterator_next(&tags)) != NONE && found == NONE)
+		{
+			char const *name = tag_get_name(tag_index), *slash = name ? strrchr(name, '\\') : NULL;
+
+			if (slash && !strcmp(slash + 1, command + 5))
+				found = tag_index;
+		}
+		if (found == NONE)
+			platform_log("gp: give %s: none", command + 5);
+		else
+		{
+			struct object_placement_data data;
+			long weapon_index;
+
+			object_placement_data_new(&data, found, NONE);
+			data.position = unit->object.position;
+			weapon_index = object_new(&data);
+			if (weapon_index != NONE)
+				platform_log("gp %ld: give %s: %s", (long)game_time_get(), tag_get_name(found),
+					unit_add_weapon_to_inventory(unit_index, weapon_index, FALSE) ? "given" : "not taken");
 		}
 	}
 	else if (!strncmp(command, "ground ", 7))
@@ -1162,7 +1435,20 @@ static boolean gp_test_command(char const *command)
 			data.forward.j = unit->unit.aiming_vector.j;
 			data.forward.k = 0.0f;
 			vehicle_index = object_new(&data);
-			if (vehicle_index != NONE && unit_find_nearby_seat(unit_index, vehicle_index, &seat) != NONE && seat != NONE)
+			if (vehicle_index != NONE && (unit_find_nearby_seat(unit_index, vehicle_index, &seat) == NONE || seat == NONE))
+			{
+				/* (out of the seats' entry radius: the driver's seat taken directly) */
+				struct unit_definition *vd = unit_definition_get(found);
+				short k;
+
+				seat = NONE;
+				for (k = 0; k < vd->unit.seats.count && seat == NONE; k++)
+				{
+					if (TEST_FLAG(TAG_BLOCK_GET_ELEMENT(&vd->unit.seats, k, struct unit_seat)->flags, _unit_seat_driver_bit))
+						seat = k;
+				}
+			}
+			if (vehicle_index != NONE && seat != NONE)
 				platform_log("gp: vehicle %s: seat %d: %s", tag_get_name(found), (int)seat,
 					unit_enter_seat(unit_index, vehicle_index, seat) ? "in" : "not in");
 			else
@@ -1454,6 +1740,153 @@ static boolean gp_test_command(char const *command)
 		gp.watch_ticks = n;
 		gp.watch_last_parent = -2;
 	}
+	else if (!strncmp(command, "dummy ", 6))
+	{
+		/* ("dummy D [YAW]", build round 1: a biped of the player's kind D in
+		front of him, facing him (YAW degrees more), no player: a target) */
+		struct object_placement_data data;
+		real d = 4.0f, yaw = 0.0f, fi = unit->unit.aiming_vector.i, fj = unit->unit.aiming_vector.j, f;
+
+		sscanf(command + 6, "%f %f", &d, &yaw);
+		f = sqrtf(fi * fi + fj * fj);
+		if (f < 0.01f)
+			fi = 1.0f, fj = 0.0f, f = 1.0f;
+		fi /= f, fj /= f;
+		object_placement_data_new(&data, unit->definition_index, NONE);
+		data.position = unit->object.position;
+		data.position.x += fi * d;
+		data.position.y += fj * d;
+		data.position.z += 0.05f;
+		{
+			/* (build round 2: put on the ground there, not at the player's height) */
+			real_point3d top = data.position;
+			real_vector3d down = { 0.0f, 0.0f, -300.0f };
+			struct collision_result collision;
+
+			/* (from 2 wu above the player's feet down 10: under any roof) */
+			top.z = unit->object.position.z + 2.0f;
+			down.k = -10.0f;
+			if (collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit), &top, &down,
+				NONE, &collision))
+			{
+				data.position.z = collision.point.z + 0.05f;
+			}
+		}
+		{
+			real c = cosf(yaw / 57.29578f), sn = sinf(yaw / 57.29578f);
+
+			data.forward.i = -fi * c + fj * sn;
+			data.forward.j = -fj * c - fi * sn;
+			data.forward.k = 0.0f;
+		}
+		data.up.i = data.up.j = 0.0f;
+		data.up.k = 1.0f;
+		if (gp.dummy != NONE && gp.dummy != 0 && object_try_and_get(gp.dummy))
+			object_delete(gp.dummy);
+		gp.dummy = object_new(&data);
+		gp.dummy_shield = gp.dummy_body = 1.0f;
+		platform_log("gp: dummy %lx %s %.2f in front (yaw %.0f)", (unsigned long)gp.dummy, tag_get_name(unit->definition_index), d, yaw);
+	}
+	else if (!strncmp(command, "dblast ", 7))
+	{
+		/* ("dblast NAME BEHIND UP", build round 1: the damage effect so named
+		exploding BEHIND world units behind the dummy's origin (along its
+		facing, negative: in front) and UP above it) */
+		struct object_datum *dummy = gp.dummy != NONE ? object_try_and_get(gp.dummy) : NULL;
+		char name[96] = "";
+		float behind = 0.0f, up = 0.35f;
+		struct tag_iterator tags;
+		long tag_index, found = NONE;
+		char *c;
+
+		sscanf(command + 7, "%95s %f %f", name, &behind, &up);
+		for (c = name; *c; c++)
+		{
+			if (*c == '+')
+				*c = ' ';
+		}
+		tag_iterator_new(&tags, 'jpt!');
+		while ((tag_index = tag_iterator_next(&tags)) != NONE && found == NONE)
+		{
+			if (strstr(tag_get_name(tag_index), name))
+				found = tag_index;
+		}
+		if (dummy && found != NONE)
+		{
+			struct damage_data data;
+			real_point3d at = dummy->object.position;
+			real fi = dummy->object.forward.i, fj = dummy->object.forward.j, f = sqrtf(fi * fi + fj * fj);
+
+			if (f < 0.01f)
+				fi = 1.0f, fj = 0.0f, f = 1.0f;
+			at.x -= fi / f * behind;
+			at.y -= fj / f * behind;
+			at.z += up;
+			damage_data_new(&data, found);
+			data.origin = data.epicenter = at;
+			data.location = dummy->object.location;
+			data.direction.i = data.direction.j = 0.0f;
+			data.direction.k = -1.0f;
+			gp.dummy_shield = dummy->object.shield_vitality;
+			gp.dummy_body = dummy->object.body_vitality;
+			area_of_effect_cause_damage(&data, NONE);
+			platform_log("gp: dblast %s %.3f behind %.3f up: dummy shield %.4f body %.4f points %.3f dead %d", tag_get_name(found), behind, up,
+				dummy->object.shield_vitality, dummy->object.body_vitality,
+				(gp.dummy_shield - dummy->object.shield_vitality) * dummy->object.maximum_shield_vitality +
+				(gp.dummy_body - dummy->object.body_vitality) * dummy->object.maximum_body_vitality,
+				TEST_FLAG(dummy->object.damage_flags, _object_dead_bit) ? 1 : 0);
+			gp.dummy_shield = dummy->object.shield_vitality;
+			gp.dummy_body = dummy->object.body_vitality;
+		}
+		else
+			platform_log("gp: dblast %s: dummy %d effect %lx", name, dummy != NULL, (unsigned long)found);
+	}
+	else if (!strcmp(command, "dummyheal"))
+	{
+		struct object_datum *dummy = gp.dummy != NONE ? object_try_and_get(gp.dummy) : NULL;
+
+		if (dummy)
+			dummy->object.shield_vitality = dummy->object.body_vitality = 1.0f, gp.dummy_shield = gp.dummy_body = 1.0f;
+	}
+	else if (!strncmp(command, "drop ", 5))
+	{
+		/* ("drop H", build round 1: the player put H world units higher, still) */
+		real h = 0.0f;
+		real_point3d at = unit->object.position;
+
+		sscanf(command + 5, "%f", &h);
+		at.z += h;
+		object_set_position(unit_index, &at, NULL, NULL);
+		unit->object.translational_velocity.i = unit->object.translational_velocity.j = unit->object.translational_velocity.k = 0.0f;
+		platform_log("gp: drop %.2f from z %.3f", h, unit->object.position.z - h);
+	}
+	else if (!strncmp(command, "act ", 4))
+	{
+		gp_act.flags = 0;
+		gp_act.ticks = 0;
+		sscanf(command + 4, "%lx %ld", &gp_act.flags, &gp_act.ticks);
+		gp_act.first_tick = NONE;
+	}
+	else if (!strncmp(command, "grenades ", 9))
+	{
+		/* ("grenades F P S B CURRENT", build round 1: the player's grenade
+		counts - frag, plasma, spike, firebomb - and the kind in hand) */
+		struct biped_datum *biped = (struct biped_datum *)unit;
+		int f = 0, pl = 0, sp = 0, fb = 0, cur = 0;
+
+		sscanf(command + 9, "%d %d %d %d %d", &f, &pl, &sp, &fb, &cur);
+		unit->unit.grenade_counts[0] = (char)f;
+		unit->unit.grenade_counts[1] = (char)pl;
+		if (unit->object.type == _object_type_biped)
+		{
+			biped->biped.opensauce_grenade_counts[0] = (char)sp;
+			biped->biped.opensauce_grenade_counts[1] = (char)fb;
+		}
+		unit->unit.current_grenade_index = (char)cur;
+		platform_log("gp: grenades %d %d %d %d, current %d", f, pl, sp, fb, cur);
+	}
+	else if (!strcmp(command, "nades"))
+		gp.nades = !gp.nades;
 	else if (!strcmp(command, "heal"))
 	{
 		unit->object.shield_vitality = 1.0f;
@@ -1618,6 +2051,24 @@ void h3_gameplay_update(void)
 		}
 	}
 	gr_update();
+	{
+		/* (build round 1: spec h3/grenades.md X-8, X-9) */
+		void h3_spec_grenades_update(void);
+		void h3_spec_level_update(void);
+		void h3_spec_ai_update(void);
+		void h3_spec_vehicles_update(void);
+
+		h3_spec_grenades_update();
+		h3_spec_level_update();
+		/* (build round 2: spec h3/ai-*.md, vehicles.md) */
+		h3_spec_ai_update();
+		h3_spec_vehicles_update();
+		{
+			void h3_spec_player_update(void);
+
+			h3_spec_player_update();
+		}
+	}
 	pk_update();
 	gp_update();
 }

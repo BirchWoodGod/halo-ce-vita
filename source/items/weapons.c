@@ -2077,12 +2077,14 @@ static boolean weapon_trigger_can_fire_again(
 	if ((real)ticks_since_fire + 1.0f >= required_ticks)
 		result = TRUE;
 
+	HALO2({ boolean h3_spec_weapon_burst_pending(long weapon_index); /* port: spec h3/weapons.md W-3: a burst's rounds follow its first however the trigger is */ if (trigger_index == 0 && h3_spec_weapon_burst_pending(weapon_index)) return result; })
 	if (TEST_FLAG(trigger_definition->flags, _weapon_trigger_latched_bit) &&
 		TEST_FLAG(weapon->item.flags, _item_belongs_to_player_bit) &&
 		!TEST_FLAG(trigger->flags, _weapon_trigger_released_since_last_shot_bit))
 	{
 		return FALSE;
 	}
+	HALO2({ boolean h3_spec_weapon_may_fire(long weapon_index); /* port: spec h3/weapons.md W-2/W-3: Halo 3's fastest shot after shot */ if (result && trigger_index == 0 && !h3_spec_weapon_may_fire(weapon_index)) result = FALSE; })
 
 	return result;
 }
@@ -3444,9 +3446,9 @@ boolean weapon_update(
 				}
 			}
 
-			if ((HALO2(__extension__ ({ extern boolean h2_burst_continues(long, short); h2_burst_continues(weapon_index, trigger_index); }) ||) triggers_down[trigger_index]) && weapon_trigger_can_fire_again(weapon_index, trigger_index))
+			if ((HALO2(__extension__ ({ extern boolean h2_burst_continues(long, short); h2_burst_continues(weapon_index, trigger_index); }) ||) triggers_down[trigger_index] HALO2(|| (trigger_index == 0 && __extension__ ({ boolean h3_spec_weapon_burst_pending(long weapon_index); h3_spec_weapon_burst_pending(weapon_index); })))) && weapon_trigger_can_fire_again(weapon_index, trigger_index))
 			{
-				weapon_trigger_begin_firing(weapon_index, trigger_index, FALSE);
+				weapon_trigger_begin_firing(weapon_index, trigger_index, FALSE); HALO2(if (trigger_index == 0) { void h3_spec_weapon_fired(long weapon_index); h3_spec_weapon_fired(weapon_index); })
 			}
 			else if (trigger->idle_ticks<127)
 			{

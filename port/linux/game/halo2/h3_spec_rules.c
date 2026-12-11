@@ -1,0 +1,732 @@
+/*
+H3_SPEC_RULES.C
+
+port: Halo 3's gameplay rules from the written Halo 3 behaviour specs
+("spec h3/<file> <rule>": plain rules and numbers measured on the retail game; the spec files are not in this repository this round), one
+function a rule, each citing its rule; built in the clean-room builder round
+1.
+
+On a Halo 3 level only (h3_spec_rules); HALO_H3_SPEC_RULES=0 turns every
+rule here off (the level plays as before this round).
+
+The rules here:
+- damage that breaks the shield goes on to the body 1:1, at the body's own
+  rate (spec h3/damage.md D-2, D-4; grenades.md X-3), except a rifle or
+  pistol melee and the Banshee bomb, which stop at the shield (spec
+  h3/animation-gameplay.md A-5; grenades.md X-3);
+- an explosion's distance to a biped is measured to one point of its body:
+  0.35 above its feet, 0.22 behind its origin (spec h3/grenades.md X-2);
+- an explosion's damage on that distance: the high value to the inner
+  radius, linear down to the low value at the outer radius, nothing beyond
+  (spec h3/grenades.md section 1, X-1: this engine's own rule given the
+  disc's values: damage minimum = low, both bounds = high, radii);
+- a missile pod, Banshee bomb or Gauss explosion inside the body (within
+  0.13 of the point) kills (spec h3/grenades.md X-4);
+- multiplayer body regeneration: 90 ticks after the shield is full again,
+  1/150 of the body a tick (spec h3/damage.md D-11); no falling damage in
+  multiplayer (spec h3/damage.md D-16).
+*/
+
+#include "cseries.h"
+
+#include "game/game_engine.h"
+#include "objects/damage.h"
+#include "objects/objects.h"
+#include "tag_files/tag_groups.h"
+#include "units/units.h"
+#include "units/bipeds.h"
+#include "h3_spec_rules.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+boolean halo3_mode_active(void);
+boolean h3_level_direct_loaded(void);
+void platform_log(char const *format, ...);
+
+boolean h3_spec_rules(void)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_SPEC_RULES") && !atoi(getenv("HALO_H3_SPEC_RULES"));
+	return !off && halo3_mode_active() && h3_level_direct_loaded();
+}
+
+boolean h3_spec_multiplayer(void)
+{
+	return h3_spec_rules() && game_engine_running();
+}
+
+/* ---------- damage kinds, by the made damage effect's name */
+
+/* (h3_weapons.c names a weapon's made effects "h2\weapons\h3_<weapon> <part>") */
+static boolean sr_named(long definition_index, char const *part)
+{
+	char const *name = definition_index != NONE ? tag_get_name(definition_index) : NULL;
+
+	return name && strstr(name, part) != NULL;
+}
+
+/* spec h3/animation-gameplay.md A-5: a rifle-class (AR, BR, SMG, sniper,
+shotgun, spike rifle ...) or pistol-class (magnum, plasma pistol, needler)
+melee takes the whole shield and nothing more; the heavy ones (Spartan
+laser, rocket launcher, gravity hammer) and the sword spill */
+boolean h3_spec_damage_stops_at_shield(long definition_index)
+{
+	char const *name;
+	size_t length;
+
+	if (definition_index == NONE || !h3_spec_rules())
+		return FALSE;
+	name = tag_get_name(definition_index);
+	if (!name)
+		return FALSE;
+	/* spec h3/grenades.md X-3: the Banshee bomb, no spill-over outside the body */
+	if (strstr(name, "banshee") && strstr(name, "bomb"))
+		return TRUE;
+	length = strlen(name);
+	if (strncmp(name, "h2\\weapons\\h3_", 14) || length < 6 || strcmp(name + length - 6, " melee"))
+		return FALSE;
+	return !strstr(name, "rocket_launcher") && !strstr(name, "spartan_laser") && !strstr(name, "gravity_hammer") &&
+		!strstr(name, "energy_blade") && !strstr(name, "missile_pod") && !strstr(name, "brute_shot");
+}
+
+/* ---------- explosions */
+
+/* spec h3/grenades.md X-2 (round 2, replacing round 1's point 0.22 behind):
+an explosion's distance is to the surface of an upright capsule centred on
+the biped's origin - (distance to the nearest point of its axis) - radius,
+0 inside; facing does not matter. Spartan standing: radius 0.222, axis 0.235
+.. 0.520 above the feet; crouched 0.214, 0.210 .. 0.295; Brute 0.245, 0.2
+(the spec's "use 0.2") .. 0.52; Grunt 0.19, 0.00 .. 0.38. Other objects and
+other bipeds: their bounding centre, as before (radius 0). Returns the
+radius; point = the axis's nearest point to the epicenter. */
+struct sr_capsule { char const *name; real radius, bottom, top; };
+static struct sr_capsule const sr_capsules[] =
+{
+	{ "cyborg", 0.222f, 0.235f, 0.520f },
+	{ "brute", 0.245f, 0.2f, 0.52f },
+	{ "grunt", 0.19f, 0.0f, 0.38f },
+};
+static struct sr_capsule const sr_capsule_crouched = { "cyborg", 0.214f, 0.210f, 0.295f };
+
+real h3_spec_explosion_capsule(long object_index, real_point3d const *epicenter, real_point3d *point)
+{
+	struct object_datum *object = object_get(object_index);
+	char const *name;
+	struct sr_capsule const *c = NULL;
+	long k;
+	real z;
+
+	*point = object->object.bounding_sphere_center;
+	if (!h3_spec_rules() || object->object.type != _object_type_biped || object->object.parent_object_index != NONE ||
+		!(name = tag_get_name(object->definition_index)))
+	{
+		return 0.0f;
+	}
+	for (k = 0; k < (long)NUMBEROF(sr_capsules) && !c; k++)
+	{
+		if (strstr(name, sr_capsules[k].name))
+			c = &sr_capsules[k];
+	}
+	if (!c)
+		return 0.0f;
+	if (c == &sr_capsules[0] && ((struct biped_datum *)object)->biped.crouch > 0.5f)
+		c = &sr_capsule_crouched;
+	z = PIN(epicenter->z, object->object.position.z + c->bottom, object->object.position.z + c->top);
+	point->x = object->object.position.x;
+	point->y = object->object.position.y;
+	point->z = z;
+	return c->radius;
+}
+
+/* spec h3/grenades.md X-4: missile pod, Banshee bomb and Gauss explosions
+inside the body kill a full Spartan (round 2's capsule: distance 0 = inside;
+the same blasts 0.17-0.22 from round 1's centre point, near the surface, did
+not) */
+#define SR_DIRECT_RADIUS 0.0f
+
+boolean h3_spec_explosion_kills_inside(long definition_index, real distance)
+{
+	char const *name;
+
+	if (distance > SR_DIRECT_RADIUS || definition_index == NONE || !h3_spec_rules())
+		return FALSE;
+	name = tag_get_name(definition_index);
+	return name && (strstr(name, "missile_pod") || (strstr(name, "banshee") && strstr(name, "bomb")) ||
+		strstr(name, "gauss"));
+}
+
+/* ---------- falls */
+
+/* spec h3/damage.md D-16: multiplayer (Slayer defaults) takes no falling
+damage (landings up to 11.4 wu/s did nothing) */
+boolean h3_spec_no_falling_damage(void)
+{
+	return h3_spec_multiplayer();
+}
+
+/* (tests: HALO_H3_SPEC_LOG=1) an explosion's distance to an object, as measured */
+void h3_spec_log_explosion(long object_index, long definition_index, real distance, real scale)
+{
+	static int log = -1;
+
+	if (log < 0)
+		log = getenv("HALO_H3_SPEC_LOG") && atoi(getenv("HALO_H3_SPEC_LOG"));
+	if (log)
+	{
+		struct object_datum *object = object_get(object_index);
+
+		platform_log("h3 spec: explosion %s on %lx: distance %.3f scale %.3f (forward %.2f %.2f, pos %.3f %.3f %.3f, centre %.3f %.3f %.3f)",
+			tag_get_name(definition_index), (unsigned long)object_index, distance, scale, object->object.forward.i, object->object.forward.j,
+			object->object.position.x, object->object.position.y, object->object.position.z, object->object.bounding_sphere_center.x,
+			object->object.bounding_sphere_center.y, object->object.bounding_sphere_center.z);
+	}
+}
+
+/* ---------- grenade fuses */
+
+#include "game/game_globals.h"
+#include "objects/damage_effect_definitions.h"
+#include "game/game.h"
+#include "items/projectiles.h"
+#include "items/weapons.h"
+#include "items/projectile_definitions.h"
+#include "memory/data.h"
+
+extern struct game_globals *global_game_globals;
+
+/* (projectiles.c's own flag bits) */
+#define SR_PROJECTILE_COLLIDED_ONCE_BIT 2
+#define SR_PROJECTILE_ATTACHED_BIT 3
+#define SR_PROJECTILE_COUNTING_DOWN_BIT 5
+
+/* spec h3/grenades.md X-8: a frag detonates 14 ticks after it first touches
+anything, however long it flew; X-9: a plasma grenade 27 ticks after it
+sticks to a unit, 31 after it first touches the ground (1 sample); the
+spike grenade (X-10, 19-23 ticks after sticking) keeps its own timer (0.65
+s, 20 ticks) */
+#define SR_FRAG_FUSE 14
+#define SR_PLASMA_UNIT_FUSE 27
+#define SR_PLASMA_GROUND_FUSE 31
+#define SR_MAXIMUM_GRENADES 64
+
+static struct
+{
+	long object[SR_MAXIMUM_GRENADES];
+	long contact_tick[SR_MAXIMUM_GRENADES];
+	long detonate_tick[SR_MAXIMUM_GRENADES];
+	short kind[SR_MAXIMUM_GRENADES];
+} sr_nades;
+
+static short sr_grenade_kind(long definition_index)
+{
+	struct game_globals *globals = global_game_globals;
+	long k;
+
+	if (!globals)
+		return NONE;
+	for (k = 0; k < globals->grenades.count && k < 2; k++)
+	{
+		struct game_globals_grenade *grenade = TAG_BLOCK_GET_ELEMENT(&globals->grenades, k, struct game_globals_grenade);
+
+		if (grenade && grenade->projectile.index == definition_index)
+			return (short)k;
+	}
+	return NONE;
+}
+
+static int sr_fuse_log = -1;
+
+/* spec h3/grenades.md X-7: a thrown grenade falls under 3.64 wu/s per
+second (vertical speed -0.18 -> -4.43 over 35 ticks); written into each
+grenade kind's projectile once a level (its own scale times this engine's
+gravity was 0.9 x 4.17 = 3.75) */
+#define SR_GRENADE_GRAVITY 3.64f
+
+static void sr_grenade_gravity(void)
+{
+	extern unsigned long halo_map_generation;
+	extern real global_gravity;
+	static unsigned long done = ~0UL;
+	struct game_globals *globals = global_game_globals;
+	long k;
+
+	if (done == halo_map_generation || !globals || global_gravity <= 0.0f)
+		return;
+	done = halo_map_generation;
+	for (k = 0; k < globals->grenades.count && k < 4; k++)
+	{
+		struct game_globals_grenade *grenade = TAG_BLOCK_GET_ELEMENT(&globals->grenades, k, struct game_globals_grenade);
+		struct projectile_definition *definition;
+
+		if (!grenade || grenade->projectile.index == NONE)
+			continue;
+		definition = (struct projectile_definition *)tag_get('proj', grenade->projectile.index);
+		definition->projectile.air_gravity_scale = SR_GRENADE_GRAVITY / (TICKS_PER_SECOND * TICKS_PER_SECOND) / global_gravity;
+		if (sr_fuse_log)
+			platform_log("h3 spec: grenade %ld (%s) gravity scale %.4f", k, tag_get_name(grenade->projectile.index),
+				definition->projectile.air_gravity_scale);
+	}
+}
+
+void h3_spec_grenades_update(void)
+{
+	struct object_iterator iterator;
+	struct projectile_datum *projectile;
+	long tick = (long)game_time_get(), i;
+	boolean seen[SR_MAXIMUM_GRENADES];
+
+	if (!h3_spec_rules())
+		return;
+	if (sr_fuse_log < 0)
+		sr_fuse_log = getenv("HALO_H3_SPEC_LOG") && atoi(getenv("HALO_H3_SPEC_LOG"));
+	sr_grenade_gravity();
+	/* (review B5: a revert - time going back - or a new level forgets the
+	fuses; a grenade restored by a checkpoint counts from its next contact) */
+	{
+		extern unsigned long halo_map_generation;
+		static unsigned long generation = ~0UL;
+		static long last_tick = -1;
+
+		if (generation != halo_map_generation || tick < last_tick)
+			memset(&sr_nades, 0, sizeof(sr_nades));
+		generation = halo_map_generation;
+		last_tick = tick;
+	}
+	for (i = 0; i < SR_MAXIMUM_GRENADES; i++)
+		seen[i] = FALSE;
+	object_iterator_new(&iterator, _object_mask_projectile, 0);
+	while ((projectile = (struct projectile_datum *)object_iterator_next(&iterator)) != NULL)
+	{
+		short kind = sr_grenade_kind(projectile->definition_index);
+		long slot = NONE, free_slot = NONE;
+		boolean attached, collided;
+
+		if (kind == NONE)
+			continue;
+		for (i = 0; i < SR_MAXIMUM_GRENADES && slot == NONE; i++)
+		{
+			if (sr_nades.object[i] == iterator.index)
+				slot = i;
+			else if (free_slot == NONE && sr_nades.object[i] == 0)
+				free_slot = i;
+		}
+		if (slot == NONE)
+		{
+			if (free_slot == NONE)
+				continue;
+			slot = free_slot;
+			sr_nades.object[slot] = iterator.index;
+			sr_nades.contact_tick[slot] = NONE;
+			sr_nades.detonate_tick[slot] = NONE;
+			sr_nades.kind[slot] = kind;
+		}
+		seen[slot] = TRUE;
+		attached = TEST_FLAG(projectile->projectile.flags, SR_PROJECTILE_ATTACHED_BIT);
+		collided = TEST_FLAG(projectile->projectile.flags, SR_PROJECTILE_COLLIDED_ONCE_BIT);
+		/* (held in the thrower's hand: its parent is the thrower, not yet thrown) */
+		if (sr_nades.contact_tick[slot] == NONE && (collided || (attached && projectile->object.parent_object_index != NONE)))
+		{
+			struct object_datum *parent = projectile->object.parent_object_index != NONE ?
+				object_try_and_get(projectile->object.parent_object_index) : NULL;
+			boolean on_unit = attached && parent && TEST_FLAG(_object_mask_unit, parent->object.type);
+
+			sr_nades.contact_tick[slot] = tick;
+			/* (this runs after the tick's projectile updates: the timer filled
+			on tick D-1 detonates it in its update on tick D) */
+			sr_nades.detonate_tick[slot] = tick - 1 + (kind == 0 ? SR_FRAG_FUSE : on_unit ? SR_PLASMA_UNIT_FUSE : SR_PLASMA_GROUND_FUSE);
+			if (sr_fuse_log)
+				platform_log("h3 spec: grenade %lx kind %d first contact at %ld (%s): detonates at %ld", (unsigned long)iterator.index,
+					(int)kind, tick, on_unit ? "stuck to a unit" : attached ? "stuck" : "touched", sr_nades.detonate_tick[slot]);
+		}
+		if (sr_nades.detonate_tick[slot] == NONE)
+			continue;
+		if (tick >= sr_nades.detonate_tick[slot])
+		{
+			/* (its own timer full and armed: it detonates in its own update) */
+			projectile->projectile.detonation_timer = 1.0f;
+			projectile->projectile.arming_time = 1.0f;
+			SET_FLAG(projectile->projectile.flags, SR_PROJECTILE_COUNTING_DOWN_BIT, TRUE);
+		}
+		else
+		{
+			/* (its own timer held back until then) */
+			projectile->projectile.detonation_timer = 0.0f;
+		}
+	}
+	for (i = 0; i < SR_MAXIMUM_GRENADES; i++)
+	{
+		if (!seen[i] && sr_nades.object[i] != 0)
+		{
+			if (sr_fuse_log && sr_nades.contact_tick[i] != NONE)
+				platform_log("h3 spec: grenade %lx gone at %ld (%ld after its first contact)", (unsigned long)sr_nades.object[i], tick,
+					tick - sr_nades.contact_tick[i]);
+			sr_nades.object[i] = 0;
+		}
+	}
+}
+
+/* ---------- semi-automatic and burst weapons: the fastest a shot follows
+the last (spec h3/weapons.md section 1, W-2, W-3: the player tapping as
+fast as the game takes it; automatic weapons keep their own rate) */
+
+static struct sr_weapon_interval
+{
+	char const *name;
+	short ticks;
+	short burst;
+} const sr_weapon_intervals[] =
+{
+	{ "h3_battle_rifle", 15, 3 },   /* W-3 (round 2): a pull in update U fires U, U+2, U+4; a single pull is ignored (not stored) to U+14, accepted from U+15 */
+	{ "h3_magnum", 14, 1 },
+	{ "h3_sniper_rifle", 24, 1 },
+	{ "h3_shotgun", 32, 1 },
+	{ "h3_brute_shot", 12, 1 },
+	{ "h3_rocket_launcher", 34, 1 },
+	{ "h3_missile_pod", 16, 1 },
+	{ "h3_plasma_pistol", 4, 1 },
+};
+
+#define SR_MAXIMUM_WEAPONS 64
+
+static struct
+{
+	long weapon[SR_MAXIMUM_WEAPONS];
+	long last_start[SR_MAXIMUM_WEAPONS];
+	short pending[SR_MAXIMUM_WEAPONS];
+	long holder[SR_MAXIMUM_WEAPONS];        /* (build round 2: the unit that pulled; a burst ends with it) */
+	long pending_tick[SR_MAXIMUM_WEAPONS];  /* (the last round of the burst) */
+	long next;
+	unsigned long generation;
+	long last_tick;
+} sr_weapons;
+
+/* (build round 2, review B3/B5: a new level or a revert - time going back -
+forgets every weapon's pace and pending burst: nothing carried into a
+checkpoint's past or another game) */
+static void sr_weapons_validate(void)
+{
+	extern unsigned long halo_map_generation;
+	long now = (long)game_time_get();
+
+	if (sr_weapons.generation != halo_map_generation || now < sr_weapons.last_tick)
+	{
+		memset(sr_weapons.weapon, 0, sizeof(sr_weapons.weapon));
+		memset(sr_weapons.pending, 0, sizeof(sr_weapons.pending));
+		sr_weapons.generation = halo_map_generation;
+	}
+	sr_weapons.last_tick = now;
+}
+
+/* (review B4: these intervals and bursts are the player's - spec
+h3/weapons.md measures the player; the AI fires by spec h3/ai-model.md
+AM-7, h3_spec_ai.c) the weapon's holder when a player's unit holds it */
+static long sr_player_holder(long weapon_index)
+{
+	struct object_datum *weapon = object_try_and_get(weapon_index);
+	struct unit_datum *unit;
+
+	if (!weapon || weapon->object.parent_object_index == NONE ||
+		!(unit = (struct unit_datum *)object_try_and_get(weapon->object.parent_object_index)) ||
+		!TEST_FLAG(_object_mask_unit, unit->object.type) || unit->unit.player_index == NONE)
+	{
+		return NONE;
+	}
+	return weapon->object.parent_object_index;
+}
+
+/* (review B3) a pending burst ends when its weapon changes holder or is
+dropped, reloads or runs dry, or no round followed for 6 ticks */
+static void sr_burst_check(long i, long weapon_index)
+{
+	struct weapon_datum *weapon = (struct weapon_datum *)object_try_and_get(weapon_index);
+	long now = (long)game_time_get();
+
+	if (sr_weapons.pending[i] <= 0)
+		return;
+	if (!weapon || sr_player_holder(weapon_index) != sr_weapons.holder[i] || weapon->weapon.magazines[0].state != 0 ||
+		weapon->weapon.magazines[0].rounds_loaded <= 0 || now - sr_weapons.pending_tick[i] > 6 || now < sr_weapons.pending_tick[i])
+	{
+		sr_weapons.pending[i] = 0;
+		return;
+	}
+	{
+		/* (a switch asked - the press, or the unit's desired weapon -, or the
+		holder holds another) */
+		boolean h3_spec_player_switch_asked_since(long unit_index, long tick);
+		struct unit_datum *unit = (struct unit_datum *)object_get(sr_weapons.holder[i]);
+		short slot = unit->unit.current_weapon_index;
+
+		if (h3_spec_player_switch_asked_since(sr_weapons.holder[i], sr_weapons.pending_tick[i]) ||
+			unit->unit.desired_weapon_index != slot || slot < 0 || slot >= MAXIMUM_WEAPONS_PER_UNIT ||
+			unit->unit.weapon_object_indices[slot] != weapon_index)
+		{
+			sr_weapons.pending[i] = 0;
+		}
+	}
+}
+
+static short sr_weapon_burst = 1;
+
+static short sr_weapon_interval(long weapon_index)
+{
+	struct object_datum *weapon = object_try_and_get(weapon_index);
+	char const *name = weapon ? tag_get_name(weapon->definition_index) : NULL;
+	long i;
+
+	if (!name || strncmp(name, "h2\\weapons\\h3_", 14))
+		return 0;
+	for (i = 0; i < (long)NUMBEROF(sr_weapon_intervals); i++)
+	{
+		if (!strcmp(name + 11, sr_weapon_intervals[i].name))
+		{
+			sr_weapon_burst = sr_weapon_intervals[i].burst;
+			return sr_weapon_intervals[i].ticks;
+		}
+	}
+	return 0;
+}
+
+boolean h3_spec_player_may_fire(long weapon_index);
+
+boolean h3_spec_weapon_may_fire(long weapon_index)
+{
+	short interval;
+	long i, now;
+
+	/* (build round 2, h3_spec_player.c: after a throw or a switch) */
+	if (h3_spec_rules() && !h3_spec_player_may_fire(weapon_index))
+		return FALSE;
+	if (!h3_spec_rules() || (interval = sr_weapon_interval(weapon_index)) <= 0)
+		return TRUE;
+	if (sr_player_holder(weapon_index) == NONE)
+	{
+		/* (review B4: an AI's weapon keeps the AI's rules, h3_spec_ai.c) */
+		static long logged[8];
+		struct object_datum *w = object_try_and_get(weapon_index);
+		long k;
+
+		if (sr_fuse_log > 0 && w && w->object.parent_object_index != NONE)
+		{
+			for (k = 0; k < 8 && logged[k] && logged[k] != w->definition_index + 1; k++)
+				;
+			if (k < 8 && !logged[k])
+			{
+				logged[k] = w->definition_index + 1;
+				platform_log("h3 spec: %s held by a non-player unit fires: the player's interval/burst rules not applied",
+					tag_get_name(w->definition_index));
+			}
+		}
+		return TRUE;
+	}
+	sr_weapons_validate();
+	now = (long)game_time_get();
+	for (i = 0; i < SR_MAXIMUM_WEAPONS; i++)
+	{
+		if (sr_weapons.weapon[i] == weapon_index)
+		{
+			sr_burst_check(i, weapon_index);
+			return sr_weapons.pending[i] > 0 || now - sr_weapons.last_start[i] >= interval || now < sr_weapons.last_start[i];
+		}
+	}
+	return TRUE;
+}
+
+boolean h3_spec_weapon_burst_pending(long weapon_index)
+{
+	long i;
+
+	if (!h3_spec_rules())
+		return FALSE;
+	sr_weapons_validate();
+	for (i = 0; i < SR_MAXIMUM_WEAPONS; i++)
+	{
+		if (sr_weapons.weapon[i] == weapon_index)
+		{
+			sr_burst_check(i, weapon_index);
+			return sr_weapons.pending[i] > 0;
+		}
+	}
+	return FALSE;
+}
+
+void h3_spec_weapon_fired(long weapon_index)
+{
+	long i, now = (long)game_time_get();
+
+	if (!h3_spec_rules() || sr_player_holder(weapon_index) == NONE || sr_weapon_interval(weapon_index) <= 0)
+		return;
+	sr_weapons_validate();
+	for (i = 0; i < SR_MAXIMUM_WEAPONS; i++)
+	{
+		if (sr_weapons.weapon[i] == weapon_index)
+			break;
+	}
+	if (i == SR_MAXIMUM_WEAPONS)
+	{
+		i = sr_weapons.next++ % SR_MAXIMUM_WEAPONS;
+		sr_weapons.weapon[i] = weapon_index;
+		sr_weapons.pending[i] = 0;
+	}
+	sr_burst_check(i, weapon_index);
+	if (sr_weapons.pending[i] > 0)
+		sr_weapons.pending[i]--;
+	else
+	{
+		/* (a new shot or burst: its first round) */
+		sr_weapons.last_start[i] = now;
+		sr_weapons.pending[i] = (short)(sr_weapon_burst - 1);
+		sr_weapons.holder[i] = sr_player_holder(weapon_index);
+	}
+	sr_weapons.pending_tick[i] = now;
+}
+
+/* ---------- campaign falls: spec h3/damage.md D-17 / D-17b (round 2,
+replacing round 1's D-17 and this port's round-1 fit and round-2 first try).
+
+D-17: a player's landing at downward speed v (the last tick before the touch)
+takes 115 x s, s = 0.4546 x (v - 8.648), to the SHIELD ONLY (never spilling
+into the body), applied only once s reaches the 9.00 wu/s value (0.16; 8.86's
+0.097 was not applied: the cut here at s = 0.13, between them - INFERRED);
+a second touch within 2 ticks takes nothing. D-17b: the tick a falling
+player's downward speed would pass 9.479 wu/s (the disc's maximum falling
+velocity) he dies in the air by the globals' "distance" effect (h3_spec_
+player.c's per-tick check calls h3_spec_player_fall_in_air). The AI keeps
+the level's block as before (kept out: AI falls not measured here). Done
+through the globals' falling damage effect made 115 points for the one hit
+(shield modifier 1, body modifier 0) and put back. */
+#define SR_FALL_VITALITY 115.0f
+#define SR_FALL_SLOPE 0.4546f
+#define SR_FALL_ZERO 8.648f
+#define SR_FALL_APPLIED 0.13f
+#define SR_FALL_DEADLY 9.479f
+#define SR_FALL_GRAVITY_TICK 0.13904f
+
+struct sr_falling_damage
+{
+	long unused0[2];
+	real distance_lower, distance_upper;
+	struct tag_reference falling_damage;
+	long unused1[2];
+	real maximum_distance;
+	struct tag_reference distance_damage;
+	struct tag_reference references[4];
+	long unused7c[4];
+	real runtime_maximum_falling_velocity;
+	real runtime_minimum_damage_velocity;
+	real runtime_maximum_damage_velocity;
+};
+
+static struct
+{
+	long biped[8];
+	long tick[8];
+	long next;
+} sr_landings;
+
+static void sr_falls(void)
+{
+	extern unsigned long halo_map_generation;
+	static unsigned long done = ~0UL;
+
+	if (done == halo_map_generation)
+		return;
+	done = halo_map_generation;
+	memset(&sr_landings, 0, sizeof(sr_landings));
+	if (sr_fuse_log > 0 && !h3_spec_multiplayer())
+		platform_log("h3 spec: campaign falls: a player's landing hurts the shield from %.2f wu/s (115 x 0.4546 x (v - 8.648)), "
+			"death in the air past %.3f", SR_FALL_ZERO + SR_FALL_APPLIED / SR_FALL_SLOPE, SR_FALL_DEADLY);
+}
+
+static struct sr_falling_damage *sr_falling_block(void)
+{
+	struct game_globals *globals = global_game_globals;
+
+	if (!globals || globals->falling_damage.count < 1)
+		return NULL;
+	return TAG_BLOCK_GET_ELEMENT(&globals->falling_damage, 0, struct sr_falling_damage);
+}
+
+/* (bipeds.c biped_falling_damage: TRUE when the landing was handled here) */
+boolean h3_spec_player_fall(long biped_index, real collision_velocity, boolean immune)
+{
+	struct unit_datum *unit = (struct unit_datum *)object_get(biped_index);
+	struct sr_falling_damage *f;
+	struct damage_effect_definition *d;
+	struct damage_definition saved;
+	struct damage_data damage;
+	/* (this engine's collision speed is the touching tick's - one tick of
+	gravity past the spec's "last tick before the touch": measured, the
+	trace's last downward speed 8.85 against 8.99 here; INFERRED offset) */
+	real v = collision_velocity * TICKS_PER_SECOND - SR_FALL_GRAVITY_TICK, s;
+	long tick = (long)game_time_get(), k;
+
+	if (!h3_spec_rules() || h3_spec_multiplayer() || unit->unit.player_index == NONE || !(f = sr_falling_block()))
+		return FALSE;
+	s = SR_FALL_SLOPE * (v - SR_FALL_ZERO);
+	if (immune || s < SR_FALL_APPLIED || f->falling_damage.index == NONE)
+		return TRUE;
+	/* (a second touch within 2 ticks: nothing) */
+	for (k = 0; k < 8; k++)
+	{
+		if (sr_landings.biped[k] == biped_index && tick - sr_landings.tick[k] <= 2 && tick >= sr_landings.tick[k])
+			return TRUE;
+	}
+	k = sr_landings.next++ % 8;
+	sr_landings.biped[k] = biped_index;
+	sr_landings.tick[k] = tick;
+	d = damage_effect_definition_get(f->falling_damage.index);
+	saved = d->damage;
+	d->damage.damage_minimum = 0.0f;
+	d->damage.damage_lower_bound = d->damage.damage_upper_bound = SR_FALL_VITALITY;
+	d->damage.material_modifiers[_material_cyborg_energy_shield] = 1.0f;
+	d->damage.material_modifiers[_material_cyborg] = 0.0f;
+	damage_data_new(&damage, f->falling_damage.index);
+	damage.scale = MIN(s, 1.0f);
+	object_cause_damage(&damage, biped_index, NONE, NONE, NONE, NULL);
+	d->damage = saved;
+	if (sr_fuse_log > 0)
+		platform_log("h3 spec: player fall %lx landing at %.3f wu/s: %.2f points to the shield", (unsigned long)biped_index, v,
+			SR_FALL_VITALITY * MIN(s, 1.0f));
+	return TRUE;
+}
+
+/* (h3_spec_player.c, each tick before the objects move: D-17b) */
+void h3_spec_player_fall_in_air(long biped_index)
+{
+	struct unit_datum *unit = (struct unit_datum *)object_try_and_get(biped_index);
+	struct sr_falling_damage *f;
+	struct damage_data damage;
+	real down;
+
+	if (!unit || unit->object.type != _object_type_biped || !h3_spec_rules() || h3_spec_multiplayer() ||
+		TEST_FLAG(unit->object.damage_flags, _object_dead_bit) || unit->object.parent_object_index != NONE ||
+		((struct biped_datum *)unit)->biped.airborne_ticks <= 0 || !(f = sr_falling_block()) || f->distance_damage.index == NONE)
+	{
+		return;
+	}
+	/* (checked before the objects move: a unit at 9.41 that touches down in
+	this tick's move lands - the 11-wu drop -, one still in the air past
+	9.479 dies - the 11.5-wu drop, ~0.4 wu up) */
+	down = -unit->object.translational_velocity.k * TICKS_PER_SECOND;
+	if (down <= SR_FALL_DEADLY)
+		return;
+	damage_data_new(&damage, f->distance_damage.index);
+	object_cause_damage(&damage, biped_index, NONE, NONE, NONE, NULL);
+	/* (the spec's effect: 70 + 170, far past the vitality - this kit's
+	"distance" effect is less: the unit killed outright when it lives) */
+	if (!TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+		unit_kill(biped_index);
+	if (sr_fuse_log > 0)
+		platform_log("h3 spec: player %lx killed in the air at %.3f wu/s down", (unsigned long)biped_index, down);
+}
+
+void h3_spec_level_update(void)
+{
+	if (!h3_spec_rules())
+		return;
+	sr_falls();
+}
