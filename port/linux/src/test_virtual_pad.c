@@ -10,6 +10,7 @@ the file's lines on it, so the setup screen, the Delta Guide and the games
 all get it the way they get a real pad (its Guide button too):
 
     wait MS                      nothing pressed for MS milliseconds
+    waittick N                   until the game's tick reaches N (a game running)
     press BUTTON[+BUTTON..] MS   held MS milliseconds (default 120), then let go
     hold BUTTON[+BUTTON..] MS    the same (for clarity in a script)
     stick left|right X Y MS      a stick at X Y (-1..1, y up) for MS, then centred
@@ -113,6 +114,15 @@ static int SDLCALL virtual_pad_thread(void *data)
 			continue;
 		if (!strcmp(verb, "wait") && sscanf(line, "%*s %ld", &ms) == 1)
 			SDL_Delay((Uint32)ms);
+		else if (!strcmp(verb, "waittick") && sscanf(line, "%*s %ld", &ms) == 1)
+		{
+			/* (build round 3: until the game's tick reaches N - a level's load time varies with the machine's load) */
+			long test_virtual_pad_game_tick(void);
+
+			while (test_virtual_pad_game_tick() < ms)
+				SDL_Delay(20);
+			platform_log("virtual pad: tick %ld reached", test_virtual_pad_game_tick());
+		}
 		else if (!strcmp(verb, "press") || !strcmp(verb, "hold"))
 		{
 			char copy[160];

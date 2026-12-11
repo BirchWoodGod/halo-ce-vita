@@ -288,6 +288,8 @@ static real sv_boost(struct sv_rule const *rule, long slot, struct unit_datum *d
 fastest); each one 1.8 s (disc data). The vehicle turned about its own axis each tick by the trick's rate (a sine
 over the trick, the whole turn 360 deg) */
 #define SV_TRICK_SECONDS 1.8f
+/* (the loop as measured: inverted at ~1.5 s, upright by ~2.5 s - longer than the disc's 1.8: 2.8 s, its half at 1.4) */
+#define SV_LOOP_SECONDS 2.8f
 static boolean sv_banshee_trick(long vehicle_index, struct unit_datum *vehicle, struct unit_datum *driver, long slot, long tick,
 	real *speed)
 {
@@ -312,16 +314,17 @@ static boolean sv_banshee_trick(long vehicle_index, struct unit_datum *vehicle, 
 		return FALSE;
 	{
 		real t = (real)(tick - sv.trick_start[slot]) / TICKS_PER_SECOND;
+		real length = sv.trick[slot] == 3 ? SV_LOOP_SECONDS : SV_TRICK_SECONDS;
 		real rate, angle;
 		real_vector3d axis, forward = vehicle->object.forward, up = vehicle->object.up;
 
-		if (t >= SV_TRICK_SECONDS)
+		if (t >= length)
 		{
 			sv.trick_start[slot] = NONE;
 			return FALSE;
 		}
 		/* (the rate a sine over the trick: its integral 2 pi) */
-		rate = (real)(_pi * _pi / SV_TRICK_SECONDS * sin(_pi * t / SV_TRICK_SECONDS));
+		rate = (real)(_pi * _pi / length * sin(_pi * t / length));
 		angle = rate / TICKS_PER_SECOND;
 		if (sv.trick[slot] == 3)
 		{
@@ -329,14 +332,14 @@ static boolean sv_banshee_trick(long vehicle_index, struct unit_datum *vehicle, 
 			cross_product3d(&up, &forward, &axis);
 			normalize3d(&axis);
 			angle = -angle;
-			*speed = 5.0f + (9.3f - 5.0f) * (real)sin(_pi * t / SV_TRICK_SECONDS);
+			*speed = 5.0f + (9.3f - 5.0f) * (real)sin(_pi * t / length);
 		}
 		else
 		{
 			axis = forward;
 			if (sv.trick[slot] == 2)
 				angle = -angle;
-			*speed = 5.0f + (11.2f - 5.0f) * (real)sin(_pi * t / SV_TRICK_SECONDS);
+			*speed = 5.0f + (11.2f - 5.0f) * (real)sin(_pi * t / length);
 		}
 		{
 			real c = (real)cos(angle), s = (real)sin(angle);
@@ -812,6 +815,18 @@ boolean h3_spec_vehicle_flip_allowed(long vehicle_index, long unit_index)
 		fabs(to.i * vehicle->object.forward.i + to.j * vehicle->object.forward.j) < 1.5f;
 }
 
+/* (bipeds.c) whether a Halo 3 vehicle's riders are thrown out by its own rule here, not the stock one (up below 0
+on the ground: a Banshee's barrel roll near the ground threw its pilot out) */
+boolean h3_spec_vehicle_ejection_own(long vehicle_index)
+{
+	struct object_datum *vehicle = vehicle_index != NONE ? object_try_and_get(vehicle_index) : NULL;
+	static int flips = -1;
+
+	if (flips < 0)
+		flips = !(getenv("HALO_H3_SPEC_FLIPS") && !atoi(getenv("HALO_H3_SPEC_FLIPS")));
+	return flips && vehicle && vehicle->object.type == _object_type_vehicle && h3_spec_rules() && sf_rule(vehicle->definition_index) >= 0;
+}
+
 /* (each tick) V2-F2: a rider thrown out of an overturned vehicle */
 static void sf_update(void)
 {
@@ -876,6 +891,8 @@ stopped with their origins at y -40.0..-40.8 against the pool wall at
 ~-39..-40.7 - INFERRED; and the corner slack, a choice) */
 #define SW_MARGIN 0.25f
 #define SW_EDGE_SLACK 0.3f
+/* (how far behind a wall a vehicle is still put back in front: the most a tick carries it, wu) */
+#define SW_DEPTH 1.0f
 
 struct sw_triangle
 {
@@ -984,22 +1001,37 @@ static void sw_walls(long vehicle_index, struct object_datum *vehicle)
 		s0 = t->plane[0] * c[0] + t->plane[1] * c[1] + t->plane[2] * c[2] - t->plane[3];
 		into = t->plane[0] * u->i + t->plane[1] * u->j + t->plane[2] * u->k;
 		s1 = s0 + into;
-		/* (on its front, moving toward it, and within the margin next tick) */
-		if (s0 < -SW_MARGIN || into >= 0.0f || s1 > SW_MARGIN)
+		/* (on its front - or pushed a little through it since, by gravity down a slope or the ground's contact after this
+		tick's check: up to SW_DEPTH behind -, moving toward it or behind the margin) */
+		if (s0 < -SW_DEPTH || (s1 > SW_MARGIN && s0 >= SW_MARGIN) || (into >= 0.0f && s0 >= SW_MARGIN))
 			continue;
 		p[0] = c[0] - t->plane[0] * s0;
 		p[1] = c[1] - t->plane[1] * s0;
 		p[2] = c[2] - t->plane[2] * s0;
 		if (!sw_inside(t, p))
 			continue;
-		u->i -= t->plane[0] * into;
-		u->j -= t->plane[1] * into;
-		u->k -= t->plane[2] * into;
+		if (into < 0.0f)
+		{
+			u->i -= t->plane[0] * into;
+			u->j -= t->plane[1] * into;
+			u->k -= t->plane[2] * into;
+		}
+		if (s0 < SW_MARGIN)
+		{
+			/* (back out in front of it, by its normal) */
+			real_point3d back = vehicle->object.position;
+			real out = SW_MARGIN - s0;
+
+			back.x += t->plane[0] * out;
+			back.y += t->plane[1] * out;
+			back.z += t->plane[2] * out;
+			object_set_position(vehicle_index, &back, NULL, NULL);
+			c[0] = back.x, c[1] = back.y, c[2] = back.z;
+		}
 		if (sv.log)
 			platform_log("h3 spec wall %ld: %s stopped against a soft ceiling at %.2f %.2f %.2f (%.2f wu/s into it)", (long)game_time_get(),
 				tag_get_name(vehicle->definition_index), c[0], c[1], c[2], -into * TICKS_PER_SECOND);
 	}
-	(void)vehicle_index;
 }
 
 /* ---------- the chase camera (spec h3/vehicles.md V2-C1..V2-C5, build round 3)
@@ -1355,6 +1387,12 @@ real h3_spec_vehicle_boost_scale(long vehicle_index)
 {
 	(void)vehicle_index;
 	return 1.0f;
+}
+
+boolean h3_spec_vehicle_ejection_own(long vehicle_index)
+{
+	(void)vehicle_index;
+	return FALSE;
 }
 
 void h3_soft_ceilings_begin(void)

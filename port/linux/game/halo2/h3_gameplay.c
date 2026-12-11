@@ -2369,6 +2369,14 @@ boolean h3_gameplay_test_command(char const *command)
 	return gp_test_command(command);
 }
 
+/* (test_virtual_pad.c's "waittick", tests only) the game's tick, -1 no game */
+long test_virtual_pad_game_tick(void)
+{
+	extern boolean game_in_progress(void);
+
+	return game_in_progress() ? (long)game_time_get() : -1;
+}
+
 #else
 
 void h3_gameplay_update(void)

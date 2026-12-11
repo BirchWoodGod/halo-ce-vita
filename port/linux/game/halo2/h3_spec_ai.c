@@ -176,13 +176,16 @@ boolean h3_spec_ai(void)
 /* (combined build, the Fable h3-build2 audit's F3) the AI firing patterns - the variants' rate of fire, burst
 length and error by the variant's name, and the bursts ended here - OFF by default: keyed on the variant name they
 also drove turret and vehicle weapons, and the Grunt plasma pistol moved away from the measured pattern. The other AI
-rules (status, Brute charge and melee delay, panic chances) stay. HALO_H3_SPEC_AI_FIRE=1: on, as round 2 */
+rules (status, Brute charge and melee delay, panic chances) stay. Build round 3: ON again by default - the audit's
+B7/B8 done (the measured weapons alone, the held weapon alone, the variant's own rate left, accuracy at its low bound;
+the Grunt's plasma pistol 4 rounds a burst, 7.6 ticks between them, against the disc's 4 and 7.2). HALO_H3_SPEC_AI_FIRE=0:
+off */
 static boolean sa_fire_patterns(void)
 {
 	static int on = -1;
 
 	if (on < 0)
-		on = getenv("HALO_H3_SPEC_AI_FIRE") && atoi(getenv("HALO_H3_SPEC_AI_FIRE"));
+		on = !(getenv("HALO_H3_SPEC_AI_FIRE") && !atoi(getenv("HALO_H3_SPEC_AI_FIRE")));
 	return on;
 }
 

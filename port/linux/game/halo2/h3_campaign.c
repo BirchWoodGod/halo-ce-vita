@@ -8182,8 +8182,9 @@ void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario)
 		o->left[0] = o->up[1] * o->forward[2] - o->up[2] * o->forward[1];
 		o->left[1] = o->up[2] * o->forward[0] - o->up[0] * o->forward[2];
 		o->left[2] = o->up[0] * o->forward[1] - o->up[1] * o->forward[0];
-		platform_log("h3 level: kill trigger %s (volume %d): corner %.1f %.1f %.1f, extents %.1f %.1f %.1f", o->name, (int)index,
-			o->corner[0], o->corner[1], o->corner[2], o->extents[0], o->extents[1], o->extents[2]);
+		platform_log("h3 level: kill trigger %s (volume %d): corner %.1f %.1f %.1f, extents %.1f %.1f %.1f, forward %.2f %.2f %.2f, up %.2f %.2f %.2f",
+			o->name, (int)index, o->corner[0], o->corner[1], o->corner[2], o->extents[0], o->extents[1], o->extents[2], o->forward[0],
+			o->forward[1], o->forward[2], o->up[0], o->up[1], o->up[2]);
 	}
 }
 
