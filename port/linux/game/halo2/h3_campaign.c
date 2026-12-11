@@ -60,6 +60,9 @@ boolean h3_spec_rules(void);
 #include "units/unit_definitions.h"
 #include "items/projectile_definitions.h"
 #include "tag_files/tag_files.h"
+#include "models/model_definitions.h"
+#include "models/models.h"
+#include "objects/object_definitions.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -450,6 +453,8 @@ struct h3s_volume
 {
 	char name[48];
 	float forward[3], left[3], up[3], corner[3], extents[3];
+	short object;           /* (h3-camp8: the named object it is attached to - Assembly's Object Name at +4 -, NONE: the world's) */
+	char node[32];          /* (its node's name, +8) */
 };
 
 struct h3s_squad
@@ -1601,15 +1606,72 @@ static void encounter_prepare(short encounter_index)
 
 /* ---------- private code: values */
 
+/* (h3-camp8) a trigger volume attached to a named object - Halo 3's at +4 (the object name) and +8 (its node): 040's
+vol_scarab and vol_scarab_top on the Scarab's hull, which scarab_saves and the Scarab fight wait for -: its corner and axes
+are in that node's frame and move with it. Before, they were read as the world's: boxes about 0 0 0 by the crane, which the
+walker was assisted into again and again (i1-040, bin c0). The node's matrix of the object made now (NULL: none made - then
+the volume holds nothing, as an attached volume with no object). HALO_H3_ATTACHED_VOLUMES=0: the world's, as before */
+static long volume_attached_object(short name);
+
+static boolean volume_attached(long volume, real_matrix4x3 const **frame)
+{
+	static int on = -1;
+	static void const *scenario_seen;
+	static short node_of[H3S_MAXIMUM_VOLUMES];
+	struct h3s_volume const *v = &h3s.volumes[volume];
+	long object;
+
+	*frame = NULL;
+	if (on < 0)
+		on = !(getenv("HALO_H3_ATTACHED_VOLUMES") && !atoi(getenv("HALO_H3_ATTACHED_VOLUMES")));
+	if (!on || v->object < 0 || volume >= H3S_MAXIMUM_VOLUMES)
+		return FALSE;
+	if (scenario_seen != global_scenario_get())
+	{
+		long k;
+
+		scenario_seen = global_scenario_get();
+		for (k = 0; k < H3S_MAXIMUM_VOLUMES; k++)
+			node_of[k] = -2;
+	}
+	object = volume_attached_object(v->object);
+	if (object == NONE || !object_try_and_get(object))
+		return TRUE;
+	if (node_of[volume] == -2)
+	{
+		struct object_definition *definition = object_definition_get(object_get(object)->definition_index);
+		struct model *model = definition->object.model.index != NONE ? model_definition_get(definition->object.model.index) : NULL;
+		short n;
+
+		node_of[volume] = 0;
+		for (n = 0; model && v->node[0] && n < model->nodes.count; n++)
+			if (!_stricmp(TAG_BLOCK_GET_ELEMENT(&model->nodes, n, struct model_node)->name, v->node))
+				node_of[volume] = n;
+		run_event("volume", "%s is attached to %s's node %s (%d)", v->name, h3s.objects && v->object < h3s.object_count ? h3s.objects[v->object].name : "?",
+			v->node, (int)node_of[volume]);
+	}
+	*frame = object_get_node_matrix(object, node_of[volume]);
+	return TRUE;
+}
+
 static boolean volume_holds(long volume, real_point3d const *point)
 {
 	struct h3s_volume const *v;
 	float d[3], along;
 	int k;
+	real_matrix4x3 const *frame;
+	real_point3d local;
 
 	if (volume < 0 || volume >= h3s.volume_count)
 		return FALSE;
 	v = &h3s.volumes[volume];
+	if (volume_attached(volume, &frame))
+	{
+		if (!frame)
+			return FALSE;
+		matrix4x3_inverse_transform_point(frame, point, &local);
+		point = &local;
+	}
 	d[0] = point->x - v->corner[0];
 	d[1] = point->y - v->corner[1];
 	d[2] = point->z - v->corner[2];
@@ -3011,6 +3073,9 @@ static struct
 	long tried[64];
 	int tried_next;
 } h3r;
+
+/* (h3-camp8) a script's unit_kill of the play harness's deathless player, put back by campaign_kills_update (the script's name) */
+static char const *campaign_script_kill;
 
 static boolean run_thread_counts(struct h3s_script const *t);
 /* (the fork: the falls from the last move's place rescued so far) */
@@ -4681,8 +4746,22 @@ static void script_run_steps(long script, long tick)
 			{
 				if (!(getenv("HALO_H3_SCRIPT_KILL_PLAYER") && !atoi(getenv("HALO_H3_SCRIPT_KILL_PLAYER"))))
 				{
-					run_event("death", "%s kills the player (unit_kill)", s->name);
-					unit_kill(unit);
+					/* (h3-camp8: the play harness's deathless player - cheat_deathless_player - is put back where he last
+					stood clear, as from a kill trigger volume, not killed: 050's gs_lb_kill_player (the lakebed floor,
+					volume_lakebed_b, z under about -6.6) ended n3's deathless runs in a death loop. A mortal run and a
+					person playing: killed, as the scripts say. HALO_H3_PLAY_SCRIPT_KILL_PUT_BACK=0: killed, as round 7) */
+					if (h3r.mode == 2 && cheat.deathless_player &&
+						!(getenv("HALO_H3_PLAY_SCRIPT_KILL_PUT_BACK") && !atoi(getenv("HALO_H3_PLAY_SCRIPT_KILL_PUT_BACK"))))
+					{
+						if (!campaign_script_kill)
+							run_event("death", "%s would kill the player (unit_kill): deathless - put back as from a kill volume", s->name);
+						campaign_script_kill = s->name;
+					}
+					else
+					{
+						run_event("death", "%s kills the player (unit_kill)", s->name);
+						unit_kill(unit);
+					}
 				}
 			}
 			else if (unit != NONE && object_try_and_get(unit))
@@ -4770,6 +4849,19 @@ static void script_run_steps(long script, long tick)
 				s->pc++;
 				s->wake_tick = tick + h3cin.list[h3cin.playing].frames + 2;
 				return;
+			}
+			/* (h3-camp8: a cinematic with no frames here - 120la_halo_arrival: 3 scenes, 0 frames - is skipped, as a player who
+			skips it: before, its script's body (the cutscene's timing, about 70 s of sleeps) ran while the player was free,
+			and 120's walker went from the crash site down to the valley floor before cin_halo_intro teleported him back to
+			player0_start at 72.8 s (round 7's a-120, the "climb" blocker after it). cinematic_skip_start answered yes, so the
+			skip is here. HALO_H3_CINEMATIC_EMPTY_SKIP=0: its body run, as before) */
+			if (step->a >= 0 && step->a < h3s.script_count && h3cin_named(h3s.scripts[step->a].name) != NONE && h3cin_enabled() &&
+				!h3cin.list[h3cin_named(h3s.scripts[step->a].name)].frames &&
+				!(getenv("HALO_H3_CINEMATIC_EMPTY_SKIP") && !atoi(getenv("HALO_H3_CINEMATIC_EMPTY_SKIP"))))
+			{
+				run_event("cinematic", "%s calls %s: no frames of it here - skipped, as a player skips it", s->name, h3s.scripts[step->a].name);
+				s->pc++;
+				break;
 			}
 			if (s->depth < H3S_CALL_DEPTH && step->a >= 0 && step->a < h3s.script_count)
 			{
@@ -5627,13 +5719,15 @@ void h3_campaign_gather(
 				o->corner[k] = getf(v + 0x24 + 4 * k);
 				o->extents[k] = getf(v + 0x30 + 4 * k);
 			}
+			o->object = h3s_odst ? NONE : (short)get16(v + 4);
+			snprintf(o->node, sizeof(o->node), "%s", h3s_odst ? "" : h3_cache_string(cache, get32(v + 8)));
 			/* (left: up x forward) */
 			o->left[0] = o->up[1] * o->forward[2] - o->up[2] * o->forward[1];
 			o->left[1] = o->up[2] * o->forward[0] - o->up[0] * o->forward[2];
 			o->left[2] = o->up[0] * o->forward[1] - o->up[1] * o->forward[0];
 			/* (h3-ai, a test's: HALO_H3_VOLUME_DUMP=1 lists every volume's middle) */
 			if (getenv("HALO_H3_VOLUME_DUMP") && atoi(getenv("HALO_H3_VOLUME_DUMP")))
-				platform_log("h3 volume: %ld %s middle %.2f %.2f %.2f extents %.1f %.1f %.1f", i, o->name,
+				platform_log("h3 volume: %ld %s object %d node '%s' middle %.2f %.2f %.2f extents %.1f %.1f %.1f", i, o->name, (int)o->object, o->node,
 					o->corner[0] + 0.5f * (o->extents[0] * o->forward[0] + o->extents[1] * o->left[0] + o->extents[2] * o->up[0]),
 					o->corner[1] + 0.5f * (o->extents[0] * o->forward[1] + o->extents[1] * o->left[1] + o->extents[2] * o->up[1]),
 					o->corner[2] + 0.5f * (o->extents[0] * o->forward[2] + o->extents[1] * o->left[2] + o->extents[2] * o->up[2]),
@@ -6792,12 +6886,20 @@ static void volume_centre(long volume, float height, real_point3d *point)
 	struct h3s_volume const *v = &h3s.volumes[volume];
 	float c[3];
 	int k;
+	real_matrix4x3 const *frame;
 
 	for (k = 0; k < 3; k++)
 		c[k] = v->corner[k] + 0.5f * v->extents[0] * v->forward[k] + 0.5f * v->extents[1] * v->left[k] + height * v->extents[2] * v->up[k];
 	point->x = c[0];
 	point->y = c[1];
 	point->z = c[2];
+	/* (h3-camp8: an attached volume's middle where its object's node is now) */
+	if (volume_attached(volume, &frame) && frame)
+	{
+		real_point3d local = *point;
+
+		matrix4x3_transform_point(frame, &local, point);
+	}
 }
 
 /* the ground of the made structure BSP under a volume's middle (FALSE: none) */
@@ -7073,6 +7175,28 @@ static void run_move(long unit, long volume, char const *why)
 	h3r.last_move = h3s.clock;
 	run_event("move", "the player to %s (%.1f %.1f %.1f%s), %s", h3s.volumes[volume].name, place.x, place.y, place.z,
 		grounded ? "" : any != NONE && any != made ? ", another structure BSP" : ", no ground found", why);
+}
+
+/* (h3-camp8) the object made now for an Object Names index an attached volume names: a vehicle made for it, else a machine */
+static long volume_attached_object(short name)
+{
+	long i;
+
+	for (i = 0; i < h3sv.vehicle_count; i++)
+		if (h3sv.vehicles[i].live && h3sv.vehicles[i].named == name && vehicle_there(&h3sv.vehicles[i]))
+			return h3sv.vehicles[i].object;
+	for (i = 0; i < h3d.count; i++)
+		if (h3d.machines[i].name == name && h3d.machines[i].object != NONE)
+			return h3d.machines[i].object;
+	/* (a giant's: 040's Scarab is made by (ai_place scarab) - its starting location names it scarab_giant, which the squads
+	here do not keep -: a name with "scarab" or "giant" in it is the giant made now) */
+	if (name >= 0 && name < h3s.object_count && (strstr(h3s.objects[name].name, "scarab") || strstr(h3s.objects[name].name, "giant")))
+	{
+		for (i = 0; i < h3sv.vehicle_count; i++)
+			if (h3sv.vehicles[i].live && h3sv.vehicles[i].palette >= H3SV_GIANT_FIRST && vehicle_there(&h3sv.vehicles[i]))
+				return h3sv.vehicles[i].object;
+	}
+	return NONE;
 }
 
 #include "h3_campaign_play.inc"
@@ -8688,6 +8812,7 @@ static void campaign_kills_update(void)
 	real_point3d center;
 	boolean below = FALSE;
 	long k, in = NONE;
+	char const *scripted = NULL;
 
 	if (scenario_seen != global_scenario_get() || reverts_seen != game_state_port_revert_count() || bsp_seen != global_structure_bsp_index)
 	{
@@ -8703,7 +8828,12 @@ static void campaign_kills_update(void)
 		clear_ring_count = 0;
 		put_back_run = 0;
 	}
-	if (!object || TEST_FLAG(object->object.damage_flags, _object_dead_bit) || h3s.switching || !bsp)
+	if (!object || TEST_FLAG(object->object.damage_flags, _object_dead_bit) || !bsp)
+	{
+		campaign_script_kill = NULL;
+		return;
+	}
+	if (h3s.switching)
 		return;
 	/* (h3-camp5, Fable camp4 C8: the harness's move into another structure BSP's volume is not judged by the made BSP's world
 	until that BSP is made (segment_check takes 3 ticks; 1 s at most): a-100 was put "below the world" of BSP 3 at the beach
@@ -8725,7 +8855,10 @@ static void campaign_kills_update(void)
 			in = k;
 	if (h3_out_of_world_on() && center.z < bsp->world_bounds.z0 - 5.0f)
 		below = TRUE;
-	if (in == NONE && !below)
+	/* (h3-camp8: a script's unit_kill of the deathless player: as a kill volume named by the script) */
+	scripted = !below && in == NONE ? campaign_script_kill : NULL;
+	campaign_script_kill = NULL;
+	if (in == NONE && !below && !scripted)
 	{
 		inside_logged = FALSE;
 		if (object->object.parent_object_index == NONE && biped_get(unit)->biped.airborne_ticks > 0)
@@ -8761,7 +8894,7 @@ static void campaign_kills_update(void)
 			h3k.campaign_put_back++;
 			/* (h3-camp3, Fable PC1: the volume and the place named - 2313 put-backs could not be told apart) */
 			run_event("death", "the player %s%s at %.1f %.1f %.1f (z %.1f, structure BSP %d): deathless - put back at %.1f %.1f %.1f",
-				below ? "is below the world" : "is in a kill volume ", below ? "" : h3k.volumes[in].name, center.x, center.y, center.z,
+				below ? "is below the world" : "is in a kill volume ", below ? "" : scripted ? scripted : h3k.volumes[in].name, center.x, center.y, center.z,
 				center.z, (int)global_structure_bsp_index, last_clear.x, last_clear.y, last_clear.z);
 			object_set_position(unit, &last_clear, NULL, NULL);
 			campaign_put_back_still(unit);
@@ -8779,7 +8912,7 @@ static void campaign_kills_update(void)
 			{
 				h3k.campaign_put_back++;
 				run_event("death", "the player %s%s at %.1f %.1f %.1f (z %.1f, structure BSP %d): deathless - put back at %.1f %.1f %.1f (where he "
-					"stood clear before the BSP switch)", below ? "is below the world" : "is in a kill volume ", below ? "" : h3k.volumes[in].name,
+					"stood clear before the BSP switch)", below ? "is below the world" : "is in a kill volume ", below ? "" : scripted ? scripted : h3k.volumes[in].name,
 					center.x, center.y, center.z, center.z, (int)global_structure_bsp_index, older_clear.x, older_clear.y, older_clear.z);
 				object_set_position(unit, &older_clear, NULL, NULL);
 				campaign_put_back_still(unit);
@@ -8787,14 +8920,42 @@ static void campaign_kills_update(void)
 			}
 			older_seen = FALSE;
 		}
+		/* (h3-camp8: a script's kill with no clear place since a BSP switch - t1-050: the assist into tv_la_01a (BSP 5) dropped
+		him into gs_la_kill_player's volume -: back where the harness's assist took him from (within 10 s of it), a put-back;
+		with none, killed as the scripts say) */
+		if (scripted && !(clear_seen && object->object.parent_object_index == NONE))
+		{
+			if (h3r.mode == 2 && h3p.assist_clock && h3s.clock >= h3p.assist_clock && h3s.clock - h3p.assist_clock < 300 &&
+				object->object.parent_object_index == NONE)
+			{
+				h3k.campaign_put_back++;
+				run_event("death", "the player is in a kill volume %s at %.1f %.1f %.1f (z %.1f, structure BSP %d): deathless - put back at %.1f %.1f "
+					"%.1f (where the harness's assist took him from)", scripted, center.x, center.y, center.z, center.z, (int)global_structure_bsp_index,
+					h3p.assist_from.x, h3p.assist_from.y, h3p.assist_from.z);
+				object_set_position(unit, &h3p.assist_from, NULL, NULL);
+				campaign_put_back_still(unit);
+			}
+			else
+			{
+				run_event("death", "%s kills the player (unit_kill; no clear place to put him back)", scripted);
+				unit_kill(unit);
+			}
+			return;
+		}
 		if (!(clear_seen && object->object.parent_object_index == NONE) && !inside_logged)
 		{
 			inside_logged = TRUE;
 			h3k.campaign_unplaced++;
 			run_event("death", "the player %s%s at %.1f %.1f %.1f (z %.1f, structure BSP %d): deathless - no clear place yet (%s) - left there",
-				below ? "is below the world" : "is in a kill volume ", below ? "" : h3k.volumes[in].name, center.x, center.y, center.z,
+				below ? "is below the world" : "is in a kill volume ", below ? "" : scripted ? scripted : h3k.volumes[in].name, center.x, center.y, center.z,
 				center.z, (int)global_structure_bsp_index, object->object.parent_object_index != NONE ? "in a seat" : "since a revert or a BSP switch");
 		}
+		return;
+	}
+	if (scripted)
+	{
+		run_event("death", "%s kills the player (unit_kill)", scripted);
+		unit_kill(unit);
 		return;
 	}
 	h3k.campaign_kills++;

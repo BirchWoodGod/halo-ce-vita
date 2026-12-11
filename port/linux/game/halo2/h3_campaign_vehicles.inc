@@ -1120,12 +1120,24 @@ static void vehicles_remove_squad(long squad, char const *who)
 }
 
 /* a squad's vehicles there now */
+/* (h3-camp8) a giant whose engine is destroyed: dead to the AI counts - 040's scarab_start, scarab_present and scarab_saves
+wait for (<= (ai_living_count scarab) 0), which the engine's destruction never made true (t7-040: forced after 120 s).
+HALO_H3_GIANT_DEAD=0: counted, as round 7 */
+static boolean giant_dead(struct h3sv_vehicle const *v)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = !(getenv("HALO_H3_GIANT_DEAD") && !atoi(getenv("HALO_H3_GIANT_DEAD")));
+	return on && h3sv.giant_destroyed && v->palette >= H3SV_GIANT_FIRST;
+}
+
 static long vehicles_living(long squad)
 {
 	long i, n = 0;
 
 	for (i = 0; i < h3sv.vehicle_count; i++)
-		n += h3sv.vehicles[i].live && h3sv.vehicles[i].squad == squad && vehicle_there(&h3sv.vehicles[i]);
+		n += h3sv.vehicles[i].live && h3sv.vehicles[i].squad == squad && vehicle_there(&h3sv.vehicles[i]) && !giant_dead(&h3sv.vehicles[i]);
 	return n;
 }
 
@@ -1145,7 +1157,7 @@ static long vehicles_crewed(long squad)
 	{
 		struct h3sv_vehicle const *v = &h3sv.vehicles[i];
 
-		flown += v->live && v->squad == squad && vehicle_there(v) && (v->dropship || v->flown);
+		flown += v->live && v->squad == squad && vehicle_there(v) && (v->dropship || v->flown) && !giant_dead(v);
 	}
 	return n > flown ? n : flown;
 }
@@ -2281,6 +2293,30 @@ static void vehicles_update(void)
 	dropship_pilots_update();
 }
 
+/* (h3-camp8) a giant's engine destroyed: its squad's actors (its pilot, character 15 on 040) killed - the giant dies, as
+Halo 3's Scarab does when its core goes; the giant itself stays where it stands (giant_dead: no longer counted) */
+static void giant_crew_killed(void)
+{
+	long i;
+
+	if (getenv("HALO_H3_GIANT_DEAD") && !atoi(getenv("HALO_H3_GIANT_DEAD")))
+		return;
+	for (i = 0; i < h3sv.vehicle_count; i++)
+	{
+		struct h3sv_vehicle const *v = &h3sv.vehicles[i];
+		struct h3s_squad const *q;
+
+		if (!v->live || v->palette < H3SV_GIANT_FIRST || v->squad == NONE || v->squad >= h3s.squad_count)
+			continue;
+		q = &h3s.squads[v->squad];
+		if (q->placed && q->encounter != NONE)
+		{
+			ai_scripting_kill((long)q->encounter);
+			run_event("vehicle", "the giant's squad %s killed with its engine", q->name);
+		}
+	}
+}
+
 /* (object_model_target_destroyed of a giant: the player on its back - within
 12 units of it across - 5 s: its engine destroyed, as the player does it
 from inside; the giant stays) */
@@ -2461,6 +2497,7 @@ static void giants_update(void)
 		h3sv.giant_destroyed = TRUE;
 		h3s.progress++;
 		run_event("vehicle", "the giant's engine destroyed (%.0f of the player's damage on it)", (double)h3sv.giant_damage);
+		giant_crew_killed();
 		return;
 	}
 	/* (the harness, which does not shoot: the player on its back 20 s
@@ -2475,6 +2512,7 @@ static void giants_update(void)
 		h3s.progress++;
 		run_event("vehicle", "the giant's engine destroyed by the harness (the player on its back 20 s, %.0f damage of his)",
 			(double)h3sv.giant_damage);
+		giant_crew_killed();
 	}
 }
 
