@@ -111,7 +111,7 @@ static struct
 	int read;
 	int move, action, swap, reload, frag, boost_lt, melee, boost, riders, caps, yaw, stick, deaths, hatch, vbo, action_remote, log;
 	/* (h2-build6) */
-	int push, look, diagonal, banshee_floor, gears, flips, shells, lunge, dash;
+	int push, look, diagonal, banshee_floor, gears, flips, shells, lunge, dash, factory, foot_look, ghost_rise;
 } sw;
 
 static void spec_switches(void)
@@ -153,12 +153,17 @@ static void spec_switches(void)
 	sw.shells = spec_switch("SHELLS", 1);
 	sw.lunge = spec_switch("MELEE_LUNGE", 1);
 	sw.dash = spec_switch("WRAITH_DASH", 1);
+	/* (h2-build6, the measurement factory's round 1 - spec h2/data-globals.md DG-2, diff-port.md - newer than
+	animation.md's strafe 1.71 / diagonal 2.07 where they disagree; =0 the older spec's values) */
+	sw.factory = spec_switch("MOVE_FACTORY", 1);
+	sw.foot_look = spec_switch("FOOT_LOOK", 1);
+	sw.ghost_rise = spec_switch("GHOST_RISE", 1);
 	sw.log = getenv("HALO_H2_SPEC_PLAY_LOG") ? atoi(getenv("HALO_H2_SPEC_PLAY_LOG")) : 0;
 	platform_log("h2 spec play: move %d action %d (remote players %d) switch %d reload %d frag %d boost_lt %d melee %d boost %d riders %d caps %d yaw %d stick %d deaths %d hatch %d vbo(decompilation-derived) %d",
 		sw.move, sw.action, sw.action_remote, sw.swap, sw.reload, sw.frag, sw.boost_lt, sw.melee, sw.boost, sw.riders, sw.caps, sw.yaw, sw.stick, sw.deaths,
 		sw.hatch, sw.vbo);
-	platform_log("h2 spec play (h2-build6): push %d seat_look %d diagonal %d banshee_floor %d warthog_gears %d flips %d shells %d melee_lunge %d wraith_dash %d",
-		sw.push, sw.look, sw.diagonal, sw.banshee_floor, sw.gears, sw.flips, sw.shells, sw.lunge, sw.dash);
+	platform_log("h2 spec play (h2-build6): push %d seat_look %d diagonal %d banshee_floor %d warthog_gears %d flips %d shells %d melee_lunge %d wraith_dash %d move_factory %d foot_look %d ghost_rise %d",
+		sw.push, sw.look, sw.diagonal, sw.banshee_floor, sw.gears, sw.flips, sw.shells, sw.lunge, sw.dash, sw.factory, sw.foot_look, sw.ghost_rise);
 }
 
 static boolean spec_level(void)
@@ -227,9 +232,14 @@ void h2_spec_player_move(long biped_index, real crouch, real run_sideways_speed,
 	unit = unit_try_and_get(biped_index);
 	if (!unit || unit->unit.player_index == NONE)
 		return;
-	ratio = 1.71f / run_sideways_speed;
-	if (ratio >= 1.0f)
+	/* (MOVE_FACTORY, h2-build6: the factory's diff measured the original's strafe at 1.97 wu/s - the disc's sideways 2.0 -
+	where this port's 1.71 rule (animation.md AN-1c) gave 1.70, and every direction reaching its speed at +0.32 a tick
+	(data-globals.md DG-2): the disc's sideways speed and the forward ramp kept) */
+	ratio = sw.factory ? 1.0f : 1.71f / run_sideways_speed;
+	if (ratio >= 1.0f && !sw.diagonal)
 		return;
+	if (ratio > 1.0f)
+		ratio = 1.0f;
 	*sideways_speed -= run_sideways_speed * uncrouch * (1.0f - ratio);
 	i = unit->unit.throttle.i < 0.0f ? -unit->unit.throttle.i : unit->unit.throttle.i;
 	j = unit->unit.throttle.j < 0.0f ? -unit->unit.throttle.j : unit->unit.throttle.j;
@@ -249,7 +259,10 @@ void h2_spec_player_move(long biped_index, real crouch, real run_sideways_speed,
 	{
 		real angle = atan2f(j, i) * 57.29578f, speed, ramp;
 		boolean back = unit->unit.throttle.i < 0.0f;
-		real const axis = back ? 2.00f : 2.25f, diagonal = back ? 1.875f : 2.07f;
+		/* (MOVE_FACTORY: the full forward diagonal 2.24 - "capped by the forward value", DG-2 -, sideways 2.0, ramps
+		0.32 in every direction; the back diagonal not remeasured: the older 1.875) */
+		real const axis = back ? 2.00f : 2.25f, diagonal = back ? 1.875f : sw.factory ? 2.24f : 2.07f;
+		real const side = sw.factory ? 2.0f : 1.71f;
 
 		if (angle <= 45.0f)
 		{
@@ -258,9 +271,11 @@ void h2_spec_player_move(long biped_index, real crouch, real run_sideways_speed,
 		}
 		else
 		{
-			speed = diagonal + (1.71f - diagonal) * (angle - 45.0f) / 45.0f;
+			speed = diagonal + (side - diagonal) * (angle - 45.0f) / 45.0f;
 			ramp = 0.297f + (0.273f - 0.297f) * (angle - 45.0f) / 45.0f;
 		}
+		if (sw.factory)
+			ramp = 0.32f;
 		/* (a partial diagonal: the spec's (0.5, 0.5) 1.36-1.38 and (0.35, 0.35) 0.39 are not a straight line through the
 		full diagonal's 2.07 - this engine's throttle lengths for those sticks 0.665 and 0.269 (d2-diag) -, so the held
 		speed is read from that table by the throttle's length: 0 / 0.39 / 1.37 / 2.07 at 0 / 0.269 / 0.665 / 1, the
@@ -283,7 +298,7 @@ void h2_spec_player_move(long biped_index, real crouch, real run_sideways_speed,
 			}
 			weight = 1.0f - (angle > 45.0f ? angle - 45.0f : 45.0f - angle) / 45.0f;
 			if (length > 0.001f)
-				speed *= (table * weight + length * (1.0f - weight)) / length;
+				speed *= (table * weight + length * (1.0f - weight)) / length;   /* (the older table's shape, scaled to the full value: INFERRED) */
 		}
 		*forward_speed = speed;
 		*sideways_speed = speed;
@@ -840,7 +855,49 @@ void h2_spec_vehicle_cap(long vehicle_index, boolean grounded)
 	/* (the speed cap level and upright only - not a dive, a drop, a tumble) */
 	if (vehicle->object.up.k <= (cap->flies ? 0.5f : 0.7f) || vehicle->object.forward.k >= 0.26f || vehicle->object.forward.k <= -0.26f)
 		off = 0.0f;
-	if (cap->flies && off != 0.0f)
+	/* GHOST_RISE (h2-build6; spec h2/diff-port.md "ghost", data-vehicles.md DV-2): from rest at full stick the original's
+	Ghost and this port's are the same for 7 ticks, then the port's gains faster: 1.54 / 2.76 / 4.27 / 5.07 against 1.28 /
+	2.37 / 3.70 / 4.07 wu/s 10 / 20 / 30 / 40 ticks after the start (0.83-0.87 of it, 0.80 at +40). From the 8th tick of
+	a start from rest (below 0.3 wu/s) the speed this update's step gained is taken at 0.84 of the model's (INFERRED: one
+	ratio for the measured curve), until the cap. Its own tilt test (the lane's bumps): upright only (above) */
+	if (sw.ghost_rise && !strcmp(name, "ghost") && boost <= 0.0f && vehicle->unit.throttle.i > 0.9f && off == 0.0f)
+	{
+		static struct { long vehicle; long start; } rise[4];
+		real rise_before = spec_vehicle_speed_before(vehicle_index, forward);
+		long tick = (long)game_time_get();
+		int k, slot = -1;
+
+		for (k = 0; k < 4; k++)
+		{
+			if (rise[k].vehicle == vehicle_index)
+				slot = k;
+		}
+		for (k = 0; slot < 0 && k < 4; k++)
+		{
+			if (rise[k].vehicle == 0 || !object_try_and_get(rise[k].vehicle) || rise[k].start > tick)
+			{
+				slot = k;
+				rise[k].vehicle = vehicle_index;
+				rise[k].start = tick;
+			}
+		}
+		if (slot >= 0)
+		{
+			if (rise[slot].start > tick || rise_before < 0.3f)
+				rise[slot].start = tick;
+			if (tick - rise[slot].start >= 7 && forward > rise_before && rise_before < cap->forward)
+			{
+				real gained = forward - rise_before;
+
+				off = gained * (1.0f - 0.84f) / TICKS_PER_SECOND;
+				if (sw.log > 1)
+					platform_log("h2 spec play %ld: ghost rise %.2f -> %.2f (the model's %.2f)", tick, rise_before, forward - gained * 0.16f, forward);
+			}
+		}
+	}
+	else if (sw.ghost_rise && !strcmp(name, "ghost"))
+		spec_vehicle_speed_before(vehicle_index, forward - off * TICKS_PER_SECOND);
+	if ((cap->flies || (sw.ghost_rise && !strcmp(name, "ghost"))) && off != 0.0f)
 		spec_vehicle_speed_before(vehicle_index, forward - off * TICKS_PER_SECOND);
 	if (off != 0.0f)
 	{
@@ -954,6 +1011,18 @@ void h2_spec_seat_look(long unit_index, short local_player_index, real stick_yaw
 	long tick = (long)game_time_get();
 	int k;
 
+	/* FOOT_LOOK (h2-build6; spec h2/animation.md AN-L2, diff-port.md "move"): on foot the full look stick ramps the same
+	in both games but the original tops at 300 deg/s (10 deg an update) and this port at 338: the top held to 10 */
+	if (local_player_index >= 0 && local_player_index < 4 && unit_index != NONE && spec_level() && sw.foot_look &&
+		(unit = unit_try_and_get(unit_index)) != NULL && unit->object.parent_object_index == NONE)
+	{
+		real top = 10.0f * 0.0174532925f * facing_scale;
+
+		if (*yaw_delta > top)
+			*yaw_delta = top;
+		else if (*yaw_delta < -top)
+			*yaw_delta = -top;
+	}
 	if (local_player_index < 0 || local_player_index >= 4 || unit_index == NONE || !spec_level() || !sw.look ||
 		!(unit = unit_try_and_get(unit_index)) || unit->object.parent_object_index == NONE ||
 		!(vehicle = unit_try_and_get(unit->object.parent_object_index)) || vehicle->object.type != _object_type_vehicle ||
@@ -1518,7 +1587,9 @@ static short spec_reload_ticks(long definition_index)
 {
 	static struct { char const *name; short ticks; } const table[] = {
 		{ "battle_rifle", 57 }, { "smg", 49 }, { "magnum", 46 }, { "needler", 43 }, { "covenant_carbine", 61 }, { "carbine", 61 },
-		{ "sniper_rifle", 70 }, { "brute_shot", 70 }, { "rocket_launcher", 104 },
+		/* (h2-build6: the factory's DW-5, data-weapons.md - newer than AN-R's table where they differ: sniper 71 (70),
+		brute shot 94 (70), rocket 102 (104)) */
+		{ "sniper_rifle", 71 }, { "brute_shot", 94 }, { "rocket_launcher", 102 },
 		/* (h2-build6, SHELLS: the first shell; the next ones spec_reload_check) */
 		{ "shotgun", 34 } };
 	char const *name = spec_short_name(definition_index);
@@ -1583,10 +1654,11 @@ static void spec_reload_check(long slot, short k, long weapon_index)
 		if (sw.shells && sw.reload && magazine->rounds_loaded > te[slot].shells[k] && !strcmp(spec_short_name(weapon->definition_index), "shotgun"))
 		{
 			if (sw.log)
-				platform_log("h2 spec play %ld: shotgun shell %d in, the next (timer %d) -> at +16", (long)game_time_get(),
-					(int)magazine->rounds_loaded, (int)magazine->state_timer);
-			magazine->state_timer = 16 + 1;
-			magazine->original_time = 16 + 1;
+				platform_log("h2 spec play %ld: shotgun shell %d in, the next (timer %d) -> at +34/+16 (factory %d)", (long)game_time_get(),
+					(int)magazine->rounds_loaded, (int)magazine->state_timer, sw.factory);
+			/* (the factory's DW-5: "shotgun 34 per shell" - newer than AN-R's 16 for the shells after the first) */
+			magazine->state_timer = (short)((sw.factory ? 34 : 16) + 1);
+			magazine->original_time = magazine->state_timer;
 			te[slot].shells[k] = magazine->rounds_loaded;
 		}
 		return;
@@ -1602,7 +1674,7 @@ static void spec_reload_check(long slot, short k, long weapon_index)
 	/* (h2-build6, RELOAD: the rocket launcher's automatic reload starts 8 updates after the last rocket - spec
 	h2/animation.md AN-R, table 2.2 - this engine's the update after it (d4-wpn2: last rocket 122, reload 123): its rounds
 	go in 104 updates after the spec's start, so the wait is added to the time; SHELLS=0 leaves it as round 5 had it) */
-	if (ticks == 104 && sw.shells && magazine->rounds_loaded == 0 && te[slot].fired[k] != 0)
+	if (ticks == 102 && sw.shells && magazine->rounds_loaded == 0 && te[slot].fired[k] != 0)
 	{
 		long start = (long)game_time_get() - counted, wanted = te[slot].fired[k] + 8;
 
