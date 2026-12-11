@@ -621,7 +621,8 @@ static boolean a3_holds_melee_weapon(long unit_index, struct unit_datum *unit)
 	struct object_datum *weapon = weapon_index != NONE ? object_try_and_get(weapon_index) : NULL;
 	char const *name = weapon ? tag_get_name(weapon->definition_index) : NULL;
 
-	return name && (strstr(name, "gravity_hammer") || strstr(name, "energy_blade") || strstr(name, "energy_sword"));
+	/* (HALO_H3_SPEC_ROUND9=0: as round 5, whatever it holds) */
+	return h3_spec_round9() && name && (strstr(name, "gravity_hammer") || strstr(name, "energy_blade") || strstr(name, "energy_sword"));
 }
 
 H2_ALIGN boolean h3_ai3_blow_owns(long unit_index)
@@ -650,6 +651,9 @@ or a negative number: not in reach / not a target */
 static real a3_blow_target_distance(long unit_index, struct unit_datum *unit, long object_index, struct object_datum *object,
 	real_point3d const *centre, real_point3d *at)
 {
+	/* (HALO_H3_SPEC_ROUND9=0: as round 5, bipeds on foot only) */
+	if (!h3_spec_round9() && (object->object.type != _object_type_biped || object->object.parent_object_index != NONE))
+		return -1.0f;
 	if (object->object.type == _object_type_biped)
 	{
 		if (object->object.parent_object_index == NONE)

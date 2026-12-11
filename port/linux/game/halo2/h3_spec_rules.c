@@ -60,9 +60,23 @@ void h3_spec_game_state_loaded(void)
 	sr_load_epoch++;
 }
 
+boolean h3_spec_round9(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+	{
+		char const *v = getenv("HALO_H3_SPEC_ROUND9");
+
+		on = v ? atoi(v) != 0 : 1;
+		platform_log("h3 spec: HALO_H3_SPEC_ROUND9 %s", on ? "on" : "off (Milestone B.1's weapon rules)");
+	}
+	return on;
+}
+
 unsigned long h3_spec_load_epoch(void)
 {
-	return sr_load_epoch;
+	return h3_spec_round9() ? sr_load_epoch : 0;
 }
 
 boolean h3_spec_rules(void)

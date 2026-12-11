@@ -262,7 +262,7 @@ boolean h3_spec_weapon_release_round(long weapon_index, short trigger_index, boo
 	long i, now;
 
 	if (trigger_index != 0 || latched || !sw_on(_sw_release) || !sw_player_h3_weapon(weapon_index) ||
-		!sw_weapon_is(weapon_index, "h3_assault_rifle"))
+		(h3_spec_round9() && !sw_weapon_is(weapon_index, "h3_assault_rifle")))
 	{
 		return FALSE;
 	}
@@ -301,7 +301,7 @@ static long sw_press_wait(long weapon_index)
 	real rate;
 	long wait = 3;
 
-	if (!definition || definition->weapon.triggers.count < 1)
+	if (!h3_spec_round9() || !definition || definition->weapon.triggers.count < 1)
 		return wait;
 	trigger = TAG_BLOCK_GET_ELEMENT(&definition->weapon.triggers, 0, struct weapon_trigger_definition);
 	rate = MAX(trigger->initial_rate_of_fire, trigger->final_rate_of_fire);
@@ -361,7 +361,7 @@ boolean h3_spec_weapon_discharge(long weapon_index, short trigger_index, boolean
 	long i, now;
 
 	if (trigger_index != 0 || !sw_on(_sw_laser) || !sw_player_h3_weapon(weapon_index) || !sw_weapon_is(weapon_index, "h3_spartan_laser") ||
-		(i = sw_weapon_find(weapon_index, charging)) == NONE)
+		(i = sw_weapon_find(weapon_index, charging && h3_spec_round9())) == NONE)
 	{
 		return FALSE;
 	}
@@ -378,7 +378,13 @@ boolean h3_spec_weapon_discharge(long weapon_index, short trigger_index, boolean
 		return FALSE;
 	if (sw_weapons.discharged[i] == sw_weapons.down_since[i])
 		return TRUE;
-	if (charging && sw_weapons.charge_since[i] != NONE && now - sw_weapons.charge_since[i] >= 76)
+	/* (HALO_H3_SPEC_ROUND9=0: round 6's, from the first update of the hold) */
+	if (!h3_spec_round9() && charging && now - sw_weapons.down_since[i] >= 76)
+	{
+		sw_weapons.discharged[i] = sw_weapons.down_since[i];
+		return TRUE;
+	}
+	if (h3_spec_round9() && charging && sw_weapons.charge_since[i] != NONE && now - sw_weapons.charge_since[i] >= 76)
 	{
 		sw_weapons.discharged[i] = sw_weapons.down_since[i];
 		if (sw_log())
@@ -402,7 +408,7 @@ boolean h3_spec_weapon_charge_only(long weapon_index)
 {
 	long i, now = (long)game_time_get();
 
-	if (!sw_on(_sw_laser) || !sw_player_h3_weapon(weapon_index) || !sw_weapon_is(weapon_index, "h3_spartan_laser"))
+	if (!sw_on(_sw_laser) || !h3_spec_round9() || !sw_player_h3_weapon(weapon_index) || !sw_weapon_is(weapon_index, "h3_spartan_laser"))
 		return FALSE;
 	i = sw_weapon_find(weapon_index, FALSE);
 	if (i != NONE && sw_weapons.charge_since[i] != NONE && now - sw_weapons.charge_since[i] >= 76)
@@ -460,7 +466,7 @@ real h3_spec_laser_beam(long object_index, struct damage_data const *damage)
 	real most, multiplier;
 	long k, free_slot = NONE;
 
-	if (!sw_on(_sw_laser) || !damage || !sw_laser_effect(damage->definition_index) || damage->scale <= 0.0f ||
+	if (!sw_on(_sw_laser) || !h3_spec_round9() || !damage || !sw_laser_effect(damage->definition_index) || damage->scale <= 0.0f ||
 		!(definition = (struct damage_effect_definition *)tag_get('jpt!', damage->definition_index)))
 	{
 		return 1.0f;
@@ -654,6 +660,7 @@ static struct
 	the distance is counted from) */
 	{ "h3_shotgun", 0.29f, 4.27f },
 	{ "h3_excavator", 2.5f, 5.0f },         /* (the mauler) excavator_shard 2.5..5, 7 -> 1.5 (data only) */
+	{ "h3_shotgun", 2.0f, 4.0f },           /* (HALO_H3_SPEC_ROUND9=0: round 6's, the data's 2..4) */
 };
 
 /* (projectiles.c projectile_collision) the impact damage's scale for a
@@ -677,7 +684,7 @@ real h3_spec_projectile_scale(long projectile_index, real_point3d const *point, 
 	name = tag_get_name(projectile->definition_index);
 	if (!name || strncmp(name, "h2\\weapons\\h3_", 14))
 		return scale;
-	for (i = 0; i < (long)NUMBEROF(sw_falloff); i++)
+	for (i = 0; i < 2; i++)
 	{
 		size_t length = strlen(sw_falloff[i].name);
 
@@ -687,7 +694,7 @@ real h3_spec_projectile_scale(long projectile_index, real_point3d const *point, 
 	/* (DW-3: every other Halo 3 round full - this engine scales an impact by
 	the projectile's speed between its initial and final velocity, which took
 	the spike rifle's slowing spike from 9 to 7.8 at 2 wu and 5.2 at 5 wu) */
-	if (i == (long)NUMBEROF(sw_falloff))
+	if (i == 2)
 	{
 		if (!sw_on(_sw_falloff))
 			return scale;
@@ -696,8 +703,10 @@ real h3_spec_projectile_scale(long projectile_index, real_point3d const *point, 
 	/* (build round 9, the h3-build6 audit's L-4: PELLETS without FALLOFF did
 	15 pellets of 10 at any range - the shotgun's falloff goes with its
 	pellets; the mauler's with FALLOFF alone) */
-	if (!sw_on(_sw_falloff) && !(i == 0 && sw_on(_sw_pellets)))
+	if (!sw_on(_sw_falloff) && !(i == 0 && sw_on(_sw_pellets) && h3_spec_round9()))
 		return scale;
+	if (i == 0 && !h3_spec_round9())
+		i = 2;
 	flown = projectile->projectile.odometer + distance3d(&projectile->object.position, point);
 	s = 1.0f - (flown - sw_falloff[i].full) / (sw_falloff[i].lower - sw_falloff[i].full);
 	s = PIN(s, 0.0f, 1.0f);

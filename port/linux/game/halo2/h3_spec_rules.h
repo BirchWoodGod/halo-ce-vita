@@ -16,6 +16,14 @@ after-load procs call h3_spec_game_state_loaded): the spec rules' own tables
 (weapons, semi-automatic pace, grenade fuses, AI rule state) are outside the
 saved game and are forgotten when it changes */
 unsigned long h3_spec_load_epoch(void);
+/* (build round 9) HALO_H3_SPEC_ROUND9=0: every change of the weapons round 9
+undone - Milestone B.1's rules (with HALO_H3_SPEC_DAMAGE_TABLE=0, B.1's
+default, its game exactly): the armor class from the general armor only,
+the shotgun's 2..4 falloff (and PELLETS without it), the laser counted from
+the press, a tap firing, its made beam's damage, RELEASE for every automatic
+weapon, PRESS 3, the Brute blow on bipeds on foot whatever the Brute holds,
+the rule tables kept through a load. Default 1 */
+boolean h3_spec_round9(void);
 void h3_spec_game_state_loaded(void);
 /* ... and it is a multiplayer game */
 boolean h3_spec_multiplayer(void);

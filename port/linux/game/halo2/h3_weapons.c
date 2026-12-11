@@ -1613,6 +1613,8 @@ H2_ALIGN static long h3w_material_armor_class_armors(struct h3_cache *cache, cha
 	unsigned long elements;
 	struct h3_cache_tag t;
 
+	boolean h3_spec_round9(void);
+
 	/* (the damage table and its class slots read first, h3w_dt) */
 	{
 		float probe[2];
@@ -1634,6 +1636,9 @@ H2_ALIGN static long h3w_material_armor_class_armors(struct h3_cache *cache, cha
 
 			armors[0] = h3_cache_string(cache, h3_cache_read32(cache, e + 0x10));   /* specific */
 			armors[1] = h3_cache_string(cache, h3_cache_read32(cache, e + 0xC));    /* general */
+			/* (HALO_H3_SPEC_ROUND9=0: the general armor only, as round 6) */
+			if (!h3_spec_round9())
+				armors[0] = NULL;
 			if (general_out && size)
 				snprintf(general_out, size, "%s", armors[1] ? armors[1] : "");
 			if (specific_out && size)
@@ -1641,6 +1646,8 @@ H2_ALIGN static long h3w_material_armor_class_armors(struct h3_cache *cache, cha
 			for (a = 0; a < 2; a++)
 			{
 				armor = armors[a];
+				if (!armor)
+					continue;
 				for (k = 0; k < H3W_ARMOR_CLASS_COUNT; k++)
 				{
 					if (armor && armor[0] && !strcmp(armor, h3w_armor_classes[k]))
@@ -1652,7 +1659,7 @@ H2_ALIGN static long h3w_material_armor_class_armors(struct h3_cache *cache, cha
 				}
 			}
 			/* (a global material of an armor the table lists nowhere: x1 for every group) */
-			if (armors[1] && armors[1][0] && h3w_dt.read && h3w_dt.slot_count > H3W_ARMOR_CLASS_COUNT)
+			if (armors[0] && armors[1] && armors[1][0] && h3w_dt.read && h3w_dt.slot_count > H3W_ARMOR_CLASS_COUNT)
 				return h3w_dt.slot_unlisted;
 		}
 		return NONE;
@@ -1664,6 +1671,8 @@ H2_ALIGN static long h3w_material_armor_class_armors(struct h3_cache *cache, cha
 /* the damage table's multiplier of a damage effect's groups (specific
 first, then general, as h3w_spartan_multipliers) on an armor; 1 none
 listed, -1 the table not read */
+boolean h3_spec_round9(void);
+
 H2_ALIGN static float h3w_armor_multiplier(struct h3_cache *cache, char const *general, char const *specific, long armor_class)
 {
 	char const *groups[2] = { specific, general };
@@ -1681,7 +1690,7 @@ H2_ALIGN static float h3w_armor_multiplier(struct h3_cache *cache, char const *g
 	if (armor_class < 0 || armor_class >= h3w_dt.slot_count || h3w_dt.slot_class[armor_class] < 0)
 		return 1.0f;
 	armors[0] = h3w_armor_classes[h3w_dt.slot_class[armor_class]];
-	armors[1] = h3w_dt.slot_general[armor_class][0] ? h3w_dt.slot_general[armor_class] : NULL;
+	armors[1] = h3w_dt.slot_general[armor_class][0] && h3_spec_round9() ? h3w_dt.slot_general[armor_class] : NULL;
 	for (g = 0; g < 2; g++)
 	{
 		if (!groups[g] || !groups[g][0])
