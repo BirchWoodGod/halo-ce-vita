@@ -98,6 +98,13 @@ static struct
 	long edge_refusals, edge_logged;    /* (h3-camp4: steps not taken toward a kill volume) */
 	long drop_refusals, drop_logged;    /* (h3-camp6: steps not taken off a drop) */
 	long steer_ticks, steer_jumps, steer_logged;  /* (h3-camp6: obstacles walked around / jumped) */
+	long seam_place_since;              /* (h3-camp6: the goal_since the seam place below was found for) */
+	short seam_place_kind;
+	long seam_place_index;
+	boolean seam_place_valid;
+	real_point3d seam_place;
+	boolean sub_valid;                  /* (h3-camp6: the way's own end when not the goal - a zone-set volume, an AI's place) */
+	real_point3d sub;
 	float steer_side;
 	long steer_until;
 	/* (h3-camp5, Fable camp4 C8: the last nav assist - its volume, clock and the put-backs then: one that ends in a put-back
@@ -210,6 +217,7 @@ static void play_path_search(long unit, real_point3d const *here)
 
 	h3p.path_clock = h3s.clock;
 	h3p.path_valid = FALSE;
+	h3p.sub_valid = FALSE;
 	start_surface = play_ground(here, &start);
 	goal_surface = play_ground(&h3p.goal, &goal);
 	/* (h3-camp3, Fable "nav assists toward zero": a goal over no ground of the made BSP - in the next BSP, past a seam -:
@@ -246,12 +254,51 @@ static void play_path_search(long unit, real_point3d const *here)
 		{
 			goal = best_ground;
 			goal_surface = play_ground(&best_ground, &goal);
+			h3p.sub = goal, h3p.sub_valid = TRUE;
 			if (h3s.clock - h3p.seam_goal_logged >= 300)
 			{
 				h3p.seam_goal_logged = h3s.clock;
 				run_event("path", "the goal at %.1f %.1f %.1f is in BSP %ld, not made: walks first to %s (zone set %s's trigger volume) at %.1f %.1f %.1f",
 					h3p.goal.x, h3p.goal.y, h3p.goal.z, goal_bsp, h3s.volumes[best].name, "the next", goal.x, goal.y, goal.z);
 			}
+		}
+	}
+	/* (h3-camp6: the goal's BSP in the zone set already - 100's beach and cell A, zone set 2 holds BSPs 0 and 2 -: the AI's own
+	places - the objectives' firing positions - on the made BSP's ground, the one nearest the goal (and nearer it than he is),
+	found once a goal; an AI stands there, so a person can walk there, and it is the made BSP's edge toward the goal.
+	HALO_H3_PLAY_SEAM_PLACE=0: not) */
+	if (goal_surface == NONE && start_surface != NONE && h3s.places && h3s.place_count > 0 &&
+		!(getenv("HALO_H3_PLAY_SEAM_PLACE") && !atoi(getenv("HALO_H3_PLAY_SEAM_PLACE"))))
+	{
+		if (h3p.seam_place_since != h3p.goal_since || h3p.seam_place_kind != h3p.goal_kind || h3p.seam_place_index != h3p.goal_index)
+		{
+			float mine = play_distance2d(here, &h3p.goal), best_d = 1.0e9f;
+			long k;
+
+			h3p.seam_place_since = h3p.goal_since, h3p.seam_place_kind = h3p.goal_kind, h3p.seam_place_index = h3p.goal_index;
+			h3p.seam_place_valid = FALSE;
+			for (k = 0; k < h3s.place_count; k++)
+			{
+				real_point3d p, ground;
+				float d;
+
+				p.x = h3s.places[k][0], p.y = h3s.places[k][1], p.z = h3s.places[k][2];
+				d = play_distance2d(&p, &h3p.goal);
+				if (d >= best_d || d > mine - 5.0f || fabsf(p.z - h3p.goal.z) > 25.0f)
+					continue;
+				if (play_ground(&p, &ground) == NONE || fabsf(ground.z - p.z) > 1.5f)
+					continue;
+				best_d = d, h3p.seam_place = ground, h3p.seam_place_valid = TRUE;
+			}
+			if (h3p.seam_place_valid)
+				run_event("path", "the goal at %.1f %.1f %.1f is over no ground of the made BSP: walks first to the AI's place nearest it on this BSP, "
+					"%.1f %.1f %.1f (%.1f units from it)", h3p.goal.x, h3p.goal.y, h3p.goal.z, h3p.seam_place.x, h3p.seam_place.y, h3p.seam_place.z, best_d);
+		}
+		if (h3p.seam_place_valid && play_distance2d(here, &h3p.seam_place) > 1.5f)
+		{
+			goal = h3p.seam_place;
+			goal_surface = play_ground(&h3p.seam_place, &goal);
+			h3p.sub = goal, h3p.sub_valid = TRUE;
 		}
 	}
 	if (goal_surface == NONE && start_surface != NONE && !(getenv("HALO_H3_PLAY_SEAM_GOAL") && !atoi(getenv("HALO_H3_PLAY_SEAM_GOAL"))))
@@ -330,6 +377,8 @@ static void play_path_search(long unit, real_point3d const *here)
 static void play_waypoint(real_point3d const *here, real_point3d *waypoint)
 {
 	*waypoint = h3p.goal;
+	if (h3p.sub_valid && !h3p.path_valid)
+		*waypoint = h3p.sub;
 	if (!h3p.path_valid)
 		return;
 	if (h3p.way_count > 0)
