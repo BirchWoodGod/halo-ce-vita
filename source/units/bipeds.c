@@ -4404,7 +4404,7 @@ boolean biped_update(
 
 			/* (port: below 0 as the Xbox's, but in a network game whose
 			version's layout says another height, network_distributed.c) */
-			if (rider_ejection &&
+			if (rider_ejection HALO2(&& __extension__ ({ /* port: a Halo 3 vehicle's riders thrown out by its own rule (spec h3/vehicles.md V2-F1, V2-F2: flyers and the Chopper never; the rest after the seat's turnover time) */ boolean h3_spec_vehicle_ejection_own(long vehicle_index); !h3_spec_vehicle_ejection_own(biped->object.parent_object_index); })) &&
 				vehicle->object.up.k<network_distributed_rider_ejection_up() &&
 				TEST_FLAG(vehicle->object.flags, _object_on_ground_bit))
 			{

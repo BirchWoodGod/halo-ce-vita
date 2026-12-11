@@ -2848,7 +2848,7 @@ void unit_died(
 	unit = unit_get(unit_index);
 	if (!feigned)
 	{
-		unit->unit.feign_death_timer = 0;
+		unit->unit.feign_death_timer = 0; HALO2(if (unit->object.type == _object_type_vehicle) { /* port: a Halo 3 vehicle's riders on its destruction (spec h3/vehicles.md V2-H5) */ void h3_spec_vehicle_died(long vehicle_index); h3_spec_vehicle_died(unit_index); })
 	}
 	else
 	{

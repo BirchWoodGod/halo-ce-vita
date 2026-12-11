@@ -10,9 +10,12 @@ the file's lines on it, so the setup screen, the Delta Guide and the games
 all get it the way they get a real pad (its Guide button too):
 
     wait MS                      nothing pressed for MS milliseconds
+    waittick N                   until the game's tick reaches N (a game running)
     press BUTTON[+BUTTON..] MS   held MS milliseconds (default 120), then let go
     hold BUTTON[+BUTTON..] MS    the same (for clarity in a script)
     stick left|right X Y MS      a stick at X Y (-1..1, y up) for MS, then centred
+    down BUTTON[+..] / up BUTTON  pressed until its "up" (with sticks and other buttons)
+    set left|right X Y           a stick put at X Y and left there
     mark TEXT                    a line in the log (screenshots are timed by it)
     part                         the start of the next run's lines: the game started
                                  again (SWITCH GAME, SETUP) plays the script from the
@@ -111,6 +114,15 @@ static int SDLCALL virtual_pad_thread(void *data)
 			continue;
 		if (!strcmp(verb, "wait") && sscanf(line, "%*s %ld", &ms) == 1)
 			SDL_Delay((Uint32)ms);
+		else if (!strcmp(verb, "waittick") && sscanf(line, "%*s %ld", &ms) == 1)
+		{
+			/* (build round 3: until the game's tick reaches N - a level's load time varies with the machine's load) */
+			long test_virtual_pad_game_tick(void);
+
+			while (test_virtual_pad_game_tick() < ms)
+				SDL_Delay(20);
+			platform_log("virtual pad: tick %ld reached", test_virtual_pad_game_tick());
+		}
 		else if (!strcmp(verb, "press") || !strcmp(verb, "hold"))
 		{
 			char copy[160];
@@ -140,8 +152,33 @@ static int SDLCALL virtual_pad_thread(void *data)
 			SDL_SetJoystickVirtualAxis(virtual_pad, right ? SDL_GAMEPAD_AXIS_RIGHTY : SDL_GAMEPAD_AXIS_LEFTY, 0);
 			SDL_Delay(80);
 		}
+		else if ((!strcmp(verb, "down") || !strcmp(verb, "up")) && sscanf(line, "%*s %159s", what) == 1)
+		{
+			/* (build round 3: held until its "up", so a stick and buttons can be
+			down together - driving with LT, RB while moving) */
+			platform_log("virtual pad: %s %s", verb, what);
+			buttons_set(what, !strcmp(verb, "down"));
+		}
+		else if (!strcmp(verb, "set") && sscanf(line, "%*s %159s %lf %lf", what, &x, &y) == 3)
+		{
+			/* ("set left|right X Y": the stick left there until the next set) */
+			int right = !strcmp(what, "right");
+
+			platform_log("virtual pad: set %s %.2f %.2f", what, x, y);
+			SDL_SetJoystickVirtualAxis(virtual_pad, right ? SDL_GAMEPAD_AXIS_RIGHTX : SDL_GAMEPAD_AXIS_LEFTX, (Sint16)(x * 32767.0));
+			SDL_SetJoystickVirtualAxis(virtual_pad, right ? SDL_GAMEPAD_AXIS_RIGHTY : SDL_GAMEPAD_AXIS_LEFTY, (Sint16)(-y * 32767.0));
+		}
 		else if (!strcmp(verb, "mark"))
+		{
 			platform_log("virtual pad: mark %s", line + 5);
+			/* (build round 3: "mark shot..." also saves the next frame to debug.screenshot_directory) */
+			if (!strncmp(line + 5, "shot", 4))
+			{
+				void halo_test_screenshot(void);
+
+				halo_test_screenshot();
+			}
+		}
 		else
 			platform_log("virtual pad: line not understood: %s", line);
 	}

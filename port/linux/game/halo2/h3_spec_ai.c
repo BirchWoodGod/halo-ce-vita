@@ -18,7 +18,8 @@ pausing); the rules here set what Halo 3's characters do inside them:
 - grenade rates (AM-11, G-7, B-4) by the variants' throw check delay;
 - the Brute's close-range charge and melee every 37-60 ticks (B-5) by its
   variant's charge range and its character's melee delay;
-- no panic when the leaders (Brutes) die (G-9, J-6);
+- Grunts flee with the chances of G-12 (0.25 a leader killed, 0.2 a friend);
+  Jackals do not (J-6);
 - Halo 3's combat status 0..9 (AM-1..AM-5, G-8) as a reported value
   derived from this engine's perception, logged (HALO_H3_SPEC_AI_LOG=1).
 */
@@ -175,13 +176,16 @@ boolean h3_spec_ai(void)
 /* (combined build, the Fable h3-build2 audit's F3) the AI firing patterns - the variants' rate of fire, burst
 length and error by the variant's name, and the bursts ended here - OFF by default: keyed on the variant name they
 also drove turret and vehicle weapons, and the Grunt plasma pistol moved away from the measured pattern. The other AI
-rules (status, Brute charge and melee delay, panic chances) stay. HALO_H3_SPEC_AI_FIRE=1: on, as round 2 */
+rules (status, Brute charge and melee delay, panic chances) stay. Build round 3: ON again by default - the audit's
+B7/B8 done (the measured weapons alone, the held weapon alone, the variant's own rate left, accuracy at its low bound;
+the Grunt's plasma pistol 4 rounds a burst, 7.6 ticks between them, against the disc's 4 and 7.2). HALO_H3_SPEC_AI_FIRE=0:
+off */
 static boolean sa_fire_patterns(void)
 {
 	static int on = -1;
 
 	if (on < 0)
-		on = getenv("HALO_H3_SPEC_AI_FIRE") && atoi(getenv("HALO_H3_SPEC_AI_FIRE"));
+		on = !(getenv("HALO_H3_SPEC_AI_FIRE") && !atoi(getenv("HALO_H3_SPEC_AI_FIRE")));
 	return on;
 }
 
@@ -245,17 +249,29 @@ static real sa_accuracy_now(long absolute, struct actor_datum *actor, long tick)
 		sa_actors[absolute].accuracy_tick = tick;
 	}
 	t = PIN((real)(tick - sa_actors[absolute].accuracy_tick) / (bounds[2] * TICKS_PER_SECOND), 0.0f, 1.0f);
+	/* (build round 3, the audit's B7: the measured Grunt held 7.2 ticks between rounds (p10 7, p90 8) for a whole
+	fight - the low bound's rate; when the accuracy rises in play is the spec's open S3: held at the low bound until
+	then. HALO_H3_SPEC_AI_ACCURACY_RAMP=1: the disc's rise over the difficulty's time, as round 2) */
+	if (!(getenv("HALO_H3_SPEC_AI_ACCURACY_RAMP") && atoi(getenv("HALO_H3_SPEC_AI_ACCURACY_RAMP"))))
+		t = 0.0f;
 	return sa_lerp(bounds[0], bounds[1], t);
 }
 
+static unsigned long sa_draw_seed;
+
 static short sa_interval_now(struct sa_rule const *rule, real accuracy)
 {
-	real rate;
+	real rate, ticks, fraction;
 
 	if (rule->rate[0] <= 0.0f)
 		return rule->held_interval;
 	rate = sa_lerp(rule->rate[0], rule->rate[1], accuracy);
-	return (short)MAX(1.0f, floorf((real)TICKS_PER_SECOND / rate + 0.5f));
+	/* (build round 3: 30 / rate ticks on average - 4 pulls a second is 7.5, drawn 7 or 8 -, not rounded to one
+	whole number of ticks) */
+	ticks = (real)TICKS_PER_SECOND / rate;
+	fraction = ticks - floorf(ticks);
+	sa_draw_seed = sa_draw_seed * 1103515245UL + 12345UL;
+	return (short)MAX(1.0f, floorf(ticks) + (((sa_draw_seed >> 16) & 0x7FFF) / 32768.0f < fraction ? 1.0f : 0.0f));
 }
 
 /* a length (ticks) drawn between the bounds at this accuracy */
@@ -292,8 +308,25 @@ static short sa_rule_of_name(char const *tag_name)
 	weapon_end = strchr(space + 1, ' ');
 	if (!weapon_end)
 		weapon_end = space + 1 + strlen(space + 1);
+	static int rows = -1;
+
+	/* (build round 4, the Fable h3-build3 audit's M4/F5: the Grunt's plasma pistol alone by default - the one row with a
+	valid measured run; the Jackal and Brute rows (and the spike rifle's "Brute in reach never pulls") had none and the
+	animation round owns Brute close range. HALO_H3_SPEC_AI_FIRE_ROWS=measured: round 3's (plasma pistol and spike rifle
+	rows), =all (or HALO_H3_SPEC_AI_FIRE_ALL=1): every row, as round 2) */
+	if (rows < 0)
+	{
+		char const *setting = getenv("HALO_H3_SPEC_AI_FIRE_ROWS");
+
+		rows = (getenv("HALO_H3_SPEC_AI_FIRE_ALL") && atoi(getenv("HALO_H3_SPEC_AI_FIRE_ALL"))) || (setting && !strcmp(setting, "all")) ? 2 :
+			setting && !strcmp(setting, "measured") ? 1 : 0;
+	}
 	for (r = 0; r < SA_RULE_COUNT; r++)
 	{
+		if (rows == 0 && (strcmp(sa_rules[r].character, "grunt*") || strcmp(sa_rules[r].weapon, "plasma_pistol")))
+			continue;
+		if (rows == 1 && strcmp(sa_rules[r].weapon, "plasma_pistol") && strcmp(sa_rules[r].weapon, "spike_rifle"))
+			continue;
 		if (sa_name_matches(sa_rules[r].character, name, (size_t)(space - name)) &&
 			strlen(sa_rules[r].weapon) == (size_t)(weapon_end - space - 1) &&
 			!strncmp(sa_rules[r].weapon, space + 1, (size_t)(weapon_end - space - 1)))
@@ -375,9 +408,15 @@ static void sa_variants_update(void)
 
 			/* (the engine's own pull spacing the rule's first interval; the
 			rules here end each burst and set each pull's next) */
-			variant->ranged_combat.rate_of_fire = first > 0 ? (real)TICKS_PER_SECOND / first : variant->ranged_combat.rate_of_fire;
-			variant->ranged_combat.burst_geometry.burst_duration_lower_bound = 10.0f;
-			variant->ranged_combat.burst_geometry.burst_duration_upper_bound = 10.0f;
+			/* (build round 3, the audit's F3: the variant's rate and burst lengths left as they are - they were the
+			whole variant's, a turret's or a vehicle's gun too; each burst is held open and ended per actor in
+			sa_bursts, on the held weapon alone. HALO_H3_SPEC_AI_VARIANT_RATE=1: overwritten, as round 2) */
+			if (getenv("HALO_H3_SPEC_AI_VARIANT_RATE") && atoi(getenv("HALO_H3_SPEC_AI_VARIANT_RATE")))
+			{
+				variant->ranged_combat.rate_of_fire = first > 0 ? (real)TICKS_PER_SECOND / first : variant->ranged_combat.rate_of_fire;
+				variant->ranged_combat.burst_geometry.burst_duration_lower_bound = 10.0f;
+				variant->ranged_combat.burst_geometry.burst_duration_upper_bound = 10.0f;
+			}
 			if (error > 0.0f)
 				variant->ranged_combat.projectile_error_angle = error * 0.017453292f;
 			if (rule->grenade_delay > 0.0f)
@@ -547,6 +586,21 @@ static void sa_bursts(long absolute, long actor_index, struct actor_datum *actor
 	if (sa_actors[absolute].rule == NONE)
 		return;
 	rule = &sa_rules[sa_actors[absolute].rule];
+	/* (build round 3, the audit's B8/F3: the pattern is the held weapon's - an actor in a vehicle or on a turret, or
+	holding another weapon than its variant's, fires as the engine has it) */
+	{
+		struct unit_datum *unit = actor->meta.unit_index != NONE ? (struct unit_datum *)object_try_and_get(actor->meta.unit_index) : NULL;
+		short slot = unit ? unit->unit.current_weapon_index : NONE;
+		long weapon = unit && slot >= 0 && slot < MAXIMUM_WEAPONS_PER_UNIT ? unit->unit.weapon_object_indices[slot] : NONE;
+		char const *weapon_name = weapon != NONE && object_try_and_get(weapon) ? tag_get_name(object_get(weapon)->definition_index) : NULL;
+
+		if (!unit || unit->object.parent_object_index != NONE || !weapon_name || !strstr(weapon_name, rule->weapon))
+		{
+			sa_actors[absolute].previous_fire_state = actor->control.fire_state;
+			sa_actors[absolute].previous_trigger_delay = actor->control.trigger_delay_timer;
+			return;
+		}
+	}
 	/* spec h3/ai-brute.md B-5: a Brute with its target in reach never went
 	back to shooting: no burst while in the charge range (the engine's charge
 	check waits for the trigger to be off), the pause held there */
@@ -576,7 +630,10 @@ static void sa_bursts(long absolute, long actor_index, struct actor_datum *actor
 			short length = sa_span_draw(rule->burst, accuracy, sa_draw((unsigned long)actor_index, (unsigned long)tick, 1));
 			short interval = sa_interval_now(rule, accuracy);
 
-			sa_actors[absolute].rounds_wanted = (short)(1 + (interval > 0 ? length / interval : 0));
+			/* (build round 3: the rounds that fit in the burst's length at the pull spacing - 0.8-1.6 s at 7.5 ticks:
+			3-6, median 4, AM-7's median 4; round 2's one more made the median 6) */
+			sa_actors[absolute].rounds_wanted = (short)MAX(1, interval > 0 ? (length * 2 + interval) / (2 * interval) : 1);
+			sa_draw_seed = (unsigned long)actor_index * 2654435761UL + (unsigned long)tick;
 		}
 		sa_actors[absolute].rounds_fired = 0;
 		sa_actors[absolute].burst_tick = tick;

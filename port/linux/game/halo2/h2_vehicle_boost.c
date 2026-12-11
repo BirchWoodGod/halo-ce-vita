@@ -383,7 +383,13 @@ real h2_vehicle_boost_scale(long vehicle_index)
 	long slot;
 
 	if (!h2vb.halo2 || h2vb.scenario != global_scenario_index || (slot = h2vb_slot(vehicle_index, FALSE)) == NONE)
-		return 1.0f;
+	{
+		/* (Halo 3 builder round 3: a Halo 3 vehicle on Halo 2's force model - the Banshee - boosts by the Halo 3 spec's
+		rule, h3_spec_vehicles.c; 1 otherwise, and always on a Halo 2 level) */
+		real h3_spec_vehicle_boost_scale(long vehicle_index);
+
+		return h3_spec_vehicle_boost_scale(vehicle_index);
+	}
 	return 1.0f + (h2vb.kinds[h2vb.vehicles[slot].kind].peak_power - 1.0f) * h2vb.vehicles[slot].power;
 }
 

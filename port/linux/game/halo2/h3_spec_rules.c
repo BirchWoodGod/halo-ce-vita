@@ -14,14 +14,19 @@ The rules here:
   rate (spec h3/damage.md D-2, D-4; grenades.md X-3), except a rifle or
   pistol melee and the Banshee bomb, which stop at the shield (spec
   h3/animation-gameplay.md A-5; grenades.md X-3);
-- an explosion's distance to a biped is measured to one point of its body:
-  0.35 above its feet, 0.22 behind its origin (spec h3/grenades.md X-2);
+- an explosion's distance to a biped is measured to its body capsule's
+  surface, from outside or inside (spec h3/grenades.md X-2c, round 3: a
+  Spartan's axis 0.16-0.55 above its feet, radius 0.175);
 - an explosion's damage on that distance: the high value to the inner
   radius, linear down to the low value at the outer radius, nothing beyond
   (spec h3/grenades.md section 1, X-1: this engine's own rule given the
   disc's values: damage minimum = low, both bounds = high, radii);
-- a missile pod, Banshee bomb or Gauss explosion inside the body (within
-  0.13 of the point) kills (spec h3/grenades.md X-4);
+- six explosives add a fixed extra within 0.15 of the body's surface (the
+  spike zone, spec h3/grenades.md X-4c, round 3: on a Spartan missile pod
+  and Banshee bomb +75, Gauss and rocket +100, Scorpion shell +200, Hornet
+  missile +50);
+- a campaign landing's shield hit shrinks with the shield (spec
+  h3/damage.md D-17d, round 3);
 - multiplayer body regeneration: 90 ticks after the shield is full again,
   1/150 of the body a tick (spec h3/damage.md D-11); no falling damage in
   multiplayer (spec h3/damage.md D-16).
@@ -43,6 +48,9 @@ The rules here:
 
 boolean halo3_mode_active(void);
 boolean h3_level_direct_loaded(void);
+
+/* (build round 4: X-4c's spike zone is being dealt: the Banshee bomb's stop at the shield off) */
+static boolean sr_spike_on;
 void platform_log(char const *format, ...);
 
 boolean h3_spec_rules(void)
@@ -83,9 +91,9 @@ boolean h3_spec_damage_stops_at_shield(long definition_index)
 	name = tag_get_name(definition_index);
 	if (!name)
 		return FALSE;
-	/* spec h3/grenades.md X-3: the Banshee bomb, no spill-over outside the body */
+	/* spec h3/grenades.md X-3: the Banshee bomb, no spill-over outside the body (X-4c: its spike zone kills) */
 	if (strstr(name, "banshee") && strstr(name, "bomb"))
-		return TRUE;
+		return !sr_spike_on;
 	length = strlen(name);
 	if (strncmp(name, "h2\\weapons\\h3_", 14) || length < 6 || strcmp(name + length - 6, " melee"))
 		return FALSE;
@@ -103,14 +111,18 @@ the biped's origin - (distance to the nearest point of its axis) - radius,
 (the spec's "use 0.2") .. 0.52; Grunt 0.19, 0.00 .. 0.38. Other objects and
 other bipeds: their bounding centre, as before (radius 0). Returns the
 radius; point = the axis's nearest point to the epicenter. */
+/* (build round 4: spec h3/grenades.md X-2c replaces X-2's sizes - those are the shape the hit point is reported on, not
+the one the damage uses: Spartan standing radius 0.175, axis 0.16 .. 0.55; crouched 0.176, 0.175 .. 0.325; Brute 0.220,
+0.22 .. 0.53; Grunt 0.148, "at or below 0.10" .. 0.40 (0.10 taken). And the distance from inside is to the surface too,
+not 0: damage.c takes |axis distance - radius|) */
 struct sr_capsule { char const *name; real radius, bottom, top; };
 static struct sr_capsule const sr_capsules[] =
 {
-	{ "cyborg", 0.222f, 0.235f, 0.520f },
-	{ "brute", 0.245f, 0.2f, 0.52f },
-	{ "grunt", 0.19f, 0.0f, 0.38f },
+	{ "cyborg", 0.175f, 0.16f, 0.55f },
+	{ "brute", 0.220f, 0.22f, 0.53f },
+	{ "grunt", 0.148f, 0.10f, 0.40f },
 };
-static struct sr_capsule const sr_capsule_crouched = { "cyborg", 0.214f, 0.210f, 0.295f };
+static struct sr_capsule const sr_capsule_crouched = { "cyborg", 0.176f, 0.175f, 0.325f };
 
 real h3_spec_explosion_capsule(long object_index, real_point3d const *epicenter, real_point3d *point)
 {
@@ -142,39 +154,66 @@ real h3_spec_explosion_capsule(long object_index, real_point3d const *epicenter,
 	return c->radius;
 }
 
-/* spec h3/grenades.md X-4: missile pod, Banshee bomb and Gauss explosions
-inside the body kill a full Spartan (round 2's capsule: distance 0 = inside;
-the same blasts 0.17-0.22 from round 1's centre point, near the surface, did
-not) */
-#define SR_DIRECT_RADIUS 0.0f
+/* spec h3/grenades.md X-4c (build round 4, replacing X-4's "inside the body kills"): a "direct hit" is the spike zone -
+the blast centre within 0.15 wu of the body's surface, from either side (a blast at the body's centre, 0.17 from the
+surface, gets none). Six explosives add a fixed extra there; on a Spartan (the only body it was measured on): missile
+pod +75 (of 52.5), Banshee bomb +75 (of 70), Gauss +100 (of 20), rocket +100 (of 120), Scorpion shell +200 (of 140),
+Hornet missile +50 (of 30: 80, not a kill). Given as the blast's multiplier on the high value (every one of the six is
+inside its inner radius there). The rest have no spike. Returns 1 when none */
+#define SR_SPIKE_RADIUS 0.15f
 
-boolean h3_spec_explosion_kills_inside(long definition_index, real distance)
+
+static real sr_spike_scale(long definition_index, real distance)
 {
+	static struct { char const *part, *also; float high, extra; } const spikes[] =
+	{
+		{ "missile_pod", NULL, 52.5f, 75.0f }, { "banshee", "bomb", 70.0f, 75.0f }, { "gauss", NULL, 20.0f, 100.0f },
+		{ "hornet", NULL, 30.0f, 50.0f }, { "scorpion", NULL, 140.0f, 200.0f }, { "tank_shell", NULL, 140.0f, 200.0f },
+		{ "rocket", NULL, 120.0f, 100.0f },
+	};
 	char const *name;
+	long k;
 
-	if (distance > SR_DIRECT_RADIUS || definition_index == NONE || !h3_spec_rules())
-		return FALSE;
-	name = tag_get_name(definition_index);
-	return name && (strstr(name, "missile_pod") || (strstr(name, "banshee") && strstr(name, "bomb")) ||
-		strstr(name, "gauss"));
+	if (distance > SR_SPIKE_RADIUS || definition_index == NONE || !h3_spec_rules() || !(name = tag_get_name(definition_index)))
+		return 1.0f;
+	for (k = 0; k < (long)NUMBEROF(spikes); k++)
+	{
+		if (strstr(name, spikes[k].part) && (!spikes[k].also || strstr(name, spikes[k].also)))
+			return 1.0f + spikes[k].extra / spikes[k].high;
+	}
+	return 1.0f;
 }
 
-/* (damage.c) the same for one object - combined build, the Fable h3-build2 audit's F6: the spec measured the kill on a
-full Spartan only, so only a Spartan biped (the player's: masterchief / spartan in its tag's name) is killed inside;
-Brutes, Grunts, Elites, Hunters and the rest take the blast as before. HALO_H3_INSIDE_KILL_ALL=1: anyone, as round 2 */
-boolean h3_spec_explosion_kills_inside_object(long object_index, long definition_index, real distance)
+/* (damage.c) the multiplier for one object's share of a blast at DISTANCE from its surface - the combined build's F6
+kept: only a Spartan biped (masterchief / spartan / the MP cyborg in its tag's name); others as the blast. While it is
+not 1, the Banshee bomb's "stops at the shield" is off (X-4c: its spike kills). HALO_H3_INSIDE_KILL_ALL=1: anyone */
+real h3_spec_explosion_spike_object(long object_index, long definition_index, real distance)
 {
 	struct object_datum *object;
 	char const *name;
+	real scale = sr_spike_scale(definition_index, distance);
 
-	if (!h3_spec_explosion_kills_inside(definition_index, distance))
-		return FALSE;
-	if (getenv("HALO_H3_INSIDE_KILL_ALL") && atoi(getenv("HALO_H3_INSIDE_KILL_ALL")))
-		return TRUE;
-	if (object_index == NONE || !(object = object_try_and_get(object_index)) || object->object.type != _object_type_biped)
-		return FALSE;
-	name = tag_get_name(object->definition_index);
-	return name && (strstr(name, "masterchief") || strstr(name, "spartan"));
+	sr_spike_on = FALSE;
+	if (scale == 1.0f)
+		return 1.0f;
+	if (!(getenv("HALO_H3_INSIDE_KILL_ALL") && atoi(getenv("HALO_H3_INSIDE_KILL_ALL"))))
+	{
+		if (object_index == NONE || !(object = object_try_and_get(object_index)) || object->object.type != _object_type_biped)
+			return 1.0f;
+		name = tag_get_name(object->definition_index);
+		if (!name || !(strstr(name, "masterchief") || strstr(name, "spartan") || strstr(name, "cyborg")))
+			return 1.0f;
+	}
+	sr_spike_on = TRUE;
+	if (getenv("HALO_H3_SPEC_LOG") && atoi(getenv("HALO_H3_SPEC_LOG")))
+		platform_log("h3 spec: explosion %s on %lx at %.3f from the surface: the spike zone, x%.3f", tag_get_name(definition_index),
+			(unsigned long)object_index, distance, scale);
+	return scale;
+}
+
+void h3_spec_explosion_spike_done(void)
+{
+	sr_spike_on = FALSE;
 }
 
 /* ---------- falls */
@@ -458,6 +497,28 @@ static long sr_player_holder(long weapon_index)
 	return weapon->object.parent_object_index;
 }
 
+/* (build round 3, the audit's B8: spec h3/ai-model.md section 8 - "an AI battle rifle pull is a 3-round burst", the
+weapon's own fire rule) the holder whose fire the weapon table rules: a player's, or any unit's battle rifle.
+HALO_H3_AI_BR_BURST=0: the player's alone, as round 2 */
+static long sr_rule_holder(long weapon_index)
+{
+	static int ai_burst = -1;
+	long holder = sr_player_holder(weapon_index);
+	struct object_datum *weapon;
+	char const *name;
+
+	if (holder != NONE)
+		return holder;
+	if (ai_burst < 0)
+		ai_burst = !(getenv("HALO_H3_AI_BR_BURST") && !atoi(getenv("HALO_H3_AI_BR_BURST")));
+	if (!ai_burst || !(weapon = object_try_and_get(weapon_index)) || weapon->object.parent_object_index == NONE ||
+		!(name = tag_get_name(weapon->definition_index)) || !strstr(name, "h3_battle_rifle"))
+	{
+		return NONE;
+	}
+	return TEST_FLAG(_object_mask_unit, object_get(weapon->object.parent_object_index)->object.type) ? weapon->object.parent_object_index : NONE;
+}
+
 /* (review B3) a pending burst ends when its weapon changes holder or is
 dropped, reloads or runs dry, or no round followed for 6 ticks */
 static void sr_burst_check(long i, long weapon_index)
@@ -467,7 +528,7 @@ static void sr_burst_check(long i, long weapon_index)
 
 	if (sr_weapons.pending[i] <= 0)
 		return;
-	if (!weapon || sr_player_holder(weapon_index) != sr_weapons.holder[i] || weapon->weapon.magazines[0].state != 0 ||
+	if (!weapon || sr_rule_holder(weapon_index) != sr_weapons.holder[i] || weapon->weapon.magazines[0].state != 0 ||
 		weapon->weapon.magazines[0].rounds_loaded <= 0 || now - sr_weapons.pending_tick[i] > 6 || now < sr_weapons.pending_tick[i])
 	{
 		sr_weapons.pending[i] = 0;
@@ -522,7 +583,7 @@ boolean h3_spec_weapon_may_fire(long weapon_index)
 		return FALSE;
 	if (!h3_spec_rules() || (interval = sr_weapon_interval(weapon_index)) <= 0)
 		return TRUE;
-	if (sr_player_holder(weapon_index) == NONE)
+	if (sr_rule_holder(weapon_index) == NONE)
 	{
 		/* (review B4: an AI's weapon keeps the AI's rules, h3_spec_ai.c) */
 		static long logged[8];
@@ -577,7 +638,7 @@ void h3_spec_weapon_fired(long weapon_index)
 {
 	long i, now = (long)game_time_get();
 
-	if (!h3_spec_rules() || sr_player_holder(weapon_index) == NONE || sr_weapon_interval(weapon_index) <= 0)
+	if (!h3_spec_rules() || sr_rule_holder(weapon_index) == NONE || sr_weapon_interval(weapon_index) <= 0)
 		return;
 	sr_weapons_validate();
 	for (i = 0; i < SR_MAXIMUM_WEAPONS; i++)
@@ -599,7 +660,7 @@ void h3_spec_weapon_fired(long weapon_index)
 		/* (a new shot or burst: its first round) */
 		sr_weapons.last_start[i] = now;
 		sr_weapons.pending[i] = (short)(sr_weapon_burst - 1);
-		sr_weapons.holder[i] = sr_player_holder(weapon_index);
+		sr_weapons.holder[i] = sr_rule_holder(weapon_index);
 	}
 	sr_weapons.pending_tick[i] = now;
 }
@@ -702,6 +763,27 @@ boolean h3_spec_player_fall(long biped_index, real collision_velocity, boolean i
 	k = sr_landings.next++ % 8;
 	sr_landings.biped[k] = biped_index;
 	sr_landings.tick[k] = tick;
+	/* (build round 4) spec h3/damage.md D-17d: the hit shrinks with the shield the unit lands with - the share of the
+	full-shield hit 1 at 1.0, 0.467 at 0.75, 0.183 at 0.5, nothing at 0.3 or below (and so never the body): straight
+	lines between the measured points (INFERRED between them; the spec: "close to shield^2.5, not a straight line") */
+	{
+		static float const points[4][2] = { { 0.3f, 0.0f }, { 0.5f, 0.183f }, { 0.75f, 0.467f }, { 1.0f, 1.0f } };
+		real shield = unit->object.shield_vitality, share = 0.0f;
+		int q;
+
+		if (shield >= 1.0f)
+			share = 1.0f;
+		for (q = 1; q < 4 && shield < 1.0f; q++)
+		{
+			if (shield > points[q - 1][0] && shield <= points[q][0])
+				share = points[q - 1][1] + (points[q][1] - points[q - 1][1]) * (shield - points[q - 1][0]) / (points[q][0] - points[q - 1][0]);
+		}
+		if (sr_fuse_log > 0)
+			platform_log("h3 spec: player fall %lx: shield %.3f, the landing's share %.3f", (unsigned long)biped_index, shield, share);
+		if (share <= 0.0f)
+			return TRUE;
+		s = MIN(s, 1.0f) * share;
+	}
 	d = damage_effect_definition_get(f->falling_damage.index);
 	saved = d->damage;
 	d->damage.damage_minimum = 0.0f;

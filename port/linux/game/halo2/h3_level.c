@@ -3572,6 +3572,12 @@ H3_ALIGN static void water_volumes_read(struct h3_cache *cache, unsigned long sc
 	unsigned long bsps;
 
 	h3_water_begin();
+	{
+		/* (build round 3) the structure design's soft ceilings: h3_spec_vehicles.c */
+		void h3_soft_ceilings_begin(void);
+
+		h3_soft_ceilings_begin();
+	}
 	/* (the objects' water density, object definition 0x1B, by name: the
 	weapons, equipment, vehicles and crates the level may make. The
 	globals' water material - flotation ratios 0.3 0.7 1.0 1.3 1.7, drag k
@@ -3606,6 +3612,35 @@ H3_ALIGN static void water_volumes_read(struct h3_cache *cache, unsigned long sc
 		long count = 0, i;
 		unsigned long instances;
 
+		if (design != NONE && h3_cache_tag_get(cache, design, &t) && t.group_tag == 'sddt' && t.address)
+		{
+			/* (build round 3: its soft ceilings - 0x10, 0x14 each: 0 name, 4 kind, 8 triangles of 0x44: plane,
+			bounding sphere, three corners - for h3_spec_vehicles.c, spec h3/vehicles.md V2-W3) */
+			void h3_soft_ceiling_add(long kind, float const values[17]);
+			long ceilings = 0, c;
+			unsigned long ceiling_block;
+
+			if (h3_cache_block(cache, t.address + 0x10, 0x14, &ceilings, &ceiling_block))
+			{
+				for (c = 0; c < ceilings; c++)
+				{
+					long kind = h3_cache_read16(cache, ceiling_block + 0x14 * c + 4), triangle_count = 0, k;
+					unsigned long triangles;
+
+					if (!h3_cache_block(cache, ceiling_block + 0x14 * c + 8, 0x44, &triangle_count, &triangles))
+						continue;
+					for (k = 0; k < triangle_count; k++)
+					{
+						float values[17];
+						int q;
+
+						for (q = 0; q < 17; q++)
+							values[q] = h3_cache_readf(cache, triangles + 0x44 * k + 4 * q);
+						h3_soft_ceiling_add(kind | (c << 8), values); /* (build round 4: the list entry in bits 8+, spec h3/soft-ceilings.md is per entry) */
+					}
+				}
+			}
+		}
 		if (design == NONE || !h3_cache_tag_get(cache, design, &t) || t.group_tag != 'sddt' || !t.address ||
 			!h3_cache_block(cache, t.address + 0x34, 0x2C, &count, &instances))
 		{
@@ -27286,7 +27321,12 @@ done:
 	}
 	/* (and its water volumes: every BSP's, in parts too) */
 	if (ok && !part_only)
+	{
+		void h3_soft_ceilings_commit(void);
+
 		h3_water_commit();
+		h3_soft_ceilings_commit();
+	}
 	geometry_close(&build->bsp_geometry);
 	neighbours_close();
 	geometry_close(&build->sky_geometry);

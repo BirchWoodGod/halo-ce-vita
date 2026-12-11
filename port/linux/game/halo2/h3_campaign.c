@@ -29,6 +29,7 @@ a starting location of the squad in bits 16..28), the index below.
 
 #include "cseries.h"
 #include "h3_campaign.h"
+boolean h3_spec_rules(void);
 
 #if defined(HALO_LINUX) && !defined(HALO_VITA) && !defined(HALO_GXM_NULL)
 
@@ -1885,6 +1886,12 @@ static void h3cin_end(boolean skipped)
 	h3cin.return_bsp = NONE;
 }
 
+/* (build round 3, h3_ai.c's range probe - the Fable h3-build2 audit's H1) whether a cinematic plays now */
+boolean h3_campaign_cinematic_playing(void)
+{
+	return h3cin.playing != NONE;
+}
+
 /* (a script's call of a cinematic) played: the calling thread sleeps until it ends */
 static boolean h3cin_start(long c, long thread)
 {
@@ -1998,6 +2005,22 @@ static void h3cin_update(void)
 		if (s->bsp >= 0 && s->bsp != h3_level_parts_installed())
 		{
 			int state = h3_level_part_request_urgent(s->bsp);
+
+			/* (build round 3, the Fable h3-build2 audit's H2: the tick the scene's part was published at depended on
+			the worker's wall-clock time (54-80 on The Ark), so a recorded campaign could not replay exactly. Under the
+			determinism check - HALO_DETERMINISM, or HALO_H3_PARTS_WAIT=1 - the game waits for the part here, as a
+			teleport's switch and the return switch do: the switch at the tick the scene asks, every run. Play
+			otherwise holds the frame while the game ticks, as before; HALO_H3_SPEC_RULES=0 too) */
+			if (state != 2 && state != 3 && h3_spec_rules() && ((getenv("HALO_DETERMINISM") && *getenv("HALO_DETERMINISM")) ||
+				(getenv("HALO_H3_PARTS_WAIT") && atoi(getenv("HALO_H3_PARTS_WAIT")))))
+			{
+				unsigned long long waited = vita_host_time_us();
+
+				while ((state = h3_level_part_request_urgent(s->bsp)) != 2 && state != 3 && vita_host_time_us() - waited < 120000000ULL)
+					Sleep(5);
+				platform_log("h3 cinematics: scene %s: waited %.0f ms for structure BSP %ld's part (deterministic switch)", s->name,
+					(vita_host_time_us() - waited) / 1e3, s->bsp);
+			}
 
 			if (state == 2)
 			{
@@ -8327,8 +8350,9 @@ void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario)
 		o->left[0] = o->up[1] * o->forward[2] - o->up[2] * o->forward[1];
 		o->left[1] = o->up[2] * o->forward[0] - o->up[0] * o->forward[2];
 		o->left[2] = o->up[0] * o->forward[1] - o->up[1] * o->forward[0];
-		platform_log("h3 level: kill trigger %s (volume %d): corner %.1f %.1f %.1f, extents %.1f %.1f %.1f", o->name, (int)index,
-			o->corner[0], o->corner[1], o->corner[2], o->extents[0], o->extents[1], o->extents[2]);
+		platform_log("h3 level: kill trigger %s (volume %d): corner %.1f %.1f %.1f, extents %.1f %.1f %.1f, forward %.2f %.2f %.2f, up %.2f %.2f %.2f",
+			o->name, (int)index, o->corner[0], o->corner[1], o->corner[2], o->extents[0], o->extents[1], o->extents[2], o->forward[0],
+			o->forward[1], o->forward[2], o->up[0], o->up[1], o->up[2]);
 	}
 }
 
@@ -8557,15 +8581,57 @@ void h3_kill_volumes_update(void)
 
 		if (biped)
 		{
-			if (TEST_FLAG(object->object.damage_flags, _object_dead_bit) || object->object.parent_object_index != NONE)
+			/* (build round 3, spec h3/vehicles.md V2-W1: a rider too - High Ground's shoreline kills the driver
+			the update his vehicle carries him in; HALO_H3_SPEC_RULES=0: riders skipped, as before) */
+			if (TEST_FLAG(object->object.damage_flags, _object_dead_bit) ||
+				(object->object.parent_object_index != NONE && !h3_spec_rules()))
+			{
 				continue;
+			}
 		}
 		else if (object->object.parent_object_index != NONE)
 			continue;
+		/* (V2-W1: the vehicle itself stays - rolled on and stopped, not taken; spec round 4 V4-10: a kill volume does
+		nothing to a vehicle (Last Resort's sea floor: undamaged) and one past a floorless edge falls without end,
+		undamaged (z -836 after 20 s). Round 4, the Fable h3-build3 audit's F7: so it falls on, and only once it is
+		far out of anyone's sight - 1000 wu below the world, empty - is it taken, so none falls for the rest of a match) */
+		else if (object->object.type == _object_type_vehicle && h3_spec_rules())
+		{
+			long child;
+			boolean ridden = FALSE;
+
+			if (!floor_rule || !bsp || object->object.position.z >= bsp->world_bounds.z0 - 1000.0f)
+				continue;
+			for (child = object->object.first_child_object_index; child != NONE && !ridden; child = object_get(child)->object.next_object_index)
+			{
+				struct object_datum *c = object_get(child);
+
+				ridden = c->object.type == _object_type_biped && !TEST_FLAG(c->object.damage_flags, _object_dead_bit);
+			}
+			if (ridden)
+				continue;
+			platform_log("h3 level: below the world: %s %08lx at %.1f %.1f %.1f taken (spec h3/vehicles.md V2-W1)",
+				tag_get_name(object->definition_index), (unsigned long)iterator.index, center.x, center.y, center.z);
+			object_delete(iterator.index);
+			h3k.taken++;
+			continue;
+		}
 		for (k = 0; k < h3k.count && !kill_volume_holds(&h3k.volumes[k], &center); k++)
 			;
 		if (biped && floor_rule && bsp && object->object.position.z < bsp->world_bounds.z0 - 5.0f)
 			below = TRUE;
+		/* (build round 4, spec h3/vehicles.md V4-1: High Ground's shoreline is a vertical kill plane at y -49.4 (+-0.1)
+		from x -25 to +5 (measured; no further), every height, that kills any biped crossing it - a rider or on foot - in
+		the same update, whatever its vitality; vehicles are not touched. Its own rule, apart from kill_water2's box, which
+		lies below the rider. Shown as that box's kill. The bounding centre: a rider's own position is its seat's) */
+		if (biped && k == h3k.count && !below && h3_spec_rules() && strstr(h3k.map, "deadlock") && center.y < -49.4f &&
+			center.x > -25.5f && center.x < 5.5f)
+		{
+			for (k = 0; k < h3k.count && strcmp(h3k.volumes[k].name, "kill_water2"); k++)
+				;
+			if (k == h3k.count)
+				below = TRUE;
+		}
 		if (k == h3k.count && !below)
 		{
 			/* (on its feet a second running: a place taken mid-fall over

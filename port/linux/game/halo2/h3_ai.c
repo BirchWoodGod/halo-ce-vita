@@ -638,6 +638,7 @@ static struct
 	real_point3d at;
 	long last_tick, stood_tick, placed_tick;
 	short encounter;
+	short stood_bsp;   /* (build round 3: the structure BSP he was stood in) */
 	boolean seen;
 } h3r = { .asked = -1 };
 
@@ -697,6 +698,28 @@ static void h3r_encounter_prepare(struct encounter_definition *encounter)
 
 /* the player's place: `distance` from the squad's middle, on the ground, the
 most of its starting locations in plain sight (the squad's own facing first) */
+/* (build round 3, the Fable h3-build2 audit's H1) the squad placed once the level's opening cinematic is over and
+the level is back in the structure BSP the player was stood in: placed while the cinematic's BSP was in (its part
+published first, at a tick that varied with the machine's load) the squad never moved, even after the return.
+HALO_H3_AI_RANGE_NO_WAIT=1: at the fixed tick, as before */
+static boolean h3r_cinematic_wait(long tick)
+{
+	boolean h3_campaign_cinematic_playing(void);
+	static long logged = -1;
+
+	if (getenv("HALO_H3_AI_RANGE_NO_WAIT") && atoi(getenv("HALO_H3_AI_RANGE_NO_WAIT")))
+		return TRUE;
+	if (!h3_campaign_cinematic_playing() && global_structure_bsp_index == h3r.stood_bsp)
+		return TRUE;
+	if (logged < 0 || tick - logged >= 300)
+	{
+		logged = tick;
+		platform_log("h3 range: tick %ld: the squad waits (%s, structure BSP %d, the player stood in %d)", tick,
+			h3_campaign_cinematic_playing() ? "a cinematic plays" : "another BSP in", (int)global_structure_bsp_index, (int)h3r.stood_bsp);
+	}
+	return FALSE;
+}
+
 static boolean h3r_place_find(struct encounter_definition *encounter, real_point3d *place, real_point3d *middle)
 {
 	struct squad_definition *squad = TAG_BLOCK_GET_ELEMENT(&encounter->squads, 0, struct squad_definition);
@@ -1651,6 +1674,7 @@ H2_ALIGN static void h3_ai_update_body(void)
 		float d;
 
 		h3r.stood_tick = tick;
+		h3r.stood_bsp = global_structure_bsp_index;
 		for (i = 0; i < scenario->ai_encounters.count; i++)
 		{
 			encounter = TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, i, struct encounter_definition);
@@ -1708,7 +1732,7 @@ H2_ALIGN static void h3_ai_update_body(void)
 	}
 	if (h3r.encounter == NONE)
 		return;
-	if (!h3r.placed_tick && tick >= h3r.stood_tick + 60)
+	if (!h3r.placed_tick && tick >= h3r.stood_tick + 60 && h3r_cinematic_wait(tick))
 	{
 		encounter = TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, h3r.encounter, struct encounter_definition);
 		h3r_encounter_prepare(encounter);
