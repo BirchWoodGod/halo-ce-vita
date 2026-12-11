@@ -1620,7 +1620,16 @@ static void play_update(long unit)
 		return;
 	}
 	/* the goal, every 1.5 s */
-	if (h3s.clock % 45 == 0 && h3p.goal_kind != _play_goal_enemy && h3p.goal_kind != _play_goal_control)
+	/* (h3-camp6: an enemy walked up to for 10 s gives way to what the scripts wait for - b0's 050 walked from one far Flood
+	form he saw to the next from 433 s to 702 s while enc_warehouse waited for him in tv_ta_01, never chosen: play_choose
+	was not asked while the goal was an enemy. He still faces and fires at the enemy he sees. HALO_H3_PLAY_ENEMY_HOLD=1: as
+	before) */
+	static int enemy_hold = -1;
+
+	if (enemy_hold < 0)
+		enemy_hold = getenv("HALO_H3_PLAY_ENEMY_HOLD") && atoi(getenv("HALO_H3_PLAY_ENEMY_HOLD"));
+	if (h3s.clock % 45 == 0 && h3p.goal_kind != _play_goal_control &&
+		(h3p.goal_kind != _play_goal_enemy || (!enemy_hold && h3s.clock >= h3p.goal_since && h3s.clock - h3p.goal_since > 300)))
 		play_choose(unit, &here);
 
 	if (seated && !h3p.was_seated)
