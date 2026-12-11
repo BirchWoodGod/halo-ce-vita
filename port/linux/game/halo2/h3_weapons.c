@@ -850,6 +850,14 @@ H2_ALIGN static boolean h3w_model_add_look(struct build *build, struct h2w_model
 			n = (short)m->node_count++;
 		}
 		node_map[i] = n;
+		if (getenv("HALO_H3_NODE_LOG") && strstr(h3_cache_tag_name(cache, mode_tag), getenv("HALO_H3_NODE_LOG")))
+		{
+			float const *q = (float const *)(c + 0x18), *tr = (float const *)(c + 0xC);
+
+			platform_log("h3 weapons: %s node %ld '%s' parent %d -> %d: t %.3f %.3f %.3f q %.3f %.3f %.3f %.3f scale %.3f",
+				h3_cache_tag_name(cache, mode_tag), i, name, (int)parent, (int)n, tr[0], tr[1], tr[2], q[0], q[1], q[2], q[3],
+				*(float const *)(c + 0x28));
+		}
 	}
 	/* markers */
 	if (h3_cache_block(cache, t.address + H3W_MODE_MARKER_GROUPS, H3W_MODE_MARKER_GROUP_SIZE, &group_count, &groups))

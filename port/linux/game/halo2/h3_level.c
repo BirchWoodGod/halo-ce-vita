@@ -3738,7 +3738,11 @@ boolean h3_level_water_pass_values(long index, float time, int has_base_map, flo
 		work/h3-water/ref-web, the notes) */
 		reflection = env_float("HALO_H3_WATER_REFLECTION", 1.5f);
 		fresnel_power = env_float("HALO_H3_WATER_FRESNEL_POWER", 5.0f);
-		cube_gamma = env_float("HALO_H3_WATER_CUBE_GAMMA", 1.0f);
+		/* (rfix1: by default the environment map's own curve - a gamma one's texels squared to light, a linear
+		one's as they are. Read as light before, Valhalla's z_cubemap_temp (a gamma map) reflected 4-9 x too
+		bright: the lake's far reach, all reflection at a grazing angle, a flat white. HALO_H3_WATER_CUBE_GAMMA=1 as
+		before, =2 squared whatever the map) */
+		cube_gamma = env_float("HALO_H3_WATER_CUBE_GAMMA", 0.0f);
 		cube_mips = env_float("HALO_H3_WATER_CUBE_MIPS", -1000.0f);
 		slope_scale = env_float("HALO_H3_WATER_SLOPE_SCALE", 1.0f);
 		light = env_float("HALO_H3_WATER_LIGHT", 0.0f);
@@ -3830,7 +3834,7 @@ boolean h3_level_water_pass_values(long index, float time, int has_base_map, flo
 			u[10][0] = w->water_diffuse[0] * scale, u[10][1] = w->water_diffuse[1] * scale, u[10][2] = w->water_diffuse[2] * scale;
 		}
 	}
-	u[21][3] = cube_gamma;
+	u[21][3] = cube_gamma > 0.0f ? cube_gamma : w->cube_curve >= 0 && w->cube_curve != 3 ? 2.0f : 1.0f;
 	/* (the reflection's most blur: the environment map's own smallest level) */
 	u[22][3] = cube_mips > -999.0f ? cube_mips : w->cube_mips;
 	u[22][0] = fresnel_power;
@@ -5110,6 +5114,10 @@ H3_ALIGN static short water_gather(struct build *build, struct shader *s, unsign
 		/* (its environment map's own levels under the first: Halo 3 blurs the
 		reflection no further than the map's smallest level) */
 		w->cube_mips = cube_tag != NONE ? (float)image[0x14] : 16.0f;
+		w->cube_curve = cube_tag != NONE ? (int)image[0x15] : -1;
+		if (cube_tag != NONE)
+			platform_log("h3 level: water: environment map %s: curve %d, %d mip levels under the first", h3_cache_tag_name(cache, cube_tag),
+				w->cube_curve, (int)image[0x14]);
 	}
 	if (w->waveshape != 0 || slope_tag == NONE || w->reflection != 1 || cube_tag == NONE)
 	{
@@ -5653,6 +5661,16 @@ H3_ALIGN static short shader_index(struct build *build, long tag)
 		int option = template_option(build, template_tag, 1) == 5 && bitmap_is_real(build, illum_detail_tag) ? 100 : 101;
 
 		shader_constant(build, postprocess, template_tag, "albedo_color", albedo);
+		/* (rfix1: a halogram whose base map is a stand-in - color_black, gray_50_percent: Crow's Nest's light
+		volumes hb_light_volume_barracks, hb_light_volume_fan, light_volume_b, albedo colour 0.83-1 over the stand-in -
+		is drawn by its self-illumination alone too, as one whose albedo colour is black: before, only a black albedo
+		colour counted, and those fans were drawn as their grey stand-in base added at full strength - stacked white
+		sheets by the command centre's stairs. Their illumination's own intensity (0.01-0.19, 1 for light_volume_b)
+		sets their strength. HALO_H3_HALOGRAM_STAND_IN_BASE=0: as before) */
+		if (env_float("HALO_H3_HALOGRAM_STAND_IN_BASE", 1.0f) != 0.0f)
+		{
+			albedo[0] = albedo[1] = albedo[2] = 0.0f;
+		}
 		if (illum_tag != NONE && bitmap_is_real(build, illum_tag) && albedo[0] + albedo[1] + albedo[2] < 0.05f)
 		{
 			long product = bitmap_product(build, option, illum_tag, illum_scale, illum_detail_tag, illum_detail_scale, NONE, NULL);
