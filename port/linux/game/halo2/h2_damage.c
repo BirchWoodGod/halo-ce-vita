@@ -1310,13 +1310,15 @@ H2_ALIGN void h2_spec_stuck_damage(long object_index, long definition_index, uns
 			definition_index != NONE ? tag_get_name(definition_index) : "-", *total_damage,
 			TEST_FLAG(damage_flags, _damage_area_of_effect_bit) ? 1 : 0, object->object.body_vitality);
 	}
-	/* (h2-build7, audit item 10: "then the explosion hits everyone else" - the grenade's own blast does not land on
-	the biped it was stuck to, in the update the 400 went in: the spec's 3x overshield took 200 in all, 9.45 left) */
+	/* (h2-build7, audit item 10: "then the explosion hits everyone else" - the grenade's own damage (its blast, its
+	other effects) does not land again on the biped it was stuck to, in the update the 400 went in: the spec's 3x
+	overshield took 200 in all, 9.45 left) */
 	if (h2_spec_stuck_spared.object == object_index && h2_spec_stuck_spared.tick == (long)game_time_get() &&
-		TEST_FLAG(damage_flags, _damage_area_of_effect_bit))
+		definition_index != NONE && tag_get_name(definition_index) && strstr(tag_get_name(definition_index), "grenade"))
 	{
 		if (HALO_ENV_ONCE("HALO_H2_SPEC_AREA_LOG"))
-			platform_log("h2 spec stuck: %08lx: its own grenade's blast %.1f -> 0 (D-15b: the others)", (unsigned long)object_index, *total_damage);
+			platform_log("h2 spec stuck: %08lx: its own grenade's %s %.1f (area %d) -> 0 (D-15b: the others)", (unsigned long)object_index,
+				tag_get_name(definition_index), *total_damage, TEST_FLAG(damage_flags, _damage_area_of_effect_bit) ? 1 : 0);
 		*total_damage = 0.0f;
 		return;
 	}
