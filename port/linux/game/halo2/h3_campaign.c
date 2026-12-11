@@ -2577,6 +2577,36 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 				return TRUE;
 			}
 		}
+		/* (h3-camp6, STAND-IN: a machine the scripts made that this engine does not make - 120's monitor_boss_device, 343 Guilty
+		Spark's body in the control room, which the scripts attach the boss to and test with (< (object_get_shield
+		monitor_boss_device) 0.2) at the mission's end: forced in round 5's h-120 - reads the shield of the nearest living
+		actor not on the player's side within 25 units of its place, the boss the player fights here. None there: not known,
+		as before. HALO_H3_DEVICE_SHIELD_ACTOR=0: not known) */
+		if (index >= 0 && index < h3s.object_count && object_there(index) && h3s.objects[index].type == 7 && h3s.objects[index].has_position &&
+			name && !strcmp(expression_text(name), "object_get_shield") &&
+			!(getenv("HALO_H3_DEVICE_SHIELD_ACTOR") && !atoi(getenv("HALO_H3_DEVICE_SHIELD_ACTOR"))))
+		{
+			struct object_iterator iterator;
+			struct object_datum *other;
+			real_point3d at;
+			float best = 25.0f * 25.0f;
+			boolean found = FALSE;
+
+			at.x = h3s.objects[index].position[0], at.y = h3s.objects[index].position[1], at.z = h3s.objects[index].position[2];
+			object_iterator_new(&iterator, _object_mask_biped, 0);
+			while ((other = object_iterator_next(&iterator)) != NULL)
+			{
+				float d = distance_squared3d(&other->object.position, &at);
+
+				if (d >= best || TEST_FLAG(other->object.damage_flags, _object_dead_bit) || other->object.owner_team_index == CE_TEAM_PLAYER ||
+					other->object.owner_team_index == CE_TEAM_HUMAN || ((struct unit_datum *)other)->unit.actor_index == NONE)
+					continue;
+				best = d, found = TRUE;
+				*value = other->object.shield_vitality;
+			}
+			if (found)
+				return TRUE;
+		}
 		if (index == NONE || index >= h3s.object_count || object_there(index))
 			return FALSE;
 		*value = -1.0f;
