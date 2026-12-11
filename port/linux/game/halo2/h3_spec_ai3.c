@@ -26,10 +26,18 @@ builder round 2. On a Halo 3 campaign level only.
   steering round cover) and blows up as a plasma grenade (its detonation
   effect) within 1.6 wu of it or 200 updates after the leader's death
   (G-14, G-12);
-- jackal: a Jackal turns to its target; its arm shield stops rounds by the
-  side they come from against its facing the update before (J-8d: -35..+15
-  deg 2 in 3, its left never): no damage, no reaction (spec h3/ai-jackal.md
-  J-8, J-8d; rounds 3-4);
+- jackal: its arm shield stops rounds by the side they come from against
+  its body facing one update before the round (J-8d: -35..+15 deg 2 in 3,
+  its left never): no damage, no reaction (spec h3/ai-jackal.md J-8, J-8d;
+  rounds 3-5). Round 5: the Jackal is no longer turned to its target (the
+  spec does not ask it: J-14, it keeps its own facing about half the time) -
+  rule "jackalturn", OFF;
+- blow (round 5): a Brute's melee blow is area damage at its own body -
+  centred 0.05 wu ahead of its origin, 0.03 to its right, 0.28-0.37 up, for
+  the five updates from the hit's update (17), every biped whose capsule is
+  within 0.5 wu of the centre hit once a swing, full to 0.30 then less to the
+  edge (spec h3/ai-brute.md B-23d); the engine's own key-frame blow stands
+  down for a Brute while it is on;
 - hunter: a Hunter's front (within 72 deg of its facing, INFERRED between the
   measured 45 and 99) and its back plates (hits 0.9 wu or more above its
   feet from behind) take no damage from rounds; its sides and back take them
@@ -93,7 +101,11 @@ them on one committed binary) */
 fixed and shown - back ON; jackal (H-3) rebuilt to spec round 4's J-8d,
 shares drawn per round (not yet the shield as geometry), and the turn to
 the target changes how Jackals fight: OFF until it is shown) */
-#define A3_OFF_BY_DEFAULT "allies", "tackle", "hunter", "accuracy", "jackal"
+/* (build round 5: the rules shown on the round's proof binary come out of this list - impl.md: blow (B-23d, a landed
+blow on the player and on a Marine), jackal (J-8d with the facing one update earlier, no turn), accuracy (AM-14, hits
+per round rising over ~15 s and starting again on a new target). Still OFF: allies (the campaign's follow ring stands
+down - an owner's call, impl.md), tackle, hunter (not placeable by the test range), jackalturn (not in the spec)) */
+#define A3_OFF_BY_DEFAULT "allies", "tackle", "hunter", "jackalturn"
 
 enum
 {
@@ -118,6 +130,9 @@ static struct
 		long accuracy_target;       /* (AM-14) */
 		long accuracy_since;
 		real base_error, written_error;
+		long blow_swing;            /* (B-23d) the tick its swing began */
+		long blow_hit[8];           /* (B-23d) whom this swing has hit */
+		short blow_hits;
 	} u[A3_UNITS];
 	struct
 	{
@@ -381,12 +396,22 @@ H2_ALIGN boolean h3_ai3_damage_blocked(struct damage_data const *damage, long ob
 		drawn here per round from those shares (a3_roll on the tick, the unit
 		and the round), a STAND-IN */
 		boolean h3_anim_facing_before(long unit_index, real *i, real *j);
+		boolean h3_anim_facing_earlier(long unit_index, real *i, real *j);
 		real bx, by, signed_angle, draw, share;
-		boolean stopped;
+		boolean stopped, known;
+		static int earlier = -1;
 
 		if (!a3_is_round(damage) || damage->epicenter.z - object->object.position.z < 0.3f)
 			return FALSE;
-		if (h3_anim_facing_before(object_index, &bx, &by) && bx * bx + by * by > 1e-4f)
+		/* (build round 5: the body facing one update earlier than round 4's - as the tick before this one began -,
+		so a facing the last update's hard ping or turn already moved is not the one read. HALO_H3_AI3_JACKAL_EARLIER=0:
+		round 4's, as this tick began) */
+		if (earlier < 0)
+			earlier = !(getenv("HALO_H3_AI3_JACKAL_EARLIER") && !atoi(getenv("HALO_H3_AI3_JACKAL_EARLIER")));
+		known = earlier ? h3_anim_facing_earlier(object_index, &bx, &by) : FALSE;
+		if (!known)
+			known = h3_anim_facing_before(object_index, &bx, &by);
+		if (known && bx * bx + by * by > 1e-4f)
 		{
 			fx = bx;
 			fy = by;
@@ -403,8 +428,9 @@ H2_ALIGN boolean h3_ai3_damage_blocked(struct damage_data const *damage, long ob
 		draw = a3_roll((long)game_time_get() * 64 + (a3.rounds_seen++ & 63), object_index, 3);
 		stopped = draw < share;
 		if (a3.log)
-			platform_log("h3 ai3 %ld: jackal %lx: a round %+.0f deg off its facing (+ its left) %s", (long)game_time_get(),
-				(unsigned long)object_index, signed_angle, stopped ? "stopped by the arm shield" : "reaches the body");
+			platform_log("h3 ai3 %ld: jackal %lx: a round %+.0f deg off its facing (+ its left) %s (%.2f up)", (long)game_time_get(),
+				(unsigned long)object_index, signed_angle, stopped ? "stopped by the arm shield" : "reaches the body",
+				damage->epicenter.z - object->object.position.z);
 		if (!stopped)
 			return FALSE;
 		a3.blocked_jackal++;
@@ -510,6 +536,181 @@ the animation's key frame (logged with its frame). */
 #define A3_MELEE_HIT 17
 #define A3_MELEE_END 0.45f
 
+/* ---------- B-23d: the Brute's blow as area damage at its own body (build round 5)
+
+Spec h3/ai-brute.md B-23d: for five consecutive updates from the update the
+hit lands in (update 17 after the melee animation starts, B-23), the
+brute_melee damage is applied as area damage centred 0.05 wu in front of the
+Brute's origin, 0.03 to its right and 0.30-0.37 above its feet (rising 0.28
+-> 0.37 over the five); a target is hit when the distance from the centre to
+its body capsule is under 0.5 wu (grenades X-2c's capsule: Spartan r 0.175,
+axis 0.16-0.55), full damage to 0.30, then less to the edge: points = (25 +
+20 f) x the difficulty's scale, f 1 at 0.30 and below, 0 at 0.50; each target
+once a swing, in the first of the five updates it is in range. This engine's
+own blow (units.c, at the made animation's key frame: area damage from the
+Brute's bounding centre by the effect's own radii) stands down for a Brute
+while this is on. Done as the engine's area damage does it: the damage effect
+the engine's AI melee picks (the unit's melee damage, or its weapon's for
+non-players), the AOE bit, scale = f - the engine's (1 - scale) x minimum +
+scale x high, which is the spec's 25 + 20 f where the effect is minimum 25,
+high 45 (logged); the difficulty scale is the engine's own (ai_adjust_damage).
+Capsules: Spartan / Brute / Grunt as X-2c (h3_spec_rules.c's table); a
+Marine, ODST, Elite or Jackal the Spartan's (INFERRED: not measured).
+The made Brute's melee damage effect is the stand-in's (1000 points: run
+d2-blowp), so for the blow it is given the spec's values for its one
+application - minimum 25, high 45 - and put back (as h3_spec_rules.c's
+landing does with the falling effect). The blow does not hurt the Brute's
+own side (its team: INFERRED - the spec measured it on the player only). */
+#define A3_BLOW_UPDATES 5
+#define A3_BLOW_REACH 0.50f
+#define A3_BLOW_FULL 0.30f
+
+/* the unit's melee damage effect as unit_cause_melee_damage picks it */
+static long a3_melee_effect(long unit_index, struct unit_datum *unit)
+{
+	struct unit_definition *definition = unit_definition_get(unit->definition_index);
+	long effect = definition->unit.melee_damage.index;
+	long weapon_index = unit_inventory_get_weapon(unit_index, unit->unit.current_weapon_index);
+
+	if (weapon_index != NONE)
+	{
+		struct weapon_definition *weapon = weapon_definition_get(weapon_get(weapon_index)->definition_index);
+
+		if (TEST_FLAG(weapon->weapon.flags, _weapon_non_players_use_melee_damage_bit))
+			effect = weapon->weapon.melee_attack_damage.index;
+	}
+	return effect;
+}
+
+/* the distance from POINT to the biped's body capsule's surface (0 inside), the capsule's nearest axis point in *AT */
+static real a3_capsule_distance(struct object_datum const *biped, real_point3d const *point, real_point3d *at)
+{
+	static struct { char const *name; real radius, bottom, top; } const capsules[] =
+	{
+		{ "brute", 0.220f, 0.22f, 0.53f }, { "grunt", 0.148f, 0.10f, 0.40f }, { "", 0.175f, 0.16f, 0.55f },
+	};
+	char const *name = a3_short_name(biped->definition_index);
+	real dx, dy, dz, d;
+	int k;
+
+	for (k = 0; k < (int)NUMBEROF(capsules) - 1 && !strstr(name, capsules[k].name); k++)
+		;
+	at->x = biped->object.position.x;
+	at->y = biped->object.position.y;
+	at->z = PIN(point->z, biped->object.position.z + capsules[k].bottom, biped->object.position.z + capsules[k].top);
+	dx = point->x - at->x;
+	dy = point->y - at->y;
+	dz = point->z - at->z;
+	d = sqrtf(dx * dx + dy * dy + dz * dz) - capsules[k].radius;
+	return MAX(d, 0.0f);
+}
+
+H2_ALIGN boolean h3_ai3_blow_owns(long unit_index)
+{
+	struct object_datum *unit = object_try_and_get(unit_index);
+
+	return unit && TEST_FLAG(_object_mask_unit, unit->object.type) && a3_is(unit, "brute") &&
+		((struct unit_datum *)unit)->unit.player_index == NONE && h3_ai3_on("blow");
+}
+
+static void a3_blow_update(long unit_index, struct unit_datum *unit, long tick)
+{
+	long slot = a3_slot(unit_index), swing = tick - unit->object.animation.state.frame_index, effect;
+	short frame = unit->object.animation.state.frame_index, step, hit = A3_MELEE_HIT;
+	struct object_iterator iterator;
+	struct object_datum *other;
+	real fx = unit->object.forward.i, fy = unit->object.forward.j, fl = sqrtf(fx * fx + fy * fy);
+	real_point3d centre;
+
+	if (a3.u[slot].blow_swing != swing)
+	{
+		a3.u[slot].blow_swing = swing;
+		a3.u[slot].blow_hits = 0;
+	}
+	/* (the hit's update: B-23's 17 for the swings measured there (armored / combat melee); the berserk ones their own,
+	B-22: the tackle 25 updates after it starts, the unarmed punch 9) */
+	{
+		struct animation_graph *graph = animation_graph_definition_get(unit->object.animation.animation_graph_index);
+		struct animation const *animation = graph && unit->object.animation.state.index != NONE ?
+			TAG_BLOCK_GET_ELEMENT(&graph->animations, unit->object.animation.state.index, struct animation) : NULL;
+
+		if (animation && strstr(animation->name, "tackle"))
+			hit = 25;
+		else if (animation && strstr(animation->name, "berserk"))
+			hit = 9;
+	}
+	if (frame < hit || frame >= hit + A3_BLOW_UPDATES || fl < 1e-4f || (effect = a3_melee_effect(unit_index, unit)) == NONE)
+		return;
+	fx /= fl;
+	fy /= fl;
+	step = (short)(frame - hit);
+	/* (0.05 ahead, 0.03 to its right - the right of a facing (fx, fy) is (fy, -fx) -, 0.28 -> 0.37 up over the five) */
+	centre.x = unit->object.position.x + fx * 0.05f + fy * 0.03f;
+	centre.y = unit->object.position.y + fy * 0.05f - fx * 0.03f;
+	centre.z = unit->object.position.z + 0.28f + 0.09f * (real)step / (real)(A3_BLOW_UPDATES - 1);
+	object_iterator_new(&iterator, _object_mask_biped, 0);
+	while ((other = object_iterator_next(&iterator)) != NULL)
+	{
+		real_point3d at;
+		real d, f;
+		short k;
+		struct damage_data data;
+
+		if (iterator.index == unit_index || other->object.parent_object_index != NONE ||
+			TEST_FLAG(other->object.damage_flags, _object_dead_bit) || other->object.owner_team_index == unit->object.owner_team_index ||
+			fabsf(other->object.position.x - centre.x) > 1.5f || fabsf(other->object.position.y - centre.y) > 1.5f)
+		{
+			continue;
+		}
+		d = a3_capsule_distance(other, &centre, &at);
+		if (d >= A3_BLOW_REACH)
+			continue;
+		for (k = 0; k < a3.u[slot].blow_hits && a3.u[slot].blow_hit[k] != iterator.index; k++)
+			;
+		if (k < a3.u[slot].blow_hits)
+			continue;
+		if (a3.u[slot].blow_hits < (short)NUMBEROF(a3.u[slot].blow_hit))
+			a3.u[slot].blow_hit[a3.u[slot].blow_hits++] = iterator.index;
+		f = d <= A3_BLOW_FULL ? 1.0f : (A3_BLOW_REACH - d) / (A3_BLOW_REACH - A3_BLOW_FULL);
+		damage_data_new(&data, effect);
+		SET_FLAG(data.flags, _damage_area_of_effect_bit, TRUE);
+		data.location = unit->object.location;
+		data.owner_object_index = unit_index;
+		data.owner_team_index = unit->object.owner_team_index;
+		data.owner_player_index = unit->unit.player_index;
+		data.origin = data.epicenter = centre;
+		vector_from_points3d(&centre, &at, &data.direction);
+		if (normalize3d(&data.direction) < 1e-4f)
+		{
+			data.direction.i = fx;
+			data.direction.j = fy;
+			data.direction.k = 0.0f;
+		}
+		data.scale = f;
+		{
+			real shield = other->object.shield_vitality, body = other->object.body_vitality;
+			real most_shield = object_get_maximum_shield_vitality(iterator.index, FALSE), most_body = object_get_maximum_body_vitality(iterator.index, FALSE);
+			struct damage_effect_definition *definition = (struct damage_effect_definition *)tag_get('jpt!', effect);
+			struct damage_definition saved = definition->damage;
+
+			definition->damage.damage_minimum = 25.0f;
+			definition->damage.damage_lower_bound = definition->damage.damage_upper_bound = 45.0f;
+			object_cause_damage(&data, iterator.index, NONE, NONE, NONE, NULL);
+			definition->damage = saved;
+			a3.melee_hits++;
+			platform_log("h3 ai3 %ld: brute %lx blow (update %d of the swing, %d of 5) hits %s %lx: %.2f wu from its capsule "
+				"(origins %.2f apart), f %.2f (25 + 20 f = %.1f before the difficulty): shield %.3f -> %.3f (%.1f points), body %.3f -> %.3f (%.1f points)", tick,
+				(unsigned long)unit_index, (int)frame, (int)step + 1, a3_short_name(other->definition_index), (unsigned long)iterator.index,
+				d, sqrtf((other->object.position.x - unit->object.position.x) * (other->object.position.x - unit->object.position.x) +
+					(other->object.position.y - unit->object.position.y) * (other->object.position.y - unit->object.position.y)),
+				f, 25.0f + 20.0f * f, shield, other->object.shield_vitality, (shield - other->object.shield_vitality) * most_shield,
+				body, other->object.body_vitality, (body - other->object.body_vitality) * most_body);
+		}
+	}
+	if (a3.log && step == A3_BLOW_UPDATES - 1 && !a3.u[slot].blow_hits)
+		platform_log("h3 ai3 %ld: brute %lx blow: nothing within %.2f wu in its five updates", tick, (unsigned long)unit_index, A3_BLOW_REACH);
+}
+
 /* the swing's damage: the unit's melee damage effect (or its weapon's for
 non-players, as the engine's AI melee picks it), dealt to the target */
 static void a3_melee_update(long tick)
@@ -526,11 +727,14 @@ static void a3_melee_update(long tick)
 		real dx, dy, d, step;
 
 		if (!unit || !a3_is((struct object_datum *)unit, "brute") || unit->object.parent_object_index != NONE ||
-			(unit->unit.animation.state != _unit_state_melee_attack && unit->unit.animation.state != _unit_state_melee_airborne))
+			(unit->unit.animation.state != _unit_state_melee_attack && unit->unit.animation.state != _unit_state_melee_airborne &&
+			unit->unit.animation.state != _unit_state_leap_melee))
 		{
 			continue;
 		}
 		frame = unit->object.animation.state.frame_index;
+		if (h3_ai3_on("blow"))
+			a3_blow_update(actor->meta.unit_index, unit, tick);
 		target = a3_living(a3_target_unit(actor));
 		if (frame == 0 && a3.log)
 		{
@@ -552,7 +756,7 @@ static void a3_melee_update(long tick)
 			platform_log("h3 ai3 %ld: brute %lx swing's update %d: target at %.2f wu", tick, (unsigned long)actor->meta.unit_index, A3_MELEE_HIT,
 				sqrtf(dx * dx + dy * dy));
 		}
-		if (!target || frame >= A3_MELEE_HIT)
+		if (!target || frame >= A3_MELEE_HIT || !h3_ai3_on("melee"))
 			continue;
 		dx = target->object.position.x - unit->object.position.x;
 		dy = target->object.position.y - unit->object.position.y;
@@ -747,7 +951,28 @@ level or a scenery/instance object - the nearest way round of 30, 60, 90,
 120 deg, on the side it took last. A local steer, no path search: a STAND-IN
 for the engine's own path, which these runs never took (the engine's
 berserk Grunt stood where it was, c2-pack-k) */
-static void a3_steer(long unit_index, struct unit_datum *unit, long slot, real *rx, real *ry, real d, char const *what, long tick)
+/* is there ground under (x, y) within DROP below z (and not above z + 1)? its height in *GZ */
+static boolean a3_ground_at(real x, real y, real z, real drop, real *gz)
+{
+	real_point3d from;
+	real_vector3d ray;
+	struct collision_result collision;
+
+	from.x = x;
+	from.y = y;
+	from.z = z + 1.0f;
+	ray.i = ray.j = 0.0f;
+	ray.k = -(1.0f + drop);
+	if (!collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+		FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit), &from, &ray, NONE, &collision))
+	{
+		return FALSE;
+	}
+	*gz = collision.point.z;
+	return TRUE;
+}
+
+static boolean a3_steer(long unit_index, struct unit_datum *unit, long slot, real *rx, real *ry, real d, char const *what, long tick)
 {
 	static real const offsets[] = { 0.0f, 30.0f, 60.0f, 90.0f, 120.0f };
 	int k, side;
@@ -764,14 +989,18 @@ static void a3_steer(long unit_index, struct unit_datum *unit, long slot, real *
 			real sign = (real)(a3.u[slot].detour_side ? a3.u[slot].detour_side : 1) * (side ? -1.0f : 1.0f);
 			real angle = offsets[k] * 0.017453292f * sign;
 			real ox = x * cosf(angle) - y * sinf(angle), oy = x * sinf(angle) + y * cosf(angle);
-			real reach = MIN(1.5f, d);
+			real reach = MIN(1.5f, d), ground_z;
 			real_vector3d ray;
 			struct collision_result collision;
 
 			ray.i = ox * reach;
 			ray.j = oy * reach;
 			ray.k = 0.0f;
-			if (!collision_test_vector(flags, &unit->object.bounding_sphere_center, &ray, unit_index, &collision))
+			/* (build round 5: the pack's walk tests each step for ground too - 1 wu ahead, no drop past 1.2 wu - so it
+			does not walk off a ledge or a bridge; the kamikaze's run does not) */
+			if (!collision_test_vector(flags, &unit->object.bounding_sphere_center, &ray, unit_index, &collision) &&
+				(strcmp(what, "pack") || a3_ground_at(unit->object.position.x + ox * MIN(1.0f, d), unit->object.position.y + oy * MIN(1.0f, d),
+					unit->object.position.z, 1.2f, &ground_z)))
 			{
 				found = TRUE;
 				if (k)
@@ -786,6 +1015,7 @@ static void a3_steer(long unit_index, struct unit_datum *unit, long slot, real *
 			}
 		}
 	}
+	return found;
 }
 
 static void a3_packs_update(long tick)
@@ -883,9 +1113,30 @@ static void a3_packs_update(long tick)
 				d = sqrtf(dx * dx + dy * dy);
 				if (d < 0.01f)
 					dx = 1.0f, dy = 0.0f, d = 1.0f;
-				a3.e[e].fallback.x = cx + dx / d * 13.0f;
-				a3.e[e].fallback.y = cy + dy / d * 13.0f;
-				a3.e[e].fallback.z = cz;
+				/* (build round 5, the Fable Milestone B audit: the point is tested for ground - 13 wu, else nearer (10, 7,
+				4); none: the pack's middle, where it stands) */
+				{
+					static real const reach[] = { 13.0f, 10.0f, 7.0f, 4.0f };
+					int q;
+					real gz = cz;
+
+					a3.e[e].fallback.x = cx;
+					a3.e[e].fallback.y = cy;
+					a3.e[e].fallback.z = cz;
+					for (q = 0; q < (int)NUMBEROF(reach); q++)
+					{
+						if (a3_ground_at(cx + dx / d * reach[q], cy + dy / d * reach[q], cz, 3.0f, &gz))
+						{
+							a3.e[e].fallback.x = cx + dx / d * reach[q];
+							a3.e[e].fallback.y = cy + dy / d * reach[q];
+							a3.e[e].fallback.z = gz;
+							break;
+						}
+					}
+					if (q)
+						platform_log("h3 ai3 %ld: encounter %ld: no ground 13 wu away: fall back %s", tick, e,
+							q < (int)NUMBEROF(reach) ? "nearer" : "nowhere (stands)");
+				}
 			}
 		}
 		data_iterator_new(&iterator, actor_data);
@@ -952,8 +1203,16 @@ static void a3_packs_update(long tick)
 		scripted = cinematic_in_progress() || actor->state.command_list_index != NONE || unit->object.parent_object_index != NONE;
 		if (a3.u[slot].kamikaze_since != NONE)
 		{
-			long since = tick - a3.u[slot].kamikaze_since;
+			long since;
 
+			/* (build round 5, the Fable Milestone B audit: the timer and the blast stand down in a cinematic or under a
+			script - the clock held where it was) */
+			if (scripted)
+			{
+				a3.u[slot].kamikaze_since++;
+				continue;
+			}
+			since = tick - a3.u[slot].kamikaze_since;
 			if (target && a3_distance((struct object_datum *)unit, target) <= 1.6f)
 				a3_kamikaze_blow(actor->meta.unit_index, (struct object_datum *)unit, "within 1.6 wu of its target");
 			else if (since >= A3_KAMIKAZE_TIMEOUT)
@@ -1035,11 +1294,21 @@ static void a3_packs_update(long tick)
 			{
 				real rx = dx / d, ry = dy / d;
 
-				a3_steer(actor->meta.unit_index, unit, slot, &rx, &ry, d, "pack", tick);
-				unit->unit.desired_facing_vector.i = rx;
-				unit->unit.desired_facing_vector.j = ry;
-				unit->unit.desired_facing_vector.k = 0.0f;
-				a3_move(actor->meta.unit_index, unit, rx, ry, speed, tick);
+				if (a3_steer(actor->meta.unit_index, unit, slot, &rx, &ry, d, "pack", tick))
+				{
+					unit->unit.desired_facing_vector.i = rx;
+					unit->unit.desired_facing_vector.j = ry;
+					unit->unit.desired_facing_vector.k = 0.0f;
+					a3_move(actor->meta.unit_index, unit, rx, ry, speed, tick);
+				}
+				else
+				{
+					/* (round 5: no way with ground under it - it stands) */
+					unit->unit.throttle.i = unit->unit.throttle.j = unit->unit.throttle.k = 0.0f;
+					a3_move_speed_set(actor->meta.unit_index, 0.04f, tick);
+					if (a3.log && tick % 15 == 0)
+						platform_log("h3 ai3 %ld: grunt %lx falls back: no step with ground under it: stands", tick, (unsigned long)actor->meta.unit_index);
+				}
 			}
 			if (a3.log && tick % 15 == 0)
 			{
@@ -1109,6 +1378,9 @@ static void a3_accuracy_update(long tick)
 		target = a3_target_unit(actor);
 		if (target != a3.u[slot].accuracy_target)
 		{
+			if (a3.log && target != NONE)
+				platform_log("h3 ai3 %ld: accuracy: actor %lx on a new target %lx: its error back to x2.00, x1 after %.0f s (AM-14)", tick,
+					(unsigned long)actor->meta.unit_index, (unsigned long)target, settle_seconds[a3_difficulty()]);
 			a3.u[slot].accuracy_target = target;
 			a3.u[slot].accuracy_since = tick;
 		}
@@ -1118,7 +1390,55 @@ static void a3_accuracy_update(long tick)
 		t = PIN((real)(tick - a3.u[slot].accuracy_since) / (settle_seconds[a3_difficulty()] * TICKS_PER_SECOND), 0.0f, 1.0f);
 		actor->control.burst_error = a3.u[slot].base_error * (2.0f - t);
 		a3.u[slot].written_error = actor->control.burst_error;
+		if (a3.log && target != NONE && (tick - a3.u[slot].accuracy_since) % 75 == 0 && tick > a3.u[slot].accuracy_since)
+			platform_log("h3 ai3 %ld: accuracy: actor %lx %.1f s on its target: error x%.2f (%.2f deg)", tick, (unsigned long)actor->meta.unit_index,
+				(real)(tick - a3.u[slot].accuracy_since) / TICKS_PER_SECOND, 2.0f - t, actor->control.burst_error * 57.29578f);
 	}
+}
+
+/* (tests: HALO_H3_AI3_LOG=1, the "allies" rule on) every 5 s each living ally's place, how far it moved in those 5 s
+and how far it is from the player: AL-9 / AL-11's "hold their area" */
+static void a3_allies_log(long tick)
+{
+	static long last_tick = -1;
+	static real_point3d last[A3_UNITS];
+	static long last_unit[A3_UNITS];
+	struct data_iterator iterator;
+	struct actor_datum *actor;
+	long player_index = local_player_get_player_index(0);
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+	struct object_datum *player_unit = player && player->unit_index != NONE ? object_try_and_get(player->unit_index) : NULL;
+	long allies = 0, still = 0;
+	real moved_sum = 0.0f;
+
+	if (!a3.log || tick % 150 || tick == last_tick || !player_unit)
+		return;
+	last_tick = tick;
+	data_iterator_new(&iterator, actor_data);
+	while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+	{
+		struct object_datum *unit = a3_living(actor->meta.unit_index);
+		long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.unit_index) & (A3_UNITS - 1);
+		real moved = -1.0f;
+
+		if (!unit || unit->object.owner_team_index != player_unit->object.owner_team_index)
+			continue;
+		if (last_unit[slot] == actor->meta.unit_index)
+		{
+			real dx = unit->object.position.x - last[slot].x, dy = unit->object.position.y - last[slot].y;
+
+			moved = sqrtf(dx * dx + dy * dy);
+			moved_sum += moved;
+			still += moved < 0.5f;
+		}
+		allies++;
+		platform_log("h3 ai3 %ld: ally %lx %s at %.1f %.1f %.1f: moved %.2f wu in 5 s, %.1f wu from the player%s", tick,
+			(unsigned long)actor->meta.unit_index, a3_short_name(unit->definition_index), unit->object.position.x, unit->object.position.y,
+			unit->object.position.z, moved, a3_distance(unit, player_unit), unit->object.parent_object_index != NONE ? " (seated)" : "");
+		last_unit[slot] = actor->meta.unit_index;
+		last[slot] = unit->object.position;
+	}
+	platform_log("h3 ai3 %ld: allies %ld, %ld moved under 0.5 wu in 5 s, %.1f wu moved in all", tick, allies, still, moved_sum);
 }
 
 H2_ALIGN void h3_ai3_update(void)
@@ -1139,6 +1459,30 @@ H2_ALIGN void h3_ai3_update(void)
 				a3.e[e].leader_unit = NONE;
 		}
 		a3.scenario = global_scenario_get();
+		/* (build round 5, the Fable Milestone B audit: a checkpoint taken during a kamikaze's run keeps the Grunt's
+		berserk state, not this table's clock - it stood jogging on the spot after a revert, never blowing. While this
+		rule owns the Grunts' berserk (h3_ai.c's own roll stands down), a berserk Grunt is a kamikaze: its run is
+		taken up again at once, the rest of its timer from now) */
+		if (h3_ai3_on("kamikaze"))
+		{
+			struct data_iterator iterator;
+			struct actor_datum *actor;
+
+			data_iterator_new(&iterator, actor_data);
+			while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+			{
+				struct object_datum *unit = a3_living(actor->meta.unit_index);
+
+				if (unit && a3_is(unit, "grunt") && actor->emotions.berserk)
+				{
+					long slot = a3_slot(actor->meta.unit_index);
+
+					a3.u[slot].kamikaze_since = tick - A3_KAMIKAZE_START;
+					platform_log("h3 ai3 %ld: kamikaze grunt %lx taken up again after a revert (its run, then %d updates to the blow)",
+						tick, (unsigned long)actor->meta.unit_index, (int)(A3_KAMIKAZE_TIMEOUT - A3_KAMIKAZE_START));
+				}
+			}
+		}
 	}
 	a3.last_tick = tick;
 	a3_variants_update();
@@ -1148,10 +1492,12 @@ H2_ALIGN void h3_ai3_update(void)
 		a3_packs_update(tick);
 	if (h3_ai3_on("accuracy"))
 		a3_accuracy_update(tick);
-	if (h3_ai3_on("jackal"))
+	if (h3_ai3_on("jackal") && h3_ai3_on("jackalturn"))
 		a3_jackal_update();
-	if (h3_ai3_on("melee"))
+	if (h3_ai3_on("melee") || h3_ai3_on("blow"))
 		a3_melee_update(tick);
+	if (h3_ai3_on("allies"))
+		a3_allies_log(tick);
 	if (a3.log && tick % 900 == 0)
 		platform_log("h3 ai3 %ld: melee hits %ld, berserks %ld (owned rolls %ld), jackal blocks %ld, hunter blocks %ld, packs leaderless %ld, kamikazes %ld, blasts %ld",
 			tick, a3.melee_hits, a3.berserks, a3.rolls, a3.blocked_jackal, a3.blocked_hunter, a3.packs, a3.kamikazes, a3.blasts);
@@ -1165,6 +1511,7 @@ void h3_ai3_unit_damaged(long unit_index, long owner_index, unsigned long being_
 boolean h3_ai3_owns_shield_berserk(void) { return FALSE; }
 boolean h3_ai3_owns_kamikaze(void) { return FALSE; }
 boolean h3_ai3_allies_follow_mission(void) { return FALSE; }
+boolean h3_ai3_blow_owns(long unit_index) { (void)unit_index; return FALSE; }
 boolean h3_ai3_grunts_never_flee(void) { return FALSE; }
 boolean h3_ai3_move_speed(long unit_index, real *speed) { (void)unit_index; (void)speed; return FALSE; }
 struct damage_data;

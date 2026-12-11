@@ -62,6 +62,18 @@ boolean h3_spec_rules(void)
 	return !off && halo3_mode_active() && h3_level_direct_loaded();
 }
 
+/* (build round 5, the Fable Milestone B audit's section 4) the explosion and landing corrections of build rounds 3/4 -
+X-2/X-2c's capsule distance, X-4c's spike zone, D-17d's landing share - on their own switch: HALO_H3_SPEC_EXPLOSIONS=0
+the engine's distance to the bounding centre, no spike, the full landing hit (the rest of the rules stay) */
+boolean h3_spec_explosions(void)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_SPEC_EXPLOSIONS") && !atoi(getenv("HALO_H3_SPEC_EXPLOSIONS"));
+	return !off && h3_spec_rules();
+}
+
 boolean h3_spec_multiplayer(void)
 {
 	return h3_spec_rules() && game_engine_running();
@@ -133,7 +145,7 @@ real h3_spec_explosion_capsule(long object_index, real_point3d const *epicenter,
 	real z;
 
 	*point = object->object.bounding_sphere_center;
-	if (!h3_spec_rules() || object->object.type != _object_type_biped || object->object.parent_object_index != NONE ||
+	if (!h3_spec_explosions() || object->object.type != _object_type_biped || object->object.parent_object_index != NONE ||
 		!(name = tag_get_name(object->definition_index)))
 	{
 		return 0.0f;
@@ -174,7 +186,7 @@ static real sr_spike_scale(long definition_index, real distance)
 	char const *name;
 	long k;
 
-	if (distance > SR_SPIKE_RADIUS || definition_index == NONE || !h3_spec_rules() || !(name = tag_get_name(definition_index)))
+	if (distance > SR_SPIKE_RADIUS || definition_index == NONE || !h3_spec_explosions() || !(name = tag_get_name(definition_index)))
 		return 1.0f;
 	for (k = 0; k < (long)NUMBEROF(spikes); k++)
 	{
@@ -771,7 +783,7 @@ boolean h3_spec_player_fall(long biped_index, real collision_velocity, boolean i
 		real shield = unit->object.shield_vitality, share = 0.0f;
 		int q;
 
-		if (shield >= 1.0f)
+		if (shield >= 1.0f || !h3_spec_explosions())
 			share = 1.0f;
 		for (q = 1; q < 4 && shield < 1.0f; q++)
 		{

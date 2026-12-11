@@ -56,6 +56,9 @@ The probe (HALO_TEST_COMMANDS, through h3_equipment.c's "@equip"):
 #include "items/weapons.h"
 #include "models/model_animation_definitions.h"
 #include "objects/objects.h"
+#include "objects/damage.h"
+#include "game/game_globals.h"
+#include "objects/damage_effect_definitions.h"
 #include "tag_files/tag_groups.h"
 #include "units/bipeds.h"
 #include "units/biped_definitions.h"
@@ -1093,14 +1096,35 @@ engine's full dead push, no spin). Blasts, bodies already dying and other
 levels keep biped_accelerate. Rule group "push" (HALO_H3_ANIM_SKIP=push:
 the old turn and lift). Halo 2 mode's made damage effects carry the disc's
 acceleration as well (h2_weapons.c); it is not touched here. */
-boolean h3_anim_bullet_push(long object_index, unsigned long damage_flags, real_vector3d const *acceleration)
+/* (build round 5, the Fable Milestone B audit: "the push rule covers every direct hit, not only bullets" - a rocket's or
+a brute shot grenade's direct impact, a player's melee. AN-31 measured rounds only (AR, BR, magnum, SMG, spike rifle,
+plasma pistol, shotgun, sniper, beam rifle): the rule now takes the round categories alone - bullet, sniper, mounted
+weapon, plasma, needle, shotgun (the damage effect's own category); every other direct hit keeps the engine's push.
+HALO_H3_ANIM_PUSH_ALL=1: round 3's every direct hit) */
+static boolean an_push_is_round(long definition_index)
+{
+	static int all = -1;
+	struct damage_effect_definition const *definition;
+	short category;
+
+	if (all < 0)
+		all = getenv("HALO_H3_ANIM_PUSH_ALL") && atoi(getenv("HALO_H3_ANIM_PUSH_ALL"));
+	if (all)
+		return TRUE;
+	definition = definition_index != NONE ? (struct damage_effect_definition const *)tag_get('jpt!', definition_index) : NULL;
+	category = definition ? definition->damage.category : -1;
+	return category == 2 || category == 5 || category == 8 || category == 10 || category == 11 || category == 12;
+}
+
+boolean h3_anim_bullet_push(long object_index, unsigned long damage_flags, long definition_index, real_vector3d const *acceleration)
 {
 	struct biped_datum *biped;
 	static long logged;
 	boolean dead, killed_now;
 	real scale;
 
-	if (!h3_level_direct_loaded() || TEST_FLAG(damage_flags, 0) /* (damage.h _damage_area_of_effect_bit) */ || !an_on("push"))
+	if (!h3_level_direct_loaded() || TEST_FLAG(damage_flags, 0) /* (damage.h _damage_area_of_effect_bit) */ || !an_on("push") ||
+		!an_push_is_round(definition_index))
 		return FALSE;
 	biped = (struct biped_datum *)object_try_and_get(object_index);
 	if (!biped || biped->object.type != _object_type_biped)
@@ -1162,6 +1186,9 @@ static struct
 	long unit[AN_UNITS];
 	long tick[AN_UNITS];
 	real_vector2d forward[AN_UNITS];
+	/* (build round 5) the snapshot of the tick before (the facing one update earlier) and its tick */
+	long earlier_tick[AN_UNITS];
+	real_vector2d earlier[AN_UNITS];
 } an_facings;
 
 static void an_facings_update(void)
@@ -1175,6 +1202,13 @@ static void an_facings_update(void)
 	{
 		long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.index) & (AN_UNITS - 1);
 
+		if (an_facings.unit[slot] == iterator.index && an_facings.tick[slot] == tick - 1)
+		{
+			an_facings.earlier_tick[slot] = an_facings.tick[slot];
+			an_facings.earlier[slot] = an_facings.forward[slot];
+		}
+		else if (an_facings.unit[slot] != iterator.index || an_facings.tick[slot] != tick)
+			an_facings.earlier_tick[slot] = NONE;
 		an_facings.unit[slot] = iterator.index;
 		an_facings.tick[slot] = tick;
 		an_facings.forward[slot].i = unit->object.forward.i;
@@ -1192,6 +1226,21 @@ boolean h3_anim_facing_before(long unit_index, real *i, real *j)
 		return FALSE;
 	*i = an_facings.forward[slot].i;
 	*j = an_facings.forward[slot].j;
+	return TRUE;
+}
+
+/* (h3_spec_ai3.c, build round 5) the unit's facing one update earlier than h3_anim_facing_before's: as the tick before
+this one began; FALSE when not known */
+boolean h3_anim_facing_earlier(long unit_index, real *i, real *j)
+{
+	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index) & (AN_UNITS - 1);
+	long tick = (long)game_time_get();
+
+	if (an_facings.unit[slot] != unit_index || an_facings.earlier_tick[slot] == NONE || an_facings.tick[slot] != tick ||
+		an_facings.earlier_tick[slot] != tick - 1)
+		return FALSE;
+	*i = an_facings.earlier[slot].i;
+	*j = an_facings.earlier[slot].j;
 	return TRUE;
 }
 
@@ -1417,18 +1466,22 @@ void h3_anim_pose_screen(long unit_index, real *yaw, real *pitch, boolean head)
 	static long logged = -1000;
 
 	static long aim_unit = NONE;
-	static real aim_yaw;
+	static real aim_yaw, aim_pitch;
+	real base = 0.0f, base_pitch = 0.0f;
 
 	if (head)
 	{
 		/* (round 2, spec h3/animation.md AN-4c: the head's 45 deg is relative to
 		the body, the aim's reference - the engine's head angles are relative to
-		the upper body's aim, so the aim's yaw (this unit's upper-body call just
-		before) is added, clamped, and taken off again) */
-		real base = aim_unit == unit_index ? aim_yaw : 0.0f;
-
+		the upper body's aim as drawn (units.c takes the drawn aim off the look),
+		so the aim's yaw (this unit's upper-body call just before) is added,
+		clamped, and taken off again. Build round 5: the pitch the same way - it
+		was clamped against the aim, not the body) */
+		base = aim_unit == unit_index ? aim_yaw : 0.0f;
+		base_pitch = aim_unit == unit_index ? aim_pitch : 0.0f;
 		*yaw = PIN(*yaw + base, -0.7853982f, 0.7853982f) - base;
-		*pitch = PIN(*pitch, -0.7853982f, 0.7853982f);
+		*pitch = PIN(*pitch + base_pitch, -0.7853982f, 0.7853982f) - base_pitch;
+		aim_unit = NONE;
 	}
 	else
 	{
@@ -1436,12 +1489,15 @@ void h3_anim_pose_screen(long unit_index, real *yaw, real *pitch, boolean head)
 			*yaw = PIN(*yaw, -1.0471976f, 1.0471976f);
 		aim_unit = unit_index;
 		aim_yaw = *yaw;
+		aim_pitch = *pitch;
 	}
 	if ((*yaw != was_yaw || *pitch != was_pitch) && an_log() && (long)game_time_get() - logged >= 30)
 	{
 		logged = (long)game_time_get();
-		platform_log("h3 anim %ld: unit %lx %s pose clamped: yaw %.1f -> %.1f, pitch %.1f -> %.1f deg", logged, (unsigned long)unit_index,
-			head ? "head" : "upper body", was_yaw * 57.29578f, *yaw * 57.29578f, was_pitch * 57.29578f, *pitch * 57.29578f);
+		platform_log("h3 anim %ld: unit %lx %s pose clamped: yaw %.1f -> %.1f, pitch %.1f -> %.1f deg (against the body: yaw %.1f -> %.1f, "
+			"pitch %.1f -> %.1f)", logged, (unsigned long)unit_index, head ? "head" : "upper body", was_yaw * 57.29578f, *yaw * 57.29578f,
+			was_pitch * 57.29578f, *pitch * 57.29578f, (was_yaw + base) * 57.29578f, (*yaw + base) * 57.29578f,
+			(was_pitch + base_pitch) * 57.29578f, (*pitch + base_pitch) * 57.29578f);
 	}
 }
 
@@ -1458,11 +1514,11 @@ static struct
 	unsigned long generation;
 } an_units;
 
-/* spec h3/animation.md AN-15c: "enter" or "enter_a" by the side the unit
-stands on - the Ghost from its left plays enter_a, from its right enter; the
-Mauler gunner seat from the left enter, from the right enter_a; the Mauler
-driver from behind enter_a; the Mongoose driver enter_a (round 1's board,
-AN-15). Other seats keep the engine's. The side: where the unit stood the
+/* spec h3/animation.md AN-15c/AN-15d: "enter" or "enter_a" by the side the
+unit stands on - the Ghost from its left plays enter_a, from its right enter;
+the Mongoose, Scorpion and Wraith drivers and the Mauler gunner seat from the
+left enter, from the right enter_a; the Mauler driver from behind enter_a
+(build round 5: AN-15d's table). Other seats keep the engine's. The side: where the unit stood the
 update before it was attached, against the vehicle's facing. Rule "enterside" */
 static void an_enter_side(long unit_index, struct unit_datum *unit, real_point3d const *before)
 {
@@ -1482,14 +1538,17 @@ static void an_enter_side(long unit_index, struct unit_datum *unit, real_point3d
 	dy = before->y - vehicle->object.position.y;
 	side = vehicle->object.forward.i * dy - vehicle->object.forward.j * dx;    /* (> 0: on its left) */
 	ahead = vehicle->object.forward.i * dx + vehicle->object.forward.j * dy;
+	/* (build round 5, spec h3/animation.md AN-15d: by the side alone on every seat that has both, which side gets
+	enter_a the seat's own - Ghost driver enter_a from its left; Mongoose, Scorpion and Wraith drivers and the Prowler
+	gunner enter_a from their right; the Prowler driver from behind enter_a. Round 4's "Mongoose always enter_a" was
+	round 1's board with no side) */
 	if ((seat = strstr(animation->name, "ghost_d:")) != NULL)
 		use_a = side > 0.0f;
-	else if ((seat = strstr(animation->name, "mauler_g:")) != NULL)
+	else if ((seat = strstr(animation->name, "mauler_g:")) != NULL || (seat = strstr(animation->name, "mongoose_d:")) != NULL ||
+		(seat = strstr(animation->name, "scorpion_d:")) != NULL || (seat = strstr(animation->name, "wraith_d:")) != NULL)
 		use_a = side < 0.0f;
 	else if ((seat = strstr(animation->name, "mauler_d:")) != NULL)
 		use_a = ahead < 0.0f && fabsf(ahead) > fabsf(side);
-	else if ((seat = strstr(animation->name, "mongoose_d:")) != NULL)
-		use_a = TRUE;
 	else
 		return;
 	/* (the name with or without the "_a") */
@@ -2029,6 +2088,52 @@ static void an_behind(char const *name, real d, real side)
 		side > 0.0f ? "behind" : "in front of", atan2f(fy, fx) * 57.29578f);
 }
 
+/* (tests, build round 5) "bring NAME TARGET D": the living biped nearest the player whose tag name holds NAME put D wu in
+front of the one whose name holds TARGET, facing it (an ally beside a Brute for the blow's test) */
+static void an_bring(char const *name, char const *target_name, real d)
+{
+	long player_index = local_player_get_player_index(0);
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+	struct unit_datum *unit = player && player->unit_index != NONE ? unit_try_and_get(player->unit_index) : NULL;
+	struct object_datum *mover, *target;
+	long mover_index, target_index;
+	real_point3d top, at;
+	real_vector3d down = { 0.0f, 0.0f, -4.0f }, forward, up = { 0.0f, 0.0f, 1.0f };
+	struct collision_result collision;
+	real fx, fy, length;
+
+	if (!unit)
+		return;
+	target_index = an_track_find(target_name, player->unit_index, &unit->object.position);
+	mover_index = an_track_find(name, player->unit_index, &unit->object.position);
+	target = target_index != NONE ? object_try_and_get(target_index) : NULL;
+	mover = mover_index != NONE ? object_try_and_get(mover_index) : NULL;
+	if (!target || !mover || mover_index == target_index)
+	{
+		platform_log("h3 anim: bring %s to %s: none", name, target_name);
+		return;
+	}
+	fx = target->object.forward.i;
+	fy = target->object.forward.j;
+	length = sqrtf(fx * fx + fy * fy);
+	if (length < 1e-3f)
+		return;
+	fx /= length;
+	fy /= length;
+	top.x = at.x = target->object.position.x + fx * d;
+	top.y = at.y = target->object.position.y + fy * d;
+	top.z = target->object.position.z + 2.0f;
+	at.z = target->object.position.z;
+	if (collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit), &top, &down, NONE, &collision))
+		at.z = collision.point.z + 0.1f;
+	forward.i = -fx;
+	forward.j = -fy;
+	forward.k = 0.0f;
+	object_set_position(mover_index, &at, &forward, &up);
+	platform_log("h3 anim %ld: bring %s %lx to %.2f %.2f %.2f, %.2f wu in front of %s %lx", (long)game_time_get(), an_short_name(mover->definition_index),
+		(unsigned long)mover_index, at.x, at.y, at.z, d, an_short_name(target->definition_index), (unsigned long)target_index);
+}
+
 /* ---------- public code */
 
 void h3_anim_update(void)
@@ -2105,6 +2210,95 @@ boolean h3_anim_test_command(char const *command)
 			control->desired_angles.pitch = 0.0f;
 		}
 		platform_log("h3 anim %ld: put the player at %.2f %.2f %.2f yaw %.1f", (long)game_time_get(), x, y, z, yaw);
+		return TRUE;
+	}
+	if (!strncmp(command, "heal ", 5))
+	{
+		/* (tests, build round 5) "heal NAME": every living biped whose tag name holds NAME back to full body and shield
+		(a long arm-shield sample from one pair of Jackals) */
+		char name[48] = "";
+		struct object_iterator iterator;
+		struct object_datum *object;
+		long healed = 0;
+
+		sscanf(command + 5, "%47s", name);
+		object_iterator_new(&iterator, _object_mask_biped, 0);
+		while ((object = object_iterator_next(&iterator)) != NULL)
+		{
+			if (TEST_FLAG(object->object.damage_flags, _object_dead_bit) || !strstr(an_short_name(object->definition_index), name))
+				continue;
+			object->object.body_vitality = 1.0f;
+			object->object.shield_vitality = 1.0f;
+			healed++;
+		}
+		if (an_log())
+			platform_log("h3 anim %ld: heal %s: %ld", (long)game_time_get(), name, healed);
+		return TRUE;
+	}
+	if (!strncmp(command, "at ", 3))
+	{
+		/* (tests, build round 5) "at NAME D ANGLE": the player put D wu from the biped NAME at ANGLE degrees off its
+		facing (+ its left, 0 in front, 180 behind), facing it */
+		char name[48] = "";
+		float d = 3.0f, angle = 0.0f;
+		long player_index = local_player_get_player_index(0);
+		struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+		struct unit_datum *unit = player && player->unit_index != NONE ? unit_try_and_get(player->unit_index) : NULL;
+		long target_index;
+		struct object_datum *target;
+
+		sscanf(command + 3, "%47s %f %f", name, &d, &angle);
+		target_index = unit ? an_track_find(name, player->unit_index, &unit->object.position) : NONE;
+		target = target_index != NONE ? object_try_and_get(target_index) : NULL;
+		if (target)
+		{
+			real fx = target->object.forward.i, fy = target->object.forward.j, length = sqrtf(fx * fx + fy * fy);
+			real c = cosf(angle * 0.017453292f), sn = sinf(angle * 0.017453292f), dx, dy;
+			real_point3d top, at;
+			real_vector3d down = { 0.0f, 0.0f, -4.0f }, forward, up = { 0.0f, 0.0f, 1.0f };
+			struct collision_result collision;
+
+			if (length > 1e-3f)
+			{
+				fx /= length;
+				fy /= length;
+				dx = fx * c - fy * sn;
+				dy = fy * c + fx * sn;
+				top.x = at.x = target->object.position.x + dx * d;
+				top.y = at.y = target->object.position.y + dy * d;
+				top.z = target->object.position.z + 2.0f;
+				at.z = target->object.position.z;
+				if (collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit), &top, &down, NONE, &collision))
+					at.z = collision.point.z + 0.1f;
+				forward.i = -dx;
+				forward.j = -dy;
+				forward.k = 0.0f;
+				object_set_position(player->unit_index, &at, &forward, &up);
+				unit->unit.aiming_vector = forward;
+				{
+					struct player_control *control = player_control_get(0);
+
+					if (control)
+					{
+						real yaw = atan2f(-dy, -dx);
+
+						control->desired_angles.yaw = yaw < 0.0f ? yaw + 2.0f * _pi : yaw;
+						control->desired_angles.pitch = 0.0f;
+					}
+				}
+				platform_log("h3 anim %ld: at %s %lx: the player %.2f wu at %.0f deg off its facing", (long)game_time_get(), name,
+					(unsigned long)target_index, d, angle);
+			}
+		}
+		return TRUE;
+	}
+	if (!strncmp(command, "bring ", 6))
+	{
+		char name[48] = "", target[48] = "";
+		float d = 1.5f;
+
+		sscanf(command + 6, "%47s %47s %f", name, target, &d);
+		an_bring(name, target, d);
 		return TRUE;
 	}
 	if (!strncmp(command, "front ", 6))
