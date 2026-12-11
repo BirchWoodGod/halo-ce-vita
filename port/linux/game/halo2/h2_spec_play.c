@@ -262,6 +262,8 @@ void h2_spec_death_cause(long unit_index, boolean lethal, boolean area)
 {
 	if (!lethal)
 		return;
+	if (sw.log)
+		platform_log("h2 spec play %ld: %lx lethal damage (area %d)", (long)game_time_get(), (unsigned long)unit_index, (int)area);
 	spec_death_cause.unit = unit_index;
 	spec_death_cause.tick = (long)game_time_get();
 	spec_death_cause.area = area;
@@ -283,6 +285,42 @@ boolean h2_spec_death_airborne(long unit_index, boolean airborne)
 	return airborne && ((struct biped_datum *)object)->biped.airborne_ticks >= 3;
 }
 
+/* (units.c, a death's or hard ping's animation looked up by kind, direction and body part) spec h2/animation.md
+AN-H1: a cell the graph does not have falls back to the gut (part 0) of the same direction; this engine had none
+then - every Grunt killed by a head or limb hit played no death and fell into landing_dead */
+long h2_spec_damage_animation_gut(long unit_index, void *animation_graph, short type, short direction, long selected)
+{
+	struct animation_graph *graph = (struct animation_graph *)animation_graph;
+	short index;
+
+	if (sw.log)
+		platform_log("h2 spec play %ld: %lx death/hard ping animation type %d direction %d: cell %ld (table %ld)", (long)game_time_get(),
+			(unsigned long)unit_index, (int)type, (int)direction, selected, graph ? (long)graph->unit_damage_animations.count : -1L);
+	if (selected != NONE || !graph || !spec_level() || !sw.deaths || type < 0 || type >= 4 || direction < 0 ||
+		direction >= 4)
+	{
+		return selected;
+	}
+	/* (the gut of the same direction - the spec's rule -; INFERRED beyond it, for a graph that has not that
+	either - a Grunt's s_kill:back -: the other kill of the same direction - h_kill:back:gut is the Grunt's seen
+	death from behind -, then the front's gut) */
+	{
+		short const tries[3][2] = { { type, direction }, { (short)(type == 2 ? 3 : type == 3 ? 2 : type), direction }, { type, 0 } };
+		int t;
+
+		for (t = 0; t < 3; t++)
+		{
+			index = build_damage_animation_index(tries[t][0], tries[t][1], 0);
+			if (index >= 0 && index < graph->unit_damage_animations.count &&
+				animation_graph_animation_index_get(&graph->unit_damage_animations)[index].animation_index != NONE)
+			{
+				return animation_graph_animation_index_get(&graph->unit_damage_animations)[index].animation_index;
+			}
+		}
+	}
+	return selected;
+}
+
 /* ---------- VEHICLE CAPS (spec h2/vehicles.md V-1, V-3, V-4) */
 
 /* the measured caps a player's driving holds (wu/s along the vehicle's forward, deg/s): forward, reverse,
@@ -295,68 +333,59 @@ static struct spec_vehicle_cap { char const *name; real forward, reverse, booste
 	{ "scorpion", 2.63f, 2.62f, 0.0f, 77.0f },    /* V-1e 2.4-2.6 (highest 0.5 s 2.63), reverse 2.62; V-4 77 */
 };
 
-static void spec_vehicle_caps_update(void)
+/* (h2_vehicle_physics.c, a Halo 2 vehicle's force model update, its velocities set for the update's move) */
+void h2_spec_vehicle_cap(long vehicle_index)
 {
-	struct data_iterator iterator;
-	struct player_datum *player;
 	real h2_vehicle_boost_value(long vehicle_index);
+	struct unit_datum *vehicle, *driver;
+	struct spec_vehicle_cap const *cap = NULL;
+	char const *name;
+	real forward, limit, rate, yaw_limit, boost;
+	int k;
 
-	data_iterator_new(&iterator, player_data);
-	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	if (!spec_level() || !sw.caps || !(vehicle = unit_try_and_get(vehicle_index)) || vehicle->object.type != _object_type_vehicle ||
+		vehicle->unit.driver_object_index == NONE || !(driver = unit_try_and_get(vehicle->unit.driver_object_index)) ||
+		driver->unit.player_index == NONE || TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit))
 	{
-		struct unit_datum *unit = player->unit_index != NONE ? unit_try_and_get(player->unit_index) : NULL;
-		struct unit_datum *vehicle;
-		struct spec_vehicle_cap const *cap = NULL;
-		char const *name;
-		real forward, limit, rate, yaw_limit;
-		int k;
-
-		if (!unit || unit->object.parent_object_index == NONE || !(vehicle = unit_try_and_get(unit->object.parent_object_index)) ||
-			vehicle->object.type != _object_type_vehicle || vehicle->unit.driver_object_index != player->unit_index ||
-			TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit))
-		{
-			continue;
-		}
-		name = spec_short_name(vehicle->definition_index);
-		for (k = 0; k < (int)(sizeof(spec_vehicle_caps) / sizeof(spec_vehicle_caps[0])); k++)
-		{
-			if (!strcmp(name, spec_vehicle_caps[k].name) || (!strncmp(name, spec_vehicle_caps[k].name, strlen(spec_vehicle_caps[k].name)) &&
-				name[strlen(spec_vehicle_caps[k].name)] == '_'))
-			{
-				cap = &spec_vehicle_caps[k];
-			}
-		}
-		if (!cap)
-			continue;
-		/* (only ever slowed to the cap: a driver below it - easing, uphill - is left alone) */
-		forward = dot_product3d(&vehicle->object.translational_velocity, &vehicle->object.forward) * TICKS_PER_SECOND;
-		limit = cap->forward;
-		if (cap->boosted > 0.0f && h2_vehicle_boost_value(unit->object.parent_object_index) > 0.0f)
-			limit = cap->forward + (cap->boosted - cap->forward) * h2_vehicle_boost_value(unit->object.parent_object_index);
-		else if (cap->boosted <= 0.0f && h2_vehicle_boost_value(unit->object.parent_object_index) > 0.0f)
-			limit = 0.0f;
-		if (limit > 0.0f && forward > limit)
-		{
-			real off = (forward - limit) / TICKS_PER_SECOND;
-
-			vehicle->object.translational_velocity.i -= vehicle->object.forward.i * off;
-			vehicle->object.translational_velocity.j -= vehicle->object.forward.j * off;
-			vehicle->object.translational_velocity.k -= vehicle->object.forward.k * off;
-		}
-		else if (cap->reverse > 0.0f && forward < -cap->reverse)
-		{
-			real off = (-cap->reverse - forward) / TICKS_PER_SECOND;
-
-			vehicle->object.translational_velocity.i += vehicle->object.forward.i * off;
-			vehicle->object.translational_velocity.j += vehicle->object.forward.j * off;
-			vehicle->object.translational_velocity.k += vehicle->object.forward.k * off;
-		}
-		/* (the yaw rate the driver steers, upright only - a vehicle spun or tumbled by a blast is not held) */
-		yaw_limit = cap->yaw * 0.0174532925f / TICKS_PER_SECOND;
-		rate = vehicle->object.angular_velocity.k;
-		if (vehicle->object.up.k > 0.9f && (rate > yaw_limit || rate < -yaw_limit))
-			vehicle->object.angular_velocity.k = rate > 0.0f ? yaw_limit : -yaw_limit;
+		return;
 	}
+	name = spec_short_name(vehicle->definition_index);
+	for (k = 0; k < (int)(sizeof(spec_vehicle_caps) / sizeof(spec_vehicle_caps[0])); k++)
+	{
+		size_t n = strlen(spec_vehicle_caps[k].name);
+
+		if (!strncmp(name, spec_vehicle_caps[k].name, n) && (name[n] == 0 || name[n] == '_'))
+			cap = &spec_vehicle_caps[k];
+	}
+	if (!cap)
+		return;
+	/* (only ever slowed to the cap: a driver below it - easing, uphill - is left alone) */
+	forward = dot_product3d(&vehicle->object.translational_velocity, &vehicle->object.forward) * TICKS_PER_SECOND;
+	boost = h2_vehicle_boost_value(vehicle_index);
+	limit = cap->forward;
+	if (boost > 0.0f)
+		limit = cap->boosted > 0.0f ? cap->forward + (cap->boosted - cap->forward) * boost : 0.0f;
+	if (limit > 0.0f && forward > limit)
+	{
+		real off = (forward - limit) / TICKS_PER_SECOND;
+
+		vehicle->object.translational_velocity.i -= vehicle->object.forward.i * off;
+		vehicle->object.translational_velocity.j -= vehicle->object.forward.j * off;
+		vehicle->object.translational_velocity.k -= vehicle->object.forward.k * off;
+	}
+	else if (cap->reverse > 0.0f && forward < -cap->reverse)
+	{
+		real off = (-cap->reverse - forward) / TICKS_PER_SECOND;
+
+		vehicle->object.translational_velocity.i += vehicle->object.forward.i * off;
+		vehicle->object.translational_velocity.j += vehicle->object.forward.j * off;
+		vehicle->object.translational_velocity.k += vehicle->object.forward.k * off;
+	}
+	/* (the yaw rate the driver steers, upright only - a vehicle spun or tumbled by a blast is not held) */
+	yaw_limit = cap->yaw * 0.0174532925f / TICKS_PER_SECOND;
+	rate = vehicle->object.angular_velocity.k;
+	if (vehicle->object.up.k > 0.5f && (rate > yaw_limit || rate < -yaw_limit))
+		vehicle->object.angular_velocity.k = rate > 0.0f ? yaw_limit : -yaw_limit;
 }
 
 /* ---------- ACTION and SWITCH (spec h2/animation.md AN-0, AN-W) */
@@ -660,8 +689,6 @@ void h2_spec_play_tick_end(void)
 	h2_spec_probe_tick_end();
 	if (!spec_level())
 		return;
-	if (sw.caps)
-		spec_vehicle_caps_update();
 	data_iterator_new(&iterator, player_data);
 	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
 	{

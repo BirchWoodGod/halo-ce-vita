@@ -6998,6 +6998,7 @@ static void unit_ping_animation(
 				{
 					selected_damage_animation_index = NONE;
 				}
+				HALO2({ long h2_spec_damage_animation_gut(long, void *, short, short, long); /* port: spec h2/animation.md AN-H1: a missing cell falls back to the gut of the same direction (h2_spec_play.c) */ selected_damage_animation_index = h2_spec_damage_animation_gut(unit_index, animation_graph, damage_animation_type, damage_direction, selected_damage_animation_index); })
 				animation_graph_index =
 					unit_definition->object.animation_graph.index;
 

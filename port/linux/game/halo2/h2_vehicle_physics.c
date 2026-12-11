@@ -2013,6 +2013,12 @@ boolean h2_vehicle_physics_update(
 
 		h3_spec_vehicle_govern(vehicle_index, step.touching_friction || step.touching_antigrav || s->hull_points > 0);
 	}
+	{
+		/* (h2-build4: a player's driving held to the measured caps, spec h2/vehicles.md V-1, V-3, V-4 - h2_spec_play.c) */
+		void h2_spec_vehicle_cap(long vehicle_index);
+
+		h2_spec_vehicle_cap(vehicle_index);
+	}
 	s->last_velocity = vehicle->object.translational_velocity;
 	if (h2vp_wheel_log)
 	{

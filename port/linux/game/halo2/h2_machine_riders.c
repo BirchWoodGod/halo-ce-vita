@@ -560,8 +560,14 @@ void h2_machine_outside_note(
 	}
 	if (free_slot == NONE)
 	{
-		if (count >= MAXIMUM_OUTSIDE)
+		/* (h2-build4: a Halo 2 level keeps the 64 it had before Halo 3's
+		levels needed more - h2-01b-blast parted from the Halo 2 builds at
+		tick 1498 with 256; HALO_H2_OUTSIDE_256=1: 256 there too) */
+		if (count >= MAXIMUM_OUTSIDE || (count >= 64 && !h3_scenario_level() &&
+			!(getenv("HALO_H2_OUTSIDE_256") && atoi(getenv("HALO_H2_OUTSIDE_256")))))
+		{
 			return;
+		}
 		free_slot = count;
 		if (getenv("HALO_H2_OUTSIDE_LOG"))
 		{

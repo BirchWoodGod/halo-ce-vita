@@ -337,6 +337,18 @@ static void probe_command(long tick, long unit_index, char const *text)
 				player_control_set_facing(0, &look);
 		}
 	}
+	else if (!strcmp(word, "dummyv"))
+	{
+		/* (a vehicle as the target: its body logged as the dummy's) */
+		char name[64] = "";
+		float distance = 4.0f;
+		long vehicle = pr.vehicle;
+
+		sscanf(text + used, "%63s %f", name, &distance);
+		probe_spawn(unit_index, name, distance, 'vehi');
+		pr.dummy = pr.vehicle;
+		pr.vehicle = vehicle;
+	}
 	else if (!strcmp(word, "dummy"))
 	{
 		char name[64] = "";
