@@ -1063,9 +1063,20 @@ boolean h3_spec_vehicle_flip_allowed(long vehicle_index, long unit_index)
 on the ground: a Banshee's barrel roll near the ground threw its pilot out) */
 boolean h3_spec_vehicle_ejection_own(long vehicle_index)
 {
+	static int never = -1;
 	struct object_datum *vehicle = vehicle_index != NONE ? object_try_and_get(vehicle_index) : NULL;
+	int r;
 
-	return sf_on() && vehicle && vehicle->object.type == _object_type_vehicle && sf_rule(vehicle->definition_index) >= 0;
+	if (!vehicle || vehicle->object.type != _object_type_vehicle || (r = sf_rule(vehicle->definition_index)) < 0)
+		return FALSE;
+	if (sf_on())
+		return TRUE;
+	/* (Milestone B, the h3-build4 report's follow-up) with the flip rules off the stock up<0 ejection stays off for the
+	vehicles the spec never saw eject anyone (V2-F1: Chopper, Elephant, Banshee, Hornet - "lies" 0 above); the others
+	keep the stock rule. HALO_H3_SPEC_NEVER_EJECT=0: the stock ejection for every vehicle again */
+	if (never < 0)
+		never = !getenv("HALO_H3_SPEC_NEVER_EJECT") || atoi(getenv("HALO_H3_SPEC_NEVER_EJECT")) != 0;
+	return never && h3_spec_rules() && sf_rules[r].lies <= 0.0f;
 }
 
 /* (each tick) V2-F2: the riders thrown out of an overturned vehicle - round 4, audit F4: every rider (the spec: "the
