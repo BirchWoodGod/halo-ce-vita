@@ -58,6 +58,7 @@ The probe (HALO_TEST_COMMANDS, through h3_equipment.c's "@equip"):
 #include "objects/objects.h"
 #include "tag_files/tag_groups.h"
 #include "units/bipeds.h"
+#include "units/biped_definitions.h"
 #include "units/units.h"
 #include "units/unit_definitions.h"
 
@@ -101,7 +102,8 @@ boolean h3_anim_spec(void)
 }
 
 /* (diagnosis) HALO_H3_ANIM_SKIP=a,b,...: these rules left off - throw,
-melee, reload, switch, seats, cycles, crouch, turn, poses, flinch, ai.
+melee, reload, switch, seats, cycles, crouch, turn, poses, flinch, ai,
+push (round 3: a round's push on a living biped, no turn or lift).
 Combined build, the Fable anim1/camp5 audit's A3: switch (stacks with
 h3_spec_player.c's W-13 gate: every switch 3-4 updates slow; A-1/A-5),
 cycles (the playback rate re-fires and skips frame events: A-2) and poses
@@ -531,8 +533,18 @@ short h3_anim_swap_ticks_extra(long unit_index, short engine_ticks, short held)
 	{
 		for (k = 0; k < 4 && counts.unit[k] != 0; k++)
 			;
+		/* (all four in use: the one read longest ago - the Fable anim2
+		audit's L-5: by tick & 3 a held count could be taken in split screen) */
 		if (k == 4)
-			k = (int)(now & 3);
+		{
+			int j;
+
+			for (k = 0, j = 1; j < 4; j++)
+			{
+				if (counts.tick[j] == NONE || (counts.tick[k] != NONE && counts.tick[j] < counts.tick[k]))
+					k = j;
+			}
+		}
 		counts.unit[k] = unit_index;
 		counts.updates[k] = 0;
 		counts.tick[k] = NONE;
@@ -890,6 +902,12 @@ run 1.74, Arbiter 2.08 ...): the playing move cycle's root motion (its
 variation's), else the stance's move animation for the way the throttle
 points. This engine moved them at the player's 2.25 / 2.0. Players keep
 theirs (AN-1). */
+/* (the move length at which an AI takes its situation's median speed:
+INFERRED, tuned so the moving medians match AN-16c's) */
+#ifndef AN_MOVE_TYPICAL
+#define AN_MOVE_TYPICAL 3.0f
+#endif
+
 void h3_anim_ai_move_speeds(long biped_index, real *forward_speed, real *sideways_speed)
 {
 	struct unit_datum *unit = unit_try_and_get(biped_index);
@@ -898,12 +916,36 @@ void h3_anim_ai_move_speeds(long biped_index, real *forward_speed, real *sideway
 	real speed;
 	static long logged_tick = -1000;
 
-	if (!unit || unit->unit.player_index != NONE || !an_on("ai"))
+	static int walk_old = -1, situation = -1, cap = -1;
+
+	if (!unit || unit->unit.player_index != NONE)
 		return;
+	/* (animation round 3: a Grunt backing off (G-13) or running kamikaze
+	(G-14) moves at the speed h3_spec_ai3.c set for it this update) */
+	{
+		boolean h3_ai3_move_speed(long unit_index, real *speed);
+		real own;
+
+		if (h3_ai3_move_speed(biped_index, &own))
+		{
+			*forward_speed = own;
+			*sideways_speed = own;
+			return;
+		}
+	}
+	if (!an_on("ai"))
+		return;
+	/* (the environment read once: the Fable anim2 audit's L-4) */
+	if (walk_old < 0)
+	{
+		walk_old = getenv("HALO_H3_ANIM_AI_WALK_OLD") && atoi(getenv("HALO_H3_ANIM_AI_WALK_OLD"));
+		situation = !(getenv("HALO_H3_ANIM_AI_SITUATION") && !atoi(getenv("HALO_H3_ANIM_AI_SITUATION")));
+		cap = !(getenv("HALO_H3_ANIM_AI_CAP") && !atoi(getenv("HALO_H3_ANIM_AI_CAP")));
+	}
 	/* (combined build, the Fable anim1/camp5 audit's A-3: the engine's calm walk - the alert-seat 0.512 - and any
 	speed during a cinematic or a scripted move stay the engine's; the rule sets the run's speed only.
 	HALO_H3_ANIM_AI_WALK_OLD=1: as round 1, every move at its cycle's speed) */
-	if (!(getenv("HALO_H3_ANIM_AI_WALK_OLD") && atoi(getenv("HALO_H3_ANIM_AI_WALK_OLD"))))
+	if (!walk_old)
 	{
 		extern boolean cinematic_in_progress(void);
 
@@ -930,37 +972,73 @@ void h3_anim_ai_move_speeds(long biped_index, real *forward_speed, real *sideway
 	*forward_speed = speed;
 	*sideways_speed = speed;
 	/* (round 2) spec h3/animation.md AN-16c: the speed is the AI's own choice
-	by what it is doing, the animation follows (an_cycle_rate); this engine's
-	actors move at a fixed top speed, so the top is set by the measured
-	situation (medians): a Grunt fighting 0.52 wu/s, repositioning 0.81,
-	fleeing 1.75; a Jackal fighting 0.40, on patrol 0.53; a Brute fighting
-	1.15 (the middle of the measured 0.83-1.52); an ODST/Marine running to a
-	position 1.61; others their cycle's own (round 1). Replaces the combined
+	by what it is doing, the animation follows (an_cycle_rate). This engine's
+	actors move at a fixed top speed; round 2 set it to the situation's
+	median - a hard cap (the Fable anim2 audit's L-2: a fighting Grunt never
+	past 0.52, spec p90 1.13). Round 3: the speed is chosen per move from the
+	situation's measured spread (median, p10-p90): AN-16c's one stated rule is
+	that a short move is slower ("walks ~0.9 wu/s when the move is short") -
+	so the median at a move of AN_MOVE_TYPICAL wu, scaled by the square root
+	of the move's length (the path's original distance), held within the
+	situation's p10-p90 (INFERRED: the spread is the spec's, the length rule
+	a reading of it). Situations: Grunt fighting 0.52 (0.23-1.13),
+	repositioning 0.81 (0.32-1.02), fleeing 1.75 (1.05-2.18); Jackal fighting
+	0.40 (0.03-0.71), patrol 0.53 (0.27-0.61); Brute fighting or not
+	berserk 1.15 (0.15-1.94, armoured; the spec gives no other Brute speed
+	but the shield-less cycle "seen at 0.2-1.5": the same spread, INFERRED);
+	ODST/Marine running to a position 1.61 (1.48-1.79), regrouping 1.59
+	(0.90-1.76); others their cycle's own (round 1). Replaces the combined
 	build's STAND-IN Grunt/Jackal caps. HALO_H3_ANIM_AI_SITUATION=0: round 1's
-	cycle speeds with those caps */
-	if (!(getenv("HALO_H3_ANIM_AI_SITUATION") && !atoi(getenv("HALO_H3_ANIM_AI_SITUATION"))))
+	cycle speeds with those caps; HALO_H3_ANIM_AI_MEDIAN=1: round 2's medians */
+	if (situation)
 	{
 		struct actor_datum *actor = unit->unit.actor_index != NONE ? actor_try_and_get(unit->unit.actor_index) : NULL;
 		int kind = an_kind(unit);
 		short action = actor ? actor->state.action : NONE;
 		boolean fighting = action == _actor_action_fight || action == _actor_action_charge;
-		real wanted = 0.0f;
+		real median = 0.0f, low = 0.0f, high = 0.0f, wanted;
+		static int medians = -1;
 
+		if (medians < 0)
+			medians = getenv("HALO_H3_ANIM_AI_MEDIAN") && atoi(getenv("HALO_H3_ANIM_AI_MEDIAN"));
 		if (kind == AN_KIND_GRUNT)
-			wanted = action == _actor_action_flee ? 1.75f : fighting ? 0.52f : 0.81f;
-		else if (kind == AN_KIND_JACKAL)
-			wanted = fighting ? 0.40f : 0.53f;
-		else if (kind == AN_KIND_BRUTE && fighting && !(actor && actor->emotions.berserk))
-			wanted = 1.15f;
-		else if (kind == AN_KIND_HUMAN)
-			wanted = 1.61f;
-		if (wanted > 0.0f)
 		{
+			if (action == _actor_action_flee)
+				median = 1.75f, low = 1.05f, high = 2.18f;
+			else if (fighting)
+				median = 0.52f, low = 0.23f, high = 1.13f;
+			else
+				median = 0.81f, low = 0.32f, high = 1.02f;
+		}
+		else if (kind == AN_KIND_JACKAL)
+		{
+			if (fighting)
+				median = 0.40f, low = 0.03f, high = 0.71f;
+			else
+				median = 0.53f, low = 0.27f, high = 0.61f;
+		}
+		else if (kind == AN_KIND_BRUTE && !(actor && actor->emotions.berserk))
+			median = 1.15f, low = 0.15f, high = 1.94f;
+		else if (kind == AN_KIND_HUMAN)
+		{
+			if (fighting)
+				median = 1.61f, low = 1.48f, high = 1.79f;
+			else
+				median = 1.59f, low = 0.90f, high = 1.76f;
+		}
+		if (median > 0.0f)
+		{
+			real length = actor ? actor->control.path.destination_original_distance : 0.0f;
+
+			wanted = median;
+			if (!medians && length > 0.01f)
+				wanted = PIN(median * sqrtf(length / AN_MOVE_TYPICAL), low, high);
 			*forward_speed = wanted;
 			*sideways_speed = wanted;
+			speed = wanted;
 		}
 	}
-	else if (!(getenv("HALO_H3_ANIM_AI_CAP") && !atoi(getenv("HALO_H3_ANIM_AI_CAP"))))
+	else if (cap)
 	{
 		/* (combined build, the Fable anim1/camp5 audit's A-4, STAND-IN: Grunt 0.90 / 0.65, Jackal 0.78) */
 		char const *name = an_short_name(unit->definition_index);
@@ -984,6 +1062,68 @@ void h3_anim_ai_move_speeds(long biped_index, real *forward_speed, real *sideway
 	}
 }
 
+/* ---------- a round's push on a living biped (animation round 3, the
+Fable anim2 audit's H-1)
+
+(damage.c object_damage_aftermath, before biped_accelerate) Halo CE's
+bullets carry no instantaneous acceleration, so only blasts ever reached
+bipeds.c's biped_accelerate, which turns a living biped to face along the
+push and marks it airborne and slipping (a thrown body). Halo 3's damage
+effects made from the disc carry their own acceleration on rounds and
+melee too: every AR round turned its living target to face along the
+round's travel ("from behind"), lifted it off the ground (its next death
+an airborne one), and a Brute shot in the chest turned its back and walked
+away; the Chief's body snapped round on every AI hit. Halo 3's living units
+are not turned or lifted by a round (spec h3/animation.md AN-29: a soft
+overlay or a hard ping in place, the direction word the side the round came
+from; J-8: a stopped round no stagger). So on a Halo 3 level a living
+biped hit by anything but a blast keeps its facing and its footing: it gets
+only the push's velocity (the engine's living halving kept; the ground
+physics then brakes it at its own acceleration). The round that kills it
+too: its death is AN-30's s_kill where it stands, not thrown airborne
+(the dead bit is already set when the push comes; the body gets the
+engine's full dead push, no spin). Blasts, bodies already dying and other
+levels keep biped_accelerate. Rule group "push" (HALO_H3_ANIM_SKIP=push:
+the old turn and lift). Halo 2 mode's made damage effects carry the disc's
+acceleration as well (h2_weapons.c); it is not touched here. */
+boolean h3_anim_bullet_push(long object_index, unsigned long damage_flags, real_vector3d const *acceleration)
+{
+	struct biped_datum *biped;
+	static long logged;
+	boolean dead, killed_now;
+	real scale;
+
+	if (!h3_level_direct_loaded() || TEST_FLAG(damage_flags, 0) /* (damage.h _damage_area_of_effect_bit) */ || !an_on("push"))
+		return FALSE;
+	biped = (struct biped_datum *)object_try_and_get(object_index);
+	if (!biped || biped->object.type != _object_type_biped)
+		return FALSE;
+	/* (a body already dying - a corpse shot - keeps the engine's push; the
+	round that kills it is still a round: AN-30's bullet deaths play
+	s_kill:<side> where the unit stands - not thrown airborne, not turned -
+	with the round's full push on the body, as the engine's dead push) */
+	dead = TEST_FLAG(biped->object.damage_flags, _object_dead_bit) != 0;
+	killed_now = dead && biped->unit.animation.state != _unit_state_dying;
+	if (dead && !killed_now)
+		return FALSE;
+	if (TEST_FLAG(unit_definition_get(biped->definition_index)->unit.flags, _unit_is_special_bit))
+		return TRUE;
+	scale = dead ? 1.0f : 0.5f;
+	biped->object.translational_velocity.i += acceleration->i * scale;
+	biped->object.translational_velocity.j += acceleration->j * scale;
+	biped->object.translational_velocity.k += acceleration->k * scale;
+	SET_FLAG(biped->object.flags, _object_at_rest_bit, FALSE);
+	if (an_log() > 1 && logged < 400)
+	{
+		logged++;
+		platform_log("h3 anim %ld: %s %lx pushed by a round%s: %.3f wu/s, facing kept %.1f, on the ground %d", (long)game_time_get(),
+			an_short_name(biped->definition_index), (unsigned long)object_index, killed_now ? " that killed it" : "",
+			magnitude3d(acceleration) * scale * TICKS_PER_SECOND,
+			atan2f(biped->object.forward.j, biped->object.forward.i) * 57.29578f, !TEST_FLAG(biped->biped.flags, _biped_airborne_bit));
+	}
+	return TRUE;
+}
+
 /* ---------- hit reactions and deaths per character (spec h3/animation.md
 AN-11c, AN-29, AN-30; ai-jackal.md J-9, ai-hunter.md H-7, ai-elite.md EL-5) */
 
@@ -1000,10 +1140,12 @@ static struct
 } an_hits;
 
 /* each biped's facing as the tick began (h3_anim_update, before the objects'
-update): the hit's side is read against it - during the objects' update a
-unit hit can read a forward turned about (a hard ping's or a death's
-alignment earlier in the tick; seen: the facing 180 deg off its aim at the
-hit, every hit read "from behind", runs ai-*-d3c) */
+update): the hit's side is read against it. (Round 2 found nearly every hit
+read "from behind" and blamed a hard ping's or a death's alignment earlier
+in the tick; the Fable anim2 audit's H-1 found the cause: every Halo 3 round
+turned its target to face along it in bipeds.c's biped_accelerate - fixed at
+the source in round 3, h3_anim_bullet_push. What is left for this rule: a
+second hit in one tick after a hard ping's or a death's alignment.) */
 static struct
 {
 	long unit[AN_UNITS];
@@ -1057,6 +1199,14 @@ void h3_anim_hit_note(long unit_index, unsigned long damage_flags, long owner_in
 	an_hits.travel[slot].i = direction->i;
 	an_hits.travel[slot].j = direction->j;
 	h3_ai3_unit_damaged(unit_index, owner_index, being_damaged_flags, an_hits.area[slot]);
+}
+
+static boolean an_hit_has_direction(long unit_index)
+{
+	long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index) & (AN_UNITS - 1);
+
+	return an_hits.unit[slot] == unit_index && an_hits.tick[slot] == (long)game_time_get() && !an_hits.area[slot] &&
+		an_hits.travel[slot].i * an_hits.travel[slot].i + an_hits.travel[slot].j * an_hits.travel[slot].j > 0.01f;
 }
 
 static boolean an_hit_is_blast(long unit_index)
@@ -1119,7 +1269,9 @@ void h3_anim_ping_rules(long unit_index, boolean killed, boolean *ping, boolean 
 	/* (the side the round came from, against the facing the tick began
 	with: spec h3/animation.md AN-29 "direction word = side the round came
 	from") */
-	if (an_on("sides"))
+	/* (not in multiplayer: the engine's own read - its head-shot kill
+	falling left, units.c - stands there; the Fable anim2 audit's L-3) */
+	if (an_on("sides") && !game_engine_running())
 	{
 		long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index) & (AN_UNITS - 1);
 
@@ -1146,7 +1298,10 @@ void h3_anim_ping_rules(long unit_index, boolean killed, boolean *ping, boolean 
 		/* (AN-30, AN-17: a blast death is a hard kill - h_kill, then airborne_dead / landing_dead where the seat has them) */
 		if (an_on("deaths") && an_hit_is_blast(unit_index) && unit->unit.player_index == NONE)
 			*hard_ping = TRUE;
-		if (an_on("deaths") && kind == AN_KIND_GRUNT && *damage_direction == 3)
+		/* (only a kill with a real direction across the ground: a script's
+		kill, a fall or a kill volume reads "behind" with none - the Fable
+		anim2 audit's M-5 - and keeps the engine's choice) */
+		if (an_on("deaths") && kind == AN_KIND_GRUNT && *damage_direction == 3 && an_hit_has_direction(unit_index))
 		{
 			*damage_direction = 2;
 			if (an_log())
@@ -1528,6 +1683,8 @@ short h3_anim_base_steps(long unit_index, struct animation_state const *state)
 
 		if (animation && animation->frame_count >= 2 && state->frame_index >= animation->frame_count - 2)
 		{
+			struct unit_definition *definition = unit_definition_get(unit->definition_index);
+
 			if (state->frame_index == animation->frame_count - 2)
 			{
 				((struct animation_state *)state)->frame_index = (short)(animation->frame_count - 1);
@@ -1535,6 +1692,28 @@ short h3_anim_base_steps(long unit_index, struct animation_state const *state)
 					platform_log("h3 anim %ld: unit %lx holds its death's last frame %d", (long)game_time_get(), (unsigned long)unit_index,
 						(int)animation->frame_count - 1);
 			}
+			/* (the Fable anim2 audit's M-6: the engine's finished death runs
+			units.c's finish every update - a destroyed-after-dying unit
+			destroyed once at rest or on the ground, a biped's limp body
+			started again after a later blast stopped it. The hold skips the
+			engine's update, so the same finish is run here) */
+			if (TEST_FLAG(definition->unit.flags, _unit_is_destroyed_after_dying_bit))
+			{
+				struct biped_definition *biped_definition = unit->object.type == _object_type_biped ?
+					biped_definition_get(unit->definition_index) : NULL;
+
+				if (TEST_FLAG(unit->object.flags, _object_at_rest_bit) || unit->object.type != _object_type_biped ||
+					!TEST_FLAG(((struct biped_datum *)unit)->biped.flags, _biped_airborne_bit) ||
+					(biped_definition && TEST_FLAG(biped_definition->biped.flags, _biped_has_no_dying_airborne_bit)))
+				{
+					if (an_log())
+						platform_log("h3 anim %ld: unit %lx destroyed after its death (held)", (long)game_time_get(), (unsigned long)unit_index);
+					unit_destroy(unit_index);
+					return 0;
+				}
+			}
+			if (unit->object.type == _object_type_biped)
+				biped_start_limp_body_physics(unit_index);
 			return 0;
 		}
 	}
@@ -1672,6 +1851,158 @@ void h3_anim_blend_walk(long unit_index, struct real_orientation *node_orientati
 	}
 }
 
+
+/* ---------- the probe's tracking aim (tests only; animation round 3, the
+Fable anim2 audit's corrections 9-10): "@equip an track NAME TICKS [DZ]"
+turns the first local player each game tick, for TICKS ticks, to the
+nearest living biped whose tag name holds NAME (its bounding sphere's
+centre, DZ wu higher), and logs every 15 ticks whether the line from the
+player's eye to it is clear of the level ("@aim near" aims once, with no
+line-of-fire check). "@equip an behind NAME D": the player put on the
+ground D wu behind that biped (against its facing), turned to it */
+
+#include "physics/collisions.h"
+
+struct player_control *player_control_get(short local_player_index);
+
+static struct
+{
+	char name[48];
+	long ticks;
+	real dz;
+	long target;
+} an_track = { "", 0, 0.0f, NONE };
+
+static long an_track_find(char const *name, long player_unit, real_point3d const *from)
+{
+	struct object_iterator iterator;
+	struct object_datum *object;
+	long best = NONE;
+	real best_d = 1e9f;
+
+	object_iterator_new(&iterator, _object_mask_biped, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		real dx, dy, dz, d;
+
+		if (iterator.index == player_unit || TEST_FLAG(object->object.damage_flags, _object_dead_bit) ||
+			!strstr(an_short_name(object->definition_index), name))
+		{
+			continue;
+		}
+		dx = object->object.bounding_sphere_center.x - from->x;
+		dy = object->object.bounding_sphere_center.y - from->y;
+		dz = object->object.bounding_sphere_center.z - from->z;
+		d = dx * dx + dy * dy + dz * dz;
+		if (d < best_d)
+		{
+			best_d = d;
+			best = iterator.index;
+		}
+	}
+	return best;
+}
+
+static void an_track_update(void)
+{
+	long player_index = local_player_get_player_index(0);
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+	struct unit_datum *unit = player && player->unit_index != NONE ? unit_try_and_get(player->unit_index) : NULL;
+	struct object_datum *target;
+	real_point3d eye, at;
+	real_vector3d line;
+	real yaw, pitch, distance;
+	long tick = (long)game_time_get();
+	struct player_control *control = player_control_get(0);
+
+	if (an_track.ticks <= 0 || !unit || !control)
+		return;
+	an_track.ticks--;
+	object_get_origin(player->unit_index, &eye);
+	eye.z += 0.6f;
+	an_track.target = an_track_find(an_track.name, player->unit_index, &eye);
+	target = an_track.target != NONE ? object_try_and_get(an_track.target) : NULL;
+	if (!target)
+		return;
+	at = target->object.bounding_sphere_center;
+	at.z += an_track.dz;
+	line.i = at.x - eye.x;
+	line.j = at.y - eye.y;
+	line.k = at.z - eye.z;
+	distance = sqrtf(line.i * line.i + line.j * line.j + line.k * line.k);
+	if (distance < 0.05f)
+		return;
+	yaw = atan2f(line.j, line.i);
+	if (yaw < 0.0f)
+		yaw += 2.0f * _pi;
+	pitch = asinf(PIN(line.k / distance, -0.98f, 0.98f));
+	control->desired_angles.yaw = yaw;
+	control->desired_angles.pitch = pitch;
+	if (tick % 15 == 0)
+	{
+		struct collision_result collision;
+		/* (the projectiles' own test: what a round from the eye meets first) */
+		boolean blocked = collision_test_vector(_collision_test_for_projectiles_flags | _collision_test_objects_all_types_flags,
+			&eye, &line, player->unit_index, &collision);
+
+		struct object_datum *blocker = blocked && collision.type == _collision_result_object && collision.object_index != an_track.target ?
+			object_try_and_get(collision.object_index) : NULL;
+
+		platform_log("h3 anim %ld: track %lx %s at %.2f wu, facing %.1f, the player's bearing from it %.1f: line %s%s%s", tick,
+			(unsigned long)an_track.target, an_short_name(target->definition_index), distance,
+			atan2f(target->object.forward.j, target->object.forward.i) * 57.29578f, atan2f(-line.j, -line.i) * 57.29578f,
+			!blocked ? "clear" : collision.type == _collision_result_structure ? "blocked by the level" :
+			collision.type == _collision_result_object && collision.object_index == an_track.target ? "reaches it" : "blocked by ",
+			blocker ? tag_get_name(blocker->definition_index) : "",
+			blocker && blocker->object.parent_object_index == an_track.target ? " (attached to it)" :
+			blocker && blocker->object.parent_object_index != NONE ? " (attached to another)" : "");
+	}
+}
+
+static void an_behind(char const *name, real d, real side)
+{
+	long player_index = local_player_get_player_index(0);
+	struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+	struct unit_datum *unit = player && player->unit_index != NONE ? unit_try_and_get(player->unit_index) : NULL;
+	struct object_datum *target;
+	long target_index;
+	real_point3d top, at;
+	real_vector3d down = { 0.0f, 0.0f, -4.0f }, forward, up = { 0.0f, 0.0f, 1.0f };
+	struct collision_result collision;
+	real fx, fy, length;
+
+	if (!unit)
+		return;
+	target_index = an_track_find(name, player->unit_index, &unit->object.position);
+	target = target_index != NONE ? object_try_and_get(target_index) : NULL;
+	if (!target)
+	{
+		platform_log("h3 anim: behind %s: none", name);
+		return;
+	}
+	fx = target->object.forward.i;
+	fy = target->object.forward.j;
+	length = sqrtf(fx * fx + fy * fy);
+	if (length < 1e-3f)
+		return;
+	fx /= length;
+	fy /= length;
+	top.x = at.x = target->object.position.x - fx * d * side;
+	top.y = at.y = target->object.position.y - fy * d * side;
+	top.z = target->object.position.z + 2.0f;
+	at.z = target->object.position.z;
+	if (collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit), &top, &down, NONE, &collision))
+		at.z = collision.point.z + 0.1f;
+	forward.i = fx * side;
+	forward.j = fy * side;
+	forward.k = 0.0f;
+	object_set_position(player->unit_index, &at, &forward, &up);
+	unit->unit.aiming_vector = forward;
+	platform_log("h3 anim %ld: %s %lx %s: the player at %.2f %.2f %.2f, %.2f wu %s it (its facing %.1f)", (long)game_time_get(),
+		side > 0.0f ? "behind" : "front", (unsigned long)target_index, an_short_name(target->definition_index), at.x, at.y, at.z, d,
+		side > 0.0f ? "behind" : "in front of", atan2f(fy, fx) * 57.29578f);
+}
+
 /* ---------- public code */
 
 void h3_anim_update(void)
@@ -1683,6 +2014,7 @@ void h3_anim_update(void)
 		an_seats_update();
 	an_script_update();
 	an_press_update();
+	an_track_update();
 	an_trace_update();
 }
 
@@ -1696,6 +2028,35 @@ boolean h3_anim_test_command(char const *command)
 		snprintf(an_script.path, sizeof(an_script.path), "%s", command + 7);
 		an_script.started = FALSE;
 		platform_log("h3 anim: script %s (once the player holds a weapon)", an_script.path);
+		return TRUE;
+	}
+	if (!strncmp(command, "track ", 6))
+	{
+		float dz = 0.0f;
+
+		an_track.name[0] = 0;
+		an_track.ticks = 0;
+		sscanf(command + 6, "%47s %ld %f", an_track.name, &an_track.ticks, &dz);
+		an_track.dz = dz;
+		platform_log("h3 anim %ld: track %s for %ld ticks (dz %.2f)", (long)game_time_get(), an_track.name, an_track.ticks, dz);
+		return TRUE;
+	}
+	if (!strncmp(command, "behind ", 7))
+	{
+		char name[48] = "";
+		float d = 3.0f;
+
+		sscanf(command + 7, "%47s %f", name, &d);
+		an_behind(name, d, 1.0f);
+		return TRUE;
+	}
+	if (!strncmp(command, "front ", 6))
+	{
+		char name[48] = "";
+		float d = 3.0f;
+
+		sscanf(command + 6, "%47s %f", name, &d);
+		an_behind(name, d, -1.0f);
 		return TRUE;
 	}
 	if (!strncmp(command, "press ", 6))

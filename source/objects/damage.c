@@ -1153,6 +1153,7 @@ static void object_damage_aftermath(
 				{
 					if (object->object.type == _object_type_biped)
 					{
+						HALO2({ boolean h3_anim_bullet_push(long, unsigned long, real_vector3d const *); /* port: Halo 3's rounds push a living biped without turning or lifting it (h3_anim.c) */ if (h3_anim_bullet_push(object_index, damage->flags, &acceleration)) break; })
 						biped_accelerate(object_index, &acceleration);
 					}
 					else if (object->object.type == _object_type_vehicle)
