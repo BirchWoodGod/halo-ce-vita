@@ -124,6 +124,8 @@ static struct
 	int push, look, diagonal, banshee_floor, gears, flips, shells, lunge, dash, factory, foot_look;
 	/* (h2-build7) */
 	int reload_factory, strike20;
+	/* (h2-build8: HALO_H2_BUILD8=0 all four off) */
+	int melee_speed, warthog_contact, warthog_slope, look_table, flip_ground;
 } sw;
 
 static void spec_switches(void)
@@ -174,7 +176,25 @@ static void spec_switches(void)
 	standing value, opt-in OFF until the spec settles 20 against 60 - audit M-3) */
 	sw.reload_factory = spec_switch("RELOAD_FACTORY", 1);
 	sw.strike20 = spec_switch("MELEE_STRIKE_20", 0);
+	/* (h2-build8, spec round 5 - answers.md R5-1 melee by the attacker's speed, R5-3 a Warthog stops on a parked
+	vehicle, R5-4 the seated look at a partial stick, R5-6 a flip's press begun on the ground. HALO_H2_BUILD8=0: the
+	round's rules off together; each HALO_H2_SPEC_<NAME> still decides its own) */
+	{
+		char const *round = getenv("HALO_H2_BUILD8");
+		int on = !(round && *round && !atoi(round));
+
+		sw.melee_speed = spec_switch("MELEE_SPEED", on);
+		sw.warthog_contact = spec_switch("WARTHOG_CONTACT", on);
+		sw.warthog_slope = spec_switch("WARTHOG_SLOPE", on);
+		sw.look_table = spec_switch("SEAT_LOOK_TABLE", on);
+		sw.flip_ground = spec_switch("FLIP_GROUND", on);
+		/* (MELEE_SPEED replaces the lunge-scale hook it settles) */
+		if (sw.melee_speed)
+			sw.strike20 = 0;
+	}
 	sw.log = getenv("HALO_H2_SPEC_PLAY_LOG") ? atoi(getenv("HALO_H2_SPEC_PLAY_LOG")) : 0;
+	platform_log("h2 spec play (h2-build8): melee_speed %d warthog_contact %d warthog_slope %d seat_look_table %d flip_ground %d", sw.melee_speed,
+		sw.warthog_contact, sw.warthog_slope, sw.look_table, sw.flip_ground);
 	platform_log("h2 spec play: move %d action %d (remote players %d) switch %d reload %d frag %d boost_lt %d melee %d boost %d riders %d caps %d yaw %d stick %d deaths %d hatch %d vbo(decompilation-derived) %d",
 		sw.move, sw.action, sw.action_remote, sw.swap, sw.reload, sw.frag, sw.boost_lt, sw.melee, sw.boost, sw.riders, sw.caps, sw.yaw, sw.stick, sw.deaths,
 		sw.hatch, sw.vbo);
@@ -727,9 +747,9 @@ harder than one step of the curve. Players' Warthogs only: h2_spec_vehicle_cap r
 measured a player's) */
 static void spec_warthog_reverse(long vehicle_index, struct unit_datum *vehicle)
 {
-	static struct { long vehicle; long tick; real speed; } last[8];
+	static struct { long vehicle; long tick; real speed; long blocked; real contact; } last[8];
 	long tick = (long)game_time_get();
-	real throttle = vehicle->unit.throttle.i, speed, before, gain, want;
+	real throttle = vehicle->unit.throttle.i, speed, before, gain, want, slope_share;
 	int k, slot = -1;
 
 	speed = dot_product3d(&vehicle->object.translational_velocity, &vehicle->object.forward) * TICKS_PER_SECOND;
@@ -752,9 +772,73 @@ static void spec_warthog_reverse(long vehicle_index, struct unit_datum *vehicle)
 	if (slot < 0)
 		return;
 	before = last[slot].vehicle == vehicle_index && last[slot].tick == tick - 1 ? last[slot].speed : speed;
+	if (last[slot].vehicle != vehicle_index)
+		last[slot].blocked = 0;
 	last[slot].vehicle = vehicle_index;
 	last[slot].tick = tick;
 	last[slot].speed = speed;
+	/* (h2-build8, WARTHOG_CONTACT - answers.md R5-3: backed into a parked Scorpion at ~3.1 wu/s the Warthog stops - 0.04-0.14
+	wu/s after the contact - and the Scorpion moves 0.11 wu; it is not pushed along (h2-build7: 2.47 wu/s mean, this
+	engine's own model 1.77). The contact: the backward speed drops by more than 0.25 wu/s in an update with a vehicle no
+	one drives behind, within the two bounding spheres; then, while the stick is held back and that vehicle is still
+	there, the Warthog backs no faster than 0.1 wu/s) */
+	if (sw.warthog_contact)
+	{
+		if (throttle >= -0.3f)
+			last[slot].blocked = 0;
+		else
+		{
+			if (!last[slot].blocked && before < -1.0f && speed > before + 0.25f)
+			{
+				struct object_iterator others;
+				struct unit_datum *other;
+				real best = 1e9f;
+
+				object_iterator_new(&others, FLAG(_object_type_vehicle), 0);
+				while ((other = (struct unit_datum *)object_iterator_next(&others)) != NULL)
+				{
+					real dx = other->object.bounding_sphere_center.x - vehicle->object.bounding_sphere_center.x;
+					real dy = other->object.bounding_sphere_center.y - vehicle->object.bounding_sphere_center.y;
+					real d = sqrtf(dx * dx + dy * dy);
+
+					if (others.index == vehicle_index || other->unit.driver_object_index != NONE || TEST_FLAG(other->object.damage_flags, _object_dead_bit) ||
+						-(dx * vehicle->object.forward.i + dy * vehicle->object.forward.j) <= 0.0f ||
+						d > vehicle->object.bounding_sphere_radius + other->object.bounding_sphere_radius || d >= best)
+					{
+						continue;
+					}
+					best = d, last[slot].blocked = others.index, last[slot].contact = d;
+				}
+				if (last[slot].blocked && sw.log)
+					platform_log("h2 spec play %ld: warthog reverse: contact with %s %lx at %.2f wu/s (%.2f before), %.2f wu apart: stops", tick,
+						spec_short_name(object_get(last[slot].blocked)->definition_index), (unsigned long)last[slot].blocked, speed, before, best);
+			}
+			if (last[slot].blocked)
+			{
+				struct object_datum *other = object_try_and_get(last[slot].blocked);
+				real dx = other ? other->object.bounding_sphere_center.x - vehicle->object.bounding_sphere_center.x : 0.0f;
+				real dy = other ? other->object.bounding_sphere_center.y - vehicle->object.bounding_sphere_center.y : 0.0f;
+
+				if (!other || sqrtf(dx * dx + dy * dy) > last[slot].contact + 0.3f)
+					last[slot].blocked = 0;
+				else
+				{
+					if (speed < -0.1f)
+					{
+						real off = (speed + 0.1f) / TICKS_PER_SECOND;
+
+						vehicle->object.translational_velocity.i -= vehicle->object.forward.i * off;
+						vehicle->object.translational_velocity.j -= vehicle->object.forward.j * off;
+						vehicle->object.translational_velocity.k -= vehicle->object.forward.k * off;
+						last[slot].speed = -0.1f;
+					}
+					if (sw.log > 1 && (tick % 5) == 0)
+						platform_log("h2 spec play %ld: warthog reverse held at the contact: %.2f -> %.2f", tick, speed, MAX(speed, -0.1f));
+					return;
+				}
+			}
+		}
+	}
 	if (throttle >= -0.3f || vehicle->object.up.k <= 0.7f || before > 0.25f)
 		return;
 	/* (the measured curve's gain at the speed it had: backward speeds positive) */
@@ -767,7 +851,11 @@ static void spec_warthog_reverse(long vehicle_index, struct unit_datum *vehicle)
 	/* (the curve is flat ground's: on a slope gravity's share along the vehicle's forward this update is added on
 	top, as the model's own step has it - backing up a hill it loses what gravity takes, down one it gains it; the
 	vehicle's gravity scale taken as 1, INFERRED) */
-	want = before - gain - global_gravity * vehicle->object.forward.k * TICKS_PER_SECOND;
+	/* (h2-build8, WARTHOG_SLOPE - R5-3: backing down a grade of 0.16-0.19 gains only 0.10-0.15 wu/s over flat ground at
+	+20 / +40 updates, not gravity's full share (0.76 wu/s a second at 0.19): a fifth of it downhill, INFERRED from those
+	two points; uphill the full share, as measured (-1.84..-1.96 / -2.78..-2.87 / -3.17..-3.25 against ours -1.80 / -2.69 / -3.16)) */
+	slope_share = sw.warthog_slope && vehicle->object.forward.k > 0.0f ? 0.2f : 1.0f;
+	want = before - gain - slope_share * global_gravity * vehicle->object.forward.k * TICKS_PER_SECOND;
 	if (want < speed - (gain + 0.05f))
 		want = speed - (gain + 0.05f);
 	if (speed > want && gain > 0.0f)
@@ -1067,7 +1155,43 @@ void h2_spec_seat_look(long unit_index, short local_player_index, real stick_yaw
 	spec_look[local_player_index].unit = unit_index;
 	spec_look[local_player_index].vehicle = unit->object.parent_object_index;
 	spec_look[local_player_index].generation = spec_generation();
-	if (raw >= 0.95f)
+	if (sw.look_table)
+	{
+		/* (h2-build8, answers.md R5-4, Ghost driver, the camera's rate as a share of the seat's top: 0.5 -> 4.7 deg/s,
+		0.6 -> 8.2, 0.7 -> 14.4, 0.8 -> 27.3 steady; 0.9 starts at 48 and grows 2.67 deg/s an update to 106.5; 1.0
+		starts at 40 % and grows 2.6 % an update to the top (V-4b, as before). Between the rows: interpolated, as the
+		answer says - not a blend of one curve. The time held counts above 0.8, where the rows ramp) */
+		static real const rows[][2] = { { 0.25f, 0.0f }, { 0.5f, 4.7f / 150.0f }, { 0.6f, 8.2f / 150.0f }, { 0.7f, 14.4f / 150.0f },
+			{ 0.8f, 27.3f / 150.0f } };
+		real held = spec_look[local_player_index].held;
+		real at_9 = MIN(48.0f / 150.0f + 2.67f / 150.0f * held, 106.5f / 150.0f);
+		real at_10 = MIN(0.40f + 0.026f * held, 1.0f);
+
+		if (raw > 0.8f)
+		{
+			if (raw >= 0.995f)
+				share = at_10;
+			else if (raw >= 0.9f)
+				share = at_9 + (at_10 - at_9) * (raw - 0.9f) / 0.1f;
+			else
+				share = rows[4][1] + (at_9 - rows[4][1]) * (raw - 0.8f) / 0.1f;
+			if (spec_look[local_player_index].held < 1000.0f && facing_scale > 0.0f)
+				spec_look[local_player_index].held += facing_scale;
+		}
+		else
+		{
+			int r;
+
+			spec_look[local_player_index].held = 0.0f;
+			share = 0.0f;
+			for (r = 0; r + 1 < (int)(sizeof(rows) / sizeof(rows[0])); r++)
+			{
+				if (raw > rows[r][0] && raw <= rows[r + 1][0])
+					share = rows[r][1] + (rows[r + 1][1] - rows[r][1]) * (raw - rows[r][0]) / (rows[r + 1][0] - rows[r][0]);
+			}
+		}
+	}
+	else if (raw >= 0.95f)
 	{
 		share = 0.40f + 0.026f * spec_look[local_player_index].held;
 		if (share > 1.0f)
@@ -1327,6 +1451,8 @@ an ally, not a vehicle, empty or driven, nor a rider); the lunge starts only wit
 airborne flag) and, when it stops, an airborne player's velocity is left alone (h2-build6 zeroed it: a jumping
 melee beside an ally dropped him straight down) */
 static struct { long unit; long target; long tick; short left; real step; real speed_before; } spec_lunge[SPEC_MAXIMUM_PLAYERS];
+/* (h2-build8, MELEE_SPEED: the player's motion when his melee began - answers.md R5-1 - by player) */
+static struct { long unit; long tick; real ground; real vertical; boolean airborne; } spec_melee_press[SPEC_MAXIMUM_PLAYERS];
 
 static boolean spec_biped_airborne(struct unit_datum const *unit)
 {
@@ -1350,6 +1476,10 @@ static void spec_lunge_start(long biped_index)
 	spec_lunge[slot].left = 0;
 	if (spec_biped_airborne(unit))
 		return;
+	/* (h2-build8, MELEE_SPEED - R5-1: a target 1.1 wu away is always hit, 1.6 never from a standstill: the lunge's
+	reach 1.35, between them - INFERRED) */
+	if (sw.melee_speed)
+		best_distance = 1.35f;
 	aim.i = unit->unit.aiming_vector.i, aim.j = unit->unit.aiming_vector.j;
 	aim_length = sqrtf(aim.i * aim.i + aim.j * aim.j);
 	if (aim_length < 0.01f)
@@ -1405,6 +1535,36 @@ real h2_spec_melee_lunge_scale(long unit_index, real scale, real run_speed)
 		}
 	}
 	return scale;
+}
+
+/* (units.c, a player's strike, after this engine's scale - his forward speed over the run speed, x1.5 after 15
+updates in the air) h2-build8, MELEE_SPEED (answers.md R5-1, 45 strikes): the blow by his motion when the melee began -
+on the ground the lower value (20 for the battle rifle) below 2.0 wu/s, the upper (60) from 2.5, linear between (2.25:
+39.9 measured; the ramp INFERRED); in the air the upper only when falling at 2.04 wu/s or more, else the lower. The
+lunge's own speed does not count */
+real h2_spec_melee_speed_scale(long unit_index, real scale)
+{
+	struct unit_datum *unit;
+	long slot;
+	real out;
+
+	if (!spec_level() || !sw.melee_speed || !(unit = unit_try_and_get(unit_index)) || unit->unit.player_index == NONE)
+		return scale;
+	slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit->unit.player_index);
+	if (slot < 0 || slot >= SPEC_MAXIMUM_PLAYERS || spec_melee_press[slot].unit != unit_index ||
+		(long)game_time_get() < spec_melee_press[slot].tick || (long)game_time_get() > spec_melee_press[slot].tick + 15)
+	{
+		return scale;
+	}
+	if (spec_melee_press[slot].airborne)
+		out = spec_melee_press[slot].vertical <= -2.04f ? 1.0f : 0.0f;
+	else
+		out = PIN((spec_melee_press[slot].ground - 2.0f) / 0.5f, 0.0f, 1.0f);
+	if (sw.log)
+		platform_log("h2 spec play %ld: melee strike: at the press (%ld) %s %.2f wu/s, fall %.2f: scale %.3f (the engine's %.3f)", (long)game_time_get(),
+			spec_melee_press[slot].tick, spec_melee_press[slot].airborne ? "airborne" : "on the ground", spec_melee_press[slot].ground,
+			spec_melee_press[slot].vertical, out, scale);
+	return out;
 }
 
 /* (each tick before the objects move) the lunge's update: the body's way toward the target set to this update's step
@@ -1471,7 +1631,9 @@ for the first half (0.025 wu an update, INFERRED) and still while it turns; then
 static struct { long vehicle; long start; real_vector3d up0; real_vector3d forward0; } spec_flip[4];
 static unsigned long spec_flip_generation;
 
-enum { SPEC_FLIP_UPDATES = 38 };
+enum { SPEC_FLIP_UPDATES_OLD = 38 };
+/* (h2-build8, FLIP_GROUND - R5-6: upright 41 updates after the press, as spec4's +41; h2-build7's 38 gave +38) */
+#define SPEC_FLIP_UPDATES (sw.flip_ground ? 41 : SPEC_FLIP_UPDATES_OLD)
 
 static boolean spec_flip_tank(long definition_index)
 {
@@ -1496,6 +1658,13 @@ static void spec_flip_try(long slot, long unit_index)
 	}
 	if (!unit || unit->object.parent_object_index != NONE || TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
 		return;
+	/* (h2-build8, FLIP_GROUND - answers.md R5-6: a press begun in the air does nothing) */
+	if (sw.flip_ground && spec_biped_airborne(unit))
+	{
+		if (sw.log)
+			platform_log("h2 spec play %ld: player %ld: flip press in the air: nothing", tick, slot);
+		return;
+	}
 	object_iterator_new(&objects, FLAG(_object_type_vehicle), 0);
 	while ((vehicle = (struct unit_datum *)object_iterator_next(&objects)) != NULL)
 	{
@@ -1513,6 +1682,21 @@ static void spec_flip_try(long slot, long unit_index)
 			TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit))
 		{
 			continue;
+		}
+		/* (h2-build8, FLIP_GROUND - R5-6: from its centre 3.04 wu flipped, 3.47 and more not with one aim; up to ~3.9 with
+		the camera held on it (spec4): within 3.1 wu, or within 3.9 looking at it - the aim within 15 deg, INFERRED) */
+		if (sw.flip_ground)
+		{
+			real d = sqrtf(dx * dx + dy * dy + dz * dz);
+			real_vector3d const *aim = &unit->unit.aiming_vector;
+
+			if (d > 3.9f || (d > 3.1f && (d < 0.01f || (dx * aim->i + dy * aim->j + dz * aim->k) / d < 0.9659f)))
+			{
+				if (sw.log)
+					platform_log("h2 spec play %ld: player %ld: %s %lx %.2f wu away, %s: out of reach", tick, slot, spec_short_name(vehicle->definition_index),
+						(unsigned long)objects.index, d, d > 3.9f ? "past 3.9" : "not looked at");
+				continue;
+			}
 		}
 		if (move > 0.5f || spin > 30.0f)
 		{
@@ -1602,6 +1786,22 @@ void h2_spec_play_melee_strike(long biped_index, long weapon_index, char *ticks,
 
 	if (!spec_level() || !(unit = unit_try_and_get(biped_index)) || unit->unit.player_index == NONE)
 		return;
+	/* (h2-build8, MELEE_SPEED: his speed on the ground, his fall, at the press - before any lunge) */
+	if (sw.melee_speed)
+	{
+		long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit->unit.player_index);
+
+		if (slot >= 0 && slot < SPEC_MAXIMUM_PLAYERS)
+		{
+			real_vector3d const *v = &unit->object.translational_velocity;
+
+			spec_melee_press[slot].unit = biped_index;
+			spec_melee_press[slot].tick = (long)game_time_get();
+			spec_melee_press[slot].ground = sqrtf(v->i * v->i + v->j * v->j) * TICKS_PER_SECOND;
+			spec_melee_press[slot].vertical = v->k * TICKS_PER_SECOND;
+			spec_melee_press[slot].airborne = spec_biped_airborne(unit);
+		}
+	}
 	if (sw.lunge)
 		spec_lunge_start(biped_index);
 	if (!sw.melee)
@@ -1615,6 +1815,10 @@ void h2_spec_play_melee_strike(long biped_index, long weapon_index, char *ticks,
 				"melee_strike_2") != NULL;
 	}
 	k1 = spec_melee_k1(weapon_index, second);
+	/* (h2-build8, MELEE_SPEED - answers.md R5-1, every hit: the strike lands 8 updates after the press; the press acts
+	the update after the one it is seen in (ACTION), so the action update + 7. h2-build7's k1 gave +6) */
+	if (sw.melee_speed && k1 > 0)
+		k1 = 7;
 	if (k1 <= 0 || *ticks < k1)
 		return;
 	if (sw.log)

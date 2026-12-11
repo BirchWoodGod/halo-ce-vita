@@ -2568,6 +2568,10 @@ struct rt_nav
 	struct rt_path_settings settings;
 	long search_limit;        /* (sectors a search may take, then the nearest reached; 0: all) */
 	unsigned char kinds[64];  /* (the last route's: a hop's type at its take-off) */
+	/* (h2-build8, h2_ai_walk.inc: the last search's links crossed, from the goal back, its start and goal sectors) */
+	long walk_crossed[256];
+	short walk_crossed_count;
+	long walk_start, walk_goal;
 	long *first_link;
 	unsigned short *sector_flags; /* (bit 0: a sector a route may enter - AI-19) */
 	struct rt_nav_link *links;
@@ -2663,6 +2667,7 @@ struct rt_command_script
 	rt_cs_action_step action_step;
 	long route_tried;     /* (cs_go_to: the go-to's start + 1 whose sector route was looked for, 0 none) */
 	long empty_path_ticks; /* (cs_go_to: ticks in a row this engine's path held no step and the actor stood: no path) */
+	boolean move_framed;  /* (h2-build8: the go-to's point is in a machine's reference frame, move_point followed each tick) */
 };
 
 /* Halo 2's AI scenes (scenario 0x170, 0x18 each: name, flags, triggers 0x08,
@@ -2705,6 +2710,9 @@ static struct
 	struct rt_nav *nav[RT_MAXIMUM_FRAME_BSPS];
 	/* (h2_ai_actor_output) each driver's route: its target, its points */
 	struct rt_route *routes[RT_MAXIMUM_ACTORS];
+	/* (h2-build8, h2_ai_walk.inc) each actor's walk on Halo 2's mesh */
+	struct rt_walk *walks[RT_MAXIMUM_ACTORS];
+	long walk_yields;
 	long nav_paths, nav_failures;
 	/* each BSP's reference frames (by frame index) */
 	struct rt_frame *frames[RT_MAXIMUM_FRAME_BSPS];
@@ -3638,7 +3646,10 @@ H2_ALIGN void h2_ai_dispose_from_old_map(
 		nav_free(rt.nav[i]);
 	}
 	for (i = 0; i < RT_MAXIMUM_ACTORS; i++)
+	{
 		free(rt.routes[i]);
+		free(rt.walks[i]);
+	}
 	memset(&rt, 0, sizeof(rt));
 	h2_ai_loaded = FALSE;
 	rt.pending_bsp = NONE;
@@ -7189,12 +7200,19 @@ static boolean cs_route_running(long actor_index)
 /* (cs_go_to <point> [<real>]), cs_go_to_and_face, cs_fly_to, cs_fly_by,
 cs_go_to_nearest: the actor goes there; the call waits until it is (or a
 while has passed: a path it does not find, Halo 2's pathfinding failsafe) */
+#define WALK_GO_TO_STOP 0.13f
+static int walk_switch_on(int which);
+static void walk_log_go_to(struct rt_command_script const *c, char const *name, char const *what, real_point3d const *point, real_point3d const *origin);
+static boolean walk_driving(long actor_index);
+static boolean walk_on_foot_go_to(struct rt_command_script const *c, char const *name);
+
 H2_ALIGN static short cs_go_to_step(struct rt_command_script *c, struct rt_cs_action *action)
 {
 	struct hs_function_definition const *function = h2_scripts_function_get(action->function_index);
 	char const *name = function ? function->name : "";
 	real_point3d point, origin;
 	real tolerance = 0.6f;
+	boolean walk_arrive;
 
 	/* (cs_go_to_nearest <point set>: its point nearest the actor) */
 	if (c && action->count > 0 && !strcmp(name, "cs_go_to_nearest") && command_script_unit_origin(c, &origin))
@@ -7236,6 +7254,7 @@ H2_ALIGN static short cs_go_to_step(struct rt_command_script *c, struct rt_cs_ac
 		if (!strcmp(name, "cs_fly_by") || !strcmp(name, "cs_go_by"))
 			c->flags |= CS_MOVE_BY;
 		c->move_point = point;
+		c->move_framed = FALSE;
 		point_resolve(&point, &cluster, &c->move_surface);
 		if ((!strcmp(name, "cs_go_to_and_face") || !strcmp(name, "cs_fly_to_and_face")) && action->count > 1 &&
 			point_get(action->arguments[1], &c->look_point))
@@ -7243,10 +7262,25 @@ H2_ALIGN static short cs_go_to_step(struct rt_command_script *c, struct rt_cs_ac
 			c->flags |= CS_FACE;
 			c->look_object = NONE;
 		}
+		walk_log_go_to(c, name, "start", &point, &origin);
 		/* (cs_start_to: the actor sets off, the script goes on) */
 		if (!strcmp(name, "cs_start_to"))
 			return CS_STEP_DONE;
 	}
+	/* (h2-build8, HALO_H2_WALK_FRAMES - AM-R15: a point on a machine is where the machine has it now, every tick, for the
+	walk too - h2_ai_walk.inc) */
+	if (walk_switch_on(3) && strncmp(name, "cs_fly", 6) && action->count > 0)
+	{
+		short set = (short)((unsigned long)action->arguments[0] >> 16), index = (short)(action->arguments[0] & 0xFFFF);
+
+		if (set >= 0 && set < rt.point_set_count && index >= 0 && index < rt.point_sets[set].count && rt.point_sets[set].frames &&
+			rt.point_sets[set].frames[index] != NONE)
+		{
+			c->move_point = point;
+			c->move_framed = TRUE;
+		}
+	}
+	walk_arrive = walk_switch_on(2) && walk_on_foot_go_to(c, name);
 	if (!strcmp(name, "cs_fly_by") || !strcmp(name, "cs_fly_to") || !strcmp(name, "cs_go_by"))
 		tolerance = action->count > 1 && !strcmp(name, "cs_go_by") ? 1.5f : action->count > 1 ? MAX(argument_real(action->arguments[1]), 0.6f) : 1.0f;
 	/* (a ground vehicle's driver: arrived nearer than its vehicle turns) */
@@ -7264,13 +7298,13 @@ H2_ALIGN static short cs_go_to_step(struct rt_command_script *c, struct rt_cs_ac
 	glide below - arrives within 0.25 wu, not short of it: a point a script waits
 	on an actor at is often inside a trigger volume whose edge is nearer than
 	0.6 wu. HALO_H2_CS_EMPTY_PATH_OLD=1 as before) */
-	if (c->empty_path_ticks > 30 && !HALO_ENV_ONCE("HALO_H2_CS_EMPTY_PATH_OLD"))
+	if (c->empty_path_ticks > 30 && !HALO_ENV_ONCE("HALO_H2_CS_EMPTY_PATH_OLD") && !walk_arrive)
 		tolerance = MIN(tolerance, 0.25f);
 	/* (and a point on a moving machine's deck - in a reference frame: 01a's
 	johnson_points/elevator on the lift - within 0.25 wu too, on foot: an
 	actor sent onto a lift is on it when it stops. 0.6 left Johnson at the lift's
 	edge, 29.22 -45.17, outside tv_elevator_tram_bot, every run) */
-	if (strncmp(name, "cs_fly", 6) && action->count > 0 && !HALO_ENV_ONCE("HALO_H2_CS_EMPTY_PATH_OLD"))
+	if (strncmp(name, "cs_fly", 6) && action->count > 0 && !HALO_ENV_ONCE("HALO_H2_CS_EMPTY_PATH_OLD") && !walk_arrive)
 	{
 		short set = (short)((unsigned long)action->arguments[0] >> 16), index = (short)(action->arguments[0] & 0xFFFF);
 
@@ -7283,11 +7317,19 @@ H2_ALIGN static short cs_go_to_step(struct rt_command_script *c, struct rt_cs_ac
 	/* (a flier - cs_fly_to, cs_fly_by - arrives in all three axes: 03a's
 	Pelican, over its landing point 3 wu up, "arrived" by the ground units'
 	level test and set its Marines down from the air, never landing) */
-	if (distance_squared(&origin, &point) <= tolerance * tolerance ||
+	/* (h2-build8, HALO_H2_WALK_ARRIVE - AM-R12: within 0.2 wu of its point when ordered it does not move at all;
+	walking, Halo 2's actor stops ~0.2 out and comes to rest 0.10-0.15 short - this engine's biped stops within ~0.01 wu
+	of letting go (h2-build8 dev2: 0.194 rest from a 0.2 stop), so the walk stops at the rest distance itself, 0.13
+	(WALK_GO_TO_STOP, INFERRED). Level distance. No 0.6 tolerance, no 0.25 stand-in) */
+	if (walk_arrive ? (origin.x - point.x) * (origin.x - point.x) + (origin.y - point.y) * (origin.y - point.y) <=
+			(game_time_get() == action->started || !walk_driving(c->actor_index) ? 0.2f * 0.2f : WALK_GO_TO_STOP * WALK_GO_TO_STOP) &&
+			fabsf(origin.z - point.z) <= 1.5f :
+		(distance_squared(&origin, &point) <= tolerance * tolerance ||
 		(strncmp(name, "cs_fly", 6) &&
-			(origin.x - point.x) * (origin.x - point.x) + (origin.y - point.y) * (origin.y - point.y) <= tolerance * tolerance * 0.5f))
+			(origin.x - point.x) * (origin.x - point.x) + (origin.y - point.y) * (origin.y - point.y) <= tolerance * tolerance * 0.5f)))
 	{
 		rt.go_to_arrived++;
+		walk_log_go_to(c, name, "arrived", &point, &origin);
 		if (game_time_get() - action->started > RT_GO_TO_TIMEOUT && HALO_ENV_ONCE("HALO_H2_AI_INDEX_LOG"))
 			platform_log("h2 ai: %s: go-to %.2f %.2f %.2f arrived after %ld ticks", name, point.x, point.y, point.z, game_time_get() - action->started);
 		c->flags &= ~CS_MOVE;
@@ -7399,7 +7441,7 @@ H2_ALIGN static short cs_go_to_step(struct rt_command_script *c, struct rt_cs_ac
 		calls succeed" - any distance, after ten seconds with no path: what the
 		scripts wait on must arrive) */
 		if (no_path && actor->meta.unit_index != NONE &&
-			!cs_route_running(c->actor_index) &&
+			!cs_route_running(c->actor_index) && !walk_driving(c->actor_index) &&
 			(distance_squared(&origin, &point) < 10.0f * 10.0f ||
 			((c->flags & CS_FAILSAFE) && game_time_get() - action->started > 10 * 30)))
 		{
@@ -7443,7 +7485,7 @@ H2_ALIGN static short cs_go_to_step(struct rt_command_script *c, struct rt_cs_ac
 		go-tos end on arriving) */
 		if (actor->meta.unit_index != NONE && object_get(actor->meta.unit_index)->object.parent_object_index == NONE &&
 			!actor->state.flying && !actor->control.path.path.valid && !actor->control.moving &&
-			!cs_route_running(c->actor_index) &&
+			!cs_route_running(c->actor_index) && !walk_driving(c->actor_index) &&
 			distance_squared(&origin, &point) >= 10.0f * 10.0f)
 		{
 			rt.go_to_timed_out++;
@@ -10986,6 +11028,9 @@ H2_ALIGN static void deck_carry(void)
 	frame_machine_memo = NULL;
 }
 
+/* (h2-build8) the AI's walk routes on Halo 2's own mesh (spec h2/ai-movement.md) */
+#include "h2_ai_walk.inc"
+
 /* (h2_ai_actor_output) an actor on foot of an encounter with linked
 positions, off this structure's surfaces: its walk between them; TRUE: its
 throttle set */
@@ -11695,6 +11740,7 @@ H2_ALIGN void h2_ai_actor_output(
 	{
 		long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index);
 		real_vector3d const *v = &unit->object.translational_velocity;
+		boolean walked;
 		if (HALO_ENV_ONCE("HALO_H2_AI_TRACE") && game_time_get() % 30 == 0)
 			platform_log("h2 ai: foot %x moving %d status %d target %x next %ld until %ld enc %x squad %d action %d", (unsigned)actor_index, (int)actor->control.moving, (int)actor->state.combat_status,
 				(unsigned)actor->target.target_prop_index, rt.foot_advance_next[absolute], rt.foot_route_until[absolute], (unsigned)actor->meta.encounter_index, (int)actor->meta.squad_index, (int)actor->state.action);
@@ -11885,7 +11931,12 @@ H2_ALIGN void h2_ai_actor_output(
 				}
 			}
 		}
-		if ((actor->control.moving || rt.foot_route_free[absolute]) && rt.foot_route_until[absolute] > game_time_get() && rt.routes[absolute] && rt.routes[absolute]->count > 0)
+		/* (h2-build8: the walk over Halo 2's mesh - h2_ai_walk.inc - drives it, else as before) */
+		walked = walk_drive(actor_index, actor, unit);
+		walk_trace_row(actor_index, actor, unit, walked);
+		if (walked)
+			rt.foot_stuck[absolute] = 0;
+		else if ((actor->control.moving || rt.foot_route_free[absolute]) && rt.foot_route_until[absolute] > game_time_get() && rt.routes[absolute] && rt.routes[absolute]->count > 0)
 		{
 			struct rt_route *r = rt.routes[absolute];
 			real_point3d at = unit->object.position;
@@ -15076,6 +15127,10 @@ static short nav_path_search(struct rt_nav *n, real_point3d const *from, real_po
 		l = &n->links[link];
 		k = l->left == k ? l->right : l->left;
 	}
+	/* (h2-build8: the links crossed, for the walk's corridor - h2_ai_walk.inc) */
+	memcpy(n->walk_crossed, crossed, sizeof(long) * (size_t)crossed_count);
+	n->walk_crossed_count = k == start ? crossed_count : 0;
+	n->walk_start = start, n->walk_goal = goal;
 	memset(n->kinds, 0, sizeof(n->kinds));
 	for (q = crossed_count - 1; q >= 0 && count < room - 2; q--)
 	{
