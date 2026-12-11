@@ -62,6 +62,18 @@ boolean h3_spec_rules(void)
 	return !off && halo3_mode_active() && h3_level_direct_loaded();
 }
 
+/* (build round 5, the Fable Milestone B audit's section 4) the explosion and landing corrections of build rounds 3/4 -
+X-2/X-2c's capsule distance, X-4c's spike zone, D-17d's landing share - on their own switch: HALO_H3_SPEC_EXPLOSIONS=0
+the engine's distance to the bounding centre, no spike, the full landing hit (the rest of the rules stay) */
+boolean h3_spec_explosions(void)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_SPEC_EXPLOSIONS") && !atoi(getenv("HALO_H3_SPEC_EXPLOSIONS"));
+	return !off && h3_spec_rules();
+}
+
 boolean h3_spec_multiplayer(void)
 {
 	return h3_spec_rules() && game_engine_running();
@@ -133,7 +145,7 @@ real h3_spec_explosion_capsule(long object_index, real_point3d const *epicenter,
 	real z;
 
 	*point = object->object.bounding_sphere_center;
-	if (!h3_spec_rules() || object->object.type != _object_type_biped || object->object.parent_object_index != NONE ||
+	if (!h3_spec_explosions() || object->object.type != _object_type_biped || object->object.parent_object_index != NONE ||
 		!(name = tag_get_name(object->definition_index)))
 	{
 		return 0.0f;
@@ -174,7 +186,7 @@ static real sr_spike_scale(long definition_index, real distance)
 	char const *name;
 	long k;
 
-	if (distance > SR_SPIKE_RADIUS || definition_index == NONE || !h3_spec_rules() || !(name = tag_get_name(definition_index)))
+	if (distance > SR_SPIKE_RADIUS || definition_index == NONE || !h3_spec_explosions() || !(name = tag_get_name(definition_index)))
 		return 1.0f;
 	for (k = 0; k < (long)NUMBEROF(spikes); k++)
 	{
@@ -449,6 +461,34 @@ static struct sr_weapon_interval
 	{ "h3_plasma_pistol", 4, 1 },
 };
 
+/* (build round 6) spec h3/data-weapons.md DW-6: "semi-automatic weapons:
+the next pull is accepted fire recovery time + 2 updates after the last
+round" (magnum 14, shotgun 32, sniper 23 -> 24 on the 2-update grid,
+missile pod 15.5 -> 16, brute shot 11 -> 12); DW-16: the carbine's 5.1 + 2
+fired every 7 updates with one 8 in ten (7 x9, 8, 7 x3) - the fraction
+carries: a shot fired in the update its wait ran out in (now + 1 > due)
+starts the next wait from the due time, a later one from its own update.
+The recovery times are the disc's (DW-T1). The battle rifle keeps W-3's
+U+15 (DW-7) above. HALO_H3_SPEC_SEMI=0: the table above, as round 2 */
+static struct sr_semi
+{
+	char const *name;
+	real recovery;      /* s, DW-T1 "fire recovery" */
+} const sr_semi[] =
+{
+	{ "h3_magnum", 0.4f },
+	{ "h3_sniper_rifle", 0.7f },
+	{ "h3_shotgun", 1.0f },
+	{ "h3_missile_pod", 0.45f },
+	{ "h3_brute_shot", 0.3f },
+	{ "h3_covenant_carbine", 0.17f },
+	{ "h3_flak_cannon", 0.4f },
+	{ "h3_beam_rifle", 0.4f },
+	{ "h3_rocket_launcher", 0.8f },
+	{ "h3_plasma_pistol", 0.05f },
+	{ "h3_excavator", 0.75f },
+};
+
 #define SR_MAXIMUM_WEAPONS 64
 
 static struct
@@ -458,6 +498,7 @@ static struct
 	short pending[SR_MAXIMUM_WEAPONS];
 	long holder[SR_MAXIMUM_WEAPONS];        /* (build round 2: the unit that pulled; a burst ends with it) */
 	long pending_tick[SR_MAXIMUM_WEAPONS];  /* (the last round of the burst) */
+	real due[SR_MAXIMUM_WEAPONS];           /* (build round 6, DW-6: the update a semi-automatic weapon's next pull is due, fraction kept) */
 	long next;
 	unsigned long generation;
 	long last_tick;
@@ -551,6 +592,7 @@ static void sr_burst_check(long i, long weapon_index)
 }
 
 static short sr_weapon_burst = 1;
+static real sr_weapon_semi = 0.0f;   /* (DW-6's wait in updates, 0 none: set by sr_weapon_interval) */
 
 static short sr_weapon_interval(long weapon_index)
 {
@@ -558,8 +600,25 @@ static short sr_weapon_interval(long weapon_index)
 	char const *name = weapon ? tag_get_name(weapon->definition_index) : NULL;
 	long i;
 
+	sr_weapon_semi = 0.0f;
 	if (!name || strncmp(name, "h2\\weapons\\h3_", 14))
 		return 0;
+	{
+		boolean h3_spec_weapons_semi(void);
+
+		if (h3_spec_weapons_semi())
+		{
+			for (i = 0; i < (long)NUMBEROF(sr_semi); i++)
+			{
+				if (!strcmp(name + 11, sr_semi[i].name))
+				{
+					sr_weapon_burst = 1;
+					sr_weapon_semi = sr_semi[i].recovery * 30.0f + 2.0f;
+					return (short)ceilf(sr_weapon_semi);
+				}
+			}
+		}
+	}
 	for (i = 0; i < (long)NUMBEROF(sr_weapon_intervals); i++)
 	{
 		if (!strcmp(name + 11, sr_weapon_intervals[i].name))
@@ -610,6 +669,9 @@ boolean h3_spec_weapon_may_fire(long weapon_index)
 		if (sr_weapons.weapon[i] == weapon_index)
 		{
 			sr_burst_check(i, weapon_index);
+			/* (DW-6: in the update its wait runs out in) */
+			if (sr_weapon_semi > 0.0f && sr_weapons.due[i] > 0.0f && now >= sr_weapons.last_start[i])
+				return (real)now + 1.0f > sr_weapons.due[i];
 			return sr_weapons.pending[i] > 0 || now - sr_weapons.last_start[i] >= interval || now < sr_weapons.last_start[i];
 		}
 	}
@@ -651,6 +713,7 @@ void h3_spec_weapon_fired(long weapon_index)
 		i = sr_weapons.next++ % SR_MAXIMUM_WEAPONS;
 		sr_weapons.weapon[i] = weapon_index;
 		sr_weapons.pending[i] = 0;
+		sr_weapons.due[i] = 0.0f;
 	}
 	sr_burst_check(i, weapon_index);
 	if (sr_weapons.pending[i] > 0)
@@ -658,6 +721,18 @@ void h3_spec_weapon_fired(long weapon_index)
 	else
 	{
 		/* (a new shot or burst: its first round) */
+		if (sr_weapon_semi > 0.0f)
+		{
+			/* (DW-6: on time - the update its wait ran out in - the next wait
+			from the due time; late, from this update) */
+			real basis = sr_weapons.due[i] > 0.0f && (real)now <= sr_weapons.due[i] && now >= sr_weapons.last_start[i] ? sr_weapons.due[i] : (real)now;
+
+			sr_weapons.due[i] = basis + sr_weapon_semi;
+			if (sr_fuse_log > 0)
+				platform_log("h3 spec: %s pull at %ld, next due %.2f", tag_get_name(object_get(weapon_index)->definition_index), now, sr_weapons.due[i]);
+		}
+		else
+			sr_weapons.due[i] = 0.0f;
 		sr_weapons.last_start[i] = now;
 		sr_weapons.pending[i] = (short)(sr_weapon_burst - 1);
 		sr_weapons.holder[i] = sr_rule_holder(weapon_index);
@@ -771,7 +846,7 @@ boolean h3_spec_player_fall(long biped_index, real collision_velocity, boolean i
 		real shield = unit->object.shield_vitality, share = 0.0f;
 		int q;
 
-		if (shield >= 1.0f)
+		if (shield >= 1.0f || !h3_spec_explosions())
 			share = 1.0f;
 		for (q = 1; q < 4 && shield < 1.0f; q++)
 		{
@@ -861,4 +936,10 @@ void h3_spec_level_update(void)
 	if (!h3_spec_rules())
 		return;
 	sr_falls();
+	{
+		/* (build round 6: spec h3/data-weapons.md, h3_spec_weapons.c) */
+		void h3_spec_weapons_update(void);
+
+		h3_spec_weapons_update();
+	}
 }

@@ -41,6 +41,19 @@ Round 4 (the Fable h3-build3 audit's M1-M4, F1-F8; spec round 3's V3-1/V3-2):
 - splatter OFF by default (HALO_H3_SPEC_SPLATTER=1), first contact only;
 - vehicle damage keeps the engine's friendly-fire and difficulty scaling;
 - the enter prompt names the Halo 3 vehicle.
+Round 5 (the Fable Milestone B audit's F-1..F-4 and low findings; spec round 4's V4-2, V4-6):
+- the turn limit held as a heading hold: the forward vector's yaw change in an
+  update kept to the cap, the excess turned back about the vertical (V4-6:
+  the body's yaw, not the heading of travel); HALO_H3_SPEC_HEADING_HOLD=0 off;
+- no brake on a vehicle tilted past ~30 deg;
+- the walls per map (HALO_H3_SPEC_WALLS=valhalla,highground,sandtrap) and
+  for every player this machine simulates (a host's joined players and
+  bots too; a joined machine its own); HALO_H3_SPEC_WALLS_LOCAL=1 round 4's;
+- a never-eject vehicle (Chopper, Banshee, Hornet) lying overturned for its
+  turnover time throws its riders out (bots and AI cannot flip it);
+  HALO_H3_SPEC_NEVER_EJECT_STUCK=0 never;
+- the chase camera's track per vehicle and pitch ends (V4-2);
+  HALO_H3_SPEC_CAMERA_TRACK=0 round 3's.
 Switches: HALO_H3_SPEC_VEHICLES=0 the governor off (the force models alone);
 HALO_H3_SPEC_WATER=0 water acts on vehicles again (HALO_H3_SPEC_WATER_HOVER=0
 the hover lift alone as stock); HALO_H3_SPEC_WALLS=0 no walls, =1 every
@@ -66,6 +79,8 @@ HALO_H3_SPEC_VEHICLE_LOG=1: each governed tick logged.
 #include "objects/damage.h"
 #include "game/game_globals.h"
 #include "objects/damage_effect_definitions.h"
+#include "memory/data.h"
+#include <stdio.h>
 
 #include <math.h>
 #include <stdlib.h>
@@ -243,6 +258,8 @@ static struct
 	short trick[SV_MAXIMUM_VEHICLES];       /* 1 roll left, 2 roll right, 3 loop */
 	real bias[SV_MAXIMUM_VEHICLES];         /* (round 4) wu/s the force model adds back each tick while held at a cap */
 	boolean capping[SV_MAXIMUM_VEHICLES];   /* (round 4) held at a cap last tick */
+	real yaw[SV_MAXIMUM_VEHICLES];          /* (round 5) the forward vector's yaw after last tick's update, radians */
+	long yaw_tick[SV_MAXIMUM_VEHICLES];     /* (round 5) its tick (none: -1) */
 	long next;
 	short on;                               /* -1 not asked */
 	short log;
@@ -296,6 +313,45 @@ static real sv_top(struct sv_rule const *rule)
 	return rule->curve[rule->point_count - 1][1];
 }
 
+/* (round 5) sliding: more than 1.5 wu/s sideways - no push up the curve then (INFERRED: V4-6, the wheeled ones slide
+in a hard turn, heading / yaw 0.49-0.65; the governor held a Prowler at 7.0 forward while it slid 6 wu/s sideways and
+it rolled, run p1-drive-mauler: up 0.02 against 0.96 with the rules off). HALO_H3_SPEC_SLIDE_PUSH=1: round 4's push */
+static boolean sv_sliding(struct unit_datum *vehicle, boolean aircraft)
+{
+	static int push = -1;
+	real sx, sy, f;
+
+	if (push < 0)
+		push = getenv("HALO_H3_SPEC_SLIDE_PUSH") && atoi(getenv("HALO_H3_SPEC_SLIDE_PUSH"));
+	if (push || aircraft)
+		return FALSE;
+	f = sqrtf(vehicle->object.forward.i * vehicle->object.forward.i + vehicle->object.forward.j * vehicle->object.forward.j);
+	if (f < 0.3f)
+		return FALSE;
+	sx = -vehicle->object.forward.j / f;
+	sy = vehicle->object.forward.i / f;
+	return fabsf(vehicle->object.translational_velocity.i * sx + vehicle->object.translational_velocity.j * sy) * TICKS_PER_SECOND > 1.5f;
+}
+
+/* (round 5) the heading hold's switch: HALO_H3_SPEC_HEADING_HOLD=0 off (round 4's velocity clamp alone) */
+static boolean sv_heading_hold(void)
+{
+	static int hold = -1;
+
+	if (hold < 0)
+		hold = !(getenv("HALO_H3_SPEC_HEADING_HOLD") && !atoi(getenv("HALO_H3_SPEC_HEADING_HOLD")));
+	return hold;
+}
+
+/* (round 5) the turn cap held (deg/s): V2-D3's own limit. The Warthog, Mongoose and Chopper "turn as fast as the camera
+moves" (V2-D3, V3-3: the camera's fastest swing 150 deg/s); their measured highest 0.5-s rates 144 / 174 / 180 are what
+is held here, as round 3. The spec's V2-D3 does not say whether the rates are a peak or a held turn (a question for the
+spec writer, the Fable audit's spec item 8) */
+static real sv_yaw_cap(struct sv_rule const *rule)
+{
+	return rule->yaw_cap_degrees;
+}
+
 /* (B4: every rule table reset on a new map and when time goes back) */
 void h3_spec_vehicles_reset(void)
 {
@@ -305,6 +361,7 @@ void h3_spec_vehicles_reset(void)
 	{
 		sv.vehicle[i] = NONE;
 		sv.tick[i] = -1;
+		sv.yaw_tick[i] = -1;
 	}
 	sv.next = 0;
 }
@@ -340,6 +397,7 @@ static long sv_slot(long vehicle_index, long tick)
 	sv.trick[i] = 0;
 	sv.bias[i] = 0.0f;
 	sv.capping[i] = FALSE;
+	sv.yaw_tick[i] = -1;
 	return i;
 }
 
@@ -514,13 +572,16 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 	aircraft = rule->kind == SV_BANSHEE || rule->kind == SV_HORNET;
 	/* (round 4, audit F2/M2: hands off a tilted or overturned ground vehicle - no push, no cap, no turn limit; an aircraft
 	only when it lies on the ground so: the Banshee's roll and loop turn it over in the air) */
-	if (vehicle->object.up.k < SV_UPRIGHT_UP && (!aircraft || grounded) && sv.trick_start[slot] == NONE)
+	/* (round 5: an aircraft upside down with no trick running too - an overturned Banshee was pushed along the ground at
+	the released stick's cruise, run dev7-tilt-banshee: never at rest, so never thrown out) */
+	if (vehicle->object.up.k < SV_UPRIGHT_UP && (!aircraft || grounded || vehicle->object.up.k < 0.0f) && sv.trick_start[slot] == NONE)
 	{
 		v = dot_product3d(&vehicle->object.translational_velocity, &vehicle->object.forward) * TICKS_PER_SECOND;
 		sv.speed[slot] = v;
 		sv.tick[slot] = tick;
 		sv.capping[slot] = FALSE;
 		sv.bias[slot] = 0.0f;
+		sv.yaw_tick[slot] = -1;
 		if (sv.log)
 			platform_log("h3 spec vehicle %ld %s: tilted (up %.2f): not governed", tick, rule->name, vehicle->object.up.k);
 		return;
@@ -590,7 +651,9 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 		if (input > 0.95f && boost <= 0.0f && grade < 0.0f)
 			cap = asked * (1.0f + (more->downhill - 1.0f) * MIN(-grade / 0.037f, 1.0f));
 		/* (round 4: a brake only on the ground - an airborne Prowler's backward speed was zeroed off a ledge) */
-		if (previous < -0.05f && (grounded || rule->kind == SV_HORNET))
+		/* (build round 5, the Fable Milestone B audit's low finding: no brake on a vehicle tilted past ~30 deg - the brake
+		moved a Ghost at up 0.5-0.85 on a steep face) */
+		if (previous < -0.05f && (grounded || rule->kind == SV_HORNET) && (aircraft || vehicle->object.up.k > SV_PUSH_UP))
 			wanted = MIN(previous + rule->brake / TICKS_PER_SECOND, 0.0f), pushed = TRUE;
 		else if (previous < -0.05f)
 		{
@@ -616,7 +679,7 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 				capping = TRUE;
 			}
 			else if (v < upper && (grounded || rule->kind == SV_HORNET) && grade < SV_PUSH_GRADE && grade > SV_PUSH_DESCENT &&
-				(aircraft || vehicle->object.up.k > SV_PUSH_UP) && tick >= sv.wall_until[slot])
+				(aircraft || vehicle->object.up.k > SV_PUSH_UP) && tick >= sv.wall_until[slot] && !sv_sliding(vehicle, aircraft))
 			{
 				wanted = upper, pushed = TRUE;
 			}
@@ -632,7 +695,7 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 	{
 		real asked = MIN(-input, 1.0f) * rule->reverse_top;
 
-		if (previous > 0.05f && (grounded || rule->kind == SV_HORNET))
+		if (previous > 0.05f && (grounded || rule->kind == SV_HORNET) && (aircraft || vehicle->object.up.k > SV_PUSH_UP))
 			wanted = MAX(previous - rule->brake / TICKS_PER_SECOND, 0.0f), pushed = TRUE;
 		else if (previous > 0.05f)
 		{
@@ -663,8 +726,11 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 				wanted = lower;
 		}
 	}
-	else if (rule->coast > 0.0f && (grounded || rule->kind == SV_HORNET))
+	else if (rule->coast > 0.0f && (grounded || rule->kind == SV_HORNET) && !(fabs(previous) < 0.25f && fabs(v) < 0.5f))
 	{
+		/* (round 5: a vehicle at rest - under the spec's "to < 0.25" - is left to its own friction: holding a parked
+		Mongoose at 0 against a slope every update popped it up and over, run p1-drive-mongoose: up -0.11 against 0.85 with
+		the rules off) */
 		/* coasting, stick released: the measured rate (the Hornet eases out: x exp(-rate t)) */
 		if (rule->kind == SV_HORNET)
 			wanted = previous * (real)exp(-rule->coast / TICKS_PER_SECOND);
@@ -726,13 +792,48 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 	if (apply && rule->yaw_cap_degrees > 0.0f && (fabs(input) > 0.1f || fabs(vehicle->unit.throttle.j) > 0.1f) &&
 		vehicle->object.up.k > SV_YAW_UPRIGHT_UP && (grounded || aircraft))
 	{
-		real cap = rule->yaw_cap_degrees * 0.017453292f / TICKS_PER_SECOND;
+		real cap = sv_yaw_cap(rule) * 0.017453292f / TICKS_PER_SECOND;
 
 		if (vehicle->object.angular_velocity.k > cap)
 			vehicle->object.angular_velocity.k = cap;
 		else if (vehicle->object.angular_velocity.k < -cap)
 			vehicle->object.angular_velocity.k = -cap;
+		/* (build round 5, the Fable Milestone B audit's F-3: the velocity clamp after the step did not hold - upright
+		0.5 s windows 3-24 % over the caps, the Elephant 26 against 11. As h2-build5 did for Halo 2: the yaw's own change
+		this update (V4-6: the forward vector's yaw, not the heading of travel) held to the cap by turning the step's
+		result back about the vertical, from the yaw this table kept last update. HALO_H3_SPEC_HEADING_HOLD=0: the clamp
+		alone, as round 4) */
+		if (sv_heading_hold() && sv.yaw_tick[slot] == tick - 1)
+		{
+			real yaw = atan2f(vehicle->object.forward.j, vehicle->object.forward.i);
+			real delta = yaw - sv.yaw[slot], excess;
+
+			while (delta > 3.14159265f)
+				delta -= 6.2831853f;
+			while (delta < -3.14159265f)
+				delta += 6.2831853f;
+			excess = delta > cap ? delta - cap : delta < -cap ? delta + cap : 0.0f;
+			if (excess != 0.0f)
+			{
+				real_vector3d const z = { 0.0f, 0.0f, 1.0f };
+				real sine_value = sinf(-excess), cosine_value = cosf(-excess);
+
+				rotate_vector_about_axis(&vehicle->object.forward, &z, sine_value, cosine_value);
+				rotate_vector_about_axis(&vehicle->object.up, &z, sine_value, cosine_value);
+				normalize3d(&vehicle->object.forward);
+				normalize3d(&vehicle->object.up);
+				/* (its motion turned with it, so the hold does not make it slide sideways: turning the body alone back
+				under a Prowler sliding in a hard turn rolled it, run p1-drive-mauler up 0.02, rules off 0.96) */
+				rotate_vector_about_axis(&vehicle->object.translational_velocity, &z, sine_value, cosine_value);
+				if (sv.log)
+					platform_log("h3 spec vehicle %ld %s: yaw %.1f deg/s held to %.1f", tick, rule->name, delta * TICKS_PER_SECOND * 57.29578f,
+						sv_yaw_cap(rule));
+			}
+		}
 	}
+	/* (the yaw after this update, held or not: the next update's change is read from it) */
+	sv.yaw[slot] = atan2f(vehicle->object.forward.j, vehicle->object.forward.i);
+	sv.yaw_tick[slot] = tick;
 	if (sv.log)
 		platform_log("h3 spec vehicle %ld %s: input %.2f %.2f boost %.2f ground %d grade %.3f speed %.3f -> %.3f%s%s%s yaw %.1f deg/s up %.2f", tick,
 			rule->name, input, vehicle->unit.throttle.j, boost, (int)grounded, grade, v, wanted, pushed ? " pushed" : "",
@@ -1061,9 +1162,17 @@ boolean h3_spec_vehicle_flip_allowed(long vehicle_index, long unit_index)
 
 /* (bipeds.c) whether a Halo 3 vehicle's riders are thrown out by its own rule here, not the stock one (up below 0
 on the ground: a Banshee's barrel roll near the ground threw its pilot out) */
-boolean h3_spec_vehicle_ejection_own(long vehicle_index)
+static boolean sf_never_eject_on(void)
 {
 	static int never = -1;
+
+	if (never < 0)
+		never = !getenv("HALO_H3_SPEC_NEVER_EJECT") || atoi(getenv("HALO_H3_SPEC_NEVER_EJECT")) != 0;
+	return never && h3_spec_rules();
+}
+
+boolean h3_spec_vehicle_ejection_own(long vehicle_index)
+{
 	struct object_datum *vehicle = vehicle_index != NONE ? object_try_and_get(vehicle_index) : NULL;
 	int r;
 
@@ -1074,9 +1183,24 @@ boolean h3_spec_vehicle_ejection_own(long vehicle_index)
 	/* (Milestone B, the h3-build4 report's follow-up) with the flip rules off the stock up<0 ejection stays off for the
 	vehicles the spec never saw eject anyone (V2-F1: Chopper, Elephant, Banshee, Hornet - "lies" 0 above); the others
 	keep the stock rule. HALO_H3_SPEC_NEVER_EJECT=0: the stock ejection for every vehicle again */
-	if (never < 0)
-		never = !getenv("HALO_H3_SPEC_NEVER_EJECT") || atoi(getenv("HALO_H3_SPEC_NEVER_EJECT")) != 0;
-	return never && h3_spec_rules() && sf_rules[r].lies <= 0.0f;
+	return sf_never_eject_on() && sf_rules[r].lies <= 0.0f;
+}
+
+/* (round 5, the Fable Milestone B audit's F-4) the spec's "never ejects" rests on the Chopper, Banshee and Hornet
+righting themselves (V2-F1: "always lands on its wheel", "flying: rights itself"); this engine's do not, and a bot or an
+AI cannot press RB to flip one: it sat in an overturned one for good. So one that lies past this tilt, at rest, for its
+seat's turnover time (V2-F2's disc data: Chopper 1.0 s, Banshee / Hornet pilot 10 s) throws its riders out, as the
+others. The tilt is INFERRED (past lying on its side). The Elephant keeps its rider (V2-F1: it "stayed tilted with the
+driver in" at 135). HALO_H3_SPEC_NEVER_EJECT_STUCK=0: never, as round 4 */
+#define SF_NEVER_LIES 100.0f
+
+static boolean sf_stuck_out_on(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+		on = !(getenv("HALO_H3_SPEC_NEVER_EJECT_STUCK") && !atoi(getenv("HALO_H3_SPEC_NEVER_EJECT_STUCK")));
+	return on && sf_never_eject_on();
 }
 
 /* (each tick) V2-F2: the riders thrown out of an overturned vehicle - round 4, audit F4: every rider (the spec: "the
@@ -1085,7 +1209,7 @@ in the spec: the driver's taken - INFERRED); a vehicle with no driver but a pass
 vehicle (round 3's index mod 32 let two vehicles reset each other's time) */
 enum { SF_SLOTS = 32 };
 
-static void sf_update(void)
+static void sf_update(boolean flips)
 {
 	static long lying_vehicle[SF_SLOTS], lying_since[SF_SLOTS];
 	static unsigned long generation = ~0UL;
@@ -1113,9 +1237,19 @@ static void sf_update(void)
 		long slot = NONE, riders[16], count = 0, i;
 		struct object_iterator seated;
 		struct object_datum *rider;
-		real tilt;
+		real tilt, lies;
 
-		if (r < 0 || sf_rules[r].lies <= 0.0f)
+		if (r < 0)
+			continue;
+		lies = sf_rules[r].lies;
+		/* (round 5: a never-eject vehicle lying overturned for its turnover time; the others only under the flip rules) */
+		if (lies <= 0.0f)
+		{
+			if (!strcmp(sf_rules[r].name, "behemoth") || !sf_stuck_out_on())
+				continue;
+			lies = SF_NEVER_LIES;
+		}
+		else if (!flips)
 			continue;
 		for (k = 0; k < SF_SLOTS && slot == NONE; k++)
 		{
@@ -1123,7 +1257,9 @@ static void sf_update(void)
 				slot = k;
 		}
 		tilt = (real)(acos(PIN(object->object.up.k, -1.0f, 1.0f)) * 57.29578);
-		if (tilt < sf_rules[r].lies || magnitude3d(&object->object.translational_velocity) * TICKS_PER_SECOND > 1.0f)
+		/* (round 5: a never-eject vehicle by its tilt alone - an overturned Banshee slid on at 1.5-2 wu/s on its hover
+		and was never at rest, run dev7-tilt-banshee) */
+		if (tilt < lies || (lies != SF_NEVER_LIES && magnitude3d(&object->object.translational_velocity) * TICKS_PER_SECOND > 1.0f))
 		{
 			if (slot != NONE)
 				lying_vehicle[slot] = NONE;
@@ -1245,17 +1381,63 @@ static long sw_map_entry(boolean *roof)
 	return NONE;
 }
 
+/* (round 5, the Fable Milestone B audit's walls item 2) per map: HALO_H3_SPEC_WALLS=valhalla,highground,sandtrap (any
+of the three names) applies those maps' entries only; 0 none; 1 round 3's every-level set; 2 the default set below */
+static char sw_walls_maps[96];
+
+/* (round 5) the maps whose entry is applied by default: those proven on this round's binary (impl.md). Valhalla's walls
+stopped vehicles, players on foot and a Banshee at ground level (round 4); High Ground's and Sandtrap's roof: see
+SW_DEFAULT_MAPS' note in impl.md */
+/* (round 5: Sandtrap's flyer roof left out - no Banshee of this build climbs to it (runs dev7-roof-*: it sinks from
+z 11.5 to the ground), so it is not shown; the Fable Milestone B audit's F-1. HALO_H3_SPEC_WALLS=valhalla,highground,
+sandtrap puts it back) */
+#define SW_DEFAULT_MAPS "valhalla,highground"
+
+static boolean sw_map_named(void)
+{
+	extern long global_scenario_index;
+	char const *scenario = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
+	char const *maps = sw_walls_maps[0] ? sw_walls_maps : SW_DEFAULT_MAPS;
+
+	if (!scenario)
+		return FALSE;
+	if (strstr(scenario, "riverworld"))
+		return strstr(maps, "valhalla") != NULL;
+	if (strstr(scenario, "deadlock"))
+		return strstr(maps, "highground") != NULL;
+	if (strstr(scenario, "shrine"))
+		return strstr(maps, "sandtrap") != NULL;
+	return FALSE;
+}
+
+/* (round 5) High Ground: the beach part of its entry 0 only (on its map, unless "highground-all" is named) */
+static boolean sw_highground_beach_only(void)
+{
+	extern long global_scenario_index;
+	char const *scenario = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
+
+	return scenario && strstr(scenario, "deadlock") && !strstr(sw_walls_maps, "highground-all");
+}
+
 static int sw_walls_on(void)
 {
 	boolean roof;
 
 	if (sw_walls_mode < 0)
-		sw_walls_mode = getenv("HALO_H3_SPEC_WALLS") ? atoi(getenv("HALO_H3_SPEC_WALLS")) : 2;
+	{
+		char const *value = getenv("HALO_H3_SPEC_WALLS");
+
+		sw_walls_mode = 2;
+		if (value && value[0] >= '0' && value[0] <= '9')
+			sw_walls_mode = atoi(value);
+		else if (value && value[0])
+			snprintf(sw_walls_maps, sizeof(sw_walls_maps), "%s", value);
+	}
 	if (!sw_walls_mode || !h3_spec_rules())
 		return 0;
 	if (sw_walls_mode == 1)
 		return 1;
-	return sw_map_entry(&roof) != NONE ? 2 : 0;
+	return sw_map_entry(&roof) != NONE && sw_map_named() ? 2 : 0;
 }
 
 /* (h3_level.c, a level's make) */
@@ -1371,6 +1553,13 @@ static void sw_walls(long object_index, struct object_datum *object)
 
 		if (mode == 2 && (t->entry != entry || (roof && t->plane[2] > -0.5f)))
 			continue;
+		/* (round 5: High Ground's entry 0 only along the beach - the triangles whose bounding centre lies south of y -30,
+		where soft-ceilings.md measured it (on foot y -35.6..-37.9, vehicles -33..-37, x -27..-10). The same entry's walls
+		round the base cliffs were not measured; this build's walk round the base met one at (-34, 1, 17), inside the play
+		space (run dev7-hg-inside) - left out until the spec says it acts (INFERRED). HALO_H3_SPEC_WALLS=highground-all:
+		the whole entry) */
+		if (mode == 2 && sw_highground_beach_only() && t->sphere[1] > -30.0f)
+			continue;
 		if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > reach * reach)
 			continue;
 		s0 = t->plane[0] * c[0] + t->plane[1] * c[1] + t->plane[2] * c[2] - t->plane[3];
@@ -1404,8 +1593,16 @@ static void sw_walls(long object_index, struct object_datum *object)
 			c[0] = back.x, c[1] = back.y, c[2] = back.z;
 		}
 		if (sv.log)
-			platform_log("h3 spec wall %ld: %s stopped against soft ceiling entry %d at %.2f %.2f %.2f (%.2f wu/s into it)", (long)game_time_get(),
-				tag_get_name(object->definition_index), (int)t->entry, c[0], c[1], c[2], -into * side * TICKS_PER_SECOND);
+		{
+			/* (round 5: which object, and a biped's player - local or not - so a bot's or a joined player's stop shows) */
+			long player_index = TEST_FLAG(_object_mask_unit, object->object.type) ? ((struct unit_datum *)object)->unit.player_index : NONE;
+			struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+
+			platform_log("h3 spec wall %ld: %s %lx%s stopped against soft ceiling entry %d at %.2f %.2f %.2f (%.2f wu/s into it)", (long)game_time_get(),
+				tag_get_name(object->definition_index), (unsigned long)object_index,
+				!player ? "" : player->local_player_index != NONE ? " (local player)" : mpbots_player_is_bot(player_index) ? " (bot)" : " (remote player)",
+				(int)t->entry, c[0], c[1], c[2], -into * side * TICKS_PER_SECOND);
+		}
 	}
 }
 
@@ -1453,6 +1650,66 @@ upper limit) */
 #define SC_UP_FRACTION (32.0f / 45.0f)
 /* (how far in front of an obstacle the pulled camera stops, wu: a choice) */
 #define SC_WALL_MARGIN 0.2f
+
+/* (build round 5) spec h3/vehicles.md V4-2: the camera's track per vehicle, driver seat, parked - the eye's distance
+behind along the view and height over the vehicle's origin by the camera's pitch (degrees, negative looking down);
+the first and last rows the measured pitch ends. Replaces round 3's level / down points and the Warthog's ratios
+taken for every vehicle looking up (SC_UP_*: INFERRED). Linear between the rows (INFERRED: the spec gives 15-30 deg
+steps). HALO_H3_SPEC_CAMERA_TRACK=0: round 3's */
+struct sc_track { char const *name; short count; float rows[8][3]; };
+static struct sc_track const sc_tracks[] =
+{
+	{ "warthog", 7, { { -45, 1.30f, 2.32f }, { -30, 1.93f, 2.18f }, { -15, 2.83f, 1.75f }, { 0, 2.91f, 1.21f }, { 15, 2.75f, 0.54f },
+		{ 30, 2.10f, 0.27f }, { 43, 1.61f, 0.19f } } },
+	{ "mongoose", 7, { { -45, 0.48f, 1.32f }, { -30, 0.76f, 1.24f }, { -15, 1.25f, 0.98f }, { 0, 1.40f, 0.72f }, { 15, 1.35f, 0.50f },
+		{ 30, 1.23f, 0.36f }, { 42, 1.10f, 0.32f } } },
+	{ "ghost", 7, { { -45, 0.19f, 1.35f }, { -30, 0.66f, 1.22f }, { -15, 1.13f, 0.99f }, { 0, 1.38f, 0.56f }, { 15, 1.45f, 0.25f },
+		{ 30, 1.34f, -0.07f }, { 38.5f, 1.28f, -0.10f } } },
+	{ "chopper", 7, { { -45, -0.07f, 1.91f }, { -30, 0.65f, 1.85f }, { -15, 2.00f, 1.60f }, { 0, 2.16f, 1.00f }, { 15, 1.95f, 0.43f },
+		{ 30, 1.33f, 0.33f }, { 41, 1.13f, 0.33f } } },
+	{ "mauler", 5, { { -57, 0.61f, 2.17f }, { -30, 1.81f, 2.01f }, { 0, 2.76f, 1.08f }, { 30, 2.45f, 0.47f }, { 60, 2.00f, 0.29f } } },
+	{ "scorpion", 5, { { -17, 3.35f, 2.55f }, { 0, 3.69f, 1.81f }, { 15, 3.57f, 1.29f }, { 30, 3.06f, 0.92f }, { 75, 1.68f, 0.75f } } },
+	{ "wraith", 6, { { -24, 3.27f, 3.16f }, { -15, 4.10f, 2.88f }, { 0, 5.03f, 1.91f }, { 15, 4.88f, 0.94f }, { 30, 3.76f, 0.31f },
+		{ 55, 2.74f, 0.21f } } },
+	{ "behemoth", 4, { { -17, 9.40f, 6.03f }, { 0, 10.12f, 3.90f }, { 30, 4.86f, 1.13f }, { 33, 4.92f, 1.04f } } },
+	{ "banshee", 6, { { -40, 2.21f, 3.77f }, { -30, 2.99f, 3.45f }, { 0, 4.44f, 1.54f }, { 15, 4.21f, 0.58f }, { 30, 3.21f, -0.30f },
+		{ 40.5f, 2.86f, -0.67f } } },
+	{ "hornet", 5, { { -35, 2.90f, 4.28f }, { -30, 3.22f, 4.02f }, { -15, 3.93f, 3.00f }, { 0, 3.90f, 1.78f }, { 10, 3.74f, 1.28f } } },
+};
+
+static struct sc_track const *sc_track_of(struct sc_rule const *rule)
+{
+	static int off = -1;
+	long k;
+
+	if (off < 0)
+		off = getenv("HALO_H3_SPEC_CAMERA_TRACK") && !atoi(getenv("HALO_H3_SPEC_CAMERA_TRACK"));
+	for (k = 0; !off && k < (long)NUMBEROF(sc_tracks); k++)
+	{
+		if (!strcmp(sc_tracks[k].name, rule->name))
+			return &sc_tracks[k];
+	}
+	return NULL;
+}
+
+/* the track at PITCH (radians): behind, above; the pitch held to the track's ends */
+static void sc_track_at(struct sc_track const *track, real *pitch, real *behind, real *above)
+{
+	real p = *pitch * 57.29578f;
+	short k;
+
+	p = PIN(p, track->rows[0][0], track->rows[track->count - 1][0]);
+	for (k = 1; k < track->count - 1 && p > track->rows[k][0]; k++)
+		;
+	{
+		real t = (p - track->rows[k - 1][0]) / (track->rows[k][0] - track->rows[k - 1][0]);
+
+		t = PIN(t, 0.0f, 1.0f);
+		*behind = track->rows[k - 1][1] + (track->rows[k][1] - track->rows[k - 1][1]) * t;
+		*above = track->rows[k - 1][2] + (track->rows[k][2] - track->rows[k - 1][2]) * t;
+	}
+	*pitch = p * 0.017453292f;
+}
 
 static int sc_off = -1;
 
@@ -1505,6 +1762,7 @@ boolean h3_chase_camera_place(long vehicle_index, short seat_index, real *pitch,
 	real_vector3d *offset, real *depth, real_vector3d *forward)
 {
 	struct sc_rule const *rule = sc_on() ? sc_rule_of(vehicle_index, seat_index) : NULL;
+	struct sc_track const *track;
 	struct object_datum *vehicle;
 	real p, behind, above, d, c, speed;
 	real low, high;
@@ -1515,7 +1773,13 @@ boolean h3_chase_camera_place(long vehicle_index, short seat_index, real *pitch,
 	low = rule->pitch[0] * 0.017453292f;
 	high = rule->pitch[1] * 0.017453292f;
 	p = PIN(*pitch, low, high);
-	if (p <= 0.0f)
+	if ((track = sc_track_of(rule)) != NULL)
+	{
+		/* (V4-2: the measured track and its pitch ends) */
+		p = *pitch;
+		sc_track_at(track, &p, &behind, &above);
+	}
+	else if (p <= 0.0f)
 	{
 		/* level to looking down, along the measured line; held past the measured pitch */
 		real down = rule->down_pitch * 0.017453292f;
@@ -1610,18 +1874,44 @@ void h3_spec_vehicles_update(void)
 	static long last_parent[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS] = { NONE, NONE, NONE, NONE };
 	short local;
 
-	if (sf_on())
-		sf_update();
+	if (sf_on() || sf_stuck_out_on())
+		sf_update(sf_on());
 	/* (round 4, spec h3/soft-ceilings.md: the acting ceilings stop players on foot too - "on foot stopped at the pool
-	edge", High Ground's beach) */
-	for (local = 0; local < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local++)
+	edge", High Ground's beach. Round 5, the Fable Milestone B audit's F-2: every player this machine simulates - on a
+	host or a local game every player, joined players and bots too (the host's word is the game's); on a joined
+	machine its own local players, as its prediction - not only the local ones. HALO_H3_SPEC_WALLS_LOCAL=1: round 4's
+	local players alone) */
 	{
-		long player_index = local_player_get_player_index(local);
-		struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
-		struct object_datum *unit = player && player->unit_index != NONE ? object_try_and_get(player->unit_index) : NULL;
+		static int local_only = -1;
 
-		if (unit && unit->object.parent_object_index == NONE && !TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
-			sw_walls(player->unit_index, unit);
+		if (local_only < 0)
+			local_only = getenv("HALO_H3_SPEC_WALLS_LOCAL") && atoi(getenv("HALO_H3_SPEC_WALLS_LOCAL"));
+		if (!local_only && game_connection() != _game_connection_network_client)
+		{
+			struct data_iterator iterator;
+			struct player_datum *player;
+
+			data_iterator_new(&iterator, player_data);
+			while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+			{
+				struct object_datum *unit = player->unit_index != NONE ? object_try_and_get(player->unit_index) : NULL;
+
+				if (unit && unit->object.parent_object_index == NONE && !TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+					sw_walls(player->unit_index, unit);
+			}
+		}
+		else
+		{
+			for (local = 0; local < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local++)
+			{
+				long player_index = local_player_get_player_index(local);
+				struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+				struct object_datum *unit = player && player->unit_index != NONE ? object_try_and_get(player->unit_index) : NULL;
+
+				if (unit && unit->object.parent_object_index == NONE && !TEST_FLAG(unit->object.damage_flags, _object_dead_bit))
+					sw_walls(player->unit_index, unit);
+			}
+		}
 	}
 	if (!sc_on())
 		return;
@@ -1653,7 +1943,12 @@ void h3_spec_vehicles_update(void)
 			struct player_control *control = player_control_get(local);
 
 			if (control)
-				control->desired_angles.pitch = PIN(control->desired_angles.pitch, rule->pitch[0] * 0.017453292f, rule->pitch[1] * 0.017453292f);
+			{
+				struct sc_track const *track = sc_track_of(rule);
+				real low = track ? track->rows[0][0] : rule->pitch[0], high = track ? track->rows[track->count - 1][0] : rule->pitch[1];
+
+				control->desired_angles.pitch = PIN(control->desired_angles.pitch, low * 0.017453292f, high * 0.017453292f);
+			}
 		}
 		last_parent[local] = parent;
 	}

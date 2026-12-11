@@ -1859,6 +1859,39 @@ H2_ALIGN static boolean h3c_collision_write(struct region *r, unsigned long inst
 
 			*m = kit[name && strstr(name, "head") ? 0 : 1];
 			snprintf(m->name, sizeof(m->name), "%s", name && name[0] ? name : "body");
+			/* (build round 6, spec h3/data-characters.md DC-2: its armor class -
+			the global material's general armor - for the damage table,
+			h3_weapons.c h3w_armor_classes; a shield's below keeps none) */
+			{
+				/* (the collision material's name is the model's material's: the
+				hlmt's materials, 0x7C, 0x14 each - name, its global material at
+				0xC, as h3c_dump_hlmt reads them) */
+				char global_material[64] = "";
+				long armor_class = NONE;
+				struct h3_cache_tag ht;
+				long hm_count, k;
+				unsigned long hm;
+
+				if (name && !strstr(name, "shield") && species->hlmt != NONE && h3_cache_tag_get(cache, species->hlmt, &ht) && ht.address &&
+					h3_cache_block(cache, ht.address + 0x7C, 0x14, &hm_count, &hm))
+				{
+					for (k = 0; k < hm_count && !global_material[0]; k++)
+					{
+						if (!strcmp(h3_cache_string(cache, h3_cache_read32(cache, hm + 0x14 * (unsigned long)k)), name))
+							snprintf(global_material, sizeof(global_material), "%s",
+								h3_cache_string(cache, h3_cache_read32(cache, hm + 0x14 * (unsigned long)k + 0xC)));
+					}
+					armor_class = h3w_material_armor_class(cache, global_material);
+				}
+
+				if (armor_class != NONE)
+				{
+					m->body_unused[0] = (long)H3_ARMOR_CLASS_MAGIC;
+					m->body_unused[1] = armor_class;
+				}
+				if (getenv("HALO_H3_SPEC_LOG"))
+					platform_log("h3 characters: collision material %ld %s (%s): armor class %ld", i, name ? name : "?", global_material, armor_class);
+			}
 			/* (a Jackal's arm shield: what hits it does the body no harm - as
 			h2_biped.c's shield material; it is not worn down here) */
 			if (name && strstr(name, "shield"))

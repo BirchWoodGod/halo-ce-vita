@@ -204,12 +204,12 @@ struct render_lighting *h3_first_person_lighting(long unit_index, struct render_
 	/* (and where the lightprobe under the player is dark - High Ground's
 	shaded spawn (L00 0.03-0.13), Construct's - the first-person weapon, a
 	dark model, drew 56-82 % pure black at an ambient of 0.15-0.25, 7 % at
-	0.35 (runs lhg-*); Xenia draws the same weapon dark but not black (about
-	20 % black at Construct, fix1). Halo 3 brings a dark place up by its own
-	exposure, which this renderer does not have. The first-person view keeps
-	an ambient of at least HALO_H3_FIRST_PERSON_AMBIENT (0.35; 0 none) -
-	STAND-IN, tuned to the sweep's weapon check; the player's body as others
-	see it is untouched) */
+	0.35 (runs lhg-*). The first-person view keeps an ambient of at least
+	HALO_H3_FIRST_PERSON_AMBIENT (0.35; 0 none) - a STAND-IN with no spec
+	rule behind it (none measures the first-person weapon's brightness at a
+	dark spot yet), tuned only to this build's own sweep check that the
+	weapon is not drawn pure black; the player's body as others see it is
+	untouched) */
 	{
 		static float floor = -1.0f;
 		int k;

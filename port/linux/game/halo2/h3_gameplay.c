@@ -1803,6 +1803,15 @@ static boolean gp_test_command(char const *command)
 
 			if (!strcmp(side, "front") || !strcmp(side, "back"))
 				direction = vehicle->object.forward;
+			else if (!strcmp(side, "left") || !strcmp(side, "right"))
+			{
+				/* (build round 5: its left / right, for AN-15d's enter by side) */
+				direction.i = -vehicle->object.forward.j;
+				direction.j = vehicle->object.forward.i;
+				direction.k = 0.0f;
+				if (!strcmp(side, "right"))
+					scale_vector3d(&direction, -1.0f, &direction);
+			}
 			else
 				direction = vehicle->object.up;
 			if (!strcmp(side, "back") || !strcmp(side, "under"))
@@ -2245,6 +2254,21 @@ static boolean gp_test_command(char const *command)
 		}
 		else
 			platform_log("gp: dblast %s: dummy %d effect %lx", name, dummy != NULL, (unsigned long)found);
+	}
+	else if (!strncmp(command, "dummyset ", 9))
+	{
+		/* ("dummyset S B", build round 6: the dummy's shield and body fractions set - DW's shield-0 trials) */
+		struct object_datum *dummy = gp.dummy != NONE ? object_try_and_get(gp.dummy) : NULL;
+		float sh = 1.0f, bo = 1.0f;
+
+		sscanf(command + 9, "%f %f", &sh, &bo);
+		if (dummy)
+		{
+			dummy->object.shield_vitality = gp.dummy_shield = sh;
+			dummy->object.body_vitality = gp.dummy_body = bo;
+			/* (a set shield starts no recharge delay - spec damage D-12 -: held at the set value for 5 s) */
+			dummy->object.shield_stun_ticks = 150;
+		}
 	}
 	else if (!strcmp(command, "dummyheal"))
 	{

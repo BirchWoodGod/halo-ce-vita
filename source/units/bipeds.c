@@ -3966,7 +3966,7 @@ static void biped_update_moving(
 						0.f : player_information->walking_speed;
 					sideways_speed = 0.f;
 				}
-				HALO2({ void h3_anim_ai_move_speeds(long, real *, real *); /* port: spec h3/animation.md AN-16: Halo 3's AI move at their animation's own speed */ h3_anim_ai_move_speeds(biped_index, &forward_speed, &sideways_speed); }) HALO2({ void h2_spec_player_move(long, real, real, real *, real *); /* port: spec h2/animation.md AN-1c (h2_spec_play.c) */ h2_spec_player_move(biped_index, crouch, player_information->run_sideways_speed, &sideways_speed, &acceleration); })
+				HALO2({ void h3_anim_ai_move_speeds(long, real *, real *); /* port: spec h3/animation.md AN-16: Halo 3's AI move at their animation's own speed */ h3_anim_ai_move_speeds(biped_index, &forward_speed, &sideways_speed); }) HALO2({ void h2_spec_player_move(long, real, real, real *, real *, real *); /* port: spec h2/animation.md AN-1c (h2_spec_play.c) */ h2_spec_player_move(biped_index, crouch, player_information->run_sideways_speed, &forward_speed, &sideways_speed, &acceleration); })
 
 				physics.acceleration_maximum = acceleration / TICKS_PER_SECOND;
 				physics.movement_desired.i =

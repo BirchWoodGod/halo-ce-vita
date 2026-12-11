@@ -159,14 +159,6 @@ void* platform_contiguous_side_alloc(unsigned long size, unsigned long alignment
 }
 
 /* (source/objects/objects.c) */
-void object_region_permutation_set(long object_index, short region_index, byte permutation_index)
-{
-	(void)object_index;
-	(void)region_index;
-	(void)permutation_index;
-}
-
-/* (source/objects/objects.c) */
 unsigned long object_node_compute_census[2];
 
 /* (port/linux/game/dual_wield.c) */
@@ -719,14 +711,6 @@ unsigned long platform_contiguous_block_size(const void *address)
 /* (source/physics/physics.c) */
 
 /* (source/physics/physics.c) */
-
-/* (source/objects/objects.c) */
-byte object_region_permutation_get(long object_index, short region_index)
-{
-	(void)object_index;
-	(void)region_index;
-	return 0;
-}
 
 /* (source/sound/game_sound.c) */
 long object_impulse_sound_new_gain(long object_index, long definition_index, short node_index, union real_point3d const *position, union real_vector3d const *forward, real scale, real gain)

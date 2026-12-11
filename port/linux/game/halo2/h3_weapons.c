@@ -68,6 +68,7 @@ agree with Halo 2's meaning, else "?" and left alone):
 #include "h3_animation.h"
 #include "h3_grenades.h"
 #include "h3_forge_ui.h"
+#include "h3_spec_rules.h"
 
 /* ---------- constants */
 
@@ -314,6 +315,9 @@ struct h3w_jpt
 	/* (gameplay round 2) Halo 3's damage table's multiplier for it on a
 	Spartan's shield [0] and body [1] (h3w_spartan_multipliers) */
 	float spartan[2];
+	/* (build round 6) its multiplier on every armor class (h3w_armor_classes; DW-2, DC-2) */
+	boolean classes_read;
+	float classes[H2_MAXIMUM_ARMOR_CLASSES];
 };
 
 /* what a Halo 3 weapon keeps beside h2w_weapon's fields */
@@ -1527,6 +1531,88 @@ H2_ALIGN static void h3w_spartan_multipliers(struct h3_cache *cache, char const 
 	}
 }
 
+/* (build round 6) spec h3/data-weapons.md DW-2 + data-characters.md DC-2:
+"points on a target = damage effect's upper bound x the damage-table
+multiplier for the effect's damage group and the material hit" - one model
+for every body: a Brute's body (tough_organic) x0.5 to bullets, a Hunter's
+armour (hard_metal_solid) x0 and its back (soft_organic_flesh_hunter) x2,
+Grunt and Jackal flesh x1. The Spartan's two stay h3w_spartan_multipliers'
+(the engine's cyborg types); a Halo 3 character's body materials name their
+armor class (h3_characters.c: the global material's general armor, one of
+these), and each made damage effect carries the table's multiplier for every
+class (struct h2_class_modifiers' layout, H3_CLASS_MODIFIERS_MAGIC: damage.c
+takes it in place of the material type's, h3_spec_weapons.c). The classes:
+the damage table's armors (spec DW-T5's columns) */
+static char const *const h3w_armor_classes[] =
+{
+	"energy_shield_thin", "hard_metal_thin", "energy_shield_thick", "hard_metal_thick", "soft_organic", "tough",
+	"tough_organic", "hard", "energy", "brittle", "soft_floodflesh", "tough_floodflesh", "hard_metal_solid",
+	"soft_organic_flesh_hunter", "sentinel",
+};
+
+/* the armor class (index of h3w_armor_classes) of a Halo 3 global material
+by its name: its general armor's; NONE none or not one of them */
+H2_ALIGN static long h3w_material_armor_class(struct h3_cache *cache, char const *material)
+{
+	long matg = material && material[0] ? h3_cache_find_tag(cache, 'matg', NULL) : NONE, count, i, k;
+	unsigned long elements;
+	struct h3_cache_tag t;
+
+	if (matg == NONE || !h3_cache_tag_get(cache, matg, &t) || !t.address || !h3_cache_block(cache, t.address + 0x464, 0x170, &count, &elements))
+		return NONE;
+	for (i = 0; i < count; i++)
+	{
+		unsigned long e = elements + 0x170 * (unsigned long)i;
+		char const *armor;
+
+		if (strcmp(h3_cache_string(cache, h3_cache_read32(cache, e)), material))
+			continue;
+		armor = h3_cache_string(cache, h3_cache_read32(cache, e + 0xC));
+		for (k = 0; k < (long)NUMBEROF(h3w_armor_classes); k++)
+		{
+			if (armor && !strcmp(armor, h3w_armor_classes[k]))
+				return k;
+		}
+		return NONE;
+	}
+	return NONE;
+}
+
+/* the damage table's multiplier of a damage effect's groups (specific
+first, then general, as h3w_spartan_multipliers) on an armor; 1 none
+listed, -1 the table not read */
+H2_ALIGN static float h3w_armor_multiplier(struct h3_cache *cache, char const *general, char const *specific, char const *armor)
+{
+	char const *groups[2] = { specific, general };
+	long g, e, m;
+	float probe[2];
+
+	/* (reads the table for this cache once) */
+	h3w_spartan_multipliers(cache, general, specific, probe);
+	if (!h3w_dt.read)
+		return -1.0f;
+	for (g = 0; g < 2; g++)
+	{
+		if (!groups[g] || !groups[g][0])
+			continue;
+		for (e = 0; e < h3w_dt.group_count; e++)
+		{
+			unsigned long group = h3w_dt.table + 0x10 * (unsigned long)e, modifiers;
+			long modifier_count;
+
+			if (strcmp(h3_cache_string(cache, h3_cache_read32(cache, group)), groups[g]) ||
+				!h3_cache_block(cache, group + 4, 8, &modifier_count, &modifiers))
+				continue;
+			for (m = 0; m < modifier_count; m++)
+			{
+				if (!strcmp(h3_cache_string(cache, h3_cache_read32(cache, modifiers + 8 * (unsigned long)m)), armor))
+					return h3_cache_readf(cache, modifiers + 8 * (unsigned long)m + 4);
+			}
+		}
+	}
+	return 1.0f;
+}
+
 /* a Halo 3 damage effect read whole (h3w_jpt): FALSE (valid FALSE) if
 there is none */
 H2_ALIGN static boolean h3w_jpt_read(struct h3_cache *cache, long tag, struct h3w_jpt *j)
@@ -1551,6 +1637,20 @@ H2_ALIGN static boolean h3w_jpt_read(struct h3_cache *cache, long tag, struct h3
 	snprintf(j->name, sizeof(j->name), "%s", tag_short_name(h3_cache_tag_name(cache, tag)));
 	h3w_spartan_multipliers(cache, j->category, h3_cache_string(cache, h3_cache_read32(cache, t.address + H3W_JPT_CATEGORY + 4)),
 		j->spartan);
+	{
+		/* (build round 6, DW-2/DC-2: every armor class's multiplier) */
+		char specific[48];
+		long k;
+
+		snprintf(specific, sizeof(specific), "%s", h3_cache_string(cache, h3_cache_read32(cache, t.address + H3W_JPT_CATEGORY + 4)));
+		j->classes_read = TRUE;
+		for (k = 0; k < (long)NUMBEROF(h3w_armor_classes) && k < H2_MAXIMUM_ARMOR_CLASSES; k++)
+		{
+			j->classes[k] = h3w_armor_multiplier(cache, j->category, specific, h3w_armor_classes[k]);
+			if (j->classes[k] < 0.0f)
+				j->classes_read = FALSE;
+		}
+	}
 	j->valid = TRUE;
 	return TRUE;
 }
@@ -2423,6 +2523,25 @@ H2_ALIGN static void h3w_jpt_write(struct region *r, unsigned long root, struct 
 	writef(region_at(r, root + offsetof(struct damage_effect_definition, damage.material_modifiers) + 4 * _material_cyborg_energy_shield),
 		j->spartan[0]);
 	writef(region_at(r, root + offsetof(struct damage_effect_definition, damage.material_modifiers) + 4 * _material_cyborg), j->spartan[1]);
+	/* (build round 6, DW-2/DC-2: the armor classes' multipliers, in 1/1024ths,
+	h2_class_modifiers' layout under its own magic) */
+	if (j->classes_read)
+	{
+		unsigned long at = root + H2_CLASS_MODIFIERS_OFFSET;
+		long k;
+
+		write32(region_at(r, at + offsetof(struct h2_class_modifiers, magic)), H3_CLASS_MODIFIERS_MAGIC);
+		for (k = 0; k < H2_MAXIMUM_ARMOR_CLASSES; k++)
+		{
+			float m = k < (long)NUMBEROF(h3w_armor_classes) ? j->classes[k] : 1.0f;
+			long fixed = (long)(m * 1024.0f + 0.5f);
+
+			write16(region_at(r, at + offsetof(struct h2_class_modifiers, multiplier) + 2 * (unsigned long)k),
+				(unsigned short)(fixed < 0 ? 0 : fixed > 65535 ? 65535 : fixed));
+		}
+		platform_log("h3 weapons: damage %s (%s): armor classes tough_organic x%.3g, hard_metal_solid x%.3g, soft_organic_flesh_hunter x%.3g, "
+			"soft_organic x%.3g", j->name, j->category, j->classes[6], j->classes[12], j->classes[13], j->classes[4]);
+	}
 }
 
 /* a Halo 3 damage effect made in a slot of the weapon's tags: the base
