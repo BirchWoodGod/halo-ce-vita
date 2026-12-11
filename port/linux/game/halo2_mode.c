@@ -123,6 +123,20 @@ boolean halo3_mode_active(
 	return halo2_mode_game() == 3;
 }
 
+boolean halo3_mode_sky_depth(
+	void)
+{
+	static int setting = -1;
+
+	if (setting < 0)
+	{
+		char const *value = getenv("HALO_H3_SKY_DEPTH");
+
+		setting = !value || atoi(value) != 0;
+	}
+	return setting && halo3_mode_active();
+}
+
 void halo2_mode_log(
 	char const *format,
 	...)

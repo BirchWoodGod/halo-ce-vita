@@ -456,6 +456,7 @@ struct bitmap
 	boolean not_colour;          /* (a terrain's blend map) weights, not colours: no curve */
 	boolean product;             /* a render method's albedo made one map (bitmap_product_write): sources base, detail, detail 2; source_scales their scales over the base's; product_option its albedo option */
 	short product_option;
+	boolean sky_added;           /* (render-distance round) a sky's additive layer's product: its colour times its alpha */
 	float channel_tints[2][3];   /* (product option 103, 3-channel self-illumination: channels b and c; a in product_tint) */
 	boolean character_own_colours; /* (product option 110) dyed in its object's own change colours, not the player's */
 	short armor;                 /* (product option 110, the player's: its h3_menu_armors record + 1) */
@@ -475,6 +476,9 @@ struct bitmap
 	boolean haze_coloured;       /* (hazed) its sky vertices have colours: haze_sum's extinction is times them */
 	boolean haze_added;          /* (haze_texel) an added layer: its light through the extinction, no inscatter */
 	boolean haze_texel;          /* (round 12, the main menu's far terrain and skyline) hazed vertex by vertex over its map: haze_cells */
+	long haze_detail;            /* (render-distance round) its sky material's detail map, multiplied in under the haze (NONE) */
+	float haze_detail_scale;
+	short haze_detail_shader;    /* that material's shader: its detail taken off once multiplied in */
 	float *haze_cells;           /* (haze_texel) its sky vertices' extinction and inscatter spread over its map, TEXEL_GRID x TEXEL_GRID
 	                                cells of 7 (extinction 3, inscatter 3, weight) */
 	float *haze_grid;            /* (a coloured cloud, menu_rule HALO_H3_CLOUD_TEXEL_LIGHT) its vertices' extinction x colour and inscatter
@@ -6072,9 +6076,33 @@ flash_done:
 	if (base_tag != NONE && t.group_tag == 'rmsh' && !s->water && s->bitmap == NONE && (blend_mode == 1 || blend_mode == 2 || blend_mode == 3 || blend_mode == 5) &&
 		!(menu_storm_ring(build, name) && shader_asked_by_prop))
 	{
-		long product = bitmap_product(build, template_option(build, template_tag, 0), base_tag, base_scale, detail_tag, detail_scale,
-			detail2_tag, detail2_scale);
+		/* (render-distance round: a sky's blended layer - its clouds - its albedo's alpha kept as the
+		main menu's (HALO_H3_PRODUCT_ALPHA): made 1, Valhalla's cumulus were opaque white cards over
+		its backdrop mountains; and a two-detail-overlay layer (option 6, Valhalla's hazy wisps) made
+		as its details blended by the base's alpha (option 1) - its overlay left out: drawn as its
+		base alone it was a flat sheet with hard edges over the horizon. HALO_H3_SKY_LAYERS=0: as before) */
+		boolean sky_layer = strstr(h3_cache_tag_name(cache, tag), "\\sky\\") && !h3_odst && env_float("HALO_H3_SKY_LAYERS", 1.0f) != 0.0f;
+		int option = template_option(build, template_tag, 0);
+		float overlay_scale[2] = { 1.0f, 1.0f };
+		long overlay_tag = sky_layer && option == 6 ? shader_texture(build, postprocess, template_tag, "detail_map_overlay", overlay_scale) : NONE;
+		/* (two detail overlay: its details' blend (here the first detail) times the overlay - made as option 7,
+		base x detail x overlay; without an overlay as option 1) */
+		boolean with_overlay = overlay_tag != NONE && bitmap_is_real(build, overlay_tag);
+		long product = bitmap_product(build, sky_layer && option == 6 ? (with_overlay ? 7 : 1) : option, base_tag, base_scale, detail_tag,
+			detail_scale, with_overlay ? overlay_tag : detail2_tag, with_overlay ? overlay_scale : detail2_scale);
 
+		if (product != NONE && sky_layer)
+		{
+			int k;
+
+			for (k = 0; k < 3; k++)
+				if (build->bitmaps[product].sources[k] != NONE)
+					build->bitmaps[build->bitmaps[product].sources[k]].needs_alpha = TRUE;
+			/* (added, its alpha unused by the blend: its colour by its alpha, or the layer's whole card
+			was added - Valhalla's wisps a sheet with hard edges) */
+			if (blend_mode == 1)
+				build->bitmaps[product].sky_added = TRUE;
+		}
 		if (product != NONE)
 		{
 			s->bitmap = product;
@@ -7008,7 +7036,18 @@ H3_ALIGN static void atmosphere_read(struct build *build)
 		return;
 	for (i = 0; i < count && sky == NONE; i++)
 	{
-		if (strstr(h3_cache_string(cache, h3_cache_read32(cache, settings + 0xA4 * i + 4)), "skydome"))
+		char const *setting_name = h3_cache_string(cache, h3_cache_read32(cache, settings + 0xA4 * i + 4));
+
+		/* (render-distance round: not a cinematic's - The Ark's only "skydome" setting is
+		cnmtc_cockpit_fog_on_skydome_fa, the Pelican cockpit shot's: read as the sky's, it hid the
+		sky model (dunes, mountains, clouds) under a flat haze at the mission's start.
+		HALO_H3_SKY_CINEMATIC_SETTING=1: as before) */
+		if (setting_name && (!strncmp(setting_name, "cnmtc", 5) || strstr(setting_name, "cinematic")) && !h3_odst &&
+			env_float("HALO_H3_SKY_CINEMATIC_SETTING", 0.0f) == 0.0f)
+		{
+			continue;
+		}
+		if (setting_name && strstr(setting_name, "skydome"))
 			sky = i;
 	}
 	for (i = 0; i < 2; i++)
@@ -13937,6 +13976,25 @@ H3_ALIGN static unsigned char sky_byte(float v, unsigned long texel, int channel
 	return (unsigned char)(v > 255.0f ? 255.0f : v < 0.0f ? 0.0f : v);
 }
 
+H3_ALIGN static void kept_sample(struct bitmap const *b, float u, float v, float out[4]);
+
+/* (render-distance round) a hazed sky map's texel j's detail, channel k, as this engine's detail
+draws it (twice the detail, drawn values) in light - 1 with none (haze_detail) */
+H3_ALIGN static float sky_haze_detail(struct build const *build, struct bitmap const *b, unsigned long j, int k)
+{
+	struct bitmap const *d;
+	float t[4];
+
+	if (b->haze_detail_scale <= 0.0f || b->haze_detail < 0 || b->haze_detail >= build->bitmap_count || !b->made_width || !b->made_height)
+		return 1.0f;
+	d = &build->bitmaps[b->haze_detail];
+	if (!d->kept || !d->made_width || !d->made_height)
+		return 1.0f;
+	kept_sample(d, ((float)(j % b->made_width) + 0.5f) / b->made_width * b->haze_detail_scale,
+		((float)(j / b->made_width) + 0.5f) / b->made_height * b->haze_detail_scale, t);
+	return 4.0f * t[k];
+}
+
 H3_ALIGN static void sky_haze_write(struct build *build)
 {
 	long i;
@@ -14274,7 +14332,7 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 					float cell_inscatter = ((c00[3 + k] * (1 - fx) + c10[3 + k] * fx) * (1 - fy) + (c01[3 + k] * (1 - fx) + c11[3 + k] * fx) * fy) *
 						told * (menu_atmosphere_data(build) >= 1 && env_float("HALO_H3_MENU_PLAIN_HAZE_SI", 1.0f) != 0.0f ? menu_self_illum_of(build) : 1.0f);
 					float light = b->held_rgba[4 * j + k] / 255.0f;
-					float v = light * light * cell_extinction;
+					float v = light * light * sky_haze_detail(build, b, j, k) * cell_extinction;
 
 					/* (an added layer - the lava round the Ark - takes no inscatter; a map made in the menu's light
 					already (the skyline's, its tint) is at the sky's exposure; the terrain's is lit as the level's
@@ -14296,7 +14354,7 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 			for (k = 0; k < 3; k++)
 			{
 				float light = b->held_rgba[4 * j + k] / 255.0f;
-				float v = sqrtf(light * light * extinction[k] * lit[k] + inscatter[k]);
+				float v = sqrtf(light * light * sky_haze_detail(build, b, j, k) * extinction[k] * lit[k] + inscatter[k]);
 
 				b->held_rgba[4 * j + k] = sky_byte(v, j, k);
 			}
@@ -14337,6 +14395,15 @@ H3_ALIGN static void sky_haze_write(struct build *build)
 			build->result->bitmap_bytes += made_size;
 		}
 		free(made);
+		/* (its detail multiplied in: its material drawn without it, sky_haze_detail) */
+		if (b->haze_detail_scale > 0.0f && b->haze_detail_shader >= 0 && b->haze_detail_shader < build->shader_count &&
+			build->shaders[b->haze_detail_shader].detail == b->haze_detail && b->haze_detail < build->bitmap_count &&
+			build->bitmaps[b->haze_detail].kept)
+		{
+			platform_log("h3 level: %s: its detail %s multiplied in under the haze (%.1f repeats)", b->path,
+				build->bitmaps[b->haze_detail].path, b->haze_detail_scale);
+			build->shaders[b->haze_detail_shader].detail = NONE;
+		}
 		free(b->held_rgba);
 		b->held_rgba = NULL;
 		free(b->haze_grid);
@@ -15658,6 +15725,9 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 						o[k] *= b->product_light[k];
 				break;
 			}
+			if (b->sky_added)
+				for (k = 0; k < 3; k++)
+					o[k] *= o[3] < 0.0f ? 0.0f : o[3] > 1.0f ? 1.0f : o[3];
 			for (k = 0; k < 3; k++)
 			{
 				float drawn = sqrtf(o[k] > 0.0f ? o[k] : 0.0f);
@@ -19363,6 +19433,29 @@ H3_ALIGN static boolean level_read(struct build *build)
 			build->view_point[1] = build->start_point[1];
 			build->view_point[2] = build->start_point[2] + 0.6f;
 		}
+		/* (render-distance round: a part made in play whose structure BSP is a backdrop's - The Ark's
+		BSP 12, its dunes and mountains, 10000 units across, its middle 900 under the sea level -: the
+		haze seen from the level's first make's view point, not from that middle, where the sky's
+		atmosphere hid the sky model whole (2% of its colour left) and the sky was a flat haze.
+		HALO_H3_PART_VIEW=0: as before) */
+		{
+			static float level_view[3];
+			static boolean level_view_known;
+			unsigned char const *wb = h3_cache_at(cache, build->sbsp + H3_SBSP_WORLD_BOUNDS, 24);
+			float span = wb ? fmaxf(readf(wb + 4) - readf(wb), readf(wb + 12) - readf(wb + 8)) : 0.0f;
+
+			if (!make_part.active)
+			{
+				memcpy(level_view, build->view_point, sizeof(level_view));
+				level_view_known = TRUE;
+			}
+			else if (level_view_known && span > 3000.0f && !h3_odst && env_float("HALO_H3_PART_VIEW", 1.0f) != 0.0f)
+			{
+				platform_log("h3 level: the atmosphere's view point the level's %.1f %.1f %.1f (this part's bounds %.0f across)", level_view[0],
+					level_view[1], level_view[2], span);
+				memcpy(build->view_point, level_view, sizeof(level_view));
+			}
+		}
 		/* (round 22, tests: HALO_H3_ATMOSPHERE_VIEW="x y z" the atmosphere's view point) */
 		if (getenv("HALO_H3_ATMOSPHERE_VIEW"))
 		{
@@ -19433,6 +19526,19 @@ H3_ALIGN static boolean level_read(struct build *build)
 							hb->convert = TRUE;
 							hb->made_width = hb->width;
 							hb->made_height = hb->height;
+						}
+						/* (render-distance round: its detail map multiplied into the map under the haze, the
+						material drawn without it - drawn over the hazed map, the main menu plain's detail
+						(cloud_shadows, 6 repeats) darkened the haze as well: dark blotches over a pale plain.
+						The haze is added over the lit albedo, detail and all. HALO_H3_SKY_DETAIL_UNDER_HAZE=0:
+						as before) */
+						if (sh->detail != NONE && sh->detail < build->bitmap_count && build->bitmaps[sh->detail].mode == 1 &&
+							env_float("HALO_H3_SKY_DETAIL_UNDER_HAZE", 1.0f) != 0.0f && !h3_odst)
+						{
+							hb->haze_detail = sh->detail;
+							hb->haze_detail_scale = sh->detail_scale > 0.0f ? sh->detail_scale : 1.0f;
+							hb->haze_detail_shader = index;
+							build->bitmaps[sh->detail].keep = TRUE;
 						}
 					}
 				}
@@ -20608,6 +20714,23 @@ H3_ALIGN static void menu_haze_view(struct build const *build, float view[3])
 	(void)build;
 }
 
+/* (render-distance round: the sky drawn depth-tested - halo3_mode_sky_depth, render.c/models.c: its
+opaque parts (dome, backdrop mountains) first, then its blended ones (clouds) the farthest first, each
+hidden where an opaque part stands nearer. The parts ordered so, at any level) */
+H3_ALIGN static boolean sky_depth_order(struct build const *build)
+{
+	boolean halo3_mode_sky_depth(void);
+
+	(void)build;
+	return halo3_mode_sky_depth();
+}
+
+H3_ALIGN static boolean sky_part_opaque(struct build const *build, short shader)
+{
+	return shader == NONE || shader >= build->shader_count || build->shaders[shader].group == 'senv' ||
+		build->shaders[shader].group == 'soso';
+}
+
 H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bounds)
 {
 	struct h3_cache *cache = build->cache;
@@ -20875,7 +20998,7 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 				last, over the nearer tether and cards. Its centroid put at its
 				vertices' mean distance, in its own direction. The main menu's
 				rule, menu_rule: HALO_H3_SKY_SORT) */
-				if (menu_rule(build, "HALO_H3_SKY_SORT"))
+				if (menu_rule(build, "HALO_H3_SKY_SORT") || sky_depth_order(build))
 				{
 					long j, p, t;
 
@@ -20936,19 +21059,30 @@ H3_ALIGN static void sky_add(struct build *build, short cluster, float const *bo
 	}
 	/* (and the parts in that order, the farthest first: the sky's blended
 	parts are drawn as they come, render_sky) */
-	if (menu_rule(build, "HALO_H3_SKY_SORT") && build->sky_model.part_count > 1)
+	if ((menu_rule(build, "HALO_H3_SKY_SORT") || sky_depth_order(build)) && build->sky_model.part_count > 1)
 	{
+		boolean opaque_first = sky_depth_order(build);
 		long a, b;
 
 		for (a = 1; a < build->sky_model.part_count; a++)
 		{
 			struct model_part_made kept = build->sky_model.parts[a];
 			float d = kept.centroid[0] * kept.centroid[0] + kept.centroid[1] * kept.centroid[1] + kept.centroid[2] * kept.centroid[2];
+			boolean kept_opaque = sky_part_opaque(build, kept.shader);
 
 			for (b = a; b > 0; b--)
 			{
 				float const *c = build->sky_model.parts[b - 1].centroid;
+				boolean opaque = sky_part_opaque(build, build->sky_model.parts[b - 1].shader);
 
+				/* (depth-tested: the opaque parts before the blended ones, whatever their distance) */
+				if (opaque_first && opaque != kept_opaque)
+				{
+					if (opaque)
+						break;
+					build->sky_model.parts[b] = build->sky_model.parts[b - 1];
+					continue;
+				}
 				if (c[0] * c[0] + c[1] * c[1] + c[2] * c[2] >= d)
 					break;
 				build->sky_model.parts[b] = build->sky_model.parts[b - 1];

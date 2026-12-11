@@ -103,6 +103,7 @@ void developer_flames_render(void);
 #endif
 /* port: static transparent part links for the newly loaded model tags. */
 #include "models/models.h"
+#include "halo2_mode.h" /* port: port/linux/game/halo2_mode.c (halo3_mode_sky_depth) */
 
 /* ---------- constants */
 
@@ -847,7 +848,9 @@ static void render_window(
 		lights_preprocess_scene submits the frame's (render_sky_lens_flares). Mirrors (the
 		secondary target), and a renderer without the hook, draw it
 		first. HALO_SKY_LATE=0: first, as before */
-		boolean sky_late = render_sky_late_enabled() && rasterizer_target == _render_target_primary;
+		/* port: (Halo 3 mode) its sky depth-tested is drawn first, the depth cleared after it
+		(halo3_mode_sky_depth) */
+		boolean sky_late = render_sky_late_enabled() && rasterizer_target == _render_target_primary && !halo3_mode_sky_depth();
 #endif
 
 		build_sprite_prepare_for_window();
@@ -859,7 +862,12 @@ static void render_window(
 		}
 		else
 #endif
-		render_sky();
+		{
+			render_sky();
+			/* port: (Halo 3 mode) the depth its sky wrote cleared: the scene is drawn over it */
+			if (halo3_mode_sky_depth())
+				rasterizer_sky_depth_clear();
+		}
 		HALO_PERF_RENDER_PART(_halo_perf_render_objects);
 		first_person_weapon_render_update();
 #ifdef HALO_CONSOLE_FILL_SAVERS
