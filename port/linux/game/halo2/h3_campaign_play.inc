@@ -56,7 +56,18 @@ static char const *const play_goal_names[NUMBER_OF_PLAY_GOALS] = { "none", "trig
 #define PLAY_BUTTON_FIRE 1
 #define PLAY_BUTTON_GRENADE 2
 #define PLAY_BUTTON_JUMP 8
-#define PLAY_BUTTON_ACTION 128
+/* (h3-camp6: the combined build's Halo 3 pad layout (h3-controls) puts the action button on RB (512), X is equipment: b0's
+walker pressed X at 020's cave_a_door_command panel for 280 s with nothing, and boarded only by the button cycle's RB.
+HALO_H3_PLAY_ACTION=128: X, as before) */
+static int play_button_action(void)
+{
+	static int button = -1;
+
+	if (button < 0)
+		button = getenv("HALO_H3_PLAY_ACTION") ? atoi(getenv("HALO_H3_PLAY_ACTION")) : 512;
+	return button;
+}
+#define PLAY_BUTTON_ACTION (play_button_action())
 
 static struct
 {
@@ -1826,7 +1837,7 @@ static void play_update(long unit)
 			{
 				/* (a vehicle: the action button, else - none seats him in 3 s - the pad's other buttons in turn; the one that
 				did is logged) */
-				static int const others[5] = { PLAY_BUTTON_ACTION, 64, 16, 256, 512 };
+				int const others[5] = { PLAY_BUTTON_ACTION, 64, 16, 256, 128 };
 
 				h3p.vehicle_button = h3p.goal_kind == _play_goal_vehicle ? others[((h3s.clock - h3p.at_goal_since) / 90) % 5] : PLAY_BUTTON_ACTION;
 				buttons |= h3p.vehicle_button;
