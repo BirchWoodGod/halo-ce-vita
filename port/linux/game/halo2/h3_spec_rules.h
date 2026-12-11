@@ -22,4 +22,12 @@ void h3_spec_explosion_spike_done(void);
 /* no falling damage */
 boolean h3_spec_no_falling_damage(void);
 
+/* (build round 6, spec h3/data-weapons.md DW-2, data-characters.md DC-2) a
+made Halo 3 damage effect's multipliers on the damage table's armor classes
+(struct h2_class_modifiers' layout at H2_CLASS_MODIFIERS_OFFSET, this magic),
+and a Halo 3 character's body material's class (damage_resistance_material:
+body_unused[0] this magic, body_unused[1] the class) */
+#define H3_CLASS_MODIFIERS_MAGIC 0x68336D63UL   /* 'h3mc' */
+#define H3_ARMOR_CLASS_MAGIC 0x68336163UL       /* 'h3ac' */
+
 #endif

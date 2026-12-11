@@ -2237,6 +2237,19 @@ static boolean gp_test_command(char const *command)
 		else
 			platform_log("gp: dblast %s: dummy %d effect %lx", name, dummy != NULL, (unsigned long)found);
 	}
+	else if (!strncmp(command, "dummyset ", 9))
+	{
+		/* ("dummyset S B", build round 6: the dummy's shield and body fractions set - DW's shield-0 trials) */
+		struct object_datum *dummy = gp.dummy != NONE ? object_try_and_get(gp.dummy) : NULL;
+		float sh = 1.0f, bo = 1.0f;
+
+		sscanf(command + 9, "%f %f", &sh, &bo);
+		if (dummy)
+		{
+			dummy->object.shield_vitality = gp.dummy_shield = sh;
+			dummy->object.body_vitality = gp.dummy_body = bo;
+		}
+	}
 	else if (!strcmp(command, "dummyheal"))
 	{
 		struct object_datum *dummy = gp.dummy != NONE ? object_try_and_get(gp.dummy) : NULL;

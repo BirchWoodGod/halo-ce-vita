@@ -2726,6 +2726,7 @@ static void trigger_create_projectiles(
 				game_events_shots(owner_object_index, weapon->definition_index, projectile_count);
 			}
 #endif
+			HALO2({ void h3_spec_weapon_round(long weapon_index, short trigger_index, short projectiles, boolean fired); /* port: spec h3/data-weapons.md DW-13: a player's Halo 3 weapon's last round (h3_spec_weapons.c) */ if (marker_index == 0) h3_spec_weapon_round(weapon_index, trigger_index, projectile_count, TRUE); })
 		}
 	}
 
@@ -3408,6 +3409,7 @@ boolean weapon_update(
 		{
 			SET_FLAG(trigger->flags, _weapon_trigger_released_since_last_shot_bit, TRUE);
 		}
+		HALO2({ void h3_spec_weapon_trigger_note(long weapon_index, short trigger_index, boolean down); /* port: spec h3/data-weapons.md DW-13 (h3_spec_weapons.c) */ h3_spec_weapon_trigger_note(weapon_index, trigger_index, triggers_down[trigger_index]); })
 
 		if (trigger->ejection_port_position>0.0f)
 		{
@@ -3446,7 +3448,7 @@ boolean weapon_update(
 				}
 			}
 
-			if ((HALO2(__extension__ ({ extern boolean h2_burst_continues(long, short); h2_burst_continues(weapon_index, trigger_index); }) ||) triggers_down[trigger_index] HALO2(|| (trigger_index == 0 && __extension__ ({ boolean h3_spec_weapon_burst_pending(long weapon_index); h3_spec_weapon_burst_pending(weapon_index); })))) && weapon_trigger_can_fire_again(weapon_index, trigger_index))
+			if ((HALO2(__extension__ ({ extern boolean h2_burst_continues(long, short); h2_burst_continues(weapon_index, trigger_index); }) ||) triggers_down[trigger_index] HALO2(|| (trigger_index == 0 && __extension__ ({ boolean h3_spec_weapon_burst_pending(long weapon_index); h3_spec_weapon_burst_pending(weapon_index); }))) HALO2(|| (trigger_index == 0 && __extension__ ({ boolean h3_spec_weapon_release_round(long weapon_index, short trigger_index, boolean latched); /* port: spec h3/data-weapons.md DW-13: the round due in the release update */ h3_spec_weapon_release_round(weapon_index, trigger_index, TEST_FLAG(trigger_definition->flags, _weapon_trigger_latched_bit)); }))) ) && weapon_trigger_can_fire_again(weapon_index, trigger_index))
 			{
 				weapon_trigger_begin_firing(weapon_index, trigger_index, FALSE); HALO2(if (trigger_index == 0) { void h3_spec_weapon_fired(long weapon_index); h3_spec_weapon_fired(weapon_index); })
 			}
