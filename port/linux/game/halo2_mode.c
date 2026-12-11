@@ -123,6 +123,7 @@ boolean halo3_mode_active(
 	return halo2_mode_game() == 3;
 }
 
+#ifdef HALO_HALO2
 boolean halo3_mode_sky_depth(
 	void)
 {
@@ -136,6 +137,7 @@ boolean halo3_mode_sky_depth(
 	}
 	return setting && halo3_mode_active();
 }
+#endif
 
 void halo2_mode_log(
 	char const *format,

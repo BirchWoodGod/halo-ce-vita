@@ -1884,6 +1884,7 @@ void _rasterizer_window_begin(
 
 /* port: (render_window, Halo 3 mode's depth-tested sky - halo3_mode_sky_depth) the depth the sky
 wrote cleared to the far plane's, the window's clear value, before the scene is drawn */
+#ifdef HALO_HALO2
 void rasterizer_sky_depth_clear(
 	void)
 {
@@ -1891,6 +1892,7 @@ void rasterizer_sky_depth_clear(
 		IDirect3DDevice8_Clear(global_d3d_device, 0, NULL, D3DCLEAR_ZBUFFER, 0, 1.0f, 0);
 	return;
 }
+#endif
 
 void _rasterizer_window_end(
 	void)

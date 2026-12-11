@@ -43,7 +43,13 @@ boolean halo3_mode_active(void);
 /* (render.c, models.c) Halo 3 mode: the sky model drawn depth-tested - its parts hide one another
 by distance (a level's backdrop mountains in front of its cloud layers and dome) - before the scene,
 the depth cleared after it. HALO_H3_SKY_DEPTH=0: drawn as Halo CE draws a sky, in part order */
+#ifdef HALO_HALO2
 boolean halo3_mode_sky_depth(void);
+#else
+/* (combined build, the Fable milestone A audit's C-5: compiled out where there is no Halo 3 mode, so those builds'
+render.c and models.c stay as they were) */
+#define halo3_mode_sky_depth() FALSE
+#endif
 
 /* a line in debug.txt, in Halo 2 mode only */
 void halo2_mode_log(char const *format, ...);
