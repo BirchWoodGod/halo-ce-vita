@@ -886,3 +886,120 @@ void h3_frame_render(void)
 		}
 	}
 }
+
+/* (rfix2) Halo 3's first-person view, as the original draws it (owner: "the Halo 3 weapon POV is off"; measured on
+the graphics factory's golden frames of the retail disc - pairs snd-fp, snd-fp-dn, val-fp, grd-fp ...: our world was
+1.32x too wide and drawn 0.22 half-heights too high, the weapon's display 54 / 51 pixels (of 640 x 360) left of and
+above the original's, its digits ~0.8x the size):
+1. the view spans the unit's field of view (70 degrees, x Halo CE's 0.85 on the tangent: 61.5 degrees) across the
+   screen's WIDTH - this engine's Hor+ (the 4:3 view widened) drew ~77 across 16:9 and the world 1.32x small;
+2. the camera looks above the aim: turned up by the angle that puts the aim 7/32 of the half height under the
+   middle (4.99 degrees at 16:9) - the world is drawn lower and Halo 3's lowered reticle sits on the aim;
+3. the first-person weapon is held along the aim (turned back down by that angle about the camera) and drawn
+   1.12x larger about the middle.
+2 and 3 were measured first on the desktop (halo3_tag_test, upstream d6cc16120 / 6723967ab; 1 there is 70
+degrees, the desktop's own) and hold on the disc's frames: world scale 1.32 by an edge fit, the shift 40 of 180
+half-height pixels, the display's position within a few pixels after all three. Only on foot, unzoomed, in first person, on a Halo 3 level (not the main menu);
+zoomed, seated and third-person views as before. HALO_H3_FOV_ACROSS_WIDTH=0, HALO_H3_RETICLE=0 (or a fraction),
+HALO_H3_FP_SCALE=1 undo each; HALO_H3_FP_VIEW_LOG=1 logs the view. */
+static float h3_fp_view_pitch[4];
+static float h3_fp_view_half_height_tangent[4];
+
+static float h3_fp_env(char const *name, float fallback)
+{
+	char const *value = getenv(name);
+
+	return value && *value ? (float)atof(value) : fallback;
+}
+
+/* the view of local player lp (main.c's set_window_camera_values, after this engine has set it): eligible = on
+foot, unzoomed, first person; aspect = the viewport's width over height */
+void h3_first_person_view(short local_player_index, boolean eligible, float aspect, real *vertical_field_of_view,
+	real_vector3d *forward, real_vector3d *up)
+{
+	boolean h3_menu_scene(void);
+	float half, fraction, pitch = 0.0f;
+
+	if (local_player_index < 0 || local_player_index >= 4)
+		return;
+	h3_fp_view_pitch[local_player_index] = 0.0f;
+	h3_fp_view_half_height_tangent[local_player_index] = 0.0f;
+	if (!eligible || h3_menu_scene() || !(aspect > 0.0f) || !vertical_field_of_view || !forward || !up)
+		return;
+	half = tanf(0.5f * *vertical_field_of_view);
+	if (h3_fp_env("HALO_H3_FOV_ACROSS_WIDTH", 1.0f) != 0.0f)
+	{
+		/* (this engine's vertical tangent is 0.75 x 0.85 x the unit's tangent - Hor+ from a 4:3 picture: the same
+		0.85 x the unit's tangent across the width instead. Measured: the disc's frames are 1.32x this engine's Hor+
+		view, 1.16x a plain 70 degrees across the width = 1 / 0.85; 61.5 degrees across 16:9) */
+		float across = half / 0.75f / aspect;
+
+		*vertical_field_of_view = 2.0f * atanf(across);
+		half = across;
+	}
+	h3_fp_view_half_height_tangent[local_player_index] = half;
+	fraction = h3_fp_env("HALO_H3_RETICLE", 7.0f / 32.0f);
+	if (fraction > 0.0f && fraction < 1.0f)
+	{
+		real_vector3d left, turned_forward, turned_up;
+		float c, s;
+
+		pitch = atanf(fraction * half);
+		c = cosf(pitch), s = sinf(pitch);
+		cross_product3d(up, forward, &left);
+		/* (turned up about the left axis: forward toward up) */
+		turned_forward.i = forward->i * c + up->i * s;
+		turned_forward.j = forward->j * c + up->j * s;
+		turned_forward.k = forward->k * c + up->k * s;
+		turned_up.i = up->i * c - forward->i * s;
+		turned_up.j = up->j * c - forward->j * s;
+		turned_up.k = up->k * c - forward->k * s;
+		*forward = turned_forward;
+		*up = turned_up;
+		h3_fp_view_pitch[local_player_index] = pitch;
+		(void)left;
+	}
+	if (h3_fp_env("HALO_H3_FP_VIEW_LOG", 0.0f) != 0.0f)
+	{
+		static long logged;
+
+		if (logged++ < 20)
+			platform_log("h3 fp view: player %d aspect %.3f vertical fov %.2f deg (across the width %.2f), camera %.2f deg over the aim",
+				(int)local_player_index, aspect, *vertical_field_of_view * 57.29578f, 2.0f * atanf(half * aspect) * 57.29578f,
+				pitch * 57.29578f);
+	}
+}
+
+/* how far the camera of local player lp is turned up over the aim this frame (radians; 0 = not) */
+float h3_first_person_view_pitch(short local_player_index)
+{
+	return local_player_index >= 0 && local_player_index < 4 ? h3_fp_view_pitch[local_player_index] : 0.0f;
+}
+
+/* the lowered reticle's drop in pixels for a view half_height pixels high (h3_hud.c) */
+short h3_first_person_reticle_pixels(short local_player_index, short half_height)
+{
+	float pitch = h3_first_person_view_pitch(local_player_index);
+	float half;
+
+	if (pitch == 0.0f)
+		return 0;
+	half = h3_fp_view_half_height_tangent[local_player_index];
+	return half > 0.0f ? (short)floorf(half_height * tanf(pitch) / half + 0.5f) : 0;
+}
+
+/* the first-person weapon's projection scale on a Halo 3 first-person view (1 elsewhere) */
+float h3_first_person_weapon_scale(short local_player_index)
+{
+	if (h3_fp_env("HALO_H3_FP_VIEW_LOG", 0.0f) != 0.0f)
+	{
+		static long logged;
+
+		if (logged++ < 5)
+			platform_log("h3 fp view: weapon scale asked for player %d (tangent %.3f)", (int)local_player_index,
+				local_player_index >= 0 && local_player_index < 4 ? h3_fp_view_half_height_tangent[local_player_index] : -1.0f);
+	}
+	if (local_player_index < 0 || local_player_index >= 4 || h3_fp_view_half_height_tangent[local_player_index] <= 0.0f)
+		return 1.0f;
+	return h3_fp_env("HALO_H3_FP_SCALE", 1.12f);
+}

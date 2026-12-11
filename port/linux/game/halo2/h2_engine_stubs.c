@@ -932,9 +932,10 @@ boolean field_of_view_level_aspect_enabled(void)
 /* (port/linux/game/field_of_view.c) */
 short field_of_view_h3_reticle_pixels(short local_player_index, short half_height)
 {
-	(void)local_player_index;
-	(void)half_height;
-	return 0;
+	/* (rfix2: the first-person view's lowered reticle, h3_frame.c) */
+	short h3_first_person_reticle_pixels(short local_player_index, short half_height);
+
+	return h3_first_person_reticle_pixels(local_player_index, half_height);
 }
 
 /* (port/linux/game/custom_edition_sounds.c) */
