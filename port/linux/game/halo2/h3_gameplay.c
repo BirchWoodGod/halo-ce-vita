@@ -1794,6 +1794,15 @@ static boolean gp_test_command(char const *command)
 
 			if (!strcmp(side, "front") || !strcmp(side, "back"))
 				direction = vehicle->object.forward;
+			else if (!strcmp(side, "left") || !strcmp(side, "right"))
+			{
+				/* (build round 5: its left / right, for AN-15d's enter by side) */
+				direction.i = -vehicle->object.forward.j;
+				direction.j = vehicle->object.forward.i;
+				direction.k = 0.0f;
+				if (!strcmp(side, "right"))
+					scale_vector3d(&direction, -1.0f, &direction);
+			}
 			else
 				direction = vehicle->object.up;
 			if (!strcmp(side, "back") || !strcmp(side, "under"))

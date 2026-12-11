@@ -1154,7 +1154,7 @@ static void object_damage_aftermath(
 					if (object->object.type == _object_type_biped)
 					{
 						HALO2({ void h3_phys_blast_push(long, long, unsigned long, real_point3d const *, real_vector3d *); /* port: spec h3/physics.md P-10/P-11: a blast's push on a Halo 3 unit (h3_spec_physics.c) */ h3_phys_blast_push(object_index, damage->definition_index, damage->flags, &damage->epicenter, &acceleration); })
-						HALO2({ boolean h3_anim_bullet_push(long, unsigned long, real_vector3d const *); /* port: Halo 3's rounds push a living biped without turning or lifting it (h3_anim.c) */ if (h3_anim_bullet_push(object_index, damage->flags, &acceleration)) break; })
+						HALO2({ boolean h3_anim_bullet_push(long, unsigned long, long, real_vector3d const *); /* port: Halo 3's rounds push a living biped without turning or lifting it (h3_anim.c) */ if (h3_anim_bullet_push(object_index, damage->flags, damage->definition_index, &acceleration)) break; })
 						HALO2({ void h2_spec_death_push(long); /* port: spec h2/animation.md AN-H4: the facing before the push turns the body (h2_spec_play.c) */ h2_spec_death_push(object_index); })
 						biped_accelerate(object_index, &acceleration);
 					}
