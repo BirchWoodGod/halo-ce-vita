@@ -1696,6 +1696,9 @@ H2_ALIGN static void h3_ai_update_body(void)
 		if (i >= scenario->ai_encounters.count)
 		{
 			platform_log("h3 range: no squad %s in this structure BSP (of %ld)", h3r.squad, (long)scenario->ai_encounters.count);
+			/* (h3-build9: the names there, for a probe) */
+			for (i = 0; i < scenario->ai_encounters.count; i++)
+				platform_log("h3 range: squad %d %s", (int)i, TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, i, struct encounter_definition)->name);
 			h3r.asked = 0;
 			return;
 		}

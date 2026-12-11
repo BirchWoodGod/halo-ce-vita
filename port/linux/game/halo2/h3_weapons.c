@@ -1421,7 +1421,38 @@ static struct
 	unsigned long table;        /* (table 0's groups block's element address, its count) */
 	long group_count;
 	char armor[2][2][48];       /* [shield, body][general, specific] */
+	/* (build round 9) the class slots a made damage effect carries
+	(H2_MAXIMUM_ARMOR_CLASSES): slot k < 15 is the armor h3w_armor_classes[k];
+	where materials name one of those as their specific armor over another
+	general armor (soft_organic_flesh_hunter over soft_organic), the slot
+	falls back on that general armor in the groups that do not list the
+	specific one - one general armor: the class's own slot does; several
+	(sentinel over hard_metal_thin and hard_metal_thick): a slot from 15 for
+	each pair. slot_class: the slot's armor (index of h3w_armor_classes;
+	-1 the one slot of every armor the table lists nowhere - soft_inorganic,
+	a Grunt's armour and backpack: x1 for every group, DW-T5's "1 = not
+	listed"), slot_general: its fallback ("" none); slot_unlisted: that
+	slot, NONE none */
+	long slot_class[24];
+	char slot_general[24][48];
+	long slot_count, slot_unlisted;
 } h3w_dt;
+#define H3W_ARMOR_CLASS_COUNT 15
+static char const *const h3w_armor_classes[H3W_ARMOR_CLASS_COUNT];
+
+/* (build round 9) the class slot of armor class K over general armor
+GENERAL (h3w_dt.slot_*): NONE none yet */
+static long h3w_armor_slot(long k, char const *general)
+{
+	long slot;
+
+	for (slot = 0; slot < h3w_dt.slot_count; slot++)
+	{
+		if (h3w_dt.slot_class[slot] == k && !strcmp(h3w_dt.slot_general[slot], general))
+			return slot;
+	}
+	return NONE;
+}
 
 H2_ALIGN static void h3w_spartan_multipliers(struct h3_cache *cache, char const *general, char const *specific, float *out)
 {
@@ -1461,6 +1492,44 @@ H2_ALIGN static void h3w_spartan_multipliers(struct h3_cache *cache, char const 
 				}
 			}
 			h3w_dt.read = h3w_dt.armor[0][0][0] && h3w_dt.armor[1][0][0];
+			/* (build round 9: the class slots, h3w_dt.slot_*; materials in the
+			globals' order) */
+			for (k = 0; k < H3W_ARMOR_CLASS_COUNT; k++)
+				h3w_dt.slot_class[k] = k;
+			h3w_dt.slot_count = H3W_ARMOR_CLASS_COUNT;
+			h3w_dt.slot_unlisted = h3w_dt.slot_count++;
+			h3w_dt.slot_class[h3w_dt.slot_unlisted] = -1;
+			for (i = 0; i < count; i++)
+			{
+				unsigned long e = elements + 0x170 * (unsigned long)i;
+				char const *general = h3_cache_string(cache, h3_cache_read32(cache, e + 0xC));
+				char const *specific = h3_cache_string(cache, h3_cache_read32(cache, e + 0x10));
+				long slot;
+
+				if (!general || !specific || !general[0] || !specific[0] || !strcmp(general, specific))
+					continue;
+				for (k = 0; k < H3W_ARMOR_CLASS_COUNT && strcmp(specific, h3w_armor_classes[k]); k++)
+					;
+				if (k == H3W_ARMOR_CLASS_COUNT)
+					continue;
+				slot = h3w_armor_slot(k, general);
+				if (slot != NONE)
+					continue;
+				if (!h3w_dt.slot_general[k][0])
+					slot = k;
+				else if (h3w_dt.slot_count < H2_MAXIMUM_ARMOR_CLASSES)
+					slot = h3w_dt.slot_count++;
+				else
+				{
+					platform_log("h3 weapons: damage table: no class slot left for %s over %s (material %s): its general armor's class",
+						specific, general, h3_cache_string(cache, h3_cache_read32(cache, e)));
+					continue;
+				}
+				h3w_dt.slot_class[slot] = k;
+				snprintf(h3w_dt.slot_general[slot], sizeof(h3w_dt.slot_general[slot]), "%s", general);
+				platform_log("h3 weapons: damage table: class slot %ld = %s, else %s (material %s)", slot, specific, general,
+					h3_cache_string(cache, h3_cache_read32(cache, e)));
+			}
 		}
 		platform_log("h3 weapons: damage table: %s (%ld groups); the Spartan's shield %s/%s, body %s/%s",
 			h3w_dt.read ? "read" : "NOT read (the stand-ins' modifiers stay)", h3w_dt.group_count,
@@ -1518,7 +1587,7 @@ these), and each made damage effect carries the table's multiplier for every
 class (struct h2_class_modifiers' layout, H3_CLASS_MODIFIERS_MAGIC: damage.c
 takes it in place of the material type's, h3_spec_weapons.c). The classes:
 the damage table's armors (spec DW-T5's columns) */
-static char const *const h3w_armor_classes[] =
+static char const *const h3w_armor_classes[H3W_ARMOR_CLASS_COUNT] =
 {
 	"energy_shield_thin", "hard_metal_thin", "energy_shield_thick", "hard_metal_thick", "soft_organic", "tough",
 	"tough_organic", "hard", "energy", "brittle", "soft_floodflesh", "tough_floodflesh", "hard_metal_solid",
@@ -1526,13 +1595,30 @@ static char const *const h3w_armor_classes[] =
 };
 
 /* the armor class (index of h3w_armor_classes) of a Halo 3 global material
-by its name: its general armor's; NONE none or not one of them */
-H2_ALIGN static long h3w_material_armor_class(struct h3_cache *cache, char const *material)
+by its name: its specific armor's where that is one of them, else its
+general armor's; NONE none or not one of them.
+(build round 9, the Milestone B.1 class check: round 6 read the general
+armor only, so the Hunter's back - global material
+soft_organic_flesh_hunter, general armor soft_organic - got class 4
+(soft_organic, bullets x1) instead of 13 (soft_organic_flesh_hunter,
+bullets x2: spec h3/data-characters.md DC-2 "its exposed back x2: 15 per
+round"). The specific armor first is the order the damage table's lookup
+already takes for the Spartan (h3w_spartan_multipliers); a class that is a
+specific armor falls back on the material's general one in the groups that
+do not list it (h3w_dt.slot_*, h3w_armor_multiplier). *GENERAL and
+*SPECIFIC (may be NULL): the two armors' names, for the log */
+H2_ALIGN static long h3w_material_armor_class_armors(struct h3_cache *cache, char const *material, char *general_out, char *specific_out, size_t size)
 {
 	long matg = material && material[0] ? h3_cache_find_tag(cache, 'matg', NULL) : NONE, count, i, k;
 	unsigned long elements;
 	struct h3_cache_tag t;
 
+	/* (the damage table and its class slots read first, h3w_dt) */
+	{
+		float probe[2];
+
+		h3w_spartan_multipliers(cache, NULL, NULL, probe);
+	}
 	if (matg == NONE || !h3_cache_tag_get(cache, matg, &t) || !t.address || !h3_cache_block(cache, t.address + 0x464, 0x170, &count, &elements))
 		return NONE;
 	for (i = 0; i < count; i++)
@@ -1542,30 +1628,60 @@ H2_ALIGN static long h3w_material_armor_class(struct h3_cache *cache, char const
 
 		if (strcmp(h3_cache_string(cache, h3_cache_read32(cache, e)), material))
 			continue;
-		armor = h3_cache_string(cache, h3_cache_read32(cache, e + 0xC));
-		for (k = 0; k < (long)NUMBEROF(h3w_armor_classes); k++)
 		{
-			if (armor && !strcmp(armor, h3w_armor_classes[k]))
-				return k;
+			char const *armors[2];
+			long a;
+
+			armors[0] = h3_cache_string(cache, h3_cache_read32(cache, e + 0x10));   /* specific */
+			armors[1] = h3_cache_string(cache, h3_cache_read32(cache, e + 0xC));    /* general */
+			if (general_out && size)
+				snprintf(general_out, size, "%s", armors[1] ? armors[1] : "");
+			if (specific_out && size)
+				snprintf(specific_out, size, "%s", armors[0] ? armors[0] : "");
+			for (a = 0; a < 2; a++)
+			{
+				armor = armors[a];
+				for (k = 0; k < H3W_ARMOR_CLASS_COUNT; k++)
+				{
+					if (armor && armor[0] && !strcmp(armor, h3w_armor_classes[k]))
+					{
+						long slot = a == 0 && armors[1] && armors[1][0] && strcmp(armors[1], armor) ? h3w_armor_slot(k, armors[1]) : NONE;
+
+						return slot != NONE ? slot : k;
+					}
+				}
+			}
+			/* (a global material of an armor the table lists nowhere: x1 for every group) */
+			if (armors[1] && armors[1][0] && h3w_dt.read && h3w_dt.slot_count > H3W_ARMOR_CLASS_COUNT)
+				return h3w_dt.slot_unlisted;
 		}
 		return NONE;
 	}
 	return NONE;
 }
 
+
 /* the damage table's multiplier of a damage effect's groups (specific
 first, then general, as h3w_spartan_multipliers) on an armor; 1 none
 listed, -1 the table not read */
-H2_ALIGN static float h3w_armor_multiplier(struct h3_cache *cache, char const *general, char const *specific, char const *armor)
+H2_ALIGN static float h3w_armor_multiplier(struct h3_cache *cache, char const *general, char const *specific, long armor_class)
 {
 	char const *groups[2] = { specific, general };
-	long g, e, m;
+	char const *armors[2];
+	long g, e, m, a;
 	float probe[2];
 
 	/* (reads the table for this cache once) */
 	h3w_spartan_multipliers(cache, general, specific, probe);
 	if (!h3w_dt.read)
 		return -1.0f;
+	/* (build round 9: the class's own armor, then its fallback general armor
+	- the lookup order of h3w_spartan_multipliers: each group, specific
+	group first; in it the specific armor before the general) */
+	if (armor_class < 0 || armor_class >= h3w_dt.slot_count || h3w_dt.slot_class[armor_class] < 0)
+		return 1.0f;
+	armors[0] = h3w_armor_classes[h3w_dt.slot_class[armor_class]];
+	armors[1] = h3w_dt.slot_general[armor_class][0] ? h3w_dt.slot_general[armor_class] : NULL;
 	for (g = 0; g < 2; g++)
 	{
 		if (!groups[g] || !groups[g][0])
@@ -1578,10 +1694,15 @@ H2_ALIGN static float h3w_armor_multiplier(struct h3_cache *cache, char const *g
 			if (strcmp(h3_cache_string(cache, h3_cache_read32(cache, group)), groups[g]) ||
 				!h3_cache_block(cache, group + 4, 8, &modifier_count, &modifiers))
 				continue;
-			for (m = 0; m < modifier_count; m++)
+			for (a = 0; a < 2; a++)
 			{
-				if (!strcmp(h3_cache_string(cache, h3_cache_read32(cache, modifiers + 8 * (unsigned long)m)), armor))
-					return h3_cache_readf(cache, modifiers + 8 * (unsigned long)m + 4);
+				if (!armors[a])
+					continue;
+				for (m = 0; m < modifier_count; m++)
+				{
+					if (!strcmp(h3_cache_string(cache, h3_cache_read32(cache, modifiers + 8 * (unsigned long)m)), armors[a]))
+						return h3_cache_readf(cache, modifiers + 8 * (unsigned long)m + 4);
+				}
 			}
 		}
 	}
@@ -1619,9 +1740,9 @@ H2_ALIGN static boolean h3w_jpt_read(struct h3_cache *cache, long tag, struct h3
 
 		snprintf(specific, sizeof(specific), "%s", h3_cache_string(cache, h3_cache_read32(cache, t.address + H3W_JPT_CATEGORY + 4)));
 		j->classes_read = TRUE;
-		for (k = 0; k < (long)NUMBEROF(h3w_armor_classes) && k < H2_MAXIMUM_ARMOR_CLASSES; k++)
+		for (k = 0; k < H2_MAXIMUM_ARMOR_CLASSES; k++)
 		{
-			j->classes[k] = h3w_armor_multiplier(cache, j->category, specific, h3w_armor_classes[k]);
+			j->classes[k] = h3w_armor_multiplier(cache, j->category, specific, k);
 			if (j->classes[k] < 0.0f)
 				j->classes_read = FALSE;
 		}
@@ -2508,7 +2629,7 @@ H2_ALIGN static void h3w_jpt_write(struct region *r, unsigned long root, struct 
 		write32(region_at(r, at + offsetof(struct h2_class_modifiers, magic)), H3_CLASS_MODIFIERS_MAGIC);
 		for (k = 0; k < H2_MAXIMUM_ARMOR_CLASSES; k++)
 		{
-			float m = k < (long)NUMBEROF(h3w_armor_classes) ? j->classes[k] : 1.0f;
+			float m = j->classes[k];
 			long fixed = (long)(m * 1024.0f + 0.5f);
 
 			write16(region_at(r, at + offsetof(struct h2_class_modifiers, multiplier) + 2 * (unsigned long)k),

@@ -53,6 +53,18 @@ boolean h3_level_direct_loaded(void);
 static boolean sr_spike_on;
 void platform_log(char const *format, ...);
 
+static unsigned long sr_load_epoch;
+
+void h3_spec_game_state_loaded(void)
+{
+	sr_load_epoch++;
+}
+
+unsigned long h3_spec_load_epoch(void)
+{
+	return sr_load_epoch;
+}
+
 boolean h3_spec_rules(void)
 {
 	static int off = -1;
@@ -359,12 +371,14 @@ void h3_spec_grenades_update(void)
 	fuses; a grenade restored by a checkpoint counts from its next contact) */
 	{
 		extern unsigned long halo_map_generation;
-		static unsigned long generation = ~0UL;
+		static unsigned long generation = ~0UL, epoch = 0;
 		static long last_tick = -1;
 
-		if (generation != halo_map_generation || tick < last_tick)
+		/* (build round 9: and any game state load, h3_spec_load_epoch) */
+		if (generation != halo_map_generation || tick < last_tick || epoch != h3_spec_load_epoch())
 			memset(&sr_nades, 0, sizeof(sr_nades));
 		generation = halo_map_generation;
+		epoch = h3_spec_load_epoch();
 		last_tick = tick;
 	}
 	for (i = 0; i < SR_MAXIMUM_GRENADES; i++)
@@ -501,6 +515,7 @@ static struct
 	real due[SR_MAXIMUM_WEAPONS];           /* (build round 6, DW-6: the update a semi-automatic weapon's next pull is due, fraction kept) */
 	long next;
 	unsigned long generation;
+	unsigned long epoch;
 	long last_tick;
 } sr_weapons;
 
@@ -512,11 +527,13 @@ static void sr_weapons_validate(void)
 	extern unsigned long halo_map_generation;
 	long now = (long)game_time_get();
 
-	if (sr_weapons.generation != halo_map_generation || now < sr_weapons.last_tick)
+	/* (build round 9: and any game state load, h3_spec_load_epoch) */
+	if (sr_weapons.generation != halo_map_generation || now < sr_weapons.last_tick || sr_weapons.epoch != h3_spec_load_epoch())
 	{
 		memset(sr_weapons.weapon, 0, sizeof(sr_weapons.weapon));
 		memset(sr_weapons.pending, 0, sizeof(sr_weapons.pending));
 		sr_weapons.generation = halo_map_generation;
+		sr_weapons.epoch = h3_spec_load_epoch();
 	}
 	sr_weapons.last_tick = now;
 }

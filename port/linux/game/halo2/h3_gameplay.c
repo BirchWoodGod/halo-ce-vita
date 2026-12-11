@@ -1742,6 +1742,63 @@ static boolean gp_test_command(char const *command)
 			platform_log("gp %ld lookdummy: pitch %.1f", (long)game_time_get(), asinf(PIN(to.k, -1.0f, 1.0f)) * 57.29578f);
 		}
 	}
+	else if (!strncmp(command, "behindai ", 9))
+	{
+		/* ("behindai D [NAME]", h3-build9: the player, on foot, stood D wu behind the nearest living biped of no player
+		(its name holding NAME, if given), facing its middle: a Hunter's back - spec data-characters.md DC-2) */
+		struct object_iterator iterator;
+		struct object_datum *object, *target = NULL;
+		real best = 1e9f;
+		float d = 1.5f;
+		char name[32] = "";
+
+		sscanf(command + 9, "%f %31s", &d, name);
+		object_iterator_new(&iterator, _object_mask_biped, 0);
+		while ((object = object_iterator_next(&iterator)) != NULL)
+		{
+			real distance = distance3d(&object->object.position, &unit->object.position);
+			char const *tag = tag_get_name(object->definition_index);
+
+			if (iterator.index == unit_index || object->object.parent_object_index != NONE || TEST_FLAG(object->object.damage_flags, _object_dead_bit) ||
+				((struct unit_datum *)object)->unit.player_index != NONE || (name[0] && (!tag || !strstr(tag, name))))
+			{
+				continue;
+			}
+			if (distance < best)
+				best = distance, target = object;
+		}
+		if (target && unit->object.parent_object_index == NONE)
+		{
+			void player_control_set_facing(short local_player_index, real_vector3d const *facing);
+			real fx = target->object.forward.i, fy = target->object.forward.j, fl = sqrtf(fx * fx + fy * fy);
+			real_point3d at;
+			real_vector3d forward, up = { 0.0f, 0.0f, 1.0f }, to;
+			real_point3d eye;
+
+			if (fl < 1e-4f)
+				fx = 1.0f, fy = 0.0f, fl = 1.0f;
+			fx /= fl;
+			fy /= fl;
+			at.x = target->object.position.x - fx * d;
+			at.y = target->object.position.y - fy * d;
+			at.z = target->object.position.z + 0.1f;
+			forward.i = fx;
+			forward.j = fy;
+			forward.k = 0.0f;
+			object_set_position(unit_index, &at, &forward, &up);
+			unit_get_camera_position(unit_index, &eye);
+			to.i = target->object.bounding_sphere_center.x - eye.x;
+			to.j = target->object.bounding_sphere_center.y - eye.y;
+			to.k = target->object.bounding_sphere_center.z - eye.z;
+			normalize3d(&to);
+			player_control_set_facing(0, &to);
+			unit->unit.aiming_vector = to;
+			platform_log("gp %ld: behindai %.2f: behind %s at %.2f %.2f %.2f (its facing %.2f %.2f)", (long)game_time_get(), d,
+				tag_get_name(target->definition_index), target->object.position.x, target->object.position.y, target->object.position.z, fx, fy);
+		}
+		else
+			platform_log("gp %ld: behindai: no biped", (long)game_time_get());
+	}
 	else if (!strncmp(command, "tilt ", 5))
 	{
 		/* ("tilt DEG": the vehicle the player sits in rolled DEG about its length, at rest, 1 wu up - V2-F1's trials) */

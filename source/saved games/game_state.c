@@ -289,6 +289,7 @@ static void game_state_call_after_load_procs(
 	{
 		(*proc)();
 	}
+	HALO2({ void h3_spec_game_state_loaded(void); /* port: the Halo 3 spec rules' own tables forgotten at a load (h3_spec_rules.c) */ h3_spec_game_state_loaded(); })
 
 	return;
 }

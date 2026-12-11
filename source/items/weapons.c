@@ -3487,7 +3487,7 @@ boolean weapon_update(
 			{
 				if (!triggers_down[trigger_index])
 				{
-					if (trigger_index==0 && weapon_definition->weapon.triggers.count>1 && !TEST_FLAG(trigger->flags, _weapon_trigger_fired_before_charging_bit))
+					if (trigger_index==0 && weapon_definition->weapon.triggers.count>1 && !TEST_FLAG(trigger->flags, _weapon_trigger_fired_before_charging_bit) HALO2(&& !__extension__ ({ boolean h3_spec_weapon_charge_only(long weapon_index); /* port: spec h3/data-weapons.md DW-18: the Halo 3 laser fires nothing let go before its charge (h3_spec_weapons.c) */ h3_spec_weapon_charge_only(weapon_index); })))
 					{
 						weapon_trigger_begin_firing(weapon_index, trigger_index, TRUE);
 					}
@@ -3537,6 +3537,7 @@ boolean weapon_update(
 			}
 			else
 			{
+				HALO2(if (trigger_index==0 && __extension__ ({ boolean h3_spec_weapon_charge_only(long weapon_index); /* port: spec h3/data-weapons.md DW-18: the Halo 3 laser let go before its 76 updates fires nothing (h3_spec_weapons.c) */ h3_spec_weapon_charge_only(weapon_index); })) { weapon_trigger_idle(weapon_index, trigger_index); if (trigger->charging_effect_index!=NONE) { effect_stop(trigger->charging_effect_index, TRUE); trigger->charging_effect_index= NONE; } trigger->rate_of_fire= 0.0f; } else)
 				weapon_trigger_release_charge(weapon_index, trigger_index);
 			}
 			break;

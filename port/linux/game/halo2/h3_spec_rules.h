@@ -10,6 +10,13 @@ port: Halo 3's gameplay rules from the written Halo 3 behaviour specs
 
 /* a Halo 3 level is played and HALO_H3_SPEC_RULES is not 0 */
 boolean h3_spec_rules(void);
+/* (build round 9, the h3-build6 audit's L-6) a number that changes with every
+game state load - a checkpoint revert, a core load (saved games/game_state.c's
+after-load procs call h3_spec_game_state_loaded): the spec rules' own tables
+(weapons, semi-automatic pace, grenade fuses, AI rule state) are outside the
+saved game and are forgotten when it changes */
+unsigned long h3_spec_load_epoch(void);
+void h3_spec_game_state_loaded(void);
 /* ... and it is a multiplayer game */
 boolean h3_spec_multiplayer(void);
 boolean h3_spec_explosions(void);
