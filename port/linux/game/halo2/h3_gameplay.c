@@ -1288,10 +1288,14 @@ static boolean gp_test_command(char const *command)
 		real_vector3d down = { 0.0f, 0.0f, -300.0f }, forward, up = { 0.0f, 0.0f, 1.0f };
 		struct collision_result collision;
 
-		sscanf(command + 3, "%f %f %f", &x, &y, &yaw);
+		float z = 0.0f;
+		int given = sscanf(command + 3, "%f %f %f %f", &x, &y, &yaw, &z);
+
+		/* ("tp X Y YAW Z", fix1: the ground under X Y Z+2 - a floor under a
+		roof - rather than the highest one) */
 		top.x = at.x = x;
 		top.y = at.y = y;
-		top.z = 150.0f;
+		top.z = given >= 4 ? z + 2.0f : 150.0f;
 		at.z = unit->object.position.z;
 		if (collision_test_vector(FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_structure_bit), &top, &down,
 			NONE, &collision))

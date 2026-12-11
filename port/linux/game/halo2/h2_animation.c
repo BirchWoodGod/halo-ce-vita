@@ -2036,6 +2036,55 @@ H2_ALIGN static void slots_fill(struct h2_graph *graph, unsigned long type_any, 
 	}
 }
 
+/* a weapon type's deaths and damage (its damage block) into the graph's
+unit damage: kills_only - the soft and hard kills alone; only_empty - only
+empty slots written (else each entry over what was there, as before). The
+count of slots written */
+H2_ALIGN static long damage_type_fill(struct h2_graph *graph, unsigned long type_address, boolean kills_only, boolean only_empty)
+{
+	long count, k, written = 0;
+	unsigned long entries;
+
+	if (!src_block(graph, type_address + LAYOUT(graph)->type_damage, LAYOUT(graph)->damage_size, &count, &entries))
+		return 0;
+	for (k = 0; k < count; k++)
+	{
+		static char const *const types[4] = { "s_ping", "h_ping", "s_kill", "h_kill" };
+		char label[64];
+		long damage_type, direction_count, d;
+		unsigned long directions;
+
+		string(graph, src_read32(graph, entries + LAYOUT(graph)->damage_size * k), label, sizeof(label));
+		for (damage_type = 0; damage_type < 4 && strcmp(label, types[damage_type]); damage_type++)
+			;
+		if (damage_type == 4 || (kills_only && damage_type < 2) ||
+			!src_block(graph, entries + LAYOUT(graph)->damage_size * k + 4, LAYOUT(graph)->direction_size, &direction_count, &directions))
+			continue;
+		for (d = 0; d < direction_count && d < 4; d++)
+		{
+			long region_count, r;
+			unsigned long regions;
+
+			if (!src_block(graph, directions + LAYOUT(graph)->direction_size * d, 4, &region_count, &regions))
+				continue;
+			for (r = 0; r < region_count && r < 11; r++)
+			{
+				unsigned char const *e = src_at(graph, regions + 4 * r, 4);
+				short g = e ? (short)(read16(e) + 1) : NONE, index = e ? read16(e + 2) : NONE;
+				short *slot = &graph->damage[(damage_type * 4 + d) * 11 + r];
+
+				if (index >= 0 && (!only_empty || *slot == NONE))
+				{
+					*slot = source_make(graph, g, index, _make_base, NONE, NONE);
+					if (*slot != NONE)
+						written++;
+				}
+			}
+		}
+	}
+	return written;
+}
+
 /* deaths and damage: "any any any" (Halo 2's first mode, "any") as the
 graph's unit damage */
 H2_ALIGN static void damage_fill(struct h2_graph *graph, unsigned long modes, long mode_count)
@@ -2046,45 +2095,154 @@ H2_ALIGN static void damage_fill(struct h2_graph *graph, unsigned long modes, lo
 	{
 		char mode_name[64];
 		unsigned long any_class, any_type;
-		long count, k;
-		unsigned long entries;
 
 		string(graph, src_read32(graph, modes + LAYOUT(graph)->mode_size * m), mode_name, sizeof(mode_name));
 		if (strcmp(mode_name, "any") || !(any_class = class_named(graph, modes + LAYOUT(graph)->mode_size * m, "any")) ||
-			!(any_type = type_named(graph, any_class, "any")) ||
-			!src_block(graph, any_type + LAYOUT(graph)->type_damage, LAYOUT(graph)->damage_size, &count, &entries))
+			!(any_type = type_named(graph, any_class, "any")))
 		{
 			continue;
 		}
-		for (k = 0; k < count; k++)
+		damage_type_fill(graph, any_type, FALSE, FALSE);
+	}
+	/* (port, Halo 3 graphs - their node names matched loosely - only: fix1) a
+	Halo 3 graph keeps a character's deaths where it keeps the weapon's
+	stance - a Grunt's under "combat pistol any", not "any any any" - and its
+	unit damage had no kill at all: a Grunt or Jackal killed stood where it
+	died, no death animation (the sweep test, 12-10). The kills still empty
+	are filled from the graph's other modes, classes and types (combat's
+	first, each one's "any" class and type first), then each kill slot still
+	empty from its nearest filled one: the same kill in another region, the
+	other kill (soft/hard) there, then the front's. Flinches (pings) are
+	left as they were. HALO_H3_DEATH_FILL=0: as before;
+	HALO_H3_DEATH_LOG=1: what each graph's kills came from */
+	if (LAYOUT(graph)->names_loose && !(getenv("HALO_H3_DEATH_FILL") && !atoi(getenv("HALO_H3_DEATH_FILL"))))
+	{
+		static char const *const preferred_modes[] = { "combat", "any", NULL };
+		long kills_before = 0, from_modes = 0, from_neighbours = 0, i, pass;
+		boolean log_on = getenv("HALO_H3_DEATH_LOG") && atoi(getenv("HALO_H3_DEATH_LOG"));
+
+		for (i = 2 * 4 * 11; i < CE_DAMAGE_ANIMATIONS; i++)
+			kills_before += graph->damage[i] != NONE;
+		/* (pass 0: the preferred modes in order; pass 1: every other mode) */
+		for (pass = 0; pass < 3; pass++)
 		{
-			static char const *const types[4] = { "s_ping", "h_ping", "s_kill", "h_kill" };
-			char label[64];
-			long damage_type, direction_count, d;
-			unsigned long directions;
-
-			string(graph, src_read32(graph, entries + LAYOUT(graph)->damage_size * k), label, sizeof(label));
-			for (damage_type = 0; damage_type < 4 && strcmp(label, types[damage_type]); damage_type++)
-				;
-			if (damage_type == 4 || !src_block(graph, entries + LAYOUT(graph)->damage_size * k + 4, LAYOUT(graph)->direction_size, &direction_count, &directions))
-				continue;
-			for (d = 0; d < direction_count && d < 4; d++)
+			for (m = 0; m < mode_count; m++)
 			{
-				long region_count, r;
-				unsigned long regions;
+				char mode_name[64];
+				unsigned long mode = modes + LAYOUT(graph)->mode_size * m;
+				long class_count, c, round;
+				unsigned long classes;
 
-				if (!src_block(graph, directions + LAYOUT(graph)->direction_size * d, 4, &region_count, &regions))
+				string(graph, src_read32(graph, mode), mode_name, sizeof(mode_name));
+				if (pass < 2 ? strcmp(mode_name, preferred_modes[pass]) != 0 :
+					(!strcmp(mode_name, preferred_modes[0]) || !strcmp(mode_name, preferred_modes[1])))
 					continue;
-				for (r = 0; r < region_count && r < 11; r++)
+				if (!src_block(graph, mode + 4, LAYOUT(graph)->class_size, &class_count, &classes))
+					continue;
+				/* (round 0: the "any" class; round 1: the others) */
+				for (round = 0; round < 2; round++)
 				{
-					unsigned char const *e = src_at(graph, regions + 4 * r, 4);
-					short g = e ? (short)(read16(e) + 1) : NONE, index = e ? read16(e + 2) : NONE;
+					for (c = 0; c < class_count; c++)
+					{
+						char class_name[64];
+						unsigned long klass = classes + LAYOUT(graph)->class_size * c;
+						long type_count, t, type_round;
+						unsigned long types;
 
-					if (index >= 0)
-						graph->damage[(damage_type * 4 + d) * 11 + r] = source_make(graph, g, index, _make_base, NONE, NONE);
+						string(graph, src_read32(graph, klass), class_name, sizeof(class_name));
+						if ((round == 0) != !strcmp(class_name, "any"))
+							continue;
+						if (!src_block(graph, klass + 4, LAYOUT(graph)->type_size, &type_count, &types))
+							continue;
+						for (type_round = 0; type_round < 2; type_round++)
+						{
+							for (t = 0; t < type_count; t++)
+							{
+								char type_name[64];
+								unsigned long type = types + LAYOUT(graph)->type_size * t;
+								long written;
+
+								string(graph, src_read32(graph, type), type_name, sizeof(type_name));
+								if ((type_round == 0) != !strcmp(type_name, "any"))
+									continue;
+								written = damage_type_fill(graph, type, TRUE, TRUE);
+								from_modes += written;
+								if (written && log_on)
+									platform_log("h3 deaths: %s: %ld kills from %s %s %s",
+										src_tag_name(graph, graph->graphs[0].tag), written, mode_name, class_name, type_name);
+							}
+						}
+					}
 				}
 			}
 		}
+		/* each empty kill slot from its nearest filled one */
+		for (pass = 0; pass < 3; pass++)
+		{
+			long type, d, r;
+
+			for (type = 2; type < 4; type++)
+			{
+				for (d = 0; d < 4; d++)
+				{
+					for (r = 0; r < 11; r++)
+					{
+						short *slot = &graph->damage[(type * 4 + d) * 11 + r];
+						long rr;
+
+						if (*slot != NONE)
+							continue;
+						/* (pass 0: this kill, this direction, another region - the
+						nearest region first; pass 1: the other kill, this direction;
+						pass 2: the front's, either kill) */
+						for (rr = 1; rr < 11 && *slot == NONE; rr++)
+						{
+							long candidates[2] = { r - rr, r + rr }, q;
+
+							for (q = 0; q < 2 && *slot == NONE; q++)
+							{
+								long cr = candidates[q];
+
+								if (cr < 0 || cr >= 11)
+									continue;
+								if (pass == 0)
+									*slot = graph->damage[(type * 4 + d) * 11 + cr];
+							}
+						}
+						if (*slot == NONE && pass == 1)
+						{
+							long other = type == 2 ? 3 : 2;
+
+							for (rr = 0; rr < 11 && *slot == NONE; rr++)
+							{
+								long candidates[2] = { r - rr, r + rr }, q;
+
+								for (q = 0; q < 2 && *slot == NONE; q++)
+									if (candidates[q] >= 0 && candidates[q] < 11)
+										*slot = graph->damage[(other * 4 + d) * 11 + candidates[q]];
+							}
+						}
+						if (*slot == NONE && pass == 2 && d != 0)
+						{
+							long other, cr;
+
+							for (other = type; other < type + 2 && *slot == NONE; other++)
+							{
+								long kill = other == 4 ? 2 : other;
+
+								for (cr = 0; cr < 11 && *slot == NONE; cr++)
+									*slot = graph->damage[(kill * 4 + 0) * 11 + (r + cr) % 11];
+							}
+						}
+						if (*slot != NONE)
+							from_neighbours++;
+					}
+				}
+			}
+		}
+		if (log_on)
+			platform_log("h3 deaths: %s: %ld kills of its own (any any any), %ld from other modes, %ld from the nearest filled",
+				src_tag_name(graph, graph->graphs[0].tag), kills_before, from_modes, from_neighbours);
 	}
 }
 

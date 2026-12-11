@@ -6963,7 +6963,7 @@ static void unit_ping_animation(
 				if (TEST_FLAG(biped->biped.flags, _biped_airborne_bit) &&
 					!TEST_FLAG(
 						biped_definition->biped.flags,
-						_biped_has_no_dying_airborne_bit))
+						_biped_has_no_dying_airborne_bit) HALO2(&& __extension__ ({ boolean unit_halo3_dying_airborne_animated(long); unit_halo3_dying_airborne_animated(unit_index); })))
 				{
 					animation_state = _unit_state_dying_airborne;
 
@@ -12685,6 +12685,44 @@ boolean unit_animation_state_halo3_unset(
 		return TRUE;
 	seat = TAG_BLOCK_GET_ELEMENT(&graph->unit_seats, unit->unit.animation.seat_index, struct animation_graph_unit_seat);
 	return !VALID_INDEX(unit->unit.animation.weapon_index, seat->weapon_classes.count);
+}
+#endif
+
+#ifdef HALO_HALO2
+/* (port, Halo 3 mode: fix1) a biped killed in the air falls dead in its
+seat's airborne_dead animation, then lands in its landing_dead - a Halo 3
+graph made into this engine's has those only where Halo 3's has them (a
+Brute's combat seat; not a Grunt's or a Jackal's: Halo 3 hands those to
+the ragdoll), and a Grunt killed by fire while a step or the bullets' push
+had it off the ground took the airborne death with no animation, then the
+landing one with none: it stood where it died (the sweep test, 12-10).
+Without its seat's airborne_dead such a unit dies as on the ground - its
+kill animation from the graph's deaths. HALO_H3_DEATH_AIRBORNE_ANY=1: as
+before */
+boolean unit_halo3_dying_airborne_animated(
+	long unit_index)
+{
+	boolean h3_level_direct_loaded(void);
+	static int any = -1;
+	struct unit_datum *unit;
+	struct unit_definition *unit_definition;
+	struct animation_graph *graph;
+	struct animation_graph_unit_seat *seat;
+
+	if (any < 0)
+		any = getenv("HALO_H3_DEATH_AIRBORNE_ANY") && atoi(getenv("HALO_H3_DEATH_AIRBORNE_ANY"));
+	if (any || !h3_level_direct_loaded())
+		return TRUE;
+	unit = unit_get(unit_index);
+	unit_definition = unit_definition_get(unit->definition_index);
+	if (unit_definition->object.animation_graph.index == NONE)
+		return TRUE;
+	graph = animation_graph_definition_get(unit_definition->object.animation_graph.index);
+	if (!VALID_INDEX(unit->unit.animation.seat_index, graph->unit_seats.count))
+		return TRUE;
+	seat = TAG_BLOCK_GET_ELEMENT(&graph->unit_seats, unit->unit.animation.seat_index, struct animation_graph_unit_seat);
+	return _unit_seat_animation_airborne_dead < seat->animations.count &&
+		animation_graph_animation_index_get(&seat->animations)[_unit_seat_animation_airborne_dead].animation_index != NONE;
 }
 #endif
 

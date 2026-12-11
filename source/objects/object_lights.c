@@ -3482,6 +3482,13 @@ void lights_prepare_for_object_static(
 		lighting);
 	if (TEST_FLAG(object->object.flags, _object_static_lighting_recompute_bit))
 	{
+		/* (port, Halo 3 mode: fix1) a moving object's light - one sample,
+		under its centre - is Halo 3's probe there too, as a still one's
+		(halo3_object_light_after): it was the lightmap texel alone, and
+		the player's - what the first-person weapon and arms are lit by -
+		was black on five of the multiplayer maps' spawns (the sweep test,
+		12-10). HALO_H3_OBJECT_LIGHT_MOVING=0: as before */
+		HALO2({ void halo3_object_light_moving(long, struct render_lighting *); halo3_object_light_moving(object_index, lighting); })
 		return;
 	}
 	if (sampled)
@@ -3726,6 +3733,24 @@ void halo3_object_light_reset(
 	void)
 {
 	halo3_lightmap_sample.valid = FALSE;
+}
+
+void halo3_object_light_after(
+	long object_index,
+	struct render_lighting *lighting);
+
+void halo3_object_light_moving(
+	long object_index,
+	struct render_lighting *lighting)
+{
+	static int moving = -1;
+
+	if (moving < 0)
+		moving = !(getenv("HALO_H3_OBJECT_LIGHT_MOVING") && !atoi(getenv("HALO_H3_OBJECT_LIGHT_MOVING")));
+	if (moving)
+		halo3_object_light_after(object_index, lighting);
+	else
+		halo3_lightmap_sample.valid = FALSE;
 }
 
 void halo3_object_light_after(
