@@ -78,7 +78,7 @@ boolean h3_level_direct_loaded(void);
 
 /* (work notes, not the spec: the rules OFF by default until a test shows
 them on one committed binary) */
-#define A3_OFF_BY_DEFAULT "allies"
+#define A3_OFF_BY_DEFAULT "allies", "tackle", "hunter", "accuracy"
 
 enum
 {
@@ -519,7 +519,7 @@ static long a3_plasma_explosion(void)
 		{
 			char const *name = tag_get_name(tag_index);
 
-			if (name && strstr(name, "plasma_grenade") && strstr(name, "explosion"))
+			if (name && (strstr(name, "plasma_grenade") || strstr(name, "plasma grenade")) && strstr(name, "\\explosion"))
 				found = tag_index;
 		}
 	}
@@ -567,7 +567,8 @@ static void a3_packs_update(long tick)
 	{
 		struct object_datum *unit = a3_living(actor->meta.unit_index);
 
-		e = actor->meta.encounter_index;
+		/* (the encounter's datum index: its absolute index) */
+		e = actor->meta.encounter_index != NONE ? DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) : NONE;
 		if (!unit || e < 0 || e >= A3_ENCOUNTERS)
 			continue;
 		if (a3_is(unit, "brute") && leader_now[e] == NONE)
@@ -597,7 +598,8 @@ static void a3_packs_update(long tick)
 			struct object_datum *target;
 			long slot;
 
-			if (!unit || actor->meta.encounter_index != e || !a3_is(unit, "grunt"))
+			if (!unit || actor->meta.encounter_index == NONE || DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) != e ||
+				!a3_is(unit, "grunt"))
 				continue;
 			slot = a3_slot(actor->meta.unit_index);
 			if (h3_ai3_on("pack"))
@@ -663,8 +665,8 @@ static void a3_packs_update(long tick)
 			continue;
 		/* (no grenade: the check never comes) */
 		actor->control.grenade_last_check_time = tick;
-		/* (backing off: away from its target at ~0.27 wu/s - a throttle of 0.27 over its forward speed, INFERRED from
-		the run cycle's 1.25) */
+		/* (backing off: away from its target at ~0.27 wu/s - a throttle of 0.37 here (0.22 gave 0.16 wu/s, run
+		ai-pack-p4; INFERRED, tuned to the measured speed) */
 		if (target)
 		{
 			real dx = unit->object.position.x - target->object.position.x, dy = unit->object.position.y - target->object.position.y;
@@ -672,8 +674,8 @@ static void a3_packs_update(long tick)
 
 			if (d > 0.01f)
 			{
-				unit->unit.throttle.i = dx / d * 0.22f;
-				unit->unit.throttle.j = dy / d * 0.22f;
+				unit->unit.throttle.i = dx / d * 0.37f;
+				unit->unit.throttle.j = dy / d * 0.37f;
 				unit->unit.throttle.k = 0.0f;
 			}
 		}

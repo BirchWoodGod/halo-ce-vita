@@ -51,6 +51,8 @@ The probe (HALO_TEST_COMMANDS, through h3_equipment.c's "@equip"):
 #include "game/game.h"
 #include "game/game_engine.h"
 #include "game/players.h"
+#include "ai/ai.h"
+#include "ai/actors.h"
 #include "items/weapons.h"
 #include "models/model_animation_definitions.h"
 #include "objects/objects.h"
@@ -68,6 +70,20 @@ void platform_log(char const *format, ...);
 boolean h3_level_direct_loaded(void);
 
 #define AN_UNITS 2048
+
+enum
+{
+	AN_KIND_OTHER = 0,
+	AN_KIND_GRUNT,
+	AN_KIND_JACKAL,
+	AN_KIND_BRUTE,
+	AN_KIND_HUNTER,
+	AN_KIND_HUMAN,
+	AN_KIND_ELITE,
+	AN_KIND_SPARTAN,
+};
+
+static int an_kind(struct unit_datum *unit);
 
 /* ---------- the switch */
 
@@ -91,7 +107,7 @@ h3_spec_player.c's W-13 gate: every switch 3-4 updates slow; A-1/A-5),
 cycles (the playback rate re-fires and skips frame events: A-2) and poses
 (never shown to do anything) are OFF by default; HALO_H3_ANIM_ON=a,b,...
 turns them on. The environment is read once (A-8) */
-#define AN_OFF_BY_DEFAULT "cycles", "blend", "poses"
+#define AN_OFF_BY_DEFAULT "blend", "poses", "enterside"
 
 static boolean an_on(char const *rule)
 {
@@ -911,11 +927,40 @@ void h3_anim_ai_move_speeds(long biped_index, real *forward_speed, real *sideway
 		return;
 	*forward_speed = speed;
 	*sideways_speed = speed;
-	/* (combined build, the Fable anim1/camp5 audit's A-4: the Grunt's and the Jackal's measured speeds cap their
-	cycles' - Grunt forward 0.90, strafe 0.65; Jackal standing 0.78 - STAND-IN until the spec measures their playback
-	rate; the Jackal's crouched 0.43 not applied here, no crouch read. HALO_H3_ANIM_AI_CAP=0: no cap) */
-	if (!(getenv("HALO_H3_ANIM_AI_CAP") && !atoi(getenv("HALO_H3_ANIM_AI_CAP"))))
+	/* (round 2) spec h3/animation.md AN-16c: the speed is the AI's own choice
+	by what it is doing, the animation follows (an_cycle_rate); this engine's
+	actors move at a fixed top speed, so the top is set by the measured
+	situation (medians): a Grunt fighting 0.52 wu/s, repositioning 0.81,
+	fleeing 1.75; a Jackal fighting 0.40, on patrol 0.53; a Brute fighting
+	1.15 (the middle of the measured 0.83-1.52); an ODST/Marine running to a
+	position 1.61; others their cycle's own (round 1). Replaces the combined
+	build's STAND-IN Grunt/Jackal caps. HALO_H3_ANIM_AI_SITUATION=0: round 1's
+	cycle speeds with those caps */
+	if (!(getenv("HALO_H3_ANIM_AI_SITUATION") && !atoi(getenv("HALO_H3_ANIM_AI_SITUATION"))))
 	{
+		struct actor_datum *actor = unit->unit.actor_index != NONE ? actor_try_and_get(unit->unit.actor_index) : NULL;
+		int kind = an_kind(unit);
+		short action = actor ? actor->state.action : NONE;
+		boolean fighting = action == _actor_action_fight || action == _actor_action_charge;
+		real wanted = 0.0f;
+
+		if (kind == AN_KIND_GRUNT)
+			wanted = action == _actor_action_flee ? 1.75f : fighting ? 0.52f : 0.81f;
+		else if (kind == AN_KIND_JACKAL)
+			wanted = fighting ? 0.40f : 0.53f;
+		else if (kind == AN_KIND_BRUTE && fighting && !(actor && actor->emotions.berserk))
+			wanted = 1.15f;
+		else if (kind == AN_KIND_HUMAN)
+			wanted = 1.61f;
+		if (wanted > 0.0f)
+		{
+			*forward_speed = wanted;
+			*sideways_speed = wanted;
+		}
+	}
+	else if (!(getenv("HALO_H3_ANIM_AI_CAP") && !atoi(getenv("HALO_H3_ANIM_AI_CAP"))))
+	{
+		/* (combined build, the Fable anim1/camp5 audit's A-4, STAND-IN: Grunt 0.90 / 0.65, Jackal 0.78) */
 		char const *name = an_short_name(unit->definition_index);
 
 		if (strstr(name, "grunt"))
@@ -1056,17 +1101,7 @@ static boolean an_hit_is_blast(long unit_index)
 minor", "jackal minor", "brute ...", "hunter", "marine ...", "odst",
 "elite"/"dervish" (the Arbiter); the player's "cyborg" / masterchief /
 spartan, an Elite player's "elite") */
-enum
-{
-	AN_KIND_OTHER = 0,
-	AN_KIND_GRUNT,
-	AN_KIND_JACKAL,
-	AN_KIND_BRUTE,
-	AN_KIND_HUNTER,
-	AN_KIND_HUMAN,
-	AN_KIND_ELITE,
-	AN_KIND_SPARTAN,
-};
+
 
 static int an_kind(struct unit_datum *unit)
 {
@@ -1139,6 +1174,9 @@ void h3_anim_ping_rules(long unit_index, boolean killed, boolean *ping, boolean 
 	}
 	if (killed)
 	{
+		/* (AN-30, AN-17: a blast death is a hard kill - h_kill, then airborne_dead / landing_dead where the seat has them) */
+		if (an_on("deaths") && an_hit_is_blast(unit_index) && unit->unit.player_index == NONE)
+			*hard_ping = TRUE;
 		if (an_on("deaths") && kind == AN_KIND_GRUNT && *damage_direction == 3)
 		{
 			*damage_direction = 2;
@@ -1228,13 +1266,27 @@ void h3_anim_pose_screen(long unit_index, real *yaw, real *pitch, boolean head)
 	real was_yaw = *yaw, was_pitch = *pitch;
 	static long logged = -1000;
 
+	static long aim_unit = NONE;
+	static real aim_yaw;
+
 	if (head)
 	{
-		*yaw = PIN(*yaw, -0.7853982f, 0.7853982f);
+		/* (round 2, spec h3/animation.md AN-4c: the head's 45 deg is relative to
+		the body, the aim's reference - the engine's head angles are relative to
+		the upper body's aim, so the aim's yaw (this unit's upper-body call just
+		before) is added, clamped, and taken off again) */
+		real base = aim_unit == unit_index ? aim_yaw : 0.0f;
+
+		*yaw = PIN(*yaw + base, -0.7853982f, 0.7853982f) - base;
 		*pitch = PIN(*pitch, -0.7853982f, 0.7853982f);
 	}
-	else if (unit->unit.animation.state == _unit_state_move_front)
-		*yaw = PIN(*yaw, -1.0471976f, 1.0471976f);
+	else
+	{
+		if (unit->unit.animation.state == _unit_state_move_front)
+			*yaw = PIN(*yaw, -1.0471976f, 1.0471976f);
+		aim_unit = unit_index;
+		aim_yaw = *yaw;
+	}
 	if ((*yaw != was_yaw || *pitch != was_pitch) && an_log() && (long)game_time_get() - logged >= 30)
 	{
 		logged = (long)game_time_get();
@@ -1252,8 +1304,82 @@ index) */
 static struct
 {
 	char state[AN_UNITS];
+	real_point3d last_position[AN_UNITS];
 	unsigned long generation;
 } an_units;
+
+/* spec h3/animation.md AN-15c: "enter" or "enter_a" by the side the unit
+stands on - the Ghost from its left plays enter_a, from its right enter; the
+Mauler gunner seat from the left enter, from the right enter_a; the Mauler
+driver from behind enter_a; the Mongoose driver enter_a (round 1's board,
+AN-15). Other seats keep the engine's. The side: where the unit stood the
+update before it was attached, against the vehicle's facing. Rule "enterside" */
+static void an_enter_side(long unit_index, struct unit_datum *unit, real_point3d const *before)
+{
+	struct object_datum *vehicle = unit->object.parent_object_index != NONE ? object_try_and_get(unit->object.parent_object_index) : NULL;
+	long graph_index = unit->object.animation.animation_graph_index;
+	struct animation const *animation = an_animation(graph_index, unit->object.animation.state.index);
+	struct animation_graph *graph;
+	char want[96];
+	real dx, dy, side, ahead;
+	boolean use_a;
+	short a;
+	char const *seat;
+
+	if (!vehicle || !animation || !strstr(animation->name, ":enter"))
+		return;
+	dx = before->x - vehicle->object.position.x;
+	dy = before->y - vehicle->object.position.y;
+	side = vehicle->object.forward.i * dy - vehicle->object.forward.j * dx;    /* (> 0: on its left) */
+	ahead = vehicle->object.forward.i * dx + vehicle->object.forward.j * dy;
+	if ((seat = strstr(animation->name, "ghost_d:")) != NULL)
+		use_a = side > 0.0f;
+	else if ((seat = strstr(animation->name, "mauler_g:")) != NULL)
+		use_a = side < 0.0f;
+	else if ((seat = strstr(animation->name, "mauler_d:")) != NULL)
+		use_a = ahead < 0.0f && fabsf(ahead) > fabsf(side);
+	else if ((seat = strstr(animation->name, "mongoose_d:")) != NULL)
+		use_a = TRUE;
+	else
+		return;
+	/* (the name with or without the "_a") */
+	snprintf(want, sizeof(want), "%s", animation->name);
+	{
+		char *enter = strstr(want, ":enter");
+		char tail[64];
+
+		if (!enter)
+			return;
+		snprintf(tail, sizeof(tail), "%s", enter + 6 + (enter[6] == '_' && enter[7] == 'a' ? 2 : 0));
+		snprintf(enter, sizeof(want) - (size_t)(enter - want), ":enter%s%s", use_a ? "_a" : "", tail);
+	}
+	if (!strcmp(want, animation->name))
+		return;
+	graph = animation_graph_definition_get(graph_index);
+	for (a = 0; a < graph->animations.count; a++)
+	{
+		if (!strcmp(TAG_BLOCK_GET_ELEMENT(&graph->animations, a, struct animation)->name, want))
+		{
+			unit->object.animation.state.index = a;
+			unit->object.animation.state.frame_index = 0;
+			if (an_log())
+				platform_log("h3 anim %ld: unit %lx enters from its %s: %s", (long)game_time_get(), (unsigned long)unit_index,
+					side > 0.0f ? "left" : "right", want);
+			return;
+		}
+	}
+	if (an_log())
+	{
+		platform_log("h3 anim %ld: unit %lx: no %s in its graph", (long)game_time_get(), (unsigned long)unit_index, want);
+		for (a = 0; a < graph->animations.count; a++)
+		{
+			char const *name = TAG_BLOCK_GET_ELEMENT(&graph->animations, a, struct animation)->name;
+
+			if (!strncmp(name, want, 6) && strstr(name, "enter"))
+				platform_log("h3 anim:   %s", name);
+		}
+	}
+}
 
 /* AN-14: the seat's exit animation starts in update 0 and the unit is let
 go on its last frame, exit frames - 1 updates later (Warthog driver 26
@@ -1285,101 +1411,269 @@ static void an_seats_update(void)
 			if (an_log())
 				platform_log("h3 anim %ld: unit %lx exit: from its frame 0", (long)game_time_get(), (unsigned long)iterator.index);
 		}
+		if (state == _unit_state_entering_seat && an_units.state[slot] != _unit_state_entering_seat && an_on("enterside"))
+			an_enter_side(iterator.index, unit, &an_units.last_position[slot]);
 		an_units.state[slot] = state;
+		if (unit->object.parent_object_index == NONE)
+			an_units.last_position[slot] = unit->object.position;
 	}
 }
 
-/* ---------- the player's movement cycles (spec h3/animation.md AN-1,
-AN-2): one playback rate drives the cycle - forward by AN-1's table of
-speed and rate (0.30 wu/s 0.30 ... 2.23 wu/s 1.00), sideways and back 2.00
-wu/s at 1.05; crouched 0.90 wu/s at rate 1.10. This engine played every move cycle a frame
-an update whatever the speed (a 0.3 wu/s walk ran its legs at full run).
-The disc blends the walk cycle in under ~1.5 wu/s (walk share 1.0 .. 0); this
-engine plays one base animation at a time, so only the rate is kept here
-(the blend: not done). */
-#define AN_RUN_FRONT 2.24f
-#define AN_RUN_SIDE 1.90f
+/* ---------- movement cycles: playback rate and the walk/run blend (spec
+h3/animation.md AN-1, AN-1c, AN-2, AN-16c)
+
+One playback rate drives the move cycle (and the walk cycle blended in):
+- the player forward by AN-1's table (speed -> rate, walk share), sideways
+  and back by AN-1c's (right / left / back), crouched 0.90 wu/s at 1.10;
+- an AI (AN-16c): rate = its speed over the cycle's own (down to 0.25, at
+  most 1.0 - an AI faster than its cycle keeps rate 1), the walk share 1 at
+  a slow speed, ~0.3 at 0.8-1.0 wu/s, ~0.05 at 1.4.
+Round 1 set the frame each update from a running phase, so a frame was
+entered several updates in a row at a slow walk (its footstep sounded each
+time) and skipped at rates over 1 (the Fable anim1/camp5 audit's A-2). Now
+the engine's own update steps the cycle by the whole frames the phase
+crossed in the update - 0, 1 or 2 (units.c unit_animation_update) - so each
+frame's events come once, none lost, and a wrap draws once. Rule "cycles";
+the blend (drawing only: the walk cycle laid over the run cycle by the walk
+share, units.c unit_preprocess_node_orientations) rule "blend". */
 #define AN_CROUCH 0.82f
 
-/* AN-1's table, forward (speed wu/s -> playback rate of the run/walk
-blend; interpolated between, as the spec says) */
-#define AN_FULL_FRONT 2.23f
-#define AN_FULL_SIDE 2.00f
-
-static real an_rate_by_speed(real speed)
+struct an_curve
 {
-	static real const table[][2] = { { 0.0f, 0.25f }, { 0.15f, 0.25f }, { 0.30f, 0.30f }, { 0.75f, 0.59f }, { 1.05f, 0.73f },
-		{ 1.53f, 0.88f }, { 2.23f, 1.00f } };
+	real speed, rate, walk;
+};
+
+static struct an_curve const an_forward[] = { { 0.0f, 0.25f, 1.0f }, { 0.15f, 0.25f, 1.0f }, { 0.30f, 0.30f, 0.85f }, { 0.75f, 0.59f, 0.50f },
+	{ 1.05f, 0.73f, 0.32f }, { 1.53f, 0.88f, 0.14f }, { 2.23f, 1.00f, 0.0f } };
+static struct an_curve const an_right[] = { { 0.0f, 0.25f, 1.0f }, { 0.13f, 0.25f, 1.0f }, { 0.27f, 0.38f, 1.0f }, { 0.67f, 0.68f, 0.64f },
+	{ 0.93f, 0.80f, 0.39f }, { 1.47f, 0.96f, 0.08f }, { 2.00f, 1.05f, 0.0f } };
+static struct an_curve const an_left[] = { { 0.0f, 0.25f, 1.0f }, { 0.13f, 0.25f, 1.0f }, { 0.26f, 0.34f, 1.0f }, { 0.66f, 0.66f, 0.67f },
+	{ 0.92f, 0.79f, 0.42f }, { 1.45f, 0.95f, 0.10f }, { 1.97f, 1.01f, 0.0f } };
+static struct an_curve const an_back[] = { { 0.0f, 0.25f, 0.98f }, { 0.13f, 0.25f, 0.98f }, { 0.27f, 0.31f, 0.84f }, { 0.66f, 0.61f, 0.48f },
+	{ 0.93f, 0.76f, 0.30f }, { 1.46f, 0.95f, 0.06f }, { 1.99f, 1.05f, 0.0f } };
+/* (AN-16c's AI share; the rate is speed over the cycle's own) */
+static struct an_curve const an_ai[] = { { 0.0f, 0.0f, 1.0f }, { 0.6f, 0.0f, 1.0f }, { 0.9f, 0.0f, 0.3f }, { 1.4f, 0.0f, 0.05f }, { 1.6f, 0.0f, 0.0f } };
+
+static void an_curve_at(struct an_curve const *curve, int count, real speed, real *rate, real *walk)
+{
 	int i;
 
-	if (speed <= 0.0f)
-		return 0.0f;
-	for (i = 1; i < (int)NUMBEROF(table); i++)
+	for (i = 1; i < count; i++)
 	{
-		if (speed <= table[i][0])
-			return table[i - 1][1] + (table[i][1] - table[i - 1][1]) * (speed - table[i - 1][0]) / (table[i][0] - table[i - 1][0]);
+		if (speed <= curve[i].speed)
+		{
+			real t = (speed - curve[i - 1].speed) / (curve[i].speed - curve[i - 1].speed);
+
+			*rate = curve[i - 1].rate + (curve[i].rate - curve[i - 1].rate) * t;
+			*walk = curve[i - 1].walk + (curve[i].walk - curve[i - 1].walk) * t;
+			return;
+		}
 	}
-	return table[NUMBEROF(table) - 1][1] * speed / AN_FULL_FRONT;
+	*rate = curve[count - 1].rate * (curve[count - 1].speed > 0.0f ? speed / curve[count - 1].speed : 1.0f);
+	*walk = curve[count - 1].walk;
 }
 
 static struct
 {
+	long unit[AN_UNITS];
 	short animation[AN_UNITS];
-	real phase[AN_UNITS];
+	real phase[AN_UNITS];           /* (whole frames + the fraction the rate has added) */
+	real walk[AN_UNITS];            /* (this update's walk share) */
+	long tick[AN_UNITS];
 } an_cycles;
 
-static void an_cycles_update(void)
+static real an_root_speed(long graph_index, short animation_index);
+
+/* the unit's rate and walk share now (FALSE: not a moving cycle of the rule's) */
+static boolean an_cycle_rate(struct unit_datum *unit, real *rate, real *walk)
 {
-	long player_index;
-	struct data_iterator iterator;
-	struct player_datum *player;
+	struct biped_datum *biped = (struct biped_datum *)unit;
+	char state = unit->unit.animation.state;
+	real speed;
 
-	data_iterator_new(&iterator, player_data);
-	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+	if (unit->object.type != _object_type_biped || TEST_FLAG(unit->object.damage_flags, _object_dead_bit) ||
+		unit->unit.parent_seat_index != NONE || state < _unit_state_move_front || state > _unit_state_move_right)
 	{
-		struct biped_datum *biped = player->unit_index != NONE ? biped_try_and_get(player->unit_index) : NULL;
-		struct animation const *animation;
-		long slot;
-		char state;
-		real speed, rate, cycle;
-		short frame;
+		return FALSE;
+	}
+	speed = sqrtf(unit->object.translational_velocity.i * unit->object.translational_velocity.i +
+		unit->object.translational_velocity.j * unit->object.translational_velocity.j) * TICKS_PER_SECOND;
+	if (unit->unit.player_index == NONE)
+	{
+		real own = an_root_speed(unit->object.animation.animation_graph_index, unit->object.animation.state.index);
+		real ignored;
 
-		(void)player_index;
-		if (!biped || TEST_FLAG(biped->object.damage_flags, _object_dead_bit) || biped->unit.parent_seat_index != NONE)
-			continue;
-		slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(player->unit_index) & (AN_UNITS - 1);
-		state = biped->unit.animation.state;
-		animation = an_animation(biped->object.animation.animation_graph_index, biped->object.animation.state.index);
-		if (state < _unit_state_move_front || state > _unit_state_move_right || !animation || animation->frame_count < 2)
+		if (!an_on("aicycles") || own < 0.05f)
+			return FALSE;
+		*rate = PIN(speed / own, 0.25f, 1.0f);
+		an_curve_at(an_ai, NUMBEROF(an_ai), speed, &ignored, walk);
+		return TRUE;
+	}
+	if (biped->biped.crouch > 0.5f)
+	{
+		*rate = PIN(speed / AN_CROUCH, 0.0f, 1.5f);
+		*walk = 0.0f;
+		return TRUE;
+	}
+	switch (state)
+	{
+	case _unit_state_move_front:
+		an_curve_at(an_forward, NUMBEROF(an_forward), speed, rate, walk);
+		break;
+	case _unit_state_move_back:
+		an_curve_at(an_back, NUMBEROF(an_back), speed, rate, walk);
+		break;
+	case _unit_state_move_left:
+		an_curve_at(an_left, NUMBEROF(an_left), speed, rate, walk);
+		break;
+	default:
+		an_curve_at(an_right, NUMBEROF(an_right), speed, rate, walk);
+		break;
+	}
+	return TRUE;
+}
+
+/* (units.c unit_animation_update, each animation of each unit each update)
+the whole frames the engine moves this animation on: 1 as ever, or by the
+cycle's rate for a moving unit's base cycle (0 / 1 / 2) */
+short h3_anim_base_steps(long unit_index, struct animation_state const *state)
+{
+	struct unit_datum *unit;
+	long slot, tick;
+	real rate, walk, before;
+	short steps;
+
+	if (!an_on("cycles") || !(unit = unit_try_and_get(unit_index)) || state != &unit->object.animation.state)
+		return 1;
+	slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index) & (AN_UNITS - 1);
+	if (!an_cycle_rate(unit, &rate, &walk))
+	{
+		an_cycles.animation[slot] = NONE;
+		return 1;
+	}
+	tick = (long)game_time_get();
+	if (an_cycles.unit[slot] != unit_index || an_cycles.animation[slot] != state->index || an_cycles.tick[slot] != tick - 1)
+	{
+		an_cycles.unit[slot] = unit_index;
+		an_cycles.animation[slot] = state->index;
+		an_cycles.phase[slot] = (real)state->frame_index;
+	}
+	an_cycles.tick[slot] = tick;
+	an_cycles.walk[slot] = walk;
+	before = an_cycles.phase[slot];
+	an_cycles.phase[slot] += rate;
+	steps = (short)(floorf(an_cycles.phase[slot]) - floorf(before));
+	/* (the engine's frame is the phase's whole part: kept in step when it wraps) */
+	if (steps > 0 && state->frame_index + steps >= an_animation(unit->object.animation.animation_graph_index, state->index)->frame_count)
+		an_cycles.phase[slot] -= (real)an_animation(unit->object.animation.animation_graph_index, state->index)->frame_count;
+	return (short)PIN(steps, 0, 2);
+}
+
+/* ---------- the walk/run blend (drawing only) */
+
+static short an_walk_of(long graph_index, short run_index)
+{
+	static struct
+	{
+		long graph;
+		short run, walk;
+	} cache[128];
+	extern unsigned long halo_map_generation;
+	static unsigned long generation = ~0UL;
+	struct animation const *run = an_animation(graph_index, run_index);
+	struct animation_graph *graph;
+	unsigned slot = ((unsigned)graph_index * 31u + (unsigned)run_index) & 127u;
+	char name[96], *move;
+	short a;
+
+	if (generation != halo_map_generation)
+	{
+		memset(cache, 0, sizeof(cache));
+		generation = halo_map_generation;
+	}
+	if (cache[slot].graph == graph_index && cache[slot].run == run_index && graph_index != 0)
+		return cache[slot].walk;
+	cache[slot].graph = graph_index;
+	cache[slot].run = run_index;
+	cache[slot].walk = NONE;
+	if (!run)
+		return NONE;
+	/* (the same stance's walk_<direction>: "combat:rifle:move_front" -> "combat:rifle:walk_front") */
+	snprintf(name, sizeof(name), "%s", run->name);
+	move = strstr(name, "move_");
+	if (!move)
+		return NONE;
+	memcpy(move, "walk_", 5);
+	{
+		char *variation = strstr(name, ":var");
+
+		if (variation)
+			*variation = 0;
+	}
+	graph = animation_graph_definition_get(graph_index);
+	for (a = 0; a < graph->animations.count; a++)
+	{
+		if (!strcmp(TAG_BLOCK_GET_ELEMENT(&graph->animations, a, struct animation)->name, name))
 		{
-			an_cycles.animation[slot] = NONE;
-			continue;
+			cache[slot].walk = a;
+			break;
 		}
-		speed = sqrtf(biped->object.translational_velocity.i * biped->object.translational_velocity.i +
-			biped->object.translational_velocity.j * biped->object.translational_velocity.j) * TICKS_PER_SECOND;
-		if (biped->biped.crouch > 0.5f)
-			rate = PIN(speed / AN_CROUCH, 0.0f, 1.5f);
-		else if (state == _unit_state_move_front)
-			rate = an_rate_by_speed(speed);
-		else
-			/* (INFERRED: sideways and back the forward table at the speed
-			scaled to their full 2.00 wu/s, full = rate 1.05) */
-			rate = an_rate_by_speed(speed * AN_FULL_FRONT / AN_FULL_SIDE) * 1.05f;
-		(void)cycle;
-		if (an_cycles.animation[slot] != biped->object.animation.state.index)
+	}
+	return cache[slot].walk;
+}
+
+void h3_anim_blend_walk(long unit_index, struct real_orientation *node_orientations)
+{
+	struct unit_datum *unit = unit_try_and_get(unit_index);
+	struct animation const *run, *walk;
+	long slot, graph_index;
+	short walk_index, node_count, i, frame;
+	real share, t;
+	static struct real_orientation blended[256];
+
+	if (!unit || !an_on("blend"))
+		return;
+	slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index) & (AN_UNITS - 1);
+	if (an_cycles.unit[slot] != unit_index || an_cycles.animation[slot] != unit->object.animation.state.index ||
+		an_cycles.tick[slot] < (long)game_time_get() - 1 || an_cycles.walk[slot] <= 0.01f)
+	{
+		return;
+	}
+	graph_index = unit->object.animation.animation_graph_index;
+	run = an_animation(graph_index, unit->object.animation.state.index);
+	walk_index = an_walk_of(graph_index, unit->object.animation.state.index);
+	walk = an_animation(graph_index, walk_index);
+	if (!run || !walk || run->frame_count < 2 || walk->frame_count < 2)
+		return;
+	node_count = (short)MIN(animation_graph_definition_get(graph_index)->nodes.count, 256);
+	if (walk->node_count != run->node_count || node_count <= 0)
+		return;
+	/* (the walk cycle at the same point of its cycle as the run's) */
+	t = (an_cycles.phase[slot] - floorf(an_cycles.phase[slot] / run->frame_count) * run->frame_count) / run->frame_count;
+	frame = (short)PIN((short)(t * walk->frame_count), 0, walk->frame_count - 1);
+	memcpy(blended, node_orientations, sizeof(blended[0]) * node_count);
+	replacement_animation_apply(walk, frame, blended);
+	share = an_cycles.walk[slot];
+	for (i = 0; i < node_count; i++)
+	{
+		real_quaternion *a = &node_orientations[i].rotation, *b = &blended[i].rotation;
+		real dot = a->v.i * b->v.i + a->v.j * b->v.j + a->v.k * b->v.k + a->w * b->w, sign = dot < 0.0f ? -1.0f : 1.0f, length;
+
+		a->v.i += (sign * b->v.i - a->v.i) * share;
+		a->v.j += (sign * b->v.j - a->v.j) * share;
+		a->v.k += (sign * b->v.k - a->v.k) * share;
+		a->w += (sign * b->w - a->w) * share;
+		length = sqrtf(a->v.i * a->v.i + a->v.j * a->v.j + a->v.k * a->v.k + a->w * a->w);
+		if (length > 1e-6f)
 		{
-			an_cycles.animation[slot] = biped->object.animation.state.index;
-			an_cycles.phase[slot] = (real)biped->object.animation.state.frame_index;
+			a->v.i /= length;
+			a->v.j /= length;
+			a->v.k /= length;
+			a->w /= length;
 		}
-		/* (the engine moves it one frame on in this update: it is put a
-		frame back of where the rate takes it) */
-		an_cycles.phase[slot] += rate;
-		while (an_cycles.phase[slot] >= (real)animation->frame_count)
-			an_cycles.phase[slot] -= (real)animation->frame_count;
-		frame = (short)an_cycles.phase[slot] - 1;
-		if (frame < 0)
-			frame += animation->frame_count;
-		biped->object.animation.state.frame_index = frame;
+		node_orientations[i].translation.x += (blended[i].translation.x - node_orientations[i].translation.x) * share;
+		node_orientations[i].translation.y += (blended[i].translation.y - node_orientations[i].translation.y) * share;
+		node_orientations[i].translation.z += (blended[i].translation.z - node_orientations[i].translation.z) * share;
 	}
 }
 
@@ -1394,8 +1688,6 @@ void h3_anim_update(void)
 		an_deaths_update();
 	if (an_on("seats"))
 		an_seats_update();
-	if (an_on("cycles"))
-		an_cycles_update();
 	an_script_update();
 	an_press_update();
 	an_trace_update();
