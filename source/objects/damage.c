@@ -1355,6 +1355,7 @@ static void object_damage_body(
 	{
 		damage_material_type_error(damage_material->material_type);
 	}
+	HALO2({ /* port: a Halo 3 vehicle's points per hit (spec h3/vehicles.md V2-H1, V2-H2; h3_spec_vehicles.c) */ real h3_spec_vehicle_body_damage(long object_index, long damage_definition_index, boolean area, real spartan_points, real damage); actual_damage = h3_spec_vehicle_body_damage(object_index, damage->definition_index, TEST_FLAG(damage->flags, _damage_area_of_effect_bit), total_damage, actual_damage); })
 
 	if (!TEST_FLAG(object->object.damage_flags, _object_cannot_take_damage_bit))
 	{

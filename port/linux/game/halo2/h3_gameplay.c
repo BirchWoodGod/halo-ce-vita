@@ -822,13 +822,26 @@ static struct
 	real_point3d veh_last;
 	long veh_last_index;
 	long park_vehicle;
-} gp3 = { 0, 0, -1, { 0.0f, 0.0f, 0.0f }, NONE, NONE };
+	real park_body;
+} gp3 = { 0, 0, -1, { 0.0f, 0.0f, 0.0f }, NONE, NONE, -1.0f };
 
 static void gp3_trace(long tick)
 {
 	long unit_index;
 	struct unit_datum *unit = gp_unit(&unit_index);
 	struct object_datum *vehicle;
+
+	/* (the parked vehicle's body on every change, in points of its made maximum) */
+	if (gp3.park_vehicle != NONE && (vehicle = object_try_and_get(gp3.park_vehicle)) != NULL &&
+		fabsf(vehicle->object.body_vitality - gp3.park_body) > 1e-7f)
+	{
+		if (gp3.park_body >= 0.0f)
+			platform_log("gp %ld vehbody: %s body %.5f (-%.5f of it = %.3f of %.0f made points) dead %d", tick,
+				gp_short_name(vehicle->definition_index), vehicle->object.body_vitality, gp3.park_body - vehicle->object.body_vitality,
+				(gp3.park_body - vehicle->object.body_vitality) * vehicle->object.maximum_body_vitality, vehicle->object.maximum_body_vitality,
+				TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit) ? 1 : 0);
+		gp3.park_body = vehicle->object.body_vitality;
+	}
 
 	if (!unit || unit->object.parent_object_index == NONE)
 	{
@@ -1621,6 +1634,46 @@ static boolean gp_test_command(char const *command)
 
 		if (sscanf(command + 9, "%63s %f", name, &yaw) == 2)
 			gp3_wallpark(unit_index, unit, name, yaw);
+	}
+	else if (!strncmp(command, "parkfront ", 10))
+	{
+		/* ("parkfront NAME D": the vehicle NAME made D wu in front of the player, broadside, at rest, empty - a target;
+		its body logged on every change: "gp T vehbody") */
+		char name[64];
+		float d = 3.0f;
+		struct tag_iterator tags;
+		long tag_index, found = NONE;
+
+		if (sscanf(command + 10, "%63s %f", name, &d) >= 1)
+		{
+			tag_iterator_new(&tags, 'vehi');
+			while ((tag_index = tag_iterator_next(&tags)) != NONE && found == NONE)
+			{
+				char const *n = tag_get_name(tag_index), *slash = n ? strrchr(n, '\\') : NULL;
+
+				if (slash && !strcmp(slash + 1, name))
+					found = tag_index;
+			}
+			if (found != NONE)
+			{
+				struct object_placement_data data;
+
+				object_placement_data_new(&data, found, NONE);
+				data.position = unit->object.position;
+				data.position.x += unit->unit.aiming_vector.i * d;
+				data.position.y += unit->unit.aiming_vector.j * d;
+				data.position.z += 0.3f;
+				data.forward.i = -unit->unit.aiming_vector.j;
+				data.forward.j = unit->unit.aiming_vector.i;
+				data.forward.k = 0.0f;
+				gp3.park_vehicle = object_new(&data);
+				gp3.park_body = -1.0f;
+				platform_log("gp %ld parkfront: %s %lx at %.2f %.2f %.2f", (long)game_time_get(), tag_get_name(found),
+					(unsigned long)gp3.park_vehicle, data.position.x, data.position.y, data.position.z);
+			}
+			else
+				platform_log("gp parkfront: no vehicle %s", name);
+		}
 	}
 	else if (!strncmp(command, "wallboard ", 10))
 	{

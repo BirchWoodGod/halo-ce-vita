@@ -42,6 +42,10 @@ HALO_H3_SPEC_VEHICLE_LOG=1: each governed tick logged.
 #include "game/players.h"
 #include "units/unit_definitions.h"
 #include "physics/collisions.h"
+#include "game/cheats.h"
+#include "objects/damage.h"
+#include "game/game_globals.h"
+#include "objects/damage_effect_definitions.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -520,6 +524,291 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 			tick < sv.wall_until[slot] ? " (stopped by the world)" : "", vehicle->object.angular_velocity.k * TICKS_PER_SECOND * 57.29578f);
 }
 
+/* ---------- vehicle damage (spec h3/vehicles.md V2-H1, V2-H2, V2-H5, build round 3)
+
+V2-H1: a vehicle's body in points (no shield); the Elephant takes nothing.
+V2-H2: a direct hit's points by the weapon: bullets, needles and spikes x0.25
+of the Spartan value on the armour (the Scorpion's armour 0), the battle
+rifle x0.5, the plasma pistol bolt x0.1, the shotgun pellet ~x0.5, the
+sniper rifle 20, the Spartan laser 114 a beam update (57 on the tanks), a
+rocket's direct hit 440 (350 on the Chopper, Banshee, Hornet; the Mongoose
+dies), a brute shot grenade's 73 (18.25 on the tanks). Applied to the
+body's share of a direct hit (not a blast: V2-H3's values are built on the
+falloff, not here - a gap of this round). The Mongoose's full-value parts
+(region names a spec gap) are taken as armour. HALO_H3_SPEC_VEHICLE_DAMAGE=0: off. */
+
+struct sd_vehicle
+{
+	char const *name;
+	float vitality;
+	boolean tank;
+	float rocket;
+};
+
+static struct sd_vehicle const sd_vehicles[] =
+{
+	{ "warthog", 500.0f, FALSE, 440.0f }, { "mongoose", 200.0f, FALSE, 200.0f }, { "ghost", 400.0f, FALSE, 440.0f },
+	{ "chopper", 350.0f, FALSE, 350.0f }, { "mauler", 450.0f, FALSE, 440.0f }, { "scorpion", 750.0f, TRUE, 440.0f },
+	{ "wraith", 750.0f, TRUE, 440.0f }, { "behemoth", 0.0f, TRUE, 0.0f }, { "banshee", 350.0f, FALSE, 350.0f },
+	{ "hornet", 350.0f, FALSE, 350.0f },
+};
+
+static struct sd_vehicle const *sd_vehicle_of(long object_index)
+{
+	struct object_datum *object = object_try_and_get(object_index);
+	char const *name;
+	long i;
+
+	if (!object || object->object.type != _object_type_vehicle || !(name = tag_get_name(object->definition_index)) ||
+		strstr(name, "turret") || strstr(name, "cannon"))
+	{
+		return NULL;
+	}
+	for (i = 0; i < (long)NUMBEROF(sd_vehicles); i++)
+	{
+		if (strstr(name, sd_vehicles[i].name))
+			return &sd_vehicles[i];
+	}
+	return NULL;
+}
+
+/* (damage.c object_damage_body, after the materials) the body fraction a direct hit takes; DAMAGE the engine's */
+real h3_spec_vehicle_body_damage(long object_index, long damage_definition_index, boolean area, real spartan_points, real damage)
+{
+	static int off = -1;
+	struct sd_vehicle const *v;
+	char const *name;
+	real points;
+
+	if (off < 0)
+		off = getenv("HALO_H3_SPEC_VEHICLE_DAMAGE") && !atoi(getenv("HALO_H3_SPEC_VEHICLE_DAMAGE"));
+	if (off || !h3_spec_rules() || !(v = sd_vehicle_of(object_index)))
+		return damage;
+	if (v->vitality <= 0.0f)
+		return 0.0f;
+	if (area || damage_definition_index == NONE || !(name = tag_get_name(damage_definition_index)))
+		return damage;
+	if (strstr(name, "h3_spartan_laser"))
+		points = v->tank ? spartan_points : 2.0f * spartan_points;
+	else if (strstr(name, "h3_rocket_launcher"))
+		points = v->rocket;
+	else if (strstr(name, "h3_brute_shot"))
+		points = v->tank ? 18.25f : 73.0f;
+	else if (strstr(name, "h3_sniper_rifle"))
+		points = v->tank && !strcmp(v->name, "scorpion") ? 0.0f : 20.0f;
+	else if (strstr(name, "h3_battle_rifle"))
+		points = !strcmp(v->name, "scorpion") ? 0.0f : 0.5f * spartan_points;
+	else if (strstr(name, "h3_plasma_pistol") || strstr(name, "h3_needler"))
+		points = !strcmp(v->name, "scorpion") ? 0.0f : 0.1f * spartan_points;
+	else if (strstr(name, "h3_shotgun"))
+		points = !strcmp(v->name, "scorpion") ? 0.0f : 0.5f * spartan_points;
+	else if (strstr(name, "h3_assault_rifle") || strstr(name, "h3_smg") || strstr(name, "h3_magnum") || strstr(name, "h3_spike_rifle"))
+		points = !strcmp(v->name, "scorpion") ? 0.0f : 0.25f * spartan_points;
+	else
+		return damage;
+	if (sv.log)
+		platform_log("h3 spec vehicle damage %ld: %s hit by %s: %.2f points of %.0f (Spartan value %.2f; the engine's %.4f of its body)",
+			(long)game_time_get(), v->name, name, points, v->vitality, spartan_points, damage);
+	return points / v->vitality;
+}
+
+/* (units.c, a vehicle destroyed) spec h3/vehicles.md V2-H5: whether its riders die with it (Warthog, Ghost,
+Prowler, Scorpion, Wraith, Hornet, Elephant) or are thrown out alive (Chopper, Banshee); -1 not a rule's */
+int h3_spec_vehicle_riders_die(long vehicle_index)
+{
+	struct sd_vehicle const *v;
+
+	if (!h3_spec_rules() || !(v = sd_vehicle_of(vehicle_index)))
+		return -1;
+	if (!strcmp(v->name, "chopper") || !strcmp(v->name, "banshee"))
+		return 0;
+	if (!strcmp(v->name, "mongoose"))
+		return -1;
+	return 1;
+}
+
+/* (units.c unit_died, a vehicle) V2-H5: its riders killed in the same update whatever their health (thrown out dead)
+or thrown out alive */
+void h3_spec_vehicle_died(long vehicle_index)
+{
+	int die = h3_spec_vehicle_riders_die(vehicle_index);
+	struct object_iterator iterator;
+	struct object_datum *object;
+	long riders[16], count = 0, i;
+
+	if (die < 0)
+		return;
+	object_iterator_new(&iterator, _object_mask_biped, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL && count < 16)
+	{
+		if (object->object.parent_object_index == vehicle_index && !TEST_FLAG(object->object.damage_flags, _object_dead_bit))
+			riders[count++] = iterator.index;
+	}
+	for (i = 0; i < count; i++)
+	{
+		void unit_exit_seat_end(long unit_index);
+		void unit_kill(long unit_index);
+
+		if (die)
+		{
+			/* (unit_kill throws the body out of its seat: unit_died) */
+			if (!cheat.deathless_player || ((struct unit_datum *)object_get(riders[i]))->unit.player_index == NONE)
+				unit_kill(riders[i]);
+		}
+		else
+			unit_exit_seat_end(riders[i]);
+		if (sv.log)
+			platform_log("h3 spec vehicle %ld: %s destroyed: rider %08lx %s", (long)game_time_get(), tag_get_name(object_get(vehicle_index)->definition_index),
+				(unsigned long)riders[i], die ? "killed" : "thrown out alive");
+	}
+}
+
+/* (physics.c, a vehicle running a biped down) spec h3/vehicles.md V2-K1: the first contact does k x (speed - v0)
+points to the biped, shield first then body (a direct hit of the game's vehicle collision damage, its amount set to
+those points); none below v0 (V2-K2). The Wraith's k from its one point with the others' v0 (INFERRED), the Prowler's
+from its lethal speed 4.53 (INFERRED), the Elephant's from its one point; the flyers' not measured (stock).
+TRUE: handled here. HALO_H3_SPEC_SPLATTER=0: the stock collision damage */
+boolean h3_spec_splatter(long vehicle_index, long biped_index, long effect_index)
+{
+	static struct { char const *name; float k, v0; } const ks[] =
+	{
+		{ "warthog", 40.5f, 0.90f }, { "mongoose", 32.8f, 1.34f }, { "ghost", 35.2f, 0.93f }, { "chopper", 39.6f, 0.86f },
+		{ "scorpion", 41.3f, 0.94f }, { "wraith", 40.4f, 0.90f }, { "mauler", 40.6f, 1.70f }, { "behemoth", 34.8f, 0.90f },
+	};
+	static int off = -1;
+	struct object_datum *vehicle = object_try_and_get(vehicle_index), *biped = object_try_and_get(biped_index);
+	struct damage_definition const *definition;
+	real_vector3d closing;
+	real speed, points;
+	char const *name;
+	long i;
+
+	if (off < 0)
+		off = getenv("HALO_H3_SPEC_SPLATTER") && !atoi(getenv("HALO_H3_SPEC_SPLATTER"));
+	if (off || !h3_spec_rules() || !vehicle || !biped || effect_index == NONE || !(name = tag_get_name(vehicle->definition_index)))
+		return FALSE;
+	for (i = 0; i < (long)NUMBEROF(ks) && !strstr(name, ks[i].name); i++)
+		;
+	if (i == (long)NUMBEROF(ks))
+		return FALSE;
+	closing.i = vehicle->object.translational_velocity.i - biped->object.translational_velocity.i;
+	closing.j = vehicle->object.translational_velocity.j - biped->object.translational_velocity.j;
+	closing.k = vehicle->object.translational_velocity.k - biped->object.translational_velocity.k;
+	speed = magnitude3d(&closing) * TICKS_PER_SECOND;
+	points = ks[i].k * (speed - ks[i].v0);
+	if (points <= 0.0f)
+		return TRUE;
+	definition = (struct damage_definition const *)tag_get('jpt!', effect_index);
+	if (!definition || definition->damage_upper_bound <= 0.0f)
+		return FALSE;
+	{
+		struct unit_datum *rammer = (struct unit_datum *)vehicle;
+		long responsible = rammer->unit.driver_object_index != NONE ? rammer->unit.driver_object_index : vehicle_index;
+		struct object_datum *owner = object_get(responsible);
+		struct damage_data damage;
+
+		damage_data_new(&damage, effect_index);
+		damage.scale = 1.0f;
+		damage.multiplier = points / definition->damage_upper_bound;
+		damage.owner_player_index = owner->object.owner_player_index;
+		damage.owner_object_index = owner->object.owner_object_index != NONE ? owner->object.owner_object_index : responsible;
+		damage.owner_team_index = owner->object.owner_team_index;
+		damage.origin = biped->object.bounding_sphere_center;
+		damage.epicenter = vehicle->object.bounding_sphere_center;
+		damage.direction = closing;
+		normalize3d(&damage.direction);
+		object_cause_damage(&damage, biped_index, NONE, NONE, NONE, NULL);
+		if (sv.log)
+			platform_log("h3 spec splatter %ld: %s at %.2f wu/s: %.1f points to %08lx", (long)game_time_get(), ks[i].name, speed, points,
+				(unsigned long)biped_index);
+	}
+	return TRUE;
+}
+
+/* ---------- flips (spec h3/vehicles.md V2-F1..V2-F3, build round 3) */
+
+/* V2-F1/F2: tilt past which a vehicle lies on its side or roof (degrees; 0 never) and its driver seat's turnover time
+(s, disc data): the rider thrown out, unhurt, once it has lain that long (the spec's 48-85 updates after the tilt
+include ~30 of settling: counted here from when it lies still) */
+static struct { char const *name; float lies, turnover; } const sf_rules[] =
+{
+	{ "warthog", 80.0f, 0.65f }, { "mongoose", 95.0f, 0.75f }, { "ghost", 95.0f, 0.5f }, { "mauler", 110.0f, 0.65f },
+	{ "scorpion", 95.0f, 1.0f }, { "wraith", 95.0f, 1.0f }, { "chopper", 0.0f, 1.0f }, { "behemoth", 0.0f, 1.0f },
+	{ "banshee", 0.0f, 10.0f }, { "hornet", 0.0f, 10.0f },
+};
+
+static int sf_rule(long definition_index)
+{
+	char const *name = tag_get_name(definition_index);
+	int i;
+
+	for (i = 0; name && i < (int)NUMBEROF(sf_rules); i++)
+	{
+		if (strstr(name, sf_rules[i].name))
+			return i;
+	}
+	return -1;
+}
+
+/* (players.c) V2-F3: RB rights it only from the side its underside faces (0 of 24 from the other side, the front or
+the back) */
+boolean h3_spec_vehicle_flip_allowed(long vehicle_index, long unit_index)
+{
+	struct object_datum *vehicle = object_try_and_get(vehicle_index), *unit = unit_index != NONE ? object_try_and_get(unit_index) : NULL;
+	real_vector3d to;
+
+	if (!vehicle || !unit || !h3_spec_rules() || sf_rule(vehicle->definition_index) < 0)
+		return TRUE;
+	to.i = unit->object.position.x - vehicle->object.position.x;
+	to.j = unit->object.position.y - vehicle->object.position.y;
+	to.k = 0.0f;
+	/* (the underside faces -up; across, not along its length: the side) */
+	return -(to.i * vehicle->object.up.i + to.j * vehicle->object.up.j) > 0.3f &&
+		fabs(to.i * vehicle->object.forward.i + to.j * vehicle->object.forward.j) < 1.5f;
+}
+
+/* (each tick) V2-F2: a rider thrown out of an overturned vehicle */
+static void sf_update(void)
+{
+	static long lying_vehicle[32], lying_since[32];
+	struct object_iterator iterator;
+	struct object_datum *object;
+	long tick = (long)game_time_get();
+
+	object_iterator_new(&iterator, _object_mask_vehicle, 0);
+	while ((object = object_iterator_next(&iterator)) != NULL)
+	{
+		struct unit_datum *vehicle = (struct unit_datum *)object;
+		int r = sf_rule(object->definition_index);
+		long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.index) % 32;
+		real tilt;
+
+		if (r < 0 || sf_rules[r].lies <= 0.0f || vehicle->unit.driver_object_index == NONE)
+			continue;
+		tilt = (real)(acos(PIN(object->object.up.k, -1.0f, 1.0f)) * 57.29578);
+		if (tilt < sf_rules[r].lies || magnitude3d(&object->object.translational_velocity) * TICKS_PER_SECOND > 1.0f)
+		{
+			lying_vehicle[slot] = NONE;
+			continue;
+		}
+		if (lying_vehicle[slot] != iterator.index || lying_since[slot] > tick)
+		{
+			lying_vehicle[slot] = iterator.index;
+			lying_since[slot] = tick;
+		}
+		if (tick - lying_since[slot] >= (long)(sf_rules[r].turnover * TICKS_PER_SECOND + 0.5f))
+		{
+			void unit_exit_seat_end(long unit_index);
+			long driver = vehicle->unit.driver_object_index;
+
+			unit_exit_seat_end(driver);
+			lying_vehicle[slot] = NONE;
+			if (sv.log)
+				platform_log("h3 spec vehicle %ld: %s lies at %.0f deg: rider %08lx thrown out", tick, sf_rules[r].name, tilt, (unsigned long)driver);
+		}
+	}
+}
+
 /* ---------- water and the play space's walls (spec h3/vehicles.md V2-W1..V2-W4, build round 3)
 
 V2-W4: no vehicle was slowed, lifted, floated or sunk by water - its mass
@@ -869,6 +1158,12 @@ void h3_spec_vehicles_update(void)
 	static long last_parent[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS] = { NONE, NONE, NONE, NONE };
 	short local;
 
+	static int flips = -1;
+
+	if (flips < 0)
+		flips = !(getenv("HALO_H3_SPEC_FLIPS") && !atoi(getenv("HALO_H3_SPEC_FLIPS")));
+	if (flips && h3_spec_rules())
+		sf_update();
 	if (!sc_on())
 		return;
 	for (local = 0; local < MAXIMUM_NUMBER_OF_LOCAL_PLAYERS; local++)
@@ -980,6 +1275,35 @@ wchar_t const *h3_vehicle_flip_prompt(long vehicle_index)
 {
 	(void)vehicle_index;
 	return NULL;
+}
+
+real h3_spec_vehicle_body_damage(long object_index, long damage_definition_index, boolean area, real spartan_points, real damage)
+{
+	(void)object_index, (void)damage_definition_index, (void)area, (void)spartan_points;
+	return damage;
+}
+
+int h3_spec_vehicle_riders_die(long vehicle_index)
+{
+	(void)vehicle_index;
+	return -1;
+}
+
+void h3_spec_vehicle_died(long vehicle_index)
+{
+	(void)vehicle_index;
+}
+
+boolean h3_spec_splatter(long vehicle_index, long biped_index, long effect_index)
+{
+	(void)vehicle_index, (void)biped_index, (void)effect_index;
+	return FALSE;
+}
+
+boolean h3_spec_vehicle_flip_allowed(long vehicle_index, long unit_index)
+{
+	(void)vehicle_index, (void)unit_index;
+	return TRUE;
 }
 
 void h3_soft_ceilings_begin(void)
