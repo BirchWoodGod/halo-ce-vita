@@ -313,6 +313,26 @@ static real sv_top(struct sv_rule const *rule)
 	return rule->curve[rule->point_count - 1][1];
 }
 
+/* (round 5) sliding: more than 1.5 wu/s sideways - no push up the curve then (INFERRED: V4-6, the wheeled ones slide
+in a hard turn, heading / yaw 0.49-0.65; the governor held a Prowler at 7.0 forward while it slid 6 wu/s sideways and
+it rolled, run p1-drive-mauler: up 0.02 against 0.96 with the rules off). HALO_H3_SPEC_SLIDE_PUSH=1: round 4's push */
+static boolean sv_sliding(struct unit_datum *vehicle, boolean aircraft)
+{
+	static int push = -1;
+	real sx, sy, f;
+
+	if (push < 0)
+		push = getenv("HALO_H3_SPEC_SLIDE_PUSH") && atoi(getenv("HALO_H3_SPEC_SLIDE_PUSH"));
+	if (push || aircraft)
+		return FALSE;
+	f = sqrtf(vehicle->object.forward.i * vehicle->object.forward.i + vehicle->object.forward.j * vehicle->object.forward.j);
+	if (f < 0.3f)
+		return FALSE;
+	sx = -vehicle->object.forward.j / f;
+	sy = vehicle->object.forward.i / f;
+	return fabsf(vehicle->object.translational_velocity.i * sx + vehicle->object.translational_velocity.j * sy) * TICKS_PER_SECOND > 1.5f;
+}
+
 /* (round 5) the heading hold's switch: HALO_H3_SPEC_HEADING_HOLD=0 off (round 4's velocity clamp alone) */
 static boolean sv_heading_hold(void)
 {
@@ -659,7 +679,7 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 				capping = TRUE;
 			}
 			else if (v < upper && (grounded || rule->kind == SV_HORNET) && grade < SV_PUSH_GRADE && grade > SV_PUSH_DESCENT &&
-				(aircraft || vehicle->object.up.k > SV_PUSH_UP) && tick >= sv.wall_until[slot])
+				(aircraft || vehicle->object.up.k > SV_PUSH_UP) && tick >= sv.wall_until[slot] && !sv_sliding(vehicle, aircraft))
 			{
 				wanted = upper, pushed = TRUE;
 			}
@@ -706,8 +726,11 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 				wanted = lower;
 		}
 	}
-	else if (rule->coast > 0.0f && (grounded || rule->kind == SV_HORNET))
+	else if (rule->coast > 0.0f && (grounded || rule->kind == SV_HORNET) && !(fabs(previous) < 0.25f && fabs(v) < 0.5f))
 	{
+		/* (round 5: a vehicle at rest - under the spec's "to < 0.25" - is left to its own friction: holding a parked
+		Mongoose at 0 against a slope every update popped it up and over, run p1-drive-mongoose: up -0.11 against 0.85 with
+		the rules off) */
 		/* coasting, stick released: the measured rate (the Hornet eases out: x exp(-rate t)) */
 		if (rule->kind == SV_HORNET)
 			wanted = previous * (real)exp(-rule->coast / TICKS_PER_SECOND);
@@ -799,6 +822,9 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 				rotate_vector_about_axis(&vehicle->object.up, &z, sine_value, cosine_value);
 				normalize3d(&vehicle->object.forward);
 				normalize3d(&vehicle->object.up);
+				/* (its motion turned with it, so the hold does not make it slide sideways: turning the body alone back
+				under a Prowler sliding in a hard turn rolled it, run p1-drive-mauler up 0.02, rules off 0.96) */
+				rotate_vector_about_axis(&vehicle->object.translational_velocity, &z, sine_value, cosine_value);
 				if (sv.log)
 					platform_log("h3 spec vehicle %ld %s: yaw %.1f deg/s held to %.1f", tick, rule->name, delta * TICKS_PER_SECOND * 57.29578f,
 						sv_yaw_cap(rule));
