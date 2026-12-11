@@ -78,6 +78,7 @@ static struct
 	long goal_index;        /* volume, device name, vehicle object, squad, enemy object */
 	long goal_since;
 	real_point3d goal;
+	real_point3d goal_face;         /* (h3-camp7: a device goal's point to face - the control pressed -, set with the goal) */
 	char goal_why[96];
 	/* the way */
 	struct path_result path;
@@ -984,18 +985,32 @@ static void play_choose(long unit, real_point3d const *here)
 		if (device == NONE)
 			continue;
 		at.x = h3s.objects[device].position[0], at.y = h3s.objects[device].position[1], at.z = h3s.objects[device].position[2];
-		/* (h3-camp7: a control - its front-side rule -: the place 0.7 units out in front of it) */
-		if (h3s.objects[device].type == 8 && controls_front())
+		/* (h3-camp7: a control - its front-side rule -: the place 0.7 units out in front of it; a machine worked by a
+		powered control of its position group - 100's tower1_elevator, lock_a_elevator_control waits for it to move: t4-100
+		stood at the lift -: that control, the nearest, the same way. The control is faced) */
 		{
-			long k;
+			long k, best = NONE, m;
+			float best_d = 1.0e9f;
+			short group = -1;
 
+			for (m = 0; h3s.objects[device].type == 7 && m < h3d.count; m++)
+				if (h3d.machines[m].name == device)
+					group = h3d.machines[m].position_group;
 			for (k = 0; k < h3dk.count; k++)
 			{
-				if (h3dk.c[k].name == device)
-				{
-					at.x += 0.7f * (float)controls_front() * cosf(h3dk.c[k].yaw), at.y += 0.7f * (float)controls_front() * sinf(h3dk.c[k].yaw);
-					break;
-				}
+				float cx = h3dk.c[k].place[0] - here->x, cy = h3dk.c[k].place[1] - here->y, cz = h3dk.c[k].place[2] - here->z;
+				float d = cx * cx + cy * cy + cz * cz;
+
+				if ((h3dk.c[k].name == device || (group >= 0 && h3dk.c[k].position_group == group && devices_control_powered(k))) && d < best_d)
+					best = k, best_d = d;
+			}
+			h3p.goal_face = at;
+			if (best != NONE && (h3s.objects[device].type == 8 || group >= 0))
+			{
+				at.x = h3dk.c[best].place[0], at.y = h3dk.c[best].place[1], at.z = h3dk.c[best].place[2];
+				h3p.goal_face = at;
+				if (controls_front())
+					at.x += 0.7f * (float)controls_front() * cosf(h3dk.c[best].yaw), at.y += 0.7f * (float)controls_front() * sinf(h3dk.c[best].yaw);
 			}
 		}
 		snprintf(why, sizeof(why), "whose position %s waits for", t->name);
@@ -1904,12 +1919,9 @@ static void play_update(long unit)
 			/* (h3-camp6: a switch faced while pressed, as a control) */
 			if (h3p.goal_kind == _play_goal_device && h3p.enemy == NONE)
 			{
-				real_point3d device = h3p.goal;
-
 				/* (h3-camp7: the goal may be the place in front of a control: faced is the control) */
-				if (h3p.goal_index >= 0 && h3p.goal_index < h3s.object_count && h3s.objects[h3p.goal_index].has_position)
-					device.x = h3s.objects[h3p.goal_index].position[0], device.y = h3s.objects[h3p.goal_index].position[1],
-					device.z = h3s.objects[h3p.goal_index].position[2];
+				real_point3d device = h3p.goal_face;
+
 				play_face(&eye, &device);
 			}
 			/* (there: the action button, as a player uses a switch or boards) */
