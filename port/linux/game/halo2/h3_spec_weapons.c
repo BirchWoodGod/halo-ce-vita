@@ -79,7 +79,10 @@ static struct
 	{ "HALO_H3_SPEC_PELLETS", 1 },
 	{ "HALO_H3_SPEC_FALLOFF", 1 },
 	{ "HALO_H3_SPEC_SEMI", 1 },
-	{ "HALO_H3_SPEC_DAMAGE_TABLE", 1 },
+	/* (Milestone B.1: OFF by default - the h3-build6 audit's class check (M-2) on 040_voi
+	found the Hunter's back (skin, soft_organic_flesh_hunter) given armor class 4, not 13;
+	its armour is 12, right. =1 turns it on) */
+	{ "HALO_H3_SPEC_DAMAGE_TABLE", 0 },
 	{ "HALO_H3_SPEC_PRESS", 1 },
 	{ "HALO_H3_SPEC_LASER", 1 },
 	{ "HALO_H3_SPEC_SHELLS", 1 },
