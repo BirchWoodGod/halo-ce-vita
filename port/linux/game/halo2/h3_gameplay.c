@@ -1509,8 +1509,17 @@ static boolean gp_test_command(char const *command)
 			struct player_control *player_control_get(short local_player_index);
 			struct player_control *control = player_control_get(0);
 
+			/* (rfix2: the yaw in 0..2 pi, as the engine's angles are - a negative one (the graphics factory's -1.9, -90,
+			-180) failed player_control_modify_desired_angles' valid_euler_angles2d the next update and the game
+			halted on its halt screen: the "freeze after a test teleport") */
+			float turned = fmodf(yaw * 0.017453292f, 2.0f * (float)_pi);
+
+			if (turned < 0.0f)
+				turned += 2.0f * (float)_pi;
+			if (!(turned >= 0.0f && turned < 2.0f * (float)_pi))
+				turned = 0.0f;
 			if (control)
-				control->desired_angles.yaw = yaw * 0.017453292f, control->desired_angles.pitch = 0.0f;
+				control->desired_angles.yaw = turned, control->desired_angles.pitch = 0.0f;
 		}
 		unit->unit.aiming_vector = forward;
 		platform_log("gp %ld: tp %.2f %.2f %.2f yaw %.1f", (long)game_time_get(), at.x, at.y, at.z, yaw);
