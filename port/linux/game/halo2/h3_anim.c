@@ -2050,6 +2050,37 @@ boolean h3_anim_test_command(char const *command)
 		an_behind(name, d, 1.0f);
 		return TRUE;
 	}
+	if (!strncmp(command, "put ", 4))
+	{
+		/* ("put X Y Z YAW": the first local player put exactly there - no
+		ground search: a spawn on a placed platform, which gp tp's search of
+		the level's structure passes through) */
+		long player_index = local_player_get_player_index(0);
+		struct player_datum *player = player_index != NONE ? player_try_and_get(player_index) : NULL;
+		struct unit_datum *unit = player && player->unit_index != NONE ? unit_try_and_get(player->unit_index) : NULL;
+		struct player_control *control = player_control_get(0);
+		float x = 0.0f, y = 0.0f, z = 0.0f, yaw = 0.0f;
+		real_point3d at;
+		real_vector3d forward, up = { 0.0f, 0.0f, 1.0f };
+
+		if (!unit || sscanf(command + 4, "%f %f %f %f", &x, &y, &z, &yaw) != 4)
+			return TRUE;
+		at.x = x;
+		at.y = y;
+		at.z = z;
+		forward.i = cosf(yaw * 0.017453292f);
+		forward.j = sinf(yaw * 0.017453292f);
+		forward.k = 0.0f;
+		object_set_position(player->unit_index, &at, &forward, &up);
+		unit->unit.aiming_vector = forward;
+		if (control)
+		{
+			control->desired_angles.yaw = yaw * 0.017453292f + (yaw < 0.0f ? 2.0f * _pi : 0.0f);
+			control->desired_angles.pitch = 0.0f;
+		}
+		platform_log("h3 anim %ld: put the player at %.2f %.2f %.2f yaw %.1f", (long)game_time_get(), x, y, z, yaw);
+		return TRUE;
+	}
 	if (!strncmp(command, "front ", 6))
 	{
 		char name[48] = "";

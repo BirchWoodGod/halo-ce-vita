@@ -172,6 +172,30 @@ static float env_value(char const *name, float fallback)
 	return value && *value ? (float)atof(value) : fallback;
 }
 
+/* (render_objects.c object_render_state_refresh, animation round 3: fix1's
+black first-person weapon at the spawns it missed) an object's drawn light
+eases toward its newly computed light only while it moves (or is a
+machine); a render state is built with the light of the frame it is first
+drawn. A player who spawned and stood still kept that first light - on
+Construct at two spawns pure black on the first-person weapon (82-85 %),
+where the same spot after a move draws it 1 % black (runs lt9/lt10): the
+first light was taken before the Halo 3 probe under him was. On a Halo 3
+level a unit's light eases toward its new one standing still too.
+HALO_H3_OBJECT_LIGHT_SETTLE=0: as before */
+boolean h3_level_direct_loaded(void);
+
+boolean h3_object_light_settles(long object_index)
+{
+	static int settle = -1;
+	struct object_datum *object;
+
+	if (settle < 0)
+		settle = !(getenv("HALO_H3_OBJECT_LIGHT_SETTLE") && !atoi(getenv("HALO_H3_OBJECT_LIGHT_SETTLE")));
+	if (!settle || !h3_level_direct_loaded() || !(object = object_try_and_get(object_index)))
+		return FALSE;
+	return TEST_FLAG(_object_mask_unit, object->object.type) != 0;
+}
+
 boolean h3_object_light(long object_index, struct render_lighting *lighting, boolean sampled, short lightmap_bitmap,
 	float u, float v)
 {
@@ -552,6 +576,7 @@ void h3_object_light_end(float exposure, short lightprobe_atlas)
 	(void)exposure; (void)lightprobe_atlas;
 }
 
+boolean h3_object_light_settles(long object_index) { (void)object_index; return FALSE; }
 boolean h3_object_light(long object_index, struct render_lighting *lighting, boolean sampled, short lightmap_bitmap,
 	float u, float v)
 {
