@@ -308,16 +308,25 @@ static short sa_rule_of_name(char const *tag_name)
 	weapon_end = strchr(space + 1, ' ');
 	if (!weapon_end)
 		weapon_end = space + 1 + strlen(space + 1);
+	static int rows = -1;
+
+	/* (build round 4, the Fable h3-build3 audit's M4/F5: the Grunt's plasma pistol alone by default - the one row with a
+	valid measured run; the Jackal and Brute rows (and the spike rifle's "Brute in reach never pulls") had none and the
+	animation round owns Brute close range. HALO_H3_SPEC_AI_FIRE_ROWS=measured: round 3's (plasma pistol and spike rifle
+	rows), =all (or HALO_H3_SPEC_AI_FIRE_ALL=1): every row, as round 2) */
+	if (rows < 0)
+	{
+		char const *setting = getenv("HALO_H3_SPEC_AI_FIRE_ROWS");
+
+		rows = (getenv("HALO_H3_SPEC_AI_FIRE_ALL") && atoi(getenv("HALO_H3_SPEC_AI_FIRE_ALL"))) || (setting && !strcmp(setting, "all")) ? 2 :
+			setting && !strcmp(setting, "measured") ? 1 : 0;
+	}
 	for (r = 0; r < SA_RULE_COUNT; r++)
 	{
-		/* (build round 3: the weapons whose AI bursts were measured alone - AM-7: the plasma pistol (Grunts,
-		Jackals) and the spike rifle (Brutes); the others' rows are disc data with no measured burst (section 8's
-		gap) and keep the engine's own firing. HALO_H3_SPEC_AI_FIRE_ALL=1: every row, as round 2) */
-		if (strcmp(sa_rules[r].weapon, "plasma_pistol") && strcmp(sa_rules[r].weapon, "spike_rifle") &&
-			!(getenv("HALO_H3_SPEC_AI_FIRE_ALL") && atoi(getenv("HALO_H3_SPEC_AI_FIRE_ALL"))))
-		{
+		if (rows == 0 && (strcmp(sa_rules[r].character, "grunt*") || strcmp(sa_rules[r].weapon, "plasma_pistol")))
 			continue;
-		}
+		if (rows == 1 && strcmp(sa_rules[r].weapon, "plasma_pistol") && strcmp(sa_rules[r].weapon, "spike_rifle"))
+			continue;
 		if (sa_name_matches(sa_rules[r].character, name, (size_t)(space - name)) &&
 			strlen(sa_rules[r].weapon) == (size_t)(weapon_end - space - 1) &&
 			!strncmp(sa_rules[r].weapon, space + 1, (size_t)(weapon_end - space - 1)))

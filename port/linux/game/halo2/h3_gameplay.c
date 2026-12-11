@@ -547,7 +547,9 @@ static struct
 	long dummy;
 	real dummy_shield, dummy_body;
 	boolean nades;
-} gp = { 0, -1, -1.0f, -1.0f, NONE, "", 0, 0, 0, NONE, -1, -1, 0.0f, { 0.0f, 0.0f, 0.0f, 0.0f }, NONE, FALSE, 0, NONE, 0, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, NONE, 1.0f, 1.0f, FALSE };
+	real shield_value;          /* (build round 4: "shield F N": the player's shield held at F for N ticks - D-17d's trials) */
+	long shield_ticks;
+} gp = { 0, -1, -1.0f, -1.0f, NONE, "", 0, 0, 0, NONE, -1, -1, 0.0f, { 0.0f, 0.0f, 0.0f, 0.0f }, NONE, FALSE, 0, NONE, 0, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f }, NONE, 1.0f, 1.0f, FALSE, 0.0f, 0 };
 
 void test_input_hold_pad(float lx, float ly, float rx, float ry, int trigger, int reads);
 
@@ -846,6 +848,26 @@ static void gp3_trace(long tick)
 	if (!unit || unit->object.parent_object_index == NONE)
 	{
 		gp3.veh_last_index = NONE;
+		/* (build round 4: on foot with vehtrace on, the nearest vehicle's up and riders - the righting trials) */
+		if (unit && gp3.veh_every > 0 && tick % gp3.veh_every == 0)
+		{
+			struct object_iterator iterator;
+			struct object_datum *object, *nearest = NULL;
+			real best = 30.0f;
+
+			object_iterator_new(&iterator, _object_mask_vehicle, 0);
+			while ((object = object_iterator_next(&iterator)) != NULL)
+			{
+				real distance = distance3d(&object->object.position, &unit->object.position);
+
+				if (distance < best && object->object.parent_object_index == NONE)
+					best = distance, nearest = object;
+			}
+			if (nearest)
+				platform_log("gp %ld near: %s up %.3f at %.2f wu, player %.2f %.2f %.2f action %d", tick, gp_short_name(nearest->definition_index),
+					nearest->object.up.k, best, unit->object.position.x, unit->object.position.y, unit->object.position.z,
+					(int)player_get(unit->unit.player_index)->action_result);
+		}
 		if (gp3.cam_every > 0 && tick % gp3.cam_every == 0 && unit)
 		{
 			struct observer_result const *camera = observer_get_camera(0);
@@ -1041,6 +1063,15 @@ static void gp_update(void)
 			gp.hold_ticks > 0 ? 1000 : 0);
 		if (!gp.hold_ticks)
 			platform_log("gp %ld: hold %ld ends", tick, gp.hold_buttons);
+	}
+	if (gp.shield_ticks > 0)
+	{
+		long held_unit;
+		struct unit_datum *held = gp_unit(&held_unit);
+
+		gp.shield_ticks--;
+		if (held)
+			held->object.shield_vitality = gp.shield_value;
 	}
 	gp_watch(tick);
 	gp3_trace(tick);
@@ -1582,8 +1613,10 @@ static boolean gp_test_command(char const *command)
 		while ((tag_index = tag_iterator_next(&tags)) != NONE && found == NONE)
 		{
 			char const *name = tag_get_name(tag_index), *slash = name ? strrchr(name, '\\') : NULL;
+			size_t length = strcspn(command + 8, " ");
 
-			if (slash && !strcmp(slash + 1, command + 8))
+			/* (build round 4: "vehicle NAME SEAT" - that seat, not the driver's) */
+			if (slash && strlen(slash + 1) == length && !strncmp(slash + 1, command + 8, length))
 				found = tag_index;
 		}
 		if (found == NONE)
@@ -1616,6 +1649,8 @@ static boolean gp_test_command(char const *command)
 						seat = k;
 				}
 			}
+			if (vehicle_index != NONE && strchr(command + 8, ' '))
+				seat = (short)atoi(strchr(command + 8, ' ') + 1);
 			if (vehicle_index != NONE && seat != NONE)
 				platform_log("gp: vehicle %s: seat %d: %s", tag_get_name(found), (int)seat,
 					unit_enter_seat(unit_index, vehicle_index, seat) ? "in" : "not in");
@@ -1718,6 +1753,64 @@ static boolean gp_test_command(char const *command)
 			SET_FLAG(vehicle->object.flags, _object_at_rest_bit, FALSE);
 			platform_log("gp %ld tilt: %s rolled %.0f deg", (long)game_time_get(), tag_get_name(vehicle->definition_index), roll * 57.29578f);
 		}
+	}
+	else if (sscanf(command, "shield %f %ld", &gp.shield_value, &gp.shield_ticks) == 2)
+		platform_log("gp %ld: shield held at %.3f for %ld ticks", (long)game_time_get(), gp.shield_value, gp.shield_ticks);
+	else if (!strncmp(command, "beside ", 7))
+	{
+		/* ("beside SIDE D", build round 4: the player, on foot, stood D wu from the nearest vehicle's centre on its SIDE -
+		under (the side its underside faces), over, front, back -, facing it: V2-F3's righting trials) */
+		struct object_iterator iterator;
+		struct object_datum *object, *vehicle = NULL;
+		real best = 1e9f, d = 2.0f;
+		char side[16] = "under";
+
+		sscanf(command + 7, "%15s %f", side, &d);
+		object_iterator_new(&iterator, _object_mask_vehicle, 0);
+		while ((object = object_iterator_next(&iterator)) != NULL)
+		{
+			real distance = distance3d(&object->object.position, &unit->object.position);
+
+			if (distance < best && object->object.parent_object_index == NONE)
+				best = distance, vehicle = object;
+		}
+		if (vehicle && unit->object.parent_object_index == NONE)
+		{
+			real_vector3d direction;
+			real_point3d at;
+			real f;
+
+			if (!strcmp(side, "front") || !strcmp(side, "back"))
+				direction = vehicle->object.forward;
+			else
+				direction = vehicle->object.up;
+			if (!strcmp(side, "back") || !strcmp(side, "under"))
+				scale_vector3d(&direction, -1.0f, &direction);
+			direction.k = 0.0f;
+			f = normalize3d(&direction);
+			if (f < 0.05f)
+			{
+				/* (on its roof or wheels: "under"/"over" have no side - its left / right) */
+				direction.i = -vehicle->object.forward.j, direction.j = vehicle->object.forward.i, direction.k = 0.0f;
+				normalize3d(&direction);
+			}
+			at = vehicle->object.bounding_sphere_center;
+			at.x += direction.i * d;
+			at.y += direction.j * d;
+			at.z += 0.3f;
+			object_set_position(iterator.index == NONE ? unit_index : unit_index, &at, NULL, NULL);
+			{
+				real_vector3d facing;
+				void player_control_set_facing(short local_player_index, real_vector3d const *facing);
+
+				scale_vector3d(&direction, -1.0f, &facing);
+				player_control_set_facing(0, &facing);
+			}
+			platform_log("gp %ld beside: %s (up %.2f) side %s %.1f wu: player at %.2f %.2f %.2f", (long)game_time_get(),
+				tag_get_name(vehicle->definition_index), vehicle->object.up.k, side, d, at.x, at.y, at.z);
+		}
+		else
+			platform_log("gp beside: no vehicle or the player is seated");
 	}
 	else if (!strncmp(command, "wallboard ", 10))
 	{
@@ -2398,6 +2491,12 @@ boolean h3_gameplay_starting_grenades(long *fragmentation, long *plasma)
 	(void)fragmentation;
 	(void)plasma;
 	return FALSE;
+}
+
+/* (build round 4, the Fable h3-build3 audit's B11: test_virtual_pad.c links without the desktop branch too) */
+long test_virtual_pad_game_tick(void)
+{
+	return -1;
 }
 
 #endif

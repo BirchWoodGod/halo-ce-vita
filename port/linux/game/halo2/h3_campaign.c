@@ -8417,9 +8417,31 @@ void h3_kill_volumes_update(void)
 		}
 		else if (object->object.parent_object_index != NONE)
 			continue;
-		/* (V2-W1: the vehicle itself stays - rolled on and stopped, not taken) */
+		/* (V2-W1: the vehicle itself stays - rolled on and stopped, not taken. Round 4, the Fable h3-build3 audit's F7: one
+		driven or pushed past an edge with no floor fell without end - "beyond the shoreline dropped objects fall without
+		end" (V2-W1) - so once it is below the world, empty (its riders below the world are killed first, by the biped
+		rule), it is taken as before round 3) */
 		else if (object->object.type == _object_type_vehicle && h3_spec_rules())
+		{
+			long child;
+			boolean ridden = FALSE;
+
+			if (!floor_rule || !bsp || object->object.position.z >= bsp->world_bounds.z0 - 5.0f)
+				continue;
+			for (child = object->object.first_child_object_index; child != NONE && !ridden; child = object_get(child)->object.next_object_index)
+			{
+				struct object_datum *c = object_get(child);
+
+				ridden = c->object.type == _object_type_biped && !TEST_FLAG(c->object.damage_flags, _object_dead_bit);
+			}
+			if (ridden)
+				continue;
+			platform_log("h3 level: below the world: %s %08lx at %.1f %.1f %.1f taken (spec h3/vehicles.md V2-W1)",
+				tag_get_name(object->definition_index), (unsigned long)iterator.index, center.x, center.y, center.z);
+			object_delete(iterator.index);
+			h3k.taken++;
 			continue;
+		}
 		for (k = 0; k < h3k.count && !kill_volume_holds(&h3k.volumes[k], &center); k++)
 			;
 		if (biped && floor_rule && bsp && object->object.position.z < bsp->world_bounds.z0 - 5.0f)

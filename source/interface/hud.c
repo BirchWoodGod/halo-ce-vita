@@ -621,7 +621,7 @@ static void hud_show_action_response(
 			render.local_player_index,
 			1,
 			hud_vehicle_name_index(player->action_object_index),
-			FALSE); HALO2(hud_h2_prompt_tail_set(render.local_player_index, h2_vehicle_seat_prompt(player->action_object_index, player->action_seat_index, player->action_result == _player_action_result_evict_from_vehicle));)
+			FALSE); HALO2({ /* port: a Halo 3 vehicle's seat prompt names the Halo 3 vehicle, not its stand-in ("driver seat of Ghost" on a Wraith; h3_spec_vehicles.c) */ wchar_t const *h3_vehicle_seat_prompt(long vehicle_index, short seat_index, boolean evict); wchar_t const *h2_tail = h2_vehicle_seat_prompt(player->action_object_index, player->action_seat_index, player->action_result == _player_action_result_evict_from_vehicle); hud_h2_prompt_tail_set(render.local_player_index, h2_tail ? h2_tail : h3_vehicle_seat_prompt(player->action_object_index, player->action_seat_index, player->action_result == _player_action_result_evict_from_vehicle)); })
 		return;
 	}
 

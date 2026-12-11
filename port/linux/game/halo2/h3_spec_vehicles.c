@@ -25,7 +25,27 @@ Round 3 (the spec's round 2 table, the Fable h3-build2 audit's B1/B2):
   Scorpion 45.5, Hornet 92, Banshee 127 deg/s; the Warthog, Mongoose and
   Chopper turn as fast as the camera: their measured highest, 144 / 174 /
   180).
-HALO_H3_SPEC_VEHICLES=0: the governor off (the force models alone);
+Round 4 (the Fable h3-build3 audit's M1-M4, F1-F8; spec round 3's V3-1/V3-2):
+- part stick asks the measured plateau (V3-1), nothing past it and at a
+  full stick only the measured excess downhill (V2-G1); reverse from rest by
+  the measured curve (V3-2); a cap is held from the speed given last tick,
+  less what the force model adds back (Chopper reverse 6.7 -> 2.6);
+- hands off a vehicle tilted past 60 deg (no push, no cap: an overturned
+  Warthog was pushed along a river bed), no push past 30 deg nor down a
+  face steeper than 27 deg, the turn limit only upright;
+- the soft-ceiling walls on their own switch and only where measured
+  (Valhalla's pool edge), ground vehicles only; hover vehicles keep their
+  lift over water (V2-W4);
+- flips (HALO_H3_SPEC_FLIPS=1, OFF by default): every rider thrown out, a
+  vehicle on its roof righted from any side;
+- splatter OFF by default (HALO_H3_SPEC_SPLATTER=1), first contact only;
+- vehicle damage keeps the engine's friendly-fire and difficulty scaling;
+- the enter prompt names the Halo 3 vehicle.
+Switches: HALO_H3_SPEC_VEHICLES=0 the governor off (the force models alone);
+HALO_H3_SPEC_WATER=0 water acts on vehicles again (HALO_H3_SPEC_WATER_HOVER=0
+the hover lift alone as stock); HALO_H3_SPEC_WALLS=0 no walls, =1 every
+level's kind-0 ceilings (round 3); HALO_H3_SPEC_FLIPS=1; HALO_H3_SPEC_SPLATTER=1;
+HALO_H3_SPEC_VEHICLE_DAMAGE=0; HALO_H3_SPEC_CAMERA=0;
 HALO_H3_SPEC_VEHICLE_LOG=1: each governed tick logged.
 */
 
@@ -130,6 +150,81 @@ static struct sv_rule const sv_rules[] =
 		1.03f, 8.7f / 0.56f, 8.85f, 92.0f, TRUE, SV_BOOST_NONE, 0, 0, 0, 0, 0 },
 };
 
+/* (round 4, in sv_rules' order) spec h3/vehicles.md V3-1: part stick = a lower speed target - the plateau's share of the
+top at a half and a three-quarter stick (the engine's throttle reads 0.31 / 0.655 there: its own dead zone); the hover
+and tracked vehicles exactly 1/3 and 2/3 (top x (stick - 0.25) / 0.75: Scorpion, Wraith), the others as measured (the
+Elephant's plateaus 0.43 / 0.85 were 1/3 and 2/3 of that trial's 1.35, held here of its 1.58 cap; Warthog 2.5 / 4.8 of 9.57,
+Mongoose 2.05 / 3.75 of 8.28, Ghost 1.85 / 3.55 of 5.0, Chopper 2.2 / 4.35 of 6.4, Prowler 4.15 / 5.78 of 7.0 - one trial);
+the flyers not measured (the throttle's own share). V3-2: reverse from rest, full stick back (seconds, wu/s backwards; the
+last point the reverse top, V2 table); none: the forward curve's pace (the Hornet as fast backward, the Banshee never).
+V2-G1: how far past its cap a vehicle runs downhill at a full stick, at the lanes' -3.7 % (Warthog 9.86 / 9.57, Ghost
+5.91 / 5.0; the others held within 1 %) - and nothing past the part-stick plateau (V3-1: the same plateau up and down) */
+struct sv_more
+{
+	float part[2];
+	float reverse[SV_POINTS][2];
+	short reverse_count;
+	float downhill;
+};
+
+static struct sv_more const sv_mores[NUMBEROF(sv_rules)] =
+{
+	/* warthog */ { { 0.261f, 0.502f }, { { 0, 0 }, { 0.5f, 1.07f }, { 1, 2.45f }, { 2, 3.71f }, { 3, 4.79f } }, 5, 1.03f },
+	/* mongoose */ { { 0.248f, 0.453f }, { { 0, 0 }, { 0.5f, 0.52f }, { 1, 1.22f }, { 2, 2.52f }, { 3, 3.07f }, { 4, 3.99f } }, 6, 1.01f },
+	/* ghost */ { { 0.37f, 0.71f }, { { 0, 0 }, { 0.5f, 1.88f }, { 1, 1.97f }, { 1.28f, 2.26f }, { 2, 2.51f } }, 5, 1.18f },
+	/* chopper */ { { 0.344f, 0.68f }, { { 0, 0 }, { 0.5f, 0.84f }, { 1, 1.42f }, { 2, 2.26f }, { 3, 2.59f } }, 5, 1.02f },
+	/* mauler */ { { 0.593f, 0.826f }, { { 0, 0 }, { 0.5f, 1.29f }, { 1, 2.61f }, { 2, 4.43f }, { 3, 5.02f } }, 5, 1.01f },
+	/* scorpion */ { { 0.3333f, 0.6667f }, { { 0, 0 }, { 0.5f, 0.39f }, { 1, 0.88f }, { 2, 1.39f }, { 3, 1.55f }, { 4.5f, 2.0f } }, 6, 1.0f },
+	/* wraith */ { { 0.3333f, 0.6667f }, { { 0, 0 }, { 0.5f, 0.17f }, { 1, 0.75f }, { 2, 1.45f }, { 2.5f, 1.5f } }, 5, 1.0f },
+	/* behemoth */ { { 0.272f, 0.538f }, { { 0, 0 }, { 0.5f, 0.30f }, { 1, 1.05f }, { 2, 1.35f }, { 3, 1.55f } }, 5, 1.0f },
+	/* banshee */ { { 0.31f, 0.655f }, { { 0 } }, 0, 1.0f },
+	/* hornet */ { { 0.31f, 0.655f }, { { 0 } }, 0, 1.0f },
+};
+
+/* (the engine's throttle at a half and a three-quarter stick: its dead zone, measured in round 3's logs: 0.31 at 0.5) */
+#define SV_THROTTLE_HALF 0.31f
+#define SV_THROTTLE_THREE_QUARTER 0.655f
+
+/* V3-1: the share of the top asked at throttle T (0..1), through the measured plateaus */
+static real sv_part_share(struct sv_rule const *rule, real t)
+{
+	struct sv_more const *more = &sv_mores[rule - sv_rules];
+
+	t = PIN(t, 0.0f, 1.0f);
+	if (t <= SV_THROTTLE_HALF)
+		return more->part[0] * t / SV_THROTTLE_HALF;
+	if (t <= SV_THROTTLE_THREE_QUARTER)
+		return more->part[0] + (more->part[1] - more->part[0]) * (t - SV_THROTTLE_HALF) / (SV_THROTTLE_THREE_QUARTER - SV_THROTTLE_HALF);
+	return more->part[1] + (1.0f - more->part[1]) * (t - SV_THROTTLE_THREE_QUARTER) / (1.0f - SV_THROTTLE_THREE_QUARTER);
+}
+
+/* V3-2: the reverse curve's acceleration (wu/s per second) at backward speed V; the forward curve's when not measured */
+static real sv_reverse_acceleration(struct sv_rule const *rule, real v)
+{
+	struct sv_more const *more = &sv_mores[rule - sv_rules];
+	short k;
+
+	if (more->reverse_count < 2)
+		return -1.0f;
+	for (k = 1; k < more->reverse_count; k++)
+	{
+		if (v < more->reverse[k][1])
+			return (more->reverse[k][1] - more->reverse[k - 1][1]) / (more->reverse[k][0] - more->reverse[k - 1][0]);
+	}
+	return 0.0f;
+}
+
+/* (round 4, the Fable h3-build3 audit's F2/M2: the governor keeps its hands off a vehicle tilted past this - on its side
+or roof, or rolling over: it pushed an overturned Warthog to 5.97 wu/s along a river bed. The spec's lowest "lies" tilt is
+the Warthog's 80 deg (V2-F1); 60 here so a vehicle on its way over is not shoved either - INFERRED) */
+#define SV_UPRIGHT_UP 0.5f
+/* (the turn limit only on an upright vehicle: a spin from a crash or a blast is not a turn the driver asked) */
+#define SV_YAW_UPRIGHT_UP 0.85f
+/* (round 4: no push up the curve on a vehicle tilted past ~30 deg, nor down a face steeper than ~27 deg - a Ghost sliding
+down Valhalla's river cliff was pushed along it; the caps still hold) */
+#define SV_PUSH_UP 0.85f
+#define SV_PUSH_DESCENT -0.5f
+
 /* (the grade past which no push up the curve: the spec's lanes averaged +2..+6 % with dunes to ~10 %, V2-G1 - INFERRED) */
 #define SV_PUSH_GRADE 0.10f
 /* (a speed lost to the world in a tick, wu/s: no push for SV_WALL_TICKS) */
@@ -145,6 +240,8 @@ static struct
 	long boost_since[SV_MAXIMUM_VEHICLES];  /* the tick LT went down (NONE up) */
 	long trick_start[SV_MAXIMUM_VEHICLES];  /* the Banshee's trick (NONE none) */
 	short trick[SV_MAXIMUM_VEHICLES];       /* 1 roll left, 2 roll right, 3 loop */
+	real bias[SV_MAXIMUM_VEHICLES];         /* (round 4) wu/s the force model adds back each tick while held at a cap */
+	boolean capping[SV_MAXIMUM_VEHICLES];   /* (round 4) held at a cap last tick */
 	long next;
 	short on;                               /* -1 not asked */
 	short log;
@@ -240,6 +337,8 @@ static long sv_slot(long vehicle_index, long tick)
 	sv.boost_since[i] = NONE;
 	sv.trick_start[i] = NONE;
 	sv.trick[i] = 0;
+	sv.bias[i] = 0.0f;
+	sv.capping[i] = FALSE;
 	return i;
 }
 
@@ -390,12 +489,13 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 {
 	struct unit_datum *vehicle, *driver;
 	struct sv_rule const *rule;
+	struct sv_more const *more;
 	real_vector3d forward;
 	real f, v, input, wanted, top, boost, grade, previous;
 	long slot, tick;
-	boolean apply = sv_on(), aircraft, pushed = FALSE;
+	boolean apply = sv_on(), aircraft, pushed = FALSE, capping = FALSE;
 
-	/* spec h3/vehicles.md V2-W3: the walls at deep water's edge */
+	/* spec h3/vehicles.md V2-W3: the walls at deep water's edge (round 4: their own switch, sw_walls_on) */
 	if (halo3_mode_active())
 		sw_walls(vehicle_index, object_get(vehicle_index));
 	/* (HALO_H3_SPEC_VEHICLE_LOG=1 with the rules off: the speeds logged, not held) */
@@ -404,12 +504,26 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 	vehicle = (struct unit_datum *)object_get(vehicle_index);
 	if (!(rule = sv_rule_of(vehicle->definition_index)))
 		return;
+	more = &sv_mores[rule - sv_rules];
 	/* (B1: a player's driving alone; AI drivers, bots and empty vehicles keep their force model) */
 	if (!(driver = sv_player_driver(vehicle)))
 		return;
 	tick = (long)game_time_get();
 	slot = sv_slot(vehicle_index, tick);
 	aircraft = rule->kind == SV_BANSHEE || rule->kind == SV_HORNET;
+	/* (round 4, audit F2/M2: hands off a tilted or overturned ground vehicle - no push, no cap, no turn limit; an aircraft
+	only when it lies on the ground so: the Banshee's roll and loop turn it over in the air) */
+	if (vehicle->object.up.k < SV_UPRIGHT_UP && (!aircraft || grounded) && sv.trick_start[slot] == NONE)
+	{
+		v = dot_product3d(&vehicle->object.translational_velocity, &vehicle->object.forward) * TICKS_PER_SECOND;
+		sv.speed[slot] = v;
+		sv.tick[slot] = tick;
+		sv.capping[slot] = FALSE;
+		sv.bias[slot] = 0.0f;
+		if (sv.log)
+			platform_log("h3 spec vehicle %ld %s: tilted (up %.2f): not governed", tick, rule->name, vehicle->object.up.k);
+		return;
+	}
 	forward = vehicle->object.forward;
 	if (!aircraft)
 	{
@@ -460,9 +574,15 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 	}
 	else if (input > 0.1f)
 	{
-		/* (B1: the stick's size scales the top asked for) */
-		real asked = MIN(input, 1.0f) * (boost > 0.0f ? MAX(boost, top) : top);
+		/* (round 4, V3-1 / audit F6: the stick asks the measured plateau's share of the top; a boost its own) */
+		real share = sv_part_share(rule, input);
+		real asked = boost > 0.0f ? MIN(input, 1.0f) * MAX(boost, top) : share * top;
+		real cap = asked;
 
+		/* (V2-G1: at a full stick on a descent the measured excess, growing to the lanes' -3.7 %; none at part stick and
+		none past it - audit F6: nothing is capped downhill) */
+		if (input > 0.95f && boost <= 0.0f && grade < 0.0f)
+			cap = asked * (1.0f + (more->downhill - 1.0f) * MIN(-grade / 0.037f, 1.0f));
 		if (previous < -0.05f)
 			wanted = MIN(previous + rule->brake / TICKS_PER_SECOND, 0.0f), pushed = TRUE;
 		else
@@ -474,22 +594,22 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 			if (boost > top)
 				a = rule->boost == SV_BOOST_HELD ? (boost - top) / MAX(rule->boost_rise, 0.1f) * 1.5f : 30.0f * 4.0f;
 			upper = MIN(MAX(previous, 0.0f) + a / TICKS_PER_SECOND, asked);
-			/* above what is asked: back down at the coast rate (after a boost), not downhill (V2-G1) unless held
-			exactly (the tanks) */
-			if (v > asked)
+			if (v > cap)
 			{
+				/* above what is asked: back down to it at the coast rate (after a boost, the stick eased off) and held
+				there from the speed it was given last tick - the force model's own throttle is not the stick's; the
+				tanks' exact caps at their brake rate */
 				if (rule->exact_cap && boost <= 0.0f && v > top)
-					wanted = MAX(top, v - rule->brake / TICKS_PER_SECOND);
-				else if (rule->exact_cap || grade > -0.02f || boost > 0.0f)
-				{
-					/* (after a boost, or the stick eased off: down to the share asked at the coast rate, then held
-					there - the force model's own throttle is not the stick's) */
-					wanted = v > MAX(top, asked) ? MAX(asked, v - MAX(rule->coast, 2.0f) / TICKS_PER_SECOND) :
-						MAX(asked, MIN(v, previous) - rule->coast / TICKS_PER_SECOND);
-				}
+					wanted = MAX(top, MIN(v, previous) - rule->brake / TICKS_PER_SECOND);
+				else
+					wanted = MAX(cap, MIN(v, previous) - MAX(rule->coast, 2.0f) / TICKS_PER_SECOND);
+				capping = TRUE;
 			}
-			else if (v < upper && (grounded || rule->kind == SV_HORNET) && grade < SV_PUSH_GRADE && tick >= sv.wall_until[slot])
+			else if (v < upper && (grounded || rule->kind == SV_HORNET) && grade < SV_PUSH_GRADE && grade > SV_PUSH_DESCENT &&
+				(aircraft || vehicle->object.up.k > SV_PUSH_UP) && tick >= sv.wall_until[slot])
+			{
 				wanted = upper, pushed = TRUE;
+			}
 			else if (v > upper && grade > -0.02f)
 			{
 				/* (never faster than the measured curve on the level or uphill: the force model's own pace is not the
@@ -506,14 +626,28 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 			wanted = MAX(previous - rule->brake / TICKS_PER_SECOND, 0.0f), pushed = TRUE;
 		else
 		{
-			/* (reverse: the forward curve's acceleration - INFERRED; the Wraith its 2.0) */
-			real a = rule->kind == SV_HOVER_LINEAR ? 2.0f : sv_acceleration(rule, MAX(-previous, 0.0f));
-			real lower = MAX(MIN(previous, 0.0f) - a / TICKS_PER_SECOND, -asked);
+			/* (round 4, V3-2: the measured reverse curve from rest; the Wraith its 2.0 a second before; the Hornet the
+			forward curve's pace) */
+			real a = sv_reverse_acceleration(rule, MAX(-previous, 0.0f));
+			real lower;
 
+			if (a < 0.0f)
+				a = rule->kind == SV_HOVER_LINEAR ? 2.0f : sv_acceleration(rule, MAX(-previous, 0.0f));
+			lower = MAX(MIN(previous, 0.0f) - a / TICKS_PER_SECOND, -asked);
 			if (v < -asked)
-				wanted = rule->exact_cap ? -asked : MIN(-asked, v + MAX(rule->coast, 2.0f) / TICKS_PER_SECOND);
-			else if (v > lower && (grounded || rule->kind == SV_HORNET) && grade > -SV_PUSH_GRADE && tick >= sv.wall_until[slot])
+			{
+				/* (round 4, audit: the Chopper backed at 6.7 against 2.59 - the force model's reverse outran the coast
+				rate the cap came back at; now held from the speed it was given last tick) */
+				wanted = rule->exact_cap ? -asked : MIN(-asked, MAX(v, previous) + MAX(rule->coast, 2.0f) / TICKS_PER_SECOND);
+				capping = TRUE;
+			}
+			else if (v > lower && (grounded || rule->kind == SV_HORNET) && grade > -SV_PUSH_GRADE && grade < -SV_PUSH_DESCENT &&
+				(aircraft || vehicle->object.up.k > SV_PUSH_UP) && tick >= sv.wall_until[slot])
+			{
 				wanted = lower, pushed = TRUE;
+			}
+			else if (v < lower && grade < 0.02f)
+				wanted = lower;
 		}
 	}
 	else if (rule->coast > 0.0f && (grounded || rule->kind == SV_HORNET))
@@ -530,34 +664,54 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 			wanted = v;
 	}
 	if (!apply)
-		wanted = v;
-	if (wanted != v)
+		wanted = v, capping = FALSE;
 	{
-		real change = (wanted - v) / TICKS_PER_SECOND;
-		boolean h2_jolt_hull_of(long object_index);
+		/* (round 4, audit B4: a cap written to the velocity did not hold - Hornet 9.32 against 9.00, Elephant 1.82 against
+		1.58: the force model adds its own push back each tick. While held at a cap, what it adds back between two ticks
+		is learned and given less: the speed written is the cap less that bias) */
+		real written = wanted;
 
-		if (h2_jolt_hull_of(vehicle_index))
+		if (capping && sv.capping[slot] && sv.tick[slot] == tick - 1)
 		{
-			/* (a vehicle on a rigid hull, Halo 2's force model - the Banshee: its body's velocity is the hull's, so the
-			change given to the hull as an acceleration over the next step) */
-			void h2_jolt_hull_push(long vehicle_index, real_vector3d const *acceleration, real_vector3d const *turning);
-			real_vector3d acceleration, none = { 0.0f, 0.0f, 0.0f };
+			real added = fabs(v) - fabs(sv.speed[slot]);
 
-			scale_vector3d(&forward, (wanted - v) * TICKS_PER_SECOND, &acceleration);
-			h2_jolt_hull_push(vehicle_index, &acceleration, &none);
+			sv.bias[slot] = PIN(sv.bias[slot] + 0.5f * added, 0.0f, 1.5f);
 		}
-		else
+		else if (!capping)
+			sv.bias[slot] = 0.0f;
+		if (capping)
+			written = wanted > 0.0f ? MAX(wanted - sv.bias[slot], 0.0f) : MIN(wanted + sv.bias[slot], 0.0f);
+		if (written != v)
 		{
-			vehicle->object.translational_velocity.i += forward.i * change;
-			vehicle->object.translational_velocity.j += forward.j * change;
-			vehicle->object.translational_velocity.k += forward.k * change;
+			real change = (written - v) / TICKS_PER_SECOND;
+			boolean h2_jolt_hull_of(long object_index);
+
+			if (h2_jolt_hull_of(vehicle_index))
+			{
+				/* (a vehicle on a rigid hull, Halo 2's force model - the Banshee: its body's velocity is the hull's, so
+				the change given to the hull as an acceleration over the next step) */
+				void h2_jolt_hull_push(long vehicle_index, real_vector3d const *acceleration, real_vector3d const *turning);
+				real_vector3d acceleration, none = { 0.0f, 0.0f, 0.0f };
+
+				scale_vector3d(&forward, (written - v) * TICKS_PER_SECOND, &acceleration);
+				h2_jolt_hull_push(vehicle_index, &acceleration, &none);
+			}
+			else
+			{
+				vehicle->object.translational_velocity.i += forward.i * change;
+				vehicle->object.translational_velocity.j += forward.j * change;
+				vehicle->object.translational_velocity.k += forward.k * change;
+			}
 		}
 	}
 	sv.speed[slot] = wanted;
 	sv.tick[slot] = tick;
+	sv.capping[slot] = capping;
 	/* spec h3/vehicles.md V2-D3: the vehicle's own turn limit, while it is driven (not a spin from a blast: only a
-	turn the driver's stick or camera asks, i.e. while the stick is pushed) */
-	if (apply && rule->yaw_cap_degrees > 0.0f && (fabs(input) > 0.1f || fabs(vehicle->unit.throttle.j) > 0.1f))
+	turn the driver's stick or camera asks, i.e. while the stick is pushed; round 4: and only upright, on the ground or
+	flying - not a vehicle tumbling) */
+	if (apply && rule->yaw_cap_degrees > 0.0f && (fabs(input) > 0.1f || fabs(vehicle->unit.throttle.j) > 0.1f) &&
+		vehicle->object.up.k > SV_YAW_UPRIGHT_UP && (grounded || aircraft))
 	{
 		real cap = rule->yaw_cap_degrees * 0.017453292f / TICKS_PER_SECOND;
 
@@ -567,9 +721,10 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 			vehicle->object.angular_velocity.k = -cap;
 	}
 	if (sv.log)
-		platform_log("h3 spec vehicle %ld %s: input %.2f %.2f boost %.2f ground %d grade %.3f speed %.3f -> %.3f%s%s yaw %.1f deg/s", tick,
+		platform_log("h3 spec vehicle %ld %s: input %.2f %.2f boost %.2f ground %d grade %.3f speed %.3f -> %.3f%s%s%s yaw %.1f deg/s up %.2f", tick,
 			rule->name, input, vehicle->unit.throttle.j, boost, (int)grounded, grade, v, wanted, pushed ? " pushed" : "",
-			tick < sv.wall_until[slot] ? " (stopped by the world)" : "", vehicle->object.angular_velocity.k * TICKS_PER_SECOND * 57.29578f);
+			capping ? " held" : "", tick < sv.wall_until[slot] ? " (stopped by the world)" : "",
+			vehicle->object.angular_velocity.k * TICKS_PER_SECOND * 57.29578f, vehicle->object.up.k);
 }
 
 /* ---------- vehicle damage (spec h3/vehicles.md V2-H1, V2-H2, V2-H5, build round 3)
@@ -620,8 +775,11 @@ static struct sd_vehicle const *sd_vehicle_of(long object_index)
 	return NULL;
 }
 
-/* (damage.c object_damage_body, after the materials) the body fraction a direct hit takes; DAMAGE the engine's */
-real h3_spec_vehicle_body_damage(long object_index, long damage_definition_index, boolean area, real spartan_points, real damage)
+/* (damage.c object_damage_body, after the materials) the body fraction a direct hit takes; DAMAGE the engine's; ENGINE_SCALE
+what the engine scaled the hit by before the materials (round 4, audit F8: friendly-fire resistance, the difficulty, the
+vitality's difficulty scale, "only hurt while occupied" - the spec's points are an unscaled multiplayer hit's) */
+real h3_spec_vehicle_body_damage(long object_index, long damage_definition_index, boolean area, real spartan_points, real damage,
+	real engine_scale)
 {
 	static int off = -1;
 	struct sd_vehicle const *v;
@@ -657,7 +815,7 @@ real h3_spec_vehicle_body_damage(long object_index, long damage_definition_index
 	if (sv.log)
 		platform_log("h3 spec vehicle damage %ld: %s hit by %s: %.2f points of %.0f (Spartan value %.2f; the engine's %.4f of its body)",
 			(long)game_time_get(), v->name, name, points, v->vitality, spartan_points, damage);
-	return points / v->vitality;
+	return points / v->vitality * engine_scale;
 }
 
 /* (units.c, a vehicle destroyed) spec h3/vehicles.md V2-H5: whether its riders die with it (Warthog, Ghost,
@@ -715,7 +873,10 @@ void h3_spec_vehicle_died(long vehicle_index)
 points to the biped, shield first then body (a direct hit of the game's vehicle collision damage, its amount set to
 those points); none below v0 (V2-K2). The Wraith's k from its one point with the others' v0 (INFERRED), the Prowler's
 from its lethal speed 4.53 (INFERRED), the Elephant's from its one point; the flyers' not measured (stock).
-TRUE: handled here. HALO_H3_SPEC_SPLATTER=0: the stock collision damage */
+TRUE: handled here. Round 4 (the Fable h3-build3 audit's B9 / low finding): OFF by default - no run reached it and the
+stock damage kills at the same speeds - HALO_H3_SPEC_SPLATTER=1 on; the first contact alone does the formula's points (a
+pair struck again within SP_LATCH_TICKS takes nothing: before, a contact every tick did the points every tick) */
+#define SP_LATCH_TICKS 15
 boolean h3_spec_splatter(long vehicle_index, long biped_index, long effect_index)
 {
 	static struct { char const *name; float k, v0; } const ks[] =
@@ -731,14 +892,27 @@ boolean h3_spec_splatter(long vehicle_index, long biped_index, long effect_index
 	char const *name;
 	long i;
 
+	static struct { long vehicle, biped, tick; } latch[8];
+	static long latch_next;
+	long tick = (long)game_time_get(), k;
+
 	if (off < 0)
-		off = getenv("HALO_H3_SPEC_SPLATTER") && !atoi(getenv("HALO_H3_SPEC_SPLATTER"));
+		off = !(getenv("HALO_H3_SPEC_SPLATTER") && atoi(getenv("HALO_H3_SPEC_SPLATTER")));
 	if (off || !h3_spec_rules() || !vehicle || !biped || effect_index == NONE || !(name = tag_get_name(vehicle->definition_index)))
 		return FALSE;
 	for (i = 0; i < (long)NUMBEROF(ks) && !strstr(name, ks[i].name); i++)
 		;
 	if (i == (long)NUMBEROF(ks))
 		return FALSE;
+	for (k = 0; k < 8; k++)
+	{
+		if (latch[k].vehicle == vehicle_index && latch[k].biped == biped_index && tick >= latch[k].tick && tick - latch[k].tick <= SP_LATCH_TICKS)
+			return TRUE;
+	}
+	k = latch_next++ % 8;
+	latch[k].vehicle = vehicle_index;
+	latch[k].biped = biped_index;
+	latch[k].tick = tick;
 	closing.i = vehicle->object.translational_velocity.i - biped->object.translational_velocity.i;
 	closing.j = vehicle->object.translational_velocity.j - biped->object.translational_velocity.j;
 	closing.k = vehicle->object.translational_velocity.k - biped->object.translational_velocity.k;
@@ -798,21 +972,55 @@ static int sf_rule(long definition_index)
 	return -1;
 }
 
+/* (round 4) the flip rules' switch, HALO_H3_SPEC_FLIPS: OFF by default (the Fable h3-build3 audit's M3 - stock ejection
+and the stock righting until both of the rules below are proven); =1 on */
+static boolean sf_on(void)
+{
+	static int flips = -1;
+
+	if (flips < 0)
+		flips = getenv("HALO_H3_SPEC_FLIPS") && atoi(getenv("HALO_H3_SPEC_FLIPS"));
+	return flips && h3_spec_rules();
+}
+
+/* (round 4, audit F3: lying flat on its roof the underside faces up, so no side was "the underside's" and it could never
+be righted; within this of fully inverted RB rights it from any side - INFERRED, the spec writer's S2 is open) */
+#define SF_ROOF_UP -0.866f
+
 /* (players.c) V2-F3: RB rights it only from the side its underside faces (0 of 24 from the other side, the front or
-the back) */
+the back); on its roof from any side (round 4) */
 boolean h3_spec_vehicle_flip_allowed(long vehicle_index, long unit_index)
 {
 	struct object_datum *vehicle = object_try_and_get(vehicle_index), *unit = unit_index != NONE ? object_try_and_get(unit_index) : NULL;
 	real_vector3d to;
+	boolean allowed;
 
-	if (!vehicle || !unit || !h3_spec_rules() || sf_rule(vehicle->definition_index) < 0)
+	if (!vehicle || !unit || !sf_on() || sf_rule(vehicle->definition_index) < 0)
 		return TRUE;
-	to.i = unit->object.position.x - vehicle->object.position.x;
-	to.j = unit->object.position.y - vehicle->object.position.y;
-	to.k = 0.0f;
-	/* (the underside faces -up; across, not along its length: the side) */
-	return -(to.i * vehicle->object.up.i + to.j * vehicle->object.up.j) > 0.3f &&
-		fabs(to.i * vehicle->object.forward.i + to.j * vehicle->object.forward.j) < 1.5f;
+	if (vehicle->object.up.k < SF_ROOF_UP)
+		allowed = TRUE;
+	else
+	{
+		to.i = unit->object.position.x - vehicle->object.position.x;
+		to.j = unit->object.position.y - vehicle->object.position.y;
+		to.k = 0.0f;
+		/* (the underside faces -up; across, not along its length: the side) */
+		allowed = -(to.i * vehicle->object.up.i + to.j * vehicle->object.up.j) > 0.3f &&
+			fabs(to.i * vehicle->object.forward.i + to.j * vehicle->object.forward.j) < 1.5f;
+	}
+	if (sv.log)
+	{
+		static long logged_tick = -1;
+
+		if (logged_tick != (long)game_time_get())
+		{
+			logged_tick = (long)game_time_get();
+			platform_log("h3 spec vehicle %ld: %s up %.2f: righting from %.2f %.2f %s", logged_tick, tag_get_name(vehicle->definition_index),
+				vehicle->object.up.k, unit->object.position.x - vehicle->object.position.x, unit->object.position.y - vehicle->object.position.y,
+				allowed ? "allowed" : "not from this side");
+		}
+	}
+	return allowed;
 }
 
 /* (bipeds.c) whether a Halo 3 vehicle's riders are thrown out by its own rule here, not the stock one (up below 0
@@ -820,66 +1028,121 @@ on the ground: a Banshee's barrel roll near the ground threw its pilot out) */
 boolean h3_spec_vehicle_ejection_own(long vehicle_index)
 {
 	struct object_datum *vehicle = vehicle_index != NONE ? object_try_and_get(vehicle_index) : NULL;
-	static int flips = -1;
 
-	if (flips < 0)
-		flips = !(getenv("HALO_H3_SPEC_FLIPS") && !atoi(getenv("HALO_H3_SPEC_FLIPS")));
-	return flips && vehicle && vehicle->object.type == _object_type_vehicle && h3_spec_rules() && sf_rule(vehicle->definition_index) >= 0;
+	return sf_on() && vehicle && vehicle->object.type == _object_type_vehicle && sf_rule(vehicle->definition_index) >= 0;
 }
 
-/* (each tick) V2-F2: a rider thrown out of an overturned vehicle */
+/* (each tick) V2-F2: the riders thrown out of an overturned vehicle - round 4, audit F4: every rider (the spec: "the
+vehicle keeps no rider while overturned"), each after the driver seat's turnover time (the other seats' times are not
+in the spec: the driver's taken - INFERRED); a vehicle with no driver but a passenger or gunner too; one table entry a
+vehicle (round 3's index mod 32 let two vehicles reset each other's time) */
+enum { SF_SLOTS = 32 };
+
 static void sf_update(void)
 {
-	static long lying_vehicle[32], lying_since[32];
+	static long lying_vehicle[SF_SLOTS], lying_since[SF_SLOTS];
+	static unsigned long generation = ~0UL;
+	extern unsigned long halo_map_generation;
 	struct object_iterator iterator;
 	struct object_datum *object;
-	long tick = (long)game_time_get();
+	long tick = (long)game_time_get(), k;
 
+	if (generation != halo_map_generation)
+	{
+		generation = halo_map_generation;
+		for (k = 0; k < SF_SLOTS; k++)
+			lying_vehicle[k] = NONE;
+	}
+	/* (entries of vehicles gone, or of a time gone back) */
+	for (k = 0; k < SF_SLOTS; k++)
+	{
+		if (lying_vehicle[k] != NONE && (!object_try_and_get(lying_vehicle[k]) || lying_since[k] > tick))
+			lying_vehicle[k] = NONE;
+	}
 	object_iterator_new(&iterator, _object_mask_vehicle, 0);
 	while ((object = object_iterator_next(&iterator)) != NULL)
 	{
-		struct unit_datum *vehicle = (struct unit_datum *)object;
 		int r = sf_rule(object->definition_index);
-		long slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.index) % 32;
+		long slot = NONE, riders[16], count = 0, i;
+		struct object_iterator seated;
+		struct object_datum *rider;
 		real tilt;
 
-		if (r < 0 || sf_rules[r].lies <= 0.0f || vehicle->unit.driver_object_index == NONE)
+		if (r < 0 || sf_rules[r].lies <= 0.0f)
 			continue;
+		for (k = 0; k < SF_SLOTS && slot == NONE; k++)
+		{
+			if (lying_vehicle[k] == iterator.index)
+				slot = k;
+		}
 		tilt = (real)(acos(PIN(object->object.up.k, -1.0f, 1.0f)) * 57.29578);
 		if (tilt < sf_rules[r].lies || magnitude3d(&object->object.translational_velocity) * TICKS_PER_SECOND > 1.0f)
 		{
-			lying_vehicle[slot] = NONE;
+			if (slot != NONE)
+				lying_vehicle[slot] = NONE;
 			continue;
 		}
-		if (lying_vehicle[slot] != iterator.index || lying_since[slot] > tick)
+		object_iterator_new(&seated, _object_mask_biped, 0);
+		while ((rider = object_iterator_next(&seated)) != NULL && count < 16)
 		{
+			if (rider->object.parent_object_index == iterator.index && !TEST_FLAG(rider->object.damage_flags, _object_dead_bit))
+				riders[count++] = seated.index;
+		}
+		if (!count)
+		{
+			if (slot != NONE)
+				lying_vehicle[slot] = NONE;
+			continue;
+		}
+		if (slot == NONE)
+		{
+			for (k = 0; k < SF_SLOTS && slot == NONE; k++)
+			{
+				if (lying_vehicle[k] == NONE)
+					slot = k;
+			}
+			if (slot == NONE)
+				continue;
 			lying_vehicle[slot] = iterator.index;
 			lying_since[slot] = tick;
 		}
 		if (tick - lying_since[slot] >= (long)(sf_rules[r].turnover * TICKS_PER_SECOND + 0.5f))
 		{
 			void unit_exit_seat_end(long unit_index);
-			long driver = vehicle->unit.driver_object_index;
 
-			unit_exit_seat_end(driver);
+			for (i = 0; i < count; i++)
+			{
+				unit_exit_seat_end(riders[i]);
+				if (sv.log)
+					platform_log("h3 spec vehicle %ld: %s lies at %.0f deg: rider %08lx thrown out", tick, sf_rules[r].name, tilt, (unsigned long)riders[i]);
+			}
 			lying_vehicle[slot] = NONE;
-			if (sv.log)
-				platform_log("h3 spec vehicle %ld: %s lies at %.0f deg: rider %08lx thrown out", tick, sf_rules[r].name, tilt, (unsigned long)driver);
 		}
 	}
 }
 
-/* ---------- water and the play space's walls (spec h3/vehicles.md V2-W1..V2-W4, build round 3)
+/* ---------- water and the play space's walls (spec h3/vehicles.md V2-W1..V2-W4, build rounds 3 and 4)
 
 V2-W4: no vehicle was slowed, lifted, floated or sunk by water - its mass
 points see no water (physics.c asks h3_spec_object_water_depth) and the
 current does not pull it (h3_water.c); the shallow river is driven on its
-bed at full speed (V2-W3). V2-W3: deep water's edge is an invisible wall a
-vehicle stops dead against (Valhalla's pool, no damage, no bounce): the
-map's structure design soft ceilings of the first kind (each sddt's 0x10
-block - 0 name, 4 kind, 8 triangles: plane, bounding sphere, three corners;
-h3_level.c reads them) are walls to vehicles. HALO_H3_SPEC_WATER=0: none of
-it (water lifts and drags vehicles; the soft ceilings not read). */
+bed at full speed (V2-W3). HALO_H3_SPEC_WATER=0: water lifts and drags
+vehicles again.
+
+V2-W3: deep water's edge is an invisible wall a vehicle stops dead against
+(Valhalla's pool, no damage, no bounce). The map's structure design soft
+ceilings of the first kind (each sddt's 0x10 block - 0 name, 4 kind, 8
+triangles: plane, bounding sphere, three corners; h3_level.c reads them)
+were taken in round 3 as walls everywhere - the Fable h3-build3 audit's F1:
+every level's kind-0 ceilings became hard walls to every vehicle (Sandtrap's
+open sand, The Ark's mission route, a roof for flyers), measured at one
+place only. Round 4 (own switch, HALO_H3_SPEC_WALLS): by default only where
+the spec measured them - Valhalla, the pool's south edge (y -40.0..-40.8,
+the wall triangles there: centres x 62..98, y -47..-38, upright, below the
+z 12 roof), and only to ground vehicles; HALO_H3_SPEC_WALLS=0 none,
+=1 every level's (round 3, tests only). Whether "kind 0" is a wall at all
+elsewhere is the spec writer's question (S1). The scripts' soft_ceiling_
+statements are not modelled: no mission level has walls by default. */
 
 enum
 {
@@ -910,6 +1173,32 @@ static boolean sw_on(void)
 	if (sw_off < 0)
 		sw_off = getenv("HALO_H3_SPEC_WATER") && !atoi(getenv("HALO_H3_SPEC_WATER"));
 	return !sw_off && h3_spec_rules();
+}
+
+/* (round 4, audit M1) the walls' own switch: 0 none, 1 every level's kind-0 ceilings (round 3), 2 (default) Valhalla's
+pool edge alone */
+static int sw_walls_mode = -1;
+
+static int sw_walls_on(void)
+{
+	extern long global_scenario_index;
+	char const *scenario;
+
+	if (sw_walls_mode < 0)
+		sw_walls_mode = getenv("HALO_H3_SPEC_WALLS") ? atoi(getenv("HALO_H3_SPEC_WALLS")) : 2;
+	if (!sw_walls_mode || !h3_spec_rules())
+		return 0;
+	if (sw_walls_mode == 1)
+		return 1;
+	scenario = global_scenario_index != NONE ? tag_get_name(global_scenario_index) : NULL;
+	return scenario && strstr(scenario, "riverworld") ? 2 : 0;
+}
+
+/* (the measured wall: Valhalla's pool, its south edge where the spec's four vehicles stopped) */
+static boolean sw_pool_edge(struct sw_triangle const *t)
+{
+	return t->sphere[0] > 62.0f && t->sphere[0] < 98.0f && t->sphere[1] > -47.0f && t->sphere[1] < -38.0f &&
+		t->sphere[2] < 12.0f && fabs(t->plane[2]) < 0.5f;
 }
 
 /* (h3_level.c, a level's make) */
@@ -946,6 +1235,17 @@ real h3_spec_object_water_depth(long object_index, real depth)
 	if (depth <= 0.0f || !sw_on() || (object = object_try_and_get(object_index)) == NULL || object->object.type != _object_type_vehicle)
 		return depth;
 	return -1.0f;
+}
+
+/* (vehicles.c, a hover vehicle's lift: round 4) the depth under it, as the mass points' - unless HALO_H3_SPEC_WATER_HOVER=0
+(the stock lift off in water deeper than 0.5) */
+real h3_spec_hover_water_depth(long object_index, real depth)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_SPEC_WATER_HOVER") && !atoi(getenv("HALO_H3_SPEC_WATER_HOVER"));
+	return off ? depth : h3_spec_object_water_depth(object_index, depth);
 }
 
 /* (h3_water.c) whether the water's current pulls a vehicle: not with the rules (V2-W4) */
@@ -987,11 +1287,21 @@ static void sw_walls(long vehicle_index, struct object_datum *vehicle)
 	real_vector3d *u = &vehicle->object.translational_velocity;
 	long i;
 
-	if (!sw_live_count || !sw_on())
+	int mode;
+	struct sv_rule const *rule;
+
+	if (!sw_live_count || !(mode = sw_walls_on()))
+		return;
+	/* (round 4: ground vehicles only - a downward ceiling was a hard roof for the flyers (audit F1), and the spec's wall
+	was met by four ground vehicles) */
+	if ((rule = sv_rule_of(vehicle->definition_index)) != NULL && (rule->kind == SV_BANSHEE || rule->kind == SV_HORNET))
 		return;
 	for (i = 0; i < sw_live_count; i++)
 	{
 		struct sw_triangle const *t = &sw_live[i];
+
+		if (mode == 2 && !sw_pool_edge(t))
+			continue;
 		float d[3] = { c[0] - t->sphere[0], c[1] - t->sphere[1], c[2] - t->sphere[2] };
 		float reach = t->sphere[3] + SW_MARGIN + 1.0f;
 		float s0, into, s1, p[3];
@@ -1004,6 +1314,9 @@ static void sw_walls(long vehicle_index, struct object_datum *vehicle)
 		/* (on its front - or pushed a little through it since, by gravity down a slope or the ground's contact after this
 		tick's check: up to SW_DEPTH behind -, moving toward it or behind the margin) */
 		if (s0 < -SW_DEPTH || (s1 > SW_MARGIN && s0 >= SW_MARGIN) || (into >= 0.0f && s0 >= SW_MARGIN))
+			continue;
+		/* (round 4, audit B2: a vehicle at rest in front of it is left alone - not corrected every tick) */
+		if (s0 >= 0.0f && into > -0.05f / TICKS_PER_SECOND)
 			continue;
 		p[0] = c[0] - t->plane[0] * s0;
 		p[1] = c[1] - t->plane[1] * s0;
@@ -1235,11 +1548,7 @@ void h3_spec_vehicles_update(void)
 	static long last_parent[MAXIMUM_NUMBER_OF_LOCAL_PLAYERS] = { NONE, NONE, NONE, NONE };
 	short local;
 
-	static int flips = -1;
-
-	if (flips < 0)
-		flips = !(getenv("HALO_H3_SPEC_FLIPS") && !atoi(getenv("HALO_H3_SPEC_FLIPS")));
-	if (flips && h3_spec_rules())
+	if (sf_on())
 		sf_update();
 	if (!sc_on())
 		return;
@@ -1322,6 +1631,58 @@ wchar_t const *h3_vehicle_flip_prompt(long vehicle_index)
 	return NULL;
 }
 
+/* (hud.c, round 4) the enter prompt's words after the button with the Halo 3 vehicle's own name: the stand-in's seat
+text named the stand-in ("driver seat of Ghost" on a Wraith, round 3's shots). NULL: the stock prompt */
+wchar_t const *h3_vehicle_seat_prompt(long vehicle_index, short seat_index, boolean evict)
+{
+	static struct { char const *part; wchar_t const *name; } const names[] =
+	{
+		{ "mongoose", L"Mongoose" }, { "warthog", L"Warthog" }, { "ghost", L"Ghost" }, { "chopper", L"Chopper" },
+		{ "mauler", L"Prowler" }, { "scorpion", L"Scorpion" }, { "wraith", L"Wraith" }, { "behemoth", L"Elephant" },
+		{ "banshee", L"Banshee" }, { "hornet", L"Hornet" },
+	};
+	static wchar_t text[64];
+	struct object_datum *vehicle = vehicle_index != NONE ? object_try_and_get(vehicle_index) : NULL;
+	struct unit_definition *definition;
+	struct unit_seat const *seat;
+	wchar_t const *verb;
+	char const *name;
+	long i;
+
+	if (!vehicle || vehicle->object.type != _object_type_vehicle || seat_index < 0 || !halo3_mode_active() ||
+		!(name = tag_get_name(vehicle->definition_index)) || strstr(name, "turret"))
+	{
+		return NULL;
+	}
+	for (i = 0; i < (long)NUMBEROF(names) && !strstr(name, names[i].part); i++)
+		;
+	if (i == (long)NUMBEROF(names))
+		return NULL;
+	definition = unit_definition_get(vehicle->definition_index);
+	if (seat_index >= definition->unit.seats.count)
+		return NULL;
+	seat = TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, seat_index, struct unit_seat);
+	if (evict || unit_seat_boarding_target(vehicle_index, seat_index) != NONE)
+		verb = L" to board ";
+	else if (TEST_FLAG(seat->flags, _unit_seat_driver_bit))
+		verb = L" to drive ";
+	else if (TEST_FLAG(seat->flags, _unit_seat_gunner_bit))
+		verb = L" to gun ";
+	else
+		verb = L" to ride in ";
+	{
+		/* (the game's 16-bit characters: no wide printf) */
+		long length = 0, k;
+
+		for (k = 0; verb[k] && length < (long)NUMBEROF(text) - 1; k++)
+			text[length++] = verb[k];
+		for (k = 0; names[i].name[k] && length < (long)NUMBEROF(text) - 1; k++)
+			text[length++] = names[i].name[k];
+		text[length] = 0;
+	}
+	return text;
+}
+
 /* (director.c) Halo CE's switch of the game camera by the black button held
 a second (first person, flying, following) is not Halo 3's: there the
 button is RB, held to enter and leave a seat, and the switch left the
@@ -1378,9 +1739,16 @@ wchar_t const *h3_vehicle_flip_prompt(long vehicle_index)
 	return NULL;
 }
 
-real h3_spec_vehicle_body_damage(long object_index, long damage_definition_index, boolean area, real spartan_points, real damage)
+wchar_t const *h3_vehicle_seat_prompt(long vehicle_index, short seat_index, boolean evict)
 {
-	(void)object_index, (void)damage_definition_index, (void)area, (void)spartan_points;
+	(void)vehicle_index, (void)seat_index, (void)evict;
+	return NULL;
+}
+
+real h3_spec_vehicle_body_damage(long object_index, long damage_definition_index, boolean area, real spartan_points, real damage,
+	real engine_scale)
+{
+	(void)object_index, (void)damage_definition_index, (void)area, (void)spartan_points, (void)engine_scale;
 	return damage;
 }
 
@@ -1441,6 +1809,12 @@ real h3_spec_object_water_depth(long object_index, real depth)
 boolean h3_spec_vehicle_water_current(void)
 {
 	return TRUE;
+}
+
+real h3_spec_hover_water_depth(long object_index, real depth)
+{
+	(void)object_index;
+	return depth;
 }
 
 #endif
