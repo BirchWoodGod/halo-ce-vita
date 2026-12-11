@@ -304,11 +304,11 @@ boolean h3_spec_weapon_discharge(long weapon_index, short trigger_index, boolean
 "one shell per cycle: first shell 26 ticks after the reload starts, then one
 every 16 ticks (4 shells: 26, 42, 58, 74)" - not the data's 0.4 s a shell
 (this engine's timer put the first shell in at 12). weapons.c's reload start
-(each shell's): the timer for this shell - the first of a reload 29 (set in
-the update before the reload's first, it lands 2 short of it: 26 after the
-start), one that follows the last shell 17 (set in that shell's update, it
-lands 1 short: 16 later). Measured on this engine (d5-shells: 28 / 16 gave
-25 / 15). Other weapons: ticks as they were */
+(each shell's): the timer for this shell - the first of a reload 28 (set in
+the RB update, the reload's first being the next - W-9 -, it lands 26 after
+that first update), one that follows the last shell 17 (set in that shell's
+update, it lands 16 later). Measured on this engine: d5-shells (28 / 16:
+26 / 15), c2 (29: 27). Other weapons: ticks as they were */
 short h3_spec_weapon_shell_ticks(long weapon_index, short magazine_index, short ticks)
 {
 	struct object_datum *weapon;
@@ -324,7 +324,7 @@ short h3_spec_weapon_shell_ticks(long weapon_index, short magazine_index, short 
 	}
 	now = (long)game_time_get();
 	follows = sw_weapons.shell_due[i] != NONE && now >= sw_weapons.shell_due[i] - 1 && now <= sw_weapons.shell_due[i] + 1;
-	ticks = follows ? 17 : 29;
+	ticks = follows ? 17 : 28;
 	sw_weapons.shell_due[i] = now + ticks - (follows ? 1 : 2);
 	if (sw_log())
 		platform_log("h3 spec: shotgun shell timer %d at %ld (%s)", (int)ticks, now, follows ? "next shell" : "first shell");
@@ -459,7 +459,7 @@ real h3_spec_projectile_scale(long projectile_index, real_point3d const *point, 
 	the projectile's speed between its initial and final velocity, which took
 	the spike rifle's slowing spike from 9 to 7.8 at 2 wu and 5.2 at 5 wu) */
 	if (i == (long)NUMBEROF(sw_falloff))
-		return 1.0f;
+		return strstr(name, "h3_flamethrower") ? scale : 1.0f;   /* (the flamethrower: not in the spec's tables - the engine's) */
 	flown = projectile->projectile.odometer + distance3d(&projectile->object.position, point);
 	s = 1.0f - (flown - sw_falloff[i].full) / (sw_falloff[i].lower - sw_falloff[i].full);
 	s = PIN(s, 0.0f, 1.0f);
