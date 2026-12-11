@@ -1057,6 +1057,14 @@ boolean h3_phys_test_command(char const *command, long unit_index, struct unit_d
 			halo2_test_keys = 0;
 		platform_log("gp %ld phys: keys %s (%lx) for %ld ticks", (long)game_time_get(), names, halo2_test_keys, n);
 	}
+	else if (sscanf(command, "layout %f", &a) == 1)
+	{
+		/* ("layout N": the first pad's stick layout - 0 default, 1 southpaw, 2 legacy, 3 legacy southpaw) */
+		void input_abstraction_test_stick_layout(short controller_index, short layout);
+
+		input_abstraction_test_stick_layout(0, (short)a);
+		platform_log("gp %ld phys: stick layout %d", (long)game_time_get(), (int)a);
+	}
 	else if (!strcmp(command, "revertland"))
 	{
 		ph_probe.revert_landing = TRUE;
