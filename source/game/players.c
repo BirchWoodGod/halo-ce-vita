@@ -4816,7 +4816,7 @@ void players_update_before_game(
 				unit = unit_get(player->unit_index);
 				if (!players_globals->input_disabled)
 				{
-					network_player_log_idle_action(iterator.datum_index, action->control_flags);
+					network_player_log_idle_action(iterator.datum_index, action->control_flags); HALO2({ void h2_spec_player_action(long, long, void *); /* port: spec h2/animation.md AN-0, vehicles.md V-3, V-5 (h2_spec_play.c) */ h2_spec_player_action(iterator.datum_index, player->unit_index, action); })
 					/* port: not for the keyboard's action key, which only acts
 					(units.h, UNIT_CONTROL_PORT_ACTION_ONLY_BIT) */
 					if (TEST_FLAG(action->control_flags, _unit_control_action_bit) &&
@@ -4911,6 +4911,7 @@ void players_update_before_game(
 						"c:\\halo\\SOURCE\\game\\players.c",
 						0x2E5,
 						(NONE == control_data.zoom_level) || ((control_data.zoom_level >= 0)));
+					HALO2({ void h2_spec_player_control(long, long, void *); /* port: spec h2/animation.md AN-0 / AN-W, vehicles.md V-3 (h2_spec_play.c) */ h2_spec_player_control(iterator.datum_index, player->unit_index, &control_data); })
 					unit_control(player->unit_index, &control_data);
 				}
 				else if (unit->unit.swarm_actor_index == NONE &&

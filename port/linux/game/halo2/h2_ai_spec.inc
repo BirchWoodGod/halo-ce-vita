@@ -47,7 +47,7 @@ sections of every file):
 
 Round 3 (docs: work/spec/h2 round 3, 2026-12-10; the corrections of the round-1/2 audit):
   - the starting status from the squad's initial order's force combat status (R-AS6);
-  - status 9 for 29 ticks from a target's shot within 40 deg of the line to the actor, not extended by
+  - status 9 for 29 ticks from a target's shot within 60 deg of the line to the actor, not extended by
     later shots (R-AS3b/R-AS3c);
   - seen at once only as measured: idle Jackals, close, in front, not a camouflaged player (P-S1);
   - Grunt flee spells unbroken, their lengths by what started them (G-F2), one grenade at the leader's
@@ -538,7 +538,7 @@ H2_ALIGN void h2_ai_spec_shot(
 
 /* spec h2/ai-model.md R-AS3b (round 3, answers Q-D, measured): the tick of the newest shot, fired on the tick before now
 (9 comes "on the tick after"; one tick more allowed for this engine's update order), that makes this actor's status 9 -
-for the Covenant, its target's live round whose direction is within 40 deg of the line from the shooter to the actor
+for the Covenant, its target's live round whose direction is within 60 deg of the line from the shooter to the actor
 (misses passing near count); for allies, any enemy's shot (64 of 75 within 0-2 ticks; heard: within 22 wu). Dry
 trigger pulls never count: only rounds that left a barrel are kept (h2_ai_spec_shot). NONE: none */
 H2_ALIGN static long spec_threat_tick(struct actor_datum const *actor, long target_unit, long now)
@@ -1404,9 +1404,46 @@ H2_ALIGN real h2_ai_spec_shield_recharge(
 run at one fixed 2.06 wu/s - the 90th percentile and the max both 2.06) and ai-elite.md (Movement: median 2.0-2.1,
 90th percentile 2.53, top 2.6-2.9 wu/s; faster than grunts and marines). This engine moves every biped at the player's
 run speed (Halo 2's 2.25); a Grunt's top in the spec, 2.15-2.3, is that already. The Elite's run here is the bottom of
-its measured top, 2.6 (its moving median comes out near the spec's: see the round's results). Grunts' and others' 1 */
+its measured top, 2.6 (its moving median comes out near the spec's: see the round's results). Grunts' and others' 1.
+(h2-build4) spec h2/animation.md AN-14 / AN-AI (section 4) replaces that: every AI move cycle plays at 1.00 frame an
+update, so each animation has one speed - the unit's move animation now gives it (HALO_H2_SPEC_AI_SPEEDS=0: the round 3
+rule above) */
 #define SPEC_MARINE_RUN_SPEED 2.06f
 #define SPEC_ELITE_RUN_SPEED 2.6f
+
+/* (spec h2/animation.md section 4, measured wu/s) the speed of the move animation the unit plays, by character and
+animation name; 0 none known (the engine's own) */
+H2_ALIGN static real spec_animation_speed(short kind, char const *variant, char const *animation)
+{
+	boolean back = strstr(animation, "move_back") != NULL, side = strstr(animation, "move_left") || strstr(animation, "move_right");
+
+	if (kind == SPEC_KIND_GRUNT)
+	{
+		if (!strncmp(animation, "flee:", 5))
+			return 1.78f;                       /* flee:pistol:move_front, 668 updates */
+		if (!strncmp(animation, "crouch:", 7))
+			return 0.27f;
+		if (!strncmp(animation, "patrol:", 7))
+			return 0.43f;
+		if (back)
+			return 0.99f;
+		if (side)
+			return strstr(animation, "move_left") ? 0.98f : 0.91f;      /* left 0.98, right 0.87-0.95 */
+		if (strstr(animation, "move_front"))
+			return strstr(animation, ":var2") ? 1.31f : strstr(animation, ":var1") ? 1.26f : 1.04f;
+		return 0.0f;
+	}
+	if (kind == SPEC_KIND_ELITE)
+		return strstr(animation, "move_front") ? 2.07f : 0.0f;          /* combat move_front (pistol) 2.07; back ~2.8 n = 14 only */
+	if (kind == SPEC_KIND_MARINE)
+		return strstr(animation, "move_front") ? 2.06f : 0.0f;
+	if (kind == SPEC_KIND_JACKAL)
+		return !strncmp(animation, "patrol:", 7) && strstr(animation, "move_") ? 0.53f : 0.0f;
+	if (!strncmp(variant, "hunter", 6))
+		return back ? 0.44f : strstr(animation, "move_front") ? 0.50f : 0.0f;
+	return 0.0f;
+}
+
 H2_ALIGN real h2_ai_spec_speed_scale(
 	long unit_index,
 	real run_forward_speed)
@@ -1415,6 +1452,7 @@ H2_ALIGN real h2_ai_spec_speed_scale(
 	struct actor_datum *actor;
 	long actor_index;
 	short kind;
+	static int by_animation = -1;
 
 	if (!spec_on() || run_forward_speed <= 0.0f || !(object = object_try_and_get(unit_index)) ||
 		!TEST_FLAG(_object_mask_unit, object->object.type) || ((struct unit_datum *)object)->unit.player_index != NONE ||
@@ -1423,6 +1461,26 @@ H2_ALIGN real h2_ai_spec_speed_scale(
 		return 1.0f;
 	}
 	kind = spec_actor_get(actor_index) ? spec_actor_get(actor_index)->kind : SPEC_KIND_OTHER;
+	if (by_animation < 0)
+		by_animation = !(getenv("HALO_H2_SPEC_AI_SPEEDS") && !atoi(getenv("HALO_H2_SPEC_AI_SPEEDS")));
+	if (by_animation && object->object.animation.animation_graph_index != NONE && object->object.animation.state.index >= 0)
+	{
+		struct animation_graph *graph = animation_graph_definition_get(object->object.animation.animation_graph_index);
+
+		if (object->object.animation.state.index < graph->animations.count)
+		{
+			char const *name = TAG_BLOCK_GET_ELEMENT(&graph->animations, object->object.animation.state.index, struct animation)->name;
+			real speed = spec_animation_speed(kind, spec_variant_name(actor), name);
+
+			/* (the engine moves it at the player's forward run, or back / sideways run - Halo 2's 2.25 / 2.0 / 2.0 -
+			times this) */
+			if (speed > 0.0f)
+				return speed / (strstr(name, "move_front") || !strncmp(name, "flee:", 5) ? run_forward_speed : 2.0f);
+			if (kind == SPEC_KIND_MARINE || kind == SPEC_KIND_ELITE || kind == SPEC_KIND_GRUNT)
+				return kind == SPEC_KIND_MARINE ? SPEC_MARINE_RUN_SPEED / run_forward_speed : kind == SPEC_KIND_ELITE ?
+					2.07f / run_forward_speed : 1.04f / run_forward_speed;
+		}
+	}
 	if (kind == SPEC_KIND_MARINE)
 		return SPEC_MARINE_RUN_SPEED / run_forward_speed;
 	if (kind == SPEC_KIND_ELITE)
@@ -1531,7 +1589,11 @@ H2_ALIGN static void spec_actor_orders(long actor_index)
 	{
 		extern boolean actor_action_try_to_panic(long actor_index, short panic_type, long panic_prop_index, boolean force_flee_transition);
 
-		if (actor->stimuli.panic_type < 8)
+		/* (the Fable milestone A audit's A-8: not a Grunt in a seat - a turret, a vehicle - nor one a command script
+		holds; the spec measured Grunts on foot) */
+		if (actor->stimuli.panic_type < 8 && actor->input.vehicle_index == NONE && !command_script_of_actor(actor_index) &&
+			!(actor->meta.unit_index != NONE && object_try_and_get(actor->meta.unit_index) &&
+			object_get(actor->meta.unit_index)->object.parent_object_index != NONE))
 		{
 			actor->stimuli.panic_type = 8;
 			actor->stimuli.panic_prop_index = s->panic_prop;

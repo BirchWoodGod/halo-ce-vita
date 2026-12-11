@@ -2845,7 +2845,7 @@ void unit_died(
 	struct actor_datum *actor;
 	long equipment_index;
 
-	unit = unit_get(unit_index);
+	unit = unit_get(unit_index); HALO2({ void h2_spec_vehicle_died(long, boolean); /* port: spec h2/vehicles.md V-6 (h2_spec_play.c) */ h2_spec_vehicle_died(unit_index, feigned); })
 	if (!feigned)
 	{
 		unit->unit.feign_death_timer = 0;
@@ -5665,7 +5665,7 @@ boolean unit_update(
 	/* port: the bipeds' unit part (halo_perf_log.h: a vehicle's is not timed) */
 	HALO_PERF_BEGIN(_halo_perf_bipeds_unit);
 
-	unit_verify_vectors(unit_index, "unit-update-begin");
+	unit_verify_vectors(unit_index, "unit-update-begin"); HALO2({ void h2_spec_vehicle_unit_update(long); /* port: Halo 2's vehicle boost each unit update, spec h2/vehicles.md V-3 (h2_spec_play.c) */ h2_spec_vehicle_unit_update(unit_index); })
 
 	++unit->unit.timer;
 
@@ -6960,7 +6960,7 @@ static void unit_ping_animation(
 				biped = biped_get(unit_index);
 				biped_definition = biped_definition_get(biped->definition_index);
 
-				if (TEST_FLAG(biped->biped.flags, _biped_airborne_bit) &&
+				if (HALO2_ELSE(__extension__ ({ boolean h2_spec_death_airborne(long, boolean); /* port: spec h2/animation.md AN-H4 (h2_spec_play.c) */ h2_spec_death_airborne(unit_index, TEST_FLAG(biped->biped.flags, _biped_airborne_bit)); }), TEST_FLAG(biped->biped.flags, _biped_airborne_bit)) &&
 					!TEST_FLAG(
 						biped_definition->biped.flags,
 						_biped_has_no_dying_airborne_bit))
@@ -7364,6 +7364,7 @@ void unit_damage_aftermath(
 			animation_flag = TRUE;
 		}
 
+		HALO2({ void h2_spec_death_cause(long, boolean, boolean); /* port: spec h2/animation.md AN-H4 (h2_spec_play.c) */ h2_spec_death_cause(unit_index, lethal, TEST_FLAG(damage_data->flags, _damage_area_of_effect_bit)); })
 		unit_ping_animation(
 			unit_index,
 			lethal,
