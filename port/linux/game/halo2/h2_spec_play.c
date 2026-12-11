@@ -99,7 +99,7 @@ static int spec_switch(char const *name, int fallback)
 static struct
 {
 	int read;
-	int move, action, swap, reload, frag, boost_lt, melee, boost, riders, caps, yaw, deaths, hatch, vbo, action_remote, log;
+	int move, action, swap, reload, frag, boost_lt, melee, boost, riders, caps, yaw, stick, deaths, hatch, vbo, action_remote, log;
 } sw;
 
 static void spec_switches(void)
@@ -121,6 +121,8 @@ static void spec_switches(void)
 	the step's turn not held; held now, the heading itself: Banshee 142.0, Ghost 167.0 at full look stick, d8-tb /
 	d8-tg in work/h2-build5/impl.md) */
 	sw.yaw = spec_switch("VEHICLE_YAW", 1);
+	/* (h2-build5: spec h2/vehicles.md V-1f, the spec writer's round 4 - the caps scale with the stick) */
+	sw.stick = spec_switch("VEHICLE_STICK", 1);
 	sw.deaths = spec_switch("DEATHS", 1);
 	/* (h2-build5: OFF by default, opt-in - the Banshee's canopy / hatches (not a measured rule), and VBO-1 / VBO-2 of
 	h2_vehicle_boost.c, the brake-light and headlight rules marked as taken from decompilations: the owner's rule keeps
@@ -130,8 +132,8 @@ static void spec_switches(void)
 	/* (HALO_H2_SPEC_ACTION_REMOTE=0: the action delay for this machine's own players only) */
 	sw.action_remote = spec_switch("ACTION_REMOTE", 1);
 	sw.log = getenv("HALO_H2_SPEC_PLAY_LOG") ? atoi(getenv("HALO_H2_SPEC_PLAY_LOG")) : 0;
-	platform_log("h2 spec play: move %d action %d (remote players %d) switch %d reload %d frag %d boost_lt %d melee %d boost %d riders %d caps %d yaw %d deaths %d hatch %d vbo(decompilation-derived) %d",
-		sw.move, sw.action, sw.action_remote, sw.swap, sw.reload, sw.frag, sw.boost_lt, sw.melee, sw.boost, sw.riders, sw.caps, sw.yaw, sw.deaths,
+	platform_log("h2 spec play: move %d action %d (remote players %d) switch %d reload %d frag %d boost_lt %d melee %d boost %d riders %d caps %d yaw %d stick %d deaths %d hatch %d vbo(decompilation-derived) %d",
+		sw.move, sw.action, sw.action_remote, sw.swap, sw.reload, sw.frag, sw.boost_lt, sw.melee, sw.boost, sw.riders, sw.caps, sw.yaw, sw.stick, sw.deaths,
 		sw.hatch, sw.vbo);
 }
 
@@ -469,7 +471,7 @@ void h2_spec_vehicle_cap(long vehicle_index, boolean grounded)
 	struct unit_datum *vehicle, *driver;
 	struct spec_vehicle_cap const *cap = NULL;
 	char const *name;
-	real forward, limit, rate, yaw_limit, boost, off = 0.0f;
+	real forward, limit, reverse, rate, yaw_limit, boost, off = 0.0f;
 	int k;
 
 	if (!spec_level() || !sw.caps || !(vehicle = unit_try_and_get(vehicle_index)) || vehicle->object.type != _object_type_vehicle ||
@@ -494,12 +496,25 @@ void h2_spec_vehicle_cap(long vehicle_index, boolean grounded)
 	forward = dot_product3d(&vehicle->object.translational_velocity, &vehicle->object.forward) * TICKS_PER_SECOND;
 	boost = h2_vehicle_boost_value(vehicle_index);
 	limit = cap->forward;
+	reverse = cap->reverse;
+	/* (spec h2/vehicles.md V-1f, round 4: the speed held scales with the stick like the player's run, cap x (s - 0.25)
+	/ 0.75 - the throttle after the 25 % dead zone (MOVE); the Banshee not below its idle floor 1.80 (V-1g; that floor
+	itself is not built: only ever slowed here). VEHICLE_STICK=0: the caps an upper bound at any stick) */
+	if (sw.stick)
+	{
+		real throttle = vehicle->unit.throttle.i;
+
+		if (throttle >= 0.0f)
+			limit = MAX(cap->forward * throttle, cap->flies ? 1.80f : 0.0f);
+		else
+			reverse = cap->reverse * -throttle;
+	}
 	if (boost > 0.0f)
 		limit = cap->boosted > 0.0f ? cap->forward + (cap->boosted - cap->forward) * boost : 0.0f;
 	if (limit > 0.0f && forward > limit)
 		off = (forward - limit) / TICKS_PER_SECOND;
-	else if (cap->reverse > 0.0f && forward < -cap->reverse)
-		off = (forward + cap->reverse) / TICKS_PER_SECOND;
+	else if (reverse > 0.0f && forward < -reverse)
+		off = (forward + reverse) / TICKS_PER_SECOND;
 	/* (the speed cap level and upright only - not a dive, a drop, a tumble) */
 	if (vehicle->object.up.k <= (cap->flies ? 0.5f : 0.7f) || vehicle->object.forward.k >= 0.26f || vehicle->object.forward.k <= -0.26f)
 		off = 0.0f;
