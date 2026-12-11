@@ -6158,6 +6158,19 @@ flash_done:
 				build->bitmaps[product].sky_added = TRUE;
 			build->bitmaps[product].sky_layer = TRUE;
 		}
+		/* (rfix2) an alpha-blended material's (blend mode 3, 5 premultiplied) albedo product draws its alpha - the
+		base's times the details' (option 7: Valhalla's waterfall, its colour map x its mask) -, so its maps keep
+		theirs: read opaque (only the main menu kept them, HALO_H3_PRODUCT_ALPHA) the product's alpha was 1 and
+		the waterfall a solid white sheet (render-scenes.md RS-2: white streaks only where the water falls).
+		HALO_H3_PRODUCT_ALPHA_BLENDED=0: as before */
+		else if (product != NONE && (blend_mode == 3 || blend_mode == 5) && env_float("HALO_H3_PRODUCT_ALPHA_BLENDED", 1.0f) != 0.0f)
+		{
+			int k;
+
+			for (k = 0; k < 3; k++)
+				if (build->bitmaps[product].sources[k] != NONE)
+					build->bitmaps[build->bitmaps[product].sources[k]].needs_alpha = TRUE;
+		}
 		if (product != NONE)
 		{
 			s->bitmap = product;
