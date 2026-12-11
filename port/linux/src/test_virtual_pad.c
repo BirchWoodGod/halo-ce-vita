@@ -16,6 +16,7 @@ all get it the way they get a real pad (its Guide button too):
     stick left|right X Y MS      a stick at X Y (-1..1, y up) for MS, then centred
     down BUTTON[+..] / up BUTTON  pressed until its "up" (with sticks and other buttons)
     set left|right X Y           a stick put at X Y and left there
+    p2 LINE                      the line played on a second pad (HALO_TEST_VIRTUAL_PAD_SECOND=1)
     mark TEXT                    a line in the log (screenshots are timed by it)
     part                         the start of the next run's lines: the game started
                                  again (SWITCH GAME, SETUP) plays the script from the
@@ -38,6 +39,9 @@ Without the variable nothing here runs.
 void platform_log(char const *format, ...);
 
 static SDL_Joystick *virtual_pad;
+/* (HALO_TEST_VIRTUAL_PAD_SECOND=1: a second pad, played by the lines that
+start "p2 "; the line's pad while it plays) */
+static SDL_Joystick *virtual_pad2, *line_pad;
 
 static int button_named(const char *name)
 {
@@ -72,9 +76,9 @@ static void buttons_set(char *list, int down)
 		int button = button_named(name);
 
 		if (button >= 0)
-			SDL_SetJoystickVirtualButton(virtual_pad, button, down);
+			SDL_SetJoystickVirtualButton(line_pad, button, down);
 		else if (button == -2 || button == -3)
-			SDL_SetJoystickVirtualAxis(virtual_pad, button == -2 ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER :
+			SDL_SetJoystickVirtualAxis(line_pad, button == -2 ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER :
 				SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, down ? SDL_JOYSTICK_AXIS_MAX : SDL_JOYSTICK_AXIS_MIN);
 		else
 			platform_log("virtual pad: no button %s", name);
@@ -102,6 +106,14 @@ static int SDLCALL virtual_pad_thread(void *data)
 		line[strcspn(line, "\r\n")] = '\0';
 		if (!line[0] || line[0] == '#')
 			continue;
+		line_pad = virtual_pad;
+		if (!strncmp(line, "p2 ", 3))
+		{
+			if (!virtual_pad2)
+				continue;
+			memmove(line, line + 3, strlen(line + 3) + 1);
+			line_pad = virtual_pad2;
+		}
 		if (sscanf(line, "%31s", verb) != 1)
 			continue;
 		if (!strcmp(verb, "part"))
@@ -145,11 +157,11 @@ static int SDLCALL virtual_pad_thread(void *data)
 			Sint16 ax = (Sint16)(x * 32767.0), ay = (Sint16)(-y * 32767.0);
 
 			platform_log("virtual pad: stick %s %.2f %.2f %ld ms", what, x, y, ms);
-			SDL_SetJoystickVirtualAxis(virtual_pad, right ? SDL_GAMEPAD_AXIS_RIGHTX : SDL_GAMEPAD_AXIS_LEFTX, ax);
-			SDL_SetJoystickVirtualAxis(virtual_pad, right ? SDL_GAMEPAD_AXIS_RIGHTY : SDL_GAMEPAD_AXIS_LEFTY, ay);
+			SDL_SetJoystickVirtualAxis(line_pad, right ? SDL_GAMEPAD_AXIS_RIGHTX : SDL_GAMEPAD_AXIS_LEFTX, ax);
+			SDL_SetJoystickVirtualAxis(line_pad, right ? SDL_GAMEPAD_AXIS_RIGHTY : SDL_GAMEPAD_AXIS_LEFTY, ay);
 			SDL_Delay((Uint32)ms);
-			SDL_SetJoystickVirtualAxis(virtual_pad, right ? SDL_GAMEPAD_AXIS_RIGHTX : SDL_GAMEPAD_AXIS_LEFTX, 0);
-			SDL_SetJoystickVirtualAxis(virtual_pad, right ? SDL_GAMEPAD_AXIS_RIGHTY : SDL_GAMEPAD_AXIS_LEFTY, 0);
+			SDL_SetJoystickVirtualAxis(line_pad, right ? SDL_GAMEPAD_AXIS_RIGHTX : SDL_GAMEPAD_AXIS_LEFTX, 0);
+			SDL_SetJoystickVirtualAxis(line_pad, right ? SDL_GAMEPAD_AXIS_RIGHTY : SDL_GAMEPAD_AXIS_LEFTY, 0);
 			SDL_Delay(80);
 		}
 		else if ((!strcmp(verb, "down") || !strcmp(verb, "up")) && sscanf(line, "%*s %159s", what) == 1)
@@ -165,8 +177,8 @@ static int SDLCALL virtual_pad_thread(void *data)
 			int right = !strcmp(what, "right");
 
 			platform_log("virtual pad: set %s %.2f %.2f", what, x, y);
-			SDL_SetJoystickVirtualAxis(virtual_pad, right ? SDL_GAMEPAD_AXIS_RIGHTX : SDL_GAMEPAD_AXIS_LEFTX, (Sint16)(x * 32767.0));
-			SDL_SetJoystickVirtualAxis(virtual_pad, right ? SDL_GAMEPAD_AXIS_RIGHTY : SDL_GAMEPAD_AXIS_LEFTY, (Sint16)(-y * 32767.0));
+			SDL_SetJoystickVirtualAxis(line_pad, right ? SDL_GAMEPAD_AXIS_RIGHTX : SDL_GAMEPAD_AXIS_LEFTX, (Sint16)(x * 32767.0));
+			SDL_SetJoystickVirtualAxis(line_pad, right ? SDL_GAMEPAD_AXIS_RIGHTY : SDL_GAMEPAD_AXIS_LEFTY, (Sint16)(-y * 32767.0));
 		}
 		else if (!strcmp(verb, "mark"))
 		{
@@ -223,6 +235,19 @@ void test_virtual_pad_start(void)
 	SDL_SetJoystickVirtualAxis(virtual_pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_JOYSTICK_AXIS_MIN);
 	SDL_SetJoystickVirtualAxis(virtual_pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_JOYSTICK_AXIS_MIN);
 	platform_log("virtual pad: attached (%s), playing %s", desc.name, path);
+	if (getenv("HALO_TEST_VIRTUAL_PAD_SECOND") && atoi(getenv("HALO_TEST_VIRTUAL_PAD_SECOND")) > 0)
+	{
+		desc.name = "Chupathingy test pad 2 (virtual)";
+		id = SDL_AttachVirtualJoystick(&desc);
+		if (id && (virtual_pad2 = SDL_OpenJoystick(id)) != NULL)
+		{
+			SDL_SetJoystickVirtualAxis(virtual_pad2, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_JOYSTICK_AXIS_MIN);
+			SDL_SetJoystickVirtualAxis(virtual_pad2, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_JOYSTICK_AXIS_MIN);
+			platform_log("virtual pad: a second attached (%s): the lines \"p2 ...\"", desc.name);
+		}
+		else
+			platform_log("virtual pad: a second not attached (%s)", SDL_GetError());
+	}
 	SDL_DetachThread(SDL_CreateThread(virtual_pad_thread, "virtual pad", file));
 }
 

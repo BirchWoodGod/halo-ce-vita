@@ -5789,6 +5789,17 @@ static void h2_menu_lobby_update(void)
 			h2_menu_sound(_h2_menu_sound_forward);
 			platform_log("h2 lobby: start game (%s)", h2_menu.game_kind == 0 ? "split screen" : "the host");
 			h2_menu.lobby_again = FALSE;
+#ifdef HALO_GAME_BROWSER
+			/* (the Chupathingy menus' lobby under this one takes no pad
+			presses while this lobby is up - its hidden rows were moved by
+			the same d-pad and A opened Halo CE's screens -, so its START
+			GAME, which lets the held countdown run, is pressed from here) */
+			{
+				extern void lobby_screen_start_from_halo2(void);
+
+				lobby_screen_start_from_halo2();
+			}
+#endif
 			network_game_client_request_immediate_start();
 		}
 		else if (h2_menu.lobby_tab == 1 && h2_menu_pressed(_h2_menu_accept, now))
