@@ -3938,7 +3938,7 @@ static void biped_update_moving(
 						player_get(biped->unit.player_index)->speed_multiplier;
 				}
 
-				crouch = biped->biped.crouch;
+				crouch = biped->biped.crouch; HALO2({ real h2_spec_speed_crouch(long, real); /* port: spec h2/animation.md AN-1b / AN-2 (h2_spec_play.c) */ crouch = h2_spec_speed_crouch(biped_index, crouch); })
 				uncrouch = 1.f - crouch;
 				stun_scale =
 					-(player_information->stun_movement_penalty *
@@ -3966,7 +3966,7 @@ static void biped_update_moving(
 						0.f : player_information->walking_speed;
 					sideways_speed = 0.f;
 				}
-				HALO2({ void h3_anim_ai_move_speeds(long, real *, real *); /* port: spec h3/animation.md AN-16: Halo 3's AI move at their animation's own speed */ h3_anim_ai_move_speeds(biped_index, &forward_speed, &sideways_speed); })
+				HALO2({ void h3_anim_ai_move_speeds(long, real *, real *); /* port: spec h3/animation.md AN-16: Halo 3's AI move at their animation's own speed */ h3_anim_ai_move_speeds(biped_index, &forward_speed, &sideways_speed); }) HALO2({ void h2_spec_player_move(long, real, real, real *, real *); /* port: spec h2/animation.md AN-1c (h2_spec_play.c) */ h2_spec_player_move(biped_index, crouch, player_information->run_sideways_speed, &sideways_speed, &acceleration); })
 
 				physics.acceleration_maximum = acceleration / TICKS_PER_SECOND;
 				physics.movement_desired.i =
@@ -4562,7 +4562,7 @@ boolean biped_update(
 					melee_speedup_ticks = biped->biped.player_melee_ticks >> 2; HALO2({ boolean h3_spec_rules(void); /* port: spec h3/animation-gameplay.md A-4/A-6: Halo 3's melee runs its whole first-person animation (AR: ready again 31 ticks after the press), not 3/4 of it */ if (h3_spec_rules()) melee_speedup_ticks = 0; })
 					biped->biped.player_melee_ticks -= melee_speedup_ticks;
 					biped->biped.player_melee_attack_tick -= melee_speedup_ticks;
-					HALO2({ void h3_anim_player_melee(long, long, char *, char *); /* port: spec h3/animation.md AN-7: ready again when both strikes are over */ h3_anim_player_melee(biped_index, weapon_index, &biped->biped.player_melee_ticks, &biped->biped.player_melee_attack_tick); })
+					HALO2({ void h3_anim_player_melee(long, long, char *, char *); /* port: spec h3/animation.md AN-7: ready again when both strikes are over */ h3_anim_player_melee(biped_index, weapon_index, &biped->biped.player_melee_ticks, &biped->biped.player_melee_attack_tick); }) HALO2({ void h2_spec_play_melee_strike(long, long, char *, char *); /* port: spec h2/animation.md AN-M (h2_spec_play.c) */ h2_spec_play_melee_strike(biped_index, weapon_index, &biped->biped.player_melee_ticks, &biped->biped.player_melee_attack_tick); })
 				}
 				/* port: Stubbs mode's melee, his hands (port/linux/game/stubbs_player.c) */
 				else if (stubbs_mode_active())

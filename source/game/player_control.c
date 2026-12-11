@@ -1539,7 +1539,7 @@ static void get_local_player_input_blob(
 						(controls_enable_crouch ||
 						TEST_FLAG(biped->biped.flags, _biped_airborne_bit) ||
 						magnitude_squared2d(&input->throttle) < 0.98f * 0.98f ||
-						input_abstraction_port_crouch(gamepad_index) HALO2(|| __extension__ ({ boolean h3_anim_spec(void); /* port: spec h3/animation.md AN-2: Halo 3 crouches at a full stick (crouch-walk 0.90 wu/s) */ h3_anim_spec(); }))))
+						input_abstraction_port_crouch(gamepad_index) HALO2(|| __extension__ ({ boolean h3_anim_spec(void); /* port: spec h3/animation.md AN-2: Halo 3 crouches at a full stick (crouch-walk 0.90 wu/s) */ h3_anim_spec(); })) HALO2(|| __extension__ ({ boolean h2_spec_crouch_full_stick(void); /* port: spec h2/animation.md AN-1: Halo 2 crouches at a full stick too (0.90 wu/s, h2_spec_play.c) */ h2_spec_crouch_full_stick(); }))))
 					{
 						SET_FLAG(
 							input->unit_control_flags,

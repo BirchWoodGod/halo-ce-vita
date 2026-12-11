@@ -5468,6 +5468,12 @@ void h2_scripts_update(void)
 	if (h2_thrown_count)
 		crates_thrown_update();
 	h2_ai_update();
+	{
+		/* (the animation/vehicle builder round: the spec rules' state and the tests' probe, h2_spec_play.c) */
+		void h2_spec_play_update(void);
+
+		h2_spec_play_update();
+	}
 	h2_scripts_split_mark(_hs_split_h2_ai);
 	h2_dialogue_update();
 	h2_scripts_split_mark(_hs_split_dialogue);

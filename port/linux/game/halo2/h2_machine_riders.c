@@ -560,8 +560,36 @@ void h2_machine_outside_note(
 	}
 	if (free_slot == NONE)
 	{
-		if (count >= MAXIMUM_OUTSIDE)
+		/* (h2-build4: a Halo 2 level keeps the 64 it had before Halo 3's
+		levels needed more - h2-01b-blast parted from the Halo 2 builds at
+		tick 1498 with 256; HALO_H2_OUTSIDE_256=1: 256 there too) */
+		static int outside_256 = -1;  /* (h2-build5, audit M-5: read once) */
+
+		if (outside_256 < 0)
+			outside_256 = getenv("HALO_H2_OUTSIDE_256") && atoi(getenv("HALO_H2_OUTSIDE_256"));
+		if (count >= MAXIMUM_OUTSIDE || (count >= 64 && !h3_scenario_level() && !outside_256))
+		{
+			/* (HALO_H2_OUTSIDE_LOG: each object left out past the limit, once - the audit's M-5 list) */
+			static long dropped[128];
+			static int dropped_count;
+			int d;
+
+			if (getenv("HALO_H2_OUTSIDE_LOG"))
+			{
+				for (d = 0; d < dropped_count && dropped[d] != object_index; d++)
+					;
+				if (d == dropped_count && dropped_count < 128)
+				{
+					struct object_datum const *left = object_get(object_index);
+
+					dropped[dropped_count++] = object_index;
+					platform_log("outside collision: past the limit (%ld): %08lx %s at %.2f %.2f %.2f not noted", count,
+						(unsigned long)object_index, tag_get_name(left->definition_index), left->object.position.x,
+						left->object.position.y, left->object.position.z);
+				}
+			}
 			return;
+		}
 		free_slot = count;
 		if (getenv("HALO_H2_OUTSIDE_LOG"))
 		{
