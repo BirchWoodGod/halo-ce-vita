@@ -819,9 +819,12 @@ static void play_choose(long unit, real_point3d const *here)
 	}
 	/* (a trigger volume a waiting script tests him in: an encounter's own before the main thread's) */
 	{
-		long best = NONE, by = NONE;
+		long best = NONE, by = NONE, kept_by = NONE;
 		float best_score = 0.0f;
+		static int keep = -1;
 
+		if (keep < 0)
+			keep = !(getenv("HALO_H3_PLAY_GOAL_KEEP") && !atoi(getenv("HALO_H3_PLAY_GOAL_KEEP")));
 		for (i = 0; i < h3s.script_count; i++)
 		{
 			struct h3s_script const *t = &h3s.scripts[i];
@@ -835,6 +838,8 @@ static void play_choose(long unit, real_point3d const *here)
 			if (volume == NONE || strstr(h3s.volumes[volume].name, "out_of_bounds") || strstr(h3s.volumes[volume].name, "kill") ||
 				strstr(h3s.volumes[volume].name, "oob") || player_in_volume(volume))
 				continue;
+			if (h3p.goal_kind == _play_goal_volume && volume == h3p.goal_index)
+				kept_by = i;
 			volume_centre(volume, 0.5f, &middle);
 			/* (h3-camp3: a wait on the volume and on enemy squads being few - 030's sc_drive_dialog_tether: (and (= (ai_task_count
 			obj_drive_cov/main_gate) 0) (volume_test_players tv_drive_vista)) - with him within 20 units of it and those squads
@@ -846,6 +851,11 @@ static void play_choose(long unit, real_point3d const *here)
 			if (best == NONE || score < best_score)
 				best = volume, best_score = score, by = i;
 		}
+		/* (h3-camp6: a volume goal still waited for is kept 10 s - h-030 went between tv_drive_vista and tv_drive_oc4 every
+		1.5 s from 285 s to 405 s (the fight-first rule took vista out within 20 units of it, back in beyond), so the headway
+		clock never ran out and nothing was reached: 120 s and a forced wait. HALO_H3_PLAY_GOAL_KEEP=0: as before) */
+		if (keep && kept_by != NONE && best != h3p.goal_index && h3s.clock >= h3p.goal_since && h3s.clock - h3p.goal_since < 300)
+			best = h3p.goal_index, by = kept_by;
 		if (best != NONE)
 		{
 			real_point3d middle;
