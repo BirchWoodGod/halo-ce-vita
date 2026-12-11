@@ -660,7 +660,7 @@ static boolean walk_drive(long actor_index, struct actor_datum *actor, struct ob
 		return FALSE;
 	if (now < w->yield_until)
 		return FALSE;
-	if (speed > 0.2f)
+	if (speed * TICKS_PER_SECOND > 0.2f)
 		w->speed = w->speed > 0.0f ? 0.9f * w->speed + 0.1f * speed * TICKS_PER_SECOND : speed * TICKS_PER_SECOND;
 	ce_size = (real)sqrt(actor->output.throttle.i * actor->output.throttle.i + actor->output.throttle.j * actor->output.throttle.j);
 	if (ce_size > 0.05f)
