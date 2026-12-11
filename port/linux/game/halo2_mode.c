@@ -1054,7 +1054,20 @@ long halo2_mode_rules_vehicle_set_remap(long vehicle_definition_index, int set, 
 		return -2;
 	if (set == 1)
 		return NONE;
-	if (set == 0 || (set == 2 && team0 == 0 && team1 == 0) ||
+	{
+		static int logged_set = -100, logged_team0 = -100, logged_team1 = -100;
+
+		if (set != logged_set || team0 != logged_team0 || team1 != logged_team1)
+		{
+			platform_log("halo2: vehicles by the variant's set %d (teams %d %d)", set, team0, team1);
+			logged_set = set;
+			logged_team0 = team0;
+			logged_team1 = team1;
+		}
+	}
+	/* (the stock variants carry the Warthog set on the teams too: "untouched" is 0 or the set itself. Halo's own
+	"Warthogs" set cannot be told from the stock one: both make the map's vehicles) */
+	if (set == 0 || (set == 2 && (team0 == 0 || team0 == 2) && (team1 == 0 || team1 == 2)) ||
 		(getenv("HALO_H2_VEHICLE_SET_ALL") && atoi(getenv("HALO_H2_VEHICLE_SET_ALL"))))
 	{
 		return vehicle_definition_index;
