@@ -1994,7 +1994,9 @@ static void play_update(long unit)
 					}
 				}
 			}
-			if (h3s.clock - h3p.goal_since > 600 && h3p.goal_kind == _play_goal_device)
+			/* (h3-camp7: 20 s from the goal's choice gave up a device reached after a 23 s walk on its first tick there
+			(t8-010i, the dam's generator): 20 s of it, and at least 10 s pressing at it) */
+			if (h3s.clock - h3p.goal_since > 600 && h3s.clock - h3p.at_goal_since > 300 && h3p.goal_kind == _play_goal_device)
 				play_give_up("pressed 20 s, the script still waits");
 			/* (a vehicle he cannot get into: another goal - the wait's other way, a volume -) */
 			if (h3p.goal_kind == _play_goal_vehicle && h3p.vehicle_told && h3s.clock - h3p.at_goal_since > 600)
