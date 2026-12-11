@@ -582,6 +582,8 @@ static struct
 	long part_save_at;      /* (h3-play: a checkpoint asked at this clock after a walked part switch, 0 none) */
 	boolean remake_ground;  /* (h3-camp4, Fable R5: the player of a level made again on another BSP put on its ground next tick) */
 	long remake_ground_since;
+	long remake_fallback_at, remake_saves_at;  /* (h3-camp5: the not-safe save's clock after a remake, the saves seen then) */
+	long remake_holds;      /* (h3-camp5: ticks the made BSP was kept at another's bounds, segment_check) */
 	long remake_deaths;     /* (h3-camp4: deaths since the level was made again with no checkpoint after it) */  /* (round 4: squads past the encounters' limit kept, placed in a finished squad's encounter) */
 	short group_parent[H3S_MAXIMUM_GROUPS];
 	long group_count;
@@ -1038,6 +1040,7 @@ static void devices_checkpoint(boolean restore);
 struct collision_result;
 static boolean floor_probe(real_point3d const *point, float depth, boolean objects, boolean seams, struct collision_result *hit);
 boolean h3_campaign_point_killed(real_point3d const *point);
+static void devices_control_set(long name, float value);
 static boolean devices_automatic_position(long name, float *value);
 
 /* ---------- private code: objectives' places (migration)
@@ -4348,6 +4351,7 @@ static void script_run_steps(long script, long tick)
 				h3s.device_known[name] = TRUE;
 				h3s.device_serial[name]++;
 				h3s.device_immediate[name] = (step->a & (1L << 16)) != 0;
+				devices_control_set(name, value);
 				/* (device_animate_position DEVICE POSITION TIME ACCELERATION DECELERATION ..: the time it takes) */
 				if (step->a & (1L << 17))
 				{
@@ -6218,6 +6222,34 @@ static void segment_check(real_point3d const *point)
 		h3s.outside_checks = 0;
 		return;
 	}
+	/* (h3-camp5, Fable camp4 C2: the made BSP kept while he is in one of its clusters with its floor within 4 units under him -
+	the parts' seam rule (parts_switch_check) for a mission made a BSP at a time. On 100 the other BSP's cluster bounds reach
+	over the made one's ground: the level was made again on BSP 2 where BSP 2 has no floor under him (every run at 244 s),
+	and five times in 80 s between BSP 2 and 3 around lock A. HALO_H3_REMAKE_SEAM_FLOOR=0: at the other's bounds, as before) */
+	if (!(getenv("HALO_H3_REMAKE_SEAM_FLOOR") && !atoi(getenv("HALO_H3_REMAKE_SEAM_FLOOR"))))
+	{
+		struct location location;
+		struct collision_result collision;
+		real_point3d from = *point;
+		real_vector3d down = { 0.0f, 0.0f, -4.0f };
+
+		from.z += 0.5f;
+		scenario_location_from_point(&location, &from);
+		if (location.cluster_index != NONE &&
+			collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) | FLAG(_collision_test_objects_bit) |
+				FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_machines_bit), &from, &down, NONE, &collision))
+		{
+			static long told = -1000;
+
+			if (h3s.clock - told > 300 || h3s.clock < told)
+				run_event("seam", "the player at %.1f %.1f %.1f is inside structure BSP %ld's cluster bounds but stands in BSP %ld's cluster %d on its "
+					"floor (z %.2f): BSP %ld kept", point->x, point->y, point->z, bsp, made, (int)location.cluster_index, collision.point.z, made);
+			told = h3s.clock;
+			h3s.outside_checks = 0;
+			h3s.remake_holds++;
+			return;
+		}
+	}
 	if (!h3s.outside_checks)
 	{
 		memcpy(h3s.outside_point, p, sizeof(h3s.outside_point));
@@ -7928,6 +7960,74 @@ void h3_campaign_update(void)
 			h3s.remake_ground_since = h3s.clock;
 		from.z += 0.5f;
 		found = floor_probe(&from, 80.0f, TRUE, FALSE, &hit);
+		/* (h3-camp5, Fable camp4 C2: on 100 the level made again on BSP 2 at a walked crossing (-204.6 111.3 12.2) found no
+		ground within 80 units under him in every run - that BSP's floor there is ABOVE his feet (BSP 0's ground was lower; the
+		start that worked at r5route-t7-100 stood on 14.4) - and he hung there 22 s until an assist, with no checkpoint. Now, with
+		none under him: a floor within 6 units over his feet, under the start or 1.5 / 3 units to a side (8 ways), the nearest
+		in a cluster; logged with the cluster at the start. HALO_H3_REMAKE_GROUND_WIDE=0: under him only, as round 4) */
+		if (!found && !(getenv("HALO_H3_REMAKE_GROUND_WIDE") && !atoi(getenv("HALO_H3_REMAKE_GROUND_WIDE"))))
+		{
+			struct location location;
+			struct collision_result probe;
+			float best = 1.0e9f;
+			int ring, way;
+
+			scenario_location_from_point(&location, &from);
+			for (ring = 0; ring < 3; ring++)
+			{
+				for (way = 0; way < (ring ? 8 : 1); way++)
+				{
+					real_point3d top = point;
+					float score;
+
+					top.x += (ring * 1.5f) * cosf(way * 0.785398f);
+					top.y += (ring * 1.5f) * sinf(way * 0.785398f);
+					top.z += 6.0f;
+					if (!floor_probe(&top, 86.0f, TRUE, FALSE, &probe))
+						continue;
+					{
+						struct location at;
+						real_point3d on = probe.point;
+
+						on.z += 0.5f;
+						scenario_location_from_point(&at, &on);
+						if (at.cluster_index == NONE)
+							continue;
+					}
+					score = fabsf(probe.point.z - point.z) + ring * 1.5f;
+					if (score < best)
+						best = score, hit = probe, found = TRUE;
+				}
+			}
+			if (h3s.clock - h3s.remake_ground_since == 0 || found)
+				run_event("seam", "the level made again on structure BSP %ld: the start %.1f %.1f %.1f is in cluster %d; under him nothing within 80; "
+					"the nearest floor over his feet or beside him: %s %.1f %.1f %.1f", h3_level_made_bsp(), point.x, point.y, point.z,
+					(int)location.cluster_index, found ? "at" : "none", found ? hit.point.x : 0.0f, found ? hit.point.y : 0.0f, found ? hit.point.z : 0.0f);
+			if (found)
+			{
+				struct object_datum *body;
+				long player0 = local_player_get_player_index(0);
+				long unit0 = player0 != NONE ? player_get(player0)->unit_index : NONE;
+
+				if (unit0 != NONE && (body = object_try_and_get(unit0)) != NULL && body->object.parent_object_index == NONE)
+				{
+					real_point3d onto = hit.point;
+
+					onto.z += 0.05f;
+					object_set_position(unit0, &onto, NULL, NULL);
+					body->object.translational_velocity.i = body->object.translational_velocity.j = body->object.translational_velocity.k = 0.0f;
+					h3s.lifted++;
+					run_event("seam", "the level made again on structure BSP %ld: the player's start %.1f %.1f %.1f put on the floor at %.1f %.1f %.1f "
+						"(raised %.1f)", h3_level_made_bsp(), point.x, point.y, point.z, onto.x, onto.y, onto.z, onto.z - point.z);
+				}
+				h3s.remake_ground = FALSE;
+				if (!h3s.part_save_at)
+					h3s.part_save_at = h3s.clock + 30;
+				h3s.remake_fallback_at = h3s.clock + 330;
+				h3s.remake_saves_at = game_state_port_checkpoints_saved();
+				goto remake_later;
+			}
+		}
 		if (!found && h3s.clock - h3s.remake_ground_since < 90)
 			goto remake_later;
 		h3s.remake_ground = FALSE;
@@ -7953,9 +8053,46 @@ void h3_campaign_update(void)
 					h3_level_made_bsp(), point.x, point.y, point.z);
 			if (!h3s.part_save_at)
 				h3s.part_save_at = h3s.clock + 30;
+			h3s.remake_fallback_at = h3s.clock + 330;
+			h3s.remake_saves_at = game_state_port_checkpoints_saved();
 		}
 	}
 remake_later:
+	/* (h3-camp5, Fable camp4 C2: the safe save asked after a remake is refused while enemies fight near him (t2-100: asked at
+	287.6 s, none in the 42 s after), and a death then began the level again - no checkpoint since the remake. 10 s on with
+	none saved: once he stands on ground with no living enemy within 15 units, a save that does not wait for the engine's
+	safety rule (main_save_map_nonsafe). STAND-IN for Halo 3's saves at its zone loads. HALO_H3_REMAKE_SAVE=0: not) */
+	if (h3s.remake_fallback_at && h3s.clock >= h3s.remake_fallback_at && (h3s.clock % 15) == 0)
+	{
+		long player = local_player_get_player_index(0);
+		long unit = player != NONE ? player_get(player)->unit_index : NONE;
+		struct object_datum *body = unit != NONE ? object_try_and_get(unit) : NULL;
+
+		if (game_state_port_checkpoints_saved() != h3s.remake_saves_at || (getenv("HALO_H3_REMAKE_SAVE") && !atoi(getenv("HALO_H3_REMAKE_SAVE"))) ||
+			h3s.clock - h3s.remake_fallback_at > 9000)
+			h3s.remake_fallback_at = 0;
+		else if (body && body->object.type == _object_type_biped && body->object.parent_object_index == NONE &&
+			!TEST_FLAG(body->object.damage_flags, _object_dead_bit) && biped_get(unit)->biped.airborne_ticks == 0)
+		{
+			struct object_iterator iterator;
+			struct object_datum *other;
+			boolean near = FALSE;
+
+			object_iterator_new(&iterator, _object_mask_biped, 0);
+			while (!near && (other = object_iterator_next(&iterator)) != NULL)
+				near = iterator.index != unit && !TEST_FLAG(other->object.damage_flags, _object_dead_bit) &&
+					game_team_is_enemy(body->object.owner_team_index, other->object.owner_team_index) &&
+					distance_squared3d(&other->object.position, &body->object.position) < 15.0f * 15.0f;
+			if (!near)
+			{
+				h3s.remake_fallback_at = 0;
+				main_save_map_nonsafe();
+				h3s.checkpoint.asked++;
+				run_event("save", "no checkpoint since the level was made again on structure BSP %ld: one asked (not safe: no enemy within 15 units, "
+					"standing)", h3_level_made_bsp());
+			}
+		}
+	}
 	if (h3s.part_save_at && h3s.clock >= h3s.part_save_at)
 	{
 		/* (h3-play round 2, Fable C1: a safe save - main_save_map_no_timeout is Halo's game_save_no_timeout: the game saves
@@ -8087,6 +8224,12 @@ static struct
 	/* (h3-play round 2: a mission's - the player killed in an enabled kill trigger or below the made BSP's world) */
 	long campaign_kills, campaign_put_back, campaign_unplaced;
 } h3k;
+
+/* (h3-camp5, the play harness) the put-backs so far */
+static long campaign_put_backs(void)
+{
+	return h3k.campaign_put_back;
+}
 
 void h3_kill_volumes_gather(struct h3_cache *cache, unsigned long scenario)
 {
@@ -8251,6 +8394,12 @@ static void campaign_kills_update(void)
 		put_back_run = 0;
 	}
 	if (!object || TEST_FLAG(object->object.damage_flags, _object_dead_bit) || h3s.switching || !bsp)
+		return;
+	/* (h3-camp5, Fable camp4 C8: the harness's move into another structure BSP's volume is not judged by the made BSP's world
+	until that BSP is made (segment_check takes 3 ticks; 1 s at most): a-100 was put "below the world" of BSP 3 at the beach
+	volume and put back 205 units away, six times. HALO_H3_ASSIST_GRACE=0: judged at once, as before) */
+	if (h3r.pending_volume != NONE && h3_level_made_bsp() == h3r.pending_made && h3s.clock >= h3r.last_move && h3s.clock - h3r.last_move < 30 &&
+		!(getenv("HALO_H3_ASSIST_GRACE") && !atoi(getenv("HALO_H3_ASSIST_GRACE"))))
 		return;
 	if (logged_bsp != global_structure_bsp_index)
 	{
