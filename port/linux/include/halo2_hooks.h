@@ -279,6 +279,11 @@ the level but not the effects drawn over it (h3_frame.c) */
 #define HALO2_HOOK_EFFECTS_BEGIN(primary) \
 	{ boolean halo3_mode_active(void); void h3_frame_effects_begin(void); \
 	if ((primary) && halo3_mode_active()) h3_frame_effects_begin(); }
+/* (render.c, rfix3: after the particles and contrails, before the sorted transparents) the frame as it stands
+kept again: what the particles added glows (h3_frame.c's effects_bloom) */
+#define HALO2_HOOK_PARTICLES_END(primary) \
+	{ boolean halo3_mode_active(void); void h3_frame_particles_end(void); \
+	if ((primary) && halo3_mode_active()) h3_frame_particles_end(); }
 
 /* (tag_validate.c, a block's count) a Halo 2 level's scenario's object
 blocks past Halo CE's maximums kept; (cache_files.c) asked for before a
@@ -447,6 +452,7 @@ void platform_log(const char *format, ...);
 #define HALO2_HOOK_TOOL_MAXIMUMS(header)
 #define HALO2_HOOK_BLOOM(primary)
 #define HALO2_HOOK_EFFECTS_BEGIN(primary)
+#define HALO2_HOOK_PARTICLES_END(primary)
 #define HALO2_HOOK_FP_OFFSET(weapon_definition, node_matrices, node_count)
 #define HALO2_DRAW_LABEL(pass, shader)
 #define HALO2_DRAW_LABEL_MODEL(model_index, lighting, flags, first_person)

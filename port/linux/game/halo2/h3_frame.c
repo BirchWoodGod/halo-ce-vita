@@ -82,6 +82,8 @@ boolean h3_level_direct_loaded(void);
 void (*halo_h3_frame_pass)(struct halo_h3_frame_parameters const *parameters, float measured[2]);
 void (*halo_h3_frame_float)(int on);
 void (*halo_h3_frame_effects_mark)(void);
+/* (rfix3; d3d8_gl.c sets it: the frame after the particles and contrails, kept - h3_frame_particles_end) */
+void (*halo_h3_frame_particles_mark)(void);
 /* (round 12; d3d8_gl.c sets it: the frame's colour as it stands, copied for the next pass) */
 void (*halo_h3_frame_keep)(void);
 /* (the renderer's anisotropy when the player chose none: d3d8_gl.c; h3_level.c sets it) */
@@ -269,6 +271,15 @@ void h3_frame_effects_begin(void)
 	with the scene) */
 	if (effects && halo_h3_frame_effects_mark && h3_frame_enabled() && !h3_menu_scene())
 		halo_h3_frame_effects_mark();
+}
+
+/* (rfix3) after the particles and contrails, before the sorted transparents (render.c): the frame kept again, so the
+pass blooms what the particles added - muzzle flashes, explosion fire - and not the transparents after them (a
+waterfall's sheet, glass) */
+void h3_frame_particles_end(void)
+{
+	if (halo_h3_frame_particles_mark && h3_frame_enabled() && !h3_menu_scene())
+		halo_h3_frame_particles_mark();
 }
 
 void h3_frame_visr_set(int on)
@@ -710,6 +721,16 @@ void h3_frame_render(void)
 	parameters.bloom_inherent = f->bloom_inherent;
 	parameters.bloom_intensity = frame_state.bloom ? f->bloom_intensity * frame_state.bloom_scale : 0.0f;
 	memcpy(parameters.bloom_colors, f->bloom_colors, sizeof(parameters.bloom_colors));
+	/* (rfix3) the effects' light in the bloom. Halo 3 draws its effects into the frame's high-range light before the
+	bloom chain (render-frame.md RF-1 step 8, RF-5) and its muzzle flashes and explosion fire are sums of light on top
+	of the scene (render-effects.md RE-2, RE-3: additive x alpha) - past white where they stack, so they glow: the
+	original's soft glow round a burst's flash and a frag's fire. Here they are drawn after the mark (effects_mark)
+	into the root frame, added after the exposure and held at white (d3d8_gl.c's light pass): under the bloom point
+	(1.2 on Sandtrap), they gave no glow. Now the light each effect adds, times HALO_H3_EFFECTS_BLOOM more (4: a
+	STAND-IN - the effects' own high-range intensity is not read; fitted by eye to the factory's fx-ar and fx-frag+1
+	frames), is put into the bloom's source - the picture's own light as before, the exposure meter's intensity as
+	before (its alpha). 0: as before. Not on the main menu (its effects are drawn in its own pass) */
+	parameters.effects_bloom = h3_menu_scene() ? 0.0f : setting_float("HALO_H3_EFFECTS_BLOOM", 4.0f);
 	/* (final_composite's defaults: white, linear, quadratic, cubic) */
 	parameters.tone[0] = frame_state.tone ? 1.4938015821857215f : 1.0f;
 	parameters.tone[1] = frame_state.tone ? 1.0041494251232542f : 1.0f;

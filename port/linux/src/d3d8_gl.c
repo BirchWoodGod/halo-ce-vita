@@ -9769,6 +9769,7 @@ curve, the display's encode - into the frame. */
 extern void (*halo_h3_frame_pass)(struct halo_h3_frame_parameters const *parameters, float measured[2]);
 extern void (*halo_h3_frame_float)(int on);
 extern void (*halo_h3_frame_effects_mark)(void);
+extern void (*halo_h3_frame_particles_mark)(void);
 extern void (*halo_h3_frame_keep)(void);
 
 enum
@@ -9795,6 +9796,9 @@ static struct
 	/* (the frame before its effects, h3_frame_effects_mark: kept this frame) */
 	GLuint before;
 	BOOL before_valid;
+	/* (rfix3: the frame after the particles and contrails, h3_frame_particles_mark: kept this frame) */
+	GLuint particles;
+	BOOL particles_valid;
 	/* (the main menu: the frame as h3_frame_keep copied it, before that menu's effects were drawn) */
 	GLuint kept;
 	GLsizei kept_width, kept_height;
@@ -9864,6 +9868,42 @@ static void h3_frame_effects_mark(void)
 	h3_frame_state.before_valid = TRUE;
 }
 
+/* (rfix3, h3_frame_particles_end: after the particles and contrails) the float frame as it stands copied again: the
+pass blooms what was added between the two marks */
+static void h3_frame_particles_mark(void)
+{
+	struct render_target_entry *back_buffer;
+	GLsizei width, height;
+	GLint draw = 0, read = 0;
+	GLboolean scissor;
+
+	h3_frame_state.particles_valid = FALSE;
+	if (!h3_frame_state.before_valid || !device.gl_ready || !h3_frame_state.float_on || !device.render_target ||
+		device.render_target->Data != device.back_buffer.Data || !h3_frame_state.particles)
+	{
+		return;
+	}
+	back_buffer = render_target_get(&device.back_buffer);
+	if (!back_buffer)
+		return;
+	width = (GLsizei)back_buffer->target.gl_width;
+	height = (GLsizei)back_buffer->target.gl_height;
+	if (width != h3_frame_state.width || height != h3_frame_state.height)
+		return;
+	scissor = glIsEnabled(GL_SCISSOR_TEST);
+	glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
+	glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
+	glDisable(GL_SCISSOR_TEST);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0));
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer_get(h3_frame_state.particles, 0));
+	glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)draw);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)read);
+	if (scissor)
+		glEnable(GL_SCISSOR_TEST);
+	h3_frame_state.particles_valid = TRUE;
+}
+
 /* the frame's target a float one (on) or the bytes it was */
 static void h3_frame_float(int on)
 {
@@ -9917,6 +9957,9 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"uniform vec4 visr, visr_color;\n"   /* (ODST's VISR: on, radius; its outline color) */
 		"uniform sampler2D before;\n"      /* (the frame before its effects) */
 		"uniform int has_before;\n"
+		"uniform float effects_bloom;\n"     /* (rfix3) */
+		"uniform sampler2D particles;\n"     /* (rfix3: the frame after the particles and contrails) */
+		"uniform int has_particles;\n"
 		"uniform vec4 sky_ground;\n"         /* (the main menu: on, a level plane's height, the inscatter's scale) */
 		"uniform vec4 sky_radius[6];\n"     /* (round 24, mode_sky 2: the sky model's distance by elevation, 5 degree bins from -30) */
 		"out vec4 color;\n"
@@ -10015,13 +10058,21 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"		float fade = exp2(-pow(distance / visr.y, 8.0)) * smoothstep(0.8, 1.5, distance);\n"
 		"		c += gradient * fade * visr_color.rgb;\n"
 		"	}\n"
+		"	float bloom_more = 1.0;\n"
 		"	if (has_before != 0)\n"
 		"	{\n"
 		"		vec3 s = sqrt(max(c, vec3(0.0)));\n"
 		"		vec3 t = clamp(s + effects, vec3(0.0), max(s, vec3(1.0)));\n"
+		/* (rfix3: the light the effects add, unheld, times effects_bloom more into the bloom's source: this
+		target's alpha, the bloom's colour's multiplier - h3_frame.c's effects_bloom) */
+		"		vec3 flash = has_particles != 0 ? max(texelFetch(particles, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.0)) -\n"
+		"			max(texelFetch(before, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.0)) : vec3(0.0);\n"
+		"		vec3 lit = s + max(flash, vec3(0.0));\n"
+		"		vec3 added = max(lit * lit - s * s, vec3(0.0));\n"
 		"		c = t * t;\n"
+		"		bloom_more = 1.0 + effects_bloom * dot(added, vec3(0.299, 0.587, 0.114)) / max(dot(c, vec3(0.299, 0.587, 0.114)), 0.0001);\n"
 		"	}\n"
-		"	color = vec4(c, 1.0);\n"
+		"	color = vec4(c, bloom_more);\n"
 		"}\n";
 	static const char *source =
 		"in vec2 texcoord;\n"
@@ -10031,15 +10082,20 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"out vec4 color;\n"
 		"void main()\n"
 		"{\n"
-		"	vec3 c = vec3(0.00000001);\n"
-		"	c += texture(picture, texcoord + step_size * vec2(-1.0, -1.0)).rgb;\n"
-		"	c += texture(picture, texcoord + step_size * vec2(1.0, -1.0)).rgb;\n"
-		"	c += texture(picture, texcoord + step_size * vec2(-1.0, 1.0)).rgb;\n"
-		"	c += texture(picture, texcoord + step_size * vec2(1.0, 1.0)).rgb;\n"
+		"	vec3 c = vec3(0.00000001), more = vec3(0.00000001);\n"
+		"	vec4 t;\n"
+		/* (rfix3: alpha the light pass's bloom multiplier - the effects' light: the colour bloomed is the light
+		times it; the meter's intensity, the alpha out, the light's own) */
+		"	t = texture(picture, texcoord + step_size * vec2(-1.0, -1.0)); c += t.rgb; more += t.rgb * max(t.a, 1.0);\n"
+		"	t = texture(picture, texcoord + step_size * vec2(1.0, -1.0)); c += t.rgb; more += t.rgb * max(t.a, 1.0);\n"
+		"	t = texture(picture, texcoord + step_size * vec2(-1.0, 1.0)); c += t.rgb; more += t.rgb * max(t.a, 1.0);\n"
+		"	t = texture(picture, texcoord + step_size * vec2(1.0, 1.0)); c += t.rgb; more += t.rgb * max(t.a, 1.0);\n"
 		"	c *= 0.25;\n"
+		"	more *= 0.25;\n"
 		"	float intensity = dot(c, vec3(0.299, 0.587, 0.114));\n"
-		"	float bloom = max(intensity * curve.y, intensity - curve.x);\n"
-		"	color = vec4(c * (bloom / intensity), intensity);\n"
+		"	float bloomed = dot(more, vec3(0.299, 0.587, 0.114));\n"
+		"	float bloom = max(bloomed * curve.y, bloomed - curve.x);\n"
+		"	color = vec4(more * (bloom / bloomed), intensity);\n"
 		"}\n";
 	static const char *blur =
 		"in vec2 texcoord;\n"
@@ -10184,6 +10240,8 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		glUniform1i(glGetUniformLocation(h3_frame_state.programs[H3_FRAME_LIGHT_PROGRAM], "before"), 2);
 		/* (integration build: the campaign's frame before its effects on unit 2, the main menu's kept frame on 3) */
 		glUniform1i(glGetUniformLocation(h3_frame_state.programs[H3_FRAME_LIGHT_PROGRAM], "frame_kept"), 3);
+		/* (rfix3: the frame after the particles on 4) */
+		glUniform1i(glGetUniformLocation(h3_frame_state.programs[H3_FRAME_LIGHT_PROGRAM], "particles"), 4);
 		glUseProgram(h3_frame_state.programs[H3_FRAME_COMPOSITE_PROGRAM]);
 		glUniform1i(glGetUniformLocation(h3_frame_state.programs[H3_FRAME_COMPOSITE_PROGRAM], "light"), 0);
 		glUniform1i(glGetUniformLocation(h3_frame_state.programs[H3_FRAME_COMPOSITE_PROGRAM], "small"), 1);
@@ -10202,6 +10260,7 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		glGenTextures(1, &h3_frame_state.depth_copy);
 		glGenTextures(1, &h3_frame_state.meter);
 		glGenTextures(1, &h3_frame_state.before);
+		glGenTextures(1, &h3_frame_state.particles);
 		for (i = 0; i < 3; i++)
 			glGenTextures(2, h3_frame_state.blooms[i]);
 		glBindTexture(GL_TEXTURE_2D, h3_frame_state.meter);
@@ -10218,6 +10277,9 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
 		glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, width, height, 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, NULL);
 		glBindTexture(GL_TEXTURE_2D, h3_frame_state.before);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_HALF_FLOAT, NULL);
+		glBindTexture(GL_TEXTURE_2D, h3_frame_state.particles);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
 		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_HALF_FLOAT, NULL);
 		for (i = 0; i < 3; i++)
@@ -10326,6 +10388,12 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	glBindTexture(GL_TEXTURE_2D, h3_frame_state.before);
 	glBindSampler(2, h3_frame_state.nearest);
 	glUniform1i(glGetUniformLocation(program, "has_before"), h3_frame_state.before_valid);
+	glUniform1f(glGetUniformLocation(program, "effects_bloom"), parameters->effects_bloom);
+	glActiveTexture(GL_TEXTURE4);
+	glBindTexture(GL_TEXTURE_2D, h3_frame_state.particles);
+	glBindSampler(4, h3_frame_state.nearest);
+	glUniform1i(glGetUniformLocation(program, "has_particles"), h3_frame_state.before_valid && h3_frame_state.particles_valid);
+	h3_frame_state.particles_valid = FALSE;
 	h3_frame_state.before_valid = FALSE;
 	/* (the kept frame, only where h3_frame_keep made one this size: else the branch is as it was) */
 	memcpy(sky_ground, parameters->sky_ground, sizeof(sky_ground));
@@ -10393,6 +10461,10 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 		glUniform4fv(glGetUniformLocation(program, "visr_color"), 1, parameters->visr_color);
 	}
 	glDrawArrays(GL_TRIANGLES, 0, 3);
+	glActiveTexture(GL_TEXTURE4);
+	glBindTexture(GL_TEXTURE_2D, 0);
+	glBindSampler(4, 0);
+	glActiveTexture(GL_TEXTURE0);
 
 	/* the bloom's source, a quarter the frame */
 	program = h3_frame_state.programs[H3_FRAME_SOURCE_PROGRAM];
@@ -10531,6 +10603,7 @@ __attribute__((constructor)) static void halo3_frame_install(void)
 	halo_h3_frame_pass = h3_frame_pass;
 	halo_h3_frame_float = h3_frame_float;
 	halo_h3_frame_effects_mark = h3_frame_effects_mark;
+	halo_h3_frame_particles_mark = h3_frame_particles_mark;
 	halo_h3_frame_keep = h3_frame_keep;
 }
 
