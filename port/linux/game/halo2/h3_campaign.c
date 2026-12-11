@@ -6569,6 +6569,22 @@ static long wait_device(unsigned long datum, unsigned char const *walked, int de
 		return index >= 0 && index < h3s.object_count && !h3s.device_known[index] && h3s.objects[index].has_position &&
 			(h3s.objects[index].type == 7 || h3s.objects[index].type == 8) && !walked[index] ? index : NONE;
 	}
+	/* (h3-camp7: a device group's value - 010's vs_dam_jail_rescue waits for (<= (device_group_get dg_cov_dam_generator) 0),
+	which the player sets at dc_cov_dam_generator: a named, powered control of that group. t5-010i stood 120 s, then forced) */
+	if (function == _h3s_device_group_get)
+	{
+		long group = expression_index(expression_at(argument)), k;
+
+		for (k = 0; group >= 0 && k < h3dk.count; k++)
+		{
+			long name = h3dk.c[k].name;
+
+			if (h3dk.c[k].position_group == group && devices_control_powered(k) && name >= 0 && name < h3s.object_count &&
+				h3s.objects[name].has_position && !walked[name])
+				return name;
+		}
+		return NONE;
+	}
 	for (; argument != 0xFFFFFFFFUL && expression_at(argument); argument = expression_next(expression_at(argument)))
 	{
 		long found = wait_device(argument, walked, depth + 1);
