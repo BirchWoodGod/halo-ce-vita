@@ -55,6 +55,7 @@ damage effect, shield and body before and after).
 */
 
 #include "cseries.h"
+#include "game/game.h"
 #include "game/game_globals.h"
 #include "objects/damage.h"
 #include "objects/damage_effect_definitions.h"
@@ -1270,6 +1271,78 @@ TRUE with the spec's damage rules on when the object it is stuck to is an infant
 mode's attached detonation damage). Combined build, the Fable milestone A audit's A-1: the spec measured bipeds only,
 so vehicles (a Scorpion, Wraith, Banshee, Phantom, turret) and Hunters (never measured) take the grenade's ordinary
 damage. HALO_H2_STUCK_KILLS_ALL_UNITS=1: every unit, as round 3 had it */
+/* h2-build6 (spec round 4, D-15b corrected, E-52 in the spec): the attached effect is 400 raw points through the
+normal shield / body rules (an explosion's x0.5 on a shield: shield 70 = 140 raw, body 260 -> a full MP Spartan or
+Elite dies, 3 of 3; a 3x overshield, 210 points, survives with 9.45 left) and it is for bipeds only - on a Ghost,
+Wraith, Banshee, Warthog or Scorpion it did nothing (0 of 10; the grenade's ordinary blast is what hurts a vehicle).
+So not "killed outright": HALO_H2_SPEC_STUCK (ON; =0 the round-3 kill as before). Hunters (not measured) and the
+other units (turrets...) keep the effect's own damage. The stuck object noted for the damage that follows at once
+(projectiles.c calls object_cause_damage right after this) */
+static struct { long object; long tick; } h2_spec_stuck = { NONE, 0 };
+
+static int h2_spec_stuck_400(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+	{
+		char const *own = getenv("HALO_H2_SPEC_STUCK"), *all = getenv("HALO_H2_SPEC_PLAY");
+
+		on = own && *own ? atoi(own) != 0 : !(all && *all && !atoi(all));
+	}
+	return on;
+}
+
+H2_ALIGN void h2_spec_stuck_damage(long object_index, long definition_index, unsigned long damage_flags, real *total_damage)
+{
+	struct object_datum *object;
+	char const *name, *slash;
+	static char const *const vehicles[] = { "ghost", "wraith", "banshee", "warthog", "scorpion" };
+	size_t k;
+
+	if (HALO_ENV_ONCE("HALO_H2_SPEC_VEHICLE_DAMAGE_LOG") && (object = object_try_and_get(object_index)) != NULL &&
+		object->object.type == _object_type_vehicle)
+	{
+		platform_log("h2 spec vehicle damage %ld: %s %08lx takes %s %.3f (area %d) body %.1f",
+			(long)game_time_get(), tag_get_name(object->definition_index), (unsigned long)object_index,
+			definition_index != NONE ? tag_get_name(definition_index) : "-", *total_damage,
+			TEST_FLAG(damage_flags, _damage_area_of_effect_bit) ? 1 : 0, object->object.body_vitality);
+	}
+	if (h2_spec_stuck.object == NONE || h2_spec_stuck.object != object_index || h2_spec_stuck.tick != (long)game_time_get() ||
+		TEST_FLAG(damage_flags, _damage_area_of_effect_bit))
+	{
+		return;
+	}
+	h2_spec_stuck.object = NONE;
+	if (!(object = object_try_and_get(object_index)))
+		return;
+	name = tag_get_name(object->definition_index);
+	slash = name ? strrchr(name, '\\') : NULL;
+	name = slash ? slash + 1 : name ? name : "";
+	if (object->object.type == _object_type_biped && !strstr(name, "hunter"))
+	{
+		if (HALO_ENV_ONCE("HALO_H2_SPEC_AREA_LOG"))
+			platform_log("h2 spec stuck: %s %08lx: the attached effect %.1f -> 400 raw", name, (unsigned long)object_index, *total_damage);
+		*total_damage = 400.0f;
+		return;
+	}
+	if (object->object.type == _object_type_vehicle)
+	{
+		for (k = 0; k < NUMBEROF(vehicles); k++)
+		{
+			size_t n = strlen(vehicles[k]);
+
+			if (!strncmp(name, vehicles[k], n) && (name[n] == 0 || name[n] == '_'))
+			{
+				if (HALO_ENV_ONCE("HALO_H2_SPEC_AREA_LOG"))
+					platform_log("h2 spec stuck: %s %08lx: the attached effect %.1f -> 0", name, (unsigned long)object_index, *total_damage);
+				*total_damage = 0.0f;
+				return;
+			}
+		}
+	}
+}
+
 boolean h2_spec_stuck_kills(long object_index)
 {
 	struct object_datum *object;
@@ -1277,6 +1350,12 @@ boolean h2_spec_stuck_kills(long object_index)
 
 	if (!h2_spec_damage_on() || object_index == NONE || (object = object_try_and_get(object_index)) == NULL)
 		return FALSE;
+	if (h2_spec_stuck_400())
+	{
+		h2_spec_stuck.object = object_index;
+		h2_spec_stuck.tick = (long)game_time_get();
+		return FALSE;
+	}
 	if (getenv("HALO_H2_STUCK_KILLS_ALL_UNITS") && atoi(getenv("HALO_H2_STUCK_KILLS_ALL_UNITS")))
 		return TEST_FLAG(_object_mask_unit, object->object.type);
 	if (object->object.type != _object_type_biped)

@@ -9570,6 +9570,7 @@ void unit_cause_player_melee_damage(
 					{
 						damage_data.scale = 1.f;
 					}
+					HALO2({ real h2_spec_melee_lunge_scale(long, real, real); /* port: h2-build6, a Halo 2 player's lunge does not make his strike a running one (h2_spec_play.c) */ damage_data.scale = h2_spec_melee_lunge_scale(unit_index, damage_data.scale, player_information->run_forward_speed); })
 				}
 
 				if (unit->object.type==_object_type_biped &&
