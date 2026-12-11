@@ -2350,6 +2350,9 @@ struct rt_squad
 	long location_objects[MAXIMUM_CE_STARTING_LOCATIONS];
 	/* the reference frame each location is in (NONE: the world's) */
 	short location_frames[MAXIMUM_CE_STARTING_LOCATIONS];
+	/* (h2-fix-01a: each location's actor variant 0x30 - a string id, 0 none: 01a's Guns, "guns" on the marine model, where
+	his character marine_massive names none) */
+	unsigned long location_variants[MAXIMUM_CE_STARTING_LOCATIONS];
 	/* (each location's placement priority: the "always place" flag 0x1C bit 3,
 	100, else its seat type 0x2A - TO RE-DERIVE, AI-2) */
 	short location_priorities[MAXIMUM_CE_STARTING_LOCATIONS];
@@ -2659,6 +2662,7 @@ struct rt_command_script
 	struct rt_cs_action action;
 	rt_cs_action_step action_step;
 	long route_tried;     /* (cs_go_to: the go-to's start + 1 whose sector route was looked for, 0 none) */
+	long empty_path_ticks; /* (cs_go_to: ticks in a row this engine's path held no step and the actor stood: no path) */
 };
 
 /* Halo 2's AI scenes (scenario 0x170, 0x18 each: name, flags, triggers 0x08,
@@ -2775,6 +2779,7 @@ static struct
 	short actor_bsp[RT_MAXIMUM_ACTORS];
 	long actor_bsp_datum[RT_MAXIMUM_ACTORS];
 	long go_to_arrived, go_to_timed_out, go_to_glides;
+	long location_variants_applied;
 	long turrets_deployed, script_grenades, units_attached, follow_updates, follow_positions_cleared, secondary_sets, player_vehicle_boardings;
 	long actor_index_counts, actor_index_actions; /* (calls naming one actor: ai_index_names_actor) */
 	/* (HALO_H2_AI_STUCK: actors on foot that mean to move and do not, by place) */
@@ -3243,6 +3248,38 @@ H2_ALIGN static void variant_change_colours(struct object_datum *object, short b
 			break;
 		}
 	}
+}
+
+/* (h2-fix-01a) an object's region's permutation, set and read - they were
+h2_engine_stubs.c's stand-ins that did nothing (Ark's engine has them), so no
+character variant ever showed: 01a's Johnson and Guns, every Marine's variant,
+the scripts' object_set_permutation / object_set_region_state, all at the
+permutations the engine chose at the object's creation. The object's
+own eight regions (MAXIMUM_REGIONS_PER_OBJECT); a region past them - a
+Marine's ninth - is not kept (the renderer draws the eight). */
+void object_region_permutation_set(long object_index, short region_index, byte permutation_index)
+{
+	struct object_datum *object = object_index != NONE ? object_try_and_get(object_index) : NULL;
+	short region_count;
+	byte *permutations;
+
+	if (!object || region_index < 0 || HALO_ENV_ONCE("HALO_H2_REGION_PERMUTATIONS_OLD"))
+		return;
+	permutations = object_get_region_permutations(object_index, &region_count);
+	if (region_index < region_count)
+		permutations[region_index] = permutation_index;
+}
+
+byte object_region_permutation_get(long object_index, short region_index)
+{
+	struct object_datum *object = object_index != NONE ? object_try_and_get(object_index) : NULL;
+	short region_count;
+	byte *permutations;
+
+	if (!object || region_index < 0)
+		return 0;
+	permutations = object_get_region_permutations(object_index, &region_count);
+	return region_index < region_count ? permutations[region_index] : 0;
 }
 
 /* (objects.c, an object made: its regions' permutations chosen) a
@@ -3996,6 +4033,7 @@ H2_ALIGN void h2_ai_map_loaded(
 				s->location_priorities[k] = 0;
 				s->location_swarms[k] = 0;
 				s->location_frames[k] = NONE;
+				s->location_variants[k] = 0;
 				s->location_scripts[k] = l ? command_script_valid(cache, &scenario, (char const *)l + 0x40, get16(l + 0x60)) : NONE;
 				if (l)
 				{
@@ -4012,6 +4050,7 @@ H2_ALIGN void h2_ai_map_loaded(
 					s->location_vehicles[k] = s->location_seats[k] != 7 ? vehicle_tag_of(cache, &scenario, vehicle) : NONE;
 					s->location_frames[k] = get16(l + 0x10);
 					s->location_swarms[k] = get16(l + 0x2E);
+					s->location_variants[k] = get32(l + 0x30);
 				}
 			}
 			/* (spec h2/ai-model.md R-AS6, round 3: the start status comes from the squad's initial order's force combat
@@ -5121,6 +5160,25 @@ H2_ALIGN static void squad_place(short h2_squad, short count, short location)
 					platform_log("h2 ai: %s location %d in frame %d: at %.2f %.2f %.2f", s->name, location,
 						s->location_frames[location], at.x, at.y, at.z);
 			}
+		}
+		/* (h2-fix-01a: the location's own actor variant, when it names one, over the character's - a variant of the unit's
+		model by that name (variant_find); Halo 2's location field, read from the owner's 01a: Guns' "guns", the dress
+		marines' "dress_*". HALO_H2_LOCATION_VARIANT_OLD=1: the character's only, as before) */
+		if (location != NONE && s->location_variants[location] != 0 && !HALO_ENV_ONCE("HALO_H2_LOCATION_VARIANT_OLD"))
+		{
+			char text[64];
+			short number;
+
+			if (h2_cache_string(h2_scripts_cache(), s->location_variants[location], text, sizeof(text)) && text[0] &&
+				(number = variant_find(actor->meta.unit_index, text)) != NONE)
+			{
+				h2_ai_object_variant(actor->meta.unit_index, number);
+				rt.location_variants_applied++;
+				if (HALO_ENV_ONCE("HALO_H2_AI_DEBUG"))
+					platform_log("h2 ai: %s location %d shows its own variant %s", s->name, location, text);
+			}
+			else if (HALO_ENV_ONCE("HALO_H2_AI_DEBUG"))
+				platform_log("h2 ai: %s location %d variant %s not on its model", s->name, location, text);
 		}
 		if (location != NONE)
 		{
@@ -7169,6 +7227,7 @@ H2_ALIGN static short cs_go_to_step(struct rt_command_script *c, struct rt_cs_ac
 		short cluster;
 
 		action->started = game_time_get();
+		c->empty_path_ticks = 0;
 		if (HALO_ENV_ONCE("HALO_H2_AI_DEBUG"))
 			platform_log("h2 ai: %s %.2f %.2f %.2f from %.2f %.2f %.2f (actor %lx)", name, point.x, point.y, point.z, origin.x, origin.y,
 				origin.z, c->actor_index);
@@ -7201,6 +7260,26 @@ H2_ALIGN static short cs_go_to_step(struct rt_command_script *c, struct rt_cs_ac
 	/* (a Hunter, charging, led over the mesh: it is wide, its point at a wall) */
 	if (actor_alive(c->actor_index) && actor_get(c->actor_index)->state.action == _actor_action_charge)
 		tolerance = MAX(tolerance, 1.5f);
+	/* (h2-fix-01a: an actor walked straight to the point for want of a path - the
+	glide below - arrives within 0.25 wu, not short of it: a point a script waits
+	on an actor at is often inside a trigger volume whose edge is nearer than
+	0.6 wu. HALO_H2_CS_EMPTY_PATH_OLD=1 as before) */
+	if (c->empty_path_ticks > 30 && !HALO_ENV_ONCE("HALO_H2_CS_EMPTY_PATH_OLD"))
+		tolerance = MIN(tolerance, 0.25f);
+	/* (and a point on a moving machine's deck - in a reference frame: 01a's
+	johnson_points/elevator on the lift - within 0.25 wu too, on foot: an
+	actor sent onto a lift is on it when it stops. 0.6 left Johnson at the lift's
+	edge, 29.22 -45.17, outside tv_elevator_tram_bot, every run) */
+	if (strncmp(name, "cs_fly", 6) && action->count > 0 && !HALO_ENV_ONCE("HALO_H2_CS_EMPTY_PATH_OLD"))
+	{
+		short set = (short)((unsigned long)action->arguments[0] >> 16), index = (short)(action->arguments[0] & 0xFFFF);
+
+		if (set >= 0 && set < rt.point_set_count && index >= 0 && index < rt.point_sets[set].count && rt.point_sets[set].frames &&
+			rt.point_sets[set].frames[index] != NONE)
+		{
+			tolerance = MIN(tolerance, 0.25f);
+		}
+	}
 	/* (a flier - cs_fly_to, cs_fly_by - arrives in all three axes: 03a's
 	Pelican, over its landing point 3 wu up, "arrived" by the ground units'
 	level test and set its Marines down from the air, never landing) */
@@ -7252,7 +7331,15 @@ H2_ALIGN static short cs_go_to_step(struct rt_command_script *c, struct rt_cs_ac
 					c->route_tried = action->started + 1;
 					for (q = 0; q < r->count && q < 64; q++)
 						hop = hop || r->kinds[q] != 0;
-					if (r->count > 1 && hop)
+					/* (h2-fix-01a, opt-in: HALO_H2_CS_MESH_ROUTES=1 - every go-to on foot over
+					Halo 2's own sectors when they hold a route there, not only one with a hop.
+					This engine's paths run on the BSP's collision surfaces, not the level's
+					pathfinding sectors. Not on by default: on 01a it ended Guns' walk to the
+					zapper 0.6 wu short (the go-to's tolerance, where this engine's path had
+					carried him past it) and the shield test's prompts never went on - two runs
+					of two) */
+					if ((r->count > 1 && hop) || (r->count >= 1 && HALO_ENV_ONCE("HALO_H2_CS_MESH_ROUTES") &&
+						atoi(HALO_ENV_ONCE("HALO_H2_CS_MESH_ROUTES"))))
 					{
 						rt.foot_route_until[absolute] = game_time_get() + 30 * 30;
 						rt.cs_route_until[absolute] = rt.foot_route_until[absolute];
@@ -7280,11 +7367,38 @@ H2_ALIGN static short cs_go_to_step(struct rt_command_script *c, struct rt_cs_ac
 		object_get(actor_get(c->actor_index)->meta.unit_index)->object.parent_object_index == NONE)
 	{
 		struct actor_datum *actor = actor_get(c->actor_index);
+		boolean no_path = !actor->control.path.path.valid && !actor->control.moving;
+
+		/* (h2-fix-01a: a path this engine calls valid but with no step in it -
+		the actor given no direction, its throttle 0, standing - is no path
+		either. 01a: Johnson's cs_johnson_elevator, 1 wu from the lift's floor
+		(28.67 -44.98, on ss_elevator_armory), held such a path from his first
+		tick, stood at the lift's door (29.64 -45.15) and the mission's
+		sleep_until on him in tv_elevator_tram_bot ran its 30 s out every time -
+		the owner thought the mission stuck there; his walk off the lift
+		(cs_johnson_start) stood the same way at the same door. Counted after 1 s
+		of it with the actor still. HALO_H2_CS_EMPTY_PATH_OLD=1: only an invalid
+		path is none, as before) */
+		if (actor->control.path.path.valid && actor->control.path.path.step_count == 0 && !actor->control.path.at_destination &&
+			!HALO_ENV_ONCE("HALO_H2_CS_EMPTY_PATH_OLD"))
+		{
+			real_vector3d const *velocity = &object_get(actor->meta.unit_index)->object.translational_velocity;
+
+			if (velocity->i * velocity->i + velocity->j * velocity->j < 0.02f * 0.02f)
+				c->empty_path_ticks++;
+			else if (c->empty_path_ticks <= 30)
+				c->empty_path_ticks = 0;
+		}
+		else if (c->empty_path_ticks <= 30)
+			c->empty_path_ticks = 0;
+		/* (once found pathless, for the rest of this go-to: the walk straight on) */
+		if (c->empty_path_ticks > 30)
+			no_path = TRUE;
 
 		/* (cs_enable_pathfinding_failsafe: hs_doc, "blocks until pathfinding
 		calls succeed" - any distance, after ten seconds with no path: what the
 		scripts wait on must arrive) */
-		if (!actor->control.path.path.valid && !actor->control.moving && actor->meta.unit_index != NONE &&
+		if (no_path && actor->meta.unit_index != NONE &&
 			!cs_route_running(c->actor_index) &&
 			(distance_squared(&origin, &point) < 10.0f * 10.0f ||
 			((c->flags & CS_FAILSAFE) && game_time_get() - action->started > 10 * 30)))
