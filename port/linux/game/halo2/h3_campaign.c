@@ -8078,18 +8078,43 @@ remake_later:
 			struct object_datum *other;
 			boolean near = FALSE;
 
-			object_iterator_new(&iterator, _object_mask_biped, 0);
+			/* (combined build, the Fable anim1/camp5 audit's B-4: also refused with an enemy vehicle or turret within 15
+			units, a projectile in flight (a shot, a grenade, a stuck one) within 15, or his shield not full - recent
+			damage -; distances by the bounding spheres' centres, world places also for seated bipeds.
+			HALO_H3_REMAKE_SAVE_OLD=1: enemy bipeds by their position alone, as round 5) */
+			boolean old_rule = getenv("HALO_H3_REMAKE_SAVE_OLD") && atoi(getenv("HALO_H3_REMAKE_SAVE_OLD"));
+
+			if (!old_rule && body->object.shield_vitality < 0.99f)
+				near = TRUE;
+			object_iterator_new(&iterator, old_rule ? _object_mask_biped :
+				(_object_mask_biped | _object_mask_vehicle | _object_mask_projectile), 0);
 			while (!near && (other = object_iterator_next(&iterator)) != NULL)
-				near = iterator.index != unit && !TEST_FLAG(other->object.damage_flags, _object_dead_bit) &&
-					game_team_is_enemy(body->object.owner_team_index, other->object.owner_team_index) &&
-					distance_squared3d(&other->object.position, &body->object.position) < 15.0f * 15.0f;
+			{
+				if (old_rule)
+				{
+					near = iterator.index != unit && !TEST_FLAG(other->object.damage_flags, _object_dead_bit) &&
+						game_team_is_enemy(body->object.owner_team_index, other->object.owner_team_index) &&
+						distance_squared3d(&other->object.position, &body->object.position) < 15.0f * 15.0f;
+					continue;
+				}
+				if (iterator.index == unit || distance_squared3d(&other->object.bounding_sphere_center,
+					&body->object.bounding_sphere_center) >= 15.0f * 15.0f)
+				{
+					continue;
+				}
+				if (other->object.type == _object_type_projectile)
+					near = TRUE;
+				else
+					near = !TEST_FLAG(other->object.damage_flags, _object_dead_bit) &&
+						game_team_is_enemy(body->object.owner_team_index, other->object.owner_team_index);
+			}
 			if (!near)
 			{
 				h3s.remake_fallback_at = 0;
 				main_save_map_nonsafe();
 				h3s.checkpoint.asked++;
-				run_event("save", "no checkpoint since the level was made again on structure BSP %ld: one asked (not safe: no enemy within 15 units, "
-					"standing)", h3_level_made_bsp());
+				run_event("save", "no checkpoint since the level was made again on structure BSP %ld: one asked (not safe: no enemy, enemy "
+					"vehicle or projectile within 15 units, shield full, standing)", h3_level_made_bsp());
 			}
 		}
 	}

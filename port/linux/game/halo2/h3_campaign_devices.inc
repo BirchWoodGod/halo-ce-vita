@@ -421,6 +421,13 @@ static void devices_controls_update(void)
 	long k, best = NONE;
 	float best_d = H3D_CONTROL_REACH;
 
+	/* (combined build, the Fable anim1/camp5 audit's B-2: a revert sends the level's clock back; a use later than the
+	clock is a use in the checkpoint's future - forgotten, or the panel stayed dead until the clock caught up) */
+	for (k = 0; k < h3dk.count; k++)
+	{
+		if (h3dk.c[k].last_use > h3s.clock)
+			h3dk.c[k].last_use = -100000;
+	}
 	if (!h3dk.count || !object || (object->object.type != _object_type_biped) || object->object.parent_object_index != NONE)
 	{
 		h3dk.action_was = FALSE;
@@ -441,6 +448,32 @@ static void devices_controls_update(void)
 		if (h3dk.c[k].position_group < 0 || h3dk.c[k].position_group >= H3S_MAXIMUM_DEVICE_GROUPS || fabsf(dz) > 2.0f || d >= best_d ||
 			!devices_control_powered(k) || h3s.clock - h3dk.c[k].last_use < 30)
 			continue;
+		/* (combined build, the audit's B-3: the player faces the panel - within 60 degrees of his aim, flat - and sees
+		it - no level geometry between his eyes and it -, so a press through a wall or behind his back does nothing.
+		HALO_H3_CONTROLS_ANY_FACING=1: as round 5) */
+		if (!(getenv("HALO_H3_CONTROLS_ANY_FACING") && atoi(getenv("HALO_H3_CONTROLS_ANY_FACING"))))
+		{
+			real_vector3d const *aim = &((struct unit_datum *)object)->unit.aiming_vector;
+			float flat = sqrtf(aim->i * aim->i + aim->j * aim->j);
+			real_point3d eye = here, panel;
+			real_vector3d ray;
+			struct collision_result hit;
+
+			if (d > 0.05f && flat > 0.01f && (aim->i * dx + aim->j * dy) / (flat * d) < 0.5f)
+				continue;
+			eye.z += 0.6f;
+			panel.x = h3dk.c[k].place[0];
+			panel.y = h3dk.c[k].place[1];
+			panel.z = h3dk.c[k].place[2];
+			vector_from_points3d(&eye, &panel, &ray);
+			/* (to just short of the panel: it sits in its wall) */
+			ray.i *= 0.9f, ray.j *= 0.9f, ray.k *= 0.9f;
+			if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &eye, &ray,
+				unit, &hit))
+			{
+				continue;
+			}
+		}
 		best = k, best_d = d;
 	}
 	if (best == NONE)

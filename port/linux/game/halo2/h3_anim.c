@@ -82,12 +82,31 @@ boolean h3_anim_spec(void)
 }
 
 /* (diagnosis) HALO_H3_ANIM_SKIP=a,b,...: these rules left off - throw,
-melee, reload, switch, seats, cycles, crouch, turn, poses, flinch, ai */
+melee, reload, switch, seats, cycles, crouch, turn, poses, flinch, ai.
+Combined build, the Fable anim1/camp5 audit's A3: switch (stacks with
+h3_spec_player.c's W-13 gate: every switch 3-4 updates slow; A-1/A-5),
+cycles (the playback rate re-fires and skips frame events: A-2) and poses
+(never shown to do anything) are OFF by default; HALO_H3_ANIM_ON=a,b,...
+turns them on. The environment is read once (A-8) */
 static boolean an_on(char const *rule)
 {
-	char const *skip = getenv("HALO_H3_ANIM_SKIP");
+	static int read;
+	static char skip[128], on[128];
 
-	return h3_anim_spec() && !(skip && strstr(skip, rule));
+	if (!read)
+	{
+		char const *value = getenv("HALO_H3_ANIM_SKIP");
+
+		snprintf(skip, sizeof(skip), "%s", value ? value : "");
+		value = getenv("HALO_H3_ANIM_ON");
+		snprintf(on, sizeof(on), "%s", value ? value : "");
+		read = 1;
+	}
+	if (!h3_anim_spec() || (skip[0] && strstr(skip, rule)))
+		return FALSE;
+	if (!strcmp(rule, "switch") || !strcmp(rule, "cycles") || !strcmp(rule, "poses"))
+		return on[0] && strstr(on, rule) != NULL;
+	return TRUE;
 }
 
 /* ---------- names */
@@ -332,7 +351,28 @@ boolean h3_anim_switch_put_away(long unit_index)
 
 	if (!unit || !an_on("switch") || unit->unit.player_index == NONE || unit->unit.current_weapon_index == NONE)
 		return FALSE;
+	/* (combined build, the Fable anim1/camp5 audit's A-5: a new level or a revert - time going back - forgets every
+	put-away, and one ending more than 60 ticks ahead is stale: it blocked switching until game time caught up) */
+	{
+		extern unsigned long halo_map_generation;
+		static unsigned long generation = ~0UL;
+		static long last = -1;
+		long k;
+
+		if (generation != halo_map_generation || now < last)
+		{
+			for (k = 0; k < AN_SWITCHERS; k++)
+			{
+				an_switch.unit[k] = 0;
+				an_switch.until[k] = NONE;
+			}
+		}
+		generation = halo_map_generation;
+		last = now;
+	}
 	i = an_switch_find(unit_index, TRUE);
+	if (an_switch.until[i] != NONE && an_switch.until[i] > now + 60)
+		an_switch.until[i] = NONE;
 	if (an_switch.until[i] == NONE || an_switch.desired[i] != unit->unit.desired_weapon_index || now > an_switch.until[i] + 60)
 	{
 		short frames = an_class_frames(unit, _unit_weapon_class_animation_put_away);
@@ -652,6 +692,18 @@ static real an_root_speed(long graph_index, short animation_index)
 
 	if (!animation || animation->frame_count <= 0)
 		return 0.0f;
+	/* (combined build, the Fable anim1/camp5 audit's A-6: forgotten on a new level, whose made graphs may reuse the
+	tag indices) */
+	{
+		extern unsigned long halo_map_generation;
+		static unsigned long generation = ~0UL;
+
+		if (generation != halo_map_generation)
+		{
+			memset(cache, 0, sizeof(cache));
+			generation = halo_map_generation;
+		}
+	}
 	slot = ((unsigned)graph_index * 31u + (unsigned)animation_index) & 255u;
 	if (cache[slot].graph == graph_index && cache[slot].animation == animation_index && graph_index != 0)
 		return cache[slot].speed;
@@ -686,6 +738,16 @@ void h3_anim_ai_move_speeds(long biped_index, real *forward_speed, real *sideway
 
 	if (!unit || unit->unit.player_index != NONE || !an_on("ai"))
 		return;
+	/* (combined build, the Fable anim1/camp5 audit's A-3: the engine's calm walk - the alert-seat 0.512 - and any
+	speed during a cinematic or a scripted move stay the engine's; the rule sets the run's speed only.
+	HALO_H3_ANIM_AI_WALK_OLD=1: as round 1, every move at its cycle's speed) */
+	if (!(getenv("HALO_H3_ANIM_AI_WALK_OLD") && atoi(getenv("HALO_H3_ANIM_AI_WALK_OLD"))))
+	{
+		extern boolean cinematic_in_progress(void);
+
+		if (unit->unit.animation.base_seat_index == _unit_base_seat_alert || cinematic_in_progress())
+			return;
+	}
 	graph_index = unit_definition_get(unit->definition_index)->object.animation_graph.index;
 	if (unit->unit.animation.state >= _unit_state_move_front && unit->unit.animation.state <= _unit_state_move_right)
 		index = unit->object.animation.state.index;
@@ -705,6 +767,24 @@ void h3_anim_ai_move_speeds(long biped_index, real *forward_speed, real *sideway
 		return;
 	*forward_speed = speed;
 	*sideways_speed = speed;
+	/* (combined build, the Fable anim1/camp5 audit's A-4: the Grunt's and the Jackal's measured speeds cap their
+	cycles' - Grunt forward 0.90, strafe 0.65; Jackal standing 0.78 - STAND-IN until the spec measures their playback
+	rate; the Jackal's crouched 0.43 not applied here, no crouch read. HALO_H3_ANIM_AI_CAP=0: no cap) */
+	if (!(getenv("HALO_H3_ANIM_AI_CAP") && !atoi(getenv("HALO_H3_ANIM_AI_CAP"))))
+	{
+		char const *name = an_short_name(unit->definition_index);
+
+		if (strstr(name, "grunt"))
+		{
+			*forward_speed = MIN(*forward_speed, 0.90f);
+			*sideways_speed = MIN(*sideways_speed, 0.65f);
+		}
+		else if (strstr(name, "jackal"))
+		{
+			*forward_speed = MIN(*forward_speed, 0.78f);
+			*sideways_speed = MIN(*sideways_speed, 0.78f);
+		}
+	}
 	if (an_log() > 1 && (long)game_time_get() - logged_tick >= 30)
 	{
 		logged_tick = (long)game_time_get();
