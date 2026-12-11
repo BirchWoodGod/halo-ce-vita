@@ -466,8 +466,17 @@ static void devices_controls_update(void)
 			panel.y = h3dk.c[k].place[1];
 			panel.z = h3dk.c[k].place[2];
 			vector_from_points3d(&eye, &panel, &ray);
-			/* (to just short of the panel: it sits in its wall) */
-			ray.i *= 0.9f, ray.j *= 0.9f, ray.k *= 0.9f;
+			/* (to just short of the panel: it sits in its wall. h3-camp6: 0.35 units short, not 10% of the way - b0's walker
+			pressed 020's cave_a_door_command panel from 1.3 units for 280 s with nothing: the panel's place lies deeper in its
+			wall than 0.13 units) */
+			{
+				float length = sqrtf(ray.i * ray.i + ray.j * ray.j + ray.k * ray.k);
+				float keep = length > 0.4f ? (length - 0.35f) / length : 0.0f;
+
+				if (getenv("HALO_H3_CONTROLS_LOS_90") && atoi(getenv("HALO_H3_CONTROLS_LOS_90")))
+					keep = 0.9f;
+				ray.i *= keep, ray.j *= keep, ray.k *= keep;
+			}
 			if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &eye, &ray,
 				unit, &hit))
 			{

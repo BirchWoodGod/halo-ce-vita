@@ -1709,7 +1709,14 @@ static void play_update(long unit)
 		}
 		else if (h3p.goal_kind == _play_goal_control)
 		{
-			/* (h3-camp5: at the control: the action button pressed once a second (a press, not held) until it is used) */
+			/* (h3-camp5: at the control: the action button pressed once a second (a press, not held) until it is used.
+			h3-camp6: facing it - the combined build's panels need the player's aim within 60 degrees (the audit's B-3)) */
+			if (h3p.enemy == NONE)
+			{
+				real_point3d panel = h3p.goal;
+
+				play_face(&eye, &panel);
+			}
 			if (h3s.clock % 30 < 4)
 				buttons |= PLAY_BUTTON_ACTION;
 			if (h3dk.c[h3p.goal_index].last_use >= h3p.goal_since)
@@ -1725,6 +1732,9 @@ static void play_update(long unit)
 		{
 			if (h3p.at_goal_since == NONE || h3p.at_goal_since > h3s.clock)
 				h3p.at_goal_since = h3s.clock;
+			/* (h3-camp6: a switch faced while pressed, as a control) */
+			if (h3p.goal_kind == _play_goal_device && h3p.enemy == NONE)
+				play_face(&eye, &h3p.goal);
 			/* (there: the action button, as a player uses a switch or boards) */
 			if (h3s.clock % 30 < 10)
 			{
