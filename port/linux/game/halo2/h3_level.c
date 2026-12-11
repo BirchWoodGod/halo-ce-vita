@@ -6970,7 +6970,10 @@ flash_done:
 	/* (HALO_H3_SHADER_AUDIT=1: one line a render method - its group, its
 	template (the options of each category, Halo 3's render_method_definition
 	order) and how this engine draws it; tools/shader_audit.py adds them up) */
-	if (getenv("HALO_H3_SHADER_AUDIT"))
+	{
+		int h3_draw_log_wanted(void);
+
+		if (getenv("HALO_H3_SHADER_AUDIT") || h3_draw_log_wanted())
 	{
 		struct bitmap const *b = s->bitmap != NONE ? &build->bitmaps[s->bitmap] : NULL;
 		char const *kind = s->group == 'swat' || s->h3_water ? "water" : s->water ? "water-blended" : s->dome ? "dome" :
@@ -6978,9 +6981,16 @@ flash_done:
 			b->product && b->product_option >= 100 ? "illum" : b->product ? "albedo-product" :
 			s->detail != NONE ? "base+detail" : "base";
 
-		platform_log("h3 audit: %c%c%c%c %s %s blend %ld %s%s", (char)(t.group_tag >> 24), (char)(t.group_tag >> 16),
-			(char)(t.group_tag >> 8), (char)t.group_tag, template_tag != NONE ? tag_short_name(h3_cache_tag_name(cache, template_tag)) : "-",
-			kind, blend_mode, h3_cache_tag_name(cache, tag), base_tag != NONE && !bitmap_is_real(build, base_tag) ? " (stand-in base)" : "");
+		void h3_draw_material_note(char const *name, char const *full_name, char const *template_name, char const *kind, long blend);
+
+		if (getenv("HALO_H3_SHADER_AUDIT"))
+			platform_log("h3 audit: %c%c%c%c %s %s blend %ld %s%s", (char)(t.group_tag >> 24), (char)(t.group_tag >> 16),
+				(char)(t.group_tag >> 8), (char)t.group_tag, template_tag != NONE ? tag_short_name(h3_cache_tag_name(cache, template_tag)) : "-",
+				kind, blend_mode, h3_cache_tag_name(cache, tag), base_tag != NONE && !bitmap_is_real(build, base_tag) ? " (stand-in base)" : "");
+		/* (rfix2: the per-draw log names this material's draws by it) */
+		h3_draw_material_note(s->path, h3_cache_tag_name(cache, tag), template_tag != NONE ? tag_short_name(h3_cache_tag_name(cache, template_tag)) : "-",
+			kind, blend_mode);
+	}
 	}
 	build->shader_count++;
 

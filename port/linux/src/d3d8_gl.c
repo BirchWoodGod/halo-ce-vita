@@ -5714,7 +5714,36 @@ static struct
 	char line[1536];
 	/* bgfx's view last noted (bg_view_set) */
 	long view;
+#ifdef HALO_HALO2
+	/* (rfix2) HALO_RENDER_DRAWLOG: the frame is described into memory (text
+	and JSON lines) and kept only if it is one asked for */
+	BOOL logging;
+	FILE *json;
+	char *text_buffer, *json_buffer;
+	size_t text_size, json_size;
+	char json_line[3072];
+#endif
 } draw_list;
+#ifdef HALO_HALO2
+static void draw_log_json_describe(const char *kind, D3DPRIMITIVETYPE type, unsigned long count);
+static BOOL draw_log_arm(void);
+static void draw_log_frame_start(void);
+static void draw_log_frame_end(void);
+/* (rfix2) the per-draw log's labels: set by the engine's draw code
+(HALO2_DRAW_LABEL) and kept until the next */
+static struct
+{
+	char pass[40];
+	const void *shader;
+	char shader_json[900];
+	char model_json[1600];
+	unsigned long pass_set_at;
+	char shot[72];
+	long armed_tick;
+} draw_log;
+#endif
+
+
 
 static const char *draw_list_renderer(void)
 {
@@ -5763,6 +5792,14 @@ static void draw_list_frame_start(void)
 {
 	static long trace = -2;
 
+#ifdef HALO_HALO2
+	if (!draw_list.file && draw_log_arm())
+	{
+		draw_log_frame_start();
+		return;
+	}
+#endif
+
 	if (trace == -2)
 		trace = config_integer("debug.gpu_trace_frame");
 	if (draw_list.file || (!draw_list.wanted && !(trace >= 0 && device.frame == (unsigned long)trace)))
@@ -5797,6 +5834,13 @@ static void draw_list_frame_end(void)
 {
 	if (!draw_list.file)
 		return;
+#ifdef HALO_HALO2
+	if (draw_list.logging)
+	{
+		draw_log_frame_end();
+		return;
+	}
+#endif
 	if (draw_list.listing)
 	{
 		draw_list.listing = FALSE;
@@ -5896,6 +5940,10 @@ static void draw_list_describe(const char *kind, D3DPRIMITIVETYPE type, unsigned
 	int used, stage;
 
 	draw_list_skipped = NULL;
+#ifdef HALO_HALO2
+	if (draw_list.logging)
+		draw_log_json_describe(kind, type, count);
+#endif
 	used = draw_list_print(0, "%04lu %s %s prims %lu", draw_list.operations, kind,
 		type > 0 && type < D3DPT_MAX ? primitives[type] : "?", draw_list_primitives(type, count));
 	if (program && program->instructions)
@@ -5933,6 +5981,11 @@ static void draw_list_describe(const char *kind, D3DPRIMITIVETYPE type, unsigned
 		}
 		else if (texture->Data == 0xffffffffUL)
 			used = draw_list_print(used, " mcc");
+#ifdef HALO_HALO2
+		/* (the per-draw log describes every frame: no pixel hash) */
+		else if (draw_list.logging)
+			used = draw_list_print(used, " @%08lx", (unsigned long)texture->Data);
+#endif
 		else
 #ifndef HALO_CONSOLE_NO_DRAW_HASH
 			used = draw_list_print(used, " %08lx", (unsigned long)(draw_hash_texture_pixels(texture) & 0xffffffffUL));
@@ -5980,12 +6033,327 @@ static void draw_list_describe_clear(DWORD count, DWORD flags, D3DCOLOR color, f
 /* the line, with what the renderer did (empty: nothing to draw) */
 static void draw_list_finish(BOOL empty)
 {
+#ifdef HALO_HALO2
+	if (draw_list.logging)
+	{
+		fprintf(draw_list.json, "%s,\"result\":\"%s%s%s\"}\n", draw_list.json_line, empty ? "empty" : draw_list_skipped ? "skipped (" :
+			"drawn", !empty && draw_list_skipped ? draw_list_skipped : "", !empty && draw_list_skipped ? ")" : "");
+		fprintf(draw_list.file, "%s | %s %s\n", draw_list.line, draw_log.pass, draw_log.shader_json);
+		if (!empty && draw_list_skipped)
+			draw_list.skipped++;
+		draw_list.operations++;
+		return;
+	}
+#endif
 	fprintf(draw_list.file, "%s -> %s%s%s\n", draw_list.line, empty ? "empty" : draw_list_skipped ? "skipped (" :
 		"drawn", !empty && draw_list_skipped ? draw_list_skipped : "", !empty && draw_list_skipped ? ")" : "");
 	if (!empty && draw_list_skipped)
 		draw_list.skipped++;
 	draw_list.operations++;
 }
+
+#ifdef HALO_HALO2
+
+void h3_draw_shader_describe(void const *shader, char *out, size_t size);
+struct render_lighting;
+void h3_draw_model_describe(long model_index, struct render_lighting const *lighting, unsigned long flags, int first_person,
+	char *out, size_t size);
+
+void xgpu_draw_label(char const *pass, void const *shader)
+{
+	if (!draw_list.logging)
+		return;
+	snprintf(draw_log.pass, sizeof(draw_log.pass), "%s", pass ? pass : "");
+	draw_log.pass_set_at = draw_list.operations;
+	if (shader != draw_log.shader || !shader)
+	{
+		draw_log.shader = shader;
+		if (shader)
+			h3_draw_shader_describe(shader, draw_log.shader_json, sizeof(draw_log.shader_json));
+		else
+			snprintf(draw_log.shader_json, sizeof(draw_log.shader_json), "\"material\":null");
+	}
+	/* (an object's model stays named through its own draws: model, model_environment, transparent) */
+	if (pass && strcmp(pass, "model") && strcmp(pass, "model_environment") && strcmp(pass, "transparent"))
+		draw_log.model_json[0] = 0;
+}
+
+void xgpu_draw_label_model(long model_index, void const *lighting, unsigned long flags, int first_person)
+{
+	if (!draw_list.logging)
+		return;
+	h3_draw_model_describe(model_index, (struct render_lighting const *)lighting, flags, first_person, draw_log.model_json,
+		sizeof(draw_log.model_json));
+}
+
+/* a record that is not a draw: a pass the engine draws itself (h3_frame.c's composite), with its constants */
+void xgpu_draw_log_note(char const *pass, char const *members)
+{
+	if (!draw_list.logging)
+		return;
+	fprintf(draw_list.json, "{\"i\":%lu,\"kind\":\"note\",\"pass\":\"%s\",%s}\n", draw_list.operations, pass ? pass : "",
+		members ? members : "\"consts\":{}");
+	fprintf(draw_list.file, "%04lu note %s %s\n", draw_list.operations, pass ? pass : "", members ? members : "");
+}
+
+/* (d3d8_gl.c's Present, as a named test shot is written) */
+static void draw_log_shot(const char *name)
+{
+	if (draw_list.logging)
+		snprintf(draw_log.shot, sizeof(draw_log.shot), "%s", name ? name : "");
+}
+
+static const char *draw_log_format_name(unsigned long format)
+{
+	switch (format)
+	{
+	case 0: return "L8";
+	case 2: return "1555";
+	case 4: return "4444";
+	case 5: return "565";
+	case 6: return "8888";
+	case 7: return "x888";
+	case 11: return "P8";
+	case 12: return "DXT1";
+	case 14: return "DXT3";
+	case 15: return "DXT5";
+	case 18: return "LIN_8888";
+	case 25: return "A8";
+	case 26: return "A8L8";
+	case 30: return "LIN_x888";
+	case 40: return "V8U8";
+	default: return NULL;
+	}
+}
+
+static const char *draw_log_blend_factor(DWORD factor)
+{
+	switch (factor)
+	{
+	case D3DBLEND_ZERO: return "zero";
+	case D3DBLEND_ONE: return "one";
+	case D3DBLEND_SRCCOLOR: return "src";
+	case D3DBLEND_INVSRCCOLOR: return "1-src";
+	case D3DBLEND_SRCALPHA: return "srcA";
+	case D3DBLEND_INVSRCALPHA: return "1-srcA";
+	case D3DBLEND_DESTALPHA: return "dstA";
+	case D3DBLEND_INVDESTALPHA: return "1-dstA";
+	case D3DBLEND_DESTCOLOR: return "dst";
+	case D3DBLEND_INVDESTCOLOR: return "1-dst";
+	default: return "?";
+	}
+}
+
+/* HALO_RENDER_DRAWLOG: "shots" (every frame that writes a named test shot, @shot NAME) or ticks "T[,T...]" (the
+first frame drawn once the game's update count reaches each); at a frame's start: whether this frame is described */
+static BOOL draw_log_arm(void)
+{
+	static int mode = -1;
+	static long ticks[64];
+	static int tick_count, next;
+	const char *value;
+	long now;
+
+	if (mode < 0)
+	{
+		value = getenv("HALO_RENDER_DRAWLOG");
+		mode = 0;
+		if (value && !strcmp(value, "shots"))
+			mode = 1;
+		else if (value && *value)
+		{
+			const char *p = value;
+
+			mode = 2;
+			while (*p && tick_count < 64)
+			{
+				char *end;
+				long t = strtol(p, &end, 10);
+
+				if (end == p)
+					break;
+				ticks[tick_count++] = t;
+				p = *end ? end + 1 : end;
+			}
+		}
+	}
+	if (mode == 1)
+	{
+		draw_log.armed_tick = -1;
+		return TRUE;
+	}
+	if (mode != 2 || next >= tick_count || !game_time_initialized())
+		return FALSE;
+	now = (long)game_time_get();
+	if (now < ticks[next])
+		return FALSE;
+	draw_log.armed_tick = ticks[next];
+	while (next < tick_count && ticks[next] <= now)
+		next++;
+	return TRUE;
+}
+
+static void draw_log_frame_start(void)
+{
+	draw_list.text_buffer = draw_list.json_buffer = NULL;
+	draw_list.text_size = draw_list.json_size = 0;
+	draw_list.file = open_memstream(&draw_list.text_buffer, &draw_list.text_size);
+	draw_list.json = open_memstream(&draw_list.json_buffer, &draw_list.json_size);
+	if (!draw_list.file || !draw_list.json)
+	{
+		if (draw_list.file)
+			fclose(draw_list.file);
+		if (draw_list.json)
+			fclose(draw_list.json);
+		free(draw_list.text_buffer);
+		free(draw_list.json_buffer);
+		draw_list.file = draw_list.json = NULL;
+		return;
+	}
+	draw_list.logging = TRUE;
+	draw_list.listing = TRUE;
+	draw_list.frame = device.frame;
+	draw_list.operations = draw_list.skipped = 0;
+	draw_list.view = -1;
+	draw_log.pass[0] = draw_log.shot[0] = draw_log.model_json[0] = 0;
+	draw_log.shader = NULL;
+	snprintf(draw_log.shader_json, sizeof(draw_log.shader_json), "\"material\":null");
+	fprintf(draw_list.file, "# draw log: frame %lu, tick %ld, renderer %s\n", device.frame,
+		(long)(game_time_initialized() ? game_time_get() : -1), draw_list_renderer());
+	fprintf(draw_list.json, "{\"format\":\"chupa-drawlog 1\",\"frame\":%lu,\"tick\":%ld,\"renderer\":\"%s\"}\n", device.frame,
+		(long)(game_time_initialized() ? game_time_get() : -1), draw_list_renderer());
+}
+
+static void draw_log_frame_end(void)
+{
+	char name[128];
+	BOOL keep;
+
+	draw_list.listing = FALSE;
+	draw_list.logging = FALSE;
+	fprintf(draw_list.file, "# %lu operations, %lu left out\n", draw_list.operations, draw_list.skipped);
+	fclose(draw_list.file);
+	fclose(draw_list.json);
+	draw_list.file = draw_list.json = NULL;
+	keep = draw_log.shot[0] || draw_log.armed_tick >= 0;
+	if (draw_log.shot[0])
+		snprintf(name, sizeof(name), "%s", draw_log.shot);
+	else
+		snprintf(name, sizeof(name), "tick%ld", draw_log.armed_tick);
+	if (keep)
+	{
+		const char *folder = getenv("HALO_RENDER_DRAWLOG_DIR");
+		char path[1100];
+		FILE *out;
+		int k;
+
+		if (!folder || !*folder)
+			folder = platform_folder(_port_folder_logs);
+		for (k = 0; k < 2; k++)
+		{
+			snprintf(path, sizeof(path), "%s/drawlog-%s.%s", folder, name, k ? "jsonl" : "txt");
+			out = fopen(path, "w");
+			if (out)
+			{
+				fwrite(k ? draw_list.json_buffer : draw_list.text_buffer, 1, k ? draw_list.json_size : draw_list.text_size, out);
+				fclose(out);
+			}
+		}
+		platform_log("draw log: frame %lu, %lu operations, in %s/drawlog-%s.{txt,jsonl}", draw_list.frame, draw_list.operations,
+			folder, name);
+	}
+	free(draw_list.text_buffer);
+	free(draw_list.json_buffer);
+	draw_list.text_buffer = draw_list.json_buffer = NULL;
+	draw_log.armed_tick = -1;
+}
+
+/* the draw's JSON line (draw_list_describe's state), the referee's draw log's keys where they exist */
+static void draw_log_json_describe(const char *kind, D3DPRIMITIVETYPE type, unsigned long count)
+{
+	static const char *const primitives[] = { "?", "points", "lines", "lineloop", "linestrip", "triangles",
+		"tristrip", "trifan", "quads", "quadstrip", "polygon" };
+	static const char *const compare[] = { "never", "<", "=", "<=", ">", "!=", ">=", "always" };
+	DWORD *rs = D3D__RenderState;
+	char *line = draw_list.json_line;
+	size_t size = sizeof(draw_list.json_line);
+	int used, stage, first = 1;
+	char blend[64], depth[48], alpha_test[40];
+	unsigned long width = 0, height = 0;
+	BOOL target_depth;
+
+	if (!rs[D3DRS_COLORWRITEENABLE])
+		snprintf(blend, sizeof(blend), "no colour write");
+	else if (!rs[D3DRS_ALPHABLENDENABLE] || (rs[D3DRS_SRCBLEND] == D3DBLEND_ONE && rs[D3DRS_DESTBLEND] == D3DBLEND_ZERO))
+		snprintf(blend, sizeof(blend), "opaque");
+	else if (rs[D3DRS_SRCBLEND] == D3DBLEND_SRCALPHA && rs[D3DRS_DESTBLEND] == D3DBLEND_INVSRCALPHA)
+		snprintf(blend, sizeof(blend), "alpha blend");
+	else if (rs[D3DRS_SRCBLEND] == D3DBLEND_ONE && rs[D3DRS_DESTBLEND] == D3DBLEND_ONE)
+		snprintf(blend, sizeof(blend), "additive");
+	else if (rs[D3DRS_SRCBLEND] == D3DBLEND_SRCALPHA && rs[D3DRS_DESTBLEND] == D3DBLEND_ONE)
+		snprintf(blend, sizeof(blend), "additive (x alpha)");
+	else if ((rs[D3DRS_SRCBLEND] == D3DBLEND_DESTCOLOR && rs[D3DRS_DESTBLEND] == D3DBLEND_ZERO) ||
+		(rs[D3DRS_SRCBLEND] == D3DBLEND_ZERO && rs[D3DRS_DESTBLEND] == D3DBLEND_SRCCOLOR))
+		snprintf(blend, sizeof(blend), "multiply");
+	else
+		snprintf(blend, sizeof(blend), "%s*src %s %s*dst", draw_log_blend_factor(rs[D3DRS_SRCBLEND]),
+			rs[D3DRS_BLENDOP] == 0x8006 ? "+" : rs[D3DRS_BLENDOP] == 0x800a ? "-" : rs[D3DRS_BLENDOP] == 0x800b ? "rev-" :
+			rs[D3DRS_BLENDOP] == 0x8007 ? "min" : rs[D3DRS_BLENDOP] == 0x8008 ? "max" : "?",
+			draw_log_blend_factor(rs[D3DRS_DESTBLEND]));
+	if (rs[D3DRS_ZENABLE])
+		snprintf(depth, sizeof(depth), "depth test %s%s",
+			rs[D3DRS_ZFUNC] >= D3DCMP_NEVER && rs[D3DRS_ZFUNC] <= D3DCMP_ALWAYS ? compare[rs[D3DRS_ZFUNC] - D3DCMP_NEVER] : "?",
+			rs[D3DRS_ZWRITEENABLE] ? ", write" : "");
+	else
+		snprintf(depth, sizeof(depth), "depth off");
+	if (rs[D3DRS_STENCILENABLE])
+		snprintf(depth + strlen(depth), sizeof(depth) - strlen(depth), ", stencil");
+	if (rs[D3DRS_ALPHATESTENABLE])
+		snprintf(alpha_test, sizeof(alpha_test), "alpha test %s %.2f",
+			rs[D3DRS_ALPHAFUNC] >= D3DCMP_NEVER && rs[D3DRS_ALPHAFUNC] <= D3DCMP_ALWAYS ? compare[rs[D3DRS_ALPHAFUNC] - D3DCMP_NEVER] : "?",
+			(double)rs[D3DRS_ALPHAREF] / 255.0);
+	else
+		alpha_test[0] = 0;
+	used = snprintf(line, size, "{\"i\":%lu,\"kind\":\"%s\",\"prim\":\"%s\",\"n\":%lu,\"prims\":%lu,\"pass\":\"%s\",\"labelled_at\":%lu,%s%s%s",
+		draw_list.operations, kind, type > 0 && type < D3DPT_MAX ? primitives[type] : "?", count, draw_list_primitives(type, count),
+		draw_log.pass, draw_log.pass_set_at, draw_log.shader_json, draw_log.model_json[0] ? "," : "", draw_log.model_json);
+	if (used < 0 || (size_t)used >= size)
+		return;
+	used += snprintf(line + used, size - (size_t)used, ",\"textures\":[");
+	for (stage = 0; stage < D3DTSS_MAXSTAGES && used > 0 && (size_t)used < size; stage++)
+	{
+		const D3DBaseTexture *texture = device.textures[stage];
+		struct xgpu_texture_description description;
+		const char *name;
+
+		if (!stage_texture_mode(stage) || !texture || !texture->Data)
+			continue;
+		xgpu_texture_describe(texture->Format, texture->Size, &description);
+		{
+			char format[16];
+
+			name = draw_log_format_name((unsigned long)description.format);
+			if (name)
+				snprintf(format, sizeof(format), "%s", name);
+			else
+				snprintf(format, sizeof(format), "fmt%02lx", (unsigned long)description.format);
+			used += snprintf(line + used, size - (size_t)used, "%s\"%lux%lu %s %s%s\"", first ? "" : ",", description.width,
+				description.height, format, description.cube_map ? "cube" : description.depth > 1 ? "3d" : "2d",
+				xgpu_render_target_find(texture->Data) ? " target" : "");
+		}
+		first = 0;
+	}
+	if (used < 0 || (size_t)used >= size)
+		return;
+	if (device.render_target)
+		surface_dimensions(device.render_target, &width, &height, &target_depth);
+	snprintf(line + used, size - (size_t)used,
+		"],\"blend\":\"%s\",\"depth\":\"%s\",\"alpha_test\":\"%s\",\"cull\":\"%s\",\"colour_write\":\"%08lx\",\"target\":\"%lux%lu\",\"viewport\":[%lu,%lu,%lu,%lu],\"fog\":%d",
+		blend, depth, alpha_test, rs[D3DRS_CULLMODE] == D3DCULL_CW ? "cw" : rs[D3DRS_CULLMODE] == D3DCULL_CCW ? "ccw" : "none",
+		(unsigned long)rs[D3DRS_COLORWRITEENABLE], width, height, (unsigned long)device.viewport.X, (unsigned long)device.viewport.Y,
+		(unsigned long)device.viewport.Width, (unsigned long)device.viewport.Height, rs[D3DRS_FOGENABLE] ? 1 : 0);
+}
+#endif
 #endif
 
 
@@ -8211,7 +8579,7 @@ void WINAPI D3DDevice_Present(CONST RECT *source_rectangle, CONST RECT *destinat
 		}
 #endif
 		if (screenshot_every > 0 && !screenshot_window && device.frame % (unsigned long)screenshot_every == 0)
-			write_screenshot(back_buffer); HALO2({ extern char halo_screenshot_name[64]; if (halo_screenshot_name[0]) { char halo2_shot[72]; snprintf(halo2_shot, sizeof(halo2_shot), "%s_", halo_screenshot_name); halo_screenshot_name[0] = 0; glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0)); write_screenshot_from(halo2_shot, back_buffer->target.gl_width, back_buffer->target.gl_height, TRUE); } })
+			write_screenshot(back_buffer); HALO2({ extern char halo_screenshot_name[64]; if (halo_screenshot_name[0]) { char halo2_shot[72]; snprintf(halo2_shot, sizeof(halo2_shot), "%s_", halo_screenshot_name); draw_log_shot(halo_screenshot_name); halo_screenshot_name[0] = 0; glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer_get(back_buffer->target.texture, 0)); write_screenshot_from(halo2_shot, back_buffer->target.gl_width, back_buffer->target.gl_height, TRUE); } })
 #ifdef HALO_CAPTURE
 		/* (a clip's frame: the game's, the HUD in it, before the overlay goes
 		over; a screenshot is the window's, below) */

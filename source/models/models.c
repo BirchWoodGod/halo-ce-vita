@@ -1232,6 +1232,7 @@ void render_model(
 {
 	struct model *model = model_definition_get(model_index);
 
+	HALO2(HALO2_DRAW_LABEL_MODEL(model_index, lighting, flags, TEST_FLAG(flags, _render_model_first_person_bit) ? 1 : 0))
 	profile_enter(render_model_section);
 
 	match_assert("c:\\halo\\SOURCE\\models\\models.c", 82, lighting);

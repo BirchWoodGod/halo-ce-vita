@@ -521,6 +521,7 @@ void _rasterizer_environment_lightmap_draw(
 	long triangle_count,
 	struct vertex_buffer const *vertex_buffer)
 {
+	HALO2(HALO2_DRAW_LABEL("env_lightmap", shader))
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment.c",
 		135,
@@ -1375,6 +1376,7 @@ void _rasterizer_environment_diffuse_light_draw(
 	long triangle_count,
 	struct vertex_buffer const *vertex_buffer)
 {
+	HALO2(HALO2_DRAW_LABEL("env_diffuse_light", shader))
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment.c",
 		0x333,
@@ -1600,6 +1602,7 @@ void _rasterizer_environment_diffuse_texture_draw(
 	long triangle_count,
 	struct vertex_buffer const *vertex_buffer)
 {
+	HALO2(HALO2_DRAW_LABEL("env_diffuse_texture", shader))
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment.c",
 		968,
@@ -2063,6 +2066,7 @@ void _rasterizer_environment_specular_light_draw(
 	long triangle_count,
 	struct vertex_buffer const *vertex_buffer)
 {
+	HALO2(HALO2_DRAW_LABEL("env_specular_light", shader))
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment.c",
 		0x660,
@@ -2341,6 +2345,7 @@ void _rasterizer_environment_specular_lightmap_draw(
 	long triangle_count,
 	struct vertex_buffer const *vertex_buffer)
 {
+	HALO2(HALO2_DRAW_LABEL("env_specular_lightmap", shader))
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment.c",
 		0x77B,
@@ -2563,6 +2568,7 @@ void _rasterizer_environment_reflection_lightmap_mask_draw(
 	long triangle_count,
 	struct vertex_buffer const *vertex_buffer)
 {
+	HALO2(HALO2_DRAW_LABEL("env_reflection_mask", shader))
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment.c",
 		0x873,
@@ -2650,6 +2656,7 @@ void _rasterizer_environment_reflection_mirror_draw(
 	long triangle_count,
 	struct vertex_buffer const *vertex_buffer)
 {
+	HALO2(HALO2_DRAW_LABEL("env_reflection_mirror", shader))
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment.c",
 		2271,
@@ -2907,6 +2914,7 @@ void _rasterizer_environment_reflection_draw(
 	long triangle_count,
 	struct vertex_buffer const *vertex_buffer)
 {
+	HALO2(HALO2_DRAW_LABEL("env_reflection", shader))
 	match_assert(
 		"c:\\halo\\SOURCE\\rasterizer\\xbox\\rasterizer_xbox_environment.c",
 		2462,
@@ -3566,6 +3574,7 @@ void rasterizer_environment_glow_draw(
 	long triangle_count,
 	struct vertex_buffer const *vertex_buffer)
 {
+	HALO2(HALO2_DRAW_LABEL("env_glow", shader))
 	struct shader_environment_definition *shader_environment;
 	struct shader_environment_self_illumination_properties const *illumination;
 	real_vector4d texture_transform_constants[3];

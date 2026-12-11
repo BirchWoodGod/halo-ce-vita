@@ -70,6 +70,7 @@ HALO_H3_SKY_RANGE=x        (round 16) a sky pixel shown at no more than x times 
 
 #include <math.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -384,6 +385,7 @@ void h3_frame_screen_effect_set(float const *values)
 		memcpy(frame_screen_effect, values, sizeof(frame_screen_effect));
 }
 
+int h3_draw_log_wanted(void);
 void h3_frame_render(void)
 {
 	static long scenario_index = NONE;
@@ -768,6 +770,24 @@ void h3_frame_render(void)
 		parameters.meter_cells = cells;
 	}
 	halo_h3_frame_pass(&parameters, measured);
+	/* (rfix2: the per-draw log's record of the frame's own passes - exposure, tone, bloom - as the referee's final
+	composite constants) */
+	if (h3_draw_log_wanted())
+	{
+		void xgpu_draw_log_note(char const *pass, char const *members);
+		char note[700];
+
+		snprintf(note, sizeof(note), "\"consts\":{\"exposure\":%.4f,\"exposure_stops\":%.3f,\"bake_exposure\":%.4f,"
+			"\"sky_bake_exposure\":%.4f,\"tone\":[%.4f,%.4f,%.4f,%.4f],\"display_power\":%.4f,\"bloom\":[%.4f,%.4f,%.4f],"
+			"\"screen_effect\":[%.3f,%.3f,%.3f,%.3f],\"screen_filter\":[%.3f,%.3f,%.3f,%.3f],\"measured\":[%.4f,%.4f],"
+			"\"viewport\":[%d,%d,%d,%d]}", parameters.exposure, frame_state.stops, parameters.bake_exposure,
+			parameters.sky_bake_exposure, parameters.tone[0], parameters.tone[1], parameters.tone[2], parameters.tone[3],
+			parameters.display_power, parameters.bloom_point, parameters.bloom_inherent, parameters.bloom_intensity,
+			parameters.screen_effect[0], parameters.screen_effect[1], parameters.screen_effect[2], parameters.screen_effect[3],
+			parameters.screen_filter[0], parameters.screen_filter[1], parameters.screen_filter[2], parameters.screen_filter[3],
+			measured[0], measured[1], parameters.viewport[0], parameters.viewport[1], parameters.viewport[2], parameters.viewport[3]);
+		xgpu_draw_log_note("h3_frame_composite", note);
+	}
 	if (parameters.meter_cells)
 	{
 		cells_valid = cells[0] >= 0.0f;
@@ -1002,4 +1022,167 @@ float h3_first_person_weapon_scale(short local_player_index)
 	if (local_player_index < 0 || local_player_index >= 4 || h3_fp_view_half_height_tangent[local_player_index] <= 0.0f)
 		return 1.0f;
 	return h3_fp_env("HALO_H3_FP_SCALE", 1.12f);
+}
+
+/* ---------- (rfix2) the per-draw log's names (HALO_RENDER_DRAWLOG, d3d8_gl.c writes the log)
+
+A draw is labelled by the engine's draw code (HALO2_DRAW_LABEL: the pass and the shader tag's data; render_model:
+the model and its light). Here the shader's data is named: its tag (a Halo 3 level's shaders carry the Halo 3
+render method's path, h3_level.c), the tag's group and - from the material audit's line, noted while the level is
+made - the Halo 3 template's option string, as the referee's draw log names its pixel shader. */
+static void h3_draw_json_string(char *out, size_t size, char const *text);
+struct h3_draw_material
+{
+	char name[192];
+	char full_name[256];
+	char template_name[48];
+	char kind[24];
+	long blend;
+};
+static struct h3_draw_material *h3_draw_materials;
+static long h3_draw_material_count, h3_draw_material_capacity;
+
+int h3_draw_log_wanted(void)
+{
+	static int wanted = -1;
+
+	if (wanted < 0)
+		wanted = getenv("HALO_RENDER_DRAWLOG") && *getenv("HALO_RENDER_DRAWLOG") ? 1 : 0;
+	return wanted;
+}
+
+/* (h3_level.c's material audit, while a level is made) */
+void h3_draw_material_note(char const *name, char const *full_name, char const *template_name, char const *kind, long blend)
+{
+	struct h3_draw_material *m;
+
+	if (!h3_draw_log_wanted() || !name)
+		return;
+	if (h3_draw_material_count == h3_draw_material_capacity)
+	{
+		long capacity = h3_draw_material_capacity ? 2 * h3_draw_material_capacity : 1024;
+		struct h3_draw_material *grown = realloc(h3_draw_materials, (size_t)capacity * sizeof(*grown));
+
+		if (!grown)
+			return;
+		h3_draw_materials = grown;
+		h3_draw_material_capacity = capacity;
+	}
+	m = &h3_draw_materials[h3_draw_material_count++];
+	snprintf(m->name, sizeof(m->name), "%s", name);
+	h3_draw_json_string(m->full_name, sizeof(m->full_name), full_name ? full_name : "");
+	snprintf(m->template_name, sizeof(m->template_name), "%s", template_name ? template_name : "-");
+	snprintf(m->kind, sizeof(m->kind), "%s", kind ? kind : "");
+	m->blend = blend;
+}
+
+static struct h3_draw_material const *h3_draw_material_find(char const *name)
+{
+	long i;
+
+	for (i = h3_draw_material_count - 1; i >= 0; i--)
+	{
+		if (!strcmp(h3_draw_materials[i].name, name))
+			return &h3_draw_materials[i];
+	}
+	return NULL;
+}
+
+#include "cache/cache_files.h"
+
+/* the loaded tag whose data is at data (NONE): a scan, remembered for the frame's later draws */
+static long h3_draw_tag_of_data(void const *data)
+{
+	static struct { void const *data; long tag; } known[512];
+	unsigned long slot = ((unsigned long)(size_t)data >> 4) & 511;
+	long i, count;
+
+	struct tag_iterator iterator;
+	long tag;
+
+	if (!data || !global_tag_instances)
+		return NONE;
+	if (known[slot].data == data)
+		return known[slot].tag;
+	(void)count;
+	tag_iterator_new(&iterator, NONE);
+	while ((tag = tag_iterator_next(&iterator)) != NONE)
+	{
+		i = (long)(short)tag;
+		if (global_tag_instances[i].base_address && xbox_pointer(global_tag_instances[i].base_address) == data)
+			break;
+	}
+	known[slot].data = data;
+	known[slot].tag = tag != NONE ? (long)(short)tag : NONE;
+	return known[slot].tag;
+}
+
+static void h3_draw_json_string(char *out, size_t size, char const *text)
+{
+	size_t used = 0;
+
+	for (; text && *text && used + 3 < size; text++)
+	{
+		if (*text == '"' || *text == '\\')
+			out[used++] = '\\';
+		out[used++] = (unsigned char)*text < 32 ? ' ' : *text;
+	}
+	out[used] = 0;
+}
+
+static void h3_draw_tag_describe(char const *key, long tag, char *out, size_t size)
+{
+	char name[256], group[5];
+	unsigned long g;
+	struct h3_draw_material const *m;
+
+	if (tag == NONE)
+	{
+		snprintf(out, size, "\"%s\":null", key);
+		return;
+	}
+	{
+		char const *raw = global_tag_instances[tag].name ? xbox_pointer(global_tag_instances[tag].name) : "";
+
+		m = h3_draw_material_find(raw);
+		h3_draw_json_string(name, sizeof(name), raw);
+	}
+	g = (unsigned long)global_tag_instances[tag].group_tag;
+	group[0] = (char)(g >> 24), group[1] = (char)(g >> 16), group[2] = (char)(g >> 8), group[3] = (char)g, group[4] = 0;
+	if (m)
+		snprintf(out, size, "\"%s\":\"%s\",\"%s_group\":\"%s\",\"%s_h3\":\"%s\",\"template\":\"%s\",\"audit\":\"%s\",\"audit_blend\":%ld",
+			key, name, key, group, key, m->full_name, m->template_name, m->kind, m->blend);
+	else
+		snprintf(out, size, "\"%s\":\"%s\",\"%s_group\":\"%s\"", key, name, key, group);
+}
+
+/* the draw's shader as JSON members ("material", its group, template, audit kind) */
+void h3_draw_shader_describe(void const *shader, char *out, size_t size)
+{
+	h3_draw_tag_describe("material", h3_draw_tag_of_data(shader), out, size);
+}
+
+/* the draw's model (tag index) and its light as JSON members */
+void h3_draw_model_describe(long model_index, struct render_lighting const *lighting, unsigned long flags, int first_person,
+	char *out, size_t size)
+{
+	char tag[400];
+	int used;
+
+	h3_draw_tag_describe("object_model", model_index != NONE ? (long)(short)model_index : NONE, tag, sizeof(tag));
+	used = snprintf(out, size, "%s,\"first_person\":%d,\"model_flags\":%lu", tag, first_person, flags);
+	if (lighting && used > 0 && (size_t)used < size)
+	{
+		used += snprintf(out + used, size - (size_t)used,
+			",\"consts\":{\"ambient\":[%.4f,%.4f,%.4f],\"distant_lights\":%d", lighting->ambient_color.red,
+			lighting->ambient_color.green, lighting->ambient_color.blue, (int)lighting->distant_light_count);
+		if (lighting->distant_light_count > 0 && used > 0 && (size_t)used < size)
+			used += snprintf(out + used, size - (size_t)used, ",\"light0_color\":[%.4f,%.4f,%.4f],\"light0_direction\":[%.4f,%.4f,%.4f]",
+				lighting->distant_lights[0].color.red, lighting->distant_lights[0].color.green, lighting->distant_lights[0].color.blue,
+				lighting->distant_lights[0].direction.i, lighting->distant_lights[0].direction.j, lighting->distant_lights[0].direction.k);
+		if (used > 0 && (size_t)used < size)
+			snprintf(out + used, size - (size_t)used, ",\"reflection_tint\":[%.4f,%.4f,%.4f,%.4f],\"point_lights\":%d}",
+				lighting->reflection_tint_color.alpha, lighting->reflection_tint_color.red, lighting->reflection_tint_color.green,
+				lighting->reflection_tint_color.blue, (int)lighting->point_light_count);
+	}
 }

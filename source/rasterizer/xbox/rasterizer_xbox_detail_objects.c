@@ -612,6 +612,7 @@ void _rasterizer_detail_objects_rebuild_vertices(
 void _rasterizer_detail_objects_draw(
 	struct detail_object_view_data const *detail_object_view_data)
 {
+	HALO2(HALO2_DRAW_LABEL("decorator", NULL))
 	real frame_data[MAXIMUM_DETAIL_OBJECT_SPRITES_PER_COLLECTION][4];
 	real type_data[MAXIMUM_DETAIL_OBJECT_TYPES_PER_COLLECTION][4];
 	struct scenario *scenario;

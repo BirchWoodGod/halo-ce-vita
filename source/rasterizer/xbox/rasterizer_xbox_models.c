@@ -1106,6 +1106,7 @@ void rasterizer_model_draw_environment_shader(
 	struct vertex_buffer const *vertex_buffer,
 	long dynamic_vertex_buffer_index)
 {
+	HALO2(HALO2_DRAW_LABEL("model_environment", shader))
 	struct shader_environment_definition *shader_environment;
 	real_vector3d camera_to_model;
 	real vertex_constants[3][4];
@@ -1538,6 +1539,7 @@ void _rasterizer_model_draw(
 	struct vertex_buffer const *vertex_buffer,
 	long dynamic_vertex_buffer_index)
 {
+	HALO2(HALO2_DRAW_LABEL("model", shader))
 	struct shader_transparent_plasma_definition const *plasma;
 	short intensity_exponent_source;
 	struct transparent_geometry_group *group;

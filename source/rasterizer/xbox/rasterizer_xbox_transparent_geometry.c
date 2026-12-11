@@ -1192,6 +1192,7 @@ void rasterizer_transparent_geometry_group_draw(
 	struct transparent_geometry_group *group,
 	boolean dirty)
 {
+	HALO2(HALO2_DRAW_LABEL("transparent", group ? group->shader : NULL))
 	boolean success = TRUE;
 	boolean draw_active_camouflage_groups2 = FALSE;
 
