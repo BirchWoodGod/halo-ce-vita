@@ -2324,6 +2324,8 @@ static void pk_update(void)
 	}
 }
 
+static volatile long gp_tick_now;
+
 void h3_gameplay_update(void)
 {
 	/* (gameplay round 2: the grenades' damage table multipliers on the
@@ -2362,6 +2364,7 @@ void h3_gameplay_update(void)
 	}
 	pk_update();
 	gp_update();
+	gp_tick_now = (long)game_time_get();
 }
 
 boolean h3_gameplay_test_command(char const *command)
@@ -2369,12 +2372,13 @@ boolean h3_gameplay_test_command(char const *command)
 	return gp_test_command(command);
 }
 
-/* (test_virtual_pad.c's "waittick", tests only) the game's tick, -1 no game */
+/* (test_virtual_pad.c's "waittick", tests only - the pad's own thread) the game's tick as the game thread last set it,
+-1 before a Halo 3 level's first tick (the game's globals are not read from that thread) */
+static volatile long gp_tick_now = -1;
+
 long test_virtual_pad_game_tick(void)
 {
-	extern boolean game_in_progress(void);
-
-	return game_in_progress() ? (long)game_time_get() : -1;
+	return gp_tick_now;
 }
 
 #else
