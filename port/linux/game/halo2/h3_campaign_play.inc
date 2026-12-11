@@ -1327,12 +1327,23 @@ static void play_steer(long unit, real_point3d const *here, float *lx, float *ly
 			float turn = sign * 0.2f * (float)k, try_yaw = yaw + turn;
 			real_point3d ahead = *here;
 			struct collision_result hit;
+			boolean gap = FALSE;
+			int n;
 
 			if (play_blocked(unit, here, try_yaw, 0.5f, 1.2f, NULL) || play_blocked(unit, here, try_yaw, 1.2f, 1.2f, NULL))
 				continue;
-			/* (and ground 1.2 units that way no deeper than 3 units) */
-			ahead.x += 1.2f * cosf(try_yaw), ahead.y += 1.2f * sinf(try_yaw), ahead.z += 1.0f;
-			if (!floor_probe(&ahead, 4.5f, TRUE, FALSE, &hit))
+			/* (and the made BSP's own ground 1.2 and 2.4 units that way, no deeper than 3 units, in its space - t1-110 fell
+			through the seam beside 110's intro door, steered onto the door's frame) */
+			for (n = 1; n <= 2 && !gap; n++)
+			{
+				struct location location;
+
+				ahead = *here;
+				ahead.x += 1.2f * (float)n * cosf(try_yaw), ahead.y += 1.2f * (float)n * sinf(try_yaw), ahead.z += 1.0f;
+				scenario_location_from_point(&location, &ahead);
+				gap = location.cluster_index == NONE || !floor_probe(&ahead, 4.5f, FALSE, FALSE, &hit);
+			}
+			if (gap)
 				continue;
 			best = try_yaw;
 			h3p.steer_side = sign;
