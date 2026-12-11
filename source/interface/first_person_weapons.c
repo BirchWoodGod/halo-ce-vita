@@ -596,7 +596,7 @@ void first_person_weapon_draw(
 							struct game_globals_first_person_interface);
 					struct animation_graph *animation_graph= animation_graph_definition_get(
 						weapon_definition->weapon.interface_definition.first_person_animations.index);
-					struct render_lighting *lighting= object_get_cached_render_lighting(unit_index, FLT_MAX);
+					struct render_lighting *lighting= object_get_cached_render_lighting(unit_index, FLT_MAX); HALO2({ struct render_lighting *h3_first_person_lighting(long, struct render_lighting *); /* port: on a Halo 3 level the first-person view lit by the player's light of this frame (h3_object_light.c) */ lighting= h3_first_person_lighting(unit_index, lighting); })
 #ifdef HALO_GAME_BROWSER
 					short fists_frame_index;
 					real fists_drop;

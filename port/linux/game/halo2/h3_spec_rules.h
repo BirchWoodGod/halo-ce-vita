@@ -16,8 +16,9 @@ boolean h3_spec_multiplayer(void);
 boolean h3_spec_damage_stops_at_shield(long definition_index);
 /* the point of the object an explosion's distance is measured to */
 real h3_spec_explosion_capsule(long object_index, real_point3d const *epicenter, real_point3d *point);
-/* the explosion kills an object whose point is this near */
-boolean h3_spec_explosion_kills_inside(long definition_index, real distance);
+/* an explosion's multiplier on an object whose body surface is this near (the spike zone), 1 none */
+real h3_spec_explosion_spike_object(long object_index, long definition_index, real distance);
+void h3_spec_explosion_spike_done(void);
 /* no falling damage */
 boolean h3_spec_no_falling_damage(void);
 

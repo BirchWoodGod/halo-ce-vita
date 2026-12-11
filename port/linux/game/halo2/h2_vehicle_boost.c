@@ -12,7 +12,11 @@ this port on the owner's maps.
   VBO-2 a headlight's value: driver seat power by flashlights allowed, faded
         over a second to the flag (LVL-1). Observe: the tag test's console
         (game_can_use_flashlights) already turns its Warthog's lamps on and
-        off; the fade's length in a video. */
+        off; the fade's length in a video.
+  h2-build5: VBO-1 and VBO-2 are opt-in, OFF by default (HALO_H2_VBO_DECOMP=1
+  on; h2vb_decompilation_rules), the owner's rule for decompilation-derived
+  code. Off: tail lights only while the handbrake is held, headlights the
+  driver seat's power while flashlights are allowed, no fade. */
 
 /*
 H2_VEHICLE_BOOST.C
@@ -320,9 +324,40 @@ static void h2vb_brake_update(long unit_index, struct unit_datum *unit)
 		h2vb.brakes[slot].ticks++;
 }
 
+/* (h2-build5) whether VBO-1 / VBO-2 above - the rules taken from decompilations - run: opt-in, OFF by default
+(HALO_H2_VBO_DECOMP=1 on), as the owner's rule has decompilation-derived code. Off: a Warthog's tail lights only
+while its handbrake (the jump button) is held - what the tag test shows -, a headlight the driver seat's power while
+the level's flashlights_allowed is on, no fade */
+static boolean h2vb_decompilation_rules(void)
+{
+	char const *value = HALO_ENV_ONCE("HALO_H2_VBO_DECOMP");
+
+	return value && atoi(value) != 0;
+}
+
 /* (units.c, each unit's update) a boosting vehicle's power from its
-driver's controls; its triggers let go while it boosts */
+driver's controls; its triggers let go while it boosts. h2-build5: in parts -
+H2VB_PART_HATCH the hatch / canopy, H2VB_PART_BRAKE VBO-1's brake ticks (taken
+from decompilations: opt-in), H2VB_PART_BOOST the boost power, and
+H2VB_PART_DRIVER_MAY_BOOST whether this driver may boost at all (spec
+h2/vehicles.md V-3 measures a player's LT; nothing says AI drivers boost) */
+enum
+{
+	H2VB_PART_HATCH = 1,
+	H2VB_PART_BRAKE = 2,
+	H2VB_PART_BOOST = 4,
+	H2VB_PART_DRIVER_MAY_BOOST = 8,
+};
+
+void h2_vehicle_boost_update_parts(long unit_index, unsigned long parts);
+
 void h2_vehicle_boost_update(long unit_index)
+{
+	h2_vehicle_boost_update_parts(unit_index, H2VB_PART_HATCH | H2VB_PART_BOOST | H2VB_PART_DRIVER_MAY_BOOST |
+		(h2vb_decompilation_rules() ? H2VB_PART_BRAKE : 0));
+}
+
+void h2_vehicle_boost_update_parts(long unit_index, unsigned long parts)
 {
 	struct unit_datum *unit;
 	struct h2vb_kind const *kind;
@@ -336,13 +371,15 @@ void h2_vehicle_boost_update(long unit_index)
 	unit = (struct unit_datum *)object_try_and_get(unit_index);
 	if (unit && unit->object.type == _object_type_vehicle)
 	{
-		h2vb_hatch_update(unit_index, unit);
-		h2vb_brake_update(unit_index, unit);
+		if (parts & H2VB_PART_HATCH)
+			h2vb_hatch_update(unit_index, unit);
+		if ((parts & H2VB_PART_BRAKE) && h2vb_decompilation_rules())
+			h2vb_brake_update(unit_index, unit);
 	}
-	if (!unit || unit->object.type != _object_type_vehicle || (slot = h2vb_slot(unit_index, TRUE)) == NONE)
+	if (!(parts & H2VB_PART_BOOST) || !unit || unit->object.type != _object_type_vehicle || (slot = h2vb_slot(unit_index, TRUE)) == NONE)
 		return;
 	kind = &h2vb.kinds[h2vb.vehicles[slot].kind];
-	held = unit->unit.driver_object_index != NONE && TEST_FLAG(unit->unit.control_flags, _unit_control_crouch_modifier_bit) &&
+	held = (parts & H2VB_PART_DRIVER_MAY_BOOST) && unit->unit.driver_object_index != NONE && TEST_FLAG(unit->unit.control_flags, _unit_control_crouch_modifier_bit) &&
 		unit->unit.throttle.i > 0.1f && unit->object.body_vitality > 0.0f &&
 		(h2vb.vehicles[slot].dead_until == NONE || now >= h2vb.vehicles[slot].dead_until) &&
 		h2vb.vehicles[slot].held_ticks < (long)(kind->peak_seconds * TICKS_PER_SECOND);
@@ -383,7 +420,13 @@ real h2_vehicle_boost_scale(long vehicle_index)
 	long slot;
 
 	if (!h2vb.halo2 || h2vb.scenario != global_scenario_index || (slot = h2vb_slot(vehicle_index, FALSE)) == NONE)
-		return 1.0f;
+	{
+		/* (Halo 3 builder round 3: a Halo 3 vehicle on Halo 2's force model - the Banshee - boosts by the Halo 3 spec's
+		rule, h3_spec_vehicles.c; 1 otherwise, and always on a Halo 2 level) */
+		real h3_spec_vehicle_boost_scale(long vehicle_index);
+
+		return h3_spec_vehicle_boost_scale(vehicle_index);
+	}
 	return 1.0f + (h2vb.kinds[h2vb.vehicles[slot].kind].peak_power - 1.0f) * h2vb.vehicles[slot].power;
 }
 
@@ -615,6 +658,8 @@ real h2_vehicle_tail_value(long vehicle_index)
 
 	if (TEST_FLAG(unit->unit.control_flags, _unit_control_jump_bit))
 		return 1.0f;
+	if (!h2vb_decompilation_rules())
+		return 0.0f;
 	for (i = 0; i < H2VB_MAXIMUM_VEHICLES; i++)
 	{
 		if (h2vb.brakes[i].vehicle == vehicle_index)
@@ -643,6 +688,8 @@ real h2_vehicle_flashlight_value(long vehicle_index)
 	real time, fade;
 
 	h2vb_level();
+	if (!h2vb_decompilation_rules())
+		return h2vb.flashlights ? unit->unit.seat_power[0] : 0.0f;
 	time = (real)(game_time_get() - h2vb.flashlights_time) / 30.0f;
 	time = PIN(time, 0.0f, 1.0f);
 	fade = h2vb.flashlights ? time : 1.0f - time;

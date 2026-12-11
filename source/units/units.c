@@ -2845,10 +2845,10 @@ void unit_died(
 	struct actor_datum *actor;
 	long equipment_index;
 
-	unit = unit_get(unit_index);
+	unit = unit_get(unit_index); HALO2({ void h2_spec_vehicle_died(long, boolean); /* port: spec h2/vehicles.md V-6 (h2_spec_play.c) */ h2_spec_vehicle_died(unit_index, feigned); })
 	if (!feigned)
 	{
-		unit->unit.feign_death_timer = 0;
+		unit->unit.feign_death_timer = 0; HALO2(if (unit->object.type == _object_type_vehicle) { /* port: a Halo 3 vehicle's riders on its destruction (spec h3/vehicles.md V2-H5) */ void h3_spec_vehicle_died(long vehicle_index); h3_spec_vehicle_died(unit_index); })
 	}
 	else
 	{
@@ -5665,7 +5665,7 @@ boolean unit_update(
 	/* port: the bipeds' unit part (halo_perf_log.h: a vehicle's is not timed) */
 	HALO_PERF_BEGIN(_halo_perf_bipeds_unit);
 
-	unit_verify_vectors(unit_index, "unit-update-begin");
+	unit_verify_vectors(unit_index, "unit-update-begin"); HALO2({ void h2_spec_vehicle_unit_update(long); /* port: Halo 2's vehicle boost each unit update, spec h2/vehicles.md V-3 (h2_spec_play.c) */ h2_spec_vehicle_unit_update(unit_index); })
 
 	++unit->unit.timer;
 
@@ -6824,6 +6824,7 @@ static void unit_ping_animation(
 	{
 		damage_direction = _unit_damage_direction_left;
 	}
+	HALO2({ void h3_anim_ping_rules(long, boolean, boolean *, boolean *, short *); /* port: spec h3/animation.md AN-29, AN-30: Halo 3's hit reactions and deaths per character */ h3_anim_ping_rules(unit_index, killed, &ping, &hard_ping, &damage_direction); })
 
 	if (!ping && !killed)
 	{
@@ -6960,7 +6961,7 @@ static void unit_ping_animation(
 				biped = biped_get(unit_index);
 				biped_definition = biped_definition_get(biped->definition_index);
 
-				if (TEST_FLAG(biped->biped.flags, _biped_airborne_bit) &&
+				if (HALO2_ELSE(__extension__ ({ boolean h2_spec_death_airborne(long, boolean); /* port: spec h2/animation.md AN-H4 (h2_spec_play.c) */ h2_spec_death_airborne(unit_index, TEST_FLAG(biped->biped.flags, _biped_airborne_bit)); }), TEST_FLAG(biped->biped.flags, _biped_airborne_bit)) &&
 					!TEST_FLAG(
 						biped_definition->biped.flags,
 						_biped_has_no_dying_airborne_bit) HALO2(&& __extension__ ({ boolean unit_halo3_dying_airborne_animated(long); unit_halo3_dying_airborne_animated(unit_index); })))
@@ -6998,6 +6999,7 @@ static void unit_ping_animation(
 				{
 					selected_damage_animation_index = NONE;
 				}
+				HALO2({ long h2_spec_damage_animation_gut(long, void *, short, short, long); /* port: spec h2/animation.md AN-H1: a missing cell falls back to the gut of the same direction (h2_spec_play.c) */ selected_damage_animation_index = h2_spec_damage_animation_gut(unit_index, animation_graph, damage_animation_type, damage_direction, selected_damage_animation_index); })
 				animation_graph_index =
 					unit_definition->object.animation_graph.index;
 
@@ -7188,6 +7190,7 @@ void unit_damage_aftermath(
 	unit_definition = unit_definition_get(unit->definition_index);
 	damage_definition = &damage_effect_definition_get(
 		damage_data->definition_index)->damage;
+	HALO2({ void h3_anim_hit_note(long, unsigned long, long, unsigned long, real, real, real_vector3d const *); /* port: the hit's kind and owner for Halo 3's reactions and AI rules (h3_anim.c) */ h3_anim_hit_note(unit_index, damage_data->flags, damage_data->owner_object_index, damage_flags, shield_damage, body_damage, &damage_data->direction); })
 	total_damage = shield_damage + body_damage;
 	lethal = TEST_FLAG(
 		damage_flags,
@@ -7329,7 +7332,7 @@ void unit_damage_aftermath(
 		damage_direction.i = damage_data->direction.i;
 		damage_direction.j = damage_data->direction.j;
 		unit_forward.i = unit->object.forward.i;
-		unit_forward.j = unit->object.forward.j;
+		unit_forward.j = unit->object.forward.j; HALO2({ void h2_spec_death_facing(long, real_vector2d *); /* port: spec h2/animation.md AN-H4 (h2_spec_play.c) */ h2_spec_death_facing(unit_index, &unit_forward); })
 		resists_pings = FALSE;
 		animation_flag = FALSE;
 		direction_valid = FALSE;
@@ -7364,6 +7367,7 @@ void unit_damage_aftermath(
 			animation_flag = TRUE;
 		}
 
+		HALO2({ void h2_spec_death_cause(long, boolean, boolean, short, real, boolean); /* port: spec h2/animation.md AN-H4 (h2_spec_play.c) */ h2_spec_death_cause(unit_index, lethal, TEST_FLAG(damage_data->flags, _damage_area_of_effect_bit), damage_definition->category, angle, direction_valid); })
 		unit_ping_animation(
 			unit_index,
 			lethal,
@@ -10478,6 +10482,8 @@ static short unit_animation_update(
 	long sound_index; HALO2(short h2_index = animation->index; short h2_frame = animation->frame_index;)
 	short result;
 
+	HALO2({ short h3_anim_base_steps(long, struct animation_state const *); static boolean h3_inner; /* port: spec h3/animation.md AN-1, AN-16c: a moving unit's cycle stepped by its playback rate - 0, 1 or 2 whole frames, each frame's events once (h3_anim.c) */ if (!h3_inner) { short h3_steps = h3_anim_base_steps(unit_index, animation); if (h3_steps <= 0) return 0; if (h3_steps > 1) { h3_inner = TRUE; unit_animation_update(unit_index, animation_graph_index, animation); h3_inner = FALSE; } } })
+
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 	/* port: Stubbs's animations' effects (Stubbs mode only: port/linux/game/stubbs_engine.c) */
 	if (stubbs_mode_active())
@@ -11328,6 +11334,7 @@ void unit_preprocess_node_orientations(
 	/* port: every animation below is one the graph has and that fits the
 	model (unit_animation_get_fitting) */
 	model_node_count = unit_animation_model_node_count(unit_index);
+	HALO2({ void h3_anim_blend_walk(long, struct real_orientation *); /* port: spec h3/animation.md AN-1: the walk cycle blended into the run (drawing only, h3_anim.c) */ h3_anim_blend_walk(unit_index, node_orientations); })
 
 	if (unit->unit.animation.action_animation.index != NONE &&
 		(animation = unit_animation_get_fitting(animation_graph,

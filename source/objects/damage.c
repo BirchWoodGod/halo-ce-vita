@@ -1153,6 +1153,8 @@ static void object_damage_aftermath(
 				{
 					if (object->object.type == _object_type_biped)
 					{
+						HALO2({ boolean h3_anim_bullet_push(long, unsigned long, real_vector3d const *); /* port: Halo 3's rounds push a living biped without turning or lifting it (h3_anim.c) */ if (h3_anim_bullet_push(object_index, damage->flags, &acceleration)) break; })
+						HALO2({ void h2_spec_death_push(long); /* port: spec h2/animation.md AN-H4: the facing before the push turns the body (h2_spec_play.c) */ h2_spec_death_push(object_index); })
 						biped_accelerate(object_index, &acceleration);
 					}
 					else if (object->object.type == _object_type_vehicle)
@@ -1338,7 +1340,7 @@ static void object_damage_body(
 				actual_damage /= difficulty;
 		}
 	}
-	actual_damage *= inverse_maximum_body_vitality;
+	actual_damage *= inverse_maximum_body_vitality; HALO2(real h3_engine_scale = (damage_amount > 0.f ? actual_damage * maximum_body_vitality / damage_amount : (damage_material->body_damage_multiplier > 0.f && total_damage > 0.f ? 0.f : 1.f)) * (inverse_maximum_body_vitality > 0.f ? object_get_maximum_body_vitality(object_index, TRUE) * inverse_maximum_body_vitality : 1.f); /* port: what the engine scales a hit by - friendly-fire resistance, difficulty, the vitality's difficulty scale, "only hurt while occupied" - kept for a Halo 3 vehicle's spec points (the Fable h3-build3 audit's F8) */)
 
 	match_vassert(
 		"c:\\halo\\SOURCE\\objects\\damage.c",
@@ -1355,6 +1357,7 @@ static void object_damage_body(
 	{
 		damage_material_type_error(damage_material->material_type);
 	}
+	HALO2({ /* port: a Halo 3 vehicle's points per hit (spec h3/vehicles.md V2-H1, V2-H2; h3_spec_vehicles.c) */ real h3_spec_vehicle_body_damage(long object_index, long damage_definition_index, boolean area, real spartan_points, real damage, real engine_scale); actual_damage = h3_spec_vehicle_body_damage(object_index, damage->definition_index, TEST_FLAG(damage->flags, _damage_area_of_effect_bit), total_damage, actual_damage, h3_engine_scale); })
 
 	if (!TEST_FLAG(object->object.damage_flags, _object_cannot_take_damage_bit))
 	{
@@ -1604,6 +1607,7 @@ void object_cause_damage(
 	{
 		return;
 	}
+	HALO2({ boolean h3_ai3_damage_blocked(struct damage_data const *, long); /* port: spec h3/ai-jackal.md J-8, ai-hunter.md H-7: rounds a Jackal's arm shield or a Hunter's armour stop */ if (h3_ai3_damage_blocked(damage, object_index)) return; })
 
 	/* port: a player who is gone is credited with nothing */
 	damage_data_validate_owner(damage); HALO2(if (node_index != NONE && !TEST_FLAG(damage->flags, _damage_area_of_effect_bit) && h2_damage_rules_fast() && object_get(object_index)->object.type == _object_type_vehicle) { h2_child_hit = h2_vehicle_physics_child_part(object_index, node_index); })
@@ -2784,7 +2788,7 @@ static void area_of_effect_cause_damage_to_object(
 			epicenter,
 			&object->object.bounding_sphere_center,
 			&damage->direction);
-		distance = normalize3d(&damage->direction); HALO2({ extern real h2_spec_area_distance(long object_index, real_point3d const *epicenter, real distance); distance = h2_spec_area_distance(object_index, epicenter, distance); }) HALO2({ boolean h3_spec_rules(void); real h3_spec_explosion_capsule(long object_index, real_point3d const *epicenter, real_point3d *point); /* port: spec h3/grenades.md X-2: a biped's distance to the surface of its body capsule */ if (h3_spec_rules()) { real_point3d h3_point; real h3_radius = h3_spec_explosion_capsule(object_index, epicenter, &h3_point); vector_from_points3d(epicenter, &h3_point, &damage->direction); distance = normalize3d(&damage->direction); distance = MAX(0.f, distance - h3_radius); if (distance < _real_epsilon) vector_from_points3d(epicenter, &object->object.bounding_sphere_center, &damage->direction), normalize3d(&damage->direction); } })
+		distance = normalize3d(&damage->direction); HALO2({ extern real h2_spec_area_distance(long object_index, real_point3d const *epicenter, real distance); distance = h2_spec_area_distance(object_index, epicenter, distance); }) HALO2({ boolean h3_spec_rules(void); real h3_spec_explosion_capsule(long object_index, real_point3d const *epicenter, real_point3d *point); /* port: spec h3/grenades.md X-2: a biped's distance to the surface of its body capsule */ if (h3_spec_rules()) { real_point3d h3_point; real h3_radius = h3_spec_explosion_capsule(object_index, epicenter, &h3_point); vector_from_points3d(epicenter, &h3_point, &damage->direction); distance = normalize3d(&damage->direction); distance = h3_radius > 0.f ? (real)fabs(distance - h3_radius) : distance; /* (X-2c, build round 4: from inside, to the surface too) */ if (distance < _real_epsilon) vector_from_points3d(epicenter, &object->object.bounding_sphere_center, &damage->direction), normalize3d(&damage->direction); } })
 		/* port: MCC's Boom skull doubles an explosion's radii (mcc_skulls.c) */
 		radius_delta = (damage_effect->cutoff_radius - damage_effect->falloff_radius) * mcc_skulls_blast_scale();
 		if (radius_delta > 0.f)
@@ -2810,7 +2814,7 @@ static void area_of_effect_cause_damage_to_object(
 
 		HALO2({ void h3_spec_log_explosion(long object_index, long definition_index, real distance, real scale); h3_spec_log_explosion(object_index, damage->definition_index, distance, scale); })
 		if (scale > 0.f)
-		{ HALO2(real h3_multiplier = damage->multiplier; { boolean h3_spec_explosion_kills_inside_object(long object_index, long definition_index, real distance); /* port: spec h3/grenades.md X-4: inside the body, a kill (a Spartan only) */ if (h3_spec_explosion_kills_inside_object(object_index, damage->definition_index, distance)) damage->multiplier *= 1000.f; })
+		{ HALO2(real h3_multiplier = damage->multiplier; { real h3_spec_explosion_spike_object(long object_index, long definition_index, real distance); /* port: spec h3/grenades.md X-4c: the spike zone's fixed extra (a Spartan only) */ damage->multiplier *= h3_spec_explosion_spike_object(object_index, damage->definition_index, distance); })
 			object_cause_damage(
 				damage,
 				object_index,
@@ -2818,7 +2822,7 @@ static void area_of_effect_cause_damage_to_object(
 				NONE,
 				NONE,
 				NULL);
-				did_damage = TRUE; HALO2(damage->multiplier = h3_multiplier;)
+				did_damage = TRUE; HALO2(damage->multiplier = h3_multiplier; { void h3_spec_explosion_spike_done(void); h3_spec_explosion_spike_done(); })
 		}
 
 		if (object_definition->object.collision_model.index != NONE)

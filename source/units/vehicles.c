@@ -2145,7 +2145,7 @@ static void update_alien_scout_physics(
 	short mass_point_index;
 
 	water_depth = scenario_location_water_depth(&vehicle->object.location,
-		&vehicle->object.position);
+		&vehicle->object.position); HALO2({ /* port: a Halo 3 hover vehicle keeps its lift over water (spec h3/vehicles.md V2-W4; the Fable h3-build3 audit: the Ghost slowed in the river) */ real h3_spec_hover_water_depth(long object_index, real depth); water_depth = h3_spec_hover_water_depth(vehicle_index, water_depth); })
 
 	magic_force = *global_zero_vector3d;
 	magic_torque = *global_zero_vector3d;

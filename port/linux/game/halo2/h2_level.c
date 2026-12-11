@@ -29750,11 +29750,20 @@ made, not as it plays - as bits: a level file made with one set is keyed by
 them (its part table, _h2_level_part_build_switches) and not reused by a run
 without it, nor one made without them by a run with one. A direct level
 (the default: no level file) is made at every load and needs none of this.
-  1 HALO_H2_INSTANCE_POINT_PER_DEFINITION   2 HALO_H2_INSTANCE_TOP_OLD */
+  1 HALO_H2_INSTANCE_POINT_PER_DEFINITION   2 HALO_H2_INSTANCE_TOP_OLD
+(h2-build4, the Fable milestone A audit's A-7 and B-6: the switches the
+level's make reads too)
+  4 HALO_H2_AI_SPEC=0 (h2_vehicles.c's turret gun and vehicle gun bound)
+  8 HALO_H2_XBOX_CONSTANTS_OLD (h2_materials.c)   16 HALO_H2_XBOX_SKY_TINT_OLD (h2_level.c) */
 unsigned long h2_level_build_switches(void)
 {
+	char const *spec = getenv("HALO_H2_AI_SPEC");
+
 	return (getenv("HALO_H2_INSTANCE_POINT_PER_DEFINITION") ? 1UL : 0UL) |
-		(getenv("HALO_H2_INSTANCE_TOP_OLD") ? 2UL : 0UL);
+		(getenv("HALO_H2_INSTANCE_TOP_OLD") ? 2UL : 0UL) |
+		(spec && *spec && !atoi(spec) ? 4UL : 0UL) |
+		(getenv("HALO_H2_XBOX_CONSTANTS_OLD") ? 8UL : 0UL) |
+		(getenv("HALO_H2_XBOX_SKY_TINT_OLD") ? 16UL : 0UL);
 }
 
 /* this build's Halo 2 compatibility, as a join and a listing say it

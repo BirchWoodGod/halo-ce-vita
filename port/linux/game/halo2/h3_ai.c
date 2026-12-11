@@ -325,6 +325,13 @@ H2_ALIGN static void h3a_berserk_update(void)
 		shield_down = unit->object.maximum_shield_vitality > 0.0f && TEST_FLAG(unit->object.damage_flags, _object_shield_depleted_bit);
 		if (shield_down && !h3b.actors[absolute].shield_was_down && b->c.shield_chance[1] > 0.0f && distance >= 0.0f)
 			roll_shield = TRUE;
+		/* (animation + AI round 2: spec h3/ai-brute.md B-20 - only an owned shield break rolls, h3_spec_ai3.c) */
+		{
+			boolean h3_ai3_owns_shield_berserk(void);
+
+			if (roll_shield && h3_ai3_owns_shield_berserk())
+				roll_shield = FALSE;
+		}
 		h3b.actors[absolute].shield_was_down = shield_down || unit->object.maximum_shield_vitality <= 0.0f;
 		/* its encounter: a leader alive over it, followers under it, the berserking and kamikazing */
 		vitality = h3a_vitality(actor, unit);
@@ -359,7 +366,8 @@ H2_ALIGN static void h3a_berserk_update(void)
 		/* (a follower: its leader seen alive, now dead) */
 		if (leader_alive)
 			h3b.actors[absolute].leader_seen = TRUE;
-		else if (h3b.actors[absolute].leader_seen && !h3b.actors[absolute].leader_rolled && b->c.kamikaze_chance > 0.0f)
+		else if (h3b.actors[absolute].leader_seen && !h3b.actors[absolute].leader_rolled && b->c.kamikaze_chance > 0.0f &&
+			!__extension__ ({ boolean h3_ai3_owns_kamikaze(void); /* (round 2: spec h3/ai-grunt.md G-14, drawn once a pack in h3_spec_ai3.c) */ h3_ai3_owns_kamikaze(); }))
 			roll_kamikaze = TRUE;
 		/* (a leader: a follower seen alive, now none) */
 		if (follower_alive)
@@ -638,6 +646,7 @@ static struct
 	real_point3d at;
 	long last_tick, stood_tick, placed_tick;
 	short encounter;
+	short stood_bsp;   /* (build round 3: the structure BSP he was stood in) */
 	boolean seen;
 } h3r = { .asked = -1 };
 
@@ -697,6 +706,28 @@ static void h3r_encounter_prepare(struct encounter_definition *encounter)
 
 /* the player's place: `distance` from the squad's middle, on the ground, the
 most of its starting locations in plain sight (the squad's own facing first) */
+/* (build round 3, the Fable h3-build2 audit's H1) the squad placed once the level's opening cinematic is over and
+the level is back in the structure BSP the player was stood in: placed while the cinematic's BSP was in (its part
+published first, at a tick that varied with the machine's load) the squad never moved, even after the return.
+HALO_H3_AI_RANGE_NO_WAIT=1: at the fixed tick, as before */
+static boolean h3r_cinematic_wait(long tick)
+{
+	boolean h3_campaign_cinematic_playing(void);
+	static long logged = -1;
+
+	if (getenv("HALO_H3_AI_RANGE_NO_WAIT") && atoi(getenv("HALO_H3_AI_RANGE_NO_WAIT")))
+		return TRUE;
+	if (!h3_campaign_cinematic_playing() && global_structure_bsp_index == h3r.stood_bsp)
+		return TRUE;
+	if (logged < 0 || tick - logged >= 300)
+	{
+		logged = tick;
+		platform_log("h3 range: tick %ld: the squad waits (%s, structure BSP %d, the player stood in %d)", tick,
+			h3_campaign_cinematic_playing() ? "a cinematic plays" : "another BSP in", (int)global_structure_bsp_index, (int)h3r.stood_bsp);
+	}
+	return FALSE;
+}
+
 static boolean h3r_place_find(struct encounter_definition *encounter, real_point3d *place, real_point3d *middle)
 {
 	struct squad_definition *squad = TAG_BLOCK_GET_ELEMENT(&encounter->squads, 0, struct squad_definition);
@@ -833,7 +864,11 @@ H2_ALIGN static boolean h3a_allies_on(void)
 {
 	char const *setting = getenv("HALO_H3_ALLY_FOLLOW");
 
-	return h3_level_direct_loaded() && !game_engine_running() && !(setting && !atoi(setting));
+	boolean h3_ai3_allies_follow_mission(void);
+
+	/* (animation + AI round 2: spec h3/ai-allies.md AL-9 - Halo 3's allies follow the mission, not the player:
+	h3_spec_ai3.c's rule "allies" turns this ring off) */
+	return h3_level_direct_loaded() && !game_engine_running() && !(setting && !atoi(setting)) && !h3_ai3_allies_follow_mission();
 }
 
 H2_ALIGN static boolean h3a_ally_log(void)
@@ -1651,6 +1686,7 @@ H2_ALIGN static void h3_ai_update_body(void)
 		float d;
 
 		h3r.stood_tick = tick;
+		h3r.stood_bsp = global_structure_bsp_index;
 		for (i = 0; i < scenario->ai_encounters.count; i++)
 		{
 			encounter = TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, i, struct encounter_definition);
@@ -1701,14 +1737,17 @@ H2_ALIGN static void h3_ai_update_body(void)
 		forward.i /= d;
 		forward.j /= d;
 		object_set_position(unit, &place, &forward, &up);
-		unit_scripting_set_maximum_vitality(unit, 10000.0f, 10000.0f);
+		/* (h3-anim2: HALO_H3_AI_RANGE_VITALITY=0 keeps the player's own vitality - a hit's points as the game deals them) */
+		if (!getenv("HALO_H3_AI_RANGE_VITALITY") || atof(getenv("HALO_H3_AI_RANGE_VITALITY")) > 0.0)
+			unit_scripting_set_maximum_vitality(unit, getenv("HALO_H3_AI_RANGE_VITALITY") ? (real)atof(getenv("HALO_H3_AI_RANGE_VITALITY")) : 10000.0f,
+				getenv("HALO_H3_AI_RANGE_VITALITY") ? (real)atof(getenv("HALO_H3_AI_RANGE_VITALITY")) : 10000.0f);
 		platform_log("h3 range: tick %ld: the player at %.2f %.2f %.2f facing %.1f deg, %.2f from the squad's middle; vitality 10000 / 10000", tick,
 			place.x, place.y, place.z, atan2f(forward.j, forward.i) * 57.29578f, d);
 		return;
 	}
 	if (h3r.encounter == NONE)
 		return;
-	if (!h3r.placed_tick && tick >= h3r.stood_tick + 60)
+	if (!h3r.placed_tick && tick >= h3r.stood_tick + 60 && h3r_cinematic_wait(tick))
 	{
 		encounter = TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, h3r.encounter, struct encounter_definition);
 		h3r_encounter_prepare(encounter);
