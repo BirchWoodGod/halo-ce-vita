@@ -1967,6 +1967,13 @@ static void equipment_give(short profile, boolean reset, char const *who)
 	}
 	h3s.equipment_pending = 0;
 	p = TAG_BLOCK_GET_ELEMENT(&scenario->starting_profiles, profile, struct scenario_starting_profile);
+	/* (the level's first profile in its first 5 s: the spawn gave it already - 010's mission_jungle gives chief_initial at
+	tick 0; given again, the reset left one more object in the world (the h3-sierra replay)) */
+	if (profile == 0 && h3s.clock < 150)
+	{
+		run_event("equipment", "%s gives the player starting profile 0 '%.31s': he spawned with it", who, p->name);
+		return;
+	}
 	player_add_equipment(unit, profile, reset);
 	/* (players.c's reset empties his vitality and the profile adds its modifiers back: never left at none) */
 	if (object_get(unit)->object.body_vitality <= 0.0f)
