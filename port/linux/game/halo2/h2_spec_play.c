@@ -798,10 +798,10 @@ void h2_spec_vehicle_cap(long vehicle_index, boolean grounded)
 	/* BANSHEE_FLOOR (h2-build6; spec h2/vehicles.md V-1c / V-1g, round 4): the Banshee never hovers still - with the
 	stick centred (or below half: V-1f's 0.5 holds 1.80 too) it flies on at 1.80 wu/s; let go from below that it comes back
 	up at ~0.2 wu/s an update; held back it slows toward -0.3 (1.4 -> -0.32 over ~2.5 s) and no further (V-1: no reverse) */
-	else if (sw.banshee_floor && cap->flies && boost <= 0.0f && !grounded)
+	else if (sw.banshee_floor && cap->flies && boost <= 0.0f)
 	{
-		/* (in the air only: sitting on the ground - just boarded, landed - the force model's own; INFERRED, V-1g was
-		measured in flight) */
+		/* (a hovering Banshee counts as "grounded" here - its pads reach the ground - so no test of it: c59f13f22 had one
+		and the rule never acted; level and upright only, below) */
 		if (vehicle->unit.throttle.i >= 0.0f && forward < 1.80f - 0.005f && before <= 1.80f + 0.005f)
 			off = -MIN(0.2f, 1.80f - forward) / TICKS_PER_SECOND;
 		else if (vehicle->unit.throttle.i < 0.0f && forward < -0.30f)
@@ -811,7 +811,9 @@ void h2_spec_vehicle_cap(long vehicle_index, boolean grounded)
 	updates; this engine's force model with the cap's gradual lower bound drops it 4.24 -> 2.93 -> 2.24 -> 1.80 (h2-build6
 	p1-tb). With the stick centred the speed lost an update is the measured one at that speed - 0.68 at 4.50, 0.53 at
 	3.82, 0.37 at 3.29, 0.34 below, read linearly between - down to 1.80) */
-	if (sw.banshee_floor && cap->flies && boost <= 0.0f && !grounded && vehicle->unit.throttle.i >= 0.0f && vehicle->unit.throttle.i < 0.01f &&
+	/* (the stick let go: the stick's cap at or under the 1.80 floor - this engine's flying model keeps a 0.4 throttle with
+	the stick centred, 0.4 x 4.50 = 1.80, so the throttle is not 0 then) */
+	if (sw.banshee_floor && sw.stick && cap->flies && boost <= 0.0f && vehicle->unit.throttle.i >= 0.0f && limit <= 1.80f + 0.01f &&
 		before > 1.80f + 0.005f)
 	{
 		real loss = before >= 4.50f ? 0.68f : before >= 3.82f ? 0.53f + (0.68f - 0.53f) * (before - 3.82f) / 0.68f :
@@ -819,6 +821,21 @@ void h2_spec_vehicle_cap(long vehicle_index, boolean grounded)
 		real want = MAX(1.80f, before - loss);
 
 		off = (forward - want) / TICKS_PER_SECOND;
+		if (sw.log)
+			platform_log("h2 spec play %ld: banshee let go: %.2f -> %.2f (the model's %.2f)", (long)game_time_get(), before, want, forward);
+	}
+	/* (V-1g: the stick held back slows it toward -0.3, 1.4 -> -0.32 over ~2.5 s - 0.023 wu/s an update, INFERRED as even
+	- and no further; this engine's model held 1.80 with the stick back (h2-build6 d9-vb). The driver's stick read, the
+	model keeping its own throttle at 0.4) */
+	if (sw.banshee_floor && cap->flies && boost <= 0.0f && driver->unit.throttle.i < -0.01f)
+	{
+		real want = MAX(-0.30f, MIN(before, forward) - 0.023f);
+
+		if (before < -0.30f)
+			want = -0.30f;
+		off = (forward - want) / TICKS_PER_SECOND;
+		if (sw.log > 1)
+			platform_log("h2 spec play %ld: banshee stick back: %.2f -> %.2f (the model's %.2f)", (long)game_time_get(), before, want, forward);
 	}
 	/* (the speed cap level and upright only - not a dive, a drop, a tumble) */
 	if (vehicle->object.up.k <= (cap->flies ? 0.5f : 0.7f) || vehicle->object.forward.k >= 0.26f || vehicle->object.forward.k <= -0.26f)
