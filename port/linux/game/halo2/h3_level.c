@@ -457,6 +457,7 @@ struct bitmap
 	boolean product;             /* a render method's albedo made one map (bitmap_product_write): sources base, detail, detail 2; source_scales their scales over the base's; product_option its albedo option */
 	short product_option;
 	boolean sky_added;           /* (render-distance round) a sky's additive layer's product: its colour times its alpha */
+	boolean sky_layer;           /* (combined build) a sky's blended layer's product: its alpha kept only if its base map has one */
 	float channel_tints[2][3];   /* (product option 103, 3-channel self-illumination: channels b and c; a in product_tint) */
 	boolean character_own_colours; /* (product option 110) dyed in its object's own change colours, not the player's */
 	short armor;                 /* (product option 110, the player's: its h3_menu_armors record + 1) */
@@ -6102,6 +6103,7 @@ flash_done:
 			was added - Valhalla's wisps a sheet with hard edges) */
 			if (blend_mode == 1)
 				build->bitmaps[product].sky_added = TRUE;
+			build->bitmaps[product].sky_layer = TRUE;
 		}
 		if (product != NONE)
 		{
@@ -15456,6 +15458,13 @@ H3_ALIGN static float additive_drawn(struct build *build, float light)
 	return v * v;
 }
 
+/* (the Fable milestone A audit's C-2) the level made is The Ark's (070_waste), whose backdrop BSP takes the level's
+first view point for its haze */
+static boolean h3_part_view_level_is_ark(struct build *build)
+{
+	return h3_cache_find_tag(build->cache, 'scnr', "levels\\solo\\070_waste\\070_waste") != NONE;
+}
+
 H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 {
 	boolean additive_rule = menu_rule(build, "HALO_H3_ADDITIVE_FRAME");
@@ -15469,6 +15478,7 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 	float *layered = NULL;  /* (menu round 24: option 102's layers - its map to its contrast, */
 	long layer_tap[8 * 64][2], layer_taps = 0;  /* the layers' samples' texel steps */
 	float layer_weight[8 * 64];  /* and weights) */
+	boolean sky_alpha_empty;     /* (a sky layer whose base map has no alpha: drawn as before the render-distance round) */
 
 	if (!base->kept || (detail && !detail->kept) || (detail2 && !detail2->kept) || !w || !h)
 	{
@@ -15482,6 +15492,32 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 	rgba = malloc(w * h * 4);
 	if (!rgba)
 		return;
+	/* (combined build, the Fable milestone A audit's C-1: a sky layer keeps its alpha - and an additive one is
+	multiplied by it - only when its base map's alpha channel holds something: one that is the same everywhere
+	(empty, or opaque with nothing in it) leaves the layer as before the render-distance round - alpha 1, colour
+	not multiplied -, so a sun glow, stars or far cards whose map has no real alpha do not vanish.
+	HALO_H3_SKY_ALPHA_ANY=1: every sky layer's alpha kept, as the round had it) */
+	{
+		boolean alpha_real = TRUE;
+
+		if (b->sky_layer && !(getenv("HALO_H3_SKY_ALPHA_ANY") && atoi(getenv("HALO_H3_SKY_ALPHA_ANY"))))
+		{
+			float lowest = 2.0f, highest = -1.0f, c[4];
+			unsigned long i, j;
+
+			for (j = 0; j < 64; j++)
+				for (i = 0; i < 64; i++)
+				{
+					kept_sample(base, (i + 0.5f) / 64.0f, (j + 0.5f) / 64.0f, c);
+					lowest = c[3] < lowest ? c[3] : lowest;
+					highest = c[3] > highest ? c[3] : highest;
+				}
+			alpha_real = highest - lowest > 2.0f / 255.0f;
+			if (!alpha_real && getenv("HALO_H3_DEBUG"))
+				platform_log("h3 level: %s: a sky layer whose map has no alpha (%.3f..%.3f): drawn as before", b->path, lowest, highest);
+		}
+		sky_alpha_empty = b->sky_layer && !alpha_real;
+	}
 	for (y = 0; y < h; y++)
 	{
 		for (x = 0; x < w; x++)
@@ -15725,7 +15761,9 @@ H3_ALIGN static void bitmap_product_write(struct build *build, struct bitmap *b)
 						o[k] *= b->product_light[k];
 				break;
 			}
-			if (b->sky_added)
+			if (sky_alpha_empty)
+				o[3] = 1.0f;
+			else if (b->sky_added)
 				for (k = 0; k < 3; k++)
 					o[k] *= o[3] < 0.0f ? 0.0f : o[3] > 1.0f ? 1.0f : o[3];
 			for (k = 0; k < 3; k++)
@@ -19449,7 +19487,11 @@ H3_ALIGN static boolean level_read(struct build *build)
 				memcpy(level_view, build->view_point, sizeof(level_view));
 				level_view_known = TRUE;
 			}
-			else if (level_view_known && span > 3000.0f && !h3_odst && env_float("HALO_H3_PART_VIEW", 1.0f) != 0.0f)
+			/* (combined build, the Fable milestone A audit's C-2: The Ark's backdrop BSP only, by the level's name -
+			070_waste's 10000-unit backdrop -, not any later BSP over 3000 units, which a vehicle section's would be.
+			HALO_H3_PART_VIEW_ANY=1: any part over 3000 units, as the round) */
+			else if (level_view_known && span > 3000.0f && !h3_odst && env_float("HALO_H3_PART_VIEW", 1.0f) != 0.0f &&
+				((getenv("HALO_H3_PART_VIEW_ANY") && atoi(getenv("HALO_H3_PART_VIEW_ANY"))) || h3_part_view_level_is_ark(build)))
 			{
 				platform_log("h3 level: the atmosphere's view point the level's %.1f %.1f %.1f (this part's bounds %.0f across)", level_view[0],
 					level_view[1], level_view[2], span);
