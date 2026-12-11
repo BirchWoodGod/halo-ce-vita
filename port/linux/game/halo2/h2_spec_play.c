@@ -73,6 +73,7 @@ void h2_spec_probe_tick_end(void);
 boolean h2_vehicle_boost_capable(long vehicle_index);
 static unsigned long spec_generation(void);
 static void spec_flip_try(long slot, long unit_index);
+static real spec_vehicle_speed_before(long vehicle_index, real now);
 
 enum
 {
@@ -631,6 +632,42 @@ static struct spec_vehicle_cap { char const *name; real forward, reverse, booste
 	{ "wraith", 3.70f, 2.30f, 0.0f, 181.0f, FALSE },     /* V-1 3.70 / 2.30; V-4 181 (V-3 dash: the tag boost, uncapped while it lasts - h2-build6 d4-tanks peak 9.2, 3.65 again 1.3 s on) */
 };
 
+/* (h2-build6) a vehicle's speed along its forward at the end of the last update's cap (now's kept for the next):
+NONE-like 0 when not seen the update before */
+static real spec_vehicle_speed_before(long vehicle_index, real now)
+{
+	static struct { long vehicle; long tick; real speed; } last[8];
+	long tick = (long)game_time_get();
+	real before = now;
+	int k, slot = -1;
+
+	for (k = 0; k < 8; k++)
+	{
+		if (last[k].vehicle == vehicle_index)
+			slot = k;
+	}
+	for (k = 0; slot < 0 && k < 8; k++)
+	{
+		if (last[k].vehicle == 0 || last[k].tick < tick - 30 || last[k].tick > tick)
+			slot = k;
+	}
+	if (slot < 0)
+		return now;
+	if (last[slot].vehicle == vehicle_index && last[slot].tick == tick - 1)
+		before = last[slot].speed;
+	else if (last[slot].vehicle == vehicle_index && last[slot].tick == tick)
+		before = last[slot].speed;   /* (a second call this update: the first's answer is gone; keep "now") */
+	if (!(last[slot].vehicle == vehicle_index && last[slot].tick == tick))
+	{
+		last[slot].vehicle = vehicle_index;
+		last[slot].tick = tick;
+		last[slot].speed = now;
+		return before;
+	}
+	last[slot].speed = now;
+	return before;
+}
+
 /* WARTHOG_GEARS (h2-build6; spec h2/vehicles.md V-2 table 1 and V-2b, round 4): the Warthog reverses from rest at
 -2.05 / -3.02 / -3.50 wu/s after 20 / 40 / 60 updates (top -3.47..-3.9) - its reverse gear (ratio -0.7) and that gear's
 torque curve, not its "max reverse" 3. This engine's force model reverses it slower (h2-build6's d3-warthog2: -1.94 /
@@ -704,7 +741,7 @@ void h2_spec_vehicle_cap(long vehicle_index, boolean grounded)
 	struct unit_datum *vehicle, *driver;
 	struct spec_vehicle_cap const *cap = NULL;
 	char const *name;
-	real forward, limit, reverse, rate, yaw_limit, boost, off = 0.0f;
+	real forward, limit, reverse, rate, yaw_limit, boost, before, off = 0.0f;
 	int k;
 
 	if (!spec_level() || !sw.caps || !(vehicle = unit_try_and_get(vehicle_index)) || vehicle->object.type != _object_type_vehicle ||
@@ -730,11 +767,12 @@ void h2_spec_vehicle_cap(long vehicle_index, boolean grounded)
 	/* (only ever slowed to the cap: a driver below it - easing, uphill - is left alone) */
 	forward = dot_product3d(&vehicle->object.translational_velocity, &vehicle->object.forward) * TICKS_PER_SECOND;
 	boost = h2_vehicle_boost_value(vehicle_index);
+	before = cap->flies ? spec_vehicle_speed_before(vehicle_index, forward) : forward;
 	limit = cap->forward;
 	reverse = cap->reverse;
 	/* (spec h2/vehicles.md V-1f, round 4: the speed held scales with the stick like the player's run, cap x (s - 0.25)
-	/ 0.75 - the throttle after the 25 % dead zone (MOVE); the Banshee not below its idle floor 1.80 (V-1g; that floor
-	itself is not built: only ever slowed here). VEHICLE_STICK=0: the caps an upper bound at any stick) */
+	/ 0.75 - the throttle after the 25 % dead zone (MOVE); the Banshee not below its idle floor 1.80 (V-1g; the floor
+	itself: BANSHEE_FLOOR below). VEHICLE_STICK=0: the caps an upper bound at any stick) */
 	if (sw.stick)
 	{
 		real throttle = vehicle->unit.throttle.i;
@@ -764,14 +802,29 @@ void h2_spec_vehicle_cap(long vehicle_index, boolean grounded)
 	{
 		/* (in the air only: sitting on the ground - just boarded, landed - the force model's own; INFERRED, V-1g was
 		measured in flight) */
-		if (vehicle->unit.throttle.i >= 0.0f && forward < 1.80f - 0.005f)
+		if (vehicle->unit.throttle.i >= 0.0f && forward < 1.80f - 0.005f && before <= 1.80f + 0.005f)
 			off = -MIN(0.2f, 1.80f - forward) / TICKS_PER_SECOND;
 		else if (vehicle->unit.throttle.i < 0.0f && forward < -0.30f)
 			off = (forward + 0.30f) / TICKS_PER_SECOND;
 	}
+	/* (BANSHEE_FLOOR, V-1c: let go from its 4.50 the Banshee slows 4.50 -> 3.82, 3.29, 2.92, 2.59, 2.25, 1.92, 1.80 - 7
+	updates; this engine's force model with the cap's gradual lower bound drops it 4.24 -> 2.93 -> 2.24 -> 1.80 (h2-build6
+	p1-tb). With the stick centred the speed lost an update is the measured one at that speed - 0.68 at 4.50, 0.53 at
+	3.82, 0.37 at 3.29, 0.34 below, read linearly between - down to 1.80) */
+	if (sw.banshee_floor && cap->flies && boost <= 0.0f && !grounded && vehicle->unit.throttle.i >= 0.0f && vehicle->unit.throttle.i < 0.01f &&
+		before > 1.80f + 0.005f)
+	{
+		real loss = before >= 4.50f ? 0.68f : before >= 3.82f ? 0.53f + (0.68f - 0.53f) * (before - 3.82f) / 0.68f :
+			before >= 3.29f ? 0.37f + (0.53f - 0.37f) * (before - 3.29f) / 0.53f : 0.34f;
+		real want = MAX(1.80f, before - loss);
+
+		off = (forward - want) / TICKS_PER_SECOND;
+	}
 	/* (the speed cap level and upright only - not a dive, a drop, a tumble) */
 	if (vehicle->object.up.k <= (cap->flies ? 0.5f : 0.7f) || vehicle->object.forward.k >= 0.26f || vehicle->object.forward.k <= -0.26f)
 		off = 0.0f;
+	if (cap->flies && off != 0.0f)
+		spec_vehicle_speed_before(vehicle_index, forward - off * TICKS_PER_SECOND);
 	if (off != 0.0f)
 	{
 		real_point3d position = vehicle->object.position;
