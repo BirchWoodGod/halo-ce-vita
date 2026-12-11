@@ -8187,6 +8187,7 @@ remake_later:
 	{
 		struct data_iterator iterator;
 		struct actor_datum *actor;
+		boolean changed = FALSE;
 
 		data_iterator_new(&iterator, actor_data);
 		while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
@@ -8209,11 +8210,24 @@ remake_later:
 					actor_set_team(iterator.datum_index, sq->spare->team);
 					if (actor->meta.unit_index != NONE && object_try_and_get(actor->meta.unit_index))
 						object_get(actor->meta.unit_index)->object.owner_team_index = sq->spare->team;
+					/* (h3-camp6: and the actor's own team - actor_set_team sets only its unit's (the engine's own rule; h2_ai.c
+					sets both for the same reason). Milestone B's 020: command_center_marines05, placed in barracks_pack1_01's
+					encounter (team 3), kept actors of team 3 in Marine bodies of team 2: they shot the Marines, the Arbiter,
+					Johnson and the player in the command centre from 5 s in, killed 01_marine_e1 before he led the player to
+					the door, so cave_a_door_command never opened, and the player's body went to 0 by 39 s.
+					HALO_H3_SPARE_ACTOR_TEAM=0: the unit's only, as before) */
+					if (!(getenv("HALO_H3_SPARE_ACTOR_TEAM") && !atoi(getenv("HALO_H3_SPARE_ACTOR_TEAM"))))
+					{
+						actor->meta.team_index = sq->spare->team;
+						changed = TRUE;
+					}
 					h3s.spare_teams_set++;
 					break;
 				}
 			}
 		}
+		if (changed)
+			ai_update_team_status();
 	}
 	giants_update();
 	vehicles_look_test();
