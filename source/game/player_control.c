@@ -1592,7 +1592,7 @@ static void get_local_player_input_blob(
 					input->unit_control_flags,
 					_unit_control_swap_weapons_bit,
 					effective_buttons[_button_action_reload] >=
-						constants->minimum_weapon_swap_ticks);
+						constants->minimum_weapon_swap_ticks HALO2(+ __extension__ ({ short h3_anim_swap_ticks_extra(long, short, short); /* port: spec h3/weapons.md W-15: Halo 3 swaps in the 12th update after RB */ h3_anim_swap_ticks_extra(player->unit_index, constants->minimum_weapon_swap_ticks, effective_buttons[_button_action_reload]); })));
 				SET_FLAG(
 					input->unit_control_flags,
 					_unit_control_integrated_light_bit,

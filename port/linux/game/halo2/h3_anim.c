@@ -88,6 +88,8 @@ h3_spec_player.c's W-13 gate: every switch 3-4 updates slow; A-1/A-5),
 cycles (the playback rate re-fires and skips frame events: A-2) and poses
 (never shown to do anything) are OFF by default; HALO_H3_ANIM_ON=a,b,...
 turns them on. The environment is read once (A-8) */
+#define AN_OFF_BY_DEFAULT "cycles", "blend", "poses"
+
 static boolean an_on(char const *rule)
 {
 	static int read;
@@ -104,8 +106,18 @@ static boolean an_on(char const *rule)
 	}
 	if (!h3_anim_spec() || (skip[0] && strstr(skip, rule)))
 		return FALSE;
-	if (!strcmp(rule, "switch") || !strcmp(rule, "cycles") || !strcmp(rule, "poses"))
-		return on[0] && strstr(on, rule) != NULL;
+	/* (animation round 2: the groups OFF by default, each until its tests
+	pass on one committed binary - work notes, not the spec) */
+	{
+		static char const *const off_by_default[] = { AN_OFF_BY_DEFAULT };
+		size_t k;
+
+		for (k = 0; k < NUMBEROF(off_by_default); k++)
+		{
+			if (off_by_default[k][0] && !strcmp(rule, off_by_default[k]))
+				return on[0] && strstr(on, rule) != NULL;
+		}
+	}
 	return TRUE;
 }
 
@@ -344,6 +356,55 @@ static long an_switch_find(long unit_index, boolean create)
 	return i;
 }
 
+/* spec h3/weapons.md W-13c, animation.md AN-9c: the put-away lasts 6
+updates for an assault rifle, battle rifle, sniper rifle or shotgun being
+put away, 5 for the magnum or the rocket launcher (other weapons: the
+stance's own put_away, INFERRED); the new weapon's first round comes at the
+19-update ready's end plus its own wait - AR/BR 0, sniper 1, magnum 2,
+shotgun 3, rocket launcher 6 (others 0, INFERRED) */
+static boolean an_weapon_is(long weapon_index, char const *name)
+{
+	struct object_datum *weapon = weapon_index != NONE ? object_try_and_get(weapon_index) : NULL;
+
+	return weapon && strstr(an_short_name(weapon->definition_index), name) != NULL;
+}
+
+static short an_switch_put_away_updates(struct unit_datum *unit)
+{
+	short slot = unit->unit.current_weapon_index;
+	long weapon_index = slot >= 0 && slot < MAXIMUM_WEAPONS_PER_UNIT ? unit->unit.weapon_object_indices[slot] : NONE;
+
+	if (an_weapon_is(weapon_index, "assault_rifle") || an_weapon_is(weapon_index, "battle_rifle") ||
+		an_weapon_is(weapon_index, "sniper_rifle") || an_weapon_is(weapon_index, "shotgun"))
+	{
+		return 6;
+	}
+	if (an_weapon_is(weapon_index, "magnum") || an_weapon_is(weapon_index, "rocket_launcher"))
+		return 5;
+	return an_class_frames(unit, _unit_weapon_class_animation_put_away);
+}
+
+static short an_weapon_wait(long weapon_index)
+{
+	if (an_weapon_is(weapon_index, "sniper_rifle"))
+		return 1;
+	if (an_weapon_is(weapon_index, "magnum"))
+		return 2;
+	if (an_weapon_is(weapon_index, "shotgun"))
+		return 3;
+	if (an_weapon_is(weapon_index, "rocket_launcher"))
+		return 6;
+	return 0;
+}
+
+/* (h3_spec_player.c) the switch's timing is this file's when its rule is
+on: h3_spec_player.c's W-13 gate (counted from the press) stands down, so
+the two do not add up (the Fable anim1/camp5 audit's A-1) */
+boolean h3_anim_switch_owns(void)
+{
+	return an_on("switch");
+}
+
 boolean h3_anim_switch_put_away(long unit_index)
 {
 	struct unit_datum *unit = unit_try_and_get(unit_index);
@@ -375,7 +436,7 @@ boolean h3_anim_switch_put_away(long unit_index)
 		an_switch.until[i] = NONE;
 	if (an_switch.until[i] == NONE || an_switch.desired[i] != unit->unit.desired_weapon_index || now > an_switch.until[i] + 60)
 	{
-		short frames = an_class_frames(unit, _unit_weapon_class_animation_put_away);
+		short frames = an_switch_put_away_updates(unit);
 
 		an_switch.until[i] = now + frames;
 		an_switch.desired[i] = unit->unit.desired_weapon_index;
@@ -408,10 +469,90 @@ void h3_anim_switch_ready(long unit_index)
 	weapon = weapon_try_and_get(unit->unit.weapon_object_indices[unit->unit.current_weapon_index]);
 	if (frames <= 0 || !weapon)
 		return;
-	weapon->weapon.state_timer = frames;
+	weapon->weapon.state_timer = (short)(frames + an_weapon_wait(unit->unit.weapon_object_indices[unit->unit.current_weapon_index]));
 	an_start_class_action(unit_index, _unit_weapon_class_animation_ready, 3);
 	if (an_log())
-		platform_log("h3 anim %ld: unit %lx switch: in hand, ready %d frames", (long)game_time_get(), (unsigned long)unit_index, (int)frames);
+		platform_log("h3 anim %ld: unit %lx switch: in hand, ready %d frames + wait %d", (long)game_time_get(), (unsigned long)unit_index,
+			(int)frames, (int)(weapon->weapon.state_timer - frames));
+}
+
+/* spec h3/weapons.md W-15: picking a weapon up while holding two, RB held
+by it: the swap happens in the 12th update after RB is first seen (the
+13th for the rocket launcher), the old weapon dropped with no put-away and
+the new one in the hand with its ready under way; its first round with RT
+held: battle rifle and SMG RB update + 31, shotgun + 35, rocket launcher +
+39 - the swap's update + 19 + a wait of 0 / 4 / 7 (sniper 2, magnum 3:
+INFERRED, W-13c's wait + 1 as the shotgun's and the rocket's). The
+button's count is 1 in the update that first sees it (update 0): the swap
+needs it at 13 (14). Players on a Halo 3 level, rule "pickup". */
+#define AN_PICKUP_HELD 13
+
+short h3_anim_swap_ticks_extra(long unit_index, short engine_ticks, short held)
+{
+	/* (the button's count here is the input layer's, from the wall clock:
+	the rule counts game updates itself - the updates in a row it was down,
+	1 in update 0) */
+	static struct
+	{
+		long unit[4];
+		long tick[4];
+		short updates[4];
+	} counts;
+	struct unit_datum *unit = unit_index != NONE ? unit_try_and_get(unit_index) : NULL;
+	struct player_datum *player;
+	short wanted = AN_PICKUP_HELD;
+	long now = (long)game_time_get();
+	int k;
+
+	if (!unit || !an_on("pickup") || unit->unit.player_index == NONE)
+		return 0;
+	for (k = 0; k < 4 && counts.unit[k] != unit_index; k++)
+		;
+	if (k == 4)
+	{
+		for (k = 0; k < 4 && counts.unit[k] != 0; k++)
+			;
+		if (k == 4)
+			k = (int)(now & 3);
+		counts.unit[k] = unit_index;
+		counts.updates[k] = 0;
+		counts.tick[k] = NONE;
+	}
+	if (counts.tick[k] != now)
+	{
+		/* (a gap - a revert, a tick missed - starts again) */
+		counts.updates[k] = held > 0 ? (counts.tick[k] == now - 1 ? counts.updates[k] + 1 : 1) : 0;
+		counts.tick[k] = now;
+	}
+	player = player_try_and_get(unit->unit.player_index);
+	if (player && player->action_object_index != NONE && an_weapon_is(player->action_object_index, "rocket_launcher"))
+		wanted++;
+	if (an_log() > 2 && held > 0)
+		platform_log("h3 anim %ld: action held %d updates (swap at %d)", now, (int)counts.updates[k], (int)wanted);
+	/* (held >= engine + the value returned: true from the wanted update on) */
+	return (short)((counts.updates[k] >= wanted ? held : 256) - engine_ticks);
+}
+
+void h3_anim_pickup_swapped(long unit_index, long weapon_index)
+{
+	struct unit_datum *unit = unit_index != NONE ? unit_try_and_get(unit_index) : NULL;
+	struct weapon_datum *weapon = weapon_index != NONE ? weapon_try_and_get(weapon_index) : NULL;
+	short wait = 0;
+
+	if (!unit || !weapon || !an_on("pickup") || unit->unit.player_index == NONE)
+		return;
+	if (an_weapon_is(weapon_index, "shotgun"))
+		wait = 4;
+	else if (an_weapon_is(weapon_index, "rocket_launcher"))
+		wait = 7;
+	else if (an_weapon_is(weapon_index, "sniper_rifle"))
+		wait = 2;
+	else if (an_weapon_is(weapon_index, "magnum"))
+		wait = 3;
+	weapon->weapon.state_timer = (short)(19 + wait);
+	if (an_log())
+		platform_log("h3 anim %ld: unit %lx picked up %s: first round in %d", (long)game_time_get(), (unsigned long)unit_index,
+			an_short_name(weapon->definition_index), (int)weapon->weapon.state_timer);
 }
 
 /* (player_control.c, each read of a pad) spec h3/animation.md AN-9: the

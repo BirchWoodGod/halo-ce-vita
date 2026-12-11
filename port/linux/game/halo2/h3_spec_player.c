@@ -307,6 +307,15 @@ boolean h3_spec_player_may_fire(long weapon_index)
 		return TRUE;
 	if (sp.throw_tick[i] != NONE && tick >= sp.throw_tick[i] && tick < sp.throw_tick[i] + SP_THROW_BUSY)
 		return FALSE;
+	/* (animation round 2: with h3_anim.c's switch rule on - spec h3/weapons.md W-13c, counted from the Y release - that
+	rule times the switch and this gate stands down; the two added up to a switch 3-4 updates slow: the Fable anim1/camp5
+	audit's A-1) */
+	{
+		boolean h3_anim_switch_owns(void);
+
+		if (h3_anim_switch_owns())
+			return TRUE;
+	}
 	if (sp.switch_tick[i] != NONE && sp.weapon[i] == weapon_index && tick >= sp.switch_tick[i] &&
 		tick < (sp.request_tick[i] != NONE && sp.request_tick[i] <= sp.switch_tick[i] ? sp.request_tick[i] : sp.switch_tick[i]) +
 			sp_switch_ready(weapon_index) - SP_SWITCH_PUT_AWAY)
