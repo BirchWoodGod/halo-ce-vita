@@ -759,6 +759,7 @@ static void director_rotate_cameras(
 	return;
 }
 
+HALO2(boolean h3_chase_camera_cut(long unit_index);)
 static void director_choose_game_perspective(
 	short local_player_index,
 	boolean force)
@@ -780,7 +781,7 @@ static void director_choose_game_perspective(
 				director_set_camera(
 					local_player_index,
 					(director_camera_update_proc)following_camera_update,
-					!force);
+					!force HALO2(&& !h3_chase_camera_cut(unit_index)));
 			}
 		}
 		else if (force || director->camera_proc == (director_camera_update_proc)following_camera_update)
@@ -994,7 +995,7 @@ static boolean director_update_controls(
 		notches are counted once) */
 		director_debug_keys_read((short)player_index, free_camera, &keys);
 		key_ticks = director_debug_switch_key_ticks(local_player_index, keys.switch_key);
-		ticks = MAX(gamepad->buttons[_gamepad_analog_button_black], key_ticks);
+		ticks = MAX(gamepad->buttons[_gamepad_analog_button_black], key_ticks); HALO2({ /* port: not in Halo 3, where the button is RB (enter/leave a seat); h3_spec_vehicles.c */ boolean h3_camera_switch_by_pad(void); if (!h3_camera_switch_by_pad()) ticks = key_ticks; })
 
 		if (director_camera_switch_fast)
 		{

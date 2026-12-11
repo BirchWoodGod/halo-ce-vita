@@ -14,8 +14,9 @@ The rules here:
   rate (spec h3/damage.md D-2, D-4; grenades.md X-3), except a rifle or
   pistol melee and the Banshee bomb, which stop at the shield (spec
   h3/animation-gameplay.md A-5; grenades.md X-3);
-- an explosion's distance to a biped is measured to one point of its body:
-  0.35 above its feet, 0.22 behind its origin (spec h3/grenades.md X-2);
+- an explosion's distance to a biped is measured to its body capsule
+  (spec h3/grenades.md X-2, round 2: a Spartan's axis 0.235-0.520 above its
+  feet, radius 0.222);
 - an explosion's damage on that distance: the high value to the inner
   radius, linear down to the low value at the outer radius, nothing beyond
   (spec h3/grenades.md section 1, X-1: this engine's own rule given the
@@ -458,6 +459,28 @@ static long sr_player_holder(long weapon_index)
 	return weapon->object.parent_object_index;
 }
 
+/* (build round 3, the audit's B8: spec h3/ai-model.md section 8 - "an AI battle rifle pull is a 3-round burst", the
+weapon's own fire rule) the holder whose fire the weapon table rules: a player's, or any unit's battle rifle.
+HALO_H3_AI_BR_BURST=0: the player's alone, as round 2 */
+static long sr_rule_holder(long weapon_index)
+{
+	static int ai_burst = -1;
+	long holder = sr_player_holder(weapon_index);
+	struct object_datum *weapon;
+	char const *name;
+
+	if (holder != NONE)
+		return holder;
+	if (ai_burst < 0)
+		ai_burst = !(getenv("HALO_H3_AI_BR_BURST") && !atoi(getenv("HALO_H3_AI_BR_BURST")));
+	if (!ai_burst || !(weapon = object_try_and_get(weapon_index)) || weapon->object.parent_object_index == NONE ||
+		!(name = tag_get_name(weapon->definition_index)) || !strstr(name, "h3_battle_rifle"))
+	{
+		return NONE;
+	}
+	return TEST_FLAG(_object_mask_unit, object_get(weapon->object.parent_object_index)->object.type) ? weapon->object.parent_object_index : NONE;
+}
+
 /* (review B3) a pending burst ends when its weapon changes holder or is
 dropped, reloads or runs dry, or no round followed for 6 ticks */
 static void sr_burst_check(long i, long weapon_index)
@@ -467,7 +490,7 @@ static void sr_burst_check(long i, long weapon_index)
 
 	if (sr_weapons.pending[i] <= 0)
 		return;
-	if (!weapon || sr_player_holder(weapon_index) != sr_weapons.holder[i] || weapon->weapon.magazines[0].state != 0 ||
+	if (!weapon || sr_rule_holder(weapon_index) != sr_weapons.holder[i] || weapon->weapon.magazines[0].state != 0 ||
 		weapon->weapon.magazines[0].rounds_loaded <= 0 || now - sr_weapons.pending_tick[i] > 6 || now < sr_weapons.pending_tick[i])
 	{
 		sr_weapons.pending[i] = 0;
@@ -522,7 +545,7 @@ boolean h3_spec_weapon_may_fire(long weapon_index)
 		return FALSE;
 	if (!h3_spec_rules() || (interval = sr_weapon_interval(weapon_index)) <= 0)
 		return TRUE;
-	if (sr_player_holder(weapon_index) == NONE)
+	if (sr_rule_holder(weapon_index) == NONE)
 	{
 		/* (review B4: an AI's weapon keeps the AI's rules, h3_spec_ai.c) */
 		static long logged[8];
@@ -577,7 +600,7 @@ void h3_spec_weapon_fired(long weapon_index)
 {
 	long i, now = (long)game_time_get();
 
-	if (!h3_spec_rules() || sr_player_holder(weapon_index) == NONE || sr_weapon_interval(weapon_index) <= 0)
+	if (!h3_spec_rules() || sr_rule_holder(weapon_index) == NONE || sr_weapon_interval(weapon_index) <= 0)
 		return;
 	sr_weapons_validate();
 	for (i = 0; i < SR_MAXIMUM_WEAPONS; i++)
@@ -599,7 +622,7 @@ void h3_spec_weapon_fired(long weapon_index)
 		/* (a new shot or burst: its first round) */
 		sr_weapons.last_start[i] = now;
 		sr_weapons.pending[i] = (short)(sr_weapon_burst - 1);
-		sr_weapons.holder[i] = sr_player_holder(weapon_index);
+		sr_weapons.holder[i] = sr_rule_holder(weapon_index);
 	}
 	sr_weapons.pending_tick[i] = now;
 }

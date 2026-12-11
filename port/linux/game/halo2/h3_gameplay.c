@@ -238,6 +238,8 @@ void h3_gameplay_map_loaded(void)
 #include "tag_files/tag_groups.h"
 #include "units/units.h"
 #include "units/bipeds.h"
+#include "camera/observer.h"
+#include "physics/collisions.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -289,8 +291,10 @@ static struct
 
 /* spec h3/damage.md D-11: multiplayer body regeneration starts 90 ticks
 after the shield is full again (1/150 of the body a tick, the rate the
-rules already give: 5 s from empty) */
-#define GR_SPEC_BODY_DELAY 89
+rules already give: 5 s from empty); build round 3 (the audit's B11): D-18's
+timeline - blast at H, shield full at H+210, body rises from H+300 - puts the
+body's first tick 90 after the first tick the shield reads full: 90 here */
+#define GR_SPEC_BODY_DELAY 90
 
 static struct damage_resistance const *gr_resistance(struct object_datum const *object)
 {
@@ -351,9 +355,8 @@ static void gr_update(void)
 		if (spec && object->object.maximum_shield_vitality > 0.0f)
 		{
 			/* spec h3/damage.md D-11: the shield full 90 ticks, then the body
-			(full: its 60th tick of refill leaves 0.9999997; this runs before
-			the objects' update, so it sees a tick's shield one tick late:
-			89 here is the body's first tick 90 after the shield's last) */
+			(full: its 60th tick of refill leaves 0.9999997, the next reads 1.0;
+			counted from there, spec h3/damage.md D-18) */
 			if (object->object.shield_vitality < 0.9999f)
 				gr.full_ticks[slot] = 0;
 			else if (gr.full_ticks[slot] < GR_SPEC_BODY_DELAY)
@@ -807,6 +810,157 @@ static void gp_stats(long unit_index, struct unit_datum *unit)
 
 static void gp_watch(long tick);
 
+/* (build round 3) "camtrace N" / "vehtrace N": the first local player's camera
+against the vehicle he sits in, and that vehicle's motion from its own
+displacement (not any rule's output), every N ticks */
+static char const *gp_short_name(long definition_index);
+
+static struct
+{
+	long cam_every, veh_every;
+	long veh_last_tick;
+	real_point3d veh_last;
+	long veh_last_index;
+	long park_vehicle;
+} gp3 = { 0, 0, -1, { 0.0f, 0.0f, 0.0f }, NONE, NONE };
+
+static void gp3_trace(long tick)
+{
+	long unit_index;
+	struct unit_datum *unit = gp_unit(&unit_index);
+	struct object_datum *vehicle;
+
+	if (!unit || unit->object.parent_object_index == NONE)
+	{
+		gp3.veh_last_index = NONE;
+		if (gp3.cam_every > 0 && tick % gp3.cam_every == 0 && unit)
+		{
+			struct observer_result const *camera = observer_get_camera(0);
+
+			platform_log("gp %ld cam: on foot cam %.3f %.3f %.3f yaw %.1f pitch %.1f unit %.3f %.3f %.3f", tick, camera->position.x,
+				camera->position.y, camera->position.z, atan2f(camera->forward.j, camera->forward.i) * 57.29578f,
+				asinf(PIN(camera->forward.k, -1.0f, 1.0f)) * 57.29578f, unit->object.position.x, unit->object.position.y,
+				unit->object.position.z);
+		}
+		return;
+	}
+	vehicle = object_get(unit->object.parent_object_index);
+	if (gp3.cam_every > 0 && tick % gp3.cam_every == 0)
+	{
+		struct observer_result const *camera = observer_get_camera(0);
+		real_vector3d d, h = vehicle->object.forward;
+		real behind, side, yaw_cam = atan2f(camera->forward.j, camera->forward.i), yaw_veh;
+
+		h.k = 0.0f;
+		normalize3d(&h);
+		yaw_veh = atan2f(h.j, h.i);
+		d.i = camera->position.x - vehicle->object.position.x;
+		d.j = camera->position.y - vehicle->object.position.y;
+		d.k = camera->position.z - vehicle->object.position.z;
+		/* (behind along the camera's own heading, as the spec's table) */
+		behind = -(d.i * cosf(yaw_cam) + d.j * sinf(yaw_cam));
+		side = -d.i * sinf(yaw_cam) + d.j * cosf(yaw_cam);
+		{
+			/* (is the line from the vehicle to the camera blocked: the camera behind a wall) */
+			struct collision_result collision;
+			real_point3d from = vehicle->object.position;
+			boolean blocked;
+
+			from.z += 1.0f;
+			d.k -= 1.0f;
+			blocked = collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &from, &d,
+				NONE, &collision);
+			/* (and both faces: 2 = only a surface's back is in the way) */
+			if (!blocked && collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_back_facing_surfaces_bit) |
+				FLAG(_collision_test_front_facing_surfaces_bit), &from, &d, NONE, &collision))
+			{
+				blocked = 2;
+			}
+			d.k += 1.0f;
+			struct unit_seat const *seat = TAG_BLOCK_GET_ELEMENT(&unit_definition_get(vehicle->definition_index)->unit.seats,
+				unit->unit.parent_seat_index, struct unit_seat);
+
+			platform_log("gp %ld cam: %s seat %d flags %lx state %d cam %.3f %.3f %.3f yaw %.1f pitch %.1f | veh %.3f %.3f %.3f yaw %.1f | dist %.3f behind %.3f side %.3f above %.3f yawdiff %.1f %s",
+				tick, gp_short_name(vehicle->definition_index), (int)unit->unit.parent_seat_index, (unsigned long)seat->flags,
+				(int)unit->unit.animation.state, camera->position.x, camera->position.y, camera->position.z, yaw_cam * 57.29578f,
+				asinf(PIN(camera->forward.k, -1.0f, 1.0f)) * 57.29578f, vehicle->object.position.x, vehicle->object.position.y,
+				vehicle->object.position.z, yaw_veh * 57.29578f, magnitude3d(&d), behind, side, d.k,
+				(real)remainderf(yaw_cam - yaw_veh, 2.0f * 3.14159265f) * 57.29578f, blocked == 1 ? "BLOCKED" : blocked ? "BACKFACE" : "clear");
+		}
+	}
+	if (gp3.veh_every > 0)
+	{
+		if (gp3.veh_last_index == unit->object.parent_object_index && gp3.veh_last_tick == tick - 1 && tick % gp3.veh_every == 0)
+		{
+			real_vector3d move, h = vehicle->object.forward;
+
+			move.i = (vehicle->object.position.x - gp3.veh_last.x) * TICKS_PER_SECOND;
+			move.j = (vehicle->object.position.y - gp3.veh_last.y) * TICKS_PER_SECOND;
+			move.k = (vehicle->object.position.z - gp3.veh_last.z) * TICKS_PER_SECOND;
+			h.k = 0.0f;
+			normalize3d(&h);
+			platform_log("gp %ld veh: %s pos %.3f %.3f %.3f yaw %.2f up %.3f | moved %.3f fwd %.3f side %.3f up %.3f wu/s | stick %.2f %.2f | body %.4f | driver flags %lx",
+				tick, gp_short_name(vehicle->definition_index), vehicle->object.position.x, vehicle->object.position.y,
+				vehicle->object.position.z, atan2f(h.j, h.i) * 57.29578f, vehicle->object.up.k, magnitude3d(&move),
+				move.i * h.i + move.j * h.j, -move.i * h.j + move.j * h.i, move.k, ((struct unit_datum *)vehicle)->unit.throttle.i,
+				((struct unit_datum *)vehicle)->unit.throttle.j, vehicle->object.body_vitality, (unsigned long)unit->unit.control_flags);
+		}
+		gp3.veh_last_index = unit->object.parent_object_index;
+		gp3.veh_last_tick = tick;
+		gp3.veh_last = vehicle->object.position;
+	}
+}
+
+/* (build round 3) "wallpark NAME YAW": a vehicle NAME made at rest with its
+back to the nearest wall behind the player's position along YAW + 180 (its
+nose along YAW), and the player stood beside its driver's seat looking at
+the wall - the spec's boarding next to an obstacle (vehicles.md V2-C5) */
+static void gp3_wallpark(long unit_index, struct unit_datum *unit, char const *name, float yaw_degrees)
+{
+	struct tag_iterator tags;
+	long tag_index, found = NONE, vehicle_index;
+	real yaw = (yaw_degrees < -900.0f ? atan2f(unit->unit.aiming_vector.j, unit->unit.aiming_vector.i) * 57.29578f : yaw_degrees) * 0.017453292f;
+	real_vector3d back = { -cosf(yaw), -sinf(yaw), 0.0f }, ray, forward = { cosf(yaw), sinf(yaw), 0.0f };
+	real_point3d from = unit->object.position, at;
+	struct collision_result collision;
+	real wall = 20.0f, radius;
+	struct object_placement_data data;
+
+	tag_iterator_new(&tags, 'vehi');
+	while ((tag_index = tag_iterator_next(&tags)) != NONE && found == NONE)
+	{
+		char const *n = tag_get_name(tag_index), *slash = n ? strrchr(n, '\\') : NULL;
+
+		if (slash && !strcmp(slash + 1, name))
+			found = tag_index;
+	}
+	if (found == NONE)
+	{
+		platform_log("gp wallpark: no vehicle %s", name);
+		return;
+	}
+	from.z += 0.8f;
+	scale_vector3d(&back, 20.0f, &ray);
+	if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+		FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit), &from, &ray, unit_index, &collision))
+	{
+		wall = 20.0f * collision.t;
+	}
+	radius = object_definition_get(found)->object.bounding_radius;
+	/* (its centre half its bounding radius plus a little off the wall: its back touching) */
+	at = unit->object.position;
+	at.x += back.i * MAX(wall - radius * 0.55f, 0.0f);
+	at.y += back.j * MAX(wall - radius * 0.55f, 0.0f);
+	at.z += 0.3f;
+	object_placement_data_new(&data, found, NONE);
+	data.position = at;
+	data.forward = forward;
+	vehicle_index = object_new(&data);
+	gp3.park_vehicle = vehicle_index;
+	platform_log("gp %ld wallpark: %s made %lx at %.2f %.2f %.2f yaw %.1f, wall %.2f behind the start, radius %.2f", (long)game_time_get(),
+		tag_get_name(found), (unsigned long)vehicle_index, at.x, at.y, at.z, yaw_degrees, wall, radius);
+}
+
 /* (build round 1) the dummy's vitality on every change, every projectile a tick */
 static void gp_spec_watch(long tick)
 {
@@ -876,6 +1030,7 @@ static void gp_update(void)
 			platform_log("gp %ld: hold %ld ends", tick, gp.hold_buttons);
 	}
 	gp_watch(tick);
+	gp3_trace(tick);
 	if (gp.freeze_ticks > 0)
 	{
 		struct object_datum *vehicle = gp.freeze_vehicle != NONE ? object_try_and_get(gp.freeze_vehicle) : NULL;
@@ -1454,6 +1609,45 @@ static boolean gp_test_command(char const *command)
 			else
 				platform_log("gp: vehicle %s: made %lx, no seat (%d)", tag_get_name(found), (unsigned long)vehicle_index, (int)seat);
 		}
+	}
+	else if (sscanf(command, "camtrace %ld", &n) == 1)
+		gp3.cam_every = n;
+	else if (sscanf(command, "vehtrace %ld", &n) == 1)
+		gp3.veh_every = n;
+	else if (!strncmp(command, "wallpark ", 9))
+	{
+		char name[64];
+		float yaw = 0.0f;
+
+		if (sscanf(command + 9, "%63s %f", name, &yaw) == 2)
+			gp3_wallpark(unit_index, unit, name, yaw);
+	}
+	else if (!strncmp(command, "wallboard ", 10))
+	{
+		/* ("wallboard SEAT BUTTONS": "board" the vehicle "wallpark" made) */
+		struct object_iterator iterator;
+		long i = 0, buttons = 512, k = NONE;
+		int seat = 0;
+
+		sscanf(command + 10, "%d %ld", &seat, &buttons);
+		object_iterator_new(&iterator, _object_mask_vehicle, 0);
+		while (object_iterator_next(&iterator) != NULL && k == NONE)
+		{
+			if (iterator.index == gp3.park_vehicle)
+				k = i;
+			i++;
+		}
+		if (k != NONE)
+			gp_board(unit_index, unit, k, (short)seat, buttons);
+		else
+			platform_log("gp wallboard: no parked vehicle");
+	}
+	else if (!strcmp(command, "shot"))
+	{
+		void halo_test_screenshot(void);
+
+		halo_test_screenshot();
+		platform_log("gp %ld shot", (long)game_time_get());
 	}
 	else if (!strcmp(command, "seats"))
 		gp_seats(unit_index);

@@ -10,10 +10,10 @@ the round 1 rules (h3_spec_rules.c).
   each round up to 0.0077 rad (0.44 deg): +0.224 rad after 46 rounds; each
   sniper-rifle shot raises it 0.0092 rad; the climb stays (spec
   h3/weapons.md W-7);
-- after a grenade throw the weapon fires again 38 ticks after the press
-  (spec h3/animation-gameplay.md A-3);
-- after a switch (Y) the new weapon's first round comes 28-29 ticks after
-  the press - sniper 29, shotgun 31, rocket 34 (spec h3/weapons.md W-13,
+- after a grenade throw the weapon fires again in update 37 from the press
+  (spec h3/animation-gameplay.md A-3; the busy gate 36);
+- after a switch (Y) the new weapon's first round comes in update 27 from
+  the press - sniper 28, shotgun 30, rocket 33 (spec h3/weapons.md W-13,
   animation-gameplay.md A-2).
 */
 

@@ -1882,6 +1882,12 @@ static void h3cin_end(boolean skipped)
 	h3cin.return_bsp = NONE;
 }
 
+/* (build round 3, h3_ai.c's range probe - the Fable h3-build2 audit's H1) whether a cinematic plays now */
+boolean h3_campaign_cinematic_playing(void)
+{
+	return h3cin.playing != NONE;
+}
+
 /* (a script's call of a cinematic) played: the calling thread sleeps until it ends */
 static boolean h3cin_start(long c, long thread)
 {
@@ -1995,6 +2001,22 @@ static void h3cin_update(void)
 		if (s->bsp >= 0 && s->bsp != h3_level_parts_installed())
 		{
 			int state = h3_level_part_request_urgent(s->bsp);
+
+			/* (build round 3, the Fable h3-build2 audit's H2: the tick the scene's part was published at depended on
+			the worker's wall-clock time (54-80 on The Ark), so a recorded campaign could not replay exactly. Under the
+			determinism check - HALO_DETERMINISM, or HALO_H3_PARTS_WAIT=1 - the game waits for the part here, as a
+			teleport's switch and the return switch do: the switch at the tick the scene asks, every run. Play
+			otherwise holds the frame while the game ticks, as before) */
+			if (state != 2 && state != 3 && ((getenv("HALO_DETERMINISM") && *getenv("HALO_DETERMINISM")) ||
+				(getenv("HALO_H3_PARTS_WAIT") && atoi(getenv("HALO_H3_PARTS_WAIT")))))
+			{
+				unsigned long long waited = vita_host_time_us();
+
+				while ((state = h3_level_part_request_urgent(s->bsp)) != 2 && state != 3 && vita_host_time_us() - waited < 120000000ULL)
+					Sleep(5);
+				platform_log("h3 cinematics: scene %s: waited %.0f ms for structure BSP %ld's part (deterministic switch)", s->name,
+					(vita_host_time_us() - waited) / 1e3, s->bsp);
+			}
 
 			if (state == 2)
 			{
@@ -8344,6 +8366,7 @@ static void campaign_kills_update(void)
 	unit_kill(unit);
 }
 
+boolean h3_spec_rules(void);
 void h3_kill_volumes_update(void)
 {
 	enum { PLAYERS = 16 };
@@ -8383,10 +8406,18 @@ void h3_kill_volumes_update(void)
 
 		if (biped)
 		{
-			if (TEST_FLAG(object->object.damage_flags, _object_dead_bit) || object->object.parent_object_index != NONE)
+			/* (build round 3, spec h3/vehicles.md V2-W1: a rider too - High Ground's shoreline kills the driver
+			the update his vehicle carries him in; HALO_H3_SPEC_RULES=0: riders skipped, as before) */
+			if (TEST_FLAG(object->object.damage_flags, _object_dead_bit) ||
+				(object->object.parent_object_index != NONE && !h3_spec_rules()))
+			{
 				continue;
+			}
 		}
 		else if (object->object.parent_object_index != NONE)
+			continue;
+		/* (V2-W1: the vehicle itself stays - rolled on and stopped, not taken) */
+		else if (object->object.type == _object_type_vehicle && h3_spec_rules())
 			continue;
 		for (k = 0; k < h3k.count && !kill_volume_holds(&h3k.volumes[k], &center); k++)
 			;

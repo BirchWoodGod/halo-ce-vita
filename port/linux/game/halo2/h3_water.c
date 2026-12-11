@@ -63,6 +63,7 @@ void platform_log(char const *format, ...);
 boolean halo3_mode_active(void);
 void h2_object_sleep_wake(long object_index);
 void player_control_set_facing(short local_player_index, real_vector3d const *facing_direction);
+boolean h3_spec_vehicle_water_current(void);
 
 /* ---------- constants */
 
@@ -1604,7 +1605,7 @@ static void h3_water_objects_update(void)
 				break;
 			if (wet > 1.0f)
 				wet = 1.0f;
-			if (w && wet > 0.0f && (current[0] != 0.0f || current[1] != 0.0f))
+			if (w && wet > 0.0f && (current[0] != 0.0f || current[1] != 0.0f) && h3_spec_vehicle_water_current())
 			{
 				float pull = w->friction * wet;
 

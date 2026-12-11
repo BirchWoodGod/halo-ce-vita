@@ -843,7 +843,7 @@ void physics_compute_new(
 		add_vectors3d(&object->object.translational_velocity, &mass_point->velocity, &mass_point->velocity);
 
 		compute_ground_plane(instance->object_index, mass_point, mass_point_definition);
-		mass_point->water_depth = scenario_location_water_depth(&mass_point->location, &mass_point->position);
+		mass_point->water_depth = scenario_location_water_depth(&mass_point->location, &mass_point->position); HALO2({ /* port: a Halo 3 vehicle in no water (spec h3/vehicles.md V2-W4) */ real h3_spec_object_water_depth(long object_index, real depth); mass_point->water_depth = h3_spec_object_water_depth(instance->object_index, mass_point->water_depth); })
 
 		if (mass_point->ground_depth > 0.0f)
 		{
@@ -1811,7 +1811,7 @@ static void physics_update_old(
 		compute_ground_plane(object_index, mass_point, mass_point_definition);
 		mass_point->water_depth = scenario_location_water_depth(
 			&mass_point->location,
-			&mass_point->position);
+			&mass_point->position); HALO2({ /* port: spec h3/vehicles.md V2-W4 */ real h3_spec_object_water_depth(long object_index, real depth); mass_point->water_depth = h3_spec_object_water_depth(object_index, mass_point->water_depth); })
 
 		if (mass_point->ground_depth > 0.0f && physics->ground_depth > 0.0f)
 		{
