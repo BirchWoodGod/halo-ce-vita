@@ -446,8 +446,13 @@ static void sa_variants_update(void)
 		Jackals did not flee (no chance given: none) */
 		if (!strncmp(name + 6, "grunt", 5))
 		{
+			boolean h3_ai3_grunts_never_flee(void);
+
 			definition->panic.panic_chance_leader_type_killed = 0.25f;
 			definition->panic.panic_chance_friend_killed = 0.2f;
+			/* (round 3, spec h3/ai-grunt.md G-13, G-15: no flee when the pack's Brute dies - they back off, h3_spec_ai3.c) */
+			if (h3_ai3_grunts_never_flee())
+				definition->panic.panic_chance_leader_type_killed = definition->panic.panic_chance_friend_killed = 0.0f;
 		}
 		else if (!strncmp(name + 6, "jackal", 6))
 		{

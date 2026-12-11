@@ -1153,6 +1153,7 @@ static void object_damage_aftermath(
 				{
 					if (object->object.type == _object_type_biped)
 					{
+						HALO2({ boolean h3_anim_bullet_push(long, unsigned long, real_vector3d const *); /* port: Halo 3's rounds push a living biped without turning or lifting it (h3_anim.c) */ if (h3_anim_bullet_push(object_index, damage->flags, &acceleration)) break; })
 						biped_accelerate(object_index, &acceleration);
 					}
 					else if (object->object.type == _object_type_vehicle)
@@ -1605,6 +1606,7 @@ void object_cause_damage(
 	{
 		return;
 	}
+	HALO2({ boolean h3_ai3_damage_blocked(struct damage_data const *, long); /* port: spec h3/ai-jackal.md J-8, ai-hunter.md H-7: rounds a Jackal's arm shield or a Hunter's armour stop */ if (h3_ai3_damage_blocked(damage, object_index)) return; })
 
 	/* port: a player who is gone is credited with nothing */
 	damage_data_validate_owner(damage); HALO2(if (node_index != NONE && !TEST_FLAG(damage->flags, _damage_area_of_effect_bit) && h2_damage_rules_fast() && object_get(object_index)->object.type == _object_type_vehicle) { h2_child_hit = h2_vehicle_physics_child_part(object_index, node_index); })

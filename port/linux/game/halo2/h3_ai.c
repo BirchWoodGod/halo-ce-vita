@@ -325,6 +325,13 @@ H2_ALIGN static void h3a_berserk_update(void)
 		shield_down = unit->object.maximum_shield_vitality > 0.0f && TEST_FLAG(unit->object.damage_flags, _object_shield_depleted_bit);
 		if (shield_down && !h3b.actors[absolute].shield_was_down && b->c.shield_chance[1] > 0.0f && distance >= 0.0f)
 			roll_shield = TRUE;
+		/* (animation + AI round 2: spec h3/ai-brute.md B-20 - only an owned shield break rolls, h3_spec_ai3.c) */
+		{
+			boolean h3_ai3_owns_shield_berserk(void);
+
+			if (roll_shield && h3_ai3_owns_shield_berserk())
+				roll_shield = FALSE;
+		}
 		h3b.actors[absolute].shield_was_down = shield_down || unit->object.maximum_shield_vitality <= 0.0f;
 		/* its encounter: a leader alive over it, followers under it, the berserking and kamikazing */
 		vitality = h3a_vitality(actor, unit);
@@ -359,7 +366,8 @@ H2_ALIGN static void h3a_berserk_update(void)
 		/* (a follower: its leader seen alive, now dead) */
 		if (leader_alive)
 			h3b.actors[absolute].leader_seen = TRUE;
-		else if (h3b.actors[absolute].leader_seen && !h3b.actors[absolute].leader_rolled && b->c.kamikaze_chance > 0.0f)
+		else if (h3b.actors[absolute].leader_seen && !h3b.actors[absolute].leader_rolled && b->c.kamikaze_chance > 0.0f &&
+			!__extension__ ({ boolean h3_ai3_owns_kamikaze(void); /* (round 2: spec h3/ai-grunt.md G-14, drawn once a pack in h3_spec_ai3.c) */ h3_ai3_owns_kamikaze(); }))
 			roll_kamikaze = TRUE;
 		/* (a leader: a follower seen alive, now none) */
 		if (follower_alive)
@@ -856,7 +864,11 @@ H2_ALIGN static boolean h3a_allies_on(void)
 {
 	char const *setting = getenv("HALO_H3_ALLY_FOLLOW");
 
-	return h3_level_direct_loaded() && !game_engine_running() && !(setting && !atoi(setting));
+	boolean h3_ai3_allies_follow_mission(void);
+
+	/* (animation + AI round 2: spec h3/ai-allies.md AL-9 - Halo 3's allies follow the mission, not the player:
+	h3_spec_ai3.c's rule "allies" turns this ring off) */
+	return h3_level_direct_loaded() && !game_engine_running() && !(setting && !atoi(setting)) && !h3_ai3_allies_follow_mission();
 }
 
 H2_ALIGN static boolean h3a_ally_log(void)
@@ -1725,7 +1737,10 @@ H2_ALIGN static void h3_ai_update_body(void)
 		forward.i /= d;
 		forward.j /= d;
 		object_set_position(unit, &place, &forward, &up);
-		unit_scripting_set_maximum_vitality(unit, 10000.0f, 10000.0f);
+		/* (h3-anim2: HALO_H3_AI_RANGE_VITALITY=0 keeps the player's own vitality - a hit's points as the game deals them) */
+		if (!getenv("HALO_H3_AI_RANGE_VITALITY") || atof(getenv("HALO_H3_AI_RANGE_VITALITY")) > 0.0)
+			unit_scripting_set_maximum_vitality(unit, getenv("HALO_H3_AI_RANGE_VITALITY") ? (real)atof(getenv("HALO_H3_AI_RANGE_VITALITY")) : 10000.0f,
+				getenv("HALO_H3_AI_RANGE_VITALITY") ? (real)atof(getenv("HALO_H3_AI_RANGE_VITALITY")) : 10000.0f);
 		platform_log("h3 range: tick %ld: the player at %.2f %.2f %.2f facing %.1f deg, %.2f from the squad's middle; vitality 10000 / 10000", tick,
 			place.x, place.y, place.z, atan2f(forward.j, forward.i) * 57.29578f, d);
 		return;

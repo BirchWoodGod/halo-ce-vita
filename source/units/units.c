@@ -6824,6 +6824,7 @@ static void unit_ping_animation(
 	{
 		damage_direction = _unit_damage_direction_left;
 	}
+	HALO2({ void h3_anim_ping_rules(long, boolean, boolean *, boolean *, short *); /* port: spec h3/animation.md AN-29, AN-30: Halo 3's hit reactions and deaths per character */ h3_anim_ping_rules(unit_index, killed, &ping, &hard_ping, &damage_direction); })
 
 	if (!ping && !killed)
 	{
@@ -7188,6 +7189,7 @@ void unit_damage_aftermath(
 	unit_definition = unit_definition_get(unit->definition_index);
 	damage_definition = &damage_effect_definition_get(
 		damage_data->definition_index)->damage;
+	HALO2({ void h3_anim_hit_note(long, unsigned long, long, unsigned long, real, real, real_vector3d const *); /* port: the hit's kind and owner for Halo 3's reactions and AI rules (h3_anim.c) */ h3_anim_hit_note(unit_index, damage_data->flags, damage_data->owner_object_index, damage_flags, shield_damage, body_damage, &damage_data->direction); })
 	total_damage = shield_damage + body_damage;
 	lethal = TEST_FLAG(
 		damage_flags,
@@ -10478,6 +10480,8 @@ static short unit_animation_update(
 	long sound_index; HALO2(short h2_index = animation->index; short h2_frame = animation->frame_index;)
 	short result;
 
+	HALO2({ short h3_anim_base_steps(long, struct animation_state const *); static boolean h3_inner; /* port: spec h3/animation.md AN-1, AN-16c: a moving unit's cycle stepped by its playback rate - 0, 1 or 2 whole frames, each frame's events once (h3_anim.c) */ if (!h3_inner) { short h3_steps = h3_anim_base_steps(unit_index, animation); if (h3_steps <= 0) return 0; if (h3_steps > 1) { h3_inner = TRUE; unit_animation_update(unit_index, animation_graph_index, animation); h3_inner = FALSE; } } })
+
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
 	/* port: Stubbs's animations' effects (Stubbs mode only: port/linux/game/stubbs_engine.c) */
 	if (stubbs_mode_active())
@@ -11328,6 +11332,7 @@ void unit_preprocess_node_orientations(
 	/* port: every animation below is one the graph has and that fits the
 	model (unit_animation_get_fitting) */
 	model_node_count = unit_animation_model_node_count(unit_index);
+	HALO2({ void h3_anim_blend_walk(long, struct real_orientation *); /* port: spec h3/animation.md AN-1: the walk cycle blended into the run (drawing only, h3_anim.c) */ h3_anim_blend_walk(unit_index, node_orientations); })
 
 	if (unit->unit.animation.action_animation.index != NONE &&
 		(animation = unit_animation_get_fitting(animation_graph,

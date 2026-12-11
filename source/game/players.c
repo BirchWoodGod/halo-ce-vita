@@ -3736,6 +3736,7 @@ static boolean player_handle_weapon_swap(
 				TRUE))
 		{
 			weapon = weapon_get(player->action_object_index);
+			HALO2({ void h3_anim_pickup_swapped(long, long); /* port: spec h3/weapons.md W-15: the new weapon's first round */ h3_anim_pickup_swapped(player->unit_index, player->action_object_index); })
 			hud_picked_up_weapon(
 				player->local_player_index,
 				weapon->definition_index);
