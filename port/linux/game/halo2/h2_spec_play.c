@@ -41,6 +41,14 @@ DIAGONAL (AN-1c table 1.1), BANSHEE_FLOOR (V-1g), WARTHOG_GEARS (V-2b
 reverse), FLIPS (V-F2), SHELLS (the shotgun shell by shell, the rocket's
 automatic reload at +8), MELEE_LUNGE (AN-M2), WRAITH_DASH (V-3); the stuck
 plasma's 400 (D-15b) is h2_damage.c's HALO_H2_SPEC_STUCK.
+h2-build7 (the round-6 audit's corrections; work/h2-build7/impl.md, local):
+SEAT_LOOK's ramp counts held time, not frames (right at any frame rate);
+the shotgun's shells after the first 16 again; RELOAD_FACTORY (sniper 71,
+brute shot 94, rocket 102; =0 70 / 70 / 104) its own switch; GHOST_RISE
+removed; MELEE_STRIKE_20 (a lunging strike kept at the standing value)
+opt-in OFF until the spec settles 20 against 60; the Warthog's reverse
+closed-loop; the lunge toward enemy bipeds only, from the ground only;
+flips only for a tank at rest; the Wraith dash table 16 wide.
 */
 
 #include "cseries.h"
@@ -62,6 +70,8 @@ plasma's 400 (D-15b) is h2_damage.c's HALO_H2_SPEC_STUCK.
 #include "math/real_math.h"
 #include "h2_level_fast.h"
 #include "models/model_animation_definitions.h"
+#include "game/game_allegiance.h"
+#include "physics/physics.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -111,7 +121,9 @@ static struct
 	int read;
 	int move, action, swap, reload, frag, boost_lt, melee, boost, riders, caps, yaw, stick, deaths, hatch, vbo, action_remote, log;
 	/* (h2-build6) */
-	int push, look, diagonal, banshee_floor, gears, flips, shells, lunge, dash, factory, foot_look, ghost_rise;
+	int push, look, diagonal, banshee_floor, gears, flips, shells, lunge, dash, factory, foot_look;
+	/* (h2-build7) */
+	int reload_factory, strike20;
 } sw;
 
 static void spec_switches(void)
@@ -157,13 +169,17 @@ static void spec_switches(void)
 	animation.md's strafe 1.71 / diagonal 2.07 where they disagree; =0 the older spec's values) */
 	sw.factory = spec_switch("MOVE_FACTORY", 1);
 	sw.foot_look = spec_switch("FOOT_LOOK", 1);
-	sw.ghost_rise = spec_switch("GHOST_RISE", 1);
+	/* (h2-build7: GHOST_RISE removed, audit M-1; RELOAD_FACTORY: the factory's sniper 71 / brute shot 94 / rocket 102,
+	=0 AN-R's 70 / 70 / 104 - audit item 4; MELEE_STRIKE_20: h2-build6's hook that kept a lunging strike at the
+	standing value, opt-in OFF until the spec settles 20 against 60 - audit M-3) */
+	sw.reload_factory = spec_switch("RELOAD_FACTORY", 1);
+	sw.strike20 = spec_switch("MELEE_STRIKE_20", 0);
 	sw.log = getenv("HALO_H2_SPEC_PLAY_LOG") ? atoi(getenv("HALO_H2_SPEC_PLAY_LOG")) : 0;
 	platform_log("h2 spec play: move %d action %d (remote players %d) switch %d reload %d frag %d boost_lt %d melee %d boost %d riders %d caps %d yaw %d stick %d deaths %d hatch %d vbo(decompilation-derived) %d",
 		sw.move, sw.action, sw.action_remote, sw.swap, sw.reload, sw.frag, sw.boost_lt, sw.melee, sw.boost, sw.riders, sw.caps, sw.yaw, sw.stick, sw.deaths,
 		sw.hatch, sw.vbo);
-	platform_log("h2 spec play (h2-build6): push %d seat_look %d diagonal %d banshee_floor %d warthog_gears %d flips %d shells %d melee_lunge %d wraith_dash %d move_factory %d foot_look %d ghost_rise %d",
-		sw.push, sw.look, sw.diagonal, sw.banshee_floor, sw.gears, sw.flips, sw.shells, sw.lunge, sw.dash, sw.factory, sw.foot_look, sw.ghost_rise);
+	platform_log("h2 spec play (h2-build6/7): push %d seat_look %d diagonal %d banshee_floor %d warthog_gears %d flips %d shells %d melee_lunge %d wraith_dash %d move_factory %d foot_look %d reload_factory %d melee_strike_20 %d",
+		sw.push, sw.look, sw.diagonal, sw.banshee_floor, sw.gears, sw.flips, sw.shells, sw.lunge, sw.dash, sw.factory, sw.foot_look, sw.reload_factory, sw.strike20);
 }
 
 static boolean spec_level(void)
@@ -337,23 +353,34 @@ void h2_spec_vehicle_unit_update(long unit_index)
 	if (sw.dash && !strncmp(spec_short_name(vehicle->definition_index), "wraith", 6))
 	{
 		real h2_vehicle_boost_value(long vehicle_index);
-		static struct { long vehicle; long start; boolean on; } dash[4];
+		/* (h2-build7, audit L-7 / M-4: 16 slots, not 4 - a fifth Wraith went without the rule; emptied on a new map;
+		a slot first seen with the boost already on - a machine that joined in mid-dash, or a Wraith met mid-dash -
+		takes it as on with no known start, so it does not invent a later start than the host's and hold the next
+		dash off past it) */
+		enum { SPEC_DASH_SLOTS = 16 };
+		static struct { long vehicle; long start; boolean on; } dash[SPEC_DASH_SLOTS];
+		static unsigned long dash_generation;
 		long tick = (long)game_time_get();
 		int k, slot = -1;
 
-		for (k = 0; k < 4; k++)
+		if (dash_generation != spec_generation())
+		{
+			memset(dash, 0, sizeof(dash));
+			dash_generation = spec_generation();
+		}
+		for (k = 0; k < SPEC_DASH_SLOTS; k++)
 		{
 			if (dash[k].vehicle == unit_index)
 				slot = k;
 		}
-		for (k = 0; slot < 0 && k < 4; k++)
+		for (k = 0; slot < 0 && k < SPEC_DASH_SLOTS; k++)
 		{
 			if (dash[k].vehicle == 0 || !object_try_and_get(dash[k].vehicle) || dash[k].start > tick || tick - dash[k].start > 600)
 			{
 				slot = k;
 				dash[k].vehicle = unit_index;
 				dash[k].start = -100000;
-				dash[k].on = FALSE;
+				dash[k].on = h2_vehicle_boost_value(unit_index) > 0.0f;
 			}
 		}
 		if (slot >= 0)
@@ -690,7 +717,14 @@ torque curve, not its "max reverse" 3. This engine's force model reverses it slo
 in section 1"), a player's Warthog backing up at full stick is given the measured curve's gain where the model's is
 less: by its backward speed, 0.1025 wu/s an update up to 2.05, 0.0485 to 3.02, 0.024 to 3.50, then 0.005 to 3.60
 (INFERRED: the curve read as a function of speed; partial sticks scaled by the stick). Only ever adds backward speed;
-on the ground, upright. Forward: 3.82 / 6.27 at 1 / 2 s against the spec's 3.62 +- 0.31 / 5.64 +- 0.46 - left as is */
+on the ground, upright. Forward: 3.82 / 6.27 at 1 / 2 s against the spec's 3.62 +- 0.31 / 5.64 +- 0.46 - left as is.
+(h2-build7, audit M-5: closed loop) "before" is the speed the vehicle really left the last update with (the model's,
+or ours where we topped it up); the curve's step from it is a flat-ground step, so gravity's share along the slope is
+added to it as the model's own step has it (backing up a hill loses what gravity takes); and the top-up is never more
+than the curve's step plus the model's own drag above its top (0.04 wu/s an update at -3.57, h2-build6's d5-warthog2;
+0.05 allowed), so speed a wall, a rock or another vehicle takes off is not made up - backed into one it pushes no
+harder than one step of the curve. Players' Warthogs only: h2_spec_vehicle_cap returns for an AI driver (spec V-2
+measured a player's) */
 static void spec_warthog_reverse(long vehicle_index, struct unit_datum *vehicle)
 {
 	static struct { long vehicle; long tick; real speed; } last[8];
@@ -730,7 +764,12 @@ static void spec_warthog_reverse(long vehicle_index, struct unit_datum *vehicle)
 		gain = back < 2.05f ? 0.1025f : back < 3.02f ? 0.0485f : back < 3.50f ? 0.024f : back < 3.60f ? 0.005f : 0.0f;
 	}
 	gain *= (-throttle - 0.25f) / 0.75f;
-	want = before - gain;
+	/* (the curve is flat ground's: on a slope gravity's share along the vehicle's forward this update is added on
+	top, as the model's own step has it - backing up a hill it loses what gravity takes, down one it gains it; the
+	vehicle's gravity scale taken as 1, INFERRED) */
+	want = before - gain - global_gravity * vehicle->object.forward.k * TICKS_PER_SECOND;
+	if (want < speed - (gain + 0.05f))
+		want = speed - (gain + 0.05f);
 	if (speed > want && gain > 0.0f)
 	{
 		real off = (speed - want) / TICKS_PER_SECOND;
@@ -855,49 +894,11 @@ void h2_spec_vehicle_cap(long vehicle_index, boolean grounded)
 	/* (the speed cap level and upright only - not a dive, a drop, a tumble) */
 	if (vehicle->object.up.k <= (cap->flies ? 0.5f : 0.7f) || vehicle->object.forward.k >= 0.26f || vehicle->object.forward.k <= -0.26f)
 		off = 0.0f;
-	/* GHOST_RISE (h2-build6; spec h2/diff-port.md "ghost", data-vehicles.md DV-2): from rest at full stick the original's
-	Ghost and this port's are the same for 7 ticks, then the port's gains faster: 1.54 / 2.76 / 4.27 / 5.07 against 1.28 /
-	2.37 / 3.70 / 4.07 wu/s 10 / 20 / 30 / 40 ticks after the start (0.83-0.87 of it, 0.80 at +40). From the 8th tick of
-	a start from rest (below 0.3 wu/s) the speed this update's step gained is taken at 0.84 of the model's (INFERRED: one
-	ratio for the measured curve), until the cap. Its own tilt test (the lane's bumps): upright only (above) */
-	if (sw.ghost_rise && !strcmp(name, "ghost") && boost <= 0.0f && vehicle->unit.throttle.i > 0.9f && off == 0.0f)
-	{
-		static struct { long vehicle; long start; } rise[4];
-		real rise_before = spec_vehicle_speed_before(vehicle_index, forward);
-		long tick = (long)game_time_get();
-		int k, slot = -1;
-
-		for (k = 0; k < 4; k++)
-		{
-			if (rise[k].vehicle == vehicle_index)
-				slot = k;
-		}
-		for (k = 0; slot < 0 && k < 4; k++)
-		{
-			if (rise[k].vehicle == 0 || !object_try_and_get(rise[k].vehicle) || rise[k].start > tick)
-			{
-				slot = k;
-				rise[k].vehicle = vehicle_index;
-				rise[k].start = tick;
-			}
-		}
-		if (slot >= 0)
-		{
-			if (rise[slot].start > tick || rise_before < 0.3f)
-				rise[slot].start = tick;
-			if (tick - rise[slot].start >= 7 && forward > rise_before && rise_before < cap->forward)
-			{
-				real gained = forward - rise_before;
-
-				off = gained * (1.0f - 0.84f) / TICKS_PER_SECOND;
-				if (sw.log > 1)
-					platform_log("h2 spec play %ld: ghost rise %.2f -> %.2f (the model's %.2f)", tick, rise_before, forward - gained * 0.16f, forward);
-			}
-		}
-	}
-	else if (sw.ghost_rise && !strcmp(name, "ghost"))
-		spec_vehicle_speed_before(vehicle_index, forward - off * TICKS_PER_SECOND);
-	if ((cap->flies || (sw.ghost_rise && !strcmp(name, "ghost"))) && off != 0.0f)
+	/* (h2-build7, audit M-1: h2-build6's GHOST_RISE - the Ghost's gain from rest taken at 0.84 of the model's after
+	7 updates - removed. It rested on one referee trace on one lane, cut every later gain under the cap too, not only
+	a start from rest, and moved the Ghost away from both measured tables (data-vehicles.md DV-2 4.79 +- 0.30 wu/s at
+	1 s, vehicles.md V-1 4.54 +- 0.68): this port's own rise is left as it is until the spec settles the curve) */
+	if (cap->flies && off != 0.0f)
 		spec_vehicle_speed_before(vehicle_index, forward - off * TICKS_PER_SECOND);
 	if (off != 0.0f)
 	{
@@ -998,8 +999,15 @@ Partial stick: half stick 0.15-0.18 (Ghost), 0.13 (Banshee), 0.09-0.13 (Scorpion
 as on foot (0.31 of 10); on foot 0.75 -> 1.36 of 10 = 13.6 %; 0.25 and below nothing (AN-L2) - the shares between
 those points read linearly from that table (INFERRED). The stick here is after this engine's right-stick dead zone
 (9000 of 32767); the spec's values are the raw stick's: read back through it. Not the passengers, gunners, Spectre or
-Wraith (not measured); not the mouse */
-static struct { short held; long tick; } spec_look[4];
+Wraith (not measured); not the mouse.
+(h2-build7, audit H-1) the ramp counts held TIME, not calls: this hook runs once a drawn frame, and a frame is
+facing_scale updates long (time_delta x 30: 0.5 at 60 Hz, 0.21 at 144 Hz, 1.5 at 20 fps). h2-build6 counted calls
+and restarted whenever two calls shared an update, so at 60 Hz and above the camera stayed near 40 % of its top;
+every proof had run with HALO_FIXED_TICK=1 (one frame an update). Now each frame's share is the one at the held
+time reached so far (updates held, a real number), and the time grows by the frame's own length; it restarts on a
+release below 0.95, a new unit or vehicle, a revert / load (the update going back) or a pause in the hook's calls
+of more than 2 updates (no frame drawn for this player) */
+static struct { real held; long tick; long unit; long vehicle; unsigned long generation; } spec_look[4];
 
 void h2_spec_seat_look(long unit_index, short local_player_index, real stick_yaw, real facing_scale, real *yaw_delta)
 {
@@ -1029,7 +1037,7 @@ void h2_spec_seat_look(long unit_index, short local_player_index, real stick_yaw
 		vehicle->unit.driver_object_index != unit_index)
 	{
 		if (local_player_index >= 0 && local_player_index < 4)
-			spec_look[local_player_index].held = 0;
+			spec_look[local_player_index].held = 0.0f;
 		return;
 	}
 	name = spec_short_name(vehicle->definition_index);
@@ -1042,7 +1050,7 @@ void h2_spec_seat_look(long unit_index, short local_player_index, real stick_yaw
 	}
 	if (top <= 0.0f)
 	{
-		spec_look[local_player_index].held = 0;
+		spec_look[local_player_index].held = 0.0f;
 		return;
 	}
 	sign = stick_yaw < 0.0f ? -1.0f : 1.0f;
@@ -1050,19 +1058,26 @@ void h2_spec_seat_look(long unit_index, short local_player_index, real stick_yaw
 		sign = *yaw_delta < 0.0f ? -1.0f : 1.0f;
 	raw = stick_yaw < 0.0f ? -stick_yaw : stick_yaw;
 	raw = raw > 0.0f ? 0.2747f + raw * (1.0f - 0.2747f) : 0.0f;
+	if (spec_look[local_player_index].unit != unit_index || spec_look[local_player_index].vehicle != unit->object.parent_object_index ||
+		spec_look[local_player_index].generation != spec_generation() || tick < spec_look[local_player_index].tick ||
+		tick > spec_look[local_player_index].tick + 2)
+	{
+		spec_look[local_player_index].held = 0.0f;
+	}
+	spec_look[local_player_index].unit = unit_index;
+	spec_look[local_player_index].vehicle = unit->object.parent_object_index;
+	spec_look[local_player_index].generation = spec_generation();
 	if (raw >= 0.95f)
 	{
-		if (spec_look[local_player_index].tick != tick - 1 || spec_look[local_player_index].held <= 0)
-			spec_look[local_player_index].held = 0;
-		share = 0.40f + 0.026f * (real)spec_look[local_player_index].held;
+		share = 0.40f + 0.026f * spec_look[local_player_index].held;
 		if (share > 1.0f)
 			share = 1.0f;
-		if (spec_look[local_player_index].held < 1000)
-			spec_look[local_player_index].held++;
+		if (spec_look[local_player_index].held < 1000.0f && facing_scale > 0.0f)
+			spec_look[local_player_index].held += facing_scale;
 	}
 	else
 	{
-		spec_look[local_player_index].held = 0;
+		spec_look[local_player_index].held = 0.0f;
 		if (raw <= 0.25f)
 			share = 0.0f;
 		else if (raw <= 0.5f)
@@ -1306,8 +1321,17 @@ static short spec_melee_k1(long weapon_index, boolean second)
 target 1.1 wu away during the strike, 0.68 in 5 updates, then stops (`airborne` briefly, `idle`). This engine's strike
 does not move him. The target: the nearest living biped or vehicle within 2 wu and 45 deg of his aim (INFERRED - only
 1.1 wu was measured); the pull: 0.72 wu, at most down to 0.38 wu from the target (1.1 - 0.72, INFERRED), over 5
-updates; then his own way again */
+updates; then his own way again.
+(h2-build7, audit M-6) the target is the melee's target only: a living ENEMY biped on foot (game_team_is_enemy - not
+an ally, not a vehicle, empty or driven, nor a rider); the lunge starts only with the player on the ground (no
+airborne flag) and, when it stops, an airborne player's velocity is left alone (h2-build6 zeroed it: a jumping
+melee beside an ally dropped him straight down) */
 static struct { long unit; long target; long tick; short left; real step; real speed_before; } spec_lunge[SPEC_MAXIMUM_PLAYERS];
+
+static boolean spec_biped_airborne(struct unit_datum const *unit)
+{
+	return unit->object.type == _object_type_biped && TEST_FLAG(((struct biped_datum const *)unit)->biped.flags, _biped_airborne_bit);
+}
 
 static void spec_lunge_start(long biped_index)
 {
@@ -1324,19 +1348,22 @@ static void spec_lunge_start(long biped_index)
 	if (slot < 0 || slot >= SPEC_MAXIMUM_PLAYERS)
 		return;
 	spec_lunge[slot].left = 0;
+	if (spec_biped_airborne(unit))
+		return;
 	aim.i = unit->unit.aiming_vector.i, aim.j = unit->unit.aiming_vector.j;
 	aim_length = sqrtf(aim.i * aim.i + aim.j * aim.j);
 	if (aim_length < 0.01f)
 		return;
 	aim.i /= aim_length, aim.j /= aim_length;
-	object_iterator_new(&iterator, FLAG(_object_type_biped) | FLAG(_object_type_vehicle), 0);
+	object_iterator_new(&iterator, FLAG(_object_type_biped), 0);
 	while ((other = (struct object_datum *)object_iterator_next(&iterator)) != NULL)
 	{
 		real dx = other->object.position.x - unit->object.position.x, dy = other->object.position.y - unit->object.position.y;
 		real dz = other->object.position.z - unit->object.position.z, d = sqrtf(dx * dx + dy * dy);
 
 		if (iterator.index == biped_index || TEST_FLAG(other->object.damage_flags, _object_dead_bit) || d < 0.01f || d >= best_distance ||
-			dz > 1.0f || dz < -1.0f || (dx * aim.i + dy * aim.j) / d < 0.7071f || other->object.parent_object_index == biped_index)
+			dz > 1.0f || dz < -1.0f || (dx * aim.i + dy * aim.j) / d < 0.7071f || other->object.parent_object_index != NONE ||
+			!game_team_is_enemy(unit->object.owner_team_index, other->object.owner_team_index))
 		{
 			continue;
 		}
@@ -1352,8 +1379,8 @@ static void spec_lunge_start(long biped_index)
 	spec_lunge[slot].left = 5;
 	spec_lunge[slot].step = MIN(0.72f, best_distance - 0.38f) / 5.0f;
 	if (sw.log)
-		platform_log("h2 spec play %ld: melee lunge toward %lx %.2f wu away: %.2f wu in 5 updates", (long)game_time_get(), (unsigned long)best,
-			best_distance, spec_lunge[slot].step * 5.0f);
+		platform_log("h2 spec play %ld: melee lunge toward %lx %.2f wu away: %.2f wu in 5 updates (team %d -> %d)", (long)game_time_get(), (unsigned long)best,
+			best_distance, spec_lunge[slot].step * 5.0f, (int)unit->object.owner_team_index, (int)object_get(best)->object.owner_team_index);
 }
 
 /* (units.c, a player's strike: this engine scales the blow by his forward speed over the run speed - a running
@@ -1363,7 +1390,9 @@ real h2_spec_melee_lunge_scale(long unit_index, real scale, real run_speed)
 {
 	long slot;
 
-	if (!spec_level() || !sw.lunge || run_speed <= 0.0f)
+	/* (h2-build7, audit M-3: opt-in. combat-damage.md D-16 has a standing strike at 20; the factory's DW-11 / DP-3 at
+	60, 20 only just after a teleport. Until the spec says which, neither is enforced: the engine's own scale stands) */
+	if (!spec_level() || !sw.lunge || !sw.strike20 || run_speed <= 0.0f)
 		return scale;
 	for (slot = 0; slot < SPEC_MAXIMUM_PLAYERS; slot++)
 	{
@@ -1401,9 +1430,12 @@ static void spec_lunge_update(void)
 		}
 		if (spec_lunge[slot].left == -1)
 		{
-			/* (the update after: stopped) */
-			unit->object.translational_velocity.i = 0.0f;
-			unit->object.translational_velocity.j = 0.0f;
+			/* (the update after: stopped - on the ground only) */
+			if (!spec_biped_airborne(unit))
+			{
+				unit->object.translational_velocity.i = 0.0f;
+				unit->object.translational_velocity.j = 0.0f;
+			}
 			spec_lunge[slot].left = 0;
 			continue;
 		}
@@ -1472,9 +1504,21 @@ static void spec_flip_try(long slot, long unit_index)
 		real dz = vehicle->object.bounding_sphere_center.z - unit->object.position.z;
 		int free_slot = -1;
 
+		/* (h2-build7, audit L-5: at rest only - under 0.5 wu/s and 30 deg/s. A tank still rolling or tumbling is not
+		caught in mid-air and stood upright) */
+		real move = magnitude3d(&vehicle->object.translational_velocity) * TICKS_PER_SECOND;
+		real spin = magnitude3d(&vehicle->object.angular_velocity) * TICKS_PER_SECOND * 57.29578f;
+
 		if (vehicle->object.up.k > 0.3f || dx * dx + dy * dy + dz * dz > 4.0f * 4.0f || !spec_flip_tank(vehicle->definition_index) ||
 			TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit))
 		{
+			continue;
+		}
+		if (move > 0.5f || spin > 30.0f)
+		{
+			if (sw.log)
+				platform_log("h2 spec play %ld: player %ld: %s %lx overturned but not at rest (%.2f wu/s, %.0f deg/s): no flip", tick, slot,
+					spec_short_name(vehicle->definition_index), (unsigned long)objects.index, move, spin);
 			continue;
 		}
 		for (k = 0; k < 4; k++)
@@ -1588,13 +1632,24 @@ static short spec_reload_ticks(long definition_index)
 	static struct { char const *name; short ticks; } const table[] = {
 		{ "battle_rifle", 57 }, { "smg", 49 }, { "magnum", 46 }, { "needler", 43 }, { "covenant_carbine", 61 }, { "carbine", 61 },
 		/* (h2-build6: the factory's DW-5, data-weapons.md - newer than AN-R's table where they differ: sniper 71 (70),
-		brute shot 94 (70), rocket 102 (104)) */
+		brute shot 94 (70), rocket 102 (104). h2-build7 (audit item 4): their own switch, RELOAD_FACTORY - =0 gives
+		AN-R's 70 / 70 / 104; not hung on MOVE_FACTORY any more) */
 		{ "sniper_rifle", 71 }, { "brute_shot", 94 }, { "rocket_launcher", 102 },
 		/* (h2-build6, SHELLS: the first shell; the next ones spec_reload_check) */
 		{ "shotgun", 34 } };
+	static struct { char const *name; short ticks; } const older[] = {
+		{ "sniper_rifle", 70 }, { "brute_shot", 70 }, { "rocket_launcher", 104 } };
 	char const *name = spec_short_name(definition_index);
 	int k;
 
+	if (!sw.reload_factory)
+	{
+		for (k = 0; k < (int)(sizeof(older) / sizeof(older[0])); k++)
+		{
+			if (!strcmp(name, older[k].name))
+				return older[k].ticks;
+		}
+	}
 	for (k = 0; k < (int)(sizeof(table) / sizeof(table[0])); k++)
 	{
 		if (!strcmp(name, table[k].name))
@@ -1654,10 +1709,11 @@ static void spec_reload_check(long slot, short k, long weapon_index)
 		if (sw.shells && sw.reload && magazine->rounds_loaded > te[slot].shells[k] && !strcmp(spec_short_name(weapon->definition_index), "shotgun"))
 		{
 			if (sw.log)
-				platform_log("h2 spec play %ld: shotgun shell %d in, the next (timer %d) -> at +34/+16 (factory %d)", (long)game_time_get(),
-					(int)magazine->rounds_loaded, (int)magazine->state_timer, sw.factory);
-			/* (the factory's DW-5: "shotgun 34 per shell" - newer than AN-R's 16 for the shells after the first) */
-			magazine->state_timer = (short)((sw.factory ? 34 : 16) + 1);
+				platform_log("h2 spec play %ld: shotgun shell %d in, the next (timer %d) -> at +16", (long)game_time_get(),
+					(int)magazine->rounds_loaded, (int)magazine->state_timer);
+			/* (h2-build7, audit H-2: 16 under every switch. The factory's DW-5 "34 per shell" timed one shell only - its
+			reload came after a single shot - so it is AN-R's first shell; AN-R's 16 for each shell after it stands) */
+			magazine->state_timer = (short)(16 + 1);
 			magazine->original_time = magazine->state_timer;
 			te[slot].shells[k] = magazine->rounds_loaded;
 		}
@@ -1668,13 +1724,14 @@ static void spec_reload_check(long slot, short k, long weapon_index)
 	minus 1 later - measured, BR 57 -> +56, SMG 49 -> +48 - so the timer now is the spec's count + 1) */
 	te[slot].reloading[k] = TRUE;
 	ticks = spec_reload_ticks(weapon->definition_index);
-	if (ticks == 34 && !sw.shells)
+	if (!sw.shells && !strcmp(spec_short_name(weapon->definition_index), "shotgun"))
 		ticks = 0;
 	counted = (short)(magazine->original_time - magazine->state_timer);
 	/* (h2-build6, RELOAD: the rocket launcher's automatic reload starts 8 updates after the last rocket - spec
 	h2/animation.md AN-R, table 2.2 - this engine's the update after it (d4-wpn2: last rocket 122, reload 123): its rounds
 	go in 104 updates after the spec's start, so the wait is added to the time; SHELLS=0 leaves it as round 5 had it) */
-	if (ticks == 102 && sw.shells && magazine->rounds_loaded == 0 && te[slot].fired[k] != 0)
+	if (ticks > 0 && !strcmp(spec_short_name(weapon->definition_index), "rocket_launcher") && sw.shells && magazine->rounds_loaded == 0 &&
+		te[slot].fired[k] != 0)
 	{
 		long start = (long)game_time_get() - counted, wanted = te[slot].fired[k] + 8;
 

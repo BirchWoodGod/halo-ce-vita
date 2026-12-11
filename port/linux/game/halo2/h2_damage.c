@@ -1279,6 +1279,8 @@ So not "killed outright": HALO_H2_SPEC_STUCK (ON; =0 the round-3 kill as before)
 other units (turrets...) keep the effect's own damage. The stuck object noted for the damage that follows at once
 (projectiles.c calls object_cause_damage right after this) */
 static struct { long object; long tick; } h2_spec_stuck = { NONE, 0 };
+/* (h2-build7: the biped the 400 went into this update - its own grenade's blast spares it) */
+static struct { long object; long tick; } h2_spec_stuck_spared = { NONE, 0 };
 
 static int h2_spec_stuck_400(void)
 {
@@ -1308,6 +1310,16 @@ H2_ALIGN void h2_spec_stuck_damage(long object_index, long definition_index, uns
 			definition_index != NONE ? tag_get_name(definition_index) : "-", *total_damage,
 			TEST_FLAG(damage_flags, _damage_area_of_effect_bit) ? 1 : 0, object->object.body_vitality);
 	}
+	/* (h2-build7, audit item 10: "then the explosion hits everyone else" - the grenade's own blast does not land on
+	the biped it was stuck to, in the update the 400 went in: the spec's 3x overshield took 200 in all, 9.45 left) */
+	if (h2_spec_stuck_spared.object == object_index && h2_spec_stuck_spared.tick == (long)game_time_get() &&
+		TEST_FLAG(damage_flags, _damage_area_of_effect_bit))
+	{
+		if (HALO_ENV_ONCE("HALO_H2_SPEC_AREA_LOG"))
+			platform_log("h2 spec stuck: %08lx: its own grenade's blast %.1f -> 0 (D-15b: the others)", (unsigned long)object_index, *total_damage);
+		*total_damage = 0.0f;
+		return;
+	}
 	if (h2_spec_stuck.object == NONE || h2_spec_stuck.object != object_index || h2_spec_stuck.tick != (long)game_time_get() ||
 		TEST_FLAG(damage_flags, _damage_area_of_effect_bit))
 	{
@@ -1321,6 +1333,23 @@ H2_ALIGN void h2_spec_stuck_damage(long object_index, long definition_index, uns
 	name = slash ? slash + 1 : name ? name : "";
 	if (object->object.type == _object_type_biped && !strstr(name, "hunter"))
 	{
+		/* (h2-build7, audit item 10 / L-4: the spec's 400 raw takes the shield at x0.5 - 200 shield points. A shield
+		holding more than 200 (an overshield: 3x = 210 survived with 9.45, 2 of 2; 2x = 140 died) keeps the rest
+		and the body is untouched: done here, the engine's own shield multiplier for this effect is not the spec's.
+		At 200 or less the 400 raw goes through the engine as before: the shield breaks and the body dies) */
+		real shield_points = object->object.shield_vitality * object->object.maximum_shield_vitality;
+
+		h2_spec_stuck_spared.object = object_index;
+		h2_spec_stuck_spared.tick = (long)game_time_get();
+		if (shield_points > 200.0f && object->object.maximum_shield_vitality > 0.0f)
+		{
+			object->object.shield_vitality -= 200.0f / object->object.maximum_shield_vitality;
+			if (HALO_ENV_ONCE("HALO_H2_SPEC_AREA_LOG"))
+				platform_log("h2 spec stuck: %s %08lx: the attached effect %.1f -> 200 off a %.1f-point shield (%.1f left), body untouched", name,
+					(unsigned long)object_index, *total_damage, shield_points, shield_points - 200.0f);
+			*total_damage = 0.0f;
+			return;
+		}
 		if (HALO_ENV_ONCE("HALO_H2_SPEC_AREA_LOG"))
 			platform_log("h2 spec stuck: %s %08lx: the attached effect %.1f -> 400 raw", name, (unsigned long)object_index, *total_damage);
 		*total_damage = 400.0f;
