@@ -103,6 +103,7 @@ static struct
 	long seam_place_index;
 	boolean seam_place_valid;
 	real_point3d seam_place;
+	long wrong_seat, wrong_seat_vehicle;  /* (h3-camp6) */
 	boolean sub_valid;                  /* (h3-camp6: the way's own end when not the goal - a zone-set volume, an AI's place) */
 	real_point3d sub;
 	float steer_side;
@@ -1682,8 +1683,25 @@ static void play_update(long unit)
 		}
 		if (out_wanted && h3s.clock % 90 == 45)
 		{
+			long vehicle = object->object.parent_object_index;
+
 			unit_scripting_exit_vehicle(unit);
 			run_event("vehicle", "the player got out of the vehicle (a script waits for him out of it)");
+			/* (h3-camp6: the third time out of one vehicle for a seat he does not get - t7-040: the action button at
+			intro_hog's gunner's entrance seats him as its passenger every time (the engine's nearest seat) - the vehicle is
+			given up and the wait's other way walked (factory_a_start: vol_faa). A player takes the other way too.
+			HALO_H3_PLAY_SEAT_RETRY=0: never given up, as before) */
+			if (play_wanted_seat[0] && !(getenv("HALO_H3_PLAY_SEAT_RETRY") && !atoi(getenv("HALO_H3_PLAY_SEAT_RETRY"))))
+			{
+				h3p.wrong_seat = h3p.wrong_seat_vehicle == vehicle ? h3p.wrong_seat + 1 : 1;
+				h3p.wrong_seat_vehicle = vehicle;
+				if (h3p.wrong_seat >= 3)
+				{
+					h3p.vehicle_given_up[h3p.vehicle_given_up_next++ % 16] = vehicle;
+					h3p.wrong_seat = 0;
+					run_event("vehicle", "seated three times in a seat not the one wanted (%s): the vehicle given up", play_wanted_seat);
+				}
+			}
 		}
 		/* (a driver drives on to the goal; out for a switch, or when the vehicle makes no headway for 20 s, or a
 		passenger's ride goes nowhere near it) */
