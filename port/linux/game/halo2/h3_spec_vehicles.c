@@ -365,6 +365,23 @@ static boolean sv_banshee_trick(long vehicle_index, struct unit_datum *vehicle, 
 
 static void sw_walls(long vehicle_index, struct object_datum *vehicle);
 
+/* (h2_vehicle_boost.c, Halo 2's force model's boost scale) spec h3/vehicles.md V2-D5 / V2-FL1: the Banshee on its force
+model (cruise 5.0) boosts to 12.5 while LT is held, x2.5 (its disc peak power); 1 otherwise */
+real h3_spec_vehicle_boost_scale(long vehicle_index)
+{
+	struct unit_datum *vehicle, *driver;
+	struct sv_rule const *rule;
+
+	if (!sv_on() || vehicle_index == NONE || !(vehicle = (struct unit_datum *)object_try_and_get(vehicle_index)) ||
+		vehicle->object.type != _object_type_vehicle || !(rule = sv_rule_of(vehicle->definition_index)) || rule->kind != SV_BANSHEE ||
+		!(driver = sv_player_driver(vehicle)))
+	{
+		return 1.0f;
+	}
+	return TEST_FLAG(driver->unit.control_flags, _unit_control_crouch_modifier_bit) ||
+		TEST_FLAG(driver->unit.control_flags, _unit_control_throw_grenade_bit) ? rule->boost_top / 5.0f : 1.0f;
+}
+
 /* (vehicles.c / h2_vehicle_physics.c, after the force model's update of a moving vehicle) */
 void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 {
@@ -470,6 +487,12 @@ void h3_spec_vehicle_govern(long vehicle_index, boolean grounded)
 			}
 			else if (v < upper && (grounded || rule->kind == SV_HORNET) && grade < SV_PUSH_GRADE && tick >= sv.wall_until[slot])
 				wanted = upper, pushed = TRUE;
+			else if (v > upper && grade > -0.02f)
+			{
+				/* (never faster than the measured curve on the level or uphill: the force model's own pace is not the
+				spec's - the Hornet's reached 7.6 at 1 s against 5.68) */
+				wanted = upper;
+			}
 		}
 	}
 	else if (input < -0.1f && rule->reverse_top > 0.0f)
@@ -1326,6 +1349,12 @@ boolean h3_spec_vehicle_flip_allowed(long vehicle_index, long unit_index)
 {
 	(void)vehicle_index, (void)unit_index;
 	return TRUE;
+}
+
+real h3_spec_vehicle_boost_scale(long vehicle_index)
+{
+	(void)vehicle_index;
+	return 1.0f;
 }
 
 void h3_soft_ceilings_begin(void)
