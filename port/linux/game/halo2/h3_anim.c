@@ -1240,6 +1240,12 @@ static boolean an_hit_is_blast(long unit_index)
 	return an_hits.unit[slot] == unit_index && an_hits.tick[slot] == (long)game_time_get() && an_hits.area[slot];
 }
 
+/* (builder round 7, h3_spec_physics.c's deaths by side) this update's hit on the unit was a blast */
+boolean h3_anim_hit_was_blast(long unit_index)
+{
+	return an_hit_is_blast(unit_index);
+}
+
 /* (the unit's kind by its biped's tag name: h3_characters.c's "grunt
 minor", "jackal minor", "brute ...", "hunter", "marine ...", "odst",
 "elite"/"dervish" (the Arbiter); the player's "cyborg" / masterchief /
@@ -1601,6 +1607,19 @@ static struct an_curve const an_left[] = { { 0.0f, 0.25f, 1.0f }, { 0.13f, 0.25f
 	{ 0.92f, 0.79f, 0.42f }, { 1.45f, 0.95f, 0.10f }, { 1.97f, 1.01f, 0.0f } };
 static struct an_curve const an_back[] = { { 0.0f, 0.25f, 0.98f }, { 0.13f, 0.25f, 0.98f }, { 0.27f, 0.31f, 0.84f }, { 0.66f, 0.61f, 0.48f },
 	{ 0.93f, 0.76f, 0.30f }, { 1.46f, 0.95f, 0.06f }, { 1.99f, 1.05f, 0.0f } };
+/* (builder round 7, spec h3/physics.md P-7: walk share and rate exact per
+stick step - forward, back, right; left taken as right's mirror (only right
+measured); switch "steps", h3_spec_physics.c) */
+static struct an_curve const an_p7_forward[] = { { 0.0f, 0.25f, 1.0f }, { 0.146f, 0.250f, 0.995f }, { 0.299f, 0.298f, 0.860f },
+	{ 0.597f, 0.494f, 0.620f }, { 0.747f, 0.580f, 0.515f }, { 0.897f, 0.660f, 0.416f }, { 1.047f, 0.731f, 0.329f },
+	{ 1.347f, 0.846f, 0.188f }, { 1.495f, 0.891f, 0.133f }, { 1.644f, 0.928f, 0.088f }, { 1.793f, 0.957f, 0.052f },
+	{ 1.942f, 0.979f, 0.025f }, { 2.241f, 1.000f, 0.0f } };
+static struct an_curve const an_p7_back[] = { { 0.0f, 0.25f, 1.0f }, { 0.133f, 0.25f, 0.95f }, { 0.267f, 0.299f, 0.857f },
+	{ 0.666f, 0.598f, 0.491f }, { 0.933f, 0.752f, 0.303f }, { 1.466f, 0.949f, 0.062f }, { 2.000f, 1.047f, 0.0f } };
+static struct an_curve const an_p7_side[] = { { 0.0f, 0.25f, 1.0f }, { 0.133f, 0.30f, 1.0f }, { 0.267f, 0.368f, 1.000f },
+	{ 0.666f, 0.677f, 0.645f }, { 0.933f, 0.801f, 0.398f }, { 1.466f, 0.959f, 0.082f }, { 2.000f, 1.050f, 0.0f } };
+boolean h3_phys_steps(void);
+
 /* (AN-16c's AI share; the rate is speed over the cycle's own) */
 static struct an_curve const an_ai[] = { { 0.0f, 0.0f, 1.0f }, { 0.6f, 0.0f, 1.0f }, { 0.9f, 0.0f, 0.3f }, { 1.4f, 0.0f, 0.05f }, { 1.6f, 0.0f, 0.0f } };
 
@@ -1663,6 +1682,24 @@ static boolean an_cycle_rate(struct unit_datum *unit, real *rate, real *walk)
 	{
 		*rate = PIN(speed / AN_CROUCH, 0.0f, 1.5f);
 		*walk = 0.0f;
+		return TRUE;
+	}
+	if (h3_phys_steps())
+	{
+		switch (state)
+		{
+		case _unit_state_move_front:
+			an_curve_at(an_p7_forward, NUMBEROF(an_p7_forward), speed, rate, walk);
+			break;
+		case _unit_state_move_back:
+			an_curve_at(an_p7_back, NUMBEROF(an_p7_back), speed, rate, walk);
+			break;
+		default:
+			an_curve_at(an_p7_side, NUMBEROF(an_p7_side), speed, rate, walk);
+			break;
+		}
+		if (an_log() > 1 && !((long)game_time_get() % 10))
+			platform_log("h3 anim %ld: steps: state %d speed %.3f rate %.3f walk %.3f", (long)game_time_get(), (int)state, speed, *rate, *walk);
 		return TRUE;
 	}
 	switch (state)

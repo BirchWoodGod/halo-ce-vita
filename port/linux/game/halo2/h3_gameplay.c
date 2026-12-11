@@ -2290,6 +2290,9 @@ static boolean gp_test_command(char const *command)
 	}
 	else if (!strcmp(command, "line"))
 		gp_line(unit_index, unit, "now");
+	else if (__extension__ ({ boolean h3_phys_test_command(char const *, long, struct unit_datum *); /* (build round 7: h3_spec_physics.c's probes) */ h3_phys_test_command(command, unit_index, unit); }))
+	{
+	}
 	else
 		platform_log("gp: unknown \"%s\"", command);
 	return TRUE;
@@ -2475,6 +2478,12 @@ void h3_gameplay_update(void)
 	}
 	pk_update();
 	gp_update();
+	{
+		/* (build round 7: h3_spec_physics.c's probe trace) */
+		void h3_phys_probe_update(void);
+
+		h3_phys_probe_update();
+	}
 	gp_tick_now = (long)game_time_get();
 }
 

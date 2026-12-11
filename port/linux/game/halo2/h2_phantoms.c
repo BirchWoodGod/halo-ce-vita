@@ -1004,6 +1004,12 @@ static short h3_phantoms_kind_read(struct h3_cache *cache, long tag)
 		type->axis_maximum = h3_cache_readf(cache, at + 0x2C);
 		type->direction_acceleration = h3_cache_readf(cache, at + 0x30);
 		type->direction_maximum = h3_cache_readf(cache, at + 0x34);
+		{
+			/* (builder round 7: spec h3/physics.md P-15's man cannons - h3_spec_physics.c) */
+			void h3_phys_cannon_type(char const *kind_name, real *acceleration, real *maximum);
+
+			h3_phys_cannon_type(kind->name, &type->direction_acceleration, &type->direction_maximum);
+		}
 		/* (tests: HALO_H3_PHANTOM_ACCEL=k - a Halo 3 phantom type's three
 		accelerations times k) */
 		if (getenv("HALO_H3_PHANTOM_ACCEL"))

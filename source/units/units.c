@@ -6820,11 +6820,11 @@ static void unit_ping_animation(
 	if (game_engine_running() &&
 		damage_part==_unit_damage_part_head &&
 		hard_ping &&
-		killed)
+		killed HALO2(&& !__extension__ ({ boolean h3_phys_deaths_by_side(long); /* port: spec h3/animation.md AN-46: a Halo 3 Spartan's death by the side, head hits too (h3_spec_physics.c) */ h3_phys_deaths_by_side(unit_index); })))
 	{
 		damage_direction = _unit_damage_direction_left;
 	}
-	HALO2({ void h3_anim_ping_rules(long, boolean, boolean *, boolean *, short *); /* port: spec h3/animation.md AN-29, AN-30: Halo 3's hit reactions and deaths per character */ h3_anim_ping_rules(unit_index, killed, &ping, &hard_ping, &damage_direction); })
+	HALO2({ void h3_anim_ping_rules(long, boolean, boolean *, boolean *, short *); /* port: spec h3/animation.md AN-29, AN-30: Halo 3's hit reactions and deaths per character */ h3_anim_ping_rules(unit_index, killed, &ping, &hard_ping, &damage_direction); }) HALO2({ void h3_phys_death_rules(long, boolean, boolean *); /* port: spec h3/animation.md AN-46/AN-47: h_kill is the blast death (h3_spec_physics.c) */ h3_phys_death_rules(unit_index, killed, &hard_ping); })
 
 	if (!ping && !killed)
 	{

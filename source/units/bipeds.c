@@ -930,6 +930,7 @@ static void biped_start_landing(
 	real velocity_range;
 	real recovery_time;
 
+	HALO2({ boolean h3_phys_landing(long, real); /* port: spec h3/physics.md P-5, animation.md AN-43: a Halo 3 player's landing (h3_spec_physics.c) */ if (h3_phys_landing(biped_index, landing_velocity)) return; })
 	if (landing_velocity < minimum_soft_landing_velocity)
 		return;
 
@@ -1985,7 +1986,7 @@ static boolean biped_jump(
 		{
 			biped->object.translational_velocity = jump_velocity;
 			SET_FLAG(biped->biped.flags, _biped_airborne_bit, TRUE);
-			biped->biped.jump_recovery_timer = 0;
+			biped->biped.jump_recovery_timer = 0; HALO2({ void h3_phys_jumped(long); /* port: spec h3/physics.md P-2/P-5: a jump's landing (h3_spec_physics.c) */ h3_phys_jumped(biped_index); })
 			biped->biped.support_surface_index = NONE;
 			biped_make_footstep(biped_index, _material_effect_biped_jump, 0);
 			biped_make_footstep(biped_index, _material_effect_biped_jump, 1);
@@ -4053,6 +4054,7 @@ static void biped_update_moving(
 
 		physics.movement_penalty = 0.f;
 	}
+	HALO2({ void h3_phys_movement(long, real_vector3d *, real *); /* port: spec h3/physics.md P-5: the stick off after a fall's landing (h3_spec_physics.c) */ h3_phys_movement(biped_index, &physics.movement_desired, &physics.acceleration_maximum); })
 
 	{
 		real crouch_delta;
@@ -4452,7 +4454,7 @@ boolean biped_update(
 			break;
 		}
 
-		if (magnitude_squared3d(&biped->unit.throttle)<0.1f*0.1f)
+		if (magnitude_squared3d(&biped->unit.throttle)<0.1f*0.1f HALO2(&& !__extension__ ({ boolean h3_phys_small_throttle(long, real); /* port: spec h3/physics.md P-6: the first fifteenth moves (h3_spec_physics.c) */ h3_phys_small_throttle(biped_index, magnitude3d(&biped->unit.throttle)); })))
 			biped->unit.throttle = *global_zero_vector3d;
 
 		if (TEST_FLAG(biped->biped.flags, _biped_airborne_bit))
