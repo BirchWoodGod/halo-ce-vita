@@ -115,13 +115,14 @@ static struct
 	boolean seam_place_valid;
 	real_point3d seam_place;
 	long wrong_seat, wrong_seat_vehicle;  /* (h3-camp6) */
+	long played_ticks;                  /* (h3-camp6: ticks of play mode, not sent back by reverts) */
 	boolean sub_valid;                  /* (h3-camp6: the way's own end when not the goal - a zone-set volume, an AI's place) */
 	real_point3d sub;
 	float steer_side;
 	long steer_until;
 	/* (h3-camp5, Fable camp4 C8: the last nav assist - its volume, clock and the put-backs then: one that ends in a put-back
 	within 3 s is not made again) */
-	long assist_volume, assist_clock, assist_put_backs;
+	long assist_volume, assist_clock, assist_put_backs, assist_deaths, assist_played;
 	/* (HALO_H3_PLAY_ROUTE="x y z; x y z; ..": a test - placed at the first point, walked through the others in turn) */
 	real_point3d route[16];
 	short route_count, route_index;
@@ -1570,6 +1571,18 @@ static void play_update(long unit)
 		run_event("assist", "the assist into %s ended in a put-back: not made again (the volume given up)", h3s.volumes[h3p.assist_volume].name);
 		h3p.assist_volume = NONE;
 	}
+	/* (h3-camp6: an assist followed by his death within 15 played s - s1-050: put in tv_lb_01 on a platform over the lakebed,
+	he went off it into volume_lakebed_b, gs_lb_kill_player's, the checkpoint saved between: the run ended at a death loop
+	in a deathless run - is not made again either: the volume given up (it outlives the revert). HALO_H3_ASSIST_REPEAT=1: made
+	again, as before) */
+	h3p.played_ticks++;
+	if (h3p.assist_volume != NONE && h3p.assist_clock && h3p.deaths != h3p.assist_deaths && h3p.played_ticks - h3p.assist_played <= 450 &&
+		!(getenv("HALO_H3_ASSIST_REPEAT") && atoi(getenv("HALO_H3_ASSIST_REPEAT"))))
+	{
+		h3p.volume_given_up[h3p.assist_volume] = TRUE;
+		run_event("assist", "the assist into %s ended in his death within 15 s: not made again (the volume given up)", h3s.volumes[h3p.assist_volume].name);
+		h3p.assist_volume = NONE;
+	}
 	if (h3s.clock % 15 == 3)
 		play_grenade_watch(unit);
 	if (h3s.clock % 900 == 450)
@@ -1934,6 +1947,8 @@ static void play_update(long unit)
 					h3p.assist_volume = volume;
 					h3p.assist_clock = h3s.clock;
 					h3p.assist_put_backs = campaign_put_backs();
+					h3p.assist_deaths = h3p.deaths;
+					h3p.assist_played = h3p.played_ticks;
 					h3p.goal_kind = _play_goal_none;
 					h3p.path_valid = FALSE;
 				}
