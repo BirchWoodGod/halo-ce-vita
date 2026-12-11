@@ -81,6 +81,15 @@ boolean h3_anim_spec(void)
 	return asked && h3_level_direct_loaded();
 }
 
+/* (diagnosis) HALO_H3_ANIM_SKIP=a,b,...: these rules left off - throw,
+melee, reload, switch, seats, cycles, crouch, turn, poses, flinch, ai */
+static boolean an_on(char const *rule)
+{
+	char const *skip = getenv("HALO_H3_ANIM_SKIP");
+
+	return h3_anim_spec() && !(skip && strstr(skip, rule));
+}
+
 /* ---------- names */
 
 static char const *an_short_name(long definition_index)
@@ -161,6 +170,28 @@ static short an_type_frames(struct unit_datum *unit, short which)
 	return TAG_BLOCK_GET_ELEMENT(&graph->animations, index, struct animation)->frame_count;
 }
 
+/* the stance's weapon class animation started on the action layer as
+unit_animation_start_action does it, without its random choice of a
+variation (ready and put-away have none here; the choice draws on the
+game's random numbers and would shift everything after it) */
+static boolean an_start_class_action(long unit_index, short which, char action)
+{
+	struct unit_datum *unit = unit_try_and_get(unit_index);
+	struct animation_graph *graph = NULL;
+	struct animation_graph_weapon_class *weapon_class = unit ? an_weapon_class(unit, &graph) : NULL;
+	short index;
+
+	if (!weapon_class || which >= weapon_class->animations.count)
+		return FALSE;
+	index = animation_graph_animation_index_get(&weapon_class->animations)[which].animation_index;
+	if (index == NONE || index >= graph->animations.count)
+		return FALSE;
+	unit->unit.animation.action_animation.index = index;
+	unit->unit.animation.action_animation.frame_index = 0;
+	unit->unit.animation.action = action;
+	return TRUE;
+}
+
 static int an_log(void)
 {
 	static int asked = -1;
@@ -180,7 +211,7 @@ throw's key frame (update 8, frame 8 of 38) - this engine made it in update
 boolean h3_anim_throw_rules(long unit_index)
 {
 	(void)unit_index;
-	return h3_anim_spec();
+	return an_on("throw");
 }
 
 boolean h3_anim_throw_release(long unit_index)
@@ -188,7 +219,7 @@ boolean h3_anim_throw_release(long unit_index)
 	struct unit_datum *unit = unit_try_and_get(unit_index);
 	struct animation const *animation;
 
-	if (!unit || !h3_anim_spec() || unit->unit.animation.state != _unit_state_throw_grenade)
+	if (!unit || !an_on("throw") || unit->unit.animation.state != _unit_state_throw_grenade)
 		return FALSE;
 	animation = an_animation(unit->object.animation.animation_graph_index, unit->object.animation.state.index);
 	if (!animation || animation->private_key_frame_index <= 0 ||
@@ -213,7 +244,7 @@ void h3_anim_player_melee(long biped_index, long weapon_index, char *ticks, char
 	struct unit_datum *unit = unit_try_and_get(biped_index);
 	short first_person, third_person = 0, ready, hit;
 
-	if (!unit || !h3_anim_spec() || weapon_index == NONE)
+	if (!unit || !an_on("melee") || weapon_index == NONE)
 		return;
 	first_person = weapon_get_first_person_animation_time(weapon_index, _weapon_first_person_animation_time_frame_count,
 		_first_person_weapon_animation_melee, NONE);
@@ -247,7 +278,7 @@ short h3_anim_reload_ready_cap(long weapon_index, short fire)
 		unit_try_and_get(weapon->object.parent_object_index) : NULL;
 	short third_person;
 
-	if (!unit || !h3_anim_spec())
+	if (!unit || !an_on("reload"))
 		return fire;
 	third_person = an_type_frames(unit, 0);
 	if (third_person > 0 && third_person < fire)
@@ -299,7 +330,7 @@ boolean h3_anim_switch_put_away(long unit_index)
 	struct unit_datum *unit = unit_try_and_get(unit_index);
 	long now = (long)game_time_get(), i;
 
-	if (!unit || !h3_anim_spec() || unit->unit.player_index == NONE || unit->unit.current_weapon_index == NONE)
+	if (!unit || !an_on("switch") || unit->unit.player_index == NONE || unit->unit.current_weapon_index == NONE)
 		return FALSE;
 	i = an_switch_find(unit_index, TRUE);
 	if (an_switch.until[i] == NONE || an_switch.desired[i] != unit->unit.desired_weapon_index || now > an_switch.until[i] + 60)
@@ -309,7 +340,7 @@ boolean h3_anim_switch_put_away(long unit_index)
 		an_switch.until[i] = now + frames;
 		an_switch.desired[i] = unit->unit.desired_weapon_index;
 		if (frames > 0)
-			unit_animation_start_action(unit_index, 4);
+			an_start_class_action(unit_index, _unit_weapon_class_animation_put_away, 4);
 		if (an_log())
 			platform_log("h3 anim %ld: unit %lx switch: put-away %d frames", now, (unsigned long)unit_index, (int)frames);
 	}
@@ -323,9 +354,12 @@ void h3_anim_switch_ready(long unit_index)
 	short frames;
 	struct weapon_datum *weapon;
 
-	if (i != NONE)
-		an_switch.until[i] = NONE;
-	if (!unit || !h3_anim_spec() || unit->unit.player_index == NONE || unit->unit.current_weapon_index == NONE ||
+	/* (only a switch whose put-away played: a spawn's or a pick-up's
+	weapon keeps the engine's ready) */
+	if (i == NONE || an_switch.until[i] == NONE)
+		return;
+	an_switch.until[i] = NONE;
+	if (!unit || !an_on("switch") || unit->unit.player_index == NONE || unit->unit.current_weapon_index == NONE ||
 		unit->unit.weapon_object_indices[unit->unit.current_weapon_index] == NONE)
 	{
 		return;
@@ -335,7 +369,7 @@ void h3_anim_switch_ready(long unit_index)
 	if (frames <= 0 || !weapon)
 		return;
 	weapon->weapon.state_timer = frames;
-	unit_animation_start_action(unit_index, 3);
+	an_start_class_action(unit_index, _unit_weapon_class_animation_ready, 3);
 	if (an_log())
 		platform_log("h3 anim %ld: unit %lx switch: in hand, ready %d frames", (long)game_time_get(), (unsigned long)unit_index, (int)frames);
 }
@@ -353,7 +387,7 @@ boolean h3_anim_switch_on_release(short gamepad_index, byte held, boolean *rotat
 		return FALSE;
 	before = last[gamepad_index];
 	last[gamepad_index] = held;
-	if (!h3_anim_spec())
+	if (!an_on("switch"))
 		return FALSE;
 	*rotate = before > 0 && held == 0;
 	if (*rotate && an_log())
@@ -593,7 +627,7 @@ boolean h3_anim_turn_threshold(long biped_index, real *cosine_threshold)
 {
 	struct unit_datum *unit = unit_try_and_get(biped_index);
 
-	if (!unit || !h3_anim_spec() || unit->unit.player_index == NONE || *cosine_threshold > 0.98f)
+	if (!unit || !an_on("turn") || unit->unit.player_index == NONE || *cosine_threshold > 0.98f)
 		return FALSE;
 	*cosine_threshold = 0.17364818f; /* cos 80 */
 	return TRUE;
@@ -650,7 +684,7 @@ void h3_anim_ai_move_speeds(long biped_index, real *forward_speed, real *sideway
 	real speed;
 	static long logged_tick = -1000;
 
-	if (!unit || unit->unit.player_index != NONE || !h3_anim_spec())
+	if (!unit || unit->unit.player_index != NONE || !an_on("ai"))
 		return;
 	graph_index = unit_definition_get(unit->definition_index)->object.animation_graph.index;
 	if (unit->unit.animation.state >= _unit_state_move_front && unit->unit.animation.state <= _unit_state_move_right)
@@ -691,7 +725,7 @@ boolean h3_anim_no_flinch(long unit_index)
 	struct unit_datum *unit = unit_try_and_get(unit_index);
 	char const *name;
 
-	if (!unit || !h3_anim_spec())
+	if (!unit || !an_on("flinch"))
 		return FALSE;
 	if (unit->unit.player_index != NONE)
 		return TRUE;
@@ -712,7 +746,7 @@ void h3_anim_pose_screen(long unit_index, real *yaw, real *pitch, boolean head)
 {
 	struct unit_datum *unit = unit_try_and_get(unit_index);
 
-	if (!unit || unit->unit.player_index == NONE || !h3_anim_spec())
+	if (!unit || unit->unit.player_index == NONE || !an_on("poses"))
 		return;
 	real was_yaw = *yaw, was_pitch = *pitch;
 	static long logged = -1000;
@@ -879,11 +913,10 @@ void h3_anim_update(void)
 {
 	if (!h3_level_direct_loaded())
 		return;
-	if (h3_anim_spec())
-	{
+	if (an_on("seats"))
 		an_seats_update();
+	if (an_on("cycles"))
 		an_cycles_update();
-	}
 	an_script_update();
 	an_press_update();
 	an_trace_update();
