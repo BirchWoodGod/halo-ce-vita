@@ -11785,6 +11785,27 @@ void process_ui_widgets(
 	if (pc_menu_controller_capture())
 		return;
 #endif
+#ifdef HALO_XBOX_CONSOLE
+	/* port: a join console.join started from System Link's list
+	(network_client_manager.c): its lobby opened, as A on a listed game
+	opens it, so that the console adds its player (warthog-xbox #210) */
+	{
+		boolean network_game_client_direct_join_lobby_take(void);
+
+		if (network_game_client_direct_join_lobby_take())
+		{
+			ui_widgets_close_all();
+			if (!ui_widget_load_by_name_or_tag(
+				"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen",
+				NONE, NULL, NONE, NONE, NONE, NONE))
+			{
+				error(_error_silent, "failed to load networked pregame status screen");
+			}
+
+			return;
+		}
+	}
+#endif
 #if defined(HALO_GAME_BROWSER) || defined(HALO_CONSOLE_ONLINE_GAMES)
 #ifdef HALO_GAME_BROWSER
 	/* port: a join by address (Direct IP, connect: port/linux/game/
