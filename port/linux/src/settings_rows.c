@@ -188,7 +188,7 @@ static const char *const guide_key_choices[] = { "F3", "F4", "F5", "F6", "F7", "
 #endif
 #if HALO_MPBOTS
 /* the multiplayer bots' (port/linux/game/mpbots.c): a split screen game's
-count */
+count, and a hosted game's */
 static const char *const mpbots_count_choices[] = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
 	"13", "14", "15", NULL };
 static const char *const mpbots_count_names[] = { "OFF", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
@@ -404,8 +404,9 @@ static const struct settings_row settings_rows[] =
 	{ _in_network, "DELTA STATS", "network.report_events", _kind_toggle, NULL, NULL, 0, 0 },
 #if HALO_MPBOTS
 	/* (the multiplayer bots: mpbots.c, mpbots_lobby.c) */
-	{ _in_network | _in_guide, "SPLIT SCREEN BOTS", "mpbots.count", _kind_choices, mpbots_count_choices, mpbots_count_names,
+	{ _in_network | _in_guide, "BOTS", "mpbots.count", _kind_choices, mpbots_count_choices, mpbots_count_names,
 	  0, 0 },
+	{ _in_network | _in_guide, "BOTS IN PUBLIC GAMES", "mpbots.public", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_network | _in_guide, "BOT SKILL", "mpbots.skill", _kind_words, NULL, NULL, 0, 0 },
 	{ _in_network | _in_guide, "BOT TEAMS", "mpbots.teams", _kind_words, NULL, NULL, 0, 0 },
 	{ _in_network | _in_guide, "BOT VEHICLES", "mpbots.vehicles", _kind_toggle, NULL, NULL, 0, 0 },
@@ -904,7 +905,7 @@ static const char *const game_lines[] =
 	"game.mcc_campaigns",
 #if HALO_MPBOTS
 	/* (the multiplayer bots: mpbots.c) */
-	"#BOTS", "mpbots.count", "mpbots.skill", "mpbots.teams", "mpbots.vehicles", "mpbots.routes",
+	"#BOTS", "mpbots.count", "mpbots.public", "mpbots.skill", "mpbots.teams", "mpbots.vehicles", "mpbots.routes",
 #endif
 	NULL
 };
@@ -1454,7 +1455,9 @@ static const struct
 	{ "discord.show_join",
 	  "Let Discord friends join your public game." },
 	{ "mpbots.count",
-	  "Computer players who join your split screen games." },
+	  "Computer players who join your split screen and system link games." },
+	{ "mpbots.public",
+	  "Bots in the public internet games you host too." },
 	{ "mpbots.skill",
 	  "How well the bots play, as the campaign's difficulty." },
 	{ "mpbots.teams",
@@ -1879,7 +1882,8 @@ static const struct
 	{ "game.mcc_collections", "MCC COLLECTIONS", "Group MCC packages into Workshop collections.", NULL, NULL, NULL },
 
 	/* ---- mpbots */
-	{ "mpbots.count", "BOTS", "Bots in a split screen game.", "0:15:1", "0=NONE", NULL },
+	{ "mpbots.count", "BOTS", "Bots in split screen and system link games you host.", "0:15:1", "0=NONE", NULL },
+	{ "mpbots.public", "BOTS IN PUBLIC GAMES", "Bots in the public internet games you host too.", NULL, NULL, NULL },
 	{ "mpbots.teams", "BOT TEAMS", "Even spreads them, Against puts them on the other team.", NULL, NULL, NULL },
 	{ "mpbots.skill", "BOT SKILL", "How well the bots play.", NULL, NULL, NULL },
 	{ "mpbots.vehicles", "BOT VEHICLES", "Bots drive and ride vehicles and man turrets.", NULL, NULL, NULL },

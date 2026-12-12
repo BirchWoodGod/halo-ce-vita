@@ -1801,9 +1801,15 @@ static const struct config_setting config_settings[] =
 #if HALO_MPBOTS
 	/* ---- the multiplayer bots (port/linux/game/mpbots.c, mpbots_lobby.c) */
 	{ "mpbots.count", _config_integer, "0", "HALO_MPBOTS_COUNT", _environment_value, _platform_all,
-		"Computer players (bots) in a split screen multiplayer game: 0 (the\n"
-		"default) to 15 join its lobby with the players, as far as the game\n"
-		"has room." },
+		"Computer players (bots) in a split screen multiplayer game, or in a\n"
+		"system link game you host: 0 (the default) to 15 join its lobby with\n"
+		"the players, as far as the game has room. In a game you host, people\n"
+		"come first: the bots keep a slot free, and one leaves as each person\n"
+		"joins." },
+	{ "mpbots.public", _config_boolean, "false", "HALO_MPBOTS_PUBLIC", _environment_value, _platform_all,
+		"Bots in the public internet games you host too (the ones anyone may\n"
+		"join from the game list). false (the default) keeps them to split\n"
+		"screen and system link games, and private ones." },
 	{ "mpbots.teams", _config_string, "\"even\"", "HALO_MPBOTS_TEAMS", _environment_value, _platform_all,
 		"In a split screen team game: \"even\" puts the bots on both teams,\n"
 		"evening them with the players; \"against\" puts them all on the team\n"
@@ -3009,7 +3015,8 @@ static const struct
 		"host." },
 #if HALO_MPBOTS
 	{ "mpbots", 0,
-		"Computer players (bots) in split screen games. Off by default." },
+		"Computer players (bots) in split screen games and the system link\n"
+		"games you host. Off by default." },
 #endif
 #ifdef HALO_LUA
 	{ "lua", 0,

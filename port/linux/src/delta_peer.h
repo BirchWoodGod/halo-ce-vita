@@ -835,6 +835,9 @@ struct delta_peer
 	int roster_dirty;
 	delta_u32 roster_time;
 	int roster_sent;
+	/* the machines of the game that are the host's computer players
+	(delta_peer_set_bot_machines) */
+	unsigned char bot_machines[DELTA_PEER_MAXIMUM_MACHINES];
 	/* the game's map (delta_peer_set_map), and a number raised each time it
 	changes (0: none set) */
 	struct delta_wire_map map;
@@ -1123,6 +1126,16 @@ int delta_peer_machine_legacy_version(const struct delta_peer *peer, int machine
 /* ... and the platform its HELLO's key names: 0 (unknown) for one without a
 session */
 int delta_peer_machine_platform(const struct delta_peer *peer, int machine_index);
+/* the host's: which machines of its game are its own computer players (the
+multiplayer bots, port/linux/game/mpbots.c: a machine with no connection,
+one player each), bots[machine_index] not 0 for each (NULL: none). Each
+client that agreed to platform is told in its roster (DELTA_ROSTER_BOT);
+others hear nothing of them. Called each frame, before delta_peer_host_frame */
+void delta_peer_set_bot_machines(struct delta_peer *peer, const unsigned char *bots);
+/* whether a machine of the game is a computer player's: the host's as it
+set them, a client's as its host's roster said (12 seconds after the roster
+last named it, no longer) */
+int delta_peer_machine_is_bot(const struct delta_peer *peer, delta_u32 now, int machine_index);
 
 /* ---------- moderation (docs/delta/peer.md, Moderation)
 
@@ -1555,6 +1568,11 @@ int delta_peer_game_machine_lacks(int machine_index, int capability);
 /* ... and the game modes its HELLO said it plays (delta_peer_machine_modes;
 0 while this host has no Delta, or the machine no session) */
 unsigned delta_peer_game_machine_modes(int machine_index);
+/* whether a machine of the game is a computer player's (the multiplayer
+bots): this machine's own, or, on a client, as its host's roster says (only
+to a client that agreed to platform: DELTA_ROSTER_BOT). 0 for any other, and
+in a game of a host that says nothing of them (an older build, OpenCE's) */
+int delta_peer_game_machine_is_bot(int machine_index);
 /* whether a player's machine agreed to a capability with the host, as this
 machine knows it (its own, the host's, the roster's); none for a player
 without one */
