@@ -219,6 +219,9 @@ static void object_create_attachments(long object_index);
 static void object_delete_attachments(long object_index);
 static void object_delete_recursive(long object_index, boolean delete_siblings);
 static void object_compute_function_values(long object_index);
+#ifdef HALO_NODE_MATRIX_MEMO
+static void node_matrix_memos_forget(void);
+#endif
 static void object_compute_change_colors(long object_index);
 static void object_model_nodes_error(long model_index, struct model const *model);
 static void object_definition_data_error(long definition_index, char const *problem);
@@ -1199,6 +1202,10 @@ void objects_initialize_for_new_map(
 	
 	data_make_valid(object_header_data);
 	object_name_list_clear();
+#ifdef HALO_NODE_MATRIX_MEMO
+	/* port: (the new map's tags) */
+	node_matrix_memos_forget();
+#endif
 
 	cluster_partition_make_valid(&collideable_object_cluster_partition);
 	cluster_partition_make_valid(&noncollideable_object_cluster_partition);
@@ -2656,6 +2663,100 @@ checks or their messages. A desktop build checks them as before. */
 #define OCNM_CHECKS_MATRICES TRUE
 #endif
 
+#ifdef HALO_NODE_MATRIX_MEMO
+/* port: a still object's node matrices, kept (halo_port_features.h's
+HALO_NODE_MATRIX_MEMO): its inputs' bits, and the matrices they gave. The
+matrices are a function of these inputs and of the map's tags alone, so a
+memo is forgotten only with the map */
+enum
+{
+	NODE_MATRIX_MEMO_NODES = 4,
+	NODE_MATRIX_MEMO_KEY_WORDS = 12
+};
+
+struct node_matrix_memo
+{
+	/* (the definition, the mirrored bit, the position, forward, up and scale)
+	as their bits: -0 is not 0 to a memo, and a NaN never matches */
+	unsigned long key[NODE_MATRIX_MEMO_KEY_WORDS];
+	long node_count; /* 0: none kept */
+	/* (long is 4 bytes in every build of the game's sources: the 64-bit
+	builds compile them with long spelled int, tools/lp64_rewrite.py) */
+	real_matrix4x3 nodes[NODE_MATRIX_MEMO_NODES];
+};
+
+static struct node_matrix_memo node_matrix_memos[MAXIMUM_OBJECTS_PER_MAP];
+
+static void node_matrix_memos_forget(
+	void)
+{
+	short index;
+
+	for (index = 0; index < MAXIMUM_OBJECTS_PER_MAP; index++)
+	{
+		node_matrix_memos[index].node_count = 0;
+	}
+}
+
+/* the object's memo slot when its matrices can be kept (and its key in
+key), or NULL */
+static struct node_matrix_memo *node_matrix_memo_slot(
+	long object_index,
+	struct object_datum const *object,
+	struct object_definition const *object_definition,
+	unsigned long *key)
+{
+	long absolute_index = DATUM_INDEX_TO_ABSOLUTE_INDEX(object_index);
+	long node_count;
+
+	if (!TEST_FLAG(_object_mask_cannot_interpolate, object->object.type) ||
+		object->object.animation.animation_graph_index!=NONE ||
+		object_definition->object.animation_graph.index!=NONE ||
+		object->object.parent_object_index!=NONE ||
+		object->object.animation.interpolation_frame_count!=0 ||
+		object_definition->object.model.index==NONE ||
+		absolute_index<0 || absolute_index>=MAXIMUM_OBJECTS_PER_MAP)
+	{
+		return NULL;
+	}
+	node_count = model_definition_get(object_definition->object.model.index)->nodes.count;
+	if (node_count<1 || node_count>NODE_MATRIX_MEMO_NODES)
+	{
+		return NULL;
+	}
+
+	key[0] = (unsigned long)object->definition_index;
+	key[1] = (unsigned long)TEST_FLAG(object->object.flags, _object_mirrored_bit);
+	memcpy(&key[2], &object->object.position, sizeof(real_point3d));
+	memcpy(&key[5], &object->object.forward, sizeof(real_vector3d));
+	memcpy(&key[8], &object->object.up, sizeof(real_vector3d));
+	memcpy(&key[11], &object->object.scale, sizeof(real));
+
+	return &node_matrix_memos[absolute_index];
+}
+
+static boolean node_matrix_memo_matches(
+	struct node_matrix_memo const *memo,
+	unsigned long const *key,
+	long node_count)
+{
+	short index;
+
+	if (memo->node_count!=node_count)
+	{
+		return FALSE;
+	}
+	for (index = 0; index < NODE_MATRIX_MEMO_KEY_WORDS; index++)
+	{
+		if (memo->key[index]!=key[index])
+		{
+			return FALSE;
+		}
+	}
+	return TRUE;
+}
+#endif
+
 void object_compute_node_matrices(
 	long object_index)
 {
@@ -2677,7 +2778,21 @@ void object_compute_node_matrices(
 		TEST_FLAG(_object_mask_cannot_interpolate, object->object.type) ?
 		cannot_interpolate_node_orientations_storage :
 		(real_orientation *)object_header_block_get(object_index, &object->object.node_orientations);
+#ifdef HALO_NODE_MATRIX_MEMO
+	unsigned long memo_key[NODE_MATRIX_MEMO_KEY_WORDS];
+	struct node_matrix_memo *memo = node_matrix_memo_slot(object_index, object, object_definition, memo_key);
+	long memo_node_count = memo ?
+		model_definition_get(object_definition->object.model.index)->nodes.count :
+		0;
+	boolean memo_used = memo && node_matrix_memo_matches(memo, memo_key, memo_node_count);
 
+	/* port: the same inputs as when the kept matrices were computed */
+	if (memo_used)
+	{
+		memcpy(object_nodes, memo->nodes, memo_node_count*sizeof(real_matrix4x3));
+	}
+	else
+#endif
 	/* port: a model without nodes is placed like no model (a map's count) */
 	if (object_definition->object.model.index!=NONE &&
 		model_definition_get(object_definition->object.model.index)->nodes.count>0)
@@ -3139,6 +3254,16 @@ void object_compute_node_matrices(
 		cross_product3d(&object_nodes[0].up, &object_nodes[0].forward, &object_nodes[0].left);
 		object_nodes[0].position = object->object.position;
 	}
+
+#ifdef HALO_NODE_MATRIX_MEMO
+	/* port: kept for the next time (a memo just used is unchanged) */
+	if (memo && !memo_used)
+	{
+		memcpy(memo->key, memo_key, sizeof(memo->key));
+		memcpy(memo->nodes, object_nodes, memo_node_count*sizeof(real_matrix4x3));
+		memo->node_count = memo_node_count;
+	}
+#endif
 
 	matrix4x3_transform_point(object_nodes, &object_definition->object.bounding_offset, &object->object.bounding_sphere_center);
 	object->object.bounding_sphere_radius = object_definition->object.bounding_radius;
