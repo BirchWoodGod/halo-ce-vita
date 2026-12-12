@@ -10332,7 +10332,13 @@ void render_ui_widgets(
 			screen they were opened from is not drawn under them; a question's
 			is) */
 			if (should_render && menu_screens_active() && !menu_screens_over_menus() && !widget->widget_is_error_dialog)
+			{
 				should_render = FALSE;
+				/* (GAME SETUP's widgets still fill their rows, which the
+				overlay draws: menu_game_setup.c) */
+				if (menu_screens_widgets_shown())
+					widget_instance_game_data_recursive(widget);
+			}
 #endif
 #ifndef HALO_CONSOLE_NO_DELTA_PROFILE
 			/* (Delta Profile's screen of code too; its dialogs alone are
