@@ -183,6 +183,7 @@ struct phantom_kind
 	struct phantom_shape shapes[PHANTOM_SHAPES_MAXIMUM];
 	short plane_count;
 	real planes[PHANTOM_PLANES_MAXIMUM][4];
+	boolean tick_start; /* (Halo 3 man cannons, physics round 10: inside by where the update started too - h3_phys_cannon_kind) */
 };
 
 /* where a phantom's object is: its place, its axes and scale, and the
@@ -1004,6 +1005,15 @@ static short h3_phantoms_kind_read(struct h3_cache *cache, long tag)
 		type->axis_maximum = h3_cache_readf(cache, at + 0x2C);
 		type->direction_acceleration = h3_cache_readf(cache, at + 0x30);
 		type->direction_maximum = h3_cache_readf(cache, at + 0x34);
+		{
+			/* (builder round 7: spec h3/physics.md P-15's man cannons - h3_spec_physics.c) */
+			void h3_phys_cannon_type(char const *kind_name, real *acceleration, real *maximum);
+
+			boolean h3_phys_cannon_kind(char const *kind_name);
+
+			h3_phys_cannon_type(kind->name, &type->direction_acceleration, &type->direction_maximum);
+			kind->tick_start = h3_phys_cannon_kind(kind->name);
+		}
 		/* (tests: HALO_H3_PHANTOM_ACCEL=k - a Halo 3 phantom type's three
 		accelerations times k) */
 		if (getenv("HALO_H3_PHANTOM_ACCEL"))
@@ -1479,6 +1489,27 @@ boolean h2_phantoms_riding(
 	return h2_phantoms.kind_count && h2_phantoms_was_riding(object_index);
 }
 
+/* (Halo 3 man cannons, physics round 10: spec h3/physics.md P-15 round 6)
+a man cannon pushes, every update, whatever overlaps its pad volume, capped
+at its top speed along the launch direction, and nothing after the volume
+is left (rounds 8-9's run-on removed). The engine's update checks the
+overlap before it moves the unit; this tick runs after the move, so a
+rider also counts as inside where the update's move started (the position
+less one update of its velocity): the update he leaves the volume in is
+still pushed - mini cannon standing: 10-11 pushes, as retail's 10-11 */
+static boolean h2_phantoms_contains_before(struct phantom_kind const *kind, struct phantom_shape const *shape,
+	struct phantom_frame const *owner, struct object_datum const *object, real_point3d const *middle, real_point3d const *feet,
+	boolean biped, real reach)
+{
+	real_point3d before_middle = *middle, before_feet = *feet;
+	real_vector3d const *v = &object->object.translational_velocity;
+
+	before_middle.x -= v->i, before_middle.y -= v->j, before_middle.z -= v->k;
+	before_feet.x -= v->i, before_feet.y -= v->j, before_feet.z -= v->k;
+	return h2_phantoms_shape_contains(kind, shape, owner, &before_middle, reach) ||
+		(biped && h2_phantoms_shape_contains(kind, shape, owner, &before_feet, reach));
+}
+
 void h2_phantoms_tick(
 	void)
 {
@@ -1781,7 +1812,8 @@ void h2_phantoms_tick(
 				capsule: Havok's phantom finds the whole of it, and Gemini's
 				jump pads are lower than a standing player's middle) */
 				if (!h2_phantoms_shape_contains(kind, shape, owner, &middle, reach) &&
-					(!biped || !h2_phantoms_shape_contains(kind, shape, owner, &feet, reach)))
+					(!biped || !h2_phantoms_shape_contains(kind, shape, owner, &feet, reach)) &&
+					(!kind->tick_start || !h2_phantoms_contains_before(kind, shape, owner, object, &middle, &feet, biped, reach)))
 				{
 					continue;
 				}

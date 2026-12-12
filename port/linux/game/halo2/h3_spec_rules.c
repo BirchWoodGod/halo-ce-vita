@@ -299,7 +299,8 @@ static short sr_grenade_kind(long definition_index)
 
 	if (!globals)
 		return NONE;
-	for (k = 0; k < globals->grenades.count && k < 2; k++)
+	/* (build round 7: the third, the spike grenade, for spec h3/physics.md P-23's rest rule only) */
+	for (k = 0; k < globals->grenades.count && k < 3; k++)
 	{
 		struct game_globals_grenade *grenade = TAG_BLOCK_GET_ELEMENT(&globals->grenades, k, struct game_globals_grenade);
 
@@ -316,6 +317,10 @@ second (vertical speed -0.18 -> -4.43 over 35 ticks); written into each
 grenade kind's projectile once a level (its own scale times this engine's
 gravity was 0.9 x 4.17 = 3.75) */
 #define SR_GRENADE_GRAVITY 3.64f
+
+real h3_phys_grenade_gravity(real fallback);
+boolean h3_phys_grenade_at_rest(long projectile_index, short kind, long *detonate_tick);
+void h3_phys_grenade_contact(long projectile_index, boolean attached);
 
 static void sr_grenade_gravity(void)
 {
@@ -336,7 +341,8 @@ static void sr_grenade_gravity(void)
 		if (!grenade || grenade->projectile.index == NONE)
 			continue;
 		definition = (struct projectile_definition *)tag_get('proj', grenade->projectile.index);
-		definition->projectile.air_gravity_scale = SR_GRENADE_GRAVITY / (TICKS_PER_SECOND * TICKS_PER_SECOND) / global_gravity;
+		/* (build round 7: spec h3/physics.md P-20's 3.754, h3_spec_physics.c) */
+		definition->projectile.air_gravity_scale = h3_phys_grenade_gravity(SR_GRENADE_GRAVITY) / (TICKS_PER_SECOND * TICKS_PER_SECOND) / global_gravity;
 		if (sr_fuse_log)
 			platform_log("h3 spec: grenade %ld (%s) gravity scale %.4f", k, tag_get_name(grenade->projectile.index),
 				definition->projectile.air_gravity_scale);
@@ -398,6 +404,36 @@ void h3_spec_grenades_update(void)
 		seen[slot] = TRUE;
 		attached = TEST_FLAG(projectile->projectile.flags, SR_PROJECTILE_ATTACHED_BIT);
 		collided = TEST_FLAG(projectile->projectile.flags, SR_PROJECTILE_COLLIDED_ONCE_BIT);
+		/* (build round 7, spec h3/physics.md P-23: contacts keep 35-50 % along the surface - h3_spec_physics.c) */
+		if (kind == 0 || kind == 1)
+			h3_phys_grenade_contact(iterator.index, attached);
+		/* (build round 7, spec h3/physics.md P-23: the plasma grenade on the ground and the spike grenade count from
+		rest, 27 / 20 updates - h3_spec_physics.c; a plasma stuck to a unit keeps X-9's 27 from the stick) */
+		if ((kind == 2 || (kind == 1 && !(attached && projectile->object.parent_object_index != NONE &&
+			object_try_and_get(projectile->object.parent_object_index) &&
+			TEST_FLAG(_object_mask_unit, object_get(projectile->object.parent_object_index)->object.type)))) &&
+			collided && h3_phys_grenade_at_rest(iterator.index, kind, &sr_nades.detonate_tick[slot]))
+		{
+			if (sr_nades.contact_tick[slot] == NONE)
+				sr_nades.contact_tick[slot] = tick;
+			/* (physics round 8, the Fable h3-build7 audit's L-1: P-23's grenades are at rest 1-12 updates after their
+			first contact - one still moving then, on a moving floor or a slope, counts from there) */
+			if (sr_nades.detonate_tick[slot] == NONE && tick - sr_nades.contact_tick[slot] >= 12)
+			{
+				sr_nades.detonate_tick[slot] = tick - 1 + (kind == 1 ? 27 : 20);
+				if (sr_fuse_log)
+					platform_log("h3 spec: grenade %lx kind %d not at rest 12 updates after its first contact: detonates at %ld",
+						(unsigned long)iterator.index, (int)kind, sr_nades.detonate_tick[slot]);
+			}
+			if (sr_nades.detonate_tick[slot] == NONE)
+			{
+				/* (its own timer held back until it rests) */
+				projectile->projectile.detonation_timer = 0.0f;
+				continue;
+			}
+		}
+		else if (kind == 2)
+			continue;
 		/* (held in the thrower's hand: its parent is the thrower, not yet thrown) */
 		if (sr_nades.contact_tick[slot] == NONE && (collided || (attached && projectile->object.parent_object_index != NONE)))
 		{

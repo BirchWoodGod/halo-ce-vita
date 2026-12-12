@@ -6820,11 +6820,11 @@ static void unit_ping_animation(
 	if (game_engine_running() &&
 		damage_part==_unit_damage_part_head &&
 		hard_ping &&
-		killed)
+		killed HALO2(&& !__extension__ ({ boolean h3_phys_deaths_by_side(long); /* port: spec h3/animation.md AN-46: a Halo 3 Spartan's death by the side, head hits too (h3_spec_physics.c) */ h3_phys_deaths_by_side(unit_index); })))
 	{
 		damage_direction = _unit_damage_direction_left;
 	}
-	HALO2({ void h3_anim_ping_rules(long, boolean, boolean *, boolean *, short *); /* port: spec h3/animation.md AN-29, AN-30: Halo 3's hit reactions and deaths per character */ h3_anim_ping_rules(unit_index, killed, &ping, &hard_ping, &damage_direction); })
+	HALO2({ void h3_anim_ping_rules(long, boolean, boolean *, boolean *, short *); /* port: spec h3/animation.md AN-29, AN-30: Halo 3's hit reactions and deaths per character */ h3_anim_ping_rules(unit_index, killed, &ping, &hard_ping, &damage_direction); }) HALO2({ void h3_phys_death_rules(long, boolean, boolean *); /* port: spec h3/animation.md AN-46/AN-47: h_kill is the blast death (h3_spec_physics.c) */ h3_phys_death_rules(unit_index, killed, &hard_ping); })
 
 	if (!ping && !killed)
 	{
@@ -9222,6 +9222,7 @@ void unit_cause_melee_damage(
 			damage_data.origin = melee_position;
 			damage_data.epicenter = unit->object.bounding_sphere_center;
 
+			HALO2({ void h3_phys_not_blast(boolean); /* port: a melee blow, not a blast (spec h3/physics.md P-10; h3_spec_physics.c) */ h3_phys_not_blast(TRUE); })
 			if (target_object_index==NONE)
 			{
 				area_of_effect_cause_damage(&damage_data, NONE);
@@ -9236,6 +9237,7 @@ void unit_cause_melee_damage(
 					material_index,
 					object_normal);
 			}
+			HALO2({ void h3_phys_not_blast(boolean); h3_phys_not_blast(FALSE); })
 
 			if (!melee_hit && damage_data.material_type!=NONE)
 			{
@@ -9579,6 +9581,7 @@ void unit_cause_player_melee_damage(
 					damage_data.scale = 1.5f;
 				}
 
+				HALO2({ void h3_phys_not_blast(boolean); /* port: a melee blow, not a blast (spec h3/physics.md P-10b; h3_spec_physics.c) */ h3_phys_not_blast(TRUE); })
 				if (object_get(best_object_index)->object.type==_object_type_biped)
 				{
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
@@ -9608,6 +9611,7 @@ void unit_cause_player_melee_damage(
 						NONE,
 						NULL);
 				}
+				HALO2({ void h3_phys_not_blast(boolean); h3_phys_not_blast(FALSE); })
 			}
 		}
 

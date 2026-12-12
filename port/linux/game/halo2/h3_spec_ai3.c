@@ -695,7 +695,14 @@ static void a3_blow_update(long unit_index, struct unit_datum *unit, long tick)
 
 			definition->damage.damage_minimum = 25.0f;
 			definition->damage.damage_lower_bound = definition->damage.damage_upper_bound = 45.0f;
-			object_cause_damage(&data, iterator.index, NONE, NONE, NONE, NULL);
+			{
+				/* (physics round 8, the Fable h3-build7 audit's M-1: a melee blow, not a blast - h3_spec_physics.c) */
+				void h3_phys_not_blast(boolean begin);
+
+				h3_phys_not_blast(TRUE);
+				object_cause_damage(&data, iterator.index, NONE, NONE, NONE, NULL);
+				h3_phys_not_blast(FALSE);
+			}
 			definition->damage = saved;
 			a3.melee_hits++;
 			platform_log("h3 ai3 %ld: brute %lx blow (update %d of the swing, %d of 5) hits %s %lx: %.2f wu from its capsule "

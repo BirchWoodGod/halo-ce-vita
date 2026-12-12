@@ -996,10 +996,10 @@ static void input_get_device_states(
 
 				gamepad_state->sticks[_gamepad_stick_left].x = fix_dead_zone(
 					input_state.Gamepad.sThumbLX,
-					HALO2_ELSE(__extension__ ({ short h2_spec_left_stick_dead_range(short); /* port: spec h2/animation.md AN-1 (h2_spec_play.c) */ h2_spec_left_stick_dead_range(GAMEPAD_STICK_DEAD_RANGE); }), GAMEPAD_STICK_DEAD_RANGE));
+					HALO2_ELSE(__extension__ ({ short h2_spec_left_stick_dead_range(short); short h3_phys_left_stick_dead_range(short); /* port: spec h2/animation.md AN-1 (h2_spec_play.c); spec h3/physics.md P-6 (h3_spec_physics.c) */ h3_phys_left_stick_dead_range(h2_spec_left_stick_dead_range(GAMEPAD_STICK_DEAD_RANGE)); }), GAMEPAD_STICK_DEAD_RANGE));
 				gamepad_state->sticks[_gamepad_stick_left].y = fix_dead_zone(
 					input_state.Gamepad.sThumbLY,
-					HALO2_ELSE(__extension__ ({ short h2_spec_left_stick_dead_range(short); h2_spec_left_stick_dead_range(GAMEPAD_STICK_DEAD_RANGE); }), GAMEPAD_STICK_DEAD_RANGE));
+					HALO2_ELSE(__extension__ ({ short h2_spec_left_stick_dead_range(short); short h3_phys_left_stick_dead_range(short); h3_phys_left_stick_dead_range(h2_spec_left_stick_dead_range(GAMEPAD_STICK_DEAD_RANGE)); }), GAMEPAD_STICK_DEAD_RANGE));
 				gamepad_state->sticks[_gamepad_stick_right].x = fix_dead_zone(
 					input_state.Gamepad.sThumbRX,
 					GAMEPAD_STICK_DEAD_RANGE);
@@ -1275,3 +1275,5 @@ boolean input_initialize(
 
 	return TRUE;
 }
+
+HALO2(void input_left_stick_raw(short gamepad_index, short *x, short *y) { /* port: the left stick as the pad gave it, before the dead range (spec h3/physics.md P-6's stick length: h3_spec_physics.c) */ *x = *y = 0; if (gamepad_index >= 0 && gamepad_index < MAXIMUM_GAMEPADS) { *x = input_globals.raw_gamepad_states[gamepad_index].sticks[_gamepad_stick_left].x; *y = input_globals.raw_gamepad_states[gamepad_index].sticks[_gamepad_stick_left].y; } })

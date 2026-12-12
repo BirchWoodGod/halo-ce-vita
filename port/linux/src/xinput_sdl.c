@@ -1341,6 +1341,7 @@ static void chat_escape_update(const struct platform_input_state *input)
 
 unsigned long halo_keyboard_actions(short controller_index)
 {
+	HALO2({ extern unsigned long halo2_test_keys; /* port, tests only: keys held by "@equip gp phys keys" (h3_spec_physics.c) */ if (controller_index == 0 && halo2_test_keys) return keyboard_actions_held | halo2_test_keys; })
 	return controller_index == 0 ? keyboard_actions_held : 0;
 }
 

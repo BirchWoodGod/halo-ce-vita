@@ -1173,7 +1173,9 @@ static boolean physics_compute_biped_collision(
 				damage.epicenter = vehicle->object.bounding_sphere_center;
 				damage.direction = acceleration;
 				normalize3d(&damage.direction);
+				HALO2({ void h3_phys_ram(long); /* port: a vehicle's ram carries the biped (spec h3/physics.md P-11b; h3_spec_physics.c) */ h3_phys_ram(instance->object_index); })
 				object_cause_damage(&damage, biped_index, NONE, NONE, NONE, NULL);
+				HALO2({ void h3_phys_ram(long); h3_phys_ram(NONE); })
 			}
 
 			if (falling_damage->vehicle_killed_unit_damage_effect.index != NONE)
