@@ -4098,6 +4098,9 @@ H3_ALIGN static long shader_texture(struct build *build, unsigned long postproce
 
 			if (!texture)
 				return NONE;
+			if (getenv("HALO_H3_TEXTURE_ENTRY_LOG"))
+				platform_log("h3 entry: %s bytes 10..17: %02x %02x %02x %02x %02x %02x %02x %02x (constants %ld)", name, texture[0x10], texture[0x11],
+					texture[0x12], texture[0x13], texture[0x14], texture[0x15], texture[0x16], texture[0x17], (long)constant_count);
 			if (transform >= 0 && transform < constant_count)
 			{
 				scale[0] = h3_cache_readf(cache, constants + 0x10 * transform);

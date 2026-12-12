@@ -97,6 +97,8 @@ by name there, in place of this engine's postprocess */
 level's lightmap holds half its light: the texture pass doubles it, the
 source's colour times the destination's added to itself
 (port/linux/game/halo2/h2_lighting.c h2_lighting_overbright) */
+/* (rfix5, review L5: the doubled blend doubles the alpha too - the specular mask the later passes read reaches 2 on a
+Halo 3 level, in step with the doubled diffuse; it rests on the frame being a float target there, h3_frame.c) */
 #define HALO2_HOOK_ENVIRONMENT_OVERBRIGHT(normal) \
 	{ extern int halo2_mode_environment_overbright(void); \
 	if ((normal) && halo2_mode_environment_overbright()) D3DDevice_SetRenderState(D3DRS_DESTBLEND, D3DBLEND_SRCCOLOR); }

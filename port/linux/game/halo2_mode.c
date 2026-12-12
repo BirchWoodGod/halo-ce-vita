@@ -1195,11 +1195,16 @@ int halo2_mode_environment_overbright(void)
 	}
 	/* (not the main menu's level: its light's stand-ins - menu rounds 10-24 - were fitted to Xenia's captures through
 	the quarter; doubled it came out +0.94 stop over the live golden frames, +0.44 undoubled) */
+	/* (STAND-IN, review L1: the main menu keeps the quarter. On the 360 the menu and the levels share one output path
+	(h3_frame.c round 22); it stays out until the menu's light - fitted at the quarter in menu rounds 10-24 - is redone.
+	Review M4: and only where the frame pass draws this frame (one window, the pass on) - split screen and
+	HALO_H3_FRAME=0 have no exposure, tone curve or transfer to take the doubled light back) */
 	if (halo2_mode_game() == 3)
 	{
 		boolean h3_menu_scene(void);
+		int h3_frame_pass_drawing(void);
 
-		return round5 && !h3_menu_scene() && h2_lighting_overbright();
+		return round5 && !h3_menu_scene() && h3_frame_pass_drawing() && h2_lighting_overbright();
 	}
 	return halo2_mode_lighting_overbright();
 }
