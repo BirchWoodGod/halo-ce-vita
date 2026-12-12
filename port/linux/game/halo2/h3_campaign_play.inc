@@ -2128,7 +2128,18 @@ static void play_update(long unit)
 			if (on)
 				aim = giant_target_of_kind(v, v->gs.shield_broken ? H3SV_PART_ENGINE : H3SV_PART_SHIELD, &eye, &core) != NONE;
 			else
-				aim = v->gs.buckle_phase == 0 && giant_target_of_kind(v, H3SV_PART_LEG, &eye, &core) != NONE;
+			{
+				/* (h3-camp9: one leg until it breaks - the nearest leg target changed as he walked, and the rockets went
+				25 a leg over four legs (p-040)) */
+				static short leg = NONE;
+				long t = NONE;
+
+				if (leg != NONE)
+					t = giant_target_of(v, H3SV_PART_LEG, leg, &eye, &core);
+				if (t == NONE && (t = giant_target_of_kind(v, H3SV_PART_LEG, &eye, &core)) != NONE)
+					leg = h3sv.giants[giant_kind(v)].target_section[t];
+				aim = v->gs.buckle_phase == 0 && t != NONE;
+			}
 			if (!aim)
 				core.x = v->position[0], core.y = v->position[1], core.z = v->position[2] + 6.0f;
 			/* (h3-camp9: the giant walked to and its parts shot. By it (16 across) and not on it 15 s - the walker cannot climb a
@@ -2143,6 +2154,49 @@ static void play_update(long unit)
 			{
 				h3p.giant_beside_since = NONE;
 				h3p.goal = here;
+				/* (h3-camp9: on it 20 s with no damage done to it - stuck on its deck's edge or in its hull (fin-040, fin2/3-040 after
+				it rose) -: with the assist on, put on the deck 4 short of the part he shoots, the surface found by a ray down
+				(cause "giant deck")) */
+				{
+					static float damage_seen = -1.0f;
+					static long damage_since;
+
+					if (v->gs.damage_total != damage_seen)
+						damage_seen = v->gs.damage_total, damage_since = h3s.clock;
+					else if (aim && h3s.clock - damage_since >= 600 && getenv("HALO_H3_PLAY_NAV_ASSIST") && atoi(getenv("HALO_H3_PLAY_NAV_ASSIST")))
+					{
+						real_point3d from = core, spot;
+						real_vector3d down = { 0.0f, 0.0f, -12.0f };
+						struct collision_result hit;
+						float d2 = play_distance2d(&here, &core);
+
+						if (d2 > 0.1f)
+							from.x += (here.x - core.x) * 4.0f / d2, from.y += (here.y - core.y) * 4.0f / d2;
+						from.z += 4.0f;
+						if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+							FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_vehicles_bit),
+							&from, &down, unit, &hit))
+						{
+							spot = hit.point;
+							spot.z += 0.1f;
+							h3p.nav_assists++;
+							h3p.giant_deck_assists++;
+							run_event("assist", "nav #%ld: the player put on the %s's deck at %.1f %.1f %.1f (giant deck: on it 20 s, no damage to it; 4 "
+								"short of the part he shoots)", h3p.nav_assists, vehicle_short_name(v->palette), spot.x, spot.y, spot.z);
+							object_set_position(unit, &spot, NULL, NULL);
+						}
+						/* (and the other weapon (Y): fin6/fin7-040 spent the rockets on the leg and the shield, then fired nothing) */
+						buttons |= 64;
+						damage_since = h3s.clock;
+					}
+				}
+				/* (h3-camp9: on the deck, walked to within 4-5 across of the part he shoots - from the deck's middle his rounds ended at
+				the hatches beside the rear shield's weak spot (t22-040: hatch_r hit, the shield 3 of 200)) */
+				if (aim && play_distance2d(&here, &core) > 5.0f)
+				{
+					h3p.goal.x = core.x + (here.x - core.x) * 4.0f / play_distance2d(&here, &core);
+					h3p.goal.y = core.y + (here.y - core.y) * 4.0f / play_distance2d(&here, &core);
+				}
 				if (h3p.enemy == NONE || sqrtf(distance_squared3d(&here, &core)) < 12.0f)
 				{
 					/* (h3-camp9: no grenade on the deck - its blast pushed him off it (t8-040: off within 11 s of each deck assist) -,
@@ -2156,7 +2210,12 @@ static void play_update(long unit)
 			{
 				if (h3p.giant_beside_since == NONE || h3p.giant_beside_since > h3s.clock)
 					h3p.giant_beside_since = h3s.clock;
-				else if (h3s.clock - h3p.giant_beside_since >= 450 && getenv("HALO_H3_PLAY_NAV_ASSIST") && atoi(getenv("HALO_H3_PLAY_NAV_ASSIST")))
+				/* (h3-camp9, the camp9 audit H-2: a leg first - the deck assist once it is down (buckle_phase 2: not while it lowers - t21-040 was put on the standing deck as the leg
+				broke and fell off as it knelt); once a leg has been
+				broken, after 15 s by it as before; else after 120 s by it, as a player who cannot break one climbs on another way) */
+				else if (v->gs.buckle_phase != 1 && h3s.clock - h3p.giant_beside_since >= (v->gs.buckle_phase == 2 ? 90 :
+					v->gs.leg_broken_ever ? 450 : 3600) &&
+					getenv("HALO_H3_PLAY_NAV_ASSIST") && atoi(getenv("HALO_H3_PLAY_NAV_ASSIST")))
 				{
 					real_point3d deck = core;
 					long k, top = NONE, c;
@@ -2215,6 +2274,9 @@ static void play_update(long unit)
 		reach = h3p.goal_kind == _play_goal_device && (h3p.goal_face.x != h3p.goal.x || h3p.goal_face.y != h3p.goal.y) ? 0.5f :
 			h3p.goal_kind == _play_goal_control && control_front_sign(h3p.goal_index) ? 0.5f :
 			h3p.goal_kind == _play_goal_device ? 1.2f : h3p.goal_kind == _play_goal_control ? 1.3f : h3p.goal_kind == _play_goal_vehicle ? 0.6f : h3p.goal_kind == _play_goal_giant ? 8.0f : 1.0f;
+		/* (h3-camp9: on a giant's deck, walking to the part he shoots: within 1 unit) */
+		if (h3p.goal_kind == _play_goal_giant && h3p.goal_index < h3sv.vehicle_count && giant_player_on(&h3sv.vehicles[h3p.goal_index], &here))
+			reach = 1.0f;
 		/* (a volume: in it is there) */
 		if (h3p.goal_kind == _play_goal_volume && player_in_volume(h3p.goal_index))
 			distance = 0.0f;
@@ -2235,8 +2297,17 @@ static void play_update(long unit)
 
 			for (k = 0; k < h3sv.vehicle_count; k++)
 				if (h3sv.vehicles[k].live && h3sv.vehicles[k].dropship && h3sv.vehicles[k].object == h3p.goal_index &&
-					dropship_entry_nearest(&h3sv.vehicles[k], &here, &entry, &reach, NULL) && dropship_entry_reached(&here, &entry, reach - 0.2f))
-					distance = 0.0f;
+					dropship_entry_nearest(&h3sv.vehicles[k], &here, &entry, &reach, NULL))
+				{
+					boolean reached = dropship_entry_reached(&here, &entry, reach - 0.2f);
+
+					if (reached)
+						distance = 0.0f;
+					if (h3s.clock % 150 == 0 && getenv("HALO_H3_PLAY_SEAT_LOG"))
+						run_event("vehicle", "at the dropship's seat entry %.1f %.1f %.1f: he at %.1f %.1f %.1f (%.1f across, %.1f up): %s; it %s",
+							entry.x, entry.y, entry.z, here.x, here.y, here.z, play_distance2d(&here, &entry), entry.z - here.z - 0.6f,
+							reached ? "in reach" : "not in reach", dropship_at_rest(&h3sv.vehicles[k]) ? "at rest" : "moving");
+				}
 		}
 		/* (h3-camp8: a platform stood on - the goal its place -: within 1 unit across and 1 up or down) */
 		if (h3p.goal_kind == _play_goal_device && h3p.lift_machine > 0 && h3p.lift_machine <= h3d.count &&
@@ -2443,8 +2514,25 @@ static void play_update(long unit)
 					!((1 << object_get(h3p.goal_index)->object.type) & _object_mask_unit))
 				{
 					real_point3d bay = h3p.goal;
+					int ring;
 
 					bay.z -= 0.5f;
+					/* (the stand-in's bay cannot be stood on: ground beside the entry - 1.5 .. 2.5 units off, up to 4 under, not in
+					a kill volume - when there is some (p-010 fell through the bay into the dam's kill volume)) */
+					for (ring = 0; ring < 16; ring++)
+					{
+						struct collision_result floor;
+						real_point3d at = h3p.goal;
+						float angle = (float)(ring % 8) * 0.785398f, r = ring < 8 ? 1.5f : 2.5f;
+
+						at.x += r * cosf(angle), at.y += r * sinf(angle), at.z += 0.5f;
+						if (floor_probe(&at, 5.0f, FALSE, FALSE, &floor) && !h3_campaign_point_killed(&floor.point))
+						{
+							bay = floor.point;
+							bay.z += 0.05f;
+							break;
+						}
+					}
 					h3p.nav_assists++;
 					run_event("assist", "nav #%ld: the player put at the dropship's seat entry %.1f %.1f %.1f (pelican bay; no headway for 25 s; ahead: %s)",
 						h3p.nav_assists, bay.x, bay.y, bay.z, ahead);
