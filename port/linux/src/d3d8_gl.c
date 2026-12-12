@@ -10402,6 +10402,8 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"uniform int debug;\n"
 		"uniform vec4 screen_effect, screen_filter, screen_floor;\n"   /* (a screen effect: on, desaturation, the screen's power or 0, -; filter; floor) */
 		"uniform float bloom_alpha;\n"
+		"uniform vec4 ramp[9];\n"           /* (rfix5, RL-9: the game's gamma ramp at v = 0, 32 .. 992, and 1 at 1024) */
+		"float ramp_at(int i) { return ramp[i >> 2][i & 3]; }\n"
 		"out vec4 color;\n"
 		"void main()\n"
 		"{\n"
@@ -10448,21 +10450,13 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		as 0..1023, then the game's gamma ramp (the spec's 32-step table, linear between) - no sRGB encode) */
 		"		if (display.x < -2.5)\n"
 		"		{\n"
-		"			const float ramp[33] = float[33](0.0000, 0.0137, 0.0205, 0.0274, 0.0342, 0.0401, 0.0459, 0.0528, 0.0587, 0.0714, 0.0841,\n"
-		"				0.0958, 0.1075, 0.1281, 0.1466, 0.1632, 0.1799, 0.2102, 0.2366, 0.2620, 0.2854, 0.3294, 0.3685, 0.4057, 0.4399,\n"
-		"				0.5044, 0.5630, 0.6178, 0.6676, 0.7615, 0.8465, 0.9267, 1.0);\n"
-		"			for (int k = 0; k < 3; k++)\n"
-		"			{\n"
-		"				float y = clamp(c[k], 0.0, 1.0) * 32.0;\n"
-		"				float v;\n"
-		"				if (y < 0.25) v = y * 512.0;\n"
-		"				else { float e = min(floor(log2(y)), 4.0); v = 128.0 * (e + 3.0) + min((y / exp2(e) - 1.0) * 128.0, 127.0); }\n"
-		"				float t = min(v, 1023.0) / 32.0;\n"
-		"				int i = int(min(floor(t), 31.0));\n"
-		"				float hi = i == 31 ? 1.0 : ramp[i + 1];\n"
-		"				float w = i == 31 ? (min(v, 1023.0) - 992.0) / 31.0 : t - float(i);\n"
-		"				c[k] = mix(ramp[i], hi, w);\n"
-		"			}\n"
+		"			vec3 y = clamp(c, 0.0, 1.0) * 32.0;\n"
+		"			vec3 e = min(floor(log2(max(y, vec3(0.25)))), vec3(4.0));\n"
+		"			vec3 v = mix(128.0 * (e + 3.0) + min((y / exp2(e) - 1.0) * 128.0, vec3(127.0)), y * 512.0, step(y, vec3(0.25)));\n"
+		"			vec3 t = min(v, vec3(1023.0)) / 32.0;\n"
+		"			ivec3 i = ivec3(min(floor(t), vec3(31.0)));\n"
+		"			vec3 f = t - vec3(i);\n"
+		"			c = vec3(mix(ramp_at(i.x), ramp_at(i.x + 1), f.x), mix(ramp_at(i.y), ramp_at(i.y + 1), f.y), mix(ramp_at(i.z), ramp_at(i.z + 1), f.z));\n"
 		"		}\n"
 		"		else if (display.x < -1.5) c = mix(4.5 * c, 1.099 * pow(c, vec3(0.45)) - 0.099, step(vec3(0.018), c));\n"
 		"		else if (display.x < 0.0) c = min(min(c * 4.01176, c * 2.00588 + 0.12451), min(c * 1.00294 + 0.24951, c * 0.501471 + 0.500245));\n"
@@ -10845,6 +10839,13 @@ static void h3_frame_pass(struct halo_h3_frame_parameters const *parameters, flo
 	}
 	glUniform4fv(glGetUniformLocation(program, "tone"), 1, parameters->tone);
 	glUniform2f(glGetUniformLocation(program, "display"), parameters->display_power, parameters->bloom_intensity);
+	{
+		static float const ramp[36] = { 0.0000f, 0.0137f, 0.0205f, 0.0274f, 0.0342f, 0.0401f, 0.0459f, 0.0528f, 0.0587f, 0.0714f, 0.0841f,
+			0.0958f, 0.1075f, 0.1281f, 0.1466f, 0.1632f, 0.1799f, 0.2102f, 0.2366f, 0.2620f, 0.2854f, 0.3294f, 0.3685f, 0.4057f, 0.4399f,
+			0.5044f, 0.5630f, 0.6178f, 0.6676f, 0.7615f, 0.8465f, 0.9267f, 1.0f, 1.0f, 1.0f, 1.0f };
+
+		glUniform4fv(glGetUniformLocation(program, "ramp"), 9, ramp);
+	}
 	glUniform4fv(glGetUniformLocation(program, "screen_effect"), 1, parameters->screen_effect);
 	glUniform4fv(glGetUniformLocation(program, "screen_filter"), 1, parameters->screen_filter);
 	glUniform4fv(glGetUniformLocation(program, "screen_floor"), 1, parameters->screen_floor);
