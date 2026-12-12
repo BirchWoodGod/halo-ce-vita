@@ -23,6 +23,13 @@ alone, with the engine's footstep and AN-43's animation offsets
 disc's values, their launch running on to the top speed (h2_phantoms.c);
 the rest fuse limited to 12 updates after the first contact (L-1).
 
+Round 10 (spec round 6, physics.md section 8): the stick by P-6's 5-step
+rule (per axis, fifteenths per axis, stepped heading); landings by P-5's
+round-6 edges and animation from +1, P-5b's crouch-release land_hard; a
+melee pushes along the blow (P-10b), a ram carries the victim (P-11b), and
+neither counts as a blast death; the man cannons push while overlapping
+only (no run-on).
+
 Already true before this round (measured, nothing changed): P-1 gravity
 4.1712594 for units (h3_gameplay.c), P-2 the jump (3.08, apex 1.085 after
 22 updates), P-3 air control (0.035 wu/s per update toward the stick's
@@ -147,24 +154,6 @@ short h3_phys_left_stick_dead_range(short fallback)
 	return ph_on(PH_STICK) ? (short)PH_DEAD : fallback;
 }
 
-/* P-6's measured diagonal row (forward-right, stick length -> wu/s) */
-static real ph_diagonal_speed(real s)
-{
-	static real const length[] = { PH_DEAD_FRACTION, 12000.0f / 32767.0f, 16000.0f / 32767.0f, 20000.0f / 32767.0f,
-		26000.0f / 32767.0f, 1.0f };
-	static real const speed[] = { 0.0f, 0.207f, 0.636f, 1.061f, 1.908f, 2.244f };
-	int i;
-
-	if (s <= length[0])
-		return 0.0f;
-	for (i = 1; i < (int)NUMBEROF(length); i++)
-	{
-		if (s <= length[i])
-			return speed[i - 1] + (speed[i] - speed[i - 1]) * (s - length[i - 1]) / (length[i] - length[i - 1]);
-	}
-	return speed[NUMBEROF(speed) - 1];
-}
-
 /* the throttle input_abstraction.c makes of a left stick at RAW_X, RAW_Y
 (-32768..32767) with a dead range DEAD on each axis: fix_dead_zone, then
 the square stretched onto the disc (1 / max(|sin|, |cos|)); i forward, j left */
@@ -190,53 +179,75 @@ static boolean ph_seated(long unit_index)
 		unit->unit.parent_seat_index != NONE;
 }
 
-/* the speed (wu/s) a throttle of length Q at heading ANGLE (0 forward, +-pi/2 sideways)
-gets in bipeds.c's player block: 2.25 forward, 2 back and sideways (an ellipse) */
-static real ph_engine_speed(real q, real angle)
+/* spec h3/physics.md P-6 (round 6): the stick per axis -> fifteenths -> a
+heading in steps. A (forward, side) pair of per-axis deflections past the
+dead zone (0..1) -> the throttle that gives that speed in bipeds.c's
+player block (2.25 forward, 2 back and sideways: an ellipse) */
+static void ph_stepped_throttle(real a_forward, real a_side, real forward_sign, real side_sign, real_vector2d *throttle)
 {
-	real f = cosf(angle) * q * (cosf(angle) >= 0.0f ? 2.25f : 2.0f);
-	real side = sinf(angle) * q * 2.0f;
+	real m, length, fraction, f, side, top, along_f, along_s;
+	short q_forward, q_side;
 
-	return sqrtf(f * f + side * side);
+	a_forward = PIN(a_forward, 0.0f, 1.0f);
+	a_side = PIN(a_side, 0.0f, 1.0f);
+	/* 2. round to square: both by |(a_f, a_s)| / max */
+	m = MAX(a_forward, a_side);
+	if (m <= 0.0f)
+	{
+		throttle->i = throttle->j = 0.0f;
+		return;
+	}
+	length = sqrtf(a_forward * a_forward + a_side * a_side) / m;
+	a_forward *= length;
+	a_side *= length;
+	/* 3. whole fifteenths per axis (half up: the first step at 1/30), at most 15 */
+	q_forward = (short)MIN(15.0f, floorf(15.0f * a_forward + 0.5f));
+	q_side = (short)MIN(15.0f, floorf(15.0f * a_side + 0.5f));
+	if (q_forward == 0 && q_side == 0)
+	{
+		throttle->i = throttle->j = 0.0f;
+		return;
+	}
+	/* 4. the length in steps; 14 steps or more = full */
+	length = sqrtf((real)(q_forward * q_forward + q_side * q_side));
+	fraction = length >= 14.0f ? 1.0f : length / 15.0f;
+	/* 5. the direction (q_f, q_s) exactly; the forward speed while it is within 47 deg of forward, else 2 for the whole */
+	f = forward_sign * q_forward / length;
+	side = side_sign * q_side / length;
+	top = (f > 0.0f && atan2f((real)q_side, (real)q_forward) <= 47.0f * 0.017453292f) ? 2.25f : 2.0f;
+	along_f = fraction * top * f;
+	along_s = fraction * top * side;
+	throttle->i = along_f / (along_f >= 0.0f ? 2.25f : 2.0f);
+	throttle->j = along_s / 2.0f;
 }
 
 /* (player_control.c, a gamepad player's throttle: i forward, j left, as
 input_abstraction.c made it from the stick, the d-pad or the keys; the
-player's gamepad and unit) spec h3/physics.md P-6.
-
-- A stick (the throttle is the one the left stick at its raw position
-  gives): the stick's length s (round, from the raw stick - P-6's "stick
-  deflection") sets the target full speed x round(15 x (s - d) / (1 - d)) /
-  15 with d = 7849; the heading is the stick's own (no per-axis dead zone:
-  build round 8, the Fable h3-build7 audit's M-5 - round 7's per-axis
-  reading turned the heading 0 -> 14-33 deg at one count over the dead
-  range; whether retail's dead zone is round or per axis is a question for
-  the spec writer). Diagonals follow P-6's measured forward-right row,
-  between an axis and the diagonal by |sin 2 angle| (INFERRED; the back
-  diagonals at the row x 2 / 2.25, INFERRED). Continuous around the circle:
-  the throttle may reach 1.08 (h3_phys_throttle_most), so the engine's cut
-  to 1 no longer drops 47-73 deg (audit M-5).
-- Keys and the d-pad (audit M-2): no stick to undo, no fifteenths; a
-  diagonal key pair is a full stick on the diagonal - P-6's 2.244 wu/s
-  (W+D; round 7 gave 2.04, the engine 2.13); single keys are unchanged.
-- Seated in a vehicle (audit M-3): the engine's own throttle, as before
-  round 7 (its dead range 9000, no steps, no diagonal row): the vehicles'
-  part-stick curve (h3_spec_vehicles.c, V3-1) was measured on it. */
+player's gamepad and unit) spec h3/physics.md P-6, round 6 (physics round
+10 here; it replaces rounds 7-9's round stick and diagonal row - the
+spec's rule reproduces all 76 measured sticks):
+1. each axis on its own past the dead zone 7849 (per axis: a side value up
+   to 8600 walks straight); 2. both scaled by |a| / max(a) (round to
+   square); 3. each to whole fifteenths; 4. length in steps / 15, 14 steps
+   or more full; 5. heading (q_f, q_s), forward speed within 47 deg of
+   forward, 2 beyond.
+- A stick on the default layout: from the raw stick.
+- Keys, the d-pad, other layouts: each axis's share of the throttle as the
+  deflection (a key diagonal = both axes full: the full diagonal).
+- Seated in a vehicle: the engine's own throttle (the vehicles' V3-1 curve
+  was measured on it) */
 void h3_phys_throttle(real_vector2d *throttle, short gamepad_index, long unit_index)
 {
 	void input_left_stick_raw(short gamepad_index, short *x, short *y);
+	boolean input_abstraction_default_stick_layout(short controller_index);
 	real_vector2d from_stick;
 	short raw_x, raw_y;
 	boolean stick;
-	real s, q, angle, w, target, diagonal, length;
 
 	if (!ph_on(PH_STICK))
 		return;
-	boolean input_abstraction_default_stick_layout(short controller_index);
-
 	input_left_stick_raw(gamepad_index, &raw_x, &raw_y);
 	ph_engine_throttle(raw_x, raw_y, (short)PH_DEAD, &from_stick);
-	/* (round 9, audit L-b: only where the left stick moves - southpaw / legacy layouts take the keys' path) */
 	stick = input_abstraction_default_stick_layout(gamepad_index) &&
 		fabsf(from_stick.i - throttle->i) < 1e-3f && fabsf(from_stick.j - throttle->j) < 1e-3f;
 	if (ph_seated(unit_index))
@@ -247,60 +258,28 @@ void h3_phys_throttle(real_vector2d *throttle, short gamepad_index, long unit_in
 	}
 	if (stick)
 	{
-		real rx = PIN(raw_x * (1.0f / 32767.0f), -1.0f, 1.0f), ry = PIN(raw_y * (1.0f / 32767.0f), -1.0f, 1.0f);
+		real ax = MAX(0.0f, (fabsf((real)raw_x) - PH_DEAD) / (32767.0f - PH_DEAD));
+		real ay = MAX(0.0f, (fabsf((real)raw_y) - PH_DEAD) / (32767.0f - PH_DEAD));
 
-		s = MIN(1.0f, sqrtf(rx * rx + ry * ry));
-		/* (round 9, the Fable h3-build8 audit's N-3, the coordinator's call: the heading per axis - a side
-		axis inside the dead range is no side at all, so a full-forward stick with a small side value walks
-		straight, as before round 8 - from the engine's own per-axis throttle (continuous); the length, so the
-		speed, from the round stick s. INFERRED: P-6's trials are all on an axis or at 45 deg, where both
-		readings agree) */
-		if (s <= PH_DEAD_FRACTION || (from_stick.i == 0.0f && from_stick.j == 0.0f))
-		{
-			throttle->i = throttle->j = 0.0f;
-			return;
-		}
-		q = floorf(15.0f * (s - PH_DEAD_FRACTION) / (1.0f - PH_DEAD_FRACTION) + 0.5f) / 15.0f;
-		q = PIN(q, 0.0f, 1.0f);
-		angle = atan2f(from_stick.j, from_stick.i);
+		/* (forward = the stick's y; left = its -x) */
+		ph_stepped_throttle(ay, ax, raw_y >= 0 ? 1.0f : -1.0f, raw_x > 0 ? -1.0f : 1.0f, throttle);
 	}
 	else
 	{
-		/* (keys / d-pad: their own length - 1, or 0.5 walking - is the stick's past the dead zone) */
-		q = sqrtf(throttle->i * throttle->i + throttle->j * throttle->j);
-		if (q <= 0.0f)
+		real fi = fabsf(throttle->i), fj = fabsf(throttle->j), m = MAX(fi, fj), length = sqrtf(fi * fi + fj * fj);
+
+		if (m <= 0.0f)
 			return;
-		q = MIN(q, 1.0f);
-		s = PH_DEAD_FRACTION + q * (1.0f - PH_DEAD_FRACTION);
-		angle = atan2f(throttle->j, throttle->i);
-	}
-	throttle->i = q * cosf(angle);
-	throttle->j = q * sinf(angle);
-	w = fabsf(sinf(2.0f * angle));
-	if (q <= 0.0f || w < 0.001f)
-		return;
-	target = ph_engine_speed(q, angle);
-	if (target < 0.001f)
-		return;
-	diagonal = stick ? ph_diagonal_speed(s) : q * ph_diagonal_speed(1.0f);
-	if (cosf(angle) < 0.0f)
-		diagonal *= 2.0f / 2.25f;
-	length = ((1.0f - w) * target + w * diagonal) / target;
-	throttle->i *= length;
-	throttle->j *= length;
-	/* (no longer than h3_phys_throttle_most lets through) */
-	length = sqrtf(throttle->i * throttle->i + throttle->j * throttle->j);
-	if (length > 1.08f)
-	{
-		throttle->i *= 1.08f / length;
-		throttle->j *= 1.08f / length;
+		/* (keys: (0.707, 0.707) is both axes full - each axis's share of the throttle's length) */
+		ph_stepped_throttle(fi * length / m, fj * length / m, throttle->i >= 0.0f ? 1.0f : -1.0f, throttle->j >= 0.0f ? 1.0f : -1.0f,
+			throttle);
 	}
 }
 
 /* (player_control.c: a throttle longer than this is cut to 1, squared) P-6's
-diagonal row runs to 2.244 wu/s, 1.054 of the throttle the axes give at 45
-deg and up to 1.076 between 45 and 90 (h3_phys_throttle's blend): 1.08, so
-the speed is continuous around the stick's circle. A seated player: 1 */
+full-speed steps between 45 and 47 deg need up to 1.07 of the throttle
+(the forward speed on the side part too, P-6 round 6): 1.08. A seated
+player: 1 */
 real h3_phys_throttle_most(long unit_index)
 {
 	return ph_on(PH_STICK) && !ph_seated(unit_index) ? 1.08f * 1.08f : 1.0f;
@@ -338,6 +317,7 @@ static struct
 	short lock[PH_UNITS];            /* P-5: updates the stick is still ignored */
 	long lock_tick[PH_UNITS];
 	long soft_tick[PH_UNITS];        /* AN-10: a landing with no lock - its footstep, then idle */
+	boolean crouch_landing[PH_UNITS]; /* P-5b: a crouch let go just before the touch-down - land_hard for an update */
 } ph_units;
 
 static void ph_nades_forget(void);
@@ -386,6 +366,7 @@ static long ph_slot(long unit_index)
 		ph_units.lock[slot] = 0;
 		ph_units.lock_tick[slot] = NONE;
 		ph_units.soft_tick[slot] = NONE;
+		ph_units.crouch_landing[slot] = FALSE;
 	}
 	return slot;
 }
@@ -470,7 +451,18 @@ boolean h3_phys_landing(long biped_index, real *landing_velocity)
 	if (ph_log() && fabsf(*landing_velocity * TICKS_PER_SECOND - v) > 0.01f)
 		platform_log("h3 phys %ld: %lx landing speed %.2f wu/s of which the crouch %.2f: fall %.2f", (long)game_time_get(),
 			(unsigned long)biped_index, *landing_velocity * TICKS_PER_SECOND, *landing_velocity * TICKS_PER_SECOND - v, v);
-	lock = v < 3.8f ? 0 : v < 4.2f ? 1 : v < 4.8f ? 2 : 3;
+	/* (round 10, P-5 round 6: 3.18 -> 0, 4.01 -> 1, 4.15-4.98 -> 2, 5.26 and more -> 3 by the downward speed; the edges
+	between the measured speeds INFERRED: 3.8 (the disc's hard landing; 3.2-4.0 not settled), 4.08, 5.12) */
+	lock = v < 3.8f ? 0 : v < 4.08f ? 1 : v < 5.12f ? 2 : 3;
+	/* (P-5b: a crouch let go 0-6 updates before the touch-down - its stand-up still running - plays land_hard for one
+	update and slows the run: the stick off for one update here (retail's lowest 1.74-1.85 from 2.25; one update gives
+	1.93 - the nearest of this rule's steps)) */
+	ph_units.crouch_landing[slot] = FALSE;
+	if (lock == 0 && ph_crouch_share(biped_index, biped->biped.ground_plane.n.k) > 0.0f)
+	{
+		lock = 1;
+		ph_units.crouch_landing[slot] = TRUE;
+	}
 	ph_units.lock[slot] = lock;
 	ph_units.lock_tick[slot] = lock > 0 ? (long)game_time_get() : NONE;
 	if (lock > 0)
@@ -530,10 +522,12 @@ boolean h3_phys_landing_animation(long biped_index, char *state_desired)
 	}
 	if ((age = ph_landing_age(slot)) == NONE)
 		return FALSE;
-	if (age >= ph_units.lock[slot])
-		*state_desired = _unit_state_idle;
-	else if (age == 0 && ph_units.lock[slot] >= 3)
+	/* (round 10, P-5 round 6: the touch-down update keeps the airborne animation; land_hard from +1 for N - 1 updates,
+	idle at +N, the move cycle at +N + 1; a crouch let go just before: land_hard at +1) */
+	if (age == 0)
 		*state_desired = biped->unit.animation.state;
+	else if (age >= ph_units.lock[slot] && !ph_units.crouch_landing[slot])
+		*state_desired = _unit_state_idle;
 	else
 		*state_desired = _unit_state_land_hard;
 	return TRUE;
@@ -621,7 +615,20 @@ static real ph_biped_scale(long definition_index, real fallback)
 	return fallback;
 }
 
-static int ph_not_blast_depth; /* (h3_phys_not_blast: a melee blow made as area damage is under way) */
+static int ph_not_blast_depth; /* (h3_phys_not_blast: a melee blow is under way) */
+static long ph_ram_vehicle = NONE; /* (h3_phys_ram: a vehicle running into a biped is under way) */
+
+/* (physics.c, around a vehicle's collision damage to a biped: the vehicle; NONE after) */
+void h3_phys_ram(long vehicle_index)
+{
+	ph_ram_vehicle = vehicle_index;
+}
+
+/* (h3_anim.c's hit record) a melee blow or a ram under way: no blast (audit L-e: no h_kill for them) */
+boolean h3_phys_in_not_blast(void)
+{
+	return ph_not_blast_depth > 0 || ph_ram_vehicle != NONE;
+}
 
 /* (h3_spec_ai3.c, around the Brute's blow - B-23d's melee made as area
 damage, origin and epicentre alike) not a blast: the engine's push */
@@ -662,11 +669,42 @@ void h3_phys_blast_push(long object_index, struct damage_data const *damage, rea
 	{
 		return;
 	}
-	if (ph_not_blast_depth > 0 || distance_squared3d(&damage->origin, &damage->epicenter) > 1e-6f)
+	if (ph_ram_vehicle != NONE || ph_not_blast_depth > 0 || distance_squared3d(&damage->origin, &damage->epicenter) > 1e-6f)
 	{
+		struct object_datum *vehicle = ph_ram_vehicle != NONE ? object_try_and_get(ph_ram_vehicle) : NULL;
+
+		if (TEST_FLAG(biped->object.damage_flags, _object_dead_bit))
+			return;
+		if (vehicle)
+		{
+			/* (round 10, P-11b: a ram carries the victim with the vehicle - along its travel at about its speed, no
+			upward kick: the victim's horizontal velocity becomes the vehicle's (x2: biped_accelerate halves a living
+			one's), its vertical one is left alone) */
+			acceleration->i = 2.0f * (vehicle->object.translational_velocity.i - biped->object.translational_velocity.i);
+			acceleration->j = 2.0f * (vehicle->object.translational_velocity.j - biped->object.translational_velocity.j);
+			acceleration->k = 0.0f;
+		}
+		else
+		{
+			/* (round 10, P-10b: a melee pushes by the effect's instantaneous acceleration itself (x1), along the blow's
+			direction, the part into the ground lost) */
+			effect = damage_effect_definition_get(definition_index);
+			direction = damage->direction;
+			if (magnitude3d(&direction) < 1e-4f)
+			{
+				direction.i = biped->object.position.x - epicenter->x;
+				direction.j = biped->object.position.y - epicenter->y;
+				direction.k = 0.0f;
+			}
+			normalize3d(&direction);
+			if (direction.k < 0.0f)
+				direction.k = 0.0f;
+			scale_vector3d(&direction, 2.0f * effect->damage.instantaneous_acceleration / TICKS_PER_SECOND, acceleration);
+		}
 		if (ph_log())
-			platform_log("h3 phys %ld: %lx hit by %s: area damage, not a blast (%s): the engine's push", (long)game_time_get(),
-				(unsigned long)object_index, tag_get_name(definition_index), ph_not_blast_depth > 0 ? "a melee blow" : "origin off the epicentre");
+			platform_log("h3 phys %ld: %lx hit by %s: %s: %.3f %.3f %.3f wu/s", (long)game_time_get(), (unsigned long)object_index,
+				tag_get_name(definition_index), vehicle ? "a ram (carried along)" : "a melee blow (P-10b)",
+				0.5f * acceleration->i * TICKS_PER_SECOND, 0.5f * acceleration->j * TICKS_PER_SECOND, 0.5f * acceleration->k * TICKS_PER_SECOND);
 		return;
 	}
 	dead = TEST_FLAG(biped->object.damage_flags, _object_dead_bit) != 0;
@@ -826,14 +864,8 @@ boolean h3_phys_grenade_at_rest(long projectile_index, short kind, long *detonat
 /* ---------- P-15: man cannons */
 
 /* (h2_phantoms.c, a Halo 3 phantom type read: wu/s^2 and wu/s along its
-direction) spec h3/physics.md P-15: a man cannon accelerates the unit and
-it leaves at 10.9-11.2 wu/s (main) / 8.8-9.0 (mini). The disc's values
-stand (build round 8, the Fable h3-build7 audit's M-7: round 7's 48 wu/s^2
-stand-in for the mini cannon is gone): main 60 up to 11 (+1.86 a update,
-11.0 at 48 deg - measured), mini 30 up to 9 (+0.87 a update in total speed
-with gravity's share, retail's +0.86; P-15's "about 26 wu/s^2"). The mini's
-shortfall (9 updates to 7.95) was the volume letting go one update early:
-h3_phys_cannon_kind */
+direction) spec h3/physics.md P-15 (round 6): the disc's values stand (main
+60 wu/s^2 to 11, mini 30 to 9, vehicles' boxes 20 to 8 / 15 to 6) */
 void h3_phys_cannon_type(char const *kind_name, real *acceleration, real *maximum)
 {
 	if (!kind_name || !strstr(kind_name, "man_cannon") || !ph_on(PH_CANNON) || !ph_log())
@@ -841,10 +873,9 @@ void h3_phys_cannon_type(char const *kind_name, real *acceleration, real *maximu
 	platform_log("h3 phys: %s: direction push %.1f wu/s^2 up to %.1f (the disc's)", kind_name, *acceleration, *maximum);
 }
 
-/* (h2_phantoms.c, a Halo 3 phantom kind read) P-15: a man cannon's volume
-pushes a rider in the update he leaves it too (inside where the update's
-move started) - the mini cannon then pushes ~10 updates to 8.8 wu/s at 47
-deg like retail (the main cannon is at its 11 by then: unchanged) */
+/* (h2_phantoms.c, a Halo 3 phantom kind read) P-15 round 6: a man cannon
+pushes whatever overlaps it each update, nothing after - the overlap taken
+where the update's move started too (the engine's order) */
 boolean h3_phys_cannon_kind(char const *kind_name)
 {
 	return kind_name && strstr(kind_name, "man_cannon") && ph_on(PH_CANNON);

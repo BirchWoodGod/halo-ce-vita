@@ -1265,7 +1265,8 @@ void h3_anim_hit_note(long unit_index, unsigned long damage_flags, long owner_in
 	slot = DATUM_INDEX_TO_ABSOLUTE_INDEX(unit_index) & (AN_UNITS - 1);
 	an_hits.unit[slot] = unit_index;
 	an_hits.tick[slot] = (long)game_time_get();
-	an_hits.area[slot] = TEST_FLAG(damage_flags, 0) != 0; /* (damage.h _damage_area_of_effect_bit) */
+	an_hits.area[slot] = TEST_FLAG(damage_flags, 0) != 0 /* (damage.h _damage_area_of_effect_bit) */ &&
+		!__extension__ ({ boolean h3_phys_in_not_blast(void); h3_phys_in_not_blast(); }); /* (physics round 10, audit L-e: a melee blow or a ram is no blast death) */
 	an_hits.owner[slot] = owner_index;
 	an_hits.shield[slot] = shield_damage;
 	an_hits.body[slot] = body_damage;

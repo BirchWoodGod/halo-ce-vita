@@ -9580,6 +9580,7 @@ void unit_cause_player_melee_damage(
 					damage_data.scale = 1.5f;
 				}
 
+				HALO2({ void h3_phys_not_blast(boolean); /* port: a melee blow, not a blast (spec h3/physics.md P-10b; h3_spec_physics.c) */ h3_phys_not_blast(TRUE); })
 				if (object_get(best_object_index)->object.type==_object_type_biped)
 				{
 #if defined(HALO_MAP_LIST) && !defined(HALO_XBOX_CONSOLE)
@@ -9609,6 +9610,7 @@ void unit_cause_player_melee_damage(
 						NONE,
 						NULL);
 				}
+				HALO2({ void h3_phys_not_blast(boolean); h3_phys_not_blast(FALSE); })
 			}
 		}
 

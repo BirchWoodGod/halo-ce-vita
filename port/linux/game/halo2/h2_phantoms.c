@@ -183,8 +183,7 @@ struct phantom_kind
 	struct phantom_shape shapes[PHANTOM_SHAPES_MAXIMUM];
 	short plane_count;
 	real planes[PHANTOM_PLANES_MAXIMUM][4];
-	boolean tick_start; /* (Halo 3 man cannons, physics round 8: the launch runs on to the top speed - h3_phys_cannon_kind) */
-	real launch_maximum; /* (... of its strongest direction push, the cannon's own: the one that runs on) */
+	boolean tick_start; /* (Halo 3 man cannons, physics round 10: inside by where the update started too - h3_phys_cannon_kind) */
 };
 
 /* where a phantom's object is: its place, its axes and scale, and the
@@ -228,24 +227,7 @@ static struct
 	/* (the log) who was in one last tick */
 	short rider_count;
 	long riders[PHANTOM_RIDERS_MAXIMUM];
-	/* (Halo 3 physics round 8) a man cannon among the kinds: h3_launch_continue asked */
-	boolean h3_launch_kinds;
 } h2_phantoms;
-
-/* (Halo 3 physics round 8) man cannon launches under way: h3_launch_continue */
-#define H3_LAUNCHES 32
-#define H3_LAUNCH_INSIDE_LEAST 3   /* (updates pushed inside the volume before a run-on is due: a graze is no launch - INFERRED) */
-#define H3_LAUNCH_PUSHES 10        /* (a launch's pushes in all, inside and after: P-15's evidence, ~10 updates of +0.86 - INFERRED, see h3_launch_continue) */
-static struct
-{
-	long object[H3_LAUNCHES];
-	long first_tick[H3_LAUNCHES], last_tick[H3_LAUNCHES];
-	short inside[H3_LAUNCHES], run_on[H3_LAUNCHES];
-	boolean done[H3_LAUNCHES];
-	real_vector3d direction[H3_LAUNCHES];
-	real acceleration[H3_LAUNCHES], maximum[H3_LAUNCHES];
-	long seen_tick;
-} h3_launches;
 
 /* ---------- private code */
 
@@ -1031,10 +1013,6 @@ static short h3_phantoms_kind_read(struct h3_cache *cache, long tag)
 
 			h3_phys_cannon_type(kind->name, &type->direction_acceleration, &type->direction_maximum);
 			kind->tick_start = h3_phys_cannon_kind(kind->name);
-			if (kind->tick_start)
-				h2_phantoms.h3_launch_kinds = TRUE;
-			if (type->direction_acceleration > 0.f && type->direction_maximum > kind->launch_maximum)
-				kind->launch_maximum = type->direction_maximum;
 		}
 		/* (tests: HALO_H3_PHANTOM_ACCEL=k - a Halo 3 phantom type's three
 		accelerations times k) */
@@ -1297,7 +1275,6 @@ void h3_phantoms_level_loaded(
 	char const *map_name)
 {
 	memset(&h2_phantoms, 0, sizeof(h2_phantoms));
-	memset(&h3_launches, 0, sizeof(h3_launches));
 	h2_phantoms.objects_found_at = NONE;
 	/* (on: Guardian's holy light lift, man cannons and minilift;
 	HALO_H3_PHANTOMS=0 off) */
@@ -1512,82 +1489,25 @@ boolean h2_phantoms_riding(
 	return h2_phantoms.kind_count && h2_phantoms_was_riding(object_index);
 }
 
-/* (Halo 3 man cannons, physics rounds 8-9: spec h3/physics.md P-15) a
-standing rider leaves the mini cannon at 8.8-9.0 wu/s (top 9) after +0.86 an
-update for ~10 updates; this port's volume lets go of him after 9 updates at
-7.95 (8 when he stands higher on the pad). So a rider the cannon's strongest
-push moved for at least H3_LAUNCH_INSIDE_LEAST updates, still short of its
-top speed when the volume lets go, gets that push until H3_LAUNCH_PUSHES
-pushes in all while airborne -
-bipeds only, and never again once the top speed was reached (round 9, the
-Fable h3-build8 audit's N-1: round 8 topped the speed up against gravity
-for 14 updates and sent the main cannons 4 wu long; N-4: a graze or a
-vehicle got a whole launch). The main cannons reach their 11 inside the
-volume: no run-on. INFERRED: the count of updates (P-15 has no rule for
-where the push ends). */
-
-static void h3_launch_note(long object_index, real_vector3d const *direction, real acceleration, real maximum, real along)
+/* (Halo 3 man cannons, physics round 10: spec h3/physics.md P-15 round 6)
+a man cannon pushes, every update, whatever overlaps its pad volume, capped
+at its top speed along the launch direction, and nothing after the volume
+is left (rounds 8-9's run-on removed). The engine's update checks the
+overlap before it moves the unit; this tick runs after the move, so a
+rider also counts as inside where the update's move started (the position
+less one update of its velocity): the update he leaves the volume in is
+still pushed - mini cannon standing: 10-11 pushes, as retail's 10-11 */
+static boolean h2_phantoms_contains_before(struct phantom_kind const *kind, struct phantom_shape const *shape,
+	struct phantom_frame const *owner, struct object_datum const *object, real_point3d const *middle, real_point3d const *feet,
+	boolean biped, real reach)
 {
-	long tick = (long)game_time_get(), k, slot = NONE, oldest = 0;
+	real_point3d before_middle = *middle, before_feet = *feet;
+	real_vector3d const *v = &object->object.translational_velocity;
 
-	for (k = 0; k < H3_LAUNCHES && slot == NONE; k++)
-	{
-		if (h3_launches.object[k] == object_index && h3_launches.last_tick[k] >= tick - 1 && h3_launches.last_tick[k] <= tick)
-			slot = k;
-	}
-	if (slot == NONE)
-	{
-		for (k = 1; k < H3_LAUNCHES; k++)
-		{
-			if (h3_launches.last_tick[k] < h3_launches.last_tick[oldest])
-				oldest = k;
-		}
-		slot = oldest;
-		h3_launches.object[slot] = object_index;
-		h3_launches.first_tick[slot] = tick;
-		h3_launches.inside[slot] = 0;
-		h3_launches.run_on[slot] = 0;
-		h3_launches.done[slot] = FALSE;
-	}
-	if (h3_launches.last_tick[slot] != tick)
-		h3_launches.inside[slot]++;
-	h3_launches.last_tick[slot] = tick;
-	h3_launches.direction[slot] = *direction;
-	h3_launches.acceleration[slot] = acceleration;
-	h3_launches.maximum[slot] = maximum;
-	if (along >= maximum - 1e-3f)
-		h3_launches.done[slot] = TRUE;
-}
-
-/* TRUE: the rider's launch went on this update (velocity in wu/s changed) */
-static boolean h3_launch_continue(long object_index, struct object_datum const *object, boolean biped, real_vector3d *velocity)
-{
-	long tick = (long)game_time_get(), k;
-
-	if (!biped)
-		return FALSE;
-	for (k = 0; k < H3_LAUNCHES; k++)
-	{
-		if (h3_launches.object[k] != object_index || h3_launches.last_tick[k] != tick - 1)
-			continue;
-		if (h3_launches.done[k] || h3_launches.inside[k] < H3_LAUNCH_INSIDE_LEAST || h3_launches.inside[k] + h3_launches.run_on[k] >= H3_LAUNCH_PUSHES ||
-			dot_product3d(velocity, &h3_launches.direction[k]) >= h3_launches.maximum[k] ||
-			!TEST_FLAG(((struct biped_datum const *)object)->biped.flags, _biped_airborne_bit))
-		{
-			h3_launches.last_tick[k] = NONE;
-			return FALSE;
-		}
-		h2_phantoms_accelerate(velocity, &h3_launches.direction[k], h3_launches.acceleration[k], h3_launches.maximum[k]);
-		h3_launches.last_tick[k] = tick;
-		h3_launches.run_on[k]++;
-		if (dot_product3d(velocity, &h3_launches.direction[k]) >= h3_launches.maximum[k] - 1e-3f)
-			h3_launches.done[k] = TRUE;
-		if (h2_phantoms_log_level())
-			platform_log("h2 phantoms: tick %ld %08lx: man cannon launch goes on (update %ld): %.2f wu/s along", tick,
-				(unsigned long)object_index, tick - h3_launches.first_tick[k], (double)dot_product3d(velocity, &h3_launches.direction[k]));
-		return TRUE;
-	}
-	return FALSE;
+	before_middle.x -= v->i, before_middle.y -= v->j, before_middle.z -= v->k;
+	before_feet.x -= v->i, before_feet.y -= v->j, before_feet.z -= v->k;
+	return h2_phantoms_shape_contains(kind, shape, owner, &before_middle, reach) ||
+		(biped && h2_phantoms_shape_contains(kind, shape, owner, &before_feet, reach));
 }
 
 void h2_phantoms_tick(
@@ -1601,13 +1521,6 @@ void h2_phantoms_tick(
 
 	if (!h2_phantoms.kind_count || game_connection() == _game_connection_network_client)
 		return;
-	/* (Halo 3 physics round 9, the Fable h3-build8 audit's L-a: a revert forgets the launches) */
-	if (h2_phantoms.h3_launch_kinds)
-	{
-		if ((long)game_time_get() < h3_launches.seen_tick)
-			memset(&h3_launches, 0, sizeof(h3_launches));
-		h3_launches.seen_tick = (long)game_time_get();
-	}
 	/* (the level's objects, found once it runs, again now and then) */
 	if (h2_phantoms.objects_found_at == NONE || game_time_get() - h2_phantoms.objects_found_at >= 10 * TICKS_PER_SECOND ||
 		game_time_get() < h2_phantoms.objects_found_at)
@@ -1899,7 +1812,8 @@ void h2_phantoms_tick(
 				capsule: Havok's phantom finds the whole of it, and Gemini's
 				jump pads are lower than a standing player's middle) */
 				if (!h2_phantoms_shape_contains(kind, shape, owner, &middle, reach) &&
-					(!biped || !h2_phantoms_shape_contains(kind, shape, owner, &feet, reach)))
+					(!biped || !h2_phantoms_shape_contains(kind, shape, owner, &feet, reach)) &&
+					(!kind->tick_start || !h2_phantoms_contains_before(kind, shape, owner, object, &middle, &feet, biped, reach)))
 				{
 					continue;
 				}
@@ -1917,10 +1831,6 @@ void h2_phantoms_tick(
 				h2_phantoms_pull(&velocity, &offset, type->center_acceleration, type->center_maximum, type->dead_radius);
 				h2_phantoms_pull(&velocity, &axis_offset, type->axis_acceleration, type->axis_maximum, type->dead_radius);
 				h2_phantoms_accelerate(&velocity, &direction, type->direction_acceleration, type->direction_maximum);
-				if (kind->tick_start && type->direction_acceleration > 0.f && type->direction_maximum > 0.f &&
-					type->direction_maximum >= kind->launch_maximum)
-					h3_launch_note(iterator.index, &direction, type->direction_acceleration, type->direction_maximum,
-						dot_product3d(&velocity, &direction));
 				if (h2_phantoms_log_level() >= 2 || (h2_phantoms_log_level() && !h2_phantoms_was_riding(iterator.index)))
 				{
 					platform_log("h2 phantoms: tick %ld %08lx %s in %s shape %d at %.2f %.2f %.2f: velocity %.2f %.2f %.2f -> %.2f %.2f %.2f wu/s",
@@ -1934,8 +1844,6 @@ void h2_phantoms_tick(
 			}
 		}
 		}
-		if (!in && h2_phantoms.h3_launch_kinds && h3_launch_continue(iterator.index, object, biped, &velocity))
-			in = TRUE;
 		if (!in)
 			continue;
 		/* (gravity undone: the game's own, a tick's, given back) */
