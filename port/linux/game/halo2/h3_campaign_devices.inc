@@ -1712,6 +1712,22 @@ static boolean devices_position(long name, float *value)
 	return FALSE;
 }
 
+/* (h3-camp9) a platform (a lift) of the level tracked here: its simulated position (FALSE: not one) */
+static boolean devices_platform_position(long name, float *value)
+{
+	long i;
+
+	if (!h3d.on)
+		return FALSE;
+	for (i = 0; i < h3d.count; i++)
+		if (h3d.machines[i].name == name && h3d.machines[i].type == 1)
+		{
+			*value = h3d.machines[i].position;
+			return TRUE;
+		}
+	return FALSE;
+}
+
 /* (device_get_position of a device the scripts never set) an automatic door
 tracked here: its moved position (FALSE: not one) */
 static boolean devices_automatic_position(long name, float *value)

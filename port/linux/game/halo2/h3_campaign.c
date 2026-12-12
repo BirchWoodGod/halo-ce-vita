@@ -1078,6 +1078,7 @@ static void groups_gather(struct h3_cache *cache, unsigned long scenario);
 static boolean stand_in_shield_get(long name, float *value);
 static boolean begin_sets(unsigned long datum);
 static boolean devices_position(long name, float *value);
+static boolean devices_platform_position(long name, float *value);
 static void devices_flag(long name, long which, float value, char const *who);
 static void vehicle_reserve_seat(unsigned long vehicle_datum, unsigned long seat_datum, struct h3s_script const *thread);
 static boolean dropship_aboard_is(long vehicle);
@@ -2748,12 +2749,13 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		}
 		if (devices_automatic_position((long)name, value))
 			return TRUE;
-		/* (h3-camp9: a machine of the level this file moves - 100's tower1_elevator, "does not operate automatically" - is
+		/* (h3-camp9: a platform of the level this file moves - 100's tower1_elevator, "does not operate automatically" - is
 		where it is, never "near the player": device_near_position answered 1 for the lift while the walker stood within
 		5 units of its place, so lock_a_elevator_control took it for risen with no press and sent it back down (a-100,
 		370 s: the "lift going up and down by itself" of rounds 7-8; spec devices.md DV-10/11: only the bottom control
-		sends it up). HALO_H3_DEVICE_MACHINE_NEAR=1: as before) */
-		if (!(getenv("HALO_H3_DEVICE_MACHINE_NEAR") && atoi(getenv("HALO_H3_DEVICE_MACHINE_NEAR"))) && devices_position((long)name, value))
+		sends it up). Platforms only: a door keeps the nearness stand-in - f1 (all machines) held 040's lakebed_a_start
+		on lakebed_a_entry_door for 520 s (ma-040). HALO_H3_DEVICE_MACHINE_NEAR=1: as round 8) */
+		if (!(getenv("HALO_H3_DEVICE_MACHINE_NEAR") && atoi(getenv("HALO_H3_DEVICE_MACHINE_NEAR"))) && devices_platform_position((long)name, value))
 			return TRUE;
 		return device_near_position((long)name, value);
 	}
