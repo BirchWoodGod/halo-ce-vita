@@ -2747,7 +2747,9 @@ static void dropship_board_update(void)
 					reach, dropship_at_rest(v) ? "slow enough" : "moving too fast");
 			if (!dropship_entry_reached(&here, &entry, reach) || !dropship_at_rest(v))
 				continue;
-			reach += 1.5f;
+			/* (aboard while within 1.5 more than he was when he boarded - the ramp reach boards from 2.7 away: fin-010 left and
+			boarded again every update) */
+			reach = (d > reach ? d : reach) + 1.5f;
 		}
 		dropship_aboard = i;
 		dropship_aboard_scenario = global_scenario_get();
