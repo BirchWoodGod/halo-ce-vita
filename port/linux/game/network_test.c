@@ -2457,7 +2457,7 @@ void network_test_update(
 				if (!global_network_game_client_get())
 					create_global_network_game_client();
 				ui_widget_load_by_name_or_tag(
-					pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\pregame\\splitscreen_pregame_wrapper_normal"),
+					"ui\\shell\\main_menu\\multiplayer_type_select\\split_screen\\pregame\\splitscreen_pregame_wrapper_normal",
 					NONE, NULL, NONE, NONE, NONE, NONE);
 				platform_log("network test: a local game on %s", map);
 			}
@@ -2467,8 +2467,8 @@ void network_test_update(
 				fast setup to open, and it went back to the main menu without a
 				server: the server is made as it makes it, without the screen,
 				which the test doesn't need) */
-				if (tag_loaded(UI_WIDGET_DEFINITION_TAG, pc_menus_screen(
-					"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen")) != NONE)
+				if (tag_loaded(UI_WIDGET_DEFINITION_TAG,
+					"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen") != NONE)
 				{
 					player_ui_fast_setup_network_server();
 				}
@@ -2660,7 +2660,7 @@ void network_test_update(
 			network_test.joined = TRUE;
 			ui_widgets_close_all();
 			ui_widget_load_by_name_or_tag(
-				pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen"),
+				"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen",
 				NONE, NULL, NONE, NONE, NONE, NONE);
 			platform_log("network test: joining");
 		}
@@ -2672,8 +2672,8 @@ void network_test_update(
 				network_test.player_added = TRUE;
 				/* (a map pack's own menus, SPV3's, have no pregame screen to
 				ask for the players: they are added as it adds them) */
-				if (tag_loaded(UI_WIDGET_DEFINITION_TAG, pc_menus_screen(
-					"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen")) == NONE)
+				if (tag_loaded(UI_WIDGET_DEFINITION_TAG,
+					"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen") == NONE)
 				{
 					short controller;
 

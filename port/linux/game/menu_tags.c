@@ -367,63 +367,28 @@ static char const *const port_function_names[] =
 	"port quit game", "port setting load", "port setting save", "unwired",
 	"main menu quit game",
 	"mouse emit accept event", "mouse emit back event",
-	"controls screen init",
-	"controls begin binding", "gamespy screen init", "gamespy screen dispose", "gamespy select header",
-	"gamespy select item", "gamespy select button",
-	"controls screen change set", "mouse emit x event",
-	"controls screen defaults",
-	"profile set edit begin", "profile manager select", "gamespy dismiss error",
-	"server settings init", "ss edit server name", "ss edit server password", "ss start game",
-	"gamespy dismiss filters", "gamespy update filter settings", "gamespy back handler",
-	"mouse spinner 1wide click", "controls back handler",
-	"mp prof init vehicle options",
-	"mp prof save vehicle options", "single prev cl item activated", "mp prof init teamplay options",
-	"mp prof save teamplay options", "emit custom activation event",
-	"difficulty item select",
-	"campaign menu init", "campaign menu continue",
-	"load game menu init", "load game menu dispose", "load game menu activated",
-	"mp type set mode", "direct ip connect init",
+	"controls begin binding",
+	"profile set edit begin", "profile manager select",
+	"single prev cl item activated",
+	"emit custom activation event",
+	"direct ip connect init",
 	"direct ip connect go", "direct ip edit field",
-	"load game menu delete request", "load game menu delete finish",
-	"initialize sp level list solo", "dispose sp level list", "solo level set map", "set difficulty",
 	"port settings save", "port settings defaults", "controls binding slot",
 	"color picker menu initialize", "color picker menu dispose", "color picker select color",
 	"player profile list initialize", "player profile list dispose", "request del player profile",
 	"final del player profile",
-	"ss copy invite", "join controller to mp game", "mp level list initialize", "mp level list dispose",
-	"mp level select", "mp profiles list initialize", "mp profiles list dispose", "mp profile set for game",
-	"port lobby preview join",
-	"port setup edit",
-	"port map list back",
 	"port pause end game",
 	"port pause change teams",
 	"port pause moderation",
-	"port pause controls", "port pause guide", "port about open", "port delta open", "controller screen init", "controller screen defaults", "controller begin binding",
-	"port coop begin", "port coop player 2 list initialize", "port coop player 2",
-	"port lobby open", "port lobby add player", "port lobby join", "port lobby leave",
-	"port lobby player list initialize", "port lobby player choose",
-	"port lobby preview add", "port lobby preview leave",
-	/* (the gametype editor's: the Xbox's walk their rows by place, which the
-	PC version's screens changed) */
-	"mp profile begin editing", "mp profile save changes", "request del playlist profile", "final del playlist profile",
-	"mp profile init game engine", "mp profile set game engine", "mp profile init ctf rules",
-	"mp profile init koth rules", "mp profile init slayer rules", "mp profile init oddball rules",
-	"mp profile init racing rules", "mp profile init player opts", "mp profile init item options",
-	"mp profile init indicator opts", "mp profile set ctf rules", "mp profile set koth rules",
-	"mp profile set slayer rules", "mp profile set oddball rules", "mp profile set racing rules",
-	"mp profile set player options", "mp profile set item options", "mp profile set indicator opts",
+	"port pause controls", "port pause guide", "port about open", "port delta open", "controller begin binding",
 	/* (Settings' OK: the Xbox's fails when the profile has no changes, the
 	settings' screens having written theirs to config.toml) */
 	"player profile save changes",
-	/* (the server browser's password screen) */
-	"port password init", "port password edit", "port password join", "port password back",
 	/* (the Chupathingy menus' GAME SETUP and game type editor) */
 	"port host init", "port host row a", "port host row left", "port host row right", "port host defaults",
 	"port host edit", "port host back", "port host page previous", "port host page next", "port host page",
-	/* (Delta Profile: its sections' A, B, Y and X, and Gearbox's Select
-	Profile's DELTA) */
+	/* (Delta Profile: its sections' A, B, Y and X) */
 	"port delta profile choose", "port delta profile back", "port delta profile refresh", "port delta profile copies",
-	"port delta profile open",
 	/* (the settings screens' nested lists, and Controls Setup's) */
 	"port settings views init", "port settings view", "port settings back", "port settings accept",
 	"port controls init", "port controls defaults", "port controls accept", "port controls closed",
@@ -438,17 +403,9 @@ PC_MENU_FUNCTION_BASE (menu_functions.c) */
 static char const *const port_game_data_input_names[] =
 {
 	"unwired",
-	"pause game set textbox inverted", "dim unless two controllers", "controls update menu",
-	"video menu update", "gamespy screen update", "common button bar update", "gamepad update menu",
-	"server settings update", "audio menu update", "mp prof vehicles update", "solo map list update",
-	"mp map list update", "gt select list update", "gt edit list update", "load game list update",
-	"direct ip connect update", "network settings update",
-	"port settings help", "controller update menu", "color picker update", "3wide player profile list update",
-	"port lobby update", "port lobby preview update",
-	/* (the gametype editor's: the Xbox's stops the game on the buttons'
-	row; the Xbox's read only player_ui's gametype, not Server Setup's) */
-	"game settings lists text update", "get edit game settings name", "mp edit profile set rule text",
-	"port password update",
+	"common button bar update",
+	"direct ip connect update",
+	"port settings help", "color picker update", "3wide player profile list update",
 	/* (the profile settings' picture: the Xbox's of the button settings,
 	on CONTROLS' row) */
 	"port gamepad layout preview",
@@ -1824,15 +1781,10 @@ pieces, and the campaign's objectives box beside it), the box is drawn as
 much taller, centred where it was, with what is in it, and what is below
 the list moved down; on a custom map's, what is below the list moves down. */
 
-#define PAUSE_SETTINGS_SCREEN "main_menu/settings_select/player_setup/player_profile_edit/player_profile_edit_screen"
-/* (the Chupathingy menus': their own, in the Xbox's look) */
-#define PAUSE_SETTINGS_SCREEN_CHUPATHINGY "chupathingy/settings/profile_edit_screen"
-/* CONTROLS': Controls Setup (tools/port_settings.py's CONTROLS_SCREEN), the
-Gearbox menus' own */
-#define PAUSE_CONTROLS_SCREEN \
-	"main_menu/settings_select/player_setup/player_profile_edit/controls_setup/controls_settings_screen"
-/* (the Chupathingy menus': their own, in the Xbox's look) */
-#define PAUSE_CONTROLS_SCREEN_CHUPATHINGY "chupathingy/settings/controls_setup_screen"
+/* SETTINGS' and CONTROLS' screens: the Chupathingy menus' own, in the Xbox's
+look */
+#define PAUSE_SETTINGS_SCREEN "chupathingy/settings/profile_edit_screen"
+#define PAUSE_CONTROLS_SCREEN "chupathingy/settings/controls_setup_screen"
 #define PAUSE_BUTTON_SPACING 35
 
 /* display.menus: the Xbox's menus or Chupathingy's (the
@@ -2127,14 +2079,14 @@ static boolean pause_list_patch(struct cache_file_tag_instance *instances, struc
 	boolean controls = !pause_rows_only && !pause_split_views && pause_controls_offered();
 	/* (the Xbox's menus have none of ours: the Controls screen, by code) */
 	long controls_widget = !controls || !build.menus ? NONE :
-		widget_named(menus_chosen() == _menus_chupathingy ? PAUSE_CONTROLS_SCREEN_CHUPATHINGY : PAUSE_CONTROLS_SCREEN);
+		widget_named(PAUSE_CONTROLS_SCREEN);
 	boolean guide_row = !pause_rows_only && pause_guide_offered();
 	long everyday = (change_teams != FALSE) + (settings != FALSE) + (controls != FALSE) + (guide_row != FALSE);
 	long added = everyday + (end_game != FALSE) + (moderation != FALSE);
 	struct ui_widget_child_reference *grown = allocate((count + added) * sizeof(struct ui_widget_child_reference));
 	struct ui_widget_definition const *model = tag_get(UI_WIDGET_DEFINITION_TAG, children[resume].widget_tag.index);
 	long settings_widget = !settings ? NONE :
-		widget_named(menus_chosen() == _menus_chupathingy ? PAUSE_SETTINGS_SCREEN_CHUPATHINGY : PAUSE_SETTINGS_SCREEN);
+		widget_named(PAUSE_SETTINGS_SCREEN);
 	short spacing = count >= 2 ? (short)(children[count - 1].vertical_offset - children[count - 2].vertical_offset) :
 		PAUSE_BUTTON_SPACING;
 	long quit = quit_function != NONE ? pause_quit_button(list, quit_function) : NONE;
@@ -3478,10 +3430,9 @@ void menu_tags_loaded(
 		/* (those it made) */
 		cache_files_set_tag_instances(instances, build.first_index + build.next);
 	}
-	else if (widget_named(menus_chosen() == _menus_chupathingy ? CHUPATHINGY_ROOT : menus->root) != NONE)
+	else if (widget_named(CHUPATHINGY_ROOT) != NONE)
 	{
-		snprintf(menu_tags.root, sizeof(menu_tags.root), "%s%s", PC_MENU_TAG_PREFIX,
-			menus_chosen() == _menus_chupathingy ? CHUPATHINGY_ROOT : menus->root);
+		snprintf(menu_tags.root, sizeof(menu_tags.root), "%s%s", PC_MENU_TAG_PREFIX, CHUPATHINGY_ROOT);
 		for (index = 0; menu_tags.root[index]; index++)
 		{
 			if (menu_tags.root[index] == '/')
@@ -3490,7 +3441,7 @@ void menu_tags_loaded(
 	}
 	else
 	{
-		platform_log("menus: there is no widget named %s, the main menu", menus->root);
+		platform_log("menus: there is no widget named %s, the main menu", CHUPATHINGY_ROOT);
 	}
 	menu_tags.loaded = TRUE;
 	menu_tags.chupathingy = menus_chosen() == _menus_chupathingy;
@@ -3688,38 +3639,6 @@ short pc_menu_string_index(
 	struct ui_widget_definition *definition = tag_get(UI_WIDGET_DEFINITION_TAG, definition_index);
 
 	return definition ? definition->string_list_index : NONE;
-}
-
-/* the screen the engine opens by name after a network game (the Xbox's),
-or ours where the PC version's menus are up: the host's map select, the
-lobby. The Chupathingy menus keep the Xbox's pregame screen's name: their
-game lobby (port/linux/game/lobby_screen.c) is drawn over it whenever it is
-up, whichever way it was reached (a join, GAME SETUP's START GAME, System
-Link, the end of a game) */
-char const *pc_menus_screen(
-	char const *name)
-{
-	static struct
-	{
-		char const *game_name;
-		char const *menu_name;
-	} const screens[] =
-	{
-		{ "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_postgame_wrapper",
-			"pc\\main_menu\\multiplayer_type_select\\connected\\connected_map_select_wrapper" },
-		{ "ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen",
-			"pc\\main_menu\\multiplayer_type_select\\lobby\\lobby_screen" },
-	};
-	short index;
-
-	if (!menu_tags.loaded || menu_tags.chupathingy)
-		return name;
-	for (index = 0; index < NUMBEROF(screens); index++)
-	{
-		if (!strcmp(name, screens[index].game_name))
-			return screens[index].menu_name;
-	}
-	return name;
 }
 
 char const *pc_menu_game_data_input_name(

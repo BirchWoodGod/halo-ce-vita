@@ -7,12 +7,15 @@ files (port/assets/menus/ce, read by port/linux/src/menu_files.c):
         --redraws .../ui-svg-handmade --placeholder .../placeholder.png \\
         [--pictures .../extracted-ui-assets-fixed]
 
-Every widget reachable from the PC main menu (ui\\shell\\main_menu\\main_menu:
-its children, the widgets its handlers open, their conditional widgets and
-list descriptions, and so on) is written as a <widget>, laid out as the PC
-version has it, with its string lists as <strings> and its bitmaps as
-<bitmap>s. Our widgets are named by their tag's path below ui\\shell, with
-forward slashes (main_menu/main_menu); the root is the main menu.
+Every widget reachable from the PC version's widgets the Chupathingy menus
+still use (ROOTS: their children, the widgets their handlers open, their
+conditional widgets and list descriptions, and so on) is written as a
+<widget>, laid out as the PC version has it, with its string lists as
+<strings> and its bitmaps as <bitmap>s. Our widgets are named by their tag's
+path below ui\\shell, with forward slashes (main_menu/halo_logo). The PC
+version's own screens that nothing opens now (its main menu, server browser,
+lobby, Server Setup, map lists and campaign screens: the Chupathingy menus
+open the Xbox's, or draw their own on the overlay) are not written.
 
 The bitmaps are drawn from the high-res redraws (--redraws, hand-made SVGs
 in the PC bitmaps' layout), copied to port/assets/menus/svg, at up to 4
@@ -59,7 +62,34 @@ ROOT = Path(__file__).resolve().parent.parent
 MENUS = ROOT / "port/assets/menus"
 CE = MENUS / "ce"
 SVG_COPIES = MENUS / "svg"
-MAIN_MENU = "ui\\shell\\main_menu\\main_menu"
+# the PC version's widgets the Chupathingy menus use (port/assets/menus/
+# chupathingy's files and port/linux/game's code name them): what is written
+# is what these reach. (Up to 0.9.3 this was the PC version's main menu and all
+# it reached, the Gearbox menus', which were retired.) The PC version's
+# tags are not in this repository, so the files in port/assets/menus/ce were
+# cut down to these by hand, as a run from them writes them
+_SHELL = "ui\\shell\\"
+ROOTS = [_SHELL + name.replace("/", "\\") for name in [
+    "error/confirm_delete_profile_text_box",
+    "error/header_are_you_sure",
+    "error/header_warning",
+    "main_menu/blueline",
+    "main_menu/build_number",
+    "main_menu/halo_logo",
+    "main_menu/main_menu_list_ext_desc",
+    "main_menu/multiplayer_type_select/connected/4way_profile_select/qtr_screen_profile_color_pic",
+    "main_menu/multiplayer_type_select/direct_ip/direct_ip_screen",
+    "main_menu/player_profiles_select/header_select_profile",
+    "main_menu/player_profiles_select/player_profile_right_data",
+    "main_menu/player_profiles_select/player_profile_right_name",
+    "main_menu/profile_manager/pm_empty_selected",
+    "main_menu/settings_select/player_setup/player_profile_edit/player_profile_edit_screen",
+]]
+# the widgets not followed from them: the profile settings' rows the list
+# has others in the place of (port_settings.WIDGET_PATCHES' "swap")
+NOT_FOLLOWED = {_SHELL + "main_menu\\settings_select\\player_setup\\player_profile_edit\\" + name for name in (
+    "gamepads_profile_item", "mouse_settings_profile_item", "network_settings_profile_item",
+    "video_settings_profile_item")}
 # the titles this port adds, in each of display.title_font's sets (as
 # tools/title_assets.py's): the font, where the pictures go (in MENUS: the
 # menus' files name the classic ones, ce/port/..., and the game draws the
@@ -68,38 +98,6 @@ MAIN_MENU = "ui\\shell\\main_menu\\main_menu"
 TITLE_SETS = {
     "classic": (ROOT / "port/assets/fonts/ChupathingyTitles-Regular.ttf", "ce/port", "port_svg"),
     "cyborg": (ROOT / "port/assets/fonts/CyborgInterfaceGothic-Regular.ttf", "ce/port_cyborg", "port_svg_cyborg"),
-}
-# the widgets left out, with their pictures (and all they alone lead to):
-# the server browser's GameSpy logo, which the port has no use for, and the
-# main menu's Credits, which the Xbox's game has not
-LEFT_OUT = {
-    "ui\\shell\\main_menu\\multiplayer_type_select\\join_game\\header_gamespy_logo",
-    "ui\\shell\\main_menu\\main_menu_item_credits",
-    # (the "checking for updates" dialogs, which asked the PC version's
-    # servers: Create > Internet and Join > Server Browser skip them,
-    # port_settings.WIDGET_PATCHES)
-    "ui\\shell\\main_menu\\multiplayer_type_select\\checking_updates_screen_create",
-    "ui\\shell\\main_menu\\multiplayer_type_select\\checking_updates_screen_join",
-}
-# children moved: (parent, child) to (x, y); the main menu's Quit up into
-# Credits' place; Multiplayer's Edit Gametypes and its line down a row, for
-# Co-op (port_settings.WIDGET_PATCHES)
-CHILD_OFFSETS = {
-    ("ui\\shell\\main_menu\\main_menu_select_list", "ui\\shell\\main_menu\\main_menu_item_quit_game"): (192, 391),
-    ("ui\\shell\\main_menu\\multiplayer_type_select\\multiplayer_type_select_list",
-     "ui\\shell\\main_menu\\multiplayer_type_select\\multiplayer_type_gametypes_item"): (0, 375),
-    ("ui\\shell\\main_menu\\multiplayer_type_select\\multiplayer_type_select_screen",
-     "ui\\shell\\main_menu\\blueline"): (64, 358),
-    # the browser's rows up under the column titles, into the place of the
-    # scroll up button (hidden: the list does not scroll)
-    **{("ui\\shell\\main_menu\\multiplayer_type_select\\join_game\\join_game_items_list",
-        f"ui\\shell\\main_menu\\multiplayer_type_select\\join_game\\server_item_{row}"): (10, 102 + 17 * (row - 1))
-       for row in range(1, 16)},
-    # the map lists' first row, the SINGLEPLAYER or MULTIPLAYER chooser
-    # (port_settings.MAP_KIND_CHOOSER), where the gametype list has its own
-    **{(f"ui\\shell\\main_menu\\{list_tag}", "ui\\shell\\main_menu\\new_select\\list_item_0"): (82, 73)
-       for list_tag in ("multiplayer_type_select\\mp_map_select\\mp_map_select_list_2",
-                        "solo_level_select\\solo_level_select_list")},
 }
 SCALE = 4
 MAXIMUM_SIZE = 2048
@@ -133,14 +131,9 @@ ALIGN = ["left", "right", "center"]
 REPLACE = [None, "controller", "build_number", "pid"]
 
 # the PC bitmaps with no redraw whose pictures the Xbox's ui.map has, under
-# the same name and in the same order: drawn from the player's map. (The
-# Xbox's mp_map_grafix has the 13 Xbox maps' pictures, as the PC version's
-# first 13, and its "?" after them; the PC version's other 8 are its own
-# maps', which the Xbox's game has not.)
+# the same name and in the same order: drawn from the player's map
 XBOX_BITMAPS = {
-    "ui\\shell\\bitmaps\\colors_sm", "ui\\shell\\bitmaps\\mp_map_grafix", "ui\\shell\\bitmaps\\sp_levels",
-    "ui\\shell\\main_menu\\difficulty_select\\difficulty_options",
-    "ui\\shell\\main_menu\\difficulty_select\\difficulty_options_small",
+    "ui\\shell\\bitmaps\\colors_sm",
     "ui\\shell\\main_menu\\settings_select\\player_setup\\player_profile_edit\\color_edit\\player_color_marine_large",
 }
 # the frames with no redraw that are drawn from a frame of the Xbox map's
@@ -148,9 +141,6 @@ XBOX_BITMAPS = {
 # the same picture, or for the profile settings the Xbox's for the same
 # thing (Change Name; its Controller Setup for Gamepads)
 XBOX_FRAMES = {
-    "shell/main_menu/multiplayer_type_select/mp_options__2": 3,
-    "shell/main_menu/settings_select/multiplayer_setup/playlist_edit/gametype_options__2": 2,
-    "shell/main_menu/settings_select/multiplayer_setup/playlist_edit/gametype_options__5": 4,
     "shell/main_menu/settings_select/player_setup/player_profile_edit/profile_options__0": 0,
     "shell/main_menu/settings_select/player_setup/player_profile_edit/profile_options__2": 1,
     "shell/main_menu/settings_select/player_setup/player_profile_edit/profile_options__7": 3,
@@ -167,16 +157,9 @@ INCOMPATIBLE = set()
 # widgets, menu_functions.c's for ours)
 WIRED = {
     "main menu quit game", "profile set edit begin", "mouse emit accept event", "mouse emit back event",
-    "mouse emit x event", "emit custom activation event", "single prev cl item activated", "controls back handler",
-    "gamespy back handler", "gamespy dismiss error", "gamespy dismiss filters", "gamespy screen init",
-    "gamespy screen dispose", "mp type set mode",
-    "campaign menu init", "campaign menu continue", "difficulty item select", "solo map list update",
-    "load game menu init", "load game menu dispose", "load game menu activated", "load game list update",
-    "load game menu delete request", "load game menu delete finish",
-    "controls screen init", "controls begin binding", "controls screen change set", "controls screen defaults",
-    "controls update menu", "profile manager select", "direct ip connect go", "ss edit server password",
-    "direct ip connect init", "direct ip connect update", "direct ip edit field",
-    "gamespy screen update", "gamespy select item", "gamespy select button", "gamespy select header",
+    "emit custom activation event", "single prev cl item activated", "controls begin binding",
+    "profile manager select", "direct ip connect go", "direct ip connect init", "direct ip connect update",
+    "direct ip edit field",
 }
 
 # ---------- HEK tags
@@ -511,7 +494,7 @@ def area_reduce(image: np.ndarray, factor: int) -> np.ndarray:
 
 
 def reachable(tags: Tags) -> dict:
-    widgets, queue = {}, [MAIN_MENU]
+    widgets, queue = {}, list(ROOTS)
     while queue:
         tag = queue.pop()
         if tag in widgets:
@@ -522,7 +505,7 @@ def reachable(tags: Tags) -> dict:
                           [handler["widget tag"] for handler in widget["event handlers"]] +
                           [conditional["widget tag"] for conditional in widget["conditional widgets"]] +
                           [widget["extended description widget"]]):
-            if reference and reference not in LEFT_OUT:
+            if reference and reference not in NOT_FOLLOWED:
                 queue.append(reference)
     return widgets
 
@@ -617,9 +600,9 @@ def widget_xml(tag: str, widget: dict, tags: Tags, functions: list, inputs: list
         lines.append(f"{inner}<conditional{attributes([('widget', our_name(conditional['widget tag'])), ('if_failed', 'true' if conditional['flags'] & 1 else None)])}/>")
     for child in widget["child widgets"]:
         child_tag = child["widget tag"]
-        if child_tag in LEFT_OUT or our_name(child_tag) in patch.get("leave_out", ()):
+        if our_name(child_tag) in patch.get("leave_out", ()):
             continue
-        x, y = CHILD_OFFSETS.get((tag, child_tag), (child["horizontal offset"], child["vertical offset"]))
+        x, y = child["horizontal offset"], child["vertical offset"]
         x, y = patch.get("offsets", {}).get(our_name(child_tag), (x, y))
         name = patch.get("swap", {}).get(our_name(child_tag), our_name(child_tag))
         lines += [f"{inner}{line}" for line in patch.get("insert_before", {}).get(our_name(child_tag), [])]
@@ -718,7 +701,7 @@ def main() -> None:
     for folder, members in sorted(folders.items()):
         lines = ['<?xml version="1.0" encoding="UTF-8"?>',
                  f"<!-- The PC version's menus: ui\\shell\\{folder.replace('/', chr(92))} (tools/ce_menus.py) -->"]
-        lines.append("<menus>" if MAIN_MENU not in members else f"<menus{attributes([('root', our_name(MAIN_MENU))])}>")
+        lines.append("<menus>")
         for tag in members:
             lines += widget_xml(tag, widgets[tag], tags, functions, inputs, fonts, {})
         lines.append("</menus>")
@@ -794,9 +777,7 @@ def main() -> None:
         "| --- | --- | --- |",
     ]
     report += [f"| `{png}` | {w}x{h} | `{source}` |" for png, w, h, source in sorted(art.pictures)]
-    report += ["", f"{len(art.pictures)} of {len(art.pngs)} frames are placeholders.",
-               "", "The PC version's `ui\\gamespy` and `ui\\ticker` fonts are drawn with `ui\\small_ui`, which",
-               "the Xbox's map has.", ""]
+    report += ["", f"{len(art.pictures)} of {len(art.pngs)} frames are placeholders.", ""]
     (MENUS / "NON_HANDDRAWN.md").write_text("\n".join(report))
     # what is not wired
     used = Counter()

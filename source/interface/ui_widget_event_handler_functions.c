@@ -2115,10 +2115,8 @@ static boolean network_game_join_game_from_server_list(
 									focused_child_parent_widget_tag = widget->parent->definition_tag_index;
 								else
 									focused_child_parent_widget_tag = NONE;
-								/* port: the menus' own pregame screen where they have one
-								(port/linux/game/menu_tags.c), as every other join does */
 								if (!ui_widget_load_by_name_or_tag(
-									pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen"),
+									"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen",
 									NONE,
 									NULL,
 									NONE,
@@ -3930,34 +3928,6 @@ difficulty menu and its warning then use), and gives its map, its level and
 its difficulty; FALSE if there is none */
 short main_get_solo_level_from_name(char const *name);
 
-boolean ui_widget_port_saved_game(
-	char const **map_name,
-	short *level,
-	short *difficulty)
-{
-	memset(&persistant_game_data_info, 0, sizeof(persistant_game_data_info));
-	event_handler_functions.last_player1_profile_index = player_ui_get_active_player_profile_index(0);
-	if (event_handler_functions.last_player1_profile_index != NONE)
-	{
-		persistant_game_data_info.valid = game_state_test_persistent_storage(
-			persistant_game_data_info.map_name,
-			&persistant_game_data_info.difficulty.value,
-			&persistant_game_data_info.corrupted);
-	}
-	persistant_game_data_info.map_name[0xFF] = 0;
-	*level = main_get_solo_level_from_name(persistant_game_data_info.map_name);
-	if (persistant_game_data_info.valid != TRUE || *level == NONE)
-	{
-		persistant_game_data_info.valid = FALSE;
-		return FALSE;
-	}
-	persistant_game_data_info.map_index = (byte)*level;
-	persistant_game_data_info.difficulty.value = PIN(persistant_game_data_info.difficulty.value, 0, 3);
-	*map_name = persistant_game_data_info.map_name;
-	*difficulty = persistant_game_data_info.difficulty.value;
-	return TRUE;
-}
-
 static boolean new_campaign_chosen(
 	struct widget_instance *widget,
 	struct event_record *event,
@@ -4045,10 +4015,6 @@ void p2p_set_hosting_allowed(int allowed);
 void p2p_set_hosting_public(int public);
 int config_boolean(const char *name);
 
-/* port: whether the PC menus' Create Game is hosting (ui_widget_port_host),
-which chose internet or LAN, public or private, itself */
-static boolean network_game_port_pc_menus_hosting = FALSE;
-
 static boolean network_game_start_new_server(
 	struct widget_instance *widget,
 	struct event_record *event,
@@ -4056,15 +4022,11 @@ static boolean network_game_start_new_server(
 {
 	boolean result = TRUE;
 
-	/* port: a game hosted from the Xbox's menus (their server list's Y,
-	Online Games) may be joined from the internet, through its invite, and
-	is listed in everyone's server browser as network.host_public says (as
-	a new game of the PC menus' Create Game > Internet starts) */
-	if (!network_game_port_pc_menus_hosting)
-	{
-		p2p_set_hosting_allowed(TRUE);
-		p2p_set_hosting_public(config_boolean("network.host_public"));
-	}
+	/* port: a game hosted from the menus (the server list's Y, Online
+	Games) may be joined from the internet, through its invite, and is
+	listed in everyone's server browser as network.host_public says */
+	p2p_set_hosting_allowed(TRUE);
+	p2p_set_hosting_public(config_boolean("network.host_public"));
 	dispose_global_network_game_client();
 	player_ui_clear_multiplayer_variant();
 	network_game_accept_remote_connections(TRUE);
@@ -6827,61 +6789,8 @@ boolean ui_online_games_start_server(
 }
 #endif
 
-/* port: the PC version's multiplayer menus (port/linux/game/menu_functions.c),
+/* port: the menus' own (port/linux/game/menu_functions.c, browser_screen.c),
 on our lists rather than the Xbox's spinners: */
-
-/* the multiplayer maps (the Xbox's 13, then the Custom Edition maps of the
-menus' map list), and the one used last (else 0), unless last_used is NULL:
-it is read from a file of the save root, which the menus that name maps each
-frame need not do. Asked with last_used, as a list opens, the maps are looked
-for anew */
-short ui_widget_port_multiplayer_maps(
-	char const *const **names,
-	short *last_used)
-{
-	char map_name[256];
-	short level_index;
-#ifdef HALO_MAP_LIST
-	short level_count;
-
-	if (last_used || !ui_map_list_count())
-		ui_map_list_refresh(event_handler_functions.multiplayer_levels);
-	level_count = (short)ui_map_list_count();
-	*names = (char const *const *)ui_map_list_names();
-#else
-	short level_count = 13;
-
-	*names = (char const *const *)event_handler_functions.multiplayer_levels;
-#endif
-	if (!last_used)
-		return level_count;
-	*last_used = 0;
-	if (saved_game_file_retrieve_last_used_multiplayer_map(map_name))
-	{
-		for (level_index = 0; level_index < level_count; level_index++)
-		{
-			if (!_stricmp(map_name, (*names)[level_index]))
-				*last_used = level_index;
-		}
-	}
-#ifdef HALO_MAP_LIST
-	/* port: on the Workshop item the Delta Guide's PLAY handed over, which
-	leads the list (mcc_maps_set_first_item), for this visit */
-	if (level_count && mcc_maps_level_first((*names)[0]))
-		*last_used = 0;
-#endif
-#ifndef HALO_CONSOLE_NO_DEBUG_TOOLS
-	/* port: debug.menu_open's "#multiplayer_last": the list on its last
-	map, for screenshots */
-	{
-		extern char const *config_string(char const *name);
-
-		if (strstr(config_string("debug.menu_open"), "#multiplayer_last") && level_count > 0)
-			*last_used = (short)(level_count - 1);
-	}
-#endif
-	return level_count;
-}
 
 #if defined(HALO_GUIDE) && (!defined(HALO_MCC) || HALO_MCC)
 /* port: the Delta Guide's Workshop PLAY (port/linux/game/menu_functions.c's
@@ -6929,43 +6838,6 @@ void ui_widget_port_campaign_solo(
 	player_ui_reset_single_player_local_player_controllers();
 }
 #endif
-
-/* the map chosen (as multiplayer_level_select), the server's if there is
-one; FALSE if this build cannot play it with others (said) */
-boolean ui_widget_port_multiplayer_map_choose(
-	short level_index)
-{
-	char const *map_name;
-	void *server = global_network_game_server_get();
-
-#ifdef HALO_MAP_LIST
-	if (level_index < 0 || level_index >= ui_map_list_count())
-		return FALSE;
-	map_name = ui_map_list_names()[level_index];
-#else
-	if (level_index < 0 || level_index >= 13)
-		return FALSE;
-	map_name = event_handler_functions.multiplayer_levels[level_index];
-#endif
-	{
-		char build[0x20];
-
-		if (server && !network_game_is_splitscreen_local() &&
-			!cache_files_map_plays_multiplayer(map_name, build))
-		{
-			cache_files_show_multiplayer_unavailable(map_name, build);
-			return FALSE;
-		}
-	}
-	if (server && !network_game_is_splitscreen_local() && !ui_widget_port_map_hostable(map_name))
-		return FALSE;
-	main_set_multiplayer_map_name(map_name);
-	game_engine_override_map_name(map_name);
-	if (server)
-		network_game_server_change_map_name(server, map_name);
-	saved_game_file_remember_last_used_multiplayer_map(map_name);
-	return TRUE;
-}
 
 /* the gametypes (the built-in ones and those saved): their count, and the
 one used last (else 0) */
@@ -7087,86 +6959,6 @@ boolean ui_widget_port_gametype_choose(
 	return TRUE;
 }
 
-/* hosting (as the Xbox's server list's Y): always a new game. A game made
-before and backed out of keeps its server (the lobby's last player leaving
-pauses it: netgame_unjoin_player), and network_game_start_new_server joins
-only a server it makes, so the client it made for that one never joined it
-and the lobby had nobody in it */
-boolean ui_widget_port_host(
-	struct widget_instance *widget,
-	struct event_record *event,
-	boolean *widget_deleted)
-{
-	boolean result;
-
-	dispose_global_network_game_client();
-	dispose_global_network_game_server();
-	network_game_port_pc_menus_hosting = TRUE;
-	result = network_game_start_new_server(widget, event, widget_deleted);
-	network_game_port_pc_menus_hosting = FALSE;
-	return result;
-}
-
-/* the game browsing (as the Xbox's server list): found games' client */
-boolean ui_widget_port_browse(
-	struct widget_instance *widget,
-	struct event_record *event,
-	boolean *widget_deleted)
-{
-	return global_network_game_client_get() || network_game_server_list_initialize(widget, event, widget_deleted);
-}
-
-/* joining a found game (as network_game_join_game_from_server_list), then
-the lobby (by name) in place of the widget's screen */
-boolean ui_widget_port_join(
-	struct widget_instance *widget,
-	void *advertised_game,
-	char const *lobby_name,
-	boolean *widget_deleted)
-{
-	byte *server = advertised_game;
-	struct transport_address address = { { { 0 } } };
-	struct network_game_join_descriptor join_descriptor;
-	struct widget_instance *topmost_parent;
-
-	if (!server || !global_network_game_client_get())
-		return FALSE;
-	if (server[0xE0] != TRUE)
-	{
-		error(2, "attempted to join a closed game");
-		ui_play_audio_feedback_sound(4);
-		return FALSE;
-	}
-	if (*(short *)(server + 0xDE) != 0 ||
-		!network_game_client_advertised_game_compatible(global_network_game_client_get(), server, TRUE))
-	{
-		return FALSE;
-	}
-	transport_client_start(server + 0x18, server + 8, server, 0x141E, &address);
-	if (!address.address.long_words[0] || !address.port)
-	{
-		error(2, "attempted to join a network game with a bogus address");
-		return FALSE;
-	}
-	join_descriptor.unknown02 = 0;
-	network_game_generate_join_game_token(join_descriptor.token);
-	if (!network_game_client_initiate_join_game(global_network_game_client_get(), server, &join_descriptor, &address))
-	{
-		network_game_abort();
-		error(2, "failed to initiate join game procedures");
-		return FALSE;
-	}
-	topmost_parent = widget_instance_get_topmost_parent(widget);
-	if (!ui_widget_load_by_name_or_tag(lobby_name, NONE, NULL, NONE, topmost_parent->definition_tag_index,
-		widget->parent ? widget->parent->definition_tag_index : NONE, widget_instance_get_child_index_from_parent(widget)))
-	{
-		error(2, "event handler failed to spawn widget");
-	}
-	game_connection_set(1);
-	*widget_deleted = TRUE;
-	return TRUE;
-}
-
 /* the player of the controller in a network game: player 1's profile (its
 name one the host's ban command can name, as player_profile_set_for_game_1wide
 asks), joining it (the lobby's "net splitscreen prejoin players" adds it) */
@@ -7238,30 +7030,6 @@ boolean ui_widget_port_open(
 	return TRUE;
 }
 
-/* the gametype editor's: the gametype (a built-in one too: saving it asks
-for a new name, player_ui_save_profile) being edited */
-boolean ui_widget_port_gametype_edit_begin(
-	long profile_index)
-{
-	if (profile_index == NONE || !(profile_index & 0x80000000))
-	{
-		ui_play_audio_feedback_sound(4);
-		return FALSE;
-	}
-	player_ui_begin_editing_profile(profile_index);
-	return player_ui_get_edit_playlist_profile() != NULL;
-}
-
-/* a saved gametype deleted (as delete_playlist_profile_final) */
-boolean ui_widget_port_gametype_delete(
-	long profile_index)
-{
-	if ((profile_index & 0xF) != 1 || (profile_index & 0x40000000))
-		return FALSE;
-	playlist_profile_delete(profile_index);
-	return TRUE;
-}
-
 /* the game's gametype (Server Setup's options' copy), the server's; and its
 further options (NULL: as they are) */
 boolean ui_widget_port_game_variant_set(
@@ -7279,28 +7047,5 @@ boolean ui_widget_port_game_variant_set(
 	if (server)
 		network_game_server_change_game_variant(server, variant);
 	return TRUE;
-}
-
-/* the gametype editor's OK (as playlist_profile_save_changes, which fails
-when nothing changed, after closing the screen: the menus show a failure) */
-boolean ui_widget_port_gametype_save(
-	struct widget_instance *widget,
-	boolean *widget_deleted)
-{
-	if (!player_ui_edit_profile_is_dirty())
-	{
-		player_ui_end_editing_profile();
-		ui_widget_delete(widget_instance_get_topmost_parent(widget));
-		*widget_deleted = TRUE;
-		return TRUE;
-	}
-	/* (a built-in gametype changed: a new name asked first, the saving
-	screen not opened over it, as the Xbox's) */
-	if (player_ui_edit_profile_is_default_profile() && !player_ui_edit_profile_name_is_dirty())
-	{
-		player_ui_prompt_user_to_rename_edit_profile();
-		return FALSE;
-	}
-	return player_ui_save_profile();
 }
 

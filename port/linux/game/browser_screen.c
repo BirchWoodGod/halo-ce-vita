@@ -2018,8 +2018,6 @@ static void wait_for_host(
 	joined = network_game_client_join_invite_host(browser_screen.connecting_invite);
 	if (joined > 0)
 	{
-		extern char const *pc_menus_screen(char const *name);
-
 		platform_log("online games: joined; the pregame screen asks the host for P1 %d, P2 %d, P3 %d, P4 %d "
 			"(1: joining)", (int)player_ui_local_player_wants_to_play_multiplayer(0),
 			(int)player_ui_local_player_wants_to_play_multiplayer(1),
@@ -2029,9 +2027,8 @@ static void wait_for_host(
 		browser_screen.active = FALSE;
 		ui_widgets_close_all();
 		lobby_screen_joined_from_list();
-		/* (the PC menus' lobby, when they are the menus) */
 		ui_widget_load_by_name_or_tag(
-			pc_menus_screen("ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen"),
+			"ui\\shell\\main_menu\\multiplayer_type_select\\connected\\pregame\\connected_pregame_screen",
 			NONE, NULL, NONE, NONE, NONE, NONE);
 	}
 	else if (joined < 0)

@@ -3665,8 +3665,7 @@ def menus_rows():
 			for row in view_rows:
 				yield view, row
 
-	for name, spec in [*port_settings.SCREENS.items(), *port_settings.CHUPATHINGY_ONLY.items(),
-			("host_options", port_settings.HOST_OPTIONS)]:
+	for name, spec in [*port_settings.SCREENS.items(), *port_settings.CHUPATHINGY_ONLY.items()]:
 		for view, row in screen_rows(name, spec):
 			if row[1] and not row[1].startswith(("site.", "profile.")):
 				rows.append(("widgets", row[4], row[1], f"{name}/{view}"))
