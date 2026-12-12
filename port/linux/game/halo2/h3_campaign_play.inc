@@ -2155,7 +2155,7 @@ static void play_update(long unit)
 				h3p.giant_beside_since = NONE;
 				h3p.goal = here;
 				/* (h3-camp9: on it 20 s with no damage done to it - stuck on its deck's edge or in its hull (fin-040, fin2/3-040 after
-				it rose) -: with the assist on, put on the deck 2.5 short of the part he shoots, the surface found by a ray down
+				it rose) -: with the assist on, put on the deck 4 short of the part he shoots, the surface found by a ray down
 				(cause "giant deck")) */
 				{
 					static float damage_seen = -1.0f;
@@ -2171,7 +2171,7 @@ static void play_update(long unit)
 						float d2 = play_distance2d(&here, &core);
 
 						if (d2 > 0.1f)
-							from.x += (here.x - core.x) * 2.5f / d2, from.y += (here.y - core.y) * 2.5f / d2;
+							from.x += (here.x - core.x) * 4.0f / d2, from.y += (here.y - core.y) * 4.0f / d2;
 						from.z += 4.0f;
 						if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
 							FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_vehicles_bit),
@@ -2181,19 +2181,19 @@ static void play_update(long unit)
 							spot.z += 0.1f;
 							h3p.nav_assists++;
 							h3p.giant_deck_assists++;
-							run_event("assist", "nav #%ld: the player put on the %s's deck at %.1f %.1f %.1f (giant deck: on it 20 s, no damage to it; 2.5 "
+							run_event("assist", "nav #%ld: the player put on the %s's deck at %.1f %.1f %.1f (giant deck: on it 20 s, no damage to it; 4 "
 								"short of the part he shoots)", h3p.nav_assists, vehicle_short_name(v->palette), spot.x, spot.y, spot.z);
 							object_set_position(unit, &spot, NULL, NULL);
 						}
 						damage_since = h3s.clock;
 					}
 				}
-				/* (h3-camp9: on the deck, walked to within 3 across of the part he shoots - from the deck's middle his rounds ended at
+				/* (h3-camp9: on the deck, walked to within 4-5 across of the part he shoots - from the deck's middle his rounds ended at
 				the hatches beside the rear shield's weak spot (t22-040: hatch_r hit, the shield 3 of 200)) */
-				if (aim && play_distance2d(&here, &core) > 3.0f)
+				if (aim && play_distance2d(&here, &core) > 5.0f)
 				{
-					h3p.goal.x = core.x + (here.x - core.x) * 2.5f / play_distance2d(&here, &core);
-					h3p.goal.y = core.y + (here.y - core.y) * 2.5f / play_distance2d(&here, &core);
+					h3p.goal.x = core.x + (here.x - core.x) * 4.0f / play_distance2d(&here, &core);
+					h3p.goal.y = core.y + (here.y - core.y) * 4.0f / play_distance2d(&here, &core);
 				}
 				if (h3p.enemy == NONE || sqrtf(distance_squared3d(&here, &core)) < 12.0f)
 				{
