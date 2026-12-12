@@ -271,6 +271,7 @@ struct op_body
 	real v[3];     /* the centre of mass's velocity, wu/s */
 	real w[3];     /* spin, rad/s, about the world's axes */
 	boolean supported;
+	boolean touched;  /* (any contact the last update; a new body counts as touching) */
 };
 
 static struct
@@ -469,14 +470,14 @@ static int op_points(struct object_datum const *object, struct h3_objphys_kind_d
 
 	if (kind->shape == H3_OBJPHYS_SHAPE_CYLINDER)
 	{
-		/* (two rings of 12 about the axis: it rolls on them) */
+		/* (two rings of 8 about the axis: it rolls on them) */
 		int ax = kind->cylinder_axis, u = (ax + 1) % 3, w = (ax + 2) % 3;
 
-		for (k = 0; k < 24; k++)
+		for (k = 0; k < 16; k++)
 		{
-			real local[3], o[3], angle = (real)(k % 12) * (6.2831853f / 12.0f), rr = k < 12 ? kind->r0 : kind->r1;
+			real local[3], o[3], angle = (real)(k % 8) * (6.2831853f / 8.0f), rr = k < 8 ? kind->r0 : kind->r1;
 
-			local[ax] = k < 12 ? -kind->half[ax] : kind->half[ax];
+			local[ax] = k < 8 ? -kind->half[ax] : kind->half[ax];
 			local[u] = rr * cosf(angle);
 			local[w] = rr * sinf(angle);
 			for (c = 0; c < 3; c++)
@@ -596,6 +597,7 @@ static struct op_body *op_wake(long object_index, short kind, char const *why)
 	memset(body, 0, sizeof(*body));
 	body->object_index = object_index;
 	body->kind = kind;
+	body->touched = TRUE;
 	op.woken++;
 	if (op_log() || op.trace == object_index || op.trace_all)
 		platform_log("h3 objphys %ld: %08lx %s woken (%s)", (long)game_time_get(), (unsigned long)object_index, op_kinds[kind].source, why);
@@ -1371,36 +1373,38 @@ static void op_step(struct op_body *body)
 		else
 			dir[0] = dir[1] = 0.0f, dir[2] = -1.0f, length = 0.0f;
 		{
-			/* (a point already in a surface - what the line from the centre of mass out to it, and a skin further, meets: the
-			point's depth behind it; else what the point's own move this update meets, a skin either side) */
-			real rl = v_length(r), gap;
+			/* (a body that touched something last update (a new one counts): a point already in a surface - what the line from
+			the centre of mass out to it, a skin further, meets - its depth; else what the point's own move this update meets,
+			a skin either side. A body in free flight tests only its points' moves (the cost of a grenade fight)) */
+			real rl = v_length(r), gap = 0.0f;
 			real_point3d middle;
-			boolean inside = FALSE;
+			boolean found = FALSE;
 
-			if (rl > 1e-4f)
+			if (body->touched && rl > 1e-4f)
 			{
 				middle.x = c[0], middle.y = c[1], middle.z = c[2];
 				line.i = r[0] / rl * (rl + OP_SKIN), line.j = r[1] / rl * (rl + OP_SKIN), line.k = r[2] / rl * (rl + OP_SKIN);
 				if (collision_test_vector(flags, &middle, &line, body->object_index, &hit) &&
 					hit.plane.n.i * line.i + hit.plane.n.j * line.j + hit.plane.n.k * line.k < 0.0f)
 				{
-					inside = TRUE;
+					found = TRUE;
 					gap = (points[k][0] - hit.point.x) * hit.plane.n.i + (points[k][1] - hit.point.y) * hit.plane.n.j +
 						(points[k][2] - hit.point.z) * hit.plane.n.k;
 				}
 			}
-			if (!inside)
+			if (!found)
 			{
 				start.x = points[k][0] - dir[0] * OP_SKIN, start.y = points[k][1] - dir[1] * OP_SKIN, start.z = points[k][2] - dir[2] * OP_SKIN;
 				line.i = dir[0] * (length + 2.0f * OP_SKIN), line.j = dir[1] * (length + 2.0f * OP_SKIN), line.k = dir[2] * (length + 2.0f * OP_SKIN);
-				if (!collision_test_vector(flags, &start, &line, body->object_index, &hit) ||
-					hit.plane.n.i * dir[0] + hit.plane.n.j * dir[1] + hit.plane.n.k * dir[2] >= -1e-4f)
+				if (collision_test_vector(flags, &start, &line, body->object_index, &hit) &&
+					hit.plane.n.i * dir[0] + hit.plane.n.j * dir[1] + hit.plane.n.k * dir[2] < -1e-4f)
 				{
-					continue;
+					found = TRUE;
+					gap = (hit.t * (length + 2.0f * OP_SKIN) - OP_SKIN) * -(hit.plane.n.i * dir[0] + hit.plane.n.j * dir[1] + hit.plane.n.k * dir[2]);
 				}
-				/* (along the move: the point's distance to the surface, as far as the normal goes) */
-				gap = (hit.t * (length + 2.0f * OP_SKIN) - OP_SKIN) * -(hit.plane.n.i * dir[0] + hit.plane.n.j * dir[1] + hit.plane.n.k * dir[2]);
 			}
+			if (!found)
+				continue;
 		{
 			struct op_contact *contact = &contacts[contact_count];
 			real nn[3] = { hit.plane.n.i, hit.plane.n.j, hit.plane.n.k };
@@ -1528,6 +1532,7 @@ static void op_step(struct op_body *body)
 	}
 	/* (another crate met takes the opposite impulse, at its point: woken if it moves it by more than 0.1 wu/s) */
 	body->supported = FALSE;
+	body->touched = contact_count > 0;
 	for (i = 0; i < contact_count; i++)
 	{
 		struct op_contact *contact = &contacts[i];
@@ -2084,6 +2089,34 @@ boolean h3_objphys_test_command(char const *command, long unit_index, struct uni
 			platform_log("op %ld: shootb %s from %.0f deg at %08lx: dead %d", (long)game_time_get(), tag_get_name(found), a,
 				(unsigned long)best_index, TEST_FLAG(best->object.damage_flags, _object_dead_bit) ? 1 : 0);
 		}
+	}
+	else if (sscanf(command, "spawn %95s %f", name, &a) == 2 && unit)
+	{
+		/* ("op spawn NAME N": N more crates of the kind NAME made in a grid ahead of the player, 1.2 wu apart, a little above
+		the ground: a load test) */
+		long existing = op_nearest_crate(&unit->object.position, name), made = 0, k, side;
+		struct object_datum *model = existing != NONE ? object_try_and_get(existing) : NULL;
+
+		side = (long)ceilf(sqrtf(MAX(a, 1.0f)));
+		for (k = 0; model && k < (long)a; k++)
+		{
+			struct object_placement_data data;
+			real_point3d top;
+			real_vector3d down = { 0.0f, 0.0f, -10.0f };
+			struct collision_result hit;
+
+			object_placement_data_new(&data, model->definition_index, NONE);
+			data.position = unit->object.position;
+			data.position.x += unit->object.forward.i * (3.0f + 0.6f * (real)side) + 1.2f * (real)(k % side - side / 2);
+			data.position.y += unit->object.forward.j * (3.0f + 0.6f * (real)side) + 1.2f * (real)(k / side - side / 2);
+			top = data.position;
+			top.z += 3.0f;
+			if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &top, &down, NONE, &hit))
+				data.position.z = hit.point.z + 0.05f;
+			if (object_new(&data) != NONE)
+				made++;
+		}
+		platform_log("op %ld: spawn %s: %ld made", (long)game_time_get(), name, made);
 	}
 	else if (sscanf(command, "wakeall %f", &a) == 1)
 	{
