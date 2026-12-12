@@ -28,6 +28,10 @@ Counters and a clock only; nothing in the load changes.
 #include "map_load_timing.h"
 
 void platform_log(const char *format, ...);
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+/* (port/linux/src/xbox_files.c: the copy's threads' time at the drive) */
+void platform_file_copy_times(unsigned long *read_milliseconds, unsigned long *write_milliseconds);
+#endif
 
 enum
 {
@@ -170,13 +174,27 @@ void map_load_timing_copy_end(
 	unsigned long waited_ms,
 	int failed)
 {
+	const char *name = timing.state == _timing_loading ? timing.name : "(a copy ahead)";
+
 	/* (the copy's thread: the name is the one being loaded, or the
 	background copy's, which has no load of its own) */
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+	/* (its reads and writes on threads of their own: what the copy waited
+	for them, and how long the drive took) */
+	unsigned long drive_read_ms;
+	unsigned long drive_write_ms;
+
+	platform_file_copy_times(&drive_read_ms, &drive_write_ms);
+	platform_log("map load: %s: %s in %lu ms: unpacked in %lu ms; read %ld KB (the drive %lu ms, waited %lu ms), "
+		"wrote %ld KB (the drive %lu ms, waited %lu ms), waited %lu ms more",
+		name, failed ? "copy failed" : "copied", total_ms, unpack_ms,
+		read_bytes / 1024, drive_read_ms, read_ms, written_bytes / 1024, drive_write_ms, write_ms, waited_ms);
+#else
 	platform_log("map load: %s: %s in %lu ms: read %ld KB in %lu ms, unpacked in %lu ms, "
 		"wrote %ld KB in %lu ms, waited %lu ms",
-		timing.state == _timing_loading ? timing.name : "(a copy ahead)",
-		failed ? "copy failed" : "copied",
+		name, failed ? "copy failed" : "copied",
 		total_ms, read_bytes / 1024, read_ms, unpack_ms, written_bytes / 1024, write_ms, waited_ms);
+#endif
 }
 
 void map_load_timing_step(
