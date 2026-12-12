@@ -690,7 +690,7 @@ detail multiplier; 2 the base scale the vertices carry (x y), the bump scale the
 	"in float xFog;\n" \
 	"layout(location = 0) out vec4 fragment_color;\n" \
 	"uniform vec4 texture_scale[4];\n" \
-	"uniform vec4 h2u[34];\n" \
+	"uniform vec4 h2u[35];\n" \
 	"uniform sampler2D tex4;\nuniform sampler2D tex5;\nuniform sampler2D tex6;\nuniform sampler2D tex7;\nuniform sampler2D tex8;\n" \
 	"uniform sampler2D tex9;\nuniform sampler2D tex10;\nuniform sampler2D tex11;\nuniform sampler2D tex12;\n" \
 	"vec2 xf(int i, vec2 uv) { return uv * h2u[5 + i].xy + h2u[5 + i].zw; }\n" \
@@ -728,6 +728,7 @@ static char const h3t4_texture_source[] =
 	"{\n"
 	"	vec2 uv = xT0.xy / h2u[2].xy;\n"
 	"	vec3 albedo;\n"
+	"	vec3 detail = vec3(1.0);\n"
 	"	float alpha;\n"
 	"	if (h2u[1].x > 1.5)\n"
 	"	{\n"
@@ -745,7 +746,8 @@ static char const h3t4_texture_source[] =
 	"		vec4 bt = texture(tex4, xf(0, uv));\n"
 	"		vec4 dt = has(1) > 0.5 ? texture(tex5, xf(1, uv)) : vec4(1.0);\n"
 	"		vec4 d2 = has(2) > 0.5 ? texture(tex6, xf(2, uv)) : vec4(1.0);\n"
-	"		albedo = lin(bt.rgb, 0) * (has(1) > 0.5 ? lin(dt.rgb, 1) : vec3(1.0)) * (has(2) > 0.5 ? lin(d2.rgb, 2) * h2u[1].w : vec3(1.0));\n"
+	"		detail = (has(1) > 0.5 ? lin(dt.rgb, 1) : vec3(1.0)) * (has(2) > 0.5 ? lin(d2.rgb, 2) * h2u[1].w : vec3(1.0));\n"
+	"		albedo = lin(bt.rgb, 0) * detail;\n"
 	"		alpha = bt.a * dt.a * d2.a;\n"
 	"		if (h2u[1].z > 4.5 && h2u[1].z < 5.5) { fragment_color = vec4(sqrt(lin(bt.rgb, 0)), 1.0); return; }\n"
 	"		if (h2u[1].z > 5.5 && h2u[1].z < 6.5) { fragment_color = vec4(sqrt(clamp(lin(dt.rgb, 1) * h2u[1].w * 0.5, 0.0, 1.0)), 1.0); return; }\n"
@@ -753,7 +755,9 @@ static char const h3t4_texture_source[] =
 	"		if (h2u[1].z > 7.5 && h2u[1].z < 8.5) { fragment_color = vec4(fract(uv), 0.0, 1.0); return; }\n"
 	"	}\n"
 	"	albedo *= h2u[1].w * h2u[3].rgb;\n"
-	"	albedo += h2u[3].w * h2u[4].rgb * (h2u[4].w > 0.5 ? alpha : 1.0);\n"
+	"	vec3 added = h2u[3].w * h2u[4].rgb * (h2u[4].w > 0.5 ? alpha : 1.0);\n"
+	"	albedo += h2u[33].y > 0.5 && h2u[1].x < 1.5 ? added * detail * h2u[1].w : added;\n"
+	"	if (h2u[33].x > 0.5) alpha = 1.0;\n"
 	"	if (h2u[1].z > 2.5 && h2u[1].z < 3.5) { fragment_color = vec4(sqrt(albedo * 0.25), 1.0); return; }\n"
 	"	fragment_color = vec4(sqrt(clamp(albedo, 0.0, 1.0)), clamp(alpha, 0.0, 1.0));\n"
 	"}\n";
@@ -797,7 +801,7 @@ static char const h3t4_lightmap_source[] =
 	"	fragment_color = vec4(clamp(lit * h2u[32].rgb, 0.0, 1.0), texture(tex0, xT0.xy * texture_scale[0].xy).a);\n"
 	"}\n";
 
-static float h3t4_uniforms[33][4];
+static float h3t4_uniforms[34][4];
 
 /* the record's slots bound (units tex4.. in order of slots[]) and its uniforms made; FALSE: one would not bind */
 H3_ALIGN static boolean h3t4_prepare(struct h3t4_record const *r, int const *slots, int slot_count, float time)
@@ -837,6 +841,17 @@ H3_ALIGN static boolean h3t4_prepare(struct h3t4_record const *r, int const *slo
 		u[0][1] = (float)r->layers;
 		u[0][2] = debug;
 		u[0][3] = multiplier;
+	}
+	{
+		static int alpha_one = -1, add_detail = -1;
+
+		if (alpha_one < 0)
+		{
+			alpha_one = h3t4_switch("HALO_H3_TEX4_ALPHA_ONE", FALSE);
+			add_detail = h3t4_switch("HALO_H3_TEX4_ADD_DETAIL", FALSE);
+		}
+		u[32][0] = alpha_one ? 1.0f : 0.0f;
+		u[32][1] = add_detail ? 1.0f : 0.0f;
 	}
 	u[1][0] = r->base_scale[0];
 	u[1][1] = r->base_scale[1];
@@ -881,7 +896,7 @@ boolean h3_tex4_texture_pass(void const *shader_environment, int normal_mode, fl
 		return FALSE;
 	if (!h3t4_prepare(r, r->kind == _h3t4_terrain ? terrain_slots : plain_slots, r->kind == _h3t4_terrain ? 9 : 3, time))
 		return FALSE;
-	halo_custom_fragment_program(h3t4_texture_source, &h3t4_uniforms[0][0], 33);
+	halo_custom_fragment_program(h3t4_texture_source, &h3t4_uniforms[0][0], 34);
 	h3t4.pass_on = TRUE;
 	return TRUE;
 }
@@ -920,7 +935,7 @@ boolean h3_tex4_lightmap_pass(void const *shader_environment, unsigned long mate
 	h3t4_uniforms[31][2] = (float)(material_color & 255) / 255.0f;
 	/* (the relief's strength: the extension's, relief_once here - Halo 3's materials) */
 	h3t4_uniforms[31][3] = (extension->flags & _h2_material_relief_once_bit) ? 1.0f : (float)h2_material_level_relief();
-	halo_custom_fragment_program(h3t4_lightmap_source, &h3t4_uniforms[0][0], 33);
+	halo_custom_fragment_program(h3t4_lightmap_source, &h3t4_uniforms[0][0], 34);
 	h3t4.pass_on = TRUE;
 	return TRUE;
 }
