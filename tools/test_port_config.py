@@ -1246,6 +1246,60 @@ def test_retired_values(program, directory, kind):
 		check(pending(case)[0] == 0 and case.get("display.glow")[0]["display.glow"] == "shafts", f"retired/{kind}: answered")
 
 
+def test_touch_controls_default(program, directory, defaults, kind):
+	"""input.touch_controls is "auto" (hidden while a controller is used) for
+	a new Android file. An older file has it commented out at "on", the
+	default it followed, or has no line, and keeps "on": written as a value
+	at the first start (no question), the same at the next. A value in a file,
+	and the environment, are kept. The other builds have no such setting."""
+	key = "input.touch_controls"
+	case = Case(program, directory / "touch_new")
+	text = fresh_file(case, kind)
+	if kind != "android":
+		check("touch_controls" not in text, f"touch/{kind}: has the setting")
+		return
+	values, _ = case.get(key)
+	check(values[key] == "auto", f"touch/{kind}: a new file is {values[key]}")
+	check(re.search(r'^# touch_controls = "auto"$', text, re.M), f"touch/{kind}: new line: {value_lines(text, 'touch_controls')}")
+	check(not value_lines(case.text(), "touch_controls")[0], f"touch/{kind}: a new file writes a value")
+	# (an older file: the line commented out at the default of the day)
+	case = Case(program, directory / "touch_older")
+	text = fresh_file(case, kind)
+	older = re.sub(r'^# touch_controls = .*$', '# touch_controls = "on"', text, flags=re.M)
+	check(older != text, f"touch/{kind}: no line to make older")
+	case.path.write_text(older)
+	values, _ = case.get(key)
+	check(values[key] == "on", f"touch/{kind}: an older file got {values[key]}")
+	check(pending(case)[0] == 0, f"touch/{kind}: an older file is asked: {pending(case)}")
+	check(value_lines(case.text(), "touch_controls")[0] == ['touch_controls = "on"'],
+		f"touch/{kind}: not written as a value: {value_lines(case.text(), 'touch_controls')}")
+	written = case.text()
+	values, _ = case.get(key)
+	check(values[key] == "on" and case.text() == written, f"touch/{kind}: the next start changed it")
+	_, output = case.run("answer", "new")
+	values, _ = case.get(key)
+	check(values[key] == "on", f"touch/{kind}: the new settings took it: {values[key]}")
+	# (values a file names, and the variable)
+	for chosen in ("on", "off", "auto"):
+		case = Case(program, directory / f"touch_named_{chosen}")
+		text = fresh_file(case, kind)
+		case.path.write_text(re.sub(r'^# touch_controls = .*$', f'touch_controls = "{chosen}"', text, flags=re.M))
+		values, _ = case.get(key)
+		check(values[key] == chosen, f"touch/{kind}: named {chosen}: {values[key]}")
+	case = Case(program, directory / "touch_environment")
+	case.path.write_text(older)
+	values, _ = case.run("get", key, environment_extra={"HALO_TOUCH_CONTROLS": "off"})
+	check(values[key] == "off", f"touch/{kind}: the variable: {values[key]}")
+	# (a file from before the setting had the touch controls on: written once)
+	case = Case(program, directory / "touch_before")
+	text = fresh_file(case, kind)
+	case.path.write_text(re.sub(r'(?:^#[^\n]*\n)*^# touch_controls = .*\n', '', text, flags=re.M))
+	check("touch_controls" not in case.text(), f"touch/{kind}: the line is still there")
+	values, _ = case.get(key)
+	check(values[key] == "on", f"touch/{kind}: a file without the line got {values[key]}")
+	check(pending(case)[0] == 0, f"touch/{kind}: a file without the line is asked")
+
+
 def test_coop_enemies_default(program, directory, defaults, kind):
 	"""network.coop_enemies_mode is "none" (the Xbox's: as many enemies as
 	alone) for a new file. An older file has it commented out at "per_player",
@@ -3797,7 +3851,8 @@ def main():
 				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs, test_renderer_round_trip, test_look,
 				test_preset_from_older_files, test_preset_xbox_and_potato, test_preset_environment, test_lighting,
 				test_hdr_row, test_opensauce_effects, test_window_keys, test_frame_rate, test_vsync_row,
-				test_playlist_downloads, test_launcher_mode, test_coop_enemies_default, test_audio_spatial):
+				test_playlist_downloads, test_launcher_mode, test_coop_enemies_default, test_touch_controls_default,
+				test_audio_spatial):
 				try:
 					test(program, directory / kind / "cases", DEFAULTS[kind], kind)
 					print(f"ok   {kind}: {test.__name__}")

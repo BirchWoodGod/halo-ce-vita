@@ -284,6 +284,10 @@ static const char *const volume_names[] = { "0", "1", "2", "3", "4", "5", "6", "
 static const char *const join_clipboard_choices[] = { "ask", "always", "never", NULL };
 static const char *const chat_show_choices[] = { "all", "team", "off", NULL };
 static const char *const chat_filter_choices[] = { "mask", "hide", "show", NULL };
+#ifdef HALO_ANDROID
+static const char *const touch_controls_choices[] = { "on", "off", "auto", NULL };
+static const char *const touch_controls_names[] = { "ON", "OFF", "AUTO", NULL };
+#endif
 static const char *const show_hide_choices[] = { "true", "false", NULL };
 static const char *const show_hide_names[] = { "SHOW", "HIDE", NULL };
 
@@ -339,6 +343,11 @@ static const struct settings_row settings_rows[] =
 	{ _in_display | _in_guide, "BUTTON STYLE", "input.button_style", _kind_choices, button_style_choices, NULL, 0, 0 },
 	{ _in_display | _in_guide, "MENU BUTTONS", "input.button_look", _kind_choices, button_look_choices, NULL, 0, 0 },
 	{ _in_display | _in_guide, "HUD BUTTONS", "input.hud_buttons", _kind_choices, hud_buttons_choices, NULL, 0, 0 },
+#endif
+#ifdef HALO_ANDROID
+	/* (Auto hides them while a controller is used) */
+	{ _in_display | _in_guide, "TOUCH CONTROLS", "input.touch_controls", _kind_choices, touch_controls_choices,
+	  touch_controls_names, 0, 0 },
 #endif
 	{ _in_display | _in_guide, "SCOREBOARD ICONS", "display.scoreboard_icons", _kind_toggle, NULL, NULL, 0, 0 },
 	{ _in_display | _in_guide, "PING METER", "display.ping_meter", _kind_toggle, NULL, NULL, 0, 0 },
@@ -1779,6 +1788,8 @@ static const struct
 	  NULL, "%" },
 	{ "input.keyboard_prompts", "KEYBOARD PROMPTS", "Show keys in prompts while you use the keyboard.", NULL, NULL,
 	  NULL },
+	{ "input.touch_controls", "TOUCH CONTROLS", "On, off, or auto: hidden while a controller is used.",
+	  "on|off|auto", NULL, NULL },
 	{ "input.gyro_aim", "GYRO AIM", "Turn the view with the gyroscope.", "false|true|zoom",
 	  "false=OFF|true=ON|zoom=ONLY ON ZOOM", NULL },
 	{ "input.gyro_sensitivity_horizontal", "GYRO HORIZONTAL", "How far the view turns left and right.",
