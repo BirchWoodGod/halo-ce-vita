@@ -283,6 +283,29 @@ boolean h3_gameplay_nearest_seat(void)
 	return !off && h3_gameplay_boarding_level_any();
 }
 
+/* (units.c's unit_find_nearby_seat, campaign round 10) on a Halo 3 level a
+driver's seat in reach wins over a passenger's seat in reach however near
+that one is: spec h3/devices.md DV-4 - at a landed Hornet's front-left and
+front-right 45 degrees, 1.6 wu, both the pilot's entry marker (0.79 ahead,
+centre) and a passenger's (0.60 ahead, 0.11 aside) are within their 1.25,
+the passenger's nearer, and the pilot's seat was entered (2 of 2). The
+nearest-seat rule above gave the passenger's (the camp rounds' "Hornet
+boarded as a passenger"). Where only a passenger's seat is in reach (a
+Warthog's passenger door, a Hornet's side at 1.0) nothing changes. The
+other Halo 3 vehicles' pairs were not measured: the Hornet's rule taken for
+all (INFERRED). distance_scale: the engine's; 0 takes this seat, a huge one
+never. HALO_H3_SEAT_DRIVER_FIRST=0: as before */
+real h3_gameplay_seat_scale(real distance_scale, boolean seat_is_driver, boolean best_is_driver)
+{
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_SEAT_DRIVER_FIRST") && !atoi(getenv("HALO_H3_SEAT_DRIVER_FIRST"));
+	if (off || !h3_gameplay_boarding_level_any() || seat_is_driver == best_is_driver)
+		return distance_scale;
+	return seat_is_driver ? 0.0f : 1.0e30f;
+}
+
 void h3_gameplay_map_loaded(void)
 {
 	/* (gameplay round 2: the grenades' damage table multipliers on the

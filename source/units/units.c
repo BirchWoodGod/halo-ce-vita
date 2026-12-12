@@ -5405,7 +5405,7 @@ short unit_find_nearby_seat(
 						seat - at a Warthog's passenger door "Hold RB to ride in Warthog",
 						Xenia -, not the driver's from 1.5 times as far; HALO_H3_NEAREST_SEAT=0:
 						as before) */
-						HALO2({ extern boolean h3_gameplay_nearest_seat(void) __attribute__((weak)); if (h3_gameplay_nearest_seat && h3_gameplay_nearest_seat()) distance_scale = 1.f; })
+						HALO2({ extern boolean h3_gameplay_nearest_seat(void) __attribute__((weak)); extern real h3_gameplay_seat_scale(real, boolean, boolean) __attribute__((weak)); if (h3_gameplay_nearest_seat && h3_gameplay_nearest_seat()) distance_scale = 1.f; if (h3_gameplay_seat_scale) distance_scale = h3_gameplay_seat_scale(distance_scale, seat_is_driver, best_seat_index != NONE && best_seat_is_driver); /* (port, Halo 3 mode, campaign round 10: a Halo 3 driver's seat in reach wins over a passenger's nearer one - spec h3/devices.md DV-4) */ })
 
 						if (best_seat_index == NONE ||
 							HALO2_ELSE(!h2_damage_rules_fast() && seat_state > best_state, seat_state > best_state) ||
