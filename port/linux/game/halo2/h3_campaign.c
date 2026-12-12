@@ -2142,8 +2142,34 @@ static struct h3cin_frame const *h3cin_frame_now(struct h3cin_scene const **scen
 another structure BSP of the map (a frigate's bridge, the sky over the
 level) switched to as it comes - in a mission made in parts -, the
 cinematic's clock held while that BSP's part is made */
+/* (h3-camp9, the camp9 audit M-4; cinematics.md CIN-9) a perspective waited here (its frames not read: no camera, a timed
+wait): the skip button - A, the jump button - ends it at the next update, as the mission's skip test does */
+static long perspective_thread = NONE, perspective_end;
+
+static void perspective_skip_update(void)
+{
+	long player = local_player_get_player_index(0);
+	long unit = player != NONE ? player_get(player)->unit_index : NONE;
+	struct object_datum *object = unit != NONE ? object_try_and_get(unit) : NULL;
+
+	if (perspective_thread == NONE || perspective_thread >= h3s.script_count)
+		return;
+	if (h3s.scripts[perspective_thread].wake_tick != perspective_end || h3s.clock >= perspective_end)
+	{
+		perspective_thread = NONE;
+		return;
+	}
+	if (object && (((struct unit_datum *)object)->unit.control_flags & FLAG(_unit_control_jump_bit)))
+	{
+		run_event("cinematic", "the perspective skipped by the jump button (%s)", h3s.scripts[perspective_thread].name);
+		h3s.scripts[perspective_thread].wake_tick = h3s.clock + 1;
+		perspective_thread = NONE;
+	}
+}
+
 static void h3cin_update(void)
 {
+	perspective_skip_update();
 	struct h3cin_scene const *scene = NULL;
 
 	if (h3cin.playing == NONE)
@@ -4990,6 +5016,8 @@ static void script_run_steps(long script, long tick)
 						"(%.1f s), the level running", s->name, h3s.scripts[step->a].name, perspectives[k].frames, perspectives[k].frames / 30.0);
 					s->pc++;
 					s->wake_tick = tick + perspectives[k].frames;
+					perspective_thread = (long)(s - h3s.scripts);
+					perspective_end = s->wake_tick;
 					return;
 				}
 				if (h3cin.list[c].scene_count > 0)

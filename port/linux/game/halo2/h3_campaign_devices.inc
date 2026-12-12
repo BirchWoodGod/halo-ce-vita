@@ -446,7 +446,7 @@ from its place along its placement's facing and against it (any facing of the st
 structure first is the back. 1: the facing is the front, -1: the other way, 0: not told apart (no front test). n3's fixed
 "+facing" was wrong on 040's factory_a_middle switches (a-040, t12/t13-040: the walker's front place was in the wall).
 Cached per control while its BSP is in */
-/* (h3-camp9) a control that rides a platform - a lift's switch on the lift: a machine that is a
+/* (h3-camp9) a control that rides a platform - a lift's switch on the lift (at its bottom or top): a machine that is a
 platform, within 2.5 units across and 2 up or down (100's tower1_eleswitch_bottom, 0.5 from tower1_elevator) */
 static boolean control_on_platform(long k)
 {
@@ -457,8 +457,12 @@ static boolean control_on_platform(long k)
 		struct h3d_machine const *machine = &h3d.machines[m];
 		float dx = machine->place[0] - h3dk.c[k].place[0], dy = machine->place[1] - h3dk.c[k].place[1];
 
+		float top = machine->path && machine->path_frames > 1 ? machine->place[2] + machine->path[machine->path_frames - 1][2] - machine->path[0][2] :
+			machine->place[2];
+
+		/* (the camp9 audit M-6: at its rest place or at its travel's end - tower1_eleswitch_top at 57.0, the lift's top) */
 		if (machine->type == 1 && dx * dx + dy * dy < 2.5f * 2.5f &&
-			fabsf(machine->place[2] - h3dk.c[k].place[2]) < 2.0f)
+			(fabsf(machine->place[2] - h3dk.c[k].place[2]) < 2.0f || fabsf(top - h3dk.c[k].place[2]) < 2.0f))
 			return TRUE;
 	}
 	return FALSE;

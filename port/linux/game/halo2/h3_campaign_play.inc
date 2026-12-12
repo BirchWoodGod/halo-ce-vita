@@ -2156,7 +2156,10 @@ static void play_update(long unit)
 			{
 				if (h3p.giant_beside_since == NONE || h3p.giant_beside_since > h3s.clock)
 					h3p.giant_beside_since = h3s.clock;
-				else if (h3s.clock - h3p.giant_beside_since >= 450 && getenv("HALO_H3_PLAY_NAV_ASSIST") && atoi(getenv("HALO_H3_PLAY_NAV_ASSIST")))
+				/* (h3-camp9, the camp9 audit H-2: a leg first - the deck assist once it kneels (buckle_phase 1/2), or after 120 s by it
+				with no leg broken, as a player who cannot break one climbs on another way) */
+				else if (h3s.clock - h3p.giant_beside_since >= ((v->gs.buckle_phase == 1 || v->gs.buckle_phase == 2) ? 90 : 3600) &&
+					getenv("HALO_H3_PLAY_NAV_ASSIST") && atoi(getenv("HALO_H3_PLAY_NAV_ASSIST")))
 				{
 					real_point3d deck = core;
 					long k, top = NONE, c;
