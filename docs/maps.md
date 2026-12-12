@@ -447,7 +447,7 @@ item's whole folder. The details are on
 
 ## SPV3
 
-SPV3's maps go in `assets_halo/spv3`. It's early, and it has its
+SPV3's maps go in `assets_halo/spv3`. It has its
 own page: [docs/spv3.md](spv3.md).
 
 ## OpenSauce maps

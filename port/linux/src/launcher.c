@@ -1248,14 +1248,14 @@ static void modes_find(void)
 		if (!SDL_strcasecmp(suffix, "mcc"))
 			continue;
 		root_path(name, path, sizeof(path));
-		/* (SPV3, early: its menus are its ui.yelo, a Custom Edition map read
+		/* (SPV3: its menus are its ui.yelo, a Custom Edition map read
 		with OpenSauce's larger tag window, port/linux/game/spv3_mode.c; only
 		with the player's own install here, never a download) */
 		if (!SDL_strcasecmp(suffix, "spv3"))
 		{
 #if defined(HALO_64BIT) && defined(HALO_CUSTOM_EDITION) && !defined(HALO_WINDOW_TRANSLATED)
 			if (posix_find_entry_case_insensitive(path, "ui.yelo", on_disk, sizeof(on_disk)))
-				mode_add("spv3", "SPV3 (early)", "SPV3", name, 1);
+				mode_add("spv3", "SPV3", "SPV3", name, 1);
 #else
 			/* (only the 64-bit desktop builds map the larger tag window its
 			maps need: port/linux/src/xbox_heap.c) */

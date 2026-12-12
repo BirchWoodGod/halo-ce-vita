@@ -1,8 +1,9 @@
 # Trying SPV3
 
 SPV3 is a campaign mod for Halo Custom Edition, made by the SPV3 team. You
-can try it in Chupathingy 0.9.2a and newer. It's early. Some things are
-missing, and we want your bug reports and logs.
+can play it in Chupathingy 0.9.2a and newer. Some things are still
+missing, and we want your bug reports and logs. Co-op is experimental and
+off by default.
 
 ## What you need
 
@@ -127,12 +128,12 @@ your own scripts and for scripts that come inside a map. See
 
 1. Start Chupathingy. With `assets_halo/spv3` in place, it opens the setup screen
    and asks how you want to play. Pick **ASK EACH TIME**.
-2. Pick **SPV3 (EARLY)**.
+2. Pick **SPV3**.
 
 You get SPV3's own menus. To play Halo again, hold **Shift** (or **Back** on a
 controller) while Chupathingy starts, and pick **VANILLA HALO**.
 
-To skip the question, set **START WITH** to **SPV3 (EARLY)** on the same
+To skip the question, set **START WITH** to **SPV3** on the same
 screen.
 
 ## What works and what doesn't yet
@@ -159,7 +160,8 @@ Not working yet:
 
 - On bgfx with Vulkan, Direct3D 11 or Direct3D 12 and MSAA on, the effects
   that need depth don't draw. OpenGL and Metal draw them.
-- In online co-op, players who join see zero of the third and fourth
+- Co-op is experimental. It is off by default (`network.opensauce_coop`).
+  In online co-op, players who join see zero of the third and fourth
   grenade types, and keep the old skies and lighting.
 - In online co-op Firefight, players who join don't get the loadout.
 
