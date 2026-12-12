@@ -234,6 +234,16 @@ wants */
 
 #include <xtl.h>
 
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+/* port: a copy's map read ahead and its cache file written behind, on
+threads of the port's own (port/linux/src/xbox_files.c), so the reads, the
+unpacking and the writes overlap; platform_file_written waits for the writes
+handed over (FALSE if one failed) and, with flush, has the drive hold them */
+BOOL platform_file_read_ahead(HANDLE handle, BOOL on);
+BOOL platform_file_write_behind(HANDLE handle, BOOL on);
+BOOL platform_file_written(HANDLE handle, BOOL flush);
+#endif
+
 /* ---------- constants */
 
 enum
@@ -777,6 +787,12 @@ static void cache_copy_initialize_file_data(
 	{
 		cache_copy_set_flag(_copy_bad_file_bit);
 	}
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+	else
+	{
+		platform_file_read_ahead(self->source_file, TRUE);
+	}
+#endif
 
 	csmemset(self->overlapped_in_use_flags, 0, sizeof(self->overlapped_in_use_flags));
 	csmemset(self->overlapped_completed_flags, 0, sizeof(self->overlapped_completed_flags));
@@ -1468,8 +1484,18 @@ static void cache_copy_initialize_read_data(
 	self->async_write_bytes_left = 0;
 	csmemset(&self->header, 0, sizeof(self->header));
 
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+	platform_file_write_behind(self->destination_file, TRUE);
+#endif
 	cache_copy_issue_write_raw(self, &self->header, sizeof(self->header), 0);
 	cache_copy_block_on_raw_write(self);
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+	/* port: the cleared header on the drive before any of the new map is
+	written over the old: a copy cut off (the power lost) leaves a cache file
+	with no map's header, which is copied again (cache_files_open_cache_files) */
+	if (!platform_file_written(self->destination_file, TRUE))
+		cache_copy_set_flag(_copy_write_failed_bit);
+#endif
 
 	match_assert(
 		"c:\\halo\\SOURCE\\cache\\cache_files_decompress_windows.c",
@@ -1857,6 +1883,14 @@ static unsigned long __stdcall simple_cache_copy_thread(
 				if (!self->write_bytes_left)
 				{
 					cache_copy_wait_for_async_io(self);
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+					/* port: the whole map on the drive before its header, which
+					says the cache file holds it; a write that failed writes no
+					header */
+					if (!platform_file_written(self->destination_file, TRUE))
+						cache_copy_set_flag(_copy_write_failed_bit);
+					else
+#endif
 					cache_copy_issue_write_raw(self, &self->header, sizeof(self->header), 0);
 				}
 			}
@@ -1865,6 +1899,21 @@ static unsigned long __stdcall simple_cache_copy_thread(
 		}
 
 		cache_copy_wait_for_async_io(self);
+#ifdef HALO_CONSOLE_COPY_OVERLAP
+		/* port: the header on the drive too, once the copy is whole; the
+		threads let go of both files */
+		if (self->destination_file && self->destination_file != INVALID_HANDLE_VALUE)
+		{
+			if (!platform_file_written(self->destination_file,
+				!self->write_bytes_left && !(self->flags & ALL_COPY_FAILURE_FLAGS)))
+			{
+				cache_copy_set_flag(_copy_write_failed_bit);
+			}
+			platform_file_write_behind(self->destination_file, FALSE);
+		}
+		if (self->source_file && self->source_file != INVALID_HANDLE_VALUE)
+			platform_file_read_ahead(self->source_file, FALSE);
+#endif
 
 		CloseHandle(self->source_file);
 		self->source_file = NULL;

@@ -1124,6 +1124,17 @@ static boolean game_precache_map(
 			globals->loading_progress = 1.0f;
 		}
 	}
+#ifdef HALO_CONSOLE_CACHE_FILES_BY_USE
+	/* port: (cache_files_windows.c) */
+	else if (blocking)
+	{
+		extern void cache_files_precache_map_used(const char *map_name);
+
+		cache_files_precache_map_used(map_name);
+		if (hold_milliseconds > 0)
+			game_loading_screen_hold(hold_start, hold_milliseconds);
+	}
+#endif
 	else if (hold_milliseconds > 0)
 	{
 		/* port: a map already in its cache file loads at once; the loading

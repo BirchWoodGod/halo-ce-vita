@@ -1221,6 +1221,39 @@ void cache_files_precache_map_end(
 	return;
 }
 
+#ifdef HALO_CONSOLE_CACHE_FILES_BY_USE
+/* port: a map loaded from the cache file it is in has the file's date set to
+now, as a copy into it does (cached_map_file_set_modification_date): the
+cache file a new map is copied over is the one of its kind used longest ago
+(cached_map_files_find_free_map), so a map played again and again is not
+copied again after two others. Kept on the drive with the file's time. Which
+file is taken is all that changes */
+void cache_files_precache_map_used(
+	const char *map_name)
+{
+	const char *cache_map_name = tag_name_strip_path(map_name);
+	short map_file_index;
+
+	if (mcc_level_name(map_name) || !cache_map_name[0])
+		return;
+	/* (the Xbox's cache files only, by name, as cached_map_files_find_map
+	finds them, without its Custom Edition map's open) */
+	for (map_file_index = 0; map_file_index < NUMBER_OF_CACHED_MAP_FILES; map_file_index++)
+	{
+		struct cached_map_file *map_file = cached_map_file_get(map_file_index);
+
+		if (map_file->file != INVALID_HANDLE_VALUE && map_file->file != NULL &&
+			map_file->header.name[0] && _stricmp(cache_map_name, map_file->header.name) == 0)
+		{
+			cached_map_file_set_modification_date(map_file_index);
+			break;
+		}
+	}
+
+	return;
+}
+#endif
+
 /* port: a copy that failed, ended with its slot holding no map (its header
 cleared), so that what the copy wrote is never taken for the map: a refused
 map's (game_precache_new_map_refusable), where the Xbox stopped for good */
