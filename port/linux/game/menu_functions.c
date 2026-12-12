@@ -10125,6 +10125,8 @@ struct host_slot
 	edited */
 	boolean field;
 	char field_text[TEXT_FIELD_LENGTH];
+	/* (its row's widget edits it) */
+	boolean editing;
 };
 
 static struct
@@ -10158,6 +10160,7 @@ static void host_view_build(short page, short slots, short focused)
 		view->arrows = FALSE;
 		view->field = FALSE;
 		view->field_text[0] = 0;
+		view->editing = FALSE;
 		if (shown == NONE)
 			continue;
 		if (page == _host_page_setup)
@@ -10262,7 +10265,10 @@ static void host_update(struct widget_instance *list)
 		if (view->arrows)
 			host_value_set(named(row, "value", 0), view->value);
 		else if (view->field)
-			text_field_show(named(row, "shown", 0), view->field_text, text_field_editing(row));
+		{
+			host_view.slots[slot].editing = text_field_editing(row);
+			text_field_show(named(row, "shown", 0), view->field_text, view->editing);
+		}
 		else
 			text_set(named(row, "shown", 0), view->value);
 	}
@@ -10446,6 +10452,22 @@ static boolean host_back(struct widget_instance *widget, boolean *widget_deleted
 	return TRUE;
 }
 
+/* a page of the editor opened in place of the one shown (any field's edit
+kept): as a screen opens with nothing before it, the screen shown is
+deleted, and the history is left as it is */
+static boolean host_page_load(short page)
+{
+	char name[64];
+
+	if (text_field_editing(NULL))
+		text_field_end(TRUE);
+	snprintf(name, sizeof(name), "pc\\chupathingy\\host\\%s", host_page_screens[page]);
+	if (!ui_widget_load_by_name_or_tag(name, NONE, NULL, NONE, NONE, NONE, 0))
+		return FALSE;
+	ui_play_audio_feedback_sound(SOUND_FORWARD);
+	return TRUE;
+}
+
 /* "port host page previous" and "next" (the editor's bumpers and
 triggers), and "port host page" (a tab's A, which a click on it sends: its
 page): the page opened in the screen's place, with no history of its own,
@@ -10483,17 +10505,59 @@ static boolean host_page_open(struct widget_instance *widget, short direction, b
 		if (page == shown)
 			return TRUE;
 	}
-	if (text_field_editing(NULL))
-		text_field_end(TRUE);
-	snprintf(name, sizeof(name), "pc\\chupathingy\\host\\%s", host_page_screens[page]);
-	/* (as a screen opens with nothing before it: the screen shown is
-	deleted, and the history is left as it is) */
-	if (!ui_widget_load_by_name_or_tag(name, NONE, NULL, NONE, NONE, NONE, 0))
+	if (!host_page_load(page))
 		return FALSE;
-	ui_play_audio_feedback_sound(SOUND_FORWARD);
 	*widget_deleted = TRUE;
 	return TRUE;
 }
+
+#ifdef HALO_GUIDE
+void pc_menu_host_view(struct menu_host_view *view)
+{
+	short slot;
+
+	memset(view, 0, sizeof(*view));
+	view->page = host_view.page;
+	view->slot_count = (short)MIN(host_view.slot_count, MENU_HOST_SLOTS);
+	view->focused = host_view.focused;
+	view->cooperative = hosting_cooperative();
+	for (slot = 0; slot < view->slot_count; slot++)
+	{
+		struct host_slot const *shown = &host_view.slots[slot];
+		wchar_t text[TEXT_FIELD_LENGTH + 2];
+
+		view->shown[slot] = shown->row != NONE;
+		if (shown->row == NONE)
+			continue;
+		view->arrows[slot] = shown->arrows;
+		wide_to_text(shown->label, view->label[slot], sizeof(view->label[slot]));
+		if (shown->field)
+		{
+			text_field_text(shown->field_text, shown->editing, text);
+			wide_to_text(text, view->value[slot], sizeof(view->value[slot]));
+		}
+		else
+			wide_to_text(shown->value, view->value[slot], sizeof(view->value[slot]));
+	}
+	wide_to_text(host_view.help, view->help, sizeof(view->help));
+}
+
+/* (a click on an editor's tab) */
+boolean pc_menu_host_page_open(short page)
+{
+	long ui_widget_port_active_screen_tag(void);
+	long tag = ui_widget_port_active_screen_tag();
+	char const *name = tag != NONE ? tag_get_name(tag) : NULL;
+	char shown[64];
+
+	if (page < 0 || page >= NUMBER_OF_HOST_PAGES || !name)
+		return FALSE;
+	snprintf(shown, sizeof(shown), "pc\\chupathingy\\host\\%s", host_page_screens[page]);
+	if (!_stricmp(name, shown))
+		return TRUE;
+	return host_page_load(page);
+}
+#endif
 
 /* ---------- Delta Profile (port/linux/game/profile_screen.c): the
 Chupathingy menus' screen of it (chupathingy/delta_profile.xml), filled

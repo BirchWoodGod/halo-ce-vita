@@ -27,6 +27,9 @@ void menu_screens_render(void);
 /* whether the menus under the screen up are drawn (a question's, over the
 screen it was asked from), or not (a page's, which covers them) */
 boolean menu_screens_over_menus(void);
+/* whether the screen up draws what the screen of widgets under it shows
+(GAME SETUP's): that screen's game data still runs each frame, undrawn */
+boolean menu_screens_widgets_shown(void);
 
 /* ---------- the screens of the other files
 
@@ -128,6 +131,45 @@ then, once it closed, the profile made with the name typed and made player
 1's (1), the keyboard cancelled (NONE), or not made (0) */
 boolean ui_widget_port_new_profile_begin(short controller);
 short ui_widget_port_new_profile_finish(void);
+
+/* ---------- GAME SETUP and the game type editor (menu_functions.c's rows,
+as the widgets show them) for their screens on the overlay
+(menu_game_setup.c): the page shown (the editor's GENERAL to INDICATORS, or
+GAME SETUP), each place's row (its label, its value, whether left and right
+change it, a text field's text as typed), the place chosen, and the help
+of the row chosen or the message in its place, as the screen of widgets'
+rows were last filled; and a page of the editor opened in the one shown's
+place, as its tab does */
+
+enum
+{
+	_menu_host_page_general,
+	_menu_host_page_players,
+	_menu_host_page_weapons,
+	_menu_host_page_vehicles,
+	_menu_host_page_indicators,
+	_menu_host_page_setup,
+	NUMBER_OF_MENU_HOST_PAGES = _menu_host_page_setup
+};
+
+#define MENU_HOST_SLOTS 10
+
+struct menu_host_view
+{
+	short page;
+	short slot_count;
+	short focused;
+	/* co-op's GAME SETUP: no game type to edit (no Y) */
+	boolean cooperative;
+	boolean shown[MENU_HOST_SLOTS];
+	boolean arrows[MENU_HOST_SLOTS];
+	char label[MENU_HOST_SLOTS][64];
+	char value[MENU_HOST_SLOTS][136];
+	char help[400];
+};
+
+void pc_menu_host_view(struct menu_host_view *view);
+boolean pc_menu_host_page_open(short page);
 
 /* a page laid out as the settings pages (Video Setup's), its parts: the
 title (NULL: none), the band and the prompts' bar; a row's back from y, height high,

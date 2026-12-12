@@ -10332,7 +10332,13 @@ void render_ui_widgets(
 			screen they were opened from is not drawn under them; a question's
 			is) */
 			if (should_render && menu_screens_active() && !menu_screens_over_menus() && !widget->widget_is_error_dialog)
+			{
 				should_render = FALSE;
+				/* (GAME SETUP's widgets still fill their rows, which the
+				overlay draws: menu_game_setup.c) */
+				if (menu_screens_widgets_shown())
+					widget_instance_game_data_recursive(widget);
+			}
 #endif
 #ifndef HALO_CONSOLE_NO_DELTA_PROFILE
 			/* (Delta Profile's screen of code too; its dialogs alone are
@@ -11797,6 +11803,13 @@ void process_ui_widgets(
 	menu_screens_update(widget_globals.active_widgets[0] != NULL);
 	if (menu_screens_active())
 	{
+#ifdef HALO_GAME_BROWSER
+		/* (GAME SETUP's screen of widgets is the screen up under the
+		overlay's: the game lobby sees it as it would, and no longer covers
+		the pregame screen GAME SETUP was opened from) */
+		if (menu_screens_widgets_shown())
+			lobby_screen_update(widget_globals.active_widgets[0] != NULL);
+#endif
 		menu_screens_process();
 
 		return;
