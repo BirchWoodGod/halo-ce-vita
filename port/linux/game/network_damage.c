@@ -387,10 +387,11 @@ struct damage_reach
 	real turn_radius;
 	unsigned long passable_materials[2];
 	boolean indirect;
-	/* ... and how fast its firer's projectile flies on average, the mean
-	of its initial and final speeds (world units a tick; 0 for none known),
-	how long it takes to the target */
-	real flight_speed;
+	/* ... and how its firer's projectile flies (its speeds, as
+	projectiles.c changes them: how long it takes to the target; an initial
+	speed of 0 for none known, or more than one projectile's that differ) */
+	struct line_of_sight_flight flight;
+	boolean flight_mixed;
 };
 
 /* the vehicle damage in the globals' falling damage block, as vehicles.c
@@ -1062,8 +1063,18 @@ static void distributed_reach_combine(
 	reach->passable_materials[0] |= other->passable_materials[0];
 	reach->passable_materials[1] |= other->passable_materials[1];
 	reach->indirect = reach->indirect || other->indirect;
-	if (other->flight_speed > 0.0f && (!(reach->flight_speed > 0.0f) || other->flight_speed < reach->flight_speed))
-		reach->flight_speed = other->flight_speed;
+	/* (two projectiles that fly differently: none known) */
+	if (other->flight_mixed)
+		reach->flight_mixed = TRUE;
+	else if (other->flight.initial_speed > 0.0f)
+	{
+		if (!(reach->flight.initial_speed > 0.0f) && !reach->flight_mixed)
+			reach->flight = other->flight;
+		else if (csmemcmp(&reach->flight, &other->flight, sizeof(reach->flight)) != 0)
+			reach->flight_mixed = TRUE;
+	}
+	if (reach->flight_mixed)
+		csmemset(&reach->flight, 0, sizeof(reach->flight));
 	if (!(reach->distance >= 0.0f) || !(other->distance >= 0.0f))
 	{
 		reach->distance = -1.0f;
@@ -1094,7 +1105,29 @@ static void distributed_projectile_flight(
 	flight->distance = -1.0f;
 	flight->ticks = (real)PLAYER_TRAIL_TICKS;
 	flight->carried_ticks = 0.0f;
-	flight->flight_speed = slowest > 0.0f ? 0.5f * (fastest + slowest) : 0.0f;
+	csmemset(&flight->flight, 0, sizeof(flight->flight));
+	flight->flight_mixed = FALSE;
+	/* (its speeds, and its slowing in the air as projectiles.c works it out:
+	projectile_calculate_deceleration, its timer to start it the damage
+	range's lower bound over its initial speed a tick) */
+	if (slowest > 0.0f && fastest < (real)REPORT_WORLD_BOUND)
+	{
+		real lower = projectile->projectile.air_damage_range_lower_bound;
+		real span = projectile->projectile.air_damage_range_upper_bound - lower;
+		real initial = projectile->projectile.initial_velocity;
+		real final = projectile->projectile.final_velocity;
+
+		flight->flight.initial_speed = initial;
+		flight->flight.final_speed = final;
+		if (initial > final && span > 0.0f)
+			flight->flight.deceleration = (initial * initial - final * final) / (2.0f * span);
+		if (lower > 0.0f && initial / lower < (real)PLAYER_TRAIL_TICKS)
+			flight->flight.deceleration_delay_ticks = (real)ceil(initial / lower);
+		if (!(flight->flight.deceleration >= 0.0f && flight->flight.deceleration < (real)REPORT_WORLD_BOUND))
+			flight->flight.deceleration = 0.0f;
+		if (!(flight->flight.deceleration_delay_ticks >= 0.0f))
+			flight->flight.deceleration_delay_ticks = 0.0f;
+	}
 	for (response_index = 0; response_index < projectile->projectile.material_responses.count; response_index++)
 	{
 		struct projectile_material_response_definition *response = TAG_BLOCK_GET_ELEMENT(
@@ -1269,7 +1302,8 @@ static byte distributed_projectile_deals(
 
 		distributed_projectile_flight(projectile, &flight);
 		/* (how long it takes is its own flight's, not what it sets off) */
-		from_here.flight_speed = flight.flight_speed;
+		from_here.flight = flight.flight;
+		from_here.flight_mixed = FALSE;
 		if (!(flight.distance >= 0.0f) || !(from_here.distance >= 0.0f))
 		{
 			from_here.distance = -1.0f;
@@ -2202,19 +2236,40 @@ static short distributed_add_shot_starts(
 	return count;
 }
 
+/* how fast the player (or what they ride) went at the tick, world units a
+tick: the history's, or the trail's nearest point at or before it; 0 for
+none kept */
+static real distributed_shooter_speed_at(
+	short player_index,
+	long time)
+{
+	struct damage_history_tick const *tick = &damage_history[time & (TARGET_HISTORY_TICKS - 1)];
+	struct damage_trail_point const *point;
+	long trail_time;
+
+	if (tick->time == time)
+		return MAX(tick->objects[player_index][0].speed, tick->objects[player_index][1].speed);
+	trail_time = time - time % PLAYER_TRAIL_INTERVAL_TICKS;
+	point = &damage_trails[player_index][(trail_time / PLAYER_TRAIL_INTERVAL_TICKS) & (PLAYER_TRAIL_POINTS - 1)];
+	return point->time == trail_time && point->time != NONE ? point->speed : 0.0f;
+}
+
 /* the points a shot is tried from: where the host had the player could see
 and fire from, rewound to where the client fired (the report's stamp and
 that machine's round trip: line_of_sight_rewind_window), the tick it is
 rewound to first, then the ticks of its jitter outward from it, spread
-evenly when there are more ticks than samples; then before them for as long
-as what they fired took to fly to the target: its longest flight in the
-share of its range the target is from there (all of it when its range has
-no bound), and a few ticks more */
+evenly when there are more ticks than samples; then before them for the
+projectile's flight to the impact: where its tags say how fast it flies
+straight, the ticks a shot from where the player was then lands within
+those of the round trip (line_of_sight_flight_lands); else its longest
+flight in the share of its range the target is from there (all of it when
+its range has no bound), and a few ticks more */
 static short distributed_shot_starts(
 	short player_index,
 	long host_time,
 	struct damage_reach const *fired_reach,
 	real_point3d const *target_center,
+	real_point3d const *impact,
 	struct line_of_sight_point starts[MAXIMUM_SHOT_STARTS],
 	struct line_of_sight_rewind *window)
 {
@@ -2269,35 +2324,71 @@ static short distributed_shot_starts(
 		}
 	}
 	/* (the flight before them) */
-	if (fired_reach->ticks > 0.0f)
+	window->first = window->core_first;
+	if (count == 0 || !(fired_reach->ticks > 0.0f))
+		return count;
+	if (fired_reach->flight.initial_speed > 0.0f && !(fired_reach->turn_radius > 0.0f))
 	{
-		flight_ticks = fired_reach->ticks < (real)PLAYER_TRAIL_TICKS ? fired_reach->ticks : (real)PLAYER_TRAIL_TICKS;
-		if (count > 0 && fired_reach->distance > 0.0f)
-		{
-			real dx = target_center->x - starts[0].x;
-			real dy = target_center->y - starts[0].y;
-			real dz = target_center->z - starts[0].z;
-			real distance = (real)sqrt(dx * dx + dy * dy + dz * dz);
-			real share = distance / fired_reach->distance;
+		/* (one that flies straight at the speeds its tags give: the ticks
+		before them that a shot from where the shooter was then lands within
+		them, the most recent first, spread evenly over them; none of the
+		ticks it would have landed after the report, nor long before) */
+		long lands[PLAYER_TRAIL_TICKS];
+		short land_count = 0;
+		long limit = (long)MIN(fired_reach->ticks, (real)PLAYER_TRAIL_TICKS) + LINE_OF_SIGHT_FLIGHT_SLACK_TICKS;
+		long time;
+		short samples = SHOT_SAMPLES_IN_FLIGHT;
+		short sample;
 
-			/* (at its average speed, where its tags say how fast it flies; else
-			its longest flight in the share of its range, half that for a
-			straight one (its range's ticks are a lob's), and for one that
-			does not home in a second at most) */
-			if (fired_reach->flight_speed > 0.0f && !(fired_reach->turn_radius > 0.0f))
-				flight_ticks = MIN(flight_ticks, distance / fired_reach->flight_speed);
-			else
-			{
-				flight_ticks = flight_ticks * MIN(share, 1.0f);
-				if (!(fired_reach->fall > 0.0f) && !(fired_reach->turn_radius > 0.0f))
-					flight_ticks *= 0.5f;
-				if (!(fired_reach->turn_radius > 0.0f))
-					flight_ticks = MIN(flight_ticks, (real)SHOT_STRAIGHT_FLIGHT_MAXIMUM_TICKS);
-			}
-			flight_ticks += (real)SHOT_FLIGHT_SLACK_TICKS;
+		for (time = window->core_first - 1; time >= oldest && window->core_first - time <= limit &&
+			land_count < PLAYER_TRAIL_TICKS; time--)
+		{
+			struct damage_sight live;
+			struct damage_sight const *sight = distributed_sight_at(player_index, time, &live);
+			real fewest;
+			real most;
+
+			if (!sight)
+				continue;
+			line_of_sight_flight_ticks(&fired_reach->flight,
+				(real)sqrt(distributed_distance_squared(&sight->points[0], impact)),
+				distributed_shooter_speed_at(player_index, time), (real)PLAYER_TRAIL_TICKS, &fewest, &most);
+			if (line_of_sight_flight_lands(time, fewest, most, window))
+				lands[land_count++] = time;
 		}
+		if (land_count == 0)
+			return count;
+		window->first = lands[land_count - 1];
+		if (land_count < samples)
+			samples = land_count;
+		for (sample = 0; sample < samples; sample++)
+		{
+			long index = samples > 1 ? (long)(land_count - 1) * sample / (samples - 1) : 0;
+
+			count = distributed_add_shot_starts(player_index, lands[index], starts, count);
+		}
+		return count;
 	}
-	line_of_sight_rewind_window(host_time, now, round_trip, jitter, flight_ticks, oldest, window);
+	/* (else for its longest flight in the share of its range the target is
+	from there (all of it when its range has no bound), half that for a
+	straight one (its range's ticks are a lob's), and for one that does not
+	home in a second at most; and a few ticks more) */
+	flight_ticks = fired_reach->ticks < (real)PLAYER_TRAIL_TICKS ? fired_reach->ticks : (real)PLAYER_TRAIL_TICKS;
+	if (fired_reach->distance > 0.0f)
+	{
+		real dx = target_center->x - starts[0].x;
+		real dy = target_center->y - starts[0].y;
+		real dz = target_center->z - starts[0].z;
+		real distance = (real)sqrt(dx * dx + dy * dy + dz * dz);
+
+		flight_ticks = flight_ticks * MIN(distance / fired_reach->distance, 1.0f);
+		if (!(fired_reach->fall > 0.0f) && !(fired_reach->turn_radius > 0.0f))
+			flight_ticks *= 0.5f;
+		if (!(fired_reach->turn_radius > 0.0f))
+			flight_ticks = MIN(flight_ticks, (real)SHOT_STRAIGHT_FLIGHT_MAXIMUM_TICKS);
+		flight_ticks += (real)SHOT_FLIGHT_SLACK_TICKS;
+	}
+	window->first = MAX(oldest, window->core_first - (long)ceil(flight_ticks));
 	if (window->first < window->core_first)
 	{
 		long first = window->first;
@@ -2394,7 +2485,8 @@ static int distributed_report_in_sight(
 		short start_count;
 
 		center.x = sight_target.center.x, center.y = sight_target.center.y, center.z = sight_target.center.z;
-		start_count = distributed_shot_starts(player_index, report->host_time, fired_reach, &center, starts, window);
+		start_count = distributed_shot_starts(player_index, report->host_time, fired_reach, &center,
+			&report->damage.origin, starts, window);
 
 		context.flags = SHOT_SIGHT_COLLISION_FLAGS;
 		context.passable_materials = fired_reach->passable_materials;

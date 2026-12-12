@@ -265,6 +265,20 @@ static struct
 	real kill_interval;
 	real shoot_interval;
 	boolean shoot_walls;
+	/* debug.network_test_shoot_flight, debug.network_test_shoot_weapon: the
+	shots land after their projectile's flight (each one fired, not yet
+	landed: its shooter's player NONE for none), from the carried weapon whose
+	tag's name has that in it */
+	boolean shoot_flight;
+	char shoot_weapon[64];
+	struct
+	{
+		long player_index;
+		long target_index;
+		long damage_index;
+		long land_time;
+		long fired_host_time;
+	} shots_in_flight[16];
 	real vehicle_time;
 	real pickup_time;
 	/* debug.network_test_pickup_every, debug.network_test_items; and the
@@ -497,6 +511,15 @@ static void network_test_read_settings(
 	network_test.kill_interval = (real)config_real("debug.network_test_kill");
 	network_test.shoot_interval = (real)config_real("debug.network_test_shoot");
 	network_test.shoot_walls = config_boolean("debug.network_test_shoot_walls") != 0;
+	network_test.shoot_flight = config_boolean("debug.network_test_shoot_flight") != 0;
+	snprintf(network_test.shoot_weapon, sizeof(network_test.shoot_weapon), "%s",
+		config_string("debug.network_test_shoot_weapon"));
+	{
+		short shot;
+
+		for (shot = 0; shot < NUMBEROF(network_test.shots_in_flight); shot++)
+			network_test.shots_in_flight[shot].player_index = NONE;
+	}
 	network_test.vehicle_time = (real)config_real("debug.network_test_vehicle");
 	network_test.pickup_time = (real)config_real("debug.network_test_pickup");
 	network_test.pickup_every = (real)config_real("debug.network_test_pickup_every");
@@ -757,6 +780,95 @@ static void network_test_log_players(
 	}
 }
 
+/* how many ticks the projectile takes to fly the distance, as projectiles.c
+moves it in the air (its initial speed, slowed once its timer runs out
+toward its final speed, its gravity aside); -1 when it does not get there
+within ten seconds */
+static real network_test_projectile_flight_ticks(
+	struct projectile_definition const *projectile,
+	real distance)
+{
+	real initial = projectile->projectile.initial_velocity;
+	real final = projectile->projectile.final_velocity;
+	real lower = projectile->projectile.air_damage_range_lower_bound;
+	real span = projectile->projectile.air_damage_range_upper_bound - lower;
+	real deceleration = initial != final && span != 0.0f ? (initial * initial - final * final) / (2.0f * span) : 0.0f;
+	real timer = lower > 0.0f ? 0.0f : 1.0f;
+	real timer_delta = lower > 0.0f && initial > 0.0f ? lower / initial : 0.0f;
+	real speed = initial;
+	real covered = 0.0f;
+	long tick;
+
+	for (tick = 0; tick < 10 * TICKS_PER_SECOND; tick++)
+	{
+		real next = speed;
+		real average = speed;
+
+		timer += timer_delta;
+		if (timer >= 1.0f && speed > final && deceleration != 0.0f)
+		{
+			next = speed - deceleration;
+			if (next <= final)
+				next = final * 0.99f;
+			average = 0.5f * (speed + next);
+		}
+		else if (speed < final && speed > 0.0f)
+			next = average = final * 0.99f;
+		if (average > 0.0f && covered + average >= distance)
+			return (real)tick + (distance - covered) / average;
+		covered += average;
+		speed = next;
+	}
+	return -1.0f;
+}
+
+/* the shots in flight that land now: each hits its target as it is now,
+from its shooter (as the shot's impact would), unless one of them is gone */
+static void network_test_land_shots(
+	void)
+{
+	short shot;
+
+	for (shot = 0; shot < NUMBEROF(network_test.shots_in_flight); shot++)
+	{
+		long player_index = network_test.shots_in_flight[shot].player_index;
+		struct player_datum *player;
+		struct object_datum *target_object;
+		struct damage_data damage;
+		real_vector3d direction;
+
+		if (player_index == NONE || game_time_get() < network_test.shots_in_flight[shot].land_time)
+			continue;
+		network_test.shots_in_flight[shot].player_index = NONE;
+		player = (struct player_datum *)datum_try_and_get(player_data, player_index);
+		target_object = (struct object_datum *)object_try_and_get_and_verify_type(
+			network_test.shots_in_flight[shot].target_index, _object_mask_unit);
+		if (!player || player->unit_index == NONE || !target_object ||
+			TEST_FLAG(target_object->object.damage_flags, _object_dead_bit))
+		{
+			platform_log("network test: the shot fired at host tick %ld is lost",
+				network_test.shots_in_flight[shot].fired_host_time);
+			continue;
+		}
+		damage_data_new(&damage, network_test.shots_in_flight[shot].damage_index);
+		damage.owner_player_index = player_index;
+		damage.owner_object_index = player->unit_index;
+		damage.owner_team_index = object_get(player->unit_index)->object.owner_team_index;
+		damage.origin = target_object->object.position;
+		damage.epicenter = target_object->object.position;
+		direction.i = target_object->object.position.x - object_get(player->unit_index)->object.position.x;
+		direction.j = target_object->object.position.y - object_get(player->unit_index)->object.position.y;
+		direction.k = target_object->object.position.z - object_get(player->unit_index)->object.position.z;
+		normalize3d(&direction);
+		damage.direction = direction;
+		damage.scale = 1.0f;
+		scenario_location_from_point(&damage.location, &damage.epicenter);
+		object_cause_damage(&damage, network_test.shots_in_flight[shot].target_index, NONE, NONE, NONE, NULL);
+		platform_log("network test: the shot fired at host tick %ld lands (host tick %ld)",
+			network_test.shots_in_flight[shot].fired_host_time, distributed_latest_host_time());
+	}
+}
+
 /* each of this machine's players hits the next player with their weapon's
 projectile, as its impact would, when it is within the projectile's reach
 (as a real shot is: the host checks it) */
@@ -784,6 +896,7 @@ static void network_test_shoot(
 		real_vector3d direction;
 		boolean in_sight;
 		boolean walled;
+		long trigger_projectile_index = NONE;
 
 		if (player->local_player_index == NONE || player->unit_index == NONE)
 			continue;
@@ -803,6 +916,24 @@ static void network_test_shoot(
 			continue;
 		}
 		weapon_index = unit->unit.weapon_object_indices[unit->unit.current_weapon_index];
+		/* (debug.network_test_shoot_weapon: a carried weapon whose tag's
+		name has that in it, where one does) */
+		if (network_test.shoot_weapon[0])
+		{
+			short slot;
+
+			for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+			{
+				long carried_index = unit->unit.weapon_object_indices[slot];
+
+				if (carried_index != NONE &&
+					strstr(tag_get_name(object_get(carried_index)->definition_index), network_test.shoot_weapon))
+				{
+					weapon_index = carried_index;
+					break;
+				}
+			}
+		}
 		if (weapon_index == NONE)
 			continue;
 		weapon = weapon_definition_get(object_get(weapon_index)->definition_index);
@@ -813,6 +944,7 @@ static void network_test_shoot(
 			{
 				struct projectile_definition *projectile = projectile_definition_get(trigger->projectile.index);
 
+				trigger_projectile_index = trigger->projectile.index;
 				damage_index = projectile->projectile.impact_damage.index;
 				/* (how far it flies: its range, or at its speed for as long as
 				its timer runs; none for no bound, network_damage.c) */
@@ -916,6 +1048,36 @@ static void network_test_shoot(
 					&collision);
 			}
 			--global_current_collision_user_depth;
+		}
+		/* (debug.network_test_shoot_flight: a projectile's lands as long
+		after as it takes to fly there, at the target as it is then) */
+		if (!melee && network_test.shoot_flight && trigger_projectile_index != NONE)
+		{
+			real_point3d camera;
+			real ticks;
+			short shot;
+
+			unit_get_camera_position(player->unit_index, &camera);
+			ticks = network_test_projectile_flight_ticks(projectile_definition_get(trigger_projectile_index),
+				(real)sqrt(distance_squared3d(&camera, &target_object->object.position)));
+			for (shot = 0; shot < NUMBEROF(network_test.shots_in_flight); shot++)
+			{
+				if (network_test.shots_in_flight[shot].player_index == NONE)
+					break;
+			}
+			if (ticks < 0.0f || shot == NUMBEROF(network_test.shots_in_flight))
+				continue;
+			network_test.shots_in_flight[shot].player_index = iterator.datum_index;
+			network_test.shots_in_flight[shot].target_index = target->unit_index;
+			network_test.shots_in_flight[shot].damage_index = damage_index;
+			network_test.shots_in_flight[shot].land_time = game_time_get() + (long)ceil(ticks);
+			network_test.shots_in_flight[shot].fired_host_time = distributed_latest_host_time();
+			platform_log("network test: player %ld fires at player %ld%s%s (host tick %ld), landing in %ld ticks",
+				(long)DATUM_INDEX_TO_ABSOLUTE_INDEX(iterator.datum_index),
+				(long)(target - (struct player_datum *)xbox_pointer(player_data->data)),
+				in_sight ? "" : " through a wall", walled ? " (hidden)" : "", distributed_latest_host_time(),
+				(long)ceil(ticks));
+			continue;
 		}
 		damage_data_new(&damage, damage_index);
 		damage.owner_player_index = iterator.datum_index;
@@ -2098,6 +2260,8 @@ void network_test_update(
 #endif
 	if (network_test.melee_interval > 0.0f && game_in_progress() && !main_menu_loaded)
 		network_test_melee();
+	if (network_test.shoot_flight && game_in_progress() && !main_menu_loaded)
+		network_test_land_shots();
 	/* (once a tick: the elevator's riders are logged tick by tick) */
 	if (network_test.elevator_interval > 0.0f && game_in_progress() && !main_menu_loaded &&
 		game_time_get() != network_test.elevator_ticked)

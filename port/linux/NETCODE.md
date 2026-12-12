@@ -649,7 +649,12 @@ a pregame keep-alive every five seconds from the host
      nearest tick; the host keeps it from the client's input messages, the
      same stamp and the same clock), and looks at the ticks around that one
      as far as twice the round trip's jitter and a tick more, never before
-     the stamp nor after now, then back for as long as the projectile flies
+     the stamp nor after now, then back for the projectile's flight: where
+     its tags say how it flies straight, only the ticks a shot from where
+     the host had the shooter then lands within those (its fewest and most
+     ticks to the impact at its own speeds, as the game slows it, with the
+     shooter's speed carried with or against it, a share and two ticks
+     either way), else for its longest flight in the share of its range
      (their view, their head, or the gun of the vehicle seat they drive or
      gun, each tick of the history and every third of the trail, and the
      host's copy as it is now when the report comes before this tick's is
@@ -844,7 +849,12 @@ two machines' views of one game can be compared. `debug.network_test_kill`,
 `debug.network_test_shoot`, `debug.network_test_vehicle` and
 `debug.network_test_pickup` script kills, hits, a vehicle ride and a weapon
 swap the bots' wandering does not reach (`debug.network_test_pickup_weapon`
-picks the weapon: the first whose tag name has it in it, as "sniper"), and `debug.network_test_score`
+picks the weapon: the first whose tag name has it in it, as "sniper"; with
+`debug.network_test_shoot_weapon` the test shots use the carried weapon whose
+tag name has that in it, and with `debug.network_test_shoot_flight` each
+lands as long after it is fired as its projectile takes to fly there, at
+the target as it is then, so the host's look back for a projectile's flight
+is tested), and `debug.network_test_score`
 shortens the game, to test the next (`host:<map>:<variant>,<variant>...`
 plays the variants in turn, the next once a game is over, as the host's
 button on the scores does). `local:<map>[:<variant>...]` sets up a split
