@@ -7219,6 +7219,7 @@ static int walk_switch_on(int which);
 static void walk_log_go_to(struct rt_command_script const *c, char const *name, char const *what, real_point3d const *point, real_point3d const *origin);
 static boolean walk_driving(long actor_index);
 static boolean walk_stopped_at_end(long actor_index);
+static boolean walk_blocked_near_end(long actor_index);
 static boolean walk_on_foot_go_to(struct rt_command_script const *c, char const *name);
 
 H2_ALIGN static short cs_go_to_step(struct rt_command_script *c, struct rt_cs_action *action)
@@ -7339,7 +7340,8 @@ H2_ALIGN static short cs_go_to_step(struct rt_command_script *c, struct rt_cs_ac
 	of letting go (h2-build8 dev2: 0.194 rest from a 0.2 stop), so the walk stops at the rest distance itself, 0.13
 	(WALK_GO_TO_STOP, INFERRED). Level distance. No 0.6 tolerance, no 0.25 stand-in) */
 	if (walk_arrive ? (origin.x - point.x) * (origin.x - point.x) + (origin.y - point.y) * (origin.y - point.y) <=
-			(game_time_get() == action->started || !walk_driving(c->actor_index) || (c->move_framed && walk_stopped_at_end(c->actor_index)) ?
+			(walk_blocked_near_end(c->actor_index) ? 0.6f * 0.6f :
+			game_time_get() == action->started || !walk_driving(c->actor_index) || (c->move_framed && walk_stopped_at_end(c->actor_index)) ?
 				0.2f * 0.2f : WALK_GO_TO_STOP * WALK_GO_TO_STOP) &&
 			fabsf(origin.z - point.z) <= 1.5f :
 		(distance_squared(&origin, &point) <= tolerance * tolerance ||
@@ -14728,7 +14730,8 @@ H2_ALIGN static void nav_read(struct h2_cache *cache)
 			if (HALO_ENV_ONCE("HALO_H2_AI_DEBUG"))
 				platform_log("h2 ai: bsp %ld: %ld pathfinding hints, %ld hops", b, hint_count, n->hop_count);
 			/* (h2-build8: every hint's type, next and named link (words 0, 1, 2 - read off 01a's chain 827 -> 826 -> 825
-			naming 27081 / 27080 / 26260, answers.md R6-1)) */
+			naming 27081 / 27080 / 26260, answers.md R6-1; the layout INFERRED from that one chain of three - a wrong read
+			fails the joining link's side test and joins nothing)) */
 			if (hint_count > 0 && hint_count < 65535)
 			{
 				n->hint_type = malloc(sizeof(short) * (size_t)hint_count);
@@ -14771,33 +14774,6 @@ H2_ALIGN static void nav_read(struct h2_cache *cache)
 		}
 		platform_log("h2 ai: bsp %ld: navigation mesh of %ld sectors (%ld broken rings), %ld links, %ld vertices", b, sector_count, broken,
 			link_count, vertex_count);
-		/* (h2-build8 development: HALO_H2_WALK_DUMP="link,link,..;hint,hint,.." - raw records, for reading the hint layout) */
-		if (getenv("HALO_H2_WALK_DUMP") && b == 0)
-		{
-			char const *d = getenv("HALO_H2_WALK_DUMP");
-			long hint_count = 0;
-			unsigned long hints = 0;
-			int part = 0;
-
-			h2_cache_block(cache, data + 0x38, 0x14, &hint_count, &hints);
-			while (*d)
-			{
-				long v = strtol(d, (char **)&d, 10);
-				unsigned char const *p = part == 0 ? h2_cache_at(cache, links + 0x10 * (unsigned long)v, 0x10) :
-					h2_cache_at(cache, hints + 0x14 * (unsigned long)v, 0x14);
-				int q;
-				char line[200];
-				int at = 0;
-
-				for (q = 0; p && q < (part == 0 ? 0x10 : 0x14); q += 2)
-					at += snprintf(line + at, sizeof(line) - (size_t)at, " %5d", (int)(short)get16(p + q));
-				platform_log("h2 walk dump: %s %ld:%s", part == 0 ? "link" : "hint", v, line);
-				if (*d == ';')
-					part = 1;
-				if (*d)
-					d++;
-			}
-		}
 	}
 }
 
@@ -15135,7 +15111,7 @@ static short nav_path_search(struct rt_nav *n, real_point3d const *from, real_po
 					real diameter = 2.0f * MAX(0.2f, n->settings.radius);
 
 					/* (h2-build8, AM-R19: the walk's searches step over 0x800 lips - only lips: faces no higher than 0.2 wu
-					(R6-1: walking steps never exceed ~0.1); a taller vertical face is a drop or a wall) */
+					(R6-1: walking steps never exceed ~0.1; the 0.2 INFERRED); a taller vertical face is a drop or a wall) */
 					if ((!(n->sector_flags[other] & 1) && !(n->walk_joins && (n->sector_flags[other] & 0x800) &&
 						n->bounds[6 * other + 5] - n->bounds[6 * other + 4] <= 0.2f)) ||
 						((n->sector_flags[current] & 0x1000) && (n->sector_flags[other] & 0x1000)) || ((l->flags & 0x80) &&
@@ -15209,10 +15185,9 @@ static short nav_path_search(struct rt_nav *n, real_point3d const *from, real_po
 	route's end) */
 	if (current != goal)
 	{
-		/* (on foot, a goal no search reaches has no route - Halo 2's path,
-		0x270930, ends at the nearest node only within the destination's
-		radius: a Marine whose position no route reaches stays. A search
-		cut short by its limit - the Vita's - still walks the nearest) */
+		/* (on foot, a goal no search reaches has no route: a Marine whose position no route reaches stays. A search cut
+		short by its limit - the Vita's - still walks the nearest. h2-build8 (audit L-8): the code address this comment
+		once cited is removed - it was not from our own measurement; the rule itself is unchanged, TO RE-DERIVE) */
 		if (n->use_hops && !n->foot_rules_old && !cut_short)
 			return 0;
 		if (closest == NONE || closest == start)
@@ -16369,6 +16344,13 @@ H2_ALIGN void h2_ai_game_state_reverted(
 	}
 	for (i = 0; i < RT_MAXIMUM_ACTORS; i++)
 		rt.actor_location[i] = NONE;
+	/* (h2-build8, audit M-1: the walks' tick stamps and plans belong to the timeline left behind - a revert walks as
+	a fresh load does. The allocations are kept) */
+	for (i = 0; i < RT_MAXIMUM_ACTORS; i++)
+	{
+		if (rt.walks[i])
+			memset(rt.walks[i], 0, sizeof(*rt.walks[i]));
+	}
 	for (i = 0; i < RT_MAXIMUM_FLYERS; i++)
 		rt.flyers[i].used = FALSE;
 	rt.dropped_count = 0;

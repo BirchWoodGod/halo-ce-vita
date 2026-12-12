@@ -83,6 +83,7 @@ void h2_spec_probe_tick_end(void);
 boolean h2_vehicle_boost_capable(long vehicle_index);
 static unsigned long spec_generation(void);
 static void spec_flip_try(long slot, long unit_index);
+static boolean spec_flip_tank(long definition_index);
 static real spec_vehicle_speed_before(long vehicle_index, real now);
 
 enum
@@ -804,7 +805,10 @@ static void spec_warthog_reverse(long vehicle_index, struct unit_datum *vehicle)
 					real dy = other->object.bounding_sphere_center.y - vehicle->object.bounding_sphere_center.y;
 					real d = sqrtf(dx * dx + dy * dy);
 
+					/* (audit L-3: measured against a parked Scorpion only (R5-3, n 3): the stop for a tank no one drives -
+					a Scorpion, a Wraith (the Wraith INFERRED); a parked light vehicle keeps this engine's push) */
 					if (others.index == vehicle_index || other->unit.driver_object_index != NONE || TEST_FLAG(other->object.damage_flags, _object_dead_bit) ||
+						!spec_flip_tank(other->definition_index) ||
 						-(dx * vehicle->object.forward.i + dy * vehicle->object.forward.j) <= 0.0f ||
 						d > vehicle->object.bounding_sphere_radius + other->object.bounding_sphere_radius || d >= best)
 					{
@@ -1167,6 +1171,7 @@ void h2_spec_seat_look(long unit_index, short local_player_index, real stick_yaw
 		0.6 -> 8.2, 0.7 -> 14.4, 0.8 -> 27.3 steady; 0.9 starts at 48 and grows 2.67 deg/s an update to 106.5; 1.0
 		starts at 40 % and grows 2.6 % an update to the top (V-4b, as before). Between the rows: interpolated, as the
 		answer says - not a blend of one curve. The time held counts above 0.8, where the rows ramp) */
+		/* (the row at 0.25 -> 0 is INFERRED: no data below 0.5) */
 		static real const rows[][2] = { { 0.25f, 0.0f }, { 0.5f, 4.7f / 150.0f }, { 0.6f, 8.2f / 150.0f }, { 0.7f, 14.4f / 150.0f },
 			{ 0.8f, 27.3f / 150.0f } };
 		real held = spec_look[local_player_index].held;
@@ -1641,6 +1646,9 @@ static unsigned long spec_flip_generation;
 enum { SPEC_FLIP_UPDATES_OLD = 38 };
 /* (h2-build8, FLIP_GROUND - R5-6: upright 41 updates after the press, as spec4's +41; h2-build7's 38 gave +38) */
 #define SPEC_FLIP_UPDATES (sw.flip_ground ? 41 : SPEC_FLIP_UPDATES_OLD)
+/* (audit L-2, answers.md R6-4: a Wraith upright at +55) */
+#define SPEC_FLIP_UPDATES_MOST (sw.flip_ground ? 55 : SPEC_FLIP_UPDATES_OLD)
+#define SPEC_FLIP_UPDATES_OF(vehicle) (sw.flip_ground && !strncmp(spec_short_name(object_get(vehicle)->definition_index), "wraith", 6) ? 55 : SPEC_FLIP_UPDATES)
 
 static boolean spec_flip_tank(long definition_index)
 {
@@ -1715,9 +1723,9 @@ static void spec_flip_try(long slot, long unit_index)
 		}
 		for (k = 0; k < 4; k++)
 		{
-			if (spec_flip[k].vehicle == objects.index && tick - spec_flip[k].start <= SPEC_FLIP_UPDATES && tick >= spec_flip[k].start)
+			if (spec_flip[k].vehicle == objects.index && tick - spec_flip[k].start <= SPEC_FLIP_UPDATES_MOST && tick >= spec_flip[k].start)
 				free_slot = -2;
-			else if (free_slot == -1 && (spec_flip[k].vehicle == 0 || tick - spec_flip[k].start > SPEC_FLIP_UPDATES || tick < spec_flip[k].start))
+			else if (free_slot == -1 && (spec_flip[k].vehicle == 0 || tick - spec_flip[k].start > SPEC_FLIP_UPDATES_MOST || tick < spec_flip[k].start))
 				free_slot = k;
 		}
 		if (free_slot < 0)
@@ -1753,7 +1761,11 @@ static void spec_flips_update(void)
 		real angle, sine_value, cosine_value, length;
 		real_point3d position;
 
-		if (spec_flip[k].vehicle == 0 || n < 1 || n > SPEC_FLIP_UPDATES || !(vehicle = object_try_and_get(spec_flip[k].vehicle)))
+		if (spec_flip[k].vehicle == 0 || n < 1 || n > SPEC_FLIP_UPDATES_MOST || !(vehicle = object_try_and_get(spec_flip[k].vehicle)))
+			continue;
+		long flip_length = SPEC_FLIP_UPDATES_OF(spec_flip[k].vehicle);
+
+		if (n > flip_length)
 			continue;
 		/* (the turn from its overturned attitude to upright about the horizontal axis up0 x z, this step's share) */
 		cross_product3d(&spec_flip[k].up0, &z, &axis);
@@ -1765,7 +1777,7 @@ static void spec_flips_update(void)
 			if (normalize3d(&axis) < 0.001f)
 				axis.i = 1.0f, axis.j = 0.0f, axis.k = 0.0f;
 		}
-		angle = acosf(PIN(spec_flip[k].up0.k, -1.0f, 1.0f)) * (real)n / (real)SPEC_FLIP_UPDATES;
+		angle = acosf(PIN(spec_flip[k].up0.k, -1.0f, 1.0f)) * (real)n / (real)flip_length;
 		sine_value = sinf(angle), cosine_value = cosf(angle);
 		up = spec_flip[k].up0, forward = spec_flip[k].forward0;
 		rotate_vector_about_axis(&up, &axis, sine_value, cosine_value);
@@ -1773,12 +1785,12 @@ static void spec_flips_update(void)
 		normalize3d(&up);
 		normalize3d(&forward);
 		position = vehicle->object.position;
-		if (n <= SPEC_FLIP_UPDATES / 2)
+		if (n <= flip_length / 2)
 			position.z += 0.025f;
 		vehicle->object.translational_velocity.i = vehicle->object.translational_velocity.j = vehicle->object.translational_velocity.k = 0.0f;
 		vehicle->object.angular_velocity.i = vehicle->object.angular_velocity.j = vehicle->object.angular_velocity.k = 0.0f;
 		object_set_position(spec_flip[k].vehicle, &position, &forward, &up);
-		if (sw.log && (n == 1 || n == SPEC_FLIP_UPDATES))
+		if (sw.log && (n == 1 || n == flip_length))
 			platform_log("h2 spec play %ld: flip %lx step %ld: up %.2f %.2f %.2f", tick, (unsigned long)spec_flip[k].vehicle, n, up.i, up.j, up.k);
 	}
 }
@@ -1825,8 +1837,8 @@ void h2_spec_play_melee_strike(long biped_index, long weapon_index, char *ticks,
 	k1 = spec_melee_k1(weapon_index, second);
 	/* (h2-build8, MELEE_SPEED - answers.md R5-1, every hit: the strike lands 8 updates after the press; the press acts
 	the update after the one it is seen in (ACTION), so the action update + 7. h2-build7's k1 gave +6) */
-	if (sw.melee_speed && k1 > 0)
-		k1 = 7;
+	if (sw.melee_speed && k1 > 0 && weapon_index != NONE && !strcmp(spec_short_name(object_get(weapon_index)->definition_index), "battle_rifle"))
+		k1 = 7;   /* (audit M-4: measured for the battle rifle only; the other weapons keep their table) */
 	if (k1 <= 0 || *ticks < k1)
 		return;
 	if (sw.log)
