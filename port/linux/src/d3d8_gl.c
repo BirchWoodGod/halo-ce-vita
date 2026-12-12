@@ -9799,6 +9799,7 @@ static struct
 	/* (rfix3: the frame after the particles and contrails, h3_frame_particles_mark: kept this frame) */
 	GLuint particles;
 	BOOL particles_valid;
+	GLsizei particles_width, particles_height;
 	/* (the main menu: the frame as h3_frame_keep copied it, before that menu's effects were drawn) */
 	GLuint kept;
 	GLsizei kept_width, kept_height;
@@ -9890,6 +9891,16 @@ static void h3_frame_particles_mark(void)
 	height = (GLsizei)back_buffer->target.gl_height;
 	if (width != h3_frame_state.width || height != h3_frame_state.height)
 		return;
+	/* (made at the first use: the test's alone - h3_frame.c's HALO_H3_EFFECTS_BLOOM_PARTICLES) */
+	if (h3_frame_state.particles_width != width || h3_frame_state.particles_height != height)
+	{
+		glBindTexture(GL_TEXTURE_2D, h3_frame_state.particles);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_HALF_FLOAT, NULL);
+		h3_frame_state.particles_width = width;
+		h3_frame_state.particles_height = height;
+		xgpu_gl_state_invalidate();
+	}
 	scissor = glIsEnabled(GL_SCISSOR_TEST);
 	glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &draw);
 	glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read);
@@ -10063,14 +10074,23 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		"	{\n"
 		"		vec3 s = sqrt(max(c, vec3(0.0)));\n"
 		"		vec3 t = clamp(s + effects, vec3(0.0), max(s, vec3(1.0)));\n"
-		/* (rfix3: the light the effects add, unheld, times effects_bloom more into the bloom's source: this
-		target's alpha, the bloom's colour's multiplier - h3_frame.c's effects_bloom) */
-		"		vec3 flash = has_particles != 0 ? max(texelFetch(particles, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.0)) -\n"
-		"			max(texelFetch(before, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.0)) : vec3(0.0);\n"
-		"		vec3 lit = s + max(flash, vec3(0.0));\n"
-		"		vec3 added = max(lit * lit - s * s, vec3(0.0));\n"
+		/* (rfix3, render-effects.md RE-6: effects reach the bloom with no gain - their UNCLIPPED colour goes into the
+		bloom source through the same threshold as everything else. The picture holds them at white (t); the bloom's
+		source takes (s + effects) squared: this target's alpha, the bloom colour's multiplier, held to 1..64 with a
+		floor under a dark pixel's light (the review's F2: a flash later covered by dark smoke made an infinity).
+		effects_bloom (h3_frame.c, 1) scales the unclipped excess; has_particles (HALO_H3_EFFECTS_BLOOM_PARTICLES=1,
+		a test) the older rule: what the particles added, times effects_bloom more) */
+		"		vec3 u = max(s + effects, vec3(0.0));\n"
+		"		vec3 extra = max(u * u - t * t, vec3(0.0));\n"
+		"		if (has_particles != 0)\n"
+		"		{\n"
+		"			vec3 flash = max(texelFetch(particles, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.0)) -\n"
+		"				max(texelFetch(before, ivec2(gl_FragCoord.xy), 0).rgb, vec3(0.0));\n"
+		"			vec3 lit = s + max(flash, vec3(0.0));\n"
+		"			extra = max(lit * lit - s * s, vec3(0.0));\n"
+		"		}\n"
 		"		c = t * t;\n"
-		"		bloom_more = 1.0 + effects_bloom * dot(added, vec3(0.299, 0.587, 0.114)) / max(dot(c, vec3(0.299, 0.587, 0.114)), 0.0001);\n"
+		"		bloom_more = clamp(1.0 + effects_bloom * dot(extra, vec3(0.299, 0.587, 0.114)) / max(dot(c, vec3(0.299, 0.587, 0.114)), 0.01), 1.0, 64.0);\n"
 		"	}\n"
 		"	color = vec4(c, bloom_more);\n"
 		"}\n";
@@ -10277,9 +10297,6 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
 		glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, width, height, 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, NULL);
 		glBindTexture(GL_TEXTURE_2D, h3_frame_state.before);
-		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_HALF_FLOAT, NULL);
-		glBindTexture(GL_TEXTURE_2D, h3_frame_state.particles);
 		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
 		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_HALF_FLOAT, NULL);
 		for (i = 0; i < 3; i++)

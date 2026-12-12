@@ -278,7 +278,11 @@ pass blooms what the particles added - muzzle flashes, explosion fire - and not 
 waterfall's sheet, glass) */
 void h3_frame_particles_end(void)
 {
-	if (halo_h3_frame_particles_mark && h3_frame_enabled() && !h3_menu_scene())
+	static int particles = -1;
+
+	if (particles < 0)
+		particles = setting_on("HALO_H3_EFFECTS_BLOOM_PARTICLES", FALSE);
+	if (particles && halo_h3_frame_particles_mark && h3_frame_enabled() && !h3_menu_scene())
 		halo_h3_frame_particles_mark();
 }
 
@@ -729,8 +733,11 @@ void h3_frame_render(void)
 	(1.2 on Sandtrap), they gave no glow. Now the light each effect adds, times HALO_H3_EFFECTS_BLOOM more (4: a
 	STAND-IN - the effects' own high-range intensity is not read; fitted by eye to the factory's fx-ar and fx-frag+1
 	frames), is put into the bloom's source - the picture's own light as before, the exposure meter's intensity as
-	before (its alpha). 0: as before. Not on the main menu (its effects are drawn in its own pass) */
-	parameters.effects_bloom = h3_menu_scene() ? 0.0f : setting_float("HALO_H3_EFFECTS_BLOOM", 4.0f);
+	before (its alpha). 0: as before. Not on the main menu (its effects are drawn in its own pass).
+	(rfix3 second pass, render-effects.md RE-6 and the review's F3: no gain - the effects' UNCLIPPED colour into the
+	bloom's source through the same threshold (d3d8_gl.c); HALO_H3_EFFECTS_BLOOM 1, the x4 gone; the particles' own
+	mark (its full-frame copy) only with HALO_H3_EFFECTS_BLOOM_PARTICLES=1, a test) */
+	parameters.effects_bloom = h3_menu_scene() ? 0.0f : setting_float("HALO_H3_EFFECTS_BLOOM", 1.0f);
 	/* (final_composite's defaults: white, linear, quadratic, cubic) */
 	parameters.tone[0] = frame_state.tone ? 1.4938015821857215f : 1.0f;
 	parameters.tone[1] = frame_state.tone ? 1.0041494251232542f : 1.0f;
@@ -856,10 +863,12 @@ void h3_frame_render(void)
 		/* (rfix2) the exposure Halo 3 settles at is its camera fx's LEAST stops: in all 27 views the graphics
 		factory captured on 9 levels (Valhalla, Sandtrap, Guardian, The Pit, Construct, Sierra 117, Crow's Nest, The
 		Storm, The Ark; spec render-frame.md RF-5 and the draw diff's g_exposure.x), dark interiors and bright
-		sand alike, the original's exposure was the range's bottom within 0.1 stop (Crow's Nest 0.00 of 0.00..3.50,
+		sand alike, the original's exposure was near the range's bottom - within 0.16 stops; below the least in 15 views
+		(Sierra, Guardian, Pit, Storm, Ark) and moving at one spot (Sandtrap 0.20 / 0.22 / 0.23 / 0.41; fx-frag+1 +0.16): a
+		live meter, not a pinned value, so this is a STAND-IN; every view a still capture near a spawn (Crow's Nest 0.00 of 0.00..3.50,
 		The Pit 0.44-0.47 of 0.50..2.50, Guardian 1.13-1.21 of 1.25..2.50, Construct -0.40/-0.46 of -0.50..1.00,
 		Sandtrap 0.22 of 0.25..2.50) - where this meter (round 20) drove the dark levels to the range's TOP (The Pit
-		2.49: the frame +2 stops; Crow's Nest +2.97, Sierra 117 +2.78 in the factory's scores). INFERRED as a rule:
+		2.49: the frame +2 stops; Crow's Nest +2.97, Sierra 117 +2.78 in the factory's scores). STAND-IN as a rule:
 		no view had the original above its least, so its meter wants less than that everywhere measured.
 		HALO_H3_EXPOSURE_AT_LEAST=0: the meter's, as before */
 		if (frame_state.at_least)
@@ -947,12 +956,19 @@ above the original's, its digits ~0.8x the size):
 1. the view spans the unit's field of view (70 degrees, x Halo CE's 0.85 on the tangent: 61.5 degrees) across the
    screen's WIDTH - this engine's Hor+ (the 4:3 view widened) drew ~77 across 16:9 and the world 1.32x small;
 2. the camera looks above the aim: turned up by the angle that puts the aim 7/32 of the half height under the
-   middle (4.99 degrees at 16:9) - the world is drawn lower and Halo 3's lowered reticle sits on the aim;
+   middle (4.19 degrees at 16:9) - the world is drawn lower and Halo 3's lowered reticle sits on the aim (the disc's
+   frames: the reticle's centre at y 219.5 of 360 in the factory's snd-fphud golden frame = 7/32 under the middle);
 3. the first-person weapon is held along the aim (turned back down by that angle about the camera) and drawn
-   1.12x larger about the middle.
-2 and 3 were measured first on the desktop (halo3_tag_test, upstream d6cc16120 / 6723967ab; 1 there is 70
-degrees, the desktop's own) and hold on the disc's frames: world scale 1.32 by an edge fit, the shift 40 of 180
-half-height pixels, the display's position within a few pixels after all three. Only on foot, unzoomed, in first person, on a Halo 3 level (not the main menu);
+   1.12x larger about the middle - the 1.12 is INFERRED (a STAND-IN: fitted by eye to the weapon's display on the
+   disc frames snd-fp / val-fp, within a few pixels; no spec rule yet).
+Sources: the disc's frames only (the factory's golden frames: world scale 1.32 by an edge fit, the reticle's place,
+the weapon display's place). (rfix3: a residual of +16..+20 of 720 pixels, the world too high on 10 fp views, is the
+golden frames' own aim, not this rule: the referee's camera block reads 5.1 degrees above its aim where 7/32 gives
+4.19 - its player's aim was ~0.9 degrees above level; see work/rfix3/notes.md.)
+(rfix3, the review's F1) The across-width rule is measured at 16:9 only: a view wider than 16:9 - a stacked
+2-player split-screen view (1280 x 360, 3.56:1), a 21:9 or 32:9 screen - keeps 16:9's height (its sides widen)
+instead of narrowing to a slit. A PORT DECISION until the original's 2-player view is measured.
+Only on foot, unzoomed, in first person, on a Halo 3 level (not the main menu);
 zoomed, seated and third-person views as before. HALO_H3_FOV_ACROSS_WIDTH=0, HALO_H3_RETICLE=0 (or a fraction),
 HALO_H3_FP_SCALE=1 undo each; HALO_H3_FP_VIEW_LOG=1 logs the view. */
 static float h3_fp_view_pitch[4];
@@ -985,7 +1001,7 @@ void h3_first_person_view(short local_player_index, boolean eligible, float aspe
 		/* (this engine's vertical tangent is 0.75 x 0.85 x the unit's tangent - Hor+ from a 4:3 picture: the same
 		0.85 x the unit's tangent across the width instead. Measured: the disc's frames are 1.32x this engine's Hor+
 		view, 1.16x a plain 70 degrees across the width = 1 / 0.85; 61.5 degrees across 16:9) */
-		float across = half / 0.75f / aspect;
+		float across = half / 0.75f / (aspect > 16.0f / 9.0f ? 16.0f / 9.0f : aspect);
 
 		*vertical_field_of_view = 2.0f * atanf(across);
 		half = across;
