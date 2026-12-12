@@ -109,14 +109,8 @@ enum
 	COLOR_LABEL = 0x2E8BFFFF,
 	COLOR_LABEL_GLOW = 0x2E8BFF50,
 	COLOR_LABEL_OFF = 0x4A6A9AFF,
-	COLOR_VALUE = 0xE6EEF8FF,
 	COLOR_VALUE_OFF = 0x8FA6C8FF,
-	COLOR_ARROW = 0x2E8BFFFF,
-	COLOR_ROW = 0x061634A8,
-	COLOR_ROW_LIT = 0x0E2E66B0,
-	COLOR_ROW_EDGE = 0x6FB8FFFF,
 	ROW_PLASMA = 0xFFFFFF0A,
-	COLOR_HELP = 0xE6EEF8FF,
 	COLOR_NOTE = 0xF0A070FF,
 	/* (the widgets' pages' gradient over the band: the background darker) */
 	COLOR_BAND_SHADE = 0x00061870,
@@ -132,14 +126,8 @@ enum
 #define BAR_TOP 408.0f
 #define BAR_BOTTOM 444.0f
 #define ROWS_X 54.0f
-#define ROWS_WIDTH 511.0f
-#define LABEL_X (ROWS_X + 14.0f)
 #define VALUE_X 450.0f
 #define VALUE_HALF 78.0f
-#define HELP_X 68.0f
-#define HELP_SIZE 18.0f
-#define HELP_LINE 18.5f
-#define HELP_WIDTH 500.0f
 #define PROMPT_Y 418.0f
 #define PROMPT_TEXT 19.0f
 
@@ -167,9 +155,8 @@ struct screen
 	char const *debug_name;
 	float rows_top;
 	float spacing;
-	/* a row's height, its text's size */
+	/* a row's height (where the rows shown end) */
 	float row_height;
-	float text_size;
 	float help_top;
 	short page_count;
 	struct screen_page const *pages;
@@ -299,20 +286,20 @@ tools/port_settings.py) */
 static struct screen const screens[NUMBER_OF_SCREENS] =
 {
 	{ "VIDEO SETUP", "pc\\chupathingy\\settings\\video_settings_screen", "settings/video",
-		73.0f, 24.0f, 23.0f, 19.5f, 368.0f,
+		73.0f, 24.0f, 23.0f, 368.0f,
 		(short)NUMBEROF(video_pages), video_pages,
 		SETTINGS_WIDGETS "video_settings\\op_mode", SETTINGS_WIDGETS "video_settings\\help" },
 	{ "AUDIO SETUP", "pc\\chupathingy\\settings\\audio_settings_screen", "settings/audio",
-		73.0f, 30.0f, 25.0f, 21.0f, 376.0f,
+		73.0f, 30.0f, 25.0f, 376.0f,
 		(short)NUMBEROF(audio_pages), audio_pages,
 		SETTINGS_WIDGETS "audio_settings\\op_volume", SETTINGS_WIDGETS "audio_settings\\help" },
 	{ "NETWORK SETUP", "pc\\chupathingy\\settings\\network_setup_screen", "settings/network",
-		73.0f, 30.0f, 25.0f, 21.0f, 376.0f,
+		73.0f, 30.0f, 25.0f, 376.0f,
 		(short)NUMBEROF(network_pages), network_pages,
 		SETTINGS_WIDGETS "network_setup\\op_online", SETTINGS_WIDGETS "network_setup\\help" },
 #ifndef HALO_CONSOLE_NO_DELTA_PROFILE
 	{ "PRIVACY", "pc\\chupathingy\\settings\\delta_privacy_setup_screen", "settings/privacy",
-		73.0f, 30.0f, 25.0f, 21.0f, 376.0f,
+		73.0f, 30.0f, 25.0f, 376.0f,
 		(short)NUMBEROF(privacy_pages), privacy_pages,
 		SETTINGS_WIDGETS "network_setup\\op_online", SETTINGS_WIDGETS "delta_privacy_setup\\help" },
 #endif
@@ -1313,6 +1300,7 @@ void menu_screens_focus_plasma(
 {
 	float height = y1 - y0 - 4.0f;
 
+	/* (ui_widget.c's nifty plasma: its maps added at a twentieth) */
 	ui_overlay_plasma(x0 + 2.0f, y0 + 2.0f, x1 - x0 - 4.0f, height, height * 0.5f, ROW_PLASMA,
 		(unsigned int)system_milliseconds());
 }
@@ -1332,14 +1320,11 @@ void menu_screens_row(
 
 	if (!row_looks_get(row_widget, &looks))
 		return;
-	/* (the row chosen: the picture's lit frame, under the list's plasma) */
+	/* (the row chosen: the picture's lit frame, and the list's plasma over
+	it) */
 	menu_widget_picture(&looks.row, lit ? 1 : 0, x, y, 0xFFFFFFFF);
-	/* (and the list's plasma over the row with the focus, ui_widget.c's
-	nifty plasma: its maps added at a twentieth) */
 	if (lit)
-	{
 		menu_screens_focus_plasma(x + looks.row.x0, y + looks.row.y0, x + looks.row.x1, y + looks.row.y1);
-	}
 	menu_widget_text(&looks.label, x + looks.label_x, y + looks.label_y, label_color, label);
 	if (value && value[0])
 	{
@@ -1375,21 +1360,13 @@ static void render_row(
 		add_target(ROWS_X + looks.row.x0, y + looks.row.y0, ROWS_X + looks.row.x1, y + looks.row.y1, index, NONE);
 }
 
-/* the help line of the row chosen, broken at its spaces to fit (two lines
-at most, as the pages of widgets had room for) */
+/* the help line of the row chosen, in the page's help widget (wrapped at
+its right where it is longer), a note in color (0: the widget's) */
 static void render_help(
 	char const *help,
-	float top,
 	unsigned int color)
 {
-	struct menu_widget_look look;
-
-	(void)top;
-	if (help && *help && pc_menu_widget_look(screen_now()->help_widget, &look))
-	{
-		menu_text(look.font, look.x0 + look.text_x, look.y0 + look.text_y, look.x1, look.y1, look.justification, TRUE,
-			color == COLOR_HELP ? look.text_color : color, help);
-	}
+	menu_screens_help_widget(screen_now()->help_widget, help, color);
 }
 
 /* a prompt as the pages of widgets had it: the button, then "=WORD"; its
@@ -1959,8 +1936,7 @@ void menu_screens_render(
 	if (chosen < count)
 	{
 		line_shown(&lines[chosen], label, sizeof(label), value, sizeof(value), &arrows, &usable, &help);
-		render_help(help, screen->help_top, lines[chosen].kind == _line_setting && settings_row_note(lines[chosen].row) ?
-			COLOR_NOTE : COLOR_HELP);
+		render_help(help, lines[chosen].kind == _line_setting && settings_row_note(lines[chosen].row) ? COLOR_NOTE : 0);
 	}
 
 	/* the prompts, where the pages of widgets had theirs */
