@@ -1127,6 +1127,16 @@ static void distributed_projectile_flight(
 			flight->flight.deceleration = 0.0f;
 		if (!(flight->flight.deceleration_delay_ticks >= 0.0f))
 			flight->flight.deceleration_delay_ticks = 0.0f;
+		/* (its longest: its range at its slowest, twice over (a lob, a
+		path that homes in), or its timer when that starts at once) */
+		flight->flight.maximum_ticks = (real)PLAYER_TRAIL_TICKS;
+		if (projectile->projectile.maximum_range > 0.0f &&
+			2.0f * projectile->projectile.maximum_range / slowest < flight->flight.maximum_ticks)
+		{
+			flight->flight.maximum_ticks = 2.0f * projectile->projectile.maximum_range / slowest;
+		}
+		if (timer_ticks > 0.0f && timer_ticks < flight->flight.maximum_ticks)
+			flight->flight.maximum_ticks = timer_ticks;
 	}
 	for (response_index = 0; response_index < projectile->projectile.material_responses.count; response_index++)
 	{
@@ -2259,9 +2269,9 @@ and fire from, rewound to where the client fired (the report's stamp and
 that machine's round trip: line_of_sight_rewind_window), the tick it is
 rewound to first, then the ticks of its jitter outward from it, spread
 evenly when there are more ticks than samples; then before them for the
-projectile's flight to the impact: where its tags say how fast it flies
-straight, the ticks a shot from where the player was then lands within
-those of the round trip (line_of_sight_flight_lands); else its longest
+projectile's flight to the impact: where its tags say how fast it flies,
+the ticks a shot from where the player was then lands within those of the
+round trip (line_of_sight_flight_lands); else its longest
 flight in the share of its range the target is from there (all of it when
 its range has no bound), and a few ticks more */
 static short distributed_shot_starts(
@@ -2325,17 +2335,20 @@ static short distributed_shot_starts(
 	}
 	/* (the flight before them) */
 	window->first = window->core_first;
-	if (count == 0 || !(fired_reach->ticks > 0.0f))
+	if (count == 0)
 		return count;
-	if (fired_reach->flight.initial_speed > 0.0f && !(fired_reach->turn_radius > 0.0f))
+	if (fired_reach->flight.initial_speed > 0.0f)
 	{
-		/* (one that flies straight at the speeds its tags give: the ticks
-		before them that a shot from where the shooter was then lands within
-		them, the most recent first, spread evenly over them; none of the
-		ticks it would have landed after the report, nor long before) */
+		/* (one whose tags say how fast it flies: the ticks before them that
+		a shot from where the shooter was then lands within them, the most
+		recent first, spread evenly over them; none of the ticks it would
+		have landed after the report, nor long before. One that homes in
+		takes its straight line's fewest ticks and up to its longest
+		flight: its path may go around) */
 		long lands[PLAYER_TRAIL_TICKS];
 		short land_count = 0;
-		long limit = (long)MIN(fired_reach->ticks, (real)PLAYER_TRAIL_TICKS) + LINE_OF_SIGHT_FLIGHT_SLACK_TICKS;
+		long limit = (long)MIN(fired_reach->flight.maximum_ticks, (real)PLAYER_TRAIL_TICKS) +
+			LINE_OF_SIGHT_FLIGHT_SLACK_TICKS;
 		long time;
 		short samples = SHOT_SAMPLES_IN_FLIGHT;
 		short sample;
@@ -2352,7 +2365,9 @@ static short distributed_shot_starts(
 				continue;
 			line_of_sight_flight_ticks(&fired_reach->flight,
 				(real)sqrt(distributed_distance_squared(&sight->points[0], impact)),
-				distributed_shooter_speed_at(player_index, time), (real)PLAYER_TRAIL_TICKS, &fewest, &most);
+				distributed_shooter_speed_at(player_index, time), fired_reach->flight.maximum_ticks, &fewest, &most);
+			if (fired_reach->turn_radius > 0.0f)
+				most = fired_reach->flight.maximum_ticks;
 			if (line_of_sight_flight_lands(time, fewest, most, window))
 				lands[land_count++] = time;
 		}
@@ -2369,6 +2384,8 @@ static short distributed_shot_starts(
 		}
 		return count;
 	}
+	if (!(fired_reach->ticks > 0.0f))
+		return count;
 	/* (else for its longest flight in the share of its range the target is
 	from there (all of it when its range has no bound), half that for a
 	straight one (its range's ticks are a lob's), and for one that does not

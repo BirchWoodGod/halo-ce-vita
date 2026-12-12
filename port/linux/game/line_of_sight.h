@@ -123,13 +123,16 @@ struct line_of_sight_bend
 from its initial speed it slows at its deceleration (its speeds squared
 over twice its air damage range's span) to its final speed, starting at
 once or after deceleration_delay_ticks (its timer: its damage range's
-lower bound over its initial speed); none when initial_speed is 0 */
+lower bound over its initial speed), for maximum_ticks at most (its range at
+its slowest, twice over for a path that bends, or its timer); none when
+initial_speed is 0 */
 struct line_of_sight_flight
 {
 	float initial_speed;
 	float final_speed;
 	float deceleration;
 	float deceleration_delay_ticks;
+	float maximum_ticks;
 };
 
 /* the per-hit lines logged in the current window (line_of_sight_log_allowed) */
