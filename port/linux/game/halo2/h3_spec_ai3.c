@@ -84,6 +84,8 @@ HALO_H3_AI3_LOG=1: each event logged.
 #include "items/projectile_definitions.h"
 #include "effects/effects.h"
 #include "effects/effect_definitions.h"
+#include "physics/collision_model_definitions.h"
+#include "h3_spec_rules.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -120,6 +122,7 @@ static struct
 	char skip[160], also[160];
 	long last_tick;
 	void const *scenario;
+	unsigned long load_epoch;   /* (build round 9: h3_spec_load_epoch at the last reset) */
 	struct
 	{
 		long unit;
@@ -605,13 +608,120 @@ static real a3_capsule_distance(struct object_datum const *biped, real_point3d c
 	return MAX(d, 0.0f);
 }
 
+/* (build round 9, the h3-build5 audit's M-4: "every Brute's blow is 25-45
+points, whatever it holds" - a Chieftain's gravity hammer hit for 34.9. The
+spec measured the blow of Brutes with spike rifles (B-15, B-23: the armored /
+combat pistol melee) and lists hammer Brutes as a gap (ai-brute.md Gaps):
+a Brute holding a melee weapon - the gravity hammer, an energy sword - keeps
+the engine's own strike, the weapon's (its melee damage, the hammer's strike
+explosion: h3_weapons.c)) */
+static boolean a3_holds_melee_weapon(long unit_index, struct unit_datum *unit)
+{
+	long weapon_index = unit_inventory_get_weapon(unit_index, unit->unit.current_weapon_index);
+	struct object_datum *weapon = weapon_index != NONE ? object_try_and_get(weapon_index) : NULL;
+	char const *name = weapon ? tag_get_name(weapon->definition_index) : NULL;
+
+	/* (HALO_H3_SPEC_ROUND9=0: as round 5, whatever it holds.
+	h3-build9 audit M-1, run d8-hammer (a 070 Brute given the hammer by the probe `gp aigive`): handed back to the
+	engine, the hammer swing hit the player for 775 points (the made Brute melee stand-in: a kill from full) - the
+	engine's AI melee takes the unit's melee damage, not the hammer's strike explosion. So the hammer Brute keeps the
+	blow (34.9 on Normal at full contact, round 5's STAND-IN; the spec has no hammer-Brute number, ai-brute.md gaps);
+	HALO_H3_AI3_HAMMER_ENGINE=1 hands it to the engine as round 9's first commit did) */
+	static int engine = -1;
+
+	if (engine < 0)
+		engine = getenv("HALO_H3_AI3_HAMMER_ENGINE") && atoi(getenv("HALO_H3_AI3_HAMMER_ENGINE"));
+	return engine && h3_spec_round9() && name && (strstr(name, "gravity_hammer") || strstr(name, "energy_blade") || strstr(name, "energy_sword"));
+}
+
 H2_ALIGN boolean h3_ai3_blow_owns(long unit_index)
 {
 	struct object_datum *unit = object_try_and_get(unit_index);
 
 	return unit && TEST_FLAG(_object_mask_unit, unit->object.type) && a3_is(unit, "brute") &&
-		((struct unit_datum *)unit)->unit.player_index == NONE && h3_ai3_on("blow");
+		((struct unit_datum *)unit)->unit.player_index == NONE && h3_ai3_on("blow") &&
+		!a3_holds_melee_weapon(unit_index, (struct unit_datum *)unit);
 }
+
+/* (build round 9, the h3-build5 audit's M-5: "with the blow on, a Brute's
+melee hurts only bipeds on foot" - the engine's own blow stands down for
+every Brute swing, so a player in a Mongoose or Ghost seat, a turret gunner
+or a vehicle took nothing.) Spec h3/ai-brute.md B-23d: the blow is area
+damage - the engine's area damage reaches a vehicle and, where the
+vehicle's collision model lets its children take area damage (open seats:
+the Mongoose, Ghost, turrets), the riders on it (objects/damage.c). Here the
+same: a vehicle in reach (the distance from the blow's centre to its
+surface: a ray from the centre to its bounding centre) and a rider of an
+open vehicle (the distance to a capsule about its bounding centre, the
+Spartan's radius and half height: INFERRED, a seated body was not
+measured). The 0.5 reach and the falloff are B-23d's. Not the Brute's own
+team's (a vehicle: its riders'). The distance to OBJECT's body from CENTRE,
+or a negative number: not in reach / not a target */
+static real a3_blow_target_distance(long unit_index, struct unit_datum *unit, long object_index, struct object_datum *object,
+	real_point3d const *centre, real_point3d *at)
+{
+	/* (HALO_H3_SPEC_ROUND9=0: as round 5, bipeds on foot only) */
+	if (!h3_spec_round9() && (object->object.type != _object_type_biped || object->object.parent_object_index != NONE))
+		return -1.0f;
+	if (object->object.type == _object_type_biped)
+	{
+		if (object->object.parent_object_index == NONE)
+			return a3_capsule_distance(object, centre, at);
+		{
+			/* (a rider: on an open vehicle only) */
+			struct object_datum *parent = object_try_and_get(object->object.parent_object_index);
+			struct object_definition *definition = parent ? object_definition_get(parent->definition_index) : NULL;
+			struct collision_model *model = definition && definition->object.collision_model.index != NONE ?
+				collision_model_definition_get(definition->object.collision_model.index) : NULL;
+			real dx, dy, dz, d;
+
+			if (!model || !TEST_FLAG(model->resistance.flags, 3 /* _damage_resistance_children_take_area_damage_bit, objects/damage.c */))
+				return -1.0f;
+			at->x = object->object.bounding_sphere_center.x;
+			at->y = object->object.bounding_sphere_center.y;
+			at->z = PIN(centre->z, object->object.bounding_sphere_center.z - 0.195f, object->object.bounding_sphere_center.z + 0.195f);
+			dx = centre->x - at->x;
+			dy = centre->y - at->y;
+			dz = centre->z - at->z;
+			d = sqrtf(dx * dx + dy * dy + dz * dz) - 0.175f;
+			return MAX(d, 0.0f);
+		}
+	}
+	if (object->object.type == _object_type_vehicle && object->object.parent_object_index == NONE)
+	{
+		struct collision_result collision;
+		real_vector3d to;
+		long rider;
+
+		/* (not a vehicle of its own team's riders) */
+		for (rider = object->object.first_child_object_index; rider != NONE; rider = object_get(rider)->object.next_object_index)
+		{
+			struct object_datum *child = object_get(rider);
+
+			if (TEST_FLAG(_object_mask_unit, child->object.type) && child->object.owner_team_index == unit->object.owner_team_index)
+				return -1.0f;
+		}
+		vector_from_points3d(centre, &object->object.bounding_sphere_center, &to);
+		if (magnitude3d(&to) < 1e-4f)
+		{
+			*at = *centre;
+			return 0.0f;
+		}
+		if (collision_test_vector(FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_vehicles_bit), centre, &to, unit_index,
+			&collision) && collision.object_index != NONE && object_get_ultimate_parent(collision.object_index) == object_index)
+		{
+			*at = collision.point;
+			return distance3d(centre, &collision.point);
+		}
+		/* (the centre inside the vehicle's hull: the ray leaves it unhit) */
+		*at = *centre;
+		return magnitude3d(&to) <= object->object.bounding_sphere_radius * 0.5f ? 0.0f : -1.0f;
+	}
+	return -1.0f;
+}
+
+static real a3_blow_nearest;
+static char const *a3_blow_nearest_kind;
 
 static void a3_blow_update(long unit_index, struct unit_datum *unit, long tick)
 {
@@ -639,8 +749,11 @@ static void a3_blow_update(long unit_index, struct unit_datum *unit, long tick)
 		else if (animation && strstr(animation->name, "berserk"))
 			hit = 9;
 	}
-	if (frame < hit || frame >= hit + A3_BLOW_UPDATES || fl < 1e-4f || (effect = a3_melee_effect(unit_index, unit)) == NONE)
+	if (frame < hit || frame >= hit + A3_BLOW_UPDATES || fl < 1e-4f || a3_holds_melee_weapon(unit_index, unit) ||
+		(effect = a3_melee_effect(unit_index, unit)) == NONE)
+	{
 		return;
+	}
 	fx /= fl;
 	fy /= fl;
 	step = (short)(frame - hit);
@@ -648,22 +761,34 @@ static void a3_blow_update(long unit_index, struct unit_datum *unit, long tick)
 	centre.x = unit->object.position.x + fx * 0.05f + fy * 0.03f;
 	centre.y = unit->object.position.y + fy * 0.05f - fx * 0.03f;
 	centre.z = unit->object.position.z + 0.28f + 0.09f * (real)step / (real)(A3_BLOW_UPDATES - 1);
-	object_iterator_new(&iterator, _object_mask_biped, 0);
+	a3_blow_nearest = -1.0f;
+	a3_blow_nearest_kind = "none";
+	object_iterator_new(&iterator, FLAG(_object_type_biped) | FLAG(_object_type_vehicle), 0);
 	while ((other = object_iterator_next(&iterator)) != NULL)
 	{
 		real_point3d at;
 		real d, f;
 		short k;
 		struct damage_data data;
+		real near = other->object.type == _object_type_vehicle ? 1.5f + other->object.bounding_sphere_radius : 1.5f;
 
-		if (iterator.index == unit_index || other->object.parent_object_index != NONE ||
-			TEST_FLAG(other->object.damage_flags, _object_dead_bit) || other->object.owner_team_index == unit->object.owner_team_index ||
-			fabsf(other->object.position.x - centre.x) > 1.5f || fabsf(other->object.position.y - centre.y) > 1.5f)
+		/* (build round 9: riders of open vehicles and vehicles too - a3_blow_target_distance; the bounding centre: a
+		rider's position is its seat's) */
+		if (iterator.index == unit_index || TEST_FLAG(other->object.damage_flags, _object_dead_bit) ||
+			(other->object.type == _object_type_biped && other->object.owner_team_index == unit->object.owner_team_index) ||
+			fabsf(other->object.bounding_sphere_center.x - centre.x) > near || fabsf(other->object.bounding_sphere_center.y - centre.y) > near ||
+			iterator.index == unit->object.parent_object_index)
 		{
 			continue;
 		}
-		d = a3_capsule_distance(other, &centre, &at);
-		if (d >= A3_BLOW_REACH)
+		d = a3_blow_target_distance(unit_index, unit, iterator.index, other, &centre, &at);
+		/* (h3-build9: the nearest one out of reach, for the log) */
+		if (d >= 0.0f && (a3_blow_nearest < 0.0f || d < a3_blow_nearest))
+		{
+			a3_blow_nearest = d;
+			a3_blow_nearest_kind = other->object.type == _object_type_vehicle ? "vehicle" : other->object.parent_object_index != NONE ? "rider" : "biped";
+		}
+		if (d < 0.0f || d >= A3_BLOW_REACH)
 			continue;
 		for (k = 0; k < a3.u[slot].blow_hits && a3.u[slot].blow_hit[k] != iterator.index; k++)
 			;
@@ -715,7 +840,8 @@ static void a3_blow_update(long unit_index, struct unit_datum *unit, long tick)
 		}
 	}
 	if (a3.log && step == A3_BLOW_UPDATES - 1 && !a3.u[slot].blow_hits)
-		platform_log("h3 ai3 %ld: brute %lx blow: nothing within %.2f wu in its five updates", tick, (unsigned long)unit_index, A3_BLOW_REACH);
+		platform_log("h3 ai3 %ld: brute %lx blow: nothing within %.2f wu in its five updates (the nearest this update: %s %.2f wu)", tick,
+			(unsigned long)unit_index, A3_BLOW_REACH, a3_blow_nearest_kind, a3_blow_nearest);
 }
 
 /* the swing's damage: the unit's melee damage effect (or its weapon's for
@@ -1461,8 +1587,11 @@ H2_ALIGN void h3_ai3_update(void)
 	if (!h3_ai3_on("any"))
 		return;
 	/* (a revert or another level: everything forgotten) */
-	if (tick < a3.last_tick || a3.scenario != (void const *)global_scenario_get())
+	/* (build round 9, the h3-build6 audit's L-6: and any game state load - a revert to a checkpoint at this very update,
+	a core load -, h3_spec_rules.c h3_spec_load_epoch) */
+	if (tick < a3.last_tick || a3.scenario != (void const *)global_scenario_get() || a3.load_epoch != h3_spec_load_epoch())
 	{
+		a3.load_epoch = h3_spec_load_epoch();
 		memset(a3.u, 0, sizeof(a3.u));
 		memset(a3.e, 0, sizeof(a3.e));
 		{

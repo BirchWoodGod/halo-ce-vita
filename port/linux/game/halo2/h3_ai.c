@@ -1696,6 +1696,9 @@ H2_ALIGN static void h3_ai_update_body(void)
 		if (i >= scenario->ai_encounters.count)
 		{
 			platform_log("h3 range: no squad %s in this structure BSP (of %ld)", h3r.squad, (long)scenario->ai_encounters.count);
+			/* (h3-build9: the names there, for a probe) */
+			for (i = 0; i < scenario->ai_encounters.count; i++)
+				platform_log("h3 range: squad %d %s", (int)i, TAG_BLOCK_GET_ELEMENT(&scenario->ai_encounters, i, struct encounter_definition)->name);
 			h3r.asked = 0;
 			return;
 		}
@@ -1721,6 +1724,23 @@ H2_ALIGN static void h3_ai_update_body(void)
 		else if (encounter->squads.count < 1 || !h3r_place_find(encounter, &place, &middle))
 		{
 			platform_log("h3 range: no place for the player near %s", h3r.squad);
+			/* (h3-build9: its squads' starting places, for HALO_H3_AI_RANGE_AT and a structure BSP switch) */
+			{
+				long q, k;
+
+				for (q = 0; q < encounter->squads.count; q++)
+				{
+					struct squad_definition *squad = TAG_BLOCK_GET_ELEMENT(&encounter->squads, q, struct squad_definition);
+
+					for (k = 0; k < squad->starting_locations.count && k < 4; k++)
+					{
+						struct actor_starting_location *l = TAG_BLOCK_GET_ELEMENT(&squad->starting_locations, k, struct actor_starting_location);
+
+						platform_log("h3 range: %s squad %ld place %ld at %.2f %.2f %.2f (structure BSP now %d)", h3r.squad, q, k,
+							l->position.x, l->position.y, l->position.z, (int)global_structure_bsp_index);
+					}
+				}
+			}
 			h3r.asked = 0;
 			return;
 		}

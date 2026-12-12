@@ -2815,7 +2815,7 @@ static void area_of_effect_cause_damage_to_object(
 
 		HALO2({ void h3_spec_log_explosion(long object_index, long definition_index, real distance, real scale); h3_spec_log_explosion(object_index, damage->definition_index, distance, scale); })
 		if (scale > 0.f)
-		{ HALO2(real h3_multiplier = damage->multiplier; { real h3_spec_explosion_spike_object(long object_index, long definition_index, real distance); /* port: spec h3/grenades.md X-4c: the spike zone's fixed extra (a Spartan only) */ damage->multiplier *= h3_spec_explosion_spike_object(object_index, damage->definition_index, distance); })
+		{ HALO2(real h3_multiplier = damage->multiplier; { real h3_spec_explosion_spike_object(long object_index, long definition_index, real distance); /* port: spec h3/grenades.md X-4c: the spike zone's fixed extra (a Spartan only) */ damage->multiplier *= h3_spec_explosion_spike_object(object_index, damage->definition_index, distance); } { real h3_spec_laser_beam(long object_index, struct damage_data const *damage); /* port: spec h3/weapons.md section 1: the Halo 3 laser's beam, 57 a Spartan an update (h3_spec_weapons.c) */ damage->multiplier *= h3_spec_laser_beam(object_index, damage); })
 			object_cause_damage(
 				damage,
 				object_index,

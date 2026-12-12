@@ -53,6 +53,32 @@ boolean h3_level_direct_loaded(void);
 static boolean sr_spike_on;
 void platform_log(char const *format, ...);
 
+static unsigned long sr_load_epoch;
+
+void h3_spec_game_state_loaded(void)
+{
+	sr_load_epoch++;
+}
+
+boolean h3_spec_round9(void)
+{
+	static int on = -1;
+
+	if (on < 0)
+	{
+		char const *v = getenv("HALO_H3_SPEC_ROUND9");
+
+		on = v ? atoi(v) != 0 : 1;
+		platform_log("h3 spec: HALO_H3_SPEC_ROUND9 %s", on ? "on" : "off (Milestone B.1's weapon rules)");
+	}
+	return on;
+}
+
+unsigned long h3_spec_load_epoch(void)
+{
+	return h3_spec_round9() ? sr_load_epoch : 0;
+}
+
 boolean h3_spec_rules(void)
 {
 	static int off = -1;
@@ -365,12 +391,14 @@ void h3_spec_grenades_update(void)
 	fuses; a grenade restored by a checkpoint counts from its next contact) */
 	{
 		extern unsigned long halo_map_generation;
-		static unsigned long generation = ~0UL;
+		static unsigned long generation = ~0UL, epoch = 0;
 		static long last_tick = -1;
 
-		if (generation != halo_map_generation || tick < last_tick)
+		/* (build round 9: and any game state load, h3_spec_load_epoch) */
+		if (generation != halo_map_generation || tick < last_tick || epoch != h3_spec_load_epoch())
 			memset(&sr_nades, 0, sizeof(sr_nades));
 		generation = halo_map_generation;
+		epoch = h3_spec_load_epoch();
 		last_tick = tick;
 	}
 	for (i = 0; i < SR_MAXIMUM_GRENADES; i++)
@@ -535,8 +563,10 @@ static struct
 	long holder[SR_MAXIMUM_WEAPONS];        /* (build round 2: the unit that pulled; a burst ends with it) */
 	long pending_tick[SR_MAXIMUM_WEAPONS];  /* (the last round of the burst) */
 	real due[SR_MAXIMUM_WEAPONS];           /* (build round 6, DW-6: the update a semi-automatic weapon's next pull is due, fraction kept) */
+	boolean kept[SR_MAXIMUM_WEAPONS];       /* (build round 9, DW-13b: an early press kept, fired in the due update) */
 	long next;
 	unsigned long generation;
+	unsigned long epoch;
 	long last_tick;
 } sr_weapons;
 
@@ -548,11 +578,14 @@ static void sr_weapons_validate(void)
 	extern unsigned long halo_map_generation;
 	long now = (long)game_time_get();
 
-	if (sr_weapons.generation != halo_map_generation || now < sr_weapons.last_tick)
+	/* (build round 9: and any game state load, h3_spec_load_epoch) */
+	if (sr_weapons.generation != halo_map_generation || now < sr_weapons.last_tick || sr_weapons.epoch != h3_spec_load_epoch())
 	{
 		memset(sr_weapons.weapon, 0, sizeof(sr_weapons.weapon));
 		memset(sr_weapons.pending, 0, sizeof(sr_weapons.pending));
+		memset(sr_weapons.kept, 0, sizeof(sr_weapons.kept));
 		sr_weapons.generation = halo_map_generation;
+		sr_weapons.epoch = h3_spec_load_epoch();
 	}
 	sr_weapons.last_tick = now;
 }
@@ -625,6 +658,78 @@ static void sr_burst_check(long i, long weapon_index)
 			sr_weapons.pending[i] = 0;
 		}
 	}
+}
+
+/* (build round 9, spec h3/data-weapons.md DW-13b) how many updates before its due update an early press of a
+semi-automatic weapon is kept: magnum 2 (presses 12-13 after the last round fire at 14), carbine 4 (3-6 -> 7); the
+battle rifle and shotgun lose every early press (0). HALO_H3_SPEC_ROUND9=0: none kept */
+static long sr_semi_keep_window(long weapon_index)
+{
+	struct object_datum *weapon = object_try_and_get(weapon_index);
+	char const *name = weapon ? tag_get_name(weapon->definition_index) : NULL;
+
+	if (!name || !h3_spec_round9())
+		return 0;
+	if (!strcmp(name, "h2\\weapons\\h3_magnum"))
+		return 2;
+	if (!strcmp(name, "h2\\weapons\\h3_covenant_carbine"))
+		return 4;
+	return 0;
+}
+
+/* the first update a semi-automatic weapon whose next pull is due at DUE fires in (now + 1 > due) */
+static long sr_semi_fire_update(real due)
+{
+	return (long)floorf(due - 1.0f) + 1;
+}
+
+/* (h3_spec_weapons.c's trigger note, every update the trigger of a player's weapon is down in a press begun after
+its last round - whatever the trigger's state: this engine's trigger is still recovering a few updates after a round,
+so its idle test never sees an early press) DW-13b's keeping */
+static short sr_weapon_interval(long weapon_index);
+static real sr_weapon_semi;
+
+void h3_spec_semi_press(long weapon_index)
+{
+	long i, now = (long)game_time_get(), window;
+
+	if (!h3_spec_rules() || !h3_spec_round9() || (window = sr_semi_keep_window(weapon_index)) <= 0 ||
+		sr_rule_holder(weapon_index) == NONE || sr_weapon_interval(weapon_index) <= 0 || sr_weapon_semi <= 0.0f)
+	{
+		return;
+	}
+	sr_weapons_validate();
+	for (i = 0; i < SR_MAXIMUM_WEAPONS; i++)
+	{
+		if (sr_weapons.weapon[i] != weapon_index)
+			continue;
+		if (!sr_weapons.kept[i] && sr_weapons.due[i] > 0.0f && (real)now + 1.0f <= sr_weapons.due[i] &&
+			sr_semi_fire_update(sr_weapons.due[i]) - now <= window)
+		{
+			sr_weapons.kept[i] = TRUE;
+			if (sr_fuse_log > 0)
+				platform_log("h3 spec: %s press at %ld kept for %ld (DW-13b)", tag_get_name(object_get(weapon_index)->definition_index), now,
+					sr_semi_fire_update(sr_weapons.due[i]));
+		}
+		return;
+	}
+}
+
+/* (weapons.c's idle trigger, through h3_spec_weapons.c) a kept early press fires now: TRUE treat the trigger as down */
+boolean h3_spec_semi_kept_press(long weapon_index)
+{
+	long i, now = (long)game_time_get();
+
+	if (!h3_spec_rules() || !h3_spec_round9())
+		return FALSE;
+	sr_weapons_validate();
+	for (i = 0; i < SR_MAXIMUM_WEAPONS; i++)
+	{
+		if (sr_weapons.weapon[i] == weapon_index)
+			return sr_weapons.kept[i] && sr_weapons.due[i] > 0.0f && now >= sr_semi_fire_update(sr_weapons.due[i]) &&
+				now <= sr_semi_fire_update(sr_weapons.due[i]) + 1;
+	}
+	return FALSE;
 }
 
 static short sr_weapon_burst = 1;
@@ -707,7 +812,15 @@ boolean h3_spec_weapon_may_fire(long weapon_index)
 			sr_burst_check(i, weapon_index);
 			/* (DW-6: in the update its wait runs out in) */
 			if (sr_weapon_semi > 0.0f && sr_weapons.due[i] > 0.0f && now >= sr_weapons.last_start[i])
-				return (real)now + 1.0f > sr_weapons.due[i];
+			{
+				boolean may = (real)now + 1.0f > sr_weapons.due[i];
+				long window = sr_semi_keep_window(weapon_index);
+
+				/* (build round 9, spec h3/data-weapons.md DW-13b: a press that comes early is kept and fires in the
+				due update when it came at most WINDOW updates before it - magnum 2, carbine 4 -, else lost) */
+				(void)window;
+				return may;
+			}
 			return sr_weapons.pending[i] > 0 || now - sr_weapons.last_start[i] >= interval || now < sr_weapons.last_start[i];
 		}
 	}
@@ -752,6 +865,7 @@ void h3_spec_weapon_fired(long weapon_index)
 		sr_weapons.due[i] = 0.0f;
 	}
 	sr_burst_check(i, weapon_index);
+	sr_weapons.kept[i] = FALSE;
 	if (sr_weapons.pending[i] > 0)
 		sr_weapons.pending[i]--;
 	else
