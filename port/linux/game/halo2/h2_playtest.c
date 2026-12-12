@@ -357,6 +357,40 @@ static void volume_middle(long index, real_point3d *middle)
 	matrix4x3_transform_point(&matrix, &local, middle);
 }
 
+/* (h2-build9) a volume's middle in the loaded BSP: its floor's middle (volume_middle) when that is in the BSP, else the
+first of the points higher up its middle (a quarter, a half, three quarters of its height) that is - 05a's vol_lz_in_yard_01
+and vol_lz_all have their floors under the ground, and the walker took them for "another BSP" and went for a switch
+volume through the yard's Elites after every revert. Still none: the floor's middle (another BSP indeed).
+HALO_H2_PLAY_NEGATED_OLD=1: the floor's middle, as before */
+static void volume_middle_here(long index, real_point3d *middle)
+{
+	struct scenario_trigger_volume *volume = volume_get(index);
+	int step;
+
+	volume_middle(index, middle);
+	if (!volume || HALO_ENV_ONCE("HALO_H2_PLAY_NEGATED_OLD") || scenario_leaf_index_from_point(middle) != NONE ||
+		*(unsigned short const *)volume->unused == 0xB7B7)
+	{
+		return;
+	}
+	for (step = 1; step <= 3; step++)
+	{
+		real_matrix4x3 matrix;
+		real_point3d local, at;
+
+		local.x = volume->extents.i / 2.0f;
+		local.y = volume->extents.j / 2.0f;
+		local.z = volume->extents.k * (real)step / 4.0f;
+		matrix4x3_from_point_and_vectors(&matrix, &volume->position, &volume->forward, &volume->up);
+		matrix4x3_transform_point(&matrix, &local, &at);
+		if (scenario_leaf_index_from_point(&at) != NONE)
+		{
+			*middle = at;
+			return;
+		}
+	}
+}
+
 static char const *volume_name(long index)
 {
 	struct scenario_trigger_volume *volume = volume_get(index);
@@ -1728,7 +1762,7 @@ static void choose(long unit, real_point3d const *here)
 		him - 03a's walker left e1's rooftop for e3's door) */
 		if (number > hp.encounter_in_play && hp.encounter_in_play < 1000 && now_tick() - hp.beat_time < 1800)
 			continue;
-		volume_middle(volumes[k], &middle);
+		volume_middle_here(volumes[k], &middle);
 		score = (inside ? -1000.0f : 0.0f) + sqrtf(distance_squared3d(&middle, here)) + (!strncmp(script, "mission", 7) ? 400.0f : 0.0f) +
 			/* (half a unit for each second the thread has waited on it, at most 300) */
 			(real)MIN(wait_age(script), 600L * 30L) / 60.0f +
@@ -1741,7 +1775,7 @@ static void choose(long unit, real_point3d const *here)
 	{
 		real_point3d middle;
 
-		volume_middle(volumes[best], &middle);
+		volume_middle_here(volumes[best], &middle);
 		/* (in another BSP: the switch volume toward it first) */
 		if (scenario_leaf_index_from_point(&middle) == NONE)
 		{
