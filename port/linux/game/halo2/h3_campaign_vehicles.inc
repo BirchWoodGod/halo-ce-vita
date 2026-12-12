@@ -2955,6 +2955,8 @@ static void giant_destroy(struct h3sv_vehicle *v, char const *how)
 				continue;
 			unit_kill(unit);
 			killed++;
+			/* (the camp10 audit L8: one, all GI-9 measured (2 -> 1)) */
+			break;
 		}
 		if (killed)
 			run_event("vehicle", "the giant %s's core destroyed: %ld of its crew killed with it, %ld left for the explosion",
@@ -3239,7 +3241,11 @@ static long giant_ray_target(struct h3sv_vehicle const *v, real_point3d const *f
 		oc.i = p.x - from->x, oc.j = p.y - from->y, oc.k = p.z - from->z;
 		tca = oc.i * along->i + oc.j * along->j + oc.k * along->k;
 		d2 = oc.i * oc.i + oc.j * oc.j + oc.k * oc.k - tca * tca;
-		if (d2 > r * r || tca + r < 0.0f)
+		/* (the camp10 audit L1: a sphere behind or beside the shooter - fired from inside it - is not met) */
+		if (d2 > r * r || tca <= 0.0f)
+			continue;
+		/* (L2: a line that meets nothing within 300 units meets a part only through its middle part - 0.8 of its size) */
+		if (hull >= 300.0f && d2 > 0.64f * r * r)
 			continue;
 		thc = sqrtf(r * r - d2);
 		enter = tca - thc > 0.0f ? tca - thc : 0.0f;
@@ -3318,6 +3324,7 @@ static struct
 	not to whatever giant now holds the slot) */
 	long squad[H3SV_MAXIMUM_VEHICLES];
 	short palette[H3SV_MAXIMUM_VEHICLES];
+	boolean used[H3SV_MAXIMUM_VEHICLES];   /* (handed out in this revert: the camp10 audit L7) */
 	boolean kept;
 } h3sv_giants_saved;
 
@@ -3330,11 +3337,13 @@ static struct h3sv_giant_state const *giants_saved_for(long i)
 
 	if (getenv("HALO_H3_GIANT_SAVED_BY_SLOT") && atoi(getenv("HALO_H3_GIANT_SAVED_BY_SLOT")))
 		return &h3sv_giants_saved.state[i];
-	if (h3sv_giants_saved.squad[i] == v->squad && h3sv_giants_saved.palette[i] == v->palette)
-		return &h3sv_giants_saved.state[i];
+	if (h3sv_giants_saved.squad[i] == v->squad && h3sv_giants_saved.palette[i] == v->palette && !h3sv_giants_saved.used[i])
+		return h3sv_giants_saved.used[i] = TRUE, &h3sv_giants_saved.state[i];
+	/* (the camp10 audit L7: an entry handed to another slot once only) */
 	for (k = 0; k < H3SV_MAXIMUM_VEHICLES; k++)
-		if (h3sv_giants_saved.palette[k] == v->palette && h3sv_giants_saved.squad[k] == v->squad && v->palette >= H3SV_GIANT_FIRST)
-			return &h3sv_giants_saved.state[k];
+		if (h3sv_giants_saved.palette[k] == v->palette && h3sv_giants_saved.squad[k] == v->squad && v->palette >= H3SV_GIANT_FIRST &&
+			!h3sv_giants_saved.used[k])
+			return h3sv_giants_saved.used[k] = TRUE, &h3sv_giants_saved.state[k];
 	return NULL;
 }
 
@@ -3369,6 +3378,7 @@ static void giants_checkpoint(boolean restore)
 		return;
 	}
 	dropship_aboard_end("a revert");
+	memset(h3sv_giants_saved.used, 0, sizeof(h3sv_giants_saved.used));
 	/* (the camp9 audit M-5: the clock went back; the dropships' rest from now, or "moving" until the clock caught up) */
 	for (i = 0; i < h3sv.vehicle_count; i++)
 		h3sv.vehicles[i].rest_since = h3s.clock - 30;
@@ -3700,6 +3710,21 @@ static void giants_update(void)
 	static long last_weapons[16] = { NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE };
 	static short last_rounds_of[16] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
 
+	/* (the camp10 audit L6: the history begins again on a new map or a revert - a revert to a fuller magazine counted the
+	difference as rounds fired) */
+	{
+		extern unsigned long halo_map_generation;
+		static unsigned long seen_generation = ~0UL, seen_reverts = ~0UL;
+		unsigned long reverts = (unsigned long)game_state_port_revert_count();
+		int z;
+
+		if (seen_generation != halo_map_generation || seen_reverts != reverts)
+		{
+			seen_generation = halo_map_generation, seen_reverts = reverts;
+			for (z = 0; z < 16; z++)
+				last_weapons[z] = NONE, last_rounds_of[z] = -1;
+		}
+	}
 	data_iterator_new(&player_iterator, player_data);
 	while ((shooter = (struct player_datum *)data_iterator_next(&player_iterator)) != NULL)
 	{

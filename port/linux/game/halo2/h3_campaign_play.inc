@@ -107,6 +107,7 @@ static struct
 	long attacker_kind[MAXIMUM_ATTACKERS_PER_UNIT];
 	real last_body, last_shield;
 	long alive_time;
+	long revert_time;   /* (the game time the last revert went back to: attackers before it not named - the camp10 audit L10) */
 	real_point3d loop_place;
 	long loop_checkpoint, loop_count;
 	real_point3d last_alive;
@@ -507,6 +508,15 @@ static boolean play_wait_player_vehicle(unsigned long datum, int depth)
 /* a vehicle's seat to walk to: its driver's seat when free, else the
 nearest free one - the engine's entrance point of it (the player enters
 from there: unit_find_nearby_seat) - FALSE none */
+/* (h3-camp10) a vehicle's seat k held by a living AI unit (no player) */
+static boolean play_seat_ai_held(long vehicle, short k)
+{
+	long occupant = unit_seat_occupant(vehicle, k);
+	struct unit_datum *u = occupant != NONE ? (struct unit_datum *)object_try_and_get(occupant) : NULL;
+
+	return u && u->unit.player_index == NONE && u->unit.actor_index != NONE;
+}
+
 static boolean play_seat_entrance(long unit, long vehicle, real_point3d const *here, real_point3d *at, short *chosen)
 {
 	extern char play_wanted_seat[32];
@@ -527,7 +537,11 @@ static boolean play_seat_entrance(long unit, long vehicle, real_point3d const *h
 		real_point3d entrance, position;
 		float d;
 
-		if (unit_seat_filled(vehicle, k) || !seat->label[0] || !unit_get_seat_entrance_point(unit, vehicle, k, &entrance, &position, NULL))
+		/* (h3-camp10: a driver's seat an AI holds is still walked to - the press asks him out (the engine's eviction): 100's cell B
+		Hornet pilots sit in hornet_d until the player comes; with the driver-first rule now a near-tie only (the camp10 audit M2),
+		standing at the passenger's entry gave the passenger's seat) */
+		if ((unit_seat_filled(vehicle, k) && !(TEST_FLAG(seat->flags, _unit_seat_driver_bit) && play_seat_ai_held(vehicle, k))) ||
+			!seat->label[0] || !unit_get_seat_entrance_point(unit, vehicle, k, &entrance, &position, NULL))
 			continue;
 		d = sqrtf(distance_squared3d(&entrance, here)) - (TEST_FLAG(seat->flags, _unit_seat_driver_bit) ? 1000.0f : 0.0f) -
 			(play_wanted_seat[0] && vehicle_seat_is(seat, play_wanted_seat) ? 5000.0f : 0.0f);
@@ -1502,6 +1516,8 @@ static void play_death_watch(long unit)
 	the last tick he was seen alive is his death) */
 	if (h3p.alive_seen && !h3p.was_dead && h3p.reverts_seen != game_state_port_revert_count())
 		dead = TRUE;
+	if (h3p.reverts_seen != game_state_port_revert_count())
+		h3p.revert_time = (long)game_time_get();
 	h3p.reverts_seen = game_state_port_revert_count();
 	if (!dead)
 	{
@@ -1548,13 +1564,14 @@ static void play_death_watch(long unit)
 			text[0] = 0;
 			for (a = 0; a < MAXIMUM_ATTACKERS_PER_UNIT && used < 340; a++)
 			{
-				if (h3p.attackers[a].object_index == NONE && h3p.attackers[a].damage_inflicted <= 0.0f)
+				if ((h3p.attackers[a].object_index == NONE && h3p.attackers[a].damage_inflicted <= 0.0f) ||
+					(long)h3p.attackers[a].game_time_stamp < h3p.revert_time || (long)h3p.attackers[a].game_time_stamp > h3p.alive_time)
 					continue;
 				used += snprintf(text + used, sizeof(text) - used, " %s %.2f (%.1f s before)", h3p.attacker_kind[a] != NONE ?
 					tag_get_name(h3p.attacker_kind[a]) : "(none)", h3p.attackers[a].damage_inflicted,
 					(h3p.alive_time - (long)h3p.attackers[a].game_time_stamp) / 30.0f);
 			}
-			run_event("death", "#%ld: last seen alive with body %.2f shield %.2f; his attackers:%s", h3p.deaths, h3p.last_body, h3p.last_shield,
+			run_event("attackers", "death #%ld: last seen alive with body %.2f shield %.2f; his attackers:%s", h3p.deaths, h3p.last_body, h3p.last_shield,
 				used ? text : " none");
 		}
 		if (h3p.loop_count && cp == h3p.loop_checkpoint && play_distance2d(&here, &h3p.loop_place) < 5.0f)

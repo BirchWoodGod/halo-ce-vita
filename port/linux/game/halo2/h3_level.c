@@ -26487,7 +26487,7 @@ part_things_done:
 	build->stream = stream;
 	/* (a part's: its window of the virtual file, past the level's) */
 	if (part_only)
-		stream->base = parts.window_first + parts.window_size * (unsigned long)make_part.bsp;
+		stream->base = parts.window_first + parts.window_size * (unsigned long)parts_window_of(make_part.bsp);
 	kit_data_offset = stream_offset(stream);
 	if (!part_only)
 		stream_put_pack(stream, kit_info.data_offset, kit_info.data_size);
@@ -27509,12 +27509,24 @@ part_sandbox_done:
 	if (parts_mode)
 	{
 		parts.window_first = (stream_offset(stream) + 0xFFFFFFUL) & ~0xFFFFFFUL;
-		parts.window_size = parts.window_first < 0x7F000000UL ? ((0x7F000000UL - parts.window_first) / (unsigned long)parts.bsp_count) & ~0xFFFFFFUL : 0;
+		/* (h3-camp10, the bug hunt's S-03: a window a BSP gave 100's 16 BSPs 112 MB each, and its BSPs 0 and 2 need 121 and 115:
+		"NOT made on the worker ... more than its window", the level made again instead - the multi-second freezes while
+		walking. Now 6 windows shared by the parts made at a time (a part takes a free one when asked for and gives it back
+		when let go), 256 MB each at most. HALO_H3_PART_WINDOWS=0: a window a BSP, as before; =n: n windows) */
+		parts.window_slots = getenv("HALO_H3_PART_WINDOWS") ? atol(getenv("HALO_H3_PART_WINDOWS")) : 6;
+		if (parts.window_slots < 0 || parts.window_slots > 31)
+			parts.window_slots = 6;
+		if (parts.window_slots >= parts.bsp_count)
+			parts.window_slots = 0;
+		parts.window_used = 0;
+		parts.window_size = parts.window_first < 0x7F000000UL ? ((0x7F000000UL - parts.window_first) /
+			(unsigned long)(parts.window_slots ? parts.window_slots : parts.bsp_count)) & ~0xFFFFFFUL : 0;
 		if (parts.window_size > 0x10000000UL)
 			parts.window_size = 0x10000000UL;
 		platform_log("h3 parts: the parts' windows of the virtual file: %lu MB each from %lu MB", parts.window_size >> 20, parts.window_first >> 20);
 	}
-	write32(header + 8, parts_mode ? parts.window_first + parts.window_size * (unsigned long)parts.bsp_count : stream_offset(stream));
+	write32(header + 8, parts_mode ? parts.window_first + parts.window_size * (unsigned long)(parts.window_slots ? parts.window_slots :
+		parts.bsp_count) : stream_offset(stream));
 	write32(header + 0x10, CACHE_HEADER_SIZE);
 	write32(header + 0x14, tags.b.size);
 	strncpy((char *)header + 0x20, name, 31);

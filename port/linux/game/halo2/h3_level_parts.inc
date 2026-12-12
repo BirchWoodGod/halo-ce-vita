@@ -662,6 +662,24 @@ int h3_level_part_request(long bsp)
 	}
 	if (state != PART_NONE)
 		return state;
+	/* (h3-camp10: a free window of the virtual file for it; none free: not made - the level made again, as when it did not
+	fit) */
+	if (parts.window_slots)
+	{
+		long w;
+
+		for (w = 0; w < parts.window_slots && (parts.window_used & (1UL << w)); w++)
+			;
+		if (w == parts.window_slots)
+		{
+			snprintf(p->why, sizeof(p->why), "no window of the virtual file free (%ld in use)", parts.window_slots);
+			platform_log("h3 parts: structure BSP %ld asked for: %s", bsp, p->why);
+			p->state = PART_FAILED;
+			return p->state;
+		}
+		parts.window_used |= 1UL << w;
+		p->window_plus1 = (int)w + 1;
+	}
 	/* (its make begins from the game's atmospheres: what it does not set
 	is the level's) */
 	p->frame = *h3_frame_level();
@@ -746,7 +764,7 @@ void h3_level_parts_trim(unsigned long keep_mask)
 			continue;
 		if (state == PART_READY)
 		{
-			unsigned long first = parts.window_first + parts.window_size * (unsigned long)bsp, end = first + parts.window_size;
+			unsigned long first = parts.window_first + parts.window_size * (unsigned long)parts_window_of(bsp), end = first + parts.window_size;
 
 			/* (its ranges: those in its window) */
 			pthread_mutex_lock(&direct.lock);
@@ -788,6 +806,9 @@ void h3_level_parts_trim(unsigned long keep_mask)
 		free(p->vertex_entries);
 		free(p->index_entries);
 		free(p->placed.items);
+		/* (its window given back) */
+		if (parts.window_slots && p->window_plus1 > 0)
+			parts.window_used &= ~(1UL << (p->window_plus1 - 1));
 		memset(p, 0, sizeof(*p));
 		freed++;
 	}

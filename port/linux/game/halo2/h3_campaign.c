@@ -2648,20 +2648,36 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		{
 			unsigned long inner;
 
-			/* (h3-camp10: only for a zone set whose trigger volume he stands in or entered in the last 10 s - the 020 case. Any
-			zone set whose BSPs the current one holds was taken: 070's 070_load_zone_set if-chain took a smaller zone set's
-			branch in zone set 7 and never ran (reactivate_door bb_player_door), so the door stayed unpowered and
-			070vd_scarab_over_wall_intro waited on it for good (t3-070). HALO_H3_ZONE_SUBSET_RECENT=0: any, as before) */
-			boolean recent = getenv("HALO_H3_ZONE_SUBSET_RECENT") && !atoi(getenv("HALO_H3_ZONE_SUBSET_RECENT"));
-			long k;
+			/* (h3-camp10, STAND-IN - questions.md Q10-7: which zone set the disc's current_zone_set[_fully_active] answers when two
+			zone-set volumes overlap is not known. The subset answer holds only for a zone set whose trigger volume he stands in or
+			entered in the last 300 ticks (10 s, an invented window) - the 020 case. Round 9 took any zone set whose BSPs the current
+			one holds. Logged once per zone-set pair where it is used or refused (the camp10 audit M1). HALO_H3_ZONE_SUBSET_RECENT=0:
+			any, as before) */
+			static int any = -1;
+			static unsigned char told[64][64];
 
-			for (k = 0; k < h3s.zone_set_volume_count && !recent; k++)
-				recent = h3s.zone_set_volumes[k].zone_set == (long)b && (h3s.zone_set_volumes[k].inside ||
-					(h3s.zone_set_volumes[k].ever && h3s.clock >= h3s.zone_set_volumes[k].entered_clock &&
-					h3s.clock - h3s.zone_set_volumes[k].entered_clock < 300));
-			if (group_function(first, &inner) == _h3s_current_zone_set && (h3s.zone_set_bsps[(long)b] & ~h3s.zone_set_bsps[h3s.zone_set]) == 0 &&
-				(recent || (long)b == h3s.zone_set))
-				a = b;
+			if (any < 0)
+				any = getenv("HALO_H3_ZONE_SUBSET_RECENT") && !atoi(getenv("HALO_H3_ZONE_SUBSET_RECENT"));
+			if (group_function(first, &inner) == _h3s_current_zone_set && (long)b != h3s.zone_set &&
+				(h3s.zone_set_bsps[(long)b] & ~h3s.zone_set_bsps[h3s.zone_set]) == 0)
+			{
+				boolean recent = any;
+				long k;
+
+				for (k = 0; k < h3s.zone_set_volume_count && !recent; k++)
+					recent = h3s.zone_set_volumes[k].zone_set == (long)b && (h3s.zone_set_volumes[k].inside ||
+						(h3s.zone_set_volumes[k].ever && h3s.clock >= h3s.zone_set_volumes[k].entered_clock &&
+						h3s.clock - h3s.zone_set_volumes[k].entered_clock < 300));
+				if ((long)b < 64 && h3s.zone_set < 64 && !(told[(long)b][h3s.zone_set] & (recent ? 1 : 2)))
+				{
+					told[(long)b][h3s.zone_set] |= recent ? 1 : 2;
+					run_event("zone", "(= (current zone set) %ld) in zone set %ld, whose BSPs hold set %ld's: %s (STAND-IN, Q10-7)", (long)b,
+						h3s.zone_set, (long)b, recent ? "true - its trigger volume stood in or entered in the last 10 s" :
+						"false - its trigger volume not entered in the last 10 s");
+				}
+				if (recent)
+					a = b;
+			}
 		}
 		switch (function)
 		{
@@ -3848,6 +3864,93 @@ static void script_flatten(long script)
 	step_add(_step_end, 0, 0);
 }
 
+/* (h3-camp10, M3) a static script with parameters made into steps for this call: its call site and the arguments the call passed
+(already bound through the caller's frames) - the steps made once per such set and kept; NONE when the script has no parameters
+(made once, script_flatten) or the table is full */
+enum { H3S_CALL_STEP_SETS = 1024 };
+static struct { long script; unsigned long call; unsigned long arguments[H3S_MAXIMUM_PARAMETERS]; long first; } h3s_call_steps[H3S_CALL_STEP_SETS];
+static long h3s_call_step_count;
+
+static long static_call_steps(struct h3s_script *thread, long script, unsigned long call)
+{
+	static int off = -1;
+	struct h3s_script const *callee;
+	long k, first;
+
+	if (off < 0)
+		off = getenv("HALO_H3_PARAMETER_STEPS") && !atoi(getenv("HALO_H3_PARAMETER_STEPS"));
+	if (off || script < 0 || script >= h3s.script_count || thread->depth >= H3S_CALL_DEPTH)
+		return NONE;
+	callee = &h3s.scripts[script];
+	if (callee->parameter_count <= 0 || callee->type != 3)
+		return NONE;
+	for (k = 0; k < h3s_call_step_count; k++)
+		if (h3s_call_steps[k].script == script && h3s_call_steps[k].call == call &&
+			!memcmp(h3s_call_steps[k].arguments, thread->arguments[thread->depth], sizeof(h3s_call_steps[k].arguments)))
+			return h3s_call_steps[k].first;
+	if (h3s_call_step_count >= H3S_CALL_STEP_SETS)
+		return NONE;
+	/* (made inside the call's frame: its parameters read this call's arguments) */
+	thread->depth++;
+	first = h3s.step_count;
+	flatten(callee->root, 0);
+	step_add(_step_end, 0, 0);
+	thread->depth--;
+	k = h3s_call_step_count++;
+	h3s_call_steps[k].script = script;
+	h3s_call_steps[k].call = call;
+	memcpy(h3s_call_steps[k].arguments, thread->arguments[thread->depth], sizeof(h3s_call_steps[k].arguments));
+	h3s_call_steps[k].first = first;
+	return first;
+}
+
+/* (h3-camp10, the camp10 audit M4) a "when safe" checkpoint's wait: each half second it is pending, which of the engine's own
+safety tests (game_safe_to_save's, in its order) says no, counted; logged when the save is made, when another is asked, or every
+8 s while none is - so a run shows why a checkpoint did not come (nad-010: none for 92 s with six asked) */
+static struct { boolean pending; long since, checks, reasons[9]; char who[32]; } h3s_safe_wait;
+static char const *const h3s_safe_reason_names[9] = { "enemies see him", "dangerous projectiles near", "dangerous items near",
+	"dangerous effects near", "a unit dangerous", "a player in the air", "a player dead", "a vehicle moving near", "safe" };
+
+static void safe_wait_report(char const *how)
+{
+	char text[400];
+	int used = 0, k;
+
+	if (!h3s_safe_wait.pending)
+		return;
+	text[0] = 0;
+	for (k = 0; k < 9; k++)
+		if (h3s_safe_wait.reasons[k])
+			used += snprintf(text + used, sizeof(text) - used, "%s%s %ld", used ? ", " : "", h3s_safe_reason_names[k], h3s_safe_wait.reasons[k]);
+	/* (a revert puts the clock back: "asked before the revert") */
+	if (h3s.clock >= h3s_safe_wait.since)
+		run_event("save", "the safe checkpoint %s asked %.1f s ago: %s; of %ld checks: %s", h3s_safe_wait.who,
+			(h3s.clock - h3s_safe_wait.since) / 30.0f, how, h3s_safe_wait.checks, used ? text : "none made");
+	else
+		run_event("save", "the safe checkpoint %s asked before the revert: %s; of %ld checks: %s", h3s_safe_wait.who, how,
+			h3s_safe_wait.checks, used ? text : "none made");
+	memset(h3s_safe_wait.reasons, 0, sizeof(h3s_safe_wait.reasons));
+	h3s_safe_wait.checks = 0;
+}
+
+static void safe_wait_update(void)
+{
+	boolean ai_enemies_can_see_player(void), dangerous_projectiles_near_player(void), dangerous_items_near_player(void),
+		dangerous_effects_near_player(void), any_unit_is_dangerous(void), any_player_is_in_the_air(void), any_player_is_dead(void),
+		vehicle_moving_near_any_player(void);
+	int r;
+
+	if (!h3s_safe_wait.pending || h3s.clock % 15)
+		return;
+	r = ai_enemies_can_see_player() ? 0 : dangerous_projectiles_near_player() ? 1 : dangerous_items_near_player() ? 2 :
+		dangerous_effects_near_player() ? 3 : any_unit_is_dangerous() ? 4 : any_player_is_in_the_air() ? 5 : any_player_is_dead() ? 6 :
+		vehicle_moving_near_any_player() ? 7 : 8;
+	h3s_safe_wait.reasons[r]++;
+	h3s_safe_wait.checks++;
+	if (h3s.clock - h3s_safe_wait.since >= 240 && (h3s.clock - h3s_safe_wait.since) % 240 == 0)
+		safe_wait_report("not saved yet");
+}
+
 /* ---------- private code: running */
 
 static void script_start(long script)
@@ -5007,7 +5110,13 @@ static void script_run_steps(long script, long tick)
 				if (step->a)
 					main_save_map_no_timeout();
 				else
+				{
+					safe_wait_report("another asked");
 					main_save_map_safe();
+					h3s_safe_wait.pending = TRUE;
+					h3s_safe_wait.since = h3s.clock;
+					snprintf(h3s_safe_wait.who, sizeof(h3s_safe_wait.who), "%s", s->name);
+				}
 				h3s.checkpoint.asked++;
 				run_event("save", "%s asks for a checkpoint (%s)", s->name, step->a ? "at once" : "when safe");
 				if (h3s.log)
@@ -5090,6 +5199,21 @@ static void script_run_steps(long script, long tick)
 							s->arguments[s->depth][n] = (get16(a + 6) & 0xFF) == H3S_EXPRESSION_PARAMETER ? parameter_argument(a, script) : argument;
 							argument = get32(a + 8);
 						}
+					}
+				}
+				/* (h3-camp10, the camp10 audit M3: a static script WITH PARAMETERS is made into steps per call site and argument
+				set, inside the call's own frame. Made once at its first call, before the frame was entered, every step that
+				takes a name at making time (device_set_position, object_create, teleports, kill volumes, device groups, script
+				names...) took it unbound at depth 0 (070's reactivate_door made no step) or from the CALLER's frame at depth 1+.
+				HALO_H3_PARAMETER_STEPS=0: made once, as before) */
+				{
+					long first = static_call_steps(s, step->a, (unsigned long)step->b);
+
+					if (first != NONE)
+					{
+						s->stack[s->depth++] = s->pc + 1;
+						s->pc = first;
+						break;
 					}
 				}
 				script_flatten(step->a);
@@ -5524,6 +5648,8 @@ static void checkpoint_take(void)
 	h3s.checkpoint.taken = TRUE;
 	h3s.checkpoint.saved++;
 	run_event("save", "checkpoint saved (game tick %ld, %ld beats)", h3s.checkpoint.tick, h3s.beats);
+	safe_wait_report("saved");
+	h3s_safe_wait.pending = FALSE;
 	platform_log("h3 campaign: checkpoint: the game saved at tick %ld; the scripts kept with it (clock %ld, zone set %ld, structure BSP %ld, "
 		"structure BSP change %ld)", h3s.checkpoint.tick, h3s.clock, h3s.zone_set, h3s.checkpoint.bsp, h3s.segments);
 }
@@ -5585,6 +5711,10 @@ static boolean checkpoint_restore(void)
 	h3s.segments++;
 	devices_checkpoint(TRUE);
 	giants_checkpoint(TRUE);
+	/* (h3-camp10: a revert ends a pending safe save's watch and a lift rider's hold - the camp10 audit L4) */
+	safe_wait_report("a revert");
+	h3s_safe_wait.pending = FALSE;
+	h3s.remake_rider = FALSE;
 	h3s.part_save_at = 0;
 	h3s.checkpoint.restored++;
 	run_event("revert", "back to the checkpoint of game tick %ld: the scripts as they were then (saved in structure BSP %ld, made now %ld)",
@@ -5903,6 +6033,7 @@ void h3_campaign_gather(
 		h3s.scripts[i].type = (short)get16(s + 0x20);
 		h3s.scripts[i].root = get32(s + 0x24);
 		h3s.scripts[i].first_step = NONE;
+		h3s_call_step_count = 0;   /* (h3-camp10: the per-call steps go with the steps table) */
 		h3s.scripts[i].cs_vehicle = NONE;
 		h3s.scripts[i].cs_squad = NONE;
 		h3s.scripts[i].parameter_count = (short)get32(s + 0x28);
@@ -8559,6 +8690,7 @@ void h3_campaign_update(void)
 	vehicles_update();
 	ground_drive_update();
 	devices_update();
+	safe_wait_update();
 	/* (h3-camp4, Fable R5: a level made again starts the player where he was in the other one's space - often in the air
 	(a fall, a nav assist into a volume's middle): put on the ground under it, still; then a safe checkpoint asked 1 s on, so
 	that a death there goes back to it and not to the remade level's start. HALO_H3_REMAKE_GROUND=0: as before) */
@@ -8588,10 +8720,17 @@ void h3_campaign_update(void)
 				run_event("seam", "the level made again on structure BSP %ld: the player stands on the platform he rode (at z %.2f)", h3_level_made_bsp(),
 					hit.point.z);
 				h3s.remake_rider = FALSE;
-				h3s.remake_ground = FALSE;
+				h3s.remake_ground = FALSE, h3s.remake_rider = FALSE;
 				remake_save_now();
+				/* (the camp10 audit L3: the same fallback-save bookkeeping as the other branches) */
+				if (!h3s.part_save_at)
+					h3s.part_save_at = h3s.clock + 30;
+				h3s.remake_fallback_at = h3s.clock + 330;
+				h3s.remake_saves_at = game_state_port_checkpoints_saved();
 				goto remake_later;
 			}
+			/* (held: re-set where he is each tick with no velocity - he sinks a little and cannot walk for up to 3 s; it ends as
+			soon as a machine is under him, in practice within a few ticks - the camp10 audit L5) */
 			if (h3s.clock - h3s.remake_ground_since < 90)
 			{
 				struct object_datum *body = object_get(unit);
@@ -8670,7 +8809,7 @@ void h3_campaign_update(void)
 					run_event("seam", "the level made again on structure BSP %ld: the player's start %.1f %.1f %.1f put on the floor at %.1f %.1f %.1f "
 						"(raised %.1f)", h3_level_made_bsp(), point.x, point.y, point.z, onto.x, onto.y, onto.z, onto.z - point.z);
 				}
-				h3s.remake_ground = FALSE;
+				h3s.remake_ground = FALSE, h3s.remake_rider = FALSE;
 				remake_save_now();
 				if (!h3s.part_save_at)
 					h3s.part_save_at = h3s.clock + 30;
@@ -8681,7 +8820,7 @@ void h3_campaign_update(void)
 		}
 		if (!found && h3s.clock - h3s.remake_ground_since < 90)
 			goto remake_later;
-		h3s.remake_ground = FALSE;
+		h3s.remake_ground = FALSE, h3s.remake_rider = FALSE;
 		if (unit != NONE && object_try_and_get(unit) && object_get(unit)->object.parent_object_index == NONE)
 		{
 			if (found)

@@ -108,6 +108,7 @@ struct h3_part
 	struct h3_level_water waters[H3_MAXIMUM_WATERS];
 	long water_count;
 	unsigned long long made_us;
+	int window_plus1;               /* (h3-camp10: its window slot + 1 of the virtual file, 0 none - parts_window_of) */
 	char why[H3_LEVEL_WHY_SIZE];
 	/* (a part made in play: its virtual file's ranges and native bitmaps'
 	records until published - part_publish) */
@@ -129,6 +130,8 @@ static struct
 	unsigned char *placeholders;    /* (the room's instance entries before a part's: tag_room of them) */
 	unsigned long window_first;     /* (the virtual file's offset of the parts' first window) */
 	unsigned long window_size;      /* (each window's bytes) */
+	long window_slots;              /* (h3-camp10: the windows, shared by the parts made at a time; 0: one a BSP, as before) */
+	unsigned long window_used;      /* (the slots in use, a bit each) */
 	unsigned long tags_link;        /* the tag data's address */
 	unsigned long instances;        /* the instance table (offset in the tag data) */
 	unsigned long empty_name;       /* (a placeholder's name: "") */
@@ -164,3 +167,13 @@ static struct
 #define PARTS_CHECK(where) do { if (make_part.active && (make_part.part->state < 0 || make_part.part->state > 4)) \
 	platform_log("h3 parts: CHECK %s: the part's state %d", where, make_part.part->state); \
 	if (make_part.active && getenv("HALO_H3_PARTS_DEBUG")) platform_log("h3 parts: debug: BSP %ld's make: %s done", make_part.bsp, where); } while (0)
+
+/* (h3-camp10) the window of the virtual file a part's image is in: its slot when the windows are shared, else its own index */
+static long parts_window_of(long bsp)
+{
+	if (!parts.window_slots)
+		return bsp;
+	if (bsp < 0 || bsp >= PARTS_MAXIMUM || parts.part[bsp].window_plus1 <= 0)
+		return 0;
+	return parts.part[bsp].window_plus1 - 1;
+}

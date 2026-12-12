@@ -293,15 +293,26 @@ nearest-seat rule above gave the passenger's (the camp rounds' "Hornet
 boarded as a passenger"). Where only a passenger's seat is in reach (a
 Warthog's passenger door, a Hornet's side at 1.0) nothing changes. The
 other Halo 3 vehicles' pairs were not measured: the Hornet's rule taken for
-all (INFERRED). distance_scale: the engine's; 0 takes this seat, a huge one
+all (INFERRED; see the near-tie limit below). distance_scale: the engine's; 0 takes this seat, a huge one
 never. HALO_H3_SEAT_DRIVER_FIRST=0: as before */
-real h3_gameplay_seat_scale(real distance_scale, boolean seat_is_driver, boolean best_is_driver)
+/* (the camp10 audit M2: only on a NEAR-TIE - the two entries' distances within 0.25 wu - and only between seats in the same
+state (free against free; an occupied driver's seat whose marine would be evicted does not beat a free passenger seat),
+until Q10-1/Q10-8 are measured: DV-4's corner placements differ by 0.03 wu. Elsewhere the nearer seat wins, as B.2.
+HALO_H3_SEAT_DRIVER_TIE=n: the tie width, 0 the driver whenever in reach as n1/n2) */
+real h3_gameplay_seat_scale(real distance_scale, boolean seat_is_driver, boolean best_is_driver, real distance, real best_distance,
+	boolean same_state)
 {
 	static int off = -1;
+	static float tie = -1.0f;
 
 	if (off < 0)
+	{
 		off = getenv("HALO_H3_SEAT_DRIVER_FIRST") && !atoi(getenv("HALO_H3_SEAT_DRIVER_FIRST"));
-	if (off || !h3_gameplay_boarding_level_any() || seat_is_driver == best_is_driver)
+		tie = getenv("HALO_H3_SEAT_DRIVER_TIE") ? (float)atof(getenv("HALO_H3_SEAT_DRIVER_TIE")) : 0.25f;
+	}
+	if (off || !h3_gameplay_boarding_level_any() || seat_is_driver == best_is_driver || !same_state)
+		return distance_scale;
+	if (tie > 0.0f && fabsf(distance - best_distance) > tie)
 		return distance_scale;
 	return seat_is_driver ? 0.0f : 1.0e30f;
 }
