@@ -242,6 +242,13 @@ void h3_spec_weapon_trigger_note(long weapon_index, short trigger_index, boolean
 				sw_weapons.down_since[i] = now;
 		}
 		sw_weapons.last_down[i] = now;
+		/* (build round 9, DW-13b: a semi-automatic weapon's early press kept - h3_spec_rules.c) */
+		if (sw_weapons.last_round[i] != NONE && sw_weapons.down_since[i] != NONE && sw_weapons.down_since[i] > sw_weapons.last_round[i])
+		{
+			void h3_spec_semi_press(long weapon_index);
+
+			h3_spec_semi_press(weapon_index);
+		}
 	}
 }
 
@@ -260,6 +267,14 @@ update */
 boolean h3_spec_weapon_release_round(long weapon_index, short trigger_index, boolean latched)
 {
 	long i, now;
+
+	/* (build round 9, DW-13b: a semi-automatic weapon's kept early press - h3_spec_rules.c) */
+	{
+		boolean h3_spec_semi_kept_press(long weapon_index);
+
+		if (trigger_index == 0 && h3_spec_semi_kept_press(weapon_index))
+			return TRUE;
+	}
 
 	if (trigger_index != 0 || latched || !sw_on(_sw_release) || !sw_player_h3_weapon(weapon_index) ||
 		(h3_spec_round9() && !sw_weapon_is(weapon_index, "h3_assault_rifle")))
@@ -301,6 +316,11 @@ static long sw_press_wait(long weapon_index)
 	real rate;
 	long wait = 3;
 
+	/* (spec round 6, data-weapons.md DW-13b: "a new press fires as soon as 3 updates have passed since the last
+	round, whatever the weapon's held rate" - measured; the spike rifle tapped every 3 fires every 3. The round-9 first
+	inference max(3, top-rate interval) is gone; HALO_H3_SPEC_PRESS_TOP_RATE=1 brings it back) */
+	if (!(getenv("HALO_H3_SPEC_PRESS_TOP_RATE") && atoi(getenv("HALO_H3_SPEC_PRESS_TOP_RATE"))))
+		return wait;
 	if (!h3_spec_round9() || !definition || definition->weapon.triggers.count < 1)
 		return wait;
 	trigger = TAG_BLOCK_GET_ELEMENT(&definition->weapon.triggers, 0, struct weapon_trigger_definition);
@@ -425,14 +445,14 @@ rest: kills in 3 ticks)" (build round 9, the h3-build6 audit's M-4: the made
 beam did about 9.5 once - its detonation, spartan_laser_beam, 20 points of
 the laser group over 0..0.6 wu, x0.5 on the Spartan). Here every object the
 beam's detonation reaches takes the damage of 114 points of the laser group
-(57 on the Spartan's x0.5 - DW-T5's laser row; the 114 is the 57 read back
-through that row, INFERRED for other armors: a Brute's tough_organic x1
-takes 114, a Hunter's armour x0.5 57), whatever its distance inside the
-area, and the same again in each of the next two updates (the three ticks
-measured; the beam's length past them is not measured: STAND-IN 3) */
+(57 on the Spartan's x0.5 - DW-T5's laser row; 114 an update on every
+vehicle, vehicles.md V2-H2 / data-weapons DW-18b; a Brute 114, a Hunter's
+armour 57 by DW-18d, inferred there), and the same in each of the next four
+updates (DW-18b: "a Spartan laser shot is 5 consecutive updates of beam
+damage, whatever the hold"). Near the beam's end, not on it: DW-18c below */
 
 #define SW_LASER_POINTS 114.0f   /* (the effect's raw points an update: 57 / 0.5) */
-#define SW_LASER_UPDATES 3
+#define SW_LASER_UPDATES 5   /* (spec round 6, DW-18b: 5 consecutive beam updates a shot) */
 #define SW_LASER_MAXIMUM 16   /* (build round 9 audit L-8/M-3: was 8) */
 
 static struct
@@ -471,21 +491,19 @@ real h3_spec_laser_beam(long object_index, struct damage_data const *damage)
 	{
 		return 1.0f;
 	}
-	/* (h3-build9 audit M-3: the shooter takes nothing from his own beam - a
-	beam into a wall or a target closer than the area's 0.6 wu put him
-	inside it: 57 three times, dead from full. The spec says nothing of a
-	beam at arm's length: the shooter left out, INFERRED) */
-	if (object_index == damage->owner_object_index)
-	{
-		if (sw_log())
-			platform_log("h3 spec: laser beam on its own shooter %lx at %ld: nothing", (unsigned long)object_index, (long)game_time_get());
-		return 0.0f;
-	}
 	/* (the engine's (1 - scale) x minimum + scale x upper: the 114 at any scale) */
 	most = (1.0f - damage->scale) * definition->damage.damage_minimum + damage->scale * definition->damage.damage_upper_bound;
 	if (most <= 0.0f)
 		return 1.0f;
 	multiplier = SW_LASER_POINTS / most;
+	/* (spec round 6, data-weapons.md DW-18c: "the beam's end also hurts whoever is near it, the shooter included":
+	10 x s an update on a Spartan's shield, s = (0.6 - d) / 0.6 by the distance from the beam's end - the made
+	detonation's own 20 laser points over its 0..0.6 wu, x0.5 -, and at 0.10 wu or nearer the beam hits him as a
+	target (55.4 an update). So a biped near the end takes the engine's own area damage (multiplier 1), one within
+	0.1 wu of it (scale 0.83 and more) the beam's 114; a vehicle the beam reaches is its target (V2-H2, DW-18b).
+	The h3-build9 audit fix that spared the shooter is withdrawn: the spec measured it) */
+	if (object_get(object_index)->object.type != _object_type_vehicle && damage->scale < 0.83f)
+		multiplier = 1.0f;
 	/* (the next two updates: the same object, the same damage) */
 	for (k = 0; k < SW_LASER_MAXIMUM; k++)
 	{

@@ -1433,8 +1433,9 @@ static struct
 	a Grunt's armour and backpack: x1 for every group, DW-T5's "1 = not
 	listed"), slot_general: its fallback ("" none); slot_unlisted: that
 	slot, NONE none */
-	long slot_class[24];
+	long slot_class[24];        /* (-2: a named slot - slot_name - for a listed specific armor outside the 15) */
 	char slot_general[24][48];
+	char slot_name[24][48];
 	long slot_count, slot_unlisted;
 } h3w_dt;
 #define H3W_ARMOR_CLASS_COUNT 15
@@ -1452,6 +1453,40 @@ static long h3w_armor_slot(long k, char const *general)
 			return slot;
 	}
 	return NONE;
+}
+
+/* (build round 9 + spec round 6 DW-T5b) the named slot of specific armor NAME over GENERAL: NONE none */
+static long h3w_named_slot(char const *name, char const *general)
+{
+	long slot;
+
+	for (slot = 0; slot < h3w_dt.slot_count; slot++)
+	{
+		if (h3w_dt.slot_class[slot] == -2 && !strcmp(h3w_dt.slot_name[slot], name) && !strcmp(h3w_dt.slot_general[slot], general))
+			return slot;
+	}
+	return NONE;
+}
+
+/* whether any group of the damage table lists ARMOR */
+static boolean h3w_armor_listed(struct h3_cache *cache, char const *armor)
+{
+	long e, m;
+
+	for (e = 0; e < h3w_dt.group_count; e++)
+	{
+		unsigned long modifiers;
+		long modifier_count;
+
+		if (!h3_cache_block(cache, h3w_dt.table + 0x10 * (unsigned long)e + 4, 8, &modifier_count, &modifiers))
+			continue;
+		for (m = 0; m < modifier_count; m++)
+		{
+			if (!strcmp(h3_cache_string(cache, h3_cache_read32(cache, modifiers + 8 * (unsigned long)m)), armor))
+				return TRUE;
+		}
+	}
+	return FALSE;
 }
 
 H2_ALIGN static void h3w_spartan_multipliers(struct h3_cache *cache, char const *general, char const *specific, float *out)
@@ -1511,7 +1546,25 @@ H2_ALIGN static void h3w_spartan_multipliers(struct h3_cache *cache, char const 
 				for (k = 0; k < H3W_ARMOR_CLASS_COUNT && strcmp(specific, h3w_armor_classes[k]); k++)
 					;
 				if (k == H3W_ARMOR_CLASS_COUNT)
+				{
+					/* (spec round 6, data-weapons.md DW-T5b: the specific armors the table lists outside DW-T5's
+					columns - "infection" (explosion_carrier 0) - get a named slot over their general armor.
+					energy_shield_invincible_monitor (Guilty Spark: 0 to everything but the laser) is left out: the
+					campaign's boss fight counts the player's damage on him (h3-camp7's 500-a-phase stand-in), and
+					with x0 the walker's rifles would stall it - a question for the coordinator) */
+					if (!strcmp(specific, "energy_shield_invincible_monitor") || !h3w_armor_listed(cache, specific) ||
+						h3w_named_slot(specific, general) != NONE || h3w_dt.slot_count >= H2_MAXIMUM_ARMOR_CLASSES)
+					{
+						continue;
+					}
+					slot = h3w_dt.slot_count++;
+					h3w_dt.slot_class[slot] = -2;
+					snprintf(h3w_dt.slot_name[slot], sizeof(h3w_dt.slot_name[slot]), "%s", specific);
+					snprintf(h3w_dt.slot_general[slot], sizeof(h3w_dt.slot_general[slot]), "%s", general);
+					platform_log("h3 weapons: damage table: class slot %ld = %s (named), else %s (material %s)", slot, specific, general,
+						h3_cache_string(cache, h3_cache_read32(cache, e)));
 					continue;
+				}
 				slot = h3w_armor_slot(k, general);
 				if (slot != NONE)
 					continue;
@@ -1643,6 +1696,14 @@ H2_ALIGN static long h3w_material_armor_class_armors(struct h3_cache *cache, cha
 				snprintf(general_out, size, "%s", armors[1] ? armors[1] : "");
 			if (specific_out && size)
 				snprintf(specific_out, size, "%s", armors[0] ? armors[0] : "");
+			/* (a named slot: a listed specific armor outside the 15, DW-T5b) */
+			if (armors[0] && armors[0][0] && armors[1])
+			{
+				long named = h3w_named_slot(armors[0], armors[1]);
+
+				if (named != NONE)
+					return named;
+			}
 			for (a = 0; a < 2; a++)
 			{
 				armor = armors[a];
@@ -1687,9 +1748,9 @@ H2_ALIGN static float h3w_armor_multiplier(struct h3_cache *cache, char const *g
 	/* (build round 9: the class's own armor, then its fallback general armor
 	- the lookup order of h3w_spartan_multipliers: each group, specific
 	group first; in it the specific armor before the general) */
-	if (armor_class < 0 || armor_class >= h3w_dt.slot_count || h3w_dt.slot_class[armor_class] < 0)
+	if (armor_class < 0 || armor_class >= h3w_dt.slot_count || h3w_dt.slot_class[armor_class] == -1)
 		return 1.0f;
-	armors[0] = h3w_armor_classes[h3w_dt.slot_class[armor_class]];
+	armors[0] = h3w_dt.slot_class[armor_class] == -2 ? h3w_dt.slot_name[armor_class] : h3w_armor_classes[h3w_dt.slot_class[armor_class]];
 	armors[1] = h3w_dt.slot_general[armor_class][0] && h3_spec_round9() ? h3w_dt.slot_general[armor_class] : NULL;
 	for (g = 0; g < 2; g++)
 	{
