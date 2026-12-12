@@ -3568,7 +3568,20 @@ static void flatten(unsigned long datum, int depth)
 		unsigned char const *device = expression_at(argument);
 		char const *text = head ? expression_text(head) : "";
 		long index = expression_index(device), which = strstr(text, "power") ? 1 : strstr(text, "operates") ? 2 : 3;
+		unsigned char const *raw = (argument & 0xFFFF) < (unsigned long)h3s.expression_count ?
+			h3s.expressions + H3S_EXPRESSION_SIZE * (argument & 0xFFFF) : NULL;
 
+		/* (h3-camp10: the device a static script's parameter - 070's reactivate_door machine_door -: the parameter's
+		expression kept and bound when the step runs, in the call's frame. A static script's steps are made once, at its first
+		call, before that call's frame is entered, so the device was never bound and no step was made: 070_load_zone_set's
+		(reactivate_door bb_player_door) did nothing, the door stayed unpowered and 070vd_scarab_over_wall_intro waited on it
+		for good (t11b-070). HALO_H3_DEVICE_FLAG_PARAMETER=0: as before) */
+		if (raw && (get16(raw + 6) & 0xFF) == H3S_EXPRESSION_PARAMETER && device && expression_at(expression_next(device)) &&
+			!(getenv("HALO_H3_DEVICE_FLAG_PARAMETER") && !atoi(getenv("HALO_H3_DEVICE_FLAG_PARAMETER"))))
+		{
+			step_add(_step_device_flag, (long)(argument & 0xFFFF) | (which << 16) | (1L << 20), (long)expression_next(device));
+			break;
+		}
 		if (index >= 0 && index < H3S_MAXIMUM_DEVICES && expression_at(expression_next(device)))
 			step_add(_step_device_flag, index | (which << 16), (long)expression_next(device));
 		break;
@@ -4748,8 +4761,19 @@ static void script_run_steps(long script, long tick)
 			s->pc++;
 			break;
 		case _step_device_flag:
-			if (evaluate((unsigned long)step->b, &value, 0))
+			if (step->a & (1L << 20))
+			{
+				/* (a parameter's device: bound now, in this call's frame) */
+				long name = expression_index(expression_at((unsigned long)(step->a & 0xFFFF)));
+
+				if (name >= 0 && name < H3S_MAXIMUM_DEVICES && evaluate((unsigned long)step->b, &value, 0))
+					devices_flag(name, (step->a >> 16) & 0xF, value, s->name);
+			}
+			else if (evaluate((unsigned long)step->b, &value, 0))
 				devices_flag(step->a & 0xFFFF, step->a >> 16, value, s->name);
+			else if (getenv("HALO_H3_SET_LOG"))
+				run_event("set", "%s: a device flag of %s with a value not known", s->name,
+					(step->a & 0xFFFF) < h3s.object_count ? h3s.objects[step->a & 0xFFFF].name : "?");
 			s->pc++;
 			break;
 		case _step_kill_volume:
@@ -5093,6 +5117,10 @@ static void script_run_steps(long script, long tick)
 				h3s.globals[step->a].value = value;
 				/* (an AI value it holds - (object_get_ai (ai_get_object sq/0)) -: kept whole, h3_campaign_vehicles.inc) */
 				h3s.globals[step->a].ai_value = ai_value_of(expression_at((unsigned long)step->b));
+				/* (h3-camp10 TEST: HALO_H3_SET_LOG=NAME - each set of that global, its value and who) */
+				if (getenv("HALO_H3_SET_LOG") && strstr(getenv("HALO_H3_SET_LOG"), h3s.globals[step->a].name))
+					run_event("set", "%s sets %s to %.2f (%s)", s->name, h3s.globals[step->a].name, value,
+						h3s.globals[step->a].known ? "known" : "not known");
 				/* (a command script run here - a dropship's -: what it sets is known) */
 				if (s->type == 4 && h3s.globals[step->a].known)
 					h3s.globals[step->a].unknowable = FALSE;
