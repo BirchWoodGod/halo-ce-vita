@@ -801,6 +801,8 @@ static void profiles_render(
 
 		menu_picture_in_widget(row ? "pc\\bitmaps\\list_item_bkd" : "pc\\bitmaps\\list_item_bkd_top", lit ? 1 : 0, ROW_X,
 			top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT, COLOR_WHITE);
+		if (lit)
+			menu_screens_focus_plasma(ROW_X, top, ROW_X + ROW_WIDTH, top + ROW_HEIGHT);
 		pc_menu_profiles_row(item, text, sizeof(text));
 		widget_text(PROFILES "list_item_text", ROW_X, top, 0, text, UI_FONT_MENU, TEXT_SIZE, ROW_X + ROW_TEXT_X,
 			top + ROW_TEXT_Y, UI_ALIGN_LEFT);
@@ -809,7 +811,7 @@ static void profiles_render(
 	and the Xbox's plasma over it) */
 	menu_picture_in_widget("pc\\bitmaps\\list_field", 0, PANEL_X, PANEL_Y, PANEL_X + PANEL_WIDTH, PANEL_Y + PANEL_HEIGHT,
 		COLOR_WHITE);
-	ui_overlay_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f, 8.0f, 0x2E8BFF1C, (unsigned int)system_milliseconds());
+	ui_overlay_plasma(PANEL_X + 2.0f, PANEL_Y + 2.0f, 310.0f, 318.0f, 8.0f, 0xFFFFFF08, (unsigned int)system_milliseconds());
 	card_render();
 	{
 		char const *const words[4] = { "create_new", "delete", "back", "select" };

@@ -451,6 +451,8 @@ static void color_render(
 		{
 			short arrow;
 
+			menu_screens_focus_plasma(LIST_X, top, LIST_X + ROW_WIDTH, top + ROW_HEIGHT);
+
 			for (arrow = 0; arrow < 3; arrow++)
 			{
 				widget_picture("pc\\bitmaps\\arrow_sm_right", 0, LIST_X + 8.0f + 6.0f * arrow, top + 4.0f, 6.0f, ROW_HEIGHT);

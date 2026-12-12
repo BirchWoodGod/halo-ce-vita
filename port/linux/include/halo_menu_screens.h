@@ -184,6 +184,9 @@ boolean menu_screens_prompts(char const *tag_name, char const *const *words, sho
 picture, its label and its spinner) draws it at x, y, the picture's lit
 frame when lit: the label, and the value (NULL none) between the spinner's
 arrows (arrows), each color 0 for the widget's own */
+/* the plasma ui_widget.c adds to the picture of a list's item with the
+focus, over its box */
+void menu_screens_focus_plasma(float x0, float y0, float x1, float y1);
 void menu_screens_row(char const *row_widget, float x, float y, boolean lit, char const *label,
 	unsigned int label_color, char const *value, unsigned int value_color, boolean arrows);
 /* a page laid out as the settings pages (Video Setup's): the screen of

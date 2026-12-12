@@ -115,7 +115,7 @@ enum
 	COLOR_ROW = 0x061634A8,
 	COLOR_ROW_LIT = 0x0E2E66B0,
 	COLOR_ROW_EDGE = 0x6FB8FFFF,
-	COLOR_PLASMA = 0x2E8BFF38,
+	ROW_PLASMA = 0xFFFFFF0A,
 	COLOR_HELP = 0xE6EEF8FF,
 	COLOR_NOTE = 0xF0A070FF,
 	/* (the widgets' pages' gradient over the band: the background darker) */
@@ -1284,6 +1284,18 @@ static boolean row_looks_get(
 		pc_menu_widget_look(spinner, &looks->spinner);
 }
 
+void menu_screens_focus_plasma(
+	float x0,
+	float y0,
+	float x1,
+	float y1)
+{
+	float height = y1 - y0 - 4.0f;
+
+	ui_overlay_plasma(x0 + 2.0f, y0 + 2.0f, x1 - x0 - 4.0f, height, height * 0.5f, ROW_PLASMA,
+		(unsigned int)system_milliseconds());
+}
+
 void menu_screens_row(
 	char const *row_widget,
 	float x,
@@ -1301,12 +1313,11 @@ void menu_screens_row(
 		return;
 	/* (the row chosen: the picture's lit frame, under the list's plasma) */
 	menu_widget_picture(&looks.row, lit ? 1 : 0, x, y, 0xFFFFFFFF);
+	/* (and the list's plasma over the row with the focus, ui_widget.c's
+	nifty plasma: its maps added at a twentieth) */
 	if (lit)
 	{
-		float height = looks.row.y1 - looks.row.y0 - 4.0f;
-
-		ui_overlay_plasma(x + looks.row.x0 + 2.0f, y + looks.row.y0 + 2.0f, looks.row.x1 - looks.row.x0 - 4.0f, height,
-			height * 0.5f, COLOR_PLASMA, (unsigned int)system_milliseconds());
+		menu_screens_focus_plasma(x + looks.row.x0, y + looks.row.y0, x + looks.row.x1, y + looks.row.y1);
 	}
 	menu_widget_text(&looks.label, x + looks.label_x, y + looks.label_y, label_color, label);
 	if (value && value[0])
