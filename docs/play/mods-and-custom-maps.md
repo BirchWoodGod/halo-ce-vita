@@ -59,7 +59,7 @@ More in [maps.md](../maps.md#opensauce-maps).
 
 ## SPV3
 
-You can try the SPV3 campaign mod on the 64-bit Windows, Mac and Linux builds. It's early. You need your own copy of SPV3 3.3.0.
+You can try the SPV3 campaign mod on the 64-bit Windows, Mac and Linux builds. Co-op is experimental. You need your own copy of SPV3 3.3.0.
 
 1. Open the setup screen (hold **Shift**, or **Back** on a controller, while the game starts).
 2. Go to **MAPS** and pick **ADD SPV3**.
