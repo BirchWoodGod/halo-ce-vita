@@ -2108,7 +2108,7 @@ static const struct config_setting config_settings[] =
 #endif
 
 	/* ---- crash_reports */
-	{ "crash_reports.upload", _config_string, "\"ask\"", "HALO_CRASH_REPORTS", _environment_value, _platform_desktop,
+	{ "crash_reports.upload", _config_string, "\"ask\"", "HALO_CRASH_REPORTS", _environment_value, _platform_all,
 		"Send crash reports to the developers: \"ask\", \"yes\" or \"no\"." },
 
 	/* ---- paths */

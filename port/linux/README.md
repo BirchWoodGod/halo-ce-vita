@@ -278,7 +278,7 @@ These files are in the data root:
 | File | Contents |
 | --- | --- |
 | `logs/debug.txt` | The log of the game. At start-up, the game shows the logs folder and the data root in the terminal. A crash writes its report (the faulting address and the calls that led to it) here as well; the `reference address` line at the top of each session places those addresses in the build. |
-| `logs/crashes/` | Crash reports that wait to be sent (Linux and macOS; refer to "Crash reports"). |
+| `logs/crashes/` | Crash reports that wait to be sent (Linux, macOS and Android; refer to "Crash reports"). |
 | `init.txt` | Console commands that the game does at start-up. For example, `map_name levels\a10\a10` starts the first campaign level. |
 
 The settings are in `config.toml` next to the executable. Refer to
@@ -291,7 +291,8 @@ backtrace to the standard error. To find the function at the address, enter
 
 ### Crash reports
 
-Releases and nightlies on Linux and macOS also write a crash report when
+Releases and nightlies on Linux, macOS and Android (the 64-bit app) also
+write a crash report when
 the game stops because of `SIGSEGV`, `SIGBUS`, `SIGILL`, `SIGFPE` or
 `SIGABRT` (`port/linux/src/posix_crash.c`). The report goes to `crashes/`
 in the logs folder (`logs/crashes/`; reports from before 0.8.0 wait in
@@ -852,7 +853,7 @@ the setting for one start of the game. It has priority over the file.
 | `update.auto` | `true` | `HALO_UPDATE_AUTO` | `true`: at start-up, the game looks for a new version. Refer to "Updates". `false`: the game does not look. |
 | `update.channel` | `"release"` (a test build: `"testing"`, a nightly: `"nightly"`) | `HALO_UPDATE_CHANNEL` | Which builds to update to. `"release"`: releases. `"testing"`: test builds and releases. `"nightly"`: nightlies, test builds and releases. Refer to "Update channels". |
 | `update.offer_64bit` | `true` | `HALO_UPDATE_OFFER_64BIT` | The 32-bit Windows build only. `true`: on 64-bit Windows, when the game looks for a new version, it offers the 64-bit build once. `false`: it doesn't, and "Keep 32-bit" writes this. |
-| `crash_reports.upload` | `"ask"` | `HALO_CRASH_REPORTS` | Desktop builds (releases and nightlies). `"yes"`: the game sends a report of each crash to the developers, through `network.browser_url`. `"no"`: the game sends no reports. `"ask"`: the game asks after the next crash (on Linux and macOS, when it starts the next time) and writes the answer here. On the PRIVACY page of Network Settings (Chupathingy menus) and the setup screen's Network tab. Refer to "Crash reports" below and in [port/windows/README.md](../windows/README.md#crash-reports). |
+| `crash_reports.upload` | `"ask"` | `HALO_CRASH_REPORTS` | Desktop builds (releases and nightlies). `"yes"`: the game sends a report of each crash to the developers, through `network.browser_url`. `"no"`: the game sends no reports. `"ask"`: the game asks after the next crash (on Linux, macOS and Android, when it starts the next time) and writes the answer here. On the PRIVACY page of Network Settings (Chupathingy menus) and the setup screen's Network tab. Refer to "Crash reports" below and in [port/windows/README.md](../windows/README.md#crash-reports). |
 | `debug.update_answer` | `""` | `HALO_UPDATE_ANSWER` | The answer to the update question, for automatic tests: `yes`, `no` or `never`. Empty: the game asks. |
 | `debug.dump_url` | `""` | `HALO_DUMP_URL` | Where SEND MY LOGS sends them, for tests. Empty: the log dump site. |
 | `debug.log_full_paths` | `false` | `HALO_LOG_FULL_PATHS` | `true`: folder paths are written whole in `debug.txt` and the console, with this computer's account name. `false`: your home folder is written as `~` (`%USERPROFILE%` on Windows). Don't post a `debug.txt` written with this on. Takes effect at the next start. |

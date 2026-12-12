@@ -86,8 +86,10 @@ To build and install it:
 1. Enter `ninja android64_apk`.
 2. Enter `adb install -r port/android/app/build-native64/outputs/apk/debug/app-debug.apk`.
 
-A crash report gives addresses in `libmain.so`. To get the names, enter
-`llvm-symbolizer --obj=build/android64/jniLibs/arm64-v8a/libmain.so 0x<offset>`.
+Releases and nightlies write a crash report as the Linux build does (refer
+to "Crash reports" in [port/linux/README.md](../linux/README.md#crash-reports)),
+and Android's own tombstone is still made. A crash report gives addresses in
+`libmain.so`. To get the names, enter `llvm-symbolizer --obj=build/android64/jniLibs/arm64-v8a/libmain.so 0x<offset>`.
 
 ## Game data
 
