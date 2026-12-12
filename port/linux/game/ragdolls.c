@@ -2222,8 +2222,9 @@ static void ragdoll_world_machines(
 				memset(&mesh, 0, sizeof(mesh));
 				for (bsp_index = 0; bsp_index < node->bsps.count; bsp_index++)
 					ragdoll_mesh_add_bsp(&mesh, TAG_BLOCK_GET_ELEMENT(&node->bsps, bsp_index, struct collision_bsp), NULL, -2);
+#ifdef HALO_HALO2
 				/* (a node with no triangles - a Halo 3 machine's empty one, Sandtrap - has nothing to meet; its empty mesh's
-				free(NULL) halted the game) */
+				free(NULL) halted the game. The Halo 2/3 builds only: Halo CE's code unchanged) */
 				if (!mesh.vertices || !mesh.triangles || mesh.triangle_count <= 0)
 				{
 					if (mesh.vertices)
@@ -2232,6 +2233,7 @@ static void ragdoll_world_machines(
 						free(mesh.triangles);
 					continue;
 				}
+#endif
 				slot = ragdoll_world.machine_part_count++;
 				ragdoll_world.machine_parts[slot].object_index = iterator.index;
 				ragdoll_world.machine_parts[slot].node = node_index;
