@@ -3222,10 +3222,13 @@ static void giants_update(void)
 					sqrtf((here.x - v->position[0]) * (here.x - v->position[0]) + (here.y - v->position[1]) * (here.y - v->position[1])));
 		}
 	}
-	/* (h3-camp9, a test of F-3: HALO_H3_TEST_GIANT_REVERT=1 - the player killed once, 10 s after a giant's core is destroyed,
-	so a mortal run goes back to the checkpoint and the log shows the giant's state put back) */
+	extern void main_revert_map(void);
+
+	/* (h3-camp9, a test of F-3: HALO_H3_TEST_GIANT_REVERT=1 - 20 s after a giant's death explosion (the mission seen going on),
+	the game reverted once to its last checkpoint (main_revert_map, as a death does), so the log shows the giant's saved
+	state put back) */
 	{
-		static long destroyed_at = NONE;
+		static long exploded_at = NONE;
 		static boolean done;
 
 		if (getenv("HALO_H3_TEST_GIANT_REVERT") && atoi(getenv("HALO_H3_TEST_GIANT_REVERT")) && !done)
@@ -3233,14 +3236,14 @@ static void giants_update(void)
 			boolean any = FALSE;
 
 			for (i = 0; i < h3sv.vehicle_count; i++)
-				any |= h3sv.vehicles[i].live && h3sv.vehicles[i].palette >= H3SV_GIANT_FIRST && h3sv.vehicles[i].gs.destroyed;
-			if (any && destroyed_at == NONE)
-				destroyed_at = h3s.clock;
-			if (destroyed_at != NONE && h3s.clock - destroyed_at >= 300 && player != NONE && player_get(player)->unit_index != NONE)
+				any |= h3sv.vehicles[i].live && h3sv.vehicles[i].palette >= H3SV_GIANT_FIRST && h3sv.vehicles[i].gs.exploded;
+			if (any && exploded_at == NONE)
+				exploded_at = h3s.clock;
+			if (exploded_at != NONE && h3s.clock - exploded_at >= 600)
 			{
 				done = TRUE;
-				run_event("giant", "test: the player killed 10 s after the giant's core was destroyed (HALO_H3_TEST_GIANT_REVERT)");
-				unit_kill(player_get(player)->unit_index);
+				run_event("giant", "test: the game reverted to its last checkpoint 20 s after the giant's death explosion (HALO_H3_TEST_GIANT_REVERT)");
+				main_revert_map();
 			}
 		}
 	}
