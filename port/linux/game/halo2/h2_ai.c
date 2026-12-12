@@ -307,6 +307,8 @@ enum
 	/* (a weapon's "AI scariness" in MCC's layout: after its sideways movement penalty 0x234, before its light
 	power-on and power-off times and effects - the tag test's 0x328; battle rifle 4, needler 6) */
 	H2_WEAPON_AI_SCARINESS = 0x238,
+	/* (a unit tag's own weapon list: a block of weapon references, 8 bytes each - h2-fix-unarmed) */
+	H2_UNIT_WEAPONS = 0x1C0,
 	RT_MAXIMUM_WEAPON_SCARINESS = 128,
 };
 
@@ -322,6 +324,7 @@ struct character
 	boolean flies;        /* (its unit flies: a Drone, a Sentinel - h2_biped.c) */
 	short team;
 	long default_weapon;  /* Halo 2's weapon tag (NONE) */
+	long unit_weapon;     /* (its unit's own weapon list's first: Halo 2's weapon tag, NONE) */
 	/* each property block's element (its first: the normal style's)
 	address, after inheritance (0: none) */
 	unsigned long general, vitality, perception, look, movement, engage, charge, evasion, cover, retreat, search, presearch, grenades;
@@ -351,6 +354,7 @@ struct squad
 	short normal_count, insane_count;
 	short character;
 	long weapon;
+	long secondary;       /* (its secondary weapon 0x3E: Halo 2's weapon tag, NONE) */
 	short initial_order;
 	short variant;
 	short major_upgrade;  /* Halo 2's (normal, few, many, none, all: as this engine's) */
@@ -675,6 +679,25 @@ H2_ALIGN static short character_gather(struct h2_ai *ai, long tag)
 				c->team = team;
 		}
 	}
+	/* (h2-fix-unarmed, spec answers.md "Initial weapon - exceptions" 1: its
+	unit's own weapon list - the biped tag's block at 0x1C0, 8 bytes an
+	element, a weapon reference at 0; found on the disc: the Hunter's one entry
+	is its hunter_particle_cannon, the Enforcer's three its beam, rocket and
+	needler; marine, elite, grunt, sentinel_aggressor bipeds: none) - the
+	weapon an actor of a squad and location naming none starts with */
+	c->unit_weapon = NONE;
+	if (unit != NONE)
+	{
+		struct h2_cache_tag t;
+		long count;
+		unsigned long elements;
+
+		if (h2_cache_tag_get(cache, unit, &t) && t.size >= H2_UNIT_WEAPONS + 8 &&
+			h2_cache_block(cache, t.address + H2_UNIT_WEAPONS, 8, &count, &elements) && count > 0)
+		{
+			c->unit_weapon = h2_cache_reference(cache, elements);
+		}
+	}
 	c->biped = biped_for_unit(unit != NONE ? h2_cache_tag_name(cache, unit) : NULL, c->ce_type);
 	c->flies = h2_bipeds_tag_flies(cache, unit);
 	/* its first weapon (the character's own block, else its parents') */
@@ -815,8 +838,19 @@ static short variant_for(struct h2_ai *ai, short character, long weapon)
 
 	if (character == NONE)
 		return NONE;
-	if (weapon == NONE)
+	/* (h2-fix-unarmed, spec ai-model.md R-IW1 / answers.md "Initial weapon"
+	(measured): the starting location's weapon, else the squad's, else its
+	unit (biped) tag's own weapon list (exceptions 1), else none -
+	the character tag never gives a starting weapon (its weapons block is
+	firing/range settings). 01a's Johnson, Guns and crewmen start unarmed and
+	stand and walk with their unarmed animations. HALO_H2_INITIAL_WEAPON_OLD=1:
+	the character's first weapon up its chain, as before) */
+	if (weapon == NONE && HALO_ENV_ONCE("HALO_H2_INITIAL_WEAPON_OLD"))
 		weapon = ai->characters[character].default_weapon;
+	/* (else its unit's own weapon list - spec exceptions 1: 07a's Hunters'
+	cannon; an empty list, unarmed) */
+	else if (weapon == NONE)
+		weapon = ai->characters[character].unit_weapon;
 	/* (an Enforcer's guns are its vehicle's - its tag's beam, rockets and needler -,
 	this engine's unit holds one: the needler, of the "needler trigger" marker. The
 	chain's first weapon was generic's battle rifle, refused, it stood unarmed) */
@@ -855,6 +889,46 @@ static long weapon_of_palette(struct h2_ai const *ai, short index)
 	if (index < 0 || index >= ai->weapon_palette_count)
 		return NONE;
 	return h2_cache_reference(ai->cache, ai->weapon_palette + H2_PALETTE_SIZE * index);
+}
+
+static char const *last_part(char const *path);
+
+/* (log: a squad's character, its weapon, each starting location's
+character and weapon, and the character's first weapon up its chain -
+HALO_H2_INITIAL_WEAPON_LOG=1) */
+static void initial_weapon_log(struct h2_ai const *ai, struct squad const *s)
+{
+	char line[1024];
+	size_t at = 0;
+	long k;
+	short i;
+
+	at += (size_t)snprintf(line + at, sizeof(line) - at, "h2 initial weapon: squad %s character %s weapon %s secondary %s;", s->name,
+		s->character != NONE ? last_part(ai->characters[s->character].name) : "-",
+		s->weapon != NONE ? last_part(h2_cache_tag_name(ai->cache, s->weapon)) : "-",
+		s->secondary != NONE ? last_part(h2_cache_tag_name(ai->cache, s->secondary)) : "-");
+	if (s->character != NONE)
+	{
+		struct character const *c = &ai->characters[s->character];
+
+		for (i = 0; i < c->chain_length && at < sizeof(line) - 64; i++)
+		{
+			at += (size_t)snprintf(line + at, sizeof(line) - at, " chain%d %s:%s", i, last_part(h2_cache_tag_name(ai->cache, c->chain[i])),
+				c->weapon_counts[i] > 0 ? last_part(h2_cache_tag_name(ai->cache, h2_cache_reference(ai->cache, c->weapons[i] + 4))) : "-");
+		}
+	}
+	for (k = 0; k < s->location_count && at < sizeof(line) - 64; k++)
+	{
+		unsigned long location = s->locations + H2_STARTING_LOCATION_SIZE * k;
+		short location_palette = read16(ai->cache, location + 0x20);
+		short weapon = read16(ai->cache, location + 0x22), secondary = read16(ai->cache, location + 0x24);
+
+		at += (size_t)snprintf(line + at, sizeof(line) - at, " loc%ld %s/%s/%s", k,
+			location_palette >= 0 && location_palette < ai->palette_count ? last_part(ai->characters[ai->palette_character[location_palette]].name) : "-",
+			weapon != NONE ? last_part(h2_cache_tag_name(ai->cache, weapon_of_palette(ai, weapon))) : "-",
+			secondary != NONE ? last_part(h2_cache_tag_name(ai->cache, weapon_of_palette(ai, secondary))) : "-");
+	}
+	platform_log("%s", line);
 }
 
 /* ---------- the builder: orders */
@@ -1093,6 +1167,7 @@ H2_ALIGN struct h2_ai *h2_ai_gather(
 		palette_index = get16(squad + 0x36);
 		s->character = palette_index >= 0 && palette_index < ai->palette_count ? ai->palette_character[palette_index] : NONE;
 		s->weapon = weapon_of_palette(ai, get16(squad + 0x3C));
+		s->secondary = weapon_of_palette(ai, get16(squad + 0x3E));
 		s->initial_order = get16(squad + 0x42);
 		s->location_count = (long)get32(squad + 0x48);
 		s->locations = get32(squad + 0x4C);
@@ -1107,6 +1182,8 @@ H2_ALIGN struct h2_ai *h2_ai_gather(
 				s->character = ai->palette_character[location_palette];
 		}
 		s->variant = variant_for(ai, s->character, s->weapon);
+		if (HALO_ENV_ONCE("HALO_H2_INITIAL_WEAPON_LOG"))
+			initial_weapon_log(ai, s);
 		s->team_ce = s->team > 0 && s->team <= 5 ? s->team : s->team == 6 ? CE_TEAM_HERETIC : s->team == 7 ? CE_TEAM_PROPHET : s->team > 6 ? CE_TEAM_COVENANT :
 			s->character != NONE ? ai->characters[s->character].team : CE_TEAM_COVENANT;
 		/* the orders: its own initial order, its groups' */
@@ -1160,6 +1237,34 @@ H2_ALIGN struct h2_ai *h2_ai_gather(
 
 				if (c != NONE && c != ai->variants[i].character)
 					ai->variants[i].major = variant_for(ai, c, ai->variants[i].weapon);
+			}
+		}
+	}
+	/* (h2-fix-unarmed, spec ai-model.md R-IW1: a squad's or location's
+	secondary weapon - the location's if set, else the squad's - is
+	created with the actor too: a variant of that character and weapon
+	made here (after the ranks', none of its own) only so that this
+	engine's weapon for it is built and named; placement (squad_place)
+	finds it by name and adds it to the unit. Off with
+	HALO_H2_INITIAL_WEAPON_OLD=1) */
+	if (!HALO_ENV_ONCE("HALO_H2_INITIAL_WEAPON_OLD"))
+	{
+		for (i = 0; i < ai->squad_count; i++)
+		{
+			struct squad *s = &ai->squads[i];
+			long k;
+
+			for (k = 0; k < s->location_count && k < MAXIMUM_CE_STARTING_LOCATIONS; k++)
+			{
+				unsigned long location = s->locations + H2_STARTING_LOCATION_SIZE * k;
+				short location_palette = read16(cache, location + 0x20);
+				short secondary_palette = read16(cache, location + 0x24);
+				short character = location_palette >= 0 && location_palette < ai->palette_count ? ai->palette_character[location_palette] :
+					s->character;
+				long secondary = secondary_palette != NONE ? weapon_of_palette(ai, secondary_palette) : s->secondary;
+
+				if (secondary != NONE && character != NONE)
+					variant_for(ai, character, secondary);
 			}
 		}
 	}
@@ -2353,6 +2458,8 @@ struct rt_squad
 	/* (h2-fix-01a: each location's actor variant 0x30 - a string id, 0 none: 01a's Guns, "guns" on the marine model, where
 	his character marine_massive names none) */
 	unsigned long location_variants[MAXIMUM_CE_STARTING_LOCATIONS];
+	/* (h2-fix-unarmed: each location's secondary weapon - its own 0x24, else the squad's 0x3E; Halo 2's weapon tag, NONE) */
+	long location_secondaries[MAXIMUM_CE_STARTING_LOCATIONS];
 	/* (each location's placement priority: the "always place" flag 0x1C bit 3,
 	100, else its seat type 0x2A - TO RE-DERIVE, AI-2) */
 	short location_priorities[MAXIMUM_CE_STARTING_LOCATIONS];
@@ -3979,8 +4086,8 @@ H2_ALIGN void h2_ai_map_loaded(
 	struct h2_cache *cache;
 	struct h2_cache_tag scenario;
 	char why[160];
-	long count, i;
-	unsigned long elements;
+	long count, i, weapon_palette_count = 0;
+	unsigned long elements, weapon_palette = 0;
 
 	h2_ai_dispose_from_old_map();
 	/* (the spec layer's per-actor and per-shot state, h2_ai_spec.inc: none carried from the last level) */
@@ -3995,6 +4102,8 @@ H2_ALIGN void h2_ai_map_loaded(
 		h2_cache_close(cache);
 		return;
 	}
+	if (!h2_cache_block(cache, scenario.address + H2S_WEAPON_PALETTE, H2_PALETTE_SIZE, &weapon_palette_count, &weapon_palette))
+		weapon_palette_count = 0;
 	if (h2_cache_block(cache, scenario.address + H2S_SQUADS, H2_SQUAD_SIZE, &count, &elements) && count > 0)
 	{
 		rt.squad_count = (short)MIN(count, MAXIMUM_SQUADS);
@@ -4034,6 +4143,7 @@ H2_ALIGN void h2_ai_map_loaded(
 				s->location_swarms[k] = 0;
 				s->location_frames[k] = NONE;
 				s->location_variants[k] = 0;
+				s->location_secondaries[k] = NONE;
 				s->location_scripts[k] = l ? command_script_valid(cache, &scenario, (char const *)l + 0x40, get16(l + 0x60)) : NONE;
 				if (l)
 				{
@@ -4051,6 +4161,14 @@ H2_ALIGN void h2_ai_map_loaded(
 					s->location_frames[k] = get16(l + 0x10);
 					s->location_swarms[k] = get16(l + 0x2E);
 					s->location_variants[k] = get32(l + 0x30);
+					{
+						short secondary = get16(l + 0x24);
+
+						if (secondary == NONE)
+							secondary = get16(squad + 0x3E);
+						if (secondary != NONE && weapon_palette_count > 0 && secondary >= 0 && secondary < weapon_palette_count)
+							s->location_secondaries[k] = h2_cache_reference(cache, weapon_palette + H2_PALETTE_SIZE * (unsigned long)secondary);
+					}
 				}
 			}
 			/* (spec h2/ai-model.md R-AS6, round 3: the start status comes from the squad's initial order's force combat
@@ -4931,6 +5049,71 @@ H2_ALIGN static boolean seat_take(long unit_index, long vehicle_index, char cons
 	return FALSE;
 }
 
+/* (h2-fix-unarmed, spec ai-model.md R-IW1) give a placed actor's unit its
+secondary weapon (Halo 2's weapon tag): this engine's weapon for it is the
+one the builder put in an actor variant of that weapon ("h2\\ai\\<character>
+<weapon> <n>"); made at the unit and added to its inventory - a unit with no
+primary takes it in hand (01b's Johnson: his turret item is not made here) */
+H2_ALIGN static void secondary_weapon_give(long unit_index, long h2_weapon, char const *squad_name)
+{
+	char const *full = h2_cache_tag_name(h2_scripts_cache(), h2_weapon);
+	char const *name = full ? strrchr(full, '\\') : NULL;
+	struct tag_iterator tags;
+	long tag_index, weapon_tag = NONE;
+	size_t length;
+
+	name = name ? name + 1 : full;
+	if (!name || !name[0])
+		return;
+	length = strlen(name);
+	tag_iterator_new(&tags, 'actv');
+	while (weapon_tag == NONE && (tag_index = tag_iterator_next(&tags)) != NONE)
+	{
+		char const *variant = tag_get_name(tag_index), *space;
+
+		if (!variant || strncmp(variant, "h2\\ai\\", 6) || !(space = strchr(variant + 6, ' ')))
+			continue;
+		if (!strncmp(space + 1, name, length) && space[1 + length] == ' ')
+			weapon_tag = ((struct actor_variant_definition *)tag_get('actv', tag_index))->ranged_combat.reference.index;
+	}
+	if (weapon_tag == NONE)
+	{
+		platform_log("h2 initial weapon: %s: secondary %s not made here", squad_name, name);
+		return;
+	}
+	{
+		struct object_placement_data data;
+		struct unit_datum *unit = unit_get(unit_index);
+		long weapon_index;
+		short slot, primary_slot = NONE;
+
+		/* (the primary stays the one in hand: this engine's add makes the
+		next weapon the desired one) */
+		for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT && primary_slot == NONE; slot++)
+		{
+			if (unit->unit.weapon_object_indices[slot] != NONE)
+				primary_slot = slot;
+		}
+		object_placement_data_new(&data, weapon_tag, NONE);
+		object_get_origin(unit_index, &data.position);
+		weapon_index = object_new(&data);
+		if (weapon_index == NONE)
+			return;
+		if (!unit_add_weapon_to_inventory(unit_index, weapon_index, _unit_add_weapon_normal))
+		{
+			object_delete(weapon_index);
+			platform_log("h2 initial weapon: %s: secondary %s not taken", squad_name, name);
+		}
+		else
+		{
+			if (primary_slot != NONE)
+				unit_get(unit_index)->unit.desired_weapon_index = primary_slot;
+			if (HALO_ENV_ONCE("HALO_H2_INITIAL_WEAPON_LOG"))
+				platform_log("h2 initial weapon: %s: secondary %s given", squad_name, name);
+		}
+	}
+}
+
 H2_ALIGN static void squad_vehicle_board(struct rt_squad *s, short location, long unit_index)
 {
 	static char const *const drivers[] = { "_d", "driver", NULL };
@@ -5179,6 +5362,29 @@ H2_ALIGN static void squad_place(short h2_squad, short count, short location)
 			}
 			else if (HALO_ENV_ONCE("HALO_H2_AI_DEBUG"))
 				platform_log("h2 ai: %s location %d variant %s not on its model", s->name, location, text);
+		}
+		/* (h2-fix-unarmed: its secondary weapon, created with it - spec R-IW1; 01b's Johnson's battle rifle) */
+		if (location != NONE && s->location_secondaries[location] != NONE && !HALO_ENV_ONCE("HALO_H2_INITIAL_WEAPON_OLD"))
+			secondary_weapon_give(actor->meta.unit_index, s->location_secondaries[location], s->name);
+		/* (log: the weapons each placed actor's unit holds - HALO_H2_INITIAL_WEAPON_LOG=1) */
+		if (HALO_ENV_ONCE("HALO_H2_INITIAL_WEAPON_LOG"))
+		{
+			struct unit_datum *u = unit_get(actor->meta.unit_index);
+			char held[256];
+			size_t at = 0;
+			short w;
+
+			held[0] = 0;
+			for (w = 0; w < MAXIMUM_WEAPONS_PER_UNIT && at < sizeof(held) - 64; w++)
+			{
+				long weapon_index = u->unit.weapon_object_indices[w];
+
+				if (weapon_index != NONE)
+					at += (size_t)snprintf(held + at, sizeof(held) - at, " %s%s", w == u->unit.current_weapon_index ? "*" : w == u->unit.desired_weapon_index ? "+" : "",
+						tag_get_name(object_get(weapon_index)->definition_index));
+			}
+			platform_log("h2 initial weapon: placed %s location %d variant %s:%s", s->name, location,
+				tag_get_name(actor->meta.variant_definition_index), at ? held : " unarmed");
 		}
 		if (location != NONE)
 		{
