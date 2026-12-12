@@ -1473,8 +1473,7 @@ arms' own view width in degrees across a 4:3 picture (0, the default: the
 view's, display.field_of_view; else 50 to 120), as what the first-person
 weapon's projection is scaled by: the weapon is drawn as at that width
 whatever the view's, so a wide view does not stretch it. Zoom still applies
-to it as before. Only what is drawn changes. */
-HALO2(boolean halo3_mode_active(void); float h3_first_person_weapon_scale(short);)
+to it as before. Only what is drawn changes. */ HALO2(boolean halo3_mode_active(void); float h3_first_person_weapon_scale(short);)
 real first_person_weapon_projection_scale(
 	void)
 {
@@ -1505,8 +1504,7 @@ real first_person_weapon_projection_scale(
 			view_scale = 1.0f + (view_scale - 1.0f) * local_view_zoom_weights[render.local_player_index];
 		return view_scale / weapon_scale HALO2(* (halo3_mode_active() ? h3_first_person_weapon_scale(render.local_player_index) : 1.0f));
 	}
-	HALO2(if (halo3_mode_active()) return h3_first_person_weapon_scale(render.local_player_index);)
-	return 1.0f;
+	HALO2(if (halo3_mode_active()) return h3_first_person_weapon_scale(render.local_player_index);) return 1.0f;
 }
 
 /* port: display.crosshair_position (#508), how far down (in the window's
@@ -1740,9 +1738,7 @@ void set_window_camera_values(
 				&window->rasterizer_camera.position,
 				&window->rasterizer_camera.forward,
 				&window->rasterizer_camera.up);
-		}
-		/* port (rfix2): a Halo 3 level's first-person view - its field of view across the width, the camera over the aim (h3_frame.c) */
-		HALO2({ boolean halo3_mode_active(void); void h3_first_person_view(short, boolean, float, real *, real_vector3d *, real_vector3d *); if (halo3_mode_active() && window->local_player_index != NONE) { rectangle2d const *v = &window->rasterizer_camera.viewport_bounds; h3_first_person_view(window->local_player_index, director_get_perspective(window->local_player_index) == _director_perspective_first_person && !local_player_seated(window->local_player_index) && player_control_get_zoom_level(window->local_player_index) == NONE, v->y1 > v->y0 ? (float)(v->x1 - v->x0) / (float)(v->y1 - v->y0) : 0.0f, &window->rasterizer_camera.vertical_field_of_view, &window->rasterizer_camera.forward, &window->rasterizer_camera.up); } })
+		} /* port (rfix2): a Halo 3 level's first-person view - its field of view across the width, the camera over the aim (h3_frame.c) */ HALO2({ boolean halo3_mode_active(void); void h3_first_person_view(short, boolean, float, real *, real_vector3d *, real_vector3d *); if (halo3_mode_active() && window->local_player_index != NONE) { rectangle2d const *v = &window->rasterizer_camera.viewport_bounds; h3_first_person_view(window->local_player_index, director_get_perspective(window->local_player_index) == _director_perspective_first_person && !local_player_seated(window->local_player_index) && player_control_get_zoom_level(window->local_player_index) == NONE, v->y1 > v->y0 ? (float)(v->x1 - v->x0) / (float)(v->y1 - v->y0) : 0.0f, &window->rasterizer_camera.vertical_field_of_view, &window->rasterizer_camera.forward, &window->rasterizer_camera.up); } })
 	}
 	else
 	{
