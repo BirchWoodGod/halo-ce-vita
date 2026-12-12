@@ -2823,7 +2823,9 @@ static void giant_camera_update(void)
 	if (walk_shots < 6 && h3s.clock - first == 300 + 450 * walk_shots && v->gs.buckle_phase == 0)
 		giant_test_shot("walk"), walk_shots++;
 	if (v->gs.buckle_phase == 2 && rear_at < 0)
-		rear_at = h3s.clock + 90;
+		rear_at = h3s.clock + 240;
+	if (rear_at >= 0 && h3s.clock == rear_at - 180)
+		giant_test_shot("kneel2");
 	if (rear_at >= 0 && h3s.clock == rear_at)
 		giant_test_shot("rear");
 	if (v->gs.destroyed && core_at < 0)
@@ -2832,7 +2834,7 @@ static void giant_camera_update(void)
 		giant_test_shot("core");
 	d = dist, h = height, a = angle;
 	if (rear_at >= 0 && h3s.clock >= rear_at - 120 && h3s.clock <= rear_at + 5)
-		d = 30.0f, h = 10.0f, a = 180.0f;
+		d = 26.0f, h = 12.0f, a = 180.0f;
 	/* (a clear view: of a few angles round it, the first whose line to its middle meets no structure or other object -
 	chosen again every 3 s) */
 	{
@@ -2841,9 +2843,12 @@ static void giant_camera_update(void)
 		static float const offsets[] = { 0.0f, 45.0f, -45.0f, 90.0f, -90.0f, 135.0f, -135.0f, 180.0f };
 		long o;
 
-		if (h3s.clock - chosen_at >= 90 || h3s.clock < chosen_at)
+		static float chosen_for = -1000.0f;
+
+		if (h3s.clock - chosen_at >= 90 || h3s.clock < chosen_at || chosen_for != a)
 		{
 			chosen_at = h3s.clock;
+			chosen_for = a;
 			chosen = 0.0f;
 			for (o = 0; o < (long)(sizeof(offsets) / sizeof(offsets[0])); o++)
 			{
@@ -2883,8 +2888,7 @@ static void giant_camera_update(void)
 				}
 			}
 		}
-		if (!(a == 180.0f && d == 30.0f))
-			a += chosen;
+		a += chosen;
 	}
 	a = (float)v->facing + a * 0.01745329f;
 	at.x = v->position[0] + d * cosf(a), at.y = v->position[1] + d * sinf(a);
