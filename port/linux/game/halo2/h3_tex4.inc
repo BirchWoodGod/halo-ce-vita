@@ -1204,7 +1204,7 @@ H3_ALIGN static int h3t4_format_of(struct h3t4_texture const *t, int *swizzle, b
 
 /* (H3) the first level a texture keeps under the budget: its top level dropped until it fits, at least 64 a side.
 (review M7) Without HALO_H3_TEXTURE_BUDGET the budget is half the video memory the driver reports free at the level's
-first texture (GL_ATI_meminfo / GL_NVX_gpu_memory_info), else 768 MB; (review M8) halved while the 32-bit process's
+first texture (GL_ATI_meminfo / GL_NVX_gpu_memory_info), at most 2 GB, else 768 MB; (review M8) halved while the 32-bit process's
 address space is past 3 GB */
 H3_ALIGN static int h3t4_budget_first(long w, long h, unsigned long bytes)
 {
@@ -1218,6 +1218,10 @@ H3_ALIGN static int h3t4_budget_first(long w, long h, unsigned long bytes)
 		h3t4.budget_known = TRUE;
 		if (!getenv("HALO_H3_TEXTURE_BUDGET") || !*getenv("HALO_H3_TEXTURE_BUDGET"))
 			h3t4.budget = mb > 0 ? (unsigned long long)mb << 19 : 768ULL << 20;
+		/* (no more than 2 GB however much the device has: the driver keeps a 32-bit process's texture copies in its
+		address space too) */
+		if (h3t4.budget > 2048ULL << 20)
+			h3t4.budget = 2048ULL << 20;
 		platform_log("h3 tex4: texture budget %llu MB (the device reports %ld MB free video memory)", h3t4.budget >> 20, mb);
 	}
 	budget = h3t4.budget;
