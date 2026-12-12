@@ -71,6 +71,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "lua_internal.h"
 #include "lua_sapp.h"
 #include "lua_twiddlings.h"
+#include "script_rcon.h"
 
 #include <math.h>
 #include <stdarg.h>
@@ -94,6 +95,7 @@ boolean server_commands_execute_lua(char const *text, char *result, long result_
 int team_change_move(long list_index, short team, char *text, int size);
 void platform_log(char const *format, ...);
 boolean player_handle_powerup(long player_index, short powerup_type, short duration);
+boolean player_take_powerup(long player_index, long equipment_index);
 
 /* ---------- constants */
 
@@ -240,6 +242,10 @@ struct sapp_player
 	long team_index;
 	long score;
 	short alive_ticks;
+	/* kept from picking anything up (block_all_objects) and out of vehicles
+	(block_all_vehicles) */
+	boolean block_objects;
+	boolean block_vehicles;
 	/* rprint's lines this second, and when the second began */
 	short rprint_count;
 	unsigned long rprint_second;
@@ -611,6 +617,25 @@ static void sapp_clean_text(
 	lua_redact(text, size);
 }
 
+/* a script's text as it goes to a player's scripts (rprint's line over
+rcon: script_rcon.c): as the script wrote it, SAPP's codes and all, as
+Custom Edition's rcon carries it, but printable ASCII and no address */
+static void sapp_script_text(
+	char const *given,
+	char *text,
+	size_t size)
+{
+	size_t index;
+
+	snprintf(text, size, "%s", given);
+	for (index = 0; text[index]; index++)
+	{
+		if ((unsigned char)text[index] < 0x20 || (unsigned char)text[index] > 0x7e)
+			text[index] = (unsigned char)text[index] < 0x20 ? ' ' : '?';
+	}
+	lua_redact(text, size);
+}
+
 /* a line to one player: their chat, as the server's line (Chupathingy and
 OpenCE players over the chat, Custom Edition players over theirs); FALSE if
 their game cannot be told */
@@ -668,19 +693,31 @@ static int sapp_lua_say_all(
 	return 0;
 }
 
-/* rprint(player, message): SAPP's line in a player's console. Here their
-chat's server line, at most SAPP_RPRINT_PER_SECOND a second, a line the same
-as the last within that second dropped (scripts that draw a HUD this way
-print it every tick); player 0 is the server's console */
+/* rprint(player, message): SAPP's line in a player's console. To a player
+whose game has scripts' rcon (a Chupathingy player's over Delta Peer, a
+Custom Edition player's as their rcon's response: script_rcon.c), the line
+as the script wrote it, for their Chimera scripts' "rcon message" and their
+console. To any other, their chat's server line, at most
+SAPP_RPRINT_PER_SECOND a second, a line the same as the last within that
+second dropped (scripts that draw a HUD this way print it every tick);
+player 0 is the server's console */
 static int sapp_lua_rprint(
 	lua_State *state)
 {
 	long number = sapp_check_number(state, 1);
+	char const *given = luaL_checkstring(state, 2);
 	char text[512];
 	struct sapp_player *player;
+	struct network_player *rcon_player;
 	unsigned long now = system_milliseconds();
 
-	sapp_clean_text(luaL_checkstring(state, 2), text, sizeof(text));
+	if (number >= 1 && number <= sapp_maximum_players() && (rcon_player = sapp_network_player(number)) != NULL)
+	{
+		sapp_script_text(given, text, sizeof(text));
+		if (text[0] && script_rcon_tell(rcon_player->machine_index, rcon_player->controller_index, text))
+			return 0;
+	}
+	sapp_clean_text(given, text, sizeof(text));
 	if (number == 0)
 	{
 		sapp_console(text);
@@ -1567,6 +1604,19 @@ static int sapp_lua_camo(
 		player_handle_powerup(handle, _player_powerup_active_camouflage, (short)MIN(ticks, 0x7FFF));
 	}
 	return 0;
+}
+
+/* powerup_interact(object id, player): the powerup given to the player as
+if they had picked it up (and gone), TRUE if it was */
+static int sapp_lua_powerup_interact(
+	lua_State *state)
+{
+	long object_index = (long)(unsigned int)luaL_checkinteger(state, 1);
+	long handle = sapp_player_handle(sapp_check_number(state, 2));
+
+	lua_pushboolean(state, handle != NONE && object_index != NONE && game_time_initialized() &&
+		player_take_powerup(handle, object_index));
+	return 1;
 }
 
 /* intersect(x, y, z, vx, vy, vz, [ignore]): a ray (the vector's length its
@@ -2966,6 +3016,39 @@ int lua_sapp_command(
 		sapp.no_vehicles = count < 2 || strtol(words[count - 1], NULL, 10) != 0;
 		return LUA_SAPP_COMMAND_DONE;
 	}
+	if ((!_stricmp(name, "block_all_objects") || !_stricmp(name, "block_all_vehicles")) && count >= 2)
+	{
+		/* (block_all_objects <player> [0|1]: kept from picking up weapons,
+		ammunition, grenades and powerups; block_all_vehicles: from entering
+		vehicles; until they leave) */
+		boolean block = count < 3 || strtol(words[2], NULL, 10) != 0;
+
+		targets = sapp_targets(words[1], player_number, numbers);
+		for (index = 0; index < targets; index++)
+		{
+			struct sapp_player *player = &sapp.players[numbers[index] - 1];
+
+			if (!_stricmp(name, "block_all_objects"))
+				player->block_objects = block;
+			else
+				player->block_vehicles = block;
+		}
+		return LUA_SAPP_COMMAND_DONE;
+	}
+	if (!_stricmp(name, "gravity") && count >= 2)
+	{
+		/* (gravity <value>: Halo's own global, a world unit a tick a tick,
+		0.003565 as the game starts; through Twiddlings, as a script's write
+		of Halo PC's address is, and back as it was when the map ends) */
+		float value = (float)strtod(words[1], NULL);
+
+		if (!twiddlings_write(0x00637BE4u, &value, sizeof(value)))
+		{
+			sapp_output(output, output_size, "gravity: %s is not a gravity this server takes\n", words[1]);
+			return LUA_SAPP_COMMAND_REFUSED;
+		}
+		return LUA_SAPP_COMMAND_DONE;
+	}
 	if (!_stricmp(name, "disable_all_objects"))
 	{
 		sapp.no_objects = count < 2 || strtol(words[count - 1], NULL, 10) != 0;
@@ -3178,6 +3261,7 @@ static void sapp_api_register(
 		{ "enter_vehicle", sapp_lua_enter_vehicle },
 		{ "exit_vehicle", sapp_lua_exit_vehicle },
 		{ "camo", sapp_lua_camo },
+		{ "powerup_interact", sapp_lua_powerup_interact },
 		{ "sync_ammo", sapp_lua_nothing },
 		{ "intersect", sapp_lua_intersect },
 		{ "spawn_projectile", sapp_lua_spawn_projectile },
@@ -3186,7 +3270,7 @@ static void sapp_api_register(
 	};
 	static char const *const unsupported[] =
 	{
-		"powerup_interact", "spawn_object_location",
+		"spawn_object_location",
 	};
 	short index;
 	int event;
@@ -3589,6 +3673,8 @@ static void sapp_run_waiting(
 void lua_sapp_update(
 	void)
 {
+	/* (the scripts' rcon: players' commands in, lines to them out) */
+	script_rcon_update();
 	if (!sapp.init_run && global_network_game_server_get())
 	{
 		sapp.init_run = TRUE;
@@ -3784,6 +3870,77 @@ boolean lua_sapp_command_event(
 	return sapp_raise(_sapp_command, arguments, 4, NULL, NULL);
 }
 
+boolean lua_sapp_player_blocked(
+	long player_index,
+	boolean vehicles)
+{
+	long number = sapp_number_of_handle(player_index);
+	struct sapp_player *player;
+
+	if (number < 1 || number > sapp_maximum_players())
+		return FALSE;
+	player = &sapp.players[number - 1];
+	return player->present && (vehicles ? player->block_vehicles : player->block_objects);
+}
+
+/* a player's command (from chat, or rcon) that no script blocked: SAPP's
+own, for a player of a role, and its output back to them */
+static void sapp_player_command(
+	long number,
+	char const *command)
+{
+	char output[SAPP_OUTPUT_SIZE];
+
+	if (sapp_player_level(number) < 1)
+		return;
+	output[0] = 0;
+	if (lua_sapp_command(command, number, output, (long)sizeof(output)) != LUA_SAPP_COMMAND_NOT_OURS && output[0])
+	{
+		struct network_player *player = sapp_network_player(number);
+		char clean[256];
+
+		sapp_clean_text(output, clean, sizeof(clean));
+		if (!player || !script_rcon_tell(player->machine_index, player->controller_index, clean))
+			sapp_tell(number, clean);
+	}
+}
+
+boolean lua_sapp_rcon(
+	long machine_index,
+	char const *password,
+	char const *command)
+{
+	struct sapp_argument arguments[4];
+	long number;
+
+	if (!sapp_any_script() || !command || !command[0])
+		return FALSE;
+	/* (the machine's first player is its rcon's: SAPP knows one player a
+	client) */
+	for (number = 1; number <= sapp_maximum_players(); number++)
+	{
+		struct network_player *player = sapp_network_player(number);
+
+		if (player && player->machine_index == machine_index)
+			break;
+	}
+	if (number > sapp_maximum_players())
+		return FALSE;
+	if (sapp_wanted(_sapp_command))
+	{
+		arguments[0] = sapp_integer(number);
+		arguments[1] = sapp_string(command);
+		arguments[2] = sapp_integer(LUA_SAPP_FROM_RCON);
+		arguments[3] = sapp_string(password ? password : "");
+		if (!sapp_raise(_sapp_command, arguments, 4, NULL, NULL))
+			return TRUE;
+	}
+	/* (no script took it: SAPP's own, for a player of a role; never the
+	server's own commands, whatever the password) */
+	sapp_player_command(number, command);
+	return TRUE;
+}
+
 boolean lua_sapp_chat(
 	long player_list_index,
 	int scope,
@@ -3809,24 +3966,9 @@ boolean lua_sapp_chat(
 	/* a command: the scripts', and nobody hears it */
 	if (line[0] == '/' || line[0] == '\\')
 	{
+		/* (no script took it: SAPP's own, for a player of a role) */
 		if (line[1] && lua_sapp_command_event(line + 1, LUA_SAPP_FROM_CHAT, number))
-		{
-			/* (no script took it: SAPP's own, for a player of a role) */
-			if (sapp_player_level(number) >= 1)
-			{
-				char output[SAPP_OUTPUT_SIZE];
-
-				output[0] = 0;
-				if (lua_sapp_command(line + 1, number, output, (long)sizeof(output)) != LUA_SAPP_COMMAND_NOT_OURS &&
-					output[0])
-				{
-					char clean[256];
-
-					sapp_clean_text(output, clean, sizeof(clean));
-					sapp_tell(number, clean);
-				}
-			}
-		}
+			sapp_player_command(number, line + 1);
 		return FALSE;
 	}
 	return allow;

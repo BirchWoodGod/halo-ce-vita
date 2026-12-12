@@ -351,6 +351,7 @@ port/linux/game/render_enumerate.c                                  render      
 port/linux/game/render_interpolation.c                              render            port-game
 port/linux/game/report_player.c                                     online-core       port-game
 port/linux/game/rocket_lighting.c                                   render            port-game
+port/linux/game/script_rcon.c                                       lua               port-game
 port/linux/game/server_browser.c                                    online-core       port-game
 port/linux/game/spv3_initc.c                                        modes/spv3        port-game
 port/linux/game/spv3_mode.c                                         modes/spv3        port-game

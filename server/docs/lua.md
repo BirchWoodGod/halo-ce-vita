@@ -47,7 +47,8 @@ has, by their SAPP names: `k` (kick), `b` and `ipban` (ban), `kill`, `st`
 `rprint`, `msg_prefix`, `sv_map_next`, `map`, `sv_map_reset`, `scorelimit`,
 `kills`, `deaths`, `assists`, `wdel`, `nades`, `ammo`, `mag`, `battery`,
 `camo`, `disable_object`, `enable_object`, `disable_all_vehicles`,
-`disable_all_objects`, `w8` (in `execute_command_sequence`), and every `sv_`
+`disable_all_objects`, `block_all_objects`, `block_all_vehicles`, `gravity`,
+`w8` (in `execute_command_sequence`), and every `sv_`
 command of the server's own ([admin.md](admin.md)). SAPP's netcode settings
 (`use_new_vehicle_update_scheme`, `vehicle_incremental_rate`, `no_lead` and
 the like) are accepted and do nothing: this server's netcode doesn't need
@@ -87,10 +88,13 @@ differs:
   once in the log. Any other signature gives 0.
 - **Tags.** `lookup_tag` and `spawn_object` by path work on Custom Edition
   maps.
-- **`rprint`** has no console to write to on this server's players' games:
-  its line shows in their chat as the server's line, at most three a second
-  per player, and the same line twice in a second only once (scripts that
-  draw a HUD with `rprint` every tick would flood the chat otherwise).
+- **`rprint`** goes to the player's console and their Chimera scripts, as
+  on Custom Edition, for a Chupathingy player and a Custom Edition player
+  (see [Scripts' rcon](#scripts-rcon)). Anyone else (a player on an
+  older build or another version) gets it in their chat as the server's
+  line, at most three a second, and the same line twice in a second only
+  once (scripts that draw a HUD with `rprint` every tick would flood the
+  chat otherwise).
 - **Players** are numbered 1 up, as SAPP numbers them and as `sv_players`
   does.
 - **`$ip`** is the player's real address, for the script only, so bans and
@@ -108,11 +112,48 @@ differs:
   `EVENT_WARP` and `EVENT_STICK`. They're SAPP's own detectors and
   features. A script may register them; the log says once that they never
   come.
-- **Not yet:** `powerup_interact` and `spawn_object_location` do nothing
-  (named once in the log). Players' names can't be changed by writing them.
+- **`gravity`** (the command, and a write of Halo PC's gravity global) lasts
+  for the game: it's back to Halo's own when the map ends.
+- **Not yet:** `spawn_object_location` does nothing (named once in the
+  log): this server has no named locations. Players' names can't be changed
+  by writing them.
 
 The API list scripts are checked against is Chalwk's SAPP API definition
 from [SPCLib](https://github.com/Chalwk/SPCLib) (MIT), thank you.
+
+## Scripts' rcon
+
+Server scripts and the players' Chimera scripts talk the way they do on
+Custom Edition. A server script's `rprint(player, text)` is that player's
+rcon response: their Chimera scripts' `rcon message` callback reads it first
+(and may hide it: a marker line such as `|ngot_chimera?` is read, never
+shown), then their console shows it. A Chimera script answers with
+`execute_script("rcon <password> <command>")` (or the player types `rcon
+<password> <command>` in the console), and the server's scripts get it as
+`EVENT_COMMAND` with environment `1` and the password as the fourth
+argument. Prop hunt, fake forge and every script with the `$has_chimera`
+handshake work this way.
+
+- Between this server and a Chupathingy player it rides Delta Peer: the
+  capability `script_rcon` (bit 30) and two messages, SCRIPT_LINE (44, the
+  server's line: its length, 3 reserved bytes, then up to 255 characters)
+  and SCRIPT_COMMAND (45, a player's command: the password's length, up to
+  31, the command's length, up to 255, 2 reserved bytes, the password, then
+  the command), printable ASCII. The server sends a player at most 30 lines a
+  second and keeps the rest in order (up to 512); it takes at most 30
+  commands a second from a player.
+- With a Custom Edition player it's Custom Edition's own rcon request and
+  response: a line is cut at 80 characters, as their game shows it, and a
+  command at 64.
+- A player on another version or an older build gets `rprint`'s lines as the
+  server's chat line, and has no way to answer.
+- A line is sent as the script wrote it (SAPP's `|n` codes and all, which
+  client scripts look for), but printable and with every address taken out.
+  The console shows it without the codes.
+- A player's rcon command reaches the scripts and nothing else. The password
+  is for the scripts to read; it never runs one of the server's own commands.
+  A player with a role here may run SAPP's own commands with it, as from
+  chat.
 
 ## Testing scripts
 

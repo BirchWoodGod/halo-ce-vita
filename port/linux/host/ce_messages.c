@@ -614,6 +614,28 @@ void ce_payload_put_chat(struct ce_payload *payload, int kind, int player, const
 		put_bits(payload, (unsigned char)text[index], 16);
 }
 
+/* (rcon text: its length in length_bits, then at most most 8-bit
+characters, printable ASCII) */
+static void put_rcon_text(struct ce_payload *payload, const char *text, int length_bits, int most)
+{
+	int length = (int)strnlen(text, (size_t)most);
+	int index;
+
+	put_bits(payload, (unsigned int)length, length_bits);
+	for (index = 0; index < length; index++)
+	{
+		unsigned char character = (unsigned char)text[index];
+
+		put_bits(payload, character >= 0x20 && character < 0x7f ? character : '?', 8);
+	}
+}
+
+void ce_payload_put_rcon_response(struct ce_payload *payload, const char *text)
+{
+	put_delta_header(payload, CE_DELTA_RCON_RESPONSE);
+	put_rcon_text(payload, text, 7, CE_RCON_RESPONSE_SIZE);
+}
+
 void ce_payload_put_game_type_update(struct ce_payload *payload, int type, const unsigned int *values, int count)
 {
 	int index;
@@ -825,8 +847,28 @@ static int read_client_update(struct reader *reader, int every_field, struct ce_
 	return 1;
 }
 
-int ce_payload_read_client_updates(const unsigned char *payload, int length, struct ce_client_update *update,
-	void (*each)(void *context, const struct ce_client_update *update), void *context)
+/* (an rcon request's text: its length in bits enough for the longest,
+then 8-bit characters; 0 when it doesn't fit) */
+static int read_rcon_text(struct reader *reader, int length_bits, int most, char *text)
+{
+	unsigned int length, character;
+	int index;
+
+	if (!get_bits(reader, length_bits, &length) || (int)length > most)
+		return 0;
+	for (index = 0; index < (int)length; index++)
+	{
+		if (!get_bits(reader, 8, &character))
+			return 0;
+		text[index] = character >= 0x20 && character < 0x7f ? (char)character : '?';
+	}
+	text[length] = 0;
+	return 1;
+}
+
+int ce_payload_read_client_messages(const unsigned char *payload, int length, struct ce_client_update *update,
+	void (*each)(void *context, const struct ce_client_update *update),
+	void (*rcon)(void *context, const struct ce_rcon_request *request), void *context)
 {
 	struct reader reader;
 	unsigned int value, kind, flag, type;
@@ -865,11 +907,29 @@ int ce_payload_read_client_updates(const unsigned char *payload, int length, str
 		}
 		else if (type == CE_DELTA_CLIENT_KEEP_ALIVE && !flag)
 			reader.position += 8;
+		else if (type == CE_DELTA_RCON_REQUEST && !flag)
+		{
+			struct ce_rcon_request request;
+
+			if (!read_rcon_text(&reader, 4, CE_RCON_PASSWORD_SIZE, request.password) ||
+				!read_rcon_text(&reader, 7, CE_RCON_COMMAND_SIZE, request.command))
+			{
+				break;
+			}
+			if (rcon)
+				rcon(context, &request);
+		}
 		else
 			/* (another delta: its length isn't known here) */
 			break;
 	}
 	return count;
+}
+
+int ce_payload_read_client_updates(const unsigned char *payload, int length, struct ce_client_update *update,
+	void (*each)(void *context, const struct ce_client_update *update), void *context)
+{
+	return ce_payload_read_client_messages(payload, length, update, each, NULL, context);
 }
 
 int ce_payload_end(struct ce_payload *payload)

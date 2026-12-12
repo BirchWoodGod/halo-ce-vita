@@ -112,6 +112,11 @@ send that fails (the connection's reliable slots full) leaves the input
 as it was, and the next payload covers the ticks since the last update
 that went */
 int ce_input_payload(struct ce_input *input, unsigned char *out, int size);
+/* a payload of one rcon request (delta 55: the password, at most 8
+characters, and the command, at most 64; printable ASCII, anything else as
+'?'), as the 1.0.10 client's console rcon sends it, reliably: its length,
+or 0 when out is too small */
+int ce_input_rcon_payload(const char *password, const char *command, unsigned char *out, int size);
 /* the payload from ce_input_payload went out (ce_join_send said 1) */
 void ce_input_sent(struct ce_input *input);
 

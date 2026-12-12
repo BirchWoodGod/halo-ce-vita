@@ -56,6 +56,7 @@ SPDX-License-Identifier: GPL-3.0-or-later
 #include "game/players.h"
 #include "hs/hs.h"
 #include "input/input_abstraction.h"
+#include "physics/physics.h"
 #include "saved games/game_state.h"
 
 #include "lua_internal.h"
@@ -141,6 +142,8 @@ static boolean twiddlings_retail_game_variant(enum twiddlings_access access, sho
 	void *value, unsigned int size);
 static boolean twiddlings_retail_race(enum twiddlings_access access, short index, unsigned int offset, void *value,
 	unsigned int size);
+static boolean twiddlings_gravity(enum twiddlings_access access, short index, unsigned int offset, void *value,
+	unsigned int size);
 static void twiddlings_set_digital_forward_throttle_evaluate(short function_index, long thread_index,
 	boolean initialize);
 static void twiddlings_get_digital_forward_throttle_evaluate(short function_index, long thread_index,
@@ -225,7 +228,19 @@ static struct twiddlings_global const twiddlings_globals[] =
 		twiddlings_retail_game_variant },
 	{ 0x0087A520, 0, 1, PC_RACE_GLOBALS_SIZE, "retail Halo PC's race globals",
 		twiddlings_retail_race },
+	/* the gravity (haloce.exe's physics globals' first, as the game's
+	physics.c global_gravity: 0.003565, a world unit a tick a tick), which
+	forge scripts change for a game on the server and, told over rcon, on
+	each player's game alike. Back as it was when the map ends */
+	{ 0x00637BE4, 0, 1, sizeof(real), "gravity", twiddlings_gravity },
 };
+
+/* the gravity a script may set, at most (ten times Halo's own) */
+#define TWIDDLINGS_MAXIMUM_GRAVITY 0.035651792f
+
+/* the gravity as the map began, while a script has changed it */
+static boolean twiddlings_gravity_changed = FALSE;
+static real twiddlings_gravity_before = 0.0f;
 
 /* Halo PC's first-person camera update function (haloce.exe 1.0.10) */
 #define PC_FIRST_PERSON_CAMERA_UPDATE 0x004476C0u
@@ -445,6 +460,42 @@ static boolean twiddlings_real(
 	else
 		memcpy(variable, value, sizeof(real));
 	return TRUE;
+}
+
+static boolean twiddlings_gravity(
+	enum twiddlings_access access,
+	short index,
+	unsigned int offset,
+	void *value,
+	unsigned int size)
+{
+	real gravity;
+
+	(void)index;
+	if (offset || size != sizeof(real))
+		return FALSE;
+	if (access == _twiddlings_read)
+		return twiddlings_real(&global_gravity, access, offset, value, size);
+	memcpy(&gravity, value, sizeof(gravity));
+	if (!(gravity >= 0.0f && gravity <= TWIDDLINGS_MAXIMUM_GRAVITY))
+		return FALSE;
+	if (!twiddlings_gravity_changed)
+	{
+		twiddlings_gravity_before = global_gravity;
+		twiddlings_gravity_changed = TRUE;
+	}
+	global_gravity = gravity;
+	return TRUE;
+}
+
+void twiddlings_map_unload(
+	void)
+{
+	if (twiddlings_gravity_changed)
+	{
+		global_gravity = twiddlings_gravity_before;
+		twiddlings_gravity_changed = FALSE;
+	}
 }
 
 static boolean twiddlings_look_yaw_rate(

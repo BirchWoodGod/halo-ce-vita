@@ -1942,6 +1942,7 @@ void lua_scripting_map_unload(
 {
 	lua_sapp_map_unload();
 	lua_chimera_text_clear();
+	twiddlings_map_unload();
 	if (lua_script_count)
 		lua_close_kind(_lua_script_map);
 	lua_chimera_api_map_unload();

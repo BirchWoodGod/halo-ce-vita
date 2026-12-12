@@ -88,6 +88,15 @@ enum
 	CE_DELTA_CLIENT_KEEP_ALIVE = 52,
 	/* the server's, as often: up to 16 entries (an 8-bit and a 32-bit number) */
 	CE_DELTA_SERVER_KEEP_ALIVE = 53,
+	/* rcon: the client's request (a password and a command, 8-bit
+	characters, a length first in the bits its longest needs: 8 and 64) and
+	the server's response line (80 at most). Server scripts (SAPP's) and a
+	player's Chimera scripts talk over them */
+	CE_DELTA_RCON_REQUEST = 55,
+	CE_DELTA_RCON_RESPONSE = 56,
+	CE_RCON_PASSWORD_SIZE = 8,
+	CE_RCON_COMMAND_SIZE = 64,
+	CE_RCON_RESPONSE_SIZE = 80,
 };
 
 struct ce_network_player
@@ -393,6 +402,20 @@ int ce_refused_facings(void);
 how many were read */
 int ce_payload_read_client_updates(const unsigned char *payload, int length, struct ce_client_update *update,
 	void (*each)(void *context, const struct ce_client_update *update), void *context);
+/* a client's rcon request: its password and command, printable ASCII
+(anything else as '?'), each ended */
+struct ce_rcon_request
+{
+	char password[CE_RCON_PASSWORD_SIZE + 1];
+	char command[CE_RCON_COMMAND_SIZE + 1];
+};
+/* the same, and each rcon request in the payload to rcon (NULL: skipped) */
+int ce_payload_read_client_messages(const unsigned char *payload, int length, struct ce_client_update *update,
+	void (*each)(void *context, const struct ce_client_update *update),
+	void (*rcon)(void *context, const struct ce_rcon_request *request), void *context);
+/* an rcon response line (at most CE_RCON_RESPONSE_SIZE characters of it,
+printable ASCII) */
+void ce_payload_put_rcon_response(struct ce_payload *payload, const char *text);
 /* a chat line (kind CE_CHAT_*, the player who said it or
 CE_CHAT_NO_PLAYER), printable ASCII */
 void ce_payload_put_chat(struct ce_payload *payload, int kind, int player, const char *text);

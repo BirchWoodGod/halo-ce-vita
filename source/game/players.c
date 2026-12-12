@@ -290,6 +290,7 @@ symbols in this file:
 #include "networking/network_messages.h"
 #endif
 #include "mcc_seats.h" /* port: port/linux/game/mcc_seats.c */
+#include "lua_sapp.h" /* port: a server script's block_all_objects (port/linux/game/lua_sapp.c) */
 #if HALO_MPBOTS
 #include "mpbots.h" /* port: port/linux/game/mpbots.c */
 #endif
@@ -4096,6 +4097,10 @@ static void player_examine_nearby_vehicle(
 	real flipping_angle;
 	short seat_state;
 
+	/* port: a player a server script keeps out of vehicles
+	(block_all_vehicles, port/linux/game/lua_sapp.c) */
+	if (lua_sapp_player_blocked(player_index, TRUE))
+		return;
 	player = player_get(player_index);
 	vehicle = (struct players_vehicle_datum *)vehicle_get(vehicle_index);
 	if (!TEST_FLAG(vehicle->object.damage_flags, _object_dead_bit))
@@ -4191,6 +4196,10 @@ static void player_examine_nearby_item(
 	struct equipment_definition *current_equipment_definition;
 	long current_equipment_index;
 
+	/* port: a player a server script keeps from picking anything up
+	(block_all_objects, port/linux/game/lua_sapp.c) */
+	if (lua_sapp_player_blocked(player_index, FALSE))
+		return;
 	player = player_get(player_index);
 	unit = unit_get(player->unit_index);
 	item = item_get(item_index);
@@ -4475,6 +4484,34 @@ static void player_handle_powerup_equipment(
 	object_delete(equipment_index);
 
 	return;
+}
+
+/* port: a server script's powerup_interact (port/linux/game/lua_sapp.c,
+SAPP's): the powerup given to the player as if they had picked it up (and
+the powerup gone); FALSE when it isn't a powerup this game has, the player
+has no unit, or the powerup did nothing (a full overshield) */
+boolean player_take_powerup(
+	long player_index,
+	long equipment_index)
+{
+	struct player_datum *player = player_data ? (struct player_datum *)datum_try_and_get(player_data, player_index) : NULL;
+	struct item_datum *equipment = equipment_try_and_get(equipment_index);
+	short powerup_type;
+
+	if (!player || player->unit_index == NONE || !unit_try_and_get(player->unit_index) || !equipment ||
+		equipment->object.parent_object_index != NONE)
+	{
+		return FALSE;
+	}
+	powerup_type = equipment_definition_get(equipment->definition_index)->equipment.powerup_type;
+	if (powerup_type != _equipment_powerup_double_speed && powerup_type != _equipment_powerup_overshield &&
+		powerup_type != _equipment_powerup_active_camouflage && powerup_type != _equipment_powerup_full_spectrum_vision &&
+		powerup_type != _equipment_powerup_health)
+	{
+		return FALSE;
+	}
+	player_handle_powerup_equipment(player_index, equipment_index);
+	return equipment_try_and_get(equipment_index) == NULL;
 }
 
 void players_handle_deleted_object(

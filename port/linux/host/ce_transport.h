@@ -128,6 +128,9 @@ int ce_transport_client_update(int peer, struct ce_client_update *update);
 /* the client's next update, in the order sent (each the whole state, what
 it left out filled in): 1, else 0 */
 int ce_transport_next_update(int peer, struct ce_client_update *update);
+/* the client's next rcon request (its password and command, each ended,
+printable ASCII): 1, else 0 */
+int ce_transport_next_rcon(int peer, char *password, int password_size, char *command, int command_size);
 /* how many of the client's updates wait to be played */
 int ce_transport_pending_updates(int peer);
 /* the round trip to a client in the game, in milliseconds (smoothed, from
