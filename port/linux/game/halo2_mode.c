@@ -1193,8 +1193,14 @@ int halo2_mode_environment_overbright(void)
 
 		round5 = !(setting && *setting && !atoi(setting));
 	}
+	/* (not the main menu's level: its light's stand-ins - menu rounds 10-24 - were fitted to Xenia's captures through
+	the quarter; doubled it came out +0.94 stop over the live golden frames, +0.44 undoubled) */
 	if (halo2_mode_game() == 3)
-		return round5 && h2_lighting_overbright();
+	{
+		boolean h3_menu_scene(void);
+
+		return round5 && !h3_menu_scene() && h2_lighting_overbright();
+	}
 	return halo2_mode_lighting_overbright();
 }
 #endif
