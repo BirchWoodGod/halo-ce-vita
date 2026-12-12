@@ -37,6 +37,18 @@ was used only for routes with a jump or a hoist, stuck actors and charges.
   machine; an actor standing on a machine walks straight at a point on it
   (the tram carries him, his walk is his own).
 
+Round 6 answers (answers.md "Round 6", ai-movement.md section 8), folded in:
+- AM-R19: a straight line and the walk's A* cross an open link (far side -1) through the joining links its
+  type-0 hint chain names (hint words: type, next, link), and step over 0x800 lips; only 0x1 sectors are entered
+  (0x2018 - 05a's landing-zone ridge - is not walkable). Guns' zapper line is clear now. The player's play-harness
+  route uses the same joins.
+- SPEED (HALO_H2_WALK_SPEED, AM-R11 / R6-2): the move animation's own speed at one frame an update - a marine walking
+  0.592, the table by animation (h2_ai_spec.inc), the walk's throttle full; the push-out uses the speed of the move
+  about to start; turn on the spot past 25 degrees (combat too); the Elite stops at 0.30; an actor blocked within 0.6
+  of its end for a second is there.
+- A machine's point: off a machine at the mesh's nearest edge when the point is elsewhere; a point on a moving
+  machine is arrived at where the walk stopped.
+
 HALO_H2_BUILD8=0 turns this round's rules off together (each switch =1 still
 turns its own on). HALO_H2_WALK_TRACE=<file>: every actor on foot each tick
 (T rows) and each plan (P rows); HALO_H2_WALK_LOG=1: the plans in the log.
@@ -52,7 +64,7 @@ static long nav_grid_cell(float value, float origin, float inverse, long size);
 enum
 {
 	WALK_KEEP = 3,          /* (AM-R2: three planned points plus the destination) */
-	WALK_POINTS = WALK_KEEP + 2,
+	WALK_POINTS = WALK_KEEP + 3,   /* (a machine's edge, 3 corners, the mesh end of a point on a machine, the point) */
 	WALK_CORNERS = 32,
 	WALK_PORTALS = 258,
 };
@@ -72,12 +84,14 @@ struct rt_walk
 	long progress_time;
 	short stalls;
 	long yield_until;       /* (this engine's own moves until: a route that did not get it on) */
+	long at_end;            /* (the last tick it stood stopped at its end) */
+	long near_end;          /* (the last time it was found blocked within 0.6 of its end: there) */
 };
 
 static struct
 {
 	int read;
-	int routes, steer, arrive, frames, log;
+	int routes, steer, arrive, frames, speed, log;
 	FILE *trace;
 } walk_sw;
 
@@ -111,19 +125,21 @@ static void walk_switches(void)
 	walk_sw.steer = walk_env("HALO_H2_WALK_STEER", on);
 	walk_sw.arrive = walk_env("HALO_H2_WALK_ARRIVE", on);
 	walk_sw.frames = walk_env("HALO_H2_WALK_FRAMES", on);
+	walk_sw.speed = walk_env("HALO_H2_WALK_SPEED", on);
 	walk_sw.log = walk_env("HALO_H2_WALK_LOG", 0);
 	trace = getenv("HALO_H2_WALK_TRACE");
 	if (trace && *trace && (walk_sw.trace = walk_host_fopen(trace, "w")) != NULL)
 		fprintf(walk_sw.trace, "# h2-build8 walk trace: T,tick,actor,char,x,y,z,yaw,speed,driving,turning,index,count,tx,ty,gx,gy,scripted\n"
 			"# P,tick,actor,char,sx,sy,gx,gy,kind,truncated,count,x,y,...\n");
-	platform_log("h2 walk (h2-build8): routes %d steer %d arrive %d frames %d", walk_sw.routes, walk_sw.steer, walk_sw.arrive, walk_sw.frames);
+	platform_log("h2 walk (h2-build8): routes %d steer %d arrive %d frames %d speed %d", walk_sw.routes, walk_sw.steer, walk_sw.arrive, walk_sw.frames,
+		walk_sw.speed);
 }
 
 /* (cs_go_to_step) a switch: 0 routes, 1 steer, 2 arrive, 3 frames */
 static int walk_switch_on(int which)
 {
 	walk_switches();
-	return which == 0 ? walk_sw.routes : which == 1 ? walk_sw.steer : which == 2 ? walk_sw.arrive : walk_sw.frames;
+	return which == 0 ? walk_sw.routes : which == 1 ? walk_sw.steer : which == 2 ? walk_sw.arrive : which == 3 ? walk_sw.frames : walk_sw.speed;
 }
 
 /* (cs_go_to_step) a go-to its actor walks: on foot, not a flier's, not cs_go_by's (passed, 1.5 wu), not a
@@ -190,6 +206,16 @@ static boolean walk_driving(long actor_index)
 	return w && w->planned && w->last_tick >= game_time_get() - 1 && w->yield_until <= game_time_get();
 }
 
+/* (cs_go_to_step) the walk stopped at its end last tick: a point on a moving machine is judged where the walk saw it
+(the tram moves on between the script's test and the walk's - 01a: Johnson stood 0.11 from his tram point by the walk,
+0.14-0.15 by the script's test, for 300 ticks) */
+static boolean walk_stopped_at_end(long actor_index)
+{
+	struct rt_walk *w = walk_of(actor_index, FALSE);
+
+	return w && w->planned && w->at_end >= game_time_get() - 1;
+}
+
 /* (actors.c actor_destination_tolerance, HALO2 hook) an actor on foot of a Halo 2 level: 0.2 wu (AM-R12/R13) */
 real h2_ai_destination_tolerance(long actor_index, real tolerance)
 {
@@ -203,7 +229,15 @@ real h2_ai_destination_tolerance(long actor_index, real tolerance)
 	actor = actor_get(actor_index);
 	if (actor->input.vehicle_index != NONE || actor->state.flying || actor->state.action == _actor_action_vehicle || tolerance > 0.5f)
 		return tolerance;
-	return 0.2f;
+	/* (R6-4: actors rest where they stop - the Elite at 0.30, the others ~0.2; one the walk found blocked within 0.6 of
+	its end: 0.6) */
+	{
+		struct rt_walk *w = walk_of(actor_index, FALSE);
+
+		if (w && w->near_end && game_time_get() - w->near_end < 90)
+			return 0.6f;
+	}
+	return spec_stop_distance(actor_index);
 }
 
 static real walk_triarea2(real_point3d const *a, real_point3d const *b, real_point3d const *c)
@@ -273,27 +307,51 @@ static boolean walk_line_clear(struct rt_nav const *n, long s, real_point3d cons
 			return TRUE;
 		l = &n->links[exit_link];
 		other = l->left == sector ? l->right : l->left;
-		/* (a boundary with walkable mesh right behind it - a placed object's sectors over the structure's, joined by
-		no link (01a: Guns at the armory, sectors 10953 / 706): on, into the sector under the point just past it) */
-		if (other >= n->sector_count)
+		/* (AM-R19, answers.md R6-1: an open link whose intersection hints name joining links - the structure floor's
+		edge along a second layer's lip - continues in the joining link's other sector where the line crosses it:
+		01a, Guns' zapper line 10953 -> 706 -> 6942 ...) */
+		if (other >= n->sector_count && l->hint >= 0 && l->hint < n->hint_count)
 		{
-			real len = (real)sqrt(dx * dx + dy * dy);
-			real_point3d past;
-			long under;
+			short h = l->hint, guard = 0;
+			real_point3d cross;
+			long beyond = NONE;
+			real best_gap = 0.05f;
 
-			if (len > 1e-4f)
+			cross.x = from->x + best * dx, cross.y = from->y + best * dy;
+			while (h >= 0 && h < n->hint_count && guard++ < 16)
 			{
-				real t = best + 0.03f / len;
+				long join = n->hint_link[h];
 
-				past.x = from->x + t * dx, past.y = from->y + t * dy, past.z = from->z + t * (to->z - from->z);
-				under = nav_locate(n, &past);
-				if (under != NONE && under != sector && (n->sector_flags[under] & 1))
+				if (n->hint_type[h] == 0 && join >= 0 && join < n->link_count)
 				{
-					sector = under;
-					t_in = best;
-					continue;
+					struct rt_nav_link const *j = &n->links[join];
+					long side = j->left == sector ? j->right : j->right == sector ? j->left : NONE;
+					real_point3d a, e;
+					real ex, ey, len2, u, gx, gy, gap;
+
+					nav_link_ends(n, sector, join, &a, &e);
+					ex = e.x - a.x, ey = e.y - a.y, len2 = ex * ex + ey * ey;
+					u = len2 > 1e-9f ? ((cross.x - a.x) * ex + (cross.y - a.y) * ey) / len2 : 0.0f;
+					u = u < 0.0f ? 0.0f : u > 1.0f ? 1.0f : u;
+					gx = a.x + u * ex - cross.x, gy = a.y + u * ey - cross.y, gap = (real)sqrt(gx * gx + gy * gy);
+					if (side != NONE && side < n->sector_count && (n->sector_flags[side] & 1) && gap < best_gap)
+						best_gap = gap, beyond = side;
 				}
+				h = n->hint_next[h];
 			}
+			if (beyond != NONE)
+			{
+				sector = beyond;
+				t_in = best;
+				continue;
+			}
+		}
+		/* (AM-R19: a vertical lip between layer pieces - 0x800, ~0.1 high, no area in plan - is stepped over) */
+		if (other < n->sector_count && !(n->sector_flags[other] & 1) && (n->sector_flags[other] & 0x800))
+		{
+			sector = other;
+			t_in = best;
+			continue;
 		}
 		if (other >= n->sector_count || !(n->sector_flags[other] & 1))
 		{
@@ -372,18 +430,22 @@ static boolean walk_nearest_on_mesh(struct rt_nav const *n, real_point3d const *
 	return TRUE;
 }
 
-/* whether the unit stands on a machine (a lift's deck, the tram's floor) */
-static boolean walk_on_machine(long unit_index, real_point3d const *at)
+/* the machine under a point (a lift's deck, the tram's floor): its object, NONE none */
+static long walk_machine_under(long unit_index, real_point3d const *at)
 {
 	real_point3d from = *at;
 	real_vector3d down = { 0.0f, 0.0f, -0.8f };
 	struct collision_result collision;
 
 	from.z += 0.3f;
-	return collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+	if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
 		FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_machines_bit), &from, &down, unit_index, &collision) &&
 		collision.object_index != NONE && object_try_and_get(collision.object_index) &&
-		object_get(collision.object_index)->object.type == _object_type_machine;
+		object_get(collision.object_index)->object.type == _object_type_machine)
+	{
+		return collision.object_index;
+	}
+	return NONE;
 }
 
 static void walk_trace_plan(long actor_index, struct actor_datum *actor, struct rt_walk *w, real_point3d const *from, char const *kind)
@@ -416,19 +478,29 @@ static boolean walk_plan(long actor_index, struct actor_datum *actor, struct obj
 	real_point3d const *at)
 {
 	long s, g;
-	real_point3d end = w->goal;
+	real_point3d end = w->goal, off_machine;
 	boolean off_goal = FALSE;
 	real radius, push;
 
 	w->count = 0, w->index = 0, w->truncated = FALSE, w->straight = FALSE;
 	w->plan_time = game_time_get();
-	/* (on a machine, its point on it: straight at it, AM-R16b) */
-	if (w->framed && walk_on_machine(actor->meta.unit_index, at))
+	/* (on a machine, its point on the same machine: straight at it, AM-R16b. On a machine, the point elsewhere - off the
+	lift at its top to the tram, AM-R15 -: off it at the mesh's nearest edge first, then over the mesh) */
 	{
-		w->points[w->count++] = w->goal;
-		w->straight = TRUE;
-		walk_trace_plan(actor_index, actor, w, at, "machine");
-		return TRUE;
+		long under = walk_machine_under(actor->meta.unit_index, at);
+
+		if (under != NONE && w->framed && walk_machine_under(actor->meta.unit_index, &w->goal) == under)
+		{
+			w->points[w->count++] = w->goal;
+			w->straight = TRUE;
+			walk_trace_plan(actor_index, actor, w, at, "machine");
+			return TRUE;
+		}
+		if (under != NONE && walk_nearest_on_mesh(n, at, &off_machine, &s))
+		{
+			w->points[w->count++] = off_machine;
+			at = &off_machine;
+		}
 	}
 	s = nav_locate(n, at);
 	g = nav_locate(n, &w->goal);
@@ -481,7 +553,9 @@ static boolean walk_plan(long actor_index, struct actor_datum *actor, struct obj
 		n->filter_hops = actor_path_settings(actor_index, &n->settings);
 		n->foot_rules_old = getenv("HALO_H2_FOOT_RULES_OLD") != NULL;
 		n->search_limit = 0;
+		n->walk_joins = TRUE;
 		count = nav_path(n, at, &end, 1.0f, scratch, RT_ROUTE_POINTS);
+		n->walk_joins = FALSE;
 		n->use_hops = FALSE;
 		n->filter_hops = FALSE;
 		if (count <= 0 || n->walk_crossed_count <= 0 || n->walk_start != s || n->walk_goal != g)
@@ -545,6 +619,18 @@ static boolean walk_plan(long actor_index, struct actor_datum *actor, struct obj
 				}
 			}
 		}
+		/* (the same corner twice in a row - a join's zero-length portals -: once) */
+		{
+			short from_q, to_q = 0;
+
+			for (from_q = 0; from_q < corner_count; from_q++)
+			{
+				if (to_q > 0 && fabsf(corners[from_q].x - corners[to_q - 1].x) < 0.01f && fabsf(corners[from_q].y - corners[to_q - 1].y) < 0.01f)
+					continue;
+				corners[to_q] = corners[from_q], corner_side[to_q] = corner_side[from_q], to_q++;
+			}
+			corner_count = to_q;
+		}
 		/* (a corner on the end itself - the last portal's - is the end) */
 		while (corner_count > 0 && fabsf(corners[corner_count - 1].x - end.x) < 0.01f && fabsf(corners[corner_count - 1].y - end.y) < 0.01f)
 			corner_count--;
@@ -554,7 +640,13 @@ static boolean walk_plan(long actor_index, struct actor_datum *actor, struct obj
 			radius = biped_definition_get(unit->definition_index)->biped.collision_radius;
 		if (!(radius > 0.01f && radius < 1.0f))
 			radius = 0.12f;
-		push = radius + 0.06f * (w->speed > 0.1f ? w->speed : 1.0f);
+		/* (R6-4: the speed of the move about to start - at rest, its stance's move animation's; walking, its own) */
+		{
+			real_vector3d const *v = &unit->object.translational_velocity;
+			real now_speed = (real)sqrt(v->i * v->i + v->j * v->j) * TICKS_PER_SECOND;
+
+			push = radius + 0.06f * (now_speed > 0.2f && w->speed > 0.1f ? w->speed : spec_move_speed_ahead(actor_index, actor->meta.unit_index));
+		}
 		kept = corner_count < WALK_KEEP ? corner_count : WALK_KEEP;
 		for (q = 0; q < kept; q++)
 		{
@@ -674,6 +766,7 @@ static boolean walk_drive(long actor_index, struct actor_datum *actor, struct ob
 		new_episode = TRUE;
 		w->episode_time = now;
 		w->stalls = 0;
+		w->near_end = 0;
 		w->progress_at = at, w->progress_time = now;
 		w->goal = goal;
 		if (!walk_plan(actor_index, actor, unit, n, w, &at))
@@ -733,6 +826,14 @@ static boolean walk_drive(long actor_index, struct actor_datum *actor, struct ob
 
 		if (px * px + py * py >= 0.12f * 0.12f)
 			w->progress_at = at, w->progress_time = now, w->stalls = 0;
+		else if (now - w->progress_time >= 30 && w->index >= w->count - 1 && length <= 0.6f)
+		{
+			/* (pressing a second within 0.6 of its end without getting nearer - another actor on its spot, a crate's foot -:
+			there. It pressed on between 0.2 and 0.25 for good before (05a's landing zone: Marines walking on the spot
+			instead of fighting); this engine's destination test is given 0.6 for it, below) */
+			w->near_end = now;
+			w->progress_at = at, w->progress_time = now;
+		}
 		else if (now - w->progress_time >= 30 && length > 0.25f)
 		{
 			w->progress_at = at, w->progress_time = now;
@@ -758,19 +859,22 @@ static boolean walk_drive(long actor_index, struct actor_datum *actor, struct ob
 		}
 	}
 	/* (at the end: stopped - a script's go-to is done within 0.2 wu, AM-R12) */
-	if (w->index >= w->count - 1 && length <= (scripted && walk_sw.arrive ? WALK_GO_TO_STOP : 0.2f))
+	if (w->index >= w->count - 1 && (length <= (scripted && walk_sw.arrive ? WALK_GO_TO_STOP : walk_sw.arrive ? spec_stop_distance(actor_index) : 0.2f) ||
+		(!scripted && length <= 0.6f && w->near_end && now - w->near_end < 90)))
 	{
 		actor->output.throttle.i = actor->output.throttle.j = actor->output.throttle.k = 0.0f;
 		w->turning = FALSE;
+		w->at_end = now;
 		return TRUE;
 	}
 	if (length < 1e-4f)
 		return FALSE;
 	dx /= length, dy /= length;
 	/* (AM-R10: at rest, sent along a first leg behind it: turned on the spot at 6 degrees a tick, then off) */
+	/* (AM-R10 corrected, answers.md R6-4: the 50 % point is ~25 deg - 6 % below 15, 95 % above 95; patrol and combat
+	alike: turn on the spot when the first leg is more than 25 deg off the facing) */
 	if (walk_sw.steer && new_episode && speed * TICKS_PER_SECOND < 0.2f &&
-		(scripted || actor->target.target_prop_index == NONE) &&
-		dx * unit->object.forward.i + dy * unit->object.forward.j < 0.0f)
+		dx * unit->object.forward.i + dy * unit->object.forward.j < 0.9063078f)
 	{
 		w->turning = TRUE;
 	}
@@ -807,7 +911,8 @@ static boolean walk_drive(long actor_index, struct actor_datum *actor, struct ob
 	/* (the throttle is the unit's own: forward, left) */
 	{
 		real_vector3d const *f = &actor->input.facing_vector;
-		real m = w->magnitude;
+		/* (WALK_SPEED, R6-2: the speed is the move animation's own - a full throttle; else this engine's last size) */
+		real m = walk_sw.speed ? 1.0f : w->magnitude;
 		real cx = actor->output.throttle.i * f->i - actor->output.throttle.j * f->j;
 		real cy = actor->output.throttle.i * f->j + actor->output.throttle.j * f->i;
 		real cl = (real)sqrt(cx * cx + cy * cy);

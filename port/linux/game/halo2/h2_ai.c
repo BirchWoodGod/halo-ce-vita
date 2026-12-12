@@ -2213,6 +2213,7 @@ H2_ALIGN boolean h2_ai_write(
 #include "physics/collisions.h"
 #include "scenario/scenario.h"
 #include "units/units.h"
+#include "game/game_globals.h"
 #include "cache/cache_files.h"
 #include "devices/devices.h"
 #include "game/players.h"
@@ -2572,6 +2573,13 @@ struct rt_nav
 	long walk_crossed[256];
 	short walk_crossed_count;
 	long walk_start, walk_goal;
+	/* (h2-build8, AM-R19: the pathfinding hints' type, next in its chain and named link - a type-0 "intersection" hint
+	names a joining link between the structure floor and a second layer; walk_joins: the search crosses open links
+	through them) */
+	long hint_count;
+	short *hint_type, *hint_next;
+	long *hint_link;
+	boolean walk_joins;
 	long *first_link;
 	unsigned short *sector_flags; /* (bit 0: a sector a route may enter - AI-19) */
 	struct rt_nav_link *links;
@@ -5707,6 +5715,7 @@ hoists a Spartan's jump takes) -: its points, and each point's hop kind (0
 walk, RT_HOP_JUMP 1, RT_HOP_HOIST 5, RT_HOP_WALL_JUMP 6) in kinds; -1: no
 mesh for this BSP */
 long h2_ai_play_route_loose;  /* (routes found only by the old foot rule) */
+static int walk_switch_on(int which);
 H2_ALIGN short h2_ai_play_route(real_point3d const *from, real_point3d const *to, real_point3d *out, short room, unsigned char *kinds)
 {
 	struct rt_nav *n;
@@ -5754,7 +5763,12 @@ H2_ALIGN short h2_ai_play_route(real_point3d const *from, real_point3d const *to
 				}
 			}
 		}
+		/* (h2-build8, AM-R19 - answers.md R6-6: the player's walker routes as the AI's walk does, across second layers
+		through their joining links and over 0x800 lips - 05a's landing zone: up the two passes, not over the 0x2018 ridge
+		the old fallback rule let it try, where it stood at the drop and was shot) */
+		n->walk_joins = walk_switch_on(0) != 0;
 		count = nav_path(n, &ends[0], &ends[1], 1.0f, out, room);
+		n->walk_joins = FALSE;
 		/* (none by the foot rules: again with the old rule - links as wide as the walker, no step-sector rule -, the
 		route kinds marked 0x80 so the log tells them apart) */
 		if (count == 0 && !HALO_ENV_ONCE("HALO_H2_PLAY_ROUTE_STRICT"))
@@ -7204,6 +7218,7 @@ while has passed: a path it does not find, Halo 2's pathfinding failsafe) */
 static int walk_switch_on(int which);
 static void walk_log_go_to(struct rt_command_script const *c, char const *name, char const *what, real_point3d const *point, real_point3d const *origin);
 static boolean walk_driving(long actor_index);
+static boolean walk_stopped_at_end(long actor_index);
 static boolean walk_on_foot_go_to(struct rt_command_script const *c, char const *name);
 
 H2_ALIGN static short cs_go_to_step(struct rt_command_script *c, struct rt_cs_action *action)
@@ -7281,6 +7296,8 @@ H2_ALIGN static short cs_go_to_step(struct rt_command_script *c, struct rt_cs_ac
 		}
 	}
 	walk_arrive = walk_switch_on(2) && walk_on_foot_go_to(c, name);
+	if ((game_time_get() - action->started) % 15 == 0)
+		walk_log_go_to(c, name, walk_arrive ? (walk_driving(c->actor_index) ? "walking (0.13)" : "walking, not driven (0.2)") : "waiting (old rule)", &point, &origin);
 	if (!strcmp(name, "cs_fly_by") || !strcmp(name, "cs_fly_to") || !strcmp(name, "cs_go_by"))
 		tolerance = action->count > 1 && !strcmp(name, "cs_go_by") ? 1.5f : action->count > 1 ? MAX(argument_real(action->arguments[1]), 0.6f) : 1.0f;
 	/* (a ground vehicle's driver: arrived nearer than its vehicle turns) */
@@ -7322,7 +7339,8 @@ H2_ALIGN static short cs_go_to_step(struct rt_command_script *c, struct rt_cs_ac
 	of letting go (h2-build8 dev2: 0.194 rest from a 0.2 stop), so the walk stops at the rest distance itself, 0.13
 	(WALK_GO_TO_STOP, INFERRED). Level distance. No 0.6 tolerance, no 0.25 stand-in) */
 	if (walk_arrive ? (origin.x - point.x) * (origin.x - point.x) + (origin.y - point.y) * (origin.y - point.y) <=
-			(game_time_get() == action->started || !walk_driving(c->actor_index) ? 0.2f * 0.2f : WALK_GO_TO_STOP * WALK_GO_TO_STOP) &&
+			(game_time_get() == action->started || !walk_driving(c->actor_index) || (c->move_framed && walk_stopped_at_end(c->actor_index)) ?
+				0.2f * 0.2f : WALK_GO_TO_STOP * WALK_GO_TO_STOP) &&
 			fabsf(origin.z - point.z) <= 1.5f :
 		(distance_squared(&origin, &point) <= tolerance * tolerance ||
 		(strncmp(name, "cs_fly", 6) &&
@@ -14505,6 +14523,9 @@ static void nav_free(struct rt_nav *n)
 	free(n->heap);
 	free(n->state);
 	free(n->sector_flags);
+	free(n->hint_type);
+	free(n->hint_next);
+	free(n->hint_link);
 	free(n);
 }
 
@@ -14706,6 +14727,26 @@ H2_ALIGN static void nav_read(struct h2_cache *cache)
 			}
 			if (HALO_ENV_ONCE("HALO_H2_AI_DEBUG"))
 				platform_log("h2 ai: bsp %ld: %ld pathfinding hints, %ld hops", b, hint_count, n->hop_count);
+			/* (h2-build8: every hint's type, next and named link (words 0, 1, 2 - read off 01a's chain 827 -> 826 -> 825
+			naming 27081 / 27080 / 26260, answers.md R6-1)) */
+			if (hint_count > 0 && hint_count < 65535)
+			{
+				n->hint_type = malloc(sizeof(short) * (size_t)hint_count);
+				n->hint_next = malloc(sizeof(short) * (size_t)hint_count);
+				n->hint_link = malloc(sizeof(long) * (size_t)hint_count);
+				if (n->hint_type && n->hint_next && n->hint_link)
+				{
+					n->hint_count = hint_count;
+					for (h = 0; h < hint_count; h++)
+					{
+						unsigned char const *p = h2_cache_at(cache, hints + 0x14 * (unsigned long)h, 0x14);
+
+						n->hint_type[h] = p ? (short)get16(p) : -1;
+						n->hint_next[h] = p ? (short)get16(p + 2) : -1;
+						n->hint_link[h] = p ? (long)(unsigned short)get16(p + 4) : -1;
+					}
+				}
+			}
 		}
 		if (HALO_ENV_ONCE("HALO_H2_AI_DEBUG"))
 		{
@@ -14730,6 +14771,33 @@ H2_ALIGN static void nav_read(struct h2_cache *cache)
 		}
 		platform_log("h2 ai: bsp %ld: navigation mesh of %ld sectors (%ld broken rings), %ld links, %ld vertices", b, sector_count, broken,
 			link_count, vertex_count);
+		/* (h2-build8 development: HALO_H2_WALK_DUMP="link,link,..;hint,hint,.." - raw records, for reading the hint layout) */
+		if (getenv("HALO_H2_WALK_DUMP") && b == 0)
+		{
+			char const *d = getenv("HALO_H2_WALK_DUMP");
+			long hint_count = 0;
+			unsigned long hints = 0;
+			int part = 0;
+
+			h2_cache_block(cache, data + 0x38, 0x14, &hint_count, &hints);
+			while (*d)
+			{
+				long v = strtol(d, (char **)&d, 10);
+				unsigned char const *p = part == 0 ? h2_cache_at(cache, links + 0x10 * (unsigned long)v, 0x10) :
+					h2_cache_at(cache, hints + 0x14 * (unsigned long)v, 0x14);
+				int q;
+				char line[200];
+				int at = 0;
+
+				for (q = 0; p && q < (part == 0 ? 0x10 : 0x14); q += 2)
+					at += snprintf(line + at, sizeof(line) - (size_t)at, " %5d", (int)(short)get16(p + q));
+				platform_log("h2 walk dump: %s %ld:%s", part == 0 ? "link" : "hint", v, line);
+				if (*d == ';')
+					part = 1;
+				if (*d)
+					d++;
+			}
+		}
 	}
 }
 
@@ -15014,6 +15082,44 @@ static short nav_path_search(struct rt_nav *n, real_point3d const *from, real_po
 				real_point3d a, e, there;
 				real length, cost;
 
+				/* (h2-build8, AM-R19: an open link's intersection hints name the links joining it to a second layer: those
+				are crossed instead - the walk's own searches only) */
+				if (other >= n->sector_count && n->walk_joins && l->hint >= 0 && l->hint < n->hint_count)
+				{
+					short h = l->hint, guard = 0;
+
+					while (h >= 0 && h < n->hint_count && guard++ < 16)
+					{
+						long join = n->hint_link[h];
+
+						if (n->hint_type[h] == 0 && join >= 0 && join < n->link_count)
+						{
+							struct rt_nav_link const *j = &n->links[join];
+							long beyond = j->left == current ? j->right : j->right == current ? j->left : NONE;
+
+							if (beyond != NONE && beyond < n->sector_count && n->state[beyond] != 2 && (n->sector_flags[beyond] & 1))
+							{
+								real_point3d there;
+								real cost;
+
+								nav_center(n, beyond, &there);
+								cost = n->cost[current] + (real)sqrt((there.x - here.x) * (there.x - here.x) + (there.y - here.y) * (there.y - here.y));
+								if (!(n->state[beyond] == 1 && cost >= n->cost[beyond]))
+								{
+									n->cost[beyond] = cost;
+									n->parent[beyond] = join;
+									if (n->state[beyond] != 1 && heap_count < n->sector_count)
+									{
+										n->state[beyond] = 1;
+										n->heap[heap_count++] = beyond;
+									}
+								}
+							}
+						}
+						h = n->hint_next[h];
+					}
+					continue;
+				}
 				if (other >= n->sector_count || n->state[other] == 2)
 					continue;
 				nav_link_ends(n, current, ring[q], &a, &e);
@@ -15028,7 +15134,9 @@ static short nav_path_search(struct rt_nav *n, real_point3d const *from, real_po
 				{
 					real diameter = 2.0f * MAX(0.2f, n->settings.radius);
 
-					if (!(n->sector_flags[other] & 1) || ((n->sector_flags[current] & 0x1000) && (n->sector_flags[other] & 0x1000)) || ((l->flags & 0x80) &&
+					/* (h2-build8, AM-R19: the walk's searches step over 0x800 lips) */
+					if ((!(n->sector_flags[other] & 1) && !(n->walk_joins && (n->sector_flags[other] & 0x800))) ||
+						((n->sector_flags[current] & 0x1000) && (n->sector_flags[other] & 0x1000)) || ((l->flags & 0x80) &&
 						(a.x - e.x) * (a.x - e.x) + (a.y - e.y) * (a.y - e.y) + (a.z - e.z) * (a.z - e.z) < diameter * diameter))
 					{
 						continue;

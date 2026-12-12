@@ -747,7 +747,7 @@ harder than one step of the curve. Players' Warthogs only: h2_spec_vehicle_cap r
 measured a player's) */
 static void spec_warthog_reverse(long vehicle_index, struct unit_datum *vehicle)
 {
-	static struct { long vehicle; long tick; real speed; long blocked; real contact; } last[8];
+	static struct { long vehicle; long tick; real speed; long blocked; real contact; long reverse_start; } last[8];
 	long tick = (long)game_time_get();
 	real throttle = vehicle->unit.throttle.i, speed, before, gain, want, slope_share;
 	int k, slot = -1;
@@ -773,7 +773,10 @@ static void spec_warthog_reverse(long vehicle_index, struct unit_datum *vehicle)
 		return;
 	before = last[slot].vehicle == vehicle_index && last[slot].tick == tick - 1 ? last[slot].speed : speed;
 	if (last[slot].vehicle != vehicle_index)
-		last[slot].blocked = 0;
+		last[slot].blocked = 0, last[slot].reverse_start = 0;
+	/* (h2-build8, WARTHOG_SLOPE: when this reverse began - the stick back from at rest or forward) */
+	if (throttle >= -0.3f || speed > 0.25f || last[slot].vehicle != vehicle_index || last[slot].tick != tick - 1)
+		last[slot].reverse_start = tick;
 	last[slot].vehicle = vehicle_index;
 	last[slot].tick = tick;
 	last[slot].speed = speed;
@@ -854,7 +857,10 @@ static void spec_warthog_reverse(long vehicle_index, struct unit_datum *vehicle)
 	/* (h2-build8, WARTHOG_SLOPE - R5-3: backing down a grade of 0.16-0.19 gains only 0.10-0.15 wu/s over flat ground at
 	+20 / +40 updates, not gravity's full share (0.76 wu/s a second at 0.19): a fifth of it downhill, INFERRED from those
 	two points; uphill the full share, as measured (-1.84..-1.96 / -2.78..-2.87 / -3.17..-3.25 against ours -1.80 / -2.69 / -3.16)) */
-	slope_share = sw.warthog_slope && vehicle->object.forward.k > 0.0f ? 0.2f : 1.0f;
+	/* (answers.md R6-4: downhill minus flat +0.08 / +0.15 / +0.14 at +20 / +40 / +60 = ~1/6 of gravity's share for the first
+	1.3 s, then the cap rises only ~0.05-0.1: 1/6 for 39 updates from the reverse's start, then none. Uphill as built
+	(full share: -0.33 / -0.33 / -0.28 against flat, measured -0.26 / -0.24 / -0.29)) */
+	slope_share = sw.warthog_slope && vehicle->object.forward.k > 0.0f ? (tick - last[slot].reverse_start < 39 ? 1.0f / 6.0f : 0.0f) : 1.0f;
 	want = before - gain - slope_share * global_gravity * vehicle->object.forward.k * TICKS_PER_SECOND;
 	if (want < speed - (gain + 0.05f))
 		want = speed - (gain + 0.05f);
@@ -1165,7 +1171,8 @@ void h2_spec_seat_look(long unit_index, short local_player_index, real stick_yaw
 			{ 0.8f, 27.3f / 150.0f } };
 		real held = spec_look[local_player_index].held;
 		real at_9 = MIN(48.0f / 150.0f + 2.67f / 150.0f * held, 106.5f / 150.0f);
-		real at_10 = MIN(0.40f + 0.026f * held, 1.0f);
+		/* (answers.md R5-4 / R6-5: 1.0 starts at 67.5 of 150 - 0.45 of the cap - and grows 3.74 deg/s an update, every seat) */
+		real at_10 = MIN(0.45f + 3.74f / 150.0f * held, 1.0f);
 
 		if (raw > 0.8f)
 		{
@@ -1476,10 +1483,10 @@ static void spec_lunge_start(long biped_index)
 	spec_lunge[slot].left = 0;
 	if (spec_biped_airborne(unit))
 		return;
-	/* (h2-build8, MELEE_SPEED - R5-1: a target 1.1 wu away is always hit, 1.6 never from a standstill: the lunge's
-	reach 1.35, between them - INFERRED) */
+	/* (h2-build8, MELEE_SPEED - answers.md R6-4: hits at 1.21-1.51 wu, misses from 1.61: the lunge's reach 1.55
+	(round 5's guess 1.35 replaced)) */
 	if (sw.melee_speed)
-		best_distance = 1.35f;
+		best_distance = 1.55f;
 	aim.i = unit->unit.aiming_vector.i, aim.j = unit->unit.aiming_vector.j;
 	aim_length = sqrtf(aim.i * aim.i + aim.j * aim.j);
 	if (aim_length < 0.01f)
@@ -1683,18 +1690,19 @@ static void spec_flip_try(long slot, long unit_index)
 		{
 			continue;
 		}
-		/* (h2-build8, FLIP_GROUND - R5-6: from its centre 3.04 wu flipped, 3.47 and more not with one aim; up to ~3.9 with
-		the camera held on it (spec4): within 3.1 wu, or within 3.9 looking at it - the aim within 15 deg, INFERRED) */
+		/* (h2-build8, FLIP_GROUND - answers.md R6-4, 26 trials: no aim condition (flipped with the camera 0-90 deg off it);
+		reach from its centre: Scorpion ~3.3 wu (3.04 yes, 3.47 no), Wraith ~2.7 (2.59 yes, 2.88 no). Round 5's 3.1 / 3.9
+		aimed rule replaced) */
 		if (sw.flip_ground)
 		{
 			real d = sqrtf(dx * dx + dy * dy + dz * dz);
-			real_vector3d const *aim = &unit->unit.aiming_vector;
+			real reach = !strncmp(spec_short_name(vehicle->definition_index), "wraith", 6) ? 2.7f : 3.3f;
 
-			if (d > 3.9f || (d > 3.1f && (d < 0.01f || (dx * aim->i + dy * aim->j + dz * aim->k) / d < 0.9659f)))
+			if (d > reach)
 			{
 				if (sw.log)
-					platform_log("h2 spec play %ld: player %ld: %s %lx %.2f wu away, %s: out of reach", tick, slot, spec_short_name(vehicle->definition_index),
-						(unsigned long)objects.index, d, d > 3.9f ? "past 3.9" : "not looked at");
+					platform_log("h2 spec play %ld: player %ld: %s %lx %.2f wu away: out of reach (%.1f)", tick, slot, spec_short_name(vehicle->definition_index),
+						(unsigned long)objects.index, d, reach);
 				continue;
 			}
 		}
