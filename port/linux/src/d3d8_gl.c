@@ -10443,7 +10443,28 @@ static BOOL h3_frame_ready(GLsizei width, GLsizei height)
 		encoded; h3_frame.c says where the power is from) */
 		"		if (screen_effect.x > 0.0 && screen_effect.z > 0.0) c = pow(c, vec3(screen_effect.z));\n"
 		/* (display.x < -1.5: BT.709's encode, round 21 - h3_frame.c) */
-		"		if (display.x < -1.5) c = mix(4.5 * c, 1.099 * pow(c, vec3(0.45)) - 0.099, step(vec3(0.018), c));\n"
+		/* (rfix5, display.x < -2.5: the 360's output transfer, render-lighting.md RL-9 - the toned value times 32 in its
+		10-bit float target (3-bit exponent biased 3, 7-bit mantissa, under 0.25 without the hidden bit), those 10 bits read
+		as 0..1023, then the game's gamma ramp (the spec's 32-step table, linear between) - no sRGB encode) */
+		"		if (display.x < -2.5)\n"
+		"		{\n"
+		"			const float ramp[33] = float[33](0.0000, 0.0137, 0.0205, 0.0274, 0.0342, 0.0401, 0.0459, 0.0528, 0.0587, 0.0714, 0.0841,\n"
+		"				0.0958, 0.1075, 0.1281, 0.1466, 0.1632, 0.1799, 0.2102, 0.2366, 0.2620, 0.2854, 0.3294, 0.3685, 0.4057, 0.4399,\n"
+		"				0.5044, 0.5630, 0.6178, 0.6676, 0.7615, 0.8465, 0.9267, 1.0);\n"
+		"			for (int k = 0; k < 3; k++)\n"
+		"			{\n"
+		"				float y = clamp(c[k], 0.0, 1.0) * 32.0;\n"
+		"				float v;\n"
+		"				if (y < 0.25) v = y * 512.0;\n"
+		"				else { float e = min(floor(log2(y)), 4.0); v = 128.0 * (e + 3.0) + min((y / exp2(e) - 1.0) * 128.0, 127.0); }\n"
+		"				float t = min(v, 1023.0) / 32.0;\n"
+		"				int i = int(min(floor(t), 31.0));\n"
+		"				float hi = i == 31 ? 1.0 : ramp[i + 1];\n"
+		"				float w = i == 31 ? (min(v, 1023.0) - 992.0) / 31.0 : t - float(i);\n"
+		"				c[k] = mix(ramp[i], hi, w);\n"
+		"			}\n"
+		"		}\n"
+		"		else if (display.x < -1.5) c = mix(4.5 * c, 1.099 * pow(c, vec3(0.45)) - 0.099, step(vec3(0.018), c));\n"
 		"		else if (display.x < 0.0) c = min(min(c * 4.01176, c * 2.00588 + 0.12451), min(c * 1.00294 + 0.24951, c * 0.501471 + 0.500245));\n"
 		"		else if (display.x > 0.0) c = pow(c, vec3(display.x));\n"
 		"		else c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));\n"

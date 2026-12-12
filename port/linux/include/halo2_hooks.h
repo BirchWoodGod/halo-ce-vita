@@ -98,8 +98,8 @@ level's lightmap holds half its light: the texture pass doubles it, the
 source's colour times the destination's added to itself
 (port/linux/game/halo2/h2_lighting.c h2_lighting_overbright) */
 #define HALO2_HOOK_ENVIRONMENT_OVERBRIGHT(normal) \
-	{ extern int halo2_mode_lighting_overbright(void); \
-	if ((normal) && halo2_mode_lighting_overbright()) D3DDevice_SetRenderState(D3DRS_DESTBLEND, D3DBLEND_SRCCOLOR); }
+	{ extern int halo2_mode_environment_overbright(void); \
+	if ((normal) && halo2_mode_environment_overbright()) D3DDevice_SetRenderState(D3DRS_DESTBLEND, D3DBLEND_SRCCOLOR); }
 
 /* (hud.c) a Halo 2 level's own HUD (port/linux/game/halo2/h2_hud.c) drawn
 in place of this engine's weapon and unit HUD and its damage chevrons:

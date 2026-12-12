@@ -1176,6 +1176,29 @@ int halo2_mode_hud_shown(void)
 	return halo2_mode_hud_last;
 }
 
+/* (rfix5, render-lighting.md RL-10: the environment's texture pass doubled where the level's lightmap was baked at half
+its light - a Halo 2 level's, and a Halo 3 level's made for the overbright pass (h2_lighting_h3_overbright: the texel
+sqrt(light x exposure) / 2, h3_level.c light_texel). Halo 3's never took the doubling (this asked Halo 2's game alone),
+so its static light reached the frame at a quarter - two stops under the lightmap's own scale. HALO_H3_LIGHT_ROUND5=0:
+not doubled, as rfix4) */
+#ifdef HALO_HALO2
+int halo2_mode_environment_overbright(void)
+{
+	boolean h2_lighting_overbright(void);
+	static int round5 = -1;
+
+	if (round5 < 0)
+	{
+		char const *setting = getenv("HALO_H3_LIGHT_ROUND5");
+
+		round5 = !(setting && *setting && !atoi(setting));
+	}
+	if (halo2_mode_game() == 3)
+		return round5 && h2_lighting_overbright();
+	return halo2_mode_lighting_overbright();
+}
+#endif
+
 int halo2_mode_lighting_overbright(void)
 {
 #ifdef HALO_HALO2
