@@ -851,7 +851,8 @@ two machines' views of one game can be compared. `debug.network_test_kill`,
 swap the bots' wandering does not reach (`debug.network_test_pickup_weapon`
 picks the weapon: the first whose tag name has it in it, as "sniper"; with
 `debug.network_test_shoot_weapon` the test shots use the carried weapon whose
-tag name has that in it, and with `debug.network_test_shoot_flight` each
+tag name has that in it (the host gives the last player one lying about
+while they carry none), and with `debug.network_test_shoot_flight` each
 lands as long after it is fired as its projectile takes to fly there, at
 the target as it is then, so the host's look back for a projectile's flight
 is tested), and `debug.network_test_score`

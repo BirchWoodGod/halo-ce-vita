@@ -1287,9 +1287,36 @@ static void network_test_vehicle_approach(
 	platform_log("network test: no vehicle to get into");
 }
 
-/* the host gives the last player a second weapon, lying about */
+/* whether the last player carries a weapon whose tag's name has the text in it */
+static boolean network_test_last_player_carries(
+	char const *text)
+{
+	struct data_iterator iterator;
+	struct player_datum *player;
+	struct player_datum *last = NULL;
+	struct unit_datum *unit;
+	short slot;
+
+	data_iterator_new(&iterator, player_data);
+	while ((player = (struct player_datum *)data_iterator_next(&iterator)) != NULL)
+		last = player;
+	if (!last || last->unit_index == NONE)
+		return TRUE;
+	unit = unit_get(last->unit_index);
+	for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT; slot++)
+	{
+		long weapon_index = unit->unit.weapon_object_indices[slot];
+
+		if (weapon_index != NONE && strstr(tag_get_name(object_get(weapon_index)->definition_index), text))
+			return TRUE;
+	}
+	return FALSE;
+}
+
+/* the host gives the last player a second weapon, lying about (one whose
+tag's name has the filter in it, when there is one) */
 static void network_test_second_weapon(
-	void)
+	char const *filter)
 {
 	struct data_iterator iterator;
 	struct player_datum *player;
@@ -1308,6 +1335,8 @@ static void network_test_second_weapon(
 		struct unit_datum *unit = unit_get(last->unit_index);
 		long current_index = unit->unit.weapon_object_indices[0];
 
+		if (filter && filter[0] && !strstr(tag_get_name(weapon->definition_index), filter))
+			continue;
 		if (weapon->object.parent_object_index == NONE && TEST_FLAG(weapon->object.flags, _object_connected_to_map_bit) &&
 			(current_index == NONE || object_get(current_index)->definition_index != weapon->definition_index) &&
 			unit_add_weapon_to_inventory(last->unit_index, weapons.index, TRUE))
@@ -2278,6 +2307,13 @@ void network_test_update(
 		{
 			network_test_split_update();
 		}
+		/* (debug.network_test_shoot_weapon: the host gives the last player
+		that weapon, lying about, while they carry none) */
+		if (network_test.mode == _network_test_host && network_test.shoot_interval > 0.0f && network_test.shoot_weapon[0] &&
+			!network_test_last_player_carries(network_test.shoot_weapon))
+		{
+			network_test_second_weapon(network_test.shoot_weapon);
+		}
 		if (network_test.shoot_interval > 0.0f &&
 			game_time_get() % MAX(1, (long)(network_test.shoot_interval * TICKS_PER_SECOND)) < TICKS_PER_SECOND)
 		{
@@ -2311,7 +2347,7 @@ void network_test_update(
 			if (network_test.mode == _network_test_host && game_time_get() >= pickup_time - 3 * TICKS_PER_SECOND &&
 				game_time_get() - (pickup_time - 3 * TICKS_PER_SECOND) < TICKS_PER_SECOND)
 			{
-				network_test_second_weapon();
+				network_test_second_weapon(NULL);
 			}
 
 			if (game_time_get() >= pickup_time && game_time_get() - pickup_time < TICKS_PER_SECOND)
