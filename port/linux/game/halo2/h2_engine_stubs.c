@@ -134,8 +134,7 @@ void halo_stall_note(const char *what, unsigned long a, unsigned long b)
 	(void)b;
 }
 
-/* (port/linux/game/dual_wield.c) */
-int dual_wield_units_ever;
+/* (port/linux/game/dual_wield.c: dual_wield_units_ever, h2_dual_wield.c since h2-build9) */
 
 /* (source/units/units.c) */
 
@@ -161,12 +160,7 @@ void* platform_contiguous_side_alloc(unsigned long size, unsigned long alignment
 /* (source/objects/objects.c) */
 unsigned long object_node_compute_census[2];
 
-/* (port/linux/game/dual_wield.c) */
-long dual_wield_left_weapon(long unit_index)
-{
-	(void)unit_index;
-	return 0;
-}
+/* (port/linux/game/dual_wield.c: dual_wield_left_weapon, h2_dual_wield.c since h2-build9 - this stub answered 0, not NONE) */
 
 /* (port/linux/game/custom_edition_cache.c) */
 boolean custom_edition_cache_packs_allowed(unsigned long first_offset)

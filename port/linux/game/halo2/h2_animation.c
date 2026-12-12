@@ -2695,6 +2695,20 @@ H2_ALIGN static void class_fill(struct h2_graph *graph, struct ce_seat *seat, ch
 				break;
 			}
 		}
+		/* (h2-build9: Halo 2 finds an action in the exact type, else the class's "any" - the Elite's dual class has no pr
+		type, and two plasma rifles play combat:dual:any (answers.md "Initial weapon - exceptions" 4): a "dual any" type made
+		of the class's any alone, which h2_dual_wield.c's label falls back to. HALO_H2_DUAL_WIELD=0: not made) */
+		if (type_any && class->type_count < TYPES_LIMIT && !(getenv("HALO_H2_DUAL_WIELD") && !atoi(getenv("HALO_H2_DUAL_WIELD"))))
+		{
+			struct ce_type *type = &class->types[class->type_count++];
+			long u;
+
+			snprintf(type->label, sizeof(type->label), "dual any");
+			for (u = 0; u < CE_TYPE_ANIMATIONS; u++)
+				type->animations[u] = NONE;
+			slots_fill(graph, type_any, 0, type->animations, TYPE_OWN_FIRST, type_names,
+				(long)(sizeof(type_names) / sizeof(type_names[0])), idle_graph, idle_index);
+		}
 	}
 	graph->report.classes++;
 	if (getenv("HALO_H2_DEBUG"))

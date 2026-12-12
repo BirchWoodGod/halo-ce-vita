@@ -196,6 +196,7 @@ static struct
 	/* stalls */
 	unsigned long beats;
 	long beat_time;
+	long held_logged;         /* (h2-build9: the held-step line, at most every 10 s) */
 	long stalls;
 	boolean stall_logged;
 	long stall_relogged;
@@ -765,6 +766,55 @@ static boolean volume_wait_held(char const *script, char const *volume)
 		}
 	}
 	return FALSE;
+}
+
+/* (h2-build9) whether a script waits for the players to be OUT of a volume only: "(= (volume_test_objects V (players))
+#-256)" - false, 05a's ally_order_monitor on vol_lz_all, the whole landing zone - or "(not (volume_test_objects V ...":
+no reason to walk into it. Before, the walker took vol_lz_all for a goal (its middle out of the BSP: "another BSP", by
+the switch volume) and walked into the yard's Elites after every revert (B.1 / B.2 death loops at -282 -252).
+HALO_H2_PLAY_NEGATED_OLD=1: as before */
+static boolean volume_wait_negated(char const *script, char const *volume)
+{
+	int w;
+	boolean negated = FALSE;
+
+	if (HALO_ENV_ONCE("HALO_H2_PLAY_NEGATED_OLD"))
+		return FALSE;
+	for (w = 0; w < wait_text_count; w++)
+	{
+		char needle[96];
+		char const *at, *text = wait_texts[w].text;
+
+		if (strcmp(wait_texts[w].script, script ? script : ""))
+			continue;
+		/* (the runtime's text: "(= (volume_test_objects vol_lz_all (players ) ) false )") */
+		snprintf(needle, sizeof(needle), "(volume_test_objects %s ", volume);
+		for (at = strstr(text, needle); at; at = strstr(at + 1, needle))
+		{
+			char const *p = at;
+			int depth = 0;
+			boolean false_test, not_test;
+
+			/* (past the volume test's own closing parenthesis) */
+			do
+			{
+				if (*p == '(')
+					depth++;
+				else if (*p == ')')
+					depth--;
+				p++;
+			} while (*p && depth > 0);
+			while (*p == ' ')
+				p++;
+			false_test = at - text >= 3 && !strncmp(at - 3, "(= ", 3) && (!strncmp(p, "false", 5) || !strncmp(p, "0 ", 2));
+			not_test = at - text >= 5 && !strncmp(at - 5, "(not ", 5);
+			if (false_test || not_test)
+				negated = TRUE;
+			else
+				return FALSE;
+		}
+	}
+	return negated;
 }
 
 /* (gathered at most every 10 ticks - writing out every sleeping wait is costly, and the harness asks many times a frame:
@@ -1523,6 +1573,8 @@ static void choose(long unit, real_point3d const *here)
 	real best_score = 1.0e12f;
 	char text[128];
 	boolean seated = object_get(unit)->object.parent_object_index != NONE;
+	char const *held_script;
+	short held_volume;
 
 	wait_texts_gather();
 	if (leave_goal(unit, here) || prompt_goal(unit, here))
@@ -1582,6 +1634,76 @@ static void choose(long unit, real_point3d const *here)
 		if (lowest < 1000 && hunt_goal(unit, here, lowest))
 			return;
 	}
+	/* (h2-build9: a mission step held by its own event - 01b's 1st_mission waits for "(and mark_1st_blast (volume_test_objects
+	tv_1st_exit (players)))" while the boarding waves come: the step in front of him is not done. A later area's volume, one
+	whose thread has waited longer than the held one - 01b's atr2_mission waits on the security room from the level's start -,
+	and a BSP switch are no goal then until the mission has stood still a minute: he stays in the fight in front of him. Before,
+	the walker went for the security room through the shut bulkhead, stood at it when the boarders blew it (shield 0, body 0.6)
+	and died to the second wave every run (B.2: tick 1808). HALO_H2_PLAY_HELD_OLD=1: as before) */
+	held_script = NULL;
+	held_volume = NONE;
+	if (!HALO_ENV_ONCE("HALO_H2_PLAY_HELD_OLD") && now_tick() - hp.beat_time < 1800 && now_tick() >= hp.beat_time)
+	{
+		for (k = 0; k < count && !held_script; k++)
+		{
+			char const *script = scripts[k] ? scripts[k] : "";
+
+			if (volumes[k] >= 0 && volumes[k] < scenario->trigger_volumes.count && script[0] && !script_is_housekeeping(script) &&
+				!given_up(GOAL_VOLUME, volumes[k]) && volume_wait_held(script, volume_name(volumes[k])))
+			{
+				held_script = script;
+				held_volume = volumes[k];
+			}
+		}
+		if (held_script && (now_tick() - hp.held_logged > 300 || now_tick() < hp.held_logged))
+		{
+			hp.held_logged = now_tick();
+			h2_run_log("play", "goal: %s's step is held by its own event (%ld s waited): no later area's goal - he stays in the fight in front of him",
+				held_script, wait_age(held_script) / 30);
+		}
+		/* (and its volume is where that event comes - 01b's room behind the bulkhead, blown open by the boarders -: outside it,
+		within 7 units, he steps back to 8 units from its middle first - the latest of his places that far, else straight away
+		from it onto a floor -; inside it he stays, the step is his to finish) */
+		if (held_script && held_volume != NONE && !scenario_trigger_volume_test_object(held_volume, unit) && !given_up(GOAL_POINT, 200000 + held_volume))
+		{
+			real_point3d middle, away;
+			boolean found = FALSE;
+			int t;
+
+			volume_middle(held_volume, &middle);
+			if (play_distance2d(here, &middle) < 7.0f)
+			{
+				for (t = 1; t <= hp.trail_count && !found; t++)
+				{
+					real_point3d *p = &hp.trail[(hp.trail_next - t + 64) % 32];
+
+					if (play_distance2d(p, &middle) >= 8.0f && fabsf(p->z - here->z) < 1.5f)
+						away = *p, found = TRUE;
+				}
+				for (t = 0; t < 7 && !found; t++)
+				{
+					static real const turns[7] = { 0.0f, 0.5f, -0.5f, 1.0f, -1.0f, 1.5f, -1.5f };
+					real angle = atan2f(here->y - middle.y, here->x - middle.x) + turns[t];
+					struct collision_result below;
+					real_point3d from;
+					real_vector3d down = { 0.0f, 0.0f, -2.5f };
+
+					from.x = middle.x + 8.5f * cosf(angle), from.y = middle.y + 8.5f * sinf(angle), from.z = here->z + 1.0f;
+					if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit), &from, &down,
+						unit, &below) && below.point.z > here->z - 1.0f && scenario_leaf_index_from_point(&from) != NONE)
+					{
+						away = below.point, away.z += 0.1f, found = TRUE;
+					}
+				}
+				if (found)
+				{
+					snprintf(text, sizeof(text), "8 units from %s, where %s's held step comes (its event to come)", volume_name(held_volume), held_script);
+					goal_set(GOAL_POINT, 200000 + held_volume, &away, text);
+					return;
+				}
+			}
+		}
+	}
 	/* (a trigger volume: an encounter's own before the mission thread's, the nearest first, the encounter in play's first) */
 	for (k = 0; k < count; k++)
 	{
@@ -1594,6 +1716,10 @@ static void choose(long unit, real_point3d const *here)
 
 		if (volumes[k] < 0 || volumes[k] >= scenario->trigger_volumes.count || script_is_housekeeping(script) ||
 			given_up(GOAL_VOLUME, volumes[k]) || volume_wait_held(script, volume_name(volumes[k])))
+			continue;
+		if (held_script && strcmp(script, held_script) && wait_age(script) > wait_age(held_script))
+			continue;
+		if (volume_wait_negated(script, volume_name(volumes[k])))
 			continue;
 		/* (one he stands in, its wait not yet met - something else in it to come: 01b's bulkhead waits for the blast too -:
 		he stays there first, 20 s, before he goes elsewhere; before, he walked between it and the next for good) */
@@ -1637,8 +1763,8 @@ static void choose(long unit, real_point3d const *here)
 		hp.goal_encounter = encounter_number(scripts[best]);
 		return;
 	}
-	/* (a structure BSP a script waits for: its switch volume) */
-	for (k = 0; k < count; k++)
+	/* (a structure BSP a script waits for: its switch volume; not while the step in front of him is held) */
+	for (k = 0; k < count && !held_script; k++)
 	{
 		short wanted = (short)(-2 - volumes[k]);
 		long via;

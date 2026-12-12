@@ -2318,6 +2318,7 @@ H2_ALIGN boolean h2_ai_write(
 #include "physics/collisions.h"
 #include "scenario/scenario.h"
 #include "units/units.h"
+#include "units/dual_wield.h"
 #include "game/game_globals.h"
 #include "cache/cache_files.h"
 #include "devices/devices.h"
@@ -2904,6 +2905,7 @@ static struct
 	long go_to_arrived, go_to_timed_out, go_to_glides;
 	long location_variants_applied;
 	long turrets_deployed, script_grenades, units_attached, follow_updates, follow_positions_cleared, secondary_sets, player_vehicle_boardings;
+	long dual_wielders; /* (h2-build9: actors placed holding a left weapon) */
 	long actor_index_counts, actor_index_actions; /* (calls naming one actor: ai_index_names_actor) */
 	/* (HALO_H2_AI_STUCK: actors on foot that mean to move and do not, by place) */
 	struct { real_point3d at; long time; short stuck; } stuck_watch[RT_MAXIMUM_ACTORS];
@@ -4706,6 +4708,13 @@ H2_ALIGN void h2_ai_map_loaded(
 		"this engine's berserk rules, a stand-in (TO RE-DERIVE)", map_name);
 	rt.pending_bsp = NONE;
 	h2_scripts_set_bsp_switcher(bsp_switcher, bsp_current);
+	/* (h2-build9: no left weapon is held on a new level - h2_dual_wield.c) */
+	{
+		void h2_dual_wield_rebuild(void);
+
+		h2_dual_wield_rebuild();
+		rt.dual_wielders = 0;
+	}
 	rt.loaded = rt.squad_count > 0;
 	h2_ai_loaded = rt.loaded;
 	rt.cs_in_actor = HALO_ENV_ONCE("HALO_H2_CS_IN_ACTOR") && atoi(HALO_ENV_ONCE("HALO_H2_CS_IN_ACTOR")) != 0;
@@ -5118,6 +5127,17 @@ H2_ALIGN static void secondary_weapon_give(long unit_index, long h2_weapon, char
 		weapon_index = object_new(&data);
 		if (weapon_index == NONE)
 			return;
+		/* (h2-build9, spec answers.md "Initial weapon - exceptions" 4: the primary's weapon again, one that pairs (DW-13) -
+		held in the left hand, dual wielded; HALO_H2_DUAL_WIELD=0: in the inventory as before) */
+		if (primary_slot != NONE && __extension__ ({ boolean h2_dual_wield_starting_pair(long, long); struct weapon_datum *h2_primary =
+			weapon_try_and_get(unit->unit.weapon_object_indices[primary_slot]); h2_primary &&
+			h2_dual_wield_starting_pair(h2_primary->definition_index, weapon_tag); }) && dual_wield_give_left(unit_index, weapon_index))
+		{
+			rt.dual_wielders++;
+			if (HALO_ENV_ONCE("HALO_H2_INITIAL_WEAPON_LOG"))
+				platform_log("h2 initial weapon: %s: secondary %s in the left hand (dual wield)", squad_name, name);
+			return;
+		}
 		if (!unit_add_weapon_to_inventory(unit_index, weapon_index, _unit_add_weapon_normal))
 		{
 			object_delete(weapon_index);
@@ -5385,6 +5405,31 @@ H2_ALIGN static void squad_place(short h2_squad, short count, short location)
 		/* (h2-fix-unarmed: its secondary weapon, created with it - spec R-IW1; 01b's Johnson's battle rifle) */
 		if (location != NONE && s->location_secondaries[location] != NONE && !HALO_ENV_ONCE("HALO_H2_INITIAL_WEAPON_OLD"))
 			secondary_weapon_give(actor->meta.unit_index, s->location_secondaries[location], s->name);
+		/* (h2-build9, tests only: HALO_H2_DUAL_WIELD_TEST=1 - every placed actor whose weapon pairs is given a second one in
+		its left hand, to see dual wielders fight on a level that has none early) */
+		if (HALO_ENV_ONCE("HALO_H2_DUAL_WIELD_TEST") && atoi(HALO_ENV_ONCE("HALO_H2_DUAL_WIELD_TEST")) == 1 && dual_wield_left_weapon(actor->meta.unit_index) == NONE)
+		{
+			struct unit_datum *u = unit_get(actor->meta.unit_index);
+			long held = NONE;
+			struct weapon_datum *w;
+			short q;
+
+			for (q = 0; q < MAXIMUM_WEAPONS_PER_UNIT && held == NONE; q++)
+				held = u->unit.weapon_object_indices[q];
+			w = held != NONE ? weapon_try_and_get(held) : NULL;
+
+			if (w && dual_wield_weapon_pairs(held))
+			{
+				struct object_placement_data data;
+				long copy;
+
+				object_placement_data_new(&data, w->definition_index, NONE);
+				object_get_origin(actor->meta.unit_index, &data.position);
+				copy = object_new(&data);
+				if (copy != NONE && !dual_wield_give_left(actor->meta.unit_index, copy))
+					object_delete(copy);
+			}
+		}
 		/* (log: the weapons each placed actor's unit holds - HALO_H2_INITIAL_WEAPON_LOG=1) */
 		if (HALO_ENV_ONCE("HALO_H2_INITIAL_WEAPON_LOG"))
 		{
@@ -16530,6 +16575,12 @@ H2_ALIGN void h2_ai_game_state_reverted(
 	if (!rt.loaded)
 		return;
 	rt.reverts++;
+	/* (h2-build9: the left weapons held, found again from the objects - h2_dual_wield.c) */
+	{
+		void h2_dual_wield_rebuild(void);
+
+		h2_dual_wield_rebuild();
+	}
 	for (i = 0; i < rt.scene_table_count; i++)
 		rt.scene_table[i].fired = FALSE;
 	for (i = 0; i < rt.squad_count; i++)
