@@ -336,5 +336,10 @@ long h2_bugfix1_time_limit_minutes(void)
 {
 	if (!game_engine)
 		return 0;
+#ifndef HALO_RELEASE
+	/* (tests: HALO_H2_TEST_TIME_LIMIT=minutes stands for the gametype's - the hosted test games have none) */
+	if (getenv("HALO_H2_TEST_TIME_LIMIT") && atol(getenv("HALO_H2_TEST_TIME_LIMIT")) > 0)
+		return atol(getenv("HALO_H2_TEST_TIME_LIMIT"));
+#endif
 	return (long)game_variant_options_get()->time_limit;
 }

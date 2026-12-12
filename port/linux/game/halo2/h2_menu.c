@@ -3581,9 +3581,13 @@ static long h2_menu_current_choice(short screen)
 				for (row = 0; row < levels->item_count; row++)
 				{
 					if (h2_campaign_level_index(levels->item_ids[row]) == next)
-						return row;
+						break;
 				}
-				return levels->item_count - 1;
+				if (row >= levels->item_count)
+					row = levels->item_count - 1;
+				platform_log("h2 menu: the level select's focus row %ld (%s; the next to play %ld)", row,
+					row >= 0 ? levels->item_ids[row] : "-", next);
+				return row;
 			}
 		case H2_MENU_SCREEN_VIBRATION:
 		case H2_MENU_SCREEN_THUMBSTICKS:
