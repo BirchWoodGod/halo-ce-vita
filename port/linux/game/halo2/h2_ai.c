@@ -11938,9 +11938,10 @@ static void h2_ai_actor_output_main(long actor_index);
 
 /* (h2-build9, AM-R20 / answers.md R8-1) a freshly placed actor that is idle - no target, no command script - stands
 still until its first-move update, then sets off from rest with a slow start: its throttle a quarter for the first 5
-updates, then rising to full by the 12th (the measured 0.2-0.3 wu/s, then 1.0-1.5 wu/s; the ramp's shape INFERRED). An
-actor that gets a target or a command script before then is let go at once (INFERRED: only idle actors were measured).
-HALO_H2_FIRST_MOVE=0: as before */
+updates, then rising to full by the 12th (the measured 0.2-0.3 wu/s, then 1.0-1.5 wu/s; the ramp's shape INFERRED). A
+target seen meanwhile does not shorten it (R8-1: with the player at the bulkhead or 8 wu back the wave moved the same;
+this engine's perception gave 01b's wave a target through the shut bulkhead after a revert, retail's had none). An
+actor given a command script is let go at once (INFERRED). HALO_H2_FIRST_MOVE=0: as before */
 static void h2_ai_first_move_gate(long actor_index)
 {
 	long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index), now = (long)game_time_get();
@@ -11952,7 +11953,7 @@ static void h2_ai_first_move_gate(long actor_index)
 	if (getenv("HALO_H2_FIRST_MOVE") && !atoi(getenv("HALO_H2_FIRST_MOVE")))
 		return;
 	actor = actor_get(actor_index);
-	if (now < rt_first_move_at[absolute] - 32 || actor->target.target_prop_index != NONE || command_script_of_actor(actor_index))
+	if (now < rt_first_move_at[absolute] - 32 || command_script_of_actor(actor_index))
 	{
 		rt_first_move_at[absolute] = 0;
 		return;
