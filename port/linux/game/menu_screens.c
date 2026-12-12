@@ -124,13 +124,16 @@ enum
 	COLOR_BAND_SHADE = 0x00061870,
 };
 
+/* the prompts' widgets (chupathingy/prompts.xml) */
+#define PROMPTS "pc\\chupathingy\\prompts\\"
+
 #define TITLE_X 68.0f
 #define TITLE_Y 44.0f
 #define TITLE_SIZE 17.5f
 #define BAND_TOP 70.0f
 #define BAR_TOP 408.0f
 #define BAR_BOTTOM 444.0f
-#define ROWS_X 55.0f
+#define ROWS_X 54.0f
 #define ROWS_WIDTH 511.0f
 #define LABEL_X (ROWS_X + 14.0f)
 #define VALUE_X 450.0f
@@ -172,6 +175,10 @@ struct screen
 	float help_top;
 	short page_count;
 	struct screen_page const *pages;
+	/* its widgets' (as tools/port_settings.py made them): a setting's row
+	(its picture, its label and its spinner, their children), and the help */
+	char const *row_widget;
+	char const *help_widget;
 };
 
 /* (a key with no row in this build shows nothing: display.lighting until
@@ -287,23 +294,29 @@ enum
 	NUMBER_OF_SCREENS
 };
 
+#define SETTINGS_WIDGETS "pc\\main_menu\\settings_select\\player_setup\\player_profile_edit\\"
+
 /* (the spacing and the help line's place: the pages of widgets',
 tools/port_settings.py) */
 static struct screen const screens[NUMBER_OF_SCREENS] =
 {
 	{ "VIDEO SETUP", "pc\\chupathingy\\settings\\video_settings_screen", "settings/video",
-		75.0f, 24.0f, 23.0f, 19.5f, 368.0f,
-		(short)NUMBEROF(video_pages), video_pages },
+		73.0f, 24.0f, 23.0f, 19.5f, 368.0f,
+		(short)NUMBEROF(video_pages), video_pages,
+		SETTINGS_WIDGETS "video_settings\\op_mode", SETTINGS_WIDGETS "video_settings\\help" },
 	{ "AUDIO SETUP", "pc\\chupathingy\\settings\\audio_settings_screen", "settings/audio",
-		75.0f, 30.0f, 25.0f, 21.0f, 376.0f,
-		(short)NUMBEROF(audio_pages), audio_pages },
+		73.0f, 30.0f, 25.0f, 21.0f, 376.0f,
+		(short)NUMBEROF(audio_pages), audio_pages,
+		SETTINGS_WIDGETS "audio_settings\\op_volume", SETTINGS_WIDGETS "audio_settings\\help" },
 	{ "NETWORK SETUP", "pc\\chupathingy\\settings\\network_setup_screen", "settings/network",
-		75.0f, 30.0f, 25.0f, 21.0f, 376.0f,
-		(short)NUMBEROF(network_pages), network_pages },
+		73.0f, 30.0f, 25.0f, 21.0f, 376.0f,
+		(short)NUMBEROF(network_pages), network_pages,
+		SETTINGS_WIDGETS "network_setup\\op_online", SETTINGS_WIDGETS "network_setup\\help" },
 #ifndef HALO_CONSOLE_NO_DELTA_PROFILE
 	{ "PRIVACY", "pc\\chupathingy\\settings\\delta_privacy_setup_screen", "settings/privacy",
-		75.0f, 30.0f, 25.0f, 21.0f, 376.0f,
-		(short)NUMBEROF(privacy_pages), privacy_pages },
+		73.0f, 30.0f, 25.0f, 21.0f, 376.0f,
+		(short)NUMBEROF(privacy_pages), privacy_pages,
+		SETTINGS_WIDGETS "network_setup\\op_online", SETTINGS_WIDGETS "delta_privacy_setup\\help" },
 #endif
 };
 
@@ -1274,6 +1287,66 @@ static float fitted_size(
 	return drawn > width && drawn > 0.0f ? size * width / drawn : size;
 }
 
+/* a settings row's widgets (the screen's row_widget): the row (its picture),
+its label and its spinner, and their offsets in it */
+struct row_looks
+{
+	struct menu_widget_look row, label, spinner;
+	short label_x, label_y, spinner_x, spinner_y;
+};
+
+static boolean row_looks_get(
+	char const *row_widget,
+	struct row_looks *looks)
+{
+	char const *label, *spinner;
+
+	return row_widget && pc_menu_widget_look(row_widget, &looks->row) &&
+		pc_menu_widget_child(row_widget, 0, &label, &looks->label_x, &looks->label_y) &&
+		pc_menu_widget_look(label, &looks->label) &&
+		pc_menu_widget_child(row_widget, 1, &spinner, &looks->spinner_x, &looks->spinner_y) &&
+		pc_menu_widget_look(spinner, &looks->spinner);
+}
+
+void menu_screens_row(
+	char const *row_widget,
+	float x,
+	float y,
+	boolean lit,
+	char const *label,
+	unsigned int label_color,
+	char const *value,
+	unsigned int value_color,
+	boolean arrows)
+{
+	struct row_looks looks;
+
+	if (!row_looks_get(row_widget, &looks))
+		return;
+	/* (the row chosen: the picture's lit frame, under the list's plasma) */
+	menu_widget_picture(&looks.row, lit ? 1 : 0, x, y, 0xFFFFFFFF);
+	if (lit)
+	{
+		float height = looks.row.y1 - looks.row.y0 - 4.0f;
+
+		ui_overlay_plasma(x + looks.row.x0 + 2.0f, y + looks.row.y0 + 2.0f, looks.row.x1 - looks.row.x0 - 4.0f, height,
+			height * 0.5f, COLOR_PLASMA, (unsigned int)system_milliseconds());
+	}
+	menu_widget_text(&looks.label, x + looks.label_x, y + looks.label_y, label_color, label);
+	if (value && value[0])
+	{
+		float spinner_x = x + looks.spinner_x, spinner_y = y + looks.spinner_y;
+
+		/* (a spinner's text in its bounds, without the text box's offsets;
+		white, as the spinner is its row's focus: ui_widget.c) */
+		menu_text(looks.spinner.font, looks.spinner.x0 + spinner_x, looks.spinner.y0 + spinner_y,
+			looks.spinner.x1 + spinner_x, looks.spinner.y1 + spinner_y, looks.spinner.justification, FALSE,
+			value_color ? value_color : looks.spinner.focus_color, value);
+		if (arrows)
+			menu_widget_arrows(&looks.spinner, spinner_x, spinner_y, 0, 0, 0xFFFFFFFF);
+	}
+}
+
 static void render_row(
 	struct line const *line,
 	short index,
@@ -1283,28 +1356,15 @@ static void render_row(
 	char label[96], value[96], text[104];
 	boolean arrows, usable;
 	char const *help;
-	float height = screen_now()->row_height, size = screen_now()->text_size;
-	float text_y = y + (height - size) * 0.5f + 0.25f;
+	struct row_looks looks;
 
 	line_shown(line, label, sizeof(label), value, sizeof(value), &arrows, &usable, &help);
-	menu_screens_row_back(y, height, lit);
 	/* (a setting's label ends in a colon, as the pages of widgets had it) */
 	snprintf(text, sizeof(text), "%s%s", label, line->kind == _line_link ? "" : ":");
-	ui_overlay_text_glow(UI_FONT_MENU, fitted_size(UI_FONT_MENU, size, VALUE_X - VALUE_HALF - LABEL_X - 14.0f, text),
-		LABEL_X, text_y, UI_ALIGN_LEFT, usable ? COLOR_LABEL : COLOR_LABEL_OFF, COLOR_LABEL_GLOW, text);
-	if (value[0])
-	{
-		float width = VALUE_HALF * 2.0f - 28.0f;
-
-		ui_overlay_text(UI_FONT_MENU, fitted_size(UI_FONT_MENU, size, width, value), VALUE_X, text_y, UI_ALIGN_CENTER,
-			usable ? COLOR_VALUE : COLOR_VALUE_OFF, value);
-		if (arrows && usable)
-		{
-			render_arrow(VALUE_X - VALUE_HALF, y + (height - 9.0f) * 0.5f, -1, COLOR_ARROW);
-			render_arrow(VALUE_X + VALUE_HALF, y + (height - 9.0f) * 0.5f, 1, COLOR_ARROW);
-		}
-	}
-	add_target(ROWS_X, y, ROWS_WIDTH + ROWS_X, y + height, index, NONE);
+	menu_screens_row(screen_now()->row_widget, ROWS_X, y, lit, text, usable ? 0 : COLOR_LABEL_OFF, value,
+		usable ? 0 : COLOR_VALUE_OFF, arrows && usable);
+	if (row_looks_get(screen_now()->row_widget, &looks))
+		add_target(ROWS_X + looks.row.x0, y + looks.row.y0, ROWS_X + looks.row.x1, y + looks.row.y1, index, NONE);
 }
 
 /* the help line of the row chosen, broken at its spaces to fit (two lines
@@ -1314,36 +1374,13 @@ static void render_help(
 	float top,
 	unsigned int color)
 {
-	char line[160];
-	short lines = 0;
+	struct menu_widget_look look;
 
-	while (help && *help && lines < 3)
+	(void)top;
+	if (help && *help && pc_menu_widget_look(screen_now()->help_widget, &look))
 	{
-		int length = 0, fit = 0;
-
-		while (help[length] && length < (int)sizeof(line) - 1)
-		{
-			if (help[length] == ' ' || !help[length + 1])
-			{
-				int end = help[length] == ' ' ? length : length + 1;
-
-				memcpy(line, help, (size_t)end);
-				line[end] = '\0';
-				if (ui_overlay_text_width(UI_FONT_MENU, HELP_SIZE, line) > HELP_WIDTH && fit)
-					break;
-				fit = end;
-			}
-			length++;
-		}
-		if (!fit)
-			fit = length;
-		memcpy(line, help, (size_t)fit);
-		line[fit] = '\0';
-		ui_overlay_text(UI_FONT_MENU, HELP_SIZE, HELP_X, top + lines * HELP_LINE, UI_ALIGN_LEFT, color, line);
-		help += fit;
-		while (*help == ' ')
-			help++;
-		lines++;
+		menu_text(look.font, look.x0 + look.text_x, look.y0 + look.text_y, look.x1, look.y1, look.justification, TRUE,
+			color == COLOR_HELP ? look.text_color : color, help);
 	}
 }
 
@@ -1366,11 +1403,195 @@ static float prompt(
 	return width;
 }
 
+/* the button a prompt's picture stands for (its widget's name) */
+static int prompt_button(
+	char const *name)
+{
+	static struct { char const *name; int button; } const buttons[] =
+	{
+		{ "a", UI_BUTTON_A }, { "b", UI_BUTTON_B }, { "x", UI_BUTTON_X }, { "y", UI_BUTTON_Y },
+		{ "white", UI_BUTTON_LEFT_SHOULDER }, { "black", UI_BUTTON_RIGHT_SHOULDER },
+	};
+	short index;
+
+	for (index = 0; index < (short)NUMBEROF(buttons); index++)
+	{
+		if (!_stricmp(name + sizeof(PROMPTS) - 1, buttons[index].name))
+			return buttons[index].button;
+	}
+	return UI_BUTTON_A;
+}
+
 /* ---------- public code */
+
+/* the tag's name of the screen of widgets the screen up stands for */
+static char const *screen_tag(
+	void)
+{
+	return menu_screens.class ? menu_screens.class->tag_name : screen_now()->tag_name;
+}
+
+/* whether a widget is one of the prompts' (their pictures are key caps,
+their words drawn by menu_screens_prompts) */
+static boolean prompt_widget(
+	char const *name)
+{
+	return name && !_strnicmp(name, PROMPTS, sizeof(PROMPTS) - 1);
+}
+
+boolean menu_screens_widget_frame(
+	char const *tag_name)
+{
+	struct menu_widget_look look;
+	short child;
+
+	if (!tag_name || !pc_menu_widget_look(tag_name, &look) || !look.bitmap)
+		return FALSE;
+	/* the screen's own picture (the gradient, the band and the bar in it),
+	and its pictures alone (the title's): not its lists, nor its prompts */
+	menu_widget_picture(&look, 0, 0.0f, 0.0f, 0xFFFFFFFF);
+	for (child = 0; child < look.child_count; child++)
+	{
+		struct menu_widget_look child_look;
+		char const *name;
+		short x, y;
+
+		if (pc_menu_widget_child(tag_name, child, &name, &x, &y) && !prompt_widget(name) &&
+			pc_menu_widget_look(name, &child_look) && child_look.bitmap && !child_look.font && !child_look.child_count)
+		{
+			menu_widget_picture(&child_look, 0, x, y, 0xFFFFFFFF);
+		}
+	}
+	return TRUE;
+}
+
+boolean menu_screens_prompts(
+	char const *tag_name,
+	char const *const *words,
+	short count,
+	float places[][4])
+{
+	enum { MAXIMUM_PIECES = 24 };
+	struct
+	{
+		struct menu_widget_look look;
+		char const *name;
+		float x, y;
+		/* a button's: how far its key cap reaches left of it; a word's:
+		which of words it is (NONE: not shown) */
+		float overflow;
+		short word;
+		boolean button;
+	} pieces[MAXIMUM_PIECES];
+	struct menu_widget_look screen;
+	short piece_count = 0, child, piece, other;
+
+	if (!tag_name || !pc_menu_widget_look(tag_name, &screen))
+		return FALSE;
+	for (child = 0; child < screen.child_count && piece_count < MAXIMUM_PIECES; child++)
+	{
+		char const *name;
+		short x, y, word;
+
+		if (!pc_menu_widget_child(tag_name, child, &name, &x, &y) || !prompt_widget(name) ||
+			!pc_menu_widget_look(name, &pieces[piece_count].look))
+		{
+			continue;
+		}
+		pieces[piece_count].name = name;
+		pieces[piece_count].x = x;
+		pieces[piece_count].y = y;
+		pieces[piece_count].overflow = 0.0f;
+		pieces[piece_count].word = NONE;
+		pieces[piece_count].button = pieces[piece_count].look.font == NULL;
+		for (word = 0; word < count && !pieces[piece_count].button; word++)
+		{
+			if (words[word] && !_stricmp(name + sizeof(PROMPTS) - 1, words[word]))
+				pieces[piece_count].word = word;
+		}
+		piece_count++;
+	}
+	if (!piece_count)
+		return FALSE;
+	/* a button is shown with the word shown at its right (its own line) */
+	for (piece = 0; piece < piece_count; piece++)
+	{
+		boolean shown = FALSE;
+
+		if (!pieces[piece].button)
+			continue;
+		for (other = 0; other < piece_count; other++)
+		{
+			if (pieces[other].word != NONE && pieces[other].y == pieces[piece].y &&
+				pieces[other].x >= pieces[piece].x + pieces[piece].look.x1 - 2.0f &&
+				pieces[other].x <= pieces[piece].x + pieces[piece].look.x1 + 6.0f)
+			{
+				shown = TRUE;
+				pieces[piece].word = pieces[other].word;
+			}
+		}
+		if (!shown)
+			pieces[piece].word = NONE;
+		else
+		{
+			/* (pc_menu_button_key_cap_left: a cap wider than its picture's
+			place reaches left of it) */
+			float left = floorf(pieces[piece].x + pieces[piece].look.x1 -
+				ui_overlay_button_width(prompt_button(pieces[piece].name), UI_PROMPT_BUTTON_SIZE));
+
+			pieces[piece].overflow = MAX(0.0f, pieces[piece].x + pieces[piece].look.x0 - left);
+		}
+	}
+	for (child = 0; child < count; child++)
+	{
+		if (places)
+		{
+			places[child][0] = places[child][1] = 32767.0f;
+			places[child][2] = places[child][3] = -32767.0f;
+		}
+	}
+	for (piece = 0; piece < piece_count; piece++)
+	{
+		float shift = 0.0f, x0 = pieces[piece].x + pieces[piece].look.x0;
+
+		if (pieces[piece].word == NONE)
+			continue;
+		/* (ui_widget_port_key_cap_shift: the pieces of a line left of a key
+		cap that reaches left of its place move left as far) */
+		for (other = 0; other < piece_count; other++)
+		{
+			if (other != piece && pieces[other].button && pieces[other].word != NONE &&
+				pieces[other].x + pieces[other].look.x0 > x0 + 1.0f && pieces[other].y == pieces[piece].y)
+			{
+				shift += pieces[other].overflow;
+			}
+		}
+		if (pieces[piece].button)
+			menu_widget_picture(&pieces[piece].look, 0, pieces[piece].x - shift, pieces[piece].y, 0xFFFFFFFF);
+		else
+			menu_widget_text(&pieces[piece].look, pieces[piece].x - shift, pieces[piece].y, 0, NULL);
+		if (places)
+		{
+			float *place = places[pieces[piece].word];
+			float left = pieces[piece].x - shift + pieces[piece].look.x0 - (pieces[piece].button ? pieces[piece].overflow : 0.0f);
+			float right = pieces[piece].button ? pieces[piece].x - shift + pieces[piece].look.x1 :
+				pieces[piece].x - shift + pieces[piece].look.x0 + pieces[piece].look.text_x +
+				menu_text_width(pieces[piece].look.font, pieces[piece].look.text);
+
+			place[0] = MIN(place[0], left);
+			place[1] = MIN(place[1], pieces[piece].y + pieces[piece].look.y0);
+			place[2] = MAX(place[2], right);
+			place[3] = MAX(place[3], pieces[piece].y + pieces[piece].look.y1);
+		}
+	}
+	return TRUE;
+}
 
 void menu_screens_page_frame(
 	char const *title)
 {
+	if (menu_screens_widget_frame(screen_tag()))
+		return;
 	if (title)
 		ui_overlay_text_glow(UI_FONT_TITLE, TITLE_SIZE, TITLE_X, TITLE_Y, UI_ALIGN_LEFT, COLOR_TITLE, COLOR_TITLE_GLOW, title);
 	ui_overlay_rect(-400.0f, BAND_TOP, 1440.0f, BAR_TOP - BAND_TOP, 0.0f, COLOR_BAND_SHADE);
@@ -1415,6 +1636,20 @@ void menu_screens_help(
 	unsigned int color)
 {
 	render_help(help, top, color);
+}
+
+void menu_screens_help_widget(
+	char const *widget,
+	char const *help,
+	unsigned int color)
+{
+	struct menu_widget_look look;
+
+	if (help && *help && pc_menu_widget_look(widget, &look))
+	{
+		menu_text(look.font, look.x0 + look.text_x, look.y0 + look.text_y, look.x1, look.y1, look.justification, TRUE,
+			color ? color : look.text_color, help);
+	}
 }
 
 boolean menu_screens_open_in_place_of(
@@ -1755,10 +1990,29 @@ void menu_screens_render(
 	}
 
 	/* the prompts, where the pages of widgets had theirs */
-	prompt(UI_BUTTON_Y, _gamepad_analog_button_y, "DEFAULTS", 20.0f);
-	x = 330.0f;
-	x += prompt(UI_BUTTON_B, _gamepad_analog_button_b, menu_screens.page ? "BACK" : "CANCEL", x) + 22.0f;
-	prompt(UI_BUTTON_A, _gamepad_analog_button_x, "ACCEPT", MAX(x, 473.0f));
+	{
+		char const *words[3] = { "defaults", menu_screens.page ? "back" : "cancel", "accept" };
+		short const buttons[3] = { _gamepad_analog_button_y, _gamepad_analog_button_b, _gamepad_analog_button_x };
+		float places[3][4];
+		short word;
+
+		if (menu_screens_prompts(screen->tag_name, words, 3, places))
+		{
+			for (word = 0; word < 3; word++)
+			{
+				if (places[word][2] > places[word][0])
+					add_target(places[word][0] - 2.0f, places[word][1], places[word][2] + 2.0f, places[word][3], NONE,
+						buttons[word]);
+			}
+		}
+		else
+		{
+			prompt(UI_BUTTON_Y, _gamepad_analog_button_y, "DEFAULTS", 20.0f);
+			x = 330.0f;
+			x += prompt(UI_BUTTON_B, _gamepad_analog_button_b, menu_screens.page ? "BACK" : "CANCEL", x) + 22.0f;
+			prompt(UI_BUTTON_A, _gamepad_analog_button_x, "ACCEPT", MAX(x, 473.0f));
+		}
+	}
 }
 
 #endif

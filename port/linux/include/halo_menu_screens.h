@@ -177,11 +177,82 @@ lit when chosen (at the pages' left and width); a value's arrow, left
 (direction -1) or right (1), x its middle and y its top; text's size made
 smaller to fit width (never cut); and the help under the rows, broken to
 fit, from top */
+/* as a screen of widgets (its tag's name) draws them: its own picture and
+its pictures alone (a title's), TRUE when it has a picture; and its
+prompts, a word shown for each of words that names one of its prompt
+widgets ("accept": chupathingy/prompts/accept), with its button, laid out as
+the widgets lay them out (a wide key cap moves the pieces left of it), the
+place of each word's button and word given back in places (when not NULL;
+none: x0 above x1); FALSE when it has none */
+boolean menu_screens_widget_frame(char const *tag_name);
+boolean menu_screens_prompts(char const *tag_name, char const *const *words, short count, float places[][4]);
+/* a settings row as row_widget (a row of tools/port_settings.py's: its
+picture, its label and its spinner) draws it at x, y, the picture's lit
+frame when lit: the label, and the value (NULL none) between the spinner's
+arrows (arrows), each color 0 for the widget's own */
+void menu_screens_row(char const *row_widget, float x, float y, boolean lit, char const *label,
+	unsigned int label_color, char const *value, unsigned int value_color, boolean arrows);
 void menu_screens_page_frame(char const *title);
 void menu_screens_row_back(float y, float height, boolean lit);
 void menu_screens_arrow(float x, float y, short direction);
 float menu_screens_fitted_size(int font, float size, float width, char const *text);
 void menu_screens_help(char const *help, float top, unsigned int color);
+/* the help in its widget (its box, font and color; color 0 its own) */
+void menu_screens_help_widget(char const *widget, char const *help, unsigned int color);
+
+/* ---------- a widget's look (menu_tags.c), to draw what it drew
+
+A widget of the menus by its tag's name ("pc\\chupathingy\\prompts\\accept"):
+its bounds (the menus' 640 by 480, before its parent's offset), its
+picture's and its list arrows' bitmaps (their tags' names, NULL none) and
+the arrows' bounds, its text's font (NULL none), color (RGBA, and with the
+focus),
+justification (0 left, 1 right, 2 centered) and offsets (x: its left only),
+its own text (UTF-8, "" none) and its children's count; a child's widget
+and its offset. FALSE when there is no such widget. */
+struct menu_widget_look
+{
+	short x0, y0, x1, y1;
+	char const *bitmap;
+	char const *font;
+	unsigned int text_color;
+	/* (its text's while it has the focus: the menus' white) */
+	unsigned int focus_color;
+	short justification;
+	short text_x, text_y;
+	char const *header_bitmap;
+	char const *footer_bitmap;
+	short header[4], footer[4];
+	short child_count;
+	char text[192];
+};
+
+boolean pc_menu_widget_look(char const *name, struct menu_widget_look *look);
+boolean pc_menu_widget_child(char const *name, short index, char const **child, short *x, short *y);
+/* the index-th string of the widget's string list (UTF-8), "" and FALSE when
+it has none */
+boolean pc_menu_widget_string(char const *name, short index, char *text, int size);
+
+/* text as the menus' text widgets draw it (ui_widget.c: draw_unicode_string
+and the high-res text's glyphs), in font (a font tag's name, "ui\\large_ui"),
+laid out in the box x0, y0 to x1, y1 by justification (as a look's), wrapped
+at its right when wrap, color RGBA, each character after its drop shadow;
+"\n" ends a line. FALSE (nothing drawn) where the high-res text would not
+draw it. _width: the width of its characters' cells */
+boolean menu_text(char const *font, float x0, float y0, float x1, float y1, short justification, boolean wrap,
+	unsigned int color, char const *text);
+float menu_text_width(char const *font, char const *text);
+
+/* a widget's look drawn as ui_widget.c draws it, at x, y (its parent's
+offset): its picture (frame: the bitmap's), its text (color 0: its own;
+text NULL: its own), its list's arrows (a frame each, NONE: not drawn), or
+the widget by its name with its own text and its children's, every one of
+them as it is */
+boolean menu_widget_picture(struct menu_widget_look const *look, short frame, float x, float y, unsigned int color);
+boolean menu_widget_text(struct menu_widget_look const *look, float x, float y, unsigned int color, char const *text);
+void menu_widget_arrows(struct menu_widget_look const *look, float x, float y, short left_frame, short right_frame,
+	unsigned int color);
+void menu_widget_draw(char const *name, float x, float y, short frame);
 
 /* ---------- pictures (menu_pictures.c)
 
@@ -197,7 +268,8 @@ boolean menu_picture_part(char const *name, short index, float u0, float v0, flo
 	float width, float height, unsigned int color);
 boolean menu_picture_size(char const *name, short index, short *width, short *height);
 /* as a widget from x0, y0 to x1, y1 draws its bitmap: one to a texel from
-its top left, cut at the widget's edges (a frame of ui.map's the menus scale:
+its top left, cut at the widget's edges, or stretched to them where the
+widget is the larger (draw_bitmap_in_rect) (a frame of ui.map's the menus scale:
 at its size and place, menu_tags.c) */
 boolean menu_picture_in_widget(char const *name, short index, float x0, float y0, float x1, float y1,
 	unsigned int color);

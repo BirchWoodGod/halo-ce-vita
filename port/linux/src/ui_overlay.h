@@ -85,6 +85,13 @@ void ui_overlay_outline(float x, float y, float width, float height, float radiu
 /* text (UTF-8) on one line, size its height in the 640x480 layout, y its
 top; its width */
 float ui_overlay_text(int font, float size, float x, float y, int align, unsigned int color, const char *text);
+/* a character as the high-res text draws a font tag's (text_hires.c), the
+game's text laid out by rasterizer_text_lay_out: the menu face (large) or
+the small one drawn unit_scale units a font unit, unit_width as wide,
+centred in the font tag's cell from cell_left, cell_width wide, on the
+baseline */
+void ui_overlay_tag_glyph(int large, unsigned int codepoint, float unit_scale, float unit_width, float cell_left,
+	float cell_width, float baseline, unsigned int color);
 float ui_overlay_text_width(int font, float size, const char *text);
 /* text as a font shows it: the characters neither it nor Noto Sans Bold
 has (Chinese, Japanese and Korean, among others) left out, as they are

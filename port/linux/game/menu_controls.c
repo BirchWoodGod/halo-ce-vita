@@ -103,9 +103,9 @@ enum
 
 /* the look: the page of widgets' places (640 by 480), drawn as the
 settings pages (menu_screens.c: Video Setup's spacing and help) */
-#define ROWS_X 55.0f
+#define ROWS_X 54.0f
 #define ROWS_WIDTH 511.0f
-#define ROWS_TOP 75.0f
+#define ROWS_TOP 73.0f
 #define ROW_SPACING 24.0f
 #define ROW_HEIGHT 23.0f
 #define TEXT_SIZE 19.5f
@@ -127,6 +127,15 @@ two, in columns, in the menus' small text */
 #define HELP_SIZE 18.0f
 #define PROMPT_Y 418.0f
 #define PROMPT_TEXT 19.0f
+/* the page of widgets' rows (tools/port_settings.py's, ce/...controls_setup.xml):
+DEVICE's and SHOW's, a setting's, a button's and a key's (its label, then its
+two bindings), and the help */
+#define CONTROLS_WIDGETS "pc\\main_menu\\settings_select\\player_setup\\player_profile_edit\\controls_setup\\"
+#define ROW_CHOOSER CONTROLS_WIDGETS "op_device"
+#define ROW_SETTING CONTROLS_WIDGETS "op_mouse_sensitivity"
+#define ROW_BUTTON CONTROLS_WIDGETS "op_button_1"
+#define ROW_KEY CONTROLS_WIDGETS "op_command_1"
+#define HELP_WIDGET CONTROLS_WIDGETS "help"
 #define TITLE_PICTURE \
 	"pc\\main_menu\\settings_select\\player_setup\\player_profile_edit\\controls_setup\\header_profile_controls_settings"
 
@@ -902,47 +911,44 @@ static void render_row(
 {
 	char label[64], value[64];
 
-	menu_screens_row_back(y, ROW_HEIGHT, lit);
 	switch (row->kind)
 	{
 	case _row_device:
-		render_label("DEVICE:", y, TRUE);
-		render_value(device_names[menu_controls.device], y, CHOOSER_X, CHOOSER_HALF, TRUE, TRUE, COLOR_VALUE);
+		menu_screens_row(ROW_CHOOSER, ROWS_X, y, lit, "DEVICE:", 0, device_names[menu_controls.device], 0, TRUE);
 		break;
 	case _row_group:
-		render_label("SHOW:", y, TRUE);
-		render_value(group_names[menu_controls.group], y, CHOOSER_X, CHOOSER_HALF, TRUE, TRUE, COLOR_VALUE);
+		menu_screens_row(ROW_CHOOSER, ROWS_X, y, lit, "SHOW:", 0, group_names[menu_controls.group], 0, TRUE);
 		break;
 	case _row_page:
-		render_label("SHOW:", y, TRUE);
-		render_value(page_names[menu_controls.page], y, CHOOSER_X, CHOOSER_HALF, TRUE, TRUE, COLOR_VALUE);
+		menu_screens_row(ROW_CHOOSER, ROWS_X, y, lit, "SHOW:", 0, page_names[menu_controls.page], 0, TRUE);
 		break;
 	case _row_layout:
-		render_label("BUTTON LAYOUT:", y, TRUE);
-		render_value(controller_layout_preset_title(controls_shared_button_preset()), y, VALUE_X, VALUE_HALF, TRUE, TRUE,
-			COLOR_VALUE);
+		menu_screens_row(ROW_SETTING, ROWS_X, y, lit, "BUTTON LAYOUT:", 0,
+			controller_layout_preset_title(controls_shared_button_preset()), 0, TRUE);
 		break;
 	case _row_setting:
 		snprintf(label, sizeof(label), "%s:", settings[row->index].label);
 		setting_name(row->index, menu_controls.chosen[row->index], value, sizeof(value));
-		render_label(label, y, setting_usable(row->index));
-		render_value(value, y, VALUE_X, VALUE_HALF, TRUE, setting_usable(row->index), COLOR_VALUE);
+		menu_screens_row(ROW_SETTING, ROWS_X, y, lit, label, setting_usable(row->index) ? 0 : COLOR_LABEL_OFF, value,
+			setting_usable(row->index) ? 0 : COLOR_VALUE_OFF, setting_usable(row->index));
 		break;
 	case _row_button:
 		controls_shared_button_label(row->index, label, sizeof(label));
 		controls_shared_button_shown(row->index, value, sizeof(value));
-		render_label(label, y, TRUE);
-		render_value(value, y, VALUE_X, VALUE_HALF, FALSE, TRUE, COLOR_LABEL);
+		menu_screens_row(ROW_BUTTON, ROWS_X, y, lit, label, 0, value, 0x2896FFFF, FALSE);
 		break;
 	case _row_key:
 	{
 		short capture = controls_shared_key_capture_slot(menu_controls.group, row->index), slot;
 
-		render_label(controls_shared_key_label(menu_controls.group, row->index), y, TRUE);
+		menu_screens_row(ROW_KEY, ROWS_X, y, lit, controls_shared_key_label(menu_controls.group, row->index), 0, NULL, 0,
+			FALSE);
 		for (slot = 0; slot < KEY_BINDINGS; slot++)
 		{
+			struct menu_widget_look look;
+			char const *binding;
 			char name[48], shown[64];
-			float x = slot ? KEY_X1 : KEY_X0;
+			short x, child_y;
 
 			controls_shared_key_shown(menu_controls.group, row->index, slot, name, sizeof(name));
 			if (capture == slot)
@@ -951,8 +957,13 @@ static void render_row(
 				snprintf(shown, sizeof(shown), "> %s <", name);
 			else
 				snprintf(shown, sizeof(shown), "%s", name);
-			ui_overlay_text(UI_FONT_MENU_SMALL, menu_screens_fitted_size(UI_FONT_MENU_SMALL, KEY_SIZE, KEY_WIDTH, shown), x,
-				y + (ROW_HEIGHT - KEY_SIZE) * 0.5f + 0.5f, UI_ALIGN_CENTER, COLOR_LABEL, shown);
+			/* (the row's binding widgets, a column each) */
+			if (!pc_menu_widget_child(ROW_KEY, (short)(1 + slot), &binding, &x, &child_y) ||
+				!pc_menu_widget_look(binding, &look) || !menu_widget_text(&look, ROWS_X + x, y + child_y, 0, shown))
+			{
+				ui_overlay_text(UI_FONT_MENU_SMALL, menu_screens_fitted_size(UI_FONT_MENU_SMALL, KEY_SIZE, KEY_WIDTH, shown),
+					slot ? KEY_X1 : KEY_X0, y + (ROW_HEIGHT - KEY_SIZE) * 0.5f + 0.5f, UI_ALIGN_CENTER, COLOR_LABEL, shown);
+			}
 		}
 		break;
 	}
@@ -988,10 +999,15 @@ static void render_help(
 			help = "Press a key or mouse button. Esc cancels, Del clears.";
 		else
 		{
+			struct menu_widget_look look;
 			float width = ui_overlay_button(UI_BUTTON_A, UI_PROMPT_BUTTON_SIZE * 0.9f, HELP_X, HELP_TOP + 1.0f, 0xFFFFFFFF);
 
-			ui_overlay_text(UI_FONT_MENU, HELP_SIZE, HELP_X + width + 4.0f, HELP_TOP, UI_ALIGN_LEFT, COLOR_HELP,
-				"changes a key. Left and right pick which.");
+			if (!pc_menu_widget_look(HELP_WIDGET, &look) ||
+				!menu_widget_text(&look, width + 4.0f, 0.0f, 0, "changes a key. Left and right pick which."))
+			{
+				ui_overlay_text(UI_FONT_MENU, HELP_SIZE, HELP_X + width + 4.0f, HELP_TOP, UI_ALIGN_LEFT, COLOR_HELP,
+					"changes a key. Left and right pick which.");
+			}
 			return;
 		}
 		break;
@@ -1013,7 +1029,7 @@ static void render_help(
 		help = settings[row->index].help;
 		break;
 	}
-	menu_screens_help(help, HELP_TOP, COLOR_HELP);
+	menu_screens_help_widget(HELP_WIDGET, help, 0);
 }
 
 /* a prompt as the page of widgets had it: the button, then "=WORD"; its
@@ -1035,6 +1051,8 @@ static float prompt(
 	return width;
 }
 
+extern struct menu_screen_class const menu_controls_screen;
+
 static void controls_render(
 	void)
 {
@@ -1047,19 +1065,41 @@ static void controls_render(
 		menu_controls.row = (short)(count ? count - 1 : 0);
 	/* (the title the page of widgets has: its picture, else in the
 	settings pages' letters) */
-	menu_screens_page_frame(menu_picture_size(TITLE_PICTURE, 0, &title_width, &title_height) ? NULL : "CONTROLS SETUP");
-	menu_picture(TITLE_PICTURE, 0, 35.0f, 11.0f, 605.0f, 0.0f, 0xFFFFFFFF);
+	if (!menu_screens_widget_frame(menu_controls_screen.tag_name))
+	{
+		menu_screens_page_frame(menu_picture_size(TITLE_PICTURE, 0, &title_width, &title_height) ? NULL : "CONTROLS SETUP");
+		menu_picture(TITLE_PICTURE, 0, 35.0f, 11.0f, 605.0f, 0.0f, 0xFFFFFFFF);
+	}
 	for (index = 0; index < count; index++)
 		render_row(&rows[index], index, ROWS_TOP + index * ROW_SPACING, index == menu_controls.row);
 	if (menu_controls.row < count)
 		render_help(&rows[menu_controls.row]);
 	/* the prompts, where the page of widgets had them */
-	prompt(UI_BUTTON_Y, _gamepad_analog_button_y, "DEFAULTS", 17.0f);
-	x = 181.0f;
-	x += prompt(UI_BUTTON_X, _gamepad_analog_button_x, "ACCEPT", x) + 22.0f;
-	x = MAX(x, 320.0f);
-	x += prompt(UI_BUTTON_B, _gamepad_analog_button_b, "CANCEL", x) + 22.0f;
-	prompt(UI_BUTTON_A, _gamepad_analog_button_a, "CHANGE", MAX(x, 473.0f));
+	{
+		char const *const words[4] = { "defaults", "accept", "cancel", "change" };
+		short const buttons[4] =
+			{ _gamepad_analog_button_y, _gamepad_analog_button_x, _gamepad_analog_button_b, _gamepad_analog_button_a };
+		float places[4][4];
+
+		if (menu_screens_prompts(menu_controls_screen.tag_name, words, 4, places))
+		{
+			for (index = 0; index < 4; index++)
+			{
+				if (places[index][2] > places[index][0])
+					add_target(places[index][0] - 2.0f, places[index][1], places[index][2] + 2.0f, places[index][3], NONE,
+						buttons[index]);
+			}
+		}
+		else
+		{
+			prompt(UI_BUTTON_Y, _gamepad_analog_button_y, "DEFAULTS", 17.0f);
+			x = 181.0f;
+			x += prompt(UI_BUTTON_X, _gamepad_analog_button_x, "ACCEPT", x) + 22.0f;
+			x = MAX(x, 320.0f);
+			x += prompt(UI_BUTTON_B, _gamepad_analog_button_b, "CANCEL", x) + 22.0f;
+			prompt(UI_BUTTON_A, _gamepad_analog_button_a, "CHANGE", MAX(x, 473.0f));
+		}
+	}
 }
 
 struct menu_screen_class const menu_controls_screen =

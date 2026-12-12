@@ -47,6 +47,7 @@ or Custom Edition map has (MCC's or Halo PC's own, a keyboard and a mouse).
 #include "halo_menus.h"
 #include "halo_keyboard.h"
 #include "halo_map_packs.h"
+#include "halo_menu_screens.h"
 #ifdef HALO_GAME_BROWSER
 #include "../src/ui_overlay.h"
 #include "hud_buttons.h" /* port: hud_buttons_view_origin */
@@ -3935,4 +3936,154 @@ short pc_menu_button_key_cap_left(
 	(void)y1;
 #endif
 	return x0;
+}
+
+/* ---------- a widget's look, for the screens drawn on the overlay
+
+menu_screens.c and the screens in its table draw what a screen of widgets
+drew from its widgets' own definitions: their bounds, pictures, fonts,
+colors and offsets (halo_menu_screens.h's menu_widget_look). */
+
+real_argb_color get_ui_argb_white(void);
+
+static struct ui_widget_definition *look_definition(
+	char const *name)
+{
+	long tag = name ? tag_loaded(UI_WIDGET_DEFINITION_TAG, name) : NONE;
+
+	return tag != NONE ? (struct ui_widget_definition *)tag_get(UI_WIDGET_DEFINITION_TAG, tag) : NULL;
+}
+
+/* (the game's 0..1 color as the overlay's RGBA) */
+static unsigned int look_color(
+	real_argb_color const *color)
+{
+	real const parts[4] = { color->red, color->green, color->blue, color->alpha };
+	unsigned int rgba = 0;
+	short part;
+
+	for (part = 0; part < 4; part++)
+	{
+		real value = parts[part] < 0.0f ? 0.0f : parts[part] > 1.0f ? 1.0f : parts[part];
+
+		rgba = (rgba << 8) | (unsigned int)(value * 255.0f + 0.5f);
+	}
+	return rgba;
+}
+
+static char const *look_tag_name(
+	long tag_index)
+{
+	return tag_index != NONE ? tag_get_name(tag_index) : NULL;
+}
+
+/* (wide text as UTF-8) */
+static void look_utf8(
+	wchar_t const *text,
+	char *out,
+	int size)
+{
+	int length = 0;
+
+	while (text && *text && length < size - 4)
+	{
+		unsigned long code = (unsigned long)*text++;
+
+		if (code < 0x80)
+			out[length++] = (char)code;
+		else if (code < 0x800)
+		{
+			out[length++] = (char)(0xC0 | (code >> 6));
+			out[length++] = (char)(0x80 | (code & 0x3F));
+		}
+		else
+		{
+			out[length++] = (char)(0xE0 | (code >> 12));
+			out[length++] = (char)(0x80 | ((code >> 6) & 0x3F));
+			out[length++] = (char)(0x80 | (code & 0x3F));
+		}
+	}
+	if (size > 0)
+		out[length] = 0;
+}
+
+boolean pc_menu_widget_string(
+	char const *name,
+	short index,
+	char *text,
+	int size)
+{
+	struct ui_widget_definition const *definition = look_definition(name);
+
+	if (size > 0)
+		text[0] = 0;
+	if (!definition || definition->text_label_string_list.index == NONE || index < 0)
+		return FALSE;
+	look_utf8(unicode_string_list_get_string(definition->text_label_string_list.index, index), text, size);
+	return TRUE;
+}
+
+boolean pc_menu_widget_look(
+	char const *name,
+	struct menu_widget_look *look)
+{
+	struct ui_widget_definition const *definition = look_definition(name);
+
+	memset(look, 0, sizeof(*look));
+	if (!definition)
+		return FALSE;
+	look->x0 = definition->bounds.x0;
+	look->y0 = definition->bounds.y0;
+	look->x1 = definition->bounds.x1;
+	look->y1 = definition->bounds.y1;
+	look->bitmap = look_tag_name(definition->background_bitmap.index);
+	look->font = look_tag_name(definition->text_font.index);
+	/* (as ui_widget.c draws a text: white is its menus' white, as is the
+	text of the widget with the focus) */
+	{
+		real_argb_color white = get_ui_argb_white();
+
+		white.alpha = definition->text_color.alpha;
+		look->focus_color = look_color(&white);
+		look->text_color = definition->text_color.red == 1.0f && definition->text_color.green == 1.0f &&
+			definition->text_color.blue == 1.0f ? look->focus_color : look_color(&definition->text_color);
+	}
+	look->justification = definition->justification;
+	look->text_x = definition->horizontal_offset;
+	look->text_y = definition->vertical_offset;
+	look->header_bitmap = look_tag_name(definition->list_header_bitmap.index);
+	look->footer_bitmap = look_tag_name(definition->list_footer_bitmap.index);
+	look->header[0] = definition->list_header_bounds.x0;
+	look->header[1] = definition->list_header_bounds.y0;
+	look->header[2] = definition->list_header_bounds.x1;
+	look->header[3] = definition->list_header_bounds.y1;
+	look->footer[0] = definition->list_footer_bounds.x0;
+	look->footer[1] = definition->list_footer_bounds.y0;
+	look->footer[2] = definition->list_footer_bounds.x1;
+	look->footer[3] = definition->list_footer_bounds.y1;
+	look->child_count = (short)definition->child_widgets.count;
+	look->text[0] = 0;
+	if (definition->text_label_string_list.index != NONE)
+		look_utf8(unicode_string_list_get_string(definition->text_label_string_list.index,
+			MAX(definition->string_list_index, 0)), look->text, (int)sizeof(look->text));
+	return TRUE;
+}
+
+boolean pc_menu_widget_child(
+	char const *name,
+	short index,
+	char const **child,
+	short *x,
+	short *y)
+{
+	struct ui_widget_definition const *definition = look_definition(name);
+	struct ui_widget_child_reference const *reference;
+
+	if (!definition || index < 0 || index >= definition->child_widgets.count)
+		return FALSE;
+	reference = TAG_BLOCK_GET_ELEMENT(&definition->child_widgets, index, struct ui_widget_child_reference);
+	*child = look_tag_name(reference->widget_tag.index);
+	*x = reference->horizontal_offset;
+	*y = reference->vertical_offset;
+	return *child != NULL;
 }

@@ -1108,6 +1108,20 @@ long text_hires_font(char const *tag_name, float cap_height, short const *letter
 	return fonts[font].scale > 0.0f ? font : -1;
 }
 
+int text_hires_font_measures(long font, float *scale, float *width, int *large)
+{
+	const struct text_hires_embedded *embedded;
+
+	player_fonts_check();
+	if (font < 0 || font >= font_count || fonts[font].scale <= 0.0f)
+		return 0;
+	embedded = embedded_font(fonts[font].tag);
+	*scale = fonts[font].scale;
+	*width = fonts[font].width;
+	*large = embedded && embedded->role && !strcmp(embedded->role, "large");
+	return 1;
+}
+
 int text_hires_covers(long font, unsigned long code)
 {
 	if (font < 0 || font >= font_count || fonts[font].scale <= 0.0f)
