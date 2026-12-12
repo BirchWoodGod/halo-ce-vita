@@ -3100,6 +3100,12 @@ static struct
 } rt_variant_bipeds[RT_VARIANT_BIPEDS];
 
 static long rt_variants_applied;
+/* (h2-build9, AM-R20 / answers.md R8-1) each placed actor's first move: the update it may pick its first destination
+(placement + 16 + its place in the placement), and the update it set off (the slow start); 0 = no gate */
+static long rt_first_move_at[RT_MAXIMUM_ACTORS];
+static long rt_first_move_actor[RT_MAXIMUM_ACTORS];
+static long rt_first_move_started[RT_MAXIMUM_ACTORS];
+static long rt_first_move_batch_tick, rt_first_move_batch_count;
 
 H2_ALIGN static void variants_dispose(void)
 {
@@ -5356,6 +5362,17 @@ H2_ALIGN static void squad_place(short h2_squad, short count, short location)
 		if (absolute >= RT_MAXIMUM_ACTORS || (before[absolute / 32] & (1UL << (absolute % 32))))
 			continue;
 		placed++;
+		/* (h2-build9, AM-R20: an idle actor placed now stands 16 updates, then the actors placed in this update pick
+		their first destinations one per update in placement order) */
+		{
+			long tick = (long)game_time_get();
+
+			if (rt_first_move_batch_tick != tick)
+				rt_first_move_batch_tick = tick, rt_first_move_batch_count = 0;
+			rt_first_move_actor[absolute] = iterator.actor_index;
+			rt_first_move_at[absolute] = tick + 16 + rt_first_move_batch_count++;
+			rt_first_move_started[absolute] = 0;
+		}
 		/* (a new actor is not disposable: AI-4) */
 		rt.actor_disposable[absolute] = NONE;
 		if (actor->meta.unit_index == NONE)
@@ -11917,7 +11934,61 @@ H2_ALIGN static boolean driver_order_goal(long actor_index, struct actor_datum *
 	return TRUE;
 }
 
+static void h2_ai_actor_output_main(long actor_index);
+
+/* (h2-build9, AM-R20 / answers.md R8-1) a freshly placed actor that is idle - no target, no command script - stands
+still until its first-move update, then sets off from rest with a slow start: its throttle a quarter for the first 5
+updates, then rising to full by the 12th (the measured 0.2-0.3 wu/s, then 1.0-1.5 wu/s; the ramp's shape INFERRED). An
+actor that gets a target or a command script before then is let go at once (INFERRED: only idle actors were measured).
+HALO_H2_FIRST_MOVE=0: as before */
+static void h2_ai_first_move_gate(long actor_index)
+{
+	long absolute = DATUM_INDEX_TO_ABSOLUTE_INDEX(actor_index), now = (long)game_time_get();
+	struct actor_datum *actor;
+	real scale;
+
+	if (absolute < 0 || absolute >= RT_MAXIMUM_ACTORS || rt_first_move_actor[absolute] != actor_index || !rt_first_move_at[absolute])
+		return;
+	if (getenv("HALO_H2_FIRST_MOVE") && !atoi(getenv("HALO_H2_FIRST_MOVE")))
+		return;
+	actor = actor_get(actor_index);
+	if (now < rt_first_move_at[absolute] - 32 || actor->target.target_prop_index != NONE || command_script_of_actor(actor_index))
+	{
+		rt_first_move_at[absolute] = 0;
+		return;
+	}
+	if (now < rt_first_move_at[absolute])
+	{
+		actor->output.throttle.i = actor->output.throttle.j = actor->output.throttle.k = 0.0f;
+		return;
+	}
+	if (!rt_first_move_started[absolute])
+	{
+		if (actor->output.throttle.i * actor->output.throttle.i + actor->output.throttle.j * actor->output.throttle.j < 0.0025f)
+			return;
+		rt_first_move_started[absolute] = now;
+		if (HALO_ENV_ONCE("HALO_H2_FIRST_MOVE_LOG"))
+			platform_log("h2 ai: tick %ld actor %lx sets off (its first destination; placed %ld updates before)", now,
+				(unsigned long)actor_index, now - (rt_first_move_at[absolute] - 16));
+	}
+	scale = now - rt_first_move_started[absolute] < 5 ? 0.25f : 0.25f + 0.75f * (real)(now - rt_first_move_started[absolute] - 5) / 7.0f;
+	if (scale >= 1.0f)
+	{
+		rt_first_move_at[absolute] = 0;
+		return;
+	}
+	actor->output.throttle.i *= scale, actor->output.throttle.j *= scale, actor->output.throttle.k *= scale;
+}
+
 H2_ALIGN void h2_ai_actor_output(
+	long actor_index)
+{
+	h2_ai_actor_output_main(actor_index);
+	if (rt.loaded)
+		h2_ai_first_move_gate(actor_index);
+}
+
+static void h2_ai_actor_output_main(
 	long actor_index)
 {
 	struct rt_command_script *c;

@@ -10,7 +10,8 @@ Halo 2 level. Written from the clean-room spec only:
 - answers.md "Initial weapon - exceptions" 4 / ai-model.md R-IW1: the same weapon as primary and secondary = dual wield.
 - answers.md Round 7: R7-8 (the player: Y held 8 updates within ~0.54 wu takes a weapon; a shorter press switches on
   release with two weapons carried, else nothing; entering any seat drops the left weapon after topping up the right
-  one's reserve, and he gets out single-wielding), R7-9 / ai-model.md R-DW1 (the AI: one fire decision fires both, the
+  one's reserve - R8-8: the left's reserve, then its magazine, up to the right one's maximum reserve - and he gets
+  out single-wielding), R7-9 / ai-model.md R-DW1 (the AI: one fire decision fires both, the
   left one update before the right, each at its own rate; the stance type stays the weapon's, e.g. dual/pr, its missing
   actions falling back to dual/any - h2_animation.c).
 Every rule below that the spec does not give is this port's own minimal stand-in, marked INFERRED. No code of the
@@ -256,47 +257,61 @@ static void dw_let_go(long unit_index, char const *why)
 	dw_note(why, unit_index, left);
 }
 
-/* (R7-8) before the left weapon drops on seat entry: its spare rounds fill the right weapon's reserve up to its maximum
-(two SMGs: 120 -> 180 = the carried maximum 240 less a full magazine); the rest stay in the dropped gun. Only between
-two of the same weapon (INFERRED: mixed pairs carry different rounds) */
+/* (R7-8, R8-8 / animation.md AN-D) before the left weapon drops on seat entry: if it is the same weapon as the right,
+its rounds go into the right weapon's reserve - its reserve first, then its loaded magazine - until that reserve is full
+(R8-8: SMG 180, magnum 36 - the magazine definition's maximum reserve); the right weapon's magazine is untouched. A
+different left weapon gives nothing and drops full */
 static void dw_top_up(struct unit_datum *unit, long unit_index, long left)
 {
 	long right = NONE;
 	struct weapon_datum *r, *l;
 	struct weapon_definition *definition;
 	struct weapon_magazine_definition *magazine;
-	long room, moved;
+	long room, from_reserve, from_loaded;
 	short slot;
+	int rb, rl, lb, ll;
 
 	if (!(l = weapon_try_and_get(left)))
 		return;
 	/* (the weapon he holds in his right hand - in a driver's seat it is already put away: the slot's) */
-	for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT && right == NONE; slot++)
+	right = dw_right_weapon(unit, unit_index);
+	for (slot = 0; slot < MAXIMUM_WEAPONS_PER_UNIT && (right == NONE || weapon_get(right)->definition_index != l->definition_index); slot++)
 	{
 		long w = unit->unit.weapon_object_indices[slot];
 
-		if (w != NONE && weapon_try_and_get(w) && weapon_get(w)->definition_index == l->definition_index)
+		if (w != NONE && w != left && weapon_try_and_get(w) && (right == NONE || weapon_get(w)->definition_index == l->definition_index))
 			right = w;
 	}
 	if (right == NONE || !(r = weapon_try_and_get(right)))
 		return;
+	rb = r->weapon.magazines[0].rounds_total, rl = r->weapon.magazines[0].rounds_loaded;
+	lb = l->weapon.magazines[0].rounds_total, ll = l->weapon.magazines[0].rounds_loaded;
+	from_reserve = from_loaded = 0;
 	definition = weapon_definition_get(r->definition_index);
-	if (definition->weapon.magazines.count < 1)
-		return;
-	magazine = TAG_BLOCK_GET_ELEMENT(&definition->weapon.magazines, 0, struct weapon_magazine_definition);
-	room = (long)magazine->rounds_total_maximum - (long)magazine->rounds_loaded_maximum - (long)r->weapon.magazines[0].rounds_total;
-	moved = MIN(room, (long)l->weapon.magazines[0].rounds_total);
+	if (r->definition_index == l->definition_index && definition->weapon.magazines.count >= 1)
+	{
+		magazine = TAG_BLOCK_GET_ELEMENT(&definition->weapon.magazines, 0, struct weapon_magazine_definition);
+		/* (this engine's rounds_total is the reserve, its maximum the reserve's: SMG 180 as R8-8) */
+		room = (long)magazine->rounds_total_maximum - (long)rb;
+		if (room > 0)
+		{
+			from_reserve = MIN(room, (long)lb);
+			from_loaded = MIN(room - from_reserve, (long)ll);
+			r->weapon.magazines[0].rounds_total = (short)(rb + from_reserve + from_loaded);
+			l->weapon.magazines[0].rounds_total = (short)(lb - from_reserve);
+			l->weapon.magazines[0].rounds_loaded = (short)(ll - from_loaded);
+		}
+	}
+	if (dw_logging() && definition->weapon.magazines.count >= 1)
+		platform_log("h2 dual wield: the right weapon's magazine definition: rounds total maximum %d, loaded maximum %d, total initial %d",
+			(int)TAG_BLOCK_GET_ELEMENT(&definition->weapon.magazines, 0, struct weapon_magazine_definition)->rounds_total_maximum,
+			(int)TAG_BLOCK_GET_ELEMENT(&definition->weapon.magazines, 0, struct weapon_magazine_definition)->rounds_loaded_maximum,
+			(int)TAG_BLOCK_GET_ELEMENT(&definition->weapon.magazines, 0, struct weapon_magazine_definition)->rounds_total_initial);
 	if (dw_logging())
-		platform_log("h2 dual wield %ld: unit %08lx top-up: carried max %d, magazine %d, right reserve %d, left reserve %d: %ld to move",
-			(long)game_time_get(), (unsigned long)unit_index, (int)magazine->rounds_total_maximum, (int)magazine->rounds_loaded_maximum,
-			(int)r->weapon.magazines[0].rounds_total, (int)l->weapon.magazines[0].rounds_total, MAX(moved, 0L));
-	if (moved <= 0)
-		return;
-	r->weapon.magazines[0].rounds_total = (short)(r->weapon.magazines[0].rounds_total + moved);
-	l->weapon.magazines[0].rounds_total = (short)(l->weapon.magazines[0].rounds_total - moved);
-	if (dw_logging())
-		platform_log("h2 dual wield %ld: unit %08lx: %ld spare rounds moved to the right weapon (reserve now %d, the left keeps %d)",
-			(long)game_time_get(), (unsigned long)unit_index, moved, (int)r->weapon.magazines[0].rounds_total, (int)l->weapon.magazines[0].rounds_total);
+		platform_log("h2 dual wield %ld: unit %08lx seat top-up: right %s %d/%d, left %s %d/%d -> right %d/%d, left (dropped) %d/%d (reserve/magazine)",
+			(long)game_time_get(), (unsigned long)unit_index, tag_get_name(r->definition_index), rb, rl, tag_get_name(l->definition_index), lb, ll,
+			(int)r->weapon.magazines[0].rounds_total, (int)r->weapon.magazines[0].rounds_loaded,
+			(int)l->weapon.magazines[0].rounds_total, (int)l->weapon.magazines[0].rounds_loaded);
 }
 
 /* (units.c unit_died) the left weapon falls with the others (INFERRED: not measured) */
