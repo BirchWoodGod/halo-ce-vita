@@ -84,6 +84,7 @@ void platform_log(char const *format, ...);
 boolean h3_level_direct_loaded(void);
 boolean halo3_mode_active(void);
 boolean network_game_distributed_client(void);
+int mpbots_machine_is_bot(long machine_index);
 void h3_objphys_tick_compact(void);
 
 /* ---------- constants */
@@ -160,7 +161,7 @@ static boolean op_part_on(int part)
 #define op_part(variable) op_part_on(OP_PART_##variable)
 
 /* (audit H-2) whether more than one machine is in the game: a client of another's, or a host with a player of another
-machine. Nothing of the crates is sent between machines yet, so there they stay fixed - B.2's - until the host sends
+machine (bots are not other machines). Nothing of the crates is sent between machines yet, so there they stay fixed - B.2's - until the host sends
 their places (corpse and item pushes stay: those objects the engine syncs already) */
 static boolean op_networked(void)
 {
@@ -173,6 +174,9 @@ static boolean op_networked(void)
 	{
 		struct player_datum *player = player_get(player_index);
 
+		/* (a bot - mpbots.c - is a machine of its own in name only: it runs on this one) */
+		if (mpbots_machine_is_bot((long)player->network_player_data.machine_index))
+			continue;
 		if (machine < 0)
 			machine = (int)player->network_player_data.machine_index;
 		else if ((int)player->network_player_data.machine_index != machine)
