@@ -7997,6 +7997,12 @@ and widen the values once more, which moves their split off the arrows.
 Cleared with the targets, by ui_widgets_process_mouse */
 static boolean ui_mouse_targets_settled = FALSE;
 
+/* port: the width of the view the widgets are drawn in (render_ui_widgets'
+window), in the screen's units; 0 outside a player's view. A quarter of three
+or four players' split screen is narrower than the screen, and its menus'
+dims widen to the quarter's edges, not the screen's (#1419) */
+static long ui_widget_view_width = 0;
+
 /* The presses the mouse makes, posted one a frame: the event queue keeps
 only the latest event posted between two frames (queue_event). What they
 lead to (the focus, a list's position) is only known once they have been
@@ -9973,11 +9979,19 @@ static void widget_instance_render_recursive(
 		 * texel, so wider bounds would shift it (the loading screen). A
 		 * two player split screen's view is 240 high, and its pause
 		 * menu's dim covers that (#1419). */
+		long screen_width = halo_screen_width();
+		/* (a quarter's: its share of the 640 columns, centered in it by its
+		own margin, as render.c shifts it: halo_screen_ui_offset_view; the whole
+		screen's otherwise) */
+		boolean narrow_view = ui_widget_view_width > 0 && ui_widget_view_width < screen_width;
+		long view_extra = narrow_view ? (screen_width - 640) * ui_widget_view_width / screen_width / 2 :
+			(screen_width - 640) / 2;
+		long design_width = narrow_view ? ui_widget_view_width - 2 * view_extra : 640;
 		boolean widen_to_screen =
 			bounds.x0 <= 0 && bounds.y0 <= 0 &&
-			bounds.x1 >= 640 && (bounds.y1 >= 480 || (local_player_count() > 1 && bounds.y1 >= 240)) &&
+			bounds.x1 >= design_width && (bounds.y1 >= 480 || (local_player_count() > 1 && bounds.y1 >= 240)) &&
 			bitmap->width <= 16 &&
-			halo_screen_width() > 640;
+			screen_width > 640;
 
 		if (use_nifty_plasma_fx)
 		{
@@ -9988,9 +10002,8 @@ static void widget_instance_render_recursive(
 		}
 		if (widen_to_screen)
 		{
-			long extra = (halo_screen_width() - 640) / 2;
-			bounds.x0 -= (short)extra;
-			bounds.x1 = (short)(640 + extra);
+			bounds.x0 -= (short)view_extra;
+			bounds.x1 = (short)(narrow_view ? ui_widget_view_width - view_extra : 640 + view_extra);
 		}
 		bounds.x0 += offset.x;
 		bounds.x1 += offset.x;
@@ -10010,11 +10023,10 @@ static void widget_instance_render_recursive(
 			/* widen the clip by the same amount (it is offset-shifted but
 			 * still 640-wide at the edges) so the dim is not clipped back
 			 * to the centered columns */
-			long extra = (halo_screen_width() - 640) / 2;
 			if (clip->x0 <= 0)
-				clip->x0 -= (short)extra;
-			if (clip->x1 >= 640)
-				clip->x1 = (short)(clip->x1 + extra);
+				clip->x0 -= (short)view_extra;
+			if (clip->x1 >= design_width)
+				clip->x1 = (short)(clip->x1 + view_extra);
 		}
 		if (plain_gamepad)
 		{
@@ -10348,6 +10360,7 @@ void render_ui_widgets(
 				bounds.y1 = window_bounds->y1 - window_bounds->y0;
 				offset.x = 0;
 				offset.y = 0;
+				ui_widget_view_width = bounds.x1;
 #ifndef HALO_XBOX_CONSOLE
 				/* the mouse drives the first player's menus; a widget shown in
 				every viewport (a dialog for everyone) is noted in the first
@@ -10361,6 +10374,7 @@ void render_ui_widgets(
 					offset,
 					TRUE,
 					FALSE);
+				ui_widget_view_width = 0;
 #ifndef HALO_XBOX_CONSOLE
 				ui_mouse_noting_targets = FALSE;
 #endif

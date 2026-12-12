@@ -738,6 +738,22 @@ void halo_screen_ui_offset(unsigned char centered)
 	ui_offset = centered ? (halo_screen_width() - 640) / 2 : 0;
 }
 
+long halo_screen_ui_view_offset(long view_width)
+{
+	long width = halo_screen_width();
+
+	if (width <= 640)
+		return 0;
+	if (view_width <= 0 || view_width >= width)
+		return (width - 640) / 2;
+	return (width - 640) * view_width / width / 2;
+}
+
+void halo_screen_ui_offset_view(long view_width)
+{
+	ui_offset = halo_screen_ui_view_offset(view_width);
+}
+
 /* ---------- state the XDK header's inline functions read and write */
 
 DWORD D3D__RenderState[D3DRS_MAX];

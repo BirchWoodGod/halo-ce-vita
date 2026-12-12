@@ -40,6 +40,16 @@ void hud_buttons_view_origin(
 	scale = 480.0f / screen_height;
 	*x += (float)(render.camera.viewport_bounds.x0 * scale);
 	*y += (float)(render.camera.viewport_bounds.y0 * scale);
+	/* (the overlay centers its 640 columns in the window; a quarter of three
+	or four players' split screen has its menu centered in the quarter, by
+	its own margin: render.c's halo_screen_ui_offset_view, #1419) */
+	{
+		long screen_width = halo_screen_width();
+		long view_width = render.camera.viewport_bounds.x1 - render.camera.viewport_bounds.x0;
+
+		if (screen_width > 640 && view_width > 0 && view_width < screen_width)
+			*x -= (float)((screen_width - 640) / 2 - (screen_width - 640) * view_width / screen_width / 2) * scale;
+	}
 }
 
 #ifdef HALO_HD_BUTTONS

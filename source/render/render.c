@@ -1088,6 +1088,12 @@ static void render_window(
 			}
 			render_interface_bounds(&rasterizer_camera->viewport_bounds, &bounds);
 			render_interface_begin(TRUE);
+#if !defined(HALO_CONSOLE_ANAMORPHIC_SCREEN) && !defined(HALO_XBOX_CONSOLE)
+			/* port: a quarter of three or four players' split screen has its
+			menus (a pause menu made for a quarter) centered in the quarter,
+			not shifted by the whole screen's margin (#1419) */
+			halo_screen_ui_offset_view(bounds.x1 - bounds.x0);
+#endif
 			render_ui_widgets(local_player_index, &bounds);
 			render_interface_end(TRUE);
 			if (rasterizer_target == _render_target_primary)
