@@ -70,6 +70,7 @@ lighting averaged into a small patch of its own, the rest neutral.
 #include "h3_frame.h"
 #include "h3_object_light.h"
 #include "h3_equipment.h"
+#include "h3_objphys.h"
 #include "h3_gameplay.h"
 #include "math/real_math.h"
 #include "h3_water.h"
@@ -840,6 +841,8 @@ struct build
 		/* (round 15: an equipment's deployed object animated, prop_animate - its model's nodes,
 		this engine's, and its graph's animations; NULL none) */
 		struct prop_nodes *animated;
+		/* (object physics round 1, h3_objphys_make.inc: a crate's - the scenario's crate block's - Halo 3 object tag; 0 none) */
+		long crate_object;
 	} *props;
 	long prop_count;
 
@@ -17989,6 +17992,7 @@ H3_ALIGN static void props_find(struct build *build)
 	build->props = NULL;
 	build->prop_count = 0;
 	h3_equipment_clear();
+	h3_objphys_kinds_clear(h3_cache_name(cache));
 	if (getenv("HALO_H3_NO_PROPS"))
 		return;
 	for (b = 0; b < sizeof(blocks) / sizeof(blocks[0]); b++)
@@ -18125,6 +18129,8 @@ H3_ALIGN static void props_find(struct build *build)
 				memset(prop, 0, sizeof(*prop));
 				prop->object_tag = object;
 				snprintf(prop->name, sizeof(prop->name), "%s", tag_short_name(h3_cache_tag_name(cache, object)));
+				if (blocks[b].placements == 0x5BC)
+					prop->crate_object = object;
 				if (blocks[b].placements != H3_SCNR_EQUIPMENT)
 				{
 					prop_collision_machine = blocks[b].placements == H3_SCNR_MACHINES;
@@ -20697,6 +20703,7 @@ H3_ALIGN static short cluster_of_room(struct build *build, float const centre[3]
 }
 
 #include "h3_level_neighbours.inc"
+#include "h3_objphys_make.inc"
 
 struct instance_order { long index; float size; };
 
@@ -23847,6 +23854,22 @@ model_nodes_done:
 		write16(region_at(tags, root + 0x13C), -1);
 		write16(region_at(tags, root + 0x13E), -1);
 		kind_count[group == 'scen' ? 0 : group == 'lifi' ? 1 : 2]++;
+		/* (object physics round 1: a crate kind's physics, read for h3_objphys.c) */
+		if (key->prop != NONE && build->props[key->prop].crate_object && group == 'scen')
+		{
+			char name[64];
+
+			int kind;
+
+			snprintf(name, sizeof(name), "h3\\instances\\object %ld", i);
+			kind = objphys_kind_make(build, build->props[key->prop].crate_object, name, key_collision(build, key));
+			/* (the mark h3_objphys.c knows the kind by: H3_OBJPHYS_TAG_MAGIC, the kind, in the object's unused words) */
+			if (kind >= 0)
+			{
+				write32(region_at(tags, root + H3_OBJPHYS_TAG_MARK_OFFSET), H3_OBJPHYS_TAG_MAGIC);
+				write32(region_at(tags, root + H3_OBJPHYS_TAG_MARK_OFFSET + 4), (unsigned long)kind);
+			}
+		}
 		if (key->prop != NONE && build->props[key->prop].equipment_kind)
 		{
 			char name[64];

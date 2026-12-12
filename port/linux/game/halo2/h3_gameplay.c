@@ -2594,6 +2594,8 @@ static boolean gp_test_command(char const *command)
 	else if (!strcmp(command, "line"))
 		gp_line(unit_index, unit, "now");
 	else if (__extension__ ({ boolean h3_phys_test_command(char const *, long, struct unit_datum *); /* (build round 7: h3_spec_physics.c's probes) */ h3_phys_test_command(command, unit_index, unit); }))
+		;
+	else if (__extension__ ({ boolean h3_objphys_test_command(char const *, long, struct unit_datum *); /* (object physics round 1: h3_objphys.c's probes) */ h3_objphys_test_command(command, unit_index, unit); }))
 	{
 	}
 	else

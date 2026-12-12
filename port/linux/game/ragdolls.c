@@ -3316,7 +3316,18 @@ static void ragdoll_watch(
 	else if (pending->have_previous)
 	{
 		short key = animation->private_key_frame_index;
+#ifdef HALO_HALO2
+		/* (a Halo 3 Spartan's bullet death: its ragdoll due that many updates after the death, by the side hit - spec
+		h3/animation.md AN-12/AN-46, h3_objphys.c; NONE: the rules below) */
+		short h3_due = __extension__ ({ short h3_objphys_ragdoll_due(long, char const *); h3_objphys_ragdoll_due(pending->object_index, animation->name); });
 
+		if (h3_due != NONE)
+		{
+			if (ragdoll_ticks - pending->tick >= (unsigned long)h3_due)
+				handoff = _ragdoll_handoff_time;
+		}
+		else
+#endif
 		if (frame >= animation->frame_count - 1)
 			handoff = _ragdoll_handoff_animation_over;
 		else if (key > 0 && key < animation->frame_count && frame >= key)
