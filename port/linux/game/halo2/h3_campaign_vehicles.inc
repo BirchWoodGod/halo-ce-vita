@@ -381,6 +381,9 @@ static void giant_core_read(struct h3_cache *cache, unsigned long unit_address, 
 
 		snprintf(h3sv.giants[g].section_name[i], sizeof(h3sv.giants[g].section_name[i]), "%s", name ? name : "");
 		h3sv.giants[g].section_points[i] = 1000.0f * share;
+		/* (h3-camp10, the camp9 audit L-4: a part's kind is told by its damage section's NAME - "leg", "shield", "engine",
+		"main" - on the three discs' Scarab (one model). INFERRED, not a disc field: what a section does (buckles the giant,
+		kills it) is its responses' data, which this port does not read; GI-4's table matches these names) */
 		h3sv.giants[g].section_kind[i] = !name ? H3SV_PART_OTHER : strstr(name, "leg") ? H3SV_PART_LEG : strstr(name, "shield") ? H3SV_PART_SHIELD :
 			strstr(name, "engine") ? H3SV_PART_ENGINE : (!strcmp(name, "main") || strstr(name, "hull") || strstr(name, "body")) ? H3SV_PART_MAIN :
 			H3SV_PART_OTHER;
@@ -605,8 +608,17 @@ static void dropship_model_read(struct h3_cache *cache, short palette)
 
 		/* (spec devices.md DV-8: of the Pelican's 14 seats only the rear passenger seats pelican_p_l05 and pelican_p_r05 are
 		open to a player - the others are "invalid for player") */
-		if (!strcmp(vehicle_short_name(palette), "pelican") && (!label || (strcmp(label, "pelican_p_l05") && strcmp(label, "pelican_p_r05"))))
-			continue;
+		/* (h3-camp10, the camp9 audit L-4: by the seat's own flag, not its label - the seat flags' bit 16, "invalid for player"
+		(the word at the seat's 0; bit 15 "controls open and close", 23 "blocks headshots", 30 "prevents weapon stowing" read
+		as data-vehicles.md lists them). HALO_H3_SEAT_BY_LABEL=1: the two labels, as round 9) */
+		{
+			unsigned long flags = h3_cache_read32(cache, seat);
+			boolean by_label = getenv("HALO_H3_SEAT_BY_LABEL") && atoi(getenv("HALO_H3_SEAT_BY_LABEL"));
+
+			if (by_label ? !strcmp(vehicle_short_name(palette), "pelican") && (!label || (strcmp(label, "pelican_p_l05") && strcmp(label, "pelican_p_r05"))) :
+				(flags & (1UL << 16)) != 0)
+				continue;
+		}
 		if (!entry || !entry[0] || (label && !strcmp(label, m->pilot_seat)) || !h3_cache_tag_get(cache, render, &rt) ||
 			!h3_cache_block(cache, rt.address + 0x3C, 0x10, &group_count, &group_list))
 			continue;
@@ -618,6 +630,12 @@ static void dropship_model_read(struct h3_cache *cache, short palette)
 
 			if (!name || strcmp(name, entry) || !h3_cache_block(cache, group_list + 0x10 * (unsigned long)k + 4, 0x24, &marker_count, &markers))
 				continue;
+			/* (h3-camp10, L-4: a seat's entry marker is the first of the group its name gives - the Pelican's five
+			passenger_enter markers (0.07 .. 2.78 ahead of its origin) were each given to both bay seats, so the reach ran 4 units
+			up the bay. INFERRED (the engine's marker-by-name answers the group's first; DV-8's entry 0.6 behind the origin is
+			within 1.25 of the first, 0.07 ahead, 0.55 up). HALO_H3_SEAT_ALL_MARKERS=1: all of them, as round 9) */
+			if (marker_count > 1 && !(getenv("HALO_H3_SEAT_ALL_MARKERS") && atoi(getenv("HALO_H3_SEAT_ALL_MARKERS"))))
+				marker_count = 1;
 			for (n = 0; n < marker_count && m->entry_count < 40; n++)
 			{
 				unsigned char const *head = h3_cache_at(cache, markers + 0x24 * (unsigned long)n, 4);
@@ -2803,6 +2821,33 @@ static void giant_destroy(struct h3sv_vehicle *v, char const *how)
 	h3s.progress++;
 	run_event("vehicle", "the giant %s's core destroyed (%s; %.0f of the player's damage on its parts): it sinks; its death explosion in 15 s",
 		v->squad != NONE && v->squad < h3s.squad_count ? h3s.squads[v->squad].name : "?", how, (double)v->gs.damage_total);
+	/* (h3-camp10, the camp9 audit L-5, spec GI-9: "the other crew member died when the core was destroyed (count 2 -> 1 at
+	+1)": of its squad's living actors all but one are killed now, the last with the explosion. Which one stays is not
+	measured: the first found (INFERRED). HALO_H3_GIANT_CREW_AT_CORE=0: all at the explosion, as round 9) */
+	if (!(getenv("HALO_H3_GIANT_CREW_AT_CORE") && !atoi(getenv("HALO_H3_GIANT_CREW_AT_CORE"))) && v->squad != NONE && v->squad < h3s.squad_count &&
+		h3s.squads[v->squad].placed && h3s.squads[v->squad].encounter != NONE && !(getenv("HALO_H3_GIANT_DEAD") && !atoi(getenv("HALO_H3_GIANT_DEAD"))))
+	{
+		struct data_iterator iterator;
+		struct actor_datum *actor;
+		long kept = 0, killed = 0;
+
+		data_iterator_new(&iterator, actor_data);
+		while ((actor = (struct actor_datum *)data_iterator_next(&iterator)) != NULL)
+		{
+			long unit = actor->meta.unit_index;
+
+			if ((short)DATUM_INDEX_TO_ABSOLUTE_INDEX(actor->meta.encounter_index) != h3s.squads[v->squad].encounter || unit == NONE ||
+				!object_try_and_get(unit) || TEST_FLAG(object_get(unit)->object.damage_flags, _object_dead_bit))
+				continue;
+			if (!kept++)
+				continue;
+			unit_kill(unit);
+			killed++;
+		}
+		if (killed)
+			run_event("vehicle", "the giant %s's core destroyed: %ld of its crew killed with it, %ld left for the explosion",
+				h3s.squads[v->squad].name, killed, kept - killed);
+	}
 }
 
 /* (h3-camp9) a live giant whose engine is not destroyed: any */
@@ -2828,6 +2873,11 @@ static long giant_of_name(long name)
 	for (i = 0; i < h3sv.vehicle_count; i++)
 		if (h3sv.vehicles[i].live && h3sv.vehicles[i].palette >= H3SV_GIANT_FIRST && h3sv.vehicles[i].body == name)
 			return i;
+	/* (h3-camp10, the camp9 audit L-4: the name fallback is off by default - every giant on the three discs is tied to its
+	body by its squad location's Giant Body Index (gb-040/070/100: scarab_giant, bb_scarab, cin_scarab_a/b). A name not tied
+	is "not destroyed". HALO_H3_GIANT_NAME_FALLBACK=1: a one-giant level's name with "scarab"/"giant" in it, as round 9) */
+	if (!(getenv("HALO_H3_GIANT_NAME_FALLBACK") && atoi(getenv("HALO_H3_GIANT_NAME_FALLBACK"))))
+		return NONE;
 	for (i = 0; i < h3sv.location_count; i++)
 		locations += h3sv.locations[i].palette >= H3SV_GIANT_FIRST;
 	if (locations != 1 || (!strstr(h3s.objects[name].name, "scarab") && !strstr(h3s.objects[name].name, "giant")))
@@ -3023,6 +3073,71 @@ static long giant_shot_target(struct h3sv_vehicle const *v, float const *end, fl
 	return best;
 }
 
+/* (h3-camp10, item 5: the parts' own collision) a round along a line - from `from`, `along` a unit vector, the made hull
+met `hull` units on (300 none) -: the giant's target whose sphere (the disc's target size about its marker) the line enters
+first, NONE none. A part's own surface in front of the hull is met before the hull: what the player aims at (a weak spot
+seen past the deck's edge) is hit, not the armour behind it. The hull made here (the model's collision BSPs at their
+nodes' rest places) may stand up to 1.5 in front of a part's surface - the reach the end-point rule above already allows
+(STAND-IN). Once the rear shield is destroyed its armour is open (GI-8: the core behind it is then hit): a line that meets
+the hull within the shield's sphere + 1.5 goes on through the opening, the core (engine) counted where the line passes its
+sphere within 6 more units (STAND-IN depth: the opened rear's collision is not made here, its BSP stays shut). The engine
+is not a target while the shield is whole. *scale 1. HALO_H3_GIANT_RAY=0: the end-point rule only, as round 9 */
+static long giant_ray_target(struct h3sv_vehicle const *v, real_point3d const *from, real_vector3d const *along, float hull)
+{
+	long g = giant_kind(v), t, best = NONE, shield = NONE;
+	float best_at = 1.0e9f, opened = -1.0f;
+	static int off = -1;
+
+	if (off < 0)
+		off = getenv("HALO_H3_GIANT_RAY") && !atoi(getenv("HALO_H3_GIANT_RAY"));
+	if (off || g == NONE)
+		return NONE;
+	/* (the opened rear: where the line meets the hull, inside the destroyed shield's reach) */
+	if (v->gs.shield_broken && hull < 300.0f)
+	{
+		real_point3d end, p;
+
+		end.x = from->x + along->i * hull, end.y = from->y + along->j * hull, end.z = from->z + along->k * hull;
+		for (t = 0; t < h3sv.giants[g].target_count && shield == NONE; t++)
+		{
+			if (h3sv.giants[g].section_kind[h3sv.giants[g].target_section[t]] == H3SV_PART_SHIELD && giant_target_point(v, g, t, &p) &&
+				distance3d(&end, &p) < h3sv.giants[g].target_radius[t] + 1.5f)
+			{
+				shield = t;
+				opened = hull + 6.0f;
+			}
+		}
+	}
+	for (t = 0; t < h3sv.giants[g].target_count; t++)
+	{
+		real_point3d p;
+		real_vector3d oc;
+		float r = h3sv.giants[g].target_radius[t], tca, d2, thc, enter, limit = hull + 1.5f;
+		short kind = h3sv.giants[g].section_kind[h3sv.giants[g].target_section[t]];
+
+		if (kind == H3SV_PART_MAIN || !giant_target_point(v, g, t, &p))
+			continue;
+		if (kind == H3SV_PART_ENGINE)
+		{
+			if (!v->gs.shield_broken)
+				continue;
+			if (opened > limit)
+				limit = opened;
+		}
+		oc.i = p.x - from->x, oc.j = p.y - from->y, oc.k = p.z - from->z;
+		tca = oc.i * along->i + oc.j * along->j + oc.k * along->k;
+		d2 = oc.i * oc.i + oc.j * oc.j + oc.k * oc.k - tca * tca;
+		if (d2 > r * r || tca + r < 0.0f)
+			continue;
+		thc = sqrtf(r * r - d2);
+		enter = tca - thc > 0.0f ? tca - thc : 0.0f;
+		if (enter > limit || enter >= best_at)
+			continue;
+		best = t, best_at = enter;
+	}
+	return best;
+}
+
 /* (h3-camp9) a projectile kind's damage on a giant's part: its impact damage effect's upper bound, or its detonation's for an
 explosive (Halo's damage effect 'jpt!'), else 7.5 a round / 25 an explosive (a STAND-IN: the spec measured blasts, not points
 per blast; GI gap) */
@@ -3087,8 +3202,29 @@ static void giant_hit(struct h3sv_vehicle *v, long g, long t, float damage, bool
 static struct
 {
 	struct h3sv_giant_state state[H3SV_MAXIMUM_VEHICLES];
+	/* (h3-camp10, the camp9 audit L-7: whose state each is - its squad and kind -, so a revert gives it back to that giant,
+	not to whatever giant now holds the slot) */
+	long squad[H3SV_MAXIMUM_VEHICLES];
+	short palette[H3SV_MAXIMUM_VEHICLES];
 	boolean kept;
 } h3sv_giants_saved;
+
+/* (h3-camp10, L-7) the saved state of the giant in slot i: the slot's own if it was saved for the same squad and kind, else
+the saved one of that squad and kind in another slot; NULL none (a giant made after the save: whole) */
+static struct h3sv_giant_state const *giants_saved_for(long i)
+{
+	struct h3sv_vehicle const *v = &h3sv.vehicles[i];
+	long k;
+
+	if (getenv("HALO_H3_GIANT_SAVED_BY_SLOT") && atoi(getenv("HALO_H3_GIANT_SAVED_BY_SLOT")))
+		return &h3sv_giants_saved.state[i];
+	if (h3sv_giants_saved.squad[i] == v->squad && h3sv_giants_saved.palette[i] == v->palette)
+		return &h3sv_giants_saved.state[i];
+	for (k = 0; k < H3SV_MAXIMUM_VEHICLES; k++)
+		if (h3sv_giants_saved.palette[k] == v->palette && h3sv_giants_saved.squad[k] == v->squad && v->palette >= H3SV_GIANT_FIRST)
+			return &h3sv_giants_saved.state[k];
+	return NULL;
+}
 
 static void dropship_aboard_end(char const *why);
 
@@ -3105,9 +3241,17 @@ static void giants_checkpoint(boolean restore)
 			boolean giant = i < h3sv.vehicle_count && h3sv.vehicles[i].live && h3sv.vehicles[i].palette >= H3SV_GIANT_FIRST;
 
 			if (giant)
+			{
 				h3sv_giants_saved.state[i] = h3sv.vehicles[i].gs;
+				h3sv_giants_saved.squad[i] = h3sv.vehicles[i].squad;
+				h3sv_giants_saved.palette[i] = h3sv.vehicles[i].palette;
+			}
 			else
+			{
 				memset(&h3sv_giants_saved.state[i], 0, sizeof(h3sv_giants_saved.state[i]));
+				h3sv_giants_saved.squad[i] = NONE;
+				h3sv_giants_saved.palette[i] = NONE;
+			}
 		}
 		h3sv_giants_saved.kept = TRUE;
 		return;
@@ -3122,15 +3266,18 @@ static void giants_checkpoint(boolean restore)
 
 		if (!v->live || v->palette < H3SV_GIANT_FIRST)
 			continue;
-		if (v->gs.destroyed || v->gs.damage_total > 0.0f || v->gs.buckle_phase)
-			run_event("giant", "revert: %s as saved: core %s, %.0f damage (was %s, %.0f)", v->squad != NONE ? h3s.squads[v->squad].name : "?",
-				h3sv_giants_saved.kept && h3sv_giants_saved.state[i].destroyed ? "destroyed" : "whole",
-				(double)(h3sv_giants_saved.kept ? h3sv_giants_saved.state[i].damage_total : 0.0f), v->gs.destroyed ? "destroyed" : "whole",
-				(double)v->gs.damage_total);
-		if (h3sv_giants_saved.kept)
-			v->gs = h3sv_giants_saved.state[i];
-		else
-			memset(&v->gs, 0, sizeof(v->gs));
+		{
+			struct h3sv_giant_state const *saved = h3sv_giants_saved.kept ? giants_saved_for(i) : NULL;
+
+			if (v->gs.destroyed || v->gs.damage_total > 0.0f || v->gs.buckle_phase)
+				run_event("giant", "revert: %s as saved: core %s, %.0f damage (was %s, %.0f)", v->squad != NONE ? h3s.squads[v->squad].name : "?",
+					saved && saved->destroyed ? "destroyed" : "whole", (double)(saved ? saved->damage_total : 0.0f),
+					v->gs.destroyed ? "destroyed" : "whole", (double)v->gs.damage_total);
+			if (saved)
+				v->gs = *saved;
+			else
+				memset(&v->gs, 0, sizeof(v->gs));
+		}
 		/* (its place: standing, or as low as it was) */
 		if (vehicle_there(v))
 		{
@@ -3361,7 +3508,10 @@ static void giants_update(void)
 		object_iterator_new(&iterator, _object_mask_projectile, 0);
 		while ((object = object_iterator_next(&iterator)) != NULL && count < 64)
 		{
-			if (player == NONE || object->object.owner_player_index != player)
+			/* (h3-camp10, the camp9 audit L-6: any player's - a co-op player's shots count as player 0's (GI-5: "the player's
+			damage" is any player's). HALO_H3_GIANT_PLAYER0=1: player 0's only, as round 9) */
+			if (object->object.owner_player_index == NONE ||
+				(getenv("HALO_H3_GIANT_PLAYER0") && atoi(getenv("HALO_H3_GIANT_PLAYER0")) && object->object.owner_player_index != player))
 				continue;
 			seen[count] = iterator.index;
 			kinds[count] = object->definition_index;
@@ -3430,10 +3580,25 @@ static void giants_update(void)
 	so the projectile list above never holds them (t10/t11-040: 6 minutes of battle rifle fire on the rear shield, no hit
 	counted) -: each round the player's weapon spent this update is traced along his aim from his camera, 300 units, and
 	where it meets something is its end) */
+	/* (h3-camp10, L-6: each player's - his own last weapon and rounds, by his absolute index) */
 	{
-		static long last_weapon = NONE;
-		static short last_rounds = -1;
-		long unit = player != NONE ? player_get(player)->unit_index : NONE;
+	struct data_iterator player_iterator;
+	struct player_datum *shooter;
+	static long last_weapons[16] = { NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE, NONE };
+	static short last_rounds_of[16] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+
+	data_iterator_new(&player_iterator, player_data);
+	while ((shooter = (struct player_datum *)data_iterator_next(&player_iterator)) != NULL)
+	{
+		long slot_of = player_iterator.absolute_index;
+		long last_weapon, unit;
+		short last_rounds;
+
+		if (slot_of < 0 || slot_of >= 16 || (getenv("HALO_H3_GIANT_PLAYER0") && atoi(getenv("HALO_H3_GIANT_PLAYER0")) && player_iterator.datum_index != player))
+			continue;
+		last_weapon = last_weapons[slot_of], last_rounds = last_rounds_of[slot_of];
+		unit = shooter->unit_index;
+		{
 		struct unit_datum *u = unit != NONE ? (struct unit_datum *)object_try_and_get(unit) : NULL;
 		short slot = u ? u->unit.current_weapon_index : NONE;
 		long weapon = u && slot >= 0 && slot < MAXIMUM_WEAPONS_PER_UNIT ? u->unit.weapon_object_indices[slot] : NONE;
@@ -3462,11 +3627,36 @@ static void giants_update(void)
 				struct collision_result hit;
 				long n = (long)(last_rounds - rounds) * (trigger->projectiles_per_shot > 1 ? trigger->projectiles_per_shot : 1);
 
+				boolean met;
+				real_vector3d unit_along = u->unit.aiming_vector;
+
 				unit_get_camera_position(unit, &eye);
 				along.i = u->unit.aiming_vector.i * 300.0f, along.j = u->unit.aiming_vector.j * 300.0f, along.k = u->unit.aiming_vector.k * 300.0f;
-				if (collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
+				met = collision_test_vector(FLAG(_collision_test_structure_bit) | FLAG(_collision_test_front_facing_surfaces_bit) |
 					FLAG(_collision_test_objects_bit) | FLAG(_collision_test_objects_scenery_bit) | FLAG(_collision_test_objects_vehicles_bit) |
-					FLAG(_collision_test_objects_bipeds_bit) | FLAG(_collision_test_objects_machines_bit), &eye, &along, unit, &hit))
+					FLAG(_collision_test_objects_bipeds_bit) | FLAG(_collision_test_objects_machines_bit), &eye, &along, unit, &hit);
+				/* (h3-camp10: the line's parts first - giant_ray_target -, then where it ended, as round 9) */
+				if (normalize3d(&unit_along) > 0.0f)
+				{
+					float hull = met ? distance3d(&eye, &hit.point) : 300.0f;
+
+					for (i = 0; i < h3sv.vehicle_count; i++)
+					{
+						struct h3sv_vehicle *v = &h3sv.vehicles[i];
+						long g = giant_kind(v), t;
+
+						if (!v->live || v->palette < H3SV_GIANT_FIRST || v->gs.destroyed || g == NONE ||
+							(getenv("HALO_H3_GIANT_PARTS") && !atoi(getenv("HALO_H3_GIANT_PARTS"))) ||
+							(t = giant_ray_target(v, &eye, &unit_along, hull)) == NONE)
+							continue;
+						if (getenv("HALO_H3_GIANT_TRACE_LOG"))
+							run_event("giant", "a traced round's line meets target %ld before or at the hull (%.1f on)", t, hull);
+						giant_hit(v, g, t, (float)n * giant_shot_damage(projectile, FALSE), FALSE);
+						met = FALSE;
+						break;
+					}
+				}
+				if (met)
 				{
 					float end[3];
 
@@ -3494,7 +3684,9 @@ static void giants_update(void)
 				}
 			}
 		}
-		last_weapon = weapon, last_rounds = rounds;
+		last_weapons[slot_of] = weapon, last_rounds_of[slot_of] = rounds;
+		}
+	}
 	}
 	/* (the fast harness (HALO_H3_RUN mode 1), which does not shoot: the player on a giant's back 20 s does it - an assist) */
 	for (i = 0; i < h3sv.vehicle_count && !near; i++)

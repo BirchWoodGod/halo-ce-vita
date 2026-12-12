@@ -102,6 +102,11 @@ static struct
 	one place from one checkpoint: the third ends the run "death loop") */
 	float z_ring[64];
 	long z_ring_count;
+	/* (h3-camp10: the player's attackers as last seen alive, and their kinds - the death line names what hurt him) */
+	struct unit_attacker attackers[MAXIMUM_ATTACKERS_PER_UNIT];
+	long attacker_kind[MAXIMUM_ATTACKERS_PER_UNIT];
+	real last_body, last_shield;
+	long alive_time;
 	real_point3d loop_place;
 	long loop_checkpoint, loop_count;
 	real_point3d last_alive;
@@ -124,6 +129,7 @@ static struct
 	long wrong_seat, wrong_seat_vehicle;  /* (h3-camp6) */
 	long played_ticks;                  /* (h3-camp6: ticks of play mode, not sent back by reverts) */
 	boolean sub_valid;                  /* (h3-camp6: the way's own end when not the goal - a zone-set volume, an AI's place) */
+	long sub_volume;                    /* (h3-camp10: that zone-set volume, NONE none) */
 	real_point3d sub;
 	float steer_side;
 	long steer_until;
@@ -241,6 +247,7 @@ static void play_path_search(long unit, real_point3d const *here)
 	h3p.path_clock = h3s.clock;
 	h3p.path_valid = FALSE;
 	h3p.sub_valid = FALSE;
+	h3p.sub_volume = NONE;
 	start_surface = play_ground(here, &start);
 	goal_surface = play_ground(&h3p.goal, &goal);
 	/* (h3-camp3, Fable "nav assists toward zero": a goal over no ground of the made BSP - in the next BSP, past a seam -:
@@ -277,7 +284,7 @@ static void play_path_search(long unit, real_point3d const *here)
 		{
 			goal = best_ground;
 			goal_surface = play_ground(&best_ground, &goal);
-			h3p.sub = goal, h3p.sub_valid = TRUE;
+			h3p.sub = goal, h3p.sub_valid = TRUE, h3p.sub_volume = best;
 			if (h3s.clock - h3p.seam_goal_logged >= 300)
 			{
 				h3p.seam_goal_logged = h3s.clock;
@@ -321,7 +328,7 @@ static void play_path_search(long unit, real_point3d const *here)
 		{
 			goal = h3p.seam_place;
 			goal_surface = play_ground(&h3p.seam_place, &goal);
-			h3p.sub = goal, h3p.sub_valid = TRUE;
+			h3p.sub = goal, h3p.sub_valid = TRUE, h3p.sub_volume = NONE;
 		}
 	}
 	if (goal_surface == NONE && start_surface != NONE && !(getenv("HALO_H3_PLAY_SEAM_GOAL") && !atoi(getenv("HALO_H3_PLAY_SEAM_GOAL"))))
@@ -1503,6 +1510,19 @@ static void play_death_watch(long unit)
 		h3p.alive_seen = TRUE;
 		h3p.z_ring[h3p.z_ring_count++ % 64] = here.z;
 		h3p.was_dead = FALSE;
+		{
+			struct unit_datum *u = unit_get(unit);
+			long a;
+
+			for (a = 0; a < MAXIMUM_ATTACKERS_PER_UNIT; a++)
+			{
+				h3p.attackers[a] = u->unit.attackers[a];
+				h3p.attacker_kind[a] = u->unit.attackers[a].object_index != NONE && object_try_and_get(u->unit.attackers[a].object_index) ?
+					object_get(u->unit.attackers[a].object_index)->definition_index : NONE;
+			}
+			h3p.last_body = u->object.body_vitality, h3p.last_shield = u->object.shield_vitality;
+			h3p.alive_time = (long)game_time_get();
+		}
 		return;
 	}
 	here = h3p.last_alive;
@@ -1519,6 +1539,24 @@ static void play_death_watch(long unit)
 		run_event("death", "#%ld: the player died at %.1f %.1f %.1f (structure BSP %ld; the last checkpoint: game tick %ld in BSP %ld; dropped %.1f "
 			"in the last 2 s)", h3p.deaths, here.x, here.y, here.z, h3_level_parts_on() ? h3_level_parts_installed() : h3_level_made_bsp(), cp,
 			h3s.checkpoint.taken ? h3s.checkpoint.bsp : -1L, top - here.z);
+		/* (h3-camp10: who hurt him last - the unit's attackers as last seen alive: kind, damage, how long before) */
+		{
+			char text[400];
+			int used = 0;
+			long a;
+
+			text[0] = 0;
+			for (a = 0; a < MAXIMUM_ATTACKERS_PER_UNIT && used < 340; a++)
+			{
+				if (h3p.attackers[a].object_index == NONE && h3p.attackers[a].damage_inflicted <= 0.0f)
+					continue;
+				used += snprintf(text + used, sizeof(text) - used, " %s %.2f (%.1f s before)", h3p.attacker_kind[a] != NONE ?
+					tag_get_name(h3p.attacker_kind[a]) : "(none)", h3p.attackers[a].damage_inflicted,
+					(h3p.alive_time - (long)h3p.attackers[a].game_time_stamp) / 30.0f);
+			}
+			run_event("death", "#%ld: last seen alive with body %.2f shield %.2f; his attackers:%s", h3p.deaths, h3p.last_body, h3p.last_shield,
+				used ? text : " none");
+		}
 		if (h3p.loop_count && cp == h3p.loop_checkpoint && play_distance2d(&here, &h3p.loop_place) < 5.0f)
 			h3p.loop_count++;
 		else
@@ -2005,6 +2043,39 @@ static void play_update(long unit)
 			h3p.vehicle_button);
 	}
 	h3p.was_seated = seated;
+	/* (h3-camp10 TEST, HALO_H3_SEAT_LOG=1: at a vehicle goal, every 15 ticks: his and the vehicle's speeds, the engine's
+	action result, each seat's entrance distance) */
+	if (getenv("HALO_H3_SEAT_LOG") && h3p.goal_kind == _play_goal_vehicle && h3s.clock % 15 == 0 && h3p.goal_index != NONE &&
+		object_try_and_get(h3p.goal_index) && ((1 << object_get(h3p.goal_index)->object.type) & _object_mask_unit))
+	{
+		struct object_datum *v = object_get(h3p.goal_index);
+		struct unit_definition *definition = unit_definition_get(v->definition_index);
+		long player = local_player_get_player_index(0);
+		struct player_datum *pd = player != NONE ? player_get(player) : NULL;
+		short s, found = NONE, state = unit_find_nearby_seat(unit, h3p.goal_index, &found);
+		char text[600];
+		int used = 0;
+
+		for (s = 0; s < definition->unit.seats.count && used < 520; s++)
+		{
+			real_point3d entry, seat_point;
+			struct unit_seat *seat = TAG_BLOCK_GET_ELEMENT(&definition->unit.seats, s, struct unit_seat);
+
+			long occupant = NONE;
+			boolean can = unit_can_enter_seat(unit, h3p.goal_index, s, &occupant);
+
+			if (unit_get_seat_entrance_point(unit, h3p.goal_index, s, &entry, &seat_point, NULL))
+				used += snprintf(text + used, sizeof(text) - used, " %s %.2f%s%s", seat->label, distance3d(&entry, &object->object.bounding_sphere_center),
+					can ? "" : " (not free: ", can ? "" : occupant != NONE && object_try_and_get(occupant) ? tag_get_name(object_get(occupant)->definition_index) : "no occupant)");
+		}
+		platform_log("h3 seatlog %.1f: at %.2f %.2f %.2f seated %d; speed %.3f; vehicle at %.2f %.2f %.2f speed %.3f turn %.4f; "
+			"nearby %d seat %d; action result %d object %08lx seat %d (vehicle %08lx); entrances:%s", h3s.clock / 30.0f,
+			object->object.position.x, object->object.position.y, object->object.position.z, (int)seated,
+			magnitude3d(&object->object.translational_velocity), v->object.position.x, v->object.position.y, v->object.position.z,
+			magnitude3d(&v->object.translational_velocity), magnitude3d(&v->object.angular_velocity), (int)state, (int)found,
+			pd ? (int)pd->action_result : -9, pd ? (unsigned long)pd->action_object_index : 0UL, pd ? (int)pd->action_seat_index : -9,
+			(unsigned long)h3p.goal_index, text);
+	}
 	/* in a vehicle the scripts no longer want him in: out (the action button) */
 	if (seated)
 	{
@@ -2120,7 +2191,9 @@ static void play_update(long unit)
 		{
 			struct h3sv_vehicle const *v = &h3sv.vehicles[h3p.goal_index];
 			real_point3d core;
-			boolean on = giant_player_on(v, &here), aim;
+			boolean on = giant_player_on(v, &here), aim, rear = FALSE;
+			static long rear_since = NONE;
+			static float rear_damage = -1.0f;
 
 			h3p.goal.x = v->position[0], h3p.goal.y = v->position[1], h3p.goal.z = v->position[2];
 			/* (h3-camp9, spec GI-7/GI-8: on it, the rear shield's weak spot shot, then the core; off it, a leg's knee - a broken leg
@@ -2139,13 +2212,38 @@ static void play_update(long unit)
 				if (t == NONE && (t = giant_target_of_kind(v, H3SV_PART_LEG, &eye, &core)) != NONE)
 					leg = h3sv.giants[giant_kind(v)].target_section[t];
 				aim = v->gs.buckle_phase == 0 && t != NONE;
+				/* (h3-camp10: down - buckled, its rear lowered 6 -, the rear shield's weak spot from the ground behind it, 7 back from
+				it along its middle's line: from the deck the weak spot sits under the deck's rear lip (t2-040, fin*-040: every traced
+				round ended on the deck 2.8 from its middle). 20 s of it with no damage to the shield: the deck, as round 9.
+				HALO_H3_PLAY_GIANT_REAR=0: not) */
+				if (v->gs.buckle_phase == 2 && !v->gs.shield_broken && !(getenv("HALO_H3_PLAY_GIANT_REAR") && !atoi(getenv("HALO_H3_PLAY_GIANT_REAR"))))
+				{
+					real_point3d spot;
+
+					if (rear_since == NONE || rear_since > h3s.clock || v->gs.damage_total != rear_damage)
+						rear_since = h3s.clock, rear_damage = v->gs.damage_total;
+					if (h3s.clock - rear_since < 600 && giant_target_of_kind(v, H3SV_PART_SHIELD, &eye, &spot) != NONE)
+					{
+						float dx = spot.x - v->position[0], dy = spot.y - v->position[1], d = sqrtf(dx * dx + dy * dy);
+
+						if (d > 0.5f)
+						{
+							core = spot;
+							aim = rear = TRUE;
+							h3p.goal.x = spot.x + dx * 7.0f / d, h3p.goal.y = spot.y + dy * 7.0f / d;
+							h3p.goal.z = v->position[2] - 6.0f * v->gs.buckle;
+						}
+					}
+				}
+				else
+					rear_since = NONE;
 			}
 			if (!aim)
 				core.x = v->position[0], core.y = v->position[1], core.z = v->position[2] + 6.0f;
 			/* (h3-camp9: the giant walked to and its parts shot. By it (16 across) and not on it 15 s - the walker cannot climb a
 			Scarab: Halo 3's player boards it from a crane, a ledge, a buckled leg or a Hornet -: with HALO_H3_PLAY_NAV_ASSIST=1,
 			put on its deck (a nav assist, cause "giant deck") - an attached volume of it with "top" in its name, else over it) */
-			if (!on && aim && h3p.enemy == NONE && sqrtf(distance_squared3d(&here, &core)) < 45.0f)
+			if (!on && aim && (h3p.enemy == NONE || rear) && sqrtf(distance_squared3d(&here, &core)) < 45.0f)
 			{
 				play_face(&eye, &core);
 				buttons |= PLAY_BUTTON_FIRE;
@@ -2206,6 +2304,8 @@ static void play_update(long unit)
 						buttons |= PLAY_BUTTON_FIRE;
 				}
 			}
+			else if (rear)
+				h3p.giant_beside_since = NONE;
 			else if (play_distance2d(&here, &h3p.goal) < 16.0f)
 			{
 				if (h3p.giant_beside_since == NONE || h3p.giant_beside_since > h3s.clock)
@@ -2488,6 +2588,13 @@ static void play_update(long unit)
 				if (h3p.goal_kind == _play_goal_volume && getenv("HALO_H3_PLAY_NAV_ASSIST") && atoi(getenv("HALO_H3_PLAY_NAV_ASSIST")))
 				{
 					long volume = h3p.goal_index;
+
+					/* (h3-camp10: a goal in a BSP not made, walked toward by the zone set's trigger volume first: put in that volume,
+					not past it - 070's assist into vol_bb_start passed bb_player_door, which 070vd_scarab_over_wall_intro waits to see
+					open (t3-070), and the door's BSP was never made again. HALO_H3_PLAY_ASSIST_ZONE_FIRST=0: the goal, as before) */
+					if (h3p.sub_valid && h3p.sub_volume >= 0 && h3p.sub_volume < h3s.volume_count && !player_in_volume(h3p.sub_volume) &&
+						!(getenv("HALO_H3_PLAY_ASSIST_ZONE_FIRST") && !atoi(getenv("HALO_H3_PLAY_ASSIST_ZONE_FIRST"))))
+						volume = h3p.sub_volume;
 
 					h3p.nav_assists++;
 					run_event("assist", "nav #%ld: the player put in %s (no headway for 25 s; ahead: %s)", h3p.nav_assists, h3s.volumes[volume].name, ahead);

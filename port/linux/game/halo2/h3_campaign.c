@@ -543,7 +543,7 @@ static struct
 	unsigned long zone_set_bsps[H3S_MAXIMUM_ZONE_SETS];
 	char zone_set_names[H3S_MAXIMUM_ZONE_SETS][32];
 	long zone_set_count;
-	struct { short volume, zone_set; boolean inside, ever; } zone_set_volumes[H3S_MAXIMUM_ZONE_SET_VOLUMES];
+	struct { short volume, zone_set; boolean inside, ever; long entered_clock; } zone_set_volumes[H3S_MAXIMUM_ZONE_SET_VOLUMES];
 	long zone_set_volume_count;
 	long zone_set;
 	/* (the scripts as they were when the player came into this structure
@@ -608,6 +608,7 @@ static struct
 	real_point3d remake_no_ground;
 	boolean remake_no_ground_valid;
 	long remake_holds;      /* (h3-camp5: ticks the made BSP was kept at another's bounds, segment_check) */
+	boolean remake_rider;   /* (h3-camp10: the level made again with him standing on a stopped platform - its lift held under him) */
 	long remake_deaths;     /* (h3-camp4: deaths since the level was made again with no checkpoint after it) */  /* (round 4: squads past the encounters' limit kept, placed in a finished squad's encounter) */
 	short group_parent[H3S_MAXIMUM_GROUPS];
 	long group_count;
@@ -2647,7 +2648,19 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 		{
 			unsigned long inner;
 
-			if (group_function(first, &inner) == _h3s_current_zone_set && (h3s.zone_set_bsps[(long)b] & ~h3s.zone_set_bsps[h3s.zone_set]) == 0)
+			/* (h3-camp10: only for a zone set whose trigger volume he stands in or entered in the last 10 s - the 020 case. Any
+			zone set whose BSPs the current one holds was taken: 070's 070_load_zone_set if-chain took a smaller zone set's
+			branch in zone set 7 and never ran (reactivate_door bb_player_door), so the door stayed unpowered and
+			070vd_scarab_over_wall_intro waited on it for good (t3-070). HALO_H3_ZONE_SUBSET_RECENT=0: any, as before) */
+			boolean recent = getenv("HALO_H3_ZONE_SUBSET_RECENT") && !atoi(getenv("HALO_H3_ZONE_SUBSET_RECENT"));
+			long k;
+
+			for (k = 0; k < h3s.zone_set_volume_count && !recent; k++)
+				recent = h3s.zone_set_volumes[k].zone_set == (long)b && (h3s.zone_set_volumes[k].inside ||
+					(h3s.zone_set_volumes[k].ever && h3s.clock >= h3s.zone_set_volumes[k].entered_clock &&
+					h3s.clock - h3s.zone_set_volumes[k].entered_clock < 300));
+			if (group_function(first, &inner) == _h3s_current_zone_set && (h3s.zone_set_bsps[(long)b] & ~h3s.zone_set_bsps[h3s.zone_set]) == 0 &&
+				(recent || (long)b == h3s.zone_set))
 				a = b;
 		}
 		switch (function)
@@ -3062,9 +3075,10 @@ static boolean evaluate(unsigned long datum, float *value, int depth)
 						giant = -2;
 				if (giant == NONE)
 					return FALSE;
-				/* (a giant's name not tied to a body: any giant destroyed, as round 8) */
+				/* (a giant's name not tied to a body: not destroyed - h3-camp10, the camp9 audit L-4: round 8's "any giant
+				destroyed" answered for the wrong giant on a two-giant level. HALO_H3_GIANT_NAME_FALLBACK=1: as round 8/9) */
 				*value = 0.0f;
-				for (i = 0; i < h3sv.vehicle_count; i++)
+				for (i = 0; i < h3sv.vehicle_count && getenv("HALO_H3_GIANT_NAME_FALLBACK") && atoi(getenv("HALO_H3_GIANT_NAME_FALLBACK")); i++)
 					if (h3sv.vehicles[i].live && h3sv.vehicles[i].palette >= H3SV_GIANT_FIRST && h3sv.vehicles[i].gs.destroyed)
 						*value = 1.0f;
 				return TRUE;
@@ -6664,6 +6678,7 @@ static void segment_check(real_point3d const *point)
 		if (inside && !h3s.zone_set_volumes[k].inside)
 		{
 			h3s.zone_set_volumes[k].ever = TRUE;
+			h3s.zone_set_volumes[k].entered_clock = h3s.clock;
 			zone_set_switch(h3s.zone_set_volumes[k].zone_set, "its trigger volume");
 		}
 		h3s.zone_set_volumes[k].inside = inside;
@@ -6744,6 +6759,30 @@ static void segment_check(real_point3d const *point)
 			return;
 		}
 	}
+	/* (h3-camp10, the camp9 audit's M-3: riding a platform - a level machine moving under him - the level is not made again
+	until he steps off it, as the parts' switch already waits (parts_switch_check). 100's tower 1 lift: 3.5 s into the ride
+	its shaft took him into BSP 4's clusters, the level was made again on BSP 4 with him at z 33.3 and the lift went on
+	without him; the script found nobody at the top landing and sent it down (na-100, t17-100). The machine is the made
+	level's object either way; once it stops at the top the level is made on BSP 4 with him on the landing.
+	HALO_H3_RIDE_HOLDS_REMAKE=0: as round 9) */
+	if (!(getenv("HALO_H3_RIDE_HOLDS_REMAKE") && !atoi(getenv("HALO_H3_RIDE_HOLDS_REMAKE"))))
+	{
+		static long told_clock = -1000;
+		struct h3d_machine const *ride = devices_player_platform();
+
+		/* (while it moves: stopped - at the top landing - the level is made again on the BSP he is in, as he stands there;
+		t2-100 held at the top on the stopped lift: BSP 3 has no floor beside it, so he never stepped off) */
+		if (ride && ride->position != ride->wanted)
+		{
+			if (h3s.clock - told_clock > 300 || h3s.clock < told_clock)
+				run_event("zone", "the player rides %s (%s) at %.1f %.1f %.1f into structure BSP %ld's clusters: the level is made again on "
+					"it once the ride stops", ride->name >= 0 && ride->name < h3s.object_count ? h3s.objects[ride->name].name : "a platform",
+					ride->tag, point->x, point->y, point->z, bsp);
+			told_clock = h3s.clock;
+			h3s.outside_checks = 0;
+			return;
+		}
+	}
 	if (!h3s.outside_checks)
 	{
 		memcpy(h3s.outside_point, p, sizeof(h3s.outside_point));
@@ -6760,6 +6799,7 @@ static void segment_check(real_point3d const *point)
 
 		platform_log("h3 campaign: the player at %.2f %.2f %.2f is in structure BSP %ld (this level is %ld): the level made again on it",
 			point->x, point->y, point->z, bsp, made);
+		h3s.remake_rider = devices_player_platform() != NULL && !(getenv("HALO_H3_RIDE_HOLDS_REMAKE") && !atoi(getenv("HALO_H3_RIDE_HOLDS_REMAKE")));
 		h3s.remake_from = made;
 		h3s.remake_clock = h3s.clock;
 		h3_level_segment_request(h3s.map, bsp, p, facing);
@@ -8506,6 +8546,35 @@ void h3_campaign_update(void)
 		if (h3s.remake_ground_since == NONE || h3s.clock < h3s.remake_ground_since)
 			h3s.remake_ground_since = h3s.clock;
 		from.z += 0.5f;
+		/* (h3-camp10, M-3: made again with him on a stopped lift - 100's tower 1 at its top, in BSP 4's clusters -: the lift is
+		made in the new level where it stood; until a machine is under him (2 units, 3 s at most) he is held where he stood, not
+		dropped to the shaft's floor 24 units down (t6-100: put on the ground at 33.3, out of vol_lock_a_elevator_test, and the
+		script sent the lift down)) */
+		if (h3s.remake_rider && unit != NONE && object_try_and_get(unit) && object_get(unit)->object.parent_object_index == NONE)
+		{
+			if (h3s.remake_ground_since == NONE || h3s.clock < h3s.remake_ground_since)
+				h3s.remake_ground_since = h3s.clock;
+			if (floor_probe(&from, 2.5f, TRUE, FALSE, &hit) && hit.type == _collision_result_object && object_try_and_get(hit.object_index) &&
+				object_get(hit.object_index)->object.type == _object_type_machine)
+			{
+				run_event("seam", "the level made again on structure BSP %ld: the player stands on the platform he rode (at z %.2f)", h3_level_made_bsp(),
+					hit.point.z);
+				h3s.remake_rider = FALSE;
+				h3s.remake_ground = FALSE;
+				remake_save_now();
+				goto remake_later;
+			}
+			if (h3s.clock - h3s.remake_ground_since < 90)
+			{
+				struct object_datum *body = object_get(unit);
+
+				object_set_position(unit, &point, NULL, NULL);
+				body->object.translational_velocity.i = body->object.translational_velocity.j = body->object.translational_velocity.k = 0.0f;
+				goto remake_later;
+			}
+			h3s.remake_rider = FALSE;
+			h3s.remake_ground_since = h3s.clock;
+		}
 		found = floor_probe(&from, 80.0f, TRUE, FALSE, &hit);
 		/* (h3-camp5, Fable camp4 C2: on 100 the level made again on BSP 2 at a walked crossing (-204.6 111.3 12.2) found no
 		ground within 80 units under him in every run - that BSP's floor there is ABOVE his feet (BSP 0's ground was lower; the
