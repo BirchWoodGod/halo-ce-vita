@@ -1009,6 +1009,12 @@ void h3_tex4_stage(short stage, long tag_index, short width, short height, void 
 			platform_log("h3 tex4: substitute %s could not be made", u->record.path);
 			return;
 		}
+		/* (the sides the texels were made at: the made ones, whatever the record said) */
+		u->width = (unsigned short)h3t4_captured_width;
+		u->height = (unsigned short)h3t4_captured_height;
+		if (getenv("HALO_H3_TEX4_LOG"))
+			platform_log("h3 tex4: substitute %s made %ux%u (record %ux%u)", u->record.path, u->width, u->height, u->record.width,
+				u->record.height);
 		halo_h3t4_stage_set(stage, texture, (int)(H3T4_MAXIMUM_TEXTURES - H3T4_SUBSTITUTE_IDS + (u - h3t4.substitutes)), h3t4.generation,
 			u->width, u->height, h3t4_captured);
 		ok = TRUE;

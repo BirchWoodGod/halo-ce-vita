@@ -12956,8 +12956,10 @@ NULL none. The make's (bitmap_got) and a native bitmap's read where it is
 used (native_bitmap_read) are this one code, so the two are the same bytes */
 /* (rfix4, h3_tex4.inc's substitutes) set: bitmap_made keeps its made texels (RGBA, before they are encoded) in
 h3t4_captured and encodes nothing */
-static boolean h3t4_capturing;
-static unsigned char *h3t4_captured;
+/* (thread-local: a part's make runs bitmap_made on its own thread while the render thread makes a substitute) */
+static __thread boolean h3t4_capturing;
+static __thread unsigned char *h3t4_captured;
+static __thread unsigned long h3t4_captured_width, h3t4_captured_height;
 
 H3_ALIGN static unsigned char *bitmap_made(struct bitmap *b, float const *scale_mean, boolean stats, unsigned char *p,
 	unsigned long *got_out, unsigned char **made_out)
@@ -13270,6 +13272,8 @@ H3_ALIGN static unsigned char *bitmap_made(struct bitmap *b, float const *scale_
 			else if (resized && h3t4_capturing)
 			{
 				h3t4_captured = resized;
+				h3t4_captured_width = b->made_width;
+				h3t4_captured_height = b->made_height;
 				resized = NULL;
 			}
 			else if (resized && image_encode(resized, b->made_width, b->made_height, &made, &made_size, &format, &mipmaps))
