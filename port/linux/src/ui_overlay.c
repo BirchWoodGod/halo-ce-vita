@@ -2346,7 +2346,7 @@ static void forget_glyphs(void)
 pixel) */
 /* a tag glyph's quad (ui_overlay_tag_glyph), as text_hires.c places the
 high-res text's: the font's glyph centred in the font tag's cell, on its
-baseline, at its sub-pixel place (to a quarter of a pixel) */
+baseline, at its sub-pixel place */
 static void lay_out_tag_glyph(int index, float scale, float origin_x, float origin_y, int *atlas_full)
 {
 	const char *cursor = overlay.text + overlay.texts[index].offset;
@@ -2358,7 +2358,10 @@ static void lay_out_tag_glyph(int index, float scale, float origin_x, float orig
 	float left = origin_x + (overlay.texts[index].x + overlay.texts[index].cell_width * 0.5f) * scale - advance * 0.5f;
 	float baseline = origin_y + overlay.texts[index].y * scale;
 	float pixel_x = floorf(left), pixel_y = floorf(baseline);
-	int quarter_x = (int)floorf((left - pixel_x) * 4.0f + 0.5f), quarter_y = (int)floorf((baseline - pixel_y) * 4.0f + 0.5f);
+	/* (to a quarter of a pixel across and a half down: at most eight of a
+	glyph for each size) */
+	int quarter_x = (int)floorf((left - pixel_x) * 4.0f + 0.5f);
+	int quarter_y = 2 * (int)floorf((baseline - pixel_y) * 2.0f + 0.5f);
 	struct glyph *entry;
 	struct quad *quad;
 

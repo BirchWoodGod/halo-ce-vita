@@ -1120,6 +1120,26 @@ static void add_target(
 	target->button = button;
 }
 
+/* a display's or a window's size as the pages of widgets show it
+(menu_tags.c's spinner_split): "1920 x 1080", and NATIVE as the display's
+own size alone, as the spinner has no room for both */
+static void size_shown(
+	struct settings_row const *row,
+	char *value,
+	int value_size)
+{
+	char const *key = settings_row_key(row);
+	long width, height;
+	char const *size = value;
+
+	if (!key || (strcmp(key, "display.resolution") && strcmp(key, "display.window_size")))
+		return;
+	if (!strncmp(size, "NATIVE ", 7))
+		size += 7;
+	if (sscanf(size, "%ldx%ld", &width, &height) == 2)
+		snprintf(value, (size_t)value_size, "%ld x %ld", width, height);
+}
+
 /* a line's label, value (NULL: none, a row that opens a page), whether it
 steps (arrows), whether it can be used, and its help */
 static void line_shown(
@@ -1243,6 +1263,7 @@ static void line_shown(
 			settings_row_value(line->row, value, value_size);
 			*arrows = settings_row_arrows(line->row);
 		}
+		size_shown(line->row, value, value_size);
 		/* (why it can't be on here: RAY TRACING: NO RAY TRACING ON THIS GPU) */
 		if (settings_row_note(line->row))
 			*help = settings_row_note(line->row);
